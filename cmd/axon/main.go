@@ -1,302 +1,227 @@
-// Command cortex is a terminal coding agent built on the axon runtime.
-//
-// All runtime logic lives in github.com/atakang7/axon/axon. This binary
-// wires the runtime to a terminal: an interactive provider picker, a
-// YAML loader for agent personalities, a colored TTY renderer, and
-// slash commands.
-//
-// If you want to embed the runtime from your own Go code (HTTP server,
-// orchestrator, alternate UI), import the agent package directly and
-// see https://github.com/atakang7/axon/tree/main/examples/minimal for
-// the minimum-viable embed. cortex is one product on top of axon.
 package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
 	"os/signal"
+
 	"strings"
 	"syscall"
 
 	"github.com/atakang7/axon"
 	"github.com/chzyer/readline"
+	"gopkg.in/yaml.v3"
+)
+
+// AgentConfig represents the declarative YAML configuration for the agent.
+type AgentConfig struct {
+	Name         string              `yaml:"name"`
+	SystemPrompt string              `yaml:"system_prompt"`
+	MCPServers   map[string]MCPSrv   `yaml:"mcp_servers"`
+}
+
+type MCPSrv struct {
+	Command string   `yaml:"command"`
+	Args    []string `yaml:"args"`
+	Env     []string `yaml:"env"`
+}
+
+// UI colors
+const (
+	reset  = "\033[0m"
+	brand  = "\033[38;5;215m"
+	mute   = "\033[38;5;243m"
+	bad    = "\033[38;5;203m"
+	toolFg = "\033[38;5;110m"
+	think  = "\033[38;5;245m"
 )
 
 func main() {
 	var (
-		flagPrompt = flag.String("prompt", "", "Run a single prompt non-interactively and exit when the assistant emits a final reply. Requires LLM_PROVIDER env to be set to skip the provider picker.")
-		flagAgent  = flag.String("agent", "", "Named agent config to load from $CORTEX_AGENTS_DIR (default ~/.config/cortex/agents/<name>.yaml). Empty = built-in default coding axon.")
+		flagConfig = flag.String("config", "", "Path to cortex.yaml config file")
+		flagPrompt = flag.String("prompt", "", "Run a single prompt non-interactively")
 	)
 	flag.Parse()
 
-	agentCfg, err := LoadAgentConfig(*flagAgent)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "agent config:", err)
+	// 1. Resolve Provider via Env
+	modelName := os.Getenv("CORTEX_MODEL")
+	if modelName == "" {
+		modelName = "openai/gpt-4o"
+	}
+	apiKey := os.Getenv("API_KEY")
+	if apiKey == "" && os.Getenv("OPENAI_API_KEY") != "" {
+		apiKey = os.Getenv("OPENAI_API_KEY")
+	}
+	if apiKey == "" {
+		fmt.Println("Error: API_KEY or OPENAI_API_KEY environment variable is required.")
 		os.Exit(1)
 	}
 
-	nonInteractive := *flagPrompt != ""
-	if nonInteractive {
-		uiSilent = true
+	parts := strings.SplitN(modelName, "/", 2)
+	providerName := "openai"
+	modelID := parts[0]
+	if len(parts) == 2 {
+		providerName = parts[0]
+		modelID = parts[1]
 	}
 
-	providers, err := LoadProviders()
-	if err != nil {
-		uiError(err)
-		return
-	}
-	lc := loadLastChoice()
-
-	var (
-		p       axon.Provider
-		mainKey string
-	)
-	if nonInteractive {
-		p, err = ResolveProvider(providers)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "non-interactive mode requires LLM_PROVIDER:", err)
-			os.Exit(1)
-		}
-		mainKey = canonicalKey(providers, p)
-	} else {
-		p, mainKey, err = resolveProviderInteractive(providers, lc.Main)
-		if err != nil {
-			uiError(err)
-			return
-		}
-	}
-
-	var (
-		prunerProvider axon.Provider
-		prunerKey      string
-		pruner         *axon.Pruner
-	)
-	if nonInteractive {
-		if sel := EnvString("LLM_PRUNER_PROVIDER"); sel != "" && sel != "off" && sel != "none" {
-			prunerProvider, prunerKey, err = resolvePrunerInteractive(providers, lc.Pruner)
-			if err != nil {
-				uiError(err)
-				return
-			}
-		}
-	} else {
-		prunerProvider, prunerKey, err = resolvePrunerInteractive(providers, lc.Pruner)
-		if err != nil {
-			uiError(err)
-			return
-		}
-	}
-	if prunerKey != "" {
-		pc, err := axon.OpenAI(axon.ClientConfig{Provider: prunerProvider, ExcludeReasoning: true})
-		if err != nil {
-			uiError(err)
-			return
-		}
-
-		dp := &dynamicPruner{base: pc}
-		if p, ok := providers["openrouter/nvidia/nemotron-3-ultra:free"]; ok {
-			dp.normal, _ = axon.OpenAI(axon.ClientConfig{Provider: p, ExcludeReasoning: true})
-		}
-		if p, ok := providers["openrouter/poolside/laguna-s-2.1:free"]; ok {
-			dp.heavy, _ = axon.OpenAI(axon.ClientConfig{Provider: p, ExcludeReasoning: true})
-		}
-		pruner = axon.NewPruner(axon.PrunerConfig{Model: dp})
-	}
-
-	if !nonInteractive {
-		saveLastChoice(lastChoice{Main: mainKey, Pruner: prunerKey})
-	}
-
-	// Resolve system prompt: YAML wins, otherwise the CLI's default.
-	systemPrompt := defaultCLIPrompt
-	if agentCfg != nil {
-		if body, err := agentCfg.LoadSystemPrompt(); err == nil && strings.TrimSpace(body) != "" {
-			systemPrompt = body
-		} else if err != nil {
-			fmt.Fprintln(os.Stderr, "warning: agent system_prompt:", err)
-		}
-	}
-	var customTools []axon.Tool
-	var mcpServers []axon.MCPServer
-
-	if agentCfg != nil {
-		customTools, mcpServers, err = agentCfg.BuildTools()
-		if err != nil {
-			uiError(err)
-			return
-		}
-	}
-
-
-	tty := newTTYHandler()
-
-	m, err := axon.OpenAI(axon.ClientConfig{Provider: p})
-	if err != nil {
-		uiError(err)
-		return
-	}
-
-	ag, err := axon.New(axon.Config{
-		Model:        m,
-		SystemPrompt: systemPrompt,
-		Tools:        customTools,
-		MCPServers:   mcpServers,
-		Pruner:       pruner,
-		OnEvent:      tty.Handle,
+	model, err := axon.NewClient(axon.ClientConfig{
+		Provider: axon.Provider{
+			Name:    providerName,
+			Model:   modelID,
+			APIKey:  apiKey,
+			BaseURL: "https://openrouter.ai/api/v1",
+		},
 	})
 	if err != nil {
-		uiError(err)
-		return
+		fmt.Printf("Model error: %v\n", err)
+		os.Exit(1)
+	}
+
+	// 2. Load Configuration
+	var cfg AgentConfig
+	if *flagConfig != "" {
+		data, err := os.ReadFile(*flagConfig)
+		if err != nil {
+			fmt.Printf("Config error: %v\n", err)
+			os.Exit(1)
+		}
+		if err := yaml.Unmarshal(data, &cfg); err != nil {
+			fmt.Printf("Config parse error: %v\n", err)
+			os.Exit(1)
+		}
+	} else {
+		// Default
+		cfg.SystemPrompt = "You are cortex, a minimal and highly capable terminal coding agent.\n\nPrinciples:\n- Read before you write. Search before you read.\n- One change per turn. Verify with exec.\n- Atomic edits only. /undo is byte-exact; don't fight it.\n- Act, don't narrate.\n- Stop when the goal is met."
+	}
+
+	// Map MCP servers
+	var mcpServers []axon.MCPServer
+	for _, mcp := range cfg.MCPServers {
+		mcpServers = append(mcpServers, axon.MCPServer{
+			Command: mcp.Command,
+			Args:    mcp.Args,
+			Env:     mcp.Env,
+		})
+	}
+
+	// 3. Initialize Engine
+	ag, err := axon.New(axon.Config{
+		Model:        model,
+		SystemPrompt: cfg.SystemPrompt,
+		MCPServers:   mcpServers,
+		OnEvent:      handleEvent,
+	})
+	if err != nil {
+		fmt.Printf("Agent init error: %v\n", err)
+		os.Exit(1)
 	}
 	defer ag.Close()
 
-	if !nonInteractive {
-		uiHeader(p.Name, p.Model, ag.Session())
-		if pruner != nil {
-			uiInfo(fmt.Sprintf("pruner: %s/%s", prunerProvider.Name, prunerProvider.Model))
-		} else {
-			uiInfo("pruner: disabled")
-		}
-	}
+	fmt.Printf("\n%s cortex%s · %s%s%s\n\n", brand, reset, mute, modelName, reset)
 
-	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGHUP)
+	// 4. Non-Interactive Mode
+	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGHUP, os.Interrupt)
 	defer cancel()
 
-	var rl *readline.Instance
-	if !nonInteractive {
-		var err error
-		rl, err = readline.NewEx(&readline.Config{
-			Prompt:          "> ",
-			InterruptPrompt: "^C",
-			EOFPrompt:       "exit",
-		})
-		if err != nil {
-			uiError(err)
-			return
+	if *flagPrompt != "" {
+		if _, err := ag.Step(ctx, *flagPrompt); err != nil {
+			fmt.Printf("\n%sError: %v%s\n", bad, err, reset)
 		}
-		defer rl.Close()
+		return
 	}
 
-	delivered := false
-	inputFn := func() (string, bool) {
-		if nonInteractive {
-			if delivered {
-				return "", false
-			}
-			delivered = true
-			return *flagPrompt, true
-		}
+	// 5. Interactive REPL Loop
+	rl, err := readline.NewEx(&readline.Config{
+		Prompt:          fmt.Sprintf("%s❯%s ", brand, reset),
+		InterruptPrompt: "^C",
+		EOFPrompt:       "exit",
+	})
+	if err != nil {
+		panic(err)
+	}
+	defer rl.Close()
+
+	for {
 		line, err := rl.Readline()
 		if err != nil {
-			return "", false
+			break // EOF or Ctrl-D
 		}
-		return line, true
-	}
-
-	if !nonInteractive {
-		sigint := make(chan os.Signal, 1)
-		signal.Notify(sigint, os.Interrupt)
-		go func() {
-			for range sigint {
-				if ag.Interrupt() {
-					continue
-				}
-				_ = ag.Close()
-				os.Exit(130)
-			}
-		}()
-	}
-
-	// REPL: read input, handle slash commands, otherwise drive a Step.
-	for {
-		if nonInteractive {
-			uiPrompt()
-		}
-		line, ok := inputFn()
-		if !ok {
-			break
-		}
-		uiAfterInput()
-		trimmed := strings.TrimSpace(line)
-		if handleSlash(ag, trimmed) {
+		line = strings.TrimSpace(line)
+		if line == "" {
 			continue
 		}
+
+		// Handle slash commands
+		if strings.HasPrefix(line, "/cd ") {
+			if cwd, err := ag.Cd(strings.TrimPrefix(line, "/cd ")); err == nil {
+				fmt.Printf("%scwd: %s%s\n", mute, cwd, reset)
+			} else {
+				fmt.Printf("%sError: %v%s\n", bad, err, reset)
+			}
+			continue
+		}
+		if line == "/undo" {
+			if p, ok := ag.Undo(); ok {
+				fmt.Printf("%sundone: %s%s\n", mute, p, reset)
+			} else {
+				fmt.Printf("%snothing to undo%s\n", mute, reset)
+			}
+			continue
+		}
+		if line == "/new" {
+			ag.Reset()
+			fmt.Printf("%snew session started%s\n", mute, reset)
+			continue
+		}
+
+		// Execute turn
 		if _, err := ag.Step(ctx, line); err != nil {
-			uiError(err)
+			fmt.Printf("\n%sError: %v%s\n", bad, err, reset)
 		}
+		fmt.Println()
 	}
 }
 
-// defaultCLIPrompt is the role text the reference CLI uses when no
-// --agent personality is supplied. The runtime itself has no default
-// prompt; if you're building a different product on top of the agent
-// package you should provide your own.
-const defaultCLIPrompt = `You are cortex, a terminal coding axon.
-
-You work in a real repository on the user's machine. The runtime gives
-you built-in tools: read, write, exec, search, task, bash_output,
-kill_shell. Every tool call must articulate intent in its "reason" field.
-
-Principles:
-- Read before you write. Search before you read.
-- One change per turn. Verify with exec.
-- Atomic edits only. /undo is byte-exact; don't fight it.
-- Act, don't narrate.
-- Stop when the goal is met. Don't invent follow-up work.`
-
-type dynamicPruner struct {
-	base   axon.Model
-	normal axon.Model
-	heavy  axon.Model
+// handleEvent formats Axon runtime events for the terminal.
+func handleEvent(_ context.Context, e axon.Event) {
+	switch e.Kind {
+	case axon.KindToken:
+		fmt.Print(e.Text)
+		os.Stdout.Sync()
+	case axon.KindReasoning:
+		fmt.Printf("%s%s%s", think, e.Text, reset)
+		os.Stdout.Sync()
+	case axon.KindToolCall:
+		if e.Tool != nil {
+			fmt.Printf("\n%s  ⎿  %s%s\n", mute, toolFg+e.Tool.Name, reset)
+			// Pretty print arguments
+			var raw map[string]any
+			if json.Unmarshal([]byte(e.Tool.Args), &raw) == nil {
+				if b, err := json.MarshalIndent(raw, "     ", "  "); err == nil {
+					fmt.Printf("%s     %s%s\n", mute, string(b), reset)
+				}
+			}
+		}
+	case axon.KindToolResult:
+		if e.Tool != nil {
+			lines := strings.Split(strings.TrimSpace(e.Tool.Result), "\n")
+			for _, l := range lines {
+				fmt.Printf("%s     │ %s%s\n", mute, l, reset)
+			}
+		}
+	case axon.KindToolError:
+		if e.Err != nil {
+			fmt.Printf("%s  ✗  %v%s\n", bad, e.Err, reset)
+		}
+	case axon.KindInfo:
+		fmt.Printf("%s  %s%s\n", mute, e.Text, reset)
+	case axon.KindError:
+		if e.Err != nil && !strings.HasPrefix(e.Err.Error(), "pruner:") {
+			fmt.Printf("\n%s  ✗  %v%s\n", bad, e.Err, reset)
+		}
+	}
 }
-
-func (d *dynamicPruner) Complete(ctx context.Context, req axon.Request) (*axon.Msg, error) {
-	tokens := 0
-	for _, m := range req.Messages {
-		tokens += len(m.Content)
-		for _, tc := range m.ToolCalls {
-			tokens += len(tc.Function.Arguments) + len(tc.Function.Name)
-		}
-	}
-	tokens /= 4
-
-	if tokens > 50000 && d.heavy != nil {
-		fmt.Println("\n\033[38;5;221m  ⚠  WARNING: Context > 50k tokens. Using biggest free model (laguna-s-2.1) to oversummarize. This may break some context history!\033[0m")
-		if len(req.Messages) > 0 && req.Messages[0].Role == "system" {
-			req.Messages[0].Content = oversummarizeSystemPrompt
-		}
-		msg, err := d.heavy.Complete(ctx, req)
-		if err == nil && msg != nil && msg.Content != "" {
-			return msg, nil
-		}
-	}
-	if tokens > 10000 && d.normal != nil {
-		msg, err := d.normal.Complete(ctx, req)
-		if err == nil && msg != nil && msg.Content != "" {
-			return msg, nil
-		}
-	}
-	if d.base != nil {
-		return d.base.Complete(ctx, req)
-	}
-	return nil, fmt.Errorf("no pruner model available")
-}
-
-const oversummarizeSystemPrompt = `You keep an agent's working memory small. The context has grown exceedingly large.
-
-You are shown the agent's task and a numbered log of what has happened. Decide
-which blocks it no longer needs in order to finish that task. You should be extremely aggressive and park as much as possible to save context space.
-
-Answer with one JSON object and nothing that matters after it:
-
-{"park":[3,7,9]}
-
-Block ids are the integers in the labels (m7 is 7).
-
-Never park:
-- a block naming a file the agent has edited or is editing
-- a block holding an unresolved error or a failing test
-
-Parking is one-way: the agent cannot get a parked block back.`
