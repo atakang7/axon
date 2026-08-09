@@ -34,3 +34,5 @@ require (
 	golang.org/x/sys v0.38.0 // indirect
 	golang.org/x/text v0.3.8 // indirect
 )
+
+replace github.com/atakang7/axon/v2 => /home/you/axon
