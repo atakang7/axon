@@ -1,0 +1,174 @@
+{
+  "name": "cortex-agent",
+  "displayName": "Cortex",
+  "description": "VS Code surface for the Cortex CLI.",
+  "version": "1.0.12",
+  "publisher": "local",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onCommand:cortex.focusChat",
+    "onCommand:cortex.ask",
+    "onCommand:cortex.cancel",
+    "onCommand:cortex.undo",
+    "onCommand:cortex.newChat",
+    "onCommand:cortex.openTrace",
+    "onCommand:cortex.openSession",
+    "onCommand:cortex.openConfig",
+    "onCommand:cortex.openTerminal",
+    "onView:cortex.chatView",
+    "onView:cortex.secondaryChatView"
+  ],
+  "main": "./extension-v2.js",
+  "scripts": {
+    "lint": "node --check extension-v2.js"
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "cortex.focusChat",
+        "title": "Cortex: Focus"
+      },
+      {
+        "command": "cortex.ask",
+        "title": "Cortex: Ask"
+      },
+      {
+        "command": "cortex.cancel",
+        "title": "Cortex: Stop"
+      },
+      {
+        "command": "cortex.undo",
+        "title": "Cortex: Undo Last Edit"
+      },
+      {
+        "command": "cortex.newChat",
+        "title": "Cortex: New Chat"
+      },
+      {
+        "command": "cortex.openTrace",
+        "title": "Cortex: Open Trace"
+      },
+      {
+        "command": "cortex.openSession",
+        "title": "Cortex: Open Session"
+      },
+      {
+        "command": "cortex.openConfig",
+        "title": "Cortex: Open Config"
+      },
+      {
+        "command": "cortex.openTerminal",
+        "title": "Cortex: Open TUI"
+      }
+    ],
+    "configuration": {
+      "title": "Cortex",
+      "properties": {
+        "cortex.executablePath": {
+          "type": "string",
+          "default": "cortex",
+          "description": "Path or command name for Cortex."
+        },
+        "cortex.configPath": {
+          "type": "string",
+          "default": "",
+          "description": "Optional Cortex config file passed as -config."
+        },
+        "cortex.extraArgs": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "description": "Extra Cortex CLI arguments passed before -prompt."
+        },
+        "cortex.timeoutSeconds": {
+          "type": "number",
+          "default": 1800,
+          "minimum": 5,
+          "maximum": 7200,
+          "description": "Maximum time to wait for a Cortex run."
+        },
+        "cortex.axonDataDir": {
+          "type": "string",
+          "default": "",
+          "description": "Optional AXON_DATA_DIR override."
+        },
+        "cortex.sessionPath": {
+          "type": "string",
+          "default": "",
+          "description": "Optional AXON_SESSION_PATH override."
+        }
+      }
+    },
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "cortex.focusChat"
+        },
+        {
+          "command": "cortex.ask"
+        },
+        {
+          "command": "cortex.cancel"
+        },
+        {
+          "command": "cortex.undo"
+        },
+        {
+          "command": "cortex.newChat"
+        },
+        {
+          "command": "cortex.openTrace"
+        },
+        {
+          "command": "cortex.openSession"
+        },
+        {
+          "command": "cortex.openConfig"
+        },
+        {
+          "command": "cortex.openTerminal"
+        }
+      ]
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "cortex",
+          "title": "Cortex",
+          "icon": "media/cortex.svg"
+        }
+      ],
+      "secondarySidebar": [
+        {
+          "id": "cortex-secondary",
+          "title": "Cortex",
+          "icon": "media/cortex.svg"
+        }
+      ]
+    },
+    "views": {
+      "cortex": [
+        {
+          "id": "cortex.chatView",
+          "name": "Cortex",
+          "type": "webview"
+        }
+      ],
+      "cortex-secondary": [
+        {
+          "id": "cortex.secondaryChatView",
+          "name": "Cortex",
+          "type": "webview"
+        }
+      ]
+    }
+  }
+}
