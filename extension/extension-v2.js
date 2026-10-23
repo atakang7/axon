@@ -5,6 +5,7 @@ const os = require("os");
 const path = require("path");
 const vscode = require("vscode");
 
+const { EventLedger } = require("./event-ledger");
 let activeController;
 
 function activate(context) {
@@ -61,6 +62,9 @@ class CortexController {
     this.sessionPath = context.workspaceState.get("cortex.sessionOverride", "");
     this.tracePath = context.workspaceState.get("cortex.lastTracePath", "");
     this.bridgeState = {};
+    this.ledger = undefined;
+    this.ledgerKey = "";
+    this.eventTimer = undefined;
     this.meta = {
       status: "Starting",
       cwd: this.cwd(),
@@ -74,6 +78,8 @@ class CortexController {
   }
 
   dispose() {
+    clearTimeout(this.eventTimer);
+    this.ledger?.close();
     clearTimeout(this.startTimer);
     clearTimeout(this.turnTimer);
     for (const pending of this.pending.values()) {
@@ -96,7 +102,7 @@ class CortexController {
   }
 
   serialize() {
-    return { messages: this.messages, busy: this.busy, meta: this.meta };
+    return { messages: this.messages, busy: this.busy, meta: this.meta, events: this.ledger?.rows || [] };
   }
 
   hydrate() {
@@ -136,7 +142,7 @@ class CortexController {
     const executable = resolveExecutable(config.get("executablePath", "cortex"));
     const args = [...configArgs(config), ...config.get("extraArgs", []), "-stdio"];
     const child = childProcess.spawn(executable, args, {
-      cwd: this.cwd(), env: this.effectiveEnv(sessionPath), shell: false, stdio: ["pipe", "pipe", "pipe"]
+      cwd: this.cwd(), env: this.effectiveEnv(sessionPath), shell: false, windowsHide: true, stdio: ["pipe", "pipe", "pipe"]
     });
     this.child = child;
     this.startPromise = new Promise((resolve, reject) => {
@@ -151,6 +157,8 @@ class CortexController {
       child.kill("SIGTERM");
     }, 30000);
 
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
     child.stdout.on("data", (chunk) => this.consumeStdout(child, chunk.toString()));
     child.stderr.on("data", (chunk) => this.consumeStderr(chunk.toString()));
     child.on("error", (error) => this.runtimeFailed(child, error));
@@ -199,6 +207,8 @@ class CortexController {
       this.resolveStart?.();
       this.resolveStart = undefined;
       this.rejectStart = undefined;
+      this.ensureLedger();
+      this.recordEvent({ kind: "runtime_ready", text: "Runtime connected", model: this.meta.model });
       this.loadCanonicalHistory();
       return;
     }
@@ -209,6 +219,7 @@ class CortexController {
     }
 
     if (message.type === "response") {
+      if (!message.ok) this.recordEvent({ kind: "command_error", error: message.error || "Cortex command failed" });
       if (message.state) this.applyState(message.state);
       const pending = this.pending.get(message.id);
       if (pending) {
@@ -221,6 +232,7 @@ class CortexController {
     }
 
     if (message.type === "turn_complete") {
+      this.recordEvent({ kind: message.interrupted ? "turn_cancelled" : message.ok ? "turn_complete" : "turn_failed", error: message.error || "" });
       clearTimeout(this.turnTimer);
       this.turnTimer = undefined;
       if (message.state) this.applyState(message.state);
@@ -233,6 +245,7 @@ class CortexController {
       this.activeAssistantId = "";
       this.busy = false;
       this.meta.status = message.error ? "Failed" : "Ready";
+      this.meta.error = message.error || "";
       this.output.appendLine(message.error ? `Turn failed: ${message.error}` : "Turn complete.");
       this.loadCanonicalHistory();
       this.hydrate();
@@ -276,10 +289,37 @@ class CortexController {
       tracePath: this.tracePath
     };
     this.context.workspaceState.update("cortex.sessionOverride", this.sessionPath || "");
+    this.ensureLedger();
     this.hydrate();
   }
 
+  ensureLedger(sessionPath = this.sessionPath) {
+    const key = sessionPath || this.cwd();
+    if (this.ledgerKey === key) return;
+    this.ledger?.close();
+    this.ledgerKey = key;
+    const env = this.effectiveEnv();
+    this.ledger = new EventLedger(path.join(env.AXON_DATA_DIR, "events"), key);
+  }
+
+  recordEvent(event) {
+    try {
+      this.ensureLedger(event.session?.Path || this.sessionPath);
+      this.ledger.append(event);
+      if (!this.eventTimer) this.eventTimer = setTimeout(() => {
+        this.eventTimer = undefined;
+        this.post({ type: "events", events: this.ledger.rows, journalPath: this.ledger.path, journalError: this.ledger.error });
+      }, 100);
+    } catch (error) { this.output.appendLine("Event journal: " + errorMessage(error)); }
+  }
+
+  async openEventLog() {
+    this.ensureLedger();
+    await openPath(this.ledger.path, "The event journal is not available yet.");
+  }
+
   handleRuntimeEvent(event) {
+    this.recordEvent(event);
     const kind = event.kind;
     if (kind === "token") {
       const statusChanged = this.meta.status !== "Writing response";
@@ -531,7 +571,12 @@ class CortexController {
     try { await this.command("cancel"); } catch (error) { vscode.window.showErrorMessage(errorMessage(error)); }
   }
 
+  requireIdle() {
+    if (this.busy) throw new Error("Stop the active turn before changing sessions or settings.");
+  }
+
   async newChat() {
+    this.requireIdle();
     const env = this.effectiveEnv("");
     const dataDir = env.AXON_DATA_DIR;
     const name = path.basename(this.cwd()).replace(/[^a-zA-Z0-9._-]+/g, "-") || "cortex";
@@ -544,6 +589,7 @@ class CortexController {
   }
 
   async resetSession() {
+    this.requireIdle();
     await this.command("reset");
     this.messages = [];
     this.hydrate();
@@ -573,33 +619,37 @@ class CortexController {
   }
 
   async changeCwd(cwd) {
+    this.requireIdle();
     if (!cwd) throw new Error("A working directory is required.");
     await this.command("change_cwd", { path: cwd });
   }
 
   async selectSession(sessionPath) {
+    this.requireIdle();
     if (!sessionPath) return;
     if (sessionPath === this.sessionPath) {
       this.loadCanonicalHistory(sessionPath);
       return;
     }
+    await this.command("switch_session", { path: sessionPath });
     this.sessionPath = sessionPath;
     this.meta.sessionPath = sessionPath;
     await this.context.workspaceState.update("cortex.sessionOverride", sessionPath);
     this.loadCanonicalHistory(sessionPath);
-    await this.command("switch_session", { path: sessionPath });
-    this.loadCanonicalHistory(sessionPath);
   }
 
   async selectModel(provider, model) {
+    this.requireIdle();
     await this.command("select_model", { provider, model });
   }
 
   async selectPruner(provider, model) {
+    this.requireIdle();
     await this.command("select_pruner", { provider, model });
   }
 
   async setPruneMode(mode) {
+    this.requireIdle();
     await this.command("set_prune_mode", { mode });
   }
 
@@ -636,9 +686,9 @@ class CortexController {
 
   openTerminal() {
     const executable = resolveExecutable(vscode.workspace.getConfiguration("cortex").get("executablePath", "cortex"));
-    const terminal = vscode.window.createTerminal({ name: "Cortex", cwd: this.meta.cwd || this.cwd(), env: this.effectiveEnv(this.sessionPath) });
+    const terminal = vscode.window.createTerminal({ name: "Cortex", ...(process.platform === "win32" ? { shellPath: "powershell.exe" } : {}), cwd: this.meta.cwd || this.cwd(), env: this.effectiveEnv(this.sessionPath) });
     terminal.show();
-    terminal.sendText(shellQuote(executable));
+    terminal.sendText((process.platform === "win32" ? "& " : "") + shellQuote(executable));
   }
 
   stopRuntime() {
@@ -697,6 +747,7 @@ class CortexController {
   }
 
   failRuntime(error) {
+    this.recordEvent({ kind: "runtime_error", error: error.message });
     clearTimeout(this.turnTimer);
     this.turnTimer = undefined;
     for (const pending of this.pending.values()) {
@@ -742,6 +793,7 @@ class CortexViewProvider {
           case "setPruneMode": return await this.controller.setPruneMode(message.mode);
           case "command": return await this.controller.runCommand(message.command);
           case "openTrace": return await this.controller.openTrace();
+          case "openEventLog": return await this.controller.openEventLog();
           case "openSession": return await this.controller.openSession();
           case "openConfig": return await this.controller.openConfig();
           case "openTerminal": return this.controller.openTerminal();
@@ -941,6 +993,7 @@ function webviewHtml(webview) {
     .session-actions { margin-top: 7px; }
     .session-actions > * { flex: 1; }
     @media(max-width:520px) { .chats { padding: 12px 10px 22px; }.thread { padding: 9px 3px 16px; }.composer-wrap { padding-left: 3px; padding-right: 3px; }.context .model-label, .composer-hint { display:none; }.message.user .body { max-width: 88%; } }
+    ${fs.readFileSync(path.join(__dirname, "product.css"), "utf8")}
   </style>
 </head>
 <body>
@@ -982,7 +1035,9 @@ function webviewHtml(webview) {
     const $ = (id) => document.getElementById(id);
     const els = { header:$("header"), back:$("back"), title:$("title"), status:$("status"), chats:$("chats"), thread:$("thread"), composer:$("composerWrap"), prompt:$("prompt"), send:$("send"), stop:$("stop"), cwd:$("cwd"), model:$("model"), commandMenu:$("commandMenu"), backdrop:$("backdrop"), sheet:$("sheet") };
     let state = { messages:[], busy:false, meta:{} };
-    let page = "thread";
+    const savedView = vscode.getState?.() || {};
+    let page = savedView.page === "chats" ? "chats" : "thread";
+    els.prompt.value = savedView.draft || "";
     let firstHydrate = true;
     let sheetSection = "session";
     const disclosureState = new Map();
@@ -1001,17 +1056,17 @@ function webviewHtml(webview) {
     els.cwd.onclick=()=>openSheet("workspace"); els.model.onclick=()=>openSheet("model");
     els.backdrop.onclick=(event)=>{ if(event.target===els.backdrop) closeSheet(); };
     els.prompt.addEventListener("input",()=>{ autoGrow(); renderCommandMenu(); els.send.disabled=!els.prompt.value.trim()||state.busy; });
-    els.prompt.addEventListener("keydown",(event)=>{ if(event.key==="Escape") return closeSheet(); if(event.key==="Enter"&&!event.shiftKey&&!event.altKey){event.preventDefault();send();} });
+    els.prompt.addEventListener("keydown",(event)=>{ if(event.key==="Escape") return closeSheet(); if(event.key==="Enter"&&!event.shiftKey&&!event.altKey&&!event.ctrlKey&&!event.metaKey&&!event.isComposing){event.preventDefault();send();} });
     els.commandMenu.onclick=(event)=>{ const b=event.target.closest("button[data-command]"); if(!b)return; els.prompt.value=b.dataset.command+(b.dataset.command==="/cd"?" ":""); renderCommandMenu(); if(b.dataset.command!=="/cd") send(); else els.prompt.focus(); };
     els.chats.onclick=(event)=>{ const b=event.target.closest("button[data-session]"); if(b){page="thread";post("selectSession",{path:b.dataset.session});render();return;} const c=event.target.closest("button[data-command]");if(c)post("command",{command:c.dataset.command}); };
     els.thread.onclick=(event)=>{ const b=event.target.closest("button[data-open-tool]");if(b)post("openToolPath",{tool:JSON.parse(decodeURIComponent(b.dataset.openTool))});const d=event.target.closest("button[data-diff]");if(d)post("openDiff",{path:decodeURIComponent(d.dataset.diff)}); };
     els.thread.addEventListener("toggle",(event)=>{const key=event.target?.dataset?.disclosureKey;if(key)disclosureState.set(key,event.target.open);},true);
     window.addEventListener("message",({data:msg})=>{
-      if(msg.type==="hydrate"){state=msg.state;if(firstHydrate){page=state.meta.sessionPath?"thread":"chats";firstHydrate=false;}render();}
+      if(msg.type==="hydrate"){state=msg.state;if(firstHydrate){page=savedView.page==="chats"?"chats":"thread";firstHydrate=false;}render();}
       if(msg.type==="message"){state.messages.push(msg.message);renderThread(true);}
       if(msg.type==="assistantDelta"){const m=state.messages.find(x=>x.id===msg.id);if(m)m.content+=msg.text;renderThread(true);}
       if(msg.type==="messageUpdate"){const i=state.messages.findIndex(x=>x.id===msg.message.id);if(i>=0)state.messages[i]=msg.message;renderThread(true);}
-      if(msg.type==="sessionHistory"){state.messages=Array.isArray(msg.messages)?msg.messages:[];page="thread";renderThread(true);}
+      if(msg.type==="sessionHistory"){state.messages=Array.isArray(msg.messages)?msg.messages:[];page="thread";render();}
       if(msg.type==="meta"){state.meta=msg.meta||state.meta;state.busy=Boolean(msg.busy);render();}
       if(msg.type==="showControls")openSheet(msg.section||"session");
       if(msg.type==="showChats"){page="chats";render();}
@@ -1062,12 +1117,13 @@ function webviewHtml(webview) {
     function div(className){const el=document.createElement("div");el.className=className;return el;}
     function button(text,className){const el=document.createElement("button");el.className=className;el.textContent=text;return el;}
     function autoGrow(){els.prompt.style.height="auto";els.prompt.style.height=Math.min(150,Math.max(34,els.prompt.scrollHeight))+"px";}
-    function shortPath(value){if(!value)return "";const parts=String(value).split("/").filter(Boolean);return parts.length>2?"…/"+parts.slice(-2).join("/"):value;}
+    function shortPath(value){if(!value)return "";const parts=String(value).replaceAll(String.fromCharCode(92),"/").split("/").filter(Boolean);return parts.length>2?"…/"+parts.slice(-2).join("/"):value;}
     function dateGroup(value){const date=new Date(value);if(Number.isNaN(date.getTime()))return "Older";const days=Math.floor((Date.now()-date.getTime())/86400000);return days<1?"Today":days<7?"Previous 7 days":"Older";}
     function parseJSON(value){if(!value)return{};if(typeof value==="object")return value;try{return JSON.parse(value);}catch{return{};}}
     function formatJSON(value){if(typeof value==="string"){try{return JSON.stringify(JSON.parse(value),null,2);}catch{return value;}}return JSON.stringify(value,null,2);}
     function summarize(event){const args=parseJSON(event.args);return args.path||args.command||args.pattern||args.query||args.action||event.detail||"";}
     async function copyText(value){if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(value);return;}const area=document.createElement("textarea");area.value=value;area.style.position="fixed";area.style.opacity="0";document.body.append(area);area.select();document.execCommand("copy");area.remove();}
+    ${fs.readFileSync(path.join(__dirname, "product.js"), "utf8")}
     post("ready");
   </script>
 </body></html>`;
@@ -1245,7 +1301,8 @@ function configArgs(config) {
 }
 
 function resolveExecutable(value) {
-  const expanded = expandHome(value || "cortex");
+  let expanded = expandHome(value || "cortex");
+  if (process.platform === "win32" && !path.extname(expanded)) expanded += ".exe";
   if (expanded.includes(path.sep)) return expanded;
   const realHome = process.env.SNAP_REAL_HOME || os.homedir();
   const candidates = [path.join(realHome, ".local", "bin", expanded), path.join(realHome, "go", "bin", expanded)];
@@ -1266,7 +1323,7 @@ async function openPath(filePath, message) {
   await vscode.window.showTextDocument(doc, { preview: true });
 }
 
-function shellQuote(value) { return `'${String(value).replace(/'/g, `'"'"'`)}'`; }
+function shellQuote(value) { if (process.platform === "win32") return "'" + String(value).replace(/'/g, "''") + "'"; return `'${String(value).replace(/'/g, `'"'"'`)}'`; }
 function languageForPath(filePath) {
   const extension = path.extname(filePath).slice(1).toLowerCase();
   return ({ js: "javascript", jsx: "javascriptreact", ts: "typescript", tsx: "typescriptreact", py: "python", go: "go", rs: "rust", json: "json", yaml: "yaml", yml: "yaml", md: "markdown", html: "html", css: "css", sh: "shellscript" })[extension] || "plaintext";

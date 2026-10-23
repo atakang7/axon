@@ -1,12 +1,13 @@
 {
   "name": "cortex-agent",
   "displayName": "Cortex",
-  "description": "VS Code surface for the Cortex CLI.",
-  "version": "1.0.12",
+  "description": "An accessible coding workspace with live runtime activity, sessions, and reviewable changes.",
+  "version": "1.2.0",
   "publisher": "local",
   "license": "MIT",
   "engines": {
-    "vscode": "^1.85.0"
+    "vscode": "^1.85.0",
+    "node": ">=22"
   },
   "categories": [
     "Other"
@@ -26,7 +27,12 @@
   ],
   "main": "./extension-v2.js",
   "scripts": {
-    "lint": "node --check extension-v2.js"
+    "lint": "node --check extension-v2.js && node --check product.js && node --check event-ledger.js && node --check scripts/install.cjs && node --check scripts/install-state.cjs",
+    "test": "node --test test/*.test.js",
+    "test:ui": "playwright test",
+    "package": "vsce package --no-dependencies --out dist/",
+    "install:local": "node scripts/install.cjs",
+    "check:installed": "node scripts/install-state.cjs check"
   },
   "contributes": {
     "commands": [
@@ -170,5 +176,18 @@
         }
       ]
     }
-  }
+  },
+  "extensionKind": [
+    "workspace"
+  ],
+  "devDependencies": {
+    "@playwright/test": "1.64.1",
+    "@vscode/vsce": "4.0.0",
+    "axe-core": "^4.14.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/atakang7/vscode-cortex.git"
+  },
+  "packageManager": "pnpm@11.25.0"
 }
