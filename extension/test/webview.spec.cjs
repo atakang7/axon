@@ -63,3 +63,12 @@ test('conversation and activity have no serious accessibility violations',async(
   await mount(page);await page.evaluate(fs.readFileSync(require.resolve('axe-core/axe.min.js'),'utf8'));
   for(const view of ['Conversation','Activity']) { await page.getByRole('tab',{name:new RegExp('^'+view)}).click();const result=await page.evaluate(()=>axe.run(document,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa']}}));expect(result.violations.map(v=>({id:v.id,nodes:v.nodes.map(n=>n.target)}))).toEqual([]); }
 });
+test('the pruner control shows the free review pool and offers only free models',async({page})=>{
+  const state=fixture();Object.assign(state.meta,{provider:'openrouter',model:'paid/main',prunerProvider:'openrouter',pruner:'a/one:free + b/two:free',prunerModels:['a/one:free','b/two:free'],providers:{openrouter:['paid/main','a/one:free','b/two:free']}});
+  state.messages=[{id:'r',role:'assistant',content:'done',status:'done',events:[{id:'read',kind:'tool',name:'read',args:{files:[{path:'a/x.go'},{path:'b/y.go'}]},result:'ok',status:'done'}]}];
+  await mount(page,state);await expect(page.getByText('2 files: x.go, y.go')).toBeVisible();
+  await page.getByRole('button',{name:'Cortex controls',exact:true}).click();await page.getByRole('button',{name:'Setup',exact:true}).click();
+  const pruner=page.getByRole('combobox',{name:'Context pruner'});
+  await expect(pruner.locator('option:checked')).toHaveText('Free review pool: a/one:free + b/two:free');
+  await expect(pruner.locator('option:not([disabled])')).toHaveText(['a/one:free','b/two:free']);
+});

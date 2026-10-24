@@ -2,7 +2,7 @@
   "name": "cortex-agent",
   "displayName": "Cortex",
   "description": "An accessible coding workspace with live runtime activity, sessions, and reviewable changes.",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "publisher": "local",
   "license": "MIT",
   "engines": {

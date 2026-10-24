@@ -27,3 +27,45 @@ test('stdout decodes fragmented UTF-8 before parsing protocol records',async()=>
   for(let i=0;i<bytes.length;i++)child.stdout.write(bytes.subarray(i,i+1));
   await started;assert.equal(received.length,1);assert.equal(received[0].text,'Türkçe: ğüşiöç ✓');c.dispose();
 });
+function turnController(){
+  const c=controller();c.post=()=>{};c.hydrate=()=>{};c.activeAssistantId='a1';
+  c.messages=[{id:'a1',role:'assistant',content:'',events:[],status:'running'}];
+  return c;
+}
+const prunes=c=>c.messages[0].events.filter(e=>e.kind==='prune');
+test('background category review shows as one pruning activity',()=>{
+  const c=turnController();
+  c.handleRuntimeEvent({kind:'info',text:'background category review started: 31000 estimated tokens, full active context'});
+  assert.equal(prunes(c)[0].status,'running');assert.match(prunes(c)[0].detail,/31000/);
+  c.handleRuntimeEvent({kind:'prune_end',prune:{Before:31000,After:12000}});
+  assert.equal(prunes(c).length,1);assert.equal(prunes(c)[0].status,'done');assert.equal(prunes(c)[0].detail,'31000 to 12000 tokens');
+  c.dispose();
+});
+test('prune_end without a start still records the pass',()=>{
+  const c=turnController();
+  c.handleRuntimeEvent({kind:'prune_end',prune:{Before:90000,After:40000,Rejected:['b1']}});
+  assert.equal(prunes(c)[0].status,'done');assert.equal(prunes(c)[0].detail,'90000 to 40000 tokens, 1 rejected');c.dispose();
+});
+test('a review cut off by the end of the turn is marked skipped',()=>{
+  const c=turnController();c.loadCanonicalHistory=()=>{};
+  c.handleRuntimeEvent({kind:'info',text:'background category review started: 5000 estimated tokens, full active context'});
+  c.handleProtocol({type:'turn_complete',ok:true});
+  assert.equal(prunes(c)[0].status,'skipped');assert.equal(c.activePruneId,'');c.dispose();
+});
+test('failed or discarded reviews close the activity, other notices are listed',()=>{
+  const c=turnController();
+  c.handleRuntimeEvent({kind:'info',text:'background category review started: 5000 estimated tokens, full active context'});
+  c.handleRuntimeEvent({kind:'error',text:'category review skipped; context retained',error:'all reviewers failed'});
+  assert.equal(prunes(c)[0].status,'error');
+  c.handleRuntimeEvent({kind:'info',text:'background category review started: 6000 estimated tokens, full active context'});
+  c.handleRuntimeEvent({kind:'info',text:'category review discarded: task or context changed'});
+  assert.equal(prunes(c)[1].status,'skipped');
+  c.handleRuntimeEvent({kind:'info',text:'context gathered one item per round; asking the model to plan and batch its next lookups'});
+  const info=c.messages[0].events.filter(e=>e.kind==='info');
+  assert.equal(info.length,1);assert.equal(info[0].status,'done');c.dispose();
+});
+test('bridge state exposes the free pruner pool',()=>{
+  const c=controller();c.hydrate=()=>{};
+  c.applyState({pruner_model:'a:free + b:free',pruner_models:['a:free','b:free']});
+  assert.deepEqual([...c.meta.prunerModels],['a:free','b:free']);c.dispose();
+});

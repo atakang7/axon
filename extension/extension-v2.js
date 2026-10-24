@@ -236,6 +236,8 @@ class CortexController {
       clearTimeout(this.turnTimer);
       this.turnTimer = undefined;
       if (message.state) this.applyState(message.state);
+      // An unfinished background review is cancelled with the turn.
+      if (this.activePruneId) this.finishPrune("skipped", "Turn ended before the review finished; nothing removed");
       const assistant = this.outputAssistant();
       if (assistant) {
         assistant.status = message.ok || message.interrupted ? "done" : "failed";
@@ -274,6 +276,7 @@ class CortexController {
       model: state.model || "",
       prunerProvider: state.pruner_provider || "",
       pruner: state.pruner_model || "",
+      prunerModels: state.pruner_models || [],
       pruneMode: state.prune_mode || "moderate",
       providers: state.providers || {},
       sessionId: session.id || "",
@@ -363,23 +366,31 @@ class CortexController {
     } else if (kind === "api_call") {
       this.meta.status = "Waiting for model";
     } else if (kind === "prune_start") {
-      this.activePruneId = `prune-${event.turn || this.meta.turn}-${Date.now()}`;
+      this.startPrune(event, "Context pruning", pruneDetail(event.prune));
       this.meta.status = "Context pruning";
-      this.addActivity({
-        id: this.activePruneId,
-        kind: "prune",
-        name: "Context pruning",
-        status: "running",
-        detail: pruneDetail(event.prune)
-      });
     } else if (kind === "prune_end") {
+      // Background category reviews and input-budget compaction announce
+      // themselves with an info event, or not at all, instead of prune_start.
+      if (!this.activePruneId) this.startPrune(event, "Context pruned", "");
       this.finishPrune("done", pruneDetail(event.prune));
       this.meta.status = "Working";
-    } else if (kind === "info" && /^retry\s/i.test(event.text || "")) {
-      this.addActivity({ id: `info-${Date.now()}`, kind: "info", name: event.text, status: "running" });
+    } else if (kind === "info") {
+      const text = event.text || "";
+      const tokens = /review started: (\d+)/i.exec(text)?.[1];
+      if (/^background category review started/i.test(text)) {
+        // Runs beside the main agent, so the status line stays on the turn.
+        this.startPrune(event, "Background context review", tokens ? `${tokens} tokens, full context` : "Full context");
+      } else if (/^input budget:/i.test(text)) {
+        this.startPrune(event, "Compacting context", text.replace(/^input budget:\s*/i, ""));
+        this.meta.status = "Compacting context";
+      } else if (/^category review discarded/i.test(text) && this.activePruneId) {
+        this.finishPrune("skipped", "Task or context changed; nothing removed");
+      } else if (text) {
+        this.addActivity({ id: uid("info"), kind: "info", name: text, status: "done" });
+      }
     } else if (kind === "error") {
       const detail = event.err || event.error || event.text || "Runtime error";
-      if (this.activePruneId && (/^prune skipped/i.test(event.text || "") || /^pruner:/i.test(detail))) {
+      if (this.activePruneId && (/^(prune skipped|category review skipped|category update not persisted)/i.test(event.text || "") || /^pruner:/i.test(detail))) {
         this.finishPrune("error", detail);
         this.meta.status = "Pruning skipped; continuing";
       } else {
@@ -426,6 +437,12 @@ class CortexController {
     if (!assistant) return;
     assistant.events = [...(assistant.events || []), activity];
     this.post({ type: "messageUpdate", message: assistant });
+  }
+
+  startPrune(event, name, detail) {
+    if (this.activePruneId) this.finishPrune("done", "");
+    this.activePruneId = uid("prune");
+    this.addActivity({ id: this.activePruneId, kind: "prune", name, status: "running", detail });
   }
 
   finishPrune(status, detail) {
@@ -1104,8 +1121,8 @@ function webviewHtml(webview) {
     function closeSheet(){els.backdrop.classList.add("hidden");}
     function renderSheet(){const m=state.meta||{};const root=document.createDocumentFragment();const head=div("sheet-head");const h=document.createElement("h2");h.textContent="Cortex";const close=button("×","icon");close.title="Close";close.setAttribute("aria-label","Close controls");close.onclick=closeSheet;head.append(h,close);root.append(head);const tabs=div("sheet-tabs");[["setup","Setup"],["session","Session"],["actions","Actions"]].forEach(([key,label])=>{const b=button(label,"sheet-tab"+(sheetSection===key?" active":""));b.onclick=()=>{sheetSection=key;renderSheet();};tabs.append(b);});root.append(tabs);if(sheetSection==="setup")root.append(sectionWorkspace(m),sectionModels(m));else if(sheetSection==="actions")root.append(sectionCommands());else root.append(sectionSession(m));els.sheet.replaceChildren(root); }
     function sectionWorkspace(m){const s=section("Workspace");const label=document.createElement("label");label.className="field";label.textContent="Working directory";const row=div("row");const input=document.createElement("input");input.value=m.cwd||"";const apply=button("Apply","secondary");apply.onclick=()=>post("changeCwd",{path:input.value});row.append(input,apply);label.append(row);s.append(label);return s; }
-    function sectionModels(m){const s=section("Models");s.append(modelField("Main model",m.provider,m.model,"selectModel",m.providers),modelField("Context pruner",m.prunerProvider,m.pruner,"selectPruner",m.providers));const label=div("section-title");label.textContent="Prune mode";s.append(label);const seg=div("segments");["low","moderate","extreme"].forEach(mode=>{const b=button(mode,mode===m.pruneMode?"active":"");b.onclick=()=>post("setPruneMode",{mode});seg.append(b);});s.append(seg);return s; }
-    function modelField(label,currentProvider,currentModel,type,providers){const wrap=document.createElement("label");wrap.className="field";wrap.textContent=label;const select=document.createElement("select");for(const [provider,models] of Object.entries(providers||{})){const group=document.createElement("optgroup");group.label=provider;for(const model of models){const option=document.createElement("option");option.value=provider+"\u0000"+model;option.textContent=model;option.selected=provider===currentProvider&&model===currentModel;group.append(option);}select.append(group);}select.onchange=()=>{const [provider,model]=select.value.split("\u0000");post(type,{provider,model});};wrap.append(select);return wrap; }
+    function sectionModels(m){const s=section("Models");s.append(modelField("Main model",m.provider,m.model,"selectModel",m.providers),modelField("Context pruner",m.prunerProvider,m.pruner,"selectPruner",m.providers,m.prunerModels));const label=div("section-title");label.textContent="Prune mode";s.append(label);const seg=div("segments");["low","moderate","extreme"].forEach(mode=>{const b=button(mode,mode===m.pruneMode?"active":"");b.onclick=()=>post("setPruneMode",{mode});seg.append(b);});s.append(seg);return s; }
+    function modelField(label,currentProvider,currentModel,type,providers,pool){const wrap=document.createElement("label");wrap.className="field";wrap.textContent=label;const select=document.createElement("select");if(pool?.length>1){const option=document.createElement("option");option.value="";option.disabled=true;option.selected=true;option.textContent="Free review pool: "+pool.join(" + ");select.append(option);wrap.title="Every pool model must agree before a block is removed. Choosing one model replaces the pool.";}for(const [provider,models] of Object.entries(providers||{})){const group=document.createElement("optgroup");group.label=provider;for(const model of models){if(type==="selectPruner"&&!model.endsWith(":free"))continue;const option=document.createElement("option");option.value=provider+"\u0000"+model;option.textContent=model;option.selected=provider===currentProvider&&model===currentModel;group.append(option);}select.append(group);}select.onchange=()=>{const [provider,model]=select.value.split("\u0000");post(type,{provider,model});};wrap.append(select);return wrap; }
     function sectionSession(m){const s=section("Current session");const grid=div("detail-grid");[["Title",m.sessionTitle,"wide"],["Turn",m.turn],["Messages",m.messageCount],["Undo stack",m.edits?.length||0],["Tokens",(m.usage?.prompt||0)+" in · "+(m.usage?.completion||0)+" out"],["Next undo",editLabel(m.edits?.at?.(-1)),"wide"],["Session file",m.sessionPath,"wide"]].forEach(([k,v,size])=>{const d=div("detail"+(size?" "+size:""));const a=document.createElement("span");a.textContent=k;const b=document.createElement("span");b.textContent=v??"";b.title=String(v??"");d.append(a,b);grid.append(d);});s.append(grid);const row=div("row session-actions");const undo=button(m.undoing?"Undoing…":"Undo last edit","secondary");undo.disabled=state.busy||m.undoing;undo.title=undoTarget();undo.onclick=()=>post("undo");const reset=button("Reset session","secondary danger");reset.disabled=state.busy||m.undoing;reset.onclick=()=>post("resetSession");row.append(undo,reset);s.append(row);return s; }
     function sectionCommands(){const s=section("Open & manage");const row=div("action-grid");[["showChats","Chats"],["openTrace","Trace log"],["openSession","Session JSON"],["openConfig","Configuration"],["openTerminal","Cortex TUI"],["restart","Restart runtime"]].forEach(([action,label])=>{const b=button(label,"secondary");b.onclick=()=>{if(action==="showChats"){page="chats";closeSheet();render();}else post(action);};row.append(b);});s.append(row);return s; }
     function section(title){const s=div("section");const h=div("section-title");h.textContent=title;s.append(h);return s;}
@@ -1121,7 +1138,7 @@ function webviewHtml(webview) {
     function dateGroup(value){const date=new Date(value);if(Number.isNaN(date.getTime()))return "Older";const days=Math.floor((Date.now()-date.getTime())/86400000);return days<1?"Today":days<7?"Previous 7 days":"Older";}
     function parseJSON(value){if(!value)return{};if(typeof value==="object")return value;try{return JSON.parse(value);}catch{return{};}}
     function formatJSON(value){if(typeof value==="string"){try{return JSON.stringify(JSON.parse(value),null,2);}catch{return value;}}return JSON.stringify(value,null,2);}
-    function summarize(event){const args=parseJSON(event.args);return args.path||args.command||args.pattern||args.query||args.action||event.detail||"";}
+    function summarize(event){const args=parseJSON(event.args);if(Array.isArray(args.files)&&args.files.length)return args.files.length===1?String(args.files[0]?.path||args.files[0]):args.files.length+" files: "+args.files.map(f=>fileName(f?.path||f)).join(", ");return args.path||args.command||args.pattern||args.query||args.action||event.detail||"";}
     async function copyText(value){if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(value);return;}const area=document.createElement("textarea");area.value=value;area.style.position="fixed";area.style.opacity="0";document.body.append(area);area.select();document.execCommand("copy");area.remove();}
     ${fs.readFileSync(path.join(__dirname, "product.js"), "utf8")}
     post("ready");
@@ -1280,7 +1297,9 @@ function normalizeUsage(usage = {}) {
 function pruneDetail(prune = {}) {
   const before = prune.Before || prune.before || 0;
   const after = prune.After || prune.after || 0;
-  return after ? `${before} to ${after} tokens` : `${before} tokens`;
+  const rejected = (prune.Rejected || prune.rejected || []).length;
+  const text = after ? `${before} to ${after} tokens` : before ? `${before} tokens` : "";
+  return rejected ? `${text}, ${rejected} rejected` : text;
 }
 
 function parseArgs(raw) {
