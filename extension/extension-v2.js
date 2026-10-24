@@ -383,6 +383,9 @@ class CortexController {
       } else if (/^input budget:/i.test(text)) {
         this.startPrune(event, "Compacting context", text.replace(/^input budget:\s*/i, ""));
         this.meta.status = "Compacting context";
+      } else if (/^context folded:/i.test(text)) {
+        // Finished runs folded to run cards; prune_end follows with the sizes.
+        this.startPrune(event, "Folding finished runs", text.replace(/^context folded:\s*/i, "").replace(/;.*$/, ""));
       } else if (/^category review discarded/i.test(text) && this.activePruneId) {
         this.finishPrune("skipped", "Task or context changed; nothing removed");
       } else if (text) {

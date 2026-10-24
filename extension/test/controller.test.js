@@ -69,3 +69,10 @@ test('bridge state exposes the free pruner pool',()=>{
   c.applyState({pruner_model:'a:free + b:free',pruner_models:['a:free','b:free']});
   assert.deepEqual([...c.meta.prunerModels],['a:free','b:free']);c.dispose();
 });
+test('folding finished runs shows as one pruning activity with its result',()=>{
+  const c=turnController();
+  c.handleRuntimeEvent({kind:'info',text:'context folded: 2 finished runs to run cards; originals via recall'});
+  assert.equal(prunes(c)[0].name,'Folding finished runs');assert.equal(prunes(c)[0].detail,'2 finished runs to run cards');
+  c.handleRuntimeEvent({kind:'prune_end',prune:{Before:218000,After:14000}});
+  assert.equal(prunes(c).length,1);assert.equal(prunes(c)[0].status,'done');assert.equal(prunes(c)[0].detail,'218000 to 14000 tokens');c.dispose();
+});
