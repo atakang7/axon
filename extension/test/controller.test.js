@@ -72,7 +72,14 @@ test('bridge state exposes the free pruner pool',()=>{
 test('folding finished runs shows as one pruning activity with its result',()=>{
   const c=turnController();
   c.handleRuntimeEvent({kind:'info',text:'context folded: 2 finished runs to run cards; originals via recall'});
-  assert.equal(prunes(c)[0].name,'Folding finished runs');assert.equal(prunes(c)[0].detail,'2 finished runs to run cards');
+  assert.equal(prunes(c)[0].name,'Folding finished work');assert.equal(prunes(c)[0].detail,'2 finished runs to run cards');
   c.handleRuntimeEvent({kind:'prune_end',prune:{Before:218000,After:14000}});
   assert.equal(prunes(c).length,1);assert.equal(prunes(c)[0].status,'done');assert.equal(prunes(c)[0].detail,'218000 to 14000 tokens');c.dispose();
+});
+test('enrichment shows as a trimming activity',()=>{
+  const c=turnController();
+  c.handleRuntimeEvent({kind:'info',text:'context enriched: 11 blocks trimmed to what the goal needs; originals via recall'});
+  assert.equal(prunes(c)[0].name,'Trimming context');assert.equal(prunes(c)[0].detail,'11 blocks trimmed to what the goal needs');
+  c.handleRuntimeEvent({kind:'prune_end',prune:{Before:30000,After:12000}});
+  assert.equal(prunes(c)[0].status,'done');c.dispose();
 });
