@@ -80,3 +80,23 @@ test('the goal bar shows each criterion and its proof state',async({page})=>{
   await expect(page.getByLabel('K2 failed: apk installs')).toHaveText('K2 ✗');
   const none=fixture();await mount(page,none);await expect(page.locator('#goal')).toBeHidden();
 });
+test('models: favorites, search, and providers with the automatic choice',async({page})=>{
+  const state=fixture();Object.assign(state.meta,{provider:'openrouter',model:'z-ai/glm-5.2',favorites:['z-ai/glm-5.2'],route:'baidu/fp8',routeAuto:true,openrouter:true});
+  await mount(page,state);
+  await page.getByRole('button',{name:'Cortex controls',exact:true}).click();await page.getByRole('button',{name:'Setup',exact:true}).click();
+  expect(await page.evaluate(()=>window.sent.some(m=>m.type==='modelsSearch'))).toBe(true);
+  await emit(page,{type:'modelResults',data:{favorites:[{id:'z-ai/glm-5.2',name:'Z.ai: GLM 5.2',prompt:3.4e-8,completion:7e-6}],models:[{id:'qwen/qwen3-coder',name:'Qwen3 Coder',prompt:2e-7,completion:8e-7}]}});
+  await emit(page,{type:'endpointResults',data:{model:'z-ai/glm-5.2',auto:'baidu/fp8',profile:{input:30000,output:1500,hit_rate:0.6},endpoints:[
+    {tag:'wafer/us',prompt:3.4e-8,completion:7e-6,cache_read:3.3e-8,cost_per_request:0.0115,eligible:true,uptime:100},
+    {tag:'baidu/fp8',prompt:1.9e-7,completion:5.9e-7,cache_read:3.5e-8,cost_per_request:0.0038,eligible:true,uptime:100},
+    {tag:'tiny',prompt:1e-8,completion:1e-8,cache_read:0,cost_per_request:0.0001,eligible:false,uptime:-1}]}});
+  await expect(page.getByRole('button',{name:'Remove from favorites: z-ai/glm-5.2'})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Auto: cheapest for your usage baidu/fp8 · $0.0038/request'})).toHaveAttribute('aria-pressed','true');
+  await expect(page.getByRole('button',{name:/^tiny /})).toBeDisabled();
+  await page.getByRole('button',{name:'Use qwen/qwen3-coder'}).click();
+  expect(await page.evaluate(()=>window.sent.some(m=>m.type==='selectModel'&&m.model==='qwen/qwen3-coder'))).toBe(true);
+  await page.getByRole('button',{name:/^wafer\/us /}).click();
+  expect(await page.evaluate(()=>window.sent.some(m=>m.type==='selectRoute'&&m.route==='wafer/us'))).toBe(true);
+  const search=page.getByRole('searchbox',{name:'Search OpenRouter models'});await search.fill('qwen');
+  await expect.poll(()=>page.evaluate(()=>window.sent.filter(m=>m.type==='modelsSearch').pop()?.query)).toBe('qwen');
+});

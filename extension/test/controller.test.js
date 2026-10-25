@@ -108,3 +108,8 @@ test('a configured executable that does not exist falls back to the installed on
     assert.equal(resolveExecutable(real,w=>warnings.push(w)),real);assert.equal(warnings.length,1);
   }finally{ if(old===undefined) delete process.env.SNAP_REAL_HOME; else process.env.SNAP_REAL_HOME=old; }
 });
+test('model choice state from the bridge reaches the view',()=>{
+  const c=controller();c.hydrate=()=>{};
+  c.applyState({model:'z-ai/glm-5.2',favorites:['z-ai/glm-5.2'],route:'baidu/fp8',route_auto:true,openrouter:true});
+  assert.deepEqual([...c.meta.favorites],['z-ai/glm-5.2']);assert.equal(c.meta.route,'baidu/fp8');assert.equal(c.meta.routeAuto,true);assert.equal(c.meta.openrouter,true);c.dispose();
+});

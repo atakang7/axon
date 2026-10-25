@@ -280,6 +280,10 @@ class CortexController {
       prunerModels: state.pruner_models || [],
       pruneMode: state.prune_mode || "moderate",
       providers: state.providers || {},
+      favorites: state.favorites || [],
+      route: state.route || "",
+      routeAuto: state.route_auto !== false,
+      openrouter: Boolean(state.openrouter),
       sessionId: session.id || "",
       sessionPath: session.path || "",
       sessionTitle: session.title || "New chat",
@@ -670,6 +674,28 @@ class CortexController {
     await this.command("select_model", { provider, model });
   }
 
+  // OpenRouter catalog: search, favourites and provider routes. Results go to
+  // the webview as modelResults / endpointResults.
+  async searchModels(query) {
+    const res = await this.command("models", { query: String(query || "") });
+    this.post({ type: "modelResults", data: res.data || {} });
+  }
+
+  async toggleFavorite(model, on) {
+    await this.command("favorite", { model, on: Boolean(on) });
+  }
+
+  async loadEndpoints(model) {
+    const res = await this.command("endpoints", { model: model || this.meta.model || "" });
+    this.post({ type: "endpointResults", data: res.data || null });
+  }
+
+  async selectRoute(route) {
+    this.requireIdle();
+    await this.command("select_route", { route: route || "" });
+    await this.loadEndpoints(this.meta.model);
+  }
+
   async selectPruner(provider, model) {
     this.requireIdle();
     await this.command("select_pruner", { provider, model });
@@ -880,6 +906,10 @@ class CortexViewProvider {
           case "selectSession": return await this.controller.selectSession(message.path);
           case "selectModel": return await this.controller.selectModel(message.provider, message.model);
           case "selectPruner": return await this.controller.selectPruner(message.provider, message.model);
+          case "modelsSearch": return await this.controller.searchModels(message.query);
+          case "toggleFavorite": return await this.controller.toggleFavorite(message.model, message.on);
+          case "loadEndpoints": return await this.controller.loadEndpoints(message.model);
+          case "selectRoute": return await this.controller.selectRoute(message.route);
           case "setPruneMode": return await this.controller.setPruneMode(message.mode);
           case "command": return await this.controller.runCommand(message.command);
           case "openTrace": return await this.controller.openTrace();
@@ -1079,6 +1109,18 @@ function webviewHtml(webview) {
     .section + .section { border-top: 1px solid var(--line); }
     .section-title { margin-bottom: 6px; font-size: 11px; font-weight: 650; letter-spacing: .01em; }
     .field { display: grid; gap: 4px; margin-bottom: 7px; color: var(--muted); font-size: 11px; }
+    .model-current { margin: 2px 0 8px; font-size: 12px; overflow-wrap: anywhere; }
+    .model-search { width: 100%; margin: 4px 0 6px; }
+    .model-list { display: grid; gap: 2px; max-height: 240px; overflow: auto; margin-bottom: 8px; }
+    .model-row { display: flex; align-items: stretch; gap: 2px; }
+    .model-row .star { flex: none; width: 26px; color: var(--muted); }
+    .model-row .star.on { color: var(--vscode-charts-yellow, #e2c08d); }
+    .model-pick, .route-pick { flex: 1; display: grid; gap: 1px; min-width: 0; padding: 5px 8px; text-align: left; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--fg); }
+    .model-pick:hover, .route-pick:hover:not(:disabled) { background: var(--hover); }
+    .model-row.active .model-pick, .route-pick.active { border-color: var(--vscode-focusBorder, #4daafc); }
+    .route-pick:disabled { opacity: .45; }
+    .model-name { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .model-meta { font-size: 10.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .field input, .field select { width: 100%; height: 30px; padding: 0 7px; border: 1px solid var(--line); border-radius: 5px; background: var(--input); }
     .row { display: flex; gap: 6px; align-items: center; }
     .row > * { min-width: 0; }
@@ -1199,6 +1241,8 @@ function webviewHtml(webview) {
     window.addEventListener("message",({data:msg})=>{
       if(msg.type==="hydrate"){state=msg.state;if(firstHydrate){page=savedView.page==="chats"?"chats":"thread";firstHydrate=false;}render();}
       if(msg.type==="message"){state.messages.push(msg.message);renderThread(true);}
+      if(msg.type==="modelResults"){modelData=msg.data||{};refreshSheet();}
+      if(msg.type==="endpointResults"){routeData=msg.data||null;refreshSheet();}
       if(msg.type==="assistantDelta"){const m=state.messages.find(x=>x.id===msg.id);if(m)m.content+=msg.text;renderThread(true);}
       if(msg.type==="messageUpdate"){const i=state.messages.findIndex(x=>x.id===msg.message.id);if(i>=0)state.messages[i]=msg.message;renderThread(true);}
       if(msg.type==="sessionHistory"){state.messages=Array.isArray(msg.messages)?msg.messages:[];page="thread";render();}
@@ -1240,7 +1284,14 @@ function webviewHtml(webview) {
     function closeSheet(){els.backdrop.classList.add("hidden");}
     function renderSheet(){const m=state.meta||{};const root=document.createDocumentFragment();const head=div("sheet-head");const h=document.createElement("h2");h.textContent="Cortex";const close=button("×","icon");close.title="Close";close.setAttribute("aria-label","Close controls");close.onclick=closeSheet;head.append(h,close);root.append(head);const tabs=div("sheet-tabs");[["setup","Setup"],["session","Session"],["actions","Actions"]].forEach(([key,label])=>{const b=button(label,"sheet-tab"+(sheetSection===key?" active":""));b.onclick=()=>{sheetSection=key;renderSheet();};tabs.append(b);});root.append(tabs);if(sheetSection==="setup")root.append(sectionWorkspace(m),sectionModels(m));else if(sheetSection==="actions")root.append(sectionCommands());else root.append(sectionSession(m));els.sheet.replaceChildren(root); }
     function sectionWorkspace(m){const s=section("Workspace");const label=document.createElement("label");label.className="field";label.textContent="Working directory";const row=div("row");const input=document.createElement("input");input.value=m.cwd||"";const apply=button("Apply","secondary");apply.onclick=()=>post("changeCwd",{path:input.value});row.append(input,apply);label.append(row);s.append(label);return s; }
-    function sectionModels(m){const s=section("Models");s.append(modelField("Main model",m.provider,m.model,"selectModel",m.providers),modelField("Context pruner",m.prunerProvider,m.pruner,"selectPruner",m.providers,m.prunerModels));const label=div("section-title");label.textContent="Prune mode";s.append(label);const seg=div("segments");["low","moderate","extreme"].forEach(mode=>{const b=button(mode,mode===m.pruneMode?"active":"");b.onclick=()=>post("setPruneMode",{mode});seg.append(b);});s.append(seg);return s; }
+    let modelData={},routeData=null,modelQuery="",modelTimer=null,modelAsked=false,routeAsked="",sheetKey="";
+    function refreshSheet(){if(els.backdrop.classList.contains("hidden")||sheetSection!=="setup")return;const typing=document.activeElement?.classList?.contains("model-search");renderSheet();if(typing){const i=els.sheet.querySelector(".model-search");if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length);}}}
+    function refreshSheetOnChoice(){const m=state.meta||{};const key=[m.model,m.route,m.routeAuto,(m.favorites||[]).join(",")].join("|");if(key!==sheetKey){sheetKey=key;refreshSheet();}}
+    function perM(v){return v>0?"$"+(v*1e6).toFixed(2):"free";}
+    function isFav(id){return (state.meta?.favorites||[]).includes(id);}
+    function modelList(list,m){const box=div("model-list");box.setAttribute("role","list");for(const x of list){const row=div("model-row"+(x.id===m.model?" active":""));row.setAttribute("role","listitem");const fav=isFav(x.id);const star=button(fav?"★":"☆","icon star"+(fav?" on":""));star.setAttribute("aria-label",(fav?"Remove from favorites: ":"Add to favorites: ")+x.id);star.onclick=()=>{post("toggleFavorite",{model:x.id,on:!fav});post("modelsSearch",{query:modelQuery});};const pick=button("","model-pick");pick.title=x.id;pick.setAttribute("aria-label","Use "+x.id);const name=document.createElement("span");name.className="model-name";name.textContent=x.name||x.id;const meta=document.createElement("span");meta.className="model-meta";meta.textContent=x.id+(x.prompt!==undefined?" · in "+perM(x.prompt)+" · out "+perM(x.completion)+"/M":"");pick.append(name,meta);pick.onclick=()=>post("selectModel",{provider:m.provider||"openrouter",model:x.id});row.append(star,pick);box.append(row);}return box;}
+    function sectionRoute(m){const s=div("route");const t=div("section-title");t.textContent="Provider";s.append(t);if(!routeData||routeData.model!==m.model){if(routeAsked!==m.model){routeAsked=m.model;post("loadEndpoints",{model:m.model});}const w=div("model-meta");w.textContent="Loading providers…";s.append(w);return s;}const eps=[...(routeData.endpoints||[])].sort((a,b)=>(b.eligible-a.eligible)||(a.cost_per_request-b.cost_per_request));const auto=eps.find(e=>e.tag===routeData.auto);const p=routeData.profile||{};const note=div("model-meta");note.textContent="Cost per request for your usage: ~"+Math.round((p.input||0)/1000)+"K in, ~"+Math.round((p.output||0)/100)/10+"K out, "+Math.round((p.hit_rate||0)*100)+"% cache hits";s.append(note);const box=div("model-list");const row=(label,sub,active,disabled,route)=>{const b=button("","route-pick"+(active?" active":""));b.disabled=disabled;b.setAttribute("aria-pressed",String(active));const a=document.createElement("span");a.className="model-name";a.textContent=label;const c=document.createElement("span");c.className="model-meta";c.textContent=sub;b.append(a,c);b.onclick=()=>post("selectRoute",{route});box.append(b);};row("Auto: cheapest for your usage",auto?auto.tag+" · $"+auto.cost_per_request.toFixed(4)+"/request":"no eligible provider",m.routeAuto,false,"");for(const e of eps)row(e.tag,"$"+e.cost_per_request.toFixed(4)+"/request · in "+perM(e.prompt)+" · cache "+perM(e.cache_read)+" · out "+perM(e.completion)+"/M"+(e.uptime>=0?" · up "+Math.round(e.uptime)+"%":"")+(e.eligible?"":" · not usable"),!m.routeAuto&&m.route===e.tag,!e.eligible,e.tag);s.append(box);return s;}
+    function sectionModels(m){const s=section("Model");if(!modelAsked){modelAsked=true;post("modelsSearch",{query:modelQuery});}const cur=div("model-current");cur.textContent=m.model?"Using "+m.model+(m.route?" via "+m.route:""):"No model selected";s.append(cur);if((modelData.favorites||[]).length){const f=div("section-title");f.textContent="Favorites";s.append(f,modelList(modelData.favorites,m));}const search=document.createElement("input");search.type="search";search.className="model-search";search.placeholder="Search OpenRouter models";search.setAttribute("aria-label","Search OpenRouter models");search.value=modelQuery;search.oninput=()=>{modelQuery=search.value;clearTimeout(modelTimer);modelTimer=setTimeout(()=>post("modelsSearch",{query:modelQuery}),250);};s.append(search,modelList(modelData.models||[],m));if(m.openrouter)s.append(sectionRoute(m));s.append(modelField("Context pruner",m.prunerProvider,m.pruner,"selectPruner",m.providers,m.prunerModels));const label=div("section-title");label.textContent="Prune mode";s.append(label);const seg=div("segments");["low","moderate","extreme"].forEach(mode=>{const b=button(mode,mode===m.pruneMode?"active":"");b.onclick=()=>post("setPruneMode",{mode});seg.append(b);});s.append(seg);return s; }
     function modelField(label,currentProvider,currentModel,type,providers,pool){const wrap=document.createElement("label");wrap.className="field";wrap.textContent=label;const select=document.createElement("select");if(pool?.length>1){const option=document.createElement("option");option.value="";option.disabled=true;option.selected=true;option.textContent="Free review pool: "+pool.join(" + ");select.append(option);wrap.title="Every pool model must agree before a block is removed. Choosing one model replaces the pool.";}for(const [provider,models] of Object.entries(providers||{})){const group=document.createElement("optgroup");group.label=provider;for(const model of models){if(type==="selectPruner"&&!model.endsWith(":free"))continue;const option=document.createElement("option");option.value=provider+"\u0000"+model;option.textContent=model;option.selected=provider===currentProvider&&model===currentModel;group.append(option);}select.append(group);}select.onchange=()=>{const [provider,model]=select.value.split("\u0000");post(type,{provider,model});};wrap.append(select);return wrap; }
     function sectionSession(m){const s=section("Current session");const grid=div("detail-grid");[["Title",m.sessionTitle,"wide"],["Turn",m.turn],["Messages",m.messageCount],["Undo stack",m.edits?.length||0],["Tokens",(m.usage?.prompt||0)+" in · "+(m.usage?.completion||0)+" out"],["Next undo",editLabel(m.edits?.at?.(-1)),"wide"],["Session file",m.sessionPath,"wide"]].forEach(([k,v,size])=>{const d=div("detail"+(size?" "+size:""));const a=document.createElement("span");a.textContent=k;const b=document.createElement("span");b.textContent=v??"";b.title=String(v??"");d.append(a,b);grid.append(d);});s.append(grid);const row=div("row session-actions");const undo=button(m.undoing?"Undoing…":"Undo last edit","secondary");undo.disabled=state.busy||m.undoing;undo.title=undoTarget();undo.onclick=()=>post("undo");const reset=button("Reset session","secondary danger");reset.disabled=state.busy||m.undoing;reset.onclick=()=>post("resetSession");row.append(undo,reset);s.append(row);return s; }
     function sectionCommands(){const s=section("Open & manage");const row=div("action-grid");[["showChats","Chats"],["openTrace","Trace log"],["openSession","Session JSON"],["openConfig","Configuration"],["openTerminal","Cortex TUI"],["restart","Restart runtime"]].forEach(([action,label])=>{const b=button(label,"secondary");b.onclick=()=>{if(action==="showChats"){page="chats";closeSheet();render();}else post(action);};row.append(b);});s.append(row);return s; }
