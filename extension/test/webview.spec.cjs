@@ -100,3 +100,16 @@ test('models: favorites, search, and providers with the automatic choice',async(
   const search=page.getByRole('searchbox',{name:'Search OpenRouter models'});await search.fill('qwen');
   await expect.poll(()=>page.evaluate(()=>window.sent.filter(m=>m.type==='modelsSearch').pop()?.query)).toBe('qwen');
 });
+test('the free filter asks for free models and the pruner offers every free model',async({page})=>{
+  const state=fixture();Object.assign(state.meta,{provider:'openrouter',model:'z-ai/glm-5.2',favorites:[],openrouter:false,providers:{openrouter:['z-ai/glm-5.2']}});
+  await mount(page,state);
+  await page.getByRole('button',{name:'Cortex controls',exact:true}).click();await page.getByRole('button',{name:'Setup',exact:true}).click();
+  await emit(page,{type:'modelResults',data:{models:[{id:'a/x',name:'A X',prompt:1e-6,completion:2e-6}],free:[{id:'nvidia/nemotron-3.5-super-vl:free',name:'Nemotron'},{id:'dots-studio/dots-3-note-preview:free',name:'Dots'}]}});
+  await page.getByRole('button',{name:'Free',exact:true}).click();
+  await expect.poll(()=>page.evaluate(()=>window.sent.filter(m=>m.type==='modelsSearch').pop()?.filter)).toBe('free');
+  await emit(page,{type:'modelResults',data:{models:[{id:'z/coder:free',name:'Z Coder (free)',prompt:0,completion:0}],free:[{id:'nvidia/nemotron-3.5-super-vl:free',name:'Nemotron'},{id:'dots-studio/dots-3-note-preview:free',name:'Dots'}]}});
+  await expect(page.getByRole('button',{name:'Use z/coder:free'})).toBeVisible();
+  await expect(page.getByText('z/coder:free · in free · out free/M')).toBeVisible();
+  const pruner=page.getByRole('combobox',{name:'Context pruner'});
+  await expect(pruner.locator('option',{hasText:'dots-studio/dots-3-note-preview:free'})).toHaveCount(1);
+});
