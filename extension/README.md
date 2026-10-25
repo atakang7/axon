@@ -6,14 +6,22 @@ See `docs/CORTEX-PRODUCT-SPEC.md` for the source-verified Cortex/Axon
 functionality inventory, target UI, integration protocol, production
 priorities, and strongest use cases.
 
-This extension does not invent its own agent model. It runs:
+See `docs/CORTEX-RUNTIME.md` for the end-to-end runtime data flow: how this
+extension spawns `cortex -stdio`, parses its newline-delimited JSON protocol
+(`ready`/`event`/`response`/`turn_complete`/`notice`), reconciles state via
+`applyState`, journals events through the session-keyed `EventLedger`, and
+drives the webview via the bidirectional `hydrate`/`sessionHistory`/`events`
+bridge.
+
+This extension does not invent its own agent model. It launches:
 
 ```sh
-cortex -prompt "<what you typed>"
+cortex -stdio
 ```
 
-Then it streams stdout as Cortex's answer and tails Cortex's JSONL trace for
-tool calls, pruner activity, token usage, session path, model, cwd, and errors.
+and sends each turn's prompt over stdin as a JSON command, streaming stdout
+back as Cortex's answer while tailing its trace for tool calls, pruner
+activity, token usage, session path, model, cwd, and errors.
 
 ## Current Shape
 
