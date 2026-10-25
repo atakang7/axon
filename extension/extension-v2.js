@@ -6,6 +6,7 @@ const path = require("path");
 const vscode = require("vscode");
 
 const { EventLedger } = require("./event-ledger");
+const micCapture = require("./mic-capture");
 let activeController;
 
 function activate(context) {
@@ -63,6 +64,7 @@ class CortexController {
     this.tracePath = context.workspaceState.get("cortex.lastTracePath", "");
     this.bridgeState = {};
     this.dictationWs = undefined;
+    this.dictationMic = undefined;
     this.ledger = undefined;
     this.ledgerKey = "";
     this.eventTimer = undefined;
@@ -753,8 +755,9 @@ class CortexController {
   // Dictation: reuse the Android Remote Workstation gateway's speech service.
   // The gateway already owns the Claude voice token, the WebSocket relay and
   // the PCM framing; Cortex just opens a WS to it and pipes base64 16 kHz PCM
-  // chunks, the same protocol the phone app uses. The webview captures the
-  // mic and forwards chunks here via dictationChunk messages.
+  // chunks, the same protocol the phone app uses. Webviews are denied the
+  // mic, so where the host can record (Windows) it captures itself; elsewhere
+  // the webview captures and forwards chunks via dictationChunk messages.
   gatewayUrl() {
     const cfg = vscode.workspace.getConfiguration("cortex");
     return cfg.get("dictationGatewayUrl", "ws://127.0.0.1:8765");
@@ -787,13 +790,42 @@ class CortexController {
     ws.onmessage = (event) => {
       let d;
       try { d = JSON.parse(typeof event.data === "string" ? event.data : event.data.toString()); } catch { return; }
-      if (d.type === "speech_ready") this.post({ type: "dictationState", recording: true, disabled: false });
+      if (d.type === "speech_ready") this.startHostMic(ws);
       else if (d.type === "speech_partial") this.post({ type: "dictationPartial", text: d.text || "" });
       else if (d.type === "speech_final") this.post({ type: "dictationFinal", text: d.text || "" });
-      else if (d.type === "speech_error") { this.post({ type: "dictationError", message: d.message || "" }); this.post({ type: "dictationState", recording: false, disabled: false }); }
+      else if (d.type === "speech_error") this.dictationFailed(d.message || "speech error");
     };
-    ws.onerror = () => { this.post({ type: "dictationError", message: "gateway-unreachable" }); this.post({ type: "dictationState", recording: false, disabled: false }); this.dictationWs = undefined; };
-    ws.onclose = () => { this.post({ type: "dictationState", recording: false, disabled: false }); this.dictationWs = undefined; };
+    let failed = false;
+    ws.onerror = () => { failed = true; this.dictationFailed(`speech gateway unreachable at ${this.gatewayUrl()}`); };
+    ws.onclose = (event) => {
+      this.stopHostMic();
+      if (this.dictationWs === ws) this.dictationWs = undefined;
+      if (!failed && event && event.code === 1008) this.dictationFailed(`gateway rejected the pairing token (${event.reason || "1008"})`);
+      else this.post({ type: "dictationState", recording: false, disabled: false });
+    };
+  }
+
+  startHostMic(ws) {
+    if (!micCapture.supported()) { this.post({ type: "dictationState", recording: true, disabled: false }); return; }
+    this.stopHostMic();
+    this.dictationMic = micCapture.startCapture({
+      spawn: childProcess.spawn,
+      onChunk: (b64) => { if (this.dictationWs === ws) this.forwardAudioChunk(b64); },
+      onReady: () => this.post({ type: "dictationState", recording: true, disabled: false, host: true }),
+      onError: (message) => { this.dictationMic = undefined; this.dictationFailed(`microphone: ${message}`); if (ws.readyState === 1) ws.send(JSON.stringify({ type: "speech_abort" })); },
+    });
+  }
+
+  stopHostMic() {
+    if (this.dictationMic) { this.dictationMic.stop(); this.dictationMic = undefined; }
+  }
+
+  dictationFailed(message) {
+    this.stopHostMic();
+    this.output.appendLine(`[dictation] ${message}`);
+    vscode.window.showErrorMessage(`Cortex dictation: ${message}`);
+    this.post({ type: "dictationError", message });
+    this.post({ type: "dictationState", recording: false, disabled: false });
   }
 
   forwardAudioChunk(b64) {
@@ -803,12 +835,14 @@ class CortexController {
 
   async stopDictation() {
     const ws = this.dictationWs;
+    this.stopHostMic();
     if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "speech_stop" }));
     this.post({ type: "dictationState", recording: false, disabled: false });
   }
 
   async abortDictation() {
     const ws = this.dictationWs;
+    this.stopHostMic();
     if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "speech_abort" }));
     this.post({ type: "dictationState", recording: false, disabled: false });
   }
@@ -1202,7 +1236,7 @@ function webviewHtml(webview) {
     // Dictation relays the browser mic to the Android Remote Workstation
     // gateway's speech service (ws://host:8765). The host owns the WS so the
     let dictating=false, micStream=null, micCtx=null, micProc=null, micSource=null;
-    function setMicState(on,disabled){ dictating=on; els.mic.classList.toggle("recording",on); els.mic.setAttribute("aria-pressed",String(on)); els.mic.disabled=Boolean(disabled); if(!on) stopMicCapture(); else startMicCapture(); }
+    function setMicState(on,disabled,host){ dictating=on; els.mic.classList.toggle("recording",on); els.mic.setAttribute("aria-pressed",String(on)); els.mic.disabled=Boolean(disabled); if(!on||host) stopMicCapture(); else if(!micStream) startMicCapture(); }
     els.mic.onclick=()=>{ if(dictating) post("dictationStop"); else post("dictationStart"); };
     async function startMicCapture(){
       try { micStream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false}); }
@@ -1222,7 +1256,7 @@ function webviewHtml(webview) {
     }
     function stopMicCapture(){ if(micProc){micProc.disconnect();micProc=null;} if(micSource){micSource.disconnect();micSource=null;} if(micStream){micStream.getTracks().forEach(t=>t.stop());micStream=null;} if(micCtx){micCtx.close();micCtx=null;} }
     window.addEventListener("message",({data:msg})=>{
-      if(msg.type==="dictationState") setMicState(Boolean(msg.recording),msg.disabled);
+      if(msg.type==="dictationState") setMicState(Boolean(msg.recording),msg.disabled,msg.host);
       else if(msg.type==="dictationPartial"){ const at=els.prompt.selectionStart||els.prompt.value.length; els.prompt.value=els.prompt.value.slice(0,at)+msg.text+els.prompt.value.slice(els.prompt.selectionEnd||at); autoGrow(); renderCommandMenu(); els.send.disabled=!els.prompt.value.trim()||state.busy; }
       else if(msg.type==="dictationFinal"){ if(msg.text){ const start=els.prompt.selectionStart||0; const end=els.prompt.selectionEnd||0; els.prompt.value=els.prompt.value.slice(0,start)+" "+msg.text.trim()+" "+els.prompt.value.slice(end); els.prompt.selectionStart=els.prompt.selectionEnd=start+msg.text.trim().length+2; } autoGrow(); renderCommandMenu(); els.send.disabled=!els.prompt.value.trim()||state.busy; els.prompt.focus(); }
       else if(msg.type==="dictationError"){ setMicState(false,false); }
