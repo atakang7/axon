@@ -62,6 +62,7 @@ class CortexController {
     this.sessionPath = context.workspaceState.get("cortex.sessionOverride", "");
     this.tracePath = context.workspaceState.get("cortex.lastTracePath", "");
     this.bridgeState = {};
+    this.dictationWs = undefined;
     this.ledger = undefined;
     this.ledgerKey = "";
     this.eventTimer = undefined;
@@ -723,6 +724,69 @@ class CortexController {
     this.hydrate();
   }
 
+  // Dictation: reuse the Android Remote Workstation gateway's speech service.
+  // The gateway already owns the Claude voice token, the WebSocket relay and
+  // the PCM framing; Cortex just opens a WS to it and pipes base64 16 kHz PCM
+  // chunks, the same protocol the phone app uses. The webview captures the
+  // mic and forwards chunks here via dictationChunk messages.
+  gatewayUrl() {
+    const cfg = vscode.workspace.getConfiguration("cortex");
+    return cfg.get("dictationGatewayUrl", "ws://127.0.0.1:8765");
+  }
+
+  gatewayToken() {
+    const cfg = vscode.workspace.getConfiguration("cortex");
+    const explicit = cfg.get("dictationToken", "").trim();
+    if (explicit) return explicit;
+    try {
+      const fsLocal = require("fs");
+      const home = require("os").homedir();
+      const tokenFile = require("path").join(home, ".android-remote-workstation", "token");
+      return fsLocal.readFileSync(tokenFile, "utf8").trim();
+    } catch { return ""; }
+  }
+
+  async startDictation() {
+    if (this.dictationWs && this.dictationWs.readyState === 1 /* OPEN */) return;
+    const token = this.gatewayToken();
+    if (!token) { vscode.window.showErrorMessage("Cortex: dictation gateway token not found. Configure cortex.dictationToken or pair the Android Remote Workstation gateway."); this.post({ type: "dictationError", message: "no-token" }); return; }
+    this.post({ type: "dictationState", recording: false, disabled: true });
+    const WebSocketCtor = this.WebSocket || global.WebSocket || require("ws");
+    const ws = new WebSocketCtor(this.gatewayUrl());
+    this.dictationWs = ws;
+    ws.onopen = () => {
+      ws.send(JSON.stringify({ type: "auth", token }));
+      ws.send(JSON.stringify({ type: "speech_start", language: "en" }));
+    };
+    ws.onmessage = (event) => {
+      let d;
+      try { d = JSON.parse(typeof event.data === "string" ? event.data : event.data.toString()); } catch { return; }
+      if (d.type === "speech_ready") this.post({ type: "dictationState", recording: true, disabled: false });
+      else if (d.type === "speech_partial") this.post({ type: "dictationPartial", text: d.text || "" });
+      else if (d.type === "speech_final") this.post({ type: "dictationFinal", text: d.text || "" });
+      else if (d.type === "speech_error") { this.post({ type: "dictationError", message: d.message || "" }); this.post({ type: "dictationState", recording: false, disabled: false }); }
+    };
+    ws.onerror = () => { this.post({ type: "dictationError", message: "gateway-unreachable" }); this.post({ type: "dictationState", recording: false, disabled: false }); this.dictationWs = undefined; };
+    ws.onclose = () => { this.post({ type: "dictationState", recording: false, disabled: false }); this.dictationWs = undefined; };
+  }
+
+  forwardAudioChunk(b64) {
+    if (!this.dictationWs || this.dictationWs.readyState !== 1) return;
+    this.dictationWs.send(JSON.stringify({ type: "speech_chunk", data: b64 }));
+  }
+
+  async stopDictation() {
+    const ws = this.dictationWs;
+    if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "speech_stop" }));
+    this.post({ type: "dictationState", recording: false, disabled: false });
+  }
+
+  async abortDictation() {
+    const ws = this.dictationWs;
+    if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "speech_abort" }));
+    this.post({ type: "dictationState", recording: false, disabled: false });
+  }
+
   async openToolPath(tool) {
     const args = parseArgs(tool.args);
     const candidate = args.path || args.file;
@@ -826,6 +890,10 @@ class CortexViewProvider {
           case "stopRuntime": return this.controller.stopRuntime();
           case "openToolPath": return await this.controller.openToolPath(message.tool || {});
           case "openDiff": return await this.controller.openDiff(message.path);
+          case "dictationStart": return await this.controller.startDictation();
+          case "dictationStop": return await this.controller.stopDictation();
+          case "dictationAbort": return await this.controller.abortDictation();
+          case "dictationChunk": return this.controller.forwardAudioChunk(message.data || "");
           case "restart": return await this.controller.startRuntime(this.controller.sessionPath);
         }
       } catch (error) {
@@ -990,6 +1058,11 @@ function webviewHtml(webview) {
     .context button:hover { color: var(--fg); background: var(--hover); }
     .send { width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; color: var(--bg); background: var(--fg); font-size: 15px; }
     .send:disabled { opacity: .45; }
+    .mic { width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; color: var(--muted); background: transparent; transition: color .15s ease, background .15s ease; }
+    .mic:hover { color: var(--fg); background: var(--hover); }
+    .mic.recording { color: var(--bg); background: var(--error, #f48771); animation: mic-pulse 1.4s ease-in-out infinite; }
+    .mic:disabled { opacity: .45; cursor: not-allowed; }
+    @keyframes mic-pulse { 0%,100% { opacity: 1; } 50% { opacity: .55; } }
     .composer-hint { padding: 4px 4px 0; color: var(--muted); text-align: center; font-size: 9px; opacity: .75; }
     .commands { position: absolute; left: 0; right: 0; bottom: calc(100% + 7px); padding: 5px; border: 1px solid var(--line); border-radius: 7px; background: var(--vscode-dropdown-background); box-shadow: 0 8px 24px rgba(0,0,0,.22); }
     .command-item { width: 100%; display: grid; grid-template-columns: 90px minmax(0,1fr); padding: 6px 8px; border: 0; border-radius: 4px; text-align: left; background: transparent; }
@@ -1055,6 +1128,7 @@ function webviewHtml(webview) {
             <button id="cwd" title="Working directory">Work locally</button>
             <button id="model" class="model-label" title="Model">model</button>
           </div>
+          <button id="mic" class="mic" title="Dictate (microphone)" aria-label="Dictate" aria-pressed="false"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><path d="M12 17v4"/><path d="M8 21h8"/></svg></button>
           <button id="send" class="send" title="Send">&#8593;</button>
           <button id="stop" class="send hidden" title="Stop">&#9632;</button>
         </div>
@@ -1066,7 +1140,7 @@ function webviewHtml(webview) {
   <script nonce="${nonce}">
     const vscode = acquireVsCodeApi();
     const $ = (id) => document.getElementById(id);
-    const els = { goal:$("goal"), header:$("header"), back:$("back"), title:$("title"), status:$("status"), chats:$("chats"), thread:$("thread"), composer:$("composerWrap"), prompt:$("prompt"), send:$("send"), stop:$("stop"), cwd:$("cwd"), model:$("model"), commandMenu:$("commandMenu"), backdrop:$("backdrop"), sheet:$("sheet") };
+    const els = { goal:$("goal"), header:$("header"), back:$("back"), title:$("title"), status:$("status"), chats:$("chats"), thread:$("thread"), composer:$("composerWrap"), prompt:$("prompt"), send:$("send"), stop:$("stop"), cwd:$("cwd"), model:$("model"), commandMenu:$("commandMenu"), backdrop:$("backdrop"), sheet:$("sheet"), mic:$("mic") };
     let state = { messages:[], busy:false, meta:{} };
     const savedView = vscode.getState?.() || {};
     let page = savedView.page === "chats" ? "chats" : "thread";
@@ -1083,6 +1157,34 @@ function webviewHtml(webview) {
     function post(type,payload={}) { vscode.postMessage({type,...payload}); }
     function send() { const prompt=els.prompt.value.trim(); if(!prompt||state.busy)return; post("ask",{prompt}); els.prompt.value=""; autoGrow(); renderCommandMenu(); els.send.disabled=true; }
     els.send.onclick=send; els.stop.onclick=()=>post("cancel");
+    // Dictation relays the browser mic to the Android Remote Workstation
+    // gateway's speech service (ws://host:8765). The host owns the WS so the
+    let dictating=false, micStream=null, micCtx=null, micProc=null, micSource=null;
+    function setMicState(on,disabled){ dictating=on; els.mic.classList.toggle("recording",on); els.mic.setAttribute("aria-pressed",String(on)); els.mic.disabled=Boolean(disabled); if(!on) stopMicCapture(); else startMicCapture(); }
+    els.mic.onclick=()=>{ if(dictating) post("dictationStop"); else post("dictationStart"); };
+    async function startMicCapture(){
+      try { micStream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false}); }
+      catch(e){ setMicState(false,false); post("dictationAbort"); return; }
+      micCtx=new AudioContext({sampleRate:48000});
+      micSource=micCtx.createMediaStreamSource(micStream);
+      const bufSize=4096; const ratio=48000/16000;
+      micProc=micCtx.createScriptProcessor(bufSize,1,1);
+      micProc.onaudioprocess=(e)=>{
+        const input=e.inputBuffer.getChannelData(0);
+        const outLen=Math.floor(input.length/ratio); const out=new Int16Array(outLen);
+        for(let i=0;i<outLen;i++){ const idx=Math.floor(i*ratio); let s=Math.max(-1,Math.min(1,input[idx])); out[i]=s<0?s*0x8000:s*0x7FFF; }
+        let bytes=""; for(let i=0;i<out.length;i++) bytes+=String.fromCharCode(out[i]&0xff,(out[i]>>8)&0xff);
+        post("dictationChunk",{data:btoa(bytes)});
+      };
+      micSource.connect(micProc); micProc.connect(micCtx.destination);
+    }
+    function stopMicCapture(){ if(micProc){micProc.disconnect();micProc=null;} if(micSource){micSource.disconnect();micSource=null;} if(micStream){micStream.getTracks().forEach(t=>t.stop());micStream=null;} if(micCtx){micCtx.close();micCtx=null;} }
+    window.addEventListener("message",({data:msg})=>{
+      if(msg.type==="dictationState") setMicState(Boolean(msg.recording),msg.disabled);
+      else if(msg.type==="dictationPartial"){ const at=els.prompt.selectionStart||els.prompt.value.length; els.prompt.value=els.prompt.value.slice(0,at)+msg.text+els.prompt.value.slice(els.prompt.selectionEnd||at); autoGrow(); renderCommandMenu(); els.send.disabled=!els.prompt.value.trim()||state.busy; }
+      else if(msg.type==="dictationFinal"){ if(msg.text){ const start=els.prompt.selectionStart||0; const end=els.prompt.selectionEnd||0; els.prompt.value=els.prompt.value.slice(0,start)+" "+msg.text.trim()+" "+els.prompt.value.slice(end); els.prompt.selectionStart=els.prompt.selectionEnd=start+msg.text.trim().length+2; } autoGrow(); renderCommandMenu(); els.send.disabled=!els.prompt.value.trim()||state.busy; els.prompt.focus(); }
+      else if(msg.type==="dictationError"){ setMicState(false,false); }
+    });
     els.back.onclick=()=>{ page="chats"; render(); };
     $("new").onclick=()=>{ page="thread"; post("newChat"); els.prompt.focus(); };
     $("controls").onclick=()=>openSheet("session");

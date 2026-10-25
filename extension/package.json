@@ -2,7 +2,7 @@
   "name": "cortex-agent",
   "displayName": "Cortex",
   "description": "An accessible coding workspace with live runtime activity, sessions, and reviewable changes.",
-  "version": "1.5.1",
+  "version": "1.6.1",
   "publisher": "local",
   "license": "MIT",
   "engines": {
@@ -110,6 +110,16 @@
           "type": "string",
           "default": "",
           "description": "Optional AXON_SESSION_PATH override."
+        },
+        "cortex.dictationGatewayUrl": {
+          "type": "string",
+          "default": "ws://127.0.0.1:8765",
+          "description": "WebSocket URL of the Android Remote Workstation speech gateway used for microphone dictation."
+        },
+        "cortex.dictationToken": {
+          "type": "string",
+          "default": "",
+          "description": "Pairing token for the dictation gateway. If empty, the token at ~/.android-remote-workstation/token is read automatically."
         }
       }
     },
