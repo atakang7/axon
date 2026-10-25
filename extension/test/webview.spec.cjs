@@ -128,3 +128,10 @@ test('dictation partials replace each other and a second dictation starts clean'
   await emit(page,{type:'dictationPartial',text:'now'});await emit(page,{type:'dictationFinal',text:'now.'});
   await expect(prompt).toHaveValue('Fix the login bug. now.');
 });
+test('router models show variable pricing, not free',async({page})=>{
+  const state=fixture();Object.assign(state.meta,{provider:'openrouter',model:'z-ai/glm-5.2',favorites:[],openrouter:false,providers:{openrouter:['z-ai/glm-5.2']}});
+  await mount(page,state);
+  await page.getByRole('button',{name:'Cortex controls',exact:true}).click();await page.getByRole('button',{name:'Setup',exact:true}).click();
+  await emit(page,{type:'modelResults',data:{models:[{id:'openrouter/auto',name:'Auto Router',prompt:0,completion:0,variable:true}],free:[]}});
+  await expect(page.getByText('openrouter/auto · variable pricing: bills the model it routes to')).toBeVisible();
+});
