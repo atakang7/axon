@@ -92,3 +92,19 @@ test('the bridge goal reaches the view and an unproven ending is flagged',()=>{
   const flagged=c.messages[0].events.find(e=>e.kind==='error');
   assert.equal(flagged.name,'Goal not proven: K1 failed');c.dispose();
 });
+test('a configured executable that does not exist falls back to the installed one',()=>{
+  const fs=require('node:fs');const os=require('node:os');const path=require('node:path');
+  const home=fs.mkdtempSync(path.join(os.tmpdir(),'cortex-home-'));
+  const name=process.platform==='win32'?'cortex.exe':'cortex';
+  fs.mkdirSync(path.join(home,'.local','bin'),{recursive:true});fs.writeFileSync(path.join(home,'.local','bin',name),'');
+  const old=process.env.SNAP_REAL_HOME;process.env.SNAP_REAL_HOME=home;
+  try{
+    const { resolveExecutable }=load({workspace:{workspaceFolders:[],getConfiguration:()=>({get:(k,f)=>f})}});
+    const warnings=[];
+    const missing=path.join(home,'AppData','Local','Cortex','bin',name);
+    assert.equal(resolveExecutable(missing,w=>warnings.push(w)),path.join(home,'.local','bin',name));
+    assert.match(warnings[0],/does not exist; using/);
+    const real=path.join(home,'.local','bin',name);
+    assert.equal(resolveExecutable(real,w=>warnings.push(w)),real);assert.equal(warnings.length,1);
+  }finally{ if(old===undefined) delete process.env.SNAP_REAL_HOME; else process.env.SNAP_REAL_HOME=old; }
+});

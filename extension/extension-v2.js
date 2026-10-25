@@ -139,7 +139,7 @@ class CortexController {
     this.hydrate();
 
     const config = vscode.workspace.getConfiguration("cortex");
-    const executable = resolveExecutable(config.get("executablePath", "cortex"));
+    const executable = resolveExecutable(config.get("executablePath", "cortex"), (message) => this.output.appendLine(message));
     const args = [...configArgs(config), ...config.get("extraArgs", []), "-stdio"];
     const child = childProcess.spawn(executable, args, {
       cwd: this.cwd(), env: this.effectiveEnv(sessionPath), shell: false, windowsHide: true, stdio: ["pipe", "pipe", "pipe"]
@@ -711,7 +711,7 @@ class CortexController {
   }
 
   openTerminal() {
-    const executable = resolveExecutable(vscode.workspace.getConfiguration("cortex").get("executablePath", "cortex"));
+    const executable = resolveExecutable(vscode.workspace.getConfiguration("cortex").get("executablePath", "cortex"), (message) => this.output.appendLine(message));
     const terminal = vscode.window.createTerminal({ name: "Cortex", ...(process.platform === "win32" ? { shellPath: "powershell.exe" } : {}), cwd: this.meta.cwd || this.cwd(), env: this.effectiveEnv(this.sessionPath) });
     terminal.show();
     terminal.sendText((process.platform === "win32" ? "& " : "") + shellQuote(executable));
@@ -1336,13 +1336,27 @@ function configArgs(config) {
   return configPath ? ["-config", configPath] : [];
 }
 
-function resolveExecutable(value) {
+// resolveExecutable turns cortex.executablePath into something spawnable. A
+// configured path that does not exist falls back to the usual install places
+// and PATH instead of failing every start with ENOENT; warn says so.
+function resolveExecutable(value, warn = () => {}) {
   let expanded = expandHome(value || "cortex");
   if (process.platform === "win32" && !path.extname(expanded)) expanded += ".exe";
-  if (expanded.includes(path.sep)) return expanded;
+  const hasDir = expanded.includes(path.sep) || expanded.includes("/");
+  if (hasDir && fs.existsSync(expanded)) return expanded;
+  const name = path.basename(expanded);
   const realHome = process.env.SNAP_REAL_HOME || os.homedir();
-  const candidates = [path.join(realHome, ".local", "bin", expanded), path.join(realHome, "go", "bin", expanded)];
-  return candidates.find(fs.existsSync) || expanded;
+  const candidates = [path.join(realHome, ".local", "bin", name), path.join(realHome, "go", "bin", name)];
+  const found = candidates.find(fs.existsSync) || onPath(name);
+  if (hasDir) warn(found ? `cortex.executablePath ${expanded} does not exist; using ${found}.` : `cortex.executablePath ${expanded} does not exist and ${name} was not found on PATH.`);
+  return found || (hasDir ? expanded : name);
+}
+
+function onPath(name) {
+  for (const dir of (process.env.PATH || "").split(path.delimiter)) {
+    if (dir && fs.existsSync(path.join(dir, name))) return path.join(dir, name);
+  }
+  return "";
 }
 
 function expandHome(value, home = process.env.SNAP_REAL_HOME || os.homedir()) {
