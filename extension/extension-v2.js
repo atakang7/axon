@@ -776,7 +776,10 @@ class CortexController {
   }
 
   async startDictation() {
-    if (this.dictationWs && this.dictationWs.readyState === 1 /* OPEN */) return;
+    // The gateway keeps the socket open after speech_final, so each dictation
+    // starts on a fresh connection rather than silently reusing a spent one.
+    if (this.dictationWs) { const old = this.dictationWs; this.dictationWs = undefined; try { old.close(); } catch {} }
+    this.stopHostMic();
     const token = this.gatewayToken();
     if (!token) { vscode.window.showErrorMessage("Cortex: dictation gateway token not found. Configure cortex.dictationToken or pair the Android Remote Workstation gateway."); this.post({ type: "dictationError", message: "no-token" }); return; }
     this.post({ type: "dictationState", recording: false, disabled: true });
@@ -792,14 +795,15 @@ class CortexController {
       try { d = JSON.parse(typeof event.data === "string" ? event.data : event.data.toString()); } catch { return; }
       if (d.type === "speech_ready") this.startHostMic(ws);
       else if (d.type === "speech_partial") this.post({ type: "dictationPartial", text: d.text || "" });
-      else if (d.type === "speech_final") this.post({ type: "dictationFinal", text: d.text || "" });
+      else if (d.type === "speech_final") { this.post({ type: "dictationFinal", text: d.text || "" }); if (this.dictationWs === ws) this.dictationWs = undefined; try { ws.close(); } catch {} }
       else if (d.type === "speech_error") this.dictationFailed(d.message || "speech error");
     };
     let failed = false;
     ws.onerror = () => { failed = true; this.dictationFailed(`speech gateway unreachable at ${this.gatewayUrl()}`); };
     ws.onclose = (event) => {
+      if (this.dictationWs !== ws && this.dictationWs) return; // superseded by a newer dictation
       this.stopHostMic();
-      if (this.dictationWs === ws) this.dictationWs = undefined;
+      this.dictationWs = undefined;
       if (!failed && event && event.code === 1008) this.dictationFailed(`gateway rejected the pairing token (${event.reason || "1008"})`);
       else this.post({ type: "dictationState", recording: false, disabled: false });
     };
@@ -1235,8 +1239,12 @@ function webviewHtml(webview) {
     els.send.onclick=send; els.stop.onclick=()=>post("cancel");
     // Dictation relays the browser mic to the Android Remote Workstation
     // gateway's speech service (ws://host:8765). The host owns the WS so the
-    let dictating=false, micStream=null, micCtx=null, micProc=null, micSource=null;
-    function setMicState(on,disabled,host){ dictating=on; els.mic.classList.toggle("recording",on); els.mic.setAttribute("aria-pressed",String(on)); els.mic.disabled=Boolean(disabled); if(!on||host) stopMicCapture(); else if(!micStream) startMicCapture(); }
+    let dictating=false, micStream=null, micCtx=null, micProc=null, micSource=null, dict=null;
+    // Partials carry the whole transcript so far, so dictation owns one span of
+    // the prompt (between before and after) and rewrites it on every update.
+    function dictBegin(){ const v=els.prompt.value; const a=els.prompt.selectionStart==null?v.length:els.prompt.selectionStart; const b=els.prompt.selectionEnd==null?a:els.prompt.selectionEnd; dict={before:v.slice(0,a),after:v.slice(b)}; }
+    function dictWrite(text,final){ if(!dict) dictBegin(); const t=String(text||"").trim(); const pre=t&&dict.before&&dict.before.slice(-1).trim()?" ":""; const post=final&&t&&dict.after&&dict.after.charAt(0).trim()?" ":""; const head=dict.before+pre+t+post; els.prompt.value=head+dict.after; els.prompt.selectionStart=els.prompt.selectionEnd=head.length; autoGrow(); renderCommandMenu(); els.send.disabled=!els.prompt.value.trim()||state.busy; if(final){ dict=null; els.prompt.focus(); } }
+    function setMicState(on,disabled,host){ if(on&&!dictating) dictBegin(); dictating=on; els.mic.classList.toggle("recording",on); els.mic.setAttribute("aria-pressed",String(on)); els.mic.disabled=Boolean(disabled); if(!on||host) stopMicCapture(); else if(!micStream) startMicCapture(); }
     els.mic.onclick=()=>{ if(dictating) post("dictationStop"); else post("dictationStart"); };
     async function startMicCapture(){
       try { micStream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false}); }
@@ -1257,8 +1265,8 @@ function webviewHtml(webview) {
     function stopMicCapture(){ if(micProc){micProc.disconnect();micProc=null;} if(micSource){micSource.disconnect();micSource=null;} if(micStream){micStream.getTracks().forEach(t=>t.stop());micStream=null;} if(micCtx){micCtx.close();micCtx=null;} }
     window.addEventListener("message",({data:msg})=>{
       if(msg.type==="dictationState") setMicState(Boolean(msg.recording),msg.disabled,msg.host);
-      else if(msg.type==="dictationPartial"){ const at=els.prompt.selectionStart||els.prompt.value.length; els.prompt.value=els.prompt.value.slice(0,at)+msg.text+els.prompt.value.slice(els.prompt.selectionEnd||at); autoGrow(); renderCommandMenu(); els.send.disabled=!els.prompt.value.trim()||state.busy; }
-      else if(msg.type==="dictationFinal"){ if(msg.text){ const start=els.prompt.selectionStart||0; const end=els.prompt.selectionEnd||0; els.prompt.value=els.prompt.value.slice(0,start)+" "+msg.text.trim()+" "+els.prompt.value.slice(end); els.prompt.selectionStart=els.prompt.selectionEnd=start+msg.text.trim().length+2; } autoGrow(); renderCommandMenu(); els.send.disabled=!els.prompt.value.trim()||state.busy; els.prompt.focus(); }
+      else if(msg.type==="dictationPartial") dictWrite(msg.text,false);
+      else if(msg.type==="dictationFinal") dictWrite(msg.text,true);
       else if(msg.type==="dictationError"){ setMicState(false,false); }
     });
     els.back.onclick=()=>{ page="chats"; render(); };

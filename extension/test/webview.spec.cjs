@@ -113,3 +113,18 @@ test('the free filter asks for free models and the pruner offers every free mode
   const pruner=page.getByRole('combobox',{name:'Context pruner'});
   await expect(pruner.locator('option',{hasText:'dots-studio/dots-3-note-preview:free'})).toHaveCount(1);
 });
+test('dictation partials replace each other and a second dictation starts clean',async({page})=>{
+  await mount(page);const prompt=page.getByRole('textbox',{name:'Message Cortex'});await prompt.fill('Fix');
+  await prompt.evaluate(el=>{el.selectionStart=el.selectionEnd=el.value.length;});
+  await emit(page,{type:'dictationState',recording:true,disabled:false,host:true});
+  for(const text of ['the','the login','the login bug']) await emit(page,{type:'dictationPartial',text});
+  await expect(prompt).toHaveValue('Fix the login bug');
+  await emit(page,{type:'dictationState',recording:false,disabled:false});
+  await emit(page,{type:'dictationFinal',text:'the login bug.'});
+  await expect(prompt).toHaveValue('Fix the login bug.');
+  await page.getByRole('button',{name:'Dictate'}).click();
+  expect(await page.evaluate(()=>window.sent.filter(m=>m.type==='dictationStart').length)).toBe(1);
+  await emit(page,{type:'dictationState',recording:true,disabled:false,host:true});
+  await emit(page,{type:'dictationPartial',text:'now'});await emit(page,{type:'dictationFinal',text:'now.'});
+  await expect(prompt).toHaveValue('Fix the login bug. now.');
+});
