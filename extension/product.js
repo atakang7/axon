@@ -51,6 +51,7 @@ nav.onkeydown = e => { if (!['ArrowLeft','ArrowRight','Home','End'].includes(e.k
 function announce(text) { if (text === previousStatus) return; previousStatus = text; announcer.textContent = text; }
 render = function () {
   const m = state.meta || {}; const chats = page === 'chats'; const conversation = !chats && activeView === 'conversation';
+  renderGoal(chats ? null : m.goal);
   els.title.textContent = chats ? 'Chats' : (m.sessionTitle || 'Cortex');
   const status = m.error ? 'Unavailable' : m.undoing ? 'Undoing edit' : state.busy ? (m.status || 'Working') : (m.status || 'Ready');
   els.status.textContent = chats ? `${(m.sessions || []).length} conversations` : status;

@@ -83,3 +83,12 @@ test('enrichment shows as a trimming activity',()=>{
   c.handleRuntimeEvent({kind:'prune_end',prune:{Before:30000,After:12000}});
   assert.equal(prunes(c)[0].status,'done');c.dispose();
 });
+test('the bridge goal reaches the view and an unproven ending is flagged',()=>{
+  const c=turnController();
+  c.applyState({goal:{goal:'m1',intent:'send the apk',criteria:[{id:'K1',text:'phone has it',state:'failed',evidence:'m4'}]}});
+  assert.equal(c.meta.goal.criteria[0].state,'failed');
+  c.activeAssistantId='a1';
+  c.handleRuntimeEvent({kind:'info',text:'turn ended with the goal unproven: K1 failed'});
+  const flagged=c.messages[0].events.find(e=>e.kind==='error');
+  assert.equal(flagged.name,'Goal not proven: K1 failed');c.dispose();
+});

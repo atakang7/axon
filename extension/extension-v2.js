@@ -289,6 +289,7 @@ class CortexController {
       task: session.task || null,
       sessions,
       usage: state.usage || this.meta.usage,
+      goal: state.goal || null,
       tracePath: this.tracePath
     };
     this.context.workspaceState.update("cortex.sessionOverride", this.sessionPath || "");
@@ -390,6 +391,9 @@ class CortexController {
         this.startPrune(event, name, text.replace(/^context (folded|enriched):\s*/i, "").replace(/;.*$/, ""));
       } else if (/^category review discarded/i.test(text) && this.activePruneId) {
         this.finishPrune("skipped", "Task or context changed; nothing removed");
+      } else if (/^turn ended with the goal unproven/i.test(text)) {
+        // The agent finished without proving its criteria; make that visible.
+        this.addActivity({ id: uid("goal"), kind: "error", name: text.replace(/^turn ended with the goal unproven:\s*/i, "Goal not proven: "), status: "error" });
       } else if (text) {
         this.addActivity({ id: uid("info"), kind: "info", name: text, status: "done" });
       }
@@ -970,6 +974,12 @@ function webviewHtml(webview) {
     .message-action { height: 24px; padding: 0 7px; border: 0; border-radius: 6px; color: var(--muted); background: transparent; font-size: 11px; }
     .message-action:hover { color: var(--fg); background: var(--hover); }
     .composer-wrap { position: relative; padding: 7px 4px 6px; background: linear-gradient(to bottom, transparent, var(--bg) 12px); }
+.goal-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 0 2px 6px; font-size: 11px; color: var(--muted); }
+.goal-bar.hidden { display: none; }
+.goal-bar .goal-intent { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.goal-crit { border: 1px solid var(--border, rgba(128,128,128,.35)); border-radius: 10px; padding: 0 7px; line-height: 17px; }
+.goal-crit.met { color: var(--vscode-testing-iconPassed, #73c991); }
+.goal-crit.failed, .goal-crit.stale, .goal-crit.unchecked { color: var(--vscode-errorForeground, #f48771); }
     .composer { padding: 8px 8px 6px 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: 0 3px 14px rgba(0,0,0,.10); transition: border-color .15s ease, box-shadow .15s ease; }
     .composer:focus-within { border-color: color-mix(in srgb, var(--fg) 24%, transparent); box-shadow: 0 5px 22px rgba(0,0,0,.14); }
     textarea { width: 100%; min-height: 34px; max-height: 150px; resize: none; padding: 0 2px 5px; border: 0; outline: 0; background: transparent; line-height: 1.42; }
@@ -1036,6 +1046,7 @@ function webviewHtml(webview) {
       <section id="thread" class="view thread"></section>
     </main>
     <div id="composerWrap" class="composer-wrap">
+      <div id="goal" class="goal-bar hidden" role="status" aria-live="polite"></div>
       <div id="commandMenu" class="commands hidden"></div>
       <div class="composer">
         <textarea id="prompt" placeholder="Ask Cortex to build, debug, or explain…" aria-label="Message Cortex"></textarea>
@@ -1055,7 +1066,7 @@ function webviewHtml(webview) {
   <script nonce="${nonce}">
     const vscode = acquireVsCodeApi();
     const $ = (id) => document.getElementById(id);
-    const els = { header:$("header"), back:$("back"), title:$("title"), status:$("status"), chats:$("chats"), thread:$("thread"), composer:$("composerWrap"), prompt:$("prompt"), send:$("send"), stop:$("stop"), cwd:$("cwd"), model:$("model"), commandMenu:$("commandMenu"), backdrop:$("backdrop"), sheet:$("sheet") };
+    const els = { goal:$("goal"), header:$("header"), back:$("back"), title:$("title"), status:$("status"), chats:$("chats"), thread:$("thread"), composer:$("composerWrap"), prompt:$("prompt"), send:$("send"), stop:$("stop"), cwd:$("cwd"), model:$("model"), commandMenu:$("commandMenu"), backdrop:$("backdrop"), sheet:$("sheet") };
     let state = { messages:[], busy:false, meta:{} };
     const savedView = vscode.getState?.() || {};
     let page = savedView.page === "chats" ? "chats" : "thread";
@@ -1093,6 +1104,7 @@ function webviewHtml(webview) {
       if(msg.type==="showControls")openSheet(msg.section||"session");
       if(msg.type==="showChats"){page="chats";render();}
     });
+    function renderGoal(goal){const bar=els.goal;if(!goal||page==="chats"){bar.classList.add("hidden");bar.replaceChildren();return;}bar.classList.remove("hidden");const intent=document.createElement("span");intent.className="goal-intent";intent.textContent="Goal: "+goal.intent;intent.title=goal.intent;const items=[intent];const label={met:"✓",failed:"✗",stale:"↻",open:"·",unverifiable:"?"};if(goal.unchecked){const c=document.createElement("span");c.className="goal-crit unchecked";c.textContent="no check recorded";c.title="Files changed but no criteria were recorded";items.push(c);}for(const k of goal.criteria||[]){const c=document.createElement("span");c.className="goal-crit "+k.state;c.textContent=k.id+" "+(label[k.state]||k.state);c.title=k.text+" — "+k.state+(k.evidence?" (#"+k.evidence+")":"")+(k.oracle?" · oracle: "+k.oracle:"")+(k.note?" · "+k.note:"");c.setAttribute("aria-label",k.id+" "+k.state+": "+k.text);items.push(c);}bar.replaceChildren(...items);}
     function render(){ const meta=state.meta||{}; const status=meta.error?"Unavailable":meta.undoing?"Undoing edit":state.busy?"Working":(meta.status||"Ready"); els.title.textContent=page==="chats"?"Chats":(meta.sessionTitle||"Cortex"); els.status.textContent=page==="chats"?(meta.sessions?.length||0)+" conversations":status;els.status.className="status "+(meta.error?"error":state.busy||meta.undoing?"busy":"");els.header.classList.toggle("chats-page",page==="chats");els.back.classList.toggle("hidden",page==="chats");els.chats.classList.toggle("hidden",page!=="chats"); els.thread.classList.toggle("hidden",page!=="thread"); els.composer.classList.toggle("hidden",page!=="thread"); els.cwd.textContent=shortPath(meta.cwd||"Work locally"); els.model.textContent=meta.model||"Model"; els.send.classList.toggle("hidden",state.busy);els.stop.classList.toggle("hidden",!state.busy);els.send.disabled=!els.prompt.value.trim()||meta.undoing; renderChats();renderThread();if(!els.backdrop.classList.contains("hidden"))renderSheet(); }
     function renderChats(){ const meta=state.meta||{}; const sessions=meta.sessions||[]; const query=(els.chats.querySelector("input")?.value||"").toLowerCase(); const root=document.createDocumentFragment();const search=document.createElement("input");search.className="search";search.placeholder="Search chats";search.value=query;search.oninput=()=>renderChats();root.append(search);const quick=div("quick");[["/undo","Undo"],["/session","Session"],["/model","Model"],["/pruner","Pruner"],["/trace","Trace"],["/config","Config"],["/tui","TUI"]].forEach(([cmd,label])=>{const b=button(label,"text-button");b.dataset.command=cmd;quick.append(b);});root.append(quick);let lastGroup="";for(const s of sessions.filter(x=>!query||((x.title||"")+" "+(x.cwd||"")).toLowerCase().includes(query))){const group=dateGroup(s.started_at);if(group!==lastGroup){const label=div("group-label");label.textContent=group;root.append(label);lastGroup=group;}const b=button("","chat-row"+(s.current?" active":""));b.dataset.session=s.path;const main=document.createElement("span");const title=div("chat-title");title.textContent=s.title||"Untitled chat";const sub=div("chat-sub");sub.textContent=shortPath(s.cwd||s.path||"");main.append(title,sub);const turn=div("chat-turn");turn.textContent=s.turn?String(s.turn):"";b.append(main,turn);root.append(b);}els.chats.replaceChildren(root); }
     function renderThread(forceBottom=false){ const atBottom=els.thread.scrollTop+els.thread.clientHeight>=els.thread.scrollHeight-80; const root=document.createDocumentFragment();const task=state.meta?.task;if(task){const box=div("task");const goal=div("task-goal");goal.textContent=task.goal||"Current task";box.append(goal);(task.steps||[]).forEach((step,i)=>{const row=div("task-step");row.textContent=(step.done?"✓ ":i===task.current_step?"› ":"  ")+(step.description||"");box.append(row);});root.append(box);}if(!state.messages.length){const empty=div("empty");const inner=document.createElement("div");const mark=div("empty-mark");mark.textContent="What can I help you build?";const copy=div("empty-sub");copy.textContent=state.meta?.error||"Ask Cortex to work in your codebase, explain a problem, or make a change.";inner.append(mark,copy);empty.append(inner);root.append(empty);}else state.messages.forEach(m=>{try{root.append(renderMessage(m));}catch(error){const fallback=document.createElement("article");fallback.className="message "+(m.role||"assistant");const body=div("body");body.textContent=m.content||"Historical activity";fallback.append(body);root.append(fallback);}});els.thread.replaceChildren(root);if(forceBottom||atBottom)els.thread.scrollTop=els.thread.scrollHeight; }

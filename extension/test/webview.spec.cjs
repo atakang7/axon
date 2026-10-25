@@ -72,3 +72,11 @@ test('the pruner control shows the free review pool and offers only free models'
   await expect(pruner.locator('option:checked')).toHaveText('Free review pool: a/one:free + b/two:free');
   await expect(pruner.locator('option:not([disabled])')).toHaveText(['a/one:free','b/two:free']);
 });
+test('the goal bar shows each criterion and its proof state',async({page})=>{
+  const state=fixture();state.meta.goal={goal:'m1',intent:'send the apk to the phone',criteria:[{id:'K1',text:'phone apk has the local size',state:'met',evidence:'m9',oracle:'ssh phone stat'},{id:'K2',text:'apk installs',state:'failed',evidence:'m12'}]};
+  await mount(page,state);
+  await expect(page.getByText('Goal: send the apk to the phone')).toBeVisible();
+  await expect(page.getByLabel('K1 met: phone apk has the local size')).toHaveText('K1 ✓');
+  await expect(page.getByLabel('K2 failed: apk installs')).toHaveText('K2 ✗');
+  const none=fixture();await mount(page,none);await expect(page.locator('#goal')).toBeHidden();
+});
