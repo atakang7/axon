@@ -33,12 +33,39 @@ function turnController(){
   return c;
 }
 const prunes=c=>c.messages[0].events.filter(e=>e.kind==='prune');
-test('background category review shows as one pruning activity',()=>{
+test('a checkpoint shows as one activity with its result',()=>{
   const c=turnController();
-  c.handleRuntimeEvent({kind:'info',text:'background category review started: 31000 estimated tokens, full active context'});
-  assert.equal(prunes(c)[0].status,'running');assert.match(prunes(c)[0].detail,/31000/);
-  c.handleRuntimeEvent({kind:'prune_end',prune:{Before:31000,After:12000}});
-  assert.equal(prunes(c).length,1);assert.equal(prunes(c)[0].status,'done');assert.equal(prunes(c)[0].detail,'31000 to 12000 tokens');
+  c.handleRuntimeEvent({kind:'prune_start',prune:{Before:41000}});
+  assert.equal(prunes(c)[0].name,'Checkpoint');assert.equal(prunes(c)[0].status,'running');assert.equal(c.meta.status,'Checkpoint');
+  c.handleRuntimeEvent({kind:'prune_end',prune:{Before:41000,After:12000}});
+  assert.equal(prunes(c).length,1);assert.equal(prunes(c)[0].status,'done');assert.equal(prunes(c)[0].detail,'41000 to 12000 tokens');
+  c.dispose();
+});
+test('a failed checkpoint closes as an error and other notices are listed',()=>{
+  const c=turnController();
+  c.handleRuntimeEvent({kind:'prune_start',prune:{Before:41000}});
+  c.handleRuntimeEvent({kind:'info',text:'prune skipped: checkpoint failed (the model did not call the checkpoint tool); folding by rule instead'});
+  assert.equal(prunes(c)[0].status,'error');assert.match(prunes(c)[0].detail,/did not call the checkpoint tool/);assert.equal(c.activePruneId,'');
+  c.handleRuntimeEvent({kind:'info',text:'context gathered one item per round; asking the model to plan and batch its next lookups'});
+  const info=c.messages[0].events.filter(e=>e.kind==='info');
+  assert.equal(info.length,1);assert.equal(info[0].status,'done');c.dispose();
+});
+test('a checkpoint cut off by the end of the turn is marked skipped',()=>{
+  const c=turnController();c.loadCanonicalHistory=()=>{};
+  c.handleRuntimeEvent({kind:'prune_start',prune:{Before:5000}});
+  c.handleProtocol({type:'turn_complete',ok:true});
+  assert.equal(prunes(c)[0].status,'skipped');assert.equal(c.activePruneId,'');c.dispose();
+});
+test('bridge state carries the checkpoint model, the explorer and the trigger',()=>{
+  const c=controller();c.hydrate=()=>{};
+  c.applyState({pruner_model:'',explorer_provider:'openrouter',explorer_model:'cheap/one',prune_mode:'extreme',checkpoint_tokens:20000,checkpoints:3});
+  assert.equal(c.meta.pruner,'');assert.equal(c.meta.explorer,'cheap/one');assert.equal(c.meta.explorerProvider,'openrouter');
+  assert.equal(c.meta.checkpointTokens,20000);assert.equal(c.meta.checkpoints,3);assert.equal(c.meta.prunerModels,undefined);c.dispose();
+});
+test('choosing an explorer sends select_explorer, an empty choice turns it off',async()=>{
+  const c=controller();const sent=[];c.command=async(type,payload)=>{sent.push([type,payload]);};
+  await c.selectExplorer('openrouter','cheap/one');await c.selectExplorer('','');await c.selectPruner('','');
+  assert.deepEqual(JSON.parse(JSON.stringify(sent)),[['select_explorer',{provider:'openrouter',model:'cheap/one'}],['select_explorer',{provider:'',model:''}],['select_pruner',{provider:'',model:''}]]);
   c.dispose();
 });
 test('prune_end without a start still records the pass',()=>{
@@ -46,42 +73,12 @@ test('prune_end without a start still records the pass',()=>{
   c.handleRuntimeEvent({kind:'prune_end',prune:{Before:90000,After:40000,Rejected:['b1']}});
   assert.equal(prunes(c)[0].status,'done');assert.equal(prunes(c)[0].detail,'90000 to 40000 tokens, 1 rejected');c.dispose();
 });
-test('a review cut off by the end of the turn is marked skipped',()=>{
-  const c=turnController();c.loadCanonicalHistory=()=>{};
-  c.handleRuntimeEvent({kind:'info',text:'background category review started: 5000 estimated tokens, full active context'});
-  c.handleProtocol({type:'turn_complete',ok:true});
-  assert.equal(prunes(c)[0].status,'skipped');assert.equal(c.activePruneId,'');c.dispose();
-});
-test('failed or discarded reviews close the activity, other notices are listed',()=>{
-  const c=turnController();
-  c.handleRuntimeEvent({kind:'info',text:'background category review started: 5000 estimated tokens, full active context'});
-  c.handleRuntimeEvent({kind:'error',text:'category review skipped; context retained',error:'all reviewers failed'});
-  assert.equal(prunes(c)[0].status,'error');
-  c.handleRuntimeEvent({kind:'info',text:'background category review started: 6000 estimated tokens, full active context'});
-  c.handleRuntimeEvent({kind:'info',text:'category review discarded: task or context changed'});
-  assert.equal(prunes(c)[1].status,'skipped');
-  c.handleRuntimeEvent({kind:'info',text:'context gathered one item per round; asking the model to plan and batch its next lookups'});
-  const info=c.messages[0].events.filter(e=>e.kind==='info');
-  assert.equal(info.length,1);assert.equal(info[0].status,'done');c.dispose();
-});
-test('bridge state exposes the free pruner pool',()=>{
-  const c=controller();c.hydrate=()=>{};
-  c.applyState({pruner_model:'a:free + b:free',pruner_models:['a:free','b:free']});
-  assert.deepEqual([...c.meta.prunerModels],['a:free','b:free']);c.dispose();
-});
 test('folding finished runs shows as one pruning activity with its result',()=>{
   const c=turnController();
   c.handleRuntimeEvent({kind:'info',text:'context folded: 2 finished runs to run cards; originals via recall'});
   assert.equal(prunes(c)[0].name,'Folding finished work');assert.equal(prunes(c)[0].detail,'2 finished runs to run cards');
   c.handleRuntimeEvent({kind:'prune_end',prune:{Before:218000,After:14000}});
   assert.equal(prunes(c).length,1);assert.equal(prunes(c)[0].status,'done');assert.equal(prunes(c)[0].detail,'218000 to 14000 tokens');c.dispose();
-});
-test('enrichment shows as a trimming activity',()=>{
-  const c=turnController();
-  c.handleRuntimeEvent({kind:'info',text:'context enriched: 11 blocks trimmed to what the goal needs; originals via recall'});
-  assert.equal(prunes(c)[0].name,'Trimming context');assert.equal(prunes(c)[0].detail,'11 blocks trimmed to what the goal needs');
-  c.handleRuntimeEvent({kind:'prune_end',prune:{Before:30000,After:12000}});
-  assert.equal(prunes(c)[0].status,'done');c.dispose();
 });
 test('the bridge goal reaches the view and an unproven ending is flagged',()=>{
   const c=turnController();
@@ -124,5 +121,13 @@ test('each dictation opens a fresh gateway connection, even after a final result
   assert.equal(first.readyState,3);assert.ok(posts.some(m=>m.type==='dictationFinal'&&m.text==='hello'));
   await c.startDictation();assert.equal(sockets.length,2);assert.equal(c.dictationWs,sockets[1]);
   await c.startDictation();assert.equal(sockets.length,3);assert.equal(sockets[1].readyState,3);assert.equal(c.dictationWs,sockets[2]);
+  c.dispose();
+});
+test('context is asked of the runtime between turns and deferred during one',async()=>{
+  const c=controller();const posted=[];c.post=m=>posted.push(m);
+  c.command=async type=>({data:{tokens:1,blocks:[],type}});
+  c.busy=true;await c.loadContext();
+  c.busy=false;await c.loadContext();
+  assert.deepEqual(JSON.parse(JSON.stringify(posted)),[{type:'contextResults',data:null,busy:true},{type:'contextResults',data:{tokens:1,blocks:[],type:'context'},busy:false}]);
   c.dispose();
 });

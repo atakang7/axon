@@ -63,7 +63,7 @@ function argsFrom(argv) {
 function install(options) {
   const expected = snapshot();
   console.log(`Checking and packaging Cortex ${expected.version}…`);
-  for (const file of ['extension-v2.js', 'product.js', 'event-ledger.js', 'mic-capture.js', 'scripts/install.cjs', 'scripts/install-state.cjs']) run(process.execPath, ['--check', file]);
+  for (const file of ['extension-v2.js', 'media/webview.js', 'event-ledger.js', 'mic-capture.js', 'scripts/install.cjs', 'scripts/install-state.cjs']) run(process.execPath, ['--check', file]);
   const tests = fs.readdirSync(path.join(root, 'test')).filter(x => x.endsWith('.test.js')).map(x => path.join('test', x));
   console.log(run(process.execPath, ['--test', ...tests]));
   fs.mkdirSync(path.join(root, 'dist'), { recursive: true });

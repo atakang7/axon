@@ -373,27 +373,23 @@ Required process tray:
 - Stop action
 - Open Log action when a log path is available
 
-### 3.9 Context pruning
+### 3.9 Context: checkpoints and the explorer
 
-Cortex can name an optional secondary model. Axon performs pruning.
+Cheap models read; the deciding model decides. See axon's WORKING_CONTEXT.md.
 
-- The pruner parks stale blocks by attaching summaries while preserving original session content.
-- Recent blocks inside `window_blocks` remain active without a curator call.
-- Pruning does not run below `floor_tokens`.
-- Another pass requires at least `growth_tokens` of context growth.
-- Modes are `low`, `moderate`, and `extreme`.
-- Pruner replies have their own token cap and timeout.
-- Main and pruner model calls are both written to the same trace.
-- A pruner failure does not erase session context.
+- A checkpoint is the deciding model choosing what stays: keep a result whole, keep line ranges, or drop it with a one-line note. Dropped results stay in the session log and return with `recall`.
+- The deciding model is the main model unless `pruner.model` names another one.
+- A checkpoint is forced when the context reaches the trigger (`pruner.mode`: low 48K, moderate 32K, extreme 20K tokens); a kept working set raises the next trigger by `growth_tokens` until the next user message.
+- If a checkpoint fails, rules fold finished work so no request exceeds the hard limit.
+- With `explorer.model` set, the agent can call `explore`: a cheaper read-only model answers a question, and only facts whose quotes are found in the files reach the agent.
+- Main, checkpoint and explorer calls are all written to the same trace.
 
 Required UI:
 
-- current pruner model and mode
-- context token meter based on usage events
-- subtle `Pruning context` activity
-- before/after token counts
-- rejected invented block IDs when present
-- audit link to the corresponding pruner wire request
+- checkpoint size, checkpoint model (default: main model) and explorer (default: off)
+- context meter against the checkpoint size
+- one quiet `Checkpoint` activity with before/after tokens and ignored entries
+- explore and checkpoint calls as tool rows with their question and selection
 
 ### 3.10 Providers and models
 
@@ -503,12 +499,12 @@ The extension settings screen should show resolved values and their source. Edit
 | Search timeout | 30 seconds |
 | Search matches | 100 |
 | Search output | 12,000 bytes |
-| Pruner mode | moderate |
-| Pruner recent window | 30 blocks |
-| Pruner floor | 10,000 tokens |
-| Pruner growth threshold | 5,000 tokens |
-| Pruner max tokens | 16,000 |
-| Pruner timeout | 60 seconds |
+| Checkpoint trigger | moderate: 32,000 tokens |
+| Checkpoint growth allowance | 12,000 tokens |
+| Checkpoint max tokens | 16,000 |
+| Checkpoint timeout | 5 minutes |
+| Explorer rounds | 16 |
+| Explorer timeout | 10 minutes |
 
 These are advanced operational controls. They belong in settings, not in the composer.
 
