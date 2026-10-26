@@ -886,15 +886,19 @@
   // Context: what the model will receive next, and why each block looks so
   // ---------------------------------------------------------------------------
 
+  // What the model receives. Each finished thing is said once: folded
+  // requests keep only the words, one history note says what the work did,
+  // and what was taken out is one index in the closing state block.
   const CTX_STATES = [
     ["full", "Full", "Sent as recorded"],
     ["trimmed", "Trimmed", "A checkpoint kept only some lines"],
-    ["dropped", "Dropped", "Replaced by a one-line stub; recall brings it back"],
-    ["stale", "Stale", "A newer copy or a later edit made it redundant"],
-    ["folded", "Folded", "A card standing for finished work"],
-    ["system", "System", "The system prompt"],
-    ["goal", "Goal", "The goal block"],
+    ["folded", "Folded", "A finished request, or its final answer"],
+    ["history", "History", "The one note on what finished work did"],
+    ["system", "System", "The system prompt, or a runtime message in the log"],
+    ["state", "State", "The goal and the index of what is out of context"],
   ];
+  // What the model does not receive, but sees listed in the index.
+  const OUT_STATES = { dropped: ["Dropped", "Taken out by a checkpoint or the governor"], stale: ["Stale", "A newer copy or a later edit made it redundant"] };
   function loadContext() {
     ctx.loading = true;
     post("loadContext");
@@ -954,6 +958,23 @@
     parts.push(h("div", { class: "activity-tools" }, search), filters);
     els.contextList = h("ol", { class: "event-list ctx-list", "aria-label": "Context blocks, in the order the model reads them" });
     parts.push(els.contextList);
+
+    const outside = d.outside || [];
+    const outBox = details("ctx:outside", "ctx-checkpoints", false);
+    outBox.append(h("summary", { text: "Out of context · " + outside.length + (outside.length ? " · " + kTokens(outside.reduce((n, b) => n + (b.tokens || 0), 0)) + " saved" : "") }));
+    if (!outside.length) outBox.append(h("div", { class: "empty-note", text: "Nothing is out of context." }));
+    outBox.append(h("ol", { class: "event-list", "aria-label": "Results out of context" }, outside.map((b) => {
+      const box = details("ctx:out:" + b.id, "event ctx-block", false);
+      const label = OUT_STATES[b.state] || [b.state, ""];
+      box.append(h("summary", { "aria-label": b.id + " " + label[0] + " " + (b.tool || "") + " " + b.tokens + " tokens" },
+        h("span", { class: "badge badge-" + b.state, text: label[0], title: label[1] }),
+        h("span", { class: "event-desc", text: b.note }),
+        h("span", { class: "event-time", text: kTokens(b.tokens) })));
+      box.append(h("div", { class: "row-sub ctx-why", text: (b.state === "dropped" ? "Taken out by " + (b.reason || "the runtime") : "Stale") + ". The model sees only its index line above; recall " + b.id + " returns this original:" }),
+        h("pre", { tabIndex: 0, "aria-label": "Original text of " + b.id, text: b.text }));
+      return h("li", null, box);
+    })));
+    parts.push(outBox);
     const scroll = els.context.scrollTop;
     els.context.replaceChildren(...parts);
     renderContextList();
@@ -968,12 +989,11 @@
       const key = "ctx:" + (b.id || b.state + ":" + i);
       const box = details(key, "event ctx-block", false);
       const who = b.role + (b.tool ? " · " + b.tool : "");
-      box.append(h("summary", { "aria-label": (b.id || b.role) + " " + labels[b.state][0] + " " + who + " " + b.tokens + " tokens" },
+      box.append(h("summary", { "aria-label": (b.id || b.role) + " " + (labels[b.state] || [b.state])[0] + " " + who + " " + b.tokens + " tokens" },
         h("span", { class: "badge badge-" + b.state, text: labels[b.state] ? labels[b.state][0] : b.state, title: labels[b.state] ? labels[b.state][1] : "" }),
         h("span", { class: "event-name", text: b.id || "—" }),
-        h("span", { class: "event-desc", text: who + " · " + (b.state === "dropped" ? b.note : firstText(b.text)) }),
+        h("span", { class: "event-desc", text: who + " · " + firstText(b.text) }),
         h("span", { class: "event-time", text: kTokens(b.tokens) })));
-      if (b.state === "dropped") box.append(h("div", { class: "row-sub ctx-why", text: "Dropped by " + (b.reason || "the runtime") + ". The model sees only the stub below; recall " + b.id + " returns the original." }));
       box.append(h("pre", { tabIndex: 0, "aria-label": "Text sent for " + (b.id || b.role), text: b.text }));
       return h("li", null, box);
     }) : [h("li", { class: "empty-note", text: "No blocks match." })]));

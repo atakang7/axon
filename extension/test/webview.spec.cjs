@@ -364,13 +364,16 @@ const contextData = () => ({
   checkpoints: [{ at: 'm31', forced: true, before: 21000, after: 11600, kept: ['m12'], trimmed: ['m14'], dropped: ['m16', 'm18'] }],
   blocks: [
     { role: 'system', state: 'system', tokens: 900, text: 'You are cortex, a coding agent.' },
-    { id: 'm2', role: 'user', state: 'full', tokens: 20, text: 'Fix the coupon total' },
+    { id: 'm1', role: 'user', state: 'folded', tokens: 15, text: 'Explain the project' },
+    { role: 'assistant', state: 'folded', tokens: 60, text: 'It is a small shop module.' },
+    { role: 'user', state: 'history', tokens: 40, text: '[runtime note: work done on the requests above, folded; recall an id for the original]\n#m1 #m2..#m9: read 4 file(s)' },
+    { id: 'm10', role: 'user', state: 'full', tokens: 20, text: 'Fix the coupon total' },
     { id: 'm12', role: 'tool', tool: 'read', state: 'full', tokens: 1200, text: '[#m12]\n1\tpackage shop' },
     { id: 'm14', role: 'tool', tool: 'read', state: 'trimmed', tokens: 300, text: '[#m14 trimmed: 5 of 200 lines kept; recall m14 for the rest]\n40\tfunc Total()' },
-    { id: 'm16', role: 'tool', tool: 'exec', state: 'dropped', note: 'all packages pass', reason: 'checkpoint', tokens: 20, text: '[#m16 parked | gist: all packages pass]' },
-    { id: 'm20', role: 'tool', tool: 'search', state: 'stale', tokens: 30, text: '[#m20 superseded by #m24]' },
-    { role: 'assistant', state: 'folded', tokens: 200, text: '[finished run #m2..#m9, folded]' },
-    { role: 'system', state: 'goal', tokens: 120, text: '[goal] fix the coupon total' }],
+    { role: 'system', state: 'state', tokens: 120, text: '[goal] fix the coupon total\n\n[out of context; recall an id to read it again]\n#m16 exec go test ./... → exit 0 — all packages pass\n#m20 search coupon in . — older copy of #m24' }],
+  outside: [
+    { id: 'm16', role: 'tool', tool: 'exec', state: 'dropped', note: '#m16 exec go test ./... → exit 0 — all packages pass', reason: 'checkpoint', tokens: 900, text: 'exit_code: 0\nok shop' },
+    { id: 'm20', role: 'tool', tool: 'search', state: 'stale', note: '#m20 search coupon in . — older copy of #m24', tokens: 30, text: 'cart.go:3:coupon' }],
 });
 
 test('the context view shows the next request block by block and why', async ({ page }) => {
@@ -382,21 +385,22 @@ test('the context view shows the next request block by block and why', async ({ 
   await emit(page, { type: 'contextResults', data: contextData(), busy: false });
   await expect(page.locator('.ctx-title')).toHaveText('Next request ~11.7K tokens');
   await expect(page.locator('.ctx-legend')).toContainText('Tool definitions 6.9K');
-  await expect(page.locator('.ctx-legend')).toContainText('Dropped 1');
+  await expect(page.locator('.ctx-legend')).toContainText('History 1');
+  await expect(page.locator('.ctx-legend')).toContainText('Folded 2');
   await expect(page.getByText('Checkpoint at 20K · hard limit 70K · 8 blocks')).toBeVisible();
   await page.getByText('Checkpoints · 1').click();
   await expect(page.locator('.ctx-cp')).toContainText('#1 forced · 21K → 11.6K · at m31');
   await expect(page.locator('.ctx-cp')).toContainText('dropped m16, m18');
-  const dropped = page.locator('.ctx-block').filter({ hasText: 'm16' });
-  await expect(dropped).toContainText('all packages pass');
+  await page.getByText('Out of context · 2 · 930 saved').click();
+  const dropped = page.locator('.ctx-block').filter({ hasText: 'all packages pass' }).last();
   await dropped.locator('summary').click();
-  await expect(dropped).toContainText('Dropped by checkpoint');
-  await expect(dropped.locator('pre')).toHaveText('[#m16 parked | gist: all packages pass]');
+  await expect(dropped).toContainText('Taken out by checkpoint');
+  await expect(dropped.locator('pre')).toHaveText('exit_code: 0\nok shop');
   await page.getByRole('button', { name: 'Trimmed', exact: true }).click();
-  await expect(page.locator('.ctx-block')).toHaveCount(1);
+  await expect(page.locator('.ctx-list .ctx-block')).toHaveCount(1);
   await page.getByRole('button', { name: 'All', exact: true }).click();
   await page.getByRole('searchbox', { name: 'Search context blocks' }).fill('coupon');
-  await expect(page.locator('.ctx-block')).toHaveCount(2);
+  await expect(page.locator('.ctx-list .ctx-block')).toHaveCount(2);
   await page.screenshot({ path: 'test-results/context-view.png' });
   await page.evaluate(fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8'));
   const result = await page.evaluate(() => axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21aa'] } }));
@@ -413,7 +417,7 @@ test('the context view waits for the turn and refreshes when it ends', async ({ 
   await emit(page, { type: 'meta', meta: state.meta, busy: false });
   expect((await sent(page, 'loadContext')).length).toBe(before + 1);
   await emit(page, { type: 'contextResults', data: contextData(), busy: false });
-  await expect(page.locator('.ctx-block')).toHaveCount(8);
+  await expect(page.locator('.ctx-list .ctx-block')).toHaveCount(8);
   await page.keyboard.press('Alt+1');
   await expect(prompt(page)).toBeVisible();
 });
