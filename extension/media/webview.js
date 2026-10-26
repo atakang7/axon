@@ -28,7 +28,7 @@
     spin: 0,
   };
   const disclosure = new Map();
-  const models = { data: {}, query: "", filter: "all", timer: 0, asked: false };
+  const models = { data: {}, provider: "", query: "", filter: "all", timer: 0, asked: "" };
   const routes = { data: null, asked: "" };
   // The context view: the next request as the model will see it.
   const ctx = { data: null, busy: false, loading: false, filter: "all", query: "" };
@@ -719,45 +719,76 @@
   }
 
   function askModels() {
-    if (models.asked) return;
-    models.asked = true;
-    post("modelsSearch", { query: models.query, filter: models.filter });
+    const provider = selectedProvider();
+    const key = provider + "\u0000" + models.query + "\u0000" + models.filter;
+    if (models.asked === key) return;
+    models.asked = key;
+    post("modelsSearch", { provider, query: models.query, filter: models.filter });
   }
   function isFav(id) { return (state.meta.favorites || []).includes(id); }
-  function modelList(list) {
+  function providerNames() {
+    const names = Object.keys(state.meta.providers || {});
+    if (state.meta.provider && !names.includes(state.meta.provider)) names.unshift(state.meta.provider);
+    return [...new Set(names)].sort();
+  }
+  function selectedProvider() {
+    const names = providerNames();
+    if (!models.provider || !names.includes(models.provider)) models.provider = state.meta.provider || names[0] || "";
+    return models.provider;
+  }
+  function providerIsOpenRouter(provider) {
+    return provider === "openrouter" || (provider === state.meta.provider && Boolean(state.meta.openrouter));
+  }
+  function modelList(list, provider) {
     const m = state.meta;
     return h("div", { class: "model-list", role: "list" }, list.map((x) => {
       const fav = isFav(x.id);
-      return h("div", { class: "model-row" + (x.id === m.model ? " active" : ""), role: "listitem" },
-        h("button", { class: "icon-button star" + (fav ? " on" : ""), text: fav ? "★" : "☆", "aria-label": (fav ? "Remove from favorites: " : "Add to favorites: ") + x.id,
-          onclick: () => { post("toggleFavorite", { model: x.id, on: !fav }); post("modelsSearch", { query: models.query, filter: models.filter }); } }),
-        h("button", { class: "model-pick", title: x.id, "aria-label": "Use " + x.id, onclick: () => post("selectModel", { provider: m.provider || "openrouter", model: x.id }) },
+      const openrouter = providerIsOpenRouter(provider);
+      return h("div", { class: "model-row" + (provider === m.provider && x.id === m.model ? " active" : ""), role: "listitem" },
+        openrouter ? h("button", { class: "icon-button star" + (fav ? " on" : ""), text: fav ? "★" : "☆", "aria-label": (fav ? "Remove from favorites: " : "Add to favorites: ") + x.id,
+          onclick: () => { post("toggleFavorite", { model: x.id, on: !fav }); models.asked = ""; post("modelsSearch", { provider, query: models.query, filter: models.filter }); } }) : null,
+        h("button", { class: "model-pick", title: x.id, "aria-label": "Use " + provider + "/" + x.id, onclick: () => post("selectModel", { provider, model: x.id }) },
           h("span", { class: "model-name", text: x.name || x.id }),
           h("span", { class: "model-meta", text: x.id + (x.variable ? " · variable pricing: bills the model it routes to" : x.prompt !== undefined ? " · in " + perM(x.prompt) + " · out " + perM(x.completion) + "/M" : "") })));
     }));
   }
   function modelTab() {
-    askModels();
-    const m = state.meta, d = models.data;
+    const m = state.meta, provider = selectedProvider(), openrouter = providerIsOpenRouter(provider);
+    if (openrouter) askModels();
+    const d = openrouter
+      ? (models.data.provider && models.data.provider !== provider ? {} : models.data)
+      : { provider, models: ((m.providers || {})[provider] || []).map((id) => ({ id, name: id })) };
+    const providerSelect = h("select", { "aria-label": "Model provider" });
+    for (const name of providerNames()) providerSelect.append(h("option", { value: name, text: name, selected: name === provider }));
+    providerSelect.onchange = () => {
+      models.provider = providerSelect.value;
+      models.data = {};
+      models.asked = "";
+      routes.data = null;
+      routes.asked = "";
+      renderPanel();
+    };
     const search = h("input", { type: "search", class: "search model-search", placeholder: "Search OpenRouter models", "aria-label": "Search OpenRouter models", value: models.query,
-      oninput: (e) => { models.query = e.target.value; clearTimeout(models.timer); models.timer = setTimeout(() => post("modelsSearch", { query: models.query, filter: models.filter }), 250); } });
+      oninput: (e) => { models.query = e.target.value; clearTimeout(models.timer); models.timer = setTimeout(() => { models.asked = ""; askModels(); }, 250); } });
     const filters = h("div", { class: "segments", role: "group", "aria-label": "Model filter" }, [["all", "All"], ["free", "Free"]].map(([k, label]) =>
-      h("button", { text: label, "aria-pressed": String(models.filter === k), onclick: () => { models.filter = k; post("modelsSearch", { query: models.query, filter: k }); renderPanel(); } })));
+      h("button", { text: label, "aria-pressed": String(models.filter === k), onclick: () => { models.filter = k; models.asked = ""; askModels(); renderPanel(); } })));
     return h("div", null,
-      h("div", { class: "current" }, m.model ? ["Using ", h("strong", { text: m.model }), m.route ? " via " + m.route : ""] : "No model selected"),
-      (d.favorites || []).length ? [h("div", { class: "section-title", text: "Favorites" }), modelList(d.favorites)] : null,
+      h("label", { class: "field" }, h("span", { class: "field-label", text: "Provider" }), providerSelect,
+        h("span", { class: "field-help", text: "The configured inference provider. OpenRouter routes are selected separately below." })),
+      h("div", { class: "current" }, m.model ? ["Using ", h("strong", { text: m.provider + "/" + m.model }), m.route ? " via " + m.route : ""] : "No model selected"),
+      openrouter && (d.favorites || []).length ? [h("div", { class: "section-title", text: "Favorites" }), modelList(d.favorites, provider)] : null,
       h("div", { class: "section-title", text: "All models" }),
-      h("div", { class: "inline" }, search, filters),
+      openrouter ? h("div", { class: "inline" }, search, filters) : null,
       h("div", { class: "field-help", text: (d.models || []).length + ((d.models || []).length === 1 ? " model" : " models") }),
-      modelList(d.models || []),
-      m.openrouter ? routeSection() : null);
+      modelList(d.models || [], provider),
+      provider === m.provider && m.openrouter ? routeSection(provider) : null);
   }
-  function routeSection() {
-    const m = state.meta, s = h("div", { class: "section" }, h("div", { class: "section-title", text: "Provider" }));
+  function routeSection(provider) {
+    const m = state.meta, s = h("div", { class: "section" }, h("div", { class: "section-title", text: "OpenRouter route" }));
     const r = routes.data;
     if (!r || r.model !== m.model) {
-      if (routes.asked !== m.model) { routes.asked = m.model; post("loadEndpoints", { model: m.model }); }
-      s.append(h("div", { class: "field-help", text: "Loading providers…" }));
+      if (routes.asked !== provider + "\u0000" + m.model) { routes.asked = provider + "\u0000" + m.model; post("loadEndpoints", { provider, model: m.model }); }
+      s.append(h("div", { class: "field-help", text: "Loading OpenRouter routes…" }));
       return s;
     }
     const eps = [...(r.endpoints || [])].sort((a, b) => (b.eligible - a.eligible) || (a.cost_per_request - b.cost_per_request));

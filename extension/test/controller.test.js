@@ -110,6 +110,17 @@ test('model choice state from the bridge reaches the view',()=>{
   c.applyState({model:'z-ai/glm-5.2',favorites:['z-ai/glm-5.2'],route:'baidu/fp8',route_auto:true,openrouter:true});
   assert.deepEqual([...c.meta.favorites],['z-ai/glm-5.2']);assert.equal(c.meta.route,'baidu/fp8');assert.equal(c.meta.routeAuto,true);assert.equal(c.meta.openrouter,true);c.dispose();
 });
+test('model catalog and endpoint requests retain the selected provider',async()=>{
+  const c=controller();const sent=[];c.post=()=>{};
+  c.command=async(type,payload)=>{sent.push([type,payload]);return {data:{}};};
+  await c.searchModels('sonnet','all','anthropic');
+  await c.loadEndpoints('z-ai/glm-5.2','openrouter');
+  assert.deepEqual(JSON.parse(JSON.stringify(sent)),[
+    ['models',{provider:'anthropic',query:'sonnet',filter:''}],
+    ['endpoints',{provider:'openrouter',model:'z-ai/glm-5.2'}]
+  ]);
+  c.dispose();
+});
 test('each dictation opens a fresh gateway connection, even after a final result',async()=>{
   const c=controller();const posts=[];c.post=m=>posts.push(m);c.gatewayToken=()=>'token';c.startHostMic=()=>{};
   const sockets=[];c.WebSocket=class{constructor(){this.sent=[];this.readyState=1;sockets.push(this);}send(m){this.sent.push(JSON.parse(m));}close(){this.readyState=3;this.onclose?.({code:1000});}};

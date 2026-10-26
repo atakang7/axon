@@ -712,8 +712,8 @@ class CortexController {
 
   // OpenRouter catalog: search, favourites and provider routes. Results go to
   // the webview as modelResults / endpointResults.
-  async searchModels(query, filter) {
-    const res = await this.command("models", { query: String(query || ""), filter: filter === "free" ? "free" : "" });
+  async searchModels(query, filter, provider) {
+    const res = await this.command("models", { provider: provider || this.meta.provider || "", query: String(query || ""), filter: filter === "free" ? "free" : "" });
     this.post({ type: "modelResults", data: res.data || {} });
   }
 
@@ -721,8 +721,8 @@ class CortexController {
     await this.command("favorite", { model, on: Boolean(on) });
   }
 
-  async loadEndpoints(model) {
-    const res = await this.command("endpoints", { model: model || this.meta.model || "" });
+  async loadEndpoints(model, provider) {
+    const res = await this.command("endpoints", { provider: provider || this.meta.provider || "", model: model || this.meta.model || "" });
     this.post({ type: "endpointResults", data: res.data || null });
   }
 
@@ -996,9 +996,9 @@ class CortexViewProvider {
           case "selectModel": return await this.controller.selectModel(message.provider, message.model);
           case "selectPruner": return await this.controller.selectPruner(message.provider, message.model);
           case "selectExplorer": return await this.controller.selectExplorer(message.provider, message.model);
-          case "modelsSearch": return await this.controller.searchModels(message.query, message.filter);
+          case "modelsSearch": return await this.controller.searchModels(message.query, message.filter, message.provider);
           case "toggleFavorite": return await this.controller.toggleFavorite(message.model, message.on);
-          case "loadEndpoints": return await this.controller.loadEndpoints(message.model);
+          case "loadEndpoints": return await this.controller.loadEndpoints(message.model, message.provider);
           case "loadContext": return await this.controller.loadContext();
           case "selectRoute": return await this.controller.selectRoute(message.route);
           case "setPruneMode": return await this.controller.setPruneMode(message.mode);
