@@ -131,3 +131,8 @@ test('context is asked of the runtime between turns and deferred during one',asy
   assert.deepEqual(JSON.parse(JSON.stringify(posted)),[{type:'contextResults',data:null,busy:true},{type:'contextResults',data:{tokens:1,blocks:[],type:'context'},busy:false}]);
   c.dispose();
 });
+test('bridge state carries the explorer pool',()=>{
+  const c=controller();c.hydrate=()=>{};
+  c.applyState({explorer_model:'free/a',explorer_models:['free/b','free/c']});
+  assert.equal(c.meta.explorer,'free/a');assert.deepEqual([...c.meta.explorerModels],['free/b','free/c']);c.dispose();
+});

@@ -281,6 +281,7 @@ class CortexController {
       pruner: state.pruner_model || "",
       explorerProvider: state.explorer_provider || "",
       explorer: state.explorer_model || "",
+      explorerModels: state.explorer_models || [],
       pruneMode: state.prune_mode || "moderate",
       checkpointTokens: state.checkpoint_tokens || 0,
       checkpoints: state.checkpoints || 0,

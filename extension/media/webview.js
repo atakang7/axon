@@ -798,7 +798,8 @@
       h("div", { class: "field-help", text: "When the context reaches this size, the deciding model chooses what stays. Dropped results stay recallable." }),
       h("div", { class: "section-title", text: "Models" }),
       roleField("Checkpoint model", "Main model (default)", m.prunerProvider, m.pruner, "selectPruner", "Decides which older tool results stay in context. The main model is the default and usually the cheapest: its prompt is already cached."),
-      roleField("Explorer (read-only)", "Off", m.explorerProvider, m.explorer, "selectExplorer", "A cheaper model the agent can ask where things are. It only reads and searches; every quote it reports is checked against the files."));
+      roleField("Explorer (read-only)", "Off", m.explorerProvider, m.explorer, "selectExplorer", "A cheaper model the agent can ask where things are. It only reads and searches; every quote it reports is checked against the files."),
+      m.explorer && (m.explorerModels || []).length ? h("div", { class: "field-help", text: "If it fails, then in turn: " + m.explorerModels.join(", ") + " (explorer.models in the config)." }) : null);
   }
   function sessionTab() {
     const m = state.meta, u = m.usage || {}, edits = m.edits || [];
