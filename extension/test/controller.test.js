@@ -136,3 +136,31 @@ test('bridge state carries the explorer pool',()=>{
   c.applyState({explorer_model:'free/a',explorer_models:['free/b','free/c']});
   assert.equal(c.meta.explorer,'free/a');assert.deepEqual([...c.meta.explorerModels],['free/b','free/c']);c.dispose();
 });
+test('a new chat starts the view clean',async()=>{
+  const c=controller();const posted=[];c.post=m=>posted.push(m);c.command=async()=>({});
+  c.messages=[{id:'m1',role:'user',content:'old'}];c.activeAssistantId='a1';
+  c.meta.usage={prompt:500,lastPrompt:9000,lastCompletion:300};c.meta.notice='old notice';c.meta.error='old error';
+  await c.newChat();
+  assert.equal(c.messages.length,0);assert.equal(c.activeAssistantId,'');
+  assert.equal(c.meta.usage.lastPrompt,0);assert.equal(c.meta.usage.lastCompletion,0);
+  assert.equal(c.meta.notice,'');assert.equal(c.meta.error,'');
+  const history=posted.find(m=>m.type==='sessionHistory');assert.ok(history,'the view was not told to drop the old thread');assert.equal(history.messages.length,0);
+  c.dispose();
+});
+test('explorer steps land on their explore row and survive a history reload',()=>{
+  const c=turnController();
+  c.messages[0].events.push({id:'scout-1',kind:'tool',name:'explore',status:'running'});
+  c.handleRuntimeEvent({kind:'tool_progress',tool:{ID:'scout-1',Name:'explore'},text:'free/a is exploring'});
+  c.handleRuntimeEvent({kind:'tool_progress',tool:{ID:'scout-1',Name:'explore'},text:'Read README.md'});
+  c.handleRuntimeEvent({kind:'tool_progress',tool:{ID:'other',Name:'explore'},text:'ignored'});
+  assert.deepEqual([...c.messages[0].events[0].steps],['free/a is exploring','Read README.md']);
+  assert.equal(c.meta.status,'Explore: Read README.md');
+  const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+  const file=path.join(fs.mkdtempSync(path.join(os.tmpdir(),'cx-')),'s.json');
+  fs.writeFileSync(file,JSON.stringify({messages:[{id:'m1',role:'user',content:'q'},{id:'m2',role:'assistant',tool_calls:[{id:'scout-1',function:{name:'explore',arguments:'{}'}}]},{id:'m3',role:'tool',tool_call_id:'scout-1',content:'facts'}]}));
+  c.ledger={rows:[{kind:'tool_progress',tool:{ID:'scout-1'},text:'Read README.md'},{kind:'tool_progress',tool:{ID:'scout-1'},text:'Reported 2 facts'}]};
+  c.loadCanonicalHistory(file);
+  const row=c.messages.flatMap(m=>m.events||[]).find(e=>e.id==='scout-1');
+  assert.deepEqual([...row.steps],['Read README.md','Reported 2 facts']);
+  c.ledger=undefined;c.dispose();
+});

@@ -372,6 +372,19 @@ class CortexController {
       this.upsertTool(event.tool || {}, kind, event.error || "");
       return;
     }
+    if (kind === "tool_progress") {
+      // A step inside a running call (an explorer's read or search), shown
+      // under that call's row while the chat goes on.
+      const tool = normalizeTool(event.tool || {});
+      const item = this.findMessage(this.activeAssistantId)?.events?.find((e) => e.kind === "tool" && e.id === tool.id);
+      if (item && event.text) {
+        item.steps = [...(item.steps || []), event.text].slice(-MAX_TOOL_STEPS);
+        this.meta.status = `${toolLabel(tool.name)}: ${event.text}`;
+        this.post({ type: "messageUpdate", message: this.findMessage(this.activeAssistantId) });
+        this.post({ type: "meta", meta: this.meta, busy: this.busy });
+      }
+      return;
+    }
     if (kind === "turn_start") {
       this.meta.turn = event.turn || this.meta.turn;
       this.meta.status = "Working";
@@ -623,16 +636,29 @@ class CortexController {
     const newPath = path.join(dataDir, "sessions", `${name}-${crypto.randomBytes(6).toString("hex")}.json`);
     await this.command("switch_session", { path: newPath });
     this.sessionPath = newPath;
-    this.messages = [];
     this.context.workspaceState.update("cortex.sessionOverride", newPath);
-    this.hydrate();
+    this.clearChatView();
   }
 
   async resetSession() {
     this.requireIdle();
     await this.command("reset");
-    this.messages = [];
+    this.clearChatView();
+  }
+
+  // A chat switch starts the view clean: nothing measured, shown or opened in
+  // the previous chat carries over. The bridge state is already per session;
+  // this is what only the extension holds.
+  clearChatView(messages = []) {
+    this.messages = messages;
+    this.activeAssistantId = "";
+    this.activePruneId = "";
+    this.assistantBlockEnded = false;
+    this.meta.notice = "";
+    this.meta.error = "";
+    if (this.meta.usage) this.meta.usage = { ...this.meta.usage, lastPrompt: 0, lastCompletion: 0 };
     this.hydrate();
+    this.post({ type: "sessionHistory", path: this.sessionPath, messages: this.messages });
   }
 
   async undo(expectedPath = "") {
@@ -675,6 +701,7 @@ class CortexController {
     this.sessionPath = sessionPath;
     this.meta.sessionPath = sessionPath;
     await this.context.workspaceState.update("cortex.sessionOverride", sessionPath);
+    this.clearChatView();
     this.loadCanonicalHistory(sessionPath);
   }
 
@@ -740,6 +767,7 @@ class CortexController {
     }
     try {
       const history = readSessionHistory(sessionPath);
+      attachToolSteps(history.messages, this.ledger?.rows || []);
       this.messages = history.messages;
       this.meta.sessionTitle = history.title;
       this.meta.cwd = history.cwd || this.meta.cwd;
@@ -1021,6 +1049,32 @@ ${js}
   </script>
 </body>
 </html>`;
+}
+
+const MAX_TOOL_STEPS = 200;
+
+function toolLabel(name) {
+  return name ? name.charAt(0).toUpperCase() + name.slice(1) : "Tool";
+}
+
+// The session log keeps calls and results, not the steps inside a call; the
+// event journal has them. Re-attach them so an Explore row still lists what
+// the explorer did after the turn ends or the chat is reopened.
+function attachToolSteps(messages, rows) {
+  const steps = new Map();
+  for (const row of rows) {
+    if (row.kind !== "tool_progress" || !row.text) continue;
+    const id = row.tool?.ID || row.tool?.id;
+    if (!id) continue;
+    if (!steps.has(id)) steps.set(id, []);
+    steps.get(id).push(row.text);
+  }
+  if (!steps.size) return;
+  for (const message of messages) {
+    for (const event of message.events || []) {
+      if (event.kind === "tool" && steps.has(event.id)) event.steps = steps.get(event.id).slice(-MAX_TOOL_STEPS);
+    }
+  }
 }
 
 function readSessionHistory(sessionPath) {

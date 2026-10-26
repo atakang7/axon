@@ -151,6 +151,16 @@ button:disabled { cursor: default; opacity: .5; }
 .step-arg { color: var(--muted); font-family: var(--mono); font-size: .92em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
 .step-meta { color: var(--muted); font-size: .9em; flex: none; }
 .step-body { margin: 2px 0 6px 16px; border-left: 1px solid var(--line); padding-left: 10px; }
+/* Steps inside a running call, under its row: "⎿" like Claude Code's subagent rows. */
+.substeps { margin: 0 0 4px 22px; font-family: var(--mono); font-size: .88em; color: var(--muted); }
+.substep { position: relative; display: block; max-width: 100%; padding-left: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.substep:first-child::before { content: "⎿"; position: absolute; left: 0; }
+.substep.current { color: var(--fg); }
+button.substep { background: none; border: 0; padding: 0 0 0 16px; font: inherit; color: var(--muted); cursor: pointer; text-align: left; }
+button.substep:hover, button.substep:focus-visible { color: var(--fg); text-decoration: underline; }
+.step-wrap:has(> details[open]) > .substeps { display: none; }
+.substep-list { margin: 4px 0 8px; padding-left: 22px; font-family: var(--mono); font-size: .9em; color: var(--muted); max-height: 240px; overflow-y: auto; }
+.substep-list li { padding: 1px 0; overflow-wrap: anywhere; }
 .io { display: grid; grid-template-columns: 34px 1fr; gap: 4px 8px; align-items: start; margin: 4px 0; }
 .io-label { color: var(--muted); font-size: .8em; letter-spacing: .04em; padding-top: 3px; }
 .io pre {

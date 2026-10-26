@@ -421,3 +421,41 @@ test('the context view waits for the turn and refreshes when it ends', async ({ 
   await page.keyboard.press('Alt+1');
   await expect(prompt(page)).toBeVisible();
 });
+
+test('an explore row shows the explorer working, then a count that opens to every step', async ({ page }) => {
+  const state = fixture();
+  state.messages = [{ id: 'u1', role: 'user', content: 'understand the code and come back' },
+    { id: 'a1', role: 'assistant', content: '', events: [], status: 'running' }];
+  await mount(page, state);
+  const steps = ['free/a is exploring', 'Read README.md', 'Search "MainActivity" in app', 'Read app/build.gradle.kts', 'Read app/src/main/AndroidManifest.xml'];
+  const explore = (status, n) => ({ id: 'a1', role: 'assistant', content: status === 'done' ? 'It is an Android app.' : '', status: status === 'done' ? 'done' : 'running',
+    events: [{ id: 'scout-1', kind: 'tool', name: 'explore', args: '{"question":"q"}', status, result: status === 'done' ? '7 facts' : '', steps: steps.slice(0, n) }] });
+  await emit(page, { type: 'messageUpdate', message: explore('running', 5) });
+  const live = page.locator('.substeps');
+  await expect(live.locator('.substep:not(.more)')).toHaveText(['Search "MainActivity" in app', 'Read app/build.gradle.kts', 'Read app/src/main/AndroidManifest.xml']);
+  await expect(live.getByText('+2 earlier')).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Message Cortex' })).toBeVisible();
+  await emit(page, { type: 'messageUpdate', message: explore('done', 5) });
+  await expect(page.getByText('It is an Android app.')).toBeVisible();
+  await page.getByRole('button', { name: 'Show the 5 steps' }).click();
+  await expect(page.getByRole('list', { name: 'Steps' }).locator('li')).toHaveCount(5);
+  await expect(page.locator('.substeps')).toBeHidden();
+  await page.evaluate(fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8'));
+  const result = await page.evaluate(() => axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21aa'] } }));
+  expect(result.violations.map(v => ({ id: v.id, nodes: v.nodes.map(n => n.target) }))).toEqual([]);
+});
+
+test('switching chats drops the old thread, open rows and context snapshot', async ({ page }) => {
+  // Block ids (m1, m2...) repeat in every chat; nothing keyed by them may carry over.
+  const chat = (answer) => [{ id: 'm1', role: 'user', content: 'q' },
+    { id: 'm2', role: 'assistant', content: answer, status: 'done', events: [{ id: 't1', kind: 'tool', name: 'read', args: '{"path":"a.go"}', status: 'done', result: 'x' }] }];
+  const state = fixture(); state.messages = chat('old answer'); await mount(page, state);
+  await page.locator('details.step > summary').first().click();
+  await expect(page.locator('details.step[open]')).toHaveCount(1);
+  await emit(page, { type: 'sessionHistory', messages: chat('new answer') });
+  await expect(page.getByText('new answer')).toBeVisible();
+  await expect(page.getByText('old answer')).toHaveCount(0);
+  await expect(page.locator('details.step[open]')).toHaveCount(0);
+  await emit(page, { type: 'sessionHistory', messages: [] });
+  await expect(page.locator('article.turn')).toHaveCount(0);
+});

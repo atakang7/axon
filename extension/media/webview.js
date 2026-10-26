@@ -324,6 +324,20 @@
       h("span", { class: "step-arg", text: summarize(ev) }),
       meta.length ? h("span", { class: "step-meta" }, meta) : null));
     const body = h("div", { class: "step-body" });
+    // Steps inside the call (an explorer's reads and searches). While it runs
+    // the newest few show under the row and the chat goes on below; once done
+    // one line counts them, and the row opens to the whole list.
+    const steps = ev.steps || [];
+    let live = null;
+    if (steps.length) {
+      const running = status === "running";
+      const recent = running ? steps.slice(-3) : [];
+      live = h("div", { class: "substeps", role: running ? "status" : null },
+        running && steps.length > recent.length ? h("div", { class: "substep more", text: "+" + (steps.length - recent.length) + " earlier" }) : null,
+        recent.map((s, i) => h("div", { class: "substep" + (i === recent.length - 1 ? " current" : ""), text: s })),
+        running ? null : h("button", { class: "substep more", text: steps.length + " step" + (steps.length === 1 ? "" : "s") + " · show", "aria-label": "Show the " + steps.length + " steps", onclick: () => { d.open = true; } }));
+      body.append(h("ol", { class: "substep-list", "aria-label": "Steps" }, steps.map((s) => h("li", { text: s }))));
+    }
     if (ev.args) body.append(h("div", { class: "io" }, h("span", { class: "io-label", text: "IN" }), h("pre", { tabIndex: 0, text: formatJSON(ev.args) })));
     const out = ev.result || ev.detail || "";
     body.append(h("div", { class: "io" + (status === "error" ? " err" : "") }, h("span", { class: "io-label", text: status === "error" ? "ERR" : "OUT" }),
@@ -343,7 +357,7 @@
       body.append(actions);
     }
     d.append(body);
-    return d;
+    return live ? h("div", { class: "step-wrap" }, d, live) : d;
   }
 
   function changesCard(events) {
@@ -1075,7 +1089,12 @@
       }
       case "sessionHistory":
         state.messages = Array.isArray(msg.messages) ? msg.messages : [];
+        // Another chat: block ids (m1, m2...) repeat across chats, so nothing
+        // keyed by them, and no context snapshot, may carry over.
         nodes.clear();
+        disclosure.clear();
+        ctx.data = null;
+        ctx.loading = false;
         ui.view = "chat";
         forceBottom = true;
         render();
