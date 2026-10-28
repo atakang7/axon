@@ -45,6 +45,10 @@ type editorRequest struct {
 	On       bool   `json:"on"`
 	Route    string `json:"route"`
 	Filter   string `json:"filter"`
+	// Images and Files are attachments to a step: images go to the model as
+	// image parts, files as paths it can read.
+	Images []string `json:"images"`
+	Files  []string `json:"files"`
 }
 
 func (b *editorBridge) write(v any) {
@@ -56,6 +60,11 @@ func (b *editorBridge) emit(ctx context.Context, e axon.Event) {
 	ev := map[string]any{"kind": e.Kind.String(), "turn": e.Turn, "time": e.Time, "text": e.Text, "tool": e.Tool, "prune": e.Prune, "usage": e.Usage, "session": e.Session}
 	if e.Err != nil {
 		ev["error"] = e.Err.Error()
+	}
+	// The plan changes only through todo_write; its result carries the plan
+	// so an editor can show it while the turn runs.
+	if e.Kind == axon.KindToolResult && e.Tool != nil && e.Tool.Name == "todo_write" {
+		ev["todos"] = append([]axon.Todo{}, b.agent.Session().Todos...)
 	}
 	b.write(map[string]any{"type": "event", "event": ev})
 }
@@ -72,13 +81,17 @@ func (b *editorBridge) state() map[string]any {
 	}
 	sessions := []map[string]any{}
 	for _, s := range axon.ListSessions(b.agent.SessionsDir(), b.agent.SessionPath()) {
-		sessions = append(sessions, map[string]any{"id": s.ID, "path": s.Path, "cwd": s.Cwd, "title": s.Title, "turn": s.Turn, "started_at": s.StartedAt, "current": s.Current})
+		item := map[string]any{"id": s.ID, "path": s.Path, "cwd": s.Cwd, "title": s.Title, "turn": s.Turn, "started_at": s.StartedAt, "current": s.Current}
+		if fi, err := os.Stat(s.Path); err == nil {
+			item["updated_at"] = fi.ModTime()
+		}
+		sessions = append(sessions, item)
 	}
 	// An empty pruner_model means the main model decides checkpoints; an
 	// empty explorer_model means no explore tool.
 	return map[string]any{"provider": b.cfg.Provider, "model": b.cfg.ModelName, "pruner_provider": b.cfg.Pruner.Provider, "pruner_model": b.cfg.Pruner.Model, "explorer_provider": b.cfg.Explorer.Provider, "explorer_model": b.cfg.Explorer.Model, "explorer_models": b.cfg.Explorer.Models,
 		"prune_mode": b.settings.Pruner.Mode, "checkpoint_tokens": b.settings.Pruner.Trigger(), "checkpoints": len(s.Checkpoints),
-		"providers": providers, "session": session, "session_items": sessions, "busy": b.busy, "usage": map[string]any{"prompt": s.PromptTokens, "completion": s.CompletionTokens, "cost": s.Cost, "cached": s.CachedTokens, "requests": s.Requests, "explorer": s.ExplorerTokens}, "goal": s.ActiveGoalView(),
+		"providers": providers, "session": session, "session_items": sessions, "busy": b.busy, "usage": map[string]any{"prompt": s.PromptTokens, "completion": s.CompletionTokens, "cost": s.Cost, "cached": s.CachedTokens, "requests": s.Requests, "explorer": s.ExplorerTokens}, "goal": s.ActiveGoalView(), "todos": todosOf(s),
 		"favorites": b.prefs.Favorites, "route": b.route, "route_auto": b.prefs.Route == "" || b.prefs.Model != b.cfg.ModelName, "openrouter": isOpenRouterEndpoint(b.settings, b.cfg.Provider)}
 }
 func (b *editorBridge) respond(r editorRequest, err error) {
@@ -138,6 +151,12 @@ func runEditorBridge(cfg config.Config, settings axon.Settings, model axon.Model
 				b.mu.Unlock()
 				continue
 			}
+			text, images, err := stepInput(r)
+			if err != nil {
+				b.respond(r, err)
+				b.mu.Unlock()
+				continue
+			}
 			ctx, cancel := context.WithCancel(context.Background())
 			b.cancel = cancel
 			b.busy = true
@@ -146,7 +165,7 @@ func runEditorBridge(cfg config.Config, settings axon.Settings, model axon.Model
 			go func() {
 				defer b.wg.Done()
 				defer cancel()
-				_, err := b.agent.Step(ctx, r.Text)
+				_, err := b.agent.StepWithImages(ctx, text, images)
 				b.mu.Lock()
 				defer b.mu.Unlock()
 				b.busy = false
@@ -181,6 +200,11 @@ func (b *editorBridge) command(r editorRequest) error {
 		b.reply = b.agent.ContextSnapshot()
 		return nil
 	case "get_state":
+		return nil
+	case "history":
+		// The current session's log as recorded, for an editor that did not
+		// watch it happen.
+		b.reply = historyOf(b.agent.Session())
 		return nil
 	case "reset":
 		b.agent.Reset()
