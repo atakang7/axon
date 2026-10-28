@@ -139,10 +139,9 @@ button:disabled { cursor: default; opacity: .5; }
 .text.interim { color: var(--muted); margin: 2px 0 4px 16px; }
 .text.interim p { margin: 0 0 4px; }
 .reply-start { margin-top: 10px !important; }
-/* calls made in one model reply ran at once: one bracket */
-.batch { position: relative; margin: 3px 0 3px 3px; padding-left: 9px; border-left: 1px solid var(--accent); }
-.batch-head { position: absolute; right: 0; top: 2px; color: var(--muted); font-size: .8em; }
-.batch .step > summary { padding-right: 56px; }
+/* calls made in one model reply ran at once: one bracket, named above it */
+.batch { margin: 3px 0 3px 3px; padding-left: 9px; border-left: 1px solid color-mix(in srgb, var(--accent) 60%, transparent); }
+.batch-head { color: var(--muted); font-size: .8em; line-height: 1.4; }
 
 /* tool rows: "● Name  argument" */
 .steps { margin: 0 0 6px; }

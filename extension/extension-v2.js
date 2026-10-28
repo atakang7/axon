@@ -1148,7 +1148,9 @@ function readSessionHistory(sessionPath) {
       const event = calls.get(item.tool_call_id);
       if (event) {
         event.result = sessionContent(item.content);
-        event.status = /exit_code:\s*[1-9]|timed out|error/i.test(event.result) ? "error" : "done";
+        // The log records whether the call failed; a command's own exit code
+        // shows on its row, and words like "error" in output are just output.
+        event.status = item.tool_failed ? "error" : "done";
       }
     }
   }

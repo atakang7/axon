@@ -359,8 +359,10 @@
       } else if (ev.kind === "tool" && ev.reply != null) {
         let j = i;
         while (j + 1 < events.length && events[j + 1].kind === "tool" && events[j + 1].reply === ev.reply) j++;
-        const batch = events.slice(i, j + 1).map((e, k) => stepNode(m, e, i + k));
-        nodes.push(batch.length > 1 ? h("div", { class: "batch", role: "group", "aria-label": batch.length + " calls at once" }, h("div", { class: "batch-head", text: batch.length + " at once" }), batch) : batch[0]);
+        const calls = events.slice(i, j + 1);
+        const batch = calls.map((e, k) => stepNode(m, e, i + k));
+        const label = (calls.some((e) => e.status === "running") ? "Running " : "Ran ") + batch.length + " at once";
+        nodes.push(batch.length > 1 ? h("div", { class: "batch", role: "group", "aria-label": label }, h("div", { class: "batch-head", text: label }), batch) : batch[0]);
         i = j;
       } else nodes.push(stepNode(m, ev, i));
       // A new model reply starts a little apart from the one before.
