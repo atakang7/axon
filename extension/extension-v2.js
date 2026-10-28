@@ -1088,7 +1088,7 @@ function readSessionHistory(sessionPath) {
       if (reverted) {
         const revertedPath = reverted[1];
         const write = messages.flatMap((message) => message.events || []).reverse().find((event) =>
-          event.kind === "tool" && event.name === "write" && path.resolve(toolFilePath(event, session.cwd || "")) === path.resolve(revertedPath)
+          event.kind === "tool" && isWriteTool(event.name) && path.resolve(toolFilePath(event, session.cwd || "")) === path.resolve(revertedPath)
         );
         if (write) {
           write.status = "reverted";
@@ -1157,7 +1157,7 @@ function editPath(edit) {
 function attachWriteEdits(messages, session) {
   const cwd = session.cwd || "";
   const edits = Array.isArray(session.edits) ? session.edits : [];
-  const writes = messages.flatMap((message) => (message.events || []).filter((event) => event.kind === "tool" && event.name === "write"));
+  const writes = messages.flatMap((message) => (message.events || []).filter((event) => event.kind === "tool" && isWriteTool(event.name)));
   const available = new Set(edits.map((_, index) => index));
   for (let writeIndex = writes.length - 1; writeIndex >= 0; writeIndex--) {
     const event = writes[writeIndex];
@@ -1174,6 +1174,13 @@ function attachWriteEdits(messages, session) {
     available.delete(editIndex);
     event.change = changeForEvent(session, event, cwd, edits[editIndex], editIndex);
   }
+}
+
+// Tools that change a file: the standard edit and write_file, and the old
+// write of sessions recorded before cortex 2.28.
+const WRITE_TOOLS = new Set(["write", "edit", "write_file"]);
+function isWriteTool(name) {
+  return WRITE_TOOLS.has(name);
 }
 
 function toolFilePath(event, cwd) {

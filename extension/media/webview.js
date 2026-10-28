@@ -164,7 +164,8 @@
   }
 
   // Tool names as the agent's work reads to a person.
-  const TOOL_TITLES = { read: "Read", write: "Edit", exec: "Bash", search: "Search", explore: "Explore", checkpoint: "Checkpoint", recall: "Recall", goal: "Goal", task: "Plan", bash_output: "Output", kill_shell: "Stop process" };
+  const TOOL_TITLES = { read: "Read", read_file: "Read", write: "Edit", edit: "Edit", write_file: "Write", exec: "Bash", bash: "Bash", search: "Search", grep: "Search", glob: "Find files", explore: "Explore", checkpoint: "Checkpoint", recall: "Recall", goal: "Goal", task: "Plan", todo_write: "Plan", bash_output: "Output", kill_shell: "Stop process" };
+  const WRITE_TOOLS = new Set(["write", "edit", "write_file"]);
   function toolTitle(ev) {
     if (ev.name === "write") { const a = parseJSON(ev.args); return a.mode === "save" ? "Write" : "Edit"; }
     return TOOL_TITLES[ev.name] || ev.name || "Tool";
@@ -179,6 +180,11 @@
     if (ev.name === "recall") return a.id || "";
     if (ev.name === "goal") return [a.action, (a.criteria || []).length ? (a.criteria.length + " criteria") : a.criterion].filter(Boolean).join(" ");
     if (ev.name === "task") return [a.action, (a.steps || []).length ? a.steps.length + " steps" : ""].filter(Boolean).join(" · ");
+    if (ev.name === "todo_write" && Array.isArray(a.todos)) {
+      const now = a.todos.find((t) => t && t.status === "in_progress");
+      const done = a.todos.filter((t) => t && t.status === "completed").length;
+      return (now ? now.content + " · " : "") + done + "/" + a.todos.length + " done";
+    }
     if (Array.isArray(a.files) && a.files.length) return a.files.length === 1 ? String((a.files[0] && a.files[0].path) || a.files[0]) : a.files.length + " files: " + a.files.map((f) => fileName((f && f.path) || f)).join(", ");
     return a.path || a.command || a.pattern || a.query || a.action || ev.detail || "";
   }
@@ -289,7 +295,7 @@
     }
     const events = m.events || [];
     if (events.length) art.append(h("div", { class: "steps" }, events.map((ev, i) => stepNode(m, ev, i))));
-    const changes = events.filter((e) => e.kind === "tool" && e.name === "write" && e.change);
+    const changes = events.filter((e) => e.kind === "tool" && WRITE_TOOLS.has(e.name) && e.change);
     if (changes.length) art.append(changesCard(changes));
     const text = h("div", { class: "text" });
     if (m.content) markdown(text, m.content);
@@ -316,7 +322,7 @@
     const status = ev.status || "running";
     const d = details(key, "step " + status, false);
     const meta = [];
-    if (ev.name === "write" && ev.change) meta.push(h("span", { class: "delta" }, h("span", { class: "add", text: "+" + (ev.change.added || 0) }), h("span", { class: "del", text: "-" + (ev.change.removed || 0) })));
+    if (WRITE_TOOLS.has(ev.name) && ev.change) meta.push(h("span", { class: "delta" }, h("span", { class: "add", text: "+" + (ev.change.added || 0) }), h("span", { class: "del", text: "-" + (ev.change.removed || 0) })));
     if (status === "reverted") meta.push("reverted");
     d.append(h("summary", { "aria-label": toolTitle(ev) + " " + summarize(ev) + " " + status },
       h("span", { class: "dot", "aria-hidden": "true", text: "●" }),
@@ -345,7 +351,7 @@
     const a = parseJSON(ev.args), filePath = a.path || a.file;
     if (filePath) {
       const actions = h("div", { class: "step-actions" }, h("button", { class: "btn", text: "Open file", onclick: () => post("openToolPath", { tool: ev }) }));
-      if (ev.name === "write") {
+      if (WRITE_TOOLS.has(ev.name)) {
         if (ev.change && ev.change.path) actions.append(h("button", { class: "btn", text: "Open diff", onclick: () => post("openDiff", { path: ev.change.path }) }));
         actions.append(h("button", {
           class: "btn", text: status === "reverted" ? "Reverted" : "Undo " + fileName(filePath),
