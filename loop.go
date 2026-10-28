@@ -11,6 +11,11 @@ import (
 // Step submits one user message and drives the loop until the
 // assistant emits text with no further tool calls.
 func (a *Agent) Step(ctx context.Context, userInput string) (StepResult, error) {
+	return a.StepWithImages(ctx, userInput, nil)
+}
+
+// StepWithImages is Step with image files attached to the user message.
+func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []string) (StepResult, error) {
 	if userInput == "" {
 		return StepResult{}, fmt.Errorf("agent: empty input")
 	}
@@ -24,7 +29,7 @@ func (a *Agent) Step(ctx context.Context, userInput string) (StepResult, error) 
 	if a.session.Turn == 1 && a.session.Title == "" {
 		a.session.Title = a.deriveTitleWithModel(ctx, userInput)
 	}
-	a.session.Append(Msg{Role: "user", Content: userInput})
+	a.session.Append(Msg{Role: "user", Content: userInput, Images: images})
 	if err := a.session.Save(); err != nil {
 		return StepResult{}, fmt.Errorf("agent: save session: %w", err)
 	}

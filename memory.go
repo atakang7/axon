@@ -202,6 +202,7 @@ func (s *Session) view(windowBlocks int) ([]Msg, viewInfo) {
 
 		content := m.Content
 		toolCalls := m.ToolCalls
+		images := m.Images
 		if len(elided) > 0 && len(toolCalls) > 0 {
 			kept := make([]ToolCall, 0, len(toolCalls))
 			for _, tc := range toolCalls {
@@ -229,10 +230,10 @@ func (s *Session) view(windowBlocks int) ([]Msg, viewInfo) {
 			content = stubs[i]
 		case m.Parked:
 			content = breadcrumb(m.ID, m.ParkSummary)
-			toolCalls = nil
+			toolCalls, images = nil, nil
 		case cut[m.ID]:
 			content = breadcrumb(m.ID, gist(s, m.ID))
-			toolCalls = nil
+			toolCalls, images = nil, nil
 		case m.Role == "tool" && s.Trims[m.ID] != nil:
 			content = renderTrim(m, s.Trims[m.ID])
 		case working && i < closedEnd && len(toolCalls) > 0:
@@ -246,6 +247,7 @@ func (s *Session) view(windowBlocks int) ([]Msg, viewInfo) {
 		add(Msg{
 			Role:       m.Role,
 			Content:    content,
+			Images:     images,
 			ToolCalls:  toolCalls,
 			ToolCallID: m.ToolCallID,
 			ToolName:   m.ToolName,

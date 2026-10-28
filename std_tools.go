@@ -221,6 +221,7 @@ func EditTool(ws Workspace) Tool {
 				return "", fmt.Errorf("old_string appears %d times in %s (%s). Add surrounding lines to make it unique, or set replace_all", n, p.Path, matchLineSummary(text, oldS))
 			default:
 				count := 1
+				line := strings.Count(text[:strings.Index(text, oldS)], "\n") + 1
 				if p.ReplaceAll {
 					count = n
 					text = strings.ReplaceAll(text, oldS, newS)
@@ -231,7 +232,7 @@ func EditTool(ws Workspace) Tool {
 				if err := WriteFileAtomic(abs, []byte(joinEOL(text, crlf))); err != nil {
 					return "", err
 				}
-				out := fmt.Sprintf("edited %s (%d replaced)", p.Path, count)
+				out := fmt.Sprintf("edited %s (%d replaced, line %d)", p.Path, count, line)
 				if check := afterWrite(ctx, []string{abs}); check != "" {
 					out += "\n" + check
 				}

@@ -130,6 +130,10 @@ type Msg struct {
 
 	Content string `json:"content,omitempty"`
 
+	// Images are local image files attached to a user message. The log keeps
+	// the paths; each request reads the files and sends them as image parts.
+	Images []string `json:"images,omitempty"`
+
 	Reasoning string `json:"reasoning,omitempty"`
 
 	ToolCalls []ToolCall `json:"tool_calls,omitempty"`
