@@ -289,7 +289,7 @@
     }
     const art = h("article", { class: "turn assistant", "data-message-id": m.id || "", "aria-label": "Cortex" });
     if (m.reasoning) {
-      const d = details("thinking:" + m.id, "thinking", false);
+      const d = details("thinking:" + m.id, "thinking", true); // open by default: the reasoning is part of the work
       d.append(h("summary", { text: m.status === "running" && !m.content ? "✻ Thinking…" : "✻ Thought" }), h("div", { class: "thinking-body", text: m.reasoning }));
       art.append(d);
     }
