@@ -267,7 +267,7 @@ func (c *Client) requestBody(req Request) ([]byte, error) {
 
 	body := map[string]any{
 		"model":          c.cfg.Provider.Model,
-		"messages":       cacheMarked(wireMessages(req.Messages), c.cfg.Provider.Model),
+		"messages":       withImageParts(cacheMarked(wireMessages(req.Messages), c.cfg.Provider.Model)),
 		"stream":         true,
 		"stream_options": map[string]any{"include_usage": true},
 		"max_tokens":     maxTokens,
