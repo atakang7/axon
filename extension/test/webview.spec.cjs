@@ -129,7 +129,7 @@ test('markdown, tool rows and runtime events are readable and inspectable', asyn
   await mount(page, state);
   await expect(page.locator('.text pre code')).toHaveText('go test ./...');
   await expect(page.getByRole('button', { name: 'Copy code block' })).toBeAttached();
-  await expect(page.locator('.thinking summary')).toHaveText('✻ Thought');
+  await expect(page.locator('.thinking .thinking-body')).toHaveText('Look at the tests first.');
   const steps = page.locator('.step');
   await expect(steps.nth(0).locator('.step-name')).toHaveText('Bash');
   await expect(steps.nth(0).locator('.step-arg')).toHaveText('go test ./...');

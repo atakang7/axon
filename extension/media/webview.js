@@ -186,7 +186,39 @@
       return (now ? now.content + " · " : "") + done + "/" + a.todos.length + " done";
     }
     if (Array.isArray(a.files) && a.files.length) return a.files.length === 1 ? String((a.files[0] && a.files[0].path) || a.files[0]) : a.files.length + " files: " + a.files.map((f) => fileName((f && f.path) || f)).join(", ");
-    return a.path || a.command || a.pattern || a.query || a.action || ev.detail || "";
+    if (a.command) return shortCommand(a.command);
+    if (a.pattern && (ev.name === "grep" || ev.name === "search")) return a.pattern + (a.path ? "  in " + relPath(a.path) : "") + (a.glob ? "  " + a.glob : "");
+    if (a.path) return relPath(a.path) + (a.offset || a.limit ? ":" + (a.offset || 1) + (a.limit ? "–" + ((a.offset || 1) + a.limit - 1) : "") : "");
+    return a.pattern || a.query || a.action || ev.detail || "";
+  }
+  // A path as the user knows it: relative to the workspace when inside it.
+  function relPath(p) {
+    const cwd = String(state.meta.cwd || "").replace(/[\\]/g, "/").replace(/\/$/, "");
+    const f = String(p).replace(/[\\]/g, "/");
+    return cwd && f.toLowerCase().startsWith(cwd.toLowerCase() + "/") ? f.slice(cwd.length + 1) : f;
+  }
+  // The command without the directory change in front, first line only.
+  function shortCommand(cmd) {
+    const lines = String(cmd).replace(/^\s*cd\s+("[^"]*"|'[^']*'|\S+)\s*(&&|;)\s*/, "").split("\n");
+    return lines[0] + (lines.length > 1 ? " …" : "");
+  }
+  // outcome is what a finished call came to, in a few words, for its row.
+  function outcome(ev) {
+    if (ev.status === "error") return { text: "failed", bad: true };
+    if (ev.status !== "done" || WRITE_TOOLS.has(ev.name)) return null;
+    const out = String(ev.result || "").replace(/^\[#[^\]]*\]\s*/, "");
+    const count = (n, one, many) => n + " " + (n === 1 ? one : many);
+    if (ev.name === "bash" || ev.name === "exec") {
+      const m = out.match(/^exit_code: (-?\d+)\n?([\s\S]*)$/m);
+      if (m && m[1] !== "0") return { text: "exit " + m[1], bad: true };
+      const body = m ? m[2].trim() : "";
+      return { text: body ? count(body.split("\n").length, "line", "lines") : "no output" };
+    }
+    const n = out.trim() ? out.trim().split("\n").length : 0;
+    if (ev.name === "read_file" || ev.name === "read") return { text: count(n, "line", "lines") };
+    if (ev.name === "grep" || ev.name === "search") return { text: /no match/i.test(out) || !n ? "no matches" : count(n, "match", "matches") };
+    if (ev.name === "glob") return { text: /no files|no match/i.test(out) || !n ? "none" : count(n, "file", "files") };
+    return null;
   }
 
   // ---------------------------------------------------------------------------
@@ -312,10 +344,13 @@
     const lastThought = events.map((e) => e.kind).lastIndexOf("thinking");
     for (let i = 0; i < events.length; i++) {
       const ev = events[i];
+      const first = nodes.length;
       if (ev.kind === "thinking") {
-        const d = details("thinking:" + m.id + ":" + (ev.id || i), "thinking", true); // open by default: the reasoning is part of the work
+        // A thought reads as a few muted lines where it happened; click for all of it.
+        // The one being written stays open.
         const live = m.status === "running" && i === lastThought && i === events.length - 1;
-        d.append(h("summary", { text: live ? "✻ Thinking…" : "✻ Thought" }), h("div", { class: "thinking-body", text: ev.text || "" }));
+        const d = details("thinking:" + m.id + ":" + (ev.id || i), "thinking" + (live ? " live" : ""), live);
+        d.append(h("summary", { "aria-label": live ? "Thinking" : "Thought" }, h("span", { class: "glyph", "aria-hidden": "true", text: "✻" }), h("span", { class: "thinking-body", text: (ev.text || "").trim() })));
         nodes.push(d);
       } else if (ev.kind === "text") {
         const t = h("div", { class: "text interim" });
@@ -325,9 +360,11 @@
         let j = i;
         while (j + 1 < events.length && events[j + 1].kind === "tool" && events[j + 1].reply === ev.reply) j++;
         const batch = events.slice(i, j + 1).map((e, k) => stepNode(m, e, i + k));
-        nodes.push(batch.length > 1 ? h("div", { class: "batch", role: "group", "aria-label": batch.length + " calls together" }, h("div", { class: "batch-head", text: "⇉ " + batch.length + " calls together" }), batch) : batch[0]);
+        nodes.push(batch.length > 1 ? h("div", { class: "batch", role: "group", "aria-label": batch.length + " calls at once" }, h("div", { class: "batch-head", text: batch.length + " at once" }), batch) : batch[0]);
         i = j;
       } else nodes.push(stepNode(m, ev, i));
+      // A new model reply starts a little apart from the one before.
+      if (first && ev.reply != null && ev.reply !== events[i - 1].reply && nodes[first]) nodes[first].classList.add("reply-start");
     }
     return nodes;
   }
@@ -347,6 +384,8 @@
     const meta = [];
     if (WRITE_TOOLS.has(ev.name) && ev.change) meta.push(h("span", { class: "delta" }, h("span", { class: "add", text: "+" + (ev.change.added || 0) }), h("span", { class: "del", text: "-" + (ev.change.removed || 0) })));
     if (status === "reverted") meta.push("reverted");
+    const result = outcome(ev);
+    if (result) meta.push(h("span", { class: result.bad ? "bad" : "", text: result.text }));
     d.append(h("summary", { "aria-label": toolTitle(ev) + " " + summarize(ev) + " " + status },
       h("span", { class: "dot", "aria-hidden": "true", text: "●" }),
       h("span", { class: "step-name", text: toolTitle(ev) }),
