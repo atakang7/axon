@@ -57,6 +57,7 @@ class CortexController {
     this.turnTimer = undefined;
     this.activeAssistantId = "";
     this.assistantBlockEnded = false;
+    this.reply = 0; // model requests so far: events of one request share its number
     this.activePruneId = "";
     this.messages = [];
     this.busy = false;
@@ -352,7 +353,7 @@ class CortexController {
       this.meta.status = "Reasoning";
       const assistant = this.findMessage(this.activeAssistantId);
       if (assistant) {
-        assistant.reasoning = (assistant.reasoning || "") + (event.text || "");
+        appendReplyText(assistant, "thinking", this.reply, event.text || "");
         this.post({ type: "messageUpdate", message: assistant });
       }
       if (statusChanged) this.post({ type: "meta", meta: this.meta, busy: this.busy });
@@ -389,6 +390,7 @@ class CortexController {
       this.meta.turn = event.turn || this.meta.turn;
       this.meta.status = "Working";
     } else if (kind === "api_call") {
+      this.reply++;
       this.meta.status = "Waiting for model";
     } else if (kind === "prune_start") {
       // A checkpoint: the deciding model chooses what stays in context.
@@ -452,7 +454,12 @@ class CortexController {
     const events = assistant.events || [];
     let item = events.find((event) => event.id === tool.id && event.kind === "tool");
     if (!item) {
-      item = { id: tool.id || `tool-${Date.now()}`, kind: "tool", name: tool.name || "tool", args: tool.args, status: "running", result: "" };
+      // Text streamed before a call is the model talking between steps, not the answer.
+      if (assistant.content) {
+        events.push({ id: uid("text"), kind: "text", reply: this.reply, text: assistant.content });
+        assistant.content = "";
+      }
+      item = { id: tool.id || `tool-${Date.now()}`, kind: "tool", reply: this.reply, name: tool.name || "tool", args: tool.args, status: "running", result: "" };
       events.push(item);
     }
     if (tool.args) item.args = tool.args;
@@ -1077,11 +1084,21 @@ function attachToolSteps(messages, rows) {
   }
 }
 
+// appendReplyText extends the thinking or text of the current model reply, or
+// starts it, so each reply's reasoning stays where it happened in the flow.
+function appendReplyText(message, kind, reply, text) {
+  const events = message.events || (message.events = []);
+  const last = events[events.length - 1];
+  if (last && last.kind === kind && last.reply === reply) last.text += text;
+  else if (text) events.push({ id: uid(kind), kind, reply, text });
+}
+
 function readSessionHistory(sessionPath) {
   const session = JSON.parse(fs.readFileSync(sessionPath, "utf8"));
   const messages = [];
   const calls = new Map();
   let assistant;
+  let reply = 0;
   for (const item of session.messages || []) {
     if (item.role === "system") {
       const reverted = sessionContent(item.content).match(/^\[the edit to (.+) was reverted;/);
@@ -1105,14 +1122,23 @@ function readSessionHistory(sessionPath) {
       continue;
     }
     if (item.role === "assistant") {
-      assistant = { id: item.id || uid("assistant"), role: "assistant", content: "", reasoning: "", events: [], status: "done", createdAt: session.started_at || "" };
-      messages.push(assistant);
+      // One block per turn; each assistant message is one model reply in it.
+      if (!assistant) {
+        assistant = { id: item.id || uid("assistant"), role: "assistant", content: "", events: [], status: "done", createdAt: session.started_at || "" };
+        messages.push(assistant);
+      }
+      reply++;
+      if (item.reasoning) appendReplyText(assistant, "thinking", reply, item.reasoning);
+      if (assistant.content) {
+        assistant.events.push({ id: uid("text"), kind: "text", reply: reply - 1, text: assistant.content });
+        assistant.content = "";
+      }
       const content = sessionContent(item.content);
-      if (content) assistant.content = content;
-      if (item.reasoning) assistant.reasoning = item.reasoning;
+      if (content && (item.tool_calls || []).length) assistant.events.push({ id: uid("text"), kind: "text", reply, text: content });
+      else if (content) assistant.content = content;
       for (const call of item.tool_calls || []) {
         const name = call.function?.name || call.name || "tool";
-        const event = { id: call.id || uid("tool"), kind: "tool", name, args: call.function?.arguments || call.arguments || "", result: "", status: "done" };
+        const event = { id: call.id || uid("tool"), kind: "tool", reply, name, args: call.function?.arguments || call.arguments || "", result: "", status: "done" };
         assistant.events.push(event);
         if (call.id) calls.set(call.id, event);
       }

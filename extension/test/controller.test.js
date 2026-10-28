@@ -175,3 +175,19 @@ test('explorer steps land on their explore row and survive a history reload',()=
   assert.deepEqual([...row.steps],['Read README.md','Reported 2 facts']);
   c.ledger=undefined;c.dispose();
 });
+
+test('each model reply keeps its own thinking, text and calls, in order',()=>{
+  const c=turnController();
+  const ev=(e)=>c.handleRuntimeEvent(e);
+  ev({kind:'api_call'});ev({kind:'reasoning',text:'look first'});
+  ev({kind:'tool_call',tool:{ID:'a',Name:'read_file',Args:'{}'}});ev({kind:'tool_call',tool:{ID:'b',Name:'grep',Args:'{}'}});
+  ev({kind:'api_call'});ev({kind:'reasoning',text:'now edit'});ev({kind:'token',text:'Editing.'});
+  ev({kind:'tool_call',tool:{ID:'c',Name:'edit',Args:'{}'}});
+  ev({kind:'api_call'});ev({kind:'reasoning',text:'done'});ev({kind:'token',text:'Fixed.'});
+  const m=c.messages.find((x)=>x.id===c.activeAssistantId);
+  assert.deepEqual(m.events.map((e)=>[e.kind,e.reply,e.text||e.name]),[
+    ['thinking',1,'look first'],['tool',1,'read_file'],['tool',1,'grep'],
+    ['thinking',2,'now edit'],['text',2,'Editing.'],['tool',2,'edit'],['thinking',3,'done']]);
+  assert.equal(m.content,'Fixed.');
+  c.dispose();
+});

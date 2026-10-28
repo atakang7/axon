@@ -131,7 +131,11 @@ button:disabled { cursor: default; opacity: .5; }
 .thinking { margin: 0 0 6px; }
 .thinking > summary { list-style: none; color: var(--muted); font-style: italic; cursor: pointer; display: inline-flex; gap: 6px; }
 .thinking > summary::-webkit-details-marker { display: none; }
-.thinking-body { white-space: pre-wrap; color: var(--muted); border-left: 2px solid var(--line); padding: 2px 0 2px 10px; margin: 4px 0 6px; font-size: .95em; }
+.thinking-body { white-space: pre-wrap; color: var(--muted); border-left: 2px solid var(--line); padding: 2px 0 2px 10px; margin: 4px 0 6px; font-size: .95em; max-height: 14em; overflow-y: auto; }
+.text.interim { color: var(--muted); margin: 2px 0 4px; }
+/* calls made in one model reply: they ran together */
+.batch { border-left: 2px solid var(--accent); padding-left: 8px; margin: 2px 0 6px; }
+.batch-head { color: var(--muted); font-size: .85em; margin-bottom: 1px; }
 
 /* tool rows: "● Name  argument" */
 .steps { margin: 0 0 6px; }

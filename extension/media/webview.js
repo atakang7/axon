@@ -288,13 +288,8 @@
       return h("article", { class: "turn user", "data-message-id": m.id || "", "aria-label": "You" }, h("div", { class: "user-box", text: m.content || "" }));
     }
     const art = h("article", { class: "turn assistant", "data-message-id": m.id || "", "aria-label": "Cortex" });
-    if (m.reasoning) {
-      const d = details("thinking:" + m.id, "thinking", true); // open by default: the reasoning is part of the work
-      d.append(h("summary", { text: m.status === "running" && !m.content ? "✻ Thinking…" : "✻ Thought" }), h("div", { class: "thinking-body", text: m.reasoning }));
-      art.append(d);
-    }
-    const events = m.events || [];
-    if (events.length) art.append(h("div", { class: "steps" }, events.map((ev, i) => stepNode(m, ev, i))));
+    const events = m.reasoning ? [{ id: "reasoning", kind: "thinking", text: m.reasoning }, ...(m.events || [])] : m.events || [];
+    if (events.length) art.append(h("div", { class: "steps" }, flowNodes(m, events)));
     const changes = events.filter((e) => e.kind === "tool" && WRITE_TOOLS.has(e.name) && e.change);
     if (changes.length) art.append(changesCard(changes));
     const text = h("div", { class: "text" });
@@ -307,6 +302,34 @@
       art.append(h("div", { class: "message-actions" }, copy));
     }
     return art;
+  }
+
+  // flowNodes lays out a turn in the order it happened: each model reply's
+  // thinking, what it said, then its calls. Calls made in one reply ran
+  // together and are grouped as such; a lone call is a single step.
+  function flowNodes(m, events) {
+    const nodes = [];
+    const lastThought = events.map((e) => e.kind).lastIndexOf("thinking");
+    for (let i = 0; i < events.length; i++) {
+      const ev = events[i];
+      if (ev.kind === "thinking") {
+        const d = details("thinking:" + m.id + ":" + (ev.id || i), "thinking", true); // open by default: the reasoning is part of the work
+        const live = m.status === "running" && i === lastThought && i === events.length - 1;
+        d.append(h("summary", { text: live ? "✻ Thinking…" : "✻ Thought" }), h("div", { class: "thinking-body", text: ev.text || "" }));
+        nodes.push(d);
+      } else if (ev.kind === "text") {
+        const t = h("div", { class: "text interim" });
+        markdown(t, ev.text || "");
+        nodes.push(t);
+      } else if (ev.kind === "tool" && ev.reply != null) {
+        let j = i;
+        while (j + 1 < events.length && events[j + 1].kind === "tool" && events[j + 1].reply === ev.reply) j++;
+        const batch = events.slice(i, j + 1).map((e, k) => stepNode(m, e, i + k));
+        nodes.push(batch.length > 1 ? h("div", { class: "batch", role: "group", "aria-label": batch.length + " calls together" }, h("div", { class: "batch-head", text: "⇉ " + batch.length + " calls together" }), batch) : batch[0]);
+        i = j;
+      } else nodes.push(stepNode(m, ev, i));
+    }
+    return nodes;
   }
 
   function stepNode(m, ev, index) {
