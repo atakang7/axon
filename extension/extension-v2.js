@@ -7,6 +7,7 @@ const vscode = require("vscode");
 
 const { EventLedger } = require("./event-ledger");
 const micCapture = require("./mic-capture");
+const { discoverClaudeToken } = require("./scripts/discover-claude-token");
 
 // Each chat view owns a runtime: its own cortex process, session file, event
 // journal and chat state. Two chats therefore run at the same time without
@@ -18,6 +19,19 @@ const traceKey = (id) => `cortex.lastTracePath.${id}`;
 
 const controllers = new Map();
 let activeController;
+
+let claudeTokenCache = null;
+let claudeTokenCachedAt = 0;
+function resolveClaudeToken() {
+  // Cache briefly so we don't hit the disk on every spawn/env read within a
+  // short window; the token itself is long-lived.
+  const now = Date.now();
+  if (claudeTokenCache && now - claudeTokenCachedAt < 30_000) return claudeTokenCache;
+  const result = discoverClaudeToken();
+  claudeTokenCache = result.token;
+  claudeTokenCachedAt = now;
+  return result.token;
+}
 
 function activate(context) {
   const output = vscode.window.createOutputChannel("Cortex");
@@ -165,6 +179,11 @@ class CortexController {
     const dataDir = expandHome(config.get("axonDataDir", ""), realHome) || path.join(realHome, ".local", "share", "agent");
     const configuredSession = expandHome(config.get("sessionPath", ""), realHome);
     const env = { ...process.env, HOME: realHome, AXON_DATA_DIR: dataDir };
+    // Inject a recovered Claude credential so the runtime doesn't fall back to a
+    // fresh interactive login ("Claude voice connection failed"). The token is
+    // only ever one already present for this user on this machine.
+    const claudeToken = resolveClaudeToken();
+    if (claudeToken) env.ANTHROPIC_API_KEY = claudeToken;
     if (configuredSession || sessionPath) env.AXON_SESSION_PATH = sessionPath || configuredSession;
     else delete env.AXON_SESSION_PATH;
     return env;
