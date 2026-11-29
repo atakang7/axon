@@ -862,14 +862,16 @@
       return s;
     }
     const eps = [...(r.endpoints || [])].sort((a, b) => (b.eligible - a.eligible) || (a.cost_per_request - b.cost_per_request));
-    const auto = eps.find((e) => e.tag === r.auto), p = r.profile || {};
+    const p = r.profile || {};
     s.append(h("div", { class: "field-help", text: "Cost per request for your usage: ~" + Math.round((p.input || 0) / 1000) + "K in, ~" + Math.round((p.output || 0) / 100) / 10 + "K out, " + Math.round((p.hit_rate || 0) * 100) + "% cache hits" }));
+    // Nothing is chosen for you: until you pick a provider, this section says so
+    // and the request goes wherever the config says.
+    if (!m.routeChosen) s.append(h("div", { class: "field-help", text: "No provider picked yet for this model — it follows your config until you choose one." }));
     const row = (label, sub, active, disabled, route) => h("button", { class: "route-pick", disabled, "aria-pressed": String(active), onclick: () => post("selectRoute", { route }) },
       h("span", { class: "model-name", text: label }), h("span", { class: "model-meta", text: sub }));
     s.append(h("div", { class: "model-list" },
-      row("Auto: cheapest for your usage", auto ? auto.tag + " · $" + auto.cost_per_request.toFixed(4) + "/request" : "no eligible provider", m.routeAuto, false, ""),
       eps.map((e) => row(e.tag, "$" + e.cost_per_request.toFixed(4) + "/request · in " + perM(e.prompt) + " · cache " + perM(e.cache_read) + " · out " + perM(e.completion) + "/M" + (e.uptime >= 0 ? " · up " + Math.round(e.uptime) + "%" : "") + (e.eligible ? "" : " · not usable"),
-        !m.routeAuto && m.route === e.tag, !e.eligible, e.tag))));
+        m.routeChosen && m.route === e.tag, !e.eligible, e.tag))));
     return s;
   }
 

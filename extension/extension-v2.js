@@ -290,7 +290,7 @@ class CortexController {
       providers: state.providers || {},
       favorites: state.favorites || [],
       route: state.route || "",
-      routeAuto: state.route_auto !== false,
+      routeChosen: state.route_chosen === true,
       openrouter: Boolean(state.openrouter),
       sessionId: session.id || "",
       sessionPath: session.path || "",

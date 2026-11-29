@@ -223,21 +223,23 @@ test('the plan shows progress and the current step', async ({ page }) => {
   await expect(page.locator('.plan-step.current')).toHaveText('› fix ApplyDiscount');
 });
 
-test('models: favorites, search, and providers with the automatic choice', async ({ page }) => {
+test('models: favorites, search, and providers with the remembered choice', async ({ page }) => {
   const state = fixture();
-  Object.assign(state.meta, { provider: 'openrouter', model: 'z-ai/glm-5.2', providers: { openrouter: ['z-ai/glm-5.2'], anthropic: ['claude-sonnet'] }, favorites: ['z-ai/glm-5.2'], route: 'baidu/fp8', routeAuto: true, openrouter: true });
+  Object.assign(state.meta, { provider: 'openrouter', model: 'z-ai/glm-5.2', providers: { openrouter: ['z-ai/glm-5.2'], anthropic: ['claude-sonnet'] }, favorites: ['z-ai/glm-5.2'], route: 'baidu/fp8', routeChosen: true, openrouter: true });
   await mount(page, state);
   await page.getByRole('button', { name: 'Model', exact: true }).click();
   await expect(page.getByRole('tab', { name: 'Model', exact: true })).toHaveAttribute('aria-selected', 'true');
   expect((await sent(page, 'modelsSearch')).length).toBeGreaterThan(0);
   await expect(page.getByRole('combobox', { name: 'Model provider' })).toHaveValue('openrouter');
   await emit(page, { type: 'modelResults', data: { provider: 'openrouter', favorites: [{ id: 'z-ai/glm-5.2', name: 'Z.ai: GLM 5.2', prompt: 3.4e-8, completion: 7e-6 }], models: [{ id: 'qwen/qwen3-coder', name: 'Qwen3 Coder', prompt: 2e-7, completion: 8e-7 }] } });
-  await emit(page, { type: 'endpointResults', data: { model: 'z-ai/glm-5.2', auto: 'baidu/fp8', profile: { input: 30000, output: 1500, hit_rate: 0.6 }, endpoints: [
+  await emit(page, { type: 'endpointResults', data: { model: 'z-ai/glm-5.2', profile: { input: 30000, output: 1500, hit_rate: 0.6 }, endpoints: [
     { tag: 'wafer/us', prompt: 3.4e-8, completion: 7e-6, cache_read: 3.3e-8, cost_per_request: 0.0115, eligible: true, uptime: 100 },
     { tag: 'baidu/fp8', prompt: 1.9e-7, completion: 5.9e-7, cache_read: 3.5e-8, cost_per_request: 0.0038, eligible: true, uptime: 100 },
     { tag: 'tiny', prompt: 1e-8, completion: 1e-8, cache_read: 0, cost_per_request: 0.0001, eligible: false, uptime: -1 }] } });
   await expect(page.getByRole('button', { name: 'Remove from favorites: z-ai/glm-5.2' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Auto: cheapest for your usage baidu/fp8 · $0.0038/request' })).toHaveAttribute('aria-pressed', 'true');
+  // The remembered provider is pressed, and nothing offers to pick one for you.
+  await expect(page.getByRole('button', { name: /^baidu\/fp8 / })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: /^Auto:/ })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^tiny / })).toBeDisabled();
   await page.getByRole('button', { name: 'Use openrouter/qwen/qwen3-coder' }).click();
   expect((await sent(page, 'selectModel')).some(m => m.provider === 'openrouter' && m.model === 'qwen/qwen3-coder')).toBe(true);

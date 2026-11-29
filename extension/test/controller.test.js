@@ -107,8 +107,8 @@ test('a configured executable that does not exist falls back to the installed on
 });
 test('model choice state from the bridge reaches the view',()=>{
   const c=controller();c.hydrate=()=>{};
-  c.applyState({model:'z-ai/glm-5.2',favorites:['z-ai/glm-5.2'],route:'baidu/fp8',route_auto:true,openrouter:true});
-  assert.deepEqual([...c.meta.favorites],['z-ai/glm-5.2']);assert.equal(c.meta.route,'baidu/fp8');assert.equal(c.meta.routeAuto,true);assert.equal(c.meta.openrouter,true);c.dispose();
+  c.applyState({model:'z-ai/glm-5.2',favorites:['z-ai/glm-5.2'],route:'baidu/fp8',route_chosen:true,openrouter:true});
+  assert.deepEqual([...c.meta.favorites],['z-ai/glm-5.2']);assert.equal(c.meta.route,'baidu/fp8');assert.equal(c.meta.routeChosen,true);assert.equal(c.meta.openrouter,true);c.dispose();
 });
 test('model catalog and endpoint requests retain the selected provider',async()=>{
   const c=controller();const sent=[];c.post=()=>{};
