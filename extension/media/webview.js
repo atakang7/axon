@@ -914,6 +914,15 @@
     });
     return best;
   }
+  // The checkpoint trigger as a share of the context limit, in tenths of a
+  // percent. At the 1M default these are exactly the sizes axon has always
+  // used; the point of the share is that they move with the limit.
+  const TRIGGER_MODES = [["extreme", 20], ["moderate", 32], ["low", 48]];
+  function triggerLabel(m, share) {
+    const limit = typeof m.contextLimit === "number" ? m.contextLimit : 1000000;
+    return limit ? kTokens(Math.round((limit * share) / 1000)) : "Off";
+  }
+
   function contextLimitRow(m) {
     const current = typeof m.contextLimit === "number" && m.contextLimit >= 0 ? m.contextLimit : 1000000;
     const readout = h("span", { class: "field-label", text: limitLabel(current) });
@@ -942,9 +951,9 @@
       contextLimitRow(m),
       h("div", { class: "field-help", text: "The most estimated tokens one request may send. Past it, old tool results are cleared and finished runs folded. 0 means no limit at all." }),
       h("div", { class: "section-title", text: "Checkpoint size" }),
-      h("div", { class: "segments", role: "group", "aria-label": "Checkpoint size" }, [["extreme", "20K"], ["moderate", "32K"], ["low", "48K"]].map(([mode, size]) =>
-        h("button", { text: size, title: mode, "aria-pressed": String(mode === (m.pruneMode || "moderate")), disabled: state.busy, onclick: () => post("setPruneMode", { mode }) }))),
-      h("div", { class: "field-help", text: "When the context reaches this size, the deciding model chooses what stays. Dropped results stay recallable." }),
+      h("div", { class: "segments", role: "group", "aria-label": "Checkpoint size" }, TRIGGER_MODES.map(([mode, share]) =>
+        h("button", { text: triggerLabel(m, share), title: mode, "aria-pressed": String(mode === (m.pruneMode || "moderate")), disabled: state.busy, onclick: () => post("setPruneMode", { mode }) }))),
+      h("div", { class: "field-help", text: "This share of the context limit: when the context reaches it, the deciding model chooses what stays. Dropped results stay recallable." }),
       h("div", { class: "section-title", text: "Models" }),
       roleField("Checkpoint model", "Main model (default)", m.prunerProvider, m.pruner, "selectPruner", "Decides which older tool results stay in context. The main model is the default and usually the cheapest: its prompt is already cached."),
       roleField("Explorer (read-only)", "Off", m.explorerProvider, m.explorer, "selectExplorer", "A cheaper model the agent can ask where things are. It only reads and searches; every quote it reports is checked against the files."),
