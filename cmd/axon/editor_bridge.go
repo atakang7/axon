@@ -41,10 +41,13 @@ type editorRequest struct {
 	Provider string `json:"provider"`
 	Model    string `json:"model"`
 	Mode     string `json:"mode"`
-	Query    string `json:"query"`
-	On       bool   `json:"on"`
-	Route    string `json:"route"`
-	Filter   string `json:"filter"`
+	// Tokens is the context limit a set_context_limit asks for: 0 means no
+	// ceiling, a positive count is the ceiling.
+	Tokens int    `json:"tokens"`
+	Query  string `json:"query"`
+	On     bool   `json:"on"`
+	Route  string `json:"route"`
+	Filter string `json:"filter"`
 	// Images and Files are attachments to a step: images go to the model as
 	// image parts, files as paths it can read.
 	Images []string `json:"images"`
@@ -91,7 +94,8 @@ func (b *editorBridge) state() map[string]any {
 	// empty explorer_model means no explore tool.
 	return map[string]any{"provider": b.cfg.Provider, "model": b.cfg.ModelName, "pruner_provider": b.cfg.Pruner.Provider, "pruner_model": b.cfg.Pruner.Model, "explorer_provider": b.cfg.Explorer.Provider, "explorer_model": b.cfg.Explorer.Model, "explorer_models": b.cfg.Explorer.Models,
 		"prune_mode": b.settings.Pruner.Mode, "checkpoint_tokens": b.settings.Pruner.Trigger(), "checkpoints": len(s.Checkpoints),
-		"providers": providers, "session": session, "session_items": sessions, "busy": b.busy, "usage": map[string]any{"prompt": s.PromptTokens, "completion": s.CompletionTokens, "cost": s.Cost, "cached": s.CachedTokens, "requests": s.Requests, "explorer": s.ExplorerTokens}, "goal": s.ActiveGoalView(), "todos": todosOf(s),
+		"context_limit": b.settings.Model.Limit().Resolved(),
+		"providers":     providers, "session": session, "session_items": sessions, "busy": b.busy, "usage": map[string]any{"prompt": s.PromptTokens, "completion": s.CompletionTokens, "cost": s.Cost, "cached": s.CachedTokens, "requests": s.Requests, "explorer": s.ExplorerTokens}, "goal": s.ActiveGoalView(), "todos": todosOf(s),
 		"favorites": b.prefs.Favorites, "route": b.route, "route_auto": b.prefs.Route == "" || b.prefs.Model != b.cfg.ModelName, "openrouter": isOpenRouterEndpoint(b.settings, b.cfg.Provider)}
 }
 func (b *editorBridge) respond(r editorRequest, err error) {
@@ -229,6 +233,19 @@ func (b *editorBridge) command(r editorRequest) error {
 		}
 		b.agent.SetPruneMode(mode)
 		b.settings.Pruner.Mode = mode
+		return nil
+	case "set_context_limit":
+		// The governor reads this every request, so the next one obeys it.
+		// Zero is a real choice — no ceiling — and is saved as 0, not removed.
+		if r.Tokens < 0 {
+			return errors.New("Context limit must be 0 (no limit) or a token count")
+		}
+		if err := config.SaveContextLimit(r.Tokens); err != nil {
+			return err
+		}
+		b.agent.SetContextLimit(r.Tokens)
+		limit := r.Tokens
+		b.settings.Model.ContextLimit = &limit
 		return nil
 	case "models":
 		models, err := loadCatalog(context.Background())

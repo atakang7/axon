@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -522,6 +523,44 @@ func rootMapping(root *yaml.Node) *yaml.Node {
 	}
 	root.Content = []*yaml.Node{m}
 	return m
+}
+
+// SaveContextLimit persists the request budget the editor's slider chose. Zero
+// is written as 0, not deleted: "no ceiling" is a real choice, and a config
+// that omits the key would silently fall back to axon's default instead.
+func SaveContextLimit(tokens int) error {
+	if tokens < 0 {
+		return fmt.Errorf("config: context_limit %d is negative — use 0 for no limit, or a token count", tokens)
+	}
+
+	path := userConfigPath()
+	if path == "" {
+		return errors.New("config: cannot locate user config dir")
+	}
+
+	var root yaml.Node
+	if data, err := os.ReadFile(path); err == nil {
+		if err := yaml.Unmarshal(data, &root); err != nil {
+			return fmt.Errorf("config: parse %s: %w", path, err)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+
+	setMapField(rootMapping(&root), "context_limit", strconv.Itoa(tokens))
+
+	out, err := yaml.Marshal(&root)
+	if err != nil {
+		return fmt.Errorf("config: marshal %s: %w", path, err)
+	}
+
+	if dir := filepath.Dir(path); dir != "" {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return fmt.Errorf("config: mkdir %s: %w", dir, err)
+		}
+	}
+
+	return os.WriteFile(path, out, 0o644)
 }
 
 // findOrCreateMap returns the mapping node under key in a mapping parent,
