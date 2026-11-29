@@ -285,6 +285,7 @@ class CortexController {
       explorerModels: state.explorer_models || [],
       pruneMode: state.prune_mode || "moderate",
       checkpointTokens: state.checkpoint_tokens || 0,
+      contextLimit: typeof state.context_limit === "number" ? state.context_limit : 1000000,
       checkpoints: state.checkpoints || 0,
       providers: state.providers || {},
       favorites: state.favorites || [],
@@ -765,6 +766,11 @@ class CortexController {
     await this.command("set_prune_mode", { mode });
   }
 
+  async setContextLimit(tokens) {
+    this.requireIdle();
+    await this.command("set_context_limit", { tokens });
+  }
+
   loadCanonicalHistory(explicitPath = "") {
     const sessionPath = explicitPath || this.meta.sessionPath || this.sessionPath;
     if (!sessionPath || !fs.existsSync(sessionPath)) {
@@ -1009,6 +1015,7 @@ class CortexViewProvider {
           case "loadContext": return await this.controller.loadContext();
           case "selectRoute": return await this.controller.selectRoute(message.route);
           case "setPruneMode": return await this.controller.setPruneMode(message.mode);
+          case "setContextLimit": return await this.controller.setContextLimit(message.tokens);
           case "command": return await this.controller.runCommand(message.command);
           case "openTrace": return await this.controller.openTrace();
           case "openEventLog": return await this.controller.openEventLog();

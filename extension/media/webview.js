@@ -898,6 +898,37 @@
     return h("label", { class: "field" }, h("span", { class: "field-label", text: label }), select, h("span", { class: "field-help", text: help }));
   }
   function stat(k, v, wide) { return h("div", { class: "stat" + (wide ? " wide" : "") }, h("span", { class: "k", text: k }), h("span", { class: "v", text: v, title: String(v) })); }
+
+  // The context limit scale. Discrete, not continuous: the range runs from no
+  // ceiling to one no model has, and a linear slider across that would put
+  // every useful value in its first pixel.
+  const LIMIT_SCALE = [0, 100000, 200000, 400000, 600000, 800000, 1000000, 1500000, 2000000, 4000000];
+  const limitLabel = (tokens) => (tokens ? kTokens(tokens) : "Unlimited");
+  function limitIndex(n) {
+    if (!n) return 0;
+    let best = 1, dist = Infinity;
+    LIMIT_SCALE.forEach((v, i) => {
+      if (!v) return;
+      const d = Math.abs(v - n);
+      if (d < dist) { dist = d; best = i; }
+    });
+    return best;
+  }
+  function contextLimitRow(m) {
+    const current = typeof m.contextLimit === "number" && m.contextLimit >= 0 ? m.contextLimit : 1000000;
+    const readout = h("span", { class: "field-label", text: limitLabel(current) });
+    const slider = h("input", {
+      type: "range", min: "0", max: String(LIMIT_SCALE.length - 1), step: "1",
+      value: String(limitIndex(current)), "aria-label": "Context limit", style: "flex:1", disabled: state.busy,
+    });
+    slider.oninput = () => { readout.textContent = limitLabel(LIMIT_SCALE[Number(slider.value)]); };
+    slider.onchange = () => {
+      readout.textContent = limitLabel(LIMIT_SCALE[Number(slider.value)]);
+      post("setContextLimit", { tokens: LIMIT_SCALE[Number(slider.value)] });
+    };
+    return h("div", { class: "inline" }, slider, readout);
+  }
+
   function contextTab() {
     askModels();
     const m = state.meta, u = m.usage || {};
@@ -907,6 +938,9 @@
         stat("Context now", kTokens(u.lastPrompt || 0)), stat("Checkpoint at", kTokens(m.checkpointTokens || 0)),
         stat("Checkpoints", String(m.checkpoints || 0)), stat("Cache hits", hit + "%"),
         stat("Explorer tokens", kTokens(u.explorer || 0)), stat("Session cost", money(u.cost || 0))),
+      h("div", { class: "section-title", text: "Context limit" }),
+      contextLimitRow(m),
+      h("div", { class: "field-help", text: "The most estimated tokens one request may send. Past it, old tool results are cleared and finished runs folded. 0 means no limit at all." }),
       h("div", { class: "section-title", text: "Checkpoint size" }),
       h("div", { class: "segments", role: "group", "aria-label": "Checkpoint size" }, [["extreme", "20K"], ["moderate", "32K"], ["low", "48K"]].map(([mode, size]) =>
         h("button", { text: size, title: mode, "aria-pressed": String(mode === (m.pruneMode || "moderate")), disabled: state.busy, onclick: () => post("setPruneMode", { mode }) }))),
