@@ -385,18 +385,39 @@ func ResolveContextLimit(n int) ModelLimit {
 	return ModelLimit{Tokens: n}
 }
 
-// Trigger is the context size, in estimated tokens, that forces a checkpoint.
-func (s PrunerSettings) Trigger() int {
+// The trigger as a share of the context limit, in tenths of a percent, so the
+// defaults keep the sizes axon has always used at a 1M limit: 32000 moderate,
+// 48000 low, 20000 extreme.
+const (
+	triggerShareModerate = 32
+	triggerShareLow      = 48
+	triggerShareExtreme  = 20
+)
+
+// Trigger is the context size, in estimated tokens, that forces a checkpoint,
+// given the configured context limit. Expressing it as a share of the limit
+// rather than a fixed size is the point: the trigger is the size the context
+// is actually held to, so raising or lowering model.context_limit must move
+// it. A fixed 32K under a 1M limit would checkpoint a context that has barely
+// started, and a session told to keep no ceiling would still be compacted.
+//
+// Zero means no trigger: an unlimited limit asks for the context to be kept
+// whole. TriggerTokens overrides all of this.
+func (s PrunerSettings) Trigger(limit ModelLimit) int {
 	if s.TriggerTokens > 0 {
 		return s.TriggerTokens
 	}
+	if limit.Unlimited {
+		return 0
+	}
+	share := triggerShareModerate
 	switch s.Mode {
 	case PruneLow:
-		return 48000
+		share = triggerShareLow
 	case PruneExtreme:
-		return 20000
+		share = triggerShareExtreme
 	}
-	return 32000
+	return limit.Resolved() * share / 1000
 }
 
 // ExplorerSettings bounds one explore call. See WORKING_CONTEXT.md.

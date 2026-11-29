@@ -478,7 +478,7 @@ func TestDefaultSettingsAreFullyPopulated(t *testing.T) {
 	if d.Retry.MaxAttempts < 1 || d.Retry.BackoffCap <= 0 || len(d.Retry.OnStatus) == 0 {
 		t.Errorf("retry defaults incomplete: %+v", d.Retry)
 	}
-	if d.Pruner.Trigger() <= 0 || d.Pruner.GrowthTokens <= 0 || d.Pruner.MaxTokens <= 0 || d.Pruner.Timeout <= 0 {
+	if d.Pruner.Trigger(d.Model.Limit()) <= 0 || d.Pruner.GrowthTokens <= 0 || d.Pruner.MaxTokens <= 0 || d.Pruner.Timeout <= 0 {
 		t.Errorf("pruner defaults incomplete: %+v", d.Pruner)
 	}
 	if d.Explorer.MaxRounds <= 0 || d.Explorer.MaxTokens <= 0 || d.Explorer.Timeout <= 0 {
@@ -512,7 +512,7 @@ func TestRetiredPrunerKeysLoadAndAreIgnored(t *testing.T) {
 	if settings.Pruner.ContextWindow() != -1 {
 		t.Fatalf("ContextWindow = %d, want -1", settings.Pruner.ContextWindow())
 	}
-	if settings.Pruner.Trigger() != 32000 || settings.Pruner.GrowthTokens <= 0 {
+	if got := settings.Pruner.Trigger(settings.Model.Limit()); got != 32000 || settings.Pruner.GrowthTokens <= 0 {
 		t.Fatalf("checkpoint defaults were not filled: %+v", settings.Pruner)
 	}
 }
