@@ -337,7 +337,11 @@ func (a *Agent) recordCheckpoint(ctx context.Context, out checkpointOutcome, bef
 // that, its size plus the growth allowance. The trigger cuts bloat, never a
 // working set the model chose to keep.
 func (a *Agent) checkpointTrigger() int {
-	trigger := a.settings.Pruner.Trigger()
+	trigger := a.settings.Pruner.Trigger(a.limit())
+	if trigger == 0 {
+		// An unlimited context keeps the whole thing: nothing forces a fold.
+		return 0
+	}
 	if grown := a.keptTokens + a.settings.Pruner.GrowthTokens; a.keptTokens > 0 && grown > trigger {
 		return grown
 	}

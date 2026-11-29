@@ -92,10 +92,15 @@ auth/token.go`, `exec go test ./...`) and the note, if one was given.
 Candidates are tool results outside the newest messages that are not
 unresolved failures, not already folded or stubbed, and big enough to matter.
 
-- **Forced.** Before a request, when the context estimate reaches the trigger
-  (`pruner.mode`: low 48K, moderate 32K, extreme 20K; or
-  `pruner.trigger_tokens`), the runtime sends the same context plus one note
-  asking for the checkpoint call. With the main model as the checkpoint model
+- **Forced.** Before a request, when the context estimate reaches the trigger,
+  the runtime sends the same context plus one note asking for the checkpoint
+  call. The trigger is a share of `model.context_limit` — `pruner.mode`:
+  extreme 2%, moderate 3.2%, low 4.8%, which is 20K, 32K and 48K at the 1M
+  default — or `pruner.trigger_tokens` for a fixed size. It follows the limit
+  because it is the size the context is actually held to: at a 200K limit a
+  fixed 32K trigger would checkpoint a context that has barely started, and an
+  unlimited limit triggers nothing at all. With the main model as the
+  checkpoint model
   the prefix is identical, so the request is served almost entirely from the
   provider's prompt cache: a checkpoint costs about one ordinary step.
 - **Voluntary.** The tool is always available. The agent calls it when a step
@@ -119,7 +124,8 @@ Before every request, in order, without any model:
    the history note; finished task steps except the newest fold into the
    request's steps note.
 3. Forced checkpoint, if over the trigger.
-4. Only if the request is still above the hard limit (70K): fold the oldest
+4. Only if the request is still above `model.context_limit` (1M by default,
+   and never when it is 0): fold the oldest
    runs and steps, then park the oldest large results of the current run.
 
 ## Exploration
