@@ -1,5 +1,5 @@
 /**
- * discover-claude-token.js
+ * claude-token.js
  *
  * Locates a persistent Claude credential so the `cortex` extension (spawned via
  * `cortex -stdio`) can attach to Claude without a fresh interactive login each

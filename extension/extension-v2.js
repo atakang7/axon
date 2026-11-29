@@ -7,7 +7,7 @@ const vscode = require("vscode");
 
 const { EventLedger } = require("./event-ledger");
 const micCapture = require("./mic-capture");
-const { discoverClaudeToken } = require("./scripts/discover-claude-token");
+const { discoverClaudeToken } = require("./claude-token");
 
 // Each chat view owns a runtime: its own cortex process, session file, event
 // journal and chat state. Two chats therefore run at the same time without
