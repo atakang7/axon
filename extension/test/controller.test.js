@@ -237,3 +237,26 @@ test('a chat starts its runtime once, on first show',async()=>{
   assert.equal(starts,1,'showing the chat again must not restart its runtime');
   c.dispose();
 });
+
+test('a new chat opens in the idle chat, never interrupting a running turn',async()=>{
+  const { idleChatFor }=load({workspace:{workspaceFolders:[],getConfiguration:()=>({get:(k,f)=>f})}});
+  const working={chatId:'cortex.chatView',busy:true};
+  const idle={chatId:'cortex.secondaryChatView',busy:false};
+  assert.equal(idleChatFor(working,[working,idle]),idle,'the busy chat must be left alone');
+  assert.equal(idleChatFor(idle,[working,idle]),idle,'an idle chat starts its own new chat');
+  const both=[{busy:true},{busy:true}];
+  assert.equal(idleChatFor(both[0],both),undefined,'with both mid-turn there is nothing to open');
+});
+
+test('a busy chat still refuses to switch session underneath a running turn',async()=>{
+  const c=controller();
+  let switched=false;
+  c.busy=true;
+  c.command=async()=>{switched=true;};
+  c.clearChatView=()=>{};
+  c.context={workspaceState:{get:(k,d)=>d,update:async()=>{}}};
+  // Routing sends the new chat to an idle chat; on a busy one the switch is
+  // still refused, because swapping the session mid-turn would corrupt it.
+  await assert.rejects(()=>c.newChat(),/Stop the active turn/);
+  assert.equal(switched,false,'a busy chat must not switch sessions mid-turn');
+});

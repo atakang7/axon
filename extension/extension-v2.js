@@ -33,6 +33,27 @@ function resolveClaudeToken() {
   return result.token;
 }
 
+// A new chat never interrupts a running turn: it opens in the chat that is
+// idle, and the working one keeps going. Both chats always exist, so this
+// normally just means switching to the other view.
+function idleChatFor(active, all) {
+  return all.find((c) => c !== active && !c.busy) || all.find((c) => !c.busy);
+}
+
+async function openNewChat() {
+  const idle = idleChatFor(activeController, [...controllers.values()]);
+  if (!idle) {
+    vscode.window.showErrorMessage("Both chats are mid-turn. Stop one to start a new chat.");
+    return;
+  }
+  if (idle !== activeController) {
+    await vscode.commands.executeCommand(`${idle.chatId}.focus`);
+    activeController = idle;
+  }
+  await idle.initialize();
+  await idle.newChat();
+}
+
 function activate(context) {
   const output = vscode.window.createOutputChannel("Cortex");
   context.subscriptions.push(output);
@@ -56,7 +77,7 @@ function activate(context) {
     vscode.commands.registerCommand("cortex.ask", () => target()?.askFromInput()),
     vscode.commands.registerCommand("cortex.cancel", () => target()?.cancel()),
     vscode.commands.registerCommand("cortex.undo", () => target()?.undo()),
-    vscode.commands.registerCommand("cortex.newChat", () => target()?.newChat()),
+    vscode.commands.registerCommand("cortex.newChat", () => openNewChat()),
     vscode.commands.registerCommand("cortex.openTrace", () => target()?.openTrace()),
     vscode.commands.registerCommand("cortex.openSession", () => target()?.openSession()),
     vscode.commands.registerCommand("cortex.openConfig", () => target()?.openConfig()),
@@ -1064,7 +1085,7 @@ class CortexViewProvider {
           case "ready": return this.controller.hydrate();
           case "ask": return await this.controller.run(message.prompt);
           case "cancel": return await this.controller.cancel();
-          case "newChat": return await this.controller.newChat();
+          case "newChat": return await openNewChat();
           case "resetSession": return await this.controller.resetSession();
           case "undo": return await this.controller.undo(message.path || "");
           case "changeCwd": return await this.controller.changeCwd(message.path);

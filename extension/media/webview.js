@@ -765,7 +765,7 @@
     }
     if (!sessions.length) list.push(h("div", { class: "empty-note", text: q ? "No conversations match your search." : "No conversations yet." }));
     return panelFrame("Past conversations",
-      h("div", { class: "panel-body" }, h("div", { class: "inline" }, search, h("button", { class: "btn", text: "New chat", disabled: state.busy, onclick: () => { closePanel(); newChat(); } })), list));
+      h("div", { class: "panel-body" }, h("div", { class: "inline" }, search, h("button", { class: "btn", text: "New chat", onclick: () => { closePanel(); newChat(); } })), list));
   }
 
   const TABS = [["model", "Model"], ["context", "Context"], ["session", "Session"], ["workspace", "Workspace"], ["help", "Help"]];
@@ -1174,7 +1174,9 @@
     else els.prompt.focus();
   }
   function newChat() {
-    if (state.busy) return;
+    // A new chat never stops a running turn: the extension opens it in the
+    // idle chat, so this view keeps its turn and its draft untouched.
+    if (state.busy) { post("newChat"); return; }
     ui.view = "chat";
     els.prompt.value = "";
     forceBottom = true;
@@ -1191,7 +1193,8 @@
     if (!busy) ui.busySince = 0;
     els.titleText.textContent = m.sessionTitle || "Cortex";
     els.stateDot.className = "state-dot" + (m.error ? " error" : busy ? " busy" : "");
-    els.newButton.disabled = state.busy;
+    // New chat stays clickable while a turn runs: it opens in the idle chat.
+    els.newButton.disabled = false;
     els.activityButton.setAttribute("aria-pressed", String(ui.view === "activity"));
     els.contextButton.setAttribute("aria-pressed", String(ui.view === "context"));
     els.activityButton.setAttribute("aria-label", "Activity" + ((state.events || []).length ? " · " + state.events.length + " events" : ""));
