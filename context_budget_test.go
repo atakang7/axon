@@ -190,3 +190,40 @@ func TestClearingTakesStaleCopiesFirstThenTheOldestAndKeepsTheTail(t *testing.T)
 		}
 	}
 }
+
+// The checkpoint trigger is a share of the context limit, not a fixed size:
+// it is the size the context is actually held to. These are the sizes axon has
+// always used at the 1M default, and they must move when the limit moves.
+func TestCheckpointTriggerFollowsTheContextLimit(t *testing.T) {
+	for _, tc := range []struct {
+		mode PruneMode
+		want int
+	}{
+		{PruneExtreme, 20000},
+		{PruneModerate, 32000},
+		{PruneLow, 48000},
+	} {
+		p := PrunerSettings{Mode: tc.mode}
+		if got := p.Trigger(ResolveContextLimit(1000000)); got != tc.want {
+			t.Errorf("%s trigger at 1M = %d, want %d", tc.mode, got, tc.want)
+		}
+		// A 200K limit must checkpoint at a fifth of that size, not at 32K.
+		if got, want := p.Trigger(ResolveContextLimit(200000)), tc.want/5; got != want {
+			t.Errorf("%s trigger at 200K = %d, want %d", tc.mode, got, want)
+		}
+	}
+}
+
+// No ceiling means nothing forces a checkpoint: an unlimited context asks for
+// the whole thing to be kept, even though the governor returns early.
+func TestUnlimitedContextHasNoCheckpointTrigger(t *testing.T) {
+	p := PrunerSettings{Mode: PruneModerate}
+	if got := p.Trigger(ResolveContextLimit(0)); got != 0 {
+		t.Errorf("trigger with an unlimited limit = %d, want 0", got)
+	}
+	// An explicit trigger_tokens still wins: it is the user being specific.
+	p.TriggerTokens = 50000
+	if got := p.Trigger(ResolveContextLimit(0)); got != 50000 {
+		t.Errorf("explicit trigger under an unlimited limit = %d, want 50000", got)
+	}
+}
