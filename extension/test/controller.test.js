@@ -191,3 +191,20 @@ test('each model reply keeps its own thinking, text and calls, in order',()=>{
   assert.equal(m.content,'Fixed.');
   c.dispose();
 });
+
+
+test('the context limit becomes a -context-limit flag, and -1 leaves it to the config',()=>{
+  const { configArgs }=load();
+  const config=values=>({get:(key,fallback)=>key in values?values[key]:fallback});
+  // The default is "not set here", so no flag: cortex falls back to cortex.yaml
+  // and then to axon's own model.context_limit.
+  assert.deepEqual([...configArgs(config({}))],[]);
+  // 0 is a real request for no ceiling at all and must be passed through.
+  assert.deepEqual([...configArgs(config({contextLimit:0}))],['-context-limit','0']);
+  // A count is passed with -config, which still comes first.
+  assert.deepEqual([...configArgs(config({contextLimit:250000,configPath:'C:/cfg/cortex.yaml'}))],
+    ['-config','C:/cfg/cortex.yaml','-context-limit','250000']);
+  // Nonsense is ignored rather than spawning cortex with a flag it rejects.
+  assert.deepEqual([...configArgs(config({contextLimit:'nope'}))],[]);
+  assert.deepEqual([...configArgs(config({contextLimit:-5}))],[]);
+});

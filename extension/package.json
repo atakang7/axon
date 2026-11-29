@@ -101,6 +101,12 @@
           "maximum": 7200,
           "description": "Maximum time to wait for a Cortex run."
         },
+        "cortex.contextLimit": {
+          "type": "number",
+          "default": -1,
+          "minimum": -1,
+          "description": "Estimated input-token ceiling for one request, passed as -context-limit. 0 means no limit at all. -1 (the default) leaves it to cortex.yaml, and otherwise to axon's model.context_limit."
+        },
         "cortex.axonDataDir": {
           "type": "string",
           "default": "",

@@ -1286,8 +1286,15 @@ function sessionContent(content) {
 }
 
 function configArgs(config) {
+  const args = [];
   const configPath = expandHome(config.get("configPath", ""));
-  return configPath ? ["-config", configPath] : [];
+  if (configPath) args.push("-config", configPath);
+  // -1 means "not set here", so the flag is left off and cortex falls back to
+  // cortex.yaml, then to axon's model.context_limit. 0 is a real request for
+  // no ceiling at all and must be passed through.
+  const limit = Number(config.get("contextLimit", -1));
+  if (Number.isFinite(limit) && limit >= 0) args.push("-context-limit", String(Math.floor(limit)));
+  return args;
 }
 
 // resolveExecutable turns cortex.executablePath into something spawnable. A
