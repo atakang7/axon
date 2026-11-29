@@ -35,6 +35,16 @@ type ClientConfig struct {
 	// MaxTokens is the default cap when a Request does not set its own.
 	MaxTokens int
 
+	// ContextLimit is the request's input-token ceiling. Zero means the
+	// default, DefaultContextLimit; to send requests of any size, set
+	// Unlimited instead. See ModelConfig.Limit.
+	ContextLimit int
+
+	// Unlimited turns the input budget off for this client: no request is
+	// refused for its estimated size. It is what model.context_limit: 0
+	// resolves to.
+	Unlimited bool
+
 	// ReasoningEffort is forwarded as reasoning.effort.
 	ReasoningEffort string
 
@@ -107,6 +117,9 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 	if cfg.MaxTokens <= 0 {
 		cfg.MaxTokens = defaults.MaxTokens
 	}
+	if cfg.ContextLimit <= 0 {
+		cfg.ContextLimit = DefaultContextLimit
+	}
 	if cfg.RequestTimeout <= 0 {
 		cfg.RequestTimeout = defaults.RequestTimeout.Std()
 	}
@@ -126,9 +139,17 @@ func (c *Client) Model() string {
 	return c.cfg.Provider.Model
 }
 
+// limit is the input budget this client enforces on every request.
+func (c ClientConfig) limit() ModelLimit {
+	if c.Unlimited {
+		return ModelLimit{Unlimited: true}
+	}
+	return ModelLimit{Tokens: c.ContextLimit}
+}
+
 // Complete sends one request and assembles the reply, invoking req.Stream as output arrives.
 func (c *Client) Complete(ctx context.Context, req Request) (*Msg, error) {
-	if err := checkRequestBudget(req, c.Model()); err != nil {
+	if err := checkRequestBudget(req, c.Model(), c.cfg.limit()); err != nil {
 		return nil, err
 	}
 	// Every reply's prompt_tokens calibrates the meter for this model.
