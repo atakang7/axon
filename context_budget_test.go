@@ -40,13 +40,101 @@ func TestTokenMeterCalibratesPerModelFromProviderUsage(t *testing.T) {
 
 func TestCheckpointRequestsGetTheirOwnLargerBudget(t *testing.T) {
 	resetMeter(t)
+	limit := ModelLimit{Tokens: 70000}
 	big := Request{Messages: []Msg{{Role: "user", Content: strings.Repeat("func x() {}\n", 25000)}}}
-	if err := checkRequestBudget(big, ""); err == nil {
-		t.Fatal("main-agent request over 70K accepted")
+	if err := checkRequestBudget(big, "", limit); err == nil {
+		t.Fatal("main-agent request over the limit accepted")
 	}
 	big.InputLimit = PrunerInputLimit
-	if err := checkRequestBudget(big, ""); err != nil {
+	if err := checkRequestBudget(big, "", limit); err != nil {
 		t.Fatal("a checkpoint could not see a context the main agent overflowed:", err)
+	}
+}
+
+// model.context_limit is the user's number: 0 removes the ceiling, unset is
+// the default, and a negative typo falls back rather than inventing a third
+// kind of budget.
+func TestContextLimitIsConfigurableFromZeroToUnlimited(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		set       *int
+		want      int
+		unlimited bool
+	}{
+		{name: "unset is the default", want: DefaultContextLimit},
+		{name: "zero is unlimited", set: ptr(0), unlimited: true},
+		{name: "a small ceiling is obeyed", set: ptr(2000), want: 2000},
+		{name: "a large ceiling is obeyed", set: ptr(5_000_000), want: 5_000_000},
+		{name: "a negative falls back", set: ptr(-1), want: DefaultContextLimit},
+	} {
+		got := Settings{Model: ModelConfig{ContextLimit: tc.set}}.WithDefaults().Model.Limit()
+		if got.Unlimited != tc.unlimited || got.Resolved() != tc.want {
+			t.Fatalf("%s: %+v, want tokens %d unlimited %v", tc.name, got, tc.want, tc.unlimited)
+		}
+	}
+}
+
+// The ceiling reaches the wire: a request over a small configured limit is
+// refused here, not by the provider.
+func TestConfiguredContextLimitBlocksTheRequest(t *testing.T) {
+	resetMeter(t)
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls++ }))
+	defer server.Close()
+
+	small, _ := NewClient(ClientConfig{Provider: Provider{BaseURL: server.URL, Model: "m"}, ContextLimit: 1000})
+	msg := []Msg{{Role: "user", Content: strings.Repeat("word ", 5000)}}
+	if _, err := small.Complete(context.Background(), Request{Messages: msg}); err == nil {
+		t.Fatal("a request over the configured limit was sent")
+	}
+
+	// The same request with the ceiling off goes through: there is no limit
+	// to exceed, which is what context_limit: 0 means.
+	open, _ := NewClient(ClientConfig{Provider: Provider{BaseURL: server.URL, Model: "m"}, Unlimited: true})
+	if _, err := open.Complete(context.Background(), Request{Messages: msg}); err != nil {
+		t.Fatalf("an unlimited client refused a large request: %v", err)
+	}
+	if calls != 1 {
+		t.Fatalf("network calls = %d, want 1 (the unlimited one)", calls)
+	}
+}
+
+// With the limit off the governor leaves the context alone: nothing is
+// cleared or folded, because nothing was asked to stay small. The same
+// session under a limit small enough to bite must change, or the assertion
+// below proves nothing.
+func TestUnlimitedContextSkipsTheGovernor(t *testing.T) {
+	resetMeter(t)
+	small := 100000
+
+	bite := bigHistory(t, 40)
+	limited := &Agent{session: bite.s, settings: Settings{Model: ModelConfig{ContextLimit: &small}}.WithDefaults()}
+	before, _ := requestInputTokens(Request{Messages: bite.s.ContextMessages(-1)}, "")
+	if before <= small {
+		t.Fatalf("fixture too small to prove anything: %d", before)
+	}
+	if err := limited.ensureContextBudget(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if after, _ := requestInputTokens(Request{Messages: bite.s.ContextMessages(-1)}, ""); after >= before {
+		t.Fatalf("the fixture does not trigger the governor: %d -> %d", before, after)
+	}
+
+	b := bigHistory(t, 40)
+	unlimited := ptr(0)
+	a := &Agent{session: b.s, settings: Settings{Model: ModelConfig{ContextLimit: unlimited}}.WithDefaults()}
+	var events []Event
+	a.onEvent = func(_ context.Context, e Event) { events = append(events, e) }
+	before, _ = requestInputTokens(Request{Messages: b.s.ContextMessages(-1)}, "")
+	if err := a.ensureContextBudget(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	after, _ := requestInputTokens(Request{Messages: b.s.ContextMessages(-1)}, "")
+	if after != before {
+		t.Fatalf("an unlimited budget rewrote the context: %d -> %d", before, after)
+	}
+	if len(events) != 0 {
+		t.Fatalf("an unlimited budget reported events: %+v", events)
 	}
 }
 
@@ -55,7 +143,7 @@ func TestInputBudgetBlocksNetworkIncludingToolSchema(t *testing.T) {
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls++ }))
 	defer server.Close()
-	c, _ := NewClient(ClientConfig{Provider: Provider{BaseURL: server.URL, Model: "test"}})
+	c, _ := NewClient(ClientConfig{Provider: Provider{BaseURL: server.URL, Model: "test"}, ContextLimit: 70000})
 	for _, req := range []Request{
 		{Messages: []Msg{{Role: "user", Content: strings.Repeat("界", 70000)}}},
 		{Tools: []ToolSpec{{Name: "big", Schema: map[string]any{"description": strings.Repeat("x", 250000)}}}},
@@ -86,13 +174,13 @@ func TestClearingTakesStaleCopiesFirstThenTheOldestAndKeepsTheTail(t *testing.T)
 	}
 	a := &Agent{session: b.s}
 	// Clearing one big result brings this total to the low-water mark.
-	if n := a.clearOldResults(contextLowWater + contextTokens(30000)); n != 1 {
+	if n := a.clearOldResults(contextLowWater(HardContextLimit)+contextTokens(30000), contextLowWater(HardContextLimit)); n != 1 {
 		t.Fatalf("cleared %d results, want 1", n)
 	}
 	if !msgByID(b.s, oldA).Parked || msgByID(b.s, oldB).Parked || msgByID(b.s, newA).Parked {
 		t.Fatal("the stale copy of a.go must go first, before older fresh results")
 	}
-	a.clearOldResults(1 << 30)
+	a.clearOldResults(1<<30, contextLowWater(HardContextLimit))
 	if !msgByID(b.s, oldB).Parked || !msgByID(b.s, newA).Parked {
 		t.Fatal("past the stale copies, the oldest results go")
 	}

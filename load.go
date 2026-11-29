@@ -154,6 +154,14 @@ func (r Settings) validate(configPath string) error {
 		return fmt.Errorf("%w: retry.max_attempts must be at least 1 (%s)", ErrInvalidConfig, configPath)
 	}
 
+	// model.context_limit is the one field where zero is a value rather than
+	// "unset", so a negative number is a typo with no sensible reading. Say so
+	// here instead of quietly substituting the default.
+	if l := r.Model.ContextLimit; l != nil && *l < 0 {
+		return fmt.Errorf("%w: model.context_limit is %d; use 0 for no limit, or a token count (%s)",
+			ErrInvalidConfig, *l, configPath)
+	}
+
 	// Caught here rather than at prune time: a typo'd mode would otherwise
 	// silently fall back to the default and quietly not do what was asked,
 	// hours into a session.

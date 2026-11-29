@@ -55,6 +55,16 @@ session:
 model:
   max_tokens: 20000
 
+  # The input budget: estimated tokens of one request, tool schemas and system
+  # prompt included. Above it, older tool results are cleared and finished
+  # requests folded until the request fits (see WORKING_CONTEXT.md).
+  #
+  # Set it to your model's real window and to what you are willing to pay for
+  # one call. 0 means no ceiling at all: requests are sent whole however large
+  # they grow, which is only wise on a model whose context is cheap. Omit the
+  # line for the default.
+  context_limit: 1000000
+
   # Bounds one whole streamed response. Generous, because a long agent turn
   # legitimately takes minutes.
   request_timeout: 30m

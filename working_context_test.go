@@ -196,7 +196,7 @@ func TestGovernorBringsAStuckSessionUnderBudgetWithoutAModelCall(t *testing.T) {
 		t.Fatal(err)
 	}
 	after, _ := requestInputTokens(Request{Messages: b.s.ContextMessages(-1)}, "")
-	if after > contextBudgetTarget || reviews != 0 || time.Since(start) > 5*time.Second {
+	if after > contextTarget(HardContextLimit) || reviews != 0 || time.Since(start) > 5*time.Second {
 		t.Fatalf("before %d after %d reviews %d in %s", before, after, reviews, time.Since(start))
 	}
 	pruned := false

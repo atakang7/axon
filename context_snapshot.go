@@ -16,10 +16,12 @@ type ContextSnapshot struct {
 	// is the part the tool definitions take.
 	Tokens int `json:"tokens"`
 	Tools  int `json:"tools"`
-	// Trigger is the size that forces the next checkpoint, Limit the hard
-	// request limit.
-	Trigger int `json:"trigger"`
-	Limit   int `json:"limit"`
+	// Trigger is the size that forces the next checkpoint, Limit the request
+	// budget in estimated tokens — or 0 with Unlimited set, when the user
+	// configured model.context_limit: 0 and no request is ever refused.
+	Trigger   int  `json:"trigger"`
+	Limit     int  `json:"limit"`
+	Unlimited bool `json:"unlimited,omitempty"`
 	// Checkpoints are every checkpoint applied in this session, oldest first.
 	Checkpoints []CheckpointRecord `json:"checkpoints"`
 }
@@ -57,11 +59,13 @@ type ContextBlock struct {
 func (a *Agent) ContextSnapshot() ContextSnapshot {
 	s := a.session
 	view, info := s.view(a.settings.Pruner.ContextWindow())
+	limit := a.limit()
 	snap := ContextSnapshot{
 		Blocks:      []ContextBlock{},
 		Outside:     []ContextBlock{},
 		Trigger:     a.checkpointTrigger(),
-		Limit:       HardContextLimit,
+		Limit:       limit.Resolved(),
+		Unlimited:   limit.Unlimited,
 		Checkpoints: append([]CheckpointRecord{}, s.Checkpoints...),
 	}
 	sum := 0
