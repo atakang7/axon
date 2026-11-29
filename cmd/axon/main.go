@@ -47,11 +47,12 @@ var (
 
 func run() error {
 	var (
-		configPath  = flag.String("config", "", "path to a config file, instead of the usual cascade")
-		prompt      = flag.String("prompt", "", "run one prompt non-interactively and exit")
-		stdioMode   = flag.Bool("stdio", false, "run the VS Code JSON bridge")
-		acpMode     = flag.Bool("acp", false, "run as an ACP v1 agent over stdio")
-		showVersion = flag.Bool("version", false, "print the version and exit")
+		configPath   = flag.String("config", "", "path to a config file, instead of the usual cascade")
+		prompt       = flag.String("prompt", "", "run one prompt non-interactively and exit")
+		stdioMode    = flag.Bool("stdio", false, "run the VS Code JSON bridge")
+		acpMode      = flag.Bool("acp", false, "run as an ACP v1 agent over stdio")
+		contextLimit = flag.Int("context-limit", -1, "input-token ceiling for one request; 0 means no limit (-1 leaves it to the config)")
+		showVersion  = flag.Bool("version", false, "print the version and exit")
 	)
 	flag.Parse()
 
@@ -65,6 +66,9 @@ func run() error {
 	}
 	if *acpMode && *prompt != "" {
 		return errors.New("--acp and --prompt cannot be used together")
+	}
+	if *contextLimit < -1 {
+		return fmt.Errorf("-context-limit %d is not a size: use 0 for no limit, or a token count", *contextLimit)
 	}
 
 	cfg, err := config.Load(*configPath)
@@ -86,6 +90,19 @@ func run() error {
 		}
 
 		return err
+	}
+
+	// The context limit is the one runtime knob cortex's config and its
+	// command line both carry, because it is the one people change to match a
+	// model they just switched to. -context-limit wins over cortex.yaml,
+	// which wins over axon's own model.context_limit.
+	if *contextLimit >= 0 {
+		limit := *contextLimit
+		settings.Model.ContextLimit = &limit
+	}
+	if cfg.ContextLimit != nil && *contextLimit < 0 {
+		limit := *cfg.ContextLimit
+		settings.Model.ContextLimit = &limit
 	}
 
 	// A model picked in the editor overrides the config's, and its provider

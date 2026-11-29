@@ -55,6 +55,15 @@ type Config struct {
 	// Empty means no explore tool.
 	Explorer ExplorerRef
 
+	// ContextLimit is the estimated input-token ceiling for one request, as
+	// cortex.yaml's context_limit set it. Nil means the config said nothing
+	// and axon's own model.context_limit decides; a non-nil zero means no
+	// ceiling at all.
+	//
+	// It is a pointer for the same reason axon's is: zero is a meaningful
+	// value here, not "unset".
+	ContextLimit *int
+
 	// Warnings are notices about the config the user should see, such as a
 	// retired setting that is now ignored.
 	Warnings []string
@@ -102,6 +111,7 @@ type file struct {
 	Provider     string            `yaml:"provider"`
 	Model        string            `yaml:"model"`
 	SystemPrompt string            `yaml:"system_prompt"`
+	ContextLimit *int              `yaml:"context_limit"`
 	Pruner       prunerFile        `yaml:"pruner"`
 	Explorer     explorerFile      `yaml:"explorer"`
 	MCPServers   map[string]mcpSrv `yaml:"mcp_servers"`
@@ -231,6 +241,10 @@ func overlay(dst *file, src file) {
 	setString(&dst.Provider, src.Provider)
 	setString(&dst.Model, src.Model)
 	setString(&dst.SystemPrompt, src.SystemPrompt)
+	if src.ContextLimit != nil {
+		limit := *src.ContextLimit
+		dst.ContextLimit = &limit
+	}
 	setString(&dst.Pruner.Provider, src.Pruner.Provider)
 	setString(&dst.Pruner.Model, src.Pruner.Model)
 	if src.Pruner.Models != nil {
@@ -279,6 +293,13 @@ func finalize(f file, source string) (Config, error) {
 		Provider:  f.Provider,
 		ModelName: f.Model,
 		Source:    source,
+	}
+	if f.ContextLimit != nil {
+		limit := *f.ContextLimit
+		if limit < 0 {
+			return Config{}, fmt.Errorf("config: context_limit %d is negative — use 0 for no limit, or a token count", limit)
+		}
+		cfg.ContextLimit = &limit
 	}
 
 	if cfg.Name == "" {

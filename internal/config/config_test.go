@@ -281,3 +281,59 @@ func TestSaveModelCreatesAFileWhenNoneExists(t *testing.T) {
 		t.Errorf("user config not written: %v", err)
 	}
 }
+
+// context_limit is the one setting here whose zero is a value rather than
+// "unset": 0 asks for no ceiling at all. A negative number is a typo with no
+// reading, so it must fail loudly instead of becoming a limit nobody asked for.
+func TestContextLimitKeepsZeroAndRejectsNegatives(t *testing.T) {
+	_, workDir := workspace(t)
+
+	write(t, filepath.Join(workDir, "cortex.yaml"), "provider: openai\nmodel: gpt-4o\ncontext_limit: 0\n")
+
+	cfg, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.ContextLimit == nil || *cfg.ContextLimit != 0 {
+		t.Fatalf("context_limit = %v, want 0 kept as no limit", cfg.ContextLimit)
+	}
+
+	write(t, filepath.Join(workDir, "cortex.yaml"), "provider: openai\nmodel: gpt-4o\ncontext_limit: 250000\n")
+	if cfg, err = Load(""); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.ContextLimit == nil || *cfg.ContextLimit != 250000 {
+		t.Fatalf("context_limit = %v, want 250000", cfg.ContextLimit)
+	}
+
+	// Unset means axon decides, so cortex must not invent a number.
+	write(t, filepath.Join(workDir, "cortex.yaml"), "provider: openai\nmodel: gpt-4o\n")
+	if cfg, err = Load(""); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.ContextLimit != nil {
+		t.Fatalf("context_limit = %d, want nil when the file says nothing", *cfg.ContextLimit)
+	}
+
+	write(t, filepath.Join(workDir, "cortex.yaml"), "provider: openai\nmodel: gpt-4o\ncontext_limit: -5\n")
+	if _, err := Load(""); err == nil || !strings.Contains(err.Error(), "context_limit") {
+		t.Fatalf("err = %v, want a complaint about context_limit", err)
+	}
+}
+
+// A project file that says nothing about the limit must inherit the user
+// file's, exactly like every other field in the cascade.
+func TestContextLimitLayersAcrossFiles(t *testing.T) {
+	userDir, workDir := workspace(t)
+
+	write(t, filepath.Join(userDir, "cortex", "config.yaml"), "provider: openai\nmodel: gpt-4o\ncontext_limit: 120000\n")
+	write(t, filepath.Join(workDir, "cortex.yaml"), "model: gpt-4o-mini\n")
+
+	cfg, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.ContextLimit == nil || *cfg.ContextLimit != 120000 {
+		t.Fatalf("context_limit = %v, want 120000 inherited from the user config", cfg.ContextLimit)
+	}
+}
