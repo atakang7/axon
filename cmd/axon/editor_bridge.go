@@ -96,7 +96,7 @@ func (b *editorBridge) state() map[string]any {
 		"prune_mode": b.settings.Pruner.Mode, "checkpoint_tokens": b.settings.Pruner.Trigger(b.settings.Model.Limit()), "checkpoints": len(s.Checkpoints),
 		"context_limit": b.settings.Model.Limit().Resolved(),
 		"providers":     providers, "session": session, "session_items": sessions, "busy": b.busy, "usage": map[string]any{"prompt": s.PromptTokens, "completion": s.CompletionTokens, "cost": s.Cost, "cached": s.CachedTokens, "requests": s.Requests, "explorer": s.ExplorerTokens}, "goal": s.ActiveGoalView(), "todos": todosOf(s),
-		"favorites": b.prefs.Favorites, "route": b.route, "route_auto": b.prefs.Route == "" || b.prefs.Model != b.cfg.ModelName, "openrouter": isOpenRouterEndpoint(b.settings, b.cfg.Provider)}
+		"favorites": b.prefs.Favorites, "route": b.route, "route_chosen": b.prefs.routeFor(b.cfg.ModelName) != "", "openrouter": isOpenRouterEndpoint(b.settings, b.cfg.Provider)}
 }
 func (b *editorBridge) respond(r editorRequest, err error) {
 	v := map[string]any{"type": "response", "id": r.ID, "ok": err == nil}
@@ -267,22 +267,23 @@ func (b *editorBridge) command(r editorRequest) error {
 			return err
 		}
 		u := profileOf(b.agent.Session())
-		auto := ""
-		if i := rankEndpoints(eps, u); i >= 0 {
-			auto = eps[i].Tag
-		}
-		b.reply = map[string]any{"model": model, "endpoints": eps, "auto": auto, "route": b.route,
+		// Ranking fills each endpoint's cost and eligibility for display only.
+		// It never picks one: the provider is the user's remembered choice.
+		rankEndpoints(eps, u)
+		b.reply = map[string]any{"model": model, "endpoints": eps, "route": b.route,
 			"profile": map[string]float64{"input": u.Input, "output": u.Output, "hit_rate": u.HitRate}}
 		return nil
 	case "select_route":
-		b.prefs.Provider, b.prefs.Model, b.prefs.Route = b.cfg.Provider, b.cfg.ModelName, r.Route
+		b.prefs.Provider = b.cfg.Provider
+		b.prefs.setRoute(b.cfg.ModelName, r.Route)
 		if err := saveModelPrefs(b.prefs); err != nil {
 			return err
 		}
 		return b.useModel(b.cfg.Provider, b.cfg.ModelName)
 	case "select_model":
-		// A newly picked model starts on automatic provider choice.
-		b.prefs.Provider, b.prefs.Model, b.prefs.Route = r.Provider, r.Model, ""
+		// Switching models restores the provider remembered for that model.
+		b.prefs.Provider = r.Provider
+		b.prefs.useRouteFor(r.Model)
 		if err := saveModelPrefs(b.prefs); err != nil {
 			return err
 		}
@@ -344,10 +345,10 @@ func (b *editorBridge) sideModel(role string, r editorRequest) (axon.Model, erro
 	return b.trace.Wiretap(role, client), nil
 }
 
-// useModel switches the agent to provider/model, routed to the user's chosen
-// provider or the cheapest one for this session's usage.
+// useModel switches the agent to provider/model, routed to the provider the
+// user chose for that model. Nothing is chosen for them.
 func (b *editorBridge) useModel(provider, model string) error {
-	route, _ := resolveRoute(context.Background(), b.settings, provider, model, b.prefs, profileOf(b.agent.Session()))
+	route := resolveRoute(b.settings, provider, model, b.prefs)
 	settings := b.settings.WithRoute(provider, model, route)
 	client, err := settings.NewFreeFirstClient(provider, model)
 	if err != nil {

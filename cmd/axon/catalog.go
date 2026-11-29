@@ -36,8 +36,46 @@ type modelPrefs struct {
 	Favorites []string `json:"favorites,omitempty"`
 	Provider  string   `json:"provider,omitempty"` // axon endpoint name, e.g. "openrouter"
 	Model     string   `json:"model,omitempty"`
-	// Route is an OpenRouter provider tag to prefer; "" picks automatically.
+	// Route is the OpenRouter provider tag chosen for Model. It is never
+	// inferred: "" means no provider was chosen for this model, and OpenRouter's
+	// own default routes the request.
 	Route string `json:"route,omitempty"`
+	// Routes remembers the choice per model, so switching models and back
+	// restores each one's provider instead of asking again.
+	Routes map[string]string `json:"routes,omitempty"`
+}
+
+// routeFor is the provider tag remembered for model, or "" when none was
+// chosen. The older single-model field counts for the model it belongs to.
+func (p modelPrefs) routeFor(model string) string {
+	if tag := p.Routes[model]; tag != "" {
+		return tag
+	}
+	if p.Model == model {
+		return p.Route
+	}
+	return ""
+}
+
+// setRoute remembers tag as the provider chosen for model. An empty tag
+// forgets the choice rather than guessing one.
+func (p *modelPrefs) setRoute(model, tag string) {
+	p.Model, p.Route = model, tag
+	if tag == "" {
+		delete(p.Routes, model)
+		return
+	}
+	if p.Routes == nil {
+		p.Routes = map[string]string{}
+	}
+	p.Routes[model] = tag
+}
+
+// useRouteFor points the single-model fields at model and its remembered
+// provider, so switching models restores that model's route.
+func (p *modelPrefs) useRouteFor(model string) {
+	p.Model = model
+	p.Route = p.routeFor(model)
 }
 
 func prefsPath() string {
@@ -406,24 +444,19 @@ func rankEndpoints(eps []modelEndpoint, u usageProfile) int {
 // endpoint must be to be chosen by price.
 const minSpeedShare = 0.6
 
-// resolveRoute returns the provider tag to route model to: the user's
-// manual choice, or the cheapest eligible endpoint for profile. "" means let
-// OpenRouter route (not OpenRouter, lookup failed, or nothing eligible).
-func resolveRoute(ctx context.Context, settings axon.Settings, provider, model string, prefs modelPrefs, u usageProfile) (string, []modelEndpoint) {
+// resolveRoute returns the provider tag to route model to: the one the user
+// chose for that model. Nothing is chosen automatically — ranking silently
+// moved the user off the provider they had picked whenever another endpoint
+// came out cheaper, and the memory of their choice was lost with it. The
+// decision stays theirs and is remembered per model.
+//
+// "" means no choice was stored, so OpenRouter's own default routes the
+// request. A provider that is not OpenRouter is never routed.
+func resolveRoute(settings axon.Settings, provider, model string, prefs modelPrefs) string {
 	if !isOpenRouterEndpoint(settings, provider) || strings.Contains(model, ":") {
-		return "", nil
+		return ""
 	}
-	if prefs.Route != "" && prefs.Model == model {
-		return prefs.Route, nil
-	}
-	eps, err := fetchEndpoints(ctx, model)
-	if err != nil {
-		return "", nil
-	}
-	if i := rankEndpoints(eps, u); i >= 0 {
-		return eps[i].Tag, eps
-	}
-	return "", eps
+	return prefs.routeFor(model)
 }
 
 func isOpenRouterEndpoint(settings axon.Settings, provider string) bool {

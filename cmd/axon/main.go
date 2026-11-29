@@ -105,8 +105,8 @@ func run() error {
 		settings.Model.ContextLimit = &limit
 	}
 
-	// A model picked in the editor overrides the config's, and its provider
-	// route (manual, or the cheapest for a typical request) is applied.
+	// A model picked in the editor overrides the config's, and the provider the
+	// user chose for that model is applied.
 	prefs := loadModelPrefs()
 	if prefs.Model != "" {
 		if prefs.Provider != "" {
@@ -114,7 +114,7 @@ func run() error {
 		}
 		cfg.ModelName = prefs.Model
 	}
-	if route, _ := resolveRoute(context.Background(), settings, cfg.Provider, cfg.ModelName, prefs, profileOf(nil)); route != "" {
+	if route := resolveRoute(settings, cfg.Provider, cfg.ModelName, prefs); route != "" {
 		settings = settings.WithRoute(cfg.Provider, cfg.ModelName, route)
 	}
 
@@ -151,14 +151,14 @@ func run() error {
 
 	cwd, _ := os.Getwd()
 	trace.Describe(ui.RunInfo{
-		Version:        version,
-		Provider:       cfg.Provider,
-		Model:          cfg.ModelName,
+		Version:          version,
+		Provider:         cfg.Provider,
+		Model:            cfg.ModelName,
 		PrunerProvider:   cfg.Pruner.Provider,
 		PrunerModel:      cfg.Pruner.Model,
 		ExplorerProvider: cfg.Explorer.Provider,
 		ExplorerModel:    cfg.Explorer.Model,
-		Cwd:            cwd,
+		Cwd:              cwd,
 	})
 
 	if *stdioMode {
@@ -197,13 +197,13 @@ func runInteractive(cfg config.Config, settings axon.Settings, model axon.Model,
 	defer agent.Close()
 
 	return ui.Run(ctx, bridge, ui.Options{
-		Agent:      agent,
-		Context:    ctx,
-		ModelName:  cfg.ModelName,
+		Agent:        agent,
+		Context:      ctx,
+		ModelName:    cfg.ModelName,
 		PrunerName:   cfg.Pruner.Model,
 		ExplorerName: cfg.Explorer.Model,
-		AgentName:  cfg.Name,
-		Settings:   settings,
+		AgentName:    cfg.Name,
+		Settings:     settings,
 		OnPrunerChanged: func(provider, model string) {
 			if err := config.SavePruner(provider, model); err != nil {
 				fmt.Fprintf(os.Stderr, "cortex: could not save pruner: %v\n", err)
