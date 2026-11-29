@@ -208,3 +208,32 @@ test('the context limit becomes a -context-limit flag, and -1 leaves it to the c
   assert.deepEqual([...configArgs(config({contextLimit:'nope'}))],[]);
   assert.deepEqual([...configArgs(config({contextLimit:-5}))],[]);
 });
+
+test('each chat owns its own cortex process and session file',()=>{
+  const spawned=[];
+  const spawn=(exe,args,opts)=>{const c=new EventEmitter();c.stdout=new PassThrough();c.stderr=new PassThrough();c.kill=()=>{};spawned.push({exe,args,env:opts.env});return c;};
+  const { CortexController }=load({workspace:{workspaceFolders:[],getConfiguration:()=>({get:(k,f)=>f})}},{child_process:{spawn}});
+  const mk=(id)=>new CortexController({workspaceState:{get:(k,d)=>d,update:async()=>{}}},{append(){},appendLine(){}},id);
+  const first=mk('cortex.chatView'), second=mk('cortex.secondaryChatView');
+  first.startRuntime(first.initialSessionPath());
+  second.startRuntime(second.initialSessionPath());
+
+  assert.equal(spawned.length,2,'each chat starts one process');
+  const a=spawned[0].env.AXON_SESSION_PATH, b=spawned[1].env.AXON_SESSION_PATH;
+  assert.ok(b,'the second chat pins a session file of its own');
+  assert.notEqual(a,b,'two chats must not write the same session file');
+  assert.equal(spawned[0].exe,spawned[1].exe);
+
+  first.dispose();second.dispose();
+});
+
+test('a chat starts its runtime once, on first show',async()=>{
+  let starts=0;
+  const child=new EventEmitter();child.stdout=new PassThrough();child.stderr=new PassThrough();child.kill=()=>{};
+  const { CortexController }=load({workspace:{workspaceFolders:[],getConfiguration:()=>({get:(k,f)=>f})}},{child_process:{spawn:()=>{starts++;return child;}}});
+  const c=new CortexController({workspaceState:{get:(k,d)=>d,update:async()=>{}}},{append(){},appendLine(){}});
+  c.startRuntime=async()=>{starts++;};
+  await c.initialize();await c.initialize();await c.initialize();
+  assert.equal(starts,1,'showing the chat again must not restart its runtime');
+  c.dispose();
+});

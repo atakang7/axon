@@ -7,42 +7,61 @@ const vscode = require("vscode");
 
 const { EventLedger } = require("./event-ledger");
 const micCapture = require("./mic-capture");
+
+// Each chat view owns a runtime: its own cortex process, session file, event
+// journal and chat state. Two chats therefore run at the same time without
+// sharing a turn, a model or a session — one view working never blocks or
+// overwrites the other.
+const CHAT_VIEWS = ["cortex.chatView", "cortex.secondaryChatView"];
+const sessionKey = (id) => `cortex.sessionOverride.${id}`;
+const traceKey = (id) => `cortex.lastTracePath.${id}`;
+
+const controllers = new Map();
 let activeController;
 
 function activate(context) {
   const output = vscode.window.createOutputChannel("Cortex");
-  const controller = new CortexController(context, output);
-  const provider = new CortexViewProvider(controller);
-  activeController = controller;
-  controller.provider = provider;
+  context.subscriptions.push(output);
+  for (const id of CHAT_VIEWS) {
+    const controller = new CortexController(context, output, id);
+    const provider = new CortexViewProvider(controller);
+    controller.provider = provider;
+    controllers.set(id, controller);
+    activeController = activeController || controller;
+    context.subscriptions.push(
+      controller,
+      vscode.window.registerWebviewViewProvider(id, provider, { webviewOptions: { retainContextWhenHidden: true } })
+    );
+  }
 
+  // A command acts on the chat that is showing, so it never surprises the
+  // other one.
+  const target = () => activeController;
   context.subscriptions.push(
-    output,
-    controller,
-    vscode.window.registerWebviewViewProvider("cortex.chatView", provider, { webviewOptions: { retainContextWhenHidden: true } }),
-    vscode.window.registerWebviewViewProvider("cortex.secondaryChatView", provider, { webviewOptions: { retainContextWhenHidden: true } }),
     vscode.commands.registerCommand("cortex.focusChat", () => vscode.commands.executeCommand("cortex.secondaryChatView.focus")),
-    vscode.commands.registerCommand("cortex.ask", () => controller.askFromInput()),
-    vscode.commands.registerCommand("cortex.cancel", () => controller.cancel()),
-    vscode.commands.registerCommand("cortex.undo", () => controller.undo()),
-    vscode.commands.registerCommand("cortex.newChat", () => controller.newChat()),
-    vscode.commands.registerCommand("cortex.openTrace", () => controller.openTrace()),
-    vscode.commands.registerCommand("cortex.openSession", () => controller.openSession()),
-    vscode.commands.registerCommand("cortex.openConfig", () => controller.openConfig()),
-    vscode.commands.registerCommand("cortex.openTerminal", () => controller.openTerminal())
+    vscode.commands.registerCommand("cortex.ask", () => target()?.askFromInput()),
+    vscode.commands.registerCommand("cortex.cancel", () => target()?.cancel()),
+    vscode.commands.registerCommand("cortex.undo", () => target()?.undo()),
+    vscode.commands.registerCommand("cortex.newChat", () => target()?.newChat()),
+    vscode.commands.registerCommand("cortex.openTrace", () => target()?.openTrace()),
+    vscode.commands.registerCommand("cortex.openSession", () => target()?.openSession()),
+    vscode.commands.registerCommand("cortex.openConfig", () => target()?.openConfig()),
+    vscode.commands.registerCommand("cortex.openTerminal", () => target()?.openTerminal())
   );
-
-  controller.initialize();
 }
 
 function deactivate() {
-  activeController?.dispose();
+  for (const controller of controllers.values()) controller.dispose();
+  controllers.clear();
+  activeController = undefined;
 }
 
 class CortexController {
-  constructor(context, output) {
+  constructor(context, output, chatId = CHAT_VIEWS[0]) {
     this.context = context;
     this.output = output;
+    this.chatId = chatId;
+    this.started = false;
     this.provider = undefined;
     this.child = undefined;
     this.ready = false;
@@ -61,8 +80,8 @@ class CortexController {
     this.activePruneId = "";
     this.messages = [];
     this.busy = false;
-    this.sessionPath = context.workspaceState.get("cortex.sessionOverride", "");
-    this.tracePath = context.workspaceState.get("cortex.lastTracePath", "");
+    this.sessionPath = context.workspaceState.get(sessionKey(chatId), "");
+    this.tracePath = context.workspaceState.get(traceKey(chatId), "");
     this.bridgeState = {};
     this.dictationWs = undefined;
     this.dictationMic = undefined;
@@ -95,7 +114,26 @@ class CortexController {
     this.child = undefined;
   }
 
+  // The second chat must not share the first one's session. With no path set,
+  // cortex derives one session file per working directory, so two chats would
+  // write the same file and overwrite each other. Chat one keeps that default
+  // so existing sessions are still found; every other chat pins a file of its
+  // own, named after the view.
+  initialSessionPath() {
+    if (this.sessionPath) return this.sessionPath;
+    if (this.chatId === CHAT_VIEWS[0]) return "";
+    const env = this.effectiveEnv("");
+    const cwdName = path.basename(this.cwd()).replace(/[^a-zA-Z0-9._-]+/g, "-") || "cortex";
+    const viewName = this.chatId.split(".").pop();
+    return path.join(env.AXON_DATA_DIR, "sessions", `${cwdName}-${viewName}.json`);
+  }
+
+  // A chat starts its runtime the first time it is shown, so two chats can be
+  // open without paying for two processes until both are actually used.
   async initialize() {
+    if (this.started) return;
+    this.started = true;
+    this.sessionPath = this.initialSessionPath();
     try {
       await this.startRuntime(this.sessionPath);
     } catch (error) {
@@ -195,7 +233,7 @@ class CortexController {
       if (match) {
         this.tracePath = match[1].trim();
         this.meta.tracePath = this.tracePath;
-        this.context.workspaceState.update("cortex.lastTracePath", this.tracePath);
+        this.context.workspaceState.update(traceKey(this.chatId), this.tracePath);
         this.hydrate();
       }
     }
@@ -305,7 +343,7 @@ class CortexController {
       goal: state.goal || null,
       tracePath: this.tracePath
     };
-    this.context.workspaceState.update("cortex.sessionOverride", this.sessionPath || "");
+    this.context.workspaceState.update(sessionKey(this.chatId), this.sessionPath || "");
     this.ensureLedger();
     this.hydrate();
   }
@@ -644,7 +682,7 @@ class CortexController {
     const newPath = path.join(dataDir, "sessions", `${name}-${crypto.randomBytes(6).toString("hex")}.json`);
     await this.command("switch_session", { path: newPath });
     this.sessionPath = newPath;
-    this.context.workspaceState.update("cortex.sessionOverride", newPath);
+    this.context.workspaceState.update(sessionKey(this.chatId), newPath);
     this.clearChatView();
   }
 
@@ -708,7 +746,7 @@ class CortexController {
     await this.command("switch_session", { path: sessionPath });
     this.sessionPath = sessionPath;
     this.meta.sessionPath = sessionPath;
-    await this.context.workspaceState.update("cortex.sessionOverride", sessionPath);
+    await this.context.workspaceState.update(sessionKey(this.chatId), sessionPath);
     this.clearChatView();
     this.loadCanonicalHistory(sessionPath);
   }
@@ -993,8 +1031,14 @@ class CortexViewProvider {
   resolveWebviewView(view) {
     this.views.add(view);
     view.onDidDispose(() => this.views.delete(view));
+    // Commands act on the chat last looked at, never on the other one.
+    activeController = this.controller;
+    if (typeof view.onDidChangeVisibility === "function") {
+      view.onDidChangeVisibility(() => { if (view.visible) activeController = this.controller; });
+    }
     view.webview.options = { enableScripts: true };
     view.webview.html = webviewHtml(view.webview);
+    this.controller.initialize();
     view.webview.onDidReceiveMessage(async (message) => {
       try {
         switch (message.type) {
