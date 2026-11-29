@@ -110,6 +110,19 @@ func (a *Agent) SetPruneMode(mode PruneMode) {
 	a.settings.Pruner.Mode = mode
 }
 
+// SetContextLimit changes the request budget mid-session: 0 means no ceiling,
+// a positive number is the ceiling in estimated input tokens. A negative value
+// is ignored, as it is in a config file.
+//
+// The governor reads the limit on every request, so the next one obeys the new
+// value with no restart.
+func (a *Agent) SetContextLimit(tokens int) {
+	if tokens < 0 {
+		return
+	}
+	a.settings.Model.ContextLimit = &tokens
+}
+
 // SetExplorerModel changes the model behind the explore tool. nil removes the
 // tool. The tool list is part of every request's cached prefix, so this costs
 // one cache miss; it is a user action, not something the loop does.
