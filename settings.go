@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/url"
 	"sort"
+	"strconv"
 	"time"
 )
 
@@ -135,6 +136,17 @@ type SessionConfig struct {
 type ModelConfig struct {
 	// MaxTokens caps one reply.
 	MaxTokens int `yaml:"max_tokens"`
+
+	// ContextLimit is the estimated input-token ceiling for one request, tool
+	// schemas and the system prompt included. Unset takes
+	// DefaultContextLimit. Zero means no ceiling at all — the request goes
+	// whatever its size — for a model whose window is large and whose price
+	// does not care.
+	//
+	// It is a pointer, alone in this file, because zero is not "unset" here:
+	// it is how a user asks for no ceiling. Every other value below treats
+	// zero as unset and is filled by WithDefaults.
+	ContextLimit *int `yaml:"context_limit"`
 
 	// RequestTimeout bounds a whole streamed response. It is generous
 	// because a long agent turn legitimately takes minutes.
@@ -309,6 +321,70 @@ func (s PrunerSettings) ContextWindow() int {
 	return -1
 }
 
+// DefaultContextLimit is the request budget a config that sets nothing gets:
+// the historical hard limit, so an existing setup behaves as it always did.
+const DefaultContextLimit = 1000000
+
+// Limit resolves ContextLimit into the number the runtime uses. Unset is
+// DefaultContextLimit and zero is unlimited, which is why the field is a
+// pointer and this is the only place that decides.
+func (m ModelConfig) Limit() ModelLimit {
+	if m.ContextLimit == nil {
+		return ModelLimit{Tokens: DefaultContextLimit}
+	}
+	return ResolveContextLimit(*m.ContextLimit)
+}
+
+// ModelLimit is a resolved request budget: a ceiling in estimated tokens, or
+// no ceiling at all. Its zero value is DefaultContextLimit, so a value nobody
+// set behaves exactly as axon always has.
+type ModelLimit struct {
+	// Tokens is the ceiling. Zero (with Unlimited false) means
+	// DefaultContextLimit.
+	Tokens int
+
+	// Unlimited sends every request whole, however large.
+	Unlimited bool
+}
+
+// Resolved is the ceiling in tokens, or 0 when there is none.
+func (l ModelLimit) Resolved() int {
+	if l.Unlimited {
+		return 0
+	}
+	if l.Tokens <= 0 {
+		return DefaultContextLimit
+	}
+	return l.Tokens
+}
+
+// Allows reports whether a request of n estimated tokens may be sent.
+func (l ModelLimit) Allows(n int) bool {
+	return l.Unlimited || n <= l.Resolved()
+}
+
+// String is how the limit reads in an event or an error.
+func (l ModelLimit) String() string {
+	if l.Unlimited {
+		return "unlimited"
+	}
+	return strconv.Itoa(l.Resolved())
+}
+
+// ResolveContextLimit turns a configured number into a ModelLimit: 0 is
+// unlimited, a positive number is that ceiling, and a negative one — a typo,
+// not a third state — falls back to the default rather than to a behaviour
+// nobody asked for.
+func ResolveContextLimit(n int) ModelLimit {
+	switch {
+	case n == 0:
+		return ModelLimit{Unlimited: true}
+	case n < 0:
+		return ModelLimit{Tokens: DefaultContextLimit}
+	}
+	return ModelLimit{Tokens: n}
+}
+
 // Trigger is the context size, in estimated tokens, that forces a checkpoint.
 func (s PrunerSettings) Trigger() int {
 	if s.TriggerTokens > 0 {
@@ -358,6 +434,7 @@ func DefaultSettings() Settings {
 
 		Model: ModelConfig{
 			MaxTokens:      20000,
+			ContextLimit:   ptr(DefaultContextLimit),
 			RequestTimeout: Duration(30 * time.Minute),
 			IdleTimeout:    Duration(20 * time.Second),
 		},
@@ -418,14 +495,16 @@ func DefaultSettings() Settings {
 //
 // The consequence, which is worth stating because it is the one real
 // limitation of this design: a value cannot be deliberately set to zero. No
-// field in this config has a meaningful zero, so nothing is lost, but a future
-// field that does would need a pointer instead.
+// field in this config has a meaningful zero, so nothing is lost — except
+// model.context_limit, whose zero means "no limit", which is why that one
+// field is a pointer and filled by fillIntPtr instead.
 func (r Settings) WithDefaults() Settings {
 	d := DefaultSettings()
 
 	fillString(&r.Session.DataDir, d.Session.DataDir)
 
 	fillInt(&r.Model.MaxTokens, d.Model.MaxTokens)
+	fillIntPtr(&r.Model.ContextLimit, d.Model.ContextLimit)
 	fillDuration(&r.Model.RequestTimeout, d.Model.RequestTimeout)
 	fillDuration(&r.Model.IdleTimeout, d.Model.IdleTimeout)
 
@@ -476,6 +555,19 @@ func fillInt(dst *int, fallback int) {
 		*dst = fallback
 	}
 }
+
+// fillIntPtr is fillInt for a field whose zero is meaningful: it fills only a
+// nil pointer, never a number the user wrote. A negative value is left for
+// validate to reject: replacing it with the default would leave the user
+// believing they had set a limit they had not.
+func fillIntPtr(dst **int, fallback *int) {
+	if *dst == nil {
+		*dst = fallback
+	}
+}
+
+// ptr returns a pointer to v, for the settings whose default is a literal.
+func ptr[T any](v T) *T { return &v }
 
 func fillDuration(dst *Duration, fallback Duration) {
 	if *dst <= 0 {
@@ -587,10 +679,13 @@ func (r Settings) NewClient(endpoint, model string) (Model, error) {
 	}
 
 	settings := r.WithDefaults()
+	limit := settings.Model.Limit()
 
 	return NewClient(ClientConfig{
 		Provider:         p,
 		MaxTokens:        settings.Model.MaxTokens,
+		ContextLimit:     limit.Resolved(),
+		Unlimited:        limit.Unlimited,
 		ReasoningEffort:  settings.Model.ReasoningEffort,
 		ExcludeReasoning: settings.Model.ExcludeReasoning,
 		RequestTimeout:   settings.Model.RequestTimeout.Std(),
