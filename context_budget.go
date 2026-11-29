@@ -8,13 +8,13 @@ import (
 // HardContextLimit is the main agent's input budget in estimated tokens,
 // including tool schemas. Estimates come from the calibrated meter in
 // token_meter.go, not from a fixed bytes-per-token guess.
-const HardContextLimit = 70000
-const contextBudgetTarget = 56000
+const HardContextLimit = 1000000
+const contextBudgetTarget = 900000
 
 // contextLowWater is where clearing stops once the context passed
 // HardContextLimit. Clearing far below the limit makes it rare: each pass
 // rewrites the middle of the context and costs the prompt cache once.
-const contextLowWater = 36000
+const contextLowWater = 500000
 
 // minClearBytes is the smallest result worth clearing: its one-line stub is
 // about 150 bytes.
@@ -23,7 +23,7 @@ const minClearBytes = 400
 // PrunerInputLimit bounds a checkpoint request. It is above HardContextLimit
 // because a checkpoint is asked for precisely when the context is large: it
 // must see all of it to choose.
-const PrunerInputLimit = 200000
+const PrunerInputLimit = 1200000
 
 // RequestInputBudget estimates req's input tokens with the meter's
 // cross-model ratio. This is a local admission estimate, not billable usage.
