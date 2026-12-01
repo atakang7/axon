@@ -1,7 +1,7 @@
 #!/bin/sh
 # run.sh <name> <prompt>  -> runs Cortex (pinned model, isolated prefs), prints summary metrics from its trace
 cd "$(dirname "$0")"; export XDG_CONFIG_HOME="${LAB_XDG:?set LAB_XDG}"
-start=$(date +%s); timeout 420 cortex -prompt "$2" > "$1.log" 2>&1; end=$(date +%s)
+start=$(date +%s); L="$PWD/$1.log"; mkdir -p "$LAB_XDG/../ws-$1"; (cd "$LAB_XDG/../ws-$1" && timeout 420 cortex -prompt "$2") > "$L" 2>&1; end=$(date +%s)
 T=$(grep -o 'trace: .*jsonl' "$1.log" | head -1 | sed 's/trace: //')
 node -e '
 const fs=require("fs");const L=fs.readFileSync(process.argv[1],"utf8").trim().split("\n").map(l=>{try{return JSON.parse(l)}catch{return{}}});
