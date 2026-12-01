@@ -399,6 +399,15 @@ func (a *Agent) runTool(ctx context.Context, tc ToolCall) Msg {
 	return a.runToolGroup(ctx, []ToolCall{tc})[0]
 }
 
+func (a *Agent) hasTool(name string) bool {
+	for _, t := range a.tools {
+		if t.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
 // execTool runs one call without emitting events, so it is safe to call from
 // several goroutines at once. A tool error comes back both as the failed
 // result the model sees and as err for the caller to report.
@@ -409,6 +418,10 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 		}
 
 		input := coerceArgs(t.Schema, json.RawMessage(tc.Function.Arguments))
+		if msg := a.browserShellBlock(tc.Function.Name, input); msg != "" {
+			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: msg, ToolFailed: true}, nil
+		}
+		a.noteBrowserURL(tc.Function.Name, input)
 		out, err := t.Fn(withToolCall(ctx, tc.ID), input)
 		if err != nil {
 			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: err.Error(), ToolFailed: true}, err
