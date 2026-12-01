@@ -1336,6 +1336,8 @@ async function handleBrowserTool(name, args = {}) {
       if (!tool || tool === "batch") { out.push(`${i + 1}. ${tool || "?"}: skipped (invalid tool)`); continue; }
       let r;
       const { tool: _t, name: _n, args: _a, arguments: _g, ...flat } = a;
+      const aa = a.args || a.arguments || flat;
+      if (/^(click|hover|fill|fill_form|upload_file|navigate_page|type_text|form_autopilot)$/.test(tool) && !Object.keys(aa).length) { out.push(`${i + 1}. ${tool}: skipped (no arguments; put them inside the same item: {tool, args})`); continue; }
       try { r = String(await handleBrowserTool(tool, a.args || a.arguments || flat)); }
       catch (e) { out.push(`${i + 1}. ${tool}: FAILED: ${e instanceof Error ? e.message : String(e)}`); if (i < acts.length - 1) out.push(`(stopped; ${acts.length - i - 1} action(s) not run)`); break; }
       const last = i === acts.length - 1;
@@ -1389,10 +1391,27 @@ function apScore(key, q) {
   const cov = qt.filter((t) => kt.some((k) => apTm(k, t))).length / qt.length;
   return hits / kt.length + 0.2 * cov;
 }
-function apBest(answers, q) {
+function apBestS(answers, q) {
   let best = null, bs = 0;
   for (const k of Object.keys(answers)) { const sc = apScore(k, q); if (sc > bs) { bs = sc; best = k; } }
-  return bs >= 0.75 ? best : null;
+  return bs >= 0.75 ? { k: best, s: bs } : { k: null, s: 0 };
+}
+const apBest = (answers, q) => apBestS(answers, q).k;
+// A field may be named by its label, its placeholder, or the question text around it: use whichever matches an answer best.
+function apBestOf(answers, ...qs) {
+  let r = { k: null, s: 0, q: "" };
+  for (const q of qs) { if (!q) continue; const m = apBestS(answers, q); if (m.s > r.s) r = { ...m, q }; }
+  return r;
+}
+function apFormHint(name, text) {
+  if (!/^(click|navigate_page|new_page|batch|take_snapshot|press_key)$/.test(name)) return text;
+  const t = String(text);
+  if (/FORM SCREEN/.test(t)) return t;
+  const { els } = apParse(t);
+  const fields = els.filter((e) => AP_FIELD.test(e.kind) || e.kind === "radio" || e.kind === "checkbox").length;
+  const btn = els.some((e) => e.kind === "button" && AP_SUBMIT.some((re) => re.test(e.label)));
+  if (fields < 1 || !btn) return t;
+  return t + "\n\nFORM SCREEN: hand the whole form to form_autopilot now: ONE call with an answer for every question this kind of form is likely to ask (drafted from the user facts) + files + submit:true. It fills and advances every screen itself.";
 }
 function apParse(text) {
   const els = [];
@@ -1405,7 +1424,7 @@ function apParse(text) {
 const AP_SUBMIT = [/^(next|continue|save (and|&) continue|next step|proceed)\b/i, /^(review|review application)\b/i, /^(submit|submit application|apply|apply now|send|send application|finish|complete)\b/i];
 const AP_CONSENT = /\b(agree|confirm|accept|acknowledge|certify|consent|attest|accurate|true and correct|read and understood)\b/i;
 const AP_NOCONSENT = /\b(marketing|newsletter|promot|sms|text messages?|offers|updates by)\b/i;
-const AP_DONE = /\b(thank you|thanks for applying|application (was )?(submitted|received|sent|complete)|successfully (submitted|applied)|we have received|you('ve| have) applied)\b/i;
+const AP_DONE = /\b(thank you|thanks for (submitting|your|registering|signing)|thanks for applying|application (was )?(submitted|received|sent|complete)|successfully (submitted|applied)|we have received|you('ve| have) applied)\b/i;
 const AP_FIELD = /^(input|textarea|select|dropdown|combobox|textbox|searchbox)$/;
 
 async function formAutopilot(args) {
@@ -1417,7 +1436,7 @@ async function formAutopilot(args) {
   const uploaded = new Set();
   const out = (tail) => log.join("\n") + (tail ? "\n\n" + tail : "");
   let text = String(await handleBrowserTool("take_snapshot", pg));
-  let lastSig = "", same = 0;
+  let lastSig = "", same = 0, refills = 0;
   for (let n = 1; n <= 15; n++) {
     const { els, screen } = apParse(text);
     if (AP_DONE.test(text) && !els.some((e) => AP_FIELD.test(e.kind) || /^(radio|checkbox)$/.test(e.kind))) { log.push("DONE: " + screen); return out(text.slice(0, 1500)); }
@@ -1447,9 +1466,10 @@ async function formAutopilot(args) {
         if (yes) fill.push({ uid: e.uid, value: "true" });
       } else if (AP_FIELD.test(e.kind)) {
         const dd = e.kind === "dropdown" || e.kind === "combobox";
-        const q = dd ? (e.group || e.label) : (e.label || e.group);
-        if (!q) continue;
-        const k = apBest(answers, q);
+        const q0 = dd ? (e.group || e.label) : (e.label || e.group);
+        if (!q0 && !e.group) continue;
+        const m = apBestOf(answers, e.group, e.label);
+        const k = m.k, q = m.q || q0 || e.group;
         const shown = dd ? e.label : e.value;
         const filled = dd ? !!shown && !/^(select|choose|please|--|none selected|search)/i.test(shown) && apNorm(shown) !== apNorm(e.group) : !!shown;
         if (!k) { if (!filled && /\*|required/i.test(q)) unknown.push(q.replace(/\s*\*\s*$/, "")); continue; }
@@ -1461,6 +1481,8 @@ async function formAutopilot(args) {
     if (fill.length) {
       const r = String(await handleBrowserTool("fill_form", { ...pg, elements: fill }));
       parts.push("filled " + fill.length);
+      // Filling revealed dependent fields (e.g. City after State): fill those too before moving on.
+      if (/new controls:/.test(r.split("\n")[0]) && refills < 3) { refills++; log.push(screen + ": filled " + fill.length + " (more fields appeared)"); text = String(await handleBrowserTool("take_snapshot", pg)); n--; lastSig = ""; continue; }
       if (/MISMATCH/.test(r)) { log.push(screen + ": " + r.split("\n")[0].slice(0, 600)); log.push("Fix the MISMATCH answers and call form_autopilot again."); return out(); }
     }
     for (const [k, p] of Object.entries(files)) {
@@ -1479,6 +1501,7 @@ async function formAutopilot(args) {
     for (const re of AP_SUBMIT) { btn = buttons.find((b) => re.test(b.label)); if (btn) break; }
     if (!btn) { log.push(screen + ": " + (parts.join(", ") || "nothing to fill") + "; no Next/Submit button found."); return out(text); }
     if (!allowSubmit && AP_SUBMIT[2].test(btn.label)) { log.push(screen + ": ready to submit (not clicked)."); return out(); }
+    refills = 0;
     const c = String(await handleBrowserTool("click", { ...pg, uid: btn.uid }));
     const head = c.split("\n")[0];
     parts.push("clicked " + JSON.stringify(btn.label));
@@ -1527,7 +1550,7 @@ function startStdioServer(mode) {
         let text = mode === "browser"
           ? await handleBrowserTool(p.name, p.arguments || {})
           : await handleMentorTool(p.name, p.arguments || {});
-        if (mode === "browser") text = __meter(p.name, p.arguments || {}, __t0, text, false);
+        if (mode === "browser") text = __meter(p.name, p.arguments || {}, __t0, apFormHint(p.name, text), false);
         write({ jsonrpc: "2.0", id: req.id, result: { content: [{ type: "text", text }] } });
       } else {
         write({ jsonrpc: "2.0", id: req.id, error: { code: -32601, message: `Method not found: ${req.method}` } });
