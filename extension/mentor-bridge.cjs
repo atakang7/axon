@@ -1511,7 +1511,9 @@ async function formAutopilot(args) {
     log.push(screen + ": " + parts.join(", ") + " -> " + head.replace(/^Clicked \[[^\]]*\] \([^)]*\)\s*->\s*/, "").slice(0, 200));
     if (/PAGE SHOWS ERRORS/i.test(c)) { if (same >= 1) { log.push("Errors persist: fix those fields (call form_autopilot again with corrected answers)."); return out(c); } text = String(await handleBrowserTool("take_snapshot", pg)); continue; }
     text = /Interactive Elements:/.test(c) ? c : String(await handleBrowserTool("take_snapshot", pg));
-    if (AP_DONE.test(text) && !apParse(text).els.some((e) => AP_FIELD.test(e.kind))) { log.push("DONE: " + (apParse(text).screen || "confirmation shown")); return out(text.slice(0, 1500)); }
+    const gone = !apParse(text).els.some((e) => AP_FIELD.test(e.kind) || /^(radio|checkbox)$/.test(e.kind));
+    if (gone && AP_SUBMIT[2].test(btn.label) && !/PAGE SHOWS ERRORS/i.test(c)) { log.push("DONE: submitted (\"" + btn.label + "\" closed the form)"); return out(text.slice(0, 800)); }
+    if (AP_DONE.test(text) && gone) { log.push("DONE: " + (apParse(text).screen || "confirmation shown")); return out(text.slice(0, 1500)); }
   }
   log.push("Stopped after 15 screens.");
   return out(text);
