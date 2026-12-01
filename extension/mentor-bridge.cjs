@@ -1436,7 +1436,7 @@ async function formAutopilot(args) {
   const uploaded = new Set();
   const out = (tail) => log.join("\n") + (tail ? "\n\n" + tail : "");
   let text = String(await handleBrowserTool("take_snapshot", pg));
-  let lastSig = "", same = 0, refills = 0;
+  let lastSig = "", same = 0, refills = 0, retried = false;
   for (let n = 1; n <= 15; n++) {
     const { els, screen } = apParse(text);
     if (AP_DONE.test(text) && !els.some((e) => AP_FIELD.test(e.kind) || /^(radio|checkbox)$/.test(e.kind))) { log.push("DONE: " + screen); return out(text.slice(0, 1500)); }
@@ -1501,15 +1501,16 @@ async function formAutopilot(args) {
     const buttons = els.filter((e) => /^(button|link|a|input)$/.test(e.kind));
     let btn = null;
     for (const re of AP_SUBMIT) { btn = buttons.find((b) => re.test(b.label)); if (btn) break; }
+    if (!btn && !parts.length && !retried) { retried = true; await new Promise((r) => setTimeout(r, 1200)); text = String(await handleBrowserTool("take_snapshot", pg)); n--; lastSig = ""; continue; }
     if (!btn) { log.push(screen + ": " + (parts.join(", ") || "nothing to fill") + "; no Next/Submit button found."); return out(text); }
     if (!allowSubmit && AP_SUBMIT[2].test(btn.label)) { log.push(screen + ": ready to submit (not clicked)."); return out(); }
-    refills = 0;
+    refills = 0; retried = false;
     const c = String(await handleBrowserTool("click", { ...pg, uid: btn.uid }));
     const head = c.split("\n")[0];
     parts.push("clicked " + JSON.stringify(btn.label));
     log.push(screen + ": " + parts.join(", ") + " -> " + head.replace(/^Clicked \[[^\]]*\] \([^)]*\)\s*->\s*/, "").slice(0, 200));
     if (/PAGE SHOWS ERRORS/i.test(c)) { if (same >= 1) { log.push("Errors persist: fix those fields (call form_autopilot again with corrected answers)."); return out(c); } text = String(await handleBrowserTool("take_snapshot", pg)); continue; }
-    text = /\[e\d+\]/.test(c) ? c : String(await handleBrowserTool("take_snapshot", pg));
+    text = /Interactive Elements:/.test(c) ? c : String(await handleBrowserTool("take_snapshot", pg));
     if (AP_DONE.test(text) && !apParse(text).els.some((e) => AP_FIELD.test(e.kind))) { log.push("DONE: " + (apParse(text).screen || "confirmation shown")); return out(text.slice(0, 1500)); }
   }
   log.push("Stopped after 15 screens.");

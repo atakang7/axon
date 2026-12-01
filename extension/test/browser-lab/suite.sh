@@ -2,9 +2,10 @@
 # suite.sh: run a broad real-world browser suite (public practice sites + read tasks), one line of metrics per task.
 # Usage: LAB_XDG=... sh suite.sh [prefix]
 cd "$(dirname "$0")"; P=${1:-sk}
-t() { name="$P-$1"; shift; LAB_TIMEOUT=${LAB_TIMEOUT:-240} sh run.sh "$name" "$*" > /dev/null 2>&1
-  s=$(grep -o 'seconds: [0-9]*' "$name.log" | tail -1); c=$(grep -c '▐' "$name.log"); a=$(sed -n '/^--- answer:/,$p' "$name.log" | sed -n 2p | cut -c1-110)
-  echo "$name | ${s:-timeout} | calls $c | $a"; }
+t() { name="$P-$1"; shift; t0=$(date +%s); LAB_TIMEOUT=${LAB_TIMEOUT:-240} sh run.sh "$name" "$*" > /dev/null 2>&1
+  s=$(( $(date +%s) - t0 )); c=$(grep -c '▐' "$name.log")
+  a=$(awk '/calling model\.\.\./{b="";next}/turn 1 ended|session ended/{next}{b=b" "$0}END{print b}' "$name.log" | tr -s ' ' | cut -c1-140)
+  echo "$name | ${s}s | calls $c | $a"; }
 t login   "On https://the-internet.herokuapp.com/login log in with the credentials shown on that page, then log out. Report the two flash messages."
 t upload  "On https://the-internet.herokuapp.com/upload upload the file C:/Users/you/Documents/sample_resume.pdf and report the uploaded file name the page confirms."
 t iframe  "On https://the-internet.herokuapp.com/iframe replace the editor text with 'Cortex was here' and report what the editor now contains."
