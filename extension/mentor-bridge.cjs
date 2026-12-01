@@ -1081,6 +1081,7 @@ const BROWSER_TOOLS = [
       properties: {
         uid: { type: "string", description: "Element UID like 'e4' or CSS selector" },
         dblClick: { type: "boolean" },
+        dialog: { type: "string", enum: ["accept", "dismiss"], description: "How to answer a native alert/confirm/prompt this action opens (default accept). The result names the dialog." },
       },
       required: ["uid"],
     },
@@ -1167,7 +1168,7 @@ const BROWSER_TOOLS = [
     description: "Press a key or combo on the focused element: 'Enter', 'Escape', 'Tab', 'Control+Enter'. Returns what changed (dialog/alert/URL).",
     inputSchema: {
       type: "object",
-      properties: { key: { type: "string" } },
+      properties: { key: { type: "string" }, dialog: { type: "string", enum: ["accept", "dismiss"], description: "How to answer a native alert/confirm/prompt this action opens (default accept). The result names the dialog." }, },
       required: ["key"],
     },
   },
