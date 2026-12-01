@@ -1479,7 +1479,7 @@ async function formAutopilot(args) {
     }
     const parts = [];
     if (fill.length) {
-      const r = String(await handleBrowserTool("fill_form", { ...pg, elements: fill }));
+      let r; try { r = String(await handleBrowserTool("fill_form", { ...pg, elements: fill })); } catch (e) { r = "fill failed: " + (e instanceof Error ? e.message : String(e)); }
       parts.push("filled " + fill.length);
       // Filling revealed dependent fields (e.g. City after State): fill those too before moving on.
       if (/new controls:/.test(r.split("\n")[0]) && refills < 3) { refills++; log.push(screen + ": filled " + fill.length + " (more fields appeared)"); text = String(await handleBrowserTool("take_snapshot", pg)); n--; lastSig = ""; continue; }
