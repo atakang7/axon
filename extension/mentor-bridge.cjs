@@ -1309,7 +1309,7 @@ function __meter(name, args, t0, text, failed) {
   if (rep >= 2) w.push(`identical call #${rep}: same input gives the same result; change approach or stop`);
   if (now - t0 > 8000) w.push("slow page: avoid extra snapshots/screenshots here");
   if (__m.fails >= 3) w.push(`${__m.fails} failures so far: stop retrying, report what blocks you`);
-  const __B = Number(process.env.CORTEX_BROWSER_BUDGET || 120);
+  const __B = Number(process.env.CORTEX_BROWSER_BUDGET || 400);
   if (__m.n >= __B - 10) w.push(`${__B - __m.n} calls left before hard stop: finish`);
   return String(text) + `
 [clock: this call ${dt}s · task ${total}s · call ${__m.n}${w.length ? " · " + w.join(" · ") : ""}]`;
@@ -1465,12 +1465,12 @@ async function formAutopilot(args) {
         const yes = k ? /^(y|yes|true|1|agree|accept|checked)$/i.test(String(answers[k]).trim()) : AP_CONSENT.test(e.label) && !AP_NOCONSENT.test(e.label);
         if (yes) fill.push({ uid: e.uid, value: "true" });
       } else if (AP_FIELD.test(e.kind)) {
-        const dd = e.kind === "dropdown" || e.kind === "combobox";
+        const dd = e.kind === "dropdown" || e.kind === "combobox" || e.kind === "select";
         const q0 = dd ? (e.group || e.label) : (e.label || e.group);
         if (!q0 && !e.group) continue;
         const m = apBestOf(answers, e.group, e.label);
         const k = m.k, q = m.q || q0 || e.group;
-        const shown = dd ? e.label : e.value;
+        const shown = e.kind === "select" ? e.value : dd ? e.label : e.value;
         const filled = dd ? !!shown && !/^(select|choose|please|--|none selected|search)/i.test(shown) && apNorm(shown) !== apNorm(e.group) : !!shown;
         if (!k) { if (!filled && /\*|required/i.test(q)) unknown.push(q.replace(/\s*\*\s*$/, "")); continue; }
         if (filled && (dd || apNorm(shown) === apNorm(answers[k]))) continue;
@@ -1483,7 +1483,7 @@ async function formAutopilot(args) {
       parts.push("filled " + fill.length);
       // Filling revealed dependent fields (e.g. City after State): fill those too before moving on.
       if (/new controls:/.test(r.split("\n")[0]) && refills < 3) { refills++; log.push(screen + ": filled " + fill.length + " (more fields appeared)"); text = String(await handleBrowserTool("take_snapshot", pg)); n--; lastSig = ""; continue; }
-      if (/MISMATCH/.test(r)) { log.push(screen + ": " + r.split("\n")[0].slice(0, 600)); log.push("Fix the MISMATCH answers and call form_autopilot again."); return out(); }
+      if (/MISMATCH|fill failed/.test(r)) log.push(screen + ": " + r.split("\n")[0].slice(0, 300));
     }
     for (const [k, p] of Object.entries(files)) {
       const key = screen + "|" + k;
@@ -1544,7 +1544,7 @@ function startStdioServer(mode) {
         const __t0 = Date.now();
         if (mode === "browser") { const __k = p.name + JSON.stringify(p.arguments || {}); const __busy = Date.now() - __m.last < 600000;
           let __no = "";
-          if (__busy && __m.n >= Number(process.env.CORTEX_BROWSER_BUDGET || 120) && !/close_page|list_pages/.test(p.name)) __no = "BUDGET SPENT (" + (process.env.CORTEX_BROWSER_BUDGET || 120) + " browser calls). No more browser actions. Write your final answer now from the action reports you already have; mark anything unconfirmed as unconfirmed.";
+          if (__busy && __m.n >= Number(process.env.CORTEX_BROWSER_BUDGET || 400) && !/close_page|list_pages/.test(p.name)) __no = "BUDGET SPENT (" + (process.env.CORTEX_BROWSER_BUDGET || 400) + " browser calls). No more browser actions. Write your final answer now from the action reports you already have; mark anything unconfirmed as unconfirmed.";
           else if (__busy && __m.seen.get(__k) && !/close_page|list_pages|take_snapshot|click|press_key/.test(p.name)) __no = "Refused: identical to an earlier call, same input gives the same result. Use what you got, or finish.";
           if (__no) { __m.last = Date.now(); write({ jsonrpc: "2.0", id: req.id, result: { isError: true, content: [{ type: "text", text: __no }] } }); return; } }
         let text = mode === "browser"
