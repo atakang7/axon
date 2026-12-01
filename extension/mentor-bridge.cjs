@@ -1112,6 +1112,7 @@ const BROWSER_TOOLS = [
     description: "Attach a local file (resume, image, doc) to a file input. uid = the file input, or its button/label text (e.g. \"Upload resume\"), or omit to use the only/first file input in the open dialog or page. Works on hidden inputs; no OS file picker opens.",
     inputSchema: { type: "object", properties: { uid: { type: "string" }, path: { type: "string", description: "Absolute local path" }, pageId: { type: "number" } }, required: ["path"] },
   },
+  {"name":"form_autopilot","description":"Fastest way through any form or multi-step application. Give ALL answers up front; it runs every screen itself (matches questions by label, fills text/dropdowns/choices, uploads files, checks consent boxes, clicks Next/Continue/Submit) until the confirmation. It returns early only for questions it has no answer for, page errors, or a stuck screen: then call it again with just the missing answers (filled fields are kept). Draft the answers from the user facts BEFORE the page loads. Keys are short question phrases (\"first name\", \"last name\", \"email\", \"phone\", \"country\", \"city\", \"current job title\", \"years of experience\", \"highest degree\", \"authorized to work\", \"sponsorship\", \"notice period\", \"salary\", \"how did you hear\", \"linkedin\", \"gender\"...); values are the answer or option text.","inputSchema":{"type":"object","properties":{"answers":{"type":"object","description":"{question phrase: answer}. Use specific phrases (\"first name\", not \"name\")."},"files":{"type":"object","description":"{file field phrase: absolute path}, e.g. {\"resume\": \"C:/.../cv.pdf\"}"},"submit":{"type":"boolean","description":"Allow the final Submit/Apply click (default true; the user authorized it)."},"pageId":{"type":"number"}},"required":["answers"]}},
   {
     name: "batch",
     description: "Run several browser actions in ONE call, in order, stopping at the first error (e.g. fill_form all fields + upload_file + click \"Next\"). Plan the whole step first, then send it as one batch. Returns each action's short result and the final screen in full.",
@@ -1343,6 +1344,8 @@ async function handleBrowserTool(name, args = {}) {
     return out.join("\n");
   }
 
+  if (name === "form_autopilot") return formAutopilot(args);
+
   if (name === "upload_file") {
     let p = String(args.path || "");
     if (/^\/[a-z]\//i.test(p) && process.platform === "win32") p = p[1] + ":" + p.slice(2);
@@ -1372,6 +1375,120 @@ async function handleBrowserTool(name, args = {}) {
 
   const res = await callExtension(name, groupParams, 30000);
   return res?.text || JSON.stringify(res);
+}
+
+// ---- form_autopilot: one model decision, the bridge drives every screen ----
+const AP_STOP = new Set("a an the of to in for your you are is do does will what how did we us our please enter select choose this that at on with or and be any if have has who which".split(" "));
+const apNorm = (x) => String(x || "").toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[’']/g, "").replace(/[^a-z0-9+]+/g, " ").trim();
+const apTok = (x) => apNorm(x).split(" ").filter((t) => t && !AP_STOP.has(t));
+const apTm = (a, b) => a === b || (a.length >= 4 && b.length >= 4 && (a.startsWith(b.slice(0, 5)) || b.startsWith(a.slice(0, 5))));
+function apScore(key, q) {
+  const kt = apTok(key), qt = apTok(q);
+  if (!kt.length || !qt.length) return 0;
+  const hits = kt.filter((k) => qt.some((t) => apTm(k, t))).length;
+  const cov = qt.filter((t) => kt.some((k) => apTm(k, t))).length / qt.length;
+  return hits / kt.length + 0.2 * cov;
+}
+function apBest(answers, q) {
+  let best = null, bs = 0;
+  for (const k of Object.keys(answers)) { const sc = apScore(k, q); if (sc > bs) { bs = sc; best = k; } }
+  return bs >= 0.75 ? best : null;
+}
+function apParse(text) {
+  const els = [];
+  const re = /^\s*\[(e\d+)\]\s+(\S+)(?:\s+\((checked)\))?(?:\s+"((?:[^"\\]|\\.)*)")?(?:\s+value="((?:[^"\\]|\\.)*)")?(?:\s+in\s+"((?:[^"\\]|\\.)*)")?/gm;
+  for (const m of String(text).matchAll(re))
+    els.push({ uid: m[1], kind: m[2].toLowerCase(), checked: !!m[3], label: m[4] || "", value: m[5] || "", group: m[6] || "" });
+  const screen = (String(text).match(/Visible Content[^\n]*\n+([^\n]+)/) || [])[1] || "";
+  return { els, screen: screen.trim().slice(0, 80) };
+}
+const AP_SUBMIT = [/^(next|continue|save (and|&) continue|next step|proceed)\b/i, /^(review|review application)\b/i, /^(submit|submit application|apply|apply now|send|send application|finish|complete)\b/i];
+const AP_CONSENT = /\b(agree|confirm|accept|acknowledge|certify|consent|attest|accurate|true and correct|read and understood)\b/i;
+const AP_NOCONSENT = /\b(marketing|newsletter|promot|sms|text messages?|offers|updates by)\b/i;
+const AP_DONE = /\b(thank you|thanks for applying|application (was )?(submitted|received|sent|complete)|successfully (submitted|applied)|we have received|you('ve| have) applied)\b/i;
+const AP_FIELD = /^(input|textarea|select|dropdown|combobox|textbox|searchbox)$/;
+
+async function formAutopilot(args) {
+  const answers = { ...(args.answers || {}) };
+  const files = { ...(args.files || {}) };
+  const allowSubmit = args.submit !== false;
+  const pg = args.pageId != null ? { pageId: args.pageId } : {};
+  const log = [];
+  const uploaded = new Set();
+  const out = (tail) => log.join("\n") + (tail ? "\n\n" + tail : "");
+  let text = String(await handleBrowserTool("take_snapshot", pg));
+  let lastSig = "", same = 0;
+  for (let n = 1; n <= 15; n++) {
+    const { els, screen } = apParse(text);
+    if (AP_DONE.test(text) && !els.some((e) => AP_FIELD.test(e.kind) || /^(radio|checkbox)$/.test(e.kind))) { log.push("DONE: " + screen); return out(text.slice(0, 1500)); }
+    const sig = screen + "|" + els.map((e) => e.kind + e.label + e.group).join(",");
+    same = sig === lastSig ? same + 1 : 0; lastSig = sig;
+    if (same >= 2) { log.push("STUCK on the same screen; act on it yourself."); return out(text); }
+    const fill = [], unknown = [], doneQ = new Set();
+    for (const e of els) {
+      if (/^(radio|checkbox)$/.test(e.kind) && e.group) {
+        if (doneQ.has(e.group)) continue; doneQ.add(e.group);
+        const opts = els.filter((o) => o.group === e.group && o.kind === e.kind);
+        if (opts.some((o) => o.checked)) continue;
+        const k = apBest(answers, e.group);
+        const list = " [" + opts.map((o) => o.label).join(" | ") + "]";
+        if (!k) { unknown.push(e.group + list); continue; }
+        const want = String(answers[k]).split(/\s*[,;]\s*/).map(apNorm).filter(Boolean);
+        const exact = opts.filter((o) => want.includes(apNorm(o.label)));
+        const loose = opts.filter((o) => want.some((w) => apNorm(o.label).startsWith(w) || w.startsWith(apNorm(o.label))));
+        const pick = exact.length ? exact : loose;
+        const chosen = e.kind === "radio" ? pick.slice(0, 1) : pick;
+        if (!chosen.length) { unknown.push(e.group + list + " (answer " + JSON.stringify(answers[k]) + " matches no option)"); continue; }
+        for (const o of chosen) fill.push({ uid: o.uid, value: "true" });
+      } else if (e.kind === "checkbox") {
+        if (e.checked) continue;
+        const k = apBest(answers, e.label);
+        const yes = k ? /^(y|yes|true|1|agree|accept|checked)$/i.test(String(answers[k]).trim()) : AP_CONSENT.test(e.label) && !AP_NOCONSENT.test(e.label);
+        if (yes) fill.push({ uid: e.uid, value: "true" });
+      } else if (AP_FIELD.test(e.kind)) {
+        const dd = e.kind === "dropdown" || e.kind === "combobox";
+        const q = dd ? (e.group || e.label) : (e.label || e.group);
+        if (!q) continue;
+        const k = apBest(answers, q);
+        const shown = dd ? e.label : e.value;
+        const filled = dd ? !!shown && !/^(select|choose|please|--|none selected|search)/i.test(shown) && apNorm(shown) !== apNorm(e.group) : !!shown;
+        if (!k) { if (!filled && /\*|required/i.test(q)) unknown.push(q.replace(/\s*\*\s*$/, "")); continue; }
+        if (filled && (dd || apNorm(shown) === apNorm(answers[k]))) continue;
+        fill.push({ uid: e.uid, value: String(answers[k]) });
+      }
+    }
+    const parts = [];
+    if (fill.length) {
+      const r = String(await handleBrowserTool("fill_form", { ...pg, elements: fill }));
+      parts.push("filled " + fill.length);
+      if (/MISMATCH/.test(r)) { log.push(screen + ": " + r.split("\n")[0].slice(0, 600)); log.push("Fix the MISMATCH answers and call form_autopilot again."); return out(); }
+    }
+    for (const [k, p] of Object.entries(files)) {
+      const key = screen + "|" + k;
+      if (uploaded.has(key)) continue;
+      try { await handleBrowserTool("upload_file", { ...pg, uid: k, path: p }); uploaded.add(key); parts.push("uploaded " + k); continue; } catch { /* try generic */ }
+      if (Object.keys(files).length === 1) { try { await handleBrowserTool("upload_file", { ...pg, path: p }); uploaded.add(key); parts.push("uploaded " + k); } catch { /* no file input here */ } }
+    }
+    if (unknown.length) {
+      log.push(screen + ": " + (parts.join(", ") || "nothing filled"));
+      log.push("NEED ANSWERS for: " + unknown.map((u) => JSON.stringify(u)).join("; ") + ". Call form_autopilot again with only these answers.");
+      return out();
+    }
+    const buttons = els.filter((e) => /^(button|link|a|input)$/.test(e.kind));
+    let btn = null;
+    for (const re of AP_SUBMIT) { btn = buttons.find((b) => re.test(b.label)); if (btn) break; }
+    if (!btn) { log.push(screen + ": " + (parts.join(", ") || "nothing to fill") + "; no Next/Submit button found."); return out(text); }
+    if (!allowSubmit && AP_SUBMIT[2].test(btn.label)) { log.push(screen + ": ready to submit (not clicked)."); return out(); }
+    const c = String(await handleBrowserTool("click", { ...pg, uid: btn.uid }));
+    const head = c.split("\n")[0];
+    parts.push("clicked " + JSON.stringify(btn.label));
+    log.push(screen + ": " + parts.join(", ") + " -> " + head.replace(/^Clicked \[[^\]]*\] \([^)]*\)\s*->\s*/, "").slice(0, 200));
+    if (/PAGE SHOWS ERRORS/i.test(c)) { if (same >= 1) { log.push("Errors persist: fix those fields (call form_autopilot again with corrected answers)."); return out(c); } text = String(await handleBrowserTool("take_snapshot", pg)); continue; }
+    text = /\[e\d+\]/.test(c) ? c : String(await handleBrowserTool("take_snapshot", pg));
+    if (AP_DONE.test(text) && !apParse(text).els.some((e) => AP_FIELD.test(e.kind))) { log.push("DONE: " + (apParse(text).screen || "confirmation shown")); return out(text.slice(0, 1500)); }
+  }
+  log.push("Stopped after 15 screens.");
+  return out(text);
 }
 
 function startStdioServer(mode) {
