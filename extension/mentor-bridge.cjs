@@ -1108,8 +1108,31 @@ const BROWSER_TOOLS = [
     },
   },
   {
+    name: "upload_file",
+    description: "Attach a local file (resume, image, doc) to a file input. uid = the file input, or its button/label text (e.g. \"Upload resume\"), or omit to use the only/first file input in the open dialog or page. Works on hidden inputs; no OS file picker opens.",
+    inputSchema: { type: "object", properties: { uid: { type: "string" }, path: { type: "string", description: "Absolute local path" }, pageId: { type: "number" } }, required: ["path"] },
+  },
+  {
+    name: "batch",
+    description: "Run several browser actions in ONE call, in order, stopping at the first error (e.g. fill_form all fields + upload_file + click \"Next\"). Plan the whole step first, then send it as one batch. Returns each action's short result and the final screen in full.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        actions: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: { tool: { type: "string", description: "Any browser tool name, e.g. fill_form, click, upload_file, press_key, navigate_page" }, args: { type: "object" } },
+            required: ["tool"],
+          },
+        },
+      },
+      required: ["actions"],
+    },
+  },
+  {
     name: "fill_form",
-    description: "Fill several fields in ONE call (preferred for any form); uid may be the field label, selects take option text. Returns each field's actual value; MISMATCH means it was rejected.",
+    description: "Fill a whole form screen in ONE call: text fields, native selects, custom dropdowns/comboboxes (the \"Select One\" buttons; value = option text, it opens, searches, picks and verifies), multiselect/autocomplete, radio/checkbox questions (uid=question text, value=option text). uid may be the field label or snapshot uid. Never click dropdown options yourself. Returns each field's actual value; MISMATCH means it was rejected.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1285,7 +1308,8 @@ function __meter(name, args, t0, text, failed) {
   if (rep >= 2) w.push(`identical call #${rep}: same input gives the same result; change approach or stop`);
   if (now - t0 > 8000) w.push("slow page: avoid extra snapshots/screenshots here");
   if (__m.fails >= 3) w.push(`${__m.fails} failures so far: stop retrying, report what blocks you`);
-  if (__m.n >= 12) w.push(`${20 - __m.n} calls left before hard stop: finish`);
+  const __B = Number(process.env.CORTEX_BROWSER_BUDGET || 120);
+  if (__m.n >= __B - 10) w.push(`${__B - __m.n} calls left before hard stop: finish`);
   return String(text) + `
 [clock: this call ${dt}s · task ${total}s · call ${__m.n}${w.length ? " · " + w.join(" · ") : ""}]`;
 }
@@ -1300,6 +1324,35 @@ async function handleBrowserTool(name, args = {}) {
     groupColor: "orange",
     ...args,
   };
+
+  if (name === "batch") {
+    const acts = Array.isArray(args.actions) ? args.actions : [];
+    if (!acts.length) throw new Error("batch: actions is empty");
+    const out = [];
+    for (let i = 0; i < acts.length; i++) {
+      const a = acts[i] || {};
+      const tool = String(a.tool || a.name || "");
+      if (!tool || tool === "batch") { out.push(`${i + 1}. ${tool || "?"}: skipped (invalid tool)`); continue; }
+      let r;
+      const { tool: _t, name: _n, args: _a, arguments: _g, ...flat } = a;
+      try { r = String(await handleBrowserTool(tool, a.args || a.arguments || flat)); }
+      catch (e) { out.push(`${i + 1}. ${tool}: FAILED: ${e instanceof Error ? e.message : String(e)}`); if (i < acts.length - 1) out.push(`(stopped; ${acts.length - i - 1} action(s) not run)`); break; }
+      const last = i === acts.length - 1;
+      out.push(`${i + 1}. ${tool}: ${last ? r : r.split("\n")[0].slice(0, 400)}`);
+    }
+    return out.join("\n");
+  }
+
+  if (name === "upload_file") {
+    let p = String(args.path || "");
+    if (/^\/[a-z]\//i.test(p) && process.platform === "win32") p = p[1] + ":" + p.slice(2);
+    const buf = fs.readFileSync(path.resolve(p));
+    if (buf.length > 15 * 1024 * 1024) throw new Error("File too large (>15MB)");
+    const ext = path.extname(p).toLowerCase();
+    const mime = { ".pdf": "application/pdf", ".doc": "application/msword", ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".txt": "text/plain" }[ext] || "application/octet-stream";
+    const res = await callExtension("upload_file", { ...groupParams, path: undefined, fileName: path.basename(p), mime, b64: buf.toString("base64") }, 30000);
+    return String(res?.text || res || "uploaded");
+  }
 
   if (name === "take_screenshot") {
     const res = await callExtension("take_screenshot", groupParams, 20000);
@@ -1351,7 +1404,7 @@ function startStdioServer(mode) {
         const __t0 = Date.now();
         if (mode === "browser") { const __k = p.name + JSON.stringify(p.arguments || {}); const __busy = Date.now() - __m.last < 600000;
           let __no = "";
-          if (__busy && __m.n >= 20 && !/close_page|list_pages/.test(p.name)) __no = "BUDGET SPENT (20 browser calls). No more browser actions. Write your final answer now from the action reports you already have; mark anything unconfirmed as unconfirmed.";
+          if (__busy && __m.n >= Number(process.env.CORTEX_BROWSER_BUDGET || 120) && !/close_page|list_pages/.test(p.name)) __no = "BUDGET SPENT (" + (process.env.CORTEX_BROWSER_BUDGET || 120) + " browser calls). No more browser actions. Write your final answer now from the action reports you already have; mark anything unconfirmed as unconfirmed.";
           else if (__busy && __m.seen.get(__k) && !/close_page|list_pages|take_snapshot|click|press_key/.test(p.name)) __no = "Refused: identical to an earlier call, same input gives the same result. Use what you got, or finish.";
           if (__no) { __m.last = Date.now(); write({ jsonrpc: "2.0", id: req.id, result: { isError: true, content: [{ type: "text", text: __no }] } }); return; } }
         let text = mode === "browser"
