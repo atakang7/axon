@@ -1496,6 +1496,8 @@ async function formAutopilot(args) {
       log.push("NEED ANSWERS for: " + unknown.map((u) => JSON.stringify(u)).join("; ") + ". Call form_autopilot again with only these answers.");
       return out();
     }
+    const formy = els.some((e) => AP_FIELD.test(e.kind) || /^(radio|checkbox)$/.test(e.kind)) || /type=file|Select file|Upload/i.test(text);
+    if (n === 1 && !formy) { log.push("No form is open on this page (no fields). Open the form first (e.g. click its Apply/Start button), then call form_autopilot."); return out(); }
     const buttons = els.filter((e) => /^(button|link|a|input)$/.test(e.kind));
     let btn = null;
     for (const re of AP_SUBMIT) { btn = buttons.find((b) => re.test(b.label)); if (btn) break; }
