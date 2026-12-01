@@ -1206,6 +1206,8 @@ const BROWSER_TOOLS = [
     inputSchema: { type: "object", properties: {} },
   },
 ];
+// batch actions name a real tool: a free-form name invites invented ones.
+{ const b = BROWSER_TOOLS.find((t) => t.name === "batch"); const it = b && b.inputSchema.properties.actions.items; if (it) { it.properties.tool.enum = BROWSER_TOOLS.map((t) => t.name).filter((n) => n !== "batch"); it.required = ["tool", "args"]; } }
 
 async function withCouncilLock(fn, skipLock = false) {
   if (skipLock) return await fn();
