@@ -25,6 +25,10 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 	a.exploreFailed.Store(false)
 	a.repeats.reset()
 
+	if err := a.reviewerReady(ctx); err != nil {
+		return StepResult{}, err
+	}
+
 	a.session.Turn++
 	a.emit(ctx, Event{Kind: KindTurnStart})
 	if a.session.Turn == 1 && a.session.Title == "" {
@@ -171,6 +175,11 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 				a.emit(ctx, Event{Kind: KindToolResult, Tool: &ToolEvent{
 					ID: tc.ID, Name: tc.Function.Name, Result: result.Content, BlockID: blockID,
 				}})
+				if a.settings.Review.Required && isCouncilTool(tc.Function.Name) && councilUnanswered(result) {
+					cancel()
+					a.emit(ctx, Event{Kind: KindTurnEnd})
+					return StepResult{Assistant: assistantText, ToolCalls: calls, Turn: a.session.Turn}, errReviewerDown("council answered nothing")
+				}
 			}
 		}
 

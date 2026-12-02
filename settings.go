@@ -59,6 +59,20 @@ type Settings struct {
 
 	// Goals tunes how the conversation's contract is enforced. See GOALS.md.
 	Goals GoalSettings `yaml:"goals"`
+
+	// Review makes the council reviewer a precondition. See review_gate.go.
+	Review ReviewSettings `yaml:"review"`
+}
+
+// ReviewSettings controls whether work may go on without a reviewer.
+type ReviewSettings struct {
+	// Required stops a turn when no reviewer can be reached: no council
+	// tool, a failed Probe at turn start, or a council call nobody answered.
+	// Work without a reviewer is work nobody judged.
+	Required bool `yaml:"required"`
+	// Probe names a cheap tool called with {} at turn start to prove the
+	// reviewer is reachable (for the mentor bridge: list_pages).
+	Probe string `yaml:"probe"`
 }
 
 // GoalSettings controls the goal contract. Status and the goal block are
