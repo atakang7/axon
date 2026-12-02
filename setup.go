@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -49,7 +50,22 @@ func New(cfg Config) (*Agent, error) {
 		cfg.Tools = append(cfg.Tools, mcpTools...)
 	}
 
+	// The memory track: injected before the first request, searchable after.
+	var memory *MemoryStore
+	if !settings.Memory.Disable {
+		path := settings.Memory.Path
+		if path == "" {
+			path = DefaultMemoryPath()
+		}
+		if m, err := OpenMemory(path, NewEmbedder(settings)); err == nil && m.Len() > 0 {
+			memory = m
+			cfg.Tools = append(cfg.Tools, MemorySearchTool(m, filepath.Base(sess.Cwd)))
+		}
+	}
+
 	a := &Agent{
+		memory:          memory,
+		memoryProject:   filepath.Base(sess.Cwd),
 		model:           cfg.Model,
 		session:         sess,
 		shells:          shells,

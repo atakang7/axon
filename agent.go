@@ -16,7 +16,9 @@ import (
 )
 
 type Agent struct {
-	model Model
+	memory        *MemoryStore // long-term memory track; nil when off or empty
+	memoryProject string
+	model         Model
 	// repeats refuses a call that keeps returning the same result; see repeat.go.
 	repeats repeatGuard
 	// resultNote is appended to every tool result (Config.ResultNote).
