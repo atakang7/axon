@@ -1539,19 +1539,7 @@ async function handleBrowserTool(name, args = {}) {
     let res;
     try { res = await callExtension("take_screenshot", groupParams, 20000); } catch (e) { res = { error: e.message }; }
     if (!String(res?.dataUrl || "").includes(",")) {
-      // Background tabs cannot be captured by the extension: shoot the same URL
-      // in headless Chrome at desktop size instead (fresh load, no page state).
-      const loc = await callExtension("evaluate_script", { ...groupParams, function: "() => location.href" }, 10000).catch(() => null);
-      const url = String(loc?.text || loc?.result || loc || "").match(/https?:\/\/\S+/)?.[0];
-      const shot = path.join(__dirname, "..", "shot.cjs");
-      if (!url || !fs.existsSync(shot)) throw new Error(`Failed to capture tab: ${res?.error || "no image"}`);
-      const outDir = path.join(os.tmpdir(), "cortex-screenshots", String(Date.now()));
-      const out = cp.execFileSync(process.execPath, [shot, url, outDir, "800", "desktop:1280x800"], { timeout: 20000 }).toString();
-      const file = JSON.parse(out).results?.[0]?.file;
-      if (!file) throw new Error(`Failed to capture tab: ${out.slice(0, 200)}`);
-      const targetPath = args.filePath ? path.resolve(String(args.filePath)) : file;
-      if (targetPath !== file) { fs.mkdirSync(path.dirname(targetPath), { recursive: true }); fs.copyFileSync(file, targetPath); }
-      return `Captured screenshot of ${url} (headless reload; the tab is in the background)\n[screenshot saved to ${targetPath}]`;
+      throw new Error(`Failed to capture tab: ${res?.error || "no image"}`);
     }
     const dataUrl = String(res?.dataUrl || "");
     const comma = dataUrl.indexOf(",");
