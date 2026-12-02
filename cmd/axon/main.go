@@ -53,6 +53,7 @@ func run() error {
 		acpMode      = flag.Bool("acp", false, "run as an ACP v1 agent over stdio")
 		contextLimit = flag.Int("context-limit", -1, "input-token ceiling for one request; 0 means no limit (-1 leaves it to the config)")
 		showVersion  = flag.Bool("version", false, "print the version and exit")
+		agentMode    = flag.String("mode", "", "how the agent works: default, or agile (short structured thinking, fast actions); also CORTEX_MODE or \"mode\" in models.json")
 	)
 	flag.Parse()
 
@@ -103,6 +104,9 @@ func run() error {
 	if cfg.ContextLimit != nil && *contextLimit < 0 {
 		limit := *cfg.ContextLimit
 		settings.Model.ContextLimit = &limit
+	}
+	if err := applyMode(&cfg, &settings, resolveMode(*agentMode)); err != nil {
+		return err
 	}
 
 	// A model picked in the editor overrides the config's, and the provider the
