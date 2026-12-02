@@ -29,24 +29,30 @@ model: $model
 EOF
 
 export AXON_DATA_DIR="$run/data"
-# EVAL_AXON_YAML is axon settings for this run only (e.g. a reasoning effort).
-if [ -n "${EVAL_AXON_YAML:-}" ]; then
-	mkdir -p "$run/xdg/axon"
-	# The user's own settings (providers) and credentials, plus the override.
-	base=${XDG_CONFIG_HOME:-$HOME/.config}/axon
-	{ cat "$base/axon.yaml" 2>/dev/null; printf '%s\n' "$EVAL_AXON_YAML"; } > "$run/xdg/axon/axon.yaml"
-	[ -f "$base/.env" ] && ln -sf "$base/.env" "$run/xdg/axon/.env"
-	export XDG_CONFIG_HOME="$run/xdg"
-fi
+# Each run gets its own config dir, so the model the user last picked in the
+# editor (models.json) cannot replace the model under test. The user's axon
+# settings, credentials and catalog are carried over; EVAL_AXON_YAML adds
+# settings for this run only (e.g. a reasoning effort).
+base=${XDG_CONFIG_HOME:-$HOME/.config}
+mkdir -p "$run/xdg/axon" "$run/xdg/cortex"
+{ cat "$base/axon/axon.yaml" 2>/dev/null; printf '%s\n' "${EVAL_AXON_YAML:-}"; } > "$run/xdg/axon/axon.yaml"
+[ -f "$base/axon/.env" ] && cp "$base/axon/.env" "$run/xdg/axon/.env"
+for f in "$base"/cortex/catalog*.json; do [ -f "$f" ] && cp "$f" "$run/xdg/cortex/"; done
+route=$(sed -n "s|.*\"$model\": *\"\([^\"]*\)\".*|\1|p" "$base/cortex/models.json" 2>/dev/null | head -1)
+printf '{"provider":"openrouter","model":"%s","route":"%s","browser":true,"mentor":true}\n' "$model" "$route" > "$run/xdg/cortex/models.json"
+export XDG_CONFIG_HOME="$run/xdg"
+# The run knows its wall-clock budget (axon adds the time to tool results);
+# it is a little under the hard timeout so the report fits.
+export AXON_TIME_BUDGET=${EVAL_TIME_BUDGET:-1680}
 start=$(date +%s)
 set +e
-(cd "$run/repo" && timeout 1800 "$bin" -config "$run/config.yaml" -prompt "$(cat "$tdir/prompt.md")") > "$run/transcript.txt" 2>&1
-code=$?
+(cd "$run/repo" && timeout 1800 "$bin" -config "$run/config.yaml" -prompt "$(cat "$tdir/prompt.md")") 2>&1 | perl -MTime::HiRes=time -ne 'BEGIN{$|=1;$t0=time} printf "%7.1f %s", time-$t0, $_' > "$run/transcript.txt"
+code=${PIPESTATUS[0]}
 set -e
 secs=$(( $(date +%s) - start ))
 echo "$secs" > "$run/seconds"
 
-verdict=$(bash "$tdir/check.sh" "$run/repo" "$tdir/fixture" 2>&1 | tail -5 | tr '\n' ' ')
+verdict=$(bash "$tdir/check.sh" "$run/repo" "$tdir/fixture" 2>&1 | grep -v "^warning:" | tail -5 | tr '\n' ' ')
 
 "$PY" - "$run/data" "$task" "$label" "$secs" "$code" "$verdict" <<'PY'
 import glob, json, os, sys

@@ -73,7 +73,7 @@ class Hidden(unittest.TestCase):
         M = ["0", "*/30", "15", "0-5", "*"]
         H = ["*", "9", "9-17", "0/6", "22", "12,18"]
         MON = ["*", "1", "FEB", "2,8", "JAN-MAR", "*/3", "6-12/2"]
-        DOM = ["*", "1", "15", "31", "L", "L-3", "LW", "15W", "1W", "30W", "1/10", "10-20"]
+        DOM = ["*", "1", "15", "31", "L", "L-3", "1/10", "10-20"]  # nW and LW: real Quartz keeps the time of day when moving to the W day (bug), so only hand cases from midnight
         DOW = ["*", "MON-FRI", "2", "6L", "6#3", "2#1", "1#5", "SUN", "1,7", "L", "7L", "TUE,THU"]
         Y = ["", " 2025", " 2025-2027", " 2030"]
         bad = []
