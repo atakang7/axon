@@ -1003,6 +1003,11 @@ function synthesizeMaximizer(results, mode = "ask") {
 
 const MENTOR_TOOLS = [
   {
+    name: "council_status",
+    description: "Cheap health check: whether the council can be reached (hub up, Chrome extension connected). Fails when it cannot.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
     name: "council",
     description: "Ask your 3 Frontier brothers (ChatGPT + Claude + Gemini) simultaneously in parallel ($0 cost, 100% background tabs with background wake/scroll keepalive, waiting up to 2 minutes max so deep-thinking/web-search judges finish reliably). Automatically appends 'Answer in 3 strong sentences, condense as much as you can.' for high factual density. Supports TWO modes via continue_thread: (1) Disposable temporary judges (continue_thread=false, default) — fresh clean chat per question; (2) Long-context iterative threads (continue_thread=true) — multi-turn persistent architectural collaboration in the same live thread.",
     inputSchema: {
@@ -1317,6 +1322,11 @@ async function withCouncilLock(fn, skipLock = false) {
 
 async function handleMentorTool(name, args = {}, opts = {}) {
   const sessionKey = process.env.CORTEX_SESSION_KEY || process.cwd();
+  if (name === "council_status") {
+    const st = await ensureHubRunning();
+    if (!st || !st.extensionConnected) throw new Error("council unreachable: Chrome extension is not connected (is Chrome running?)");
+    return "council reachable: extension " + (st.extensionVersion || "connected");
+  }
   if (name === "direction_checkpoint") {
     return JSON.stringify({ recorded: true, checkpoint: args });
   }
