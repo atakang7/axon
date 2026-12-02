@@ -34,6 +34,7 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 	if a.session.Turn == 1 && a.session.Title == "" {
 		a.session.Title = a.deriveTitleWithModel(ctx, userInput)
 	}
+	userInput = a.injectMemory(ctx, userInput)
 	a.session.Append(Msg{Role: "user", Content: userInput, Images: images})
 	if err := a.session.Save(); err != nil {
 		return StepResult{}, fmt.Errorf("agent: save session: %w", err)

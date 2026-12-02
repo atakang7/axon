@@ -62,6 +62,15 @@ type Settings struct {
 
 	// Review makes the council reviewer a precondition. See review_gate.go.
 	Review ReviewSettings `yaml:"review"`
+
+	// Memory is the long-term memory track. See memory_track.go.
+	Memory MemorySettings `yaml:"memory"`
+}
+
+// MemorySettings places or turns off the memory track.
+type MemorySettings struct {
+	Disable bool   `yaml:"disable"`
+	Path    string `yaml:"path"` // default %LOCALAPPDATA%/axon/memory.jsonl
 }
 
 // ReviewSettings controls whether work may go on without a reviewer.
