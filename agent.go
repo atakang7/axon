@@ -16,9 +16,13 @@ import (
 )
 
 type Agent struct {
-	model   Model
-	tools   []Tool
-	session *Session
+	model Model
+	// repeats refuses a call that keeps returning the same result; see repeat.go.
+	repeats repeatGuard
+	// resultNote is appended to every tool result (Config.ResultNote).
+	resultNote string
+	tools      []Tool
+	session    *Session
 
 	// prunerModel decides checkpoints; nil means the main model does, which
 	// is the default and the cheapest: its prefix is already cached.
@@ -421,13 +425,18 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 		if msg := a.browserShellBlock(tc.Function.Name, input); msg != "" {
 			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: msg, ToolFailed: true}, nil
 		}
+		if msg := a.repeats.blocked(tc.Function.Name, tc.Function.Arguments); msg != "" {
+			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: msg + a.resultNote, ToolFailed: true}, nil
+		}
 		a.noteBrowserURL(tc.Function.Name, input)
 		out, err := t.Fn(withToolCall(ctx, tc.ID), input)
 		if err != nil {
-			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: err.Error() + timeNote(), ToolFailed: true}, err
+			a.repeats.record(tc.Function.Name, tc.Function.Arguments, "error: "+err.Error())
+			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: err.Error() + timeNote() + a.resultNote, ToolFailed: true}, err
 		}
+		a.repeats.record(tc.Function.Name, tc.Function.Arguments, out)
 
-		return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: out + timeNote()}, nil
+		return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: out + timeNote() + a.resultNote}, nil
 	}
 
 	return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: "tool not found", ToolFailed: true}, nil
