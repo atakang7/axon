@@ -40,3 +40,19 @@ func TestContractGateBlocksWorkUntilBrotherAgrees(t *testing.T) {
 		t.Fatal("a changed contract kept the old agreement")
 	}
 }
+
+func TestCouncilCallAlwaysCarriesContract(t *testing.T) {
+	a := &Agent{session: &Session{Cwd: "/w"}}
+	a.settings.Review.Contract = "CONTRACT.md"
+	out := string(a.attachContract("mentor__council", json.RawMessage(`{"prompt":"x","artifacts":["a.png"]}`)))
+	if !strings.Contains(out, "CONTRACT.md") || !strings.Contains(out, "a.png") {
+		t.Fatalf("contract not attached: %s", out)
+	}
+	same := `{"artifacts":["CONTRACT.md"]}`
+	if string(a.attachContract("mentor__council", json.RawMessage(same))) != same {
+		t.Fatal("contract attached twice")
+	}
+	if string(a.attachContract("write", json.RawMessage(same))) != same {
+		t.Fatal("non-council call changed")
+	}
+}
