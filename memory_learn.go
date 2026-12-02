@@ -138,7 +138,7 @@ func (s *Session) lastVerdict() (int, string) {
 		case passWord.MatchString(m.Content):
 			return 1, m.Content
 		}
-		return 0, m.Content
+		// no verdict (a refusal, an error): look at the council call before it
 	}
 	return 0, ""
 }
