@@ -107,6 +107,12 @@
           "minimum": -1,
           "description": "Estimated input-token ceiling for one request, passed as -context-limit. 0 means no limit at all. -1 (the default) leaves it to cortex.yaml, and otherwise to axon's model.context_limit."
         },
+        "cortex.mode": {
+          "type": "string",
+          "enum": ["default", "agile"],
+          "default": "default",
+          "description": "How the agent works, passed as -mode. agile: short structured thinking and fast actions. Toggle with /agile."
+        },
         "cortex.axonDataDir": {
           "type": "string",
           "default": "",

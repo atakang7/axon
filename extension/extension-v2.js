@@ -685,6 +685,7 @@ class CortexController {
       if (command === "/trace") return await this.openTrace();
       if (command === "/config") return await this.openConfig();
       if (command === "/tui") return this.openTerminal();
+      if (command === "/agile") return await this.toggleAgile();
       if (command === "/quit" || command === "/q" || command === "/exit") return this.stopRuntime();
       if (command === "/help" || command === "/h" || command === "/?") return this.post({ type: "showControls", section: "help" });
       this.localNotice(`Unknown command ${command}`);
@@ -768,6 +769,17 @@ class CortexController {
       this.meta.status = this.busy ? "Working" : "Ready";
       this.hydrate();
     }
+  }
+
+  // toggleAgile flips cortex.mode between default and agile. The mode is read
+  // when cortex starts, so the runtime restarts on the same session.
+  async toggleAgile() {
+    this.requireIdle();
+    const config = vscode.workspace.getConfiguration("cortex");
+    const next = config.get("mode", "default") === "agile" ? "default" : "agile";
+    await config.update("mode", next, vscode.ConfigurationTarget.Global);
+    await this.startRuntime(this.sessionPath);
+    this.localNotice(next === "agile" ? "Agile mode on: short structured thinking, fast actions." : "Agile mode off.");
   }
 
   async changeCwd(cwd) {
@@ -1385,6 +1397,8 @@ function configArgs(config) {
   // no ceiling at all and must be passed through.
   const limit = Number(config.get("contextLimit", -1));
   if (Number.isFinite(limit) && limit >= 0) args.push("-context-limit", String(Math.floor(limit)));
+  const mode = String(config.get("mode", "default") || "default");
+  if (mode !== "default") args.push("-mode", mode);
   return args;
 }
 
