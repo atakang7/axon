@@ -17,6 +17,30 @@
 
 ---
 
+## What is in this repo
+
+```
+axon/
+├── *.go               runtime library  github.com/atakang7/axon/v2
+├── cmd/axon/          the Axon coding agent (CLI, TUI, ACP server)
+├── internal/          CLI config + terminal UI
+├── extension/         VS Code extension (talks to `axon` over ACP)
+├── chrome-extension/  Chrome extension (browser bridge)
+├── scripts/           install + eval scripts
+├── docs/              docs site
+└── cli/               CLI docs, release config
+```
+
+Install the coding agent:
+
+```bash
+go install github.com/atakang7/axon/v2/cmd/axon@latest
+```
+
+Formerly called Cortex. Old installs keep working: `axon` reads
+`~/.config/cortex/` and `cortex.yaml` when the `axon` ones are missing, honors
+`CORTEX_MODE`, and the VS Code extension falls back to a `cortex` binary.
+
 ## Quickstart
 
 ```bash

@@ -62,7 +62,7 @@ function argsFrom(argv) {
 }
 function install(options) {
   const expected = snapshot();
-  console.log(`Checking and packaging Cortex ${expected.version}…`);
+  console.log(`Checking and packaging Axon ${expected.version}…`);
   for (const file of ['extension-v2.js', 'media/webview.js', 'event-ledger.js', 'mic-capture.js', 'scripts/install.cjs', 'scripts/install-state.cjs']) run(process.execPath, ['--check', file]);
   const tests = fs.readdirSync(path.join(root, 'test')).filter(x => x.endsWith('.test.js')).map(x => path.join('test', x));
   console.log(run(process.execPath, ['--test', ...tests]));
@@ -94,7 +94,7 @@ function install(options) {
   for (const target of targets) verifyTarget(target, expected);
   record(targets, expected);
   run('git', ['config', 'core.hooksPath', '.githooks']);
-  console.log(`SUCCESS: Cortex ${expected.version} installed and hash-verified in ${targets.length} target(s).`);
+  console.log(`SUCCESS: Axon ${expected.version} installed and hash-verified in ${targets.length} target(s).`);
   console.log('Pre-push verification enabled. In open VS Code windows run Developer: Reload Window to load the new code.');
 }
 if (require.main === module) { try { install(argsFrom(process.argv.slice(2))); } catch (error) { console.error(error.message); process.exitCode = 1; } }

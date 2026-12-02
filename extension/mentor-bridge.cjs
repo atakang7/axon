@@ -24,7 +24,7 @@ const readline = require("node:readline");
 const HUB_HOST = "127.0.0.1";
 const HUB_PORT = Number(process.env.CORTEX_CHROME_HUB_PORT || 19335);
 const HOME = process.env.SNAP_REAL_HOME || os.homedir();
-const CONFIG_DIR = path.join(HOME, ".config", "cortex");
+const CONFIG_DIR = [path.join(HOME, ".config", "axon"), path.join(HOME, ".config", "cortex")].find((d) => fs.existsSync(d)) || path.join(HOME, ".config", "axon");
 const BOXES_PATH = path.join(CONFIG_DIR, "mentor-boxes.json");
 const THREADS_PATH = path.join(CONFIG_DIR, "mentor-threads.json");
 const EXT_DIR = path.join(CONFIG_DIR, "chrome-extension");

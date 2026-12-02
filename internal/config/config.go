@@ -196,11 +196,11 @@ func Load(explicitPath string) (Config, error) {
 func candidatePaths() []string {
 	var paths []string
 
-	if dir := userConfigDir(); dir != "" {
-		paths = append(paths, filepath.Join(dir, "cortex", "config.yaml"))
+	if dir := UserDir(); dir != "" {
+		paths = append(paths, filepath.Join(dir, "config.yaml"))
 	}
 
-	paths = append(paths, "cortex.yaml")
+	paths = append(paths, projectConfigName())
 
 	return paths
 }
@@ -304,7 +304,7 @@ func finalize(f file, source string) (Config, error) {
 	}
 
 	if cfg.Name == "" {
-		cfg.Name = "cortex"
+		cfg.Name = "axon"
 	}
 
 	if cfg.ModelName == "" {
@@ -497,11 +497,11 @@ func saveRoleModel(key, provider, model string) error {
 // userConfigPath returns the path to the user-level config file, or "" if the
 // config dir cannot be resolved.
 func userConfigPath() string {
-	dir := userConfigDir()
+	dir := UserDir()
 	if dir == "" {
 		return ""
 	}
-	return filepath.Join(dir, "cortex", "config.yaml")
+	return filepath.Join(dir, "config.yaml")
 }
 
 // rootMapping resolves the top-level mapping node from a parsed document.
@@ -629,5 +629,23 @@ func UserDir() string {
 	if dir == "" {
 		return ""
 	}
-	return filepath.Join(dir, "cortex")
+	return legacyFallback(filepath.Join(dir, "axon"), filepath.Join(dir, "cortex"))
+}
+
+// The agent was called cortex before it moved into the axon repository.
+// Existing installs keep working: when the axon path does not exist but the
+// old cortex one does, the old one is used. Nothing is moved or copied.
+func legacyFallback(current, legacy string) string {
+	if _, err := os.Stat(current); err != nil {
+		if _, err := os.Stat(legacy); err == nil {
+			return legacy
+		}
+	}
+	return current
+}
+
+// projectConfigName is the per-project config file: ./axon.yaml, or the
+// older ./cortex.yaml when only that one exists.
+func projectConfigName() string {
+	return legacyFallback("axon.yaml", "cortex.yaml")
 }

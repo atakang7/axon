@@ -221,7 +221,7 @@ class CortexController {
     this.hydrate();
 
     const config = vscode.workspace.getConfiguration("cortex");
-    const executable = resolveExecutable(config.get("executablePath", "cortex"), (message) => this.output.appendLine(message));
+    const executable = resolveExecutable(config.get("executablePath", "axon"), (message) => this.output.appendLine(message));
     const args = [...configArgs(config), ...config.get("extraArgs", []), "-stdio"];
     const child = childProcess.spawn(executable, args, {
       cwd: this.cwd(), env: this.effectiveEnv(sessionPath), shell: false, windowsHide: true, stdio: ["pipe", "pipe", "pipe"]
@@ -889,12 +889,12 @@ class CortexController {
 
   async openConfig() {
     const configPath = expandHome(vscode.workspace.getConfiguration("cortex").get("configPath", "")) ||
-      [path.join(this.cwd(), "cortex.yaml"), path.join(process.env.SNAP_REAL_HOME || os.homedir(), ".config", "cortex", "config.yaml")].find(fs.existsSync);
+      [path.join(this.cwd(), "axon.yaml"), path.join(this.cwd(), "cortex.yaml"), path.join(process.env.SNAP_REAL_HOME || os.homedir(), ".config", "axon", "config.yaml"), path.join(process.env.SNAP_REAL_HOME || os.homedir(), ".config", "cortex", "config.yaml")].find(fs.existsSync);
     await openPath(configPath, "No Cortex config file was found.");
   }
 
   openTerminal() {
-    const executable = resolveExecutable(vscode.workspace.getConfiguration("cortex").get("executablePath", "cortex"), (message) => this.output.appendLine(message));
+    const executable = resolveExecutable(vscode.workspace.getConfiguration("cortex").get("executablePath", "axon"), (message) => this.output.appendLine(message));
     const terminal = vscode.window.createTerminal({ name: "Cortex", ...(process.platform === "win32" ? { shellPath: "powershell.exe" } : {}), cwd: this.meta.cwd || this.cwd(), env: this.effectiveEnv(this.sessionPath) });
     terminal.show();
     terminal.sendText((process.platform === "win32" ? "& " : "") + shellQuote(executable));
@@ -1406,14 +1406,18 @@ function configArgs(config) {
 // configured path that does not exist falls back to the usual install places
 // and PATH instead of failing every start with ENOENT; warn says so.
 function resolveExecutable(value, warn = () => {}) {
-  let expanded = expandHome(value || "cortex");
+  let expanded = expandHome(value || "axon");
   if (process.platform === "win32" && !path.extname(expanded)) expanded += ".exe";
   const hasDir = expanded.includes(path.sep) || expanded.includes("/");
   if (hasDir && fs.existsSync(expanded)) return expanded;
   const name = path.basename(expanded);
   const realHome = process.env.SNAP_REAL_HOME || os.homedir();
   const candidates = [path.join(realHome, ".local", "bin", name), path.join(realHome, "go", "bin", name)];
-  const found = candidates.find(fs.existsSync) || onPath(name);
+  // The CLI was called cortex before it moved into the axon repository; an
+  // existing cortex install is used when no axon binary is found.
+  const legacy = name.replace(/^axon/, "cortex");
+  const found = candidates.find(fs.existsSync) || onPath(name) ||
+    (legacy !== name ? [path.join(realHome, ".local", "bin", legacy), path.join(realHome, "go", "bin", legacy)].find(fs.existsSync) || onPath(legacy) : "");
   if (hasDir) warn(found ? `cortex.executablePath ${expanded} does not exist; using ${found}.` : `cortex.executablePath ${expanded} does not exist and ${name} was not found on PATH.`);
   return found || (hasDir ? expanded : name);
 }

@@ -1,4 +1,4 @@
-// Command cortex is a terminal coding agent built on the axon runtime.
+// Command axon is a terminal coding agent built on the axon runtime.
 //
 // axon owns the loop: streaming the model, dispatching tools, persisting an
 // append-only session, and pruning context under pressure. cortex owns the
@@ -22,8 +22,8 @@ import (
 
 	"github.com/atakang7/axon/v2"
 
-	"github.com/atakang7/cortex/v2/internal/config"
-	"github.com/atakang7/cortex/v2/internal/ui"
+	"github.com/atakang7/axon/v2/internal/config"
+	"github.com/atakang7/axon/v2/internal/ui"
 )
 
 func main() {
@@ -53,7 +53,7 @@ func run() error {
 		acpMode      = flag.Bool("acp", false, "run as an ACP v1 agent over stdio")
 		contextLimit = flag.Int("context-limit", -1, "input-token ceiling for one request; 0 means no limit (-1 leaves it to the config)")
 		showVersion  = flag.Bool("version", false, "print the version and exit")
-		agentMode    = flag.String("mode", "", "how the agent works: default, or agile (short structured thinking, fast actions); also CORTEX_MODE or \"mode\" in models.json")
+		agentMode    = flag.String("mode", "", "how the agent works: default, or agile (short structured thinking, fast actions); also AXON_MODE or \"mode\" in models.json")
 	)
 	flag.Parse()
 

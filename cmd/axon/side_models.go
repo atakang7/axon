@@ -4,8 +4,8 @@ import (
 	"fmt"
 
 	"github.com/atakang7/axon/v2"
-	"github.com/atakang7/cortex/v2/internal/config"
-	"github.com/atakang7/cortex/v2/internal/ui"
+	"github.com/atakang7/axon/v2/internal/config"
+	"github.com/atakang7/axon/v2/internal/ui"
 )
 
 // sideModels are the models besides the main one. Both are optional:
