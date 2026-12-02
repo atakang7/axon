@@ -58,7 +58,7 @@ bridge=$(cd "$(dirname "$0")/../../extension" && pwd)/mentor-bridge.cjs
 export XDG_CONFIG_HOME="$run/xdg"
 # The run knows its wall-clock budget (axon adds the time to tool results);
 # it is a little under the hard timeout so the report fits.
-export AXON_TIME_BUDGET=${EVAL_TIME_BUDGET:-1680}
+[ -n "${EVAL_TIME_BUDGET:-}" ] && export AXON_TIME_BUDGET=$EVAL_TIME_BUDGET  # no clock by default: the run ends when the judges pass it
 start=$(date +%s)
 set +e
 (cd "$run/repo" && timeout 1800 "$bin" -config "$run/config.yaml" -prompt "$(cat "$tdir/prompt.md")") 2>&1 | perl -MTime::HiRes=time -ne 'BEGIN{$|=1;$t0=time} printf "%7.1f %s", time-$t0, $_' > "$run/transcript.txt"
