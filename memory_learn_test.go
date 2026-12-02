@@ -40,3 +40,17 @@ func TestVerdictScoresAppliedMemory(t *testing.T) {
 		t.Fatalf("failing memory not retired: %+v", m.recs[r.ID])
 	}
 }
+
+func TestVerdictSkipsCouncilRepliesWithoutVerdict(t *testing.T) {
+	s := &Session{}
+	add := func(id, out string) {
+		tc := ToolCall{ID: id}
+		tc.Function.Name, tc.Function.Arguments = "mentor__council", `{"prompt":"x"}`
+		s.Messages = append(s.Messages, Msg{Role: "assistant", ToolCalls: []ToolCall{tc}}, Msg{Role: "tool", ToolCallID: id, Content: out})
+	}
+	add("1", "# Frontier Council — 3/3 Brothers Responded\nPASS. All good.")
+	add("2", "# Frontier Council — 1/1 Brothers Responded\nI'm having a hard time fulfilling your request.")
+	if v, _ := s.lastVerdict(); v != 1 {
+		t.Fatalf("verdict %d, want the earlier PASS", v)
+	}
+}
