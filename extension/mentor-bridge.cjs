@@ -521,6 +521,7 @@ async function prepareAndInjectJudge(siteKey, promptText, sessionKey, opts = {})
     focusTab: Boolean(opts.focusTab),
   }, 25000);
 
+  trace("ensure_tab done");
   const tabId = tabInfo.tabId;
   sessionActiveTabs[sessionKey] = sessionActiveTabs[sessionKey] || {};
   sessionActiveTabs[sessionKey][siteKey] = tabId;
@@ -533,6 +534,7 @@ async function prepareAndInjectJudge(siteKey, promptText, sessionKey, opts = {})
     if (st?.hasComposer || st?.loginGate) break;
     await sleep(400);
   }
+  trace("composer ready");
   let backfired = [];
   if (!st?.hasComposer && !st?.loginGate) {
     backfired = await backfireRepair(tabId, siteKey, boxes, extCall);
@@ -554,6 +556,7 @@ async function prepareAndInjectJudge(siteKey, promptText, sessionKey, opts = {})
   const tier = opts.skipTierLock
     ? { badge: st.badge || siteCfg.name, frontier: true, switched: false }
     : await verifyAndLockFrontierTier(tabId, boxes.sites[siteKey], st.badge || "", extCall);
+  trace("tier locked");
   const imageNotes = opts.images?.length ? await attachImagesToJudge(tabId, opts.images, opts, extCall, boxes.sites[siteKey]) : [];
   if (imageNotes.length) { try { fs.appendFileSync(path.join(os.tmpdir(), "cortex-council.log"), `${new Date().toISOString()} ${siteKey} image attach: ${imageNotes.join("; ")}
 `); } catch {} }
@@ -561,6 +564,7 @@ async function prepareAndInjectJudge(siteKey, promptText, sessionKey, opts = {})
   const prevCount = beforePoll?.count ?? (st.turnCount || 0);
   const prevLastText = beforePoll?.last || "";
 
+  trace("before-poll done");
   let injected = await mentorAction(tabId, "inject", boxes.sites[siteKey], promptText, Boolean(opts.focusTab), 45000, extCall);
   if (!injected?.ok) {
     const extraRepaired = await backfireRepair(tabId, siteKey, boxes, extCall);
@@ -800,6 +804,7 @@ async function sendPromptViaExtension(siteKey, promptText, sessionKey, opts = {}
   let stableTicks = 0;
   let sawStreaming = false;
   let sawActivity = false;
+  let firstSeen = null;
   if (initialDelayMs > 0 && Date.now() + initialDelayMs < deadline) await sleep(initialDelayMs);
 
   while (Date.now() < deadline) {
@@ -824,8 +829,12 @@ async function sendPromptViaExtension(siteKey, promptText, sessionKey, opts = {}
     }
     trace("poll", snap ? `streaming=${snap.streaming} count=${snap.count}/${prevCount} len=${(snap.last || "").length} last=${JSON.stringify((snap.last || "").slice(-60))}` : "null");
     if (snap?.streaming) sawStreaming = true;
+    // Right after a new chat opens the page can still show the old chat's
+    // reply for a moment; never take that text as the answer.
+    if (firstSeen === null) firstSeen = snap.streaming ? "" : (snap.last || "");
+    const stale = !sawStreaming && snap.last && snap.last === firstSeen;
 
-    const hasNewTurn = snap && (
+    const hasNewTurn = snap && !stale && (
       snap.count > prevCount ||
       (sawStreaming && snap.last && snap.last !== prevLastText) ||
       (snap.last && snap.last !== prevLastText && snap.last.length > 0) ||
