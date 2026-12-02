@@ -857,6 +857,8 @@ func TestRetryable(t *testing.T) {
 		{"DNS error", &net.DNSError{Err: "no such host", Name: "example.invalid"}, true},
 		{"ECONNREFUSED", syscall.ECONNREFUSED, true},
 		{"ECONNRESET", syscall.ECONNRESET, true},
+		{"read on a dead socket (wsarecv WSAETIMEDOUT)", fmt.Errorf("chat: %w", &net.OpError{Op: "read", Net: "tcp", Err: os.NewSyscallError("wsarecv", syscall.Errno(10060))}), true},
+		{"write op error", &net.OpError{Op: "write", Net: "tcp", Err: errors.New("x")}, false},
 		{"429 rate limited", &APIError{Status: 429, Body: "rate limited"}, true},
 		{"500 internal", &APIError{Status: 500}, true},
 		{"502 bad gateway", &APIError{Status: 502}, true},
