@@ -106,6 +106,18 @@ func fileExists(p string) bool {
 	return err == nil
 }
 
+// reviewLimit is how many times a turn is sent back for review: twice when
+// review is advice, until it happens (bounded) when review is required.
+func (a *Agent) reviewLimit() int {
+	if a.settings.Review.Required {
+		return 8
+	}
+	return 2
+}
+
+// errUnreviewed ends a required-review run whose result no judge has seen.
+var errUnreviewed = fmt.Errorf("axon: the result changed what people see and no judge has seen it; review.required is set, so this run is NOT done. Resume and send screenshots and the contract to council")
+
 // errReviewerDown stops a turn whose required reviewer cannot be reached.
 func errReviewerDown(why string) error {
 	return fmt.Errorf("axon: reviewer unavailable (%s); review.required is set, so work stops here instead of going on unjudged. Start Chrome with the bridge extension connected, then resume", why)
