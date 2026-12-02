@@ -27,7 +27,11 @@ func TestContractGateBlocksWorkUntilBrotherAgrees(t *testing.T) {
 	if a.contractBlock(toolWrite, game) == "" {
 		t.Fatal("a contract nobody agreed to unlocked the work")
 	}
-	call("2", "mentor__brother", `{"prompt":"agree?","artifacts":["CONTRACT.md"]}`, "# Frontier Council — 1/1 Brothers Responded\nlooks right")
+	call("2", "mentor__brother", `{"prompt":"agree?","artifacts":["CONTRACT.md"]}`, "# Frontier Council — 1/1 Brothers Responded\nNOT YET — no acceptance checks")
+	if a.contractBlock(toolWrite, game) == "" {
+		t.Fatal("NOT YET unlocked the work")
+	}
+	call("2b", "mentor__brother", `{"prompt":"agree?","artifacts":["CONTRACT.md"]}`, "# Frontier Council — 1/1 Brothers Responded\nAGREED — lock it")
 	if msg := a.contractBlock(toolWrite, game); msg != "" {
 		t.Fatalf("agreed contract still blocks: %q", msg)
 	}
