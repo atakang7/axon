@@ -629,7 +629,23 @@ func UserDir() string {
 	if dir == "" {
 		return ""
 	}
-	return legacyFallback(filepath.Join(dir, "axon"), filepath.Join(dir, "cortex"))
+	return userDirIn(dir)
+}
+
+// userDirIn picks axon/ or the old cortex/ directory. The axon runtime has
+// always kept axon.yaml in axon/, so the directory alone does not mark a CLI
+// install: axon/ is used once it holds a CLI file, cortex/ while only it does.
+func userDirIn(dir string) string {
+	current, legacy := filepath.Join(dir, "axon"), filepath.Join(dir, "cortex")
+	for _, f := range []string{"models.json", "config.yaml"} {
+		if _, err := os.Stat(filepath.Join(current, f)); err == nil {
+			return current
+		}
+	}
+	if _, err := os.Stat(legacy); err == nil {
+		return legacy
+	}
+	return current
 }
 
 // The agent was called cortex before it moved into the axon repository.
