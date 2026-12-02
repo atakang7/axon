@@ -1511,8 +1511,37 @@ async function handleBrowserTool(name, args = {}) {
     return String(res?.text || res || "uploaded");
   }
 
+  if (name === "drag") {
+    // The extension has no drag command: replay HTML5 drag events in the page.
+    // from/to are CSS selectors or the element's visible text.
+    const fn = `() => { const find = (q) => { try { const e = document.querySelector(q); if (e) return e; } catch {} return [...document.querySelectorAll("body *")].reverse().find((e) => (e.textContent || "").trim() === q) || null; };
+      const a = find(${JSON.stringify(String(args.from || ""))}), b = find(${JSON.stringify(String(args.to || ""))});
+      if (!a || !b) return "drag: not found " + (!a ? "from" : "to");
+      const dt = new DataTransfer(); const ev = (el, t) => el.dispatchEvent(new DragEvent(t, { bubbles: true, cancelable: true, dataTransfer: dt }));
+      ev(a, "dragstart"); ev(b, "dragenter"); ev(b, "dragover"); ev(b, "drop"); ev(a, "dragend");
+      return "dragged " + (a.id || a.tagName) + " -> " + (b.id || b.tagName) + "; target now: " + (b.textContent || "").trim().slice(0, 60); }`;
+    const res = await callExtension("evaluate_script", { ...groupParams, function: fn }, 15000);
+    return String(res?.text || res?.result || res || "dragged");
+  }
+
   if (name === "take_screenshot") {
-    const res = await callExtension("take_screenshot", groupParams, 20000);
+    let res;
+    try { res = await callExtension("take_screenshot", groupParams, 20000); } catch (e) { res = { error: e.message }; }
+    if (!String(res?.dataUrl || "").includes(",")) {
+      // Background tabs cannot be captured by the extension: shoot the same URL
+      // in headless Chrome at desktop size instead (fresh load, no page state).
+      const loc = await callExtension("evaluate_script", { ...groupParams, function: "() => location.href" }, 10000).catch(() => null);
+      const url = String(loc?.text || loc?.result || loc || "").match(/https?:\/\/\S+/)?.[0];
+      const shot = path.join(__dirname, "..", "shot.cjs");
+      if (!url || !fs.existsSync(shot)) throw new Error(`Failed to capture tab: ${res?.error || "no image"}`);
+      const outDir = path.join(os.tmpdir(), "cortex-screenshots", String(Date.now()));
+      const out = cp.execFileSync(process.execPath, [shot, url, outDir, "800", "desktop:1280x800"], { timeout: 20000 }).toString();
+      const file = JSON.parse(out).results?.[0]?.file;
+      if (!file) throw new Error(`Failed to capture tab: ${out.slice(0, 200)}`);
+      const targetPath = args.filePath ? path.resolve(String(args.filePath)) : file;
+      if (targetPath !== file) { fs.mkdirSync(path.dirname(targetPath), { recursive: true }); fs.copyFileSync(file, targetPath); }
+      return `Captured screenshot of ${url} (headless reload; the tab is in the background)\n[screenshot saved to ${targetPath}]`;
+    }
     const dataUrl = String(res?.dataUrl || "");
     const comma = dataUrl.indexOf(",");
     if (comma < 0) throw new Error("Failed to capture screenshot data.");
