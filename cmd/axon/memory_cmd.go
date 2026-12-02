@@ -64,7 +64,7 @@ func memoryCmd(args []string) error {
 		}
 		fmt.Printf("imported %d, %d active (%s)\n", n, m.Len(), path)
 	case "search":
-		for _, h := range m.Search(ctx, strings.Join(args[1:], " "), "", 10) {
+		for _, h := range m.Search(ctx, strings.Join(args[1:], " "), cwdProject(), 10) {
 			fmt.Println(fmt.Sprintf("%.2f [%s %s %s]", h.Score, h.Rec.ID, h.Rec.Kind, h.Rec.Key), h.Rec.Text)
 		}
 	default:
@@ -114,4 +114,10 @@ func mdMemory(path string) (axon.MemoryRecord, bool) {
 		r.CreatedAt = info.ModTime().Unix()
 	}
 	return r, true
+}
+
+// cwdProject names the project the way the agent does: the working folder.
+func cwdProject() string {
+	wd, _ := os.Getwd()
+	return filepath.Base(wd)
 }

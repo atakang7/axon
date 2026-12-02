@@ -228,7 +228,13 @@ func (s *MemoryStore) Search(ctx context.Context, query, project string, k int) 
 		var rel float64
 		if qv != nil && r.Vector != nil {
 			rel = cosine(qv, r.Vector)
-			if rel < 0.35 {
+			// a how-to-work rule of this project or global is general by nature:
+			// it rarely looks like the task text, so it gets a lower bar
+			bar := 0.35
+			if (r.Kind == "rule" || r.Kind == "taste" || r.Kind == "lesson") && (r.Scope == "global" || (project != "" && r.Scope == "project:"+project)) {
+				bar = 0.1
+			}
+			if rel < bar {
 				continue
 			}
 		} else {
