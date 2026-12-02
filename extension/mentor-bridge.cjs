@@ -454,14 +454,14 @@ function classifyTier(badgeText, siteCfg) {
   return { badge: badgeText.trim(), frontier: isFrontier || !isWeak };
 }
 
-async function mentorAction(tabId, op, cfg = {}, text = "", keepFocused = false, timeoutMs = 15000, extCall = callExtension) {
+async function mentorAction(tabId, op, cfg = {}, text = "", keepFocused = false, timeoutMs = 45000, extCall = callExtension) {
   const res = await extCall("mentor_action", { tabId, op, cfg, text, keepFocused }, timeoutMs);
   return res ? res.result : null;
 }
 
 async function backfireRepair(tabId, siteKey, boxes, extCall = callExtension) {
   const cfg = boxes.sites[siteKey];
-  const discovered = await mentorAction(tabId, "backfire", cfg, "", false, 15000, extCall);
+  const discovered = await mentorAction(tabId, "backfire", cfg, "", false, 45000, extCall);
   const repaired = [];
   if (discovered && discovered.composer && !cfg.composer.includes(discovered.composer)) {
     cfg.composer = `${discovered.composer}, ${cfg.composer}`;
@@ -485,7 +485,7 @@ async function backfireRepair(tabId, siteKey, boxes, extCall = callExtension) {
 async function verifyAndLockFrontierTier(tabId, siteCfg, initialBadge = "", extCall = callExtension) {
   const check = classifyTier(initialBadge, siteCfg);
   if (check.frontier) return { badge: check.badge || siteCfg.name + " Frontier", frontier: true, switched: false };
-  const upgraded = await mentorAction(tabId, "upgrade_tier", siteCfg, "", false, 15000, extCall);
+  const upgraded = await mentorAction(tabId, "upgrade_tier", siteCfg, "", false, 45000, extCall);
   if (upgraded) return { badge: upgraded, frontier: true, switched: true };
   return { badge: initialBadge || "unverified", frontier: false, switched: false };
 }
@@ -517,14 +517,14 @@ async function prepareAndInjectJudge(siteKey, promptText, sessionKey, opts = {})
   let st = null;
   const mountDeadline = Date.now() + 8000;
   while (Date.now() < mountDeadline) {
-    st = await mentorAction(tabId, "status", siteCfg, "", false, 15000, extCall);
+    st = await mentorAction(tabId, "status", siteCfg, "", false, 45000, extCall);
     if (st?.hasComposer || st?.loginGate) break;
     await sleep(400);
   }
   let backfired = [];
   if (!st?.hasComposer && !st?.loginGate) {
     backfired = await backfireRepair(tabId, siteKey, boxes, extCall);
-    st = await mentorAction(tabId, "status", boxes.sites[siteKey], "", false, 15000, extCall);
+    st = await mentorAction(tabId, "status", boxes.sites[siteKey], "", false, 45000, extCall);
   }
 
   if (!st?.hasComposer) {
@@ -542,11 +542,14 @@ async function prepareAndInjectJudge(siteKey, promptText, sessionKey, opts = {})
   const tier = opts.skipTierLock
     ? { badge: st.badge || siteCfg.name, frontier: true, switched: false }
     : await verifyAndLockFrontierTier(tabId, boxes.sites[siteKey], st.badge || "", extCall);
-  const beforePoll = await mentorAction(tabId, "poll", boxes.sites[siteKey], "", false, 15000, extCall);
+  const imageNotes = opts.images?.length ? await attachImagesToJudge(tabId, opts.images, opts, extCall, boxes.sites[siteKey]) : [];
+  if (imageNotes.length) { try { fs.appendFileSync(path.join(os.tmpdir(), "cortex-council.log"), `${new Date().toISOString()} ${siteKey} image attach: ${imageNotes.join("; ")}
+`); } catch {} }
+  const beforePoll = await mentorAction(tabId, "poll", boxes.sites[siteKey], "", false, 45000, extCall);
   const prevCount = beforePoll?.count ?? (st.turnCount || 0);
   const prevLastText = beforePoll?.last || "";
 
-  let injected = await mentorAction(tabId, "inject", boxes.sites[siteKey], promptText, Boolean(opts.focusTab), 15000, extCall);
+  let injected = await mentorAction(tabId, "inject", boxes.sites[siteKey], promptText, Boolean(opts.focusTab), 45000, extCall);
   if (!injected?.ok) {
     const extraRepaired = await backfireRepair(tabId, siteKey, boxes, extCall);
     for (const r of extraRepaired) {
@@ -554,7 +557,7 @@ async function prepareAndInjectJudge(siteKey, promptText, sessionKey, opts = {})
     }
     const prevMethod = boxes.sites[siteKey].preferredInjectMethod || "insertText";
     boxes.sites[siteKey].preferredInjectMethod = prevMethod === "paste" ? "insertText" : "paste";
-    injected = await mentorAction(tabId, "inject", boxes.sites[siteKey], promptText, Boolean(opts.focusTab), 15000, extCall);
+    injected = await mentorAction(tabId, "inject", boxes.sites[siteKey], promptText, Boolean(opts.focusTab), 45000, extCall);
     if (injected?.ok) {
       saveBoxes(boxes);
     }
@@ -878,12 +881,63 @@ async function sendPromptViaExtension(siteKey, promptText, sessionKey, opts = {}
   };
 }
 
+let councilDeadStreak = 0;
+const IMAGE_RE = /\.(png|jpe?g|webp|gif)$/i;
+
+// Attach screenshots to a judge's composer, so a model that cannot see gets
+// eyes: the judges read the picture, not a description of it.
+async function attachImagesToJudge(tabId, images, opts, extCall, siteCfg = {}) {
+  // Per-site method lives in mentor-boxes.json (attachMethod / attachButton / fileInput):
+  // ChatGPT keeps an input[type=file] in the DOM; Gemini only creates one behind its upload menu,
+  // so it takes the image as a paste into the composer, the way a user pastes a screenshot.
+  const notes = [];
+  const files = [];
+  for (const p0 of images) {
+    let p = String(p0);
+    if (/^\/[a-z]\//i.test(p) && process.platform === "win32") p = p[1] + ":" + p.slice(2);
+    try {
+      const buf = fs.readFileSync(path.resolve(p));
+      if (buf.length > 15 * 1024 * 1024) { notes.push(`${path.basename(p)}: too large`); continue; }
+      const ext = path.extname(p).toLowerCase();
+      const mime = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif" }[ext];
+      files.push({ name: path.basename(p), mime, b64: buf.toString("base64") });
+    } catch (e) {
+      notes.push(`${path.basename(p)}: ${e.message}`);
+    }
+  }
+  if (!files.length) return notes;
+  let res = null;
+  try {
+    res = await mentorAction(tabId, "attach", siteCfg, JSON.stringify(files), false, 45000, extCall);
+  } catch (e) {
+    notes.push(`attach: ${e.message}`);
+  }
+  if (!res?.ok) {
+    // Older extension (no attach op) or no file input: fall back to the generic upload_file, one file at a time.
+    if (res) notes.push(`attach: ${res.reason || "failed"}`);
+    for (const f of files) {
+      try {
+        const up = await extCall("upload_file", { pageId: tabId, groupKey: opts.groupKey || "cortex-council", fileName: f.name, mime: f.mime, b64: f.b64 }, 30000);
+        if (process.env.CORTEX_COUNCIL_DEBUG) notes.push(`${f.name}: ${JSON.stringify(up).slice(0, 300)}`);
+      } catch (e) {
+        notes.push(`${f.name}: ${e.message}`);
+      }
+    }
+  } else if (process.env.CORTEX_COUNCIL_DEBUG) {
+    notes.push(`attached ${files.length} via ${res.method}`);
+  }
+  // The composer uploads in the background; sending before it finishes drops the image.
+  await sleep(3000 + 1500 * files.length);
+  return notes;
+}
+
 function packArtifacts(brief, artifactPaths = []) {
   const parts = [String(brief || "").trim()];
   for (const p of artifactPaths || []) {
     try {
       const abs = path.resolve(String(p));
       const st = fs.statSync(abs);
+      if (IMAGE_RE.test(abs)) continue; // images go to the judges as attachments
       if (st.isFile() && st.size <= 120000) {
         parts.push(`\n--- Artifact: ${p} ---\n${fs.readFileSync(abs, "utf8")}`);
       }
@@ -930,7 +984,9 @@ function synthesizeMaximizer(results, mode = "ask") {
     lines.push(r.reply, "");
   }
   for (const s of streamingNoReply) {
-    lines.push(`## ${s.siteName || s.site} — Timed out after 120s${s.tabId ? ` (pageId=${s.tabId})` : ""}`, `Did not finish within 120s.`, "");
+    lines.push(s.status === "waiting" && !s.tabId
+      ? `## ${s.site} — Still writing (majority already answered; \`council({ action: "poll" })\` collects it if needed)`
+      : `## ${s.siteName || s.site} — Timed out after 120s${s.tabId ? ` (pageId=${s.tabId})` : ""}`, s.tabId ? `Did not finish within 120s.` : "", "");
   }
   for (const f of failed) {
     lines.push(`## ${f.site} — Unavailable${f.tabId ? ` (pageId=${f.tabId})` : ""}`, f.error || "No reply", "");
@@ -953,7 +1009,7 @@ const MENTOR_TOOLS = [
       type: "object",
       properties: {
         prompt: { type: "string", description: "Your targeted, concise prompt (<120 words) sent to all 3 judges." },
-        artifacts: { type: "array", items: { type: "string" }, description: "Optional local file paths to inline below your prompt" },
+        artifacts: { type: "array", items: { type: "string" }, description: "Optional local file paths: text files are inlined below your prompt; screenshots (.png/.jpg/.webp) are attached as images the judges can see, so for anything visual send a screenshot and ask what is wrong with it" },
         continue_thread: { type: "boolean", description: "false (default) = temporary disposable chat (fresh clean slate). true = long-context iterative mode (continues the active multi-turn conversation thread across turns)." },
         judges: { type: "array", items: { type: "string", enum: ["chatgpt", "claude", "gemini"] }, description: "Defaults to all 3 ['chatgpt', 'claude', 'gemini']. Narrow only if the user explicitly asked for one specific AI." },
       },
@@ -1075,12 +1131,13 @@ const BROWSER_TOOLS = [
   },
   {
     name: "click",
-    description: "Click by UID, CSS selector, or just the visible label (e.g. \"Issue refund\", \"Settings\") - no snapshot needed when you know the label. Waits up to 2.5s and returns what changed: dialog opened/closed, page alerts/toasts (e.g. 'Message sent' or an error), URL change. Trust this report as verification.",
+    description: "Click (button:\"right\" = right-click/context menu) by UID, CSS selector, or just the visible label (e.g. \"Issue refund\", \"Settings\") - no snapshot needed when you know the label. Waits up to 2.5s and returns what changed: dialog opened/closed, page alerts/toasts (e.g. 'Message sent' or an error), URL change. Trust this report as verification.",
     inputSchema: {
       type: "object",
       properties: {
         uid: { type: "string", description: "Element UID like 'e4' or CSS selector" },
         dblClick: { type: "boolean" },
+        button: { type: "string", enum: ["left", "right"], description: "\"right\" = right-click / context menu (oncontextmenu handlers fire). Use it whenever the task says right-click." },
         dialog: { type: "string", enum: ["accept", "dismiss"], description: "How to answer a native alert/confirm/prompt this action opens (default accept). The result names the dialog." },
       },
       required: ["uid"],
@@ -1088,11 +1145,20 @@ const BROWSER_TOOLS = [
   },
   {
     name: "hover",
-    description: "Hover over an element by UID or CSS selector.",
+    description: "Hover over an element by UID, CSS selector or label; returns what it revealed (new text, menus).",
     inputSchema: {
       type: "object",
       properties: { uid: { type: "string" } },
       required: ["uid"],
+    },
+  },
+  {
+    name: "drag",
+    description: "Drag one element onto another (UID, CSS selector or label): HTML5 drag-and-drop and pointer drags (sortable lists, boards, handles). Returns what changed.",
+    inputSchema: {
+      type: "object",
+      properties: { from: { type: "string" }, to: { type: "string" } },
+      required: ["from", "to"],
     },
   },
   {
@@ -1267,8 +1333,10 @@ async function handleMentorTool(name, args = {}, opts = {}) {
       throw new Error(`prompt is required for council action='${action}'`);
     }
     const continueThread = Boolean(args.continue_thread);
+    const images = (args.artifacts || []).filter((p) => IMAGE_RE.test(String(p)));
     const mergedOpts = {
       ...opts,
+      images,
       continueThread,
       timeoutMs: args.wait_ms || opts.timeoutMs,
       prompt: textBody,
@@ -1290,11 +1358,32 @@ async function handleMentorTool(name, args = {}, opts = {}) {
       return synthesizeMaximizer(results, "poll");
     }
 
+    // Circuit breaker: two asks in a row with no judge answering means the
+    // council is down; fail fast instead of costing the agent minutes each call.
+    if (councilDeadStreak >= 2 && !opts.callExtension) {
+      return "# Frontier Council — unavailable\n\nThe last two council calls got no answer from any judge, so council is treated as down for this session. Do not call it again; say in your report what was not reviewed, and use your own checks.";
+    }
     return await withCouncilLock(async () => {
-      const results = await Promise.all(targets.map((site) =>
-        sendPromptViaExtension(site, textBody, sessionKey, mergedOpts)
-          .catch((err) => ({ ok: false, status: "failed", site, error: err.message }))
-      ));
+      // Quorum: once a majority has answered, a slow judge gets a short grace
+      // and is then left to poll, so one stuck tab never holds the agent.
+      const results = await new Promise((resolve) => {
+        const out = targets.map((site) => ({ ok: false, status: "waiting", site }));
+        const need = Math.min(targets.length, Math.floor(targets.length / 2) + 1);
+        let settled = 0, answered = 0, grace = null;
+        const finish = () => { clearTimeout(grace); resolve(out.slice()); };
+        targets.forEach((site, i) => {
+          sendPromptViaExtension(site, textBody, sessionKey, mergedOpts)
+            .catch((err) => ({ ok: false, status: "failed", site, error: err.message }))
+            .then((r) => {
+              out[i] = r;
+              settled++;
+              if (r && r.ok && r.reply) answered++;
+              if (settled === targets.length) finish();
+              else if (answered >= need && !grace) grace = setTimeout(finish, Number(process.env.CORTEX_COUNCIL_GRACE_MS || 12000));
+            });
+        });
+      });
+      councilDeadStreak = results.some((r) => r && r.ok && r.reply) ? 0 : councilDeadStreak + 1;
       return synthesizeMaximizer(results, "ask");
     }, Boolean(opts.callExtension));
   }
@@ -1319,6 +1408,7 @@ function __meter(name, args, t0, text, failed) {
 }
 
 async function handleBrowserTool(name, args = {}) {
+  globalThis.__cxUsedBrowser = true;
   const sessionKey = process.env.CORTEX_SESSION_KEY || process.cwd();
   const groupName = process.env.CORTEX_GROUP_NAME || path.basename(sessionKey) || "";
   const groupTitle = groupName ? `Cortex · ${groupName.slice(0, 18)}` : "Cortex";
@@ -1527,6 +1617,13 @@ function startStdioServer(mode) {
   const tools = mode === "browser" ? BROWSER_TOOLS : MENTOR_TOOLS;
   const serverName = mode === "browser" ? "cortex-chrome-tabgroup" : "cortex-mentor-bridge";
   const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+  // Session over: close its tabs except the one it ended on, so no model turn is spent on cleanup.
+  if (mode === "browser") rl.on("close", () => {
+    if (!globalThis.__cxUsedBrowser) return;
+    const sk = process.env.CORTEX_SESSION_KEY || process.cwd();
+    setTimeout(() => process.exit(0), 3500).unref();
+    callExtension("release_tabs", { groupKey: `cortex-surf:${sk}` }, 3000).catch(() => {}).finally(() => process.exit(0));
+  });
   const write = (obj) => process.stdout.write(JSON.stringify(obj) + "\n");
 
   rl.on("line", async (line) => {
@@ -1626,4 +1723,6 @@ module.exports = {
   pollJudgeViaExtension,
   ensureHubRunning,
   hubGetStatus,
+  callExtension,
+  handleBrowserTool,
 };
