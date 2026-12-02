@@ -295,6 +295,7 @@ func newAgent(cfg config.Config, settings axon.Settings, model axon.Model, side 
 	return axon.New(axon.Config{
 		Model:         model,
 		SystemPrompt:  cfg.SystemPrompt,
+		ResultNote:    modeResultNote,
 		MCPServers:    servers,
 		OnEvent:       onEvent,
 		Settings:      settings,
