@@ -90,7 +90,7 @@ func sentImage(args map[string]any) bool {
 	return false
 }
 
-const reviewNote = "[runtime note: you changed what people see, and no reviewer has seen it since. You cannot see pixels: your own checks pass a black screen. Serve it, open it in a real browser exactly as a user would (no debug hooks, no manual render calls), screenshot every state that matters, and call council with those screenshots as artifacts. Ask what is broken or ugly and what a top studio would change; fix what they name and send new screenshots. Do not answer before council has seen the current version. Do not repeat your previous answer.]"
+const reviewNote = "[runtime note: you changed what people see, and no reviewer has seen it since. You cannot see pixels: your own checks pass a black screen. Call the screenshot tool on it (real Chrome, desktop and phone; no debug hooks, no manual render calls), add viewports or wait_ms for every state that matters, and call council with those screenshots as artifacts. Ask what is broken or ugly and what a top studio would change; fix what they name and send new screenshots. Do not answer before council has seen the current version. Do not repeat your previous answer.]"
 
 func (a *Agent) hasCouncil() bool {
 	for _, t := range a.tools {
@@ -246,7 +246,7 @@ func (a *Agent) contractBlock(name string, input json.RawMessage) string {
 	if only || a.session.contractAgreed(c) {
 		return ""
 	}
-	return "contract first: nothing but " + c + " may be written until your brother has agreed to it. Write " + c + " with: Goal (one line); Quality bar (what a top studio would ship, named references); Tech stack (exact libraries, versions, how it is served); Screens and states (every one a player sees); Acceptance checks (each one observable in a screenshot or a command, pass/fail); Out of scope. Then call brother with " + c + " in artifacts and ask what is missing, vague or below the bar; ask it to name every gap in one reply (not one per round) and answer AGREED or NOT YET; fix them all at once and send it back until it answers AGREED. Every later decision follows the contract."
+	return "contract first: nothing but " + c + " may be written until your brother has agreed to it. Write " + c + " with: Goal (one line); Quality bar (what a top studio would ship, named references); Tech stack (exact libraries, versions, how it is served); Screens and states (every one a player sees); Acceptance checks (each one observable in a screenshot or a command, pass/fail); Out of scope; Applied Memory (the memory IDs you were given that this contract follows, or none). Then call brother with " + c + " in artifacts and ask what is missing, vague or below the bar; ask it to name every gap in one reply (not one per round) and answer AGREED or NOT YET; fix them all at once and send it back until it answers AGREED. Every later decision follows the contract."
 }
 
 // attachContract adds the contract to every council call's artifacts, so the
