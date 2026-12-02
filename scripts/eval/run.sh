@@ -34,12 +34,13 @@ export AXON_DATA_DIR="$run/data"
 # settings, credentials and catalog are carried over; EVAL_AXON_YAML adds
 # settings for this run only (e.g. a reasoning effort).
 base=${XDG_CONFIG_HOME:-$HOME/.config}
-mkdir -p "$run/xdg/axon" "$run/xdg/cortex"
+mkdir -p "$run/xdg/axon"
 { cat "$base/axon/axon.yaml" 2>/dev/null; printf '%s\n' "${EVAL_AXON_YAML:-}"; } > "$run/xdg/axon/axon.yaml"
 [ -f "$base/axon/.env" ] && cp "$base/axon/.env" "$run/xdg/axon/.env"
-for f in "$base"/cortex/catalog*.json; do [ -f "$f" ] && cp "$f" "$run/xdg/cortex/"; done
-route=$(sed -n "s|.*\"$model\": *\"\([^\"]*\)\".*|\1|p" "$base/cortex/models.json" 2>/dev/null | head -1)
-printf '{"provider":"openrouter","model":"%s","route":"%s","browser":true,"mentor":true}\n' "$model" "$route" > "$run/xdg/cortex/models.json"
+udir=$base/axon; [ -f "$udir/models.json" ] || udir=$base/cortex
+for f in "$udir"/catalog*.json; do [ -f "$f" ] && cp "$f" "$run/xdg/axon/"; done
+route=$(sed -n "s|.*\"$model\": *\"\([^\"]*\)\".*|\1|p" "$udir/models.json" 2>/dev/null | head -1)
+printf '{"provider":"openrouter","model":"%s","route":"%s","browser":true,"mentor":true}\n' "$model" "$route" > "$run/xdg/axon/models.json"
 export XDG_CONFIG_HOME="$run/xdg"
 # The run knows its wall-clock budget (axon adds the time to tool results);
 # it is a little under the hard timeout so the report fits.
