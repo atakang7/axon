@@ -23,6 +23,7 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 	// for the previous request no longer raises the trigger.
 	a.keptTokens = 0
 	a.exploreFailed.Store(false)
+	a.repeats.reset()
 
 	a.session.Turn++
 	a.emit(ctx, Event{Kind: KindTurnStart})

@@ -62,6 +62,7 @@ func New(cfg Config) (*Agent, error) {
 		settings:        settings,
 		titleModel:      cfg.TitleModel,
 		maxIterations:   cfg.MaxIterations,
+		resultNote:      cfg.ResultNote,
 	}
 	for _, m := range append([]Model{cfg.Explorer}, cfg.Explorers...) {
 		if m != nil {
