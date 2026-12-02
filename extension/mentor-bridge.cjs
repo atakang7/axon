@@ -839,7 +839,8 @@ async function sendPromptViaExtension(siteKey, promptText, sessionKey, opts = {}
         // A thinking judge shows a one-line status ("Checking the circle's
         // centering...") that sits still between steps; do not take it as the
         // answer. A short single line with no closing punctuation waits longer.
-        const statusLike = snap.last.length < 160 && !snap.last.includes("\n") && !/[.!?:)\]`"']\s*$/.test(snap.last.trim());
+        const one = snap.last.trim();
+        const statusLike = one.length < 160 && !one.includes("\n") && (/(\.\.\.|…)$/.test(one) || !/[.!?:)\]`"']$/.test(one));
         if (stableTicks >= (statusLike ? 20 : 2)) {
           if (snap.url && !snap.url.endsWith("/new")) {
             sessionLastUrls[sessionKey] = sessionLastUrls[sessionKey] || {};
