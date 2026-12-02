@@ -1,6 +1,11 @@
 package axon
 
-import "testing"
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+)
 
 func TestParseLessonsKeepsWellFormedLinesOnly(t *testing.T) {
 	got := parseLessons("Here you go:\n- rule | contract-before-code | Write the acceptance checks before any code so the end check has a target.\nlesson | x | too short\nfoo | bar | not a valid kind at all here\nlesson | test-at-real-speed | Run the gameplay test at real frame rate, not a stepped hook, before claiming it plays.\nNONE")
@@ -17,5 +22,21 @@ func TestRequiredReviewIsNotCappedAtTwo(t *testing.T) {
 	a.settings.Review.Required = true
 	if a.reviewLimit() <= 2 {
 		t.Fatal("required review gave up after two notes")
+	}
+}
+
+func TestVerdictScoresAppliedMemory(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "CONTRACT.md"), []byte("# C\n## Applied Memory\n- M1796249158288 no 3d\n## Out of scope\nM9999999 not this\n"), 0644)
+	if got := appliedMemory(filepath.Join(dir, "CONTRACT.md")); len(got) != 1 || got[0] != "M1796249158288" {
+		t.Fatalf("applied = %v", got)
+	}
+	m, _ := OpenMemory(filepath.Join(dir, "m.jsonl"), nil)
+	r, _ := m.Add(context.Background(), MemoryRecord{Kind: "lesson", Key: "k", Text: "a lesson worth keeping here", Source: "brother"})
+	for i := 0; i < 4; i++ {
+		m.Score(r.ID, -0.15)
+	}
+	if m.recs[r.ID].Status != "disputed" {
+		t.Fatalf("failing memory not retired: %+v", m.recs[r.ID])
 	}
 }

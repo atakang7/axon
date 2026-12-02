@@ -3,6 +3,9 @@ package axon
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -69,4 +72,108 @@ func (a *Agent) learn(ctx context.Context) int {
 		}
 	}
 	return n
+}
+
+// Outcome scoring: a memory that a judged run applied gains confidence when
+// the judges pass the run and loses it when they fail it; one that keeps
+// failing is retired. User records are never moved by a verdict.
+
+var memoryID = regexp.MustCompile(`\bM\d{6,}\b`)
+
+// Score moves one record's confidence; below 0.3 it is marked disputed.
+func (s *MemoryStore) Score(id string, delta float32) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.recs[id]
+	if !ok || r.Source == "user" || r.Status != "active" {
+		return false
+	}
+	c := *r
+	c.Confidence += delta
+	if c.Confidence > 1 {
+		c.Confidence = 1
+	}
+	if c.Confidence < 0.3 {
+		c.Status = "disputed"
+	}
+	s.put(&c)
+	return s.appendLine(&c) == nil
+}
+
+// appliedMemory reads the IDs under "## Applied Memory" in the contract.
+func appliedMemory(contractPath string) []string {
+	b, err := os.ReadFile(contractPath)
+	if err != nil {
+		return nil
+	}
+	s := string(b)
+	i := strings.Index(strings.ToLower(s), "## applied memory")
+	if i < 0 {
+		return nil
+	}
+	s = s[i:]
+	if j := strings.Index(s[3:], "\n## "); j >= 0 {
+		s = s[:j+3]
+	}
+	return memoryID.FindAllString(s, -1)
+}
+
+var (
+	failWord = regexp.MustCompile(`(?i)\b(FAIL|FAILED|NOT YET|REJECT(ED)?)\b`)
+	passWord = regexp.MustCompile(`(?i)\b(PASS(ED)?|AGREED|APPROVED?|SHIP IT)\b`)
+)
+
+// lastVerdict reads the last council result of the session: +1 pass, -1
+// fail, 0 none. Any failed check fails the run.
+func (s *Session) lastVerdict() (int, string) {
+	uses := toolUses(s)
+	for i := len(s.Messages) - 1; i >= 0; i-- {
+		m := s.Messages[i]
+		if m.Role != "tool" || !isCouncilTool(uses[m.ToolCallID].name) || councilUnanswered(m) {
+			continue
+		}
+		switch {
+		case failWord.MatchString(m.Content):
+			return -1, m.Content
+		case passWord.MatchString(m.Content):
+			return 1, m.Content
+		}
+		return 0, m.Content
+	}
+	return 0, ""
+}
+
+// judgeOutcome scores the applied memories by the verdict and saves the
+// run as an episode. It returns the verdict.
+func (a *Agent) judgeOutcome(ctx context.Context) int {
+	v, text := a.session.lastVerdict()
+	if a.memory == nil || v == 0 {
+		return v
+	}
+	if c := a.settings.Review.Contract; c != "" {
+		delta := float32(0.1)
+		if v < 0 {
+			delta = -0.15
+		}
+		for _, id := range appliedMemory(filepath.Join(a.session.Cwd, c)) {
+			a.memory.Score(id, delta)
+		}
+	}
+	verdict := "PASSED"
+	if v < 0 {
+		verdict = "FAILED"
+	}
+	task := ""
+	for _, m := range a.session.Messages {
+		if m.Role == "user" {
+			task = m.Content
+			break
+		}
+	}
+	_, _ = a.memory.Add(ctx, MemoryRecord{
+		Kind: "verdict", Key: "run-" + time.Now().Format("20060102-1504"),
+		Scope: "project:" + a.memoryProject, Source: "judge", Evidence: "council verdict",
+		Text: verdict + ": " + oneLine(task, 160) + " — judges: " + oneLine(text, 300),
+	})
+	return v
 }
