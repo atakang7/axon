@@ -31,6 +31,7 @@ const EXT_DIR = path.join(CONFIG_DIR, "chrome-extension");
 
 const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 
+const trace = (...a) => process.env.MENTOR_TRACE && console.error("[trace " + new Date().toISOString().slice(17, 23) + "]", ...a);
 function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
@@ -128,6 +129,13 @@ function runHubDaemon() {
   let councilLockOwner = "";
   let councilLockTimer = null;
   const councilWaiters = [];
+  let councilLockPid = 0;
+  // A holder that died (killed agent, crashed MCP) frees the lock within 1s
+  // instead of stalling every later council call for the 130s lease.
+  setInterval(() => {
+    if (!councilLockOwner || !councilLockPid) return;
+    try { process.kill(councilLockPid, 0); } catch (e) { if (e.code === "ESRCH") releaseCouncilLock(councilLockOwner); }
+  }, 1000).unref();
 
   const releaseCouncilLock = (owner) => {
     if (owner && councilLockOwner && councilLockOwner !== owner) return;
@@ -160,10 +168,14 @@ function runHubDaemon() {
       return;
     }
 
-    if (req.method === "POST" && req.url === "/council-lock") {
+    if (req.method === "POST" && req.url.startsWith("/council-lock")) {
       const token = crypto.randomUUID();
+      const pid = Number(new URL(req.url, "http://h").searchParams.get("pid")) || 0;
       const grant = () => {
+        // A waiter that hung up (its process died) must not take the lock.
+        if (res.destroyed || res.writableEnded || req.socket.destroyed) { releaseCouncilLock(""); return; }
         councilLockOwner = token;
+        councilLockPid = pid;
         councilLockTimer = setTimeout(() => releaseCouncilLock(token), 130000);
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ ok: true, token }));
@@ -618,6 +630,7 @@ async function prepareAndInjectJudge(siteKey, promptText, sessionKey, opts = {})
 
 async function submitPromptViaExtension(siteKey, promptText, sessionKey, opts = {}) {
   const prep = await prepareAndInjectJudge(siteKey, promptText, sessionKey, opts);
+  trace("prepared+injected", prep.ok, prep.error || "");
   if (!prep.ok) return prep;
   return {
     ok: true,
@@ -809,12 +822,16 @@ async function sendPromptViaExtension(siteKey, promptText, sessionKey, opts = {}
       await sleep(pollIntervalMs);
       continue;
     }
+    trace("poll", snap ? `streaming=${snap.streaming} count=${snap.count}/${prevCount} len=${(snap.last || "").length} last=${JSON.stringify((snap.last || "").slice(-60))}` : "null");
     if (snap?.streaming) sawStreaming = true;
 
     const hasNewTurn = snap && (
       snap.count > prevCount ||
       (sawStreaming && snap.last && snap.last !== prevLastText) ||
-      (snap.last && snap.last !== prevLastText && snap.last.length > 0)
+      (snap.last && snap.last !== prevLastText && snap.last.length > 0) ||
+      // It streamed after our inject and stopped: that is our reply, even when
+      // it repeats the previous one word for word (count can stay flat).
+      (sawStreaming && !snap.streaming && snap.last && snap.last.length > 0)
     );
     if (sawStreaming || hasNewTurn) sawActivity = true;
 
@@ -840,8 +857,9 @@ async function sendPromptViaExtension(siteKey, promptText, sessionKey, opts = {}
         // centering...") that sits still between steps; do not take it as the
         // answer. A short single line with no closing punctuation waits longer.
         const one = snap.last.trim();
-        const statusLike = one.length < 160 && !one.includes("\n") && (/(\.\.\.|…)$/.test(one) || !/[.!?:)\]`"']$/.test(one));
-        if (stableTicks >= (statusLike ? 20 : 2)) {
+        const ellipsis = /(\.\.\.|…)$/.test(one);
+        const statusLike = one.length < 160 && !one.includes("\n") && !/[.!?:)\]`"']$/.test(one);
+        if (stableTicks >= (ellipsis ? 20 : statusLike ? 4 : 2)) {
           if (snap.url && !snap.url.endsWith("/new")) {
             sessionLastUrls[sessionKey] = sessionLastUrls[sessionKey] || {};
             sessionLastUrls[sessionKey][siteKey] = snap.url;
@@ -1301,7 +1319,7 @@ async function withCouncilLock(fn, skipLock = false) {
   if (skipLock) return await fn();
   await ensureHubRunning();
   const acquire = () => new Promise((resolve) => {
-    const req = http.request({ host: HUB_HOST, port: HUB_PORT, path: "/council-lock", method: "POST", timeout: 95000 }, (res) => {
+    const req = http.request({ host: HUB_HOST, port: HUB_PORT, path: "/council-lock?pid=" + process.pid, method: "POST", timeout: 95000 }, (res) => {
       let d = "";
       res.setEncoding("utf8");
       res.on("data", (c) => { d += c; });
