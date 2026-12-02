@@ -86,8 +86,8 @@ func TestWriteReportsBrokenSyntax(t *testing.T) {
 	out, _ = tool.Fn(context.Background(), mustJSON(t, map[string]any{
 		"path": "ok.json", "mode": "save", "content": "{\"a\": 1}\n",
 	}))
-	if strings.Contains(out, "check:") {
-		t.Fatalf("valid JSON should add nothing: %q", out)
+	if !strings.Contains(out, "check: ok (json)") || strings.Contains(out, "FAILED") {
+		t.Fatalf("valid JSON should say its check passed: %q", out)
 	}
 }
 

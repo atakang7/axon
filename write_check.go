@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -36,6 +37,7 @@ const checkOutputLines = 20
 // line to append to its result, or "" when nothing applies.
 func afterWrite(ctx context.Context, paths []string) string {
 	var lines []string
+	ran := map[string]bool{}        // checks that ran, named in an ok result
 	goDirs := map[string][]string{} // package dir -> files written there
 	for _, p := range paths {
 		switch strings.ToLower(filepath.Ext(p)) {
@@ -47,16 +49,27 @@ func afterWrite(ctx context.Context, paths []string) string {
 			gofmtFile(ctx, p)
 			goDirs[filepath.Dir(p)] = append(goDirs[filepath.Dir(p)], p)
 		case ".json":
+			ran["json"] = true
 			if msg := jsonSyntax(p); msg != "" {
 				lines = append(lines, msg)
 			}
 		case ".py":
+			ran["py_compile"] = true
 			if msg := runCheck(ctx, filepath.Dir(p), pythonCommand(), "-m", "py_compile", p); msg != "" {
 				lines = append(lines, "python: "+msg)
 			}
 		case ".js", ".mjs", ".cjs":
+			ran["node --check"] = true
 			if msg := runCheck(ctx, filepath.Dir(p), "node", "--check", p); msg != "" {
 				lines = append(lines, "node --check: "+msg)
+			}
+		case ".html", ".htm":
+			msg, n := htmlScripts(ctx, p)
+			if n > 0 {
+				ran["node --check of inline scripts"] = true
+			}
+			if msg != "" {
+				lines = append(lines, msg)
 			}
 		}
 	}
@@ -67,17 +80,26 @@ func afterWrite(ctx context.Context, paths []string) string {
 	sort.Strings(dirs)
 	built := false
 	for _, d := range dirs {
-		msg, ran := goBuild(ctx, d, goDirs[d])
-		built = built || ran
+		msg, didBuild := goBuild(ctx, d, goDirs[d])
+		built = built || didBuild
 		if msg != "" {
 			lines = append(lines, msg)
 		}
 	}
 	if len(lines) == 0 {
+		// Say which checks passed, so the model does not run them again.
 		if built {
-			return "check: ok (gofmt, go build)"
+			ran["gofmt, go build"] = true
 		}
-		return ""
+		if len(ran) == 0 {
+			return ""
+		}
+		names := make([]string, 0, len(ran))
+		for n := range ran {
+			names = append(names, n)
+		}
+		sort.Strings(names)
+		return "check: ok (" + strings.Join(names, ", ") + ") — no need to re-run it"
 	}
 	return "check: FAILED — fix this before moving on\n" + strings.Join(lines, "\n")
 }
@@ -214,4 +236,41 @@ func firstLines(s string, n int) string {
 		return s
 	}
 	return strings.Join(lines[:n], "\n") + fmt.Sprintf("\n[%d more lines]", len(lines)-n)
+}
+
+// inlineScript matches the inline <script> elements of a page.
+var inlineScript = regexp.MustCompile(`(?is)<script([^>]*)>(.*?)</script>`)
+
+// htmlScripts syntax-checks a page's inline scripts with node, modules as
+// .mjs. It returns the failures and how many scripts it checked.
+func htmlScripts(ctx context.Context, path string) (string, int) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", 0
+	}
+	var fails []string
+	n := 0
+	for i, m := range inlineScript.FindAllStringSubmatch(string(data), -1) {
+		attrs, body := strings.ToLower(m[1]), m[2]
+		if strings.Contains(attrs, "src=") || strings.TrimSpace(body) == "" ||
+			(strings.Contains(attrs, "type=") && !strings.Contains(attrs, "module") && !strings.Contains(attrs, "javascript")) {
+			continue
+		}
+		ext := ".js"
+		if strings.Contains(attrs, "module") {
+			ext = ".mjs"
+		}
+		tmp, err := os.CreateTemp("", "inline-*"+ext)
+		if err != nil {
+			return "", n
+		}
+		_, _ = tmp.WriteString(body)
+		_ = tmp.Close()
+		n++
+		if msg := runCheck(ctx, filepath.Dir(path), "node", "--check", tmp.Name()); msg != "" {
+			fails = append(fails, fmt.Sprintf("inline <script> #%d: %s", i+1, strings.ReplaceAll(msg, tmp.Name(), "script")))
+		}
+		_ = os.Remove(tmp.Name())
+	}
+	return strings.Join(fails, "\n"), n
 }
