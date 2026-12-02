@@ -1,7 +1,8 @@
 /* Cortex Browser Bridge — Manifest V3 Service Worker
  *
  * Uses ONLY standard Chrome Extension APIs (tabs, tabGroups, scripting, storage, alarms).
- * NEVER uses chrome.debugger or chrome://inspect remote debugging.
+ * Uses chrome.debugger (like Claude in Chrome) only for trusted input and
+ * screenshots in background tabs, so it never activates tabs or steals focus.
  * Strictly isolates all agent tabs inside named Chrome Tab Groups ("Cortex" / "Cortex · Mentor")
  * and refuses access to personal tabs outside those groups.
  */
@@ -198,7 +199,22 @@ async function trimTabs(groupKey, keepId) {
   await saveState();
 }
 
+const cdpAttached = new Set();
+chrome.debugger?.onDetach?.addListener((src) => cdpAttached.delete(src.tabId));
+async function cdp(tabId, method, params = {}) {
+  if (!cdpAttached.has(tabId)) {
+    try { await chrome.debugger.attach({ tabId }, "1.3"); } catch (e) { if (!/already attached/i.test(String(e?.message))) throw e; }
+    cdpAttached.add(tabId);
+    try { await chrome.debugger.sendCommand({ tabId }, "Emulation.setFocusEmulationEnabled", { enabled: true }); } catch { /* ignore */ }
+  }
+  return chrome.debugger.sendCommand({ tabId }, method, params);
+}
+
 async function ensureDedicatedCouncilWindow(existingTab = null, initialUrl = "about:blank") {
+  // Council tabs live in a tab group in the user's own window, never a new window.
+  if (existingTab) return { windowId: existingTab.windowId, createdTab: null };
+  const w = await chrome.windows.getLastFocused({ windowTypes: ["normal"] }).catch(() => null);
+  if (w) return { windowId: w.id, createdTab: null };
   await loadState();
   if (mem.councilWindowId) {
     try {
@@ -863,8 +879,12 @@ async function handleCommand(cmd, params = {}) {
 
   if (cmd === "take_screenshot") {
     const tab = await resolveTargetTab(params, groupKey);
+    try {
+      const shot = await cdp(tab.id, "Page.captureScreenshot", { format: "png" });
+      if (shot?.data) return { dataUrl: "data:image/png;base64," + shot.data, url: tab.url, title: tab.title || "" };
+    } catch { /* fall back */ }
     const [prevActive] = await chrome.tabs.query({ windowId: tab.windowId, active: true });
-    const switched = prevActive && prevActive.id !== tab.id;
+    const switched = false && prevActive && prevActive.id !== tab.id;
     if (switched) {
       await chrome.tabs.update(tab.id, { active: true });
       await new Promise((r) => setTimeout(r, 220));
@@ -1513,7 +1533,7 @@ async function handleCommand(cmd, params = {}) {
             groupTitle: mTitle,
             groupColor: mColor,
             url: params.targetUrl,
-            active: true,
+            active: false,
             collapsed: false,
             windowId: cw.windowId,
           });
@@ -1525,10 +1545,10 @@ async function handleCommand(cmd, params = {}) {
           await putTabInGroup(tab.id, mGroupKey, mTitle, mColor, false);
         }
         if (params.newThread) {
-          await chrome.tabs.update(tab.id, { url: params.targetUrl, active: true });
+          await chrome.tabs.update(tab.id, { url: params.targetUrl, active: false });
           didNavigate = true;
         } else if (params.reuseThreadUrl && !(tab.url || "").startsWith(params.reuseThreadUrl.split("?")[0])) {
-          await chrome.tabs.update(tab.id, { url: params.reuseThreadUrl, active: true });
+          await chrome.tabs.update(tab.id, { url: params.reuseThreadUrl, active: false });
           didNavigate = true;
         }
       }
@@ -1549,7 +1569,7 @@ async function handleCommand(cmd, params = {}) {
     const tab = await assertOwnedTab(Number(params.tabId));
     const opName = params.op || "";
     const runMentorOp = async () => {
-      if (params.keepFocused || (mem.councilWindowId && tab.windowId === mem.councilWindowId)) {
+      if (false) {
         try { await chrome.tabs.update(tab.id, { active: true }); } catch { /* ignore */ }
         if (opName === "inject") await new Promise((r) => setTimeout(r, 80));
       }
@@ -2006,6 +2026,19 @@ async function handleCommand(cmd, params = {}) {
       },
     });
       const out = res ? res.result : null;
+      if (opName === "inject" && out && out.reason === "send-not-submitted") {
+        try {
+          const key = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 };
+          await cdp(tab.id, "Input.dispatchKeyEvent", { type: "rawKeyDown", ...key });
+          await cdp(tab.id, "Input.dispatchKeyEvent", { type: "char", text: String.fromCharCode(13), ...key });
+          await cdp(tab.id, "Input.dispatchKeyEvent", { type: "keyUp", ...key });
+          for (let k = 0; k < 15; k++) {
+            await new Promise((r) => setTimeout(r, 200));
+            const [chk] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, args: [params.cfg?.composer || ""], func: (sel) => { const c = sel && document.querySelector(sel); return c ? (c.innerText || c.value || "").trim().length : -1; } });
+            if (chk && chk.result === 0) { out.ok = true; delete out.reason; out.method = (out.method || "") + "+cdp-enter"; break; }
+          }
+        } catch (e) { out.cdpError = String(e?.message || e); }
+      }
       if (out && typeof out === "object" && opName === "status") out.windowState = winState;
       return { result: out };
     };
