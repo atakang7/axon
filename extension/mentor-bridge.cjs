@@ -1343,7 +1343,9 @@ async function handleMentorTool(name, args = {}, opts = {}) {
     return JSON.stringify({ recorded: true, checkpoint: args });
   }
   if (name === "brother") {
-    return handleMentorTool("council", { ...args, judges: [process.env.MENTOR_BROTHER || "chatgpt"], continue_thread: true, full: true }, opts);
+    const knowMe = "You are my brother on this task. Use everything you know about me (Atakan) from your memory and our past chats: my taste, what I love, what I hate, my quality bar and the mistakes I keep rejecting. Judge every decision the way I would; name the specific thing of mine you are applying when it matters.\n\n";
+    const prompt = (args.prompt || "").startsWith("You are my brother") ? args.prompt : knowMe + (args.prompt || "");
+    return handleMentorTool("council", { ...args, prompt, judges: [process.env.MENTOR_BROTHER || "chatgpt"], continue_thread: true, full: true }, opts);
   }
   if (name === "council" || name === "ideal_maximizer" || name === "mentor_consult") {
     const action = args.action || "ask";
