@@ -57,9 +57,11 @@ func New(cfg Config) (*Agent, error) {
 		if path == "" {
 			path = DefaultMemoryPath()
 		}
-		if m, err := OpenMemory(path, NewEmbedder(settings)); err == nil && m.Len() > 0 {
+		if m, err := OpenMemory(path, NewEmbedder(settings)); err == nil {
 			memory = m
-			cfg.Tools = append(cfg.Tools, MemorySearchTool(m, filepath.Base(sess.Cwd)))
+		}
+		if memory != nil && memory.Len() > 0 {
+			cfg.Tools = append(cfg.Tools, MemorySearchTool(memory, filepath.Base(sess.Cwd)))
 		}
 	}
 

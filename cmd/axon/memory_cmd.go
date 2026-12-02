@@ -109,7 +109,7 @@ func mdMemory(path string) (axon.MemoryRecord, bool) {
 		text += " — " + strings.Join(w, " ")
 	}
 	info, _ := os.Stat(path)
-	r := axon.MemoryRecord{Key: field("name"), Kind: kind, Scope: "global", Source: "user", Evidence: filepath.Base(path), Text: text}
+	r := axon.MemoryRecord{Key: field("name"), Kind: kind, Scope: "project:" + filepath.Base(filepath.Dir(filepath.Dir(path))), Source: "user", Evidence: filepath.Base(path), Text: text}
 	if info != nil {
 		r.CreatedAt = info.ModTime().Unix()
 	}
