@@ -53,6 +53,7 @@ bridge=$(cd "$(dirname "$0")/../../extension" && pwd)/mentor-bridge.cjs
 [ -f "$bridge" ] && [ -z "${EVAL_NO_COUNCIL:-}" ] && printf 'review:
     required: true
     probe: council_status
+    contract: CONTRACT.md
 ' >> "$run/xdg/axon/axon.yaml"
 export XDG_CONFIG_HOME="$run/xdg"
 # The run knows its wall-clock budget (axon adds the time to tool results);

@@ -2,6 +2,7 @@ package axon
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -31,7 +32,7 @@ func isCouncilTool(name string) bool {
 
 // visualChange reports whether the open run wrote a visual file (or a script
 // next to an index.html) and whether council saw screenshots after that.
-func (s *Session) visualChange() (changed, reviewed bool) {
+func (s *Session) visualChange(contract string) (changed, reviewed bool) {
 	runs := sessionRuns(s)
 	if len(runs) == 0 {
 		return false, false
@@ -52,7 +53,7 @@ func (s *Session) visualChange() (changed, reviewed bool) {
 	for i := last + 1; i < len(s.Messages); i++ {
 		m := s.Messages[i]
 		u := uses[m.ToolCallID]
-		if m.Role == "tool" && !m.ToolFailed && isCouncilTool(u.name) && sentImage(u.args) {
+		if m.Role == "tool" && !m.ToolFailed && isCouncilTool(u.name) && sentImage(u.args) && (contract == "" || sentFile(u.args, contract)) {
 			return true, true
 		}
 	}
@@ -136,4 +137,104 @@ func (a *Agent) reviewerReady(ctx context.Context) error {
 		return errReviewerDown(r.Probe + ": " + oneLine(res.Content, 160))
 	}
 	return nil
+}
+
+// Contract gate: the expectation is declared before the work, not found on
+// the way. The contract file (review.contract) holds the goal, the quality
+// bar, the tech stack, the screens and states, and acceptance checks a
+// screenshot can prove. One brother (a single frontier chat that stays with
+// the run) agrees to it before any other file is written; the judges check
+// the end result against it.
+
+// isBrotherTool matches the brother tool however its MCP server prefixes it.
+func isBrotherTool(name string) bool {
+	return name == "brother" || strings.HasSuffix(name, "__brother") || strings.HasSuffix(name, ".brother")
+}
+
+func sameFile(p, contract string) bool {
+	return p != "" && strings.EqualFold(filepath.Base(p), filepath.Base(contract))
+}
+
+func sentFile(args map[string]any, contract string) bool {
+	list, _ := args["artifacts"].([]any)
+	for _, a := range list {
+		if p, ok := a.(string); ok && sameFile(p, contract) {
+			return true
+		}
+	}
+	return false
+}
+
+// writtenPaths lists the files one write or edit call touches.
+func writtenPaths(input json.RawMessage) []string {
+	var args map[string]any
+	_ = json.Unmarshal(input, &args)
+	top := argString(args, "path")
+	var out []string
+	if top != "" {
+		out = append(out, top)
+	}
+	edits, _ := args["edits"].([]any)
+	for _, e := range edits {
+		if obj, ok := e.(map[string]any); ok {
+			if p := argString(obj, "path"); p != "" {
+				out = append(out, p)
+			}
+		}
+	}
+	return out
+}
+
+// contractAgreed reports whether the brother answered a call that carried
+// the contract, after the contract was last written.
+func (s *Session) contractAgreed(contract string) bool {
+	uses := toolUses(s)
+	last := -1
+	for i, m := range s.Messages {
+		u := uses[m.ToolCallID]
+		if m.Role == "tool" && !m.ToolFailed && isWriteTool(u.name) {
+			for _, p := range writtenPaths(json.RawMessage(u.raw)) {
+				if sameFile(p, contract) {
+					last = i
+				}
+			}
+		}
+	}
+	if last < 0 {
+		return false
+	}
+	for i := last + 1; i < len(s.Messages); i++ {
+		m := s.Messages[i]
+		u := uses[m.ToolCallID]
+		if m.Role == "tool" && isBrotherTool(u.name) && !councilUnanswered(m) && sentFile(u.args, contract) {
+			return true
+		}
+	}
+	return false
+}
+
+// contractBlock refuses a write to anything but the contract until the
+// brother has agreed to the current contract.
+func (a *Agent) contractBlock(name string, input json.RawMessage) string {
+	c := a.settings.Review.Contract
+	if c == "" || !isWriteTool(name) {
+		return ""
+	}
+	paths := writtenPaths(input)
+	only := len(paths) > 0
+	for _, p := range paths {
+		only = only && sameFile(p, c)
+	}
+	if only || a.session.contractAgreed(c) {
+		return ""
+	}
+	return "contract first: nothing but " + c + " may be written until your brother has agreed to it. Write " + c + " with: Goal (one line); Quality bar (what a top studio would ship, named references); Tech stack (exact libraries, versions, how it is served); Screens and states (every one a player sees); Acceptance checks (each one observable in a screenshot or a command, pass/fail); Out of scope. Then call brother with " + c + " in artifacts and ask what is missing, vague or below the bar; revise until it agrees. Every later decision follows the contract."
+}
+
+func reviewNoteFor(contract string) string {
+	if contract == "" {
+		return reviewNote
+	}
+	return strings.Replace(reviewNote, "and call council with those screenshots as artifacts. Ask what is broken or ugly and what a top studio would change;",
+		"and call council with those screenshots and "+contract+" as artifacts. Ask them to check every acceptance check and the quality bar in "+contract+" against the screenshots, pass or fail each;", 1)
 }

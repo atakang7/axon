@@ -1003,6 +1003,18 @@ function synthesizeMaximizer(results, mode = "ask") {
 
 const MENTOR_TOOLS = [
   {
+    name: "brother",
+    description: "Your one frontier brother (default ChatGPT; MENTOR_BROTHER=claude|gemini): a single chat that stays with you for the whole task, so it remembers the contract and every earlier exchange. Use it to write and agree the contract before any work, and when stuck or deciding. Answers in full. Judges (council) are only for checking the end result against the contract.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        prompt: { type: "string", description: "What you need from your brother." },
+        artifacts: { type: "array", items: { type: "string" }, description: "Local file paths: text inlined, screenshots attached as images." },
+      },
+      required: ["prompt"],
+    },
+  },
+  {
     name: "council_status",
     description: "Cheap health check: whether the council can be reached (hub up, Chrome extension connected). Fails when it cannot.",
     inputSchema: { type: "object", properties: {} },
@@ -1330,12 +1342,15 @@ async function handleMentorTool(name, args = {}, opts = {}) {
   if (name === "direction_checkpoint") {
     return JSON.stringify({ recorded: true, checkpoint: args });
   }
+  if (name === "brother") {
+    return handleMentorTool("council", { ...args, judges: [process.env.MENTOR_BROTHER || "chatgpt"], continue_thread: true, full: true }, opts);
+  }
   if (name === "council" || name === "ideal_maximizer" || name === "mentor_consult") {
     const action = args.action || "ask";
     const rawTargets = args.judges || args.providers || (args.provider ? [args.provider] : null);
     const targets = Array.isArray(rawTargets) && rawTargets.length ? rawTargets : ["chatgpt", "claude", "gemini"];
     const rawPrompt = String(args.prompt || args.brief || "").trim();
-    const condensedPrompt = rawPrompt && !/3 strong sentence/i.test(rawPrompt)
+    const condensedPrompt = rawPrompt && !args.full && !/3 strong sentence/i.test(rawPrompt)
       ? `${rawPrompt}\n\nAnswer in 3 strong sentences, condense as much as you can.`
       : rawPrompt;
     const textBody = packArtifacts(condensedPrompt, args.artifacts || []);
