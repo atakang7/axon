@@ -36,6 +36,14 @@ export AXON_DATA_DIR="$run/data"
 base=${XDG_CONFIG_HOME:-$HOME/.config}
 mkdir -p "$run/xdg/axon"
 { cat "$base/axon/axon.yaml" 2>/dev/null; printf '%s\n' "${EVAL_AXON_YAML:-}"; } > "$run/xdg/axon/axon.yaml"
+# council (frontier web-chat review, screenshots included) and the browser come
+# from the mentor bridge; without it the prompt's visual review cannot happen.
+bridge=$(cd "$(dirname "$0")/../../extension" && pwd)/mentor-bridge.cjs
+[ -f "$bridge" ] && [ -z "${EVAL_NO_COUNCIL:-}" ] && printf 'mcp_servers:
+  mentor:
+    command: node
+    args: ["%s"]
+' "$(cygpath -m "$bridge" 2>/dev/null || echo "$bridge")" >> "$run/xdg/axon/axon.yaml"
 [ -f "$base/axon/.env" ] && cp "$base/axon/.env" "$run/xdg/axon/.env"
 udir=$base/axon; [ -f "$udir/models.json" ] || udir=$base/cortex
 for f in "$udir"/catalog*.json; do [ -f "$f" ] && cp "$f" "$run/xdg/axon/"; done
