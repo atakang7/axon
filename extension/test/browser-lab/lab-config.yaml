@@ -1,0 +1,5 @@
+provider: openrouter
+model: deepseek/deepseek-v4.1-flash-1017
+explorer: {}
+pruner: {provider: openrouter, model: deepseek/deepseek-v4-flash}
+context_limit: 100000
