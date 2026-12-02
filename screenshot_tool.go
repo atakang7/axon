@@ -82,7 +82,7 @@ func ScreenshotTool(ws Workspace) Tool {
 		if wait <= 0 {
 			wait = 1500
 		}
-		cctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+		cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
 		cmd := exec.CommandContext(cctx, "node", append([]string{script, url, out, fmt.Sprint(wait)}, views...)...)
 		res, err := cmd.Output()

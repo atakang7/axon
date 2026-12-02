@@ -37,21 +37,20 @@ const done = (o) => { console.log(JSON.stringify(o)); try { proc.kill(); } catch
   };
   const send = (method, params = {}, sessionId) => new Promise((r) => { const i = ++id; wait.set(i, r); ws.send(JSON.stringify({ id: i, method, params, sessionId })); });
 
-  const results = [];
-  for (const v of views) {
+  const shoot = async (v) => {
     const [name, size, kind] = v.split(":"); const [w, h] = size.split("x").map(Number); const mobile = kind === "mobile";
     const { result: { targetId } } = await send("Target.createTarget", { url: "about:blank" });
     const { result: { sessionId } } = await send("Target.attachToTarget", { targetId, flatten: true });
     const problems = [];
     let loaded = false;
-    listeners.length = 0;
     listeners.push((m) => {
       if (m.sessionId !== sessionId) return;
       const p = m.params || {};
+      const noise = (u) => /\/favicon\.ico$/.test(u || "");
       if (m.method === "Runtime.exceptionThrown") problems.push("exception: " + (p.exceptionDetails?.exception?.description || p.exceptionDetails?.text || "").split("\n")[0]);
       if (m.method === "Runtime.consoleAPICalled" && p.type === "error") problems.push("console.error: " + p.args.map((a) => a.value ?? a.description ?? "").join(" ").slice(0, 200));
-      if (m.method === "Log.entryAdded" && p.entry.level === "error") problems.push("log: " + p.entry.text.slice(0, 200) + (p.entry.url ? " (" + p.entry.url + ")" : ""));
-      if (m.method === "Network.responseReceived" && p.response.status >= 400) problems.push(`http ${p.response.status}: ${p.response.url}`);
+      if (m.method === "Log.entryAdded" && p.entry.level === "error" && !noise(p.entry.url)) problems.push("log: " + p.entry.text.slice(0, 200) + (p.entry.url ? " (" + p.entry.url + ")" : ""));
+      if (m.method === "Network.responseReceived" && p.response.status >= 400 && !noise(p.response.url)) problems.push(`http ${p.response.status}: ${p.response.url}`);
       if (m.method === "Network.loadingFailed" && !p.canceled) problems.push("failed: " + p.errorText);
       if (m.method === "Page.loadEventFired") loaded = true;
     });
@@ -59,14 +58,16 @@ const done = (o) => { console.log(JSON.stringify(o)); try { proc.kill(); } catch
     await send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile }, sessionId);
     if (mobile) await send("Emulation.setTouchEmulationEnabled", { enabled: true }, sessionId);
     await send("Page.navigate", { url }, sessionId);
-    for (let i = 0; i < 150 && !loaded; i++) await sleep(100);
+    for (let i = 0; i < 50 && !loaded; i++) await sleep(100);
+    if (!loaded) problems.push("load event not fired after 5s (a resource is hanging); shot taken anyway");
     await sleep(Number(waitMs) || 1500);
     const shot = await send("Page.captureScreenshot", { format: "png" }, sessionId);
     const file = path.join(outDir, `${name}.png`);
     fs.mkdirSync(outDir, { recursive: true });
     fs.writeFileSync(file, Buffer.from(shot.result.data, "base64"));
-    results.push({ viewport: `${name} ${w}x${h}${mobile ? " mobile" : ""}`, file, loaded, problems: [...new Set(problems)] });
-    await send("Target.closeTarget", { targetId });
-  }
+    send("Target.closeTarget", { targetId });
+    return { viewport: `${name} ${w}x${h}${mobile ? " mobile" : ""}`, file, loaded, problems: [...new Set(problems)] };
+  };
+  const results = await Promise.all(views.map(shoot));
   done({ url, results });
 })().catch((e) => done({ error: String(e && e.message || e) }));
