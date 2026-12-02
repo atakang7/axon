@@ -230,7 +230,8 @@ func errorLines(out string, hidden int) string {
 	return "[error lines from the hidden part]\n" + strings.Join(kept, "\n")
 }
 
-const bashOutputDescription = `Read new output from a background shell since the last read. Status is "running" or the exit summary. Returns only the delta — calling this in a poll loop is cheap; rereading the same bytes is not.
+const bashOutputDescription = `Read new output from a background shell since the last read. Status is "running" or the exit summary. Returns only the delta. To wait for a command to finish, call it once with wait_seconds instead of polling: it returns as soon as the shell exits, or when the wait ends.
+  - wait_seconds: optional, up to 300. Block until the shell exits or this many seconds pass.
   - tail_lines: optional. Keep only the last N lines of the delta. Useful for chatty servers.
   - max_bytes: optional. Cap returned bytes (tail kept). Default ~32 KiB; offset still advances past dropped bytes so the next call continues from "now."`
 
@@ -239,15 +240,17 @@ func BashOutputTool(shells *BackgroundShells, lim Limits) Tool {
 		Name:        toolBashOutput,
 		Description: bashOutputDescription,
 		Schema: obj("object", props{
-			"shell_id":   strSchema("Background shell handle, e.g. bash_1."),
-			"tail_lines": intSchema("Optional. Keep only the last N lines of the new delta."),
-			"max_bytes":  intSchema("Optional. Cap returned bytes (tail kept). Default ~32 KiB."),
+			"shell_id":     strSchema("Background shell handle, e.g. bash_1."),
+			"tail_lines":   intSchema("Optional. Keep only the last N lines of the new delta."),
+			"max_bytes":    intSchema("Optional. Cap returned bytes (tail kept). Default ~32 KiB."),
+			"wait_seconds": intSchema("Optional, up to 300. Block until the shell exits or this many seconds pass; use it instead of polling."),
 		}, []string{"shell_id"}),
 		Fn: func(ctx context.Context, raw json.RawMessage) (string, error) {
 			var p struct {
 				ShellID   string `json:"shell_id"`
 				TailLines int    `json:"tail_lines"`
 				MaxBytes  int    `json:"max_bytes"`
+				Wait      int    `json:"wait_seconds"`
 			}
 			if err := json.Unmarshal(raw, &p); err != nil {
 				return "", err
@@ -255,6 +258,9 @@ func BashOutputTool(shells *BackgroundShells, lim Limits) Tool {
 			sh, ok := shells.get(p.ShellID)
 			if !ok {
 				return "", fmt.Errorf("unknown shell_id: %s", p.ShellID)
+			}
+			if p.Wait > 0 {
+				sh.waitExit(ctx, time.Duration(min(p.Wait, 300))*time.Second)
 			}
 			cap := p.MaxBytes
 			if cap <= 0 {

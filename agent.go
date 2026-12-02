@@ -321,7 +321,7 @@ const maxThinkingRetries = 3
 const maxRetryTokens = 64000
 
 // onlyThoughtNote follows a reply that was all thinking. It is not saved.
-const onlyThoughtNote = "[runtime note: your last reply was cut off while you were still thinking: it produced no answer and no tool call. Think briefly now, then act: call the tools for the next step, or answer.]"
+const onlyThoughtNote = "[runtime note: your last reply was cut off while you were still thinking: it produced no answer and no tool call. Think briefly now, then act: call the tools for the next step, or answer. Do not draft code or file contents in your thinking: write them to files with a tool call.]"
 
 // toolMarkupMarkers are fragments that appear only inside a model's native
 // tool-call syntax. Providers are meant to parse that syntax into the
@@ -424,10 +424,10 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 		a.noteBrowserURL(tc.Function.Name, input)
 		out, err := t.Fn(withToolCall(ctx, tc.ID), input)
 		if err != nil {
-			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: err.Error(), ToolFailed: true}, err
+			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: err.Error() + timeNote(), ToolFailed: true}, err
 		}
 
-		return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: out}, nil
+		return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: out + timeNote()}, nil
 	}
 
 	return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: "tool not found", ToolFailed: true}, nil
@@ -519,6 +519,14 @@ func (a *Agent) retryable(err error) bool {
 
 	var dnsErr *net.DNSError
 	if errors.As(err, &dnsErr) {
+		return true
+	}
+
+	// A socket that failed while connecting or reading is a transport failure
+	// whatever its errno: Windows reports a dead peer as WSAETIMEDOUT or
+	// WSAECONNRESET, which match neither Timeout() nor the POSIX constants.
+	var opErr *net.OpError
+	if errors.As(err, &opErr) && (opErr.Op == "read" || opErr.Op == "dial") {
 		return true
 	}
 
