@@ -1,0 +1,215 @@
+{
+  "name": "cortex-agent",
+  "displayName": "Cortex",
+  "description": "An accessible coding workspace with live runtime activity, sessions, and reviewable changes.",
+  "version": "1.15.0",
+  "publisher": "local",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.85.0",
+    "node": ">=22"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onCommand:cortex.focusChat",
+    "onCommand:cortex.ask",
+    "onCommand:cortex.cancel",
+    "onCommand:cortex.undo",
+    "onCommand:cortex.newChat",
+    "onCommand:cortex.openTrace",
+    "onCommand:cortex.openSession",
+    "onCommand:cortex.openConfig",
+    "onCommand:cortex.openTerminal",
+    "onView:cortex.chatView",
+    "onView:cortex.secondaryChatView"
+  ],
+  "main": "./extension-v2.js",
+  "scripts": {
+    "lint": "node --check extension-v2.js && node --check media/webview.js && node --check event-ledger.js && node --check mic-capture.js && node --check scripts/install.cjs && node --check scripts/install-state.cjs",
+    "test": "node --test test/*.test.js",
+    "test:ui": "playwright test",
+    "package": "vsce package --no-dependencies --out dist/",
+    "install:local": "node scripts/install.cjs",
+    "check:installed": "node scripts/install-state.cjs check"
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "cortex.focusChat",
+        "title": "Cortex: Focus"
+      },
+      {
+        "command": "cortex.ask",
+        "title": "Cortex: Ask"
+      },
+      {
+        "command": "cortex.cancel",
+        "title": "Cortex: Stop"
+      },
+      {
+        "command": "cortex.undo",
+        "title": "Cortex: Undo Last Edit"
+      },
+      {
+        "command": "cortex.newChat",
+        "title": "Cortex: New Chat"
+      },
+      {
+        "command": "cortex.openTrace",
+        "title": "Cortex: Open Trace"
+      },
+      {
+        "command": "cortex.openSession",
+        "title": "Cortex: Open Session"
+      },
+      {
+        "command": "cortex.openConfig",
+        "title": "Cortex: Open Config"
+      },
+      {
+        "command": "cortex.openTerminal",
+        "title": "Cortex: Open TUI"
+      }
+    ],
+    "configuration": {
+      "title": "Cortex",
+      "properties": {
+        "cortex.executablePath": {
+          "type": "string",
+          "default": "cortex",
+          "description": "Path or command name for Cortex."
+        },
+        "cortex.configPath": {
+          "type": "string",
+          "default": "",
+          "description": "Optional Cortex config file passed as -config."
+        },
+        "cortex.extraArgs": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "description": "Extra Cortex CLI arguments passed before -prompt."
+        },
+        "cortex.timeoutSeconds": {
+          "type": "number",
+          "default": 1800,
+          "minimum": 5,
+          "maximum": 7200,
+          "description": "Maximum time to wait for a Cortex run."
+        },
+        "cortex.contextLimit": {
+          "type": "number",
+          "default": -1,
+          "minimum": -1,
+          "description": "Estimated input-token ceiling for one request, passed as -context-limit. 0 means no limit at all. -1 (the default) leaves it to cortex.yaml, and otherwise to axon's model.context_limit."
+        },
+        "cortex.mode": {
+          "type": "string",
+          "enum": ["default", "agile"],
+          "default": "default",
+          "description": "How the agent works, passed as -mode. agile: short structured thinking and fast actions. Toggle with /agile."
+        },
+        "cortex.axonDataDir": {
+          "type": "string",
+          "default": "",
+          "description": "Optional AXON_DATA_DIR override."
+        },
+        "cortex.sessionPath": {
+          "type": "string",
+          "default": "",
+          "description": "Optional AXON_SESSION_PATH override."
+        },
+        "cortex.dictationGatewayUrl": {
+          "type": "string",
+          "default": "ws://127.0.0.1:8765",
+          "description": "WebSocket URL of the Android Remote Workstation speech gateway used for microphone dictation."
+        },
+        "cortex.dictationToken": {
+          "type": "string",
+          "default": "",
+          "description": "Pairing token for the dictation gateway. If empty, the token at ~/.android-remote-workstation/token is read automatically."
+        }
+      }
+    },
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "cortex.focusChat"
+        },
+        {
+          "command": "cortex.ask"
+        },
+        {
+          "command": "cortex.cancel"
+        },
+        {
+          "command": "cortex.undo"
+        },
+        {
+          "command": "cortex.newChat"
+        },
+        {
+          "command": "cortex.openTrace"
+        },
+        {
+          "command": "cortex.openSession"
+        },
+        {
+          "command": "cortex.openConfig"
+        },
+        {
+          "command": "cortex.openTerminal"
+        }
+      ]
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "cortex",
+          "title": "Cortex",
+          "icon": "media/cortex.svg"
+        }
+      ],
+      "secondarySidebar": [
+        {
+          "id": "cortex-secondary",
+          "title": "Cortex",
+          "icon": "media/cortex.svg"
+        }
+      ]
+    },
+    "views": {
+      "cortex": [
+        {
+          "id": "cortex.chatView",
+          "name": "Cortex",
+          "type": "webview"
+        }
+      ],
+      "cortex-secondary": [
+        {
+          "id": "cortex.secondaryChatView",
+          "name": "Cortex",
+          "type": "webview"
+        }
+      ]
+    }
+  },
+  "extensionKind": [
+    "workspace"
+  ],
+  "devDependencies": {
+    "@playwright/test": "1.64.1",
+    "@vscode/vsce": "4.0.0",
+    "axe-core": "^4.14.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/atakang7/vscode-cortex.git"
+  },
+  "packageManager": "pnpm@11.25.0"
+}
