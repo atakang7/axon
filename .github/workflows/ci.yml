@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, monorepo]
   pull_request:
   # Callable so release.yml can run this exact gate as a prerequisite rather
   # than keeping a second copy of it. There is one definition of "green".
