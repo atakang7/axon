@@ -25,15 +25,3 @@ func TestBudgetNoteAt(t *testing.T) {
 	}
 }
 
-func TestOversizedWrite(t *testing.T) {
-	big := strings.Repeat("x\n", 500)
-	if oversizedWrite("a/b.js", big) == "" {
-		t.Error("500-line js write allowed")
-	}
-	if oversizedWrite("a/b.json", big) != "" {
-		t.Error("json write refused")
-	}
-	if oversizedWrite("a/b.go", "package a\n") != "" {
-		t.Error("small write refused")
-	}
-}

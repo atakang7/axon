@@ -91,7 +91,10 @@ func New(cfg Config) (*Agent, error) {
 	a.tools = toolset
 
 	if len(sess.Messages) == 0 {
-		sess.Messages = []Msg{{Role: "system", Content: buildSystemPrompt(cfg.SystemPrompt, toolset)}}
+		// The system prompt plus the workspace brief (root, files, build
+		// commands, project instructions). Without the brief a model has to
+		// guess where it is working; a small one guesses wrong.
+		a.initSessionMessages()
 	}
 
 	// Model and Provider are left blank: Model is an interface an embedder can
