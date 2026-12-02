@@ -159,8 +159,8 @@ type Model struct {
 	spinner spinner.Model
 	width   int
 
-	settings       axon.Settings
-	picker         list.Model
+	settings        axon.Settings
+	picker          list.Model
 	pickingModel    bool
 	pickingPruner   bool
 	pickingExplorer bool
@@ -219,9 +219,9 @@ type usage struct {
 // constructs — the first frame is produced by Init.
 func New(opts Options) Model {
 	m := Model{
-		agent:           opts.Agent,
-		turnCtx:         opts.Context,
-		modelName:       opts.ModelName,
+		agent:             opts.Agent,
+		turnCtx:           opts.Context,
+		modelName:         opts.ModelName,
 		prunerName:        opts.PrunerName,
 		explorerName:      opts.ExplorerName,
 		agentName:         opts.AgentName,

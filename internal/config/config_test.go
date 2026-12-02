@@ -213,7 +213,7 @@ func TestLooksLikePath(t *testing.T) {
 	}
 }
 
-func TestDefaultNameIsCortex(t *testing.T) {
+func TestDefaultNameIsAxon(t *testing.T) {
 	_, workDir := workspace(t)
 
 	write(t, filepath.Join(workDir, "cortex.yaml"), "provider: ollama\nmodel: llama3\n")
@@ -223,8 +223,8 @@ func TestDefaultNameIsCortex(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if cfg.Name != "cortex" {
-		t.Errorf("name = %q, want cortex as the default", cfg.Name)
+	if cfg.Name != "axon" {
+		t.Errorf("name = %q, want axon as the default", cfg.Name)
 	}
 }
 func TestSaveModelPersistsAcrossRestarts(t *testing.T) {

@@ -15,8 +15,8 @@ import (
 
 	"github.com/atakang7/axon/v2"
 
-	"github.com/atakang7/cortex/v2/internal/config"
-	"github.com/atakang7/cortex/v2/internal/ui"
+	"github.com/atakang7/axon/v2/internal/config"
+	"github.com/atakang7/axon/v2/internal/ui"
 )
 
 // Cortex speaks the stable ACP v1 subset Setpoint and editors need directly
@@ -63,11 +63,11 @@ type acpSession struct {
 }
 
 type acpServer struct {
-	cfg         config.Config
-	settings    axon.Settings
-	model       axon.Model
-	side        sideModels
-	trace       *ui.TraceLog
+	cfg      config.Config
+	settings axon.Settings
+	model    axon.Model
+	side     sideModels
+	trace    *ui.TraceLog
 
 	writeMu   sync.Mutex
 	sessionMu sync.Mutex
@@ -80,12 +80,12 @@ func runACP(cfg config.Config, settings axon.Settings, model axon.Model, side si
 	defer stop()
 
 	s := &acpServer{
-		cfg:         cfg,
-		settings:    settings,
-		model:       model,
-		side:        side,
-		trace:       trace,
-		sessions:    make(map[string]*acpSession),
+		cfg:      cfg,
+		settings: settings,
+		model:    model,
+		side:     side,
+		trace:    trace,
+		sessions: make(map[string]*acpSession),
 	}
 	defer s.close()
 
@@ -149,7 +149,7 @@ func (s *acpServer) handle(ctx context.Context, req acpRequest) (any, *acpRPCErr
 			"agentCapabilities": map[string]any{
 				"loadSession": false,
 			},
-			"agentInfo": map[string]any{"name": "cortex", "version": version},
+			"agentInfo": map[string]any{"name": "axon", "version": version},
 		}, nil
 
 	case "authenticate":
