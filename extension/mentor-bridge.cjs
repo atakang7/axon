@@ -588,7 +588,7 @@ async function prepareAndInjectJudge(siteKey, promptText, sessionKey, opts = {})
       tier: tier.badge,
       frontierVerified: tier.frontier,
       repairedSelectors: backfired,
-      error: `Failed to submit prompt on ${siteCfg.name} (${injected?.reason || "inject-failed"}, pageId=${tabId})`,
+      error: `Failed to submit prompt on ${siteCfg.name} (${injected?.reason || "inject-failed"}${injected?.method ? ", method=" + injected.method + ", input=" + injected.inputMethod + ", left=" + injected.remainingLen : ""}, pageId=${tabId})`,
     };
   }
 
@@ -805,6 +805,7 @@ async function sendPromptViaExtension(siteKey, promptText, sessionKey, opts = {}
   let sawStreaming = false;
   let sawActivity = false;
   let firstSeen = null;
+  let emptyTicks = 0, reloaded = false;
   if (initialDelayMs > 0 && Date.now() + initialDelayMs < deadline) await sleep(initialDelayMs);
 
   while (Date.now() < deadline) {
@@ -829,6 +830,16 @@ async function sendPromptViaExtension(siteKey, promptText, sessionKey, opts = {}
     }
     trace("poll", snap ? `streaming=${snap.streaming} count=${snap.count}/${prevCount} len=${(snap.last || "").length} last=${JSON.stringify((snap.last || "").slice(-60))}` : "null");
     if (snap?.streaming) sawStreaming = true;
+    // A background tab can finish the reply without rendering it (Claude shows
+    // an empty page). Reload the chat once so the answer is in the DOM.
+    emptyTicks = (sawStreaming && !snap.streaming && !snap.count && !snap.last) ? emptyTicks + 1 : 0;
+    if (emptyTicks >= 2 && !reloaded) {
+      reloaded = true;
+      trace("reload empty tab");
+      await extCall("navigate_page", { groupKey: opts.groupKey || "cortex-council", pageId: tabId, type: "reload" }, 10000).catch(() => null);
+      await sleep(1500);
+      continue;
+    }
     // Right after a new chat opens the page can still show the old chat's
     // reply for a moment; never take that text as the answer.
     if (firstSeen === null) firstSeen = snap.streaming ? "" : (snap.last || "");
