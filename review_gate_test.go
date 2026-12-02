@@ -1,6 +1,10 @@
 package axon
 
-import "testing"
+import (
+	"context"
+	"strings"
+	"testing"
+)
 
 func TestVisualChangeNeedsCouncilWithScreenshots(t *testing.T) {
 	b := newRunBuilder(t)
@@ -29,5 +33,37 @@ func TestNonVisualChangeNeedsNoReview(t *testing.T) {
 	b.call(toolEdit, map[string]any{"path": "a.go"}, "edited a.go", false)
 	if c, _ := b.s.visualChange(); c {
 		t.Fatal("a Go change is not visual")
+	}
+}
+
+func TestRequiredReviewStopsWithoutAReviewer(t *testing.T) {
+	a := &Agent{settings: Settings{Review: ReviewSettings{Required: true}}.WithDefaults()}
+	if err := a.reviewerReady(context.Background()); err == nil || !strings.Contains(err.Error(), "no council tool") {
+		t.Fatalf("no council tool must stop the turn: %v", err)
+	}
+	a.tools = []Tool{{Name: "mentor__council"}}
+	if err := a.reviewerReady(context.Background()); err != nil {
+		t.Fatalf("a council tool without a probe is enough: %v", err)
+	}
+	a.settings.Review.Required = false
+	a.tools = nil
+	if err := a.reviewerReady(context.Background()); err != nil {
+		t.Fatalf("not required: %v", err)
+	}
+}
+
+func TestCouncilUnanswered(t *testing.T) {
+	for _, c := range []struct {
+		m    Msg
+		want bool
+	}{
+		{Msg{Content: "# Frontier Council — 0/3 Brothers Responded"}, true},
+		{Msg{Content: "Chrome extension is not connected yet"}, true},
+		{Msg{Content: "boom", ToolFailed: true}, true},
+		{Msg{Content: "# Frontier Council — 2/3 Brothers Responded\nthe sky is too dark"}, false},
+	} {
+		if got := councilUnanswered(c.m); got != c.want {
+			t.Errorf("%q: got %v", c.m.Content, got)
+		}
 	}
 }

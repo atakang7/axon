@@ -1,8 +1,11 @@
 package axon
 
 import (
+	"context"
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
@@ -100,4 +103,37 @@ func (a *Agent) hasCouncil() bool {
 func fileExists(p string) bool {
 	_, err := os.Stat(p)
 	return err == nil
+}
+
+// errReviewerDown stops a turn whose required reviewer cannot be reached.
+func errReviewerDown(why string) error {
+	return fmt.Errorf("axon: reviewer unavailable (%s); review.required is set, so work stops here instead of going on unjudged. Start Chrome with the bridge extension connected, then resume", why)
+}
+
+var councilNone = regexp.MustCompile(`(?i)\b0/\d+ [^\n]*responded|not connected`)
+
+// councilUnanswered reports a council result no reviewer contributed to.
+func councilUnanswered(m Msg) bool {
+	return m.ToolFailed || councilNone.MatchString(m.Content)
+}
+
+// reviewerReady checks, when review is required, that a council tool exists
+// and that the configured probe reaches it.
+func (a *Agent) reviewerReady(ctx context.Context) error {
+	r := a.settings.Review
+	if !r.Required {
+		return nil
+	}
+	if !a.hasCouncil() {
+		return errReviewerDown("no council tool is configured")
+	}
+	if r.Probe == "" || !a.hasTool(r.Probe) {
+		return nil
+	}
+	var tc ToolCall
+	tc.ID, tc.Function.Name, tc.Function.Arguments = "review-probe", r.Probe, "{}"
+	if res := a.runTool(ctx, tc); councilUnanswered(res) {
+		return errReviewerDown(r.Probe + ": " + oneLine(res.Content, 160))
+	}
+	return nil
 }
