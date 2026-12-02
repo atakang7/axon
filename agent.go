@@ -423,6 +423,9 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 		}
 
 		input := coerceArgs(t.Schema, json.RawMessage(tc.Function.Arguments))
+		if msg := a.contractBlock(tc.Function.Name, input); msg != "" {
+			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: msg, ToolFailed: true}, nil
+		}
 		if msg := a.browserShellBlock(tc.Function.Name, input); msg != "" {
 			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: msg, ToolFailed: true}, nil
 		}

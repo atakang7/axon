@@ -124,9 +124,9 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 				a.emit(ctx, Event{Kind: KindInfo, Text: "change not checked yet (" + v.state + "); asking for a check"})
 				continue
 			}
-			if changed, reviewed := a.session.visualChange(); changed && !reviewed && reviewNotes < 2 && a.hasCouncil() && !a.settings.Goals.DisableNudges {
+			if changed, reviewed := a.session.visualChange(a.settings.Review.Contract); changed && !reviewed && reviewNotes < 2 && a.hasCouncil() && !a.settings.Goals.DisableNudges {
 				reviewNotes++
-				a.turnNote = reviewNote
+				a.turnNote = reviewNoteFor(a.settings.Review.Contract)
 				a.turnCancel.Store(nil)
 				cancel()
 				a.emit(ctx, Event{Kind: KindInfo, Text: "visual change not reviewed; asking for council review"})

@@ -70,8 +70,14 @@ type ReviewSettings struct {
 	// tool, a failed Probe at turn start, or a council call nobody answered.
 	// Work without a reviewer is work nobody judged.
 	Required bool `yaml:"required"`
+	// Contract names the file (e.g. CONTRACT.md) that declares the goal,
+	// quality bar, tech stack, screens and acceptance checks. When set, no
+	// other file may be written until the brother has agreed to the current
+	// contract, and judges check the end result against it. Decided up
+	// front, the expectation can be met; decided on the fly, it drifts.
+	Contract string `yaml:"contract"`
 	// Probe names a cheap tool called with {} at turn start to prove the
-	// reviewer is reachable (for the mentor bridge: list_pages).
+	// reviewer is reachable (for the mentor bridge: council_status).
 	Probe string `yaml:"probe"`
 }
 
