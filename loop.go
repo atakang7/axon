@@ -41,7 +41,7 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 	var assistantText string
 	a.nudge = ""
 	a.turnNote = ""
-	verifyNotes, echoNotes, textCallNotes := 0, 0, 0
+	verifyNotes, echoNotes, textCallNotes, reviewNotes := 0, 0, 0, 0
 
 	for iteration := 1; ; iteration++ {
 		// Checked before the model call, not after, so the cap is a bound on
@@ -118,6 +118,14 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 				a.turnCancel.Store(nil)
 				cancel()
 				a.emit(ctx, Event{Kind: KindInfo, Text: "change not checked yet (" + v.state + "); asking for a check"})
+				continue
+			}
+			if changed, reviewed := a.session.visualChange(); changed && !reviewed && reviewNotes < 2 && a.hasCouncil() && !a.settings.Goals.DisableNudges {
+				reviewNotes++
+				a.turnNote = reviewNote
+				a.turnCancel.Store(nil)
+				cancel()
+				a.emit(ctx, Event{Kind: KindInfo, Text: "visual change not reviewed; asking for council review"})
 				continue
 			}
 			if v.wrote && v.state != "verified" {
