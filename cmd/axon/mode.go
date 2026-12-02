@@ -59,11 +59,19 @@ func applyMode(cfg *config.Config, settings *axon.Settings, mode string) error {
 		if settings.Model.ReasoningEffort == "" {
 			settings.Model.ReasoningEffort = "low"
 		}
+		modeResultNote = agileResultNote
 		return nil
 	default:
 		return fmt.Errorf("unknown mode %q: use %s or %s", mode, modeDefault, modeAgile)
 	}
 }
+
+// modeResultNote is appended to every tool result (axon Config.ResultNote).
+// Small models drift from a system prompt within a few turns; a one-line
+// reminder next to each result keeps them on the format.
+var modeResultNote string
+
+const agileResultNote = "\n\n[agile: think in at most 5 lines (GOAL / KNOW / NEXT / CHECK). Same result twice means change approach, never retry. Act, don't deliberate.]"
 
 // agileThinking is the thinking-format section of the agile prompt, for
 // configs that bring their own role text.
