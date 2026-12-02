@@ -36,19 +36,19 @@ export AXON_DATA_DIR="$run/data"
 base=${XDG_CONFIG_HOME:-$HOME/.config}
 mkdir -p "$run/xdg/axon"
 { cat "$base/axon/axon.yaml" 2>/dev/null; printf '%s\n' "${EVAL_AXON_YAML:-}"; } > "$run/xdg/axon/axon.yaml"
-# council (frontier web-chat review, screenshots included) and the browser come
-# from the mentor bridge; without it the prompt's visual review cannot happen.
-bridge=$(cd "$(dirname "$0")/../../extension" && pwd)/mentor-bridge.cjs
-[ -f "$bridge" ] && [ -z "${EVAL_NO_COUNCIL:-}" ] && printf 'mcp_servers:
-  mentor:
-    command: node
-    args: ["%s"]
-' "$(cygpath -m "$bridge" 2>/dev/null || echo "$bridge")" >> "$run/xdg/axon/axon.yaml"
 [ -f "$base/axon/.env" ] && cp "$base/axon/.env" "$run/xdg/axon/.env"
 udir=$base/axon; [ -f "$udir/models.json" ] || udir=$base/cortex
 for f in "$udir"/catalog*.json; do [ -f "$f" ] && cp "$f" "$run/xdg/axon/"; done
 route=$(sed -n "s|.*\"$model\": *\"\([^\"]*\)\".*|\1|p" "$udir/models.json" 2>/dev/null | head -1)
 printf '{"provider":"openrouter","model":"%s","route":"%s","browser":true,"mentor":true}\n' "$model" "$route" > "$run/xdg/axon/models.json"
+# council (frontier web-chat review, screenshots included) and the browser come
+# from the mentor bridge; without it the prompt's visual review cannot happen.
+bridge=$(cd "$(dirname "$0")/../../extension" && pwd)/mentor-bridge.cjs
+[ -f "$bridge" ] && [ -z "${EVAL_NO_COUNCIL:-}" ] && printf 'mcp_servers:
+    mentor:
+        command: node
+        args: ["%s"]
+' "$(cygpath -m "$bridge" 2>/dev/null || echo "$bridge")" >> "$run/config.yaml"
 export XDG_CONFIG_HOME="$run/xdg"
 # The run knows its wall-clock budget (axon adds the time to tool results);
 # it is a little under the hard timeout so the report fits.
