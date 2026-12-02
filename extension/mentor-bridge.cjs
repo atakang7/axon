@@ -836,7 +836,11 @@ async function sendPromptViaExtension(siteKey, promptText, sessionKey, opts = {}
     if (hasNewTurn && snap.last) {
       if (!snap.streaming && snap.last === lastText && snap.last.length > 0) {
         stableTicks++;
-        if (stableTicks >= 2) {
+        // A thinking judge shows a one-line status ("Checking the circle's
+        // centering...") that sits still between steps; do not take it as the
+        // answer. A short single line with no closing punctuation waits longer.
+        const statusLike = snap.last.length < 160 && !snap.last.includes("\n") && !/[.!?:)\]`"']\s*$/.test(snap.last.trim());
+        if (stableTicks >= (statusLike ? 20 : 2)) {
           if (snap.url && !snap.url.endsWith("/new")) {
             sessionLastUrls[sessionKey] = sessionLastUrls[sessionKey] || {};
             sessionLastUrls[sessionKey][siteKey] = snap.url;
