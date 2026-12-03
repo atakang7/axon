@@ -386,7 +386,79 @@ async function resolveTargetTab0(params, groupKey) {
   throw new Error("No open tab in Cortex's Tab Group yet. Call new_page with a URL first.");
 }
 
+// Requests in flight per tab, seen by the browser itself (every resource type, no page patching).
+// Only the top document's own requests count: ads and widgets in iframes, images and fonts never block reading.
+// A request open longer than 4s is a stream, long-poll or beacon: it never means "still loading".
+const inflight = new Map();
+const NET_IGNORE = new Set(["websocket", "ping", "csp_report", "media", "image", "font", "sub_frame"]);
+try {
+  const all = { urls: ["<all_urls>"] };
+  chrome.webRequest.onBeforeRequest.addListener((d) => {
+    if (d.tabId < 0 || (d.frameId !== 0 && d.type !== "main_frame") || NET_IGNORE.has(d.type)) return;
+    let m = inflight.get(d.tabId); if (!m) inflight.set(d.tabId, (m = new Map()));
+    m.set(d.requestId, d.type === "main_frame" ? -Date.now() : Date.now()); // negative = the document itself
+  }, all);
+  const end = (d) => { inflight.get(d.tabId)?.delete(d.requestId); };
+  chrome.webRequest.onCompleted.addListener(end, all);
+  chrome.webRequest.onErrorOccurred.addListener(end, all);
+} catch { /* no webRequest permission: DOM signals only */ }
+chrome.tabs.onRemoved.addListener((id) => inflight.delete(id));
+// The main document request still open = the new page has not even arrived (no age limit).
+function documentPending(tabId) {
+  const m = inflight.get(tabId); if (!m) return false;
+  for (const [id, t] of m) { if (t < 0) { if (Date.now() + t > 120000) m.delete(id); else return true; } }
+  return false;
+}
+function loadingRequests(tabId) {
+  const m = inflight.get(tabId); if (!m) return 0;
+  const now = Date.now(); let n = 0;
+  for (const [id, t] of m) { if (t < 0) continue; if (now - t > 60000) m.delete(id); else if (now - t < 4000) n++; }
+  return n;
+}
+
+// The one wait every navigation uses. Hard gates first, then a settle on real signals:
+//  1. the NEW document is the one loaded (created after the navigation started, not the old or blank page)
+//  2. its HTML is parsed (readyState is not "loading")
+//  3. settled: at most one request in flight (sites keep a tracker or poll going) and no DOM change
+//     for 250ms, no visible spinner, something rendered
+// At the cap it returns what was still busy, so the caller can wait_for the element it needs.
+function stillLoadingNote(s) {
+  if (!s || s.settled !== false) return "";
+  // Tell the agent which stuck state this is and how to get out of it.
+  const secs = Math.round(s.waitedMs / 1000);
+  const state = s.documentPending ? "the server has not sent the page yet"
+    : !s.href || /^about:blank/.test(s.href) ? "the page never started loading"
+    : !s.ready ? "nothing has rendered yet"
+    : s.busy ? "a loading spinner is still showing"
+    : s.stillLoading ? `${s.stillLoading} requests still open` : "the page keeps changing";
+  return `\nPAGE NOT SETTLED after ${secs}s: ${state}. It may still finish, or it may never load. Recover: ` +
+    `wait_for the element you need (short timeout); if it does not come, navigate_page type=reload once; ` +
+    `if it is still blank or spinning after that, the site is down or blocking you: stop and go another way.`;
+}
+async function settlePage(tabId, { since = 0, capMs = 12000, blankOk = false } = {}) {
+  const t0 = Date.now(); let netQuiet = 0; let q = null; let net = 0;
+  while (Date.now() - t0 < capMs) {
+    q = await quietTab(tabId);
+    if (q && q.errorPage) return q;
+    net = loadingRequests(tabId);
+    const now = Date.now();
+    netQuiet = net > 1 ? 0 : (netQuiet || now);
+    // A same-document or bfcache navigation keeps the old timeOrigin: after 2s, trust the URL instead.
+    const pending = documentPending(tabId);
+    const fresh = !pending && q && q.href && (blankOk || !/^about:blank/.test(q.href)) && (q.born >= since || now - t0 > 2000);
+    const spinner = q && q.busy && now - t0 < 4000; // a "loading" class that never goes away must not block
+    if (fresh && q.ready && !spinner && q.idle >= 250 && netQuiet && now - netQuiet >= 250) return { ...q, settled: true, waitedMs: now - t0 };
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  return { ...(q || {}), settled: false, waitedMs: Date.now() - t0, stillLoading: net, documentPending: documentPending(tabId) };
+}
+
 function waitForTabComplete(tabId, timeoutMs = 15000, navigated = false) {
+  // Navigations settle on real signals; an untouched tab only needs its current load to finish.
+  if (navigated) return settlePage(tabId, { since: Date.now() - 500, capMs: Math.min(timeoutMs, 12000) });
+  return waitForTabCompleteOld(tabId, timeoutMs, navigated);
+}
+function waitForTabCompleteOld(tabId, timeoutMs = 15000, navigated = false) {
   return new Promise((resolve) => {
     let done = false;
     let sawLoading = !navigated;
@@ -604,7 +676,7 @@ function __cortexQuiet() {
   const idle = Date.now() - window.__cxLast;
   const rendered = live >= 3 || (idle >= 250 && (live >= 1 || !!document.querySelector("frame,iframe") || ((document.body && document.body.innerText) || "").trim().length > 40)) ||
     (document.readyState === "complete" && idle >= 1500);
-  return { ready: document.readyState !== "loading" && rendered, idle, busy };
+  return { ready: document.readyState !== "loading" && rendered, idle, busy, href: location.href, born: performance.timeOrigin };
 }
 async function quietTab(tabId) {
   try {
@@ -753,7 +825,10 @@ async function withAutoSnapshot(text, change, params) {
     const shoot = () => Promise.race([handleCommand("take_snapshot", { pageId: params.pageId, _skipPrep: true }), new Promise((r) => setTimeout(() => r(null), 6000))]);
     let snap = await shoot();
     // A cold load can settle before the page has a title or any control: look once more.
-    if (snap && !/\[e\d+\]/.test(String(snap.text || ""))) { await new Promise((r) => setTimeout(r, 1500)); snap = (await shoot()) || snap; }
+    if (snap && !/\[e\d+\]/.test(String(snap.text || ""))) {
+      await new Promise((r) => setTimeout(r, 1500)); snap = (await shoot()) || snap;
+      if (snap && !/\[e\d+\]/.test(String(snap.text || ""))) snap.text = String(snap.text || "") + "\n(no controls on this page yet: if you expected some, it may be blank, blocked or still loading: wait_for one, else reload once, else go another way)";
+    }
     if (!snap) return { text: text + "\n(page is heavy; auto-snapshot skipped — take_snapshot with selector if you need UIDs)" };
     if (String(snap.text || "").length > 7000) snap.text = String(snap.text).slice(0, 6000) + "\n...(truncated; take_snapshot with selector for more)";
     const body = String(snap?.text || "").split("\n").filter((l) => !/^PageId:/.test(l)).join("\n");
@@ -826,7 +901,7 @@ async function handleCommand(cmd, params = {}) {
       collapsed: false,
     });
     try { await chrome.tabs.update(tab.id, { autoDiscardable: false }); } catch { /* ignore */ }
-    __p.push(Date.now()); await waitForTabComplete(tab.id, params.timeout || 15000);
+    __p.push(Date.now()); const settled = await settlePage(tab.id, { since: __p[0] - 50, capMs: Math.min(params.timeout || 12000, 12000), blankOk: targetUrl === "about:blank" });
     __p.push(Date.now()); await ensurePageTelemetry(tab.id);
     const updated = await chrome.tabs.get(tab.id);
     const tabs = await listGroupTabs(groupKey, false);
@@ -834,8 +909,8 @@ async function handleCommand(cmd, params = {}) {
     if (wr && wr.errorPage) {
       throw new Error(`Failed to open ${targetUrl}: page could not be reached (${wr.error || "DNS/network error"})`);
     }
-    if (params.profile) return { text: "PROFILE create " + (__p[1] - __p[0]) + " load " + (__p[2] - __p[1]) + " inject " + (__p[3] - __p[2]) + " ready " + (__p[4] - __p[3]) };
-    return withAutoSnapshot(`Opened ${updated.url} in Tab Group "${groupTitle}" (pageId=${updated.id}).\n` + formatPagesBlock(tabs, updated.id), "URL ->", { pageId: updated.id });
+    if (params.profile) return { text: "PROFILE create " + (__p[1] - __p[0]) + " load " + (__p[2] - __p[1]) + " inject " + (__p[3] - __p[2]) + " ready " + (__p[4] - __p[3]) + " settle " + JSON.stringify({ settled: settled.settled, waited: settled.waitedMs, net: !!chrome.webRequest, href: settled.href, born: settled.born, since: __p[0], reqs: [...(inflight.get(tab.id) || new Map()).values()].map((t) => t < 0 ? "D" + (Date.now() + t) : Date.now() - t) }) };
+    return withAutoSnapshot(`Opened ${updated.url} in Tab Group "${groupTitle}" (pageId=${updated.id}).${stillLoadingNote(settled)}\n` + formatPagesBlock(tabs, updated.id), "URL ->", { pageId: updated.id });
   }
 
   if (cmd === "select_page") {
@@ -869,6 +944,7 @@ async function handleCommand(cmd, params = {}) {
     }
     if (params.url && navType === "url" && params.pageId == null && !(await listGroupTabs(groupKey, false)).length) return handleCommand("new_page", params);
     const tab = await resolveTargetTab(params, groupKey);
+    const navStart = Date.now();
     if (navType === "reload") {
       await chrome.tabs.reload(tab.id, { bypassCache: Boolean(params.ignoreCache) });
     } else if (navType === "back") {
@@ -878,14 +954,15 @@ async function handleCommand(cmd, params = {}) {
     } else if (params.url) {
       await chrome.tabs.update(tab.id, { url: params.url });
     }
-    await waitForTabComplete(tab.id, params.timeout || 15000, true);
+    // back/forward can restore a cached page that keeps its old timeOrigin
+    const settled = await settlePage(tab.id, { since: /back|forward/.test(navType) ? 0 : navStart - 50, capMs: Math.min(params.timeout || 12000, 12000) });
     await ensurePageTelemetry(tab.id);
     const updated = await chrome.tabs.get(tab.id);
     const wr = await waitReady(updated.id);
     if (wr && wr.errorPage) {
       throw new Error(`Navigation failed for ${params.url || updated.url}: page could not be reached (${wr.error || "DNS/network error"})`);
     }
-    return withAutoSnapshot(`Navigated pageId=${updated.id} to ${updated.url} (${updated.title || ""}).`, "URL ->", { pageId: updated.id });
+    return withAutoSnapshot(`Navigated pageId=${updated.id} to ${updated.url} (${updated.title || ""}).${stillLoadingNote(settled)}`, "URL ->", { pageId: updated.id });
   }
 
   if (cmd === "take_snapshot") {
@@ -1736,7 +1813,7 @@ async function handleCommand(cmd, params = {}) {
       if (tab.groupId && tab.groupId > 0) {
         try { await chrome.tabGroups.update(tab.groupId, { collapsed: false }); } catch { /* ignore */ }
       }
-      await waitForTabComplete(tab.id, 15000, didNavigate);
+      await waitForTabCompleteOld(tab.id, 15000, didNavigate); // the caller waits for the composer itself
       await wakeBackgroundPage(tab.id);
       const updated = await chrome.tabs.get(tab.id);
       return { tabId: updated.id, url: updated.url, title: updated.title || "" };
