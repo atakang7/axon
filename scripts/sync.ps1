@@ -57,6 +57,8 @@ if (-not $NoBuild) {
         if (Test-Path $dst) {
             # a running exe cannot be overwritten on Windows, but it can be renamed
             if (Test-Path $prev) { Remove-Item -Force $prev -ErrorAction SilentlyContinue }
+            # the previous copy may still be running too: park it under a unique name
+            if (Test-Path $prev) { $prev = $dst -replace '\.exe$', ".prev-$(Get-Date -Format 'yyyyMMddHHmmss').exe" }
             Move-Item -Force $dst $prev
         }
         Copy-Item -Force $new $dst
