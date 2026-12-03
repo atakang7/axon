@@ -203,12 +203,26 @@ const cdpAttached = new Set();
 chrome.debugger?.onDetach?.addListener((src) => cdpAttached.delete(src.tabId));
 // Trusted (CDP) prompt submit: focus composer, replace text via Input.insertText, real mouse click on send.
 // Gemini rejects/errs on synthetic input, so it uses this as its primary path.
+async function typeKeys(tabId, text) {
+  const pending = [];
+  for (const ch of text.replace(/\r\n?/g, "\n")) {
+    const ev = ch === "\n"
+      ? { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13, modifiers: 8, text: "\r", unmodifiedText: "\r" }
+      : { key: ch, text: ch, unmodifiedText: ch };
+    pending.push(cdp(tabId, "Input.dispatchKeyEvent", { type: "keyDown", ...ev }));
+    pending.push(cdp(tabId, "Input.dispatchKeyEvent", { type: "keyUp", key: ev.key, code: ev.code, windowsVirtualKeyCode: ev.windowsVirtualKeyCode, modifiers: ev.modifiers || 0 }));
+    if (pending.length >= 80) await Promise.all(pending.splice(0));
+  }
+  await Promise.all(pending);
+}
+
 async function trustedSubmit(tab, params) {
   const sendSel = params.cfg?.send || "button[aria-label*=Send i],button.send-button,button[data-testid=send-button]";
   const compSel = params.cfg?.composer || "[contenteditable=true]";
   const ev = await cdp(tab.id, "Runtime.evaluate", { returnByValue: true, expression: `(()=>{const c=document.querySelector(${JSON.stringify(compSel)});if(!c)return null;c.focus();document.execCommand("selectAll");return 1})()` });
   if (!ev?.result?.value) return { ok: false, why: "no-composer" };
-  if (params.text) await cdp(tab.id, "Input.insertText", { text: String(params.text) });
+  // Real keystrokes like Claude in Chrome: Gemini rejects a prompt pasted with no key events.
+  if (params.text) await typeKeys(tab.id, String(params.text));
   await new Promise((r) => setTimeout(r, 300));
   const lenExpr = `(()=>{const c=document.querySelector(${JSON.stringify(compSel)});return c?(c.innerText||c.value||"").trim().length:-1})()`;
   const btnExpr = `(()=>{const b=[...document.querySelectorAll(${JSON.stringify(sendSel)})].find(x=>x.offsetParent&&!x.disabled);if(!b)return null;const r=b.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`;
@@ -229,7 +243,21 @@ async function trustedSubmit(tab, params) {
   return { ok: false, why: "not-cleared", len: lf?.result?.value, clicks };
 }
 
-chrome.debugger.onDetach.addListener((src) => { if (src.tabId) cdpAttached.delete(src.tabId); });
+chrome.debugger.onDetach.addListener((src) => { if (src.tabId) { cdpAttached.delete(src.tabId); screencasts.delete(src.tabId); } });
+
+// Same trick as Claude in Chrome: a tiny screencast makes Chrome really render a
+// background tab (like a tab you are looking at). Focus emulation alone is not
+// enough; Gemini rejects sends from an unrendered tab ("something went wrong").
+const screencasts = new Map();
+chrome.debugger.onEvent.addListener((src, method, params) => {
+  if (method === "Page.screencastFrame" && src.tabId) chrome.debugger.sendCommand({ tabId: src.tabId }, "Page.screencastFrameAck", { sessionId: params.sessionId }).catch(() => {});
+});
+async function keepRendering(tabId, ms = 15000) {
+  const cur = screencasts.get(tabId);
+  if (cur) clearTimeout(cur);
+  else await cdp(tabId, "Page.startScreencast", { format: "jpeg", quality: 1, maxWidth: 16, maxHeight: 16, everyNthFrame: 30 });
+  screencasts.set(tabId, setTimeout(() => { screencasts.delete(tabId); chrome.debugger.sendCommand({ tabId }, "Page.stopScreencast", {}).catch(() => {}); }, ms));
+}
 
 async function cdp(tabId, method, params = {}) {
   if (!cdpAttached.has(tabId)) {
@@ -453,6 +481,7 @@ async function ensurePageTelemetry(tabId) {
 async function wakeBackgroundPage(tabId) {
   // CDP focus emulation keeps the tab visible/focused/unthrottled without touching page JS.
   // Monkey-patching page globals (old path) trips site integrity checks (Gemini "encountered an error").
+  try { await keepRendering(tabId); } catch { /* ignore */ }
   try { await cdp(tabId, "Page.setWebLifecycleState", { state: "active" }); return; } catch { /* fall back */ }
   try {
     await chrome.scripting.executeScript({
@@ -1626,6 +1655,8 @@ async function handleCommand(cmd, params = {}) {
               for (let k = 0; k < 40; k++) { await new Promise((r) => setTimeout(r, 250)); const c = await cdp(tab.id, "Runtime.evaluate", { returnByValue: true, expression: `!!document.querySelector(${JSON.stringify(params.cfg?.composer || "[contenteditable=true]")})&&document.readyState==="complete"` }); if (c?.result?.value) break; }
               await new Promise((r) => setTimeout(r, 800));
             }
+            // A freshly loaded Gemini app answers "I encountered an error" if we send before it settles.
+            try { const age = await cdp(tab.id, "Runtime.evaluate", { returnByValue: true, expression: "performance.now()" }); const wait = 4000 - Number(age?.result?.value || 0); if (wait > 0) await new Promise((r) => setTimeout(r, wait)); } catch { /* ignore */ }
             const t = await trustedSubmit(tab, params);
             if (t.ok) return { result: { ok: true, method: t.method + (attempt ? "+reload" : ""), inputMethod: "cdp" } };
             lastWhy = `${t.why} len=${t.len} clicks=${t.clicks}`;
