@@ -113,3 +113,40 @@ func TestStepWithImagesRecordsPaths(t *testing.T) {
 		t.Fatal("the model's request has no image")
 	}
 }
+
+func TestCleanSystemEnvStripsAllCredentials(t *testing.T) {
+	t.Setenv("OPENROUTER_API_KEY", "sk-or-secret")
+	t.Setenv("ANTHROPIC_API_KEY", "sk-ant-secret")
+	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "oauth-secret")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "aws-secret")
+	env := cleanSystemEnv()
+	joined := strings.Join(env, "\n")
+	for _, secret := range []string{"sk-or-secret", "sk-ant-secret", "oauth-secret", "aws-secret", "OPENROUTER_API_KEY", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"} {
+		if strings.Contains(joined, secret) {
+			t.Fatalf("cleanSystemEnv leaked %q", secret)
+		}
+	}
+}
+
+func TestBrowserScreenshotProjectedOnlyForVisionModels(t *testing.T) {
+	dir := t.TempDir()
+	shot := filepath.Join(dir, "shot.png")
+	if err := os.WriteFile(shot, []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 0}, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	msgs := []map[string]any{
+		{"role": "user", "content": "open site"},
+		{"role": "assistant", "tool_calls": []any{map[string]any{"id": "c1"}}},
+		{"role": "tool", "tool_call_id": "c1", "content": "[screenshot saved to " + shot + "]"},
+	}
+	// Text-only model must not receive image_url parts.
+	textProj, _ := json.Marshal(withImagePartsForModel(msgs, false))
+	if strings.Contains(string(textProj), "image_url") {
+		t.Fatalf("text-only model received image_url: %s", textProj)
+	}
+	// Vision model receives the live browser screenshot frame.
+	visProj, _ := json.Marshal(withImagePartsForModel(msgs, true))
+	if !strings.Contains(string(visProj), "data:image/png;base64,") {
+		t.Fatalf("vision model did not receive screenshot image_url: %s", visProj)
+	}
+}
