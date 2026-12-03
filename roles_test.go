@@ -1,0 +1,120 @@
+package axon
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestScreenshotReviewGoesToClaudeAndGeminiOnly(t *testing.T) {
+	a := &Agent{session: &Session{}}
+	out := a.routeCouncil("mentor__council", json.RawMessage(`{"prompt":"ok?","artifacts":["a.png"],"judges":["chatgpt","claude","gemini"],"continue_thread":true}`))
+	var args map[string]any
+	json.Unmarshal(out, &args)
+	j, _ := json.Marshal(args["judges"])
+	if string(j) != `["claude","gemini"]` || args["continue_thread"] != false {
+		t.Fatalf("judges=%s continue=%v", j, args["continue_thread"])
+	}
+	if p, _ := args["prompt"].(string); !strings.HasPrefix(p, judgeRole) || !strings.HasSuffix(p, "ok?") {
+		t.Fatalf("judge role missing: %q", p)
+	}
+	twice := a.routeCouncil("mentor__council", out)
+	var again map[string]any
+	json.Unmarshal(twice, &again)
+	if strings.Count(again["prompt"].(string), "strict, independent QA judge") != 1 {
+		t.Fatal("judge role added twice")
+	}
+	text := `{"prompt":"which lib?"}`
+	if string(a.routeCouncil("mentor__council", json.RawMessage(text))) != text {
+		t.Fatal("a question without screenshots was rerouted")
+	}
+}
+
+func TestDoneNeedsJudgesPassAndBrotherYes(t *testing.T) {
+	b := newRunBuilder(t)
+	b.user("build the page")
+	b.call(toolWrite, map[string]any{"path": "index.html"}, "saved", false)
+	shot := map[string]any{"prompt": "x", "artifacts": []any{"s.png"}}
+	if st := b.s.reviewState(); !st.changed || st.done(true) {
+		t.Fatal("unreviewed page counted as done")
+	}
+	b.call("mentor__council", shot, "Claude: button overlaps title. FAIL\nGemini: PASS", false)
+	if st := b.s.reviewState(); !st.judged || st.judgePass {
+		t.Fatal("one FAIL must fail the judges")
+	}
+	b.call("mentor__council", shot, "Claude: PASS\nGemini: PASS", false)
+	st := b.s.reviewState()
+	if !st.judgePass || st.done(true) {
+		t.Fatal("judges pass but brother has not seen it: not done")
+	}
+	if !st.done(false) {
+		t.Fatal("without a brother tool, judges pass is done")
+	}
+	b.call("mentor__brother", shot, "NOT YET: too busy, I want calm", false)
+	if st := b.s.reviewState(); !st.tasted || st.tasteYes || st.done(true) {
+		t.Fatal("NOT YET counted as taste approval")
+	}
+	if n := b.s.reviewState().nextReviewNote("", true); !strings.Contains(n, "I want calm") {
+		t.Fatalf("note does not pass on the brother's words: %s", n)
+	}
+	b.call("mentor__brother", shot, "YES, this is what I want", false)
+	if !b.s.reviewState().done(true) {
+		t.Fatal("judges PASS + brother YES is done")
+	}
+	b.call(toolEdit, map[string]any{"path": "style.css"}, "edited", false)
+	if b.s.reviewState().done(true) {
+		t.Fatal("a change after both reviews needs new reviews")
+	}
+}
+
+func TestReviewOutcomeLabels(t *testing.T) {
+	if o := (reviewState{changed: true, judged: true}).reviewOutcome(); !strings.HasPrefix(o, "BLOCKED") {
+		t.Fatal(o)
+	}
+	if o := (reviewState{changed: true, judged: true, judgePass: true}).reviewOutcome(); !strings.HasPrefix(o, "DONE WITH NOTES") {
+		t.Fatal(o)
+	}
+}
+
+func TestDriftCheckAsksBrotherEveryTenWrites(t *testing.T) {
+	dir := t.TempDir()
+	png := filepath.Join(dir, "shot.png")
+	os.WriteFile(png, []byte("\x89PNG\r\n\x1a\n"), 0o644)
+	var asked []string
+	reply := "ON_TRACK: fine"
+	brother := Tool{Name: "mentor__brother", Fn: func(ctx context.Context, raw json.RawMessage) (string, error) {
+		asked = append(asked, string(raw))
+		return reply, nil
+	}}
+	b := newRunBuilder(t)
+	a := &Agent{session: b.s, tools: []Tool{brother}}
+	b.user("make a calm landing page")
+	b.call("screenshot", map[string]any{"target": "index.html"}, "saved "+png, false)
+	at := 0
+	for i := 0; i < 9; i++ {
+		b.call(toolWrite, map[string]any{"path": "f.html"}, "saved", false)
+	}
+	if note := a.driftCheck(context.Background(), &at); note != "" || len(asked) != 0 {
+		t.Fatal("drift check before 10 writes")
+	}
+	b.call(toolWrite, map[string]any{"path": "g.html"}, "saved", false)
+	if note := a.driftCheck(context.Background(), &at); !strings.Contains(note, "on track") {
+		t.Fatalf("no drift check at 10 writes: %q", note)
+	}
+	if len(asked) != 1 || !strings.Contains(asked[0], "calm landing page") || !strings.Contains(asked[0], "shot.png") {
+		t.Fatalf("brother not asked with the request and screenshot: %v", asked)
+	}
+	if note := a.driftCheck(context.Background(), &at); note != "" {
+		t.Fatal("asked again with no new writes")
+	}
+	reply = "CHANGE_DIRECTION: drop the carousel, one hero image"
+	for i := 0; i < 10; i++ {
+		b.call(toolWrite, map[string]any{"path": "f.html"}, "saved", false)
+	}
+	if note := a.driftCheck(context.Background(), &at); !strings.Contains(note, "CHANGE DIRECTION") || !strings.Contains(note, "one hero image") {
+		t.Fatalf("change of direction not passed on: %q", note)
+	}
+}

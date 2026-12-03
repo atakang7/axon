@@ -1,0 +1,276 @@
+package axon
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"path/filepath"
+	"regexp"
+	"strings"
+)
+
+// Roles: who decides what. The goal is the user's satisfaction, reached as
+// fast as possible; code that runs is good enough, a better model can
+// refactor it later.
+//
+//   - Brother (ChatGPT, memory on) acts as the user. It knows the user's
+//     taste better than any other model, so it agrees the contract, writes
+//     the core logic and the tests, gives the taste verdict on what the user
+//     would see, and is asked automatically, every few changes, whether the
+//     work still heads where the user wants (drift check).
+//   - Judges (Claude + Gemini, fresh chats, no memory) only judge whether the
+//     result works: screenshots and outputs against the contract. A visible
+//     break or a missing requirement blocks done; taste is not theirs.
+//
+// Done = judges PASS and brother says it is what the user wants. After
+// reviewRounds rounds the turn ends anyway: BLOCKED while a judge still
+// fails, DONE WITH NOTES when only taste remains.
+
+// judgeSites are the correctness judges; the brother's model stays out of
+// judging so taste and correctness never mix.
+var judgeSites = []any{"claude", "gemini"}
+
+const judgeRole = "You are a strict, independent QA judge. Look only at what the user would see: the screenshots, outputs and the contract below. Ignore code quality and taste. List every visible break, error, missing or wrong requirement, each with where you see it. End with one line: PASS (nothing broken or missing) or FAIL.\n\n"
+
+// routeCouncil sends a council review that carries screenshots to the
+// correctness judges only, with the judge role, in fresh chats.
+func (a *Agent) routeCouncil(name string, input json.RawMessage) json.RawMessage {
+	if !isCouncilTool(name) {
+		return input
+	}
+	var args map[string]any
+	if json.Unmarshal(input, &args) != nil || args == nil || !sentImage(args) {
+		return input
+	}
+	args["judges"] = judgeSites
+	args["continue_thread"] = false
+	if p, _ := args["prompt"].(string); !strings.HasPrefix(p, judgeRole[:30]) {
+		args["prompt"] = judgeRole + p
+	}
+	out, err := json.Marshal(args)
+	if err != nil {
+		return input
+	}
+	return out
+}
+
+// reviewState is what the reviewers said about the open run's last visual
+// change.
+type reviewState struct {
+	changed   bool // the run wrote something people see
+	judged    bool // judges saw screenshots after the last such write
+	judgePass bool // and no judge said FAIL
+	judgeSaid string
+	tasted    bool // the brother saw screenshots after the last such write
+	tasteYes  bool // and said this is what the user wants
+	tasteSaid string
+}
+
+var (
+	judgeFail  = regexp.MustCompile(`\bFAIL(ED|S)?\b`)
+	judgePassW = regexp.MustCompile(`(?i)\bpass(ed|es)?\b`)
+	notYet     = regexp.MustCompile(`(?i)\bNOT YET\b|\bnot what I want\b`)
+	tasteGood  = regexp.MustCompile(`\bYES\b|(?i:\bthis is what I want\b)|\bAPPROVED\b`)
+)
+
+func (s *Session) reviewState() reviewState {
+	var st reviewState
+	runs := sessionRuns(s)
+	if len(runs) == 0 {
+		return st
+	}
+	r := runs[len(runs)-1]
+	uses := toolUses(s)
+	last := -1
+	for i := r.start + 1; i < len(s.Messages); i++ {
+		m := s.Messages[i]
+		u := uses[m.ToolCallID]
+		if m.Role == "tool" && !m.ToolFailed && isWriteTool(u.name) {
+			for _, p := range writtenPaths(json.RawMessage(u.raw)) {
+				if isVisualPath(p) {
+					last = i
+				}
+			}
+		}
+	}
+	if last < 0 {
+		return st
+	}
+	st.changed = true
+	for i := last + 1; i < len(s.Messages); i++ {
+		m := s.Messages[i]
+		u := uses[m.ToolCallID]
+		if m.Role != "tool" || councilUnanswered(m) || !sentImage(u.args) {
+			continue
+		}
+		switch {
+		case isBrotherTool(u.name):
+			st.tasted = true
+			st.tasteSaid = m.Content
+			st.tasteYes = tasteGood.MatchString(m.Content) && !notYet.MatchString(m.Content)
+		case isCouncilTool(u.name):
+			st.judged = true
+			st.judgeSaid = m.Content
+			st.judgePass = !judgeFail.MatchString(m.Content) && judgePassW.MatchString(m.Content)
+		}
+	}
+	return st
+}
+
+// done reports whether the run's visual result passed both reviews.
+func (st reviewState) done(hasBrother bool) bool {
+	if !st.changed {
+		return true
+	}
+	return st.judged && st.judgePass && (!hasBrother || (st.tasted && st.tasteYes))
+}
+
+// reviewRounds bounds how often a turn is sent back to satisfy the reviewers.
+const reviewRounds = 3
+
+// nextReviewNote is the runtime note for what is still missing.
+func (st reviewState) nextReviewNote(contract string, hasBrother bool) string {
+	var b strings.Builder
+	b.WriteString("[runtime note: what people see changed and it is not done yet. Take fresh screenshots of every state that matters with the screenshot tool.")
+	switch {
+	case !st.judged:
+		b.WriteString(" Send them to council (Claude and Gemini judge whether it works; they answer PASS or FAIL).")
+	case !st.judgePass:
+		b.WriteString(" The judges said it does not work yet; fix exactly what they named:\n" + oneLine(st.judgeSaid, 1200) + "\nthen send new screenshots to council.")
+	}
+	if hasBrother {
+		switch {
+		case !st.tasted:
+			b.WriteString(" Send the screenshots to brother and ask: is this what I want? Answer YES or NOT YET and what to change.")
+		case !st.tasteYes:
+			b.WriteString(" Your brother (the user's taste) said it is not what the user wants yet:\n" + oneLine(st.tasteSaid, 1200) + "\nchange that, then show brother new screenshots.")
+		}
+	}
+	if contract != "" {
+		b.WriteString(" Attach " + contract + " to both.")
+	}
+	b.WriteString(" Code quality does not matter; what the user sees does.]")
+	return b.String()
+}
+
+// reviewOutcome labels a turn that ran out of review rounds.
+func (st reviewState) reviewOutcome() string {
+	if !st.judged || !st.judgePass {
+		return "BLOCKED: the judges still find it broken after " + fmt.Sprint(reviewRounds) + " rounds"
+	}
+	return "DONE WITH NOTES: it works; your brother still has taste notes"
+}
+
+// Drift check: every driftEvery file writes in a run, the runtime itself asks
+// the brother, with the latest screenshots, whether the work still heads
+// where the user wants. The model does not choose whether to ask.
+
+const driftEvery = 10
+
+var shotPath = regexp.MustCompile(`(?i)(?:[A-Z]:[\\/]|/)[^\s"'<>|*?]+\.(?:png|jpe?g|webp)`)
+
+// latestShots finds the newest screenshot paths the run produced or sent.
+func (s *Session) latestShots(n int) []string {
+	runs := sessionRuns(s)
+	if len(runs) == 0 {
+		return nil
+	}
+	r := runs[len(runs)-1]
+	var out []string
+	for i := len(s.Messages) - 1; i > r.start && len(out) < n; i-- {
+		m := s.Messages[i]
+		if m.Role != "tool" || m.ToolFailed {
+			continue
+		}
+		for _, p := range shotPath.FindAllString(m.Content, -1) {
+			if len(out) < n && fileExists(p) && !hasString(out, p) {
+				out = append(out, p)
+			}
+		}
+	}
+	return out
+}
+
+func hasString(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+// runWrites lists the paths the open run wrote, in order, and how many
+// successful write calls it made.
+func (s *Session) runWrites() ([]string, int) {
+	runs := sessionRuns(s)
+	if len(runs) == 0 {
+		return nil, 0
+	}
+	r := runs[len(runs)-1]
+	uses := toolUses(s)
+	var paths []string
+	n := 0
+	for i := r.start + 1; i < len(s.Messages); i++ {
+		m := s.Messages[i]
+		u := uses[m.ToolCallID]
+		if m.Role == "tool" && !m.ToolFailed && isWriteTool(u.name) {
+			n++
+			for _, p := range writtenPaths(json.RawMessage(u.raw)) {
+				if !hasString(paths, p) {
+					paths = append(paths, p)
+				}
+			}
+		}
+	}
+	return paths, n
+}
+
+var changeDirection = regexp.MustCompile(`(?i)\bCHANGE[_ ]DIRECTION\b`)
+
+// driftCheck asks the brother, when due, whether the run is on track, and
+// returns the note to show the model ("" when not due or not reachable).
+// lastAt is the write count at the previous check.
+func (a *Agent) driftCheck(ctx context.Context, lastAt *int) string {
+	brother := a.brotherTool()
+	if brother == "" || a.session == nil {
+		return ""
+	}
+	paths, n := a.session.runWrites()
+	if n-*lastAt < driftEvery {
+		return ""
+	}
+	*lastAt = n
+	runs := sessionRuns(a.session)
+	ask := ""
+	if len(runs) > 0 {
+		ask = a.session.Messages[runs[len(runs)-1].start].Content
+	}
+	if len(paths) > 15 {
+		paths = paths[len(paths)-15:]
+	}
+	artifacts := a.session.latestShots(2)
+	if c := a.settings.Review.Contract; c != "" {
+		p := c
+		if !filepath.IsAbs(p) && a.session.Cwd != "" {
+			p = filepath.Join(a.session.Cwd, p)
+		}
+		if fileExists(p) {
+			artifacts = append(artifacts, p)
+		}
+	}
+	prompt := "Drift check, asked by the runtime. My request was:\n" + oneLine(ask, 1500) +
+		"\n\nFiles changed so far: " + strings.Join(paths, ", ") +
+		"\nThe newest screenshots (if any) are attached. Is this heading where I want? Answer ON_TRACK or CHANGE_DIRECTION, then one line why, and if changing, the exact new direction."
+	raw, _ := json.Marshal(map[string]any{"prompt": prompt, "artifacts": artifacts})
+	var tc ToolCall
+	tc.ID, tc.Function.Name, tc.Function.Arguments = "drift-check", brother, string(raw)
+	res := a.runTool(ctx, tc)
+	if councilUnanswered(res) {
+		return ""
+	}
+	if changeDirection.MatchString(res.Content) {
+		return "[runtime note: drift check: your brother (the user's taste) says CHANGE DIRECTION. Stop the current path and follow this:\n" + oneLine(res.Content, 1500) + "]"
+	}
+	return "[runtime note: drift check: your brother says you are on track:\n" + oneLine(res.Content, 600) + "]"
+}

@@ -68,6 +68,7 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 	a.nudge = ""
 	a.turnNote = ""
 	verifyNotes, echoNotes, textCallNotes, reviewNotes := 0, 0, 0, 0
+	driftAt := 0
 
 	for iteration := 1; ; iteration++ {
 		// Checked before the model call, not after, so the cap is a bound on
@@ -146,13 +147,18 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 				a.emit(ctx, Event{Kind: KindInfo, Text: "change not checked yet (" + v.state + "); asking for a check"})
 				continue
 			}
-			if changed, reviewed := a.session.visualChange(a.settings.Review.Contract); changed && !reviewed && reviewNotes < a.reviewLimit() && a.hasCouncil() && !a.settings.Goals.DisableNudges {
-				reviewNotes++
-				a.turnNote = reviewNoteFor(a.settings.Review.Contract)
-				a.turnCancel.Store(nil)
-				cancel()
-				a.emit(ctx, Event{Kind: KindInfo, Text: "visual change not reviewed; asking for council review"})
-				continue
+			if st, hasBrother := a.session.reviewState(), a.brotherTool() != ""; a.hasCouncil() && !st.done(hasBrother) && !a.settings.Goals.DisableNudges {
+				if reviewNotes < max(a.reviewLimit(), reviewRounds) {
+					reviewNotes++
+					a.turnNote = st.nextReviewNote(a.settings.Review.Contract, hasBrother)
+					a.turnCancel.Store(nil)
+					cancel()
+					a.emit(ctx, Event{Kind: KindInfo, Text: "visual change not done yet (judges or taste); sending it back for review"})
+					continue
+				}
+				outcome := st.reviewOutcome()
+				assistantText = strings.TrimSpace(assistantText + "\n\n[" + outcome + "]")
+				a.emit(ctx, Event{Kind: KindInfo, Text: outcome})
 			}
 			// learn from every finished run, failed ones too: a failure is the best lesson
 			if a.memory != nil {
@@ -214,6 +220,13 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 					a.emit(ctx, Event{Kind: KindTurnEnd})
 					return StepResult{Assistant: assistantText, ToolCalls: calls, Turn: a.session.Turn}, errReviewerDown("council answered nothing")
 				}
+			}
+		}
+
+		if turnCtx.Err() == nil {
+			if note := a.driftCheck(turnCtx, &driftAt); note != "" {
+				a.turnNote = note
+				a.emit(ctx, Event{Kind: KindInfo, Text: oneLine(note, 300)})
 			}
 		}
 
