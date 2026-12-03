@@ -1,7 +1,6 @@
 package axon
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -55,74 +54,6 @@ func msgByID(s *Session, id string) Msg {
 	return Msg{}
 }
 
-func TestCheckpointKeepsTrimsAndDropsWithNotes(t *testing.T) {
-	b, ids := checkpointFixture(t)
-	read, test, other := ids[0], ids[1], ids[2]
-	cands := checkpointCandidates(b.s)
-	if len(cands) != 3 {
-		t.Fatalf("candidates %d, want the three large results", len(cands))
-	}
-	var args checkpointArgs
-	_ = json.Unmarshal(checkpointJSON(t, map[string]any{
-		"keep":  []map[string]any{{"id": read, "lines": "40-45, 100"}, {"id": "#" + other}},
-		"notes": []map[string]any{{"id": test, "note": "all packages pass\nsecond line"}},
-	}), &args)
-	out := applyCheckpoint(b.s, args, cands)
-
-	if fmt.Sprint(out.trimmed, out.kept, out.dropped) != fmt.Sprintf("[%s] [%s] [%s]", read, other, test) {
-		t.Fatalf("trimmed %v kept %v dropped %v", out.trimmed, out.kept, out.dropped)
-	}
-	view := viewByID(b.s.contextView(-1))
-	trimmed := view[read].Content
-	if !strings.Contains(trimmed, "40\tfunc a 40") || !strings.Contains(trimmed, "100\tfunc a 100") || strings.Contains(trimmed, "46\tfunc a 46") {
-		t.Fatalf("trim did not keep exactly the file lines asked for:\n%s", trimmed)
-	}
-	if !strings.Contains(trimmed, "7 of 200 lines kept") {
-		t.Fatalf("trim header: %s", firstLine(trimmed))
-	}
-	if got := view[test].Content; !strings.Contains(got, "#"+test+" ran go test ./... → exit 0") || !strings.Contains(got, "all packages pass second line") || strings.Contains(got, "ok  pkg") {
-		t.Fatalf("a dropped result is not one line with its call and note: %s", got)
-	}
-	if view[other].Content != msgByID(b.s, other).Content {
-		t.Fatal("a kept block changed")
-	}
-	// The log is untouched: recall still returns the original.
-	if !strings.Contains(msgByID(b.s, test).Content, "ok  pkg") {
-		t.Fatal("the log lost the dropped block's content")
-	}
-}
-
-func TestCheckpointValidatesEveryEntryAndNeverAppliesAnInvalidOne(t *testing.T) {
-	b, ids := checkpointFixture(t)
-	read := ids[0]
-	userID := b.s.Messages[1].ID
-	cands := checkpointCandidates(b.s)
-	var args checkpointArgs
-	_ = json.Unmarshal(checkpointJSON(t, map[string]any{
-		"keep": []map[string]any{
-			{"id": "m999"},
-			{"id": userID},
-			{"id": read, "lines": "900-950"},
-		},
-		"notes": []map[string]any{{"id": "m998", "note": "x"}, {"id": ids[1], "note": "   "}},
-	}), &args)
-	out := applyCheckpoint(b.s, args, cands)
-
-	if len(out.ignored) != 5 {
-		t.Fatalf("ignored %d entries, want 5: %v", len(out.ignored), out.ignored)
-	}
-	if !contains(out.kept, read) || b.s.Trims[read] != nil {
-		t.Fatal("a keep with lines outside the block must keep it whole, not trim it")
-	}
-	if msgByID(b.s, userID).Parked {
-		t.Fatal("a user message was dropped")
-	}
-	// Results not kept are dropped with the call's gist, never silently lost.
-	if got := msgByID(b.s, ids[1]); !got.Parked || !strings.Contains(got.ParkSummary, "ran go test ./... → exit 0") {
-		t.Fatalf("dropped without a gist: %+v", got.ParkSummary)
-	}
-}
-
 func contains(list []string, v string) bool {
 	for _, x := range list {
 		if x == v {
@@ -130,105 +61,6 @@ func contains(list []string, v string) bool {
 		}
 	}
 	return false
-}
-
-func TestCheckpointCandidatesProtectTheNewestRoundFailuresAndSmallResults(t *testing.T) {
-	b := newRunBuilder(t)
-	b.user("task")
-	b.call(toolExec, map[string]any{"command": "make"}, "exit_code: 2\n"+strings.Repeat("error\n", 200), false)
-	failure := lastID(b.s)
-	b.call(toolRead, map[string]any{"path": "small.go"}, "tiny", false)
-	small := lastID(b.s)
-	for i := 0; i < 3; i++ {
-		b.call(toolSearch, map[string]any{"pattern": fmt.Sprint(i)}, "no match", false)
-	}
-	// The newest round: two parallel reads the model has not seen yet.
-	var calls []ToolCall
-	for i, p := range []string{"x.go", "y.go"} {
-		tc := ToolCall{ID: fmt.Sprintf("p%d", i)}
-		tc.Function.Name, tc.Function.Arguments = toolRead, fmt.Sprintf(`{"path":%q}`, p)
-		calls = append(calls, tc)
-	}
-	b.s.Append(Msg{Role: "assistant", ToolCalls: calls})
-	for i := range calls {
-		b.s.Append(Msg{Role: "tool", ToolCallID: calls[i].ID, ToolName: toolRead, Content: numbered(1, 300, "new")})
-	}
-	newest := lastID(b.s)
-
-	for _, m := range checkpointCandidates(b.s) {
-		switch m.ID {
-		case failure:
-			t.Fatal("an unresolved failure is a candidate")
-		case small:
-			t.Fatal("a result too small to matter is a candidate")
-		case newest:
-			t.Fatal("the newest round, not yet seen by the model, is a candidate")
-		}
-	}
-}
-
-func TestSelectLinesUsesFileNumbersAndSectionPaths(t *testing.T) {
-	multi := strings.Join([]string{
-		"=== a.go ===", numbered(1, 5, "a"),
-		"",
-		"=== pkg/b.go (from line 10) ===", numbered(10, 5, "b"),
-	}, "\n")
-	lines := strings.Split(multi, "\n")
-	sel, err := selectLines(lines, "11-12", "b.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got []string
-	for _, sp := range sel {
-		got = append(got, lines[sp[0]-1:sp[1]]...)
-	}
-	want := []string{"=== pkg/b.go (from line 10) ===", "11\tb 11", "12\tb 12"}
-	if fmt.Sprint(got) != fmt.Sprint(want) {
-		t.Fatalf("got %q, want %q", got, want)
-	}
-	if _, err := selectLines(lines, "3", "missing.go"); err == nil {
-		t.Fatal("a path that is not in the read was accepted")
-	}
-
-	plain := strings.Split("one\ntwo\nthree\nfour", "\n")
-	if sel, err := selectLines(plain, "2-3", ""); err != nil || fmt.Sprint(sel) != "[[2 3]]" {
-		t.Fatalf("unnumbered result: %v %v", sel, err)
-	}
-	for _, bad := range []string{"", "a-b", "5-2", "0", "9"} {
-		if _, err := selectLines(plain, bad, ""); err == nil {
-			t.Fatalf("spec %q accepted", bad)
-		}
-	}
-}
-
-// checkpointAgent is an agent over the fixture whose model is scripted: the
-// first request is the forced checkpoint, the second the ordinary request.
-func checkpointAgent(t *testing.T, b *runBuilder, model Model) *Agent {
-	t.Helper()
-	a := &Agent{session: b.s, model: model, settings: Settings{Pruner: PrunerSettings{TriggerTokens: 2000}}.WithDefaults()}
-	a.tools = []Tool{a.checkpointTool(), ReadTool(b.s, a.settings.Tools.limits())}
-	return a
-}
-
-func TestTheAgentCanCheckpointOnItsOwn(t *testing.T) {
-	resetMeter(t)
-	b, ids := checkpointFixture(t)
-	a := checkpointAgent(t, b, funcModel{fn: func(context.Context, Request) (*Msg, error) { return finalMsg("done"), nil }})
-	var events []Event
-	a.onEvent = func(_ context.Context, e Event) { events = append(events, e) }
-	out, err := a.checkpointTool().Fn(context.Background(), checkpointJSON(t, map[string]any{"keep": []map[string]any{{"id": ids[0], "lines": "1-10"}}}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out, "Checkpoint applied") || !strings.Contains(out, "trimmed 1, dropped 2") {
-		t.Fatalf("report: %s", out)
-	}
-	if len(events) != 2 || events[0].Kind != KindPruneStart || events[1].Kind != KindPruneEnd {
-		t.Fatalf("events %v", events)
-	}
-	if out, _ := a.checkpointTool().Fn(context.Background(), json.RawMessage(`{}`)); !strings.Contains(out, "Checkpoint applied") && !strings.Contains(out, "Nothing to decide") {
-		t.Fatalf("second checkpoint: %s", out)
-	}
 }
 
 func TestDefaultToolsAreTheStandardSetAndExcludable(t *testing.T) {

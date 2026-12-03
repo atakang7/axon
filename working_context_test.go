@@ -156,10 +156,6 @@ func TestFoldedRunKeepsTheRequestVerbatimAndPairsStayValid(t *testing.T) {
 	if answer != "build still fails in pkg/a.go" {
 		t.Fatalf("the run's answer is not its own assistant turn: %q", answer)
 	}
-	out, err := RecallTool(b.s).Fn(context.Background(), json.RawMessage(fmt.Sprintf(`{"id":%q}`, failure)))
-	if err != nil || !strings.Contains(out, "boom") {
-		t.Fatalf("recall of a folded block failed: %v %q", err, out)
-	}
 }
 
 func bigHistory(t *testing.T, runs int) *runBuilder {

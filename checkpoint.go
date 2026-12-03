@@ -1,12 +1,10 @@
 package axon
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 )
 
@@ -40,44 +38,6 @@ const checkpointDescription = `Choose what stays in your context. Every older to
 - keep {id, lines}: only those lines stay, e.g. "120-180, 300-310". For read results the numbers are the file line numbers shown in the result; for a read of several files, also give path. For other results they count the result's lines from 1.
 - notes {id, note}: for a result you are not keeping, one line with what you learned from it and where (file:line). Without a note the stub names the call.
 User messages, your newest messages and failures that have not been fixed always stay. Call it when a step is done and its material is no longer needed, or when the runtime asks.`
-
-// CheckpointTool is bound to the agent: applying a checkpoint changes what
-// every later request contains.
-func (a *Agent) checkpointTool() Tool {
-	return Tool{
-		Name:        toolCheckpoint,
-		Description: checkpointDescription,
-		Schema: obj("object", props{
-			"keep": arr(obj("object", props{
-				"id":    strSchema("Block id, e.g. m12."),
-				"lines": strSchema("Optional line ranges to keep, e.g. \"40-85, 120-140\"."),
-				"path":  strSchema("Optional: for a read of several files, the file the lines belong to."),
-			}, []string{"id"})),
-			"notes": arr(obj("object", props{
-				"id":   strSchema("Block id of a result you are not keeping."),
-				"note": strSchema("One line: what you learned from it, with file:line where it applies."),
-			}, []string{"id", "note"})),
-		}, nil),
-		Fn: func(ctx context.Context, raw json.RawMessage) (string, error) {
-			if err := ctx.Err(); err != nil {
-				return "", err
-			}
-			var args checkpointArgs
-			if err := json.Unmarshal(raw, &args); err != nil {
-				return "", fmt.Errorf("checkpoint arguments: %w", err)
-			}
-			candidates := checkpointCandidates(a.session)
-			if len(candidates) == 0 {
-				return "Nothing to decide: every older result is already compact or must stay.", nil
-			}
-			before := a.viewTokens()
-			a.emit(ctx, Event{Kind: KindPruneStart, Prune: &PruneInfo{Before: before}})
-			out := applyCheckpoint(a.session, args, candidates)
-			after := a.recordCheckpoint(ctx, out, before, false)
-			return out.report(before, after), nil
-		},
-	}
-}
 
 type checkpointArgs struct {
 	Keep  []keepEntry `json:"keep"`
@@ -187,119 +147,10 @@ func (a *checkpointArgs) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// checkpointCandidates are the tool results a checkpoint decides about, in log
-// order. Excluded: the newest round (the model may not have used it yet) and
-// the last few messages, unresolved failures, anything already folded,
-// stubbed or parked, and results too small to matter.
-func checkpointCandidates(s *Session) []Msg {
-	end := len(s.Messages) - tailKeep
-	for i := len(s.Messages) - 1; i >= 0; i-- {
-		if s.Messages[i].Role == "assistant" {
-			end = min(end, i)
-			break
-		}
-	}
-	failures := unresolvedToolFailures(s)
-	compacted := s.compactedIDs()
-	var out []Msg
-	for i := 0; i < end; i++ {
-		m := s.Messages[i]
-		if m.Role != "tool" || m.ID == "" || m.Parked || failures[m.ID] || compacted[m.ID] {
-			continue
-		}
-		if t := s.Trims[m.ID]; t != nil && t.Note != "" {
-			continue
-		}
-		if len(blockText(m)) < minCheckpointBytes {
-			continue
-		}
-		out = append(out, m)
-	}
-	return out
-}
-
 // checkpointOutcome is what applyCheckpoint did, in block ids.
 type checkpointOutcome struct {
 	kept, trimmed, dropped []string
 	ignored                []string
-}
-
-// applyCheckpoint applies a selection to the session. Code, not the model,
-// decides validity: an entry that names a block outside the candidates, or
-// lines that do not exist, is ignored and reported, and a block whose keep
-// entry cannot be applied stays whole. Nothing is ever deleted; parked blocks
-// remain in the log for recall.
-func applyCheckpoint(s *Session, args checkpointArgs, candidates []Msg) checkpointOutcome {
-	var out checkpointOutcome
-	byID := map[string]Msg{}
-	for _, m := range candidates {
-		byID[m.ID] = m
-	}
-	// A block kept whole by any entry stays whole; line entries for the same
-	// block add up.
-	keep := map[string]bool{}
-	whole := map[string]bool{}
-	spans := map[string][][2]int{}
-	for _, k := range args.Keep {
-		id := normalizeBlockID(k.ID)
-		m, ok := byID[id]
-		if !ok {
-			out.ignored = append(out.ignored, fmt.Sprintf("keep %s: not one of the results this checkpoint decides about", orQuoted(k.ID)))
-			continue
-		}
-		keep[id] = true
-		if strings.TrimSpace(k.Lines) == "" {
-			whole[id] = true
-			continue
-		}
-		sel, err := selectLines(blockLines(m), k.Lines, k.Path)
-		if err != nil {
-			out.ignored = append(out.ignored, fmt.Sprintf("keep %s lines %q: %v; kept whole", id, k.Lines, err))
-			whole[id] = true
-			continue
-		}
-		spans[id] = mergeSpans(append(spans[id], sel...))
-	}
-	notes := map[string]string{}
-	for _, n := range args.Notes {
-		id := normalizeBlockID(n.ID)
-		note := oneLine(n.Note, maxCheckpointNote)
-		switch {
-		case byID[id].ID == "":
-			out.ignored = append(out.ignored, fmt.Sprintf("note %s: not one of the results this checkpoint decides about", orQuoted(n.ID)))
-		case keep[id]:
-			// A kept block needs no stand-in; the note would never show.
-		case note == "":
-			out.ignored = append(out.ignored, fmt.Sprintf("note %s: empty", id))
-		default:
-			notes[id] = note
-		}
-	}
-
-	if s.Trims == nil {
-		s.Trims = map[string]*Trim{}
-	}
-	for _, m := range candidates {
-		id := m.ID
-		if !keep[id] {
-			summary := notes[id]
-			if summary == "" {
-				summary = gist(s, id)
-			}
-			if err := s.Park(id, summary, "checkpoint"); err == nil {
-				out.dropped = append(out.dropped, id)
-			}
-			continue
-		}
-		sel := spans[id]
-		if whole[id] || sel == nil || coversAll(sel, len(blockLines(m))) {
-			out.kept = append(out.kept, id)
-			continue
-		}
-		s.Trims[id] = &Trim{Spans: sel}
-		out.trimmed = append(out.trimmed, id)
-	}
-	return out
 }
 
 func (o checkpointOutcome) report(before, after int) string {
@@ -310,26 +161,6 @@ func (o checkpointOutcome) report(before, after int) string {
 		b.WriteString("\nignored: " + line)
 	}
 	return b.String()
-}
-
-// recordCheckpoint persists an applied checkpoint, reports it and makes it the
-// floor for the next forced one. It returns the context size after it.
-func (a *Agent) recordCheckpoint(ctx context.Context, out checkpointOutcome, before int, forced bool) int {
-	after := a.viewTokens()
-	at := ""
-	if n := len(a.session.Messages); n > 0 {
-		at = a.session.Messages[n-1].ID
-	}
-	a.session.Checkpoints = append(a.session.Checkpoints, CheckpointRecord{
-		At: at, Forced: forced, Before: before, After: after,
-		Kept: out.kept, Trimmed: out.trimmed, Dropped: out.dropped,
-	})
-	a.keptTokens = after
-	if err := saveSessionAtomic(a.session); err != nil {
-		a.emit(ctx, Event{Kind: KindError, Err: err, Text: "session not persisted"})
-	}
-	a.emit(ctx, Event{Kind: KindPruneEnd, Prune: &PruneInfo{Before: before, After: after, Rejected: out.ignored}})
-	return after
 }
 
 // checkpointTrigger is the context size that forces a checkpoint now: the
@@ -366,29 +197,6 @@ func hasTool(tools []Tool, name string) bool {
 	return false
 }
 
-func findToolCall(m *Msg, name string) *ToolCall {
-	if m == nil {
-		return nil
-	}
-	for i := range m.ToolCalls {
-		if m.ToolCalls[i].Function.Name == name {
-			return &m.ToolCalls[i]
-		}
-	}
-	return nil
-}
-
-func normalizeBlockID(id string) string {
-	return strings.TrimPrefix(strings.TrimSpace(id), "#")
-}
-
-func orQuoted(s string) string {
-	if strings.TrimSpace(s) == "" {
-		return `""`
-	}
-	return strings.TrimSpace(s)
-}
-
 // ---------------------------------------------------------------------------
 // Line selection
 // ---------------------------------------------------------------------------
@@ -399,137 +207,3 @@ var (
 	rangeSpec   = regexp.MustCompile(`^(\d+)(?:\s*-\s*(\d+))?$`)
 )
 
-// selectLines maps a "40-85, 120" spec onto 1-based block line spans. In a
-// result with a numbered gutter (a read), numbers are the file line numbers
-// shown, and path picks the file in a read of several; otherwise they count
-// the block's own lines. Section headers of the selected files are kept so
-// the trimmed text still says which file it is.
-func selectLines(lines []string, spec, path string) ([][2]int, error) {
-	var ranges [][2]int
-	for _, part := range strings.Split(spec, ",") {
-		part = strings.TrimSpace(part)
-		if part == "" {
-			continue
-		}
-		g := rangeSpec.FindStringSubmatch(part)
-		if g == nil {
-			return nil, fmt.Errorf("%q is not a line or a range", part)
-		}
-		lo, _ := strconv.Atoi(g[1])
-		hi := lo
-		if g[2] != "" {
-			hi, _ = strconv.Atoi(g[2])
-		}
-		if lo < 1 || hi < lo {
-			return nil, fmt.Errorf("%q is not a valid range", part)
-		}
-		ranges = append(ranges, [2]int{lo, hi})
-	}
-	if len(ranges) == 0 {
-		return nil, fmt.Errorf("no ranges")
-	}
-	in := func(n int) bool {
-		for _, r := range ranges {
-			if n >= r[0] && n <= r[1] {
-				return true
-			}
-		}
-		return false
-	}
-
-	numbered := false
-	for _, l := range lines {
-		if gutterLine.MatchString(l) {
-			numbered = true
-			break
-		}
-	}
-	var picked []int
-	if !numbered {
-		for i := range lines {
-			if in(i + 1) {
-				picked = append(picked, i+1)
-			}
-		}
-		if len(picked) == 0 {
-			return nil, fmt.Errorf("the result has %d lines", len(lines))
-		}
-		return toSpans(picked), nil
-	}
-
-	path = strings.TrimSpace(path)
-	section, header := "", -1
-	headerKept := false
-	for i, l := range lines {
-		if g := sectionLine.FindStringSubmatch(l); g != nil {
-			section, header, headerKept = g[1], i, false
-			continue
-		}
-		if path != "" && !samePath(section, path) {
-			continue
-		}
-		g := gutterLine.FindStringSubmatch(l)
-		if g == nil {
-			continue
-		}
-		n, _ := strconv.Atoi(g[1])
-		if !in(n) {
-			continue
-		}
-		if header >= 0 && !headerKept {
-			picked = append(picked, header+1)
-			headerKept = true
-		}
-		picked = append(picked, i+1)
-	}
-	if len(picked) == 0 {
-		if path != "" {
-			return nil, fmt.Errorf("no shown line of %s is in that range", path)
-		}
-		return nil, fmt.Errorf("no shown line number is in that range")
-	}
-	return toSpans(picked), nil
-}
-
-// samePath compares a section label with a path the model gave, tolerating
-// "./" and separator differences.
-func samePath(label, path string) bool {
-	clean := func(p string) string {
-		p = strings.ReplaceAll(strings.TrimSpace(p), `\`, "/")
-		return strings.TrimPrefix(p, "./")
-	}
-	l, p := clean(label), clean(path)
-	return l == p || strings.HasSuffix(l, "/"+p) || strings.HasSuffix(p, "/"+l)
-}
-
-// toSpans turns sorted line numbers into contiguous spans.
-func toSpans(lines []int) [][2]int {
-	sort.Ints(lines)
-	var out [][2]int
-	for _, n := range lines {
-		if k := len(out); k > 0 && n <= out[k-1][1]+1 {
-			out[k-1][1] = max(out[k-1][1], n)
-			continue
-		}
-		out = append(out, [2]int{n, n})
-	}
-	return out
-}
-
-func mergeSpans(spans [][2]int) [][2]int {
-	var lines []int
-	for _, sp := range spans {
-		for n := sp[0]; n <= sp[1]; n++ {
-			lines = append(lines, n)
-		}
-	}
-	return toSpans(lines)
-}
-
-func coversAll(spans [][2]int, total int) bool {
-	n := 0
-	for _, sp := range spans {
-		n += sp[1] - sp[0] + 1
-	}
-	return n >= total
-}

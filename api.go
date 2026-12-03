@@ -8,7 +8,7 @@ import (
 
 // api.go — public library API for embedding axon in Go programs.
 // Monolithic engine: no configuration of its own, embedder provides model and system prompt.
-// Built-in tools: read, write, exec, search, task, goal, recall, bash_output, kill_shell, checkpoint, and explore with an explorer model (exclude via Config.ExcludeBuiltins).
+// Built-in tools: read_file, edit, write_file, bash, bash_output, kill_shell, grep, glob, todo_write, screenshot, view_image (exclude via Config.ExcludeBuiltins).
 // Concurrency: Step/Run/Reset must not be called concurrently; Interrupt is goroutine-safe.
 
 // OpenAI builds a Model for any OpenAI-compatible endpoint.
@@ -42,9 +42,7 @@ type Config struct {
 
 	Tools []Tool
 
-	// ExcludeBuiltins removes runtime tools by name: any built-in, and
-	// "checkpoint" or "explore". Without checkpoint, context is kept under the
-	// limit by rules alone.
+	// ExcludeBuiltins removes built-in tools by name.
 	ExcludeBuiltins []string
 
 	// Pruner decides checkpoints: which older tool results stay in context.
