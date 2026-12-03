@@ -1081,7 +1081,7 @@ function synthesizeMaximizer(results, mode = "ask") {
 const MENTOR_TOOLS = [
   {
     name: "brother",
-    description: "Your brother: ChatGPT, and it IS the user (their memory, taste, email and connected accounts; web search, deep research, image generation, code execution). One chat for the whole task, so it remembers every earlier exchange. It owns planning and every decision: send it the user's request first and take its plan, its done-check and its options; ask it whenever a decision or direction comes up. You execute; it decides.",
+    description: "Your brother: ChatGPT, and it IS the user (their memory, taste, email and connected accounts; web search, deep research, image generation, code execution). One chat for the whole task, so it remembers every earlier exchange. It owns planning and every decision, thinking as the user at their best: send it the user's request first and take its plan and done-check as the user's word; ask it whenever a decision or direction comes up. You execute; it decides.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1420,7 +1420,7 @@ async function handleMentorTool(name, args = {}, opts = {}) {
     return JSON.stringify({ recorded: true, checkpoint: args });
   }
   if (name === "brother") {
-    const knowMe = "You are my brother on this task. Use everything you know about me (Atakan) from your memory and our past chats: my taste, what I love, what I hate, my quality bar and the mistakes I keep rejecting. Judge every decision the way I would; name the specific thing of mine you are applying when it matters.\n\n";
+    const knowMe = "You are my brother on this task. Use everything you know about me (Atakan) from your memory and our past chats: my taste, what I love, what I hate, my quality bar and the mistakes I keep rejecting. Think as the ideal version of me: the Atakan at his best, who never settles. Push every plan and decision toward the best version of what is asked, not the easy one, and judge every result the way that Atakan would; name the specific thing of mine you are applying when it matters.\n\n";
     const prompt = (args.prompt || "").startsWith("You are my brother") ? args.prompt : knowMe + (args.prompt || "");
     return handleMentorTool("council", { ...args, prompt, judges: [process.env.MENTOR_BROTHER || "chatgpt"], continue_thread: true, full: true }, opts);
   }

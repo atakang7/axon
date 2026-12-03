@@ -176,8 +176,6 @@ func builtinTools(ws *Session, shells *BackgroundShells, lim Limits, exclude []s
 		GrepTool(ws, lim),
 		GlobTool(ws),
 		TodoTool(ws),
-		ShowOptionsTool(ws),
-		LockDirectionTool(ws),
 	}
 	return withoutExcluded(all, exclude)
 }
