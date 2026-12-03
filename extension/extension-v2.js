@@ -1858,7 +1858,10 @@ function syncMentorBridgeScript() {
   const dest = path.join(destDir, "mentor-bridge.cjs");
   const destExt = path.join(destDir, "chrome-extension");
   try {
-    if (fs.existsSync(bundledExt)) {
+    // Never downgrade: a newer copy installed by scripts/sync.ps1 wins over this bundle.
+    const ver = (dir) => { try { return JSON.parse(fs.readFileSync(path.join(dir, "manifest.json"), "utf8")).version.split(".").map(Number); } catch { return [0]; } };
+    const older = (a, b) => { for (let i = 0; i < Math.max(a.length, b.length); i++) { if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) < (b[i] || 0); } return false; };
+    if (fs.existsSync(bundledExt) && !older(ver(bundledExt), ver(destExt))) {
       fs.mkdirSync(destExt, { recursive: true });
       for (const file of fs.readdirSync(bundledExt)) {
         const s = path.join(bundledExt, file);
@@ -1872,7 +1875,7 @@ function syncMentorBridgeScript() {
     if (fs.existsSync(bundled)) {
       fs.mkdirSync(destDir, { recursive: true });
       const srcBuf = fs.readFileSync(bundled);
-      if (!fs.existsSync(dest) || !fs.readFileSync(dest).equals(srcBuf)) {
+      if (!fs.existsSync(dest) || (!fs.readFileSync(dest).equals(srcBuf) && fs.statSync(bundled).mtimeMs >= fs.statSync(dest).mtimeMs)) {
         fs.writeFileSync(dest, srcBuf);
       }
       return dest;
