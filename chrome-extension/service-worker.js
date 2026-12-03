@@ -422,6 +422,18 @@ function loadingRequests(tabId) {
 //  3. settled: at most one request in flight (sites keep a tracker or poll going) and no DOM change
 //     for 250ms, no visible spinner, something rendered
 // At the cap it returns what was still busy, so the caller can wait_for the element it needs.
+// Chrome's back/forward skips entries made without a user click (all of ours), so step the real history list.
+async function stepHistory(tabId, dir) {
+  try {
+    const h = await cdp(tabId, "Page.getNavigationHistory", {});
+    const e = h.entries[h.currentIndex + dir];
+    if (!e) throw new Error(dir < 0 ? "No previous page in this tab's history." : "No next page in this tab's history.");
+    await cdp(tabId, "Page.navigateToHistoryEntry", { entryId: e.id });
+  } catch (err) {
+    if (/history./.test(String(err.message))) throw err;
+    await (dir < 0 ? chrome.tabs.goBack(tabId) : chrome.tabs.goForward(tabId));
+  }
+}
 function stillLoadingNote(s) {
   if (!s || s.settled !== false) return "";
   // Tell the agent which stuck state this is and how to get out of it.
@@ -948,9 +960,9 @@ async function handleCommand(cmd, params = {}) {
     if (navType === "reload") {
       await chrome.tabs.reload(tab.id, { bypassCache: Boolean(params.ignoreCache) });
     } else if (navType === "back") {
-      await chrome.tabs.goBack(tab.id);
+      await stepHistory(tab.id, -1);
     } else if (navType === "forward") {
-      await chrome.tabs.goForward(tab.id);
+      await stepHistory(tab.id, 1);
     } else if (params.url) {
       await chrome.tabs.update(tab.id, { url: params.url });
     }
