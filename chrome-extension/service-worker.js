@@ -390,6 +390,8 @@ async function resolveTargetTab0(params, groupKey) {
 // Only the top document's own requests count: ads and widgets in iframes, images and fonts never block reading.
 // A request open longer than 4s is a stream, long-poll or beacon: it never means "still loading".
 const inflight = new Map();
+const mainErrAt = new Map(); // tab -> when its last top-document request failed
+const within = (p, ms, fb = null) => Promise.race([p, new Promise((r) => setTimeout(() => r(fb), ms))]);
 const NET_IGNORE = new Set(["websocket", "ping", "csp_report", "media", "image", "font", "sub_frame"]);
 try {
   const all = { urls: ["<all_urls>"] };
@@ -400,7 +402,7 @@ try {
   }, all);
   const end = (d) => { inflight.get(d.tabId)?.delete(d.requestId); };
   chrome.webRequest.onCompleted.addListener(end, all);
-  chrome.webRequest.onErrorOccurred.addListener(end, all);
+  chrome.webRequest.onErrorOccurred.addListener((d) => { end(d); if (d.type === "main_frame" && d.tabId >= 0) mainErrAt.set(d.tabId, Date.now()); }, all);
 } catch { /* no webRequest permission: DOM signals only */ }
 chrome.tabs.onRemoved.addListener((id) => inflight.delete(id));
 // The main document request still open = the new page has not even arrived (no age limit).
@@ -450,10 +452,11 @@ function stillLoadingNote(s) {
 async function settlePage(tabId, { since = 0, capMs = 12000, blankOk = false } = {}) {
   const t0 = Date.now(); let netQuiet = 0; let q = null; let net = 0;
   while (Date.now() - t0 < capMs) {
-    q = await quietTab(tabId);
-    if (q && q.errorPage) return q;
+    q = await within(quietTab(tabId), Math.max(200, Math.min(1000, capMs - (Date.now() - t0))));
     net = loadingRequests(tabId);
     const now = Date.now();
+    // An error page left from the previous navigation is not this one's result.
+    if (q && q.errorPage && !documentPending(tabId) && ((mainErrAt.get(tabId) || 0) >= since || now - t0 > 3000)) return { ...q, settled: true, waitedMs: now - t0 };
     netQuiet = net > 1 ? 0 : (netQuiet || now);
     // A same-document or bfcache navigation keeps the old timeOrigin: after 2s, trust the URL instead.
     const pending = documentPending(tabId);
@@ -831,16 +834,18 @@ function describeChange(before, after) {
   if (!out.length) out.push("no visible change (same screen, no new controls/alerts/errors)");
   return " -> " + out.join("; ");
 }
+const NO_CONTROLS_HINT = "\n(no controls on this page yet: if you expected some, it may be blank, blocked or still loading: wait_for one, else reload once, else go another way)";
 async function withAutoSnapshot(text, change, params) {
   if (!/URL ->|dialog opened|dialog closed|screen now|new controls:/.test(change)) return { text };
   try {
-    const shoot = () => Promise.race([handleCommand("take_snapshot", { pageId: params.pageId, _skipPrep: true }), new Promise((r) => setTimeout(() => r(null), 6000))]);
+    const unsettled = /PAGE NOT SETTLED/.test(text);
+    const shoot = () => within(handleCommand("take_snapshot", { pageId: params.pageId, _skipPrep: true, _noRetry: true }), unsettled ? 1500 : 6000);
     let snap = await shoot();
-    // A cold load can settle before the page has a title or any control: look once more.
-    if (snap && !/\[e\d+\]/.test(String(snap.text || ""))) {
+    // A cold load can settle before the page has a title or any control: look once more (not on a page already known stuck).
+    if (snap && !unsettled && !/\[e\d+\]/.test(String(snap.text || ""))) {
       await new Promise((r) => setTimeout(r, 1500)); snap = (await shoot()) || snap;
-      if (snap && !/\[e\d+\]/.test(String(snap.text || ""))) snap.text = String(snap.text || "") + "\n(no controls on this page yet: if you expected some, it may be blank, blocked or still loading: wait_for one, else reload once, else go another way)";
     }
+    if (snap && !/\[e\d+\]/.test(String(snap.text || ""))) snap.text = String(snap.text || "") + NO_CONTROLS_HINT;
     if (!snap) return { text: text + "\n(page is heavy; auto-snapshot skipped — take_snapshot with selector if you need UIDs)" };
     if (String(snap.text || "").length > 7000) snap.text = String(snap.text).slice(0, 6000) + "\n...(truncated; take_snapshot with selector for more)";
     const body = String(snap?.text || "").split("\n").filter((l) => !/^PageId:/.test(l)).join("\n");
@@ -914,10 +919,10 @@ async function handleCommand(cmd, params = {}) {
     });
     try { await chrome.tabs.update(tab.id, { autoDiscardable: false }); } catch { /* ignore */ }
     __p.push(Date.now()); const settled = await settlePage(tab.id, { since: __p[0] - 50, capMs: Math.min(params.timeout || 12000, 12000), blankOk: targetUrl === "about:blank" });
-    __p.push(Date.now()); await ensurePageTelemetry(tab.id);
+    __p.push(Date.now()); if (!settled.documentPending) await within(ensurePageTelemetry(tab.id), 1500);
     const updated = await chrome.tabs.get(tab.id);
     const tabs = await listGroupTabs(groupKey, false);
-    __p.push(Date.now()); const wr = await waitReady(updated.id); __p.push(Date.now());
+    __p.push(Date.now()); const wr = settled.errorPage ? settled : settled.settled ? await within(waitReady(updated.id, 1500), 2000) : null; __p.push(Date.now());
     if (wr && wr.errorPage) {
       throw new Error(`Failed to open ${targetUrl}: page could not be reached (${wr.error || "DNS/network error"})`);
     }
@@ -968,15 +973,25 @@ async function handleCommand(cmd, params = {}) {
     }
     // back/forward can restore a cached page that keeps its old timeOrigin
     const settled = await settlePage(tab.id, { since: /back|forward/.test(navType) ? 0 : navStart - 50, capMs: Math.min(params.timeout || 12000, 12000) });
-    await ensurePageTelemetry(tab.id);
+    if (!settled.documentPending) await within(ensurePageTelemetry(tab.id), 1500);
     const updated = await chrome.tabs.get(tab.id);
-    const wr = await waitReady(updated.id);
+    const wr = settled.errorPage ? settled : settled.settled ? await within(waitReady(updated.id, 1500), 2000) : null;
     if (wr && wr.errorPage) {
       throw new Error(`Navigation failed for ${params.url || updated.url}: page could not be reached (${wr.error || "DNS/network error"})`);
     }
     return withAutoSnapshot(`Navigated pageId=${updated.id} to ${updated.url} (${updated.title || ""}).${stillLoadingNote(settled)}`, "URL ->", { pageId: updated.id });
   }
 
+  if (cmd === "take_snapshot" && !params._noRetry) {
+    // Same rule as the auto-snapshot: an empty page gets one more look, then a recovery hint.
+    let snap = await handleCommand("take_snapshot", { ...params, _noRetry: true });
+    if (snap && !/\[e\d+\]/.test(String(snap.text || ""))) {
+      await new Promise((r) => setTimeout(r, 1500));
+      snap = (await handleCommand("take_snapshot", { ...params, _noRetry: true })) || snap;
+      if (snap && !/\[e\d+\]/.test(String(snap.text || ""))) snap.text = String(snap.text || "") + NO_CONTROLS_HINT;
+    }
+    return snap;
+  }
   if (cmd === "take_snapshot") {
     const tab = params._skipPrep && params.pageId ? { id: Number(params.pageId), url: "" } : await resolveTargetTab(params, groupKey);
     if (!params._skipPrep) await ensurePageTelemetry(tab.id);
@@ -989,7 +1004,7 @@ async function handleCommand(cmd, params = {}) {
           try { if (sc.scrollHeight > sc.clientHeight) sc.scrollTop = sc.scrollHeight; } catch { /* ignore */ }
         }
         const vis0 = (el) => { const r = el.getBoundingClientRect(); const cs = getComputedStyle(el); return r.width > 1 && r.height > 1 && cs.visibility !== "hidden" && cs.display !== "none"; };
-        const openDialogs = full ? [] : [...document.querySelectorAll('[role="dialog"],[role="alertdialog"],[aria-modal="true"],dialog[open]')].filter(vis0);
+        const openDialogs = full ? [] : [...document.querySelectorAll('[role="dialog"],[role="alertdialog"],[aria-modal="true"],dialog[open]')].filter(vis0).filter((d) => d.querySelector("a[href],button,input,textarea,select,[role=button],[role=link],[tabindex]")); // an empty overlay must not hide the page
         const scopeEl = (customSelector && document.querySelector(customSelector)) || openDialogs[openDialogs.length - 1] || null;
         const maxEls = full ? 300 : 120;
         let skippedRows = 0;
