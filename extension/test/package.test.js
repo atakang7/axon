@@ -8,7 +8,7 @@ const root = path.resolve(__dirname, "..");
 // The files vsce actually ships. Anything they require at load time must be in
 // that list too, or activation throws before a single webview is registered and
 // the view looks like it "does not open".
-const SHIPPED = ["extension-v2.js", "event-ledger.js", "mic-capture.js", "claude-token.js"];
+const SHIPPED = ["extension-v2.js", "event-ledger.js", "mic-capture.js", "claude-token.js", "mentor-bridge.cjs"];
 
 function ignorePatterns() {
   return fs

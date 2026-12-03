@@ -260,3 +260,24 @@ test('a busy chat still refuses to switch session underneath a running turn',asy
   await assert.rejects(()=>c.newChat(),/Stop the active turn/);
   assert.equal(switched,false,'a busy chat must not switch sessions mid-turn');
 });
+
+test('image attachments require a vision-capable model while file attachments work on any model',async()=>{
+  const c=controller();c.ensureLedger=()=>{};
+  try {
+    const calls=[];
+    c.command=async(type,payload)=>{calls.push({type,payload});return {ok:true};};
+    c.applyState({provider:'openrouter',model:'deepseek/deepseek-v3',vision:false,session:{cwd:'C:\\p'}});
+    assert.equal(c.meta.vision,false);
+    await assert.rejects(()=>c.run('check screenshot',{images:['C:\\p\\shot.png'],files:[]}),/does not support image input/);
+    assert.equal(calls.length,0);
+    await c.run('check log',{images:[],files:['C:\\p\\app.log']});
+    assert.deepEqual(JSON.parse(JSON.stringify(calls[0])),{type:'step',payload:{text:'check log',files:['C:\\p\\app.log']}});
+    c.busy=false;
+    c.applyState({provider:'anthropic',model:'claude-sonnet-4.5',vision:true,session:{cwd:'C:\\p'}});
+    assert.equal(c.meta.vision,true);
+    await c.run('compare UI',{images:['C:\\p\\ui.png'],files:['C:\\p\\spec.md']});
+    assert.deepEqual(JSON.parse(JSON.stringify(calls[1])),{type:'step',payload:{text:'compare UI',images:['C:\\p\\ui.png'],files:['C:\\p\\spec.md']}});
+  } finally {
+    c.dispose();
+  }
+});

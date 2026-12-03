@@ -475,3 +475,122 @@ test('switching chats drops the old thread, open rows and context snapshot', asy
   await emit(page, { type: 'sessionHistory', messages: [] });
   await expect(page.locator('article.turn')).toHaveCount(0);
 });
+
+test('attachments adapt to model vision capability, block unsupported images, or convert to file paths', async ({ page }) => {
+  const pixel = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+  const state = fixture();
+  state.meta.vision = true;
+  state.meta.model = 'anthropic/claude-sonnet-4.5';
+  await mount(page, state);
+
+  // Vision model: attaching an image + file enables Send even without text and sends both natively.
+  await emit(page, { type: 'attachmentsAdded', items: [
+    { path: 'C:\\p\\ui.png', name: 'ui.png', kind: 'image', isImageFile: true, size: 128, preview: pixel },
+    { path: 'C:\\p\\notes.md', name: 'notes.md', kind: 'file', size: 64, preview: '' },
+  ] });
+  await expect(page.locator('.attach-chip')).toHaveCount(2);
+  await expect(page.getByRole('button', { name: 'Send message' })).toBeEnabled();
+
+  // Switching to a text-only model blocks raw image sending and offers conversion to file path.
+  state.meta.vision = false;
+  state.meta.model = 'deepseek/deepseek-v3';
+  await emit(page, { type: 'meta', meta: state.meta, busy: false });
+  await expect(page.locator('#attachWarn')).toContainText('does not support image input');
+  await expect(page.getByRole('button', { name: 'Send message' })).toBeDisabled();
+
+  // Accessibility check while attachment tray and capability warning are visible.
+  await page.evaluate(fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8'));
+  const a11y = await page.evaluate(() => axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21aa'] } }));
+  expect(a11y.violations.map(v => ({ id: v.id, nodes: v.nodes.map(n => n.target) }))).toEqual([]);
+
+  // Converting image to file path unblocks Send on text-only model and sends both in files[].
+  await page.getByRole('button', { name: 'Send as file path' }).click();
+  await expect(page.locator('#attachWarn')).toBeHidden();
+  await page.getByRole('button', { name: 'Send message' }).click();
+  expect((await sent(page, 'ask'))[0]).toMatchObject({
+    prompt: '',
+    images: [],
+    files: ['C:\\p\\ui.png', 'C:\\p\\notes.md'],
+  });
+});
+
+test('isolated Chrome browser toggle and browser tool steps render cleanly', async ({ page }) => {
+  const state = fixture();
+  state.meta.browser = true;
+  state.meta.browserAvailable = true;
+  state.messages = [
+    { id: 'u1', role: 'user', content: 'Open example.com and click Sign in' },
+    { id: 'a1', role: 'assistant', status: 'done', content: 'Clicked Sign in.', events: [
+      { id: 'b1', kind: 'tool', name: 'new_page', args: { url: 'https://example.com' }, result: 'opened', status: 'done' },
+      { id: 'b2', kind: 'tool', name: 'click', args: { uid: 'btn-login' }, result: 'clicked', status: 'done' },
+    ] },
+  ];
+  await mount(page, state);
+  await expect(page.getByRole('button', { name: 'Isolated Chrome browser' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.step-name').nth(0)).toHaveText('Open tab');
+  await expect(page.locator('.step-arg').nth(0)).toHaveText('https://example.com');
+  await expect(page.locator('.step-name').nth(1)).toHaveText('Click');
+  await expect(page.locator('.step-arg').nth(1)).toHaveText('element btn-login');
+  await page.getByRole('button', { name: 'Isolated Chrome browser' }).click();
+  expect((await sent(page, 'setBrowser'))[0]).toMatchObject({ on: false });
+});
+
+test('direction checkpoints, comparison steering, and Ideal Maximizer controls pass WCAG AA', async ({ page }) => {
+  await page.setViewportSize({ width: 680, height: 820 });
+  const state = fixture();
+  Object.assign(state.meta, {
+    mentor: true,
+    mentorSite: 'claude',
+    maximizer: true,
+    mentorAvailable: true,
+    direction: {
+      intent: 'Ship dual-browser Frontier harness with 3-judge sign-off',
+      lane: 'maximizer',
+      confidence: 95,
+      reviewerTier: '3-Judge Maximizer',
+      checkpoints: [
+        { id: 'm1', title: 'Isolate Mentor Chrome', status: 'done', note: 'Port 9333 ready' },
+        { id: 'm2', title: 'Enforce complexity gate', status: 'active', note: 'Checking 3+ files' },
+        { id: 'm3', title: 'Verify with 3 judges', status: 'pending' },
+      ],
+      comparison: {
+        question: 'Choose reviewer transport:',
+        options: [
+          { label: 'Persistent Web Bridge', summary: '$0 marginal cost across ChatGPT, Claude & Gemini Web', recommended: true },
+          { label: 'Metered API Council', summary: 'Higher per-turn token spend', recommended: false },
+        ],
+      },
+    },
+  });
+  state.messages = [
+    { id: 'u1', role: 'user', content: 'Build the Frontier Mentor harness' },
+    { id: 'a1', role: 'assistant', status: 'done', content: 'Aligned on North Star.', events: [
+      { id: 'mc1', kind: 'tool', name: 'council', args: { prompt: 'Give me one brilliant sentence on reviewer transport.' }, result: '3/3 brothers aligned', status: 'done' },
+      { id: 'dc1', kind: 'tool', name: 'direction_checkpoint', args: { intent: 'Ship dual-browser Frontier harness with 3-judge sign-off' }, result: '{"recorded":true}', status: 'done' },
+    ] },
+  ];
+  await mount(page, state);
+
+  await expect(page.locator('#directionBar')).toBeVisible();
+  await expect(page.locator('.dir-intent')).toHaveText('Ship dual-browser Frontier harness with 3-judge sign-off');
+  await expect(page.locator('.dir-tier')).toContainText('3-Judge Maximizer');
+  await expect(page.locator('.dir-conf')).toHaveText('95%');
+  await expect(page.locator('.dir-step')).toHaveCount(3);
+  await expect(page.locator('.step-name').nth(0)).toHaveText('Frontier Council');
+  await expect(page.locator('.step-name').nth(1)).toHaveText('Direction');
+
+  // WCAG AA accessibility audit with Direction Checkpoints + Comparison Card + Open Inspector visible.
+  await page.evaluate(fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8'));
+  const a11y = await page.evaluate(() => axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21aa'] } }));
+  expect(a11y.violations.map(v => ({ id: v.id, nodes: v.nodes.map(n => n.target) }))).toEqual([]);
+
+  // 1-click steering on comparison artifact sends redirect prompt immediately when idle.
+  await page.getByRole('button', { name: 'Steer direction: Persistent Web Bridge' }).click();
+  expect((await sent(page, 'ask'))[0].prompt).toContain('Direction choice: Persistent Web Bridge');
+
+  // Inspector Frontier Council controls wire Strict toggle and Council tabs.
+  await page.getByRole('switch', { name: 'Inspector: toggle Strict Council' }).click();
+  expect((await sent(page, 'setMentor'))[0]).toMatchObject({ on: true, maximizer: false });
+  await page.getByRole('button', { name: 'Inspector: open Mentor Chrome login' }).click();
+  expect((await sent(page, 'openMentorLogin')).length).toBe(1);
+});
