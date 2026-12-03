@@ -27,6 +27,7 @@ func withImageParts(messages any) any {
 	if json.Unmarshal(raw, &out) != nil {
 		return messages
 	}
+	out = withToolImages(out)
 	for _, m := range out {
 		list, ok := m["images"].([]any)
 		delete(m, "images")
@@ -81,4 +82,62 @@ func imageMIME(path string, data []byte) string {
 		return "image/gif"
 	}
 	return "image/png"
+}
+
+// withToolImages moves the images of tool results (view_image) into one user
+// message after each run of tool results: tool messages carry text only for
+// most providers, and a user message may not sit between the results of one
+// assistant turn. Only the newest liveToolImages are sent as pixels.
+func withToolImages(msgs []map[string]any) []map[string]any {
+	total := 0
+	for _, m := range msgs {
+		if m["role"] == "tool" {
+			if l, ok := m["images"].([]any); ok {
+				total += len(l)
+			}
+		}
+	}
+	if total == 0 {
+		return msgs
+	}
+	seen := 0
+	var out []map[string]any
+	var pending []any
+	var notes []string
+	flush := func() {
+		if len(pending) == 0 && len(notes) == 0 {
+			return
+		}
+		text := "Images from view_image, shown to you directly."
+		if len(notes) > 0 {
+			text += " Earlier images no longer attached: " + strings.Join(notes, ", ") + "."
+		}
+		m := map[string]any{"role": "user", "content": text}
+		if len(pending) > 0 {
+			m["images"] = pending
+		}
+		out = append(out, m)
+		pending, notes = nil, nil
+	}
+	for _, m := range msgs {
+		if m["role"] != "tool" {
+			flush()
+			out = append(out, m)
+			continue
+		}
+		if l, ok := m["images"].([]any); ok {
+			delete(m, "images")
+			for _, p := range l {
+				seen++
+				if total-seen < liveToolImages {
+					pending = append(pending, p)
+				} else if s, _ := p.(string); s != "" {
+					notes = append(notes, filepath.Base(s))
+				}
+			}
+		}
+		out = append(out, m)
+	}
+	flush()
+	return out
 }
