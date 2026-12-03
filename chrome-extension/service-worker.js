@@ -201,6 +201,34 @@ async function trimTabs(groupKey, keepId) {
 
 const cdpAttached = new Set();
 chrome.debugger?.onDetach?.addListener((src) => cdpAttached.delete(src.tabId));
+// Trusted (CDP) prompt submit: focus composer, replace text via Input.insertText, real mouse click on send.
+// Gemini rejects/errs on synthetic input, so it uses this as its primary path.
+async function trustedSubmit(tab, params) {
+  const sendSel = params.cfg?.send || "button[aria-label*=Send i],button.send-button,button[data-testid=send-button]";
+  const compSel = params.cfg?.composer || "[contenteditable=true]";
+  const ev = await cdp(tab.id, "Runtime.evaluate", { returnByValue: true, expression: `(()=>{const c=document.querySelector(${JSON.stringify(compSel)});if(!c)return null;c.focus();document.execCommand("selectAll");return 1})()` });
+  if (!ev?.result?.value) return { ok: false, why: "no-composer" };
+  if (params.text) await cdp(tab.id, "Input.insertText", { text: String(params.text) });
+  await new Promise((r) => setTimeout(r, 300));
+  const lenExpr = `(()=>{const c=document.querySelector(${JSON.stringify(compSel)});return c?(c.innerText||c.value||"").trim().length:-1})()`;
+  const btnExpr = `(()=>{const b=[...document.querySelectorAll(${JSON.stringify(sendSel)})].find(x=>x.offsetParent&&!x.disabled);if(!b)return null;const r=b.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`;
+  let clicks = 0, method = "";
+  for (let k = 0; k < 60; k++) {
+    if (k % 10 === 0) {
+      const bv = await cdp(tab.id, "Runtime.evaluate", { returnByValue: true, expression: btnExpr });
+      const pt = bv?.result?.value;
+      if (pt) { for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await cdp(tab.id, "Input.dispatchMouseEvent", { type, x: pt.x, y: pt.y, button: "left", clickCount: 1 }); method = "cdp-click"; }
+      else { const key = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 }; for (const type of ["rawKeyDown", "char", "keyUp"]) await cdp(tab.id, "Input.dispatchKeyEvent", { type, ...key, ...(type === "char" ? { text: String.fromCharCode(13) } : {}) }); method = "cdp-enter"; }
+      clicks++;
+    }
+    await new Promise((r) => setTimeout(r, 200));
+    const lv = await cdp(tab.id, "Runtime.evaluate", { returnByValue: true, expression: lenExpr });
+    if (lv?.result?.value === 0) return { ok: true, method: `${method}x${clicks}` };
+  }
+  const lf = await cdp(tab.id, "Runtime.evaluate", { returnByValue: true, expression: lenExpr }).catch(() => null);
+  return { ok: false, why: "not-cleared", len: lf?.result?.value, clicks };
+}
+
 async function cdp(tabId, method, params = {}) {
   if (!cdpAttached.has(tabId)) {
     try { await chrome.debugger.attach({ tabId }, "1.3"); } catch (e) { if (!/already attached/i.test(String(e?.message))) throw e; }
@@ -649,6 +677,11 @@ async function handleCommand(cmd, params = {}) {
       ownedCount: Object.keys(mem.ownedTabs).length,
       groups: Object.keys(mem.groups),
     };
+  }
+
+  if (cmd === "cdp") {
+    const tab = await assertOwnedTab(Number(params.tabId));
+    return { result: await cdp(tab.id, params.method, params.params || {}) };
   }
 
   if (cmd === "reload_self") {
@@ -1579,6 +1612,22 @@ async function handleCommand(cmd, params = {}) {
       // Sites whose send path stalls in a hidden page (Gemini) get the council window restored, still unfocused.
       let winState = "";
       try { const w = await chrome.windows.get(tab.windowId); winState = w.state; if (params.cfg?.needsVisibleWindow && (opName === "inject" || opName === "attach") && w.state === "minimized") { await chrome.windows.update(tab.windowId, { state: "normal", focused: false }); await new Promise((r) => setTimeout(r, 300)); } } catch { /* ignore */ }
+      if (opName === "inject" && /gemini\.google\.com/.test(tab.url || "")) {
+        let lastWhy = "";
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            if (attempt) {
+              await cdp(tab.id, "Page.navigate", { url: "https://gemini.google.com/app" });
+              for (let k = 0; k < 40; k++) { await new Promise((r) => setTimeout(r, 250)); const c = await cdp(tab.id, "Runtime.evaluate", { returnByValue: true, expression: `!!document.querySelector(${JSON.stringify(params.cfg?.composer || "[contenteditable=true]")})&&document.readyState==="complete"` }); if (c?.result?.value) break; }
+              await new Promise((r) => setTimeout(r, 800));
+            }
+            const t = await trustedSubmit(tab, params);
+            if (t.ok) return { result: { ok: true, method: t.method + (attempt ? "+reload" : ""), inputMethod: "cdp" } };
+            lastWhy = `${t.why} len=${t.len} clicks=${t.clicks}`;
+          } catch (e) { lastWhy = String(e?.message || e); }
+        }
+        return { result: { ok: false, reason: "send-not-submitted", method: "cdp-trusted", inputMethod: "cdp", cdpError: lastWhy } };
+      }
       const [res] = await chrome.scripting.executeScript({
       target: { tabId: tab.id },
       args: [opName, params.cfg || {}, params.text || ""],
@@ -2028,14 +2077,21 @@ async function handleCommand(cmd, params = {}) {
       const out = res ? res.result : null;
       if (opName === "inject" && out && out.reason === "send-not-submitted") {
         try {
+          const sendSel = params.cfg?.send || "button[aria-label*=Send i],button.send-button,button[data-testid=send-button]";
+          const ev = await cdp(tab.id, "Runtime.evaluate", { returnByValue: true, expression: `(()=>{const c=document.querySelector(${JSON.stringify(params.cfg?.composer || "[contenteditable=true]")});c&&c.focus();document.execCommand("selectAll");const b=[...document.querySelectorAll(${JSON.stringify(sendSel)})].find(x=>x.offsetParent);if(!b)return null;const r=b.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()` });
+          const pt = ev?.result?.value;
+          if (params.text) await cdp(tab.id, "Input.insertText", { text: String(params.text) });
+          await new Promise((r) => setTimeout(r, 300));
+          if (pt) for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await cdp(tab.id, "Input.dispatchMouseEvent", { type, x: pt.x, y: pt.y, button: "left", clickCount: 1 });
+          await new Promise((r) => setTimeout(r, 400));
           const key = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 };
-          await cdp(tab.id, "Input.dispatchKeyEvent", { type: "rawKeyDown", ...key });
-          await cdp(tab.id, "Input.dispatchKeyEvent", { type: "char", text: String.fromCharCode(13), ...key });
-          await cdp(tab.id, "Input.dispatchKeyEvent", { type: "keyUp", ...key });
-          for (let k = 0; k < 15; k++) {
+          if (!pt) await cdp(tab.id, "Input.dispatchKeyEvent", { type: "rawKeyDown", ...key });
+          if (!pt) await cdp(tab.id, "Input.dispatchKeyEvent", { type: "char", text: String.fromCharCode(13), ...key });
+          if (!pt) await cdp(tab.id, "Input.dispatchKeyEvent", { type: "keyUp", ...key });
+          for (let k = 0; k < 40; k++) {
             await new Promise((r) => setTimeout(r, 200));
             const [chk] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, args: [params.cfg?.composer || ""], func: (sel) => { const c = sel && document.querySelector(sel); return c ? (c.innerText || c.value || "").trim().length : -1; } });
-            if (chk && chk.result === 0) { out.ok = true; delete out.reason; out.method = (out.method || "") + "+cdp-enter"; break; }
+            if (chk && chk.result === 0) { out.ok = true; delete out.reason; out.method = (out.method || "") + (pt ? "+cdp-click" : "+cdp-enter"); break; }
           }
         } catch (e) { out.cdpError = String(e?.message || e); }
       }

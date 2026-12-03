@@ -588,7 +588,7 @@ async function prepareAndInjectJudge(siteKey, promptText, sessionKey, opts = {})
       tier: tier.badge,
       frontierVerified: tier.frontier,
       repairedSelectors: backfired,
-      error: `Failed to submit prompt on ${siteCfg.name} (${injected?.reason || "inject-failed"}${injected?.method ? ", method=" + injected.method + ", input=" + injected.inputMethod + ", left=" + injected.remainingLen : ""}, pageId=${tabId})`,
+      error: `Failed to submit prompt on ${siteCfg.name} (${injected?.reason || "inject-failed"}${injected?.method ? ", method=" + injected.method + ", input=" + injected.inputMethod + ", left=" + injected.remainingLen : ""}${injected?.cdpError ? ", cdpError=" + injected.cdpError : ""}, pageId=${tabId})`,
     };
   }
 
@@ -781,6 +781,14 @@ async function pollJudgeViaExtension(siteKey, sessionKey, opts = {}) {
     url: snap.url,
     reply: "",
   };
+}
+
+// A review counts only if it is real content, not the site's own error text.
+function isStrongReply(reply) {
+  const t = String(reply || "").trim();
+  if (!t) return false;
+  if (t.length < 300 && /something went wrong|encountering an error|try (your request )?again|network error|there was an error|unable to (respond|generate)|rate limit|too many requests/i.test(t)) return false;
+  return true;
 }
 
 async function sendPromptViaExtension(siteKey, promptText, sessionKey, opts = {}) {
@@ -1438,12 +1446,19 @@ async function handleMentorTool(name, args = {}, opts = {}) {
       // and is then left to poll, so one stuck tab never holds the agent.
       const results = await new Promise((resolve) => {
         const out = targets.map((site) => ({ ok: false, status: "waiting", site }));
-        const need = Math.min(targets.length, Math.floor(targets.length / 2) + 1);
-        let settled = 0, answered = 0, grace = null;
-        const finish = () => { clearTimeout(grace); resolve(out.slice()); };
+        // Cycle: need at least 2 strong reviews; a failing judge is retried 3 times.
+        const need = Math.min(targets.length, 2);
+        let settled = 0, answered = 0, grace = null, done = false;
+        const finish = () => { if (done) return; done = true; clearTimeout(grace); resolve(out.slice()); };
+        const attempt = async (site, n) => {
+          let r = await sendPromptViaExtension(site, textBody, sessionKey, mergedOpts)
+            .catch((err) => ({ ok: false, status: "failed", site, error: err.message }));
+          if (r && r.ok && !isStrongReply(r.reply)) r = { ...r, ok: false, status: "failed", error: `weak/error reply: ${String(r.reply || "").slice(0, 120)}` };
+          if ((!r || !r.ok) && n < 3 && !done) { trace("retry", site, n + 1, r?.error); return attempt(site, n + 1); }
+          return { ...r, attempts: n + 1 };
+        };
         targets.forEach((site, i) => {
-          sendPromptViaExtension(site, textBody, sessionKey, mergedOpts)
-            .catch((err) => ({ ok: false, status: "failed", site, error: err.message }))
+          attempt(site, 0)
             .then((r) => {
               out[i] = r;
               settled++;
@@ -1454,7 +1469,13 @@ async function handleMentorTool(name, args = {}, opts = {}) {
         });
       });
       councilDeadStreak = results.some((r) => r && r.ok && r.reply) ? 0 : councilDeadStreak + 1;
-      return synthesizeMaximizer(results, "ask");
+      const strong = results.filter((r) => r && r.ok && isStrongReply(r.reply)).length;
+      const need = Math.min(targets.length, 2);
+      const text = synthesizeMaximizer(results, "ask");
+      if (strong < need) throw new Error(`HARD FAIL: ${strong}/${need} strong reviews after 3 retries per failing judge. Do not proceed on this.
+
+${text}`);
+      return text;
     }, Boolean(opts.callExtension));
   }
   throw new Error(`Unknown council tool: ${name}`);
