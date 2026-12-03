@@ -1,0 +1,86 @@
+package axon
+
+import (
+	"encoding/json"
+	"regexp"
+	"strings"
+)
+
+// Team gate: the prompt says the agent executes while brother plans and
+// council and brother review, but a small model drifts from prose (judge run
+// 2026-12-03: it wrote a whole game before asking brother, then tuned it
+// from its own look at screenshots). These two refusals make the rules
+// structural when a brother tool exists:
+//   - brother first: no file is written in a run until brother has answered;
+//   - no self-review: after a screenshot, no file is written until council or
+//     brother has been called with what was seen.
+
+// bashWrites catches shell commands that change files, so the gate cannot be
+// walked around through bash.
+var bashWrites = regexp.MustCompile(`\.write\(|write_text\(|sed -i|cat\s*>|tee\s|>\s*["']?[\w./\\-]+\.(js|mjs|ts|tsx|jsx|html|css|py|go|json|svg)\b|Set-Content|Out-File`)
+
+func isShotTool(name string) bool {
+	for _, s := range []string{"screenshot", "view_image", "take_screenshot"} {
+		if name == s || strings.HasSuffix(name, "__"+s) || strings.HasSuffix(name, "."+s) {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *Agent) hasBrother() bool {
+	for _, t := range a.tools {
+		if isBrotherTool(t.Name) {
+			return true
+		}
+	}
+	return false
+}
+
+// changesFiles reports whether a call writes files.
+func changesFiles(name string, input json.RawMessage) bool {
+	if isWriteTool(name) {
+		return true
+	}
+	if name != "bash" {
+		return false
+	}
+	var args map[string]any
+	_ = json.Unmarshal(input, &args)
+	return bashWrites.MatchString(argString(args, "command"))
+}
+
+// teamBlock refuses a file change that skips brother or reviews by itself.
+func (a *Agent) teamBlock(name string, input json.RawMessage) string {
+	if a.session == nil || !a.hasBrother() || !changesFiles(name, input) {
+		return ""
+	}
+	runs := sessionRuns(a.session)
+	if len(runs) == 0 {
+		return ""
+	}
+	uses := toolUses(a.session)
+	asked, lastShot, forwarded := false, -1, false
+	for i := runs[len(runs)-1].start + 1; i < len(a.session.Messages); i++ {
+		m := a.session.Messages[i]
+		if m.Role != "tool" || m.ToolFailed {
+			continue
+		}
+		u := uses[m.ToolCallID]
+		switch {
+		case isBrotherTool(u.name) && !councilUnanswered(m):
+			asked, forwarded = true, true
+		case isCouncilTool(u.name) && !councilUnanswered(m):
+			forwarded = true
+		case isShotTool(u.name):
+			lastShot, forwarded = i, false
+		}
+	}
+	if !asked {
+		return "brother first: no file may be written before brother answers. Call brother with the user's words verbatim and ask for the plan of the best version, the check that proves done, and the first version of every high-stakes piece in full. Then execute that plan as the user's word."
+	}
+	if lastShot >= 0 && !forwarded {
+		return "no self-review: you took a screenshot and are about to change files on your own reading of it. Judging the result is never yours. Send the screenshots as artifacts to council (does it work: PASS/FAIL and what is broken) or brother (is it what I want: YES/NOT YET and what to change), then change exactly what they name."
+	}
+	return ""
+}
