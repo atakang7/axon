@@ -142,17 +142,60 @@ func ReadFileTool(ws Workspace, lim Limits) Tool {
 			if p.Limit <= 0 {
 				p.Limit = 2000
 			}
-			out, err := readSliceMode(abs, p.Offset, p.Limit)
+			out, last, total, err := readLineRange(abs, p.Offset, p.Limit, readFileMaxBytes)
 			if err != nil {
 				return "", err
 			}
 			ledgerOf(ws).saw(abs)
-			if total := countLines(abs); total > p.Offset+p.Limit-1 {
-				out += fmt.Sprintf("\n[lines %d-%d of %d; read on with offset %d]", p.Offset, p.Offset+p.Limit-1, total, p.Offset+p.Limit)
+			switch {
+			case total == 0:
+				return "[empty file]", nil
+			case last < p.Offset:
+				return fmt.Sprintf("[offset %d is past the end: the file has %d lines]", p.Offset, total), nil
+			case last < total:
+				out += fmt.Sprintf("\n[lines %d-%d of %d; read on with offset %d]", p.Offset, last, total, last+1)
 			}
 			return out, nil
 		},
 	}
+}
+
+// readFileMaxBytes bounds one read_file result whatever limit was asked, so a
+// large limit cannot flood the context; the footer says where to read on.
+const readFileMaxBytes = 100 << 10
+
+// readLineRange returns lines offset.. (1-based) numbered "N\ttext", at most
+// limit lines and about maxBytes, plus the last line returned and the file's
+// line count. A final newline does not start another line, and a carriage
+// return before it is not shown.
+func readLineRange(abs string, offset, limit, maxBytes int) (string, int, int, error) {
+	data, err := os.ReadFile(abs)
+	if err != nil {
+		return "", 0, 0, err
+	}
+	text := strings.TrimSuffix(string(data), "\n")
+	if text == "" {
+		return "", 0, 0, nil
+	}
+	lines := strings.Split(text, "\n")
+	const lineDisplayCap = 8192
+	var b strings.Builder
+	last := offset - 1
+	for i := offset - 1; i < len(lines) && i < offset-1+limit; i++ {
+		l := strings.TrimSuffix(lines[i], "\r")
+		if len(l) > lineDisplayCap {
+			l = l[:lineDisplayCap] + fmt.Sprintf("...[line truncated: %d bytes]", len(lines[i]))
+		}
+		if b.Len() > 0 && b.Len()+len(l) > maxBytes {
+			break
+		}
+		if b.Len() > 0 {
+			b.WriteByte('\n')
+		}
+		fmt.Fprintf(&b, "%d\t%s", i+1, l)
+		last = i + 1
+	}
+	return b.String(), last, len(lines), nil
 }
 
 func countLines(path string) int {
@@ -195,8 +238,10 @@ func EditTool(ws Workspace) Tool {
 				return "", fmt.Errorf("path is required")
 			}
 			abs := ws.ResolvePath(p.Path)
-			if _, err := os.Stat(abs); err != nil {
+			if info, err := os.Stat(abs); err != nil {
 				return "", fmt.Errorf("%s does not exist; create it with write_file", p.Path)
+			} else if info.IsDir() {
+				return "", fmt.Errorf("%s is a directory, not a file", p.Path)
 			}
 			ledger := ledgerOf(ws)
 			if why := ledger.mayChange(abs); why != "" {
@@ -216,7 +261,7 @@ func EditTool(ws Workspace) Tool {
 			case oldS == newS:
 				return "", fmt.Errorf("old_string and new_string are identical: nothing would change")
 			case n == 0:
-				return "", fmt.Errorf("old_string was not found in %s. Copy it exactly from read_file output (without the line-number prefix), including whitespace", p.Path)
+				return "", fmt.Errorf("old_string was not found in %s. Copy it exactly from read_file output (without the line-number prefix), including whitespace%s", p.Path, nearMatchHint(text, oldS))
 			case n > 1 && !p.ReplaceAll:
 				return "", fmt.Errorf("old_string appears %d times in %s (%s). Add surrounding lines to make it unique, or set replace_all", n, p.Path, matchLineSummary(text, oldS))
 			default:
@@ -243,6 +288,43 @@ func EditTool(ws Workspace) Tool {
 	}
 }
 
+// nearMatchHint finds old in text ignoring each line's leading and trailing
+// whitespace (tabs versus spaces, trailing blanks) and shows the file's real
+// lines there, so the next edit can copy them exactly. "" when there is none.
+func nearMatchHint(text, old string) string {
+	want := strings.Split(strings.Trim(old, "\n"), "\n")
+	for i := range want {
+		want[i] = strings.TrimSpace(want[i])
+	}
+	lines := strings.Split(text, "\n")
+	for i := 0; i+len(want) <= len(lines); i++ {
+		ok := true
+		for j, w := range want {
+			if strings.TrimSpace(lines[i+j]) != w {
+				ok = false
+				break
+			}
+		}
+		if !ok {
+			continue
+		}
+		got := lines[i : i+len(want)]
+		if len(got) > 8 {
+			got = got[:8]
+		}
+		return fmt.Sprintf(".\nIt matches line %d if whitespace is ignored; the file has there (one quoted string per line): %s", i+1, quoteLines(got))
+	}
+	return ""
+}
+
+func quoteLines(ls []string) string {
+	q := make([]string, len(ls))
+	for i, l := range ls {
+		q[i] = fmt.Sprintf("%q", l)
+	}
+	return strings.Join(q, " ")
+}
+
 const writeFileDescription = `Write a whole file: create a new one, or replace an existing one completely. An existing file must have been read first. To change part of a file, use edit instead. The result ends with a check of what was written.`
 
 // WriteFileTool creates or replaces a whole file.
@@ -266,6 +348,9 @@ func WriteFileTool(ws Workspace) Tool {
 				return "", fmt.Errorf("path and content are required")
 			}
 			abs := ws.ResolvePath(p.Path)
+			if info, err := os.Stat(abs); err == nil && info.IsDir() {
+				return "", fmt.Errorf("%s is a directory, not a file", p.Path)
+			}
 			ledger := ledgerOf(ws)
 			if why := ledger.mayChange(abs); why != "" {
 				return "", fmt.Errorf("%s", why)
@@ -492,6 +577,9 @@ func TodoTool(s *Session) Tool {
 			}
 			active := 0
 			for i, t := range p.Todos {
+				if strings.TrimSpace(t.Content) == "" {
+					return "", fmt.Errorf("todo %d: content is empty", i+1)
+				}
 				switch t.Status {
 				case "pending", "completed":
 				case "in_progress":

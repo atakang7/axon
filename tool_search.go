@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"strings"
 )
@@ -48,6 +49,9 @@ func SearchTool(ws Workspace, lim Limits) Tool {
 			}
 			if strings.TrimSpace(p.Path) == "" {
 				p.Path = "."
+			}
+			if _, err := os.Stat(ws.ResolvePath(p.Path)); err != nil {
+				return "", fmt.Errorf("path %s does not exist", p.Path)
 			}
 			if p.MaxMatches <= 0 {
 				p.MaxMatches = lim.SearchMaxMatches

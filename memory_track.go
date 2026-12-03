@@ -398,9 +398,16 @@ func MemorySearchTool(m *MemoryStore, project string) Tool {
 		if err := json.Unmarshal(raw, &args); err != nil {
 			return "", err
 		}
+		if strings.TrimSpace(args.Query) == "" {
+			return "", fmt.Errorf("query is required")
+		}
 		if args.K <= 0 {
 			args.K = 6
 		}
+		// A slow embedding endpoint must not stall the turn: past this, Search
+		// falls back to keyword overlap.
+		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
 		if args.K > 10 {
 			args.K = 10
 		}
