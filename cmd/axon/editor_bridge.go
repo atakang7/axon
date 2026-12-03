@@ -48,6 +48,7 @@ type editorRequest struct {
 	On     bool   `json:"on"`
 	Route  string `json:"route"`
 	Filter string `json:"filter"`
+	Maximizer *bool `json:"maximizer,omitempty"`
 	// Images and Files are attachments to a step: images go to the model as
 	// image parts, files as paths it can read.
 	Images []string `json:"images"`
@@ -96,7 +97,14 @@ func (b *editorBridge) state() map[string]any {
 		"prune_mode": b.settings.Pruner.Mode, "checkpoint_tokens": b.settings.Pruner.Trigger(b.settings.Model.Limit()), "checkpoints": len(s.Checkpoints),
 		"context_limit": b.settings.Model.Limit().Resolved(),
 		"providers":     providers, "session": session, "session_items": sessions, "busy": b.busy, "usage": map[string]any{"prompt": s.PromptTokens, "completion": s.CompletionTokens, "cost": s.Cost, "cached": s.CachedTokens, "requests": s.Requests, "explorer": s.ExplorerTokens}, "goal": s.ActiveGoalView(), "todos": todosOf(s),
-		"favorites": b.prefs.Favorites, "route": b.route, "route_chosen": b.prefs.routeFor(b.cfg.ModelName) != "", "openrouter": isOpenRouterEndpoint(b.settings, b.cfg.Provider)}
+		"favorites": b.prefs.Favorites, "route": b.route, "route_chosen": b.prefs.routeFor(b.cfg.ModelName) != "", "openrouter": isOpenRouterEndpoint(b.settings, b.cfg.Provider),
+		"vision": modelSupportsVision(b.settings, b.cfg.Provider, b.cfg.ModelName),
+		"browser": hasConfiguredBrowserMCP(b.cfg.MCPServers) || browserEnabled(b.prefs),
+		"browser_available": hasConfiguredBrowserMCP(b.cfg.MCPServers) || discoverBrowserServer() != nil,
+		"mentor": mentorEnabled(b.prefs),
+		"mentor_site": orProvider(b.prefs.MentorSite, "chatgpt"),
+		"maximizer": b.prefs.Maximizer,
+		"mentor_available": discoverMentorServer("") != nil}
 }
 func (b *editorBridge) respond(r editorRequest, err error) {
 	v := map[string]any{"type": "response", "id": r.ID, "ok": err == nil}
@@ -150,7 +158,7 @@ func runEditorBridge(cfg config.Config, settings axon.Settings, model axon.Model
 			continue
 		}
 		if r.Type == "step" {
-			if r.Text == "" {
+			if r.Text == "" && len(r.Images) == 0 && len(r.Files) == 0 {
 				b.respond(r, errors.New("A prompt is required"))
 				b.mu.Unlock()
 				continue
@@ -256,6 +264,20 @@ func (b *editorBridge) command(r editorRequest) error {
 		return nil
 	case "favorite":
 		b.prefs.setFavorite(r.Model, r.On)
+		return saveModelPrefs(b.prefs)
+	case "set_browser":
+		on := r.On
+		b.prefs.Browser = &on
+		return saveModelPrefs(b.prefs)
+	case "set_mentor":
+		on := r.On
+		b.prefs.Mentor = &on
+		if r.Provider != "" {
+			b.prefs.MentorSite = r.Provider
+		}
+		if r.Maximizer != nil {
+			b.prefs.Maximizer = *r.Maximizer
+		}
 		return saveModelPrefs(b.prefs)
 	case "endpoints":
 		model := r.Model

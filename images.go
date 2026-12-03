@@ -18,7 +18,10 @@ const maxImageBytes = 8 << 20
 // part per file as a data URL. Messages without images pass through as they
 // are, so a conversation without attachments sends exactly what it did.
 // The files are read at request time: the log keeps only their paths.
-func withImageParts(messages any) any {
+//
+// Tool-result images (view_image, browser screenshots) are sent only when
+// vision says the model accepts images; a text-only model gets a note.
+func withImageParts(messages any, vision bool) any {
 	raw, err := json.Marshal(messages)
 	if err != nil || !strings.Contains(string(raw), `"images":`) {
 		return messages
@@ -26,6 +29,17 @@ func withImageParts(messages any) any {
 	var out []map[string]any
 	if json.Unmarshal(raw, &out) != nil {
 		return messages
+	}
+	if !vision {
+		for _, m := range out {
+			if m["role"] == "tool" {
+				if _, ok := m["images"]; ok {
+					delete(m, "images")
+					c, _ := m["content"].(string)
+					m["content"] = c + " [image not shown: this model has no image input]"
+				}
+			}
+		}
 	}
 	out = withToolImages(out)
 	for _, m := range out {

@@ -76,9 +76,10 @@ type Config struct {
 
 // MCPServer is one Model Context Protocol subprocess.
 type MCPServer struct {
-	Command string
-	Args    []string
-	Env     []string
+	Command    string
+	Args       []string
+	Env        []string
+	IsolateEnv bool
 }
 
 // PrunerRef points at the model that decides checkpoints. An empty Model

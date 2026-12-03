@@ -43,6 +43,14 @@ type modelPrefs struct {
 	// Routes remembers the choice per model, so switching models and back
 	// restores each one's provider instead of asking again.
 	Routes map[string]string `json:"routes,omitempty"`
+	// Browser controls isolated Chrome DevTools MCP browser tools. Nil defaults
+	// to enabled when a Chrome MCP server is available on the host.
+	Browser *bool `json:"browser,omitempty"`
+	// Mentor controls the persistent Frontier Web Mentor bridge (ChatGPT,
+	// Claude, Gemini Web). Nil defaults to enabled when mentor-bridge.cjs exists.
+	Mentor     *bool  `json:"mentor,omitempty"`
+	MentorSite string `json:"mentor_site,omitempty"` // "chatgpt" (default), "claude", "gemini"
+	Maximizer  bool   `json:"maximizer,omitempty"`   // 3-judge parallel Ideal Maximizer mode
 }
 
 // routeFor is the provider tag remembered for model, or "" when none was
@@ -132,9 +140,25 @@ type catalogModel struct {
 	Completion float64 `json:"completion"`
 	CacheRead  float64 `json:"cache_read"`
 	Tools      bool    `json:"tools"`
+	Vision     bool    `json:"vision,omitempty"`
 	// Variable marks router models (openrouter/auto, …) priced "-1": they
 	// bill whatever model they route to, so they are never free.
 	Variable bool `json:"variable,omitempty"`
+}
+
+type rawArchitecture struct {
+	Modality        string   `json:"modality"`
+	InputModalities []string `json:"input_modalities"`
+}
+
+func (a rawArchitecture) vision() bool {
+	for _, m := range a.InputModalities {
+		if strings.EqualFold(m, "image") {
+			return true
+		}
+	}
+	left, _, _ := strings.Cut(strings.ToLower(a.Modality), "->")
+	return strings.Contains(left, "image")
 }
 
 type rawPricing struct {
@@ -173,7 +197,7 @@ func hasTools(params []string) bool {
 func loadCatalog(ctx context.Context) ([]catalogModel, error) {
 	cache := ""
 	if dir := config.UserDir(); dir != "" {
-		cache = filepath.Join(dir, "catalog-v2.json") // v1 recorded router prices as zero
+		cache = filepath.Join(dir, "catalog-v3.json") // v3 records vision input modality
 	}
 	var cached struct {
 		Fetched time.Time      `json:"fetched"`
@@ -204,11 +228,12 @@ func loadCatalog(ctx context.Context) ([]catalogModel, error) {
 func fetchCatalog(ctx context.Context) ([]catalogModel, error) {
 	var body struct {
 		Data []struct {
-			ID            string     `json:"id"`
-			Name          string     `json:"name"`
-			ContextLength int        `json:"context_length"`
-			Pricing       rawPricing `json:"pricing"`
-			Params        []string   `json:"supported_parameters"`
+			ID            string          `json:"id"`
+			Name          string          `json:"name"`
+			ContextLength int             `json:"context_length"`
+			Pricing       rawPricing      `json:"pricing"`
+			Params        []string        `json:"supported_parameters"`
+			Architecture  rawArchitecture `json:"architecture"`
 		} `json:"data"`
 	}
 	if err := getJSON(ctx, openRouterAPI+"/models", catalogTimeout, &body); err != nil {
@@ -218,9 +243,43 @@ func fetchCatalog(ctx context.Context) ([]catalogModel, error) {
 	for _, m := range body.Data {
 		out = append(out, catalogModel{ID: m.ID, Name: m.Name, Context: m.ContextLength,
 			Prompt: price(m.Pricing.Prompt), Completion: price(m.Pricing.Completion), CacheRead: price(m.Pricing.InputCacheRead), Tools: hasTools(m.Params),
-			Variable: m.Pricing.variable()})
+			Vision: m.Architecture.vision(), Variable: m.Pricing.variable()})
 	}
 	return out, nil
+}
+
+// cachedCatalogModels reads the on-disk catalog without making a network call,
+// so bridge state queries never block on OpenRouter.
+func cachedCatalogModels() []catalogModel {
+	dir := config.UserDir()
+	if dir == "" {
+		return nil
+	}
+	var cached struct {
+		Models []catalogModel `json:"models"`
+	}
+	if data, err := os.ReadFile(filepath.Join(dir, "catalog-v3.json")); err == nil && json.Unmarshal(data, &cached) == nil {
+		return cached.Models
+	}
+	return nil
+}
+
+// modelSupportsVision reports whether provider/model accepts image parts.
+// On OpenRouter, the catalog's input_modalities is authoritative when cached;
+// anything not in it is treated as text-only (no guessing from names).
+func modelSupportsVision(settings axon.Settings, provider, model string) bool {
+	if model == "" {
+		return false
+	}
+	if isOpenRouterEndpoint(settings, provider) {
+		base, _, _ := strings.Cut(model, ":")
+		for _, m := range cachedCatalogModels() {
+			if m.ID == model || m.ID == base {
+				return m.Vision
+			}
+		}
+	}
+	return false
 }
 
 func getJSON(ctx context.Context, url string, timeout time.Duration, into any) error {

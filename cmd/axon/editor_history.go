@@ -24,10 +24,13 @@ func stepInput(r editorRequest) (string, []string, error) {
 		}
 		images = append(images, abs)
 	}
-	text := r.Text
+	text := strings.TrimSpace(r.Text)
 	if len(r.Files) > 0 {
 		var b strings.Builder
-		b.WriteString(text + "\n\nAttached files:")
+		if text != "" {
+			b.WriteString(text + "\n\n")
+		}
+		b.WriteString("Attached files:")
 		for _, p := range r.Files {
 			abs, err := filepath.Abs(p)
 			if err != nil {
@@ -39,6 +42,9 @@ func stepInput(r editorRequest) (string, []string, error) {
 			b.WriteString("\n- " + abs)
 		}
 		text = b.String()
+	}
+	if text == "" && len(images) > 0 {
+		text = "Inspect the attached image."
 	}
 	return text, images, nil
 }

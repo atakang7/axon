@@ -119,3 +119,64 @@ func (s *Session) stateBlock() string {
 	}
 	return strings.Join(parts, "\n")
 }
+
+// mentorGateNote nudges the agent once on non-trivial runs (>=3 edited files,
+// >=2 failed checks, council-initiated runs, or strict Maximizer mode) if files
+// changed without a post-edit council sanity check.
+func (s *Session) mentorGateNote(forceMaximizer bool) string {
+	runs := sessionRuns(s)
+	if len(runs) == 0 {
+		return ""
+	}
+	r := runs[len(runs)-1]
+	uses := toolUses(s)
+	writtenPaths := map[string]bool{}
+	lastWrite := -1
+	failedChecks := 0
+	usedMentor := false
+
+	for i := r.start + 1; i < len(s.Messages); i++ {
+		m := s.Messages[i]
+		if m.Role != "tool" {
+			continue
+		}
+		u := uses[m.ToolCallID]
+		if !m.ToolFailed && isWriteTool(u.name) {
+			lastWrite = i
+			p := argString(u.args, "path")
+			if p == "" {
+				p = argString(u.args, "file")
+			}
+			if p != "" {
+				writtenPaths[strings.ToLower(p)] = true
+			}
+		} else if (u.name == toolExec || u.name == "exec") && isCheckCommand(argString(u.args, "command")) {
+			if m.ToolFailed || execExitCode(m.Content) != 0 {
+				failedChecks++
+			}
+		} else if !m.ToolFailed && isCouncilTool(u.name) {
+			usedMentor = true
+		}
+	}
+
+	if lastWrite < 0 {
+		return ""
+	}
+	complexRun := len(writtenPaths) >= 3 || failedChecks >= 2 || usedMentor || forceMaximizer
+	if !complexRun {
+		return ""
+	}
+
+	for i := lastWrite + 1; i < len(s.Messages); i++ {
+		m := s.Messages[i]
+		u := uses[m.ToolCallID]
+		if m.Role == "tool" && !m.ToolFailed && isCouncilTool(u.name) {
+			return ""
+		}
+	}
+
+	if forceMaximizer {
+		return "[runtime note: Strict Council mode is active and files changed without a post-edit 3-judge check. Run one targeted `council` call (attach changed files in `artifacts` and ask concisely for any real bug or broken invariant, or 1-line LGTM). Treat their replies as brotherly feedback — you remain the main driver and final decision-maker.]"
+	}
+	return fmt.Sprintf("[runtime note: non-trivial change (%d file(s) edited, %d failed check(s)) without a post-edit `council` sanity check. Run one targeted `council` call (e.g. ask your 3 brothers in 5 bullets max to flag any real bug, race, or missed edge case in your changes) — weigh their feedback critically and own the final call.]", len(writtenPaths), failedChecks)
+}
