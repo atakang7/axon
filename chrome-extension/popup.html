@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <style>
+    body {
+      margin: 0; padding: 12px 14px; width: 250px;
+      font: 12.5px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #141416; color: #ececef;
+    }
+    .row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #ef4444; flex: none; }
+    .dot.ok { background: #22c55e; }
+    .title { font-weight: 600; font-size: 13px; }
+    .sub { color: #a1a1aa; font-size: 11.5px; margin-bottom: 10px; }
+    button {
+      width: 100%; padding: 6px 10px; border-radius: 6px;
+      border: 1px solid #2e2e34; background: #202024; color: #ececef;
+      font: inherit; font-weight: 500; cursor: pointer;
+    }
+    button:hover { background: #2a2a30; }
+  </style>
+</head>
+<body>
+  <div class="row">
+    <span id="dot" class="dot"></span>
+    <span id="status" class="title">Checking bridge…</span>
+  </div>
+  <div id="detail" class="sub">Isolated to Cortex Tab Groups only. Your personal tabs are never accessed.</div>
+  <button id="reconnect">Reconnect Now</button>
+  <script src="popup.js"></script>
+</body>
+</html>

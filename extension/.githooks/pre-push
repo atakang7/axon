@@ -1,0 +1,4 @@
+#!/usr/bin/env sh
+set -eu
+cd "$(git rev-parse --show-toplevel)/extension"
+node scripts/install-state.cjs check

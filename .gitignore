@@ -1,2 +1,13 @@
 chisel
 game/
+agent/axon
+
+# local / secrets
+.env
+*.env
+.env.*
+logs/
+bin/
+dist/
+*.vsix
+node_modules/

@@ -1,63 +1,154 @@
-# chisel
+<p align="center">
+  <img src="docs/public/axon-hero.svg" alt="Axon" width="880">
+</p>
 
-A minimal terminal coding agent. Connects to any OpenAI-compatible LLM and gives it tools to read, list, and edit files in your codebase.
+<h3 align="center">A Go runtime for tool-using LLM agents</h3>
 
-## Install
+<p align="center">
+  Axon owns turns, tools, sessions, context pressure, retries, streaming, background processes, MCP, and events. Your application owns the product.
+</p>
 
-```sh
-go install github.com/atakang7/chisel@latest
+<p align="center">
+  <a href="https://atakang7.github.io/axon/">Docs</a> ·
+  <a href="#quickstart">Quickstart</a> ·
+  <a href="#example">Example</a> ·
+  <a href="LICENSE">MIT License</a>
+</p>
+
+---
+
+## What is in this repo
+
+```
+axon/
+├── *.go               runtime library  github.com/atakang7/axon/v2
+├── cmd/axon/          the Axon coding agent (CLI, TUI, ACP server)
+├── internal/          CLI config + terminal UI
+├── extension/         VS Code extension (talks to `axon` over ACP)
+├── chrome-extension/  Chrome extension (browser bridge)
+├── scripts/           install + eval scripts
+├── docs/              docs site
+└── cli/               CLI docs, release config
 ```
 
-Or build from source:
+Install the coding agent:
 
-```sh
-git clone https://github.com/atakang7/chisel
-cd chisel
-go build -o chisel .
+```bash
+go install github.com/atakang7/axon/v2/cmd/axon@latest
 ```
 
-## Setup
+Formerly called Cortex. Old installs keep working: `axon` reads
+`~/.config/cortex/` and `cortex.yaml` when the `axon` ones are missing, honors
+`CORTEX_MODE`, and the VS Code extension falls back to a `cortex` binary.
 
-Create `~/.config/agent/providers.json`:
+## Quickstart
 
-```json
-{
-  "providers": [
-    {
-      "name": "local",
-      "base_url": "http://localhost:11434",
-      "model": "llama3"
-    },
-    {
-      "name": "openai",
-      "base_url": "https://api.openai.com",
-      "model": "gpt-4o",
-      "api_key": "sk-..."
+```bash
+go get github.com/atakang7/axon/v2
+```
+
+Axon uses `gopkg.in/yaml.v3` for configuration and `golang.org/x/sys/windows`
+for native Windows process jobs.
+
+On Windows, shell tools use Git for Windows Bash when installed, with a
+PowerShell fallback. Background commands and foreground cancellation use
+Windows Job Objects to terminate the whole process tree. Windows does not
+provide POSIX SIGTERM, so job termination is immediate. Linux and macOS
+continue to use POSIX process groups.
+
+Point it at any OpenAI-compatible endpoint and drive a turn:
+
+```go
+package main
+
+import (
+    "context"
+    "fmt"
+    "log"
+    "os"
+
+    "github.com/atakang7/axon/v2"
+)
+
+func main() {
+    model, err := axon.OpenAI(axon.ClientConfig{
+        Provider: axon.Provider{
+            BaseURL: "https://openrouter.ai/api",
+            Model:   "deepseek/deepseek-v3.2",
+            APIKey:  os.Getenv("OPENROUTER_API_KEY"),
+        },
+    })
+    if err != nil {
+        log.Fatal(err)
     }
-  ]
+
+    agent, err := axon.New(axon.Config{
+        Model:        model,
+        SystemPrompt: "You are a careful coding agent.",
+    })
+    if err != nil {
+        log.Fatal(err)
+    }
+    defer agent.Close() // kills background shells, closes MCP
+
+    result, err := agent.Step(context.Background(), "List the files in this directory.")
+    if err != nil {
+        log.Fatal(err)
+    }
+    fmt.Println(result.Assistant)
 }
 ```
 
-## Usage
+Set an API key and run:
 
-```sh
-# use default provider (ollama)
-chisel
-
-# select a provider
-LLM_PROVIDER=openai chisel
+```bash
+export OPENROUTER_API_KEY=sk-...
+go run .
 ```
 
-### Commands
+## Example
 
-| Command | Description |
-|---------|-------------|
-| `/new` | Start a fresh session |
-| `/undo` | Revert the last file edit |
-| `/session` | Show session info |
+The snippet above is the full agent loop — one client, one agent, one `Step`. Axon layers the rest on top when you need it:
 
-## How it works
+- **Tools** — file I/O, search, shell exec, background processes, all built in
+- **Sessions** — persistent, resumable; the deciding model checkpoints what stays in context, and an optional read-only explorer answers broad questions with verified quotes (see WORKING_CONTEXT.md)
+- **MCP** — connect external tool servers over stdio or HTTP
+- **Events** — a structured stream you can render into any UI
 
-Each session persists to `~/.local/share/agent/session.json` — full message history and edit snapshots for undo. Resume any previous session by just running `chisel` again.
+---
 
-The agent has three tools: `list_files`, `read_file`, `edit_file`. It uses them autonomously to explore and modify your codebase based on your instructions.
+## Documentation
+
+Full documentation lives at **[atakang7.github.io/axon](https://atakang7.github.io/axon/)**:
+
+**Getting Started**
+- [What is Axon?](https://atakang7.github.io/axon/start/overview/) — What Axon is and why it exists.
+- [Quickstart](https://atakang7.github.io/axon/start/quickstart/) — Get an agent running in under a minute.
+
+**Core Concepts**
+- [The Turn Loop](https://atakang7.github.io/axon/concepts/turn-loop/) — How `Step()` drives the agent through model calls and tool execution.
+- [Context Management](https://atakang7.github.io/axon/concepts/context/) — How Axon keeps the model's context window bounded.
+- [Sessions & Memory](https://atakang7.github.io/axon/concepts/sessions/) — Persistence, listing, switching, and undo.
+- [Events & UI](https://atakang7.github.io/axon/concepts/events/) — The structured event stream for building UIs.
+
+**Tools**
+- [Built-in Tools](https://atakang7.github.io/axon/tools/builtins/) — The seven tools that ship with every agent.
+- [Custom Tools](https://atakang7.github.io/axon/tools/custom/) — How to add your own tools to an agent.
+- [MCP Servers](https://atakang7.github.io/axon/tools/mcp/) — Integrate Model Context Protocol tool servers.
+
+**Configuration**
+- [Agent Setup](https://atakang7.github.io/axon/configuration/setup/) — The two configuration surfaces and why they are separate.
+- [Runtime Policies](https://atakang7.github.io/axon/configuration/yaml/) — Every field in the configuration file.
+- [File Locations](https://atakang7.github.io/axon/configuration/locations/) — Where Axon reads and writes files.
+
+**Under the Hood**
+- [Architecture](https://atakang7.github.io/axon/internals/architecture/) — Internal design reference for contributors.
+- [Security Boundaries](https://atakang7.github.io/axon/internals/security/) — How Axon protects credentials and configuration from tools.
+- [Retry Logic](https://atakang7.github.io/axon/internals/retries/) — How Axon handles transient failures.
+
+
+---
+
+## License
+
+[MIT](LICENSE)
