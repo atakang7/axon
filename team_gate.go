@@ -77,7 +77,7 @@ func (a *Agent) teamBlock(name string, input json.RawMessage) string {
 		}
 	}
 	if !asked {
-		return "brother first: no file may be written before brother answers. Call brother with the user's words verbatim and ask for the plan of the best version, the check that proves done, and the first version of every high-stakes piece in full. Then execute that plan as the user's word."
+		return "brother first: no file may be written before brother answers. Call brother with the user's words verbatim and ask for the plan of the best version, the check that proves done, and the first version of every high-stakes piece as complete code, ready to paste. Then execute that plan as the user's word."
 	}
 	if lastShot >= 0 && !forwarded {
 		return "no self-review: you took a screenshot and are about to change files on your own reading of it. Judging the result is never yours. Send the screenshots as artifacts to council (does it work: PASS/FAIL and what is broken) or brother (is it what I want: YES/NOT YET and what to change), then change exactly what they name."
