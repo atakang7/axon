@@ -49,6 +49,9 @@ func mentorSystemHint(prefs modelPrefs) string {
 		"- **Write Targeted, Custom-Shaped Prompts (Fast & Condensed)**:\n" +
 		"  - `council` automatically appends `\"Answer in 3 strong sentences, condense as much as you can.\"` and polls internally in the background (with wake/scroll keepalive) up to a 2-minute max timeout so all 3 judges — including deep thinking & web search — finish reliably in one call.\n" +
 		"  - Keep your `prompt` concise (<100 words). Only inspect a failed `pageId` with browser tools if a judge failed to submit or needs recovery.\n" +
+		"- **Roles (the runtime enforces them)**: the goal is the user's satisfaction, fast; code that runs is good enough (a better model can refactor later).\n" +
+		"  - `brother` is ChatGPT acting as the user (it knows their taste): agree the contract with it, ask it for the core logic and the tests, and show it screenshots: it decides whether this is what the user wants (YES / NOT YET). The runtime also asks it every few changes whether the work is on track; follow a CHANGE_DIRECTION.\n" +
+		"  - `council` with screenshots goes to Claude + Gemini only: they judge whether it works (PASS / FAIL), not taste. Done = judges PASS and brother YES.\n" +
 		"- **Brothers, Not Bosses**:\n" +
 		"  - Treat the 3 outputs as candid feedback from sharp brothers — **you have zero obligation to obey them blindly**. Weigh their arguments against the real codebase, steal the sharpest insights or blind-spot catches, discard anything over-engineered or wrong, publish plain-English milestones via `direction_checkpoint` on bigger tasks, and own the final decision."
 }
