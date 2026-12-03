@@ -1,14 +1,18 @@
 package axon
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 // ---------------------------------------------------------------------------
@@ -125,6 +129,10 @@ func runForegroundProcess(ctx context.Context, p *execInput, resolvedDir string,
 	defer cancel()
 
 	cmd := foregroundShellCommand(p.Command)
+	// A command that leaves a child running in the background (cmd &) would
+	// otherwise block here until that child exits, since it inherits the
+	// output pipe. Once the shell itself exits, wait this long and move on.
+	cmd.WaitDelay = 2 * time.Second
 	if resolvedDir != "" {
 		cmd.Dir = resolvedDir
 	}
@@ -133,7 +141,7 @@ func runForegroundProcess(ctx context.Context, p *execInput, resolvedDir string,
 		defer dn.Close()
 	}
 
-	buf := &limitBuf{limit: outputBytes}
+	buf := &tailBuf{limit: outputBytes}
 	cmd.Stdout = buf
 	cmd.Stderr = buf
 
@@ -166,6 +174,10 @@ func runForegroundProcess(ctx context.Context, p *execInput, resolvedDir string,
 		}
 	}
 
+	bgChild := false
+	if errors.Is(runErr, exec.ErrWaitDelay) {
+		runErr, bgChild = nil, true
+	}
 	code := 0
 	note := ""
 	if runErr != nil {
@@ -188,20 +200,51 @@ func runForegroundProcess(ctx context.Context, p *execInput, resolvedDir string,
 		}
 	}
 
-	captured, truncated := buf.snapshot()
-	tailed, hidden := tailN(captured, p.TailLines)
-	if hidden > 0 {
-		if rescued := errorLines(captured, hidden); rescued != "" {
-			tailed = rescued + "\n[tail]\n" + tailed
-		}
+	captured, dropped, errs, moreErr := buf.snapshot()
+	captured = ansiEscape.ReplaceAllString(captured, "")
+	if looksBinary(captured) {
+		captured = fmt.Sprintf("[binary output, %d bytes, not shown: redirect it to a file or pipe it through xxd | head]", len(captured))
 	}
-	return formatExec(p.Command, cmd.Dir, code, p.ExpectedOutcome, tailed, hidden, truncated, note), nil
+	if code == 141 && note == "" {
+		note = "SIGPIPE: a reader such as head closed the pipe early; usually harmless"
+	}
+	tailed, hidden := tailN(captured, p.TailLines)
+	errs = append(errs, numberedErrorLines(captured, hidden, dropped)...)
+	if len(errs) > maxRescuedLines {
+		errs, moreErr = errs[:maxRescuedLines], true
+	}
+	if moreErr {
+		errs = append(errs, "[more error lines hidden]")
+	}
+	if len(errs) > 0 {
+		tailed = "[error lines from the hidden part]\n" + strings.Join(errs, "\n") + "\n[tail]\n" + tailed
+	}
+	if note == "" && bgChild {
+		note = "a background child still holds the output; its later output is not shown. Start servers with run_in_background"
+	}
+	return formatExec(p.Command, cmd.Dir, code, p.ExpectedOutcome, tailed, dropped+hidden, false, note), nil
 }
 
 // errorPattern marks lines worth keeping from output a tail cut off. The cause
 // of a failure is often printed first (the compiler's first error, the
 // failing test's name) and the tail holds only the summary.
 var errorPattern = regexp.MustCompile(`(?i)(\berror\b|\berr:|\bfail(ed|ure|s)?\b|\bpanic\b|exception|\bfatal\b|\bundefined\b|cannot |not found|traceback|^\s*at .+:\d+)`)
+
+// numberedErrorLines is errorLines as a list, its line numbers shifted by the
+// lines dropped before out began.
+func numberedErrorLines(out string, hidden, offset int) []string {
+	if hidden <= 0 {
+		return nil
+	}
+	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
+	var kept []string
+	for i, line := range lines[:min(hidden, len(lines))] {
+		if errorPattern.MatchString(line) {
+			kept = append(kept, fmt.Sprintf("%d: %s", offset+i+1, truncateRunes(strings.TrimRight(line, "\r"), 400)))
+		}
+	}
+	return kept
+}
 
 // maxRescuedLines bounds the error lines kept from hidden output.
 const maxRescuedLines = 25
@@ -357,3 +400,82 @@ func formatExec(command, dir string, code int, expected, out string, hidden int,
 	}
 	return b.String()
 }
+
+// tailBuf keeps the last limit bytes of a command's output, cut at line
+// boundaries. Lines that scroll out of it are counted, and the ones that look
+// like errors are kept, so a long build's first error and its final summary
+// both survive however much it prints in between.
+type tailBuf struct {
+	mu      sync.Mutex
+	limit   int
+	tail    []byte
+	partial []byte // start of a dropped line whose end is still in tail
+	dropped int    // complete lines dropped
+	errs    []string
+	moreErr bool
+}
+
+func (b *tailBuf) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.tail = append(b.tail, p...)
+	if len(b.tail) <= b.limit {
+		return len(p), nil
+	}
+	cut := len(b.tail) - b.limit
+	if i := bytes.IndexByte(b.tail[cut:], '\n'); i >= 0 {
+		cut += i + 1
+	}
+	b.drop(b.tail[:cut])
+	b.tail = append(make([]byte, 0, b.limit+len(p)), b.tail[cut:]...)
+	return len(p), nil
+}
+
+func (b *tailBuf) drop(d []byte) {
+	for {
+		i := bytes.IndexByte(d, '\n')
+		if i < 0 {
+			if len(b.partial) < 4096 {
+				b.partial = append(b.partial, d[:min(len(d), 4096-len(b.partial))]...)
+			}
+			return
+		}
+		line := string(append(b.partial, d[:i]...))
+		b.partial = b.partial[:0]
+		d = d[i+1:]
+		b.dropped++
+		if errorPattern.MatchString(line) {
+			if len(b.errs) < maxRescuedLines {
+				b.errs = append(b.errs, fmt.Sprintf("%d: %s", b.dropped, truncateRunes(strings.TrimRight(line, "\r"), 400)))
+			} else {
+				b.moreErr = true
+			}
+		}
+	}
+}
+
+// snapshot returns the kept tail, how many whole lines were dropped before
+// it, and the error lines among them. Safe while writes are still arriving.
+func (b *tailBuf) snapshot() (string, int, []string, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return string(b.tail), b.dropped, append([]string(nil), b.errs...), b.moreErr
+}
+
+// looksBinary reports output that is not text: a NUL byte, or more than one
+// byte in ten that is not valid UTF-8 or is a control character.
+func looksBinary(s string) bool {
+	if strings.IndexByte(s, 0) >= 0 {
+		return true
+	}
+	bad := 0
+	for _, r := range s {
+		if r == utf8.RuneError || (r < 0x20 && r != '\n' && r != '\r' && r != '\t' && r != 0x1b) {
+			bad++
+		}
+	}
+	return bad*10 > len(s) && len(s) > 0
+}
+
+// ansiEscape matches terminal colour and cursor codes, which only cost tokens.
+var ansiEscape = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(\x07|\x1b\x5c)`)

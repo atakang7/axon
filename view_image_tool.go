@@ -33,12 +33,15 @@ func ViewImageTool(ws Workspace) Tool {
 			return "", err
 		}
 		p := a.Path
+		if strings.TrimSpace(p) == "" {
+			return "", fmt.Errorf("view_image: path is required")
+		}
 		if !filepath.IsAbs(p) {
 			p = filepath.Join(ws.Dir(), p)
 		}
 		st, err := os.Stat(p)
 		if err != nil {
-			return "", fmt.Errorf("view_image: %v", err)
+			return "", fmt.Errorf("view_image: %s does not exist", p)
 		}
 		if st.IsDir() {
 			return "", fmt.Errorf("view_image: %s is a folder", p)
@@ -46,8 +49,29 @@ func ViewImageTool(ws Workspace) Tool {
 		if st.Size() > maxImageBytes {
 			return "", fmt.Errorf("view_image: %s is %d bytes, over the %d byte limit", p, st.Size(), maxImageBytes)
 		}
+		// A file that is not really an image would make the provider reject
+		// the whole request, so only known image signatures pass.
+		head := make([]byte, 16)
+		if f, err := os.Open(p); err == nil {
+			n, _ := f.Read(head)
+			head = head[:n]
+			f.Close()
+		}
+		if !isImageData(head) {
+			return "", fmt.Errorf("view_image: %s is not a png, jpg, webp or gif image (by its content)", p)
+		}
 		return imageResultPrefix + p + "\nImage " + filepath.Base(p) + " is shown to you in the next message.", nil
 	}}
+}
+
+// isImageData reports whether a file's first bytes are a PNG, JPEG, GIF or
+// WebP signature.
+func isImageData(b []byte) bool {
+	s := string(b)
+	return strings.HasPrefix(s, "\x89PNG\r\n\x1a\n") ||
+		strings.HasPrefix(s, "\xff\xd8\xff") ||
+		strings.HasPrefix(s, "GIF87a") || strings.HasPrefix(s, "GIF89a") ||
+		(len(s) >= 12 && s[:4] == "RIFF" && s[8:12] == "WEBP")
 }
 
 // splitImageResult takes the image path out of a tool result.

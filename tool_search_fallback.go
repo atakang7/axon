@@ -112,6 +112,14 @@ func searchFallback(parent context.Context, ws Workspace, lim Limits, p searchIn
 			}
 			hits++
 			if p.MaxMatches > 0 && hits >= p.MaxMatches {
+				for sc.Scan() {
+					if match(strings.TrimRight(sc.Text(), "\r")) {
+						if !write(fmt.Sprintf("%s: [more matches in this file not shown; narrow the pattern or read the file]", rel)) {
+							return fs.SkipAll
+						}
+						break
+					}
+				}
 				break
 			}
 		}

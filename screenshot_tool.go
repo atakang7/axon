@@ -10,6 +10,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -78,6 +80,18 @@ func ScreenshotTool(ws Workspace) Tool {
 		if len(views) == 0 {
 			views = defaultViews
 		}
+		for _, v := range views {
+			m := viewportSpec.FindStringSubmatch(v)
+			if m == nil {
+				return "", fmt.Errorf("screenshot: viewport %q must look like name:WxH or name:WxH:mobile, e.g. phone:390x844:mobile", v)
+			}
+			if w, _ := strconv.Atoi(m[1]); w < 100 || w > 4096 {
+				return "", fmt.Errorf("screenshot: viewport %q width must be 100..4096", v)
+			}
+			if h, _ := strconv.Atoi(m[2]); h < 100 || h > 8192 {
+				return "", fmt.Errorf("screenshot: viewport %q height must be 100..8192", v)
+			}
+		}
 		wait := a.WaitMs
 		if wait <= 0 {
 			wait = 1500
@@ -86,9 +100,24 @@ func ScreenshotTool(ws Workspace) Tool {
 		defer cancel()
 		cmd := exec.CommandContext(cctx, "node", append([]string{script, url, out, fmt.Sprint(wait)}, views...)...)
 		res, err := cmd.Output()
-		if err != nil && len(res) == 0 {
-			return "", fmt.Errorf("screenshot: %v", err)
+		got := strings.TrimSpace(string(res))
+		switch {
+		case cctx.Err() == context.DeadlineExceeded && got == "":
+			return "", fmt.Errorf("screenshot: %s did not finish loading in 30s (a script stuck in a loop, or a server that never answers)", url)
+		case got == "":
+			detail := ""
+			if ee, ok := err.(*exec.ExitError); ok {
+				detail = strings.TrimSpace(string(ee.Stderr))
+				if len(detail) > 600 {
+					detail = detail[len(detail)-600:]
+				}
+			}
+			return "", fmt.Errorf("screenshot: no result (%v) %s", err, detail)
+		case strings.HasPrefix(got, `{"error"`):
+			return "", fmt.Errorf("screenshot: %s", got)
 		}
-		return strings.TrimSpace(string(res)), nil
+		return got, nil
 	}}
 }
+
+var viewportSpec = regexp.MustCompile(`^[A-Za-z0-9_-]+:(\d+)x(\d+)(:mobile)?$`)
