@@ -2074,6 +2074,7 @@ async function handleCommand(cmd, params = {}) {
             last: turns.length ? turns[turns.length - 1] : "",
             url: location.href,
             title: document.title,
+            promptSeen: Boolean(text && (document.body.innerText || "").replace(/\s+/g, " ").includes(String(text).replace(/\s+/g, " ").trim().slice(-40))),
           };
         }
         return null;
