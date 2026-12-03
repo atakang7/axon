@@ -787,7 +787,7 @@ async function pollJudgeViaExtension(siteKey, sessionKey, opts = {}) {
 function isStrongReply(reply) {
   const t = String(reply || "").trim();
   if (!t) return false;
-  if (t.length < 300 && /something went wrong|encountering an error|try (your request )?again|network error|there was an error|unable to (respond|generate)|rate limit|too many requests/i.test(t)) return false;
+  if (t.length < 300 && /something went wrong|encountering an error|try (your request )?again|network error|there was an error|unable to (respond|generate)|rate limit|too many requests|hard time fulfilling|help you with something else/i.test(t)) return false;
   return true;
 }
 
@@ -851,7 +851,8 @@ async function sendPromptViaExtension(siteKey, promptText, sessionKey, opts = {}
     // Right after a new chat opens the page can still show the old chat's
     // reply for a moment; never take that text as the answer.
     if (firstSeen === null) firstSeen = snap.streaming ? "" : (snap.last || "");
-    const stale = !sawStreaming && snap.last && snap.last === firstSeen;
+    // Once our prompt is rendered on the page, a reply under it is ours, not the old chat.
+    const stale = !sawStreaming && !snap.promptSeen && snap.last && snap.last === firstSeen;
 
     const hasNewTurn = snap && !stale && (
       snap.count > prevCount ||
@@ -1403,7 +1404,7 @@ async function handleMentorTool(name, args = {}, opts = {}) {
     const rawTargets = args.judges || args.providers || (args.provider ? [args.provider] : null);
     const targets = Array.isArray(rawTargets) && rawTargets.length ? rawTargets : ["chatgpt", "claude", "gemini"];
     const rawPrompt = String(args.prompt || args.brief || "").trim();
-    const condensedPrompt = rawPrompt && !args.full && !/3 strong sentence/i.test(rawPrompt)
+    const condensedPrompt = rawPrompt && !args.full && !/\b(sentences?|words?|paragraphs?|bullets?|one line|brief(ly)?|concise(ly)?)\b/i.test(rawPrompt)
       ? `${rawPrompt}\n\nAnswer in 3 strong sentences, condense as much as you can.`
       : rawPrompt;
     const textBody = packArtifacts(condensedPrompt, args.artifacts || []);
