@@ -81,6 +81,8 @@ type Agent struct {
 	// Optional model used to name the session from the first user message.
 	// nil means deriveTitle's truncation is used instead.
 	titleModel Model
+	// titleCh delivers the model title computed off the critical path.
+	titleCh chan string
 
 	// Config.MaxIterations; zero means the loop is unbounded.
 	maxIterations int

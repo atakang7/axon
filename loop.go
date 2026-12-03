@@ -28,8 +28,29 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 	a.session.Turn++
 	a.emit(ctx, Event{Kind: KindTurnStart})
 	if a.session.Turn == 1 && a.session.Title == "" {
-		a.session.Title = a.deriveTitleWithModel(ctx, userInput)
+		// Naming the session must not delay the first answer: use the cheap
+		// title now and swap in the model's title when the step ends.
+		a.session.Title = deriveTitle(userInput)
+		if a.titleModel != nil {
+			ch := make(chan string, 1)
+			a.titleCh = ch
+			go func() { ch <- a.deriveTitleWithModel(context.WithoutCancel(ctx), userInput) }()
+		}
 	}
+	defer func() {
+		if a.titleCh == nil {
+			return
+		}
+		select {
+		case t := <-a.titleCh:
+			a.titleCh = nil
+			if t != "" && t != a.session.Title {
+				a.session.Title = t
+				_ = a.session.Save()
+			}
+		default:
+		}
+	}()
 	a.session.Append(Msg{Role: "user", Content: userInput, Images: images})
 	if err := a.session.Save(); err != nil {
 		return StepResult{}, fmt.Errorf("agent: save session: %w", err)
@@ -41,7 +62,7 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 	var assistantText string
 	a.nudge = ""
 	a.turnNote = ""
-	verifyNotes, echoNotes, textCallNotes := 0, 0, 0
+	verifyNotes, mentorNotes, echoNotes, textCallNotes := 0, 0, 0, 0
 
 	for iteration := 1; ; iteration++ {
 		// Checked before the model call, not after, so the cap is a bound on
@@ -122,6 +143,16 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 			}
 			if v.wrote && v.state != "verified" {
 				a.emit(ctx, Event{Kind: KindInfo, Text: "turn ended with the change " + v.state})
+			}
+			if v.wrote && v.state == "verified" && mentorNotes == 0 && !a.settings.Goals.DisableNudges && (a.hasTool("council") || a.hasTool("mentor_consult")) {
+				if mNote := a.session.mentorGateNote(strings.Contains(a.systemPrompt, "[MAXIMIZER_MODE=ON]")); mNote != "" {
+					mentorNotes++
+					a.turnNote = mNote
+					a.turnCancel.Store(nil)
+					cancel()
+					a.emit(ctx, Event{Kind: KindInfo, Text: "requesting quick 3-judge council sanity check"})
+					continue
+				}
 			}
 			a.turnCancel.Store(nil)
 			cancel()

@@ -103,6 +103,10 @@ type ModelOptions struct {
 	// an OpenRouter routing hint and is ignored by endpoints that do not
 	// understand it — set it only where it means something.
 	Route string `yaml:"route"`
+
+	// Vision declares whether the model accepts images. Leave it unset on
+	// OpenRouter, whose catalog says; set it for other endpoints.
+	Vision *bool `yaml:"vision"`
 }
 
 // ModelNames returns this endpoint's models in a stable order, so a picker
@@ -640,6 +644,7 @@ func (r Settings) Provider(endpoint, model string) (Provider, error) {
 		BaseURL: e.BaseURL,
 		Model:   model,
 		APIKey:  e.APIKey,
+		Vision:  opts.Vision,
 	}
 
 	if opts.Route != "" {

@@ -111,6 +111,10 @@ type Provider struct {
 	// APIKey is sent as a bearer token when set.
 	APIKey string
 
+	// Vision says whether the model accepts image input. Nil means look it
+	// up: OpenRouter's catalog for OpenRouter, text-only elsewhere.
+	Vision *bool
+
 	// Extra is provider-specific routing JSON, passed through untouched.
 	Extra json.RawMessage
 }
