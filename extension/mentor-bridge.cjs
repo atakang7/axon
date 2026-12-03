@@ -829,7 +829,7 @@ async function sendPromptViaExtension(siteKey, promptText, sessionKey, opts = {}
   const callStartMs = Date.now();
   // brother writes plans and first versions: a 120s cut handed the agent half
   // an answer. Judges stay short.
-  const totalBudgetMs = opts.brother ? 360000 : Math.min(opts.timeoutMs || 120000, 125000);
+  const totalBudgetMs = opts.brother ? 900000 : Math.min(opts.timeoutMs || 120000, 125000);
   const hardDeadline = callStartMs + totalBudgetMs;
 
   const prep = await prepareAndInjectJudge(siteKey, promptText, sessionKey, opts);
@@ -1066,7 +1066,7 @@ function synthesizeMaximizer(results, mode = "ask") {
 
   const lines = [`# Frontier Council — ${ok.length}/${results.length} Brothers Responded`, ""];
   for (const r of ok) {
-    const statusSuffix = r.status === "streaming" ? ` · Partial at 120s (pageId=${r.tabId})` : "";
+    const statusSuffix = r.status === "streaming" ? ` · Partial: still writing when the wait ran out (pageId=${r.tabId}); do not re-send or rephrase, that interrupts it; call the same tool with action "poll" to collect it` : "";
     lines.push(`## ${r.siteName} (${r.tier}${r.frontierVerified ? " · Frontier Verified" : " · WARNING: Unverified Tier"}${statusSuffix})`);
     if (r.repairedSelectors?.length) lines.push(`*(Backfirer auto-repaired: ${r.repairedSelectors.join(", ")})*`);
     lines.push(r.reply, "");
@@ -1442,8 +1442,13 @@ async function handleMentorTool(name, args = {}, opts = {}) {
     try { saved = JSON.parse(fs.readFileSync(BROTHER_PATH, "utf8")); } catch { /* none yet */ }
     sessionLastUrls[key] = sessionLastUrls[key] || {};
     if (!sessionLastUrls[key][site] && saved[key]) sessionLastUrls[key][site] = saved[key];
-    const out = await handleMentorTool("council", { ...args, prompt, judges: [site], continue_thread: true, full: true },
-      { ...opts, brother: true, groupKey: "cortex-brother", groupTitle: "Cortex · Brother", groupColor: "blue" });
+    const bopts = { ...opts, brother: true, groupKey: "cortex-brother", groupTitle: "Cortex · Brother", groupColor: "blue" };
+    let out = await handleMentorTool("council", { ...args, prompt, judges: [site], continue_thread: true, full: true }, bopts);
+    // brother thinks long on first versions: collect a cut-off reply from the
+    // same chat instead of letting the agent re-send into it (judge t6).
+    if (args.action !== "poll" && /Partial: still writing/.test(out)) {
+      out = await handleMentorTool("council", { action: "poll", judges: [site], continue_thread: true, full: true }, bopts).catch(() => out);
+    }
     if (sessionLastUrls[key][site] && sessionLastUrls[key][site] !== saved[key]) {
       saved[key] = sessionLastUrls[key][site];
       try { fs.writeFileSync(BROTHER_PATH, JSON.stringify(saved, null, 2) + "\n"); } catch { /* best effort */ }
