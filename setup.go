@@ -170,6 +170,7 @@ func builtinTools(ws *Session, shells *BackgroundShells, lim Limits, exclude []s
 		WriteFileTool(ws),
 		BashTool(ws, shells, lim),
 		ScreenshotTool(ws),
+		ViewImageTool(ws),
 		BashOutputTool(shells, lim),
 		KillShellTool(shells, lim),
 		GrepTool(ws, lim),

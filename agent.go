@@ -442,8 +442,9 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: err.Error() + timeNote() + a.resultNote, ToolFailed: true}, err
 		}
 		a.repeats.record(tc.Function.Name, tc.Function.Arguments, out)
+		out, images := splitImageResult(out)
 
-		return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: out + timeNote() + a.resultNote}, nil
+		return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: out + timeNote() + a.resultNote, Images: images}, nil
 	}
 
 	return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: "tool not found", ToolFailed: true}, nil
