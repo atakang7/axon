@@ -89,6 +89,11 @@ type Config struct {
 	// ever answering will spend the caller's budget until the process is
 	// killed by something else.
 	MaxIterations int
+
+	// ResultNote, when set, is appended to every tool result: a short
+	// standing reminder (a thinking format, a mode's rules) that small models
+	// follow far better there than in a system prompt they drift from.
+	ResultNote string
 }
 
 // InputFunc supplies user input to Run. Returns (line, true) per turn, (_, false) when exhausted.

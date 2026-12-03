@@ -62,6 +62,7 @@ func New(cfg Config) (*Agent, error) {
 		settings:        settings,
 		titleModel:      cfg.TitleModel,
 		maxIterations:   cfg.MaxIterations,
+		resultNote:      cfg.ResultNote,
 	}
 	for _, m := range append([]Model{cfg.Explorer}, cfg.Explorers...) {
 		if m != nil {
@@ -147,6 +148,7 @@ func builtinTools(ws *Session, shells *BackgroundShells, lim Limits, exclude []s
 		EditTool(ws),
 		WriteFileTool(ws),
 		BashTool(ws, shells, lim),
+		ViewImageTool(ws),
 		BashOutputTool(shells, lim),
 		KillShellTool(shells, lim),
 		GrepTool(ws, lim),

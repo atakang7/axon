@@ -221,6 +221,7 @@ func EditTool(ws Workspace) Tool {
 				return "", fmt.Errorf("old_string appears %d times in %s (%s). Add surrounding lines to make it unique, or set replace_all", n, p.Path, matchLineSummary(text, oldS))
 			default:
 				count := 1
+				line := strings.Count(text[:strings.Index(text, oldS)], "\n") + 1
 				if p.ReplaceAll {
 					count = n
 					text = strings.ReplaceAll(text, oldS, newS)
@@ -231,7 +232,7 @@ func EditTool(ws Workspace) Tool {
 				if err := WriteFileAtomic(abs, []byte(joinEOL(text, crlf))); err != nil {
 					return "", err
 				}
-				out := fmt.Sprintf("edited %s (%d replaced)", p.Path, count)
+				out := fmt.Sprintf("edited %s (%d replaced, line %d)", p.Path, count, line)
 				if check := afterWrite(ctx, []string{abs}); check != "" {
 					out += "\n" + check
 				}
@@ -265,6 +266,9 @@ func WriteFileTool(ws Workspace) Tool {
 				return "", fmt.Errorf("path and content are required")
 			}
 			abs := ws.ResolvePath(p.Path)
+			if why := oversizedWrite(abs, *p.Content); why != "" {
+				return "", fmt.Errorf("%s", why)
+			}
 			ledger := ledgerOf(ws)
 			if why := ledger.mayChange(abs); why != "" {
 				return "", fmt.Errorf("%s", why)
@@ -280,6 +284,24 @@ func WriteFileTool(ws Workspace) Tool {
 			return out, nil
 		},
 	}
+}
+
+// maxWriteLines caps one write of source code. Small models that write a
+// whole large file at once truncate it, and then rewrite it whole to change
+// a few lines; both cost minutes. Data and text files are exempt.
+const maxWriteLines = 400
+
+var dataExt = map[string]bool{".json": true, ".csv": true, ".tsv": true, ".txt": true, ".md": true, ".svg": true, ".xml": true, ".lock": true, ".sum": true}
+
+func oversizedWrite(path, content string) string {
+	if dataExt[strings.ToLower(filepath.Ext(path))] {
+		return ""
+	}
+	n := strings.Count(content, "\n") + 1
+	if n <= maxWriteLines {
+		return ""
+	}
+	return fmt.Sprintf("not written: %d lines in one write (limit %d). Split it into smaller modules, each written on its own, or change an existing file with edit instead of rewriting it.", n, maxWriteLines)
 }
 
 // ---------------------------------------------------------------------------
