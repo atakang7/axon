@@ -70,6 +70,17 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
 // Tab Group Sandbox Isolation
 // ---------------------------------------------------------------------------
 
+// The ONLY way Cortex closes a tab: it must be inside a Cortex-titled group right now.
+// Saved ids go stale (Chrome reuses tab ids), so ownership records alone never justify closing.
+async function safeRemove(tabId) {
+  const id = Number(tabId);
+  const t = await chrome.tabs.get(id);
+  if (typeof t.groupId !== "number" || t.groupId < 0) throw new Error(`refusing to close tab ${id}: not in a Cortex group`);
+  const g = await chrome.tabGroups.get(t.groupId);
+  if (!g || !g.title || !g.title.startsWith("Cortex")) throw new Error(`refusing to close tab ${id}: not in a Cortex group`);
+  return chrome.tabs.remove(id);
+}
+
 async function getTargetWindowId() {
   await loadState();
   // Jail: every Cortex tab lives in one home window, inside its own group.
@@ -215,7 +226,7 @@ async function trimTabs(groupKey, keepId) {
   const live = [];
   for (const m of mine) { try { await chrome.tabs.get(m.id); live.push(m); } catch { delete mem.ownedTabs[String(m.id)]; } }
   live.sort((a, b) => b.t - a.t);
-  for (const m of live.slice(MAX_TABS)) { if (m.id === keepId) continue; try { await chrome.tabs.remove(m.id); } catch { /* ignore */ } delete mem.ownedTabs[String(m.id)]; }
+  for (const m of live.slice(MAX_TABS)) { if (m.id === keepId) continue; try { await safeRemove(m.id); } catch { /* ignore */ } delete mem.ownedTabs[String(m.id)]; }
   await saveState();
 }
 
@@ -346,7 +357,7 @@ async function syncCortexGroupMembership(force = false) {
   const live = new Map(allTabs.map((t) => [String(t.id), t]));
   for (const id of Object.keys(mem.ownedTabs)) {
     const t = live.get(id);
-    if (!t || (typeof t.groupId === "number" && t.groupId !== -1 && !cortexGroupIds.has(t.groupId))) { delete mem.ownedTabs[id]; dirty = true; }
+    if (!t || !(typeof t.groupId === "number" && cortexGroupIds.has(t.groupId))) { delete mem.ownedTabs[id]; dirty = true; }
   }
   for (const t of allTabs) {
     if (typeof t.groupId === "number" && cortexGroupIds.has(t.groupId) && !mem.ownedTabs[String(t.id)]) {
@@ -374,7 +385,7 @@ async function listGroupTabs(groupKey, includeAllCortex = false, forceSync = fal
     for (const blank of matched) {
       if (!blank.url || blank.url === "about:blank") {
         delete mem.ownedTabs[String(blank.id)];
-        try { await chrome.tabs.remove(blank.id); } catch { /* ignore */ }
+        try { await safeRemove(blank.id); } catch { /* ignore */ }
       }
     }
     await saveState();
@@ -970,7 +981,7 @@ async function handleCommand(cmd, params = {}) {
   if (cmd === "close_page") {
     const pageId = params.pageId != null && params.pageId !== "" ? Number(params.pageId) : (await resolveTargetTab(params, groupKey)).id; // no pageId = the selected page
     await assertOwnedTab(pageId);
-    await chrome.tabs.remove(pageId);
+    await safeRemove(pageId);
     const tabs = await listGroupTabs(groupKey, false);
     if (tabs.length) {
       mem.selectedTab[groupKey] = tabs[tabs.length - 1].id;
@@ -1285,7 +1296,7 @@ async function handleCommand(cmd, params = {}) {
     const keep = mem.selectedTab[groupKey];
     const tabs = await listGroupTabs(groupKey, false);
     let n = 0;
-    for (const t of tabs) { if (t.id === keep) continue; try { await chrome.tabs.remove(t.id); n++; } catch { /* gone */ } delete mem.ownedTabs[String(t.id)]; }
+    for (const t of tabs) { if (t.id === keep) continue; try { await safeRemove(t.id); n++; } catch { /* gone */ } delete mem.ownedTabs[String(t.id)]; }
     await saveState();
     return { text: `Released ${n} tab(s).` };
   }
@@ -1815,7 +1826,7 @@ async function handleCommand(cmd, params = {}) {
           tab = matches[0];
           for (const extra of matches.slice(1)) {
             delete mem.ownedTabs[String(extra.id)];
-            try { await chrome.tabs.remove(extra.id); } catch { /* ignore */ }
+            try { await safeRemove(extra.id); } catch { /* ignore */ }
           }
           await saveState();
         }
@@ -2478,10 +2489,10 @@ async function reapIdleGroups() {
   let changed = false;
   for (const [id, v] of Object.entries(mem.ownedTabs)) {
     const gk = v.groupKey || "cortex-surf";
-    if (gk === "cortex-council") continue;
+    if (gk.startsWith("cortex-council") || gk.startsWith("cortex-brother")) continue;
     const last = Math.max(tabUsed[id] || 0, v.used || 0, groupUsed[gk] || 0, v.createdAt || 0);
     if (now - last < IDLE_GROUP_MS) continue;
-    try { await chrome.tabs.remove(Number(id)); } catch { /* already gone */ }
+    try { await safeRemove(Number(id)); } catch { /* already gone */ }
     delete mem.ownedTabs[id];
     delete groupUsed[gk];
     changed = true;
