@@ -211,6 +211,11 @@ function runHubDaemon() {
           res.end(JSON.stringify({ ok: false, error: "Invalid JSON" }));
           return;
         }
+        // The extension reconnects within seconds after a reload or a Chrome
+        // start; wait for it instead of failing the agent's first call.
+        for (let i = 0; i < 30 && (!extSocket || extSocket.destroyed); i++) {
+          await new Promise((r) => setTimeout(r, 500));
+        }
         if (!extSocket || extSocket.destroyed) {
           res.writeHead(503, { "Content-Type": "application/json" });
           res.end(JSON.stringify({
@@ -822,7 +827,9 @@ function isStrongReply(reply) {
 
 async function sendPromptViaExtension(siteKey, promptText, sessionKey, opts = {}) {
   const callStartMs = Date.now();
-  const totalBudgetMs = Math.min(opts.timeoutMs || 120000, 125000);
+  // brother writes plans and first versions: a 120s cut handed the agent half
+  // an answer. Judges stay short.
+  const totalBudgetMs = opts.brother ? 360000 : Math.min(opts.timeoutMs || 120000, 125000);
   const hardDeadline = callStartMs + totalBudgetMs;
 
   const prep = await prepareAndInjectJudge(siteKey, promptText, sessionKey, opts);
