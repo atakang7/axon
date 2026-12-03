@@ -18,6 +18,10 @@ const os = require("node:os");
 const path = require("node:path");
 const http = require("node:http");
 const crypto = require("node:crypto");
+// Each cortex session owns its own tab groups; sessions never share or trim each other's tabs.
+const SESSION_TAG = crypto.createHash("sha1").update(String(process.env.CORTEX_SESSION_KEY || process.cwd())).digest("hex").slice(0, 4);
+const COUNCIL_KEY = `cortex-council:${SESSION_TAG}`;
+const COUNCIL_TITLE = `Cortex · Council ${SESSION_TAG}`;
 const cp = require("node:child_process");
 const readline = require("node:readline");
 
@@ -541,8 +545,8 @@ async function prepareAndInjectJudge(siteKey, promptText, sessionKey, opts = {})
   const continueThread = Boolean(opts.continueThread);
   const savedUrl = continueThread ? (sessionLastUrls[sessionKey]?.[siteKey] || "") : "";
   const tabInfo = await extCall("mentor_ensure_tab", {
-    mentorGroupKey: opts.groupKey || "cortex-council",
-    groupTitle: opts.groupTitle || "Cortex · Council",
+    mentorGroupKey: opts.groupKey || COUNCIL_KEY,
+    groupTitle: opts.groupTitle || COUNCIL_TITLE,
     groupColor: opts.groupColor || "purple",
     hostMatch: siteCfg.host,
     targetUrl: savedUrl || siteCfg.newUrl,
@@ -700,8 +704,8 @@ async function pollJudgeViaExtension(siteKey, sessionKey, opts = {}) {
   let tabId = sessionActiveTabs[sessionKey]?.[siteKey] || saved.tabId;
   if (!tabId) {
     const tabInfo = await extCall("mentor_ensure_tab", {
-      mentorGroupKey: opts.groupKey || "cortex-council",
-      groupTitle: opts.groupTitle || "Cortex · Council",
+      mentorGroupKey: opts.groupKey || COUNCIL_KEY,
+      groupTitle: opts.groupTitle || COUNCIL_TITLE,
       groupColor: opts.groupColor || "purple",
       hostMatch: siteCfg.host,
       targetUrl: sessionLastUrls[sessionKey]?.[siteKey] || siteCfg.newUrl,
@@ -883,7 +887,7 @@ async function sendPromptViaExtension(siteKey, promptText, sessionKey, opts = {}
     if (emptyTicks >= 2 && !reloaded && !snap.promptSeen) {
       reloaded = true;
       trace("reload empty tab");
-      await extCall("navigate_page", { groupKey: opts.groupKey || "cortex-council", pageId: tabId, type: "reload" }, 10000).catch(() => null);
+      await extCall("navigate_page", { groupKey: opts.groupKey || COUNCIL_KEY, pageId: tabId, type: "reload" }, 10000).catch(() => null);
       await sleep(1500);
       continue;
     }
@@ -1008,7 +1012,7 @@ async function attachImagesToJudge(tabId, images, opts, extCall, siteCfg = {}) {
     if (res) notes.push(`attach: ${res.reason || "failed"}`);
     for (const f of files) {
       try {
-        const up = await extCall("upload_file", { pageId: tabId, groupKey: opts.groupKey || "cortex-council", fileName: f.name, mime: f.mime, b64: f.b64 }, 30000);
+        const up = await extCall("upload_file", { pageId: tabId, groupKey: opts.groupKey || COUNCIL_KEY, fileName: f.name, mime: f.mime, b64: f.b64 }, 30000);
         if (process.env.CORTEX_COUNCIL_DEBUG) notes.push(`${f.name}: ${JSON.stringify(up).slice(0, 300)}`);
       } catch (e) {
         notes.push(`${f.name}: ${e.message}`);
@@ -1445,7 +1449,7 @@ async function handleMentorTool(name, args = {}, opts = {}) {
     try { saved = JSON.parse(fs.readFileSync(BROTHER_PATH, "utf8")); } catch { /* none yet */ }
     sessionLastUrls[key] = sessionLastUrls[key] || {};
     if (!sessionLastUrls[key][site] && saved[key]) sessionLastUrls[key][site] = saved[key];
-    const bopts = { ...opts, brother: true, groupKey: "cortex-brother", groupTitle: "Cortex · Brother", groupColor: "blue" };
+    const bopts = { ...opts, brother: true, groupKey: `cortex-brother:${SESSION_TAG}`, groupTitle: `Cortex · Brother ${SESSION_TAG}`, groupColor: "blue" };
     let out = await handleMentorTool("council", { ...args, prompt, judges: [site], continue_thread: true, full: true }, bopts);
     // brother thinks long on first versions: collect a cut-off reply from the
     // same chat instead of letting the agent re-send into it (judge t6).

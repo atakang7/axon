@@ -72,6 +72,21 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
 
 async function getTargetWindowId() {
   await loadState();
+  // Jail: every Cortex tab lives in one home window, inside its own group.
+  if (mem.councilWindowId) {
+    try { await chrome.windows.get(mem.councilWindowId); return mem.councilWindowId; } catch { mem.councilWindowId = 0; }
+  }
+  try {
+    for (const g of await chrome.tabGroups.query({})) {
+      if (g.title && g.title.startsWith("Cortex")) { mem.councilWindowId = g.windowId; await saveState(); return g.windowId; }
+    }
+  } catch { /* none */ }
+  const home = await getUserWindowId();
+  mem.councilWindowId = home; await saveState();
+  return home;
+}
+
+async function getUserWindowId() {
   try {
     const win = await chrome.windows.getLastFocused({ windowTypes: ["normal"] });
     if (win && win.id && win.id !== mem.councilWindowId) return win.id;
@@ -116,7 +131,8 @@ async function isOwnedTab(tabId) {
     if (tab && typeof tab.groupId === "number" && tab.groupId >= 0) {
       const grp = await chrome.tabGroups.get(tab.groupId);
       if (grp && grp.title && grp.title.startsWith("Cortex")) {
-        mem.ownedTabs[String(tabId)] = { groupKey: grp.title, createdAt: Date.now() };
+        const key = Object.keys(mem.groups).find((k) => mem.groups[k] === tab.groupId) || grp.title;
+        mem.ownedTabs[String(tabId)] = { groupKey: key, createdAt: Date.now() };
         await saveState();
         return true;
       }
@@ -125,9 +141,13 @@ async function isOwnedTab(tabId) {
   return false;
 }
 
-async function assertOwnedTab(tabId) {
+async function assertOwnedTab(tabId, groupKey = "") {
   if (!(await isOwnedTab(tabId))) {
     throw new Error(`Tab ${tabId} is outside Cortex's isolated Tab Group and cannot be accessed.`);
+  }
+  const owner = mem.ownedTabs[String(tabId)];
+  if (groupKey && owner && owner.groupKey && owner.groupKey !== groupKey) {
+    throw new Error(`Tab ${tabId} belongs to another Cortex session and cannot be accessed; use your own pages.`);
   }
   return await chrome.tabs.get(tabId);
 }
@@ -277,10 +297,9 @@ async function cdp(tabId, method, params = {}) {
 }
 
 async function ensureDedicatedCouncilWindow(existingTab = null, initialUrl = "about:blank") {
-  // Council tabs live in a tab group in the user's own window, never a new window.
+  // Council tabs live in their session's group inside Cortex's one home window.
   if (existingTab) return { windowId: existingTab.windowId, createdTab: null };
-  const w = await chrome.windows.getLastFocused({ windowTypes: ["normal"] }).catch(() => null);
-  if (w) return { windowId: w.id, createdTab: null };
+  return { windowId: await getTargetWindowId(), createdTab: null };
   await loadState();
   if (mem.councilWindowId) {
     try {
@@ -368,7 +387,7 @@ async function resolveTargetTab(params, groupKey) { const t = await resolveTarge
 async function resolveTargetTab0(params, groupKey) {
   await syncCortexGroupMembership();
   if (params && params.pageId != null) {
-    const explicit = await assertOwnedTab(Number(params.pageId));
+    const explicit = await assertOwnedTab(Number(params.pageId), groupKey);
     mem.selectedTab[groupKey] = explicit.id;
     mem.selectedTab.__last = explicit.id;
     await saveState();
@@ -940,11 +959,10 @@ async function handleCommand(cmd, params = {}) {
 
   if (cmd === "select_page") {
     const pageId = Number(params.pageId);
-    const tab = await assertOwnedTab(pageId);
+    const tab = await assertOwnedTab(pageId, groupKey);
     mem.selectedTab[groupKey] = tab.id;
     mem.selectedTab.__last = tab.id;
     await saveState();
-    if (params.bringToFront) await chrome.tabs.update(tab.id, { active: true });
     const tabs = await listGroupTabs(groupKey, true);
     return { text: `Selected pageId=${tab.id} (${tab.url}).\n` + formatPagesBlock(tabs, tab.id) };
   }
