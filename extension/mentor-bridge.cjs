@@ -27,6 +27,7 @@ const HOME = process.env.SNAP_REAL_HOME || os.homedir();
 const CONFIG_DIR = [path.join(HOME, ".config", "cortex"), path.join(HOME, ".config", "axon")].find((d) => fs.existsSync(d)) || path.join(HOME, ".config", "axon");
 const BOXES_PATH = path.join(CONFIG_DIR, "mentor-boxes.json");
 const THREADS_PATH = path.join(CONFIG_DIR, "mentor-threads.json");
+const BROTHER_PATH = path.join(CONFIG_DIR, "brother-threads.json");
 const EXT_DIR = path.join(CONFIG_DIR, "chrome-extension");
 
 const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
@@ -1413,7 +1414,9 @@ async function withCouncilLock(fn, skipLock = false) {
 }
 
 async function handleMentorTool(name, args = {}, opts = {}) {
-  const sessionKey = process.env.CORTEX_SESSION_KEY || process.cwd();
+  // brother has its own key and tab group: council's throwaway ChatGPT chats
+  // used to reload brother's tab and overwrite its saved thread URL.
+  const sessionKey = (process.env.CORTEX_SESSION_KEY || process.cwd()) + (opts.brother ? "#brother" : "");
   if (name === "council_status") {
     const st = await ensureHubRunning();
     if (!st || !st.extensionConnected) throw new Error("council unreachable: Chrome extension is not connected (is Chrome running?)");
@@ -1425,7 +1428,20 @@ async function handleMentorTool(name, args = {}, opts = {}) {
   if (name === "brother") {
     const knowMe = "You are my brother on this task. Use everything you know about me (Atakan) from your memory and our past chats: my taste, what I love, what I hate, my quality bar and the mistakes I keep rejecting. Think as the ideal version of me: the Atakan at his best, who never settles. Push every plan and decision toward the best version of what is asked, not the easy one, and judge every result the way that Atakan would; name the specific thing of mine you are applying when it matters.\n\n";
     const prompt = (args.prompt || "").startsWith("You are my brother") ? args.prompt : knowMe + (args.prompt || "");
-    return handleMentorTool("council", { ...args, prompt, judges: [process.env.MENTOR_BROTHER || "chatgpt"], continue_thread: true, full: true }, opts);
+    const site = process.env.MENTOR_BROTHER || "chatgpt";
+    const key = (process.env.CORTEX_SESSION_KEY || process.cwd()) + "#brother";
+    // One brother chat per workspace, kept across runs: the same chat every time.
+    let saved = {};
+    try { saved = JSON.parse(fs.readFileSync(BROTHER_PATH, "utf8")); } catch { /* none yet */ }
+    sessionLastUrls[key] = sessionLastUrls[key] || {};
+    if (!sessionLastUrls[key][site] && saved[key]) sessionLastUrls[key][site] = saved[key];
+    const out = await handleMentorTool("council", { ...args, prompt, judges: [site], continue_thread: true, full: true },
+      { ...opts, brother: true, groupKey: "cortex-brother", groupTitle: "Cortex · Brother", groupColor: "blue" });
+    if (sessionLastUrls[key][site] && sessionLastUrls[key][site] !== saved[key]) {
+      saved[key] = sessionLastUrls[key][site];
+      try { fs.writeFileSync(BROTHER_PATH, JSON.stringify(saved, null, 2) + "\n"); } catch { /* best effort */ }
+    }
+    return out;
   }
   if (name === "council" || name === "ideal_maximizer" || name === "mentor_consult") {
     const action = args.action || "ask";
