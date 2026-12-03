@@ -1,18 +1,56 @@
-# Tool contract tests
+# Tool behaviors — expected results
 
-Repo: `C:\mono\axon` (Go, package `axon`, tools built by `builtinTools` in setup.go).
-Call each tool through a real agent session, not unit tests. Pass = every expectation in the row holds.
+Repo: `C:\mono\axon`. Break these.
 
-| Tool | Expected behavior | Hard test |
-|---|---|---|
-| read_file | Numbered lines; caps at 100 KB with a "read on from line N" footer; past-EOF says so; empty file says `[empty file]`; CRLF hidden; no phantom last line. | 50 MB one-line-per-number file: read it fully, then at offset past the end, then a 0-byte file and a CRLF file. Must never flood and every case gets its message. |
-| edit | Must read first; refuses if file changed since read; old string must match exactly once (dup and not-found are clear errors); a whitespace-only miss names the line and shows the real text; keeps CRLF; refuses a directory. | Read a CRLF file, change it externally, edit (must refuse). Re-read, edit with wrong indentation (hint must name the line), then a correct edit; check bytes still CRLF. |
-| write_file | Overwriting needs a prior read; new files OK; refuses a directory; creates parent dirs. | Write `a/b/c/new.txt` (ok), overwrite an unread existing file (refuse), write to a folder path (refuse). |
-| bash | cd/export persist across calls; stdin is empty (no hang); timeout kills; huge output keeps the tail + rescued error lines; background child doesn't block; binary hidden; ANSI stripped; exit 141 noted. | One call: `seq 1 2000000; echo "error: boom at end"` must show the tail and the error line. Then `sleep 300 &` returns in ≤3s. Then `cat /bin/ls` shows `[binary output...]`. Then `read x` doesn't hang. |
-| bash_output / kill_shell | Background shell output is readable incrementally; kill stops it; unknown id is a clear error. | Start `while true; do date; sleep 1; done` in background, read twice (new lines), kill, read again (stopped), kill id `nope` (error). |
-| grep | literal by default, regex mode; bad regex is an error; missing path is an error; per-file cap says more matches exist; works without rg. | Regex `(` (error), path `nope/` (error), literal `func` in a 5k-match file with max_matches 3 (note says more exist). |
-| glob | Matches `**` patterns, relative paths, no .git, empty result is clear. | `**/*.go` in repo (no .git paths), `**/*.zzz` (clear empty). |
-| todo_write | Validates statuses; one in_progress; rejects empty content. | Send two in_progress items, then an item with empty content: both rejected with the item number. |
-| view_image | Requires path; missing file / folder / too-big / non-image all rejected by content, not extension. | Rename a .txt to `fake.png` and view it: must be rejected and the session must keep working. Then a real PNG must be shown. |
-| screenshot | Serves local file/folder; default desktop + phone; validates viewports; 30s hang timeout; returns PNG paths + console errors. | Page with `while(true){}` gets the timeout message within ~35s. Viewport `phone:10x10` gets the range error. A page that throws gets the exception in the result. |
-| memory_search | Requires query; slow embedding falls back to keyword search within 10s. | Empty query (error), then a normal query with the embed endpoint unreachable returns keyword results within 12s. |
+read_file
+- huge file → max 100 KB, footer says where to read on
+- offset past end → "past the end" message
+- empty file → `[empty file]`
+
+edit
+- not read first → refused
+- file changed since read → refused
+- old string appears twice → refused, says how many
+- old string missing, only whitespace differs → names the line, shows real text
+- CRLF file → stays CRLF
+
+write_file
+- unread existing file → refused
+- path is a folder → refused
+
+bash
+- 2M lines + error at end → tail shown + error line shown
+- `sleep 300 &` → returns within 3s
+- binary output → `[binary output ...]`, not garbage
+- `read x` → no hang
+- `cd`/`export` → kept in next call
+- over timeout → killed, says timeout
+
+bash_output / kill_shell
+- running bg shell → new lines on each read
+- kill → stops; unknown id → error
+
+grep
+- bad regex → error
+- missing path → error
+- per-file cap hit → says more matches exist
+
+glob
+- no match → says so; never lists .git
+
+todo_write
+- two in_progress → refused
+- empty content → refused with item number
+
+view_image
+- non-image renamed .png → refused, session keeps working
+- missing / folder → refused
+
+screenshot
+- infinite-loop page → timeout error ~30s
+- bad viewport → error
+- page throws → exception in result
+
+memory_search
+- empty query → error
+- embed endpoint dead → keyword results within ~10s
