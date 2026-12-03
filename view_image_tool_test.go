@@ -25,7 +25,7 @@ func TestViewImageSendsPixelsAfterToolRun(t *testing.T) {
 		{Role: "tool", ToolCallID: "1", Content: text, Images: images},
 		{Role: "tool", ToolCallID: "2", Content: "ok"},
 	}
-	raw, _ := json.Marshal(withImageParts(msgs))
+	raw, _ := json.Marshal(withImageParts(msgs, true))
 	var got []map[string]any
 	json.Unmarshal(raw, &got)
 	if len(got) != 4 || got[1]["role"] != "tool" || got[2]["role"] != "tool" || got[3]["role"] != "user" {

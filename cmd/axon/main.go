@@ -278,8 +278,18 @@ func fanOut(sinks ...func(context.Context, axon.Event)) func(context.Context, ax
 //
 // The number is chosen to be far above any real task — traced runs of a
 // multi-file feature settle around a dozen calls — so reaching it means the
-// loop is stuck, not that the work was large.
-const maxIterationsOnce = 120
+// loop is stuck, not that the work was large. Counted browser goals ("apply
+// to 20") legitimately need ~8 calls per item, so the default leaves room for
+// them; AXON_MAX_ITERATIONS (or CORTEX_MAX_ITERATIONS) overrides it.
+var maxIterationsOnce = func() int {
+	for _, k := range []string{"AXON_MAX_ITERATIONS", "CORTEX_MAX_ITERATIONS"} {
+		var n int
+		if _, err := fmt.Sscanf(os.Getenv(k), "%d", &n); err == nil && n > 0 {
+			return n
+		}
+	}
+	return 400
+}()
 
 // newAgent constructs the runtime. Both modes go through here so they cannot
 // drift into configuring the agent differently; what legitimately differs
@@ -290,9 +300,25 @@ func newAgent(cfg config.Config, settings axon.Settings, model axon.Model, side 
 		// the model the wrong one made it write oracles that could not run.
 		cfg.SystemPrompt += "\n\nThis host is Windows. The exec tool runs commands in " + axon.ShellName() + "; write commands, and oracles, in that syntax. Background commands use the same shell. The read and write tools accept both C:\\Users\\... and /c/Users/... paths."
 	}
-	servers := make([]axon.MCPServer, 0, len(cfg.MCPServers))
+	servers := make([]axon.MCPServer, 0, len(cfg.MCPServers)+1)
 	for _, s := range cfg.MCPServers {
-		servers = append(servers, axon.MCPServer{Command: s.Command, Args: s.Args, Env: s.Env})
+		servers = append(servers, axon.MCPServer{Command: s.Command, Args: s.Args, Env: s.Env, IsolateEnv: s.IsolateEnv})
+	}
+	prefs := loadModelPrefs()
+	if !hasConfiguredBrowserMCP(cfg.MCPServers) && browserEnabled(prefs) {
+		if srv := discoverBrowserServer(); srv != nil {
+			servers = append(servers, axon.MCPServer{Command: srv.Command, Args: srv.Args, Env: srv.Env, IsolateEnv: srv.IsolateEnv})
+			cfg.SystemPrompt += browserSystemHint
+		}
+	} else if hasConfiguredBrowserMCP(cfg.MCPServers) {
+		cfg.SystemPrompt += browserSystemHint
+	}
+	if mentorEnabled(prefs) && !hasConfiguredMentorMCP(cfg.MCPServers) {
+		cwd, _ := os.Getwd()
+		if mSrv := discoverMentorServer(cwd); mSrv != nil {
+			servers = append(servers, axon.MCPServer{Command: mSrv.Command, Args: mSrv.Args, Env: mSrv.Env, IsolateEnv: mSrv.IsolateEnv})
+			cfg.SystemPrompt += mentorSystemHint(prefs)
+		}
 	}
 
 	return axon.New(axon.Config{

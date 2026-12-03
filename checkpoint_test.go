@@ -242,7 +242,7 @@ func TestDefaultToolsAreTheStandardSetAndExcludable(t *testing.T) {
 	for _, tool := range a.tools {
 		names = append(names, tool.Name)
 	}
-	if got := strings.Join(names, " "); got != "read_file edit write_file bash screenshot bash_output kill_shell grep glob todo_write" {
+	if got := strings.Join(names, " "); got != "read_file edit write_file bash screenshot view_image bash_output kill_shell grep glob todo_write" {
 		t.Fatalf("default tools: %s", got)
 	}
 	cfg = baseConfig(t)

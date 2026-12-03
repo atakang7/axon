@@ -167,9 +167,29 @@ func (c *Client) Complete(ctx context.Context, req Request) (*Msg, error) {
 		return nil, err
 	}
 
+	open := func(ctx context.Context) (io.ReadCloser, error) { return c.open(ctx, body) }
+	if d := hedgeDelay(); d > 0 {
+		a := hedged(ctx, d, open)
+		defer a.cancel()
+		if a.err != nil {
+			return nil, a.err
+		}
+		defer a.body.Close()
+		return readStream(a.ctx, a.r, req.Stream, a.cancel, c.cfg.IdleTimeout, c.requireCompleteStream)
+	}
+
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	rc, err := open(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer rc.Close()
+	return readStream(ctx, rc, req.Stream, cancel, c.cfg.IdleTimeout, c.requireCompleteStream)
+}
 
+// open sends one request and returns its body once the status is OK.
+func (c *Client) open(ctx context.Context, body []byte) (io.ReadCloser, error) {
 	httpReq, err := http.NewRequestWithContext(
 		ctx,
 		http.MethodPost,
@@ -192,9 +212,9 @@ func (c *Client) Complete(ctx context.Context, req Request) (*Msg, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
 
 	if resp.StatusCode >= 300 {
+		defer resp.Body.Close()
 		detail, _ := io.ReadAll(io.LimitReader(resp.Body, errorBodyLimit))
 		return nil, &APIError{
 			Status:     resp.StatusCode,
@@ -203,7 +223,7 @@ func (c *Client) Complete(ctx context.Context, req Request) (*Msg, error) {
 		}
 	}
 
-	return readStream(ctx, resp.Body, req.Stream, cancel, c.cfg.IdleTimeout, c.requireCompleteStream)
+	return resp.Body, nil
 }
 
 // wireMessages is the conversation as the provider receives it. A reply's
@@ -288,7 +308,7 @@ func (c *Client) requestBody(req Request) ([]byte, error) {
 
 	body := map[string]any{
 		"model":          c.cfg.Provider.Model,
-		"messages":       withImageParts(cacheMarked(wireMessages(req.Messages), c.cfg.Provider.Model)),
+		"messages":       withImageParts(cacheMarked(wireMessages(req.Messages), c.cfg.Provider.Model), c.acceptsImages()),
 		"stream":         true,
 		"stream_options": map[string]any{"include_usage": true},
 		"max_tokens":     maxTokens,

@@ -14,6 +14,9 @@ import (
 // sends the pixels right after the tool results (withImageParts).
 const imageResultPrefix = "\x00image:"
 
+// screenshotSavedPrefix marks a browser screenshot the MCP client saved.
+const screenshotSavedPrefix = "[screenshot saved to "
+
 // liveToolImages is how many of the newest viewed images are sent as pixels;
 // older ones become a one-line note, so a long session does not resend every
 // photo on every request.
@@ -48,9 +51,26 @@ func ViewImageTool(ws Workspace) Tool {
 }
 
 // splitImageResult takes the image path out of a tool result.
+//
+// A browser screenshot (an MCP image result, saved by the client as
+// "[screenshot saved to PATH]") is attached the same way, text kept.
 func splitImageResult(out string) (string, []string) {
 	if !strings.HasPrefix(out, imageResultPrefix) {
-		return out, nil
+		var shots []string
+		rest := out
+		for {
+			i := strings.Index(rest, screenshotSavedPrefix)
+			if i < 0 {
+				break
+			}
+			rest = rest[i+len(screenshotSavedPrefix):]
+			end := strings.IndexByte(rest, ']')
+			if end <= 0 {
+				break
+			}
+			shots = append(shots, strings.TrimSpace(rest[:end]))
+		}
+		return out, shots
 	}
 	rest := strings.TrimPrefix(out, imageResultPrefix)
 	path, text, _ := strings.Cut(rest, "\n")

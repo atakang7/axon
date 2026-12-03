@@ -111,3 +111,15 @@ func TestRouterModelsWithVariablePricingAreNeverFree(t *testing.T) {
 		t.Fatalf("auto route picked %s; unknown pricing must not rank as zero", eps[i].Tag)
 	}
 }
+
+func TestVisionCapabilityDetection(t *testing.T) {
+	if !(rawArchitecture{InputModalities: []string{"text", "image"}}).vision() {
+		t.Fatal("input_modalities with image must report vision")
+	}
+	if !(rawArchitecture{Modality: "text+image->text"}).vision() {
+		t.Fatal("text+image->text modality must report vision")
+	}
+	if (rawArchitecture{InputModalities: []string{"text"}, Modality: "text->text"}).vision() {
+		t.Fatal("text-only architecture must not report vision")
+	}
+}

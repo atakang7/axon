@@ -68,7 +68,7 @@ func TestRequestBodySendsImagesAsParts(t *testing.T) {
 // Without attachments the messages are sent exactly as before.
 func TestRequestBodyWithoutImagesUnchanged(t *testing.T) {
 	msgs := []Msg{{Role: "user", Content: "hi"}}
-	if got := withImageParts(msgs); got == nil {
+	if got := withImageParts(msgs, true); got == nil {
 		t.Fatal("nil")
 	} else if _, ok := got.([]Msg); !ok {
 		t.Fatalf("messages without images were rewritten: %T", got)

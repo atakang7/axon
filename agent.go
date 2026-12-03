@@ -19,6 +19,9 @@ type Agent struct {
 	memory        *MemoryStore // long-term memory track; nil when off or empty
 	memoryProject string
 	model         Model
+
+	// titleCh delivers the model title computed off the critical path.
+	titleCh chan string
 	// repeats refuses a call that keeps returning the same result; see repeat.go.
 	repeats repeatGuard
 	// resultNote is appended to every tool result (Config.ResultNote).

@@ -32,8 +32,29 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 	a.session.Turn++
 	a.emit(ctx, Event{Kind: KindTurnStart})
 	if a.session.Turn == 1 && a.session.Title == "" {
-		a.session.Title = a.deriveTitleWithModel(ctx, userInput)
+		// Naming the session must not delay the first answer: use the cheap
+		// title now and swap in the model's title when the step ends.
+		a.session.Title = deriveTitle(userInput)
+		if a.titleModel != nil {
+			ch := make(chan string, 1)
+			a.titleCh = ch
+			go func() { ch <- a.deriveTitleWithModel(context.WithoutCancel(ctx), userInput) }()
+		}
 	}
+	defer func() {
+		if a.titleCh == nil {
+			return
+		}
+		select {
+		case t := <-a.titleCh:
+			a.titleCh = nil
+			if t != "" && t != a.session.Title {
+				a.session.Title = t
+				_ = a.session.Save()
+			}
+		default:
+		}
+	}()
 	userInput = a.injectMemory(ctx, userInput)
 	a.session.Append(Msg{Role: "user", Content: userInput, Images: images})
 	if err := a.session.Save(); err != nil {
