@@ -229,6 +229,8 @@ async function trustedSubmit(tab, params) {
   return { ok: false, why: "not-cleared", len: lf?.result?.value, clicks };
 }
 
+chrome.debugger.onDetach.addListener((src) => { if (src.tabId) cdpAttached.delete(src.tabId); });
+
 async function cdp(tabId, method, params = {}) {
   if (!cdpAttached.has(tabId)) {
     try { await chrome.debugger.attach({ tabId }, "1.3"); } catch (e) { if (!/already attached/i.test(String(e?.message))) throw e; }
@@ -449,6 +451,9 @@ async function ensurePageTelemetry(tabId) {
 // Lightweight background wake pulse (NO requestAnimationFrame override — rAF timers can spin-lock Angular spinners!):
 // Spoofs visibilityState='visible'/hidden=false and pulses scroll/focus events so virtualized streams flush cleanly.
 async function wakeBackgroundPage(tabId) {
+  // CDP focus emulation keeps the tab visible/focused/unthrottled without touching page JS.
+  // Monkey-patching page globals (old path) trips site integrity checks (Gemini "encountered an error").
+  try { await cdp(tabId, "Page.setWebLifecycleState", { state: "active" }); return; } catch { /* fall back */ }
   try {
     await chrome.scripting.executeScript({
       target: { tabId },
@@ -1633,7 +1638,7 @@ async function handleCommand(cmd, params = {}) {
       args: [opName, params.cfg || {}, params.text || ""],
       func: async (op, cfg, text) => {
         // Background/occluded tabs clamp setTimeout (1s, then 1min); MessageChannel ticks are not clamped.
-        const __sleep = (ms) => new Promise((r) => { const end = Date.now() + ms, c = new MessageChannel(); c.port1.onmessage = () => (Date.now() >= end ? r() : c.port2.postMessage(0)); c.port2.postMessage(0); });
+        const __sleep = (ms) => new Promise((r) => setTimeout(r, ms));
         const cleanNodeText = (root) => {
           if (!root) return "";
           const walk = (n) => {
