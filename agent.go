@@ -97,6 +97,7 @@ type Agent struct {
 	// One-shot note appended as a user message to the next request, for when
 	// the last message is the assistant's own answer; see goalTurnNote.
 	turnNote string
+	ideal    string // pinned ideal from brother's last ideal check, this run
 }
 
 // SetModel changes the model this agent talks to.
@@ -195,7 +196,7 @@ func (a *Agent) chat(ctx context.Context, tools []Tool) (*Msg, error) {
 	}
 	a.emit(ctx, Event{Kind: KindAPICall})
 	return a.complete(ctx, a.model, Request{
-		Messages: withTurnNote(withNudge(a.session.ContextMessages(a.settings.Pruner.ContextWindow()), a.nudge), a.turnNote),
+		Messages: withTurnNote(withNudge(a.session.ContextMessages(a.settings.Pruner.ContextWindow()), a.nudge), joinNotes(a.idealNote(), a.turnNote)),
 		Tools:    toolSpecs(tools),
 		Stream: Stream{
 			Route: func(model, reason string) {
@@ -558,4 +559,15 @@ func (a *Agent) retryable(err error) bool {
 	}
 
 	return false
+}
+
+// joinNotes joins the non-empty notes with a blank line.
+func joinNotes(notes ...string) string {
+	var keep []string
+	for _, n := range notes {
+		if n != "" {
+			keep = append(keep, n)
+		}
+	}
+	return strings.Join(keep, "\n\n")
 }

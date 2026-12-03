@@ -67,6 +67,7 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 	var assistantText string
 	a.nudge = ""
 	a.turnNote = ""
+	a.ideal = ""
 	verifyNotes, echoNotes, textCallNotes, reviewNotes := 0, 0, 0, 0
 	driftAt := 0
 

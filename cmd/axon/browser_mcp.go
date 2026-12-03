@@ -40,7 +40,7 @@ func mentorSystemHint(prefs modelPrefs) string {
 	}
 	return "\n\n# brother and council: how to call them\n" +
 		"`brother` (ChatGPT = the user) plans and decides; `council` (Claude + Gemini, ~8s, $0, in Chrome's 'Cortex · Council' tab group) reasons and reviews; `direction_checkpoint` publishes milestones. Follow the team rules above: brother is your first call on a change, the frontier writes high-stakes first versions, you never review." + modeTag + "\n" +
-		"- `brother` keeps one chat for the whole task: send the user's words verbatim, take back the plan and the done-check, and show it screenshots; its YES / NOT YET is the user's. The runtime also asks it every few changes whether the work is on track; follow a CHANGE_DIRECTION at once.\n" +
+		"- `brother` keeps one chat for the whole task: send the user's words verbatim, take back the plan and the done-check, and show it screenshots; its YES / NOT YET is the user's. Every few changes the runtime itself asks it for the one ideal to drive now and pins that sentence on every request: it outranks everything else, so drive each change toward it.\n" +
 		"- `council` with `continue_thread: false` (default) opens fresh chats for independent questions; `continue_thread: true` keeps one thread for a larger build. Keep your prompt under 100 words plus the code or output it must see. With screenshots it judges whether it works (PASS / FAIL), never taste.\n" +
 		"- Done = council PASS and brother YES. Their answers are decisions, not suggestions: execute them; when they conflict, brother wins on what to build, council on whether it works. Inspect a `pageId` with browser tools only when a call failed.\n"
 }
