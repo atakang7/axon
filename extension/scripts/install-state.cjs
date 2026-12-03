@@ -12,7 +12,7 @@ function contentHash(file, buffer) {
 }
 function snapshot(directory = root) {
   const pkg = JSON.parse(fs.readFileSync(path.join(directory, 'package.json'), 'utf8'));
-  const files = ['package.json', ...fs.readdirSync(directory).filter(f => /\.(js|css)$/.test(f) && f !== 'extension.js')];
+  const files = ['package.json', ...fs.readdirSync(directory).filter(f => /\.(c?js|css)$/.test(f) && f !== 'extension.js' && !f.startsWith('playwright'))];
   function walk(relative) {
     for (const item of fs.readdirSync(path.join(directory, relative), { withFileTypes: true })) {
       const child = path.posix.join(relative, item.name);
@@ -20,6 +20,7 @@ function snapshot(directory = root) {
     }
   }
   if (fs.existsSync(path.join(directory, 'media'))) walk('media');
+  if (fs.existsSync(path.join(directory, 'chrome-extension'))) walk('chrome-extension');
   const hashes = Object.fromEntries([...new Set(files)].sort().map(file => [file, contentHash(file, fs.readFileSync(path.join(directory, file)))]));
   return { identifier: `${pkg.publisher}.${pkg.name}`, version: pkg.version, files: hashes,
     fingerprint: crypto.createHash('sha256').update(JSON.stringify(hashes)).digest('hex') };

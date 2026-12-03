@@ -19,6 +19,83 @@ const traceKey = (id) => `cortex.lastTracePath.${id}`;
 
 const controllers = new Map();
 let activeController;
+let extensionContext;
+let extensionOutput;
+let dynamicChats = 0;
+// Each chat is a real runtime process. The cap is only so a runaway loop
+// cannot exhaust memory; it is far above any normal use.
+const MAX_CHATS = 8;
+
+// A chat opened as its own editor panel rather than a sidebar view. It speaks
+// the same protocol, so the chat in a panel behaves exactly like the two in
+// the sidebar.
+class PanelProvider {
+  constructor(panel) {
+    this.panel = panel;
+  }
+
+  post(message) {
+    this.panel.webview.postMessage(message);
+  }
+
+  reveal() {
+    this.panel.reveal(this.panel.viewColumn);
+  }
+}
+
+// Bring a chat into view. Sidebar chats have a VS Code focus command; a chat in
+// a panel reveals its panel. A chat that has gone away is skipped.
+async function focusChat(controller) {
+  if (!controller || controller === activeController) return;
+  try {
+    if (typeof controller.provider?.reveal === "function") controller.provider.reveal();
+    else await vscode.commands.executeCommand(`${controller.chatId}.focus`);
+  } catch (error) {
+    // The view may be gone, or not have a focus command; the switch still
+    // stands, so a failure here is not worth interrupting the user.
+  }
+  activeController = controller;
+}
+
+function spawnChatController() {
+  if (controllers.size >= MAX_CHATS) {
+    vscode.window.showErrorMessage(`Cortex is running ${MAX_CHATS} chats. Close one to start another.`);
+    return undefined;
+  }
+  if (!extensionContext) throw new Error("Cortex is not activated.");
+  const id = `${CHAT_VIEWS[0]}.${++dynamicChats}`;
+  const controller = new CortexController(extensionContext, extensionOutput, id);
+  const panel = vscode.window.createWebviewPanel(id, "Cortex", vscode.ViewColumn.Active, {
+    enableScripts: true, retainContextWhenHidden: true
+  });
+  const provider = new PanelProvider(panel);
+  controller.provider = provider;
+  controllers.set(id, controller);
+  panel.webview.html = webviewHtml(panel.webview);
+  bindWebview(controller, panel.webview);
+  activeController = controller;
+  controller.initialize();
+  panel.onDidDispose(() => {
+    controllers.delete(id);
+    controller.dispose();
+    if (activeController === controller) activeController = [...controllers.values()][0];
+  });
+  return controller;
+}
+
+async function openNewChat() {
+  const idle = idleChatFor(activeController, [...controllers.values()]);
+  // An open chat that is idle is cheaper than a new process, so it wins.
+  if (idle) {
+    await focusChat(idle);
+    await idle.initialize();
+    await idle.newChat();
+    return;
+  }
+  // Every open chat is mid-turn. Start a chat of its own instead of asking the
+  // user to stop work.
+  spawnChatController();
+}
 
 let claudeTokenCache = null;
 let claudeTokenCachedAt = 0;
@@ -40,23 +117,12 @@ function idleChatFor(active, all) {
   return all.find((c) => c !== active && !c.busy) || all.find((c) => !c.busy);
 }
 
-async function openNewChat() {
-  const idle = idleChatFor(activeController, [...controllers.values()]);
-  if (!idle) {
-    vscode.window.showErrorMessage("Both chats are mid-turn. Stop one to start a new chat.");
-    return;
-  }
-  if (idle !== activeController) {
-    await vscode.commands.executeCommand(`${idle.chatId}.focus`);
-    activeController = idle;
-  }
-  await idle.initialize();
-  await idle.newChat();
-}
-
 function activate(context) {
   const output = vscode.window.createOutputChannel("Cortex");
   context.subscriptions.push(output);
+  // Chats created later, from New chat, need these too.
+  extensionContext = context;
+  extensionOutput = output;
   for (const id of CHAT_VIEWS) {
     const controller = new CortexController(context, output, id);
     const provider = new CortexViewProvider(controller);
@@ -137,6 +203,8 @@ class CortexController {
 
   dispose() {
     clearTimeout(this.eventTimer);
+    clearTimeout(this.hubPollTimer);
+    this.hubPollTimer = undefined;
     this.ledger?.close();
     clearTimeout(this.startTimer);
     clearTimeout(this.turnTimer);
@@ -219,6 +287,8 @@ class CortexController {
     this.stderrCarry = "";
     this.meta.status = "Starting";
     this.hydrate();
+    syncMentorBridgeScript();
+    this.startHubStatusPoll();
 
     const config = vscode.workspace.getConfiguration("cortex");
     const executable = resolveExecutable(config.get("executablePath", "axon"), (message) => this.output.appendLine(message));
@@ -370,6 +440,14 @@ class CortexController {
       route: state.route || "",
       routeChosen: state.route_chosen === true,
       openrouter: Boolean(state.openrouter),
+      vision: typeof state.vision === "boolean" ? state.vision : (this.catalogVision?.has(state.model) ? this.catalogVision.get(state.model) : inferModelVision(state.model || "")),
+      browser: Boolean(state.browser),
+      browserAvailable: state.browser_available !== false,
+      mentor: Boolean(state.mentor),
+      mentorSite: state.mentor_site || "chatgpt",
+      maximizer: Boolean(state.maximizer),
+      agile: vscode.workspace.getConfiguration("cortex").get("mode", "default") === "agile",
+      mentorAvailable: state.mentor_available !== false,
       sessionId: session.id || "",
       sessionPath: session.path || "",
       sessionTitle: session.title || "New chat",
@@ -542,9 +620,14 @@ class CortexController {
       events.push(item);
     }
     if (tool.args) item.args = tool.args;
+    if (item.name === "direction_checkpoint") {
+      const dir = extractDirectionCheckpoint(item.args);
+      if (dir) this.meta.direction = dir;
+    }
     if (kind === "tool_result") {
       item.status = "done";
       item.result = tool.result || "";
+      attachToolScreenshot(item);
     } else if (kind === "tool_error") {
       item.status = "error";
       item.result = error || tool.result || "Tool failed";
@@ -617,15 +700,21 @@ class CortexController {
     });
   }
 
-  async run(text) {
+  async run(text, rawAttachments = {}) {
     const prompt = String(text || "").trim();
-    if (!prompt || this.busy) return;
-    if (prompt.startsWith("/") && !prompt.startsWith("//")) {
+    const images = Array.isArray(rawAttachments?.images) ? rawAttachments.images.filter(Boolean) : [];
+    const files = Array.isArray(rawAttachments?.files) ? rawAttachments.files.filter(Boolean) : [];
+    if ((!prompt && !images.length && !files.length) || this.busy) return;
+    if (prompt.startsWith("/") && !prompt.startsWith("//") && !images.length && !files.length) {
       await this.runCommand(prompt);
       return;
     }
+    if (images.length && !this.meta.vision) {
+      throw new Error(`Model ${this.meta.model || "selected"} does not support image input. Switch to a Vision model or attach as a file path.`);
+    }
 
-    const user = { id: uid("user"), role: "user", content: prompt, createdAt: new Date().toISOString() };
+    const attachments = buildMessageAttachments(images, files);
+    const user = { id: uid("user"), role: "user", content: prompt, ...(attachments.length ? { attachments } : {}), createdAt: new Date().toISOString() };
     const assistant = { id: uid("assistant"), role: "assistant", content: "", reasoning: "", events: [], status: "running", createdAt: new Date().toISOString() };
     this.messages.push(user, assistant);
     this.activeAssistantId = assistant.id;
@@ -656,7 +745,10 @@ class CortexController {
         });
     }, timeoutSeconds * 1000);
     try {
-      await this.command("step", { text: prompt });
+      const payload = { text: prompt };
+      if (images.length) payload.images = images;
+      if (files.length) payload.files = files;
+      await this.command("step", payload);
     } catch (error) {
       clearTimeout(this.turnTimer);
       this.turnTimer = undefined;
@@ -685,7 +777,15 @@ class CortexController {
       if (command === "/trace") return await this.openTrace();
       if (command === "/config") return await this.openConfig();
       if (command === "/tui") return this.openTerminal();
+      if (command === "/browser" || command === "/chrome") return await this.setupChromeExtension();
       if (command === "/agile") return await this.toggleAgile();
+      if (command === "/maximizer") return await this.setMentor({ on: true, maximizer: !this.meta.maximizer });
+      if (command === "/mentor") {
+        const sub = (rest[0] || "").toLowerCase();
+        if (sub === "login") return await this.openMentorLogin();
+        if (["chatgpt", "claude", "gemini"].includes(sub)) return await this.setMentor({ on: true, provider: sub });
+        return await this.setMentor({ on: !this.meta.mentor });
+      }
       if (command === "/quit" || command === "/q" || command === "/exit") return this.stopRuntime();
       if (command === "/help" || command === "/h" || command === "/?") return this.post({ type: "showControls", section: "help" });
       this.localNotice(`Unknown command ${command}`);
@@ -743,6 +843,7 @@ class CortexController {
     this.assistantBlockEnded = false;
     this.meta.notice = "";
     this.meta.error = "";
+    this.meta.direction = null;
     if (this.meta.usage) this.meta.usage = { ...this.meta.usage, lastPrompt: 0, lastCompletion: 0 };
     this.hydrate();
     this.post({ type: "sessionHistory", path: this.sessionPath, messages: this.messages });
@@ -771,17 +872,6 @@ class CortexController {
     }
   }
 
-  // toggleAgile flips cortex.mode between default and agile. The mode is read
-  // when cortex starts, so the runtime restarts on the same session.
-  async toggleAgile() {
-    this.requireIdle();
-    const config = vscode.workspace.getConfiguration("cortex");
-    const next = config.get("mode", "default") === "agile" ? "default" : "agile";
-    await config.update("mode", next, vscode.ConfigurationTarget.Global);
-    await this.startRuntime(this.sessionPath);
-    this.localNotice(next === "agile" ? "Agile mode on: short structured thinking, fast actions." : "Agile mode off.");
-  }
-
   async changeCwd(cwd) {
     this.requireIdle();
     if (!cwd) throw new Error("A working directory is required.");
@@ -808,11 +898,177 @@ class CortexController {
     await this.command("select_model", { provider, model });
   }
 
+  async setBrowser(on) {
+    this.requireIdle();
+    await this.command("set_browser", { on: Boolean(on) });
+    await this.startRuntime(this.sessionPath);
+  }
+
+  // toggleAgile flips cortex.mode between default and agile. The mode is read
+  // when cortex starts, so the runtime restarts on the same session.
+  async toggleAgile() {
+    this.requireIdle();
+    const config = vscode.workspace.getConfiguration("cortex");
+    const next = config.get("mode", "default") === "agile" ? "default" : "agile";
+    await config.update("mode", next, vscode.ConfigurationTarget.Global);
+    await this.startRuntime(this.sessionPath);
+    this.localNotice(next === "agile" ? "Agile mode on: short structured thinking, fast actions." : "Agile mode off.");
+  }
+
+  async setMentor(opts = {}) {
+    this.requireIdle();
+    const payload = {};
+    if (typeof opts.on === "boolean") payload.on = opts.on;
+    if (opts.provider) payload.provider = String(opts.provider);
+    if (typeof opts.maximizer === "boolean") payload.maximizer = opts.maximizer;
+    await this.command("set_mentor", payload);
+    await this.startRuntime(this.sessionPath);
+  }
+
+  startHubStatusPoll() {
+    if (this.hubPollTimer) return;
+    const tick = () => {
+      this.refreshChromeHubStatus();
+      this.hubPollTimer = setTimeout(tick, 4000);
+      this.hubPollTimer?.unref?.();
+    };
+    tick();
+  }
+
+  refreshChromeHubStatus() {
+    let httpMod;
+    try { httpMod = require("node:http"); } catch { return; }
+    const req = httpMod.get({ host: "127.0.0.1", port: 19335, path: "/status", timeout: 500 }, (res) => {
+      let raw = "";
+      res.setEncoding("utf8");
+      res.on("data", (c) => { raw += c; });
+      res.on("end", () => {
+        try {
+          const st = JSON.parse(raw);
+          const connected = Boolean(st?.extensionConnected);
+          if (this.meta.chromeExtensionConnected !== connected) {
+            this.meta.chromeExtensionConnected = connected;
+            this.post({ type: "meta", meta: this.meta, busy: this.busy });
+          }
+        } catch { /* ignore */ }
+      });
+    });
+    req.on("error", () => {});
+    req.on("timeout", () => req.destroy());
+    req.unref?.();
+  }
+
+  async setupChromeExtension() {
+    const scriptPath = syncMentorBridgeScript();
+    const realHome = process.env.SNAP_REAL_HOME || os.homedir();
+    const extDir = path.join(realHome, ".config", "cortex", "chrome-extension");
+    const nodeBin = onPath(process.platform === "win32" ? "node.exe" : "node") || process.execPath;
+    try {
+      const child = childProcess.spawn(nodeBin, [scriptPath, "--status"], {
+        cwd: this.cwd(), env: cleanBrowserEnv(), shell: false, windowsHide: true, detached: true, stdio: "ignore"
+      });
+      child.unref?.();
+    } catch { /* ignore */ }
+    try { await vscode.env?.clipboard?.writeText(extDir); } catch { /* ignore */ }
+    try {
+      const manifestUri = vscode.Uri.file(path.join(extDir, "manifest.json"));
+      await vscode.commands.executeCommand("revealFileInOS", manifestUri);
+    } catch { /* ignore */ }
+    vscode.window.showInformationMessage(
+      `Extension path copied (${extDir})! In your existing Chrome → chrome://extensions → Load unpacked → Paste (Ctrl+V). Uses isolated Tab Groups, zero debugging.`
+    );
+  }
+
+  async openMentorLogin() {
+    const scriptPath = syncMentorBridgeScript();
+    if (!this.meta.chromeExtensionConnected) {
+      return await this.setupChromeExtension();
+    }
+    const nodeBin = onPath(process.platform === "win32" ? "node.exe" : "node") || process.execPath;
+    const child = childProcess.spawn(nodeBin, [scriptPath, "--open-login"], {
+      cwd: this.cwd(), env: cleanBrowserEnv(), shell: false, windowsHide: true, detached: true, stdio: "ignore"
+    });
+    child.unref?.();
+    vscode.window.showInformationMessage("Opened ChatGPT, Claude & Gemini Web inside the 'Cortex · Mentor' Tab Group in your existing Chrome.");
+  }
+
   // OpenRouter catalog: search, favourites and provider routes. Results go to
   // the webview as modelResults / endpointResults.
   async searchModels(query, filter, provider) {
     const res = await this.command("models", { provider: provider || this.meta.provider || "", query: String(query || ""), filter: filter === "free" ? "free" : "" });
-    this.post({ type: "modelResults", data: res.data || {} });
+    const data = { ...(res.data || {}) };
+    if (!this.catalogVision) this.catalogVision = new Map();
+    for (const list of [data.models, data.favorites, data.free]) {
+      for (const item of list || []) {
+        if (item?.id) {
+          if (typeof item.vision !== "boolean") item.vision = inferModelVision(item.id);
+          this.catalogVision.set(item.id, item.vision);
+        }
+      }
+    }
+    if (this.meta.model && this.catalogVision.has(this.meta.model)) {
+      const v = this.catalogVision.get(this.meta.model);
+      if (this.meta.vision !== v) {
+        this.meta.vision = v;
+        this.post({ type: "meta", meta: this.meta, busy: this.busy });
+      }
+    }
+    if (filter === "vision" && Array.isArray(data.models)) {
+      data.models = data.models.filter((m) => m.vision);
+    }
+    this.post({ type: "modelResults", data });
+  }
+
+  async pickAttachments() {
+    const filters = this.meta.vision
+      ? { "Images & Files": ["*"], "Images": ["png", "jpg", "jpeg", "webp", "gif"] }
+      : { "Files": ["*"] };
+    const uris = await vscode.window.showOpenDialog({
+      canSelectMany: true,
+      canSelectFiles: true,
+      canSelectFolders: false,
+      openLabel: "Attach",
+      defaultUri: vscode.Uri.file(this.meta.cwd || this.cwd()),
+      filters
+    });
+    if (!uris || !uris.length) return;
+    const items = [];
+    for (const uri of uris) {
+      const item = inspectAttachmentPath(uri.fsPath, this.meta.vision);
+      if (item) items.push(item);
+    }
+    if (items.length) this.post({ type: "attachmentsAdded", items });
+  }
+
+  stageAttachment(payload = {}) {
+    const rawData = String(payload.data || "");
+    if (!rawData) return;
+    const buf = Buffer.from(rawData, "base64");
+    if (!buf.length) return;
+    if (buf.length > MAX_IMAGE_BYTES) throw new Error("Attachment exceeds the 8 MB limit.");
+    const dir = path.join(os.tmpdir(), "cortex-attachments");
+    fs.mkdirSync(dir, { recursive: true });
+    const safeName = sanitizeAttachmentName(payload.name, payload.mime);
+    const target = path.join(dir, `${Date.now()}-${crypto.randomBytes(3).toString("hex")}-${safeName}`);
+    fs.writeFileSync(target, buf);
+    const isImg = isImageExtension(target) || String(payload.mime || "").startsWith("image/");
+    const mime = isImg ? (String(payload.mime || "").startsWith("image/") ? payload.mime : mimeForImage(target)) : "";
+    const item = {
+      path: target,
+      name: safeName,
+      kind: isImg ? "image" : "file",
+      size: buf.length,
+      preview: isImg ? `data:${mime};base64,${rawData}` : ""
+    };
+    this.post({ type: "attachmentsAdded", items: [item] });
+  }
+
+  async openAttachment(filePath) {
+    if (!filePath || !fs.existsSync(filePath)) {
+      vscode.window.showInformationMessage("Attachment file is no longer on disk.");
+      return;
+    }
+    await vscode.commands.executeCommand("vscode.open", vscode.Uri.file(filePath));
   }
 
   async toggleFavorite(model, on) {
@@ -877,6 +1133,7 @@ class CortexController {
       this.meta.turn = history.turn;
       this.meta.messageCount = history.messageCount;
       this.meta.edits = history.edits;
+      this.meta.direction = history.direction || null;
       this.hydrate();
       this.post({ type: "sessionHistory", path: sessionPath, messages: history.messages });
     } catch (error) {
@@ -1091,51 +1348,66 @@ class CortexViewProvider {
     view.webview.options = { enableScripts: true };
     view.webview.html = webviewHtml(view.webview);
     this.controller.initialize();
-    view.webview.onDidReceiveMessage(async (message) => {
-      try {
-        switch (message.type) {
-          case "ready": return this.controller.hydrate();
-          case "ask": return await this.controller.run(message.prompt);
-          case "cancel": return await this.controller.cancel();
-          case "newChat": return await openNewChat();
-          case "resetSession": return await this.controller.resetSession();
-          case "undo": return await this.controller.undo(message.path || "");
-          case "changeCwd": return await this.controller.changeCwd(message.path);
-          case "selectSession": return await this.controller.selectSession(message.path);
-          case "selectModel": return await this.controller.selectModel(message.provider, message.model);
-          case "selectPruner": return await this.controller.selectPruner(message.provider, message.model);
-          case "selectExplorer": return await this.controller.selectExplorer(message.provider, message.model);
-          case "modelsSearch": return await this.controller.searchModels(message.query, message.filter, message.provider);
-          case "toggleFavorite": return await this.controller.toggleFavorite(message.model, message.on);
-          case "loadEndpoints": return await this.controller.loadEndpoints(message.model, message.provider);
-          case "loadContext": return await this.controller.loadContext();
-          case "selectRoute": return await this.controller.selectRoute(message.route);
-          case "setPruneMode": return await this.controller.setPruneMode(message.mode);
-          case "setContextLimit": return await this.controller.setContextLimit(message.tokens);
-          case "command": return await this.controller.runCommand(message.command);
-          case "openTrace": return await this.controller.openTrace();
-          case "openEventLog": return await this.controller.openEventLog();
-          case "openSession": return await this.controller.openSession();
-          case "openConfig": return await this.controller.openConfig();
-          case "openTerminal": return this.controller.openTerminal();
-          case "stopRuntime": return this.controller.stopRuntime();
-          case "openToolPath": return await this.controller.openToolPath(message.tool || {});
-          case "openDiff": return await this.controller.openDiff(message.path);
-          case "dictationStart": return await this.controller.startDictation();
-          case "dictationStop": return await this.controller.stopDictation();
-          case "dictationAbort": return await this.controller.abortDictation();
-          case "dictationChunk": return this.controller.forwardAudioChunk(message.data || "");
-          case "restart": return await this.controller.startRuntime(this.controller.sessionPath);
-        }
-      } catch (error) {
-        vscode.window.showErrorMessage(errorMessage(error));
-      }
-    });
+    bindWebview(this.controller, view.webview);
   }
 
   post(message) {
     for (const view of this.views) view.webview.postMessage(message);
   }
+}
+
+// One message handler for every chat, whether it lives in a sidebar view or in
+// a panel of its own. The controller is bound in, so a message always reaches
+// the chat it came from and never the other one.
+function bindWebview(controller, webview) {
+  webview.onDidReceiveMessage(async (message) => {
+    try {
+      switch (message.type) {
+        case "ready": return controller.hydrate();
+        case "ask": return await controller.run(message.prompt, { images: message.images, files: message.files });
+        case "pickAttachments": return await controller.pickAttachments();
+        case "stageAttachment": return controller.stageAttachment(message);
+        case "openAttachment": return await controller.openAttachment(message.path);
+        case "cancel": return await controller.cancel();
+        case "newChat": return await openNewChat();
+        case "resetSession": return await controller.resetSession();
+        case "undo": return await controller.undo(message.path || "");
+        case "changeCwd": return await controller.changeCwd(message.path);
+        case "selectSession": return await controller.selectSession(message.path);
+        case "selectModel": return await controller.selectModel(message.provider, message.model);
+        case "setBrowser": return await controller.setBrowser(message.on);
+        case "setMentor": return await controller.setMentor(message);
+        case "toggleAgile": return await controller.toggleAgile();
+        case "openMentorLogin": return await controller.openMentorLogin();
+        case "setupChromeExtension": return await controller.setupChromeExtension();
+        case "selectPruner": return await controller.selectPruner(message.provider, message.model);
+        case "selectExplorer": return await controller.selectExplorer(message.provider, message.model);
+        case "modelsSearch": return await controller.searchModels(message.query, message.filter, message.provider);
+        case "toggleFavorite": return await controller.toggleFavorite(message.model, message.on);
+        case "loadEndpoints": return await controller.loadEndpoints(message.model, message.provider);
+        case "loadContext": return await controller.loadContext();
+        case "selectRoute": return await controller.selectRoute(message.route);
+        case "setPruneMode": return await controller.setPruneMode(message.mode);
+        case "setContextLimit": return await controller.setContextLimit(message.tokens);
+        case "command": return await controller.runCommand(message.command);
+        case "openTrace": return await controller.openTrace();
+        case "openEventLog": return await controller.openEventLog();
+        case "openSession": return await controller.openSession();
+        case "openConfig": return await controller.openConfig();
+        case "openTerminal": return controller.openTerminal();
+        case "stopRuntime": return controller.stopRuntime();
+        case "openToolPath": return await controller.openToolPath(message.tool || {});
+        case "openDiff": return await controller.openDiff(message.path);
+        case "dictationStart": return await controller.startDictation();
+        case "dictationStop": return await controller.stopDictation();
+        case "dictationAbort": return await controller.abortDictation();
+        case "dictationChunk": return controller.forwardAudioChunk(message.data || "");
+        case "restart": return await controller.startRuntime(controller.sessionPath);
+      }
+    } catch (error) {
+      vscode.window.showErrorMessage(errorMessage(error));
+    }
+  });
 }
 
 function webviewHtml(webview) {
@@ -1147,7 +1419,7 @@ function webviewHtml(webview) {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${webview.cspSource} data: blob:; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';">
   <title>Cortex</title>
   <style>
 ${css}
@@ -1220,7 +1492,9 @@ function readSessionHistory(sessionPath) {
       continue;
     }
     if (item.role === "user") {
-      messages.push({ id: item.id || uid("user"), role: "user", content: sessionContent(item.content), createdAt: session.started_at || "" });
+      const parsed = splitAttachedFiles(sessionContent(item.content));
+      const attachments = buildMessageAttachments(item.images || [], parsed.files);
+      messages.push({ id: item.id || uid("user"), role: "user", content: parsed.text, ...(attachments.length ? { attachments } : {}), createdAt: session.started_at || "" });
       assistant = undefined;
       continue;
     }
@@ -1241,7 +1515,8 @@ function readSessionHistory(sessionPath) {
       else if (content) assistant.content = content;
       for (const call of item.tool_calls || []) {
         const name = call.function?.name || call.name || "tool";
-        const event = { id: call.id || uid("tool"), kind: "tool", reply, name, args: call.function?.arguments || call.arguments || "", result: "", status: "done" };
+        const rawArgs = call.function?.arguments || call.arguments || "";
+        const event = { id: call.id || uid("tool"), kind: "tool", reply, name, args: rawArgs, result: "", status: "done" };
         assistant.events.push(event);
         if (call.id) calls.set(call.id, event);
       }
@@ -1254,15 +1529,26 @@ function readSessionHistory(sessionPath) {
         // The log records whether the call failed; a command's own exit code
         // shows on its row, and words like "error" in output are just output.
         event.status = item.tool_failed ? "error" : "done";
+        attachToolScreenshot(event);
       }
     }
   }
   attachWriteEdits(messages, session);
+  let direction = null;
+  for (const m of messages) {
+    for (const ev of m.events || []) {
+      if (ev.kind === "tool" && ev.name === "direction_checkpoint") {
+        const parsed = extractDirectionCheckpoint(ev.args);
+        if (parsed) direction = parsed;
+      }
+    }
+  }
   return {
     title: session.title || path.basename(sessionPath, path.extname(sessionPath)), cwd: session.cwd || "",
     turn: session.turn || messages.filter((message) => message.role === "user").length,
     messageCount: (session.messages || []).length,
     edits: Array.isArray(session.edits) ? session.edits : [],
+    direction,
     messages: messages.slice(-160)
   };
 }
@@ -1451,4 +1737,172 @@ function languageForPath(filePath) {
 function uid(prefix) { return `${prefix}-${Date.now().toString(36)}-${crypto.randomBytes(4).toString("hex")}`; }
 function errorMessage(error) { return error instanceof Error ? error.message : String(error); }
 
-module.exports = { activate, deactivate };
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+const IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif"]);
+
+function isImageExtension(filePath) {
+  return IMAGE_EXTENSIONS.has(path.extname(String(filePath || "")).toLowerCase());
+}
+
+function mimeForImage(filePath) {
+  const ext = path.extname(String(filePath || "")).toLowerCase();
+  return ({ ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif" })[ext] || "image/png";
+}
+
+function sanitizeAttachmentName(name, mime) {
+  const clean = path.basename(String(name || "")).replace(/[^a-zA-Z0-9._-]/g, "_");
+  if (clean && path.extname(clean)) return clean;
+  const ext = ({ "image/jpeg": ".jpg", "image/webp": ".webp", "image/gif": ".gif", "image/png": ".png" })[String(mime || "").toLowerCase()] || ".png";
+  return (clean || "pasted-image") + (String(mime || "").startsWith("image/") ? ext : "");
+}
+
+function inspectAttachmentPath(filePath, allowImageKind = true) {
+  try {
+    const stat = fs.statSync(filePath);
+    if (!stat.isFile()) return null;
+    const isImg = isImageExtension(filePath);
+    let preview = "";
+    if (isImg && stat.size <= MAX_IMAGE_BYTES) {
+      const buf = fs.readFileSync(filePath);
+      preview = `data:${mimeForImage(filePath)};base64,${buf.toString("base64")}`;
+    }
+    return {
+      path: filePath,
+      name: path.basename(filePath),
+      kind: isImg && allowImageKind !== false ? "image" : "file",
+      isImageFile: isImg,
+      size: stat.size,
+      preview
+    };
+  } catch {
+    return null;
+  }
+}
+
+function buildMessageAttachments(images = [], files = []) {
+  const out = [];
+  for (const imgPath of images) {
+    const info = inspectAttachmentPath(imgPath, true);
+    out.push(info || { path: imgPath, name: path.basename(String(imgPath)), kind: "image", size: 0, preview: "" });
+  }
+  for (const fPath of files) {
+    const info = inspectAttachmentPath(fPath, false);
+    out.push(info ? { ...info, kind: "file", preview: "" } : { path: fPath, name: path.basename(String(fPath)), kind: "file", size: 0, preview: "" });
+  }
+  return out;
+}
+
+function splitAttachedFiles(content) {
+  const raw = String(content || "");
+  const match = raw.match(/^(?:([\s\S]*?)\n\n)?Attached files:\n((?:- .+(?:\n|$))+)$/);
+  if (!match) return { text: raw, files: [] };
+  const files = match[2].trim().split("\n").map((line) => line.replace(/^- /, "").trim()).filter(Boolean);
+  return { text: match[1] || "", files };
+}
+
+function attachToolScreenshot(event) {
+  if (!event) return;
+  let shotPath = "";
+  const match = String(event.result || "").match(/\[screenshot saved to ([^\]]+)\]/);
+  if (match) shotPath = match[1].trim();
+  else if (event.name === "take_screenshot" && event.args) {
+    try {
+      const parsed = typeof event.args === "string" ? JSON.parse(event.args) : event.args;
+      if (parsed?.filePath) shotPath = String(parsed.filePath);
+    } catch { /* ignore */ }
+  }
+  if (!shotPath) return;
+  const info = inspectAttachmentPath(shotPath, true);
+  if (info && info.preview) {
+    event.screenshotPath = info.path;
+    event.screenshotPreview = info.preview;
+  }
+}
+
+function extractDirectionCheckpoint(rawArgs) {
+  const args = parseArgs(rawArgs);
+  if (!args || (!args.intent && !Array.isArray(args.checkpoints))) return null;
+  const checkpoints = Array.isArray(args.checkpoints)
+    ? args.checkpoints.slice(0, 8).map((c, idx) => ({
+        id: String(c?.id || `m${idx + 1}`),
+        title: String(c?.title || "").slice(0, 140),
+        status: ["pending", "active", "done", "redirected"].includes(c?.status) ? c.status : "pending",
+        note: c?.note ? String(c.note).slice(0, 180) : ""
+      })).filter((c) => c.title)
+    : [];
+  const comparison = args.comparison && Array.isArray(args.comparison.options) && args.comparison.options.length
+    ? {
+        question: String(args.comparison.question || "Choose architectural direction:").slice(0, 160),
+        options: args.comparison.options.slice(0, 4).map((o) => ({
+          label: String(o?.label || "").slice(0, 60),
+          summary: String(o?.summary || "").slice(0, 180),
+          recommended: Boolean(o?.recommended)
+        })).filter((o) => o.label)
+      }
+    : null;
+  return {
+    intent: String(args.intent || "").slice(0, 200),
+    lane: ["fast", "frontier", "maximizer"].includes(args.lane) ? args.lane : "frontier",
+    confidence: typeof args.confidence === "number" ? Math.max(0, Math.min(100, Math.round(args.confidence))) : null,
+    reviewerTier: args.reviewer_tier ? String(args.reviewer_tier).slice(0, 80) : "",
+    checkpoints,
+    comparison
+  };
+}
+
+function syncMentorBridgeScript() {
+  const bundled = path.join(__dirname, "mentor-bridge.cjs");
+  const bundledExt = path.join(__dirname, "chrome-extension");
+  const realHome = process.env.SNAP_REAL_HOME || os.homedir();
+  const destDir = path.join(realHome, ".config", "cortex");
+  const dest = path.join(destDir, "mentor-bridge.cjs");
+  const destExt = path.join(destDir, "chrome-extension");
+  try {
+    if (fs.existsSync(bundledExt)) {
+      fs.mkdirSync(destExt, { recursive: true });
+      for (const file of fs.readdirSync(bundledExt)) {
+        const s = path.join(bundledExt, file);
+        const d = path.join(destExt, file);
+        if (fs.statSync(s).isFile()) {
+          const buf = fs.readFileSync(s);
+          if (!fs.existsSync(d) || !fs.readFileSync(d).equals(buf)) fs.writeFileSync(d, buf);
+        }
+      }
+    }
+    if (fs.existsSync(bundled)) {
+      fs.mkdirSync(destDir, { recursive: true });
+      const srcBuf = fs.readFileSync(bundled);
+      if (!fs.existsSync(dest) || !fs.readFileSync(dest).equals(srcBuf)) {
+        fs.writeFileSync(dest, srcBuf);
+      }
+      return dest;
+    }
+  } catch { /* fallback to bundled */ }
+  return bundled;
+}
+
+function cleanBrowserEnv() {
+  const ALLOWED = new Set([
+    "PATH", "PATHEXT", "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH",
+    "APPDATA", "LOCALAPPDATA", "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMDATA",
+    "SYSTEMROOT", "WINDIR", "COMSPEC", "TEMP", "TMP", "TMPDIR",
+    "DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_CACHE_HOME",
+    "DBUS_SESSION_BUS_ADDRESS", "LANG", "LC_ALL", "TERM", "USER", "LOGNAME", "OS"
+  ]);
+  const out = {};
+  for (const [k, v] of Object.entries(process.env)) {
+    if (ALLOWED.has(k.toUpperCase()) && v !== undefined) out[k] = v;
+  }
+  return out;
+}
+
+function inferModelVision(model) {
+  const base = String(model || "").trim().toLowerCase().split(":")[0];
+  if (!base) return false;
+  if (/(?:-coder|codestral|deepseek-(?:chat|reasoner|r1|v2|v3))/.test(base) && !/(?:-vl|vision)/.test(base)) {
+    return false;
+  }
+  return /(?:vision|-vl|\/vl|vl-|pixtral|internvl|molmo|llava|claude-(?:3|4|sonnet|opus|haiku)|gpt-(?:4o|4\.1|4\.5|5)|chatgpt-4o|(?:^|\/)o[134](?:$|-)|gemini-(?:1\.5|[234]|pro-vision|flash|exp)|gemma-[34]|grok-(?:2-vision|[34])|llama-(?:3\.2-(?:11|90)b|4)|glm-4(?:\.[156])?v|kimi-(?:vl|k2\.5)|yi-vision|nova-(?:pro|lite)|step-1v)/.test(base);
+}
+
+module.exports = { activate, deactivate, inferModelVision };

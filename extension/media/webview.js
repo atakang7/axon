@@ -70,6 +70,15 @@
     send: '<svg viewBox="0 0 16 16"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/></svg>',
     stop: '<svg viewBox="0 0 16 16"><rect x="4" y="4" width="8" height="8" rx="1.5"/></svg>',
     slash: '<svg viewBox="0 0 16 16"><path d="M10.5 2.5 5.5 13.5"/></svg>',
+    sidebar: '<svg viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/><path d="M10 2.5v11"/></svg>',
+    terminal: '<svg viewBox="0 0 16 16"><path d="m3 5 3 3-3 3M7.5 11H13"/></svg>',
+    desktop: '<svg viewBox="0 0 16 16"><rect x="2" y="2.5" width="12" height="8.5" rx="1.2"/><path d="M5.5 13.5h5M8 11v2.5"/></svg>',
+    paperclip: '<svg viewBox="0 0 16 16"><path d="m13.2 7.3-5.6 5.6a3.2 3.2 0 0 1-4.5-4.5l5.9-5.9a2.1 2.1 0 0 1 3 3L6.3 11.2a1 1 0 0 1-1.4-1.4l5.1-5.1"/></svg>',
+    file: '<svg viewBox="0 0 16 16"><path d="M4 2h5l3 3v9H4z"/><path d="M9 2v3h3"/></svg>',
+    eye: '<svg viewBox="0 0 16 16"><path d="M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8s-2.5 4.5-6.5 4.5S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="1.8"/></svg>',
+    globe: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M2 8h12M8 2a9.5 9.5 0 0 1 0 12M8 2a9.5 9.5 0 0 0 0 12"/></svg>',
+    bolt: '<svg viewBox="0 0 16 16"><path d="M9.2 1.5 3.5 9h4l-.7 5.5L12.5 7h-4z"/></svg>',
+    spark: '<svg viewBox="0 0 16 16"><path d="M8 1.8 9.6 6.4 14.2 8 9.6 9.6 8 14.2 6.4 9.6 1.8 8 6.4 6.4z"/></svg>',
   };
   const icon = (name) => h("span", { html: ICONS[name], "aria-hidden": "true", style: "display:inline-grid" });
   const iconButton = (name, label, onclick, extra) => h("button", Object.assign({ class: "icon-button", "aria-label": label, title: label, onclick }, extra || {}), icon(name));
@@ -85,9 +94,20 @@
     els.stateDot, els.titleText, h("span", { class: "title-chevron" }, icon("chevron")));
   els.activityButton = iconButton("pulse", "Activity", () => setView(ui.view === "activity" ? "chat" : "activity"), { "aria-pressed": "false" });
   els.contextButton = iconButton("layers", "Context", () => setView(ui.view === "context" ? "chat" : "context"), { "aria-pressed": "false" });
-  els.newButton = iconButton("plus", "New chat", newChat);
+  els.tuiButton = iconButton("terminal", "Terminal TUI", () => post("openTerminal"));
+  els.browserButton = iconButton("globe", "Isolated Chrome browser", () => { if (!state.busy) post("setBrowser", { on: !state.meta.browser }); }, { "aria-pressed": "false" });
+  els.newButton = h("button", { class: "new-chat-btn", "aria-label": "New chat", title: "New chat", onclick: newChat }, icon("plus"), h("span", { class: "new-chat-label", text: "New" }));
   els.settingsButton = iconButton("gear", "Cortex controls", () => openPanel("settings"), { "aria-haspopup": "dialog" });
-  const topbar = h("header", { class: "topbar" }, els.titleButton, els.contextButton, els.activityButton, els.newButton, els.settingsButton);
+  ui.inspector = saved.inspector !== undefined ? saved.inspector : "auto"; // "auto", "open", "closed"
+  els.inspectorButton = iconButton("sidebar", "Toggle inspector", () => {
+    const wide = window.innerWidth >= 560;
+    const currentlyShown = ui.inspector === "open" || (ui.inspector === "auto" && wide);
+    ui.inspector = currentlyShown ? "closed" : "open";
+    if (!currentlyShown && !ctx.data && !state.busy) loadContext();
+    persist();
+    render();
+  }, { "aria-pressed": "true" });
+  const topbar = h("header", { class: "topbar" }, els.titleButton, els.tuiButton, els.browserButton, els.contextButton, els.activityButton, els.newButton, els.settingsButton, els.inspectorButton);
 
   els.bannerText = h("p");
   els.banner = h("section", { class: "banner hidden", role: "alert" }, els.bannerText,
@@ -102,11 +122,12 @@
   els.context = h("section", { id: "contextView", class: "activity context-view hidden", "aria-label": "Model context", tabIndex: 0 });
   els.main = h("main", { class: "main", "aria-label": "Cortex workspace" }, els.thread, els.activity, els.context, els.jump);
 
+  els.direction = h("section", { id: "directionBar", class: "direction-card hidden", "aria-label": "Direction checkpoints" });
   els.goal = h("div", { id: "goal", class: "goal-bar hidden", role: "status", "aria-live": "polite" });
   els.plan = h("details", { class: "plan hidden" });
   els.plan.addEventListener("toggle", () => disclosure.set("plan", els.plan.open));
   els.statusLine = h("div", { class: "status-line hidden", "aria-hidden": "true" });
-  const dock = h("div", { class: "dock" }, els.goal, els.plan, els.statusLine);
+  const dock = h("div", { class: "dock" }, els.direction, els.goal, els.plan, els.statusLine);
 
   els.menu = h("div", { id: "slashMenu", class: "menu hidden", role: "listbox", "aria-label": "Commands" });
   els.prompt = h("textarea", { id: "prompt", rows: 1, placeholder: "Ask Cortex to build, fix or explain…", "aria-label": "Message Cortex", "aria-describedby": "composerHelp" });
@@ -128,16 +149,29 @@
     svg.append(track, els.meterFill);
     els.meter.append(svg, els.meterLabel);
   }
+  let pendingAttachments = Array.isArray(saved.attachments) ? saved.attachments : [];
+  els.attachButton = iconButton("paperclip", "Attach files or images", () => post("pickAttachments"));
+  els.attachTray = h("div", { id: "attachTray", class: "attach-tray hidden", "aria-label": "Attached files" });
+  els.attachWarn = h("div", { id: "attachWarn", class: "attach-warn hidden", role: "status" });
   els.mic = iconButton("mic", "Dictate", () => post(dictation.on ? "dictationStop" : "dictationStart"), { "aria-pressed": "false" });
   els.mic.classList.add("mic");
   els.send = h("button", { class: "send", "aria-label": "Send message", title: "Send (Enter)", onclick: () => (state.busy ? post("cancel") : send()) }, icon("send"));
-  const composer = h("div", { class: "composer" }, els.menu, els.prompt,
-    h("div", { class: "composer-tools" }, els.slashButton, els.cwdChip, els.modelChip, h("span", { class: "spacer" }), els.meter, els.mic, els.send));
-  els.footLeft = h("span", { id: "composerHelp", text: "Enter to send · Shift+Enter for a new line · / for commands" });
-  els.footRight = h("span");
-  els.composerWrap = h("div", { id: "composerWrap", class: "composer-wrap" }, composer, h("div", { class: "footer" }, els.footLeft, els.footRight));
+  const composer = h("div", { class: "composer" }, els.menu, els.attachTray, els.attachWarn,
+    h("div", { class: "composer-row" }, els.attachButton, els.slashButton, els.prompt, els.mic, els.send));
+  const composerHelp = h("span", { id: "composerHelp", class: "sr-only", text: "Enter to send · Shift+Enter for a new line · / for commands" });
+  els.footCost = h("span", { class: "telemetry-cost" });
+  els.footTokens = h("span", { class: "telemetry-tokens" });
+  els.footRight = h("button", { class: "telemetry-btn", "aria-label": "Token usage and session cost", onclick: () => openPanel("settings", "session") }, els.footCost, els.footTokens);
+  els.maximizerChip = h("button", { class: "chip maximizer-chip", "aria-label": "Toggle Ideal Maximizer (3 Frontier Judges)", onclick: () => { if (!state.busy) post("setMentor", { on: true, maximizer: !state.meta.maximizer }); } });
+  els.routeBadge = h("button", { class: "chip route-chip", "aria-label": "Provider route", onclick: () => openPanel("settings", "model") });
+  const underBar = h("div", { class: "composer-meta" }, els.cwdChip, els.footRight, h("span", { class: "spacer" }), els.maximizerChip, els.modelChip, els.routeBadge, els.meter);
+  els.composerWrap = h("div", { id: "composerWrap", class: "composer-wrap" }, composer, composerHelp, underBar);
 
-  els.app = h("div", { class: "app" }, topbar, els.banner, els.main, dock, els.composerWrap);
+  els.inspector = h("aside", { id: "inspector", class: "inspector", "aria-label": "Environment and context inspector" });
+  const chatCol = h("div", { class: "chat-col" }, els.main, dock, els.composerWrap);
+  const split = h("div", { class: "workspace-split" }, chatCol, els.inspector);
+
+  els.app = h("div", { class: "app" }, topbar, els.banner, split);
   els.overlay = h("div", { class: "overlay hidden", onmousedown: (e) => { if (e.target === els.overlay) closePanel(); } });
   els.announcer = h("div", { class: "sr-only", role: "status", "aria-live": "polite", "aria-atomic": "true" });
   const skip = h("a", { class: "skip-link", href: "#prompt", text: "Skip to message", onclick: (e) => { e.preventDefault(); setView("chat"); els.prompt.focus(); } });
@@ -164,7 +198,18 @@
   }
 
   // Tool names as the agent's work reads to a person.
-  const TOOL_TITLES = { read: "Read", read_file: "Read", write: "Edit", edit: "Edit", write_file: "Write", exec: "Bash", bash: "Bash", search: "Search", grep: "Search", glob: "Find files", explore: "Explore", checkpoint: "Checkpoint", recall: "Recall", goal: "Goal", task: "Plan", todo_write: "Plan", bash_output: "Output", kill_shell: "Stop process" };
+  const TOOL_TITLES = {
+    read: "Read", read_file: "Read", write: "Edit", edit: "Edit", write_file: "Write",
+    exec: "Bash", bash: "Bash", search: "Search", grep: "Search", glob: "Find files",
+    explore: "Explore", checkpoint: "Checkpoint", recall: "Recall", goal: "Goal",
+    task: "Plan", todo_write: "Plan", bash_output: "Output", kill_shell: "Stop process",
+    new_page: "Open tab", navigate_page: "Navigate", select_page: "Switch tab", close_page: "Close tab", list_pages: "List tabs",
+    take_snapshot: "Inspect page", take_screenshot: "Screenshot", click: "Click", hover: "Hover", drag: "Drag",
+    fill: "Fill", fill_form: "Fill form", type_text: "Type", press_key: "Press key", wait_for: "Wait for",
+    evaluate_script: "Page script", list_console_messages: "Console logs", list_network_requests: "Network", handle_dialog: "Dialog",
+    council: "Frontier Council", mentor_consult: "Frontier Council", ideal_maximizer: "Frontier Council", direction_checkpoint: "Direction",
+    chatgpt_chat: "ChatGPT", claude_chat: "Claude", gemini_chat: "Gemini",
+  };
   const WRITE_TOOLS = new Set(["write", "edit", "write_file"]);
   function toolTitle(ev) {
     if (ev.name === "write") { const a = parseJSON(ev.args); return a.mode === "save" ? "Write" : "Edit"; }
@@ -173,6 +218,11 @@
   function summarize(ev) {
     const a = parseJSON(ev.args);
     if (ev.name === "explore") return a.question || "";
+    if (ev.name === "council") return a.prompt ? String(a.prompt).replace(/\s+/g, " ").slice(0, 72) : "3 Frontier brothers";
+    if (ev.name === "mentor_consult") return [a.provider || "chatgpt", a.phase || "direction"].filter(Boolean).join(" · ");
+    if (ev.name === "ideal_maximizer") return "3 Frontier judges · " + (a.phase || "verify");
+    if (ev.name === "direction_checkpoint") return a.intent || ((a.checkpoints || []).length ? a.checkpoints.length + " milestones" : "");
+    if (ev.name === "chatgpt_chat" || ev.name === "claude_chat" || ev.name === "gemini_chat") return a.prompt ? String(a.prompt).replace(/\s+/g, " ").slice(0, 70) : "";
     if (ev.name === "checkpoint") {
       const keep = Array.isArray(a.keep) ? a.keep.length : 0, notes = Array.isArray(a.notes) ? a.notes.length : 0;
       return "keep " + keep + (notes ? ", " + notes + " note" + (notes === 1 ? "" : "s") : "");
@@ -185,6 +235,14 @@
       const done = a.todos.filter((t) => t && t.status === "completed").length;
       return (now ? now.content + " · " : "") + done + "/" + a.todos.length + " done";
     }
+    if (a.url) return a.url;
+    if (ev.name === "click" || ev.name === "hover") return a.uid ? "element " + a.uid : "";
+    if (ev.name === "fill") return [a.uid ? "#" + a.uid : "", a.value ? JSON.stringify(String(a.value).slice(0, 40)) : ""].filter(Boolean).join(" = ");
+    if (ev.name === "fill_form" && Array.isArray(a.elements)) return a.elements.length + " fields";
+    if (ev.name === "type_text") return a.text ? JSON.stringify(String(a.text).slice(0, 40)) : "";
+    if (ev.name === "press_key") return a.key || "";
+    if (ev.name === "wait_for") return Array.isArray(a.text) ? a.text.join(", ") : (a.text || "");
+    if (ev.name === "take_screenshot") return a.filePath ? relPath(a.filePath) : "viewport";
     if (Array.isArray(a.files) && a.files.length) return a.files.length === 1 ? String((a.files[0] && a.files[0].path) || a.files[0]) : a.files.length + " files: " + a.files.map((f) => fileName((f && f.path) || f)).join(", ");
     if (a.command) return shortCommand(a.command);
     if (a.pattern && (ev.name === "grep" || ev.name === "search")) return a.pattern + (a.path ? "  in " + relPath(a.path) : "") + (a.glob ? "  " + a.glob : "");
@@ -317,7 +375,25 @@
 
   function messageNode(m) {
     if (m.role === "user") {
-      return h("article", { class: "turn user", "data-message-id": m.id || "", "aria-label": "You" }, h("div", { class: "user-box", text: m.content || "" }));
+      const content = m.content || "";
+      const atts = Array.isArray(m.attachments) ? m.attachments : [];
+      const attNodes = atts.length ? h("div", { class: "msg-attachments" }, atts.map((a) =>
+        a.kind === "image" && a.preview
+          ? h("button", { class: "msg-img-card", title: a.path || a.name, "aria-label": "Open attached image " + (a.name || ""), onclick: () => a.path && post("openAttachment", { path: a.path }) },
+              h("img", { src: a.preview, alt: a.name || "Attached image" }),
+              h("span", { class: "msg-img-name", text: a.name || fileName(a.path) }))
+          : h("button", { class: "msg-file-pill", title: a.path || a.name, "aria-label": "Open attached file " + (a.name || ""), onclick: () => a.path && post("openAttachment", { path: a.path }) },
+              icon("file"), h("span", { text: a.name || fileName(a.path) })))) : null;
+      const copy = h("button", { class: "ghost", text: "Copy", "aria-label": "Copy prompt" });
+      copy.onclick = async () => { await copyText(content); copy.textContent = "Copied"; setTimeout(() => (copy.textContent = "Copy"), 1200); };
+      const reuse = h("button", { class: "ghost", text: "Reuse", "aria-label": "Edit in composer", onclick: () => {
+        els.prompt.value = content;
+        if (atts.length) pendingAttachments = atts.map((x) => Object.assign({}, x));
+        onPromptInput(); els.prompt.focus();
+      } });
+      const boxKids = [attNodes, content ? h("div", { class: "user-text", text: content }) : null].filter(Boolean);
+      return h("article", { class: "turn user", "data-message-id": m.id || "", "aria-label": "You" },
+        h("div", { class: "user-wrap" }, h("div", { class: "user-box" }, boxKids), (content || atts.length) ? h("div", { class: "user-actions" }, copy, reuse) : null));
     }
     const art = h("article", { class: "turn assistant", "data-message-id": m.id || "", "aria-label": "Cortex" });
     const events = m.reasoning ? [{ id: "reasoning", kind: "thinking", text: m.reasoning }, ...(m.events || [])] : m.events || [];
@@ -331,7 +407,10 @@
     if (m.content && m.status !== "running") {
       const copy = h("button", { class: "ghost", text: "Copy", "aria-label": "Copy response" });
       copy.onclick = async () => { await copyText(m.content); copy.textContent = "Copied"; setTimeout(() => (copy.textContent = "Copy"), 1200); };
-      art.append(h("div", { class: "message-actions" }, copy));
+      const toolCount = events.filter((e) => e.kind === "tool").length;
+      const editCount = changes.length;
+      const metaBits = [toolCount ? toolCount + (toolCount === 1 ? " step" : " steps") : "", editCount ? editCount + (editCount === 1 ? " file edited" : " files edited") : ""].filter(Boolean).join(" · ");
+      art.append(h("div", { class: "message-actions" }, copy, metaBits ? h("span", { class: "turn-meta", text: metaBits }) : null));
     }
     return art;
   }
@@ -427,7 +506,11 @@
       body.append(actions);
     }
     d.append(body);
-    return live ? h("div", { class: "step-wrap" }, d, live) : d;
+    const shotCard = ev.screenshotPreview
+      ? h("button", { class: "browser-shot", title: "Open screenshot in editor", "aria-label": "Open browser screenshot", onclick: () => ev.screenshotPath && post("openAttachment", { path: ev.screenshotPath }) },
+          h("img", { src: ev.screenshotPreview, alt: "Browser viewport screenshot" }))
+      : null;
+    return (live || shotCard) ? h("div", { class: "step-wrap" }, d, live, shotCard) : d;
   }
 
   function changesCard(events) {
@@ -503,6 +586,53 @@
   // Dock: goal, plan, status line
   // ---------------------------------------------------------------------------
 
+  function renderDirection() {
+    const d = state.meta.direction;
+    if (!d || (!d.intent && !(d.checkpoints || []).length) || ui.view !== "chat") {
+      els.direction.classList.add("hidden");
+      els.direction.replaceChildren();
+      return;
+    }
+    const laneLabel = d.lane === "maximizer" ? "✦ 3-Judge Maximizer" : (d.reviewerTier || (d.lane === "fast" ? "Fast Lane" : "Frontier Gate"));
+    const head = h("div", { class: "dir-head" },
+      h("span", { class: "dir-glyph", "aria-hidden": "true", text: "✦" }),
+      h("span", { class: "dir-intent", text: d.intent || "Direction", title: d.intent || "" }),
+      h("span", { class: "dir-badges" },
+        h("span", { class: "dir-tier" + (d.lane === "maximizer" ? " max" : ""), text: laneLabel }),
+        typeof d.confidence === "number" ? h("span", { class: "dir-conf", text: d.confidence + "%", title: "Confidence: " + d.confidence + "%" }) : null));
+    const glyphFor = { done: "✓", active: "●", redirected: "↺", pending: "○" };
+    const steps = (d.checkpoints || []).length
+      ? h("div", { class: "dir-steps" }, d.checkpoints.map((c) =>
+          h("span", {
+            class: "dir-step " + (c.status || "pending"),
+            title: c.title + (c.note ? " — " + c.note : ""),
+            "aria-label": c.title + " (" + (c.status || "pending") + ")",
+          }, h("span", { class: "dir-step-mark", "aria-hidden": "true", text: glyphFor[c.status] || "○" }), h("span", { text: c.title }))))
+      : null;
+    let cmp = null;
+    if (d.comparison && Array.isArray(d.comparison.options) && d.comparison.options.length) {
+      cmp = h("div", { class: "dir-compare" },
+        h("div", { class: "dir-compare-q", text: d.comparison.question || "Tradeoff comparison" }),
+        h("div", { class: "dir-compare-opts" }, d.comparison.options.map((opt) =>
+          h("button", {
+            class: "dir-opt" + (opt.recommended ? " rec" : ""),
+            "aria-label": "Steer direction: " + opt.label,
+            title: "Steer toward " + opt.label,
+            onclick: () => {
+              const steerText = "Direction choice: " + opt.label + (opt.summary ? " — " + opt.summary : "");
+              if (!state.busy) post("ask", { prompt: steerText, images: [], files: [] });
+              else { els.prompt.value = steerText; onPromptInput(); els.prompt.focus(); }
+            }
+          },
+            h("span", { class: "dir-opt-top" },
+              h("strong", { text: opt.label }),
+              opt.recommended ? h("span", { class: "dir-rec-tag", text: "Recommended" }) : null),
+            opt.summary ? h("span", { class: "dir-opt-sub", text: opt.summary }) : null))));
+    }
+    els.direction.replaceChildren(head, steps, cmp);
+    els.direction.classList.remove("hidden");
+  }
+
   function renderGoal() {
     const g = state.meta.goal;
     if (!g || ui.view !== "chat") { els.goal.classList.add("hidden"); els.goal.replaceChildren(); return; }
@@ -533,7 +663,7 @@
   function statusVerb() {
     const s = String(state.meta.status || "");
     const tool = s.match(/^Running (\w+)/);
-    if (tool) return ({ read: "Reading", write: "Editing", exec: "Running", search: "Searching", explore: "Exploring", checkpoint: "Checkpointing", recall: "Recalling", goal: "Recording the goal", task: "Planning" })[tool[1]] || "Working";
+    if (tool) return ({ read: "Reading", write: "Editing", exec: "Running", search: "Searching", explore: "Exploring", checkpoint: "Checkpointing", recall: "Recalling", goal: "Recording the goal", task: "Planning", council: "Consulting 3-Judge Council", mentor_consult: "Consulting Frontier Council", ideal_maximizer: "Consulting 3-Judge Council", direction_checkpoint: "Updating direction", chatgpt_chat: "Chatting with ChatGPT", claude_chat: "Chatting with Claude", gemini_chat: "Chatting with Gemini" })[tool[1]] || "Working";
     if (/checkpoint/i.test(s)) return "Checkpointing";
     if (/compact|fold/i.test(s)) return "Compacting";
     if (/undo/i.test(s)) return "Undoing";
@@ -560,18 +690,56 @@
     ["/new", "Start a new conversation"], ["/undo", "Restore the last edit byte for byte"], ["/cd", "Change the working directory"],
     ["/pwd", "Show the working directory"], ["/model", "Choose the model"], ["/pruner", "Choose who decides checkpoints"],
     ["/explorer", "Choose the read-only explorer"], ["/session", "Session details"], ["/switch", "Past conversations"],
-    ["/trace", "Open the trace log"], ["/config", "Open the configuration"], ["/tui", "Open the Cortex terminal UI"], ["/agile", "Toggle agile mode: fast actions, short thinking"],
+    ["/trace", "Open the trace log"], ["/config", "Open the configuration"], ["/tui", "Open the Cortex terminal UI"],
+    ["/browser", "Connect existing Chrome Tab-Group extension"],
+    ["/mentor", "Toggle Frontier Mentor (or /mentor login)"], ["/maximizer", "Toggle 3-Judge Ideal Maximizer"], ["/agile", "Toggle agile mode: fast actions, short thinking"],
     ["/quit", "Stop the Cortex runtime"], ["/help", "Commands and shortcuts"],
   ];
 
-  function autoGrow() { els.prompt.style.height = "auto"; els.prompt.style.height = Math.min(200, Math.max(22, els.prompt.scrollHeight)) + "px"; }
-  function persist() { if (vscode.setState) vscode.setState({ view: ui.view, draft: els.prompt.value }); }
+  function autoGrow() { els.prompt.style.height = "auto"; els.prompt.style.height = Math.min(180, Math.max(20, els.prompt.scrollHeight)) + "px"; }
+  function persist() {
+    if (vscode.setState) {
+      const slim = pendingAttachments.map((a) => ({ path: a.path, name: a.name, kind: a.kind, isImageFile: a.isImageFile, size: a.size, preview: (a.preview || "").length <= 120000 ? a.preview : "" }));
+      vscode.setState({ view: ui.view, draft: els.prompt.value, inspector: ui.inspector, attachments: slim });
+    }
+  }
+
+  function hasBlockedImages() {
+    return !state.meta.vision && pendingAttachments.some((a) => a.kind === "image");
+  }
+
+  function addAttachments(items) {
+    for (const item of items || []) {
+      if (!item || !item.path) continue;
+      if (pendingAttachments.some((x) => x.path === item.path)) continue;
+      pendingAttachments.push(item);
+    }
+    renderComposer();
+    persist();
+  }
+
+  function stageBrowserFiles(fileList) {
+    for (const f of fileList || []) {
+      if (!f || f.size > 8 * 1024 * 1024) continue;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const res = String(reader.result || "");
+        const comma = res.indexOf(",");
+        if (comma < 0) return;
+        post("stageAttachment", { name: f.name || "pasted-image.png", mime: f.type || "", data: res.slice(comma + 1) });
+      };
+      reader.readAsDataURL(f);
+    }
+  }
 
   function send() {
     const text = els.prompt.value.trim();
-    if (!text || state.busy) return;
-    post("ask", { prompt: text });
+    if ((!text && !pendingAttachments.length) || state.busy || hasBlockedImages()) return;
+    const images = pendingAttachments.filter((a) => a.kind === "image").map((a) => a.path);
+    const files = pendingAttachments.filter((a) => a.kind !== "image").map((a) => a.path);
+    post("ask", { prompt: text, images, files });
     els.prompt.value = "";
+    pendingAttachments = [];
     onPromptInput();
     forceBottom = true;
   }
@@ -610,35 +778,137 @@
     if (ui.menu.length) {
       if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); ui.menuIndex = (ui.menuIndex + (e.key === "ArrowDown" ? 1 : ui.menu.length - 1)) % ui.menu.length; renderMenu(); return; }
       if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey && !e.isComposing)) { e.preventDefault(); pickCommand(ui.menuIndex); return; }
-      if (e.key === "Escape") { e.preventDefault(); els.prompt.value = ""; onPromptInput(); return; }
+      if (e.key === "Escape") { e.preventDefault(); if (els.prompt.value.trim() === "/") { els.prompt.value = ""; onPromptInput(); } else { ui.menu = []; els.menu.classList.add("hidden"); els.prompt.removeAttribute("aria-activedescendant"); } return; }
     }
     if (e.key === "Escape" && state.busy) { e.preventDefault(); post("cancel"); return; }
     if (e.key === "Enter" && !e.shiftKey && !e.altKey && !e.isComposing) { e.preventDefault(); send(); }
   });
 
+  function shortModel(v) {
+    if (!v) return "";
+    const parts = String(v).split("/");
+    return parts.length > 1 ? parts.slice(1).join("/") : String(v);
+  }
+
+  els.prompt.addEventListener("paste", (e) => {
+    const dt = e.clipboardData;
+    if (!dt || !dt.items) return;
+    const files = [];
+    for (const item of dt.items) {
+      if (item.kind === "file") {
+        const f = item.getAsFile();
+        if (f) files.push(f);
+      }
+    }
+    if (files.length) {
+      e.preventDefault();
+      stageBrowserFiles(files);
+    }
+  });
+  chatCol.addEventListener("dragover", (e) => {
+    if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files")) {
+      e.preventDefault();
+      chatCol.classList.add("drag-over");
+    }
+  });
+  chatCol.addEventListener("dragleave", (e) => {
+    if (e.target === chatCol || !chatCol.contains(e.relatedTarget)) chatCol.classList.remove("drag-over");
+  });
+  chatCol.addEventListener("drop", (e) => {
+    chatCol.classList.remove("drag-over");
+    if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
+      e.preventDefault();
+      stageBrowserFiles(e.dataTransfer.files);
+    }
+  });
+
+  function renderAttachments() {
+    const vision = Boolean(state.meta.vision);
+    els.attachButton.title = vision
+      ? "Attach images or files (or paste screenshot / drop files)"
+      : "Attach files (current model is text-only — switch to a Vision model for image input)";
+    els.attachButton.setAttribute("aria-label", vision ? "Attach files or images" : "Attach files");
+    if (!pendingAttachments.length) {
+      els.attachTray.classList.add("hidden");
+      els.attachTray.replaceChildren();
+      els.attachWarn.classList.add("hidden");
+      els.attachWarn.replaceChildren();
+      return;
+    }
+    els.attachTray.classList.remove("hidden");
+    els.attachTray.replaceChildren(...pendingAttachments.map((a, idx) => {
+      const unsupported = a.kind === "image" && !vision;
+      return h("div", { class: "attach-chip" + (unsupported ? " unsupported" : "") },
+        a.kind === "image" && a.preview
+          ? h("img", { class: "attach-thumb", src: a.preview, alt: a.name || "Image" })
+          : icon("file"),
+        h("span", { class: "attach-name", text: a.name || fileName(a.path), title: a.path }),
+        h("button", { class: "attach-remove", text: "×", "aria-label": "Remove " + (a.name || "attachment"), onclick: () => {
+          pendingAttachments.splice(idx, 1);
+          renderComposer();
+          persist();
+        } }));
+    }));
+    if (hasBlockedImages()) {
+      els.attachWarn.classList.remove("hidden");
+      els.attachWarn.replaceChildren(
+        h("span", { text: (shortModel(state.meta.model) || "Selected model") + " does not support image input." }),
+        h("span", { class: "attach-warn-actions" },
+          h("button", { class: "ins-link", text: "Pick Vision model", onclick: () => { models.filter = "vision"; models.asked = ""; openPanel("settings", "model"); } }),
+          h("button", { class: "ins-link", text: "Send as file path", onclick: () => {
+            pendingAttachments = pendingAttachments.map((a) => (a.kind === "image" ? Object.assign({}, a, { kind: "file" }) : a));
+            renderComposer();
+            persist();
+          } })));
+    } else {
+      els.attachWarn.classList.add("hidden");
+      els.attachWarn.replaceChildren();
+    }
+  }
+
   function renderComposer() {
     const m = state.meta;
     const busy = state.busy;
+    renderAttachments();
     els.send.classList.toggle("stop", busy);
     els.send.replaceChildren(icon(busy ? "stop" : "send"));
     els.send.setAttribute("aria-label", busy ? "Stop current turn" : "Send message");
-    els.send.title = busy ? "Stop (Esc)" : "Send (Enter)";
-    els.send.disabled = !busy && (!els.prompt.value.trim() || Boolean(m.undoing));
-    els.prompt.placeholder = busy ? "Cortex is working — Esc to stop" : "Ask Cortex to build, fix or explain…";
+    els.send.title = busy ? "Stop (Esc)" : hasBlockedImages() ? "Current model does not support images" : "Send (Enter)";
+    const hasInput = Boolean(els.prompt.value.trim()) || pendingAttachments.length > 0;
+    els.send.disabled = !busy && (!hasInput || Boolean(m.undoing) || hasBlockedImages());
+    els.prompt.placeholder = busy ? "Cortex is working — Esc to stop" : "Type / for commands";
     els.prompt.setAttribute("aria-busy", String(busy));
-    els.cwdChip.lastChild.textContent = shortPath(m.cwd) || "Workspace";
-    els.cwdChip.title = m.cwd || "";
-    els.modelChip.lastChild.textContent = m.model || "Model";
-    els.modelChip.title = (m.model || "No model") + (m.route ? " via " + m.route : "");
+    els.cwdChip.lastChild.textContent = fileName(m.cwd) || shortPath(m.cwd) || "Workspace";
+    els.cwdChip.title = m.cwd ? "Working directory: " + m.cwd : "Choose working directory";
+    els.modelChip.lastChild.textContent = shortModel(m.model) || "Model";
+    els.modelChip.title = (m.model || "Choose model") + (m.route ? " via " + m.route : "");
+    els.maximizerChip.textContent = !m.mentor ? "✦ Council Off" : (m.maximizer ? "✦ Strict 3×" : "✦ Council 3×");
+    els.maximizerChip.classList.toggle("active", Boolean(m.mentor));
+    els.maximizerChip.disabled = state.busy || m.mentorAvailable === false;
+    els.maximizerChip.title = m.maximizer
+      ? "Strict Council ON: checks with all 3 Frontier brothers on every edit (click for adaptive 3-Judge Council)"
+      : m.mentor
+        ? "3-Judge Council ON (ChatGPT + Claude + Gemini in parallel) — click to toggle Strict Always-Check"
+        : "Frontier Council OFF — click to enable";
+    els.routeBadge.textContent = m.route || m.provider || "Auto";
+    els.routeBadge.title = m.route ? "Route: " + m.route : "Provider: " + (m.provider || "default");
     const used = (m.usage && m.usage.lastPrompt) || 0, limit = m.checkpointTokens || 0;
     const ratio = limit ? Math.min(1, used / limit) : 0;
     els.meterFill.setAttribute("stroke-dashoffset", String(2 * Math.PI * 6 * (1 - ratio)));
-    els.meter.classList.toggle("high", ratio >= 0.8);
-    els.meterLabel.textContent = used ? kTokens(used) : "";
-    els.meter.title = limit ? "Context ~" + kTokens(used) + " of the " + kTokens(limit) + " checkpoint size" : "Context size";
+    els.meter.classList.toggle("high", ratio >= 0.6);
+    els.meterLabel.textContent = used ? kTokens(used) : (limit ? "0%" : "");
+    els.meter.title = limit ? "Context ~" + kTokens(used) + " / " + kTokens(limit) + " (" + Math.round(ratio * 100) + "%)" : "Context usage";
     els.meter.setAttribute("aria-label", "Context usage " + (limit ? Math.round(ratio * 100) + "% of checkpoint size" : ""));
     const u = m.usage || {};
-    els.footRight.textContent = [u.prompt ? kTokens(u.prompt) + " in" : "", u.completion ? kTokens(u.completion) + " out" : "", u.cost ? money(u.cost) : ""].filter(Boolean).join(" · ");
+    const hit = u.prompt && u.cached ? Math.round((u.cached / u.prompt) * 100) : 0;
+    els.footCost.textContent = money(u.cost || 0);
+    const tokenBits = [
+      u.prompt ? kTokens(u.prompt) + " in" : "0 in",
+      u.completion ? kTokens(u.completion) + " out" : "0 out",
+      hit ? hit + "% cache" : "",
+    ].filter(Boolean);
+    els.footTokens.textContent = " · " + tokenBits.join(" · ");
+    els.footRight.title = "Cost: " + money(u.cost || 0) + " · Input: " + (u.prompt || 0) + " · Output: " + (u.completion || 0) + (u.cached ? " · Cached: " + u.cached + " (" + hit + "%)" : "");
   }
 
   // ---------------------------------------------------------------------------
@@ -818,7 +1088,7 @@
         openrouter ? h("button", { class: "icon-button star" + (fav ? " on" : ""), text: fav ? "★" : "☆", "aria-label": (fav ? "Remove from favorites: " : "Add to favorites: ") + x.id,
           onclick: () => { post("toggleFavorite", { model: x.id, on: !fav }); models.asked = ""; post("modelsSearch", { provider, query: models.query, filter: models.filter }); } }) : null,
         h("button", { class: "model-pick", title: x.id, "aria-label": "Use " + provider + "/" + x.id, onclick: () => post("selectModel", { provider, model: x.id }) },
-          h("span", { class: "model-name", text: x.name || x.id }),
+          h("span", { class: "model-name" }, x.name || x.id, x.vision ? h("span", { class: "cap-badge", text: "Vision" }) : null),
           h("span", { class: "model-meta", text: x.id + (x.variable ? " · variable pricing: bills the model it routes to" : x.prompt !== undefined ? " · in " + perM(x.prompt) + " · out " + perM(x.completion) + "/M" : "") })));
     }));
   }
@@ -840,12 +1110,12 @@
     };
     const search = h("input", { type: "search", class: "search model-search", placeholder: "Search OpenRouter models", "aria-label": "Search OpenRouter models", value: models.query,
       oninput: (e) => { models.query = e.target.value; clearTimeout(models.timer); models.timer = setTimeout(() => { models.asked = ""; askModels(); }, 250); } });
-    const filters = h("div", { class: "segments", role: "group", "aria-label": "Model filter" }, [["all", "All"], ["free", "Free"]].map(([k, label]) =>
+    const filters = h("div", { class: "segments", role: "group", "aria-label": "Model filter" }, [["all", "All"], ["free", "Free"], ["vision", "Vision"]].map(([k, label]) =>
       h("button", { text: label, "aria-pressed": String(models.filter === k), onclick: () => { models.filter = k; models.asked = ""; askModels(); renderPanel(); } })));
     return h("div", null,
       h("label", { class: "field" }, h("span", { class: "field-label", text: "Provider" }), providerSelect,
         h("span", { class: "field-help", text: "The configured inference provider. OpenRouter routes are selected separately below." })),
-      h("div", { class: "current" }, m.model ? ["Using ", h("strong", { text: m.provider + "/" + m.model }), m.route ? " via " + m.route : ""] : "No model selected"),
+      h("div", { class: "current" }, m.model ? ["Using ", h("strong", { text: m.provider + "/" + m.model }), m.route ? " via " + m.route : "", h("span", { class: "cap-badge" + (m.vision ? "" : " muted"), text: m.vision ? "Vision" : "Text-only" })] : "No model selected"),
       openrouter && (d.favorites || []).length ? [h("div", { class: "section-title", text: "Favorites" }), modelList(d.favorites, provider)] : null,
       h("div", { class: "section-title", text: "All models" }),
       openrouter ? h("div", { class: "inline" }, search, filters) : null,
@@ -980,10 +1250,11 @@
   }
   function workspaceTab() {
     const m = state.meta;
-    const input = h("input", { value: m.cwd || "", "aria-label": "Working directory path" });
+    const apply = () => { if (!state.busy) post("changeCwd", { path: input.value }); };
+    const input = h("input", { value: m.cwd || "", "aria-label": "Working directory path", onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); apply(); } } });
     return h("div", null,
       h("label", { class: "field" }, h("span", { class: "field-label", text: "Working directory" }),
-        h("div", { class: "inline" }, input, h("button", { class: "btn primary", text: "Apply", disabled: state.busy, onclick: () => post("changeCwd", { path: input.value }) }))),
+        h("div", { class: "inline" }, input, h("button", { class: "btn primary", text: "Apply", disabled: state.busy, onclick: apply }))),
       h("div", { class: "section-title", text: "Runtime" }),
       h("div", { class: "actions" },
         h("button", { class: "btn", text: "Open configuration", onclick: () => post("openConfig") }),
@@ -1013,7 +1284,7 @@
     const note = h("div", { class: "activity-note" });
     const list = h("ol", { class: "event-list", "aria-label": "Runtime activity, oldest first" });
     list.addEventListener("toggle", (e) => { const k = e.target && e.target.dataset && e.target.dataset.key; if (k) disclosure.set(k, e.target.open); }, true);
-    els.activity.append(h("div", { class: "activity-tools" }, search, h("button", { class: "btn", text: "Open log", onclick: () => post("openEventLog") })), filters, note, list);
+    els.activity.append(h("div", { class: "activity-tools" }, h("button", { class: "btn", text: "← Chat", onclick: () => setView("chat") }), search, h("button", { class: "btn", text: "Open log", onclick: () => post("openEventLog") })), filters, note, list);
     return { search, filters, note, list };
   })();
   let activityFrame = 0;
@@ -1075,6 +1346,7 @@
   function renderContext() {
     const d = ctx.data;
     const head = h("div", { class: "activity-tools" },
+      h("button", { class: "btn", text: "← Chat", onclick: () => setView("chat") }),
       h("strong", { class: "ctx-title", text: d ? "Next request ~" + kTokens(d.tokens) + " tokens" : "Next request" }),
       h("span", { class: "spacer" }),
       h("button", { class: "btn", text: ctx.loading ? "Loading…" : "Refresh", disabled: ctx.loading || state.busy, onclick: loadContext }));
@@ -1179,11 +1451,186 @@
     if (state.busy) { post("newChat"); return; }
     ui.view = "chat";
     els.prompt.value = "";
+    pendingAttachments = [];
     forceBottom = true;
     post("newChat");
     onPromptInput();
     render();
     els.prompt.focus();
+  }
+
+  function renderInspector() {
+    const m = state.meta, u = m.usage || {}, d = ctx.data;
+    els.inspector.classList.toggle("force-open", ui.inspector === "open");
+    els.inspector.classList.toggle("force-closed", ui.inspector === "closed");
+    const wide = window.innerWidth >= 560;
+    els.inspectorButton.setAttribute("aria-pressed", String(ui.inspector === "open" || (ui.inspector === "auto" && wide)));
+
+    const proj = fileName(m.cwd) || "Workspace";
+    const envRows = h("div", { class: "ins-section" },
+      h("div", { class: "ins-head" }, h("span", { text: "Environment" }),
+        h("button", { class: "ins-link", text: "Config", "aria-label": "Inspector: open config", onclick: () => post("openConfig") })),
+      h("div", { class: "ins-env-row" }, icon("desktop"),
+        h("span", { class: "ins-env-text", text: m.error ? "Disconnected" : state.busy ? (m.status || "Running") : "Local runtime · Ready" })),
+      h("button", { class: "ins-env-btn", "aria-label": "Inspector: change workspace", title: m.cwd || "", onclick: () => openPanel("settings", "workspace") },
+        icon("folder"), h("span", { class: "ins-env-strong", text: proj }), m.cwd ? h("span", { class: "ins-env-dim", text: " · " + shortPath(m.cwd) }) : null),
+      h("button", { class: "ins-env-btn", "aria-label": "Inspector: choose model", onclick: () => openPanel("settings", "model") },
+        icon("cpu"), h("span", { class: "ins-env-strong", text: shortModel(m.model) || "No model" }),
+        h("span", { class: "ins-env-dim", text: " · " + (m.vision ? "vision" : "text") + " · " + (m.route ? m.route : m.provider || "default") })),
+      (m.explorer || m.pruner) ? h("button", { class: "ins-env-btn", "aria-label": "Inspector: role models", onclick: () => openPanel("settings", "context") },
+        icon("layers"), h("span", { class: "ins-env-dim", text: [m.explorer ? "exp: " + shortModel(m.explorer) : "", m.pruner ? "chk: " + shortModel(m.pruner) : ""].filter(Boolean).join(" · ") })) : null,
+      h("div", { class: "ins-env-row ins-switch-row" },
+        icon("globe"),
+        h("span", { class: "ins-env-text", text: "Chrome · Tab Groups" }),
+        h("button", {
+          class: "ins-switch" + (m.browser ? " on" : ""),
+          role: "switch",
+          "aria-checked": String(Boolean(m.browser)),
+          "aria-label": "Inspector: toggle isolated Chrome browser",
+          disabled: state.busy || m.browserAvailable === false,
+          title: m.browserAvailable === false ? "Chrome not found" : "Uses your existing Chrome and creates isolated Tab Groups — zero test browser, zero debugging, zero personal tab access",
+          onclick: () => post("setBrowser", { on: !m.browser }),
+        }, h("span", { class: "ins-knob" }))),
+      h("div", { class: "ins-env-row ins-switch-row" },
+        icon("bolt"),
+        h("span", { class: "ins-env-text", text: "Agile mode" }),
+        h("button", {
+          class: "ins-switch" + (m.agile ? " on" : ""),
+          role: "switch",
+          "aria-checked": String(Boolean(m.agile)),
+          "aria-label": "Inspector: toggle agile mode",
+          disabled: state.busy,
+          title: "Fast actions, short structured thinking (GOAL / KNOW / NEXT / CHECK), low reasoning effort. Same as /agile.",
+          onclick: () => post("toggleAgile"),
+        }, h("span", { class: "ins-knob" }))),
+      m.chromeExtensionConnected
+        ? h("div", { class: "ins-env-row" },
+            h("span", { class: "state-dot", "aria-hidden": "true" }),
+            h("span", { class: "ins-env-dim", text: "Extension connected · Tab Groups" }))
+        : h("button", {
+            class: "ins-env-btn",
+            "aria-label": "Inspector: connect Chrome extension",
+            title: "Copy extension folder path to load unpacked once in your existing Chrome (no debugging required)",
+            onclick: () => post("setupChromeExtension"),
+          }, icon("plus"), h("span", { class: "ins-env-strong", text: "Connect Chrome Ext" }), h("span", { class: "ins-env-dim", text: " · 1-time" })));
+
+    const mentorSection = h("div", { class: "ins-section" },
+      h("div", { class: "ins-head" },
+        h("span", { text: "Frontier Council" }),
+        h("button", {
+          class: "ins-link",
+          text: m.chromeExtensionConnected ? "Council tabs" : "Connect Ext",
+          "aria-label": "Inspector: open Mentor Chrome login",
+          disabled: m.mentorAvailable === false,
+          title: "Open ChatGPT, Claude & Gemini Web inside the 'Cortex · Council' Tab Group in your existing Chrome",
+          onclick: () => post("openMentorLogin"),
+        })),
+      h("div", { class: "ins-env-row ins-switch-row" },
+        icon("spark"),
+        h("span", { class: "ins-env-text", text: "3-Judge Council" }),
+        h("button", {
+          class: "ins-switch" + (m.mentor ? " on" : ""),
+          role: "switch",
+          "aria-checked": String(Boolean(m.mentor)),
+          "aria-label": "Inspector: toggle Frontier Council",
+          disabled: state.busy || m.mentorAvailable === false,
+          title: "Consults ChatGPT + Claude + Gemini in parallel (~8s, $0) whenever optionality or complexity is non-trivial",
+          onclick: () => post("setMentor", { on: !m.mentor }),
+        }, h("span", { class: "ins-knob" }))),
+      h("div", { class: "ins-env-row ins-switch-row" },
+        icon("layers"),
+        h("span", { class: "ins-env-text", text: "Strict Always-Check" }),
+        h("button", {
+          class: "ins-switch" + (m.maximizer ? " on max" : ""),
+          role: "switch",
+          "aria-checked": String(Boolean(m.maximizer)),
+          "aria-label": "Inspector: toggle Strict Council",
+          disabled: state.busy || m.mentorAvailable === false,
+          title: "Require post-edit 3-judge sanity check on every file-changing turn",
+          onclick: () => post("setMentor", { on: true, maximizer: !m.maximizer }),
+        }, h("span", { class: "ins-knob" }))));
+
+    // Context breakdown (live from ctx.data if loaded, otherwise from meta.usage)
+    const ceiling = (d && d.limit) || (typeof m.contextLimit === "number" && m.contextLimit > 0 ? m.contextLimit : 0) || (d && d.trigger) || m.checkpointTokens || 200000;
+    const trigger = (d && d.trigger) || m.checkpointTokens || 0;
+    const used = d ? (d.tokens || 0) : (u.lastPrompt || 0);
+    const pctUsed = ceiling ? Math.min(100, Math.round((used / ceiling) * 100)) : 0;
+    const pctStr = (n) => (ceiling > 0 ? ((n / ceiling) * 100).toFixed(1) + "%" : "—");
+
+    let items = [];
+    if (d && Array.isArray(d.blocks)) {
+      const sums = {};
+      for (const b of d.blocks) sums[b.state] = (sums[b.state] || 0) + (b.tokens || 0);
+      items = [
+        ["ins-c-blue", "System tools", d.tools || 0],
+        ["ins-c-orange", "Messages (full)", sums.full || 0],
+        ["ins-c-amber", "System prompt", sums.system || 0],
+        ["ins-c-teal", "Runtime state", sums.state || 0],
+        ["ins-c-purple", "Summary / folded", (sums.history || 0) + (sums.folded || 0)],
+        ["ins-c-muted", "Trimmed results", sums.trimmed || 0],
+      ].filter(([, , v]) => v > 0);
+    } else {
+      const uncached = Math.max(0, used - Math.min(used, u.cached || 0));
+      const cachedIn = Math.min(used, u.cached || 0);
+      items = [
+        ["ins-c-blue", "Active context", uncached],
+        ["ins-c-teal", "Cached context", cachedIn],
+        ["ins-c-orange", "Last output", u.lastCompletion || 0],
+        ["ins-c-purple", "Explorer", u.explorer || 0],
+      ].filter(([, , v]) => v > 0);
+      if (!items.length) items.push(["ins-c-blue", "Active context", 0]);
+    }
+
+    const free = Math.max(0, ceiling - used);
+    const buffer = trigger && trigger < ceiling ? Math.max(0, ceiling - trigger) : 0;
+
+    const barSegs = items.filter(([, , v]) => v > 0).map(([cls, label, v]) =>
+      h("span", { class: "ins-seg " + cls, style: "width:" + Math.min(100, Math.max(1.2, (v / Math.max(1, ceiling)) * 100)) + "%", title: label + ": " + kTokens(v) }));
+
+    const row = (cls, label, tokens, pct) => h("div", { class: "ins-kv" },
+      h("span", { class: "ins-swatch " + cls, "aria-hidden": "true" }),
+      h("span", { class: "ins-k", text: label }),
+      h("span", { class: "ins-v", text: kTokens(tokens) }),
+      h("span", { class: "ins-p", text: pct }));
+
+    const ctxSection = h("div", { class: "ins-section" },
+      h("div", { class: "ins-head" },
+        h("span", { text: "Context" }),
+        h("button", { class: "ins-link", text: ctx.loading ? "…" : (d ? "Blocks ▸" : "Sync"), "aria-label": "Inspector: sync context blocks",
+          disabled: ctx.loading || state.busy, onclick: () => (d ? setView(ui.view === "context" ? "chat" : "context") : loadContext()) })),
+      h("div", { class: "ins-ctx-top" },
+        h("strong", { text: pctUsed + "% used" }),
+        h("span", { class: "ins-ctx-cap", text: kTokens(used) + " / " + kTokens(ceiling) })),
+      h("div", { class: "ins-bar", "aria-hidden": "true" }, barSegs),
+      h("div", { class: "ins-list" }, items.map(([cls, label, v]) => row(cls, label, v, pctStr(v)))),
+      h("div", { class: "ins-sep" }),
+      h("div", { class: "ins-list" },
+        trigger ? row("ins-c-dim", "Checkpoint at", trigger, pctStr(trigger)) : null,
+        buffer ? row("ins-c-dim", "Autocompact buffer", buffer, pctStr(buffer)) : null,
+        row("ins-c-free", "Free space", free, pctStr(free))),
+      d && (d.outside || []).length ? h("button", { class: "ins-more", "aria-label": "Inspector: view out of context blocks", onclick: () => setView("context") },
+        "▸ Out of context", h("span", { text: String(d.outside.length) })) : null);
+
+    // Session & Cost breakdown
+    const hit = u.prompt && u.cached ? Math.round((u.cached / u.prompt) * 100) : 0;
+    const edits = m.edits || [];
+    const metaRow = (k, v, strong) => h("div", { class: "ins-stat-row" },
+      h("span", { class: "ins-k", text: k }),
+      h("span", { class: strong ? "ins-v ins-v-strong" : "ins-v", text: v }));
+
+    const costSection = h("div", { class: "ins-section" },
+      h("div", { class: "ins-head" },
+        h("span", { text: "Cost & Session" }),
+        edits.length ? h("button", { class: "ins-link", text: "Undo (" + edits.length + ")", disabled: state.busy || Boolean(m.undoing), "aria-label": "Inspector: undo last edit", onclick: () => post("undo") })
+          : h("button", { class: "ins-link", text: "Details", "aria-label": "Inspector: session details", onclick: () => openPanel("settings", "session") })),
+      h("div", { class: "ins-list" },
+        metaRow("Session cost", money(u.cost || 0), true),
+        metaRow("Tokens in / out", kTokens(u.prompt || 0) + " / " + kTokens(u.completion || 0)),
+        metaRow("Cache hit rate", hit + "%"),
+        metaRow("Turns / Requests", (m.turn || 0) + " / " + (u.requests || 0)),
+        metaRow("Checkpoints", String(m.checkpoints || 0))));
+
+    els.inspector.replaceChildren(envRows, mentorSection, ctxSection, costSection);
   }
 
   function render() {
@@ -1195,6 +1642,9 @@
     els.stateDot.className = "state-dot" + (m.error ? " error" : busy ? " busy" : "");
     // New chat stays clickable while a turn runs: it opens in the idle chat.
     els.newButton.disabled = false;
+    els.browserButton.disabled = state.busy || m.browserAvailable === false;
+    els.browserButton.setAttribute("aria-pressed", String(Boolean(m.browser)));
+    els.browserButton.title = m.browser ? "Isolated Chrome browser: ON (click to turn off)" : "Isolated Chrome browser: OFF (click to turn on)";
     els.activityButton.setAttribute("aria-pressed", String(ui.view === "activity"));
     els.contextButton.setAttribute("aria-pressed", String(ui.view === "context"));
     els.activityButton.setAttribute("aria-label", "Activity" + ((state.events || []).length ? " · " + state.events.length + " events" : ""));
@@ -1206,7 +1656,7 @@
     els.activity.classList.toggle("hidden", ui.view !== "activity");
     els.context.classList.toggle("hidden", ui.view !== "context");
     els.composerWrap.classList.toggle("hidden", !chat);
-    renderGoal(); renderPlan(); renderStatusLine(); renderComposer(); renderMenu();
+    renderDirection(); renderGoal(); renderPlan(); renderStatusLine(); renderComposer(); renderMenu(); renderInspector();
     if (chat) renderThread(); else if (ui.view === "activity") renderActivity(); else renderContext();
     if (ui.panel) renderPanel();
     announce(m.error ? "Unavailable" : m.undoing ? "Undoing edit" : state.busy ? (m.status || "Working") : (m.status || "Ready"));
@@ -1252,7 +1702,7 @@
         const wasBusy = state.busy;
         state.meta = msg.meta || state.meta;
         state.busy = Boolean(msg.busy);
-        if (wasBusy && !state.busy && ui.view === "context") loadContext();
+        if (wasBusy && !state.busy && (ui.view === "context" || ctx.data)) loadContext();
         render();
         break;
       }
@@ -1260,6 +1710,7 @@
         ctx.loading = false;
         ctx.busy = Boolean(msg.busy);
         if (msg.data) ctx.data = msg.data;
+        renderInspector();
         if (ui.view === "context") renderContext();
         break;
       case "events":
@@ -1281,6 +1732,10 @@
         break;
       case "showChats":
         openPanel("history");
+        break;
+      case "attachmentsAdded":
+        addAttachments(msg.items);
+        els.prompt.focus();
         break;
       case "dictationState": setMic(Boolean(msg.recording), msg.disabled, msg.host); break;
       case "dictationPartial": dictWrite(msg.text, false); break;

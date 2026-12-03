@@ -354,14 +354,16 @@ func TestToolTestsSpec(t *testing.T) {
 	})
 
 	t.Run("memory_search", func(t *testing.T) {
+		stop := make(chan struct{})
 		dead := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			select {
+			case <-stop:
 			case <-time.After(30 * time.Second):
 			case <-r.Context().Done():
 			}
 		}))
 		defer func() {
-			dead.CloseClientConnections()
+			close(stop)
 			dead.Close()
 		}()
 		// Add record with nil embedder first so Add does not block on dead embedder, then reopen with dead embedder.
