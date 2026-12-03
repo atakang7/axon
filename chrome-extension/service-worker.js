@@ -204,8 +204,16 @@ chrome.debugger?.onDetach?.addListener((src) => cdpAttached.delete(src.tabId));
 // Trusted (CDP) prompt submit: focus composer, replace text via Input.insertText, real mouse click on send.
 // Gemini rejects/errs on synthetic input, so it uses this as its primary path.
 async function typeKeys(tabId, text) {
+  text = text.replace(/\r\n?/g, "\n");
+  // Long prompts: real keystrokes only at the start and end (what the site
+  // checks for), the bulk in one trusted insert, so a big file lands in ~1s.
+  if (text.length > 600) {
+    await typeKeys(tabId, text.slice(0, 80));
+    await cdp(tabId, "Input.insertText", { text: text.slice(80, -40) });
+    return typeKeys(tabId, text.slice(-40));
+  }
   const pending = [];
-  for (const ch of text.replace(/\r\n?/g, "\n")) {
+  for (const ch of text) {
     const ev = ch === "\n"
       ? { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13, modifiers: 8, text: "\r", unmodifiedText: "\r" }
       : { key: ch, text: ch, unmodifiedText: ch };
