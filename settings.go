@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/url"
 	"sort"
+	"strconv"
 	"time"
 )
 
@@ -58,6 +59,35 @@ type Settings struct {
 
 	// Goals tunes how the conversation's contract is enforced. See GOALS.md.
 	Goals GoalSettings `yaml:"goals"`
+
+	// Review makes the council reviewer a precondition. See review_gate.go.
+	Review ReviewSettings `yaml:"review"`
+
+	// Memory is the long-term memory track. See memory_track.go.
+	Memory MemorySettings `yaml:"memory"`
+}
+
+// MemorySettings places or turns off the memory track.
+type MemorySettings struct {
+	Disable bool   `yaml:"disable"`
+	Path    string `yaml:"path"` // default %LOCALAPPDATA%/axon/memory.jsonl
+}
+
+// ReviewSettings controls whether work may go on without a reviewer.
+type ReviewSettings struct {
+	// Required stops a turn when no reviewer can be reached: no council
+	// tool, a failed Probe at turn start, or a council call nobody answered.
+	// Work without a reviewer is work nobody judged.
+	Required bool `yaml:"required"`
+	// Contract names the file (e.g. CONTRACT.md) that declares the goal,
+	// quality bar, tech stack, screens and acceptance checks. When set, no
+	// other file may be written until the brother has agreed to the current
+	// contract, and judges check the end result against it. Decided up
+	// front, the expectation can be met; decided on the fly, it drifts.
+	Contract string `yaml:"contract"`
+	// Probe names a cheap tool called with {} at turn start to prove the
+	// reviewer is reachable (for the mentor bridge: council_status).
+	Probe string `yaml:"probe"`
 }
 
 // GoalSettings controls the goal contract. Status and the goal block are
@@ -102,6 +132,10 @@ type ModelOptions struct {
 	// an OpenRouter routing hint and is ignored by endpoints that do not
 	// understand it — set it only where it means something.
 	Route string `yaml:"route"`
+
+	// Vision declares whether the model accepts images. Leave it unset on
+	// OpenRouter, whose catalog says; set it for other endpoints.
+	Vision *bool `yaml:"vision"`
 }
 
 // ModelNames returns this endpoint's models in a stable order, so a picker
@@ -135,6 +169,17 @@ type SessionConfig struct {
 type ModelConfig struct {
 	// MaxTokens caps one reply.
 	MaxTokens int `yaml:"max_tokens"`
+
+	// ContextLimit is the estimated input-token ceiling for one request, tool
+	// schemas and the system prompt included. Unset takes
+	// DefaultContextLimit. Zero means no ceiling at all — the request goes
+	// whatever its size — for a model whose window is large and whose price
+	// does not care.
+	//
+	// It is a pointer, alone in this file, because zero is not "unset" here:
+	// it is how a user asks for no ceiling. Every other value below treats
+	// zero as unset and is filled by WithDefaults.
+	ContextLimit *int `yaml:"context_limit"`
 
 	// RequestTimeout bounds a whole streamed response. It is generous
 	// because a long agent turn legitimately takes minutes.
@@ -309,18 +354,103 @@ func (s PrunerSettings) ContextWindow() int {
 	return -1
 }
 
-// Trigger is the context size, in estimated tokens, that forces a checkpoint.
-func (s PrunerSettings) Trigger() int {
+// DefaultContextLimit is the request budget a config that sets nothing gets:
+// the historical hard limit, so an existing setup behaves as it always did.
+const DefaultContextLimit = 1000000
+
+// Limit resolves ContextLimit into the number the runtime uses. Unset is
+// DefaultContextLimit and zero is unlimited, which is why the field is a
+// pointer and this is the only place that decides.
+func (m ModelConfig) Limit() ModelLimit {
+	if m.ContextLimit == nil {
+		return ModelLimit{Tokens: DefaultContextLimit}
+	}
+	return ResolveContextLimit(*m.ContextLimit)
+}
+
+// ModelLimit is a resolved request budget: a ceiling in estimated tokens, or
+// no ceiling at all. Its zero value is DefaultContextLimit, so a value nobody
+// set behaves exactly as axon always has.
+type ModelLimit struct {
+	// Tokens is the ceiling. Zero (with Unlimited false) means
+	// DefaultContextLimit.
+	Tokens int
+
+	// Unlimited sends every request whole, however large.
+	Unlimited bool
+}
+
+// Resolved is the ceiling in tokens, or 0 when there is none.
+func (l ModelLimit) Resolved() int {
+	if l.Unlimited {
+		return 0
+	}
+	if l.Tokens <= 0 {
+		return DefaultContextLimit
+	}
+	return l.Tokens
+}
+
+// Allows reports whether a request of n estimated tokens may be sent.
+func (l ModelLimit) Allows(n int) bool {
+	return l.Unlimited || n <= l.Resolved()
+}
+
+// String is how the limit reads in an event or an error.
+func (l ModelLimit) String() string {
+	if l.Unlimited {
+		return "unlimited"
+	}
+	return strconv.Itoa(l.Resolved())
+}
+
+// ResolveContextLimit turns a configured number into a ModelLimit: 0 is
+// unlimited, a positive number is that ceiling, and a negative one — a typo,
+// not a third state — falls back to the default rather than to a behaviour
+// nobody asked for.
+func ResolveContextLimit(n int) ModelLimit {
+	switch {
+	case n == 0:
+		return ModelLimit{Unlimited: true}
+	case n < 0:
+		return ModelLimit{Tokens: DefaultContextLimit}
+	}
+	return ModelLimit{Tokens: n}
+}
+
+// The trigger as a share of the context limit, in tenths of a percent, so the
+// defaults keep the sizes axon has always used at a 1M limit: 32000 moderate,
+// 48000 low, 20000 extreme.
+const (
+	triggerShareModerate = 32
+	triggerShareLow      = 48
+	triggerShareExtreme  = 20
+)
+
+// Trigger is the context size, in estimated tokens, that forces a checkpoint,
+// given the configured context limit. Expressing it as a share of the limit
+// rather than a fixed size is the point: the trigger is the size the context
+// is actually held to, so raising or lowering model.context_limit must move
+// it. A fixed 32K under a 1M limit would checkpoint a context that has barely
+// started, and a session told to keep no ceiling would still be compacted.
+//
+// Zero means no trigger: an unlimited limit asks for the context to be kept
+// whole. TriggerTokens overrides all of this.
+func (s PrunerSettings) Trigger(limit ModelLimit) int {
 	if s.TriggerTokens > 0 {
 		return s.TriggerTokens
 	}
+	if limit.Unlimited {
+		return 0
+	}
+	share := triggerShareModerate
 	switch s.Mode {
 	case PruneLow:
-		return 48000
+		share = triggerShareLow
 	case PruneExtreme:
-		return 20000
+		share = triggerShareExtreme
 	}
-	return 32000
+	return limit.Resolved() * share / 1000
 }
 
 // ExplorerSettings bounds one explore call. See WORKING_CONTEXT.md.
@@ -358,6 +488,7 @@ func DefaultSettings() Settings {
 
 		Model: ModelConfig{
 			MaxTokens:      20000,
+			ContextLimit:   ptr(DefaultContextLimit),
 			RequestTimeout: Duration(30 * time.Minute),
 			IdleTimeout:    Duration(20 * time.Second),
 		},
@@ -418,14 +549,16 @@ func DefaultSettings() Settings {
 //
 // The consequence, which is worth stating because it is the one real
 // limitation of this design: a value cannot be deliberately set to zero. No
-// field in this config has a meaningful zero, so nothing is lost, but a future
-// field that does would need a pointer instead.
+// field in this config has a meaningful zero, so nothing is lost — except
+// model.context_limit, whose zero means "no limit", which is why that one
+// field is a pointer and filled by fillIntPtr instead.
 func (r Settings) WithDefaults() Settings {
 	d := DefaultSettings()
 
 	fillString(&r.Session.DataDir, d.Session.DataDir)
 
 	fillInt(&r.Model.MaxTokens, d.Model.MaxTokens)
+	fillIntPtr(&r.Model.ContextLimit, d.Model.ContextLimit)
 	fillDuration(&r.Model.RequestTimeout, d.Model.RequestTimeout)
 	fillDuration(&r.Model.IdleTimeout, d.Model.IdleTimeout)
 
@@ -477,6 +610,19 @@ func fillInt(dst *int, fallback int) {
 	}
 }
 
+// fillIntPtr is fillInt for a field whose zero is meaningful: it fills only a
+// nil pointer, never a number the user wrote. A negative value is left for
+// validate to reject: replacing it with the default would leave the user
+// believing they had set a limit they had not.
+func fillIntPtr(dst **int, fallback *int) {
+	if *dst == nil {
+		*dst = fallback
+	}
+}
+
+// ptr returns a pointer to v, for the settings whose default is a literal.
+func ptr[T any](v T) *T { return &v }
+
 func fillDuration(dst *Duration, fallback Duration) {
 	if *dst <= 0 {
 		*dst = fallback
@@ -527,6 +673,7 @@ func (r Settings) Provider(endpoint, model string) (Provider, error) {
 		BaseURL: e.BaseURL,
 		Model:   model,
 		APIKey:  e.APIKey,
+		Vision:  opts.Vision,
 	}
 
 	if opts.Route != "" {
@@ -587,10 +734,13 @@ func (r Settings) NewClient(endpoint, model string) (Model, error) {
 	}
 
 	settings := r.WithDefaults()
+	limit := settings.Model.Limit()
 
 	return NewClient(ClientConfig{
 		Provider:         p,
 		MaxTokens:        settings.Model.MaxTokens,
+		ContextLimit:     limit.Resolved(),
+		Unlimited:        limit.Unlimited,
 		ReasoningEffort:  settings.Model.ReasoningEffort,
 		ExcludeReasoning: settings.Model.ExcludeReasoning,
 		RequestTimeout:   settings.Model.RequestTimeout.Std(),

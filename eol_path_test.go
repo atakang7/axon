@@ -77,12 +77,12 @@ func TestLFFilesAreUntouchedByEOLHandling(t *testing.T) {
 
 func TestGitBashPathsResolveOnWindows(t *testing.T) {
 	cases := map[string]string{
-		"/c/Users/atakan/projects/x.js": `C:\Users\atakan\projects\x.js`,
-		"/d":                            `D:\`,
-		"/c/":                           `C:\`,
-		"/tmp/x":                        "/tmp/x", // not a drive: unchanged
-		`C:\already\windows`:            `C:\already\windows`,
-		"relative/path":                 "relative/path",
+		"/c/Users/you/projects/x.js": `C:\Users\you\projects\x.js`,
+		"/d":                         `D:\`,
+		"/c/":                        `C:\`,
+		"/tmp/x":                     "/tmp/x", // not a drive: unchanged
+		`C:\already\windows`:         `C:\already\windows`,
+		"relative/path":              "relative/path",
 	}
 	for in, want := range cases {
 		if got := msysPath(in, "windows"); got != want {

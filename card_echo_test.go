@@ -8,7 +8,7 @@ import (
 
 // The reply a free model gave every turn on 2026-10-26 once several folded
 // runs were in its context as assistant turns: a copied card, no tool call.
-const echoedCard = "[finished run #m241..#m242, folded; recall any id for the original text]\nread: fker/extension-fker.js (slice 80-90)\nran: git -C /c/Users/atakan/projects/vscode-cortex diff --stat"
+const echoedCard = "[finished run #m241..#m242, folded; recall any id for the original text]\nread: fker/extension-fker.js (slice 80-90)\nran: git -C /c/Users/you/projects/vscode-cortex diff --stat"
 
 func TestACopiedCardIsAskedAgainOnceInsteadOfEndingTheTurn(t *testing.T) {
 	model := newQueueModel(

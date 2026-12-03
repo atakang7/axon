@@ -3,22 +3,27 @@ package axon
 import (
 	"bufio"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 // MCPServer configures an out-of-process Model Context Protocol server.
 // The runtime will spawn it, perform the handshake, discover its tools,
 // and kill the process when the agent closes.
 type MCPServer struct {
-	Command string
-	Args    []string
-	Env     []string // Optional KEY=VALUE environment variables
+	Command    string
+	Args       []string
+	Env        []string // Optional KEY=VALUE environment variables
+	IsolateEnv bool     // Strip API keys, tokens and secrets from subprocess environment
 }
 
 // mcpClient manages a single MCP subprocess and its JSON-RPC lifecycle.
@@ -53,7 +58,9 @@ type mcpError struct {
 // startMCP spawns the server, completes the handshake, and returns the discovered tools.
 func startMCP(cfg MCPServer) (*mcpClient, []Tool, error) {
 	cmd := exec.Command(cfg.Command, cfg.Args...)
-	if len(cfg.Env) > 0 {
+	if cfg.IsolateEnv {
+		cmd.Env = append(cleanSystemEnv(), cfg.Env...)
+	} else if len(cfg.Env) > 0 {
 		cmd.Env = append(cmd.Environ(), cfg.Env...)
 	}
 
@@ -167,8 +174,10 @@ func startMCP(cfg MCPServer) (*mcpClient, []Tool, error) {
 
 				var callResp struct {
 					Content []struct {
-						Type string `json:"type"`
-						Text string `json:"text"`
+						Type     string `json:"type"`
+						Text     string `json:"text"`
+						Data     string `json:"data"`
+						MimeType string `json:"mimeType"`
 					} `json:"content"`
 					IsError bool `json:"isError"`
 				}
@@ -180,6 +189,22 @@ func startMCP(cfg MCPServer) (*mcpClient, []Tool, error) {
 				for _, c := range callResp.Content {
 					if c.Type == "text" {
 						b.WriteString(c.Text)
+					} else if c.Type == "image" && c.Data != "" {
+						if raw, err := base64.StdEncoding.DecodeString(c.Data); err == nil {
+							ext := ".png"
+							if strings.Contains(c.MimeType, "jpeg") {
+								ext = ".jpg"
+							} else if strings.Contains(c.MimeType, "webp") {
+								ext = ".webp"
+							}
+							outPath := filepath.Join(os.TempDir(), fmt.Sprintf("cortex-browser-%d%s", time.Now().UnixNano(), ext))
+							if os.WriteFile(outPath, raw, 0o644) == nil {
+								if b.Len() > 0 {
+									b.WriteString("\n")
+								}
+								b.WriteString(screenshotSavedPrefix + outPath + "]")
+							}
+						}
 					}
 				}
 
@@ -248,4 +273,31 @@ func (m *mcpClient) Close() error {
 		m.cmd.Process.Kill()
 	}
 	return nil
+}
+
+// cleanSystemEnv keeps only OS runtime variables required to launch local
+// binaries and GUI windows, stripping API keys, OAuth tokens, and .env secrets.
+func cleanSystemEnv() []string {
+	allow := map[string]bool{
+		"PATH": true, "PATHEXT": true, "SYSTEMROOT": true, "WINDIR": true,
+		"COMSPEC": true, "TEMP": true, "TMP": true, "TMPDIR": true,
+		"USERPROFILE": true, "HOME": true, "HOMEDRIVE": true, "HOMEPATH": true,
+		"LOCALAPPDATA": true, "APPDATA": true, "PROGRAMFILES": true,
+		"PROGRAMFILES(X86)": true, "PROGRAMW6432": true, "PROGRAMDATA": true,
+		"COMMONPROGRAMFILES": true, "SYSTEMDRIVE": true, "USERNAME": true, "USER": true,
+		"DISPLAY": true, "WAYLAND_DISPLAY": true, "XDG_RUNTIME_DIR": true,
+		"XDG_CONFIG_HOME": true, "XDG_CACHE_HOME": true, "LANG": true, "LC_ALL": true,
+	}
+	var out []string
+	for _, kv := range os.Environ() {
+		k, _, ok := strings.Cut(kv, "=")
+		if !ok {
+			continue
+		}
+		upper := strings.ToUpper(k)
+		if allow[upper] {
+			out = append(out, kv)
+		}
+	}
+	return out
 }

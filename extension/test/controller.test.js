@@ -1,0 +1,262 @@
+const { test }=require('node:test');
+const assert=require('node:assert/strict');
+const { EventEmitter }=require('node:events');
+const { PassThrough }=require('node:stream');
+const { load }=require('./harness.cjs');
+function controller(overrides={}) {
+  const vscode={workspace:{workspaceFolders:[],getConfiguration:()=>({get:(key,fallback)=>fallback})}};
+  const { CortexController }=load(vscode,overrides);
+  return new CortexController({workspaceState:{get:(k,d)=>d,update:async()=>{}}},{append(){},appendLine(){}});
+}
+test('session or model changes cannot interrupt an active turn',async()=>{
+  const c=controller();c.busy=true;
+  for(const action of [()=>c.newChat(),()=>c.selectSession('another'),()=>c.selectModel('provider','model'),()=>c.changeCwd('new'),()=>c.resetSession()]) await assert.rejects(action,/Stop the active turn/);
+  c.dispose();
+});
+test('failed session switch preserves the selected session',async()=>{
+  const c=controller();c.sessionPath='original';c.meta.sessionPath='original';c.command=async()=>{throw Error('switch rejected');};
+  await assert.rejects(()=>c.selectSession('replacement'),/switch rejected/);
+  assert.equal(c.sessionPath,'original');assert.equal(c.meta.sessionPath,'original');c.dispose();
+});
+test('stdout decodes fragmented UTF-8 before parsing protocol records',async()=>{
+  const child=new EventEmitter();child.stdout=new PassThrough();child.stderr=new PassThrough();child.kill=()=>{};
+  const c=controller({child_process:{spawn:()=>child}});const received=[];
+  c.handleProtocol=message=>{received.push(message);c.ready=true;clearTimeout(c.startTimer);c.resolveStart();};
+  const started=c.startRuntime();
+  const bytes=Buffer.from(JSON.stringify({type:'ready',text:'Türkçe: ğüşiöç ✓'})+'\n');
+  for(let i=0;i<bytes.length;i++)child.stdout.write(bytes.subarray(i,i+1));
+  await started;assert.equal(received.length,1);assert.equal(received[0].text,'Türkçe: ğüşiöç ✓');c.dispose();
+});
+function turnController(){
+  const c=controller();c.post=()=>{};c.hydrate=()=>{};c.activeAssistantId='a1';
+  c.messages=[{id:'a1',role:'assistant',content:'',events:[],status:'running'}];
+  return c;
+}
+const prunes=c=>c.messages[0].events.filter(e=>e.kind==='prune');
+test('a checkpoint shows as one activity with its result',()=>{
+  const c=turnController();
+  c.handleRuntimeEvent({kind:'prune_start',prune:{Before:41000}});
+  assert.equal(prunes(c)[0].name,'Checkpoint');assert.equal(prunes(c)[0].status,'running');assert.equal(c.meta.status,'Checkpoint');
+  c.handleRuntimeEvent({kind:'prune_end',prune:{Before:41000,After:12000}});
+  assert.equal(prunes(c).length,1);assert.equal(prunes(c)[0].status,'done');assert.equal(prunes(c)[0].detail,'41000 to 12000 tokens');
+  c.dispose();
+});
+test('a failed checkpoint closes as an error and other notices are listed',()=>{
+  const c=turnController();
+  c.handleRuntimeEvent({kind:'prune_start',prune:{Before:41000}});
+  c.handleRuntimeEvent({kind:'info',text:'prune skipped: checkpoint failed (the model did not call the checkpoint tool); folding by rule instead'});
+  assert.equal(prunes(c)[0].status,'error');assert.match(prunes(c)[0].detail,/did not call the checkpoint tool/);assert.equal(c.activePruneId,'');
+  c.handleRuntimeEvent({kind:'info',text:'context gathered one item per round; asking the model to plan and batch its next lookups'});
+  const info=c.messages[0].events.filter(e=>e.kind==='info');
+  assert.equal(info.length,1);assert.equal(info[0].status,'done');c.dispose();
+});
+test('a checkpoint cut off by the end of the turn is marked skipped',()=>{
+  const c=turnController();c.loadCanonicalHistory=()=>{};
+  c.handleRuntimeEvent({kind:'prune_start',prune:{Before:5000}});
+  c.handleProtocol({type:'turn_complete',ok:true});
+  assert.equal(prunes(c)[0].status,'skipped');assert.equal(c.activePruneId,'');c.dispose();
+});
+test('bridge state carries the checkpoint model, the explorer and the trigger',()=>{
+  const c=controller();c.hydrate=()=>{};
+  c.applyState({pruner_model:'',explorer_provider:'openrouter',explorer_model:'cheap/one',prune_mode:'extreme',checkpoint_tokens:20000,checkpoints:3});
+  assert.equal(c.meta.pruner,'');assert.equal(c.meta.explorer,'cheap/one');assert.equal(c.meta.explorerProvider,'openrouter');
+  assert.equal(c.meta.checkpointTokens,20000);assert.equal(c.meta.checkpoints,3);assert.equal(c.meta.prunerModels,undefined);c.dispose();
+});
+test('choosing an explorer sends select_explorer, an empty choice turns it off',async()=>{
+  const c=controller();const sent=[];c.command=async(type,payload)=>{sent.push([type,payload]);};
+  await c.selectExplorer('openrouter','cheap/one');await c.selectExplorer('','');await c.selectPruner('','');
+  assert.deepEqual(JSON.parse(JSON.stringify(sent)),[['select_explorer',{provider:'openrouter',model:'cheap/one'}],['select_explorer',{provider:'',model:''}],['select_pruner',{provider:'',model:''}]]);
+  c.dispose();
+});
+test('prune_end without a start still records the pass',()=>{
+  const c=turnController();
+  c.handleRuntimeEvent({kind:'prune_end',prune:{Before:90000,After:40000,Rejected:['b1']}});
+  assert.equal(prunes(c)[0].status,'done');assert.equal(prunes(c)[0].detail,'90000 to 40000 tokens, 1 rejected');c.dispose();
+});
+test('folding finished runs shows as one pruning activity with its result',()=>{
+  const c=turnController();
+  c.handleRuntimeEvent({kind:'info',text:'context folded: 2 finished runs to run cards; originals via recall'});
+  assert.equal(prunes(c)[0].name,'Folding finished work');assert.equal(prunes(c)[0].detail,'2 finished runs to run cards');
+  c.handleRuntimeEvent({kind:'prune_end',prune:{Before:218000,After:14000}});
+  assert.equal(prunes(c).length,1);assert.equal(prunes(c)[0].status,'done');assert.equal(prunes(c)[0].detail,'218000 to 14000 tokens');c.dispose();
+});
+test('the bridge goal reaches the view and an unproven ending is flagged',()=>{
+  const c=turnController();
+  c.applyState({goal:{goal:'m1',intent:'send the apk',criteria:[{id:'K1',text:'phone has it',state:'failed',evidence:'m4'}]}});
+  assert.equal(c.meta.goal.criteria[0].state,'failed');
+  c.activeAssistantId='a1';
+  c.handleRuntimeEvent({kind:'info',text:'turn ended with the goal unproven: K1 failed'});
+  const flagged=c.messages[0].events.find(e=>e.kind==='error');
+  assert.equal(flagged.name,'Goal not proven: K1 failed');c.dispose();
+});
+test('a configured executable that does not exist falls back to the installed one',()=>{
+  const fs=require('node:fs');const os=require('node:os');const path=require('node:path');
+  const home=fs.mkdtempSync(path.join(os.tmpdir(),'cortex-home-'));
+  const name=process.platform==='win32'?'cortex.exe':'cortex';
+  fs.mkdirSync(path.join(home,'.local','bin'),{recursive:true});fs.writeFileSync(path.join(home,'.local','bin',name),'');
+  const old=process.env.SNAP_REAL_HOME;process.env.SNAP_REAL_HOME=home;
+  try{
+    const { resolveExecutable }=load({workspace:{workspaceFolders:[],getConfiguration:()=>({get:(k,f)=>f})}});
+    const warnings=[];
+    const missing=path.join(home,'AppData','Local','Cortex','bin',name);
+    assert.equal(resolveExecutable(missing,w=>warnings.push(w)),path.join(home,'.local','bin',name));
+    assert.match(warnings[0],/does not exist; using/);
+    const real=path.join(home,'.local','bin',name);
+    assert.equal(resolveExecutable(real,w=>warnings.push(w)),real);assert.equal(warnings.length,1);
+  }finally{ if(old===undefined) delete process.env.SNAP_REAL_HOME; else process.env.SNAP_REAL_HOME=old; }
+});
+test('model choice state from the bridge reaches the view',()=>{
+  const c=controller();c.hydrate=()=>{};
+  c.applyState({model:'z-ai/glm-5.2',favorites:['z-ai/glm-5.2'],route:'baidu/fp8',route_chosen:true,openrouter:true});
+  assert.deepEqual([...c.meta.favorites],['z-ai/glm-5.2']);assert.equal(c.meta.route,'baidu/fp8');assert.equal(c.meta.routeChosen,true);assert.equal(c.meta.openrouter,true);c.dispose();
+});
+test('model catalog and endpoint requests retain the selected provider',async()=>{
+  const c=controller();const sent=[];c.post=()=>{};
+  c.command=async(type,payload)=>{sent.push([type,payload]);return {data:{}};};
+  await c.searchModels('sonnet','all','anthropic');
+  await c.loadEndpoints('z-ai/glm-5.2','openrouter');
+  assert.deepEqual(JSON.parse(JSON.stringify(sent)),[
+    ['models',{provider:'anthropic',query:'sonnet',filter:''}],
+    ['endpoints',{provider:'openrouter',model:'z-ai/glm-5.2'}]
+  ]);
+  c.dispose();
+});
+test('each dictation opens a fresh gateway connection, even after a final result',async()=>{
+  const c=controller();const posts=[];c.post=m=>posts.push(m);c.gatewayToken=()=>'token';c.startHostMic=()=>{};
+  const sockets=[];c.WebSocket=class{constructor(){this.sent=[];this.readyState=1;sockets.push(this);}send(m){this.sent.push(JSON.parse(m));}close(){this.readyState=3;this.onclose?.({code:1000});}};
+  await c.startDictation();const first=sockets[0];first.onopen();
+  assert.deepEqual(first.sent.map(m=>m.type),['auth','speech_start']);
+  first.onmessage({data:JSON.stringify({type:'speech_ready'})});
+  await c.stopDictation();assert.equal(first.sent.at(-1).type,'speech_stop');
+  first.onmessage({data:JSON.stringify({type:'speech_final',text:'hello'})});
+  assert.equal(first.readyState,3);assert.ok(posts.some(m=>m.type==='dictationFinal'&&m.text==='hello'));
+  await c.startDictation();assert.equal(sockets.length,2);assert.equal(c.dictationWs,sockets[1]);
+  await c.startDictation();assert.equal(sockets.length,3);assert.equal(sockets[1].readyState,3);assert.equal(c.dictationWs,sockets[2]);
+  c.dispose();
+});
+test('context is asked of the runtime between turns and deferred during one',async()=>{
+  const c=controller();const posted=[];c.post=m=>posted.push(m);
+  c.command=async type=>({data:{tokens:1,blocks:[],type}});
+  c.busy=true;await c.loadContext();
+  c.busy=false;await c.loadContext();
+  assert.deepEqual(JSON.parse(JSON.stringify(posted)),[{type:'contextResults',data:null,busy:true},{type:'contextResults',data:{tokens:1,blocks:[],type:'context'},busy:false}]);
+  c.dispose();
+});
+test('bridge state carries the explorer pool',()=>{
+  const c=controller();c.hydrate=()=>{};
+  c.applyState({explorer_model:'free/a',explorer_models:['free/b','free/c']});
+  assert.equal(c.meta.explorer,'free/a');assert.deepEqual([...c.meta.explorerModels],['free/b','free/c']);c.dispose();
+});
+test('a new chat starts the view clean',async()=>{
+  const c=controller();const posted=[];c.post=m=>posted.push(m);c.command=async()=>({});
+  c.messages=[{id:'m1',role:'user',content:'old'}];c.activeAssistantId='a1';
+  c.meta.usage={prompt:500,lastPrompt:9000,lastCompletion:300};c.meta.notice='old notice';c.meta.error='old error';
+  await c.newChat();
+  assert.equal(c.messages.length,0);assert.equal(c.activeAssistantId,'');
+  assert.equal(c.meta.usage.lastPrompt,0);assert.equal(c.meta.usage.lastCompletion,0);
+  assert.equal(c.meta.notice,'');assert.equal(c.meta.error,'');
+  const history=posted.find(m=>m.type==='sessionHistory');assert.ok(history,'the view was not told to drop the old thread');assert.equal(history.messages.length,0);
+  c.dispose();
+});
+test('explorer steps land on their explore row and survive a history reload',()=>{
+  const c=turnController();
+  c.messages[0].events.push({id:'scout-1',kind:'tool',name:'explore',status:'running'});
+  c.handleRuntimeEvent({kind:'tool_progress',tool:{ID:'scout-1',Name:'explore'},text:'free/a is exploring'});
+  c.handleRuntimeEvent({kind:'tool_progress',tool:{ID:'scout-1',Name:'explore'},text:'Read README.md'});
+  c.handleRuntimeEvent({kind:'tool_progress',tool:{ID:'other',Name:'explore'},text:'ignored'});
+  assert.deepEqual([...c.messages[0].events[0].steps],['free/a is exploring','Read README.md']);
+  assert.equal(c.meta.status,'Explore: Read README.md');
+  const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+  const file=path.join(fs.mkdtempSync(path.join(os.tmpdir(),'cx-')),'s.json');
+  fs.writeFileSync(file,JSON.stringify({messages:[{id:'m1',role:'user',content:'q'},{id:'m2',role:'assistant',tool_calls:[{id:'scout-1',function:{name:'explore',arguments:'{}'}}]},{id:'m3',role:'tool',tool_call_id:'scout-1',content:'facts'}]}));
+  c.ledger={rows:[{kind:'tool_progress',tool:{ID:'scout-1'},text:'Read README.md'},{kind:'tool_progress',tool:{ID:'scout-1'},text:'Reported 2 facts'}]};
+  c.loadCanonicalHistory(file);
+  const row=c.messages.flatMap(m=>m.events||[]).find(e=>e.id==='scout-1');
+  assert.deepEqual([...row.steps],['Read README.md','Reported 2 facts']);
+  c.ledger=undefined;c.dispose();
+});
+
+test('each model reply keeps its own thinking, text and calls, in order',()=>{
+  const c=turnController();
+  const ev=(e)=>c.handleRuntimeEvent(e);
+  ev({kind:'api_call'});ev({kind:'reasoning',text:'look first'});
+  ev({kind:'tool_call',tool:{ID:'a',Name:'read_file',Args:'{}'}});ev({kind:'tool_call',tool:{ID:'b',Name:'grep',Args:'{}'}});
+  ev({kind:'api_call'});ev({kind:'reasoning',text:'now edit'});ev({kind:'token',text:'Editing.'});
+  ev({kind:'tool_call',tool:{ID:'c',Name:'edit',Args:'{}'}});
+  ev({kind:'api_call'});ev({kind:'reasoning',text:'done'});ev({kind:'token',text:'Fixed.'});
+  const m=c.messages.find((x)=>x.id===c.activeAssistantId);
+  assert.deepEqual(m.events.map((e)=>[e.kind,e.reply,e.text||e.name]),[
+    ['thinking',1,'look first'],['tool',1,'read_file'],['tool',1,'grep'],
+    ['thinking',2,'now edit'],['text',2,'Editing.'],['tool',2,'edit'],['thinking',3,'done']]);
+  assert.equal(m.content,'Fixed.');
+  c.dispose();
+});
+
+
+test('the context limit becomes a -context-limit flag, and -1 leaves it to the config',()=>{
+  const { configArgs }=load();
+  const config=values=>({get:(key,fallback)=>key in values?values[key]:fallback});
+  // The default is "not set here", so no flag: cortex falls back to cortex.yaml
+  // and then to axon's own model.context_limit.
+  assert.deepEqual([...configArgs(config({}))],[]);
+  // 0 is a real request for no ceiling at all and must be passed through.
+  assert.deepEqual([...configArgs(config({contextLimit:0}))],['-context-limit','0']);
+  // A count is passed with -config, which still comes first.
+  assert.deepEqual([...configArgs(config({contextLimit:250000,configPath:'C:/cfg/cortex.yaml'}))],
+    ['-config','C:/cfg/cortex.yaml','-context-limit','250000']);
+  // Nonsense is ignored rather than spawning cortex with a flag it rejects.
+  assert.deepEqual([...configArgs(config({contextLimit:'nope'}))],[]);
+  assert.deepEqual([...configArgs(config({contextLimit:-5}))],[]);
+});
+
+test('each chat owns its own cortex process and session file',()=>{
+  const spawned=[];
+  const spawn=(exe,args,opts)=>{const c=new EventEmitter();c.stdout=new PassThrough();c.stderr=new PassThrough();c.kill=()=>{};spawned.push({exe,args,env:opts.env});return c;};
+  const { CortexController }=load({workspace:{workspaceFolders:[],getConfiguration:()=>({get:(k,f)=>f})}},{child_process:{spawn}});
+  const mk=(id)=>new CortexController({workspaceState:{get:(k,d)=>d,update:async()=>{}}},{append(){},appendLine(){}},id);
+  const first=mk('cortex.chatView'), second=mk('cortex.secondaryChatView');
+  first.startRuntime(first.initialSessionPath());
+  second.startRuntime(second.initialSessionPath());
+
+  assert.equal(spawned.length,2,'each chat starts one process');
+  const a=spawned[0].env.AXON_SESSION_PATH, b=spawned[1].env.AXON_SESSION_PATH;
+  assert.ok(b,'the second chat pins a session file of its own');
+  assert.notEqual(a,b,'two chats must not write the same session file');
+  assert.equal(spawned[0].exe,spawned[1].exe);
+
+  first.dispose();second.dispose();
+});
+
+test('a chat starts its runtime once, on first show',async()=>{
+  let starts=0;
+  const child=new EventEmitter();child.stdout=new PassThrough();child.stderr=new PassThrough();child.kill=()=>{};
+  const { CortexController }=load({workspace:{workspaceFolders:[],getConfiguration:()=>({get:(k,f)=>f})}},{child_process:{spawn:()=>{starts++;return child;}}});
+  const c=new CortexController({workspaceState:{get:(k,d)=>d,update:async()=>{}}},{append(){},appendLine(){}});
+  c.startRuntime=async()=>{starts++;};
+  await c.initialize();await c.initialize();await c.initialize();
+  assert.equal(starts,1,'showing the chat again must not restart its runtime');
+  c.dispose();
+});
+
+test('a new chat opens in the idle chat, never interrupting a running turn',async()=>{
+  const { idleChatFor }=load({workspace:{workspaceFolders:[],getConfiguration:()=>({get:(k,f)=>f})}});
+  const working={chatId:'cortex.chatView',busy:true};
+  const idle={chatId:'cortex.secondaryChatView',busy:false};
+  assert.equal(idleChatFor(working,[working,idle]),idle,'the busy chat must be left alone');
+  assert.equal(idleChatFor(idle,[working,idle]),idle,'an idle chat starts its own new chat');
+  const both=[{busy:true},{busy:true}];
+  assert.equal(idleChatFor(both[0],both),undefined,'with both mid-turn there is nothing to open');
+});
+
+test('a busy chat still refuses to switch session underneath a running turn',async()=>{
+  const c=controller();
+  let switched=false;
+  c.busy=true;
+  c.command=async()=>{switched=true;};
+  c.clearChatView=()=>{};
+  c.context={workspaceState:{get:(k,d)=>d,update:async()=>{}}};
+  // Routing sends the new chat to an idle chat; on a busy one the switch is
+  // still refused, because swapping the session mid-turn would corrupt it.
+  await assert.rejects(()=>c.newChat(),/Stop the active turn/);
+  assert.equal(switched,false,'a busy chat must not switch sessions mid-turn');
+});
