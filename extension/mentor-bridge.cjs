@@ -301,6 +301,8 @@ function runHubDaemon() {
     });
   });
 
+  server.keepAliveTimeout = 60000;
+  server.on("connection", (s) => s.setNoDelay(true));
   server.on("error", () => process.exit(0));
   server.listen(HUB_PORT, HUB_HOST);
 }
@@ -309,17 +311,24 @@ function runHubDaemon() {
 // Hub Client Helpers
 // ---------------------------------------------------------------------------
 
+const hubAgent = new http.Agent({ keepAlive: true, maxSockets: 16 });
+let hubConfirmed = false;
+
 function hubGetStatus(timeoutMs = 800) {
   return new Promise((resolve) => {
-    const req = http.get({ host: HUB_HOST, port: HUB_PORT, path: "/status", timeout: timeoutMs }, (res) => {
+    const req = http.get({ host: HUB_HOST, port: HUB_PORT, path: "/status", agent: hubAgent, timeout: timeoutMs }, (res) => {
       let data = "";
       res.setEncoding("utf8");
       res.on("data", (c) => { data += c; });
       res.on("end", () => {
-        try { resolve(JSON.parse(data)); } catch { resolve(null); }
+        try {
+          const parsed = JSON.parse(data);
+          if (parsed && parsed.ok) hubConfirmed = true;
+          resolve(parsed);
+        } catch { resolve(null); }
       });
     });
-    req.on("error", () => resolve(null));
+    req.on("error", () => { hubConfirmed = false; resolve(null); });
     req.on("timeout", () => { req.destroy(); resolve(null); });
   });
 }
@@ -341,15 +350,15 @@ async function ensureHubRunning() {
   return null;
 }
 
-async function callExtension(command, params = {}, timeoutMs = 35000) {
-  await ensureHubRunning();
-  return await new Promise((resolve, reject) => {
+function postHubCall(command, params, timeoutMs) {
+  return new Promise((resolve, reject) => {
     const payload = JSON.stringify({ command, params, timeoutMs });
     const req = http.request({
       host: HUB_HOST,
       port: HUB_PORT,
       path: "/call",
       method: "POST",
+      agent: hubAgent,
       headers: {
         "Content-Type": "application/json",
         "Content-Length": Buffer.byteLength(payload),
@@ -365,6 +374,7 @@ async function callExtension(command, params = {}, timeoutMs = 35000) {
           reject(new Error(`Invalid hub response: ${data.slice(0, 120)}`));
           return;
         }
+        hubConfirmed = true;
         if (parsed.ok) resolve(parsed.result);
         else reject(new Error(parsed.error || "Chrome extension call failed"));
       });
@@ -374,6 +384,20 @@ async function callExtension(command, params = {}, timeoutMs = 35000) {
     req.write(payload);
     req.end();
   });
+}
+
+async function callExtension(command, params = {}, timeoutMs = 35000) {
+  if (!hubConfirmed) await ensureHubRunning();
+  try {
+    return await postHubCall(command, params, timeoutMs);
+  } catch (err) {
+    if (err && (err.code === "ECONNREFUSED" || err.code === "ECONNRESET" || err.code === "EPIPE")) {
+      hubConfirmed = false;
+      await ensureHubRunning();
+      return await postHubCall(command, params, timeoutMs);
+    }
+    throw err;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1688,10 +1712,10 @@ async function formAutopilot(args) {
       if (/MISMATCH|fill failed/.test(r)) log.push(screen + ": " + r.split("\n")[0].slice(0, 300));
     }
     for (const [k, p] of Object.entries(files)) {
-      const key = screen + "|" + k;
-      if (uploaded.has(key)) continue;
-      try { await handleBrowserTool("upload_file", { ...pg, uid: k, path: p }); uploaded.add(key); parts.push("uploaded " + k); continue; } catch { /* try generic */ }
-      if (Object.keys(files).length === 1) { try { await handleBrowserTool("upload_file", { ...pg, path: p }); uploaded.add(key); parts.push("uploaded " + k); } catch { /* no file input here */ } }
+      if (uploaded.has(k)) continue;
+      if (!/type=file|Select file|Upload|Resume|CV|Cover Letter|Attach/i.test(text)) continue;
+      try { await handleBrowserTool("upload_file", { ...pg, uid: k, path: p }); uploaded.add(k); parts.push("uploaded " + k); continue; } catch { /* try generic */ }
+      if (Object.keys(files).length === 1) { try { await handleBrowserTool("upload_file", { ...pg, path: p }); uploaded.add(k); parts.push("uploaded " + k); } catch { /* no file input here */ } }
     }
     if (unknown.length) {
       log.push(screen + ": " + (parts.join(", ") || "nothing filled"));
@@ -1740,6 +1764,7 @@ function startStdioServer(mode) {
     let req;
     try { req = JSON.parse(line); } catch { return; }
     if (!req.id) return;
+    let __t0 = Date.now();
     try {
       if (req.method === "initialize") {
         write({
@@ -1755,7 +1780,7 @@ function startStdioServer(mode) {
         write({ jsonrpc: "2.0", id: req.id, result: { tools } });
       } else if (req.method === "tools/call") {
         const p = req.params || {};
-        const __t0 = Date.now();
+        __t0 = Date.now();
         if (mode === "browser") { const __k = p.name + JSON.stringify(p.arguments || {}); const __busy = Date.now() - __m.last < 600000;
           let __no = "";
           if (__busy && __m.n >= Number(process.env.CORTEX_BROWSER_BUDGET || 400) && !/close_page|list_pages/.test(p.name)) __no = "BUDGET SPENT (" + (process.env.CORTEX_BROWSER_BUDGET || 400) + " browser calls). No more browser actions. Write your final answer now from the action reports you already have; mark anything unconfirmed as unconfirmed.";
@@ -1773,7 +1798,7 @@ function startStdioServer(mode) {
       write({
         jsonrpc: "2.0",
         id: req.id,
-        result: { isError: true, content: [{ type: "text", text: mode === "browser" ? __meter(req.params?.name, req.params?.arguments || {}, __m.last, err instanceof Error ? err.message : String(err), true) : (err instanceof Error ? err.message : String(err)) }] },
+        result: { isError: true, content: [{ type: "text", text: mode === "browser" ? __meter(req.params?.name, req.params?.arguments || {}, __t0, err instanceof Error ? err.message : String(err), true) : (err instanceof Error ? err.message : String(err)) }] },
       });
     }
   });

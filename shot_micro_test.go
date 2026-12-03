@@ -13,7 +13,13 @@ import (
 
 func TestScreenshotToolIsFastOnEveryPageShape(t *testing.T) {
 	hang := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/slow.js" { time.Sleep(60 * time.Second) }
+		if r.URL.Path == "/slow.js" {
+			select {
+			case <-time.After(60 * time.Second):
+			case <-r.Context().Done():
+			}
+			return
+		}
 		w.Write([]byte(`<html><body>hi<script src="/slow.js"></script></body></html>`))
 	}))
 	defer hang.Close()

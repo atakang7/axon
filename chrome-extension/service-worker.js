@@ -299,8 +299,11 @@ async function ensureDedicatedCouncilWindow(existingTab = null, initialUrl = "ab
   return { windowId: createdWin.id, createdTab: firstTab };
 }
 
-async function syncCortexGroupMembership() {
+let lastGroupSyncAt = 0;
+async function syncCortexGroupMembership(force = false) {
   await loadState();
+  if (!force && Date.now() - lastGroupSyncAt < 2000 && Object.keys(mem.ownedTabs).length > 0) return;
+  lastGroupSyncAt = Date.now();
   let groups = [];
   try { groups = await chrome.tabGroups.query({}); } catch { return; }
   const cortexGroupIds = new Map();
@@ -327,8 +330,8 @@ async function syncCortexGroupMembership() {
   if (dirty) await saveState();
 }
 
-async function listGroupTabs(groupKey, includeAllCortex = false) {
-  await syncCortexGroupMembership();
+async function listGroupTabs(groupKey, includeAllCortex = false, forceSync = false) {
+  await syncCortexGroupMembership(forceSync);
   const allTabs = await chrome.tabs.query({});
   const matched = [];
   for (const t of allTabs) {
@@ -387,12 +390,14 @@ function waitForTabComplete(tabId, timeoutMs = 15000, navigated = false) {
   return new Promise((resolve) => {
     let done = false;
     let sawLoading = !navigated;
+    let poll = null;
     const finish = () => {
       if (done) return;
       done = true;
       chrome.tabs.onUpdated.removeListener(listener);
       clearTimeout(timer);
       clearTimeout(fallbackComplete);
+      if (poll) clearInterval(poll);
       resolve();
     };
     const listener = (id, info) => {
@@ -401,21 +406,21 @@ function waitForTabComplete(tabId, timeoutMs = 15000, navigated = false) {
       if (info.status === "complete" && sawLoading) finish();
     };
     const timer = setTimeout(finish, timeoutMs);
-    // If Chrome served an instant cached/same-origin navigation without emitting 'loading', check after 500ms
+    // If Chrome served an instant cached/same-origin navigation without emitting 'loading', check after 250ms
     const fallbackComplete = navigated ? setTimeout(() => {
       chrome.tabs.get(tabId).then((t) => { if (t && t.status === "complete") finish(); }).catch(finish);
-    }, 650) : null;
+    }, 250) : null;
     chrome.tabs.onUpdated.addListener(listener);
-    const poll = setInterval(async () => {
+    poll = setInterval(async () => {
       if (done) return clearInterval(poll);
       if (navigated && !sawLoading) return;
       try {
         const t = await chrome.tabs.get(tabId);
         if (!t || !t.url || /^(about:blank|chrome:)/.test(t.url)) return;
         const q = await quietTab(tabId);
-        if (q && q.ready && q.idle >= 250 && !q.busy) { clearInterval(poll); finish(); }
+        if (q && (q.errorPage || (q.ready && q.idle >= 80 && !q.busy))) finish();
       } catch { /* not injectable yet */ }
-    }, 150);
+    }, 50);
     if (!navigated) {
       chrome.tabs.get(tabId).then((t) => { if (t && t.status === "complete") finish(); }).catch(finish);
     }
@@ -602,37 +607,106 @@ function __cortexQuiet() {
   return { ready: document.readyState !== "loading" && rendered, idle, busy };
 }
 async function quietTab(tabId) {
-  try { const [r] = await chrome.scripting.executeScript({ target: { tabId }, func: __cortexQuiet }); return r?.result || null; } catch { return null; }
+  try {
+    const [r] = await chrome.scripting.executeScript({ target: { tabId }, func: __cortexQuiet });
+    return r?.result || null;
+  } catch (err) {
+    const msg = String(err && err.message || err || "");
+    if (/showing error page|chrome-error|Cannot access contents of the page|Cannot access a chrome:/i.test(msg)) {
+      return { errorPage: true, error: msg };
+    }
+    return null;
+  }
+}
+async function observeAndQuietTab(tabId) {
+  try {
+    const [r] = await chrome.scripting.executeScript({
+      target: { tabId },
+      func: () => {
+        if (!window.__cxMo) { window.__cxLast = Date.now(); window.__cxMo = new MutationObserver(() => { window.__cxLast = Date.now(); }); window.__cxMo.observe(document, { childList: true, subtree: true }); }
+        const live = document.querySelectorAll("input:not([type=hidden]),textarea,[contenteditable=true],button,[role=button],a[href]").length;
+        const a = document.activeElement;
+        const vis = (el) => { const r = el.getBoundingClientRect(); const cs = getComputedStyle(el); return r.width > 1 && r.height > 1 && cs.visibility !== "hidden" && cs.display !== "none"; };
+        const vis0 = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+        const c = window.__cxClicked;
+        const off = (e) => e && e.isConnected && (e.disabled || e.getAttribute("aria-disabled") === "true" || e.getAttribute("aria-busy") === "true");
+        const busy = off(c) || !!(a && (a.disabled || a.getAttribute("aria-disabled") === "true" || a.getAttribute("aria-busy") === "true")) ||
+          [...document.querySelectorAll('[aria-busy=true],[role=progressbar]:not([aria-valuenow]),[class*=spinner i],[class*=loading i],[id*=spinner i],[id*=loading i]')].some(vis0);
+        const idle = Date.now() - window.__cxLast;
+        const rendered = live >= 3 || (idle >= 250 && (live >= 1 || !!document.querySelector("frame,iframe") || ((document.body && document.body.innerText) || "").trim().length > 40)) ||
+          (document.readyState === "complete" && idle >= 1500);
+        const q = { ready: document.readyState !== "loading" && rendered, idle, busy };
+        const clean = (t) => String(t || "").replace(/[\u200e\u200f\u202a-\u202e]/g, "").replace(/\s+/g, " ").trim();
+        const deepAll = (root, sel, out = []) => { for (const e of root.querySelectorAll(sel)) out.push(e); for (const n of root.querySelectorAll("*")) if (n.shadowRoot) deepAll(n.shadowRoot, sel, out); return out; };
+        const dlgEls = deepAll(document, '[role="dialog"],[role="alertdialog"],[aria-modal="true"],dialog[open]').filter(vis);
+        const dialogs = dlgEls.map((d) => clean(d.getAttribute("aria-label") || d.querySelector("h1,h2,h3,[role=heading]")?.innerText || d.innerText).slice(0, 60));
+        const alerts = deepAll(document, '[role="alert"],[role="status"],[aria-live="assertive"],[aria-live="polite"]').filter(vis)
+          .map((a) => clean(a.innerText)).filter(Boolean).map((t) => t.slice(0, 140));
+        const scope = dlgEls[dlgEls.length - 1] || document.querySelector("main") || document.body;
+        const heads = deepAll(scope, "h1,h2,h3,legend,[role=heading]").filter(vis).map((h) => clean(h.innerText).slice(0, 60)).filter(Boolean).slice(0, 3);
+        const prog = deepAll(scope, '[role=progressbar],progress').filter(vis).map((p) => p.getAttribute("aria-valuenow") || p.getAttribute("aria-valuetext") || p.value).filter((x) => x != null && x !== "").map(String)[0] || "";
+        const labelOf = (el) => clean(el.getAttribute("aria-label") || (el.labels && el.labels[0] && el.labels[0].innerText) || el.innerText || el.getAttribute("placeholder") || el.getAttribute("name") || "").slice(0, 50);
+        const ctrls = [...new Set(deepAll(scope, 'button,input:not([type=hidden]),textarea,select,[role=button],[role=radio],[role=checkbox],[role=combobox],[contenteditable=true]')
+          .filter((el) => vis(el) || (el.labels && el.labels[0] && vis(el.labels[0]))).map(labelOf).filter(Boolean))].slice(0, 60);
+        const invalid = deepAll(scope, '[aria-invalid="true"]').slice(0, 5).map((el) => {
+          const ids = (el.getAttribute("aria-errormessage") || el.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean);
+          const msg = ids.map((id) => clean(document.getElementById(id)?.innerText)).filter(Boolean).join(" ").slice(0, 100);
+          return labelOf(el) + (msg ? ": " + msg : "");
+        });
+        const errRe = /\b(required|invalid|please (enter|select|choose|provide|fill|make)|must (be|have|contain)|is not valid|not allowed|try again|error)\b/i;
+        const errEls = deepAll(scope, "span,div,p,small,li,label")
+          .filter((e) => !e.firstElementChild && vis(e)).filter((e) => { const t = clean(e.innerText); return t && t.length <= 120 && errRe.test(t); });
+        const fieldOf = (e) => {
+          const lg = e.closest("fieldset")?.querySelector("legend")?.innerText; if (lg) return clean(lg).slice(0, 60);
+          const msg = clean(e.innerText);
+          for (let n = e.parentElement, i = 0; n && i < 6; n = n.parentElement, i++) {
+            const first = clean((n.innerText || "").split("\n").map((x) => x.trim()).find((x) => x && clean(x) !== msg) || "");
+            if (first) return first.slice(0, 60);
+          }
+          return "";
+        };
+        const errs = [...new Set(errEls.map((e) => { const f = fieldOf(e); return (f ? f + " → " : "") + clean(e.innerText); }))].slice(0, 6);
+        const errCount = errEls.length;
+        const pop = deepAll(document, '[role=listbox],[role=menu]').filter(vis).flatMap((l) => deepAll(l, '[role=option],[role=menuitem],[role=menuitemradio],[role=menuitemcheckbox]').filter(vis).map((o) => clean(o.innerText).slice(0, 40))).filter(Boolean).slice(0, 12);
+        const lines = [...new Set(((document.body && document.body.innerText) || "").split(String.fromCharCode(10)).map((x) => x.trim()).filter((x) => x.length > 0 && x.length < 200))].slice(0, 2000);
+        return { q, obs: { url: location.href, title: document.title, dialogs, alerts: [...new Set(alerts)].slice(0, 4), heads, prog, ctrls, invalid, errs, errCount, pop, lines } };
+      },
+    });
+    return r?.result || null;
+  } catch { return null; }
 }
 // Ready, not asleep: return as soon as the effect is visible and the DOM has settled; never a fixed sleep.
 async function waitReady(tabId, capMs = 8000) {
   const t0 = Date.now();
   while (Date.now() - t0 < capMs) {
     const q = await quietTab(tabId);
-    if (q && q.ready && q.idle >= 120) return;
-    await new Promise((r) => setTimeout(r, 60));
+    if (q && q.errorPage) return q;
+    if (q && q.ready && q.idle >= 50) return q;
+    await new Promise((r) => setTimeout(r, 25));
   }
+  return null;
 }
-async function observeUntilChange(tabId, before, maxMs = 1500) {
+async function observeUntilChange(tabId, before, maxMs = 1500, minNoChangeMs = 120) {
   const t0 = Date.now();
-  await quietTab(tabId);
-  let after = await observeTab(tabId);
+  let snap = await observeAndQuietTab(tabId);
+  let after = snap?.obs || null;
+  let q = snap?.q || null;
   while (Date.now() - t0 < maxMs) {
     const changed = after && !describeChange(before, after).includes("no visible change");
     let loading = false;
     try { loading = (await chrome.tabs.get(tabId)).status === "loading"; } catch { /* gone */ }
     if (loading) { await waitForTabComplete(tabId, 15000, true); after = (await observeTab(tabId)) || after; break; }
-    const q = await quietTab(tabId);
-    if (q && q.ready && !q.busy && q.idle >= (changed ? 120 : 300) && (changed || Date.now() - t0 >= 350)) break;
+    if (q && q.ready && !q.busy && q.idle >= (changed ? 40 : 100) && (changed || Date.now() - t0 >= minNoChangeMs)) break;
     if (q && q.busy && Date.now() - t0 >= maxMs - 100) maxMs = Math.min(maxMs + 500, 6000);
-    await new Promise((r) => setTimeout(r, 60));
-    after = (await observeTab(tabId)) || after;
+    await new Promise((r) => setTimeout(r, 25));
+    snap = await observeAndQuietTab(tabId);
+    if (snap) { after = snap.obs; q = snap.q; }
   }
-  after = (await observeTab(tabId)) || after;
+  if (!after) after = await observeTab(tabId);
   // Transient states ("Sending...", "Saving", "Loading") are not results: wait for the final message.
   const t1 = Date.now();
   while (Date.now() - t1 < 5000 && after && (after.alerts || []).some((x) => /(\.\.\.|…)\s*$|^(sending|saving|loading|processing)\b/i.test(x))) {
-    await new Promise((r) => setTimeout(r, 100));
+    await new Promise((r) => setTimeout(r, 80));
     after = (await observeTab(tabId)) || after;
   }
   return after;
@@ -676,7 +750,7 @@ function describeChange(before, after) {
 async function withAutoSnapshot(text, change, params) {
   if (!/URL ->|dialog opened|dialog closed|screen now|new controls:/.test(change)) return { text };
   try {
-    const snap = await Promise.race([handleCommand("take_snapshot", { pageId: params.pageId }), new Promise((r) => setTimeout(() => r(null), 6000))]);
+    const snap = await Promise.race([handleCommand("take_snapshot", { pageId: params.pageId, _skipPrep: true }), new Promise((r) => setTimeout(() => r(null), 6000))]);
     if (!snap) return { text: text + "\n(page is heavy; auto-snapshot skipped — take_snapshot with selector if you need UIDs)" };
     if (String(snap.text || "").length > 7000) snap.text = String(snap.text).slice(0, 6000) + "\n...(truncated; take_snapshot with selector for more)";
     const body = String(snap?.text || "").split("\n").filter((l) => !/^PageId:/.test(l)).join("\n");
@@ -730,12 +804,15 @@ async function handleCommand(cmd, params = {}) {
   }
 
   if (cmd === "list_pages") {
-    const tabs = await listGroupTabs(groupKey, false);
+    const tabs = await listGroupTabs(groupKey, false, true);
     return { text: formatPagesBlock(tabs, mem.selectedTab[groupKey]) };
   }
 
   if (cmd === "new_page") {
     const targetUrl = params.url || "about:blank"; const __p = [Date.now()];
+    if (targetUrl !== "about:blank") {
+      try { new URL(targetUrl); } catch { throw new Error(`Invalid URL: ${targetUrl}`); }
+    }
     // Reuse an existing blank tab in the group instead of accumulating blanks, or create a grouped tab
     const tab = await createGroupedTab({
       groupKey,
@@ -748,10 +825,12 @@ async function handleCommand(cmd, params = {}) {
     try { await chrome.tabs.update(tab.id, { autoDiscardable: false }); } catch { /* ignore */ }
     __p.push(Date.now()); await waitForTabComplete(tab.id, params.timeout || 15000);
     __p.push(Date.now()); await ensurePageTelemetry(tab.id);
-    await wakeBackgroundPage(tab.id);
     const updated = await chrome.tabs.get(tab.id);
     const tabs = await listGroupTabs(groupKey, false);
-    __p.push(Date.now()); await waitReady(updated.id); __p.push(Date.now());
+    __p.push(Date.now()); const wr = await waitReady(updated.id); __p.push(Date.now());
+    if (wr && wr.errorPage) {
+      throw new Error(`Failed to open ${targetUrl}: page could not be reached (${wr.error || "DNS/network error"})`);
+    }
     if (params.profile) return { text: "PROFILE create " + (__p[1] - __p[0]) + " load " + (__p[2] - __p[1]) + " inject " + (__p[3] - __p[2]) + " ready " + (__p[4] - __p[3]) };
     return withAutoSnapshot(`Opened ${updated.url} in Tab Group "${groupTitle}" (pageId=${updated.id}).\n` + formatPagesBlock(tabs, updated.id), "URL ->", { pageId: updated.id });
   }
@@ -781,9 +860,12 @@ async function handleCommand(cmd, params = {}) {
   }
 
   if (cmd === "navigate_page") {
-    if (params.url && (params.type || "url") === "url" && params.pageId == null && !(await listGroupTabs(groupKey, false)).length) return handleCommand("new_page", params);
-    const tab = await resolveTargetTab(params, groupKey);
     const navType = params.type || "url";
+    if (navType === "url" && params.url && params.url !== "about:blank") {
+      try { new URL(params.url); } catch { throw new Error(`Invalid URL: ${params.url}`); }
+    }
+    if (params.url && navType === "url" && params.pageId == null && !(await listGroupTabs(groupKey, false)).length) return handleCommand("new_page", params);
+    const tab = await resolveTargetTab(params, groupKey);
     if (navType === "reload") {
       await chrome.tabs.reload(tab.id, { bypassCache: Boolean(params.ignoreCache) });
     } else if (navType === "back") {
@@ -795,16 +877,17 @@ async function handleCommand(cmd, params = {}) {
     }
     await waitForTabComplete(tab.id, params.timeout || 15000, true);
     await ensurePageTelemetry(tab.id);
-    await wakeBackgroundPage(tab.id);
     const updated = await chrome.tabs.get(tab.id);
-    await waitReady(updated.id);
+    const wr = await waitReady(updated.id);
+    if (wr && wr.errorPage) {
+      throw new Error(`Navigation failed for ${params.url || updated.url}: page could not be reached (${wr.error || "DNS/network error"})`);
+    }
     return withAutoSnapshot(`Navigated pageId=${updated.id} to ${updated.url} (${updated.title || ""}).`, "URL ->", { pageId: updated.id });
   }
 
   if (cmd === "take_snapshot") {
-    const tab = await resolveTargetTab(params, groupKey);
-    await ensurePageTelemetry(tab.id);
-    await wakeBackgroundPage(tab.id);
+    const tab = params._skipPrep && params.pageId ? { id: Number(params.pageId), url: "" } : await resolveTargetTab(params, groupKey);
+    if (!params._skipPrep) await ensurePageTelemetry(tab.id);
     const [res] = await chrome.scripting.executeScript({
       target: { tabId: tab.id },
       args: [String(params.selector || ""), Boolean(params.full)],
@@ -832,8 +915,13 @@ async function handleCommand(cmd, params = {}) {
           return out;
         };
 
+        const clearOldUids = (root) => {
+          if (!root || !root.querySelectorAll) return;
+          for (const old of root.querySelectorAll("[data-cortex-uid]")) old.removeAttribute("data-cortex-uid");
+          for (const node of root.querySelectorAll("*")) if (node.shadowRoot) clearOldUids(node.shadowRoot);
+        };
+        clearOldUids(document);
         const els = collectElements(scopeEl || document);
-        for (const old of document.querySelectorAll("[data-cortex-uid]")) { if (!els.includes(old)) old.removeAttribute("data-cortex-uid"); }
         for (const el of els) {
           const lbl0 = el.labels && el.labels[0];
           const rect = el.getBoundingClientRect();
@@ -922,6 +1010,9 @@ async function handleCommand(cmd, params = {}) {
             const tag = node.tagName;
             if (/^(SCRIPT|STYLE|NOSCRIPT|SVG|NAV|ASIDE)$/.test(tag)) return "";
             if (node.hidden || node.getAttribute("aria-hidden") === "true") return "";
+            if (node.style && (node.style.display === "none" || node.style.visibility === "hidden")) return "";
+            const cs = getComputedStyle(node);
+            if (cs.display === "none" || cs.visibility === "hidden") return "";
           }
           let acc = "";
           if (node.shadowRoot) acc += deepText(node.shadowRoot) + "\n";
@@ -1150,7 +1241,11 @@ async function handleCommand(cmd, params = {}) {
       const hs = ob && ob.heads && ob.heads.length ? ` Page shows: ${ob.heads.map((h) => JSON.stringify(h)).join(" / ")}.` : "";
       return `Clicked [${params.uid}] (${res.result.tag}${res.result.text ? `: "${res.result.text}"` : ""}) -> opened NEW TAB pageId=${nt.id} "${t2.title || ""}" (${t2.url}); it is now the selected page.${hs} take_snapshot for more; select_page pageId=${tab.id} to go back.`;
     }
-    const after = await observeUntilChange(tab.id, before, cmd === "click" ? 1500 : 600);
+    if (cmd === "hover" && res.result.reveals) {
+      const chg = " -> hover shows: " + res.result.reveals.map((x) => JSON.stringify(x)).join(" | ");
+      return { text: `Hovered [${params.uid}] (${res.result.tag}${res.result.text ? `: "${res.result.text}"` : ""})${chg}` };
+    }
+    const after = await observeUntilChange(tab.id, before, cmd === "click" ? 1500 : 500, cmd === "click" ? 120 : 80);
     const dlg = cmd === "click" ? await takeDialogs(tab.id) : "";
     let chg = describeChange(before, after);
     if (dlg) chg = dlg + chg.replace(/ -> no visible change.*/, "");
@@ -1232,21 +1327,21 @@ async function handleCommand(cmd, params = {}) {
           const typable = el.tagName === "INPUT" || el.isContentEditable;
           if (typable) { realClick(el); setValFn(el, val, false); } else realClick(el);
           let hit = null, typedInPopup = typable;
-          for (const t0 = Date.now(); !hit && Date.now() - t0 < 3000; ) {
-            await sleep(60);
+          for (const t0 = Date.now(); !hit && Date.now() - t0 < 2500; ) {
+            await sleep(20);
             hit = match(pool());
             // Typed fields (dates, free text with suggestions) keep the typed value: stop waiting once the popup clearly holds no such option.
-            if (!hit && typable && nzA(el.value || "").includes(want.slice(0, 18))) { const p = pool(); const dt = Date.now() - t0; if ((p.length && dt >= 600 && !p.some((o) => L(o).includes(want.slice(0, 3)))) || (!p.length && dt >= 1500)) break; }
-            if (!hit && !typedInPopup && Date.now() - t0 >= 400) {
+            if (!hit && typable && nzA(el.value || "").includes(want.slice(0, 18))) { const p = pool(); const dt = Date.now() - t0; if ((p.length && dt >= 300 && !p.some((o) => L(o).includes(want.slice(0, 3)))) || (!p.length && dt >= 800)) break; }
+            if (!hit && !typedInPopup && Date.now() - t0 >= 250) {
               const a = document.activeElement;
               if (a && a !== el && a.tagName === "INPUT") { setValFn(a, val, false); typedInPopup = true; }
             }
           }
-          if (hit) { realClick(hit); await sleep(250); }
+          if (hit) { realClick(hit); await sleep(40); }
           else if (typable || typedInPopup) {
             const a = document.activeElement || el;
             for (const ty of ["keydown", "keyup"]) a.dispatchEvent(new KeyboardEvent(ty, { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true, cancelable: true }));
-            await sleep(300);
+            await sleep(60);
           }
           // Verify: the control, or its field container (chips/pills), now shows the value.
           let box = el; for (let i = 0; i < 3 && box.parentElement; i++) box = box.parentElement;
@@ -1382,9 +1477,13 @@ async function handleCommand(cmd, params = {}) {
             count++;
             lastEl = el2;
             const got = typeof el2.value === "string" ? el2.value : (el2.innerText || "");
+            const optLabel = el2.tagName === "SELECT" && el2.selectedOptions && el2.selectedOptions[0] ? (el2.selectedOptions[0].text || "") : "";
+            const wantLow = String(item.value ?? "").slice(0, 20).toLowerCase();
+            const matchedVal = got.toLowerCase().includes(wantLow) || (optLabel && optLabel.toLowerCase().includes(wantLow));
             el2.setAttribute("data-cxf", String(filled.length));
             const nm = (el2.getAttribute("aria-label") || el2.getAttribute("name") || item.uid || el2.tagName).replace(/\s+/g, " ").slice(0, 30);
-            filled.push(nm + "=" + JSON.stringify(got.slice(0, 40)) + (got.toLowerCase().includes(String(item.value ?? "").slice(0, 20).toLowerCase()) ? "" : " (MISMATCH: field did not take the value)"));
+            const shownVal = optLabel && !got.toLowerCase().includes(wantLow) ? optLabel : got;
+            filled.push(nm + "=" + JSON.stringify(shownVal.slice(0, 40)) + (matchedVal ? "" : " (MISMATCH: field did not take the value)"));
           }
         }
         if (submitKey && lastEl) {
@@ -1393,19 +1492,24 @@ async function handleCommand(cmd, params = {}) {
           if (submitKey === "Enter" && lastEl.form) lastEl.form.requestSubmit?.();
         }
         if (!count) return { ok: false, error: "Nothing was filled." };
-        return { ok: true, count, filled };
+        const hasCombobox = !!document.querySelector("[data-cxf][role=combobox],[data-cxf][aria-autocomplete],[data-cxf][list]");
+        if (!hasCombobox) {
+          for (const e of document.querySelectorAll("[data-cxf]")) e.removeAttribute("data-cxf");
+        }
+        return { ok: true, count, filled, hasCombobox };
       },
     });
     if (!res?.result?.ok) throw new Error(res?.result?.error || "Input failed");
-    const fillAfter = await observeUntilChange(tab.id, fillBefore, 800);
+    const fillAfter = await observeUntilChange(tab.id, fillBefore, 600, 60);
     const fchg = describeChange(fillBefore, fillAfter).replace(/ -> no visible change.*$/, "");
     const filled = res.result.filled || [];
-    try {
-      const [cb] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => !!document.querySelector("[data-cxf][role=combobox],[data-cxf][aria-autocomplete],[data-cxf][list]") });
-      if (cb && cb.result) await new Promise((r) => setTimeout(r, 300));
-      const [fin] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => [...document.querySelectorAll("[data-cxf]")].map((e) => { const i = +e.getAttribute("data-cxf"); e.removeAttribute("data-cxf"); return [i, typeof e.value === "string" ? e.value : (e.innerText || "")]; }) });
-      for (const [i, v] of (fin && fin.result) || []) if (filled[i] && !filled[i].includes("=" + JSON.stringify(String(v).slice(0, 40)))) filled[i] = filled[i].replace(/ (MISMATCH[^)]*)$/, "") + " -> now " + JSON.stringify(String(v).slice(0, 40));
-    } catch { /* page navigated */ }
+    if (res.result.hasCombobox) {
+      try {
+        await new Promise((r) => setTimeout(r, 80));
+        const [fin] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => [...document.querySelectorAll("[data-cxf]")].map((e) => { const i = +e.getAttribute("data-cxf"); e.removeAttribute("data-cxf"); return [i, typeof e.value === "string" ? e.value : (e.innerText || "")]; }) });
+        for (const [i, v] of (fin && fin.result) || []) if (filled[i] && !filled[i].includes("=" + JSON.stringify(String(v).slice(0, 40)))) filled[i] = filled[i].replace(/ (MISMATCH[^)]*)$/, "") + " -> now " + JSON.stringify(String(v).slice(0, 40));
+      } catch { /* page navigated */ }
+    }
     return { text: `Filled ${res.result.count}: ${filled.join(", ")}${fchg}` };
   }
 
@@ -1483,7 +1587,7 @@ async function handleCommand(cmd, params = {}) {
         },
       });
       if (res?.result) return { text: `Found "${res.result}" on page.` };
-      await new Promise((r) => setTimeout(r, 350));
+      await new Promise((r) => setTimeout(r, 50));
     }
     throw new Error(`Timed out waiting for text: ${targets.join(", ")}`);
   }
