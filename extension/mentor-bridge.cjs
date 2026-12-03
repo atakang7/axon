@@ -827,9 +827,11 @@ function isStrongReply(reply) {
 
 async function sendPromptViaExtension(siteKey, promptText, sessionKey, opts = {}) {
   const callStartMs = Date.now();
-  // brother writes plans and first versions: a 120s cut handed the agent half
-  // an answer. Judges stay short.
-  const totalBudgetMs = opts.brother ? 900000 : Math.min(opts.timeoutMs || 120000, 125000);
+  // brother writes plans and first versions and may think 20+ minutes: no
+  // clock cuts it. It waits while ChatGPT streams or its text grows and gives
+  // up only after brotherStallMs with no change at all. Judges stay short.
+  const brotherStallMs = opts.brotherStallMs || 300000;
+  const totalBudgetMs = opts.brother ? brotherStallMs : Math.min(opts.timeoutMs || 120000, 125000);
   const hardDeadline = callStartMs + totalBudgetMs;
 
   const prep = await prepareAndInjectJudge(siteKey, promptText, sessionKey, opts);
@@ -843,7 +845,7 @@ async function sendPromptViaExtension(siteKey, promptText, sessionKey, opts = {}
 
   const postInjectMs = Date.now();
   const firstActivityDeadline = Math.min(postInjectMs + firstActivityMs, hardDeadline);
-  const deadline = hardDeadline;
+  let deadline = hardDeadline;
   let lastText = "";
   let stableTicks = 0;
   let sawStreaming = false;
@@ -874,6 +876,7 @@ async function sendPromptViaExtension(siteKey, promptText, sessionKey, opts = {}
     }
     trace("poll", snap ? `streaming=${snap.streaming} count=${snap.count}/${prevCount} len=${(snap.last || "").length} last=${JSON.stringify((snap.last || "").slice(-60))}` : "null");
     if (snap?.streaming) sawStreaming = true;
+    if (opts.brother && (snap.streaming || (snap.last || "") !== lastText)) deadline = Date.now() + brotherStallMs;
     // A background tab can finish the reply without rendering it (Claude shows
     // an empty page). Reload the chat once so the answer is in the DOM.
     emptyTicks = (sawStreaming && !snap.streaming && !snap.count && !snap.last) ? emptyTicks + 1 : 0;
