@@ -590,6 +590,7 @@ async function prepareAndInjectJudge(siteKey, promptText, sessionKey, opts = {})
 
   trace("before-poll done");
   let injected = await mentorAction(tabId, "inject", boxes.sites[siteKey], promptText, Boolean(opts.focusTab), 45000, extCall);
+  trace("inject " + siteKey + " " + JSON.stringify(injected).slice(0, 300) + " url=" + (st?.url || tabInfo.url));
   if (!injected?.ok) {
     const extraRepaired = await backfireRepair(tabId, siteKey, boxes, extCall);
     for (const r of extraRepaired) {

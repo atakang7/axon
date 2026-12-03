@@ -217,7 +217,7 @@ async function typeKeys(tabId, text) {
 }
 
 async function trustedSubmit(tab, params) {
-  const sendSel = params.cfg?.send || "button[aria-label*=Send i],button.send-button,button[data-testid=send-button]";
+  const sendSel = params.cfg?.sendButton || params.cfg?.send || "button[aria-label*=Send i],button.send-button,button[data-testid=send-button]";
   const compSel = params.cfg?.composer || "[contenteditable=true]";
   const ev = await cdp(tab.id, "Runtime.evaluate", { returnByValue: true, expression: `(()=>{const c=document.querySelector(${JSON.stringify(compSel)});if(!c)return null;c.focus();document.execCommand("selectAll");return 1})()` });
   if (!ev?.result?.value) return { ok: false, why: "no-composer" };
@@ -750,7 +750,10 @@ function describeChange(before, after) {
 async function withAutoSnapshot(text, change, params) {
   if (!/URL ->|dialog opened|dialog closed|screen now|new controls:/.test(change)) return { text };
   try {
-    const snap = await Promise.race([handleCommand("take_snapshot", { pageId: params.pageId, _skipPrep: true }), new Promise((r) => setTimeout(() => r(null), 6000))]);
+    const shoot = () => Promise.race([handleCommand("take_snapshot", { pageId: params.pageId, _skipPrep: true }), new Promise((r) => setTimeout(() => r(null), 6000))]);
+    let snap = await shoot();
+    // A cold load can settle before the page has a title or any control: look once more.
+    if (snap && !/\[e\d+\]/.test(String(snap.text || ""))) { await new Promise((r) => setTimeout(r, 1500)); snap = (await shoot()) || snap; }
     if (!snap) return { text: text + "\n(page is heavy; auto-snapshot skipped — take_snapshot with selector if you need UIDs)" };
     if (String(snap.text || "").length > 7000) snap.text = String(snap.text).slice(0, 6000) + "\n...(truncated; take_snapshot with selector for more)";
     const body = String(snap?.text || "").split("\n").filter((l) => !/^PageId:/.test(l)).join("\n");
@@ -1756,12 +1759,13 @@ async function handleCommand(cmd, params = {}) {
       // Sites whose send path stalls in a hidden page (Gemini) get the council window restored, still unfocused.
       let winState = "";
       try { const w = await chrome.windows.get(tab.windowId); winState = w.state; if (params.cfg?.needsVisibleWindow && (opName === "inject" || opName === "attach") && w.state === "minimized") { await chrome.windows.update(tab.windowId, { state: "normal", focused: false }); await new Promise((r) => setTimeout(r, 300)); } } catch { /* ignore */ }
-      if (opName === "inject" && /gemini\.google\.com/.test(tab.url || "")) {
+      // Real keystrokes for sites that ignore synthetic input (Gemini) or send a stale saved draft (ChatGPT).
+      if (opName === "inject" && /gemini\.google\.com|chatgpt\.com/.test(tab.url || "")) {
         let lastWhy = "";
         for (let attempt = 0; attempt < 2; attempt++) {
           try {
             if (attempt) {
-              await cdp(tab.id, "Page.navigate", { url: "https://gemini.google.com/app" });
+              await cdp(tab.id, "Page.navigate", { url: params.cfg?.newUrl || "https://gemini.google.com/app" });
               for (let k = 0; k < 40; k++) { await new Promise((r) => setTimeout(r, 250)); const c = await cdp(tab.id, "Runtime.evaluate", { returnByValue: true, expression: `!!document.querySelector(${JSON.stringify(params.cfg?.composer || "[contenteditable=true]")})&&document.readyState==="complete"` }); if (c?.result?.value) break; }
               await new Promise((r) => setTimeout(r, 800));
             }
@@ -1974,6 +1978,10 @@ async function handleCommand(cmd, params = {}) {
             ) || null;
           };
 
+          // The composer must hold OUR prompt, not just any text (a restored draft looks non-empty).
+          const normText = (v) => String(v || "").replace(/\s+/g, "");
+          const promptHead = normText(text).slice(0, 40);
+          const hasOurText = () => normText(getComposerText()).includes(promptHead);
           activateEl(comp);
           let usedInputMethod = "";
           let pasteHandled = false;
@@ -1996,6 +2004,13 @@ async function handleCommand(cmd, params = {}) {
               comp.dispatchEvent(new InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "deleteContentBackward" }));
               document.execCommand("delete", false);
             }
+            // Sites restore a saved draft (ChatGPT): make sure it is really gone.
+            if (getComposerText().length > 0) {
+              comp.focus();
+              document.execCommand("selectAll", false);
+              document.execCommand("delete", false);
+              await __sleep(60);
+            }
 
             const placeCaret = () => {
               const caretTarget = comp.querySelector("p") || comp;
@@ -2013,7 +2028,7 @@ async function handleCommand(cmd, params = {}) {
               if (ok || getComposerText().length > 0) {
                 comp.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: val }));
               }
-              return getComposerText().length > 0;
+              return hasOurText();
             };
 
             const tryPaste = async () => {
@@ -2027,7 +2042,7 @@ async function handleCommand(cmd, params = {}) {
                 if (!notCancelled) pasteHandled = true;
               } catch { /* ignore */ }
               await __sleep(220);
-              return getComposerText().length > 0 || (pasteHandled && Boolean(findEnabledSend()));
+              return hasOurText() || (pasteHandled && getComposerText().length === 0 && Boolean(findEnabledSend()));
             };
 
             const isQuill = comp.classList.contains("ql-editor");
@@ -2074,6 +2089,9 @@ async function handleCommand(cmd, params = {}) {
           const hadInlineText = getComposerText().length > 0;
           if (!hadInlineText && !enabledSend) {
             return { ok: false, reason: "composer-empty-after-inject" };
+          }
+          if (hadInlineText && !hasOurText()) {
+            return { ok: false, reason: "composer-holds-other-text", composerHead: normText(getComposerText()).slice(0, 60) };
           }
           if (!usedInputMethod && enabledSend && pasteHandled) {
             usedInputMethod = "paste-chip";
@@ -2222,7 +2240,7 @@ async function handleCommand(cmd, params = {}) {
       const out = res ? res.result : null;
       if (opName === "inject" && out && out.reason === "send-not-submitted") {
         try {
-          const sendSel = params.cfg?.send || "button[aria-label*=Send i],button.send-button,button[data-testid=send-button]";
+          const sendSel = params.cfg?.sendButton || params.cfg?.send || "button[aria-label*=Send i],button.send-button,button[data-testid=send-button]";
           const ev = await cdp(tab.id, "Runtime.evaluate", { returnByValue: true, expression: `(()=>{const c=document.querySelector(${JSON.stringify(params.cfg?.composer || "[contenteditable=true]")});c&&c.focus();document.execCommand("selectAll");const b=[...document.querySelectorAll(${JSON.stringify(sendSel)})].find(x=>x.offsetParent);if(!b)return null;const r=b.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()` });
           const pt = ev?.result?.value;
           if (params.text) await cdp(tab.id, "Input.insertText", { text: String(params.text) });

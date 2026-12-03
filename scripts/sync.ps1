@@ -72,6 +72,15 @@ foreach ($d in (Join-Path $HOME '.config\axon'), (Join-Path $HOME '.config\corte
     if (Test-Path $d) { Copy-Item -Force $bridge (Join-Path $d 'mentor-bridge.cjs'); Write-Host "bridge -> $d" }
 }
 
+# 4b. Chrome extension: Chrome loads it unpacked from the cortex config dir; the hub reloads it
+Step 'chrome extension'
+$ce = Join-Path $HOME '.config\cortex\chrome-extension'
+if (Test-Path $ce) {
+    Copy-Item -Force -Recurse (Join-Path $repo 'chrome-extension\*') $ce
+    try { Invoke-RestMethod -Method Post -TimeoutSec 5 -Uri 'http://127.0.0.1:19335/call' -Body '{"command":"reload_self","params":{}}' | Out-Null; Write-Host "chrome extension -> $ce (reloaded)" }
+    catch { Write-Host "chrome extension -> $ce (hub not running; reload it in chrome://extensions)" }
+}
+
 # 5. VS Code extension, only when its version moved
 Step 'vscode extension'
 $ver = (Get-Content -Raw (Join-Path $repo 'extension\package.json') | ConvertFrom-Json).version
