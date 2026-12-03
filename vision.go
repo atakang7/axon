@@ -85,3 +85,13 @@ func openRouterVision(catalogURL string) map[string]bool {
 	visionCache[catalogURL] = m
 	return m
 }
+
+// selfCard tells the model what it actually is and can do, so it does not
+// overreach (seeing images it cannot see) or underuse what it has.
+func (c *Client) selfCard() string {
+	see := "You cannot see images: never claim to; send screenshots to brother or council and act on their answer."
+	if c.acceptsImages() {
+		see = "You can see images: look at screenshots yourself with view_image before asking anyone."
+	}
+	return "# YOU\nModel: " + c.cfg.Provider.Model + ". " + see + " You are a fast executor, not a planner: planning, direction and taste come from brother; hard reasoning from council."
+}

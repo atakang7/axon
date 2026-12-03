@@ -1081,7 +1081,7 @@ function synthesizeMaximizer(results, mode = "ask") {
 const MENTOR_TOOLS = [
   {
     name: "brother",
-    description: "Your one frontier brother (default ChatGPT; MENTOR_BROTHER=claude|gemini): a single chat that stays with you for the whole task, so it remembers the contract and every earlier exchange. Use it to write and agree the contract before any work, and when stuck or deciding. Answers in full. Judges (council) are only for checking the end result against the contract.",
+    description: "Your brother: ChatGPT, and it IS the user (their memory, taste, email and connected accounts; web search, deep research, image generation, code execution). One chat for the whole task, so it remembers every earlier exchange. It owns planning and every decision: send it the user's request first and take its plan, its done-check and its options; ask it whenever a decision or direction comes up. You execute; it decides.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1098,7 +1098,7 @@ const MENTOR_TOOLS = [
   },
   {
     name: "council",
-    description: "Ask your 3 Frontier brothers (ChatGPT + Claude + Gemini) simultaneously in parallel ($0 cost, 100% background tabs with background wake/scroll keepalive, waiting up to 2 minutes max so deep-thinking/web-search judges finish reliably). Automatically appends 'Answer in 3 strong sentences, condense as much as you can.' for high factual density. Supports TWO modes via continue_thread: (1) Disposable temporary judges (continue_thread=false, default) — fresh clean chat per question; (2) Long-context iterative threads (continue_thread=true) — multi-turn persistent architectural collaboration in the same live thread.",
+    description: "Pragmatic reasoners (Claude + Gemini; ChatGPT too unless judges is narrowed), no memory of the user: use them for hard reasoning (specs, edge cases, which approach works, what will break) and to judge results; taste and direction belong to brother. Asks them simultaneously in parallel ($0 cost, 100% background tabs with background wake/scroll keepalive, waiting up to 2 minutes max so deep-thinking/web-search judges finish reliably). Automatically appends 'Answer in 3 strong sentences, condense as much as you can.' for high factual density. Supports TWO modes via continue_thread: (1) Disposable temporary judges (continue_thread=false, default) — fresh clean chat per question; (2) Long-context iterative threads (continue_thread=true) — multi-turn persistent architectural collaboration in the same live thread.",
     inputSchema: {
       type: "object",
       properties: {
