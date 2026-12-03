@@ -1,0 +1,46 @@
+package axon
+
+import (
+	"encoding/json"
+	"testing"
+)
+
+func gateAgent(msgs ...Msg) *Agent {
+	return &Agent{tools: []Tool{{Name: "brother"}, {Name: "council"}, {Name: "write_file"}, {Name: "bash"}},
+		session: &Session{Messages: msgs}}
+}
+
+func gcall(id, name, args string) Msg {
+	var tc ToolCall
+	tc.ID, tc.Function.Name, tc.Function.Arguments = id, name, args
+	return Msg{Role: "assistant", ToolCalls: []ToolCall{tc}}
+}
+
+func gresult(id, out string) Msg { return Msg{Role: "tool", ToolCallID: id, Content: out} }
+
+func TestTeamGate(t *testing.T) {
+	write := json.RawMessage(`{"path":"a.js","mode":"save","content":"x"}`)
+	user := Msg{Role: "user", Content: "make a game"}
+
+	if gateAgent(user).teamBlock("write_file", write) == "" {
+		t.Fatal("write before brother must be refused")
+	}
+	if gateAgent(user).teamBlock("bash", json.RawMessage(`{"command":"python - <<EOF\nopen('a.js','w').write('x')\nEOF"}`)) == "" {
+		t.Fatal("bash write before brother must be refused")
+	}
+	if gateAgent(user).teamBlock("bash", json.RawMessage(`{"command":"ls -a"}`)) != "" {
+		t.Fatal("read-only bash must pass")
+	}
+	asked := []Msg{user, gcall("b", "brother", `{}`), gresult("b", "1/1 responded: plan")}
+	if gateAgent(asked...).teamBlock("write_file", write) != "" {
+		t.Fatal("write after brother must pass")
+	}
+	shot := append(append([]Msg{}, asked...), gcall("s", "view_image", `{}`), gresult("s", "img"))
+	if gateAgent(shot...).teamBlock("write_file", write) == "" {
+		t.Fatal("write right after a screenshot must be refused")
+	}
+	judged := append(append([]Msg{}, shot...), gcall("c", "council", `{}`), gresult("c", "2/2 responded: FAIL"))
+	if gateAgent(judged...).teamBlock("write_file", write) != "" {
+		t.Fatal("write after council saw the shot must pass")
+	}
+}
