@@ -24,7 +24,7 @@ const readline = require("node:readline");
 const HUB_HOST = "127.0.0.1";
 const HUB_PORT = Number(process.env.CORTEX_CHROME_HUB_PORT || 19335);
 const HOME = process.env.SNAP_REAL_HOME || os.homedir();
-const CONFIG_DIR = [path.join(HOME, ".config", "axon"), path.join(HOME, ".config", "cortex")].find((d) => fs.existsSync(d)) || path.join(HOME, ".config", "axon");
+const CONFIG_DIR = [path.join(HOME, ".config", "cortex"), path.join(HOME, ".config", "axon")].find((d) => fs.existsSync(d)) || path.join(HOME, ".config", "axon");
 const BOXES_PATH = path.join(CONFIG_DIR, "mentor-boxes.json");
 const THREADS_PATH = path.join(CONFIG_DIR, "mentor-threads.json");
 const EXT_DIR = path.join(CONFIG_DIR, "chrome-extension");
@@ -841,7 +841,7 @@ async function sendPromptViaExtension(siteKey, promptText, sessionKey, opts = {}
     // A background tab can finish the reply without rendering it (Claude shows
     // an empty page). Reload the chat once so the answer is in the DOM.
     emptyTicks = (sawStreaming && !snap.streaming && !snap.count && !snap.last) ? emptyTicks + 1 : 0;
-    if (emptyTicks >= 2 && !reloaded) {
+    if (emptyTicks >= 2 && !reloaded && !snap.promptSeen) {
       reloaded = true;
       trace("reload empty tab");
       await extCall("navigate_page", { groupKey: opts.groupKey || "cortex-council", pageId: tabId, type: "reload" }, 10000).catch(() => null);
