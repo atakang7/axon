@@ -81,8 +81,9 @@ type option struct {
 func ShowOptionsTool(ws Workspace) Tool {
 	desc := "Plan by showing, not asking. Use ONLY when a NEW goal's direction is unclear (look, format, behavior). " +
 		"Never ask the user to define things in words and never ask about small things: decide those yourself. " +
-		"Give 2-4 options that are truly different directions, each with a concrete preview the user can judge at a glance " +
-		"(an HTML mockup starting with '<', a real sample of the text/format, or a step-by-step demo of the behavior). " +
+		"Give 2-4 options that are truly different directions, each with a SHORT concrete preview the user can judge at a glance: " +
+		"a few lines of the actual text/format, a 3-5 step behavior demo, or a known reference (\"looks like Hollow Knight: hand-drawn, muted, side view\"). " +
+		"Max 600 characters per preview. No drawn mockups, no SVG, no full pages. Decide fast and write the options straight into this call; never draft or iterate them in your thinking. " +
 		"Mark exactly one recommended. After this call, end your turn: the user answers with a letter or a revision. " +
 		"On a revision, call again with options narrowed around what they picked. When they accept one, call " + toolLockDirection + " and execute with no more questions. " +
 		"Refused for a goal that is already locked."
@@ -95,7 +96,7 @@ func ShowOptionsTool(ws Workspace) Tool {
 		"options": arr(obj("object", props{
 			"title":       strSchema("2-5 words"),
 			"why":         strSchema("One line: what this direction is and why it may fit"),
-			"preview":     strSchema("The concrete sample: HTML mockup (starts with '<'), text sample, or behavior demo"),
+			"preview":     strSchema("Short concrete sample, max 600 chars: text sample, behavior demo, or a known reference"),
 			"recommended": boolSchema("true on exactly one option"),
 		}, []string{"title", "why", "preview"})),
 	}, []string{"goal", "question", "options"}), Fn: func(ctx context.Context, raw json.RawMessage) (string, error) {
@@ -121,6 +122,9 @@ func ShowOptionsTool(ws Workspace) Tool {
 		for i, o := range a.Options {
 			if strings.TrimSpace(o.Preview) == "" {
 				return "", fmt.Errorf("show_options: option %d has no preview; every option needs a concrete sample", i+1)
+			}
+			if n := len(o.Preview); n > 600 {
+				return "", fmt.Errorf("show_options: option %d preview is %d chars; max 600. Use a few lines or a known reference, not a mockup", i+1, n)
 			}
 			k := strings.Join(strings.Fields(strings.ToLower(o.Preview)), " ")
 			if j, dup := seen[k]; dup {
