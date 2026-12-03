@@ -1,0 +1,52 @@
+const fs = require("node:fs");
+const path = require("node:path");
+const test = require("node:test");
+const assert = require("node:assert");
+
+const root = path.resolve(__dirname, "..");
+
+// The files vsce actually ships. Anything they require at load time must be in
+// that list too, or activation throws before a single webview is registered and
+// the view looks like it "does not open".
+const SHIPPED = ["extension-v2.js", "event-ledger.js", "mic-capture.js", "claude-token.js"];
+
+function ignorePatterns() {
+  return fs
+    .readFileSync(path.join(root, ".vscodeignore"), "utf8")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith("#"));
+}
+
+function isStripped(relative) {
+  return ignorePatterns().some((pattern) => {
+    if (pattern.endsWith("/**")) {
+      const dir = pattern.slice(0, -3);
+      return relative === dir || relative.startsWith(`${dir}/`);
+    }
+    return relative === pattern;
+  });
+}
+
+test("every module the shipped extension requires is packaged", () => {
+  for (const file of SHIPPED) {
+    const source = fs.readFileSync(path.join(root, file), "utf8");
+    for (const match of source.matchAll(/require\("(\.[^"]+)"\)/g)) {
+      const joined = path.posix.join(path.posix.dirname(file), match[1]);
+      const target = joined.endsWith(".js") ? joined : `${joined}.js`;
+      assert.ok(fs.existsSync(path.join(root, target)), `${file} requires ${match[1]}, which does not exist`);
+      assert.ok(
+        !isStripped(target),
+        `${file} requires ${target}, but .vscodeignore strips it from the package: the installed ` +
+          "extension throws on load and never registers its view. Move the module out of an ignored directory."
+      );
+    }
+  }
+});
+
+test("the entry point and every file it loads are packaged", () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
+  const main = pkg.main.replace(/^\.\//, "");
+  assert.ok(fs.existsSync(path.join(root, main)), `package.json main ${pkg.main} does not exist`);
+  assert.ok(!isStripped(main), `package.json main ${main} is excluded by .vscodeignore`);
+});

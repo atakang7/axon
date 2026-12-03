@@ -1,0 +1,76 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+  # semantic-release commits `chore(release): [skip ci]` back to main, which
+  # by design does not trigger this workflow. If a release fails partway,
+  # main is then ahead of the last attempt and re-running the old run just
+  # reports "local branch is behind". This is the way back in without
+  # pushing an empty commit.
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # The gate is a prerequisite, not a parallel workflow. Both this and CI
+  # trigger on push to main, so without this dependency a commit that fails
+  # tests still cuts a release — the two workflows would simply race.
+  gate:
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    name: semantic-release
+    needs: gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Align latest release tag with main history
+        run: |
+          latest_tag="$(git tag --list 'v[0-9]*' --sort=-version:refname | head -n1)"
+          [ -n "$latest_tag" ] || exit 0
+
+          latest_version="${latest_tag#v}"
+          release_commit="$(git log --format='%H' --grep="^chore(release): ${latest_version} " -n1)"
+          [ -n "$release_commit" ] || exit 0
+
+          git tag -f "$latest_tag" "$release_commit"
+
+      - name: Run semantic-release
+        id: semantic
+        uses: cycjimmy/semantic-release-action@v4
+        with:
+          semantic_version: 23
+          extra_plugins: |
+            conventional-changelog-conventionalcommits@7
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # semantic-release only determines the version and tags/publishes the
+      # release; it no longer writes release notes. GitHub's own generator
+      # (categorized PR list, contributors, compare link) fills the body
+      # instead, so there is one changelog source of truth — the release
+      # page — and nothing needs to be committed back to main.
+      - name: Fill release notes from GitHub's auto-generated notes
+        if: steps.semantic.outputs.new_release_published == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.semantic.outputs.new_release_git_tag }}
+        run: |
+          notes=$(gh api "repos/${{ github.repository }}/releases/generate-notes" -f tag_name="$TAG" --jq .body)
+          gh release edit "$TAG" --notes "$notes"

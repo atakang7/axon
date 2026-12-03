@@ -1,0 +1,73 @@
+// shot.cjs URL OUTDIR WAIT_MS NAME:WxH[:mobile] ...
+// Opens URL in real headless Chrome per viewport (true device emulation, not
+// --window-size), waits, screenshots, and reports console errors, page
+// exceptions and failed requests as one JSON line.
+const { spawn } = require("child_process");
+const fs = require("fs"), os = require("os"), path = require("path");
+
+const [url, outDir, waitMs, ...views] = process.argv.slice(2);
+const chrome = process.env.AXON_CHROME || [
+  "C:/Program Files/Google/Chrome/Application/chrome.exe",
+  "C:/Program Files (x86)/Google/Chrome/Application/chrome.exe",
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  "/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser",
+].find((p) => fs.existsSync(p));
+if (!chrome) { console.log(JSON.stringify({ error: "no Chrome found; set AXON_CHROME" })); process.exit(0); }
+
+const prof = fs.mkdtempSync(path.join(os.tmpdir(), "axon-shot-"));
+const proc = spawn(chrome, ["--headless=new", "--remote-debugging-port=0", "--user-data-dir=" + prof,
+  "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", "--enable-webgl", "--ignore-gpu-blocklist", "about:blank"], { stdio: "ignore" });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const done = (o) => { console.log(JSON.stringify(o)); try { proc.kill(); } catch {} setTimeout(() => { try { fs.rmSync(prof, { recursive: true, force: true }); } catch {} process.exit(0); }, 300); };
+
+(async () => {
+  let port;
+  for (let i = 0; i < 100 && !port; i++) {
+    try { port = fs.readFileSync(path.join(prof, "DevToolsActivePort"), "utf8").split("\n")[0]; } catch { await sleep(100); }
+  }
+  if (!port) return done({ error: "Chrome did not start" });
+  const ver = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
+  const ws = new WebSocket(ver.webSocketDebuggerUrl);
+  await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
+  let id = 0; const wait = new Map(); const listeners = [];
+  ws.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    if (m.id && wait.has(m.id)) { wait.get(m.id)(m); wait.delete(m.id); }
+    else listeners.forEach((f) => f(m));
+  };
+  const send = (method, params = {}, sessionId) => new Promise((r) => { const i = ++id; wait.set(i, r); ws.send(JSON.stringify({ id: i, method, params, sessionId })); });
+
+  const shoot = async (v) => {
+    const [name, size, kind] = v.split(":"); const [w, h] = size.split("x").map(Number); const mobile = kind === "mobile";
+    const { result: { targetId } } = await send("Target.createTarget", { url: "about:blank" });
+    const { result: { sessionId } } = await send("Target.attachToTarget", { targetId, flatten: true });
+    const problems = [];
+    let loaded = false;
+    listeners.push((m) => {
+      if (m.sessionId !== sessionId) return;
+      const p = m.params || {};
+      const noise = (u) => /\/favicon\.ico$/.test(u || "");
+      if (m.method === "Runtime.exceptionThrown") problems.push("exception: " + (p.exceptionDetails?.exception?.description || p.exceptionDetails?.text || "").split("\n")[0]);
+      if (m.method === "Runtime.consoleAPICalled" && p.type === "error") problems.push("console.error: " + p.args.map((a) => a.value ?? a.description ?? "").join(" ").slice(0, 200));
+      if (m.method === "Log.entryAdded" && p.entry.level === "error" && !noise(p.entry.url)) problems.push("log: " + p.entry.text.slice(0, 200) + (p.entry.url ? " (" + p.entry.url + ")" : ""));
+      if (m.method === "Network.responseReceived" && p.response.status >= 400 && !noise(p.response.url)) problems.push(`http ${p.response.status}: ${p.response.url}`);
+      if (m.method === "Network.loadingFailed" && !p.canceled) problems.push("failed: " + p.errorText);
+      if (m.method === "Page.loadEventFired") loaded = true;
+    });
+    for (const d of ["Page.enable", "Runtime.enable", "Log.enable", "Network.enable"]) await send(d, {}, sessionId);
+    await send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile }, sessionId);
+    if (mobile) await send("Emulation.setTouchEmulationEnabled", { enabled: true }, sessionId);
+    await send("Page.navigate", { url }, sessionId);
+    for (let i = 0; i < 50 && !loaded; i++) await sleep(100);
+    if (!loaded) problems.push("load event not fired after 5s (a resource is hanging); shot taken anyway");
+    await sleep(Number(waitMs) || 1500);
+    const shot = await send("Page.captureScreenshot", { format: "png" }, sessionId);
+    const file = path.join(outDir, `${name}.png`);
+    fs.mkdirSync(outDir, { recursive: true });
+    fs.writeFileSync(file, Buffer.from(shot.result.data, "base64"));
+    send("Target.closeTarget", { targetId });
+    return { viewport: `${name} ${w}x${h}${mobile ? " mobile" : ""}`, file, loaded, problems: [...new Set(problems)] };
+  };
+  const results = await Promise.all(views.map(shoot));
+  done({ url, results });
+})().catch((e) => done({ error: String(e && e.message || e) }));

@@ -1,0 +1,126 @@
+package axon
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+)
+
+// api.go — public library API for embedding axon in Go programs.
+// Monolithic engine: no configuration of its own, embedder provides model and system prompt.
+// Built-in tools: read, write, exec, search, task, goal, recall, bash_output, kill_shell, checkpoint, and explore with an explorer model (exclude via Config.ExcludeBuiltins).
+// Concurrency: Step/Run/Reset must not be called concurrently; Interrupt is goroutine-safe.
+
+// OpenAI builds a Model for any OpenAI-compatible endpoint.
+func OpenAI(cfg ClientConfig) (Model, error) { return NewClient(cfg) }
+
+// toolSpecs projects tools to their model-visible surface (name, description, schema only).
+func toolSpecs(tools []Tool) []ToolSpec {
+	specs := make([]ToolSpec, len(tools))
+	for i, t := range tools {
+		specs[i] = ToolSpec{Name: t.Name, Description: t.Description, Schema: t.Schema}
+	}
+	return specs
+}
+
+// Sentinel errors; wrap with %w, check with errors.Is at boundary.
+var (
+	ErrNoModel        = errors.New("agent: Config.Model is required")
+	ErrNoSystemPrompt = errors.New("agent: Config.SystemPrompt is required")
+	ErrToolNotFound   = errors.New("agent: tool not found")
+	ErrDuplicateTool  = errors.New("agent: duplicate tool name")
+	ErrInvalidTool    = errors.New("agent: invalid tool")
+	ErrInterrupted    = errors.New("agent: turn interrupted")
+	ErrMaxIterations  = errors.New("agent: max iterations reached")
+)
+
+// Config is the contract for constructing an Agent. Model and SystemPrompt are required.
+type Config struct {
+	Model Model
+
+	SystemPrompt string
+
+	Tools []Tool
+
+	// ExcludeBuiltins removes runtime tools by name: any built-in, and
+	// "checkpoint" or "explore". Without checkpoint, context is kept under the
+	// limit by rules alone.
+	ExcludeBuiltins []string
+
+	// Pruner decides checkpoints: which older tool results stay in context.
+	// nil means the main model decides, which is the default and usually the
+	// cheapest, since its prompt prefix is already cached. Set it only to a
+	// model you trust to judge relevance. See WORKING_CONTEXT.md.
+	Pruner Model
+
+	// Explorer, when set, backs the explore tool: a cheaper, read-only model
+	// that answers questions about the repository with facts whose quotes are
+	// checked against the files. It never decides anything. nil means no
+	// explore tool.
+	Explorer Model
+
+	// Explorers are more explorer models, tried after Explorer in turn: free
+	// models rate-limit and fail often, so one that fails or does not report
+	// hands the question to the next. See ROLES.md.
+	Explorers []Model
+
+	// TitleModel, when set, is asked to name the session from the first
+	// user message. When nil, the deterministic deriveTitle truncation is
+	// used instead. The call is best-effort: any error or empty reply
+	// falls back to deriveTitle, so a title model that misbehaves cannot
+	// break a turn.
+	TitleModel Model
+
+	Cwd string
+
+	Session *Session
+
+	OnEvent func(ctx context.Context, e Event)
+
+	MCPServers []MCPServer
+
+	Settings Settings
+
+	// MaxIterations bounds how many model calls one Step may make before the
+	// loop gives up and returns ErrMaxIterations. Zero means unbounded, which
+	// is the right default interactively — a human is watching and can
+	// interrupt. Unattended embedders (batch jobs, benchmark harnesses) should
+	// always set it: without a bound, a model that keeps calling tools without
+	// ever answering will spend the caller's budget until the process is
+	// killed by something else.
+	MaxIterations int
+
+	// ResultNote, when set, is appended to every tool result: a short
+	// standing reminder (a thinking format, a mode's rules) that small models
+	// follow far better there than in a system prompt they drift from.
+	ResultNote string
+}
+
+// InputFunc supplies user input to Run. Returns (line, true) per turn, (_, false) when exhausted.
+type InputFunc func() (string, bool)
+
+// StepResult summarizes one Step call: final assistant text, tool calls made, turn counter.
+type StepResult struct {
+	Assistant string
+	ToolCalls []ToolCall
+	Turn      int
+}
+
+// Session returns the agent's current Session.
+func (a *Agent) Session() *Session { return a.session }
+
+// SessionPath returns the on-disk path of the current session file.
+func (a *Agent) SessionPath() string {
+	if a.session == nil {
+		return ""
+	}
+	return a.session.Path()
+}
+
+// SessionsDir returns the directory holding this agent's session files, or
+// the default location when the agent was constructed without an explicit one.
+// Intended for embedders that list sessions for a switcher alongside
+// ListSessions.
+func (a *Agent) SessionsDir() string {
+	return filepath.Join(a.settings.Session.dataDir(), "sessions")
+}

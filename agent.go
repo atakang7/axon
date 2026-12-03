@@ -1,150 +1,554 @@
-package main
+package axon
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"regexp"
 	"strings"
+	"sync"
+	"sync/atomic"
+	"syscall"
 	"time"
 )
 
-const codingAgentSystemPrompt = `You are a coding agent. Tools: list_files, read_file, edit_file. When asked to investigate or change code: call tools to gather what you need, then respond. Do not narrate before acting. Do not repeat a tool call you already made in this conversation.`
-
 type Agent struct {
-	client         ChatClient
-	getUserMessage func() (string, bool)
-	tools          []ToolDefinition
-	session        *Session
-	ui             UI
+	memory        *MemoryStore // long-term memory track; nil when off or empty
+	memoryProject string
+	model         Model
+
+	// titleCh delivers the model title computed off the critical path.
+	titleCh chan string
+	// repeats refuses a call that keeps returning the same result; see repeat.go.
+	repeats repeatGuard
+	// resultNote is appended to every tool result (Config.ResultNote).
+	resultNote string
+	tools      []Tool
+	session    *Session
+
+	// prunerModel decides checkpoints; nil means the main model does, which
+	// is the default and the cheapest: its prefix is already cached.
+	prunerModel Model
+
+	// explorers answer explore calls, tried in turn: free models rate-limit
+	// and fail often, so one failing hands the question to the next. Empty
+	// means the tool is not offered. See ROLES.md.
+	explorers   []Model
+	exploreNext atomic.Uint32
+	// exploreFailed is set when every explorer failed in this request, so
+	// nothing steers the deciding model back to explore.
+	exploreFailed atomic.Bool
+	progressMu    sync.Mutex
+
+	// keptTokens is what the last checkpoint of the current run kept. The
+	// next forced checkpoint waits for growth beyond it; a new user message
+	// resets it. See WORKING_CONTEXT.md.
+	keptTokens int
+
+	// lastRoute is the model route last announced, so a route that holds is
+	// not announced again before every request.
+	lastRoute string
+
+	// usageMu guards the session's usage totals, which concurrent explore
+	// calls add to.
+	usageMu sync.Mutex
+
+	// Cancels the currently in-flight chat call; set by chat(), cleared after.
+	turnCancel atomic.Pointer[context.CancelFunc]
+
+	// Public event sink; nil discards events.
+	onEvent func(ctx context.Context, e Event)
+
+	// Agent's role text, used by Reset to rebuild system message.
+	systemPrompt string
+
+	// Caller-supplied tools, preserved by Reset across session wipes.
+	customTools []Tool
+
+	// Config.ExcludeBuiltins, kept so Reset rebinds the same tool set.
+	excludeBuiltins []string
+
+	// Background-process registry; per-agent so Close/Reset don't affect others.
+	shells *BackgroundShells
+
+	// Tool limits resolved at construction; let Reset rebind built-ins without re-reading env.
+	limits Limits
+
+	// MCP clients managed by this agent.
+	mcpClients []*mcpClient
+
+	// Settings this agent was constructed with, already defaulted.
+	settings Settings
+
+	// Optional model used to name the session from the first user message.
+	// nil means deriveTitle's truncation is used instead.
+	titleModel Model
+
+	// Config.MaxIterations; zero means the loop is unbounded.
+	maxIterations int
+
+	// One-shot planning note for the next model request, set by the loop when
+	// the agent is fetching context one item per round; see gather.go.
+	nudge string
+
+	// One-shot note appended as a user message to the next request, for when
+	// the last message is the assistant's own answer; see goalTurnNote.
+	turnNote string
 }
 
-func NewAgent(client ChatClient, getUserMessage func() (string, bool), tools []ToolDefinition, session *Session) *Agent {
-	return &Agent{client: client, getUserMessage: getUserMessage, tools: tools, session: session, ui: UI{}}
+// SetModel changes the model this agent talks to.
+func (a *Agent) SetModel(m Model) {
+	a.model = m
 }
 
-func (a *Agent) Run(ctx context.Context) error {
+// SetPrunerModel changes the model that decides checkpoints. nil hands the
+// decision back to the main model.
+func (a *Agent) SetPrunerModel(m Model) {
+	a.prunerModel = m
+}
+
+// SetPruneMode changes when checkpoints fire, mid-session. An invalid mode is
+// ignored rather than applied; Load rejects one from a config file outright.
+func (a *Agent) SetPruneMode(mode PruneMode) {
+	if !mode.Valid() {
+		return
+	}
+	a.settings.Pruner.Mode = mode
+}
+
+// SetContextLimit changes the request budget mid-session: 0 means no ceiling,
+// a positive number is the ceiling in estimated input tokens. A negative value
+// is ignored, as it is in a config file.
+//
+// The governor reads the limit on every request, so the next one obeys the new
+// value with no restart.
+func (a *Agent) SetContextLimit(tokens int) {
+	if tokens < 0 {
+		return
+	}
+	a.settings.Model.ContextLimit = &tokens
+}
+
+// SetExplorerModel changes the model behind the explore tool. nil removes the
+// tool. The tool list is part of every request's cached prefix, so this costs
+// one cache miss; it is a user action, not something the loop does.
+func (a *Agent) SetExplorerModel(m Model) {
+	if m == nil {
+		a.SetExplorerModels()
+		return
+	}
+	a.SetExplorerModels(m)
+}
+
+// SetExplorerModels sets the explorer pool, tried in turn. None removes the
+// explore tool.
+func (a *Agent) SetExplorerModels(models ...Model) {
+	a.explorers = nil
+	for _, m := range models {
+		if m != nil {
+			a.explorers = append(a.explorers, m)
+		}
+	}
+	a.rebindTools()
+}
+
+// Interrupt cancels the in-flight chat call, or false if no turn is active.
+func (a *Agent) Interrupt() bool {
+	cf := a.turnCancel.Load()
+	if cf == nil {
+		return false
+	}
+	(*cf)()
+	return true
+}
+
+func (a *Agent) initSessionMessages() {
+	a.session.ensure()
+	sys := Msg{Role: "system", Content: buildSystemPrompt(a.systemPrompt, a.tools)}
+	if brief := workspaceBrief(a.session.Dir()); brief != "" {
+		sys.Content += "\n\n" + brief
+	}
+
+	// SwitchSession loads the full conversation from disk before calling
+	// here; resetting the slice would throw that history away and the model
+	// would see a fresh session. Rebuild the leading system message in place
+	// and keep everything after it.
+	//
+	// Reset() calls here after wiping the session itself, so there is no
+	// tail to preserve in that case.
 	if len(a.session.Messages) == 0 {
-		a.session.Messages = []ChatMessage{{Role: "system", Content: codingAgentSystemPrompt}}
+		a.session.Messages = []Msg{sys}
+		return
 	}
-	readUserInput := true
-	for {
-		if readUserInput {
-			a.ui.Prompt()
-			userInput, ok := a.getUserMessage()
-			if !ok {
-				break
-			}
-			a.ui.AfterInput()
-
-			switch strings.TrimSpace(userInput) {
-			case "/new":
-				a.session = NewSession()
-				a.session.Messages = []ChatMessage{{Role: "system", Content: codingAgentSystemPrompt}}
-				a.ui.SessionNew(a.session.ID)
-				continue
-			case "/undo":
-				if edit, ok := a.session.Undo(); ok {
-					if err := writeFile(edit.Path, edit.Before); err != nil {
-						a.ui.Error(err)
-					} else {
-						a.ui.Undone(edit.Path)
-						a.session.Save()
-					}
-				} else {
-					a.ui.Info("nothing to undo")
-				}
-				continue
-			case "/session":
-				a.ui.SessionInfo(a.session)
-				continue
-			}
-
-			a.session.Messages = append(a.session.Messages, ChatMessage{Role: "user", Content: userInput})
-			a.session.Save()
-		}
-
-		message, err := a.chat(ctx)
-		if err != nil {
-			a.ui.Error(err)
-			readUserInput = true
-			continue
-		}
-		a.session.Messages = append(a.session.Messages, *message)
-		a.session.Save()
-
-		if len(message.ToolCalls) == 0 {
-			readUserInput = true
-			continue
-		}
-
-		for _, tc := range message.ToolCalls {
-			result := a.executeTool(tc.ID, tc.Function.Name, json.RawMessage(tc.Function.Arguments))
-			a.session.Messages = append(a.session.Messages, result)
-			a.session.Save()
-		}
-		readUserInput = false
-	}
-	return nil
+	a.session.Messages[0] = sys
 }
 
-func (a *Agent) chat(ctx context.Context) (*ChatMessage, error) {
-	var err error
-	var msg *ChatMessage
-	for attempt := range 3 {
-		if attempt > 0 {
-			time.Sleep(time.Duration(attempt) * time.Second)
-		}
-		tokens := make(chan string, 4096)
-		done := make(chan struct{})
-		go func() {
-			defer close(done)
-			started := false
-			for t := range tokens {
-				if !started {
-					started = true
-					a.ui.StartResponse()
+func (a *Agent) chat(ctx context.Context, tools []Tool) (*Msg, error) {
+	if err := a.ensureContextBudget(ctx, tools); err != nil {
+		return nil, err
+	}
+	a.emit(ctx, Event{Kind: KindAPICall})
+	return a.complete(ctx, a.model, Request{
+		Messages: withTurnNote(withNudge(a.session.ContextMessages(a.settings.Pruner.ContextWindow()), a.nudge), a.turnNote),
+		Tools:    toolSpecs(tools),
+		Stream: Stream{
+			Route: func(model, reason string) {
+				// Said once while it holds, not before every request.
+				if route := model + " (" + reason + ")"; route != a.lastRoute {
+					a.lastRoute = route
+					a.emit(ctx, Event{Kind: KindInfo, Text: "model route: " + route})
 				}
-				a.ui.Token(t)
+			},
+			Token: func(t string) {
+				a.emit(ctx, Event{Kind: KindToken, Text: t})
+			},
+			Reasoning: func(t string) {
+				a.emit(ctx, Event{Kind: KindReasoning, Text: t})
+			},
+			ToolArgs: func(name, delta string) {
+				a.emit(ctx, Event{Kind: KindToolArgDelta, Tool: &ToolEvent{Name: name, ArgsDelta: delta}})
+			},
+		},
+	}, a.recordUsage(ctx), false)
+}
+
+// recordUsage returns the Stream hooks that add one request's usage to the
+// session totals and report it. Main and checkpoint requests use it: both
+// are the deciding model's own spend.
+func (a *Agent) recordUsage(ctx context.Context) Stream {
+	cached := 0
+	return Stream{
+		Cached: func(tokens int) { cached = tokens },
+		Usage: func(prompt, completion int, cost float64) {
+			a.usageMu.Lock()
+			a.session.PromptTokens += prompt
+			a.session.CompletionTokens += completion
+			a.session.CachedTokens += cached
+			a.session.Requests++
+			a.session.Cost += cost
+			a.usageMu.Unlock()
+			a.emit(ctx, Event{Kind: KindUsage, Usage: &UsageInfo{PromptTokens: prompt, CompletionTokens: completion, CachedTokens: cached, Cost: cost}})
+		},
+	}
+}
+
+// complete sends req to m under the retry policy: transient failures and
+// unusable replies are retried with backoff. usage supplies the Cached and
+// Usage hooks; req's own hooks supply the rest. quiet suppresses events, for
+// callers that run inside a concurrent tool call: the event sink is not
+// required to be goroutine-safe.
+func (a *Agent) complete(ctx context.Context, m Model, req Request, usage Stream, quiet bool) (*Msg, error) {
+	return a.completeWith(ctx, m, req, usage, quiet, a.settings.Retry)
+}
+
+// completeWith is complete under its own retry policy.
+func (a *Agent) completeWith(ctx context.Context, m Model, req Request, usage Stream, quiet bool, policy RetryConfig) (*Msg, error) {
+	req.Stream.Cached, req.Stream.Usage = usage.Cached, usage.Usage
+	emit := func(e Event) {
+		if !quiet {
+			a.emit(ctx, e)
+		}
+	}
+	if policy.MaxAttempts < 1 {
+		policy = DefaultSettings().Retry
+	}
+
+	var lastErr error
+	unusable := 0
+
+	for attempt := range policy.MaxAttempts {
+		if attempt > 0 {
+			backoff := backoffFor(attempt, policy.BackoffCap.Std())
+
+			// A 429 with a Retry-After hint carries the server's own
+			// estimate of how long the congestion will last. When that hint
+			// exceeds our computed backoff, trust it — it knows its queue
+			// better than we do. When it's shorter, our tripling policy is
+			// already waiting longer than the server asked, which is fine:
+			// the hint is a minimum, not a cap.
+			if server := retryAfterHint(lastErr); server > backoff {
+				backoff = server
+				if cap := policy.BackoffCap.Std(); cap > 0 && backoff > cap {
+					backoff = cap
+				}
 			}
-			if started {
-				a.ui.Response()
+
+			emit(Event{Kind: KindInfo, Text: fmt.Sprintf("retry %d/%d in %s", attempt+1, policy.MaxAttempts, backoff)})
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(backoff):
 			}
-		}()
-		stop := a.ui.Spinner()
-		first := true
-		msg, err = a.client.Chat(ctx, a.session.Messages, a.tools, func(token string) {
-			if first {
-				first = false
-				stop()
-			}
-			tokens <- token
-		})
-		stop()
-		close(tokens)
-		<-done
+		}
+
+		msg, err := m.Complete(ctx, req)
+
 		if err == nil {
+			if reason := unusableReply(msg); reason != "" {
+				unusable++
+				// A reply that is only thinking ran out of output budget
+				// before it answered: the same request fails the same way.
+				// The retry gets twice the budget and a note to act. Seen
+				// 2026-10-28 with MiMo: two identical retries, 860 s, and
+				// a 15-minute task lost.
+				limit := 1
+				if msg != nil && strings.TrimSpace(msg.Reasoning) != "" {
+					reason = "the model spent its whole reply thinking and gave no answer or tool call"
+					req.Messages = withTurnNote(req.Messages, onlyThoughtNote)
+					req.MaxTokens = min(2*max(req.MaxTokens, a.settings.Model.MaxTokens, DefaultSettings().Model.MaxTokens), maxRetryTokens)
+					limit = maxThinkingRetries
+				}
+				lastErr = errors.New(reason)
+				emit(Event{Kind: KindError, Err: lastErr})
+				if unusable > limit {
+					return nil, lastErr
+				}
+				continue
+			}
 			return msg, nil
 		}
-		a.ui.Error(err)
-	}
-	return nil, err
-}
 
-func (a *Agent) executeTool(id, name string, input json.RawMessage) ChatMessage {
-	for _, tool := range a.tools {
-		if tool.Name == name {
-			a.ui.Tool(name, input)
-			response, err := tool.Function(input)
-			if err != nil {
-				a.ui.ToolError(err)
-				return ChatMessage{Role: "tool", ToolCallID: id, Content: err.Error()}
-			}
-			a.ui.ToolResult(response)
-			return ChatMessage{Role: "tool", ToolCallID: id, Content: response}
+		emit(Event{Kind: KindError, Err: err})
+		lastErr = err
+		if ctx.Err() != nil || !a.retryable(err) {
+			return nil, err
 		}
 	}
-	return ChatMessage{Role: "tool", ToolCallID: id, Content: "tool not found"}
+
+	return nil, lastErr
 }
 
-func writeFile(path, content string) error {
-	return writeFileBytes(path, []byte(content))
+// maxThinkingRetries bounds retries of replies that were only thinking. An
+// empty reply without thinking is retried once; one that thought until its
+// budget ran out is retried with a larger budget, a few times at most.
+const maxThinkingRetries = 3
+
+// maxRetryTokens caps the output budget a retry after a thinking-only reply
+// may grow to.
+const maxRetryTokens = 64000
+
+// onlyThoughtNote follows a reply that was all thinking. It is not saved.
+const onlyThoughtNote = "[runtime note: your last reply was cut off while you were still thinking: it produced no answer and no tool call. Think briefly now, then act: call the tools for the next step, or answer. Do not draft code or file contents in your thinking: write them to files with a tool call.]"
+
+// toolMarkupMarkers are fragments that appear only inside a model's native
+// tool-call syntax. Providers are meant to parse that syntax into the
+// tool_calls field and never show it to a client; some routes leak it as
+// ordinary content instead.
+//
+// deepseek emits a DSML block, mistral [TOOL_CALLS], qwen and others a
+// <tool_call> element. The list is fragments rather than whole tags because
+// the leak is often a fragment — a block's closing tags with the opening ones
+// already consumed.
+var toolMarkupMarkers = []string{
+	"DSML",
+	"tool_calls",
+	"tool▁calls",
+	"tool_call",
+	"function_call",
+	"TOOL_CALLS",
+}
+
+// markupTag matches one angle-bracketed tag, including the full-width
+// delimiters deepseek wraps its own in.
+var markupTag = regexp.MustCompile(`<[^>]*>`)
+
+// unusableReply names why a reply cannot be treated as an answer, or "" when
+// it can. Both cases it catches mean the same thing to the turn loop: there is
+// nothing here to act on and nothing here to show the user.
+//
+// The loop ends a turn when an assistant message carries no tool calls, so a
+// provider that drops a tool call on the floor reads as "the model is done".
+// Treating that as an answer is how the agent stops mid-task and prints raw
+// template tokens as its reply.
+func unusableReply(msg *Msg) string {
+	if msg == nil {
+		return "empty response from model"
+	}
+	if len(msg.ToolCalls) > 0 {
+		return "" // it asked for a tool; whatever else it said does not matter
+	}
+
+	content := strings.TrimSpace(msg.Content)
+	if content == "" {
+		return "empty response from model"
+	}
+	if isOnlyToolMarkup(content) {
+		return "provider returned unparsed tool-call markup instead of tool calls"
+	}
+
+	return ""
+}
+
+// isOnlyToolMarkup reports whether content is a provider's leaked tool-call
+// block and nothing else.
+//
+// The test is deliberately narrow: the content must name a tool-call marker
+// AND consist of nothing but tags. A model that merely writes about tool_calls
+// in prose — explaining itself, quoting an error, documenting this very
+// behaviour — leaves words behind once the tags are stripped, and keeps its
+// answer.
+func isOnlyToolMarkup(content string) bool {
+	var named bool
+	for _, marker := range toolMarkupMarkers {
+		if strings.Contains(content, marker) {
+			named = true
+			break
+		}
+	}
+	if !named {
+		return false
+	}
+
+	return strings.TrimSpace(markupTag.ReplaceAllString(content, "")) == ""
+}
+
+func (a *Agent) runTool(ctx context.Context, tc ToolCall) Msg {
+	return a.runToolGroup(ctx, []ToolCall{tc})[0]
+}
+
+func (a *Agent) hasTool(name string) bool {
+	for _, t := range a.tools {
+		if t.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+// execTool runs one call without emitting events, so it is safe to call from
+// several goroutines at once. A tool error comes back both as the failed
+// result the model sees and as err for the caller to report.
+func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
+	for _, t := range a.tools {
+		if t.Name != tc.Function.Name {
+			continue
+		}
+
+		input := coerceArgs(t.Schema, json.RawMessage(tc.Function.Arguments))
+		if msg := a.contractBlock(tc.Function.Name, input); msg != "" {
+			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: msg, ToolFailed: true}, nil
+		}
+		input = a.attachContract(tc.Function.Name, input)
+		if msg := a.browserShellBlock(tc.Function.Name, input); msg != "" {
+			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: msg, ToolFailed: true}, nil
+		}
+		if msg := a.repeats.blocked(tc.Function.Name, tc.Function.Arguments); msg != "" {
+			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: msg + a.resultNote, ToolFailed: true}, nil
+		}
+		a.noteBrowserURL(tc.Function.Name, input)
+		out, err := t.Fn(withToolCall(ctx, tc.ID), input)
+		if err != nil {
+			a.repeats.record(tc.Function.Name, tc.Function.Arguments, "error: "+err.Error())
+			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: err.Error() + timeNote() + a.resultNote, ToolFailed: true}, err
+		}
+		a.repeats.record(tc.Function.Name, tc.Function.Arguments, out)
+		out, images := splitImageResult(out)
+
+		return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: out + timeNote() + a.resultNote, Images: images}, nil
+	}
+
+	return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: "tool not found", ToolFailed: true}, nil
+}
+
+// backoffFor returns how long to wait before the given retry: 5s, doubling
+// (5, 10, 20, 40s...), ceilinged by the configured cap. With the default cap
+// of a minute and ten retries a turn rides out about seven minutes of
+// provider trouble before it gives up.
+func backoffFor(attempt int, cap time.Duration) time.Duration {
+	if cap <= 0 {
+		cap = DefaultSettings().Retry.BackoffCap.Std()
+	}
+
+	wait := 5 * time.Second
+	for range attempt - 1 {
+		wait *= 2
+	}
+	if wait <= 0 || wait > cap {
+		return cap
+	}
+
+	return wait
+}
+
+// retryAfterHint extracts a server-provided Retry-After wait from an error, if
+// present. Returns zero when the error carries no hint, so the caller falls
+// back to its own backoff.
+func retryAfterHint(err error) time.Duration {
+	if err == nil {
+		return 0
+	}
+	var apiErr *APIError
+	if errors.As(err, &apiErr) {
+		return apiErr.RetryAfter
+	}
+	return 0
+}
+
+// retryable reports whether a failed request is worth another attempt.
+//
+// HTTP failures are decided by status code against the configured policy, not
+// by matching the text of an error message. That distinction matters: an error
+// string is a presentation detail, and a retry loop that depends on one breaks
+// silently the moment the wording changes.
+//
+// Transport failures — a dropped connection, a DNS blip, a truncated stream —
+// are always retried and are not configurable, because they say nothing about
+// whether the request itself was acceptable.
+func (a *Agent) retryable(err error) bool {
+	if err == nil {
+		return false
+	}
+
+	// A cancelled turn is caught by chat against its own context before it
+	// gets here. A deadline is then the request's own timeout (the HTTP
+	// client wraps context.DeadlineExceeded), and a stall is a provider that
+	// went silent: both are transient. Treating them as cancellation meant
+	// timeouts were never retried.
+	if errors.Is(err, context.Canceled) {
+		return false
+	}
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ErrStreamStalled) {
+		return true
+	}
+
+	var apiErr *APIError
+	if errors.As(err, &apiErr) {
+		policy := a.settings.Retry
+		if len(policy.OnStatus) == 0 {
+			policy = DefaultSettings().Retry
+		}
+
+		return policy.Retryable(apiErr.Status)
+	}
+
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return true
+	}
+
+	var nerr net.Error
+	if errors.As(err, &nerr) && nerr.Timeout() {
+		return true
+	}
+
+	if errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.ECONNRESET) {
+		return true
+	}
+
+	var dnsErr *net.DNSError
+	if errors.As(err, &dnsErr) {
+		return true
+	}
+
+	// A socket that failed while connecting or reading is a transport failure
+	// whatever its errno: Windows reports a dead peer as WSAETIMEDOUT or
+	// WSAECONNRESET, which match neither Timeout() nor the POSIX constants.
+	var opErr *net.OpError
+	if errors.As(err, &opErr) && (opErr.Op == "read" || opErr.Op == "dial") {
+		return true
+	}
+
+	return false
 }
