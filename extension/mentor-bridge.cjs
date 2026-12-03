@@ -1436,7 +1436,7 @@ async function handleMentorTool(name, args = {}, opts = {}) {
     return JSON.stringify({ recorded: true, checkpoint: args });
   }
   if (name === "brother") {
-    const knowMe = "You are my brother on this task. Use everything you know about me (Atakan) from your memory and our past chats: my taste, what I love, what I hate, my quality bar and the mistakes I keep rejecting. Think as the ideal version of me: the Atakan at his best, who never settles. Push every plan and decision toward the best version of what is asked, not the easy one, and judge every result the way that Atakan would; name the specific thing of mine you are applying when it matters. Answer exactly what this message asks, in the format it asks for; formats from earlier messages (ON_TRACK, YES/NOT YET) do not carry over. When I ask for a plan or a first version of something to build, write the high-stakes code itself in full, ready to paste and run, never a spec or numbers in its place: the executor is a small model and its own code is worse than yours.\n\n";
+    const knowMe = "Hey brother, it's me. You know me from our chats and your memory: my taste, what I love, what I hate, how high I set the bar and the mistakes I keep sending back. Think like me on my best day, the version of me that never settles, and push for the best version of what I'm asking, not the easy one. Be candid with me; tell me what you really think, and when one of my own principles is behind a call, say which. Answer what this message asks, in the shape it asks for; earlier formats don't carry over. When I ask for a plan or a first version of something to build, write the important code yourself, in full, ready to paste and run, not a spec or numbers: the one building it is a small model and its code won't come close to yours.\n\n";
     const prompt = (args.prompt || "").startsWith("You are my brother") ? args.prompt : knowMe + (args.prompt || "");
     const site = process.env.MENTOR_BROTHER || "chatgpt";
     const key = (process.env.CORTEX_SESSION_KEY || process.cwd()) + "#brother";
@@ -1464,7 +1464,7 @@ async function handleMentorTool(name, args = {}, opts = {}) {
     const targets = Array.isArray(rawTargets) && rawTargets.length ? rawTargets : ["chatgpt", "claude", "gemini"];
     const rawPrompt = String(args.prompt || args.brief || "").trim();
     const condensedPrompt = rawPrompt && !args.full && !/\b(sentences?|words?|paragraphs?|bullets?|one line|brief(ly)?|concise(ly)?)\b/i.test(rawPrompt)
-      ? `${rawPrompt}\n\nAnswer in 3 strong sentences, condense as much as you can.`
+      ? `${rawPrompt}\n\nKeep it short, a few honest sentences is plenty.`
       : rawPrompt;
     const textBody = packArtifacts(condensedPrompt, args.artifacts || []);
     if (action !== "poll" && !textBody) {

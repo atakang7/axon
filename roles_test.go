@@ -24,7 +24,7 @@ func TestScreenshotReviewGoesToClaudeAndGeminiOnly(t *testing.T) {
 	twice := a.routeCouncil("mentor__council", out)
 	var again map[string]any
 	json.Unmarshal(twice, &again)
-	if strings.Count(again["prompt"].(string), "strict, independent QA judge") != 1 {
+	if strings.Count(again["prompt"].(string), "take an honest look at this") != 1 {
 		t.Fatal("judge role added twice")
 	}
 	text := `{"prompt":"which lib?"}`

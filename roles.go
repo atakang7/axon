@@ -29,7 +29,7 @@ import (
 // judging so taste and correctness never mix.
 var judgeSites = []any{"claude", "gemini"}
 
-const judgeRole = "You are a strict, independent QA judge. Look only at what the user would see: the screenshots, outputs and the contract below. Ignore code quality and taste. List every visible break, error, missing or wrong requirement, each with where you see it. End with one line: PASS (nothing broken or missing) or FAIL.\n\n"
+const judgeRole = "Hey, could you take an honest look at this for me? I'm not after polish or taste here, just whether it really works for the person using it. Tell me straight what's broken, missing or not doing what it should, and where you see it; I'd much rather hear it now than later. Then end with one line: PASS if it works, FAIL if it doesn't.\n\n"
 
 // routeCouncil sends a council review that carries screenshots to the
 // correctness judges only, with the judge role, in fresh chats.
@@ -140,7 +140,7 @@ func (st reviewState) nextReviewNote(contract string, hasBrother bool) string {
 	if hasBrother {
 		switch {
 		case !st.tasted:
-			b.WriteString(" Send the screenshots to brother and ask: is this what I want? Answer YES or NOT YET and what to change.")
+			b.WriteString(" Send the screenshots to brother and ask, like you would a friend, whether this is honestly what they want and what they would change (YES or NOT YET first).")
 		case !st.tasteYes:
 			b.WriteString(" Your brother (the user's taste) said it is not what the user wants yet:\n" + oneLine(st.tasteSaid, 1200) + "\nchange that, then show brother new screenshots.")
 		}
@@ -250,9 +250,9 @@ func (a *Agent) driftCheck(ctx context.Context, lastAt *int) string {
 		paths = paths[len(paths)-15:]
 	}
 	artifacts := a.session.latestShots(2)
-	prompt := "Ideal check, asked by the runtime, not a review. My request was:\n" + oneLine(ask, 1500) +
-		"\n\nWhere it stands: files changed " + strings.Join(paths, ", ") + "; the newest screenshots are attached." +
-		"\nStep back and think deeply as me at my best. Forget what is built and what is easy: what is the one and only ideal this must drive toward now, the single thing that would make it brilliant? Answer with ONE strong sentence and nothing else."
+	prompt := "Hey, quick pause, this isn't a review. Here's what I asked for:\n" + oneLine(ask, 1500) +
+		"\n\nWhere we are: we've touched " + strings.Join(paths, ", ") + ", and the newest screenshots are attached." +
+		"\nTake a breath and think about it as me at my best. Forget what's already built and what's easy: what's the one thing this should be driving toward right now, the thing that would make it genuinely brilliant? Just give me that in one sentence."
 	raw, _ := json.Marshal(map[string]any{"prompt": prompt, "artifacts": artifacts})
 	var tc ToolCall
 	tc.ID, tc.Function.Name, tc.Function.Arguments = "ideal-check", brother, string(raw)
