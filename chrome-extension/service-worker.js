@@ -309,9 +309,15 @@ async function syncCortexGroupMembership() {
       cortexGroupIds.set(g.id, g.title);
     }
   }
-  if (!cortexGroupIds.size) return;
   const allTabs = await chrome.tabs.query({});
   let dirty = false;
+  // Tab ids restart after a Chrome restart, so a stale owned id can point at someone
+  // else's tab (e.g. Claude in Chrome's group). Never own a tab in a non-Cortex group.
+  const live = new Map(allTabs.map((t) => [String(t.id), t]));
+  for (const id of Object.keys(mem.ownedTabs)) {
+    const t = live.get(id);
+    if (!t || (typeof t.groupId === "number" && t.groupId !== -1 && !cortexGroupIds.has(t.groupId))) { delete mem.ownedTabs[id]; dirty = true; }
+  }
   for (const t of allTabs) {
     if (typeof t.groupId === "number" && cortexGroupIds.has(t.groupId) && !mem.ownedTabs[String(t.id)]) {
       mem.ownedTabs[String(t.id)] = { groupKey: cortexGroupIds.get(t.groupId), createdAt: Date.now() };
@@ -1655,8 +1661,6 @@ async function handleCommand(cmd, params = {}) {
               for (let k = 0; k < 40; k++) { await new Promise((r) => setTimeout(r, 250)); const c = await cdp(tab.id, "Runtime.evaluate", { returnByValue: true, expression: `!!document.querySelector(${JSON.stringify(params.cfg?.composer || "[contenteditable=true]")})&&document.readyState==="complete"` }); if (c?.result?.value) break; }
               await new Promise((r) => setTimeout(r, 800));
             }
-            // A freshly loaded Gemini app answers "I encountered an error" if we send before it settles.
-            try { const age = await cdp(tab.id, "Runtime.evaluate", { returnByValue: true, expression: "performance.now()" }); const wait = 4000 - Number(age?.result?.value || 0); if (wait > 0) await new Promise((r) => setTimeout(r, wait)); } catch { /* ignore */ }
             const t = await trustedSubmit(tab, params);
             if (t.ok) return { result: { ok: true, method: t.method + (attempt ? "+reload" : ""), inputMethod: "cdp" } };
             lastWhy = `${t.why} len=${t.len} clicks=${t.clicks}`;
