@@ -541,7 +541,10 @@ async function prepareAndInjectJudge(siteKey, promptText, sessionKey, opts = {})
     hostMatch: siteCfg.host,
     targetUrl: savedUrl || siteCfg.newUrl,
     reuseThreadUrl: savedUrl,
-    newThread: !continueThread,
+    // A thread this process never started is someone else's (an old task's
+    // drift checks): continuing it made brother answer "ON_TRACK" to a new
+    // request. No saved URL means a fresh chat.
+    newThread: !continueThread || !savedUrl,
     focusTab: Boolean(opts.focusTab),
   }, 25000);
 
