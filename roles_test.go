@@ -84,7 +84,7 @@ func TestDriftCheckAsksBrotherEveryTenWrites(t *testing.T) {
 	png := filepath.Join(dir, "shot.png")
 	os.WriteFile(png, []byte("\x89PNG\r\n\x1a\n"), 0o644)
 	var asked []string
-	reply := "ON_TRACK: fine"
+	reply := "# Frontier Council\n\n## ChatGPT Web\nMake the stride feel heavy."
 	brother := Tool{Name: "mentor__brother", Fn: func(ctx context.Context, raw json.RawMessage) (string, error) {
 		asked = append(asked, string(raw))
 		return reply, nil
@@ -94,14 +94,14 @@ func TestDriftCheckAsksBrotherEveryTenWrites(t *testing.T) {
 	b.user("make a calm landing page")
 	b.call("screenshot", map[string]any{"target": "index.html"}, "saved "+png, false)
 	at := 0
-	for i := 0; i < 9; i++ {
+	for i := 0; i < driftEvery-1; i++ {
 		b.call(toolWrite, map[string]any{"path": "f.html"}, "saved", false)
 	}
 	if note := a.driftCheck(context.Background(), &at); note != "" || len(asked) != 0 {
 		t.Fatal("drift check before 10 writes")
 	}
 	b.call(toolWrite, map[string]any{"path": "g.html"}, "saved", false)
-	if note := a.driftCheck(context.Background(), &at); !strings.Contains(note, "on track") {
+	if note := a.driftCheck(context.Background(), &at); !strings.Contains(note, "Make the stride feel heavy.") || !strings.Contains(a.idealNote(), "Make the stride feel heavy.") {
 		t.Fatalf("no drift check at 10 writes: %q", note)
 	}
 	if len(asked) != 1 || !strings.Contains(asked[0], "calm landing page") || !strings.Contains(asked[0], "shot.png") {
@@ -110,11 +110,11 @@ func TestDriftCheckAsksBrotherEveryTenWrites(t *testing.T) {
 	if note := a.driftCheck(context.Background(), &at); note != "" {
 		t.Fatal("asked again with no new writes")
 	}
-	reply = "CHANGE_DIRECTION: drop the carousel, one hero image"
-	for i := 0; i < 10; i++ {
+	reply = "Drop the carousel, one hero image."
+	for i := 0; i < driftEvery; i++ {
 		b.call(toolWrite, map[string]any{"path": "f.html"}, "saved", false)
 	}
-	if note := a.driftCheck(context.Background(), &at); !strings.Contains(note, "CHANGE DIRECTION") || !strings.Contains(note, "one hero image") {
+	if note := a.driftCheck(context.Background(), &at); !strings.Contains(note, "one hero image") || strings.Contains(a.idealNote(), "stride") {
 		t.Fatalf("change of direction not passed on: %q", note)
 	}
 }

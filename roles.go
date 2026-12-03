@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"path/filepath"
 	"regexp"
 	"strings"
 )
@@ -165,7 +164,7 @@ func (st reviewState) reviewOutcome() string {
 // the brother, with the latest screenshots, whether the work still heads
 // where the user wants. The model does not choose whether to ask.
 
-const driftEvery = 10
+const driftEvery = 8
 
 var shotPath = regexp.MustCompile(`(?i)(?:[A-Z]:[\\/]|/)[^\s"'<>|*?]+\.(?:png|jpe?g|webp)`)
 
@@ -226,11 +225,12 @@ func (s *Session) runWrites() ([]string, int) {
 	return paths, n
 }
 
-var changeDirection = regexp.MustCompile(`(?i)\bCHANGE[_ ]DIRECTION\b`)
-
-// driftCheck asks the brother, when due, whether the run is on track, and
-// returns the note to show the model ("" when not due or not reachable).
-// lastAt is the write count at the previous check.
+// driftCheck is the ideal amplifier: when due, the runtime itself asks the
+// brother, in its one chat for the task and with the newest screenshots, to
+// step back and name the one and only ideal the work must drive toward now.
+// Its single sentence becomes the pinned ideal shown on every request until
+// the next check replaces it. Returns the note to show the model ("" when
+// not due or not reachable). lastAt is the write count at the previous check.
 func (a *Agent) driftCheck(ctx context.Context, lastAt *int) string {
 	brother := a.brotherTool()
 	if brother == "" || a.session == nil {
@@ -250,27 +250,42 @@ func (a *Agent) driftCheck(ctx context.Context, lastAt *int) string {
 		paths = paths[len(paths)-15:]
 	}
 	artifacts := a.session.latestShots(2)
-	if c := a.settings.Review.Contract; c != "" {
-		p := c
-		if !filepath.IsAbs(p) && a.session.Cwd != "" {
-			p = filepath.Join(a.session.Cwd, p)
-		}
-		if fileExists(p) {
-			artifacts = append(artifacts, p)
-		}
-	}
-	prompt := "Drift check, asked by the runtime. My request was:\n" + oneLine(ask, 1500) +
-		"\n\nFiles changed so far: " + strings.Join(paths, ", ") +
-		"\nThe newest screenshots (if any) are attached. Is this heading where I want? Answer ON_TRACK or CHANGE_DIRECTION, then one line why, and if changing, the exact new direction."
+	prompt := "Ideal check, asked by the runtime, not a review. My request was:\n" + oneLine(ask, 1500) +
+		"\n\nWhere it stands: files changed " + strings.Join(paths, ", ") + "; the newest screenshots are attached." +
+		"\nStep back and think deeply as me at my best. Forget what is built and what is easy: what is the one and only ideal this must drive toward now, the single thing that would make it brilliant? Answer with ONE strong sentence and nothing else."
 	raw, _ := json.Marshal(map[string]any{"prompt": prompt, "artifacts": artifacts})
 	var tc ToolCall
-	tc.ID, tc.Function.Name, tc.Function.Arguments = "drift-check", brother, string(raw)
+	tc.ID, tc.Function.Name, tc.Function.Arguments = "ideal-check", brother, string(raw)
 	res := a.runTool(ctx, tc)
 	if councilUnanswered(res) {
 		return ""
 	}
-	if changeDirection.MatchString(res.Content) {
-		return "[runtime note: drift check: your brother (the user's taste) says CHANGE DIRECTION. Stop the current path and follow this:\n" + oneLine(res.Content, 1500) + "]"
+	ideal := brotherSentence(res.Content)
+	if ideal == "" {
+		return ""
 	}
-	return "[runtime note: drift check: your brother says you are on track:\n" + oneLine(res.Content, 600) + "]"
+	a.ideal = ideal
+	return "[runtime note: your brother (the user) set the ideal to drive now. Drop whatever does not serve it and push every change toward it:\n" + ideal + "]"
+}
+
+// brotherSentence strips the council wrapper (headers, notes) from a brother
+// reply and keeps its text on one line.
+func brotherSentence(content string) string {
+	var keep []string
+	for _, l := range strings.Split(content, "\n") {
+		t := strings.TrimSpace(l)
+		if t == "" || strings.HasPrefix(t, "#") || strings.HasPrefix(t, "*(") || strings.HasPrefix(t, "[") {
+			continue
+		}
+		keep = append(keep, t)
+	}
+	return oneLine(strings.Join(keep, " "), 600)
+}
+
+// idealNote is the pinned ideal, shown on every request of the run.
+func (a *Agent) idealNote() string {
+	if a.ideal == "" {
+		return ""
+	}
+	return "[pinned ideal from your brother (the user); every change drives toward it, nothing else: " + a.ideal + "]"
 }
