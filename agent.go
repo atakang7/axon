@@ -168,6 +168,9 @@ func (a *Agent) Interrupt() bool {
 func (a *Agent) initSessionMessages() {
 	a.session.ensure()
 	sys := Msg{Role: "system", Content: buildSystemPrompt(a.systemPrompt, a.tools)}
+	if c, ok := a.model.(*Client); ok {
+		sys.Content += "\n\n" + c.selfCard()
+	}
 	if brief := workspaceBrief(a.session.Dir()); brief != "" {
 		sys.Content += "\n\n" + brief
 	}

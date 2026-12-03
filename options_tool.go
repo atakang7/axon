@@ -81,9 +81,9 @@ type option struct {
 func ShowOptionsTool(ws Workspace) Tool {
 	desc := "Plan by showing, not asking. Use ONLY when a NEW goal's direction is unclear (look, format, behavior). " +
 		"Never ask the user to define things in words and never ask about small things: decide those yourself. " +
-		"Give 2-4 options that are truly different directions, each with a SHORT concrete preview the user can judge at a glance: " +
-		"a few lines of the actual text/format, a 3-5 step behavior demo, or a known reference (\"looks like Hollow Knight: hand-drawn, muted, side view\"). " +
-		"Max 600 characters per preview. No drawn mockups, no SVG, no full pages. Decide fast and write the options straight into this call; never draft or iterate them in your thinking. " +
+		"Get the options from brother (it decides them), then pass them here. A catalog the user scans visually: 2-4 truly different directions, each preview " +
+		"preferably an image (a local .png/.jpg/.webp/.svg path, e.g. a reference or one brother generated) or a mermaid diagram (starts with graph, flowchart, sequenceDiagram, stateDiagram, mindmap...), " +
+		"text only when nothing visual fits (then max 600 chars). Never draft previews in your thinking. " +
 		"Mark exactly one recommended. After this call, end your turn: the user answers with a letter or a revision. " +
 		"On a revision, call again with options narrowed around what they picked. When they accept one, call " + toolLockDirection + " and execute with no more questions. " +
 		"Refused for a goal that is already locked."
@@ -96,7 +96,7 @@ func ShowOptionsTool(ws Workspace) Tool {
 		"options": arr(obj("object", props{
 			"title":       strSchema("2-5 words"),
 			"why":         strSchema("One line: what this direction is and why it may fit"),
-			"preview":     strSchema("Short concrete sample, max 600 chars: text sample, behavior demo, or a known reference"),
+			"preview":     strSchema("Image file path, mermaid diagram, or (rarely) short text, max 600 chars"),
 			"recommended": boolSchema("true on exactly one option"),
 		}, []string{"title", "why", "preview"})),
 	}, []string{"goal", "question", "options"}), Fn: func(ctx context.Context, raw json.RawMessage) (string, error) {
@@ -123,7 +123,7 @@ func ShowOptionsTool(ws Workspace) Tool {
 			if strings.TrimSpace(o.Preview) == "" {
 				return "", fmt.Errorf("show_options: option %d has no preview; every option needs a concrete sample", i+1)
 			}
-			if n := len(o.Preview); n > 600 {
+			if n := len(o.Preview); n > 600 && previewKind(o.Preview) == "text" {
 				return "", fmt.Errorf("show_options: option %d preview is %d chars; max 600. Use a few lines or a known reference, not a mockup", i+1, n)
 			}
 			k := strings.Join(strings.Fields(strings.ToLower(o.Preview)), " ")
@@ -171,7 +171,7 @@ h1{font-size:20px;margin:0 0 4px}p.q{margin:0 0 20px;color:#555}
 .card{background:#fff;border-radius:12px;padding:16px;box-shadow:0 1px 3px #0002}
 .card.rec{outline:2px solid #2f6fed}.tag{font-size:12px;color:#2f6fed;font-weight:600}
 h2{font-size:17px;margin:0 0 4px}.why{color:#555;margin:0 0 12px}
-iframe{width:100%;height:360px;border:1px solid #ddd;border-radius:8px;background:#fff}
+img{width:100%;max-height:420px;object-fit:contain;border-radius:8px;background:#fff}pre.mermaid{background:#fff;text-align:center}
 pre{white-space:pre-wrap;background:#f7f7f5;border:1px solid #e5e5e0;border-radius:8px;padding:12px;margin:0;max-height:360px;overflow:auto}
 @media(prefers-color-scheme:dark){body{background:#161615;color:#eee}.card{background:#222}.why,p.q{color:#aaa}pre{background:#1b1b1a;border-color:#333}}
 </style>`)
@@ -182,14 +182,18 @@ pre{white-space:pre-wrap;background:#f7f7f5;border:1px solid #e5e5e0;border-radi
 			cls, tag = "card rec", "<div class=tag>RECOMMENDED</div>"
 		}
 		fmt.Fprintf(&b, "<div class=%q>%s<h2>%c) %s</h2><p class=why>%s</p>", cls, tag, 'A'+i, html.EscapeString(o.Title), html.EscapeString(o.Why))
-		if strings.HasPrefix(strings.TrimSpace(o.Preview), "<") {
-			fmt.Fprintf(&b, "<iframe sandbox=\"allow-scripts\" srcdoc=\"%s\"></iframe>", html.EscapeString(o.Preview))
-		} else {
-			fmt.Fprintf(&b, "<pre>%s</pre>", html.EscapeString(o.Preview))
+		switch pv := strings.TrimSpace(o.Preview); previewKind(pv) {
+		case "image":
+			u := "file:///" + filepath.ToSlash(pv)
+			fmt.Fprintf(&b, "<img src=%q alt=\"\">", u)
+		case "mermaid":
+			fmt.Fprintf(&b, "<pre class=mermaid>%s</pre>", html.EscapeString(strings.TrimSuffix(strings.TrimPrefix(pv, "```mermaid"), "```")))
+		default:
+			fmt.Fprintf(&b, "<pre>%s</pre>", html.EscapeString(pv))
 		}
 		b.WriteString("</div>")
 	}
-	b.WriteString("</div>")
+	b.WriteString(`</div><script type="module">import m from "https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.esm.min.mjs";m.initialize({startOnLoad:true,theme:matchMedia("(prefers-color-scheme: dark)").matches?"dark":"default"});</script>`)
 	p := filepath.Join(dir, time.Now().Format("20060102-150405")+".html")
 	return p, os.WriteFile(p, []byte(b.String()), 0o644)
 }
@@ -236,4 +240,24 @@ func LockDirectionTool(ws Workspace) Tool {
 		}
 		return "Locked " + lp + ". Execute the spec now, to the end. No more questions on this goal: decide anything small yourself and check the result against the spec.", nil
 	}}
+}
+
+// previewKind says how a preview renders: an existing image file, a mermaid
+// diagram, or plain text.
+func previewKind(p string) string {
+	p = strings.TrimSpace(p)
+	low := strings.ToLower(p)
+	for _, ext := range []string{".png", ".jpg", ".jpeg", ".webp", ".svg", ".gif"} {
+		if strings.HasSuffix(low, ext) && !strings.ContainsAny(p, "\n") {
+			if _, err := os.Stat(p); err == nil {
+				return "image"
+			}
+		}
+	}
+	for _, k := range []string{"```mermaid", "graph ", "graph\n", "flowchart", "sequencediagram", "statediagram", "classdiagram", "erdiagram", "journey", "mindmap", "timeline", "gantt", "pie"} {
+		if strings.HasPrefix(low, k) {
+			return "mermaid"
+		}
+	}
+	return "text"
 }
