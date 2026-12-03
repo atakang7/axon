@@ -2,8 +2,12 @@ chisel
 game/
 agent/axon
 
-# Generated local indexes and session data
-.dirac-cache/
+# local / secrets
 .env
+*.env
 .env.*
-!.env.example
+logs/
+bin/
+dist/
+*.vsix
+node_modules/

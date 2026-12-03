@@ -1,6 +1,7 @@
 package axon
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -250,6 +251,17 @@ func (s *bgShell) readNew(maxBytes int) (string, bool, error) {
 	s.readOffset = off + int64(n)
 
 	return string(data[:n]), truncated, nil
+}
+
+// waitExit blocks until the shell exits, d passes, or ctx ends.
+func (s *bgShell) waitExit(ctx context.Context, d time.Duration) {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-s.doneCh:
+	case <-t.C:
+	case <-ctx.Done():
+	}
 }
 
 func (s *bgShell) status() string {

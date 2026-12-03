@@ -337,83 +337,15 @@ func (a *Agent) recordCheckpoint(ctx context.Context, out checkpointOutcome, bef
 // that, its size plus the growth allowance. The trigger cuts bloat, never a
 // working set the model chose to keep.
 func (a *Agent) checkpointTrigger() int {
-	trigger := a.settings.Pruner.Trigger()
+	trigger := a.settings.Pruner.Trigger(a.limit())
+	if trigger == 0 {
+		// An unlimited context keeps the whole thing: nothing forces a fold.
+		return 0
+	}
 	if grown := a.keptTokens + a.settings.Pruner.GrowthTokens; a.keptTokens > 0 && grown > trigger {
 		return grown
 	}
 	return trigger
-}
-
-// forceCheckpoint asks the deciding model for a checkpoint call, with the
-// same context and tools the next request would carry plus one note, so a
-// main-model checkpoint is served from the prompt cache. It reports whether a
-// checkpoint was applied. Two failed attempts give up; the deterministic
-// floor in ensureContextBudget still guarantees progress.
-func (a *Agent) forceCheckpoint(ctx context.Context, tools []Tool, before int) bool {
-	if !hasTool(tools, toolCheckpoint) {
-		return false
-	}
-	candidates := checkpointCandidates(a.session)
-	if len(candidates) == 0 {
-		return false
-	}
-	model := a.prunerModel
-	if model == nil {
-		model = a.model
-	}
-	a.emit(ctx, Event{Kind: KindPruneStart, Prune: &PruneInfo{Before: before}})
-	callCtx, cancel := context.WithTimeout(ctx, a.settings.Pruner.Timeout.Std())
-	defer cancel()
-
-	view := a.session.ContextMessages(a.settings.Pruner.ContextWindow())
-	note := checkpointRequest(candidates, before, a.checkpointTrigger())
-	var failure string
-	for attempt := 0; attempt < 2; attempt++ {
-		if attempt > 0 {
-			note += "\n\nYour previous reply did not call the checkpoint tool. Reply with exactly one checkpoint tool call and nothing else."
-		}
-		reply, err := a.complete(callCtx, model, Request{
-			Messages:   withTurnNote(view, note),
-			Tools:      toolSpecs(tools),
-			MaxTokens:  a.settings.Pruner.MaxTokens,
-			InputLimit: PrunerInputLimit,
-		}, a.recordUsage(ctx), false)
-		if err != nil {
-			failure = err.Error()
-			break
-		}
-		call := findToolCall(reply, toolCheckpoint)
-		if call == nil {
-			failure = "the model did not call the checkpoint tool"
-			continue
-		}
-		var args checkpointArgs
-		if err := json.Unmarshal([]byte(call.Function.Arguments), &args); err != nil {
-			failure = "checkpoint arguments: " + err.Error()
-			continue
-		}
-		out := applyCheckpoint(a.session, args, candidates)
-		a.recordCheckpoint(ctx, out, before, true)
-		return true
-	}
-	if ctx.Err() != nil {
-		return false
-	}
-	a.emit(ctx, Event{Kind: KindInfo, Text: "prune skipped: checkpoint failed (" + failure + "); folding by rule instead"})
-	return false
-}
-
-// checkpointRequest is the one-shot note that asks for a forced checkpoint.
-// It is never saved to the session.
-func checkpointRequest(candidates []Msg, size, trigger int) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "[runtime: checkpoint] Your context is ~%d tokens (checkpoint size %d). Call the checkpoint tool now, and only it, to choose what stays. "+
-		"Keep what the remaining work needs; drop the rest with a note where you learned something. Nothing is lost: every dropped result stays recallable by id.\n\nResults to decide about:", size, trigger)
-	for _, m := range candidates {
-		text := blockText(m)
-		fmt.Fprintf(&b, "\n%s  %s — %d lines, ~%d tokens", m.ID, oneLine(firstLine(text), 100), strings.Count(text, "\n")+1, contextTokens(len(m.Content)))
-	}
-	return b.String()
 }
 
 // viewTokens estimates the next request with the agent's current tools.

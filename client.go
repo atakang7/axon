@@ -35,6 +35,16 @@ type ClientConfig struct {
 	// MaxTokens is the default cap when a Request does not set its own.
 	MaxTokens int
 
+	// ContextLimit is the request's input-token ceiling. Zero means the
+	// default, DefaultContextLimit; to send requests of any size, set
+	// Unlimited instead. See ModelConfig.Limit.
+	ContextLimit int
+
+	// Unlimited turns the input budget off for this client: no request is
+	// refused for its estimated size. It is what model.context_limit: 0
+	// resolves to.
+	Unlimited bool
+
 	// ReasoningEffort is forwarded as reasoning.effort.
 	ReasoningEffort string
 
@@ -107,6 +117,9 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 	if cfg.MaxTokens <= 0 {
 		cfg.MaxTokens = defaults.MaxTokens
 	}
+	if cfg.ContextLimit <= 0 {
+		cfg.ContextLimit = DefaultContextLimit
+	}
 	if cfg.RequestTimeout <= 0 {
 		cfg.RequestTimeout = defaults.RequestTimeout.Std()
 	}
@@ -126,9 +139,17 @@ func (c *Client) Model() string {
 	return c.cfg.Provider.Model
 }
 
+// limit is the input budget this client enforces on every request.
+func (c ClientConfig) limit() ModelLimit {
+	if c.Unlimited {
+		return ModelLimit{Unlimited: true}
+	}
+	return ModelLimit{Tokens: c.ContextLimit}
+}
+
 // Complete sends one request and assembles the reply, invoking req.Stream as output arrives.
 func (c *Client) Complete(ctx context.Context, req Request) (*Msg, error) {
-	if err := checkRequestBudget(req, c.Model()); err != nil {
+	if err := checkRequestBudget(req, c.Model(), c.cfg.limit()); err != nil {
 		return nil, err
 	}
 	// Every reply's prompt_tokens calibrates the meter for this model.
@@ -146,9 +167,29 @@ func (c *Client) Complete(ctx context.Context, req Request) (*Msg, error) {
 		return nil, err
 	}
 
+	open := func(ctx context.Context) (io.ReadCloser, error) { return c.open(ctx, body) }
+	if d := hedgeDelay(); d > 0 {
+		a := hedged(ctx, d, open)
+		defer a.cancel()
+		if a.err != nil {
+			return nil, a.err
+		}
+		defer a.body.Close()
+		return readStream(a.ctx, a.r, req.Stream, a.cancel, c.cfg.IdleTimeout, c.requireCompleteStream)
+	}
+
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	rc, err := open(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer rc.Close()
+	return readStream(ctx, rc, req.Stream, cancel, c.cfg.IdleTimeout, c.requireCompleteStream)
+}
 
+// open sends one request and returns its body once the status is OK.
+func (c *Client) open(ctx context.Context, body []byte) (io.ReadCloser, error) {
 	httpReq, err := http.NewRequestWithContext(
 		ctx,
 		http.MethodPost,
@@ -171,9 +212,9 @@ func (c *Client) Complete(ctx context.Context, req Request) (*Msg, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
 
 	if resp.StatusCode >= 300 {
+		defer resp.Body.Close()
 		detail, _ := io.ReadAll(io.LimitReader(resp.Body, errorBodyLimit))
 		return nil, &APIError{
 			Status:     resp.StatusCode,
@@ -182,7 +223,7 @@ func (c *Client) Complete(ctx context.Context, req Request) (*Msg, error) {
 		}
 	}
 
-	return readStream(ctx, resp.Body, req.Stream, cancel, c.cfg.IdleTimeout, c.requireCompleteStream)
+	return resp.Body, nil
 }
 
 // wireMessages is the conversation as the provider receives it. A reply's
@@ -267,7 +308,7 @@ func (c *Client) requestBody(req Request) ([]byte, error) {
 
 	body := map[string]any{
 		"model":          c.cfg.Provider.Model,
-		"messages":       cacheMarked(wireMessages(req.Messages), c.cfg.Provider.Model),
+		"messages":       withImageParts(cacheMarked(wireMessages(req.Messages), c.cfg.Provider.Model), c.acceptsImages()),
 		"stream":         true,
 		"stream_options": map[string]any{"include_usage": true},
 		"max_tokens":     maxTokens,

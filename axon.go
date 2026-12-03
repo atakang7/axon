@@ -111,6 +111,10 @@ type Provider struct {
 	// APIKey is sent as a bearer token when set.
 	APIKey string
 
+	// Vision says whether the model accepts image input. Nil means look it
+	// up: OpenRouter's catalog for OpenRouter, text-only elsewhere.
+	Vision *bool
+
 	// Extra is provider-specific routing JSON, passed through untouched.
 	Extra json.RawMessage
 }
@@ -129,6 +133,10 @@ type Msg struct {
 	Role string `json:"role"`
 
 	Content string `json:"content,omitempty"`
+
+	// Images are local image files attached to a user message. The log keeps
+	// the paths; each request reads the files and sends them as image parts.
+	Images []string `json:"images,omitempty"`
 
 	Reasoning string `json:"reasoning,omitempty"`
 

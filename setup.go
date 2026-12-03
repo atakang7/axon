@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -49,7 +50,24 @@ func New(cfg Config) (*Agent, error) {
 		cfg.Tools = append(cfg.Tools, mcpTools...)
 	}
 
+	// The memory track: injected before the first request, searchable after.
+	var memory *MemoryStore
+	if !settings.Memory.Disable {
+		path := settings.Memory.Path
+		if path == "" {
+			path = DefaultMemoryPath()
+		}
+		if m, err := OpenMemory(path, NewEmbedder(settings)); err == nil {
+			memory = m
+		}
+		if memory != nil && memory.Len() > 0 {
+			cfg.Tools = append(cfg.Tools, MemorySearchTool(memory, filepath.Base(sess.Cwd)))
+		}
+	}
+
 	a := &Agent{
+		memory:          memory,
+		memoryProject:   filepath.Base(sess.Cwd),
 		model:           cfg.Model,
 		session:         sess,
 		shells:          shells,
@@ -62,6 +80,7 @@ func New(cfg Config) (*Agent, error) {
 		settings:        settings,
 		titleModel:      cfg.TitleModel,
 		maxIterations:   cfg.MaxIterations,
+		resultNote:      cfg.ResultNote,
 	}
 	for _, m := range append([]Model{cfg.Explorer}, cfg.Explorers...) {
 		if m != nil {
@@ -90,7 +109,10 @@ func New(cfg Config) (*Agent, error) {
 	a.tools = toolset
 
 	if len(sess.Messages) == 0 {
-		sess.Messages = []Msg{{Role: "system", Content: buildSystemPrompt(cfg.SystemPrompt, toolset)}}
+		// The system prompt plus the workspace brief (root, files, build
+		// commands, project instructions). Without the brief a model has to
+		// guess where it is working; a small one guesses wrong.
+		a.initSessionMessages()
 	}
 
 	// Model and Provider are left blank: Model is an interface an embedder can
@@ -147,6 +169,8 @@ func builtinTools(ws *Session, shells *BackgroundShells, lim Limits, exclude []s
 		EditTool(ws),
 		WriteFileTool(ws),
 		BashTool(ws, shells, lim),
+		ScreenshotTool(ws),
+		ViewImageTool(ws),
 		BashOutputTool(shells, lim),
 		KillShellTool(shells, lim),
 		GrepTool(ws, lim),

@@ -219,7 +219,7 @@ func TestNewSeedsSystemPromptOnlyOnce(t *testing.T) {
 			t.Fatalf("fresh session has %d messages, want 1", len(a.Session().Messages))
 		}
 		want := buildSystemPrompt(cfg.SystemPrompt, a.tools)
-		if got := a.Session().Messages[0].Content; got != want {
+		if got := a.Session().Messages[0].Content; !strings.HasPrefix(got, want) {
 			t.Fatalf("system message = %q, want %q", got, want)
 		}
 	})

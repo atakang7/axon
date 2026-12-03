@@ -16,9 +16,18 @@ import (
 )
 
 type Agent struct {
-	model   Model
-	tools   []Tool
-	session *Session
+	memory        *MemoryStore // long-term memory track; nil when off or empty
+	memoryProject string
+	model         Model
+
+	// titleCh delivers the model title computed off the critical path.
+	titleCh chan string
+	// repeats refuses a call that keeps returning the same result; see repeat.go.
+	repeats repeatGuard
+	// resultNote is appended to every tool result (Config.ResultNote).
+	resultNote string
+	tools      []Tool
+	session    *Session
 
 	// prunerModel decides checkpoints; nil means the main model does, which
 	// is the default and the cheapest: its prefix is already cached.
@@ -110,6 +119,19 @@ func (a *Agent) SetPruneMode(mode PruneMode) {
 	a.settings.Pruner.Mode = mode
 }
 
+// SetContextLimit changes the request budget mid-session: 0 means no ceiling,
+// a positive number is the ceiling in estimated input tokens. A negative value
+// is ignored, as it is in a config file.
+//
+// The governor reads the limit on every request, so the next one obeys the new
+// value with no restart.
+func (a *Agent) SetContextLimit(tokens int) {
+	if tokens < 0 {
+		return
+	}
+	a.settings.Model.ContextLimit = &tokens
+}
+
 // SetExplorerModel changes the model behind the explore tool. nil removes the
 // tool. The tool list is part of every request's cached prefix, so this costs
 // one cache miss; it is a user action, not something the loop does.
@@ -144,6 +166,7 @@ func (a *Agent) Interrupt() bool {
 }
 
 func (a *Agent) initSessionMessages() {
+	a.session.ensure()
 	sys := Msg{Role: "system", Content: buildSystemPrompt(a.systemPrompt, a.tools)}
 	if brief := workspaceBrief(a.session.Dir()); brief != "" {
 		sys.Content += "\n\n" + brief
@@ -308,7 +331,7 @@ const maxThinkingRetries = 3
 const maxRetryTokens = 64000
 
 // onlyThoughtNote follows a reply that was all thinking. It is not saved.
-const onlyThoughtNote = "[runtime note: your last reply was cut off while you were still thinking: it produced no answer and no tool call. Think briefly now, then act: call the tools for the next step, or answer.]"
+const onlyThoughtNote = "[runtime note: your last reply was cut off while you were still thinking: it produced no answer and no tool call. Think briefly now, then act: call the tools for the next step, or answer. Do not draft code or file contents in your thinking: write them to files with a tool call.]"
 
 // toolMarkupMarkers are fragments that appear only inside a model's native
 // tool-call syntax. Providers are meant to parse that syntax into the
@@ -386,6 +409,15 @@ func (a *Agent) runTool(ctx context.Context, tc ToolCall) Msg {
 	return a.runToolGroup(ctx, []ToolCall{tc})[0]
 }
 
+func (a *Agent) hasTool(name string) bool {
+	for _, t := range a.tools {
+		if t.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
 // execTool runs one call without emitting events, so it is safe to call from
 // several goroutines at once. A tool error comes back both as the failed
 // result the model sees and as err for the caller to report.
@@ -396,12 +428,26 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 		}
 
 		input := coerceArgs(t.Schema, json.RawMessage(tc.Function.Arguments))
+		if msg := a.contractBlock(tc.Function.Name, input); msg != "" {
+			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: msg, ToolFailed: true}, nil
+		}
+		input = a.attachContract(tc.Function.Name, input)
+		if msg := a.browserShellBlock(tc.Function.Name, input); msg != "" {
+			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: msg, ToolFailed: true}, nil
+		}
+		if msg := a.repeats.blocked(tc.Function.Name, tc.Function.Arguments); msg != "" {
+			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: msg + a.resultNote, ToolFailed: true}, nil
+		}
+		a.noteBrowserURL(tc.Function.Name, input)
 		out, err := t.Fn(withToolCall(ctx, tc.ID), input)
 		if err != nil {
-			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: err.Error(), ToolFailed: true}, err
+			a.repeats.record(tc.Function.Name, tc.Function.Arguments, "error: "+err.Error())
+			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: err.Error() + timeNote() + a.resultNote, ToolFailed: true}, err
 		}
+		a.repeats.record(tc.Function.Name, tc.Function.Arguments, out)
+		out, images := splitImageResult(out)
 
-		return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: out}, nil
+		return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: out + timeNote() + a.resultNote, Images: images}, nil
 	}
 
 	return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: "tool not found", ToolFailed: true}, nil
@@ -493,6 +539,14 @@ func (a *Agent) retryable(err error) bool {
 
 	var dnsErr *net.DNSError
 	if errors.As(err, &dnsErr) {
+		return true
+	}
+
+	// A socket that failed while connecting or reading is a transport failure
+	// whatever its errno: Windows reports a dead peer as WSAETIMEDOUT or
+	// WSAECONNRESET, which match neither Timeout() nor the POSIX constants.
+	var opErr *net.OpError
+	if errors.As(err, &opErr) && (opErr.Op == "read" || opErr.Op == "dial") {
 		return true
 	}
 
