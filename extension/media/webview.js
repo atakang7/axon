@@ -1117,7 +1117,7 @@
     const reasoningControl = h("div", { class: "section" },
       h("div", { class: "section-title", text: "Thinking effort" }),
       h("div", { class: "segments wrap", role: "group", "aria-label": "Thinking effort" }, REASONING_EFFORTS.map(([k, label]) =>
-        h("button", { text: label, "aria-pressed": String(currentEffort === k), disabled: state.busy, onclick: () => post("setReasoningEffort", { effort: k }) }))),
+        h("button", { text: label, "aria-pressed": String(currentEffort === k), disabled: state.busy, onclick: () => { state.meta.reasoningEffort = k; renderPanel(); renderInspector(); post("setReasoningEffort", { effort: k }); } }))),
       h("div", { class: "field-help", text: "OpenRouter reasoning.effort for thinking models. Default leaves it to the model or config." }));
     return h("div", null,
       h("label", { class: "field" }, h("span", { class: "field-label", text: "Provider" }), providerSelect,
@@ -1499,17 +1499,26 @@
           title: m.browserAvailable === false ? "Chrome not found" : "Uses your existing Chrome and creates isolated Tab Groups — zero test browser, zero debugging, zero personal tab access",
           onclick: () => post("setBrowser", { on: !m.browser }),
         }, h("span", { class: "ins-knob" }))),
-      h("div", { class: "ins-env-row ins-switch-row" },
-        icon("spark"),
-        h("span", { class: "ins-env-text", text: "Thinking" }),
-        h("select", {
+      (() => {
+        const currentEffort = m.reasoningEffort || "";
+        const sel = h("select", {
           class: "ins-select",
           "aria-label": "Inspector: thinking effort",
           disabled: state.busy,
           title: "OpenRouter reasoning.effort level for thinking models",
-          onchange: (e) => post("setReasoningEffort", { effort: e.target.value }),
+          onchange: (e) => {
+            const v = e.target.value;
+            state.meta.reasoningEffort = v;
+            post("setReasoningEffort", { effort: v });
+          },
         }, [["", "Default"], ["none", "Off"], ["minimal", "Minimal"], ["low", "Low"], ["medium", "Medium"], ["high", "High"], ["xhigh", "XHigh"], ["max", "Max"]].map(([k, label]) =>
-          h("option", { value: k, text: label, selected: (m.reasoningEffort || "") === k })))),
+          h("option", { value: k, text: label, selected: currentEffort === k })));
+        sel.value = currentEffort;
+        return h("div", { class: "ins-env-row ins-switch-row" },
+          icon("spark"),
+          h("span", { class: "ins-env-text", text: "Thinking" }),
+          sel);
+      })(),
       h("div", { class: "ins-env-row ins-switch-row" },
         icon("bolt"),
         h("span", { class: "ins-env-text", text: "Agile mode" }),
