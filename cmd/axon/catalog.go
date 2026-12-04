@@ -51,6 +51,9 @@ type modelPrefs struct {
 	Mentor     *bool  `json:"mentor,omitempty"`
 	MentorSite string `json:"mentor_site,omitempty"` // "chatgpt" (default), "claude", "gemini"
 	Maximizer  bool   `json:"maximizer,omitempty"`   // 3-judge parallel Ideal Maximizer mode
+	// ReasoningEffort is the OpenRouter reasoning.effort override ("", "none",
+	// "minimal", "low", "medium", "high", "xhigh", "max"). Empty uses config/model default.
+	ReasoningEffort string `json:"reasoning_effort,omitempty"`
 }
 
 // routeFor is the provider tag remembered for model, or "" when none was
