@@ -476,6 +476,20 @@ test('switching chats drops the old thread, open rows and context snapshot', asy
   await expect(page.locator('article.turn')).toHaveCount(0);
 });
 
+test('thinking effort dropdown reflects meta.reasoningEffort and posts setReasoningEffort', async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 700 });
+  const s = fixture();
+  s.meta.reasoningEffort = 'low';
+  await mount(page, s);
+  const sel = page.getByRole('combobox', { name: 'Inspector: thinking effort' });
+  await expect(sel).toHaveValue('low');
+  await sel.selectOption('high');
+  expect((await sent(page, 'setReasoningEffort'))[0].effort).toBe('high');
+  s.meta.reasoningEffort = 'high';
+  await emit(page, { type: 'hydrate', state: s });
+  await expect(sel).toHaveValue('high');
+});
+
 test('attachments adapt to model vision capability, block unsupported images, or convert to file paths', async ({ page }) => {
   const pixel = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
   const state = fixture();

@@ -1100,7 +1100,10 @@ class CortexController {
 
   async setReasoningEffort(effort) {
     this.requireIdle();
-    await this.command("set_reasoning_effort", { reasoning_effort: String(effort || "") });
+    const val = String(effort || "");
+    await this.command("set_reasoning_effort", { reasoning_effort: val });
+    this.meta.reasoningEffort = val;
+    this.hydrate();
   }
 
   async selectPruner(provider, model) {
