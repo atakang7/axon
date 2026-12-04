@@ -47,8 +47,9 @@ type editorRequest struct {
 	Query  string `json:"query"`
 	On     bool   `json:"on"`
 	Route  string `json:"route"`
-	Filter string `json:"filter"`
-	Maximizer *bool `json:"maximizer,omitempty"`
+	Filter          string `json:"filter"`
+	ReasoningEffort string `json:"reasoning_effort"`
+	Maximizer       *bool  `json:"maximizer,omitempty"`
 	// Images and Files are attachments to a step: images go to the model as
 	// image parts, files as paths it can read.
 	Images []string `json:"images"`
@@ -98,6 +99,7 @@ func (b *editorBridge) state() map[string]any {
 		"context_limit": b.settings.Model.Limit().Resolved(),
 		"providers":     providers, "session": session, "session_items": sessions, "busy": b.busy, "usage": map[string]any{"prompt": s.PromptTokens, "completion": s.CompletionTokens, "cost": s.Cost, "cached": s.CachedTokens, "requests": s.Requests, "explorer": s.ExplorerTokens}, "goal": s.ActiveGoalView(), "todos": todosOf(s),
 		"favorites": b.prefs.Favorites, "route": b.route, "route_chosen": b.prefs.routeFor(b.cfg.ModelName) != "", "openrouter": isOpenRouterEndpoint(b.settings, b.cfg.Provider),
+		"reasoning_effort": b.settings.Model.ReasoningEffort,
 		"vision": modelSupportsVision(b.settings, b.cfg.Provider, b.cfg.ModelName),
 		"browser": hasConfiguredBrowserMCP(b.cfg.MCPServers) || browserEnabled(b.prefs),
 		"browser_available": hasConfiguredBrowserMCP(b.cfg.MCPServers) || discoverBrowserServer() != nil,
@@ -301,6 +303,18 @@ func (b *editorBridge) command(r editorRequest) error {
 		if err := saveModelPrefs(b.prefs); err != nil {
 			return err
 		}
+		return b.useModel(b.cfg.Provider, b.cfg.ModelName)
+	case "set_reasoning_effort":
+		switch r.ReasoningEffort {
+		case "", "none", "minimal", "low", "medium", "high", "xhigh", "max":
+		default:
+			return fmt.Errorf("Invalid reasoning effort %q", r.ReasoningEffort)
+		}
+		b.prefs.ReasoningEffort = r.ReasoningEffort
+		if err := saveModelPrefs(b.prefs); err != nil {
+			return err
+		}
+		b.settings.Model.ReasoningEffort = r.ReasoningEffort
 		return b.useModel(b.cfg.Provider, b.cfg.ModelName)
 	case "select_model":
 		// Switching models restores the provider remembered for that model.

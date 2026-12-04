@@ -243,6 +243,10 @@ button:disabled { cursor: default; opacity: .4; }
 .ins-env-text, .ins-env-dim { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .ins-env-strong { font-weight: 500; color: var(--fg); flex: none; max-width: 62%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ins-switch-row .ins-env-text { flex: 1; color: var(--fg); }
+.ins-select {
+  background: var(--surface-1); color: var(--fg); border: 1px solid var(--line-strong);
+  border-radius: var(--r-xs); padding: 2px 6px; font-size: 0.88em; min-height: 22px; flex: none;
+}
 .ins-switch {
   position: relative; width: 28px; height: 15px; border-radius: var(--r-pill);
   border: 1px solid var(--line-strong); background: var(--surface-2); padding: 0; flex: none;
@@ -805,6 +809,7 @@ button.substep:hover, button.substep:focus-visible { color: var(--fg); text-deco
 .btn.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--err) 10%, transparent); }
 
 .segments { display: inline-flex; border: 1px solid var(--line-strong); border-radius: var(--r-sm); overflow: hidden; background: var(--surface-1); }
+.segments.wrap { flex-wrap: wrap; }
 .segments button { background: none; border: 0; padding: 3px 11px; min-height: 24px; font-size: 0.9em; color: var(--muted); }
 .segments button + button { border-left: 1px solid var(--line); }
 .segments button[aria-pressed="true"] { background: var(--surface-3); color: var(--fg); font-weight: 500; }

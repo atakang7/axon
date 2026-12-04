@@ -124,6 +124,9 @@ func run() error {
 	if route := resolveRoute(settings, cfg.Provider, cfg.ModelName, prefs); route != "" {
 		settings = settings.WithRoute(cfg.Provider, cfg.ModelName, route)
 	}
+	if prefs.ReasoningEffort != "" {
+		settings.Model.ReasoningEffort = prefs.ReasoningEffort
+	}
 
 	model, err := settings.NewFreeFirstClient(cfg.Provider, cfg.ModelName)
 	if err != nil {

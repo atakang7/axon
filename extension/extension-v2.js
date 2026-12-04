@@ -440,6 +440,7 @@ class CortexController {
       route: state.route || "",
       routeChosen: state.route_chosen === true,
       openrouter: Boolean(state.openrouter),
+      reasoningEffort: state.reasoning_effort || "",
       vision: typeof state.vision === "boolean" ? state.vision : (this.catalogVision?.has(state.model) ? this.catalogVision.get(state.model) : inferModelVision(state.model || "")),
       browser: Boolean(state.browser),
       browserAvailable: state.browser_available !== false,
@@ -1097,6 +1098,11 @@ class CortexController {
     await this.loadEndpoints(this.meta.model);
   }
 
+  async setReasoningEffort(effort) {
+    this.requireIdle();
+    await this.command("set_reasoning_effort", { reasoning_effort: String(effort || "") });
+  }
+
   async selectPruner(provider, model) {
     this.requireIdle();
     await this.command("select_pruner", { provider, model });
@@ -1387,6 +1393,7 @@ function bindWebview(controller, webview) {
         case "loadEndpoints": return await controller.loadEndpoints(message.model, message.provider);
         case "loadContext": return await controller.loadContext();
         case "selectRoute": return await controller.selectRoute(message.route);
+        case "setReasoningEffort": return await controller.setReasoningEffort(message.effort);
         case "setPruneMode": return await controller.setPruneMode(message.mode);
         case "setContextLimit": return await controller.setContextLimit(message.tokens);
         case "command": return await controller.runCommand(message.command);
