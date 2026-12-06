@@ -49,6 +49,9 @@ func run() error {
 	if len(os.Args) > 1 && os.Args[1] == "memory" {
 		return memoryCmd(os.Args[2:])
 	}
+	if len(os.Args) > 1 && os.Args[1] == "costmap" {
+		return costmapCmd(os.Args[2:])
+	}
 	var (
 		configPath   = flag.String("config", "", "path to a config file, instead of the usual cascade")
 		prompt       = flag.String("prompt", "", "run one prompt non-interactively and exit")

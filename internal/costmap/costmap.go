@@ -17,7 +17,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -65,9 +64,14 @@ type Turn struct {
 	ToolMS           int64     `json:"tool_ms"`
 	SpanMS           int64     `json:"span_ms"`
 	Heavy            bool      `json:"heavy,omitempty"`
-	Calls            []Call    `json:"calls,omitempty"`
-	Causes           []Cause   `json:"causes,omitempty"`
-	Tools            []Cluster `json:"tools,omitempty"`
+
+	// toolAccum is parse-time scratch: the turn's tool results with their
+	// wall time. Unexported so the exported JSON stays clean.
+	toolAccum []rawCause
+
+	Calls  []Call    `json:"calls,omitempty"`
+	Causes []Cause   `json:"causes,omitempty"`
+	Tools  []Cluster `json:"tools,omitempty"`
 }
 
 // Call is one model request inside a turn, the unit that gets billed.
@@ -211,8 +215,9 @@ func read(name string, r io.Reader) (*Run, error) {
 			}
 			tr.ToolMS += elapsedBetween(caller, t.Time)
 			key := clusterKey(toolName, args)
-			pending = append(pending, rawCause{kind: t.Kind, tool: toolName, key: key, bytes: bytes_, result: t.Tool.Result})
-			tr.toolAccum = append(tr.toolAccum, timed{at: t.Time, ms: elapsedBetween(caller, t.Time), cause: rawCause{kind: t.Kind, tool: toolName, key: key, bytes: bytes_, result: t.Tool.Result}})
+			entry := rawCause{kind: t.Kind, tool: toolName, key: key, bytes: bytes_, result: t.Tool.Result, at: t.Time, ms: elapsedBetween(caller, t.Time)}
+			pending = append(pending, entry)
+			tr.toolAccum = append(tr.toolAccum, entry)
 		case "wire_reply":
 			if t.Wire != nil {
 				lastRole = orDefault(t.Wire.Role, "main")
@@ -255,7 +260,7 @@ func read(name string, r io.Reader) (*Run, error) {
 		if !tr.Start.IsZero() && !tr.End.IsZero() {
 			tr.SpanMS = tr.End.Sub(tr.Start).Milliseconds()
 		}
-		tr.Causes = topCauses(tr.toolAccumAsCauses(), 5)
+		tr.Causes = topCauses(tr.toolAccum, 5)
 		tr.Tools = clusters(tr.toolAccum)
 		run.Turns = append(run.Turns, *tr)
 		run.Totals.ModelMS += tr.ModelMS
@@ -451,10 +456,6 @@ func clusters(raw []rawCause) []Cluster {
 	return out
 }
 
-// toolAccumAsCauses feeds the turn's tool causes through the same ranking the
-// per-call causes use, so a turn's table matches what clicking its cells shows.
-func (t *Turn) toolAccumAsCauses() []rawCause { return t.toolAccum }
-
 // markHeavies flags outlier turns: cost at least three times the session
 // median. That is the click target the map exists for.
 func markHeavies(run *Run) {
@@ -465,15 +466,14 @@ func markHeavies(run *Run) {
 		}
 	}
 	if len(costs) < 3 {
-		return
-	}
-	median := costs[len(costs)/2]
-	sort.Float64s(costs)
-	median = costs[len(costs)/2]
-	for i := range run.Turns {
-		if run.Turns[i].Cost >= 3*median && run.Turns[i].Cost > 0 {
-			run.Turns[i].Heavy = true
-			run.Heaviest = append(run.Heaviest, run.Turns[i].Turn)
+	} else {
+		sort.Float64s(costs)
+		median := costs[len(costs)/2]
+		for i := range run.Turns {
+			if run.Turns[i].Cost >= 3*median && run.Turns[i].Cost > 0 {
+				run.Turns[i].Heavy = true
+				run.Heaviest = append(run.Heaviest, run.Turns[i].Turn)
+			}
 		}
 	}
 
@@ -483,11 +483,7 @@ func markHeavies(run *Run) {
 		all = append(all, run.Turns[i].toolAccum...)
 	}
 	run.TopCauses = topCauses(all, 5)
-	var flat []rawCause
-	for i := range run.Turns {
-		flat = append(flat, run.Turns[i].toolAccum...)
-	}
-	run.TopTools = clusters(flat)
+	run.TopTools = clusters(all)
 	if len(run.TopTools) > 5 {
 		run.TopTools = run.TopTools[:5]
 	}
@@ -552,5 +548,3 @@ func dur(ms int64) string {
 	}
 	return fmt.Sprintf("%.1fs", float64(ms)/1000)
 }
-
-var _ = math.NaN
