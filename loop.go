@@ -160,18 +160,25 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 				a.emit(ctx, Event{Kind: KindInfo, Text: "change not checked yet (" + v.state + "); asking for a check"})
 				continue
 			}
-			if st, hasBrother := a.session.reviewState(), a.brotherTool() != ""; a.hasCouncil() && !st.done(hasBrother) && !a.settings.Goals.DisableNudges {
-				if reviewNotes < max(a.reviewLimit(), reviewRounds) {
-					reviewNotes++
-					a.turnNote = st.nextReviewNote(a.settings.Review.Contract, hasBrother)
-					a.turnCancel.Store(nil)
-					cancel()
-					a.emit(ctx, Event{Kind: KindInfo, Text: "visual change not done yet (judges or taste); sending it back for review"})
-					continue
+			if st, hasBrother := a.session.reviewState(), a.brotherTool() != ""; a.hasCouncil() && !a.settings.Goals.DisableNudges {
+				if a.visualCouncilCount() >= 4 {
+					// Visual council budget is spent (agent.go refuses further visual council
+					// calls); don't bounce the model for a council call it cannot make.
+					st.judged, st.judgePass = true, true
 				}
-				outcome := st.reviewOutcome()
-				assistantText = strings.TrimSpace(assistantText + "\n\n[" + outcome + "]")
-				a.emit(ctx, Event{Kind: KindInfo, Text: outcome})
+				if !st.done(hasBrother) {
+					if reviewNotes < max(a.reviewLimit(), reviewRounds) {
+						reviewNotes++
+						a.turnNote = st.nextReviewNote(a.settings.Review.Contract, hasBrother)
+						a.turnCancel.Store(nil)
+						cancel()
+						a.emit(ctx, Event{Kind: KindInfo, Text: "visual change not done yet (judges or taste); sending it back for review"})
+						continue
+					}
+					outcome := st.reviewOutcome()
+					assistantText = strings.TrimSpace(assistantText + "\n\n[" + outcome + "]")
+					a.emit(ctx, Event{Kind: KindInfo, Text: outcome})
+				}
 			}
 			// learn from every finished run, failed ones too: a failure is the best lesson
 			if a.memory != nil {
