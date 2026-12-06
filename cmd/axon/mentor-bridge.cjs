@@ -489,7 +489,19 @@ function saveBoxes(boxes) {
 const sessionLastUrls = {};
 const sessionActiveTabs = {};
 const sessionPollState = {};
+const brotherTabIds = new Set();
+const councilTabIds = new Set();
 try { if (fs.existsSync(THREADS_PATH)) fs.unlinkSync(THREADS_PATH); } catch { /* ignore */ }
+
+async function closeJudgeTab(tabId, siteKey, sessionKey, opts = {}) {
+  if (tabId == null || opts.brother || brotherTabIds.has(tabId)) return;
+  councilTabIds.delete(tabId);
+  if (sessionKey && siteKey && sessionActiveTabs[sessionKey]?.[siteKey] === tabId) {
+    delete sessionActiveTabs[sessionKey][siteKey];
+  }
+  const extCall = opts.callExtension || callExtension;
+  await extCall("close_page", { groupKey: opts.groupKey || COUNCIL_KEY, pageId: tabId }, 5000).catch(() => {});
+}
 
 function classifyTier(badgeText, siteCfg) {
   const lower = String(badgeText || "").trim().toLowerCase();
@@ -562,6 +574,10 @@ async function prepareAndInjectJudge(siteKey, promptText, sessionKey, opts = {})
   const tabId = tabInfo.tabId;
   sessionActiveTabs[sessionKey] = sessionActiveTabs[sessionKey] || {};
   sessionActiveTabs[sessionKey][siteKey] = tabId;
+  if (tabId != null) {
+    if (opts.brother) brotherTabIds.add(tabId);
+    else councilTabIds.add(tabId);
+  }
 
   // Wait up to 8s for SPA hydration (Claude ProseMirror / Gemini Quill / ChatGPT composer mount)
   let st = null;
@@ -1497,6 +1513,10 @@ async function handleMentorTool(name, args = {}, opts = {}) {
         pollJudgeViaExtension(site, sessionKey, mergedOpts)
           .catch((err) => ({ ok: false, status: "failed", site, error: err.message }))
       ));
+      if (!opts.brother && !continueThread) {
+        await Promise.all(results.filter((r) => r && r.tabId != null && r.status !== "streaming" && r.status !== "waiting")
+          .map((r) => closeJudgeTab(r.tabId, r.site, sessionKey, mergedOpts)));
+      }
       return synthesizeMaximizer(results, "poll");
     }
 
@@ -1506,19 +1526,42 @@ async function handleMentorTool(name, args = {}, opts = {}) {
       return "# Frontier Council — unavailable\n\nThe last two council calls got no answer from any judge, so council is treated as down for this session. Do not call it again; say in your report what was not reviewed, and use your own checks.";
     }
     return await withCouncilLock(async () => {
-      // Quorum: once a majority has answered, a slow judge gets a short grace
-      // and is then left to poll, so one stuck tab never holds the agent.
+      // Quorum & wall-clock guard:
+      // - For 2-judge council (Claude + Gemini), wait for both while healthy,
+      //   but once 1 gives a strong answer start a 25s grace window so one slow
+      //   or rate-limited tab never freezes the agent for 4-8 minutes.
+      // - Never exceed councilMaxMs total for non-brother council calls.
+      const councilStartMs = Date.now();
+      const councilMaxMs = opts.brother ? 0 : Number(process.env.CORTEX_COUNCIL_MAX_MS || 135000);
+      const maxRetries = opts.brother ? 2 : 1;
       const results = await new Promise((resolve) => {
         const out = targets.map((site) => ({ ok: false, status: "waiting", site }));
-        // Cycle: need at least 2 strong reviews; a failing judge is retried 3 times.
-        const need = Math.min(targets.length, 2);
-        let settled = 0, answered = 0, grace = null, done = false;
-        const finish = () => { if (done) return; done = true; clearTimeout(grace); resolve(out.slice()); };
+        const quorum = targets.length >= 3 ? 2 : 1;
+        const graceMs = targets.length >= 3
+          ? Number(process.env.CORTEX_COUNCIL_GRACE_MS || 12000)
+          : Number(process.env.CORTEX_COUNCIL_PAIR_GRACE_MS || 25000);
+        let settled = 0, answered = 0, grace = null, hardTimer = null, done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          clearTimeout(grace);
+          clearTimeout(hardTimer);
+          resolve(out.slice());
+        };
+        if (councilMaxMs > 0) hardTimer = setTimeout(finish, councilMaxMs);
         const attempt = async (site, n) => {
-          let r = await sendPromptViaExtension(site, textBody, sessionKey, mergedOpts)
+          const remaining = councilMaxMs > 0 ? (councilMaxMs - (Date.now() - councilStartMs)) : 0;
+          const callOpts = councilMaxMs > 0
+            ? { ...mergedOpts, timeoutMs: Math.min(mergedOpts.timeoutMs || 120000, Math.max(15000, remaining - 2000)) }
+            : mergedOpts;
+          let r = await sendPromptViaExtension(site, textBody, sessionKey, callOpts)
             .catch((err) => ({ ok: false, status: "failed", site, error: err.message }));
           if (r && r.ok && !isStrongReply(r.reply)) r = { ...r, ok: false, status: "failed", error: `weak/error reply: ${String(r.reply || "").slice(0, 120)}` };
-          if ((!r || !r.ok) && n < 3 && !done) { trace("retry", site, n + 1, r?.error); return attempt(site, n + 1); }
+          const leftMs = councilMaxMs > 0 ? (councilMaxMs - (Date.now() - councilStartMs)) : 999999;
+          if ((!r || !r.ok) && n < maxRetries && !done && leftMs > 25000) {
+            trace("retry", site, n + 1, r?.error);
+            return attempt(site, n + 1);
+          }
           return { ...r, attempts: n + 1 };
         };
         targets.forEach((site, i) => {
@@ -1527,16 +1570,23 @@ async function handleMentorTool(name, args = {}, opts = {}) {
               out[i] = r;
               settled++;
               if (r && r.ok && r.reply) answered++;
+              if (done && !opts.brother && !continueThread && r && r.tabId != null && r.status !== "streaming") {
+                closeJudgeTab(r.tabId, r.site, sessionKey, mergedOpts);
+              }
               if (settled === targets.length) finish();
-              else if (answered >= need && !grace) grace = setTimeout(finish, Number(process.env.CORTEX_COUNCIL_GRACE_MS || 12000));
+              else if (answered >= quorum && !grace) grace = setTimeout(finish, graceMs);
             });
         });
       });
+      if (!opts.brother && !continueThread) {
+        await Promise.all(results.filter((r) => r && r.tabId != null && r.status !== "streaming")
+          .map((r) => closeJudgeTab(r.tabId, r.site, sessionKey, mergedOpts)));
+      }
       councilDeadStreak = results.some((r) => r && r.ok && r.reply) ? 0 : councilDeadStreak + 1;
       const strong = results.filter((r) => r && r.ok && isStrongReply(r.reply)).length;
-      const need = Math.min(targets.length, 2);
+      const minStrong = 1;
       const text = synthesizeMaximizer(results, "ask");
-      if (strong < need) throw new Error(`HARD FAIL: ${strong}/${need} strong reviews after 3 retries per failing judge. Do not proceed on this.
+      if (strong < minStrong) throw new Error(`HARD FAIL: ${strong}/${targets.length} strong reviews after retries. Do not proceed on this.
 
 ${text}`);
       return text;
@@ -1795,6 +1845,14 @@ function startStdioServer(mode) {
     const sk = process.env.CORTEX_SESSION_KEY || process.cwd();
     setTimeout(() => process.exit(0), 3500).unref();
     callExtension("release_tabs", { groupKey: `cortex-surf:${sk}` }, 3000).catch(() => {}).finally(() => process.exit(0));
+  });
+  // Mentor session over: close any leftover one-shot council judge tabs, never brother's tab.
+  if (mode === "mentor") rl.on("close", () => {
+    const toClose = [...councilTabIds].filter((id) => !brotherTabIds.has(id));
+    if (!toClose.length) return;
+    setTimeout(() => process.exit(0), 3500).unref();
+    Promise.all(toClose.map((pageId) => callExtension("close_page", { groupKey: COUNCIL_KEY, pageId }, 2500).catch(() => {})))
+      .finally(() => process.exit(0));
   });
   const write = (obj) => process.stdout.write(JSON.stringify(obj) + "\n");
 
