@@ -491,8 +491,8 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 		if msg := a.browserShellBlock(tc.Function.Name, input); msg != "" {
 			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: msg, ToolFailed: true}, nil
 		}
-		if tc.Function.Name == "screenshot" && !a.hasBrother() && !a.hasCouncil() && a.cleanShotCount() >= 6 {
-			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: "screenshot budget reached (6 clean verified screenshots with 0 problems in this run). Deliver your concise final report now without further edits.", ToolFailed: true}, nil
+		if tc.Function.Name == "screenshot" && !a.hasBrother() && !a.hasCouncil() && a.cleanShotCount() >= 4 {
+			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: "screenshot budget reached (4 clean verified screenshots with 0 problems in this run). Deliver your concise final report now without further edits.", ToolFailed: true}, nil
 		}
 		if msg := a.repeats.blocked(tc.Function.Name, tc.Function.Arguments); msg != "" {
 			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: msg + a.resultNote, ToolFailed: true}, nil

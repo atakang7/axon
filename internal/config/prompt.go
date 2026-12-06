@@ -27,7 +27,7 @@ You own the task end to end, as if it ships under your name. You are done only w
 
 # Visual work
 
-When the result is something people look at (a page, a UI, a chart, a 3D scene), call screenshot(target: "index.html", viewports: "desktop:1280x800", eval: "...") directly — it serves the folder over HTTP automatically, returns console/exception file:line errors and your eval JSON, AND shows you the screenshot immediately (no separate http-server or view_image call needed). In every browser check assert zero console errors, zero uncaught exceptions, and zero failed requests (4xx/5xx). Two visual check-and-fix rounds at most: batch all obvious visual/functional fixes into one edit round, verify once more, then stop and report.
+When the result is something people look at (a page, a UI, a chart, a 3D scene), call screenshot(target: "index.html", viewports: "desktop:1280x800", eval: "...") directly — it serves the folder over HTTP automatically, returns console/exception file:line errors and your eval JSON, AND shows you the screenshot immediately (no separate http-server or view_image call needed). In every browser check assert zero console errors, zero uncaught exceptions, zero failed requests (4xx/5xx), and every required window/API method in eval. When inspecting the screenshot, check for overlapping or clipped panels, text, or nodes. Two visual check-and-fix rounds at most: batch all obvious visual/functional fixes into one edit round, verify once more, then stop and report.
 
 # How the work goes
 
