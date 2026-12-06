@@ -516,6 +516,8 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 				out = strings.ReplaceAll(out, "\n[image attached above — do not call view_image on it]", "")
 				if strings.Contains(out, `"problems":[]`) {
 					shotNote = "\n[runtime note: screenshot saved with 0 runtime problems. Judging is never yours — pass the saved PNG path(s) in artifacts to council (PASS/FAIL) and brother (YES/NOT YET) now. Do NOT call view_image, take more screenshots, or edit files until they answer.]"
+				} else if a.hasCouncil() && a.consecutiveBrokenShotCount()+1 >= 2 {
+					shotNote = "\n[runtime note: 2+ consecutive screenshots reported runtime/WebGL errors without consulting council. Stop probing via headless Chrome — call council RIGHT NOW with the exact error and the relevant source file in artifacts so frontier reasoners diagnose the root cause immediately.]"
 				} else {
 					shotNote = "\n[runtime note: screenshot reported runtime/console problems — fix those errors first, then take a clean screenshot to send to council and brother.]"
 				}
@@ -571,6 +573,37 @@ func (a *Agent) consecutiveBashFailCount() int {
 				break
 			}
 			if strings.Contains(m.Content, "exit_code:") {
+				n++
+			}
+		}
+	}
+	return n
+}
+
+// consecutiveBrokenShotCount counts failing screenshot calls (non-empty problems)
+// in the current run since the last clean screenshot or council/brother call.
+func (a *Agent) consecutiveBrokenShotCount() int {
+	if a.session == nil {
+		return 0
+	}
+	runs := sessionRuns(a.session)
+	if len(runs) == 0 {
+		return 0
+	}
+	n := 0
+	for i := len(a.session.Messages) - 1; i > runs[len(runs)-1].start; i-- {
+		m := a.session.Messages[i]
+		if m.Role != "tool" {
+			continue
+		}
+		if isCouncilTool(m.ToolName) || isBrotherTool(m.ToolName) {
+			break
+		}
+		if m.ToolName == "screenshot" {
+			if strings.Contains(m.Content, `"problems":[]`) {
+				break
+			}
+			if strings.Contains(m.Content, `"problems":`) {
 				n++
 			}
 		}
