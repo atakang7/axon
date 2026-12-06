@@ -325,6 +325,8 @@ func newAgent(cfg config.Config, settings axon.Settings, model axon.Model, side 
 			servers = append(servers, axon.MCPServer{Command: mSrv.Command, Args: mSrv.Args, Env: mSrv.Env, IsolateEnv: mSrv.IsolateEnv})
 			cfg.SystemPrompt += "\n\n" + config.TeamRules + mentorSystemHint(prefs)
 		}
+	} else if hasConfiguredMentorMCP(cfg.MCPServers) {
+		cfg.SystemPrompt += "\n\n" + config.TeamRules + mentorSystemHint(prefs)
 	}
 
 	return axon.New(axon.Config{

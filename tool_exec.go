@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -32,6 +33,28 @@ type execInput struct {
 	RunInBackground bool   `json:"run_in_background"`
 }
 
+// trailingTailPipe matches a redundant trailing "| tail -N" or "| tail -n N"
+// on a foreground command. Unwrapping it into TailLines eliminates pipe
+// buffering so hanging commands stream partial output before timing out, while
+// still keeping the exact last N lines plus rescued error lines.
+var trailingTailPipe = regexp.MustCompile(`^(.*?)\s*\|\s*tail\s+(?:-n\s*|-)?(\d+)\s*$`)
+
+func unwrapTrailingTailPipe(cmd string) (string, int, bool) {
+	m := trailingTailPipe.FindStringSubmatch(strings.TrimSpace(cmd))
+	if m == nil {
+		return cmd, 0, false
+	}
+	prefix := strings.TrimSpace(m[1])
+	if prefix == "" || strings.HasSuffix(prefix, "|") {
+		return cmd, 0, false
+	}
+	n, err := strconv.Atoi(m[2])
+	if err != nil || n <= 0 {
+		return cmd, 0, false
+	}
+	return prefix, n, true
+}
+
 func parseAndValidateExecInput(raw json.RawMessage, ws Workspace, lim Limits) (*execInput, string, error) {
 	var p execInput
 	if err := json.Unmarshal(raw, &p); err != nil {
@@ -45,6 +68,15 @@ func parseAndValidateExecInput(raw json.RawMessage, ws Workspace, lim Limits) (*
 
 	if strings.TrimSpace(p.Command) == "" {
 		return nil, "", fmt.Errorf("command is required")
+	}
+
+	if !p.RunInBackground {
+		if unwrapped, n, ok := unwrapTrailingTailPipe(p.Command); ok {
+			p.Command = unwrapped
+			if p.TailLines <= 0 || n < p.TailLines {
+				p.TailLines = n
+			}
+		}
 	}
 
 	// A missing tail_lines used to be an error, which cost a whole model
