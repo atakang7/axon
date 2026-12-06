@@ -61,6 +61,7 @@ func (a *Agent) teamBlock(name string, input json.RawMessage) string {
 	}
 	uses := toolUses(a.session)
 	asked, lastShot, forwarded := false, -1, false
+	lastShotPath := ""
 	for i := runs[len(runs)-1].start + 1; i < len(a.session.Messages); i++ {
 		m := a.session.Messages[i]
 		if m.Role != "tool" || m.ToolFailed {
@@ -78,14 +79,28 @@ func (a *Agent) teamBlock(name string, input json.RawMessage) string {
 				forwarded = true
 			}
 		case isShotTool(u.name):
+			// A screenshot that reports console/exception/HTTP problems is a
+			// runtime crash, not a clean render to review — let the model fix
+			// the crash before forwarding a clean screenshot to council/brother.
+			if strings.Contains(m.Content, `"problems":`) && !strings.Contains(m.Content, `"problems":[]`) {
+				continue
+			}
 			lastShot, forwarded = i, false
+			for _, p := range shotPath.FindAllString(m.Content, -1) {
+				lastShotPath = strings.ReplaceAll(p, `\\`, `\`)
+				break
+			}
 		}
 	}
 	if !asked {
 		return "brother first: no file may be written before brother answers. Call brother with the user's words verbatim and ask for the plan of the best version, the check that proves done, and the first version of every high-stakes piece as complete code, ready to paste. Then execute that plan as the user's word."
 	}
 	if lastShot >= 0 && !forwarded {
-		return "no self-review: you took a screenshot and are about to change files on your own reading of it. Judging the result is never yours. Send the screenshots as artifacts to council (does it work: PASS/FAIL and what is broken) or brother (is it what I want: YES/NOT YET and what to change), then change exactly what they name."
+		hint := "Send the screenshots as artifacts"
+		if lastShotPath != "" {
+			hint = `Call council or brother RIGHT NOW with artifacts: ["` + lastShotPath + `"]`
+		}
+		return "no self-review: you took a screenshot and are about to change files on your own reading of it. Judging the result is never yours. " + hint + " (council: does it work PASS/FAIL; brother: is it what I want YES/NOT YET), then change ONLY what they name."
 	}
 	return ""
 }

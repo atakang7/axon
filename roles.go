@@ -56,9 +56,10 @@ func (a *Agent) routeCouncil(name string, input json.RawMessage) json.RawMessage
 // reviewState is what the reviewers said about the open run's last visual
 // change.
 type reviewState struct {
-	changed   bool // the run wrote something people see
-	judged    bool // judges saw screenshots after the last such write
-	judgePass bool // and no judge said FAIL
+	changed   bool   // the run wrote something people see
+	freshShot string // newest screenshot path taken after the last visual write
+	judged    bool   // judges saw screenshots after the last such write
+	judgePass bool   // and no judge said FAIL
 	judgeSaid string
 	tasted    bool // the brother saw screenshots after the last such write
 	tasteYes  bool // and said this is what the user wants
@@ -99,7 +100,19 @@ func (s *Session) reviewState() reviewState {
 	for i := last + 1; i < len(s.Messages); i++ {
 		m := s.Messages[i]
 		u := uses[m.ToolCallID]
-		if m.Role != "tool" || councilUnanswered(m) || !sentImage(u.args) {
+		if m.Role != "tool" || m.ToolFailed {
+			continue
+		}
+		if isShotTool(u.name) {
+			for _, p := range shotPath.FindAllString(m.Content, -1) {
+				p = strings.ReplaceAll(p, `\\`, `\`)
+				if fileExists(p) {
+					st.freshShot = p
+					break
+				}
+			}
+		}
+		if councilUnanswered(m) || !sentImage(u.args) {
 			continue
 		}
 		switch {
@@ -130,6 +143,21 @@ const reviewRounds = 3
 // nextReviewNote is the runtime note for what is still missing.
 func (st reviewState) nextReviewNote(contract string, hasBrother bool) string {
 	var b strings.Builder
+	needsFix := (st.judged && !st.judgePass) || (hasBrother && st.tasted && !st.tasteYes)
+	if st.freshShot != "" && !needsFix {
+		b.WriteString("[runtime note: NOT DONE YET — do NOT take another screenshot or reply to the user yet. A fresh screenshot already exists at " + st.freshShot + ".")
+		if !st.judged {
+			b.WriteString(" Call council RIGHT NOW with artifacts: [" + fmt.Sprintf("%q", st.freshShot) + "] (Claude and Gemini judge whether it works: PASS or FAIL).")
+		}
+		if hasBrother && !st.tasted {
+			b.WriteString(" Call brother RIGHT NOW with artifacts: [" + fmt.Sprintf("%q", st.freshShot) + "] and ask whether this is honestly what they want (YES or NOT YET first).")
+		}
+		if contract != "" {
+			b.WriteString(" Attach " + contract + " too.")
+		}
+		b.WriteString("]")
+		return b.String()
+	}
 	b.WriteString("[runtime note: what people see changed and it is not done yet. Take fresh screenshots of every state that matters with the screenshot tool.")
 	switch {
 	case !st.judged:

@@ -47,4 +47,8 @@ func TestTeamGate(t *testing.T) {
 	if gateAgent(judged...).teamBlock("write_file", write) != "" {
 		t.Fatal("write after council saw the shot must pass")
 	}
+	crashedShot := append(append([]Msg{}, asked...), gcall("s2", "screenshot", `{}`), gresult("s2", `{"results":[{"problems":["exception: TypeError: x is null"]}]}`))
+	if gateAgent(crashedShot...).teamBlock("write_file", write) != "" {
+		t.Fatal("fixing a JS runtime crash reported by screenshot must not be blocked as self-review")
+	}
 }
