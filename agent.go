@@ -510,8 +510,8 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 		if tc.Function.Name == "screenshot" && !a.hasBrother() && !a.hasCouncil() && a.cleanShotCount() >= 4 {
 			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: "screenshot budget reached (4 clean verified screenshots with 0 problems in this run). Deliver your concise final report now without further edits.", ToolFailed: true}, nil
 		}
-		if isCouncilTool(tc.Function.Name) && strings.Contains(string(input), ".png") && a.visualCouncilCount() >= 4 {
-			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: "visual council budget reached (4 visual reviews done in this run). Do not loop on minor polish: send the latest screenshot to brother for final YES/NOT YET (if not done) and deliver your concise final report.", ToolFailed: true}, nil
+		if isCouncilTool(tc.Function.Name) && a.councilCount() >= 4 {
+			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: "council budget reached (4 council reviews done in this run). Do not loop on further council rounds: verify tests pass, get brother sign-off if needed, and deliver your concise final report.", ToolFailed: true}, nil
 		}
 		if msg := a.repeats.blocked(tc.Function.Name, tc.Function.Arguments); msg != "" {
 			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: msg + a.resultNote, ToolFailed: true}, nil
@@ -569,9 +569,9 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 			} else if isShellFileRead(input) {
 				shotNote = "\n[tip: use read_file(path, offset, limit) or grep/glob instead of bash for reading/searching files — instant and parallel, no cd needed.]"
 			}
-		} else if isCouncilTool(tc.Function.Name) && strings.Contains(string(input), ".png") {
-			if n := a.visualCouncilCount() + 1; n >= 3 {
-				shotNote = fmt.Sprintf("\n[runtime note: visual council review #%d — batch ALL remaining fixes into ONE final edit round, then send one fresh screenshot to council and brother for final sign-off.]", n)
+		} else if isCouncilTool(tc.Function.Name) {
+			if n := a.councilCount() + 1; n >= 3 {
+				shotNote = fmt.Sprintf("\n[runtime note: council review #%d — batch ALL remaining fixes into ONE final edit round, verify tests, then wrap up with brother sign-off.]", n)
 			}
 		}
 
@@ -680,6 +680,29 @@ func (a *Agent) consecutiveBrokenShotCount() int {
 			if strings.Contains(m.Content, `"problems":`) {
 				n++
 			}
+		}
+	}
+	return n
+}
+
+// councilCount counts prior successful council tool calls (visual or code) in this run.
+func (a *Agent) councilCount() int {
+	if a.session == nil {
+		return 0
+	}
+	runs := sessionRuns(a.session)
+	if len(runs) == 0 {
+		return 0
+	}
+	uses := toolUses(a.session)
+	n := 0
+	for i := runs[len(runs)-1].start + 1; i < len(a.session.Messages); i++ {
+		m := a.session.Messages[i]
+		if m.Role != "tool" || m.ToolFailed {
+			continue
+		}
+		if u := uses[m.ToolCallID]; isCouncilTool(u.name) && !councilUnanswered(m) {
+			n++
 		}
 	}
 	return n
