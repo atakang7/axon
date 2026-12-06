@@ -1,6 +1,7 @@
 package main
 
 import (
+	_ "embed"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -9,6 +10,9 @@ import (
 
 	"github.com/atakang7/axon/v2/internal/config"
 )
+
+//go:embed mentor-bridge.cjs
+var embeddedMentorBridge []byte
 
 const browserSystemHint = "\n\n# Browser tools (Chrome Tab Group)\n" +
 	"Connected to the user's signed-in Chrome in an isolated Cortex Tab Group (`new_page`, `navigate_page`, `take_snapshot`, `take_screenshot`, `click`, `fill`, `fill_form`, `form_autopilot`, `batch`, `evaluate_script`, `list_console_messages`, `list_network_requests`, etc.).\n" +
@@ -21,9 +25,9 @@ func mentorSystemHint(prefs modelPrefs) string {
 		modeTag = "\n[MAXIMIZER_MODE=ON] Strict Council mode is ON: consult `council` both to lock direction upfront and to sanity-check every file-changing run before finishing."
 	}
 	return "\n\n# brother and council: how to call them\n" +
-		"`brother` (ChatGPT = the user) plans and decides; `council` (Claude + Gemini, ~8s, $0, in Chrome's 'Cortex · Council' tab group) reasons and reviews; `direction_checkpoint` publishes milestones. Follow the team rules above: brother is your first call on a change, the frontier writes high-stakes first versions, you never review." + modeTag + "\n" +
-		"- `brother` keeps one chat for the whole task: send the user's words verbatim, take back the plan and the done-check, and show it screenshots; its YES / NOT YET is the user's. Every few changes the runtime itself asks it for the one ideal to drive now and pins that sentence on every request: it outranks everything else, so drive each change toward it.\n" +
-		"- `council` with `continue_thread: false` (default) opens fresh chats for independent questions; `continue_thread: true` keeps one thread for a larger build. Keep your prompt under 100 words plus the code or output it must see. With screenshots it judges whether it works (PASS / FAIL), never taste.\n" +
+		"`brother` (ChatGPT = the user) locks the quality bar, plan, and taste; `council` (Claude + Gemini, ~15s soft target, $0, in Chrome's 'Cortex · Council' tab group) handles high-stakes reasoning, hard bug diagnosis, and visual correctness; `direction_checkpoint` publishes milestones. Follow the team rules above: brother is your first call on a change, never ask for 500-line full-file chat dumps, and you never self-review." + modeTag + "\n" +
+		"- `brother` keeps one chat for the whole task: send the user's words verbatim, take back the locked quality bar, plan, and done-check, and show it screenshots; its YES / NOT YET is the user's. Every few changes the runtime itself asks it for the one ideal to drive now and pins that sentence on every request: it outranks everything else, so drive each change toward it.\n" +
+		"- `council` with `continue_thread: false` (default) opens fresh chats for independent high-stakes questions; `continue_thread: true` keeps one thread for a larger build. Keep your prompt under 100 words plus the code or output it must see. With screenshots it judges whether it works and meets the quality bar (PASS / FAIL), never taste.\n" +
 		"- Done = council PASS and brother YES. Their answers are decisions, not suggestions: execute them; when they conflict, brother wins on what to build, council on whether it works. Inspect a `pageId` with browser tools only when a call failed.\n"
 }
 
@@ -35,12 +39,23 @@ func findBridgeScript() string {
 	if exe, err := os.Executable(); err == nil {
 		candidates = append(candidates, filepath.Join(filepath.Dir(exe), "mentor-bridge.cjs"))
 	}
-	if home, err := os.UserHomeDir(); err == nil {
-		candidates = append(candidates, filepath.Join(home, "work", "agent-stack", "vscode-cortex", "mentor-bridge.cjs"))
-	}
 	for _, script := range candidates {
 		if fi, err := os.Stat(script); err == nil && !fi.IsDir() {
 			return script
+		}
+	}
+	// Axon embeds mentor-bridge.cjs directly so brother/council work standalone
+	// without depending on VS Code or any external extension directory.
+	if len(embeddedMentorBridge) > 0 {
+		dstDir := config.UserDir()
+		if dstDir == "" {
+			dstDir = os.TempDir()
+		}
+		dst := filepath.Join(dstDir, "mentor-bridge.cjs")
+		if err := os.MkdirAll(dstDir, 0o755); err == nil {
+			if err := os.WriteFile(dst, embeddedMentorBridge, 0o644); err == nil {
+				return dst
+			}
 		}
 	}
 	return ""
@@ -49,6 +64,9 @@ func findBridgeScript() string {
 func mentorEnabled(prefs modelPrefs) bool {
 	if discoverMentorServer("") == nil {
 		return false
+	}
+	if v := strings.TrimSpace(strings.ToLower(os.Getenv("AXON_MENTOR"))); v != "" {
+		return v == "1" || v == "true" || v == "on" || v == "yes"
 	}
 	if prefs.Mentor != nil {
 		return *prefs.Mentor
