@@ -82,4 +82,9 @@ func TestRouteCouncilAutoAttachesPendingShot(t *testing.T) {
 	if !sentImage(args) {
 		t.Fatalf("expected sentImage(args) to be true after auto-attach: %s", string(out))
 	}
+	// Hallucinated/missing image path should be replaced with the real pending screenshot.
+	out2 := ag.routeCouncil("council", json.RawMessage(`{"prompt":"check","artifacts":["C:\\does-not-exist\\fake.png"]}`))
+	if strings.Contains(string(out2), "fake.png") || !strings.Contains(string(out2), filepath.Base(png)) {
+		t.Fatalf("expected missing image path to be replaced with real pending shot, got %s", string(out2))
+	}
 }

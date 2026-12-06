@@ -35,6 +35,48 @@ const brotherPlanRole = "You are my brother (the user on my best day). A small, 
 
 const brotherReviewRole = "You are my brother (the user's taste and quality bar). A small, fast executor with zero taste built this screenshot. Do NOT anchor to low quality or assume a basic prototype is acceptable. Judge strictly against the original request and locked quality bar: reply YES if it genuinely meets the bar, or NOT YET with concise, exact structural fixes (under 100 words).\n\n"
 
+// ensureRealImageArtifact replaces missing/hallucinated image paths (or adds
+// the pending unreviewed screenshot when none is present) so council/brother
+// never waste a round replying "No image attached".
+func ensureRealImageArtifact(args map[string]any, pendingShot string) bool {
+	if pendingShot == "" {
+		return sentImage(args)
+	}
+	raw, _ := args["artifacts"].([]any)
+	kept := make([]any, 0, len(raw)+1)
+	hasRealImg := false
+	for _, item := range raw {
+		p, ok := item.(string)
+		if !ok {
+			kept = append(kept, item)
+			continue
+		}
+		if isImagePath(p) {
+			if fileExists(p) {
+				hasRealImg = true
+				kept = append(kept, p)
+			}
+			// drop non-existent/hallucinated image paths
+			continue
+		}
+		kept = append(kept, p)
+	}
+	if !hasRealImg {
+		kept = append(kept, pendingShot)
+		args["artifacts"] = kept
+		return true
+	}
+	if len(kept) != len(raw) {
+		args["artifacts"] = kept
+	}
+	return true
+}
+
+func isImagePath(p string) bool {
+	low := strings.ToLower(strings.TrimSpace(p))
+	return strings.HasSuffix(low, ".png") || strings.HasSuffix(low, ".jpg") || strings.HasSuffix(low, ".jpeg") || strings.HasSuffix(low, ".webp")
+}
+
 // routeBrother injects the Two-Door framing into brother calls:
 // - Turn 1 / planning (no image artifacts, not a driftCheck): fast, high-signal quality-bar lock.
 // - Visual review (image artifacts): anti-anchoring taste judgment against the locked quality bar.
@@ -51,6 +93,7 @@ func (a *Agent) routeBrother(name string, input json.RawMessage) json.RawMessage
 		return input
 	}
 	if sentImage(args) {
+		ensureRealImageArtifact(args, a.unreviewedShotPath())
 		args["prompt"] = brotherReviewRole + p
 	} else {
 		args["prompt"] = brotherPlanRole + p
@@ -64,9 +107,8 @@ func (a *Agent) routeBrother(name string, input json.RawMessage) json.RawMessage
 
 // routeCouncil sends a council review that carries screenshots to the
 // correctness judges only, with the judge role, in fresh chats. If a clean
-// screenshot is pending review and the caller forgot to attach it in artifacts,
-// attach it automatically so council sees the visual state and no-self-review
-// doesn't deadlock on a text-only follow-up.
+// screenshot is pending review and the caller forgot to attach it (or passed a
+// non-existent image path), attach the real saved PNG automatically.
 func (a *Agent) routeCouncil(name string, input json.RawMessage) json.RawMessage {
 	if !isCouncilTool(name) {
 		return input
@@ -75,13 +117,8 @@ func (a *Agent) routeCouncil(name string, input json.RawMessage) json.RawMessage
 	if json.Unmarshal(input, &args) != nil || args == nil {
 		return input
 	}
-	if !sentImage(args) {
-		if shot := a.unreviewedShotPath(); shot != "" {
-			arts, _ := args["artifacts"].([]any)
-			args["artifacts"] = append(arts, shot)
-		} else {
-			return input
-		}
+	if !ensureRealImageArtifact(args, a.unreviewedShotPath()) {
+		return input
 	}
 	args["judges"] = judgeSites
 	args["continue_thread"] = false
