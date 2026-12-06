@@ -535,6 +535,10 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 			if a.consecutiveBashFailCount()+1 >= 2 {
 				shotNote = "\n[runtime note: 2+ consecutive test/command failures without consulting council. Stop guessing locally — call council RIGHT NOW with the exact failing error and the relevant source file in artifacts so frontier reasoners diagnose the root cause immediately.]"
 			}
+		} else if isCouncilTool(tc.Function.Name) && strings.Contains(string(input), ".png") {
+			if n := a.visualCouncilCount() + 1; n >= 3 {
+				shotNote = fmt.Sprintf("\n[runtime note: visual council review #%d — batch ALL remaining fixes into ONE final edit round, then send one fresh screenshot to council and brother for final sign-off.]", n)
+			}
 		}
 
 		return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: out + shotNote + timeNote() + a.resultNote, Images: images}, nil
@@ -574,7 +578,28 @@ func (a *Agent) consecutiveBashFailCount() int {
 	return n
 }
 
-// runShotCount counts screenshot tool results already recorded in the current run.
+// visualCouncilCount counts prior council tool calls carrying image artifacts in this run.
+func (a *Agent) visualCouncilCount() int {
+	if a.session == nil {
+		return 0
+	}
+	runs := sessionRuns(a.session)
+	if len(runs) == 0 {
+		return 0
+	}
+	uses := toolUses(a.session)
+	n := 0
+	for i := runs[len(runs)-1].start + 1; i < len(a.session.Messages); i++ {
+		m := a.session.Messages[i]
+		if m.Role != "tool" || m.ToolFailed {
+			continue
+		}
+		if u := uses[m.ToolCallID]; isCouncilTool(u.name) && sentImage(u.args) {
+			n++
+		}
+	}
+	return n
+}
 func (a *Agent) runShotCount() int {
 	if a.session == nil {
 		return 0
