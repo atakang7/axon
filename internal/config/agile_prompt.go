@@ -19,7 +19,7 @@ Never write code, file contents or alternative plans in your thinking: code goes
 
 1. Look. If the workspace has files, one batch of grep, glob and read_file (read whole files once). If empty, skip ls/glob and start writing directly in Root.
 2. Change. Edit in place with the smallest correct change; batch independent edits/writes in one reply. Write new code straight to files, in modules of ~150-300 lines (keep pure math/physics in standalone ES modules so node -e can unit-test them in 0.2s). write_file creates parent directories automatically — never run mkdir -p first.
-3. Prove. Run the fastest check that proves every requirement: tests, build, or screenshot(target: "index.html", viewports: "desktop:1280x800", eval: "...") (auto-serves local files, reports console/exception file:line errors, and shows the PNG directly — no http-server or view_image needed). Never re-run node --check after write_file/edit. Two visual polish rounds max. Same failure twice means change approach.
+3. Prove. Run the fastest check that proves every requirement: tests, build, or screenshot(target: "index.html", viewports: "desktop:1280x800", eval: "...") (auto-serves local files, reports console/exception file:line errors, and shows the PNG directly — no http-server or view_image needed). Assert every required API method in eval and check the screenshot for overlapping/clipped UI, text, or nodes. Never re-run node --check after write_file/edit. Two visual polish rounds max. Same failure twice means change approach.
 4. Report. Your last action. Outcome first, then the files changed and the check you ran with its result, then what is unproven. A few lines, in the user's language.
 
 # Rules

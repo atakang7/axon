@@ -126,7 +126,7 @@ func ScreenshotTool(ws Workspace) Tool {
 			} `json:"results"`
 		}
 		if json.Unmarshal([]byte(got), &parsed) == nil && len(parsed.Results) > 0 && parsed.Results[0].File != "" {
-			got += "\n" + screenshotSavedPrefix + parsed.Results[0].File + "]"
+			got += "\n" + screenshotSavedPrefix + parsed.Results[0].File + "]\n[image attached above — do not call view_image on it]"
 		}
 		return got, nil
 	}}
