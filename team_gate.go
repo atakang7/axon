@@ -17,7 +17,7 @@ import (
 
 // bashWrites catches shell commands that change files, so the gate cannot be
 // walked around through bash.
-var bashWrites = regexp.MustCompile(`\.write\(|write_text\(|sed -i|cat\s*>|tee\s|>\s*["']?[\w./\\-]+\.(js|mjs|ts|tsx|jsx|html|css|py|go|json|svg)\b|Set-Content|Out-File`)
+var bashWrites = regexp.MustCompile(`\.write\(|write_text\(|writeFile(Sync)?\(|sed -i|cat\s*>|tee\s|>\s*["']?[\w./\\-]+\.(js|mjs|ts|tsx|jsx|html|css|py|go|json|svg)\b|Set-Content|Out-File`)
 
 func isShotTool(name string) bool {
 	for _, s := range []string{"screenshot", "view_image", "take_screenshot"} {
@@ -69,9 +69,14 @@ func (a *Agent) teamBlock(name string, input json.RawMessage) string {
 		u := uses[m.ToolCallID]
 		switch {
 		case isBrotherTool(u.name) && !councilUnanswered(m):
-			asked, forwarded = true, true
+			asked = true
+			if lastShot < 0 || sentImage(u.args) {
+				forwarded = true
+			}
 		case isCouncilTool(u.name) && !councilUnanswered(m):
-			forwarded = true
+			if lastShot < 0 || sentImage(u.args) {
+				forwarded = true
+			}
 		case isShotTool(u.name):
 			lastShot, forwarded = i, false
 		}

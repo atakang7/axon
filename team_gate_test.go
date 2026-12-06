@@ -39,7 +39,11 @@ func TestTeamGate(t *testing.T) {
 	if gateAgent(shot...).teamBlock("write_file", write) == "" {
 		t.Fatal("write right after a screenshot must be refused")
 	}
-	judged := append(append([]Msg{}, shot...), gcall("c", "council", `{}`), gresult("c", "2/2 responded: FAIL"))
+	textOnlyCouncil := append(append([]Msg{}, shot...), gcall("c0", "council", `{"prompt":"looks ok?"}`), gresult("c0", "2/2 responded: PASS"))
+	if gateAgent(textOnlyCouncil...).teamBlock("write_file", write) == "" {
+		t.Fatal("council without screenshot artifacts must not clear no-self-review gate")
+	}
+	judged := append(append([]Msg{}, shot...), gcall("c", "council", `{"artifacts":["shot.png"]}`), gresult("c", "2/2 responded: FAIL"))
 	if gateAgent(judged...).teamBlock("write_file", write) != "" {
 		t.Fatal("write after council saw the shot must pass")
 	}

@@ -182,6 +182,7 @@ func (s *Session) latestShots(n int) []string {
 			continue
 		}
 		for _, p := range shotPath.FindAllString(m.Content, -1) {
+			p = strings.ReplaceAll(p, `\\`, `\`)
 			if len(out) < n && fileExists(p) && !hasString(out, p) {
 				out = append(out, p)
 			}
