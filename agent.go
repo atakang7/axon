@@ -522,7 +522,13 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 			a.repeats.record(tc.Function.Name, tc.Function.Arguments, "error: "+err.Error())
 			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: err.Error() + timeNote() + a.resultNote, ToolFailed: true}, err
 		}
-		a.repeats.record(tc.Function.Name, tc.Function.Arguments, out)
+		if isWriteTool(tc.Function.Name) {
+			// A file edit changes workspace state, so re-running tests or reads
+			// after an edit must never be blocked as an identical repeat.
+			a.repeats.reset()
+		} else {
+			a.repeats.record(tc.Function.Name, tc.Function.Arguments, out)
+		}
 		out, images := splitImageResult(out)
 		shotNote := ""
 		if tc.Function.Name == "screenshot" {
