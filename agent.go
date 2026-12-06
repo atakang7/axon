@@ -533,9 +533,15 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 					}
 				}
 			}
-		} else if tc.Function.Name == toolExec && a.hasCouncil() && strings.Contains(out, "exit_code:") && !strings.Contains(out, "exit_code: 0") {
-			if a.consecutiveBashFailCount()+1 >= 2 {
+		} else if tc.Function.Name == toolExec {
+			if a.hasCouncil() && strings.Contains(out, "exit_code:") && !strings.Contains(out, "exit_code: 0") && a.consecutiveBashFailCount()+1 >= 2 {
 				shotNote = "\n[runtime note: 2+ consecutive test/command failures without consulting council. Stop guessing locally — call council RIGHT NOW with the exact failing error and the relevant source file in artifacts so frontier reasoners diagnose the root cause immediately.]"
+			} else if n := a.consecutiveBashProbeCount() + 1; n >= 8 && n%4 == 0 {
+				if a.hasCouncil() {
+					shotNote = fmt.Sprintf("\n[runtime note: %d shell probes without advancing deliverables (no write_file/screenshot/council). Stop micro-tuning — either ask council for the exact fix if stuck, or move on and build the remaining deliverables now.]", n)
+				} else {
+					shotNote = fmt.Sprintf("\n[runtime note: %d shell probes without advancing deliverables (no write_file/screenshot). Stop micro-tuning and build/verify the remaining deliverables now.]", n)
+				}
 			}
 		} else if isCouncilTool(tc.Function.Name) && strings.Contains(string(input), ".png") {
 			if n := a.visualCouncilCount() + 1; n >= 3 {
@@ -575,6 +581,33 @@ func (a *Agent) consecutiveBashFailCount() int {
 			if strings.Contains(m.Content, "exit_code:") {
 				n++
 			}
+		}
+	}
+	return n
+}
+
+// consecutiveBashProbeCount counts bash calls since the last write_file,
+// screenshot, or council/brother consultation, catching infinite local
+// micro-tuning tunnels even when each probe exits 0.
+func (a *Agent) consecutiveBashProbeCount() int {
+	if a.session == nil {
+		return 0
+	}
+	runs := sessionRuns(a.session)
+	if len(runs) == 0 {
+		return 0
+	}
+	n := 0
+	for i := len(a.session.Messages) - 1; i > runs[len(runs)-1].start; i-- {
+		m := a.session.Messages[i]
+		if m.Role != "tool" {
+			continue
+		}
+		if m.ToolName == toolWrite || m.ToolName == "screenshot" || isCouncilTool(m.ToolName) || isBrotherTool(m.ToolName) {
+			break
+		}
+		if m.ToolName == toolExec {
+			n++
 		}
 	}
 	return n
