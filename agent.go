@@ -487,8 +487,23 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: msg, ToolFailed: true}, nil
 		}
 		input = a.attachContract(tc.Function.Name, input)
-		input = a.routeCouncil(tc.Function.Name, input)
-		input = a.routeBrother(tc.Function.Name, input)
+		routed := a.routeCouncil(tc.Function.Name, input)
+		if string(routed) != string(input) && a.session != nil {
+			// Persist auto-attached screenshot artifacts on the recorded tool call
+			// so team_gate and reviewState recognize that the screenshot was sent.
+			for i := len(a.session.Messages) - 1; i >= 0; i-- {
+				if a.session.Messages[i].Role == "assistant" {
+					for j := range a.session.Messages[i].ToolCalls {
+						if a.session.Messages[i].ToolCalls[j].ID == tc.ID {
+							a.session.Messages[i].ToolCalls[j].Function.Arguments = string(routed)
+							break
+						}
+					}
+					break
+				}
+			}
+		}
+		input = a.routeBrother(tc.Function.Name, routed)
 		if msg := a.browserShellBlock(tc.Function.Name, input); msg != "" {
 			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: msg, ToolFailed: true}, nil
 		}

@@ -63,14 +63,25 @@ func (a *Agent) routeBrother(name string, input json.RawMessage) json.RawMessage
 }
 
 // routeCouncil sends a council review that carries screenshots to the
-// correctness judges only, with the judge role, in fresh chats.
+// correctness judges only, with the judge role, in fresh chats. If a clean
+// screenshot is pending review and the caller forgot to attach it in artifacts,
+// attach it automatically so council sees the visual state and no-self-review
+// doesn't deadlock on a text-only follow-up.
 func (a *Agent) routeCouncil(name string, input json.RawMessage) json.RawMessage {
 	if !isCouncilTool(name) {
 		return input
 	}
 	var args map[string]any
-	if json.Unmarshal(input, &args) != nil || args == nil || !sentImage(args) {
+	if json.Unmarshal(input, &args) != nil || args == nil {
 		return input
+	}
+	if !sentImage(args) {
+		if shot := a.unreviewedShotPath(); shot != "" {
+			arts, _ := args["artifacts"].([]any)
+			args["artifacts"] = append(arts, shot)
+		} else {
+			return input
+		}
 	}
 	args["judges"] = judgeSites
 	args["continue_thread"] = false

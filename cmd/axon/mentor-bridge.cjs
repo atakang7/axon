@@ -1096,7 +1096,7 @@ function synthesizeMaximizer(results, mode = "ask") {
   }
   for (const s of streamingNoReply) {
     lines.push(s.status === "waiting" && !s.tabId
-      ? `## ${s.site} — Still writing (majority already answered; \`council({ action: "poll" })\` collects it if needed)`
+      ? `## ${s.site} — Skipped (another judge already answered — proceed with the review above, do not re-call council to poll)`
       : `## ${s.siteName || s.site} — Timed out after 120s${s.tabId ? ` (pageId=${s.tabId})` : ""}`, s.tabId ? `Did not finish within 120s.` : "", "");
   }
   for (const f of failed) {
