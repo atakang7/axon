@@ -52,6 +52,10 @@ type Request struct {
 	// alone is how a working model returns nothing.
 	MaxTokens int
 
+	// ReasoningEffort overrides the client's configured reasoning.effort for
+	// this single request when non-empty (e.g. "low" after a runaway spiral).
+	ReasoningEffort string
+
 	// ResponseFormat constrains the shape of the reply, forwarded verbatim as
 	// the request's "response_format" field. Zero value sends nothing.
 	//

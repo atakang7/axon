@@ -149,6 +149,7 @@ func TestMissingEnvNamesThePathAndTheDocs(t *testing.T) {
 // as a missing Authorization header and comes back as a 401 seconds later,
 // which is a far worse way to learn that a name was misspelled.
 func TestUnresolvedVariableFailsAtLoadAndNamesTheVariable(t *testing.T) {
+	t.Setenv("OPENROUTER_API_KEY", "")
 	cfg, env := workspace(t, minimalConfig, "SOMETHING_ELSE=v\n")
 
 	_, err := LoadFrom(cfg, env)

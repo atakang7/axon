@@ -42,31 +42,65 @@ const done = (o) => { console.log(JSON.stringify(o)); try { proc.kill(); } catch
     const { result: { targetId } } = await send("Target.createTarget", { url: "about:blank" });
     const { result: { sessionId } } = await send("Target.attachToTarget", { targetId, flatten: true });
     const problems = [];
+    const reqUrls = new Map();
     let loaded = false;
+    let domReadyAt = 0;
     listeners.push((m) => {
       if (m.sessionId !== sessionId) return;
       const p = m.params || {};
       const noise = (u) => /\/favicon\.ico$/.test(u || "");
-      if (m.method === "Runtime.exceptionThrown") problems.push("exception: " + (p.exceptionDetails?.exception?.description || p.exceptionDetails?.text || "").split("\n")[0]);
+      if (m.method === "Network.requestWillBeSent" && p.requestId && p.request?.url) reqUrls.set(p.requestId, p.request.url);
+      if (m.method === "Runtime.exceptionThrown") {
+        const d = p.exceptionDetails || {};
+        const msg = (d.exception?.description || d.text || "").split("\n")[0];
+        const f = d.stackTrace?.callFrames?.[0];
+        const loc = f?.url ? `${f.url}:${f.lineNumber + 1}:${f.columnNumber + 1}` : (d.url ? `${d.url}:${(d.lineNumber || 0) + 1}` : "");
+        problems.push("exception: " + msg + (loc ? " at " + loc : ""));
+      }
       if (m.method === "Runtime.consoleAPICalled" && p.type === "error") problems.push("console.error: " + p.args.map((a) => a.value ?? a.description ?? "").join(" ").slice(0, 200));
       if (m.method === "Log.entryAdded" && p.entry.level === "error" && !noise(p.entry.url)) problems.push("log: " + p.entry.text.slice(0, 200) + (p.entry.url ? " (" + p.entry.url + ")" : ""));
       if (m.method === "Network.responseReceived" && p.response.status >= 400 && !noise(p.response.url)) problems.push(`http ${p.response.status}: ${p.response.url}`);
-      if (m.method === "Network.loadingFailed" && !p.canceled) problems.push("failed: " + p.errorText);
+      if (m.method === "Network.loadingFailed" && !p.canceled) {
+        const u = reqUrls.get(p.requestId) || "";
+        if (!noise(u)) problems.push("failed: " + p.errorText + (u ? " (" + u + ")" : ""));
+      }
+      if (m.method === "Page.domContentEventFired" && !domReadyAt) domReadyAt = Date.now();
       if (m.method === "Page.loadEventFired") loaded = true;
     });
     for (const d of ["Page.enable", "Runtime.enable", "Log.enable", "Network.enable"]) await send(d, {}, sessionId);
     await send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile }, sessionId);
     if (mobile) await send("Emulation.setTouchEmulationEnabled", { enabled: true }, sessionId);
     await send("Page.navigate", { url }, sessionId);
-    for (let i = 0; i < 50 && !loaded; i++) await sleep(100);
-    if (!loaded) problems.push("load event not fired after 5s (a resource is hanging); shot taken anyway");
+    for (let i = 0; i < 80 && !loaded; i++) {
+      if (domReadyAt && Date.now() - domReadyAt >= 2000) break;
+      await sleep(100);
+    }
     await sleep(Number(waitMs) || 1500);
+    if (!loaded && !domReadyAt) problems.push("load event not fired after 8s (a resource is hanging); shot taken anyway");
+    let evalOut;
+    const evalExpr = process.env.AXON_SHOT_EVAL;
+    if (evalExpr) {
+      const r = await Promise.race([
+        send("Runtime.evaluate", { expression: evalExpr, returnByValue: true, awaitPromise: true }, sessionId),
+        sleep(8000).then(() => ({ _timeout: true })),
+      ]);
+      if (r?._timeout) {
+        problems.push("eval timed out after 8s (Promise never resolved)");
+      } else if (r.result?.exceptionDetails) {
+        const d = r.result.exceptionDetails;
+        problems.push("eval exception: " + (d.exception?.description || d.text || "").split("\n")[0]);
+      } else {
+        evalOut = r.result?.result?.value;
+      }
+    }
     const shot = await send("Page.captureScreenshot", { format: "png" }, sessionId);
     const file = path.join(outDir, `${name}.png`);
     fs.mkdirSync(outDir, { recursive: true });
     fs.writeFileSync(file, Buffer.from(shot.result.data, "base64"));
     send("Target.closeTarget", { targetId });
-    return { viewport: `${name} ${w}x${h}${mobile ? " mobile" : ""}`, file, loaded, problems: [...new Set(problems)] };
+    const res = { viewport: `${name} ${w}x${h}${mobile ? " mobile" : ""}`, file, loaded, problems: [...new Set(problems)] };
+    if (evalExpr) res.eval = evalOut;
+    return res;
   };
   const results = await Promise.all(views.map(shoot));
   done({ url, results });

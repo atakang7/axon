@@ -68,7 +68,8 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 	a.nudge = ""
 	a.turnNote = ""
 	a.ideal = ""
-	verifyNotes, echoNotes, textCallNotes, reviewNotes := 0, 0, 0, 0
+	a.runawayCount = 0
+	verifyNotes, echoNotes, textCallNotes, reviewNotes, danglingNotes := 0, 0, 0, 0, 0
 	driftAt := 0
 
 	for iteration := 1; ; iteration++ {
@@ -127,6 +128,17 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 			a.turnCancel.Store(nil)
 			cancel()
 			a.emit(ctx, Event{Kind: KindInfo, Text: "the model wrote a tool call as text instead of calling it; asking it to use the tools"})
+			continue
+		}
+
+		// A short lead-in ending with ":" and no tool calls meant to act next
+		// (e.g. "Fixing both:") but dropped the tool call. Nudge once.
+		if len(msg.ToolCalls) == 0 && danglingNotes == 0 && looksLikeDanglingIntent(msg.Content) {
+			danglingNotes++
+			a.turnNote = danglingIntentNote
+			a.turnCancel.Store(nil)
+			cancel()
+			a.emit(ctx, Event{Kind: KindInfo, Text: "the model ended with a dangling ':' without calling a tool; nudging it to act or finish"})
 			continue
 		}
 
@@ -310,3 +322,10 @@ func (a *Agent) reportAtLimit(ctx context.Context, calls []ToolCall) (StepResult
 
 // cardEchoNote answers a reply that copied a runtime card instead of acting.
 const cardEchoNote = "[runtime note: your last reply copied a runtime summary instead of acting. Runtime notes describe work that already happened; writing one does nothing. To read, run or change anything, call the tools through the tool-calling API. If the request is already answered, answer in your own words.]"
+
+const danglingIntentNote = "[runtime note: your last reply ended with ':' as if about to call a tool, but emitted no tool calls. Either emit the tool call(s) now or write your complete final summary.]"
+
+func looksLikeDanglingIntent(s string) bool {
+	t := strings.TrimSpace(s)
+	return len(t) > 0 && len(t) < 260 && strings.HasSuffix(t, ":") && !strings.Contains(t, "```")
+}

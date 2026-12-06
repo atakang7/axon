@@ -96,8 +96,9 @@ type Agent struct {
 
 	// One-shot note appended as a user message to the next request, for when
 	// the last message is the assistant's own answer; see goalTurnNote.
-	turnNote string
-	ideal    string // pinned ideal from brother's last ideal check, this run
+	turnNote     string
+	ideal        string // pinned ideal from brother's last ideal check, this run
+	runawayCount int    // runaway reasoning cuts in the current run; steps down effort after repeated spirals
 }
 
 // SetModel changes the model this agent talks to.
@@ -190,33 +191,77 @@ func (a *Agent) initSessionMessages() {
 	a.session.Messages[0] = sys
 }
 
+// maxReasoningChars bounds how much uninterrupted thinking a single call may
+// stream before producing any text or tool call. Models in high-effort mode
+// sometimes spiral into hand-computing math or drafting whole files in
+// thinking; cutting the spiral and nudging once saves minutes per turn.
+var maxReasoningChars = 4500
+
+const runawayReasoningNote = "[runtime note: your previous thinking exceeded 4,500 characters without calling a tool or answering. Stop deriving, calculating by hand, or planning in your head — act now. Write code directly to files or run a quick shell check to verify.]"
+
 func (a *Agent) chat(ctx context.Context, tools []Tool) (*Msg, error) {
 	if err := a.ensureContextBudget(ctx, tools); err != nil {
 		return nil, err
 	}
-	a.emit(ctx, Event{Kind: KindAPICall})
-	return a.complete(ctx, a.model, Request{
-		Messages: withTurnNote(withNudge(a.session.ContextMessages(a.settings.Pruner.ContextWindow()), a.nudge), joinNotes(a.idealNote(), a.turnNote)),
-		Tools:    toolSpecs(tools),
-		Stream: Stream{
-			Route: func(model, reason string) {
-				// Said once while it holds, not before every request.
-				if route := model + " (" + reason + ")"; route != a.lastRoute {
-					a.lastRoute = route
-					a.emit(ctx, Event{Kind: KindInfo, Text: "model route: " + route})
-				}
+	baseNote := joinNotes(a.idealNote(), a.turnNote)
+	for attempt := 0; attempt < 2; attempt++ {
+		note := baseNote
+		effortOverride := ""
+		switch {
+		case attempt > 0:
+			note = joinNotes(baseNote, runawayReasoningNote)
+			effortOverride = "low"
+		case a.runawayCount >= 3:
+			effortOverride = "low"
+		case a.runawayCount >= 2:
+			effortOverride = "medium"
+		}
+		callCtx, cancelCall := context.WithCancel(ctx)
+		reasonChars := 0
+		gotOutput := false
+		runaway := false
+
+		a.emit(ctx, Event{Kind: KindAPICall})
+		msg, err := a.complete(callCtx, a.model, Request{
+			Messages:        withTurnNote(withNudge(a.session.ContextMessages(a.settings.Pruner.ContextWindow()), a.nudge), note),
+			Tools:           toolSpecs(tools),
+			ReasoningEffort: effortOverride,
+			Stream: Stream{
+				Route: func(model, reason string) {
+					// Said once while it holds, not before every request.
+					if route := model + " (" + reason + ")"; route != a.lastRoute {
+						a.lastRoute = route
+						a.emit(ctx, Event{Kind: KindInfo, Text: "model route: " + route})
+					}
+				},
+				Token: func(t string) {
+					gotOutput = true
+					a.emit(ctx, Event{Kind: KindToken, Text: t})
+				},
+				Reasoning: func(t string) {
+					reasonChars += len(t)
+					a.emit(ctx, Event{Kind: KindReasoning, Text: t})
+					if attempt == 0 && maxReasoningChars > 0 && !gotOutput && reasonChars > maxReasoningChars && !runaway {
+						runaway = true
+						cancelCall()
+					}
+				},
+				ToolArgs: func(name, delta string) {
+					gotOutput = true
+					a.emit(ctx, Event{Kind: KindToolArgDelta, Tool: &ToolEvent{Name: name, ArgsDelta: delta}})
+				},
 			},
-			Token: func(t string) {
-				a.emit(ctx, Event{Kind: KindToken, Text: t})
-			},
-			Reasoning: func(t string) {
-				a.emit(ctx, Event{Kind: KindReasoning, Text: t})
-			},
-			ToolArgs: func(name, delta string) {
-				a.emit(ctx, Event{Kind: KindToolArgDelta, Tool: &ToolEvent{Name: name, ArgsDelta: delta}})
-			},
-		},
-	}, a.recordUsage(ctx), false)
+		}, a.recordUsage(ctx), false)
+		cancelCall()
+
+		if runaway && ctx.Err() == nil {
+			a.runawayCount++
+			a.emit(ctx, Event{Kind: KindInfo, Text: fmt.Sprintf("reasoning exceeded %d chars without acting; nudging model to act", maxReasoningChars)})
+			continue
+		}
+		return msg, err
+	}
+	return nil, context.Canceled
 }
 
 // recordUsage returns the Stream hooks that add one request's usage to the
@@ -315,9 +360,12 @@ func (a *Agent) completeWith(ctx context.Context, m Model, req Request, usage St
 			return msg, nil
 		}
 
+		if ctx.Err() != nil {
+			return nil, err
+		}
 		emit(Event{Kind: KindError, Err: err})
 		lastErr = err
-		if ctx.Err() != nil || !a.retryable(err) {
+		if !a.retryable(err) {
 			return nil, err
 		}
 	}
@@ -443,6 +491,9 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 		if msg := a.browserShellBlock(tc.Function.Name, input); msg != "" {
 			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: msg, ToolFailed: true}, nil
 		}
+		if tc.Function.Name == "screenshot" && !a.hasBrother() && !a.hasCouncil() && a.cleanShotCount() >= 6 {
+			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: "screenshot budget reached (6 clean verified screenshots with 0 problems in this run). Deliver your concise final report now without further edits.", ToolFailed: true}, nil
+		}
 		if msg := a.repeats.blocked(tc.Function.Name, tc.Function.Arguments); msg != "" {
 			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: msg + a.resultNote, ToolFailed: true}, nil
 		}
@@ -454,11 +505,62 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 		}
 		a.repeats.record(tc.Function.Name, tc.Function.Arguments, out)
 		out, images := splitImageResult(out)
+		shotNote := ""
+		if tc.Function.Name == "screenshot" && strings.Contains(out, `"problems":[]`) && !a.hasBrother() && !a.hasCouncil() {
+			low := strings.ToLower(out)
+			evalBroken := strings.Contains(low, `"anynan":true`) || strings.Contains(low, `"ok":false`) || strings.Contains(low, `"pass":false`)
+			if !evalBroken {
+				n := a.runShotCount() + 1
+				if n >= 4 {
+					shotNote = fmt.Sprintf("\n[runtime note: screenshot #%d with 0 problems — visual polish budget spent. Do NOT make further cosmetic-only edits; fix any remaining functional bugs or deliver your concise final report now.]", n)
+				} else if n == 3 {
+					shotNote = "\n[runtime note: screenshot #3 with 0 problems. If all functional requirements pass, stop polishing and deliver your concise final report now.]"
+				}
+			}
+		}
 
-		return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: out + timeNote() + a.resultNote, Images: images}, nil
+		return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: out + shotNote + timeNote() + a.resultNote, Images: images}, nil
 	}
 
 	return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: "tool not found", ToolFailed: true}, nil
+}
+
+// runShotCount counts screenshot tool results already recorded in the current run.
+func (a *Agent) runShotCount() int {
+	if a.session == nil {
+		return 0
+	}
+	runs := sessionRuns(a.session)
+	if len(runs) == 0 {
+		return 0
+	}
+	n := 0
+	for i := runs[len(runs)-1].start + 1; i < len(a.session.Messages); i++ {
+		m := a.session.Messages[i]
+		if m.Role == "tool" && m.ToolName == "screenshot" {
+			n++
+		}
+	}
+	return n
+}
+
+// cleanShotCount counts screenshot results with zero reported problems in the current run.
+func (a *Agent) cleanShotCount() int {
+	if a.session == nil {
+		return 0
+	}
+	runs := sessionRuns(a.session)
+	if len(runs) == 0 {
+		return 0
+	}
+	n := 0
+	for i := runs[len(runs)-1].start + 1; i < len(a.session.Messages); i++ {
+		m := a.session.Messages[i]
+		if m.Role == "tool" && m.ToolName == "screenshot" && !m.ToolFailed && strings.Contains(m.Content, `"problems":[]`) {
+			n++
+		}
+	}
+	return n
 }
 
 // backoffFor returns how long to wait before the given retry: 5s, doubling

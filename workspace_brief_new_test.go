@@ -27,3 +27,18 @@ func TestNewSessionCarriesTheWorkspaceBrief(t *testing.T) {
 		t.Fatalf("no workspace brief in the system prompt:\n%s", sys[max(0, len(sys)-400):])
 	}
 }
+
+func TestNewSessionEmptyWorkspaceCarriesWorkspaceBrief(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	cfg := noToolsConfig(t)
+	a, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	sys := a.session.Messages[0].Content
+	if !strings.Contains(sys, "# Workspace") || !strings.Contains(sys, "Empty directory") {
+		t.Fatalf("empty workspace brief missing:\n%s", sys[max(0, len(sys)-400):])
+	}
+}

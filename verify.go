@@ -68,7 +68,19 @@ func (s *Session) verification() verification {
 	for i := last + 1; i < len(s.Messages); i++ {
 		m := s.Messages[i]
 		u := uses[m.ToolCallID]
-		if m.Role != "tool" || u.name != toolExec {
+		if m.Role != "tool" {
+			continue
+		}
+		if u.name == "screenshot" {
+			v.evidence, v.command = m.ID, "screenshot "+argString(u.args, "target")
+			if !m.ToolFailed && strings.Contains(m.Content, `"problems":[]`) {
+				v.state = "verified"
+			} else {
+				v.state = "failed"
+			}
+			continue
+		}
+		if u.name != toolExec {
 			continue
 		}
 		cmd := argString(u.args, "command")

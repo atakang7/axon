@@ -323,10 +323,14 @@ func (c *Client) requestBody(req Request) ([]byte, error) {
 		body["response_format"] = req.ResponseFormat
 	}
 
-	if c.cfg.ReasoningEffort != "" || c.cfg.ExcludeReasoning {
+	effort := c.cfg.ReasoningEffort
+	if req.ReasoningEffort != "" {
+		effort = req.ReasoningEffort
+	}
+	if effort != "" || c.cfg.ExcludeReasoning {
 		reasoning := map[string]any{}
-		if c.cfg.ReasoningEffort != "" {
-			reasoning["effort"] = c.cfg.ReasoningEffort
+		if effort != "" {
+			reasoning["effort"] = effort
 		}
 		if c.cfg.ExcludeReasoning {
 			reasoning["exclude"] = true
