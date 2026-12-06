@@ -947,7 +947,7 @@ async function sendPromptViaExtension(siteKey, promptText, sessionKey, opts = {}
         const one = snap.last.trim();
         const ellipsis = /(\.\.\.|…)$/.test(one);
         const statusLike = one.length < 160 && !one.includes("\n") && !/[.!?:)\]`"']$/.test(one);
-        if (stableTicks >= (ellipsis ? 20 : statusLike ? 2 : 1)) {
+        if (stableTicks >= (ellipsis ? 20 : statusLike ? 18 : 1)) {
           if (snap.url && !snap.url.endsWith("/new")) {
             sessionLastUrls[sessionKey] = sessionLastUrls[sessionKey] || {};
             sessionLastUrls[sessionKey][siteKey] = snap.url;

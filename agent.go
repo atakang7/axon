@@ -566,6 +566,8 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 				} else {
 					shotNote = fmt.Sprintf("\n[runtime note: %d shell probes without advancing deliverables (no write_file/screenshot). Stop micro-tuning and build/verify the remaining deliverables now.]", n)
 				}
+			} else if isShellFileRead(input) {
+				shotNote = "\n[tip: use read_file(path, offset, limit) or grep/glob instead of bash for reading/searching files — instant and parallel, no cd needed.]"
 			}
 		} else if isCouncilTool(tc.Function.Name) && strings.Contains(string(input), ".png") {
 			if n := a.visualCouncilCount() + 1; n >= 3 {
@@ -577,6 +579,21 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 	}
 
 	return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: "tool not found", ToolFailed: true}, nil
+}
+
+// isShellFileRead reports whether a bash call is just reading/searching files
+// via sed -n / head / cat / grep -n instead of the built-in read_file/grep tools.
+func isShellFileRead(input json.RawMessage) bool {
+	var args map[string]any
+	if json.Unmarshal(input, &args) != nil {
+		return false
+	}
+	cmd := strings.TrimSpace(argString(args, "command"))
+	if strings.Contains(cmd, "go test") || strings.Contains(cmd, "npm test") || strings.Contains(cmd, "pytest") {
+		return false
+	}
+	return strings.Contains(cmd, "sed -n ") || strings.HasPrefix(cmd, "grep -n ") ||
+		strings.Contains(cmd, "; grep -n ") || strings.Contains(cmd, "&& grep -n ")
 }
 
 // consecutiveBashFailCount counts failing bash calls in the current run since
