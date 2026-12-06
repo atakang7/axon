@@ -29,3 +29,27 @@ func TestExecForegroundUsesPipefailWhenAvailable(t *testing.T) {
 		t.Fatalf("out = %q, want exit_code: 1", out)
 	}
 }
+
+func TestExecTimeoutIncludesDiagnosticHint(t *testing.T) {
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("bash not available")
+	}
+
+	ws := newFakeWorkspace(t.TempDir())
+	tool := ExecTool(ws, NewBackgroundShells(), DefaultLimits())
+
+	out, err := tool.Fn(context.Background(), mustJSON(t, map[string]any{
+		"command":         "sleep 5",
+		"timeout_seconds": 1,
+		"tail_lines":      5,
+	}))
+	if err != nil {
+		t.Fatalf("Fn: %v", err)
+	}
+	if !strings.Contains(out, "exit_code: -1") {
+		t.Fatalf("out = %q, want exit_code: -1", out)
+	}
+	if !strings.Contains(out, "| tail") || !strings.Contains(out, "unclosed HTTP/SSE") {
+		t.Fatalf("timeout output missing diagnostic hint: %q", out)
+	}
+}

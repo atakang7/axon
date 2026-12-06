@@ -372,7 +372,7 @@ func WriteFileTool(ws Workspace) Tool {
 // bash
 // ---------------------------------------------------------------------------
 
-const bashDescription = `Run a shell command and return its output and exit code. The shell keeps its working directory and exported variables between calls, like a terminal. Long output keeps its last lines plus any error lines from the part cut off.
+const bashDescription = `Run a shell command and return its output and exit code. The shell keeps its working directory and exported variables between calls, like a terminal. Long output keeps its last lines plus any error lines from the part cut off. Never pipe test or build commands through | tail or | head — bash already trims long output, and piping buffers stdout so a hanging test times out with zero output. Set timeout (e.g. 20) for tests that start servers or sockets.
 Use run_in_background for servers, watchers and anything that may not finish on its own; it returns a shell_id for bash_output and kill_shell. Commands get no stdin: pass flags such as -y instead of waiting for a prompt. Prefer read_file, grep and glob over cat, grep and find.`
 
 // BashTool runs shell commands.
@@ -390,10 +390,14 @@ func BashTool(ws Workspace, shells *BackgroundShells, lim Limits) Tool {
 			var p struct {
 				Command         string `json:"command"`
 				Timeout         int    `json:"timeout"`
+				TimeoutSeconds  int    `json:"timeout_seconds"`
 				RunInBackground bool   `json:"run_in_background"`
 			}
 			if err := json.Unmarshal(raw, &p); err != nil {
 				return "", err
+			}
+			if p.Timeout == 0 && p.TimeoutSeconds > 0 {
+				p.Timeout = p.TimeoutSeconds
 			}
 			inner, _ := json.Marshal(map[string]any{"command": p.Command, "timeout_seconds": p.Timeout, "run_in_background": p.RunInBackground})
 			return exec.Fn(ctx, inner)
