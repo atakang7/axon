@@ -51,4 +51,7 @@ func TestTeamGate(t *testing.T) {
 	if gateAgent(crashedShot...).teamBlock("write_file", write) != "" {
 		t.Fatal("fixing a JS runtime crash reported by screenshot must not be blocked as self-review")
 	}
+	if gateAgent(asked...).teamBlock("view_image", json.RawMessage(`{"path":"C:\\Users\\x\\AppData\\Local\\Temp\\axon-shots\\123\\desktop.png"}`)) == "" {
+		t.Fatal("peeking at captured axon-shots via view_image must be blocked in mentor mode")
+	}
 }

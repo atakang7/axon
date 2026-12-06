@@ -29,7 +29,38 @@ import (
 // judging so taste and correctness never mix.
 var judgeSites = []any{"claude", "gemini"}
 
-const judgeRole = "Hey, could you take an honest look at this for me? I'm not after polish or taste here, just whether it really works for the person using it. Tell me straight what's broken, missing or not doing what it should, and where you see it; I'd much rather hear it now than later. Then end with one line: PASS if it works, FAIL if it doesn't.\n\n"
+const judgeRole = "Hey, could you take an honest look at this for me? Context: this was built by a small, fast executor model with raw coding speed but no taste or judgment — do NOT anchor to low quality or assume a bare-bones prototype is acceptable. Keep your reply tight and fast (3 crisp sentences max, no essays): tell me straight what's broken, missing, visually defective, or far below the requested quality bar, and end with one line: PASS if it works and meets the bar, FAIL if it doesn't.\n\n"
+
+const brotherPlanRole = "You are my brother (the user on my best day). A small, fast executor with zero taste will build this — give crisp, converging orders in under 120 words (no fluff, no creative essays, no boilerplate code dumps): (1) non-negotiable quality bar, (2) exact stack & files, (3) top 2-3 technical traps to avoid, (4) concrete done-check.\n\n"
+
+const brotherReviewRole = "You are my brother (the user's taste and quality bar). A small, fast executor with zero taste built this screenshot. Do NOT anchor to low quality or assume a basic prototype is acceptable. Judge strictly against the original request and locked quality bar: reply YES if it genuinely meets the bar, or NOT YET with concise, exact structural fixes (under 100 words).\n\n"
+
+// routeBrother injects the Two-Door framing into brother calls:
+// - Turn 1 / planning (no image artifacts, not a driftCheck): fast, high-signal quality-bar lock.
+// - Visual review (image artifacts): anti-anchoring taste judgment against the locked quality bar.
+func (a *Agent) routeBrother(name string, input json.RawMessage) json.RawMessage {
+	if !isBrotherTool(name) {
+		return input
+	}
+	var args map[string]any
+	if json.Unmarshal(input, &args) != nil || args == nil {
+		return input
+	}
+	p, _ := args["prompt"].(string)
+	if strings.HasPrefix(p, "You are my brother") || strings.HasPrefix(p, "Hey, quick pause") {
+		return input
+	}
+	if sentImage(args) {
+		args["prompt"] = brotherReviewRole + p
+	} else {
+		args["prompt"] = brotherPlanRole + p
+	}
+	out, err := json.Marshal(args)
+	if err != nil {
+		return input
+	}
+	return out
+}
 
 // routeCouncil sends a council review that carries screenshots to the
 // correctness judges only, with the judge role, in fresh chats.

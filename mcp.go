@@ -29,11 +29,13 @@ type MCPServer struct {
 // mcpClient manages a single MCP subprocess and its JSON-RPC lifecycle.
 type mcpClient struct {
 	cmd     *exec.Cmd
+	name    string
 	stdin   io.WriteCloser
 	seq     int64
 	pending map[int64]chan []byte
-	mu      sync.Mutex // Protects write to stdin
-	pendMu  sync.Mutex // Protects pending map
+	done    chan struct{} // closed when stdout read loop exits
+	mu      sync.Mutex    // Protects write to stdin
+	pendMu  sync.Mutex    // Protects pending map
 }
 
 type mcpRequest struct {
@@ -79,12 +81,15 @@ func startMCP(cfg MCPServer) (*mcpClient, []Tool, error) {
 
 	client := &mcpClient{
 		cmd:     cmd,
+		name:    cfg.Command,
 		stdin:   stdin,
 		pending: make(map[int64]chan []byte),
+		done:    make(chan struct{}),
 	}
 
 	// Read loop
 	go func() {
+		defer close(client.done)
 		sc := bufio.NewScanner(stdout)
 		// MCP payloads can be large (e.g. schemas). Expand buffer up to 10MB.
 		sc.Buffer(make([]byte, 64*1024), 10*1024*1024)
@@ -108,6 +113,8 @@ func startMCP(cfg MCPServer) (*mcpClient, []Tool, error) {
 	}()
 
 	// 1. Initialize Handshake
+	initCtx, initCancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer initCancel()
 	initParams := map[string]any{
 		"protocolVersion": "2024-11-05",
 		"capabilities":    map[string]any{},
@@ -116,7 +123,7 @@ func startMCP(cfg MCPServer) (*mcpClient, []Tool, error) {
 			"version": "1.0.0",
 		},
 	}
-	if _, err := client.call("initialize", initParams); err != nil {
+	if _, err := client.callCtx(initCtx, "initialize", initParams); err != nil {
 		client.Close()
 		return nil, nil, fmt.Errorf("mcp initialize: %w", err)
 	}
@@ -125,7 +132,7 @@ func startMCP(cfg MCPServer) (*mcpClient, []Tool, error) {
 	client.notify("notifications/initialized", nil)
 
 	// 3. List Tools
-	rawTools, err := client.call("tools/list", nil)
+	rawTools, err := client.callCtx(initCtx, "tools/list", nil)
 	if err != nil {
 		client.Close()
 		return nil, nil, fmt.Errorf("mcp tools/list: %w", err)
@@ -167,7 +174,7 @@ func startMCP(cfg MCPServer) (*mcpClient, []Tool, error) {
 					"arguments": argMap,
 				}
 
-				resRaw, err := client.call("tools/call", callParams)
+				resRaw, err := client.callCtx(ctx, "tools/call", callParams)
 				if err != nil {
 					return "", err
 				}
@@ -219,8 +226,9 @@ func startMCP(cfg MCPServer) (*mcpClient, []Tool, error) {
 	return client, axonTools, nil
 }
 
-// call sends a JSON-RPC request and waits for the response.
-func (m *mcpClient) call(method string, params any) (json.RawMessage, error) {
+// callCtx sends a JSON-RPC request and waits for the response, returning
+// promptly if ctx is cancelled or the MCP server exits before replying.
+func (m *mcpClient) callCtx(ctx context.Context, method string, params any) (json.RawMessage, error) {
 	id := atomic.AddInt64(&m.seq, 1)
 	req := mcpRequest{JSONRPC: "2.0", ID: id, Method: method, Params: params}
 
@@ -236,7 +244,21 @@ func (m *mcpClient) call(method string, params any) (json.RawMessage, error) {
 		return nil, err
 	}
 
-	respBytes := <-ch
+	var respBytes []byte
+	select {
+	case respBytes = <-ch:
+	case <-m.done:
+		m.pendMu.Lock()
+		delete(m.pending, id)
+		m.pendMu.Unlock()
+		return nil, fmt.Errorf("mcp server %q exited before responding to %s", m.name, method)
+	case <-ctx.Done():
+		m.pendMu.Lock()
+		delete(m.pending, id)
+		m.pendMu.Unlock()
+		return nil, fmt.Errorf("mcp %s cancelled: %w", method, ctx.Err())
+	}
+
 	var resp mcpResponse
 	if err := json.Unmarshal(respBytes, &resp); err != nil {
 		return nil, err

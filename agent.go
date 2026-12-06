@@ -488,6 +488,7 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 		}
 		input = a.attachContract(tc.Function.Name, input)
 		input = a.routeCouncil(tc.Function.Name, input)
+		input = a.routeBrother(tc.Function.Name, input)
 		if msg := a.browserShellBlock(tc.Function.Name, input); msg != "" {
 			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: msg, ToolFailed: true}, nil
 		}
@@ -530,12 +531,47 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 					}
 				}
 			}
+		} else if tc.Function.Name == toolExec && a.hasCouncil() && strings.Contains(out, "exit_code:") && !strings.Contains(out, "exit_code: 0") {
+			if a.consecutiveBashFailCount()+1 >= 2 {
+				shotNote = "\n[runtime note: 2+ consecutive test/command failures without consulting council. Stop guessing locally — call council RIGHT NOW with the exact failing error and the relevant source file in artifacts so frontier reasoners diagnose the root cause immediately.]"
+			}
 		}
 
 		return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: out + shotNote + timeNote() + a.resultNote, Images: images}, nil
 	}
 
 	return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: "tool not found", ToolFailed: true}, nil
+}
+
+// consecutiveBashFailCount counts failing bash calls in the current run since
+// the last passing bash call or council/brother consultation.
+func (a *Agent) consecutiveBashFailCount() int {
+	if a.session == nil {
+		return 0
+	}
+	runs := sessionRuns(a.session)
+	if len(runs) == 0 {
+		return 0
+	}
+	n := 0
+	for i := len(a.session.Messages) - 1; i > runs[len(runs)-1].start; i-- {
+		m := a.session.Messages[i]
+		if m.Role != "tool" {
+			continue
+		}
+		if isCouncilTool(m.ToolName) || isBrotherTool(m.ToolName) {
+			break
+		}
+		if m.ToolName == toolExec {
+			if strings.Contains(m.Content, "exit_code: 0") {
+				break
+			}
+			if strings.Contains(m.Content, "exit_code:") {
+				n++
+			}
+		}
+	}
+	return n
 }
 
 // runShotCount counts screenshot tool results already recorded in the current run.
