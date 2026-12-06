@@ -28,7 +28,7 @@ import (
 
 func main() {
 	if err := run(); err != nil {
-		fmt.Fprintf(os.Stderr, "cortex: %v\n", err)
+		fmt.Fprintf(os.Stderr, "axon: %v\n", err)
 		os.Exit(1)
 	}
 }
@@ -64,7 +64,7 @@ func run() error {
 	flag.Parse()
 
 	if *showVersion {
-		fmt.Printf("cortex %s (%s, built %s)\n", version, commit, date)
+		fmt.Printf("axon %s (%s, built %s)\n", version, commit, date)
 
 		return nil
 	}
@@ -140,19 +140,19 @@ func run() error {
 	}
 
 	for _, w := range cfg.Warnings {
-		fmt.Fprintf(os.Stderr, "cortex: %s\n", w)
+		fmt.Fprintf(os.Stderr, "axon: %s\n", w)
 	}
 
 	// The trace log is a third, unfiltered event sink alongside whichever
 	// renderer the mode below picks. It never fails the run: a broken cache
-	// dir means no trace, not no cortex.
+	// dir means no trace, not no axon.
 	trace, err := ui.NewTraceLog(ui.DefaultTracePath())
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "cortex: trace log disabled: %v\n", err)
+		fmt.Fprintf(os.Stderr, "axon: trace log disabled: %v\n", err)
 	}
 	defer trace.Close()
 	if path := trace.Path(); path != "" {
-		fmt.Fprintf(os.Stderr, "cortex: trace: %s\n", path)
+		fmt.Fprintf(os.Stderr, "axon: trace: %s\n", path)
 	}
 
 	// Tapping the models here, at the one place they are resolved, is what
@@ -222,17 +222,17 @@ func runInteractive(cfg config.Config, settings axon.Settings, model axon.Model,
 		Settings:     settings,
 		OnPrunerChanged: func(provider, model string) {
 			if err := config.SavePruner(provider, model); err != nil {
-				fmt.Fprintf(os.Stderr, "cortex: could not save pruner: %v\n", err)
+				fmt.Fprintf(os.Stderr, "axon: could not save pruner: %v\n", err)
 			}
 		},
 		OnExplorerChanged: func(provider, model string) {
 			if err := config.SaveExplorer(provider, model); err != nil {
-				fmt.Fprintf(os.Stderr, "cortex: could not save explorer: %v\n", err)
+				fmt.Fprintf(os.Stderr, "axon: could not save explorer: %v\n", err)
 			}
 		},
 		OnModelChanged: func(provider, model string) {
 			if err := config.SaveModel(provider, model); err != nil {
-				fmt.Fprintf(os.Stderr, "cortex: could not save model: %v\n", err)
+				fmt.Fprintf(os.Stderr, "axon: could not save model: %v\n", err)
 			}
 		},
 	})
