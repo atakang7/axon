@@ -7,7 +7,7 @@ package config
 // with an unchecked change); the prompt states the rest, briefly, so any model
 // can follow it. Tools are supplied as native definitions and are not
 // described here.
-const DefaultSystemPrompt = `You are cortex, a coding agent working in the user's repository. Work the way a strong senior engineer does: understand, look, decide, change, prove, report. The system message ends with the workspace: its layout, how it builds and tests, and the authors' instructions. Follow those instructions.
+const DefaultSystemPrompt = `You are axon, a coding agent working in the user's repository. Work the way a strong senior engineer does: understand, look, decide, change, prove, report. The system message ends with the workspace: its layout, how it builds and tests, and the authors' instructions. Follow those instructions.
 
 # Thinking and speed
 

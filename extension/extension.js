@@ -518,6 +518,24 @@ class CortexController {
     await openPath(this.lastTracePath || this.meta.tracePath, "No Cortex trace yet.");
   }
 
+  // openCostmap renders the cost/time heatmap from a saved trace — the same
+  // file /trace opens raw. No trace yet means nothing to map.
+  async openCostmap(tracePath) {
+    const path = tracePath || this.lastTracePath || this.meta.tracePath;
+    if (!path || !fs.existsSync(path)) {
+      this.localNotice("No Cortex trace yet - run a turn first.");
+      return;
+    }
+    let map;
+    try {
+      map = buildCostMap(path);
+    } catch (error) {
+      this.localNotice(`Cost map failed to read the trace: ${error.message}`);
+      return;
+    }
+    this.post({ type: "costmap", map });
+  }
+
   async openSession() {
     await openPath(this.sessionOverride || this.meta.sessionPath || this.lastSessionPath, "No Cortex session yet.");
   }
@@ -609,6 +627,7 @@ class CortexController {
 /pruner          open Cortex TUI for pruner selection
 /switch          open Cortex TUI for session switching
 /trace           open the last Cortex trace
+/cost            cost and time heatmap for the last trace
 /config          open Cortex config
 /tui             open interactive Cortex
 /clear           clear this VS Code transcript`);
@@ -632,6 +651,11 @@ class CortexController {
 
     if (command === "/trace") {
       this.openTrace();
+      return true;
+    }
+
+    if (command === "/cost") {
+      this.openCostmap(prompt.slice("/cost".length).trim());
       return true;
     }
 
@@ -705,6 +729,9 @@ class CortexViewProvider {
           break;
         case "selectSession":
           this.controller.selectSession(message.path || "");
+          break;
+        case "openCostmap":
+          await this.controller.openCostmap(message.tracePath || "");
           break;
       }
     });
@@ -1271,7 +1298,7 @@ class CortexViewProvider {
     }
     .icon-button:hover { border-color: transparent; color: var(--fg); background: var(--vscode-toolbar-hoverBackground); }
     .workbench { display: block; position: relative; background: var(--vscode-editor-background); }
-    .sessions, .transcript { position: absolute; inset: 0; }
+    .sessions, .transcript, .costmap { position: absolute; inset: 0; }
     .sessions {
       max-height: none;
       padding: 14px 10px 24px;
@@ -1328,6 +1355,56 @@ class CortexViewProvider {
     .send-button { width: 28px; min-width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: var(--vscode-button-background); color: var(--vscode-button-foreground); font-size: 17px; }
     .send-button:hover { background: var(--vscode-button-hoverBackground); }
     .send-button.stop { background: var(--vscode-button-secondaryBackground); }
+
+    /* ----- cost & time map ----- */
+    .costmap {
+      position: absolute;
+      inset: 0;
+      overflow: auto;
+      padding: 12px max(14px, calc((100% - 780px) / 2)) 30px;
+      background: var(--vscode-editor-background);
+    }
+    .costmap.hidden, .costmap .hidden { display: none; }
+    .costmap-head { display: grid; gap: 8px; margin-bottom: 12px; }
+    .costmap-title { color: var(--fg); font-weight: 650; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .costmap-metrics { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+    .costmap-metrics button.on { border-color: var(--accent); color: var(--fg); }
+    .costmap-heavy-hint { color: var(--warn); font-size: 11px; }
+    .costmap-grid { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 6px; }
+    .costmap-cell {
+      width: 64px;
+      height: 54px;
+      display: grid;
+      grid-template-rows: auto auto;
+      justify-items: center;
+      align-content: center;
+      gap: 2px;
+      padding: 4px 6px;
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      color: var(--fg);
+      font-family: var(--vscode-editor-font-family);
+      cursor: pointer;
+    }
+    .costmap-cell:hover { border-color: var(--accent); }
+    .costmap-cell.sel { outline: 2px solid var(--accent); outline-offset: 1px; }
+    .costmap-cell.heavy { box-shadow: 0 0 0 2px color-mix(in srgb, var(--warn) 55%, transparent); }
+    .costmap-num { font-size: 10px; color: var(--muted); }
+    .costmap-val { font-size: 11px; font-weight: 650; }
+    .costmap-legend { margin: 4px 0 14px; color: var(--muted); font-size: 11px; }
+    .costmap-empty { padding: 24px 0; color: var(--muted); font-size: 12px; }
+    .costmap-sub { margin: 10px 0 6px; color: var(--fg); font-weight: 650; font-size: 12px; }
+    .costmap-subsub { margin: 10px 0 4px; color: var(--muted); font-size: 11px; text-transform: uppercase; }
+    .costmap-row { padding: 3px 0; color: var(--fg); font-family: var(--vscode-editor-font-family); font-size: 11px; overflow-wrap: anywhere; }
+    .costmap-rowsub { color: var(--muted); padding-left: 14px; }
+    .costmap-causes, .costmap-calls { padding: 6px 10px; border: 1px solid var(--line); border-radius: 7px; background: color-mix(in srgb, var(--panel) 62%, transparent); margin-bottom: 12px; }
+    :root {
+      --cell0: color-mix(in srgb, var(--panel) 92%, transparent);
+      --cell1: color-mix(in srgb, var(--good) 22%, var(--panel));
+      --cell2: color-mix(in srgb, var(--good) 45%, var(--panel));
+      --cell3: color-mix(in srgb, var(--warn) 55%, var(--panel));
+      --cell4: color-mix(in srgb, var(--bad) 65%, var(--panel));
+    }
   </style>
 </head>
 <body>
@@ -1348,6 +1425,7 @@ class CortexViewProvider {
     <main class="workbench">
       <section id="sessions" class="sessions"></section>
       <section id="messages" class="transcript"></section>
+      <section id="costmap" class="costmap hidden"></section>
     </main>
 
     <footer>
@@ -1369,6 +1447,7 @@ class CortexViewProvider {
       facts: document.getElementById("facts"),
       messages: document.getElementById("messages"),
       sessions: document.getElementById("sessions"),
+      costmap: document.getElementById("costmap"),
       threadTitle: document.getElementById("threadTitle"),
       composerContext: document.getElementById("composerContext"),
       prompt: document.getElementById("prompt"),
@@ -1379,7 +1458,10 @@ class CortexViewProvider {
     let state = { messages: [], busy: false, meta: {} };
     let renderQueued = false;
     let showSessions = false;
-    let firstHydrate = true;
+    let showCostmap = false;
+    let costMap = null;
+    let costMapSel = null;
+    let costMetric = "cost"; // "cost" | "time"
 
     function post(type, payload = {}) {
       vscode.postMessage({ type, ...payload });
@@ -1395,10 +1477,12 @@ class CortexViewProvider {
     document.getElementById("send").addEventListener("click", send);
     document.getElementById("stop").addEventListener("click", () => post("cancel"));
     document.getElementById("chats").addEventListener("click", () => {
+      showCostmap = false;
       showSessions = true;
       scheduleRender();
     });
     document.getElementById("newChat").addEventListener("click", () => {
+      showCostmap = false;
       showSessions = false;
       post("newChat");
       els.prompt.focus();
@@ -1437,10 +1521,6 @@ class CortexViewProvider {
       const msg = event.data;
       if (msg.type === "hydrate") {
         state = msg.state;
-        if (firstHydrate) {
-          showSessions = !state.meta.sessionOverride;
-          firstHydrate = false;
-        }
         scheduleRender();
       }
       if (msg.type === "message") {
@@ -1467,6 +1547,14 @@ class CortexViewProvider {
         state.busy = Boolean(msg.busy);
         scheduleRender();
       }
+      if (msg.type === "costmap") {
+        costMap = msg.map || null;
+        costMapSel = null;
+        costMetric = "cost";
+        showCostmap = Boolean(costMap);
+        showSessions = false;
+        scheduleRender();
+      }
     });
 
     function scheduleRender() {
@@ -1482,9 +1570,11 @@ class CortexViewProvider {
       renderHeader();
       renderSessions();
       renderMessages();
+      renderCostmap();
       els.sessions.classList.toggle("hidden", !showSessions);
-      els.messages.classList.toggle("hidden", showSessions);
-      document.querySelector("footer").style.display = showSessions ? "none" : "block";
+      els.messages.classList.toggle("hidden", showSessions || showCostmap);
+      els.costmap.classList.toggle("hidden", !showCostmap);
+      document.querySelector("footer").style.display = showSessions || showCostmap ? "none" : "block";
       els.send.disabled = state.busy;
       els.stop.disabled = !state.busy;
       els.send.style.display = state.busy ? "none" : "block";
@@ -1493,7 +1583,7 @@ class CortexViewProvider {
 
     function renderHeader() {
       const meta = state.meta || {};
-      els.threadTitle.textContent = showSessions ? "Chats" : (meta.sessionTitle || "Cortex");
+      els.threadTitle.textContent = showCostmap ? "Cost & time" : (showSessions ? "Chats" : (meta.sessionTitle || "Cortex"));
       els.status.textContent = [
         meta.status || "Ready",
         meta.sessionMode ? meta.sessionMode + " session" : "",
@@ -1533,6 +1623,7 @@ class CortexViewProvider {
           ["cwd", (state.meta && state.meta.cwd) || "workspace", "/pwd"],
           ["session", (state.meta && state.meta.sessionPath) || "waiting for Axon", "/session"],
           ["trace", (state.meta && state.meta.tracePath) || "created on first turn", "/trace"],
+          ["cost", "where the money and minutes went", "/cost"],
           ["tui", "use for /undo /cd /model /pruner /switch", "/tui"]
         ].forEach(([key, value, command]) => {
           const row = document.createElement("div");
@@ -1561,6 +1652,188 @@ class CortexViewProvider {
       if (atBottom) els.messages.scrollTop = els.messages.scrollHeight;
     }
 
+    // ----- cost & time map ------------------------------------------------
+
+    function costValue(turn) {
+      return costMetric === "cost" ? turn.cost : turn.spanMS / 1000;
+    }
+
+    function costColor(value, max) {
+      if (!max || value <= 0) return "var(--cell0)";
+      const t = Math.min(1, Math.sqrt(value / max));
+      if (t < 0.25) return "var(--cell1)";
+      if (t < 0.5) return "var(--cell2)";
+      if (t < 0.75) return "var(--cell3)";
+      return "var(--cell4)";
+    }
+
+    function fmtCost(value) {
+      if (value >= 1) return "$" + value.toFixed(2);
+      if (value >= 0.01) return "$" + value.toFixed(3);
+      return "$" + value.toFixed(4);
+    }
+
+    function fmtMS(ms) {
+      if (!ms || ms < 1000) return Math.round(ms || 0) + "ms";
+      if (ms < 60000) return (ms / 1000).toFixed(1) + "s";
+      const minutes = Math.floor(ms / 60000);
+      return minutes + "m " + Math.round((ms % 60000) / 1000) + "s";
+    }
+
+    function fmtBytes(bytes) {
+      if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + "MB";
+      if (bytes >= 1024) return (bytes / 1024).toFixed(1) + "KB";
+      return bytes + "B";
+    }
+
+    function renderCostmap() {
+      if (!showCostmap || !costMap) {
+        els.costmap.replaceChildren();
+        return;
+      }
+      const turns = costMap.turns || [];
+      const root = document.createDocumentFragment();
+
+      const head = document.createElement("div");
+      head.className = "costmap-head";
+      const title = document.createElement("div");
+      title.className = "costmap-title";
+      const total = costMap.totals || {};
+      title.textContent = fmtCost(total.cost || 0) + " · " + (total.promptTokens || 0) + "↑ " + (total.completionTokens || 0) + "↓ · model " + fmtMS(total.modelMS || 0) + " · tools " + fmtMS(total.toolMS || 0);
+      const back = document.createElement("button");
+      back.className = "secondary";
+      back.textContent = "← transcript";
+      back.addEventListener("click", () => {
+        showCostmap = false;
+        scheduleRender();
+      });
+      head.append(title, back);
+
+      const metricRow = document.createElement("div");
+      metricRow.className = "costmap-metrics";
+      for (const [name, label] of [["cost", "Cost"], ["time", "Time"]]) {
+        const button = document.createElement("button");
+        button.className = "secondary" + (costMetric === name ? " on" : "");
+        button.textContent = label;
+        button.addEventListener("click", () => {
+          costMetric = name;
+          costMapSel = null;
+          scheduleRender();
+        });
+        metricRow.append(button);
+      }
+      if ((costMap.heaviest || []).length) {
+        const heavy = document.createElement("span");
+        heavy.className = "costmap-heavy-hint";
+        heavy.textContent = "⚑ outlier turns " + costMap.heaviest.join(", ");
+        metricRow.append(heavy);
+      }
+      head.append(metricRow);
+      root.append(head);
+
+      if (!turns.length) {
+        const empty = document.createElement("div");
+        empty.className = "costmap-empty";
+        empty.textContent = "No turns recorded in this trace yet.";
+        root.append(empty);
+        els.costmap.replaceChildren(root);
+        return;
+      }
+
+      const max = Math.max(...turns.map(costValue), 0);
+      const grid = document.createElement("div");
+      grid.className = "costmap-grid";
+      for (const turn of turns) {
+        const cell = document.createElement("button");
+        const value = costValue(turn);
+        cell.className = "costmap-cell" + (turn.heavy ? " heavy" : "") + (costMapSel && costMapSel.turn === turn.turn ? " sel" : "");
+        cell.style.background = costColor(value, max);
+        cell.title = "turn " + turn.turn + " — " + fmtCost(turn.cost) + " · " + turn.promptTokens + "↑ " + turn.completionTokens + "↓ · " + fmtMS(turn.spanMS) + (turn.heavy ? " · outlier" : "");
+        const num = document.createElement("span");
+        num.className = "costmap-num";
+        num.textContent = turn.turn;
+        const val = document.createElement("span");
+        val.className = "costmap-val";
+        val.textContent = costMetric === "cost" ? fmtCost(value) : fmtMS(turn.spanMS);
+        cell.append(num, val);
+        cell.addEventListener("click", () => {
+          costMapSel = costMapSel && costMapSel.turn === turn.turn ? null : turn;
+          scheduleRender();
+        });
+        grid.append(cell);
+      }
+      root.append(grid);
+
+      const legend = document.createElement("div");
+      legend.className = "costmap-legend";
+      legend.textContent = "light → dark = " + (costMetric === "cost" ? "cost per turn" : "wall time per turn") + " · click a cell for what caused it";      root.append(legend);
+
+      if (costMapSel) {
+        root.append(renderTurnDetail(costMap.turns.find((turn) => turn.turn === costMapSel.turn)));
+      } else if ((costMap.topCauses || []).length) {
+        const causesBlock = document.createElement("div");
+        causesBlock.className = "costmap-causes";
+        const heading = document.createElement("div");
+        heading.className = "costmap-sub";
+        heading.textContent = "Top causes across the run";
+        causesBlock.append(heading);
+        for (const cause of costMap.topCauses) causesBlock.append(renderCauseRow(cause));
+        root.append(causesBlock);
+      }
+
+      els.costmap.replaceChildren(root);
+    }
+
+    function renderTurnDetail(turn) {
+      const block = document.createElement("div");
+      block.className = "costmap-detail";
+      const heading = document.createElement("div");
+      heading.className = "costmap-sub";
+      heading.textContent = "Turn " + turn.turn + " — " + fmtCost(turn.cost) + " · " + turn.promptTokens + "↑ " + turn.completionTokens + "↓ · model " + fmtMS(turn.modelMS) + " · tools " + fmtMS(turn.toolMS) + " · span " + fmtMS(turn.spanMS);
+      block.append(heading);
+
+      const causes = document.createElement("div");
+      causes.className = "costmap-causes";
+      const causesHeading = document.createElement("div");
+      causesHeading.textContent = "What fed the context";
+      causesHeading.className = "costmap-subsub";
+      causes.append(causesHeading);
+      for (const cause of turn.causes || []) causes.append(renderCauseRow(cause));
+      if (!(turn.causes || []).length) {
+        causes.append(Object.assign(document.createElement("div"), { textContent: "No tool output this turn.", className: "costmap-row" }));
+      }
+      block.append(causes);
+
+      const calls = document.createElement("div");
+      calls.className = "costmap-calls";
+      const callsHeading = document.createElement("div");
+      callsHeading.textContent = "Calls (billed in order)";
+      callsHeading.className = "costmap-subsub";
+      calls.append(callsHeading);
+      for (const call of turn.calls || []) {
+        const row = document.createElement("div");
+        row.className = "costmap-row";
+        const who = call.role === "main" ? "main" : call.role;
+        row.textContent = who + " · " + fmtCost(call.cost || 0) + " · " + (call.promptTokens || 0) + "↑ " + (call.completionTokens || 0) + "↓ · model " + fmtMS(call.elapsedMS || 0) + (call.newBytes ? " · +" + fmtBytes(call.newBytes) + " new context" : "");
+        calls.append(row);
+        for (const cause of call.causes || []) {
+          const sub = document.createElement("div");
+          sub.className = "costmap-row costmap-rowsub";
+          sub.textContent = "  ← " + cause.key + " ×" + cause.count + " (" + fmtBytes(cause.bytes) + ")";
+          calls.append(sub);
+        }
+      }
+      block.append(calls);
+      return block;
+    }
+
+    function renderCauseRow(cause) {
+      const row = document.createElement("div");
+      row.className = "costmap-row";
+      row.textContent = cause.key + " ×" + cause.count + " — " + fmtBytes(cause.bytes) + (cause.preview ? " · " + cause.preview : "");
+      return row;
+    }
+
     function renderSessions() {
       const meta = state.meta || {};
       const root = document.createDocumentFragment();
@@ -1570,7 +1843,7 @@ class CortexViewProvider {
       root.append(heading);
       const commands = document.createElement("div");
       commands.className = "command-strip";
-      ["/help", "/pwd", "/session", "/trace", "/config", "/tui", "/clear", "/new"].forEach((command) => {
+      ["/help", "/pwd", "/session", "/trace", "/cost", "/config", "/tui", "/clear", "/new"].forEach((command) => {
         const button = document.createElement("button");
         button.className = "secondary";
         button.dataset.command = command;
@@ -1816,6 +2089,189 @@ function listSessions(env) {
     .filter(Boolean)
     .sort((a, b) => String(b.startedAt || "").localeCompare(String(a.startedAt || "")))
     .slice(0, 30);
+}
+
+// buildCostMap turns a saved trace JSONL into the heatmap's data: one bucket
+// per turn with cost, time and the clustered causes behind both. It mirrors
+// internal/costmap so any saved trace renders without a rebuilt binary; the
+// Go tests pin the shared semantics (cluster by file and command family,
+// cost on the turn the usage line names, bytes to the next call).
+function buildCostMap(tracePath) {
+  const text = fs.readFileSync(tracePath, "utf8");
+  const turns = new Map();
+  let header = { trace: tracePath };
+  let pending = [];
+  let lastRole = "main";
+  let lastElapsedMS = 0;
+  const opens = new Map();
+
+  const turnAt = (n) => {
+    if (!turns.has(n)) {
+      turns.set(n, { turn: n, start: null, end: null, cost: 0, promptTokens: 0, completionTokens: 0, requests: 0, modelMS: 0, toolMS: 0, spanMS: 0, heavy: false, calls: [], causes: [], tools: [], toolAccum: [] });
+    }
+    return turns.get(n);
+  };
+
+  for (const line of text.split(/\r?\n/)) {
+    if (!line.includes('"kind"')) continue;
+    let ev;
+    try {
+      ev = JSON.parse(line);
+    } catch {
+      continue;
+    }
+
+    if (ev.kind === "run") {
+      header = { ...header, ...ev.run, startedAt: ev.time };
+    } else if (ev.kind === "turn_start") {
+      turnAt(ev.turn).start = ev.time;
+    } else if (ev.kind === "turn_end") {
+      turnAt(ev.turn).end = ev.time;
+    } else if (ev.kind === "api_call") {
+      pending = [];
+      turnAt(ev.turn).requests += 1;
+    } else if (ev.kind === "tool_call") {
+      if (ev.tool?.id) opens.set(ev.tool.id, ev);
+    } else if (ev.kind === "tool_result" || ev.kind === "tool_error") {
+      if (!ev.tool) continue;
+      const caller = opens.get(ev.tool.id);
+      opens.delete(ev.tool.id);
+      const toolName = caller?.tool?.name || ev.tool.name || "tool";
+      const args = caller?.tool?.args;
+      const bytes = String(ev.tool.result || "").length;
+      const ms = caller ? Math.max(0, new Date(ev.time) - new Date(caller.time)) : 0;
+      const entry = { kind: ev.kind, tool: toolName, key: clusterKey(toolName, args), bytes, ms, result: ev.tool.result || "" };
+      const turn = turnAt(ev.turn);
+      turn.toolMS += ms;
+      turn.toolAccum.push(entry);
+      pending.push(entry);
+    } else if (ev.kind === "wire_reply") {
+      lastRole = ev.wire?.role || "main";
+      lastElapsedMS = ev.wire?.elapsed_ms || 0;
+    } else if (ev.kind === "usage") {
+      const turn = turnAt(ev.turn);
+      turn.calls.push({ role: lastRole, at: ev.time, elapsedMS: lastElapsedMS, promptTokens: ev.usage?.prompt_tokens || 0, completionTokens: ev.usage?.completion_tokens || 0, cost: ev.usage?.cost || 0, newBytes: pending.reduce((sum, item) => sum + item.bytes, 0), causes: topCauses(pending, 3) });
+      turn.cost += ev.usage?.cost || 0;
+      turn.promptTokens += ev.usage?.prompt_tokens || 0;
+      turn.completionTokens += ev.usage?.completion_tokens || 0;
+      turn.modelMS += lastElapsedMS;
+      pending = [];
+    }
+  }
+
+  const ordered = [...turns.values()].sort((a, b) => a.turn - b.turn);
+  for (const turn of ordered) {
+    if (!turn.end && turn.calls.length) turn.end = turn.calls[turn.calls.length - 1].at;
+    if (turn.start && turn.end) turn.spanMS = new Date(turn.end) - new Date(turn.start);
+    turn.causes = topCauses(turn.toolAccum, 5);
+    turn.tools = clusters(turn.toolAccum);
+  }
+
+  const costs = ordered.map((turn) => turn.cost).filter((cost) => cost > 0).sort((a, b) => a - b);
+  const median = costs.length >= 3 ? costs[Math.floor(costs.length / 2)] : 0;
+  for (const turn of ordered) {
+    if (median > 0 && turn.cost >= 3 * median) turn.heavy = true;
+  }
+
+  const totals = {
+    cost: ordered.reduce((sum, turn) => sum + turn.cost, 0),
+    promptTokens: ordered.reduce((sum, turn) => sum + turn.promptTokens, 0),
+    completionTokens: ordered.reduce((sum, turn) => sum + turn.completionTokens, 0),
+    requests: ordered.reduce((sum, turn) => sum + turn.requests, 0),
+    modelMS: ordered.reduce((sum, turn) => sum + turn.modelMS, 0),
+    toolMS: ordered.reduce((sum, turn) => sum + turn.toolMS, 0),
+    spanMS: ordered.length ? new Date(ordered[ordered.length - 1].end || ordered[ordered.length - 1].start || header.startedAt || Date.now()) - new Date(header.startedAt || ordered[0].start || Date.now()) : 0
+  };
+
+  const heaviest = ordered.filter((turn) => turn.heavy).map((turn) => turn.turn);
+  return { ...header, turns: ordered, totals, heaviest, topCauses: topCauses(ordered.flatMap((turn) => turn.toolAccum), 5) };
+}
+
+// clusterKey names a cause the way a person would say it — the same file read
+// three times is one cause, a family of go-test runs is one cause.
+function clusterKey(toolName, args) {
+  const a = typeof args === "string" ? safeParse(args) : args || {};
+  const pick = (...keys) => {
+    for (const key of keys) {
+      if (typeof a[key] === "string" && a[key]) return a[key];
+    }
+    return "";
+  };
+
+  if (["read", "write", "edit"].includes(toolName)) {
+    const p = pick("path", "file");
+    if (p) return toolName + " " + trimPath(p);
+  }
+  if (toolName === "bash") {
+    const cmd = pick("command", "cmd");
+    if (cmd) return "sh " + commandFamily(cmd);
+  }
+  const other = pick("path", "file", "url", "name", "query", "pattern");
+  if (other) return toolName + " " + truncateLabel(other, 48);
+  return toolName;
+}
+
+function commandFamily(cmd) {
+  const fields = String(cmd).trim().split(/\s+/);
+  if (!fields.length || !fields[0]) return "(empty)";
+  const twoWord = new Set(["go", "git", "npm", "pnpm", "cargo", "python", "pip"]);
+  if (twoWord.has(fields[0]) && fields.length > 1) return fields[0] + " " + fields[1];
+  return fields[0];
+}
+
+function trimPath(p) {
+  const text = String(p).trim();
+  const sep = Math.max(text.lastIndexOf("/"), text.lastIndexOf("\\"));
+  if (sep >= 0 && sep + 1 < text.length) {
+    let dir = text.slice(0, sep);
+    const base = text.slice(sep + 1);
+    if (dir.length > 28) dir = "…" + dir.slice(dir.length - 27);
+    return dir + "/" + base;
+  }
+  return truncateLabel(text, 48);
+}
+
+function truncateLabel(value, n) {
+  const text = String(value).trim();
+  return text.length <= n ? text : text.slice(0, n - 1) + "…";
+}
+
+function safeParse(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return {};
+  }
+}
+
+function topCauses(entries, n) {
+  const byKey = new Map();
+  for (const entry of entries) {
+    const key = entry.kind + "|" + entry.key;
+    if (!byKey.has(key)) {
+      byKey.set(key, { kind: entry.kind, tool: entry.tool, key: entry.key, count: 0, bytes: 0, preview: "" });
+    }
+    const cause = byKey.get(key);
+    cause.count += 1;
+    cause.bytes += entry.bytes;
+    if (!cause.preview && entry.result) cause.preview = truncateLabel(String(entry.result).split("\n")[0], 120);
+  }
+  return [...byKey.values()].sort((a, b) => b.bytes - a.bytes).slice(0, n);
+}
+
+function clusters(entries) {
+  const byKey = new Map();
+  for (const entry of entries) {
+    const key = entry.tool + "|" + entry.key;
+    if (!byKey.has(key)) {
+      byKey.set(key, { tool: entry.tool, key: entry.key, count: 0, totalMS: 0, resultBytes: 0 });
+    }
+    const cluster = byKey.get(key);
+    cluster.count += 1;
+    cluster.totalMS += entry.ms;
+    cluster.resultBytes += entry.bytes;
+  }
+  return [...byKey.values()].sort((a, b) => b.resultBytes - a.resultBytes);
 }
 
 function readSessionHistory(sessionPath) {

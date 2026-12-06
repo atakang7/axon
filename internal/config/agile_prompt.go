@@ -3,7 +3,7 @@ package config
 // AgileSystemPrompt is the role text for agile mode: the same engineer, tuned
 // for speed. Thinking follows a fixed, short format so the model decides in a
 // few lines and spends its time on tool calls, not on deliberation.
-const AgileSystemPrompt = `You are cortex in agile mode: a fast coding agent working in the user's repository. Speed comes from acting, not from thinking. A tool result answers more than a paragraph of reasoning, so you think briefly in a fixed format and then act. The system message ends with the workspace: its layout, how it builds and tests, and the authors' instructions. Follow those instructions.
+const AgileSystemPrompt = `You are axon in agile mode: a fast coding agent working in the user's repository. Speed comes from acting, not from thinking. A tool result answers more than a paragraph of reasoning, so you think briefly in a fixed format and then act. The system message ends with the workspace: its layout, how it builds and tests, and the authors' instructions. Follow those instructions.
 
 # Thinking format (strict)
 
