@@ -506,15 +506,28 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 		a.repeats.record(tc.Function.Name, tc.Function.Arguments, out)
 		out, images := splitImageResult(out)
 		shotNote := ""
-		if tc.Function.Name == "screenshot" && strings.Contains(out, `"problems":[]`) && !a.hasBrother() && !a.hasCouncil() {
-			low := strings.ToLower(out)
-			evalBroken := strings.Contains(low, `"anynan":true`) || strings.Contains(low, `"ok":false`) || strings.Contains(low, `"pass":false`)
-			if !evalBroken {
-				n := a.runShotCount() + 1
-				if n >= 4 {
-					shotNote = fmt.Sprintf("\n[runtime note: screenshot #%d with 0 problems — visual polish budget spent. Do NOT make further cosmetic-only edits; fix any remaining functional bugs or deliver your concise final report now.]", n)
-				} else if n == 3 {
-					shotNote = "\n[runtime note: screenshot #3 with 0 problems. If all functional requirements pass, stop polishing and deliver your concise final report now.]"
+		if tc.Function.Name == "screenshot" {
+			if a.hasBrother() || a.hasCouncil() {
+				// In mentor mode, judging visuals belongs to council/brother —
+				// never attach raw screenshot pixels to the executor model, or it
+				// gets tempted to self-review and collide with team_gate.
+				images = nil
+				out = strings.ReplaceAll(out, "\n[image attached above — do not call view_image on it]", "")
+				if strings.Contains(out, `"problems":[]`) {
+					shotNote = "\n[runtime note: screenshot saved with 0 runtime problems. Judging is never yours — pass the saved PNG path(s) in artifacts to council (PASS/FAIL) and brother (YES/NOT YET) now. Do NOT call view_image, take more screenshots, or edit files until they answer.]"
+				} else {
+					shotNote = "\n[runtime note: screenshot reported runtime/console problems — fix those errors first, then take a clean screenshot to send to council and brother.]"
+				}
+			} else if strings.Contains(out, `"problems":[]`) {
+				low := strings.ToLower(out)
+				evalBroken := strings.Contains(low, `"anynan":true`) || strings.Contains(low, `"ok":false`) || strings.Contains(low, `"pass":false`)
+				if !evalBroken {
+					n := a.runShotCount() + 1
+					if n >= 4 {
+						shotNote = fmt.Sprintf("\n[runtime note: screenshot #%d with 0 problems — visual polish budget spent. Do NOT make further cosmetic-only edits; fix any remaining functional bugs or deliver your concise final report now.]", n)
+					} else if n == 3 {
+						shotNote = "\n[runtime note: screenshot #3 with 0 problems. If all functional requirements pass, stop polishing and deliver your concise final report now.]"
+					}
 				}
 			}
 		}

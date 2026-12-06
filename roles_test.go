@@ -79,6 +79,27 @@ func TestReviewOutcomeLabels(t *testing.T) {
 	}
 }
 
+func TestNextReviewNoteUsesFreshShotInsteadOfLoopingScreenshots(t *testing.T) {
+	dir := t.TempDir()
+	png := filepath.Join(dir, "desktop.png")
+	os.WriteFile(png, []byte("\x89PNG\r\n\x1a\n"), 0o644)
+
+	b := newRunBuilder(t)
+	b.user("build ui")
+	b.call(toolWrite, map[string]any{"path": "styles.css"}, "saved", false)
+	b.call("screenshot", map[string]any{"target": "index.html"}, "[screenshot saved to "+png+"]", false)
+	b.call("mentor__council", map[string]any{"artifacts": []any{png}}, "Claude: PASS\nGemini: PASS", false)
+
+	st := b.s.reviewState()
+	if st.freshShot != png || !st.judgePass || st.tasted {
+		t.Fatalf("unexpected reviewState: %+v", st)
+	}
+	note := st.nextReviewNote("", true)
+	if !strings.Contains(note, "Call brother RIGHT NOW") || !strings.Contains(note, "do NOT take another screenshot") {
+		t.Fatalf("expected direct brother handoff with freshShot, got: %s", note)
+	}
+}
+
 func TestDriftCheckAsksBrotherEveryTenWrites(t *testing.T) {
 	dir := t.TempDir()
 	png := filepath.Join(dir, "shot.png")
