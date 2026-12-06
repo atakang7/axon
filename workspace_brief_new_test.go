@@ -42,3 +42,14 @@ func TestNewSessionEmptyWorkspaceCarriesWorkspaceBrief(t *testing.T) {
 		t.Fatalf("empty workspace brief missing:\n%s", sys[max(0, len(sys)-400):])
 	}
 }
+
+func TestWorkspaceBriefListsSmallSubdirFilesInline(t *testing.T) {
+	dir := t.TempDir()
+	os.MkdirAll(filepath.Join(dir, "core"), 0o755)
+	os.WriteFile(filepath.Join(dir, "core", "curves.js"), []byte(""), 0o644)
+	os.WriteFile(filepath.Join(dir, "core", "timeline.js"), []byte(""), 0o644)
+	brief := workspaceBrief(dir)
+	if !strings.Contains(brief, "core/ (curves.js, timeline.js)") {
+		t.Fatalf("expected inline subdir file list, got:\n%s", brief)
+	}
+}
