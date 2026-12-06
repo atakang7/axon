@@ -117,3 +117,46 @@ func (a *Agent) teamBlock(name string, input json.RawMessage) string {
 	}
 	return ""
 }
+
+// unreviewedShotPath returns the path of the latest clean screenshot in the
+// current run that has not yet been sent to council or brother, or "".
+func (a *Agent) unreviewedShotPath() string {
+	if a.session == nil {
+		return ""
+	}
+	runs := sessionRuns(a.session)
+	if len(runs) == 0 {
+		return ""
+	}
+	uses := toolUses(a.session)
+	lastShot, forwarded := -1, false
+	lastPath := ""
+	for i := runs[len(runs)-1].start + 1; i < len(a.session.Messages); i++ {
+		m := a.session.Messages[i]
+		if m.Role != "tool" || m.ToolFailed {
+			continue
+		}
+		u := uses[m.ToolCallID]
+		switch {
+		case (isBrotherTool(u.name) || isCouncilTool(u.name)) && !councilUnanswered(m):
+			if lastShot >= 0 && sentImage(u.args) {
+				forwarded = true
+			}
+		case isShotTool(u.name):
+			if strings.Contains(m.Content, `"problems":`) && !strings.Contains(m.Content, `"problems":[]`) {
+				continue
+			}
+			for _, p := range shotPath.FindAllString(m.Content, -1) {
+				p = strings.ReplaceAll(p, `\\`, `\`)
+				if fileExists(p) {
+					lastShot, forwarded, lastPath = i, false, p
+					break
+				}
+			}
+		}
+	}
+	if lastShot >= 0 && !forwarded {
+		return lastPath
+	}
+	return ""
+}
