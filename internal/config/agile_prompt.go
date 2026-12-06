@@ -31,4 +31,4 @@ Never write code, file contents or alternative plans in your thinking: code goes
 
 # Tools
 
-Use the tools through the tool-calling interface, never as text. An edit that reports no failure is applied: do not read the file again to confirm it. The shell keeps its directory and variables between calls. A reply without tool calls ends your turn.`
+Use the tools through the tool-calling interface, never as text. An edit that reports no failure is applied: do not read the file again to confirm it. The shell keeps its directory and variables between calls. Never pipe test/build commands through | tail or | head (bash already trims output; piping hides partial output on timeout); pass timeout (e.g. 20) for tests that start servers or sockets. A reply without tool calls ends your turn.`

@@ -19,7 +19,7 @@ import (
 // EXEC
 // ---------------------------------------------------------------------------
 
-const execDescription = `Run a shell command. Like a terminal: each command starts in the directory the previous one ended in (inside the workspace) and sees the variables earlier commands exported; the result's dir line says where it ran. Long output keeps its last tail_lines lines plus any error lines from the part cut off.
+const execDescription = `Run a shell command. Like a terminal: each command starts in the directory the previous one ended in (inside the workspace) and sees the variables earlier commands exported; the result's dir line says where it ran. Long output keeps its last tail_lines lines plus any error lines from the part cut off. Never pipe test or build commands through | tail or | head — bash already trims output via tail_lines, and piping buffers stdout so a hanging test times out with zero output. Pass timeout_seconds (e.g. 20) for tests that start servers or sockets.
 Set run_in_background=true for any command that *might* wait — servers, watchers, HTTP clients (curl/wget against any service, including ones you just started), database clients, anything reading stdin or a socket, anything connecting to a host you don't fully control. The rule is the chance of hanging, not the certainty: if you'd be surprised by either outcome, go background. Foreground is for commands you know terminate on their own (build, vet, test, format, file I/O, deterministic CPU work). Background returns a shell_id immediately; use bash_output to read logs and kill_shell to stop.
 Stdin is always /dev/null — interactive commands (prompts, REPLs, password reads) WILL hang. Use non-interactive flags (-y, --yes, --non-interactive) instead.`
 
@@ -184,10 +184,10 @@ func runForegroundProcess(ctx context.Context, p *execInput, resolvedDir string,
 		switch {
 		case runCtx.Err() == context.DeadlineExceeded:
 			code = -1
-			note = "timed out"
+			note = "timed out — remove any | tail or | head pipe so partial output is visible, use a shorter timeout (e.g. timeout: 20), and check for unclosed HTTP/SSE servers, timers, or sockets keeping the process alive"
 		case abandoned:
 			code = -1
-			note = "timed out; killed, but an escaped child still holds the output pipe — output may be incomplete"
+			note = "timed out; killed, but an escaped child still holds the output pipe — output may be incomplete (remove | tail/| head pipes and check for unclosed servers or sockets)"
 		case ctx.Err() != nil:
 			code = -1
 			note = "cancelled"
