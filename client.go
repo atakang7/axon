@@ -285,7 +285,8 @@ func cacheMarked(msgs []Msg, model string) any {
 
 func needsCacheMarks(model string) bool {
 	m := strings.ToLower(model)
-	return strings.HasPrefix(m, "anthropic/") || strings.HasPrefix(m, "claude")
+	return strings.HasPrefix(m, "anthropic/") || strings.HasPrefix(m, "claude") ||
+		strings.HasPrefix(m, "google/") || strings.HasPrefix(m, "gemini")
 }
 
 func (c *Client) requestBody(req Request) ([]byte, error) {
@@ -341,6 +342,13 @@ func (c *Client) requestBody(req Request) ([]byte, error) {
 
 	if len(c.cfg.Provider.Extra) > 0 {
 		body["provider"] = c.cfg.Provider.Extra
+	}
+
+	if req.CacheKey != "" {
+		base := strings.ToLower(c.cfg.Provider.BaseURL)
+		if strings.Contains(base, "openrouter.ai") || strings.Contains(base, "openai.com") {
+			body["prompt_cache_key"] = req.CacheKey
+		}
 	}
 
 	return json.Marshal(body)
@@ -473,8 +481,10 @@ func (r *reply) consume(text string, stream Stream) {
 			PromptTokens     int `json:"prompt_tokens"`
 			CompletionTokens int `json:"completion_tokens"`
 			// OpenRouter sends cost as a plain float, not an object.
-			Cost                float64 `json:"cost"`
-			PromptTokensDetails struct {
+			Cost                 float64 `json:"cost"`
+			CacheReadInputTokens int     `json:"cache_read_input_tokens"`
+			PromptCacheHitTokens int     `json:"prompt_cache_hit_tokens"`
+			PromptTokensDetails  struct {
 				CachedTokens int `json:"cached_tokens"`
 			} `json:"prompt_tokens_details"`
 		} `json:"usage"`
@@ -510,10 +520,25 @@ func (r *reply) consume(text string, stream Stream) {
 	// chunk is dropped on the floor and the caller never sees token totals or
 	// cost.
 	if chunk.Usage != nil {
-		r.usage.PromptTokens = chunk.Usage.PromptTokens
-		r.usage.CompletionTokens = chunk.Usage.CompletionTokens
-		r.usage.Cost = chunk.Usage.Cost
-		r.usage.CachedTokens = chunk.Usage.PromptTokensDetails.CachedTokens
+		if chunk.Usage.PromptTokens > 0 {
+			r.usage.PromptTokens = chunk.Usage.PromptTokens
+		}
+		if chunk.Usage.CompletionTokens > 0 {
+			r.usage.CompletionTokens = chunk.Usage.CompletionTokens
+		}
+		if chunk.Usage.Cost > 0 {
+			r.usage.Cost = chunk.Usage.Cost
+		}
+		cached := chunk.Usage.PromptTokensDetails.CachedTokens
+		if cached == 0 {
+			cached = chunk.Usage.CacheReadInputTokens
+		}
+		if cached == 0 {
+			cached = chunk.Usage.PromptCacheHitTokens
+		}
+		if cached > 0 {
+			r.usage.CachedTokens = cached
+		}
 	}
 
 	if len(chunk.Choices) == 0 {

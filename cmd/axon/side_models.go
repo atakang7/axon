@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"os"
 
 	"github.com/atakang7/axon/v2"
 	"github.com/atakang7/axon/v2/internal/config"
@@ -36,6 +37,20 @@ func resolveSideModels(cfg config.Config, s axon.Settings, trace *ui.TraceLog) (
 				return out, fmt.Errorf("explorer %s: %w", id, err)
 			}
 			out.explorers = append(out.explorers, trace.Wiretap("explorer", m))
+		}
+	} else if os.Getenv("AXON_NO_EXPLORER") != "1" {
+		// Auto-enable the isolated read-only codebase explorer on the cheapest
+		// available model (pruner if configured, otherwise main) so large repos
+		// don't pollute the main executor's context window.
+		expProv, expModel := cfg.Provider, cfg.ModelName
+		if cfg.Pruner.Model != "" {
+			expProv = orProvider(cfg.Pruner.Provider, cfg.Provider)
+			expModel = cfg.Pruner.Model
+		}
+		if expModel != "" {
+			if m, err := s.NewClient(expProv, expModel); err == nil {
+				out.explorers = append(out.explorers, trace.Wiretap("explorer", m))
+			}
 		}
 	}
 	return out, nil

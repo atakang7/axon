@@ -56,6 +56,9 @@ func run() error {
 	if len(os.Args) > 1 && os.Args[1] == "update" {
 		return updateCmd(os.Args[2:])
 	}
+	if len(os.Args) > 1 && os.Args[1] == "stats" {
+		return statsCmd(os.Args[2:])
+	}
 	go startAutoUpdate()
 	var (
 		configPath   = flag.String("config", "", "path to a config file, instead of the usual cascade")
