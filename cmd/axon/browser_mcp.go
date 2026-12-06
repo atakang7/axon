@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	_ "embed"
 	"os"
 	"os/exec"
@@ -32,30 +33,38 @@ func mentorSystemHint(prefs modelPrefs) string {
 }
 
 func findBridgeScript() string {
-	var candidates []string
-	if dir := config.UserDir(); dir != "" {
-		candidates = append(candidates, filepath.Join(dir, "mentor-bridge.cjs"))
-	}
-	if exe, err := os.Executable(); err == nil {
-		candidates = append(candidates, filepath.Join(filepath.Dir(exe), "mentor-bridge.cjs"))
-	}
-	for _, script := range candidates {
-		if fi, err := os.Stat(script); err == nil && !fi.IsDir() {
-			return script
+	if custom := strings.TrimSpace(os.Getenv("AXON_BRIDGE_SCRIPT")); custom != "" {
+		if fi, err := os.Stat(custom); err == nil && !fi.IsDir() {
+			return custom
 		}
 	}
 	// Axon embeds mentor-bridge.cjs directly so brother/council work standalone
-	// without depending on VS Code or any external extension directory.
+	// without depending on VS Code, and auto-syncs whenever the binary updates.
 	if len(embeddedMentorBridge) > 0 {
 		dstDir := config.UserDir()
 		if dstDir == "" {
 			dstDir = os.TempDir()
 		}
 		dst := filepath.Join(dstDir, "mentor-bridge.cjs")
+		if existing, err := os.ReadFile(dst); err == nil && bytes.Equal(existing, embeddedMentorBridge) {
+			return dst
+		}
 		if err := os.MkdirAll(dstDir, 0o755); err == nil {
 			if err := os.WriteFile(dst, embeddedMentorBridge, 0o644); err == nil {
 				return dst
 			}
+		}
+	}
+	if dir := config.UserDir(); dir != "" {
+		p := filepath.Join(dir, "mentor-bridge.cjs")
+		if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
+			return p
+		}
+	}
+	if exe, err := os.Executable(); err == nil {
+		p := filepath.Join(filepath.Dir(exe), "mentor-bridge.cjs")
+		if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
+			return p
 		}
 	}
 	return ""
