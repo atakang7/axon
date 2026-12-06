@@ -100,6 +100,29 @@ func TestNextReviewNoteUsesFreshShotInsteadOfLoopingScreenshots(t *testing.T) {
 	}
 }
 
+func TestRouteBrotherInjectsQualityBarAndAntiAnchoring(t *testing.T) {
+	a := &Agent{session: &Session{}}
+	// Turn 1 planning call (no image): injects fast quality-bar lock
+	planOut := a.routeBrother("mentor__brother", json.RawMessage(`{"prompt":"Build VortexSim"}`))
+	var planArgs map[string]any
+	json.Unmarshal(planOut, &planArgs)
+	if p, _ := planArgs["prompt"].(string); !strings.HasPrefix(p, "You are my brother") || !strings.Contains(p, "under 120 words") {
+		t.Fatalf("plan framing missing: %q", p)
+	}
+	// Visual review call (with image): injects anti-anchoring framing
+	revOut := a.routeBrother("mentor__brother", json.RawMessage(`{"prompt":"check this","artifacts":["shot.png"]}`))
+	var revArgs map[string]any
+	json.Unmarshal(revOut, &revArgs)
+	if p, _ := revArgs["prompt"].(string); !strings.Contains(p, "Do NOT anchor") || !strings.HasSuffix(p, "check this") {
+		t.Fatalf("anti-anchoring review framing missing: %q", p)
+	}
+	// driftCheck ("Hey, quick pause") is left untouched
+	driftIn := `{"prompt":"Hey, quick pause, this isn't a review.","artifacts":["shot.png"]}`
+	if string(a.routeBrother("mentor__brother", json.RawMessage(driftIn))) != driftIn {
+		t.Fatal("driftCheck prompt should not be rewritten")
+	}
+}
+
 func TestDriftCheckAsksBrotherEveryTenWrites(t *testing.T) {
 	dir := t.TempDir()
 	png := filepath.Join(dir, "shot.png")

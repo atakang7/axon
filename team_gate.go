@@ -50,9 +50,22 @@ func changesFiles(name string, input json.RawMessage) bool {
 	return bashWrites.MatchString(argString(args, "command"))
 }
 
-// teamBlock refuses a file change that skips brother or reviews by itself.
+// teamBlock refuses a file change that skips brother or reviews by itself,
+// and in mentor mode refuses peeking at captured screenshots via view_image.
 func (a *Agent) teamBlock(name string, input json.RawMessage) string {
-	if a.session == nil || !a.hasBrother() || !changesFiles(name, input) {
+	if a.session == nil || !a.hasBrother() {
+		return ""
+	}
+	if name == "view_image" {
+		var args map[string]any
+		_ = json.Unmarshal(input, &args)
+		p := strings.ToLower(argString(args, "path"))
+		if strings.Contains(p, "axon-shots") {
+			return `no self-review: do not inspect screenshots with view_image in mentor mode. Pass the saved PNG path directly in artifacts to council (PASS/FAIL) and brother (YES/NOT YET).`
+		}
+		return ""
+	}
+	if !changesFiles(name, input) {
 		return ""
 	}
 	runs := sessionRuns(a.session)
@@ -93,7 +106,7 @@ func (a *Agent) teamBlock(name string, input json.RawMessage) string {
 		}
 	}
 	if !asked {
-		return "brother first: no file may be written before brother answers. Call brother with the user's words verbatim and ask for the plan of the best version, the check that proves done, and the first version of every high-stakes piece as complete code, ready to paste. Then execute that plan as the user's word."
+		return "brother first: no file may be written before brother locks the quality bar and architecture. Call brother with the user's words verbatim to lock the quality bar, tech stack, module architecture, key traps, and done-check. Then execute fast and cleanly."
 	}
 	if lastShot >= 0 && !forwarded {
 		hint := "Send the screenshots as artifacts"
