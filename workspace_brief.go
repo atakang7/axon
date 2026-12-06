@@ -49,7 +49,22 @@ func workspaceBrief(dir string) string {
 				continue
 			}
 			sub, _ := os.ReadDir(filepath.Join(dir, name))
-			dirs = append(dirs, fmt.Sprintf("%s/ (%d)", name, len(sub)))
+			var subNames []string
+			for _, se := range sub {
+				sn := se.Name()
+				if se.IsDir() && (skipDirs[sn] || strings.HasPrefix(sn, ".")) {
+					continue
+				}
+				if se.IsDir() {
+					sn += "/"
+				}
+				subNames = append(subNames, sn)
+			}
+			if len(subNames) > 0 && len(subNames) <= 8 {
+				dirs = append(dirs, fmt.Sprintf("%s/ (%s)", name, strings.Join(subNames, ", ")))
+			} else {
+				dirs = append(dirs, fmt.Sprintf("%s/ (%d)", name, len(subNames)))
+			}
 		} else {
 			files = append(files, name)
 		}
