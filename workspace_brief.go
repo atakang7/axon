@@ -30,8 +30,11 @@ func workspaceBrief(dir string) string {
 		return ""
 	}
 	entries, err := os.ReadDir(dir)
-	if err != nil || len(entries) == 0 {
+	if err != nil {
 		return ""
+	}
+	if len(entries) == 0 {
+		return fmt.Sprintf("# Workspace\nRoot: %s\nEmpty directory (0 files). Do not run ls/glob/mkdir to check or prepare it; start writing files directly inside Root (write_file creates parent directories automatically).", dir)
 	}
 	var b strings.Builder
 	b.WriteString("# Workspace\n")

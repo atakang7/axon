@@ -30,8 +30,12 @@ func (a *Agent) noteBrowserURL(name string, raw json.RawMessage) {
 	if err != nil || u.Hostname() == "" {
 		return
 	}
+	h := strings.ToLower(u.Hostname())
+	if h == "localhost" || h == "127.0.0.1" || h == "::1" {
+		return
+	}
 	m, _ := browserHosts.LoadOrStore(a, &sync.Map{})
-	m.(*sync.Map).Store(strings.ToLower(u.Hostname()), struct{}{})
+	m.(*sync.Map).Store(h, struct{}{})
 }
 
 // browserShellBlock returns a refusal when an exec command fetches a host the

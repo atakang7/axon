@@ -30,15 +30,16 @@ var defaultViews = []string{"desktop:1280x800", "phone:390x844:mobile"}
 // Chrome per viewport and returns the PNG paths plus console errors, page
 // exceptions and failed requests.
 func ScreenshotTool(ws Workspace) Tool {
-	return Tool{Name: "screenshot", Description: "Screenshot a page in real headless Chrome with true device emulation: desktop 1280x800 and phone 390x844 by default. Give a local file or folder (it is served over http for you) or a URL. Returns the PNG paths and every console error, page exception and failed request. Use it instead of writing screenshot scripts; send the PNGs to council.", Schema: obj("object", props{
+	return Tool{Name: "screenshot", Description: "Screenshot a page in real headless Chrome with true device emulation: desktop 1280x800 and phone 390x844 by default. Give a local file or folder (it is served over http for you automatically — do NOT start http-server/python -m http.server) or a URL. Returns the PNG paths, optional eval JSON result, every console error, page exception (with file:line) and failed request (with URL), and automatically shows you the first captured PNG in the next turn (no separate view_image call needed).", Schema: obj("object", props{
 		"target":    strSchema("Local path (index.html or its folder) or http(s) URL"),
-		"viewports": strSchema("Optional, space separated name:WxH[:mobile], e.g. \"desktop:1280x800 phone:390x844:mobile tablet:820x1180:mobile\""),
+		"viewports": strSchema("Optional, space separated name:WxH[:mobile], e.g. \"desktop:1280x800\" or \"desktop:1280x800 phone:390x844:mobile\""),
 		"wait_ms":   intSchema("Wait after load before the shot, default 1500 (raise for animations)"),
-		"out":       strSchema("Optional output folder, default .axon-shots outside the repo"),
+		"eval":      strSchema("Optional JS expression (or async IIFE) evaluated in the page after wait_ms; its JSON return value is included per viewport as eval"),
+		"out":       strSchema("Optional output folder; omit to save in temp outside the repo so the workspace stays clean"),
 	}, []string{"target"}), Fn: func(ctx context.Context, raw json.RawMessage) (string, error) {
 		var a struct {
-			Target, Viewports, Out string
-			WaitMs                 int `json:"wait_ms"`
+			Target, Viewports, Out, Eval string
+			WaitMs                       int `json:"wait_ms"`
 		}
 		if err := json.Unmarshal(raw, &a); err != nil {
 			return "", err
@@ -99,6 +100,9 @@ func ScreenshotTool(ws Workspace) Tool {
 		cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
 		cmd := exec.CommandContext(cctx, "node", append([]string{script, url, out, fmt.Sprint(wait)}, views...)...)
+		if a.Eval != "" {
+			cmd.Env = append(os.Environ(), "AXON_SHOT_EVAL="+a.Eval)
+		}
 		res, err := cmd.Output()
 		got := strings.TrimSpace(string(res))
 		switch {
@@ -115,6 +119,14 @@ func ScreenshotTool(ws Workspace) Tool {
 			return "", fmt.Errorf("screenshot: no result (%v) %s", err, detail)
 		case strings.HasPrefix(got, `{"error"`):
 			return "", fmt.Errorf("screenshot: %s", got)
+		}
+		var parsed struct {
+			Results []struct {
+				File string `json:"file"`
+			} `json:"results"`
+		}
+		if json.Unmarshal([]byte(got), &parsed) == nil && len(parsed.Results) > 0 && parsed.Results[0].File != "" {
+			got += "\n" + screenshotSavedPrefix + parsed.Results[0].File + "]"
 		}
 		return got, nil
 	}}

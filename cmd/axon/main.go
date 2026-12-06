@@ -108,10 +108,6 @@ func run() error {
 		limit := *cfg.ContextLimit
 		settings.Model.ContextLimit = &limit
 	}
-	if err := applyMode(&cfg, &settings, resolveMode(*agentMode)); err != nil {
-		return err
-	}
-
 	// A model picked in the editor overrides the config's, and the provider the
 	// user chose for that model is applied.
 	prefs := loadModelPrefs()
@@ -126,6 +122,13 @@ func run() error {
 	}
 	if prefs.ReasoningEffort != "" {
 		settings.Model.ReasoningEffort = prefs.ReasoningEffort
+	}
+	mode := resolveMode(*agentMode)
+	if err := applyMode(&cfg, &settings, mode); err != nil {
+		return err
+	}
+	if mode == modeAgile {
+		settings.Model.ReasoningEffort = "low"
 	}
 
 	model, err := settings.NewFreeFirstClient(cfg.Provider, cfg.ModelName)
@@ -301,7 +304,7 @@ func newAgent(cfg config.Config, settings axon.Settings, model axon.Model, side 
 	if runtime.GOOS == "windows" {
 		// The exec tool prefers Git Bash and falls back to PowerShell; telling
 		// the model the wrong one made it write oracles that could not run.
-		cfg.SystemPrompt += "\n\nThis host is Windows. The exec tool runs commands in " + axon.ShellName() + "; write commands, and oracles, in that syntax. Background commands use the same shell. The read and write tools accept both C:\\Users\\... and /c/Users/... paths."
+		cfg.SystemPrompt += "\n\nThis host is Windows. The exec tool runs commands in " + axon.ShellName() + "; write commands, and oracles, in that syntax. Use python (not python3) or node on Windows. Background commands use the same shell. The read and write tools accept both C:\\Users\\... and /c/Users/... paths."
 	}
 	servers := make([]axon.MCPServer, 0, len(cfg.MCPServers)+1)
 	for _, s := range cfg.MCPServers {
@@ -320,7 +323,7 @@ func newAgent(cfg config.Config, settings axon.Settings, model axon.Model, side 
 		cwd, _ := os.Getwd()
 		if mSrv := discoverMentorServer(cwd); mSrv != nil {
 			servers = append(servers, axon.MCPServer{Command: mSrv.Command, Args: mSrv.Args, Env: mSrv.Env, IsolateEnv: mSrv.IsolateEnv})
-			cfg.SystemPrompt += mentorSystemHint(prefs)
+			cfg.SystemPrompt += "\n\n" + config.TeamRules + mentorSystemHint(prefs)
 		}
 	}
 

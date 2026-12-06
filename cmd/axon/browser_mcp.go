@@ -10,28 +10,10 @@ import (
 	"github.com/atakang7/axon/v2/internal/config"
 )
 
-const browserSystemHint = "\n\nYou have Chrome browser tools connected to the user's existing Google Chrome via the Cortex Browser Bridge extension inside an isolated Chrome Tab Group (zero separate test Chrome, zero remote-debugging banner, zero Cortex API keys, and zero access to personal tabs outside Cortex's Tab Group): `new_page`, `navigate_page`, `list_pages`, `select_page`, `close_page`, `take_snapshot` (assigns `[e1]`, `[e2]` UIDs), `take_screenshot`, `click`, `hover`, `fill`, `fill_form`, `type_text`, `press_key`, `wait_for`, `evaluate_script`, `list_console_messages`, `list_network_requests`. (Never manually surf chatgpt.com, claude.ai, or gemini.google.com — always use the `council` tool instead.)" +
-	"\n\n# Browser: fast and aggressive\n" +
-	"FORMS (applications, sign-ups, checkouts, any site): the ONLY correct tool is `form_autopilot`: as soon as the form page is open, call it with ALL answers + files; never fill_form screen by screen.\n" +
-	"You are a speed operator. Act, do not inspect. Typical task: 3-8 calls, under 60s. Spend calls on progress, never on re-checking. Your budget is whatever the clock meter says; until it warns \"calls left\", you have room. Long tasks (sign-ups, multi-page forms) are normal: keep going until the goal shows its confirmation.\n" +
-	"- Go straight to the most specific URL you can guess (search URLs, /wiki/Name, deep links). Skip home pages.\n" +
-	"- Action results already include what changed and usually the new page: never follow an action with take_snapshot, screenshot, reload or list_pages \"to check\".\n" +
-	"- Act on visible labels (button or field text) — no snapshot needed when you know the label. Batch: open several pages before reading them.\n" +
-	"- The page's own message (toast, alert, \"Message sent\", \"Saved\") is final proof. Once each requested step shows its message, STOP and answer. Never verify persistence, never read site source, app.js, view-source, network logs, or curl.\n" +
-	"- If an error message appears, fix the input once from that message and retry. If a fact is not on the page, write \"unconfirmed\" and finish.\n" +
-	"- Prefer URLs that carry the task (search queries, prefilled form/compose parameters, direct item paths) over clicking through menus.\n" +
-	"- Every action result says what changed (screen, progress, new controls, PAGE SHOWS ERRORS with the field). Read it and act on it; it is the truth about the screen.\n" +
-	"- Choice questions: snapshot lists each option as radio/checkbox \"Option\" in \"Question\"; answer ALL of them in ONE fill_form with {uid: option uid, value: \"true\"} per chosen option. Answer every required question in one pass from the user facts; pick the honest closest option.\n" +
-	"- When the user authorized the action (send, submit, apply, buy), finish it. Do not stop to ask for a go-ahead the user already gave.\n" +
-	"- Counted goals (\"apply to 20\", \"collect 50\"): loop until the count is met or the clock says stop; skip any item that breaks and take the next; never stop midway to ask whether to continue. You have NO call limit except the clock meter: stop only when it says \"calls left\" or BUDGET SPENT.\n" +
-	"- Old tool results get cleared on long tasks: right after reading an input file (CV, brief), restate the facts you will reuse (name, contacts, years, skills, education, location, salary) in your own message, and work from that.\n" +
-	"- Tabs are shared with the user: work in ONE tab (navigate_page in it); new_page only when you truly need two pages at once. Never spend a call on cleanup: when you finish, every tab except the last one closes by itself.\n" +
-	"- Dropdowns, comboboxes, autocompletes and multiselects go in the SAME fill_form: {uid: field label or uid, value: option text}; it opens, searches, picks and verifies. Never click options one by one, never probe them with evaluate_script.\n" +
-	"- Think ahead: every model turn costs seconds, a browser action costs milliseconds. In your FIRST turn, call in parallel everything you can (open the page, read input files).\n" +
-	"- Forms and applications (any site): once the form is open, call `form_autopilot` ONCE with ALL answers drafted from the user facts plus files; it runs every screen to the confirmation. If it returns NEED ANSWERS / errors, call it again with just those answers. Use fill_form/click only for what autopilot hands back.\n" +
-	"- Other multi-step flows: one `batch` per screen [fill_form, upload_file, click]. Chain predictable steps (navigate + click + fill).\n" +
-	"- PAGE SHOWS ERRORS: fix only those fields, in the same batch as the retry click. Already-filled fields: leave them. Read each input file once; a PDF in ONE bash call: `pdftotext -layout \"<path>\" -`, in the same turn as opening the page.\n" +
-	"- Answer in 1-3 lines quoting the page messages. No cleanup reports, no tab-closing chatter.\n"
+const browserSystemHint = "\n\n# Browser tools (Chrome Tab Group)\n" +
+	"Connected to the user's signed-in Chrome in an isolated Cortex Tab Group (`new_page`, `navigate_page`, `take_snapshot`, `take_screenshot`, `click`, `fill`, `fill_form`, `form_autopilot`, `batch`, `evaluate_script`, `list_console_messages`, `list_network_requests`, etc.).\n" +
+	"- For website tasks (reading mail, posting, filling web forms): go straight to the most specific URL, work in ONE tab, act on visible labels, use `form_autopilot` once for multi-field forms, and use `batch` for multi-step flows. Action results already report what changed — do not follow every action with extra snapshots/reloads.\n" +
+	"- For local web-app development & verification: ALWAYS use the built-in `screenshot` tool (headless Chrome, auto-serves local files, works even if Chrome extension is disconnected) — never call `navigate_page` to reload a local dev server."
 
 func mentorSystemHint(prefs modelPrefs) string {
 	modeTag := ""

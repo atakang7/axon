@@ -98,23 +98,36 @@ func imageMIME(path string, data []byte) string {
 	return "image/png"
 }
 
-// withToolImages moves the images of tool results (view_image) into one user
-// message after each run of tool results: tool messages carry text only for
-// most providers, and a user message may not sit between the results of one
-// assistant turn. Only the newest liveToolImages are sent as pixels.
+// withToolImages moves the images of tool results (view_image, screenshot) into
+// one user message after each run of tool results: tool messages carry text only
+// for most providers, and a user message may not sit between the results of one
+// assistant turn. Only tool-result images from the current (unseen) tool run —
+// after the last assistant message — are sent as live pixels; once the assistant
+// has already seen an image and replied, re-uploading/re-encoding the full PNG
+// on every subsequent turn destroys TTFT and prompt caching.
 func withToolImages(msgs []map[string]any) []map[string]any {
-	total := 0
-	for _, m := range msgs {
+	lastAssistant := -1
+	for i, m := range msgs {
+		if m["role"] == "assistant" {
+			lastAssistant = i
+		}
+	}
+	unseenTotal := 0
+	anyImages := false
+	for i, m := range msgs {
 		if m["role"] == "tool" {
-			if l, ok := m["images"].([]any); ok {
-				total += len(l)
+			if l, ok := m["images"].([]any); ok && len(l) > 0 {
+				anyImages = true
+				if i > lastAssistant {
+					unseenTotal += len(l)
+				}
 			}
 		}
 	}
-	if total == 0 {
+	if !anyImages {
 		return msgs
 	}
-	seen := 0
+	unseenSeen := 0
 	var out []map[string]any
 	var pending []any
 	var notes []string
@@ -122,9 +135,14 @@ func withToolImages(msgs []map[string]any) []map[string]any {
 		if len(pending) == 0 && len(notes) == 0 {
 			return
 		}
-		text := "Images from view_image, shown to you directly."
-		if len(notes) > 0 {
-			text += " Earlier images no longer attached: " + strings.Join(notes, ", ") + "."
+		var text string
+		if len(pending) > 0 {
+			text = "Images from tool result, shown to you directly."
+			if len(notes) > 0 {
+				text += " Earlier images no longer attached: " + strings.Join(notes, ", ") + "."
+			}
+		} else {
+			text = "Earlier viewed image(s) no longer attached: " + strings.Join(notes, ", ") + " (call view_image to see again)."
 		}
 		m := map[string]any{"role": "user", "content": text}
 		if len(pending) > 0 {
@@ -133,7 +151,7 @@ func withToolImages(msgs []map[string]any) []map[string]any {
 		out = append(out, m)
 		pending, notes = nil, nil
 	}
-	for _, m := range msgs {
+	for i, m := range msgs {
 		if m["role"] != "tool" {
 			flush()
 			out = append(out, m)
@@ -142,10 +160,14 @@ func withToolImages(msgs []map[string]any) []map[string]any {
 		if l, ok := m["images"].([]any); ok {
 			delete(m, "images")
 			for _, p := range l {
-				seen++
-				if total-seen < liveToolImages {
-					pending = append(pending, p)
-				} else if s, _ := p.(string); s != "" {
+				if i > lastAssistant {
+					unseenSeen++
+					if unseenTotal-unseenSeen < liveToolImages {
+						pending = append(pending, p)
+						continue
+					}
+				}
+				if s, _ := p.(string); s != "" {
 					notes = append(notes, filepath.Base(s))
 				}
 			}

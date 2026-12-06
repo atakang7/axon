@@ -225,6 +225,9 @@ func (s *MemoryStore) Search(ctx context.Context, query, project string, k int) 
 		if r.Status != "active" || strings.HasPrefix(r.Scope, "task:") {
 			continue
 		}
+		if r.Kind == "verdict" && strings.HasPrefix(r.Scope, "project:") && r.Scope != "project:"+project {
+			continue
+		}
 		var rel float64
 		if qv != nil && r.Vector != nil {
 			rel = cosine(qv, r.Vector)

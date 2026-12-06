@@ -35,3 +35,22 @@ func TestViewImageSendsPixelsAfterToolRun(t *testing.T) {
 		t.Fatalf("no pixels: %s", raw)
 	}
 }
+
+func TestViewImageDropsPixelsAfterAssistantReplied(t *testing.T) {
+	dir := t.TempDir()
+	img := filepath.Join(dir, "old.jpg")
+	os.WriteFile(img, []byte{0xFF, 0xD8, 0xFF, 0x00}, 0o644)
+	msgs := []Msg{
+		{Role: "assistant", ToolCalls: []ToolCall{{ID: "1"}}},
+		{Role: "tool", ToolCallID: "1", Content: "ok", Images: []string{img}},
+		{Role: "assistant", ToolCalls: []ToolCall{{ID: "2"}}},
+		{Role: "tool", ToolCallID: "2", Content: "edited"},
+	}
+	raw, _ := json.Marshal(withImageParts(msgs, true))
+	if strings.Contains(string(raw), "data:image/jpeg;base64,") {
+		t.Fatalf("stale image pixels were resent after assistant already replied: %s", raw)
+	}
+	if !strings.Contains(string(raw), "old.jpg") {
+		t.Fatalf("expected note referencing old.jpg: %s", raw)
+	}
+}

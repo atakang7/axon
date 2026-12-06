@@ -101,7 +101,7 @@ func afterWrite(ctx context.Context, paths []string) string {
 		sort.Strings(names)
 		return "check: ok (" + strings.Join(names, ", ") + ") — no need to re-run it"
 	}
-	return "check: FAILED — fix this before moving on\n" + strings.Join(lines, "\n")
+	return "check: FAILED — fix the reported line(s) with edit (do not rewrite the whole file)\n" + strings.Join(lines, "\n")
 }
 
 func goSyntax(path string) string {
