@@ -585,7 +585,7 @@ async function prepareAndInjectJudge(siteKey, promptText, sessionKey, opts = {})
   while (Date.now() < mountDeadline) {
     st = await mentorAction(tabId, "status", siteCfg, "", false, 45000, extCall);
     if (st?.hasComposer || st?.loginGate) break;
-    await sleep(400);
+    await sleep(150);
   }
   trace("composer ready");
   let backfired = [];
@@ -858,8 +858,8 @@ async function sendPromptViaExtension(siteKey, promptText, sessionKey, opts = {}
   if (!prep.ok) return prep;
 
   const extCall = opts.callExtension || callExtension;
-  const pollIntervalMs = opts.pollIntervalMs ?? 1000;
-  const initialDelayMs = opts.initialDelayMs ?? 1000;
+  const pollIntervalMs = opts.pollIntervalMs ?? 500;
+  const initialDelayMs = opts.initialDelayMs ?? 500;
   const firstActivityMs = opts.firstActivityMs || 30000;
   const { tabId, prevCount, prevLastText, promptAnchor, tier, tierUpgraded, repairedSelectors, siteCfg } = prep;
 
@@ -947,7 +947,8 @@ async function sendPromptViaExtension(siteKey, promptText, sessionKey, opts = {}
         const one = snap.last.trim();
         const ellipsis = /(\.\.\.|…)$/.test(one);
         const statusLike = one.length < 160 && !one.includes("\n") && !/[.!?:)\]`"']$/.test(one);
-        if (stableTicks >= (ellipsis ? 20 : statusLike ? 18 : 1)) {
+        const tickScale = pollIntervalMs < 750 ? 2 : 1;
+        if (stableTicks >= (ellipsis ? 20 * tickScale : statusLike ? 18 * tickScale : tickScale)) {
           if (snap.url && !snap.url.endsWith("/new")) {
             sessionLastUrls[sessionKey] = sessionLastUrls[sessionKey] || {};
             sessionLastUrls[sessionKey][siteKey] = snap.url;
@@ -1038,7 +1039,7 @@ async function attachImagesToJudge(tabId, images, opts, extCall, siteCfg = {}) {
     notes.push(`attached ${files.length} via ${res.method}`);
   }
   // The composer uploads in the background; sending before it finishes drops the image.
-  await sleep(3000 + 1500 * files.length);
+  await sleep(1800 + 900 * files.length);
   return notes;
 }
 
@@ -1538,8 +1539,8 @@ async function handleMentorTool(name, args = {}, opts = {}) {
         const out = targets.map((site) => ({ ok: false, status: "waiting", site }));
         const quorum = targets.length >= 3 ? 2 : 1;
         const graceMs = targets.length >= 3
-          ? Number(process.env.CORTEX_COUNCIL_GRACE_MS || 12000)
-          : Number(process.env.CORTEX_COUNCIL_PAIR_GRACE_MS || 25000);
+          ? Number(process.env.CORTEX_COUNCIL_GRACE_MS || 10000)
+          : Number(process.env.CORTEX_COUNCIL_PAIR_GRACE_MS || 15000);
         let settled = 0, answered = 0, grace = null, hardTimer = null, done = false;
         const finish = () => {
           if (done) return;

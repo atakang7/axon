@@ -226,6 +226,7 @@ func (a *Agent) chat(ctx context.Context, tools []Tool) (*Msg, error) {
 			Messages:        withTurnNote(withNudge(a.session.ContextMessages(a.settings.Pruner.ContextWindow()), a.nudge), note),
 			Tools:           toolSpecs(tools),
 			ReasoningEffort: effortOverride,
+			CacheKey:        a.session.ID,
 			Stream: Stream{
 				Route: func(model, reason string) {
 					// Said once while it holds, not before every request.

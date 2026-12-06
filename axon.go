@@ -56,6 +56,11 @@ type Request struct {
 	// this single request when non-empty (e.g. "low" after a runaway spiral).
 	ReasoningEffort string
 
+	// CacheKey is a stable per-session identifier sent as prompt_cache_key on
+	// OpenAI/OpenRouter endpoints to keep consecutive turns routed to the same
+	// warm prefix-cache replica.
+	CacheKey string
+
 	// ResponseFormat constrains the shape of the reply, forwarded verbatim as
 	// the request's "response_format" field. Zero value sends nothing.
 	//
