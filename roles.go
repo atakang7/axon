@@ -223,7 +223,7 @@ func (st reviewState) reviewOutcome() string {
 // the brother, with the latest screenshots, whether the work still heads
 // where the user wants. The model does not choose whether to ask.
 
-const driftEvery = 8
+const driftEvery = 16
 
 var shotPath = regexp.MustCompile(`(?i)(?:[A-Z]:[\\/]|/)[^\s"'<>|*?]+\.(?:png|jpe?g|webp)`)
 

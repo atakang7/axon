@@ -142,7 +142,7 @@ func TestDriftCheckAsksBrotherEveryTenWrites(t *testing.T) {
 		b.call(toolWrite, map[string]any{"path": "f.html"}, "saved", false)
 	}
 	if note := a.driftCheck(context.Background(), &at); note != "" || len(asked) != 0 {
-		t.Fatal("drift check before 10 writes")
+		t.Fatal("drift check before driftEvery writes")
 	}
 	b.call(toolWrite, map[string]any{"path": "g.html"}, "saved", false)
 	if note := a.driftCheck(context.Background(), &at); !strings.Contains(note, "Make the stride feel heavy.") || !strings.Contains(a.idealNote(), "Make the stride feel heavy.") {
