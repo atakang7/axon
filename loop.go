@@ -161,8 +161,8 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 				continue
 			}
 			if st, hasBrother := a.session.reviewState(), a.brotherTool() != ""; a.hasCouncil() && !a.settings.Goals.DisableNudges {
-				if a.visualCouncilCount() >= 4 {
-					// Visual council budget is spent (agent.go refuses further visual council
+				if a.councilCount() >= 4 {
+					// Council budget is spent (agent.go refuses further council
 					// calls); don't bounce the model for a council call it cannot make.
 					st.judged, st.judgePass = true, true
 				}
