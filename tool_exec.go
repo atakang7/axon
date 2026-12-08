@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -262,6 +263,11 @@ func runForegroundProcess(ctx context.Context, p *execInput, resolvedDir string,
 // failing test's name) and the tail holds only the summary.
 var errorPattern = regexp.MustCompile(`(?i)(\berror\b|\berr:|\bfail(ed|ure|s)?\b|\bpanic\b|exception|\bfatal\b|\bundefined\b|cannot |not found|traceback|^\s*at .+:\d+)`)
 
+// errorKeywords holds a lowercase literal from every errorPattern branch.
+// A line holding none of them cannot match, and finding them with
+// bytes.Index is far faster than running the regex over every byte.
+var errorKeywords = [][]byte{[]byte("error"), []byte("err:"), []byte("fail"), []byte("panic"), []byte("exception"), []byte("fatal"), []byte("undefined"), []byte("cannot "), []byte("not found"), []byte("traceback"), []byte("at ")}
+
 // numberedErrorLines is errorLines as a list, its line numbers shifted by the
 // lines dropped before out began.
 func numberedErrorLines(out string, hidden, offset int) []string {
@@ -463,26 +469,69 @@ func (b *tailBuf) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// drop counts the complete lines in d and rescues the error-looking ones.
+// The regex runs once over the whole chunk, not once per line: per-line
+// matching made a 2M-line build log take over 20s on Linux.
 func (b *tailBuf) drop(d []byte) {
-	for {
-		i := bytes.IndexByte(d, '\n')
-		if i < 0 {
-			if len(b.partial) < 4096 {
-				b.partial = append(b.partial, d[:min(len(d), 4096-len(b.partial))]...)
+	last := bytes.LastIndexByte(d, '\n')
+	if last < 0 {
+		b.keepPartial(d)
+		return
+	}
+	chunk := d[:last+1]
+	if len(b.partial) > 0 {
+		chunk = append(append([]byte(nil), b.partial...), chunk...)
+		b.partial = b.partial[:0]
+	}
+	base := b.dropped
+	b.dropped += bytes.Count(chunk, []byte{'\n'})
+	if !b.moreErr {
+		b.rescue(chunk, base)
+	}
+	b.keepPartial(d[last+1:])
+}
+
+// rescue keeps the error-looking lines of chunk, which starts at line base+1.
+func (b *tailBuf) rescue(chunk []byte, base int) {
+	lower := bytes.ToLower(chunk)
+	var starts []int
+	for _, kw := range errorKeywords {
+		for off := 0; off < len(lower); {
+			i := bytes.Index(lower[off:], kw)
+			if i < 0 {
+				break
 			}
+			pos := off + i
+			starts = append(starts, bytes.LastIndexByte(lower[:pos], '\n')+1)
+			next := bytes.IndexByte(lower[pos:], '\n')
+			if next < 0 {
+				break
+			}
+			off = pos + next + 1
+		}
+	}
+	slices.Sort(starts)
+	starts = slices.Compact(starts)
+	line, at := base+1, 0
+	for _, start := range starts {
+		line += bytes.Count(chunk[at:start], []byte{'\n'})
+		at = start
+		stop := start + bytes.IndexByte(chunk[start:], '\n')
+		text := strings.TrimRight(string(chunk[start:stop]), "\r")
+		if !errorPattern.MatchString(text) {
+			continue
+		}
+		if len(b.errs) >= maxRescuedLines {
+			b.moreErr = true
 			return
 		}
-		line := string(append(b.partial, d[:i]...))
-		b.partial = b.partial[:0]
-		d = d[i+1:]
-		b.dropped++
-		if errorPattern.MatchString(line) {
-			if len(b.errs) < maxRescuedLines {
-				b.errs = append(b.errs, fmt.Sprintf("%d: %s", b.dropped, truncateRunes(strings.TrimRight(line, "\r"), 400)))
-			} else {
-				b.moreErr = true
-			}
-		}
+		b.errs = append(b.errs, fmt.Sprintf("%d: %s", line, truncateRunes(text, 400)))
+	}
+}
+
+func (b *tailBuf) keepPartial(d []byte) {
+	if len(b.partial) < 4096 {
+		b.partial = append(b.partial, d[:min(len(d), 4096-len(b.partial))]...)
 	}
 }
 
