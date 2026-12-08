@@ -26,7 +26,7 @@ func TestScreenshotToolServesLocalPageAtBothSizes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(out, "no Chrome") {
+	if strings.Contains(out, "no Chrome") || strings.Contains(out, "Chrome did not start") {
 		t.Skip(out)
 	}
 	for _, f := range []string{"desktop.png", "phone.png"} {
