@@ -175,7 +175,7 @@ func (a *Agent) judgeOutcome(ctx context.Context) int {
 		Kind: "verdict", Key: "run-" + time.Now().Format("20060102-1504"),
 		Scope: "project:" + a.memoryProject, Source: "judge", Evidence: "council verdict",
 		Episodes: []string{"session:" + a.session.ID},
-		Text: verdict + ": " + oneLine(task, 160) + " — judges: " + oneLine(text, 300),
+		Text:     verdict + ": " + oneLine(task, 160) + " — judges: " + oneLine(text, 300),
 	})
 	return v
 }
