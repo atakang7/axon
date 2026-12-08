@@ -27,7 +27,7 @@
   ],
   "main": "./extension-v2.js",
   "scripts": {
-    "lint": "node --check extension-v2.js && node --check media/webview.js && node --check mentor-bridge.cjs && node --check chrome-extension/service-worker.js && node --check event-ledger.js && node --check mic-capture.js && node --check scripts/install.cjs && node --check scripts/install-state.cjs",
+    "lint": "node --check extension-v2.js && node --check media/webview.js && node --check mentor-bridge.cjs && node --check ../chrome-extension/service-worker.js && node --check event-ledger.js && node --check mic-capture.js && node --check scripts/install.cjs && node --check scripts/install-state.cjs",
     "test": "node --test test/*.test.js",
     "test:ui": "playwright test",
     "package": "vsce package --no-dependencies --out dist/",
