@@ -139,6 +139,9 @@ func (s *MemoryStore) Len() int {
 // (or from an equal or stronger source), else marks the new one disputed.
 func (s *MemoryStore) Add(ctx context.Context, r MemoryRecord) (MemoryRecord, error) {
 	r.Text = strings.TrimSpace(r.Text)
+	if r.Text == "" && r.Kind == "name" && len(r.Forms) > 0 && len(r.About) > 0 {
+		r.Text = fmt.Sprintf("%q means %s", strings.Join(r.Forms, `", "`), r.About[0])
+	}
 	if r.Text == "" {
 		return r, fmt.Errorf("memory: empty text")
 	}

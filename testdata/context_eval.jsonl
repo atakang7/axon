@@ -1,0 +1,35 @@
+{"msg":"hey stan colors are broken fix it","expect":["standard-ui"],"task":["fix","ui"],"standards":["verify-real-rendering"],"why":"ORCHESTRATOR.md use case: nickname + implicit UI standard"}
+{"msg":"hey fuck you","none":true,"no_standards":true,"why":"proportion: nothing loads"}
+{"msg":"you know my website https://atakangul.com/","expect":["atakangul|atakangul-v2|atakangul-redesign|atakangul-covers"],"why":"real: url"}
+{"msg":"atakangul.com curiosity blog needs to be rewritten like vertasium publishes strong visuals smart human authentic blog","expect":["atakangul|atakangul-v2|atakangul-redesign|atakangul-covers"],"why":"real: domain without scheme"}
+{"msg":"https://atakangul.com/ let's generate smartest thumnails that suits to our site colors perfectly","expect":["atakangul|atakangul-v2|atakangul-redesign|atakangul-covers"],"task":["ui"],"why":"real"}
+{"msg":"hey check chow is cortex api key is injected wher edoes it get it ifrom","expect":["cortex"],"why":"real: typos around the name"}
+{"msg":"find cortex session where it builds our game find the game quickly","expect":["cortex"],"why":"real"}
+{"msg":"standard-ui and axon project fully read the projects, understand them well","expect":["standard-ui","axon"],"why":"real: two projects"}
+{"msg":"Repo ya GitHub'a erişimin var lan zaten. Hızlıca bak şuna. Normal ya, şu Android remote yok mu? O olsa gerek işte.","expect":["android-remote-workstation"],"why":"real: Turkish, partial name"}
+{"msg":"Repo: https://github.com/atakang7/ai-video-factory Branch: 3d-karakterler","expect":["ai-video-factory"],"why":"real: repo url"}
+{"msg":"Read docs/SVG_ART_UPGRADE_SPEC.md in C:\\Users\\atakan\\projects\\find-your-way and execute Phases 1 through 4 in order.","expect":["find-your-way"],"why":"real: path"}
+{"msg":"Dostum, bu server'ın olduğu ortama Cloud Codeu, Codex'i ve Cortex'i koyman gerekiyor","expect":["cortex"],"why":"real: Turkish suffix"}
+{"msg":"Dostum şu anki pruning yapısı nasıl çalışıyor? Bana bunun three D arrow view'la gösterebilir misin?","none":true,"why":"real: no mention, no focus"}
+{"msg":"Taking forever.","none":true,"no_standards":true,"why":"real"}
+{"msg":"Your latest status.","none":true,"no_standards":true,"why":"real"}
+{"msg":"sure","none":true,"no_standards":true,"why":"real"}
+{"msg":"check latest status of the app run it for me i wanna asee","focus":["find-your-way"],"expect":["find-your-way"],"why":"real: definite description → focus"}
+{"msg":"open the game","focus":["find-your-way"],"expect":["find-your-way"],"why":"real: focus"}
+{"msg":"make sure boogram images are shwon in correct aspect ratio they are currently shown in breaking ways","none":true,"task":["ui"],"why":"real: unknown name must not resolve"}
+{"msg":"what is most competent looking website looks like for a devops engineer write a draft","none":true,"why":"real: 'website' is not 'my website'"}
+{"msg":"i have a lab connected to my pc i want you to figure out all of the services that i need to run in my pc normally","none":true,"why":"real: 'lab' names nothing confidently"}
+{"msg":"while it happens do strict reference and work checks if it's 100% identical or not.","none":true,"why":"real"}
+{"msg":"THAT İS THE TASK YOU HAVE OTHERWİSE İ WİLL FKNG CANCEL MY FKNG SUBSCRİPTİON WHAT THE FUCK ON EARTH","none":true,"no_standards":true,"why":"real: proportion"}
+{"msg":"I think you are hedging between the ideas to give me the most reasonable answer.","none":true,"no_standards":true,"why":"real: 'ideas' must not hit idealog"}
+{"msg":"work on demonstrations make them extremely quality.","none":true,"why":"real: 'demonstrations' must not hit cortex-remote-demo"}
+{"msg":"what game types we have","none":true,"why":"real"}
+{"msg":"schedule 2 hours after pc down","none":true,"no_standards":true,"why":"real"}
+{"msg":"fix the colors in standard ui","expect":["standard-ui"],"task":["fix","ui"],"standards":["verify-real-rendering"],"why":"spaced name"}
+{"msg":"push the k8s platform lab changes","expect":["k8s-platform-lab"],"task":["deploy"],"why":"spaced name"}
+{"msg":"cortex is taking forever","expect":["cortex"],"why":"bare name"}
+{"msg":"how is projectpulse doing","expect":["projectpulse"],"why":"bare name"}
+{"msg":"update my website's homepage, it looks cheap","ambiguous_ok":true,"expect":["atakangul|atakangul-v2|atakangul-redesign|atakangul-covers|blog-static|cloud-deloyment|gh-pages"],"task":["ui"],"why":"description: my website → projects that serve a domain"}
+{"msg":"it's still broken","focus":["standard-ui"],"expect":["standard-ui"],"task":["fix"],"why":"pronoun → focus"}
+{"msg":"standart ui de renkler bozuk","expect":["standard-ui"],"task":["fix","ui"],"why":"Turkish + typo"}
+{"msg":"axon memory migrate çalıştı mı","expect":["axon"],"why":"Turkish"}
