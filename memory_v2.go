@@ -15,6 +15,7 @@ package axon
 //     derive.
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -64,7 +65,7 @@ func inferred(r MemoryRecord) bool {
 	if r.Source == "user" || r.Source == "test" {
 		return false
 	}
-	return r.Kind == "rule" || r.Kind == "taste" || r.Kind == "lesson" || r.Kind == "name"
+	return r.Kind == "rule" || r.Kind == "taste" || r.Kind == "lesson" || r.Kind == "name" || r.Kind == "decision"
 }
 
 // gateStatus is active, or candidate for an inference that fewer than two
@@ -303,4 +304,72 @@ func RewriteMemory(path string, recs []MemoryRecord) (string, error) {
 		return bak, err
 	}
 	return bak, os.Rename(tmp, path)
+}
+
+// sameName reports two name records for the same entity sharing a form.
+func sameName(a, b MemoryRecord) bool {
+	if len(a.About) == 0 || len(b.About) == 0 || a.About[0] != b.About[0] {
+		return false
+	}
+	for _, f := range b.Forms {
+		for _, g := range a.Forms {
+			if strings.EqualFold(strings.TrimSpace(f), strings.TrimSpace(g)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// Merge folds r into the live record id: the same memory said again, in
+// other words or in another session. It keeps one record with the union of
+// their support, so an inference seen in a second episode becomes active.
+func (s *MemoryStore) Merge(ctx context.Context, id string, r MemoryRecord) (MemoryRecord, error) {
+	r, err := s.prepare(ctx, r)
+	if err != nil {
+		return r, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	old := s.recs[id]
+	if old == nil || !live(*old) {
+		return r, fmt.Errorf("memory: no live record %s", id)
+	}
+	m := mergeRecords(*old, r)
+	if err := s.appendLine(&m); err != nil {
+		return r, err
+	}
+	s.put(&m)
+	return m, nil
+}
+
+// Supersede stores r as the newer version of the live record id. An
+// inference never replaces what the user said.
+func (s *MemoryStore) Supersede(ctx context.Context, id string, r MemoryRecord) (MemoryRecord, error) {
+	r, err := s.prepare(ctx, r)
+	if err != nil {
+		return r, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	old := s.recs[id]
+	if old == nil || !live(*old) {
+		return r, fmt.Errorf("memory: no live record %s", id)
+	}
+	if old.Source == "user" && r.Source != "user" {
+		return r, fmt.Errorf("memory: an inference cannot replace the user's %s", id)
+	}
+	if r.Key == "" {
+		r.Key = old.Key
+	}
+	r.ID, r.Supersedes = s.newID(), id
+	o := *old
+	o.Status = "superseded"
+	for _, w := range []*MemoryRecord{&o, &r} {
+		if err := s.appendLine(w); err != nil {
+			return r, err
+		}
+		s.put(w)
+	}
+	return r, nil
 }

@@ -50,7 +50,7 @@ type MemoryRecord struct {
 	Episodes    []string `json:"episodes,omitempty"`     // distinct sessions or runs that support it
 }
 
-var sourceWeight = map[string]float32{"user": 1, "test": 0.95, "brother": 0.8, "judge": 0.75, "worker": 0.5}
+var sourceWeight = map[string]float32{"user": 1, "test": 0.95, "brother": 0.8, "judge": 0.75, "consolidator": 0.7, "worker": 0.5}
 
 // MemoryStore holds every record in memory, backed by the JSONL file.
 type MemoryStore struct {
@@ -138,6 +138,68 @@ func (s *MemoryStore) Len() int {
 // otherwise supersedes the older record when the new one comes from the user
 // (or from an equal or stronger source), else marks the new one disputed.
 func (s *MemoryStore) Add(ctx context.Context, r MemoryRecord) (MemoryRecord, error) {
+	r, err := s.prepare(ctx, r)
+	if err != nil {
+		return r, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if r.ID == "" {
+		r.ID = s.newID()
+	}
+	var writes []*MemoryRecord
+	for _, id := range s.order {
+		old := s.recs[id]
+		if old.ID == r.ID || (old.Status != "active" && old.Status != "candidate") || old.Scope != r.Scope {
+			continue
+		}
+		sameKey := r.Key != "" && old.Key == r.Key
+		same := strings.EqualFold(old.Text, r.Text) ||
+			(sameKey && cosine(old.Vector, r.Vector) > 0.92) ||
+			(old.Kind == r.Kind && r.Kind != "verdict" && r.Kind != "name" && cosine(old.Vector, r.Vector) >= paraphraseCos) ||
+			(old.Kind == "name" && r.Kind == "name" && sameName(*old, r))
+		if same { // the same memory said again: keep one, keep all its support
+			m := mergeRecords(*old, r)
+			if err := s.appendLine(&m); err != nil {
+				return r, err
+			}
+			s.put(&m)
+			return m, nil
+		}
+		if !sameKey {
+			continue
+		}
+		if r.Source == "user" || sourceWeight[r.Source] >= sourceWeight[old.Source] {
+			o := *old
+			o.Status = "superseded"
+			writes = append(writes, &o)
+			r.Supersedes = old.ID
+		} else {
+			r.Status = "disputed"
+		}
+	}
+	writes = append(writes, &r)
+	for _, w := range writes {
+		if err := s.appendLine(w); err != nil {
+			return r, err
+		}
+		s.put(w)
+	}
+	return r, nil
+}
+
+// newID is a fresh record id; the caller holds s.mu.
+func (s *MemoryStore) newID() string {
+	id := fmt.Sprintf("M%d", time.Now().UnixNano()/1e6)
+	for s.recs[id] != nil {
+		id += "x"
+	}
+	return id
+}
+
+// prepare checks a new record and fills its defaults: text, scope, source,
+// confidence, status, vector.
+func (s *MemoryStore) prepare(ctx context.Context, r MemoryRecord) (MemoryRecord, error) {
 	r.Text = strings.TrimSpace(r.Text)
 	if r.Text == "" && r.Kind == "name" && len(r.Forms) > 0 && len(r.About) > 0 {
 		r.Text = fmt.Sprintf("%q means %s", strings.Join(r.Forms, `", "`), r.About[0])
@@ -165,51 +227,6 @@ func (s *MemoryStore) Add(ctx context.Context, r MemoryRecord) (MemoryRecord, er
 		if v, err := s.embed.One(ctx, embedText(r)); err == nil {
 			r.Vector = v
 		}
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if r.ID == "" {
-		r.ID = fmt.Sprintf("M%d", time.Now().UnixNano()/1e6)
-		for s.recs[r.ID] != nil {
-			r.ID += "x"
-		}
-	}
-	var writes []*MemoryRecord
-	for _, id := range s.order {
-		old := s.recs[id]
-		if old.ID == r.ID || (old.Status != "active" && old.Status != "candidate") || old.Scope != r.Scope {
-			continue
-		}
-		sameKey := r.Key != "" && old.Key == r.Key
-		same := strings.EqualFold(old.Text, r.Text) ||
-			(sameKey && cosine(old.Vector, r.Vector) > 0.92) ||
-			(old.Kind == r.Kind && r.Kind != "verdict" && r.Kind != "name" && cosine(old.Vector, r.Vector) >= paraphraseCos)
-		if same { // the same memory said again: keep one, keep all its support
-			m := mergeRecords(*old, r)
-			if err := s.appendLine(&m); err != nil {
-				return r, err
-			}
-			s.put(&m)
-			return m, nil
-		}
-		if !sameKey {
-			continue
-		}
-		if r.Source == "user" || sourceWeight[r.Source] >= sourceWeight[old.Source] {
-			o := *old
-			o.Status = "superseded"
-			writes = append(writes, &o)
-			r.Supersedes = old.ID
-		} else {
-			r.Status = "disputed"
-		}
-	}
-	writes = append(writes, &r)
-	for _, w := range writes {
-		if err := s.appendLine(w); err != nil {
-			return r, err
-		}
-		s.put(w)
 	}
 	return r, nil
 }
