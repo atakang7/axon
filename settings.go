@@ -65,6 +65,9 @@ type Settings struct {
 
 	// Memory is the long-term memory track. See memory_track.go.
 	Memory MemorySettings `yaml:"memory"`
+
+	// World is the derived index of projects and episodes. See world.go.
+	World WorldSettings `yaml:"world"`
 }
 
 // MemorySettings places or turns off the memory track.

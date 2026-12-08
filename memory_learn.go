@@ -67,6 +67,7 @@ func (a *Agent) learn(ctx context.Context) int {
 	n := 0
 	for _, r := range parseLessons(res.Content) {
 		r.Scope, r.Source, r.Evidence = "project:"+a.memoryProject, "brother", "run lesson"
+		r.Episodes = []string{"session:" + a.session.ID}
 		if _, err := a.memory.Add(ctx, r); err == nil {
 			n++
 		}
@@ -85,7 +86,7 @@ func (s *MemoryStore) Score(id string, delta float32) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r, ok := s.recs[id]
-	if !ok || r.Source == "user" || r.Status != "active" {
+	if !ok || r.Source == "user" || !live(*r) {
 		return false
 	}
 	c := *r
@@ -166,13 +167,14 @@ func (a *Agent) judgeOutcome(ctx context.Context) int {
 	task := ""
 	for _, m := range a.session.Messages {
 		if m.Role == "user" {
-			task = m.Content
+			task = cleanUserText(m.Content) // not the memory block injected into it
 			break
 		}
 	}
 	_, _ = a.memory.Add(ctx, MemoryRecord{
 		Kind: "verdict", Key: "run-" + time.Now().Format("20060102-1504"),
 		Scope: "project:" + a.memoryProject, Source: "judge", Evidence: "council verdict",
+		Episodes: []string{"session:" + a.session.ID},
 		Text: verdict + ": " + oneLine(task, 160) + " — judges: " + oneLine(text, 300),
 	})
 	return v

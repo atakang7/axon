@@ -36,10 +36,18 @@ type MemoryRecord struct {
 	Source     string    `json:"source"` // user | test | brother | judge | worker
 	Evidence   string    `json:"evidence,omitempty"`
 	Confidence float32   `json:"confidence"`
-	Status     string    `json:"status"` // active | superseded | disputed
+	Status     string    `json:"status"` // active | candidate | superseded | disputed | rejected
 	Supersedes string    `json:"supersedes,omitempty"`
 	CreatedAt  int64     `json:"created_at"`
 	Vector     []float32 `json:"v,omitempty"`
+
+	// v2 (see memory_v2.go): what the record is about and when it applies,
+	// which is what lets context assembly load it without being asked.
+	About       []string `json:"about,omitempty"`        // entity ids: project:<name>, user
+	Forms       []string `json:"forms,omitempty"`        // kind name: what the user calls About[0]
+	AppliesWhen string   `json:"applies_when,omitempty"` // "UI or visual work", "replying to small talk"
+	Quote       string   `json:"quote,omitempty"`        // the user's own words it rests on
+	Episodes    []string `json:"episodes,omitempty"`     // distinct sessions or runs that support it
 }
 
 var sourceWeight = map[string]float32{"user": 1, "test": 0.95, "brother": 0.8, "judge": 0.75, "worker": 0.5}
@@ -125,7 +133,7 @@ func (s *MemoryStore) Len() int {
 	return n
 }
 
-// Add writes a record, merging a duplicate and resolving a contradiction:
+// Add writes a record, merging a duplicate or paraphrase and resolving a contradiction:
 // same scope and key with near-identical meaning merges; same scope and key
 // otherwise supersedes the older record when the new one comes from the user
 // (or from an equal or stronger source), else marks the new one disputed.
@@ -134,8 +142,11 @@ func (s *MemoryStore) Add(ctx context.Context, r MemoryRecord) (MemoryRecord, er
 	if r.Text == "" {
 		return r, fmt.Errorf("memory: empty text")
 	}
+	if quotesInjected(r.Text) || quotesInjected(r.Quote) {
+		return r, fmt.Errorf("memory: text quotes injected context, not the user")
+	}
 	if r.Scope == "" {
-		r.Scope = "global"
+		r.Scope = scopeFromAbout(r.About)
 	}
 	if r.Source == "" {
 		r.Source = "user"
@@ -146,9 +157,9 @@ func (s *MemoryStore) Add(ctx context.Context, r MemoryRecord) (MemoryRecord, er
 	if r.CreatedAt == 0 {
 		r.CreatedAt = time.Now().Unix()
 	}
-	r.Status = "active"
+	r.Status = gateStatus(r)
 	if r.Vector == nil && s.embed != nil {
-		if v, err := s.embed.One(ctx, r.Kind+" "+r.Key+": "+r.Text); err == nil {
+		if v, err := s.embed.One(ctx, embedText(r)); err == nil {
 			r.Vector = v
 		}
 	}
@@ -161,34 +172,33 @@ func (s *MemoryStore) Add(ctx context.Context, r MemoryRecord) (MemoryRecord, er
 		}
 	}
 	var writes []*MemoryRecord
-	if r.Key != "" {
-		for _, id := range s.order {
-			old := s.recs[id]
-			if old.ID == r.ID || old.Status != "active" || old.Scope != r.Scope || old.Key != r.Key {
-				continue
+	for _, id := range s.order {
+		old := s.recs[id]
+		if old.ID == r.ID || (old.Status != "active" && old.Status != "candidate") || old.Scope != r.Scope {
+			continue
+		}
+		sameKey := r.Key != "" && old.Key == r.Key
+		same := strings.EqualFold(old.Text, r.Text) ||
+			(sameKey && cosine(old.Vector, r.Vector) > 0.92) ||
+			(old.Kind == r.Kind && r.Kind != "verdict" && r.Kind != "name" && cosine(old.Vector, r.Vector) >= paraphraseCos)
+		if same { // the same memory said again: keep one, keep all its support
+			m := mergeRecords(*old, r)
+			if err := s.appendLine(&m); err != nil {
+				return r, err
 			}
-			if cosine(old.Vector, r.Vector) > 0.92 || strings.EqualFold(old.Text, r.Text) {
-				m := *old // the same memory said again: keep one, keep the evidence
-				if r.Evidence != "" && !strings.Contains(m.Evidence, r.Evidence) {
-					m.Evidence = strings.TrimPrefix(m.Evidence+"; "+r.Evidence, "; ")
-				}
-				if r.Confidence > m.Confidence {
-					m.Confidence = r.Confidence
-				}
-				if err := s.appendLine(&m); err != nil {
-					return r, err
-				}
-				s.put(&m)
-				return m, nil
-			}
-			if r.Source == "user" || sourceWeight[r.Source] >= sourceWeight[old.Source] {
-				o := *old
-				o.Status = "superseded"
-				writes = append(writes, &o)
-				r.Supersedes = old.ID
-			} else {
-				r.Status = "disputed"
-			}
+			s.put(&m)
+			return m, nil
+		}
+		if !sameKey {
+			continue
+		}
+		if r.Source == "user" || sourceWeight[r.Source] >= sourceWeight[old.Source] {
+			o := *old
+			o.Status = "superseded"
+			writes = append(writes, &o)
+			r.Supersedes = old.ID
+		} else {
+			r.Status = "disputed"
 		}
 	}
 	writes = append(writes, &r)
