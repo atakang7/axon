@@ -12,8 +12,8 @@ import (
 
 type dirWS string
 
-func (d dirWS) Dir() string                  { return string(d) }
-func (d dirWS) ResolvePath(p string) string  { return filepath.Join(string(d), p) }
+func (d dirWS) Dir() string                    { return string(d) }
+func (d dirWS) ResolvePath(p string) string    { return filepath.Join(string(d), p) }
 func (d dirWS) RecordEdit(path, before string) {}
 
 func TestScreenshotToolServesLocalPageAtBothSizes(t *testing.T) {
