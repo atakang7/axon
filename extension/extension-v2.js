@@ -147,7 +147,8 @@ function activate(context) {
     vscode.commands.registerCommand("cortex.openTrace", () => target()?.openTrace()),
     vscode.commands.registerCommand("cortex.openSession", () => target()?.openSession()),
     vscode.commands.registerCommand("cortex.openConfig", () => target()?.openConfig()),
-    vscode.commands.registerCommand("cortex.openTerminal", () => target()?.openTerminal())
+    vscode.commands.registerCommand("cortex.openTerminal", () => target()?.openTerminal()),
+    vscode.commands.registerCommand("cortex.openTimemap", () => openTimemap(output))
   );
 }
 
@@ -776,6 +777,7 @@ class CortexController {
       if (command === "/pruner" || command === "/explorer") return this.post({ type: "showControls", section: "context" });
       if (command === "/switch") return this.post({ type: "showChats" });
       if (command === "/trace") return await this.openTrace();
+      if (command === "/timemap") return await openTimemap(this.output);
       if (command === "/config") return await this.openConfig();
       if (command === "/tui") return this.openTerminal();
       if (command === "/browser" || command === "/chrome") return await this.setupChromeExtension();
@@ -1728,6 +1730,39 @@ function onPath(name) {
 function expandHome(value, home = process.env.SNAP_REAL_HOME || os.homedir()) {
   if (!value) return "";
   return value === "~" ? home : value.startsWith("~/") ? path.join(home, value.slice(2)) : value;
+}
+
+// The timemap panel shows where active time and tokens went across every
+// trace. `axon timemap` builds a self-contained page; the panel shows it as is,
+// and running the command again rebuilds it from the latest traces.
+let timemapPanel;
+async function openTimemap(output) {
+  const config = vscode.workspace.getConfiguration("cortex");
+  const executable = resolveExecutable(config.get("executablePath", "axon"), (message) => output?.appendLine(message));
+  const file = path.join(os.tmpdir(), "axon-timemap.html");
+  if (timemapPanel) timemapPanel.reveal();
+  else {
+    timemapPanel = vscode.window.createWebviewPanel("cortex.timemap", "Axon Timemap", vscode.ViewColumn.Active, {
+      enableScripts: true, retainContextWhenHidden: true
+    });
+    timemapPanel.onDidDispose(() => { timemapPanel = undefined; });
+  }
+  const notice = (text) => `<!DOCTYPE html><html><body style="background:#0f1115;color:#c9d1d9;font:13px system-ui;padding:24px"><pre style="white-space:pre-wrap">${String(text).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c])}</pre></body></html>`;
+  timemapPanel.webview.html = notice("Reading traces…");
+  try {
+    await new Promise((resolve, reject) => {
+      childProcess.execFile(executable, ["timemap", "-days", "30", "-no-open", "-o", file], { windowsHide: true, timeout: 120000 },
+        (error, stdout, stderr) => error ? reject(new Error(String(stderr || error.message).trim())) : resolve());
+    });
+    if (timemapPanel) timemapPanel.webview.html = fs.readFileSync(file, "utf8");
+  } catch (error) {
+    output?.appendLine(`timemap: ${error.message}`);
+    if (timemapPanel) timemapPanel.webview.html = notice(`axon timemap failed (${executable}):
+
+${error.message}
+
+An axon binary older than the timemap command cannot build it; reinstall axon.`);
+  }
 }
 
 async function openPath(filePath, message) {

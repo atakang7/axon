@@ -71,6 +71,10 @@
       {
         "command": "cortex.openTerminal",
         "title": "Cortex: Open TUI"
+      },
+      {
+        "command": "cortex.openTimemap",
+        "title": "Cortex: Open Timemap"
       }
     ],
     "configuration": {
@@ -163,6 +167,9 @@
         },
         {
           "command": "cortex.openTerminal"
+        },
+        {
+          "command": "cortex.openTimemap"
         }
       ]
     },
