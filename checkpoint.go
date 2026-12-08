@@ -206,4 +206,3 @@ var (
 	sectionLine = regexp.MustCompile(`^=== (.+?)(?: \(from line \d+\))? ===$`)
 	rangeSpec   = regexp.MustCompile(`^(\d+)(?:\s*-\s*(\d+))?$`)
 )
-

@@ -24,4 +24,3 @@ func TestBudgetNoteAt(t *testing.T) {
 		}
 	}
 }
-

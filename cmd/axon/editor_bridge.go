@@ -43,10 +43,10 @@ type editorRequest struct {
 	Mode     string `json:"mode"`
 	// Tokens is the context limit a set_context_limit asks for: 0 means no
 	// ceiling, a positive count is the ceiling.
-	Tokens int    `json:"tokens"`
-	Query  string `json:"query"`
-	On     bool   `json:"on"`
-	Route  string `json:"route"`
+	Tokens          int    `json:"tokens"`
+	Query           string `json:"query"`
+	On              bool   `json:"on"`
+	Route           string `json:"route"`
 	Filter          string `json:"filter"`
 	ReasoningEffort string `json:"reasoning_effort"`
 	Maximizer       *bool  `json:"maximizer,omitempty"`
@@ -99,14 +99,14 @@ func (b *editorBridge) state() map[string]any {
 		"context_limit": b.settings.Model.Limit().Resolved(),
 		"providers":     providers, "session": session, "session_items": sessions, "busy": b.busy, "usage": map[string]any{"prompt": s.PromptTokens, "completion": s.CompletionTokens, "cost": s.Cost, "cached": s.CachedTokens, "requests": s.Requests, "explorer": s.ExplorerTokens}, "goal": s.ActiveGoalView(), "todos": todosOf(s),
 		"favorites": b.prefs.Favorites, "route": b.route, "route_chosen": b.prefs.routeFor(b.cfg.ModelName) != "", "openrouter": isOpenRouterEndpoint(b.settings, b.cfg.Provider),
-		"reasoning_effort": b.settings.Model.ReasoningEffort,
-		"vision": modelSupportsVision(b.settings, b.cfg.Provider, b.cfg.ModelName),
-		"browser": hasConfiguredBrowserMCP(b.cfg.MCPServers) || browserEnabled(b.prefs),
+		"reasoning_effort":  b.settings.Model.ReasoningEffort,
+		"vision":            modelSupportsVision(b.settings, b.cfg.Provider, b.cfg.ModelName),
+		"browser":           hasConfiguredBrowserMCP(b.cfg.MCPServers) || browserEnabled(b.prefs),
 		"browser_available": hasConfiguredBrowserMCP(b.cfg.MCPServers) || discoverBrowserServer() != nil,
-		"mentor": mentorEnabled(b.prefs),
-		"mentor_site": orProvider(b.prefs.MentorSite, "chatgpt"),
-		"maximizer": b.prefs.Maximizer,
-		"mentor_available": discoverMentorServer("") != nil}
+		"mentor":            mentorEnabled(b.prefs),
+		"mentor_site":       orProvider(b.prefs.MentorSite, "chatgpt"),
+		"maximizer":         b.prefs.Maximizer,
+		"mentor_available":  discoverMentorServer("") != nil}
 }
 func (b *editorBridge) respond(r editorRequest, err error) {
 	v := map[string]any{"type": "response", "id": r.ID, "ok": err == nil}
