@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>axon timemap</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{
+  --bg:#0f1115;--panel:#161920;--line:#252a33;--text:#e6e8ec;--dim:#8a919e;--faint:#5b6270;
+  --accent:#f0a04b;--model:#6ea8fe;--tools:#f0a04b;--harness:#b18cf0;--tok:#5fd3a6;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:13px/1.45 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+header{padding:18px 24px 10px;display:flex;align-items:baseline;gap:16px;flex-wrap:wrap}
+h1{font-size:18px;margin:0;font-weight:600;letter-spacing:.2px}
+h1 span{color:var(--dim);font-weight:400}
+.controls{display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:0 24px 12px}
+.controls label{color:var(--dim);font-size:12px;display:flex;gap:6px;align-items:center}
+select,input{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:4px 8px;font:inherit}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden}
+.seg button{background:var(--panel);color:var(--dim);border:0;padding:5px 11px;font:inherit;cursor:pointer}
+.seg button.on{background:#262b35;color:var(--text)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;padding:0 24px 14px}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.kpi b{display:block;font-size:19px;font-weight:600;font-variant-numeric:tabular-nums}
+.kpi i{font-style:normal;color:var(--dim);font-size:11.5px}
+.wrap{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:14px;padding:0 24px 24px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;min-width:0}
+.card h2{font-size:12px;text-transform:uppercase;letter-spacing:.8px;color:var(--dim);margin:0 0 10px;font-weight:600}
+.bars .row{display:grid;grid-template-columns:200px 1fr 86px;gap:8px;align-items:center;padding:2px 0;cursor:pointer}
+.bars .row:hover .name{color:var(--text)}
+.bars .name{color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bars .track{height:12px;background:#1d2129;border-radius:3px;overflow:hidden}
+.bars .fill{height:100%;border-radius:3px}
+.bars .val{text-align:right;font-variant-numeric:tabular-nums;color:var(--dim);font-size:12px}
+.lab{position:sticky;left:0;z-index:1;background:var(--panel);height:20px;display:flex;align-items:center;justify-content:flex-end;padding-right:10px;color:var(--dim);white-space:nowrap;cursor:pointer;font-size:12px}
+.lab:hover{color:var(--text)}
+.lab.grp{justify-content:flex-start;color:var(--faint);font-size:10.5px;text-transform:uppercase;letter-spacing:.8px;cursor:default;padding-top:6px}
+.scroll{overflow-x:auto;padding-bottom:4px}
+.grid{display:grid;gap:2px}
+.cell{height:20px;border-radius:3px;cursor:pointer;min-width:12px}
+.cell:hover{outline:1px solid #fff}
+.cell.sel{outline:2px solid var(--accent)}
+.colhead{height:56px;position:relative}
+.colhead span{position:absolute;bottom:2px;left:50%;transform-origin:left bottom;transform:rotate(-60deg);white-space:nowrap;font-size:10.5px;color:var(--faint);cursor:pointer}
+.colhead span:hover{color:var(--text)}
+#tip{position:fixed;pointer-events:none;background:#000c;border:1px solid var(--line);border-radius:6px;padding:6px 9px;font-size:12px;display:none;z-index:9;max-width:380px}
+.side{position:sticky;top:12px;align-self:start;max-height:calc(100vh - 24px);overflow:auto}
+.side .title{font-weight:600;margin-bottom:2px}
+.side .sub{color:var(--dim);font-size:12px;margin-bottom:10px}
+.span{display:grid;grid-template-columns:62px 1fr;gap:8px;padding:6px 0;border-top:1px solid var(--line)}
+.span .d{font-variant-numeric:tabular-nums;font-weight:600}
+.span .l{word-break:break-word}
+.span .m{color:var(--faint);font-size:11.5px}
+.mini{display:grid;grid-template-columns:1fr auto;gap:2px 10px;font-size:12px;margin:8px 0}
+.mini span:nth-child(odd){color:var(--dim)}
+.legend{display:flex;align-items:center;gap:8px;color:var(--faint);font-size:11px;margin-top:8px}
+.legend .ramp{width:140px;height:8px;border-radius:3px}
+.note{color:var(--faint);font-size:11.5px;margin-top:10px}
+.empty{color:var(--dim);padding:20px 0}
+@media (max-width:1100px){.wrap{grid-template-columns:1fr}.side{position:static;max-height:none}}
+</style>
+</head>
+<body>
+<header><h1>axon timemap <span>where active time and tokens went</span></h1><span id="gen" style="color:var(--faint);font-size:12px"></span></header>
+<div class="controls">
+  <div class="seg" id="metric">
+    <button data-v="time" class="on">Time</button><button data-v="share">% of column</button><button data-v="tokens">Tokens</button>
+  </div>
+  <div class="seg" id="group">
+    <button data-v="run" class="on">Per run</button><button data-v="day">Per day</button><button data-v="project">Per project</button>
+  </div>
+  <label>Project <select id="project"></select></label>
+  <label>Model <select id="model"></select></label>
+  <label>Last <select id="days"><option value="1">1 day</option><option value="3">3 days</option><option value="7" selected>7 days</option><option value="14">14 days</option><option value="30">30 days</option><option value="0">all</option></select></label>
+  <label>Min active <select id="minact"><option value="0">any</option><option value="60">1 min</option><option value="300" selected>5 min</option><option value="900">15 min</option></select></label>
+</div>
+<div class="kpis" id="kpis"></div>
+<div class="wrap">
+  <div style="display:flex;flex-direction:column;gap:14px;min-width:0">
+    <div class="card"><h2 id="barsTitle">Where the time went</h2><div class="bars" id="bars"></div></div>
+    <div class="card"><h2 id="hmTitle">Heatmap</h2><div id="hm"></div>
+      <div class="legend"><span>less</span><div class="ramp" id="ramp"></div><span>more</span><span id="legendNote" style="margin-left:8px"></span></div>
+      <div class="note">Every millisecond of a turn goes to exactly one row: the oldest open tool, else the model call in flight (waiting for its first token, reasoning, writing), else harness. Time between turns and gaps over 10 min with nothing running are not counted. Click a cell, a row name or a column label for the longest spans.</div>
+    </div>
+  </div>
+  <div class="card side" id="side"><div class="empty">Click a cell to see the longest spans behind it.</div></div>
+</div>
+<div id="tip"></div>
+<script>
+const DATA = /*__DATA__*/null;
+const CATS = DATA.categories, RUNS = DATA.runs.map(r => ({...r, t: new Date(r.start), proj: base(r.cwd) || "(unknown)"}));
+const GROUP_COLOR = {Model:"--model", Tools:"--tools", Harness:"--harness"};
+const TOKROWS = [
+  {key:"uncached", label:"Input · not cached", f:r => r.tok.prompt - r.tok.cached, fmt:tok},
+  {key:"cached", label:"Input · cached", f:r => r.tok.cached, fmt:tok},
+  {key:"out", label:"Output", f:r => r.tok.completion, fmt:tok},
+  {key:"cost", label:"Cost", f:r => r.tok.cost, fmt:usd},
+  {key:"calls", label:"Model calls", f:r => r.tok.calls, fmt:n => String(n)},
+  {key:"failed", label:"Failed / retried calls", f:r => r.tok.failed, fmt:n => String(n)},
+  {key:"maxctx", label:"Largest input (one call)", f:r => r.tok.max_prompt, fmt:tok, agg:"max"},
+];
+const S = {metric:"time", group:"run", project:"", model:"", days:7, minact:300, sel:null};
+
+function base(p){ if(!p) return ""; const a = p.replace(/\\/g,"/").split("/").filter(Boolean); return a[a.length-1] || p; }
+function dur(ms){ if(ms < 1000) return ms + "ms"; const s = ms/1000; if(s < 60) return s.toFixed(s<10?1:0)+"s"; const m = s/60; if(m < 60) return m.toFixed(m<10?1:0)+"m"; return (m/60).toFixed(1)+"h"; }
+function tok(n){ if(n >= 1e6) return (n/1e6).toFixed(1)+"M"; if(n >= 1e3) return (n/1e3).toFixed(n>=1e4?0:1)+"k"; return String(n); }
+function usd(n){ return "$" + (n >= 1 ? n.toFixed(2) : n.toFixed(n >= .01 ? 3 : 4)); }
+function pct(x){ return (100*x).toFixed(x < .1 ? 1 : 0) + "%"; }
+function esc(s){ return String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+function dayKey(d){ return d.toISOString().slice(0,10); }
+function cssv(n){ return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
+
+function filtered(){
+  const cut = S.days ? Date.now() - S.days*864e5 : 0;
+  return RUNS.filter(r => r.t.getTime() >= cut && r.active_ms >= S.minact*1000 &&
+    (!S.project || r.proj === S.project) && (!S.model || r.model === S.model));
+}
+function columns(runs){
+  if(S.group === "run") return runs.map(r => ({id:r.file, label:r.t.toLocaleString([], {month:"short", day:"numeric", hour:"2-digit", minute:"2-digit"}), runs:[r]}));
+  const m = new Map();
+  for(const r of runs){ const k = S.group === "day" ? dayKey(r.t) : r.proj; if(!m.has(k)) m.set(k, []); m.get(k).push(r); }
+  const cols = [...m].map(([k, rs]) => ({id:k, label:k, runs:rs}));
+  if(S.group === "project") cols.sort((a,b) => sum(b.runs) - sum(a.runs));
+  return cols;
+}
+function sum(runs){ return runs.reduce((a, r) => a + r.active_ms, 0); }
+function rows(){
+  if(S.metric === "tokens") return TOKROWS.map(t => ({...t, group:"Tokens"}));
+  return CATS.map(c => ({key:c.key, label:c.label, group:c.group, f:r => r.ms[c.key] || 0, fmt:dur}));
+}
+function value(row, col){
+  let v = 0;
+  for(const r of col.runs){ const x = row.f(r); v = row.agg === "max" ? Math.max(v, x) : v + x; }
+  if(S.metric === "share"){ const t = sum(col.runs); return t ? v/t : 0; }
+  return v;
+}
+function color(row, x){
+  const v = S.metric === "tokens" ? cssv("--tok") : cssv(GROUP_COLOR[row.group] || "--accent");
+  if(x <= 0) return "#1b1f27";
+  const a = .12 + .88*Math.sqrt(Math.min(1, x));
+  return `color-mix(in srgb, ${v} ${Math.round(a*100)}%, #1b1f27)`;
+}
+
+function render(){
+  const runs = filtered(), cols = columns(runs), rs = rows();
+  renderKpis(runs); renderBars(runs, rs);
+  const el = document.getElementById("hm");
+  if(!cols.length){ el.innerHTML = '<div class="empty">No runs match these filters.</div>'; document.getElementById("side").innerHTML = ""; return; }
+  // Per-row max keeps small rows readable; "% of column" shares one scale.
+  const maxes = rs.map(row => S.metric === "share" ? Math.max(...rs.flatMap(rr => cols.map(c => value(rr, c)))) : Math.max(...cols.map(c => value(row, c))));
+  document.getElementById("legendNote").textContent = S.metric === "share" ? "one scale for all rows" : "each row scaled to its own max";
+  document.getElementById("hmTitle").textContent = `Heatmap · ${cols.length} ${S.group === "run" ? "runs" : S.group === "day" ? "days" : "projects"}`;
+  const cw = S.group === "run" ? 14 : 34;
+  // One grid: the label is the first cell of its row, so rows can never drift.
+  let grid = `<div class="grid" style="grid-template-columns:200px repeat(${cols.length}, minmax(${cw}px, 1fr))"><div class="lab colhead"></div>`;
+  const every = S.group === "run" ? Math.max(1, Math.ceil(cols.length / 30)) : 1;
+  cols.forEach((c, i) => { grid += `<div class="colhead">${i % every === 0 ? `<span data-col="${i}">${esc(c.label)}</span>` : ""}</div>`; });
+  let lastGroup = "";
+  rs.forEach((row, ri) => {
+    if(row.group !== lastGroup){
+      lastGroup = row.group;
+      grid += `<div class="lab grp">${esc(row.group)}</div><div style="grid-column:2 / -1"></div>`;
+    }
+    grid += `<div class="lab" data-row="${ri}">${esc(row.label)}</div>`;
+    cols.forEach((c, ci) => {
+      const v = value(row, c), m = maxes[ri] || 1;
+      const sel = S.sel && S.sel.r === ri && S.sel.c === ci ? " sel" : "";
+      grid += `<div class="cell${sel}" data-r="${ri}" data-c="${ci}" style="background:${color(row, v/m)}"></div>`;
+    });
+  });
+  grid += '</div>';
+  el.innerHTML = `<div class="scroll">${grid}</div>`;
+  const rp = cssv(S.metric === "tokens" ? "--tok" : "--tools");
+  document.getElementById("ramp").style.background = `linear-gradient(90deg, #1b1f27, ${rp})`;
+
+  const tip = document.getElementById("tip");
+  el.onmousemove = e => {
+    const t = e.target;
+    if(t.dataset.r === undefined){ tip.style.display = "none"; return; }
+    const row = rs[+t.dataset.r], col = cols[+t.dataset.c], v = value(row, col);
+    const shown = S.metric === "share" ? pct(v) : row.fmt(v);
+    const head = col.runs.length === 1 ? `${esc(col.label)} · ${esc(col.runs[0].title || col.runs[0].proj)}` : `${esc(col.label)} · ${col.runs.length} runs`;
+    tip.innerHTML = `<b>${esc(row.label)}: ${shown}</b><br><span style="color:var(--dim)">${head}<br>active ${dur(sum(col.runs))}</span>`;
+    tip.style.display = "block"; tip.style.left = Math.min(innerWidth - 390, e.clientX + 14) + "px"; tip.style.top = (e.clientY + 14) + "px";
+  };
+  el.onmouseleave = () => tip.style.display = "none";
+  el.onclick = e => {
+    const t = e.target;
+    if(t.dataset.r !== undefined){ S.sel = {r:+t.dataset.r, c:+t.dataset.c}; showCell(rs[S.sel.r], cols[S.sel.c]); render(); }
+    else if(t.dataset.row !== undefined){ showCell(rs[+t.dataset.row], {label:"all columns", runs}); }
+    else if(t.dataset.col !== undefined){ showColumn(cols[+t.dataset.col], rs); }
+  };
+}
+
+function renderKpis(runs){
+  const act = sum(runs), turns = runs.reduce((a, r) => a + r.turns, 0);
+  const tk = runs.reduce((a, r) => (a.p += r.tok.prompt, a.c += r.tok.cached, a.o += r.tok.completion, a.$ += r.tok.cost, a.n += r.tok.calls, a.f += r.tok.failed, a), {p:0,c:0,o:0,$:0,n:0,f:0});
+  const tot = {}; for(const r of runs) for(const k in r.ms) tot[k] = (tot[k] || 0) + r.ms[k];
+  const model = ["model_wait","model_think","model_text","model_args","model_retry"].reduce((a, k) => a + (tot[k] || 0), 0);
+  const k = [
+    [dur(act), `active time · ${runs.length} runs`],
+    [turns ? dur(act / turns) : "–", "per turn, average"],
+    [act ? pct(model / act) : "–", "of it inside model calls"],
+    [act ? pct((tot.model_wait || 0) / act) : "–", "waiting for first token"],
+    [tk.c ? pct(tk.c / tk.p) : "–", tk.c ? "input served from cache" : "cache hits (not in these traces)"],
+    [tk.n ? tok(Math.round(tk.p / tk.n)) : "–", "input tokens per call"],
+    [usd(tk.$), `${tk.n} calls · ${tk.f} failed`],
+  ];
+  document.getElementById("kpis").innerHTML = k.map(([b, i]) => `<div class="kpi"><b>${b}</b><i>${i}</i></div>`).join("");
+}
+
+function renderBars(runs, rs){
+  const all = {label:"all columns", runs};
+  const vals = rs.map(row => { let v = 0; for(const r of runs){ const x = row.f(r); v = row.agg === "max" ? Math.max(v, x) : v + x; } return v; });
+  const total = S.metric === "tokens" ? 0 : vals.reduce((a, b) => a + b, 0);
+  const max = Math.max(...vals, 1);
+  document.getElementById("barsTitle").textContent = S.metric === "tokens" ? "Tokens and calls" : "Where the time went";
+  const order = rs.map((r, i) => i);
+  if(S.metric !== "tokens") order.sort((a, b) => vals[b] - vals[a]);
+  document.getElementById("bars").innerHTML = order.map(i => {
+    const row = rs[i], v = vals[i];
+    const col = S.metric === "tokens" ? cssv("--tok") : cssv(GROUP_COLOR[row.group]);
+    const right = S.metric === "tokens" ? row.fmt(v) : `${dur(v)} <span style="color:var(--faint)">${total ? pct(v/total) : ""}</span>`;
+    return `<div class="row" data-i="${i}"><div class="name">${esc(row.label)}</div><div class="track"><div class="fill" style="width:${100*v/max}%;background:${col}"></div></div><div class="val">${right}</div></div>`;
+  }).join("");
+  document.getElementById("bars").onclick = e => { const r = e.target.closest(".row"); if(r) showCell(rs[+r.dataset.i], all); };
+}
+
+function spansFor(row, runs){
+  const out = [];
+  if(S.metric === "tokens"){
+    for(const r of runs) out.push({ms:row.f(r), label:r.title || r.proj, at:r.t.toLocaleString(), run:r, tokv:true});
+    return out.sort((a, b) => b.ms - a.ms).slice(0, 25);
+  }
+  for(const r of runs) for(const s of (r.top[row.key] || [])) out.push({...s, run:r});
+  return out.sort((a, b) => b.ms - a.ms).slice(0, 25);
+}
+
+function runLine(r){ return `${esc(r.proj)} · ${esc(r.model || "?")} · ${r.t.toLocaleString([], {month:"short", day:"numeric", hour:"2-digit", minute:"2-digit"})}`; }
+
+function showCell(row, col){
+  const v = value(row, col), sp = spansFor(row, col.runs);
+  const title = col.runs.length === 1 ? (col.runs[0].title || col.runs[0].proj) : `${col.label} · ${col.runs.length} runs`;
+  let h = `<div class="title">${esc(row.label)} · ${S.metric === "share" ? pct(v) : row.fmt(v)}</div><div class="sub">${esc(title)}</div>`;
+  if(col.runs.length === 1) h += runMini(col.runs[0]);
+  h += `<h2 style="margin-top:12px">${S.metric === "tokens" ? "Runs by this value" : "Longest spans"}</h2>`;
+  if(!sp.length) h += '<div class="empty">No individual spans recorded here.</div>';
+  for(const s of sp){
+    const meta = col.runs.length > 1 ? `<div class="m">${esc(s.run.title || "")} · ${runLine(s.run)}</div>` : `<div class="m">turn ${s.turn} · ${esc(s.at)}</div>`;
+    h += `<div class="span"><div class="d">${s.tokv ? row.fmt(s.ms) : dur(s.ms)}</div><div><div class="l">${esc(s.label)}</div>${s.tokv ? `<div class="m">${runLine(s.run)}</div>` : meta}</div></div>`;
+  }
+  document.getElementById("side").innerHTML = h;
+}
+
+function runMini(r){
+  const t = r.tok, notes = Object.entries(r.notes || {}).map(([k, v]) => `<span>${esc(k)}</span><span>${v}</span>`).join("");
+  return `<div class="mini"><span>Run</span><span>${runLine(r)}</span><span>Turns</span><span>${r.turns}</span><span>Active</span><span>${dur(r.active_ms)}</span>
+    <span>Input / cached / out</span><span>${tok(t.prompt)} / ${tok(t.cached)} / ${tok(t.completion)}</span><span>Calls (failed)</span><span>${t.calls} (${t.failed})</span><span>Cost</span><span>${usd(t.cost)}</span>${notes}
+    <span>Trace</span><span style="font-size:11px">${esc(r.file)}</span></div>`;
+}
+
+function showColumn(col, rs){
+  let h = `<div class="title">${esc(col.runs.length === 1 ? (col.runs[0].title || col.label) : col.label)}</div><div class="sub">${col.runs.length} run(s) · active ${dur(sum(col.runs))}</div>`;
+  if(col.runs.length === 1) h += runMini(col.runs[0]);
+  const vals = rs.map(row => ({row, v:value(row, col)})).filter(x => x.v > 0).sort((a, b) => S.metric === "tokens" ? 0 : b.v - a.v);
+  h += '<h2 style="margin-top:12px">Breakdown</h2>';
+  for(const {row, v} of vals) h += `<div class="span"><div class="d">${S.metric === "share" ? pct(v) : row.fmt(v)}</div><div class="l">${esc(row.label)}</div></div>`;
+  if(col.runs.length > 1){
+    h += '<h2 style="margin-top:12px">Runs</h2>';
+    for(const r of [...col.runs].sort((a, b) => b.active_ms - a.active_ms).slice(0, 30))
+      h += `<div class="span"><div class="d">${dur(r.active_ms)}</div><div><div class="l">${esc(r.title || r.proj)}</div><div class="m">${runLine(r)}</div></div></div>`;
+  }
+  document.getElementById("side").innerHTML = h;
+}
+
+function seg(id, key){
+  const el = document.getElementById(id);
+  el.onclick = e => { const b = e.target.closest("button"); if(!b) return; el.querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b)); S[key] = b.dataset.v; S.sel = null; render(); };
+}
+function fill(id, vals){ document.getElementById(id).innerHTML = '<option value="">all</option>' + vals.map(v => `<option>${esc(v)}</option>`).join(""); }
+fill("project", [...new Set(RUNS.map(r => r.proj))].sort());
+fill("model", [...new Set(RUNS.map(r => r.model).filter(Boolean))].sort());
+seg("metric", "metric"); seg("group", "group");
+for(const id of ["project", "model", "days", "minact"]) document.getElementById(id).onchange = e => { S[id] = id === "days" || id === "minact" ? +e.target.value : e.target.value; S.sel = null; render(); };
+document.getElementById("gen").textContent = "generated " + new Date(DATA.generated).toLocaleString() + " · " + RUNS.length + " runs loaded";
+render();
+</script>
+</body>
+</html>

@@ -51,6 +51,7 @@ type pruneLine struct {
 type usageLine struct {
 	PromptTokens     int     `json:"prompt_tokens"`
 	CompletionTokens int     `json:"completion_tokens"`
+	CachedTokens     int     `json:"cached_tokens,omitempty"`
 	Cost             float64 `json:"cost,omitempty"`
 }
 
@@ -130,7 +131,7 @@ func (t *TraceLog) Emit(_ context.Context, e axon.Event) {
 		line.Prune = &pruneLine{Before: p.Before, After: p.After, Rejected: p.Rejected}
 	}
 	if u := e.Usage; u != nil {
-		line.Usage = &usageLine{PromptTokens: u.PromptTokens, CompletionTokens: u.CompletionTokens, Cost: u.Cost}
+		line.Usage = &usageLine{PromptTokens: u.PromptTokens, CompletionTokens: u.CompletionTokens, CachedTokens: u.CachedTokens, Cost: u.Cost}
 	}
 	if s := e.Session; s != nil {
 		line.Session = &sessionLine{ID: s.ID, Cwd: s.Cwd, Provider: s.Provider, Model: s.Model, Path: s.Path, PrunerOn: s.PrunerOn}
