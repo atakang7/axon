@@ -103,7 +103,7 @@ func TestMigrateMemory(t *testing.T) {
 // there is one, and checks the v1 problems are gone. It never writes the
 // real file.
 func TestMigrateRealMemory(t *testing.T) {
-	f, err := os.Open(DefaultMemoryPath())
+	f, err := os.Open(realMemoryPath())
 	if err != nil {
 		t.Skip("no real memory store")
 	}
