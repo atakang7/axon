@@ -15,7 +15,7 @@ import (
 // the memory track (his verdicts are the strongest records it holds).
 func memoryCmd(args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: axon memory add|import|search ...")
+		return fmt.Errorf("usage: axon memory add|import|search|list|migrate ...")
 	}
 	settings, err := axon.Load()
 	if err != nil {
@@ -38,10 +38,18 @@ func memoryCmd(args []string) error {
 		scope := fs.String("scope", "global", "global | project:<name>")
 		source := fs.String("source", "user", "user | test | brother | judge | worker")
 		evidence := fs.String("evidence", "", "where it came from")
+		about := fs.String("about", "", "comma list of entity ids, e.g. project:standard-ui")
+		forms := fs.String("forms", "", "kind name: comma list of what you call it")
+		applies := fs.String("applies-when", "", "when it applies, e.g. UI or visual work")
+		quote := fs.String("quote", "", "your own words it rests on")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
-		r, err := m.Add(ctx, axon.MemoryRecord{Kind: *kind, Key: *key, Scope: *scope, Source: *source, Evidence: *evidence, Text: strings.Join(fs.Args(), " ")})
+		if *scope == "global" && *about != "" {
+			*scope = "" // derive from --about
+		}
+		r, err := m.Add(ctx, axon.MemoryRecord{Kind: *kind, Key: *key, Scope: *scope, Source: *source, Evidence: *evidence,
+			About: splitList(*about), Forms: splitList(*forms), AppliesWhen: *applies, Quote: *quote, Text: strings.Join(fs.Args(), " ")})
 		if err != nil {
 			return err
 		}
@@ -63,6 +71,20 @@ func memoryCmd(args []string) error {
 			}
 		}
 		fmt.Printf("imported %d, %d active (%s)\n", n, m.Len(), path)
+	case "migrate":
+		fs := flag.NewFlagSet("migrate", flag.ContinueOnError)
+		dry := fs.Bool("dry-run", false, "report only, write nothing")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		return migrateMemory(m, path, settings, *dry)
+	case "list":
+		for _, r := range m.Records() {
+			if len(args) > 1 && args[1] != "all" && r.Status != args[1] {
+				continue
+			}
+			fmt.Printf("%-15s %-10s %-24s %-7s %-7s %-28s %s\n", r.ID, r.Status, r.Scope, r.Source, r.Kind, r.Key, oneLineText(r.Text, 80))
+		}
 	case "search":
 		for _, h := range m.Search(ctx, strings.Join(args[1:], " "), cwdProject(), 10) {
 			fmt.Println(fmt.Sprintf("%.2f [%s %s %s]", h.Score, h.Rec.ID, h.Rec.Kind, h.Rec.Key), h.Rec.Text)
@@ -114,6 +136,57 @@ func mdMemory(path string) (axon.MemoryRecord, bool) {
 		r.CreatedAt = info.ModTime().Unix()
 	}
 	return r, true
+}
+
+func splitList(s string) []string {
+	var out []string
+	for _, x := range strings.Split(s, ",") {
+		if x = strings.TrimSpace(x); x != "" {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+func oneLineText(s string, n int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if r := []rune(s); len(r) > n {
+		return string(r[:n-1]) + "…"
+	}
+	return s
+}
+
+// migrateMemory brings the store up to the v2 rules (memory_v2.go). Project
+// scopes are checked against the world index.
+func migrateMemory(m *axon.MemoryStore, path string, settings axon.Settings, dry bool) error {
+	w, err := axon.BuildWorld(settings.World, axon.DataDir(settings))
+	if err != nil {
+		return err
+	}
+	known := func(p string) bool { return w.Project("project:"+strings.ToLower(p)) != nil }
+	before := m.Records()
+	after, changes := axon.MigrateMemory(before, known)
+	for _, c := range changes {
+		fmt.Printf("%-15s %s\n", c.ID, c.What)
+	}
+	count := func(rs []axon.MemoryRecord) map[string]int {
+		n := map[string]int{}
+		for _, r := range rs {
+			n[r.Status]++
+		}
+		return n
+	}
+	fmt.Printf("\nbefore: %v\nafter:  %v\n", count(before), count(after))
+	if dry {
+		fmt.Println("dry run: nothing written")
+		return nil
+	}
+	bak, err := axon.RewriteMemory(path, after)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("written %s (backup %s)\n", path, bak)
+	return nil
 }
 
 // cwdProject names the project the way the agent does: the working folder.
