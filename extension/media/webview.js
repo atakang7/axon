@@ -690,7 +690,7 @@
     ["/new", "Start a new conversation"], ["/undo", "Restore the last edit byte for byte"], ["/cd", "Change the working directory"],
     ["/pwd", "Show the working directory"], ["/model", "Choose the model"], ["/pruner", "Choose who decides checkpoints"],
     ["/explorer", "Choose the read-only explorer"], ["/session", "Session details"], ["/switch", "Past conversations"],
-    ["/trace", "Open the trace log"], ["/config", "Open the configuration"], ["/tui", "Open the Cortex terminal UI"],
+    ["/trace", "Open the trace log"], ["/timemap", "Heatmap of where time and tokens went"], ["/config", "Open the configuration"], ["/tui", "Open the Cortex terminal UI"],
     ["/browser", "Connect existing Chrome Tab-Group extension"],
     ["/mentor", "Toggle Frontier Mentor (or /mentor login)"], ["/maximizer", "Toggle 3-Judge Ideal Maximizer"], ["/agile", "Toggle agile mode: fast actions, short thinking"],
     ["/quit", "Stop the Cortex runtime"], ["/help", "Commands and shortcuts"],
