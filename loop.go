@@ -32,6 +32,7 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 	a.session.Turn++
 	a.emit(ctx, Event{Kind: KindTurnStart})
 	a.watch.reset()
+	a.resetBrother()
 	if a.session.Turn == 1 && a.session.Title == "" {
 		// Naming the session must not delay the first answer: use the cheap
 		// title now and swap in the model's title when the step ends.
@@ -149,6 +150,13 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 		}
 
 		if len(msg.ToolCalls) == 0 {
+			if ans := a.brotherAnswer(ctx, true); ans != "" {
+				a.turnNote = "You were about to finish." + ans + "\nCheck the work against it: fix what it requires, then finish."
+				a.turnCancel.Store(nil)
+				cancel()
+				a.emit(ctx, Event{Kind: KindInfo, Text: "brother answered after the work; checking the work against it"})
+				continue
+			}
 			// A turn that changed files ends after something checked them,
 			// or after one note asking for that. Once per turn, so a change
 			// that cannot be checked here cannot trap the turn.

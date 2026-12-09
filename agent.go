@@ -16,8 +16,10 @@ import (
 )
 
 type Agent struct {
-	watch  runWatch // expectations for the current run; see expect.go
-	misses []string
+	watch     runWatch // expectations for the current run; see expect.go
+	brotherMu sync.Mutex
+	brother   *pendingBrother // the run's spec call, answered in the background
+	misses    []string
 
 	memory        *MemoryStore // long-term memory track; nil when off or empty
 	memoryProject string
@@ -530,12 +532,15 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: msg + a.resultNote, ToolFailed: true}, nil
 		}
 		a.noteBrowserURL(tc.Function.Name, input)
+		if a.asyncBrother(tc.Function.Name, tc.ID) {
+			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: a.startBrother(ctx, t, tc, input) + a.resultNote}, nil
+		}
 		began := time.Now()
 		out, err := t.Fn(withToolCall(ctx, tc.ID), input)
 		a.watch.observe(tc.Function.Name, input, out, err != nil, time.Since(began))
 		if err != nil {
 			a.repeats.record(tc.Function.Name, tc.Function.Arguments, "error: "+err.Error())
-			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: err.Error() + timeNote() + a.resultNote, ToolFailed: true}, err
+			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: err.Error() + a.brotherAnswer(ctx, false) + timeNote() + a.resultNote, ToolFailed: true}, err
 		}
 		if isWriteTool(tc.Function.Name) {
 			// A file edit changes workspace state, so re-running tests or reads
@@ -590,7 +595,7 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 			}
 		}
 
-		return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: out + shotNote + a.watch.liveNote() + timeNote() + a.resultNote, Images: images}, nil
+		return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: out + shotNote + a.watch.liveNote() + a.brotherAnswer(ctx, false) + timeNote() + a.resultNote, Images: images}, nil
 	}
 
 	return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: "tool not found", ToolFailed: true}, nil
