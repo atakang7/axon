@@ -45,9 +45,11 @@ func TestMemoryStoreFileErrors(t *testing.T) {
 	// a store whose parent is a file cannot write
 	blocker := filepath.Join(dir, "file")
 	os.WriteFile(blocker, nil, 0o644)
-	bad, _ := OpenMemory(filepath.Join(blocker, "m.jsonl"), nil)
-	if _, err := bad.Add(ctx, MemoryRecord{Kind: "rule", Text: "Something to keep."}); err == nil {
-		t.Error("mkdir under a file")
+	// Linux refuses at open, Windows at the first write
+	if bad, err := OpenMemory(filepath.Join(blocker, "m.jsonl"), nil); err == nil {
+		if _, err := bad.Add(ctx, MemoryRecord{Kind: "rule", Text: "Something to keep."}); err == nil {
+			t.Error("mkdir under a file")
+		}
 	}
 	// a store whose path is a directory cannot append
 	asDir := filepath.Join(dir, "d.jsonl")

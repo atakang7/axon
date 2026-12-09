@@ -40,7 +40,8 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 		if a.titleModel != nil {
 			ch := make(chan string, 1)
 			a.titleCh = ch
-			go func() { ch <- a.deriveTitleWithModel(context.WithoutCancel(ctx), userInput) }()
+			// userInput is passed, not captured: it is reassigned below
+			go func(in string) { ch <- a.deriveTitleWithModel(context.WithoutCancel(ctx), in) }(userInput)
 		}
 	}
 	defer func() {

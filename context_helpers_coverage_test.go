@@ -4,6 +4,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -59,7 +60,8 @@ func TestSaveSessionAtomicErrors(t *testing.T) {
 	p := filepath.Join(dir, "ro")
 	os.WriteFile(p, []byte("x"), 0o444)
 	t.Cleanup(func() { os.Chmod(p, 0o644) })
-	if err := WriteFileAtomic(p, []byte("y")); err == nil {
+	// only Windows refuses a rename over a read-only file
+	if err := WriteFileAtomic(p, []byte("y")); err == nil && runtime.GOOS == "windows" {
 		t.Error("read-only target")
 	}
 	if left, _ := filepath.Glob(filepath.Join(dir, ".axon-write-*")); len(left) != 0 {
