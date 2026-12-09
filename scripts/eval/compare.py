@@ -13,7 +13,15 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import observe
 base = os.path.dirname(os.path.abspath(sys.argv[1]))
 for r in rows:
-    tr = glob.glob(os.path.join(base, f'{r["task"]}-{r["label"]}-*', "trace.jsonl"))
+    dirs = glob.glob(os.path.join(base, f'{r["task"]}-{r["label"]}-*'))
+    tr = [os.path.join(d, "trace.jsonl") for d in dirs if os.path.exists(os.path.join(d, "trace.jsonl"))]
+    if not tr and len(dirs) == 1 and os.path.exists(os.path.join(dirs[0], "transcript.txt")):
+        for line in open(os.path.join(dirs[0], "transcript.txt"), encoding="utf-8", errors="replace"):
+            if "axon: trace: " in line:
+                p = line.split("axon: trace: ", 1)[1].strip()
+                if os.path.exists(p):
+                    tr = [p]
+                break
     if len(tr) == 1:
         r["observe"] = observe.main(tr[0])
 for r in rows:

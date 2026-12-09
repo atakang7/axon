@@ -32,3 +32,21 @@ func TestRunWatchMisses(t *testing.T) {
 		t.Errorf("clean run reported misses: %v", m)
 	}
 }
+
+func TestRunWatchLiveNoteOnce(t *testing.T) {
+	var w runWatch
+	w.reset()
+	cmd, _ := json.Marshal(map[string]string{"command": "pytest"})
+	w.observe("edit", json.RawMessage(`{}`), "", false, 0)
+	w.observe("bash", cmd, "exit_code: 0", false, 0)
+	notes := 0
+	for i := 0; i < 8; i++ {
+		w.observe("read_file", json.RawMessage(`{}`), "", false, 0)
+		if w.liveNote() != "" {
+			notes++
+		}
+	}
+	if notes != 1 {
+		t.Fatalf("notes = %d, want exactly 1", notes)
+	}
+}
