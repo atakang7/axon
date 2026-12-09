@@ -177,7 +177,7 @@ async function adoptTab(tab) {
   if (!tab.openerTabId || !mem.ownedTabs[String(tab.openerTabId)]) return;
   if (mem.ownedTabs[String(tab.id)] && mem.selectedTab[mem.ownedTabs[String(tab.id)].groupKey] === tab.id) return;
   const gk = mem.ownedTabs[String(tab.openerTabId)].groupKey || "cortex-surf";
-  mem.ownedTabs[String(tab.id)] = { groupKey: gk, createdAt: Date.now() };
+  mem.ownedTabs[String(tab.id)] = { groupKey: gk, createdAt: Date.now(), label: mem.ownedTabs[String(tab.openerTabId)].label || "" };
   mem.selectedTab[gk] = tab.id; mem.selectedTab.__last = tab.id;
   await saveState();
   // Restore the user's active tab FIRST before grouping/trimming so focus never lingers on the new tab.
@@ -219,8 +219,15 @@ async function assertOwnedTab(tabId, groupKey = "") {
   return await chrome.tabs.get(tabId);
 }
 
-async function putTabInGroup(tabId, groupKey, groupTitle, groupColor, collapsed = false) {
+// Every axon session shares one Chrome group; ownedTabs[id].groupKey still
+// names the session that owns the tab, and its label marks the tab's title.
+const SHARED_GROUP_KEY = "cortex-axon";
+const SHARED_GROUP_TITLE = "Cortex · Axon";
+const SHARED_GROUP_COLOR = "purple";
+
+async function putTabInGroup(tabId, ownerKey, _title, _color, collapsed = false, label = "") {
   await loadState();
+  const groupKey = SHARED_GROUP_KEY, groupTitle = SHARED_GROUP_TITLE, groupColor = SHARED_GROUP_COLOR;
   let groupId = mem.groups[groupKey];
   if (typeof groupId === "number") {
     try {
@@ -253,16 +260,49 @@ async function putTabInGroup(tabId, groupKey, groupTitle, groupColor, collapsed 
   if (isNewGroup) groupUpdate.collapsed = Boolean(collapsed);
   await chrome.tabGroups.update(newGroupId, groupUpdate);
   mem.groups[groupKey] = newGroupId;
-  mem.ownedTabs[String(tabId)] = { groupKey, createdAt: Date.now() };
+  const prev = mem.ownedTabs[String(tabId)];
+  mem.ownedTabs[String(tabId)] = { groupKey: ownerKey, createdAt: Date.now(), label: label || (prev && prev.groupKey === ownerKey ? prev.label || "" : "") };
   await saveState();
+  labelTab(tabId);
   return newGroupId;
 }
 
-async function createGroupedTab({ groupKey, groupTitle, groupColor, url, collapsed = false, windowId: explicitWindowId }) {
+// Chrome has no per-tab name, so the label goes in front of the page title and
+// a MutationObserver keeps it there when the site rewrites the title.
+async function labelTab(tabId) {
+  const o = mem.ownedTabs[String(tabId)];
+  if (!o || !o.label) return;
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId: Number(tabId) },
+      args: [`[${o.label}] `],
+      func: (prefix) => {
+        const apply = () => {
+          const cur = document.title || "";
+          if (cur.startsWith(prefix)) return;
+          document.title = prefix + cur.replace(/^\[[^\]]*\]\s*/, "");
+        };
+        window.__cxLabel = prefix;
+        apply();
+        if (window.__cxLabelObs) return;
+        const obs = new MutationObserver(() => { if (window.__cxLabel) { const p = window.__cxLabel; if (!(document.title || "").startsWith(p)) document.title = p + (document.title || "").replace(/^\[[^\]]*\]\s*/, ""); } });
+        window.__cxLabelObs = obs;
+        obs.observe(document.head || document.documentElement, { childList: true, characterData: true, subtree: true });
+      },
+    });
+  } catch { /* chrome:// and other closed pages */ }
+}
+chrome.tabs.onUpdated.addListener(async (tabId, info) => {
+  if (info.status !== "complete") return;
+  await loadState();
+  if (mem.ownedTabs[String(tabId)]?.label) labelTab(tabId);
+});
+
+async function createGroupedTab({ groupKey, groupTitle, groupColor, url, collapsed = false, windowId: explicitWindowId, label = "" }) {
   const windowId = explicitWindowId || await getTargetWindowId();
   // Never steal focus from the user's active tab when creating an agent tab.
   const tab = await chrome.tabs.create({ windowId, url: url || "about:blank", active: false });
-  await putTabInGroup(tab.id, groupKey, groupTitle, groupColor, collapsed);
+  await putTabInGroup(tab.id, groupKey, groupTitle, groupColor, collapsed, label);
   mem.selectedTab[groupKey] = tab.id;
   mem.selectedTab.__last = tab.id;
   await saveState();
@@ -974,7 +1014,7 @@ async function handleCommand(cmd, params = {}) {
   const groupKey = params.groupKey || "cortex-surf";
   const groupTitle = params.groupTitle || "Cortex";
   const groupColor = params.groupColor || "orange";
-  if (cmd !== "ping_status") { groupUsed[groupKey] = Date.now(); persistGroupUsed(); }
+  if (cmd !== "ping_status" && cmd !== "tabs_alive") { groupUsed[groupKey] = Date.now(); persistGroupUsed(); }
 
   if (cmd === "ping_status") {
     await loadState();
@@ -983,6 +1023,14 @@ async function handleCommand(cmd, params = {}) {
       ownedCount: Object.keys(mem.ownedTabs).length,
       groups: Object.keys(mem.groups),
     };
+  }
+
+  // Liveness for prewarmed tabs: which of these ids are still open.
+  if (cmd === "tabs_alive") {
+    const ids = (params.tabIds || []).map(Number);
+    const alive = [];
+    for (const id of ids) { try { await chrome.tabs.get(id); alive.push(id); } catch { /* closed */ } }
+    return { alive };
   }
 
   if (cmd === "cdp") {
@@ -1010,6 +1058,7 @@ async function handleCommand(cmd, params = {}) {
       groupKey,
       groupTitle,
       groupColor,
+      label: params.tabLabel || "",
       url: targetUrl,
       collapsed: false,
     });
@@ -1023,7 +1072,7 @@ async function handleCommand(cmd, params = {}) {
       throw new Error(`Failed to open ${targetUrl}: page could not be reached (${wr.error || "DNS/network error"})`);
     }
     if (params.profile) return { text: "PROFILE create " + (__p[1] - __p[0]) + " load " + (__p[2] - __p[1]) + " inject " + (__p[3] - __p[2]) + " ready " + (__p[4] - __p[3]) + " settle " + JSON.stringify({ settled: settled.settled, waited: settled.waitedMs, net: !!chrome.webRequest, href: settled.href, born: settled.born, since: __p[0], reqs: [...(inflight.get(tab.id) || new Map()).values()].map((t) => t < 0 ? "D" + (Date.now() + t) : Date.now() - t) }) };
-    return withAutoSnapshot(`Opened ${updated.url} in Tab Group "${groupTitle}" (pageId=${updated.id}).${stillLoadingNote(settled)}\n` + formatPagesBlock(tabs, updated.id), "URL ->", { pageId: updated.id });
+    return withAutoSnapshot(`Opened ${updated.url} in Tab Group "${SHARED_GROUP_TITLE}" (pageId=${updated.id}).${stillLoadingNote(settled)}\n` + formatPagesBlock(tabs, updated.id), "URL ->", { pageId: updated.id });
   }
 
   if (cmd === "select_page") {
@@ -1872,13 +1921,14 @@ async function handleCommand(cmd, params = {}) {
       const mGroupKey = params.mentorGroupKey || "cortex-council";
       const mTitle = params.groupTitle || "Cortex · Council";
       const mColor = params.groupColor || "purple";
-      const allOwned = await listGroupTabs("", true);
+      const mLabel = params.tabLabel || "";
       const groupTabs = await listGroupTabs(mGroupKey, false);
 
-      // Deduplicate: keep at most ONE tab per AI host in Cortex · Council so tabs never pile up!
+      // At most ONE tab per AI host per owner. Only this owner's tabs: all
+      // sessions share one Chrome group, so another host match is someone else's.
       let tab = null;
       if (params.hostMatch) {
-        const matches = [...groupTabs, ...allOwned.filter((t) => !groupTabs.some((g) => g.id === t.id))]
+        const matches = groupTabs
           .filter((t) => (t.url || "").includes(params.hostMatch));
         if (matches.length > 0) {
           tab = matches[0];
@@ -1902,7 +1952,7 @@ async function handleCommand(cmd, params = {}) {
         const cw = await ensureDedicatedCouncilWindow(null, params.targetUrl);
         if (cw.createdTab) {
           tab = cw.createdTab;
-          await putTabInGroup(tab.id, mGroupKey, mTitle, mColor, false);
+          await putTabInGroup(tab.id, mGroupKey, mTitle, mColor, false, mLabel);
           mem.selectedTab[mGroupKey] = tab.id;
           mem.selectedTab.__last = tab.id;
           await saveState();
@@ -1911,6 +1961,7 @@ async function handleCommand(cmd, params = {}) {
             groupKey: mGroupKey,
             groupTitle: mTitle,
             groupColor: mColor,
+            label: mLabel,
             url: params.targetUrl,
             active: false,
             collapsed: false,
@@ -1921,9 +1972,16 @@ async function handleCommand(cmd, params = {}) {
       } else {
         const cw = await ensureDedicatedCouncilWindow(tab, params.targetUrl);
         if (tab.windowId !== cw.windowId) {
-          await putTabInGroup(tab.id, mGroupKey, mTitle, mColor, false);
+          await putTabInGroup(tab.id, mGroupKey, mTitle, mColor, false, mLabel);
+        } else if (mLabel && mem.ownedTabs[String(tab.id)] && mem.ownedTabs[String(tab.id)].label !== mLabel) {
+          mem.ownedTabs[String(tab.id)].label = mLabel;
+          await saveState();
+          labelTab(tab.id);
         }
-        if (params.newThread) {
+        // A prewarmed tab already on the new-chat page needs no reload.
+        if (params.newThread && isAlreadyFreshHome(tab.url, params.targetUrl)) {
+          // warm: keep it
+        } else if (params.newThread) {
           await chrome.tabs.update(tab.id, { url: params.targetUrl, active: false });
           didNavigate = true;
         } else if (params.reuseThreadUrl && !(tab.url || "").startsWith(params.reuseThreadUrl.split("?")[0])) {
@@ -1935,7 +1993,7 @@ async function handleCommand(cmd, params = {}) {
       await waitForTabCompleteOld(tab.id, 15000, didNavigate); // the caller waits for the composer itself
       await wakeBackgroundPage(tab.id);
       const updated = await chrome.tabs.get(tab.id);
-      return { tabId: updated.id, url: updated.url, title: updated.title || "" };
+      return { tabId: updated.id, url: updated.url, title: updated.title || "", navigated: didNavigate };
     });
   }
 

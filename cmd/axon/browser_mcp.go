@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"crypto/rand"
+	"encoding/hex"
 	_ "embed"
 	"os"
 	"os/exec"
@@ -195,4 +197,13 @@ func hasConfiguredMentorMCP(servers []config.MCPServer) bool {
 		}
 	}
 	return false
+}
+
+// newAgentTag is the per-agent id the bridge owns and labels Chrome tabs by.
+func newAgentTag() string {
+	b := make([]byte, 3)
+	if _, err := rand.Read(b); err != nil {
+		return ""
+	}
+	return hex.EncodeToString(b)
 }

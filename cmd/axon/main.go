@@ -326,6 +326,9 @@ func newAgent(cfg config.Config, settings axon.Settings, model axon.Model, side 
 		// the model the wrong one made it write oracles that could not run.
 		cfg.SystemPrompt += "\n\nThis host is Windows. The exec tool runs commands in " + axon.ShellName() + "; write commands, and oracles, in that syntax. Use python (not python3) or node on Windows. Background commands use the same shell. The read and write tools accept both C:\\Users\\... and /c/Users/... paths."
 	}
+	// One id per agent: its Chrome tabs are owned and labelled by it, so two
+	// agents in one folder never share brother, council or browser tabs.
+	agentEnv := "CORTEX_AGENT_ID=" + newAgentTag()
 	servers := make([]axon.MCPServer, 0, len(cfg.MCPServers)+1)
 	for _, s := range cfg.MCPServers {
 		servers = append(servers, axon.MCPServer{Command: s.Command, Args: s.Args, Env: s.Env, IsolateEnv: s.IsolateEnv})
@@ -333,7 +336,7 @@ func newAgent(cfg config.Config, settings axon.Settings, model axon.Model, side 
 	prefs := loadModelPrefs()
 	if !hasConfiguredBrowserMCP(cfg.MCPServers) && browserEnabled(prefs) {
 		if srv := discoverBrowserServer(); srv != nil {
-			servers = append(servers, axon.MCPServer{Command: srv.Command, Args: srv.Args, Env: srv.Env, IsolateEnv: srv.IsolateEnv})
+			servers = append(servers, axon.MCPServer{Command: srv.Command, Args: srv.Args, Env: append(srv.Env, agentEnv), IsolateEnv: srv.IsolateEnv})
 			cfg.SystemPrompt += browserSystemHint
 		}
 	} else if hasConfiguredBrowserMCP(cfg.MCPServers) {
@@ -342,7 +345,7 @@ func newAgent(cfg config.Config, settings axon.Settings, model axon.Model, side 
 	if mentorEnabled(prefs) && !hasConfiguredMentorMCP(cfg.MCPServers) {
 		cwd, _ := os.Getwd()
 		if mSrv := discoverMentorServer(cwd); mSrv != nil {
-			servers = append(servers, axon.MCPServer{Command: mSrv.Command, Args: mSrv.Args, Env: mSrv.Env, IsolateEnv: mSrv.IsolateEnv})
+			servers = append(servers, axon.MCPServer{Command: mSrv.Command, Args: mSrv.Args, Env: append(mSrv.Env, agentEnv), IsolateEnv: mSrv.IsolateEnv})
 			cfg.SystemPrompt += "\n\n" + config.TeamRules + mentorSystemHint(prefs)
 		}
 	} else if hasConfiguredMentorMCP(cfg.MCPServers) {
