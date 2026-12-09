@@ -14,6 +14,10 @@ import (
 // "double-check" through the backdoor instead of finishing in the browser.
 var browserHosts sync.Map // *Agent -> *sync.Map[host]struct{}
 
+func (a *Agent) clearBrowserHosts() {
+	browserHosts.Delete(a)
+}
+
 var shellHTTP = regexp.MustCompile(`(?i)\b(curl|wget|invoke-webrequest|iwr|invoke-restmethod|irm|http)\b[^|;&]*?https?://([^/\s'"?:]+)`)
 
 func (a *Agent) noteBrowserURL(name string, raw json.RawMessage) {

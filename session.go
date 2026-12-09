@@ -255,14 +255,11 @@ func (s *Session) Reset() {
 func (s *Session) Save() error {
 	s.ensure()
 
-	os.MkdirAll(filepath.Dir(s.path), 0755)
-
-	data, err := json.MarshalIndent(s, "", "  ")
-	if err != nil {
+	if err := os.MkdirAll(filepath.Dir(s.path), 0755); err != nil {
 		return err
 	}
 
-	return os.WriteFile(s.path, data, 0600)
+	return saveSessionAtomic(s)
 }
 
 func (s *Session) ensure() {
@@ -278,21 +275,22 @@ func (s *Session) assignIDs() {
 
 	for i := range s.Messages {
 		m := &s.Messages[i]
-
-		if m.Role == "system" || m.Content == "" {
+		if m.Role == "system" || m.Content == "" || m.ID == "" {
 			continue
 		}
-
-		if m.ID == "" {
-			max++
-			m.ID = fmt.Sprintf("m%d", max)
-			continue
-		}
-
 		var n int
 		if _, err := fmt.Sscanf(m.ID, "m%d", &n); err == nil && n > max {
 			max = n
 		}
+	}
+
+	for i := range s.Messages {
+		m := &s.Messages[i]
+		if m.Role == "system" || m.Content == "" || m.ID != "" {
+			continue
+		}
+		max++
+		m.ID = fmt.Sprintf("m%d", max)
 	}
 
 	s.NextBlockID = max

@@ -540,9 +540,12 @@ func (c *Consolidator) learnNames(ctx context.Context, t Transcript) []MemoryRec
 			break
 		}
 		for _, ref := range a.Assemble(ctx, Turn{Message: m.Text}).Refs {
+			if !ref.Confident() || len(ref.Candidates) == 0 {
+				continue
+			}
 			top := ref.Candidates[0]
 			form := strings.ToLower(strings.TrimSpace(ref.Mention))
-			if !ref.Confident() || top.Entity != p.ID || seen[form] || strings.HasPrefix(top.By, "url") || strings.HasPrefix(top.By, "path") || strings.ContainsAny(form, `/\.:`) {
+			if top.Entity != p.ID || seen[form] || strings.HasPrefix(top.By, "url") || strings.HasPrefix(top.By, "path") || strings.ContainsAny(form, `/\.:`) {
 				continue
 			}
 			if nameOf(p, form) || knownName(known[form], p.ID) {

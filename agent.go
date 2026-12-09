@@ -313,6 +313,7 @@ func (a *Agent) completeWith(ctx context.Context, m Model, req Request, usage St
 
 	var lastErr error
 	unusable := 0
+	baseMsgs := req.Messages
 
 	for attempt := range policy.MaxAttempts {
 		if attempt > 0 {
@@ -352,7 +353,7 @@ func (a *Agent) completeWith(ctx context.Context, m Model, req Request, usage St
 				limit := 1
 				if msg != nil && strings.TrimSpace(msg.Reasoning) != "" {
 					reason = "the model spent its whole reply thinking and gave no answer or tool call"
-					req.Messages = withTurnNote(req.Messages, onlyThoughtNote)
+					req.Messages = withTurnNote(baseMsgs, onlyThoughtNote)
 					req.MaxTokens = min(2*max(req.MaxTokens, a.settings.Model.MaxTokens, DefaultSettings().Model.MaxTokens), maxRetryTokens)
 					limit = maxThinkingRetries
 				}
@@ -667,7 +668,7 @@ func (a *Agent) consecutiveBashProbeCount() int {
 		if m.Role != "tool" {
 			continue
 		}
-		if m.ToolName == toolWrite || m.ToolName == "screenshot" || isCouncilTool(m.ToolName) || isBrotherTool(m.ToolName) {
+		if isWriteTool(m.ToolName) || m.ToolName == "screenshot" || isCouncilTool(m.ToolName) || isBrotherTool(m.ToolName) {
 			break
 		}
 		if m.ToolName == toolExec {
@@ -846,11 +847,14 @@ func backoffFor(attempt int, cap time.Duration) time.Duration {
 	}
 
 	wait := 5 * time.Second
-	for range attempt - 1 {
-		wait *= 2
-	}
-	if wait <= 0 || wait > cap {
+	if wait >= cap {
 		return cap
+	}
+	for range attempt - 1 {
+		if wait > cap/2 {
+			return cap
+		}
+		wait *= 2
 	}
 
 	return wait

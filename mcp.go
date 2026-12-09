@@ -9,7 +9,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -28,14 +27,15 @@ type MCPServer struct {
 
 // mcpClient manages a single MCP subprocess and its JSON-RPC lifecycle.
 type mcpClient struct {
-	cmd     *exec.Cmd
-	name    string
-	stdin   io.WriteCloser
-	seq     int64
-	pending map[int64]chan []byte
-	done    chan struct{} // closed when stdout read loop exits
-	mu      sync.Mutex    // Protects write to stdin
-	pendMu  sync.Mutex    // Protects pending map
+	cmd       *exec.Cmd
+	name      string
+	stdin     io.WriteCloser
+	seq       int64
+	pending   map[int64]chan []byte
+	done      chan struct{} // closed when stdout read loop exits
+	mu        sync.Mutex    // Protects write to stdin
+	pendMu    sync.Mutex    // Protects pending map
+	closeOnce sync.Once
 }
 
 type mcpRequest struct {
@@ -155,10 +155,14 @@ func startMCP(cfg MCPServer) (*mcpClient, []Tool, error) {
 	for _, mt := range toolsResp.Tools {
 		// Capture by value for closure
 		toolName := mt.Name
+		schema := mt.InputSchema
+		if schema == nil {
+			schema = map[string]any{"type": "object"}
+		}
 		axonTools = append(axonTools, Tool{
 			Name:        toolName,
 			Description: mt.Description,
-			Schema:      mt.InputSchema,
+			Schema:      schema,
 			Fn: func(ctx context.Context, args json.RawMessage) (string, error) {
 				// We must decode args into map[string]any because MCP tools/call
 				// expects the params.arguments object.
@@ -195,6 +199,9 @@ func startMCP(cfg MCPServer) (*mcpClient, []Tool, error) {
 				var b strings.Builder
 				for _, c := range callResp.Content {
 					if c.Type == "text" {
+						if b.Len() > 0 {
+							b.WriteString("\n")
+						}
 						b.WriteString(c.Text)
 					} else if c.Type == "image" && c.Data != "" {
 						if raw, err := base64.StdEncoding.DecodeString(c.Data); err == nil {
@@ -204,12 +211,18 @@ func startMCP(cfg MCPServer) (*mcpClient, []Tool, error) {
 							} else if strings.Contains(c.MimeType, "webp") {
 								ext = ".webp"
 							}
-							outPath := filepath.Join(os.TempDir(), fmt.Sprintf("cortex-browser-%d%s", time.Now().UnixNano(), ext))
-							if os.WriteFile(outPath, raw, 0o644) == nil {
-								if b.Len() > 0 {
-									b.WriteString("\n")
+							if f, err := os.CreateTemp("", "cortex-browser-*"+ext); err == nil {
+								outPath := f.Name()
+								_, werr := f.Write(raw)
+								cerr := f.Close()
+								if werr == nil && cerr == nil {
+									if b.Len() > 0 {
+										b.WriteString("\n")
+									}
+									b.WriteString(screenshotSavedPrefix + outPath + "]")
+								} else {
+									_ = os.Remove(outPath)
 								}
-								b.WriteString(screenshotSavedPrefix + outPath + "]")
 							}
 						}
 					}
@@ -289,11 +302,22 @@ func (m *mcpClient) send(req any) error {
 	return err
 }
 
-// Close kills the background process.
+// Close kills the background process and waits for it to exit. Idempotent.
 func (m *mcpClient) Close() error {
-	if m.cmd != nil && m.cmd.Process != nil {
-		m.cmd.Process.Kill()
-	}
+	m.closeOnce.Do(func() {
+		if m.stdin != nil {
+			m.mu.Lock()
+			_ = m.stdin.Close()
+			m.mu.Unlock()
+		}
+		if m.cmd != nil && m.cmd.Process != nil {
+			_ = m.cmd.Process.Kill()
+			if m.done != nil {
+				<-m.done
+			}
+			_ = m.cmd.Wait()
+		}
+	})
 	return nil
 }
 

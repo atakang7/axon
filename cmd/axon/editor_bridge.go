@@ -298,32 +298,47 @@ func (b *editorBridge) command(r editorRequest) error {
 			"profile": map[string]float64{"input": u.Input, "output": u.Output, "hit_rate": u.HitRate}}
 		return nil
 	case "select_route":
+		prev := b.prefs
+		if b.prefs.Routes != nil {
+			cp := make(map[string]string, len(b.prefs.Routes))
+			for k, v := range b.prefs.Routes {
+				cp[k] = v
+			}
+			prev.Routes = cp
+		}
 		b.prefs.Provider = b.cfg.Provider
 		b.prefs.setRoute(b.cfg.ModelName, r.Route)
-		if err := saveModelPrefs(b.prefs); err != nil {
+		if err := b.useModel(b.cfg.Provider, b.cfg.ModelName); err != nil {
+			b.prefs = prev
 			return err
 		}
-		return b.useModel(b.cfg.Provider, b.cfg.ModelName)
+		return saveModelPrefs(b.prefs)
 	case "set_reasoning_effort":
 		switch r.ReasoningEffort {
 		case "", "none", "minimal", "low", "medium", "high", "xhigh", "max":
 		default:
 			return fmt.Errorf("Invalid reasoning effort %q", r.ReasoningEffort)
 		}
+		prevEffort := b.prefs.ReasoningEffort
+		prevSetting := b.settings.Model.ReasoningEffort
 		b.prefs.ReasoningEffort = r.ReasoningEffort
-		if err := saveModelPrefs(b.prefs); err != nil {
+		b.settings.Model.ReasoningEffort = r.ReasoningEffort
+		if err := b.useModel(b.cfg.Provider, b.cfg.ModelName); err != nil {
+			b.prefs.ReasoningEffort = prevEffort
+			b.settings.Model.ReasoningEffort = prevSetting
 			return err
 		}
-		b.settings.Model.ReasoningEffort = r.ReasoningEffort
-		return b.useModel(b.cfg.Provider, b.cfg.ModelName)
+		return saveModelPrefs(b.prefs)
 	case "select_model":
 		// Switching models restores the provider remembered for that model.
+		prev := b.prefs
 		b.prefs.Provider = r.Provider
 		b.prefs.useRouteFor(r.Model)
-		if err := saveModelPrefs(b.prefs); err != nil {
+		if err := b.useModel(r.Provider, r.Model); err != nil {
+			b.prefs = prev
 			return err
 		}
-		return b.useModel(r.Provider, r.Model)
+		return saveModelPrefs(b.prefs)
 	case "select_pruner":
 		// An empty model hands checkpoints back to the main model.
 		model, err := b.sideModel("pruner", r)
