@@ -31,6 +31,7 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 
 	a.session.Turn++
 	a.emit(ctx, Event{Kind: KindTurnStart})
+	a.watch.reset()
 	if a.session.Turn == 1 && a.session.Title == "" {
 		// Naming the session must not delay the first answer: use the cheap
 		// title now and swap in the model's title when the step ends.
@@ -190,14 +191,23 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 			}
 			a.turnCancel.Store(nil)
 			cancel()
+			a.misses = a.watch.misses()
+			if len(a.misses) > 0 {
+				a.emit(ctx, Event{Kind: KindInfo, Text: "expectations missed: " + strings.Join(a.misses, " | ")})
+			}
 			a.emit(ctx, Event{Kind: KindTurnEnd})
 			// Learn after the turn ends: it asks brother (about a minute in
 			// the 2026-12-09 baseline), and the user already has the answer.
-			// Failed runs teach too, so every finished run learns.
+			// Learn from surprises only: a missed expectation, an unverified
+			// change, or a long run. A clean short run has nothing to teach
+			// and the lesson call costs about a minute of brother.
 			if a.memory != nil {
 				a.judgeOutcome(ctx)
-				if n := a.learn(ctx); n > 0 {
-					a.emit(ctx, Event{Kind: KindInfo, Text: fmt.Sprintf("memory: stored %d lessons from this run", n)})
+				surprise := len(a.misses) > 0 || (v.wrote && v.state != "verified") || len(calls) >= 20
+				if surprise {
+					if n := a.learn(ctx); n > 0 {
+						a.emit(ctx, Event{Kind: KindInfo, Text: fmt.Sprintf("memory: stored %d lessons from this run", n)})
+					}
 				}
 			}
 			return StepResult{

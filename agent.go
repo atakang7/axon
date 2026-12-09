@@ -16,6 +16,9 @@ import (
 )
 
 type Agent struct {
+	watch  runWatch // expectations for the current run; see expect.go
+	misses []string
+
 	memory        *MemoryStore // long-term memory track; nil when off or empty
 	memoryProject string
 	model         Model
@@ -524,7 +527,9 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: msg + a.resultNote, ToolFailed: true}, nil
 		}
 		a.noteBrowserURL(tc.Function.Name, input)
+		began := time.Now()
 		out, err := t.Fn(withToolCall(ctx, tc.ID), input)
+		a.watch.observe(tc.Function.Name, input, out, err != nil, time.Since(began))
 		if err != nil {
 			a.repeats.record(tc.Function.Name, tc.Function.Arguments, "error: "+err.Error())
 			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: err.Error() + timeNote() + a.resultNote, ToolFailed: true}, err
