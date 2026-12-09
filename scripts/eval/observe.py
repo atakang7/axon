@@ -40,6 +40,7 @@ def main(path):
     edits_since = 0
     steps_since_edit = 0
     first = last = answer = None
+    gap = 0.0
     with open(path, encoding="utf-8", errors="replace") as f:
         for line in f:
             if len(line) > 1 << 20 or '"kind":"tool_arg_delta"' in line or '"kind":"wire_' in line:
@@ -49,6 +50,8 @@ def main(path):
             except ValueError:
                 continue
             t = ts(e["time"])
+            if last is not None:
+                gap = max(gap, t - last)
             first = first or t
             last = t
             k = e.get("kind")
@@ -100,6 +103,10 @@ def main(path):
                     if isinstance(c[2], dict):
                         label += ": " + str(c[2].get("command") or c[2].get("path") or c[2].get("url") or "")[:80]
                     out["slow_tools"].append([round(t - c[1], 1), label])
+    # A trace silent for 10+ minutes means the machine slept or the run hung:
+    # its times are not comparable with other runs.
+    out["max_gap_s"] = round(gap)
+    out["suspended"] = gap > 600
     out["failed_calls"] = max(0, out["api_calls"] - out["usage"])
     out["wall_s"] = round((last or 0) - (first or 0))
     # answer_s: until the user had the answer (first turn end); the rest is
