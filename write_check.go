@@ -54,14 +54,18 @@ func afterWrite(ctx context.Context, paths []string) string {
 				lines = append(lines, msg)
 			}
 		case ".py":
-			ran["py_compile"] = true
-			if msg := runCheck(ctx, filepath.Dir(p), pythonCommand(), "-m", "py_compile", p); msg != "" {
-				lines = append(lines, "python: "+msg)
+			if py := pythonCommand(); py != "" {
+				ran["py_compile"] = true
+				if msg := runCheck(ctx, filepath.Dir(p), py, "-m", "py_compile", p); msg != "" {
+					lines = append(lines, "python: "+msg)
+				}
 			}
 		case ".js", ".mjs", ".cjs":
-			ran["node --check"] = true
-			if msg := runCheck(ctx, filepath.Dir(p), "node", "--check", p); msg != "" {
-				lines = append(lines, "node --check: "+msg)
+			if _, err := exec.LookPath("node"); err == nil {
+				ran["node --check"] = true
+				if msg := runCheck(ctx, filepath.Dir(p), "node", "--check", p); msg != "" {
+					lines = append(lines, "node --check: "+msg)
+				}
 			}
 		case ".html", ".htm":
 			msg, n := htmlScripts(ctx, p)
@@ -150,6 +154,9 @@ func goBuild(ctx context.Context, dir string, files []string) (string, bool) {
 }
 
 func inGoModule(dir string) bool {
+	if abs, err := filepath.Abs(dir); err == nil {
+		dir = abs
+	}
 	for d := dir; ; {
 		if _, err := os.Stat(filepath.Join(d, "go.mod")); err == nil {
 			return true
@@ -170,7 +177,13 @@ func jsonSyntax(path string) string {
 	var v any
 	if err := json.Unmarshal(data, &v); err != nil {
 		if se, ok := err.(*json.SyntaxError); ok {
-			line := 1 + bytes.Count(data[:se.Offset], []byte("\n"))
+			off := int(se.Offset)
+			if off < 0 {
+				off = 0
+			} else if off > len(data) {
+				off = len(data)
+			}
+			line := 1 + bytes.Count(data[:off], []byte("\n"))
 			return fmt.Sprintf("json (%s): line %d: %v", path, line, err)
 		}
 		return fmt.Sprintf("json (%s): %v", path, err)
@@ -244,6 +257,9 @@ var inlineScript = regexp.MustCompile(`(?is)<script([^>]*)>(.*?)</script>`)
 // htmlScripts syntax-checks a page's inline scripts with node, modules as
 // .mjs. It returns the failures and how many scripts it checked.
 func htmlScripts(ctx context.Context, path string) (string, int) {
+	if _, err := exec.LookPath("node"); err != nil {
+		return "", 0
+	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return "", 0
@@ -262,7 +278,7 @@ func htmlScripts(ctx context.Context, path string) (string, int) {
 		}
 		tmp, err := os.CreateTemp("", "inline-*"+ext)
 		if err != nil {
-			return "", n
+			return strings.Join(fails, "\n"), n
 		}
 		_, _ = tmp.WriteString(body)
 		_ = tmp.Close()

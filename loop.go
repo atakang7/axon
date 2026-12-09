@@ -256,6 +256,7 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 					ID: tc.ID, Name: tc.Function.Name, Result: result.Content, BlockID: blockID,
 				}})
 				if a.settings.Review.Required && isCouncilTool(tc.Function.Name) && councilUnanswered(result) {
+					a.turnCancel.Store(nil)
 					cancel()
 					a.emit(ctx, Event{Kind: KindTurnEnd})
 					return StepResult{Assistant: assistantText, ToolCalls: calls, Turn: a.session.Turn}, errReviewerDown("council answered nothing")
@@ -289,22 +290,25 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 // cancelled. Each line becomes one Step.
 func (a *Agent) Run(ctx context.Context, input InputFunc) error {
 	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		default:
+		}
+
 		line, ok := input()
 		if !ok {
 			return nil
 		}
 
 		if _, err := a.Step(ctx, line); err != nil {
-			if errors.Is(err, ErrInterrupted) {
+			if errors.Is(err, ErrInterrupted) && ctx.Err() == nil {
 				continue
 			}
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
 			return err
-		}
-
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		default:
 		}
 	}
 }

@@ -443,7 +443,10 @@ func readStream(ctx context.Context, body io.Reader, stream Stream, cancel conte
 // consume applies one SSE line. Anything unparseable is skipped: a malformed
 // keep-alive or comment must not abort an otherwise healthy stream.
 func (r *reply) consume(text string, stream Stream) {
-	data := strings.TrimPrefix(text, "data: ")
+	data, ok := strings.CutPrefix(text, "data:")
+	if ok {
+		data = strings.TrimPrefix(data, " ")
+	}
 	if data == "[DONE]" {
 		r.complete = true
 		return

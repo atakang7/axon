@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"strings"
@@ -68,6 +69,7 @@ type acpServer struct {
 	model    axon.Model
 	side     sideModels
 	trace    *ui.TraceLog
+	out      io.Writer
 
 	writeMu   sync.Mutex
 	sessionMu sync.Mutex
@@ -78,18 +80,22 @@ type acpServer struct {
 func runACP(cfg config.Config, settings axon.Settings, model axon.Model, side sideModels, trace *ui.TraceLog) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
+	return runACPWithIO(ctx, os.Stdin, os.Stdout, cfg, settings, model, side, trace)
+}
 
+func runACPWithIO(ctx context.Context, in io.Reader, out io.Writer, cfg config.Config, settings axon.Settings, model axon.Model, side sideModels, trace *ui.TraceLog) error {
 	s := &acpServer{
 		cfg:      cfg,
 		settings: settings,
 		model:    model,
 		side:     side,
 		trace:    trace,
+		out:      out,
 		sessions: make(map[string]*acpSession),
 	}
 	defer s.close()
 
-	scanner := bufio.NewScanner(os.Stdin)
+	scanner := bufio.NewScanner(in)
 	scanner.Buffer(make([]byte, 64*1024), 16*1024*1024)
 
 	var prompts sync.WaitGroup
@@ -159,8 +165,10 @@ func (s *acpServer) handle(ctx context.Context, req acpRequest) (any, *acpRPCErr
 		var params struct {
 			Cwd string `json:"cwd"`
 		}
-		if err := json.Unmarshal(req.Params, &params); err != nil {
-			return nil, invalidParams(err)
+		if len(req.Params) > 0 && string(req.Params) != "null" {
+			if err := json.Unmarshal(req.Params, &params); err != nil {
+				return nil, invalidParams(err)
+			}
 		}
 
 		sid := fmt.Sprintf("cortex-%d", s.nextID.Add(1))
@@ -169,6 +177,12 @@ func (s *acpServer) handle(ctx context.Context, req acpRequest) (any, *acpRPCErr
 		agent, err := newAgent(s.cfg, s.settings, s.model, s.side, emit, maxIterationsOnce)
 		if err != nil {
 			return nil, internalError(err)
+		}
+		if params.Cwd != "" {
+			if _, err := agent.Cd(params.Cwd); err != nil {
+				_ = agent.Close()
+				return nil, invalidParams(err)
+			}
 		}
 		sess.agent = agent
 
@@ -185,8 +199,10 @@ func (s *acpServer) handle(ctx context.Context, req acpRequest) (any, *acpRPCErr
 		var params struct {
 			SessionID string `json:"sessionId"`
 		}
-		if err := json.Unmarshal(req.Params, &params); err != nil {
-			return nil, invalidParams(err)
+		if len(req.Params) > 0 && string(req.Params) != "null" {
+			if err := json.Unmarshal(req.Params, &params); err != nil {
+				return nil, invalidParams(err)
+			}
 		}
 		s.closeSession(params.SessionID)
 		return map[string]any{}, nil
@@ -378,7 +394,11 @@ func (s *acpServer) eventSink(sessionID string, sess *acpSession) func(context.C
 func (s *acpServer) write(v any) error {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
-	return json.NewEncoder(os.Stdout).Encode(v)
+	w := s.out
+	if w == nil {
+		w = os.Stdout
+	}
+	return json.NewEncoder(w).Encode(v)
 }
 
 func (s *acpServer) closeSession(id string) {
@@ -394,7 +414,9 @@ func (s *acpServer) closeSession(id string) {
 			cancel()
 		}
 		sess.agent.Interrupt()
+		sess.turnMu.Lock()
 		sess.agent.Close()
+		sess.turnMu.Unlock()
 	}
 }
 

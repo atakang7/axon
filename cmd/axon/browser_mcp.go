@@ -3,8 +3,8 @@ package main
 import (
 	"bytes"
 	"crypto/rand"
-	"encoding/hex"
 	_ "embed"
+	"encoding/hex"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -162,15 +162,14 @@ func discoverBrowserServer() *config.MCPServer {
 
 func findChromeExecutable() string {
 	if runtime.GOOS == "windows" {
-		for _, p := range []string{
-			filepath.Join(os.Getenv("ProgramFiles"), "Google", "Chrome", "Application", "chrome.exe"),
-			filepath.Join(os.Getenv("ProgramFiles(x86)"), "Google", "Chrome", "Application", "chrome.exe"),
-			filepath.Join(os.Getenv("LOCALAPPDATA"), "Google", "Chrome", "Application", "chrome.exe"),
-		} {
-			if p != "" {
-				if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
-					return p
-				}
+		for _, env := range []string{"ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"} {
+			base := os.Getenv(env)
+			if base == "" {
+				continue
+			}
+			p := filepath.Join(base, "Google", "Chrome", "Application", "chrome.exe")
+			if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
+				return p
 			}
 		}
 	}

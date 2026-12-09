@@ -138,7 +138,7 @@ func firstLine(content string) string {
 // Every non-space character must still appear in order, contiguously.
 func groundQuote(content, quote string) (string, bool) {
 	if quote != "" && strings.Contains(content, quote) {
-		return quote, true
+		return quote, len([]rune(quote)) <= 600
 	}
 	loc := quoteIndex(content, quote)
 	if loc == nil {
@@ -195,14 +195,14 @@ func unresolvedToolFailures(s *Session) map[string]bool {
 			knownSuccess = false
 			for _, line := range strings.SplitN(m.Content, "\n", 10) {
 				var code int
-				if n, _ := fmt.Sscanf(line, "exit_code: %d", &code); n == 1 {
+				if n, _ := fmt.Sscanf(strings.TrimSpace(line), "exit_code: %d", &code); n == 1 {
 					failed = failed || code != 0
 					knownSuccess = !failed
 					break
 				}
 			}
 		}
-		if failed && (key == "" || !succeeded[key]) {
+		if failed && m.ID != "" && (key == "" || !succeeded[key]) {
 			protected[m.ID] = true
 		}
 		if knownSuccess && key != "" {
