@@ -34,6 +34,9 @@ func DefaultDir() string {
 	return filepath.Join(dir, "cortex", "trace")
 }
 
+// parseFile is ParseFile; a variable so a test can make one file fail.
+var parseFile = ParseFile
+
 // LoadDir parses every trace in dir modified since `since`, reusing results
 // cached in cachePath for files that did not change. cachePath may be "".
 func LoadDir(dir string, since time.Time, cachePath string) ([]*Run, error) {
@@ -80,7 +83,7 @@ func LoadDir(dir string, since time.Time, cachePath string) ([]*Run, error) {
 		go func() {
 			defer wg.Done()
 			for j := range ch {
-				r, err := ParseFile(filepath.Join(dir, j.name))
+				r, err := parseFile(filepath.Join(dir, j.name))
 				if err != nil {
 					continue
 				}

@@ -803,17 +803,3 @@ func join(names []string) string {
 
 	return out
 }
-
-// keptRuns resolves KeepRuns against the prune mode.
-func (s PrunerSettings) keptRuns() int {
-	if s.KeepRuns > 0 {
-		return s.KeepRuns
-	}
-	switch s.Mode {
-	case PruneLow:
-		return 6
-	case PruneExtreme:
-		return 1
-	}
-	return 3
-}

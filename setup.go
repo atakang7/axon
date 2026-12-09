@@ -244,14 +244,17 @@ func (a *Agent) Undo() (string, bool) {
 		return "", false
 	}
 
-	if err := WriteFileAtomic(e.Path, []byte(e.Before)); err != nil {
+	note := fmt.Sprintf("[the edit to %s was reverted; the file is back to its previous contents]", e.Path)
+	if e.Created {
+		if err := os.Remove(e.Path); err != nil && !os.IsNotExist(err) {
+			return "", false
+		}
+		note = fmt.Sprintf("[the file %s was created by an edit that was reverted; it no longer exists]", e.Path)
+	} else if err := WriteFileAtomic(e.Path, []byte(e.Before)); err != nil {
 		return "", false
 	}
 
-	a.session.Append(Msg{
-		Role:    "system",
-		Content: fmt.Sprintf("[the edit to %s was reverted; the file is back to its previous contents]", e.Path),
-	})
+	a.session.Append(Msg{Role: "system", Content: note})
 
 	_ = a.session.Save()
 

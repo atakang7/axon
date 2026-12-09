@@ -135,8 +135,13 @@ func (p *Plain) Emit(_ context.Context, e axon.Event) {
 		if e.Prune == nil {
 			return
 		}
-		p.line(renderPruner(fmt.Sprintf("context %s → %s tokens",
-			compactCount(e.Prune.Before), compactCount(e.Prune.After)), p.width))
+		text := fmt.Sprintf("context %s → %s tokens",
+			compactCount(e.Prune.Before), compactCount(e.Prune.After))
+		if n := len(e.Prune.Rejected); n > 0 {
+			text += fmt.Sprintf(" · %d entr(ies) ignored: %s",
+				n, strings.Join(e.Prune.Rejected, "; "))
+		}
+		p.line(renderPruner(text, p.width))
 
 	case axon.KindInfo:
 		p.line(renderNotice(e.Text, p.width))

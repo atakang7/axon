@@ -150,10 +150,6 @@ func (r Settings) validate(configPath string) error {
 		}
 	}
 
-	if r.Retry.MaxAttempts < 1 {
-		return fmt.Errorf("%w: retry.max_attempts must be at least 1 (%s)", ErrInvalidConfig, configPath)
-	}
-
 	// model.context_limit is the one field where zero is a value rather than
 	// "unset", so a negative number is a typo with no sensible reading. Say so
 	// here instead of quietly substituting the default.

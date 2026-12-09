@@ -75,11 +75,8 @@ func newestJSONL(dir string) string {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".jsonl") {
 			continue
 		}
-		info, err := e.Info()
-		if err != nil {
-			continue
-		}
-		if info.ModTime().After(bestMod) {
+		// A file removed since ReadDir has no info; skip it.
+		if info, err := e.Info(); err == nil && info.ModTime().After(bestMod) {
 			best = filepath.Join(dir, e.Name())
 			bestMod = info.ModTime()
 		}

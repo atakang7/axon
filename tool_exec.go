@@ -218,20 +218,24 @@ func runForegroundProcess(ctx context.Context, p *execInput, resolvedDir string,
 	note := ""
 	if runErr != nil {
 		switch {
+		// abandoned first: it follows a timeout or a cancel, and its note is
+		// the one that explains the missing output
+		case abandoned:
+			code = -1
+			note = "stopped; killed, but an escaped child still holds the output pipe — output may be incomplete (remove | tail/| head pipes and check for unclosed servers or sockets)"
 		case runCtx.Err() == context.DeadlineExceeded:
 			code = -1
 			note = "timed out — remove any | tail or | head pipe so partial output is visible, use a shorter timeout (e.g. timeout: 20), and check for unclosed HTTP/SSE servers, timers, or sockets keeping the process alive"
-		case abandoned:
-			code = -1
-			note = "timed out; killed, but an escaped child still holds the output pipe — output may be incomplete (remove | tail/| head pipes and check for unclosed servers or sockets)"
 		case ctx.Err() != nil:
 			code = -1
 			note = "cancelled"
 		default:
-			if exitErr, ok := runErr.(*exec.ExitError); ok {
-				code = exitErr.ExitCode()
-			} else {
-				return "", runErr
+			// an exit status, or (rarely) a failure reading the output,
+			// which is reported in the result rather than lost
+			code, note = -1, runErr.Error()
+			var exitErr *exec.ExitError
+			if errors.As(runErr, &exitErr) {
+				code, note = exitErr.ExitCode(), ""
 			}
 		}
 	}
@@ -289,30 +293,6 @@ func numberedErrorLines(out string, hidden, offset int) []string {
 
 // maxRescuedLines bounds the error lines kept from hidden output.
 const maxRescuedLines = 25
-
-// errorLines returns the error lines among the first hidden lines of out,
-// numbered, or "" when there are none.
-func errorLines(out string, hidden int) string {
-	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
-	if hidden > len(lines) {
-		hidden = len(lines)
-	}
-	var kept []string
-	for i, line := range lines[:hidden] {
-		if !errorPattern.MatchString(line) {
-			continue
-		}
-		if len(kept) == maxRescuedLines {
-			kept = append(kept, "[more error lines hidden]")
-			break
-		}
-		kept = append(kept, fmt.Sprintf("%d: %s", i+1, truncateRunes(line, 400)))
-	}
-	if len(kept) == 0 {
-		return ""
-	}
-	return "[error lines from the hidden part]\n" + strings.Join(kept, "\n")
-}
 
 const bashOutputDescription = `Read new output from a background shell since the last read. Status is "running" or the exit summary. Returns only the delta. To wait for a command to finish, call it once with wait_seconds instead of polling: it returns as soon as the shell exits, or when the wait ends.
   - wait_seconds: optional, up to 300. Block until the shell exits or this many seconds pass.
@@ -506,11 +486,8 @@ func (b *tailBuf) rescue(chunk []byte, base int) {
 			}
 			pos := off + i
 			starts = append(starts, bytes.LastIndexByte(lower[:pos], '\n')+1)
-			next := bytes.IndexByte(lower[pos:], '\n')
-			if next < 0 {
-				break
-			}
-			off = pos + next + 1
+			// chunk ends with a newline, so there is always a next one
+			off = pos + bytes.IndexByte(lower[pos:], '\n') + 1
 		}
 	}
 	slices.Sort(starts)

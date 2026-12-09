@@ -54,9 +54,13 @@ type updateOptions struct {
 	SmokeRunner   func(ctx context.Context, candidatePath string, skipModel bool) error
 }
 
+// executable is os.Executable; a variable so tests update a temp binary,
+// never the one running them.
+var executable = os.Executable
+
 // cleanupOldBinary removes any leftover .old binary from a previous Windows swap.
 func cleanupOldBinary() {
-	exe, err := os.Executable()
+	exe, err := executable()
 	if err != nil || exe == "" {
 		return
 	}
@@ -78,7 +82,7 @@ func startAutoUpdate() {
 	if !st.LastCheck.IsZero() && time.Since(st.LastCheck) < autoUpdateInterval {
 		return
 	}
-	exe, err := os.Executable()
+	exe, err := executable()
 	if err != nil || exe == "" {
 		return
 	}
@@ -100,7 +104,7 @@ func updateCmd(args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	exe, err := os.Executable()
+	exe, err := executable()
 	if err != nil {
 		return fmt.Errorf("update: locate executable: %w", err)
 	}
@@ -227,9 +231,7 @@ func performUpdate(ctx context.Context, opts updateOptions) (string, error) {
 		saveUpdateState(opts.StatePath, st)
 		return "", fmt.Errorf("update: download %s: %w", assetName, err)
 	}
-	if runtime.GOOS != "windows" {
-		_ = os.Chmod(candidate, 0o755)
-	}
+	_ = os.Chmod(candidate, 0o755) // a no-op beyond the read-only bit on Windows
 
 	if checksumURL != "" {
 		want, err := fetchChecksum(ctx, opts.HTTPClient, checksumURL, assetName)
@@ -255,6 +257,9 @@ func performUpdate(ctx context.Context, opts updateOptions) (string, error) {
 
 	if err := atomicSwapBinary(opts.ExePath, candidate); err != nil {
 		_ = os.Remove(candidate)
+		// Record the check, so a binary that cannot be replaced is not
+		// downloaded again on every start.
+		saveUpdateState(opts.StatePath, st)
 		return "", fmt.Errorf("update: swap binary: %w", err)
 	}
 	st.FailedVersion = ""
@@ -305,12 +310,11 @@ func downloadFile(ctx context.Context, client *http.Client, url, dst string) (st
 	}
 	h := sha256.New()
 	_, err = io.Copy(io.MultiWriter(f, h), io.LimitReader(resp.Body, updateDownloadLimit))
-	cerr := f.Close()
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
 	if err != nil {
 		return "", err
-	}
-	if cerr != nil {
-		return "", cerr
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
 }

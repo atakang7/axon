@@ -22,15 +22,24 @@ import (
 // Config.OnEvent. Passing a different one produces a UI that renders nothing
 // and gives no error, so this is worth getting right at the call site.
 func Run(ctx context.Context, bridge *Bridge, opts Options) error {
-	program := tea.NewProgram(
-		New(opts),
+	return runWith(ctx, bridge, opts, extraProgramOptions...)
+}
 
+// extraProgramOptions is empty in production; tests set it to keep the
+// program off the real terminal.
+var extraProgramOptions []tea.ProgramOption
+
+// runWith is Run with extra program options, so tests can supply their own
+// input and output instead of the real terminal.
+func runWith(ctx context.Context, bridge *Bridge, opts Options, extra ...tea.ProgramOption) error {
+	options := []tea.ProgramOption{
 		// No alternate screen. The transcript is committed to the terminal's
 		// own scrollback, so the session stays scrollable, searchable and
 		// copyable after cortex exits — the single most important property
 		// this UI has, and the one an altscreen would destroy.
 		tea.WithContext(ctx),
-	)
+	}
+	program := tea.NewProgram(New(opts), append(options, extra...)...)
 
 	bridge.Attach(program)
 

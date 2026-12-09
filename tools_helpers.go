@@ -23,9 +23,6 @@ import (
 // New files default to 0644.
 func WriteFileAtomic(path string, data []byte) error {
 	dir := filepath.Dir(path)
-	if dir == "" {
-		dir = "."
-	}
 
 	mode := os.FileMode(0644)
 	if info, err := os.Stat(path); err == nil && !info.IsDir() {
@@ -40,26 +37,24 @@ func WriteFileAtomic(path string, data []byte) error {
 	tmpPath := tmp.Name()
 	cleanup := func() { _ = os.Remove(tmpPath) }
 
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		cleanup()
-		return err
+	// one error path: the first failure wins, the temp file always closes
+	_, err = tmp.Write(data)
+	if err == nil {
+		err = tmp.Chmod(mode)
 	}
-
-	if err := tmp.Chmod(mode); err != nil {
-		tmp.Close()
-		cleanup()
-		return err
+	if err == nil {
+		err = tmp.Sync()
 	}
-	if err := tmp.Close(); err != nil {
-		cleanup()
-		return err
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
 	}
-	if err := os.Rename(tmpPath, path); err != nil {
-		cleanup()
-		return err
+	if err == nil {
+		err = os.Rename(tmpPath, path)
 	}
-	return nil
+	if err != nil {
+		cleanup()
+	}
+	return err
 }
 
 // binaryFileRefusal sniffs the first 8KB of path for binary indicators. NUL

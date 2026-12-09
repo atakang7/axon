@@ -376,7 +376,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				default: // pickingModel
 					if i, ok := m.picker.SelectedItem().(modelItem); ok {
 						newModel, err := m.settings.NewFreeFirstClient(i.provider, i.model)
-						if err == nil {
+						if err != nil {
+							notice = "model not changed: " + err.Error()
+						} else {
 							m.agent.SetModel(newModel)
 							m.modelName = i.model
 							notice = "model changed to " + i.model
@@ -387,9 +389,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					}
 				}
 				m.stopPicking()
+				if notice == "" {
+					return m, nil
+				}
 				return m, tea.Println(renderNotice(notice, m.width))
 			}
 		case tea.WindowSizeMsg:
+			m = m.resize(msg.Width)
 			m.picker.SetWidth(msg.Width)
 			m.picker.SetHeight(msg.Height)
 		}

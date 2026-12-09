@@ -186,28 +186,6 @@ func (s *Session) messageText(id string) string {
 	return ""
 }
 
-// ---------------------------------------------------------------------------
-// The goal tool
-// ---------------------------------------------------------------------------
-
-const goalDescription = `Record and check the contract of the current request: when it counts as done and how that is proven.
-  - criteria: before changing anything, record checkable criteria. Each has an oracle (the exact command whose output decides it), expect (text that output must contain), and when you observed the current state first, baseline (block id) and baseline_quote (text from that block). constraints: the user's own words that must hold.
-  - check: for a criterion without an oracle, cite the evidence block and a quote from it.
-  - unverifiable: a criterion you cannot check from your side, with the reason.
-  - continue: this message refines an earlier goal (its user message id); its criteria apply.
-Status is computed from tool output: running an oracle IS the check, you do not report it. expect is matched ignoring whitespace and case; baseline is optional.
-When the project's tests prove the change, no criteria are needed: a bug fix whose failing test passes after the fix, or a change that adds tests and passes them. Record criteria for anything the tests do not show (a device, a page, a file the user will look at).`
-
-// goalCriterionInput is one criterion as the agent sends it.
-type goalCriterionInput struct {
-	Text          string `json:"text"`
-	Oracle        string `json:"oracle"`
-	Expect        string `json:"expect"`
-	Baseline      string `json:"baseline"`
-	BaselineQuote string `json:"baseline_quote"`
-	Source        string `json:"source"`
-}
-
 var lineGutter = regexp.MustCompile(`(?m)^\s*\d+\t`)
 
 // GoalView is the active goal as an editor shows it.

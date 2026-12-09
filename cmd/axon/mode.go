@@ -81,9 +81,14 @@ const agileResultNote = "\n\n[agile: think in at most 5 lines (GOAL / KNOW / NEX
 // agileThinking is the thinking-format section of the agile prompt, for
 // configs that bring their own role text.
 func agileThinking() string {
-	p := config.AgileSystemPrompt
-	start := strings.Index(p, "# Thinking format")
-	end := strings.Index(p, "# Moves")
+	return promptSection(config.AgileSystemPrompt, "# Thinking format", "# Moves")
+}
+
+// promptSection is p from the heading from up to the heading to, or "" when
+// either is missing.
+func promptSection(p, from, to string) string {
+	start := strings.Index(p, from)
+	end := strings.Index(p, to)
 	if start < 0 || end < start {
 		return ""
 	}

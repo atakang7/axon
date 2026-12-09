@@ -378,10 +378,11 @@ func trimPath(p string) string {
 
 func truncate(s string, n int) string {
 	s = strings.TrimSpace(s)
-	if len(s) <= n {
+	r := []rune(s)
+	if len(r) <= n {
 		return s
 	}
-	return s[:n-1] + "…"
+	return string(r[:n-1]) + "…"
 }
 
 func strArg(args map[string]any, keys ...string) (string, bool) {
@@ -474,8 +475,7 @@ func markHeavies(run *Run) {
 			costs = append(costs, tr.Cost)
 		}
 	}
-	if len(costs) < 3 {
-	} else {
+	if len(costs) >= 3 {
 		sort.Float64s(costs)
 		median := costs[len(costs)/2]
 		for i := range run.Turns {
@@ -515,11 +515,8 @@ func DefaultPath() string {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".jsonl") {
 			continue
 		}
-		info, err := e.Info()
-		if err != nil {
-			continue
-		}
-		if info.ModTime().After(bestMod) {
+		// A file removed since ReadDir has no info; it is skipped.
+		if info, err := e.Info(); err == nil && info.ModTime().After(bestMod) {
 			best, bestMod = filepath.Join(dir, e.Name()), info.ModTime()
 		}
 	}

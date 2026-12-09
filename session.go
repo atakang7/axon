@@ -16,6 +16,9 @@ import (
 // Edit is one recorded file mutation: path and pre-edit content for undo.
 type Edit struct {
 	Path, Before string
+	// Created marks a write that made the file: undoing it removes the file
+	// rather than leaving it empty.
+	Created bool `json:",omitempty"`
 }
 
 // deriveTitle makes a short human title from a user's first message. It is not
@@ -346,10 +349,20 @@ func (s *Session) SetCwd(p string) error {
 
 // RecordEdit stores the pre-edit contents of path so the write can be reverted.
 func (s *Session) RecordEdit(path, before string) {
+	s.recordEdit(Edit{Path: path, Before: before})
+}
+
+// RecordCreate notes that a write is about to create path, so undoing it
+// removes the file.
+func (s *Session) RecordCreate(path string) {
+	s.recordEdit(Edit{Path: path, Created: true})
+}
+
+func (s *Session) recordEdit(e Edit) {
 	s.editsMu.Lock()
 	defer s.editsMu.Unlock()
 
-	s.Edits = append(s.Edits, Edit{Path: path, Before: before})
+	s.Edits = append(s.Edits, e)
 
 	total := 0
 	for _, e := range s.Edits {

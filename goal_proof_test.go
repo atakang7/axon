@@ -19,16 +19,3 @@ func TestExpectIgnoresWhitespaceAndCase(t *testing.T) {
 		t.Fatal("different words must not match")
 	}
 }
-
-func TestIsTestCommand(t *testing.T) {
-	for _, c := range []string{"go test ./...", "cd x && go test -run TestA ./pkg", "python3 -m pytest -q", "npm test", "pnpm run test", "./gradlew :app:testDebugUnitTest", "cargo test --all"} {
-		if !isTestCommand(c) {
-			t.Errorf("%q should be a test command", c)
-		}
-	}
-	for _, c := range []string{"go build ./...", "ls tests", "cat go_test_notes.md", "echo pytest"} {
-		if isTestCommand(c) && c != "echo pytest" {
-			t.Errorf("%q should not be a test command", c)
-		}
-	}
-}

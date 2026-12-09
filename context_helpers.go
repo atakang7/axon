@@ -17,59 +17,6 @@ func contextTokens(n int) int {
 	return int(float64(n) / meter.bytesPerToken(""))
 }
 
-// protectedIDs returns the newest user and assistant message: losing either
-// leaves the agent unable to tell what it was just asked or what it just said.
-func protectedIDs(s *Session) map[string]bool {
-	protected := map[string]bool{}
-
-	var haveUser, haveAssistant bool
-	for i := len(s.Messages) - 1; i >= 0 && !(haveUser && haveAssistant); i-- {
-		m := s.Messages[i]
-		if m.ID == "" || m.Parked {
-			continue
-		}
-
-		switch {
-		case m.Role == "user" && !haveUser:
-			protected[m.ID] = true
-			haveUser = true
-		case m.Role == "assistant" && !haveAssistant:
-			protected[m.ID] = true
-			haveAssistant = true
-		}
-	}
-
-	return protected
-}
-
-// gist is a block's one-line stand-in: the tool's call when there is one, else
-// the first line of its text.
-func gist(s *Session, id string) string {
-	uses := toolUses(s)
-	for _, m := range s.Messages {
-		if m.ID != id {
-			continue
-		}
-		if m.Role == "tool" {
-			if u, ok := uses[m.ToolCallID]; ok {
-				if g := callGist(u, m); g != "" {
-					return g
-				}
-			}
-		}
-		label := m.Role
-		if m.ToolName != "" {
-			label = m.ToolName
-		}
-		first := truncateRunes(firstLine(m.Content), 80)
-		if first == "" {
-			return "(" + label + ")"
-		}
-		return label + ": " + first
-	}
-	return "(unknown block)"
-}
-
 // callGist names what a tool call did, from its own arguments: "read
 // auth/token.go 1-200", "exec go test ./... → exit 1".
 func callGist(u toolUse, m Msg) string {
@@ -117,21 +64,6 @@ func exitCode(content string) string {
 	return ""
 }
 
-// firstLine is a block's first non-empty line after its "[#mN]" stamp, capped.
-func firstLine(content string) string {
-	for _, line := range strings.Split(content, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || (strings.HasPrefix(line, "[#") && strings.HasSuffix(line, "]")) {
-			continue
-		}
-		if r := []rune(line); len(r) > 160 {
-			line = string(r[:160])
-		}
-		return line
-	}
-	return ""
-}
-
 // groundQuote finds quote in content and returns the exact source text. Models
 // routinely normalize whitespace (tabs to spaces, CRLF, collapsed runs) when
 // copying, so a run of whitespace in the quote matches any run in the source.
@@ -162,11 +94,8 @@ func quoteIndex(content, quote string) []int {
 	for i, w := range words {
 		words[i] = regexp.QuoteMeta(w)
 	}
-	re, err := regexp.Compile(strings.Join(words, `\s+`))
-	if err != nil {
-		return nil
-	}
-	return re.FindStringIndex(content)
+	// every word is quoted, so the pattern always compiles
+	return regexp.MustCompile(strings.Join(words, `\s+`)).FindStringIndex(content)
 }
 
 // unresolvedToolFailures are failed results whose exact call has not
@@ -222,21 +151,5 @@ func saveSessionAtomic(s *Session) error {
 	if err = os.MkdirAll(filepath.Dir(s.path), 0755); err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(filepath.Dir(s.path), ".axon-session-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	if _, err = f.Write(data); err != nil {
-		f.Close()
-		return err
-	}
-	if err = f.Sync(); err != nil {
-		f.Close()
-		return err
-	}
-	if err = f.Close(); err != nil {
-		return err
-	}
-	return os.Rename(f.Name(), s.path)
+	return WriteFileAtomic(s.path, data)
 }

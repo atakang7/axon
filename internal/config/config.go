@@ -424,36 +424,11 @@ func looksLikePath(v string) bool {
 // exist, it is created with just the provider and model, so a session that
 // started from environment overrides can still pin a model.
 func SaveModel(provider, model string) error {
-	path := userConfigPath()
-	if path == "" {
-		return errors.New("config: cannot locate user config dir")
-	}
-
-	var root yaml.Node
-	if data, err := os.ReadFile(path); err == nil {
-		if err := yaml.Unmarshal(data, &root); err != nil {
-			return fmt.Errorf("config: parse %s: %w", path, err)
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-
-	m := rootMapping(&root)
-	setMapField(m, "provider", provider)
-	setMapField(m, "model", model)
-
-	out, err := yaml.Marshal(&root)
-	if err != nil {
-		return fmt.Errorf("config: marshal %s: %w", path, err)
-	}
-
-	if dir := filepath.Dir(path); dir != "" {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return fmt.Errorf("config: mkdir %s: %w", dir, err)
-		}
-	}
-
-	return os.WriteFile(path, out, 0o644)
+	return editUserConfig(func(root *yaml.Node) {
+		m := rootMapping(root)
+		setMapField(m, "provider", provider)
+		setMapField(m, "model", model)
+	})
 }
 
 // SavePruner persists the checkpoint model back to the user config file so
@@ -474,6 +449,29 @@ func SaveExplorer(provider, model string) error {
 }
 
 func saveRoleModel(key, provider, model string) error {
+	return editUserConfig(func(root *yaml.Node) {
+		node := findOrCreateMap(rootMapping(root), key)
+		if key == "pruner" {
+			// The retired free review pool goes with any new choice.
+			deleteMapField(node, "models")
+		}
+		if model == "" {
+			deleteMapField(node, "provider")
+			deleteMapField(node, "model")
+		} else {
+			setMapField(node, "provider", provider)
+			setMapField(node, "model", model)
+		}
+	})
+}
+
+// marshalYAML is yaml.Marshal; a variable so a test can make it fail.
+var marshalYAML = yaml.Marshal
+
+// editUserConfig reads the user config as a yaml.Node (empty when the file
+// does not exist yet), applies edit, and writes it back. Working on the node
+// tree rather than a struct keeps the user's comments and field order.
+func editUserConfig(edit func(root *yaml.Node)) error {
 	path := userConfigPath()
 	if path == "" {
 		return errors.New("config: cannot locate user config dir")
@@ -488,29 +486,15 @@ func saveRoleModel(key, provider, model string) error {
 		return err
 	}
 
-	m := rootMapping(&root)
-	node := findOrCreateMap(m, key)
-	if key == "pruner" {
-		// The retired free review pool goes with any new choice.
-		deleteMapField(node, "models")
-	}
-	if model == "" {
-		deleteMapField(node, "provider")
-		deleteMapField(node, "model")
-	} else {
-		setMapField(node, "provider", provider)
-		setMapField(node, "model", model)
-	}
+	edit(&root)
 
-	out, err := yaml.Marshal(&root)
+	out, err := marshalYAML(&root)
 	if err != nil {
 		return fmt.Errorf("config: marshal %s: %w", path, err)
 	}
 
-	if dir := filepath.Dir(path); dir != "" {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return fmt.Errorf("config: mkdir %s: %w", dir, err)
-		}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return fmt.Errorf("config: mkdir %s: %w", filepath.Dir(path), err)
 	}
 
 	return os.WriteFile(path, out, 0o644)
@@ -555,34 +539,9 @@ func SaveContextLimit(tokens int) error {
 		return fmt.Errorf("config: context_limit %d is negative — use 0 for no limit, or a token count", tokens)
 	}
 
-	path := userConfigPath()
-	if path == "" {
-		return errors.New("config: cannot locate user config dir")
-	}
-
-	var root yaml.Node
-	if data, err := os.ReadFile(path); err == nil {
-		if err := yaml.Unmarshal(data, &root); err != nil {
-			return fmt.Errorf("config: parse %s: %w", path, err)
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-
-	setMapIntField(rootMapping(&root), "context_limit", tokens)
-
-	out, err := yaml.Marshal(&root)
-	if err != nil {
-		return fmt.Errorf("config: marshal %s: %w", path, err)
-	}
-
-	if dir := filepath.Dir(path); dir != "" {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return fmt.Errorf("config: mkdir %s: %w", dir, err)
-		}
-	}
-
-	return os.WriteFile(path, out, 0o644)
+	return editUserConfig(func(root *yaml.Node) {
+		setMapIntField(rootMapping(root), "context_limit", tokens)
+	})
 }
 
 // findOrCreateMap returns the mapping node under key in a mapping parent,

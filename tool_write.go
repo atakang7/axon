@@ -257,7 +257,7 @@ func writeSaveMode(ws Workspace, abs, content string) (string, error) {
 			content = joinEOL(lf, true)
 		}
 	}
-	ws.RecordEdit(abs, priorContent)
+	recordWrite(ws, abs, priorContent, existed)
 	if err := WriteFileAtomic(abs, []byte(content)); err != nil {
 		return "", err
 	}
