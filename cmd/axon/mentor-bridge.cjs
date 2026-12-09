@@ -18,14 +18,14 @@ const os = require("node:os");
 const path = require("node:path");
 const http = require("node:http");
 const crypto = require("node:crypto");
-// All axon sessions share one Chrome tab group ("Cortex · Axon"); each owns its
+// All axon sessions share one Chrome tab group ("Axon"); each owns its
 // tabs by key and labels their titles with its id. axon passes a per-agent id,
 // so two agents in one folder never share tabs.
 const SESSION_TAG = String(process.env.CORTEX_AGENT_ID || "").replace(/[^\w-]/g, "").slice(0, 8) ||
   crypto.createHash("sha1").update(String(process.env.CORTEX_SESSION_KEY || process.cwd())).digest("hex").slice(0, 4);
 const tabLabel = (role) => `${SESSION_TAG}·${role}`;
-const COUNCIL_KEY = `cortex-council:${SESSION_TAG}`;
-const COUNCIL_TITLE = `Cortex · Council ${SESSION_TAG}`;
+const COUNCIL_KEY = `axon-council:${SESSION_TAG}`;
+const COUNCIL_TITLE = `Axon · Council ${SESSION_TAG}`;
 const cp = require("node:child_process");
 const readline = require("node:readline");
 
@@ -244,7 +244,7 @@ function runHubDaemon() {
           const result = await new Promise((resolve, reject) => {
             const timer = setTimeout(() => {
               pending.delete(id);
-              reject(new Error(`Extension command '${parsed.command}' timed out after ${timeoutMs}ms`));
+              reject(new Error(`Extension command '${parsed.command}'${parsed.params?.op ? ` op=${parsed.params.op}` : ""}${parsed.params?.tabId != null ? ` tab=${parsed.params.tabId}` : ""} timed out after ${timeoutMs}ms: Chrome or the page is busy (many agent tabs loading, a hung page, or a throttled background tab). Retrying once is reasonable; repeated timeouts mean the tab is stuck.`));
             }, timeoutMs);
             pending.set(id, { resolve, reject, timer });
             extSocket.write(encodeWsFrame(JSON.stringify({
@@ -503,112 +503,147 @@ const councilTabIds = new Set();
 try { if (fs.existsSync(THREADS_PATH)) fs.unlinkSync(THREADS_PATH); } catch { /* ignore */ }
 
 const PREWARM = process.env.CORTEX_PREWARM !== "0";
-const BROTHER_KEY = `cortex-brother:${SESSION_TAG}`;
+const BROTHER_KEY = `axon-brother:${SESSION_TAG}`;
+const BROTHER_TITLE = `Axon · Brother ${SESSION_TAG}`;
 
-// A council tab is done after its answer. With prewarm on it goes back to the
-// new-chat page (no wait) so the next ask finds it warm; otherwise it closes.
+// Ownership (RAII): every tab belongs to this axon session and dies with it.
+//   brother: sticky, 1 session = 1 chat = 1 tab
+//   council: one-shot, used once then closed, a fresh spare warms behind it
+// Warm = tab open, tier checked, contract prompt sent and ACKed; an ask on a
+// warm tab goes straight to inject.
+const warmPromises = {}; // "brother:chatgpt" -> Promise<tabId|null>
+const warmState = {};    // same key -> { tabId, tier, used }
+const closedTabs = new Set();
+const metrics = [];      // { role, site, warm, sentMs } per ask: call start -> prompt injected
+
+const roleOf = (opts) => (opts.brother ? "brother" : "council");
+const wordCap = (role) => Number(role === "brother" ? process.env.CORTEX_BROTHER_MAX_WORDS : process.env.CORTEX_COUNCIL_MAX_WORDS) || (role === "brother" ? 250 : 150);
+function contractPrompt(role, resume) {
+  if (role === "brother" && resume) return "Still with me? Same rules as before. Reply with exactly: ACK";
+  const who = role === "brother"
+    ? "You are my brother in this chat: you know my taste and how high I set the bar."
+    : "You are one judge on my council in this chat.";
+  return who + " Rules for every message I send here: answer right away, no long deliberation. Your strongest take goes in the first line, then only what backs it; skip caveats, recaps and alternatives you would not pick. Keep the prose under " + wordCap(role) + " words. Reply now with exactly: ACK";
+}
+
+// A council tab is done after its answer: close it and warm the next spare.
 async function closeJudgeTab(tabId, siteKey, sessionKey, opts = {}) {
   if (tabId == null || opts.brother || brotherTabIds.has(tabId)) return;
   if (sessionKey && siteKey && sessionActiveTabs[sessionKey]?.[siteKey] === tabId) {
     delete sessionActiveTabs[sessionKey][siteKey];
   }
   const extCall = opts.callExtension || callExtension;
-  const newUrl = loadBoxes().sites[siteKey]?.newUrl;
-  if (PREWARM && newUrl && !opts.callExtension) {
-    const ok = await extCall("cdp", { tabId, method: "Page.navigate", params: { url: newUrl } }, 5000).then(() => true, () => false);
-    if (ok) return;
-  }
+  const k = `council:${siteKey}`;
+  if (warmState[k]?.tabId === tabId) { delete warmState[k]; delete warmPromises[k]; }
   councilTabIds.delete(tabId);
   await extCall("close_page", { groupKey: opts.groupKey || COUNCIL_KEY, pageId: tabId }, 5000).catch(() => {});
+  if (PREWARM && !opts.callExtension && warmStarted) warmJudge(siteKey, "council");
 }
 
-// Prewarm: each agent opens its brother and council tabs when it starts, so
-// the first ask finds the composer mounted instead of paying a cold tab.
-const warmPromises = {}; // "brother:chatgpt" -> Promise<tabId|null>
+function brotherSavedUrl(siteKey) {
+  let url = sessionLastUrls[brotherThreadKey()]?.[siteKey] || "";
+  if (!url) { try { url = JSON.parse(fs.readFileSync(BROTHER_PATH, "utf8"))[brotherThreadKey()] || ""; } catch { /* none yet */ } }
+  return url;
+}
+
 function warmJudge(siteKey, role) {
   const k = `${role}:${siteKey}`;
   if (warmPromises[k]) return warmPromises[k];
-  const siteCfg = loadBoxes().sites[siteKey];
-  if (!siteCfg) return Promise.resolve(null);
+  if (!loadBoxes().sites[siteKey]) return Promise.resolve(null);
   const brother = role === "brother";
-  let url = "";
-  if (brother) {
-    url = sessionLastUrls[brotherThreadKey()]?.[siteKey] || "";
-    if (!url) { try { url = JSON.parse(fs.readFileSync(BROTHER_PATH, "utf8"))[brotherThreadKey()] || ""; } catch { /* none yet */ } }
-  }
   warmPromises[k] = (async () => {
     const t0 = Date.now();
-    const info = await callExtension("mentor_ensure_tab", {
-      mentorGroupKey: brother ? BROTHER_KEY : COUNCIL_KEY,
-      groupTitle: brother ? `Cortex · Brother ${SESSION_TAG}` : COUNCIL_TITLE,
-      groupColor: brother ? "blue" : "purple",
-      tabLabel: tabLabel(role),
-      hostMatch: siteCfg.host,
-      targetUrl: url || siteCfg.newUrl,
-      reuseThreadUrl: url,
-      newThread: !url,
-      focusTab: false,
-    }, 25000);
-    if (brother) brotherTabIds.add(info.tabId); else councilTabIds.add(info.tabId);
-    const deadline = Date.now() + 15000;
-    while (Date.now() < deadline) {
-      const st = await mentorAction(info.tabId, "status", siteCfg, "", false, 15000).catch(() => null);
-      if (st?.hasComposer || st?.loginGate) break;
-      await sleep(300);
+    const url = brother ? brotherSavedUrl(siteKey) : "";
+    const sessionKey = brother ? brotherThreadKey() : (process.env.CORTEX_SESSION_KEY || process.cwd()) + "#warm";
+    if (brother && url) {
+      sessionLastUrls[sessionKey] = sessionLastUrls[sessionKey] || {};
+      sessionLastUrls[sessionKey][siteKey] = url;
     }
-    trace(`prewarm ${k} tab=${info.tabId} ${Date.now() - t0}ms`);
-    return info.tabId;
-  })().catch((e) => { trace(`prewarm ${k} failed: ${e.message}`); return null; });
+    const r = await sendPromptViaExtension(siteKey, contractPrompt(role, Boolean(url)), sessionKey, {
+      warming: true,
+      brother,
+      groupKey: brother ? BROTHER_KEY : COUNCIL_KEY,
+      groupTitle: brother ? BROTHER_TITLE : COUNCIL_TITLE,
+      groupColor: brother ? "blue" : "purple",
+      continueThread: brother && Boolean(url),
+      timeoutMs: 60000,
+      brotherStallMs: 60000,
+    });
+    if (!r?.ok || r.tabId == null) {
+      // never leave a chat without its ACK behind: close it before the retry opens a new one
+      if (r?.tabId != null) {
+        brotherTabIds.delete(r.tabId); councilTabIds.delete(r.tabId);
+        await callExtension("close_page", { groupKey: brother ? BROTHER_KEY : COUNCIL_KEY, pageId: r.tabId }, 5000).catch(() => {});
+      }
+      throw new Error(r?.error || "no ack");
+    }
+    if (brother) {
+      brotherTabIds.add(r.tabId);
+      const now = sessionLastUrls[sessionKey]?.[siteKey];
+      if (now && now !== url) { try { const saved = (() => { try { return JSON.parse(fs.readFileSync(BROTHER_PATH, "utf8")); } catch { return {}; } })(); saved[sessionKey] = now; fs.writeFileSync(BROTHER_PATH, JSON.stringify(saved, null, 2) + "\n"); } catch { /* best effort */ } }
+    } else councilTabIds.add(r.tabId);
+    warmState[k] = { tabId: r.tabId, tier: r.tier || "", used: false };
+    trace(`prewarm ${k} tab=${r.tabId} ack=${JSON.stringify(String(r.reply || "").slice(0, 20))} ${Date.now() - t0}ms`);
+    kickWatch();
+    return r.tabId;
+  })().catch((e) => {
+    trace(`prewarm ${k} failed: ${e.message}`);
+    // retry in 5 s (tab strip busy, hub hiccup)
+    setTimeout(() => { if (warmPromises[k] && !warmState[k]) { delete warmPromises[k]; if (warmStarted) warmJudge(siteKey, role); } }, 5000).unref?.();
+    return null;
+  });
   return warmPromises[k];
 }
 
+let warmStarted = false;
 async function prewarmAll() {
   const st = await ensureHubRunning().catch(() => null);
   if (!st || !st.extensionConnected) return;
-  const sites = String(process.env.CORTEX_COUNCIL_SITES || "chatgpt,claude,gemini").split(",").map((s) => s.trim()).filter(Boolean);
+  warmStarted = true;
+  startLease();
+  const sites = String(process.env.CORTEX_COUNCIL_SITES ?? "chatgpt,claude,gemini").split(",").map((s) => s.trim()).filter(Boolean);
   await Promise.all([warmJudge(process.env.MENTOR_BROTHER || "chatgpt", "brother"), ...sites.map((s) => warmJudge(s, "council"))]);
-  watchWarmTabs();
 }
 
-// A warm tab the user closes is reopened right away, not on the next ask:
-// brother at its own chat URL, council at a new chat. Asks in between wait
-// on the reopen (warmPromises), so they never open a second tab.
-let watchTimer = null;
-const warmFailedAt = {};
-function watchWarmTabs() {
-  if (watchTimer) return;
-  const every = Number(process.env.CORTEX_WARM_WATCH_MS) || 1500;
-  let busy = false;
-  watchTimer = setInterval(async () => {
-    if (busy) return;
-    busy = true;
-    try {
-      const entries = [];
-      for (const [k, p] of Object.entries(warmPromises)) {
-        const id = await Promise.race([p, sleep(0).then(() => undefined)]);
-        if (id != null) entries.push([k, id]);
-        else if (id === null && Date.now() - (warmFailedAt[k] ||= Date.now()) > 5000) {
-          // warming failed (tab strip busy, hub hiccup): try again, every 5 s at most
-          delete warmFailedAt[k]; delete warmPromises[k];
-          const [role, site] = k.split(":");
-          warmJudge(site, role);
-        }
-      }
-      if (!entries.length) return;
-      const r = await callExtension("tabs_alive", { tabIds: entries.map(([, id]) => id) }, 5000).catch(() => null);
-      if (!r) return;
-      const alive = new Set(r.alive);
-      for (const [k, id] of entries) {
-        if (alive.has(id)) continue;
-        const [role, site] = k.split(":");
+// Lease: this axon session renews ownership every 10 s; when it dies the
+// extension closes all of its tabs within 30 s.
+let leaseTimer = null;
+function startLease() {
+  if (leaseTimer || !process.env.CORTEX_AGENT_ID) return;
+  const renew = () => callExtension("lease", { owner: SESSION_TAG }, 5000).catch(() => {});
+  renew();
+  leaseTimer = setInterval(renew, 10000);
+  leaseTimer.unref?.();
+}
+async function releaseAll() {
+  if (process.env.CORTEX_AGENT_ID) return callExtension("lease", { owner: SESSION_TAG, release: true }, 3000).catch(() => {});
+  const toClose = [...new Set([...councilTabIds, ...brotherTabIds])];
+  return Promise.all(toClose.map((pageId) => callExtension("close_page", { groupKey: COUNCIL_KEY, pageId }, 2500).catch(() => {})));
+}
+
+// Close events: the extension pushes a closed warm tab through a long poll;
+// it is reopened at once (brother at its own chat, council as a new spare).
+let watchGen = 0;
+function kickWatch() {
+  const gen = ++watchGen;
+  (async () => {
+    while (gen === watchGen) {
+      const ids = Object.values(warmState).map((w) => w.tabId).filter((id) => id != null);
+      if (!ids.length) return;
+      const r = await callExtension("wait_tabs_closed", { tabIds: ids, timeoutMs: 20000 }, 26000).catch(() => null);
+      if (!r) { await sleep(1000); continue; }
+      for (const id of r.closed || []) {
+        closedTabs.add(id);
+        const k = Object.keys(warmState).find((key) => warmState[key].tabId === id);
+        if (!k) continue;
+        delete warmState[k]; delete warmPromises[k];
         brotherTabIds.delete(id); councilTabIds.delete(id);
-        delete warmPromises[k];
+        const [role, site] = k.split(":");
         trace(`warm tab closed ${k} tab=${id}: reopening`);
         warmJudge(site, role);
       }
-    } finally { busy = false; }
-  }, every);
-  watchTimer.unref?.();
+    }
+  })();
 }
 
 function classifyTier(badgeText, siteCfg) {
@@ -662,8 +697,17 @@ async function prepareAndInjectJudge(siteKey, promptText, sessionKey, opts = {})
   if (!siteCfg) throw new Error(`Unknown mentor site: ${siteKey}`);
 
   const extCall = opts.callExtension || callExtension;
-  // A call made while the agent is still warming up reuses that tab.
-  if (!opts.callExtension) await warmPromises[`${opts.brother ? "brother" : "council"}:${siteKey}`];
+  // A call made while the agent is still warming up waits for that tab; a warm
+  // tab skips open, mount and tier checks and goes straight to inject.
+  const wk = `${roleOf(opts)}:${siteKey}`;
+  let warm = null;
+  if (!opts.callExtension && !opts.warming) {
+    if (!warmPromises[wk] && warmStarted) warmJudge(siteKey, roleOf(opts));
+    await warmPromises[wk];
+    const ws = warmState[wk];
+    if (ws && !ws.used && !closedTabs.has(ws.tabId) && (opts.brother || !opts.continueThread)) { warm = ws; if (!opts.brother) ws.used = true; }
+  }
+  if (warm) return injectInto(warm.tabId, siteKey, promptText, sessionKey, { ...opts, __warm: true }, boxes, extCall, { hasComposer: true, badge: warm.tier }, { badge: warm.tier, frontier: true, switched: false }, []);
   const continueThread = Boolean(opts.continueThread);
   const savedUrl = continueThread ? (sessionLastUrls[sessionKey]?.[siteKey] || "") : "";
   const tabInfo = await extCall("mentor_ensure_tab", {
@@ -683,6 +727,7 @@ async function prepareAndInjectJudge(siteKey, promptText, sessionKey, opts = {})
 
   trace("ensure_tab done");
   const tabId = tabInfo.tabId;
+  if (!opts.warming && warmState[wk]?.tabId === tabId && !opts.brother) { delete warmState[wk]; delete warmPromises[wk]; }
   sessionActiveTabs[sessionKey] = sessionActiveTabs[sessionKey] || {};
   sessionActiveTabs[sessionKey][siteKey] = tabId;
   if (tabId != null) {
@@ -692,7 +737,7 @@ async function prepareAndInjectJudge(siteKey, promptText, sessionKey, opts = {})
 
   // Wait up to 8s for SPA hydration (Claude ProseMirror / Gemini Quill / ChatGPT composer mount)
   let st = null;
-  const mountDeadline = Date.now() + 8000;
+  const mountDeadline = Date.now() + (opts.warming ? 25000 : 8000);
   while (Date.now() < mountDeadline) {
     st = await mentorAction(tabId, "status", siteCfg, "", false, 45000, extCall);
     if (st?.hasComposer || st?.loginGate) break;
@@ -712,8 +757,8 @@ async function prepareAndInjectJudge(siteKey, promptText, sessionKey, opts = {})
       site: siteKey,
       siteName: siteCfg.name,
       tabId,
-      url: st?.url || tabInfo.url,
-      error: `${siteCfg.name} composer not ready or sign-in needed (pageId=${tabId}, url=${st?.url || tabInfo.url}).`,
+      url: st?.url || "",
+      error: `${siteCfg.name} composer not ready or sign-in needed (pageId=${tabId}, url=${st?.url || tabInfo.url}): the input box never appeared. Usually a sign-in page, a captcha or an error page; the user has to open the tab and fix it.`,
     };
   }
 
@@ -721,6 +766,13 @@ async function prepareAndInjectJudge(siteKey, promptText, sessionKey, opts = {})
     ? { badge: st.badge || siteCfg.name, frontier: true, switched: false }
     : await verifyAndLockFrontierTier(tabId, boxes.sites[siteKey], st.badge || "", extCall);
   trace("tier locked");
+  return injectInto(tabId, siteKey, promptText, sessionKey, opts, boxes, extCall, st, tier, backfired);
+}
+
+async function injectInto(tabId, siteKey, promptText, sessionKey, opts, boxes, extCall, st, tier, backfired) {
+  const siteCfg = boxes.sites[siteKey];
+  sessionActiveTabs[sessionKey] = sessionActiveTabs[sessionKey] || {};
+  sessionActiveTabs[sessionKey][siteKey] = tabId;
   const imageNotes = opts.images?.length ? await attachImagesToJudge(tabId, opts.images, opts, extCall, boxes.sites[siteKey]) : [];
   if (imageNotes.length) { try { fs.appendFileSync(path.join(os.tmpdir(), "cortex-council.log"), `${new Date().toISOString()} ${siteKey} image attach: ${imageNotes.join("; ")}
 `); } catch {} }
@@ -730,7 +782,7 @@ async function prepareAndInjectJudge(siteKey, promptText, sessionKey, opts = {})
 
   trace("before-poll done");
   let injected = await mentorAction(tabId, "inject", boxes.sites[siteKey], promptText, Boolean(opts.focusTab), 45000, extCall);
-  trace("inject " + siteKey + " " + JSON.stringify(injected).slice(0, 300) + " url=" + (st?.url || tabInfo.url));
+  trace("inject " + siteKey + " " + JSON.stringify(injected).slice(0, 300));
   if (!injected?.ok) {
     const extraRepaired = await backfireRepair(tabId, siteKey, boxes, extCall);
     for (const r of extraRepaired) {
@@ -757,6 +809,7 @@ async function prepareAndInjectJudge(siteKey, promptText, sessionKey, opts = {})
     };
   }
 
+  if (opts.callStartMs && !opts.warming) metrics.push({ role: roleOf(opts), site: siteKey, warm: Boolean(opts.__warm), sentMs: Date.now() - opts.callStartMs });
   // Persist winning input method (insertText vs paste/paste-chip) so future calls hit it on attempt #1!
   const winningMethod = injected.inputMethod === "paste" || injected.inputMethod === "paste-chip"
     ? "paste"
@@ -966,7 +1019,7 @@ async function sendPromptViaExtension(siteKey, promptText, sessionKey, opts = {}
   const totalBudgetMs = opts.brother ? brotherStallMs : Math.min(opts.timeoutMs || 120000, 125000);
   const hardDeadline = callStartMs + totalBudgetMs;
 
-  const prep = await prepareAndInjectJudge(siteKey, promptText, sessionKey, opts);
+  const prep = await prepareAndInjectJudge(siteKey, promptText, sessionKey, { ...opts, callStartMs });
   if (!prep.ok) return prep;
 
   const extCall = opts.callExtension || callExtension;
@@ -987,6 +1040,11 @@ async function sendPromptViaExtension(siteKey, promptText, sessionKey, opts = {}
   if (initialDelayMs > 0 && Date.now() + initialDelayMs < deadline) await sleep(initialDelayMs);
 
   while (Date.now() < deadline) {
+    if (closedTabs.has(tabId) && !opts.warming) {
+      if (opts._resent) return { ok: false, status: "failed", site: siteKey, siteName: siteCfg.name, tabId, reply: "", error: `${siteCfg.name} tab was closed twice mid-answer (by the user or Chrome); the prompt was resent once and is not retried again.` };
+      trace(`tab ${tabId} closed mid-answer: resend on the reopened tab`);
+      return sendPromptViaExtension(siteKey, promptText, sessionKey, { ...opts, _resent: true });
+    }
     const snap = await mentorAction(tabId, "poll", siteCfg, promptAnchor, false, 12000, extCall).catch(() => null);
     if (!snap) {
       if (!sawActivity && Date.now() >= firstActivityDeadline) {
@@ -1000,7 +1058,7 @@ async function sendPromptViaExtension(siteKey, promptText, sessionKey, opts = {}
           frontierVerified: prep.frontierVerified,
           repairedSelectors,
           reply: "",
-          error: `${siteCfg.name} did not start responding within ${Math.round(firstActivityMs / 1000)}s (pageId=${tabId}).`,
+          error: `${siteCfg.name} did not start responding within ${Math.round(firstActivityMs / 1000)}s (pageId=${tabId}): the prompt was injected but no answer began. Likely a rate limit, a dialog over the chat, or the send did not fire.`,
         };
       }
       await sleep(pollIntervalMs);
@@ -1046,7 +1104,7 @@ async function sendPromptViaExtension(siteKey, promptText, sessionKey, opts = {}
         frontierVerified: prep.frontierVerified,
         repairedSelectors,
         reply: "",
-        error: `${siteCfg.name} did not start responding within ${Math.round(firstActivityMs / 1000)}s (pageId=${tabId}).`,
+        error: `${siteCfg.name} did not start responding within ${Math.round(firstActivityMs / 1000)}s (pageId=${tabId}): the prompt was injected but no answer began. Likely a rate limit, a dialog over the chat, or the send did not fire.`,
       };
     }
 
@@ -1058,7 +1116,7 @@ async function sendPromptViaExtension(siteKey, promptText, sessionKey, opts = {}
         // answer. A short single line with no closing punctuation waits longer.
         const one = snap.last.trim();
         const ellipsis = /(\.\.\.|…)$/.test(one);
-        const statusLike = one.length < 160 && !one.includes("\n") && !/[.!?:)\]`"']$/.test(one);
+        const statusLike = !(opts.warming && /^ACK\b/i.test(one)) && one.length < 160 && !one.includes("\n") && !/[.!?:)\]`"']$/.test(one);
         const tickScale = pollIntervalMs < 750 ? 2 : 1;
         if (stableTicks >= (ellipsis ? 20 * tickScale : statusLike ? 18 * tickScale : tickScale)) {
           if (snap.url && !snap.url.endsWith("/new")) {
@@ -1101,7 +1159,7 @@ async function sendPromptViaExtension(siteKey, promptText, sessionKey, opts = {}
     frontierVerified: prep.frontierVerified,
     repairedSelectors,
     reply: lastText || "",
-    error: lastText ? "" : `Timed out waiting for ${siteCfg.name} reply (pageId=${tabId}).`,
+    error: lastText ? "" : `Timed out waiting for ${siteCfg.name} reply (pageId=${tabId}): the answer started but did not finish before the deadline; the model may still be thinking in the tab.`,
   };
 }
 
@@ -1579,7 +1637,7 @@ async function handleMentorTool(name, args = {}, opts = {}) {
     try { saved = JSON.parse(fs.readFileSync(BROTHER_PATH, "utf8")); } catch { /* none yet */ }
     sessionLastUrls[key] = sessionLastUrls[key] || {};
     if (!sessionLastUrls[key][site] && saved[key]) sessionLastUrls[key][site] = saved[key];
-    const bopts = { ...opts, brother: true, groupKey: BROTHER_KEY, groupTitle: `Cortex · Brother ${SESSION_TAG}`, groupColor: "blue" };
+    const bopts = { ...opts, brother: true, groupKey: BROTHER_KEY, groupTitle: BROTHER_TITLE, groupColor: "blue" };
     let out = await handleMentorTool("council", { ...args, prompt, judges: [site], continue_thread: true, full: true }, bopts);
     // brother thinks long on first versions: collect a cut-off reply from the
     // same chat instead of letting the agent re-send into it (judge t6).
@@ -1732,7 +1790,7 @@ async function handleBrowserTool(name, args = {}) {
   const groupName = process.env.CORTEX_GROUP_NAME || path.basename(sessionKey) || "";
   const groupTitle = groupName ? `Cortex · ${groupName.slice(0, 18)}` : "Cortex";
   const groupParams = {
-    groupKey: `cortex-surf:${SESSION_TAG}`,
+    groupKey: `axon-surf:${SESSION_TAG}`,
     groupTitle,
     groupColor: "orange",
     tabLabel: tabLabel("surf"),
@@ -1959,19 +2017,24 @@ function startStdioServer(mode) {
     if (!globalThis.__cxUsedBrowser) return;
     const sk = process.env.CORTEX_SESSION_KEY || process.cwd();
     setTimeout(() => process.exit(0), 3500).unref();
-    callExtension("release_tabs", { groupKey: `cortex-surf:${SESSION_TAG}` }, 3000).catch(() => {}).finally(() => process.exit(0));
+    callExtension("release_tabs", { groupKey: `axon-surf:${SESSION_TAG}`, all: true }, 3000).catch(() => {}).finally(() => process.exit(0));
   });
   // Each agent warms its own brother and council tabs at start.
   if (mode === "mentor" && PREWARM) setTimeout(() => { prewarmAll().catch(() => {}); }, 0);
   // Mentor session over: close this agent's tabs, brother's too (its thread
   // URL is saved, and the next agent opens its own warm tab).
-  if (mode === "mentor") rl.on("close", () => {
-    const toClose = [...new Set([...councilTabIds, ...brotherTabIds])];
-    if (!toClose.length) return;
-    setTimeout(() => process.exit(0), 3500).unref();
-    Promise.all(toClose.map((pageId) => callExtension("close_page", { groupKey: COUNCIL_KEY, pageId }, 2500).catch(() => {})))
-      .finally(() => process.exit(0));
-  });
+  if (mode === "mentor") {
+    let leaving = false;
+    const leave = () => {
+      if (leaving) return; leaving = true;
+      setTimeout(() => process.exit(0), 3500).unref();
+      releaseAll().finally(() => process.exit(0));
+    };
+    rl.on("close", leave);
+    process.on("SIGINT", leave);
+    process.on("SIGTERM", leave);
+  }
+  startLease();
   const write = (obj) => process.stdout.write(JSON.stringify(obj) + "\n");
 
   rl.on("line", async (line) => {
@@ -2076,4 +2139,7 @@ module.exports = {
   handleBrowserTool,
   prewarmAll,
   warmPromises,
+  warmState,
+  metrics,
+  releaseAll,
 };

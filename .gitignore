@@ -11,3 +11,4 @@ bin/
 dist/
 *.vsix
 node_modules/
+/axon.exe
