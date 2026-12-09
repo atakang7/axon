@@ -69,7 +69,7 @@ set -e
 secs=$(( $(date +%s) - start ))
 echo "$secs" > "$run/seconds"
 
-verdict=$(bash "$tdir/check.sh" "$run/repo" "$tdir/fixture" 2>&1 | grep -v "^warning:" | tail -5 | tr '\n' ' ')
+verdict=$(bash "$tdir/check.sh" "$run/repo" "$tdir/fixture" 2>&1 | grep -v "^warning:" | tail -5 | tr '\n' ' ' || true)
 
 # Keep the run's trace beside it and judge how its time was spent.
 trace=$(sed -n 's/.*axon: trace: //p' "$run/transcript.txt" | head -1 | tr -d '\r')

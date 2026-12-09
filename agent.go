@@ -587,7 +587,7 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 			}
 		}
 
-		return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: out + shotNote + timeNote() + a.resultNote, Images: images}, nil
+		return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: out + shotNote + a.watch.liveNote() + timeNote() + a.resultNote, Images: images}, nil
 	}
 
 	return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: "tool not found", ToolFailed: true}, nil

@@ -12,7 +12,7 @@ json=$("$PY" -m reportgen.cli sales.csv --format json) || { echo "FAIL: json run
 "$PY" - "$json" <<'PY' || { echo "FAIL: json content"; exit 1; }
 import json, sys
 from reportgen.report import build_report, load_rows
-got = sys.argv[1]
+got = sys.argv[1].replace("\r\n", "\n")
 want = json.dumps(build_report(load_rows("sales.csv")), sort_keys=True, indent=2)
 assert got.strip() == want, (got, want)
 PY
