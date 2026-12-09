@@ -40,7 +40,9 @@ mkdir -p "$run/xdg/axon"
 udir=$base/axon; [ -f "$udir/models.json" ] || udir=$base/cortex
 for f in "$udir"/catalog*.json; do [ -f "$f" ] && cp "$f" "$run/xdg/axon/"; done
 route=$(sed -n "s|.*\"$model\": *\"\([^\"]*\)\".*|\1|p" "$udir/models.json" 2>/dev/null | head -1)
-printf '{"provider":"openrouter","model":"%s","route":"%s","browser":true,"mentor":true}\n' "$model" "$route" > "$run/xdg/axon/models.json"
+# The run thinks as hard as the user's own setting, so a baseline measures what they get.
+effort=$(sed -n 's|.*"reasoning_effort": *"\([^"]*\)".*|\1|p' "$udir/models.json" 2>/dev/null | head -1)
+printf '{"provider":"openrouter","model":"%s","route":"%s","browser":true,"mentor":true,"reasoning_effort":"%s"}\n' "$model" "$route" "$effort" > "$run/xdg/axon/models.json"
 # council (frontier web-chat review, screenshots included) and the browser come
 # from the mentor bridge; without it the prompt's visual review cannot happen.
 bridge=$(cd "$(dirname "$0")/../../extension" && pwd)/mentor-bridge.cjs
@@ -69,9 +71,19 @@ echo "$secs" > "$run/seconds"
 
 verdict=$(bash "$tdir/check.sh" "$run/repo" "$tdir/fixture" 2>&1 | grep -v "^warning:" | tail -5 | tr '\n' ' ')
 
-"$PY" - "$run/data" "$task" "$label" "$secs" "$code" "$verdict" <<'PY'
+# Keep the run's trace beside it and judge how its time was spent.
+trace=$(sed -n 's/.*axon: trace: //p' "$run/transcript.txt" | head -1 | tr -d '\r')
+obs='{}'
+if [ -n "$trace" ] && [ -f "$trace" ]; then
+  cp "$trace" "$run/trace.jsonl"
+  obs=$("$PY" "$here/observe.py" "$run/trace.jsonl" 2>/dev/null || echo '{}')
+fi
+echo "$obs" > "$run/observe.json"
+
+"$PY" - "$run/data" "$task" "$label" "$secs" "$code" "$verdict" "$run/observe.json" <<'PY'
 import glob, json, os, sys
-data, task, label, secs, code, verdict = sys.argv[1:]
+data, task, label, secs, code, verdict, obsf = sys.argv[1:]
+obs = json.load(open(obsf, encoding="utf-8"))
 files = glob.glob(os.path.join(data, "sessions", "*.json"))
 s = json.load(open(max(files, key=os.path.getsize), encoding="utf-8")) if files else {}
 asst = [m for m in s.get("messages", []) if m.get("role") == "assistant"]
@@ -86,6 +98,6 @@ print(json.dumps({
     "tool_calls": len(calls), "calls_per_reply": round(len(calls) / max(1, len(asst)), 2),
     "tools": tools, "prompt_tokens": prompt, "completion_tokens": s.get("completion_tokens", 0),
     "cache_hit": round(s.get("cached_tokens", 0) / prompt, 2) if prompt else 0,
-    "cost": round(s.get("cost", 0), 4),
+    "cost": round(s.get("cost", 0), 4), "observe": obs,
 }))
 PY
