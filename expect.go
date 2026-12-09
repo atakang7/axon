@@ -19,17 +19,18 @@ const (
 )
 
 type runWatch struct {
-	mu        sync.Mutex
-	start     time.Time
-	judge     time.Duration
-	judges    int // judge calls; the first (the spec) is planned overhead
-	slow      []string
-	rechecks  int
-	afterPass int
-	passed    bool
-	edited    bool
-	lastPass  map[string]bool // check command -> passed with no edit since
-	warned    bool
+	mu         sync.Mutex
+	start      time.Time
+	judge      time.Duration
+	judges     int // judge calls; the first (the spec) is planned overhead
+	slow       []string
+	rechecks   int
+	afterPass  int
+	passed     bool
+	edited     bool
+	lastPass   map[string]bool // check command -> passed with no edit since
+	warned     bool
+	brotherOff bool // brother hard-failed this run: the bridge is down, stop waiting on it
 }
 
 // liveNote nudges once, as it happens, when the run keeps going after its
@@ -44,11 +45,19 @@ func (w *runWatch) liveNote() string {
 	return fmt.Sprintf("\n[runtime note: your checks passed %d calls ago and nothing has changed since. If every acceptance criterion has a passing test, stop and report now. If one has no test yet, write that test, and only that.]", w.afterPass)
 }
 
+// brotherDown reports whether brother already failed after its own retries in
+// this run. Another call would wait minutes on the same broken bridge.
+func (w *runWatch) brotherDown() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.brotherOff
+}
+
 func (w *runWatch) reset() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.start, w.judge, w.judges, w.slow, w.rechecks = time.Now(), 0, 0, nil, 0
-	w.afterPass, w.passed, w.edited, w.lastPass, w.warned = 0, false, false, map[string]bool{}, false
+	w.afterPass, w.passed, w.edited, w.lastPass, w.warned, w.brotherOff = 0, false, false, map[string]bool{}, false, false
 }
 
 // observe records one finished tool call.
@@ -61,6 +70,9 @@ func (w *runWatch) observe(name string, input json.RawMessage, out string, faile
 	if isBrotherTool(name) || isCouncilTool(name) {
 		w.judge += d
 		w.judges++
+		if isBrotherTool(name) && (failed || strings.Contains(out, "HARD FAIL")) {
+			w.brotherOff = true
+		}
 		return
 	}
 	if d > expectToolMax && !isThinkingTool(name) {

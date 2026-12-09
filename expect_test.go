@@ -50,3 +50,20 @@ func TestRunWatchLiveNoteOnce(t *testing.T) {
 		t.Fatalf("notes = %d, want exactly 1", notes)
 	}
 }
+
+func TestRunWatchBrotherDown(t *testing.T) {
+	var w runWatch
+	w.reset()
+	w.observe("mentor__brother", json.RawMessage(`{}`), "# Brothers Responded", false, time.Second)
+	if w.brotherDown() {
+		t.Fatal("a good answer must not mark brother down")
+	}
+	w.observe("mentor__brother", json.RawMessage(`{}`), "mcp tool error: HARD FAIL: 0/1 strong reviews", false, time.Second)
+	if !w.brotherDown() {
+		t.Fatal("HARD FAIL must mark brother down")
+	}
+	w.reset()
+	if w.brotherDown() {
+		t.Fatal("reset must clear it")
+	}
+}
