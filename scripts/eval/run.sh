@@ -29,6 +29,12 @@ model: $model
 EOF
 
 export AXON_DATA_DIR="$run/data"
+# Each run remembers what the user taught, never what earlier eval runs
+# learned: it starts from a copy of the user's store without eval lessons
+# (scope project:repo, the eval checkout's name) and writes only to that copy.
+mem_src=${EVAL_MEMORY_SEED:-${LOCALAPPDATA:-$HOME/.local/share}/axon/memory.jsonl}
+grep -v '"scope": *"project:repo"' "$mem_src" > "$run/memory.jsonl" 2>/dev/null || true
+export AXON_MEMORY="$run/memory.jsonl"
 # Each run gets its own config dir, so the model the user last picked in the
 # editor (models.json) cannot replace the model under test. The user's axon
 # settings, credentials and catalog are carried over; EVAL_AXON_YAML adds
