@@ -28,13 +28,26 @@ type runWatch struct {
 	passed    bool
 	edited    bool
 	lastPass  map[string]bool // check command -> passed with no edit since
+	warned    bool
+}
+
+// liveNote nudges once, as it happens, when the run keeps going after its
+// checks passed: the low-confidence loop of verify, re-verify, polish.
+func (w *runWatch) liveNote() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if !w.passed || w.afterPass <= expectAfterPass || w.warned {
+		return ""
+	}
+	w.warned = true
+	return fmt.Sprintf("\n[runtime note: your checks passed %d calls ago and nothing has changed since. If every acceptance criterion has a passing test, stop and report now. If one has no test yet, write that test, and only that.]", w.afterPass)
 }
 
 func (w *runWatch) reset() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.start, w.judge, w.slow, w.rechecks = time.Now(), 0, nil, 0
-	w.afterPass, w.passed, w.edited, w.lastPass = 0, false, false, map[string]bool{}
+	w.afterPass, w.passed, w.edited, w.lastPass, w.warned = 0, false, false, map[string]bool{}, false
 }
 
 // observe records one finished tool call.
@@ -56,7 +69,7 @@ func (w *runWatch) observe(name string, input json.RawMessage, out string, faile
 	}
 	if isWriteTool(name) {
 		w.edited, w.lastPass = true, map[string]bool{}
-		w.passed, w.afterPass = false, 0
+		w.passed, w.afterPass, w.warned = false, 0, false
 		return
 	}
 	if name != toolExec {
