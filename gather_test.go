@@ -103,3 +103,11 @@ func TestReadFilesBatchReturnsEveryFileAndReportsFailuresInPlace(t *testing.T) {
 		t.Fatal("path and files together accepted")
 	}
 }
+
+func TestToolGroupsBrotherBesideReads(t *testing.T) {
+	call := func(n string) ToolCall { var c ToolCall; c.Function.Name = n; return c }
+	g := toolGroups([]ToolCall{call("brother"), call(toolRead), call(toolGlob), call("edit"), call(toolRead)})
+	if len(g) != 3 || len(g[0]) != 3 {
+		t.Fatalf("groups = %d, first = %d; want brother+reads together, then edit, then read", len(g), len(g[0]))
+	}
+}
