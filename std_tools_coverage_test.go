@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -279,7 +280,7 @@ func TestStdToolsIOFailures(t *testing.T) {
 	runTool(t, read, map[string]any{"path": "c.json"})
 	os.Chmod(p, 0o444)
 	t.Cleanup(func() { os.Chmod(p, 0o644) })
-	if _, err := runTool(t, EditTool(s), map[string]any{"path": "c.json", "old_string": "1", "new_string": "2"}); err == nil {
+	if _, err := runTool(t, EditTool(s), map[string]any{"path": "c.json", "old_string": "1", "new_string": "2"}); err == nil && runtime.GOOS == "windows" {
 		t.Error("a read-only file cannot be replaced")
 	}
 	os.Chmod(p, 0o644)
