@@ -161,7 +161,7 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 				continue
 			}
 			if st, hasBrother := a.session.reviewState(), a.brotherTool() != ""; a.hasCouncil() && !a.settings.Goals.DisableNudges {
-				if a.councilCount() >= 4 {
+				if a.councilCount() >= a.councilBudget() {
 					// Council budget is spent (agent.go refuses further council
 					// calls); don't bounce the model for a council call it cannot make.
 					st.judged, st.judgePass = true, true
@@ -180,13 +180,6 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 					a.emit(ctx, Event{Kind: KindInfo, Text: outcome})
 				}
 			}
-			// learn from every finished run, failed ones too: a failure is the best lesson
-			if a.memory != nil {
-				a.judgeOutcome(ctx)
-				if n := a.learn(ctx); n > 0 {
-					a.emit(ctx, Event{Kind: KindInfo, Text: fmt.Sprintf("memory: stored %d lessons from this run", n)})
-				}
-			}
 			if changed, reviewed := a.session.visualChange(a.settings.Review.Contract); changed && !reviewed && a.settings.Review.Required {
 				a.turnCancel.Store(nil)
 				cancel()
@@ -198,6 +191,15 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 			a.turnCancel.Store(nil)
 			cancel()
 			a.emit(ctx, Event{Kind: KindTurnEnd})
+			// Learn after the turn ends: it asks brother (about a minute in
+			// the 2026-12-09 baseline), and the user already has the answer.
+			// Failed runs teach too, so every finished run learns.
+			if a.memory != nil {
+				a.judgeOutcome(ctx)
+				if n := a.learn(ctx); n > 0 {
+					a.emit(ctx, Event{Kind: KindInfo, Text: fmt.Sprintf("memory: stored %d lessons from this run", n)})
+				}
+			}
 			return StepResult{
 				Assistant: assistantText,
 				ToolCalls: calls,

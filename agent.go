@@ -505,14 +505,20 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 			}
 		}
 		input = a.routeBrother(tc.Function.Name, routed)
+		if msg := sleepBlock(tc.Function.Name, input); msg != "" {
+			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: msg, ToolFailed: true}, nil
+		}
 		if msg := a.browserShellBlock(tc.Function.Name, input); msg != "" {
 			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: msg, ToolFailed: true}, nil
 		}
 		if tc.Function.Name == "screenshot" && !a.hasBrother() && !a.hasCouncil() && a.cleanShotCount() >= 4 {
 			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: "screenshot budget reached (4 clean verified screenshots with 0 problems in this run). Deliver your concise final report now without further edits.", ToolFailed: true}, nil
 		}
-		if isCouncilTool(tc.Function.Name) && a.councilCount() >= 4 {
-			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: "council budget reached (4 council reviews done in this run). Do not loop on further council rounds: verify tests pass, get brother sign-off if needed, and deliver your concise final report.", ToolFailed: true}, nil
+		if isCouncilTool(tc.Function.Name) && a.councilCount() >= a.councilBudget() {
+			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: fmt.Sprintf("council budget reached (%d reviews this run). Decide from what they already said, run the tests, and finish.", a.councilBudget()), ToolFailed: true}, nil
+		}
+		if isBrotherTool(tc.Function.Name) && !strings.HasPrefix(tc.ID, "memory-") && a.judgeCount(isBrotherTool) >= a.brotherBudget() {
+			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: fmt.Sprintf("brother budget reached (%d answers this run). You already have the user's bar: apply it yourself, let the tests be the done-check, and finish.", a.brotherBudget()), ToolFailed: true}, nil
 		}
 		if msg := a.repeats.blocked(tc.Function.Name, tc.Function.Arguments); msg != "" {
 			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: msg + a.resultNote, ToolFailed: true}, nil
@@ -559,8 +565,8 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 				}
 			}
 		} else if tc.Function.Name == toolExec {
-			if a.hasCouncil() && strings.Contains(out, "exit_code:") && !strings.Contains(out, "exit_code: 0") && a.consecutiveBashFailCount()+1 >= 2 {
-				shotNote = "\n[runtime note: 2+ consecutive test/command failures without consulting council. Stop guessing locally — call council RIGHT NOW with the exact failing error and the relevant source file in artifacts so frontier reasoners diagnose the root cause immediately.]"
+			if a.hasCouncil() && strings.Contains(out, "exit_code:") && !strings.Contains(out, "exit_code: 0") && a.consecutiveBashFailCount()+1 >= 3 && a.councilCount() < a.councilBudget() {
+				shotNote = "\n[runtime note: 3 consecutive test/command failures without consulting council. Stop guessing locally — call council RIGHT NOW with the exact failing error and the relevant source file in artifacts so frontier reasoners diagnose the root cause immediately.]"
 			} else if n := a.consecutiveBashProbeCount() + 1; n >= 8 && n%4 == 0 {
 				if a.hasCouncil() {
 					shotNote = fmt.Sprintf("\n[runtime note: %d shell probes without advancing deliverables (no write_file/screenshot/council). Stop micro-tuning — either ask council for the exact fix if stuck, or move on and build the remaining deliverables now.]", n)
@@ -681,6 +687,52 @@ func (a *Agent) consecutiveBrokenShotCount() int {
 			if strings.Contains(m.Content, `"problems":`) {
 				n++
 			}
+		}
+	}
+	return n
+}
+
+// Judge budgets. Baseline 2026-12-09 (scripts/eval, 17 runs): brother and
+// council took 57% of active time at 100-200s a call, and extra rounds after
+// the bar was locked rarely changed the outcome. Visual work keeps the old
+// room because pixels can only be judged by them.
+func (a *Agent) visualRun() bool {
+	if a.session == nil {
+		return false
+	}
+	changed, _ := a.session.visualChange(a.settings.Review.Contract)
+	return changed
+}
+
+func (a *Agent) councilBudget() int {
+	if a.visualRun() {
+		return 4
+	}
+	return 2
+}
+
+func (a *Agent) brotherBudget() int {
+	if a.visualRun() {
+		return 4
+	}
+	return 2
+}
+
+// judgeCount counts answered calls to a judge tool in this run.
+func (a *Agent) judgeCount(is func(string) bool) int {
+	if a.session == nil {
+		return 0
+	}
+	runs := sessionRuns(a.session)
+	if len(runs) == 0 {
+		return 0
+	}
+	uses := toolUses(a.session)
+	n := 0
+	for i := runs[len(runs)-1].start + 1; i < len(a.session.Messages); i++ {
+		m := a.session.Messages[i]
+		if m.Role == "tool" && !m.ToolFailed && is(uses[m.ToolCallID].name) && !councilUnanswered(m) {
+			n++
 		}
 	}
 	return n
