@@ -22,9 +22,13 @@ import (
 // File mode handling: if the destination already exists, its mode is preserved.
 // New files default to 0644.
 func WriteFileAtomic(path string, data []byte) error {
+	return writeFileAtomicMode(path, data, 0o644)
+}
+
+// writeFileAtomicMode is WriteFileAtomic with the mode a new file gets.
+func writeFileAtomicMode(path string, data []byte, mode os.FileMode) error {
 	dir := filepath.Dir(path)
 
-	mode := os.FileMode(0644)
 	if info, err := os.Stat(path); err == nil && !info.IsDir() {
 		mode = info.Mode().Perm()
 	}
