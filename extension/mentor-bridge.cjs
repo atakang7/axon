@@ -18,8 +18,12 @@ const os = require("node:os");
 const path = require("node:path");
 const http = require("node:http");
 const crypto = require("node:crypto");
-// Each cortex session owns its own tab groups; sessions never share or trim each other's tabs.
-const SESSION_TAG = crypto.createHash("sha1").update(String(process.env.CORTEX_SESSION_KEY || process.cwd())).digest("hex").slice(0, 4);
+// All axon sessions share one Chrome tab group ("Cortex · Axon"); each owns its
+// tabs by key and labels their titles with its id. axon passes a per-agent id,
+// so two agents in one folder never share tabs.
+const SESSION_TAG = String(process.env.CORTEX_AGENT_ID || "").replace(/[^\w-]/g, "").slice(0, 8) ||
+  crypto.createHash("sha1").update(String(process.env.CORTEX_SESSION_KEY || process.cwd())).digest("hex").slice(0, 4);
+const tabLabel = (role) => `${SESSION_TAG}·${role}`;
 const COUNCIL_KEY = `cortex-council:${SESSION_TAG}`;
 const COUNCIL_TITLE = `Cortex · Council ${SESSION_TAG}`;
 const cp = require("node:child_process");
@@ -32,6 +36,11 @@ const CONFIG_DIR = [path.join(HOME, ".config", "cortex"), path.join(HOME, ".conf
 const BOXES_PATH = path.join(CONFIG_DIR, "mentor-boxes.json");
 const THREADS_PATH = path.join(CONFIG_DIR, "mentor-threads.json");
 const BROTHER_PATH = path.join(CONFIG_DIR, "brother-threads.json");
+// Brother's chat belongs to one axon session (agent), not to the folder:
+// two agents in one workspace are unrelated unless an orchestrator links them.
+const brotherThreadKey = () => process.env.CORTEX_AGENT_ID
+  ? `agent:${String(process.env.CORTEX_AGENT_ID).replace(/[^w-]/g, "")}#brother`
+  : (process.env.CORTEX_SESSION_KEY || process.cwd()) + "#brother";
 const EXT_DIR = path.join(CONFIG_DIR, "chrome-extension");
 
 const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
@@ -489,7 +498,118 @@ function saveBoxes(boxes) {
 const sessionLastUrls = {};
 const sessionActiveTabs = {};
 const sessionPollState = {};
+const brotherTabIds = new Set();
+const councilTabIds = new Set();
 try { if (fs.existsSync(THREADS_PATH)) fs.unlinkSync(THREADS_PATH); } catch { /* ignore */ }
+
+const PREWARM = process.env.CORTEX_PREWARM !== "0";
+const BROTHER_KEY = `cortex-brother:${SESSION_TAG}`;
+
+// A council tab is done after its answer. With prewarm on it goes back to the
+// new-chat page (no wait) so the next ask finds it warm; otherwise it closes.
+async function closeJudgeTab(tabId, siteKey, sessionKey, opts = {}) {
+  if (tabId == null || opts.brother || brotherTabIds.has(tabId)) return;
+  if (sessionKey && siteKey && sessionActiveTabs[sessionKey]?.[siteKey] === tabId) {
+    delete sessionActiveTabs[sessionKey][siteKey];
+  }
+  const extCall = opts.callExtension || callExtension;
+  const newUrl = loadBoxes().sites[siteKey]?.newUrl;
+  if (PREWARM && newUrl && !opts.callExtension) {
+    const ok = await extCall("cdp", { tabId, method: "Page.navigate", params: { url: newUrl } }, 5000).then(() => true, () => false);
+    if (ok) return;
+  }
+  councilTabIds.delete(tabId);
+  await extCall("close_page", { groupKey: opts.groupKey || COUNCIL_KEY, pageId: tabId }, 5000).catch(() => {});
+}
+
+// Prewarm: each agent opens its brother and council tabs when it starts, so
+// the first ask finds the composer mounted instead of paying a cold tab.
+const warmPromises = {}; // "brother:chatgpt" -> Promise<tabId|null>
+function warmJudge(siteKey, role) {
+  const k = `${role}:${siteKey}`;
+  if (warmPromises[k]) return warmPromises[k];
+  const siteCfg = loadBoxes().sites[siteKey];
+  if (!siteCfg) return Promise.resolve(null);
+  const brother = role === "brother";
+  let url = "";
+  if (brother) {
+    url = sessionLastUrls[brotherThreadKey()]?.[siteKey] || "";
+    if (!url) { try { url = JSON.parse(fs.readFileSync(BROTHER_PATH, "utf8"))[brotherThreadKey()] || ""; } catch { /* none yet */ } }
+  }
+  warmPromises[k] = (async () => {
+    const t0 = Date.now();
+    const info = await callExtension("mentor_ensure_tab", {
+      mentorGroupKey: brother ? BROTHER_KEY : COUNCIL_KEY,
+      groupTitle: brother ? `Cortex · Brother ${SESSION_TAG}` : COUNCIL_TITLE,
+      groupColor: brother ? "blue" : "purple",
+      tabLabel: tabLabel(role),
+      hostMatch: siteCfg.host,
+      targetUrl: url || siteCfg.newUrl,
+      reuseThreadUrl: url,
+      newThread: !url,
+      focusTab: false,
+    }, 25000);
+    if (brother) brotherTabIds.add(info.tabId); else councilTabIds.add(info.tabId);
+    const deadline = Date.now() + 15000;
+    while (Date.now() < deadline) {
+      const st = await mentorAction(info.tabId, "status", siteCfg, "", false, 15000).catch(() => null);
+      if (st?.hasComposer || st?.loginGate) break;
+      await sleep(300);
+    }
+    trace(`prewarm ${k} tab=${info.tabId} ${Date.now() - t0}ms`);
+    return info.tabId;
+  })().catch((e) => { trace(`prewarm ${k} failed: ${e.message}`); return null; });
+  return warmPromises[k];
+}
+
+async function prewarmAll() {
+  const st = await ensureHubRunning().catch(() => null);
+  if (!st || !st.extensionConnected) return;
+  const sites = String(process.env.CORTEX_COUNCIL_SITES || "chatgpt,claude,gemini").split(",").map((s) => s.trim()).filter(Boolean);
+  await Promise.all([warmJudge(process.env.MENTOR_BROTHER || "chatgpt", "brother"), ...sites.map((s) => warmJudge(s, "council"))]);
+  watchWarmTabs();
+}
+
+// A warm tab the user closes is reopened right away, not on the next ask:
+// brother at its own chat URL, council at a new chat. Asks in between wait
+// on the reopen (warmPromises), so they never open a second tab.
+let watchTimer = null;
+const warmFailedAt = {};
+function watchWarmTabs() {
+  if (watchTimer) return;
+  const every = Number(process.env.CORTEX_WARM_WATCH_MS) || 1500;
+  let busy = false;
+  watchTimer = setInterval(async () => {
+    if (busy) return;
+    busy = true;
+    try {
+      const entries = [];
+      for (const [k, p] of Object.entries(warmPromises)) {
+        const id = await Promise.race([p, sleep(0).then(() => undefined)]);
+        if (id != null) entries.push([k, id]);
+        else if (id === null && Date.now() - (warmFailedAt[k] ||= Date.now()) > 5000) {
+          // warming failed (tab strip busy, hub hiccup): try again, every 5 s at most
+          delete warmFailedAt[k]; delete warmPromises[k];
+          const [role, site] = k.split(":");
+          warmJudge(site, role);
+        }
+      }
+      if (!entries.length) return;
+      const r = await callExtension("tabs_alive", { tabIds: entries.map(([, id]) => id) }, 5000).catch(() => null);
+      if (!r) return;
+      const alive = new Set(r.alive);
+      for (const [k, id] of entries) {
+        if (alive.has(id)) continue;
+        const [role, site] = k.split(":");
+        brotherTabIds.delete(id); councilTabIds.delete(id);
+        delete warmPromises[k];
+        trace(`warm tab closed ${k} tab=${id}: reopening`);
+        warmJudge(site, role);
+      }
+    } finally { busy = false; }
+  }, every);
+  watchTimer.unref?.();
+}
 
 function classifyTier(badgeText, siteCfg) {
   const lower = String(badgeText || "").trim().toLowerCase();
@@ -542,12 +662,15 @@ async function prepareAndInjectJudge(siteKey, promptText, sessionKey, opts = {})
   if (!siteCfg) throw new Error(`Unknown mentor site: ${siteKey}`);
 
   const extCall = opts.callExtension || callExtension;
+  // A call made while the agent is still warming up reuses that tab.
+  if (!opts.callExtension) await warmPromises[`${opts.brother ? "brother" : "council"}:${siteKey}`];
   const continueThread = Boolean(opts.continueThread);
   const savedUrl = continueThread ? (sessionLastUrls[sessionKey]?.[siteKey] || "") : "";
   const tabInfo = await extCall("mentor_ensure_tab", {
     mentorGroupKey: opts.groupKey || COUNCIL_KEY,
     groupTitle: opts.groupTitle || COUNCIL_TITLE,
     groupColor: opts.groupColor || "purple",
+    tabLabel: tabLabel(opts.brother ? "brother" : "council"),
     hostMatch: siteCfg.host,
     targetUrl: savedUrl || siteCfg.newUrl,
     reuseThreadUrl: savedUrl,
@@ -562,6 +685,10 @@ async function prepareAndInjectJudge(siteKey, promptText, sessionKey, opts = {})
   const tabId = tabInfo.tabId;
   sessionActiveTabs[sessionKey] = sessionActiveTabs[sessionKey] || {};
   sessionActiveTabs[sessionKey][siteKey] = tabId;
+  if (tabId != null) {
+    if (opts.brother) brotherTabIds.add(tabId);
+    else councilTabIds.add(tabId);
+  }
 
   // Wait up to 8s for SPA hydration (Claude ProseMirror / Gemini Quill / ChatGPT composer mount)
   let st = null;
@@ -569,7 +696,7 @@ async function prepareAndInjectJudge(siteKey, promptText, sessionKey, opts = {})
   while (Date.now() < mountDeadline) {
     st = await mentorAction(tabId, "status", siteCfg, "", false, 45000, extCall);
     if (st?.hasComposer || st?.loginGate) break;
-    await sleep(400);
+    await sleep(150);
   }
   trace("composer ready");
   let backfired = [];
@@ -707,6 +834,7 @@ async function pollJudgeViaExtension(siteKey, sessionKey, opts = {}) {
       mentorGroupKey: opts.groupKey || COUNCIL_KEY,
       groupTitle: opts.groupTitle || COUNCIL_TITLE,
       groupColor: opts.groupColor || "purple",
+    tabLabel: tabLabel(opts.brother ? "brother" : "council"),
       hostMatch: siteCfg.host,
       targetUrl: sessionLastUrls[sessionKey]?.[siteKey] || siteCfg.newUrl,
       reuseThreadUrl: sessionLastUrls[sessionKey]?.[siteKey] || "",
@@ -842,8 +970,8 @@ async function sendPromptViaExtension(siteKey, promptText, sessionKey, opts = {}
   if (!prep.ok) return prep;
 
   const extCall = opts.callExtension || callExtension;
-  const pollIntervalMs = opts.pollIntervalMs ?? 1000;
-  const initialDelayMs = opts.initialDelayMs ?? 1000;
+  const pollIntervalMs = opts.pollIntervalMs ?? 500;
+  const initialDelayMs = opts.initialDelayMs ?? 500;
   const firstActivityMs = opts.firstActivityMs || 30000;
   const { tabId, prevCount, prevLastText, promptAnchor, tier, tierUpgraded, repairedSelectors, siteCfg } = prep;
 
@@ -931,7 +1059,8 @@ async function sendPromptViaExtension(siteKey, promptText, sessionKey, opts = {}
         const one = snap.last.trim();
         const ellipsis = /(\.\.\.|…)$/.test(one);
         const statusLike = one.length < 160 && !one.includes("\n") && !/[.!?:)\]`"']$/.test(one);
-        if (stableTicks >= (ellipsis ? 20 : statusLike ? 2 : 1)) {
+        const tickScale = pollIntervalMs < 750 ? 2 : 1;
+        if (stableTicks >= (ellipsis ? 20 * tickScale : statusLike ? 18 * tickScale : tickScale)) {
           if (snap.url && !snap.url.endsWith("/new")) {
             sessionLastUrls[sessionKey] = sessionLastUrls[sessionKey] || {};
             sessionLastUrls[sessionKey][siteKey] = snap.url;
@@ -1022,7 +1151,7 @@ async function attachImagesToJudge(tabId, images, opts, extCall, siteCfg = {}) {
     notes.push(`attached ${files.length} via ${res.method}`);
   }
   // The composer uploads in the background; sending before it finishes drops the image.
-  await sleep(3000 + 1500 * files.length);
+  await sleep(1800 + 900 * files.length);
   return notes;
 }
 
@@ -1080,7 +1209,7 @@ function synthesizeMaximizer(results, mode = "ask") {
   }
   for (const s of streamingNoReply) {
     lines.push(s.status === "waiting" && !s.tabId
-      ? `## ${s.site} — Still writing (majority already answered; \`council({ action: "poll" })\` collects it if needed)`
+      ? `## ${s.site} — Skipped (another judge already answered — proceed with the review above, do not re-call council to poll)`
       : `## ${s.siteName || s.site} — Timed out after 120s${s.tabId ? ` (pageId=${s.tabId})` : ""}`, s.tabId ? `Did not finish within 120s.` : "", "");
   }
   for (const f of failed) {
@@ -1429,7 +1558,7 @@ async function withCouncilLock(fn, skipLock = false) {
 async function handleMentorTool(name, args = {}, opts = {}) {
   // brother has its own key and tab group: council's throwaway ChatGPT chats
   // used to reload brother's tab and overwrite its saved thread URL.
-  const sessionKey = (process.env.CORTEX_SESSION_KEY || process.cwd()) + (opts.brother ? "#brother" : "");
+  const sessionKey = opts.brother ? brotherThreadKey() : (process.env.CORTEX_SESSION_KEY || process.cwd());
   if (name === "council_status") {
     const st = await ensureHubRunning();
     if (!st || !st.extensionConnected) throw new Error("council unreachable: Chrome extension is not connected (is Chrome running?)");
@@ -1439,16 +1568,18 @@ async function handleMentorTool(name, args = {}, opts = {}) {
     return JSON.stringify({ recorded: true, checkpoint: args });
   }
   if (name === "brother") {
-    const knowMe = "Hey brother, it's me. You know me from our chats and your memory: my taste, what I love, what I hate, how high I set the bar and the mistakes I keep sending back. Think like me on my best day, the version of me that never settles, and push for the best version of what I'm asking, not the easy one. Be candid with me; tell me what you really think, and when one of my own principles is behind a call, say which. Answer what this message asks, in the shape it asks for; earlier formats don't carry over. When I ask for a plan or a first version of something to build, write the important code yourself, in full, ready to paste and run, not a spec or numbers: the one building it is a small model and its code won't come close to yours. Paste the code right in your reply as code blocks; never as files, downloads or links, because I only get the text of your message.\n\n";
+    // Speed contract: brother is on the agent's critical path, so it answers
+    // fast and short, strongest take first (bench: docs/plans/bridge-shared-group-prewarm.md).
+    const knowMe = "Hey brother, it's me. You know me from our chats and your memory: my taste, how high I set the bar and the mistakes I keep sending back. I need you fast: answer right away, no long deliberation. Your strongest take goes in the first line, then only what backs it; skip caveats, recaps and alternatives you would not pick. Keep the prose under " + (Number(process.env.CORTEX_BROTHER_MAX_WORDS) || 250) + " words. Be candid, and when one of my own principles is behind a call, say which. Answer what this message asks, in the shape it asks for; earlier formats don't carry over. When I ask for a plan or a first version of something to build, write the important code yourself, in full, ready to paste and run, not a spec or numbers: the one building it is a small model and its code won't come close to yours. Paste the code right in your reply as code blocks; never as files, downloads or links, because I only get the text of your message.\n\n";
     const prompt = (args.prompt || "").startsWith("You are my brother") ? args.prompt : knowMe + (args.prompt || "");
     const site = process.env.MENTOR_BROTHER || "chatgpt";
-    const key = (process.env.CORTEX_SESSION_KEY || process.cwd()) + "#brother";
+    const key = brotherThreadKey();
     // One brother chat per workspace, kept across runs: the same chat every time.
     let saved = {};
     try { saved = JSON.parse(fs.readFileSync(BROTHER_PATH, "utf8")); } catch { /* none yet */ }
     sessionLastUrls[key] = sessionLastUrls[key] || {};
     if (!sessionLastUrls[key][site] && saved[key]) sessionLastUrls[key][site] = saved[key];
-    const bopts = { ...opts, brother: true, groupKey: `cortex-brother:${SESSION_TAG}`, groupTitle: `Cortex · Brother ${SESSION_TAG}`, groupColor: "blue" };
+    const bopts = { ...opts, brother: true, groupKey: BROTHER_KEY, groupTitle: `Cortex · Brother ${SESSION_TAG}`, groupColor: "blue" };
     let out = await handleMentorTool("council", { ...args, prompt, judges: [site], continue_thread: true, full: true }, bopts);
     // brother thinks long on first versions: collect a cut-off reply from the
     // same chat instead of letting the agent re-send into it (judge t6).
@@ -1467,7 +1598,7 @@ async function handleMentorTool(name, args = {}, opts = {}) {
     const targets = Array.isArray(rawTargets) && rawTargets.length ? rawTargets : ["chatgpt", "claude", "gemini"];
     const rawPrompt = String(args.prompt || args.brief || "").trim();
     const condensedPrompt = rawPrompt && !args.full && !/\b(sentences?|words?|paragraphs?|bullets?|one line|brief(ly)?|concise(ly)?)\b/i.test(rawPrompt)
-      ? `${rawPrompt}\n\nKeep it short, a few honest sentences is plenty.`
+      ? `${rawPrompt}\n\nAnswer right away, no long deliberation. Lead with your single strongest take, then only what backs it; under ${Number(process.env.CORTEX_COUNCIL_MAX_WORDS) || 150} words.`
       : rawPrompt;
     const textBody = packArtifacts(condensedPrompt, args.artifacts || []);
     if (action !== "poll" && !textBody) {
@@ -1496,6 +1627,10 @@ async function handleMentorTool(name, args = {}, opts = {}) {
         pollJudgeViaExtension(site, sessionKey, mergedOpts)
           .catch((err) => ({ ok: false, status: "failed", site, error: err.message }))
       ));
+      if (!opts.brother && !continueThread) {
+        await Promise.all(results.filter((r) => r && r.tabId != null && r.status !== "streaming" && r.status !== "waiting")
+          .map((r) => closeJudgeTab(r.tabId, r.site, sessionKey, mergedOpts)));
+      }
       return synthesizeMaximizer(results, "poll");
     }
 
@@ -1505,19 +1640,42 @@ async function handleMentorTool(name, args = {}, opts = {}) {
       return "# Frontier Council — unavailable\n\nThe last two council calls got no answer from any judge, so council is treated as down for this session. Do not call it again; say in your report what was not reviewed, and use your own checks.";
     }
     return await withCouncilLock(async () => {
-      // Quorum: once a majority has answered, a slow judge gets a short grace
-      // and is then left to poll, so one stuck tab never holds the agent.
+      // Quorum & wall-clock guard:
+      // - For 2-judge council (Claude + Gemini), wait for both while healthy,
+      //   but once 1 gives a strong answer start a 25s grace window so one slow
+      //   or rate-limited tab never freezes the agent for 4-8 minutes.
+      // - Never exceed councilMaxMs total for non-brother council calls.
+      const councilStartMs = Date.now();
+      const councilMaxMs = opts.brother ? 0 : Number(process.env.CORTEX_COUNCIL_MAX_MS || 135000);
+      const maxRetries = opts.brother ? 2 : 1;
       const results = await new Promise((resolve) => {
         const out = targets.map((site) => ({ ok: false, status: "waiting", site }));
-        // Cycle: need at least 2 strong reviews; a failing judge is retried 3 times.
-        const need = Math.min(targets.length, 2);
-        let settled = 0, answered = 0, grace = null, done = false;
-        const finish = () => { if (done) return; done = true; clearTimeout(grace); resolve(out.slice()); };
+        const quorum = targets.length >= 3 ? 2 : 1;
+        const graceMs = targets.length >= 3
+          ? Number(process.env.CORTEX_COUNCIL_GRACE_MS || 10000)
+          : Number(process.env.CORTEX_COUNCIL_PAIR_GRACE_MS || 15000);
+        let settled = 0, answered = 0, grace = null, hardTimer = null, done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          clearTimeout(grace);
+          clearTimeout(hardTimer);
+          resolve(out.slice());
+        };
+        if (councilMaxMs > 0) hardTimer = setTimeout(finish, councilMaxMs);
         const attempt = async (site, n) => {
-          let r = await sendPromptViaExtension(site, textBody, sessionKey, mergedOpts)
+          const remaining = councilMaxMs > 0 ? (councilMaxMs - (Date.now() - councilStartMs)) : 0;
+          const callOpts = councilMaxMs > 0
+            ? { ...mergedOpts, timeoutMs: Math.min(mergedOpts.timeoutMs || 120000, Math.max(15000, remaining - 2000)) }
+            : mergedOpts;
+          let r = await sendPromptViaExtension(site, textBody, sessionKey, callOpts)
             .catch((err) => ({ ok: false, status: "failed", site, error: err.message }));
           if (r && r.ok && !isStrongReply(r.reply)) r = { ...r, ok: false, status: "failed", error: `weak/error reply: ${String(r.reply || "").slice(0, 120)}` };
-          if ((!r || !r.ok) && n < 3 && !done) { trace("retry", site, n + 1, r?.error); return attempt(site, n + 1); }
+          const leftMs = councilMaxMs > 0 ? (councilMaxMs - (Date.now() - councilStartMs)) : 999999;
+          if ((!r || !r.ok) && n < maxRetries && !done && leftMs > 25000) {
+            trace("retry", site, n + 1, r?.error);
+            return attempt(site, n + 1);
+          }
           return { ...r, attempts: n + 1 };
         };
         targets.forEach((site, i) => {
@@ -1526,16 +1684,23 @@ async function handleMentorTool(name, args = {}, opts = {}) {
               out[i] = r;
               settled++;
               if (r && r.ok && r.reply) answered++;
+              if (done && !opts.brother && !continueThread && r && r.tabId != null && r.status !== "streaming") {
+                closeJudgeTab(r.tabId, r.site, sessionKey, mergedOpts);
+              }
               if (settled === targets.length) finish();
-              else if (answered >= need && !grace) grace = setTimeout(finish, Number(process.env.CORTEX_COUNCIL_GRACE_MS || 12000));
+              else if (answered >= quorum && !grace) grace = setTimeout(finish, graceMs);
             });
         });
       });
+      if (!opts.brother && !continueThread) {
+        await Promise.all(results.filter((r) => r && r.tabId != null && r.status !== "streaming")
+          .map((r) => closeJudgeTab(r.tabId, r.site, sessionKey, mergedOpts)));
+      }
       councilDeadStreak = results.some((r) => r && r.ok && r.reply) ? 0 : councilDeadStreak + 1;
       const strong = results.filter((r) => r && r.ok && isStrongReply(r.reply)).length;
-      const need = Math.min(targets.length, 2);
+      const minStrong = 1;
       const text = synthesizeMaximizer(results, "ask");
-      if (strong < need) throw new Error(`HARD FAIL: ${strong}/${need} strong reviews after 3 retries per failing judge. Do not proceed on this.
+      if (strong < minStrong) throw new Error(`HARD FAIL: ${strong}/${targets.length} strong reviews after retries. Do not proceed on this.
 
 ${text}`);
       return text;
@@ -1567,9 +1732,10 @@ async function handleBrowserTool(name, args = {}) {
   const groupName = process.env.CORTEX_GROUP_NAME || path.basename(sessionKey) || "";
   const groupTitle = groupName ? `Cortex · ${groupName.slice(0, 18)}` : "Cortex";
   const groupParams = {
-    groupKey: `cortex-surf:${sessionKey}`,
+    groupKey: `cortex-surf:${SESSION_TAG}`,
     groupTitle,
     groupColor: "orange",
+    tabLabel: tabLabel("surf"),
     ...args,
   };
 
@@ -1793,7 +1959,18 @@ function startStdioServer(mode) {
     if (!globalThis.__cxUsedBrowser) return;
     const sk = process.env.CORTEX_SESSION_KEY || process.cwd();
     setTimeout(() => process.exit(0), 3500).unref();
-    callExtension("release_tabs", { groupKey: `cortex-surf:${sk}` }, 3000).catch(() => {}).finally(() => process.exit(0));
+    callExtension("release_tabs", { groupKey: `cortex-surf:${SESSION_TAG}` }, 3000).catch(() => {}).finally(() => process.exit(0));
+  });
+  // Each agent warms its own brother and council tabs at start.
+  if (mode === "mentor" && PREWARM) setTimeout(() => { prewarmAll().catch(() => {}); }, 0);
+  // Mentor session over: close this agent's tabs, brother's too (its thread
+  // URL is saved, and the next agent opens its own warm tab).
+  if (mode === "mentor") rl.on("close", () => {
+    const toClose = [...new Set([...councilTabIds, ...brotherTabIds])];
+    if (!toClose.length) return;
+    setTimeout(() => process.exit(0), 3500).unref();
+    Promise.all(toClose.map((pageId) => callExtension("close_page", { groupKey: COUNCIL_KEY, pageId }, 2500).catch(() => {})))
+      .finally(() => process.exit(0));
   });
   const write = (obj) => process.stdout.write(JSON.stringify(obj) + "\n");
 
@@ -1897,4 +2074,6 @@ module.exports = {
   hubGetStatus,
   callExtension,
   handleBrowserTool,
+  prewarmAll,
+  warmPromises,
 };
