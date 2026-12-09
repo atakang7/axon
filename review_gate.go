@@ -243,7 +243,7 @@ func (a *Agent) contractBlock(name string, input json.RawMessage) string {
 	for _, p := range paths {
 		only = only && sameFile(p, c)
 	}
-	if only || a.session.contractAgreed(c) {
+	if only || a.session.contractAgreed(c) || a.brotherStarted() {
 		return ""
 	}
 	return "contract first: nothing but " + c + " may be written until your brother has agreed to it. Write " + c + " with: Goal (one line); Quality bar (what a top studio would ship, named references); Tech stack (exact libraries, versions, how it is served); Screens and states (every one a player sees); Acceptance checks (each one observable in a screenshot or a command, pass/fail); Out of scope; Applied Memory (the memory IDs you were given that this contract follows, or none). Then call brother with " + c + " in artifacts and ask what is missing, vague or below the bar; ask it to name every gap in one reply (not one per round) and answer AGREED or NOT YET; fix them all at once and send it back until it answers AGREED. Every later decision follows the contract."
