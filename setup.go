@@ -205,7 +205,11 @@ func withoutExcluded(tools []Tool, exclude []string) []Tool {
 // and, when an explorer model is set, explore. Those two are bound to the
 // agent rather than the session, because they act on its context and models.
 func (a *Agent) ownTools() []Tool {
-	return withoutExcluded(builtinTools(a.session, a.shells, a.limits, nil), a.excludeBuiltins)
+	own := builtinTools(a.session, a.shells, a.limits, nil)
+	if len(a.explorers) > 0 {
+		own = append(own, a.exploreTool())
+	}
+	return withoutExcluded(own, a.excludeBuiltins)
 }
 
 // rebindTools rebuilds the tool list after the session or the explorer
