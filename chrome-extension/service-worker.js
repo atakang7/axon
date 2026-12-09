@@ -29,19 +29,41 @@ const mem = {
   groups: {},          // groupKey -> groupId (number)
   ownedTabs: {},       // tabId (string) -> { groupKey, createdAt }
   selectedTab: {},     // groupKey -> tabId (number)
+  userActive: {},      // windowId (string) -> last non-Cortex active tabId (number)
   councilWindowId: 0,  // dedicated unfocused Chrome window for Cortex · Council so active-tab wake never touches personal tabs
 };
+
+async function seedUserActive() {
+  try {
+    const groups = await chrome.tabGroups.query({}).catch(() => []);
+    const cortexGroupIds = new Set(groups.filter((g) => g && g.title && g.title.startsWith("Cortex")).map((g) => g.id));
+    const activeTabs = await chrome.tabs.query({ active: true });
+    let changed = false;
+    for (const t of activeTabs) {
+      const isCortex = Boolean(mem.ownedTabs[String(t.id)]) ||
+        (typeof t.groupId === "number" && cortexGroupIds.has(t.groupId)) ||
+        (t.openerTabId && Boolean(mem.ownedTabs[String(t.openerTabId)]));
+      if (!isCortex && mem.userActive[String(t.windowId)] !== t.id) {
+        mem.userActive[String(t.windowId)] = t.id;
+        changed = true;
+      }
+    }
+    if (changed) await saveState();
+  } catch { /* ignore */ }
+}
 
 async function loadState() {
   if (stateLoaded) return;
   try {
-    const stored = await chrome.storage.local.get(["groups", "ownedTabs", "selectedTab", "councilWindowId"]);
+    const stored = await chrome.storage.local.get(["groups", "ownedTabs", "selectedTab", "userActive", "councilWindowId"]);
     if (stored.groups) Object.assign(mem.groups, stored.groups);
     if (stored.ownedTabs) Object.assign(mem.ownedTabs, stored.ownedTabs);
     if (stored.selectedTab) Object.assign(mem.selectedTab, stored.selectedTab);
+    if (stored.userActive) Object.assign(mem.userActive, stored.userActive);
     if (stored.councilWindowId) mem.councilWindowId = Number(stored.councilWindowId) || 0;
   } catch { /* ignore */ }
   stateLoaded = true;
+  await seedUserActive();
 }
 
 async function saveState() {
@@ -50,6 +72,7 @@ async function saveState() {
       groups: mem.groups,
       ownedTabs: mem.ownedTabs,
       selectedTab: mem.selectedTab,
+      userActive: mem.userActive,
       councilWindowId: mem.councilWindowId || 0,
     });
   } catch { /* ignore */ }
@@ -113,10 +136,39 @@ async function getUserWindowId() {
 // Never steal the user's screen: remember the user's own active tab per window; when a Cortex tab
 // spawns a new tab (target=_blank, "Apply on company website") Chrome activates it, so put the user back
 // and adopt the new tab silently into the Cortex group.
-const userActive = {};
+async function restoreUserTab(windowId, avoidTabId) {
+  const back = mem.userActive[String(windowId)];
+  if (!back || back === avoidTabId) return;
+  try {
+    await chrome.tabs.update(back, { active: true });
+  } catch {
+    delete mem.userActive[String(windowId)];
+  }
+}
+
 chrome.tabs.onActivated.addListener(async ({ tabId, windowId }) => {
   await loadState();
-  if (!mem.ownedTabs[String(tabId)]) userActive[windowId] = tabId;
+  let tab = null;
+  try { tab = await chrome.tabs.get(tabId); } catch { return; }
+  const spawnedByCortex = Boolean(tab.openerTabId && mem.ownedTabs[String(tab.openerTabId)]);
+  if (spawnedByCortex && !mem.ownedTabs[String(tabId)]) {
+    // Chrome activated a popup/target=_blank tab before adoptTab finished: bounce user back immediately.
+    await restoreUserTab(windowId, tabId);
+    return;
+  }
+  let inCortexGroup = false;
+  if (typeof tab.groupId === "number" && tab.groupId >= 0) {
+    try {
+      const g = await chrome.tabGroups.get(tab.groupId);
+      inCortexGroup = Boolean(g && g.title && g.title.startsWith("Cortex"));
+    } catch { /* ignore */ }
+  }
+  if (!mem.ownedTabs[String(tabId)] && !inCortexGroup) {
+    if (mem.userActive[String(windowId)] !== tabId) {
+      mem.userActive[String(windowId)] = tabId;
+      await saveState();
+    }
+  }
 });
 chrome.tabs.onCreated.addListener((tab) => { adoptTab(tab); });
 // Idempotent: the listener and the click that opened the tab may both call it.
@@ -128,9 +180,13 @@ async function adoptTab(tab) {
   mem.ownedTabs[String(tab.id)] = { groupKey: gk, createdAt: Date.now() };
   mem.selectedTab[gk] = tab.id; mem.selectedTab.__last = tab.id;
   await saveState();
+  // Restore the user's active tab FIRST before grouping/trimming so focus never lingers on the new tab.
+  let isActive = Boolean(tab.active);
+  if (!isActive) {
+    try { isActive = Boolean((await chrome.tabs.get(tab.id)).active); } catch { /* ignore */ }
+  }
+  if (isActive) await restoreUserTab(tab.windowId, tab.id);
   try { const og = (await chrome.tabs.get(tab.openerTabId)).groupId; if (og > -1) await chrome.tabs.group({ groupId: og, tabIds: [tab.id] }); } catch { /* ignore */ }
-  const back = userActive[tab.windowId];
-  if (tab.active && back) { try { await chrome.tabs.update(back, { active: true }); } catch { /* ignore */ } }
   await trimTabs(gk, tab.id);
 }
 
@@ -184,25 +240,28 @@ async function putTabInGroup(tabId, groupKey, groupTitle, groupColor, collapsed 
   const tab = await chrome.tabs.get(tabId);
   // Never pull a tab into a group in another window (that moves it into the user's window).
   if (typeof groupId === "number") { try { const g = await chrome.tabGroups.get(groupId); if (g.windowId !== tab.windowId) { const same = (await chrome.tabGroups.query({ title: groupTitle, windowId: tab.windowId }))[0]; groupId = same ? same.id : undefined; } } catch { groupId = undefined; } }
+  const isNewGroup = typeof groupId !== "number";
   const newGroupId = await chrome.tabs.group(
-    typeof groupId === "number"
+    !isNewGroup
       ? { groupId, tabIds: [tabId] }
       : { createProperties: { windowId: tab.windowId }, tabIds: [tabId] }
   );
-  await chrome.tabGroups.update(newGroupId, {
+  const groupUpdate = {
     title: groupTitle,
     color: groupColor || "orange",
-    collapsed: Boolean(collapsed),
-  });
+  };
+  if (isNewGroup) groupUpdate.collapsed = Boolean(collapsed);
+  await chrome.tabGroups.update(newGroupId, groupUpdate);
   mem.groups[groupKey] = newGroupId;
   mem.ownedTabs[String(tabId)] = { groupKey, createdAt: Date.now() };
   await saveState();
   return newGroupId;
 }
 
-async function createGroupedTab({ groupKey, groupTitle, groupColor, url, active = true, collapsed = false, windowId: explicitWindowId }) {
+async function createGroupedTab({ groupKey, groupTitle, groupColor, url, collapsed = false, windowId: explicitWindowId }) {
   const windowId = explicitWindowId || await getTargetWindowId();
-  const tab = await chrome.tabs.create({ windowId, url: url || "about:blank", active: Boolean(active) });
+  // Never steal focus from the user's active tab when creating an agent tab.
+  const tab = await chrome.tabs.create({ windowId, url: url || "about:blank", active: false });
   await putTabInGroup(tab.id, groupKey, groupTitle, groupColor, collapsed);
   mem.selectedTab[groupKey] = tab.id;
   mem.selectedTab.__last = tab.id;
@@ -952,7 +1011,6 @@ async function handleCommand(cmd, params = {}) {
       groupTitle,
       groupColor,
       url: targetUrl,
-      active: Boolean(params.bringToFront),
       collapsed: false,
     });
     try { await chrome.tabs.update(tab.id, { autoDiscardable: false }); } catch { /* ignore */ }
@@ -1874,9 +1932,6 @@ async function handleCommand(cmd, params = {}) {
         }
       }
       try { await chrome.tabs.update(tab.id, { autoDiscardable: false }); } catch { /* ignore */ }
-      if (tab.groupId && tab.groupId > 0) {
-        try { await chrome.tabGroups.update(tab.groupId, { collapsed: false }); } catch { /* ignore */ }
-      }
       await waitForTabCompleteOld(tab.id, 15000, didNavigate); // the caller waits for the composer itself
       await wakeBackgroundPage(tab.id);
       const updated = await chrome.tabs.get(tab.id);
@@ -1885,21 +1940,15 @@ async function handleCommand(cmd, params = {}) {
   }
 
   if (cmd === "mentor_action") {
-    // Runs inside the dedicated UNFOCUSED Council window: activating tab.id inside mem.councilWindowId
-    // gives Chromium C++ full foreground renderer/stream priority while NEVER stealing OS focus or touching personal tabs!
+    // Runs strictly in the background via CDP focus emulation + screencast: never activates tabs or steals focus.
     const tab = await assertOwnedTab(Number(params.tabId));
     const opName = params.op || "";
     const runMentorOp = async () => {
-      if (false) {
-        try { await chrome.tabs.update(tab.id, { active: true }); } catch { /* ignore */ }
-        if (opName === "inject") await new Promise((r) => setTimeout(r, 80));
-      }
       if (opName === "inject" || opName === "poll" || opName === "status") {
         await wakeBackgroundPage(tab.id);
       }
-      // Sites whose send path stalls in a hidden page (Gemini) get the council window restored, still unfocused.
       let winState = "";
-      try { const w = await chrome.windows.get(tab.windowId); winState = w.state; if (params.cfg?.needsVisibleWindow && (opName === "inject" || opName === "attach") && w.state === "minimized") { await chrome.windows.update(tab.windowId, { state: "normal", focused: false }); await new Promise((r) => setTimeout(r, 300)); } } catch { /* ignore */ }
+      try { winState = (await chrome.windows.get(tab.windowId)).state; } catch { /* ignore */ }
       // Real keystrokes for sites that ignore synthetic input (Gemini) or send a stale saved draft (ChatGPT).
       if (opName === "inject" && /gemini\.google\.com|chatgpt\.com/.test(tab.url || "")) {
         let lastWhy = "";
@@ -1971,6 +2020,20 @@ async function handleCommand(cmd, params = {}) {
             const directEls = [...document.querySelectorAll(cfg.assistantTurn)];
             const texts = keepRealTurns(directEls.map((el) => cleanNodeText(el)));
             if (texts.length) return texts;
+          }
+          // Tier 1.5: Stable semantic/data-* assistant containers (resilient to CSS-module hash changes)
+          for (const sel of [
+            "[data-response-body]",
+            "[data-chatgpt-assistant-response]",
+            "[data-dil-response]",
+            "[data-markdown-text-style='assistant-message']",
+            "[data-message-author-role='assistant']",
+          ]) {
+            const els = [...document.querySelectorAll(sel)];
+            if (els.length) {
+              const texts = keepRealTurns(els.map((el) => cleanNodeText(el)));
+              if (texts.length) return texts;
+            }
           }
           // Tier 2: Semantic assistant action-bar anchors (ChatGPT 2026 Q&A pair / Claude / Gemini)
           const anchors = [...document.querySelectorAll(
