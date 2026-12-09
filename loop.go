@@ -326,14 +326,19 @@ const limitNote = "[runtime note: this request has reached its step limit. Do no
 // runtime's own plan and check state are the report.
 func (a *Agent) reportAtLimit(ctx context.Context, calls []ToolCall) (StepResult, error) {
 	a.emit(ctx, Event{Kind: KindInfo, Text: fmt.Sprintf("step limit reached (%d model calls); asking for a report", a.maxIterations)})
+	turnCtx, cancel := context.WithCancel(ctx)
+	cf := context.CancelFunc(cancel)
+	a.turnCancel.Store(&cf)
 	a.turnNote = limitNote
-	msg, err := a.chat(ctx, a.tools)
+	msg, err := a.chat(turnCtx, a.tools)
 	a.turnNote = ""
+	a.turnCancel.Store(nil)
+	cancel()
 	if errors.Is(err, context.Canceled) {
 		return StepResult{Turn: a.session.Turn, ToolCalls: calls}, ErrInterrupted
 	}
 	text := ""
-	if err == nil {
+	if err == nil && msg != nil {
 		text = msg.Content
 	}
 	if strings.TrimSpace(text) == "" {

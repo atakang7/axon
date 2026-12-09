@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"unicode/utf8"
 )
 
 // ---------------------------------------------------------------------------
@@ -63,6 +64,9 @@ func parseAndValidateReadInput(raw json.RawMessage, ws Workspace) (*readInput, s
 
 func ReadTool(ws Workspace, lim Limits) Tool {
 	limit := lim.ReadLines
+	if limit <= 0 {
+		limit = DefaultLimits().ReadLines
+	}
 	one := func(p readInput, abs string) (string, error) {
 		if p.Mode == readOutline {
 			return outline(abs)
@@ -165,7 +169,11 @@ func readSliceMode(abs string, offset, limit int) (string, error) {
 		if line >= offset {
 			text = strings.TrimRight(text, "\n")
 			if len(text) > lineDisplayCap {
-				text = text[:lineDisplayCap] + "...[line truncated]"
+				cut := lineDisplayCap
+				for cut > 0 && !utf8.RuneStart(text[cut]) {
+					cut--
+				}
+				text = text[:cut] + "...[line truncated]"
 			}
 			out = append(out, fmt.Sprintf("%d\t%s", line, text))
 			if len(out) >= limit {
@@ -183,6 +191,9 @@ func readSliceMode(abs string, offset, limit int) (string, error) {
 }
 
 func readFullMode(abs string, maxBytes int) (string, error) {
+	if maxBytes <= 0 {
+		maxBytes = DefaultLimits().ReadMaxBytes
+	}
 	fi, err := os.Stat(abs)
 	if err != nil {
 		return "", err
