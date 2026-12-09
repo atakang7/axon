@@ -57,7 +57,11 @@ func (a *Agent) learn(ctx context.Context) int {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
-	args, _ := json.Marshal(map[string]any{"prompt": learnPrompt})
+	prompt := learnPrompt
+	if len(a.misses) > 0 {
+		prompt += "\n\nThe runtime measured these misses in this run. Turn each into a rule that prevents it next time:\n- " + strings.Join(a.misses, "\n- ")
+	}
+	args, _ := json.Marshal(map[string]any{"prompt": prompt})
 	var tc ToolCall
 	tc.ID, tc.Function.Name, tc.Function.Arguments = "memory-learn", name, string(args)
 	res := a.runTool(ctx, tc)
