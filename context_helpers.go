@@ -151,5 +151,6 @@ func saveSessionAtomic(s *Session) error {
 	if err = os.MkdirAll(filepath.Dir(s.path), 0755); err != nil {
 		return err
 	}
-	return WriteFileAtomic(s.path, data)
+	// sessions hold conversation content: private to the user
+	return writeFileAtomicMode(s.path, data, 0o600)
 }

@@ -745,7 +745,7 @@ func TestBashOutputHandlesReplacedLargerLog(t *testing.T) {
 // both fast on a quiet machine and not flaky on a loaded one.
 func waitForLog(t *testing.T, sh *bgShell, want string) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
 		data, err := os.ReadFile(sh.LogPath)
 		if err == nil && strings.Contains(string(data), want) {

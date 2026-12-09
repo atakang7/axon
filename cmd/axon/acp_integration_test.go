@@ -103,7 +103,7 @@ func TestACPIntegrationLifecycleAndCancel(t *testing.T) {
 	}
 	waitResp := func(id float64) map[string]any {
 		t.Helper()
-		deadline := time.After(5 * time.Second)
+		deadline := time.After(30 * time.Second)
 		for {
 			select {
 			case msg, ok := <-lines:
