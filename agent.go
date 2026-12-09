@@ -604,9 +604,12 @@ func isShellFileRead(input json.RawMessage) bool {
 	if strings.Contains(cmd, "go test") || strings.Contains(cmd, "npm test") || strings.Contains(cmd, "pytest") {
 		return false
 	}
-	return strings.Contains(cmd, "sed -n ") || strings.HasPrefix(cmd, "grep -n ") ||
-		strings.Contains(cmd, "; grep -n ") || strings.Contains(cmd, "&& grep -n ")
+	return strings.Contains(cmd, "sed -n ") || shellFileSearch.MatchString(cmd)
 }
+
+// shellFileSearch spots grep/find/cat used as a first command on files, where
+// the grep, glob and read_file tools are faster (a grep -r walks .git too).
+var shellFileSearch = regexp.MustCompile(`(?:^|[;&|]\s*)(?:grep\s+(?:-\w+\s+)*-\w*[rRn]|find\s+\.|cat\s+[\w./-]+\s*$)`)
 
 // consecutiveBashFailCount counts failing bash calls in the current run since
 // the last passing bash call or council/brother consultation.

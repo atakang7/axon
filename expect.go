@@ -22,6 +22,7 @@ type runWatch struct {
 	mu        sync.Mutex
 	start     time.Time
 	judge     time.Duration
+	judges    int // judge calls; the first (the spec) is planned overhead
 	slow      []string
 	rechecks  int
 	afterPass int
@@ -46,7 +47,7 @@ func (w *runWatch) liveNote() string {
 func (w *runWatch) reset() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.start, w.judge, w.slow, w.rechecks = time.Now(), 0, nil, 0
+	w.start, w.judge, w.judges, w.slow, w.rechecks = time.Now(), 0, 0, nil, 0
 	w.afterPass, w.passed, w.edited, w.lastPass, w.warned = 0, false, false, map[string]bool{}, false
 }
 
@@ -59,6 +60,7 @@ func (w *runWatch) observe(name string, input json.RawMessage, out string, faile
 	}
 	if isBrotherTool(name) || isCouncilTool(name) {
 		w.judge += d
+		w.judges++
 		return
 	}
 	if d > expectToolMax && !isThinkingTool(name) {
@@ -100,7 +102,7 @@ func (w *runWatch) misses() []string {
 	if n := len(w.slow); n > 0 {
 		m = append(m, fmt.Sprintf("%d tool call(s) took over %s without thinking (%s)", n, expectToolMax, strings.Join(w.slow[:min(n, 3)], "; ")))
 	}
-	if total := time.Since(w.start); total > time.Minute && float64(w.judge) > expectJudgeMax*float64(total) {
+	if total := time.Since(w.start); total > time.Minute && w.judges > 1 && float64(w.judge) > expectJudgeMax*float64(total) {
 		m = append(m, fmt.Sprintf("%.0f%% of the run waited on brother/council (%s of %s)", 100*float64(w.judge)/float64(total), w.judge.Round(time.Second), total.Round(time.Second)))
 	}
 	if w.rechecks > 0 {
