@@ -57,6 +57,32 @@ What to report:
 - claim: one short sentence on what the quoted code means for the question.
 - What the question asks about but you could not find goes in not_found, with where you searched.`
 
+// exploreTool is bound to the agent: it uses the agent's workspace, limits and
+// explorer model, and adds the explorer's spend to the session.
+func (a *Agent) exploreTool() Tool {
+	return Tool{
+		Name:        toolExplore,
+		Description: exploreDescription,
+		Schema: obj("object", props{
+			"question": strSchema("What to find out, as a specific question."),
+			"paths":    arr(strSchema("A file or directory to start from.")),
+		}, []string{"question"}),
+		Fn: func(ctx context.Context, raw json.RawMessage) (string, error) {
+			var in struct {
+				Question string   `json:"question"`
+				Paths    []string `json:"paths"`
+			}
+			if err := json.Unmarshal(raw, &in); err != nil {
+				return "", err
+			}
+			if strings.TrimSpace(in.Question) == "" {
+				return "", errors.New("question is required")
+			}
+			return a.explore(ctx, strings.TrimSpace(in.Question), in.Paths)
+		},
+	}
+}
+
 // exploreReport is the report tool's argument.
 type exploreReport struct {
 	Facts    []exploreFact `json:"facts"`

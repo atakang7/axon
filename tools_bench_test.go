@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -34,6 +37,17 @@ func TestToolBench(t *testing.T) {
 	}
 	big := strings.Repeat("row,alpha,beta,gamma,delta,epsilon,zeta,eta,theta\n", 100000) // ~5 MB
 	os.WriteFile(filepath.Join(dir, "big.csv"), []byte(big+"MARKER_END\n"), 0o644)
+	// A 1600x1600 noisy PNG (~7 MB) so view_image does real work.
+	img := image.NewRGBA(image.Rect(0, 0, 1600, 1600))
+	for y := 0; y < 1600; y++ {
+		for x := 0; x < 1600; x++ {
+			img.Set(x, y, color.RGBA{uint8(x * y), uint8(x ^ y), uint8(x + y*7), 255})
+		}
+	}
+	if f, err := os.Create(filepath.Join(dir, "shot.png")); err == nil {
+		png.Encode(f, img)
+		f.Close()
+	}
 
 	shells := NewBackgroundShellsAt(filepath.Join(t.TempDir(), "bg"))
 	tools := map[string]Tool{}
@@ -58,6 +72,7 @@ func TestToolBench(t *testing.T) {
 	shellID := regexp.MustCompile(`shell_id:\s*(\S+)`)
 	for i := 0; i < 10; i++ {
 		call("read_file", `{"path":"big.csv"}`)
+		call("view_image", `{"path":"shot.png"}`)
 		call("read_file", fmt.Sprintf(`{"path":"pkg%02d/sub%d/file%04d.go"}`, i%40, i%5, i))
 		call("write_file", fmt.Sprintf(`{"path":"out/w%d.txt","content":"%s"}`, i, mb))
 		call("edit", fmt.Sprintf(`{"path":"out/w%d.txt","old_string":"%s","new_string":"y"}`, i, strings.Repeat("x", 1<<20)))
