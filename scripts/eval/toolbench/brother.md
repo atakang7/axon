@@ -1,0 +1,4 @@
+﻿This is a tool speed benchmark. Do not write, edit or create any file. Make exactly one tool call per reply, in the order given. Do not skip, merge or parallelize calls. When all calls are done, reply with the single word DONE.
+Call brother 10 times. Each call asks a substantial engineering question and attaches the named files as artifacts:
+1 review loop.go's finish logic for bugs (loop.go); 2 critique the gate design (team_gate.go, review_gate.go); 3 is brother_async.go race-free (brother_async.go); 4 propose a faster tool grouping (gather.go); 5 review memory scoring (memory_v2.go); 6 review context pruning (assemble.go); 7 review the expectation watcher (expect.go); 8 review the search tool's timeout handling (tool_search.go); 9 review the background shell design (tool_exec.go); 10 rank the 3 biggest speed wins in this agent (agent.go, loop.go).
+Then call direction_checkpoint 10 times, each with a one-line status of a different imaginary step.

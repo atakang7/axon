@@ -1,0 +1,2 @@
+﻿This is a tool speed benchmark. Do not write, edit or create any file. Make exactly one tool call per reply, in the order given. Do not skip, merge or parallelize calls. When all calls are done, reply with the single word DONE.
+Call council_status 10 times. Then call council 10 times; each call asks for a review of one file and attaches it as an artifact: loop.go, agent.go, gather.go, expect.go, brother_async.go, team_gate.go, review_gate.go, memory_v2.go, tool_search.go, tool_exec.go.
