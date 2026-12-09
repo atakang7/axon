@@ -14,7 +14,7 @@ import (
 // added to the first tool result after it arrives. A run cannot finish before
 // the answer is in and checked against.
 
-const brotherPendingMsg = "brother is setting the bar (1-4 min). Its answer will be appended to a later tool result. Meanwhile do what any answer needs: read the code, write a failing test for the request, make the obvious fix. Do not finish before the answer arrives."
+const brotherPendingMsg = "brother is setting the bar (1-4 min). Its answer will arrive as a [brother answered] note, after a later tool result or right before you finish. Meanwhile do what any answer needs: read the code, write a failing test for the request, make the obvious fix. Do not finish before the answer arrives."
 
 type pendingBrother struct {
 	mu        sync.Mutex
@@ -89,7 +89,7 @@ func (a *Agent) brotherAnswer(ctx context.Context, wait bool) string {
 	if p.failed || a.watch.brotherDown() {
 		return "\n\n[brother failed and is down for this run: write the acceptance criteria yourself from the request and memory, test each one, and finish.]"
 	}
-	return "\n\n[brother answered your first call. These are the acceptance criteria; put each into todo_write, give each a test, and fix what your work so far misses:]\n" + p.out
+	return "\n\n[brother answered: HERE is the answer to your first brother call (it arrived after your last tool call). These are the acceptance criteria; put each into todo_write, give each a test, and fix what your work so far misses:]\n" + p.out
 }
 
 func (a *Agent) resetBrother() {

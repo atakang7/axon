@@ -151,7 +151,7 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 
 		if len(msg.ToolCalls) == 0 {
 			if ans := a.brotherAnswer(ctx, true); ans != "" {
-				a.turnNote = "You were about to finish." + ans + "\nCheck the work against it: fix what it requires, then finish."
+				a.turnNote = "You were about to finish, but brother's answer just arrived; it is below." + ans + "\nCheck the work against it: fix what it requires, then finish."
 				a.turnCancel.Store(nil)
 				cancel()
 				a.emit(ctx, Event{Kind: KindInfo, Text: "brother answered after the work; checking the work against it"})
