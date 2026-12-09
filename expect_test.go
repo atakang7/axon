@@ -1,0 +1,34 @@
+package axon
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestRunWatchMisses(t *testing.T) {
+	var w runWatch
+	w.reset()
+	cmd := func(c string) json.RawMessage { b, _ := json.Marshal(map[string]string{"command": c}); return b }
+	ok := "exit_code: 0\nok"
+	w.observe("edit", json.RawMessage(`{"path":"a.go"}`), "", false, time.Millisecond)
+	w.observe("bash", cmd("go test ./..."), ok, false, 7*time.Second)
+	w.observe("bash", cmd("go test ./..."), ok, false, time.Second)
+	for i := 0; i < 4; i++ {
+		w.observe("read_file", json.RawMessage(`{"path":"a.go"}`), "x", false, time.Millisecond)
+	}
+	got := strings.Join(w.misses(), "\n")
+	for _, want := range []string{"took over 5s", "re-ran a passing check 1", "kept going for 5 tool calls"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in:\n%s", want, got)
+		}
+	}
+
+	w.reset()
+	w.observe("edit", json.RawMessage(`{"path":"a.go"}`), "", false, time.Millisecond)
+	w.observe("bash", cmd("go test ./..."), ok, false, time.Second)
+	if m := w.misses(); len(m) != 0 {
+		t.Errorf("clean run reported misses: %v", m)
+	}
+}
