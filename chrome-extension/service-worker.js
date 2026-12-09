@@ -2028,6 +2028,7 @@ async function handleCommand(cmd, params = {}) {
       };
 
       let didNavigate = false;
+      let needsNewChat = false;
       if (!tab) {
         const cw = await ensureDedicatedCouncilWindow(null, params.targetUrl);
         if (cw.createdTab) {
@@ -2061,6 +2062,9 @@ async function handleCommand(cmd, params = {}) {
         // A prewarmed tab already on the new-chat page needs no reload.
         if (params.newThread && isAlreadyFreshHome(tab.url, params.targetUrl)) {
           // warm: keep it
+        } else if (params.newThread && params.clickNewChat && params.hostMatch && (tab.url || "").includes(params.hostMatch) && !params.forceNavigate) {
+          // same site: the bridge clicks the site's own "New chat" (no page load)
+          needsNewChat = true;
         } else if (params.newThread) {
           await chrome.tabs.update(tab.id, { url: params.targetUrl, active: false });
           didNavigate = true;
@@ -2070,12 +2074,12 @@ async function handleCommand(cmd, params = {}) {
         }
       }
       try { await chrome.tabs.update(tab.id, { autoDiscardable: false }); } catch { /* ignore */ }
-      return { tabId: tab.id, didNavigate };
-    }).then(async ({ tabId, didNavigate }) => withKeyLock("tab:" + tabId, async () => {
+      return { tabId: tab.id, didNavigate, needsNewChat };
+    }).then(async ({ tabId, didNavigate, needsNewChat }) => withKeyLock("tab:" + tabId, async () => {
       await waitForTabCompleteOld(tabId, 15000, didNavigate); // the caller waits for the composer itself
       await wakeBackgroundPage(tabId);
       const updated = await chrome.tabs.get(tabId);
-      return { tabId: updated.id, url: updated.url, title: updated.title || "", navigated: didNavigate };
+      return { tabId: updated.id, url: updated.url, title: updated.title || "", navigated: didNavigate, needsNewChat: Boolean(needsNewChat) };
     }));
   }
 
@@ -2274,7 +2278,22 @@ async function handleCommand(cmd, params = {}) {
           editables.sort((a, b) => b.getBoundingClientRect().width - a.getBoundingClientRect().width);
           const buttons = [...document.querySelectorAll("button")].filter(visible);
           const sendEl = buttons.find((b) => /send|submit|up arrow/i.test((b.getAttribute("aria-label") || "") + " " + (b.getAttribute("data-testid") || ""))) || null;
-          return { composer: cssPath(editables[0] || null), sendButton: cssPath(sendEl) };
+          const links = [...document.querySelectorAll("a, button")];
+          const newEl = links.find((el) => /new chat/i.test((el.getAttribute("aria-label") || "") + " " + (el.getAttribute("data-testid") || el.getAttribute("data-test-id") || "") + " " + (el.textContent || "").trim().slice(0, 30)) || /create-new-chat|new-chat/i.test(el.getAttribute("data-testid") || el.getAttribute("data-test-id") || "")) || null;
+          return { composer: cssPath(editables[0] || null), sendButton: cssPath(sendEl), newChat: cssPath(newEl) };
+        }
+        if (op === "new_chat") {
+          const sel = cfg.newChat || "";
+          const el = (sel && (queryVisible(sel) || document.querySelector(sel))) || null;
+          if (!el) return { ok: false, reason: "no-new-chat-element" };
+          const before = location.href;
+          el.click();
+          for (let i = 0; i < 30; i++) {
+            await __sleep(100);
+            const turns = cfg.assistantTurn ? document.querySelectorAll(cfg.assistantTurn).length : 0;
+            if (location.href !== before && !turns && queryVisible(cfg.composer)) return { ok: true, url: location.href };
+          }
+          return { ok: false, reason: "clicked-but-chat-not-empty", url: location.href };
         }
         if (op === "upgrade_tier") {
           const btn = queryVisible(cfg.modelBadge);
