@@ -32,11 +32,14 @@ for r in rows:
     by[(r["label"], r["task"])].append(r)
 
 def agg(rs):
-    o = [r.get("observe") or {} for r in rs]
+    # Times only from runs that were not suspended (machine slept, run hung).
+    awake = [r for r in rs if not (r.get("observe") or {}).get("suspended")]
+    timed = awake or rs
+    o = [r.get("observe") or {} for r in timed]
     m = lambda f: statistics.mean(f(x) for x in o) if o else 0
     return {
         "n": len(rs), "pass": sum(r["verdict"].startswith("PASS") for r in rs),
-        "secs": statistics.mean(r["seconds"] for r in rs),
+        "secs": statistics.mean(r["seconds"] for r in timed),
         "calls": statistics.mean(r["tool_calls"] for r in rs),
         "cost": statistics.mean(r["cost"] for r in rs),
         "slow_s": m(lambda x: x.get("slow_tool_s", 0)), "dup": m(lambda x: x.get("dup_calls", 0)),
@@ -63,3 +66,6 @@ for l in labels:
         a = agg(rs)
         print(fmt.format("ALL", l, f'{a["pass"]}/{a["n"]}', round(a["secs"]), round(a["answer"]), round(a["judge"]), round(a["calls"]), f'{a["cost"]:.3f}',
                          round(a["slow_s"]), round(a["dup"], 1), round(a["idle"], 1), round(a["loop"]), round(a["nudge"], 1), round(a["fail"], 1)))
+susp = [f'{r["task"]}/{r["label"]}' for r in rows if (r.get("observe") or {}).get("suspended")]
+if susp:
+    print(f"\n{len(susp)} suspended run(s) left out of the times: " + ", ".join(susp))
