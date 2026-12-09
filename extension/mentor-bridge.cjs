@@ -425,7 +425,7 @@ const DEFAULT_BOXES = {
       composer: "#prompt-textarea, div.ProseMirror[role='textbox'], [aria-label='Ask ChatGPT'], div[contenteditable='true'][id*='prompt'], textarea[placeholder*='Ask']",
       sendButton: "button[data-testid='send-button'], button[aria-label*='Send prompt' i], button[aria-label='Send'], form button[type='submit']",
       stopButton: "button[data-testid='stop-button'], button[aria-label*='Stop streaming' i], button[aria-label*='Stop generating' i], button[aria-label='Stop']",
-      assistantTurn: "[class*='MarkdownRoot-'], [class*='DilResponseRoot-'], [data-message-author-role='assistant'], article [data-message-author-role='assistant']",
+      assistantTurn: "[data-response-body], [class*='MarkdownRoot-'], [class*='DilResponseRoot-'], [data-message-author-role='assistant'], article [data-message-author-role='assistant']",
       modelBadge: "button[aria-label*='Select ChatGPT model' i], button[data-testid='model-switcher-dropdown-button'], button[aria-label*='Model selector' i]",
       frontierPatterns: ["select chatgpt model", "o3", "o4", "pro", "thinking", "gpt-5", "5.", "4.5", "chatgpt plus"],
       weakPatterns: ["mini", "instant", "3.5", "free"],
@@ -1207,12 +1207,11 @@ const BROWSER_TOOLS = [
   },
   {
     name: "select_page",
-    description: "Select a tab inside Cortex's Tab Group by pageId.",
+    description: "Select a tab inside Cortex's Tab Group by pageId (background only, never steals focus).",
     inputSchema: {
       type: "object",
       properties: {
         pageId: { type: "number" },
-        bringToFront: { type: "boolean" },
       },
       required: ["pageId"],
     },
