@@ -23,7 +23,7 @@ func contextCmd(args []string) error {
 	if err != nil {
 		return err
 	}
-	w, err := axon.BuildWorld(settings.World, axon.DataDir(settings))
+	w, err := buildWorld(settings.World, axon.DataDir(settings))
 	if err != nil {
 		return err
 	}

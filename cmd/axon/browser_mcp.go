@@ -63,7 +63,7 @@ func findBridgeScript() string {
 			return p
 		}
 	}
-	if exe, err := os.Executable(); err == nil {
+	if exe, err := executable(); err == nil {
 		p := filepath.Join(filepath.Dir(exe), "mentor-bridge.cjs")
 		if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
 			return p
@@ -160,8 +160,13 @@ func discoverBrowserServer() *config.MCPServer {
 	}
 }
 
-func findChromeExecutable() string {
-	if runtime.GOOS == "windows" {
+// macChromePath is where Chrome installs on macOS; a variable for tests.
+var macChromePath = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+
+func findChromeExecutable() string { return findChromeFor(runtime.GOOS) }
+
+func findChromeFor(goos string) string {
+	if goos == "windows" {
 		for _, env := range []string{"ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"} {
 			base := os.Getenv(env)
 			if base == "" {
@@ -173,10 +178,9 @@ func findChromeExecutable() string {
 			}
 		}
 	}
-	if runtime.GOOS == "darwin" {
-		const macChrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-		if _, err := os.Stat(macChrome); err == nil {
-			return macChrome
+	if goos == "darwin" {
+		if _, err := os.Stat(macChromePath); err == nil {
+			return macChromePath
 		}
 	}
 	for _, bin := range []string{"google-chrome", "google-chrome-stable", "chrome", "chromium", "chromium-browser"} {
@@ -201,8 +205,6 @@ func hasConfiguredMentorMCP(servers []config.MCPServer) bool {
 // newAgentTag is the per-agent id the bridge owns and labels Chrome tabs by.
 func newAgentTag() string {
 	b := make([]byte, 3)
-	if _, err := rand.Read(b); err != nil {
-		return ""
-	}
+	_, _ = rand.Read(b) // crypto/rand.Read never returns an error (Go 1.24+)
 	return hex.EncodeToString(b)
 }

@@ -272,11 +272,3 @@ func (a *Agent) attachContract(name string, input json.RawMessage) json.RawMessa
 	}
 	return out
 }
-
-func reviewNoteFor(contract string) string {
-	if contract == "" {
-		return reviewNote
-	}
-	return strings.Replace(reviewNote, "and call council with those screenshots as artifacts. Ask what is broken or ugly and what a top studio would change;",
-		"and call council with those screenshots and "+contract+" as artifacts. Ask them to check every acceptance check and the quality bar in "+contract+" against the screenshots, pass or fail each;", 1)
-}

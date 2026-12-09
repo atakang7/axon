@@ -169,7 +169,7 @@ func oneLineText(s string, n int) string {
 // migrateMemory brings the store up to the v2 rules (memory_v2.go). Project
 // scopes are checked against the world index.
 func migrateMemory(m *axon.MemoryStore, path string, settings axon.Settings, dry bool) error {
-	w, err := axon.BuildWorld(settings.World, axon.DataDir(settings))
+	w, err := buildWorld(settings.World, axon.DataDir(settings))
 	if err != nil {
 		return err
 	}

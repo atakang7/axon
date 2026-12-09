@@ -198,14 +198,6 @@ func readLineRange(abs string, offset, limit, maxBytes int) (string, int, int, e
 	return b.String(), last, len(lines), nil
 }
 
-func countLines(path string) int {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return 0
-	}
-	return lineCount(strings.TrimSuffix(string(data), "\n"))
-}
-
 // ---------------------------------------------------------------------------
 // edit and write_file
 // ---------------------------------------------------------------------------

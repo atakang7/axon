@@ -16,10 +16,7 @@ import (
 func stepInput(r editorRequest) (string, []string, error) {
 	var images []string
 	for _, p := range r.Images {
-		abs, err := filepath.Abs(p)
-		if err != nil {
-			return "", nil, err
-		}
+		abs, _ := filepath.Abs(p) // on failure abs is "" and Stat reports it
 		if fi, err := os.Stat(abs); err != nil || fi.IsDir() {
 			return "", nil, fmt.Errorf("Attached image %s cannot be read", p)
 		}
@@ -33,10 +30,7 @@ func stepInput(r editorRequest) (string, []string, error) {
 		}
 		b.WriteString("Attached files:")
 		for _, p := range r.Files {
-			abs, err := filepath.Abs(p)
-			if err != nil {
-				return "", nil, err
-			}
+			abs, _ := filepath.Abs(p)
 			if _, err := os.Stat(abs); err != nil {
 				return "", nil, fmt.Errorf("Attached file %s cannot be read", p)
 			}

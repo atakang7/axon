@@ -78,7 +78,6 @@ func (s *Session) view(windowBlocks int) ([]Msg, viewInfo) {
 	s.ensure()
 	var info viewInfo
 
-	cut := windowCutoff(s, windowBlocks)
 	working := windowBlocks < 0
 	n := len(s.Messages)
 
@@ -136,7 +135,6 @@ func (s *Session) view(windowBlocks int) ([]Msg, viewInfo) {
 	// A cleared or stale result stays where it was, with its call, as one
 	// line: the model still sees what it did, in order, and what came of it;
 	// only the bulk is gone.
-	elided := map[string]bool{} // tool call ids whose result is left out entirely
 	stubs := map[int]string{}
 	stubbedCalls := map[string]bool{} // calls whose result is one line: a write's body goes too
 	if working {
@@ -157,7 +155,7 @@ func (s *Session) view(windowBlocks int) ([]Msg, viewInfo) {
 
 	droppedToolCallIDs := map[string]bool{}
 	for _, m := range s.Messages {
-		if (m.Parked || cut[m.ID]) && m.Role == "assistant" && len(m.ToolCalls) > 0 {
+		if m.Parked && m.Role == "assistant" && len(m.ToolCalls) > 0 {
 			for _, tc := range m.ToolCalls {
 				if tc.ID != "" {
 					droppedToolCallIDs[tc.ID] = true
@@ -191,7 +189,7 @@ func (s *Session) view(windowBlocks int) ([]Msg, viewInfo) {
 			i = end - 1
 			continue
 		}
-		if m.Role == "tool" && (droppedToolCallIDs[m.ToolCallID] || elided[m.ToolCallID]) {
+		if m.Role == "tool" && droppedToolCallIDs[m.ToolCallID] {
 			continue
 		}
 		// A recorded reply that only copied a runtime note did nothing and
@@ -203,18 +201,6 @@ func (s *Session) view(windowBlocks int) ([]Msg, viewInfo) {
 		content := m.Content
 		toolCalls := m.ToolCalls
 		images := m.Images
-		if len(elided) > 0 && len(toolCalls) > 0 {
-			kept := make([]ToolCall, 0, len(toolCalls))
-			for _, tc := range toolCalls {
-				if !elided[tc.ID] {
-					kept = append(kept, tc)
-				}
-			}
-			if len(kept) == 0 && strings.TrimSpace(content) == "" {
-				continue
-			}
-			toolCalls = kept
-		}
 		if len(stubbedCalls) > 0 && len(toolCalls) > 0 {
 			stubbed := make([]ToolCall, len(toolCalls))
 			for j, tc := range toolCalls {
@@ -230,9 +216,6 @@ func (s *Session) view(windowBlocks int) ([]Msg, viewInfo) {
 			content = stubs[i]
 		case m.Parked:
 			content = breadcrumb(m.ID, m.ParkSummary)
-			toolCalls, images = nil, nil
-		case cut[m.ID]:
-			content = breadcrumb(m.ID, gist(s, m.ID))
 			toolCalls, images = nil, nil
 		case m.Role == "tool" && s.Trims[m.ID] != nil:
 			content = renderTrim(m, s.Trims[m.ID])
@@ -320,36 +303,6 @@ func indexLine(s *Session, m Msg, uses map[string]toolUse, stale string) string 
 		line += " — the file was edited after this read"
 	}
 	return line
-}
-
-// windowCutoff returns the IDs of active blocks that fall outside the most
-// recent windowBlocks — candidates for the free recency collapse above.
-// Already-parked blocks don't consume window budget; they're already
-// collapsed. protectedIDs (latest user, latest assistant) are never cut,
-// same guarantee the curator gives, so the window can never hide the turn
-// the model is actively answering.
-func windowCutoff(s *Session, windowBlocks int) map[string]bool {
-	cut := map[string]bool{}
-	if windowBlocks <= 0 {
-		return cut
-	}
-
-	protected := protectedIDs(s)
-
-	kept := 0
-	for i := len(s.Messages) - 1; i >= 0; i-- {
-		m := s.Messages[i]
-		if m.ID == "" || m.Parked {
-			continue
-		}
-		if kept < windowBlocks || protected[m.ID] {
-			kept++
-			continue
-		}
-		cut[m.ID] = true
-	}
-
-	return cut
 }
 
 // breadcrumb is the one-line in-context replacement for a parked block. Park

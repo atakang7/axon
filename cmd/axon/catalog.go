@@ -22,8 +22,10 @@ import (
 // config no longer has to name models. Choices (favourites, the selected
 // model, the provider route) live in models.json next to config.yaml.
 
+// openRouterAPI is OpenRouter's public API; a variable so tests can serve it.
+var openRouterAPI = "https://openrouter.ai/api/v1"
+
 const (
-	openRouterAPI   = "https://openrouter.ai/api/v1"
 	catalogTTL      = 6 * time.Hour
 	catalogTimeout  = 15 * time.Second
 	endpointTimeout = 8 * time.Second
@@ -117,10 +119,7 @@ func saveModelPrefs(p modelPrefs) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	data, err := json.MarshalIndent(p, "", "  ")
-	if err != nil {
-		return err
-	}
+	data, _ := json.MarshalIndent(p, "", "  ") // plain fields: cannot fail
 	return axon.WriteFileAtomic(path, data)
 }
 

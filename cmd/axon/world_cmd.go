@@ -11,6 +11,9 @@ import (
 	"github.com/atakang7/axon/v2"
 )
 
+// buildWorld is axon.BuildWorld; a variable so tests can make it fail.
+var buildWorld = axon.BuildWorld
+
 // worldCmd is `axon world [--json] [--episodes N] [query]`: the derived index
 // of the user's projects and sessions. With a query it prints the cards of
 // the projects that name matches; without one, a line per project.
@@ -26,7 +29,7 @@ func worldCmd(args []string) error {
 		return err
 	}
 	start := time.Now()
-	w, err := axon.BuildWorld(settings.World, axon.DataDir(settings))
+	w, err := buildWorld(settings.World, axon.DataDir(settings))
 	if err != nil {
 		return err
 	}

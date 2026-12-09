@@ -84,21 +84,14 @@ func TestUnresolvedToolFailures(t *testing.T) {
 	}
 }
 
-func TestProtectedIDsAndSaveSessionAtomic(t *testing.T) {
+func TestSaveSessionAtomic(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "sess.json")
 	s := &Session{ID: "s1", path: path, Cwd: dir}
 	s.Append(Msg{Role: "user", Content: "first"})
 	s.Append(Msg{Role: "assistant", Content: "reply1"})
 	s.Append(Msg{Role: "user", Content: "second"})
-	u2 := s.Messages[len(s.Messages)-1].ID
 	s.Append(Msg{Role: "assistant", Content: "reply2"})
-	a2 := s.Messages[len(s.Messages)-1].ID
-
-	prot := protectedIDs(s)
-	if !prot[u2] || !prot[a2] {
-		t.Fatalf("newest user (%s) and assistant (%s) must be protected: %+v", u2, a2, prot)
-	}
 
 	if err := saveSessionAtomic(s); err != nil {
 		t.Fatalf("saveSessionAtomic: %v", err)

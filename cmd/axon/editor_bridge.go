@@ -408,10 +408,16 @@ func (b *editorBridge) sideModel(role string, r editorRequest) (axon.Model, erro
 
 // useModel switches the agent to provider/model, routed to the provider the
 // user chose for that model. Nothing is chosen for them.
+// newMainClient builds the bridge's main model client; a variable so tests
+// can make a switch fail.
+var newMainClient = func(s axon.Settings, provider, model string) (axon.Model, error) {
+	return s.NewFreeFirstClient(provider, model)
+}
+
 func (b *editorBridge) useModel(provider, model string) error {
 	route := resolveRoute(b.settings, provider, model, b.prefs)
 	settings := b.settings.WithRoute(provider, model, route)
-	client, err := settings.NewFreeFirstClient(provider, model)
+	client, err := newMainClient(settings, provider, model)
 	if err != nil {
 		return err
 	}

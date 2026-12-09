@@ -76,7 +76,7 @@ type Consolidation struct {
 
 // userSignal marks a user message that may carry something durable: a
 // preference, a rule, a correction, a verdict. Without one, no model call.
-var userSignal = regexp.MustCompile(`(?i)\b(always|never|don'?t|do not|dont|stop|prefer|i like|i love|i hate|i want|must|should|meant|mean|instead|remember|call|perfect|great|good|bad|cheap|ugly|wrong|approve|approved|nope|asla|hep|her zaman|istemiyorum|isterim|sevmedim|beğen|güzel|kötü|ucuz|berbat|yanlış)\b|!{2,}|[A-ZİĞÜŞÖÇ]{4,} [A-ZİĞÜŞÖÇ]{4,}`)
+var userSignal = regexp.MustCompile(`(?i)\b(always|never|don'?t|do not|dont|stop|prefer|i like|i love|i hate|i want|must|should|meant|mean|instead|remember|call|perfect|great|good|bad|cheap|ugly|wrong|approve|approved|nope|asla|hep|her zaman|istemiyorum|isterim|sevmedim|beğen|güzel|kötü|ucuz|berbat|yanlış)\b|!{2,}|(?-i:[A-ZİĞÜŞÖÇ]{4,} [A-ZİĞÜŞÖÇ]{4,})`)
 
 // correction marks a user message that corrects what was understood.
 var correction = regexp.MustCompile(`(?i)\b(i meant|not that one|wrong (project|repo|one)|başka proje|onu değil|yanlış proje)\b`)
