@@ -32,6 +32,11 @@ type Plain struct {
 	// tool card never begins mid-sentence after streamed text.
 	atLineStart bool
 
+	// outAtLineStart tracks whether stdout itself ended with a newline, so
+	// Close() still terminates redirected stdout even when stderr notices
+	// arrived after the last token.
+	outAtLineStart bool
+
 	// open holds the cards whose tools have not returned. It exists because
 	// a failed tool produces two events — an error and then a result — and
 	// only the first of them may print a footer.
@@ -47,11 +52,12 @@ const plainWidth = 100
 // errOut.
 func NewPlain(out, errOut io.Writer) *Plain {
 	return &Plain{
-		out:         out,
-		err:         errOut,
-		width:       plainWidth,
-		atLineStart: true,
-		open:        map[string]toolCard{},
+		out:            out,
+		err:            errOut,
+		width:          plainWidth,
+		atLineStart:    true,
+		outAtLineStart: true,
+		open:           map[string]toolCard{},
 	}
 }
 
@@ -91,7 +97,9 @@ func (p *Plain) Emit(_ context.Context, e axon.Event) {
 			return
 		}
 		fmt.Fprint(p.out, e.Text)
-		p.atLineStart = strings.HasSuffix(e.Text, "\n")
+		ended := strings.HasSuffix(e.Text, "\n")
+		p.atLineStart = ended
+		p.outAtLineStart = ended
 
 	case axon.KindToolCall:
 		if e.Tool == nil {
@@ -210,10 +218,11 @@ func (p *Plain) line(text string) {
 // Close finishes the output with a trailing newline when the answer did not
 // end with one, so a shell prompt does not land mid-line.
 func (p *Plain) Close() {
-	if p.atLineStart {
+	if p.outAtLineStart {
 		return
 	}
 
 	fmt.Fprintln(p.out)
 	p.atLineStart = true
+	p.outAtLineStart = true
 }

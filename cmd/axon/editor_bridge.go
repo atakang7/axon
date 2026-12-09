@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"sync"
 
@@ -19,6 +20,7 @@ import (
 type editorBridge struct {
 	mu       sync.Mutex
 	out      sync.Mutex
+	outW     io.Writer
 	wg       sync.WaitGroup
 	agent    *axon.Agent
 	cfg      config.Config
@@ -59,7 +61,11 @@ type editorRequest struct {
 func (b *editorBridge) write(v any) {
 	b.out.Lock()
 	defer b.out.Unlock()
-	_ = json.NewEncoder(os.Stdout).Encode(v)
+	w := b.outW
+	if w == nil {
+		w = os.Stdout
+	}
+	_ = json.NewEncoder(w).Encode(v)
 }
 func (b *editorBridge) emit(ctx context.Context, e axon.Event) {
 	ev := map[string]any{"kind": e.Kind.String(), "turn": e.Turn, "time": e.Time, "text": e.Text, "tool": e.Tool, "prune": e.Prune, "usage": e.Usage, "session": e.Session}
@@ -68,7 +74,7 @@ func (b *editorBridge) emit(ctx context.Context, e axon.Event) {
 	}
 	// The plan changes only through todo_write; its result carries the plan
 	// so an editor can show it while the turn runs.
-	if e.Kind == axon.KindToolResult && e.Tool != nil && e.Tool.Name == "todo_write" {
+	if e.Kind == axon.KindToolResult && e.Tool != nil && e.Tool.Name == "todo_write" && b.agent != nil && b.agent.Session() != nil {
 		ev["todos"] = append([]axon.Todo{}, b.agent.Session().Todos...)
 	}
 	b.write(map[string]any{"type": "event", "event": ev})
@@ -123,7 +129,11 @@ func (b *editorBridge) respond(r editorRequest, err error) {
 	b.write(v)
 }
 func runEditorBridge(cfg config.Config, settings axon.Settings, model axon.Model, side sideModels, trace *ui.TraceLog) error {
-	b := &editorBridge{cfg: cfg, settings: settings, trace: trace, prefs: loadModelPrefs()}
+	return runEditorBridgeWithIO(os.Stdin, os.Stdout, cfg, settings, model, side, trace)
+}
+
+func runEditorBridgeWithIO(in io.Reader, out io.Writer, cfg config.Config, settings axon.Settings, model axon.Model, side sideModels, trace *ui.TraceLog) error {
+	b := &editorBridge{outW: out, cfg: cfg, settings: settings, trace: trace, prefs: loadModelPrefs()}
 	if e, ok := settings.Providers[cfg.Provider]; ok {
 		b.route = e.Models[cfg.ModelName].Route // applied at startup by run
 	}
@@ -137,7 +147,7 @@ func runEditorBridge(cfg config.Config, settings axon.Settings, model axon.Model
 	for _, w := range cfg.Warnings {
 		b.write(map[string]any{"type": "notice", "text": w})
 	}
-	scanner := bufio.NewScanner(os.Stdin)
+	scanner := bufio.NewScanner(in)
 	scanner.Buffer(make([]byte, 65536), 16*1024*1024)
 	for scanner.Scan() {
 		var r editorRequest

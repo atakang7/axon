@@ -51,6 +51,9 @@ func stepInput(r editorRequest) (string, []string, error) {
 }
 
 func todosOf(s *axon.Session) []axon.Todo {
+	if s == nil {
+		return []axon.Todo{}
+	}
 	return append([]axon.Todo{}, s.Todos...)
 }
 
@@ -61,6 +64,9 @@ const historyResultLimit = 16 << 10
 // historyOf is the session's conversation without the system prompt (revert
 // notes stay), each tool result cut to historyResultLimit.
 func historyOf(s *axon.Session) map[string]any {
+	if s == nil {
+		return map[string]any{"path": "", "cwd": "", "title": "", "messages": []axon.Msg{}, "todos": []axon.Todo{}}
+	}
 	msgs := []axon.Msg{}
 	for _, m := range s.Messages {
 		if m.Role == "system" && !strings.HasPrefix(m.Content, "[the edit to ") {

@@ -89,15 +89,18 @@ func parseAndValidateExecInput(raw json.RawMessage, ws Workspace, lim Limits) (*
 		}
 	}
 
-	if max := lim.ExecMaxTailLines; p.TailLines > max {
+	if max := lim.ExecMaxTailLines; max > 0 && p.TailLines > max {
 		p.TailLines = max
 	}
 
 	if p.TimeoutSeconds <= 0 {
 		p.TimeoutSeconds = int(lim.ExecTimeout.Seconds())
+		if p.TimeoutSeconds <= 0 {
+			p.TimeoutSeconds = int(DefaultLimits().ExecTimeout.Seconds())
+		}
 	}
 
-	if max := int(lim.ExecMaxTimeout.Seconds()); p.TimeoutSeconds > max {
+	if max := int(lim.ExecMaxTimeout.Seconds()); max > 0 && p.TimeoutSeconds > max {
 		p.TimeoutSeconds = max
 	}
 
