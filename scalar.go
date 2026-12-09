@@ -2,6 +2,7 @@ package axon
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -49,6 +50,12 @@ func (d *Duration) UnmarshalYAML(node *yaml.Node) error {
 	// A bare number is seconds. This is the forgiving path for a file written
 	// before the units existed.
 	if n, err := strconv.ParseFloat(raw, 64); err == nil {
+		if math.IsNaN(n) || math.IsInf(n, 0) {
+			return fmt.Errorf("line %d: %q is not a finite duration", node.Line, raw)
+		}
+		if n < 0 {
+			return fmt.Errorf("line %d: duration %q must not be negative", node.Line, raw)
+		}
 		*d = Duration(time.Duration(n * float64(time.Second)))
 
 		return nil
@@ -130,7 +137,7 @@ func (b *Bytes) UnmarshalYAML(node *yaml.Node) error {
 
 		digits := strings.TrimSuffix(raw, unit.suffix)
 		n, err := strconv.ParseFloat(digits, 64)
-		if err != nil {
+		if err != nil || math.IsNaN(n) || math.IsInf(n, 0) {
 			return fmt.Errorf("line %d: %q is not a size (want e.g. \"12KB\", \"2MB\")", node.Line, raw)
 		}
 		if n < 0 {

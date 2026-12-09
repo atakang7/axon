@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -453,7 +454,11 @@ func (s PrunerSettings) Trigger(limit ModelLimit) int {
 	case PruneExtreme:
 		share = triggerShareExtreme
 	}
-	return limit.Resolved() * share / 1000
+	t := limit.Resolved() * share / 1000
+	if t < 1 && limit.Resolved() > 0 {
+		return 1
+	}
+	return t
 }
 
 // ExplorerSettings bounds one explore call. See WORKING_CONTEXT.md.
@@ -688,7 +693,7 @@ func (r Settings) Provider(endpoint, model string) (Provider, error) {
 
 func isOpenRouter(baseURL string) bool {
 	u, err := url.Parse(baseURL)
-	return err == nil && u.Host == "openrouter.ai"
+	return err == nil && strings.EqualFold(u.Hostname(), "openrouter.ai")
 }
 
 // WithRoute returns settings in which model on endpoint is routed to an
@@ -708,7 +713,9 @@ func (r Settings) WithRoute(endpoint, model, route string) Settings {
 	for k, v := range e.Models {
 		models[k] = v
 	}
-	models[model] = ModelOptions{Route: route}
+	opts := models[model]
+	opts.Route = route
+	models[model] = opts
 	e.Models = models
 	providers[endpoint] = e
 	r.Providers = providers

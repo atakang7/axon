@@ -47,7 +47,11 @@ func (t *tokenMeter) observe(model string, payloadBytes, promptTokens int) {
 	r = max(minBytesPerToken, min(maxBytesPerToken, r))
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	for _, k := range []string{meterKey(model), ""} {
+	keys := []string{""}
+	if mk := meterKey(model); mk != "" {
+		keys = append(keys, mk)
+	}
+	for _, k := range keys {
 		if old, ok := t.ratio[k]; ok {
 			t.ratio[k] = 0.7*old + 0.3*r
 		} else {

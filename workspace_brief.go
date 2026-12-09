@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"unicode/utf8"
 )
 
 // The workspace brief is what a developer knows the moment they open a
@@ -97,7 +98,11 @@ func workspaceBrief(dir string) string {
 		}
 		text := strings.TrimSpace(string(data))
 		if len(text) > briefInstructionBytes {
-			text = text[:briefInstructionBytes] + fmt.Sprintf("\n[… cut; read %s for the rest]", name)
+			cut := briefInstructionBytes
+			for cut > 0 && !utf8.RuneStart(text[cut]) {
+				cut--
+			}
+			text = text[:cut] + fmt.Sprintf("\n[… cut; read %s for the rest]", name)
 		}
 		fmt.Fprintf(&b, "\nProject instructions (%s), from the repository's authors — follow them:\n%s\n", name, text)
 		break

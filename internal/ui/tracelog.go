@@ -197,5 +197,7 @@ func (t *TraceLog) Close() error {
 	if t == nil {
 		return nil
 	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	return t.file.Close()
 }

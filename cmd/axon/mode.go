@@ -32,7 +32,11 @@ func resolveMode(flagValue string) string {
 }
 
 func prefsMode() string {
-	data, err := os.ReadFile(filepath.Join(config.UserDir(), "models.json"))
+	dir := config.UserDir()
+	if dir == "" {
+		return ""
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "models.json"))
 	if err != nil {
 		return ""
 	}
@@ -49,6 +53,7 @@ func prefsMode() string {
 func applyMode(cfg *config.Config, settings *axon.Settings, mode string) error {
 	switch mode {
 	case modeDefault:
+		modeResultNote = ""
 		return nil
 	case modeAgile:
 		if cfg.SystemPrompt == "" || cfg.SystemPrompt == config.DefaultSystemPrompt {

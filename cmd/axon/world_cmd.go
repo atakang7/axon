@@ -51,8 +51,10 @@ func worldCmd(args []string) error {
 	}
 	for _, p := range w.Projects {
 		var names []string
-		for _, n := range p.Names[1:] {
-			names = append(names, n.Form)
+		if len(p.Names) > 1 {
+			for _, n := range p.Names[1:] {
+				names = append(names, n.Form)
+			}
 		}
 		fmt.Printf("%-36s %s  %s\n", p.ID, p.Active.Format("2006-01-02"), strings.Join(names, ", "))
 	}

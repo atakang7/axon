@@ -222,6 +222,8 @@ func (a *Agent) rebindTools() {
 // Background shells are killed.
 func (a *Agent) Reset() {
 	a.shells.KillAll()
+	a.clearBrowserHosts()
+	a.titleCh = nil
 
 	a.session.Reset()
 	a.keptTokens = 0
@@ -279,6 +281,7 @@ func (a *Agent) Close() error {
 	}})
 
 	a.shells.KillAll()
+	a.clearBrowserHosts()
 	for _, c := range a.mcpClients {
 		c.Close()
 	}

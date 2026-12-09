@@ -128,7 +128,11 @@ func mdMemory(path string) (axon.MemoryRecord, bool) {
 		if len(w) > 80 {
 			w = w[:80]
 		}
-		text += " — " + strings.Join(w, " ")
+		if text != "" {
+			text += " — " + strings.Join(w, " ")
+		} else {
+			text = strings.Join(w, " ")
+		}
 	}
 	info, _ := os.Stat(path)
 	r := axon.MemoryRecord{Key: field("name"), Kind: kind, Scope: "project:" + filepath.Base(filepath.Dir(filepath.Dir(path))), Source: "user", Evidence: filepath.Base(path), Text: text}
@@ -150,7 +154,13 @@ func splitList(s string) []string {
 
 func oneLineText(s string, n int) string {
 	s = strings.Join(strings.Fields(s), " ")
+	if n <= 0 {
+		return ""
+	}
 	if r := []rune(s); len(r) > n {
+		if n == 1 {
+			return "…"
+		}
 		return string(r[:n-1]) + "…"
 	}
 	return s

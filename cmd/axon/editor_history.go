@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/atakang7/axon/v2"
 )
@@ -66,7 +67,11 @@ func historyOf(s *axon.Session) map[string]any {
 			continue
 		}
 		if m.Role == "tool" && len(m.Content) > historyResultLimit {
-			m.Content = m.Content[:historyResultLimit] + "\n[...]"
+			cut := historyResultLimit
+			for cut > 0 && !utf8.RuneStart(m.Content[cut]) {
+				cut--
+			}
+			m.Content = m.Content[:cut] + "\n[...]"
 		}
 		msgs = append(msgs, m)
 	}

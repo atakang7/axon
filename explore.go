@@ -115,6 +115,10 @@ func (f *flexInt) UnmarshalJSON(b []byte) error {
 	}
 	n, err := strconv.Atoi(s)
 	if err != nil {
+		if fl, ferr := strconv.ParseFloat(s, 64); ferr == nil && fl == float64(int(fl)) {
+			*f = flexInt(int(fl))
+			return nil
+		}
 		return fmt.Errorf("line %s is not a number", b)
 	}
 	*f = flexInt(n)
@@ -151,7 +155,7 @@ func (a *Agent) explore(ctx context.Context, question string, paths []string) (s
 	}
 	// Each call starts at the next model, so parallel questions spread over
 	// the pool; a model that fails or does not report hands the question on.
-	start := int(a.exploreNext.Add(1)-1) % len(pool)
+	start := int((a.exploreNext.Add(1) - 1) % uint32(len(pool)))
 	var failures []string
 	var partial *exploreStopped
 	for i := range pool {

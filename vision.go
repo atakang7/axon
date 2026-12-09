@@ -26,12 +26,12 @@ func (c *Client) acceptsImages() bool {
 		return *v
 	}
 	u, err := url.Parse(c.baseURL)
-	if err != nil || u.Host != "openrouter.ai" {
+	if err != nil || !strings.EqualFold(u.Hostname(), "openrouter.ai") {
 		return false
 	}
 	model := c.cfg.Provider.Model
 	base, _, _ := strings.Cut(model, ":")
-	cat := openRouterVision(c.baseURL + "/models")
+	cat := openRouterVision(strings.TrimRight(c.baseURL, "/") + "/models")
 	if v, ok := cat[model]; ok {
 		return v
 	}
@@ -42,8 +42,9 @@ func (c *Client) acceptsImages() bool {
 // and URL. A failed fetch is not cached, so the next request tries again.
 func openRouterVision(catalogURL string) map[string]bool {
 	visionMu.Lock()
-	defer visionMu.Unlock()
-	if m, ok := visionCache[catalogURL]; ok {
+	m, ok := visionCache[catalogURL]
+	visionMu.Unlock()
+	if ok {
 		return m
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -71,7 +72,7 @@ func openRouterVision(catalogURL string) map[string]bool {
 	if json.NewDecoder(resp.Body).Decode(&body) != nil {
 		return nil
 	}
-	m := make(map[string]bool, len(body.Data))
+	m = make(map[string]bool, len(body.Data))
 	for _, d := range body.Data {
 		for _, in := range d.Architecture.InputModalities {
 			if in == "image" {
@@ -82,7 +83,9 @@ func openRouterVision(catalogURL string) map[string]bool {
 			m[d.ID] = false
 		}
 	}
+	visionMu.Lock()
 	visionCache[catalogURL] = m
+	visionMu.Unlock()
 	return m
 }
 

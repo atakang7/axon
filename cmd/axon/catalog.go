@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -54,6 +55,8 @@ type modelPrefs struct {
 	// ReasoningEffort is the OpenRouter reasoning.effort override ("", "none",
 	// "minimal", "low", "medium", "high", "xhigh", "max"). Empty uses config/model default.
 	ReasoningEffort string `json:"reasoning_effort,omitempty"`
+	// Mode preserves the user's saved mode ("default" or "agile") across prefs saves.
+	Mode string `json:"mode,omitempty"`
 }
 
 // routeFor is the provider tag remembered for model, or "" when none was
@@ -171,8 +174,8 @@ type rawPricing struct {
 }
 
 func price(s string) float64 {
-	f, _ := strconv.ParseFloat(s, 64)
-	if f < 0 { // OpenRouter uses -1 for "variable" router pricing; see variable
+	f, err := strconv.ParseFloat(s, 64)
+	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) || f < 0 { // OpenRouter uses -1 for "variable" router pricing; see variable
 		return 0
 	}
 	return f
@@ -354,8 +357,10 @@ func searchCatalog(models []catalogModel, query string, favorites []string, limi
 		}
 		return out[i].Name < out[j].Name
 	})
-	if len(out) > limit {
+	if limit > 0 && len(out) > limit {
 		out = out[:limit]
+	} else if limit <= 0 {
+		return nil
 	}
 	return out
 }

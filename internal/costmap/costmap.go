@@ -184,15 +184,18 @@ func read(name string, r io.Reader) (*Run, error) {
 
 		switch t.Kind {
 		case "run":
-			run.Version, run.Provider, run.Model, run.Cwd = t.Run.Version, t.Run.Provider, t.Run.Model, t.Run.Cwd
-			run.StartedAt = t.Time
+			if t.Run != nil {
+				run.Version, run.Provider, run.Model, run.Cwd = t.Run.Version, t.Run.Provider, t.Run.Model, t.Run.Cwd
+				run.StartedAt = t.Time
+			}
 		case "turn_start":
 			get(turns, &order, t.Turn).Start = t.Time
 		case "turn_end":
 			get(turns, &order, t.Turn).End = t.Time
 		case apiCallKind:
-			pending = pending[:0]
-			get(turns, &order, t.Turn).Requests++
+			// Request counting and pending-cause attribution happen on "usage",
+			// which follows api_call -> wire_reply in real traces.
+			get(turns, &order, t.Turn)
 		case "tool_call":
 			if t.Tool != nil {
 				opens[t.Tool.ID] = &t
@@ -224,6 +227,9 @@ func read(name string, r io.Reader) (*Run, error) {
 				lastElapsedMS = t.Wire.ElapsedMS
 			}
 		case "usage":
+			if t.Usage == nil {
+				continue
+			}
 			tr := get(turns, &order, t.Turn)
 			u := t.Usage
 			c := Call{Role: lastRole, At: t.Time, ElapsedMS: lastElapsedMS,
@@ -245,6 +251,7 @@ func read(name string, r io.Reader) (*Run, error) {
 			run.Totals.PromptTokens += u.PromptTokens
 			run.Totals.CompletionTokens += u.CompletionTokens
 			pending = pending[:0]
+			lastElapsedMS = 0
 		}
 	}
 	if err := sc.Err(); err != nil {
@@ -267,7 +274,9 @@ func read(name string, r io.Reader) (*Run, error) {
 		run.Totals.ToolMS += tr.ToolMS
 	}
 	if !run.StartedAt.IsZero() && len(run.Turns) > 0 {
-		run.Totals.SpanMS = run.Turns[len(run.Turns)-1].End.Sub(run.StartedAt).Milliseconds()
+		if lastEnd := run.Turns[len(run.Turns)-1].End; !lastEnd.IsZero() {
+			run.Totals.SpanMS = lastEnd.Sub(run.StartedAt).Milliseconds()
+		}
 	}
 	markHeavies(run)
 	return run, nil

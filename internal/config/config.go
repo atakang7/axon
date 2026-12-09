@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -335,7 +336,13 @@ func finalize(f file, source string) (Config, error) {
 	}
 	cfg.SystemPrompt = prompt
 
-	for _, srv := range f.MCPServers {
+	names := make([]string, 0, len(f.MCPServers))
+	for name := range f.MCPServers {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		srv := f.MCPServers[name]
 		if srv.Command == "" {
 			continue
 		}
@@ -370,7 +377,14 @@ func resolveSystemPrompt(v string) (string, error) {
 		return v, nil
 	}
 
-	data, err := os.ReadFile(v)
+	path := v
+	if strings.HasPrefix(path, "~/") || strings.HasPrefix(path, `~\`) {
+		if home, err := os.UserHomeDir(); err == nil && home != "" {
+			path = filepath.Join(home, path[2:])
+		}
+	}
+
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return "", fmt.Errorf("config: read system_prompt %s: %w", v, err)
 	}
@@ -386,12 +400,19 @@ func looksLikePath(v string) bool {
 		return false
 	}
 
+	if len(v) >= 3 && ((v[0] >= 'a' && v[0] <= 'z') || (v[0] >= 'A' && v[0] <= 'Z')) && v[1] == ':' && (v[2] == '\\' || v[2] == '/') {
+		return true
+	}
+
 	return strings.HasSuffix(v, ".md") ||
 		strings.HasSuffix(v, ".txt") ||
 		strings.HasPrefix(v, "./") ||
 		strings.HasPrefix(v, "../") ||
+		strings.HasPrefix(v, `.\`) ||
+		strings.HasPrefix(v, `..\`) ||
 		strings.HasPrefix(v, "/") ||
-		strings.HasPrefix(v, "~/")
+		strings.HasPrefix(v, "~/") ||
+		strings.HasPrefix(v, `~\`)
 }
 
 // SaveModel persists a model selection back to the user config file so the
@@ -548,7 +569,7 @@ func SaveContextLimit(tokens int) error {
 		return err
 	}
 
-	setMapField(rootMapping(&root), "context_limit", strconv.Itoa(tokens))
+	setMapIntField(rootMapping(&root), "context_limit", tokens)
 
 	out, err := yaml.Marshal(&root)
 	if err != nil {
@@ -589,6 +610,26 @@ func findOrCreateMap(parent *yaml.Node, key string) *yaml.Node {
 		child,
 	)
 	return child
+}
+
+// setMapIntField sets an integer field in a mapping node, creating or replacing it.
+func setMapIntField(m *yaml.Node, key string, value int) {
+	if m.Kind != yaml.MappingNode {
+		m.Kind = yaml.MappingNode
+	}
+	s := strconv.Itoa(value)
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if m.Content[i].Value == key {
+			m.Content[i+1].Value = s
+			m.Content[i+1].Kind = yaml.ScalarNode
+			m.Content[i+1].Tag = "!!int"
+			return
+		}
+	}
+	m.Content = append(m.Content,
+		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key},
+		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: s},
+	)
 }
 
 // setMapField sets a string field in a mapping node, creating or replacing it.
