@@ -520,6 +520,9 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 		if isCouncilTool(tc.Function.Name) && a.councilCount() >= a.councilBudget() {
 			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: fmt.Sprintf("council budget reached (%d reviews this run). Decide from what they already said, run the tests, and finish.", a.councilBudget()), ToolFailed: true}, nil
 		}
+		if isBrotherTool(tc.Function.Name) && !strings.HasPrefix(tc.ID, "memory-") && a.watch.brotherDown() {
+			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: "brother is down this run (it failed after its own retries). Do not call it again. Write the acceptance criteria yourself from the request and the memory above into todo_write, test each one, and finish.", ToolFailed: true}, nil
+		}
 		if isBrotherTool(tc.Function.Name) && !strings.HasPrefix(tc.ID, "memory-") && a.judgeCount(isBrotherTool) >= a.brotherBudget() {
 			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: fmt.Sprintf("brother budget reached (%d answers this run). You already have the user's bar: apply it yourself, let the tests be the done-check, and finish.", a.brotherBudget()), ToolFailed: true}, nil
 		}

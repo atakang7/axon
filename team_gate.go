@@ -53,7 +53,7 @@ func changesFiles(name string, input json.RawMessage) bool {
 // teamBlock refuses a file change that skips brother or reviews by itself,
 // and in mentor mode refuses peeking at captured screenshots via view_image.
 func (a *Agent) teamBlock(name string, input json.RawMessage) string {
-	if a.session == nil || !a.hasBrother() {
+	if a.session == nil || !a.hasBrother() || a.watch.brotherDown() {
 		return ""
 	}
 	if name == "view_image" {

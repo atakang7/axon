@@ -204,7 +204,7 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 			if a.memory != nil {
 				a.judgeOutcome(ctx)
 				surprise := len(a.misses) > 0 || (v.wrote && v.state != "verified") || len(calls) >= 20
-				if surprise {
+				if surprise && !a.watch.brotherDown() {
 					if n := a.learn(ctx); n > 0 {
 						a.emit(ctx, Event{Kind: KindInfo, Text: fmt.Sprintf("memory: stored %d lessons from this run", n)})
 					}
