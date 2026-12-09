@@ -56,8 +56,18 @@ func TestEveryDefaultToolWorksFast(t *testing.T) {
 		t.Fatalf("no shell id in %q", bg)
 	}
 	id := m[1]
-	time.Sleep(500 * time.Millisecond)
-	call("bash_output", `{"shell_id":"`+id+`"}`, "started", sec)
+	deadline := time.Now().Add(3 * time.Second)
+	var bgOut string
+	for {
+		bgOut = call("bash_output", `{"shell_id":"`+id+`"}`, "", sec)
+		if strings.Contains(bgOut, "started") || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if !strings.Contains(bgOut, "started") {
+		t.Errorf("bash_output: want %q in %q", "started", bgOut)
+	}
 	call("kill_shell", `{"shell_id":"`+id+`"}`, "", 3*sec)
 	call("todo_write", `{"todos":[{"content":"ship it","status":"in_progress"}]}`, "", sec)
 	call("screenshot", `{"target":"a.html","wait_ms":100}`, "desktop.png", 10*sec)

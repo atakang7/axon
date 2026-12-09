@@ -109,6 +109,9 @@ var commands = map[string]command{
 		Name: "/pwd",
 		Help: "show the working directory",
 		Run: func(agent *axon.Agent, _ string) commandResult {
+			if agent == nil || agent.Session() == nil {
+				return commandResult{Err: fmt.Errorf("no active session")}
+			}
 			return commandResult{Notice: agent.Session().Cwd}
 		},
 	},
@@ -117,6 +120,9 @@ var commands = map[string]command{
 		Name: "/session",
 		Help: "show session file, turn count and pending undos",
 		Run: func(agent *axon.Agent, _ string) commandResult {
+			if agent == nil || agent.Session() == nil {
+				return commandResult{Err: fmt.Errorf("no active session")}
+			}
 			session := agent.Session()
 
 			return commandResult{Notice: fmt.Sprintf("turn %d · %d messages · %d %s · %s",
@@ -200,7 +206,7 @@ func isCommand(line string) bool {
 
 // runCommand dispatches a line already known to be a command.
 func runCommand(agent *axon.Agent, line string) commandResult {
-	name, arg, _ := strings.Cut(line, " ")
+	name, arg, _ := strings.Cut(strings.TrimSpace(line), " ")
 	name = strings.ToLower(name)
 
 	if target, ok := aliases[name]; ok {

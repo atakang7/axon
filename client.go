@@ -575,12 +575,20 @@ func (r *reply) consume(text string, stream Stream) {
 	}
 
 	for _, tc := range delta.ToolCalls {
-		if _, seen := r.toolMeta[tc.Index]; !seen {
-			meta := ToolCall{ID: tc.ID, Type: tc.Type}
-			meta.Function.Name = tc.Function.Name
-			r.toolMeta[tc.Index] = meta
+		meta, seen := r.toolMeta[tc.Index]
+		if !seen {
 			r.toolArgs[tc.Index] = &strings.Builder{}
 		}
+		if tc.ID != "" && meta.ID == "" {
+			meta.ID = tc.ID
+		}
+		if tc.Type != "" && meta.Type == "" {
+			meta.Type = tc.Type
+		}
+		if tc.Function.Name != "" && meta.Function.Name == "" {
+			meta.Function.Name = tc.Function.Name
+		}
+		r.toolMeta[tc.Index] = meta
 
 		r.toolArgs[tc.Index].WriteString(tc.Function.Arguments)
 

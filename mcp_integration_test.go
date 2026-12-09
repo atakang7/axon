@@ -143,7 +143,13 @@ func TestMCPIntegration(t *testing.T) {
 		t.Fatalf("echo_parts missing or nil schema: %+v", echoTool)
 	}
 
-	// 2. Multi-part text joined with newline + 2 distinct temp image files
+	// 2. Multi-part text joined with newline + 2 distinct temp image files (and empty/null args default to {})
+	if _, err := echoTool.Fn(context.Background(), nil); err != nil {
+		t.Fatalf("echo_parts with nil args: %v", err)
+	}
+	if _, err := echoTool.Fn(context.Background(), json.RawMessage(`null`)); err != nil {
+		t.Fatalf("echo_parts with null args: %v", err)
+	}
 	out, err := echoTool.Fn(context.Background(), json.RawMessage(`{}`))
 	if err != nil {
 		t.Fatalf("echo_parts: %v", err)

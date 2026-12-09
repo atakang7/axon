@@ -30,6 +30,12 @@ func timemapCmd(args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
+	if fs.NArg() > 1 {
+		return fmt.Errorf("usage: axon timemap [-days N] [-o file] [-no-open] [-json] [dir]")
+	}
+	if *days < 0 {
+		return fmt.Errorf("-days must be >= 0 (0 = all)")
+	}
 	dir := timemap.DefaultDir()
 	if fs.NArg() == 1 {
 		dir = fs.Arg(0)

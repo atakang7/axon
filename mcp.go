@@ -172,6 +172,9 @@ func startMCP(cfg MCPServer) (*mcpClient, []Tool, error) {
 						return "", fmt.Errorf("invalid json args: %w", err)
 					}
 				}
+				if argMap == nil {
+					argMap = map[string]any{}
+				}
 
 				callParams := map[string]any{
 					"name":      toolName,
