@@ -93,7 +93,10 @@ func embedText(r MemoryRecord) string {
 func mergeRecords(old, n MemoryRecord) MemoryRecord {
 	m := old
 	if sourceWeight[n.Source] > sourceWeight[m.Source] {
-		m.Text, m.Source, m.Key, m.Vector = n.Text, n.Source, n.Key, n.Vector
+		m.Text, m.Source, m.Vector = n.Text, n.Source, n.Vector
+		if n.Key != "" {
+			m.Key = n.Key
+		}
 		if n.Quote != "" {
 			m.Quote = n.Quote
 		}

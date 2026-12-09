@@ -47,11 +47,11 @@ func TestExecCarriesDirectoryAndExportsToTheNextCommand(t *testing.T) {
 
 func TestExecKeepsErrorLinesTheTailCutOff(t *testing.T) {
 	out := "compiling\nmain.go:3: undefined: Foo\n" + strings.Repeat("noise\n", 40) + "FAIL build\n"
-	got := errorLines(out, 30)
+	got := strings.Join(numberedErrorLines(out, 30, 0), "\n")
 	if !strings.Contains(got, "2: main.go:3: undefined: Foo") {
-		t.Fatalf("errorLines = %q", got)
+		t.Fatalf("numberedErrorLines = %q", got)
 	}
-	if errorLines("all good\nok\n", 1) != "" {
+	if numberedErrorLines("all good\nok\n", 1, 0) != nil || numberedErrorLines(out, 0, 0) != nil {
 		t.Fatal("no error lines should give nothing")
 	}
 }

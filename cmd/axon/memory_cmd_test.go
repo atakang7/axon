@@ -82,3 +82,75 @@ func TestSplitListAndOneLineText(t *testing.T) {
 		t.Errorf("oneLineText utf8 = %q, want şğüö…", s)
 	}
 }
+
+func TestMemoryCmdEndToEnd(t *testing.T) {
+	e := newCLIEnv(t)
+	mem := func(args ...string) (string, error) {
+		var err error
+		out, _ := captureStdout(t, func() { err = memoryCmd(args) })
+		return out, err
+	}
+	if _, err := mem(); err == nil {
+		t.Error("no subcommand must fail")
+	}
+	if _, err := mem("bogus"); err == nil {
+		t.Error("unknown subcommand must fail")
+	}
+	if _, err := mem("add", "-nope"); err == nil {
+		t.Error("bad add flag must fail")
+	}
+	if _, err := mem("migrate", "-nope"); err == nil {
+		t.Error("bad migrate flag must fail")
+	}
+	if _, err := mem("add", "-key", "x"); err == nil {
+		t.Error("empty text must fail")
+	}
+
+	out, err := mem("add", "-key", "style", "-about", "project:work", "-forms", "ui, panel", "prefer", "short", "answers")
+	if err != nil || !strings.Contains(out, "active") {
+		t.Fatalf("add = %q, %v", out, err)
+	}
+	if out, err = mem("add", "-key", "tone", "keep", "it", "calm"); err != nil {
+		t.Fatalf("add global = %q, %v", out, err)
+	}
+
+	dir := filepath.Join(e.root, "proj", "memory")
+	e.writeFile(t, filepath.Join(dir, "a.md"), "---\nname: tabs\ndescription: use tabs\ntype: feedback\n---\nAlways tabs.\n")
+	e.writeFile(t, filepath.Join(dir, "b.md"), "---\nname: link\ntype: reference\n---\nhttp://x\n")
+	if out, err = mem("import", dir); err != nil || !strings.Contains(out, "imported 1") {
+		t.Errorf("import = %q, %v", out, err)
+	}
+
+	if out, err = mem("list"); err != nil || !strings.Contains(out, "style") {
+		t.Errorf("list = %q, %v", out, err)
+	}
+	if out, _ = mem("list", "superseded"); strings.Contains(out, "style") {
+		t.Errorf("filtered list = %q", out)
+	}
+	if out, _ = mem("list", "all"); !strings.Contains(out, "tabs") {
+		t.Errorf("list all = %q", out)
+	}
+	if out, err = mem("search", "short", "answers"); err != nil || !strings.Contains(out, "short answers") {
+		t.Errorf("search = %q, %v", out, err)
+	}
+
+	if out, err = mem("migrate", "-dry-run"); err != nil || !strings.Contains(out, "dry run") {
+		t.Errorf("migrate dry = %q, %v", out, err)
+	}
+	if out, err = mem("migrate"); err != nil || !strings.Contains(out, "written") {
+		t.Errorf("migrate = %q, %v", out, err)
+	}
+}
+
+func TestMemoryCmdOpenErrors(t *testing.T) {
+	e := newCLIEnv(t)
+	e.writeFile(t, filepath.Join(e.userDir, "axon.yaml"), "bogus_field: 1\n")
+	if err := memoryCmd([]string{"list"}); err == nil {
+		t.Error("invalid settings must fail")
+	}
+	e.writeAxon(t, e.llm.srv.URL)
+	t.Setenv("AXON_MEMORY", e.root) // a directory, not a store
+	if err := memoryCmd([]string{"list"}); err == nil {
+		t.Error("unopenable store must fail")
+	}
+}

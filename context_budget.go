@@ -215,16 +215,6 @@ func (a *Agent) clearOldResults(tokens, lowWater int) int {
 	return cleared
 }
 
-// foldOldestRun folds the oldest finished run that is still shown in full.
-func (a *Agent) foldOldestRun() bool {
-	for _, r := range closedRuns(a.session) {
-		if a.session.foldRun(r) {
-			return true
-		}
-	}
-	return false
-}
-
 func runBytes(s *Session, r run) int {
 	n := 0
 	for _, m := range s.Messages[r.start:r.end] {
@@ -252,8 +242,4 @@ func (a *Agent) foldOldestStep() bool {
 		}
 	}
 	return false
-}
-
-func stepBytes(s *Session, st step) int {
-	return runBytes(s, run{start: st.start, end: st.end})
 }

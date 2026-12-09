@@ -262,9 +262,8 @@ func stubCallArgs(tc ToolCall) ToolCall {
 	if cmd := argString(args, "command"); len(cmd) > 400 {
 		args["command"] = truncateRunes(cmd, 300) + fmt.Sprintf(" … [%d characters]", len([]rune(cmd)))
 	}
-	if b, err := json.Marshal(args); err == nil {
-		tc.Function.Arguments = string(b)
-	}
+	b, _ := json.Marshal(args)
+	tc.Function.Arguments = string(b)
 	return tc
 }
 
@@ -296,10 +295,8 @@ func stubWriteArgs(tc ToolCall) ToolCall {
 			args[key] = fmt.Sprintf("[%d characters]", len([]rune(v)))
 		}
 	}
-	b, err := json.Marshal(args)
-	if err != nil {
-		return tc
-	}
+	// args came from Unmarshal, so it always marshals back
+	b, _ := json.Marshal(args)
 	tc.Function.Arguments = string(b)
 	return tc
 }
@@ -486,42 +483,6 @@ func truncateRunes(s string, max int) string {
 		return string(r)
 	}
 	return string(r[:max]) + "…"
-}
-
-// compactedIDs are blocks the view already shows in compact form: inside a
-// folded run or step, or replaced by a stale stub. Reviewers have nothing to
-// decide about them.
-func (s *Session) compactedIDs() map[string]bool {
-	ids := map[string]bool{}
-	mark := func(from, to int) {
-		for _, m := range s.Messages[from:to] {
-			if m.ID != "" {
-				ids[m.ID] = true
-			}
-		}
-	}
-	var uses map[string]toolUse
-	for _, r := range sessionRuns(s) {
-		if s.runFolded(r) {
-			mark(r.start+1, r.end)
-			continue
-		}
-		if len(s.Steps) == 0 {
-			continue
-		}
-		if uses == nil {
-			uses = toolUses(s)
-		}
-		for _, st := range runSteps(s, r, uses) {
-			if s.stepFolded(st) {
-				mark(st.start, st.end)
-			}
-		}
-	}
-	for i := range staleResults(s) {
-		ids[s.Messages[i].ID] = true
-	}
-	return ids
 }
 
 // ---------------------------------------------------------------------------

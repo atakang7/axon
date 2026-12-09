@@ -29,9 +29,12 @@ import (
 func main() {
 	if err := run(); err != nil {
 		fmt.Fprintf(os.Stderr, "axon: %v\n", err)
-		os.Exit(1)
+		exit(1)
 	}
 }
+
+// exit is os.Exit; a variable so a test can run main without ending.
+var exit = os.Exit
 
 // Build metadata, injected at link time by goreleaser.
 //
@@ -144,11 +147,10 @@ func run() error {
 		settings.Model.ReasoningEffort = prefs.ReasoningEffort
 	}
 	mode := resolveMode(*agentMode)
+	// applyMode lowers the effort for agile mode unless one was already
+	// chosen in the config or the editor.
 	if err := applyMode(&cfg, &settings, mode); err != nil {
 		return err
-	}
-	if mode == modeAgile {
-		settings.Model.ReasoningEffort = "low"
 	}
 
 	model, err := settings.NewFreeFirstClient(cfg.Provider, cfg.ModelName)
@@ -229,7 +231,7 @@ func runInteractive(cfg config.Config, settings axon.Settings, model axon.Model,
 	}
 	defer agent.Close()
 
-	return ui.Run(ctx, bridge, ui.Options{
+	return runUI(ctx, bridge, ui.Options{
 		Agent:        agent,
 		Context:      ctx,
 		ModelName:    cfg.ModelName,
@@ -255,10 +257,19 @@ func runInteractive(cfg config.Config, settings axon.Settings, model axon.Model,
 	})
 }
 
+// runUI is ui.Run; a variable so a test can drive the options without a terminal.
+var runUI = ui.Run
+
+// onceContext is the context a one-shot run stops on; a variable so a test
+// can stand in for Ctrl-C.
+var onceContext = func() (context.Context, context.CancelFunc) {
+	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+}
+
 // runOnce drives a single turn with no TUI. Ctrl-C ends the process here,
 // which is the ordinary expectation for a one-shot command.
 func runOnce(cfg config.Config, settings axon.Settings, model axon.Model, side sideModels, trace *ui.TraceLog, prompt string) error {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := onceContext()
 	defer stop()
 
 	renderer := ui.NewPlain(os.Stdout, os.Stderr)
@@ -307,7 +318,9 @@ func fanOut(sinks ...func(context.Context, axon.Event)) func(context.Context, ax
 // loop is stuck, not that the work was large. Counted browser goals ("apply
 // to 20") legitimately need ~8 calls per item, so the default leaves room for
 // them; AXON_MAX_ITERATIONS (or CORTEX_MAX_ITERATIONS) overrides it.
-var maxIterationsOnce = func() int {
+var maxIterationsOnce = maxIterationsFromEnv()
+
+func maxIterationsFromEnv() int {
 	for _, k := range []string{"AXON_MAX_ITERATIONS", "CORTEX_MAX_ITERATIONS"} {
 		var n int
 		if _, err := fmt.Sscanf(os.Getenv(k), "%d", &n); err == nil && n > 0 {
@@ -315,7 +328,7 @@ var maxIterationsOnce = func() int {
 		}
 	}
 	return 400
-}()
+}
 
 // newAgent constructs the runtime. Both modes go through here so they cannot
 // drift into configuring the agent differently; what legitimately differs

@@ -58,14 +58,12 @@ func timemapCmd(args []string) error {
 		enc.SetIndent("", "  ")
 		return enc.Encode(runs)
 	}
-	data, err := json.Marshal(map[string]any{
+	// Plain data: cannot fail to marshal.
+	data, _ := json.Marshal(map[string]any{
 		"generated":  time.Now().Format(time.RFC3339),
 		"categories": timemap.Categories,
 		"runs":       runs,
 	})
-	if err != nil {
-		return err
-	}
 	// Keep the data from closing the script tag.
 	page := strings.Replace(timemapHTML, "/*__DATA__*/null", strings.ReplaceAll(string(data), "</", `<\/`), 1)
 	path := *out
@@ -82,15 +80,20 @@ func timemapCmd(args []string) error {
 	return nil
 }
 
+// startCommand starts c without waiting; a variable so tests open nothing.
+var startCommand = func(c *exec.Cmd) error { return c.Start() }
+
 func openInBrowser(path string) {
-	var c *exec.Cmd
-	switch runtime.GOOS {
+	_ = startCommand(browserCommand(runtime.GOOS, path))
+}
+
+// browserCommand is the command that opens path in goos's default browser.
+func browserCommand(goos, path string) *exec.Cmd {
+	switch goos {
 	case "windows":
-		c = exec.Command("rundll32", "url.dll,FileProtocolHandler", path)
+		return exec.Command("rundll32", "url.dll,FileProtocolHandler", path)
 	case "darwin":
-		c = exec.Command("open", path)
-	default:
-		c = exec.Command("xdg-open", path)
+		return exec.Command("open", path)
 	}
-	_ = c.Start()
+	return exec.Command("xdg-open", path)
 }

@@ -24,6 +24,22 @@ type Workspace interface {
 	RecordEdit(path, before string)
 }
 
+// creationRecorder is a Workspace that can also record a write that creates
+// a file, so undoing it removes the file instead of leaving it empty.
+type creationRecorder interface {
+	RecordCreate(path string)
+}
+
+// recordWrite records a write to abs whose previous contents were before;
+// existed is false when the write creates the file.
+func recordWrite(ws Workspace, abs, before string, existed bool) {
+	if cr, ok := ws.(creationRecorder); ok && !existed {
+		cr.RecordCreate(abs)
+		return
+	}
+	ws.RecordEdit(abs, before)
+}
+
 // Plan is the task-tracking surface the task tool drives.
 //
 // The tool mutates the plan and is told what to do next; it cannot enumerate

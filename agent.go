@@ -778,28 +778,6 @@ func (a *Agent) councilCount() int {
 	return n
 }
 
-// visualCouncilCount counts prior council tool calls carrying image artifacts in this run.
-func (a *Agent) visualCouncilCount() int {
-	if a.session == nil {
-		return 0
-	}
-	runs := sessionRuns(a.session)
-	if len(runs) == 0 {
-		return 0
-	}
-	uses := toolUses(a.session)
-	n := 0
-	for i := runs[len(runs)-1].start + 1; i < len(a.session.Messages); i++ {
-		m := a.session.Messages[i]
-		if m.Role != "tool" || m.ToolFailed {
-			continue
-		}
-		if u := uses[m.ToolCallID]; isCouncilTool(u.name) && sentImage(u.args) {
-			n++
-		}
-	}
-	return n
-}
 func (a *Agent) runShotCount() int {
 	if a.session == nil {
 		return 0
