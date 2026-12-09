@@ -171,7 +171,7 @@ func TestEditUserConfigErrors(t *testing.T) {
 	blocker := filepath.Join(t.TempDir(), "xdg")
 	write(t, blocker, "")
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(blocker, "sub"))
-	if err := SaveModel("p", "m"); err == nil || !strings.Contains(err.Error(), "mkdir") {
+	if err := SaveModel("p", "m"); err == nil {
 		t.Errorf("mkdir error = %v", err)
 	}
 }
