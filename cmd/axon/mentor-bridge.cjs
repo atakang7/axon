@@ -430,6 +430,7 @@ const DEFAULT_BOXES = {
       name: "ChatGPT Web",
       host: "chatgpt.com",
       newUrl: "https://chatgpt.com/",
+      newChat: "a[data-testid='create-new-chat-button'], button[data-testid='create-new-chat-button'], a[aria-label='New chat'], button[aria-label='New chat']",
       preferredInjectMethod: "paste",
       composer: "#prompt-textarea, div.ProseMirror[role='textbox'], [aria-label='Ask ChatGPT'], div[contenteditable='true'][id*='prompt'], textarea[placeholder*='Ask']",
       sendButton: "button[data-testid='send-button'], button[aria-label*='Send prompt' i], button[aria-label='Send'], form button[type='submit']",
@@ -444,6 +445,7 @@ const DEFAULT_BOXES = {
       name: "Claude Web",
       host: "claude.ai",
       newUrl: "https://claude.ai/new",
+      newChat: "a[href='/new'], a[aria-label='New chat'], button[aria-label='New chat']",
       preferredInjectMethod: "paste",
       composer: "[aria-label='Write your prompt to Claude'], div.ProseMirror[contenteditable='true'], fieldset div[contenteditable='true'], [data-testid='chat-input']",
       sendButton: "button[aria-label='Send message' i], button[data-testid='send-button']",
@@ -458,6 +460,7 @@ const DEFAULT_BOXES = {
       name: "Gemini Web",
       host: "gemini.google.com",
       newUrl: "https://gemini.google.com/app",
+      newChat: "[data-test-id='new-chat-button'] a, [data-test-id='new-chat-button'] button, a[aria-label='New chat'], button[aria-label='New chat']",
       preferredInjectMethod: "insertText",
       composer: "div[aria-label*='Enter a prompt' i], div.ql-editor[contenteditable='true'], rich-textarea div[contenteditable='true'], div[role='textbox'][contenteditable='true']",
       sendButton: "button.send-button, button[aria-label*='Send message' i], button[mattooltip*='Send' i]",
@@ -672,6 +675,10 @@ async function backfireRepair(tabId, siteKey, boxes, extCall = callExtension) {
     cfg.sendButton = `${discovered.sendButton}, ${cfg.sendButton}`;
     repaired.push("sendButton");
   }
+  if (discovered && discovered.newChat && !String(cfg.newChat || "").includes(discovered.newChat)) {
+    cfg.newChat = cfg.newChat ? `${discovered.newChat}, ${cfg.newChat}` : discovered.newChat;
+    repaired.push("newChat");
+  }
   if (discovered && discovered.assistantTurn && !cfg.assistantTurn.includes(discovered.assistantTurn)) {
     cfg.assistantTurn = `${discovered.assistantTurn}, ${cfg.assistantTurn}`;
     repaired.push("assistantTurn");
@@ -722,10 +729,25 @@ async function prepareAndInjectJudge(siteKey, promptText, sessionKey, opts = {})
     // drift checks): continuing it made brother answer "ON_TRACK" to a new
     // request. No saved URL means a fresh chat.
     newThread: !continueThread || !savedUrl,
+    clickNewChat: true,
     focusTab: Boolean(opts.focusTab),
   }, 25000);
 
   trace("ensure_tab done");
+  // New chat on a tab already on the site: click the memorized "New chat"
+  // element (no page load). Not found or no effect: rediscover it once, then
+  // fall back to loading the new-chat URL.
+  if (tabInfo.needsNewChat) {
+    let nc = await mentorAction(tabInfo.tabId, "new_chat", siteCfg, "", false, 10000, extCall).catch(() => null);
+    if (!nc?.ok) {
+      const repaired = await backfireRepair(tabInfo.tabId, siteKey, boxes, extCall).catch(() => []);
+      if (repaired.includes("newChat")) nc = await mentorAction(tabInfo.tabId, "new_chat", boxes.sites[siteKey], "", false, 10000, extCall).catch(() => null);
+    }
+    trace(`new chat click ${siteKey}: ${nc?.ok ? "ok" : (nc?.reason || "failed") + " -> navigate"}`);
+    if (!nc?.ok) {
+      await extCall("mentor_ensure_tab", { mentorGroupKey: opts.groupKey || COUNCIL_KEY, groupTitle: opts.groupTitle || COUNCIL_TITLE, groupColor: opts.groupColor || "purple", tabLabel: tabLabel(opts.brother ? "brother" : "council"), hostMatch: siteCfg.host, targetUrl: siteCfg.newUrl, newThread: true, forceNavigate: true, focusTab: false }, 25000);
+    }
+  }
   const tabId = tabInfo.tabId;
   if (!opts.warming && warmState[wk]?.tabId === tabId && !opts.brother) { delete warmState[wk]; delete warmPromises[wk]; }
   sessionActiveTabs[sessionKey] = sessionActiveTabs[sessionKey] || {};
