@@ -1059,7 +1059,6 @@ async function sendPromptViaExtension(siteKey, promptText, sessionKey, opts = {}
   let sawStreaming = false;
   let sawActivity = false;
   let firstSeen = null, firstAt = 0;
-  let emptyTicks = 0, reloaded = false;
   if (initialDelayMs > 0 && Date.now() + initialDelayMs < deadline) await sleep(initialDelayMs);
 
   while (Date.now() < deadline) {
@@ -1090,16 +1089,6 @@ async function sendPromptViaExtension(siteKey, promptText, sessionKey, opts = {}
     trace("poll", snap ? `streaming=${snap.streaming} count=${snap.count}/${prevCount} len=${(snap.last || "").length} last=${JSON.stringify((snap.last || "").slice(-60))}` : "null");
     if (snap?.streaming) sawStreaming = true;
     if (opts.brother && (snap.streaming || (snap.last || "") !== lastText)) deadline = Date.now() + brotherStallMs;
-    // A background tab can finish the reply without rendering it (Claude shows
-    // an empty page). Reload the chat once so the answer is in the DOM.
-    emptyTicks = (sawStreaming && !snap.streaming && !snap.count && !snap.last) ? emptyTicks + 1 : 0;
-    if (emptyTicks >= 2 && !reloaded && !snap.promptSeen) {
-      reloaded = true;
-      trace("reload empty tab");
-      await extCall("navigate_page", { groupKey: opts.groupKey || COUNCIL_KEY, pageId: tabId, type: "reload" }, 10000).catch(() => null);
-      await sleep(1500);
-      continue;
-    }
     // Right after a new chat opens the page can still show the old chat's
     // reply for a moment; never take that text as the answer.
     if (firstSeen === null) firstSeen = snap.streaming ? "" : (snap.last || "");
