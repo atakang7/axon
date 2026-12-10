@@ -102,7 +102,7 @@ func backgroundShellCommand(command string) *exec.Cmd { return foregroundShellCo
 
 func foregroundShellCommand(command string) *exec.Cmd {
 	if bash := gitBash(); bash != "" {
-		return exec.Command(bash, "-o", "pipefail", "-lc", command)
+		return exec.Command(bash, "-o", "pipefail", "-c", command) // no login shell: profile load costs ~330 ms a call
 	}
 	return exec.Command("powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", command)
 }
