@@ -294,6 +294,10 @@ class CortexController {
     const config = vscode.workspace.getConfiguration("cortex");
     const executable = resolveExecutable(config.get("executablePath", "axon"), (message) => this.output.appendLine(message));
     const args = [...configArgs(config), ...config.get("extraArgs", []), "-stdio"];
+    if (!this.meta.axonVersion && typeof childProcess.execFile === "function") try { childProcess.execFile(executable, ["--version"], { windowsHide: true, timeout: 5000 }, (err, out) => {
+      const v = !err && /\bv\d+\.\d+\.\d+\S*/.exec(String(out));
+      if (v && this.meta.axonVersion !== v[0]) { this.meta.axonVersion = v[0]; this.hydrate(); }
+    }); } catch { /* version label is optional */ }
     const child = childProcess.spawn(executable, args, {
       cwd: this.cwd(), env: this.effectiveEnv(sessionPath), shell: false, windowsHide: true, stdio: ["pipe", "pipe", "pipe"]
     });
