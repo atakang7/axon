@@ -145,6 +145,7 @@ button:disabled { cursor: default; opacity: .4; }
   margin-right: auto;
 }
 .title-button:hover { background: var(--hover); }
+.title-version { flex: none; margin-left: 6px; font-size: 0.78em; opacity: 0.5; font-variant-numeric: tabular-nums; letter-spacing: 0.02em; }
 .title-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; font-size: 0.96em; }
 .title-chevron { color: var(--muted); flex: none; display: inline-grid; }
 .title-chevron svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
