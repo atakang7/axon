@@ -65,6 +65,11 @@ func cleanupOldBinary() {
 		return
 	}
 	_ = os.Remove(exe + ".old")
+	if olds, _ := filepath.Glob(exe + ".old.*"); len(olds) > 0 {
+		for _, o := range olds {
+			_ = os.Remove(o)
+		}
+	}
 }
 
 // startAutoUpdate runs a non-blocking background check for a newer stable release.
@@ -414,7 +419,10 @@ func runCandidateSmokeTest(ctx context.Context, candidatePath string, skipModel 
 // is running on Windows, restoring the old binary if the final move fails.
 func atomicSwapBinary(exePath, candidatePath string) error {
 	backup := exePath + ".old"
-	_ = os.Remove(backup)
+	if err := os.Remove(backup); err != nil && !os.IsNotExist(err) {
+		// The previous .old is still running (another axon instance): park this one under a unique name.
+		backup = fmt.Sprintf("%s.old.%d", exePath, time.Now().UnixNano())
+	}
 	hadOld := false
 	if _, err := os.Stat(exePath); err == nil {
 		if err := os.Rename(exePath, backup); err != nil {
