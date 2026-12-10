@@ -215,6 +215,9 @@ func (m Model) banner() string {
 
 	b.WriteString("\n")
 	b.WriteString(styleBanner.Render(m.agentName))
+	if m.version != "" && m.version != "dev" {
+		b.WriteString(styleStatus.Render(" " + m.version))
+	}
 	b.WriteString(styleStatus.Render("  " + m.modelName))
 
 	if title := m.agent.Session().Title; title != "" {
