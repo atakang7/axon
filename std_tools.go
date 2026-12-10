@@ -364,8 +364,8 @@ func WriteFileTool(ws Workspace) Tool {
 // bash
 // ---------------------------------------------------------------------------
 
-const bashDescription = `Run a shell command and return its output and exit code. The shell keeps its working directory and exported variables between calls, like a terminal. Long output keeps its last lines plus any error lines from the part cut off. Never pipe test or build commands through | tail or | head — bash already trims long output, and piping buffers stdout so a hanging test times out with zero output. Set timeout (e.g. 20) for tests that start servers or sockets.
-Use run_in_background for servers, watchers and anything that may not finish on its own; it returns a shell_id for bash_output and kill_shell. Commands get no stdin: pass flags such as -y instead of waiting for a prompt. Prefer read_file, grep and glob over cat, grep and find.`
+const bashDescription = `Run a shell command and return its output and exit code. The shell keeps its working directory and exported variables between calls, like a terminal. Long output keeps its last lines plus any error lines from the part cut off. Do not pipe through | tail or | head; output is already trimmed.
+A command still running after 10 s moves to the background on its own and you get a shell_id: wait for it with bash_output (20 s by default, wait_seconds up to 300), stop it with kill_shell. So run servers, builds and tests plainly; no &, nohup, sleep or timeout needed. Commands get no stdin: pass flags such as -y. Prefer read_file, grep and glob over cat, grep and find.`
 
 // BashTool runs shell commands.
 func BashTool(ws Workspace, shells *BackgroundShells, lim Limits) Tool {
@@ -375,8 +375,8 @@ func BashTool(ws Workspace, shells *BackgroundShells, lim Limits) Tool {
 		Description: bashDescription,
 		Schema: obj("object", props{
 			"command":           strSchema("The command."),
-			"timeout":           intSchema(fmt.Sprintf("Seconds before it is stopped. Default %d, at most %d.", int(lim.ExecTimeout.Seconds()), int(lim.ExecMaxTimeout.Seconds()))),
-			"run_in_background": boolSchema("Start it and return at once with a shell_id. Default false."),
+			"timeout":           intSchema("Optional. Seconds before it is stopped, if under 10; longer commands move to the background instead."),
+			"run_in_background": boolSchema("Return at once with a shell_id instead of after up to 10 s. Default false."),
 		}, []string{"command"}),
 		Fn: func(ctx context.Context, raw json.RawMessage) (string, error) {
 			var p struct {
