@@ -41,8 +41,6 @@ func callGist(u toolUse, m Msg) string {
 			g += " → exit " + code
 		}
 		return truncateRunes(g, 160)
-	case toolExplore:
-		return truncateRunes("explore "+oneLine(argString(u.args, "question"), 120), 160)
 	}
 	return ""
 }

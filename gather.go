@@ -10,7 +10,7 @@ import (
 // before it finishes first, and nothing after it starts until it is done — so
 // "write X, then read X" in one reply still reads the new contents. Explore
 // only reads, and is the slowest of them, so it gains the most.
-var concurrentTools = map[string]bool{toolRead: true, toolSearch: true, toolGlob: true, toolExplore: true}
+var concurrentTools = map[string]bool{toolRead: true, toolSearch: true, toolGlob: true}
 
 // concurrent reports whether a call can share a group. Brother only reads and
 // answers, and takes minutes, so the first reads of a task run beside it.
