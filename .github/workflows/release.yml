@@ -37,6 +37,17 @@ jobs:
           done
           (cd dist && sha256sum axon_* > checksums.txt)
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Package VS Code extension (version = tag)
+        working-directory: extension
+        run: |
+          npx --yes pnpm@11.25.0 install --frozen-lockfile
+          npm pkg set version="${GITHUB_REF_NAME#v}"
+          npx --yes @vscode/vsce package --no-dependencies --out ../dist/cortex-agent.vsix
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
