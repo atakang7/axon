@@ -117,7 +117,28 @@ function idleChatFor(active, all) {
   return all.find((c) => c !== active && !c.busy) || all.find((c) => !c.busy);
 }
 
+// On every start, install the newer extension from the latest axon release
+// (asset cortex-agent.vsix). It applies on the next window reload; no prompt.
+async function autoUpdateExtension(context) {
+  if (process.env.AXON_NO_AUTO_UPDATE === "1" || context.extensionMode !== vscode.ExtensionMode.Production) return;
+  try {
+    const rel = await (await fetch("https://api.github.com/repos/atakang7/axon/releases/latest", { headers: { "User-Agent": "cortex-agent" }, signal: AbortSignal.timeout(10000) })).json();
+    const latest = String(rel.tag_name || "").replace(/^v/, "");
+    const asset = (rel.assets || []).find((a) => a.name === "cortex-agent.vsix");
+    const cur = String(context.extension.packageJSON.version || "0");
+    const newer = (a, b) => { const x = a.split(".").map(Number), y = b.split(".").map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
+    if (!asset || !newer(latest, cur)) return;
+    const buf = Buffer.from(await (await fetch(asset.browser_download_url, { signal: AbortSignal.timeout(60000) })).arrayBuffer());
+    fs.mkdirSync(context.globalStorageUri.fsPath, { recursive: true });
+    const file = path.join(context.globalStorageUri.fsPath, `cortex-agent-${latest}.vsix`);
+    fs.writeFileSync(file, buf);
+    await vscode.commands.executeCommand("workbench.extensions.installExtension", vscode.Uri.file(file));
+    vscode.window.setStatusBarMessage(`Axon extension updated to v${latest}; reload the window to use it`, 15000);
+  } catch { /* offline or rate-limited: try again next start */ }
+}
+
 function activate(context) {
+  autoUpdateExtension(context);
   const output = vscode.window.createOutputChannel("Cortex");
   context.subscriptions.push(output);
   // Chats created later, from New chat, need these too.
