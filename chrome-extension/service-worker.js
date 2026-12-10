@@ -425,19 +425,20 @@ async function trustedSubmit(tab, params) {
   if (!ev?.result?.value) return { ok: false, why: "no-composer" };
   // Real keystrokes like Claude in Chrome: Gemini rejects a prompt pasted with no key events.
   if (params.text) await typeKeys(tab.id, String(params.text));
-  await new Promise((r) => setTimeout(r, 300));
+  await new Promise((r) => setTimeout(r, 120));
   const lenExpr = `(()=>{const c=document.querySelector(${JSON.stringify(compSel)});return c?(c.innerText||c.value||"").trim().length:-1})()`;
   const btnExpr = `(()=>{const b=[...document.querySelectorAll(${JSON.stringify(sendSel)})].find(x=>x.offsetParent&&!x.disabled);if(!b)return null;const r=b.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`;
   let clicks = 0, method = "";
-  for (let k = 0; k < 60; k++) {
-    if (k % 10 === 0) {
+  // send, then check every 100 ms; if the composer has not cleared after 500 ms, send again
+  for (let k = 0; k < 120; k++) {
+    if (k % 5 === 0) {
       const bv = await cdp(tab.id, "Runtime.evaluate", { returnByValue: true, expression: btnExpr });
       const pt = bv?.result?.value;
       if (pt) { for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await cdp(tab.id, "Input.dispatchMouseEvent", { type, x: pt.x, y: pt.y, button: "left", clickCount: 1 }); method = "cdp-click"; }
       else { const key = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 }; for (const type of ["rawKeyDown", "char", "keyUp"]) await cdp(tab.id, "Input.dispatchKeyEvent", { type, ...key, ...(type === "char" ? { text: String.fromCharCode(13) } : {}) }); method = "cdp-enter"; }
       clicks++;
     }
-    await new Promise((r) => setTimeout(r, 200));
+    await new Promise((r) => setTimeout(r, 100));
     const lv = await cdp(tab.id, "Runtime.evaluate", { returnByValue: true, expression: lenExpr });
     if (lv?.result?.value === 0) return { ok: true, method: `${method}x${clicks}` };
   }
@@ -546,7 +547,9 @@ async function listGroupTabs(groupKey, includeAllCortex = false, forceSync = fal
   const realTabs = matched.filter((t) => t.url && t.url !== "about:blank" && !t.url.startsWith("chrome://newtab"));
   if (realTabs.length > 0 && realTabs.length < matched.length) {
     for (const blank of matched) {
-      if (!blank.url || blank.url === "about:blank") {
+      // a tab still loading its first page is blank too: only sweep blanks older than 30 s
+      const born = mem.ownedTabs[String(blank.id)]?.createdAt || 0;
+      if ((!blank.url || blank.url === "about:blank") && !(blank.pendingUrl && blank.pendingUrl !== "about:blank") && Date.now() - born > 30000) {
         delete mem.ownedTabs[String(blank.id)];
         try { await safeRemove(blank.id); } catch { /* ignore */ }
       }
