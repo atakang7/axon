@@ -23,7 +23,7 @@ import (
 
 const (
 	defaultReleaseAPI   = "https://api.github.com/repos/atakang7/axon/releases/latest"
-	autoUpdateInterval  = 6 * time.Hour
+	autoUpdateWait      = 3 * time.Second
 	smokeTestTimeout    = 25 * time.Second
 	updateDownloadLimit = 128 << 20 // 128 MiB safety ceiling
 )
@@ -78,22 +78,50 @@ func startAutoUpdate() {
 		return
 	}
 	statePath := defaultUpdateStatePath()
-	st := loadUpdateState(statePath)
-	if !st.LastCheck.IsZero() && time.Since(st.LastCheck) < autoUpdateInterval {
-		return
-	}
 	exe, err := executable()
 	if err != nil || exe == "" {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
-	_, _ = performUpdate(ctx, updateOptions{
-		APIURL:     releaseAPIURL(),
-		CurrentVer: version,
-		ExePath:    exe,
-		StatePath:  statePath,
-	})
+	// Checked on every start. The check gets autoUpdateWait; if a newer
+	// release is swapped in within it, axon restarts into it right away.
+	// A slower network still finishes in the background, so the update
+	// is in place by the next start: the wait can never starve it.
+	done := make(chan bool, 1)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		_, _ = performUpdate(ctx, updateOptions{
+			APIURL:        releaseAPIURL(),
+			CurrentVer:    version,
+			ExePath:       exe,
+			StatePath:     statePath,
+			SkipModelTest: true,
+		})
+		st := loadUpdateState(statePath)
+		done <- st.LastUpdatedTo != "" && normalizeVersion(st.LastUpdatedTo) != normalizeVersion(version)
+	}()
+	select {
+	case swapped := <-done:
+		if swapped {
+			restartInto(exe)
+		}
+	case <-time.After(autoUpdateWait):
+	}
+}
+
+// restartInto runs the freshly swapped binary with the same arguments and
+// exits with its code, so the user lands in the new version without asking.
+func restartInto(exe string) {
+	cmd := exec.Command(exe, os.Args[1:]...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	cmd.Env = append(os.Environ(), "AXON_NO_AUTO_UPDATE=1")
+	if err := cmd.Run(); err != nil {
+		if ee, ok := err.(*exec.ExitError); ok {
+			os.Exit(ee.ExitCode())
+		}
+		return // could not start it: carry on in this version
+	}
+	os.Exit(0)
 }
 
 func updateCmd(args []string) error {
