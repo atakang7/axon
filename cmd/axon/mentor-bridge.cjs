@@ -520,13 +520,13 @@ const closedTabs = new Set();
 const metrics = [];      // { role, site, warm, sentMs } per ask: call start -> prompt injected
 
 const roleOf = (opts) => (opts.brother ? "brother" : "council");
-const wordCap = (role) => Number(role === "brother" ? process.env.CORTEX_BROTHER_MAX_WORDS : process.env.CORTEX_COUNCIL_MAX_WORDS) || (role === "brother" ? 250 : 150);
+const wordCap = (role) => Number(role === "brother" ? process.env.CORTEX_BROTHER_MAX_WORDS : process.env.CORTEX_COUNCIL_MAX_WORDS) || (role === "brother" ? 100 : 60);
 function contractPrompt(role, resume) {
   if (role === "brother" && resume) return "Still with me? Same rules as before. Reply with exactly: ACK";
   const who = role === "brother"
     ? "You are my brother in this chat: you know my taste and how high I set the bar."
     : "You are one judge on my council in this chat.";
-  return who + " Rules for every message I send here: answer right away, no long deliberation. Your strongest take goes in the first line, then only what backs it; skip caveats, recaps and alternatives you would not pick. Keep the prose under " + wordCap(role) + " words. Reply now with exactly: ACK";
+  return who + " Rules for every message I send here: answer right away, no long deliberation. Give only the single highest-value take: the verdict in the first line, then at most 2 short lines with the reason and the fix. No intro, caveats, recaps, alternatives or lists of minor points; if one thing matters, say one thing. Keep the prose under " + wordCap(role) + " words. Reply now with exactly: ACK";
 }
 
 // A council tab is done after its answer: close it and warm the next spare.
@@ -734,7 +734,7 @@ async function prepareAndInjectJudge(siteKey, promptText, sessionKey, opts = {})
     focusTab: Boolean(opts.focusTab),
   }, 25000);
 
-  trace("ensure_tab done");
+  trace("ensure_tab done " + siteKey);
   // New chat on a tab already on the site: click the memorized "New chat"
   // element (no page load). Not found or no effect: rediscover it once, then
   // fall back to loading the new-chat URL.
@@ -766,7 +766,7 @@ async function prepareAndInjectJudge(siteKey, promptText, sessionKey, opts = {})
     if (st?.hasComposer || st?.loginGate) break;
     await sleep(150);
   }
-  trace("composer ready");
+  trace("composer ready " + siteKey);
   let backfired = [];
   if (!st?.hasComposer && !st?.loginGate) {
     backfired = await backfireRepair(tabId, siteKey, boxes, extCall);
@@ -788,7 +788,7 @@ async function prepareAndInjectJudge(siteKey, promptText, sessionKey, opts = {})
   const tier = opts.skipTierLock
     ? { badge: st.badge || siteCfg.name, frontier: true, switched: false }
     : await verifyAndLockFrontierTier(tabId, boxes.sites[siteKey], st.badge || "", extCall);
-  trace("tier locked");
+  trace("tier locked " + siteKey);
   return injectInto(tabId, siteKey, promptText, sessionKey, opts, boxes, extCall, st, tier, backfired);
 }
 
@@ -803,7 +803,7 @@ async function injectInto(tabId, siteKey, promptText, sessionKey, opts, boxes, e
   const prevCount = beforePoll?.count ?? (st.turnCount || 0);
   const prevLastText = beforePoll?.last || "";
 
-  trace("before-poll done");
+  trace("before-poll done " + siteKey);
   let injected = await mentorAction(tabId, "inject", boxes.sites[siteKey], promptText, Boolean(opts.focusTab), 45000, extCall);
   trace("inject " + siteKey + " " + JSON.stringify(injected).slice(0, 300));
   if (!injected?.ok) {
@@ -1058,7 +1058,7 @@ async function sendPromptViaExtension(siteKey, promptText, sessionKey, opts = {}
   let stableTicks = 0;
   let sawStreaming = false;
   let sawActivity = false;
-  let firstSeen = null;
+  let firstSeen = null, firstAt = 0;
   let emptyTicks = 0, reloaded = false;
   if (initialDelayMs > 0 && Date.now() + initialDelayMs < deadline) await sleep(initialDelayMs);
 
@@ -1131,6 +1131,7 @@ async function sendPromptViaExtension(siteKey, promptText, sessionKey, opts = {}
       };
     }
 
+    if (hasNewTurn && !firstAt) firstAt = Date.now();
     if (hasNewTurn && snap.last) {
       if (!snap.streaming && snap.last === lastText && snap.last.length > 0) {
         stableTicks++;
@@ -1147,6 +1148,7 @@ async function sendPromptViaExtension(siteKey, promptText, sessionKey, opts = {}
             sessionLastUrls[sessionKey] = sessionLastUrls[sessionKey] || {};
             sessionLastUrls[sessionKey][siteKey] = snap.url;
           }
+          trace(`reply-done ${siteKey} firstToken=${firstAt ? firstAt - postInjectMs : -1}ms`);
           const doneRes = {
             ok: true,
             status: "done",
