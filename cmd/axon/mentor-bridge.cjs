@@ -604,7 +604,7 @@ async function prewarmAll() {
   if (!st || !st.extensionConnected) return;
   warmStarted = true;
   startLease();
-  const sites = String(process.env.CORTEX_COUNCIL_SITES ?? "claude,gemini").split(",").map((s) => s.trim()).filter(Boolean);
+  const sites = String(process.env.CORTEX_COUNCIL_SITES ?? "chatgpt,claude,gemini").split(",").map((s) => s.trim()).filter(Boolean);
   await Promise.all([warmJudge(process.env.MENTOR_BROTHER || "chatgpt", "brother"), ...sites.map((s) => warmJudge(s, "council"))]);
 }
 
@@ -1704,6 +1704,11 @@ async function handleMentorTool(name, args = {}, opts = {}) {
           resolve(out.slice());
         };
         if (councilMaxMs > 0) hardTimer = setTimeout(finish, councilMaxMs);
+        // 20 s cutoff: judges still thinking by then are ignored; answers so far are the verdict.
+        let cutoff = false;
+        const cutoffMs = opts.brother ? 0 : Number(process.env.CORTEX_COUNCIL_CUTOFF_MS || 20000);
+        const cutoffTimer = cutoffMs > 0 ? setTimeout(() => { cutoff = true; if (answered >= 1) finish(); }, cutoffMs) : null;
+        cutoffTimer?.unref?.();
         const attempt = async (site, n) => {
           const remaining = councilMaxMs > 0 ? (councilMaxMs - (Date.now() - councilStartMs)) : 0;
           const callOpts = councilMaxMs > 0
@@ -1728,7 +1733,7 @@ async function handleMentorTool(name, args = {}, opts = {}) {
               if (done && !opts.brother && !continueThread && r && r.tabId != null && r.status !== "streaming") {
                 closeJudgeTab(r.tabId, r.site, sessionKey, mergedOpts);
               }
-              if (settled === targets.length) finish();
+              if (settled === targets.length || (cutoff && answered >= 1)) finish();
               else if (answered >= quorum && !grace) grace = setTimeout(finish, graceMs);
             });
         });
