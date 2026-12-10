@@ -206,9 +206,6 @@ func withoutExcluded(tools []Tool, exclude []string) []Tool {
 // agent rather than the session, because they act on its context and models.
 func (a *Agent) ownTools() []Tool {
 	own := builtinTools(a.session, a.shells, a.limits, nil)
-	if len(a.explorers) > 0 {
-		own = append(own, a.exploreTool())
-	}
 	return withoutExcluded(own, a.excludeBuiltins)
 }
 

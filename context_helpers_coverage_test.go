@@ -22,7 +22,6 @@ func TestCallGist(t *testing.T) {
 		{toolUse{name: toolSearch, args: map[string]any{"pattern": "x", "path": "src"}}, Msg{}, "searched x in src"},
 		{toolUse{name: toolExec, args: map[string]any{"command": "go test"}}, Msg{Content: "exit_code: 1\nboom"}, "ran go test → exit 1"},
 		{toolUse{name: toolExec, args: map[string]any{"command": "ls"}}, Msg{Content: "a\nb"}, "ran ls"},
-		{toolUse{name: toolExplore, args: map[string]any{"question": "where?"}}, Msg{}, "explore where?"},
 		{toolUse{name: "other"}, Msg{}, ""},
 	}
 	for _, c := range cases {
