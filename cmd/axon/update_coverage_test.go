@@ -14,7 +14,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 )
 
 // releaseServer publishes tag with a binary and checksums; the handlers can
@@ -274,7 +273,7 @@ func TestUpdateCmdAndAutoUpdate(t *testing.T) {
 	}
 	rs.latestStatus = 0
 
-	// Auto-update: off by env, off for dev builds, throttled, then runs.
+	// Auto-update: off by env, off for dev builds, then runs on every start.
 	statePath := defaultUpdateStatePath()
 	_ = os.Remove(statePath)
 	hits := rs.hits.Load()
@@ -285,11 +284,6 @@ func TestUpdateCmdAndAutoUpdate(t *testing.T) {
 		t.Fatal("auto-update ran while disabled")
 	}
 	t.Setenv("AXON_AUTO_UPDATE_DEV", "1")
-	saveUpdateState(statePath, updateState{LastCheck: time.Now()})
-	startAutoUpdate() // checked recently
-	if rs.hits.Load() != hits {
-		t.Fatal("auto-update ignored the throttle")
-	}
 	saveUpdateState(statePath, updateState{})
 	// The download is not a real binary, so the smoke test keeps the old one.
 	startAutoUpdate()
