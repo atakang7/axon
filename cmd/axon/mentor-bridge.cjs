@@ -532,9 +532,7 @@ function contractPrompt(role, resume) {
 // A council tab is done after its answer: close it and warm the next spare.
 async function closeJudgeTab(tabId, siteKey, sessionKey, opts = {}) {
   if (tabId == null || opts.brother || brotherTabIds.has(tabId)) return;
-  if (sessionKey && siteKey && sessionActiveTabs[sessionKey]?.[siteKey] === tabId) {
-    delete sessionActiveTabs[sessionKey][siteKey];
-  }
+  for (const m of Object.values(sessionActiveTabs)) for (const [s, id] of Object.entries(m || {})) if (id === tabId) delete m[s];
   const extCall = opts.callExtension || callExtension;
   const k = `council:${siteKey}`;
   if (warmState[k]?.tabId === tabId) { delete warmState[k]; delete warmPromises[k]; }
@@ -619,6 +617,8 @@ function startLease() {
   leaseTimer.unref?.();
 }
 async function releaseAll() {
+  // shutting down: stop the close watcher and warm-ups so released tabs are not reopened
+  warmStarted = false; watchGen++; clearInterval(leaseTimer); leaseTimer = null;
   if (process.env.CORTEX_AGENT_ID) return callExtension("lease", { owner: SESSION_TAG, release: true }, 3000).catch(() => {});
   const toClose = [...new Set([...councilTabIds, ...brotherTabIds])];
   return Promise.all(toClose.map((pageId) => callExtension("close_page", { groupKey: COUNCIL_KEY, pageId }, 2500).catch(() => {})));
@@ -642,6 +642,7 @@ function kickWatch() {
         delete warmState[k]; delete warmPromises[k];
         brotherTabIds.delete(id); councilTabIds.delete(id);
         const [role, site] = k.split(":");
+        if (!warmStarted) continue;
         trace(`warm tab closed ${k} tab=${id}: reopening`);
         warmJudge(site, role);
       }
@@ -1140,6 +1141,7 @@ async function sendPromptViaExtension(siteKey, promptText, sessionKey, opts = {}
         const ellipsis = /(\.\.\.|…)$/.test(one);
         const statusLike = !(opts.warming && /^ACK\b/i.test(one)) && one.length < 160 && !one.includes("\n") && !/[.!?:)\]`"']$/.test(one);
         const tickScale = pollIntervalMs < 750 ? 2 : 1;
+        if (opts.warming && !/\bACK\b/i.test(one)) stableTicks = 0;
         if (stableTicks >= (ellipsis ? 20 * tickScale : statusLike ? 18 * tickScale : tickScale)) {
           if (snap.url && !snap.url.endsWith("/new")) {
             sessionLastUrls[sessionKey] = sessionLastUrls[sessionKey] || {};
