@@ -1595,46 +1595,6 @@ const BROWSER_TOOLS = [
 // batch actions name a real tool: a free-form name invites invented ones.
 { const b = BROWSER_TOOLS.find((t) => t.name === "batch"); const it = b && b.inputSchema.properties.actions.items; if (it) { it.properties.tool.enum = BROWSER_TOOLS.map((t) => t.name).filter((n) => n !== "batch"); it.required = ["tool", "args"]; } }
 
-async function withCouncilLock(fn, skipLock = false) {
-  if (skipLock) return await fn();
-  await ensureHubRunning();
-  const acquire = () => new Promise((resolve) => {
-    const req = http.request({ host: HUB_HOST, port: HUB_PORT, path: "/council-lock?pid=" + process.pid, method: "POST", timeout: 95000 }, (res) => {
-      let d = "";
-      res.setEncoding("utf8");
-      res.on("data", (c) => { d += c; });
-      res.on("end", () => {
-        try { resolve(JSON.parse(d).token || ""); } catch { resolve(""); }
-      });
-    });
-    req.on("error", () => resolve(""));
-    req.on("timeout", () => { req.destroy(); resolve(""); });
-    req.end();
-  });
-  const release = (token) => new Promise((resolve) => {
-    if (!token) { resolve(); return; }
-    const body = JSON.stringify({ token });
-    const req = http.request({
-      host: HUB_HOST,
-      port: HUB_PORT,
-      path: "/council-unlock",
-      method: "POST",
-      headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) },
-      timeout: 3000,
-    }, (res) => { res.resume(); res.on("end", resolve); });
-    req.on("error", () => resolve());
-    req.on("timeout", () => { req.destroy(); resolve(); });
-    req.write(body);
-    req.end();
-  });
-  const token = await acquire();
-  try {
-    return await fn();
-  } finally {
-    await release(token);
-  }
-}
-
 async function handleMentorTool(name, args = {}, opts = {}) {
   // brother has its own key and tab group: council's throwaway ChatGPT chats
   // used to reload brother's tab and overwrite its saved thread URL.
@@ -1719,7 +1679,8 @@ async function handleMentorTool(name, args = {}, opts = {}) {
     if (councilDeadStreak >= 2 && !opts.callExtension) {
       return "# Frontier Council — unavailable\n\nThe last two council calls got no answer from any judge, so council is treated as down for this session. Do not call it again; say in your report what was not reviewed, and use your own checks.";
     }
-    return await withCouncilLock(async () => {
+    // No cross-axon lock: each session owns its own tabs, so asks run in parallel.
+    return await (async () => {
       // Quorum & wall-clock guard:
       // - For 2-judge council (Claude + Gemini), wait for both while healthy,
       //   but once 1 gives a strong answer start a 25s grace window so one slow
@@ -1784,7 +1745,7 @@ async function handleMentorTool(name, args = {}, opts = {}) {
 
 ${text}`);
       return text;
-    }, Boolean(opts.callExtension));
+    })();
   }
   throw new Error(`Unknown council tool: ${name}`);
 }
