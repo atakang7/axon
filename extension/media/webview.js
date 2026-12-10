@@ -89,9 +89,10 @@
 
   const els = {};
   els.titleText = h("span", { class: "title-text", text: "Cortex" });
+  els.version = h("span", { class: "title-version" });
   els.stateDot = h("span", { class: "state-dot", "aria-hidden": "true" });
   els.titleButton = h("button", { class: "title-button", "aria-label": "Past conversations", "aria-haspopup": "dialog", "aria-expanded": "false", onclick: () => openPanel("history") },
-    els.stateDot, els.titleText, h("span", { class: "title-chevron" }, icon("chevron")));
+    els.stateDot, els.titleText, els.version, h("span", { class: "title-chevron" }, icon("chevron")));
   els.activityButton = iconButton("pulse", "Activity", () => setView(ui.view === "activity" ? "chat" : "activity"), { "aria-pressed": "false" });
   els.contextButton = iconButton("layers", "Context", () => setView(ui.view === "context" ? "chat" : "context"), { "aria-pressed": "false" });
   els.tuiButton = iconButton("terminal", "Terminal TUI", () => post("openTerminal"));
@@ -1667,6 +1668,7 @@
     if (busy && !ui.busySince) ui.busySince = Date.now();
     if (!busy) ui.busySince = 0;
     els.titleText.textContent = m.sessionTitle || "Cortex";
+    els.version.textContent = m.axonVersion || "";
     els.stateDot.className = "state-dot" + (m.error ? " error" : busy ? " busy" : "");
     // New chat stays clickable while a turn runs: it opens in the idle chat.
     els.newButton.disabled = false;
