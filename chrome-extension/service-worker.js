@@ -399,12 +399,12 @@ chrome.debugger?.onDetach?.addListener((src) => cdpAttached.delete(src.tabId));
 // Gemini rejects/errs on synthetic input, so it uses this as its primary path.
 async function typeKeys(tabId, text) {
   text = text.replace(/\r\n?/g, "\n");
-  // Long prompts: real keystrokes only at the start and end (what the site
-  // checks for), the bulk in one trusted insert, so a big file lands in ~1s.
-  if (text.length > 600) {
-    await typeKeys(tabId, text.slice(0, 80));
-    await cdp(tabId, "Input.insertText", { text: text.slice(80, -40) });
-    return typeKeys(tabId, text.slice(-40));
+  // Real keystrokes only for a few chars at the start and end (what the site
+  // checks for), the bulk in one trusted insert: any prompt lands in ~0.2 s.
+  if (text.length > 16) {
+    await typeKeys(tabId, text.slice(0, 8));
+    await cdp(tabId, "Input.insertText", { text: text.slice(8, -4) });
+    return typeKeys(tabId, text.slice(-4));
   }
   const pending = [];
   for (const ch of text) {
