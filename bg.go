@@ -2,6 +2,8 @@ package axon
 
 import (
 	"context"
+	"errors"
+	"regexp"
 	"fmt"
 	"io"
 	"os"
@@ -142,9 +144,13 @@ func (r *BackgroundShells) start(command, workdir string) (*bgShell, error) {
 	return sh, nil
 }
 
-func (s *bgShell) wait() {
-	err := s.cmd.Wait()
+func (s *bgShell) wait() { s.finish(s.cmd.Wait()) }
+
+func (s *bgShell) finish(err error) {
 	s.group.close()
+	if errors.Is(err, exec.ErrWaitDelay) {
+		err = nil
+	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -264,6 +270,51 @@ func (s *bgShell) waitExit(ctx context.Context, d time.Duration) {
 	}
 }
 
+// waitFor blocks until the shell exits, until matches output after the read
+// offset, d passes, or ctx ends. It reports whether until matched.
+func (s *bgShell) waitFor(ctx context.Context, d time.Duration, until *regexp.Regexp) bool {
+	if until == nil {
+		s.waitExit(ctx, d)
+		return false
+	}
+	deadline := time.NewTimer(d)
+	defer deadline.Stop()
+	tick := time.NewTicker(100 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		if s.peekMatch(until) {
+			return true
+		}
+		select {
+		case <-s.doneCh:
+			return s.peekMatch(until)
+		case <-deadline.C:
+			return false
+		case <-ctx.Done():
+			return false
+		case <-tick.C:
+		}
+	}
+}
+
+// peekMatch reports whether output after the read offset matches re, without
+// advancing the offset.
+func (s *bgShell) peekMatch(re *regexp.Regexp) bool {
+	s.mu.Lock()
+	off := s.readOffset
+	s.mu.Unlock()
+	f, err := os.Open(s.LogPath)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	if _, err := f.Seek(off, io.SeekStart); err != nil {
+		return false
+	}
+	data, _ := io.ReadAll(io.LimitReader(f, 4<<20))
+	return re.Match(data)
+}
+
 func (s *bgShell) status() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -301,6 +352,55 @@ func (s *bgShell) kill(grace time.Duration) error {
 			return fmt.Errorf("process tree did not exit after termination")
 		}
 	}
+}
+
+// adopt moves a running foreground command into the background: its output so
+// far is returned and written to the log, and later output goes to the log.
+func (r *BackgroundShells) adopt(command, workdir string, cmd *exec.Cmd, group *processGroup, done <-chan error, buf *tailBuf) (*bgShell, string, error) {
+	r.mu.Lock()
+	r.next++
+	id := fmt.Sprintf("bash_%d", r.next)
+	r.mu.Unlock()
+	logPath := filepath.Join(r.dir, id+".log")
+	logFile, err := os.Create(logPath)
+	if err != nil {
+		return nil, "", err
+	}
+	sofar := buf.handOff(logFile)
+	_, _ = logFile.WriteString(sofar)
+	sh := &bgShell{ID: id, Command: command, Dir: workdir, PID: cmd.Process.Pid, StartedAt: time.Now().Add(-autoBackground),
+		LogPath: logPath, cmd: cmd, group: group, logFile: logFile, doneCh: make(chan struct{}), readOffset: int64(len(sofar))}
+	go func() { sh.finish(<-done) }()
+	r.mu.Lock()
+	r.shells[id] = sh
+	r.mu.Unlock()
+	return sh, sofar, nil
+}
+
+// listenPort finds an address a server printed that it listens on.
+var listenPort = regexp.MustCompile(`(?i)(?:https?://(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::\]|\[::1\]):|listening on[^\n]*?:|port[ =:]+)(\d{2,5})\b`)
+
+func portNote(out string) string {
+	if m := listenPort.FindAllStringSubmatch(out, -1); len(m) > 0 {
+		return "it printed that it listens on :" + m[len(m)-1][1] + "; you can test it now. "
+	}
+	return ""
+}
+
+func formatAdopted(sh *bgShell, sofar string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "$ %s\n[moved to background after %d s: still running as %s]\n", sh.Command, int(autoBackground.Seconds()), sh.ID)
+	if sofar = strings.TrimRight(ansiEscape.ReplaceAllString(sofar, ""), "\n"); sofar != "" {
+		t, hidden := tailN(sofar, 40)
+		if hidden > 0 {
+			fmt.Fprintf(&b, "[%d earlier lines hidden]\n", hidden)
+		}
+		b.WriteString(t + "\n")
+	} else {
+		b.WriteString("(no output yet)\n")
+	}
+	fmt.Fprintf(&b, "next: %sdo other work, or call bash_output(%s) to wait for it (20 s; pass wait_seconds up to 300 to wait longer). It is stopped when the session ends, or with kill_shell(%s).\n", portNote(sofar), sh.ID, sh.ID)
+	return b.String()
 }
 
 func (r *BackgroundShells) get(id string) (*bgShell, bool) {

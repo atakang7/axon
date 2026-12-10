@@ -1,6 +1,7 @@
 package axon
 
 import (
+	"io"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -140,9 +141,12 @@ func ExecTool(ws Workspace, shells *BackgroundShells, lim Limits) Tool {
 
 			display := p.Command
 			p.Command = state.wrap(p.Command)
-			out, err := runForegroundProcess(ctx, p, resolvedDir, lim.ExecOutputBytes, lim.ExecKillGrace)
+			out, err := runForeground(ctx, p, resolvedDir, lim.ExecOutputBytes, lim.ExecKillGrace, shells, display)
 			if err != nil {
 				return "", err
+			}
+			if strings.HasPrefix(out, "$ "+display+"\n[moved to background") {
+				return out, nil
 			}
 			out = "$ " + display + strings.TrimPrefix(out, "$ "+p.Command)
 			if ended := state.settle(resolvedDir, ws.Dir()); ended != "" {
@@ -157,6 +161,14 @@ func ExecTool(ws Workspace, shells *BackgroundShells, lim Limits) Tool {
 // long a killed command's output copier is waited on before it is abandoned
 // and whatever was captured is returned.
 func runForegroundProcess(ctx context.Context, p *execInput, resolvedDir string, outputBytes int, killGrace time.Duration) (string, error) {
+	return runForeground(ctx, p, resolvedDir, outputBytes, killGrace, nil, "")
+}
+
+// autoBackground is how long a command runs in the foreground before it moves
+// to the background and the agent gets its turn back.
+var autoBackground = 10 * time.Second
+
+func runForeground(ctx context.Context, p *execInput, resolvedDir string, outputBytes int, killGrace time.Duration, shells *BackgroundShells, display string) (string, error) {
 	if killGrace <= 0 {
 		killGrace = DefaultLimits().ExecKillGrace
 	}
@@ -185,13 +197,32 @@ func runForegroundProcess(ctx context.Context, p *execInput, resolvedDir string,
 	if err != nil {
 		return "", err
 	}
-	defer group.close()
+	adopted := false
+	defer func() {
+		if !adopted {
+			group.close()
+		}
+	}()
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
+
+	var bgC <-chan time.Time
+	if shells != nil && autoBackground < time.Duration(p.TimeoutSeconds)*time.Second {
+		t := time.NewTimer(autoBackground)
+		defer t.Stop()
+		bgC = t.C
+	}
 
 	var runErr error
 	abandoned := false
 	select {
+	case <-bgC:
+		sh, sofar, err := shells.adopt(display, cmd.Dir, cmd, group, done, buf)
+		if err == nil {
+			adopted = true
+			return formatAdopted(sh, sofar), nil
+		}
+		runErr = <-done
 	case runErr = <-done:
 	case <-runCtx.Done():
 		_ = group.terminate(true)
@@ -294,10 +325,10 @@ func numberedErrorLines(out string, hidden, offset int) []string {
 // maxRescuedLines bounds the error lines kept from hidden output.
 const maxRescuedLines = 25
 
-const bashOutputDescription = `Read new output from a background shell since the last read. Status is "running" or the exit summary. Returns only the delta. To wait for a command to finish, call it once with wait_seconds instead of polling: it returns as soon as the shell exits, or when the wait ends.
-  - wait_seconds: optional, up to 300. Block until the shell exits or this many seconds pass.
-  - tail_lines: optional. Keep only the last N lines of the delta. Useful for chatty servers.
-  - max_bytes: optional. Cap returned bytes (tail kept). Default ~32 KiB; offset still advances past dropped bytes so the next call continues from "now."`
+const bashOutputDescription = `Wait for a background shell and read its new output since the last read. Returns as soon as the shell exits or until matches, else after wait_seconds (default 20, up to 300). Pass wait_seconds: 0 to read without waiting.
+  - until: optional regex; return as soon as new output matches it (e.g. "Running on|ERROR").
+  - tail_lines: optional. Keep only the last N lines of the delta.
+  - max_bytes: optional. Cap returned bytes (tail kept). Default ~32 KiB.`
 
 func BashOutputTool(shells *BackgroundShells, lim Limits) Tool {
 	return Tool{
@@ -305,16 +336,18 @@ func BashOutputTool(shells *BackgroundShells, lim Limits) Tool {
 		Description: bashOutputDescription,
 		Schema: obj("object", props{
 			"shell_id":     strSchema("Background shell handle, e.g. bash_1."),
+			"wait_seconds": intSchema("Default 20, up to 300. Returns early when the shell exits or until matches. 0 reads without waiting."),
+			"until":        strSchema("Optional regex. Return as soon as new output matches it."),
 			"tail_lines":   intSchema("Optional. Keep only the last N lines of the new delta."),
 			"max_bytes":    intSchema("Optional. Cap returned bytes (tail kept). Default ~32 KiB."),
-			"wait_seconds": intSchema("Optional, up to 300. Block until the shell exits or this many seconds pass; use it instead of polling."),
 		}, []string{"shell_id"}),
 		Fn: func(ctx context.Context, raw json.RawMessage) (string, error) {
 			var p struct {
 				ShellID   string `json:"shell_id"`
 				TailLines int    `json:"tail_lines"`
 				MaxBytes  int    `json:"max_bytes"`
-				Wait      int    `json:"wait_seconds"`
+				Wait      *int   `json:"wait_seconds"`
+				Until     string `json:"until"`
 			}
 			if err := json.Unmarshal(raw, &p); err != nil {
 				return "", err
@@ -323,8 +356,21 @@ func BashOutputTool(shells *BackgroundShells, lim Limits) Tool {
 			if !ok {
 				return "", fmt.Errorf("unknown shell_id: %s", p.ShellID)
 			}
-			if p.Wait > 0 {
-				sh.waitExit(ctx, time.Duration(min(p.Wait, 300))*time.Second)
+			wait := 20
+			if p.Wait != nil {
+				wait = max(0, min(*p.Wait, 300))
+			}
+			var until *regexp.Regexp
+			if p.Until != "" {
+				re, err := regexp.Compile(p.Until)
+				if err != nil {
+					return "", fmt.Errorf("until is not a valid regex: %v", err)
+				}
+				until = re
+			}
+			matched := false
+			if wait > 0 {
+				matched = sh.waitFor(ctx, time.Duration(wait)*time.Second, until)
 			}
 			cap := p.MaxBytes
 			if cap <= 0 {
@@ -339,7 +385,8 @@ func BashOutputTool(shells *BackgroundShells, lim Limits) Tool {
 				out, lineTrunc = tailN(out, p.TailLines)
 			}
 			var b strings.Builder
-			fmt.Fprintf(&b, "shell_id: %s\nstatus: %s\n", sh.ID, sh.status())
+			status := sh.status()
+			fmt.Fprintf(&b, "shell_id: %s\nstatus: %s\n", sh.ID, status)
 			if byteTrunc {
 				b.WriteString("[earlier delta bytes dropped at max_bytes — log offset still advanced]\n")
 			}
@@ -355,9 +402,36 @@ func BashOutputTool(shells *BackgroundShells, lim Limits) Tool {
 					b.WriteString("\n")
 				}
 			}
+			b.WriteString(bashOutputNext(sh, status, out, wait, matched, p.Until))
 			return b.String(), nil
 		},
 	}
+}
+
+// bashOutputNext tells the agent what to do when the wait ended without the
+// shell finishing.
+func bashOutputNext(sh *bgShell, status, out string, wait int, matched bool, until string) string {
+	switch {
+	case matched:
+		return "next: output matched " + strconv.Quote(until) + "; the shell is still running.\n"
+	case status != "running":
+		if strings.HasSuffix(status, "(exit 0)") {
+			return ""
+		}
+		return "next: it failed; read the lines above for the cause before rerunning.\n"
+	case wait == 0:
+		return ""
+	}
+	n := "next: still running after " + strconv.Itoa(wait) + " s. " + portNote(out)
+	if out == "" {
+		n += "It printed nothing in that time; if it should have, it may be waiting on input, a lock or the network. "
+	}
+	if wait < 300 {
+		n += "Call bash_output(" + sh.ID + ", wait_seconds=300) to wait up to 5 min, "
+	} else {
+		n += "Call bash_output(" + sh.ID + ") again to keep waiting, "
+	}
+	return n + "or kill_shell(" + sh.ID + ") to stop it.\n"
 }
 
 const killShellDescription = `Stop a background shell (SIGTERM, then SIGKILL after grace). Always kill servers you started — sessions do not leak processes, but cleaning up early frees ports.`
@@ -434,11 +508,23 @@ type tailBuf struct {
 	dropped int    // complete lines dropped
 	errs    []string
 	moreErr bool
+	sink    io.Writer // once a command moves to the background, its output also goes here
+}
+
+// handOff sends all later output to w as well and returns what was printed so far.
+func (b *tailBuf) handOff(w io.Writer) string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.sink = w
+	return string(b.tail)
 }
 
 func (b *tailBuf) Write(p []byte) (int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if b.sink != nil {
+		_, _ = b.sink.Write(p)
+	}
 	b.tail = append(b.tail, p...)
 	if len(b.tail) <= b.limit {
 		return len(p), nil
