@@ -123,6 +123,9 @@ type Options struct {
 	// AgentName labels the personality in the banner, e.g. "reviewer".
 	AgentName string
 
+	// Version is the build version shown dim beside the name, e.g. "v2.17.1".
+	Version string
+
 	// Settings provides the available endpoints and models for the picker.
 	Settings axon.Settings
 
@@ -154,6 +157,7 @@ type Model struct {
 	prunerName   string
 	explorerName string
 	agentName    string
+	version      string
 
 	input   textarea.Model
 	spinner spinner.Model
@@ -225,6 +229,7 @@ func New(opts Options) Model {
 		prunerName:        opts.PrunerName,
 		explorerName:      opts.ExplorerName,
 		agentName:         opts.AgentName,
+		version:           opts.Version,
 		input:             newInput(),
 		spinner:           newSpinner(),
 		settings:          opts.Settings,

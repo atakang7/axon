@@ -238,6 +238,7 @@ func runInteractive(cfg config.Config, settings axon.Settings, model axon.Model,
 		PrunerName:   cfg.Pruner.Model,
 		ExplorerName: cfg.Explorer.Model,
 		AgentName:    cfg.Name,
+		Version:      version,
 		Settings:     settings,
 		OnPrunerChanged: func(provider, model string) {
 			if err := config.SavePruner(provider, model); err != nil {
