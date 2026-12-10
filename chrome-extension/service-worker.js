@@ -110,7 +110,7 @@ const ownerOf = (key) => String(key || "").split(":").pop();
 async function closeOwnerTabs(owner) {
   await loadState();
   const ids = Object.entries(mem.ownedTabs).filter(([, t]) => ownerOf(t.groupKey) === owner).map(([id]) => Number(id));
-  for (const id of ids) { try { await retryTabEdit(() => chrome.tabs.remove(id)); } catch { /* gone */ } delete mem.ownedTabs[String(id)]; }
+  for (const id of ids) { noteClose(id, "lease lapsed: " + owner); try { await retryTabEdit(() => chrome.tabs.remove(id)); } catch { /* gone */ } delete mem.ownedTabs[String(id)]; }
   delete leases[owner];
   await chrome.storage.local.set({ leases }).catch(() => {});
   await saveState();
@@ -156,8 +156,11 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
 
 // The ONLY way Cortex closes a tab: it must be inside a Cortex-titled group right now.
 // Saved ids go stale (Chrome reuses tab ids), so ownership records alone never justify closing.
+const closeLog = [];
+function noteClose(id, why) { closeLog.push({ at: Date.now(), id, why: why || (new Error().stack || "").split("\n").slice(2, 5).map((l) => l.trim()).join(" < ") }); if (closeLog.length > 50) closeLog.shift(); }
 async function safeRemove(tabId) {
   const id = Number(tabId);
+  noteClose(id);
   const t = await chrome.tabs.get(id);
   if (typeof t.groupId !== "number" || t.groupId < 0) throw new Error(`refusing to close tab ${id}: not in a Cortex group`);
   const g = await chrome.tabGroups.get(t.groupId);
@@ -1165,6 +1168,7 @@ async function handleCommand(cmd, params = {}) {
     return { text: `Selected pageId=${tab.id} (${tab.url}).\n` + formatPagesBlock(tabs, tab.id) };
   }
 
+  if (cmd === "close_log") return { log: closeLog };
   if (cmd === "close_page") {
     const pageId = params.pageId != null && params.pageId !== "" ? Number(params.pageId) : (await resolveTargetTab(params, groupKey)).id; // no pageId = the selected page
     await assertOwnedTab(pageId);
