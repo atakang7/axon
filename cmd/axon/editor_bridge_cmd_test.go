@@ -59,6 +59,9 @@ func TestEditorBridgeCommandRollbackOnFailure(t *testing.T) {
 			ReasoningEffort: "medium",
 		},
 	}
+	if err := saveModelPrefs(b.prefs); err != nil {
+		t.Fatal(err)
+	}
 
 	// select_model with unknown provider must fail AND leave prefs unchanged
 	err := b.command(editorRequest{Type: "select_model", Provider: "no-such-provider", Model: "bad"})
