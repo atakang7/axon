@@ -108,7 +108,7 @@ func (b *editorBridge) state() map[string]any {
 		"reasoning_effort":  b.settings.Model.ReasoningEffort,
 		"vision":            modelSupportsVision(b.settings, b.cfg.Provider, b.cfg.ModelName),
 		"browser":           hasConfiguredBrowserMCP(b.cfg.MCPServers) || browserEnabled(b.prefs),
-		"browser_available": hasConfiguredBrowserMCP(b.cfg.MCPServers) || discoverBrowserServer() != nil,
+		"browser_available": hasConfiguredBrowserMCP(b.cfg.MCPServers) || pickBrowserServer() != nil,
 		"mentor":            mentorEnabled(b.prefs),
 		"mentor_site":       orProvider(b.prefs.MentorSite, "chatgpt"),
 		"maximizer":         b.prefs.Maximizer,

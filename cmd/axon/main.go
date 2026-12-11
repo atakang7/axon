@@ -349,7 +349,7 @@ func newAgent(cfg config.Config, settings axon.Settings, model axon.Model, side 
 	}
 	prefs := loadModelPrefs()
 	if !hasConfiguredBrowserMCP(cfg.MCPServers) && browserEnabled(prefs) {
-		if srv := discoverBrowserServer(); srv != nil {
+		if srv := pickBrowserServer(); srv != nil {
 			servers = append(servers, axon.MCPServer{Command: srv.Command, Args: srv.Args, Env: append(srv.Env, agentEnv), IsolateEnv: srv.IsolateEnv})
 			cfg.SystemPrompt += browserSystemHint
 		}
