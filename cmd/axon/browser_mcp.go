@@ -111,7 +111,7 @@ func discoverMentorServer(sessionKey string) *config.MCPServer {
 
 // browserEnabled reports whether Chrome Tab-Group MCP tools should be attached.
 func browserEnabled(prefs modelPrefs) bool {
-	if discoverBrowserServer() == nil {
+	if pickBrowserServer() == nil {
 		return false
 	}
 	if prefs.Browser != nil {
