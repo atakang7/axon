@@ -106,7 +106,11 @@ func runRg(parent context.Context, ws Workspace, lim Limits, args []string) (out
 	ctx, cancel := context.WithTimeout(parent, lim.SearchTimeout)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, "rg", args...)
+	rg := rgPath()
+	if rg == "" {
+		return "", false, errNoRipgrep
+	}
+	cmd := exec.CommandContext(ctx, rg, args...)
 	if dir := ws.Dir(); dir != "" {
 		cmd.Dir = dir
 	}

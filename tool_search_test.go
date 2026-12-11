@@ -379,6 +379,10 @@ func TestSearchMissingRipgrepReturnsSentinel(t *testing.T) {
 	lim := testLimits()
 
 	t.Setenv("PATH", t.TempDir()) // a PATH with no rg on it anywhere
+	old := rgKnownPaths
+	rgKnownPaths = func() []string { return nil }
+	rgResolved = ""
+	t.Cleanup(func() { rgKnownPaths = old; rgResolved = "" })
 
 	_, _, err := runRg(context.Background(), ws, lim, []string{"--version"})
 	if err != errNoRipgrep {

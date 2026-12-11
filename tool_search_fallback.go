@@ -135,7 +135,11 @@ func searchFallback(parent context.Context, ws Workspace, lim Limits, p searchIn
 	}
 
 	var b strings.Builder
-	fmt.Fprintf(&b, "query: %s\npath: %s\n[built-in search: rg is not installed, so .gitignore is not applied; generated and vendored directories are skipped]\n", p.Query, p.Path)
+	note := "rg is not installed"
+	if installRgInBackground() {
+		note = "rg is not installed (installing it in the background)"
+	}
+	fmt.Fprintf(&b, "query: %s\npath: %s\n[built-in search: %s, so .gitignore is not applied; generated and vendored directories are skipped]\n", p.Query, p.Path, note)
 	if out.Len() == 0 {
 		b.WriteString("no matches")
 	} else {
