@@ -217,6 +217,9 @@ func runEditorBridgeWithIO(in io.Reader, out io.Writer, cfg config.Config, setti
 	return scanner.Err()
 }
 func (b *editorBridge) command(r editorRequest) error {
+	// Another process (the CLI, a hand edit) may have changed models.json since
+	// this bridge started; every setter saves the whole file, so start from disk.
+	b.prefs = loadModelPrefs()
 	switch r.Type {
 	case "context":
 		// The next request as the model will see it, block by block. Commands
