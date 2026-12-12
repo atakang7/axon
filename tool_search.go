@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
 )
 
@@ -166,9 +167,40 @@ func runRipgrep(parent context.Context, ws Workspace, lim Limits, p searchInput,
 		b.WriteString("no matches")
 	} else {
 		b.WriteString(out)
+		for _, f := range cappedFiles(out, p.MaxMatches) {
+			fmt.Fprintf(&b, "\n%s: [more matches in this file not shown; narrow the pattern or read the file]", f)
+		}
 	}
 	if truncated {
 		b.WriteString("\n[output truncated]")
 	}
 	return b.String(), nil
+}
+
+var rgLine = regexp.MustCompile(`^(.+?):\d+:`)
+
+// cappedFiles lists files that hit rg's --max-count, in first-seen order, so
+// the model learns the list is cut instead of taking it as complete.
+func cappedFiles(out string, max int) []string {
+	if max <= 0 {
+		return nil
+	}
+	counts := map[string]int{}
+	var order, capped []string
+	for _, line := range strings.Split(out, "\n") {
+		m := rgLine.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		if counts[m[1]] == 0 {
+			order = append(order, m[1])
+		}
+		counts[m[1]]++
+	}
+	for _, f := range order {
+		if counts[f] >= max {
+			capped = append(capped, f)
+		}
+	}
+	return capped
 }
