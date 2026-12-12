@@ -229,6 +229,7 @@ func runInteractive(cfg config.Config, settings axon.Settings, model axon.Model,
 	if err != nil {
 		return err
 	}
+	defer syncSession(agent.SessionPath())
 	defer agent.Close()
 
 	return runUI(ctx, bridge, ui.Options{
@@ -280,6 +281,7 @@ func runOnce(cfg config.Config, settings axon.Settings, model axon.Model, side s
 	if err != nil {
 		return err
 	}
+	defer syncSession(agent.SessionPath())
 	defer agent.Close()
 
 	if _, err := agent.Step(ctx, prompt); err != nil {
