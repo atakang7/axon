@@ -272,7 +272,7 @@ func TestSearchMaxMatchesCapsAndDefaults(t *testing.T) {
 	// Count rg's own match lines ("f.txt:N:needle"), not raw occurrences of
 	// "needle" in the whole output — the header echoes the query itself
 	// ("query: needle"), which would otherwise inflate the count by one.
-	if got := strings.Count(out, "f.txt:"); got != 3 {
+	if got := strings.Count(out, "f.txt:")-strings.Count(out, "f.txt: [more"); got != 3 {
 		t.Fatalf("default max_matches: got %d match lines, want 3 (Limits.SearchMaxMatches)", got)
 	}
 
@@ -280,7 +280,7 @@ func TestSearchMaxMatchesCapsAndDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Fn: %v", err)
 	}
-	if got := strings.Count(out, "f.txt:"); got != 7 {
+	if got := strings.Count(out, "f.txt:")-strings.Count(out, "f.txt: [more"); got != 7 {
 		t.Fatalf("explicit max_matches: got %d match lines, want 7", got)
 	}
 }

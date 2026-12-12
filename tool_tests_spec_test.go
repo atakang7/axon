@@ -212,7 +212,7 @@ func TestToolTestsSpec(t *testing.T) {
 		var r1 string
 		for i := 0; i < 20; i++ {
 			time.Sleep(150 * time.Millisecond)
-			r1, err = outTool.Fn(context.Background(), mustJSON(t, map[string]any{"shell_id": id}))
+			r1, err = outTool.Fn(context.Background(), mustJSON(t, map[string]any{"shell_id": id, "wait_seconds": 0}))
 			if err != nil {
 				t.Fatalf("first read: %v", err)
 			}
@@ -224,13 +224,13 @@ func TestToolTestsSpec(t *testing.T) {
 			t.Fatalf("first read never saw output: %q", r1)
 		}
 		time.Sleep(400 * time.Millisecond)
-		r2, err := outTool.Fn(context.Background(), mustJSON(t, map[string]any{"shell_id": id}))
+		r2, err := outTool.Fn(context.Background(), mustJSON(t, map[string]any{"shell_id": id, "wait_seconds": 0}))
 		if err != nil || !strings.Contains(r2, "tick-") || r2 == r1 {
 			t.Fatalf("second read expected new lines: r1=%q r2=%q err=%v", r1, r2, err)
 		}
 
 		// kill -> stops
-		if _, err := killTool.Fn(context.Background(), mustJSON(t, map[string]any{"shell_id": id})); err != nil {
+		if _, err := killTool.Fn(context.Background(), mustJSON(t, map[string]any{"shell_id": id, "wait_seconds": 0})); err != nil {
 			t.Fatalf("kill live: %v", err)
 		}
 		// unknown id -> error
