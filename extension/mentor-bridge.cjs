@@ -31,16 +31,13 @@ const readline = require("node:readline");
 
 const LOCAL_HUB_HOST = "127.0.0.1";
 const LOCAL_HUB_PORT = Number(process.env.CORTEX_CHROME_HUB_PORT || 19335);
-// CORTEX_CHROME_HUB=host:port points at a hub on another machine (the user's PC Chrome, e.g. over
-// Tailscale). It is tried first; when it is unreachable the local hub and Chrome are used instead.
-const REMOTE_HUB = String(process.env.CORTEX_CHROME_HUB || "").trim();
-let HUB_HOST = LOCAL_HUB_HOST;
-let HUB_PORT = LOCAL_HUB_PORT;
-if (REMOTE_HUB) {
-  const i = REMOTE_HUB.lastIndexOf(":");
-  HUB_HOST = i > 0 ? REMOTE_HUB.slice(0, i) : REMOTE_HUB;
-  HUB_PORT = i > 0 ? Number(REMOTE_HUB.slice(i + 1)) || LOCAL_HUB_PORT : LOCAL_HUB_PORT;
-}
+// CORTEX_CHROME_HUB="host:port[,host:port...]" lists hubs on other machines (the user's PC Chrome,
+// then the lab's Chrome). They are tried in order; when none answers, the local hub and Chrome are used.
+const REMOTE_HUBS = String(process.env.CORTEX_CHROME_HUB || "").split(",").map((h) => h.trim()).filter(Boolean)
+  .map((h) => { const i = h.lastIndexOf(":"); return i > 0 ? { host: h.slice(0, i), port: Number(h.slice(i + 1)) || LOCAL_HUB_PORT } : { host: h, port: LOCAL_HUB_PORT }; });
+const REMOTE_HUB = REMOTE_HUBS.length > 0;
+let HUB_HOST = REMOTE_HUB ? REMOTE_HUBS[0].host : LOCAL_HUB_HOST;
+let HUB_PORT = REMOTE_HUB ? REMOTE_HUBS[0].port : LOCAL_HUB_PORT;
 const HOME = process.env.SNAP_REAL_HOME || os.homedir();
 const CONFIG_DIR = [path.join(HOME, ".config", "cortex"), path.join(HOME, ".config", "axon")].find((d) => fs.existsSync(d)) || path.join(HOME, ".config", "axon");
 const BOXES_PATH = path.join(CONFIG_DIR, "mentor-boxes.json");
@@ -333,7 +330,8 @@ function runHubDaemon() {
   server.keepAliveTimeout = 60000;
   server.on("connection", (s) => s.setNoDelay(true));
   server.on("error", () => process.exit(0));
-  server.listen(LOCAL_HUB_PORT, LOCAL_HUB_HOST);
+  // CORTEX_CHROME_HUB_LISTEN=0.0.0.0 lets other machines (a lab app) use this Chrome.
+  server.listen(LOCAL_HUB_PORT, process.env.CORTEX_CHROME_HUB_LISTEN || LOCAL_HUB_HOST);
 }
 
 // ---------------------------------------------------------------------------
@@ -363,15 +361,19 @@ function hubGetStatus(timeoutMs = 800) {
 }
 
 async function ensureHubRunning() {
-  const st = await hubGetStatus(REMOTE_HUB && HUB_HOST !== LOCAL_HUB_HOST ? 2500 : 600);
-  if (st && st.ok && (st.extensionConnected !== false || !REMOTE_HUB)) return st;
-  if (REMOTE_HUB && HUB_HOST !== LOCAL_HUB_HOST) {
-    // The remote Chrome is off: fall back to this machine's own hub and Chrome.
+  if (REMOTE_HUB) {
+    // First remote hub with a connected Chrome wins; then this machine's own hub.
+    for (const hub of REMOTE_HUBS) {
+      HUB_HOST = hub.host;
+      HUB_PORT = hub.port;
+      const st = await hubGetStatus(2500);
+      if (st && st.ok && st.extensionConnected !== false) return st;
+    }
     HUB_HOST = LOCAL_HUB_HOST;
     HUB_PORT = LOCAL_HUB_PORT;
-    const local = await hubGetStatus(600);
-    if (local && local.ok) return local;
   }
+  const st = await hubGetStatus(600);
+  if (st && st.ok) return st;
   const child = cp.spawn(process.execPath, [__filename, "--hub"], {
     detached: true,
     stdio: "ignore",
