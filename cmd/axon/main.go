@@ -19,6 +19,7 @@ import (
 	"os/signal"
 	"runtime"
 	"syscall"
+	"time"
 
 	"github.com/atakang7/axon/v2"
 
@@ -216,7 +217,8 @@ func run() error {
 // arrives as a key, and the UI binds it to cancelling the turn rather than
 // killing the process. Only a signal the terminal cannot deliver as a
 // keystroke should end the program from outside.
-func runInteractive(cfg config.Config, settings axon.Settings, model axon.Model, side sideModels, trace *ui.TraceLog) error {
+func runInteractive(cfg config.Config, settings axon.Settings, model axon.Model, side sideModels, trace *ui.TraceLog) (runErr error) {
+	start := time.Now()
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 
@@ -230,6 +232,7 @@ func runInteractive(cfg config.Config, settings axon.Settings, model axon.Model,
 		return err
 	}
 	defer syncSession(agent.SessionPath())
+	defer func() { writeRecord(cfg, settings, agent.SessionPath(), start, runErr) }()
 	defer agent.Close()
 
 	return runUI(ctx, bridge, ui.Options{
@@ -270,7 +273,8 @@ var onceContext = func() (context.Context, context.CancelFunc) {
 
 // runOnce drives a single turn with no TUI. Ctrl-C ends the process here,
 // which is the ordinary expectation for a one-shot command.
-func runOnce(cfg config.Config, settings axon.Settings, model axon.Model, side sideModels, trace *ui.TraceLog, prompt string) error {
+func runOnce(cfg config.Config, settings axon.Settings, model axon.Model, side sideModels, trace *ui.TraceLog, prompt string) (runErr error) {
+	start := time.Now()
 	ctx, stop := onceContext()
 	defer stop()
 
@@ -282,6 +286,7 @@ func runOnce(cfg config.Config, settings axon.Settings, model axon.Model, side s
 		return err
 	}
 	defer syncSession(agent.SessionPath())
+	defer func() { writeRecord(cfg, settings, agent.SessionPath(), start, runErr) }()
 	defer agent.Close()
 
 	if _, err := agent.Step(ctx, prompt); err != nil {

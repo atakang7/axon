@@ -142,3 +142,13 @@ explorer:
   max_rounds: 16            # requests before it must report
   max_tokens: 8000          # one explorer reply, reasoning included
   timeout: 10m
+
+# What the deployer allows. Empty = anything. With providers set, every model
+# needs a pinned route (route + only: true) from this list.
+# policy:
+#   models: [vendor/model-id]
+#   providers: [provider-slug]
+
+# Where each run leaves its Record (agent, version, model, route, session, times).
+# records:
+#   dir: /path/to/records

@@ -1,7 +1,10 @@
 package main
 
 import (
+	"context"
+
 	"fmt"
+	"github.com/atakang7/axon/v2/internal/config"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -49,5 +52,23 @@ func syncSession(path string) {
 		fmt.Sprintf("session %s %s [skip ci]", axon.AppName(), time.Now().UTC().Format(time.RFC3339)))
 	for i := 0; i < 3 && git("push", "-q") != nil; i++ {
 		_ = git("pull", "-q", "--rebase")
+	}
+}
+
+// writeRecord leaves the run's Record in the configured sink. Best effort.
+func writeRecord(cfg config.Config, settings axon.Settings, session string, start time.Time, runErr error) {
+	host, _ := os.Hostname()
+	cwd, _ := os.Getwd()
+	r := axon.Record{
+		Agent: axon.AppName(), Host: host, Version: version,
+		Provider: cfg.Provider, Model: cfg.ModelName,
+		Route: settings.Providers[cfg.Provider].Models[cfg.ModelName].Route,
+		Cwd:   cwd, Session: session, Start: start, End: time.Now(),
+	}
+	if runErr != nil {
+		r.Error = runErr.Error()
+	}
+	if err := r.Write(context.Background(), settings.Records.NewSink()); err != nil {
+		fmt.Fprintf(os.Stderr, "axon: record not written: %v\n", err)
 	}
 }

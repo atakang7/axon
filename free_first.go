@@ -23,6 +23,9 @@ func (s Settings) NewFreeFirstClient(endpoint, model string) (Model, error) {
 		return nil, err
 	}
 	paid := m.(*Client)
+	if s.Policy.Active() { // a :free sibling is another model; the policy decides models
+		return paid, nil
+	}
 	u, err := url.Parse(paid.baseURL)
 	if err != nil || u.Scheme != "https" || u.Host != "openrouter.ai" || strings.Contains(model, ":") {
 		return paid, nil

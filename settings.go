@@ -69,6 +69,12 @@ type Settings struct {
 
 	// World is the derived index of projects and episodes. See world.go.
 	World WorldSettings `yaml:"world"`
+
+	// Policy is what the deployer allows (models, providers). See policy.go.
+	Policy Policy `yaml:"policy"`
+
+	// Records is where each run's Record goes. See sink.go and record.go.
+	Records SinkConfig `yaml:"records"`
 }
 
 // MemorySettings places or turns off the memory track.
@@ -686,6 +692,15 @@ func (r Settings) Provider(endpoint, model string) (Provider, error) {
 		Model:   model,
 		APIKey:  e.APIKey,
 		Vision:  opts.Vision,
+	}
+
+	if r.Policy.Active() {
+		if err := r.Policy.Check(model, opts.Route); err != nil {
+			return Provider{}, err
+		}
+		if len(r.Policy.Providers) > 0 && !opts.Only {
+			return Provider{}, fmt.Errorf("%w: route %q must be pinned (only: true)", ErrPolicy, opts.Route)
+		}
 	}
 
 	if opts.Route != "" {
