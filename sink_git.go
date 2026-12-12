@@ -1,0 +1,88 @@
+package axon
+
+import (
+	"context"
+	"crypto/sha1"
+	"encoding/hex"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+)
+
+// GitSink stores records in a git repo: each Put commits and pushes one file.
+// URL is anything git can push to; credentials are git's concern.
+type GitSink struct {
+	URL   string
+	Cache string // working clone; defaults to a per-URL folder in the temp dir
+}
+
+func (s GitSink) dir() string {
+	if s.Cache != "" {
+		return s.Cache
+	}
+	h := sha1.Sum([]byte(s.URL))
+	return filepath.Join(os.TempDir(), "axon-sink-"+hex.EncodeToString(h[:6]))
+}
+
+func (s GitSink) git(ctx context.Context, args ...string) error {
+	c := exec.CommandContext(ctx, "git", append([]string{"-C", s.dir()}, args...)...)
+	c.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	if out, err := c.CombinedOutput(); err != nil {
+		return fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+// sync makes the clone current, cloning it the first time.
+func (s GitSink) sync(ctx context.Context) error {
+	if _, err := os.Stat(filepath.Join(s.dir(), ".git")); err != nil {
+		os.RemoveAll(s.dir())
+		if out, err := exec.CommandContext(ctx, "git", "clone", "-q", "--depth", "1", s.URL, s.dir()).CombinedOutput(); err != nil {
+			return fmt.Errorf("git clone: %w: %s", err, strings.TrimSpace(string(out)))
+		}
+		return nil
+	}
+	return s.git(ctx, "pull", "-q", "--rebase")
+}
+
+func (s GitSink) Put(ctx context.Context, name string, data []byte) error {
+	if err := s.sync(ctx); err != nil {
+		return err
+	}
+	if err := (FSSink{Root: s.dir()}).Put(ctx, name, data); err != nil {
+		return err
+	}
+	if err := s.git(ctx, "add", "--", name); err != nil {
+		return err
+	}
+	if s.git(ctx, "diff", "--cached", "--quiet") == nil {
+		return nil // unchanged
+	}
+	if err := s.git(ctx, "-c", "user.name=axon", "-c", "user.email=axon@localhost", "commit", "-qm", name+" [skip ci]"); err != nil {
+		return err
+	}
+	var err error
+	for i := 0; i < 3; i++ {
+		if err = s.git(ctx, "push", "-q"); err == nil {
+			return nil
+		}
+		_ = s.git(ctx, "pull", "-q", "--rebase")
+	}
+	return err
+}
+
+func (s GitSink) List(ctx context.Context, prefix string) ([]string, error) {
+	if err := s.sync(ctx); err != nil {
+		return nil, err
+	}
+	all, err := FSSink{Root: s.dir()}.List(ctx, prefix)
+	out := all[:0]
+	for _, n := range all {
+		if !strings.HasPrefix(n, ".git/") {
+			out = append(out, n)
+		}
+	}
+	return out, err
+}
