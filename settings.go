@@ -137,6 +137,10 @@ type ModelOptions struct {
 	// understand it — set it only where it means something.
 	Route string `yaml:"route"`
 
+	// Only pins the request to Route: OpenRouter may not fall back to any
+	// other provider (the call fails instead).
+	Only bool `yaml:"only"`
+
 	// Vision declares whether the model accepts images. Leave it unset on
 	// OpenRouter, whose catalog says; set it for other endpoints.
 	Vision *bool `yaml:"vision"`
@@ -685,7 +689,7 @@ func (r Settings) Provider(endpoint, model string) (Provider, error) {
 	}
 
 	if opts.Route != "" {
-		p.Extra = routeJSON(opts.Route)
+		p.Extra = routeJSON(opts.Route, opts.Only)
 	}
 
 	return p, nil
@@ -784,7 +788,10 @@ func (t ToolsConfig) limits() Limits {
 // routeJSON encodes an OpenRouter routing hint as the request's "provider"
 // field. Hand-built rather than marshalled because the shape is one key and
 // the escape rules for a provider name are the ordinary JSON string ones.
-func routeJSON(route string) []byte {
+func routeJSON(route string, only bool) []byte {
+	if only {
+		return []byte(`{"only":[` + quoteJSON(route) + `],"allow_fallbacks":false}`)
+	}
 	return []byte(`{"order":[` + quoteJSON(route) + `],"allow_fallbacks":true}`)
 }
 
