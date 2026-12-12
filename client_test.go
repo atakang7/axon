@@ -1,6 +1,7 @@
 package axon
 
 import (
+	"errors"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -593,5 +594,30 @@ func TestClientConcurrentComplete(t *testing.T) {
 	close(errs)
 	for err := range errs {
 		t.Errorf("concurrent Complete: %v", err)
+	}
+}
+
+// Keepalives after the reply started streaming must not hide a stall.
+func TestReadStreamKeepalivesAfterDataStillStall(t *testing.T) {
+	pr, pw := io.Pipe()
+	defer pw.Close()
+	go func() {
+		fmt.Fprintln(pw, ": OPENROUTER PROCESSING")
+		time.Sleep(60 * time.Millisecond) // before data: keepalive keeps it alive
+		fmt.Fprintln(pw, chunk(chunkDelta{Content: "partial"}))
+		for i := 0; i < 40; i++ {
+			time.Sleep(20 * time.Millisecond)
+			if _, err := fmt.Fprintln(pw, ": OPENROUTER PROCESSING"); err != nil {
+				return
+			}
+		}
+	}()
+	start := time.Now()
+	_, err := readStream(context.Background(), pr, Stream{}, func() { pw.Close() }, 80*time.Millisecond)
+	if !errors.Is(err, ErrStreamStalled) {
+		t.Fatalf("err = %v, want ErrStreamStalled", err)
+	}
+	if d := time.Since(start); d > 400*time.Millisecond {
+		t.Fatalf("stall noticed after %s; keepalives reset the timer", d)
 	}
 }

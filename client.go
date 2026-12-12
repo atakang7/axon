@@ -413,9 +413,19 @@ func readStream(ctx context.Context, body io.Reader, stream Stream, cancel conte
 	})
 	defer idle.Stop()
 
+	// Keepalive comments (": OPENROUTER PROCESSING") count as life only until
+	// the first data line: once a reply streams, a provider that sends only
+	// keepalives has stalled mid-response (a 121 s stall on 2026-12-12).
+	started := false
 	for sc.Scan() {
-		idle.Reset(idleTimeout)
-		out.consume(sc.Text(), stream)
+		line := sc.Text()
+		if strings.HasPrefix(line, "data:") {
+			started = true
+		}
+		if !started || strings.HasPrefix(line, "data:") {
+			idle.Reset(idleTimeout)
+		}
+		out.consume(line, stream)
 	}
 
 	if stalled.Load() {
