@@ -86,6 +86,7 @@ function encodeWsFrame(text, opcode = 0x01) {
 function attachWsDecoder(socket, onMessage, onClose) {
   let buf = Buffer.alloc(0);
   let closed = false;
+  let frags = [];
   const finish = () => {
     if (closed) return;
     closed = true;
@@ -128,8 +129,12 @@ function attachWsDecoder(socket, onMessage, onClose) {
         try { socket.write(encodeWsFrame(payload.toString("utf8"), 0x0a)); } catch { /* ignore */ }
         continue;
       }
-      if (opcode === 0x01) {
-        onMessage(payload.toString("utf8"));
+      // Chrome splits large messages (screenshots) into a text frame plus continuation frames; join them on FIN.
+      const fin = (b0 & 0x80) !== 0;
+      if (opcode === 0x01 || opcode === 0x00) {
+        if (opcode === 0x01) frags = [];
+        frags.push(payload);
+        if (fin) { const text = Buffer.concat(frags).toString("utf8"); frags = []; onMessage(text); }
       }
     }
   });
