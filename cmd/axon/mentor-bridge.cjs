@@ -567,6 +567,7 @@ function brotherSavedUrl(siteKey) {
 }
 
 function warmJudge(siteKey, role) {
+  if (role !== "brother") return Promise.resolve(null); // only brother is prewarmed; council opens on demand
   const k = `${role}:${siteKey}`;
   if (warmPromises[k]) return warmPromises[k];
   if (!loadBoxes().sites[siteKey]) return Promise.resolve(null);
@@ -621,8 +622,7 @@ async function prewarmAll() {
   if (!st || !st.extensionConnected) return;
   warmStarted = true;
   startLease();
-  const sites = String(process.env.CORTEX_COUNCIL_SITES ?? "chatgpt,claude,gemini").split(",").map((s) => s.trim()).filter(Boolean);
-  await Promise.all([warmJudge(process.env.MENTOR_BROTHER || "chatgpt", "brother"), ...sites.map((s) => warmJudge(s, "council"))]);
+  await warmJudge(process.env.MENTOR_BROTHER || "chatgpt", "brother");
 }
 
 // Lease: this axon session renews ownership every 10 s; when it dies the
