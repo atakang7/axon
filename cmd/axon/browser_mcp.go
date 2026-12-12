@@ -85,8 +85,19 @@ func mentorEnabled(prefs modelPrefs) bool {
 	return true
 }
 
+// remoteChromeHub is host:port of a Chrome hub on another machine (the user's PC), used before the
+// local Chrome; with it set, a machine without Chrome (a lab container) can still drive a browser.
+func remoteChromeHub() string { return strings.TrimSpace(os.Getenv("AXON_CHROME_HUB")) }
+
+func withChromeHub(env []string) []string {
+	if hub := remoteChromeHub(); hub != "" {
+		env = append(env, "CORTEX_CHROME_HUB="+hub)
+	}
+	return env
+}
+
 func discoverMentorServer(sessionKey string) *config.MCPServer {
-	if findChromeExecutable() == "" {
+	if remoteChromeHub() == "" && findChromeExecutable() == "" {
 		return nil
 	}
 	nodePath, err := exec.LookPath("node")
@@ -104,7 +115,7 @@ func discoverMentorServer(sessionKey string) *config.MCPServer {
 	return &config.MCPServer{
 		Command:    nodePath,
 		Args:       []string{script, "--mode=mentor"},
-		Env:        env,
+		Env:        withChromeHub(env),
 		IsolateEnv: true,
 	}
 }
@@ -136,7 +147,7 @@ func hasConfiguredBrowserMCP(servers []config.MCPServer) bool {
 //   - Never requires chrome://inspect/#remote-debugging
 //   - IsolateEnv: true strips all Cortex API keys, OAuth tokens, and .env secrets
 func discoverBrowserServer() *config.MCPServer {
-	if findChromeExecutable() == "" {
+	if remoteChromeHub() == "" && findChromeExecutable() == "" {
 		return nil
 	}
 	nodePath, err := exec.LookPath("node")
@@ -155,7 +166,7 @@ func discoverBrowserServer() *config.MCPServer {
 	return &config.MCPServer{
 		Command:    nodePath,
 		Args:       []string{script, "--mode=browser"},
-		Env:        env,
+		Env:        withChromeHub(env),
 		IsolateEnv: true,
 	}
 }

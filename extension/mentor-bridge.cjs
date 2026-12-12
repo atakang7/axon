@@ -29,8 +29,18 @@ const COUNCIL_TITLE = `Axon · Council ${SESSION_TAG}`;
 const cp = require("node:child_process");
 const readline = require("node:readline");
 
-const HUB_HOST = "127.0.0.1";
-const HUB_PORT = Number(process.env.CORTEX_CHROME_HUB_PORT || 19335);
+const LOCAL_HUB_HOST = "127.0.0.1";
+const LOCAL_HUB_PORT = Number(process.env.CORTEX_CHROME_HUB_PORT || 19335);
+// CORTEX_CHROME_HUB=host:port points at a hub on another machine (the user's PC Chrome, e.g. over
+// Tailscale). It is tried first; when it is unreachable the local hub and Chrome are used instead.
+const REMOTE_HUB = String(process.env.CORTEX_CHROME_HUB || "").trim();
+let HUB_HOST = LOCAL_HUB_HOST;
+let HUB_PORT = LOCAL_HUB_PORT;
+if (REMOTE_HUB) {
+  const i = REMOTE_HUB.lastIndexOf(":");
+  HUB_HOST = i > 0 ? REMOTE_HUB.slice(0, i) : REMOTE_HUB;
+  HUB_PORT = i > 0 ? Number(REMOTE_HUB.slice(i + 1)) || LOCAL_HUB_PORT : LOCAL_HUB_PORT;
+}
 const HOME = process.env.SNAP_REAL_HOME || os.homedir();
 const CONFIG_DIR = [path.join(HOME, ".config", "cortex"), path.join(HOME, ".config", "axon")].find((d) => fs.existsSync(d)) || path.join(HOME, ".config", "axon");
 const BOXES_PATH = path.join(CONFIG_DIR, "mentor-boxes.json");
@@ -323,7 +333,7 @@ function runHubDaemon() {
   server.keepAliveTimeout = 60000;
   server.on("connection", (s) => s.setNoDelay(true));
   server.on("error", () => process.exit(0));
-  server.listen(HUB_PORT, HUB_HOST);
+  server.listen(LOCAL_HUB_PORT, LOCAL_HUB_HOST);
 }
 
 // ---------------------------------------------------------------------------
@@ -353,8 +363,15 @@ function hubGetStatus(timeoutMs = 800) {
 }
 
 async function ensureHubRunning() {
-  const st = await hubGetStatus(600);
-  if (st && st.ok) return st;
+  const st = await hubGetStatus(REMOTE_HUB && HUB_HOST !== LOCAL_HUB_HOST ? 2500 : 600);
+  if (st && st.ok && (st.extensionConnected !== false || !REMOTE_HUB)) return st;
+  if (REMOTE_HUB && HUB_HOST !== LOCAL_HUB_HOST) {
+    // The remote Chrome is off: fall back to this machine's own hub and Chrome.
+    HUB_HOST = LOCAL_HUB_HOST;
+    HUB_PORT = LOCAL_HUB_PORT;
+    const local = await hubGetStatus(600);
+    if (local && local.ok) return local;
+  }
   const child = cp.spawn(process.execPath, [__filename, "--hub"], {
     detached: true,
     stdio: "ignore",
