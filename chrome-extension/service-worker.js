@@ -1382,7 +1382,12 @@ async function handleCommand(cmd, params = {}) {
   if (cmd === "take_screenshot") {
     const tab = await resolveTargetTab(params, groupKey);
     try {
-      const shot = await cdp(tab.id, "Page.captureScreenshot", { format: "png" });
+      // A background tab draws no frames, so a plain capture hangs forever; captureBeyondViewport
+      // renders the page on demand and works for tabs that are not in front.
+      const shot = await Promise.race([
+        cdp(tab.id, "Page.captureScreenshot", { format: "png", captureBeyondViewport: true }),
+        new Promise((_, rej) => setTimeout(() => rej(new Error("capture timed out")), 8000)),
+      ]);
       if (shot?.data) return { dataUrl: "data:image/png;base64," + shot.data, url: tab.url, title: tab.title || "" };
     } catch { /* fall back */ }
     const [prevActive] = await chrome.tabs.query({ windowId: tab.windowId, active: true });
