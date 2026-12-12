@@ -85,7 +85,7 @@ func mentorEnabled(prefs modelPrefs) bool {
 	return true
 }
 
-// remoteChromeHub is host:port of a Chrome hub on another machine (the user's PC), used before the
+// remoteChromeHub lists Chrome hubs on other machines (host:port,...: the PC, then the lab), tried before the
 // local Chrome; with it set, a machine without Chrome (a lab container) can still drive a browser.
 func remoteChromeHub() string { return strings.TrimSpace(os.Getenv("AXON_CHROME_HUB")) }
 
