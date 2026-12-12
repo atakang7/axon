@@ -274,7 +274,7 @@ func TestTwoAgentsShareNoShellRegistry(t *testing.T) {
 	}
 
 	bashOutputB := findTool(t, b, "bash_output")
-	out, err = bashOutputB.Fn(context.Background(), json.RawMessage(`{"shell_id":"`+shellID+`"}`))
+	out, err = bashOutputB.Fn(context.Background(), json.RawMessage(`{"shell_id":"`+shellID+`","wait_seconds":0}`))
 	if err != nil {
 		t.Fatalf("b's shell died after a.Close(): %v", err)
 	}

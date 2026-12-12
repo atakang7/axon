@@ -93,6 +93,10 @@ func TestBuiltInSearchHonoursCaseRegexGlobsAndLimits(t *testing.T) {
 func TestSearchToolFallsBackWhenRgIsMissing(t *testing.T) {
 	dir := fallbackRepo(t)
 	t.Setenv("PATH", t.TempDir())
+	old := rgKnownPaths
+	rgKnownPaths = func() []string { return nil }
+	rgResolved = ""
+	t.Cleanup(func() { rgKnownPaths = old; rgResolved = "" })
 	out, err := SearchTool(newFakeWorkspace(dir), testLimits()).Fn(context.Background(), mustJSON(t, map[string]any{"query": "Expired", "path": "auth"}))
 	if err != nil {
 		t.Fatal(err)

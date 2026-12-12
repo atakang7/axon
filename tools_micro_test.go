@@ -59,7 +59,7 @@ func TestEveryDefaultToolWorksFast(t *testing.T) {
 	deadline := time.Now().Add(3 * time.Second)
 	var bgOut string
 	for {
-		bgOut = call("bash_output", `{"shell_id":"`+id+`"}`, "", sec)
+		bgOut = call("bash_output", `{"shell_id":"`+id+`","until":"started"}`, "", sec)
 		if strings.Contains(bgOut, "started") || time.Now().After(deadline) {
 			break
 		}
