@@ -65,9 +65,13 @@ func writeRecord(cfg config.Config, settings axon.Settings, session string, star
 // the run is only counted.
 func startMeter(settings axon.Settings) (*axon.Meter, error) {
 	agent := axon.AppName()
-	limit := settings.Policy.Budget.For(agent)
-	if limit <= 0 {
+	b := settings.Policy.Budget
+	if !b.Active() {
 		return axon.NewMeter(0, 0), nil
+	}
+	limit := b.For(agent)
+	if limit <= 0 {
+		return nil, fmt.Errorf("%w: agent %q has no daily budget in the policy", axon.ErrBudget, agent)
 	}
 	sink := runSink(settings)
 	if sink == nil {
