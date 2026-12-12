@@ -73,6 +73,11 @@ func (s GitSink) Put(ctx context.Context, name string, data []byte) error {
 	return err
 }
 
+// Get reads from the clone as of the last sync (List syncs).
+func (s GitSink) Get(ctx context.Context, name string) ([]byte, error) {
+	return FSSink{Root: s.dir()}.Get(ctx, name)
+}
+
 func (s GitSink) List(ctx context.Context, prefix string) ([]string, error) {
 	if err := s.sync(ctx); err != nil {
 		return nil, err

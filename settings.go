@@ -75,6 +75,10 @@ type Settings struct {
 
 	// Records is where each run's Record goes. See sink.go and record.go.
 	Records SinkConfig `yaml:"records"`
+
+	// Meter, when set by the embedder, counts and caps every client built
+	// from these settings. Not config: see meter.go.
+	Meter *Meter `yaml:"-"`
 }
 
 // MemorySettings places or turns off the memory track.
@@ -757,6 +761,14 @@ func (r Settings) ProviderNames() []string {
 //
 // This is the one call an embedder needs: config in, working Model out.
 func (r Settings) NewClient(endpoint, model string) (Model, error) {
+	c, err := r.newClient(endpoint, model)
+	if err != nil {
+		return nil, err
+	}
+	return r.Meter.Wrap(c), nil
+}
+
+func (r Settings) newClient(endpoint, model string) (*Client, error) {
 	p, err := r.Provider(endpoint, model)
 	if err != nil {
 		return nil, err
