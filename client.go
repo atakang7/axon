@@ -207,6 +207,7 @@ func (c *Client) open(ctx context.Context, body []byte) (io.ReadCloser, error) {
 	if key := c.cfg.Provider.APIKey; key != "" {
 		httpReq.Header.Set("Authorization", "Bearer "+key)
 	}
+	setAttribution(httpReq.Header)
 
 	resp, err := c.http.Do(httpReq)
 	if err != nil {
