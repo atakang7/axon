@@ -59,7 +59,7 @@ func (m *Meter) check() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.cap > 0 && m.prior+m.spent >= m.cap {
-		return fmt.Errorf("%w: $%.4f of $%.2f today", ErrBudget, m.prior+m.spent, m.cap)
+		return fmt.Errorf("%w: $%.4f of $%g today", ErrBudget, m.prior+m.spent, m.cap)
 	}
 	return nil
 }
