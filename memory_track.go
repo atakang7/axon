@@ -392,6 +392,7 @@ func (e *Embedder) One(ctx context.Context, text string) ([]float32, error) {
 		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+e.APIKey)
+	setAttribution(req.Header)
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := e.http.Do(req)
 	if err != nil {
