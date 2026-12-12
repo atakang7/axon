@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Cortex Browser Bridge",
-  "version": "1.22.1",
+  "version": "1.22.2",
   "description": "Connects Cortex to your existing Chrome using isolated Tab Groups — zero test browsers, zero personal tab access.",
   "permissions": [
     "tabs",
