@@ -14,13 +14,17 @@ import (
 var ErrBudget = errors.New("axon: budget reached")
 
 // Budget caps spend per agent per UTC day. axon holds no amounts: the
-// deployer injects them. Zero means no cap.
+// deployer injects them. An empty Budget caps nothing; once any amount is set,
+// an agent with no amount of its own (and no DailyUSD) may not call a model.
 type Budget struct {
 	DailyUSD float64            `yaml:"daily_usd"` // every agent not listed below
 	Agents   map[string]float64 `yaml:"agents"`    // agent name -> daily USD
 }
 
-// For is the daily cap for agent.
+// Active reports whether any amount is set.
+func (b Budget) Active() bool { return b.DailyUSD > 0 || len(b.Agents) > 0 }
+
+// For is the daily cap for agent (0 = none set).
 func (b Budget) For(agent string) float64 {
 	if v, ok := b.Agents[agent]; ok {
 		return v
