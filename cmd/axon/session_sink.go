@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"github.com/atakang7/axon/v2/internal/config"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -14,44 +13,31 @@ import (
 	axon "github.com/atakang7/axon/v2"
 )
 
-// syncSession pushes the finished session file to a git repo when AXON_SESSIONS_REPO is set
-// (any git URL axon's git can push to). Layout: sessions/<app>/<host>/<file>. Best effort: never fails the run.
-func syncSession(path string) {
-	repo := strings.TrimSpace(os.Getenv("AXON_SESSIONS_REPO"))
-	if repo == "" || path == "" {
+// runSink is the deployer's sink: settings.records, or a git repo named by
+// AXON_SESSIONS_REPO for deployments that inject it through the environment.
+func runSink(settings axon.Settings) axon.Sink {
+	c := settings.Records
+	if c.Git == "" && c.Dir == "" {
+		c.Git = strings.TrimSpace(os.Getenv("AXON_SESSIONS_REPO"))
+	}
+	return c.NewSink()
+}
+
+// syncSession puts the finished session file in the sink under
+// sessions/<app>/<host>/<file>. Best effort: never fails the run.
+func syncSession(settings axon.Settings, path string) {
+	sink := runSink(settings)
+	if sink == nil || path == "" {
 		return
 	}
-	if _, err := os.Stat(path); err != nil {
-		return
-	}
-	cache := filepath.Join(os.TempDir(), "axon-sessions-repo")
-	git := func(args ...string) error {
-		c := exec.Command("git", append([]string{"-C", cache}, args...)...)
-		c.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
-		return c.Run()
-	}
-	if _, err := os.Stat(filepath.Join(cache, ".git")); err != nil {
-		os.RemoveAll(cache)
-		if exec.Command("git", "clone", "-q", "--depth", "1", repo, cache).Run() != nil {
-			return
-		}
-	} else if git("pull", "-q", "--rebase") != nil {
+	data, err := os.ReadFile(path)
+	if err != nil {
 		return
 	}
 	host, _ := os.Hostname()
-	dst := filepath.Join(cache, "sessions", axon.AppName(), host, filepath.Base(path))
-	data, err := os.ReadFile(path)
-	if err != nil || os.MkdirAll(filepath.Dir(dst), 0o755) != nil || os.WriteFile(dst, data, 0o644) != nil {
-		return
-	}
-	_ = git("add", "sessions")
-	if git("diff", "--cached", "--quiet") == nil {
-		return
-	}
-	_ = git("-c", "user.name=axon", "-c", "user.email=axon@localhost", "commit", "-qm",
-		fmt.Sprintf("session %s %s [skip ci]", axon.AppName(), time.Now().UTC().Format(time.RFC3339)))
-	for i := 0; i < 3 && git("push", "-q") != nil; i++ {
-		_ = git("pull", "-q", "--rebase")
+	name := fmt.Sprintf("sessions/%s/%s/%s", axon.AppName(), host, filepath.Base(path))
+	if err := sink.Put(context.Background(), name, data); err != nil {
+		fmt.Fprintf(os.Stderr, "axon: session not synced: %v\n", err)
 	}
 }
 
@@ -68,7 +54,7 @@ func writeRecord(cfg config.Config, settings axon.Settings, session string, star
 	if runErr != nil {
 		r.Error = runErr.Error()
 	}
-	if err := r.Write(context.Background(), settings.Records.NewSink()); err != nil {
+	if err := r.Write(context.Background(), runSink(settings)); err != nil {
 		fmt.Fprintf(os.Stderr, "axon: record not written: %v\n", err)
 	}
 }

@@ -17,14 +17,18 @@ type Sink interface {
 // SinkConfig selects a Sink. Empty means no sink.
 type SinkConfig struct {
 	Dir string `yaml:"dir"` // local folder
+	Git string `yaml:"git"` // git repo URL; wins over Dir
 }
 
 // NewSink builds the configured Sink, or nil when none is configured.
 func (c SinkConfig) NewSink() Sink {
-	if c.Dir == "" {
-		return nil
+	switch {
+	case c.Git != "":
+		return GitSink{URL: c.Git}
+	case c.Dir != "":
+		return FSSink{Root: c.Dir}
 	}
-	return FSSink{Root: c.Dir}
+	return nil
 }
 
 // FSSink stores records as files under Root.

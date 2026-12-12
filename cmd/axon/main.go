@@ -231,7 +231,7 @@ func runInteractive(cfg config.Config, settings axon.Settings, model axon.Model,
 	if err != nil {
 		return err
 	}
-	defer syncSession(agent.SessionPath())
+	defer syncSession(settings, agent.SessionPath())
 	defer func() { writeRecord(cfg, settings, agent.SessionPath(), start, runErr) }()
 	defer agent.Close()
 
@@ -285,7 +285,7 @@ func runOnce(cfg config.Config, settings axon.Settings, model axon.Model, side s
 	if err != nil {
 		return err
 	}
-	defer syncSession(agent.SessionPath())
+	defer syncSession(settings, agent.SessionPath())
 	defer func() { writeRecord(cfg, settings, agent.SessionPath(), start, runErr) }()
 	defer agent.Close()
 

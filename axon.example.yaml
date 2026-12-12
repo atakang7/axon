@@ -151,4 +151,5 @@ explorer:
 
 # Where each run leaves its Record (agent, version, model, route, session, times).
 # records:
-#   dir: /path/to/records
+#   dir: /path/to/records       # local folder, or
+#   git: https://host/org/repo  # git repo (sessions go here too)
