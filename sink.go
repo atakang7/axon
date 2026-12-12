@@ -12,6 +12,7 @@ import (
 type Sink interface {
 	Put(ctx context.Context, name string, data []byte) error
 	List(ctx context.Context, prefix string) ([]string, error)
+	Get(ctx context.Context, name string) ([]byte, error)
 }
 
 // SinkConfig selects a Sink. Empty means no sink.
@@ -44,6 +45,10 @@ func (s FSSink) Put(_ context.Context, name string, data []byte) error {
 		return err
 	}
 	return os.Rename(tmp, p)
+}
+
+func (s FSSink) Get(_ context.Context, name string) ([]byte, error) {
+	return os.ReadFile(filepath.Join(s.Root, filepath.FromSlash(name)))
 }
 
 func (s FSSink) List(_ context.Context, prefix string) ([]string, error) {

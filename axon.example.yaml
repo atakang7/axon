@@ -148,6 +148,9 @@ explorer:
 # policy:
 #   models: [vendor/model-id]
 #   providers: [provider-slug]
+#   budget:                    # USD per agent per UTC day; needs records (below)
+#     daily_usd: 0.5           # any agent not listed
+#     agents: {healer: 1}      # agent = AXON_APP
 
 # Where each run leaves its Record (agent, version, model, route, session, times).
 # records:

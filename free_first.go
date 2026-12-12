@@ -18,19 +18,18 @@ import (
 // per catalogTTL (per failureTTL after a failed fetch). Explicit free models and other hosts
 // are unchanged. This is opt-in; NewClient and free-only pruners stay unchanged.
 func (s Settings) NewFreeFirstClient(endpoint, model string) (Model, error) {
-	m, err := s.NewClient(endpoint, model)
+	paid, err := s.newClient(endpoint, model)
 	if err != nil {
 		return nil, err
 	}
-	paid := m.(*Client)
 	if s.Policy.Active() { // a :free sibling is another model; the policy decides models
-		return paid, nil
+		return s.Meter.Wrap(paid), nil
 	}
 	u, err := url.Parse(paid.baseURL)
 	if err != nil || u.Scheme != "https" || u.Host != "openrouter.ai" || strings.Contains(model, ":") {
-		return paid, nil
+		return s.Meter.Wrap(paid), nil
 	}
-	return &freeFirstClient{paid: paid, catalogURL: paid.baseURL + "/models", catalogHTTP: &http.Client{Timeout: 3 * time.Second}, firstOutputTimeout: 8 * time.Second}, nil
+	return s.Meter.Wrap(&freeFirstClient{paid: paid, catalogURL: paid.baseURL + "/models", catalogHTTP: &http.Client{Timeout: 3 * time.Second}, firstOutputTimeout: 8 * time.Second}), nil
 }
 
 type freeFirstClient struct {

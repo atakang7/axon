@@ -20,6 +20,7 @@ type Record struct {
 	Session  string    `json:"session,omitempty"`
 	Start    time.Time `json:"start"`
 	End      time.Time `json:"end"`
+	Cost     float64   `json:"cost"` // USD this run spent
 	Error    string    `json:"error,omitempty"`
 }
 

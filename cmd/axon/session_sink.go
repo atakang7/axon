@@ -50,6 +50,7 @@ func writeRecord(cfg config.Config, settings axon.Settings, session string, star
 		Provider: cfg.Provider, Model: cfg.ModelName,
 		Route: settings.Providers[cfg.Provider].Models[cfg.ModelName].Route,
 		Cwd:   cwd, Session: session, Start: start, End: time.Now(),
+		Cost:  settings.Meter.Spent(),
 	}
 	if runErr != nil {
 		r.Error = runErr.Error()
@@ -58,3 +59,31 @@ func writeRecord(cfg config.Config, settings axon.Settings, session string, star
 		fmt.Fprintf(os.Stderr, "axon: record not written: %v\n", err)
 	}
 }
+
+// startMeter applies the policy's daily cap for this agent. Today's spend so
+// far is read from the sink's records, so a cap needs a sink; without a cap
+// the run is only counted.
+func startMeter(settings axon.Settings) (*axon.Meter, error) {
+	agent := axon.AppName()
+	limit := settings.Policy.Budget.For(agent)
+	if limit <= 0 {
+		return axon.NewMeter(0, 0), nil
+	}
+	sink := runSink(settings)
+	if sink == nil {
+		return nil, fmt.Errorf("%w: agent %q has a daily cap but no records sink to count it in", axon.ErrBudget, agent)
+	}
+	prior, err := axon.SpentToday(context.Background(), sink, agent, time.Now())
+	if err != nil {
+		return nil, fmt.Errorf("%w: cannot read today's spend: %v", axon.ErrBudget, err)
+	}
+	m := axon.NewMeter(limit, prior)
+	if _, err := m.Wrap(nopModel{}).Complete(context.Background(), axon.Request{}); err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
+type nopModel struct{}
+
+func (nopModel) Complete(context.Context, axon.Request) (*axon.Msg, error) { return nil, nil }

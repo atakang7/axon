@@ -154,6 +154,10 @@ func run() error {
 		return err
 	}
 
+	if settings.Meter, err = startMeter(settings); err != nil {
+		return err
+	}
+
 	model, err := settings.NewFreeFirstClient(cfg.Provider, cfg.ModelName)
 	if err != nil {
 		return err

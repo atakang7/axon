@@ -14,6 +14,7 @@ var ErrPolicy = errors.New("axon: refused by policy")
 type Policy struct {
 	Models    []string `yaml:"models"`
 	Providers []string `yaml:"providers"` // routes (e.g. OpenRouter provider slugs)
+	Budget    Budget   `yaml:"budget"`    // daily spend caps per agent; see meter.go
 }
 
 // Active reports whether any rule is set.
