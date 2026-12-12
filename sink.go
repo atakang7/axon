@@ -18,18 +18,45 @@ type Sink interface {
 // SinkConfig selects a Sink. Empty means no sink.
 type SinkConfig struct {
 	Dir string `yaml:"dir"` // local folder
-	Git string `yaml:"git"` // git repo URL; wins over Dir
+	Git  string `yaml:"git"`  // git repo URL; wins over Dir
+	Path string `yaml:"path"` // folder inside the sink everything goes under (the owner's layout, e.g. "runs")
 }
 
 // NewSink builds the configured Sink, or nil when none is configured.
 func (c SinkConfig) NewSink() Sink {
+	var s Sink
 	switch {
 	case c.Git != "":
-		return GitSink{URL: c.Git}
+		s = GitSink{URL: c.Git}
 	case c.Dir != "":
-		return FSSink{Root: c.Dir}
+		s = FSSink{Root: c.Dir}
+	default:
+		return nil
 	}
-	return nil
+	if p := strings.Trim(c.Path, "/"); p != "" {
+		return prefixSink{p + "/", s}
+	}
+	return s
+}
+
+// prefixSink puts every name under a folder; callers keep their own names.
+type prefixSink struct {
+	pre string
+	in  Sink
+}
+
+func (p prefixSink) Put(ctx context.Context, name string, data []byte) error {
+	return p.in.Put(ctx, p.pre+name, data)
+}
+func (p prefixSink) Get(ctx context.Context, name string) ([]byte, error) {
+	return p.in.Get(ctx, p.pre+name)
+}
+func (p prefixSink) List(ctx context.Context, prefix string) ([]string, error) {
+	names, err := p.in.List(ctx, p.pre+prefix)
+	for i, n := range names {
+		names[i] = strings.TrimPrefix(n, p.pre)
+	}
+	return names, err
 }
 
 // FSSink stores records as files under Root.

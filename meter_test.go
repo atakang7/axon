@@ -56,3 +56,18 @@ func TestMeterCapsAcrossRuns(t *testing.T) {
 		t.Fatal("nil meter must be a no-op")
 	}
 }
+
+func TestSinkPath(t *testing.T) {
+	ctx, root := context.Background(), t.TempDir()
+	s := SinkConfig{Dir: root, Path: "runs"}.NewSink()
+	r := Record{Agent: "a", Host: "h", Start: time.Now(), Cost: 0.1}
+	if err := r.Write(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (FSSink{Root: root}).Get(ctx, "runs/"+r.Name()); err != nil {
+		t.Fatalf("not under runs/: %v", err)
+	}
+	if got, _ := SpentToday(ctx, s, "a", time.Now()); got != 0.1 {
+		t.Fatalf("spent = %v", got)
+	}
+}
