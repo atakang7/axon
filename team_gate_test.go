@@ -41,7 +41,11 @@ func TestTeamGate(t *testing.T) {
 	if gateAgent(asked...).teamBlock("write_file", write) != "" {
 		t.Fatal("write after brother must pass")
 	}
-	shot := append(append([]Msg{}, asked...), gcall("s", "view_image", `{}`), gresult("s", "img"))
+	photo := append(append([]Msg{}, asked...), gcall("p", "view_image", `{"path":"photo.jpg"}`), gresult("p", "img"))
+	if got := gateAgent(photo...).teamBlock("write_file", write); got != "" {
+		t.Fatalf("looking at a downloaded photo is not self-review: %s", got)
+	}
+	shot := append(append([]Msg{}, asked...), gcall("w", "write_file", string(write)), gresult("w", "ok"), gcall("s", "view_image", `{}`), gresult("s", "img"))
 	if gateAgent(shot...).teamBlock("write_file", write) == "" {
 		t.Fatal("write right after a screenshot must be refused")
 	}

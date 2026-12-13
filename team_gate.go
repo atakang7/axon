@@ -16,7 +16,9 @@ import (
 //     gated: on clear tasks brother doubled the time and changed no outcome
 //     (eval 2026-12-13: semver 32s -> 58s, tasks-api 97s -> 173s, both PASS);
 //   - no self-review: after a screenshot, no file is written until council or
-//     brother has been called with what was seen.
+//     brother has been called with what was seen. Looking at an image counts
+//     only once the run has made something visual: before that it is a photo
+//     the user asked for, not the agent's own work.
 
 // bashWrites catches shell commands that change files, so the gate cannot be
 // walked around through bash.
@@ -29,6 +31,10 @@ func isShotTool(name string) bool {
 		}
 	}
 	return false
+}
+
+func isViewImage(name string) bool {
+	return name == "view_image" || strings.HasSuffix(name, "__view_image") || strings.HasSuffix(name, ".view_image")
 }
 
 func (a *Agent) hasBrother() bool {
@@ -88,7 +94,7 @@ func (a *Agent) teamBlock(name string, input json.RawMessage) string {
 		return ""
 	}
 	uses := toolUses(a.session)
-	asked, lastShot, forwarded := false, -1, false
+	asked, made, lastShot, forwarded := false, false, -1, false
 	lastShotPath := ""
 	for i := runs[len(runs)-1].start + 1; i < len(a.session.Messages); i++ {
 		m := a.session.Messages[i]
@@ -113,11 +119,16 @@ func (a *Agent) teamBlock(name string, input json.RawMessage) string {
 			if strings.Contains(m.Content, `"problems":`) && !strings.Contains(m.Content, `"problems":[]`) {
 				continue
 			}
+			if isViewImage(u.name) && !made {
+				continue
+			}
 			lastShot, forwarded = i, false
 			for _, p := range shotPath.FindAllString(m.Content, -1) {
 				lastShotPath = strings.ReplaceAll(p, `\\`, `\`)
 				break
 			}
+		case changesFiles(u.name, json.RawMessage(u.raw)) && changesVisual(u.name, json.RawMessage(u.raw)):
+			made = true
 		}
 	}
 	if !asked && changesVisual(name, input) {
