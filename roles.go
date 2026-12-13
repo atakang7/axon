@@ -341,7 +341,9 @@ func (s *Session) runWrites() ([]string, int) {
 // not due or not reachable). lastAt is the write count at the previous check.
 func (a *Agent) driftCheck(ctx context.Context, lastAt *int) string {
 	brother := a.brotherTool()
-	if brother == "" || a.session == nil {
+	// Only work people look at drifts in taste; plain code has its tests, and
+	// the question there only widens the task and holds brother's chat.
+	if brother == "" || a.session == nil || !a.session.reviewState().changed {
 		return ""
 	}
 	paths, n := a.session.runWrites()

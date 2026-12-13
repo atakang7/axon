@@ -373,7 +373,7 @@ func summarizeWork(s *Session, from, to int, uses map[string]toolUse) work {
 				for _, p := range readPaths(u) {
 					add(&w.read, "r", p)
 				}
-			case toolWrite, toolEdit:
+			case toolWrite, toolEdit, toolDelegate:
 				if !m.ToolFailed {
 					for _, p := range writePaths(u) {
 						add(&w.wrote, "w", p)

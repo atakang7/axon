@@ -514,6 +514,9 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 		if msg := sleepBlock(tc.Function.Name, input); msg != "" {
 			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: msg, ToolFailed: true}, nil
 		}
+		if msg := a.settledBlock(tc.Function.Name, input); msg != "" {
+			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: msg, ToolFailed: true}, nil
+		}
 		if msg := a.browserShellBlock(tc.Function.Name, input); msg != "" {
 			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: msg, ToolFailed: true}, nil
 		}
@@ -579,7 +582,9 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 				}
 			}
 		} else if tc.Function.Name == toolExec {
-			if a.hasCouncil() && strings.Contains(out, "exit_code:") && !strings.Contains(out, "exit_code: 0") && a.consecutiveBashFailCount()+1 >= 3 && a.councilCount() < a.councilBudget() {
+			if a.delegateDue(out) {
+				shotNote = "\n[runtime note: your own edits have failed the check twice, so this logic is past your limit. Call delegate_file now for the file that holds it, with this failing output in notes. Do not try a third fix first.]"
+			} else if a.hasCouncil() && strings.Contains(out, "exit_code:") && !strings.Contains(out, "exit_code: 0") && a.consecutiveBashFailCount()+1 >= 3 && a.councilCount() < a.councilBudget() {
 				shotNote = "\n[runtime note: 3 consecutive test/command failures without consulting council. Stop guessing locally — call council RIGHT NOW with the exact failing error and the relevant source file in artifacts so frontier reasoners diagnose the root cause immediately.]"
 			} else if n := a.consecutiveBashProbeCount() + 1; n >= 8 && n%4 == 0 {
 				if a.hasCouncil() {

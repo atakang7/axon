@@ -2122,10 +2122,35 @@ async function handleCommand(cmd, params = {}) {
         }
         return { result: { ok: false, reason: "send-not-submitted", method: "cdp-trusted", inputMethod: "cdp", cdpError: lastWhy } };
       }
+      // ChatGPT shows code in CodeMirror, which draws only the lines on screen. The whole text lives in the
+      // editor's document, reachable from the page's own world; one entry per .cm-content, in page order.
+      let codes = [];
+      if (opName === "poll") {
+        try {
+          const [c] = await chrome.scripting.executeScript({
+            target: { tabId: tab.id },
+            world: "MAIN",
+            func: () => [...document.querySelectorAll(".cm-content")].map((el) => {
+              const v = el.cmTile?.view || el.cmTile?.root?.view || el.cmView?.view || el.cmView?.rootView?.view;
+              const doc = v?.state?.doc;
+              return doc ? doc.toString() : null;
+            }),
+          });
+          codes = c?.result || [];
+        } catch { /* fall back to the drawn lines */ }
+      }
       const [res] = await chrome.scripting.executeScript({
       target: { tabId: tab.id },
-      args: [opName, params.cfg || {}, params.text || ""],
-      func: async (op, cfg, text) => {
+      args: [opName, params.cfg || {}, params.text || "", codes],
+      func: async (op, cfg, text, codes) => {
+        const editors = [...document.querySelectorAll(".cm-content")];
+        const codeText = (el) => {
+          const whole = codes[editors.indexOf(el)];
+          const body = typeof whole === "string" ? whole : [...el.querySelectorAll(".cm-line")].map((l) => l.textContent).join("\n");
+          let fence = "```";
+          while (body.includes(fence)) fence += "`"; // code may hold fences of its own
+          return "\n" + fence + "\n" + body.replace(/\n+$/, "") + "\n" + fence + "\n";
+        };
         // Background/occluded tabs clamp setTimeout (1s, then 1min); MessageChannel ticks are not clamped.
         const __sleep = (ms) => new Promise((r) => setTimeout(r, ms));
         const cleanNodeText = (root) => {
@@ -2137,6 +2162,7 @@ async function handleCommand(cmd, params = {}) {
             if (n.nodeType === Node.ELEMENT_NODE) {
               const tag = n.tagName;
               if (/^(SCRIPT|STYLE|NOSCRIPT|SVG|BUTTON|NAV|ASIDE|FORM|TEXTAREA|INPUT)$/.test(tag)) return "";
+              if (n.classList.contains("cm-content")) return codeText(n);
               if (n.isContentEditable || n.getAttribute("contenteditable") === "true") return "";
               if (n.getAttribute("aria-hidden") === "true") return "";
             }
