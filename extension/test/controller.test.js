@@ -321,3 +321,54 @@ test('every image a call takes or looks at shows on its row, live and after a re
   assert.equal(names('s'),'desktop.png phone.png');assert.equal(names('v'),'phone.png');assert.equal(names('x'),'made.png');
   c.ledger=undefined;c.dispose();
 });
+test('files a turn makes or downloads get a card, live and after a reload',async()=>{
+  const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'cx-files-')),downloads=path.join(dir,'Downloads'),sub=path.join(dir,'sub');
+  fs.mkdirSync(downloads);fs.mkdirSync(sub);
+  const put=(folder,name,data='data')=>{const f=path.join(folder,name);fs.writeFileSync(f,data);return f;};
+  put(downloads,'mine.pdf');
+  const c=turnController();c.meta.cwd=dir;c.downloadsDir=downloads;c.busy=true;
+  c.messages[0].createdAt=new Date().toISOString();
+  const journal=[];c.recordEvent=e=>journal.push(e);
+  const names=id=>(c.messages.flatMap(m=>m.events||[]).find(e=>e.id===id).files||[]).map(f=>f.name).sort().join(', ');
+  const call=(id,name,args)=>c.handleRuntimeEvent({kind:'tool_call',tool:{ID:id,Name:name,Args:JSON.stringify(args)}});
+  const done=(id,name,result)=>c.handleRuntimeEvent({kind:'tool_result',tool:{ID:id,Name:name,Result:result}});
+
+  const old=put(dir,'old.pdf');
+  const stat=fs.statSync;fs.statSync=(f,...r)=>{assert.ok(!/^[\\/]{2}/.test(String(f)),'touched a network path: '+f);const s=stat(f,...r);if(f===old)s.mtimeMs=s.birthtimeMs=1;return s;};
+  try{
+    call('x','bash',{command:'cd sub && curl -O https://example.com/a/data.zip && python "make report.py"'});
+    put(sub,'data.zip');put(dir,'my report.pdf');put(dir,'main.go');
+    done('x','bash','old.pdf main.go\nsaved "my report.pdf"');
+    assert.equal(names('x'),'data.zip, my report.pdf');
+
+    c.watchDownloads();
+    call('k','click',{uid:'1'});
+    put(downloads,'Unconfirmed 1.crdownload');put(downloads,'empty.pdf','');
+    c.scanDownloads();assert.equal(names('k'),'');assert.equal(c.downloads.pending,true);
+    fs.renameSync(path.join(downloads,'Unconfirmed 1.crdownload'),path.join(downloads,'invoice [1].pdf'));
+    for(let i=0;i<40&&!names('k');i++)await new Promise(r=>setTimeout(r,25));
+    assert.equal(names('k'),'invoice [1].pdf','the folder watcher did not show the download');
+
+    put(dir,'out.json');c.messages[0].content='Done: `out.json`, see also old.pdf';
+    c.loadCanonicalHistory=()=>{};
+    c.handleProtocol({type:'turn_complete',ok:true});
+    assert.equal(names('k'),'invoice [1].pdf, out.json');assert.equal(c.downloads,undefined);
+
+    delete c.loadCanonicalHistory;
+    const file=put(dir,'s.json',JSON.stringify({cwd:dir,messages:[{id:'u',role:'user',content:'q'},{id:'a',role:'assistant',tool_calls:[{id:'k',function:{name:'click',arguments:'{}'}}]},{id:'r',role:'tool',tool_call_id:'k',content:'ok'}]}));
+    c.ledger={rows:journal.filter(e=>e.kind==='tool_progress'),close(){}};
+    c.loadCanonicalHistory(file);
+    assert.equal(names('k'),'invoice [1].pdf, out.json');assert.equal(c.messages[1].events[0].steps,undefined);
+  }finally{fs.statSync=stat;c.ledger=undefined;c.dispose();}
+});
+test('a program is only shown in its folder, never started',async()=>{
+  const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'cx-open-')),did=[];
+  const vscode={workspace:{workspaceFolders:[],getConfiguration:()=>({get:(k,f)=>f})},Uri:{file:f=>f},
+    env:{openExternal:async f=>did.push('open '+path.basename(f))},commands:{executeCommand:async(n,f)=>did.push(n+' '+path.basename(f))}};
+  const { CortexController }=load(vscode);
+  const c=new CortexController({workspaceState:{get:(k,d)=>d,update:async()=>{}}},{append(){},appendLine(){}});
+  for(const name of ['a.pdf','setup.exe','run.bat']){fs.writeFileSync(path.join(dir,name),'x');await c.openFile(path.join(dir,name));}
+  assert.deepEqual(did,['open a.pdf','revealFileInOS setup.exe','revealFileInOS run.bat']);c.dispose();
+});

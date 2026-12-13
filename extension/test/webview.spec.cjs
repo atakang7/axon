@@ -631,3 +631,16 @@ test('pictures appear under a running call and are fetched only once', async ({ 
   await page.getByRole('button', { name: 'Open image phone.png' }).click();
   expect((await sent(page, 'openAttachment'))[0].path).toContain('phone.png');
 });
+
+test('files show as cards that open or reveal them', async ({ page }) => {
+  await mount(page);
+  await emit(page, { type: 'message', message: { id: 'a', role: 'assistant', content: 'Downloaded both.', status: 'done', events: [{ id: 'k', kind: 'tool', name: 'click', args: {}, status: 'done', result: 'ok',
+    files: [{ path: 'C:\\d\\invoice.pdf', name: 'invoice.pdf', size: 248000, openable: true }, { path: 'C:\\d\\setup.exe', name: 'setup.exe', size: 5242880, openable: false }] }] } });
+  await expect(page.locator('.file-card')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Show invoice.pdf in folder' }).click();
+  expect((await sent(page, 'revealFile'))[0].path).toContain('invoice.pdf');
+  await page.getByRole('button', { name: 'Open invoice.pdf', exact: true }).click();
+  expect((await sent(page, 'openFile'))[0].path).toContain('invoice.pdf');
+  await expect(page.getByRole('button', { name: 'Open setup.exe', exact: true })).toHaveCount(0);
+  await page.screenshot({ path: 'test-results/files.png' });
+});

@@ -225,6 +225,7 @@ class CortexController {
 
   dispose() {
     clearTimeout(this.eventTimer);
+    this.stopDownloads();
     clearTimeout(this.hubPollTimer);
     this.hubPollTimer = undefined;
     this.ledger?.close();
@@ -417,6 +418,10 @@ class CortexController {
       // An unfinished background review is cancelled with the turn.
       if (this.activePruneId) this.finishPrune("skipped", "Turn ended before the checkpoint finished; nothing removed");
       const assistant = this.outputAssistant();
+      this.showAnswerFiles(assistant);
+      this.scanDownloads();
+      // A large download may outlive the turn; keep watching until it lands.
+      if (!this.downloads?.pending) this.stopDownloads();
       if (assistant) {
         assistant.status = message.ok || message.interrupted ? "done" : "failed";
         if (message.interrupted) assistant.notice = "Stopped";
@@ -662,9 +667,12 @@ class CortexController {
       addToolImages(item, resultImages(item), this.meta.cwd);
       // The session log cannot tell which of these the call made, so the
       // journal keeps them for when the chat is reloaded.
-      for (const image of addToolImages(item, mentionedImages(item), this.meta.cwd, (item.startedAt || Date.now()) - 1000)) {
+      const since = (item.startedAt || Date.now()) - 1000;
+      for (const image of addToolImages(item, mentionedPaths(item, this.meta.cwd, IMAGE_PATH), this.meta.cwd, since)) {
         this.recordEvent({ kind: "tool_progress", tool: { ID: item.id, Name: item.name }, text: `[screenshot saved to ${image.path}]` });
       }
+      if (isWriteTool(item.name)) this.showFiles(item, [toolFilePath(item, this.meta.cwd)].filter((file) => file && OUTPUT_TYPES.test(file)), since, true);
+      else this.showFiles(item, mentionedPaths(item, this.meta.cwd, OUTPUT_PATH), since);
     } else if (kind === "tool_error") {
       item.status = "error";
       item.result = error || tool.result || "Tool failed";
@@ -672,6 +680,89 @@ class CortexController {
     assistant.events = events;
     this.post({ type: "messageUpdate", message: assistant });
     this.post({ type: "meta", meta: this.meta, busy: this.busy });
+  }
+
+  // showFiles puts files the agent produced on a call and in the journal, so
+  // their cards survive a reload.
+  showFiles(item, paths, since, createdOnly = false) {
+    const added = addToolFiles(item, paths, this.meta.cwd, since, createdOnly);
+    for (const file of added) this.recordEvent({ kind: "tool_progress", tool: { ID: item.id, Name: item.name }, text: `[file saved to ${file.path}]` });
+    return added;
+  }
+
+  // The answer names what it made; any file created in this turn counts,
+  // whatever its type.
+  showAnswerFiles(assistant) {
+    const calls = (assistant?.events || []).filter((event) => event.kind === "tool");
+    const item = calls[calls.length - 1];
+    if (!item || !assistant.content) return;
+    const shown = new Set(calls.flatMap((event) => [...(event.files || []), ...(event.images || [])].map((file) => file.path)));
+    for (const event of calls) if (isWriteTool(event.name)) shown.add(path.resolve(toolFilePath(event, this.meta.cwd) || "."));
+    const named = findPaths(assistant.content, ANY_PATH, [this.meta.cwd || "."]).filter((file) => !shown.has(file));
+    this.showFiles(item, named, (Date.parse(assistant.createdAt) || Date.now()) - 1000, true);
+  }
+
+  // Chrome saves to the Downloads folder without telling the runtime, so a
+  // turn that uses the browser shows whatever lands there.
+  watchDownloads() {
+    this.stopDownloads();
+    const dir = this.downloadsDir || path.join(os.homedir(), "Downloads");
+    try {
+      const watch = { dir, known: new Set(fs.readdirSync(dir)), since: Date.now() - 1000, sessionPath: this.sessionPath, pending: false };
+      watch.watcher = fs.watch(dir, { persistent: false }, () => {
+        clearTimeout(watch.timer);
+        watch.timer = setTimeout(() => {
+          if (this.downloads !== watch) return;
+          this.scanDownloads();
+          if (!this.busy && !watch.pending) this.stopDownloads();
+        }, 150);
+      });
+      watch.watcher.on("error", () => this.stopDownloads());
+      this.downloads = watch;
+    } catch { /* no Downloads folder */ }
+  }
+
+  stopDownloads() {
+    clearTimeout(this.downloads?.timer);
+    this.downloads?.watcher?.close();
+    this.downloads = undefined;
+  }
+
+  scanDownloads() {
+    const watch = this.downloads;
+    if (!watch) return;
+    if (!this.busy && watch.sessionPath && watch.sessionPath !== this.sessionPath) return this.stopDownloads();
+    const message = this.messages.filter((m) => m.role === "assistant").pop();
+    const calls = (message?.events || []).filter((event) => event.kind === "tool");
+    if (!calls.some((event) => BROWSER_ACTIONS.has(event.name))) return;
+    let names = [];
+    try { names = fs.readdirSync(watch.dir).filter((name) => !watch.known.has(name)); } catch { return; }
+    watch.pending = names.some((name) => PARTIAL_DOWNLOAD.test(name));
+    const item = calls[calls.length - 1];
+    let changed = false;
+    for (const name of names) {
+      const file = path.join(watch.dir, name);
+      // Chrome holds the final name with an empty file until the data is in.
+      if (PARTIAL_DOWNLOAD.test(name) || !this.showFiles(item, [file], watch.since).length) continue;
+      watch.known.add(name);
+      changed = true;
+    }
+    if (changed) this.post({ type: "messageUpdate", message });
+  }
+
+  async revealFile(filePath) {
+    if (!filePath || !fs.existsSync(filePath)) {
+      vscode.window.showInformationMessage("That file is no longer on disk.");
+      return;
+    }
+    await vscode.commands.executeCommand("revealFileInOS", vscode.Uri.file(filePath));
+  }
+
+  // Opens a file in its own app. Programs and scripts are only revealed: a
+  // click in the chat must never run something just downloaded.
+  async openFile(filePath) {
+    if (!filePath || !fs.existsSync(filePath) || !SAFE_TO_OPEN.test(filePath)) return await this.revealFile(filePath);
+    await vscode.env.openExternal(vscode.Uri.file(filePath));
   }
 
   addActivity(activity) {
@@ -755,6 +846,7 @@ class CortexController {
     const assistant = { id: uid("assistant"), role: "assistant", content: "", reasoning: "", events: [], status: "running", createdAt: new Date().toISOString() };
     this.messages.push(user, assistant);
     this.activeAssistantId = assistant.id;
+    this.watchDownloads();
     this.assistantBlockEnded = false;
     this.busy = true;
     this.meta.status = "Thinking";
@@ -1415,6 +1507,8 @@ function bindWebview(controller, webview) {
         case "stageAttachment": return controller.stageAttachment(message);
         case "loadImage": return void webview.postMessage({ type: "image", key: message.key, preview: readToolImage(message.path) });
         case "openAttachment": return await controller.openAttachment(message.path);
+        case "openFile": return await controller.openFile(message.path);
+        case "revealFile": return await controller.revealFile(message.path);
         case "cancel": return await controller.cancel();
         case "newChat": return await openNewChat();
         case "resetSession": return await controller.resetSession();
@@ -1504,9 +1598,10 @@ function attachToolSteps(messages, rows) {
     for (const event of message.events || []) {
       if (event.kind !== "tool" || !steps.has(event.id)) continue;
       const rows = steps.get(event.id);
-      const texts = rows.filter((text) => !savedImages(text).length);
+      const texts = rows.filter((text) => !savedImages(text).length && !SAVED_FILE.test(text));
       if (texts.length) event.steps = texts.slice(-MAX_TOOL_STEPS);
       addToolImages(event, rows.flatMap(savedImages));
+      addToolFiles(event, rows.map((text) => SAVED_FILE.exec(text)?.[1]).filter(Boolean));
     }
   }
 }
@@ -1890,9 +1985,63 @@ function splitAttachedFiles(content) {
 // key (readToolImage), so streaming text never resends a picture.
 const MAX_TOOL_IMAGES = 12;
 const SAVED_IMAGE = /\[screenshot saved to ([^\]]+)\]/g;
-const IMAGE_PATH = /(?:[A-Za-z]:[\\/]|\.{0,2}\/)?[^\s"'`<>|*?:()\[\]]+\.(?:png|jpe?g|webp|gif)\b/gi;
+const IMAGE_PATH = /(?:(?<![A-Za-z])[A-Za-z]:[\\/]|\.{0,2}\/)?[^\s"'`<>|*?:()\[\]]+\.(?:png|jpe?g|webp|gif)\b/gi;
 // Tools whose output only lists or quotes file names.
 const NOT_VISUAL = new Set(["read", "read_file", "search", "grep", "glob", "write", "edit", "write_file", "todo_write", "explore"]);
+
+// Files the agent produced or downloaded, shown as cards under its answer.
+const MAX_TOOL_FILES = 20;
+const SAVED_FILE = /^\[file saved to (.+)\]$/;
+const OUTPUT_EXT = "pdf|docx?|xlsx?|pptx?|odt|ods|odp|rtf|csv|tsv|parquet|sqlite|html?|md|epub|ics|svg|psd|zip|rar|7z|tar|gz|tgz|iso|exe|msi|apk|aab|dmg|deb|rpm|jar|whl|vsix|mp3|wav|m4a|flac|ogg|mp4|webm|mov|mkv|avi|ttf|otf|ipynb";
+const PATH_START = "(?:(?<![A-Za-z])[A-Za-z]:[\\\\/]|\\.{0,2}\\/|~\\/)?";
+const OUTPUT_TYPES = new RegExp(`\\.(?:${OUTPUT_EXT})$`, "i");
+const OUTPUT_PATH = new RegExp(`${PATH_START}[^\\s"'\`<>|*?:()\\[\\]]+\\.(?:${OUTPUT_EXT})\\b`, "gi");
+const ANY_PATH = new RegExp(`${PATH_START}[^\\s"'\`<>|*?:()\\[\\]]+\\.[A-Za-z0-9]{1,8}\\b`, "g");
+const SAFE_TO_OPEN = /\.(?:pdf|docx|xlsx|pptx|odt|ods|odp|rtf|csv|tsv|html?|md|txt|json|epub|ics|zip|rar|7z|tar|gz|tgz|mp3|wav|m4a|flac|ogg|mp4|webm|mov|mkv|avi|png|jpe?g|gif|webp)$/i;
+const PARTIAL_DOWNLOAD = /\.(?:crdownload|tmp|part|partial|download)$/i;
+const BROWSER_ACTIONS = new Set(["click", "batch", "new_page", "navigate_page", "press_key", "fill_form", "form_autopilot", "evaluate_script"]);
+
+// addToolFiles is addToolImages for any other file.
+function addToolFiles(event, paths, cwd, newerThan = 0, createdOnly = false) {
+  const added = [];
+  for (const raw of paths) {
+    if ((event.files || []).length >= MAX_TOOL_FILES) break;
+    const file = localPath(raw, cwd);
+    if (!file || /[\\/](?:node_modules|\.git)[\\/]/.test(file) || (event.files || []).some((known) => known.path === file)) continue;
+    try {
+      const stat = fs.statSync(file);
+      if (!stat.isFile() || !stat.size) continue;
+      // An unpacked or copied file keeps its old write time.
+      if ((createdOnly ? stat.birthtimeMs : Math.max(stat.mtimeMs, stat.birthtimeMs)) < newerThan) continue;
+      const item = { path: file, name: path.basename(file), size: stat.size, openable: SAFE_TO_OPEN.test(file) };
+      event.files = [...(event.files || []), item];
+      added.push(item);
+    } catch { /* not on disk */ }
+  }
+  return added;
+}
+
+// localPath resolves a path as a tool printed it. Network paths are refused:
+// a URL without its scheme looks like one, and asking Windows about it hangs.
+function localPath(raw, cwd) {
+  if (!raw || /^[\\/]{2}/.test(raw)) return "";
+  // Git Bash prints C:\x as /c/x.
+  const native = process.platform === "win32" ? raw.replace(/^\/([a-z])\//i, "$1:/") : raw;
+  return path.resolve(cwd || ".", native.replace(/^~(?=[\\/])/, os.homedir()));
+}
+
+// findPaths lists the local paths a text names, tried from each folder. Quoted
+// ones may hold spaces, and a URL stands for the file it would be saved as.
+function findPaths(text, pattern, folders) {
+  const found = new Set();
+  const quoted = [...text.matchAll(/(["'`])([^"'`\n]{1,400}\.[A-Za-z0-9]{1,8})\1/g)].map((match) => match[2])
+    .filter((value) => /\s/.test(value) && !value.includes("://") && new RegExp(pattern.source + "$", "i").test(value));
+  for (const raw of [...(text.match(pattern) || []).slice(0, 200), ...quoted]) {
+    const name = raw.startsWith("//") ? path.posix.basename(raw) : raw;
+    for (const folder of folders) { const file = localPath(name, folder); if (file) found.add(file); }
+  }
+  return [...found];
+}
 
 function savedImages(text) {
   return [...String(text || "").matchAll(SAVED_IMAGE)].map((match) => match[1].trim());
@@ -1904,9 +2053,8 @@ function addToolImages(event, paths, cwd, newerThan = 0) {
   const added = [];
   for (const raw of paths) {
     if (!raw || !isImageExtension(raw)) continue;
-    // Git Bash prints C:\x as /c/x.
-    const native = process.platform === "win32" ? raw.replace(/^\/([a-z])\//i, "$1:/") : raw;
-    const file = path.resolve(cwd || ".", native);
+    const file = localPath(raw, cwd);
+    if (!file) continue;
     if ((event.images || []).length >= MAX_TOOL_IMAGES) break;
     try {
       const stat = fs.statSync(file);
@@ -1946,12 +2094,17 @@ function resultImages(event) {
   return found;
 }
 
-// Any image file a call names, such as one a script in bash wrote. Only worth
-// showing when the call made it, so callers pass its start time.
-function mentionedImages(event) {
+// Any file of a kind a call names, such as one a script in bash wrote. Only
+// worth showing when the call made it, so callers pass its start time.
+function mentionedPaths(event, cwd, pattern) {
   if (NOT_VISUAL.has(event.name)) return [];
-  const text = String(event.result || "").slice(0, 20000) + "\n" + String(parseArgs(event.args).command || "").slice(0, 20000);
-  return text.match(IMAGE_PATH) || [];
+  const command = String(parseArgs(event.args).command || "").slice(0, 20000);
+  const folders = [cwd || "."];
+  for (const match of command.matchAll(/(?:^|[;&|(\n])\s*(?:cd|Set-Location)\s+(?:"([^"]+)"|'([^']+)'|([^\s;&|)]+))/g)) {
+    const folder = localPath(match[1] || match[2] || match[3], folders[folders.length - 1]);
+    if (folder && folders.length < 5) folders.push(folder);
+  }
+  return findPaths(String(event.result || "").slice(0, 20000) + "\n" + command, pattern, folders);
 }
 
 function readToolImage(file) {
