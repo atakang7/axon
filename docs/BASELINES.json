@@ -23,7 +23,8 @@
       {"version": "base", "route": "pearl-research/fp8", "effort": "none", "verdict": "PASS", "wall_s": 141, "calls": 17, "tool_calls": 38, "cost_usd": 0.015},
       {"version": "v16", "route": "pearl-research/fp8", "effort": "low", "verdict": "PASS 7/7", "wall_s": 35, "calls": 8, "tool_calls": 16, "cost_usd": 0.0055},
       {"version": "v17", "route": "pearl-research/fp8", "effort": "low", "verdict": "PASS 7/7", "wall_s": 45, "calls": 7, "tool_calls": 15, "completion_tokens": 9510, "cost_usd": 0.0067},
-      {"version": "v18", "commit": "ad7f507", "route": "pearl-research/fp4", "effort": "low", "verdict": "PASS 7/7", "wall_s": 49, "calls": 7, "tool_calls": 15, "completion_tokens": 8790, "cost_usd": 0.0046}
+      {"version": "v18", "commit": "ad7f507", "route": "pearl-research/fp4", "effort": "low", "verdict": "PASS 7/7", "wall_s": 49, "calls": 7, "tool_calls": 15, "completion_tokens": 8790, "cost_usd": 0.0046},
+      {"version": "v25", "route": "pearl-research/fp4", "effort": "low", "verdict": "PASS 7/7", "wall_s": 33, "calls": 7, "tool_calls": 18, "completion_tokens": 6700, "final_reply_chars": 529, "cost_usd": 0.0038, "note": "IF->THEN principled prompt: batched 6 cross-file edits in T2, 33s (-77% vs base), 529ch final reply"}
     ],
     "py-cron": [
       {"version": "v17", "route": "pearl-research/fp8", "effort": "low", "verdict": "FAIL 6/7", "wall_s": 114, "calls": 6, "tool_calls": 7, "completion_tokens": 4213, "cost_usd": 0.0033, "note": "invented OR rule in delegate notes"},
