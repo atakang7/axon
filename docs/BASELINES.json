@@ -72,6 +72,10 @@
     "go-btree (unseen blind A/B)": [
       {"version": "base", "commit": "pre-8959c7e", "route": "pearl-research/fp4", "effort": "low", "verdict": "TIMEOUT exit=124 (hidden=5/5)", "wall_s": 211, "axon_s": 127, "calls": 19, "tool_calls": 21, "prompt_tokens": 405042, "completion_tokens": 24746, "cost_usd": 0.0112},
       {"version": "v25", "commit": "e174926", "route": "pearl-research/fp4", "effort": "low", "verdict": "PASS 5/5 exit=0", "wall_s": 100, "axon_s": 16.5, "calls": 7, "tool_calls": 8, "prompt_tokens": 82411, "completion_tokens": 1177, "final_reply_chars": 512, "cost_usd": 0.0017}
+    ],
+    "web-3d-watch (localhost assignment A/B)": [
+      {"version": "base", "commit": "pre-8959c7e", "route": "pearl-research/fp4", "effort": "low", "verdict": "FAIL files=0 index=0 exit=124", "wall_s": 300, "calls": 56, "tool_calls": 64, "prompt_tokens": 2188652, "completion_tokens": 47741, "cost_usd": 0.0238, "note": "0 watch files built, 0 watch screenshots, stuck 100s in CONTRACT deadlock"},
+      {"version": "v26", "commit": "8d7f5ac", "route": "pearl-research/fp4", "effort": "low", "verdict": "BUILT files=9 index=yes api=yes exit=124", "wall_s": 301, "calls": 44, "tool_calls": 65, "prompt_tokens": 1724886, "completion_tokens": 44802, "cost_usd": 0.0230, "note": "built 9 files + passing kinematics tests + 5 screenshots + 2 parallel council+brother rounds; asyncBrother arrived 127s late"}
     ]
   }
 }
