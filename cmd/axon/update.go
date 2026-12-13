@@ -98,6 +98,9 @@ func startAutoUpdate() {
 	if err != nil || exe == "" {
 		return
 	}
+	if heldAt(exe) == normalizeVersion(version) {
+		return
+	}
 	// Checked on every start. The check gets autoUpdateWait; if a newer
 	// release is swapped in within it, axon restarts into it right away.
 	// A slower network still finishes in the background, so the update
@@ -122,6 +125,17 @@ func startAutoUpdate() {
 		}
 	case <-time.After(autoUpdateWait):
 	}
+}
+
+// heldAt is the version the user deliberately picked for this binary in the UI's
+// version list, or "". It sits next to the binary, as <axon>.hold, and an update
+// removes it.
+func heldAt(exe string) string {
+	b, err := os.ReadFile(exe + ".hold")
+	if err != nil {
+		return ""
+	}
+	return normalizeVersion(string(b))
 }
 
 // restartInto runs the freshly swapped binary with the same arguments and
@@ -309,6 +323,7 @@ func performUpdate(ctx context.Context, opts updateOptions) (string, error) {
 		saveUpdateState(opts.StatePath, st)
 		return "", fmt.Errorf("update: swap binary: %w", err)
 	}
+	_ = os.Remove(opts.ExePath + ".hold")
 	st.FailedVersion = ""
 	st.LastUpdatedTo = rel.TagName
 	saveUpdateState(opts.StatePath, st)

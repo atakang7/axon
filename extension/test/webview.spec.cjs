@@ -677,3 +677,32 @@ test('a working turn reads as one line per call, in columns, at a readable size'
   await page.locator('.step').nth(5).locator('summary').click();
   await page.screenshot({ path: 'test-results/working-turn.png' });
 });
+
+test('an update is asked about, and any release can be picked', async ({ page }) => {
+  const state = fixture();
+  state.meta.update = { current: 'v2.17.20', latest: 'v2.17.21', offer: true, installing: '', error: '', reload: false,
+    releases: ['v2.17.21', 'v2.17.20', 'v2.17.19'].map(tag => ({ tag, date: '2026-12-13T00:00:00Z' })) };
+  await page.setViewportSize({ width: 474, height: 700 });
+  await mount(page, state);
+  const bar = page.getByRole('status', { name: 'Axon update' });
+  await expect(bar).toContainText('Axon v2.17.21 is available. You have v2.17.20.');
+  await page.screenshot({ path: 'test-results/update-bar.png' });
+  await bar.getByRole('button', { name: 'Update' }).click();
+  expect((await sent(page, 'installRelease'))[0].tag).toBe('v2.17.21');
+  await bar.getByRole('button', { name: 'Skip' }).click();
+  expect((await sent(page, 'skipRelease')).length).toBe(1);
+  await bar.getByRole('button', { name: 'All versions' }).click();
+  await page.screenshot({ path: 'test-results/versions.png' });
+  await page.getByRole('button', { name: 'Use axon v2.17.19' }).click();
+  expect((await sent(page, 'installRelease'))[1].tag).toBe('v2.17.19');
+  state.meta.update = { ...state.meta.update, installing: 'v2.17.19' };
+  await emit(page, { type: 'meta', meta: state.meta, busy: false });
+  await expect(page.getByRole('button', { name: 'Use axon v2.17.21' })).toBeDisabled();
+});
+
+test('a host that cannot switch versions shows no version list', async ({ page }) => {
+  await mount(page);
+  await openControls(page);
+  await expect(page.getByRole('tab', { name: 'Version', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: 'Help', exact: true })).toBeVisible();
+});

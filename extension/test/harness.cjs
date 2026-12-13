@@ -5,7 +5,7 @@ const { createRequire } = require('node:module');
 const root = path.resolve(__dirname, '..');
 function load(vscode = {}, overrides = {}) {
   const localRequire=createRequire(path.join(root,'package.json'));
-  const sandbox={require:name=>name==='vscode'?vscode:(overrides[name] || localRequire(name)),module:{exports:{}},__dirname:root,console,setTimeout,clearTimeout,process,Buffer};
+  const sandbox={require:name=>name==='vscode'?vscode:(overrides[name] || localRequire(name)),module:{exports:{}},__dirname:root,console,setTimeout,clearTimeout,setInterval,clearInterval,process,Buffer};
   vm.runInNewContext(fs.readFileSync(path.join(root,'extension-v2.js'),'utf8')+'\nmodule.exports.testApi={webviewHtml,CortexController,resolveExecutable,configArgs,idleChatFor,openNewChat,spawnChatController,controllers,MAX_CHATS,setActive:c=>{activeController=c;},getActive:()=>activeController,setCtx:(c,o)=>{extensionContext=c;extensionOutput=o;}};',sandbox,{filename:'extension-v2.js'});
   return sandbox.module.exports.testApi;
 }

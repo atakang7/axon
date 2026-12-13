@@ -185,7 +185,8 @@
   const chatCol = h("div", { class: "chat-col" }, els.main, dock, els.composerWrap);
   const split = h("div", { class: "workspace-split" }, chatCol, els.inspector);
 
-  els.app = h("div", { class: "app" }, topbar, els.banner, split);
+  els.updateBar = h("section", { class: "update-bar hidden", role: "status", "aria-label": "Axon update" });
+  els.app = h("div", { class: "app" }, topbar, els.banner, els.updateBar, split);
   els.overlay = h("div", { class: "overlay hidden", onmousedown: (e) => { if (e.target === els.overlay) closePanel(); } });
   els.announcer = h("div", { class: "sr-only", role: "status", "aria-live": "polite", "aria-atomic": "true" });
   const skip = h("a", { class: "skip-link", href: "#prompt", text: "Skip to message", onclick: (e) => { e.preventDefault(); setView("chat"); els.prompt.focus(); } });
@@ -1134,15 +1135,49 @@
       h("div", { class: "panel-body" }, h("div", { class: "inline" }, search, h("button", { class: "btn", text: "New chat", onclick: () => { closePanel(); newChat(); } })), list));
   }
 
-  const TABS = [["model", "Model"], ["context", "Context"], ["session", "Session"], ["workspace", "Workspace"], ["help", "Help"]];
+  // Only a host that can switch versions sends meta.update.
+  function renderUpdateBar() {
+    const u = state.meta.update || {};
+    const key = JSON.stringify([u.offer, u.installing, u.reload, u.error, u.current, u.latest]);
+    if (els.updateBar.dataset.key === key) return;
+    els.updateBar.dataset.key = key;
+    let body = [];
+    if (u.installing) body = [h("p", { text: "Switching to axon " + u.installing + "…" })];
+    else if (u.reload) body = [h("p", { text: "The Axon extension was updated too. Reload the window to use it." }), h("button", { class: "btn primary", text: "Reload", onclick: () => post("reloadWindow") })];
+    else if (u.offer) body = [h("p", { text: u.error || (u.current === u.latest ? "The Axon extension has an update to " + u.latest + "." : "Axon " + u.latest + " is available. You have " + u.current + ".") }),
+      h("button", { class: "btn primary", text: "Update", onclick: () => post("installRelease", { tag: u.latest }) }),
+      h("button", { class: "btn", text: "All versions", onclick: () => openPanel("settings", "version") }),
+      h("button", { class: "btn", text: "Skip", title: "Do not ask again about " + u.latest, onclick: () => post("skipRelease") })];
+    els.updateBar.replaceChildren(...body);
+    els.updateBar.classList.toggle("hidden", !body.length);
+  }
+
+  function versionTab() {
+    const u = state.meta.update || {};
+    const note = u.installing ? "Switching to axon " + u.installing + "…" : u.error || (u.loading ? "Looking for releases…" : "");
+    return h("div", { class: "section" },
+      h("div", { class: "inline version-head" }, h("div", { class: "section-title", text: "Axon " + (u.current || "version unknown") }),
+        h("button", { class: "btn", text: "Check now", disabled: Boolean(u.loading || u.installing), onclick: () => post("checkReleases") })),
+      note ? h("div", { class: "notice" + (u.error && !u.installing ? " failed" : ""), role: "status", text: note }) : null,
+      (u.releases || []).map((r) => {
+        const current = r.tag === u.current;
+        return h("div", { class: "version-row" + (current ? " active" : "") },
+          h("span", { class: "row-main" }, h("span", { class: "row-title", text: r.tag + (r.tag === u.latest ? " · latest" : "") }), h("span", { class: "row-sub", text: new Date(r.date).toLocaleDateString() })),
+          current ? h("span", { class: "row-end", text: "Installed" })
+            : h("button", { class: "btn", text: "Use", "aria-label": "Use axon " + r.tag, disabled: Boolean(u.installing), onclick: () => post("installRelease", { tag: r.tag }) }));
+      }));
+  }
+
+  const TABS = [["model", "Model"], ["context", "Context"], ["session", "Session"], ["workspace", "Workspace"], ["version", "Version"], ["help", "Help"]];
   function settingsPanel() {
-    const tabs = h("div", { class: "tabs", role: "tablist", "aria-label": "Controls" }, TABS.map(([k, label]) => h("button", {
+    const tabList = TABS.filter(([k]) => k !== "version" || state.meta.update);
+    const tabs = h("div", { class: "tabs", role: "tablist", "aria-label": "Controls" }, tabList.map(([k, label]) => h("button", {
       class: "tab", role: "tab", "aria-selected": String(ui.tab === k), tabIndex: ui.tab === k ? 0 : -1, text: label,
       onclick: () => { ui.tab = k; renderPanel(); },
       onkeydown: (e) => {
         if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
-        const i = TABS.findIndex(([x]) => x === ui.tab), n = (i + (e.key === "ArrowRight" ? 1 : TABS.length - 1)) % TABS.length;
-        ui.tab = TABS[n][0]; renderPanel(); els.overlay.querySelector('.tab[aria-selected="true"]').focus();
+        const i = tabList.findIndex(([x]) => x === ui.tab), n = (i + (e.key === "ArrowRight" ? 1 : tabList.length - 1)) % tabList.length;
+        ui.tab = tabList[n][0]; renderPanel(); els.overlay.querySelector('.tab[aria-selected="true"]').focus();
       },
     })));
     const body = h("div", { class: "panel-body", role: "tabpanel", "aria-label": (TABS.find(([k]) => k === ui.tab) || TABS[0])[1] });
@@ -1150,6 +1185,7 @@
     else if (ui.tab === "context") body.append(contextTab());
     else if (ui.tab === "session") body.append(sessionTab());
     else if (ui.tab === "workspace") body.append(workspaceTab());
+    else if (ui.tab === "version" && state.meta.update) body.append(versionTab());
     else body.append(helpTab());
     return panelFrame("Cortex controls", tabs, body);
   }
@@ -1776,6 +1812,7 @@
     els.bannerText.textContent = m.error || "";
     els.banner.classList.toggle("hidden", !m.error);
     els.banner.querySelector("button").disabled = state.busy;
+    renderUpdateBar();
     const chat = ui.view === "chat";
     els.thread.classList.toggle("hidden", !chat);
     els.activity.classList.toggle("hidden", ui.view !== "activity");
