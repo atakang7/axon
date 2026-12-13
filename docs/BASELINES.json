@@ -68,6 +68,10 @@
     ],
     "py-ratelimit": [
       {"version": "v17", "route": "pearl-research/fp8", "effort": "low", "verdict": "PASS 8/8", "wall_s": 34, "calls": 7, "tool_calls": 15, "completion_tokens": 8112, "cost_usd": 0.0057}
+    ],
+    "go-btree (unseen blind A/B)": [
+      {"version": "base", "commit": "pre-8959c7e", "route": "pearl-research/fp4", "effort": "low", "verdict": "TIMEOUT exit=124 (hidden=5/5)", "wall_s": 211, "axon_s": 127, "calls": 19, "tool_calls": 21, "prompt_tokens": 405042, "completion_tokens": 24746, "cost_usd": 0.0112},
+      {"version": "v25", "commit": "e174926", "route": "pearl-research/fp4", "effort": "low", "verdict": "PASS 5/5 exit=0", "wall_s": 100, "axon_s": 16.5, "calls": 7, "tool_calls": 8, "prompt_tokens": 82411, "completion_tokens": 1177, "final_reply_chars": 512, "cost_usd": 0.0017}
     ]
   }
 }
