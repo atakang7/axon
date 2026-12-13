@@ -79,6 +79,19 @@
     globe: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M2 8h12M8 2a9.5 9.5 0 0 1 0 12M8 2a9.5 9.5 0 0 0 0 12"/></svg>',
     bolt: '<svg viewBox="0 0 16 16"><path d="M9.2 1.5 3.5 9h4l-.7 5.5L12.5 7h-4z"/></svg>',
     spark: '<svg viewBox="0 0 16 16"><path d="M8 1.8 9.6 6.4 14.2 8 9.6 9.6 8 14.2 6.4 9.6 1.8 8 6.4 6.4z"/></svg>',
+    search: '<svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="m10.4 10.4 3.6 3.6"/></svg>',
+    pencil: '<svg viewBox="0 0 16 16"><path d="M10.8 2.6l2.6 2.6L5.6 13H3v-2.6z"/><path d="M9 4.4 11.6 7"/></svg>',
+    compass: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="m10.6 5.4-1.5 3.7-3.7 1.5 1.5-3.7z"/></svg>',
+    thought: '<svg viewBox="0 0 16 16"><path d="M2 3h12v8.5H7.5L4.5 14v-2.5H2z"/><path d="M5 7.2h.01M8 7.2h.01M11 7.2h.01"/></svg>',
+    cursor: '<svg viewBox="0 0 16 16"><path d="m3 2.5 10 4.2-4.2 1.6-1.6 4.2z"/></svg>',
+    list: '<svg viewBox="0 0 16 16"><path d="m2 4 1 1 2-2M2 8.5l1 1 2-2M2 13l1 1 2-2M7.5 4H14M7.5 8.5H14M7.5 13H14"/></svg>',
+    page: '<svg viewBox="0 0 16 16"><rect x="2" y="2.5" width="12" height="11"/><path d="M2 5.5h12"/></svg>',
+    camera: '<svg viewBox="0 0 16 16"><path d="M2 4.5h3l1-1.5h4l1 1.5h3V13H2z"/><circle cx="8" cy="8.5" r="2.3"/></svg>',
+    people: '<svg viewBox="0 0 16 16"><circle cx="6" cy="5" r="2.3"/><path d="M1.8 13c0-2.6 1.7-4 4.2-4s4.2 1.4 4.2 4M10.5 3a2.2 2.2 0 0 1 0 4.1M12 9.3c1.4.5 2.2 1.800 2.2 3.700"/></svg>',
+    flag: '<svg viewBox="0 0 16 16"><path d="M3.5 14V2.500h8.500l-2 3 2 3H3.500"/></svg>',
+    fold: '<svg viewBox="0 0 16 16"><path d="M8 1.500v4M5.800 3.800 8 6l2.200-2.200M8 14.500v-4M5.800 12.200 8 10l2.200 2.200M2 8h12"/></svg>',
+    alert: '<svg viewBox="0 0 16 16"><path d="M8 2 14.500 13.500h-13z"/><path d="M8 6.500v3.500M8 12h.01"/></svg>',
+    info: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 7.500V11M8 5.200h.01"/></svg>',
   };
   const icon = (name) => h("span", { html: ICONS[name], "aria-hidden": "true", style: "display:inline-grid" });
   const iconButton = (name, label, onclick, extra) => h("button", Object.assign({ class: "icon-button", "aria-label": label, title: label, onclick }, extra || {}), icon(name));
@@ -211,6 +224,48 @@
     council: "Frontier Council", mentor_consult: "Frontier Council", ideal_maximizer: "Frontier Council", direction_checkpoint: "Direction",
     chatgpt_chat: "ChatGPT", claude_chat: "Claude", gemini_chat: "Gemini",
   };
+  // One mark per kind of work, so a row is known before it is read.
+  const TOOL_ICONS = {
+    read: "file", read_file: "file", write: "pencil", edit: "pencil", write_file: "pencil",
+    search: "search", grep: "search", glob: "search", explore: "compass", checkpoint: "fold", recall: "layers",
+    goal: "flag", direction_checkpoint: "flag", task: "list", todo_write: "list",
+    new_page: "page", navigate_page: "globe", select_page: "page", close_page: "page", list_pages: "page", take_snapshot: "page",
+    take_screenshot: "camera", screenshot: "camera", view_image: "eye",
+    click: "cursor", hover: "cursor", drag: "cursor", fill: "cursor", fill_form: "cursor", type_text: "cursor", press_key: "cursor",
+    council: "people", mentor_consult: "people", ideal_maximizer: "people", chatgpt_chat: "people", claude_chat: "people", gemini_chat: "people",
+  };
+  const toolIcon = (name) => TOOL_ICONS[name] || (/web|url|fetch|network|http/.test(name || "") ? "globe" : "terminal");
+  // Arguments that are sentences, not code.
+  const PROSE_TOOLS = new Set(["explore", "council", "mentor_consult", "ideal_maximizer", "direction_checkpoint", "chatgpt_chat", "claude_chat", "gemini_chat", "checkpoint", "goal", "task", "todo_write", "click", "hover", "wait_for"]);
+  const PATH_TOOLS = new Set(["read", "read_file", "write", "edit", "write_file", "view_image"]);
+  // What a call works on. A path shows its file name bright and whole, its folders quiet.
+  function argNode(ev) {
+    const text = summarize(ev);
+    const a = parseJSON(ev.args);
+    const path = PATH_TOOLS.has(ev.name) && a.path ? relPath(a.path) : "";
+    if (!path || !text.startsWith(path)) return h("span", { class: "step-arg" + (PROSE_TOOLS.has(ev.name) ? " prose" : ""), title: text, text });
+    const cut = path.lastIndexOf("/") + 1;
+    return h("span", { class: "step-arg path", title: text },
+      cut ? h("span", { class: "arg-dir", text: path.slice(0, cut) }) : null,
+      h("span", { class: "arg-file", text: path.slice(cut) }),
+      text.length > path.length ? h("span", { class: "arg-tail", text: text.slice(path.length) }) : null);
+  }
+  // How long a call took, once it is long enough to matter.
+  function duration(ms) {
+    if (!(ms >= 1000)) return "";
+    const s = ms / 1000;
+    return s < 10 ? s.toFixed(1) + "s" : s < 60 ? Math.round(s) + "s" : Math.floor(s / 60) + "m " + Math.round(s % 60) + "s";
+  }
+  // A call's arguments as a person would write them: the command itself, or one per line.
+  function inputText(ev) {
+    const a = parseJSON(ev.args), keys = Object.keys(a);
+    if (!keys.length || Array.isArray(a)) return formatJSON(ev.args);
+    const show = (v) => typeof v === "string" ? v : JSON.stringify(v, null, 2);
+    if (a.command) return [String(a.command), ...keys.filter((k) => k !== "command").map((k) => "# " + k + ": " + show(a[k]))].join("\n");
+    return keys.map((k) => { const v = show(a[k]); return k + ":" + (v.includes("\n") ? "\n  " + v.replace(/\n/g, "\n  ") : " " + v); }).join("\n");
+  }
+  // The output without the bookkeeping around it.
+  const outputText = (out) => formatJSON(String(out).replace(/^\[#[^\]]*\]\s*/, "").replace(/^exit_code: 0\n?/, ""));
   const WRITE_TOOLS = new Set(["write", "edit", "write_file"]);
   function toolTitle(ev) {
     if (ev.name === "write") { const a = parseJSON(ev.args); return a.mode === "save" ? "Write" : "Edit"; }
@@ -429,11 +484,13 @@
       const ev = events[i];
       const first = nodes.length;
       if (ev.kind === "thinking") {
-        // A thought reads as a few muted lines where it happened; click for all of it.
+        // A thought is one line where it happened; click for all of it.
         // The one being written stays open.
         const live = m.status === "running" && i === lastThought && i === events.length - 1;
         const d = details("thinking:" + m.id + ":" + (ev.id || i), "thinking" + (live ? " live" : ""), live);
-        d.append(h("summary", { "aria-label": live ? "Thinking" : "Thought" }, h("span", { class: "glyph", "aria-hidden": "true", text: "✻" }), h("span", { class: "thinking-body", text: (ev.text || "").trim() })));
+        d.append(h("summary", { "aria-label": live ? "Thinking" : "Thought" },
+          h("span", { class: "step-icon" }, icon("thought")), h("span", { class: "think-name", text: live ? "Thinking" : "Thought" }),
+          h("span", { class: "thinking-body", text: (ev.text || "").replace(/\*\*/g, "").trim() }), h("span", { class: "step-chevron" }, icon("chevron"))));
         nodes.push(d);
       } else if (ev.kind === "text") {
         const t = h("div", { class: "text interim" });
@@ -457,10 +514,10 @@
   function stepNode(m, ev, index) {
     if (ev.kind !== "tool") {
       // Context work, notices and errors: one quiet line each.
-      const glyph = ev.kind === "prune" ? "✻" : ev.kind === "error" ? "!" : "·";
+      const glyph = ev.kind === "prune" ? "fold" : ev.kind === "error" || ev.status === "error" ? "alert" : "info";
       const row = h("div", { class: "note-row " + (ev.kind === "error" || ev.status === "error" ? "error " : "") + (ev.status === "running" ? "running" : "") },
-        h("span", { class: "glyph", "aria-hidden": "true", text: glyph }),
-        h("span", null, h("strong", { text: ev.name || ev.title || ev.kind }), ev.detail ? " · " + ev.detail : "", ev.status === "skipped" ? " · skipped" : ""));
+        h("span", { class: "step-icon" }, icon(glyph)),
+        h("span", { class: "note-text" }, h("strong", { text: ev.name || ev.title || ev.kind }), ev.detail ? " · " + ev.detail : "", ev.status === "skipped" ? " · skipped" : ""));
       return row;
     }
     const key = "step:" + m.id + ":" + (ev.id || index);
@@ -471,11 +528,13 @@
     if (status === "reverted") meta.push("reverted");
     const result = outcome(ev);
     if (result) meta.push(h("span", { class: result.bad ? "bad" : "", text: result.text }));
+    if (status !== "running" && duration(ev.ms)) meta.push(h("span", { text: duration(ev.ms) }));
     d.append(h("summary", { "aria-label": toolTitle(ev) + " " + summarize(ev) + " " + status },
-      h("span", { class: "dot", "aria-hidden": "true", text: "●" }),
+      h("span", { class: "step-icon" }, icon(toolIcon(ev.name))),
       h("span", { class: "step-name", text: toolTitle(ev) }),
-      h("span", { class: "step-arg", text: summarize(ev) }),
-      meta.length ? h("span", { class: "step-meta" }, meta) : null));
+      argNode(ev),
+      meta.length ? h("span", { class: "step-meta" }, meta) : null,
+      h("span", { class: "step-chevron" }, icon("chevron"))));
     const body = h("div", { class: "step-body" });
     // Steps inside the call (an explorer's reads and searches). While it runs
     // the newest few show under the row and the chat goes on below; once done
@@ -491,10 +550,10 @@
         running ? null : h("button", { class: "substep more", text: steps.length + " step" + (steps.length === 1 ? "" : "s") + " · show", "aria-label": "Show the " + steps.length + " steps", onclick: () => { d.open = true; } }));
       body.append(h("ol", { class: "substep-list", "aria-label": "Steps" }, steps.map((s) => h("li", { text: s }))));
     }
-    if (ev.args) body.append(h("div", { class: "io" }, h("span", { class: "io-label", text: "IN" }), h("pre", { tabIndex: 0, text: formatJSON(ev.args) })));
+    if (ev.args) body.append(h("div", { class: "io" }, h("span", { class: "io-label", text: parseJSON(ev.args).command ? "Command" : "Input" }), h("pre", { tabIndex: 0, text: inputText(ev) })));
     const out = ev.result || ev.detail || "";
-    body.append(h("div", { class: "io" + (status === "error" ? " err" : "") }, h("span", { class: "io-label", text: status === "error" ? "ERR" : "OUT" }),
-      h("pre", { tabIndex: 0, text: out ? formatJSON(out) : status === "running" ? "Running…" : "No output." })));
+    body.append(h("div", { class: "io" + (status === "error" ? " err" : "") }, h("span", { class: "io-label", text: status === "error" ? "Error" : "Output" }),
+      h("pre", { tabIndex: 0, text: outputText(out) ? outputText(out) : status === "running" ? "Running…" : "No output." })));
     const a = parseJSON(ev.args), filePath = a.path || a.file;
     if (filePath) {
       const actions = h("div", { class: "step-actions" }, h("button", { class: "btn", text: "Open file", onclick: () => post("openToolPath", { tool: ev }) }));

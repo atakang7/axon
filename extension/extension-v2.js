@@ -661,6 +661,7 @@ class CortexController {
       const dir = extractDirectionCheckpoint(item.args);
       if (dir) this.meta.direction = dir;
     }
+    if ((kind === "tool_result" || kind === "tool_error") && item.startedAt && item.ms == null) item.ms = Date.now() - item.startedAt;
     if (kind === "tool_result") {
       item.status = "done";
       item.result = tool.result || "";
