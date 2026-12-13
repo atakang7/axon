@@ -1,0 +1,71 @@
+{
+  "model": "openrouter/deepseek/deepseek-v4.1-flash-1017",
+  "updated_at": "2026-12-13",
+  "suites": {
+    "bench1": {
+      "description": "7 coding tasks (py-cron, py-uriref, py-ratelimit, py-report-format, go-tasks-api, etc.)",
+      "history": [
+        {"version": "base", "commit": "pre-8959c7e", "route": "pearl-research/fp8", "effort": "none", "pass_rate": 0.855, "avg_wall_s": 74, "avg_calls": 16, "avg_cost_usd": 0.006},
+        {"version": "v14", "commit": "8959c7e", "route": "pearl-research/fp8", "effort": "none", "pass_rate": 0.939, "avg_wall_s": 58, "avg_calls": 12, "avg_cost_usd": 0.003}
+      ]
+    },
+    "hard2": {
+      "description": "py-typecheck + go-raft-log",
+      "history": [
+        {"version": "base", "commit": "pre-8959c7e", "route": "pearl-research/fp8", "effort": "none", "pass_rate": 0.75, "avg_wall_s": 151, "avg_calls": 28, "avg_cost_usd": 0.013},
+        {"version": "v14", "commit": "8959c7e", "route": "pearl-research/fp8", "effort": "none", "pass_rate": 1.00, "avg_wall_s": 95, "avg_calls": 8, "avg_cost_usd": 0.003},
+        {"version": "v18", "commit": "ad7f507", "route": "pearl-research/fp4", "effort": "low", "pass_rate": 1.00, "avg_wall_s": 74, "avg_axon_s": 16.5, "avg_calls": 5.5, "avg_cost_usd": 0.0012}
+      ]
+    }
+  },
+  "tasks": {
+    "go-tasks-api": [
+      {"version": "base", "route": "pearl-research/fp8", "effort": "none", "verdict": "PASS", "wall_s": 141, "calls": 17, "tool_calls": 38, "cost_usd": 0.015},
+      {"version": "v16", "route": "pearl-research/fp8", "effort": "low", "verdict": "PASS 7/7", "wall_s": 35, "calls": 8, "tool_calls": 16, "cost_usd": 0.0055},
+      {"version": "v17", "route": "pearl-research/fp8", "effort": "low", "verdict": "PASS 7/7", "wall_s": 45, "calls": 7, "tool_calls": 15, "completion_tokens": 9510, "cost_usd": 0.0067},
+      {"version": "v18", "commit": "ad7f507", "route": "pearl-research/fp4", "effort": "low", "verdict": "PASS 7/7", "wall_s": 49, "calls": 7, "tool_calls": 15, "completion_tokens": 8790, "cost_usd": 0.0046}
+    ],
+    "py-cron": [
+      {"version": "v17", "route": "pearl-research/fp8", "effort": "low", "verdict": "FAIL 6/7", "wall_s": 114, "calls": 6, "tool_calls": 7, "completion_tokens": 4213, "cost_usd": 0.0033, "note": "invented OR rule in delegate notes"},
+      {"version": "v18", "commit": "ad7f507", "route": "pearl-research/fp4", "effort": "low", "verdict": "PASS 7/7", "wall_s": 74, "axon_s": 9, "calls": 4, "tool_calls": 5, "completion_tokens": 896, "thinking_chars": 188, "cost_usd": 0.0010}
+    ],
+    "go-jobqueue": [
+      {"version": "base", "route": "pearl-research/fp8", "effort": "none", "verdict": "FAIL 1/4", "wall_s": 150, "calls": 28, "cost_usd": 0.015},
+      {"version": "v19", "route": "pearl-research/fp4", "effort": "low", "verdict": "PASS 4/4", "wall_s": 77, "calls": 10, "tool_calls": 13, "completion_tokens": 14847, "cost_usd": 0.0059},
+      {"version": "v20", "commit": "be3638a", "route": "pearl-research/fp4", "effort": "low", "verdict": "PASS 4/4", "wall_s": 82, "calls": 10, "tool_calls": 14, "completion_tokens": 19534, "thinking_chars": 38000, "cost_usd": 0.0072},
+      {"version": "v21", "commit": "888a592", "route": "pearl-research/fp4", "effort": "low", "verdict": "PASS 4/4", "wall_s": 102, "axon_s": 33, "calls": 9, "tool_calls": 12, "completion_tokens": 2177, "thinking_chars": 1999, "cost_usd": 0.0022},
+      {"version": "v22", "commit": "bff4a7c", "route": "pearl-research/fp4", "effort": "low", "verdict": "PASS 4/4", "wall_s": 123, "axon_s": 24, "calls": 5, "tool_calls": 8, "completion_tokens": 1564, "thinking_chars": 543, "cost_usd": 0.0015},
+      {"version": "v23", "route": "pearl-research/fp4", "effort": "low", "verdict": "PASS 4/4", "wall_s": 101, "axon_s": 22, "calls": 4, "tool_calls": 7, "completion_tokens": 1807, "thinking_chars": 869, "cost_usd": 0.0018, "note": "theoretical minimum: 4 calls, 0 refused calls"}
+    ],
+    "py-expr-eval": [
+      {"version": "v19", "route": "pearl-research/fp4", "effort": "low", "verdict": "PASS 6/6", "wall_s": 102, "calls": 16, "tool_calls": 23, "completion_tokens": 16894, "cost_usd": 0.0070},
+      {"version": "v20", "commit": "be3638a", "route": "pearl-research/fp4", "effort": "low", "verdict": "PASS 6/6", "wall_s": 53, "calls": 12, "tool_calls": 18, "completion_tokens": 11788, "cost_usd": 0.0051},
+      {"version": "v21", "commit": "888a592", "route": "pearl-research/fp4", "effort": "low", "verdict": "PASS 6/6", "wall_s": 145, "axon_s": 49, "calls": 12, "tool_calls": 15, "completion_tokens": 4229, "cost_usd": 0.0034}
+    ],
+    "py-diff3": [
+      {"version": "v19", "route": "pearl-research/fp4", "effort": "low", "verdict": "PASS 6/6", "wall_s": 60, "axon_s": 17, "calls": 7, "tool_calls": 8, "completion_tokens": 1582, "cost_usd": 0.0013},
+      {"version": "v20", "commit": "be3638a", "route": "pearl-research/fp4", "effort": "low", "verdict": "PASS 6/6", "wall_s": 88, "axon_s": 27, "calls": 11, "tool_calls": 13, "completion_tokens": 3178, "cost_usd": 0.0020}
+    ],
+    "go-ledger": [
+      {"version": "v19", "route": "pearl-research/fp4", "effort": "low", "verdict": "PASS 4/4", "wall_s": 48, "calls": 9, "tool_calls": 17, "completion_tokens": 9180, "cost_usd": 0.0040},
+      {"version": "v23", "route": "pearl-research/fp4", "effort": "low", "verdict": "PASS 4/4", "wall_s": 50, "calls": 6, "tool_calls": 12, "completion_tokens": 8593, "thinking_chars": 3299, "cost_usd": 0.0041, "note": "passed on 1st test run (bash: 1), -33% calls"}
+    ],
+    "go-raft-log": [
+      {"version": "v18", "commit": "ad7f507", "route": "pearl-research/fp4", "effort": "low", "verdict": "PASS 5/5", "wall_s": 67, "axon_s": 16, "calls": 4, "tool_calls": 6, "completion_tokens": 1524, "cost_usd": 0.0011}
+    ],
+    "py-typecheck": [
+      {"version": "v18", "commit": "ad7f507", "route": "pearl-research/fp4", "effort": "low", "verdict": "PASS 6/6", "wall_s": 80, "axon_s": 17, "calls": 7, "tool_calls": 8, "completion_tokens": 2024, "cost_usd": 0.0013}
+    ],
+    "tiny-page": [
+      {"version": "base", "route": "pearl-research/fp8", "effort": "none", "verdict": "PASS", "wall_s": 129, "calls": 37},
+      {"version": "v14", "commit": "8959c7e", "route": "pearl-research/fp8", "effort": "none", "verdict": "PASS", "wall_s": 47, "calls": 11},
+      {"version": "v18", "commit": "ad7f507", "route": "pearl-research/fp4", "effort": "low", "verdict": "PASS", "wall_s": 109, "calls": 11, "tool_calls": 17, "cost_usd": 0.0027}
+    ],
+    "py-report-format": [
+      {"version": "v17", "route": "pearl-research/fp8", "effort": "low", "verdict": "PASS", "wall_s": 18, "calls": 8, "tool_calls": 15, "completion_tokens": 3273, "cost_usd": 0.0034}
+    ],
+    "py-ratelimit": [
+      {"version": "v17", "route": "pearl-research/fp8", "effort": "low", "verdict": "PASS 8/8", "wall_s": 34, "calls": 7, "tool_calls": 15, "completion_tokens": 8112, "cost_usd": 0.0057}
+    ]
+  }
+}
