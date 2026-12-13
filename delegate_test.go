@@ -207,3 +207,17 @@ func TestSettledBlockIgnoresZeroTestRuns(t *testing.T) {
 		t.Fatal("real passing test suite should trigger settledBlock")
 	}
 }
+
+func TestUnfencedCodeBlocksStripsTrailingProseSentences(t *testing.T) {
+	reply := "Go\n\npackage queue\n\nfunc F() {}\n\nShutdown drains ready jobs and cancels retries.\n\nKeep worker.go package-only.\n"
+	blocks, rest := codeBlocks(reply)
+	if len(blocks) != 1 {
+		t.Fatalf("blocks = %d, want 1", len(blocks))
+	}
+	if strings.Contains(blocks[0], "Shutdown drains") {
+		t.Fatalf("trailing prose leaked into code block: %q", blocks[0])
+	}
+	if !strings.Contains(rest, "Shutdown drains") {
+		t.Fatalf("trailing prose missing from rest: %q", rest)
+	}
+}

@@ -224,7 +224,11 @@ func (a *Agent) chat(ctx context.Context, tools []Tool) (*Msg, error) {
 				effortOverride = "low"
 			}
 		case a.runawayCount >= 3:
-			effortOverride = "low"
+			if strings.EqualFold(a.settings.Model.ReasoningEffort, "low") {
+				effortOverride = "none"
+			} else {
+				effortOverride = "low"
+			}
 		case a.runawayCount >= 2:
 			effortOverride = "medium"
 		}

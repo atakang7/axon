@@ -260,7 +260,7 @@ func projectCommands(dir string) []string {
 		case hasPythonFiles(dir):
 			disc := py + " -m unittest discover"
 			if has("tests") && !has(filepath.Join("tests", "__init__.py")) {
-				disc = py + " -m unittest discover -s tests -t ."
+				disc = "PYTHONPATH=. " + py + " -m unittest discover -s tests"
 			}
 			out = append(out, "python: run it with "+py+" (\"python\" may not exist here); tests: "+disc)
 		}
