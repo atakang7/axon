@@ -24,14 +24,15 @@ const (
 	delegateContext = 60 * 1024 // bytes of files sent along
 )
 
-const delegateDescription = `Have brother (a much stronger engineer, about a minute, free) write one whole file, and its tests; both are saved for you. Use it at once, before drafting anything yourself, when the file needs dense logic: a parser, scheduler, calendar or time math, codec, RFC or spec, a real algorithm, or many edge cases that interact. Also use it when your own version failed its tests twice: put the exact failing output in notes. The user's request and the current file are sent automatically. Not for small or ordinary code, and not for tests alone: write those yourself.`
+const delegateDescription = `Have brother (a much stronger engineer, about a minute, free) write one whole file, and its tests; both are saved for you. Use it at once, before drafting anything yourself, when the file needs dense logic: a parser, scheduler, calendar or time math, rate limiter or concurrency/state math, codec, RFC or spec, a real algorithm, or many edge cases that interact. Also use it when your own version failed its tests twice: put the exact failing output in notes. The user's request and the current file are sent automatically. Not for small or ordinary code, and not for tests alone: write those yourself.`
 
-const delegateRole = "You are my brother, the stronger engineer. A small, fast model will save your file as it is and test it. Write the complete final content of %s yourself: correct for the whole request, every edge case handled, matching the project's conventions, no new dependencies. Answer right away with %s, pasted in the reply (no files, links or canvas), then at most 3 lines on traps.\n\nRequest, verbatim:\n%s\n"
+const delegateRole = "You are my brother, the stronger engineer. A small, fast model will save your file as it is and test it. Write the complete final content of %s yourself: correct for the whole request, every edge case (empty/boundary/invalid inputs, spec corners) handled, matching the project's conventions, no new dependencies. Keep %s self-contained — do NOT import sibling modules that do not exist in the files below. Answer right away with %s, pasted in the reply (no files, links or canvas), then at most 3 lines on traps.\n\nRequest, verbatim:\n%s\n"
 
-const routeNote = "[runtime note: if this asks for code that is a parser, scheduler, calendar or time math, codec, RFC or spec, or a real algorithm, your next call once you have read the files is delegate_file with test_path, before any drafting, probing or planning of your own. Otherwise just do it yourself.]"
+const routeNote = "[runtime note: if this asks for code that is a parser, scheduler, calendar or time math, rate limiter or concurrency/state math, codec, RFC or spec, or a real algorithm, your next call once you have read the files is delegate_file with test_path, before any drafting, probing or planning of your own. Otherwise just do it yourself.]"
 
 // routeDue reports that the open run has read a file and written none yet:
-// the moment to choose who writes. A run that only talks never gets there.
+// the moment to choose who writes. Trigger only after read_file (not bash ls/find)
+// so the note lands once the model has actually seen the code.
 func (a *Agent) routeDue() bool {
 	if a.session == nil || !a.hasTool(toolDelegate) {
 		return false
@@ -46,7 +47,7 @@ func (a *Agent) routeDue() bool {
 		case m.Role != "tool" || m.ToolFailed:
 		case isWriteTool(m.ToolName):
 			return false
-		case m.ToolName == toolRead || m.ToolName == toolExec:
+		case m.ToolName == toolRead:
 			read = true
 		}
 	}
@@ -105,6 +106,7 @@ func (a *Agent) delegateTool(brother, write Tool) Tool {
 			if a.judgeCount(func(n string) bool { return n == toolDelegate }) >= delegateBudget {
 				return "", fmt.Errorf("brother already wrote %d files this run; make the remaining change yourself with edit", delegateBudget)
 			}
+			a.waitBrotherPending(ctx)
 			ask, _ := json.Marshal(map[string]any{"prompt": a.delegatePrompt(p.Path, p.Test, p.Context, p.Notes)})
 			cctx, cancel := context.WithTimeout(ctx, delegateTimeout)
 			defer cancel()
@@ -127,19 +129,20 @@ func (a *Agent) delegateTool(brother, write Tool) Tool {
 				return "", fmt.Errorf("brother sent no code, so nothing was written. Write %s yourself. The reply: %s", p.Path, short(reply, 600))
 			}
 			in, _ := json.Marshal(map[string]string{"path": p.Path, "content": code})
-			out, err := write.Fn(ctx, in)
+			wctx := withAllowShrink(ctx)
+			out, err := write.Fn(wctx, in)
 			if err != nil {
 				return "", err
 			}
 			left := "put one test per behaviour the request names into the project's test file, do whatever else the request asks (docs, callers), run the tests once, report."
 			if test != "" {
 				in, _ := json.Marshal(map[string]string{"path": p.Test, "content": test})
-				tested, err := write.Fn(ctx, in)
+				tested, err := write.Fn(wctx, in)
 				if err != nil {
 					return "", fmt.Errorf("%s is written, but its tests are not: %w", p.Path, err)
 				}
 				out += fmt.Sprintf("\nbrother wrote its tests, %s (%d lines).\n%s", p.Test, strings.Count(test, "\n"), tested)
-				left = "run the tests, do whatever else the request asks (docs, callers), report."
+				left = fmt.Sprintf("run the tests ONCE; if they pass, do NOT read or edit %s — only wire any callers/exports or docs the request names, then report.", p.Path)
 			}
 			return fmt.Sprintf("brother wrote %s (%d lines).\n%s\nBrother's notes: %s\nHe is stronger than you at this logic, so do not re-read, review, research or cross-check it, and do not ask council about it. Left to do: %s Fix a small miss with edit; for a deeper one call delegate_file again with the failing output in notes.", p.Path, strings.Count(code, "\n"), out, short(brotherSentence(rest), 600), left), nil
 		},
@@ -152,7 +155,10 @@ func (a *Agent) delegateTool(brother, write Tool) Tool {
 // test says nothing about the logic, so test files do not count. A failing test before the first edit is just the
 // test being written first.
 func (a *Agent) delegateDue(out string) bool {
-	if !failedCheck(out) || a.session == nil || !a.hasTool(toolDelegate) || a.watch.brotherDown() {
+	if !failedCheck(out) || a.session == nil || !a.hasTool(toolDelegate) || a.watch.brotherDown() || a.visualRun() {
+		return false
+	}
+	if a.judgeCount(func(n string) bool { return n == toolDelegate }) >= delegateBudget {
 		return false
 	}
 	runs := sessionRuns(a.session)
@@ -165,7 +171,7 @@ func (a *Agent) delegateDue(out string) bool {
 		switch {
 		case m.Role != "tool":
 		case m.ToolName == toolDelegate || isBrotherTool(m.ToolName):
-			return false
+			fails, edited = 0, false
 		case isWriteTool(m.ToolName):
 			if !m.ToolFailed && !testName.MatchString(filepath.Base(argString(uses[m.ToolCallID].args, "path"))) {
 				edited = true
@@ -177,15 +183,24 @@ func (a *Agent) delegateDue(out string) bool {
 	return edited && fails >= 1
 }
 
-// settledBlock ends the checking of a file brother wrote: once a check passed
-// and one more has run with nothing changed since, further ones are refused.
-// Told to stop in words, the model still spent 160 s on an oracle for a file
-// that had been right from the start.
+var realTestCmd = regexp.MustCompile(`(?i)\b(go\s+test|pytest|unittest|npm\s+test|pnpm\s+test|yarn\s+test|bun\s+test|cargo\s+test|jest|vitest|mvn\s+.*test|gradle.*test|rspec)\b`)
+
+func isRealTestCommand(cmd string) bool {
+	return !bashWrites.MatchString(cmd) && !strings.Contains(cmd, "<<") && realTestCmd.MatchString(cmd)
+}
+
+// settledBlock ends the checking of a file brother wrote: once a real test
+// suite passed with nothing changed since, further check commands are refused.
+// File-writing bash commands (cat >>, sed -i, heredocs) reset the state and
+// never count as passing checks.
 func (a *Agent) settledBlock(name string, input json.RawMessage) string {
 	var args map[string]any
 	council := isCouncilTool(name)
-	if a.session == nil || !a.hasTool(toolDelegate) || json.Unmarshal(input, &args) != nil ||
-		!council && (name != toolExec || !isCheckCommand(argString(args, "command"))) {
+	if a.session == nil || !a.hasTool(toolDelegate) || json.Unmarshal(input, &args) != nil {
+		return ""
+	}
+	cmd := argString(args, "command")
+	if !council && (name != toolExec || changesFiles(name, input) || strings.Contains(cmd, "<<") || !isCheckCommand(cmd)) {
 		return ""
 	}
 	runs := sessionRuns(a.session)
@@ -198,10 +213,10 @@ func (a *Agent) settledBlock(name string, input json.RawMessage) string {
 		u := uses[m.ToolCallID]
 		switch {
 		case m.Role != "tool":
-		case isWriteTool(u.name) && !m.ToolFailed:
+		case changesFiles(u.name, json.RawMessage(u.raw)) && !m.ToolFailed:
 			delegated = delegated || u.name == toolDelegate
 			checks, passed = 0, false
-		case u.name == toolExec && !m.ToolFailed && isCheckCommand(argString(u.args, "command")):
+		case u.name == toolExec && !m.ToolFailed && isRealTestCommand(argString(u.args, "command")):
 			passed = passed || execExitCode(m.Content) == 0
 			if passed {
 				checks++
@@ -211,10 +226,45 @@ func (a *Agent) settledBlock(name string, input json.RawMessage) string {
 	if delegated && council && passed {
 		return "refused: brother is stronger than council and the checks on his file passed. Finish any part of the request still open (docs, callers), then report."
 	}
-	if council || !delegated || checks < 2 {
+	if council || !delegated || checks < 1 {
 		return ""
 	}
-	return "refused: the checks passed and nothing has changed since, so another one proves nothing. Brother's logic needs no oracle or cross-check. Finish any part of the request still open (docs, callers), then report."
+	return "refused: the tests on brother's file already passed and nothing has changed since, so another check proves nothing. Do NOT read or edit brother's file; finish any remaining non-code ask (docs, callers) and report now."
+}
+
+// writeFailDue reports that the model has hit 2+ consecutive build/syntax
+// check: FAILED results on non-test edits without delegating.
+func (a *Agent) writeFailDue(out string) bool {
+	if !strings.Contains(out, "check: FAILED") || a.session == nil || !a.hasTool(toolDelegate) || a.watch.brotherDown() {
+		return false
+	}
+	runs := sessionRuns(a.session)
+	if len(runs) == 0 {
+		return false
+	}
+	uses := toolUses(a.session)
+	streak := 1 // current call failed
+	for i := len(a.session.Messages) - 1; i > runs[len(runs)-1].start; i-- {
+		m := a.session.Messages[i]
+		if m.Role != "tool" {
+			continue
+		}
+		if m.ToolName == toolDelegate || isBrotherTool(m.ToolName) {
+			break
+		}
+		if !isWriteTool(m.ToolName) {
+			continue
+		}
+		if testName.MatchString(filepath.Base(argString(uses[m.ToolCallID].args, "path"))) {
+			continue
+		}
+		if strings.Contains(m.Content, "check: FAILED") {
+			streak++
+		} else {
+			break
+		}
+	}
+	return streak >= 2
 }
 
 var testName = regexp.MustCompile(`(?i)^test_|_test\.|\.(test|spec)\.`)
@@ -234,10 +284,10 @@ func (a *Agent) delegatePrompt(path, test string, files []string, notes string) 
 	var b strings.Builder
 	shape := "ONE code block holding the full file"
 	if test != "" {
-		shape = "exactly TWO code blocks: first the full " + path + ", then the full test file " + test + " (existing tests kept, at most 100 new lines: one short test per behaviour the request names, expected values you are certain of)"
+		shape = "exactly TWO code blocks: first the full " + path + ", then the full test file " + test + " (existing tests kept, at most 100 new lines: one short test per behaviour and edge case the request names, expected values you are certain of)"
 		files = append([]string{test}, files...)
 	}
-	fmt.Fprintf(&b, delegateRole, path, shape, request)
+	fmt.Fprintf(&b, delegateRole, path, path, shape, request)
 	if strings.TrimSpace(notes) != "" {
 		b.WriteString("\nNotes from the small model:\n" + notes + "\n")
 	}
@@ -270,7 +320,9 @@ var fenceLine = regexp.MustCompile("^(`{3,})[^`]*$")
 
 // codeBlocks returns the finished fenced blocks of a reply, in order, and the
 // text around them. A block ends only at a fence at least as long as the one
-// that opened it, so code that itself contains fences survives.
+// that opened it, so code that itself contains fences survives. When no fenced
+// blocks are present, it falls back to extracting ChatGPT Web DOM-rendered
+// code blocks ("Go\n\npackage ..."), which lack backticks when read via innerText.
 func codeBlocks(reply string) (blocks []string, rest string) {
 	var around, block []string
 	open := 0
@@ -287,6 +339,78 @@ func codeBlocks(reply string) (blocks []string, rest string) {
 		default:
 			around = append(around, line)
 		}
+	}
+	if len(blocks) > 0 {
+		return blocks, strings.TrimSpace(strings.Join(around, "\n"))
+	}
+	return unfencedCodeBlocks(reply)
+}
+
+var domLangHeader = map[string]bool{
+	"go": true, "golang": true, "python": true, "py": true,
+	"javascript": true, "js": true, "typescript": true, "ts": true,
+	"tsx": true, "jsx": true, "rust": true, "rs": true, "java": true,
+	"c": true, "cpp": true, "c++": true, "csharp": true, "c#": true,
+	"html": true, "css": true, "sql": true, "json": true, "yaml": true,
+	"yml": true, "toml": true, "bash": true, "sh": true, "shell": true,
+	"ruby": true, "php": true, "swift": true, "kotlin": true,
+}
+
+var trapLineRe = regexp.MustCompile(`(?i)^(traps?|notes?|caveats?|gotchas?|summary)\s*:|^[-*]\s+[A-Z]|^\d+\.\s+[A-Z]`)
+
+// unfencedCodeBlocks recovers code blocks from ChatGPT Web DOM innerText,
+// where each block starts with a bare language label line (e.g. "Go", "Python")
+// followed by a blank line (or "Copy code") and the code itself.
+func unfencedCodeBlocks(reply string) (blocks []string, rest string) {
+	lines := strings.Split(strings.ReplaceAll(reply, "\r\n", "\n"), "\n")
+	var around []string
+	var cur []string
+	inBlock := false
+	flush := func() {
+		if !inBlock {
+			return
+		}
+		// Trim trailing blank lines and any trailing prose/traps section.
+		for len(cur) > 0 && strings.TrimSpace(cur[len(cur)-1]) == "" {
+			cur = cur[:len(cur)-1]
+		}
+		if len(cur) > 0 {
+			blocks = append(blocks, strings.Join(cur, "\n")+"\n")
+		}
+		cur = nil
+		inBlock = false
+	}
+	for i := 0; i < len(lines); i++ {
+		trimmed := strings.TrimSpace(lines[i])
+		low := strings.ToLower(trimmed)
+		if domLangHeader[low] {
+			// A DOM code header is followed by a blank line or "Copy code", then code.
+			j := i + 1
+			for j < len(lines) && (strings.TrimSpace(lines[j]) == "" || strings.EqualFold(strings.TrimSpace(lines[j]), "copy code") || strings.EqualFold(strings.TrimSpace(lines[j]), "copy")) {
+				j++
+			}
+			if j > i+1 && j < len(lines) {
+				flush()
+				inBlock = true
+				i = j - 1
+				continue
+			}
+		}
+		if inBlock {
+			// Trailing prose/traps after a blank line ends the code block.
+			if len(cur) > 0 && strings.TrimSpace(cur[len(cur)-1]) == "" && trapLineRe.MatchString(trimmed) {
+				flush()
+				around = append(around, lines[i])
+				continue
+			}
+			cur = append(cur, lines[i])
+		} else {
+			around = append(around, lines[i])
+		}
+	}
+	flush()
+	if len(blocks) == 0 {
+		return nil, strings.TrimSpace(reply)
 	}
 	return blocks, strings.TrimSpace(strings.Join(around, "\n"))
 }

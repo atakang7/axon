@@ -70,6 +70,18 @@ func TestCodeBlocks(t *testing.T) {
 	if blocks, _ := codeBlocks("```\ncut off"); len(blocks) != 0 {
 		t.Fatalf("an unfinished block is not a file: %q", blocks)
 	}
+	// ChatGPT Web DOM innerText renders code blocks as bare language headers without backticks.
+	dom := "## ChatGPT Web (High · Frontier Verified)\nGo\n\npackage queue\n\nfunc New() {}\n\nGo\n\npackage queue\n\nfunc TestNew() {}\n\nTraps:\n- Always unlock before signaling.\n"
+	blocks, rest = codeBlocks(dom)
+	if len(blocks) != 2 || !strings.Contains(blocks[0], "func New()") || !strings.Contains(blocks[1], "func TestNew()") {
+		t.Fatalf("dom unfenced blocks = %q rest = %q", blocks, rest)
+	}
+	if !strings.Contains(rest, "Always unlock") {
+		t.Fatalf("dom rest lost traps: %q", rest)
+	}
+	if b, _ := codeBlocks("I cannot do that.\nGo ahead and try."); len(b) != 0 {
+		t.Fatalf("plain prose must not parse as code: %q", b)
+	}
 }
 
 func TestDelegateDueAfterTwoFailedFixes(t *testing.T) {
@@ -96,7 +108,12 @@ func TestDelegateDueAfterTwoFailedFixes(t *testing.T) {
 	add(toolDelegate, "brother wrote it")
 	add(toolEdit, "edited")
 	if a.delegateDue(bad) {
-		t.Fatal("no nagging once brother has written it")
+		t.Fatal("one failed edit after brother is not yet a pattern")
+	}
+	add(toolExec, bad)
+	add(toolEdit, "edited")
+	if !a.delegateDue(bad) {
+		t.Fatal("two failed edits even after an earlier delegate_file must hand back over")
 	}
 }
 
@@ -109,26 +126,27 @@ func TestSettledBlockStopsCheckingBrothersFile(t *testing.T) {
 	b.call(toolDelegate, map[string]any{"path": "cron.py"}, "brother wrote cron.py", false)
 	run("pytest", "exit_code: 1")
 	run("pytest", "exit_code: 0")
-	if a.settledBlock(toolExec, more) != "" {
-		t.Fatal("one more check is allowed")
-	}
 	if a.settledBlock("council", json.RawMessage(`{"prompt":"is it right?"}`)) == "" {
 		t.Fatal("council has nothing to add to a passing file of brother's")
 	}
-	run("ruff check .", "exit_code: 0")
 	if a.settledBlock(toolExec, more) == "" {
-		t.Fatal("the next one is not")
+		t.Fatal("after a passing check on brother's file, further checks are refused")
 	}
 	if a.settledBlock(toolExec, json.RawMessage(`{"command":"git status"}`)) != "" {
 		t.Fatal("looking is always allowed")
 	}
-	b.call(toolExec, map[string]any{"command": "python oracle.py"}, a.settledBlock(toolExec, more), true)
+	b.call(toolExec, map[string]any{"command": "python oracle.py"}, "[#m9]\n"+a.settledBlock(toolExec, more), true)
 	if v := b.s.verification(); v.state != "verified" {
-		t.Fatalf("a refused command counted as a failed check: %+v", v)
+		t.Fatalf("a block-tagged refused command counted as a failed check: %+v", v)
 	}
 	b.call(toolEdit, map[string]any{"path": "cron.py"}, "edited", false)
 	if a.settledBlock(toolExec, more) != "" {
 		t.Fatal("a change must be checkable")
+	}
+	// A heredoc append via bash writes files and must never count as a passing test.
+	run("cat >> cron_test.go <<'EOF'\nfunc TestX() {}\nEOF", "exit_code: 0")
+	if a.settledBlock(toolExec, json.RawMessage(`{"command":"go test ./..."}`)) != "" {
+		t.Fatal("a heredoc append must not block running go test")
 	}
 }
 
@@ -161,5 +179,16 @@ func TestRouteDueOnlyBetweenReadingAndWriting(t *testing.T) {
 	b.call(toolEdit, map[string]any{"path": "cron.py"}, "edited", false)
 	if a.routeDue() {
 		t.Fatal("already writing")
+	}
+}
+
+func TestToolGroupsRunsCouncilAndBrotherInParallel(t *testing.T) {
+	c1 := ToolCall{ID: "1"}
+	c1.Function.Name = "mentor__council"
+	c2 := ToolCall{ID: "2"}
+	c2.Function.Name = "mentor__brother"
+	groups := toolGroups([]ToolCall{c1, c2})
+	if len(groups) != 1 || len(groups[0]) != 2 {
+		t.Fatalf("council + brother were not grouped together for parallel execution: %d groups", len(groups))
 	}
 }

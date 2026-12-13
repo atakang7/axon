@@ -82,7 +82,7 @@ func (s *Session) verification() verification {
 			continue
 		}
 		// A refused command never ran, so it says nothing about the change.
-		if u.name != toolExec || strings.HasPrefix(m.Content, "refused:") {
+		if u.name != toolExec || strings.HasPrefix(stripBlockID(m.Content), "refused:") {
 			continue
 		}
 		cmd := argString(u.args, "command")

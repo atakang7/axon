@@ -1326,7 +1326,7 @@ function synthesizeMaximizer(results, mode = "ask") {
 const MENTOR_TOOLS = [
   {
     name: "brother",
-    description: "Your brother: ChatGPT, and it IS the user (their memory, taste, email and connected accounts; web search, deep research, image generation, code execution). One chat for the whole task, so it remembers every earlier exchange. It owns planning and every decision, thinking as the user at their best: send it the user's request first and take its plan and done-check as the user's word; ask it whenever a decision or direction comes up. You execute; it decides.",
+    description: "Your brother: ChatGPT, and it IS the user (their memory, taste, email and connected accounts; web search, deep research, image generation, code execution). One persistent chat for the whole task. Use it for: (1) visual/taste specs & YES/NOT YET review, (2) fast architectural ideas, direction, or root-cause help when a multi-file task or stubborn bug approaches your limit, (3) anything needing the user's memory, taste, or web research. Runs in parallel with council and read tools when called in the same reply. For single-file dense logic (parsers, RFCs, algorithms, concurrency), prefer delegate_file.",
     inputSchema: {
       type: "object",
       properties: {

@@ -12,9 +12,12 @@ import (
 // only reads, and is the slowest of them, so it gains the most.
 var concurrentTools = map[string]bool{toolRead: true, toolSearch: true, toolGlob: true}
 
-// concurrent reports whether a call can share a group. Brother only reads and
-// answers, and takes minutes, so the first reads of a task run beside it.
-func concurrent(name string) bool { return concurrentTools[name] || isBrotherTool(name) }
+// concurrent reports whether a call can share a group. Brother and council only
+// read and answer (on separate tabs), so they run in parallel with each other
+// and with file reads instead of serializing two 15-25s waits.
+func concurrent(name string) bool {
+	return concurrentTools[name] || isBrotherTool(name) || isCouncilTool(name)
+}
 
 // toolGroups splits one reply's calls into execution groups, in order.
 func toolGroups(calls []ToolCall) [][]ToolCall {

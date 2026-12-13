@@ -31,7 +31,7 @@ var judgeSites = []any{"claude", "gemini"}
 
 const judgeRole = "Hey, could you take an honest look at this for me? Context: this was built by a small, fast executor model with raw coding speed but no taste or judgment — do NOT anchor to low quality or assume a bare-bones prototype is acceptable. Keep your reply tight and fast (3 crisp sentences max, no essays): tell me straight what's broken, missing, visually defective, or far below the requested quality bar, and end with one line: PASS if it works and meets the bar, FAIL if it doesn't.\n\n"
 
-const brotherPlanRole = "You are my brother (the user on my best day). A small, fast executor with zero taste will build this — give crisp, converging orders in under 120 words (no fluff, no creative essays, no boilerplate code dumps): (1) non-negotiable quality bar, (2) exact stack & files, (3) top 2-3 technical traps to avoid, (4) concrete done-check.\n\n"
+const brotherPlanRole = "You are my brother (the user on my best day). A small, fast executor with zero taste will build this — give crisp, converging orders in under 120 words (no fluff, no creative essays, no boilerplate code dumps): (1) non-negotiable quality bar, (2) exact stack & files, (3) top 2-3 technical traps to avoid, (4) concrete done-check. If a CONTRACT.md is attached and covers the real goal and bar, reply AGREED (plus up to 3 short bullet tweaks to apply while building — only reply NOT YET if a major requirement is genuinely missing, never for minor wording nits).\n\n"
 
 const brotherReviewRole = "You are my brother (the user's taste and quality bar). A small, fast executor with zero taste built this screenshot. Do NOT anchor to low quality or assume a basic prototype is acceptable. Judge strictly against the original request and locked quality bar: reply YES if it genuinely meets the bar, or NOT YET with concise, exact structural fixes (under 100 words).\n\n"
 
@@ -333,6 +333,31 @@ func (s *Session) runWrites() ([]string, int) {
 	return paths, n
 }
 
+// writesSinceBrother returns how many successful file writes happened after
+// the last answered brother call in the open run (or a large number if none).
+func (s *Session) writesSinceBrother() int {
+	runs := sessionRuns(s)
+	if len(runs) == 0 {
+		return 1 << 20
+	}
+	uses := toolUses(s)
+	writes := 0
+	for i := len(s.Messages) - 1; i > runs[len(runs)-1].start; i-- {
+		m := s.Messages[i]
+		if m.Role != "tool" || m.ToolFailed {
+			continue
+		}
+		u := uses[m.ToolCallID]
+		if isBrotherTool(u.name) && !councilUnanswered(m) {
+			return writes
+		}
+		if isWriteTool(u.name) {
+			writes++
+		}
+	}
+	return 1 << 20
+}
+
 // driftCheck is the ideal amplifier: when due, the runtime itself asks the
 // brother, in its one chat for the task and with the newest screenshots, to
 // step back and name the one and only ideal the work must drive toward now.
@@ -348,6 +373,12 @@ func (a *Agent) driftCheck(ctx context.Context, lastAt *int) string {
 	}
 	paths, n := a.session.runWrites()
 	if n-*lastAt < driftEvery {
+		return ""
+	}
+	// If brother already gave feedback within the last 2 writes (e.g. just
+	// reviewed a screenshot), skip redundant driftCheck and advance lastAt.
+	if a.session.writesSinceBrother() <= 2 {
+		*lastAt = n
 		return ""
 	}
 	*lastAt = n

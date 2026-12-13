@@ -46,16 +46,36 @@ func (a *Agent) startBrother(ctx context.Context, t Tool, tc ToolCall, input jso
 	return brotherPendingMsg
 }
 
-// asyncBrother: only the run's first brother call, the spec, runs in the
-// background; later ones are sign-offs whose verdict the model needs now.
+// asyncBrother: only a pre-write first brother call (the upfront bar/spec)
+// runs in the background; once files have been written, a brother call is
+// debugging/review whose answer the model needs synchronously now.
 func (a *Agent) asyncBrother(name, id string) bool {
 	if !isBrotherTool(name) || strings.HasPrefix(id, "memory-") || strings.HasPrefix(id, "ideal-") {
+		return false
+	}
+	if a.session != nil && a.session.verification().wrote {
 		return false
 	}
 	a.brotherMu.Lock()
 	started := a.brother != nil
 	a.brotherMu.Unlock()
 	return !started && a.judgeCount(isBrotherTool) == 0
+}
+
+// waitBrotherPending waits for any in-flight background brother call to finish
+// before another call (e.g. delegate_file or a second brother call) uses the
+// same brother tab, preventing concurrent prompt collisions.
+func (a *Agent) waitBrotherPending(ctx context.Context) {
+	a.brotherMu.Lock()
+	p := a.brother
+	a.brotherMu.Unlock()
+	if p == nil {
+		return
+	}
+	select {
+	case <-p.done:
+	case <-ctx.Done():
+	}
 }
 
 // brotherAnswer returns the answer once, as soon as it is in; wait blocks

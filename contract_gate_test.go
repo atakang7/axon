@@ -39,6 +39,11 @@ func TestContractGateBlocksWorkUntilBrotherAgrees(t *testing.T) {
 	if a.contractBlock(toolWrite, game) == "" {
 		t.Fatal("a changed contract kept the old agreement")
 	}
+	// A second NOT YET unblocks building so contract negotiation never deadlocks.
+	call("4", "mentor__brother", `{"prompt":"agree?","artifacts":["CONTRACT.md"]}`, "# Frontier Council — 1/1 Brothers Responded\nNOT YET — minor wording nit")
+	if msg := a.contractBlock(toolWrite, game); msg != "" {
+		t.Fatalf("second NOT YET still deadlocked writes: %q", msg)
+	}
 }
 
 func TestCouncilCallAlwaysCarriesContract(t *testing.T) {

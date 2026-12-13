@@ -347,7 +347,7 @@ func WriteFileTool(ws Workspace) Tool {
 			if why := ledger.mayChange(abs); why != "" {
 				return "", fmt.Errorf("%s", why)
 			}
-			out, err := writeSaveMode(ws, abs, *p.Content)
+			out, err := writeSaveModeOpts(ws, abs, *p.Content, ctx.Value(allowShrinkKey{}) == true)
 			if err != nil {
 				return "", err
 			}
