@@ -24,7 +24,9 @@ function setup(t, { installed = "v1.1.0", extension = "1.2.0", badSum = false } 
     memory: { get: (k) => store.get(k), update: async (k, v) => { store.set(k, v); } },
     installExtension: async (file) => { calls.vsix.push(path.basename(file)); },
     onChange: () => {}, onInstalled: () => { calls.installed++; },
-    fetch: async (url) => {
+    fetch: async (url, options = {}) => {
+      if (options.method === "HEAD") return { ok: true, url: `https://github.com/atakang7/axon/releases/tag/${releases.newest}` };
+      releases.api = (releases.api || 0) + url.startsWith("https://api.github.com/");
       if (url.startsWith("https://api.github.com/")) return Response.json(releases);
       const [, tag, name] = url.split("/");
       if (name !== "checksums.txt") return new Response(tag);
@@ -32,7 +34,7 @@ function setup(t, { installed = "v1.1.0", extension = "1.2.0", badSum = false } 
     }
   });
   updater.run = async (file) => fs.readFileSync(file, "utf8");
-  return { updater, calls, exe, read: () => fs.readFileSync(exe, "utf8"), held: () => fs.existsSync(`${exe}.hold`) && fs.readFileSync(`${exe}.hold`, "utf8").trim() };
+  return { updater, releases, calls, exe, read: () => fs.readFileSync(exe, "utf8"), held: () => fs.existsSync(`${exe}.hold`) && fs.readFileSync(`${exe}.hold`, "utf8").trim() };
 }
 
 test("versions order by number, and a build from main comes before its release", () => {
@@ -97,4 +99,19 @@ test("a bad download leaves the installed axon alone and says why", async (t) =>
   assert.match(updater.state.error, /checksum/);
   assert.equal(calls.installed, 0);
   assert.deepEqual(fs.readdirSync(path.dirname(exe)), ["axon.exe"]);
+});
+
+test("the check every minute only reads the list when a newer release is out, and only asks", async (t) => {
+  const { updater, releases, read } = setup(t, { installed: "v1.10.0", extension: "1.10.0" });
+  await updater.check();
+  releases.newest = "v1.10.0";
+  await updater.poll();
+  assert.equal(releases.api, 1);
+  assert.equal(updater.state.offer, false);
+  releases.push(release("v1.11.0"));
+  releases.newest = "v1.11.0";
+  await updater.poll();
+  assert.equal(updater.state.offer, true);
+  assert.equal(updater.state.latest, "v1.11.0");
+  assert.equal(read(), "v1.10.0");
 });

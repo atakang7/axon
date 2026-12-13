@@ -317,7 +317,7 @@ func TestUpdateCmdAndAutoUpdate(t *testing.T) {
 		t.Error("no user dir means no state path")
 	}
 	t.Setenv("AXON_RELEASE_API", "")
-	if releaseAPIURL() != defaultReleaseAPI {
+	if releaseAPIURL() != defaultReleaseURL {
 		t.Error("default release API")
 	}
 }

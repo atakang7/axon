@@ -121,7 +121,7 @@ function idleChatFor(active, all) {
 // The UI asks before it changes axon: it starts the runtime with axon's own
 // update off, checks for releases itself, and installs only what is picked.
 let updater;
-const UPDATE_CHECK_MS = 60 * 60 * 1000;
+const UPDATE_CHECK_MS = 60 * 1000;
 function createUpdater(context, output) {
   updater = new Updater({
     executable: () => resolveExecutable(vscode.workspace.getConfiguration("cortex").get("executablePath", "axon"), (message) => output.appendLine(message)),
@@ -134,7 +134,7 @@ function createUpdater(context, output) {
   });
   if (process.env.AXON_NO_AUTO_UPDATE === "1" || context.extensionMode !== vscode.ExtensionMode.Production) return;
   updater.check();
-  const timer = setInterval(() => updater.check(), UPDATE_CHECK_MS);
+  const timer = setInterval(() => updater.poll(), UPDATE_CHECK_MS);
   context.subscriptions.push({ dispose: () => clearInterval(timer) });
 }
 

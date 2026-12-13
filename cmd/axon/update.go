@@ -23,8 +23,12 @@ import (
 )
 
 const (
-	defaultReleaseAPI   = "https://api.github.com/repos/atakang7/axon/releases/latest"
+	// The release page, not the API: GitHub allows only 60 API calls an hour,
+	// which a check every minute would use up.
+	defaultReleaseURL   = "https://github.com/atakang7/axon/releases/latest"
+	justUpdatedEnv      = "AXON_JUST_UPDATED"
 	autoUpdateWait      = 3 * time.Second
+	releaseCheckEvery   = time.Minute
 	smokeTestTimeout    = 25 * time.Second
 	updateDownloadLimit = 128 << 20 // 128 MiB safety ceiling
 )
@@ -98,7 +102,9 @@ func startAutoUpdate() {
 	if err != nil || exe == "" {
 		return
 	}
-	if heldAt(exe) == normalizeVersion(version) {
+	updated := os.Getenv(justUpdatedEnv) == "1" // this start is the restart into an update
+	_ = os.Unsetenv(justUpdatedEnv)
+	if updated || heldAt(exe) == normalizeVersion(version) {
 		return
 	}
 	// Checked on every start. The check gets autoUpdateWait; if a newer
@@ -127,6 +133,50 @@ func startAutoUpdate() {
 	}
 }
 
+// watchReleases checks for a newer release on every tick while axon runs. It
+// only says so, once per release: a running task is never touched.
+func watchReleases(ctx context.Context, tick <-chan time.Time, say func(string)) {
+	client := &http.Client{Timeout: 20 * time.Second}
+	told := version
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick:
+		}
+		rel, err := fetchLatestRelease(ctx, client, releaseAPIURL())
+		if err != nil || rel.TagName == "" || !olderThan(told, rel.TagName) {
+			continue
+		}
+		told = rel.TagName
+		say(fmt.Sprintf("axon %s is available (you have %s). Type /update to install it, or carry on.", rel.TagName, version))
+	}
+}
+
+// installUpdate is /update: it installs the latest release for the next start.
+func installUpdate() string {
+	exe, err := executable()
+	if err != nil {
+		return "update: locate executable: " + err.Error()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	msg, err := performUpdate(ctx, updateOptions{
+		APIURL:        releaseAPIURL(),
+		CurrentVer:    version,
+		ExePath:       exe,
+		StatePath:     defaultUpdateStatePath(),
+		SkipModelTest: true,
+	})
+	if err != nil {
+		return err.Error()
+	}
+	if strings.HasPrefix(msg, updatedPrefix) {
+		msg += ". Restart axon when you are ready to use it."
+	}
+	return msg
+}
+
 // heldAt is the version the user deliberately picked for this binary in the UI's
 // version list, or "". It sits next to the binary, as <axon>.hold, and an update
 // removes it.
@@ -143,7 +193,7 @@ func heldAt(exe string) string {
 func restartInto(exe string) {
 	// On Unix axon becomes the new binary, so whoever started it still holds the
 	// right process. Windows has no exec and falls through to a child process.
-	env := append(os.Environ(), "AXON_NO_AUTO_UPDATE=1")
+	env := append(os.Environ(), justUpdatedEnv+"=1")
 	_ = syscall.Exec(exe, append([]string{exe}, os.Args[1:]...), env)
 	cmd := exec.Command(exe, os.Args[1:]...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
@@ -191,7 +241,7 @@ func releaseAPIURL() string {
 	if u := strings.TrimSpace(os.Getenv("AXON_RELEASE_API")); u != "" {
 		return u
 	}
-	return defaultReleaseAPI
+	return defaultReleaseURL
 }
 
 func defaultUpdateStatePath() string {
@@ -331,6 +381,9 @@ func performUpdate(ctx context.Context, opts updateOptions) (string, error) {
 }
 
 func fetchLatestRelease(ctx context.Context, client *http.Client, url string) (*releaseInfo, error) {
+	if strings.HasSuffix(url, "/releases/latest") && !strings.Contains(url, "/repos/") {
+		return latestFromPage(ctx, client, url)
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
@@ -350,6 +403,37 @@ func fetchLatestRelease(ctx context.Context, client *http.Client, url string) (*
 		return nil, err
 	}
 	return &rel, nil
+}
+
+// latestFromPage reads the latest tag from where the release page redirects to.
+// File addresses follow from the tag.
+func latestFromPage(ctx context.Context, client *http.Client, url string) (*releaseInfo, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "axon-updater")
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("http %d", resp.StatusCode)
+	}
+	_, tag, ok := strings.Cut(resp.Request.URL.Path, "/releases/tag/")
+	if !ok {
+		return &releaseInfo{}, nil // no release yet
+	}
+	rel := &releaseInfo{TagName: tag}
+	base := strings.TrimSuffix(url, "latest") + "download/" + tag + "/"
+	for _, name := range []string{expectedAssetName(runtime.GOOS, runtime.GOARCH), "checksums.txt"} {
+		rel.Assets = append(rel.Assets, struct {
+			Name               string `json:"name"`
+			BrowserDownloadURL string `json:"browser_download_url"`
+		}{name, base + name})
+	}
+	return rel, nil
 }
 
 func downloadFile(ctx context.Context, client *http.Client, url, dst string) (string, error) {

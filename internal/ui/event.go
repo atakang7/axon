@@ -52,6 +52,13 @@ func (b *Bridge) Emit(_ context.Context, e axon.Event) {
 	}
 }
 
+// Notice shows a quiet line in the transcript. Safe from any goroutine.
+func (b *Bridge) Notice(text string) {
+	if program := b.program.Load(); program != nil {
+		program.Send(noticeMsg(text))
+	}
+}
+
 // translate maps a runtime event to its UI message, or nil for events the UI
 // has nothing to say about. Returning nil rather than a no-op message keeps
 // the Update switch free of cases that do nothing.
