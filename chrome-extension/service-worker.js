@@ -7,6 +7,8 @@
  * and refuses access to personal tabs outside those groups.
  */
 
+importScripts("brother-tab.js"); // the shared brother tab: lock, sidebar, send
+
 const HUB_WS_URL = "ws://127.0.0.1:19335/extension";
 let ws = null;
 let connecting = false;
@@ -131,7 +133,7 @@ async function sweepLeases() {
 }
 // Worker start (also after a Chrome restart): owners whose lease lapsed are dead.
 chrome.storage.local.get(["leases"]).then((s) => { Object.assign(leases, s.leases || {}); return sweepLeases(); }).catch(() => {});
-setInterval(() => { sweepLeases().catch(() => {}); }, 10000);
+setInterval(() => { sweepLeases().catch(() => {}); sweepBrotherTab().catch(() => {}); }, 10000);
 
 // Close events, pushed to the bridge through a long poll.
 const closeWaiters = new Set();
@@ -346,10 +348,12 @@ async function labelTab(tabId) {
           if (cur.startsWith(prefix)) return;
           document.title = prefix + cur.replace(/^\[[^\]]*\]\s*/, "");
         };
-        window.__cxLabel = prefix;
+        // Kept on the page itself: after an extension reload the old watcher still
+        // runs, and two watchers with different labels would rewrite the title forever.
+        document.documentElement.setAttribute("data-cx-label", prefix);
         apply();
         if (window.__cxLabelObs) return;
-        const obs = new MutationObserver(() => { if (window.__cxLabel) { const p = window.__cxLabel; if (!(document.title || "").startsWith(p)) document.title = p + (document.title || "").replace(/^\[[^\]]*\]\s*/, ""); } });
+        const obs = new MutationObserver(() => { const p = document.documentElement.getAttribute("data-cx-label"); if (p) { if (!(document.title || "").startsWith(p)) document.title = p + (document.title || "").replace(/^\[[^\]]*\]\s*/, ""); } });
         window.__cxLabelObs = obs;
         obs.observe(document.head || document.documentElement, { childList: true, characterData: true, subtree: true });
       },
@@ -422,21 +426,26 @@ async function trustedSubmit(tab, params) {
   const sendSel = params.cfg?.sendButton || params.cfg?.send || "button[aria-label*=Send i],button.send-button,button[data-testid=send-button]";
   const compSel = params.cfg?.composer || "[contenteditable=true]";
   const t0 = Date.now();
-  const ev = await cdp(tab.id, "Runtime.evaluate", { returnByValue: true, expression: `(()=>{const c=document.querySelector(${JSON.stringify(compSel)});if(!c)return null;c.focus();document.execCommand("selectAll");return 1})()` });
+  // ChatGPT keeps earlier chats mounted but hidden: only the visible one may be typed into.
+  const page = `(document.querySelector("[data-app-shell-active-page='true']")||document)`;
+  const guard = params.guard || "true"; // false = another chat is open now: stop
+  const ev = await cdp(tab.id, "Runtime.evaluate", { returnByValue: true, expression: `(()=>{if(!${guard})return null;const c=${page}.querySelector(${JSON.stringify(compSel)});if(!c)return null;c.focus();document.execCommand("selectAll");return 1})()` });
   if (!ev?.result?.value) return { ok: false, why: "no-composer" };
   const tFocus = Date.now();
   // Real keystrokes like Claude in Chrome: Gemini rejects a prompt pasted with no key events.
   if (params.text) await typeKeys(tab.id, String(params.text));
   const tTyped = Date.now();
   await new Promise((r) => setTimeout(r, 120));
-  const lenExpr = `(()=>{const c=document.querySelector(${JSON.stringify(compSel)});return c?(c.innerText||c.value||"").trim().length:-1})()`;
-  const btnExpr = `(()=>{const b=[...document.querySelectorAll(${JSON.stringify(sendSel)})].find(x=>x.offsetParent&&!x.disabled);if(!b)return null;const r=b.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`;
+  const lenExpr = `(()=>{const c=${page}.querySelector(${JSON.stringify(compSel)});return c?(c.innerText||c.value||"").trim().length:-1})()`;
+  const btnExpr = `(()=>{if(!${guard})return "moved";const all=[...${page}.querySelectorAll(${JSON.stringify(sendSel)})].filter(x=>x.offsetParent);const b=all.find(x=>!x.disabled);if(!b)return all.length&&${Boolean(params.guard)}?"wait":null;const r=b.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`;
   let clicks = 0, method = "";
   // send, then check every 100 ms; if the composer has not cleared after 500 ms, send again
   for (let k = 0; k < 120; k++) {
     if (k % 5 === 0) {
       const bv = await cdp(tab.id, "Runtime.evaluate", { returnByValue: true, expression: btnExpr });
       const pt = bv?.result?.value;
+      if (pt === "moved") return { ok: false, why: "chat-changed", clicks };
+      if (pt === "wait") { await new Promise((r) => setTimeout(r, 100)); continue; } // an image is still uploading
       if (pt) { for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await cdp(tab.id, "Input.dispatchMouseEvent", { type, x: pt.x, y: pt.y, button: "left", clickCount: 1 }); method = "cdp-click"; }
       else { const key = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 }; for (const type of ["rawKeyDown", "char", "keyUp"]) await cdp(tab.id, "Input.dispatchKeyEvent", { type, ...key, ...(type === "char" ? { text: String.fromCharCode(13) } : {}) }); method = "cdp-enter"; }
       clicks++;
@@ -1085,6 +1094,8 @@ async function handleCommand(cmd, params = {}) {
   const groupTitle = params.groupTitle || "Cortex";
   const groupColor = params.groupColor || "orange";
   if (!["ping_status", "tabs_alive", "lease", "wait_tabs_closed"].includes(cmd)) { groupUsed[groupKey] = Date.now(); persistGroupUsed(); }
+
+  if (cmd.startsWith("brother_")) return handleBrotherCommand(cmd, params);
 
   if (cmd === "ping_status") {
     await loadState();
@@ -2102,6 +2113,7 @@ async function handleCommand(cmd, params = {}) {
     // Runs strictly in the background via CDP focus emulation + screencast: never activates tabs or steals focus.
     const tab = await assertOwnedTab(Number(params.tabId));
     const opName = params.op || "";
+    if (tab.id === brotherTabId()) assertBrotherToken(params.token).until = Date.now() + 2 * BROTHER_HOLD_MS;
     const runMentorOp = async () => {
       const opStart = Date.now();
       if (opName === "inject" || opName === "poll" || opName === "status") {
@@ -2149,6 +2161,12 @@ async function handleCommand(cmd, params = {}) {
       args: [opName, params.cfg || {}, params.text || "", codes],
       func: async (op, cfg, text, codes) => {
         const editors = [...document.querySelectorAll(".cm-content")];
+        // Read the visible chat only (ChatGPT keeps earlier ones hidden in the page),
+        // or just one question and its answer when the caller names it.
+        const page = document.querySelector("[data-app-shell-active-page='true']") || document;
+        const turn = cfg.turnKey ? page.querySelector(`[data-turn-key="${CSS.escape(cfg.turnKey)}"]`) : null;
+        if (cfg.turnKey && !turn) return { missing: true, url: location.href };
+        const scope = turn || page;
         const codeText = (el) => {
           const whole = codes[editors.indexOf(el)];
           const body = typeof whole === "string" ? whole : [...el.querySelectorAll(".cm-line")].map((l) => l.textContent).join("\n");
@@ -2204,7 +2222,7 @@ async function handleCommand(cmd, params = {}) {
           };
           // Tier 1: Memorized CSS selector
           if (cfg.assistantTurn) {
-            const directEls = [...document.querySelectorAll(cfg.assistantTurn)];
+            const directEls = [...scope.querySelectorAll(cfg.assistantTurn)];
             const texts = keepRealTurns(directEls.map((el) => cleanNodeText(el)));
             if (texts.length) return texts;
           }
@@ -2216,13 +2234,14 @@ async function handleCommand(cmd, params = {}) {
             "[data-markdown-text-style='assistant-message']",
             "[data-message-author-role='assistant']",
           ]) {
-            const els = [...document.querySelectorAll(sel)];
+            const els = [...scope.querySelectorAll(sel)];
             if (els.length) {
               const texts = keepRealTurns(els.map((el) => cleanNodeText(el)));
               if (texts.length) return texts;
             }
           }
           // Tier 2: Semantic assistant action-bar anchors (ChatGPT 2026 Q&A pair / Claude / Gemini)
+          if (turn) return [];
           const anchors = [...document.querySelectorAll(
             "button[aria-label='Read aloud'], button[aria-label='Good response'], button[aria-label*='positive feedback' i], button[aria-label='Retry'], button[aria-label*='Regenerate' i]"
           )];
@@ -2586,7 +2605,7 @@ async function handleCommand(cmd, params = {}) {
           const mkDT = () => { const dt = new DataTransfer(); for (const f of files) dt.items.add(f); return dt; };
           const method = cfg.attachMethod || "auto";
           const comp = queryVisible(cfg.composer);
-          const findInput = () => [...document.querySelectorAll(cfg.fileInput || "input[type='file']")].find((i) => !i.disabled && (!i.accept || (i.accept.includes("image") || i.accept.includes("*")))) || null;
+          const findInput = () => [...page.querySelectorAll(cfg.fileInput || "input[type='file']")].find((i) => !i.disabled && (!i.accept || (i.accept.includes("image") || i.accept.includes("*")))) || null;
           if (method === "input" || method === "auto") {
             let inp = findInput();
             if (!inp && cfg.attachButton) {
@@ -2630,11 +2649,11 @@ async function handleCommand(cmd, params = {}) {
           const turns = findAssistantTurns(text || "");
           const stopBtn = queryVisible(cfg.stopButton);
           const stopVisible = Boolean(stopBtn && !stopBtn.disabled && stopBtn.getAttribute("aria-disabled") !== "true");
-          const streamingEl = document.querySelector("[data-is-streaming='true'], .result-streaming");
+          const streamingEl = scope.querySelector("[data-is-streaming='true'], .result-streaming");
           // The bar under a finished reply (Read aloud, Feedback). It counts only
           // below the last user message: older turns keep theirs.
-          const bars = cfg.doneMarker ? document.querySelectorAll(cfg.doneMarker) : [];
-          const asks = cfg.userMarker ? document.querySelectorAll(cfg.userMarker) : [];
+          const bars = cfg.doneMarker ? scope.querySelectorAll(cfg.doneMarker) : [];
+          const asks = cfg.userMarker ? scope.querySelectorAll(cfg.userMarker) : [];
           const asked = asks[asks.length - 1];
           const bar = bars[bars.length - 1];
           const finished = Boolean(bar && asked && !stopVisible && (asked.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING));
@@ -2645,6 +2664,7 @@ async function handleCommand(cmd, params = {}) {
             streaming: stopVisible || Boolean(streamingEl) || sawThinkingStub,
             last: turns.length ? turns[turns.length - 1] : "",
             url: location.href,
+            state: turn ? (turn.getAttribute("data-talvt-turn-state") || turn.querySelector("[data-talvt-turn-state]")?.getAttribute("data-talvt-turn-state") || "") : "",
             title: document.title,
             promptSeen: Boolean(text && (document.body.innerText || "").replace(/\s+/g, " ").includes(String(text).replace(/\s+/g, " ").trim().slice(-40))),
           };

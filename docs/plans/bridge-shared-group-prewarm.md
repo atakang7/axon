@@ -92,3 +92,23 @@ Guardrails added after review:
 - A failed prewarm retries every 5 s.
 - Not done: skipping the tier check when no navigation happened (it is cheap
   once the tier is already frontier).
+
+## One shared brother tab (extension 1.23)
+
+Replaces the one-brother-tab-per-axon design above for ChatGPT.
+
+```
+axon A ─┐                      ┌─ tab "[brother · unlocked]"
+axon B ─┼─ hub ─ extension ────┤    lock, sidebar switch, send
+axon C ─┘        (the lock)    └─ chat A | chat B | chat C
+```
+
+1. `brother_lock`: taken by someone else → retry every 2 s. A silent holder expires after 15 s.
+2. `brother_step open`: click the axon's own chat in the sidebar, matched by chat id. Address load only if the sidebar fails.
+3. `brother_step send`: refused unless the visible chat is the axon's. Returns the question's own id.
+4. `brother_unlock`, then read the answer under that question id: every 2 s while the tab is still on the chat, else go back every 10 s.
+
+- The lock lives in the extension, the one place every axon reaches. The tab title shows it.
+- One chat per axon, saved in `brother-threads/<hash>.json` before the tab is let go.
+- A question is resent only when it certainly did not go out.
+- Code: `chrome-extension/brother-tab.js`, `askBrother` in `mentor-bridge.cjs`.

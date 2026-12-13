@@ -621,7 +621,9 @@ async function prewarmAll() {
   if (!st || !st.extensionConnected) return;
   warmStarted = true;
   startLease();
-  await warmJudge(process.env.MENTOR_BROTHER || "chatgpt", "brother");
+  const site = process.env.MENTOR_BROTHER || "chatgpt";
+  if (site === "chatgpt") await callExtension("brother_warm", {}, 25000); // the one shared tab
+  else await warmJudge(site, "brother");
 }
 
 // Lease: this axon session renews ownership every 10 s; when it dies the
@@ -1053,6 +1055,132 @@ function isStrongReply(reply) {
   if (!t) return false;
   if (t.length < 300 && /something went wrong|encountering an error|try (your request )?again|network error|there was an error|unable to (respond|generate)|rate limit|too many requests|hard time fulfilling|help you with something else/i.test(t)) return false;
   return true;
+}
+
+// ---------------------------------------------------------------------------
+// Brother on ChatGPT: one browser tab for every axon, one chat per axon.
+// lock -> open own chat from the sidebar -> send -> unlock, then come back for
+// the answer. The lock is in the extension (chrome-extension/brother-tab.js);
+// every step re-checks there that the visible chat is this axon's.
+// ---------------------------------------------------------------------------
+const BROTHER_DIR = path.join(CONFIG_DIR, "brother-threads");
+// One file per axon: a shared file lost entries when two axons saved at once,
+// and a lost entry means a second chat.
+const brotherThreadFile = () => path.join(BROTHER_DIR, crypto.createHash("sha1").update(brotherThreadKey()).digest("hex").slice(0, 16) + ".json");
+function loadBrotherThread() {
+  try { return JSON.parse(fs.readFileSync(brotherThreadFile(), "utf8")); } catch { /* none yet */ }
+  let url = "";
+  try { url = JSON.parse(fs.readFileSync(BROTHER_PATH, "utf8"))[brotherThreadKey()] || ""; } catch { /* none yet */ }
+  return { chatId: (/\/c\/([0-9a-f]{8}-[0-9a-f-]{27})/.exec(url) || [])[1] || "", turnKey: "" };
+}
+function saveBrotherThread(t) {
+  fs.mkdirSync(BROTHER_DIR, { recursive: true });
+  fs.writeFileSync(brotherThreadFile(), JSON.stringify({ key: brotherThreadKey(), ...t }) + "\n");
+}
+
+let brotherQueue = Promise.resolve(); // one question at a time per axon
+function askBrother(action, text, opts = {}) {
+  const run = brotherQueue.then(() => brotherTurn(action, text, opts));
+  brotherQueue = run.catch(() => {});
+  return run;
+}
+
+async function brotherTurn(action, text, opts) {
+  const extCall = opts.callExtension || callExtension;
+  const retryMs = opts.retryMs ?? 2000;   // tab taken: try again this often
+  const checkMs = opts.checkMs ?? 10000;  // come back for the answer this often
+  const stallMs = opts.brotherStallMs || 300000; // give up after this long with no change
+  const boxes = loadBoxes();
+  const cfg = boxes.sites.chatgpt;
+  const thread = loadBrotherThread();
+  const base = { site: "chatgpt", siteName: cfg.name, tier: "default", frontierVerified: true };
+  const fail = (error) => ({ ...base, ok: false, status: "failed", error });
+
+  // Hold the tab for fn. onlyIfOn: take it only while it still shows our chat.
+  const withTab = async (fn, onlyIfOn = "") => {
+    const giveUp = Date.now() + stallMs;
+    let lock;
+    for (;;) {
+      lock = await extCall("brother_lock", { owner: SESSION_TAG, ...(onlyIfOn ? { onlyIfOn } : {}) }, 30000);
+      if (lock?.ok) break;
+      if (onlyIfOn) return null;
+      if (Date.now() > giveUp) throw new Error(`the brother tab stayed locked by ${lock?.holder || "another axon"}`);
+      await sleep(retryMs);
+    }
+    const held = (cmd, params, t) => extCall(cmd, { ...params, token: lock.token }, t);
+    try { return await fn(held, lock.tabId); } finally { await extCall("brother_unlock", { token: lock.token }, 5000).catch(() => {}); }
+  };
+  const open = async (held, tabId) => {
+    const o = await held("brother_step", { op: "open", chatId: thread.chatId }, 90000);
+    trace("brother open " + JSON.stringify(o));
+    if (o?.ok) return;
+    const st = await mentorAction(tabId, "status", cfg, "", false, 15000, held).catch(() => null);
+    throw new Error(st?.loginGate
+      ? "ChatGPT is signed out: the user has to sign in on the brother tab"
+      : `could not open this axon's own ChatGPT chat (${o?.reason || "no answer"}); nothing was sent`);
+  };
+  const read = (held, tabId) => mentorAction(tabId, "poll", { ...cfg, turnKey: thread.turnKey }, "", false, 15000, held);
+
+  if (action !== "poll") {
+    const tries = 2;
+    for (let n = 1, waitFrom = Date.now(); ; ) {
+      let sent = null, busy = false, err = "", maybeSent = false;
+      try {
+        await withTab(async (held, tabId) => {
+          await open(held, tabId);
+          // Still writing our last answer: sending now would cut it off.
+          if (thread.chatId && (await mentorAction(tabId, "poll", cfg, "", false, 15000, held))?.streaming) { busy = true; return; }
+          const st = await mentorAction(tabId, "status", cfg, "", false, 15000, held);
+          const tier = await verifyAndLockFrontierTier(tabId, cfg, st?.badge || "", held);
+          base.tier = tier.badge; base.frontierVerified = tier.frontier;
+          if (opts.images?.length) await attachImagesToJudge(tabId, opts.images, opts, held, cfg);
+          maybeSent = true;
+          sent = await held("brother_step", { op: "send", chatId: thread.chatId, cfg, text }, 90000);
+          trace("brother send " + JSON.stringify(sent));
+          maybeSent = Boolean(sent?.sent);
+          // Saved before the tab is let go: this is the axon's only chat from now on.
+          if (sent?.sent && sent.chatId) { thread.chatId = sent.chatId; thread.turnKey = sent.turnKey || ""; saveBrotherThread(thread); }
+        });
+      } catch (e) { err = e.message; if (/BROTHER_LOCK_LOST/.test(err) && !sent) maybeSent = false; }
+      if (sent?.ok) break;
+      if (busy && Date.now() - waitFrom < stallMs) { await sleep(retryMs); continue; }
+      err = err || (busy ? "the previous answer is still being written" : sent?.reason || "not sent");
+      // Never sent twice: a retry only happens when the question certainly did not go out.
+      if (maybeSent) return fail(`the question may have been sent, but ChatGPT did not confirm it (${err}); do not repeat it blindly`);
+      if (busy || n++ >= tries) return fail(`brother question not sent: ${err}`);
+      trace("brother retry: " + err);
+    }
+    if (opts.callStartMs) metrics.push({ role: "brother", site: "chatgpt", sentMs: Date.now() - opts.callStartMs });
+    if (action === "send") return { ...base, ok: true, status: "submitted" };
+  }
+  if (!thread.chatId || !thread.turnKey) return fail("no question of this axon is waiting for an answer");
+
+  let last = "", missing = 0, lastErr = "";
+  let changed = Date.now(), visited = action === "poll" ? 0 : Date.now();
+  for (;;) {
+    if (action !== "poll" || visited) await sleep(retryMs);
+    let snap = null;
+    try {
+      // Nobody moved the tab: look without switching. Otherwise go back to our chat.
+      snap = await withTab(read, thread.chatId);
+      if (!snap && Date.now() - visited >= checkMs) {
+        snap = await withTab(async (held, tabId) => { await open(held, tabId); return read(held, tabId); });
+        visited = Date.now();
+      }
+    } catch (e) { lastErr = e.message; visited = Date.now(); trace("brother check: " + lastErr); }
+    if (snap?.missing) { if (++missing >= 5) return fail("this axon's question is no longer shown in its chat"); }
+    else if (snap) {
+      missing = 0; lastErr = "";
+      const reply = String(snap.last || "").trim();
+      if (reply !== last || snap.streaming) { if (reply) last = reply; changed = Date.now(); }
+      if (reply && snap.finished && !snap.streaming) {
+        return isStrongReply(reply) ? { ...base, ok: true, status: "done", reply } : fail(`weak/error reply: ${reply.slice(0, 120)}`);
+      }
+    }
+    if (Date.now() - changed > stallMs) {
+      return last ? { ...base, ok: true, status: "streaming", reply: last } : fail(`no answer from ChatGPT${lastErr ? " (" + lastErr + ")" : ""}`);
+    }
+  }
 }
 
 async function sendPromptViaExtension(siteKey, promptText, sessionKey, opts = {}) {
@@ -1631,6 +1759,15 @@ async function handleMentorTool(name, args = {}, opts = {}) {
     const knowMe = "Hey brother, it's me. You know me from our chats and your memory: my taste, how high I set the bar and the mistakes I keep sending back. I need you fast: answer right away, no long deliberation. Your strongest take goes in the first line, then only what backs it; skip caveats, recaps and alternatives you would not pick. Keep the prose under " + (Number(process.env.CORTEX_BROTHER_MAX_WORDS) || 250) + " words. Be candid, and when one of my own principles is behind a call, say which. Answer what this message asks, in the shape it asks for; earlier formats don't carry over. When I ask for a plan or a first version of something to build, write the important code yourself, in full, ready to paste and run, not a spec or numbers: the one building it is a small model and its code won't come close to yours. Paste the code right in your reply as code blocks; never as files, downloads or links, because I only get the text of your message.\n\n";
     const prompt = (args.prompt || "").startsWith("You are my brother") ? args.prompt : knowMe + (args.prompt || "");
     const site = process.env.MENTOR_BROTHER || "chatgpt";
+    if (site === "chatgpt") {
+      if (args.action !== "poll" && !String(args.prompt || "").trim()) throw new Error("prompt is required for brother");
+      const r = await askBrother(args.action || "ask", packArtifacts(prompt, args.artifacts || []), {
+        ...opts, callStartMs: Date.now(), images: (args.artifacts || []).filter((p) => IMAGE_RE.test(String(p))),
+      });
+      const text = synthesizeMaximizer([r], args.action || "ask");
+      if (!r.ok) throw new Error(`HARD FAIL: brother did not answer. Do not proceed on this.\n\n${text}`);
+      return text;
+    }
     const key = brotherThreadKey();
     // One brother chat per workspace, kept across runs: the same chat every time.
     let saved = {};
@@ -2213,6 +2350,8 @@ module.exports = {
   loadBoxes,
   saveBoxes,
   handleMentorTool,
+  askBrother,
+  loadBrotherThread,
   sendPromptViaExtension,
   submitPromptViaExtension,
   pollJudgeViaExtension,
