@@ -50,7 +50,7 @@ func writeRecord(cfg config.Config, settings axon.Settings, session string, star
 		Provider: cfg.Provider, Model: cfg.ModelName,
 		Route: settings.Providers[cfg.Provider].Models[cfg.ModelName].Route,
 		Cwd:   cwd, Session: session, Start: start, End: time.Now(),
-		Cost:  settings.Meter.Spent(),
+		Cost: settings.Meter.Spent(),
 	}
 	if runErr != nil {
 		r.Error = runErr.Error()

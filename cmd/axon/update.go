@@ -79,7 +79,7 @@ func startAutoUpdate() {
 	if os.Getenv("AXON_NO_AUTO_UPDATE") == "1" {
 		return
 	}
-	if version == "dev" && os.Getenv("AXON_AUTO_UPDATE_DEV") != "1" {
+	if isLocalBuild(version) && os.Getenv("AXON_AUTO_UPDATE_DEV") != "1" {
 		return
 	}
 	statePath := defaultUpdateStatePath()

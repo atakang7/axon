@@ -3,12 +3,12 @@ package axon
 import (
 	"context"
 	"errors"
-	"regexp"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
