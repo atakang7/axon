@@ -8,6 +8,7 @@ const vscode = require("vscode");
 const { EventLedger } = require("./event-ledger");
 const micCapture = require("./mic-capture");
 const { discoverClaudeToken } = require("./claude-token");
+const { Updater } = require("./updater");
 
 // Each chat view owns a runtime: its own cortex process, session file, event
 // journal and chat state. Two chats therefore run at the same time without
@@ -117,28 +118,27 @@ function idleChatFor(active, all) {
   return all.find((c) => c !== active && !c.busy) || all.find((c) => !c.busy);
 }
 
-// On every start, install the newer extension from the latest axon release
-// (asset cortex-agent.vsix). It applies on the next window reload; no prompt.
-async function autoUpdateExtension(context) {
+// The UI asks before it changes axon: it starts the runtime with axon's own
+// update off, checks for releases itself, and installs only what is picked.
+let updater;
+const UPDATE_CHECK_MS = 60 * 60 * 1000;
+function createUpdater(context, output) {
+  updater = new Updater({
+    executable: () => resolveExecutable(vscode.workspace.getConfiguration("cortex").get("executablePath", "axon"), (message) => output.appendLine(message)),
+    extensionVersion: String(context.extension.packageJSON.version || "0.0.0"),
+    memory: context.globalState,
+    storageDir: context.globalStorageUri.fsPath,
+    installExtension: (file) => vscode.commands.executeCommand("workbench.extensions.installExtension", vscode.Uri.file(file)),
+    onChange: () => { for (const controller of controllers.values()) { controller.meta.update = updater.state; controller.postMeta(); } },
+    onInstalled: () => { for (const controller of controllers.values()) controller.restartWhenIdle(); }
+  });
   if (process.env.AXON_NO_AUTO_UPDATE === "1" || context.extensionMode !== vscode.ExtensionMode.Production) return;
-  try {
-    const rel = await (await fetch("https://api.github.com/repos/atakang7/axon/releases/latest", { headers: { "User-Agent": "cortex-agent" }, signal: AbortSignal.timeout(10000) })).json();
-    const latest = String(rel.tag_name || "").replace(/^v/, "");
-    const asset = (rel.assets || []).find((a) => a.name === "cortex-agent.vsix");
-    const cur = String(context.extension.packageJSON.version || "0");
-    const newer = (a, b) => { const x = a.split(".").map(Number), y = b.split(".").map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
-    if (!asset || !newer(latest, cur)) return;
-    const buf = Buffer.from(await (await fetch(asset.browser_download_url, { signal: AbortSignal.timeout(60000) })).arrayBuffer());
-    fs.mkdirSync(context.globalStorageUri.fsPath, { recursive: true });
-    const file = path.join(context.globalStorageUri.fsPath, `cortex-agent-${latest}.vsix`);
-    fs.writeFileSync(file, buf);
-    await vscode.commands.executeCommand("workbench.extensions.installExtension", vscode.Uri.file(file));
-    vscode.window.setStatusBarMessage(`Axon extension updated to v${latest}; reload the window to use it`, 15000);
-  } catch { /* offline or rate-limited: try again next start */ }
+  updater.check();
+  const timer = setInterval(() => updater.check(), UPDATE_CHECK_MS);
+  context.subscriptions.push({ dispose: () => clearInterval(timer) });
 }
 
 function activate(context) {
-  autoUpdateExtension(context);
   const output = vscode.window.createOutputChannel("Cortex");
   context.subscriptions.push(output);
   // Chats created later, from New chat, need these too.
@@ -155,6 +155,8 @@ function activate(context) {
       vscode.window.registerWebviewViewProvider(id, provider, { webviewOptions: { retainContextWhenHidden: true } })
     );
   }
+
+  createUpdater(context, output);
 
   // A command acts on the chat that is showing, so it never surprises the
   // other one.
@@ -219,11 +221,13 @@ class CortexController {
       sessions: [],
       providers: {},
       edits: [],
-      usage: { prompt: 0, completion: 0 }
+      usage: { prompt: 0, completion: 0 },
+      update: updater?.state
     };
   }
 
   dispose() {
+    clearInterval(this.restartTimer);
     clearTimeout(this.eventTimer);
     this.stopDownloads();
     clearTimeout(this.hubPollTimer);
@@ -281,6 +285,27 @@ class CortexController {
     this.provider?.post(message);
   }
 
+  postMeta() {
+    this.post({ type: "meta", meta: this.meta, busy: this.busy });
+  }
+
+  // A new axon was installed. A chat that is answering finishes on the old one.
+  restartWhenIdle() {
+    clearInterval(this.restartTimer);
+    if (!this.started) return;
+    const restart = () => {
+      if (this.busy) return false;
+      clearInterval(this.restartTimer);
+      this.startRuntime(this.sessionPath).catch((error) => {
+        this.meta.status = "Unavailable";
+        this.meta.error = errorMessage(error);
+        this.hydrate();
+      });
+      return true;
+    };
+    if (!restart()) this.restartTimer = setInterval(restart, 1000);
+  }
+
   cwd() {
     return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || process.cwd();
   }
@@ -290,7 +315,7 @@ class CortexController {
     const realHome = process.env.SNAP_REAL_HOME || os.homedir();
     const dataDir = expandHome(config.get("axonDataDir", ""), realHome) || path.join(realHome, ".local", "share", "agent");
     const configuredSession = expandHome(config.get("sessionPath", ""), realHome);
-    const env = { ...process.env, HOME: realHome, AXON_DATA_DIR: dataDir };
+    const env = { ...process.env, HOME: realHome, AXON_DATA_DIR: dataDir, AXON_NO_AUTO_UPDATE: "1" };
     // Inject a recovered Claude credential so the runtime doesn't fall back to a
     // fresh interactive login ("Claude voice connection failed"). The token is
     // only ever one already present for this user on this machine.
@@ -316,7 +341,7 @@ class CortexController {
     const config = vscode.workspace.getConfiguration("cortex");
     const executable = resolveExecutable(config.get("executablePath", "axon"), (message) => this.output.appendLine(message));
     const args = [...configArgs(config), ...config.get("extraArgs", []), "-stdio"];
-    if (!this.meta.axonVersion && typeof childProcess.execFile === "function") try { childProcess.execFile(executable, ["--version"], { windowsHide: true, timeout: 5000 }, (err, out) => {
+    if (typeof childProcess.execFile === "function") try { childProcess.execFile(executable, ["--version"], { windowsHide: true, timeout: 5000 }, (err, out) => {
       const v = !err && /\bv\d+\.\d+\.\d+\S*/.exec(String(out));
       if (v && this.meta.axonVersion !== v[0]) { this.meta.axonVersion = v[0]; this.hydrate(); }
     }); } catch { /* version label is optional */ }
@@ -1553,6 +1578,10 @@ function bindWebview(controller, webview) {
         case "dictationStop": return await controller.stopDictation();
         case "dictationAbort": return await controller.abortDictation();
         case "dictationChunk": return controller.forwardAudioChunk(message.data || "");
+        case "checkReleases": return void updater?.check();
+        case "installRelease": return void updater?.install(String(message.tag || ""));
+        case "skipRelease": return void updater?.skip();
+        case "reloadWindow": return void vscode.commands.executeCommand("workbench.action.reloadWindow");
         case "restart": return await controller.startRuntime(controller.sessionPath);
       }
     } catch (error) {

@@ -381,3 +381,17 @@ test('a program is only shown in its folder, never started',async()=>{
   for(const name of ['a.pdf','setup.exe','run.bat']){fs.writeFileSync(path.join(dir,name),'x');await c.openFile(path.join(dir,name));}
   assert.deepEqual(did,['open a.pdf','revealFileInOS setup.exe','revealFileInOS run.bat']);c.dispose();
 });
+
+test('after an axon switch an idle chat restarts at once and a working one when its turn ends',async()=>{
+  const { CortexController }=load({workspace:{workspaceFolders:[],getConfiguration:()=>({get:(k,f)=>f})}});
+  const make=()=>{const c=new CortexController({workspaceState:{get:(k,d)=>d,update:async()=>{}}},{append(){},appendLine(){}});c.restarts=0;c.startRuntime=async()=>{c.restarts++;};return c;};
+  const idle=make(),working=make(),unopened=make();
+  idle.started=working.started=true;working.busy=true;
+  for(const c of [idle,working,unopened]) c.restartWhenIdle();
+  assert.deepEqual([idle.restarts,working.restarts,unopened.restarts],[1,0,0]);
+  working.busy=false;
+  await new Promise(r=>setTimeout(r,1100));
+  assert.equal(working.restarts,1);
+  assert.equal(idle.effectiveEnv('').AXON_NO_AUTO_UPDATE,'1','the UI asks; its runtime must not update by itself');
+  for(const c of [idle,working,unopened]) c.dispose();
+});

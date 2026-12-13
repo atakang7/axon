@@ -84,6 +84,9 @@ func TestPerformUpdateSwapsOnPassAndRollsBackOnSmokeFailure(t *testing.T) {
 	}
 
 	// 3. With --force and passing smoke test, binary swaps atomically.
+	if err := os.WriteFile(exe+".hold", []byte("v1.0.0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	msg, err = performUpdate(context.Background(), updateOptions{
 		APIURL:     srv.URL + "/latest",
 		CurrentVer: "v1.0.0",
@@ -101,5 +104,21 @@ func TestPerformUpdateSwapsOnPassAndRollsBackOnSmokeFailure(t *testing.T) {
 	got, _ = os.ReadFile(exe)
 	if string(got) != string(newBytes) {
 		t.Fatalf("exe not swapped: got %q, want %q", string(got), string(newBytes))
+	}
+	if heldAt(exe) != "" {
+		t.Fatal("an update must release the held version")
+	}
+}
+
+func TestHeldVersionIsRead(t *testing.T) {
+	exe := filepath.Join(t.TempDir(), "axon")
+	if got := heldAt(exe); got != "" {
+		t.Fatalf("no hold file: got %q", got)
+	}
+	if err := os.WriteFile(exe+".hold", []byte("v1.2.0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := heldAt(exe); got != normalizeVersion("v1.2.0") {
+		t.Fatalf("held version: got %q", got)
 	}
 }

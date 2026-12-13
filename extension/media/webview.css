@@ -205,6 +205,15 @@ button:disabled { cursor: default; opacity: .4; }
   font-size: var(--fs);
 }
 .banner p { margin: 0; flex: 1; }
+.update-bar {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 6px 12px;
+  border-bottom: 1px solid var(--line); background: var(--surface-2); font-size: var(--fs);
+}
+.update-bar p { margin: 0; flex: 1 1 180px; }
+.version-head { justify-content: space-between; align-items: center; }
+.version-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: var(--r-xs); }
+.version-row.active { background: var(--surface-2); }
+.version-row .row-main { display: flex; flex-direction: column; }
 
 /* ---------- Two-Column Split Workspace (Chat + Right Inspector) ---------- */
 .workspace-split {
