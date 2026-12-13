@@ -822,6 +822,7 @@ async function injectInto(tabId, siteKey, promptText, sessionKey, opts, boxes, e
   const beforePoll = await mentorAction(tabId, "poll", boxes.sites[siteKey], "", false, 45000, extCall);
   const prevCount = beforePoll?.count ?? (st.turnCount || 0);
   const prevLastText = beforePoll?.last || "";
+  const prevAsks = beforePoll?.asks ?? 0;
 
   trace("before-poll done " + siteKey);
   let injected = await mentorAction(tabId, "inject", boxes.sites[siteKey], promptText, Boolean(opts.focusTab), 45000, extCall);
@@ -888,6 +889,7 @@ async function injectInto(tabId, siteKey, promptText, sessionKey, opts, boxes, e
     repairedSelectors: backfired,
     prevCount,
     prevLastText,
+    prevAsks,
     promptAnchor,
     siteCfg: boxes.sites[siteKey],
   };
@@ -1069,7 +1071,7 @@ async function sendPromptViaExtension(siteKey, promptText, sessionKey, opts = {}
   const pollIntervalMs = opts.pollIntervalMs ?? 500;
   const initialDelayMs = opts.initialDelayMs ?? 500;
   const firstActivityMs = opts.firstActivityMs || 30000;
-  const { tabId, prevCount, prevLastText, promptAnchor, tier, tierUpgraded, repairedSelectors, siteCfg } = prep;
+  const { tabId, prevCount, prevLastText, prevAsks, promptAnchor, tier, tierUpgraded, repairedSelectors, siteCfg } = prep;
 
   const postInjectMs = Date.now();
   const firstActivityDeadline = Math.min(postInjectMs + firstActivityMs, hardDeadline);
@@ -1113,7 +1115,10 @@ async function sendPromptViaExtension(siteKey, promptText, sessionKey, opts = {}
     // reply for a moment; never take that text as the answer.
     if (firstSeen === null) firstSeen = snap.streaming ? "" : (snap.last || "");
     // Once our prompt is rendered on the page, a reply under it is ours, not the old chat.
-    const stale = !sawStreaming && !snap.promptSeen && snap.last && snap.last === firstSeen;
+    // Long prompts are folded on the page, so their text proves nothing; one more
+    // user message than before the send does.
+    const ours = snap.promptSeen || snap.asks > prevAsks;
+    const stale = !sawStreaming && !ours && snap.last && snap.last === firstSeen;
 
     const hasNewTurn = snap && !stale && (
       snap.count > prevCount ||
@@ -1152,7 +1157,7 @@ async function sendPromptViaExtension(siteKey, promptText, sessionKey, opts = {}
         const statusLike = one.length < 160 && !one.includes("\n") && !/[.!?:)\]`"']$/.test(one);
         const tickScale = pollIntervalMs < 750 ? 2 : 1;
         // The site's own "reply finished" bar settles it: no guessing from silence.
-        if ((snap.finished && snap.promptSeen) || stableTicks >= (ellipsis ? 20 * tickScale : statusLike ? 18 * tickScale : tickScale)) {
+        if ((snap.finished && ours) || stableTicks >= (ellipsis ? 20 * tickScale : statusLike ? 18 * tickScale : tickScale)) {
           if (snap.url && !snap.url.endsWith("/new")) {
             sessionLastUrls[sessionKey] = sessionLastUrls[sessionKey] || {};
             sessionLastUrls[sessionKey][siteKey] = snap.url;
