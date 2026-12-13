@@ -53,3 +53,30 @@ func TestWorkspaceBriefListsSmallSubdirFilesInline(t *testing.T) {
 		t.Fatalf("expected inline subdir file list, got:\n%s", brief)
 	}
 }
+
+func TestWorkspaceBriefListsNestedFilesForSmallRepo(t *testing.T) {
+	dir := t.TempDir()
+	os.MkdirAll(filepath.Join(dir, "internal", "api"), 0o755)
+	os.MkdirAll(filepath.Join(dir, ".git"), 0o755)
+	os.WriteFile(filepath.Join(dir, "internal", "api", "handlers.go"), []byte("package api\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, ".git", "HEAD"), []byte("ref: refs/heads/main\n"), 0o644)
+	brief := workspaceBrief(dir)
+	if !strings.Contains(brief, "nested files:") || !strings.Contains(brief, "internal/api/handlers.go") {
+		t.Fatalf("expected nested files list in workspace brief, got:\n%s", brief)
+	}
+	if strings.Contains(brief, ".git/HEAD") {
+		t.Fatalf("should skip .git in nested files, got:\n%s", brief)
+	}
+}
+
+func TestCompactRepoFilesOmitsLargeRepo(t *testing.T) {
+	dir := t.TempDir()
+	sub := filepath.Join(dir, "pkg", "sub")
+	os.MkdirAll(sub, 0o755)
+	for i := 0; i < 45; i++ {
+		os.WriteFile(filepath.Join(sub, "f"+strings.Repeat("a", i)+".go"), []byte(""), 0o644)
+	}
+	if got := compactRepoFiles(dir, 40); got != nil {
+		t.Fatalf("expected nil when repo exceeds limit, got %d files", len(got))
+	}
+}

@@ -83,6 +83,9 @@ func workspaceBrief(dir string) string {
 	if len(files) > 0 {
 		b.WriteString("  files: " + strings.Join(files, ", ") + "\n")
 	}
+	if nested := compactRepoFiles(dir, 40); len(nested) > 0 {
+		b.WriteString("  nested files: " + strings.Join(nested, ", ") + "\n")
+	}
 
 	if cmds := projectCommands(dir); len(cmds) > 0 {
 		b.WriteString("\nHow it builds and tests (detected from its files; prefer what the instructions below say):\n")
@@ -108,6 +111,53 @@ func workspaceBrief(dir string) string {
 		break
 	}
 	return strings.TrimRight(b.String(), "\n")
+}
+
+// compactRepoFiles lists nested file paths (depth 2-3, skipping hidden and
+// vendor/build dirs) when a repository has at most limit nested files, so the
+// model can batch read_file on turn 1 without spending a turn on glob/ls.
+func compactRepoFiles(root string, limit int) []string {
+	var out []string
+	var walk func(rel string, depth int) bool
+	walk = func(rel string, depth int) bool {
+		if depth > 3 {
+			return true
+		}
+		full := root
+		if rel != "" {
+			full = filepath.Join(root, filepath.FromSlash(rel))
+		}
+		entries, err := os.ReadDir(full)
+		if err != nil {
+			return true
+		}
+		for _, e := range entries {
+			name := e.Name()
+			if strings.HasPrefix(name, ".") || (e.IsDir() && skipDirs[name]) {
+				continue
+			}
+			child := name
+			if rel != "" {
+				child = rel + "/" + name
+			}
+			if e.IsDir() {
+				if !walk(child, depth+1) {
+					return false
+				}
+			} else if depth >= 2 {
+				out = append(out, child)
+				if len(out) > limit {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	if !walk("", 1) {
+		return nil
+	}
+	sort.Strings(out)
+	return out
 }
 
 // summarizeFiles keeps the files that are not source (READMEs, manifests,
