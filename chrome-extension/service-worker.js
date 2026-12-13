@@ -421,10 +421,13 @@ async function typeKeys(tabId, text) {
 async function trustedSubmit(tab, params) {
   const sendSel = params.cfg?.sendButton || params.cfg?.send || "button[aria-label*=Send i],button.send-button,button[data-testid=send-button]";
   const compSel = params.cfg?.composer || "[contenteditable=true]";
+  const t0 = Date.now();
   const ev = await cdp(tab.id, "Runtime.evaluate", { returnByValue: true, expression: `(()=>{const c=document.querySelector(${JSON.stringify(compSel)});if(!c)return null;c.focus();document.execCommand("selectAll");return 1})()` });
   if (!ev?.result?.value) return { ok: false, why: "no-composer" };
+  const tFocus = Date.now();
   // Real keystrokes like Claude in Chrome: Gemini rejects a prompt pasted with no key events.
   if (params.text) await typeKeys(tab.id, String(params.text));
+  const tTyped = Date.now();
   await new Promise((r) => setTimeout(r, 120));
   const lenExpr = `(()=>{const c=document.querySelector(${JSON.stringify(compSel)});return c?(c.innerText||c.value||"").trim().length:-1})()`;
   const btnExpr = `(()=>{const b=[...document.querySelectorAll(${JSON.stringify(sendSel)})].find(x=>x.offsetParent&&!x.disabled);if(!b)return null;const r=b.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`;
@@ -440,7 +443,7 @@ async function trustedSubmit(tab, params) {
     }
     await new Promise((r) => setTimeout(r, 100));
     const lv = await cdp(tab.id, "Runtime.evaluate", { returnByValue: true, expression: lenExpr });
-    if (lv?.result?.value === 0) return { ok: true, method: `${method}x${clicks}` };
+    if (lv?.result?.value === 0) return { ok: true, method: `${method}x${clicks}`, ms: { focus: tFocus - t0, type: tTyped - tFocus, send: Date.now() - tTyped } };
   }
   const lf = await cdp(tab.id, "Runtime.evaluate", { returnByValue: true, expression: lenExpr }).catch(() => null);
   return { ok: false, why: "not-cleared", len: lf?.result?.value, clicks };
@@ -2100,9 +2103,11 @@ async function handleCommand(cmd, params = {}) {
     const tab = await assertOwnedTab(Number(params.tabId));
     const opName = params.op || "";
     const runMentorOp = async () => {
+      const opStart = Date.now();
       if (opName === "inject" || opName === "poll" || opName === "status") {
         await wakeBackgroundPage(tab.id);
       }
+      const wakeMs = Date.now() - opStart;
       let winState = "";
       try { winState = (await chrome.windows.get(tab.windowId)).state; } catch { /* ignore */ }
       // Real keystrokes for sites that ignore synthetic input (Gemini) or send a stale saved draft (ChatGPT).
@@ -2116,7 +2121,7 @@ async function handleCommand(cmd, params = {}) {
               await new Promise((r) => setTimeout(r, 800));
             }
             const t = await trustedSubmit(tab, params);
-            if (t.ok) return { result: { ok: true, method: t.method + (attempt ? "+reload" : ""), inputMethod: "cdp" } };
+            if (t.ok) return { result: { ok: true, method: t.method + (attempt ? "+reload" : ""), inputMethod: "cdp", ms: { wake: wakeMs, ...t.ms } } };
             lastWhy = `${t.why} len=${t.len} clicks=${t.clicks}`;
           } catch (e) { lastWhy = String(e?.message || e); }
         }
@@ -2626,7 +2631,16 @@ async function handleCommand(cmd, params = {}) {
           const stopBtn = queryVisible(cfg.stopButton);
           const stopVisible = Boolean(stopBtn && !stopBtn.disabled && stopBtn.getAttribute("aria-disabled") !== "true");
           const streamingEl = document.querySelector("[data-is-streaming='true'], .result-streaming");
+          // The bar under a finished reply (Read aloud, Feedback). It counts only
+          // below the last user message: older turns keep theirs.
+          const bars = cfg.doneMarker ? document.querySelectorAll(cfg.doneMarker) : [];
+          const asks = cfg.userMarker ? document.querySelectorAll(cfg.userMarker) : [];
+          const asked = asks[asks.length - 1];
+          const bar = bars[bars.length - 1];
+          const finished = Boolean(bar && asked && !stopVisible && (asked.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING));
           return {
+            finished,
+            asks: asks.length,
             count: turns.length,
             streaming: stopVisible || Boolean(streamingEl) || sawThinkingStub,
             last: turns.length ? turns[turns.length - 1] : "",
