@@ -97,6 +97,7 @@ const done = (o) => { console.log(JSON.stringify(o)); try { proc.kill(); } catch
     const file = path.join(outDir, `${name}.png`);
     fs.mkdirSync(outDir, { recursive: true });
     fs.writeFileSync(file, Buffer.from(shot.result.data, "base64"));
+    process.stderr.write("shot " + file + "\n"); // announced at once, before the other viewports finish
     send("Target.closeTarget", { targetId });
     const res = { viewport: `${name} ${w}x${h}${mobile ? " mobile" : ""}`, file, loaded, problems: [...new Set(problems)] };
     if (evalExpr) res.eval = evalOut;

@@ -608,3 +608,26 @@ test('direction checkpoints, comparison steering, and Ideal Maximizer controls p
   await page.getByRole('button', { name: 'Inspector: open Mentor Chrome login' }).click();
   expect((await sent(page, 'openMentorLogin')).length).toBe(1);
 });
+
+test('pictures appear under a running call and are fetched only once', async ({ page }) => {
+  await mount(page);
+  const shot = async (color, w, h) => page.evaluate(([color, w, h]) => {
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const g = c.getContext('2d'); g.fillStyle = color; g.fillRect(0, 0, w, h); return c.toDataURL();
+  }, [color, w, h]);
+  const message = content => ({ id: 'a', role: 'assistant', content, status: 'running', events: [{ id: 's', kind: 'tool', name: 'screenshot', args: { target: 'index.html' }, status: 'running', result: '',
+    images: [{ path: 'C:\\t\\desktop.png', name: 'desktop.png', key: 'd1' }, { path: 'C:\\t\\phone.png', name: 'phone.png', key: 'p1' }] }] });
+  await emit(page, { type: 'message', message: message('') });
+  expect((await sent(page, 'loadImage')).map(m => m.key)).toEqual(['d1', 'p1']);
+  const before = (await page.locator('.shots').boundingBox()).height;
+  await emit(page, { type: 'image', key: 'd1', preview: await shot('teal', 1280, 800) });
+  await emit(page, { type: 'image', key: 'p1', preview: await shot('tomato', 390, 844) });
+  await emit(page, { type: 'messageUpdate', message: message('Looks right.') });
+  await expect(page.locator('.shots img')).toHaveCount(2);
+  expect(await page.locator('.shots img').evaluateAll(all => all.every(i => i.naturalWidth > 0))).toBe(true);
+  expect((await sent(page, 'loadImage')).length).toBe(2);
+  expect(before).toBeGreaterThan(200);
+  await page.screenshot({ path: 'test-results/pictures.png' });
+  await page.getByRole('button', { name: 'Open image phone.png' }).click();
+  expect((await sent(page, 'openAttachment'))[0].path).toContain('phone.png');
+});

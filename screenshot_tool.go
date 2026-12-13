@@ -1,6 +1,7 @@
 package axon
 
 import (
+	"bytes"
 	"context"
 	_ "embed"
 	"encoding/json"
@@ -69,7 +70,17 @@ func ScreenshotTool(ws Workspace) Tool {
 		}
 		out := a.Out
 		if out == "" {
-			out = filepath.Join(os.TempDir(), "axon-shots", time.Now().Format("150405"))
+			// A folder of its own per call: parallel calls in one second must not
+			// overwrite each other's desktop.png.
+			root := filepath.Join(os.TempDir(), "axon-shots")
+			if err := os.MkdirAll(root, 0o755); err != nil {
+				return "", err
+			}
+			dir, err := os.MkdirTemp(root, time.Now().Format("150405")+"-")
+			if err != nil {
+				return "", err
+			}
+			out = dir
 		} else if !filepath.IsAbs(out) {
 			out = filepath.Join(ws.Dir(), out)
 		}
@@ -103,18 +114,17 @@ func ScreenshotTool(ws Workspace) Tool {
 		if a.Eval != "" {
 			cmd.Env = append(os.Environ(), "AXON_SHOT_EVAL="+a.Eval)
 		}
+		errOut := &shotProgress{report: func(file string) { reportProgress(ctx, screenshotSavedPrefix+file+"]") }}
+		cmd.Stderr = errOut
 		res, err := cmd.Output()
 		got := strings.TrimSpace(string(res))
 		switch {
 		case cctx.Err() == context.DeadlineExceeded && got == "":
 			return "", fmt.Errorf("screenshot: %s did not finish loading in 30s (a script stuck in a loop, or a server that never answers)", url)
 		case got == "":
-			detail := ""
-			if ee, ok := err.(*exec.ExitError); ok {
-				detail = strings.TrimSpace(string(ee.Stderr))
-				if len(detail) > 600 {
-					detail = detail[len(detail)-600:]
-				}
+			detail := strings.TrimSpace(errOut.text.String())
+			if len(detail) > 600 {
+				detail = detail[len(detail)-600:]
 			}
 			return "", fmt.Errorf("screenshot: no result (%v) %s", err, detail)
 		case strings.HasPrefix(got, `{"error"`):
@@ -130,6 +140,31 @@ func ScreenshotTool(ws Workspace) Tool {
 		}
 		return got, nil
 	}}
+}
+
+// shotProgress reads the script's stderr: each "shot FILE" line is a finished
+// PNG, reported the moment it is on disk; everything else is error text.
+type shotProgress struct {
+	report func(file string)
+	line   []byte
+	text   strings.Builder
+}
+
+func (p *shotProgress) Write(b []byte) (int, error) {
+	p.line = append(p.line, b...)
+	for {
+		i := bytes.IndexByte(p.line, '\n')
+		if i < 0 {
+			return len(b), nil
+		}
+		line := strings.TrimSpace(string(p.line[:i]))
+		p.line = p.line[i+1:]
+		if file, ok := strings.CutPrefix(line, "shot "); ok {
+			p.report(file)
+		} else {
+			p.text.WriteString(line + "\n")
+		}
+	}
 }
 
 var viewportSpec = regexp.MustCompile(`^[A-Za-z0-9_-]+:(\d+)x(\d+)(:mobile)?$`)

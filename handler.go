@@ -166,6 +166,22 @@ func withToolCall(ctx context.Context, id string) context.Context {
 	return context.WithValue(ctx, toolCallKey{}, id)
 }
 
+// progressKey carries a reporter for the running call in its context, so a tool
+// built without an agent (screenshot) can still report as it works.
+type progressKey struct{}
+
+// toolContext is the context a tool call runs in: its id and its reporter.
+func (a *Agent) toolContext(ctx context.Context, tc ToolCall) context.Context {
+	ctx = withToolCall(ctx, tc.ID)
+	return context.WithValue(ctx, progressKey{}, func(step string) { a.progress(ctx, tc.Function.Name, step) })
+}
+
+func reportProgress(ctx context.Context, step string) {
+	if report, ok := ctx.Value(progressKey{}).(func(string)); ok {
+		report(step)
+	}
+}
+
 // progress reports one step of the running tool call. Tool calls run
 // concurrently and the event sink is not required to be goroutine-safe, so
 // progress events are serialized here. While a group runs, the loop emits

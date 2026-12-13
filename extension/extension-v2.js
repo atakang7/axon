@@ -562,7 +562,11 @@ class CortexController {
       // under that call's row while the chat goes on.
       const tool = normalizeTool(event.tool || {});
       const item = this.findMessage(this.activeAssistantId)?.events?.find((e) => e.kind === "tool" && e.id === tool.id);
-      if (item && event.text) {
+      const shots = savedImages(event.text);
+      if (shots.length) {
+        // A picture just taken: show it now, while the call still runs.
+        if (item && addToolImages(item, shots, this.meta.cwd).length) this.post({ type: "messageUpdate", message: this.findMessage(this.activeAssistantId) });
+      } else if (item && event.text) {
         item.steps = [...(item.steps || []), event.text].slice(-MAX_TOOL_STEPS);
         this.meta.status = `${toolLabel(tool.name)}: ${event.text}`;
         this.post({ type: "messageUpdate", message: this.findMessage(this.activeAssistantId) });
@@ -643,10 +647,11 @@ class CortexController {
         events.push({ id: uid("text"), kind: "text", reply: this.reply, text: assistant.content });
         assistant.content = "";
       }
-      item = { id: tool.id || `tool-${Date.now()}`, kind: "tool", reply: this.reply, name: tool.name || "tool", args: tool.args, status: "running", result: "" };
+      item = { id: tool.id || `tool-${Date.now()}`, kind: "tool", reply: this.reply, name: tool.name || "tool", args: tool.args, status: "running", result: "", startedAt: Date.now() };
       events.push(item);
     }
     if (tool.args) item.args = tool.args;
+    addToolImages(item, argImages(item), this.meta.cwd);
     if (item.name === "direction_checkpoint") {
       const dir = extractDirectionCheckpoint(item.args);
       if (dir) this.meta.direction = dir;
@@ -654,7 +659,12 @@ class CortexController {
     if (kind === "tool_result") {
       item.status = "done";
       item.result = tool.result || "";
-      attachToolScreenshot(item);
+      addToolImages(item, resultImages(item), this.meta.cwd);
+      // The session log cannot tell which of these the call made, so the
+      // journal keeps them for when the chat is reloaded.
+      for (const image of addToolImages(item, mentionedImages(item), this.meta.cwd, (item.startedAt || Date.now()) - 1000)) {
+        this.recordEvent({ kind: "tool_progress", tool: { ID: item.id, Name: item.name }, text: `[screenshot saved to ${image.path}]` });
+      }
     } else if (kind === "tool_error") {
       item.status = "error";
       item.result = error || tool.result || "Tool failed";
@@ -1403,6 +1413,7 @@ function bindWebview(controller, webview) {
         case "ask": return await controller.run(message.prompt, { images: message.images, files: message.files });
         case "pickAttachments": return await controller.pickAttachments();
         case "stageAttachment": return controller.stageAttachment(message);
+        case "loadImage": return void webview.postMessage({ type: "image", key: message.key, preview: readToolImage(message.path) });
         case "openAttachment": return await controller.openAttachment(message.path);
         case "cancel": return await controller.cancel();
         case "newChat": return await openNewChat();
@@ -1491,7 +1502,11 @@ function attachToolSteps(messages, rows) {
   if (!steps.size) return;
   for (const message of messages) {
     for (const event of message.events || []) {
-      if (event.kind === "tool" && steps.has(event.id)) event.steps = steps.get(event.id).slice(-MAX_TOOL_STEPS);
+      if (event.kind !== "tool" || !steps.has(event.id)) continue;
+      const rows = steps.get(event.id);
+      const texts = rows.filter((text) => !savedImages(text).length);
+      if (texts.length) event.steps = texts.slice(-MAX_TOOL_STEPS);
+      addToolImages(event, rows.flatMap(savedImages));
     }
   }
 }
@@ -1566,7 +1581,7 @@ function readSessionHistory(sessionPath) {
         // The log records whether the call failed; a command's own exit code
         // shows on its row, and words like "error" in output are just output.
         event.status = item.tool_failed ? "error" : "done";
-        attachToolScreenshot(event);
+        addToolImages(event, [...argImages(event), ...resultImages(event)], session.cwd);
       }
     }
   }
@@ -1870,23 +1885,77 @@ function splitAttachedFiles(content) {
   return { text: match[1] || "", files };
 }
 
-function attachToolScreenshot(event) {
-  if (!event) return;
-  let shotPath = "";
-  const match = String(event.result || "").match(/\[screenshot saved to ([^\]]+)\]/);
-  if (match) shotPath = match[1].trim();
-  else if (event.name === "take_screenshot" && event.args) {
+// Images a tool call takes or looks at, shown in the chat under its row. An
+// event carries only { path, name, key }; the view asks for the pixels once per
+// key (readToolImage), so streaming text never resends a picture.
+const MAX_TOOL_IMAGES = 12;
+const SAVED_IMAGE = /\[screenshot saved to ([^\]]+)\]/g;
+const IMAGE_PATH = /(?:[A-Za-z]:[\\/]|\.{0,2}\/)?[^\s"'`<>|*?:()\[\]]+\.(?:png|jpe?g|webp|gif)\b/gi;
+// Tools whose output only lists or quotes file names.
+const NOT_VISUAL = new Set(["read", "read_file", "search", "grep", "glob", "write", "edit", "write_file", "todo_write", "explore"]);
+
+function savedImages(text) {
+  return [...String(text || "").matchAll(SAVED_IMAGE)].map((match) => match[1].trim());
+}
+
+// addToolImages puts the images that exist on the event and returns the new
+// ones. newerThan keeps only files written since then.
+function addToolImages(event, paths, cwd, newerThan = 0) {
+  const added = [];
+  for (const raw of paths) {
+    if (!raw || !isImageExtension(raw)) continue;
+    // Git Bash prints C:\x as /c/x.
+    const native = process.platform === "win32" ? raw.replace(/^\/([a-z])\//i, "$1:/") : raw;
+    const file = path.resolve(cwd || ".", native);
+    if ((event.images || []).length >= MAX_TOOL_IMAGES) break;
     try {
-      const parsed = typeof event.args === "string" ? JSON.parse(event.args) : event.args;
-      if (parsed?.filePath) shotPath = String(parsed.filePath);
-    } catch { /* ignore */ }
+      const stat = fs.statSync(file);
+      if (!stat.isFile() || stat.mtimeMs < newerThan) continue;
+      const key = `${file}@${stat.mtimeMs}`;
+      if ((event.images || []).some((image) => image.key === key)) continue;
+      const image = { path: file, name: path.basename(file), key };
+      event.images = [...(event.images || []), image];
+      added.push(image);
+    } catch { /* not on disk */ }
   }
-  if (!shotPath) return;
-  const info = inspectAttachmentPath(shotPath, true);
-  if (info && info.preview) {
-    event.screenshotPath = info.path;
-    event.screenshotPreview = info.preview;
+  return added;
+}
+
+// The images a call was given (view_image, artifacts for a judge), known the
+// moment it starts. A screenshot's own destination is not there yet.
+function argImages(event) {
+  if (NOT_VISUAL.has(event.name) || event.name === "take_screenshot") return [];
+  const found = [];
+  const walk = (value) => {
+    if (typeof value === "string") { if (value.length < 1000 && isImageExtension(value)) found.push(value); }
+    else if (value && typeof value === "object") Object.values(value).forEach(walk);
+  };
+  const { command, ...rest } = parseArgs(event.args);
+  walk(rest);
+  return found;
+}
+
+// The images a finished call reports having saved.
+function resultImages(event) {
+  const found = [];
+  if (event.name === "screenshot") {
+    try { for (const shot of JSON.parse(String(event.result).replace(/^\[#[^\]]*\]\s*/, "").split("\n")[0]).results || []) found.push(shot.file); } catch { /* an error text */ }
   }
+  if (event.name === "take_screenshot") found.push(parseArgs(event.args).filePath);
+  if (!NOT_VISUAL.has(event.name)) found.push(...savedImages(event.result));
+  return found;
+}
+
+// Any image file a call names, such as one a script in bash wrote. Only worth
+// showing when the call made it, so callers pass its start time.
+function mentionedImages(event) {
+  if (NOT_VISUAL.has(event.name)) return [];
+  const text = String(event.result || "").slice(0, 20000) + "\n" + String(parseArgs(event.args).command || "").slice(0, 20000);
+  return text.match(IMAGE_PATH) || [];
+}
+
+function readToolImage(file) {
+  return isImageExtension(file) ? inspectAttachmentPath(file, true)?.preview || "" : "";
 }
 
 function extractDirectionCheckpoint(rawArgs) {
