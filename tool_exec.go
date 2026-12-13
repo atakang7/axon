@@ -358,7 +358,7 @@ func BashOutputTool(shells *BackgroundShells, lim Limits) Tool {
 			}
 			wait := 20
 			if p.Wait != nil {
-				wait = max(0, min(*p.Wait, 300))
+				wait = max(0, min(*p.Wait, 30))
 			}
 			var until *regexp.Regexp
 			if p.Until != "" {
@@ -426,10 +426,10 @@ func bashOutputNext(sh *bgShell, status, out string, wait int, matched bool, unt
 	if out == "" {
 		n += "It printed nothing in that time; if it should have, it may be waiting on input, a lock or the network. "
 	}
-	if wait < 300 {
-		n += "Do other independent work (write remaining files/scripts) while " + sh.ID + " runs instead of polling; call bash_output(" + sh.ID + ", wait_seconds=60) only when you need its output, "
+	if wait < 30 {
+		n += "Do other independent work (write remaining files/scripts) while " + sh.ID + " runs instead of polling; call bash_output(" + sh.ID + ", wait_seconds=30) only when you need its output, "
 	} else {
-		n += "Call bash_output(" + sh.ID + ") again only when you need its output, "
+		n += "Do other independent work while " + sh.ID + " runs, or call bash_output(" + sh.ID + ") only when you need its output, "
 	}
 	return n + "or kill_shell(" + sh.ID + ") to stop it.\n"
 }
