@@ -158,6 +158,15 @@ test('a new chat starts the view clean',async()=>{
   const history=posted.find(m=>m.type==='sessionHistory');assert.ok(history,'the view was not told to drop the old thread');assert.equal(history.messages.length,0);
   c.dispose();
 });
+test('a new chat reuses the empty chat instead of adding another',async()=>{
+  const c=controller();const sent=[];c.post=()=>{};c.command=async(type,p)=>{sent.push(p.path);return {};};
+  c.sessionPath='/s/empty.json';await c.newChat();
+  assert.equal(sent.length,0,'an empty chat was left for another one');assert.equal(c.sessionPath,'/s/empty.json');
+  c.sessionPath='/s/old.json';c.messages=[{id:'m1',role:'user',content:'old'}];
+  c.meta.sessions=[{path:'/s/old.json',cwd:c.cwd(),turn:3},{path:'/s/other.json',cwd:'/elsewhere',turn:0},{path:'/s/empty.json',cwd:c.cwd(),turn:0}];
+  await c.newChat();
+  assert.deepEqual(sent,['/s/empty.json']);c.dispose();
+});
 test('explorer steps land on their explore row and survive a history reload',()=>{
   const c=turnController();
   c.messages[0].events.push({id:'scout-1',kind:'tool',name:'explore',status:'running'});

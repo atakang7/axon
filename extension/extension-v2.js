@@ -947,14 +947,22 @@ class CortexController {
 
   async newChat() {
     this.requireIdle();
+    // A chat nobody has written in is already a new chat.
+    if (this.sessionPath && !this.messages.length && !this.bridgeState?.session?.turn) return this.clearChatView();
     const env = this.effectiveEnv("");
     const dataDir = env.AXON_DATA_DIR;
     const name = path.basename(this.cwd()).replace(/[^a-zA-Z0-9._-]+/g, "-") || "cortex";
-    const newPath = path.join(dataDir, "sessions", `${name}-${crypto.randomBytes(6).toString("hex")}.json`);
+    const newPath = this.emptySessionPath() || path.join(dataDir, "sessions", `${name}-${crypto.randomBytes(6).toString("hex")}.json`);
     await this.command("switch_session", { path: newPath });
     this.sessionPath = newPath;
     this.context.workspaceState.update(sessionKey(this.chatId), newPath);
     this.clearChatView();
+  }
+
+  // A saved chat of this folder with no turns, not open in another chat view.
+  emptySessionPath() {
+    const open = new Set([...controllers.values()].filter((c) => c !== this).map((c) => c.sessionPath));
+    return (this.meta.sessions || []).find((s) => s.path && s.turn === 0 && s.cwd && path.resolve(s.cwd) === path.resolve(this.cwd()) && !open.has(s.path))?.path || "";
   }
 
   async resetSession() {
