@@ -1055,7 +1055,8 @@
 
   function historyPanel() {
     const q = ui.historyQuery.toLowerCase();
-    const sessions = (state.meta.sessions || []).filter((s) => !q || ((s.title || "") + " " + (s.cwd || "")).toLowerCase().includes(q));
+    // Chats nobody wrote in are not past conversations.
+    const sessions = (state.meta.sessions || []).filter((s) => (s.current || s.turn !== 0) && (!q || ((s.title || "") + " " + (s.cwd || "")).toLowerCase().includes(q)));
     const search = h("input", { type: "search", class: "search", placeholder: "Search conversations", "aria-label": "Search saved conversations", value: ui.historyQuery,
       oninput: (e) => { ui.historyQuery = e.target.value; renderPanel(); } });
     const list = [];
