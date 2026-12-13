@@ -144,6 +144,10 @@ type Options struct {
 	// OnExplorerChanged is OnPrunerChanged for the /explorer list; an empty
 	// model turns the explorer off. May be nil.
 	OnExplorerChanged func(provider, model string)
+
+	// Update starts /update. It must return at once and report through
+	// Bridge.Notice. May be nil.
+	Update func()
 }
 
 // Model is the Bubble Tea model. It is passed by value, so every field must
@@ -178,6 +182,9 @@ type Model struct {
 	// selections. nil when the caller does not care.
 	onPrunerChanged   func(provider, model string)
 	onExplorerChanged func(provider, model string)
+
+	// update starts installing the latest release.
+	update func()
 
 	// busy is true from submitting a turn until Step returns. It gates input
 	// and drives the spinner.
@@ -236,6 +243,7 @@ func New(opts Options) Model {
 		onModelChanged:    opts.OnModelChanged,
 		onPrunerChanged:   opts.OnPrunerChanged,
 		onExplorerChanged: opts.OnExplorerChanged,
+		update:            opts.Update,
 	}
 
 	// Seed usage from the session's persisted totals so the status line
@@ -705,6 +713,14 @@ func (m Model) applyCommand(res commandResult) (tea.Model, tea.Cmd) {
 		m.pickingPruner = true
 		m.picker.Title = "Select checkpoint model"
 		return m, nil
+	}
+
+	if res.Update {
+		if m.update == nil {
+			return m, tea.Println(renderNotice("updates are not available here", m.width))
+		}
+		m.update()
+		return m, tea.Println(renderNotice("installing the latest axon…", m.width))
 	}
 
 	if res.SelectExplorer {

@@ -239,7 +239,14 @@ func runInteractive(cfg config.Config, settings axon.Settings, model axon.Model,
 	defer func() { writeRecord(cfg, settings, agent.SessionPath(), start, runErr) }()
 	defer agent.Close()
 
+	if os.Getenv("AXON_NO_AUTO_UPDATE") != "1" && version != "dev" {
+		ticker := time.NewTicker(releaseCheckEvery)
+		defer ticker.Stop()
+		go watchReleases(ctx, ticker.C, bridge.Notice)
+	}
+
 	return runUI(ctx, bridge, ui.Options{
+		Update:       func() { go func() { bridge.Notice(installUpdate()) }() },
 		Agent:        agent,
 		Context:      ctx,
 		ModelName:    cfg.ModelName,

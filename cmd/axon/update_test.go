@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestPerformUpdateSwapsOnPassAndRollsBackOnSmokeFailure(t *testing.T) {
@@ -122,3 +123,48 @@ func TestHeldVersionIsRead(t *testing.T) {
 		t.Fatalf("held version: got %q", got)
 	}
 }
+
+// While axon runs, a new release is announced once and nothing is installed.
+func TestWatchReleasesOnlyAsks(t *testing.T) {
+	tag := version0
+	mux := http.NewServeMux()
+	mux.HandleFunc("/releases/latest", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/releases/tag/"+tag, http.StatusFound)
+	})
+	mux.HandleFunc("/releases/tag/", func(http.ResponseWriter, *http.Request) {})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	t.Setenv("AXON_RELEASE_API", srv.URL+"/releases/latest")
+	old := version
+	version = version0
+	defer func() { version = old }()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	tick, said, done := make(chan time.Time), make(chan string, 4), make(chan struct{})
+	go func() { watchReleases(ctx, tick, func(s string) { said <- s }); close(done) }()
+	tick <- time.Time{}
+	tick <- time.Time{} // the first check is over once the second tick is taken
+	cancel()
+	<-done
+	if len(said) != 0 {
+		t.Fatalf("announced the running version: %q", <-said)
+	}
+
+	tag = "v1.1.0"
+	ctx, cancel = context.WithCancel(context.Background())
+	done = make(chan struct{})
+	go func() { watchReleases(ctx, tick, func(s string) { said <- s }); close(done) }()
+	for range 3 {
+		tick <- time.Time{}
+	}
+	cancel()
+	<-done
+	if len(said) != 1 {
+		t.Fatalf("said %d times, want once", len(said))
+	}
+	if s := <-said; !strings.Contains(s, "v1.1.0") || !strings.Contains(s, "/update") {
+		t.Errorf("said %q", s)
+	}
+}
+
+const version0 = "v1.0.0"

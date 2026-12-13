@@ -5,6 +5,7 @@ const os = require("os");
 const path = require("path");
 
 const RELEASES = "https://api.github.com/repos/atakang7/axon/releases?per_page=100";
+const LATEST = "https://github.com/atakang7/axon/releases/latest";
 const ARCH = { x64: "amd64", ia32: "386", ppc64: "ppc64le" };
 
 function assetName(platform = process.platform, arch = process.arch) {
@@ -71,6 +72,17 @@ class Updater {
     } catch (error) {
       this.set({ loading: false, current, error: `Could not read the releases: ${error.message}` });
     }
+  }
+
+  // poll runs every minute. It reads where the release page redirects to, because
+  // GitHub allows only 60 API calls an hour; the list is read when that changes.
+  async poll() {
+    if (this.state.loading || this.state.installing) return;
+    try {
+      const response = await this.fetch(LATEST, { method: "HEAD", headers: { "User-Agent": "cortex-agent" }, signal: AbortSignal.timeout(20000) });
+      const tag = /\/releases\/tag\/([^/?#]+)/.exec(response.url)?.[1];
+      if (response.ok && tag && olderThan(this.state.latest, tag)) await this.check();
+    } catch { /* offline: the next minute tries again */ }
   }
 
   async skip() {

@@ -41,6 +41,9 @@ type commandResult struct {
 	// SelectExplorer tells the UI to open the explorer model selection list.
 	SelectExplorer bool
 
+	// Update tells the UI to install the latest release in the background.
+	Update bool
+
 	// SelectSession tells the UI to open the session switcher list.
 	SelectSession bool
 }
@@ -163,6 +166,14 @@ var commands = map[string]command{
 		Help: "switch to a different saved session",
 		Run: func(*axon.Agent, string) commandResult {
 			return commandResult{SelectSession: true}
+		},
+	},
+
+	"/update": {
+		Name: "/update",
+		Help: "install the latest axon release, used from the next start",
+		Run: func(*axon.Agent, string) commandResult {
+			return commandResult{Update: true}
 		},
 	},
 
