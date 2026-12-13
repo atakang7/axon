@@ -62,7 +62,8 @@
       {"version": "v18", "commit": "ad7f507", "route": "pearl-research/fp4", "effort": "low", "verdict": "PASS", "wall_s": 109, "calls": 11, "tool_calls": 17, "cost_usd": 0.0027}
     ],
     "py-report-format": [
-      {"version": "v17", "route": "pearl-research/fp8", "effort": "low", "verdict": "PASS", "wall_s": 18, "calls": 8, "tool_calls": 15, "completion_tokens": 3273, "cost_usd": 0.0034}
+      {"version": "v17", "route": "pearl-research/fp8", "effort": "low", "verdict": "PASS", "wall_s": 18, "calls": 8, "tool_calls": 15, "completion_tokens": 3273, "cost_usd": 0.0034},
+      {"version": "v24", "route": "pearl-research/fp4", "effort": "low", "verdict": "PASS", "wall_s": 19, "calls": 7, "tool_calls": 14, "completion_tokens": 1876, "final_reply_chars": 412, "tool_turn_prose_chars": 0, "cost_usd": 0.0016, "note": "Talking Contract: 0 prose on 6 tool turns, 412ch / 6-line final reply"}
     ],
     "py-ratelimit": [
       {"version": "v17", "route": "pearl-research/fp8", "effort": "low", "verdict": "PASS 8/8", "wall_s": 34, "calls": 7, "tool_calls": 15, "completion_tokens": 8112, "cost_usd": 0.0057}
