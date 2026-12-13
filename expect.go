@@ -128,7 +128,7 @@ func (w *runWatch) misses() []string {
 
 func isThinkingTool(name string) bool {
 	n := strings.ToLower(name)
-	for _, k := range []string{"mentor", "judge", "task", "explore", "ask_", "subagent", "agent"} {
+	for _, k := range []string{"mentor", "judge", "delegate", "task", "explore", "ask_", "subagent", "agent"} {
 		if strings.Contains(n, k) {
 			return true
 		}

@@ -1,0 +1,165 @@
+package axon
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestDelegateFileSavesBrothersCode(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "cron.py")
+	if err := os.WriteFile(path, []byte("old = 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := &Session{Cwd: dir, Messages: []Msg{{Role: "user", Content: "build a cron parser"}}}
+	a := &Agent{session: s}
+	a.watch.reset()
+	var asked string
+	reply := "```\nnew = 2\n```\nTrap: leap years"
+	brother := Tool{Name: "mentor__brother", Fn: func(_ context.Context, in json.RawMessage) (string, error) {
+		asked = string(in)
+		return reply, nil
+	}}
+	tools := a.withDelegate([]Tool{WriteFileTool(s), brother})
+	if len(tools) != 3 || tools[2].Name != toolDelegate {
+		t.Fatal("delegate_file is not offered")
+	}
+	out, err := tools[2].Fn(context.Background(), json.RawMessage(`{"path":"cron.py","notes":"test_x failed"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(path); string(got) != "new = 2\n" {
+		t.Fatalf("file = %q", got)
+	}
+	for _, want := range []string{"build a cron parser", "old = 1", "test_x failed"} {
+		if !strings.Contains(asked, want) {
+			t.Errorf("brother was not told %q", want)
+		}
+	}
+	if !strings.Contains(out, "leap years") {
+		t.Errorf("notes lost: %q", out)
+	}
+	reply = "```\nnew = 3\n```\n```\nassert new == 3\n```"
+	if _, err := tools[2].Fn(context.Background(), json.RawMessage(`{"path":"cron.py","test_path":"test_cron.py"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(dir, "test_cron.py")); string(got) != "assert new == 3\n" {
+		t.Fatalf("test file = %q", got)
+	}
+	reply = "I cannot do that."
+	if _, err := tools[2].Fn(context.Background(), json.RawMessage(`{"path":"cron.py"}`)); err == nil {
+		t.Error("a reply without code must be an error")
+	}
+	if got, _ := os.ReadFile(path); string(got) != "new = 3\n" {
+		t.Error("a reply without code must not touch the file")
+	}
+	if n := len(a.withDelegate([]Tool{WriteFileTool(s)})); n != 1 {
+		t.Error("no brother, no delegate_file")
+	}
+}
+
+func TestCodeBlocks(t *testing.T) {
+	blocks, rest := codeBlocks("hi\n````md\na\n```\nb\n```\nc\n````\nbye\n```\nx\n```")
+	if len(blocks) != 2 || blocks[0] != "a\n```\nb\n```\nc\n" || blocks[1] != "x\n" || rest != "hi\nbye" {
+		t.Fatalf("blocks %q rest %q", blocks, rest)
+	}
+	if blocks, _ := codeBlocks("```\ncut off"); len(blocks) != 0 {
+		t.Fatalf("an unfinished block is not a file: %q", blocks)
+	}
+}
+
+func TestDelegateDueAfterTwoFailedFixes(t *testing.T) {
+	s := &Session{Messages: []Msg{{Role: "user", Content: "fix it"}}}
+	a := &Agent{session: s, tools: []Tool{{Name: toolDelegate}}}
+	a.watch.reset()
+	add := func(name, out string) {
+		s.Messages = append(s.Messages, Msg{Role: "tool", ToolName: name, Content: out})
+	}
+	const bad = "exit_code: 1"
+	add(toolExec, bad) // the test written first
+	add(toolEdit, "edited")
+	if a.delegateDue(bad) {
+		t.Fatal("one failed fix is not a pattern")
+	}
+	add(toolExec, bad)
+	if a.delegateDue(bad) {
+		t.Fatal("re-running without an edit is not a second fix")
+	}
+	add(toolEdit, "edited")
+	if a.delegateDue("exit_code: 0") || !a.delegateDue(bad) {
+		t.Fatal("the second failed fix must hand over")
+	}
+	add(toolDelegate, "brother wrote it")
+	add(toolEdit, "edited")
+	if a.delegateDue(bad) {
+		t.Fatal("no nagging once brother has written it")
+	}
+}
+
+func TestSettledBlockStopsCheckingBrothersFile(t *testing.T) {
+	b := newRunBuilder(t)
+	a := &Agent{session: b.s, tools: []Tool{{Name: toolDelegate}}}
+	more := json.RawMessage(`{"command":"python oracle.py"}`)
+	run := func(cmd, out string) { b.call(toolExec, map[string]any{"command": cmd}, out, false) }
+	b.user("write a cron parser")
+	b.call(toolDelegate, map[string]any{"path": "cron.py"}, "brother wrote cron.py", false)
+	run("pytest", "exit_code: 1")
+	run("pytest", "exit_code: 0")
+	if a.settledBlock(toolExec, more) != "" {
+		t.Fatal("one more check is allowed")
+	}
+	if a.settledBlock("council", json.RawMessage(`{"prompt":"is it right?"}`)) == "" {
+		t.Fatal("council has nothing to add to a passing file of brother's")
+	}
+	run("ruff check .", "exit_code: 0")
+	if a.settledBlock(toolExec, more) == "" {
+		t.Fatal("the next one is not")
+	}
+	if a.settledBlock(toolExec, json.RawMessage(`{"command":"git status"}`)) != "" {
+		t.Fatal("looking is always allowed")
+	}
+	b.call(toolExec, map[string]any{"command": "python oracle.py"}, a.settledBlock(toolExec, more), true)
+	if v := b.s.verification(); v.state != "verified" {
+		t.Fatalf("a refused command counted as a failed check: %+v", v)
+	}
+	b.call(toolEdit, map[string]any{"path": "cron.py"}, "edited", false)
+	if a.settledBlock(toolExec, more) != "" {
+		t.Fatal("a change must be checkable")
+	}
+}
+
+func TestDelegateDueIgnoresTestEdits(t *testing.T) {
+	b := newRunBuilder(t)
+	a := &Agent{session: b.s, tools: []Tool{{Name: toolDelegate}}}
+	a.watch.reset()
+	b.user("add a limiter")
+	for i := 0; i < 3; i++ {
+		b.call(toolEdit, map[string]any{"path": "tests/test_bucket.py"}, "edited", false)
+		b.call(toolExec, map[string]any{"command": "pytest"}, "exit_code: 1", false)
+	}
+	b.call(toolEdit, map[string]any{"path": "tests/test_bucket.py"}, "edited", false)
+	if a.delegateDue("exit_code: 1") {
+		t.Fatal("wrong expectations in a test are not hard logic")
+	}
+}
+
+func TestRouteDueOnlyBetweenReadingAndWriting(t *testing.T) {
+	b := newRunBuilder(t)
+	a := &Agent{session: b.s, tools: []Tool{{Name: toolDelegate}}}
+	b.user("say hi")
+	if a.routeDue() {
+		t.Fatal("plain talk needs no route")
+	}
+	b.call(toolRead, map[string]any{"path": "cron.py"}, "1 x", false)
+	if !a.routeDue() {
+		t.Fatal("files are read: time to choose")
+	}
+	b.call(toolEdit, map[string]any{"path": "cron.py"}, "edited", false)
+	if a.routeDue() {
+		t.Fatal("already writing")
+	}
+}

@@ -70,6 +70,7 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 	var assistantText string
 	a.nudge = ""
 	a.turnNote = ""
+	routed := false
 	a.ideal = ""
 	a.runawayCount = 0
 	verifyNotes, echoNotes, textCallNotes, reviewNotes, danglingNotes := 0, 0, 0, 0, 0
@@ -89,6 +90,14 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 				note = a.turnNote + "\n\n" + note
 			}
 			a.turnNote = note
+		}
+
+		// The route is chosen once the files are read, so that is when it is
+		// said: in the system prompt alone the model started drafting RFC code
+		// itself in half the runs, and beside the request it outranked it.
+		if !routed && a.routeDue() {
+			routed = true
+			a.turnNote = joinNotes(a.turnNote, routeNote)
 		}
 
 		turnCtx, cancel := context.WithCancel(ctx)
@@ -151,7 +160,10 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 		}
 
 		if len(msg.ToolCalls) == 0 {
-			if ans := a.brotherAnswer(ctx, true); ans != "" {
+			// Work that passed its checks does not wait for a late answer; only
+			// a visual change does, because there brother's taste is the check.
+			wait := a.session.verification().state != "verified" || a.session.reviewState().changed
+			if ans := a.brotherAnswer(ctx, wait); ans != "" {
 				a.turnNote = "You were about to finish, but brother's answer just arrived; it is below." + ans + "\nCheck the work against it: fix what it requires, then finish."
 				a.turnCancel.Store(nil)
 				cancel()

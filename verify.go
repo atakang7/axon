@@ -17,6 +17,7 @@ var trivialCommands = map[string]bool{
 	"echo": true, "printf": true, "pwd": true, "wc": true, "which": true, "type": true, "tree": true,
 	"stat": true, "file": true, "du": true, "cd": true, "sed": true, "awk": true, "sort": true,
 	"diff": true, "true": true, "sleep": true, "date": true, "env": true, "export": true,
+	"rm": true, "rmdir": true, "mkdir": true, "mv": true, "cp": true, "touch": true, "kill": true,
 }
 
 // isCheckCommand reports whether command does more than look: it builds,
@@ -80,7 +81,8 @@ func (s *Session) verification() verification {
 			}
 			continue
 		}
-		if u.name != toolExec {
+		// A refused command never ran, so it says nothing about the change.
+		if u.name != toolExec || strings.HasPrefix(m.Content, "refused:") {
 			continue
 		}
 		cmd := argString(u.args, "command")

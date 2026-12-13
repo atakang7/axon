@@ -11,7 +11,10 @@ import (
 // 2026-12-03: it wrote a whole game before asking brother, then tuned it
 // from its own look at screenshots). These two refusals make the rules
 // structural when a brother tool exists:
-//   - brother first: no file is written in a run until brother has answered;
+//   - brother first: no page, style or other visual file is written in a run
+//     until brother has been asked (taste is the user's). Plain code is not
+//     gated: on clear tasks brother doubled the time and changed no outcome
+//     (eval 2026-12-13: semver 32s -> 58s, tasks-api 97s -> 173s, both PASS);
 //   - no self-review: after a screenshot, no file is written until council or
 //     brother has been called with what was seen.
 
@@ -48,6 +51,18 @@ func changesFiles(name string, input json.RawMessage) bool {
 	var args map[string]any
 	_ = json.Unmarshal(input, &args)
 	return bashWrites.MatchString(argString(args, "command"))
+}
+
+var visualInCommand = regexp.MustCompile(`(?i)\.(html?|css|scss|less|svg|tsx|jsx|vue|svelte|astro)\b`)
+
+// changesVisual reports whether a file change touches what the user will see.
+func changesVisual(name string, input json.RawMessage) bool {
+	var args map[string]any
+	_ = json.Unmarshal(input, &args)
+	if name == "bash" {
+		return visualInCommand.MatchString(argString(args, "command"))
+	}
+	return isVisualPath(argString(args, "path"))
 }
 
 // teamBlock refuses a file change that skips brother or reviews by itself,
@@ -105,7 +120,7 @@ func (a *Agent) teamBlock(name string, input json.RawMessage) string {
 			}
 		}
 	}
-	if !asked {
+	if !asked && changesVisual(name, input) {
 		return "brother first: no file may be written before brother locks the quality bar and architecture. Call brother with the user's words verbatim to lock the quality bar, tech stack, module architecture, key traps, and done-check. Then execute fast and cleanly."
 	}
 	if lastShot >= 0 && !forwarded {

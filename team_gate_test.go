@@ -22,14 +22,17 @@ func gcall(id, name, args string) Msg {
 func gresult(id, out string) Msg { return Msg{Role: "tool", ToolCallID: id, Content: out} }
 
 func TestTeamGate(t *testing.T) {
-	write := json.RawMessage(`{"path":"a.js","mode":"save","content":"x"}`)
+	write := json.RawMessage(`{"path":"a.html","mode":"save","content":"x"}`)
 	user := Msg{Role: "user", Content: "make a game"}
 
 	if gateAgent(user).teamBlock("write_file", write) == "" {
 		t.Fatal("write before brother must be refused")
 	}
-	if gateAgent(user).teamBlock("bash", json.RawMessage(`{"command":"python - <<EOF\nopen('a.js','w').write('x')\nEOF"}`)) == "" {
+	if gateAgent(user).teamBlock("bash", json.RawMessage(`{"command":"python - <<EOF\nopen('a.html','w').write('x')\nEOF"}`)) == "" {
 		t.Fatal("bash write before brother must be refused")
+	}
+	if gateAgent(user).teamBlock("write_file", json.RawMessage(`{"path":"a.go","content":"x"}`)) != "" {
+		t.Fatal("plain code must not wait for brother")
 	}
 	if gateAgent(user).teamBlock("bash", json.RawMessage(`{"command":"ls -a"}`)) != "" {
 		t.Fatal("read-only bash must pass")

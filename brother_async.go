@@ -14,7 +14,7 @@ import (
 // added to the first tool result after it arrives. A run cannot finish before
 // the answer is in and checked against.
 
-const brotherPendingMsg = "brother is setting the bar (1-4 min). Its answer will arrive as a [brother answered] note, after a later tool result or right before you finish. Meanwhile do what any answer needs: read the code, write a failing test for the request, make the obvious fix. Do not finish before the answer arrives."
+const brotherPendingMsg = "brother is setting the bar (about a minute). Its answer will arrive as a [brother answered] note, after a later tool result or right before you finish. Meanwhile do what any answer needs: read the code, write a failing test for the request, make the obvious fix."
 
 type pendingBrother struct {
 	mu        sync.Mutex

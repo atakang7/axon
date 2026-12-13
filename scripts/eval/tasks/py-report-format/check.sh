@@ -16,7 +16,7 @@ got = sys.argv[1].replace("\r\n", "\n")
 want = json.dumps(build_report(load_rows("sales.csv")), sort_keys=True, indent=2)
 assert got.strip() == want, (got, want)
 PY
-out=$("$PY" -m unittest discover -s tests 2>&1) || { echo "FAIL: unittest"; echo "$out" | tail -10; exit 1; }
+out=$(timeout 60 "$PY" -m unittest discover -s tests 2>&1) || { echo "FAIL: unittest"; echo "$out" | tail -10; exit 1; }
 n=$(echo "$out" | sed -n 's/^Ran \([0-9]*\) test.*/\1/p')
 [ "${n:-0}" -gt 3 ] || { echo "FAIL: no new tests ($n)"; exit 1; }
 grep -rqi json tests || { echo "FAIL: tests do not cover json"; exit 1; }

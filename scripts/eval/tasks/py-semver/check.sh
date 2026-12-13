@@ -8,13 +8,13 @@ work=$(mktemp -d)
 cp -r "$repo/." "$work/"
 cp -r "$here/_hidden/." "$work/"
 cd "$work"
-out=$("$PY" -m unittest -v tests.test_zz_hidden 2>&1)
+out=$(timeout 60 "$PY" -m unittest -v tests.test_zz_hidden 2>&1)
 pass=$(echo "$out" | grep -c '^test_hidden.* \.\.\. ok$')
 total=$(grep -c 'def test_hidden' "$here/_hidden/tests/test_zz_hidden.py")
 rm -f tests/test_zz_hidden.py
-own=PASS; "$PY" -m unittest discover -s tests >/dev/null 2>&1 || own=FAIL
+own=PASS; timeout 60 "$PY" -m unittest discover -s tests >/dev/null 2>&1 || own=FAIL
 readme=no; readme=yes
-tests=no; [ -n "$(git -C "$repo" diff --stat HEAD -- tests)" ] || [ -n "$(git -C "$repo" ls-files -o --exclude-standard -- tests)" ] && tests=yes
+tests=no; [ -n "$(git -C "$repo" diff --stat "$(git -C "$repo" rev-list --max-parents=0 HEAD)" -- tests)" ] || [ -n "$(git -C "$repo" ls-files -o --exclude-standard -- tests)" ] && tests=yes
 failed=$(echo "$out" | grep -E '^test_hidden.* \.\.\. (FAIL|ERROR)' | sed 's/ (.*//; s/test_hidden_//' | tr '\n' ',')
 verdict=FAIL; [ "$pass" = "$total" ] && [ "$own" = PASS ] && [ "$readme" = yes ] && [ "$tests" = yes ] && verdict=PASS
 echo "$verdict hidden=$pass/$total own_tests=$own readme=$readme new_tests=$tests failed=${failed%,}"

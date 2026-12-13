@@ -536,22 +536,15 @@ const BROTHER_TITLE = `Axon · Brother ${SESSION_TAG}`;
 // Ownership (RAII): every tab belongs to this axon session and dies with it.
 //   brother: sticky, 1 session = 1 chat = 1 tab
 //   council: one-shot, used once then closed, a fresh spare warms behind it
-// Warm = tab open, tier checked, contract prompt sent and ACKed; an ask on a
-// warm tab goes straight to inject.
+// Warm = tab open, composer mounted, tier checked; an ask on a warm tab goes
+// straight to inject. No warm-up message: its ACK cost a model round trip
+// (4-17 s), and an early ask raced it into the same chat and got "ACK" back.
 const warmPromises = {}; // "brother:chatgpt" -> Promise<tabId|null>
 const warmState = {};    // same key -> { tabId, tier, used }
 const closedTabs = new Set();
 const metrics = [];      // { role, site, warm, sentMs } per ask: call start -> prompt injected
 
 const roleOf = (opts) => (opts.brother ? "brother" : "council");
-const wordCap = (role) => Number(role === "brother" ? process.env.CORTEX_BROTHER_MAX_WORDS : process.env.CORTEX_COUNCIL_MAX_WORDS) || (role === "brother" ? 100 : 60);
-function contractPrompt(role, resume) {
-  if (role === "brother" && resume) return "Still with me? Same rules as before. Reply with exactly: ACK";
-  const who = role === "brother"
-    ? "You are my brother in this chat: you know my taste and how high I set the bar."
-    : "You are one judge on my council in this chat.";
-  return who + " Rules for every message I send here: answer right away, no long deliberation. Give only the single highest-value take: the verdict in the first line, then at most 2 short lines with the reason and the fix. No intro, caveats, recaps, alternatives or lists of minor points; if one thing matters, say one thing. Keep the prose under " + wordCap(role) + " words. Reply now with exactly: ACK";
-}
 
 // A council tab is done after its answer: close it and warm the next spare.
 async function closeJudgeTab(tabId, siteKey, sessionKey, opts = {}) {
@@ -585,23 +578,21 @@ function warmJudge(siteKey, role) {
       sessionLastUrls[sessionKey] = sessionLastUrls[sessionKey] || {};
       sessionLastUrls[sessionKey][siteKey] = url;
     }
-    const r = await sendPromptViaExtension(siteKey, contractPrompt(role, Boolean(url)), sessionKey, {
+    const r = await prepareAndInjectJudge(siteKey, "", sessionKey, {
       warming: true,
       brother,
       groupKey: brother ? BROTHER_KEY : COUNCIL_KEY,
       groupTitle: brother ? BROTHER_TITLE : COUNCIL_TITLE,
       groupColor: brother ? "blue" : "purple",
       continueThread: brother && Boolean(url),
-      timeoutMs: 60000,
-      brotherStallMs: 60000,
     });
     if (!r?.ok || r.tabId == null) {
-      // never leave a chat without its ACK behind: close it before the retry opens a new one
+      // never leave a half-open tab behind: close it before the retry opens a new one
       if (r?.tabId != null) {
         brotherTabIds.delete(r.tabId); councilTabIds.delete(r.tabId);
         await callExtension("close_page", { groupKey: brother ? BROTHER_KEY : COUNCIL_KEY, pageId: r.tabId }, 5000).catch(() => {});
       }
-      throw new Error(r?.error || "no ack");
+      throw new Error(r?.error || "tab not ready");
     }
     if (brother) {
       brotherTabIds.add(r.tabId);
@@ -609,7 +600,7 @@ function warmJudge(siteKey, role) {
       if (now && now !== url) { try { const saved = (() => { try { return JSON.parse(fs.readFileSync(BROTHER_PATH, "utf8")); } catch { return {}; } })(); saved[sessionKey] = now; fs.writeFileSync(BROTHER_PATH, JSON.stringify(saved, null, 2) + "\n"); } catch { /* best effort */ } }
     } else councilTabIds.add(r.tabId);
     warmState[k] = { tabId: r.tabId, tier: r.tier || "", used: false };
-    trace(`prewarm ${k} tab=${r.tabId} ack=${JSON.stringify(String(r.reply || "").slice(0, 20))} ${Date.now() - t0}ms`);
+    trace(`prewarm ${k} tab=${r.tabId} ${Date.now() - t0}ms`);
     kickWatch();
     return r.tabId;
   })().catch((e) => {
@@ -622,6 +613,7 @@ function warmJudge(siteKey, role) {
 }
 
 let warmStarted = false;
+let warmBoot = null; // the start-up warm-up; an ask that beats it waits, never races it
 async function prewarmAll() {
   const st = await ensureHubRunning().catch(() => null);
   if (!st || !st.extensionConnected) return;
@@ -734,6 +726,7 @@ async function prepareAndInjectJudge(siteKey, promptText, sessionKey, opts = {})
   const wk = `${roleOf(opts)}:${siteKey}`;
   let warm = null;
   if (!opts.callExtension && !opts.warming) {
+    if (opts.brother) await warmBoot;
     if (!warmPromises[wk] && warmStarted) warmJudge(siteKey, roleOf(opts));
     await warmPromises[wk];
     const ws = warmState[wk];
@@ -813,6 +806,7 @@ async function prepareAndInjectJudge(siteKey, promptText, sessionKey, opts = {})
     ? { badge: st.badge || siteCfg.name, frontier: true, switched: false }
     : await verifyAndLockFrontierTier(tabId, boxes.sites[siteKey], st.badge || "", extCall);
   trace("tier locked " + siteKey);
+  if (opts.warming) return { ok: true, tabId, tier: tier.badge };
   return injectInto(tabId, siteKey, promptText, sessionKey, opts, boxes, extCall, st, tier, backfired);
 }
 
@@ -1153,9 +1147,8 @@ async function sendPromptViaExtension(siteKey, promptText, sessionKey, opts = {}
         // answer. A short single line with no closing punctuation waits longer.
         const one = snap.last.trim();
         const ellipsis = /(\.\.\.|…)$/.test(one);
-        const statusLike = !(opts.warming && /^ACK\b/i.test(one)) && one.length < 160 && !one.includes("\n") && !/[.!?:)\]`"']$/.test(one);
+        const statusLike = one.length < 160 && !one.includes("\n") && !/[.!?:)\]`"']$/.test(one);
         const tickScale = pollIntervalMs < 750 ? 2 : 1;
-        if (opts.warming && !/\bACK\b/i.test(one)) stableTicks = 0;
         if (stableTicks >= (ellipsis ? 20 * tickScale : statusLike ? 18 * tickScale : tickScale)) {
           if (snap.url && !snap.url.endsWith("/new")) {
             sessionLastUrls[sessionKey] = sessionLastUrls[sessionKey] || {};
@@ -2025,7 +2018,7 @@ function startStdioServer(mode) {
     callExtension("release_tabs", { groupKey: `axon-surf:${SESSION_TAG}`, all: true }, 3000).catch(() => {}).finally(() => process.exit(0));
   });
   // Each agent warms its own brother and council tabs at start.
-  if (mode === "mentor" && PREWARM) setTimeout(() => { prewarmAll().catch(() => {}); }, 0);
+  if (mode === "mentor" && PREWARM) warmBoot = prewarmAll().catch(() => {});
   // Mentor session over: close this agent's tabs, brother's too (its thread
   // URL is saved, and the next agent opens its own warm tab).
   if (mode === "mentor") {
