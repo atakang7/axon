@@ -28,14 +28,19 @@ jobs:
           mkdir -p dist
           DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           LDFLAGS="-s -w -X main.version=${VERSION} -X main.commit=${COMMIT:0:7} -X main.date=${DATE}"
-          for target in windows/amd64 darwin/arm64 darwin/amd64 linux/amd64; do
+          for target in \
+            linux/amd64 linux/arm64 linux/arm linux/386 linux/riscv64 linux/ppc64le linux/s390x \
+            windows/amd64 windows/arm64 windows/386 \
+            darwin/amd64 darwin/arm64 \
+            freebsd/amd64 freebsd/arm64; do
             GOOS=${target%/*}
             GOARCH=${target#*/}
             EXT=""
             [ "$GOOS" = "windows" ] && EXT=".exe"
-            GOOS=$GOOS GOARCH=$GOARCH CGO_ENABLED=0 go build -ldflags "$LDFLAGS" -o "dist/axon_${GOOS}_${GOARCH}${EXT}" ./cmd/axon
+            GOOS=$GOOS GOARCH=$GOARCH GOARM=6 CGO_ENABLED=0 go build -ldflags "$LDFLAGS" -o "dist/axon_${GOOS}_${GOARCH}${EXT}" ./cmd/axon
           done
           (cd dist && sha256sum axon_* > checksums.txt)
+          cp axon.example.yaml dist/
 
       - uses: actions/setup-node@v4
         with:

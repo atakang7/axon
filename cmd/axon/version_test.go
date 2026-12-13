@@ -2,17 +2,25 @@ package main
 
 import "testing"
 
-func TestIsLocalBuild(t *testing.T) {
-	for v, want := range map[string]bool{
-		"dev":                                    true,
-		"v2.17.16":                               false,
-		"v2.17.16+dirty":                         true,
-		"v2.17.17-0.20261213043352-812767a4c1de": true,
-		"v2.17.17-0.20261213043352-812767a4c1de+dirty": true,
-		"v0.0.0-20261213043352-812767a4c1de":           true,
+func TestOlderThan(t *testing.T) {
+	for _, c := range []struct {
+		cur, rel string
+		want     bool
+	}{
+		{"v2.17.18", "v2.17.19", true},
+		{"v2.17.9", "v2.17.10", true},
+		{"v2.17.19", "v2.17.19", false},
+		{"v2.17.20", "v2.17.19", false},
+		{"v3.0.0", "v2.17.19", false},
+		{"v2.17.19+dirty", "v2.17.19", false},
+		// Built from main: up to the next release, never back to the last one.
+		{"v2.17.19-0.20261213183611-bff4a7cfae55", "v2.17.18", false},
+		{"v2.17.19-0.20261213183611-bff4a7cfae55", "v2.17.19", true},
+		{"v2.17.19-0.20261213183611-bff4a7cfae55+dirty", "v2.17.19", true},
+		{"dev", "v2.17.19", true},
 	} {
-		if isLocalBuild(v) != want {
-			t.Errorf("isLocalBuild(%q) = %v", v, !want)
+		if got := olderThan(c.cur, c.rel); got != c.want {
+			t.Errorf("olderThan(%q, %q) = %v", c.cur, c.rel, got)
 		}
 	}
 }
