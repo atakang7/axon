@@ -1395,44 +1395,24 @@ async function handleCommand(cmd, params = {}) {
 
   if (cmd === "take_screenshot") {
     const tab = await resolveTargetTab(params, groupKey);
-    try {
-      // A background tab draws no frames, so a plain capture hangs forever; captureBeyondViewport
-      // renders the page on demand and works for tabs that are not in front.
-      const shot = await Promise.race([
-        cdp(tab.id, "Page.captureScreenshot", { format: "png", captureBeyondViewport: true }),
-        new Promise((_, rej) => setTimeout(() => rej(new Error("capture timed out")), 8000)),
-      ]);
-      if (shot?.data) return { dataUrl: "data:image/png;base64," + shot.data, url: tab.url, title: tab.title || "" };
-    } catch { /* fall back */ }
-    const [prevActive] = await chrome.tabs.query({ windowId: tab.windowId, active: true });
-    const switched = false && prevActive && prevActive.id !== tab.id;
-    if (switched) {
-      await chrome.tabs.update(tab.id, { active: true });
-      await new Promise((r) => setTimeout(r, 220));
-    }
-    const captureWithTimeout = (ms) => Promise.race([
-      chrome.tabs.captureVisibleTab(tab.windowId, { format: "png" }),
-      new Promise((_, rej) => setTimeout(() => rej(new Error("Screenshot capture timed out (Chrome window may be minimized or unfocused). Use take_snapshot instead.")), ms)),
-    ]);
-    let dataUrl = "";
+    // A background tab draws no frames, so a capture waits forever; the tiny screencast keeps it
+    // drawing. Never use captureBeyondViewport here: it hangs on long pages and leaves the tab stuck.
     let lastErr = null;
     try {
-      for (let attempt = 0; attempt < 2; attempt++) {
-        try {
-          dataUrl = await captureWithTimeout(3500);
-          if (dataUrl) break;
-        } catch (err) {
-          lastErr = err;
-          await new Promise((r) => setTimeout(r, 350));
-        }
-      }
-      if (!dataUrl && lastErr) throw lastErr;
-    } finally {
-      if (switched && prevActive && params.restoreFocus !== false) {
-        try { await chrome.tabs.update(prevActive.id, { active: true }); } catch { /* ignore */ }
-      }
+      keepRendering(tab.id).catch(() => {}); // not awaited: on a busy page it answers late
+      const shot = await Promise.race([
+        cdp(tab.id, "Page.captureScreenshot", { format: "png" }),
+        new Promise((_, rej) => setTimeout(() => rej(new Error("capture timed out after 8s")), 8000)),
+      ]);
+      if (shot?.data) return { dataUrl: "data:image/png;base64," + shot.data, url: tab.url, title: tab.title || "" };
+    } catch (err) { lastErr = err; }
+    // captureVisibleTab takes the tab in front: for any other tab it would send the user's own page.
+    const now = await chrome.tabs.get(tab.id);
+    if (now.active) {
+      const dataUrl = await within(chrome.tabs.captureVisibleTab(tab.windowId, { format: "png" }), 3500);
+      if (dataUrl) return { dataUrl, url: tab.url, title: tab.title || "" };
     }
-    return { dataUrl, url: tab.url, title: tab.title || "" };
+    throw new Error(`Screenshot failed: ${lastErr?.message || "no image"}. Use take_snapshot instead.`);
   }
 
   if (cmd === "drag") {
