@@ -46,7 +46,7 @@ const BROTHER_PATH = path.join(CONFIG_DIR, "brother-threads.json");
 // Brother's chat belongs to one axon session (agent), not to the folder:
 // two agents in one workspace are unrelated unless an orchestrator links them.
 const brotherThreadKey = () => process.env.CORTEX_AGENT_ID
-  ? `agent:${String(process.env.CORTEX_AGENT_ID).replace(/[^w-]/g, "")}#brother`
+  ? `agent:${String(process.env.CORTEX_AGENT_ID).replace(/[^\w-]/g, "")}#brother`
   : (process.env.CORTEX_SESSION_KEY || process.cwd()) + "#brother";
 const EXT_DIR = path.join(CONFIG_DIR, "chrome-extension");
 
@@ -2117,6 +2117,7 @@ if (require.main === module) {
 }
 
 module.exports = {
+  brotherThreadKey,
   DEFAULT_BOXES,
   TOOLS: MENTOR_TOOLS,
   MENTOR_TOOLS,
