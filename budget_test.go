@@ -24,3 +24,18 @@ func TestBudgetNoteAt(t *testing.T) {
 		}
 	}
 }
+
+func TestClockNoteAt(t *testing.T) {
+	if got := clockNoteAt(42*time.Second, 6, 0); got != "[clock: 42s elapsed | step 6]" {
+		t.Fatalf("got %q", got)
+	}
+	if got := clockNoteAt(100*time.Second, 12, 0); !strings.Contains(got, "pace check") {
+		t.Fatalf("expected pace check at 100s, got %q", got)
+	}
+	if got := clockNoteAt(190*time.Second, 20, 0); !strings.Contains(got, "time high") {
+		t.Fatalf("expected time high at 190s, got %q", got)
+	}
+	if got := clockNoteAt(260*time.Second, 25, 300*time.Second); !strings.Contains(got, "wrap up now") {
+		t.Fatalf("expected wrap up now at 260/300s, got %q", got)
+	}
+}

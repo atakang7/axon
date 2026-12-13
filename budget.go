@@ -46,3 +46,37 @@ func timeNoteAt(used, b time.Duration) string {
 		return fmt.Sprintf("\n[time: %dm of %dm used]", u, t)
 	}
 }
+
+// clockNote gives the agent live wall-clock and step awareness from step 2
+// onward (injected into the latest message only, so prompt prefix cache stays
+// warm). Combined with body/tool awareness, this lets the agent pace itself
+// and converge instead of polishing blindly until timeout.
+func (a *Agent) clockNote() string {
+	if a.turnStep < 2 || a.turnStart.IsZero() {
+		return ""
+	}
+	return clockNoteAt(time.Since(a.turnStart), a.turnStep, timeBudget())
+}
+
+func clockNoteAt(elapsed time.Duration, step int, b time.Duration) string {
+	sec := int(elapsed.Seconds())
+	if b > 0 {
+		bsec := int(b.Seconds())
+		switch {
+		case elapsed >= b*85/100:
+			return fmt.Sprintf("[clock: %ds / %ds | step %d — wrap up now: run one final check and report]", sec, bsec, step)
+		case elapsed >= b*70/100:
+			return fmt.Sprintf("[clock: %ds / %ds | step %d — converge now: skip optional polish, finish verification]", sec, bsec, step)
+		default:
+			return fmt.Sprintf("[clock: %ds / %ds | step %d]", sec, bsec, step)
+		}
+	}
+	switch {
+	case elapsed >= 180*time.Second:
+		return fmt.Sprintf("[clock: %ds elapsed | step %d — time high: stop refactoring, run one final check on what works and report]", sec, step)
+	case elapsed >= 90*time.Second:
+		return fmt.Sprintf("[clock: %ds elapsed | step %d — pace check: avoid extra exploration/refactors; converge to verification]", sec, step)
+	default:
+		return fmt.Sprintf("[clock: %ds elapsed | step %d]", sec, step)
+	}
+}

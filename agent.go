@@ -102,8 +102,10 @@ type Agent struct {
 	// One-shot note appended as a user message to the next request, for when
 	// the last message is the assistant's own answer; see goalTurnNote.
 	turnNote     string
-	ideal        string // pinned ideal from brother's last ideal check, this run
-	runawayCount int    // runaway reasoning cuts in the current run; steps down effort after repeated spirals
+	ideal        string    // pinned ideal from brother's last ideal check, this run
+	runawayCount int       // runaway reasoning cuts in the current run; steps down effort after repeated spirals
+	turnStart    time.Time // wall-clock start of the current Step
+	turnStep     int       // 1-based LLM call count in the current Step
 }
 
 // SetModel changes the model this agent talks to.
@@ -208,7 +210,8 @@ func (a *Agent) chat(ctx context.Context, tools []Tool) (*Msg, error) {
 	if err := a.ensureContextBudget(ctx, tools); err != nil {
 		return nil, err
 	}
-	baseNote := joinNotes(a.idealNote(), a.turnNote)
+	a.turnStep++
+	baseNote := joinNotes(a.idealNote(), a.clockNote(), a.turnNote)
 	for attempt := 0; attempt < 3; attempt++ {
 		note := baseNote
 		effortOverride := ""
