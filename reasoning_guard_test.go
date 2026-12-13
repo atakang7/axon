@@ -60,3 +60,29 @@ func TestRunawayReasoningGuardCancelsAndRetriesWithNote(t *testing.T) {
 		t.Fatalf("retry ReasoningEffort = %q, want low", m.reqs[1].ReasoningEffort)
 	}
 }
+
+func TestRunawayReasoningStepsDownToNoneWhenAlreadyLow(t *testing.T) {
+	old := maxReasoningChars
+	maxReasoningChars = 100
+	t.Cleanup(func() { maxReasoningChars = old })
+
+	m := &runawayModel{}
+	cfg := noToolsConfig(t)
+	cfg.Model = m
+	a, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	a.settings.Model.ReasoningEffort = "low"
+
+	if _, err := a.Step(context.Background(), "build something"); err != nil {
+		t.Fatalf("Step failed: %v", err)
+	}
+	if m.calls != 2 {
+		t.Fatalf("calls = %d, want 2", m.calls)
+	}
+	if m.reqs[1].ReasoningEffort != "none" {
+		t.Fatalf("retry ReasoningEffort = %q, want none when already low", m.reqs[1].ReasoningEffort)
+	}
+}

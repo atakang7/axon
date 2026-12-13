@@ -29,7 +29,7 @@
 | `tiny-page` (`v18`, visual) | Browser + `brother` + `council` | `fp4` | **PASS** | **109s** | **11** | **17** | **\$0.0027** | `judge_s: 132` (parallel `brother`+`council`), 0 errors/nudges |
 | `py-diff3` (`v19` / `v20`) | 3-way merge (`delegate_file`) | `fp4` | **PASS 6/6** | **60s** / 88s | **7** | **8** | **\$0.0013** | `zeroTestOut` fixed false `settledBlock` on `Ran 0 tests` |
 | `go-ledger` (`v19`) | Multi-file financial ledger | `fp4` | **PASS 4/4** | **48s** | **9** | **17** | **\$0.0040** | 0 errors, batched 3 writes in 1 turn |
-| `go-jobqueue` (`v20`) | Go concurrent worker pool | `fp4` | **PASS 4/4** | **82s** | **10** | **14** | **\$0.0072** | Zero `-race` attempts (host `gcc` awareness eliminated 2 wasted turns) |
+| `go-jobqueue` (`v20` → `v21`) | Go concurrent worker pool | `fp4` | **PASS 4/4** | 82s → **102s (33s Axon)** | 10 → **9** | 14 → **12** | \$0.0072 → **\$0.0022 (-69%)** | Runaway guard cut 28k-char `<think>` spiral → `delegate_file`; **19,534 → 2,177 completion tokens (-89%)** |
 | `py-expr-eval` (`v19` → `v20`) | SQL expression evaluator | `fp4` | **PASS 6/6** | **102s → 53s** | **16 → 12** | **23 → 18** | **\$0.0070 → \$0.0051** | `-s tests -t .` worked on 1st try; **-48% wall time** |
 | `py-report-format` (`v17`) | Multi-file CLI feature | `fp8` | **PASS** | **18s** | **8** | **15** | **\$0.0034** | 0 errors/nudges/glob/todo/git-status; silent tool turns |
 | `py-ratelimit` (`v17`) | Concurrency / token bucket | `fp8` | **PASS 8/8** | **34s** | **7** | **15** (`bash: 1`) | **\$0.0057** | Passed 8/8 hidden + 18 own tests on 1st test run |
@@ -63,6 +63,7 @@
 13. **Tab-collision prevention** (`brother_async.go`, `delegate.go`, `agent.go`, `brother_async_test.go`): Added `waitBrotherPending(ctx)` before `delegate_file` and sync `brother` calls; made post-write `brother` calls synchronous.
 14. **Visual `CONTRACT.md` deadlock escape** (`review_gate.go`, `agent.go`, `roles.go`, `contract_gate_test.go`): Raised `brotherBudget` to 4 when `review.contract != ""`, unblocked after 2 `NOT YET` replies, and auto-attached `CONTRACT.md` to pre-image `brother` calls.
 15. **Refusal prefix & slow-check false-positive fixes** (`verify.go`, `expect.go`): Stripped `[#blockID]\n` before checking `"refused:"` so `settledBlock` refusals never trigger 10s `learn()` loops; raised `expectCheckMax` to 20s for build/test commands on Windows; marked `brotherOff` when `delegate_file` fails.
+16. **Multi-tier runaway reasoning guard** (`agent.go`, `reasoning_guard_test.go`): Fixed a bug where `maxReasoningChars` (4,500) only guarded `attempt == 0` and retried with `effortOverride = "low"` (a no-op when default effort was already `"low"`), allowing 28,097-char code-drafting spirals inside `<think>`. Now stays active across retries (`attempt < 2`), steps down directly to `effortOverride = "none"` when already `"low"`, and explicitly directs the model to `delegate_file`/`brother` or act immediately. Verified on `go-jobqueue`: completion tokens **19,534 → 2,177 (-89%)**, cost **\$0.0072 → \$0.0022 (-69%)**, total thinking **38k+ → 1,999 chars (-95%)**, **PASS 4/4**.
 
 ---
 
