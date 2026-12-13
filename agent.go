@@ -604,11 +604,11 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 				shotNote = "\n[runtime note: your own edits have failed the check twice, so this logic is past your limit. Call delegate_file now for the file that holds it (or brother if the bug spans multiple files), with this failing output in notes. Do not try a third fix first.]"
 			} else if a.hasCouncil() && strings.Contains(out, "exit_code:") && !strings.Contains(out, "exit_code: 0") && a.consecutiveBashFailCount()+1 >= 3 && a.councilCount() < a.councilBudget() {
 				shotNote = "\n[runtime note: 3 consecutive test/command failures without consulting council. Stop guessing locally — call council RIGHT NOW with the exact failing error and the relevant source file in artifacts so frontier reasoners diagnose the root cause immediately.]"
-			} else if n := a.consecutiveBashProbeCount() + 1; n >= 5 && n%3 == 2 {
+			} else if n := a.consecutiveBashProbeCount() + 1; (n >= 3 && !a.session.verification().wrote) || (n >= 5 && n%3 == 2) {
 				if a.hasCouncil() {
-					shotNote = fmt.Sprintf("\n[runtime note: %d shell probes without advancing deliverables (no write_file/screenshot/council). Stop micro-tuning — either ask council for the exact fix if stuck, or move on and build the remaining deliverables now.]", n)
+					shotNote = fmt.Sprintf("\n[runtime note: %d shell probes without advancing deliverables (no write_file/screenshot/council/brother). Stop probing the machine — call brother if you need research/spec, and start writing the real deliverables now.]", n)
 				} else {
-					shotNote = fmt.Sprintf("\n[runtime note: %d shell probes without advancing deliverables (no write_file/screenshot). Stop micro-tuning and build/verify the remaining deliverables now.]", n)
+					shotNote = fmt.Sprintf("\n[runtime note: %d shell probes without advancing deliverables (no write_file/screenshot). Stop probing and build/verify the remaining deliverables now.]", n)
 				}
 			} else if isShellFileRead(input) {
 				shotNote = "\n[tip: use read_file(path, offset, limit) or grep/glob instead of bash for reading/searching files — instant and parallel, no cd needed.]"
