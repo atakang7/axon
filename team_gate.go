@@ -74,7 +74,7 @@ func changesVisual(name string, input json.RawMessage) bool {
 // teamBlock refuses a file change that skips brother or reviews by itself,
 // and in mentor mode refuses peeking at captured screenshots via view_image.
 func (a *Agent) teamBlock(name string, input json.RawMessage) string {
-	if a.session == nil || !a.hasBrother() || a.watch.brotherDown() {
+	if a.session == nil || !a.hasBrother() {
 		return ""
 	}
 	if name == "view_image" {
@@ -82,11 +82,17 @@ func (a *Agent) teamBlock(name string, input json.RawMessage) string {
 		_ = json.Unmarshal(input, &args)
 		p := strings.ToLower(strings.ReplaceAll(argString(args, "path"), "\\", "/"))
 		isGeneratedRender := strings.Contains(p, "axon-shots") ||
-			(a.session != nil && a.session.verification().wrote &&
+			(a.session.verification().wrote &&
 				(strings.Contains(p, "/build/") || strings.Contains(p, "/renders/") || strings.Contains(p, "/frames/") || strings.Contains(p, "thumb")))
 		if isGeneratedRender {
+			if a.watch.brotherDown() {
+				return `no self-review: you have no vision to inspect rendered frames yourself and brother is currently unavailable — do NOT loop on view_image; finish assembling and verifying the remaining deliverables now.`
+			}
 			return `no self-review: do not inspect your own rendered screenshots/frames/thumbnails with view_image in mentor mode. Pass the saved PNG path directly in artifacts to council (PASS/FAIL) and brother (YES/NOT YET).`
 		}
+		return ""
+	}
+	if a.watch.brotherDown() {
 		return ""
 	}
 	if !changesFiles(name, input) {
