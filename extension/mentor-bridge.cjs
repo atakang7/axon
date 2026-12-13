@@ -460,6 +460,8 @@ const DEFAULT_BOXES = {
       sendButton: "button[data-testid='send-button'], button[aria-label*='Send prompt' i], button[aria-label='Send'], form button[type='submit']",
       stopButton: "button[data-testid='stop-button'], button[aria-label*='Stop streaming' i], button[aria-label*='Stop generating' i], button[aria-label='Stop']",
       assistantTurn: "[data-response-body], [class*='MarkdownRoot-'], [class*='DilResponseRoot-'], [data-message-author-role='assistant'], article [data-message-author-role='assistant']",
+      doneMarker: "button[aria-label='Read aloud'], button[aria-label='Feedback'], button[data-testid='copy-turn-action-button']",
+      userMarker: "button[aria-label='Copy message'], [data-message-author-role='user']",
       modelBadge: "button[aria-label*='Select ChatGPT model' i], button[data-testid='model-switcher-dropdown-button'], button[aria-label*='Model selector' i]",
       frontierPatterns: ["select chatgpt model", "o3", "o4", "pro", "thinking", "gpt-5", "5.", "4.5", "chatgpt plus"],
       weakPatterns: ["mini", "instant", "3.5", "free"],
@@ -1149,7 +1151,8 @@ async function sendPromptViaExtension(siteKey, promptText, sessionKey, opts = {}
         const ellipsis = /(\.\.\.|…)$/.test(one);
         const statusLike = one.length < 160 && !one.includes("\n") && !/[.!?:)\]`"']$/.test(one);
         const tickScale = pollIntervalMs < 750 ? 2 : 1;
-        if (stableTicks >= (ellipsis ? 20 * tickScale : statusLike ? 18 * tickScale : tickScale)) {
+        // The site's own "reply finished" bar settles it: no guessing from silence.
+        if ((snap.finished && snap.promptSeen) || stableTicks >= (ellipsis ? 20 * tickScale : statusLike ? 18 * tickScale : tickScale)) {
           if (snap.url && !snap.url.endsWith("/new")) {
             sessionLastUrls[sessionKey] = sessionLastUrls[sessionKey] || {};
             sessionLastUrls[sessionKey][siteKey] = snap.url;
@@ -1861,8 +1864,84 @@ async function handleBrowserTool(name, args = {}) {
     return `Captured screenshot of ${res.url || "page"} (${res.title || ""})\n[screenshot saved to ${targetPath}]`;
   }
 
-  const res = await callExtension(name, groupParams, 30000);
-  return res?.text || JSON.stringify(res);
+  if (!DOWNLOAD_ACTIONS.has(name)) {
+    const res = await callExtension(name, groupParams, 30000);
+    return res?.text || JSON.stringify(res);
+  }
+  startDownloadWatch();
+  const call = callExtension(name, groupParams, 30000).then((res) => res?.text || JSON.stringify(res));
+  if (/^(navigate_page|new_page)$/.test(name)) {
+    // Opening a file's own address downloads it and loads no page, and the
+    // extension would wait its full time for one. A page that also starts a
+    // download still gets a moment to finish.
+    let settled = false;
+    const result = call.then((value) => ({ value }), (error) => ({ error })).finally(() => { settled = true; });
+    let note = "";
+    while (!settled && !/downloaded:/.test(note)) {
+      await Promise.race([result, new Promise((r) => setTimeout(r, 100))]);
+      note = (await downloadNote(false)) || note;
+    }
+    const out = await Promise.race([result, new Promise((r) => setTimeout(r, note ? PAGE_AFTER_DOWNLOAD_MS : 30000, {}))]);
+    if (out.error && !note) note = await downloadNote(true);
+    if (out.error && !note) throw out.error;
+    if (!out.value) return `The address is a file, so no page opened${note}`;
+    return withDownloadNote(out.value, note || await downloadNote(false));
+  }
+  const text = await call;
+  return withDownloadNote(text, await downloadNote(/no visible change/.test(text)));
+}
+
+// Chrome saves downloads without a word to the page, so a click that worked
+// reads as "no visible change". The Downloads folder tells what really happened.
+const DOWNLOAD_ACTIONS = new Set(["click", "press_key", "navigate_page", "new_page", "evaluate_script", "take_snapshot", "wait_for"]);
+const DOWNLOAD_WAIT_MS = 500;
+const PAGE_AFTER_DOWNLOAD_MS = 1500;
+const dl = { known: null, last: 0, started: new Set() };
+const downloadsDir = () => process.env.CORTEX_DOWNLOADS_DIR || path.join(os.homedir(), "Downloads");
+function startDownloadWatch() {
+  // After a long pause whatever is new there is the user's own.
+  if (!dl.known || Date.now() - dl.last > 600000) {
+    try { dl.known = new Set(fs.readdirSync(downloadsDir())); } catch { dl.known = null; }
+    dl.started.clear();
+  }
+  dl.last = Date.now();
+}
+function newDownloads() {
+  const done = [], running = [];
+  if (!dl.known) return { done, running };
+  let names = [];
+  try { names = fs.readdirSync(downloadsDir()); } catch { /* folder gone */ }
+  for (const name of names) {
+    if (dl.known.has(name)) continue;
+    if (/\.crdownload$/i.test(name)) { if (!dl.started.has(name)) running.push(name); continue; }
+    if (/\.(tmp|part)$/i.test(name)) continue;
+    const file = path.join(downloadsDir(), name);
+    // Chrome holds the final name with an empty file until the data is in.
+    try { const st = fs.statSync(file); if (!st.isFile() || !st.size) continue; } catch { continue; }
+    dl.known.add(name);
+    done.push(file);
+  }
+  return { done, running };
+}
+// downloadNote says what landed since the last call. wait gives a click that
+// changed nothing a moment for its file to arrive.
+async function downloadNote(wait) {
+  const until = Date.now() + (wait ? DOWNLOAD_WAIT_MS : 0);
+  let found = newDownloads();
+  while (!found.done.length && Date.now() < until) {
+    await new Promise((r) => setTimeout(r, 40));
+    found = newDownloads();
+  }
+  if (found.done.length) return ` -> downloaded: ${found.done.map((f) => JSON.stringify(f).replace(/\\\\/g, "\\")).join(", ")}`;
+  if (!found.running.length) return "";
+  found.running.forEach((name) => dl.started.add(name));
+  return " -> download started, still running; the next browser call reports the file when it is done";
+}
+// The note goes on the first line, the only one batch keeps of each step.
+function withDownloadNote(text, note) {
+  if (!note) return text;
+  const [first, ...rest] = String(text).split("\n");
+  return [first.replace(/ -> no visible change.*$/, "") + note, ...rest].join("\n");
 }
 
 // ---- form_autopilot: one model decision, the bridge drives every screen ----
@@ -2136,6 +2215,9 @@ module.exports = {
   hubGetStatus,
   callExtension,
   handleBrowserTool,
+  startDownloadWatch,
+  downloadNote,
+  withDownloadNote,
   prewarmAll,
   warmPromises,
   warmState,
