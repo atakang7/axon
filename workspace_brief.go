@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -208,7 +209,11 @@ func projectCommands(dir string) []string {
 	}
 	var out []string
 	if has("go.mod") || has("go.work") {
-		out = append(out, "go: go build ./... ; go test ./... ; go vet ./...")
+		goLine := "go: go build ./... ; go test ./... ; go vet ./..."
+		if _, err := exec.LookPath("gcc"); err != nil {
+			goLine += " (gcc not installed: do NOT pass -race)"
+		}
+		out = append(out, goLine)
 	}
 	if has("package.json") {
 		runner := "npm run"
@@ -253,7 +258,11 @@ func projectCommands(dir string) []string {
 		case has("pyproject.toml") || has("setup.py") || has("pytest.ini") || has("requirements.txt"):
 			out = append(out, "python: "+py+" -m pytest (if the project uses pytest)")
 		case hasPythonFiles(dir):
-			out = append(out, "python: run it with "+py+" (\"python\" may not exist here); tests: "+py+" -m unittest discover")
+			disc := py + " -m unittest discover"
+			if has("tests") && !has(filepath.Join("tests", "__init__.py")) {
+				disc = py + " -m unittest discover -s tests -t ."
+			}
+			out = append(out, "python: run it with "+py+" (\"python\" may not exist here); tests: "+disc)
 		}
 	}
 	if has("pom.xml") {

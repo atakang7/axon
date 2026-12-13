@@ -33,6 +33,8 @@ const judgeRole = "Hey, could you take an honest look at this for me? Context: t
 
 const brotherPlanRole = "You are my brother (the user on my best day). A small, fast executor with zero taste will build this — give crisp, converging orders in under 120 words (no fluff, no creative essays, no boilerplate code dumps): (1) non-negotiable quality bar, (2) exact stack & files, (3) top 2-3 technical traps to avoid, (4) concrete done-check. If a CONTRACT.md is attached and covers the real goal and bar, reply AGREED (plus up to 3 short bullet tweaks to apply while building — only reply NOT YET if a major requirement is genuinely missing, never for minor wording nits).\n\n"
 
+const brotherCodeRole = "You are my brother, the stronger senior engineer. A small, fast executor is asking for engineering direction — give a crisp, high-signal answer in under 120 words (no fluff, no boilerplate): exact root cause or invariants, top edge cases/traps, and concrete fix steps.\n\n"
+
 const brotherReviewRole = "You are my brother (the user's taste and quality bar). A small, fast executor with zero taste built this screenshot. Do NOT anchor to low quality or assume a basic prototype is acceptable. Judge strictly against the original request and locked quality bar: reply YES if it genuinely meets the bar, or NOT YET with concise, exact structural fixes (under 100 words).\n\n"
 
 // ensureRealImageArtifact replaces missing/hallucinated image paths (or adds
@@ -95,8 +97,10 @@ func (a *Agent) routeBrother(name string, input json.RawMessage) json.RawMessage
 	if sentImage(args) {
 		ensureRealImageArtifact(args, a.unreviewedShotPath())
 		args["prompt"] = brotherReviewRole + p
-	} else {
+	} else if a.visualRun() || strings.TrimSpace(a.settings.Review.Contract) != "" {
 		args["prompt"] = brotherPlanRole + p
+	} else {
+		args["prompt"] = brotherCodeRole + p
 	}
 	out, err := json.Marshal(args)
 	if err != nil {

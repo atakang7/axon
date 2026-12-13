@@ -192,3 +192,18 @@ func TestToolGroupsRunsCouncilAndBrotherInParallel(t *testing.T) {
 		t.Fatalf("council + brother were not grouped together for parallel execution: %d groups", len(groups))
 	}
 }
+
+func TestSettledBlockIgnoresZeroTestRuns(t *testing.T) {
+	b := newRunBuilder(t)
+	a := &Agent{session: b.s, tools: []Tool{{Name: toolDelegate}}}
+	b.user("implement diff3")
+	b.call(toolDelegate, map[string]any{"path": "diff3.py"}, "brother wrote diff3.py", false)
+	b.call(toolExec, map[string]any{"command": "python -m unittest discover"}, "exit_code: 0\nRan 0 tests in 0.000s\nOK", false)
+	if msg := a.settledBlock(toolExec, json.RawMessage(`{"command":"python -m unittest tests/test_diff3.py"}`)); msg != "" {
+		t.Fatalf("Ran 0 tests must NOT trigger settledBlock, got: %s", msg)
+	}
+	b.call(toolExec, map[string]any{"command": "python -m unittest tests/test_diff3.py"}, "exit_code: 0\nRan 18 tests in 0.02s\nOK", false)
+	if msg := a.settledBlock(toolExec, json.RawMessage(`{"command":"python -m unittest tests/test_diff3.py"}`)); msg == "" {
+		t.Fatal("real passing test suite should trigger settledBlock")
+	}
+}

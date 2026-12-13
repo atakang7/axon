@@ -80,3 +80,14 @@ func TestCompactRepoFilesOmitsLargeRepo(t *testing.T) {
 		t.Fatalf("expected nil when repo exceeds limit, got %d files", len(got))
 	}
 }
+
+func TestWorkspaceBriefPythonTestsWithoutInit(t *testing.T) {
+	dir := t.TempDir()
+	os.MkdirAll(filepath.Join(dir, "tests"), 0o755)
+	os.WriteFile(filepath.Join(dir, "app.py"), []byte("x = 1\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "tests", "test_app.py"), []byte(""), 0o644)
+	brief := workspaceBrief(dir)
+	if !strings.Contains(brief, "-m unittest discover -s tests -t .") {
+		t.Fatalf("expected -s tests -t . when tests/__init__.py absent, got:\n%s", brief)
+	}
+}
