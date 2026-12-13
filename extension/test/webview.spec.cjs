@@ -139,7 +139,7 @@ test('markdown, tool rows and runtime events are readable and inspectable', asyn
   await expect(page.locator('.note-row')).toContainText('Checkpoint · 41000 to 12000 tokens');
   await expect(page.locator('.step.error .step-name')).toHaveText('Read');
   await steps.nth(0).locator('summary').click();
-  await expect(steps.nth(0).locator('.io').first()).toContainText('IN');
+  await expect(steps.nth(0).locator('.io').first()).toContainText('Command');
   await expect(steps.nth(0).locator('.io').last()).toContainText('ok');
   await page.getByRole('button', { name: /^Activity/ }).click();
   await expect(page.getByText('future kind', { exact: true })).toBeVisible();
@@ -643,4 +643,37 @@ test('files show as cards that open or reveal them', async ({ page }) => {
   expect((await sent(page, 'openFile'))[0].path).toContain('invoice.pdf');
   await expect(page.getByRole('button', { name: 'Open setup.exe', exact: true })).toHaveCount(0);
   await page.screenshot({ path: 'test-results/files.png' });
+});
+
+test('a working turn reads as one line per call, in columns, at a readable size', async ({ page }) => {
+  const state = fixture();
+  state.meta.cwd = '/work/shop';
+  const tool = (id, name, args, more) => ({ id, kind: 'tool', name, args: JSON.stringify(args), status: 'done', ...more });
+  state.messages = [
+    { id: 'u', role: 'user', content: 'The cart total is wrong when a coupon is applied. Find it and fix it.' },
+    { id: 'a', role: 'assistant', status: 'running', content: '', events: [
+      { id: 't1', kind: 'thinking', reply: 1, text: 'The total is likely computed twice, once in the cart and once at checkout. Start with where coupons are applied.' },
+      tool('1', 'explore', { question: 'Where is the coupon applied to the cart total?' }, { reply: 1, result: 'a\nb', ms: 12400 }),
+      { id: 'x1', kind: 'text', reply: 2, text: 'The discount is applied in `cart.ts` **and** again in checkout. Reading both.' },
+      tool('2', 'read', { path: '/work/shop/packages/storefront/src/features/checkout/lib/cart.ts' }, { reply: 2, result: 'x\n'.repeat(148) }),
+      tool('3', 'read', { path: '/work/shop/src/checkout.ts', offset: 40, limit: 60 }, { reply: 2, result: 'x\n'.repeat(60) }),
+      tool('4', 'grep', { pattern: 'applyCoupon\\(', path: '/work/shop/src' }, { reply: 2, result: 'a\nb\nc' }),
+      tool('5', 'write', { path: '/work/shop/src/checkout.ts', mode: 'edit', old: 'total = applyCoupon(total)', new: 'total = cart.total' }, { reply: 3, change: { path: '/work/shop/src/checkout.ts', name: 'checkout.ts', relative: 'src/checkout.ts', added: 4, removed: 9 } }),
+      tool('6', 'bash', { command: 'cd /work/shop && npm test -- --run checkout cart coupon totals regression' }, { reply: 4, status: 'error', result: 'exit_code: 1\nFAIL coupon.test.ts', ms: 8300 }),
+      { id: 'n', kind: 'prune', name: 'Checkpoint', detail: '41000 to 12000 tokens', status: 'done' },
+      tool('7', 'bash', { command: 'npm test' }, { reply: 5, status: 'running' }),
+    ] }];
+  state.busy = true;
+  await mount(page, state);
+  const row = page.locator('.step').nth(1);
+  await expect(row.locator('.step-arg')).toHaveText('packages/storefront/src/features/checkout/lib/cart.ts');
+  // The file name is never the part that gets cut, and nothing is smaller than small print.
+  expect(await row.locator('.arg-file').evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+  const sizes = await page.locator('.thread').evaluate((t) => [...t.querySelectorAll('*')].filter((e) => [...e.childNodes].some((n) => n.nodeType === 3 && n.data.trim())).map((e) => parseFloat(getComputedStyle(e).fontSize)));
+  expect(Math.min(...sizes)).toBeGreaterThanOrEqual(12);
+  // Targets start on one vertical line.
+  const lefts = await page.locator('.step .step-arg').evaluateAll((all) => all.map((e) => Math.round(e.getBoundingClientRect().left)));
+  expect(new Set(lefts).size).toBe(1);
+  await page.locator('.step').nth(5).locator('summary').click();
+  await page.screenshot({ path: 'test-results/working-turn.png' });
 });
