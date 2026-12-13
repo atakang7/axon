@@ -29,7 +29,7 @@
 | `tiny-page` (`v18`, visual) | Browser + `brother` + `council` | `fp4` | **PASS** | **109s** | **11** | **17** | **\$0.0027** | `judge_s: 132` (parallel `brother`+`council`), 0 errors/nudges |
 | `py-diff3` (`v19` / `v20`) | 3-way merge (`delegate_file`) | `fp4` | **PASS 6/6** | **60s** / 88s | **7** | **8** | **\$0.0013** | `zeroTestOut` fixed false `settledBlock` on `Ran 0 tests` |
 | `go-ledger` (`v19`) | Multi-file financial ledger | `fp4` | **PASS 4/4** | **48s** | **9** | **17** | **\$0.0040** | 0 errors, batched 3 writes in 1 turn |
-| `go-jobqueue` (`v20` → `v21`) | Go concurrent worker pool | `fp4` | **PASS 4/4** | 82s → **102s (33s Axon)** | 10 → **9** | 14 → **12** | \$0.0072 → **\$0.0022 (-69%)** | Runaway guard cut 28k-char `<think>` spiral → `delegate_file`; **19,534 → 2,177 completion tokens (-89%)** |
+| `go-jobqueue` (`v20` → `v22`) | Go concurrent worker pool | `fp4` | **PASS 4/4** | 82s → **123s (24s Axon)** | 10 → **5** | 14 → **8** | \$0.0072 → **\$0.0015 (-79%)** | Completion tokens **19,534 → 1,564 (-92%)**, thinking **38k+ → 543ch (-98.6%)**, 0 syntax errors |
 | `py-expr-eval` (`v19` → `v20` → `v21`) | SQL expression evaluator | `fp4` | **PASS 6/6** | 102s → **53s** | 16 → **12** | 23 → **15** | \$0.0070 → **\$0.0034 (-51%)** | Completion tokens **16,894 → 4,229 (-75%)** via runaway guard + `delegate_file` |
 | `py-report-format` (`v17`) | Multi-file CLI feature | `fp8` | **PASS** | **18s** | **8** | **15** | **\$0.0034** | 0 errors/nudges/glob/todo/git-status; silent tool turns |
 | `py-ratelimit` (`v17`) | Concurrency / token bucket | `fp8` | **PASS 8/8** | **34s** | **7** | **15** (`bash: 1`) | **\$0.0057** | Passed 8/8 hidden + 18 own tests on 1st test run |
