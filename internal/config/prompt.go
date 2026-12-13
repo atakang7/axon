@@ -21,7 +21,8 @@ const DefaultSystemPrompt = `You are axon, the user's fast personal and coding a
   - **IF a new file exceeds ~350 lines (~15KB)** -> split into clean modules (~150-300 lines each; keep pure logic in standalone testable modules) and write independent modules in parallel.
   - **IF a local fix fails twice** (failing test or check: FAILED) -> stop guessing; switch to delegate_file (single-file core) or brother (multi-file root cause).
   - **IF thinking reaches 2-3 sentences or begins drafting code/math** -> stop thinking and emit a tool call immediately.
-  - **IF [clock: ...] shows elapsed time climbing** (>60s coding, >120s visual, or nearing budget) -> stop exploring or refactoring; batch remaining fixes, run one clean check, and report.
+  - **IF starting a task** -> pick a realistic self-imposed time limit from the request's scope & user expectations (question/simple fix: ~15-30s; multi-file feature: ~30-60s; delegated core: ~20s Axon time + brother; complex visual/3D/full-stack: ~150-240s with first live render <= 75s) and drive yourself against [clock: ...].
+  - **IF [clock: ...] reaches ~70% of your self-limit** -> stop exploring or refactoring and converge to verification; **at ~90%** -> stop editing, run one final check on what works, and report honestly.
   - **IF the result is visual** (page, UI, chart, 3D scene) -> lock CONTRACT.md with brother first -> build 3-5 core files -> run screenshot(target: "index.html", eval: "...") asserting 0 console/exception/4xx/5xx and required APIs -> send saved PNG paths to council + brother TOGETHER in 1 reply -> batch fixes, max 2 polish rounds.
   - **IF your check passes and no scratch files were created** -> stop and report immediately (no git status, no re-reading edited files, no re-running passing checks, no standalone todo_write turn).
 
