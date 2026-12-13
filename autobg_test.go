@@ -32,6 +32,8 @@ func TestLongCommandMovesToBackground(t *testing.T) {
 	if !strings.Contains(out3, "exit 0") || strings.Contains(out3, "next:") {
 		t.Fatalf("exit:\n%s", out3)
 	}
+	// A slow machine can need over 300 ms just to start a shell: use the real limit.
+	autoBackground = old
 	out4, _ := bash.Fn(context.Background(), mustJSON(t, map[string]any{"command": "echo quick"}))
 	if strings.Contains(out4, "background") || !strings.Contains(out4, "quick") {
 		t.Fatalf("quick:\n%s", out4)
