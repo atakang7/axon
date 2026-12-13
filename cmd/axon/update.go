@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/atakang7/axon/v2/internal/config"
@@ -27,6 +28,9 @@ const (
 	smokeTestTimeout    = 25 * time.Second
 	updateDownloadLimit = 128 << 20 // 128 MiB safety ceiling
 )
+
+// updatedPrefix starts performUpdate's message when the binary was replaced.
+const updatedPrefix = "axon updated: "
 
 type updateState struct {
 	LastCheck     time.Time `json:"last_check"`
@@ -70,6 +74,13 @@ func cleanupOldBinary() {
 			_ = os.Remove(o)
 		}
 	}
+	// Downloads left by an axon that was stopped halfway.
+	news, _ := filepath.Glob(exe + ".new.*")
+	for _, n := range news {
+		if fi, err := os.Stat(n); err == nil && time.Since(fi.ModTime()) > 10*time.Minute {
+			_ = os.Remove(n)
+		}
+	}
 }
 
 // startAutoUpdate runs a non-blocking background check for a newer stable release.
@@ -79,7 +90,7 @@ func startAutoUpdate() {
 	if os.Getenv("AXON_NO_AUTO_UPDATE") == "1" {
 		return
 	}
-	if isLocalBuild(version) && os.Getenv("AXON_AUTO_UPDATE_DEV") != "1" {
+	if version == "dev" && os.Getenv("AXON_AUTO_UPDATE_DEV") != "1" {
 		return
 	}
 	statePath := defaultUpdateStatePath()
@@ -95,15 +106,14 @@ func startAutoUpdate() {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
-		_, _ = performUpdate(ctx, updateOptions{
+		msg, _ := performUpdate(ctx, updateOptions{
 			APIURL:        releaseAPIURL(),
 			CurrentVer:    version,
 			ExePath:       exe,
 			StatePath:     statePath,
 			SkipModelTest: true,
 		})
-		st := loadUpdateState(statePath)
-		done <- st.LastUpdatedTo != "" && normalizeVersion(st.LastUpdatedTo) != normalizeVersion(version)
+		done <- strings.HasPrefix(msg, updatedPrefix)
 	}()
 	select {
 	case swapped := <-done:
@@ -117,9 +127,13 @@ func startAutoUpdate() {
 // restartInto runs the freshly swapped binary with the same arguments and
 // exits with its code, so the user lands in the new version without asking.
 func restartInto(exe string) {
+	// On Unix axon becomes the new binary, so whoever started it still holds the
+	// right process. Windows has no exec and falls through to a child process.
+	env := append(os.Environ(), "AXON_NO_AUTO_UPDATE=1")
+	_ = syscall.Exec(exe, append([]string{exe}, os.Args[1:]...), env)
 	cmd := exec.Command(exe, os.Args[1:]...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	cmd.Env = append(os.Environ(), "AXON_NO_AUTO_UPDATE=1")
+	cmd.Env = env
 	if err := cmd.Run(); err != nil {
 		if ee, ok := err.(*exec.ExitError); ok {
 			os.Exit(ee.ExitCode())
@@ -228,7 +242,7 @@ func performUpdate(ctx context.Context, opts updateOptions) (string, error) {
 		saveUpdateState(opts.StatePath, st)
 		return "axon: no published releases found", nil
 	}
-	if !opts.Force && normalizeVersion(rel.TagName) == normalizeVersion(opts.CurrentVer) {
+	if !opts.Force && !olderThan(opts.CurrentVer, rel.TagName) {
 		saveUpdateState(opts.StatePath, st)
 		return fmt.Sprintf("axon %s is already up to date", opts.CurrentVer), nil
 	}
@@ -256,8 +270,8 @@ func performUpdate(ctx context.Context, opts updateOptions) (string, error) {
 		return "", fmt.Errorf("update: release %s has no asset %q", rel.TagName, assetName)
 	}
 
-	candidate := opts.ExePath + ".new"
-	_ = os.Remove(candidate)
+	// One name per process: several axons may start, and update, at once.
+	candidate := fmt.Sprintf("%s.new.%d", opts.ExePath, os.Getpid())
 	hashHex, err := downloadFile(ctx, opts.HTTPClient, binURL, candidate)
 	if err != nil {
 		_ = os.Remove(candidate)
@@ -298,7 +312,7 @@ func performUpdate(ctx context.Context, opts updateOptions) (string, error) {
 	st.FailedVersion = ""
 	st.LastUpdatedTo = rel.TagName
 	saveUpdateState(opts.StatePath, st)
-	return fmt.Sprintf("axon updated: %s -> %s (verified)", opts.CurrentVer, rel.TagName), nil
+	return fmt.Sprintf(updatedPrefix+"%s -> %s (verified)", opts.CurrentVer, rel.TagName), nil
 }
 
 func fetchLatestRelease(ctx context.Context, client *http.Client, url string) (*releaseInfo, error) {
@@ -418,6 +432,10 @@ func runCandidateSmokeTest(ctx context.Context, candidatePath string, skipModel 
 // atomicSwapBinary replaces exePath with candidatePath safely even while exePath
 // is running on Windows, restoring the old binary if the final move fails.
 func atomicSwapBinary(exePath, candidatePath string) error {
+	if runtime.GOOS != "windows" {
+		// One atomic step: another axon starting right now always finds a binary.
+		return os.Rename(candidatePath, exePath)
+	}
 	backup := exePath + ".old"
 	if err := os.Remove(backup); err != nil && !os.IsNotExist(err) {
 		// The previous .old is still running (another axon instance): park this one under a unique name.
