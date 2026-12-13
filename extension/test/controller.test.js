@@ -281,3 +281,43 @@ test('image attachments require a vision-capable model while file attachments wo
     c.dispose();
   }
 });
+
+test('every image a call takes or looks at shows on its row, live and after a reload',()=>{
+  const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'cx-img-'));
+  const png=name=>{const f=path.join(dir,name);fs.writeFileSync(f,'png');return f;};
+  const c=turnController();c.meta.cwd=dir;
+  const journal=[];c.recordEvent=e=>journal.push(e);
+  const posts=[];c.post=m=>posts.push(m);
+  const names=id=>(c.messages.flatMap(m=>m.events||[]).find(e=>e.id===id).images||[]).map(i=>i.name).join(' ');
+  const call=(id,name,args)=>c.handleRuntimeEvent({kind:'tool_call',tool:{ID:id,Name:name,Args:JSON.stringify(args)}});
+  const done=(id,name,result)=>c.handleRuntimeEvent({kind:'tool_result',tool:{ID:id,Name:name,Result:result}});
+
+  call('s','screenshot',{target:'index.html'});
+  const desktop=png('desktop.png');
+  c.handleRuntimeEvent({kind:'tool_progress',tool:{ID:'s',Name:'screenshot'},text:`[screenshot saved to ${desktop}]`});
+  assert.equal(names('s'),'desktop.png','not shown while the call still runs');
+  assert.equal(c.messages[0].events[0].steps,undefined);
+  assert.ok(!JSON.stringify(posts).includes('base64'),'pixels must not ride on message updates');
+  const phone=png('phone.png');
+  const shot=JSON.stringify({results:[{file:desktop},{file:phone}]})+`\n[screenshot saved to ${desktop}]`;
+  done('s','screenshot',shot);
+  assert.equal(names('s'),'desktop.png phone.png');
+
+  call('v','view_image',{path:'phone.png'});assert.equal(names('v'),'phone.png');
+  call('b','brother',{prompt:'ok?',artifacts:[desktop,'notes.md']});assert.equal(names('b'),'desktop.png');
+
+  const old=png('old.png');fs.utimesSync(old,1,1);
+  call('x','bash',{command:'node render.js'});png('made.png');
+  done('x','bash','exit_code: 0\nold.png\nwrote made.png');
+  assert.equal(names('x'),'made.png');
+  call('g','glob',{pattern:'*.png'});done('g','glob','made.png');assert.equal(names('g'),'');
+
+  const file=path.join(dir,'s.json');
+  const tool=(id,name,args,content)=>[{id:'a'+id,role:'assistant',tool_calls:[{id,function:{name,arguments:JSON.stringify(args)}}]},{id:'r'+id,role:'tool',tool_call_id:id,content}];
+  fs.writeFileSync(file,JSON.stringify({cwd:dir,messages:[{id:'u',role:'user',content:'q'},...tool('s','screenshot',{},shot),...tool('v','view_image',{path:'phone.png'},'shown'),...tool('x','bash',{command:'node render.js'},'wrote made.png')]}));
+  c.ledger={rows:journal.filter(e=>e.kind==='tool_progress'&&e.tool.ID==='x')};
+  c.loadCanonicalHistory(file);
+  assert.equal(names('s'),'desktop.png phone.png');assert.equal(names('v'),'phone.png');assert.equal(names('x'),'made.png');
+  c.ledger=undefined;c.dispose();
+});

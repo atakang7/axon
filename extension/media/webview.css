@@ -481,12 +481,14 @@ button:disabled { cursor: default; opacity: .4; }
 .step-meta .bad { color: var(--err); font-weight: 500; }
 
 .step-body { margin: 3px 0 6px 9px; border-left: 1.5px solid var(--line-strong); padding-left: 10px; }
+/* A fixed height, so a picture arriving never moves the text below it. */
+.shots { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px 14px; }
 .browser-shot {
-  display: block; max-width: min(360px, 100%); margin: 4px 0 8px 14px; padding: 3px;
+  display: block; max-width: 100%; padding: 3px;
   background: var(--surface-1); border: 1px solid var(--line-strong); border-radius: var(--r-sm);
 }
 .browser-shot:hover { border-color: var(--accent); }
-.browser-shot img { display: block; width: 100%; max-height: 210px; object-fit: cover; object-position: top; border-radius: var(--r-xs); }
+.browser-shot img { display: block; height: 220px; min-width: 90px; max-width: 100%; object-fit: cover; object-position: top; border-radius: var(--r-xs); }
 .substeps { margin: 0 0 3px 15px; font-family: var(--mono); font-size: .84em; color: var(--muted); }
 .substep { position: relative; display: block; max-width: 100%; padding-left: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .substep:first-child::before { content: "⎿"; position: absolute; left: 0; color: var(--faint); }

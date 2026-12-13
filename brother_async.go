@@ -33,7 +33,7 @@ func (a *Agent) startBrother(ctx context.Context, t Tool, tc ToolCall, input jso
 	a.brotherMu.Unlock()
 	go func() {
 		began := time.Now()
-		out, err := t.Fn(withToolCall(context.WithoutCancel(ctx), tc.ID), input)
+		out, err := t.Fn(a.toolContext(context.WithoutCancel(ctx), tc), input)
 		a.watch.observe(tc.Function.Name, input, out, err != nil, time.Since(began))
 		if err != nil {
 			out = err.Error()

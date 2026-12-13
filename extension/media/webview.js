@@ -205,7 +205,7 @@
     explore: "Explore", checkpoint: "Checkpoint", recall: "Recall", goal: "Goal",
     task: "Plan", todo_write: "Plan", bash_output: "Output", kill_shell: "Stop process",
     new_page: "Open tab", navigate_page: "Navigate", select_page: "Switch tab", close_page: "Close tab", list_pages: "List tabs",
-    take_snapshot: "Inspect page", take_screenshot: "Screenshot", click: "Click", hover: "Hover", drag: "Drag",
+    take_snapshot: "Inspect page", take_screenshot: "Screenshot", screenshot: "Screenshot", view_image: "Look at image", click: "Click", hover: "Hover", drag: "Drag",
     fill: "Fill", fill_form: "Fill form", type_text: "Type", press_key: "Press key", wait_for: "Wait for",
     evaluate_script: "Page script", list_console_messages: "Console logs", list_network_requests: "Network", handle_dialog: "Dialog",
     council: "Frontier Council", mentor_consult: "Frontier Council", ideal_maximizer: "Frontier Council", direction_checkpoint: "Direction",
@@ -243,6 +243,7 @@
     if (ev.name === "type_text") return a.text ? JSON.stringify(String(a.text).slice(0, 40)) : "";
     if (ev.name === "press_key") return a.key || "";
     if (ev.name === "wait_for") return Array.isArray(a.text) ? a.text.join(", ") : (a.text || "");
+    if (ev.name === "screenshot") return a.target || "";
     if (ev.name === "take_screenshot") return a.filePath ? relPath(a.filePath) : "viewport";
     if (Array.isArray(a.files) && a.files.length) return a.files.length === 1 ? String((a.files[0] && a.files[0].path) || a.files[0]) : a.files.length + " files: " + a.files.map((f) => fileName((f && f.path) || f)).join(", ");
     if (a.command) return shortCommand(a.command);
@@ -507,11 +508,28 @@
       body.append(actions);
     }
     d.append(body);
-    const shotCard = ev.screenshotPreview
-      ? h("button", { class: "browser-shot", title: "Open screenshot in editor", "aria-label": "Open browser screenshot", onclick: () => ev.screenshotPath && post("openAttachment", { path: ev.screenshotPath }) },
-          h("img", { src: ev.screenshotPreview, alt: "Browser viewport screenshot" }))
-      : null;
-    return (live || shotCard) ? h("div", { class: "step-wrap" }, d, live, shotCard) : d;
+    const shots = (ev.images || []).length ? h("div", { class: "shots" }, ev.images.map(shotCard)) : null;
+    return (live || shots) ? h("div", { class: "step-wrap" }, d, live, shots) : d;
+  }
+
+  // Pictures the agent takes or looks at. Rows are rebuilt while a turn
+  // streams, so the pixels are kept here by key and asked for only once.
+  const MAX_PICTURES = 80;
+  const pictures = new Map();
+  function shotCard(image) {
+    const img = h("img", { alt: image.name, "data-shot": image.key });
+    const data = pictures.get(image.key);
+    if (data) img.src = data;
+    else if (data === undefined) {
+      pictures.set(image.key, null);
+      if (pictures.size > MAX_PICTURES) pictures.delete(pictures.keys().next().value);
+      post("loadImage", { path: image.path, key: image.key });
+    }
+    return h("button", { class: "browser-shot", title: image.path, "aria-label": "Open image " + image.name, onclick: () => post("openAttachment", { path: image.path }) }, img);
+  }
+  function pictureLoaded(key, preview) {
+    pictures.set(key, preview || "");
+    if (preview) for (const img of document.querySelectorAll("img[data-shot]")) if (img.dataset.shot === key) img.src = preview;
   }
 
   function changesCard(events) {
@@ -1710,6 +1728,7 @@
         if (m) { m.content = (m.content || "") + msg.text; renderThread(); }
         break;
       }
+      case "image": pictureLoaded(msg.key, msg.preview); break;
       case "messageUpdate": {
         const i = state.messages.findIndex((x) => x.id === msg.message.id);
         if (i >= 0) state.messages[i] = msg.message; else state.messages.push(msg.message);

@@ -540,7 +540,7 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: a.startBrother(ctx, t, tc, input) + a.resultNote}, nil
 		}
 		began := time.Now()
-		out, err := t.Fn(withToolCall(ctx, tc.ID), input)
+		out, err := t.Fn(a.toolContext(ctx, tc), input)
 		a.watch.observe(tc.Function.Name, input, out, err != nil, time.Since(began))
 		if err != nil {
 			a.repeats.record(tc.Function.Name, tc.Function.Arguments, "error: "+err.Error())
