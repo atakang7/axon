@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -126,10 +127,11 @@ func TestHeldVersionIsRead(t *testing.T) {
 
 // While axon runs, a new release is announced once and nothing is installed.
 func TestWatchReleasesOnlyAsks(t *testing.T) {
-	tag := version0
+	var tag atomic.Value
+	tag.Store(version0)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/releases/latest", func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, "/releases/tag/"+tag, http.StatusFound)
+		http.Redirect(w, r, "/releases/tag/"+tag.Load().(string), http.StatusFound)
 	})
 	mux.HandleFunc("/releases/tag/", func(http.ResponseWriter, *http.Request) {})
 	srv := httptest.NewServer(mux)
@@ -150,7 +152,7 @@ func TestWatchReleasesOnlyAsks(t *testing.T) {
 		t.Fatalf("announced the running version: %q", <-said)
 	}
 
-	tag = "v1.1.0"
+	tag.Store("v1.1.0")
 	ctx, cancel = context.WithCancel(context.Background())
 	done = make(chan struct{})
 	go func() { watchReleases(ctx, tick, func(s string) { said <- s }); close(done) }()
