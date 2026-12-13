@@ -358,6 +358,20 @@ var domLangHeader = map[string]bool{
 }
 
 var trapLineRe = regexp.MustCompile(`(?i)^(traps?|notes?|caveats?|gotchas?|summary)\s*:|^[-*]\s+[A-Z]|^\d+\.\s+[A-Z]`)
+var proseSentenceRe = regexp.MustCompile(`^[A-Z][a-zA-Z0-9_'-]+\s+[a-z]`)
+
+func isTrailingProse(raw, trimmed string) bool {
+	if trimmed == "" || strings.HasPrefix(raw, " ") || strings.HasPrefix(raw, "\t") {
+		return false
+	}
+	if trapLineRe.MatchString(trimmed) {
+		return true
+	}
+	if !proseSentenceRe.MatchString(trimmed) {
+		return false
+	}
+	return !strings.ContainsAny(trimmed, "={}") && !strings.Contains(trimmed, "->") && !strings.Contains(trimmed, "=>")
+}
 
 // unfencedCodeBlocks recovers code blocks from ChatGPT Web DOM innerText,
 // where each block starts with a bare language label line (e.g. "Go", "Python")
@@ -399,7 +413,7 @@ func unfencedCodeBlocks(reply string) (blocks []string, rest string) {
 		}
 		if inBlock {
 			// Trailing prose/traps after a blank line ends the code block.
-			if len(cur) > 0 && strings.TrimSpace(cur[len(cur)-1]) == "" && trapLineRe.MatchString(trimmed) {
+			if len(cur) > 0 && strings.TrimSpace(cur[len(cur)-1]) == "" && isTrailingProse(lines[i], trimmed) {
 				flush()
 				around = append(around, lines[i])
 				continue

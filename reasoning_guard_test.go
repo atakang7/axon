@@ -85,4 +85,13 @@ func TestRunawayReasoningStepsDownToNoneWhenAlreadyLow(t *testing.T) {
 	if m.reqs[1].ReasoningEffort != "none" {
 		t.Fatalf("retry ReasoningEffort = %q, want none when already low", m.reqs[1].ReasoningEffort)
 	}
+	// After 3 runaways on low within the same turn, subsequent chat calls start at "none" directly.
+	a.runawayCount = 3
+	m.calls = 1 // next call returns immediately without spiralling
+	if _, err := a.chat(context.Background(), nil); err != nil {
+		t.Fatalf("chat failed: %v", err)
+	}
+	if m.reqs[len(m.reqs)-1].ReasoningEffort != "none" {
+		t.Fatalf("post-3-runaway ReasoningEffort = %q, want none", m.reqs[len(m.reqs)-1].ReasoningEffort)
+	}
 }
