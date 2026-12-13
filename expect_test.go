@@ -13,7 +13,7 @@ func TestRunWatchMisses(t *testing.T) {
 	cmd := func(c string) json.RawMessage { b, _ := json.Marshal(map[string]string{"command": c}); return b }
 	ok := "exit_code: 0\nok"
 	w.observe("edit", json.RawMessage(`{"path":"a.go"}`), "", false, time.Millisecond)
-	w.observe("bash", cmd("go test ./..."), ok, false, 7*time.Second)
+	w.observe("bash", cmd("go test ./..."), ok, false, 25*time.Second)
 	w.observe("bash", cmd("go test ./..."), ok, false, time.Second)
 	for i := 0; i < 4; i++ {
 		w.observe("read_file", json.RawMessage(`{"path":"a.go"}`), "x", false, time.Millisecond)
@@ -27,9 +27,9 @@ func TestRunWatchMisses(t *testing.T) {
 
 	w.reset()
 	w.observe("edit", json.RawMessage(`{"path":"a.go"}`), "", false, time.Millisecond)
-	w.observe("bash", cmd("go test ./..."), ok, false, time.Second)
+	w.observe("bash", cmd("go test ./..."), ok, false, 7*time.Second)
 	if m := w.misses(); len(m) != 0 {
-		t.Errorf("clean run reported misses: %v", m)
+		t.Errorf("clean run with 7s go test reported misses: %v", m)
 	}
 }
 
@@ -65,5 +65,9 @@ func TestRunWatchBrotherDown(t *testing.T) {
 	w.reset()
 	if w.brotherDown() {
 		t.Fatal("reset must clear it")
+	}
+	w.observe(toolDelegate, json.RawMessage(`{"path":"a.go"}`), "brother did not answer (HARD FAIL)", true, time.Second)
+	if !w.brotherDown() {
+		t.Fatal("failed delegate_file must mark brother down")
 	}
 }

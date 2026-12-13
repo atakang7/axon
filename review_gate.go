@@ -225,6 +225,20 @@ func (s *Session) contractAgreed(contract string) bool {
 	return false
 }
 
+// contractNotYetCount counts how many NOT YET replies brother already gave on
+// the contract in this session so contract negotiation never loops forever.
+func (s *Session) contractNotYetCount(contract string) int {
+	uses := toolUses(s)
+	n := 0
+	for _, m := range s.Messages {
+		u := uses[m.ToolCallID]
+		if m.Role == "tool" && isBrotherTool(u.name) && !councilUnanswered(m) && sentFile(u.args, contract) && !brotherAgrees(m.Content) {
+			n++
+		}
+	}
+	return n
+}
+
 // brotherAgrees reads a verdict: AGREED counts, NOT YET does not.
 func brotherAgrees(reply string) bool {
 	u := strings.ToUpper(reply)
@@ -243,17 +257,18 @@ func (a *Agent) contractBlock(name string, input json.RawMessage) string {
 	for _, p := range paths {
 		only = only && sameFile(p, c)
 	}
-	if only || a.session.contractAgreed(c) || a.brotherStarted() {
+	if only || a.session.contractAgreed(c) || a.session.contractNotYetCount(c) >= 2 || a.brotherStarted() || a.watch.brotherDown() || a.judgeCount(isBrotherTool) >= a.brotherBudget() {
 		return ""
 	}
-	return "contract first: nothing but " + c + " may be written until your brother has agreed to it. Write " + c + " with: Goal (one line); Quality bar (what a top studio would ship, named references); Tech stack (exact libraries, versions, how it is served); Screens and states (every one a player sees); Acceptance checks (each one observable in a screenshot or a command, pass/fail); Out of scope; Applied Memory (the memory IDs you were given that this contract follows, or none). Then call brother with " + c + " in artifacts and ask what is missing, vague or below the bar; ask it to name every gap in one reply (not one per round) and answer AGREED or NOT YET; fix them all at once and send it back until it answers AGREED. Every later decision follows the contract."
+	return "contract first: nothing but " + c + " may be written until your brother has agreed to it. Write a SHORT " + c + " (under 25 lines, crisp bullets): Goal (one line); Quality bar; Tech stack; Screens/states; Acceptance checks (pass/fail); Applied Memory (IDs or none). Then call brother with " + c + " in artifacts asking for AGREED (plus any tweaks to apply while building) or NOT YET only for major missing requirements."
 }
 
-// attachContract adds the contract to every council call's artifacts, so the
-// judges always check the result against it even when the model forgets it.
+// attachContract adds the contract to council calls (and pre-agreement brother
+// calls once the contract exists on disk), so neither judge nor brother wastes
+// a round when the model forgets to list CONTRACT.md in artifacts.
 func (a *Agent) attachContract(name string, input json.RawMessage) json.RawMessage {
 	c := a.settings.Review.Contract
-	if c == "" || !isCouncilTool(name) {
+	if c == "" || (!isCouncilTool(name) && !isBrotherTool(name)) {
 		return input
 	}
 	var args map[string]any
@@ -263,6 +278,9 @@ func (a *Agent) attachContract(name string, input json.RawMessage) json.RawMessa
 	p := c
 	if !filepath.IsAbs(p) && a.session != nil && a.session.Cwd != "" {
 		p = filepath.Join(a.session.Cwd, p)
+	}
+	if isBrotherTool(name) && (sentImage(args) || !fileExists(p)) {
+		return input
 	}
 	list, _ := args["artifacts"].([]any)
 	args["artifacts"] = append(list, p)

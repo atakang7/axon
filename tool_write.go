@@ -232,11 +232,23 @@ func writeEdits(ws Workspace, defaultPath string, edits []writeEdit) (string, []
 	return fmt.Sprintf("applied %d edits: %s", len(edits), strings.Join(parts, ", ")), paths, nil
 }
 
+type allowShrinkKey struct{}
+
+// withAllowShrink marks a write_file context as an intentional whole-file
+// replacement (used by delegate_file when brother writes a cleaner shorter file).
+func withAllowShrink(ctx context.Context) context.Context {
+	return context.WithValue(ctx, allowShrinkKey{}, true)
+}
+
 // writeSaveMode sets the file's full contents. Creates the file (and any
 // missing parent dirs) if absent, replaces it if present. Reports which
 // happened in the result string for the agent's benefit, but never errors on
 // existence — the agent is declaring intent, not checking state.
 func writeSaveMode(ws Workspace, abs, content string) (string, error) {
+	return writeSaveModeOpts(ws, abs, content, false)
+}
+
+func writeSaveModeOpts(ws Workspace, abs, content string, allowShrink bool) (string, error) {
 	before, statErr := os.ReadFile(abs)
 	existed := statErr == nil
 	if dir := filepath.Dir(abs); dir != "." {
@@ -247,8 +259,10 @@ func writeSaveMode(ws Workspace, abs, content string) (string, error) {
 	priorContent := ""
 	if existed {
 		priorContent = string(before)
-		if err := rejectSuspiciousSaveShrink(abs, priorContent, content); err != nil {
-			return "", err
+		if !allowShrink {
+			if err := rejectSuspiciousSaveShrink(abs, priorContent, content); err != nil {
+				return "", err
+			}
 		}
 		// A rewrite keeps the file's line endings, so it does not turn into a
 		// whole-file diff on a CRLF checkout.

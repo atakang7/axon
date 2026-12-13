@@ -13,9 +13,10 @@ import (
 // lesson brother writes after the run, so the next run is told how to avoid
 // it. The same numbers drive scripts/eval/observe.py from outside.
 const (
-	expectToolMax   = 5 * time.Second // a non-thinking tool call
-	expectJudgeMax  = 0.4             // share of the turn spent waiting on judges
-	expectAfterPass = 3               // tool calls after the last passing check
+	expectToolMax   = 5 * time.Second  // a non-thinking, non-check tool call
+	expectCheckMax  = 20 * time.Second // build/test commands (e.g. go test on Windows)
+	expectJudgeMax  = 0.4              // share of the turn spent waiting on judges
+	expectAfterPass = 3                // tool calls after the last passing check
 )
 
 type runWatch struct {
@@ -75,7 +76,17 @@ func (w *runWatch) observe(name string, input json.RawMessage, out string, faile
 		}
 		return
 	}
-	if d > expectToolMax && !isThinkingTool(name) {
+	if name == toolDelegate && (failed || strings.Contains(out, "HARD FAIL") || strings.Contains(out, "brother did not answer")) {
+		w.brotherOff = true
+	}
+	limit := expectToolMax
+	if name == toolExec {
+		var a map[string]any
+		if json.Unmarshal(input, &a) == nil && isCheckCommand(argString(a, "command")) {
+			limit = expectCheckMax
+		}
+	}
+	if d > limit && !isThinkingTool(name) {
 		w.slow = append(w.slow, fmt.Sprintf("%s %s %.0fs", name, short(callLabel(input), 50), d.Seconds()))
 	}
 	if w.passed {

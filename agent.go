@@ -493,9 +493,10 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 		if msg := a.teamBlock(tc.Function.Name, input); msg != "" {
 			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: msg, ToolFailed: true}, nil
 		}
+		origInput := input
 		input = a.attachContract(tc.Function.Name, input)
 		routed := a.routeCouncil(tc.Function.Name, input)
-		if string(routed) != string(input) && a.session != nil {
+		if string(routed) != string(origInput) && a.session != nil {
 			// Persist auto-attached screenshot artifacts on the recorded tool call
 			// so team_gate and reviewState recognize that the screenshot was sent.
 			for i := len(a.session.Messages) - 1; i >= 0; i-- {
@@ -539,6 +540,9 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 		if a.asyncBrother(tc.Function.Name, tc.ID) {
 			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: a.startBrother(ctx, t, tc, input) + a.resultNote}, nil
 		}
+		if isBrotherTool(tc.Function.Name) {
+			a.waitBrotherPending(ctx)
+		}
 		began := time.Now()
 		out, err := t.Fn(a.toolContext(ctx, tc), input)
 		a.watch.observe(tc.Function.Name, input, out, err != nil, time.Since(began))
@@ -563,7 +567,7 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 				images = nil
 				out = strings.ReplaceAll(out, "\n[image attached above — do not call view_image on it]", "")
 				if strings.Contains(out, `"problems":[]`) {
-					shotNote = "\n[runtime note: screenshot saved with 0 runtime problems. Judging is never yours — pass the saved PNG path(s) in artifacts to council (PASS/FAIL) and brother (YES/NOT YET) now. Do NOT call view_image, take more screenshots, or edit files until they answer.]"
+					shotNote = "\n[runtime note: screenshot saved with 0 runtime problems. Judging is never yours — emit BOTH council (PASS/FAIL) AND brother (YES/NOT YET) TOGETHER IN YOUR NEXT REPLY (they run in parallel) with the saved PNG path(s) in artifacts. Do NOT call only one, do NOT call view_image, and do NOT edit files until both answer.]"
 				} else if a.hasCouncil() && a.consecutiveBrokenShotCount()+1 >= 2 {
 					shotNote = "\n[runtime note: 2+ consecutive screenshots reported runtime/WebGL errors without consulting council. Stop probing via headless Chrome — call council RIGHT NOW with the exact error and the relevant source file in artifacts so frontier reasoners diagnose the root cause immediately.]"
 				} else {
@@ -583,10 +587,10 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 			}
 		} else if tc.Function.Name == toolExec {
 			if a.delegateDue(out) {
-				shotNote = "\n[runtime note: your own edits have failed the check twice, so this logic is past your limit. Call delegate_file now for the file that holds it, with this failing output in notes. Do not try a third fix first.]"
+				shotNote = "\n[runtime note: your own edits have failed the check twice, so this logic is past your limit. Call delegate_file now for the file that holds it (or brother if the bug spans multiple files), with this failing output in notes. Do not try a third fix first.]"
 			} else if a.hasCouncil() && strings.Contains(out, "exit_code:") && !strings.Contains(out, "exit_code: 0") && a.consecutiveBashFailCount()+1 >= 3 && a.councilCount() < a.councilBudget() {
 				shotNote = "\n[runtime note: 3 consecutive test/command failures without consulting council. Stop guessing locally — call council RIGHT NOW with the exact failing error and the relevant source file in artifacts so frontier reasoners diagnose the root cause immediately.]"
-			} else if n := a.consecutiveBashProbeCount() + 1; n >= 8 && n%4 == 0 {
+			} else if n := a.consecutiveBashProbeCount() + 1; n >= 5 && n%3 == 2 {
 				if a.hasCouncil() {
 					shotNote = fmt.Sprintf("\n[runtime note: %d shell probes without advancing deliverables (no write_file/screenshot/council). Stop micro-tuning — either ask council for the exact fix if stuck, or move on and build the remaining deliverables now.]", n)
 				} else {
@@ -594,6 +598,10 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 				}
 			} else if isShellFileRead(input) {
 				shotNote = "\n[tip: use read_file(path, offset, limit) or grep/glob instead of bash for reading/searching files — instant and parallel, no cd needed.]"
+			}
+		} else if isWriteTool(tc.Function.Name) && tc.Function.Name != toolDelegate {
+			if a.writeFailDue(out) {
+				shotNote = "\n[runtime note: 2 consecutive edits failed syntax/build checks. Stop piecemeal guessing — either fix all mismatched symbols in one clean edit after reading the exact error, or call delegate_file (single file) / brother (multi-file) with the exact error.]"
 			}
 		} else if isCouncilTool(tc.Function.Name) {
 			if n := a.councilCount() + 1; n >= 3 {
@@ -734,7 +742,7 @@ func (a *Agent) councilBudget() int {
 }
 
 func (a *Agent) brotherBudget() int {
-	if a.visualRun() {
+	if a.visualRun() || a.settings.Review.Contract != "" {
 		return 4
 	}
 	return 2
