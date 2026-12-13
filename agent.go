@@ -606,7 +606,7 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 				shotNote = "\n[runtime note: 3 consecutive test/command failures without consulting council. Stop guessing locally — call council RIGHT NOW with the exact failing error and the relevant source file in artifacts so frontier reasoners diagnose the root cause immediately.]"
 			} else if n := a.consecutiveBashProbeCount() + 1; (n >= 3 && !a.session.verification().wrote) || (n >= 5 && n%3 == 2) {
 				if a.hasCouncil() {
-					shotNote = fmt.Sprintf("\n[runtime note: %d shell probes without advancing deliverables (no write_file/screenshot/council/brother). Stop probing the machine — call brother if you need research/spec, and start writing the real deliverables now.]", n)
+					shotNote = fmt.Sprintf("\n[runtime note: %d shell probes without advancing deliverables (no write_file/screenshot/council/brother). Stop probing — ask council for the exact fix if stuck, or call brother for research/spec and write the real deliverables now.]", n)
 				} else {
 					shotNote = fmt.Sprintf("\n[runtime note: %d shell probes without advancing deliverables (no write_file/screenshot). Stop probing and build/verify the remaining deliverables now.]", n)
 				}

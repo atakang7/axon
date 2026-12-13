@@ -427,9 +427,9 @@ func bashOutputNext(sh *bgShell, status, out string, wait int, matched bool, unt
 		n += "It printed nothing in that time; if it should have, it may be waiting on input, a lock or the network. "
 	}
 	if wait < 300 {
-		n += "Call bash_output(" + sh.ID + ", wait_seconds=300) to wait up to 5 min, "
+		n += "Do other independent work (write remaining files/scripts) while " + sh.ID + " runs instead of polling; call bash_output(" + sh.ID + ", wait_seconds=60) only when you need its output, "
 	} else {
-		n += "Call bash_output(" + sh.ID + ") again to keep waiting, "
+		n += "Call bash_output(" + sh.ID + ") again only when you need its output, "
 	}
 	return n + "or kill_shell(" + sh.ID + ") to stop it.\n"
 }
