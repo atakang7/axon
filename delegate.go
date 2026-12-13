@@ -28,7 +28,7 @@ const delegateDescription = `Have brother (a much stronger engineer, about a min
 
 const delegateRole = "You are my brother, the stronger engineer. A small, fast model will save your file as it is and test it. Write the complete final content of %s yourself: correct for the whole request, every edge case (empty/boundary/invalid inputs, spec corners) handled, matching the project's conventions, no new dependencies. Keep %s self-contained — do NOT import sibling modules that do not exist in the files below. The verbatim request and standard specification always override any speculative assumption in the small model's notes. Answer right away with %s, pasted in the reply (no files, links or canvas), then at most 3 lines on traps.\n\nRequest, verbatim:\n%s\n"
 
-const routeNote = "[runtime note: ONLY use delegate_file if this asks for single-file dense algorithmic logic (a parser, scheduler, calendar/time math, rate limiter/concurrency core, codec, RFC/spec, or non-trivial algorithm). Do NOT use delegate_file for ordinary CRUD, HTTP endpoints/filtering/pagination, CLI flags, renames, or multi-file wiring — edit those yourself in one batched reply.]"
+const routeNote = "[runtime note: ONLY use delegate_file if this asks for single-file dense algorithmic logic (a parser/evaluator, scheduler, calendar/time math, rate limiter/concurrency core, diff/merge, codec, RFC/spec, or non-trivial algorithm). If a single file holds that dense core, delegate THAT file as-is instead of splitting it into new files yourself. Do NOT use delegate_file for ordinary CRUD, HTTP endpoints/filtering/pagination, CLI flags, renames, or multi-file wiring — edit those yourself in one batched reply.]"
 
 // routeDue reports that the open run has read a file and written none yet:
 // the moment to choose who writes. Trigger only after read_file (not bash ls/find)
@@ -184,6 +184,7 @@ func (a *Agent) delegateDue(out string) bool {
 }
 
 var realTestCmd = regexp.MustCompile(`(?i)\b(go\s+test|pytest|unittest|npm\s+test|pnpm\s+test|yarn\s+test|bun\s+test|cargo\s+test|jest|vitest|mvn\s+.*test|gradle.*test|rspec)\b`)
+var zeroTestOut = regexp.MustCompile(`(?i)(\bRan 0 tests\b|\bcollected 0 items\b|\bno test files\b|\b0 passed\b|\b0 tests?\s+ran\b)`)
 
 func isRealTestCommand(cmd string) bool {
 	return !bashWrites.MatchString(cmd) && !strings.Contains(cmd, "<<") && realTestCmd.MatchString(cmd)
@@ -217,8 +218,8 @@ func (a *Agent) settledBlock(name string, input json.RawMessage) string {
 			delegated = delegated || u.name == toolDelegate
 			checks, passed = 0, false
 		case u.name == toolExec && !m.ToolFailed && isRealTestCommand(argString(u.args, "command")):
-			passed = passed || execExitCode(m.Content) == 0
-			if passed {
+			if execExitCode(m.Content) == 0 && !zeroTestOut.MatchString(m.Content) {
+				passed = true
 				checks++
 			}
 		}
