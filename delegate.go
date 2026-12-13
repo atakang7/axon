@@ -26,9 +26,9 @@ const (
 
 const delegateDescription = `Have brother (a much stronger engineer, about a minute, free) write one whole file, and its tests; both are saved for you. Use it at once, before drafting anything yourself, when the file needs dense logic: a parser, scheduler, calendar or time math, rate limiter or concurrency/state math, codec, RFC or spec, a real algorithm, or many edge cases that interact. Also use it when your own version failed its tests twice: put the exact failing output in notes. The user's request and the current file are sent automatically. Not for small or ordinary code, and not for tests alone: write those yourself.`
 
-const delegateRole = "You are my brother, the stronger engineer. A small, fast model will save your file as it is and test it. Write the complete final content of %s yourself: correct for the whole request, every edge case (empty/boundary/invalid inputs, spec corners) handled, matching the project's conventions, no new dependencies. Keep %s self-contained — do NOT import sibling modules that do not exist in the files below. Answer right away with %s, pasted in the reply (no files, links or canvas), then at most 3 lines on traps.\n\nRequest, verbatim:\n%s\n"
+const delegateRole = "You are my brother, the stronger engineer. A small, fast model will save your file as it is and test it. Write the complete final content of %s yourself: correct for the whole request, every edge case (empty/boundary/invalid inputs, spec corners) handled, matching the project's conventions, no new dependencies. Keep %s self-contained — do NOT import sibling modules that do not exist in the files below. The verbatim request and standard specification always override any speculative assumption in the small model's notes. Answer right away with %s, pasted in the reply (no files, links or canvas), then at most 3 lines on traps.\n\nRequest, verbatim:\n%s\n"
 
-const routeNote = "[runtime note: if this asks for code that is a parser, scheduler, calendar or time math, rate limiter or concurrency/state math, codec, RFC or spec, or a real algorithm, your next call once you have read the files is delegate_file with test_path, before any drafting, probing or planning of your own. Otherwise just do it yourself.]"
+const routeNote = "[runtime note: ONLY use delegate_file if this asks for single-file dense algorithmic logic (a parser, scheduler, calendar/time math, rate limiter/concurrency core, codec, RFC/spec, or non-trivial algorithm). Do NOT use delegate_file for ordinary CRUD, HTTP endpoints/filtering/pagination, CLI flags, renames, or multi-file wiring — edit those yourself in one batched reply.]"
 
 // routeDue reports that the open run has read a file and written none yet:
 // the moment to choose who writes. Trigger only after read_file (not bash ls/find)
@@ -82,7 +82,7 @@ func (a *Agent) delegateTool(brother, write Tool) Tool {
 			"path":          strSchema("File brother writes. Replaced whole."),
 			"test_path":     strSchema("The project's test file for it, new or existing. Brother writes it too, existing tests kept. Give it whenever the project has tests or the request wants them."),
 			"context_files": arr(strSchema("Path of a file brother must see to get it right: its callers, its tests, the types it uses.")),
-			"notes":         strSchema("Only what the request does not say: facts you found, or the exact failing output."),
+			"notes":         strSchema("Only verified repo facts (callers, interfaces, exact failing output). Never invent or override spec/domain rules — brother sees the verbatim request."),
 		}, []string{"path"}),
 		Fn: func(ctx context.Context, raw json.RawMessage) (string, error) {
 			var p struct {

@@ -239,7 +239,19 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 		}
 
 		// Consecutive read-only calls run concurrently; see toolGroups.
-		for _, group := range toolGroups(msg.ToolCalls) {
+		// When a reply batches multiple writes/edits, defer afterWrite checks
+		// until the final write in the reply so cross-file edits don't fail
+		// mid-batch or run N-1 redundant builds.
+		groups := toolGroups(msg.ToolCalls)
+		lastWriteGroup := -1
+		for gi, g := range groups {
+			for _, tc := range g {
+				if tc.Function.Name == toolEdit || tc.Function.Name == toolWrite {
+					lastWriteGroup = gi
+				}
+			}
+		}
+		for gi, group := range groups {
 			if turnCtx.Err() != nil {
 				break
 			}
@@ -251,7 +263,11 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 				}})
 			}
 
-			for i, result := range a.runToolGroup(turnCtx, group) {
+			gctx := turnCtx
+			if gi < lastWriteGroup {
+				gctx = withDeferCheck(turnCtx)
+			}
+			for i, result := range a.runToolGroup(gctx, group) {
 				tc := group[i]
 				result = a.dedupRead(result)
 				a.session.Append(result)

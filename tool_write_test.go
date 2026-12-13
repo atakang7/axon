@@ -661,3 +661,21 @@ func TestWriteReplaceStringRequiresContentToBePresent(t *testing.T) {
 		t.Fatalf("explicit deletion did not apply: %q", data)
 	}
 }
+
+func TestWriteDeferCheckSkipsIntermediateAfterWrite(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "broken.json")
+	os.WriteFile(path, []byte("{}\n"), 0644)
+	ws := newFakeWorkspace(dir)
+	tool := WriteTool(ws)
+
+	out, err := tool.Fn(withDeferCheck(context.Background()), mustJSON(t, map[string]any{
+		"path": "broken.json", "mode": "save", "content": "{not json",
+	}))
+	if err != nil {
+		t.Fatalf("deferred write failed: %v", err)
+	}
+	if strings.Contains(out, "check: FAILED") {
+		t.Fatalf("expected deferred write to skip afterWrite check, got: %q", out)
+	}
+}

@@ -152,8 +152,10 @@ func WriteTool(ws Workspace) Tool {
 			if err != nil {
 				return out, err
 			}
-			if check := afterWrite(ctx, paths); check != "" {
-				out += "\n" + check
+			if ctx.Value(deferCheckKey{}) != true {
+				if check := afterWrite(ctx, paths); check != "" {
+					out += "\n" + check
+				}
 			}
 			return out, nil
 		},
@@ -238,6 +240,15 @@ type allowShrinkKey struct{}
 // replacement (used by delegate_file when brother writes a cleaner shorter file).
 func withAllowShrink(ctx context.Context) context.Context {
 	return context.WithValue(ctx, allowShrinkKey{}, true)
+}
+
+type deferCheckKey struct{}
+
+// withDeferCheck tells edit/write_file to skip intermediate afterWrite checks
+// when more write calls follow in the same assistant reply, preventing false
+// compile errors on multi-file batches and avoiding N-1 redundant builds.
+func withDeferCheck(ctx context.Context) context.Context {
+	return context.WithValue(ctx, deferCheckKey{}, true)
 }
 
 // writeSaveMode sets the file's full contents. Creates the file (and any

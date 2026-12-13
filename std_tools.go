@@ -270,8 +270,10 @@ func EditTool(ws Workspace) Tool {
 					return "", err
 				}
 				out := fmt.Sprintf("edited %s (%d replaced, line %d)", p.Path, count, line)
-				if check := afterWrite(ctx, []string{abs}); check != "" {
-					out += "\n" + check
+				if ctx.Value(deferCheckKey{}) != true {
+					if check := afterWrite(ctx, []string{abs}); check != "" {
+						out += "\n" + check
+					}
 				}
 				ledger.saw(abs)
 				return out, nil
@@ -351,8 +353,10 @@ func WriteFileTool(ws Workspace) Tool {
 			if err != nil {
 				return "", err
 			}
-			if check := afterWrite(ctx, []string{abs}); check != "" {
-				out += "\n" + check
+			if ctx.Value(deferCheckKey{}) != true {
+				if check := afterWrite(ctx, []string{abs}); check != "" {
+					out += "\n" + check
+				}
 			}
 			ledger.saw(abs)
 			return out, nil
