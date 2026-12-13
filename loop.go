@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 )
 
 // Step submits one user message and drives the loop until the
@@ -73,6 +74,8 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 	routed := false
 	a.ideal = ""
 	a.runawayCount = 0
+	a.turnStart = time.Now()
+	a.turnStep = 0
 	verifyNotes, echoNotes, textCallNotes, reviewNotes, danglingNotes := 0, 0, 0, 0, 0
 	driftAt := 0
 
