@@ -17,7 +17,7 @@ type Sink interface {
 
 // SinkConfig selects a Sink. Empty means no sink.
 type SinkConfig struct {
-	Dir string `yaml:"dir"` // local folder
+	Dir  string `yaml:"dir"`  // local folder
 	Git  string `yaml:"git"`  // git repo URL; wins over Dir
 	Path string `yaml:"path"` // folder inside the sink everything goes under (the owner's layout, e.g. "runs")
 }
