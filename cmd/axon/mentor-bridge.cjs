@@ -50,6 +50,10 @@ const brotherThreadKey = () => process.env.CORTEX_AGENT_ID
   : (process.env.CORTEX_SESSION_KEY || process.cwd()) + "#brother";
 const EXT_DIR = path.join(CONFIG_DIR, "chrome-extension");
 
+// The hub outlives axon updates, so a start replaces one that runs older code than this file.
+// Raise it with every change to the hub or the frame decoder (hub-version.test.js checks).
+const HUB_VERSION = 1;
+
 const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 
 const trace = (...a) => process.env.MENTOR_TRACE && console.error("[trace " + new Date().toISOString().slice(17, 23) + "]", ...a);
@@ -186,6 +190,7 @@ function runHubDaemon() {
       res.end(JSON.stringify({
         ok: true,
         hubPid: process.pid,
+        hubVersion: HUB_VERSION,
         extensionConnected: Boolean(extSocket && !extSocket.destroyed),
         extensionVersion: extMeta.version,
         ownedCount: extMeta.ownedCount,
@@ -378,7 +383,12 @@ async function ensureHubRunning() {
     HUB_PORT = LOCAL_HUB_PORT;
   }
   const st = await hubGetStatus(600);
-  if (st && st.ok) return st;
+  if (st && st.ok) {
+    if ((st.hubVersion || 0) >= HUB_VERSION || !st.hubPid) return st;
+    try { process.kill(st.hubPid); } catch (e) { if (e.code !== "ESRCH") return st; }
+    hubConfirmed = false;
+    for (let i = 0; i < 20 && await hubGetStatus(300); i++) await sleep(50);
+  }
   const child = cp.spawn(process.execPath, [__filename, "--hub"], {
     detached: true,
     stdio: "ignore",
