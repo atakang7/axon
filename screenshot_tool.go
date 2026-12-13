@@ -31,7 +31,7 @@ var defaultViews = []string{"desktop:1280x800", "phone:390x844:mobile"}
 // Chrome per viewport and returns the PNG paths plus console errors, page
 // exceptions and failed requests.
 func ScreenshotTool(ws Workspace) Tool {
-	return Tool{Name: "screenshot", Description: "Screenshot a page in real headless Chrome with true device emulation: desktop 1280x800 and phone 390x844 by default. Give a local file or folder (it is served over http for you automatically — do NOT start http-server/python -m http.server) or a URL. Returns the PNG paths, optional eval JSON result, every console error, page exception (with file:line) and failed request (with URL), and automatically shows you the first captured PNG in the next turn (no separate view_image call needed).", Schema: obj("object", props{
+	return Tool{Name: "screenshot", Description: "Screenshot a page in real headless Chrome with true device emulation: desktop 1280x800 and phone 390x844 by default. Give a local file or folder (it is served over http for you automatically — do NOT start http-server/python -m http.server) or a URL. Returns the saved PNG paths, optional eval JSON result, every console error, page exception (with file:line) and failed request (with URL). Never call view_image on these screenshots; in mentor/non-vision mode pass the PNG paths in artifacts to council + brother together.", Schema: obj("object", props{
 		"target":    strSchema("Local path (index.html or its folder) or http(s) URL"),
 		"viewports": strSchema("Optional, space separated name:WxH[:mobile], e.g. \"desktop:1280x800\" or \"desktop:1280x800 phone:390x844:mobile\""),
 		"wait_ms":   intSchema("Wait after load before the shot, default 1500 (raise for animations)"),
