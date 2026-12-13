@@ -80,9 +80,12 @@ func (a *Agent) teamBlock(name string, input json.RawMessage) string {
 	if name == "view_image" {
 		var args map[string]any
 		_ = json.Unmarshal(input, &args)
-		p := strings.ToLower(argString(args, "path"))
-		if strings.Contains(p, "axon-shots") {
-			return `no self-review: do not inspect screenshots with view_image in mentor mode. Pass the saved PNG path directly in artifacts to council (PASS/FAIL) and brother (YES/NOT YET).`
+		p := strings.ToLower(strings.ReplaceAll(argString(args, "path"), "\\", "/"))
+		isGeneratedRender := strings.Contains(p, "axon-shots") ||
+			(a.session != nil && a.session.verification().wrote &&
+				(strings.Contains(p, "/build/") || strings.Contains(p, "/renders/") || strings.Contains(p, "/frames/") || strings.Contains(p, "thumb")))
+		if isGeneratedRender {
+			return `no self-review: do not inspect your own rendered screenshots/frames/thumbnails with view_image in mentor mode. Pass the saved PNG path directly in artifacts to council (PASS/FAIL) and brother (YES/NOT YET).`
 		}
 		return ""
 	}
