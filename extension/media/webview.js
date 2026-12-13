@@ -534,17 +534,19 @@
     if (preview) for (const img of document.querySelectorAll("img[data-shot]")) if (img.dataset.shot === key) img.src = preview;
   }
 
-  // A file the agent made or downloaded: click for its folder, or open it.
+  // A file the agent made or downloaded: click for its folder, or open it. In
+  // the web chat the agent is on another machine, so the same click downloads.
   function fileCard(file) {
+    const remote = Boolean(window.axonRemoteFiles);
     const type = /\.([^.]+)$/.exec(file.name);
     const size = file.size < 1024 ? file.size + " B" : file.size < 1048576 ? Math.round(file.size / 1024) + " KB" : (file.size / 1048576).toFixed(1) + " MB";
     return h("div", { class: "file-card" },
-      h("button", { class: "file-main", title: file.path, "aria-label": "Show " + file.name + " in folder", onclick: () => post("revealFile", { path: file.path }) },
+      h("button", { class: "file-main", title: file.path, "aria-label": remote ? "Download " + file.name : "Show " + file.name + " in folder", onclick: () => post("revealFile", { path: file.path }) },
         icon("file"),
         h("span", { class: "file-name", text: file.name }),
         h("span", { class: "file-info", text: (type ? type[1].toUpperCase() + " · " : "") + size })),
       file.openable ? h("button", { class: "btn", text: "Open", "aria-label": "Open " + file.name, onclick: () => post("openFile", { path: file.path }) }) : null,
-      h("button", { class: "btn", text: "Show in folder", "aria-hidden": "true", tabindex: "-1", onclick: () => post("revealFile", { path: file.path }) }));
+      h("button", { class: "btn", text: remote ? "Download" : "Show in folder", "aria-hidden": "true", tabindex: "-1", onclick: () => post("revealFile", { path: file.path }) }));
   }
 
   function changesCard(events) {
