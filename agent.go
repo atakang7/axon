@@ -202,20 +202,27 @@ func (a *Agent) initSessionMessages() {
 // thinking; cutting the spiral and nudging once saves minutes per turn.
 var maxReasoningChars = 4500
 
-const runawayReasoningNote = "[runtime note: your previous thinking exceeded 4,500 characters without calling a tool or answering. Stop deriving, calculating by hand, or planning in your head — act now. Write code directly to files or run a quick shell check to verify.]"
+const runawayReasoningNote = "[runtime note: your previous thinking exceeded 4,500 characters without calling a tool or answering. NEVER draft code, tests, or math in thinking — act now: call delegate_file or brother if the logic is dense, or write/edit files directly.]"
 
 func (a *Agent) chat(ctx context.Context, tools []Tool) (*Msg, error) {
 	if err := a.ensureContextBudget(ctx, tools); err != nil {
 		return nil, err
 	}
 	baseNote := joinNotes(a.idealNote(), a.turnNote)
-	for attempt := 0; attempt < 2; attempt++ {
+	for attempt := 0; attempt < 3; attempt++ {
 		note := baseNote
 		effortOverride := ""
 		switch {
-		case attempt > 0:
+		case attempt >= 2:
 			note = joinNotes(baseNote, runawayReasoningNote)
-			effortOverride = "low"
+			effortOverride = "none"
+		case attempt == 1:
+			note = joinNotes(baseNote, runawayReasoningNote)
+			if strings.EqualFold(a.settings.Model.ReasoningEffort, "low") {
+				effortOverride = "none"
+			} else {
+				effortOverride = "low"
+			}
 		case a.runawayCount >= 3:
 			effortOverride = "low"
 		case a.runawayCount >= 2:
@@ -247,7 +254,7 @@ func (a *Agent) chat(ctx context.Context, tools []Tool) (*Msg, error) {
 				Reasoning: func(t string) {
 					reasonChars += len(t)
 					a.emit(ctx, Event{Kind: KindReasoning, Text: t})
-					if attempt == 0 && maxReasoningChars > 0 && !gotOutput && reasonChars > maxReasoningChars && !runaway {
+					if attempt < 2 && maxReasoningChars > 0 && !gotOutput && reasonChars > maxReasoningChars && !runaway {
 						runaway = true
 						cancelCall()
 					}
