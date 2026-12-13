@@ -9,9 +9,8 @@ const BROTHER_URL = "https://chatgpt.com/";
 const BROTHER_HOLD_MS = 15000;   // a holder silent this long is dead
 const BROTHER_OP_MS = 90000;     // upper bound of one running step
 const BROTHER_IDLE_MS = 60000;   // no axon alive and unused this long: close
-// A chat started in this page keeps a temporary id there until a reload:
-// chatId -> that id, noted when the question went out.
-const brotherAlias = {};
+// A chat started in this page keeps a temporary id there until a page load. The
+// page itself remembers it (data-cx-chat-<chatId>), so an extension reload cannot lose it.
 let brotherLock = null;          // { owner, token, until }
 
 const brotherHolder = () => (brotherLock && brotherLock.until > Date.now() ? brotherLock : null);
@@ -57,10 +56,11 @@ async function ensureBrotherTab() {
 
 // Runs in the page. Only the visible chat counts: ChatGPT keeps the chats it
 // showed before mounted and hidden in the same document.
-async function brotherOpenInPage(chatId, alias, loaded) {
+async function brotherOpenInPage(chatId, loaded) {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const until = async (ms, fn) => { const end = performance.now() + ms; for (;;) { const v = fn(); if (v) return v; if (performance.now() > end) return null; await sleep(50); } };
   const visible = (el) => el && el.getBoundingClientRect().width > 4;
+  const alias = document.documentElement.getAttribute("data-cx-chat-" + chatId);
   const state = () => {
     const page = document.querySelector("[data-app-shell-active-page='true']") || document;
     const urlId = (location.pathname.match(/\/c\/([0-9a-f-]{36})$/) || [])[1] || "";
@@ -123,7 +123,7 @@ async function brotherOpenInPage(chatId, alias, loaded) {
 
 async function brotherOpen(tabId, chatId) {
   const run = async (loaded) => {
-    const [r] = await chrome.scripting.executeScript({ target: { tabId }, args: [chatId, brotherAlias[chatId] || "", loaded], func: brotherOpenInPage });
+    const [r] = await chrome.scripting.executeScript({ target: { tabId }, args: [chatId, loaded], func: brotherOpenInPage });
     return r?.result || { ok: false, reason: "no-result" };
   };
   const first = await run(false);
@@ -140,7 +140,7 @@ async function brotherOpen(tabId, chatId) {
 // JS expressions for CDP: the visible chat's root, and "are we still in our chat".
 const BROTHER_PAGE = `(document.querySelector("[data-app-shell-active-page='true']")||document)`;
 const brotherGuard = (chatId) => chatId
-  ? `(location.pathname==="/c/${chatId}"&&(m=>!m||m.getAttribute("data-above-composer-conversation-id").endsWith("${chatId}")||m.getAttribute("data-above-composer-conversation-id")===${JSON.stringify(brotherAlias[chatId] || "")})(${BROTHER_PAGE}.querySelector("[data-above-composer-conversation-id]")))`
+  ? `(location.pathname==="/c/${chatId}"&&(m=>!m||m.getAttribute("data-above-composer-conversation-id").endsWith("${chatId}")||m.getAttribute("data-above-composer-conversation-id")===document.documentElement.getAttribute("data-cx-chat-${chatId}"))(${BROTHER_PAGE}.querySelector("[data-above-composer-conversation-id]")))`
   : `(location.pathname==="/"&&!${BROTHER_PAGE}.querySelector("[data-turn-key]"))`;
 
 async function brotherSend(tab, params, chatId) {
@@ -158,7 +158,7 @@ async function brotherSend(tab, params, chatId) {
     if (key && now.id) break;
     await new Promise((res) => setTimeout(res, 200));
   }
-  if (now.id && key) brotherAlias[now.id] = now.shown;
+  if (now.id && key && now.shown) await cdp(tab.id, "Runtime.evaluate", { expression: `document.documentElement.setAttribute("data-cx-chat-${now.id}",${JSON.stringify(now.shown)})` });
   return { ok: Boolean(now.id && key), reason: !now.id ? "no-chat-id" : key ? "" : "question-not-shown", sent: true, chatId: now.id, turnKey: key, ms: r.ms };
 }
 
