@@ -113,7 +113,7 @@ func TestRouteBrotherInjectsQualityBarAndAntiAnchoring(t *testing.T) {
 	refOut := a.routeBrother("mentor__brother", json.RawMessage(`{"prompt":"Lock CONTRACT.md from reference","artifacts":["reference.png"]}`))
 	var refArgs map[string]any
 	json.Unmarshal(refOut, &refArgs)
-	if p, _ := refArgs["prompt"].(string); !strings.Contains(p, "extract exact proportions") || strings.Contains(p, "Do NOT anchor") {
+	if p, _ := refArgs["prompt"].(string); !strings.Contains(p, "extract exact numeric proportions") || strings.Contains(p, "Do NOT anchor") {
 		t.Fatalf("pre-write reference image should use brotherPlanRole, got: %q", p)
 	}
 	// Visual review call (with image AFTER a file was written): injects anti-anchoring review framing

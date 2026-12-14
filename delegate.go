@@ -30,7 +30,7 @@ const delegateRole = "You are my brother, the stronger engineer. A small, fast m
 
 const routeNote = "[runtime note: ONLY use delegate_file if this asks for single-file dense algorithmic logic (a parser/evaluator, scheduler, calendar/time math, rate limiter/concurrency core, diff/merge, codec, RFC/spec, non-trivial algorithm) OR an intricate procedural 3D geometry/shader builder (Blender/Three.js hero model). If a single file holds that dense core, delegate THAT file as-is instead of splitting it into new files yourself. Do NOT use delegate_file for ordinary CRUD, HTTP endpoints/filtering/pagination, CLI flags, renames, plain HTML/CSS, or multi-file wiring — edit those yourself in one batched reply.]"
 
-const visualRouteNote = "[runtime note: visual contract task — write pure math/wiring/UI helpers solo in 10-20s and reserve delegate_file for the focused hero 3D visual/scene module (<=240 lines; split giant multi-part assemblies so each delegated file streams in ~80-110s without timing out), batched in parallel with index.html/style.css.]"
+const visualRouteNote = "[runtime note: visual contract task — after brother locks CONTRACT.md, do NOT call brother again for extra specs. Write pure math/wiring/UI helpers solo in 10-20s and reserve delegate_file for ONE focused hero 3D visual/scene file per call (<=250 lines, NO extra_paths — multi-file 3D delegations time out at 165s), batched in parallel with index.html/style.css.]"
 
 func (a *Agent) routeNoteText() string {
 	if a.settings.Review.Contract != "" || a.visualRun() {
@@ -90,7 +90,7 @@ func (a *Agent) delegateTool(brother, write Tool) Tool {
 		Description: delegateDescription,
 		Schema: obj("object", props{
 			"path":          strSchema("Primary file brother writes. Replaced whole."),
-			"extra_paths":   arr(strSchema("Optional: at most 1 additional tightly-coupled core file brother should write in the same reply (max 2 core files total, ~400 lines combined so brother finishes in ~60-110s without timing out).")),
+			"extra_paths":   arr(strSchema("Optional (code-only tasks): at most 1 additional tightly-coupled core file. Do NOT use extra_paths for 3D/visual hero modules — keep 1 focused file per call so brother finishes in ~90-130s without hitting the 165s timeout.")),
 			"test_path":     strSchema("The project's test file for it, new or existing. Brother writes it too, existing tests kept. Give it whenever the project has tests or the request wants them."),
 			"context_files": arr(strSchema("Paths of existing files brother must see (callers, tests, sibling modules, or reference images like reference.png). Text files are embedded automatically; image paths are attached visually as artifacts.")),
 			"notes":         strSchema("Only verified repo facts (callers, interfaces, exact failing output). Never invent or override spec/domain rules — brother sees the verbatim request."),
@@ -113,10 +113,12 @@ func (a *Agent) delegateTool(brother, write Tool) Tool {
 				return "", fmt.Errorf("%s is a test file: write tests yourself, or name the file under test in path and this one in test_path", p.Path)
 			}
 			var extras []string
-			for _, ep := range p.ExtraPaths {
-				ep = strings.TrimSpace(ep)
-				if ep != "" && ep != p.Path && ep != p.Test && len(extras) < 1 {
-					extras = append(extras, ep)
+			if !(a.visualRun() || a.settings.Review.Contract != "") {
+				for _, ep := range p.ExtraPaths {
+					ep = strings.TrimSpace(ep)
+					if ep != "" && ep != p.Path && ep != p.Test && len(extras) < 1 {
+						extras = append(extras, ep)
+					}
 				}
 			}
 			if a.watch.brotherDown() {
@@ -146,8 +148,10 @@ func (a *Agent) delegateTool(brother, write Tool) Tool {
 				}
 				textContext = append(textContext, cf)
 			}
-			// Auto-attach a repo-root reference image if one exists and wasn't explicitly passed.
-			if len(imgArtifacts) == 0 && (a.visualRun() || a.settings.Review.Contract != "") {
+			// Auto-attach a repo-root reference image ONLY if brother has not
+			// already seen an image in this persistent thread (avoids adding
+			// 15-25s of redundant image upload latency near the 165s timeout).
+			if len(imgArtifacts) == 0 && (a.visualRun() || a.settings.Review.Contract != "") && !a.brotherSawImage() {
 				for _, ref := range []string{"reference.png", "reference.jpg", "reference.jpeg", "reference.webp"} {
 					abs := a.session.ResolvePath(ref)
 					if fileExists(abs) {
@@ -438,6 +442,29 @@ func exportSummary(code string) string {
 		return ""
 	}
 	return "\nExports/API (wire directly without re-reading):\n" + strings.Join(sigs, "\n")
+}
+
+// brotherSawImage reports whether brother already received an image artifact in
+// the current run (its persistent web chat thread retains earlier attachments).
+func (a *Agent) brotherSawImage() bool {
+	if a.session == nil {
+		return false
+	}
+	runs := sessionRuns(a.session)
+	if len(runs) == 0 {
+		return false
+	}
+	uses := toolUses(a.session)
+	for _, m := range a.session.Messages[runs[len(runs)-1].start+1:] {
+		if m.Role != "tool" || m.ToolFailed {
+			continue
+		}
+		u := uses[m.ToolCallID]
+		if isBrotherTool(u.name) && sentImage(u.args) {
+			return true
+		}
+	}
+	return false
 }
 
 var fenceLine = regexp.MustCompile("^(`{3,})[^`]*$")
