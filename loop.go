@@ -163,9 +163,10 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 		}
 
 		if len(msg.ToolCalls) == 0 {
-			// Work that passed its checks does not wait for a late answer; only
-			// a visual change does, because there brother's taste is the check.
-			wait := a.session.verification().state != "verified" || a.session.reviewState().changed
+			// Work that passed its checks does not wait for a late answer unless
+			// this is a visual/contract run (where passing a non-visual helper
+			// test before brother locks the contract is only pre-brother prep).
+			wait := a.session.verification().state != "verified" || a.session.reviewState().changed || a.visualRun() || strings.TrimSpace(a.settings.Review.Contract) != ""
 			if ans := a.brotherAnswer(ctx, wait); ans != "" {
 				// Persist brother's answer in session history (not ephemeral turnNote,
 				// which vanishes after one tool call and leaves the model thinking
