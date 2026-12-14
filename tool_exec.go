@@ -293,6 +293,9 @@ func runForeground(ctx context.Context, p *execInput, resolvedDir string, output
 	if note == "" && bgChild {
 		note = "a background child still holds the output; its later output is not shown. Start servers with run_in_background"
 	}
+	if note == "" && looksLikeShellFilePatch(p.Command) {
+		note = "use edit/write_file instead of shell sed/heredoc/python patches — cleaner, faster, no quoting bugs"
+	}
 	return formatExec(p.Command, cmd.Dir, code, p.ExpectedOutcome, tailed, dropped+hidden, false, note), nil
 }
 
@@ -402,15 +405,28 @@ func BashOutputTool(shells *BackgroundShells, lim Limits) Tool {
 					b.WriteString("\n")
 				}
 			}
-			b.WriteString(bashOutputNext(sh, status, out, wait, matched, p.Until))
+			emptyPolls := 0
+			if status == "running" && wait > 0 {
+				emptyPolls = sh.recordPoll(out != "")
+			}
+			b.WriteString(bashOutputNext(sh, status, out, wait, matched, p.Until, emptyPolls))
 			return b.String(), nil
 		},
 	}
 }
 
+// shellFilePatchPattern matches common shell-based file editing/creation
+// anti-patterns (sed -i, cat > file <<EOF, python - <<EOF) that should use
+// edit or write_file instead.
+var shellFilePatchPattern = regexp.MustCompile(`(?i)(\bsed\s+-i\b|\bcat\s+>>?\s*\S+\s*<<|\bpython3?\s+-\s*<<)`)
+
+func looksLikeShellFilePatch(cmd string) bool {
+	return shellFilePatchPattern.MatchString(cmd)
+}
+
 // bashOutputNext tells the agent what to do when the wait ended without the
 // shell finishing.
-func bashOutputNext(sh *bgShell, status, out string, wait int, matched bool, until string) string {
+func bashOutputNext(sh *bgShell, status, out string, wait int, matched bool, until string, emptyPolls int) string {
 	switch {
 	case matched:
 		return "next: output matched " + strconv.Quote(until) + "; the shell is still running.\n"
@@ -421,6 +437,9 @@ func bashOutputNext(sh *bgShell, status, out string, wait int, matched bool, unt
 		return "next: it failed; read the lines above for the cause before rerunning.\n"
 	case wait == 0:
 		return ""
+	}
+	if out == "" && emptyPolls >= 2 {
+		return fmt.Sprintf("next: STILL RUNNING with 0 new output across %d consecutive polls — process is likely hung or blocked. Do NOT poll again; call kill_shell(%s) and isolate a minimal repro or check why it blocked.\n", emptyPolls, sh.ID)
 	}
 	n := "next: still running after " + strconv.Itoa(wait) + " s. " + portNote(out)
 	if out == "" {

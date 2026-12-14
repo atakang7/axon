@@ -41,7 +41,8 @@
     "py-expr-eval": [
       {"version": "v19", "route": "pearl-research/fp4", "effort": "low", "verdict": "PASS 6/6", "wall_s": 102, "calls": 16, "tool_calls": 23, "completion_tokens": 16894, "cost_usd": 0.0070},
       {"version": "v20", "commit": "be3638a", "route": "pearl-research/fp4", "effort": "low", "verdict": "PASS 6/6", "wall_s": 53, "calls": 12, "tool_calls": 18, "completion_tokens": 11788, "cost_usd": 0.0051},
-      {"version": "v21", "commit": "888a592", "route": "pearl-research/fp4", "effort": "low", "verdict": "PASS 6/6", "wall_s": 145, "axon_s": 49, "calls": 12, "tool_calls": 15, "completion_tokens": 4229, "cost_usd": 0.0034}
+      {"version": "v21", "commit": "888a592", "route": "pearl-research/fp4", "effort": "low", "verdict": "PASS 6/6", "wall_s": 145, "axon_s": 49, "calls": 12, "tool_calls": 15, "completion_tokens": 4229, "cost_usd": 0.0034},
+      {"version": "v41", "route": "pearl-research/fp4", "effort": "low", "verdict": "PASS 6/6", "wall_s": 102, "axon_s": 9, "calls": 4, "tool_calls": 6, "prompt_tokens": 48538, "completion_tokens": 934, "cost_usd": 0.0010, "note": "multi-file delegate_file (extra_paths) theoretical minimum: read_file:4 + delegate_file:1 + bash:1, 0 errors/dups/nudges"}
     ],
     "py-diff3": [
       {"version": "v19", "route": "pearl-research/fp4", "effort": "low", "verdict": "PASS 6/6", "wall_s": 60, "axon_s": 17, "calls": 7, "tool_calls": 8, "completion_tokens": 1582, "cost_usd": 0.0013},

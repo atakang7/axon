@@ -293,6 +293,11 @@ func writeSaveModeOpts(ws Workspace, abs, content string, allowShrink bool) (str
 }
 
 func rejectSuspiciousSaveShrink(abs, oldContent, newContent string) error {
+	// CONTRACT.md is explicitly shortened when the contract-first gate asks for a
+	// compact contract, so never block shrinking it.
+	if strings.EqualFold(filepath.Base(abs), "CONTRACT.md") {
+		return nil
+	}
 	oldLines := lineCount(oldContent)
 	newLines := lineCount(newContent)
 	if oldLines < 20 {
