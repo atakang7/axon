@@ -149,7 +149,11 @@ func (a *Agent) teamBlock(name string, input json.RawMessage) string {
 			if strings.Contains(m.Content, `"problems":`) && !strings.Contains(m.Content, `"problems":[]`) {
 				continue
 			}
-			if isViewImage(u.name) && !made {
+			vp := strings.ToLower(strings.ReplaceAll(argString(u.args, "path"), "\\", "/"))
+			if idx := strings.LastIndex(vp, "/"); idx >= 0 {
+				vp = vp[idx+1:]
+			}
+			if isViewImage(u.name) && (!made || strings.Contains(vp, "ref") || strings.Contains(vp, "mockup") || strings.Contains(vp, "target") || strings.Contains(vp, "ideal")) {
 				continue
 			}
 			lastShot, forwarded = i, false
