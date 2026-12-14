@@ -323,6 +323,8 @@ const writeFileDescription = `Write a whole file: create a new one, or replace a
 
 // WriteFileTool creates or replaces a whole file.
 func WriteFileTool(ws Workspace) Tool {
+	var createdMu sync.Mutex
+	created := map[string]bool{}
 	return Tool{
 		Name:        toolWrite,
 		Description: writeFileDescription,
@@ -349,9 +351,17 @@ func WriteFileTool(ws Workspace) Tool {
 			if why := ledger.mayChange(abs); why != "" {
 				return "", fmt.Errorf("%s", why)
 			}
-			out, err := writeSaveModeOpts(ws, abs, *p.Content, ctx.Value(allowShrinkKey{}) == true)
+			createdMu.Lock()
+			wasCreated := created[abs]
+			createdMu.Unlock()
+			out, err := writeSaveModeOpts(ws, abs, *p.Content, ctx.Value(allowShrinkKey{}) == true || wasCreated)
 			if err != nil {
 				return "", err
+			}
+			if strings.HasSuffix(out, "(created)") {
+				createdMu.Lock()
+				created[abs] = true
+				createdMu.Unlock()
 			}
 			if ctx.Value(deferCheckKey{}) != true {
 				if check := afterWrite(ctx, []string{abs}); check != "" {
