@@ -30,7 +30,7 @@ type run struct{ start, end int }
 func sessionRuns(s *Session) []run {
 	var runs []run
 	for i, m := range s.Messages {
-		if m.Role != "user" {
+		if m.Role != "user" || strings.HasPrefix(m.Content, "Brother's answer just arrived") {
 			continue
 		}
 		if n := len(runs); n > 0 {
