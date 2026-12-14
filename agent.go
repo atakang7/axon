@@ -625,8 +625,8 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 			}
 		} else if isCouncilTool(tc.Function.Name) || isBrotherTool(tc.Function.Name) {
 			if isCouncilTool(tc.Function.Name) {
-				if n := a.councilCount() + 1; n >= 3 {
-					shotNote = fmt.Sprintf("\n[runtime note: council review #%d — batch ALL remaining fixes into ONE final edit round, verify tests, then wrap up with brother sign-off.]", n)
+				if n := a.councilCount() + 1; n >= 2 {
+					shotNote = fmt.Sprintf("\n[runtime note: council review #%d — batch ALL remaining high-impact fixes into ONE final edit round, take ONE verification screenshot, get final sign-off, and finish cleanly.]", n)
 				}
 			}
 			if (strings.Contains(out, "NOT YET") || strings.Contains(out, "FAIL")) &&
