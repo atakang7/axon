@@ -27,7 +27,7 @@ async function hub(connected = true) {
 async function run(hubs, steps, localPort = 1) {
   const code = `const b = require(${JSON.stringify(BRIDGE)});
     (async () => { const out = []; for (const [n, a] of ${JSON.stringify(steps)}) { try { out.push(await b.handleBrowserTool(n, a)); } catch (e) { out.push('ERR ' + e.message); } }
-    console.log(JSON.stringify({ out, enum: (b.BROWSER_TOOLS.find((t) => t.name === 'new_page').inputSchema.properties.browser || {}).enum })); process.exit(0); })();`;
+    console.log(JSON.stringify({ out, enum: (b.BROWSER_TOOLS.find((t) => t.name === 'new_page').inputSchema.properties.browser || {}).enum, required: b.BROWSER_TOOLS.find((t) => t.name === 'new_page').inputSchema.required || [] })); process.exit(0); })();`;
   const env = { ...process.env, CORTEX_CHROME_HUB: hubs, CORTEX_CHROME_HUB_PORT: String(localPort), CORTEX_AGENT_ID: '' };
   const { stdout } = await new Promise((resolve, reject) => cp.execFile(process.execPath, ['-e', code], { env, timeout: 15000 }, (e, stdout) => (e ? reject(e) : resolve({ stdout }))));
   return JSON.parse(stdout);
@@ -44,6 +44,7 @@ test('pc is the default, lab is used when asked for, and the choice sticks', asy
       ['new_page', { url: 'https://c.test', browser: 'phone' }],
     ]);
     assert.deepStrictEqual(r.enum, ['pc', 'lab']);
+    assert.ok(r.required.includes('browser'));
     assert.deepStrictEqual(pc.calls, ['new_page', 'select_page', 'hover']);
     assert.deepStrictEqual(lab.calls, ['new_page', 'click']);
     assert.match(r.out[0], /^\[pc browser\]/);
@@ -76,6 +77,7 @@ test('with one browser there is nothing to choose', async () => {
   try {
     const r = await run('', [['new_page', { url: 'https://a.test' }]], only.port);
     assert.strictEqual(r.enum, undefined);
+    assert.ok(!r.required.includes('browser'));
     assert.strictEqual(r.out[0], 'new_page');
   } finally { only.close(); }
 });
