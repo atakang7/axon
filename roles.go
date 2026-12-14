@@ -116,21 +116,25 @@ func (a *Agent) routeBrother(name string, input json.RawMessage) json.RawMessage
 	hasBuilt := pendingShot != "" || (a.session != nil && a.session.verification().wrote)
 	if sentImage(args) && hasBuilt {
 		ensureRealImageArtifact(args, pendingShot)
-		// Brother runs in a persistent thread: if it already received a
-		// user-supplied reference image earlier in this run, avoid re-uploading
-		// that large reference PNG alongside new rendered shots (prevents
-		// multi-file upload drops on ChatGPT Web).
+		// Brother runs in a persistent thread: once it has already seen an image
+		// earlier in this run, send AT MOST ONE fresh generated hero shot
+		// (preferring desktop over phone) so ChatGPT Web's persistent-thread
+		// multi-file uploader never drops new attachments on Round 2+.
+		// Council (fresh tabs) still receives every viewport screenshot.
 		if a.brotherSawImage() {
 			if raw, ok := args["artifacts"].([]any); ok && len(raw) > 1 {
-				var shots []any
+				var hero any
 				for _, item := range raw {
-					if ps, ok := item.(string); ok && isImagePath(ps) && !isGeneratedShotPath(ps) {
+					ps, ok := item.(string)
+					if !ok || !isImagePath(ps) || !isGeneratedShotPath(ps) {
 						continue
 					}
-					shots = append(shots, item)
+					if hero == nil || strings.Contains(strings.ToLower(ps), "desktop") {
+						hero = item
+					}
 				}
-				if len(shots) > 0 {
-					args["artifacts"] = shots
+				if hero != nil {
+					args["artifacts"] = []any{hero}
 				}
 			}
 		}

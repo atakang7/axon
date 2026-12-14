@@ -96,6 +96,7 @@
       - `web-3d-tube-amp` (`v84`: **1959 Fender Tweed Deluxe 5E3** predicted from scratch, **0 tool_errors, 0 dups, 94% cache hit, 14/14 PASS, \$0.0139**; Pass 1 already studio-grade).
       - `web-3d-valentine-typewriter` (`v85`: **1969 Olivetti Valentine** predicted from scratch, **19 calls, 28 tools, 13/13 PASS, both `delegate_file` succeeded 175s+100s, \$0.0089**; Pass 1 rendered glossy red ABS + `olivetti/valentine` print + 4-row QWERTY + mid-strike typebar arc + sliding platen carriage).
       - `web-3d-tourbillon-clock` (`v85-base` → `v86`: **Swiss Skeleton Tourbillon Desk Clock** predicted from scratch, **-20% calls [35→28], +20% batching [1.89 calls/reply], -67% reads [12→4], -33% prompt tok, -67% dups, 0 trailing-prose leaks, 15/15 PASS, 2 full `brother+council` rounds**; exposed r155+ metre-scale `SpotLight` `1200` overexposure → physically calibrated in `v2.17.87`).
+      - `web-3d-brass-sextant` (`v87-base`: **Antique Brass Marine Sextant** predicted from scratch, **record 1m04s hero `delegate_file` launch [90.3s, 387L, 0 trailing-prose leaks], 23/23 navmath tests PASS solo in 45s, 91% cache hit, 1 error, 1 dup, 3 full polish rounds**; warm patinated cast-brass A-frame + engraved silvered limb + micrometer drum + mirrors + colored sun shades + stepped telescope + nautical chart shadow; exposed ChatGPT Web dropping 2-PNG persistent-thread uploads on Round 2+ → capped to 1 desktop hero shot in `v2.17.88`).
 
 ---
 
