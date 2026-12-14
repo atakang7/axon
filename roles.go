@@ -116,26 +116,39 @@ func (a *Agent) routeBrother(name string, input json.RawMessage) json.RawMessage
 	hasBuilt := pendingShot != "" || (a.session != nil && a.session.verification().wrote)
 	if sentImage(args) && hasBuilt {
 		ensureRealImageArtifact(args, pendingShot)
-		// Brother runs in a persistent thread: once it has already seen an image
-		// earlier in this run, send AT MOST ONE fresh generated hero shot
-		// (preferring desktop over phone) so ChatGPT Web's persistent-thread
-		// multi-file uploader never drops new attachments on Round 2+.
-		// Council (fresh tabs) still receives every viewport screenshot.
-		if a.brotherSawImage() {
-			if raw, ok := args["artifacts"].([]any); ok && len(raw) > 1 {
-				var hero any
-				for _, item := range raw {
-					ps, ok := item.(string)
-					if !ok || !isImagePath(ps) || !isGeneratedShotPath(ps) {
-						continue
-					}
-					if hero == nil || strings.Contains(strings.ToLower(ps), "desktop") {
-						hero = item
-					}
+		// Brother runs in a persistent ChatGPT Web thread whose multi-file
+		// uploader drops attachments when 2+ PNGs are sent at once. Always cap
+		// generated shots to AT MOST ONE fresh desktop hero PNG (keeping an
+		// unseen user-supplied reference image only on Round 1). Council (fresh
+		// tabs) still receives every viewport screenshot.
+		if raw, ok := args["artifacts"].([]any); ok && len(raw) > 1 {
+			var hero any
+			var unseenRef any
+			sawImg := a.brotherSawImage()
+			for _, item := range raw {
+				ps, ok := item.(string)
+				if !ok || !isImagePath(ps) {
+					continue
 				}
-				if hero != nil {
-					args["artifacts"] = []any{hero}
+				if !isGeneratedShotPath(ps) {
+					if !sawImg && unseenRef == nil {
+						unseenRef = item
+					}
+					continue
 				}
+				if hero == nil || strings.Contains(strings.ToLower(ps), "desktop") {
+					hero = item
+				}
+			}
+			var capped []any
+			if unseenRef != nil {
+				capped = append(capped, unseenRef)
+			}
+			if hero != nil {
+				capped = append(capped, hero)
+			}
+			if len(capped) > 0 {
+				args["artifacts"] = capped
 			}
 		}
 		args["prompt"] = brotherReviewRole + p
