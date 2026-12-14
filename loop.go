@@ -167,10 +167,16 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 			// a visual change does, because there brother's taste is the check.
 			wait := a.session.verification().state != "verified" || a.session.reviewState().changed
 			if ans := a.brotherAnswer(ctx, wait); ans != "" {
-				a.turnNote = "You were about to finish, but brother's answer just arrived; it is below." + ans + "\nCheck the work against it: fix what it requires, then finish."
+				// Persist brother's answer in session history (not ephemeral turnNote,
+				// which vanishes after one tool call and leaves the model thinking
+				// brother never replied).
+				a.session.Append(Msg{
+					Role:    "user",
+					Content: "Brother's answer just arrived; proceed using it (do not wait again):" + ans,
+				})
 				a.turnCancel.Store(nil)
 				cancel()
-				a.emit(ctx, Event{Kind: KindInfo, Text: "brother answered after the work; checking the work against it"})
+				a.emit(ctx, Event{Kind: KindInfo, Text: "brother answered; resuming with brother's direction"})
 				continue
 			}
 			// A turn that changed files ends after something checked them,
