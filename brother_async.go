@@ -65,6 +65,22 @@ func (a *Agent) asyncBrother(name, id string) bool {
 // waitBrotherPending waits for any in-flight background brother call to finish
 // before another call (e.g. delegate_file or a second brother call) uses the
 // same brother tab, preventing concurrent prompt collisions.
+// brotherInFlight reports whether a background brother call is still running.
+func (a *Agent) brotherInFlight() bool {
+	a.brotherMu.Lock()
+	p := a.brother
+	a.brotherMu.Unlock()
+	if p == nil {
+		return false
+	}
+	select {
+	case <-p.done:
+		return false
+	default:
+		return true
+	}
+}
+
 func (a *Agent) waitBrotherPending(ctx context.Context) {
 	a.brotherMu.Lock()
 	p := a.brother
