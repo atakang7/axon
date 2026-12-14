@@ -82,7 +82,7 @@ func (a *Agent) delegateTool(brother, write Tool) Tool {
 			"path":          strSchema("Primary file brother writes. Replaced whole."),
 			"extra_paths":   arr(strSchema("Optional: at most 1 additional tightly-coupled core file brother should write in the same reply (max 2 core files total, ~400 lines combined so brother finishes in ~60-110s without timing out).")),
 			"test_path":     strSchema("The project's test file for it, new or existing. Brother writes it too, existing tests kept. Give it whenever the project has tests or the request wants them."),
-			"context_files": arr(strSchema("Path of a file brother must see to get it right: its callers, its tests, the types it uses.")),
+			"context_files": arr(strSchema("Paths of existing files brother must see (callers, tests, sibling modules written earlier). Brother receives their full text automatically — pass paths here instead of slicing/reading them yourself.")),
 			"notes":         strSchema("Only verified repo facts (callers, interfaces, exact failing output). Never invent or override spec/domain rules — brother sees the verbatim request."),
 		}, []string{"path"}),
 		Fn: func(ctx context.Context, raw json.RawMessage) (string, error) {
@@ -157,7 +157,7 @@ func (a *Agent) delegateTool(brother, write Tool) Tool {
 					outs = append(outs, fmt.Sprintf("brother wrote its tests, %s (%d lines).\n%s", p.Test, strings.Count(testCode, "\n"), tested))
 					left = "run the tests ONCE; if they pass, do NOT read or edit brother's files — only wire any callers/exports or docs the request names, then report."
 				}
-				return fmt.Sprintf("%s\nBrother's notes: %s\nHe is stronger than you at this logic, so do not re-read, review, research or cross-check it, and do not ask council about it. Left to do: %s Fix a small miss with edit; for a deeper one call delegate_file again with the failing output in notes.", strings.Join(outs, "\n"), short(brotherSentence(rest), 600), left), nil
+				return fmt.Sprintf("%s\nBrother's notes: %s\nHe is stronger than you at this logic, so do not re-read, review, research or cross-check it, and do not ask council about it (if a later delegate_file needs its exports, pass its path in context_files — brother sees it automatically). Left to do: %s Fix a small miss with edit; for a deeper one call delegate_file again with the failing output in notes.", strings.Join(outs, "\n"), short(brotherSentence(rest), 600), left), nil
 			}
 			code, test := "", ""
 			if p.Test != "" && len(blocks) >= 2 {
