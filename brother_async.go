@@ -136,7 +136,7 @@ func (a *Agent) brotherAnswer(ctx context.Context, wait bool) string {
 	}
 	extra := ""
 	if p.delegateDeferred {
-		extra = "\n\n[delegate_file is now unblocked — call delegate_file now (batching up to 3 tightly-coupled core files via extra_paths) so brother writes the core logic/geometry cleanly in one shot instead of hand-writing it solo.]"
+		extra = "\n\n[delegate_file is now unblocked — call delegate_file now for the single hardest core file (plus at most 1 small tightly-coupled file via extra_paths, <=400 lines total) so brother writes it cleanly in ~60-110s without timing out.]"
 	}
 	return "\n\n[brother answered: HERE is the answer to your first brother call (it arrived after your last tool call). These are the acceptance criteria; put each into todo_write, give each a test, and fix what your work so far misses:]\n" + p.out + extra
 }
