@@ -29,24 +29,39 @@ import (
 // judging so taste and correctness never mix.
 var judgeSites = []any{"claude", "gemini"}
 
-const judgeRole = "Hey, could you take an honest look at this for me? Context: this was built by a small, fast executor model with raw coding speed but no taste or judgment — do NOT anchor to low quality or assume a bare-bones prototype is acceptable. Keep your reply tight and fast (3 crisp sentences max, no essays): tell me straight what's broken, missing, visually defective, or far below the requested quality bar, and end with one line: PASS if it works and meets the bar, FAIL if it doesn't.\n\n"
+const judgeRole = "Hey, could you take an honest look at this for me? Context: this was built by a small, fast executor model with raw coding speed but no taste or judgment — do NOT anchor to low quality or assume a bare-bones prototype is acceptable. If a reference image is attached alongside the render, compare them side-by-side and call out every proportion, alignment, material, or lighting mismatch. Keep your reply tight and fast (3 crisp sentences max, no essays): tell me straight what's broken, missing, visually defective, or far below the requested quality bar, and end with one line: PASS if it works and meets the bar, FAIL if it doesn't.\n\n"
 
-const brotherPlanRole = "You are my brother (the user on my best day). A small, fast executor with zero taste will build this — give crisp, converging orders in under 170 words (no fluff, no boilerplate code dumps): (1) non-negotiable visual/craft bar and layer-by-layer visual progression — beyond the functional checklist, name the 3-5 concrete physical/visual micro-details (edge catch-lights/chamfers, surface grain/patina, light interaction across surfaces, secondary micro-motion, atmospheric depth) that make this feel like a real living object rather than a sterile diagram, (2) exact stack, files, and feasible render/build budget so the full end-to-end deliverable actually completes, (3) top 2-3 technical traps to avoid, (4) concrete done-check. If a CONTRACT.md is attached and covers the real goal and bar, reply AGREED (plus up to 3 short bullet tweaks — only reply NOT YET if a major requirement is genuinely missing).\n\n"
+const brotherPlanRole = "You are my brother (the user on my best day). A small, fast executor with zero taste will build this — give crisp, converging orders in under 170 words (no fluff, no boilerplate code dumps): (1) non-negotiable visual/craft bar and layer-by-layer visual progression — if a reference image is attached, extract exact proportions, palette, lighting, and surface micro-details directly from it; beyond the functional checklist, name the 3-5 concrete physical/visual micro-details (edge catch-lights/chamfers, surface grain/patina, light interaction across surfaces, secondary micro-motion, atmospheric depth) that make this feel like a real living object rather than a sterile diagram, (2) exact stack, files, and feasible render/build budget so the full end-to-end deliverable actually completes, (3) top 2-3 technical traps to avoid, (4) concrete done-check. If a CONTRACT.md is attached and covers the real goal and bar, reply AGREED (plus up to 3 short bullet tweaks — only reply NOT YET if a major requirement is genuinely missing).\n\n"
 
 const brotherCodeRole = "You are my brother, the stronger senior engineer. A small, fast executor is asking for engineering direction — give a crisp, high-signal answer in under 120 words (no fluff, no boilerplate): exact root cause or invariants, top edge cases/traps, and concrete fix steps.\n\n"
 
-const brotherReviewRole = "You are my brother (the user's taste and discernment bar). A small, fast executor built this screenshot. Do NOT anchor to low quality or settle for a sterile checklist diagram. Judge strictly against the original request, locked quality bar, and living-object craft (lighting, proportions, edge catch-lights, material richness, absence of visual glitches): reply YES if it genuinely feels crafted and alive, or NOT YET with the top 2-3 exact structural/micro-detail fixes (under 100 words).\n\n"
+const brotherReviewRole = "You are my brother (the user's taste and discernment bar). A small, fast executor built this screenshot. Do NOT anchor to low quality or settle for a sterile checklist diagram. If a reference image is attached alongside the render, compare them side-by-side and call out every proportion, alignment, material, or lighting mismatch. Judge strictly against the original request, locked quality bar, and living-object craft (lighting, proportions, edge catch-lights, material richness, absence of visual glitches): reply YES if it genuinely feels crafted and alive, or NOT YET with the top 2-3 exact structural/micro-detail fixes (under 100 words).\n\n"
 
-// ensureRealImageArtifact replaces missing/hallucinated image paths (or adds
-// the pending unreviewed screenshot when none is present) so council/brother
-// never waste a round replying "No image attached".
+// isGeneratedShotPath reports whether p looks like a rendered screenshot/frame
+// rather than a user-supplied reference image.
+func isGeneratedShotPath(p string) bool {
+	norm := "/" + strings.TrimPrefix(strings.ToLower(strings.ReplaceAll(strings.TrimSpace(p), "\\", "/")), "/")
+	return strings.Contains(norm, "axon-shots") ||
+		strings.Contains(norm, "/build/") ||
+		strings.Contains(norm, "/renders/") ||
+		strings.Contains(norm, "/frames/") ||
+		strings.Contains(norm, "/stills/") ||
+		strings.Contains(norm, "/shots/") ||
+		strings.Contains(norm, "thumb")
+}
+
+// ensureRealImageArtifact replaces missing/hallucinated image paths and ensures
+// the pending unreviewed screenshot is attached alongside any reference image,
+// so council/brother never waste a round replying "No image attached" or only
+// seeing a user-supplied reference photo without the rendered screenshot.
 func ensureRealImageArtifact(args map[string]any, pendingShot string) bool {
 	if pendingShot == "" {
 		return sentImage(args)
 	}
 	raw, _ := args["artifacts"].([]any)
 	kept := make([]any, 0, len(raw)+1)
-	hasRealImg := false
+	hasShot := false
+	pendingNorm := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(pendingShot), "\\", "/"))
 	for _, item := range raw {
 		p, ok := item.(string)
 		if !ok {
@@ -55,7 +70,10 @@ func ensureRealImageArtifact(args map[string]any, pendingShot string) bool {
 		}
 		if isImagePath(p) {
 			if fileExists(p) {
-				hasRealImg = true
+				pNorm := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(p), "\\", "/"))
+				if pNorm == pendingNorm || isGeneratedShotPath(p) {
+					hasShot = true
+				}
 				kept = append(kept, p)
 			}
 			// drop non-existent/hallucinated image paths
@@ -63,7 +81,7 @@ func ensureRealImageArtifact(args map[string]any, pendingShot string) bool {
 		}
 		kept = append(kept, p)
 	}
-	if !hasRealImg {
+	if !hasShot {
 		kept = append(kept, pendingShot)
 		args["artifacts"] = kept
 		return true
@@ -80,8 +98,8 @@ func isImagePath(p string) bool {
 }
 
 // routeBrother injects the Two-Door framing into brother calls:
-// - Turn 1 / planning (no image artifacts, not a driftCheck): fast, high-signal quality-bar lock.
-// - Visual review (image artifacts): anti-anchoring taste judgment against the locked quality bar.
+// - Turn 1 / planning (no files written yet, even if a reference image is attached): fast, high-signal quality-bar lock.
+// - Visual review (image artifacts after files were written or a screenshot was captured): anti-anchoring taste judgment against the locked quality bar.
 func (a *Agent) routeBrother(name string, input json.RawMessage) json.RawMessage {
 	if !isBrotherTool(name) {
 		return input
@@ -94,10 +112,12 @@ func (a *Agent) routeBrother(name string, input json.RawMessage) json.RawMessage
 	if strings.HasPrefix(p, "You are my brother") || strings.HasPrefix(p, "Hey, quick pause") {
 		return input
 	}
-	if sentImage(args) {
-		ensureRealImageArtifact(args, a.unreviewedShotPath())
+	pendingShot := a.unreviewedShotPath()
+	hasBuilt := pendingShot != "" || (a.session != nil && a.session.verification().wrote)
+	if sentImage(args) && hasBuilt {
+		ensureRealImageArtifact(args, pendingShot)
 		args["prompt"] = brotherReviewRole + p
-	} else if a.visualRun() || strings.TrimSpace(a.settings.Review.Contract) != "" {
+	} else if a.visualRun() || strings.TrimSpace(a.settings.Review.Contract) != "" || sentImage(args) {
 		args["prompt"] = brotherPlanRole + p
 	} else {
 		args["prompt"] = brotherCodeRole + p
