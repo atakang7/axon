@@ -19,13 +19,14 @@ import (
 // punycode 117 s alone, 43 s from brother, both 7/7.
 
 const (
-	toolDelegate    = "delegate_file"
-	delegateTimeout = 190 * time.Second
-	delegateBudget  = 2         // answers per run (~90-140s each; keeps visual/coding runs well within wall time)
-	delegateContext = 60 * 1024 // bytes of files sent along
+	toolDelegate         = "delegate_file"
+	delegateTimeout      = 190 * time.Second
+	delegateBudget       = 2         // coding runs
+	visualDelegateBudget = 3         // multi-stage visual/creative runs (hero asset + cinematography/lighting + polish)
+	delegateContext      = 60 * 1024 // bytes of files sent along
 )
 
-const delegateDescription = `Have brother (a much stronger engineer, ~60-130s, free) write ONE focused core module (<=300 lines); saved for you. Call AT MOST ONE delegate_file per reply (never batch two delegate_file calls together — they share one brother tab and collide). Use it before drafting solo when a file needs dense logic OR hero 3D visual/geometry/camera/lighting craftsmanship. On visual/3D tasks, NEVER call delegate_file on pure testable state/math helpers — write them solo in 15s and reserve both delegate_file slots for ONE unified hero visual/3D module (geometry + materials + lighting/PMREM + camera together: Pass 1 build + Pass 2 polish after brother/council critique). Also use it when your own version failed its tests twice or council/brother rejected visual geometry/framing. Not for ordinary CRUD, plain HTML/CSS wiring, or tests alone.`
+const delegateDescription = `Have brother (a frontier specialist engineer/artist, ~60-130s, free) write ONE focused specialized module (<=350 lines); saved for you. Call AT MOST ONE delegate_file per reply (never batch two delegate_file calls together — they share one brother tab and collide). To run in parallel with brother, launch any long local job (TTS, Whisper, build, render) with bash(run_in_background: true) right before calling delegate_file so both execute concurrently. Use delegate_file for dense algorithmic logic OR any specialized visual/creative craft you lack mastery in (3D modeling/shading, camera choreography/lighting, animation pipelines, graphic/thumbnail composition). On visual/3D tasks, write pure testable state/math helpers and deterministic glue solo in 15s and reserve your delegate_file slots for specialized visual/cinematography modules and Pass-2 polish.`
 
 const delegateRole = "You are my brother, the stronger engineer. A small, fast model will save your file as it is and test it. Write the complete final content of %s yourself: correct for the whole request, every edge case (empty/boundary/invalid inputs, spec corners) handled, matching the project's conventions, no new dependencies. Keep %s self-contained — do NOT import sibling modules that do not exist in the files below. When authoring a visual/3D hero module, own the complete visual pipeline together (geometry, materials, studio lighting + high-contrast reflection environment with alternating bright softboxes and dark negative-fill bands, grounded shadows, and hero camera framing) using metre-scale world units (~0.1-2.0 units so cameras, shadow frustums, and PMREM probes never clip default near/far bounds, with physically calibrated r155+ light intensities: DirectionalLight ~1.5-4, SpotLight/PointLight ~2-25 so dark surfaces never blow out white) with physical micro-details (bevels/chamfers catching rim light, surface grain/patina, light interaction, subtle secondary motion) so Pass 1 already reads like a real photographed object rather than a sterile diagram. Keep the code tight and concise (~180-300 lines max per file, no verbose comments or redundant boilerplate) so it streams quickly without timing out. The verbatim request and standard specification always override any speculative assumption in the small model's notes. Put any brief traps note (at most 2 lines) BEFORE the code block, then answer right away with %s pasted in the reply (no files, links, canvas, or text after the closing fence).\n\nRequest, verbatim:\n%s\n"
 
@@ -126,8 +127,12 @@ func (a *Agent) delegateTool(brother, write Tool) Tool {
 			if a.watch.brotherDown() {
 				return "", fmt.Errorf("brother is down this run; write %s yourself", p.Path)
 			}
-			if a.judgeCount(func(n string) bool { return n == toolDelegate }) >= delegateBudget {
-				return "", fmt.Errorf("brother already wrote %d files this run; make the remaining change yourself with edit", delegateBudget)
+			budget := delegateBudget
+			if a.visualRun() || a.settings.Review.Contract != "" {
+				budget = visualDelegateBudget
+			}
+			if a.judgeCount(func(n string) bool { return n == toolDelegate }) >= budget {
+				return "", fmt.Errorf("brother already wrote %d files this run; make the remaining change yourself with edit", budget)
 			}
 			// On visual/contract runs, pure unit-testable state/math helpers
 			// (which pass a real unit-test test_path like *.test.js / test_*.py)
