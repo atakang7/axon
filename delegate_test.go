@@ -220,6 +220,30 @@ func TestUnfencedCodeBlocksStripsTrailingProseSentences(t *testing.T) {
 	if !strings.Contains(rest, "Shutdown drains") {
 		t.Fatalf("trailing prose missing from rest: %q", rest)
 	}
+
+	jsReply := "JavaScript\n\nexport function create() {\n  return {};\n}\n\nPure ESM as required; rendering remains the responsibility of the Three.js module.\n\nsetCloche(true) removes the glass; call with !state.cloche.\n"
+	jsBlocks, jsRest := codeBlocks(jsReply)
+	if len(jsBlocks) != 1 {
+		t.Fatalf("jsBlocks = %d, want 1", len(jsBlocks))
+	}
+	if strings.Contains(jsBlocks[0], "Pure ESM") || strings.Contains(jsBlocks[0], "setCloche(true)") {
+		t.Fatalf("trailing prose with semicolon/identifier leaked into JS block: %q", jsBlocks[0])
+	}
+	if !strings.Contains(jsRest, "Pure ESM") {
+		t.Fatalf("trailing prose missing from jsRest: %q", jsRest)
+	}
+}
+
+func TestDelegateFileRefusesTestableHelperOnVisualRun(t *testing.T) {
+	b := newRunBuilder(t)
+	b.user("build a 3D tourbillon clock")
+	a := &Agent{session: b.s}
+	a.settings.Review.Contract = "CONTRACT.md"
+	dt := a.delegateTool(Tool{Name: "mentor__brother"}, Tool{Name: toolWrite})
+	_, err := dt.Fn(context.Background(), json.RawMessage(`{"path":"horology.js","test_path":"test/horology.test.js"}`))
+	if err == nil || !strings.Contains(err.Error(), "reserve both delegate_file slots") {
+		t.Fatalf("expected refusal for testable helper on visual run, got: %v", err)
+	}
 }
 
 func TestDelegateFileWritesExtraPathsInOneShot(t *testing.T) {
