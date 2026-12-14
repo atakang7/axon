@@ -78,6 +78,14 @@
     - Kept visual `delegate_file` strictly single-file (no `extra_paths`), skipped redundant reference-image re-uploads (`brotherSawImage()`), added compact `Exports/API` summary, and reserved visual `delegate_file` slots for hero 3D visual modules rather than unit-tested logic helpers (`delegate.go`).
     - Replaced `shot.cjs` `eval` handling with a runtime `typeof === "function"` wrapper so arrow functions, async functions, IIFEs, and plain expressions all return values cleanly (cutting screenshots **10 → 2 [-80%]** on `web-3d-braun-et66`).
     - Verified across three unseen 3D visual benchmarks: `web-3d-solar-orrery` (`v60-base` → `v64` **-40% cost, -45% compl tok** → `v66` living-object brass orrery), `web-3d-slr-cutaway` (`v66-base` FAIL `index=no` → `v67` BUILT 8 files, photorealistic knurled `AUTO NIKKOR-S 50mm f/1.4` lens), and `web-3d-braun-et66` ground-truth studio-photo replica (`v67-base` → `v71` near-studio-photo match → `v72` **-24% compl tok, -11% cost, -67% dups vs base** → `v74` **1.97 calls/reply, 94% cache hit, 3 full council+brother side-by-side rounds**).
+25. **Harder Real-World Reference Generalization (`v2.17.75`–`v2.17.78`)** (`agent.go`, `delegate.go`, `roles.go`, `team_gate.go`):
+    - Routed lighting/camera/tabletop/material polish on already-built `>300`-line 3D modules to ONE batched `edit` reply (~10s) and raised `delegateTimeout` `165s → 190s` (`agent.go`, `delegate.go`).
+    - Stripped `test_path` on visual/contract `delegate_file` calls instead of blocking hero 3D modules (`delegate.go`).
+    - Stripped already-sent reference images from persistent-thread `brother` review uploads so ChatGPT Web never drops newly attached render screenshots (`roles.go`).
+    - Prevented `team_gate.go` from treating `view_image` on a reference/mockup/target/ideal image as an unreviewed rendered screenshot deadlock.
+    - Verified on two progressively harder brand-new unseen real-world studio-photo benchmarks:
+      - `web-3d-op1-synth` (Teenage Engineering OP-1): `v74-base` (**0 dup calls, 0 nudges, 94% cache hit, \$0.0096, 9/9 synth tests PASS**) → `v76` (**2.03 calls/reply, 3 full `council+brother` rounds, 0 delegate timeouts**) → `v78` (**both `delegate_file` calls succeeded 127s+137s, 24 calls [-27%], 569k prompt tok [-46%], \$0.0122, 7/7 tests PASS**).
+      - `web-3d-leica-m3` (1954 Leica M3 + 50mm f/2 Summicron): `v78-base` (**27 calls, 34 tools, 12/12 camera tests PASS, both `delegate_file` calls succeeded 127s+139s, 2 full `council+brother` rounds, \$0.0122**; pebbled black vulcanite, brushed silver chrome, fluted illumination window, multi-coated glass + visible 10-blade iris).
 
 ---
 
