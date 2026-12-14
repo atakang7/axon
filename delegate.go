@@ -19,7 +19,7 @@ import (
 
 const (
 	toolDelegate    = "delegate_file"
-	delegateTimeout = 180 * time.Second
+	delegateTimeout = 135 * time.Second
 	delegateBudget  = 4         // answers per run
 	delegateContext = 60 * 1024 // bytes of files sent along
 )
@@ -80,7 +80,7 @@ func (a *Agent) delegateTool(brother, write Tool) Tool {
 		Description: delegateDescription,
 		Schema: obj("object", props{
 			"path":          strSchema("Primary file brother writes. Replaced whole."),
-			"extra_paths":   arr(strSchema("Optional: up to 2 additional tightly-coupled core files brother should write in the same reply (e.g. lexer.py + parser.py, or gears.js + watch.js).")),
+			"extra_paths":   arr(strSchema("Optional: at most 1 additional tightly-coupled core file brother should write in the same reply (max 2 core files total, ~400 lines combined so brother finishes in ~60-110s without timing out).")),
 			"test_path":     strSchema("The project's test file for it, new or existing. Brother writes it too, existing tests kept. Give it whenever the project has tests or the request wants them."),
 			"context_files": arr(strSchema("Path of a file brother must see to get it right: its callers, its tests, the types it uses.")),
 			"notes":         strSchema("Only verified repo facts (callers, interfaces, exact failing output). Never invent or override spec/domain rules — brother sees the verbatim request."),
@@ -105,7 +105,7 @@ func (a *Agent) delegateTool(brother, write Tool) Tool {
 			var extras []string
 			for _, ep := range p.ExtraPaths {
 				ep = strings.TrimSpace(ep)
-				if ep != "" && ep != p.Path && ep != p.Test && len(extras) < 2 {
+				if ep != "" && ep != p.Path && ep != p.Test && len(extras) < 1 {
 					extras = append(extras, ep)
 				}
 			}
