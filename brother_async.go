@@ -14,7 +14,7 @@ import (
 // added to the first tool result after it arrives. A run cannot finish before
 // the answer is in and checked against.
 
-const brotherPendingMsg = "brother is setting the bar (about a minute). Its answer will arrive as a [brother answered] note, after a later tool result or right before you finish. Meanwhile do what any answer needs: read the code, write a failing test for the request, make the obvious fix."
+const brotherPendingMsg = "brother is setting the bar in the background (~30-60s). Do ONLY independent pre-brother prep (reads, env/benchmark check, non-visual scaffolding) — do NOT start post-brother work (like delegate_file) or run bash sleep loops. Once pre-brother prep is done, simply stop calling tools (1 short line) and the harness will wait cleanly and wake you the instant brother answers."
 
 type pendingBrother struct {
 	mu               sync.Mutex
