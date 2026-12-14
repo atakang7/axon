@@ -126,6 +126,10 @@
     ],
     "web-3d-tube-amp (Second Beast Mode — zero-reference Ideal Prediction)": [
       {"version": "v84-base", "commit": "5d600ab", "route": "pearl-research/fp4", "effort": "low", "verdict": "BUILT files=8 index=yes api=yes (14/14 tests PASS) exit=124", "wall_s": 420, "calls": 41, "tool_calls": 54, "prompt_tokens": 1239514, "completion_tokens": 22168, "cost_usd": 0.0139, "note": "Second Beast Mode (ZERO reference photo, ZERO dimensions/hexes in prompt): delegated ideal prediction to brother -> 1959 Fender Tweed Deluxe 5E3 verbatim; Pass 1 already studio-grade with 0 runtime errors; Pass 2 added diagonal tweed twill + chrome Fender script badge + lit red jewel (100% WARMED UP); 0 tool_errors, 0 dup_calls, 2 screenshots, 94% cache hit, $0.0139"}
+    ],
+    "web-3d-valentine-typewriter (Second Beast Mode #2 — zero-reference Ideal Prediction)": [
+      {"version": "v84-collide", "commit": "5d600ab", "route": "pearl-research/fp4", "effort": "low", "verdict": "FAIL files=1 index=no api=no exit=124", "wall_s": 421, "calls": 8, "tool_calls": 11, "prompt_tokens": 121276, "completion_tokens": 7836, "cost_usd": 0.0039, "note": "Caught parallel delegate_file(machine.js)+delegate_file(studio.js) tab collision (190s timeout + 161s = 351s lost) -> fixed with atomic.Bool inFlight guard in v2.17.85"},
+      {"version": "v85", "commit": "d8b0fab", "route": "pearl-research/fp4", "effort": "low", "verdict": "BUILT files=6 index=yes api=yes exit=124", "wall_s": 420, "calls": 19, "tool_calls": 28, "prompt_tokens": 431781, "completion_tokens": 15823, "cost_usd": 0.0089, "note": "Zero-reference 1969 Olivetti Valentine: 19 calls, 28 tools, $0.0089, both delegate_file calls succeeded cleanly (175s+100s, 0 timeouts); Pass 1 rendered glossy vermilion-red ABS with olivetti/valentine micro-print, 4-row QWERTY well, twin orange ribbon caps, chrome typebar fan mid-strike, sliding platen carriage + paper sheet, 0 runtime errors"}
     ]
   }
 }
