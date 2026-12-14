@@ -25,9 +25,9 @@ const (
 	delegateContext = 60 * 1024 // bytes of files sent along
 )
 
-const delegateDescription = `Have brother (a much stronger engineer, ~60-130s, free) write ONE focused core module (<=300 lines); saved for you. Call AT MOST ONE delegate_file per reply (never batch two delegate_file calls together — they share one brother tab and collide). Use it before drafting solo when a file needs dense logic OR hero 3D visual/geometry/camera/lighting craftsmanship. On visual/3D tasks, reserve delegate_file for ONE unified hero visual module (geometry + materials + lighting/PMREM + camera together) — write plain state/math helpers and tests yourself in 10-20s. Also use it when your own version failed its tests twice or council/brother rejected visual geometry/framing. Not for ordinary CRUD, plain HTML/CSS wiring, or tests alone.`
+const delegateDescription = `Have brother (a much stronger engineer, ~60-130s, free) write ONE focused core module (<=300 lines); saved for you. Call AT MOST ONE delegate_file per reply (never batch two delegate_file calls together — they share one brother tab and collide). Use it before drafting solo when a file needs dense logic OR hero 3D visual/geometry/camera/lighting craftsmanship. On visual/3D tasks, NEVER call delegate_file on pure testable state/math helpers — write them solo in 15s and reserve both delegate_file slots for ONE unified hero visual/3D module (geometry + materials + lighting/PMREM + camera together: Pass 1 build + Pass 2 polish after brother/council critique). Also use it when your own version failed its tests twice or council/brother rejected visual geometry/framing. Not for ordinary CRUD, plain HTML/CSS wiring, or tests alone.`
 
-const delegateRole = "You are my brother, the stronger engineer. A small, fast model will save your file as it is and test it. Write the complete final content of %s yourself: correct for the whole request, every edge case (empty/boundary/invalid inputs, spec corners) handled, matching the project's conventions, no new dependencies. Keep %s self-contained — do NOT import sibling modules that do not exist in the files below. When authoring a visual/3D hero module, own the complete visual pipeline together (geometry, materials, studio lighting + high-contrast reflection environment with alternating bright softboxes and dark negative-fill bands, grounded shadows, and hero camera framing) using metre-scale world units (~0.1-2.0 units so cameras, shadow frustums, and PMREM probes never clip default near/far bounds) with physical micro-details (bevels/chamfers catching rim light, surface grain/patina, light interaction, subtle secondary motion) so Pass 1 already reads like a real photographed object rather than a sterile diagram. Keep the code tight and concise (~180-300 lines max per file, no verbose comments or redundant boilerplate) so it streams quickly without timing out. The verbatim request and standard specification always override any speculative assumption in the small model's notes. Answer right away with %s, pasted in the reply (no files, links or canvas), then at most 3 lines on traps.\n\nRequest, verbatim:\n%s\n"
+const delegateRole = "You are my brother, the stronger engineer. A small, fast model will save your file as it is and test it. Write the complete final content of %s yourself: correct for the whole request, every edge case (empty/boundary/invalid inputs, spec corners) handled, matching the project's conventions, no new dependencies. Keep %s self-contained — do NOT import sibling modules that do not exist in the files below. When authoring a visual/3D hero module, own the complete visual pipeline together (geometry, materials, studio lighting + high-contrast reflection environment with alternating bright softboxes and dark negative-fill bands, grounded shadows, and hero camera framing) using metre-scale world units (~0.1-2.0 units so cameras, shadow frustums, and PMREM probes never clip default near/far bounds) with physical micro-details (bevels/chamfers catching rim light, surface grain/patina, light interaction, subtle secondary motion) so Pass 1 already reads like a real photographed object rather than a sterile diagram. Keep the code tight and concise (~180-300 lines max per file, no verbose comments or redundant boilerplate) so it streams quickly without timing out. The verbatim request and standard specification always override any speculative assumption in the small model's notes. Put any brief traps note (at most 2 lines) BEFORE the code block, then answer right away with %s pasted in the reply (no files, links, canvas, or text after the closing fence).\n\nRequest, verbatim:\n%s\n"
 
 const routeNote = "[runtime note: ONLY use delegate_file if this asks for single-file dense algorithmic logic (a parser/evaluator, scheduler, calendar/time math, rate limiter/concurrency core, diff/merge, codec, RFC/spec, non-trivial algorithm) OR an intricate procedural 3D geometry/shader builder (Blender/Three.js hero model). If a single file holds that dense core, delegate THAT file as-is instead of splitting it into new files yourself. Do NOT use delegate_file for ordinary CRUD, HTTP endpoints/filtering/pagination, CLI flags, renames, plain HTML/CSS, or multi-file wiring — edit those yourself in one batched reply.]"
 
@@ -129,11 +129,12 @@ func (a *Agent) delegateTool(brother, write Tool) Tool {
 			if a.judgeCount(func(n string) bool { return n == toolDelegate }) >= delegateBudget {
 				return "", fmt.Errorf("brother already wrote %d files this run; make the remaining change yourself with edit", delegateBudget)
 			}
-			// On visual/contract runs, keep delegate_file strictly single-file
-			// (no extra_paths, no bundled test_path) so brother spends 100% of
-			// its generation budget on the hero 3D visual module without timing out.
-			if a.visualRun() || a.settings.Review.Contract != "" {
-				p.Test = ""
+			// On visual/contract runs, pure unit-testable state/math helpers
+			// (which pass test_path) must be written solo in ~15s so both
+			// delegate_file slots stay reserved for the hero 3D visual module
+			// (Pass 1 build + Pass 2 polish after brother/council critique).
+			if (a.visualRun() || a.settings.Review.Contract != "") && strings.TrimSpace(p.Test) != "" {
+				return "", fmt.Errorf("refused: on visual/3D tasks, write pure testable state/math helpers (%s + %s) solo in ~15s and reserve both delegate_file slots for the hero visual/3D scene module (Pass 1 build + Pass 2 polish)", p.Path, p.Test)
 			}
 			if timedOut[p.Path] {
 				return "", fmt.Errorf("delegate_file already timed out on %s; do NOT retry the same oversized file — split into a smaller module or write %s yourself and review with council + brother", p.Path, p.Path)
@@ -520,7 +521,8 @@ var domLangHeader = map[string]bool{
 }
 
 var trapLineRe = regexp.MustCompile(`(?i)^(traps?|notes?|caveats?|gotchas?|summary)\s*:|^[-*]\s+[A-Z]|^\d+\.\s+[A-Z]`)
-var proseSentenceRe = regexp.MustCompile(`^[A-Z][a-z'_-]+\s+[a-zA-Z]`)
+var codeLeadRe = regexp.MustCompile(`^(const|let|var|function|class|export|import|return|if|else|for|while|switch|try|catch|finally|throw|new|type|func|package|def|from|async|await|public|private|protected|static|struct|enum|interface|module|default|case)\b`)
+var proseSentenceRe = regexp.MustCompile(`^([A-Z][a-z'_-]+|[a-z][a-zA-Z0-9_]*\([^)]*\))\s+[a-zA-Z]`)
 
 func isTrailingProse(raw, trimmed string) bool {
 	if trimmed == "" || strings.HasPrefix(raw, " ") || strings.HasPrefix(raw, "\t") {
@@ -529,10 +531,16 @@ func isTrailingProse(raw, trimmed string) bool {
 	if trapLineRe.MatchString(trimmed) {
 		return true
 	}
-	if !proseSentenceRe.MatchString(trimmed) {
+	if codeLeadRe.MatchString(trimmed) || !proseSentenceRe.MatchString(trimmed) {
 		return false
 	}
-	return len(strings.Fields(trimmed)) >= 3 && !strings.ContainsAny(trimmed, "={};") && !strings.Contains(trimmed, "->") && !strings.Contains(trimmed, "=>")
+	if len(strings.Fields(trimmed)) < 3 || strings.ContainsAny(trimmed, "={}") || strings.Contains(trimmed, "->") || strings.Contains(trimmed, "=>") {
+		return false
+	}
+	if strings.Contains(trimmed, ";") && !strings.HasSuffix(trimmed, ".") && !strings.HasSuffix(trimmed, "!") {
+		return false
+	}
+	return true
 }
 
 // unfencedCodeBlocks recovers code blocks from ChatGPT Web DOM innerText,

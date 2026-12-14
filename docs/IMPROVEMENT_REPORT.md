@@ -95,6 +95,7 @@
       - `web-3d-la-pavoni` A/B (`v79-desc` → `v81-desc` **2.10 calls/reply, -32% cost \$0.0148, -67% reads, 15/15 PASS** → `v83-desc` **96% cache hit, -38% `judge_s`, real chrome bands on Pass 1**; `v80-ref` **99% silhouette match on Pass 1, museum mirror chrome on Pass 3**).
       - `web-3d-tube-amp` (`v84`: **1959 Fender Tweed Deluxe 5E3** predicted from scratch, **0 tool_errors, 0 dups, 94% cache hit, 14/14 PASS, \$0.0139**; Pass 1 already studio-grade).
       - `web-3d-valentine-typewriter` (`v85`: **1969 Olivetti Valentine** predicted from scratch, **19 calls, 28 tools, 13/13 PASS, both `delegate_file` succeeded 175s+100s, \$0.0089**; Pass 1 rendered glossy red ABS + `olivetti/valentine` print + 4-row QWERTY + mid-strike typebar arc + sliding platen carriage).
+      - `web-3d-tourbillon-clock` (`v85-base`: **Swiss Skeleton Tourbillon Desk Clock** predicted from scratch, **21/21 PASS, \$0.0171**; Pass 1 nailed walnut base + blown glass cloche + openworked Roman chapter ring + brass gear train + tourbillon cage + blued Breguet hands; exposed trailing-prose leak on semicolons/identifiers + visual `delegate_file` slot exhaustion by `test_path` helper → fixed in `v2.17.86`).
 
 ---
 
