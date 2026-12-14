@@ -244,6 +244,27 @@ func TestDelegateFileRefusesTestableHelperOnVisualRun(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "reserve both delegate_file slots") {
 		t.Fatalf("expected refusal for testable helper on visual run, got: %v", err)
 	}
+
+	// Hero visual module (e.g. tools/hero.py) with a render test harness (style_test.py)
+	// must NOT be refused — test_path is stripped silently so brother writes the hero file.
+	dir := t.TempDir()
+	b.s.Cwd = dir
+	brother := Tool{
+		Name: "mentor__brother",
+		Fn: func(ctx context.Context, raw json.RawMessage) (string, error) {
+			return "```python\ndef build_hero(): return 1\n```\n", nil
+		},
+	}
+	write := Tool{
+		Name: toolWrite,
+		Fn: func(ctx context.Context, raw json.RawMessage) (string, error) {
+			return "saved", nil
+		},
+	}
+	dt2 := a.delegateTool(brother, write)
+	if _, err := dt2.Fn(context.Background(), json.RawMessage(`{"path":"tools/hero.py","test_path":"tools/style_test.py"}`)); err != nil {
+		t.Fatalf("hero visual module with render test harness must be allowed, got: %v", err)
+	}
 }
 
 func TestDelegateFileWritesExtraPathsInOneShot(t *testing.T) {
