@@ -90,6 +90,27 @@ func (a *Agent) teamBlock(name string, input json.RawMessage) string {
 			}
 			return `no self-review: do not inspect your own rendered screenshots/frames/thumbnails with view_image in mentor mode. Pass the saved PNG path directly in artifacts to council (PASS/FAIL) and brother (YES/NOT YET).`
 		}
+		// Even for user-supplied reference images, prevent re-viewing the same
+		// image or spiraling into repeated crop/view loops while brother already
+		// sees the full-resolution image.
+		runs := sessionRuns(a.session)
+		if len(runs) > 0 {
+			uses := toolUses(a.session)
+			views := 0
+			for _, m := range a.session.Messages[runs[len(runs)-1].start+1:] {
+				if m.Role != "tool" || m.ToolFailed || m.ToolName != "view_image" {
+					continue
+				}
+				views++
+				prev := "/" + strings.TrimPrefix(strings.ToLower(strings.ReplaceAll(argString(uses[m.ToolCallID].args, "path"), "\\", "/")), "/")
+				if prev == p {
+					return `already viewed: this image is already in your context; do not re-view or crop it repeatedly — attach it in artifacts to brother for fine visual specs and proceed with implementation.`
+				}
+			}
+			if views >= 2 {
+				return `view_image budget reached (2 input images in mentor mode): do not crop or inspect images repeatedly — brother sees the full-resolution reference image; proceed with writing code.`
+			}
+		}
 		return ""
 	}
 	if a.watch.brotherDown() {
