@@ -617,9 +617,16 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 			if a.writeFailDue(out) {
 				shotNote = "\n[runtime note: 2 consecutive edits failed syntax/build checks. Stop piecemeal guessing — either fix all mismatched symbols in one clean edit after reading the exact error, or call delegate_file (single file) / brother (multi-file) with the exact error.]"
 			}
-		} else if isCouncilTool(tc.Function.Name) {
-			if n := a.councilCount() + 1; n >= 3 {
-				shotNote = fmt.Sprintf("\n[runtime note: council review #%d — batch ALL remaining fixes into ONE final edit round, verify tests, then wrap up with brother sign-off.]", n)
+		} else if isCouncilTool(tc.Function.Name) || isBrotherTool(tc.Function.Name) {
+			if isCouncilTool(tc.Function.Name) {
+				if n := a.councilCount() + 1; n >= 3 {
+					shotNote = fmt.Sprintf("\n[runtime note: council review #%d — batch ALL remaining fixes into ONE final edit round, verify tests, then wrap up with brother sign-off.]", n)
+				}
+			}
+			if (strings.Contains(out, "NOT YET") || strings.Contains(out, "FAIL")) &&
+				a.hasTool(toolDelegate) && !a.watch.brotherDown() &&
+				a.judgeCount(func(n string) bool { return n == toolDelegate }) < delegateBudget {
+				shotNote += "\n[quality nudge: if this rejection cites weak geometry, framing, proportions, or primitive visuals, call delegate_file on the core visual/scene file with this exact critique in notes instead of rewriting primitives solo.]"
 			}
 		}
 
