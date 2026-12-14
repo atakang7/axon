@@ -76,7 +76,9 @@ func (w *runWatch) observe(name string, input json.RawMessage, out string, faile
 		}
 		return
 	}
-	if name == toolDelegate && (failed || strings.Contains(out, "HARD FAIL") || strings.Contains(out, "brother did not answer")) {
+	// Only mark brother down when delegate_file actually failed to reach brother,
+	// not on local input/guard refusals (e.g. test file, budget, or brother in flight).
+	if name == toolDelegate && (strings.Contains(out, "HARD FAIL") || strings.Contains(out, "brother did not answer")) {
 		w.brotherOff = true
 	}
 	limit := expectToolMax
