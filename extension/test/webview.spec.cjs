@@ -645,6 +645,26 @@ test('files show as cards that open or reveal them', async ({ page }) => {
   await page.screenshot({ path: 'test-results/files.png' });
 });
 
+test('screenshots of one name are versions of one card, newest in front', async ({ page }) => {
+  await mount(page);
+  const file = (path, size) => ({ path, name: path.split('/').pop(), size, openable: true });
+  const message = (more = []) => ({ id: 'a', role: 'assistant', content: 'Done.', status: 'done', events: [{ id: 'k', kind: 'tool', name: 'screenshot', args: {}, status: 'done', result: 'ok',
+    files: [file('/t/1/desktop.png', 1024), file('/t/1/phone.png', 1024), file('/t/2/desktop.png', 2048), file('/a/index.html', 1024), file('/b/index.html', 1024), file('/t/3/desktop.png', 3072), ...more] }] });
+  await emit(page, { type: 'message', message: message() });
+  const cards = page.locator('.file-card:visible');
+  await expect(cards).toHaveCount(4);
+  await expect(cards.last().locator('.file-info')).toHaveText('v3 · PNG · 3 KB');
+  await cards.last().getByRole('button', { name: 'Open desktop.png', exact: true }).click();
+  expect((await sent(page, 'openFile'))[0].path).toBe('/t/3/desktop.png');
+  await page.getByText('2 older versions').click();
+  await expect(cards).toHaveCount(6);
+  await expect(page.locator('.file-older .file-info')).toHaveText(['v2 · PNG · 2 KB', 'v1 · PNG · 1 KB']);
+  // A new version arriving keeps the list open.
+  await emit(page, { type: 'messageUpdate', message: message([file('/t/4/desktop.png', 4096)]) });
+  await expect(page.locator('.file-older .file-card:visible')).toHaveCount(3);
+  await page.screenshot({ path: 'test-results/file-versions.png' });
+});
+
 test('a working turn reads as one line per call, in columns, at a readable size', async ({ page }) => {
   const state = fixture();
   state.meta.cwd = '/work/shop';

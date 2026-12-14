@@ -566,6 +566,15 @@ button.substep:hover, button.substep:focus-visible { color: var(--fg); text-deco
 .file-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file-info { flex: none; color: var(--muted); font-size: var(--fs-sm); }
 .file-card .btn { flex: none; min-height: 22px; padding: 0 8px; font-size: var(--fs-sm); }
+.file-older summary {
+  display: flex; align-items: center; gap: 4px; width: fit-content; padding: 4px 6px;
+  color: var(--muted); font-size: var(--fs-sm); cursor: pointer; list-style: none;
+}
+.file-older summary::-webkit-details-marker { display: none; }
+.file-older summary:hover { color: var(--fg); }
+.file-older summary svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.5; transform: rotate(-90deg); }
+.file-older[open] summary svg { transform: none; }
+.file-older .file-card { margin: 0 0 4px 18px; }
 
 .changes {
   border: 1px solid var(--line); border-radius: var(--r-sm);
