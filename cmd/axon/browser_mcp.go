@@ -22,6 +22,17 @@ const browserSystemHint = "\n\n# Browser tools (Chrome Tab Group)\n" +
 	"- For website tasks (reading mail, posting, filling web forms): go straight to the most specific URL, work in ONE tab, act on visible labels, use `form_autopilot` once for multi-field forms, and use `batch` for multi-step flows. Action results already report what changed — do not follow every action with extra snapshots/reloads.\n" +
 	"- For local web-app development & verification: ALWAYS use the built-in `screenshot` tool (headless Chrome, auto-serves local files, works even if Chrome extension is disconnected) — never call `navigate_page` to reload a local dev server."
 
+// browserHint is the browser part of the system prompt, plus how to choose when there are two Chromes.
+func browserHint() string {
+	if !strings.Contains(remoteChromeHub(), ",") {
+		return browserSystemHint
+	}
+	return browserSystemHint + "\n" +
+		"- Two Chromes, picked with `browser` on `new_page`: `pc` is the user's own, signed in, and where they are active; `lab` is a separate one for development. " +
+		"Use `lab` for development work: trying, debugging and checking sites that are being built. Use `pc` (the default) for everything else, and whenever the user names it or the task needs their accounts. " +
+		"`lab` runs on another machine, so it cannot open this machine's localhost. If the one you need is not reachable, say so instead of quietly using the other."
+}
+
 func mentorSystemHint(prefs modelPrefs) string {
 	modeTag := ""
 	if prefs.Maximizer {
@@ -85,8 +96,9 @@ func mentorEnabled(prefs modelPrefs) bool {
 	return true
 }
 
-// remoteChromeHub lists Chrome hubs on other machines (host:port,...: the PC, then the lab), tried before the
-// local Chrome; with it set, a machine without Chrome (a lab container) can still drive a browser.
+// remoteChromeHub lists the Chromes axon may use, default first: "pc=host:port,lab=host:port", where
+// "pc=local" is this machine's own. With it set, a machine without Chrome (a lab container) can still
+// drive a browser, and with two or more the agent picks one per page.
 func remoteChromeHub() string { return strings.TrimSpace(os.Getenv("AXON_CHROME_HUB")) }
 
 func withChromeHub(env []string) []string {
