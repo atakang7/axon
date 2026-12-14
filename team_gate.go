@@ -86,7 +86,7 @@ func (a *Agent) teamBlock(name string, input json.RawMessage) string {
 				(strings.Contains(p, "/build/") || strings.Contains(p, "/renders/") || strings.Contains(p, "/frames/") || strings.Contains(p, "/stills/") || strings.Contains(p, "/shots/") || strings.Contains(p, "thumb")))
 		if isGeneratedRender {
 			if a.watch.brotherDown() {
-				return `no self-review: you have no vision to inspect rendered frames yourself and brother is currently unavailable — do NOT loop on view_image; finish assembling and verifying the remaining deliverables now.`
+				return `no self-review: do not self-review rendered frames in mentor mode and brother is currently unavailable — do NOT loop on view_image; finish assembling and verifying the remaining deliverables now.`
 			}
 			return `no self-review: do not inspect your own rendered screenshots/frames/thumbnails with view_image in mentor mode. Pass the saved PNG path directly in artifacts to council (PASS/FAIL) and brother (YES/NOT YET).`
 		}
