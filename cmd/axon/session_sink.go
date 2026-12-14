@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	axon "github.com/atakang7/axon/v2"
@@ -34,11 +35,56 @@ func syncSession(settings axon.Settings, path string) {
 	if err != nil {
 		return
 	}
+	putSession(sink, path, data)
+}
+
+func putSession(sink axon.Sink, path string, data []byte) {
 	host, _ := os.Hostname()
 	name := fmt.Sprintf("sessions/%s/%s/%s", axon.AppName(), host, filepath.Base(path))
 	if err := sink.Put(context.Background(), name, data); err != nil {
 		fmt.Fprintf(os.Stderr, "axon: session not synced: %v\n", err)
 	}
+}
+
+// sessionSyncer syncs a long-lived process (the editor bridge) after each turn,
+// in the background, because its host may kill it without a clean exit.
+type sessionSyncer struct {
+	sink   axon.Sink
+	wg     sync.WaitGroup
+	put    sync.Mutex
+	mu     sync.Mutex
+	latest map[string]int
+}
+
+// turnDone must be called while the session is idle: it reads the file before
+// returning, then puts it. A put that is overtaken by a newer turn is skipped.
+func (s *sessionSyncer) turnDone(path string) {
+	if s.sink == nil || path == "" {
+		return
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	s.mu.Lock()
+	if s.latest == nil {
+		s.latest = map[string]int{}
+	}
+	s.latest[path]++
+	turn := s.latest[path]
+	s.mu.Unlock()
+	s.wg.Add(1)
+	go func() {
+		defer s.wg.Done()
+		s.put.Lock()
+		defer s.put.Unlock()
+		s.mu.Lock()
+		stale := s.latest[path] != turn
+		s.mu.Unlock()
+		if !stale {
+			putSession(s.sink, path, data)
+		}
+	}()
 }
 
 // writeRecord leaves the run's Record in the configured sink. Best effort.

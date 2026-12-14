@@ -143,6 +143,8 @@ func runEditorBridgeWithIO(in io.Reader, out io.Writer, cfg config.Config, setti
 		return err
 	}
 	defer b.agent.Close()
+	syncer := &sessionSyncer{sink: runSink(settings)}
+	defer syncer.wg.Wait()
 	b.write(map[string]any{"type": "ready", "state": b.state()})
 	for _, w := range cfg.Warnings {
 		b.write(map[string]any{"type": "notice", "text": w})
@@ -200,6 +202,7 @@ func runEditorBridgeWithIO(in io.Reader, out io.Writer, cfg config.Config, setti
 					result["error"] = err.Error()
 				}
 				b.write(result)
+				syncer.turnDone(b.agent.SessionPath())
 			}()
 			b.mu.Unlock()
 			continue
