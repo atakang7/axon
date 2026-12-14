@@ -632,7 +632,7 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 			if (strings.Contains(out, "NOT YET") || strings.Contains(out, "FAIL")) &&
 				a.hasTool(toolDelegate) && !a.watch.brotherDown() &&
 				a.judgeCount(func(n string) bool { return n == toolDelegate }) < delegateBudget {
-				shotNote += "\n[quality nudge: if this rejection is CSS/HUD overlap, camera distance, or small parameter tweaks -> fix ALL of them in ONE batched edit reply (5s) and re-screenshot; ONLY call delegate_file if the rejection cites fundamentally broken 3D geometry or primitive blocks.]"
+				shotNote += "\n[quality nudge: if the 3D geometry is already built and this rejection is CSS/HUD overlap, camera angle/framing, lighting/shadows, tabletop texture, or material roughness/color -> fix ALL of them in ONE batched edit reply (~10s) and re-screenshot (do NOT rewrite a >300-line file whole via delegate_file or it may time out); ONLY call delegate_file if the rejection cites fundamentally broken or missing 3D geometry.]"
 			}
 		}
 

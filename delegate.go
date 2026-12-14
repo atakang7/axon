@@ -19,7 +19,7 @@ import (
 
 const (
 	toolDelegate    = "delegate_file"
-	delegateTimeout = 165 * time.Second
+	delegateTimeout = 190 * time.Second
 	delegateBudget  = 2         // answers per run (~90-140s each; keeps visual/coding runs well within wall time)
 	delegateContext = 60 * 1024 // bytes of files sent along
 )
