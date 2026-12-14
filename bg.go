@@ -28,10 +28,11 @@ type bgShell struct {
 	logFile *os.File
 	doneCh  chan struct{}
 
-	mu       sync.Mutex
-	exitCode int
-	exitNote string
-	finished bool
+	mu         sync.Mutex
+	exitCode   int
+	exitNote   string
+	finished   bool
+	emptyPolls int
 
 	readOffset int64
 
@@ -324,6 +325,19 @@ func (s *bgShell) status() string {
 	}
 
 	return fmt.Sprintf("%s (exit %d)", s.exitNote, s.exitCode)
+}
+
+// recordPoll tracks consecutive empty bash_output polls on a running shell so
+// bashOutputNext can warn the agent to stop polling a hung process.
+func (s *bgShell) recordPoll(hadOutput bool) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if hadOutput {
+		s.emptyPolls = 0
+		return 0
+	}
+	s.emptyPolls++
+	return s.emptyPolls
 }
 
 // kill sends SIGTERM to the process group, waits up to grace, then SIGKILL.
