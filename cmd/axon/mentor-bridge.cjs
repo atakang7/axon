@@ -31,13 +31,17 @@ const readline = require("node:readline");
 
 const LOCAL_HUB_HOST = "127.0.0.1";
 const LOCAL_HUB_PORT = Number(process.env.CORTEX_CHROME_HUB_PORT || 19335);
-// CORTEX_CHROME_HUB="host:port[,host:port...]" lists hubs on other machines (the user's PC Chrome,
-// then the lab's Chrome). They are tried in order; when none answers, the local hub and Chrome are used.
-const REMOTE_HUBS = String(process.env.CORTEX_CHROME_HUB || "").split(",").map((h) => h.trim()).filter(Boolean)
-  .map((h) => { const i = h.lastIndexOf(":"); return i > 0 ? { host: h.slice(0, i), port: Number(h.slice(i + 1)) || LOCAL_HUB_PORT } : { host: h, port: LOCAL_HUB_PORT }; });
-const REMOTE_HUB = REMOTE_HUBS.length > 0;
-let HUB_HOST = REMOTE_HUB ? REMOTE_HUBS[0].host : LOCAL_HUB_HOST;
-let HUB_PORT = REMOTE_HUB ? REMOTE_HUBS[0].port : LOCAL_HUB_PORT;
+// CORTEX_CHROME_HUB="pc=host:port,lab=host:port" names the Chromes an agent can use: the user's PC, then the
+// lab's. "pc=local" is this machine's own. The first that answers is the default, with this machine's own hub as
+// the last resort; a browser picked by name is never swapped for another. Names left out are pc, lab, in order.
+const LOCAL_HUB = { name: "", host: LOCAL_HUB_HOST, port: LOCAL_HUB_PORT, local: true, confirmed: false };
+const HUBS = String(process.env.CORTEX_CHROME_HUB || "").split(",").map((h) => h.trim()).filter(Boolean).map((entry, i) => {
+  const eq = entry.indexOf("="), name = eq > 0 ? entry.slice(0, eq).trim() : ["pc", "lab"][i] || `browser${i + 1}`;
+  const addr = entry.slice(eq + 1).trim(), colon = addr.lastIndexOf(":");
+  if (addr === "local") return Object.assign(LOCAL_HUB, { name });
+  return { name, host: colon > 0 ? addr.slice(0, colon) : addr, port: (colon > 0 && Number(addr.slice(colon + 1))) || LOCAL_HUB_PORT, confirmed: false };
+});
+let defaultHub = HUBS[0] || LOCAL_HUB;
 const HOME = process.env.SNAP_REAL_HOME || os.homedir();
 const CONFIG_DIR = [path.join(HOME, ".config", "cortex"), path.join(HOME, ".config", "axon")].find((d) => fs.existsSync(d)) || path.join(HOME, ".config", "axon");
 const BOXES_PATH = path.join(CONFIG_DIR, "mentor-boxes.json");
@@ -349,45 +353,55 @@ function runHubDaemon() {
 // ---------------------------------------------------------------------------
 
 const hubAgent = new http.Agent({ keepAlive: true, maxSockets: 16 });
-let hubConfirmed = false;
 
-function hubGetStatus(timeoutMs = 800) {
+function hubGetStatus(timeoutMs = 800, hub = defaultHub) {
   return new Promise((resolve) => {
-    const req = http.get({ host: HUB_HOST, port: HUB_PORT, path: "/status", agent: hubAgent, timeout: timeoutMs }, (res) => {
+    const req = http.get({ host: hub.host, port: hub.port, path: "/status", agent: hubAgent, timeout: timeoutMs }, (res) => {
       let data = "";
       res.setEncoding("utf8");
       res.on("data", (c) => { data += c; });
       res.on("end", () => {
         try {
           const parsed = JSON.parse(data);
-          if (parsed && parsed.ok) hubConfirmed = true;
+          if (parsed && parsed.ok) hub.confirmed = true;
           resolve(parsed);
         } catch { resolve(null); }
       });
     });
-    req.on("error", () => { hubConfirmed = false; resolve(null); });
+    req.on("error", () => { hub.confirmed = false; resolve(null); });
     req.on("timeout", () => { req.destroy(); resolve(null); });
   });
 }
 
 async function ensureHubRunning() {
-  if (REMOTE_HUB) {
-    // First remote hub with a connected Chrome wins; then this machine's own hub.
-    for (const hub of REMOTE_HUBS) {
-      HUB_HOST = hub.host;
-      HUB_PORT = hub.port;
-      const st = await hubGetStatus(2500);
-      if (st && st.ok && st.extensionConnected !== false) return st;
-    }
-    HUB_HOST = LOCAL_HUB_HOST;
-    HUB_PORT = LOCAL_HUB_PORT;
+  for (const hub of HUBS) {
+    defaultHub = hub;
+    if (hub.local) return ensureLocalHub();
+    const st = await hubGetStatus(2500, hub);
+    if (st && st.ok && st.extensionConnected !== false) return st;
   }
-  const st = await hubGetStatus(600);
+  defaultHub = LOCAL_HUB;
+  return ensureLocalHub();
+}
+
+// confirmHub checks the one hub that was asked for, or finds the default one.
+async function confirmHub(hub) {
+  if (!hub) return ensureHubRunning();
+  const st = hub.local ? await ensureLocalHub() : await hubGetStatus(2500, hub);
+  if (!st || !st.ok || (!hub.local && st.extensionConnected === false)) {
+    hub.confirmed = false;
+    throw new Error(`The ${hub.name} browser is not reachable right now. Nothing was opened anywhere else.`);
+  }
+  return st;
+}
+
+async function ensureLocalHub() {
+  const st = await hubGetStatus(600, LOCAL_HUB);
   if (st && st.ok) {
     if ((st.hubVersion || 0) >= HUB_VERSION || !st.hubPid) return st;
     try { process.kill(st.hubPid); } catch (e) { if (e.code !== "ESRCH") return st; }
-    hubConfirmed = false;
-    for (let i = 0; i < 20 && await hubGetStatus(300); i++) await sleep(50);
+    LOCAL_HUB.confirmed = false;
+    for (let i = 0; i < 20 && await hubGetStatus(300, LOCAL_HUB); i++) await sleep(50);
   }
   const child = cp.spawn(process.execPath, [__filename, "--hub"], {
     detached: true,
@@ -397,18 +411,18 @@ async function ensureHubRunning() {
   child.unref();
   for (let i = 0; i < 15; i++) {
     await sleep(150);
-    const next = await hubGetStatus(600);
+    const next = await hubGetStatus(600, LOCAL_HUB);
     if (next && next.ok) return next;
   }
   return null;
 }
 
-function postHubCall(command, params, timeoutMs) {
+function postHubCall(command, params, timeoutMs, hub) {
   return new Promise((resolve, reject) => {
     const payload = JSON.stringify({ command, params, timeoutMs });
     const req = http.request({
-      host: HUB_HOST,
-      port: HUB_PORT,
+      host: hub.host,
+      port: hub.port,
       path: "/call",
       method: "POST",
       agent: hubAgent,
@@ -427,7 +441,7 @@ function postHubCall(command, params, timeoutMs) {
           reject(new Error(`Invalid hub response: ${data.slice(0, 120)}`));
           return;
         }
-        hubConfirmed = true;
+        hub.confirmed = true;
         if (parsed.ok) resolve(parsed.result);
         else reject(new Error(parsed.error || "Chrome extension call failed"));
       });
@@ -439,15 +453,16 @@ function postHubCall(command, params, timeoutMs) {
   });
 }
 
-async function callExtension(command, params = {}, timeoutMs = 35000) {
-  if (!hubConfirmed) await ensureHubRunning();
+// callExtension runs a command in the default Chrome, or in the one given as hub.
+async function callExtension(command, params = {}, timeoutMs = 35000, hub = null) {
+  if (!(hub || defaultHub).confirmed) await confirmHub(hub);
   try {
-    return await postHubCall(command, params, timeoutMs);
+    return await postHubCall(command, params, timeoutMs, hub || defaultHub);
   } catch (err) {
     if (err && (err.code === "ECONNREFUSED" || err.code === "ECONNRESET" || err.code === "EPIPE")) {
-      hubConfirmed = false;
-      await ensureHubRunning();
-      return await postHubCall(command, params, timeoutMs);
+      (hub || defaultHub).confirmed = false;
+      await confirmHub(hub);
+      return await postHubCall(command, params, timeoutMs, hub || defaultHub);
     }
     throw err;
   }
@@ -641,7 +656,7 @@ async function prewarmAll() {
 let leaseTimer = null;
 function startLease() {
   if (leaseTimer || !process.env.CORTEX_AGENT_ID) return;
-  const renew = () => callExtension("lease", { owner: SESSION_TAG }, 5000).catch(() => {});
+  const renew = () => { for (const hub of hubsInUse()) callExtension("lease", { owner: SESSION_TAG }, 5000, hub).catch(() => {}); };
   renew();
   leaseTimer = setInterval(renew, 10000);
   leaseTimer.unref?.();
@@ -1748,6 +1763,10 @@ const BROWSER_TOOLS = [
     inputSchema: { type: "object", properties: {} },
   },
 ];
+// With more than one Chrome, the tools that open or pick a tab also pick the browser.
+if (HUBS.length > 1) for (const t of BROWSER_TOOLS) if (/^(new_page|select_page|list_pages)$/.test(t.name)) {
+  t.inputSchema.properties.browser = { type: "string", enum: HUBS.map((h) => h.name), description: `Which Chrome. Later calls stay in it until you pick another. Default: ${HUBS[0].name}.` };
+}
 // batch actions name a real tool: a free-form name invites invented ones.
 { const b = BROWSER_TOOLS.find((t) => t.name === "batch"); const it = b && b.inputSchema.properties.actions.items; if (it) { it.properties.tool.enum = BROWSER_TOOLS.map((t) => t.name).filter((n) => n !== "batch"); it.required = ["tool", "args"]; } }
 
@@ -1937,8 +1956,30 @@ function __meter(name, args, t0, text, failed) {
 [clock: this call ${dt}s · task ${total}s · call ${__m.n}${w.length ? " · " + w.join(" · ") : ""}]`;
 }
 
-async function handleBrowserTool(name, args = {}) {
+// The Chrome this agent picked by name; null is the default one.
+let pickedHub = null;
+const usedHubs = new Set();
+const hubsInUse = () => usedHubs.size ? [...usedHubs] : [null];
+function pickHub(browser) {
+  const want = String(browser || "").trim().toLowerCase();
+  if (!want) return pickedHub;
+  const hub = HUBS.find((h) => h.name.toLowerCase() === want);
+  if (!hub) throw new Error(HUBS.length > 1 ? `Unknown browser "${browser}". Use ${HUBS.map((h) => h.name).join(" or ")}.` : "Only one browser is set up here; leave browser out.");
+  return hub;
+}
+
+async function handleBrowserTool(name, { browser, ...args } = {}) {
   globalThis.__cxUsedBrowser = true;
+  if (name !== "batch") {
+    const hub = pickHub(browser);
+    if (hub !== pickedHub) { await confirmHub(hub); pickedHub = hub; }
+    if (!usedHubs.has(hub)) {
+      usedHubs.add(hub);
+      if (leaseTimer && hub) callExtension("lease", { owner: SESSION_TAG }, 5000, hub).catch(() => {});
+    }
+  }
+  const hub = pickedHub;
+  const callChrome = (command, params, timeoutMs) => callExtension(command, params, timeoutMs, hub);
   const sessionKey = process.env.CORTEX_SESSION_KEY || process.cwd();
   const groupName = process.env.CORTEX_GROUP_NAME || path.basename(sessionKey) || "";
   const groupTitle = groupName ? `Cortex · ${groupName.slice(0, 18)}` : "Cortex";
@@ -1979,7 +2020,7 @@ async function handleBrowserTool(name, args = {}) {
     if (buf.length > 15 * 1024 * 1024) throw new Error("File too large (>15MB)");
     const ext = path.extname(p).toLowerCase();
     const mime = { ".pdf": "application/pdf", ".doc": "application/msword", ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".txt": "text/plain" }[ext] || "application/octet-stream";
-    const res = await callExtension("upload_file", { ...groupParams, path: undefined, fileName: path.basename(p), mime, b64: buf.toString("base64") }, 30000);
+    const res = await callChrome("upload_file", { ...groupParams, path: undefined, fileName: path.basename(p), mime, b64: buf.toString("base64") }, 30000);
     return String(res?.text || res || "uploaded");
   }
 
@@ -1992,13 +2033,13 @@ async function handleBrowserTool(name, args = {}) {
       const dt = new DataTransfer(); const ev = (el, t) => el.dispatchEvent(new DragEvent(t, { bubbles: true, cancelable: true, dataTransfer: dt }));
       ev(a, "dragstart"); ev(b, "dragenter"); ev(b, "dragover"); ev(b, "drop"); ev(a, "dragend");
       return "dragged " + (a.id || a.tagName) + " -> " + (b.id || b.tagName) + "; target now: " + (b.textContent || "").trim().slice(0, 60); }`;
-    const res = await callExtension("evaluate_script", { ...groupParams, function: fn }, 15000);
+    const res = await callChrome("evaluate_script", { ...groupParams, function: fn }, 15000);
     return String(res?.text || res?.result || res || "dragged");
   }
 
   if (name === "take_screenshot") {
     let res;
-    try { res = await callExtension("take_screenshot", groupParams, 20000); } catch (e) { res = { error: e.message }; }
+    try { res = await callChrome("take_screenshot", groupParams, 20000); } catch (e) { res = { error: e.message }; }
     if (!String(res?.dataUrl || "").includes(",")) {
       throw new Error(`Failed to capture tab: ${res?.error || "no image"}`);
     }
@@ -2016,12 +2057,15 @@ async function handleBrowserTool(name, args = {}) {
     return `Captured screenshot of ${res.url || "page"} (${res.title || ""})\n[screenshot saved to ${targetPath}]`;
   }
 
-  if (!DOWNLOAD_ACTIONS.has(name)) {
-    const res = await callExtension(name, groupParams, 30000);
-    return res?.text || JSON.stringify(res);
+  // Say which Chrome answered, so the agent never mistakes one for the other.
+  const where = HUBS.length > 1 && /^(new_page|select_page|list_pages)$/.test(name) ? () => `[${(hub || defaultHub).name || "this machine's"} browser] ` : () => "";
+  // Another machine's Chrome saves its downloads there, not in this Downloads folder.
+  if (!DOWNLOAD_ACTIONS.has(name) || (hub && !hub.local)) {
+    const res = await callChrome(name, groupParams, 30000);
+    return where() + (res?.text || JSON.stringify(res));
   }
   startDownloadWatch();
-  const call = callExtension(name, groupParams, 30000).then((res) => res?.text || JSON.stringify(res));
+  const call = callChrome(name, groupParams, 30000).then((res) => where() + (res?.text || JSON.stringify(res)));
   if (/^(navigate_page|new_page)$/.test(name)) {
     // Opening a file's own address downloads it and loads no page, and the
     // extension would wait its full time for one. A page that also starts a
@@ -2246,7 +2290,7 @@ function startStdioServer(mode) {
     if (!globalThis.__cxUsedBrowser) return;
     const sk = process.env.CORTEX_SESSION_KEY || process.cwd();
     setTimeout(() => process.exit(0), 3500).unref();
-    callExtension("release_tabs", { groupKey: `axon-surf:${SESSION_TAG}`, all: true }, 3000).catch(() => {}).finally(() => process.exit(0));
+    Promise.all(hubsInUse().map((hub) => callExtension("release_tabs", { groupKey: `axon-surf:${SESSION_TAG}`, all: true }, 3000, hub).catch(() => {}))).finally(() => process.exit(0));
   });
   // Each agent warms its own brother and council tabs at start.
   if (mode === "mentor" && PREWARM) warmBoot = prewarmAll().catch(() => {});
