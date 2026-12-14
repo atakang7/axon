@@ -86,6 +86,15 @@
     - Verified on two progressively harder brand-new unseen real-world studio-photo benchmarks:
       - `web-3d-op1-synth` (Teenage Engineering OP-1): `v74-base` (**0 dup calls, 0 nudges, 94% cache hit, \$0.0096, 9/9 synth tests PASS**) → `v76` (**2.03 calls/reply, 3 full `council+brother` rounds, 0 delegate timeouts**) → `v78` (**both `delegate_file` calls succeeded 127s+137s, 24 calls [-27%], 569k prompt tok [-46%], \$0.0122, 7/7 tests PASS**).
       - `web-3d-leica-m3` (1954 Leica M3 + 50mm f/2 Summicron): `v78-base` (**27 calls, 34 tools, 12/12 camera tests PASS, both `delegate_file` calls succeeded 127s+139s, 2 full `council+brother` rounds, \$0.0122**; pebbled black vulcanite, brushed silver chrome, fluted illumination window, multi-coated glass + visible 10-blade iris).
+26. **Second Beast Mode — Open Ears to Brother, Unified Visual Pipeline & Zero-Reference Ideal Prediction (`v2.17.79`–`v2.17.85`)** (`internal/config/prompt.go`, `roles.go`, `delegate.go`, `agent.go`):
+    - Encoded **Open Ears to Brother** & **Zero-Reference Ideal Prediction** (`prompt.go`, `roles.go`): when no reference image is provided, Axon delegates predicting the concrete real-world ideal (silhouette, metre-scale proportions, PBR material/light story, living micro-details, top failure traps) to `brother` and adopts it verbatim.
+    - Unified visual-pipeline ownership (`prompt.go`, `delegate.go`): delegated hero 3D modules own geometry + materials + high-contrast PMREM/lighting + camera framing together in metre-scale world units (`~0.1–2.0`, fixing Three.js `PMREMGenerator` `far=100` clipping on Pass 1).
+    - Added `atomic.Bool` `inFlight` guard in `delegate.go` preventing parallel `delegate_file` tab collisions (`v84-valentine` FAIL 351s → `v85-valentine` BUILT in 19 calls, \$0.0089), forbade piping test commands through `| grep / | head / | tail` (`prompt.go`), and converged visual polish in 2 rounds (`agent.go`).
+    - Verified zero coding regression on `go-wal-sse` (`v83`: **PASS 5/5 in 4 calls [-82% vs base, -64% vs v45], 9 tools, 2.25 calls/reply, 57k prompt tok [-90%], \$0.0024 [-79%], 0 errors/dups/nudges, `loop_score=0`**).
+    - Verified across three zero-reference visual benchmarks:
+      - `web-3d-la-pavoni` A/B (`v79-desc` → `v81-desc` **2.10 calls/reply, -32% cost \$0.0148, -67% reads, 15/15 PASS** → `v83-desc` **96% cache hit, -38% `judge_s`, real chrome bands on Pass 1**; `v80-ref` **99% silhouette match on Pass 1, museum mirror chrome on Pass 3**).
+      - `web-3d-tube-amp` (`v84`: **1959 Fender Tweed Deluxe 5E3** predicted from scratch, **0 tool_errors, 0 dups, 94% cache hit, 14/14 PASS, \$0.0139**; Pass 1 already studio-grade).
+      - `web-3d-valentine-typewriter` (`v85`: **1969 Olivetti Valentine** predicted from scratch, **19 calls, 28 tools, 13/13 PASS, both `delegate_file` succeeded 175s+100s, \$0.0089**; Pass 1 rendered glossy red ABS + `olivetti/valentine` print + 4-row QWERTY + mid-strike typebar arc + sliding platen carriage).
 
 ---
 
