@@ -80,10 +80,10 @@ func (a *Agent) teamBlock(name string, input json.RawMessage) string {
 	if name == "view_image" {
 		var args map[string]any
 		_ = json.Unmarshal(input, &args)
-		p := strings.ToLower(strings.ReplaceAll(argString(args, "path"), "\\", "/"))
+		p := "/" + strings.TrimPrefix(strings.ToLower(strings.ReplaceAll(argString(args, "path"), "\\", "/")), "/")
 		isGeneratedRender := strings.Contains(p, "axon-shots") ||
 			(a.session.verification().wrote &&
-				(strings.Contains(p, "/build/") || strings.Contains(p, "/renders/") || strings.Contains(p, "/frames/") || strings.Contains(p, "thumb")))
+				(strings.Contains(p, "/build/") || strings.Contains(p, "/renders/") || strings.Contains(p, "/frames/") || strings.Contains(p, "/stills/") || strings.Contains(p, "/shots/") || strings.Contains(p, "thumb")))
 		if isGeneratedRender {
 			if a.watch.brotherDown() {
 				return `no self-review: you have no vision to inspect rendered frames yourself and brother is currently unavailable — do NOT loop on view_image; finish assembling and verifying the remaining deliverables now.`
