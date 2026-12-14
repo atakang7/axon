@@ -198,7 +198,7 @@ func (a *Agent) delegateTool(brother, write Tool) Tool {
 // test says nothing about the logic, so test files do not count. A failing test before the first edit is just the
 // test being written first.
 func (a *Agent) delegateDue(out string) bool {
-	if !failedCheck(out) || a.session == nil || !a.hasTool(toolDelegate) || a.watch.brotherDown() || a.visualRun() {
+	if !failedCheck(out) || a.session == nil || !a.hasTool(toolDelegate) || a.watch.brotherDown() || a.visualRun() || a.settings.Review.Contract != "" {
 		return false
 	}
 	if a.judgeCount(func(n string) bool { return n == toolDelegate }) >= delegateBudget {
