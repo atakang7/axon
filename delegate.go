@@ -409,7 +409,7 @@ var domLangHeader = map[string]bool{
 }
 
 var trapLineRe = regexp.MustCompile(`(?i)^(traps?|notes?|caveats?|gotchas?|summary)\s*:|^[-*]\s+[A-Z]|^\d+\.\s+[A-Z]`)
-var proseSentenceRe = regexp.MustCompile(`^[A-Z][a-zA-Z0-9_'-]+\s+[a-z]`)
+var proseSentenceRe = regexp.MustCompile(`^[A-Z][a-z'_-]+\s+[a-zA-Z]`)
 
 func isTrailingProse(raw, trimmed string) bool {
 	if trimmed == "" || strings.HasPrefix(raw, " ") || strings.HasPrefix(raw, "\t") {
@@ -421,7 +421,7 @@ func isTrailingProse(raw, trimmed string) bool {
 	if !proseSentenceRe.MatchString(trimmed) {
 		return false
 	}
-	return !strings.ContainsAny(trimmed, "={}") && !strings.Contains(trimmed, "->") && !strings.Contains(trimmed, "=>")
+	return len(strings.Fields(trimmed)) >= 3 && !strings.ContainsAny(trimmed, "={};") && !strings.Contains(trimmed, "->") && !strings.Contains(trimmed, "=>")
 }
 
 // unfencedCodeBlocks recovers code blocks from ChatGPT Web DOM innerText,
