@@ -140,6 +140,9 @@
     ],
     "web-3d-antique-microscope (Second Beast Mode #5 — zero-reference Ideal Prediction)": [
       {"version": "v88-base", "commit": "453a11e", "route": "pearl-research/fp4", "effort": "low", "verdict": "BUILT files=6 index=yes api=yes (13/13 tests PASS) exit=124", "wall_s": 421, "calls": 19, "tool_calls": 31, "prompt_tokens": 440833, "completion_tokens": 17801, "cost_usd": 0.0096, "note": "Zero-reference 1890s Zeiss brass & black-enamel compound microscope: NEW ALL-TIME RECORD 0m58s hero delegate_file launch (13/13 optics tests PASS solo on first try), 19 LLM calls, 31 tools, 0 dup_calls, 0 idle_checks, $0.0096 (<1 cent!), BOTH delegate_file calls succeeded cleanly (92s + 130s, 0 prose leaks, 0 timeouts); Pass 2 rendered Christie's-auction studio craft (stepped rack-and-pinion housing, twin knurled coarse+fine knobs, smooth lacquered brass C-arm, revolving 3-objective turret, glass slide + stained specimen + brass clips, satin black-japanned horseshoe foot + grounded shadow); extended 1-PNG hero cap to Round-1 brother review in v2.17.89"}
+    ],
+    "web-3d-grand-piano-action (Second Beast Mode #6 — zero-reference Ideal Prediction)": [
+      {"version": "v89-base", "commit": "81a28b8", "route": "pearl-research/fp4", "effort": "low", "verdict": "BUILT files=5 index=yes api=yes (10/10 tests PASS) exit=124", "wall_s": 421, "calls": 31, "tool_calls": 45, "prompt_tokens": 884952, "completion_tokens": 20580, "cost_usd": 0.0117, "note": "Zero-reference Steinway/Renner concert grand piano double-escapement action cutaway: 10/10 coupled kinematics tests PASS solo, 93% cache hit, $0.0117, 0 idle_checks; Pass 1 rendered spruce key + 3 inlaid lead weights + red felt bushings + brass capstan + hornbeam whippen/jack + two-tone white/crimson wool hammer head + green backcheck + damper + gilt-bronze harp & trichord strings on walnut plinth; v2.17.89 1-PNG Round-1 brother review landed cleanly in 17s"}
     ]
   }
 }
