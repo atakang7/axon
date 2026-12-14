@@ -126,7 +126,11 @@ func errReviewerDown(why string) error {
 var councilNone = regexp.MustCompile(`(?i)\b0/\d+ [^\n]*responded|not connected`)
 
 // councilUnanswered reports a council result no reviewer contributed to.
+// Budget caps and harness refusals are intentional local guards, not a down reviewer.
 func councilUnanswered(m Msg) bool {
+	if strings.HasPrefix(m.Content, "council budget reached") || strings.HasPrefix(m.Content, "refused:") {
+		return false
+	}
 	return m.ToolFailed || councilNone.MatchString(m.Content)
 }
 
