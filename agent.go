@@ -554,8 +554,10 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 		if a.asyncBrother(tc.Function.Name, tc.ID) {
 			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: a.startBrother(ctx, t, tc, input) + a.resultNote}, nil
 		}
-		if isBrotherTool(tc.Function.Name) {
-			a.waitBrotherPending(ctx)
+		if isBrotherTool(tc.Function.Name) && !strings.HasPrefix(tc.ID, "memory-") && !strings.HasPrefix(tc.ID, "ideal-") {
+			if ans := a.brotherAnswer(ctx, true); ans != "" {
+				return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: strings.TrimSpace(ans) + a.resultNote}, nil
+			}
 		}
 		began := time.Now()
 		out, err := t.Fn(a.toolContext(ctx, tc), input)

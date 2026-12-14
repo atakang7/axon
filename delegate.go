@@ -92,7 +92,7 @@ func (a *Agent) delegateTool(brother, write Tool) Tool {
 			"path":          strSchema("Primary file brother writes. Replaced whole."),
 			"extra_paths":   arr(strSchema("Optional: at most 1 additional tightly-coupled core file brother should write in the same reply (max 2 core files total, ~400 lines combined so brother finishes in ~60-110s without timing out).")),
 			"test_path":     strSchema("The project's test file for it, new or existing. Brother writes it too, existing tests kept. Give it whenever the project has tests or the request wants them."),
-			"context_files": arr(strSchema("Paths of existing files brother must see (callers, tests, sibling modules written earlier). Brother receives their full text automatically — pass paths here instead of slicing/reading them yourself.")),
+			"context_files": arr(strSchema("Paths of existing files brother must see (callers, tests, sibling modules, or reference images like reference.png). Text files are embedded automatically; image paths are attached visually as artifacts.")),
 			"notes":         strSchema("Only verified repo facts (callers, interfaces, exact failing output). Never invent or override spec/domain rules — brother sees the verbatim request."),
 		}, []string{"path"}),
 		Fn: func(ctx context.Context, raw json.RawMessage) (string, error) {
@@ -132,7 +132,35 @@ func (a *Agent) delegateTool(brother, write Tool) Tool {
 				return "", fmt.Errorf("brother is already answering your earlier question in the background; do independent prep work now (e.g. write CONTRACT.md or non-visual scaffolding) and call delegate_file once [brother answered] arrives so its guidance informs the code (batch up to 3 coupled core files via extra_paths)")
 			}
 			a.waitBrotherPending(ctx)
-			ask, _ := json.Marshal(map[string]any{"prompt": a.delegatePrompt(p.Path, extras, p.Test, p.Context, p.Notes)})
+			var textContext []string
+			var imgArtifacts []any
+			seenImg := map[string]bool{}
+			for _, cf := range p.Context {
+				if isImagePath(cf) {
+					abs := a.session.ResolvePath(cf)
+					if fileExists(abs) && !seenImg[abs] {
+						seenImg[abs] = true
+						imgArtifacts = append(imgArtifacts, abs)
+					}
+					continue
+				}
+				textContext = append(textContext, cf)
+			}
+			// Auto-attach a repo-root reference image if one exists and wasn't explicitly passed.
+			if len(imgArtifacts) == 0 && (a.visualRun() || a.settings.Review.Contract != "") {
+				for _, ref := range []string{"reference.png", "reference.jpg", "reference.jpeg", "reference.webp"} {
+					abs := a.session.ResolvePath(ref)
+					if fileExists(abs) {
+						imgArtifacts = append(imgArtifacts, abs)
+						break
+					}
+				}
+			}
+			askMap := map[string]any{"prompt": a.delegatePrompt(p.Path, extras, p.Test, textContext, p.Notes)}
+			if len(imgArtifacts) > 0 {
+				askMap["artifacts"] = imgArtifacts
+			}
+			ask, _ := json.Marshal(askMap)
 			cctx, cancel := context.WithTimeout(ctx, delegateTimeout)
 			defer cancel()
 			reply, err := brother.Fn(cctx, ask)
@@ -160,7 +188,7 @@ func (a *Agent) delegateTool(brother, write Tool) Tool {
 					if err != nil {
 						return "", fmt.Errorf("writing %s: %w", tp, err)
 					}
-					outs = append(outs, fmt.Sprintf("brother wrote %s (%d lines).\n%s", tp, strings.Count(blocks[i], "\n"), res))
+					outs = append(outs, fmt.Sprintf("brother wrote %s (%d lines).\n%s%s", tp, strings.Count(blocks[i], "\n"), res, exportSummary(blocks[i])))
 				}
 				left := "put one test per behaviour the request names into the project's test file, do whatever else the request asks (docs, callers), run the tests once, report."
 				if p.Test != "" && len(blocks) > len(targets) {
@@ -203,7 +231,7 @@ func (a *Agent) delegateTool(brother, write Tool) Tool {
 				out += fmt.Sprintf("\nbrother wrote its tests, %s (%d lines).\n%s", p.Test, strings.Count(test, "\n"), tested)
 				left = fmt.Sprintf("run the tests ONCE; if they pass, do NOT read or edit %s — only wire any callers/exports or docs the request names, then report.", p.Path)
 			}
-			return fmt.Sprintf("brother wrote %s (%d lines).\n%s\nBrother's notes: %s\nHe is stronger than you at this logic, so do not re-read, review, research or cross-check it, and do not ask council about it. Left to do: %s Fix a small miss with edit; for a deeper one call delegate_file again with the failing output in notes.", p.Path, strings.Count(code, "\n"), out, short(brotherSentence(rest), 600), left), nil
+			return fmt.Sprintf("brother wrote %s (%d lines).\n%s%s\nBrother's notes: %s\nHe is stronger than you at this logic, so do not re-read, review, research or cross-check it, and do not ask council about it. Left to do: %s Fix a small miss with edit; for a deeper one call delegate_file again with the failing output in notes.", p.Path, strings.Count(code, "\n"), out, exportSummary(code), short(brotherSentence(rest), 600), left), nil
 		},
 	}
 }
@@ -362,6 +390,9 @@ func (a *Agent) delegatePrompt(path string, extra []string, test string, files [
 	seen := map[string]bool{}
 	allContext := append(append([]string{}, allTargets...), files...)
 	for i, f := range allContext {
+		if isImagePath(f) {
+			continue
+		}
 		abs := a.session.ResolvePath(f)
 		data, err := os.ReadFile(abs)
 		if err != nil || seen[abs] {
@@ -382,6 +413,31 @@ func (a *Agent) delegatePrompt(path string, extra []string, test string, files [
 		fmt.Fprintf(&b, "\n%s %s:\n%s\n", label, f, text)
 	}
 	return b.String()
+}
+
+var exportSigLine = regexp.MustCompile(`^(export\s+(default\s+)?(async\s+)?(function|class|const|let|var|\{)|func\s+[A-Z]|func\s+\([^)]+\)\s+[A-Z]|def\s+[a-zA-Z]|class\s+[a-zA-Z]|return\s+\{)`)
+
+// exportSummary returns a compact list of exported/top-level signatures from a
+// delegated file so the executor can wire callers immediately without extra
+// grep/read_file turns.
+func exportSummary(code string) string {
+	var sigs []string
+	for _, raw := range strings.Split(strings.ReplaceAll(code, "\r\n", "\n"), "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "" || len(line) > 160 {
+			continue
+		}
+		if exportSigLine.MatchString(line) {
+			sigs = append(sigs, "  "+line)
+			if len(sigs) >= 10 {
+				break
+			}
+		}
+	}
+	if len(sigs) == 0 {
+		return ""
+	}
+	return "\nExports/API (wire directly without re-reading):\n" + strings.Join(sigs, "\n")
 }
 
 var fenceLine = regexp.MustCompile("^(`{3,})[^`]*$")

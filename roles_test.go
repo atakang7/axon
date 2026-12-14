@@ -102,15 +102,26 @@ func TestNextReviewNoteUsesFreshShotInsteadOfLoopingScreenshots(t *testing.T) {
 
 func TestRouteBrotherInjectsQualityBarAndAntiAnchoring(t *testing.T) {
 	a := &Agent{session: &Session{}}
-	// Turn 1 planning call (no image): injects fast quality-bar lock
+	// Turn 1 planning call (no image): injects fast code/plan framing
 	planOut := a.routeBrother("mentor__brother", json.RawMessage(`{"prompt":"Build VortexSim"}`))
 	var planArgs map[string]any
 	json.Unmarshal(planOut, &planArgs)
 	if p, _ := planArgs["prompt"].(string); !strings.HasPrefix(p, "You are my brother") || !strings.Contains(p, "under 120 words") {
 		t.Fatalf("plan framing missing: %q", p)
 	}
-	// Visual review call (with image): injects anti-anchoring framing
-	revOut := a.routeBrother("mentor__brother", json.RawMessage(`{"prompt":"check this","artifacts":["shot.png"]}`))
+	// Turn 1 planning call WITH a user-supplied reference image (no files written yet): routes to brotherPlanRole, NOT review!
+	refOut := a.routeBrother("mentor__brother", json.RawMessage(`{"prompt":"Lock CONTRACT.md from reference","artifacts":["reference.png"]}`))
+	var refArgs map[string]any
+	json.Unmarshal(refOut, &refArgs)
+	if p, _ := refArgs["prompt"].(string); !strings.Contains(p, "extract exact proportions") || strings.Contains(p, "Do NOT anchor") {
+		t.Fatalf("pre-write reference image should use brotherPlanRole, got: %q", p)
+	}
+	// Visual review call (with image AFTER a file was written): injects anti-anchoring review framing
+	b := newRunBuilder(t)
+	b.user("build a 3D replica")
+	b.call("write_file", map[string]any{"path": "index.html"}, "saved", false)
+	aBuilt := &Agent{session: b.s}
+	revOut := aBuilt.routeBrother("mentor__brother", json.RawMessage(`{"prompt":"check this","artifacts":["shot.png"]}`))
 	var revArgs map[string]any
 	json.Unmarshal(revOut, &revArgs)
 	if p, _ := revArgs["prompt"].(string); !strings.Contains(p, "Do NOT anchor") || !strings.HasSuffix(p, "check this") {
@@ -118,8 +129,26 @@ func TestRouteBrotherInjectsQualityBarAndAntiAnchoring(t *testing.T) {
 	}
 	// driftCheck ("Hey, quick pause") is left untouched
 	driftIn := `{"prompt":"Hey, quick pause, this isn't a review.","artifacts":["shot.png"]}`
-	if string(a.routeBrother("mentor__brother", json.RawMessage(driftIn))) != driftIn {
+	if string(aBuilt.routeBrother("mentor__brother", json.RawMessage(driftIn))) != driftIn {
 		t.Fatal("driftCheck prompt should not be rewritten")
+	}
+}
+
+func TestEnsureRealImageArtifactKeepsReferenceAndPendingShot(t *testing.T) {
+	dir := t.TempDir()
+	ref := filepath.Join(dir, "reference.png")
+	shot := filepath.Join(dir, "axon-shots", "desktop.png")
+	os.MkdirAll(filepath.Dir(shot), 0o755)
+	os.WriteFile(ref, []byte("png"), 0o644)
+	os.WriteFile(shot, []byte("png"), 0o644)
+
+	args := map[string]any{"artifacts": []any{ref}}
+	if !ensureRealImageArtifact(args, shot) {
+		t.Fatal("expected true")
+	}
+	arts, _ := args["artifacts"].([]any)
+	if len(arts) != 2 || arts[0] != ref || arts[1] != shot {
+		t.Fatalf("expected both reference and pendingShot attached, got: %#v", arts)
 	}
 }
 
