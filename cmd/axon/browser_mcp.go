@@ -27,9 +27,9 @@ func browserHint() string {
 	if !strings.Contains(remoteChromeHub(), ",") {
 		return browserSystemHint
 	}
-	return browserSystemHint + "\n" +
-		"- Two Chromes, picked with `browser` on `new_page`: `pc` is the user's own, signed in, and where they are active; `lab` is a separate one for development. " +
-		"Use `lab` for development work: trying, debugging and checking sites that are being built. Use `pc` (the default) for everything else, and whenever the user names it or the task needs their accounts. " +
+	return strings.Replace(browserSystemHint, "the user's signed-in Chrome in an isolated", "two Chromes, the user's signed-in one (`pc`) and a development one (`lab`), each in an isolated", 1) + "\n" +
+		"- Pick the Chrome with `browser` on every `new_page`: `pc` is the user's own, signed in, and where they are active; `lab` is a separate one for development. " +
+		"Use `lab` for development work: opening, checking or debugging any site the user makes, changed or deployed, live ones included (\"I changed my site, check it\" is `lab`), and whenever the user says lab. Use `pc` for everything else, and whenever the user names it or the task needs their accounts. " +
 		"`lab` runs on another machine, so it cannot open this machine's localhost. If the one you need is not reachable, say so instead of quietly using the other."
 }
 

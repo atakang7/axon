@@ -1763,9 +1763,12 @@ const BROWSER_TOOLS = [
     inputSchema: { type: "object", properties: {} },
   },
 ];
+const PC_AND_LAB = ["pc", "lab"].every((n) => HUBS.some((h) => h.name === n));
 // With more than one Chrome, the tools that open or pick a tab also pick the browser.
 if (HUBS.length > 1) for (const t of BROWSER_TOOLS) if (/^(new_page|select_page|list_pages)$/.test(t.name)) {
-  t.inputSchema.properties.browser = { type: "string", enum: HUBS.map((h) => h.name), description: `Which Chrome. Later calls stay in it until you pick another. Default: ${HUBS[0].name}.` };
+  t.inputSchema.properties.browser = { type: "string", enum: HUBS.map((h) => h.name), description: `Which Chrome.${PC_AND_LAB ? " Is this a site or app the user makes, changed or deployed (their own site, a page to check, test or debug)? Then lab, even at a public address. Anything else, or it needs the user's sign-in: pc." : ""} Later calls stay in it until you pick another.` };
+  // Asked for on every new page, so the choice is made and not skipped; a call without it still gets the default.
+  if (t.name === "new_page") t.inputSchema.required = [...(t.inputSchema.required || []), "browser"];
 }
 // batch actions name a real tool: a free-form name invites invented ones.
 { const b = BROWSER_TOOLS.find((t) => t.name === "batch"); const it = b && b.inputSchema.properties.actions.items; if (it) { it.properties.tool.enum = BROWSER_TOOLS.map((t) => t.name).filter((n) => n !== "batch"); it.required = ["tool", "args"]; } }
