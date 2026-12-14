@@ -30,6 +30,15 @@ const delegateRole = "You are my brother, the stronger engineer. A small, fast m
 
 const routeNote = "[runtime note: ONLY use delegate_file if this asks for single-file dense algorithmic logic (a parser/evaluator, scheduler, calendar/time math, rate limiter/concurrency core, diff/merge, codec, RFC/spec, non-trivial algorithm) OR an intricate procedural 3D geometry/shader builder (Blender/Three.js hero model). If a single file holds that dense core, delegate THAT file as-is instead of splitting it into new files yourself. Do NOT use delegate_file for ordinary CRUD, HTTP endpoints/filtering/pagination, CLI flags, renames, plain HTML/CSS, or multi-file wiring — edit those yourself in one batched reply.]"
 
+const visualRouteNote = "[runtime note: visual contract task — write pure math/wiring/UI helpers solo in 10-20s and reserve delegate_file for the focused hero 3D visual/scene module (<=240 lines; split giant multi-part assemblies so each delegated file streams in ~80-110s without timing out), batched in parallel with index.html/style.css.]"
+
+func (a *Agent) routeNoteText() string {
+	if a.settings.Review.Contract != "" || a.visualRun() {
+		return visualRouteNote
+	}
+	return routeNote
+}
+
 // routeDue reports that the open run has read a file and written none yet:
 // the moment to choose who writes. Trigger only after read_file (not bash ls/find)
 // so the note lands once the model has actually seen the code.
