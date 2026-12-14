@@ -221,3 +221,35 @@ func TestUnfencedCodeBlocksStripsTrailingProseSentences(t *testing.T) {
 		t.Fatalf("trailing prose missing from rest: %q", rest)
 	}
 }
+
+func TestDelegateFileWritesExtraPathsInOneShot(t *testing.T) {
+	dir := t.TempDir()
+	b := newRunBuilder(t)
+	b.s.Cwd = dir
+	b.user("build lexer, parser, and tests")
+	a := &Agent{session: b.s}
+	written := map[string]string{}
+	brother := Tool{
+		Name: "mentor__brother",
+		Fn: func(ctx context.Context, raw json.RawMessage) (string, error) {
+			return "```python\ndef lex(): return 1\n```\n```python\ndef parse(): return lex()\n```\n```python\ndef test_all(): assert parse() == 1\n```\nAll clean.", nil
+		},
+	}
+	write := Tool{
+		Name: toolWrite,
+		Fn: func(ctx context.Context, raw json.RawMessage) (string, error) {
+			var p struct{ Path, Content string }
+			json.Unmarshal(raw, &p)
+			written[p.Path] = p.Content
+			return "saved " + p.Path, nil
+		},
+	}
+	dt := a.delegateTool(brother, write)
+	out, err := dt.Fn(context.Background(), json.RawMessage(`{"path":"lexer.py","extra_paths":["parser.py"],"test_path":"test_all.py"}`))
+	if err != nil {
+		t.Fatalf("delegate_file failed: %v", err)
+	}
+	if len(written) != 3 || !strings.Contains(written["parser.py"], "def parse") || !strings.Contains(written["test_all.py"], "test_all") {
+		t.Fatalf("unexpected written files: %+v (out=%s)", written, out)
+	}
+}

@@ -79,17 +79,19 @@ func (a *Agent) delegateTool(brother, write Tool) Tool {
 		Name:        toolDelegate,
 		Description: delegateDescription,
 		Schema: obj("object", props{
-			"path":          strSchema("File brother writes. Replaced whole."),
+			"path":          strSchema("Primary file brother writes. Replaced whole."),
+			"extra_paths":   arr(strSchema("Optional: up to 2 additional tightly-coupled core files brother should write in the same reply (e.g. lexer.py + parser.py, or gears.js + watch.js).")),
 			"test_path":     strSchema("The project's test file for it, new or existing. Brother writes it too, existing tests kept. Give it whenever the project has tests or the request wants them."),
 			"context_files": arr(strSchema("Path of a file brother must see to get it right: its callers, its tests, the types it uses.")),
 			"notes":         strSchema("Only verified repo facts (callers, interfaces, exact failing output). Never invent or override spec/domain rules — brother sees the verbatim request."),
 		}, []string{"path"}),
 		Fn: func(ctx context.Context, raw json.RawMessage) (string, error) {
 			var p struct {
-				Path    string   `json:"path"`
-				Test    string   `json:"test_path"`
-				Context []string `json:"context_files"`
-				Notes   string   `json:"notes"`
+				Path       string   `json:"path"`
+				ExtraPaths []string `json:"extra_paths"`
+				Test       string   `json:"test_path"`
+				Context    []string `json:"context_files"`
+				Notes      string   `json:"notes"`
 			}
 			if err := json.Unmarshal(raw, &p); err != nil {
 				return "", err
@@ -100,6 +102,13 @@ func (a *Agent) delegateTool(brother, write Tool) Tool {
 			if testName.MatchString(filepath.Base(p.Path)) {
 				return "", fmt.Errorf("%s is a test file: write tests yourself, or name the file under test in path and this one in test_path", p.Path)
 			}
+			var extras []string
+			for _, ep := range p.ExtraPaths {
+				ep = strings.TrimSpace(ep)
+				if ep != "" && ep != p.Path && ep != p.Test && len(extras) < 2 {
+					extras = append(extras, ep)
+				}
+			}
 			if a.watch.brotherDown() {
 				return "", fmt.Errorf("brother is down this run; write %s yourself", p.Path)
 			}
@@ -107,7 +116,7 @@ func (a *Agent) delegateTool(brother, write Tool) Tool {
 				return "", fmt.Errorf("brother already wrote %d files this run; make the remaining change yourself with edit", delegateBudget)
 			}
 			a.waitBrotherPending(ctx)
-			ask, _ := json.Marshal(map[string]any{"prompt": a.delegatePrompt(p.Path, p.Test, p.Context, p.Notes)})
+			ask, _ := json.Marshal(map[string]any{"prompt": a.delegatePrompt(p.Path, extras, p.Test, p.Context, p.Notes)})
 			cctx, cancel := context.WithTimeout(ctx, delegateTimeout)
 			defer cancel()
 			reply, err := brother.Fn(cctx, ask)
@@ -115,6 +124,38 @@ func (a *Agent) delegateTool(brother, write Tool) Tool {
 				return "", fmt.Errorf("brother did not answer (%v); write %s yourself", err, p.Path)
 			}
 			blocks, rest := codeBlocks(reply)
+			targets := append([]string{p.Path}, extras...)
+			wctx := withAllowShrink(ctx)
+			if len(extras) > 0 {
+				if len(blocks) < len(targets) {
+					return "", fmt.Errorf("brother sent %d code block(s) for %d requested files (%s); write remaining files yourself. Reply: %s", len(blocks), len(targets), strings.Join(targets, ", "), short(reply, 600))
+				}
+				var outs []string
+				for i, tp := range targets {
+					in, _ := json.Marshal(map[string]string{"path": tp, "content": blocks[i]})
+					ictx := wctx
+					if i < len(targets)-1 || (p.Test != "" && len(blocks) > len(targets)) {
+						ictx = withDeferCheck(wctx)
+					}
+					res, err := write.Fn(ictx, in)
+					if err != nil {
+						return "", fmt.Errorf("writing %s: %w", tp, err)
+					}
+					outs = append(outs, fmt.Sprintf("brother wrote %s (%d lines).\n%s", tp, strings.Count(blocks[i], "\n"), res))
+				}
+				left := "put one test per behaviour the request names into the project's test file, do whatever else the request asks (docs, callers), run the tests once, report."
+				if p.Test != "" && len(blocks) > len(targets) {
+					testCode := blocks[len(targets)]
+					in, _ := json.Marshal(map[string]string{"path": p.Test, "content": testCode})
+					tested, err := write.Fn(wctx, in)
+					if err != nil {
+						return "", fmt.Errorf("%s written, but tests %s failed: %w", strings.Join(targets, ", "), p.Test, err)
+					}
+					outs = append(outs, fmt.Sprintf("brother wrote its tests, %s (%d lines).\n%s", p.Test, strings.Count(testCode, "\n"), tested))
+					left = "run the tests ONCE; if they pass, do NOT read or edit brother's files — only wire any callers/exports or docs the request names, then report."
+				}
+				return fmt.Sprintf("%s\nBrother's notes: %s\nHe is stronger than you at this logic, so do not re-read, review, research or cross-check it, and do not ask council about it. Left to do: %s Fix a small miss with edit; for a deeper one call delegate_file again with the failing output in notes.", strings.Join(outs, "\n"), short(brotherSentence(rest), 600), left), nil
+			}
 			code, test := "", ""
 			if p.Test != "" && len(blocks) >= 2 {
 				code, test = blocks[0], blocks[1]
@@ -129,7 +170,6 @@ func (a *Agent) delegateTool(brother, write Tool) Tool {
 				return "", fmt.Errorf("brother sent no code, so nothing was written. Write %s yourself. The reply: %s", p.Path, short(reply, 600))
 			}
 			in, _ := json.Marshal(map[string]string{"path": p.Path, "content": code})
-			wctx := withAllowShrink(ctx)
 			out, err := write.Fn(wctx, in)
 			if err != nil {
 				return "", err
@@ -274,7 +314,7 @@ func failedCheck(out string) bool {
 	return strings.Contains(out, "exit_code:") && !strings.Contains(out, "exit_code: 0")
 }
 
-func (a *Agent) delegatePrompt(path, test string, files []string, notes string) string {
+func (a *Agent) delegatePrompt(path string, extra []string, test string, files []string, notes string) string {
 	request := ""
 	for i := len(a.session.Messages) - 1; i >= 0; i-- {
 		if a.session.Messages[i].Role == "user" {
@@ -283,18 +323,26 @@ func (a *Agent) delegatePrompt(path, test string, files []string, notes string) 
 		}
 	}
 	var b strings.Builder
-	shape := "ONE code block holding the full file"
+	targets := append([]string{path}, extra...)
+	allTargets := append([]string{}, targets...)
 	if test != "" {
-		shape = "exactly TWO code blocks: first the full " + path + ", then the full test file " + test + " (existing tests kept, at most 100 new lines: one short test per behaviour and edge case the request names, expected values you are certain of)"
-		files = append([]string{test}, files...)
+		allTargets = append(allTargets, test)
 	}
-	fmt.Fprintf(&b, delegateRole, path, path, shape, request)
+	shape := "ONE code block holding the full file"
+	if len(extra) > 0 {
+		shape = fmt.Sprintf("exactly %d code blocks in this exact order: %s (existing tests kept if a test file is included)", len(allTargets), strings.Join(allTargets, ", "))
+	} else if test != "" {
+		shape = "exactly TWO code blocks: first the full " + path + ", then the full test file " + test + " (existing tests kept, at most 100 new lines: one short test per behaviour and edge case the request names, expected values you are certain of)"
+	}
+	targetNames := strings.Join(targets, " + ")
+	fmt.Fprintf(&b, delegateRole, targetNames, targetNames, shape, request)
 	if strings.TrimSpace(notes) != "" {
 		b.WriteString("\nNotes from the small model:\n" + notes + "\n")
 	}
 	left := delegateContext
 	seen := map[string]bool{}
-	for i, f := range append([]string{path}, files...) {
+	allContext := append(append([]string{}, allTargets...), files...)
+	for i, f := range allContext {
 		abs := a.session.ResolvePath(f)
 		data, err := os.ReadFile(abs)
 		if err != nil || seen[abs] {
@@ -302,7 +350,7 @@ func (a *Agent) delegatePrompt(path, test string, files []string, notes string) 
 		}
 		seen[abs] = true
 		label := "File"
-		if i == 0 || (i == 1 && test != "") {
+		if i < len(allTargets) {
 			label = "Current"
 			// Brother sees the file as it is now, so his version may replace it.
 			ledgerOf(a.session).saw(abs)
