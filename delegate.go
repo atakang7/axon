@@ -19,14 +19,14 @@ import (
 
 const (
 	toolDelegate    = "delegate_file"
-	delegateTimeout = 150 * time.Second
+	delegateTimeout = 180 * time.Second
 	delegateBudget  = 4         // answers per run
 	delegateContext = 60 * 1024 // bytes of files sent along
 )
 
 const delegateDescription = `Have brother (a much stronger engineer, about a minute, free) write one whole file, and its tests; both are saved for you. Use it at once, before drafting anything yourself, when the file needs dense logic or intricate procedural 3D geometry/shaders: a parser, scheduler, calendar or time math, rate limiter or concurrency/state math, codec, RFC or spec, a real algorithm, a procedural Blender/Three.js 3D hero geometry builder, or many edge cases that interact. Also use it when your own version failed its tests twice: put the exact failing output in notes. The user's request and the current file are sent automatically. Not for small or ordinary code, plain HTML/CSS wiring, or tests alone: write those yourself.`
 
-const delegateRole = "You are my brother, the stronger engineer. A small, fast model will save your file as it is and test it. Write the complete final content of %s yourself: correct for the whole request, every edge case (empty/boundary/invalid inputs, spec corners) handled, matching the project's conventions, no new dependencies. Keep %s self-contained — do NOT import sibling modules that do not exist in the files below. The verbatim request and standard specification always override any speculative assumption in the small model's notes. Answer right away with %s, pasted in the reply (no files, links or canvas), then at most 3 lines on traps.\n\nRequest, verbatim:\n%s\n"
+const delegateRole = "You are my brother, the stronger engineer. A small, fast model will save your file as it is and test it. Write the complete final content of %s yourself: correct for the whole request, every edge case (empty/boundary/invalid inputs, spec corners) handled, matching the project's conventions, no new dependencies. Keep %s self-contained — do NOT import sibling modules that do not exist in the files below. Keep the code concise and clean (no verbose comments or redundant boilerplate) so it finishes quickly. The verbatim request and standard specification always override any speculative assumption in the small model's notes. Answer right away with %s, pasted in the reply (no files, links or canvas), then at most 3 lines on traps.\n\nRequest, verbatim:\n%s\n"
 
 const routeNote = "[runtime note: ONLY use delegate_file if this asks for single-file dense algorithmic logic (a parser/evaluator, scheduler, calendar/time math, rate limiter/concurrency core, diff/merge, codec, RFC/spec, non-trivial algorithm) OR an intricate procedural 3D geometry/shader builder (Blender/Three.js hero model). If a single file holds that dense core, delegate THAT file as-is instead of splitting it into new files yourself. Do NOT use delegate_file for ordinary CRUD, HTTP endpoints/filtering/pagination, CLI flags, renames, plain HTML/CSS, or multi-file wiring — edit those yourself in one batched reply.]"
 
