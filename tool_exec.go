@@ -439,7 +439,7 @@ func bashOutputNext(sh *bgShell, status, out string, wait int, matched bool, unt
 		return ""
 	}
 	if out == "" && emptyPolls >= 2 {
-		return fmt.Sprintf("next: STILL RUNNING with 0 new output across %d consecutive polls — process is likely hung or blocked. Do NOT poll again; call kill_shell(%s) and isolate a minimal repro or check why it blocked.\n", emptyPolls, sh.ID)
+		return fmt.Sprintf("next: STILL RUNNING with 0 new output across %d consecutive polls — if it is writing files to disk rather than stdout, stop busy-polling bash_output/ls and finish all independent deliverables/scripts first; if it is truly hung/blocked, call kill_shell(%s) and isolate a minimal repro.\n", emptyPolls, sh.ID)
 	}
 	n := "next: still running after " + strconv.Itoa(wait) + " s. " + portNote(out)
 	if out == "" {
