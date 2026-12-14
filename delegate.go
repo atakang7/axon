@@ -127,8 +127,11 @@ func (a *Agent) delegateTool(brother, write Tool) Tool {
 			if a.judgeCount(func(n string) bool { return n == toolDelegate }) >= delegateBudget {
 				return "", fmt.Errorf("brother already wrote %d files this run; make the remaining change yourself with edit", delegateBudget)
 			}
-			if (a.visualRun() || a.settings.Review.Contract != "") && p.Test != "" && a.judgeCount(func(n string) bool { return n == toolDelegate }) == 0 {
-				return "", fmt.Errorf("visual task: write unit-tested logic helper %s + %s yourself in ~15s and reserve your %d delegate_file slots for the hero 3D/visual module (build + visual polish)", p.Path, p.Test, delegateBudget)
+			// On visual/contract runs, keep delegate_file strictly single-file
+			// (no extra_paths, no bundled test_path) so brother spends 100% of
+			// its generation budget on the hero 3D visual module without timing out.
+			if a.visualRun() || a.settings.Review.Contract != "" {
+				p.Test = ""
 			}
 			if timedOut[p.Path] {
 				return "", fmt.Errorf("delegate_file already timed out on %s; do NOT retry the same oversized file — split into a smaller module or write %s yourself and review with council + brother", p.Path, p.Path)
