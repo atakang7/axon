@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -24,7 +25,7 @@ const (
 	delegateContext = 60 * 1024 // bytes of files sent along
 )
 
-const delegateDescription = `Have brother (a much stronger engineer, ~60-130s, free) write ONE focused core module (<=280 lines) + optional sibling/tests; saved for you. Use it before drafting solo when a file needs dense logic OR hero 3D visual/geometry/camera/lighting craftsmanship. On visual/3D tasks, reserve delegate_file for the hero 3D/visual/shader/scene module — write plain state/math helpers and tests yourself in 10-20s. Keep scope focused on the core module only — NEVER ask for a monolithic multi-scene all-in-one script (oversized requests time out at 165s). Also use it when your own version failed its tests twice or council/brother rejected visual geometry/framing. Not for ordinary CRUD, plain HTML/CSS wiring, or tests alone.`
+const delegateDescription = `Have brother (a much stronger engineer, ~60-130s, free) write ONE focused core module (<=300 lines); saved for you. Call AT MOST ONE delegate_file per reply (never batch two delegate_file calls together — they share one brother tab and collide). Use it before drafting solo when a file needs dense logic OR hero 3D visual/geometry/camera/lighting craftsmanship. On visual/3D tasks, reserve delegate_file for ONE unified hero visual module (geometry + materials + lighting/PMREM + camera together) — write plain state/math helpers and tests yourself in 10-20s. Also use it when your own version failed its tests twice or council/brother rejected visual geometry/framing. Not for ordinary CRUD, plain HTML/CSS wiring, or tests alone.`
 
 const delegateRole = "You are my brother, the stronger engineer. A small, fast model will save your file as it is and test it. Write the complete final content of %s yourself: correct for the whole request, every edge case (empty/boundary/invalid inputs, spec corners) handled, matching the project's conventions, no new dependencies. Keep %s self-contained — do NOT import sibling modules that do not exist in the files below. When authoring a visual/3D hero module, own the complete visual pipeline together (geometry, materials, studio lighting + high-contrast reflection environment with alternating bright softboxes and dark negative-fill bands, grounded shadows, and hero camera framing) using metre-scale world units (~0.1-2.0 units so cameras, shadow frustums, and PMREM probes never clip default near/far bounds) with physical micro-details (bevels/chamfers catching rim light, surface grain/patina, light interaction, subtle secondary motion) so Pass 1 already reads like a real photographed object rather than a sterile diagram. Keep the code tight and concise (~180-300 lines max per file, no verbose comments or redundant boilerplate) so it streams quickly without timing out. The verbatim request and standard specification always override any speculative assumption in the small model's notes. Answer right away with %s, pasted in the reply (no files, links or canvas), then at most 3 lines on traps.\n\nRequest, verbatim:\n%s\n"
 
@@ -85,6 +86,7 @@ func (a *Agent) withDelegate(tools []Tool) []Tool {
 
 func (a *Agent) delegateTool(brother, write Tool) Tool {
 	timedOut := map[string]bool{}
+	var inFlight atomic.Bool
 	return Tool{
 		Name:        toolDelegate,
 		Description: delegateDescription,
@@ -139,6 +141,10 @@ func (a *Agent) delegateTool(brother, write Tool) Tool {
 			if a.brotherInFlight(true) {
 				return "", fmt.Errorf("brother is already answering your earlier question in the background; do independent prep work now (e.g. write CONTRACT.md or non-visual scaffolding) and call delegate_file once [brother answered] arrives so its guidance informs the code (batch up to 3 coupled core files via extra_paths)")
 			}
+			if !inFlight.CompareAndSwap(false, true) {
+				return "", fmt.Errorf("refused: another delegate_file is already running in this reply — call AT MOST ONE delegate_file at a time (they share one brother tab)")
+			}
+			defer inFlight.Store(false)
 			a.waitBrotherPending(ctx)
 			var textContext []string
 			var imgArtifacts []any
