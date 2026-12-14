@@ -26,7 +26,7 @@ const (
 
 const delegateDescription = `Have brother (a much stronger engineer, ~60-130s, free) write ONE focused core module (<=280 lines) + optional sibling/tests; saved for you. Use it before drafting solo when a file needs dense logic OR hero 3D visual/geometry/camera/lighting craftsmanship. Keep scope focused on the core module only — NEVER ask for a monolithic multi-scene all-in-one script (oversized requests time out at 165s). Also use it when your own version failed its tests twice or council/brother rejected visual geometry/framing. Not for ordinary CRUD, plain HTML/CSS wiring, or tests alone.`
 
-const delegateRole = "You are my brother, the stronger engineer. A small, fast model will save your file as it is and test it. Write the complete final content of %s yourself: correct for the whole request, every edge case (empty/boundary/invalid inputs, spec corners) handled, matching the project's conventions, no new dependencies. Keep %s self-contained — do NOT import sibling modules that do not exist in the files below. When authoring a visual/3D hero module, build in the physical micro-details (bevels/chamfers catching rim light, material contrast, light interaction, subtle secondary motion) that make it feel like a living object rather than a sterile diagram. Keep the code concise and clean (no verbose comments or redundant boilerplate) so it finishes quickly. The verbatim request and standard specification always override any speculative assumption in the small model's notes. Answer right away with %s, pasted in the reply (no files, links or canvas), then at most 3 lines on traps.\n\nRequest, verbatim:\n%s\n"
+const delegateRole = "You are my brother, the stronger engineer. A small, fast model will save your file as it is and test it. Write the complete final content of %s yourself: correct for the whole request, every edge case (empty/boundary/invalid inputs, spec corners) handled, matching the project's conventions, no new dependencies. Keep %s self-contained — do NOT import sibling modules that do not exist in the files below. When authoring a visual/3D hero module, build in the physical micro-details (bevels/chamfers catching rim light, material contrast, light interaction, subtle secondary motion) that make it feel like a living object rather than a sterile diagram. Keep the code tight and concise (~150-240 lines max per file, no verbose comments or redundant boilerplate) so it streams quickly without timing out. The verbatim request and standard specification always override any speculative assumption in the small model's notes. Answer right away with %s, pasted in the reply (no files, links or canvas), then at most 3 lines on traps.\n\nRequest, verbatim:\n%s\n"
 
 const routeNote = "[runtime note: ONLY use delegate_file if this asks for single-file dense algorithmic logic (a parser/evaluator, scheduler, calendar/time math, rate limiter/concurrency core, diff/merge, codec, RFC/spec, non-trivial algorithm) OR an intricate procedural 3D geometry/shader builder (Blender/Three.js hero model). If a single file holds that dense core, delegate THAT file as-is instead of splitting it into new files yourself. Do NOT use delegate_file for ordinary CRUD, HTTP endpoints/filtering/pagination, CLI flags, renames, plain HTML/CSS, or multi-file wiring — edit those yourself in one batched reply.]"
 
@@ -75,6 +75,7 @@ func (a *Agent) withDelegate(tools []Tool) []Tool {
 }
 
 func (a *Agent) delegateTool(brother, write Tool) Tool {
+	timedOut := map[string]bool{}
 	return Tool{
 		Name:        toolDelegate,
 		Description: delegateDescription,
@@ -115,6 +116,9 @@ func (a *Agent) delegateTool(brother, write Tool) Tool {
 			if a.judgeCount(func(n string) bool { return n == toolDelegate }) >= delegateBudget {
 				return "", fmt.Errorf("brother already wrote %d files this run; make the remaining change yourself with edit", delegateBudget)
 			}
+			if timedOut[p.Path] {
+				return "", fmt.Errorf("delegate_file already timed out on %s; do NOT retry the same oversized file — split into a smaller module or write %s yourself and review with council + brother", p.Path, p.Path)
+			}
 			if a.brotherInFlight(true) {
 				return "", fmt.Errorf("brother is already answering your earlier question in the background; do independent prep work now (e.g. write CONTRACT.md or non-visual scaffolding) and call delegate_file once [brother answered] arrives so its guidance informs the code (batch up to 3 coupled core files via extra_paths)")
 			}
@@ -124,6 +128,9 @@ func (a *Agent) delegateTool(brother, write Tool) Tool {
 			defer cancel()
 			reply, err := brother.Fn(cctx, ask)
 			if err != nil {
+				if strings.Contains(err.Error(), "context deadline exceeded") {
+					timedOut[p.Path] = true
+				}
 				return "", fmt.Errorf("brother did not answer (%v); write %s yourself", err, p.Path)
 			}
 			blocks, rest := codeBlocks(reply)
