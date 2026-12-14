@@ -626,7 +626,7 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 			if (strings.Contains(out, "NOT YET") || strings.Contains(out, "FAIL")) &&
 				a.hasTool(toolDelegate) && !a.watch.brotherDown() &&
 				a.judgeCount(func(n string) bool { return n == toolDelegate }) < delegateBudget {
-				shotNote += "\n[quality nudge: if this rejection cites weak geometry, framing, proportions, or primitive visuals, call delegate_file on the core visual/scene file with this exact critique in notes instead of rewriting primitives solo.]"
+				shotNote += "\n[quality nudge: if this rejection is CSS/HUD overlap, camera distance, or small parameter tweaks -> fix ALL of them in ONE batched edit reply (5s) and re-screenshot; ONLY call delegate_file if the rejection cites fundamentally broken 3D geometry or primitive blocks.]"
 			}
 		}
 
