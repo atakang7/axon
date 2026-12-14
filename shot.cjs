@@ -86,10 +86,7 @@ const done = (o) => { console.log(JSON.stringify(o)); if (cdp) process.exit(0); 
     let evalOut;
     const evalExpr = process.env.AXON_SHOT_EVAL;
     if (evalExpr) {
-      const trimmed = evalExpr.trim();
-      const expr = /^(async\s*)?(\([^)]*\)|[a-zA-Z_$][\w$]*)\s*=>|^(async\s+)?function\b/.test(trimmed)
-        ? `(${trimmed})()`
-        : evalExpr;
+      const expr = `(async () => { const __v = (${evalExpr}); return typeof __v === "function" ? await __v() : await __v; })()`;
       const r = await Promise.race([
         send("Runtime.evaluate", { expression: expr, returnByValue: true, awaitPromise: true }, sessionId),
         sleep(8000).then(() => ({ _timeout: true })),
