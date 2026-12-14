@@ -461,8 +461,8 @@
     const text = h("div", { class: "text" });
     if (m.content) markdown(text, m.content);
     art.append(text);
-    const files = new Map(events.flatMap((e) => e.files || []).map((f) => [f.path, f]));
-    if (files.size) art.append(h("div", { class: "files", role: "group", "aria-label": "Files" }, [...files.values()].map(fileCard)));
+    const files = fileVersions(events.flatMap((e) => e.files || []));
+    if (files.length) art.append(h("div", { class: "files", role: "group", "aria-label": "Files" }, files.map((versions) => fileGroup(versions, m.id))));
     if (m.notice) art.append(h("div", { class: "notice" + (m.status === "failed" ? " failed" : ""), text: m.notice }));
     if (m.content && m.status !== "running") {
       const copy = h("button", { class: "ghost", text: "Copy", "aria-label": "Copy response" });
@@ -596,7 +596,7 @@
 
   // A file the agent made or downloaded: click for its folder, or open it. In
   // the web chat the agent is on another machine, so the same click downloads.
-  function fileCard(file) {
+  function fileCard(file, version) {
     const remote = Boolean(window.axonRemoteFiles);
     const type = /\.([^.]+)$/.exec(file.name);
     const size = file.size < 1024 ? file.size + " B" : file.size < 1048576 ? Math.round(file.size / 1024) + " KB" : (file.size / 1048576).toFixed(1) + " MB";
@@ -604,9 +604,36 @@
       h("button", { class: "file-main", title: file.path, "aria-label": remote ? "Download " + file.name : "Show " + file.name + " in folder", onclick: () => post("revealFile", { path: file.path }) },
         icon("file"),
         h("span", { class: "file-name", text: file.name }),
-        h("span", { class: "file-info", text: (type ? type[1].toUpperCase() + " · " : "") + size })),
+        h("span", { class: "file-info", text: (version ? "v" + version + " · " : "") + (type ? type[1].toUpperCase() + " · " : "") + size })),
       file.openable ? h("button", { class: "btn", text: "Open", "aria-label": "Open " + file.name, onclick: () => post("openFile", { path: file.path }) }) : null,
       h("button", { class: "btn", text: remote ? "Download" : "Show in folder", "aria-hidden": "true", tabindex: "-1", onclick: () => post("revealFile", { path: file.path }) }));
+  }
+
+  // Every screenshot call saves to a folder of its own, so pictures with one
+  // name are versions of one thing. Any other file is itself: two index.html
+  // in two folders are two pages. Oldest first, both inside and across groups.
+  function fileVersions(files) {
+    const latest = new Map();
+    for (const file of files) { latest.delete(file.path); latest.set(file.path, file); }
+    const groups = new Map();
+    for (const file of latest.values()) {
+      const key = /\.(?:png|jpe?g|webp|gif)$/i.test(file.name) ? file.name.toLowerCase() : file.path;
+      const versions = [...(groups.get(key) || []), file];
+      groups.delete(key);
+      groups.set(key, versions);
+    }
+    return [...groups.values()];
+  }
+
+  // The newest version is the card; the older ones wait behind one line.
+  function fileGroup(versions, messageId) {
+    const newest = versions[versions.length - 1], older = versions.length - 1;
+    if (!older) return fileCard(newest);
+    const d = details("files:" + (messageId || "") + ":" + newest.name, "file-older");
+    d.append(
+      h("summary", { "aria-label": older + " older version" + (older === 1 ? "" : "s") + " of " + newest.name }, icon("chevron"), older + " older version" + (older === 1 ? "" : "s")),
+      ...versions.slice(0, -1).map((file, i) => fileCard(file, i + 1)).reverse());
+    return h("div", { class: "file-group" }, fileCard(newest, versions.length), d);
   }
 
   function changesCard(events) {
