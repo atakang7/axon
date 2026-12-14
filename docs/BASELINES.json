@@ -116,6 +116,10 @@
     ],
     "web-3d-leica-m3 (unseen hardest real-world reference-matching benchmark)": [
       {"version": "v78-base", "commit": "e6c70a3", "route": "pearl-research/fp4", "effort": "low", "verdict": "BUILT files=5 index=yes api=yes (12/12 tests PASS) exit=124", "wall_s": 433, "calls": 27, "tool_calls": 34, "prompt_tokens": 693711, "completion_tokens": 17196, "cost_usd": 0.0122, "note": "Unseen 1954 Leica M3 + 50mm f/2 Summicron: both delegate_file calls succeeded (127s+139s, 0 timeouts), 2 full council+brother side-by-side rounds, 1 dup call, $0.0122; Pass 2 rendered pebbled black vulcanite, satin brushed chrome, fluted frosted window, engraved Leica & SUMMICRON 1:2 f=5cm, and purple/green multi-coated glass over visible 10-blade iris"}
+    ],
+    "web-3d-la-pavoni (Two-Part Ideal A/B: Descriptive Ideal vs Image Ideal)": [
+      {"version": "v79-desc", "commit": "89eb33f", "route": "pearl-research/fp4", "effort": "low", "verdict": "BUILT files=5 index=yes api=yes (14/14 tests PASS) exit=124", "wall_s": 420, "calls": 33, "tool_calls": 65, "prompt_tokens": 1143881, "completion_tokens": 32747, "cost_usd": 0.0219, "note": "Mode A (Descriptive Ideal ONLY, no reference.png): Open-Ears-to-Brother + Art-Director framing produced exact mm CONTRACT.md; 0 dup calls, 1.97 calls/reply, 1 delegate_file (99s), 3 full council+brother rounds -> black plastic (R1) -> white porcelain (R2) -> real mirror chrome with reflection bands + sight-glass + brass gauge + walnut handles (R3)"},
+      {"version": "v80-ref", "commit": "81e7803", "route": "pearl-research/fp4", "effort": "low", "verdict": "BUILT files=5 index=yes api=yes (11/11 tests PASS) exit=124", "wall_s": 420, "calls": 35, "tool_calls": 59, "prompt_tokens": 1168748, "completion_tokens": 32875, "cost_usd": 0.0191, "note": "Mode B (Image Ideal with reference.png): 1 view_image, 1 delegate_file (107s), 89% cache hit, -13% cost vs Mode A, 3 full council+brother rounds -> 99% exact silhouette match on Pass 1, museum-grade high-contrast mirror-chrome studio reflection bands on Pass 3"}
     ]
   }
 }
