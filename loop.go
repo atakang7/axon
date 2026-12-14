@@ -100,7 +100,7 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 		// itself in half the runs, and beside the request it outranked it.
 		if !routed && a.routeDue() {
 			routed = true
-			a.turnNote = joinNotes(a.turnNote, routeNote)
+			a.turnNote = joinNotes(a.turnNote, a.routeNoteText())
 		}
 
 		turnCtx, cancel := context.WithCancel(ctx)
