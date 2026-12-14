@@ -116,6 +116,24 @@ func (a *Agent) routeBrother(name string, input json.RawMessage) json.RawMessage
 	hasBuilt := pendingShot != "" || (a.session != nil && a.session.verification().wrote)
 	if sentImage(args) && hasBuilt {
 		ensureRealImageArtifact(args, pendingShot)
+		// Brother runs in a persistent thread: if it already received a
+		// user-supplied reference image earlier in this run, avoid re-uploading
+		// that large reference PNG alongside new rendered shots (prevents
+		// multi-file upload drops on ChatGPT Web).
+		if a.brotherSawImage() {
+			if raw, ok := args["artifacts"].([]any); ok && len(raw) > 1 {
+				var shots []any
+				for _, item := range raw {
+					if ps, ok := item.(string); ok && isImagePath(ps) && !isGeneratedShotPath(ps) {
+						continue
+					}
+					shots = append(shots, item)
+				}
+				if len(shots) > 0 {
+					args["artifacts"] = shots
+				}
+			}
+		}
 		args["prompt"] = brotherReviewRole + p
 	} else if a.visualRun() || strings.TrimSpace(a.settings.Review.Contract) != "" || sentImage(args) {
 		args["prompt"] = brotherPlanRole + p
