@@ -17,11 +17,12 @@ import (
 const brotherPendingMsg = "brother is setting the bar (about a minute). Its answer will arrive as a [brother answered] note, after a later tool result or right before you finish. Meanwhile do what any answer needs: read the code, write a failing test for the request, make the obvious fix."
 
 type pendingBrother struct {
-	mu        sync.Mutex
-	done      chan struct{}
-	out       string
-	failed    bool
-	delivered bool
+	mu               sync.Mutex
+	done             chan struct{}
+	out              string
+	failed           bool
+	delivered        bool
+	delegateDeferred bool
 }
 
 // startBrother runs a brother call in the background and returns the
@@ -66,7 +67,10 @@ func (a *Agent) asyncBrother(name, id string) bool {
 // before another call (e.g. delegate_file or a second brother call) uses the
 // same brother tab, preventing concurrent prompt collisions.
 // brotherInFlight reports whether a background brother call is still running.
-func (a *Agent) brotherInFlight() bool {
+// If markDeferred is true and brother is in flight, it records that a
+// delegate_file call was deferred so brotherAnswer reminds the model once
+// brother's guidance arrives.
+func (a *Agent) brotherInFlight(markDeferred bool) bool {
 	a.brotherMu.Lock()
 	p := a.brother
 	a.brotherMu.Unlock()
@@ -77,6 +81,11 @@ func (a *Agent) brotherInFlight() bool {
 	case <-p.done:
 		return false
 	default:
+		if markDeferred {
+			p.mu.Lock()
+			p.delegateDeferred = true
+			p.mu.Unlock()
+		}
 		return true
 	}
 }
@@ -125,7 +134,11 @@ func (a *Agent) brotherAnswer(ctx context.Context, wait bool) string {
 	if p.failed || a.watch.brotherDown() {
 		return "\n\n[brother failed and is down for this run: write the acceptance criteria yourself from the request and memory, test each one, and finish.]"
 	}
-	return "\n\n[brother answered: HERE is the answer to your first brother call (it arrived after your last tool call). These are the acceptance criteria; put each into todo_write, give each a test, and fix what your work so far misses:]\n" + p.out
+	extra := ""
+	if p.delegateDeferred {
+		extra = "\n\n[delegate_file is now unblocked — call delegate_file now (batching up to 3 tightly-coupled core files via extra_paths) so brother writes the core logic/geometry cleanly in one shot instead of hand-writing it solo.]"
+	}
+	return "\n\n[brother answered: HERE is the answer to your first brother call (it arrived after your last tool call). These are the acceptance criteria; put each into todo_write, give each a test, and fix what your work so far misses:]\n" + p.out + extra
 }
 
 func (a *Agent) resetBrother() {

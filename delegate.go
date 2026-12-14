@@ -115,7 +115,7 @@ func (a *Agent) delegateTool(brother, write Tool) Tool {
 			if a.judgeCount(func(n string) bool { return n == toolDelegate }) >= delegateBudget {
 				return "", fmt.Errorf("brother already wrote %d files this run; make the remaining change yourself with edit", delegateBudget)
 			}
-			if a.brotherInFlight() {
+			if a.brotherInFlight(true) {
 				return "", fmt.Errorf("brother is already answering your earlier question in the background; do independent prep work now (e.g. write CONTRACT.md or non-visual scaffolding) and call delegate_file once [brother answered] arrives so its guidance informs the code (batch up to 3 coupled core files via extra_paths)")
 			}
 			a.waitBrotherPending(ctx)
