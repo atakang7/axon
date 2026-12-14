@@ -89,6 +89,9 @@
     "py-sql-mini (unseen relational SQL engine A/B)": [
       {"version": "base", "commit": "pre-8959c7e", "route": "pearl-research/fp4", "effort": "low", "verdict": "PASS hidden=6/6 own_tests=PASS exit=124", "wall_s": 211, "axon_s": 160, "calls": 21, "tool_calls": 28, "prompt_tokens": 621198, "completion_tokens": 35746, "cost_usd": 0.0140, "note": "drafted solo + 11 edits + 9 bash + unrequested council, 1 err, 2 nudges, 1 dup"},
       {"version": "v60", "commit": "fb659ec", "route": "pearl-research/fp4", "effort": "low", "verdict": "hidden=6/6 own_tests=FAIL exit=124", "wall_s": 211, "axon_s": 47, "calls": 6, "tool_calls": 8, "prompt_tokens": 90294, "completion_tokens": 7757, "cost_usd": 0.0033, "note": "Turn-2 delegate_file(minisql/engine.py) passed 6/6 hidden tests: -71% calls, -71% tools, -85% prompt tok, -78% compl tok, -76% cost, 0 errors/dups/nudges"}
+    ],
+    "web-3d-solar-orrery (golden fine-tune unseen visual benchmark)": [
+      {"version": "v60-base", "commit": "fb659ec", "route": "pearl-research/fp4", "effort": "low", "verdict": "BUILT files=7 index=yes api=yes exit=124", "wall_s": 361, "calls": 22, "tool_calls": 30, "prompt_tokens": 603206, "completion_tokens": 35580, "cost_usd": 0.0161, "note": "Golden baseline: 0 dups, 87% cache hit; strong 1st render (walnut pedestal, zodiac brass ring, gear stack, 5 textured planets+Moon+Saturn) but spent 66s delegating simple orbits.js and wrote hero orrery.js solo (counterweight/ring UV bugs -> 1st council+brother NOT YET)"}
     ]
   }
 }
