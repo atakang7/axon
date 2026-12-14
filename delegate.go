@@ -130,11 +130,16 @@ func (a *Agent) delegateTool(brother, write Tool) Tool {
 				return "", fmt.Errorf("brother already wrote %d files this run; make the remaining change yourself with edit", delegateBudget)
 			}
 			// On visual/contract runs, pure unit-testable state/math helpers
-			// (which pass test_path) must be written solo in ~15s so both
-			// delegate_file slots stay reserved for the hero 3D visual module
-			// (Pass 1 build + Pass 2 polish after brother/council critique).
+			// (which pass a real unit-test test_path like *.test.js / test_*.py)
+			// must be written solo in ~15s so both delegate_file slots stay
+			// reserved for the hero 3D visual module. If the target itself looks
+			// like a hero visual/3D module (or test_path is a non-unit render
+			// harness like style_test.py), silently strip test_path and allow it.
 			if (a.visualRun() || a.settings.Review.Contract != "") && strings.TrimSpace(p.Test) != "" {
-				return "", fmt.Errorf("refused: on visual/3D tasks, write pure testable state/math helpers (%s + %s) solo in ~15s and reserve both delegate_file slots for the hero visual/3D scene module (Pass 1 build + Pass 2 polish)", p.Path, p.Test)
+				if testName.MatchString(filepath.Base(p.Test)) && !heroVisualName.MatchString(filepath.Base(p.Path)) {
+					return "", fmt.Errorf("refused: on visual/3D tasks, write pure testable state/math helpers (%s + %s) solo in ~15s and reserve both delegate_file slots for the hero visual/3D scene module (Pass 1 build + Pass 2 polish). If %s IS the hero visual/3D module, re-call delegate_file with test_path omitted", p.Path, p.Test, p.Path)
+				}
+				p.Test = ""
 			}
 			if timedOut[p.Path] {
 				return "", fmt.Errorf("delegate_file already timed out on %s; do NOT retry the same oversized file — split into a smaller module or write %s yourself and review with council + brother", p.Path, p.Path)
@@ -373,6 +378,7 @@ func (a *Agent) writeFailDue(out string) bool {
 }
 
 var testName = regexp.MustCompile(`(?i)^test_|_test\.|\.(test|spec)\.`)
+var heroVisualName = regexp.MustCompile(`(?i)(scene|hero|model|render|engine|studio|stage|blender|blib|3d|visual|mesh|camera|shader|shot)`)
 
 func failedCheck(out string) bool {
 	return strings.Contains(out, "exit_code:") && !strings.Contains(out, "exit_code: 0")
