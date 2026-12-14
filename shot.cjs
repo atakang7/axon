@@ -12,21 +12,23 @@ const chrome = process.env.AXON_CHROME || [
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   "/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser",
 ].find((p) => fs.existsSync(p));
-if (!chrome) { console.log(JSON.stringify({ error: "no Chrome found; set AXON_CHROME" })); process.exit(0); }
+// No Chrome on this machine: use a running one by its control address (host:port).
+const cdp = chrome ? "" : process.env.AXON_CHROME_CDP || "";
+if (!chrome && !cdp) { console.log(JSON.stringify({ error: "no Chrome found; set AXON_CHROME" })); process.exit(0); }
 
-const prof = fs.mkdtempSync(path.join(os.tmpdir(), "axon-shot-"));
-const proc = spawn(chrome, ["--headless=new", "--remote-debugging-port=0", "--user-data-dir=" + prof,
+const prof = cdp ? "" : fs.mkdtempSync(path.join(os.tmpdir(), "axon-shot-"));
+const proc = cdp ? null : spawn(chrome, ["--headless=new", "--remote-debugging-port=0", "--user-data-dir=" + prof,
   "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", "--enable-webgl", "--ignore-gpu-blocklist", "about:blank"], { stdio: "ignore" });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const done = (o) => { console.log(JSON.stringify(o)); try { proc.kill(); } catch {} setTimeout(() => { try { fs.rmSync(prof, { recursive: true, force: true }); } catch {} process.exit(0); }, 300); };
+const done = (o) => { console.log(JSON.stringify(o)); if (cdp) process.exit(0); try { proc.kill(); } catch {} setTimeout(() => { try { fs.rmSync(prof, { recursive: true, force: true }); } catch {} process.exit(0); }, 300); };
 
 (async () => {
   let port;
-  for (let i = 0; i < 100 && !port; i++) {
+  for (let i = 0; !cdp && i < 100 && !port; i++) {
     try { port = fs.readFileSync(path.join(prof, "DevToolsActivePort"), "utf8").split("\n")[0]; } catch { await sleep(100); }
   }
-  if (!port) return done({ error: "Chrome did not start" });
-  const ver = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
+  if (!cdp && !port) return done({ error: "Chrome did not start" });
+  const ver = await (await fetch(`http://${cdp || "127.0.0.1:" + port}/json/version`)).json();
   const ws = new WebSocket(ver.webSocketDebuggerUrl);
   await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
   let id = 0; const wait = new Map(); const listeners = [];
@@ -37,9 +39,12 @@ const done = (o) => { console.log(JSON.stringify(o)); try { proc.kill(); } catch
   };
   const send = (method, params = {}, sessionId) => new Promise((r) => { const i = ++id; wait.set(i, r); ws.send(JSON.stringify({ id: i, method, params, sessionId })); });
 
+  // In a shared Chrome the shots get a private context that vanishes with this connection.
+  const own = cdp ? { browserContextId: (await send("Target.createBrowserContext", { disposeOnDetach: true })).result.browserContextId, newWindow: true } : {};
+
   const shoot = async (v) => {
     const [name, size, kind] = v.split(":"); const [w, h] = size.split("x").map(Number); const mobile = kind === "mobile";
-    const { result: { targetId } } = await send("Target.createTarget", { url: "about:blank" });
+    const { result: { targetId } } = await send("Target.createTarget", { url: "about:blank", ...own });
     const { result: { sessionId } } = await send("Target.attachToTarget", { targetId, flatten: true });
     const problems = [];
     const reqUrls = new Map();
@@ -69,6 +74,7 @@ const done = (o) => { console.log(JSON.stringify(o)); try { proc.kill(); } catch
     });
     for (const d of ["Page.enable", "Runtime.enable", "Log.enable", "Network.enable"]) await send(d, {}, sessionId);
     await send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile }, sessionId);
+    if (cdp) await send("Emulation.setFocusEmulationEnabled", { enabled: true }, sessionId); // animations run in covered windows too
     if (mobile) await send("Emulation.setTouchEmulationEnabled", { enabled: true }, sessionId);
     await send("Page.navigate", { url }, sessionId);
     for (let i = 0; i < 65 && !loaded; i++) {
