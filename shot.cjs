@@ -19,6 +19,7 @@ if (!chrome && !cdp) { console.log(JSON.stringify({ error: "no Chrome found; set
 const prof = cdp ? "" : fs.mkdtempSync(path.join(os.tmpdir(), "axon-shot-"));
 const proc = cdp ? null : spawn(chrome, ["--headless=new", "--remote-debugging-port=0", "--user-data-dir=" + prof,
   "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", "--enable-webgl", "--ignore-gpu-blocklist", "about:blank"], { stdio: "ignore" });
+if (proc) proc.on("error", (e) => { console.log(JSON.stringify({ error: "Chrome did not start: " + e.message })); process.exit(0); });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const done = (o) => { console.log(JSON.stringify(o)); if (cdp) process.exit(0); try { proc.kill(); } catch {} setTimeout(() => { try { fs.rmSync(prof, { recursive: true, force: true }); } catch {} process.exit(0); }, 300); };
 

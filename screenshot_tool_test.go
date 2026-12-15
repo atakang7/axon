@@ -3,6 +3,7 @@ package axon
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -24,12 +25,7 @@ func TestScreenshotToolServesLocalPageAtBothSizes(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "index.html"), []byte(`<body style="background:#fdf6ec"><script>console.error("boom")</script></body>`), 0o644)
 	out, err := ScreenshotTool(dirWS(dir)).Fn(context.Background(), json.RawMessage(`{"target":"index.html","wait_ms":200,"out":"shots"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(out, "no Chrome") || strings.Contains(out, "Chrome did not start") {
-		t.Skip(out)
-	}
+	skipWithoutChrome(t, out, err)
 	for _, f := range []string{"desktop.png", "phone.png"} {
 		if _, err := os.Stat(filepath.Join(dir, "shots", f)); err != nil {
 			t.Fatalf("%s missing: %s", f, out)
@@ -85,12 +81,7 @@ func TestScreenshotToolReportsAPageThatNeverPaints(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "index.html"), []byte(`<h1>x</h1><script>onload=()=>setTimeout(()=>{for(;;){}},50)</script>`), 0o644)
 	out, err := ScreenshotTool(dirWS(dir)).Fn(context.Background(), json.RawMessage(`{"target":"index.html","wait_ms":300,"viewports":"desktop:800x600"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(out, "no Chrome") || strings.Contains(out, "Chrome did not start") {
-		t.Skip(out)
-	}
+	skipWithoutChrome(t, out, err)
 	if !strings.Contains(out, "did not paint a frame") {
 		t.Fatalf("frozen page not explained: %s", out)
 	}
@@ -102,5 +93,17 @@ func TestScreenshotBudgetCoversTheWait(t *testing.T) {
 		if need := time.Duration(w)*time.Millisecond + 6500*time.Millisecond + 8*time.Second + 15*time.Second; shotBudget(w) <= need {
 			t.Fatalf("wait %dms: budget %s <= %s", w, shotBudget(w), need)
 		}
+	}
+}
+
+// skipWithoutChrome skips on a machine whose Chrome is missing or will not
+// start (a CI release runner), and fails on any other error.
+func skipWithoutChrome(t *testing.T, out string, err error) {
+	t.Helper()
+	if s := out + fmt.Sprint(err); strings.Contains(s, "no Chrome") || strings.Contains(s, "Chrome did not start") {
+		t.Skip(s)
+	}
+	if err != nil {
+		t.Fatal(err)
 	}
 }
