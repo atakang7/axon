@@ -108,7 +108,11 @@ func ScreenshotTool(ws Workspace) Tool {
 		if wait <= 0 {
 			wait = 1500
 		}
-		cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		if wait > maxShotWait {
+			wait = maxShotWait
+		}
+		budget := shotBudget(wait)
+		cctx, cancel := context.WithTimeout(ctx, budget)
 		defer cancel()
 		cmd := exec.CommandContext(cctx, "node", append([]string{script, url, out, fmt.Sprint(wait)}, views...)...)
 		if a.Eval != "" {
@@ -120,7 +124,7 @@ func ScreenshotTool(ws Workspace) Tool {
 		got := strings.TrimSpace(string(res))
 		switch {
 		case cctx.Err() == context.DeadlineExceeded && got == "":
-			return "", fmt.Errorf("screenshot: %s did not finish loading in 30s (a script stuck in a loop, or a server that never answers)", url)
+			return "", fmt.Errorf("screenshot: %s did not finish in %s (a script stuck in a loop, or a server that never answers)", url, budget)
 		case got == "":
 			detail := strings.TrimSpace(errOut.text.String())
 			if len(detail) > 600 {
@@ -165,6 +169,15 @@ func (p *shotProgress) Write(b []byte) (int, error) {
 			p.text.WriteString(line + "\n")
 		}
 	}
+}
+
+// maxShotWait caps wait_ms; shotBudget is the whole call's time: Chrome start,
+// up to 6.5s of loading, the wait, an 8s eval and a 15s capture, plus slack.
+// A fixed 30s killed every call that asked for a long wait (25s wait + load).
+const maxShotWait = 60000
+
+func shotBudget(waitMs int) time.Duration {
+	return 45*time.Second + time.Duration(waitMs)*time.Millisecond
 }
 
 var viewportSpec = regexp.MustCompile(`^[A-Za-z0-9_-]+:(\d+)x(\d+)(:mobile)?$`)

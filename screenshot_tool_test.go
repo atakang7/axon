@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 type dirWS string
@@ -69,6 +70,37 @@ func TestScreenshotToolAnnouncesEachShotAsItLands(t *testing.T) {
 		}
 		if len(seen) != 2*i {
 			t.Fatalf("call %d: %d distinct shots announced, want %d: %s", i, len(seen), 2*i, out)
+		}
+	}
+}
+
+// A page that never paints again (a heavy WebGL scene on software GL, a busy
+// loop) used to hang the call until it was killed with no reason; now it
+// comes back with "did not paint a frame".
+func TestScreenshotToolReportsAPageThatNeverPaints(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("no node")
+	}
+	t.Setenv("AXON_SHOT_CAPTURE_MS", "1000")
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "index.html"), []byte(`<h1>x</h1><script>onload=()=>setTimeout(()=>{for(;;){}},50)</script>`), 0o644)
+	out, err := ScreenshotTool(dirWS(dir)).Fn(context.Background(), json.RawMessage(`{"target":"index.html","wait_ms":300,"viewports":"desktop:800x600"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "no Chrome") || strings.Contains(out, "Chrome did not start") {
+		t.Skip(out)
+	}
+	if !strings.Contains(out, "did not paint a frame") {
+		t.Fatalf("frozen page not explained: %s", out)
+	}
+}
+
+// A long wait_ms must fit in the call's time limit (a 25s wait was killed at 30s).
+func TestScreenshotBudgetCoversTheWait(t *testing.T) {
+	for _, w := range []int{1500, 25000, maxShotWait} {
+		if need := time.Duration(w)*time.Millisecond + 6500*time.Millisecond + 8*time.Second + 15*time.Second; shotBudget(w) <= need {
+			t.Fatalf("wait %dms: budget %s <= %s", w, shotBudget(w), need)
 		}
 	}
 }
