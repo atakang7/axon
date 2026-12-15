@@ -763,16 +763,16 @@ func (a *Agent) visualRun() bool {
 
 func (a *Agent) councilBudget() int {
 	if a.visualRun() {
-		return 4
+		return 16
 	}
-	return 2
+	return 10
 }
 
 func (a *Agent) brotherBudget() int {
 	if a.visualRun() || a.settings.Review.Contract != "" {
-		return 4
+		return 20
 	}
-	return 2
+	return 10
 }
 
 // judgeCount counts answered calls to a judge tool in this run.
