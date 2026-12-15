@@ -1114,6 +1114,66 @@ async function clickedState(tabId) {
   } catch { return null; }
 }
 
+// ---- Media: start it for real, and say so only when it really plays ----
+// A tab the agent opens in the background has never been shown, so Chrome defers its
+// media: play() stays pending, the player shows "Pause" and nothing is heard. Without a
+// user gesture, autoplay is refused too. Rendering the tab (screencast) lifts the
+// deferral and a CDP user gesture satisfies autoplay; playback then keeps going in the
+// background. Only if that fails is the tab brought to front.
+const MEDIA_FIND = `const __m = []; const __w = (r) => { try { __m.push(...r.querySelectorAll("video,audio")); for (const n of r.querySelectorAll("*")) if (n.shadowRoot) __w(n.shadowRoot); } catch {} }; __w(document);`;
+async function mediaState(tabId) {
+  try {
+    const [r] = await chrome.scripting.executeScript({ target: { tabId }, func: () => { const __m = []; const __w = (r) => { try { __m.push(...r.querySelectorAll("video,audio")); for (const n of r.querySelectorAll("*")) if (n.shadowRoot) __w(n.shadowRoot); } catch {} }; __w(document); return __m.map((x) => ({ t: x.currentTime, paused: x.paused, muted: x.muted || x.volume === 0, src: !!(x.currentSrc || x.src || x.srcObject) })); } });
+    return r?.result || [];
+  } catch { return []; }
+}
+async function mediaVerify(tabId, ms) {
+  const a = await mediaState(tabId);
+  await new Promise((r) => setTimeout(r, ms));
+  const b = await mediaState(tabId);
+  let audible = false; try { audible = !!(await chrome.tabs.get(tabId)).audible; } catch { /* gone */ }
+  const moving = b.map((x, i) => ({ ...x, from: a[i]?.t ?? x.t })).filter((x) => !x.paused && x.t - x.from >= 0.2);
+  const loud = moving.filter((x) => !x.muted);
+  return { playing: loud.length > 0 || audible, audible, moving: loud[0] || moving[0] || null, muted: !loud.length && moving.length > 0, media: b };
+}
+// start=true: play the page's media (play_media). start=false: only rescue media the page
+// already wants playing (autoplay stuck in a hidden tab); never starts or unmutes others.
+async function mediaKick(tabId, start = false) {
+  const m0 = await mediaState(tabId);
+  const stuck = m0.filter((x) => !x.paused && !x.muted && x.src);
+  if (!start && !stuck.length) return null;
+  try { await keepRendering(tabId, 20000); } catch { /* no debugger */ }
+  // No element at all (player kept out of the DOM): only showing the tab can help.
+  let v = m0.length ? await mediaVerify(tabId, 700) : { playing: false, media: [] }, how = "rendered";
+  const gesture = async () => {
+    const expr = `(async () => { ${MEDIA_FIND} const out = []; for (const x of __m.filter((x) => x.currentSrc || x.src || x.srcObject).slice(0, 4)) { if (${start}) { x.muted = false; if (!x.volume) x.volume = 1; } else if (x.paused || x.muted) continue; try { await Promise.race([x.play(), new Promise((r) => setTimeout(r, 1500))]); out.push("ok"); } catch (e) { out.push(String(e.name || e)); } } return out.join(","); })()`;
+    try { await chrome.tabs.update(tabId, { muted: false }); } catch { /* ignore */ }
+    try { return (await cdp(tabId, "Runtime.evaluate", { expression: expr, userGesture: true, awaitPromise: true, returnByValue: true }))?.result?.value || ""; } catch (e) { return "no debugger: " + e.message; }
+  };
+  let note = "";
+  if (!v.playing && m0.length) { note = await gesture(); how = "user gesture"; v = await mediaVerify(tabId, 1000); }
+  if (!v.playing) {
+    // Last resort: show the tab, like a person opening it.
+    const t = await chrome.tabs.get(tabId);
+    await chrome.tabs.update(tabId, { active: true });
+    try { await chrome.windows.update(t.windowId, { focused: true }); } catch { /* ignore */ }
+    note = await gesture(); how = "tab brought to front";
+    v = await mediaVerify(tabId, 1500);
+  }
+  if (v.playing) {
+    const mv = v.moving ? `currentTime ${v.moving.from.toFixed(1)}s -> ${v.moving.t.toFixed(1)}s, unmuted` : "";
+    return { playing: true, text: `media: PLAYING (verified: ${[mv, v.audible ? "tab audible" : ""].filter(Boolean).join(", ")}; ${how})` };
+  }
+  const why = !v.media.length ? "no audio/video element on this page" : v.muted ? "plays but muted" : v.media.some((x) => !x.paused) ? "player says playing but time does not advance" : "paused";
+  return { playing: false, text: `media: NOT PLAYING (${why}${note ? "; play(): " + note : ""}). Do not tell the user it is playing; try play_media, or the site's own play control, then check again.` };
+}
+async function withMedia(out, tabId) {
+  const k = await mediaKick(tabId, false).catch(() => null);
+  if (!k) return out;
+  if (typeof out === "string") return out + "\n" + k.text;
+  return { ...out, text: String(out?.text || "") + "\n" + k.text };
+}
+
 async function handleCommand(cmd, params = {}) {
   const groupKey = params.groupKey || "cortex-surf";
   const groupTitle = params.groupTitle || "Cortex";
@@ -1197,7 +1257,7 @@ async function handleCommand(cmd, params = {}) {
       throw new Error(`Failed to open ${targetUrl}: page could not be reached (${wr.error || "DNS/network error"})`);
     }
     if (params.profile) return { text: "PROFILE create " + (__p[1] - __p[0]) + " load " + (__p[2] - __p[1]) + " inject " + (__p[3] - __p[2]) + " ready " + (__p[4] - __p[3]) + " settle " + JSON.stringify({ settled: settled.settled, waited: settled.waitedMs, net: !!chrome.webRequest, href: settled.href, born: settled.born, since: __p[0], reqs: [...(inflight.get(tab.id) || new Map()).values()].map((t) => t < 0 ? "D" + (Date.now() + t) : Date.now() - t) }) };
-    return withAutoSnapshot(`Opened ${updated.url} in Tab Group "${SHARED_GROUP_TITLE}" (pageId=${updated.id}).${stillLoadingNote(settled)}\n` + formatPagesBlock(tabs, updated.id), "URL ->", { pageId: updated.id });
+    return withMedia(await withAutoSnapshot(`Opened ${updated.url} in Tab Group "${SHARED_GROUP_TITLE}" (pageId=${updated.id}).${stillLoadingNote(settled)}\n` + formatPagesBlock(tabs, updated.id), "URL ->", { pageId: updated.id }), updated.id);
   }
 
   if (cmd === "select_page") {
@@ -1220,6 +1280,14 @@ async function handleCommand(cmd, params = {}) {
     await saveState();
     const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => ({ visibilityState: document.visibilityState, hasFocus: document.hasFocus() }) }).catch(() => [null]);
     return { text: `Focused pageId=${tab.id} (${tab.url}); it is in front now${r?.result ? ` (visibility=${r.result.visibilityState}, focus=${r.result.hasFocus})` : ""}.` };
+  }
+
+  if (cmd === "play_media") {
+    let head = "";
+    if (params.url) head = String((await handleCommand("navigate_page", { ...params, type: "url" }))?.text || "").split("\n")[0] + "\n";
+    const tab = await resolveTargetTab(params, groupKey);
+    const k = await mediaKick(tab.id, true);
+    return { text: head + k.text };
   }
 
   if (cmd === "close_log") return { log: closeLog };
@@ -1261,7 +1329,7 @@ async function handleCommand(cmd, params = {}) {
     if (wr && wr.errorPage) {
       throw new Error(`Navigation failed for ${params.url || updated.url}: page could not be reached (${wr.error || "DNS/network error"})`);
     }
-    return withAutoSnapshot(`Navigated pageId=${updated.id} to ${updated.url} (${updated.title || ""}).${stillLoadingNote(settled)}`, "URL ->", { pageId: updated.id });
+    return withMedia(await withAutoSnapshot(`Navigated pageId=${updated.id} to ${updated.url} (${updated.title || ""}).${stillLoadingNote(settled)}`, "URL ->", { pageId: updated.id }), updated.id);
   }
 
   if (cmd === "take_snapshot" && !params._noRetry) {
@@ -1657,7 +1725,8 @@ async function handleCommand(cmd, params = {}) {
     if (dlg) chg = dlg + chg.replace(/ -> no visible change.*/, "");
     if (res.result.ctx && /no visible change/.test(chg)) chg += " (this element has a right-click handler: click with button:\"right\")";
     if (res.result.reveals) chg = chg.replace(/ -> no visible change.*/, "") + " -> hover shows: " + res.result.reveals.map((x) => JSON.stringify(x)).join(" | ");
-    return withAutoSnapshot(`${cmd === "click" ? "Clicked" : "Hovered"} [${params.uid}] (${res.result.tag}${res.result.text ? `: "${res.result.text}"` : ""})${chg}`, chg, params);
+    const done = await withAutoSnapshot(`${cmd === "click" ? "Clicked" : "Hovered"} [${params.uid}] (${res.result.tag}${res.result.text ? `: "${res.result.text}"` : ""})${chg}`, chg, params);
+    return cmd === "click" ? withMedia(done, tab.id) : done;
   }
 
   if (cmd === "upload_file") {

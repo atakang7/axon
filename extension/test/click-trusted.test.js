@@ -43,7 +43,8 @@ function loadWorker(page, cdp, { cdpWorks = true } = {}) {
   };
   const ctx = vm.createContext({
     chrome: new Proxy({}, { get: (_, k) => real[k] || chrome[k] }),
-    importScripts() {}, setInterval() {}, clearInterval() {}, setTimeout, clearTimeout, console,
+    importScripts() {}, setInterval() {}, clearInterval() {}, clearTimeout, console,
+    setTimeout: (f, ms, ...a) => { const h = setTimeout(f, ms, ...a); if (ms > 5000) h.unref(); return h; }, // the worker's long timers (screencast stop) must not hold the test open
     WebSocket: class { constructor() { this.readyState = 0; } send() {} close() {} },
     URL, Date, Promise, JSON, Math,
   });
