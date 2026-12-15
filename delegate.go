@@ -115,6 +115,21 @@ func (a *Agent) delegateTool(brother, write Tool) Tool {
 			if testName.MatchString(filepath.Base(p.Path)) {
 				return "", fmt.Errorf("%s is a test file: write tests yourself, or name the file under test in path and this one in test_path", p.Path)
 			}
+			// Guard against asking brother to rewrite huge existing files (>400 lines)
+			// whole — ChatGPT Web hits output-token/time limits on 1,000+ line rewrites.
+			// For large existing files, ask brother for the exact root cause / minimal
+			// diff and apply it locally with edit.
+			const maxExistingDelegateLines = 450
+			for _, checkPath := range []string{p.Path, p.Test} {
+				if strings.TrimSpace(checkPath) == "" {
+					continue
+				}
+				if data, err := os.ReadFile(a.session.ResolvePath(checkPath)); err == nil {
+					if lines := strings.Count(string(data), "\n") + 1; lines > maxExistingDelegateLines {
+						return "", fmt.Errorf("refused: %s already has %d lines (max %d for full-file delegate_file rewrite on ChatGPT Web). Call brother for the exact root cause or minimal surgical diff, then apply the small change yourself with edit", checkPath, lines, maxExistingDelegateLines)
+					}
+				}
+			}
 			var extras []string
 			visualTarget := a.visualRun() || heroVisualName.MatchString(filepath.Base(p.Path))
 			if !visualTarget {
