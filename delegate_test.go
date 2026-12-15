@@ -237,6 +237,7 @@ func TestUnfencedCodeBlocksStripsTrailingProseSentences(t *testing.T) {
 func TestDelegateFileRefusesTestableHelperOnVisualRun(t *testing.T) {
 	b := newRunBuilder(t)
 	b.user("build a 3D tourbillon clock")
+	b.call(toolWrite, map[string]any{"path": "index.html"}, "saved", false)
 	a := &Agent{session: b.s}
 	a.settings.Review.Contract = "CONTRACT.md"
 	dt := a.delegateTool(Tool{Name: "mentor__brother"}, Tool{Name: toolWrite})
