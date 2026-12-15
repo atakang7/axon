@@ -544,17 +544,22 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 		if isBrotherTool(tc.Function.Name) && !strings.HasPrefix(tc.ID, "memory-") && a.watch.brotherDown() {
 			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: "brother is down this run (it failed after its own retries). Do not call it again. Write the acceptance criteria yourself from the request and the memory above into todo_write, test each one, and finish.", ToolFailed: true}, nil
 		}
-		if isBrotherTool(tc.Function.Name) && !strings.HasPrefix(tc.ID, "memory-") && a.judgeCount(isBrotherTool) >= a.brotherBudget() {
+		// new_chat: one independent job in a chat of its own (a workflow's item,
+		// batch or session). It is neither the run's bar nor a follow-up, so it
+		// is not backgrounded, never answered with another call's reply, and
+		// not counted against the coding budget.
+		freshChat := isBrotherTool(tc.Function.Name) && newChatCall(input)
+		if isBrotherTool(tc.Function.Name) && !freshChat && !strings.HasPrefix(tc.ID, "memory-") && a.judgeCount(isBrotherTool) >= a.brotherBudget() {
 			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: fmt.Sprintf("brother budget reached (%d answers this run). You already have the user's bar: apply it yourself, let the tests be the done-check, and finish.", a.brotherBudget()), ToolFailed: true}, nil
 		}
 		if msg := a.repeats.blocked(tc.Function.Name, tc.Function.Arguments); msg != "" {
 			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: msg + a.resultNote, ToolFailed: true}, nil
 		}
 		a.noteBrowserURL(tc.Function.Name, input)
-		if a.asyncBrother(tc.Function.Name, tc.ID) {
+		if !freshChat && a.asyncBrother(tc.Function.Name, tc.ID) {
 			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: a.startBrother(ctx, t, tc, input) + a.resultNote}, nil
 		}
-		if isBrotherTool(tc.Function.Name) && !strings.HasPrefix(tc.ID, "memory-") && !strings.HasPrefix(tc.ID, "ideal-") {
+		if isBrotherTool(tc.Function.Name) && !freshChat && !strings.HasPrefix(tc.ID, "memory-") && !strings.HasPrefix(tc.ID, "ideal-") {
 			if ans := a.brotherAnswer(ctx, true); ans != "" {
 				return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: strings.TrimSpace(ans) + a.resultNote}, nil
 			}

@@ -47,6 +47,14 @@ func (a *Agent) startBrother(ctx context.Context, t Tool, tc ToolCall, input jso
 	return brotherPendingMsg
 }
 
+// newChatCall reports whether a brother call asked for a fresh chat of its own.
+func newChatCall(input json.RawMessage) bool {
+	var a struct {
+		NewChat bool `json:"new_chat"`
+	}
+	return json.Unmarshal(input, &a) == nil && a.NewChat
+}
+
 // asyncBrother: only a pre-write first brother call (the upfront bar/spec)
 // runs in the background; once files have been written, a brother call is
 // debugging/review whose answer the model needs synchronously now.
