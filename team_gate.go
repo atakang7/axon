@@ -71,47 +71,13 @@ func changesVisual(name string, input json.RawMessage) bool {
 	return isVisualPath(argString(args, "path"))
 }
 
-// teamBlock refuses a file change that skips brother or reviews by itself,
-// and in mentor mode refuses peeking at captured screenshots via view_image.
+// teamBlock refuses a file change that skips brother or reviews by itself.
 func (a *Agent) teamBlock(name string, input json.RawMessage) string {
 	if a.session == nil || !a.hasBrother() {
 		return ""
 	}
 	if name == "view_image" {
-		var args map[string]any
-		_ = json.Unmarshal(input, &args)
-		p := "/" + strings.TrimPrefix(strings.ToLower(strings.ReplaceAll(argString(args, "path"), "\\", "/")), "/")
-		isGeneratedRender := strings.Contains(p, "axon-shots") ||
-			(a.session.verification().wrote &&
-				(strings.Contains(p, "/build/") || strings.Contains(p, "/renders/") || strings.Contains(p, "/frames/") || strings.Contains(p, "/stills/") || strings.Contains(p, "/shots/") || strings.Contains(p, "thumb")))
-		if isGeneratedRender {
-			if a.watch.brotherDown() {
-				return `no self-review: do not self-review rendered frames in mentor mode and brother is currently unavailable — do NOT loop on view_image; finish assembling and verifying the remaining deliverables now.`
-			}
-			return `no self-review: do not inspect your own rendered screenshots/frames/thumbnails with view_image in mentor mode. Pass the saved PNG path directly in artifacts to council (PASS/FAIL) and brother (YES/NOT YET).`
-		}
-		// Even for user-supplied reference images, prevent re-viewing the same
-		// image or spiraling into repeated crop/view loops while brother already
-		// sees the full-resolution image.
-		runs := sessionRuns(a.session)
-		if len(runs) > 0 {
-			uses := toolUses(a.session)
-			views := 0
-			for _, m := range a.session.Messages[runs[len(runs)-1].start+1:] {
-				if m.Role != "tool" || m.ToolFailed || m.ToolName != "view_image" {
-					continue
-				}
-				views++
-				prev := "/" + strings.TrimPrefix(strings.ToLower(strings.ReplaceAll(argString(uses[m.ToolCallID].args, "path"), "\\", "/")), "/")
-				if prev == p {
-					return `already viewed: this image is already in your context; do not re-view or crop it repeatedly — attach it in artifacts to brother for fine visual specs and proceed with implementation.`
-				}
-			}
-			if views >= 2 {
-				return `view_image budget reached (2 input images in mentor mode): do not crop or inspect images repeatedly — brother sees the full-resolution reference image; proceed with writing code.`
-			}
-		}
-		return ""
+		return "" // the agent may always look at any image, its own renders included
 	}
 	if a.watch.brotherDown() {
 		return ""

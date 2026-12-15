@@ -25,7 +25,7 @@ const liveToolImages = 2
 // ViewImageTool lets the model look at a local image file itself. The model
 // reads images natively; this tool only gets the pixels into the request.
 func ViewImageTool(ws Workspace) Tool {
-	return Tool{Name: "view_image", Description: "Look at a local user image file (png, jpg, webp, gif) with your own vision (photos/downloads ONLY). In mentor mode (when council/brother are present), do NOT call view_image on your own screenshots, Blender renders, frames, or thumbnails — pass those PNG paths directly to council and brother in artifacts.", Schema: obj("object", props{
+	return Tool{Name: "view_image", Description: "Look at a local user image file (png, jpg, webp, gif) with your own vision, your own screenshots and renders included.", Schema: obj("object", props{
 		"path": strSchema("Image file path, absolute or relative to the workspace"),
 	}, []string{"path"}), Fn: func(ctx context.Context, raw json.RawMessage) (string, error) {
 		var a struct{ Path string }
