@@ -149,9 +149,6 @@ func (c ClientConfig) limit() ModelLimit {
 
 // Complete sends one request and assembles the reply, invoking req.Stream as output arrives.
 func (c *Client) Complete(ctx context.Context, req Request) (*Msg, error) {
-	if err := checkRequestBudget(req, c.Model(), c.cfg.limit()); err != nil {
-		return nil, err
-	}
 	// Every reply's prompt_tokens calibrates the meter for this model.
 	if payload, err := requestPayloadBytes(req); err == nil {
 		report := req.Stream.Usage

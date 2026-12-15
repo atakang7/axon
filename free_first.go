@@ -116,9 +116,6 @@ func (f *freeFirstClient) fetchCatalog(ctx context.Context) ([]catalogModel, boo
 }
 
 func (f *freeFirstClient) Complete(ctx context.Context, req Request) (*Msg, error) {
-	if err := checkRequestBudget(req, f.paid.Model(), f.paid.cfg.limit()); err != nil {
-		return nil, err
-	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

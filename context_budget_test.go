@@ -3,8 +3,6 @@ package axon
 import (
 	"context"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -38,19 +36,6 @@ func TestTokenMeterCalibratesPerModelFromProviderUsage(t *testing.T) {
 	}
 }
 
-func TestCheckpointRequestsGetTheirOwnLargerBudget(t *testing.T) {
-	resetMeter(t)
-	limit := ModelLimit{Tokens: 70000}
-	big := Request{Messages: []Msg{{Role: "user", Content: strings.Repeat("func x() {}\n", 25000)}}}
-	if err := checkRequestBudget(big, "", limit); err == nil {
-		t.Fatal("main-agent request over the limit accepted")
-	}
-	big.InputLimit = PrunerInputLimit
-	if err := checkRequestBudget(big, "", limit); err != nil {
-		t.Fatal("a checkpoint could not see a context the main agent overflowed:", err)
-	}
-}
-
 // model.context_limit is the user's number: 0 removes the ceiling, unset is
 // the default, and a negative typo falls back rather than inventing a third
 // kind of budget.
@@ -71,31 +56,6 @@ func TestContextLimitIsConfigurableFromZeroToUnlimited(t *testing.T) {
 		if got.Unlimited != tc.unlimited || got.Resolved() != tc.want {
 			t.Fatalf("%s: %+v, want tokens %d unlimited %v", tc.name, got, tc.want, tc.unlimited)
 		}
-	}
-}
-
-// The ceiling reaches the wire: a request over a small configured limit is
-// refused here, not by the provider.
-func TestConfiguredContextLimitBlocksTheRequest(t *testing.T) {
-	resetMeter(t)
-	calls := 0
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls++ }))
-	defer server.Close()
-
-	small, _ := NewClient(ClientConfig{Provider: Provider{BaseURL: server.URL, Model: "m"}, ContextLimit: 1000})
-	msg := []Msg{{Role: "user", Content: strings.Repeat("word ", 5000)}}
-	if _, err := small.Complete(context.Background(), Request{Messages: msg}); err == nil {
-		t.Fatal("a request over the configured limit was sent")
-	}
-
-	// The same request with the ceiling off goes through: there is no limit
-	// to exceed, which is what context_limit: 0 means.
-	open, _ := NewClient(ClientConfig{Provider: Provider{BaseURL: server.URL, Model: "m"}, Unlimited: true})
-	if _, err := open.Complete(context.Background(), Request{Messages: msg}); err != nil {
-		t.Fatalf("an unlimited client refused a large request: %v", err)
-	}
-	if calls != 1 {
-		t.Fatalf("network calls = %d, want 1 (the unlimited one)", calls)
 	}
 }
 
@@ -135,25 +95,6 @@ func TestUnlimitedContextSkipsTheGovernor(t *testing.T) {
 	}
 	if len(events) != 0 {
 		t.Fatalf("an unlimited budget reported events: %+v", events)
-	}
-}
-
-func TestInputBudgetBlocksNetworkIncludingToolSchema(t *testing.T) {
-	resetMeter(t)
-	calls := 0
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls++ }))
-	defer server.Close()
-	c, _ := NewClient(ClientConfig{Provider: Provider{BaseURL: server.URL, Model: "test"}, ContextLimit: 70000})
-	for _, req := range []Request{
-		{Messages: []Msg{{Role: "user", Content: strings.Repeat("界", 70000)}}},
-		{Tools: []ToolSpec{{Name: "big", Schema: map[string]any{"description": strings.Repeat("x", 250000)}}}},
-	} {
-		if _, err := c.Complete(context.Background(), req); err == nil {
-			t.Fatal("oversized request accepted")
-		}
-	}
-	if calls != 0 {
-		t.Fatal("oversized request reached network")
 	}
 }
 

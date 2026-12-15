@@ -56,34 +56,6 @@ func requestInputTokens(req Request, model string) (int, error) {
 	return meter.tokens(model, n), nil
 }
 
-// requestLimit is the ceiling one request is held to: its own InputLimit when
-// the caller set one — a checkpoint, which must see everything — and otherwise
-// the configured model.context_limit.
-func requestLimit(req Request, limit ModelLimit) ModelLimit {
-	if req.InputLimit > 0 {
-		return ModelLimit{Tokens: req.InputLimit}
-	}
-	return limit
-}
-
-// checkRequestBudget refuses a request too large to send. An unlimited limit
-// still measures nothing: the estimate costs a render of the whole view and
-// there is no decision to make with it.
-func checkRequestBudget(req Request, model string, limit ModelLimit) error {
-	limit = requestLimit(req, limit)
-	if limit.Unlimited {
-		return nil
-	}
-	n, err := requestInputTokens(req, model)
-	if err != nil {
-		return err
-	}
-	if n > limit.Resolved() {
-		return fmt.Errorf("estimated input %d tokens exceeds %d; compact before sending", n, limit.Resolved())
-	}
-	return nil
-}
-
 // minFoldBatch folds finished runs two at a time under the keep-runs policy,
 // so the provider's cached prefix changes every other run, not every run.
 const minFoldBatch = 2
