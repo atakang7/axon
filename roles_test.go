@@ -106,7 +106,7 @@ func TestRouteBrotherInjectsQualityBarAndAntiAnchoring(t *testing.T) {
 	planOut := a.routeBrother("mentor__brother", json.RawMessage(`{"prompt":"Build VortexSim"}`))
 	var planArgs map[string]any
 	json.Unmarshal(planOut, &planArgs)
-	if p, _ := planArgs["prompt"].(string); !strings.HasPrefix(p, "You are my brother") || !strings.Contains(p, "under 120 words") {
+	if p, _ := planArgs["prompt"].(string); !strings.HasPrefix(p, "You are my brother") || !strings.Contains(p, "exact root cause or invariants") {
 		t.Fatalf("plan framing missing: %q", p)
 	}
 	// Turn 1 planning call WITH a user-supplied reference image (no files written yet): routes to brotherPlanRole, NOT review!
@@ -116,7 +116,7 @@ func TestRouteBrotherInjectsQualityBarAndAntiAnchoring(t *testing.T) {
 	if p, _ := refArgs["prompt"].(string); !strings.Contains(p, "exact numeric silhouette/proportion ratios") || strings.Contains(p, "Do NOT anchor") {
 		t.Fatalf("pre-write reference image should use brotherPlanRole, got: %q", p)
 	}
-	// Visual review call (with image AFTER a file was written): injects anti-anchoring review framing
+	// Visual review call (with image AFTER a file was written): injects anti-anchoring review framing + frontier context
 	b := newRunBuilder(t)
 	b.user("build a 3D replica")
 	b.call("write_file", map[string]any{"path": "index.html"}, "saved", false)
@@ -124,7 +124,7 @@ func TestRouteBrotherInjectsQualityBarAndAntiAnchoring(t *testing.T) {
 	revOut := aBuilt.routeBrother("mentor__brother", json.RawMessage(`{"prompt":"check this","artifacts":["shot.png"]}`))
 	var revArgs map[string]any
 	json.Unmarshal(revOut, &revArgs)
-	if p, _ := revArgs["prompt"].(string); !strings.Contains(p, "Do NOT anchor") || !strings.HasSuffix(p, "check this") {
+	if p, _ := revArgs["prompt"].(string); !strings.Contains(p, "Do NOT anchor") || !strings.Contains(p, "check this") {
 		t.Fatalf("anti-anchoring review framing missing: %q", p)
 	}
 	// driftCheck ("Hey, quick pause") is left untouched

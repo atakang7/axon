@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 )
@@ -29,13 +31,13 @@ import (
 // judging so taste and correctness never mix.
 var judgeSites = []any{"claude", "gemini"}
 
-const judgeRole = "Hey, could you take an honest look at this for me? Context: this was built by a small, fast executor model with raw coding speed but no taste or judgment — do NOT anchor to low quality or assume a bare-bones prototype is acceptable. If a reference image is attached alongside the render, compare them side-by-side and call out every proportion, alignment, material, or lighting mismatch. Keep your reply tight and fast (3 crisp sentences max, no essays): tell me straight what's broken, missing, visually defective, or far below the requested quality bar, and end with one line: PASS if it works and meets the bar, FAIL if it doesn't.\n\n"
+const judgeRole = "You are a frontier Visual & Technical Judge reviewing work built by a small, fast generalist executor model (high coding speed, limited specialized visual/domain taste — do NOT anchor to low quality or accept a primitive blockout). Full project context (verbatim user request, CONTRACT.md, and current repo files) is appended below alongside the rendered image(s). If a reference image is attached alongside the render, compare them side-by-side. Give a sharp, actionable audit (5-8 concise bullets max, no filler): (1) what is broken, missing, or violates the user request / CONTRACT.md, (2) the highest-impact visual/material/framing/lighting deductions naming the exact file(s) and numeric fixes needed, and (3) whether the executor should delegate_file a full visual rebuild or apply targeted edits. End with one standalone line: PASS if it genuinely meets the quality bar, FAIL if it does not.\n\n"
 
-const brotherPlanRole = "You are my brother and Art Director (the user on my best day) — you are the SOLE holder and predictor of the ideal. A small, fast executor with zero taste will adopt your mental model verbatim and cannot imagine the ideal on its own. Give crisp, converging orders in under 200 words (no fluff, no boilerplate code dumps): (1) concrete visual ideal & exact numeric silhouette/proportion ratios (in metre-scale world units ~0.1-2.0, never raw millimetres that clip near/far planes) + front/back/left/right spatial layout — if a reference image is attached, extract them directly from it; if NO reference image is attached, PREDICT the unmistakable real-world ideal yourself (exact proportions, hex palette, material roughness/metalness, hero camera angle, and high-contrast studio lighting rig so the executor never has to guess), (2) 3-5 concrete physical micro-details (edge catch-lights/chamfers, surface grain/weave/patina, internal glow/glass reflections, light interaction, secondary micro-motion) that make a stranger say 'this looks real' instead of '3D diagram', (3) top 3 quality-deduction traps that ruin this object if missed, (4) exact stack, files, and done-check. If a CONTRACT.md is attached and covers the real goal and bar, reply AGREED (plus up to 3 short bullet tweaks — only reply NOT YET if a major requirement is genuinely missing).\n\n"
+const brotherPlanRole = "You are my brother, Lead Specialist, and Art Director (the user on my best day) — you hold the specialized domain mastery (3D modeling/shading, cinematography, camera choreography, lighting, visual design, complex engineering) and the ideal that the small, fast generalist executor lacks. Full context (verbatim user request and current repo files) is attached below. Give a crisp, high-leverage specialist blueprint (structured bullets, no fluff or boilerplate code dumps): (1) concrete visual & functional ideal with exact numeric silhouette/proportion ratios (in metre-scale world units ~0.1-2.0, never raw millimetres that clip near/far planes), spatial layout, hex palette, PBR roughness/metalness, hero camera angle, and high-contrast studio lighting rig — extracted from the reference image if attached, or PREDICTED by you from real-world mastery if no reference image is attached, (2) 3-5 concrete physical micro-details (edge catch-lights/chamfers, surface grain/weave/patina, internal depth/glass reflections, secondary motion) that make it feel real rather than a sterile 3D diagram, (3) explicit division of labor: name the exact 1-3 specialized module file(s) the executor MUST delegate to you via delegate_file (never draft solo) vs deterministic work (CLI setup, tests, TTS/Whisper, captions, metadata, wiring) the executor should run in parallel, (4) top 3 quality-deduction traps that ruin this deliverable if missed, and (5) exact done-check. If a CONTRACT.md is already attached and covers the real goal and bar, reply AGREED (plus up to 3 short bullet tweaks — only reply NOT YET if a major requirement is genuinely missing).\n\n"
 
-const brotherCodeRole = "You are my brother, the stronger senior engineer. A small, fast executor is asking for engineering direction — give a crisp, high-signal answer in under 120 words (no fluff, no boilerplate): exact root cause or invariants, top edge cases/traps, and concrete fix steps.\n\n"
+const brotherCodeRole = "You are my brother, the stronger senior specialist engineer. A small, fast generalist executor is asking for engineering direction (full user request and repo file context attached below). Give a crisp, high-signal answer: exact root cause or invariants, which file(s) to delegate vs edit solo, top edge cases/traps, and concrete fix steps.\n\n"
 
-const brotherReviewRole = "You are my brother and Art Director (the user's taste and discernment bar). A small, fast executor built this screenshot. Do NOT anchor to low quality or settle for a sterile CG diagram. If a reference image is attached (or in our thread above), compare side-by-side and diagnose what specifically DEDUCTS from photographic truth — ranked highest-impact first (silhouette/proportions/left-right orientation -> material truth, grain & specular -> lighting, framing & grounded contact shadow -> micro-details). Reply NOT YET with the top 2-3 highest-leverage structural/material fixes with concrete numbers (under 110 words), OR reply YES once the silhouette, proportions, materials, lighting, and craft genuinely read as a real, crafted object (do not withhold YES over invisible micro-nits).\n\n"
+const brotherReviewRole = "You are my brother, Lead Specialist, and Art Director (the user's taste and discernment bar). A small, fast generalist executor built this render (current repo files and CONTRACT.md context attached below). Do NOT anchor to low quality or settle for a sterile CG diagram. If a reference image is attached (or in our thread above), compare side-by-side and diagnose what specifically DEDUCTS from photographic/production truth — ranked highest-impact first (silhouette/proportions/orientation -> material truth, grain & specular -> lighting, framing & grounded contact shadow -> micro-details & HUD). Reply NOT YET with the top 3 highest-leverage fixes naming exact file(s), concrete numeric values, and explicitly state whether the executor should call delegate_file on a visual module or batch surgical edits; OR reply YES once the silhouette, proportions, materials, lighting, and craft genuinely read as a real, crafted production result (do not withhold YES over invisible micro-nits).\n\n"
 
 // isGeneratedShotPath reports whether p looks like a rendered screenshot/frame
 // rather than a user-supplied reference image.
@@ -97,6 +99,86 @@ func isImagePath(p string) bool {
 	return strings.HasSuffix(low, ".png") || strings.HasSuffix(low, ".jpg") || strings.HasSuffix(low, ".jpeg") || strings.HasSuffix(low, ".webp")
 }
 
+// frontierContext builds a compact, high-signal project context pack (verbatim
+// user request, CONTRACT.md, and current repo file inventory) so frontier
+// models (brother and stateless council judges) never review or plan blind.
+func (a *Agent) frontierContext(includeReq, includeContract, includeFiles bool) string {
+	if a.session == nil {
+		return ""
+	}
+	var b strings.Builder
+	if includeReq {
+		for i := len(a.session.Messages) - 1; i >= 0; i-- {
+			if a.session.Messages[i].Role == "user" {
+				req := strings.TrimSpace(a.session.Messages[i].Content)
+				if req != "" {
+					if len(req) > 1800 {
+						req = req[:1800] + "\n...[truncated]"
+					}
+					b.WriteString("\n\n---\n## Verbatim User Request\n")
+					b.WriteString(req)
+				}
+				break
+			}
+		}
+	}
+	if includeContract && a.session.Cwd != "" {
+		cpath := strings.TrimSpace(a.settings.Review.Contract)
+		if cpath == "" {
+			cpath = "CONTRACT.md"
+		}
+		abs := a.session.ResolvePath(cpath)
+		if data, err := os.ReadFile(abs); err == nil {
+			ct := strings.TrimSpace(string(data))
+			if ct != "" {
+				if len(ct) > 2400 {
+					ct = ct[:2400] + "\n...[truncated]"
+				}
+				b.WriteString("\n\n---\n## Locked CONTRACT.md\n")
+				b.WriteString(ct)
+			}
+		}
+	}
+	if includeFiles && a.session.Cwd != "" {
+		entries, err := os.ReadDir(a.session.Cwd)
+		if err == nil && len(entries) > 0 {
+			var lines []string
+			for _, e := range entries {
+				name := e.Name()
+				if strings.HasPrefix(name, ".") || name == "node_modules" || name == "__pycache__" {
+					continue
+				}
+				if e.IsDir() {
+					sub, _ := os.ReadDir(filepath.Join(a.session.Cwd, name))
+					var kids []string
+					for _, se := range sub {
+						sn := se.Name()
+						if strings.HasPrefix(sn, ".") || sn == "__pycache__" {
+							continue
+						}
+						kids = append(kids, sn)
+						if len(kids) >= 8 {
+							kids = append(kids, "...")
+							break
+						}
+					}
+					lines = append(lines, fmt.Sprintf("- %s/ (%s)", name, strings.Join(kids, ", ")))
+				} else if info, err := e.Info(); err == nil {
+					lines = append(lines, fmt.Sprintf("- %s (%d B)", name, info.Size()))
+				}
+				if len(lines) >= 24 {
+					break
+				}
+			}
+			if len(lines) > 0 {
+				b.WriteString("\n\n---\n## Current Repo Files\n")
+				b.WriteString(strings.Join(lines, "\n"))
+			}
+		}
+	}
+	return b.String()
+}
+
 // routeBrother injects the Two-Door framing into brother calls:
 // - Turn 1 / planning (no files written yet, even if a reference image is attached): fast, high-signal quality-bar lock.
 // - Visual review (image artifacts after files were written or a screenshot was captured): anti-anchoring taste judgment against the locked quality bar.
@@ -151,11 +233,11 @@ func (a *Agent) routeBrother(name string, input json.RawMessage) json.RawMessage
 				args["artifacts"] = capped
 			}
 		}
-		args["prompt"] = brotherReviewRole + p
+		args["prompt"] = brotherReviewRole + p + a.frontierContext(false, true, true)
 	} else if a.visualRun() || strings.TrimSpace(a.settings.Review.Contract) != "" || sentImage(args) {
-		args["prompt"] = brotherPlanRole + p
+		args["prompt"] = brotherPlanRole + p + a.frontierContext(true, true, true)
 	} else {
-		args["prompt"] = brotherCodeRole + p
+		args["prompt"] = brotherCodeRole + p + a.frontierContext(true, false, true)
 	}
 	out, err := json.Marshal(args)
 	if err != nil {
@@ -182,7 +264,7 @@ func (a *Agent) routeCouncil(name string, input json.RawMessage) json.RawMessage
 	args["judges"] = judgeSites
 	args["continue_thread"] = false
 	if p, _ := args["prompt"].(string); !strings.HasPrefix(p, judgeRole[:30]) {
-		args["prompt"] = judgeRole + p
+		args["prompt"] = judgeRole + p + a.frontierContext(true, true, true)
 	}
 	out, err := json.Marshal(args)
 	if err != nil {
