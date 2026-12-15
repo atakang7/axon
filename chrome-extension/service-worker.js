@@ -1089,6 +1089,31 @@ async function takeDialogs(tabId) {
   } catch { return ""; }
 }
 
+// Trusted left click at the element's centre, sent through CDP like a real mouse (works
+// in a background tab, gives user activation). Returns "trusted" only when the click
+// event actually reached the element; otherwise "" so the caller falls back.
+async function trustedClick(tabId, pt, dbl = false) {
+  try {
+    try { await keepRendering(tabId); } catch { /* render anyway */ }
+    const ev = (type, clickCount) => cdp(tabId, "Input.dispatchMouseEvent", { type, x: pt.x, y: pt.y, button: type === "mouseMoved" ? "none" : "left", buttons: type === "mousePressed" ? 1 : 0, clickCount });
+    await ev("mouseMoved", 0); await ev("mousePressed", 1); await ev("mouseReleased", 1);
+    if (dbl) { await ev("mousePressed", 2); await ev("mouseReleased", 2); }
+  } catch { /* debugger unavailable */ }
+  const [r] = await chrome.scripting.executeScript({ target: { tabId }, func: () => !!window.__cxGot }).catch(() => [null]);
+  return r?.result ? "trusted" : "";
+}
+async function clickedState(tabId) {
+  try {
+    const [r] = await chrome.scripting.executeScript({ target: { tabId }, func: () => {
+      const e = window.__cxClickEl; if (!e || !e.isConnected) return null;
+      const now = ["aria-label", "aria-pressed", "aria-checked", "aria-expanded", "aria-selected", "title"].map((a) => e.getAttribute(a) || "").join("|") + "|" + String(e.value ?? "") + String(e.checked ?? "") + "|" + (e.innerText || "").trim().slice(0, 40);
+      const label = (e.getAttribute("aria-label") || e.innerText || e.value || "").trim().slice(0, 60);
+      return { changed: now !== window.__cxClickState, now: label + (e.getAttribute("aria-pressed") ? ` (pressed=${e.getAttribute("aria-pressed")})` : "") + (e.getAttribute("aria-expanded") ? ` (expanded=${e.getAttribute("aria-expanded")})` : "") + (e.getAttribute("aria-checked") ? ` (checked=${e.getAttribute("aria-checked")})` : "") };
+    } });
+    return r?.result || null;
+  } catch { return null; }
+}
+
 async function handleCommand(cmd, params = {}) {
   const groupKey = params.groupKey || "cortex-surf";
   const groupTitle = params.groupTitle || "Cortex";
@@ -1183,6 +1208,18 @@ async function handleCommand(cmd, params = {}) {
     await saveState();
     const tabs = await listGroupTabs(groupKey, true);
     return { text: `Selected pageId=${tab.id} (${tab.url}).\n` + formatPagesBlock(tabs, tab.id) };
+  }
+
+  // The one command that visibly activates a tab: for pages that only work in front.
+  if (cmd === "focus_tab") {
+    const tab = params.pageId != null && params.pageId !== "" ? await assertOwnedTab(Number(params.pageId), groupKey) : await resolveTargetTab(params, groupKey);
+    await chrome.tabs.update(tab.id, { active: true });
+    try { await chrome.windows.update(tab.windowId, { focused: true }); } catch { /* window gone */ }
+    mem.selectedTab[groupKey] = tab.id;
+    mem.selectedTab.__last = tab.id;
+    await saveState();
+    const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => ({ visibilityState: document.visibilityState, hasFocus: document.hasFocus() }) }).catch(() => [null]);
+    return { text: `Focused pageId=${tab.id} (${tab.url}); it is in front now${r?.result ? ` (visibility=${r.result.visibilityState}, focus=${r.result.hasFocus})` : ""}.` };
   }
 
   if (cmd === "close_log") return { log: closeLog };
@@ -1500,8 +1537,8 @@ async function handleCommand(cmd, params = {}) {
     if (cmd === "click") await armDialogs(tab.id, params.dialog);
     const [res] = await chrome.scripting.executeScript({
       target: { tabId: tab.id },
-      args: [String(params.uid || ""), cmd, Boolean(params.dblClick), params.button === "right"],
-      func: (uid, action, dbl, right) => {
+      args: [String(params.uid || ""), cmd, Boolean(params.dblClick), params.button === "right", cmd === "click" && params.button !== "right" && params.trusted !== false],
+      func: (uid, action, dbl, right, planTrusted) => {
         const el = ((q) => { const __dq = (root, sel) => { const out = []; const walk = (r) => { try { out.push(...r.querySelectorAll(sel)); } catch {} for (const n of r.querySelectorAll("*")) if (n.shadowRoot) walk(n.shadowRoot); }; walk(root); return out; }; q = String(q || "").replace(/\\"/g, '"').replace(/\\'/g, "'").trim();
   const byUid = __dq(document, '[data-cortex-uid="' + q.replace(/"/g, "") + '"]')[0]; if (byUid) return byUid;
   const visible = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
@@ -1527,8 +1564,24 @@ async function handleCommand(cmd, params = {}) {
         const cx = rect.left + rect.width / 2;
         const cy = rect.top + rect.height / 2;
         // Real clicks land on the innermost element under the pointer, with full pointer fields.
+        // Only an element INSIDE el may stand in for it: events bubble up, so firing on an
+        // ancestor (or an overlay) never reaches el's own handlers.
         const hitEl = document.elementFromPoint(cx, cy);
-        const tgt = hitEl && (el.contains(hitEl) || hitEl.contains(el)) ? hitEl : el;
+        const inside = !!hitEl && el.contains(hitEl);
+        const tgt = inside ? hitEl : el;
+        // The element's own state, so the result can tell "Play" -> "Pause" even outside <main>.
+        const stateOf = (e) => ["aria-label", "aria-pressed", "aria-checked", "aria-expanded", "aria-selected", "title"].map((a) => e.getAttribute(a) || "").join("|") + "|" + String(e.value ?? "") + String(e.checked ?? "") + "|" + (e.innerText || "").trim().slice(0, 40);
+        window.__cxClickEl = el; window.__cxClickState = stateOf(el); window.__cxGot = null;
+        if (planTrusted && action === "click" && inside) {
+          // A real (trusted) click comes from the browser via CDP: synthetic events from this
+          // isolated world are ignored by press-handling widgets (Spotify's Play button).
+          if (!window.__cxGotArmed) { window.__cxGotArmed = true; document.addEventListener("click", (e) => { const c = window.__cxClickEl; if (c && e.isTrusted && c.contains(e.target)) window.__cxGot = true; }, true); }
+          window.__cxClicked = tgt.closest?.("button,[role=button],input,a") || el;
+          const a = tgt.closest?.("a[href]") || el.closest?.("a[href]");
+          const tw = a && (a.getAttribute("target") || "").toLowerCase();
+          if (a && tw && !["_self", "_top", "_parent"].includes(tw) && /^https?:/.test(a.href)) { /* popup links keep the synthetic path below */ }
+          else return { ok: true, tag: el.tagName.toLowerCase(), text: (el.innerText || "").trim().slice(0, 60), plan: { x: cx, y: cy } };
+        }
         const base = { bubbles: true, cancelable: true, composed: true, view: window, clientX: cx, clientY: cy, screenX: cx, screenY: cy, button: 0 };
         const pe = (type, extra) => tgt.dispatchEvent(new PointerEvent(type, { ...base, pointerId: 1, pointerType: "mouse", isPrimary: true, ...extra }));
         const me = (type, extra) => tgt.dispatchEvent(new MouseEvent(type, { ...base, ...extra }));
@@ -1567,6 +1620,8 @@ async function handleCommand(cmd, params = {}) {
       },
     });
     if (!res?.result?.ok) throw new Error(res?.result?.error || `${cmd} failed`);
+    let how = "";
+    if (res.result.plan) how = await trustedClick(tab.id, res.result.plan, Boolean(params.dblClick));
     if (res.result.popup) {
       await new Promise((r) => setTimeout(r, 200));
       let nt = (await chrome.tabs.query({})).find((t) => t.openerTabId === tab.id && [t.url, t.pendingUrl].includes(res.result.popup));
@@ -1585,6 +1640,20 @@ async function handleCommand(cmd, params = {}) {
     const after = await observeUntilChange(tab.id, before, cmd === "click" ? 1500 : 500, cmd === "click" ? 120 : 80);
     const dlg = cmd === "click" ? await takeDialogs(tab.id) : "";
     let chg = describeChange(before, after);
+    if (cmd === "click") {
+      // Verify on the element itself too: the page-level view only watches <main>.
+      let el = await clickedState(tab.id);
+      if (/no visible change/.test(chg) && el && !el.changed && how !== "trusted") {
+        // The trusted click never reached the element, or synthetic events were ignored:
+        // fall back once to the element's own activation (HTMLElement.click()).
+        await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => { const e = window.__cxClickEl; if (e && e.isConnected) e.click(); } }).catch(() => {});
+        const again = await observeUntilChange(tab.id, before, 1500, 120);
+        chg = describeChange(before, again);
+        el = (await clickedState(tab.id)) || el;
+        how = "element.click()";
+      }
+      if (el && el.changed) chg = chg.replace(/ -> no visible change.*/, "") + ` -> element now: ${JSON.stringify(el.now)}`;
+    }
     if (dlg) chg = dlg + chg.replace(/ -> no visible change.*/, "");
     if (res.result.ctx && /no visible change/.test(chg)) chg += " (this element has a right-click handler: click with button:\"right\")";
     if (res.result.reveals) chg = chg.replace(/ -> no visible change.*/, "") + " -> hover shows: " + res.result.reveals.map((x) => JSON.stringify(x)).join(" | ");
