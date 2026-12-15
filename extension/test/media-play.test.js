@@ -30,6 +30,10 @@ async function startChrome(dir) {
   const proc = spawn(CHROME, ['--remote-debugging-pipe', `--user-data-dir=${path.join(dir, 'u')}`, '--no-first-run', '--no-default-browser-check', '--window-position=-2400,0', '--autoplay-policy=document-user-activation-required', 'about:blank'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
   const out = proc.stdio[3], inp = proc.stdio[4];
   let id = 0, buf = ''; const wait = {};
+  // Chrome that cannot start (e.g. no display on a CI runner) closes the pipe: answer every
+  // pending call with an error so the test skips instead of dying on ECONNRESET.
+  const fail = () => { for (const k of Object.keys(wait)) { wait[k]({ error: 'chrome exited' }); delete wait[k]; } };
+  out.on('error', fail); inp.on('error', fail); proc.on('error', fail); proc.on('exit', fail);
   inp.on('data', (d) => {
     buf += d.toString();
     let i;
