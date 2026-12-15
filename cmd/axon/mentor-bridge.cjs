@@ -1673,6 +1673,17 @@ const BROWSER_TOOLS = [
     },
   },
   {
+    name: "play_media",
+    description: "Start the page's music/video for real and VERIFY it plays (time advancing, unmuted, tab audible). Opens url first if given. Works in a background tab (renders it, starts with a trusted user gesture; brings the tab to front only if needed). Say \"playing\" to the user ONLY if the result says media: PLAYING. Also: click/new_page/navigate_page add a media: line when the page has media that should be playing.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        url: { type: "string", description: "Optional URL to open in the selected tab first" },
+        pageId: { type: "number", description: "Optional tab pageId (defaults to the selected tab)" },
+      },
+    },
+  },
+  {
     name: "close_page",
     description: "Close a tab inside Cortex's Tab Group by pageId.",
     inputSchema: {
