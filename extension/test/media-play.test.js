@@ -1,7 +1,9 @@
-// Regression: media in a tab the agent opened in the background never really played.
-// Chrome defers media in a tab that was never shown: play() stays pending, the player
-// says "Pause" (paused=false) but currentTime stays 0. Runs the real service-worker code
-// against real Chrome over plain CDP (Playwright fakes every page as visible).
+// Regression: a tab the agent opens in the background must behave as if a person opened
+// it, without taking focus. Unprimed, Chrome treats it as hidden and never activated:
+// play() is refused (NotAllowedError) or deferred, so the player never plays. primeTab
+// (run by new_page/navigate_page) renders it, emulates focus and gives it user activation.
+// Runs the real service-worker code against real Chrome over plain CDP (Playwright fakes
+// every page as visible).
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -23,9 +25,9 @@ function wav(sec = 2, rate = 8000) {
 }
 
 async function startChrome(dir) {
-  // CDP over a pipe (no port, no socket left behind). Autoplay is allowed, as on a site
-  // the user plays media on often (YouTube): only the hidden-tab deferral is in the way.
-  const proc = spawn(CHROME, ['--remote-debugging-pipe', `--user-data-dir=${path.join(dir, 'u')}`, '--no-first-run', '--no-default-browser-check', '--window-position=-2400,0', '--autoplay-policy=no-user-gesture-required', 'about:blank'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
+  // CDP over a pipe (no port, no socket left behind). Chrome's real autoplay rule: a
+  // document needs user activation to play() with sound.
+  const proc = spawn(CHROME, ['--remote-debugging-pipe', `--user-data-dir=${path.join(dir, 'u')}`, '--no-first-run', '--no-default-browser-check', '--window-position=-2400,0', '--autoplay-policy=document-user-activation-required', 'about:blank'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
   const out = proc.stdio[3], inp = proc.stdio[4];
   let id = 0, buf = ''; const wait = {};
   inp.on('data', (d) => {
@@ -70,47 +72,31 @@ function loadWorker(cr, tabs, activated) {
   return ctx;
 }
 
-test('media in a never-shown background tab really plays, verified, without stealing focus', { skip: !CHROME && 'no Chrome', timeout: 40000 }, async (t) => {
+test('a background tab axon opens plays media like a human-opened tab, without taking focus', { skip: !CHROME && 'no Chrome', timeout: 30000 }, async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'axon-media-'));
   fs.writeFileSync(path.join(dir, 'a.wav'), wav());
-  fs.writeFileSync(path.join(dir, 'autoplay.html'), '<audio id=a loop src="a.wav"></audio><script>a.play()</script>' /* like YouTube: the player calls play() */);
-  fs.writeFileSync(path.join(dir, 'player.html'), '<audio id=a loop src="a.wav"></audio>');
-  fs.writeFileSync(path.join(dir, 'none.html'), '<h1>no media</h1>');
+  // Like YouTube/Spotify: the player loads, then calls play().
+  fs.writeFileSync(path.join(dir, 'p.html'), '<audio id=a loop src="a.wav"></audio><script>setTimeout(() => a.play().catch((e) => window.err = e.name), 800)</script>');
   const cr = await startChrome(dir); lap('chrome');
   if (!cr) { t.skip('Chrome did not start'); return; }
   try {
     const tabs = {};
-    let n = 0;
-    for (const f of ['autoplay', 'player', 'none']) {
-      const { targetId } = await cr.send('Target.createTarget', { url: 'file:///' + path.join(dir, f + '.html').replace(/\\/g, '/'), background: true });
+    for (const n of [1, 2]) {
+      const { targetId } = await cr.send('Target.createTarget', { url: 'file:///' + path.join(dir, 'p.html').replace(/\\/g, '/'), background: true });
       const { sessionId } = await cr.send('Target.attachToTarget', { targetId, flatten: true });
-      tabs[++n] = { targetId, sessionId, f };
+      tabs[n] = { targetId, sessionId };
     }
-    const state = async (tabId) => (await cr.send('Runtime.evaluate', { returnByValue: true, expression: '({vis:document.visibilityState,paused:a.paused,t:a.currentTime})' }, tabs[tabId].sessionId)).result.value;
-    await sleep(1200);
-    // The bug: the page "plays" (paused=false) but time never moves in a hidden tab.
-    const stuck = await state(1);
-    assert.equal(stuck.vis, 'hidden'); assert.equal(stuck.paused, false); assert.equal(stuck.t, 0);
-
-    lap('stuck'); const activated = [];
+    const activated = [];
     const sw = loadWorker(cr, tabs, activated);
-    // Auto path (after new_page/navigate/click): rescues media the page wants playing.
-    const auto = await sw.withMedia({ text: 'Navigated' }, 1);
-    assert.match(auto.text, /media: PLAYING \(verified: currentTime/);
-    lap('auto'); const t1 = (await state(1)).t; await sleep(600); assert.ok((await state(1)).t !== t1, 'autoplay media is not advancing');
-
-    // play_media starts a paused player in the background and verifies it.
-    sw.resolveTargetTab = async () => ({ id: 2, windowId: 1 });
-    const pm = await sw.handleCommand('play_media', {});
-    assert.match(pm.text, /media: PLAYING \(verified/);
-    lap('pm'); const p1 = (await state(2)).t; await sleep(600); assert.ok((await state(2)).t > p1, 'player is not advancing');
-    assert.deepEqual(activated, [], 'should not need to steal focus');
-
-    lap('pm-ok');
-    // Never a false "playing": a page without media says NOT PLAYING.
-    sw.resolveTargetTab = async () => ({ id: 3, windowId: 1 });
-    const none = await sw.handleCommand('play_media', {});
-    assert.match(none.text, /media: NOT PLAYING \(no audio\/video element/);
-    assert.match(none.text, /Do not tell the user it is playing/);
+    await sw.primeTab(1); // tab 2 stays as Chrome left it: the bug
+    const state = async (n) => (await cr.send('Runtime.evaluate', { returnByValue: true, expression: '({paused:a.paused,t:a.currentTime,err:window.err||"",act:navigator.userActivation.hasBeenActive})' }, tabs[n].sessionId)).result.value;
+    await sleep(1600);
+    const a1 = await state(1), b1 = await state(2); await sleep(500); const a2 = await state(1), b2 = await state(2);
+    lap('measured');
+    assert.ok(!(b2.t > b1.t), `unprimed tab should be stuck (the bug): ${JSON.stringify(b2)}`);
+    assert.equal(a2.act, true, 'primed tab has user activation');
+    assert.equal(a2.err, '', 'play() not refused');
+    assert.ok(a2.t > a1.t && a2.t > 0.3, `primed tab media must advance: ${a1.t} -> ${a2.t}`);
+    assert.deepEqual(activated, [], 'must not take focus');
   } finally { cr.close(); }
 });

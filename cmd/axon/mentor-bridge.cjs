@@ -1674,7 +1674,7 @@ const BROWSER_TOOLS = [
   },
   {
     name: "play_media",
-    description: "Start the page's music/video for real and VERIFY it plays (time advancing, unmuted, tab audible). Opens url first if given. Works in a background tab (renders it, starts with a trusted user gesture; brings the tab to front only if needed). Say \"playing\" to the user ONLY if the result says media: PLAYING. Also: click/new_page/navigate_page add a media: line when the page has media that should be playing.",
+    description: "Start the page's music/video for real and VERIFY it plays (time advancing, unmuted, tab audible). Opens url first if given. Works in a background tab (renders it, starts with a trusted user gesture; never takes focus). Say \"playing\" to the user ONLY if the result says media: PLAYING. Also: click/new_page/navigate_page add a media: line when the page has media that should be playing.",
     inputSchema: {
       type: "object",
       properties: {

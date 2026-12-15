@@ -1114,12 +1114,22 @@ async function clickedState(tabId) {
   } catch { return null; }
 }
 
+// A tab Axon opens must behave as if a person opened it, without taking focus:
+// rendered (screencast: visible, not throttled, media not deferred), focused
+// (focus emulation, set on CDP attach) and user-activated (a CDP user gesture gives
+// the document sticky activation, so autoplay is allowed). Activation is per
+// document: prime again after each navigation commits.
+async function primeTab(tabId) {
+  try { await keepRendering(tabId, 30000); } catch { /* no debugger: nothing to do */ }
+  try { await cdp(tabId, "Runtime.evaluate", { expression: "void 0", userGesture: true }); } catch { /* restricted page */ }
+}
+
 // ---- Media: start it for real, and say so only when it really plays ----
 // A tab the agent opens in the background has never been shown, so Chrome defers its
 // media: play() stays pending, the player shows "Pause" and nothing is heard. Without a
 // user gesture, autoplay is refused too. Rendering the tab (screencast) lifts the
 // deferral and a CDP user gesture satisfies autoplay; playback then keeps going in the
-// background. Only if that fails is the tab brought to front.
+// background. The tab is never brought to front (focus_tab does that, on request).
 const MEDIA_FIND = `const __m = []; const __w = (r) => { try { __m.push(...r.querySelectorAll("video,audio")); for (const n of r.querySelectorAll("*")) if (n.shadowRoot) __w(n.shadowRoot); } catch {} }; __w(document);`;
 async function mediaState(tabId) {
   try {
@@ -1143,7 +1153,6 @@ async function mediaKick(tabId, start = false) {
   const stuck = m0.filter((x) => !x.paused && !x.muted && x.src);
   if (!start && !stuck.length) return null;
   try { await keepRendering(tabId, 20000); } catch { /* no debugger */ }
-  // No element at all (player kept out of the DOM): only showing the tab can help.
   let v = m0.length ? await mediaVerify(tabId, 700) : { playing: false, media: [] }, how = "rendered";
   const gesture = async () => {
     const expr = `(async () => { ${MEDIA_FIND} const out = []; for (const x of __m.filter((x) => x.currentSrc || x.src || x.srcObject).slice(0, 4)) { if (${start}) { x.muted = false; if (!x.volume) x.volume = 1; } else if (x.paused || x.muted) continue; try { await Promise.race([x.play(), new Promise((r) => setTimeout(r, 1500))]); out.push("ok"); } catch (e) { out.push(String(e.name || e)); } } return out.join(","); })()`;
@@ -1152,14 +1161,6 @@ async function mediaKick(tabId, start = false) {
   };
   let note = "";
   if (!v.playing && m0.length) { note = await gesture(); how = "user gesture"; v = await mediaVerify(tabId, 1000); }
-  if (!v.playing) {
-    // Last resort: show the tab, like a person opening it.
-    const t = await chrome.tabs.get(tabId);
-    await chrome.tabs.update(tabId, { active: true });
-    try { await chrome.windows.update(t.windowId, { focused: true }); } catch { /* ignore */ }
-    note = await gesture(); how = "tab brought to front";
-    v = await mediaVerify(tabId, 1500);
-  }
   if (v.playing) {
     const mv = v.moving ? `currentTime ${v.moving.from.toFixed(1)}s -> ${v.moving.t.toFixed(1)}s, unmuted` : "";
     return { playing: true, text: `media: PLAYING (verified: ${[mv, v.audible ? "tab audible" : ""].filter(Boolean).join(", ")}; ${how})` };
@@ -1248,7 +1249,9 @@ async function handleCommand(cmd, params = {}) {
       collapsed: false,
     });
     try { await chrome.tabs.update(tab.id, { autoDiscardable: false }); } catch { /* ignore */ }
+    await primeTab(tab.id);
     __p.push(Date.now()); const settled = await settlePage(tab.id, { since: __p[0] - 50, capMs: Math.min(params.timeout || 12000, 12000), blankOk: targetUrl === "about:blank" });
+    await primeTab(tab.id);
     __p.push(Date.now()); if (!settled.documentPending) await within(ensurePageTelemetry(tab.id), 1500);
     const updated = await chrome.tabs.get(tab.id);
     const tabs = await listGroupTabs(groupKey, false);
@@ -1319,10 +1322,12 @@ async function handleCommand(cmd, params = {}) {
     } else if (navType === "forward") {
       await stepHistory(tab.id, 1);
     } else if (params.url) {
+      await primeTab(tab.id);
       await chrome.tabs.update(tab.id, { url: params.url });
     }
     // back/forward can restore a cached page that keeps its old timeOrigin
     const settled = await settlePage(tab.id, { since: /back|forward/.test(navType) ? 0 : navStart - 50, capMs: Math.min(params.timeout || 12000, 12000) });
+    await primeTab(tab.id);
     if (!settled.documentPending) await within(ensurePageTelemetry(tab.id), 1500);
     const updated = await chrome.tabs.get(tab.id);
     const wr = settled.errorPage ? settled : settled.settled ? await within(waitReady(updated.id, 1500), 2000) : null;
