@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -40,6 +41,9 @@ func TestScreenshotToolIsFastOnEveryPageShape(t *testing.T) {
 		t.Logf("%-11s %5.1fs err=%v out=%.300s", name, d.Seconds(), err, out)
 		if d > 10*time.Second {
 			t.Errorf("%s took %v; a tool call must stay under 10s or it compounds", name, d)
+		}
+		if name != "missing" && err != nil && strings.Contains(err.Error(), "Chrome did not start") {
+			t.Skip(err)
 		}
 		if name != "missing" && err != nil {
 			t.Errorf("%s: %v", name, err)
