@@ -1830,11 +1830,13 @@ const BROWSER_TOOLS = [
   },
   {
     name: "evaluate_script",
-    description: "Run JavaScript in the page. Returns BLOCKED on CSP/Trusted-Types sites (Gmail, Google Docs, GitHub); then do not retry, use take_snapshot/click/fill.",
+    description: "Run JavaScript in the page. Returns BLOCKED on CSP/Trusted-Types sites (Gmail, Google Docs, GitHub); then do not retry, use take_snapshot/click/fill. With filePath the result is written to that local file instead of returned (for bulk data: scrapers, exports), and the script may run up to timeout seconds.",
     inputSchema: {
       type: "object",
       properties: {
         function: { type: "string", description: "JS function or expression, e.g. '() => document.title'" },
+        filePath: { type: "string", description: "Optional: save the result (a string as-is, anything else as JSON) to this local file; only its size is returned." },
+        timeout: { type: "number", description: "Optional, with filePath: seconds the script may run (default 300)." },
       },
       required: ["function"],
     },
@@ -2165,6 +2167,17 @@ async function handleBrowserTool(name, { browser, ...args } = {}) {
     fs.mkdirSync(path.dirname(targetPath), { recursive: true });
     fs.writeFileSync(targetPath, png);
     return `Captured screenshot of ${res.url || "page"} (${res.title || ""})\n[screenshot saved to ${targetPath}]`;
+  }
+
+  if (name === "evaluate_script" && args.filePath) {
+    const { filePath, timeout, ...params } = groupParams;
+    const res = await callChrome(name, params, Math.max(5, Number(timeout) || 300) * 1000);
+    const text = String(res?.text ?? "");
+    const target = path.resolve(String(filePath));
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target + ".tmp", text);
+    fs.renameSync(target + ".tmp", target);
+    return `Saved the result (${Buffer.byteLength(text)} bytes) to ${target}`;
   }
 
   // Say which Chrome answered, so the agent never mistakes one for the other.
