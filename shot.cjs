@@ -100,7 +100,16 @@ const done = (o) => { console.log(JSON.stringify(o)); if (cdp) process.exit(0); 
         evalOut = r.result?.result?.value;
       }
     }
-    const shot = await send("Page.captureScreenshot", { format: "png" }, sessionId);
+    // A page whose main thread never yields (a heavy WebGL scene on a software-GL
+    // Chrome, an endless loop) never paints the frame a capture waits for.
+    const captureMs = Number(process.env.AXON_SHOT_CAPTURE_MS) || 15000;
+    const shot = await Promise.race([send("Page.captureScreenshot", { format: "png" }, sessionId), sleep(captureMs).then(() => null)]);
+    if (!shot?.result?.data) {
+      send("Target.closeTarget", { targetId });
+      const why = shot ? "Chrome refused the capture: " + JSON.stringify(shot.error || shot).slice(0, 200)
+        : `the page did not paint a frame in ${captureMs / 1000}s (its main thread is busy: an endless loop, or a scene too heavy for this Chrome's software GPU)`;
+      return { viewport: `${name} ${w}x${h}${mobile ? " mobile" : ""}`, file: null, loaded, problems: [...new Set([...problems, "no screenshot: " + why])] };
+    }
     const file = path.join(outDir, `${name}.png`);
     fs.mkdirSync(outDir, { recursive: true });
     fs.writeFileSync(file, Buffer.from(shot.result.data, "base64"));
