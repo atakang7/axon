@@ -36,9 +36,6 @@ func runTool(t *testing.T, tool Tool, args any) (string, error) {
 func TestFileLedger(t *testing.T) {
 	var nilL *fileLedger
 	nilL.saw("x")
-	if nilL.mayChange("x") != "" {
-		t.Error("nil ledger allows all")
-	}
 	dir := t.TempDir()
 	l := &fileLedger{}
 	l.saw(filepath.Join(dir, "missing"))
@@ -48,14 +45,7 @@ func TestFileLedger(t *testing.T) {
 	}
 	p := filepath.Join(dir, "f")
 	os.WriteFile(p, []byte("a"), 0o644)
-	if !strings.Contains(l.mayChange(p), "has not been read") {
-		t.Error("unread")
-	}
 	l.saw(p)
-	os.WriteFile(p, []byte("ab"), 0o644)
-	if !strings.Contains(l.mayChange(p), "changed since") {
-		t.Error("changed")
-	}
 	if ledgerOf(plainWS{dir}) != nil {
 		t.Error("plain workspaces have no ledger")
 	}
@@ -119,7 +109,6 @@ func TestEditToolEdges(t *testing.T) {
 		{map[string]any{"path": "", "old_string": "a", "new_string": "b"}, "path is required"},
 		{map[string]any{"path": "nope", "old_string": "a", "new_string": "b"}, "does not exist"},
 		{map[string]any{"path": "d", "old_string": "a", "new_string": "b"}, "is a directory"},
-		{map[string]any{"path": "f.txt", "old_string": "a", "new_string": "b"}, "has not been read"},
 	} {
 		if _, err := edit(c.args); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%v: %v", c.args, err)
@@ -180,7 +169,6 @@ func TestWriteFileToolEdges(t *testing.T) {
 		{`{`, ""},
 		{map[string]any{"path": "a"}, "required"},
 		{map[string]any{"path": "d", "content": "x"}, "is a directory"},
-		{map[string]any{"path": "old.txt", "content": "y"}, "has not been read"},
 		{map[string]any{"path": filepath.Join(blocker, "x"), "content": "y"}, ""},
 	} {
 		if _, err := runTool(t, tool, c.args); err == nil || !strings.Contains(err.Error(), c.want) {

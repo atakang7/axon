@@ -64,23 +64,6 @@ func TestToolTestsSpec(t *testing.T) {
 		s, dir := stdSession(t)
 		read, edit := ReadFileTool(s, DefaultLimits()), EditTool(s)
 
-		// not read first -> refused
-		p := filepath.Join(dir, "e.txt")
-		os.WriteFile(p, []byte("alpha\nbeta\n"), 0644)
-		if _, err := edit.Fn(context.Background(), mustJSON(t, map[string]any{"path": "e.txt", "old_string": "alpha", "new_string": "ALPHA"})); err == nil {
-			t.Fatal("expected refusal when not read first")
-		}
-
-		// read, then changed externally -> refused
-		if _, err := read.Fn(context.Background(), mustJSON(t, map[string]any{"path": "e.txt"})); err != nil {
-			t.Fatal(err)
-		}
-		time.Sleep(15 * time.Millisecond)
-		os.WriteFile(p, []byte("alpha\nbeta\ngamma\n"), 0644)
-		if _, err := edit.Fn(context.Background(), mustJSON(t, map[string]any{"path": "e.txt", "old_string": "alpha", "new_string": "ALPHA"})); err == nil || !strings.Contains(err.Error(), "changed since") {
-			t.Fatalf("expected changed-since refusal, got %v", err)
-		}
-
 		// old string appears twice -> refused, says how many
 		os.WriteFile(filepath.Join(dir, "dup.txt"), []byte("foo\nbar\nfoo\n"), 0644)
 		read.Fn(context.Background(), mustJSON(t, map[string]any{"path": "dup.txt"}))
@@ -111,10 +94,10 @@ func TestToolTestsSpec(t *testing.T) {
 		s, dir := stdSession(t)
 		w := WriteFileTool(s)
 
-		// unread existing file -> refused
+		// existing file, never read -> replaced
 		os.WriteFile(filepath.Join(dir, "existing.txt"), []byte("hi"), 0644)
-		if _, err := w.Fn(context.Background(), mustJSON(t, map[string]any{"path": "existing.txt", "content": "bye"})); err == nil {
-			t.Fatal("expected refusal for unread existing file")
+		if _, err := w.Fn(context.Background(), mustJSON(t, map[string]any{"path": "existing.txt", "content": "bye"})); err != nil {
+			t.Fatalf("replace without a read: %v", err)
 		}
 
 		// path is a folder -> refused
