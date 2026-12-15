@@ -268,6 +268,23 @@ func TestDelegateFileRefusesTestableHelperOnVisualRun(t *testing.T) {
 	}
 }
 
+func TestDelegateFileRefusesOversizedExistingFile(t *testing.T) {
+	dir := t.TempDir()
+	big := strings.Repeat("x = 1\n", 500)
+	if err := os.WriteFile(filepath.Join(dir, "models.py"), []byte(big), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	b := newRunBuilder(t)
+	b.s.Cwd = dir
+	b.user("fix proxy auth bug in requests/models.py")
+	a := &Agent{session: b.s}
+	dt := a.delegateTool(Tool{Name: "mentor__brother"}, Tool{Name: toolWrite})
+	_, err := dt.Fn(context.Background(), json.RawMessage(`{"path":"models.py"}`))
+	if err == nil || !strings.Contains(err.Error(), "already has") || !strings.Contains(err.Error(), "surgical diff") {
+		t.Fatalf("expected oversized existing-file refusal, got: %v", err)
+	}
+}
+
 func TestDelegateFileWritesExtraPathsInOneShot(t *testing.T) {
 	dir := t.TempDir()
 	b := newRunBuilder(t)
