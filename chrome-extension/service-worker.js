@@ -2115,6 +2115,19 @@ async function handleCommand(cmd, params = {}) {
         }
       },
     });
+    if (!res?.result?.ok && /BLOCKED/.test(res?.result?.error || "")) {
+      // The page's CSP forbids eval; the debugger is not bound by it (as in DevTools).
+      try {
+        const r = await cdp(tab.id, "Runtime.evaluate", {
+          expression: `(async () => { const f = (${expr}); const out = typeof f === "function" ? await f() : await f; return out === undefined ? "undefined" : (typeof out === "string" ? out : JSON.stringify(out, null, 2)); })()`,
+          awaitPromise: true, returnByValue: true, userGesture: true,
+        });
+        if (r?.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text || "Script threw");
+        return { text: String(r?.result?.value ?? "") };
+      } catch (e) {
+        if (!/attach|debugger|Cannot access/i.test(String(e?.message))) throw e;
+      }
+    }
     if (!res?.result?.ok) throw new Error(res?.result?.error || "Script execution failed");
     return { text: res.result.value };
   }
