@@ -104,7 +104,7 @@
     - Shipped ChatGPT `brother` proactive + reactive chat-session auto-rotation (`extension/mentor-bridge.cjs`) and `>450`-line existing-file `delegate_file` guard (`delegate.go`).
     - **SWE-bench Verified 10-task slice (3-way parallel, 7× `15m–1h` + 3× `<15m`):** **7/10 RESOLVED (70.0% — Flask 1/1, Requests 1/2, SymPy 4/4 [100%], Django 1/3)** in **9m18s** wall time for **\$0.0514 total (\$0.0051/task — ~200–500× cheaper than solo frontier APIs)**.
     - **Fair Offline Head-to-Head vs OpenCode `v2.1.4` (same model, `websearch`/`webfetch` denied, verified `0` web lookups):** OpenCode scored **9/10 (90.0%)** in **10m23s** for **\$0.0873** (**+70% cost, +12% slower than Axon**). Root cause of the 2-task gap: OpenCode used default/high reasoning (`34.4k` reasoning tokens) while Axon ran `reasoning_effort: low` and made **0** `brother` calls on 2 of its 3 misses (`requests-6028`, `django-16950`).
-    - **Axon `6fd9038` `reasoning_effort: max` (10× full parallel):** **8/10 RESOLVED (80.0% — Flask 1/1, Requests 1/2, SymPy 4/4 [100%], Django 2/3)** in **6m01s (360.9s)** wall time (`272` calls, `217` tools, **`0` `brother` calls**). Flipped `django-17084` FAIL→PASS; both remaining misses (`requests-6028`, `django-16950`) still shipped solo without calling `brother`.
+    - **Axon `6fd9038` `reasoning_effort: max` (10× full parallel):** **8/10 RESOLVED (80.0% — Flask 1/1, Requests 1/2, SymPy 4/4 [100%], Django 2/3)** in **6m01s (360.9s)** wall time for **\$0.0638 total (\$0.0064/task — 27% cheaper & 42% faster wall than OpenCode)** (`216` calls, `262` tools, `89.2%` cache, **`0` `brother` calls**). Flipped `django-17084` FAIL→PASS; both remaining misses (`requests-6028`, `django-16950`) still shipped solo without calling `brother`.
 
 ---
 
