@@ -1105,6 +1105,9 @@ function saveBrotherThread(t) {
 
 let brotherQueue = Promise.resolve(); // one question at a time per axon
 function askBrother(action, text, opts = {}) {
+  // A new-chat question owns its chat: it waits for no other question of this
+  // axon (the tab lock alone keeps sends apart), so several run side by side.
+  if (opts.newChat) return brotherTurn(action, text, opts);
   const run = brotherQueue.then(() => brotherTurn(action, text, opts));
   brotherQueue = run.catch(() => {});
   return run;
@@ -1117,7 +1120,8 @@ async function brotherTurn(action, text, opts) {
   const stallMs = opts.brotherStallMs || 300000; // give up after this long with no change
   const boxes = loadBoxes();
   const cfg = boxes.sites.chatgpt;
-  const thread = loadBrotherThread();
+  // new_chat: a fresh chat of its own, never saved as this axon's chat.
+  const thread = opts.newChat ? { chatId: "", turnKey: "" } : loadBrotherThread();
   const base = { site: "chatgpt", siteName: cfg.name, tier: "default", frontierVerified: true };
   const fail = (error) => ({ ...base, ok: false, status: "failed", error });
 
@@ -1164,7 +1168,7 @@ async function brotherTurn(action, text, opts) {
           trace("brother send " + JSON.stringify(sent));
           maybeSent = Boolean(sent?.sent);
           // Saved before the tab is let go: this is the axon's only chat from now on.
-          if (sent?.sent && sent.chatId) { thread.chatId = sent.chatId; thread.turnKey = sent.turnKey || ""; saveBrotherThread(thread); }
+          if (sent?.sent && sent.chatId) { thread.chatId = sent.chatId; thread.turnKey = sent.turnKey || ""; if (!opts.newChat) saveBrotherThread(thread); }
         });
       } catch (e) { err = e.message; if (/BROTHER_LOCK_LOST/.test(err) && !sent) maybeSent = false; }
       if (sent?.ok) break;
@@ -1485,6 +1489,7 @@ const MENTOR_TOOLS = [
       properties: {
         prompt: { type: "string", description: "What you need from your brother." },
         artifacts: { type: "array", items: { type: "string" }, description: "Local file paths: text inlined, screenshots attached as images." },
+        new_chat: { type: "boolean", description: "true = this question gets its own fresh ChatGPT chat and its answer comes back from there; several new_chat calls in one reply run in parallel, one chat each. Use it for each independent job (one item, batch or session per chat). Default false: your one ongoing chat." },
       },
       required: ["prompt"],
     },
@@ -1800,12 +1805,13 @@ async function handleMentorTool(name, args = {}, opts = {}) {
     // Speed contract: brother is on the agent's critical path, so it answers
     // fast and short, strongest take first (bench: docs/plans/bridge-shared-group-prewarm.md).
     const knowMe = "Hey brother, it's me. You know me from our chats and your memory: my taste, how high I set the bar and the mistakes I keep sending back. I need you fast: answer right away, no long deliberation. Your strongest take goes in the first line, then only what backs it; skip caveats, recaps and alternatives you would not pick. Keep the prose under " + (Number(process.env.CORTEX_BROTHER_MAX_WORDS) || 250) + " words. Be candid, and when one of my own principles is behind a call, say which. Answer what this message asks, in the shape it asks for; earlier formats don't carry over. When I ask for a plan or a first version of something to build, write the important code yourself, in full, ready to paste and run, not a spec or numbers: the one building it is a small model and its code won't come close to yours. Paste the code right in your reply as code blocks; never as files, downloads or links, because I only get the text of your message.\n\n";
-    const prompt = (args.prompt || "").startsWith("You are my brother") ? args.prompt : knowMe + (args.prompt || "");
+    // A new_chat job is self-contained: its prompt goes as written, with no "answer fast" preamble.
+    const prompt = (args.prompt || "").startsWith("You are my brother") || args.new_chat === true ? args.prompt : knowMe + (args.prompt || "");
     const site = process.env.MENTOR_BROTHER || "chatgpt";
     if (site === "chatgpt") {
       if (args.action !== "poll" && !String(args.prompt || "").trim()) throw new Error("prompt is required for brother");
       const r = await askBrother(args.action || "ask", packArtifacts(prompt, args.artifacts || []), {
-        ...opts, callStartMs: Date.now(), images: (args.artifacts || []).filter((p) => IMAGE_RE.test(String(p))),
+        ...opts, newChat: args.new_chat === true, callStartMs: Date.now(), images: (args.artifacts || []).filter((p) => IMAGE_RE.test(String(p))),
       });
       const text = synthesizeMaximizer([r], args.action || "ask");
       if (!r.ok) throw new Error(`HARD FAIL: brother did not answer. Do not proceed on this.\n\n${text}`);

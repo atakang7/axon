@@ -142,3 +142,17 @@ test('two label watchers on one page (extension reloaded) agree instead of loopi
   assert.equal(title, '[brother · unlocked] ChatGPT');
   assert.ok(writes < 10, `title rewritten ${writes} times`);
 });
+
+test('new_chat questions run side by side, one fresh chat each, and leave the axon chat alone', async () => {
+  as('fresh');
+  const s = tab({ answerAfter: 3 });
+  assert.equal((await askBrother('ask', 'own', fast(s))).reply, 'answer to own');
+  const own = loadBrotherThread().chatId;
+  const jobs = ['s1', 's2', 's3'].map((q) => askBrother('ask', q, { ...fast(s), newChat: true }));
+  const got = await Promise.all(jobs);
+  assert.deepEqual(got.map((r) => r.reply), ['answer to s1', 'answer to s2', 'answer to s3']);
+  assert.equal(Object.keys(s.chats).length, 4, 'one chat per new_chat question plus the axon chat');
+  for (const id of Object.keys(s.chats)) if (id !== own) assert.equal(Object.keys(s.chats[id]).length, 1);
+  assert.equal(loadBrotherThread().chatId, own, 'the axon chat stays saved');
+  assert.equal(s.lock, null);
+});

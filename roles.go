@@ -183,7 +183,8 @@ func (a *Agent) frontierContext(includeReq, includeContract, includeFiles bool) 
 // - Turn 1 / planning (no files written yet, even if a reference image is attached): fast, high-signal quality-bar lock.
 // - Visual review (image artifacts after files were written or a screenshot was captured): anti-anchoring taste judgment against the locked quality bar.
 func (a *Agent) routeBrother(name string, input json.RawMessage) json.RawMessage {
-	if !isBrotherTool(name) {
+	// A new_chat job is self-contained: its prompt goes as written.
+	if !isBrotherTool(name) || newChatCall(input) {
 		return input
 	}
 	var args map[string]any
