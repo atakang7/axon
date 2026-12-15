@@ -1092,15 +1092,29 @@ const BROTHER_DIR = path.join(CONFIG_DIR, "brother-threads");
 // One file per axon: a shared file lost entries when two axons saved at once,
 // and a lost entry means a second chat.
 const brotherThreadFile = () => path.join(BROTHER_DIR, crypto.createHash("sha1").update(brotherThreadKey()).digest("hex").slice(0, 16) + ".json");
+const BROTHER_MAX_TURNS = Math.max(4, Number(process.env.CORTEX_BROTHER_MAX_TURNS) || 16);
+const BROTHER_MAX_CHARS = Math.max(20000, Number(process.env.CORTEX_BROTHER_MAX_CHARS) || 120000);
+const CHAT_LIMIT_RE = /maximum length|conversation.*(limit|full|too long)|start a new chat|reached the maximum|message is too long|can't continue this conversation/i;
+
 function loadBrotherThread() {
-  try { return JSON.parse(fs.readFileSync(brotherThreadFile(), "utf8")); } catch { /* none yet */ }
+  try {
+    const t = JSON.parse(fs.readFileSync(brotherThreadFile(), "utf8"));
+    return { chatId: "", turnKey: "", turns: 0, chars: 0, ...t };
+  } catch { /* none yet */ }
   let url = "";
   try { url = JSON.parse(fs.readFileSync(BROTHER_PATH, "utf8"))[brotherThreadKey()] || ""; } catch { /* none yet */ }
-  return { chatId: (/\/c\/([0-9a-f]{8}-[0-9a-f-]{27})/.exec(url) || [])[1] || "", turnKey: "" };
+  return { chatId: (/\/c\/([0-9a-f]{8}-[0-9a-f-]{27})/.exec(url) || [])[1] || "", turnKey: "", turns: 0, chars: 0 };
 }
 function saveBrotherThread(t) {
   fs.mkdirSync(BROTHER_DIR, { recursive: true });
   fs.writeFileSync(brotherThreadFile(), JSON.stringify({ key: brotherThreadKey(), ...t }) + "\n");
+}
+function resetBrotherThread(thread, persist) {
+  thread.chatId = "";
+  thread.turnKey = "";
+  thread.turns = 0;
+  thread.chars = 0;
+  if (persist) saveBrotherThread(thread);
 }
 
 let brotherQueue = Promise.resolve(); // one question at a time per axon
@@ -1121,7 +1135,14 @@ async function brotherTurn(action, text, opts) {
   const boxes = loadBoxes();
   const cfg = boxes.sites.chatgpt;
   // new_chat: a fresh chat of its own, never saved as this axon's chat.
-  const thread = opts.newChat ? { chatId: "", turnKey: "" } : loadBrotherThread();
+  const thread = opts.newChat ? { chatId: "", turnKey: "", turns: 0, chars: 0 } : loadBrotherThread();
+  // Proactive chat-session rotation: ChatGPT Web degrades and hits hard
+  // "maximum length for this conversation" limits on long threads. Rotate to a
+  // fresh chat cleanly before sending once turns or cumulative chars exceed cap.
+  if (action !== "poll" && !opts.newChat && thread.chatId && ((thread.turns || 0) >= BROTHER_MAX_TURNS || (thread.chars || 0) >= BROTHER_MAX_CHARS)) {
+    trace(`brother proactive rotate: turns=${thread.turns} chars=${thread.chars} old=${thread.chatId}`);
+    resetBrotherThread(thread, true);
+  }
   const base = { site: "chatgpt", siteName: cfg.name, tier: "default", frontierVerified: true };
   const fail = (error) => ({ ...base, ok: false, status: "failed", error });
 
@@ -1152,14 +1173,20 @@ async function brotherTurn(action, text, opts) {
 
   if (action !== "poll") {
     const tries = 2;
+    let rotatedForLimit = false;
     for (let n = 1, waitFrom = Date.now(); ; ) {
-      let sent = null, busy = false, err = "", maybeSent = false;
+      let sent = null, busy = false, err = "", maybeSent = false, hitLimit = false;
       try {
         await withTab(async (held, tabId) => {
           await open(held, tabId);
           // Still writing our last answer: sending now would cut it off.
           if (thread.chatId && (await mentorAction(tabId, "poll", cfg, "", false, 15000, held))?.streaming) { busy = true; return; }
           const st = await mentorAction(tabId, "status", cfg, "", false, 15000, held);
+          // Detect ChatGPT conversation-length banner or missing composer on an existing thread.
+          if (thread.chatId && (CHAT_LIMIT_RE.test(String(st?.error || st?.banner || st?.text || "")) || st?.chatLimit)) {
+            hitLimit = true;
+            return;
+          }
           const tier = await verifyAndLockFrontierTier(tabId, cfg, st?.badge || "", held);
           base.tier = tier.badge; base.frontierVerified = tier.frontier;
           if (opts.images?.length) await attachImagesToJudge(tabId, opts.images, opts, held, cfg);
@@ -1167,13 +1194,41 @@ async function brotherTurn(action, text, opts) {
           sent = await held("brother_step", { op: "send", chatId: thread.chatId, cfg, text }, 90000);
           trace("brother send " + JSON.stringify(sent));
           maybeSent = Boolean(sent?.sent);
+          if (!sent?.ok && thread.chatId && CHAT_LIMIT_RE.test(String(sent?.reason || ""))) {
+            hitLimit = true;
+            maybeSent = false;
+            return;
+          }
           // Saved before the tab is let go: this is the axon's only chat from now on.
-          if (sent?.sent && sent.chatId) { thread.chatId = sent.chatId; thread.turnKey = sent.turnKey || ""; if (!opts.newChat) saveBrotherThread(thread); }
+          if (sent?.sent && sent.chatId) {
+            thread.chatId = sent.chatId;
+            thread.turnKey = sent.turnKey || "";
+            thread.turns = (thread.turns || 0) + 1;
+            thread.chars = (thread.chars || 0) + String(text || "").length;
+            if (!opts.newChat) saveBrotherThread(thread);
+          }
         });
-      } catch (e) { err = e.message; if (/BROTHER_LOCK_LOST/.test(err) && !sent) maybeSent = false; }
+      } catch (e) {
+        err = e.message;
+        if (/BROTHER_LOCK_LOST/.test(err) && !sent) maybeSent = false;
+        if (thread.chatId && CHAT_LIMIT_RE.test(err)) { hitLimit = true; maybeSent = false; }
+      }
       if (sent?.ok) break;
+      if (hitLimit && !rotatedForLimit) {
+        rotatedForLimit = true;
+        trace(`brother session limit hit on ${thread.chatId}; rotating to new chat`);
+        resetBrotherThread(thread, !opts.newChat);
+        continue;
+      }
       if (busy && Date.now() - waitFrom < stallMs) { await sleep(retryMs); continue; }
       err = err || (busy ? "the previous answer is still being written" : sent?.reason || "not sent");
+      // If an existing thread failed to send (e.g. composer disabled at chat limit) without confirming send, rotate once.
+      if (!maybeSent && !busy && thread.chatId && !rotatedForLimit && /composer|input|disabled|length|limit|cannot send|no send/i.test(err)) {
+        rotatedForLimit = true;
+        trace(`brother send blocked on ${thread.chatId} (${err}); rotating to new chat`);
+        resetBrotherThread(thread, !opts.newChat);
+        continue;
+      }
       // Never sent twice: a retry only happens when the question certainly did not go out.
       if (maybeSent) return fail(`the question may have been sent, but ChatGPT did not confirm it (${err}); do not repeat it blindly`);
       if (busy || n++ >= tries) return fail(`brother question not sent: ${err}`);
@@ -1203,6 +1258,11 @@ async function brotherTurn(action, text, opts) {
       const reply = String(snap.last || "").trim();
       if (reply !== last || snap.streaming) { if (reply) last = reply; changed = Date.now(); }
       if (reply && snap.finished && !snap.streaming) {
+        if (!opts.newChat && thread.chatId) {
+          thread.chars = (thread.chars || 0) + reply.length;
+          if (CHAT_LIMIT_RE.test(reply)) resetBrotherThread(thread, true);
+          else saveBrotherThread(thread);
+        }
         return isStrongReply(reply) ? { ...base, ok: true, status: "done", reply } : fail(`weak/error reply: ${reply.slice(0, 120)}`);
       }
     }
@@ -1602,6 +1662,17 @@ const BROWSER_TOOLS = [
     },
   },
   {
+    name: "focus_tab",
+    description: "Bring a tab inside Cortex's Tab Group to the foreground and focus its window, mimicking a human actively opening/viewing the tab. Use when a page pauses, throttles, or refuses to load/render in the background (e.g. visibility-gated WebGL/video, lazy-loaded apps, or sites that require an active focused tab). Unlike select_page (background-only), this visibly activates the tab.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        pageId: { type: "number", description: "Optional tab pageId (defaults to the currently selected Cortex tab)" },
+        waitMs: { type: "number", description: "Optional ms to let visibility/focus handlers settle after focusing (default 400, max 3000)" },
+      },
+    },
+  },
+  {
     name: "close_page",
     description: "Close a tab inside Cortex's Tab Group by pageId.",
     inputSchema: {
@@ -1770,7 +1841,7 @@ const BROWSER_TOOLS = [
 ];
 const PC_AND_LAB = ["pc", "lab"].every((n) => HUBS.some((h) => h.name === n));
 // With more than one Chrome, the tools that open or pick a tab also pick the browser.
-if (HUBS.length > 1) for (const t of BROWSER_TOOLS) if (/^(new_page|select_page|list_pages)$/.test(t.name)) {
+if (HUBS.length > 1) for (const t of BROWSER_TOOLS) if (/^(new_page|select_page|focus_tab|list_pages)$/.test(t.name)) {
   t.inputSchema.properties.browser = { type: "string", enum: HUBS.map((h) => h.name), description: `Which Chrome.${PC_AND_LAB ? " Is this a site or app the user makes, changed or deployed (their own site, a page to check, test or debug)? Then lab, even at a public address. Anything else, or it needs the user's sign-in: pc." : ""} Later calls stay in it until you pick another.` };
   // Asked for on every new page, so the choice is made and not skipped; a call without it still gets the default.
   if (t.name === "new_page") t.inputSchema.required = [...(t.inputSchema.required || []), "browser"];
@@ -2044,6 +2115,25 @@ async function handleBrowserTool(name, { browser, ...args } = {}) {
       return "dragged " + (a.id || a.tagName) + " -> " + (b.id || b.tagName) + "; target now: " + (b.textContent || "").trim().slice(0, 60); }`;
     const res = await callChrome("evaluate_script", { ...groupParams, function: fn }, 15000);
     return String(res?.text || res?.result || res || "dragged");
+  }
+
+  if (name === "focus_tab") {
+    const waitMs = Math.max(0, Math.min(3000, Number(args.waitMs ?? 400) || 400));
+    const focusParams = { ...groupParams, active: true, focus: true };
+    let res;
+    try {
+      res = await callChrome("focus_tab", focusParams, 15000);
+    } catch (e) {
+      // Fallback for older browser extensions without native focus_tab:
+      // select the tab with active/focus flags and fire focus/visibility hooks in-page.
+      if (args.pageId != null) {
+        try { await callChrome("select_page", focusParams, 15000); } catch {}
+      }
+      const fn = `() => { try { window.focus(); } catch {} try { window.dispatchEvent(new Event("focus")); document.dispatchEvent(new Event("visibilitychange")); } catch {} return { url: location.href, title: document.title, visibilityState: document.visibilityState, hasFocus: document.hasFocus() }; }`;
+      res = await callChrome("evaluate_script", { ...groupParams, function: fn }, 15000);
+    }
+    if (waitMs > 0) await new Promise((r) => setTimeout(r, waitMs));
+    return String(res?.text || (typeof res === "string" ? res : JSON.stringify(res)));
   }
 
   if (name === "take_screenshot") {
