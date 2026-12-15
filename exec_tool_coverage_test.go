@@ -127,15 +127,17 @@ func TestExecToolNotesWithCouncil(t *testing.T) {
 		t.Error("the executor must not get the pixels in judge mode")
 	}
 
-	h.call("council", `{"prompt":"again"}`)
-	h.expect(h.call("council", `{"prompt":"third"}`), "council budget reached (2 reviews")
+	for i := 0; i < 9; i++ {
+		h.call("council", fmt.Sprintf(`{"prompt":"again-%d"}`, i))
+	}
+	h.expect(h.call("council", `{"prompt":"over"}`), "council budget reached (10 reviews")
 }
 
 func TestExecToolVisualRunWidensTheCouncilBudget(t *testing.T) {
 	h := newToolHarness(t, "council", toolWrite)
 	h.out[toolWrite], h.out["council"] = "written", "PASS"
 	h.call(toolWrite, `{"path":"index.html","content":"<h1>x</h1>"}`)
-	if h.a.councilBudget() != 4 || h.a.brotherBudget() != 4 {
+	if h.a.councilBudget() != 16 || h.a.brotherBudget() != 20 {
 		t.Fatalf("visual budgets = %d/%d", h.a.councilBudget(), h.a.brotherBudget())
 	}
 	h.call("council", `{"prompt":"one"}`)
@@ -149,9 +151,10 @@ func TestExecToolBrotherGates(t *testing.T) {
 	h.expect(h.call(toolWrite, `{"path":"a.go","content":"x"}`), "")
 	h.out["screenshot"] = `{"problems":["x"]}`
 	h.expect(h.call("screenshot", `{"target":"b"}`), "fix those errors first")
-	h.callID("memory-1", "brother", `{"prompt":"bar?"}`)
-	h.callID("memory-2", "brother", `{"prompt":"bar again?"}`)
-	h.expect(h.call("brother", `{"prompt":"third"}`), "brother budget reached (2 answers")
+	for i := 1; i <= 10; i++ {
+		h.callID(fmt.Sprintf("memory-%d", i), "brother", fmt.Sprintf(`{"prompt":"bar %d?"}`, i))
+	}
+	h.expect(h.call("brother", `{"prompt":"over"}`), "brother budget reached (10 answers")
 	h.a.watch.observe("brother", nil, "HARD FAIL", false, 0)
 	h.expect(h.call("brother", `{"prompt":"fourth"}`), "brother is down this run")
 

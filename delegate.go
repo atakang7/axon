@@ -21,8 +21,8 @@ import (
 const (
 	toolDelegate         = "delegate_file"
 	delegateTimeout      = 190 * time.Second
-	delegateBudget       = 2         // coding runs
-	visualDelegateBudget = 3         // multi-stage visual/creative runs (hero asset + cinematography/lighting + polish)
+	delegateBudget       = 6         // coding runs (generous safety valve; never artificially blocks frontier help)
+	visualDelegateBudget = 10        // multi-stage visual/creative runs (hero assets + cinematography/lighting + polish)
 	delegateContext      = 60 * 1024 // bytes of files sent along
 )
 

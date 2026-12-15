@@ -1597,6 +1597,17 @@ const BROWSER_TOOLS = [
     },
   },
   {
+    name: "focus_tab",
+    description: "Bring a tab inside Cortex's Tab Group to the foreground and focus its window, mimicking a human actively opening/viewing the tab. Use when a page pauses, throttles, or refuses to load/render in the background (e.g. visibility-gated WebGL/video, lazy-loaded apps, or sites that require an active focused tab). Unlike select_page (background-only), this visibly activates the tab.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        pageId: { type: "number", description: "Optional tab pageId (defaults to the currently selected Cortex tab)" },
+        waitMs: { type: "number", description: "Optional ms to let visibility/focus handlers settle after focusing (default 400, max 3000)" },
+      },
+    },
+  },
+  {
     name: "close_page",
     description: "Close a tab inside Cortex's Tab Group by pageId.",
     inputSchema: {
@@ -1765,7 +1776,7 @@ const BROWSER_TOOLS = [
 ];
 const PC_AND_LAB = ["pc", "lab"].every((n) => HUBS.some((h) => h.name === n));
 // With more than one Chrome, the tools that open or pick a tab also pick the browser.
-if (HUBS.length > 1) for (const t of BROWSER_TOOLS) if (/^(new_page|select_page|list_pages)$/.test(t.name)) {
+if (HUBS.length > 1) for (const t of BROWSER_TOOLS) if (/^(new_page|select_page|focus_tab|list_pages)$/.test(t.name)) {
   t.inputSchema.properties.browser = { type: "string", enum: HUBS.map((h) => h.name), description: `Which Chrome.${PC_AND_LAB ? " Is this a site or app the user makes, changed or deployed (their own site, a page to check, test or debug)? Then lab, even at a public address. Anything else, or it needs the user's sign-in: pc." : ""} Later calls stay in it until you pick another.` };
   // Asked for on every new page, so the choice is made and not skipped; a call without it still gets the default.
   if (t.name === "new_page") t.inputSchema.required = [...(t.inputSchema.required || []), "browser"];
@@ -2038,6 +2049,25 @@ async function handleBrowserTool(name, { browser, ...args } = {}) {
       return "dragged " + (a.id || a.tagName) + " -> " + (b.id || b.tagName) + "; target now: " + (b.textContent || "").trim().slice(0, 60); }`;
     const res = await callChrome("evaluate_script", { ...groupParams, function: fn }, 15000);
     return String(res?.text || res?.result || res || "dragged");
+  }
+
+  if (name === "focus_tab") {
+    const waitMs = Math.max(0, Math.min(3000, Number(args.waitMs ?? 400) || 400));
+    const focusParams = { ...groupParams, active: true, focus: true };
+    let res;
+    try {
+      res = await callChrome("focus_tab", focusParams, 15000);
+    } catch (e) {
+      // Fallback for older browser extensions without native focus_tab:
+      // select the tab with active/focus flags and fire focus/visibility hooks in-page.
+      if (args.pageId != null) {
+        try { await callChrome("select_page", focusParams, 15000); } catch {}
+      }
+      const fn = `() => { try { window.focus(); } catch {} try { window.dispatchEvent(new Event("focus")); document.dispatchEvent(new Event("visibilitychange")); } catch {} return { url: location.href, title: document.title, visibilityState: document.visibilityState, hasFocus: document.hasFocus() }; }`;
+      res = await callChrome("evaluate_script", { ...groupParams, function: fn }, 15000);
+    }
+    if (waitMs > 0) await new Promise((r) => setTimeout(r, waitMs));
+    return String(res?.text || (typeof res === "string" ? res : JSON.stringify(res)));
   }
 
   if (name === "take_screenshot") {
