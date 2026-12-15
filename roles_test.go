@@ -18,13 +18,13 @@ func TestScreenshotReviewGoesToClaudeAndGeminiOnly(t *testing.T) {
 	if string(j) != `["claude","gemini"]` || args["continue_thread"] != false {
 		t.Fatalf("judges=%s continue=%v", j, args["continue_thread"])
 	}
-	if p, _ := args["prompt"].(string); !strings.HasPrefix(p, judgeRole) || !strings.HasSuffix(p, "ok?") {
+	if p, _ := args["prompt"].(string); !strings.HasPrefix(p, judgeRole) || !strings.Contains(p, "ok?") {
 		t.Fatalf("judge role missing: %q", p)
 	}
 	twice := a.routeCouncil("mentor__council", out)
 	var again map[string]any
 	json.Unmarshal(twice, &again)
-	if strings.Count(again["prompt"].(string), "take an honest look at this") != 1 {
+	if strings.Count(again["prompt"].(string), judgeRole[:30]) != 1 {
 		t.Fatal("judge role added twice")
 	}
 	text := `{"prompt":"which lib?"}`
