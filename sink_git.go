@@ -44,7 +44,13 @@ func (s GitSink) sync(ctx context.Context) error {
 		}
 		return nil
 	}
-	return s.git(ctx, "pull", "-q", "--rebase")
+	// fetch + reset, not pull: a sink only adds files and pushes each one at once, so the remote is
+	// always the truth. pull --rebase would replay a stale clone's old tree after the repo's history
+	// was rewritten, bringing deleted data back.
+	if err := s.git(ctx, "fetch", "-q", "--depth", "1", "origin", "HEAD"); err != nil {
+		return err
+	}
+	return s.git(ctx, "reset", "-q", "--hard", "FETCH_HEAD")
 }
 
 func (s GitSink) Put(ctx context.Context, name string, data []byte) error {
