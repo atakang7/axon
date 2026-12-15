@@ -64,28 +64,6 @@ func (l *fileLedger) saw(path string) {
 	l.seen[filepath.Clean(path)] = st
 }
 
-// mayChange reports why the model may not change path yet, or "" when it
-// may. A file that does not exist may always be created.
-func (l *fileLedger) mayChange(path string) string {
-	if l == nil {
-		return ""
-	}
-	now, exists := stampOf(path)
-	if !exists {
-		return ""
-	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	before, ok := l.seen[filepath.Clean(path)]
-	if !ok {
-		return fmt.Sprintf("%s has not been read in this session. Read it with read_file first: an edit must be based on the file as it is.", path)
-	}
-	if before != now {
-		return fmt.Sprintf("%s changed since you last read it. Read it again with read_file, then edit what is there now.", path)
-	}
-	return ""
-}
-
 // ledgerOf is the session's ledger; workspaces without one (tests) apply no
 // read-before-edit rule.
 func ledgerOf(ws Workspace) *fileLedger {
@@ -236,9 +214,6 @@ func EditTool(ws Workspace) Tool {
 				return "", fmt.Errorf("%s is a directory, not a file", p.Path)
 			}
 			ledger := ledgerOf(ws)
-			if why := ledger.mayChange(abs); why != "" {
-				return "", fmt.Errorf("%s", why)
-			}
 			data, err := os.ReadFile(abs)
 			if err != nil {
 				return "", err
@@ -348,9 +323,6 @@ func WriteFileTool(ws Workspace) Tool {
 				return "", fmt.Errorf("%s is a directory, not a file", p.Path)
 			}
 			ledger := ledgerOf(ws)
-			if why := ledger.mayChange(abs); why != "" {
-				return "", fmt.Errorf("%s", why)
-			}
 			createdMu.Lock()
 			wasCreated := created[abs]
 			createdMu.Unlock()

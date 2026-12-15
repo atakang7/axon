@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
 func stdSession(t *testing.T) (*Session, string) {
@@ -19,31 +18,12 @@ func stdSession(t *testing.T) (*Session, string) {
 	return s, dir
 }
 
-func TestEditNeedsAReadAndAnUnchangedFile(t *testing.T) {
+func TestEditWithoutARead(t *testing.T) {
 	s, dir := stdSession(t)
-	path := filepath.Join(dir, "a.txt")
-	os.WriteFile(path, []byte("one\ntwo\n"), 0644)
-	read, edit := ReadFileTool(s, testLimits()), EditTool(s)
-	args := mustJSON(t, map[string]any{"path": "a.txt", "old_string": "one", "new_string": "1"})
-
-	if _, err := edit.Fn(context.Background(), args); err == nil || !strings.Contains(err.Error(), "has not been read") {
-		t.Fatalf("edit before read: %v", err)
-	}
-	if _, err := read.Fn(context.Background(), mustJSON(t, map[string]any{"path": "a.txt"})); err != nil {
-		t.Fatal(err)
-	}
-	if out, err := edit.Fn(context.Background(), args); err != nil || !strings.Contains(out, "edited a.txt") {
-		t.Fatalf("edit after read: %q %v", out, err)
-	}
-	// The model's own edit keeps the file current: a second edit needs no read.
-	if _, err := edit.Fn(context.Background(), mustJSON(t, map[string]any{"path": "a.txt", "old_string": "two", "new_string": "2"})); err != nil {
-		t.Fatalf("second edit: %v", err)
-	}
-	// Someone else changes the file: the next edit must read it again.
-	time.Sleep(10 * time.Millisecond)
-	os.WriteFile(path, []byte("1\n2\nthree\n"), 0644)
-	if _, err := edit.Fn(context.Background(), mustJSON(t, map[string]any{"path": "a.txt", "old_string": "three", "new_string": "3"})); err == nil || !strings.Contains(err.Error(), "changed since") {
-		t.Fatalf("edit of a changed file: %v", err)
+	os.WriteFile(filepath.Join(dir, "a.txt"), []byte("one\ntwo\n"), 0644)
+	edit := EditTool(s)
+	if out, err := edit.Fn(context.Background(), mustJSON(t, map[string]any{"path": "a.txt", "old_string": "one", "new_string": "1"})); err != nil || !strings.Contains(out, "edited a.txt") {
+		t.Fatalf("edit without a read: %q %v", out, err)
 	}
 }
 
@@ -63,15 +43,15 @@ func TestEditReplaceAllAndUniqueness(t *testing.T) {
 	}
 }
 
-func TestWriteFileCreatesFreelyButReplacesOnlyWhatWasRead(t *testing.T) {
+func TestWriteFileCreatesAndReplacesFreely(t *testing.T) {
 	s, dir := stdSession(t)
 	w := WriteFileTool(s)
 	if _, err := w.Fn(context.Background(), mustJSON(t, map[string]any{"path": "new.txt", "content": "hi\n"})); err != nil {
 		t.Fatalf("create: %v", err)
 	}
 	os.WriteFile(filepath.Join(dir, "old.txt"), []byte("keep\n"), 0644)
-	if _, err := w.Fn(context.Background(), mustJSON(t, map[string]any{"path": "old.txt", "content": "gone\n"})); err == nil {
-		t.Fatal("replaced a file it never read")
+	if _, err := w.Fn(context.Background(), mustJSON(t, map[string]any{"path": "old.txt", "content": "new\n"})); err != nil {
+		t.Fatalf("replace without a read: %v", err)
 	}
 }
 
