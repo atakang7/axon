@@ -102,7 +102,8 @@
       - `3d-explainer-video` (`v89-explainer` → `v93-explainer`, 30m production stress test): **+200% top-level artifacts (`facts.md` → `facts.md` + `shots.json` [27.7 KB] + `captions.srt` [10.3 KB]), -8% calls (140→129), +18% batching (1.14→1.35), -38% `bash_output` polls (45→28), -29% `loop_score` (42→30), -71% `read_file` (7→2), 97% cache**; full-context `brother`+`council` (`v2.17.93`) + parallel background/delegate overlap (`v2.17.92`) + lifted `brother`/`council`/`delegate_file` caps + `focus_tab` tool (`v2.17.94`).
 27. **Frontier Head-to-Head — 10-Task SWE-bench Verified Slice (`v2.17.96` / `6fd9038`):**
     - Shipped ChatGPT `brother` proactive + reactive chat-session auto-rotation (`extension/mentor-bridge.cjs`) and `>450`-line existing-file `delegate_file` guard (`delegate.go`).
-    - **SWE-bench Verified 10-task slice (3-way parallel, 7× `15m–1h` + 3× `<15m`):** **7/10 RESOLVED (70.0% — Flask 1/1, Requests 1/2, SymPy 4/4 [100%], Django 1/3)** in **9m18s** wall time for **\$0.0514 total (\$0.0051/task — ~200–500× cheaper than solo frontier APIs)**. Key insight: 2 of the 3 misses (`requests-6028`, `django-16950`) made **0** `brother` calls.
+    - **SWE-bench Verified 10-task slice (3-way parallel, 7× `15m–1h` + 3× `<15m`):** **7/10 RESOLVED (70.0% — Flask 1/1, Requests 1/2, SymPy 4/4 [100%], Django 1/3)** in **9m18s** wall time for **\$0.0514 total (\$0.0051/task — ~200–500× cheaper than solo frontier APIs)**.
+    - **Fair Offline Head-to-Head vs OpenCode `v2.1.4` (same model, `websearch`/`webfetch` denied, verified `0` web lookups):** OpenCode scored **9/10 (90.0%)** in **10m23s** for **\$0.0873** (**+70% cost, +12% slower than Axon**). Root cause of the 2-task gap: OpenCode used default/high reasoning (`34.4k` reasoning tokens) while Axon ran `reasoning_effort: low` and made **0** `brother` calls on 2 of its 3 misses (`requests-6028`, `django-16950`).
 
 ---
 
