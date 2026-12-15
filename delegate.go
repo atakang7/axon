@@ -116,7 +116,8 @@ func (a *Agent) delegateTool(brother, write Tool) Tool {
 				return "", fmt.Errorf("%s is a test file: write tests yourself, or name the file under test in path and this one in test_path", p.Path)
 			}
 			var extras []string
-			if !(a.visualRun() || a.settings.Review.Contract != "") {
+			visualTarget := a.visualRun() || heroVisualName.MatchString(filepath.Base(p.Path))
+			if !visualTarget {
 				for _, ep := range p.ExtraPaths {
 					ep = strings.TrimSpace(ep)
 					if ep != "" && ep != p.Path && ep != p.Test && len(extras) < 1 {
@@ -134,13 +135,12 @@ func (a *Agent) delegateTool(brother, write Tool) Tool {
 			if a.judgeCount(func(n string) bool { return n == toolDelegate }) >= budget {
 				return "", fmt.Errorf("brother already wrote %d files this run; make the remaining change yourself with edit", budget)
 			}
-			// On visual/contract runs, pure unit-testable state/math helpers
+			// On visual/3D runs, pure unit-testable state/math helpers
 			// (which pass a real unit-test test_path like *.test.js / test_*.py)
-			// must be written solo in ~15s so both delegate_file slots stay
-			// reserved for the hero 3D visual module. If the target itself looks
-			// like a hero visual/3D module (or test_path is a non-unit render
-			// harness like style_test.py), silently strip test_path and allow it.
-			if (a.visualRun() || a.settings.Review.Contract != "") && strings.TrimSpace(p.Test) != "" {
+			// must be written solo in ~15s so delegate_file stays focused on
+			// hero visual/3D modules. Never apply this guard to pure backend
+			// coding tasks just because CONTRACT.md is enabled.
+			if visualTarget && strings.TrimSpace(p.Test) != "" {
 				if testName.MatchString(filepath.Base(p.Test)) && !heroVisualName.MatchString(filepath.Base(p.Path)) {
 					return "", fmt.Errorf("refused: on visual/3D tasks, write pure testable state/math helpers (%s + %s) solo in ~15s and reserve both delegate_file slots for the hero visual/3D scene module (Pass 1 build + Pass 2 polish). If %s IS the hero visual/3D module, re-call delegate_file with test_path omitted", p.Path, p.Test, p.Path)
 				}
