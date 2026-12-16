@@ -45,6 +45,11 @@ func mentorSystemHint(prefs modelPrefs) string {
 		"- For visual work, done = council PASS and brother YES. Their answers are decisions, not suggestions: execute them; when they conflict, brother wins on what to build, council on whether it works. Inspect a `pageId` with browser tools only when a call failed.\n"
 }
 
+// brotherOnlyHint is the brother guidance when council is switched off.
+const brotherOnlyHint = "\n\n# brother: how to call him\n" +
+	"`brother` (ChatGPT = the user) locks the quality bar and taste of visual or open-ended work; `delegate_file` has him write a hard file whole. " +
+	"He keeps one chat for the whole task: send the user's words verbatim, take back the bar, plan and done-check, and show him screenshots; his YES / NOT YET is the user's. Council is off: there is no council tool.\n"
+
 func findBridgeScript() string {
 	if custom := strings.TrimSpace(os.Getenv("AXON_BRIDGE_SCRIPT")); custom != "" {
 		if fi, err := os.Stat(custom); err == nil && !fi.IsDir() {

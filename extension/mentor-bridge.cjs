@@ -2405,7 +2405,10 @@ async function formAutopilot(args) {
 
 function startStdioServer(mode) {
   ensureHubRunning().catch(() => {});
-  const tools = mode === "browser" ? BROWSER_TOOLS : MENTOR_TOOLS;
+  // CORTEX_COUNCIL=0: council is off, brother stays.
+  const councilOff = process.env.CORTEX_COUNCIL === "0";
+  const tools = mode === "browser" ? BROWSER_TOOLS
+    : councilOff ? MENTOR_TOOLS.filter((t) => !t.name.startsWith("council")) : MENTOR_TOOLS;
   const serverName = mode === "browser" ? "cortex-chrome-tabgroup" : "cortex-mentor-bridge";
   const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
   // Session over: close its tabs except the one it ended on, so no model turn is spent on cleanup.
