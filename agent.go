@@ -350,7 +350,7 @@ func (a *Agent) completeWith(ctx context.Context, m Model, req Request, usage St
 			select {
 			case <-ctx.Done():
 				return nil, ctx.Err()
-			case <-time.After(backoff):
+			case <-time.After(backoff / retryWaitScale):
 			}
 		}
 
@@ -864,6 +864,10 @@ func (a *Agent) cleanShotCount() int {
 // (5, 10, 20, 40s...), ceilinged by the configured cap. With the default cap
 // of a minute and ten retries a turn rides out about seven minutes of
 // provider trouble before it gives up.
+// retryWaitScale divides the real wait between retries; tests set it high so
+// retry paths run in milliseconds. The reported backoff is unchanged.
+var retryWaitScale time.Duration = 1
+
 func backoffFor(attempt int, cap time.Duration) time.Duration {
 	if cap <= 0 {
 		cap = DefaultSettings().Retry.BackoffCap.Std()

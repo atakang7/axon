@@ -118,7 +118,7 @@ func TestBashOutputDeltaNeverRepeats(t *testing.T) {
 	}
 
 	waitForLog(t, sh, "first")
-	out1, err := tool.Fn(context.Background(), mustJSON(t, map[string]any{"shell_id": sh.ID}))
+	out1, err := tool.Fn(context.Background(), mustJSON(t, map[string]any{"shell_id": sh.ID, "wait_seconds": 0}))
 	if err != nil {
 		t.Fatalf("Fn: %v", err)
 	}
@@ -128,7 +128,7 @@ func TestBashOutputDeltaNeverRepeats(t *testing.T) {
 
 	// The shell is blocked on the release file, so there is deterministically
 	// no new output here.
-	out2, err := tool.Fn(context.Background(), mustJSON(t, map[string]any{"shell_id": sh.ID}))
+	out2, err := tool.Fn(context.Background(), mustJSON(t, map[string]any{"shell_id": sh.ID, "wait_seconds": 0}))
 	if err != nil {
 		t.Fatalf("Fn: %v", err)
 	}
@@ -144,7 +144,7 @@ func TestBashOutputDeltaNeverRepeats(t *testing.T) {
 	}
 	waitForLog(t, sh, "second")
 
-	out3, err := tool.Fn(context.Background(), mustJSON(t, map[string]any{"shell_id": sh.ID}))
+	out3, err := tool.Fn(context.Background(), mustJSON(t, map[string]any{"shell_id": sh.ID, "wait_seconds": 0}))
 	if err != nil {
 		t.Fatalf("Fn: %v", err)
 	}
@@ -173,7 +173,7 @@ func TestBashOutputStatusTransitionsOnExit(t *testing.T) {
 	}
 	waitForLog(t, sh, "ready")
 
-	running, err := tool.Fn(context.Background(), mustJSON(t, map[string]any{"shell_id": sh.ID}))
+	running, err := tool.Fn(context.Background(), mustJSON(t, map[string]any{"shell_id": sh.ID, "wait_seconds": 0}))
 	if err != nil {
 		t.Fatalf("Fn while running: %v", err)
 	}
@@ -186,7 +186,7 @@ func TestBashOutputStatusTransitionsOnExit(t *testing.T) {
 	}
 	waitForExit(t, sh)
 
-	exited, err := tool.Fn(context.Background(), mustJSON(t, map[string]any{"shell_id": sh.ID}))
+	exited, err := tool.Fn(context.Background(), mustJSON(t, map[string]any{"shell_id": sh.ID, "wait_seconds": 0}))
 	if err != nil {
 		t.Fatalf("Fn after exit: %v", err)
 	}
