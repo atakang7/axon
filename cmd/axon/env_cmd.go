@@ -10,6 +10,8 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
+	"time"
 
 	"github.com/atakang7/axon/v2"
 	"github.com/atakang7/axon/v2/internal/config"
@@ -42,11 +44,61 @@ func runEnv(args []string) error {
 	if err != nil {
 		return err
 	}
+	// A daemon runs for days: it takes releases on start, like every axon,
+	// and again every few hours, restarting into the new one.
+	startAutoUpdate()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
+	ctx, swapped := envKeepUpdated(ctx)
 	d := &axon.EnvDaemon{Name: opts.name, Folder: opts.folder, MountDir: opts.mountDir, Token: axon.String("AXON_ENVD_TOKEN")}
-	fmt.Fprintf(os.Stderr, "axon env %q on %s, folder %s\n", d.Name, opts.listen, d.Folder)
-	return axon.ServeEnv(ctx, d, opts.listen)
+	fmt.Fprintf(os.Stderr, "axon env %q %s on %s, folder %s\n", d.Name, version, opts.listen, d.Folder)
+	if err := axon.ServeEnv(ctx, d, opts.listen); err != nil {
+		return err
+	}
+	if exe := swapped(); exe != "" {
+		fmt.Fprintf(os.Stderr, "axon env %q: restarting into the new release\n", d.Name)
+		restartInto(exe)
+	}
+	return nil
+}
+
+// envUpdateEvery is how often a running daemon checks for a release.
+const envUpdateEvery = 3 * time.Hour
+
+// envKeepUpdated checks for a release every envUpdateEvery. When one is
+// swapped in it ends the returned context, so the daemon lets go of its port
+// first, and swapped then names the binary to restart into.
+func envKeepUpdated(parent context.Context) (context.Context, func() string) {
+	if os.Getenv("AXON_NO_AUTO_UPDATE") == "1" || version == "dev" {
+		return parent, func() string { return "" }
+	}
+	ctx, cancel := context.WithCancel(parent)
+	var exe atomic.Value
+	exe.Store("")
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				cancel()
+				return
+			case <-time.After(envUpdateEvery):
+			}
+			path, err := executable()
+			if err != nil || path == "" {
+				continue
+			}
+			uctx, ucancel := context.WithTimeout(ctx, 2*time.Minute)
+			msg, _ := performUpdate(uctx, updateOptions{APIURL: releaseAPIURL(), CurrentVer: version, ExePath: path,
+				StatePath: defaultUpdateStatePath(), SkipModelTest: true})
+			ucancel()
+			if strings.HasPrefix(msg, updatedPrefix) {
+				exe.Store(path)
+				cancel()
+				return
+			}
+		}
+	}()
+	return ctx, func() string { return exe.Load().(string) }
 }
 
 type envFlags struct {

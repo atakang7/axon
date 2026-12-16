@@ -58,6 +58,10 @@ type EnvStatus struct {
 // port that daemon listens on, so the one called can list it under seen.
 const envCheckInHeader = "X-Axon-Env-Port"
 
+// envCheckInName carries the caller's name, so a daemon reaching itself
+// through one of its own addresses does not list itself.
+const envCheckInName = "X-Axon-Env-Name"
+
 // envSeenFor is how long a daemon that checked in stays listed.
 const envSeenFor = 15 * time.Minute
 
@@ -116,7 +120,7 @@ func (d *EnvDaemon) noteCheckIn(r *http.Request) {
 		return
 	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if ip := net.ParseIP(host); err != nil || ip == nil || ip.IsLoopback() {
+	if ip := net.ParseIP(host); err != nil || ip == nil || ip.IsLoopback() || r.Header.Get(envCheckInName) == d.Name {
 		return
 	}
 	d.mu.Lock()
@@ -131,7 +135,7 @@ func (d *EnvDaemon) noteCheckIn(r *http.Request) {
 // minutes, saying which port it listens on: they list it under seen, so a
 // machine that cannot find this one (a pod sees no LAN neighbours) still can.
 func (d *EnvDaemon) checkIn(ctx context.Context, port int) {
-	e := &Envs{Token: d.Token, checkInPort: port}
+	e := &Envs{Token: d.Token, checkInPort: port, checkInName: d.Name}
 	for {
 		e.Discover(ctx)
 		select {
@@ -406,7 +410,8 @@ type Envs struct {
 	Pass  string
 	Local string // this axon's workspace folder, where fetched files land
 
-	checkInPort int // set by a daemon: sent with /status so the one called lists it under seen
+	checkInPort int    // set by a daemon: sent with /status so the one called lists it under seen
+	checkInName string // and its name, so it is not listed by itself
 	http        *http.Client
 }
 
@@ -467,6 +472,7 @@ func (e *Envs) probe(ctx context.Context, addrs []string) []EnvStatus {
 			req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+addr+"/status", nil)
 			if e.checkInPort > 0 {
 				req.Header.Set(envCheckInHeader, strconv.Itoa(e.checkInPort))
+				req.Header.Set(envCheckInName, e.checkInName)
 			}
 			resp, err := probe.Do(req)
 			if err != nil {
