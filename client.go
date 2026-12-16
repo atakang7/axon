@@ -95,6 +95,7 @@ type Client struct {
 	http                  *http.Client
 	baseURL               string
 	cfg                   ClientConfig
+	router                *costRouter // nil: OpenRouter's own routing
 }
 
 // ---------------------------------------------------------------------------
@@ -154,6 +155,29 @@ func (c *Client) Complete(ctx context.Context, req Request) (*Msg, error) {
 		report := req.Stream.Usage
 		req.Stream.Usage = func(prompt, completion int, cost float64) {
 			meter.observe(c.Model(), payload, prompt)
+			if report != nil {
+				report(prompt, completion, cost)
+			}
+		}
+	}
+	if c.router != nil && len(c.cfg.Provider.Extra) == 0 {
+		if payload, err := requestPayloadBytes(req); err == nil {
+			var note string
+			req.provider, note = c.router.route(ctx, meter.tokens(c.Model(), payload), len(req.Tools) > 0)
+			if note != "" && req.Stream.Route != nil {
+				req.Stream.Route(c.Model(), note)
+			}
+		}
+		var cached int
+		gotCached, report := req.Stream.Cached, req.Stream.Usage
+		req.Stream.Cached = func(n int) {
+			cached = n
+			if gotCached != nil {
+				gotCached(n)
+			}
+		}
+		req.Stream.Usage = func(prompt, completion int, cost float64) {
+			c.router.observe(prompt, cached, completion)
 			if report != nil {
 				report(prompt, completion, cost)
 			}
@@ -340,6 +364,8 @@ func (c *Client) requestBody(req Request) ([]byte, error) {
 
 	if len(c.cfg.Provider.Extra) > 0 {
 		body["provider"] = c.cfg.Provider.Extra
+	} else if len(req.provider) > 0 {
+		body["provider"] = req.provider
 	}
 
 	if req.CacheKey != "" {

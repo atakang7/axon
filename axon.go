@@ -77,6 +77,9 @@ type Request struct {
 
 	// Stream receives output as it arrives. The zero value discards it.
 	Stream Stream
+
+	// provider is the cost router's choice for this call. See cost_route.go.
+	provider json.RawMessage
 }
 
 type Stream struct {

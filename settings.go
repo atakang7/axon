@@ -76,6 +76,9 @@ type Settings struct {
 	// Records is where each run's Record goes. See sink.go and record.go.
 	Records SinkConfig `yaml:"records"`
 
+	// Routing picks the cheapest provider for the model. See cost_route.go.
+	Routing RoutingConfig `yaml:"routing"`
+
 	// Meter, when set by the embedder, counts and caps every client built
 	// from these settings. Not config: see meter.go.
 	Meter *Meter `yaml:"-"`
@@ -510,6 +513,7 @@ func DefaultSettings() Settings {
 
 		// Sessions and run records sync to AILog unless the config names
 		// another sink. A push that fails lands in the local records folder.
+		Routing: RoutingConfig{MaxCallUSD: 0.002},
 		Records: SinkConfig{
 			Git:  DefaultRecordsRepo,
 			Path: DefaultRecordsPath,
@@ -585,6 +589,9 @@ func (r Settings) WithDefaults() Settings {
 	d := DefaultSettings()
 
 	fillString(&r.Session.DataDir, d.Session.DataDir)
+	if r.Routing.MaxCallUSD <= 0 {
+		r.Routing.MaxCallUSD = d.Routing.MaxCallUSD
+	}
 	if r.Records.Git == "" && r.Records.Dir == "" {
 		r.Records = d.Records
 	}
@@ -778,6 +785,16 @@ func (r Settings) NewClient(endpoint, model string) (Model, error) {
 	return r.Meter.Wrap(c), nil
 }
 
+// RoutingConfig steers which provider serves an OpenRouter model.
+type RoutingConfig struct {
+	// MaxCallUSD is the price a call is expected to stay under. The router
+	// still picks the cheapest provider above it, and says so.
+	MaxCallUSD float64 `yaml:"max_call_usd"`
+
+	// Off leaves provider choice to OpenRouter.
+	Off bool `yaml:"off"`
+}
+
 func (r Settings) newClient(endpoint, model string) (*Client, error) {
 	p, err := r.Provider(endpoint, model)
 	if err != nil {
@@ -787,7 +804,7 @@ func (r Settings) newClient(endpoint, model string) (*Client, error) {
 	settings := r.WithDefaults()
 	limit := settings.Model.Limit()
 
-	return NewClient(ClientConfig{
+	c, err := NewClient(ClientConfig{
 		Provider:         p,
 		MaxTokens:        settings.Model.MaxTokens,
 		ContextLimit:     limit.Resolved(),
@@ -797,6 +814,10 @@ func (r Settings) newClient(endpoint, model string) (*Client, error) {
 		RequestTimeout:   settings.Model.RequestTimeout.Std(),
 		IdleTimeout:      settings.Model.IdleTimeout.Std(),
 	})
+	if err == nil && !settings.Routing.Off && !settings.Policy.Active() {
+		c.router = newCostRouter(p.BaseURL, p.APIKey, p.Model, settings.Routing.MaxCallUSD)
+	}
+	return c, err
 }
 
 // limits projects the tool section into the flat caps the tools take. Tools
