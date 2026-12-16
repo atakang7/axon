@@ -2159,7 +2159,7 @@ async function handleBrowserTool(name, { browser, ...args } = {}) {
     const comma = dataUrl.indexOf(",");
     if (comma < 0) throw new Error("Failed to capture screenshot data.");
     const png = Buffer.from(dataUrl.slice(comma + 1), "base64");
-    const outDir = path.join(os.tmpdir(), "cortex-screenshots");
+    const outDir = path.join(process.env.AXON_DATA_DIR || path.join(os.homedir(), ".local", "share", "agent"), "cortex-screenshots"); // kept, not temp
     fs.mkdirSync(outDir, { recursive: true });
     const targetPath = args.filePath
       ? path.resolve(String(args.filePath))
