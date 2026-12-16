@@ -413,6 +413,11 @@ type Envs struct {
 	checkInPort int    // set by a daemon: sent with /status so the one called lists it under seen
 	checkInName string // and its name, so it is not listed by itself
 	http        *http.Client
+	jobs        envJobs
+
+	foundMu sync.Mutex
+	found   []EnvStatus // last Discover, reused by find for envFoundFor
+	foundAt time.Time
 }
 
 func (e *Envs) client() *http.Client {
@@ -501,8 +506,25 @@ func (e *Envs) probe(ctx context.Context, addrs []string) []EnvStatus {
 	return out
 }
 
+// envFoundFor is how long find trusts the last Discover. Probing the
+// network costs most of a second; doing it on every command adds up.
+const envFoundFor = time.Minute
+
 func (e *Envs) find(ctx context.Context, name string) (EnvStatus, error) {
+	e.foundMu.Lock()
+	recent, at := e.found, e.foundAt
+	e.foundMu.Unlock()
+	if time.Since(at) < envFoundFor {
+		for _, st := range recent {
+			if st.Name == name {
+				return st, nil
+			}
+		}
+	}
 	all := e.Discover(ctx)
+	e.foundMu.Lock()
+	e.found, e.foundAt = all, time.Now()
+	e.foundMu.Unlock()
 	for _, st := range all {
 		if st.Name == name {
 			return st, nil
@@ -609,34 +631,8 @@ func (e *Envs) Tools() []Tool {
 				return b.String(), nil
 			},
 		},
-		{
-			Name:        "env_exec",
-			Description: "Run a shell command on another machine. It runs inside the same shared workspace folder, so files written here are already there. Use it when this machine lacks what the command needs.",
-			Schema: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"env":     map[string]any{"type": "string", "description": "environment name from env_list"},
-					"command": map[string]any{"type": "string"},
-					"dir":     map[string]any{"type": "string", "description": "subfolder of the workspace (optional)"},
-					"timeout": map[string]any{"type": "integer", "description": "seconds, default 600"},
-				},
-				"required": []string{"env", "command"},
-			},
-			Fn: func(ctx context.Context, args json.RawMessage) (string, error) {
-				var a struct {
-					Env, Command, Dir string
-					Timeout           int
-				}
-				if err := json.Unmarshal(args, &a); err != nil {
-					return "", err
-				}
-				out, code, err := e.Exec(ctx, a.Env, a.Command, a.Dir, a.Timeout)
-				if err != nil {
-					return "", err
-				}
-				return fmt.Sprintf("[%s exit %d]\n%s", a.Env, code, out), nil
-			},
-		},
+		e.execTool(),
+		e.outputTool(),
 		{
 			Name:        "env_fetch",
 			Description: "Copy a file from another machine's own disk (e.g. ~/Documents/spec.pdf on pc) into this workspace.",

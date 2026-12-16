@@ -14,7 +14,7 @@ every axon there shares it.
       ▲                           ▲
       └──── tailnet ──────────────┘
                  ▲
-            axon (anywhere): env_list · env_exec · env_fetch
+            axon (anywhere): env_list · env_exec · env_output · env_fetch
 ```
 
 ## Who starts what
@@ -26,8 +26,10 @@ every axon there shares it.
 | axon | you | per session; it never starts a daemon |
 
 At startup axon checks this machine and `AXON_ENVS` (about 7 ms when nothing
-answers). If a daemon answers, the agent gets `env_list`, `env_exec` and
-`env_fetch`. If none answers, its tools run locally and nothing changes.
+answers). If a daemon answers, the agent gets `env_list`, `env_exec`, `env_output` and
+`env_fetch`. A command still running after 15 s becomes a job the agent collects
+with `env_output`, so it keeps working meanwhile. If none answers, its tools
+run locally and nothing changes.
 
 ## How they find each other
 
