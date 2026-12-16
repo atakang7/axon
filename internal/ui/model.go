@@ -148,6 +148,10 @@ type Options struct {
 	// Update starts /update. It must return at once and report through
 	// Bridge.Notice. May be nil.
 	Update func()
+
+	// Env runs /env with its argument. It must return at once and report
+	// through Bridge.Notice. May be nil.
+	Env func(arg string)
 }
 
 // Model is the Bubble Tea model. It is passed by value, so every field must
@@ -185,6 +189,9 @@ type Model struct {
 
 	// update starts installing the latest release.
 	update func()
+
+	// env runs /env.
+	env func(arg string)
 
 	// busy is true from submitting a turn until Step returns. It gates input
 	// and drives the spinner.
@@ -244,6 +251,7 @@ func New(opts Options) Model {
 		onPrunerChanged:   opts.OnPrunerChanged,
 		onExplorerChanged: opts.OnExplorerChanged,
 		update:            opts.Update,
+		env:               opts.Env,
 	}
 
 	// Seed usage from the session's persisted totals so the status line
@@ -721,6 +729,14 @@ func (m Model) applyCommand(res commandResult) (tea.Model, tea.Cmd) {
 		}
 		m.update()
 		return m, tea.Println(renderNotice("installing the latest axon…", m.width))
+	}
+
+	if res.EnvSet {
+		if m.env == nil {
+			return m, tea.Println(renderNotice("environments are not available here", m.width))
+		}
+		m.env(res.Env)
+		return m, nil
 	}
 
 	if res.SelectExplorer {

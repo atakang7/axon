@@ -1,0 +1,81 @@
+---
+title: Environments
+description: Run commands on other machines through their daemons.
+---
+
+An environment is a machine axon can run commands on: your PC, a lab pod, a
+GPU box. Each one runs a single daemon, `axon env`. The machine owns it, and
+every axon there shares it.
+
+```
+ PC                          lab pod
+ axon env  :19336            axon env  :19336      one daemon per machine
+ offers C:\...\projects      offers /app/repos     the folder commands run in
+      ▲                           ▲
+      └──── tailnet ──────────────┘
+                 ▲
+            axon (anywhere): env_list · env_exec · env_fetch
+```
+
+## Who starts what
+
+| Part | Started by | When |
+|------|-----------|------|
+| `axon env` on a PC | the login item `axon env install` adds | every login |
+| `axon env` in a pod | the pod, as one more container | with the pod |
+| axon | you | per session; it never starts a daemon |
+
+At startup axon checks this machine and `AXON_ENVS` (about 7 ms when nothing
+answers). If a daemon answers, the agent gets `env_list`, `env_exec` and
+`env_fetch`. If none answers, its tools run locally and nothing changes.
+
+## The install offer
+
+If axon finds daemons on other machines but none on this one, it asks once:
+
+```
+axon env runs on lab but not on this machine. Install it here, offering
+C:\Users\you\projects, so they can run commands on it?
+  yes: axon env install   no: axon env decline   (in a session: /env install, /env no)
+```
+
+- **CLI**: the question shows in the session. Answer with `/env install` or `/env no`.
+- **axon UI**: the Environment card shows **Install here** and **No**.
+- **Anywhere**: `axon env offer` asks the same question, and `axon env offer -json` returns it for a UI.
+
+`No` is remembered in `~/.config/axon/env-declined`. `axon env install` still works afterwards.
+
+## Commands
+
+```
+axon env [-name pc] [-folder DIR]    run the daemon here (in the foreground)
+axon env install                     start it at every login, and now
+axon env uninstall                   stop starting it at login
+axon env offer [-json]               daemons elsewhere and none here? ask
+axon env decline                     never ask on this machine again
+/env                                 in a session: list the daemons axon reaches
+```
+
+The default folder is the one that holds your projects. Inside a git checkout,
+that's its parent directory. Otherwise it's the current directory.
+
+| OS | `axon env install` uses | Admin rights |
+|----|------------------------|--------------|
+| Windows | a `HKCU\...\Run` entry, run headless | no |
+| macOS | a LaunchAgent | no |
+| Linux | a systemd user unit | no |
+
+## Trust
+
+The daemon serves only this machine and the tailnet (`100.64.0.0/10`). Any
+other caller is refused with a message that names `AXON_ENVD_TOKEN`: set it on
+both sides to let that caller in.
+
+## Settings
+
+| Variable | Meaning |
+|----------|---------|
+| `AXON_ENVS` | extra daemons, `host[:port]` comma separated; `off` skips the probe |
+| `AXON_ENVD_TOKEN` | the token for callers outside the tailnet |
+| `AXON_ENV_NAME` / `AXON_ENV_FOLDER` | defaults for `-name` / `-folder` |
+| `AXON_ENV_SHARE` | this workspace's SMB share; daemons mount it before running commands |

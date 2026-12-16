@@ -26,6 +26,7 @@ export default defineConfig({
 						{ label: 'Context Management', slug: 'concepts/context' },
 						{ label: 'Sessions & Memory', slug: 'concepts/sessions' },
 						{ label: 'Events & UI', slug: 'concepts/events' },
+						{ label: 'Environments', slug: 'concepts/environments' },
 					],
 				},
 				{

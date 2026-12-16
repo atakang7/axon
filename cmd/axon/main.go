@@ -255,6 +255,12 @@ func runInteractive(cfg config.Config, settings axon.Settings, model axon.Model,
 	defer stopLive()
 	defer agent.Close()
 
+	go func() {
+		if o := findEnvOffer(ctx); len(o.Others) > 0 {
+			bridge.Notice(o.String())
+		}
+	}()
+
 	if os.Getenv("AXON_NO_AUTO_UPDATE") != "1" && version != "dev" {
 		ticker := time.NewTicker(releaseCheckEvery)
 		defer ticker.Stop()
@@ -263,6 +269,7 @@ func runInteractive(cfg config.Config, settings axon.Settings, model axon.Model,
 
 	return runUI(ctx, bridge, ui.Options{
 		Update:       func() { go func() { bridge.Notice(installUpdate()) }() },
+		Env:          func(arg string) { go func() { bridge.Notice(envCommand(arg)) }() },
 		Agent:        agent,
 		Context:      ctx,
 		ModelName:    cfg.ModelName,

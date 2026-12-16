@@ -341,6 +341,8 @@ class AxonController {
     const config = vscode.workspace.getConfiguration("axon");
     const executable = resolveExecutable(config.get("executablePath", "axon"), (message) => this.output.appendLine(message));
     const args = [...configArgs(config), ...config.get("extraArgs", []), "-stdio"];
+    this.executable = executable;
+    this.checkEnvOffer();
     if (typeof childProcess.execFile === "function") try { childProcess.execFile(executable, ["--version"], { windowsHide: true, timeout: 5000 }, (err, out) => {
       const v = !err && /\bv\d+\.\d+\.\d+\S*/.exec(String(out));
       if (v && this.meta.axonVersion !== v[0]) { this.meta.axonVersion = v[0]; this.hydrate(); }
@@ -1122,6 +1124,39 @@ class AxonController {
     req.unref?.();
   }
 
+  // checkEnvOffer asks axon whether daemons run on other machines but not on
+  // this one; the Environment card then offers to install one here.
+  checkEnvOffer() {
+    if (this.envOfferChecked || typeof childProcess.execFile !== "function") return;
+    this.envOfferChecked = true;
+    try {
+      childProcess.execFile(this.executable, ["env", "offer", "-json"], { windowsHide: true, timeout: 10000 }, (err, out) => {
+        if (err) return this.output.appendLine(`axon env offer: ${errorMessage(err)}`);
+        try {
+          const offer = JSON.parse(String(out) || "{}");
+          if (!offer.others?.length) return;
+          this.meta.envOffer = { names: offer.others.map((e) => e.name), folder: offer.folder };
+          this.post({ type: "meta", meta: this.meta, busy: this.busy });
+        } catch (e) { this.output.appendLine(`axon env offer: unreadable answer: ${errorMessage(e)}`); }
+      });
+    } catch (e) { this.output.appendLine(`axon env offer: ${errorMessage(e)}`); }
+  }
+
+  // answerEnvOffer runs `axon env install` or `axon env decline` and shows
+  // what it said in place of the offer.
+  answerEnvOffer(install) {
+    const sub = install ? "install" : "decline";
+    this.meta.envOffer = null;
+    this.meta.envNote = install ? "Installing axon env…" : "";
+    this.post({ type: "meta", meta: this.meta, busy: this.busy });
+    childProcess.execFile(this.executable, ["env", sub], { windowsHide: true, timeout: 30000 }, (err, out, errOut) => {
+      const said = String(err ? (errOut || errorMessage(err)) : out).trim();
+      this.output.appendLine(`axon env ${sub}: ${said}`);
+      this.meta.envNote = install ? said : "";
+      this.post({ type: "meta", meta: this.meta, busy: this.busy });
+    });
+  }
+
   async setupChromeExtension() {
     const scriptPath = syncMentorBridgeScript();
     const realHome = process.env.SNAP_REAL_HOME || os.homedir();
@@ -1555,6 +1590,8 @@ function bindWebview(controller, webview) {
         case "toggleAgile": return await controller.toggleAgile();
         case "openMentorLogin": return await controller.openMentorLogin();
         case "setupChromeExtension": return await controller.setupChromeExtension();
+        case "envInstall": return controller.answerEnvOffer(true);
+        case "envDecline": return controller.answerEnvOffer(false);
         case "selectPruner": return await controller.selectPruner(message.provider, message.model);
         case "selectExplorer": return await controller.selectExplorer(message.provider, message.model);
         case "modelsSearch": return await controller.searchModels(message.query, message.filter, message.provider);

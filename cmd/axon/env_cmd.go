@@ -2,14 +2,17 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 
 	"github.com/atakang7/axon/v2"
+	"github.com/atakang7/axon/v2/internal/config"
 )
 
 // runEnv is `axon env`: this machine's environment daemon.
@@ -17,6 +20,8 @@ import (
 //	axon env [-name pc] [-folder DIR] [-listen 0.0.0.0:19336]   run it
 //	axon env install [-name pc] [-folder DIR]                    start it at every login
 //	axon env uninstall                                           stop doing that
+//	axon env offer [-json]                                       daemons elsewhere and none here? say so
+//	axon env decline                                             never offer again on this machine
 //
 // The environment owns the daemon: a login item on a PC, a container in a pod.
 // Axon itself never starts one.
@@ -27,6 +32,10 @@ func runEnv(args []string) error {
 			return installEnv(args[1:])
 		case "uninstall":
 			return uninstallEnv()
+		case "offer":
+			return offerEnv(args[1:])
+		case "decline":
+			return declineEnv()
 		}
 	}
 	opts, err := parseEnvFlags(args)
@@ -50,14 +59,14 @@ func parseEnvFlags(args []string) (envFlags, error) {
 	var o envFlags
 	fs := flag.NewFlagSet("env", flag.ContinueOnError)
 	fs.StringVar(&o.name, "name", firstNonEmpty(axon.String("AXON_ENV_NAME"), strings.ToLower(host)), "name this machine announces")
-	fs.StringVar(&o.folder, "folder", firstNonEmpty(axon.String("AXON_ENV_FOLDER"), cwd), "folder this machine offers; commands run here by default")
+	fs.StringVar(&o.folder, "folder", firstNonEmpty(axon.String("AXON_ENV_FOLDER"), envFolder(cwd)), "folder this machine offers; commands run here by default")
 	fs.StringVar(&o.mountDir, "mount-dir", axon.String("AXON_ENV_MOUNT_DIR"), "where other machines' shares are mounted (default ~/axon-share)")
 	fs.StringVar(&o.listen, "listen", firstNonEmpty(axon.String("AXON_ENV_LISTEN"), fmt.Sprintf("0.0.0.0:%d", axon.EnvPort)), "address to listen on")
 	if err := fs.Parse(args); err != nil {
 		return o, err
 	}
 	if fs.NArg() > 0 {
-		return o, fmt.Errorf("axon env: unexpected %q; subcommands are install and uninstall", fs.Arg(0))
+		return o, fmt.Errorf("axon env: unexpected %q; subcommands are install, uninstall, offer and decline", fs.Arg(0))
 	}
 	return o, nil
 }
@@ -67,17 +76,152 @@ func installEnv(args []string) error {
 	if err != nil {
 		return err
 	}
-	exe, err := os.Executable()
-	if err != nil {
-		return fmt.Errorf("axon env install: cannot find this axon binary: %w", err)
-	}
-	cmd := []string{exe, "env", "-name", opts.name, "-folder", opts.folder}
-	where, err := autostartInstall(cmd)
+	msg, err := installEnvHere(opts)
 	if err != nil {
 		return err
 	}
-	fmt.Printf("axon env %q starts at every login (%s), offering %s.\n", opts.name, where, opts.folder)
+	fmt.Println(msg)
 	return nil
+}
+
+// installEnvHere makes this machine start its daemon at every login, starts it
+// now, and says so.
+func installEnvHere(opts envFlags) (string, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return "", fmt.Errorf("axon env install: cannot find this axon binary: %w", err)
+	}
+	where, err := autostartInstall([]string{exe, "env", "-name", opts.name, "-folder", opts.folder})
+	if err != nil {
+		return "", err
+	}
+	_ = os.Remove(envDeclinedPath())
+	return fmt.Sprintf("axon env %q starts at every login (%s), offering %s.", opts.name, where, opts.folder), nil
+}
+
+// envOffer is what `axon env offer -json` prints for axon UI: the daemons on
+// other machines, and the folder an install here would offer. Empty when
+// there is nothing to offer.
+type envOffer struct {
+	Others []axon.EnvStatus `json:"others,omitempty"`
+	Folder string           `json:"folder,omitempty"`
+}
+
+// findEnvOffer is the offer for this machine, or an empty one when the user
+// declined it before or there is nothing to offer.
+func findEnvOffer(ctx context.Context) envOffer {
+	if _, err := os.Stat(envDeclinedPath()); err == nil {
+		return envOffer{}
+	}
+	others := axon.EnvOffer(ctx)
+	if len(others) == 0 {
+		return envOffer{}
+	}
+	cwd, _ := os.Getwd()
+	return envOffer{Others: others, Folder: firstNonEmpty(axon.String("AXON_ENV_FOLDER"), envFolder(cwd))}
+}
+
+// String is the offer as one question, with both answers.
+func (o envOffer) String() string {
+	names := make([]string, len(o.Others))
+	for i, e := range o.Others {
+		names[i] = e.Name
+	}
+	return fmt.Sprintf("axon env runs on %s but not on this machine. Install it here, offering %s, so they can run commands on it?\n"+
+		"  yes: axon env install   no: axon env decline   (in a session: /env install, /env no)",
+		strings.Join(names, ", "), o.Folder)
+}
+
+func offerEnv(args []string) error {
+	fs := flag.NewFlagSet("env offer", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "print the offer as JSON, for axon UI")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	o := findEnvOffer(context.Background())
+	if *asJSON {
+		return json.NewEncoder(os.Stdout).Encode(o)
+	}
+	if len(o.Others) > 0 {
+		fmt.Println(o)
+	}
+	return nil
+}
+
+func declineEnv() error {
+	msg, err := declineEnvHere()
+	if err != nil {
+		return err
+	}
+	fmt.Println(msg)
+	return nil
+}
+
+// declineEnvHere remembers that this machine does not want a daemon, so the
+// offer is not made again.
+func declineEnvHere() (string, error) {
+	p := envDeclinedPath()
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return "", fmt.Errorf("axon env decline: %w", err)
+	}
+	if err := os.WriteFile(p, []byte("declined; delete this file or run `axon env install` to change your mind\n"), 0o644); err != nil {
+		return "", fmt.Errorf("axon env decline: %w", err)
+	}
+	return "axon will not offer axon env on this machine again; `axon env install` still installs it.", nil
+}
+
+// envCommand is /env in a session: list the daemons, install one here, or
+// decline the offer. It answers in one notice, errors included.
+func envCommand(arg string) string {
+	var msg string
+	var err error
+	switch strings.TrimSpace(arg) {
+	case "":
+		msg = listEnvs(context.Background())
+	case "install", "yes":
+		var opts envFlags
+		if opts, err = parseEnvFlags(nil); err == nil {
+			msg, err = installEnvHere(opts)
+		}
+	case "no", "decline":
+		msg, err = declineEnvHere()
+	default:
+		return fmt.Sprintf("/env %s: unknown; use /env, /env install or /env no", arg)
+	}
+	if err != nil {
+		return err.Error()
+	}
+	return msg
+}
+
+// listEnvs is one line per daemon axon can reach.
+func listEnvs(ctx context.Context) string {
+	found := (&axon.Envs{Token: axon.String("AXON_ENVD_TOKEN")}).Discover(ctx)
+	if len(found) == 0 {
+		return "no axon env daemon answers here or on the network; /env install starts one on this machine."
+	}
+	lines := make([]string, len(found))
+	for i, e := range found {
+		lines[i] = fmt.Sprintf("%s  %s/%s  %s  %s", e.Name, e.OS, e.Arch, e.Addr, e.Folder)
+	}
+	return strings.Join(lines, "\n")
+}
+
+func envDeclinedPath() string { return filepath.Join(config.UserDir(), "env-declined") }
+
+// envFolder is the folder a daemon offers by default: the folder that holds
+// your projects when dir is inside one (a git checkout), else dir itself.
+func envFolder(dir string) string {
+	for d := dir; ; {
+		if _, err := os.Stat(filepath.Join(d, ".git")); err == nil {
+			return filepath.Dir(d)
+		}
+		up := filepath.Dir(d)
+		if up == d {
+			return dir
+		}
+		d = up
+	}
 }
 
 func uninstallEnv() error {

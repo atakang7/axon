@@ -44,6 +44,11 @@ type commandResult struct {
 	// Update tells the UI to install the latest release in the background.
 	Update bool
 
+	// Env is /env's argument: "" lists the environment daemons, "install"
+	// starts one on this machine, "no" declines the offer. EnvSet marks it given.
+	Env    string
+	EnvSet bool
+
 	// SelectSession tells the UI to open the session switcher list.
 	SelectSession bool
 }
@@ -174,6 +179,14 @@ var commands = map[string]command{
 		Help: "install the latest axon release, used from the next start",
 		Run: func(*axon.Agent, string) commandResult {
 			return commandResult{Update: true}
+		},
+	},
+
+	"/env": {
+		Name: "/env",
+		Help: "list environment daemons; \"install\" starts one here, \"no\" stops the offer",
+		Run: func(_ *axon.Agent, arg string) commandResult {
+			return commandResult{Env: arg, EnvSet: true}
 		},
 	},
 

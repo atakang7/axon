@@ -622,18 +622,9 @@ func dedupe(in []string) []string {
 //	AXON_ENV_SHARE_USER  credentials for it, when it needs them
 //	AXON_ENV_SHARE_PASS
 func FindEnvs(ctx context.Context, workdir string) *Envs {
-	list := String("AXON_ENVS")
-	if strings.EqualFold(list, "off") {
+	addrs, ok := envAddrs()
+	if !ok {
 		return nil
-	}
-	addrs := []string{net.JoinHostPort("127.0.0.1", fmt.Sprint(EnvPort))}
-	for _, a := range strings.Split(list, ",") {
-		if a = strings.TrimSpace(a); a != "" {
-			if _, _, err := net.SplitHostPort(a); err != nil {
-				a = net.JoinHostPort(a, fmt.Sprint(EnvPort))
-			}
-			addrs = append(addrs, a)
-		}
 	}
 	e := &Envs{Addrs: addrs[1:], Token: String("AXON_ENVD_TOKEN"), Share: String("AXON_ENV_SHARE"),
 		User: String("AXON_ENV_SHARE_USER"), Pass: String("AXON_ENV_SHARE_PASS"), Local: workdir}
@@ -644,4 +635,42 @@ func FindEnvs(ctx context.Context, workdir string) *Envs {
 		return nil
 	}
 	return e
+}
+
+// EnvOffer finds daemons on other machines when this machine runs none: the
+// cue to offer installing one here, so the others can run commands on it.
+// Nil when this machine already has one, nobody else is around, or AXON_ENVS
+// is off. It reads the network neighbours, so it takes up to a second: call it
+// off the startup path.
+func EnvOffer(ctx context.Context) []EnvStatus {
+	addrs, ok := envAddrs()
+	if !ok {
+		return nil
+	}
+	e := &Envs{Addrs: addrs[1:], Token: String("AXON_ENVD_TOKEN")}
+	local, cancel := context.WithTimeout(ctx, 400*time.Millisecond)
+	defer cancel()
+	if len(e.probe(local, addrs[:1])) > 0 {
+		return nil
+	}
+	return e.Discover(ctx)
+}
+
+// envAddrs is localhost's daemon first, then AXON_ENVS (host[:port], comma
+// separated). ok is false when AXON_ENVS is "off".
+func envAddrs() (addrs []string, ok bool) {
+	list := String("AXON_ENVS")
+	if strings.EqualFold(list, "off") {
+		return nil, false
+	}
+	addrs = []string{net.JoinHostPort("127.0.0.1", fmt.Sprint(EnvPort))}
+	for _, a := range strings.Split(list, ",") {
+		if a = strings.TrimSpace(a); a != "" {
+			if _, _, err := net.SplitHostPort(a); err != nil {
+				a = net.JoinHostPort(a, fmt.Sprint(EnvPort))
+			}
+			addrs = append(addrs, a)
+		}
+	}
+	return addrs, true
 }

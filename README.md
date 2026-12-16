@@ -17,7 +17,7 @@
 
 ---
 
-## Two layers
+## Three parts
 
 ```
  ┌───────────────────────────────────────────────────────────┐
@@ -28,6 +28,11 @@
  ┌──────────────────────────▼────────────────────────────────┐
  │ axon runtime                    *.go (module root)        │
  │ turns · built-in tools · sessions · context · MCP · events│
+ └──────────────────────────┬────────────────────────────────┘
+                            │ runs tools on other machines, when they have one
+ ┌──────────────────────────▼────────────────────────────────┐
+ │ axon env, the environment daemon   env.go  cmd/axon env   │
+ │ one per machine · owned by the machine · exec · fetch     │
  └───────────────────────────────────────────────────────────┘
 ```
 
@@ -36,10 +41,14 @@
   be written on it: give it a model, a prompt and tools.
 - **Coding agent** (`cmd/axon`): the agent axon is mainly made for, built on
   the runtime. `extension/` is axon UI, its chat window; `chrome-extension/` lets it drive Chrome.
+- **Environment daemon** (`axon env`): one per machine, started by the machine
+  (login item, pod container), shared by every axon there. Axon never starts
+  one: it uses the daemons it finds and runs its tools locally when there are
+  none. See [Environments](https://atakang7.github.io/axon/concepts/environments/).
 
 ```
 axon/
-├── *.go               runtime
+├── *.go               runtime (env.go: environment daemon + client)
 ├── cmd/axon/          coding agent
 ├── internal/          coding agent config + terminal UI
 ├── extension/         axon UI
@@ -143,6 +152,7 @@ Full documentation lives at **[atakang7.github.io/axon](https://atakang7.github.
 - [Context Management](https://atakang7.github.io/axon/concepts/context/) — How Axon keeps the model's context window bounded.
 - [Sessions & Memory](https://atakang7.github.io/axon/concepts/sessions/) — Persistence, listing, switching, and undo.
 - [Events & UI](https://atakang7.github.io/axon/concepts/events/) — The structured event stream for building UIs.
+- [Environments](https://atakang7.github.io/axon/concepts/environments/) — Run commands on other machines through their daemons.
 
 **Tools**
 - [Built-in Tools](https://atakang7.github.io/axon/tools/builtins/) — The seven tools that ship with every agent.
