@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ship.sh: release HEAD from this machine in seconds.
 #   tests (go's cache makes an unchanged package instant) -> next patch tag ->
-#   14 binaries + the VS Code extension built in parallel -> one GitHub release.
+#   5 binaries + the VS Code extension built in parallel -> one GitHub release.
 # Usage: scripts/ship.sh            (SKIP_TESTS=1 when the tests just passed)
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
@@ -21,14 +21,13 @@ tag="v$maj.$min.$((pat + 1))"
 dist=$(mktemp -d)
 ldf="-s -w -X main.version=$tag -X main.commit=${sha:0:7} -X main.date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 pids=()
-for target in linux/amd64 linux/arm64 linux/arm linux/386 linux/riscv64 linux/ppc64le linux/s390x \
-              windows/amd64 windows/arm64 windows/386 darwin/amd64 darwin/arm64 freebsd/amd64 freebsd/arm64; do
+for target in linux/amd64 linux/arm64 windows/amd64 darwin/amd64 darwin/arm64; do
   os=${target%/*}; arch=${target#*/}; ext=""; [ "$os" = windows ] && ext=.exe
   GOOS=$os GOARCH=$arch GOARM=6 CGO_ENABLED=0 go build -trimpath -ldflags "$ldf" -o "$dist/axon_${os}_${arch}${ext}" ./cmd/axon &
   pids+=($!)
 done
 ( cd extension && cp package.json "$dist/pkg.bak" && npm pkg set version="${tag#v}" >/dev/null \
-  && npx --yes @vscode/vsce package --no-dependencies --out "$dist/cortex-agent.vsix" >/dev/null; rc=$?; cp "$dist/pkg.bak" package.json; rm "$dist/pkg.bak"; exit $rc ) &
+  && node_modules/.bin/vsce package --no-dependencies --out "$dist/cortex-agent.vsix" >/dev/null; rc=$?; cp "$dist/pkg.bak" package.json; rm "$dist/pkg.bak"; exit $rc ) &
 pids+=($!)
 for p in "${pids[@]}"; do wait "$p" || { echo "ship: build failed" >&2; exit 1; }; done
 (cd "$dist" && sha256sum axon_* > checksums.txt)
