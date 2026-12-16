@@ -34,6 +34,8 @@ const LOCAL_HUB_PORT = Number(process.env.CORTEX_CHROME_HUB_PORT || 19335);
 // CORTEX_CHROME_HUB="pc=host:port,lab=host:port" names the Chromes an agent can use: the user's PC, then the
 // lab's. "pc=local" is this machine's own. The first that answers is the default, with this machine's own hub as
 // the last resort; a browser picked by name is never swapped for another. Names left out are pc, lab, in order.
+// Each hub says who it is (AXON_HUB_NAME, else the machine's name), so an agent can pick one it found.
+const HUB_NAME = String(process.env.AXON_HUB_NAME || os.hostname() || "hub").trim().toLowerCase();
 const LOCAL_HUB = { name: "", host: LOCAL_HUB_HOST, port: LOCAL_HUB_PORT, local: true, confirmed: false };
 const HUBS = String(process.env.CORTEX_CHROME_HUB || "").split(",").map((h) => h.trim()).filter(Boolean).map((entry, i) => {
   const eq = entry.indexOf("="), name = eq > 0 ? entry.slice(0, eq).trim() : ["pc", "lab"][i] || `browser${i + 1}`;
@@ -56,7 +58,7 @@ const EXT_DIR = path.join(CONFIG_DIR, "chrome-extension");
 
 // The hub outlives axon updates, so a start replaces one that runs older code than this file.
 // Raise it with every change to the hub or the frame decoder (hub-version.test.js checks).
-const HUB_VERSION = 1;
+const HUB_VERSION = 2;
 
 const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 
@@ -195,6 +197,7 @@ function runHubDaemon() {
         ok: true,
         hubPid: process.pid,
         hubVersion: HUB_VERSION,
+        name: HUB_NAME,
         extensionConnected: Boolean(extSocket && !extSocket.destroyed),
         extensionVersion: extMeta.version,
         ownedCount: extMeta.ownedCount,
@@ -373,15 +376,51 @@ function hubGetStatus(timeoutMs = 800, hub = defaultHub) {
   });
 }
 
+// ensureHubRunning finds the Chrome to use: the configured ones in order, then this machine's own,
+// then any hub a neighbor on the network runs (found when it is needed, see discoverHubs).
+// A hub counts only while its extension is connected; this machine's hub is the last resort.
 async function ensureHubRunning() {
   for (const hub of HUBS) {
-    defaultHub = hub;
-    if (hub.local) return ensureLocalHub();
-    const st = await hubGetStatus(2500, hub);
-    if (st && st.ok && st.extensionConnected !== false) return st;
+    const st = hub.local ? await ensureLocalHub() : await hubGetStatus(2500, hub);
+    if (st && st.ok && st.extensionConnected) { defaultHub = hub; return st; }
   }
+  const own = HUBS.some((h) => h.local) ? null : await ensureLocalHub();
+  if (own && own.extensionConnected) { defaultHub = LOCAL_HUB; return own; }
+  const found = (await discoverHubs()).find((h) => h.status.extensionConnected);
+  if (found) { defaultHub = found; return found.status; }
   defaultHub = LOCAL_HUB;
-  return ensureLocalHub();
+  return own || ensureLocalHub();
+}
+
+// neighborAddresses lists the IPv4 addresses this machine has talked to lately (its ARP/neighbor
+// table, VPN peers included), skipping its own, multicast and broadcast ones.
+function neighborAddresses() {
+  let text = "";
+  try { text = fs.readFileSync("/proc/net/arp", "utf8"); } catch {
+    try { text = cp.execFileSync("arp", ["-a"], { encoding: "utf8", timeout: 2000, windowsHide: true }); } catch {}
+  }
+  const own = new Set(Object.values(os.networkInterfaces()).flat().map((i) => i && i.address));
+  const seen = new Set();
+  for (const ip of text.match(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g) || []) {
+    const [a, , , d] = ip.split(".").map(Number);
+    if (own.has(ip) || a === 0 || a === 127 || a >= 224 || d === 0 || d === 255) continue;
+    seen.add(ip);
+  }
+  return [...seen];
+}
+
+// discoverHubs knocks on the hub port of every neighbor at once and returns the ones that answer,
+// named by what each hub says it is. It runs only when a Chrome is needed and none is at hand.
+const discovered = new Map(); // name -> hub
+async function discoverHubs(timeoutMs = 700) {
+  const answers = await Promise.all(neighborAddresses().map(async (host) => {
+    const hub = { name: "", host, port: LOCAL_HUB_PORT, confirmed: false };
+    const status = await hubGetStatus(timeoutMs, hub);
+    return status && status.ok ? Object.assign(hub, { name: String(status.name || host).toLowerCase(), status }) : null;
+  }));
+  const hubs = answers.filter(Boolean);
+  for (const h of hubs) if (!discovered.has(h.name)) discovered.set(h.name, h);
+  return hubs;
 }
 
 // confirmHub checks the one hub that was asked for, or finds the default one.
@@ -409,12 +448,17 @@ async function ensureLocalHub() {
     windowsHide: true,
   });
   child.unref();
-  for (let i = 0; i < 15; i++) {
+  let next = null;
+  for (let i = 0; i < 15 && !(next && next.ok); i++) {
     await sleep(150);
-    const next = await hubGetStatus(600, LOCAL_HUB);
-    if (next && next.ok) return next;
+    next = await hubGetStatus(600, LOCAL_HUB);
   }
-  return null;
+  // A fresh hub: give this machine's Chrome one reconnect (every 2.5 s) to find it.
+  for (let i = 0; next && next.ok && !next.extensionConnected && i < 12; i++) {
+    await sleep(250);
+    next = (await hubGetStatus(600, LOCAL_HUB)) || next;
+  }
+  return next && next.ok ? next : null;
 }
 
 function postHubCall(command, params, timeoutMs, hub) {
@@ -2053,10 +2097,11 @@ function __meter(name, args, t0, text, failed) {
 let pickedHub = null;
 const usedHubs = new Set();
 const hubsInUse = () => usedHubs.size ? [...usedHubs] : [null];
-function pickHub(browser) {
+async function pickHub(browser) {
   const want = String(browser || "").trim().toLowerCase();
   if (!want) return pickedHub;
-  const hub = HUBS.find((h) => h.name.toLowerCase() === want);
+  const named = () => HUBS.find((h) => h.name.toLowerCase() === want) || discovered.get(want);
+  const hub = named() || (await discoverHubs(), named());
   if (!hub) throw new Error(HUBS.length > 1 ? `Unknown browser "${browser}". Use ${HUBS.map((h) => h.name).join(" or ")}.` : "Only one browser is set up here; leave browser out.");
   return hub;
 }
@@ -2064,7 +2109,7 @@ function pickHub(browser) {
 async function handleBrowserTool(name, { browser, ...args } = {}) {
   globalThis.__cxUsedBrowser = true;
   if (name !== "batch") {
-    const hub = pickHub(browser);
+    const hub = await pickHub(browser);
     if (hub !== pickedHub) { await confirmHub(hub); pickedHub = hub; }
     if (!usedHubs.has(hub)) {
       usedHubs.add(hub);
@@ -2536,6 +2581,8 @@ module.exports = {
   submitPromptViaExtension,
   pollJudgeViaExtension,
   ensureHubRunning,
+  discoverHubs,
+  neighborAddresses,
   hubGetStatus,
   callExtension,
   handleBrowserTool,
