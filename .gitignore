@@ -12,3 +12,6 @@ dist/
 *.vsix
 node_modules/
 /axon.exe
+
+# local AI session logs, never publish
+.ailog/
