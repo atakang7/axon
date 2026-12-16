@@ -1,9 +1,9 @@
 name: Release Axon Binaries
 
+# Releases ship from a machine with scripts/ship.sh in seconds. This workflow
+# is the manual fallback: run it on a tag that has no release yet.
 on:
-  push:
-    tags:
-      - 'v*.*.*'
+  workflow_dispatch:
 
 permissions:
   contents: write

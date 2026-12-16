@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# ship.sh: release HEAD from this machine in seconds.
+#   tests (go's cache makes an unchanged package instant) -> next patch tag ->
+#   14 binaries + the VS Code extension built in parallel -> one GitHub release.
+# Usage: scripts/ship.sh            (SKIP_TESTS=1 when the tests just passed)
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+t0=$(date +%s%N)
+lap() { printf "%-8s %5.1fs\n" "$1" "$(( ($(date +%s%N) - t0) / 100000000 ))e-1"; }
+
+[ -z "$(git status --porcelain)" ] || { echo "ship: commit first" >&2; exit 1; }
+git push -q origin HEAD:main
+sha=$(git rev-parse HEAD)
+if [ "${SKIP_TESTS:-}" != 1 ]; then go test ./... >/dev/null || { echo "ship: tests failed" >&2; go test ./... 2>&1 | grep -E "^(--- FAIL|FAIL)" ; exit 1; }; fi
+lap tests
+
+last=$(git ls-remote --tags --refs origin 'v2.*' | sed 's#.*refs/tags/##' | sort -V | tail -1)
+IFS=. read -r maj min pat <<<"${last#v}"
+tag="v$maj.$min.$((pat + 1))"
+
+dist=$(mktemp -d)
+ldf="-s -w -X main.version=$tag -X main.commit=${sha:0:7} -X main.date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+pids=()
+for target in linux/amd64 linux/arm64 linux/arm linux/386 linux/riscv64 linux/ppc64le linux/s390x \
+              windows/amd64 windows/arm64 windows/386 darwin/amd64 darwin/arm64 freebsd/amd64 freebsd/arm64; do
+  os=${target%/*}; arch=${target#*/}; ext=""; [ "$os" = windows ] && ext=.exe
+  GOOS=$os GOARCH=$arch GOARM=6 CGO_ENABLED=0 go build -trimpath -ldflags "$ldf" -o "$dist/axon_${os}_${arch}${ext}" ./cmd/axon &
+  pids+=($!)
+done
+( cd extension && cp package.json "$dist/pkg.bak" && npm pkg set version="${tag#v}" >/dev/null \
+  && npx --yes @vscode/vsce package --no-dependencies --out "$dist/cortex-agent.vsix" >/dev/null; rc=$?; cp "$dist/pkg.bak" package.json; rm "$dist/pkg.bak"; exit $rc ) &
+pids+=($!)
+for p in "${pids[@]}"; do wait "$p" || { echo "ship: build failed" >&2; exit 1; }; done
+(cd "$dist" && sha256sum axon_* > checksums.txt)
+cp axon.example.yaml "$dist/"
+lap build
+
+gh release create "$tag" --target "$sha" --generate-notes "$dist"/* >/dev/null
+lap release
+echo "shipped $tag"
+rm -rf "$dist"

@@ -12,6 +12,7 @@ import (
 func TestMain(m *testing.M) {
 	dir, _ := os.MkdirTemp("", "axon-mem")
 	os.Setenv("AXON_MEMORY", filepath.Join(dir, "none.jsonl"))
+	retryWaitScale = 1000 // retries wait ms, not seconds
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)
