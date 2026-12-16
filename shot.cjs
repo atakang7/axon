@@ -29,9 +29,20 @@ const done = (o) => { console.log(JSON.stringify(o)); if (cdp) process.exit(0); 
     try { port = fs.readFileSync(path.join(prof, "DevToolsActivePort"), "utf8").split("\n")[0]; } catch { await sleep(100); }
   }
   if (!cdp && !port) return done({ error: "Chrome did not start" });
-  const ver = await (await fetch(`http://${cdp || "127.0.0.1:" + port}/json/version`)).json();
-  const ws = new WebSocket(ver.webSocketDebuggerUrl);
-  await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
+  // A Chrome that just wrote its port may not take a connection yet, most
+  // of all on a busy machine: try again for a few seconds.
+  let ws;
+  for (let i = 0; ; i++) {
+    try {
+      const ver = await (await fetch(`http://${cdp || "127.0.0.1:" + port}/json/version`)).json();
+      ws = new WebSocket(ver.webSocketDebuggerUrl);
+      await new Promise((r, j) => { ws.onopen = r; ws.onerror = () => j(new Error("CDP connection refused")); });
+      break;
+    } catch (e) {
+      if (i >= 30) return done({ error: "Chrome control socket: " + e.message });
+      await sleep(150);
+    }
+  }
   let id = 0; const wait = new Map(); const listeners = [];
   ws.onmessage = (e) => {
     const m = JSON.parse(e.data);
