@@ -1574,7 +1574,11 @@ function bindWebview(controller, webview) {
         case "ask": return await controller.run(message.prompt, { images: message.images, files: message.files });
         case "pickAttachments": return await controller.pickAttachments();
         case "stageAttachment": return controller.stageAttachment(message);
-        case "loadImage": return void webview.postMessage({ type: "image", key: message.key, preview: readToolImage(message.path) });
+        case "loadImage": {
+          const preview = readToolImage(message.path);
+          if (!preview) controller.output.appendLine(`Picture not readable on ${os.hostname()}: ${message.path} (${fs.existsSync(message.path) ? fs.statSync(message.path).size + " bytes" : "missing"})`);
+          return void webview.postMessage({ type: "image", key: message.key, preview });
+        }
         case "openAttachment": return await controller.openAttachment(message.path);
         case "openFile": return await controller.openFile(message.path);
         case "revealFile": return await controller.revealFile(message.path);
