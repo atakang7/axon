@@ -1210,7 +1210,7 @@ class CortexController {
     const buf = Buffer.from(rawData, "base64");
     if (!buf.length) return;
     if (buf.length > MAX_IMAGE_BYTES) throw new Error("Attachment exceeds the 8 MB limit.");
-    const dir = path.join(os.tmpdir(), "cortex-attachments");
+    const dir = path.join(this.effectiveEnv().AXON_DATA_DIR, "attachments"); // kept with the sessions, not in temp
     fs.mkdirSync(dir, { recursive: true });
     const safeName = sanitizeAttachmentName(payload.name, payload.mime);
     const target = path.join(dir, `${Date.now()}-${crypto.randomBytes(3).toString("hex")}-${safeName}`);

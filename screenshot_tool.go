@@ -72,7 +72,7 @@ func ScreenshotTool(ws Workspace) Tool {
 		if out == "" {
 			// A folder of its own per call: parallel calls in one second must not
 			// overwrite each other's desktop.png.
-			root := filepath.Join(os.TempDir(), "axon-shots")
+			root := filepath.Join(SessionConfig{}.dataDir(), "axon-shots") // kept with the sessions, not in temp: the chat shows them later
 			if err := os.MkdirAll(root, 0o755); err != nil {
 				return "", err
 			}
