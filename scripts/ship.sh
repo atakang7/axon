@@ -9,8 +9,8 @@ t0=$(date +%s%N)
 lap() { printf "%-8s %5.1fs\n" "$1" "$(( ($(date +%s%N) - t0) / 100000000 ))e-1"; }
 
 [ -z "$(git status --porcelain)" ] || { echo "ship: commit first" >&2; exit 1; }
-git push -q origin HEAD:main
 sha=$(git rev-parse HEAD)
+git push -q origin HEAD:main 2>/dev/null & push=$!
 if [ "${SKIP_TESTS:-}" != 1 ]; then go test ./... >/dev/null || { echo "ship: tests failed" >&2; go test ./... 2>&1 | grep -E "^(--- FAIL|FAIL)" ; exit 1; }; fi
 lap tests
 
@@ -30,11 +30,17 @@ done
   && node_modules/.bin/vsce package --no-dependencies --out "$dist/cortex-agent.vsix" >/dev/null; rc=$?; cp "$dist/pkg.bak" package.json; rm "$dist/pkg.bak"; exit $rc ) &
 pids+=($!)
 for p in "${pids[@]}"; do wait "$p" || { echo "ship: build failed" >&2; exit 1; }; done
+wait "$push" || { echo "ship: push failed" >&2; exit 1; }
 (cd "$dist" && sha256sum axon_* > checksums.txt)
 cp axon.example.yaml "$dist/"
 lap build
 
-gh release create "$tag" --target "$sha" --generate-notes "$dist"/* >/dev/null
+# A draft first, every file uploaded at once, then published: one upload at a
+# time is most of the wait.
+gh release create "$tag" --target "$sha" --generate-notes --draft >/dev/null
+up=(); for f in "$dist"/*; do gh release upload "$tag" "$f" >/dev/null & up+=($!); done
+for p in "${up[@]}"; do wait "$p" || { echo "ship: upload failed" >&2; exit 1; }; done
+gh release edit "$tag" --draft=false --latest >/dev/null
 lap release
 echo "shipped $tag"
 rm -rf "$dist"
