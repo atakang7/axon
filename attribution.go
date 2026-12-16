@@ -17,7 +17,9 @@ func AppName() string {
 		return strings.TrimSpace(string(b))
 	}
 	if exe, err := os.Executable(); err == nil {
-		return strings.TrimSuffix(filepath.Base(exe), ".exe")
+		// axon.exe, axon.exe.new.26220 (mid-update) and axon.old are all "axon".
+		name, _, _ := strings.Cut(filepath.Base(exe), ".")
+		return name
 	}
 	return "axon"
 }

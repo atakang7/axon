@@ -142,6 +142,12 @@ func runEditorBridgeWithIO(in io.Reader, out io.Writer, cfg config.Config, setti
 	if err != nil {
 		return err
 	}
+	stopLive, err := goLive(settings, b.agent.SessionPath())
+	if err != nil {
+		b.agent.Close()
+		return err
+	}
+	defer stopLive()
 	defer b.agent.Close()
 	syncer := &sessionSyncer{sink: runSink(settings)}
 	defer syncer.wg.Wait()
