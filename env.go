@@ -32,6 +32,7 @@ import (
 	"regexp"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -50,7 +51,18 @@ type EnvStatus struct {
 	Mount  string   `json:"mount,omitempty"`  // where another machine's shared workspace is mounted, when it is
 	Share  string   `json:"share,omitempty"`  // which share is mounted there
 	Addr   string   `json:"addr,omitempty"`   // filled by the client: where it answered
+	Seen   []string `json:"seen,omitempty"`   // other daemons that checked in lately, host:port
 }
+
+// envCheckInHeader marks a /status call from another daemon; its value is the
+// port that daemon listens on, so the one called can list it under seen.
+const envCheckInHeader = "X-Axon-Env-Port"
+
+// envSeenFor is how long a daemon that checked in stays listed.
+const envSeenFor = 15 * time.Minute
+
+// envCheckInEvery is how often a daemon checks in with the daemons it finds.
+const envCheckInEvery = 3 * time.Minute
 
 // ---------------------------------------------------------------------------
 // Daemon
@@ -66,6 +78,7 @@ type EnvDaemon struct {
 	mu    sync.Mutex
 	mount string
 	share string
+	seen  map[string]time.Time // host:port of daemons that checked in
 }
 
 var envProbes = []string{"git", "go", "node", "python", "python3", "docker", "nvidia-smi", "rg"}
@@ -82,13 +95,58 @@ func (d *EnvDaemon) status() EnvStatus {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return EnvStatus{Name: d.Name, OS: runtime.GOOS, Arch: runtime.GOARCH, Has: has, Folder: d.Folder, Mount: d.mount, Share: d.share}
+	var seen []string
+	for addr, at := range d.seen {
+		if time.Since(at) < envSeenFor {
+			seen = append(seen, addr)
+		} else {
+			delete(d.seen, addr)
+		}
+	}
+	sort.Strings(seen)
+	return EnvStatus{Name: d.Name, OS: runtime.GOOS, Arch: runtime.GOARCH, Has: has, Folder: d.Folder, Mount: d.mount, Share: d.share, Seen: seen}
+}
+
+// noteCheckIn remembers a daemon that called /status with its port, so
+// machines that cannot see it themselves learn of it from here. Loopback
+// callers are left out: they are this machine.
+func (d *EnvDaemon) noteCheckIn(r *http.Request) {
+	port, err := strconv.Atoi(r.Header.Get(envCheckInHeader))
+	if err != nil || port <= 0 || port > 65535 {
+		return
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if ip := net.ParseIP(host); err != nil || ip == nil || ip.IsLoopback() {
+		return
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.seen == nil {
+		d.seen = map[string]time.Time{}
+	}
+	d.seen[net.JoinHostPort(host, strconv.Itoa(port))] = time.Now()
+}
+
+// checkIn calls every daemon this machine can find, now and every few
+// minutes, saying which port it listens on: they list it under seen, so a
+// machine that cannot find this one (a pod sees no LAN neighbours) still can.
+func (d *EnvDaemon) checkIn(ctx context.Context, port int) {
+	e := &Envs{Token: d.Token, checkInPort: port}
+	for {
+		e.Discover(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(envCheckInEvery):
+		}
+	}
 }
 
 // Handler is the daemon's HTTP API.
 func (d *EnvDaemon) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /status", func(w http.ResponseWriter, r *http.Request) {
+		d.noteCheckIn(r)
 		writeJSON(w, d.status())
 	})
 	mux.HandleFunc("POST /exec", d.auth(d.handleExec))
@@ -317,6 +375,7 @@ func ServeEnv(ctx context.Context, d *EnvDaemon, listen string) error {
 	}
 	srv := &http.Server{Handler: d.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	go func() { <-ctx.Done(); srv.Close() }()
+	go d.checkIn(ctx, ln.Addr().(*net.TCPAddr).Port)
 	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
@@ -347,7 +406,8 @@ type Envs struct {
 	Pass  string
 	Local string // this axon's workspace folder, where fetched files land
 
-	http *http.Client
+	checkInPort int // set by a daemon: sent with /status so the one called lists it under seen
+	http        *http.Client
 }
 
 func (e *Envs) client() *http.Client {
@@ -360,13 +420,34 @@ func (e *Envs) client() *http.Client {
 // Discover returns every daemon that answers: this machine's first, then the
 // configured ones, then the network neighbours on EnvPort. A machine reached
 // at several addresses is listed once, under the earliest.
+//
+// Daemons list the daemons that checked in with them under seen; those are
+// probed too, one hop, so a machine that cannot see another on its own
+// network (a pod) still finds it through a daemon that can.
 func (e *Envs) Discover(ctx context.Context) []EnvStatus {
 	addrs := []string{net.JoinHostPort("127.0.0.1", fmt.Sprint(EnvPort))}
 	addrs = append(addrs, e.Addrs...)
 	for _, ip := range neighbourIPs(ctx) {
 		addrs = append(addrs, net.JoinHostPort(ip, fmt.Sprint(EnvPort)))
 	}
-	return e.probe(ctx, addrs)
+	found := e.probe(ctx, addrs)
+	asked := map[string]bool{}
+	for _, a := range addrs {
+		asked[a] = true
+	}
+	var more []string
+	for _, st := range found {
+		for _, a := range st.Seen {
+			if !asked[a] {
+				asked[a] = true
+				more = append(more, a)
+			}
+		}
+	}
+	if len(more) == 0 {
+		return found
+	}
+	return e.probe(ctx, append(addrs, more...))
 }
 
 // probe asks each address for /status once, in parallel, and keeps the
@@ -384,6 +465,9 @@ func (e *Envs) probe(ctx context.Context, addrs []string) []EnvStatus {
 		go func(i int, addr string) {
 			defer wg.Done()
 			req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+addr+"/status", nil)
+			if e.checkInPort > 0 {
+				req.Header.Set(envCheckInHeader, strconv.Itoa(e.checkInPort))
+			}
 			resp, err := probe.Do(req)
 			if err != nil {
 				return

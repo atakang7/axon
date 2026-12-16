@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"net"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestEnvDaemonExecFetchAndAuth(t *testing.T) {
@@ -83,5 +85,46 @@ func TestFindEnvsOffSkipsTheProbe(t *testing.T) {
 	t.Setenv("AXON_ENVS", "off")
 	if FindEnvs(context.Background(), t.TempDir()) != nil {
 		t.Fatal("AXON_ENVS=off still turned environments on")
+	}
+}
+
+func TestDaemonsFindEachOtherThroughCheckIns(t *testing.T) {
+	t.Setenv("AXON_ENVS", "off")
+	pc := &EnvDaemon{Name: "pc"}
+	pcSrv := httptest.NewServer(pc.Handler())
+	defer pcSrv.Close()
+	lab := &EnvDaemon{Name: "lab"}
+	labSrv := httptest.NewServer(lab.Handler())
+	defer labSrv.Close()
+	labAddr := strings.TrimPrefix(labSrv.URL, "http://")
+	_, pcPort, _ := net.SplitHostPort(strings.TrimPrefix(pcSrv.URL, "http://"))
+
+	// The pc checks in with the lab; a check-in from loopback is this machine,
+	// so stand in a tailnet caller.
+	req := httptest.NewRequest(http.MethodGet, "/status", nil)
+	req.RemoteAddr = "100.98.12.102:5555"
+	req.Header.Set(envCheckInHeader, pcPort)
+	lab.Handler().ServeHTTP(httptest.NewRecorder(), req)
+
+	if got := lab.status().Seen; len(got) != 1 || got[0] != "100.98.12.102:"+pcPort {
+		t.Fatalf("lab seen = %v", got)
+	}
+
+	// A loopback check-in, or one with no port, is not listed.
+	req = httptest.NewRequest(http.MethodGet, "/status", nil)
+	req.RemoteAddr = "127.0.0.1:1"
+	req.Header.Set(envCheckInHeader, pcPort)
+	lab.Handler().ServeHTTP(httptest.NewRecorder(), req)
+	if got := lab.status().Seen; len(got) != 1 {
+		t.Fatalf("loopback check-in listed: %v", got)
+	}
+
+	// Discover follows seen one hop: point the lab's seen at the real pc server.
+	lab.mu.Lock()
+	lab.seen = map[string]time.Time{strings.TrimPrefix(pcSrv.URL, "http://"): time.Now()}
+	lab.mu.Unlock()
+	all := (&Envs{Addrs: []string{labAddr}}).Discover(context.Background())
+	if !slices.ContainsFunc(all, func(st EnvStatus) bool { return st.Name == "pc" }) {
+		t.Fatalf("pc not found through the lab: %+v", all)
 	}
 }

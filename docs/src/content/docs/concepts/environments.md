@@ -29,6 +29,19 @@ At startup axon checks this machine and `AXON_ENVS` (about 7 ms when nothing
 answers). If a daemon answers, the agent gets `env_list`, `env_exec` and
 `env_fetch`. If none answers, its tools run locally and nothing changes.
 
+## How they find each other
+
+axon looks for daemons on this machine and its network neighbours. Every few
+minutes each daemon also checks in with the daemons it can find, and lists the
+ones that checked in with it. A machine that cannot see another one itself, such
+as a pod, finds it through a daemon that can.
+
+```
+PC daemon ── check in ──▶ lab daemon   (notes the PC)
+lab axon  ── status ────▶ lab daemon   ──▶ seen: PC
+lab axon  ── exec ──────▶ PC daemon
+```
+
 ## The install offer
 
 If axon finds daemons on other machines but none on this one, it asks once:
