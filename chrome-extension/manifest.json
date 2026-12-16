@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Cortex Browser Bridge",
-  "version": "1.23.4",
-  "description": "Connects Cortex to your existing Chrome using isolated Tab Groups — zero test browsers, zero personal tab access.",
+  "name": "Axon Browser Bridge",
+  "version": "1.24.0",
+  "description": "Connects Axon to your existing Chrome using isolated Tab Groups — zero test browsers, zero personal tab access.",
   "permissions": [
     "tabs",
     "tabGroups",
@@ -19,7 +19,7 @@
     "service_worker": "service-worker.js"
   },
   "action": {
-    "default_title": "Cortex Browser Bridge",
+    "default_title": "Axon Browser Bridge",
     "default_popup": "popup.html"
   }
 }
