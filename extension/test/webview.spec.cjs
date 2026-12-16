@@ -747,3 +747,14 @@ test('an empty picture answer is asked again', async ({ page }) => {
   await expect.poll(async () => (await sent(page, 'loadImage')).length).toBe(2);
   expect((await sent(page, 'loadImage'))[1]).toMatchObject({ path: 'C:\\t\\x.png', key });
 });
+
+test('a long lab history shows its first message', async ({ page }) => {
+  await mount(page);
+  const messages = [];
+  for (let i = 0; i < 180; i++) messages.push({ id: 'history-' + i, role: i % 60 ? 'assistant' : 'user', content: i % 60 ? '' : 'user ' + i, events: [], status: 'done' });
+  messages.push({ id: 'history-180', role: 'assistant', content: 'last', events: [], status: 'done' });
+  await emit(page, { type: 'hydrate', state: { busy: false, meta: {}, messages } });
+  await expect(page.locator('.turn.user')).toHaveCount(3);
+  await page.locator('#thread').evaluate(t => { t.scrollTop = 0; });
+  await expect(page.getByText('user 0')).toBeInViewport();
+});
