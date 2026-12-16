@@ -70,6 +70,37 @@ func (f fallbackSink) List(ctx context.Context, prefix string) ([]string, error)
 	return f.local.List(ctx, prefix)
 }
 
+// PutAll writes files to s, in one commit when s can batch them.
+func PutAll(ctx context.Context, s Sink, files map[string][]byte) error {
+	if b, ok := s.(interface {
+		PutAll(context.Context, map[string][]byte) error
+	}); ok {
+		return b.PutAll(ctx, files)
+	}
+	var err error
+	for name, data := range files {
+		if e := s.Put(ctx, name, data); e != nil {
+			err = e
+		}
+	}
+	return err
+}
+
+func (f fallbackSink) PutAll(ctx context.Context, files map[string][]byte) error {
+	if err := PutAll(ctx, f.remote, files); err != nil {
+		return PutAll(ctx, f.local, files)
+	}
+	return nil
+}
+
+func (p prefixSink) PutAll(ctx context.Context, files map[string][]byte) error {
+	in := make(map[string][]byte, len(files))
+	for name, data := range files {
+		in[p.pre+name] = data
+	}
+	return PutAll(ctx, p.in, in)
+}
+
 // prefixSink puts every name under a folder; callers keep their own names.
 type prefixSink struct {
 	pre string

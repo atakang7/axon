@@ -147,7 +147,7 @@ func runEditorBridgeWithIO(in io.Reader, out io.Writer, cfg config.Config, setti
 		b.agent.Close()
 		return err
 	}
-	defer stopLive()
+	defer stopLive(nil)
 	defer b.agent.Close()
 	syncer := &sessionSyncer{sink: runSink(settings)}
 	defer syncer.wg.Wait()

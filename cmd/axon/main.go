@@ -79,6 +79,9 @@ func run() error {
 		}
 		return runWho(settings)
 	}
+	if len(os.Args) > 1 && os.Args[1] == "sink-put" {
+		return runSinkPut(os.Args[2:])
+	}
 	if len(os.Args) > 1 && os.Args[1] == "timemap" {
 		return timemapCmd(os.Args[2:])
 	}
@@ -250,10 +253,12 @@ func runInteractive(cfg config.Config, settings axon.Settings, model axon.Model,
 		agent.Close()
 		return err
 	}
-	defer syncSession(settings, agent.SessionPath())
-	defer func() { writeRecord(cfg, settings, agent.SessionPath(), start, runErr) }()
-	defer stopLive()
-	defer agent.Close()
+	defer func() {
+		agent.Close()
+		final := map[string][]byte{}
+		stopLive(final)
+		finishRun(cfg, settings, agent.SessionPath(), start, runErr, final)
+	}()
 
 	go func() {
 		if o := findEnvOffer(ctx); len(o.Others) > 0 {
@@ -324,10 +329,12 @@ func runOnce(cfg config.Config, settings axon.Settings, model axon.Model, side s
 		agent.Close()
 		return err
 	}
-	defer syncSession(settings, agent.SessionPath())
-	defer func() { writeRecord(cfg, settings, agent.SessionPath(), start, runErr) }()
-	defer stopLive()
-	defer agent.Close()
+	defer func() {
+		agent.Close()
+		final := map[string][]byte{}
+		stopLive(final)
+		finishRun(cfg, settings, agent.SessionPath(), start, runErr, final)
+	}()
 
 	if _, err := agent.Step(ctx, prompt); err != nil {
 		if errors.Is(err, axon.ErrInterrupted) || errors.Is(err, context.Canceled) {

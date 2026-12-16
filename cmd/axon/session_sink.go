@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"os/exec"
 
 	"fmt"
 	"github.com/atakang7/axon/v2/internal/config"
@@ -26,20 +28,6 @@ func runSink(settings axon.Settings) axon.Sink {
 		c = axon.SinkConfig{Git: env}
 	}
 	return c.NewSink()
-}
-
-// syncSession puts the finished session file in the sink under
-// sessions/<app>/<host>/<file>. Best effort: never fails the run.
-func syncSession(settings axon.Settings, path string) {
-	sink := runSink(settings)
-	if sink == nil || path == "" {
-		return
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return
-	}
-	putSession(sink, path, data)
 }
 
 func putSession(sink axon.Sink, path string, data []byte) {
@@ -91,8 +79,13 @@ func (s *sessionSyncer) turnDone(path string) {
 	}()
 }
 
-// writeRecord leaves the run's Record in the configured sink. Best effort.
-func writeRecord(cfg config.Config, settings axon.Settings, session string, start time.Time, runErr error) {
+// finishRun leaves the run's Record and its session file in the configured
+// sink, in one commit when the sink can batch. Best effort.
+func finishRun(cfg config.Config, settings axon.Settings, session string, start time.Time, runErr error, files map[string][]byte) {
+	sink := runSink(settings)
+	if sink == nil {
+		return
+	}
 	host, _ := os.Hostname()
 	cwd, _ := os.Getwd()
 	r := axon.Record{
@@ -105,9 +98,67 @@ func writeRecord(cfg config.Config, settings axon.Settings, session string, star
 	if runErr != nil {
 		r.Error = runErr.Error()
 	}
-	if err := r.Write(context.Background(), runSink(settings)); err != nil {
-		fmt.Fprintf(os.Stderr, "axon: record not written: %v\n", err)
+	rec, err := json.MarshalIndent(r, "", "  ")
+	if err != nil {
+		return
 	}
+	files[r.Name()] = rec
+	if data, err := os.ReadFile(session); err == nil && session != "" {
+		files[fmt.Sprintf("sessions/%s/%s/%s", axon.AppName(), host, filepath.Base(session))] = data
+	}
+	// The write is a git push that takes seconds; a detached child does it,
+	// so the run exits at once. Inline only when the child cannot start.
+	if spool, err := os.CreateTemp("", "axon-put-*.json"); err == nil {
+		werr := json.NewEncoder(spool).Encode(files)
+		spool.Close()
+		if werr == nil && startSinkPut(spool.Name()) == nil {
+			return
+		}
+		os.Remove(spool.Name())
+	}
+	if err := axon.PutAll(context.Background(), sink, files); err != nil {
+		fmt.Fprintf(os.Stderr, "axon: run not recorded: %v\n", err)
+	}
+}
+
+func startSinkPut(spool string) error {
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	for _, d := range []func(*exec.Cmd){detach, detachNoBreakaway} {
+		c := exec.Command(exe, "sink-put", spool)
+		d(c)
+		if err = c.Start(); err == nil {
+			return c.Process.Release()
+		}
+	}
+	return err
+}
+
+// runSinkPut is the detached child of finishRun: it writes the spooled files.
+func runSinkPut(args []string) error {
+	if len(args) != 1 {
+		return fmt.Errorf("usage: axon sink-put <spool.json>")
+	}
+	defer os.Remove(args[0])
+	data, err := os.ReadFile(args[0])
+	if err != nil {
+		return err
+	}
+	var files map[string][]byte
+	if err := json.Unmarshal(data, &files); err != nil {
+		return err
+	}
+	settings, err := axon.Load()
+	if err != nil {
+		return err
+	}
+	sink := runSink(settings)
+	if sink == nil {
+		return nil
+	}
+	return axon.PutAll(context.Background(), sink, files)
 }
 
 // startMeter applies the policy's daily cap for this agent. Today's spend so

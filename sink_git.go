@@ -54,29 +54,51 @@ func (s GitSink) sync(ctx context.Context) error {
 }
 
 func (s GitSink) Put(ctx context.Context, name string, data []byte) error {
-	if err := s.sync(ctx); err != nil {
-		return err
-	}
-	if err := (FSSink{Root: s.dir()}).Put(ctx, name, data); err != nil {
-		return err
-	}
-	if err := s.git(ctx, "add", "--", name); err != nil {
-		return err
-	}
-	if s.git(ctx, "diff", "--cached", "--quiet") == nil {
-		return nil // unchanged
-	}
-	if err := s.git(ctx, "-c", "user.name=axon", "-c", "user.email=axon@localhost", "commit", "-qm", name+" [skip ci]"); err != nil {
-		return err
+	return s.PutAll(ctx, map[string][]byte{name: data})
+}
+
+// PutAll commits files in one commit and pushes it. It pushes from the clone
+// as it is and fetches only when the push is rejected, so the usual write is
+// one push, not a fetch and a push.
+func (s GitSink) PutAll(ctx context.Context, files map[string][]byte) error {
+	if _, err := os.Stat(filepath.Join(s.dir(), ".git")); err != nil {
+		if err := s.sync(ctx); err != nil {
+			return err
+		}
 	}
 	var err error
 	for i := 0; i < 3; i++ {
-		if err = s.git(ctx, "push", "-q"); err == nil {
+		if i > 0 {
+			if err := s.sync(ctx); err != nil {
+				return err
+			}
+		}
+		var changed bool
+		if changed, err = s.commit(ctx, files); err != nil || !changed {
+			return err
+		}
+		if err = s.git(ctx, "push", "-q", "origin", "HEAD"); err == nil {
 			return nil
 		}
-		_ = s.git(ctx, "pull", "-q", "--rebase")
 	}
 	return err
+}
+
+func (s GitSink) commit(ctx context.Context, files map[string][]byte) (bool, error) {
+	names := make([]string, 0, len(files))
+	for name, data := range files {
+		if err := (FSSink{Root: s.dir()}).Put(ctx, name, data); err != nil {
+			return false, err
+		}
+		names = append(names, name)
+	}
+	if err := s.git(ctx, append([]string{"add", "--"}, names...)...); err != nil {
+		return false, err
+	}
+	if s.git(ctx, "diff", "--cached", "--quiet") == nil {
+		return false, nil // unchanged
+	}
+	return true, s.git(ctx, "-c", "user.name=axon", "-c", "user.email=axon@localhost", "commit", "-qm", strings.Join(names, " ")+" [skip ci]")
 }
 
 // Get reads from the clone as of the last sync (List syncs).

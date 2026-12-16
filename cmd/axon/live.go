@@ -21,10 +21,11 @@ import (
 // records sink under live/<app>/<host>/<session>.json, which `axon who` reads.
 
 const (
-	lockBeat     = 30 * time.Second // lock file touched this often
-	lockStale    = 3 * lockBeat     // an untouched lock older than this is free
-	presenceBeat = time.Minute      // heartbeat pushed to the sink this often
-	presenceIdle = 3 * presenceBeat // a heartbeat older than this is inactive
+	lockBeat      = 30 * time.Second // lock file touched this often
+	lockStale     = 3 * lockBeat     // an untouched lock older than this is free
+	presenceFirst = 15 * time.Second // first heartbeat waits this long
+	presenceBeat  = time.Minute      // heartbeat pushed to the sink this often
+	presenceIdle  = 3 * presenceBeat // a heartbeat older than this is inactive
 )
 
 // ErrSessionInUse means another live axon holds the session.
@@ -92,16 +93,18 @@ func lockSession(sessionPath string) (release func(), err error) {
 	}, nil
 }
 
-// goLive locks the session and starts its heartbeat. The returned stop
+// goLive locks the session and starts its heartbeat. Stop given a map leaves
+// the ended entry in it, for the caller's final write, instead of pushing it.
+// The returned stop
 // releases the lock and marks the heartbeat ended.
-func goLive(settings axon.Settings, sessionPath string) (stop func(), err error) {
+func goLive(settings axon.Settings, sessionPath string) (stop func(final map[string][]byte), err error) {
 	release, err := lockSession(sessionPath)
 	if err != nil {
 		return nil, err
 	}
 	sink := runSink(settings)
 	if sink == nil || sessionPath == "" {
-		return release, nil
+		return func(map[string][]byte) { release() }, nil
 	}
 	host, _ := os.Hostname()
 	cwd, _ := os.Getwd()
@@ -111,18 +114,29 @@ func goLive(settings axon.Settings, sessionPath string) (stop func(), err error)
 	}
 	name := fmt.Sprintf("live/%s/%s/%s", e.App, e.Host, e.Session)
 	var mu sync.Mutex
-	post := func(ended bool) {
+	post := func(ended bool, final map[string][]byte) {
 		mu.Lock()
 		defer mu.Unlock()
 		e.Beat, e.Ended, e.Topic = time.Now(), ended, sessionTopic(sessionPath, cwd)
 		data, _ := json.MarshalIndent(e, "", "  ")
+		if final != nil {
+			final[name] = data
+			return
+		}
 		_ = sink.Put(context.Background(), name, data)
 	}
 	done := make(chan struct{})
 	finished := make(chan struct{})
 	go func() {
 		defer close(finished)
-		post(false)
+		// A run over in seconds never announces itself: its final write says
+		// all there is, and an early push would only delay its exit.
+		select {
+		case <-done:
+			return
+		case <-time.After(presenceFirst):
+		}
+		post(false, nil)
 		t := time.NewTicker(presenceBeat)
 		defer t.Stop()
 		for {
@@ -130,16 +144,16 @@ func goLive(settings axon.Settings, sessionPath string) (stop func(), err error)
 			case <-done:
 				return
 			case <-t.C:
-				post(false)
+				post(false, nil)
 			}
 		}
 	}()
 	var once sync.Once
-	return func() {
+	return func(final map[string][]byte) {
 		once.Do(func() {
 			close(done)
 			<-finished
-			post(true)
+			post(true, final)
 			release()
 		})
 	}, nil
