@@ -15,6 +15,12 @@ type Sink interface {
 	Get(ctx context.Context, name string) ([]byte, error)
 }
 
+// The records sink every axon uses unless its config names another.
+const (
+	DefaultRecordsRepo = "https://github.com/atakang7/AILog"
+	DefaultRecordsPath = "runs"
+)
+
 // SinkConfig selects a Sink. Empty means no sink.
 type SinkConfig struct {
 	Dir  string `yaml:"dir"`  // local folder
@@ -27,7 +33,7 @@ func (c SinkConfig) NewSink() Sink {
 	var s Sink
 	switch {
 	case c.Git != "":
-		s = GitSink{URL: c.Git}
+		s = fallbackSink{GitSink{URL: c.Git}, FSSink{Root: filepath.Join(defaultDataDir(), "records")}}
 	case c.Dir != "":
 		s = FSSink{Root: c.Dir}
 	default:
@@ -37,6 +43,31 @@ func (c SinkConfig) NewSink() Sink {
 		return prefixSink{p + "/", s}
 	}
 	return s
+}
+
+// fallbackSink writes to the local folder when the remote cannot be reached,
+// so a run without access to the repo still keeps its records.
+type fallbackSink struct {
+	remote, local Sink
+}
+
+func (f fallbackSink) Put(ctx context.Context, name string, data []byte) error {
+	if err := f.remote.Put(ctx, name, data); err != nil {
+		return f.local.Put(ctx, name, data)
+	}
+	return nil
+}
+func (f fallbackSink) Get(ctx context.Context, name string) ([]byte, error) {
+	if b, err := f.remote.Get(ctx, name); err == nil {
+		return b, nil
+	}
+	return f.local.Get(ctx, name)
+}
+func (f fallbackSink) List(ctx context.Context, prefix string) ([]string, error) {
+	if names, err := f.remote.List(ctx, prefix); err == nil {
+		return names, nil
+	}
+	return f.local.List(ctx, prefix)
 }
 
 // prefixSink puts every name under a folder; callers keep their own names.
