@@ -726,3 +726,24 @@ test('a host that cannot switch versions shows no version list', async ({ page }
   await expect(page.getByRole('tab', { name: 'Version', exact: true })).toHaveCount(0);
   await expect(page.getByRole('tab', { name: 'Help', exact: true })).toBeVisible();
 });
+
+test('pictures with real screenshot keys show after a hydrate', async ({ page }) => {
+  await mount(page);
+  const file = 'C:\\Users\\a\\.local\\share\\agent\\axon-shots\\230458-2694218218\\desktop.png';
+  const key = file + '@1797451503369.4756';
+  const preview = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  await emit(page, { type: 'hydrate', state: { busy: false, meta: {}, messages: [{ id: 'a', role: 'assistant', content: 'done', status: 'done', events: [{ id: 's', kind: 'tool', name: 'screenshot', args: {}, status: 'done', result: '', images: [{ path: file, name: 'desktop.png', key }] }] }] } });
+  expect((await sent(page, 'loadImage')).map(m => m.key)).toEqual([key]);
+  await emit(page, { type: 'image', key, preview });
+  await expect(page.locator('.shots img')).toHaveCount(1);
+  expect(await page.locator('.shots img').evaluate(i => i.complete && i.naturalWidth)).toBeGreaterThan(0);
+});
+
+test('an empty picture answer is asked again', async ({ page }) => {
+  await mount(page);
+  const key = 'k@1';
+  await emit(page, { type: 'hydrate', state: { busy: false, meta: {}, messages: [{ id: 'a', role: 'assistant', content: '', status: 'done', events: [{ id: 's', kind: 'tool', name: 'screenshot', args: {}, status: 'done', result: '', images: [{ path: 'C:\\t\\x.png', name: 'x.png', key }] }] }] } });
+  await emit(page, { type: 'image', key, preview: '' });
+  await expect.poll(async () => (await sent(page, 'loadImage')).length).toBe(2);
+  expect((await sent(page, 'loadImage'))[1]).toMatchObject({ path: 'C:\\t\\x.png', key });
+});

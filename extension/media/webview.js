@@ -589,8 +589,19 @@
     }
     return h("button", { class: "browser-shot", title: image.path, "aria-label": "Open image " + image.name, onclick: () => post("openAttachment", { path: image.path }) }, img);
   }
+  // An empty answer (file not on disk yet, host busy) is asked again, a few
+  // times, instead of leaving the card blank for good.
+  const pictureTries = new Map();
   function pictureLoaded(key, preview) {
-    pictures.set(key, preview || "");
+    if (!preview) {
+      const tries = (pictureTries.get(key) || 0) + 1;
+      pictureTries.set(key, tries);
+      const img = [...document.querySelectorAll("img[data-shot]")].find((i) => i.dataset.shot === key);
+      if (tries <= 5 && img) setTimeout(() => post("loadImage", { path: img.closest("button").title, key }), 400 * tries);
+      else pictures.set(key, "");
+      return;
+    }
+    pictures.set(key, preview);
     if (preview) for (const img of document.querySelectorAll("img[data-shot]")) if (img.dataset.shot === key) img.src = preview;
   }
 
