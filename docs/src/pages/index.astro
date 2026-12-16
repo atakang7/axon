@@ -1,0 +1,6 @@
+---
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+const landing = readFileSync(join(process.cwd(), 'public/landing.html'), 'utf8');
+---
+<Fragment set:html={landing} />

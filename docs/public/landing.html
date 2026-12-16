@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Axon — The coding agent that finishes the job.</title>
+<meta name="description" content="Axon is a coding agent for your terminal, editor, and browser. One binary, any model. It reads the repo, runs the tests, fixes the bug, and ships the change." />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M3 17 L10 3 L17 17' stroke='%23000' stroke-width='1.8' fill='none'/%3E%3Crect x='8.3' y='12' width='3.4' height='3.4' fill='%23000'/%3E%3C/svg%3E" />
+<style>
+  :root{
+    --bg:#000;--panel:#090909;--panel-2:#101010;--ink:#fff;--soft:#a8a8a8;--faint:#6d6d6d;--ghost:#363636;
+    --line:#1c1c1c;--line-lit:#2e2e2e;--line-hot:#fff;
+    --mono:ui-monospace,"JetBrains Mono","SF Mono","Cascadia Mono",Menlo,Consolas,monospace;
+    --sans:"Inter","Helvetica Neue",-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;
+    --gut:32px;
+    --ease:cubic-bezier(.16,.84,.31,1);
+  }
+  *{box-sizing:border-box;border-radius:0}
+  html{-webkit-text-size-adjust:100%;scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);-webkit-font-smoothing:antialiased;line-height:1.5;overflow-x:hidden}
+  a{color:inherit;text-decoration:none}
+  code{font-family:var(--mono)}
+  ::selection{background:#fff;color:#000}
+  .shell{max-width:1280px;margin:0 auto;padding:0 var(--gut);position:relative}
+  section{border-bottom:1px solid var(--line);position:relative}
+
+  @keyframes rise{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
+  @keyframes blink{50%{opacity:0}}
+  @keyframes ticker{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+  .r{animation:rise .8s var(--ease) both}
+  .d1{animation-delay:.05s}.d2{animation-delay:.14s}.d3{animation-delay:.24s}.d4{animation-delay:.36s}.d5{animation-delay:.5s}
+  .reveal{opacity:0;transform:translateY(18px);transition:opacity .7s var(--ease),transform .7s var(--ease)}
+  .reveal.in{opacity:1;transform:none}
+
+  /* nav */
+  header{position:sticky;top:0;z-index:60;background:rgba(0,0,0,.82);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+  .nav{display:flex;align-items:center;height:62px;gap:34px}
+  .brand{display:flex;align-items:center;gap:10px;font-size:15px;font-weight:650;letter-spacing:-.02em}
+  .brand svg{display:block}
+  .nav-links{display:flex;gap:28px;margin-left:auto;font-family:var(--mono);font-size:11px;letter-spacing:.13em;text-transform:uppercase;color:var(--faint)}
+  .nav-links a{transition:color .15s}
+  .nav-links a:hover{color:var(--ink)}
+  .nav-cta{font-family:var(--mono);font-size:11px;letter-spacing:.12em;text-transform:uppercase;background:#fff;color:#000;padding:9px 16px;font-weight:600;transition:opacity .15s}
+  .nav-cta:hover{opacity:.82}
+
+  /* hero */
+  .hero{overflow:hidden;border-bottom:0}
+  .hero::before{content:"";position:absolute;inset:0;pointer-events:none;
+    background-image:linear-gradient(to right,rgba(255,255,255,.06) 1px,transparent 1px),linear-gradient(to bottom,rgba(255,255,255,.06) 1px,transparent 1px);
+    background-size:64px 64px;mask-image:radial-gradient(ellipse 85% 75% at 62% 28%,#000 25%,transparent 100%)}
+  .hero::after{content:"";position:absolute;left:0;right:0;bottom:0;height:1px;background:var(--line)}
+  .hero-inner{display:grid;grid-template-columns:minmax(0,1.04fr) minmax(0,.96fr);align-items:stretch}
+  .hero-copy{padding:104px 56px 92px 0;border-right:1px solid var(--line);display:flex;flex-direction:column;justify-content:center;min-width:0}
+  .badge{display:inline-flex;align-items:center;gap:10px;font-family:var(--mono);font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--soft);margin-bottom:30px}
+  .badge i{width:7px;height:7px;background:#fff;display:block;animation:blink 2.2s steps(1) infinite}
+  h1{margin:0;font-size:clamp(48px,5.9vw,86px);line-height:.92;letter-spacing:-.055em;font-weight:620}
+  h1 span{color:var(--faint)}
+  .hero-sub{margin:28px 0 0;font-size:17.5px;line-height:1.6;color:var(--soft);max-width:47ch}
+  .hero-sub b{color:var(--ink);font-weight:550}
+  .hero-actions{display:flex;align-items:center;gap:24px;margin-top:36px;flex-wrap:wrap}
+  .btn{display:inline-flex;align-items:center;gap:12px;background:#fff;color:#000;font-family:var(--mono);font-size:12px;letter-spacing:.1em;text-transform:uppercase;font-weight:650;padding:15px 22px;transition:transform .18s var(--ease),opacity .15s}
+  .btn:hover{transform:translateY(-2px);opacity:.88}
+  .quiet{font-family:var(--mono);font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--soft);border-bottom:1px solid var(--line-lit);padding-bottom:4px;transition:color .15s,border-color .15s}
+  .quiet:hover{color:var(--ink);border-color:var(--ink)}
+  .hero-install{margin-top:40px;display:flex;align-items:center;gap:14px;background:var(--panel);border:1px solid var(--line-lit);padding:14px 16px;font-family:var(--mono);font-size:12.5px;color:var(--ink);max-width:100%;overflow:hidden;transition:border-color .2s}
+  .hero-install:hover{border-color:#555}
+  .hero-install .p{color:var(--faint);flex:none}
+  .hero-install code{flex:1;min-width:0;overflow-x:auto;white-space:nowrap;scrollbar-width:none}
+  .hero-install code::-webkit-scrollbar{display:none}
+  .copy{border:1px solid var(--line-lit);background:transparent;color:var(--faint);font-family:var(--mono);font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;padding:6px 10px;cursor:pointer;flex:none;transition:all .15s}
+  .copy:hover{background:#fff;border-color:#fff;color:#000}
+
+  .hero-demo{padding:64px 0 64px 56px;display:flex;flex-direction:column;justify-content:center;min-width:0}
+  .term{background:var(--panel);border:1px solid var(--line-lit);display:flex;flex-direction:column;min-width:0;box-shadow:0 50px 100px -30px rgba(255,255,255,.09)}
+  .term-bar{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--line);font-family:var(--mono);font-size:11px;color:var(--faint)}
+  .term-bar b{color:var(--ink);font-weight:500}
+  .term-bar .dots{display:flex;gap:6px;margin-right:6px}
+  .term-bar .dots i{width:9px;height:9px;border:1px solid var(--line-lit);display:block}
+  .term-bar .state{margin-left:auto;color:var(--ink);display:flex;align-items:center;gap:7px}
+  .term-bar .state i{width:6px;height:6px;background:#fff;animation:blink 1.6s steps(1) infinite}
+  .term-body{padding:20px 20px 22px;display:flex;flex-direction:column;gap:10px;font-family:var(--mono);font-size:12.5px;line-height:1.62;min-height:346px}
+  .ln{display:block;white-space:pre-wrap;word-break:break-word;opacity:0;animation:in .3s ease-out both}
+  @keyframes in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+  .s1{animation-delay:.45s}.s2{animation-delay:.85s}.s3{animation-delay:1.15s}.s4{animation-delay:1.45s}.s5{animation-delay:1.85s}.s6{animation-delay:2.2s}.s7{animation-delay:2.55s}.s8{animation-delay:2.95s}.s9{animation-delay:3.3s}.s10{animation-delay:3.65s}
+  .t-prompt{color:#fff;font-weight:600}
+  .t-tool{color:#fff}
+  .t-dim{color:var(--faint)}
+  .t-ok{color:#fff}
+  .t-rule{color:var(--soft)}
+  .caret{display:inline-block;width:7px;height:13px;background:#fff;vertical-align:-2px;animation:blink 1s steps(1) infinite}
+  .term-foot{display:flex;gap:18px;flex-wrap:wrap;padding:10px 16px;border-top:1px solid var(--line);font-family:var(--mono);font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--faint)}
+
+  /* ticker */
+  .ticker{border-top:1px solid var(--line);overflow:hidden;padding:16px 0;background:#000}
+  .ticker-track{display:flex;width:max-content;animation:ticker 38s linear infinite}
+  .ticker-track span{font-family:var(--mono);font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--faint);padding:0 26px;white-space:nowrap}
+  .ticker-track span b{color:var(--ink);font-weight:500}
+
+  /* stats */
+  .stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
+  .stats div{padding:26px 24px;border-right:1px solid var(--line)}
+  .stats div:first-child{padding-left:0}
+  .stats div:last-child{border-right:0}
+  .stats b{display:block;font-size:27px;letter-spacing:-.045em;font-weight:600;line-height:1}
+  .stats span{display:block;margin-top:9px;font-family:var(--mono);font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--faint)}
+
+  /* section heads */
+  .sec{padding:104px 0}
+  .sec-head{display:grid;grid-template-columns:repeat(12,1fr);align-items:end;margin-bottom:56px}
+  .sec-head .kick{grid-column:1 / -1;font-family:var(--mono);font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--faint);margin-bottom:18px}
+  .sec-head h2{grid-column:1 / span 7;margin:0;font-size:clamp(32px,3.8vw,50px);line-height:1;letter-spacing:-.048em;font-weight:600;padding-right:40px}
+  .sec-head h2 em{font-style:normal;color:var(--faint)}
+  .sec-head p{grid-column:8 / -1;margin:0;font-size:15.5px;line-height:1.65;color:var(--soft);border-left:1px solid var(--line);padding-left:32px}
+
+  /* claim blocks */
+  .claims{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-top:1px solid var(--line);border-left:1px solid var(--line)}
+  .claim{padding:38px 30px 42px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);position:relative;transition:background .2s}
+  .claim:hover{background:var(--panel)}
+  .claim .k{font-family:var(--mono);font-size:11px;letter-spacing:.14em;color:var(--ghost)}
+  .claim h3{margin:20px 0 12px;font-size:23px;font-weight:580;letter-spacing:-.03em;line-height:1.15}
+  .claim p{margin:0;font-size:14.5px;line-height:1.62;color:var(--soft)}
+  .claim::after{content:"";position:absolute;left:0;right:0;top:-1px;height:1px;background:#fff;transform:scaleX(0);transform-origin:left;transition:transform .35s var(--ease)}
+  .claim:hover::after{transform:scaleX(1)}
+
+  /* compare */
+  .diff{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);border-top:1px solid var(--line)}
+  .diff-col{padding:34px 0 38px}
+  .diff-col + .diff-col{border-left:1px solid var(--line);padding-left:40px}
+  .diff-col:first-child{padding-right:40px}
+  .diff-col .lab{font-family:var(--mono);font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--faint);margin-bottom:22px;display:block}
+  .diff-col.agent .lab{color:#fff}
+  .chat{font-family:var(--mono);font-size:12.5px;line-height:1.8;color:var(--faint);margin:0;white-space:pre-wrap}
+  .chat s{text-decoration:none;color:var(--ghost)}
+  .agent-list{display:grid;gap:0;font-family:var(--mono);font-size:12.5px}
+  .agent-list div{display:grid;grid-template-columns:56px minmax(0,1fr);gap:14px;padding:12px 0;border-bottom:1px solid var(--line);color:var(--soft)}
+  .agent-list div:last-child{border-bottom:0}
+  .agent-list b{color:#fff;font-weight:500}
+  .agent-list i{font-style:normal;color:var(--faint)}
+
+  /* features grid */
+  .feats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-top:1px solid var(--line);border-left:1px solid var(--line)}
+  .feat{padding:30px 28px 34px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);position:relative;transition:background .18s}
+  .feat:hover{background:var(--panel)}
+  .feat.wide{grid-column:span 2}
+  .feat .num{font-family:var(--mono);font-size:11px;letter-spacing:.14em;color:var(--ghost)}
+  .feat h3{margin:18px 0 10px;font-size:20px;font-weight:570;letter-spacing:-.026em}
+  .feat p{margin:0;font-size:14.5px;line-height:1.62;color:var(--soft)}
+  .feat code{font-size:12.5px;color:var(--ink);background:var(--panel-2);border:1px solid var(--line-lit);padding:1px 6px}
+  .feat::after{content:"";position:absolute;left:28px;right:28px;top:-1px;height:1px;background:#fff;transform:scaleX(0);transform-origin:left;transition:transform .3s var(--ease)}
+  .feat:hover::after{transform:scaleX(1)}
+
+  /* surfaces */
+  .surfaces{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);border-top:1px solid var(--line)}
+  .surf-list{display:flex;flex-direction:column;border-right:1px solid var(--line)}
+  .surf{padding:26px 32px 26px 0;border-bottom:1px solid var(--line);display:grid;grid-template-columns:76px minmax(0,1fr);gap:20px;align-items:baseline;cursor:pointer;transition:padding-left .22s var(--ease),background .2s}
+  .surf:last-child{border-bottom:0}
+  .surf .tag{font-family:var(--mono);font-size:11px;letter-spacing:.12em;color:var(--faint);transition:color .2s}
+  .surf h3{margin:0;font-size:19px;font-weight:560;letter-spacing:-.02em}
+  .surf p{margin:6px 0 0;font-size:14px;color:var(--soft);line-height:1.55}
+  .surf code{font-size:12px;color:var(--soft)}
+  .surf.on{padding-left:16px;background:var(--panel)}
+  .surf.on .tag{color:#fff}
+  .surf-panel{padding:32px 0 32px 40px;display:flex;align-items:center;min-width:0}
+  .surf-panel pre{margin:0;width:100%;background:var(--panel);border:1px solid var(--line-lit);padding:22px 24px;font-family:var(--mono);font-size:12.5px;line-height:1.7;color:var(--soft);overflow-x:auto;white-space:pre-wrap;word-break:break-word;min-height:250px}
+  .surf-panel pre b{color:#fff;font-weight:500}
+  .surf-panel pre i{font-style:normal;color:var(--faint)}
+  .surf-panel pre u{text-decoration:none;color:#fff}
+
+  /* install */
+  .install{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .inst-l{padding:88px 56px 88px 0;border-right:1px solid var(--line)}
+  .inst-l h2{margin:0 0 14px;font-size:clamp(30px,3.2vw,44px);letter-spacing:-.05em;line-height:1.02;font-weight:600}
+  .inst-l p{margin:0;font-size:15.5px;line-height:1.65;color:var(--soft);max-width:40ch}
+  .inst-r{padding:88px 0 88px 56px;display:flex;flex-direction:column;justify-content:center;min-width:0}
+  .cmd{display:flex;align-items:center;gap:14px;background:var(--panel);border:1px solid var(--line-lit);padding:17px 18px;font-family:var(--mono);font-size:13px;color:var(--ink);overflow-x:auto;white-space:nowrap;transition:border-color .2s}
+  .cmd:hover{border-color:#555}
+  .cmd .p{color:var(--faint)}
+  .cmd + .cmd{margin-top:12px}
+  .steps{margin:28px 0 0;display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid var(--line)}
+  .steps div{padding:16px 16px 0 0;font-family:var(--mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--faint)}
+  .steps b{display:block;color:var(--ink);font-weight:500;margin-bottom:4px}
+
+  /* cta */
+  .cta{padding:128px 0;text-align:center;overflow:hidden;border-bottom:0}
+  .cta::before{content:"";position:absolute;inset:0;background:radial-gradient(ellipse 62% 72% at 50% 50%,rgba(255,255,255,.1),transparent 70%);pointer-events:none}
+  .cta::after{content:"";position:absolute;inset:0;pointer-events:none;
+    background-image:linear-gradient(to right,rgba(255,255,255,.05) 1px,transparent 1px),linear-gradient(to bottom,rgba(255,255,255,.05) 1px,transparent 1px);
+    background-size:64px 64px;mask-image:radial-gradient(ellipse 60% 70% at 50% 50%,#000 10%,transparent 100%)}
+  .cta .shell{z-index:1}
+  .cta h2{position:relative;margin:0;font-size:clamp(40px,6.4vw,86px);line-height:.93;letter-spacing:-.058em;font-weight:620}
+  .cta h2 span{color:var(--faint)}
+  .cta p{position:relative;margin:24px auto 0;font-size:16.5px;color:var(--soft);max-width:54ch;line-height:1.6}
+  .cta .actions{position:relative;display:flex;justify-content:center;gap:24px;margin-top:38px;flex-wrap:wrap}
+  .cta .cmd{display:inline-flex;margin:36px auto 0;max-width:100%}
+
+  footer{padding:28px 0 40px}
+  .foot{display:flex;gap:26px;flex-wrap:wrap;align-items:center;font-family:var(--mono);font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--faint)}
+  .foot nav{display:flex;gap:24px;margin-left:auto}
+  .foot a:hover{color:var(--ink)}
+
+  @media (max-width:980px){
+    :root{--gut:20px}
+    .hero-inner{grid-template-columns:1fr}
+    .hero-copy{padding:60px 0 48px;border-right:0;border-bottom:1px solid var(--line)}
+    .hero-demo{padding:36px 0 48px}
+    .stats{grid-template-columns:repeat(2,1fr)}
+    .stats div{border-bottom:1px solid var(--line);padding:20px 16px 20px 0}
+    .stats div:nth-child(odd){border-right:1px solid var(--line)}
+    .stats div:nth-child(even){border-right:0;padding-left:16px}
+    .stats div:last-child{border-bottom:0}
+    .sec{padding:68px 0}
+    .sec-head{grid-template-columns:1fr;gap:18px;margin-bottom:38px}
+    .sec-head h2,.sec-head p,.sec-head .kick{grid-column:1 / -1;padding:0;border-left:0}
+    .claims{grid-template-columns:1fr}
+    .diff{grid-template-columns:1fr}
+    .diff-col, .diff-col + .diff-col{border-left:0;padding:30px 0}
+    .diff-col + .diff-col{border-top:1px solid var(--line)}
+    .feats{grid-template-columns:1fr}
+    .feat.wide{grid-column:auto}
+    .surfaces{grid-template-columns:1fr}
+    .surf-list{border-right:0;border-bottom:1px solid var(--line)}
+    .surf{padding-right:0;grid-template-columns:64px minmax(0,1fr)}
+    .surf.on{padding-left:0;background:transparent}
+    .surf-panel{padding:24px 0;border-top:0}
+    .install{grid-template-columns:1fr}
+    .inst-l,.inst-r{padding:52px 0;border-right:0}
+    .inst-l{border-bottom:1px solid var(--line)}
+    .nav-links{display:none}
+    .nav{gap:16px}
+    .nav-cta{margin-left:auto}
+    .foot nav{margin-left:0;width:100%}
+  }
+  @media (prefers-reduced-motion:reduce){
+    .r,.caret,.badge i,.term-bar .state i,.ln{animation:none!important;opacity:1!important}
+    .ticker-track{animation:none!important}
+    .reveal{opacity:1!important;transform:none!important}
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="shell nav">
+    <a class="brand" href="#top" aria-label="Axon home">
+      <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+        <path d="M3 17 L10 3 L17 17" stroke="#fff" stroke-width="1.8" fill="none" stroke-linecap="square"/>
+        <rect x="8.3" y="12" width="3.4" height="3.4" fill="#fff"/>
+      </svg>
+      Axon
+    </a>
+    <nav class="nav-links">
+      <a href="#why">Why Axon</a>
+      <a href="#features">Features</a>
+      <a href="#surfaces">Surfaces</a>
+      <a href="#install">Install</a>
+      <a href="https://atakang7.github.io/axon/">Docs</a>
+    </nav>
+    <a class="nav-cta" href="https://github.com/atakang7/axon">GitHub ↗</a>
+  </div>
+</header>
+
+<main id="top">
+  <section class="hero">
+    <div class="shell hero-inner">
+      <div class="hero-copy">
+        <span class="badge r d1"><i></i>Coding agent · Go · MIT</span>
+        <h1 class="r d2">Your terminal<br />has a new<br /><span>engineer.</span></h1>
+        <p class="hero-sub r d3">Axon reads the repo, runs the tests, fixes the bug, and tells you what changed. One binary. Any model. <b>It finishes the job.</b></p>
+        <div class="hero-actions r d4">
+          <a class="btn" href="#install">Install the agent
+            <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M9.5 4l4 4-4 4" stroke="#000" stroke-width="1.7" fill="none" stroke-linecap="square"/></svg>
+          </a>
+          <a class="quiet" href="https://atakang7.github.io/axon/start/quickstart/">Read the quickstart</a>
+        </div>
+        <div class="hero-install r d5">
+          <span class="p">$</span>
+          <code id="hero-cmd">go install github.com/atakang7/axon/v2/cmd/axon@latest</code>
+          <button class="copy" type="button" data-copy="#hero-cmd">copy</button>
+        </div>
+      </div>
+
+      <div class="hero-demo r d3">
+        <div class="term" aria-label="Axon session">
+          <div class="term-bar">
+            <span class="dots"><i></i><i></i><i></i></span>
+            <b>axon</b><span>~/axon</span>
+            <span class="state"><i></i><span id="state">done</span></span>
+          </div>
+          <div class="term-body" id="term">
+            <span class="ln t-prompt s1">› fix the flaky spinner test and open a PR</span>
+            <span class="ln t-tool s2">  search  flaky → 3 files</span>
+            <span class="ln t-tool s3">  read    internal/ui/spinner_test.go</span>
+            <span class="ln t-dim s4">  exec    go test ./internal/ui -count=20</span>
+            <span class="ln t-ok s5">  ✓ 1 failure at run 14/20</span>
+            <span class="ln t-tool s6">  read    internal/ui/spinner.go</span>
+            <span class="ln t-tool s7">  edit    spinner_test.go  +2 −1</span>
+            <span class="ln t-dim s8">  exec    go test ./...  PASS</span>
+            <span class="ln t-rule s9">Fixed: the ticker raced the frame index. The test now</span>
+            <span class="ln t-rule s10">waits on the channel instead of the clock.<span class="caret"></span></span>
+          </div>
+          <div class="term-foot"><span>deepseek-v3.2</span><span>turn 1 · 2.1s</span><span>ctx 4.2k</span><span>session saved</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="ticker" aria-hidden="true">
+    <div class="ticker-track">
+      <span><b>Read</b> · write · edit · undo</span>
+      <span><b>Exec</b> foreground + background</span>
+      <span><b>Search</b> ripgrep-backed</span>
+      <span><b>Sessions</b> persistent · resumable</span>
+      <span><b>Context</b> projected · pruned</span>
+      <span><b>Retries</b> on 429/5xx</span>
+      <span><b>MCP</b> stdio · HTTP</span>
+      <span><b>Events</b> for any UI</span>
+      <span><b>ACP</b> VS Code extension</span>
+      <span><b>Chrome</b> browser bridge</span>
+      <span><b>Read</b> · write · edit · undo</span>
+      <span><b>Exec</b> foreground + background</span>
+      <span><b>Search</b> ripgrep-backed</span>
+      <span><b>Sessions</b> persistent · resumable</span>
+      <span><b>Context</b> projected · pruned</span>
+      <span><b>Retries</b> on 429/5xx</span>
+      <span><b>MCP</b> stdio · HTTP</span>
+      <span><b>Events</b> for any UI</span>
+      <span><b>ACP</b> VS Code extension</span>
+      <span><b>Chrome</b> browser bridge</span>
+    </div>
+  </div>
+
+  <section>
+    <div class="shell">
+      <div class="stats">
+        <div><b>1 binary</b><span>go install, no runtime</span></div>
+        <div><b>7 tools</b><span>read · write · exec · search · task</span></div>
+        <div><b>Any model</b><span>OpenAI-compatible endpoint</span></div>
+        <div><b>4 surfaces</b><span>CLI · TUI · ACP · Chrome</span></div>
+        <div><b>MIT</b><span>open source</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" id="why">
+    <div class="shell">
+      <div class="sec-head reveal">
+        <span class="kick">01 · The difference</span>
+        <h2>It doesn't suggest a diff.<br /><em>It makes one.</em></h2>
+        <p>Most assistants stop at advice. Axon owns the whole turn — calling the model, running tools, reading the output, retrying, and continuing until the problem is actually solved.</p>
+      </div>
+      <div class="diff reveal">
+        <div class="diff-col">
+          <span class="lab">A chat window</span>
+          <pre class="chat">you  › fix the flaky spinner test
+
+bot  › Sure! Here's a change you
+       could try in spinner_test.go:
+
+       <s>@@ -12,7 +12,7 @@</s>
+       <s>...</s>
+
+you  › run the tests
+bot  › I can't run code. Paste the error?</pre>
+        </div>
+        <div class="diff-col agent">
+          <span class="lab">Axon</span>
+          <div class="agent-list">
+            <div><b>search</b><span>finds the test and the spinner it exercises</span></div>
+            <div><b>exec</b><span>reproduces the failure — 1 fail in 20 runs</span></div>
+            <div><b>edit</b><span>patches the race, atomically, undoable</span></div>
+            <div><b>exec</b><span>re-runs the suite · <i>PASS</i></span></div>
+            <div><b>done</b><span>reports what changed and why</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" id="features">
+    <div class="shell">
+      <div class="sec-head reveal">
+        <span class="kick">02 · What it does</span>
+        <h2>Everything a real session needs. <em>Built in.</em></h2>
+        <p>No glue scripts, no wrapper stack. The tools, the loop, the sessions, the retries — all wired together in one Go binary.</p>
+      </div>
+      <div class="feats reveal">
+        <article class="feat"><span class="num">01</span><h3>Reads and writes the repo</h3><p>Slices files, globs, greps with ripgrep, edits atomically, and can <code>Undo()</code> every change it made.</p></article>
+        <article class="feat"><span class="num">02</span><h3>Runs the shell</h3><p>Foreground commands with timeouts, background servers and watchers in managed process groups, killed cleanly on exit.</p></article>
+        <article class="feat"><span class="num">03</span><h3>Survives real APIs</h3><p>SSE streams reassembled, retries on 429/5xx, leaked tool markup detected and retried instead of ending the turn.</p></article>
+        <article class="feat"><span class="num">04</span><h3>Keeps long sessions cheap</h3><p>History stays intact. Context is projected: old blocks collapse to one-line breadcrumbs, a cheap pruner parks stale ones.</p></article>
+        <article class="feat"><span class="num">05</span><h3>Plugs into your tools</h3><p>MCP servers over stdio or HTTP, custom tools through <code>NewTool</code>, structured events for any UI.</p></article>
+        <article class="feat"><span class="num">06</span><h3>Keeps secrets out of reach</h3><p>Tools get narrow capabilities and flat limits — never API keys, session history, or the tool registry.</p></article>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" id="surfaces">
+    <div class="shell">
+      <div class="sec-head reveal">
+        <span class="kick">03 · Where it runs</span>
+        <h2>One agent, four surfaces.</h2>
+        <p>Same loop, same sessions, same tools. Pick where you work — the terminal, your editor, or a browser tab.</p>
+      </div>
+      <div class="surfaces reveal">
+        <div class="surf-list" id="surf-list">
+          <div class="surf on" data-surf="0"><span class="tag">CLI</span><div><h3>One-shot and scriptable</h3><p>Pipe a prompt, get the answer on stdout, tool activity on stderr.</p></div></div>
+          <div class="surf" data-surf="1"><span class="tag">TUI</span><div><h3>Full-screen terminal session</h3><p>Streaming tokens, tool calls, context usage, slash commands.</p></div></div>
+          <div class="surf" data-surf="2"><span class="tag">ACP</span><div><h3>VS Code extension</h3><p>The editor talks to <code>axon</code> over the Agent Client Protocol.</p></div></div>
+          <div class="surf" data-surf="3"><span class="tag">CHROME</span><div><h3>Browser bridge</h3><p>Drive the tab you're looking at from the same agent loop.</p></div></div>
+        </div>
+        <div class="surf-panel"><pre id="surf-code"></pre></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="install" id="install">
+    <div class="inst-l reveal">
+      <h2>One line to<br />the terminal.</h2>
+      <p>Then point it at any OpenAI-compatible endpoint and start working.</p>
+    </div>
+    <div class="inst-r reveal">
+      <div class="cmd"><span class="p">$</span><code id="inst-cmd">go install github.com/atakang7/axon/v2/cmd/axon@latest</code><button class="copy" type="button" data-copy="#inst-cmd">copy</button></div>
+      <div class="cmd"><span class="p">$</span><code id="inst-run">axon</code><button class="copy" type="button" data-copy="#inst-run">copy</button></div>
+      <div class="steps">
+        <div><b>01</b>Install Go 1.22+</div>
+        <div><b>02</b>Set an API key</div>
+        <div><b>03</b>Run <code>axon</code></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="cta">
+    <div class="shell">
+      <h2 class="reveal">Stop prompting.<br /><span>Start shipping.</span></h2>
+      <p class="reveal">Install the agent, point it at your repo, and hand it the bug. Axon takes it from intent to execution.</p>
+      <div class="actions reveal">
+        <a class="btn" href="#install">Install Axon
+          <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M9.5 4l4 4-4 4" stroke="#000" stroke-width="1.7" fill="none" stroke-linecap="square"/></svg>
+        </a>
+        <a class="quiet" href="https://github.com/atakang7/axon">Star on GitHub</a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="shell foot">
+    <span>Axon · MIT</span>
+    <nav>
+      <a href="https://atakang7.github.io/axon/">Docs</a>
+      <a href="https://github.com/atakang7/axon">GitHub</a>
+      <a href="https://atakang7.github.io/axon/internals/architecture/">Architecture</a>
+      <a href="https://github.com/atakang7/axon/blob/main/LICENSE">License</a>
+    </nav>
+  </div>
+</footer>
+
+<script>
+(function () {
+  var panels = [
+    '<i>axon -p "why is this test flaky?"</i>\n\n<i># answer on stdout, tool activity on stderr — pipe it anywhere</i>\n<u>The spinner test asserts an exact frame index;</u>\n<u>a background ticker races the clock. Pin it to the channel.</u>',
+    '<b>› </b>fix the flaky test and run it 20 times\n\n<i>turn 1 · deepseek-v3.2</i>\n  search  flaky        <i>3 files</i>\n  read    internal/ui/spinner_test.go\n  exec    go test -count=20\n\n<u>✓ fixed · 20/20 passed · 2.1s</u>\n<i>ctx 4.2k · pruner idle · /undo available</i>',
+    '<i>// extension — talks to axon over ACP</i>\naxon  <u>← stdio JSON-RPC →</u>  VS Code\n\n  session_start · user_input\n  token · reasoning · tool_call\n  tool_result · usage · turn_end\n\n<u>one binary, same sessions as the terminal.</u>',
+    '<i>// chrome-extension — browser bridge</i>\naxon  <u>←→</u>  active tab\n\n  read    page DOM · console · network\n  exec    click · type · navigate\n  verify  element rendered\n\n<u>the same agent loop, pointed at the browser.</u>'
+  ];
+  var codeEl = document.getElementById('surf-code');
+  var surfs = Array.prototype.slice.call(document.querySelectorAll('.surf'));
+  function showSurf(i) {
+    surfs.forEach(function (s, j) { s.classList.toggle('on', i === j); });
+    codeEl.innerHTML = panels[i];
+  }
+  surfs.forEach(function (s, i) {
+    s.addEventListener('mouseenter', function () { showSurf(i); });
+    s.addEventListener('click', function () { showSurf(i); });
+  });
+  showSurf(0);
+
+  Array.prototype.slice.call(document.querySelectorAll('.copy')).forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var el = document.querySelector(btn.getAttribute('data-copy'));
+      var text = el.textContent.trim();
+      function done() { btn.textContent = 'copied'; setTimeout(function () { btn.textContent = 'copy'; }, 1400); }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done, fallback);
+      } else { fallback(); }
+      function fallback() {
+        var r = document.createRange(); r.selectNodeContents(el);
+        var s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+        done();
+      }
+    });
+  });
+
+  if ('IntersectionObserver' in window) {
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) {
+        if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); }
+      });
+    }, { threshold: 0.12 });
+    Array.prototype.slice.call(document.querySelectorAll('.reveal')).forEach(function (el) { io.observe(el); });
+  } else {
+    Array.prototype.slice.call(document.querySelectorAll('.reveal')).forEach(function (el) { el.classList.add('in'); });
+  }
+})();
+</script>
+</body>
+</html>
