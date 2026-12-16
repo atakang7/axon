@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Record the real Cortex TUI against a deterministic local OpenAI-compatible model.
+"""Record the real Axon TUI against a deterministic local OpenAI-compatible model.
 
-The model is scripted, but Cortex is not mocked: the binary runs through its real
+The model is scripted, but Axon is not mocked: the binary runs through its real
 Bubble Tea UI and Axon executes real search/read/write/exec tools against a
 disposable Go repository. The PTY is captured and rendered into the README GIF.
 
 The renderer deliberately looks like a normal terminal, not a product mockup.
-That is Cortex's UI: shell scrollback above a tiny live area, with no fake window
+That is Axon's UI: shell scrollback above a tiny live area, with no fake window
 chrome or alternate-screen frame invented for the README.
 """
 
@@ -31,7 +31,7 @@ COLS = 118
 ROWS = 30
 POLL = 0.075
 
-# Close to the dark GNOME-terminal palette in the real Cortex screenshot.
+# Close to the dark GNOME-terminal palette in the real Axon screenshot.
 BG = "#1d1b1b"
 DEFAULT_FG = "#d8dce8"
 
@@ -85,7 +85,7 @@ SCRIPT = [
             "path": "greeter.go",
             "mode": "replace_string",
             "old_str": 'return "hello"',
-            "content": 'return "hello, cortex"',
+            "content": 'return "hello, axon"',
         },
     ),
     tool_chunks(
@@ -130,7 +130,7 @@ class DemoHandler(http.server.BaseHTTPRequestHandler):
         self.send_header("Connection", "close")
         self.end_headers()
 
-        # Slow the scripted provider just enough for Cortex's actual spinner,
+        # Slow the scripted provider just enough for Axon's actual spinner,
         # tool-card and stream states to be visible in the recording.
         time.sleep(0.34)
         for item in SCRIPT[index]:
@@ -149,10 +149,10 @@ class Server(http.server.ThreadingHTTPServer):
 
 def setup_demo(root: Path, port: int, binary: str) -> tuple[Path, dict[str, str]]:
     home = root / "home"
-    repo = root / "cortex-demo"
+    repo = root / "axon-demo"
     bin_dir = root / "bin"
     (home / ".config" / "axon").mkdir(parents=True)
-    (home / ".config" / "cortex").mkdir(parents=True)
+    (home / ".config" / "axon").mkdir(parents=True)
     repo.mkdir(parents=True)
     bin_dir.mkdir(parents=True)
 
@@ -161,21 +161,21 @@ def setup_demo(root: Path, port: int, binary: str) -> tuple[Path, dict[str, str]
     (home / ".config" / "axon" / "axon.yaml").write_text(
         f"""providers:\n  demo:\n    base_url: http://127.0.0.1:{port}\n    models:\n      z-ai/glm-5.2:\n      deepseek/deepseek-v4-flash-0731:\nmodel:\n  exclude_reasoning: true\n  request_timeout: 30s\n  idle_timeout: 5s\n"""
     )
-    (home / ".config" / "cortex" / "config.yaml").write_text(
+    (home / ".config" / "axon" / "config.yaml").write_text(
         "provider: demo\nmodel: z-ai/glm-5.2\npruner:\n  provider: demo\n  model: deepseek/deepseek-v4-flash-0731\n"
     )
 
-    (repo / "go.mod").write_text("module example.com/cortex-demo\n\ngo 1.26.2\n")
+    (repo / "go.mod").write_text("module example.com/axon-demo\n\ngo 1.26.2\n")
     (repo / "greeter.go").write_text(
         'package demo\n\nfunc Greeting() string {\n\treturn "hello"\n}\n'
     )
     (repo / "greeter_test.go").write_text(
-        'package demo\n\nimport "testing"\n\nfunc TestGreeting(t *testing.T) {\n\tif got := Greeting(); got != "hello, cortex" {\n\t\tt.Fatalf("Greeting() = %q, want %q", got, "hello, cortex")\n\t}\n}\n'
+        'package demo\n\nimport "testing"\n\nfunc TestGreeting(t *testing.T) {\n\tif got := Greeting(); got != "hello, axon" {\n\t\tt.Fatalf("Greeting() = %q, want %q", got, "hello, axon")\n\t}\n}\n'
     )
 
-    # Launch Cortex through a real interactive shell so the GIF begins the way
-    # the product actually begins: shell prompt → `cortex` → trace → TUI.
-    target = bin_dir / "cortex"
+    # Launch Axon through a real interactive shell so the GIF begins the way
+    # the product actually begins: shell prompt → `axon` → trace → TUI.
+    target = bin_dir / "axon"
     try:
         target.symlink_to(Path(binary).resolve())
     except FileExistsError:
@@ -193,7 +193,7 @@ def setup_demo(root: Path, port: int, binary: str) -> tuple[Path, dict[str, str]
             "COLORTERM": "truecolor",
             "NO_COLOR": "",
             # A small two-line shell prompt in the spirit of the real capture.
-            "PS1": "\001\033[1;36m\002cortex-demo\001\033[0m\002 on \001\033[1;35m\002main\001\033[0m\002 via \001\033[1;36m\002go1.26.2\001\033[0m\002\n\001\033[1;32m\002❯\001\033[0m\002 ",
+            "PS1": "\001\033[1;36m\002axon-demo\001\033[0m\002 on \001\033[1;35m\002main\001\033[0m\002 via \001\033[1;36m\002go1.26.2\001\033[0m\002\n\001\033[1;32m\002❯\001\033[0m\002 ",
         }
     )
     return repo, env
@@ -251,7 +251,7 @@ def render(screen: pyte.Screen) -> Image.Image:
             used_font = font_bold if cell.bold else font
             d.text((pad_x + x * cell_w, pad_y + y * cell_h), ch, fill=fg, font=used_font)
 
-    # The cursor is part of Cortex's actual composer. Render a thin underline
+    # The cursor is part of Axon's actual composer. Render a thin underline
     # where the PTY says it is rather than inventing a marketing caret.
     if 0 <= screen.cursor.y < ROWS and 0 <= screen.cursor.x < COLS:
         x = pad_x + screen.cursor.x * cell_w
@@ -313,7 +313,7 @@ def record(binary: str, repo: Path, env: dict[str, str], output: Path) -> None:
 
     # Show the real shell launch instead of starting the binary off-screen.
     pump(0.8)
-    for ch in "cortex":
+    for ch in "axon":
         child.send(ch.encode())
         pump(0.07)
     pump(0.25)
@@ -328,7 +328,7 @@ def record(binary: str, repo: Path, env: dict[str, str], output: Path) -> None:
     child.send(b"\r")
 
     # Four real tool calls, then the streamed answer, then a brief idle hold so
-    # the final Cortex status line is readable before the GIF loops.
+    # the final Axon status line is readable before the GIF loops.
     pump(9.0)
     pump(1.6)
 
@@ -351,7 +351,7 @@ def record(binary: str, repo: Path, env: dict[str, str], output: Path) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--cortex", required=True)
+    parser.add_argument("--axon", required=True)
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
 
@@ -361,9 +361,9 @@ def main() -> None:
     thread.start()
 
     try:
-        with tempfile.TemporaryDirectory(prefix="cortex-readme-") as tmp:
-            repo, env = setup_demo(Path(tmp), port, args.cortex)
-            record(args.cortex, repo, env, args.output)
+        with tempfile.TemporaryDirectory(prefix="axon-readme-") as tmp:
+            repo, env = setup_demo(Path(tmp), port, args.axon)
+            record(args.axon, repo, env, args.output)
     finally:
         server.shutdown()
         server.server_close()

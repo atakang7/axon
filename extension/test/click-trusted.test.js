@@ -60,7 +60,7 @@ test('click by ref activates a press-handling Play button and reports its new st
   try {
     const page = await browser.newPage();
     await page.setContent(PAGE);
-    await page.evaluate(() => document.getElementById('play').setAttribute('data-cortex-uid', 'e20'));
+    await page.evaluate(() => document.getElementById('play').setAttribute('data-axon-uid', 'e20'));
     const cdp = await page.context().newCDPSession(page);
 
     const sw = loadWorker(page, cdp);

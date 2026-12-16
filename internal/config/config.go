@@ -1,12 +1,12 @@
-// Package config resolves the one thing cortex must decide before it can
+// Package config resolves the one thing axon must decide before it can
 // start: which model to talk to, with what role text, and which MCP servers
 // to spawn.
 //
 // axon owns the runtime — providers, credentials, tool caps, retry policy.
-// cortex owns the product — which of those providers to use, the role text
+// axon owns the product — which of those providers to use, the role text
 // that makes it a coding agent, and the terminal it talks through.
 //
-// This package is where that boundary is drawn. It reads cortex's own config,
+// This package is where that boundary is drawn. It reads axon's own config,
 // then hands the provider and model name to the caller so they can resolve it
 // against axon's Settings.
 //
@@ -32,7 +32,7 @@ import (
 // Config is the fully resolved answer: every field is final, nothing here
 // still needs the environment consulted. Load is the only constructor.
 type Config struct {
-	// Name labels this agent personality, e.g. "cortex" or "reviewer".
+	// Name labels this agent personality, e.g. "axon" or "reviewer".
 	Name string
 
 	// Provider is the axon provider name, e.g. "openrouter".
@@ -58,7 +58,7 @@ type Config struct {
 	Explorer ExplorerRef
 
 	// ContextLimit is the estimated input-token ceiling for one request, as
-	// cortex.yaml's context_limit set it. Nil means the config said nothing
+	// axon.yaml's context_limit set it. Nil means the config said nothing
 	// and axon's own model.context_limit decides; a non-nil zero means no
 	// ceiling at all.
 	//
@@ -107,7 +107,7 @@ var ErrNoModel = errors.New("config: no model configured")
 // ---------------------------------------------------------------------------
 
 // file mirrors the YAML on disk. Provider and model are plain strings that
-// reference entries in axon's config — cortex does not define endpoints or
+// reference entries in axon's config — axon does not define endpoints or
 // carry credentials.
 type file struct {
 	Name         string            `yaml:"name"`
@@ -129,7 +129,7 @@ type mcpSrv struct {
 type prunerFile struct {
 	Provider string `yaml:"provider"`
 	Model    string `yaml:"model"`
-	// Models configured the free review pool removed in cortex 2.21. It is
+	// Models configured the free review pool removed in axon 2.21. It is
 	// still read so an old config loads, and reported as ignored.
 	Models []string `yaml:"models,omitempty"`
 }
@@ -152,8 +152,8 @@ type explorerFile struct {
 //
 // Otherwise two sources are layered, each overriding the last:
 //
-//  1. the user config at ~/.config/cortex/config.yaml
-//  2. the project config at ./cortex.yaml
+//  1. the user config at ~/.config/axon/config.yaml
+//  2. the project config at ./axon.yaml
 //
 // The environment (LLM_PROVIDER, LLM_MODEL) overrides both, so a one-off
 // shell export can switch models without editing anything.
@@ -420,7 +420,7 @@ func looksLikePath(v string) bool {
 // and field order are preserved; only the top-level provider and model fields
 // are touched.
 //
-// The path is the user config (~/.config/cortex/config.yaml). If it does not
+// The path is the user config (~/.config/axon/config.yaml). If it does not
 // exist, it is created with just the provider and model, so a session that
 // started from environment overrides can still pin a model.
 func SaveModel(provider, model string) error {
@@ -435,7 +435,7 @@ func SaveModel(provider, model string) error {
 // the choice survives restarts. An empty model clears it: the main model
 // decides. The retired free pool (pruner.models) is removed either way.
 //
-// The path is the user config (~/.config/cortex/config.yaml). If it does not
+// The path is the user config (~/.config/axon/config.yaml). If it does not
 // exist, it is created with just the pruner block. Comments and field order
 // are preserved.
 func SavePruner(provider, model string) error {
@@ -622,7 +622,7 @@ func deleteMapField(m *yaml.Node, key string) {
 	}
 }
 
-// UserDir is cortex's per-user directory (the one holding config.yaml), or ""
+// UserDir is axon's per-user directory (the one holding config.yaml), or ""
 // when the platform has none. Model preferences and the catalog cache live
 // here so choosing a model never needs the config file.
 func UserDir() string {
@@ -630,39 +630,8 @@ func UserDir() string {
 	if dir == "" {
 		return ""
 	}
-	return userDirIn(dir)
+	return filepath.Join(dir, "axon")
 }
 
-// userDirIn picks axon/ or the old cortex/ directory. The axon runtime has
-// always kept axon.yaml in axon/, so the directory alone does not mark a CLI
-// install: axon/ is used once it holds a CLI file, cortex/ while only it does.
-func userDirIn(dir string) string {
-	current, legacy := filepath.Join(dir, "axon"), filepath.Join(dir, "cortex")
-	for _, f := range []string{"models.json", "config.yaml"} {
-		if _, err := os.Stat(filepath.Join(current, f)); err == nil {
-			return current
-		}
-	}
-	if _, err := os.Stat(legacy); err == nil {
-		return legacy
-	}
-	return current
-}
-
-// The agent was called cortex before it moved into the axon repository.
-// Existing installs keep working: when the axon path does not exist but the
-// old cortex one does, the old one is used. Nothing is moved or copied.
-func legacyFallback(current, legacy string) string {
-	if _, err := os.Stat(current); err != nil {
-		if _, err := os.Stat(legacy); err == nil {
-			return legacy
-		}
-	}
-	return current
-}
-
-// projectConfigName is the per-project config file: ./axon.yaml, or the
-// older ./cortex.yaml when only that one exists.
-func projectConfigName() string {
-	return legacyFallback("axon.yaml", "cortex.yaml")
-}
+// projectConfigName is the per-project config file, ./axon.yaml.
+func projectConfigName() string { return "axon.yaml" }

@@ -55,14 +55,14 @@ memory_search
 - empty query → error
 - embed endpoint dead → keyword results within ~10s
 
-## Browser tools (MCP via Cortex Browser Bridge, `cmd/axon/browser_mcp.go`)
+## Browser tools (MCP via Axon Browser Bridge, `cmd/axon/browser_mcp.go`)
 
 new_page / navigate_page
-- URL → page opens in the Cortex tab group only, never the user's other tabs
+- URL → page opens in the Axon tab group only, never the user's other tabs
 - bad URL / DNS fail → clear error, no hang
 
 list_pages / select_page / close_page
-- lists only Cortex tabs; unknown page id → error
+- lists only Axon tabs; unknown page id → error
 - finish → every tab except the last closes by itself
 
 take_snapshot

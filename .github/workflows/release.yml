@@ -49,12 +49,12 @@ jobs:
         with:
           node-version: 22
 
-      - name: Package VS Code extension (version = tag)
+      - name: Package axon UI (version = tag)
         working-directory: extension
         run: |
           npx --yes pnpm@11.25.0 install --frozen-lockfile
           npm pkg set version="${GITHUB_REF_NAME#v}"
-          npx --yes @vscode/vsce package --no-dependencies --out ../dist/cortex-agent.vsix
+          npx --yes @vscode/vsce package --no-dependencies --out ../dist/axon-ui.vsix
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2

@@ -1,7 +1,7 @@
-/* Cortex webview.
+/* Axon webview.
  *
  * VS Code owns the runtime process; this view owns rendering and input. It
- * speaks the protocol in extension-v2.js (CortexViewProvider) and nothing
+ * speaks the protocol in extension-v2.js (AxonViewProvider) and nothing
  * else: every control here posts one message the host already handles.
  *
  * Layout follows the Claude Code panel: a quiet top bar, boxed user turns,
@@ -101,7 +101,7 @@
   // ---------------------------------------------------------------------------
 
   const els = {};
-  els.titleText = h("span", { class: "title-text", text: "Cortex" });
+  els.titleText = h("span", { class: "title-text", text: "Axon" });
   els.version = h("span", { class: "title-version" });
   els.stateDot = h("span", { class: "state-dot", "aria-hidden": "true" });
   els.titleButton = h("button", { class: "title-button", "aria-label": "Past conversations", "aria-haspopup": "dialog", "aria-expanded": "false", onclick: () => openPanel("history") },
@@ -111,7 +111,7 @@
   els.tuiButton = iconButton("terminal", "Terminal TUI", () => post("openTerminal"));
   els.browserButton = iconButton("globe", "Isolated Chrome browser", () => { if (!state.busy) post("setBrowser", { on: !state.meta.browser }); }, { "aria-pressed": "false" });
   els.newButton = h("button", { class: "new-chat-btn", "aria-label": "New chat", title: "New chat", onclick: newChat }, icon("plus"), h("span", { class: "new-chat-label", text: "New" }));
-  els.settingsButton = iconButton("gear", "Cortex controls", () => openPanel("settings"), { "aria-haspopup": "dialog" });
+  els.settingsButton = iconButton("gear", "Axon controls", () => openPanel("settings"), { "aria-haspopup": "dialog" });
   ui.inspector = saved.inspector !== undefined ? saved.inspector : "auto"; // "auto", "open", "closed"
   els.inspectorButton = iconButton("sidebar", "Toggle inspector", () => {
     const wide = window.innerWidth >= 560;
@@ -134,7 +134,7 @@
 
   els.activity = h("section", { id: "activity", class: "activity hidden", "aria-label": "Runtime activity", tabIndex: 0 });
   els.context = h("section", { id: "contextView", class: "activity context-view hidden", "aria-label": "Model context", tabIndex: 0 });
-  els.main = h("main", { class: "main", "aria-label": "Cortex workspace" }, els.thread, els.activity, els.context, els.jump);
+  els.main = h("main", { class: "main", "aria-label": "Axon workspace" }, els.thread, els.activity, els.context, els.jump);
 
   els.direction = h("section", { id: "directionBar", class: "direction-card hidden", "aria-label": "Direction checkpoints" });
   els.goal = h("div", { id: "goal", class: "goal-bar hidden", role: "status", "aria-live": "polite" });
@@ -144,7 +144,7 @@
   const dock = h("div", { class: "dock" }, els.direction, els.goal, els.plan, els.statusLine);
 
   els.menu = h("div", { id: "slashMenu", class: "menu hidden", role: "listbox", "aria-label": "Commands" });
-  els.prompt = h("textarea", { id: "prompt", rows: 1, placeholder: "Ask Cortex to build, fix or explain…", "aria-label": "Message Cortex", "aria-describedby": "composerHelp" });
+  els.prompt = h("textarea", { id: "prompt", rows: 1, placeholder: "Ask Axon to build, fix or explain…", "aria-label": "Message Axon", "aria-describedby": "composerHelp" });
   els.cwdChip = h("button", { class: "chip", "aria-label": "Working directory", onclick: () => openPanel("settings", "workspace") }, icon("folder"), h("span"));
   els.modelChip = h("button", { class: "chip", "aria-label": "Model", onclick: () => openPanel("settings", "model") }, icon("cpu"), h("span"));
   els.slashButton = iconButton("slash", "Commands", () => { if (!els.prompt.value.startsWith("/")) els.prompt.value = "/" + els.prompt.value; els.prompt.focus(); onPromptInput(); });
@@ -453,7 +453,7 @@
       return h("article", { class: "turn user", "data-message-id": m.id || "", "aria-label": "You" },
         h("div", { class: "user-wrap" }, h("div", { class: "user-box" }, boxKids), (content || atts.length) ? h("div", { class: "user-actions" }, copy, reuse) : null));
     }
-    const art = h("article", { class: "turn assistant", "data-message-id": m.id || "", "aria-label": "Cortex" });
+    const art = h("article", { class: "turn assistant", "data-message-id": m.id || "", "aria-label": "Axon" });
     const events = m.reasoning ? [{ id: "reasoning", kind: "thinking", text: m.reasoning }, ...(m.events || [])] : m.events || [];
     if (events.length) art.append(h("div", { class: "steps" }, flowNodes(m, events)));
     const changes = events.filter((e) => e.kind === "tool" && WRITE_TOOLS.has(e.name) && e.change);
@@ -665,7 +665,7 @@
     const start = (text) => { els.prompt.value = text; onPromptInput(); els.prompt.focus(); };
     return h("div", { class: "welcome" },
       h("div", { class: "welcome-mark" }, h("span", { class: "spark", "aria-hidden": "true", text: "✻" }), h("span", { text: "What can we build?" })),
-      h("p", { text: state.meta.error || "Cortex explores your code, makes the change, and proves it with your project's own checks." }),
+      h("p", { text: state.meta.error || "Axon explores your code, makes the change, and proves it with your project's own checks." }),
       [["Understand this project", "Architecture, entry points and conventions", "Explain this project's architecture and main entry points. Do not modify files."],
        ["Review my changes", "Bugs, edge cases and missing tests", "Review the current git diff for correctness issues and missing edge cases. Do not modify files."],
        ["Fix a failing test", "Find the cause, change it, prove it", "Run the tests, find why the failing one fails, fix it and prove it with the test."]]
@@ -813,10 +813,10 @@
     ["/new", "Start a new conversation"], ["/undo", "Restore the last edit byte for byte"], ["/cd", "Change the working directory"],
     ["/pwd", "Show the working directory"], ["/model", "Choose the model"], ["/pruner", "Choose who decides checkpoints"],
     ["/explorer", "Choose the read-only explorer"], ["/session", "Session details"], ["/switch", "Past conversations"],
-    ["/trace", "Open the trace log"], ["/timemap", "Heatmap of where time and tokens went"], ["/config", "Open the configuration"], ["/tui", "Open the Cortex terminal UI"],
+    ["/trace", "Open the trace log"], ["/timemap", "Heatmap of where time and tokens went"], ["/config", "Open the configuration"], ["/tui", "Open the Axon terminal UI"],
     ["/browser", "Connect existing Chrome Tab-Group extension"],
     ["/mentor", "Toggle Frontier Mentor (or /mentor login)"], ["/maximizer", "Toggle 3-Judge Ideal Maximizer"], ["/agile", "Toggle agile mode: fast actions, short thinking"],
-    ["/quit", "Stop the Cortex runtime"], ["/help", "Commands and shortcuts"],
+    ["/quit", "Stop the Axon runtime"], ["/help", "Commands and shortcuts"],
   ];
 
   function autoGrow() { els.prompt.style.height = "auto"; els.prompt.style.height = Math.min(180, Math.max(20, els.prompt.scrollHeight)) + "px"; }
@@ -999,7 +999,7 @@
     els.send.title = busy ? "Stop (Esc)" : hasBlockedImages() ? "Current model does not support images" : "Send (Enter)";
     const hasInput = Boolean(els.prompt.value.trim()) || pendingAttachments.length > 0;
     els.send.disabled = !busy && (!hasInput || Boolean(m.undoing) || hasBlockedImages());
-    els.prompt.placeholder = busy ? "Cortex is working — Esc to stop" : "Type / for commands";
+    els.prompt.placeholder = busy ? "Axon is working — Esc to stop" : "Type / for commands";
     els.prompt.setAttribute("aria-busy", String(busy));
     els.cwdChip.lastChild.textContent = fileName(m.cwd) || shortPath(m.cwd) || "Workspace";
     els.cwdChip.title = m.cwd ? "Working directory: " + m.cwd : "Choose working directory";
@@ -1214,7 +1214,7 @@
     else if (ui.tab === "workspace") body.append(workspaceTab());
     else if (ui.tab === "version" && state.meta.update) body.append(versionTab());
     else body.append(helpTab());
-    return panelFrame("Cortex controls", tabs, body);
+    return panelFrame("Axon controls", tabs, body);
   }
 
   function askModels() {
@@ -1425,7 +1425,7 @@
       h("div", { class: "section-title", text: "Runtime" }),
       h("div", { class: "actions" },
         h("button", { class: "btn", text: "Open configuration", onclick: () => post("openConfig") }),
-        h("button", { class: "btn", text: "Open Cortex TUI", onclick: () => post("openTerminal") }),
+        h("button", { class: "btn", text: "Open Axon TUI", onclick: () => post("openTerminal") }),
         h("button", { class: "btn", text: "Restart runtime", disabled: state.busy, onclick: () => post("restart") }),
         h("button", { class: "btn danger", text: "Stop runtime", onclick: () => post("stopRuntime") })));
   }
@@ -1709,7 +1709,7 @@
           text: m.chromeExtensionConnected ? "Council tabs" : "Connect Ext",
           "aria-label": "Inspector: open Mentor Chrome login",
           disabled: m.mentorAvailable === false,
-          title: "Open ChatGPT, Claude & Gemini Web inside the 'Cortex · Council' Tab Group in your existing Chrome",
+          title: "Open ChatGPT, Claude & Gemini Web inside the 'Axon · Council' Tab Group in your existing Chrome",
           onclick: () => post("openMentorLogin"),
         })),
       h("div", { class: "ins-env-row ins-switch-row" },
@@ -1825,7 +1825,7 @@
     const busy = state.busy || Boolean(m.undoing);
     if (busy && !ui.busySince) ui.busySince = Date.now();
     if (!busy) ui.busySince = 0;
-    els.titleText.textContent = m.sessionTitle || "Cortex";
+    els.titleText.textContent = m.sessionTitle || "Axon";
     els.version.textContent = m.axonVersion || "";
     els.stateDot.className = "state-dot" + (m.error ? " error" : busy ? " busy" : "");
     // New chat stays clickable while a turn runs: it opens in the idle chat.

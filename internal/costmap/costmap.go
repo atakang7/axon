@@ -1,4 +1,4 @@
-// Package costmap turns a saved Cortex trace JSONL into a cost-and-time
+// Package costmap turns a saved Axon trace JSONL into a cost-and-time
 // breakdown, so the question "where did the money and the minutes go" has a
 // saved-data answer. It reads only what TraceLog already writes: usage lines
 // carry cost, wire_reply lines carry model latency and role, tool_call and
@@ -505,7 +505,7 @@ func DefaultPath() string {
 	if err != nil {
 		return ""
 	}
-	dir = filepath.Join(dir, "cortex", "trace")
+	dir = filepath.Join(dir, "axon", "trace")
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return ""

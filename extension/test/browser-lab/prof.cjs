@@ -1,4 +1,4 @@
-// prof.cjs <log>: per-step timeline from a Cortex trace: where every second went.
+// prof.cjs <log>: per-step timeline from a Axon trace: where every second went.
 const fs = require("fs");
 const log = fs.readFileSync(process.argv[2], "utf8");
 const T = (log.match(/trace: (.*\.jsonl)/) || [])[1];

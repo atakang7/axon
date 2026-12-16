@@ -1,5 +1,4 @@
-extension.js
-cortex-agent-*.vsix
+axon-ui-*.vsix
 .vscode/**
 
 node_modules/**

@@ -199,7 +199,7 @@ func TestEditorBridgeEndToEndNDJSON(t *testing.T) {
 		},
 	}
 	cfg := config.Config{
-		Name:         "cortex",
+		Name:         "axon",
 		Provider:     "openrouter",
 		ModelName:    "demo/model",
 		SystemPrompt: "You are a test agent.",

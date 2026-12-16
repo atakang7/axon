@@ -121,7 +121,7 @@ func TestFindBridgeScriptFallbacks(t *testing.T) {
 
 func clearUserDir(t *testing.T) {
 	t.Helper()
-	for _, v := range []string{"XDG_CONFIG_HOME", "HOME", "USERPROFILE", "APPDATA", "AXON_HOME", "CORTEX_HOME"} {
+	for _, v := range []string{"XDG_CONFIG_HOME", "HOME", "USERPROFILE", "APPDATA", "AXON_HOME"} {
 		t.Setenv(v, "")
 	}
 	if d := config.UserDir(); d != "" {

@@ -5,8 +5,8 @@ const { PassThrough }=require('node:stream');
 const { load }=require('./harness.cjs');
 function controller(overrides={}) {
   const vscode={workspace:{workspaceFolders:[],getConfiguration:()=>({get:(key,fallback)=>fallback})}};
-  const { CortexController }=load(vscode,overrides);
-  return new CortexController({workspaceState:{get:(k,d)=>d,update:async()=>{}}},{append(){},appendLine(){}});
+  const { AxonController }=load(vscode,overrides);
+  return new AxonController({workspaceState:{get:(k,d)=>d,update:async()=>{}}},{append(){},appendLine(){}});
 }
 test('session or model changes cannot interrupt an active turn',async()=>{
   const c=controller();c.busy=true;
@@ -91,14 +91,14 @@ test('the bridge goal reaches the view and an unproven ending is flagged',()=>{
 });
 test('a configured executable that does not exist falls back to the installed one',()=>{
   const fs=require('node:fs');const os=require('node:os');const path=require('node:path');
-  const home=fs.mkdtempSync(path.join(os.tmpdir(),'cortex-home-'));
-  const name=process.platform==='win32'?'cortex.exe':'cortex';
+  const home=fs.mkdtempSync(path.join(os.tmpdir(),'axon-home-'));
+  const name=process.platform==='win32'?'axon.exe':'axon';
   fs.mkdirSync(path.join(home,'.local','bin'),{recursive:true});fs.writeFileSync(path.join(home,'.local','bin',name),'');
   const old=process.env.SNAP_REAL_HOME;process.env.SNAP_REAL_HOME=home;
   try{
     const { resolveExecutable }=load({workspace:{workspaceFolders:[],getConfiguration:()=>({get:(k,f)=>f})}});
     const warnings=[];
-    const missing=path.join(home,'AppData','Local','Cortex','bin',name);
+    const missing=path.join(home,'AppData','Local','Axon','bin',name);
     assert.equal(resolveExecutable(missing,w=>warnings.push(w)),path.join(home,'.local','bin',name));
     assert.match(warnings[0],/does not exist; using/);
     const real=path.join(home,'.local','bin',name);
@@ -205,25 +205,25 @@ test('each model reply keeps its own thinking, text and calls, in order',()=>{
 test('the context limit becomes a -context-limit flag, and -1 leaves it to the config',()=>{
   const { configArgs }=load();
   const config=values=>({get:(key,fallback)=>key in values?values[key]:fallback});
-  // The default is "not set here", so no flag: cortex falls back to cortex.yaml
+  // The default is "not set here", so no flag: axon falls back to axon.yaml
   // and then to axon's own model.context_limit.
   assert.deepEqual([...configArgs(config({}))],[]);
   // 0 is a real request for no ceiling at all and must be passed through.
   assert.deepEqual([...configArgs(config({contextLimit:0}))],['-context-limit','0']);
   // A count is passed with -config, which still comes first.
-  assert.deepEqual([...configArgs(config({contextLimit:250000,configPath:'C:/cfg/cortex.yaml'}))],
-    ['-config','C:/cfg/cortex.yaml','-context-limit','250000']);
-  // Nonsense is ignored rather than spawning cortex with a flag it rejects.
+  assert.deepEqual([...configArgs(config({contextLimit:250000,configPath:'C:/cfg/axon.yaml'}))],
+    ['-config','C:/cfg/axon.yaml','-context-limit','250000']);
+  // Nonsense is ignored rather than spawning axon with a flag it rejects.
   assert.deepEqual([...configArgs(config({contextLimit:'nope'}))],[]);
   assert.deepEqual([...configArgs(config({contextLimit:-5}))],[]);
 });
 
-test('each chat owns its own cortex process and session file',()=>{
+test('each chat owns its own axon process and session file',()=>{
   const spawned=[];
   const spawn=(exe,args,opts)=>{const c=new EventEmitter();c.stdout=new PassThrough();c.stderr=new PassThrough();c.kill=()=>{};spawned.push({exe,args,env:opts.env});return c;};
-  const { CortexController }=load({workspace:{workspaceFolders:[],getConfiguration:()=>({get:(k,f)=>f})}},{child_process:{spawn}});
-  const mk=(id)=>new CortexController({workspaceState:{get:(k,d)=>d,update:async()=>{}}},{append(){},appendLine(){}},id);
-  const first=mk('cortex.chatView'), second=mk('cortex.secondaryChatView');
+  const { AxonController }=load({workspace:{workspaceFolders:[],getConfiguration:()=>({get:(k,f)=>f})}},{child_process:{spawn}});
+  const mk=(id)=>new AxonController({workspaceState:{get:(k,d)=>d,update:async()=>{}}},{append(){},appendLine(){}},id);
+  const first=mk('axon.chatView'), second=mk('axon.secondaryChatView');
   first.startRuntime(first.initialSessionPath());
   second.startRuntime(second.initialSessionPath());
 
@@ -239,8 +239,8 @@ test('each chat owns its own cortex process and session file',()=>{
 test('a chat starts its runtime once, on first show',async()=>{
   let starts=0;
   const child=new EventEmitter();child.stdout=new PassThrough();child.stderr=new PassThrough();child.kill=()=>{};
-  const { CortexController }=load({workspace:{workspaceFolders:[],getConfiguration:()=>({get:(k,f)=>f})}},{child_process:{spawn:()=>{starts++;return child;}}});
-  const c=new CortexController({workspaceState:{get:(k,d)=>d,update:async()=>{}}},{append(){},appendLine(){}});
+  const { AxonController }=load({workspace:{workspaceFolders:[],getConfiguration:()=>({get:(k,f)=>f})}},{child_process:{spawn:()=>{starts++;return child;}}});
+  const c=new AxonController({workspaceState:{get:(k,d)=>d,update:async()=>{}}},{append(){},appendLine(){}});
   c.startRuntime=async()=>{starts++;};
   await c.initialize();await c.initialize();await c.initialize();
   assert.equal(starts,1,'showing the chat again must not restart its runtime');
@@ -249,8 +249,8 @@ test('a chat starts its runtime once, on first show',async()=>{
 
 test('a new chat opens in the idle chat, never interrupting a running turn',async()=>{
   const { idleChatFor }=load({workspace:{workspaceFolders:[],getConfiguration:()=>({get:(k,f)=>f})}});
-  const working={chatId:'cortex.chatView',busy:true};
-  const idle={chatId:'cortex.secondaryChatView',busy:false};
+  const working={chatId:'axon.chatView',busy:true};
+  const idle={chatId:'axon.secondaryChatView',busy:false};
   assert.equal(idleChatFor(working,[working,idle]),idle,'the busy chat must be left alone');
   assert.equal(idleChatFor(idle,[working,idle]),idle,'an idle chat starts its own new chat');
   const both=[{busy:true},{busy:true}];
@@ -376,15 +376,15 @@ test('a program is only shown in its folder, never started',async()=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'cx-open-')),did=[];
   const vscode={workspace:{workspaceFolders:[],getConfiguration:()=>({get:(k,f)=>f})},Uri:{file:f=>f},
     env:{openExternal:async f=>did.push('open '+path.basename(f))},commands:{executeCommand:async(n,f)=>did.push(n+' '+path.basename(f))}};
-  const { CortexController }=load(vscode);
-  const c=new CortexController({workspaceState:{get:(k,d)=>d,update:async()=>{}}},{append(){},appendLine(){}});
+  const { AxonController }=load(vscode);
+  const c=new AxonController({workspaceState:{get:(k,d)=>d,update:async()=>{}}},{append(){},appendLine(){}});
   for(const name of ['a.pdf','setup.exe','run.bat']){fs.writeFileSync(path.join(dir,name),'x');await c.openFile(path.join(dir,name));}
   assert.deepEqual(did,['open a.pdf','revealFileInOS setup.exe','revealFileInOS run.bat']);c.dispose();
 });
 
 test('after an axon switch an idle chat restarts at once and a working one when its turn ends',async()=>{
-  const { CortexController }=load({workspace:{workspaceFolders:[],getConfiguration:()=>({get:(k,f)=>f})}});
-  const make=()=>{const c=new CortexController({workspaceState:{get:(k,d)=>d,update:async()=>{}}},{append(){},appendLine(){}});c.restarts=0;c.startRuntime=async()=>{c.restarts++;};return c;};
+  const { AxonController }=load({workspace:{workspaceFolders:[],getConfiguration:()=>({get:(k,f)=>f})}});
+  const make=()=>{const c=new AxonController({workspaceState:{get:(k,d)=>d,update:async()=>{}}},{append(){},appendLine(){}});c.restarts=0;c.startRuntime=async()=>{c.restarts++;};return c;};
   const idle=make(),working=make(),unopened=make();
   idle.started=working.started=true;working.busy=true;
   for(const c of [idle,working,unopened]) c.restartWhenIdle();

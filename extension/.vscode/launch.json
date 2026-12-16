@@ -2,7 +2,7 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "Run Cortex Extension",
+      "name": "Run Axon Extension",
       "type": "extensionHost",
       "request": "launch",
       "args": [

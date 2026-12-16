@@ -16,9 +16,9 @@ import (
 // arrived after hedgeDelay, a second identical request is sent; the first to
 // produce a token streams the reply and the other is cancelled.
 
-// hedgeDelay is CORTEX_HEDGE_MS (0 disables), default 7s.
+// hedgeDelay is AXON_HEDGE_MS (0 disables), default 7s.
 func hedgeDelay() time.Duration {
-	if v, ok := os.LookupEnv("CORTEX_HEDGE_MS"); ok {
+	if v, ok := os.LookupEnv("AXON_HEDGE_MS"); ok {
 		if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
 			return time.Duration(n) * time.Millisecond
 		}

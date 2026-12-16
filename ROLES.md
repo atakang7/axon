@@ -42,7 +42,7 @@ model mid-run makes the next request pay the whole context at full price, so
 GLM drives the whole run; free models work in their own short conversations,
 which never touch GLM's prefix.
 
-## What exists (axon v2.7.1, cortex v2.21.1)
+## What exists (axon v2.7.1, axon v2.21.1)
 
 - `explore`: one explorer model, read and search only, facts with verified
   quotes, prose answers mined for verifiable quotes, parallel calls.
@@ -55,7 +55,7 @@ which never touch GLM's prefix.
 ## The gap, in order
 
 1. **Explorer pool with fallback.** *Done in axon v2.8.0.* Free models
-   rate-limit and fail often. `explorer.models: [b, c]` (cortex, after
+   rate-limit and fail often. `explorer.models: [b, c]` (axon, after
    `explorer.model`) / `Config.Explorers` (axon): each call starts at the next
    model, so parallel questions spread over the pool; a failed or unreported
    exploration moves to the next, and the result says which ones failed.

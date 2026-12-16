@@ -1,6 +1,6 @@
 package config
 
-// DefaultSystemPrompt is the role text cortex uses when no config supplies
+// DefaultSystemPrompt is the role text axon uses when no config supplies
 // one. It is a behaviour specification (axon's BEHAVIORS.md): how a good
 // engineer works, in the order the work happens. The harness enforces what it
 // can by itself (read before edit, a check after every edit, no turn ending

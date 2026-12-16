@@ -9,7 +9,6 @@ import (
 
 func TestFindBridgeScriptSyncsEmbedded(t *testing.T) {
 	tmp := t.TempDir()
-	t.Setenv("CORTEX_CONFIG_DIR", tmp)
 	t.Setenv("AXON_CONFIG_DIR", tmp)
 	t.Setenv("AXON_BRIDGE_SCRIPT", "")
 

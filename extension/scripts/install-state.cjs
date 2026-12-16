@@ -12,7 +12,7 @@ function contentHash(file, buffer) {
 }
 function snapshot(directory = root) {
   const pkg = JSON.parse(fs.readFileSync(path.join(directory, 'package.json'), 'utf8'));
-  const files = ['package.json', ...fs.readdirSync(directory).filter(f => /\.(c?js|css)$/.test(f) && f !== 'extension.js' && !f.startsWith('playwright'))];
+  const files = ['package.json', ...fs.readdirSync(directory).filter(f => /\.(c?js|css)$/.test(f) && !f.startsWith('playwright'))];
   function walk(relative) {
     for (const item of fs.readdirSync(path.join(directory, relative), { withFileTypes: true })) {
       const child = path.posix.join(relative, item.name);
@@ -43,7 +43,7 @@ function verifyTarget(target, expected) {
 }
 function checkReceipt(receipt, expected, verify = verifyTarget) {
   if (!receipt || receipt.fingerprint !== expected.fingerprint || !receipt.targets?.length)
-    throw new Error('Cortex source changed since the last verified VS Code installation. Run .\\install.ps1 (Windows) or ./install.sh, then push again.');
+    throw new Error('Axon source changed since the last verified VS Code installation. Run .\\install.ps1 (Windows) or ./install.sh, then push again.');
   for (const target of receipt.targets) verify(target, expected);
 }
 function record(targets, expected = snapshot()) {
@@ -56,7 +56,7 @@ if (require.main === module) {
   try {
     const receipt = fs.existsSync(receiptPath) ? JSON.parse(fs.readFileSync(receiptPath, 'utf8')) : null;
     checkReceipt(receipt, snapshot());
-    console.log(`Verified installed Cortex ${receipt.version} in ${receipt.targets.length} target(s); source hashes match.`);
+    console.log(`Verified installed Axon ${receipt.version} in ${receipt.targets.length} target(s); source hashes match.`);
   } catch (error) { console.error(error.message); process.exitCode = 1; }
 }
 module.exports = { root, snapshot, verifyLocal, verifyTarget, checkReceipt, record };

@@ -1,8 +1,8 @@
 /**
  * claude-token.js
  *
- * Locates a persistent Claude credential so the `cortex` extension (spawned via
- * `cortex -stdio`) can attach to Claude without a fresh interactive login each
+ * Locates a persistent Claude credential so the `axon` extension (spawned via
+ * `axon -stdio`) can attach to Claude without a fresh interactive login each
  * session. The "Claude voice connection failed" error typically means the
  * runtime is missing a usable Claude session token; this module recovers one.
  *
@@ -252,7 +252,7 @@ function fromFirefox() {
  */
 function preferredKeyPath() {
   const home = process.env.SNAP_REAL_HOME || os.homedir();
-  const dir = path.join(home, ".config", "cortex");
+  const dir = path.join(home, ".config", "axon");
   try {
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
   } catch {
@@ -267,7 +267,7 @@ function fromKeyringFile() {
     try {
       const key = fs.readFileSync(file, "utf8").trim();
       if (key) {
-        return { token: key, source: "cortex-keyring-file", expiresAt: null, permanent: true, writePath: file };
+        return { token: key, source: "axon-keyring-file", expiresAt: null, permanent: true, writePath: file };
       }
     } catch {
       // unreadable -> fall through

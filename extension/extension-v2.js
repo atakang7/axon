@@ -10,13 +10,13 @@ const micCapture = require("./mic-capture");
 const { discoverClaudeToken } = require("./claude-token");
 const { Updater } = require("./updater");
 
-// Each chat view owns a runtime: its own cortex process, session file, event
+// Each chat view owns a runtime: its own axon process, session file, event
 // journal and chat state. Two chats therefore run at the same time without
 // sharing a turn, a model or a session — one view working never blocks or
 // overwrites the other.
-const CHAT_VIEWS = ["cortex.chatView", "cortex.secondaryChatView"];
-const sessionKey = (id) => `cortex.sessionOverride.${id}`;
-const traceKey = (id) => `cortex.lastTracePath.${id}`;
+const CHAT_VIEWS = ["axon.chatView", "axon.secondaryChatView"];
+const sessionKey = (id) => `axon.sessionOverride.${id}`;
+const traceKey = (id) => `axon.lastTracePath.${id}`;
 
 const controllers = new Map();
 let activeController;
@@ -60,13 +60,13 @@ async function focusChat(controller) {
 
 function spawnChatController() {
   if (controllers.size >= MAX_CHATS) {
-    vscode.window.showErrorMessage(`Cortex is running ${MAX_CHATS} chats. Close one to start another.`);
+    vscode.window.showErrorMessage(`Axon is running ${MAX_CHATS} chats. Close one to start another.`);
     return undefined;
   }
-  if (!extensionContext) throw new Error("Cortex is not activated.");
+  if (!extensionContext) throw new Error("Axon is not activated.");
   const id = `${CHAT_VIEWS[0]}.${++dynamicChats}`;
-  const controller = new CortexController(extensionContext, extensionOutput, id);
-  const panel = vscode.window.createWebviewPanel(id, "Cortex", vscode.ViewColumn.Active, {
+  const controller = new AxonController(extensionContext, extensionOutput, id);
+  const panel = vscode.window.createWebviewPanel(id, "Axon", vscode.ViewColumn.Active, {
     enableScripts: true, retainContextWhenHidden: true
   });
   const provider = new PanelProvider(panel);
@@ -124,7 +124,7 @@ let updater;
 const UPDATE_CHECK_MS = 60 * 1000;
 function createUpdater(context, output) {
   updater = new Updater({
-    executable: () => resolveExecutable(vscode.workspace.getConfiguration("cortex").get("executablePath", "axon"), (message) => output.appendLine(message)),
+    executable: () => resolveExecutable(vscode.workspace.getConfiguration("axon").get("executablePath", "axon"), (message) => output.appendLine(message)),
     extensionVersion: String(context.extension.packageJSON.version || "0.0.0"),
     memory: context.globalState,
     storageDir: context.globalStorageUri.fsPath,
@@ -139,14 +139,14 @@ function createUpdater(context, output) {
 }
 
 function activate(context) {
-  const output = vscode.window.createOutputChannel("Cortex");
+  const output = vscode.window.createOutputChannel("Axon");
   context.subscriptions.push(output);
   // Chats created later, from New chat, need these too.
   extensionContext = context;
   extensionOutput = output;
   for (const id of CHAT_VIEWS) {
-    const controller = new CortexController(context, output, id);
-    const provider = new CortexViewProvider(controller);
+    const controller = new AxonController(context, output, id);
+    const provider = new AxonViewProvider(controller);
     controller.provider = provider;
     controllers.set(id, controller);
     activeController = activeController || controller;
@@ -162,16 +162,16 @@ function activate(context) {
   // other one.
   const target = () => activeController;
   context.subscriptions.push(
-    vscode.commands.registerCommand("cortex.focusChat", () => vscode.commands.executeCommand("cortex.secondaryChatView.focus")),
-    vscode.commands.registerCommand("cortex.ask", () => target()?.askFromInput()),
-    vscode.commands.registerCommand("cortex.cancel", () => target()?.cancel()),
-    vscode.commands.registerCommand("cortex.undo", () => target()?.undo()),
-    vscode.commands.registerCommand("cortex.newChat", () => openNewChat()),
-    vscode.commands.registerCommand("cortex.openTrace", () => target()?.openTrace()),
-    vscode.commands.registerCommand("cortex.openSession", () => target()?.openSession()),
-    vscode.commands.registerCommand("cortex.openConfig", () => target()?.openConfig()),
-    vscode.commands.registerCommand("cortex.openTerminal", () => target()?.openTerminal()),
-    vscode.commands.registerCommand("cortex.openTimemap", () => openTimemap(output))
+    vscode.commands.registerCommand("axon.focusChat", () => vscode.commands.executeCommand("axon.secondaryChatView.focus")),
+    vscode.commands.registerCommand("axon.ask", () => target()?.askFromInput()),
+    vscode.commands.registerCommand("axon.cancel", () => target()?.cancel()),
+    vscode.commands.registerCommand("axon.undo", () => target()?.undo()),
+    vscode.commands.registerCommand("axon.newChat", () => openNewChat()),
+    vscode.commands.registerCommand("axon.openTrace", () => target()?.openTrace()),
+    vscode.commands.registerCommand("axon.openSession", () => target()?.openSession()),
+    vscode.commands.registerCommand("axon.openConfig", () => target()?.openConfig()),
+    vscode.commands.registerCommand("axon.openTerminal", () => target()?.openTerminal()),
+    vscode.commands.registerCommand("axon.openTimemap", () => openTimemap(output))
   );
 }
 
@@ -181,7 +181,7 @@ function deactivate() {
   activeController = undefined;
 }
 
-class CortexController {
+class AxonController {
   constructor(context, output, chatId = CHAT_VIEWS[0]) {
     this.context = context;
     this.output = output;
@@ -237,7 +237,7 @@ class CortexController {
     clearTimeout(this.turnTimer);
     for (const pending of this.pending.values()) {
       clearTimeout(pending.timer);
-      pending.reject(new Error("Cortex runtime closed."));
+      pending.reject(new Error("Axon runtime closed."));
     }
     this.pending.clear();
     this.child?.kill("SIGTERM");
@@ -245,7 +245,7 @@ class CortexController {
   }
 
   // The second chat must not share the first one's session. With no path set,
-  // cortex derives one session file per working directory, so two chats would
+  // axon derives one session file per working directory, so two chats would
   // write the same file and overwrite each other. Chat one keeps that default
   // so existing sessions are still found; every other chat pins a file of its
   // own, named after the view.
@@ -253,7 +253,7 @@ class CortexController {
     if (this.sessionPath) return this.sessionPath;
     if (this.chatId === CHAT_VIEWS[0]) return "";
     const env = this.effectiveEnv("");
-    const cwdName = path.basename(this.cwd()).replace(/[^a-zA-Z0-9._-]+/g, "-") || "cortex";
+    const cwdName = path.basename(this.cwd()).replace(/[^a-zA-Z0-9._-]+/g, "-") || "axon";
     const viewName = this.chatId.split(".").pop();
     return path.join(env.AXON_DATA_DIR, "sessions", `${cwdName}-${viewName}.json`);
   }
@@ -311,7 +311,7 @@ class CortexController {
   }
 
   effectiveEnv(sessionPath = this.sessionPath) {
-    const config = vscode.workspace.getConfiguration("cortex");
+    const config = vscode.workspace.getConfiguration("axon");
     const realHome = process.env.SNAP_REAL_HOME || os.homedir();
     const dataDir = expandHome(config.get("axonDataDir", ""), realHome) || path.join(realHome, ".local", "share", "agent");
     const configuredSession = expandHome(config.get("sessionPath", ""), realHome);
@@ -338,7 +338,7 @@ class CortexController {
     syncMentorBridgeScript();
     this.startHubStatusPoll();
 
-    const config = vscode.workspace.getConfiguration("cortex");
+    const config = vscode.workspace.getConfiguration("axon");
     const executable = resolveExecutable(config.get("executablePath", "axon"), (message) => this.output.appendLine(message));
     const args = [...configArgs(config), ...config.get("extraArgs", []), "-stdio"];
     if (typeof childProcess.execFile === "function") try { childProcess.execFile(executable, ["--version"], { windowsHide: true, timeout: 5000 }, (err, out) => {
@@ -355,7 +355,7 @@ class CortexController {
     });
     this.startTimer = setTimeout(() => {
       if (child !== this.child || this.ready) return;
-      const error = new Error("Cortex runtime did not become ready within 30 seconds.");
+      const error = new Error("Axon runtime did not become ready within 30 seconds.");
       this.output.appendLine(error.message);
       this.runtimeFailed(child, error);
       child.kill("SIGTERM");
@@ -391,7 +391,7 @@ class CortexController {
     const lines = this.stderrCarry.split(/\r?\n/);
     this.stderrCarry = lines.pop() || "";
     for (const line of lines) {
-      const match = line.trim().match(/^cortex:\s*trace:\s*(.+)$/);
+      const match = line.trim().match(/^axon:\s*trace:\s*(.+)$/);
       if (match) {
         this.tracePath = match[1].trim();
         this.meta.tracePath = this.tracePath;
@@ -423,14 +423,14 @@ class CortexController {
     }
 
     if (message.type === "response") {
-      if (!message.ok) this.recordEvent({ kind: "command_error", error: message.error || "Cortex command failed" });
+      if (!message.ok) this.recordEvent({ kind: "command_error", error: message.error || "Axon command failed" });
       if (message.state) this.applyState(message.state);
       const pending = this.pending.get(message.id);
       if (pending) {
         this.pending.delete(message.id);
         clearTimeout(pending.timer);
         if (message.ok) pending.resolve(message);
-        else pending.reject(new Error(message.error || "Cortex command failed."));
+        else pending.reject(new Error(message.error || "Axon command failed."));
       }
       return;
     }
@@ -503,7 +503,7 @@ class CortexController {
       mentor: Boolean(state.mentor),
       mentorSite: state.mentor_site || "chatgpt",
       maximizer: Boolean(state.maximizer),
-      agile: vscode.workspace.getConfiguration("cortex").get("mode", "default") === "agile",
+      agile: vscode.workspace.getConfiguration("axon").get("mode", "default") === "agile",
       mentorAvailable: state.mentor_available !== false,
       sessionId: session.id || "",
       sessionPath: session.path || "",
@@ -842,7 +842,7 @@ class CortexController {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         if (!this.pending.delete(id)) return;
-        reject(new Error(`Cortex did not acknowledge ${type} within 30 seconds.`));
+        reject(new Error(`Axon did not acknowledge ${type} within 30 seconds.`));
       }, 30000);
       this.pending.set(id, { resolve, reject, timer });
       this.child.stdin.write(`${JSON.stringify({ id, type, ...payload })}\n`, (error) => {
@@ -880,7 +880,7 @@ class CortexController {
     this.post({ type: "message", message: user });
     this.post({ type: "message", message: assistant });
     this.post({ type: "meta", meta: this.meta, busy: true });
-    const timeoutSeconds = vscode.workspace.getConfiguration("cortex").get("timeoutSeconds", 1800);
+    const timeoutSeconds = vscode.workspace.getConfiguration("axon").get("timeoutSeconds", 1800);
     clearTimeout(this.turnTimer);
     this.turnTimer = setTimeout(() => {
       if (!this.busy || this.activeAssistantId !== assistant.id) return;
@@ -957,7 +957,7 @@ class CortexController {
   }
 
   async askFromInput() {
-    const prompt = await vscode.window.showInputBox({ title: "Ask Cortex", prompt: "Message", ignoreFocusOut: true });
+    const prompt = await vscode.window.showInputBox({ title: "Ask Axon", prompt: "Message", ignoreFocusOut: true });
     if (prompt) await this.run(prompt);
   }
 
@@ -977,7 +977,7 @@ class CortexController {
     if (this.sessionPath && !this.messages.length && !this.bridgeState?.session?.turn) return this.clearChatView();
     const env = this.effectiveEnv("");
     const dataDir = env.AXON_DATA_DIR;
-    const name = path.basename(this.cwd()).replace(/[^a-zA-Z0-9._-]+/g, "-") || "cortex";
+    const name = path.basename(this.cwd()).replace(/[^a-zA-Z0-9._-]+/g, "-") || "axon";
     const newPath = this.emptySessionPath() || path.join(dataDir, "sessions", `${name}-${crypto.randomBytes(6).toString("hex")}.json`);
     await this.command("switch_session", { path: newPath });
     this.sessionPath = newPath;
@@ -1014,7 +1014,7 @@ class CortexController {
   }
 
   async undo(expectedPath = "") {
-    if (this.busy) throw new Error("Stop the active Cortex turn before undoing an edit.");
+    if (this.busy) throw new Error("Stop the active Axon turn before undoing an edit.");
     const edit = lastEdit(this.meta.edits) || lastSessionEdit(this.meta.sessionPath || this.sessionPath);
     const targetPath = editPath(edit);
     if (expectedPath && (!targetPath || path.resolve(expectedPath) !== path.resolve(targetPath))) {
@@ -1028,7 +1028,7 @@ class CortexController {
       await this.command("get_state");
       this.loadCanonicalHistory();
       const target = editPath(edit);
-      this.localNotice(target ? `Restored ${target} byte for byte.` : "Restored the last Cortex edit byte for byte.");
+      this.localNotice(target ? `Restored ${target} byte for byte.` : "Restored the last Axon edit byte for byte.");
     } finally {
       this.meta.undoing = false;
       this.meta.status = this.busy ? "Working" : "Ready";
@@ -1068,11 +1068,11 @@ class CortexController {
     await this.startRuntime(this.sessionPath);
   }
 
-  // toggleAgile flips cortex.mode between default and agile. The mode is read
-  // when cortex starts, so the runtime restarts on the same session.
+  // toggleAgile flips axon.mode between default and agile. The mode is read
+  // when axon starts, so the runtime restarts on the same session.
   async toggleAgile() {
     this.requireIdle();
-    const config = vscode.workspace.getConfiguration("cortex");
+    const config = vscode.workspace.getConfiguration("axon");
     const next = config.get("mode", "default") === "agile" ? "default" : "agile";
     await config.update("mode", next, vscode.ConfigurationTarget.Global);
     await this.startRuntime(this.sessionPath);
@@ -1125,7 +1125,7 @@ class CortexController {
   async setupChromeExtension() {
     const scriptPath = syncMentorBridgeScript();
     const realHome = process.env.SNAP_REAL_HOME || os.homedir();
-    const extDir = path.join(realHome, ".config", "cortex", "chrome-extension");
+    const extDir = path.join(realHome, ".config", "axon", "chrome-extension");
     const nodeBin = onPath(process.platform === "win32" ? "node.exe" : "node") || process.execPath;
     try {
       const child = childProcess.spawn(nodeBin, [scriptPath, "--status"], {
@@ -1153,7 +1153,7 @@ class CortexController {
       cwd: this.cwd(), env: cleanBrowserEnv(), shell: false, windowsHide: true, detached: true, stdio: "ignore"
     });
     child.unref?.();
-    vscode.window.showInformationMessage("Opened ChatGPT, Claude & Gemini Web inside the 'Cortex · Mentor' Tab Group in your existing Chrome.");
+    vscode.window.showInformationMessage("Opened ChatGPT, Claude & Gemini Web inside the 'Axon · Mentor' Tab Group in your existing Chrome.");
   }
 
   // OpenRouter catalog: search, favourites and provider routes. Results go to
@@ -1313,18 +1313,18 @@ class CortexController {
     }
   }
 
-  async openTrace() { await openPath(this.tracePath, "No Cortex trace is available yet."); }
-  async openSession() { await openPath(this.meta.sessionPath || this.sessionPath, "No Cortex session is selected."); }
+  async openTrace() { await openPath(this.tracePath, "No Axon trace is available yet."); }
+  async openSession() { await openPath(this.meta.sessionPath || this.sessionPath, "No Axon session is selected."); }
 
   async openConfig() {
-    const configPath = expandHome(vscode.workspace.getConfiguration("cortex").get("configPath", "")) ||
-      [path.join(this.cwd(), "axon.yaml"), path.join(this.cwd(), "cortex.yaml"), path.join(process.env.SNAP_REAL_HOME || os.homedir(), ".config", "axon", "config.yaml"), path.join(process.env.SNAP_REAL_HOME || os.homedir(), ".config", "cortex", "config.yaml")].find(fs.existsSync);
-    await openPath(configPath, "No Cortex config file was found.");
+    const configPath = expandHome(vscode.workspace.getConfiguration("axon").get("configPath", "")) ||
+      [path.join(this.cwd(), "axon.yaml"), path.join(this.cwd(), "axon.yaml"), path.join(process.env.SNAP_REAL_HOME || os.homedir(), ".config", "axon", "config.yaml"), path.join(process.env.SNAP_REAL_HOME || os.homedir(), ".config", "axon", "config.yaml")].find(fs.existsSync);
+    await openPath(configPath, "No Axon config file was found.");
   }
 
   openTerminal() {
-    const executable = resolveExecutable(vscode.workspace.getConfiguration("cortex").get("executablePath", "axon"), (message) => this.output.appendLine(message));
-    const terminal = vscode.window.createTerminal({ name: "Cortex", ...(process.platform === "win32" ? { shellPath: "powershell.exe" } : {}), cwd: this.meta.cwd || this.cwd(), env: this.effectiveEnv(this.sessionPath) });
+    const executable = resolveExecutable(vscode.workspace.getConfiguration("axon").get("executablePath", "axon"), (message) => this.output.appendLine(message));
+    const terminal = vscode.window.createTerminal({ name: "Axon", ...(process.platform === "win32" ? { shellPath: "powershell.exe" } : {}), cwd: this.meta.cwd || this.cwd(), env: this.effectiveEnv(this.sessionPath) });
     terminal.show();
     terminal.sendText((process.platform === "win32" ? "& " : "") + shellQuote(executable));
   }
@@ -1337,17 +1337,17 @@ class CortexController {
 
   // Dictation: reuse the Android Remote Workstation gateway's speech service.
   // The gateway already owns the Claude voice token, the WebSocket relay and
-  // the PCM framing; Cortex just opens a WS to it and pipes base64 16 kHz PCM
+  // the PCM framing; Axon just opens a WS to it and pipes base64 16 kHz PCM
   // chunks, the same protocol the phone app uses. Webviews are denied the
   // mic, so where the host can record (Windows) it captures itself; elsewhere
   // the webview captures and forwards chunks via dictationChunk messages.
   gatewayUrl() {
-    const cfg = vscode.workspace.getConfiguration("cortex");
+    const cfg = vscode.workspace.getConfiguration("axon");
     return cfg.get("dictationGatewayUrl", "ws://127.0.0.1:8765");
   }
 
   gatewayToken() {
-    const cfg = vscode.workspace.getConfiguration("cortex");
+    const cfg = vscode.workspace.getConfiguration("axon");
     const explicit = cfg.get("dictationToken", "").trim();
     if (explicit) return explicit;
     try {
@@ -1364,7 +1364,7 @@ class CortexController {
     if (this.dictationWs) { const old = this.dictationWs; this.dictationWs = undefined; try { old.close(); } catch {} }
     this.stopHostMic();
     const token = this.gatewayToken();
-    if (!token) { vscode.window.showErrorMessage("Cortex: dictation gateway token not found. Configure cortex.dictationToken or pair the Android Remote Workstation gateway."); this.post({ type: "dictationError", message: "no-token" }); return; }
+    if (!token) { vscode.window.showErrorMessage("Axon: dictation gateway token not found. Configure axon.dictationToken or pair the Android Remote Workstation gateway."); this.post({ type: "dictationError", message: "no-token" }); return; }
     this.post({ type: "dictationState", recording: false, disabled: true });
     const WebSocketCtor = this.WebSocket || global.WebSocket || require("ws");
     const ws = new WebSocketCtor(this.gatewayUrl());
@@ -1410,7 +1410,7 @@ class CortexController {
   dictationFailed(message) {
     this.stopHostMic();
     this.output.appendLine(`[dictation] ${message}`);
-    vscode.window.showErrorMessage(`Cortex dictation: ${message}`);
+    vscode.window.showErrorMessage(`Axon dictation: ${message}`);
     this.post({ type: "dictationError", message });
     this.post({ type: "dictationState", recording: false, disabled: false });
   }
@@ -1453,7 +1453,7 @@ class CortexController {
     } catch {}
     const language = languageForPath(filePath);
     const beforeDoc = await vscode.workspace.openTextDocument({ content: before, language });
-    await vscode.commands.executeCommand("vscode.diff", beforeDoc.uri, vscode.Uri.file(filePath), `${path.basename(filePath)} - Cortex change`);
+    await vscode.commands.executeCommand("vscode.diff", beforeDoc.uri, vscode.Uri.file(filePath), `${path.basename(filePath)} - Axon change`);
   }
 
   runtimeFailed(child, error) {
@@ -1475,7 +1475,7 @@ class CortexController {
     this.startPromise = undefined;
     clearTimeout(this.startTimer);
     this.startTimer = undefined;
-    const error = new Error(code && code !== 0 ? `Cortex runtime exited with code ${code}.` : "Cortex runtime closed.");
+    const error = new Error(code && code !== 0 ? `Axon runtime exited with code ${code}.` : "Axon runtime closed.");
     this.rejectStart?.(error);
     this.failRuntime(error);
     this.meta.status = code && code !== 0 ? "Unavailable" : "Stopped";
@@ -1503,7 +1503,7 @@ class CortexController {
   }
 }
 
-class CortexViewProvider {
+class AxonViewProvider {
   constructor(controller) {
     this.controller = controller;
     this.views = new Set();
@@ -1600,7 +1600,7 @@ function webviewHtml(webview) {
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${webview.cspSource} data: blob:; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';">
-  <title>Cortex</title>
+  <title>Axon</title>
   <style>
 ${css}
   </style>
@@ -1779,7 +1779,7 @@ function attachWriteEdits(messages, session) {
 }
 
 // Tools that change a file: the standard edit and write_file, and the old
-// write of sessions recorded before cortex 2.28.
+// write of sessions recorded before axon 2.28.
 const WRITE_TOOLS = new Set(["write", "edit", "write_file"]);
 function isWriteTool(name) {
   return WRITE_TOOLS.has(name);
@@ -1863,8 +1863,8 @@ function configArgs(config) {
   const args = [];
   const configPath = expandHome(config.get("configPath", ""));
   if (configPath) args.push("-config", configPath);
-  // -1 means "not set here", so the flag is left off and cortex falls back to
-  // cortex.yaml, then to axon's model.context_limit. 0 is a real request for
+  // -1 means "not set here", so the flag is left off and axon falls back to
+  // axon.yaml, then to axon's model.context_limit. 0 is a real request for
   // no ceiling at all and must be passed through.
   const limit = Number(config.get("contextLimit", -1));
   if (Number.isFinite(limit) && limit >= 0) args.push("-context-limit", String(Math.floor(limit)));
@@ -1873,7 +1873,7 @@ function configArgs(config) {
   return args;
 }
 
-// resolveExecutable turns cortex.executablePath into something spawnable. A
+// resolveExecutable turns axon.executablePath into something spawnable. A
 // configured path that does not exist falls back to the usual install places
 // and PATH instead of failing every start with ENOENT; warn says so.
 function resolveExecutable(value, warn = () => {}) {
@@ -1884,12 +1884,12 @@ function resolveExecutable(value, warn = () => {}) {
   const name = path.basename(expanded);
   const realHome = process.env.SNAP_REAL_HOME || os.homedir();
   const candidates = [path.join(realHome, ".local", "bin", name), path.join(realHome, "go", "bin", name)];
-  // The CLI was called cortex before it moved into the axon repository; an
-  // existing cortex install is used when no axon binary is found.
-  const legacy = name.replace(/^axon/, "cortex");
+  // The CLI was called axon before it moved into the axon repository; an
+  // existing axon install is used when no axon binary is found.
+  const legacy = name.replace(/^axon/, "axon");
   const found = candidates.find(fs.existsSync) || onPath(name) ||
     (legacy !== name ? [path.join(realHome, ".local", "bin", legacy), path.join(realHome, "go", "bin", legacy)].find(fs.existsSync) || onPath(legacy) : "");
-  if (hasDir) warn(found ? `cortex.executablePath ${expanded} does not exist; using ${found}.` : `cortex.executablePath ${expanded} does not exist and ${name} was not found on PATH.`);
+  if (hasDir) warn(found ? `axon.executablePath ${expanded} does not exist; using ${found}.` : `axon.executablePath ${expanded} does not exist and ${name} was not found on PATH.`);
   return found || (hasDir ? expanded : name);
 }
 
@@ -1910,12 +1910,12 @@ function expandHome(value, home = process.env.SNAP_REAL_HOME || os.homedir()) {
 // and running the command again rebuilds it from the latest traces.
 let timemapPanel;
 async function openTimemap(output) {
-  const config = vscode.workspace.getConfiguration("cortex");
+  const config = vscode.workspace.getConfiguration("axon");
   const executable = resolveExecutable(config.get("executablePath", "axon"), (message) => output?.appendLine(message));
   const file = path.join(os.tmpdir(), "axon-timemap.html");
   if (timemapPanel) timemapPanel.reveal();
   else {
-    timemapPanel = vscode.window.createWebviewPanel("cortex.timemap", "Axon Timemap", vscode.ViewColumn.Active, {
+    timemapPanel = vscode.window.createWebviewPanel("axon.timemap", "Axon Timemap", vscode.ViewColumn.Active, {
       enableScripts: true, retainContextWhenHidden: true
     });
     timemapPanel.onDidDispose(() => { timemapPanel = undefined; });
@@ -2184,7 +2184,7 @@ function syncMentorBridgeScript() {
   const bundled = path.join(__dirname, "mentor-bridge.cjs");
   const bundledExt = path.join(__dirname, "chrome-extension");
   const realHome = process.env.SNAP_REAL_HOME || os.homedir();
-  const destDir = path.join(realHome, ".config", "cortex");
+  const destDir = path.join(realHome, ".config", "axon");
   const dest = path.join(destDir, "mentor-bridge.cjs");
   const destExt = path.join(destDir, "chrome-extension");
   try {

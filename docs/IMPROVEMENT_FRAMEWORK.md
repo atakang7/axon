@@ -96,7 +96,7 @@ go test ./...
 
 # 2. Build & install local production binaries (replace v2.17.XX)
 go build -ldflags "-X github.com/atakang7/axon/v2.Version=v2.17.XX" -o C:\Users\atakan\.local\bin\axon.exe ./cmd/axon
-Copy-Item C:\Users\atakan\.local\bin\axon.exe C:\Users\atakan\.local\bin\cortex.exe -Force
+Copy-Item C:\Users\atakan\.local\bin\axon.exe C:\Users\atakan\.local\bin\axon.exe -Force
 C:\Users\atakan\.local\bin\axon.exe --version
 
 # 3. Launch a blind visual benchmark (420s timeout)
@@ -107,7 +107,7 @@ cd <run-dir>\repo
 & "C:\Program Files\Git\bin\bash.exe" -lc "/c/Users/atakan/AppData/Local/Temp/axev/blind-tasks/<task-name>/check.sh"
 node --test
 
-# 5. Live trace inspection (reads newest trace in C:\Users\atakan\AppData\Local\cortex\trace\*.jsonl)
+# 5. Live trace inspection (reads newest trace in C:\Users\atakan\AppData\Local\axon\trace\*.jsonl)
 python <scratch-dir>\live_trace.py
 ```
 

@@ -113,7 +113,7 @@ func DefaultTracePath() string {
 		return ""
 	}
 	name := fmt.Sprintf("%s-%d.jsonl", time.Now().Format("20060102-150405"), os.Getpid())
-	return filepath.Join(dir, "cortex", "trace", name)
+	return filepath.Join(dir, "axon", "trace", name)
 }
 
 func (t *TraceLog) Emit(_ context.Context, e axon.Event) {

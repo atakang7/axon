@@ -3,29 +3,29 @@
 Request (2026-12-09): make brother and council faster and keep Chrome tidy.
 
 Live code: `cmd/axon/mentor-bridge.cjs` (embedded in the binary; `extension/mentor-bridge.cjs` is a copy kept in sync)
-and `chrome-extension/service-worker.js` (installed copy: `~/.config/cortex/chrome-extension`, reload with `reload_self`).
+and `chrome-extension/service-worker.js` (installed copy: `~/.config/axon/chrome-extension`, reload with `reload_self`).
 
 Baseline (toolbench, 2026-12-08): brother avg 4.79 s / max 47.84 s, council avg 23.82 s / max 128.70 s.
 
 ## Shared: a per-agent id
 
-Today the session tag is `sha1(CORTEX_SESSION_KEY)`, and the key is the cwd, so two axon agents in one folder share
-a tag. `newAgent` (cmd/axon/main.go) makes a random id per agent and passes it as `CORTEX_AGENT_ID` to both bridge
-processes (browser and mentor). The bridge uses `SESSION_TAG = CORTEX_AGENT_ID || sha1(key)`. Brother's saved thread
+Today the session tag is `sha1(AXON_SESSION_KEY)`, and the key is the cwd, so two axon agents in one folder share
+a tag. `newAgent` (cmd/axon/main.go) makes a random id per agent and passes it as `AXON_AGENT_ID` to both bridge
+processes (browser and mentor). The bridge uses `SESSION_TAG = AXON_AGENT_ID || sha1(key)`. Brother's saved thread
 stays keyed on the cwd, so a workspace keeps its brother chat across runs.
 
 ## 1. One tab group for every axon session
 
-Now: each session makes 2–3 groups (`Cortex · Council <tag>`, `Cortex · Brother <tag>`, `Cortex · <folder>`).
+Now: each session makes 2–3 groups (`Axon · Council <tag>`, `Axon · Brother <tag>`, `Axon · <folder>`).
 
 Plan:
-- Extension: `putTabInGroup` always puts the tab in one Chrome group, key `cortex-axon`, title `Cortex · Axon`.
+- Extension: `putTabInGroup` always puts the tab in one Chrome group, key `axon`, title `Axon`.
   The `groupKey` callers pass stays the tab's *owner* key (`mem.ownedTabs[id].groupKey`), so `trimTabs`,
   `listGroupTabs`, `resolveTargetTab`, `release_tabs` and the cross-session access check keep working per session.
 - `mentor_ensure_tab` reuses only tabs of its own owner key. Today it also grabs (and closes duplicates of) any
   owned tab on the same host, which in one shared group means stealing another session's ChatGPT tab.
-- Group title still starts with `Cortex`, so `safeRemove`, `syncCortexGroupMembership` and focus guards need no change.
-- Risk: old per-session groups linger. They still start with `Cortex` and keep working; new tabs go to the shared group.
+- Group title still starts with `Axon`, so `safeRemove`, `syncAxonGroupMembership` and focus guards need no change.
+- Risk: old per-session groups linger. They still start with `Axon` and keep working; new tabs go to the shared group.
 
 ## 2. Each tab labelled with its session id
 
@@ -42,7 +42,7 @@ Now: brother's first call opens/navigates the tab, waits for the composer and lo
 three tabs per ask and closes them after, so every ask pays the full cold start.
 
 Plan:
-- When the mentor bridge starts (stdio mode, `CORTEX_PREWARM` not `0`), it warms in the background:
+- When the mentor bridge starts (stdio mode, `AXON_PREWARM` not `0`), it warms in the background:
   brother's ChatGPT tab (its saved thread, or a new chat) and council's ChatGPT, Claude and Gemini tabs at their
   new-chat page. Warm = tab open, composer mounted, tier locked. The promise is kept per site.
 - `prepareAndInjectJudge` first awaits that site's warm promise, so a call made during warm-up reuses it.
@@ -58,15 +58,15 @@ Plan:
 Plan:
 - Brother: replace the long "know me" preamble's open-ended parts with a speed contract: answer right away without
   long deliberation, strongest take first, then only what backs it, prose under ~250 words
-  (`CORTEX_BROTHER_MAX_WORDS`); when code is asked, only the code that matters, complete.
+  (`AXON_BROTHER_MAX_WORDS`); when code is asked, only the code that matters, complete.
 - Council: the default suffix becomes "answer right away, lead with your single strongest take, under ~150 words"
-  (`CORTEX_COUNCIL_MAX_WORDS`) unless the prompt sets its own length.
+  (`AXON_COUNCIL_MAX_WORDS`) unless the prompt sets its own length.
 
 ## Bench and done-check
 
 - Same harness before and after: `scripts/eval/toolbench/run.sh BIN brother council` (now pointed at
   `cmd/axon/mentor-bridge.cjs`), `avg.py` over the run traces.
-- Done when: brother and council avg drop, one `Cortex · Axon` group in Chrome, tab titles carry `[tag·role]`,
+- Done when: brother and council avg drop, one `Axon · Axon` group in Chrome, tab titles carry `[tag·role]`,
   `go test ./...` and `node --check` pass. Results go in the section below.
 
 ## Results
@@ -83,7 +83,7 @@ waits per run are 90-210 s of LLM thinking, which hides the seconds prewarm
 saves. Next bench must time call start -> prompt injected, not -> answer.
 
 Guardrails added after review:
-- Brother's chat is keyed by the axon session (CORTEX_AGENT_ID), not the
+- Brother's chat is keyed by the axon session (AXON_AGENT_ID), not the
   workspace; cwd is only the fallback when no agent id is set.
 - A warm tab the user closes is detected within 1.5 s (`tabs_alive`) and
   reopened at once: brother at its own chat URL, council at a new chat. Asks

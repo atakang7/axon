@@ -9,13 +9,13 @@ import (
 	"github.com/atakang7/axon/v2"
 )
 
-// plain.go is the non-interactive renderer, used by `cortex --prompt`. There
+// plain.go is the non-interactive renderer, used by `axon --prompt`. There
 // is no Bubble Tea program here and no live area: output is written straight
 // through as it arrives.
 //
 // The stream split is the point of this file. The assistant's answer goes to
 // stdout and everything else — tool activity, notices, errors — goes to
-// stderr, so `cortex --prompt "…" > answer.txt` captures the answer and
+// stderr, so `axon --prompt "…" > answer.txt` captures the answer and
 // nothing else, while the operator still watches the work happen on the
 // terminal.
 

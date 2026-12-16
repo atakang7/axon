@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 /**
- * Cortex Unified Chrome Extension Bridge & Hub (Zero Test Browser, Zero Debugging)
+ * Axon Unified Chrome Extension Bridge & Hub (Zero Test Browser, Zero Debugging)
  *
- * Connects to the user's EXISTING Chrome via the Cortex Browser Bridge MV3 Extension
+ * Connects to the user's EXISTING Chrome via the Axon Browser Bridge MV3 Extension
  * over a local loopback Hub (127.0.0.1:19335).
  *
  * - Never launches a separate automated/test Chrome instance.
  * - Never requires chrome://inspect/#remote-debugging or chrome.debugger.
- * - Isolates all tabs inside named Chrome Tab Groups ("Cortex" & "Cortex · Mentor").
- * - Runs under IsolateEnv: true so zero Cortex API keys or .env secrets enter this process.
+ * - Isolates all tabs inside named Chrome Tab Groups ("Axon" & "Axon · Mentor").
+ * - Runs under IsolateEnv: true so zero Axon API keys or .env secrets enter this process.
  */
 
 "use strict";
@@ -21,8 +21,8 @@ const crypto = require("node:crypto");
 // All axon sessions share one Chrome tab group ("Axon"); each owns its
 // tabs by key and labels their titles with its id. axon passes a per-agent id,
 // so two agents in one folder never share tabs.
-const SESSION_TAG = String(process.env.CORTEX_AGENT_ID || "").replace(/[^\w-]/g, "").slice(0, 8) ||
-  crypto.createHash("sha1").update(String(process.env.CORTEX_SESSION_KEY || process.cwd())).digest("hex").slice(0, 4);
+const SESSION_TAG = String(process.env.AXON_AGENT_ID || "").replace(/[^\w-]/g, "").slice(0, 8) ||
+  crypto.createHash("sha1").update(String(process.env.AXON_SESSION_KEY || process.cwd())).digest("hex").slice(0, 4);
 const tabLabel = (role) => `${SESSION_TAG}·${role}`;
 const COUNCIL_KEY = `axon-council:${SESSION_TAG}`;
 const COUNCIL_TITLE = `Axon · Council ${SESSION_TAG}`;
@@ -30,14 +30,14 @@ const cp = require("node:child_process");
 const readline = require("node:readline");
 
 const LOCAL_HUB_HOST = "127.0.0.1";
-const LOCAL_HUB_PORT = Number(process.env.CORTEX_CHROME_HUB_PORT || 19335);
-// CORTEX_CHROME_HUB="pc=host:port,lab=host:port" names the Chromes an agent can use: the user's PC, then the
+const LOCAL_HUB_PORT = Number(process.env.AXON_CHROME_HUB_PORT || 19335);
+// AXON_CHROME_HUB="pc=host:port,lab=host:port" names the Chromes an agent can use: the user's PC, then the
 // lab's. "pc=local" is this machine's own. The first that answers is the default, with this machine's own hub as
 // the last resort; a browser picked by name is never swapped for another. Names left out are pc, lab, in order.
 // Each hub says who it is (AXON_HUB_NAME, else the machine's name), so an agent can pick one it found.
 const HUB_NAME = String(process.env.AXON_HUB_NAME || os.hostname() || "hub").trim().toLowerCase();
 const LOCAL_HUB = { name: "", host: LOCAL_HUB_HOST, port: LOCAL_HUB_PORT, local: true, confirmed: false };
-const HUBS = String(process.env.CORTEX_CHROME_HUB || "").split(",").map((h) => h.trim()).filter(Boolean).map((entry, i) => {
+const HUBS = String(process.env.AXON_CHROME_HUB || "").split(",").map((h) => h.trim()).filter(Boolean).map((entry, i) => {
   const eq = entry.indexOf("="), name = eq > 0 ? entry.slice(0, eq).trim() : ["pc", "lab"][i] || `browser${i + 1}`;
   const addr = entry.slice(eq + 1).trim(), colon = addr.lastIndexOf(":");
   if (addr === "local") return Object.assign(LOCAL_HUB, { name });
@@ -45,15 +45,15 @@ const HUBS = String(process.env.CORTEX_CHROME_HUB || "").split(",").map((h) => h
 });
 let defaultHub = HUBS[0] || LOCAL_HUB;
 const HOME = process.env.SNAP_REAL_HOME || os.homedir();
-const CONFIG_DIR = [path.join(HOME, ".config", "cortex"), path.join(HOME, ".config", "axon")].find((d) => fs.existsSync(d)) || path.join(HOME, ".config", "axon");
+const CONFIG_DIR = [path.join(HOME, ".config", "axon"), path.join(HOME, ".config", "axon")].find((d) => fs.existsSync(d)) || path.join(HOME, ".config", "axon");
 const BOXES_PATH = path.join(CONFIG_DIR, "mentor-boxes.json");
 const THREADS_PATH = path.join(CONFIG_DIR, "mentor-threads.json");
 const BROTHER_PATH = path.join(CONFIG_DIR, "brother-threads.json");
 // Brother's chat belongs to one axon session (agent), not to the folder:
 // two agents in one workspace are unrelated unless an orchestrator links them.
-const brotherThreadKey = () => process.env.CORTEX_AGENT_ID
-  ? `agent:${String(process.env.CORTEX_AGENT_ID).replace(/[^\w-]/g, "")}#brother`
-  : (process.env.CORTEX_SESSION_KEY || process.cwd()) + "#brother";
+const brotherThreadKey = () => process.env.AXON_AGENT_ID
+  ? `agent:${String(process.env.AXON_AGENT_ID).replace(/[^\w-]/g, "")}#brother`
+  : (process.env.AXON_SESSION_KEY || process.cwd()) + "#brother";
 const EXT_DIR = path.join(CONFIG_DIR, "chrome-extension");
 
 // The hub outlives axon updates, so a start replaces one that runs older code than this file.
@@ -258,7 +258,7 @@ function runHubDaemon() {
           res.end(JSON.stringify({
             ok: false,
             code: "EXTENSION_NOT_CONNECTED",
-            error: `Cortex Browser Bridge Chrome extension is not connected yet. Click "Connect Extension" in the Cortex Inspector (or load ${EXT_DIR} as unpacked in chrome://extensions) — uses your existing Chrome with isolated Tab Groups and zero debugging.`,
+            error: `Axon Browser Bridge Chrome extension is not connected yet. Click "Connect Extension" in the Axon Inspector (or load ${EXT_DIR} as unpacked in chrome://extensions) — uses your existing Chrome with isolated Tab Groups and zero debugging.`,
           }));
           return;
         }
@@ -347,8 +347,8 @@ function runHubDaemon() {
   server.keepAliveTimeout = 60000;
   server.on("connection", (s) => s.setNoDelay(true));
   server.on("error", () => process.exit(0));
-  // CORTEX_CHROME_HUB_LISTEN=0.0.0.0 lets other machines (a lab app) use this Chrome.
-  server.listen(LOCAL_HUB_PORT, process.env.CORTEX_CHROME_HUB_LISTEN || LOCAL_HUB_HOST);
+  // AXON_CHROME_HUB_LISTEN=0.0.0.0 lets other machines (a lab app) use this Chrome.
+  server.listen(LOCAL_HUB_PORT, process.env.AXON_CHROME_HUB_LISTEN || LOCAL_HUB_HOST);
 }
 
 // ---------------------------------------------------------------------------
@@ -600,7 +600,7 @@ const brotherTabIds = new Set();
 const councilTabIds = new Set();
 try { if (fs.existsSync(THREADS_PATH)) fs.unlinkSync(THREADS_PATH); } catch { /* ignore */ }
 
-const PREWARM = process.env.CORTEX_PREWARM !== "0";
+const PREWARM = process.env.AXON_PREWARM !== "0";
 const BROTHER_KEY = `axon-brother:${SESSION_TAG}`;
 const BROTHER_TITLE = `Axon · Brother ${SESSION_TAG}`;
 
@@ -644,7 +644,7 @@ function warmJudge(siteKey, role) {
   warmPromises[k] = (async () => {
     const t0 = Date.now();
     const url = brother ? brotherSavedUrl(siteKey) : "";
-    const sessionKey = brother ? brotherThreadKey() : (process.env.CORTEX_SESSION_KEY || process.cwd()) + "#warm";
+    const sessionKey = brother ? brotherThreadKey() : (process.env.AXON_SESSION_KEY || process.cwd()) + "#warm";
     if (brother && url) {
       sessionLastUrls[sessionKey] = sessionLastUrls[sessionKey] || {};
       sessionLastUrls[sessionKey][siteKey] = url;
@@ -699,7 +699,7 @@ async function prewarmAll() {
 // extension closes all of its tabs within 30 s.
 let leaseTimer = null;
 function startLease() {
-  if (leaseTimer || !process.env.CORTEX_AGENT_ID) return;
+  if (leaseTimer || !process.env.AXON_AGENT_ID) return;
   const renew = () => { for (const hub of hubsInUse()) callExtension("lease", { owner: SESSION_TAG }, 5000, hub).catch(() => {}); };
   renew();
   leaseTimer = setInterval(renew, 10000);
@@ -708,7 +708,7 @@ function startLease() {
 async function releaseAll() {
   // shutting down: stop the close watcher and warm-ups so released tabs are not reopened
   warmStarted = false; watchGen++; clearInterval(leaseTimer); leaseTimer = null;
-  if (process.env.CORTEX_AGENT_ID) return callExtension("lease", { owner: SESSION_TAG, release: true }, 3000).catch(() => {});
+  if (process.env.AXON_AGENT_ID) return callExtension("lease", { owner: SESSION_TAG, release: true }, 3000).catch(() => {});
   const toClose = [...new Set([...councilTabIds, ...brotherTabIds])];
   return Promise.all(toClose.map((pageId) => callExtension("close_page", { groupKey: COUNCIL_KEY, pageId }, 2500).catch(() => {})));
 }
@@ -888,7 +888,7 @@ async function injectInto(tabId, siteKey, promptText, sessionKey, opts, boxes, e
   sessionActiveTabs[sessionKey] = sessionActiveTabs[sessionKey] || {};
   sessionActiveTabs[sessionKey][siteKey] = tabId;
   const imageNotes = opts.images?.length ? await attachImagesToJudge(tabId, opts.images, opts, extCall, boxes.sites[siteKey]) : [];
-  if (imageNotes.length) { try { fs.appendFileSync(path.join(os.tmpdir(), "cortex-council.log"), `${new Date().toISOString()} ${siteKey} image attach: ${imageNotes.join("; ")}
+  if (imageNotes.length) { try { fs.appendFileSync(path.join(os.tmpdir(), "axon-council.log"), `${new Date().toISOString()} ${siteKey} image attach: ${imageNotes.join("; ")}
 `); } catch {} }
   const beforePoll = await mentorAction(tabId, "poll", boxes.sites[siteKey], "", false, 45000, extCall);
   const prevCount = beforePoll?.count ?? (st.turnCount || 0);
@@ -1136,8 +1136,8 @@ const BROTHER_DIR = path.join(CONFIG_DIR, "brother-threads");
 // One file per axon: a shared file lost entries when two axons saved at once,
 // and a lost entry means a second chat.
 const brotherThreadFile = () => path.join(BROTHER_DIR, crypto.createHash("sha1").update(brotherThreadKey()).digest("hex").slice(0, 16) + ".json");
-const BROTHER_MAX_TURNS = Math.max(4, Number(process.env.CORTEX_BROTHER_MAX_TURNS) || 16);
-const BROTHER_MAX_CHARS = Math.max(20000, Number(process.env.CORTEX_BROTHER_MAX_CHARS) || 120000);
+const BROTHER_MAX_TURNS = Math.max(4, Number(process.env.AXON_BROTHER_MAX_TURNS) || 16);
+const BROTHER_MAX_CHARS = Math.max(20000, Number(process.env.AXON_BROTHER_MAX_CHARS) || 120000);
 const CHAT_LIMIT_RE = /maximum length|conversation.*(limit|full|too long)|start a new chat|reached the maximum|message is too long|can't continue this conversation/i;
 
 function loadBrotherThread() {
@@ -1501,12 +1501,12 @@ async function attachImagesToJudge(tabId, images, opts, extCall, siteCfg = {}) {
     for (const f of files) {
       try {
         const up = await extCall("upload_file", { pageId: tabId, groupKey: opts.groupKey || COUNCIL_KEY, fileName: f.name, mime: f.mime, b64: f.b64 }, 30000);
-        if (process.env.CORTEX_COUNCIL_DEBUG) notes.push(`${f.name}: ${JSON.stringify(up).slice(0, 300)}`);
+        if (process.env.AXON_COUNCIL_DEBUG) notes.push(`${f.name}: ${JSON.stringify(up).slice(0, 300)}`);
       } catch (e) {
         notes.push(`${f.name}: ${e.message}`);
       }
     }
-  } else if (process.env.CORTEX_COUNCIL_DEBUG) {
+  } else if (process.env.AXON_COUNCIL_DEBUG) {
     notes.push(`attached ${files.length} via ${res.method}`);
   }
   // The composer uploads in the background; sending before it finishes drops the image.
@@ -1532,10 +1532,10 @@ function packArtifacts(brief, artifactPaths = []) {
 function buildMentorEnvelope(phase, brief, artifacts) {
   if (phase === "chat") return packArtifacts(brief, artifacts);
   const header = phase === "direction"
-    ? "[CORTEX PERSISTENT ARCHITECTURAL THREAD — PHASE 1: NORTH-STAR DIRECTION]\nYou are the persistent Frontier Architect & Reviewer for a fast coding executor. Hold the ideal architecture for this session. Reply concisely with:\n1. NORTH STAR (1-2 sentences, plain language)\n2. DIRECTION CHECKPOINTS (3-5 high-level milestones, plain language, zero code walls)\n3. TRAPS TO AVOID (key edge cases & exact verification check)\n\n"
+    ? "[AXON PERSISTENT ARCHITECTURAL THREAD — PHASE 1: NORTH-STAR DIRECTION]\nYou are the persistent Frontier Architect & Reviewer for a fast coding executor. Hold the ideal architecture for this session. Reply concisely with:\n1. NORTH STAR (1-2 sentences, plain language)\n2. DIRECTION CHECKPOINTS (3-5 high-level milestones, plain language, zero code walls)\n3. TRAPS TO AVOID (key edge cases & exact verification check)\n\n"
     : phase === "verify"
-      ? "[CORTEX PERSISTENT ARCHITECTURAL THREAD — FINAL GATE VERIFICATION]\nAudit the executor's completed work and test proof against our agreed North Star. Do NOT rubber-stamp. Reply with:\n1. VERDICT: APPROVED or NEEDS_CHANGES\n2. GAPS / RISKS (if any, exact flaw)\n3. CONFIDENCE (0-100%)\n\n"
-      : "[CORTEX PERSISTENT ARCHITECTURAL THREAD — MILESTONE CHECK-IN]\nSteer the executor concisely against our North Star:\n\n";
+      ? "[AXON PERSISTENT ARCHITECTURAL THREAD — FINAL GATE VERIFICATION]\nAudit the executor's completed work and test proof against our agreed North Star. Do NOT rubber-stamp. Reply with:\n1. VERDICT: APPROVED or NEEDS_CHANGES\n2. GAPS / RISKS (if any, exact flaw)\n3. CONFIDENCE (0-100%)\n\n"
+      : "[AXON PERSISTENT ARCHITECTURAL THREAD — MILESTONE CHECK-IN]\nSteer the executor concisely against our North Star:\n\n";
   return header + packArtifacts(brief, artifacts);
 }
 
@@ -1619,7 +1619,7 @@ const MENTOR_TOOLS = [
   },
   {
     name: "direction_checkpoint",
-    description: "Publish clean, plain-language High-Level Direction Checkpoints & Comparison Artifacts to the VS Code UI (no code dumps or raw logs).",
+    description: "Publish clean, plain-language High-Level Direction Checkpoints & Comparison Artifacts to axon UI (no code dumps or raw logs).",
     inputSchema: {
       type: "object",
       properties: {
@@ -1667,7 +1667,7 @@ const MENTOR_TOOLS = [
 const BROWSER_TOOLS = [
   {
     name: "new_page",
-    description: "Open a URL in a new tab inside Cortex's isolated Tab Group in the user's existing Chrome.",
+    description: "Open a URL in a new tab inside Axon's isolated Tab Group in the user's existing Chrome.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1679,7 +1679,7 @@ const BROWSER_TOOLS = [
   },
   {
     name: "navigate_page",
-    description: "Navigate the selected Cortex Tab Group page to a URL, back, forward, or reload.",
+    description: "Navigate the selected Axon Tab Group page to a URL, back, forward, or reload.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1691,12 +1691,12 @@ const BROWSER_TOOLS = [
   },
   {
     name: "list_pages",
-    description: "List tabs inside Cortex's isolated Tab Group (personal tabs outside the group are never listed).",
+    description: "List tabs inside Axon's isolated Tab Group (personal tabs outside the group are never listed).",
     inputSchema: { type: "object", properties: {} },
   },
   {
     name: "select_page",
-    description: "Select a tab inside Cortex's Tab Group by pageId (background only, never steals focus).",
+    description: "Select a tab inside Axon's Tab Group by pageId (background only, never steals focus).",
     inputSchema: {
       type: "object",
       properties: {
@@ -1707,11 +1707,11 @@ const BROWSER_TOOLS = [
   },
   {
     name: "focus_tab",
-    description: "Bring a tab inside Cortex's Tab Group to the foreground and focus its window, mimicking a human actively opening/viewing the tab. Use when a page pauses, throttles, or refuses to load/render in the background (e.g. visibility-gated WebGL/video, lazy-loaded apps, or sites that require an active focused tab). Unlike select_page (background-only), this visibly activates the tab.",
+    description: "Bring a tab inside Axon's Tab Group to the foreground and focus its window, mimicking a human actively opening/viewing the tab. Use when a page pauses, throttles, or refuses to load/render in the background (e.g. visibility-gated WebGL/video, lazy-loaded apps, or sites that require an active focused tab). Unlike select_page (background-only), this visibly activates the tab.",
     inputSchema: {
       type: "object",
       properties: {
-        pageId: { type: "number", description: "Optional tab pageId (defaults to the currently selected Cortex tab)" },
+        pageId: { type: "number", description: "Optional tab pageId (defaults to the currently selected Axon tab)" },
         waitMs: { type: "number", description: "Optional ms to let visibility/focus handlers settle after focusing (default 400, max 3000)" },
       },
     },
@@ -1729,7 +1729,7 @@ const BROWSER_TOOLS = [
   },
   {
     name: "close_page",
-    description: "Close a tab inside Cortex's Tab Group by pageId.",
+    description: "Close a tab inside Axon's Tab Group by pageId.",
     inputSchema: {
       type: "object",
       properties: { pageId: { type: "number" } },
@@ -1743,7 +1743,7 @@ const BROWSER_TOOLS = [
   },
   {
     name: "take_screenshot",
-    description: "Capture a live PNG screenshot of the selected Cortex Tab Group page (no debugger banner).",
+    description: "Capture a live PNG screenshot of the selected Axon Tab Group page (no debugger banner).",
     inputSchema: {
       type: "object",
       properties: {
@@ -1862,7 +1862,7 @@ const BROWSER_TOOLS = [
   },
   {
     name: "wait_for",
-    description: "Wait until specific text appears on the selected Cortex page.",
+    description: "Wait until specific text appears on the selected Axon page.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1887,12 +1887,12 @@ const BROWSER_TOOLS = [
   },
   {
     name: "list_console_messages",
-    description: "List captured console logs and errors from the selected Cortex Tab Group page.",
+    description: "List captured console logs and errors from the selected Axon Tab Group page.",
     inputSchema: { type: "object", properties: {} },
   },
   {
     name: "list_network_requests",
-    description: "List recent network requests from the selected Cortex Tab Group page.",
+    description: "List recent network requests from the selected Axon Tab Group page.",
     inputSchema: { type: "object", properties: {} },
   },
 ];
@@ -1909,7 +1909,7 @@ if (HUBS.length > 1) for (const t of BROWSER_TOOLS) if (/^(new_page|select_page|
 async function handleMentorTool(name, args = {}, opts = {}) {
   // brother has its own key and tab group: council's throwaway ChatGPT chats
   // used to reload brother's tab and overwrite its saved thread URL.
-  const sessionKey = opts.brother ? brotherThreadKey() : (process.env.CORTEX_SESSION_KEY || process.cwd());
+  const sessionKey = opts.brother ? brotherThreadKey() : (process.env.AXON_SESSION_KEY || process.cwd());
   if (name === "council_status") {
     const st = await ensureHubRunning();
     if (!st || !st.extensionConnected) throw new Error("council unreachable: Chrome extension is not connected (is Chrome running?)");
@@ -1921,7 +1921,7 @@ async function handleMentorTool(name, args = {}, opts = {}) {
   if (name === "brother") {
     // Speed contract: brother is on the agent's critical path, so it answers
     // fast and short, strongest take first (bench: docs/plans/bridge-shared-group-prewarm.md).
-    const knowMe = "Hey brother, it's me. You know me from our chats and your memory: my taste, how high I set the bar and the mistakes I keep sending back. I need you fast: answer right away, no long deliberation. Your strongest take goes in the first line, then only what backs it; skip caveats, recaps and alternatives you would not pick. Keep the prose under " + (Number(process.env.CORTEX_BROTHER_MAX_WORDS) || 250) + " words. Be candid, and when one of my own principles is behind a call, say which. Answer what this message asks, in the shape it asks for; earlier formats don't carry over. When I ask for a plan or a first version of something to build, write the important code yourself, in full, ready to paste and run, not a spec or numbers: the one building it is a small model and its code won't come close to yours. Paste the code right in your reply as code blocks; never as files, downloads or links, because I only get the text of your message.\n\n";
+    const knowMe = "Hey brother, it's me. You know me from our chats and your memory: my taste, how high I set the bar and the mistakes I keep sending back. I need you fast: answer right away, no long deliberation. Your strongest take goes in the first line, then only what backs it; skip caveats, recaps and alternatives you would not pick. Keep the prose under " + (Number(process.env.AXON_BROTHER_MAX_WORDS) || 250) + " words. Be candid, and when one of my own principles is behind a call, say which. Answer what this message asks, in the shape it asks for; earlier formats don't carry over. When I ask for a plan or a first version of something to build, write the important code yourself, in full, ready to paste and run, not a spec or numbers: the one building it is a small model and its code won't come close to yours. Paste the code right in your reply as code blocks; never as files, downloads or links, because I only get the text of your message.\n\n";
     // A new_chat job is self-contained: its prompt goes as written, with no "answer fast" preamble.
     const prompt = (args.prompt || "").startsWith("You are my brother") || args.new_chat === true ? args.prompt : knowMe + (args.prompt || "");
     const site = process.env.MENTOR_BROTHER || "chatgpt";
@@ -1959,7 +1959,7 @@ async function handleMentorTool(name, args = {}, opts = {}) {
     const targets = Array.isArray(rawTargets) && rawTargets.length ? rawTargets : ["chatgpt", "claude", "gemini"];
     const rawPrompt = String(args.prompt || args.brief || "").trim();
     const condensedPrompt = rawPrompt && !args.full && !/\b(sentences?|words?|paragraphs?|bullets?|one line|brief(ly)?|concise(ly)?)\b/i.test(rawPrompt)
-      ? `${rawPrompt}\n\nAnswer right away, no long deliberation. Lead with your single strongest take, then only what backs it; under ${Number(process.env.CORTEX_COUNCIL_MAX_WORDS) || 150} words.`
+      ? `${rawPrompt}\n\nAnswer right away, no long deliberation. Lead with your single strongest take, then only what backs it; under ${Number(process.env.AXON_COUNCIL_MAX_WORDS) || 150} words.`
       : rawPrompt;
     const textBody = packArtifacts(condensedPrompt, args.artifacts || []);
     if (action !== "poll" && !textBody) {
@@ -2008,14 +2008,14 @@ async function handleMentorTool(name, args = {}, opts = {}) {
       //   or rate-limited tab never freezes the agent for 4-8 minutes.
       // - Never exceed councilMaxMs total for non-brother council calls.
       const councilStartMs = Date.now();
-      const councilMaxMs = opts.brother ? 0 : Number(process.env.CORTEX_COUNCIL_MAX_MS || 135000);
+      const councilMaxMs = opts.brother ? 0 : Number(process.env.AXON_COUNCIL_MAX_MS || 135000);
       const maxRetries = opts.brother ? 2 : 1;
       const results = await new Promise((resolve) => {
         const out = targets.map((site) => ({ ok: false, status: "waiting", site }));
         const quorum = targets.length >= 3 ? 2 : 1;
         const graceMs = targets.length >= 3
-          ? Number(process.env.CORTEX_COUNCIL_GRACE_MS || 10000)
-          : Number(process.env.CORTEX_COUNCIL_PAIR_GRACE_MS || 15000);
+          ? Number(process.env.AXON_COUNCIL_GRACE_MS || 10000)
+          : Number(process.env.AXON_COUNCIL_PAIR_GRACE_MS || 15000);
         let settled = 0, answered = 0, grace = null, hardTimer = null, done = false;
         const finish = () => {
           if (done) return;
@@ -2027,7 +2027,7 @@ async function handleMentorTool(name, args = {}, opts = {}) {
         if (councilMaxMs > 0) hardTimer = setTimeout(finish, councilMaxMs);
         // 20 s cutoff: judges still thinking by then are ignored; answers so far are the verdict.
         let cutoff = false;
-        const cutoffMs = opts.brother ? 0 : Number(process.env.CORTEX_COUNCIL_CUTOFF_MS || 20000);
+        const cutoffMs = opts.brother ? 0 : Number(process.env.AXON_COUNCIL_CUTOFF_MS || 20000);
         const cutoffTimer = cutoffMs > 0 ? setTimeout(() => { cutoff = true; if (answered >= 1) finish(); }, cutoffMs) : null;
         cutoffTimer?.unref?.();
         const attempt = async (site, n) => {
@@ -2087,7 +2087,7 @@ function __meter(name, args, t0, text, failed) {
   if (rep >= 2) w.push(`identical call #${rep}: same input gives the same result; change approach or stop`);
   if (now - t0 > 8000) w.push("slow page: avoid extra snapshots/screenshots here");
   if (__m.fails >= 3) w.push(`${__m.fails} failures so far: stop retrying, report what blocks you`);
-  const __B = Number(process.env.CORTEX_BROWSER_BUDGET || 400);
+  const __B = Number(process.env.AXON_BROWSER_BUDGET || 400);
   if (__m.n >= __B - 10) w.push(`${__B - __m.n} calls left before hard stop: finish`);
   return String(text) + `
 [clock: this call ${dt}s · task ${total}s · call ${__m.n}${w.length ? " · " + w.join(" · ") : ""}]`;
@@ -2118,9 +2118,9 @@ async function handleBrowserTool(name, { browser, ...args } = {}) {
   }
   const hub = pickedHub;
   const callChrome = (command, params, timeoutMs) => callExtension(command, params, timeoutMs, hub);
-  const sessionKey = process.env.CORTEX_SESSION_KEY || process.cwd();
-  const groupName = process.env.CORTEX_GROUP_NAME || path.basename(sessionKey) || "";
-  const groupTitle = groupName ? `Cortex · ${groupName.slice(0, 18)}` : "Cortex";
+  const sessionKey = process.env.AXON_SESSION_KEY || process.cwd();
+  const groupName = process.env.AXON_GROUP_NAME || path.basename(sessionKey) || "";
+  const groupTitle = groupName ? `Axon · ${groupName.slice(0, 18)}` : "Axon";
   const groupParams = {
     groupKey: `axon-surf:${SESSION_TAG}`,
     groupTitle,
@@ -2204,7 +2204,7 @@ async function handleBrowserTool(name, { browser, ...args } = {}) {
     const comma = dataUrl.indexOf(",");
     if (comma < 0) throw new Error("Failed to capture screenshot data.");
     const png = Buffer.from(dataUrl.slice(comma + 1), "base64");
-    const outDir = path.join(process.env.AXON_DATA_DIR || path.join(os.homedir(), ".local", "share", "agent"), "cortex-screenshots"); // kept, not temp
+    const outDir = path.join(process.env.AXON_DATA_DIR || path.join(os.homedir(), ".local", "share", "agent"), "axon-screenshots"); // kept, not temp
     fs.mkdirSync(outDir, { recursive: true });
     const targetPath = args.filePath
       ? path.resolve(String(args.filePath))
@@ -2261,7 +2261,7 @@ const DOWNLOAD_ACTIONS = new Set(["click", "press_key", "navigate_page", "new_pa
 const DOWNLOAD_WAIT_MS = 500;
 const PAGE_AFTER_DOWNLOAD_MS = 1500;
 const dl = { known: null, last: 0, started: new Set() };
-const downloadsDir = () => process.env.CORTEX_DOWNLOADS_DIR || path.join(os.homedir(), "Downloads");
+const downloadsDir = () => process.env.AXON_DOWNLOADS_DIR || path.join(os.homedir(), "Downloads");
 function startDownloadWatch() {
   // After a long pause whatever is new there is the user's own.
   if (!dl.known || Date.now() - dl.last > 600000) {
@@ -2450,16 +2450,16 @@ async function formAutopilot(args) {
 
 function startStdioServer(mode) {
   ensureHubRunning().catch(() => {});
-  // CORTEX_COUNCIL=0: council is off, brother stays.
-  const councilOff = process.env.CORTEX_COUNCIL === "0";
+  // AXON_COUNCIL=0: council is off, brother stays.
+  const councilOff = process.env.AXON_COUNCIL === "0";
   const tools = mode === "browser" ? BROWSER_TOOLS
     : councilOff ? MENTOR_TOOLS.filter((t) => !t.name.startsWith("council")) : MENTOR_TOOLS;
-  const serverName = mode === "browser" ? "cortex-chrome-tabgroup" : "cortex-mentor-bridge";
+  const serverName = mode === "browser" ? "axon-chrome-tabgroup" : "axon-mentor-bridge";
   const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
   // Session over: close its tabs except the one it ended on, so no model turn is spent on cleanup.
   if (mode === "browser") rl.on("close", () => {
     if (!globalThis.__cxUsedBrowser) return;
-    const sk = process.env.CORTEX_SESSION_KEY || process.cwd();
+    const sk = process.env.AXON_SESSION_KEY || process.cwd();
     setTimeout(() => process.exit(0), 3500).unref();
     Promise.all(hubsInUse().map((hub) => callExtension("release_tabs", { groupKey: `axon-surf:${SESSION_TAG}`, all: true }, 3000, hub).catch(() => {}))).finally(() => process.exit(0));
   });
@@ -2505,7 +2505,7 @@ function startStdioServer(mode) {
         __t0 = Date.now();
         if (mode === "browser") { const __k = p.name + JSON.stringify(p.arguments || {}); const __busy = Date.now() - __m.last < 600000;
           let __no = "";
-          if (__busy && __m.n >= Number(process.env.CORTEX_BROWSER_BUDGET || 400) && !/close_page|list_pages/.test(p.name)) __no = "BUDGET SPENT (" + (process.env.CORTEX_BROWSER_BUDGET || 400) + " browser calls). No more browser actions. Write your final answer now from the action reports you already have; mark anything unconfirmed as unconfirmed.";
+          if (__busy && __m.n >= Number(process.env.AXON_BROWSER_BUDGET || 400) && !/close_page|list_pages/.test(p.name)) __no = "BUDGET SPENT (" + (process.env.AXON_BROWSER_BUDGET || 400) + " browser calls). No more browser actions. Write your final answer now from the action reports you already have; mark anything unconfirmed as unconfirmed.";
           else if (__busy && __m.seen.get(__k) && !/close_page|list_pages|take_snapshot|click|press_key/.test(p.name)) __no = "Refused: identical to an earlier call, same input gives the same result. Use what you got, or finish.";
           if (__no) { __m.last = Date.now(); write({ jsonrpc: "2.0", id: req.id, result: { isError: true, content: [{ type: "text", text: __no }] } }); return; } }
         let text = mode === "browser"
@@ -2529,11 +2529,11 @@ function startStdioServer(mode) {
 async function openMentorTabsInExistingChrome() {
   const st = await ensureHubRunning();
   if (st && st.extensionConnected) {
-    const sessionKey = process.env.CORTEX_SESSION_KEY || "mentor-login";
+    const sessionKey = process.env.AXON_SESSION_KEY || "mentor-login";
     for (const [idx, site] of ["chatgpt", "claude", "gemini"].entries()) {
       const cfg = DEFAULT_BOXES.sites[site];
       await callExtension("mentor_ensure_tab", {
-        mentorGroupKey: `cortex-mentor:${sessionKey}`,
+        mentorGroupKey: `axon-mentor:${sessionKey}`,
         hostMatch: cfg.host,
         targetUrl: cfg.newUrl,
         focusTab: idx === 0,

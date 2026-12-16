@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');const os=require('node:os');const path=require('node:path');const {once}=require('node:events');
 const {EventLedger}=require('../event-ledger');
 test('journal preserves every raw event, restores history and isolates sessions',async()=>{
- const dir=fs.mkdtempSync(path.join(os.tmpdir(),'cortex-ledger-'));
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'axon-ledger-'));
  const log=new EventLedger(dir,'session-a');
  log.append({kind:'turn_start',turn:1});
  for(let i=0;i<3;i++)log.append({kind:'token',turn:1,text:'part'+i});

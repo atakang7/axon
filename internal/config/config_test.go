@@ -23,7 +23,7 @@ func workspace(t *testing.T) (userDir, workDir string) {
 	root := t.TempDir()
 
 	userDir = filepath.Join(root, "xdg")
-	if err := os.MkdirAll(filepath.Join(userDir, "cortex"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(userDir, "axon"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("XDG_CONFIG_HOME", userDir)
@@ -52,7 +52,7 @@ func write(t *testing.T, path, body string) {
 func TestProjectConfigOverridesUserConfigFieldByField(t *testing.T) {
 	userDir, workDir := workspace(t)
 
-	write(t, filepath.Join(userDir, "cortex", "config.yaml"), `
+	write(t, filepath.Join(userDir, "axon", "config.yaml"), `
 name: personal
 provider: openai
 model: gpt-4o
@@ -60,7 +60,7 @@ model: gpt-4o
 
 	// The project names only a model. Everything else must survive from the
 	// user config — that is the whole point of layering rather than replacing.
-	write(t, filepath.Join(workDir, "cortex.yaml"), `
+	write(t, filepath.Join(workDir, "axon.yaml"), `
 model: gpt-4o-mini
 `)
 
@@ -83,7 +83,7 @@ model: gpt-4o-mini
 func TestEnvironmentOverridesEveryFile(t *testing.T) {
 	_, workDir := workspace(t)
 
-	write(t, filepath.Join(workDir, "cortex.yaml"), `
+	write(t, filepath.Join(workDir, "axon.yaml"), `
 provider: openai
 model: gpt-4o
 `)
@@ -103,8 +103,8 @@ model: gpt-4o
 func TestExplicitPathIgnoresTheCascade(t *testing.T) {
 	userDir, workDir := workspace(t)
 
-	write(t, filepath.Join(userDir, "cortex", "config.yaml"), "name: personal\nprovider: openai\nmodel: gpt-4o\n")
-	write(t, filepath.Join(workDir, "cortex.yaml"), "name: project\nprovider: openai\nmodel: gpt-4o\n")
+	write(t, filepath.Join(userDir, "axon", "config.yaml"), "name: personal\nprovider: openai\nmodel: gpt-4o\n")
+	write(t, filepath.Join(workDir, "axon.yaml"), "name: project\nprovider: openai\nmodel: gpt-4o\n")
 
 	explicit := filepath.Join(workDir, "reviewer.yaml")
 	write(t, explicit, "name: reviewer\nprovider: openai\nmodel: o3\n")
@@ -140,7 +140,7 @@ func TestNoModelAnywhereIsDistinguishable(t *testing.T) {
 func TestMissingProviderIsAnError(t *testing.T) {
 	_, workDir := workspace(t)
 
-	write(t, filepath.Join(workDir, "cortex.yaml"), "model: gpt-4o\n")
+	write(t, filepath.Join(workDir, "axon.yaml"), "model: gpt-4o\n")
 
 	_, err := Load("")
 	if err == nil {
@@ -155,7 +155,7 @@ func TestSystemPromptIsReadFromAFileWhenItNamesOne(t *testing.T) {
 	_, workDir := workspace(t)
 
 	write(t, filepath.Join(workDir, "reviewer.md"), "You review code.")
-	write(t, filepath.Join(workDir, "cortex.yaml"), "provider: openai\nmodel: gpt-4o\nsystem_prompt: ./reviewer.md\n")
+	write(t, filepath.Join(workDir, "axon.yaml"), "provider: openai\nmodel: gpt-4o\nsystem_prompt: ./reviewer.md\n")
 
 	cfg, err := Load("")
 	if err != nil {
@@ -170,7 +170,7 @@ func TestSystemPromptIsReadFromAFileWhenItNamesOne(t *testing.T) {
 func TestSystemPromptProseIsUsedLiterally(t *testing.T) {
 	_, workDir := workspace(t)
 
-	write(t, filepath.Join(workDir, "cortex.yaml"), "provider: openai\nmodel: gpt-4o\nsystem_prompt: You are terse.\n")
+	write(t, filepath.Join(workDir, "axon.yaml"), "provider: openai\nmodel: gpt-4o\nsystem_prompt: You are terse.\n")
 
 	cfg, err := Load("")
 	if err != nil {
@@ -185,7 +185,7 @@ func TestSystemPromptProseIsUsedLiterally(t *testing.T) {
 func TestAbsentSystemPromptFallsBackToTheDefault(t *testing.T) {
 	_, workDir := workspace(t)
 
-	write(t, filepath.Join(workDir, "cortex.yaml"), "provider: openai\nmodel: gpt-4o\n")
+	write(t, filepath.Join(workDir, "axon.yaml"), "provider: openai\nmodel: gpt-4o\n")
 
 	cfg, err := Load("")
 	if err != nil {
@@ -198,14 +198,14 @@ func TestAbsentSystemPromptFallsBackToTheDefault(t *testing.T) {
 }
 
 func TestLooksLikePath(t *testing.T) {
-	paths := []string{"./reviewer.md", "../shared/prompt.md", "/etc/cortex/prompt.txt", "~/prompts/go.md", "prompt.md"}
+	paths := []string{"./reviewer.md", "../shared/prompt.md", "/etc/axon/prompt.txt", "~/prompts/go.md", "prompt.md"}
 	for _, v := range paths {
 		if !looksLikePath(v) {
 			t.Errorf("looksLikePath(%q) = false, want true", v)
 		}
 	}
 
-	prose := []string{"You are terse.", "Review code.\nBe brief.", "You are cortex"}
+	prose := []string{"You are terse.", "Review code.\nBe brief.", "You are axon"}
 	for _, v := range prose {
 		if looksLikePath(v) {
 			t.Errorf("looksLikePath(%q) = true, want false", v)
@@ -216,7 +216,7 @@ func TestLooksLikePath(t *testing.T) {
 func TestDefaultNameIsAxon(t *testing.T) {
 	_, workDir := workspace(t)
 
-	write(t, filepath.Join(workDir, "cortex.yaml"), "provider: ollama\nmodel: llama3\n")
+	write(t, filepath.Join(workDir, "axon.yaml"), "provider: ollama\nmodel: llama3\n")
 
 	cfg, err := Load("")
 	if err != nil {
@@ -231,9 +231,9 @@ func TestSaveModelPersistsAcrossRestarts(t *testing.T) {
 	userDir, workDir := workspace(t)
 
 	// Start from a user config that names a different model.
-	write(t, filepath.Join(userDir, "cortex", "config.yaml"), "provider: openai\nmodel: gpt-4o\n")
+	write(t, filepath.Join(userDir, "axon", "config.yaml"), "provider: openai\nmodel: gpt-4o\n")
 	// A project config should not be clobbered by saving the model.
-	write(t, filepath.Join(workDir, "cortex.yaml"), "name: project\n")
+	write(t, filepath.Join(workDir, "axon.yaml"), "name: project\n")
 
 	if err := SaveModel("openai", "gpt-4o-mini"); err != nil {
 		t.Fatal(err)
@@ -277,7 +277,7 @@ func TestSaveModelCreatesAFileWhenNoneExists(t *testing.T) {
 	}
 
 	// The file must exist on disk, not just in memory.
-	if _, err := os.Stat(filepath.Join(userDir, "cortex", "config.yaml")); err != nil {
+	if _, err := os.Stat(filepath.Join(userDir, "axon", "config.yaml")); err != nil {
 		t.Errorf("user config not written: %v", err)
 	}
 }
@@ -288,7 +288,7 @@ func TestSaveModelCreatesAFileWhenNoneExists(t *testing.T) {
 func TestContextLimitKeepsZeroAndRejectsNegatives(t *testing.T) {
 	_, workDir := workspace(t)
 
-	write(t, filepath.Join(workDir, "cortex.yaml"), "provider: openai\nmodel: gpt-4o\ncontext_limit: 0\n")
+	write(t, filepath.Join(workDir, "axon.yaml"), "provider: openai\nmodel: gpt-4o\ncontext_limit: 0\n")
 
 	cfg, err := Load("")
 	if err != nil {
@@ -298,7 +298,7 @@ func TestContextLimitKeepsZeroAndRejectsNegatives(t *testing.T) {
 		t.Fatalf("context_limit = %v, want 0 kept as no limit", cfg.ContextLimit)
 	}
 
-	write(t, filepath.Join(workDir, "cortex.yaml"), "provider: openai\nmodel: gpt-4o\ncontext_limit: 250000\n")
+	write(t, filepath.Join(workDir, "axon.yaml"), "provider: openai\nmodel: gpt-4o\ncontext_limit: 250000\n")
 	if cfg, err = Load(""); err != nil {
 		t.Fatal(err)
 	}
@@ -306,8 +306,8 @@ func TestContextLimitKeepsZeroAndRejectsNegatives(t *testing.T) {
 		t.Fatalf("context_limit = %v, want 250000", cfg.ContextLimit)
 	}
 
-	// Unset means axon decides, so cortex must not invent a number.
-	write(t, filepath.Join(workDir, "cortex.yaml"), "provider: openai\nmodel: gpt-4o\n")
+	// Unset means axon decides, so axon must not invent a number.
+	write(t, filepath.Join(workDir, "axon.yaml"), "provider: openai\nmodel: gpt-4o\n")
 	if cfg, err = Load(""); err != nil {
 		t.Fatal(err)
 	}
@@ -315,7 +315,7 @@ func TestContextLimitKeepsZeroAndRejectsNegatives(t *testing.T) {
 		t.Fatalf("context_limit = %d, want nil when the file says nothing", *cfg.ContextLimit)
 	}
 
-	write(t, filepath.Join(workDir, "cortex.yaml"), "provider: openai\nmodel: gpt-4o\ncontext_limit: -5\n")
+	write(t, filepath.Join(workDir, "axon.yaml"), "provider: openai\nmodel: gpt-4o\ncontext_limit: -5\n")
 	if _, err := Load(""); err == nil || !strings.Contains(err.Error(), "context_limit") {
 		t.Fatalf("err = %v, want a complaint about context_limit", err)
 	}
@@ -326,8 +326,8 @@ func TestContextLimitKeepsZeroAndRejectsNegatives(t *testing.T) {
 func TestContextLimitLayersAcrossFiles(t *testing.T) {
 	userDir, workDir := workspace(t)
 
-	write(t, filepath.Join(userDir, "cortex", "config.yaml"), "provider: openai\nmodel: gpt-4o\ncontext_limit: 120000\n")
-	write(t, filepath.Join(workDir, "cortex.yaml"), "model: gpt-4o-mini\n")
+	write(t, filepath.Join(userDir, "axon", "config.yaml"), "provider: openai\nmodel: gpt-4o\ncontext_limit: 120000\n")
+	write(t, filepath.Join(workDir, "axon.yaml"), "model: gpt-4o-mini\n")
 
 	cfg, err := Load("")
 	if err != nil {

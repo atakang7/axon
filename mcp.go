@@ -214,7 +214,7 @@ func startMCP(cfg MCPServer) (*mcpClient, []Tool, error) {
 							} else if strings.Contains(c.MimeType, "webp") {
 								ext = ".webp"
 							}
-							if f, err := os.CreateTemp("", "cortex-browser-*"+ext); err == nil {
+							if f, err := os.CreateTemp("", "axon-browser-*"+ext); err == nil {
 								outPath := f.Name()
 								_, werr := f.Write(raw)
 								cerr := f.Close()

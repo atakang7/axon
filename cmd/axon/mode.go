@@ -20,10 +20,10 @@ const (
 	modeAgile   = "agile"
 )
 
-// resolveMode picks the mode: the -mode flag, then AXON_MODE (or the older CORTEX_MODE), then the
+// resolveMode picks the mode: the -mode flag, then AXON_MODE, then the
 // "mode" saved in models.json.
 func resolveMode(flagValue string) string {
-	for _, v := range []string{flagValue, os.Getenv("AXON_MODE"), os.Getenv("CORTEX_MODE"), prefsMode()} {
+	for _, v := range []string{flagValue, os.Getenv("AXON_MODE"), prefsMode()} {
 		if v = strings.ToLower(strings.TrimSpace(v)); v != "" {
 			return v
 		}

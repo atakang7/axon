@@ -17,7 +17,7 @@ import (
 // accept work as messages. Bridge is the single place that crosses between
 // them: it translates one axon.Event into one tea.Msg and hands it over.
 //
-// Nothing else in cortex may touch the terminal from a turn goroutine, and
+// Nothing else in axon may touch the terminal from a turn goroutine, and
 // nothing else may interpret an axon.Event. Both rules are enforced by this
 // being the only file that imports both worlds.
 
@@ -248,7 +248,7 @@ type sessionStartMsg struct {
 type sessionEndMsg struct{}
 
 // userInputMsg echoes the input the runtime received for a turn, as reported
-// by axon itself rather than by cortex's own input handling.
+// by axon itself rather than by axon's own input handling.
 type userInputMsg string
 
 // turnStartMsg and turnEndMsg mark a turn's boundaries as the runtime sees

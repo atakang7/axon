@@ -30,7 +30,7 @@ func testSettings() axon.Settings {
 func newPickerModel(t *testing.T) Model {
 	t.Helper()
 	agent, _ := newTestAgent(t, &scriptedModel{}, nil)
-	return New(Options{Agent: agent, Context: context.Background(), ModelName: "m0", AgentName: "cortex", Settings: testSettings()})
+	return New(Options{Agent: agent, Context: context.Background(), ModelName: "m0", AgentName: "axon", Settings: testSettings()})
 }
 
 // step runs one Update and returns the model and its command.

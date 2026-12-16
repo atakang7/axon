@@ -100,7 +100,7 @@ func newTestAgent(t *testing.T, model axon.Model, onEvent func(context.Context, 
 // ---------------------------------------------------------------------------
 
 // The stream split is a contract other programs depend on: redirecting stdout
-// must capture the answer and nothing else, or `cortex --prompt` cannot be
+// must capture the answer and nothing else, or `axon --prompt` cannot be
 // used in a pipeline.
 func TestPlainSendsOnlyTheAnswerToStdout(t *testing.T) {
 	var out, errOut bytes.Buffer
@@ -192,7 +192,7 @@ func newTestModel(t *testing.T) Model {
 		Agent:     agent,
 		Context:   context.Background(),
 		ModelName: "test-model",
-		AgentName: "cortex",
+		AgentName: "axon",
 	})
 }
 

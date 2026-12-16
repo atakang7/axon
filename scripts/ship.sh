@@ -27,7 +27,7 @@ for target in linux/amd64 linux/arm64 windows/amd64 darwin/amd64 darwin/arm64; d
   pids+=($!)
 done
 ( cd extension && cp package.json "$dist/pkg.bak" && npm pkg set version="${tag#v}" >/dev/null \
-  && node_modules/.bin/vsce package --no-dependencies --out "$dist/cortex-agent.vsix" >/dev/null; rc=$?; cp "$dist/pkg.bak" package.json; rm "$dist/pkg.bak"; exit $rc ) &
+  && node_modules/.bin/vsce package --no-dependencies --out "$dist/axon-ui.vsix" >/dev/null; rc=$?; cp "$dist/pkg.bak" package.json; rm "$dist/pkg.bak"; exit $rc ) &
 pids+=($!)
 for p in "${pids[@]}"; do wait "$p" || { echo "ship: build failed" >&2; exit 1; }; done
 wait "$push" || { echo "ship: push failed" >&2; exit 1; }

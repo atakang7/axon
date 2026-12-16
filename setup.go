@@ -117,7 +117,7 @@ func New(cfg Config) (*Agent, error) {
 
 	// Model and Provider are left blank: Model is an interface an embedder can
 	// implement with anything, so the runtime has no generic way to ask one
-	// what it is. The embedder already knows — cortex, for instance, names it
+	// what it is. The embedder already knows — axon, for instance, names it
 	// in its own config — and can log that alongside this event itself.
 	a.emit(context.Background(), Event{Kind: KindSessionStart, Session: &SessionInfo{
 		ID:       sess.ID,

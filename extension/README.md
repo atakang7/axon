@@ -1,49 +1,44 @@
-# Cortex for VS Code
+# axon UI
 
-Native-feeling VS Code surface for the global `cortex` CLI.
+The chat window for the `axon` coding agent: HTML, CSS and JS that render a
+session, packaged as an editor extension (`axon-ui.vsix`).
 
-See `docs/CORTEX-PRODUCT-SPEC.md` for the source-verified Cortex/Axon
-functionality inventory, target UI, integration protocol, production
-priorities, and strongest use cases.
+It spawns `axon -stdio`, reads its newline-delimited JSON
+(`ready`/`event`/`response`/`turn_complete`/`notice`), journals events in the
+session-keyed `EventLedger`, and drives the view through
+`hydrate`/`sessionHistory`/`events`.
 
-See `docs/CORTEX-RUNTIME.md` for the end-to-end runtime data flow: how this
-extension spawns `cortex -stdio`, parses its newline-delimited JSON protocol
-(`ready`/`event`/`response`/`turn_complete`/`notice`), reconciles state via
-`applyState`, journals events through the session-keyed `EventLedger`, and
-drives the webview via the bidirectional `hydrate`/`sessionHistory`/`events`
-bridge.
-
-This extension does not invent its own agent model. It launches:
+The UI has no agent model of its own. It launches:
 
 ```sh
-cortex -stdio
+axon -stdio
 ```
 
 and sends each turn's prompt over stdin as a JSON command, streaming stdout
-back as Cortex's answer while tailing its trace for tool calls, pruner
+back as Axon's answer while tailing its trace for tool calls, pruner
 activity, token usage, session path, model, cwd, and errors.
 
 ## Current Shape
 
 - One prompt box.
-- Cortex slash-command help.
+- Axon slash-command help.
 - Live tool cards from trace events.
 - Model, pruner, turn, context, and token status.
-- Open trace, session, config, or the real Cortex TUI.
+- Open trace, session, config, or the real Axon TUI.
 - Saved Axon sessions are visible, selectable, and hydrated from their real
   message history.
 - New chat pins a new Axon session path.
 
 ## Commands
 
-- `Cortex: Focus`
-- `Cortex: Ask`
-- `Cortex: Stop`
-- `Cortex: New Chat`
-- `Cortex: Open Trace`
-- `Cortex: Open Session`
-- `Cortex: Open Config`
-- `Cortex: Open TUI`
+- `Axon: Focus`
+- `Axon: Ask`
+- `Axon: Stop`
+- `Axon: New Chat`
+- `Axon: Open Trace`
+- `Axon: Open Session`
+- `Axon: Open Config`
+- `Axon: Open TUI`
 
 ## Update the installed extension
 

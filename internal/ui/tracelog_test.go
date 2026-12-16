@@ -110,7 +110,7 @@ func TestWiretapRecordsThePromptAndPairsTheReply(t *testing.T) {
 
 	inner := &fakeModel{reply: &axon.Msg{Role: "assistant", Content: "done"}}
 	req := axon.Request{
-		Messages: []axon.Msg{{Role: "system", Content: "you are cortex"}},
+		Messages: []axon.Msg{{Role: "system", Content: "you are axon"}},
 		Tools:    []axon.ToolSpec{{Name: "read"}, {Name: "write"}},
 	}
 
@@ -132,7 +132,7 @@ func TestWiretapRecordsThePromptAndPairsTheReply(t *testing.T) {
 	if wire["role"] != "pruner" {
 		t.Errorf("curator traffic must be distinguishable from the agent's, got role %v", wire["role"])
 	}
-	if got := wire["messages"].([]any)[0].(map[string]any)["content"]; got != "you are cortex" {
+	if got := wire["messages"].([]any)[0].(map[string]any)["content"]; got != "you are axon" {
 		t.Errorf("system message not recorded verbatim: %v", got)
 	}
 	if got := len(wire["tools"].([]any)); got != 2 {
@@ -169,7 +169,7 @@ type modelFunc func(context.Context, axon.Request) (*axon.Msg, error)
 
 func (f modelFunc) Complete(ctx context.Context, r axon.Request) (*axon.Msg, error) { return f(ctx, r) }
 
-// Event payloads must reach the file under cortex's own key names. Publishing
+// Event payloads must reach the file under axon's own key names. Publishing
 // axon's Go field names would mean an upstream rename silently rewrites the
 // format every trace reader parses.
 func TestEmitWritesStableKeyNames(t *testing.T) {

@@ -20,7 +20,7 @@ import (
 	"github.com/atakang7/axon/v2/internal/ui"
 )
 
-// Cortex speaks the stable ACP v1 subset Setpoint and editors need directly
+// Axon speaks the stable ACP v1 subset Setpoint and editors need directly
 // over stdio. The protocol is deliberately a thin transport around axon: axon
 // still owns the session, tool loop, persistence and model streaming.
 //
@@ -171,7 +171,7 @@ func (s *acpServer) handle(ctx context.Context, req acpRequest) (any, *acpRPCErr
 			}
 		}
 
-		sid := fmt.Sprintf("cortex-%d", s.nextID.Add(1))
+		sid := fmt.Sprintf("axon-%d", s.nextID.Add(1))
 		sess := &acpSession{}
 		emit := fanOut(s.eventSink(sid, sess), s.trace.Emit)
 		agent, err := newAgent(s.cfg, s.settings, s.model, s.side, emit, maxIterationsOnce)
@@ -318,7 +318,7 @@ func (s *acpServer) eventSink(sessionID string, sess *acpSession) func(context.C
 				"content":       map[string]any{"type": "text", "text": e.Text},
 			}
 		case axon.KindAssistantEnd:
-			// Most Cortex providers stream KindToken. If a custom Axon model only
+			// Most Axon providers stream KindToken. If a custom Axon model only
 			// returns a final message, still give ACP clients the answer exactly once.
 			if e.Text == "" || sess.streamed.Load() {
 				return

@@ -47,7 +47,7 @@ func TestApplyModeUnknown(t *testing.T) {
 }
 
 func TestResolveModeFlagWins(t *testing.T) {
-	t.Setenv("CORTEX_MODE", "default")
+	t.Setenv("AXON_MODE", "default")
 	if got := resolveMode(" Agile "); got != modeAgile {
 		t.Errorf("resolveMode = %q", got)
 	}

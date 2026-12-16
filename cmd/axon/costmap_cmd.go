@@ -9,7 +9,7 @@ import (
 	"github.com/atakang7/axon/v2/internal/costmap"
 )
 
-// costmapCmd is `cortex costmap [trace]`: the saved-data answer to "where did
+// costmapCmd is `axon costmap [trace]`: the saved-data answer to "where did
 // the cost and the time go". Reads only what TraceLog already wrote — no new
 // state, no config, no network.
 func costmapCmd(args []string) error {
@@ -19,7 +19,7 @@ func costmapCmd(args []string) error {
 		return err
 	}
 	if fs.NArg() > 1 {
-		return fmt.Errorf("usage: cortex costmap [-json] [trace.jsonl]")
+		return fmt.Errorf("usage: axon costmap [-json] [trace.jsonl]")
 	}
 
 	path := ""
@@ -28,7 +28,7 @@ func costmapCmd(args []string) error {
 	} else {
 		path = costmap.DefaultPath()
 		if path == "" {
-			return fmt.Errorf("no trace found under the cache dir; run cortex once first, or name a trace")
+			return fmt.Errorf("no trace found under the cache dir; run axon once first, or name a trace")
 		}
 	}
 

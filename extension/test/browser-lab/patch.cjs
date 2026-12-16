@@ -7,10 +7,10 @@ function rep(a, b) {
   if (n !== 1) throw new Error(`anchor x${n}: ${a.slice(0, 80)}`);
   s = s.replace(a, () => b);
 }
-if (s.includes("__cortexObserve")) { console.log("already patched"); process.exit(0); }
+if (s.includes("__axonObserve")) { console.log("already patched"); process.exit(0); }
 
 // 1) observer helpers: every action reports what it changed, so the agent never re-snapshots to "verify".
-rep("async function handleCommand(cmd, params = {}) {", String.raw`function __cortexObserve() {
+rep("async function handleCommand(cmd, params = {}) {", String.raw`function __axonObserve() {
   const vis = (el) => { const r = el.getBoundingClientRect(); const cs = getComputedStyle(el); return r.width > 1 && r.height > 1 && cs.visibility !== "hidden" && cs.display !== "none"; };
   const clean = (t) => String(t || "").replace(/[‎‏‪-‮]/g, "").replace(/\s+/g, " ").trim();
   const dialogs = [...document.querySelectorAll('[role="dialog"],[role="alertdialog"],[aria-modal="true"],dialog[open]')].filter(vis)
@@ -20,7 +20,7 @@ rep("async function handleCommand(cmd, params = {}) {", String.raw`function __co
   return { url: location.href, title: document.title, dialogs, alerts: [...new Set(alerts)].slice(0, 4) };
 }
 async function observeTab(tabId) {
-  try { const [r] = await chrome.scripting.executeScript({ target: { tabId }, func: __cortexObserve }); return r?.result || null; } catch { return null; }
+  try { const [r] = await chrome.scripting.executeScript({ target: { tabId }, func: __axonObserve }); return r?.result || null; } catch { return null; }
 }
 function describeChange(before, after) {
   if (!after) return "";
@@ -52,7 +52,7 @@ rep(`        let seq = 1;
         const lines = [`);
 rep(`"", "Interactive Elements:"];`, String.raw`(scopeEl ? "Scope: " + (customSelector || "open dialog") + " " + JSON.stringify((scopeEl.getAttribute("aria-label") || "").slice(0, 60)) + " (only this region listed; full:true for whole page)" : ""), "Interactive Elements:"];`);
 rep(`        const els = collectElements(document);`, `        const els = collectElements(scopeEl || document);
-        for (const old of document.querySelectorAll("[data-cortex-uid]")) { if (!els.includes(old)) old.removeAttribute("data-cortex-uid"); }`);
+        for (const old of document.querySelectorAll("[data-axon-uid]")) { if (!els.includes(old)) old.removeAttribute("data-axon-uid"); }`);
 rep(`          const uid = "e" + (seq++);`, `          if (!full && !scopeEl && seq > 30 && (el.tagName === "A" || el.getAttribute("role") === "link") && (el.innerText || "").length > 60) { skippedRows++; continue; }
           const uid = "e" + (seq++);`);
 rep(String.raw`          ).replace(/\s+/g, " ").trim().slice(0, 90);
