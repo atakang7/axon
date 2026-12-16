@@ -17,18 +17,35 @@
 
 ---
 
-## What is in this repo
+## Two layers
+
+```
+ ┌───────────────────────────────────────────────────────────┐
+ │ axon, the coding agent          cmd/axon/  extension/     │
+ │ CLI · TUI · ACP · axon UI · Chrome bridge · brother       │
+ └──────────────────────────┬────────────────────────────────┘
+                            │ built on
+ ┌──────────────────────────▼────────────────────────────────┐
+ │ axon runtime                    *.go (module root)        │
+ │ turns · built-in tools · sessions · context · MCP · events│
+ └───────────────────────────────────────────────────────────┘
+```
+
+- **Runtime** (`github.com/atakang7/axon/v2`): a Go library with built-in
+  tools (shell, files, search, web, background processes, MCP). Any agent can
+  be written on it: give it a model, a prompt and tools.
+- **Coding agent** (`cmd/axon`): the agent axon is mainly made for, built on
+  the runtime. `extension/` is axon UI, its chat window; `chrome-extension/` lets it drive Chrome.
 
 ```
 axon/
-├── *.go               runtime library  github.com/atakang7/axon/v2
-├── cmd/axon/          the Axon coding agent (CLI, TUI, ACP server)
-├── internal/          CLI config + terminal UI
-├── extension/         axon UI: the chat window (talks to `axon` over ACP)
-├── chrome-extension/  Chrome extension (browser bridge)
-├── scripts/           install + eval scripts
-├── docs/              docs site
-└── cli/               CLI docs, release config
+├── *.go               runtime
+├── cmd/axon/          coding agent
+├── internal/          coding agent config + terminal UI
+├── extension/         axon UI
+├── chrome-extension/  browser bridge
+├── scripts/           install, ship, eval
+└── docs/              docs site
 ```
 
 Install the coding agent:
@@ -36,10 +53,6 @@ Install the coding agent:
 ```bash
 go install github.com/atakang7/axon/v2/cmd/axon@latest
 ```
-
-Formerly called Axon. Old installs keep working: `axon` reads
-`~/.config/axon/` and `axon.yaml` when the `axon` ones are missing, honors
-`AXON_MODE`, and axon UI falls back to a `axon` binary.
 
 ## Quickstart
 
