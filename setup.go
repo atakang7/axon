@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 )
 
 // New constructs an Agent. Built-in tools are always present; cfg.Tools
@@ -37,17 +38,43 @@ func New(cfg Config) (*Agent, error) {
 	shells := NewBackgroundShellsAt(settings.Session.BackgroundLogDir(os.Getpid()))
 	limits := settings.Tools.limits()
 
+	// MCP servers and env discovery start together: each is a process or a
+	// network probe, and in a row they cost their sum.
+	type started struct {
+		client *mcpClient
+		tools  []Tool
+		err    error
+	}
+	starts := make([]started, len(cfg.MCPServers))
+	var envs *Envs
+	var wg sync.WaitGroup
+	for i, mc := range cfg.MCPServers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			c, t, err := startMCP(mc)
+			starts[i] = started{c, t, err}
+		}()
+	}
+	wg.Add(1)
+	go func() { defer wg.Done(); envs = FindEnvs(context.Background(), sess.Cwd) }()
+	wg.Wait()
 	var mcpClients []*mcpClient
-	for _, mc := range cfg.MCPServers {
-		client, mcpTools, err := startMCP(mc)
-		if err != nil {
-			for _, c := range mcpClients {
-				c.Close()
-			}
-			return nil, fmt.Errorf("agent: mcp start %q: %w", mc.Command, err)
+	var startErr error
+	for i, st := range starts {
+		if st.err != nil && startErr == nil {
+			startErr = fmt.Errorf("agent: mcp start %q: %w", cfg.MCPServers[i].Command, st.err)
 		}
-		mcpClients = append(mcpClients, client)
-		cfg.Tools = append(cfg.Tools, mcpTools...)
+		if st.client != nil {
+			mcpClients = append(mcpClients, st.client)
+		}
+		cfg.Tools = append(cfg.Tools, st.tools...)
+	}
+	if startErr != nil {
+		for _, c := range mcpClients {
+			c.Close()
+		}
+		return nil, startErr
 	}
 
 	// The memory track: injected before the first request, searchable after.
@@ -65,7 +92,7 @@ func New(cfg Config) (*Agent, error) {
 		}
 	}
 
-	if envs := FindEnvs(context.Background(), sess.Cwd); envs != nil {
+	if envs != nil {
 		cfg.Tools = append(cfg.Tools, envs.Tools()...)
 	}
 

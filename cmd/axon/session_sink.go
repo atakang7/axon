@@ -30,26 +30,24 @@ func runSink(settings axon.Settings) axon.Sink {
 	return c.NewSink()
 }
 
-func putSession(sink axon.Sink, path string, data []byte) {
-	host, _ := os.Hostname()
-	name := fmt.Sprintf("sessions/%s/%s/%s", axon.AppName(), host, filepath.Base(path))
-	if err := sink.Put(context.Background(), name, data); err != nil {
-		fmt.Fprintf(os.Stderr, "axon: session not synced: %v\n", err)
-	}
-}
+// sessionSyncDelay batches the turns of a long-lived process into one push:
+// ten quick turns are one commit, not ten.
+var sessionSyncDelay = 20 * time.Second
 
-// sessionSyncer syncs a long-lived process (the editor bridge) after each turn,
-// in the background, because its host may kill it without a clean exit.
+// sessionSyncer syncs a long-lived process (the editor bridge) in the
+// background, because its host may kill it without a clean exit. Turns only
+// mark the session dirty; a timer pushes the latest copy, and close pushes
+// whatever is left.
 type sessionSyncer struct {
-	sink   axon.Sink
-	wg     sync.WaitGroup
-	put    sync.Mutex
-	mu     sync.Mutex
-	latest map[string]int
+	sink  axon.Sink
+	mu    sync.Mutex
+	dirty map[string][]byte
+	timer *time.Timer
+	put   sync.Mutex
 }
 
 // turnDone must be called while the session is idle: it reads the file before
-// returning, then puts it. A put that is overtaken by a newer turn is skipped.
+// returning, so the push never sees a half-written turn.
 func (s *sessionSyncer) turnDone(path string) {
 	if s.sink == nil || path == "" {
 		return
@@ -59,24 +57,55 @@ func (s *sessionSyncer) turnDone(path string) {
 		return
 	}
 	s.mu.Lock()
-	if s.latest == nil {
-		s.latest = map[string]int{}
+	defer s.mu.Unlock()
+	if s.dirty == nil {
+		s.dirty = map[string][]byte{}
 	}
-	s.latest[path]++
-	turn := s.latest[path]
-	s.mu.Unlock()
-	s.wg.Add(1)
-	go func() {
-		defer s.wg.Done()
-		s.put.Lock()
-		defer s.put.Unlock()
-		s.mu.Lock()
-		stale := s.latest[path] != turn
-		s.mu.Unlock()
-		if !stale {
-			putSession(s.sink, path, data)
+	s.dirty[path] = data
+	if s.timer == nil {
+		s.timer = time.AfterFunc(sessionSyncDelay, s.flush)
+	}
+}
+
+func (s *sessionSyncer) take() map[string][]byte {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.timer != nil {
+		s.timer.Stop()
+	}
+	dirty := s.dirty
+	s.dirty, s.timer = nil, nil
+	host, _ := os.Hostname()
+	files := map[string][]byte{}
+	for path, data := range dirty {
+		files[fmt.Sprintf("sessions/%s/%s/%s", axon.AppName(), host, filepath.Base(path))] = data
+	}
+	return files
+}
+
+func (s *sessionSyncer) flush() {
+	s.put.Lock()
+	defer s.put.Unlock()
+	if files := s.take(); len(files) > 0 {
+		if err := axon.PutAll(context.Background(), s.sink, files); err != nil {
+			fmt.Fprintf(os.Stderr, "axon: session not synced: %v\n", err)
 		}
-	}()
+	}
+}
+
+// close hands what the timer has not pushed yet, plus extra, to a detached
+// child, so the process exits at once.
+func (s *sessionSyncer) close(extra map[string][]byte) {
+	if s.sink == nil {
+		return
+	}
+	files := s.take()
+	for k, v := range extra {
+		files[k] = v
+	}
+	if len(files) > 0 {
+		handOff(s.sink, files)
+	}
 }
 
 // finishRun leaves the run's Record and its session file in the configured
@@ -106,8 +135,13 @@ func finishRun(cfg config.Config, settings axon.Settings, session string, start 
 	if data, err := os.ReadFile(session); err == nil && session != "" {
 		files[fmt.Sprintf("sessions/%s/%s/%s", axon.AppName(), host, filepath.Base(session))] = data
 	}
-	// The write is a git push that takes seconds; a detached child does it,
-	// so the run exits at once. Inline only when the child cannot start.
+	handOff(sink, files)
+}
+
+// handOff leaves files in the sink without waiting: the write is a git push
+// that takes seconds, so a detached child does it and the caller exits at
+// once. Inline only when the child cannot start.
+func handOff(sink axon.Sink, files map[string][]byte) {
 	if spool, err := os.CreateTemp("", "axon-put-*.json"); err == nil {
 		werr := json.NewEncoder(spool).Encode(files)
 		spool.Close()
@@ -117,7 +151,7 @@ func finishRun(cfg config.Config, settings axon.Settings, session string, start 
 		os.Remove(spool.Name())
 	}
 	if err := axon.PutAll(context.Background(), sink, files); err != nil {
-		fmt.Fprintf(os.Stderr, "axon: run not recorded: %v\n", err)
+		fmt.Fprintf(os.Stderr, "axon: not synced: %v\n", err)
 	}
 }
 

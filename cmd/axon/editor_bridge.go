@@ -147,10 +147,13 @@ func runEditorBridgeWithIO(in io.Reader, out io.Writer, cfg config.Config, setti
 		b.agent.Close()
 		return err
 	}
-	defer stopLive(nil)
-	defer b.agent.Close()
 	syncer := &sessionSyncer{sink: runSink(settings)}
-	defer syncer.wg.Wait()
+	defer func() {
+		b.agent.Close()
+		final := map[string][]byte{}
+		stopLive(final)
+		syncer.close(final)
+	}()
 	b.write(map[string]any{"type": "ready", "state": b.state()})
 	for _, w := range cfg.Warnings {
 		b.write(map[string]any{"type": "notice", "text": w})
