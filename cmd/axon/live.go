@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"text/tabwriter"
@@ -49,6 +50,19 @@ func lockOwner() string {
 	return fmt.Sprintf("%s:%d", host, os.Getpid())
 }
 
+// deadOwner reports whether a lock's owner ("host:pid") is a process on this
+// host that is no longer running: an axon killed or crashed without releasing
+// its lock, whose session is free now rather than after lockStale.
+func deadOwner(owner string) bool {
+	host, _ := os.Hostname()
+	h, p, ok := strings.Cut(owner, ":")
+	if !ok || h != host {
+		return false
+	}
+	pid, err := strconv.Atoi(p)
+	return err == nil && !pidAlive(pid)
+}
+
 // lockSession claims sessionPath for this process. A lock held by another
 // process and touched within lockStale is refused.
 func lockSession(sessionPath string) (release func(), err error) {
@@ -58,7 +72,7 @@ func lockSession(sessionPath string) (release func(), err error) {
 	lock := sessionPath + ".lock"
 	me := lockOwner()
 	if st, err := os.Stat(lock); err == nil && time.Since(st.ModTime()) < lockStale {
-		if b, _ := os.ReadFile(lock); strings.TrimSpace(string(b)) != me {
+		if b, _ := os.ReadFile(lock); strings.TrimSpace(string(b)) != me && !deadOwner(strings.TrimSpace(string(b))) {
 			return nil, fmt.Errorf("%w (%s, %s): close it or wait %s", ErrSessionInUse,
 				strings.TrimSpace(string(b)), sessionPath, lockStale)
 		}

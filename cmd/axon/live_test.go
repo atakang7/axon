@@ -36,3 +36,16 @@ func TestLockSessionTakesAStaleLockAndReleasesIt(t *testing.T) {
 		t.Fatal("lock not removed")
 	}
 }
+
+func TestLockFromDeadProcessIsFree(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "s.json")
+	host, _ := os.Hostname()
+	if err := os.WriteFile(path+".lock", []byte(host+":999999"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	release, err := lockSession(path)
+	if err != nil {
+		t.Fatalf("lock held by a dead pid refused: %v", err)
+	}
+	release()
+}
