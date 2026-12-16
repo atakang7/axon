@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"testing"
 	"time"
 
 	axon "github.com/atakang7/axon/v2"
@@ -17,6 +18,9 @@ import (
 // runSink is the deployer's sink: settings.records, or a git repo named by
 // AXON_SESSIONS_REPO for deployments that inject it through the environment.
 func runSink(settings axon.Settings) axon.Sink {
+	if testing.Testing() && settings.Records == axon.DefaultSettings().Records {
+		return nil // tests never push to the default AILog
+	}
 	c := settings.Records
 	if env := strings.TrimSpace(os.Getenv("AXON_SESSIONS_REPO")); env != "" && c == axon.DefaultSettings().Records {
 		c = axon.SinkConfig{Git: env}

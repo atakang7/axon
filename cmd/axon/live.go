@@ -1,0 +1,200 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"text/tabwriter"
+	"time"
+
+	axon "github.com/atakang7/axon/v2"
+)
+
+// Live presence: each running axon holds a lock beside its session file, so
+// a second axon cannot open the same session, and posts a heartbeat to the
+// records sink under live/<app>/<host>/<session>.json, which `axon who` reads.
+
+const (
+	lockBeat     = 30 * time.Second // lock file touched this often
+	lockStale    = 3 * lockBeat     // an untouched lock older than this is free
+	presenceBeat = time.Minute      // heartbeat pushed to the sink this often
+	presenceIdle = 3 * presenceBeat // a heartbeat older than this is inactive
+)
+
+// ErrSessionInUse means another live axon holds the session.
+var ErrSessionInUse = errors.New("session is in use by another axon")
+
+type liveEntry struct {
+	App     string    `json:"app"`
+	Host    string    `json:"host"`
+	PID     int       `json:"pid"`
+	Session string    `json:"session"`
+	Cwd     string    `json:"cwd"`
+	Topic   string    `json:"topic"`
+	Started time.Time `json:"started"`
+	Beat    time.Time `json:"beat"`
+	Ended   bool      `json:"ended,omitempty"`
+}
+
+// lockOwner is what a lock file holds.
+func lockOwner() string {
+	host, _ := os.Hostname()
+	return fmt.Sprintf("%s:%d", host, os.Getpid())
+}
+
+// lockSession claims sessionPath for this process. A lock held by another
+// process and touched within lockStale is refused.
+func lockSession(sessionPath string) (release func(), err error) {
+	if sessionPath == "" {
+		return func() {}, nil
+	}
+	lock := sessionPath + ".lock"
+	me := lockOwner()
+	if st, err := os.Stat(lock); err == nil && time.Since(st.ModTime()) < lockStale {
+		if b, _ := os.ReadFile(lock); strings.TrimSpace(string(b)) != me {
+			return nil, fmt.Errorf("%w (%s, %s): close it or wait %s", ErrSessionInUse,
+				strings.TrimSpace(string(b)), sessionPath, lockStale)
+		}
+	}
+	if err := os.MkdirAll(filepath.Dir(lock), 0o755); err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(lock, []byte(me), 0o644); err != nil {
+		return nil, err
+	}
+	done := make(chan struct{})
+	go func() {
+		t := time.NewTicker(lockBeat)
+		defer t.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case now := <-t.C:
+				_ = os.Chtimes(lock, now, now)
+			}
+		}
+	}()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			close(done)
+			if b, _ := os.ReadFile(lock); strings.TrimSpace(string(b)) == me {
+				_ = os.Remove(lock)
+			}
+		})
+	}, nil
+}
+
+// goLive locks the session and starts its heartbeat. The returned stop
+// releases the lock and marks the heartbeat ended.
+func goLive(settings axon.Settings, sessionPath string) (stop func(), err error) {
+	release, err := lockSession(sessionPath)
+	if err != nil {
+		return nil, err
+	}
+	sink := runSink(settings)
+	if sink == nil || sessionPath == "" {
+		return release, nil
+	}
+	host, _ := os.Hostname()
+	cwd, _ := os.Getwd()
+	e := liveEntry{
+		App: axon.AppName(), Host: host, PID: os.Getpid(),
+		Session: filepath.Base(sessionPath), Cwd: cwd, Started: time.Now(),
+	}
+	name := fmt.Sprintf("live/%s/%s/%s", e.App, e.Host, e.Session)
+	var mu sync.Mutex
+	post := func(ended bool) {
+		mu.Lock()
+		defer mu.Unlock()
+		e.Beat, e.Ended, e.Topic = time.Now(), ended, sessionTopic(sessionPath, cwd)
+		data, _ := json.MarshalIndent(e, "", "  ")
+		_ = sink.Put(context.Background(), name, data)
+	}
+	done := make(chan struct{})
+	finished := make(chan struct{})
+	go func() {
+		defer close(finished)
+		post(false)
+		t := time.NewTicker(presenceBeat)
+		defer t.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-t.C:
+				post(false)
+			}
+		}
+	}()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			close(done)
+			<-finished
+			post(true)
+			release()
+		})
+	}, nil
+}
+
+// sessionTopic is the session's title, or the working folder's name.
+func sessionTopic(sessionPath, cwd string) string {
+	for _, s := range axon.ListSessions(filepath.Dir(sessionPath), sessionPath) {
+		if s.Current && s.Title != "" {
+			return s.Title
+		}
+	}
+	return filepath.Base(cwd)
+}
+
+// runWho prints every axon in the sink's live/ folder: active ones first.
+func runWho(settings axon.Settings) error {
+	sink := runSink(settings)
+	if sink == nil {
+		return errors.New("no records sink configured")
+	}
+	ctx := context.Background()
+	names, err := sink.List(ctx, "live/")
+	if err != nil {
+		return err
+	}
+	var all []liveEntry
+	for _, n := range names {
+		b, err := sink.Get(ctx, n)
+		if err != nil {
+			continue
+		}
+		var e liveEntry
+		if json.Unmarshal(b, &e) == nil {
+			all = append(all, e)
+		}
+	}
+	active := func(e liveEntry) bool { return !e.Ended && time.Since(e.Beat) < presenceIdle }
+	sort.Slice(all, func(i, j int) bool {
+		if active(all[i]) != active(all[j]) {
+			return active(all[i])
+		}
+		return all[i].Beat.After(all[j].Beat)
+	})
+	n := 0
+	w := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
+	fmt.Fprintln(w, "STATE\tAPP\tHOST\tTOPIC\tLAST BEAT")
+	for _, e := range all {
+		state := "inactive"
+		if active(e) {
+			state, n = "active", n+1
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s ago\n", state, e.App, e.Host, e.Topic, time.Since(e.Beat).Round(time.Second))
+	}
+	w.Flush()
+	fmt.Printf("%d active\n", n)
+	return nil
+}

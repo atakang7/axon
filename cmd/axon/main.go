@@ -69,6 +69,13 @@ func run() error {
 	if len(os.Args) > 1 && os.Args[1] == "stats" {
 		return statsCmd(os.Args[2:])
 	}
+	if len(os.Args) > 1 && os.Args[1] == "who" {
+		settings, err := axon.Load()
+		if err != nil {
+			return err
+		}
+		return runWho(settings)
+	}
 	if len(os.Args) > 1 && os.Args[1] == "timemap" {
 		return timemapCmd(os.Args[2:])
 	}
@@ -235,8 +242,14 @@ func runInteractive(cfg config.Config, settings axon.Settings, model axon.Model,
 	if err != nil {
 		return err
 	}
+	stopLive, err := goLive(settings, agent.SessionPath())
+	if err != nil {
+		agent.Close()
+		return err
+	}
 	defer syncSession(settings, agent.SessionPath())
 	defer func() { writeRecord(cfg, settings, agent.SessionPath(), start, runErr) }()
+	defer stopLive()
 	defer agent.Close()
 
 	if os.Getenv("AXON_NO_AUTO_UPDATE") != "1" && version != "dev" {
@@ -296,8 +309,14 @@ func runOnce(cfg config.Config, settings axon.Settings, model axon.Model, side s
 	if err != nil {
 		return err
 	}
+	stopLive, err := goLive(settings, agent.SessionPath())
+	if err != nil {
+		agent.Close()
+		return err
+	}
 	defer syncSession(settings, agent.SessionPath())
 	defer func() { writeRecord(cfg, settings, agent.SessionPath(), start, runErr) }()
+	defer stopLive()
 	defer agent.Close()
 
 	if _, err := agent.Step(ctx, prompt); err != nil {
@@ -374,11 +393,19 @@ func newAgent(cfg config.Config, settings axon.Settings, model axon.Model, side 
 	} else if hasConfiguredBrowserMCP(cfg.MCPServers) {
 		cfg.SystemPrompt += browserSystemHint
 	}
-	if mentorEnabled(prefs) && !hasConfiguredMentorMCP(cfg.MCPServers) {
+	if !hasConfiguredMentorMCP(cfg.MCPServers) {
+		// Brother is attached whenever it is reachable; the council switch
+		// only decides whether council comes with it.
 		cwd, _ := os.Getwd()
 		if mSrv := discoverMentorServer(cwd); mSrv != nil {
-			servers = append(servers, axon.MCPServer{Command: mSrv.Command, Args: mSrv.Args, Env: append(mSrv.Env, agentEnv), IsolateEnv: mSrv.IsolateEnv})
-			cfg.SystemPrompt += "\n\n" + config.TeamRules + mentorSystemHint(prefs)
+			env := append(mSrv.Env, agentEnv)
+			if mentorEnabled(prefs) {
+				cfg.SystemPrompt += "\n\n" + config.TeamRules + mentorSystemHint(prefs)
+			} else {
+				env = append(env, "CORTEX_COUNCIL=0")
+				cfg.SystemPrompt += brotherOnlyHint
+			}
+			servers = append(servers, axon.MCPServer{Command: mSrv.Command, Args: mSrv.Args, Env: env, IsolateEnv: mSrv.IsolateEnv})
 		}
 	} else if hasConfiguredMentorMCP(cfg.MCPServers) {
 		cfg.SystemPrompt += "\n\n" + config.TeamRules + mentorSystemHint(prefs)
