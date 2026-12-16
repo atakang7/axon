@@ -3,6 +3,7 @@ package axon
 import (
 	"context"
 	"crypto/sha1"
+	"encoding/base64"
 	"encoding/hex"
 	"fmt"
 	"os"
@@ -26,9 +27,26 @@ func (s GitSink) dir() string {
 	return filepath.Join(os.TempDir(), "axon-sink-"+hex.EncodeToString(h[:6]))
 }
 
+// gitEnv never prompts, and signs GitHub requests with GITHUB_TOKEN or GH_TOKEN when one is set:
+// a server (the lab pod) has a token but no credential helper, so its pushes failed unseen.
+func gitEnv() []string {
+	env := append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	token := strings.TrimSpace(os.Getenv("GITHUB_TOKEN"))
+	if token == "" {
+		token = strings.TrimSpace(os.Getenv("GH_TOKEN"))
+	}
+	if token == "" {
+		return env
+	}
+	auth := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + token))
+	return append(env, "GIT_CONFIG_COUNT=1",
+		"GIT_CONFIG_KEY_0=http.https://github.com/.extraheader",
+		"GIT_CONFIG_VALUE_0=AUTHORIZATION: basic "+auth)
+}
+
 func (s GitSink) git(ctx context.Context, args ...string) error {
 	c := exec.CommandContext(ctx, "git", append([]string{"-C", s.dir()}, args...)...)
-	c.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	c.Env = gitEnv()
 	if out, err := c.CombinedOutput(); err != nil {
 		return fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(string(out)))
 	}
@@ -39,7 +57,9 @@ func (s GitSink) git(ctx context.Context, args ...string) error {
 func (s GitSink) sync(ctx context.Context) error {
 	if _, err := os.Stat(filepath.Join(s.dir(), ".git")); err != nil {
 		os.RemoveAll(s.dir())
-		if out, err := exec.CommandContext(ctx, "git", "clone", "-q", "--depth", "1", s.URL, s.dir()).CombinedOutput(); err != nil {
+		clone := exec.CommandContext(ctx, "git", "clone", "-q", "--depth", "1", s.URL, s.dir())
+		clone.Env = gitEnv()
+		if out, err := clone.CombinedOutput(); err != nil {
 			return fmt.Errorf("git clone: %w: %s", err, strings.TrimSpace(string(out)))
 		}
 		return nil
