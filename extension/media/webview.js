@@ -128,7 +128,10 @@
     h("button", { class: "btn", text: "Reconnect", onclick: () => post("restart") }));
 
   els.thread = h("div", { id: "thread", class: "thread", role: "log", "aria-label": "Conversation", tabIndex: 0 });
-  els.thread.addEventListener("scroll", () => els.jump.classList.toggle("hidden", nearBottom()));
+  // Whether the thread follows new output, kept from scroll events so a
+  // streaming frame never forces a layout just to ask.
+  let pinned = true;
+  els.thread.addEventListener("scroll", () => { pinned = nearBottom(); els.jump.classList.toggle("hidden", pinned); }, { passive: true });
   els.thread.addEventListener("toggle", (e) => { const k = e.target && e.target.dataset && e.target.dataset.key; if (k) disclosure.set(k, e.target.open); }, true);
   els.jump = h("button", { class: "jump hidden", text: "↓ Latest", onclick: () => { scrollToBottom(); els.jump.classList.add("hidden"); } });
 
@@ -694,9 +697,18 @@
     if (threadFrame) return;
     threadFrame = requestAnimationFrame(paintThread);
   }
+  // A message's serialized form, kept per object: messages are replaced, not
+  // changed, except a streaming reply, which drops its entry on each delta. So
+  // a frame serializes only what changed, not the whole history.
+  const signatures = new WeakMap();
+  function signatureOf(m) {
+    let s = signatures.get(m);
+    if (s === undefined) { s = JSON.stringify(m); signatures.set(m, s); }
+    return s;
+  }
   function paintThread() {
     threadFrame = 0;
-    const follow = forceBottom || nearBottom();
+    const follow = forceBottom || pinned;
     forceBottom = false;
     const desired = [];
     const seen = new Set();
@@ -704,16 +716,20 @@
     state.messages.forEach((m, i) => {
       const id = m.id || "history-" + i;
       seen.add(id);
-      const signature = JSON.stringify(m) + (state.busy ? "1" : "0") + (state.meta.undoing ? "1" : "0");
+      // The same cached string compares by reference; only a changed message
+      // pays for a full compare.
+      const signature = signatureOf(m), flags = (state.busy ? "1" : "0") + (state.meta.undoing ? "1" : "0");
       let entry = nodes.get(id);
-      if (!entry || entry.signature !== signature) { entry = { signature, node: messageNode(m) }; nodes.set(id, entry); }
+      if (!entry || entry.flags !== flags || entry.signature !== signature) { entry = { signature, flags, node: messageNode(m) }; nodes.set(id, entry); }
       desired.push(entry.node);
     });
     for (const k of [...nodes.keys()]) if (k !== "__welcome" && !seen.has(k)) nodes.delete(k);
-    desired.forEach((node, i) => { const cur = els.thread.children[i]; if (node !== cur) els.thread.insertBefore(node, cur || null); });
-    while (els.thread.children.length > desired.length) els.thread.lastElementChild.remove();
+    let cur = els.thread.firstElementChild;
+    for (const node of desired) { if (node === cur) cur = cur.nextElementSibling; else els.thread.insertBefore(node, cur); }
+    while (cur) { const next = cur.nextElementSibling; cur.remove(); cur = next; }
     if (follow) scrollToBottom();
-    els.jump.classList.toggle("hidden", ui.view !== "chat" || nearBottom());
+    if (follow) pinned = true;
+    els.jump.classList.toggle("hidden", ui.view !== "chat" || pinned);
   }
 
   // ---------------------------------------------------------------------------
@@ -1882,7 +1898,7 @@
         break;
       case "assistantDelta": {
         const m = state.messages.find((x) => x.id === msg.id);
-        if (m) { m.content = (m.content || "") + msg.text; renderThread(); }
+        if (m) { m.content = (m.content || "") + msg.text; signatures.delete(m); renderThread(); }
         break;
       }
       case "image": pictureLoaded(msg.key, msg.preview); break;

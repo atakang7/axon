@@ -365,7 +365,8 @@ button:disabled { cursor: default; opacity: .4; }
 .suggestion span { display: block; color: var(--muted); font-size: var(--fs-sm); font-weight: 400; }
 
 /* ---------- Compact Claude Code Conversation Turns ---------- */
-.turn { margin: 0 auto 24px; }
+.turn { margin: 0 auto 24px; content-visibility: auto; contain-intrinsic-size: auto 240px; }
+.turn:last-child { content-visibility: visible; }
 .turn.user { display: flex; justify-content: flex-end; margin-bottom: 4px; }
 .user-wrap { display: flex; flex-direction: column; align-items: flex-end; max-width: 84%; min-width: 0; }
 .user-box {
