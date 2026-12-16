@@ -32,10 +32,19 @@ func autostartInstall(cmd []string) (string, error) {
 		if err := runOS("reg", "add", runKey, "/v", runValue, "/t", "REG_SZ", "/d", line, "/f"); err != nil {
 			return "", fmt.Errorf("axon env install: could not add the login entry: %w", err)
 		}
-		start := exec.Command("conhost.exe", append([]string{"--headless"}, cmd...)...)
+		// Started directly, not through conhost: conhost --headless exits at
+		// once when its input and output lead nowhere, as they do here.
+		start := exec.Command(cmd[0], cmd[1:]...)
+		detach(start)
 		if err := start.Start(); err != nil {
-			return "", fmt.Errorf("axon env install: registered for login, but could not start it now: %w", err)
+			// the job this runs in may forbid breaking away; start it detached anyway
+			start = exec.Command(cmd[0], cmd[1:]...)
+			detachNoBreakaway(start)
+			if err := start.Start(); err != nil {
+				return "", fmt.Errorf("axon env install: registered for login, but could not start it now: %w", err)
+			}
 		}
+		_ = start.Process.Release()
 		return runKey + `\` + runValue, nil
 	case "darwin":
 		path := filepath.Join(home(), "Library", "LaunchAgents", launchLabel+".plist")
