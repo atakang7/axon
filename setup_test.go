@@ -24,6 +24,7 @@ func (scriptedModel) Complete(context.Context, Request) (*Msg, error) {
 func baseConfig(t *testing.T) Config {
 	t.Helper()
 	t.Setenv("AXON_SESSION_PATH", filepath.Join(t.TempDir(), "session.json"))
+	t.Setenv("AXON_ENVS", "off") // a daemon running on the test machine must not add tools
 	return Config{Model: scriptedModel{}, SystemPrompt: "you are a test agent"}
 }
 

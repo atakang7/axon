@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -23,8 +24,8 @@ func TestEnvDaemonExecFetchAndAuth(t *testing.T) {
 	e := &Envs{Addrs: []string{addr}, Local: local}
 	ctx := context.Background()
 
-	all := e.Discover(ctx)
-	if len(all) == 0 || all[0].Name != "box" {
+	all := e.Discover(ctx) // a real daemon on the test machine may answer too
+	if !slices.ContainsFunc(all, func(st EnvStatus) bool { return st.Name == "box" }) {
 		t.Fatalf("discover: %+v", all)
 	}
 	out, code, err := e.Exec(ctx, "box", "echo hi", t.TempDir(), 10)

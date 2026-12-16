@@ -67,21 +67,21 @@ func parsesClean(t *testing.T, path string) {
 
 func TestSaveModelFromValidFileProducesCleanYAML(t *testing.T) {
 	userDir, _ := workspace(t)
-	write(t, filepath.Join(userDir, "axon", "config.yaml"), validInput)
+	write(t, filepath.Join(userDir, "axon", "axon.yaml"), validInput)
 	if err := SaveModel("anthropic", "claude-3-5-sonnet"); err != nil {
 		t.Fatal(err)
 	}
-	parsesClean(t, filepath.Join(userDir, "axon", "config.yaml"))
+	parsesClean(t, filepath.Join(userDir, "axon", "axon.yaml"))
 }
 
 func TestSaveModelRecoversFromCorruptFile(t *testing.T) {
 	userDir, _ := workspace(t)
-	write(t, filepath.Join(userDir, "axon", "config.yaml"), corruptInput)
+	write(t, filepath.Join(userDir, "axon", "axon.yaml"), corruptInput)
 	// The corrupt file cannot be unmarshaled into a Node cleanly; SaveModel
 	// must still produce valid YAML rather than re-corrupting it.
 	err := SaveModel("anthropic", "claude-3-5-sonnet")
 	if err != nil {
 		t.Fatalf("SaveModel on a corrupt input should recover, got: %v", err)
 	}
-	parsesClean(t, filepath.Join(userDir, "axon", "config.yaml"))
+	parsesClean(t, filepath.Join(userDir, "axon", "axon.yaml"))
 }

@@ -1353,7 +1353,7 @@ class AxonController {
 
   async openConfig() {
     const configPath = expandHome(vscode.workspace.getConfiguration("axon").get("configPath", "")) ||
-      [path.join(this.cwd(), "axon.yaml"), path.join(this.cwd(), "axon.yaml"), path.join(process.env.SNAP_REAL_HOME || os.homedir(), ".config", "axon", "config.yaml"), path.join(process.env.SNAP_REAL_HOME || os.homedir(), ".config", "axon", "config.yaml")].find(fs.existsSync);
+      [path.join(this.cwd(), "axon.yaml"), process.env.AXON_CONFIG || path.join(process.env.SNAP_REAL_HOME || os.homedir(), ".config", "axon", "axon.yaml")].find(fs.existsSync);
     await openPath(configPath, "No Axon config file was found.");
   }
 

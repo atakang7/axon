@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -500,7 +501,7 @@ func TestWithDefaultsIsIdempotent(t *testing.T) {
 	if once.Tools.limits() != twice.Tools.limits() {
 		t.Error("applying defaults twice changed the result")
 	}
-	if once.Model != twice.Model || once.Pruner != twice.Pruner {
+	if !reflect.DeepEqual(once.Model, twice.Model) || !reflect.DeepEqual(once.Pruner, twice.Pruner) {
 		t.Error("applying defaults twice changed the result")
 	}
 }

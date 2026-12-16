@@ -152,7 +152,8 @@ type explorerFile struct {
 //
 // Otherwise two sources are layered, each overriding the last:
 //
-//  1. the user config at ~/.config/axon/config.yaml
+//  1. the user config, ~/.config/axon/axon.yaml: the one file the runtime
+//     reads too (its providers, records, limits)
 //  2. the project config at ./axon.yaml
 //
 // The environment (LLM_PROVIDER, LLM_MODEL) overrides both, so a one-off
@@ -175,6 +176,7 @@ func Load(explicitPath string) (Config, error) {
 		merged = f
 		sources = append(sources, explicitPath)
 	} else {
+		mergeOldUserConfig()
 		for _, path := range candidatePaths() {
 			f, err := readFile(path)
 			if errors.Is(err, os.ErrNotExist) {
@@ -198,8 +200,8 @@ func Load(explicitPath string) (Config, error) {
 func candidatePaths() []string {
 	var paths []string
 
-	if dir := UserDir(); dir != "" {
-		paths = append(paths, filepath.Join(dir, "config.yaml"))
+	if path := userConfigPath(); path != "" {
+		paths = append(paths, path)
 	}
 
 	paths = append(paths, projectConfigName())
@@ -228,8 +230,14 @@ func readFile(path string) (file, error) {
 		return file{}, err
 	}
 
+	var root yaml.Node
+	if err := yaml.Unmarshal(data, &root); err != nil {
+		return file{}, fmt.Errorf("config: parse %s: %w", path, err)
+	}
+	flattenModel(rootMapping(&root))
+
 	var f file
-	if err := yaml.Unmarshal(data, &f); err != nil {
+	if err := root.Decode(&f); err != nil && root.Kind != 0 {
 		return file{}, fmt.Errorf("config: parse %s: %w", path, err)
 	}
 
@@ -420,13 +428,18 @@ func looksLikePath(v string) bool {
 // and field order are preserved; only the top-level provider and model fields
 // are touched.
 //
-// The path is the user config (~/.config/axon/config.yaml). If it does not
+// The path is the user config (~/.config/axon/axon.yaml). If it does not
 // exist, it is created with just the provider and model, so a session that
 // started from environment overrides can still pin a model.
 func SaveModel(provider, model string) error {
 	return editUserConfig(func(root *yaml.Node) {
 		m := rootMapping(root)
 		setMapField(m, "provider", provider)
+		if block := mapField(m, "model"); block != nil && block.Kind == yaml.MappingNode {
+			// the runtime's model block: the agent's pick is its name
+			setMapField(block, "name", model)
+			return
+		}
 		setMapField(m, "model", model)
 	})
 }
@@ -435,7 +448,7 @@ func SaveModel(provider, model string) error {
 // the choice survives restarts. An empty model clears it: the main model
 // decides. The retired free pool (pruner.models) is removed either way.
 //
-// The path is the user config (~/.config/axon/config.yaml). If it does not
+// The path is the user config (~/.config/axon/axon.yaml). If it does not
 // exist, it is created with just the pruner block. Comments and field order
 // are preserved.
 func SavePruner(provider, model string) error {
@@ -500,14 +513,45 @@ func editUserConfig(edit func(root *yaml.Node)) error {
 	return os.WriteFile(path, out, 0o644)
 }
 
-// userConfigPath returns the path to the user-level config file, or "" if the
-// config dir cannot be resolved.
+// userConfigPath returns the user config, the same file the runtime reads:
+// $AXON_CONFIG, else ~/.config/axon/axon.yaml. "" when there is no config dir.
 func userConfigPath() string {
+	if path := strings.TrimSpace(os.Getenv("AXON_CONFIG")); path != "" {
+		return path
+	}
 	dir := UserDir()
 	if dir == "" {
 		return ""
 	}
-	return filepath.Join(dir, "config.yaml")
+	return filepath.Join(dir, "axon.yaml")
+}
+
+// flattenModel turns the runtime's model block into the agent's model name,
+// so "model: {name: x, max_tokens: ...}" reads as "model: x" here.
+func flattenModel(m *yaml.Node) {
+	block := mapField(m, "model")
+	if block == nil || block.Kind != yaml.MappingNode {
+		return
+	}
+	name := mapField(block, "name")
+	if name == nil || name.Kind != yaml.ScalarNode {
+		*block = yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: ""}
+		return
+	}
+	*block = *name
+}
+
+// mapField returns the value node for key in mapping m, or nil.
+func mapField(m *yaml.Node, key string) *yaml.Node {
+	if m == nil || m.Kind != yaml.MappingNode {
+		return nil
+	}
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if m.Content[i].Value == key {
+			return m.Content[i+1]
+		}
+	}
+	return nil
 }
 
 // rootMapping resolves the top-level mapping node from a parsed document.
@@ -622,7 +666,7 @@ func deleteMapField(m *yaml.Node, key string) {
 	}
 }
 
-// UserDir is axon's per-user directory (the one holding config.yaml), or ""
+// UserDir is axon's per-user directory (the one holding axon.yaml), or ""
 // when the platform has none. Model preferences and the catalog cache live
 // here so choosing a model never needs the config file.
 func UserDir() string {

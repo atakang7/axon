@@ -21,7 +21,7 @@ func TestLoadRejectsAnUnparseableCascadeFile(t *testing.T) {
 
 func TestOverlayMergesPrunerExplorerAndMCP(t *testing.T) {
 	user, work := workspace(t)
-	write(t, filepath.Join(user, "axon", "config.yaml"), `
+	write(t, filepath.Join(user, "axon", "axon.yaml"), `
 provider: p
 model: m
 mcp_servers:
@@ -113,7 +113,7 @@ func TestUserConfigDirFallsBackToHome(t *testing.T) {
 
 func TestSaveRoleModelsRoundTrip(t *testing.T) {
 	user, _ := workspace(t)
-	path := filepath.Join(user, "axon", "config.yaml")
+	path := filepath.Join(user, "axon", "axon.yaml")
 	write(t, path, "# keep\nprovider: p\nmodel: m\npruner: scalar\nexplorer: {provider: a, model: b}\n")
 
 	if err := SavePruner("pp", "pm"); err != nil {
@@ -142,7 +142,7 @@ func TestSaveRoleModelsRoundTrip(t *testing.T) {
 
 func TestEditUserConfigErrors(t *testing.T) {
 	user, _ := workspace(t)
-	path := filepath.Join(user, "axon", "config.yaml")
+	path := filepath.Join(user, "axon", "axon.yaml")
 
 	write(t, path, "a: [unclosed")
 	if err := SaveModel("p", "m"); err == nil || !strings.Contains(err.Error(), "parse") {

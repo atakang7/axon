@@ -69,7 +69,7 @@ func TestRunConfigErrors(t *testing.T) {
 		t.Errorf("bad mode = %v", err)
 	}
 
-	e.writeFile(t, filepath.Join(e.userDir, "config.yaml"), "provider: fake\nmodel: m1\npruner: {provider: nope, model: p}\n")
+	e.writeAgent(t, "provider: fake\nmodel: m1\npruner: {provider: nope, model: p}\n")
 	if _, _, err := runArgs(t, "-prompt", "x"); err == nil || !strings.Contains(err.Error(), "pruner") {
 		t.Errorf("bad pruner = %v", err)
 	}
@@ -79,18 +79,19 @@ func TestRunConfigErrors(t *testing.T) {
 		t.Error("unknown provider must fail")
 	}
 
-	_ = os.Remove(filepath.Join(e.userDir, "config.yaml"))
+	e.writeAgent(t, "")
 	_ = os.Remove(filepath.Join(e.userDir, "models.json"))
 	if _, _, err := runArgs(t, "-prompt", "x"); err == nil || !strings.Contains(err.Error(), "no model configured") {
 		t.Errorf("no model = %v", err)
 	}
 
-	e.writeFile(t, filepath.Join(e.userDir, "config.yaml"), "provider: fake\nmodel: m1\n")
-	e.writeFile(t, filepath.Join(e.userDir, "axon.yaml"), "bogus_field: 1\n")
+	e.writeFile(t, filepath.Join(e.userDir, "axon.yaml"), "provider: fake\nmodel: m1\nbogus_field: 1\n")
 	if _, _, err := runArgs(t, "-prompt", "x"); err == nil || strings.Contains(err.Error(), "needs axon configured") {
 		t.Errorf("invalid axon config = %v", err)
 	}
 	_ = os.Remove(filepath.Join(e.userDir, "axon.yaml"))
+	t.Setenv("LLM_PROVIDER", "fake")
+	t.Setenv("LLM_MODEL", "m1")
 	if _, _, err := runArgs(t, "-prompt", "x"); err == nil || !strings.Contains(err.Error(), "needs axon configured") {
 		t.Errorf("missing axon config = %v", err)
 	}
@@ -98,7 +99,7 @@ func TestRunConfigErrors(t *testing.T) {
 
 func TestRunOncePrintsTheAnswer(t *testing.T) {
 	e := newCLIEnv(t)
-	e.writeFile(t, filepath.Join(e.userDir, "config.yaml"),
+	e.writeAgent(t,
 		"provider: fake\nmodel: m1\ncontext_limit: 50000\npruner: {model: m2, models: [old]}\n")
 	e.writePrefs(t, `{"provider":"fake","model":"m2","reasoning_effort":"high","browser":false,"mentor":false}`)
 	out, stderr, err := runArgs(t, "-prompt", "hello", "-mode", "agile")
@@ -195,27 +196,9 @@ func TestRunInteractiveWiresTheUI(t *testing.T) {
 	if got.Agent == nil || got.ModelName != "m1" {
 		t.Errorf("options = %+v", got)
 	}
-	data, _ := os.ReadFile(filepath.Join(e.userDir, "config.yaml"))
+	data, _ := os.ReadFile(filepath.Join(e.userDir, "axon.yaml"))
 	if !strings.Contains(string(data), "model: m2") || !strings.Contains(string(data), "explorer") {
 		t.Errorf("choices not saved:\n%s", data)
-	}
-
-	// Without a user dir the saves fail and say so.
-	t.Setenv("XDG_CONFIG_HOME", "")
-	t.Setenv("HOME", "")
-	t.Setenv("USERPROFILE", "")
-	t.Setenv("AXON_CONFIG", filepath.Join(e.userDir, "axon.yaml"))
-	t.Setenv("AXON_ENV", filepath.Join(e.userDir, ".env"))
-	t.Setenv("LLM_PROVIDER", "fake")
-	t.Setenv("LLM_MODEL", "m1")
-	_, stderr, err := runArgs(t)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, w := range []string{"could not save model", "could not save pruner", "could not save explorer"} {
-		if !strings.Contains(stderr, w) {
-			t.Errorf("stderr missing %q: %s", w, stderr)
-		}
 	}
 
 	runUI = func(context.Context, *ui.Bridge, ui.Options) error { return errors.New("tty") }
@@ -236,14 +219,14 @@ func TestNewAgentAttachesDiscoveredAndConfiguredBridges(t *testing.T) {
 	if _, err := os.Stat(node + ".exe"); err == nil {
 		node += ".exe"
 	}
-	e.writeFile(t, filepath.Join(e.userDir, "config.yaml"), "provider: fake\nmodel: m1\nmcp_servers:\n"+
+	e.writeAgent(t, "provider: fake\nmodel: m1\nmcp_servers:\n"+
 		"  b: {command: '"+node+"', args: [chrome-devtools, --mode=browser]}\n"+
 		"  m: {command: '"+node+"', args: [mentor-bridge.cjs, --mode=mentor]}\n")
 	if _, stderr, err := runArgs(t, "-prompt", "hi"); err != nil {
 		t.Fatalf("configured bridges: %v\n%s", err, stderr)
 	}
 
-	e.writeFile(t, filepath.Join(e.userDir, "config.yaml"), "provider: fake\nmodel: m1\nmcp_servers:\n  x: {command: '"+filepath.Join(e.root, "nope")+"'}\n")
+	e.writeAgent(t, "provider: fake\nmodel: m1\nmcp_servers:\n  x: {command: '"+filepath.Join(e.root, "nope")+"'}\n")
 	if _, _, err := runArgs(t, "-prompt", "hi"); err == nil {
 		t.Error("an MCP server that cannot start must fail")
 	}

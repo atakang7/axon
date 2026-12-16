@@ -52,7 +52,7 @@ func write(t *testing.T, path, body string) {
 func TestProjectConfigOverridesUserConfigFieldByField(t *testing.T) {
 	userDir, workDir := workspace(t)
 
-	write(t, filepath.Join(userDir, "axon", "config.yaml"), `
+	write(t, filepath.Join(userDir, "axon", "axon.yaml"), `
 name: personal
 provider: openai
 model: gpt-4o
@@ -103,7 +103,7 @@ model: gpt-4o
 func TestExplicitPathIgnoresTheCascade(t *testing.T) {
 	userDir, workDir := workspace(t)
 
-	write(t, filepath.Join(userDir, "axon", "config.yaml"), "name: personal\nprovider: openai\nmodel: gpt-4o\n")
+	write(t, filepath.Join(userDir, "axon", "axon.yaml"), "name: personal\nprovider: openai\nmodel: gpt-4o\n")
 	write(t, filepath.Join(workDir, "axon.yaml"), "name: project\nprovider: openai\nmodel: gpt-4o\n")
 
 	explicit := filepath.Join(workDir, "reviewer.yaml")
@@ -231,7 +231,7 @@ func TestSaveModelPersistsAcrossRestarts(t *testing.T) {
 	userDir, workDir := workspace(t)
 
 	// Start from a user config that names a different model.
-	write(t, filepath.Join(userDir, "axon", "config.yaml"), "provider: openai\nmodel: gpt-4o\n")
+	write(t, filepath.Join(userDir, "axon", "axon.yaml"), "provider: openai\nmodel: gpt-4o\n")
 	// A project config should not be clobbered by saving the model.
 	write(t, filepath.Join(workDir, "axon.yaml"), "name: project\n")
 
@@ -277,7 +277,7 @@ func TestSaveModelCreatesAFileWhenNoneExists(t *testing.T) {
 	}
 
 	// The file must exist on disk, not just in memory.
-	if _, err := os.Stat(filepath.Join(userDir, "axon", "config.yaml")); err != nil {
+	if _, err := os.Stat(filepath.Join(userDir, "axon", "axon.yaml")); err != nil {
 		t.Errorf("user config not written: %v", err)
 	}
 }
@@ -326,7 +326,7 @@ func TestContextLimitKeepsZeroAndRejectsNegatives(t *testing.T) {
 func TestContextLimitLayersAcrossFiles(t *testing.T) {
 	userDir, workDir := workspace(t)
 
-	write(t, filepath.Join(userDir, "axon", "config.yaml"), "provider: openai\nmodel: gpt-4o\ncontext_limit: 120000\n")
+	write(t, filepath.Join(userDir, "axon", "axon.yaml"), "provider: openai\nmodel: gpt-4o\ncontext_limit: 120000\n")
 	write(t, filepath.Join(workDir, "axon.yaml"), "model: gpt-4o-mini\n")
 
 	cfg, err := Load("")

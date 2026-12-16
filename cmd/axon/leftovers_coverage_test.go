@@ -330,7 +330,7 @@ func TestMigrateMemoryWriteError(t *testing.T) {
 
 func TestInteractiveAgentStartFailure(t *testing.T) {
 	e := newCLIEnv(t)
-	e.writeFile(t, filepath.Join(e.userDir, "config.yaml"), "provider: fake\nmodel: m1\nmcp_servers:\n  x: {command: '"+filepath.Join(e.root, "nope")+"'}\n")
+	e.writeAgent(t, "provider: fake\nmodel: m1\nmcp_servers:\n  x: {command: '"+filepath.Join(e.root, "nope")+"'}\n")
 	old := runUI
 	runUI = func(context.Context, *ui.Bridge, ui.Options) error { t.Error("UI started"); return nil }
 	defer func() { runUI = old }()

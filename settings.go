@@ -82,6 +82,29 @@ type Settings struct {
 	// Meter, when set by the embedder, counts and caps every client built
 	// from these settings. Not config: see meter.go.
 	Meter *Meter `yaml:"-"`
+
+	// AgentKeys are the coding agent's choices, kept in this same file so
+	// there is one config. The runtime does not act on them.
+	AgentKeys `yaml:",inline"`
+}
+
+// AgentKeys are read by the coding agent (internal/config), not the runtime.
+// They are declared here only so the strict decoder accepts them.
+type AgentKeys struct {
+	Provider     string         `yaml:"provider"`
+	Name         string         `yaml:"name"`
+	SystemPrompt string         `yaml:"system_prompt"`
+	ContextLimit *int           `yaml:"context_limit"`
+	MCPServers   map[string]any `yaml:"mcp_servers"`
+}
+
+// RoleModel is the coding agent's model pick for a side role (pruner,
+// explorer), kept beside that role's runtime settings. The runtime does not
+// act on it.
+type RoleModel struct {
+	Provider string   `yaml:"provider"`
+	Model    string   `yaml:"model"`
+	Models   []string `yaml:"models,omitempty"` // retired free pool, still accepted
 }
 
 // MemorySettings places or turns off the memory track.
@@ -188,6 +211,10 @@ type SessionConfig struct {
 
 // ModelConfig shapes the request sent to the provider.
 type ModelConfig struct {
+	// Name is the coding agent's model ("model: deepseek/deepseek-v3.2" sets
+	// only this). The runtime does not act on it.
+	Name string `yaml:"name"`
+
 	// MaxTokens caps one reply.
 	MaxTokens int `yaml:"max_tokens"`
 
@@ -335,6 +362,8 @@ func (m PruneMode) Valid() bool {
 // PrunerSettings tunes checkpoints: when the deciding model is asked what
 // stays in context. See WORKING_CONTEXT.md.
 type PrunerSettings struct {
+	RoleModel `yaml:",inline"`
+
 	// Mode sets the checkpoint trigger. See PruneMode. The zero value takes
 	// PruneModerate.
 	Mode PruneMode `yaml:"mode"`
@@ -480,6 +509,8 @@ func (s PrunerSettings) Trigger(limit ModelLimit) int {
 
 // ExplorerSettings bounds one explore call. See WORKING_CONTEXT.md.
 type ExplorerSettings struct {
+	RoleModel `yaml:",inline"`
+
 	// MaxRounds caps the explorer's model requests before it must report.
 	MaxRounds int `yaml:"max_rounds"`
 

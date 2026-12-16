@@ -442,7 +442,7 @@ func newAgent(cfg config.Config, settings axon.Settings, model axon.Model, side 
 // onboarding is what a first run with nothing configured prints.
 const onboarding = `no model configured
 
-Write ~/.config/axon/config.yaml:
+Write ~/.config/axon/axon.yaml:
 
     provider: openrouter
     model: deepseek/deepseek-v3.2

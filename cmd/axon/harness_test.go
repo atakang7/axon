@@ -133,6 +133,7 @@ func newFakeLLM(t *testing.T) *fakeLLM {
 type cliEnv struct {
 	root, xdg, userDir, work, bin string
 	llm                           *fakeLLM
+	runtime, agent                string // the two halves of axon.yaml
 }
 
 func newCLIEnv(t *testing.T) *cliEnv {
@@ -161,7 +162,7 @@ func newCLIEnv(t *testing.T) *cliEnv {
 	t.Chdir(e.work)
 	e.llm = newFakeLLM(t)
 	e.writeAxon(t, e.llm.srv.URL)
-	e.writeFile(t, filepath.Join(e.userDir, "config.yaml"), "provider: fake\nmodel: m1\n")
+	e.writeAgent(t, "provider: fake\nmodel: m1\n")
 	e.writePrefs(t, `{"browser":false,"mentor":false}`)
 	return e
 }
@@ -179,7 +180,7 @@ func (e *cliEnv) writeFile(t *testing.T, path, body string) {
 func (e *cliEnv) writeAxon(t *testing.T, baseURL string) {
 	t.Helper()
 	e.writeFile(t, filepath.Join(e.userDir, ".env"), "FAKE_KEY=k\n")
-	e.writeFile(t, filepath.Join(e.userDir, "axon.yaml"), fmt.Sprintf(`providers:
+	e.runtime = fmt.Sprintf(`providers:
   fake:
     base_url: %s
     api_key: ${FAKE_KEY}
@@ -190,7 +191,16 @@ memory:
   disable: true
 retry:
   max_attempts: 1
-`, baseURL))
+`, baseURL)
+	e.writeFile(t, filepath.Join(e.userDir, "axon.yaml"), e.runtime+e.agent)
+}
+
+// writeAgent writes the coding agent's keys into the one config, after the
+// runtime half writeAxon set.
+func (e *cliEnv) writeAgent(t *testing.T, body string) {
+	t.Helper()
+	e.agent = body
+	e.writeFile(t, filepath.Join(e.userDir, "axon.yaml"), e.runtime+body)
 }
 
 func (e *cliEnv) writePrefs(t *testing.T, body string) {

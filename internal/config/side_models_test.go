@@ -36,7 +36,7 @@ func TestExplorerAndPrunerLayerLikeTheModel(t *testing.T) {
 
 func TestSaveSideModelsSetAndClear(t *testing.T) {
 	userDir, _ := workspace(t)
-	path := filepath.Join(userDir, "axon", "config.yaml")
+	path := filepath.Join(userDir, "axon", "axon.yaml")
 	write(t, path, "# mine\nprovider: openrouter\nmodel: main\npruner:\n  models: [a:free, b:free]\n")
 
 	if err := SavePruner("openrouter", "judge"); err != nil {
@@ -74,7 +74,7 @@ func TestSaveSideModelsSetAndClear(t *testing.T) {
 
 func TestExplorerPoolLoadsAndSurvivesSavingTheExplorer(t *testing.T) {
 	userDir, _ := workspace(t)
-	path := filepath.Join(userDir, "axon", "config.yaml")
+	path := filepath.Join(userDir, "axon", "axon.yaml")
 	write(t, path, "provider: openrouter\nmodel: main\nexplorer:\n  model: free/a\n  models: [free/b, free/a, free/c, free/b]\n")
 	cfg, err := Load("")
 	if err != nil {

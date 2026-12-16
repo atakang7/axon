@@ -20,7 +20,7 @@ import (
 // The model catalog: OpenRouter lists every model and, per model, every
 // provider endpoint with its prices. Axon picks from that directly, so the
 // config no longer has to name models. Choices (favourites, the selected
-// model, the provider route) live in models.json next to config.yaml.
+// model, the provider route) live in models.json next to axon.yaml.
 
 // openRouterAPI is OpenRouter's public API; a variable so tests can serve it.
 var openRouterAPI = "https://openrouter.ai/api/v1"
