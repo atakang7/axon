@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
   release:
@@ -17,8 +18,13 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Run tests
-        run: go test ./...
+      # CI already tested this exact commit on push; test again only if it did not pass.
+      - name: Run tests (skipped when CI passed for this commit)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ok=$(gh run list -R "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --workflow ci.yml --json conclusion -q '[.[]|select(.conclusion=="success")]|length')
+          if [ "${ok:-0}" -gt 0 ]; then echo "CI passed for $GITHUB_SHA"; else go test ./...; fi
 
       - name: Build cross-platform binaries
         env:
@@ -37,8 +43,9 @@ jobs:
             GOARCH=${target#*/}
             EXT=""
             [ "$GOOS" = "windows" ] && EXT=".exe"
-            GOOS=$GOOS GOARCH=$GOARCH GOARM=6 CGO_ENABLED=0 go build -ldflags "$LDFLAGS" -o "dist/axon_${GOOS}_${GOARCH}${EXT}" ./cmd/axon
+            GOOS=$GOOS GOARCH=$GOARCH GOARM=6 CGO_ENABLED=0 go build -ldflags "$LDFLAGS" -o "dist/axon_${GOOS}_${GOARCH}${EXT}" ./cmd/axon &
           done
+          fail=0; for j in $(jobs -p); do wait "$j" || fail=1; done; [ $fail = 0 ]
           (cd dist && sha256sum axon_* > checksums.txt)
           cp axon.example.yaml dist/
 
