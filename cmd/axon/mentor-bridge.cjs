@@ -438,9 +438,14 @@ async function ensureLocalHub() {
   const st = await hubGetStatus(600, LOCAL_HUB);
   if (st && st.ok) {
     if ((st.hubVersion || 0) >= HUB_VERSION || !st.hubPid) return st;
-    try { process.kill(st.hubPid); } catch (e) { if (e.code !== "ESRCH") return st; }
+    // An older hub this process can't stop (another container's, such as
+    // the lab's hub sidecar, or another user's) stays in use: starting a
+    // second one would only take its port.
+    try { process.kill(st.hubPid); } catch { return st; }
     LOCAL_HUB.confirmed = false;
-    for (let i = 0; i < 20 && await hubGetStatus(300, LOCAL_HUB); i++) await sleep(50);
+    let gone = false;
+    for (let i = 0; i < 20 && !(gone = !(await hubGetStatus(300, LOCAL_HUB))); i++) await sleep(50);
+    if (!gone) return st;
   }
   const child = cp.spawn(process.execPath, [__filename, "--hub"], {
     detached: true,
