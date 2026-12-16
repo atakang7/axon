@@ -65,7 +65,7 @@ func New(cfg Config) (*Agent, error) {
 		}
 	}
 
-	if envs := envsFromEnvironment(sess.Cwd); envs != nil {
+	if envs := FindEnvs(context.Background(), sess.Cwd); envs != nil {
 		cfg.Tools = append(cfg.Tools, envs.Tools()...)
 	}
 

@@ -70,7 +70,7 @@ func run() error {
 		return statsCmd(os.Args[2:])
 	}
 	if len(os.Args) > 1 && os.Args[1] == "env" {
-		return runEnvDaemon(os.Args[2:])
+		return runEnv(os.Args[2:])
 	}
 	if len(os.Args) > 1 && os.Args[1] == "who" {
 		settings, err := axon.Load()

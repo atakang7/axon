@@ -9,9 +9,12 @@ package axon
 //	   ┌────┴────┐
 //	daemon     daemon        mounts the share, runs exec there, serves fetch
 //
-// The daemon is the only moving part: it names itself, says what it has, and
-// does what axon asks. Discovery is the same as the browser hub's: configured
-// addresses first, then the machine's network neighbours.
+// The daemon belongs to the machine, not to axon: the environment starts it
+// (a login item on a PC, a container in a pod) and any number of axons use
+// it. Axon never starts one; with none around it runs its tools locally.
+//
+// Trust: requests from this machine and from the tailnet (100.64.0.0/10)
+// are served; anyone else needs AXON_ENVD_TOKEN.
 
 import (
 	"bytes"
@@ -39,13 +42,14 @@ const EnvPort = 19336
 
 // EnvStatus is what a daemon says about itself.
 type EnvStatus struct {
-	Name  string   `json:"name"`
-	OS    string   `json:"os"`
-	Arch  string   `json:"arch"`
-	Has   []string `json:"has"`             // tools found on PATH: git, go, node, python, docker, nvidia-smi…
-	Mount string   `json:"mount,omitempty"` // where the shared workspace is mounted, when it is
-	Share string   `json:"share,omitempty"` // which share is mounted there
-	Addr  string   `json:"addr,omitempty"`  // filled by the client: where it answered
+	Name   string   `json:"name"`
+	OS     string   `json:"os"`
+	Arch   string   `json:"arch"`
+	Has    []string `json:"has"`              // tools found on PATH: git, go, node, python, docker, nvidia-smi…
+	Folder string   `json:"folder,omitempty"` // the folder this machine offers; commands run here by default
+	Mount  string   `json:"mount,omitempty"`  // where another machine's shared workspace is mounted, when it is
+	Share  string   `json:"share,omitempty"`  // which share is mounted there
+	Addr   string   `json:"addr,omitempty"`   // filled by the client: where it answered
 }
 
 // ---------------------------------------------------------------------------
@@ -54,9 +58,10 @@ type EnvStatus struct {
 
 // EnvDaemon serves one machine to axon.
 type EnvDaemon struct {
-	Name  string
-	Token string // required on every request but /status
-	Root  string // where shares are mounted; default ~/axon-share
+	Name     string
+	Token    string // lets callers outside this machine and the tailnet in
+	Folder   string // the folder this machine offers; commands run here by default
+	MountDir string // where other machines' shares are mounted; default ~/axon-share
 
 	mu    sync.Mutex
 	mount string
@@ -77,7 +82,7 @@ func (d *EnvDaemon) status() EnvStatus {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return EnvStatus{Name: d.Name, OS: runtime.GOOS, Arch: runtime.GOARCH, Has: has, Mount: d.mount, Share: d.share}
+	return EnvStatus{Name: d.Name, OS: runtime.GOOS, Arch: runtime.GOARCH, Has: has, Folder: d.Folder, Mount: d.mount, Share: d.share}
 }
 
 // Handler is the daemon's HTTP API.
@@ -94,13 +99,37 @@ func (d *EnvDaemon) Handler() http.Handler {
 
 func (d *EnvDaemon) auth(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if d.Token == "" || subtle.ConstantTimeCompare([]byte(got), []byte(d.Token)) != 1 {
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
+		if trustedPeer(r.RemoteAddr) {
+			h(w, r)
 			return
 		}
-		h(w, r)
+		got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if d.Token != "" && subtle.ConstantTimeCompare([]byte(got), []byte(d.Token)) == 1 {
+			h(w, r)
+			return
+		}
+		host, _, _ := net.SplitHostPort(r.RemoteAddr)
+		msg := fmt.Sprintf("axon env %q: refused %s: only this machine and the tailnet (100.64.0.0/10) are trusted", d.Name, host)
+		if d.Token != "" {
+			msg += "; the token sent does not match AXON_ENVD_TOKEN"
+		} else {
+			msg += "; set AXON_ENVD_TOKEN on both sides to let it in"
+		}
+		http.Error(w, msg, http.StatusForbidden)
 	}
+}
+
+// tailnet is Tailscale's address range: every peer on it is already
+// authenticated by Tailscale.
+var tailnet = &net.IPNet{IP: net.IPv4(100, 64, 0, 0), Mask: net.CIDRMask(10, 32)}
+
+func trustedPeer(remoteAddr string) bool {
+	host, _, err := net.SplitHostPort(remoteAddr)
+	if err != nil {
+		return false
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && (ip.IsLoopback() || tailnet.Contains(ip))
 }
 
 type envExecReq struct {
@@ -125,6 +154,9 @@ func (d *EnvDaemon) handleExec(w http.ResponseWriter, r *http.Request) {
 	d.mu.Lock()
 	dir := d.mount
 	d.mu.Unlock()
+	if dir == "" {
+		dir = d.Folder
+	}
 	if req.Dir != "" {
 		if filepath.IsAbs(req.Dir) || dir == "" {
 			dir = req.Dir
@@ -236,7 +268,7 @@ func (d *EnvDaemon) mountShare(ctx context.Context, share, user, pass string) (s
 		}
 		return unc, nil
 	}
-	root := d.Root
+	root := d.MountDir
 	if root == "" {
 		home, _ := os.UserHomeDir()
 		root = filepath.Join(home, "axon-share")
@@ -265,22 +297,36 @@ func (d *EnvDaemon) mountShare(ctx context.Context, share, user, pass string) (s
 	return target, nil
 }
 
-// ServeEnv runs the daemon until ctx ends. It refuses to listen beyond this
-// machine without a token, because exec is the whole machine.
+// ServeEnv runs the daemon until ctx ends. Exec is the whole machine, so
+// every request but /status passes auth: see trustedPeer.
 func ServeEnv(ctx context.Context, d *EnvDaemon, listen string) error {
-	host, _, err := net.SplitHostPort(listen)
+	if d.Name == "" {
+		return errors.New("axon env: no name; pass -name or set AXON_ENV_NAME")
+	}
+	if d.Folder != "" {
+		if st, err := os.Stat(d.Folder); err != nil || !st.IsDir() {
+			return fmt.Errorf("axon env: folder %q is not a directory; pass -folder or set AXON_ENV_FOLDER", d.Folder)
+		}
+	}
+	ln, err := net.Listen("tcp", listen)
 	if err != nil {
-		return err
+		if isAddrInUse(err) {
+			return fmt.Errorf("axon env: %s is taken; is another daemon already running here? (`curl http://%s/status`)", listen, strings.Replace(listen, "0.0.0.0", "127.0.0.1", 1))
+		}
+		return fmt.Errorf("axon env: listen %s: %w", listen, err)
 	}
-	if d.Token == "" && host != "127.0.0.1" && host != "localhost" && host != "::1" {
-		return errors.New("axon env: set AXON_ENVD_TOKEN to listen on the network")
-	}
-	srv := &http.Server{Addr: listen, Handler: d.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Handler: d.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	go func() { <-ctx.Done(); srv.Close() }()
-	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
 	return nil
+}
+
+func isAddrInUse(err error) bool {
+	var op *net.OpError
+	return errors.As(err, &op) && op.Op == "listen" && strings.Contains(strings.ToLower(err.Error()), "address already in use") ||
+		strings.Contains(err.Error(), "Only one usage of each socket address")
 }
 
 func writeJSON(w http.ResponseWriter, v any) {
@@ -311,15 +357,21 @@ func (e *Envs) client() *http.Client {
 	return e.http
 }
 
-// Discover returns every daemon that answers, configured ones first, then the
-// network neighbours on EnvPort. Each is asked once, in parallel.
+// Discover returns every daemon that answers: this machine's first, then the
+// configured ones, then the network neighbours on EnvPort. A machine reached
+// at several addresses is listed once, under the earliest.
 func (e *Envs) Discover(ctx context.Context) []EnvStatus {
-	addrs := append([]string{}, e.Addrs...)
-	addrs = append(addrs, net.JoinHostPort("127.0.0.1", fmt.Sprint(EnvPort)))
+	addrs := []string{net.JoinHostPort("127.0.0.1", fmt.Sprint(EnvPort))}
+	addrs = append(addrs, e.Addrs...)
 	for _, ip := range neighbourIPs(ctx) {
 		addrs = append(addrs, net.JoinHostPort(ip, fmt.Sprint(EnvPort)))
 	}
+	return e.probe(ctx, addrs)
+}
 
+// probe asks each address for /status once, in parallel, and keeps the
+// daemons that answer, in address order.
+func (e *Envs) probe(ctx context.Context, addrs []string) []EnvStatus {
 	var (
 		mu    sync.Mutex
 		found = map[string]EnvStatus{}
@@ -558,24 +610,38 @@ func dedupe(in []string) []string {
 	return out
 }
 
-// envsFromEnvironment turns on the env tools when AXON_ENVD_TOKEN is set.
-// AXON_ENVS lists extra daemon addresses (host:port, comma separated);
-// AXON_ENV_SHARE is this workspace's share (//host/name), with
-// AXON_ENV_SHARE_USER / AXON_ENV_SHARE_PASS when it needs credentials.
-func envsFromEnvironment(workdir string) *Envs {
-	token := String("AXON_ENVD_TOKEN")
-	if token == "" {
+// FindEnvs returns the environments' handle when a daemon answers on this
+// machine or at an AXON_ENVS address, and nil when none does: then axon runs
+// its tools locally, as if environments did not exist. It never starts a
+// daemon; the environment does that. The probe is short, so an axon with no
+// daemons around pays well under a second.
+//
+//	AXON_ENVS            extra daemon addresses, host[:port], comma separated; "off" skips the probe
+//	AXON_ENVD_TOKEN      sent to daemons outside this machine and the tailnet
+//	AXON_ENV_SHARE       this workspace's SMB share (//host/name), mounted by daemons that run commands
+//	AXON_ENV_SHARE_USER  credentials for it, when it needs them
+//	AXON_ENV_SHARE_PASS
+func FindEnvs(ctx context.Context, workdir string) *Envs {
+	list := String("AXON_ENVS")
+	if strings.EqualFold(list, "off") {
 		return nil
 	}
-	var addrs []string
-	for _, a := range strings.Split(String("AXON_ENVS"), ",") {
+	addrs := []string{net.JoinHostPort("127.0.0.1", fmt.Sprint(EnvPort))}
+	for _, a := range strings.Split(list, ",") {
 		if a = strings.TrimSpace(a); a != "" {
-			if !strings.Contains(a, ":") {
+			if _, _, err := net.SplitHostPort(a); err != nil {
 				a = net.JoinHostPort(a, fmt.Sprint(EnvPort))
 			}
 			addrs = append(addrs, a)
 		}
 	}
-	return &Envs{Addrs: addrs, Token: token, Share: String("AXON_ENV_SHARE"),
+	e := &Envs{Addrs: addrs[1:], Token: String("AXON_ENVD_TOKEN"), Share: String("AXON_ENV_SHARE"),
 		User: String("AXON_ENV_SHARE_USER"), Pass: String("AXON_ENV_SHARE_PASS"), Local: workdir}
+
+	ctx, cancel := context.WithTimeout(ctx, 400*time.Millisecond)
+	defer cancel()
+	if len(e.probe(ctx, addrs)) == 0 {
+		return nil
+	}
+	return e
 }

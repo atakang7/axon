@@ -3,6 +3,7 @@ package axon
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -19,7 +20,7 @@ func TestEnvDaemonExecFetchAndAuth(t *testing.T) {
 	addr := strings.TrimPrefix(srv.URL, "http://")
 
 	local := t.TempDir()
-	e := &Envs{Addrs: []string{addr}, Token: "t0k", Local: local}
+	e := &Envs{Addrs: []string{addr}, Local: local}
 	ctx := context.Background()
 
 	all := e.Discover(ctx)
@@ -37,10 +38,6 @@ func TestEnvDaemonExecFetchAndAuth(t *testing.T) {
 	if got, _ := os.ReadFile(filepath.Join(local, "docs", "spec.txt")); err != nil || n != 5 || string(got) != "hello" {
 		t.Fatalf("fetch: %d %v %q", n, err, got)
 	}
-	bad := &Envs{Addrs: []string{addr}, Token: "wrong"}
-	if _, _, err := bad.Exec(ctx, "box", "echo x", "", 5); err == nil {
-		t.Fatal("wrong token ran a command")
-	}
 	tool := e.Tools()[1]
 	args, _ := json.Marshal(map[string]any{"env": "box", "command": "echo tool", "dir": t.TempDir()})
 	if res, err := tool.Fn(ctx, args); err != nil || !strings.Contains(res, "[box exit 0]") {
@@ -48,8 +45,42 @@ func TestEnvDaemonExecFetchAndAuth(t *testing.T) {
 	}
 }
 
-func TestServeEnvRefusesNetworkWithoutToken(t *testing.T) {
-	if err := ServeEnv(context.Background(), &EnvDaemon{Name: "x"}, "0.0.0.0:0"); err == nil {
-		t.Fatal("listened on the network with no token")
+func TestEnvTrustsLoopbackAndTailnetOnly(t *testing.T) {
+	for addr, want := range map[string]bool{
+		"127.0.0.1:5": true, "[::1]:5": true, "100.117.47.78:5": true,
+		"192.168.1.9:5": false, "8.8.8.8:5": false, "100.128.0.1:5": false, "junk": false,
+	} {
+		if got := trustedPeer(addr); got != want {
+			t.Errorf("trustedPeer(%s) = %v", addr, got)
+		}
+	}
+	d := &EnvDaemon{Name: "box", Token: "t0k"}
+	for token, want := range map[string]int{"": 403, "nope": 403, "t0k": 400} {
+		req := httptest.NewRequest("POST", "/exec", strings.NewReader("{}"))
+		req.RemoteAddr = "192.168.1.9:5"
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		rec := httptest.NewRecorder()
+		d.Handler().ServeHTTP(rec, req)
+		if rec.Code != want {
+			t.Errorf("token %q from LAN: %d, want %d (%s)", token, rec.Code, want, rec.Body)
+		}
+	}
+}
+
+func TestServeEnvSaysWhenPortTaken(t *testing.T) {
+	ln, _ := net.Listen("tcp", "127.0.0.1:0")
+	defer ln.Close()
+	err := ServeEnv(context.Background(), &EnvDaemon{Name: "x"}, ln.Addr().String())
+	if err == nil || !strings.Contains(err.Error(), "another daemon") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestFindEnvsOffSkipsTheProbe(t *testing.T) {
+	t.Setenv("AXON_ENVS", "off")
+	if FindEnvs(context.Background(), t.TempDir()) != nil {
+		t.Fatal("AXON_ENVS=off still turned environments on")
 	}
 }
