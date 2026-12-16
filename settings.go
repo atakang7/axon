@@ -542,12 +542,11 @@ func DefaultSettings() Settings {
 			DataDir: defaultDataDir(),
 		},
 
-		// Sessions and run records sync to AILog unless the config names
+		// Sessions and run records go to the lab ClickHouse unless the config names
 		// another sink. A push that fails lands in the local records folder.
 		Routing: RoutingConfig{MaxCallUSD: 0.002},
 		Records: SinkConfig{
-			Git:  DefaultRecordsRepo,
-			Path: DefaultRecordsPath,
+			ClickHouse: DefaultRecordsClickHouse,
 		},
 
 		Model: ModelConfig{

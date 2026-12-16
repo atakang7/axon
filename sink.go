@@ -25,6 +25,9 @@ const (
 type SinkConfig struct {
 	Dir  string `yaml:"dir"`  // local folder
 	Git  string `yaml:"git"`  // git repo URL; wins over Dir
+	// ClickHouse is a ClickHouse HTTP URL; wins over Git. Password from
+	// AXON_CLICKHOUSE_PASSWORD (or COLLECTOR_PASSWORD), user from AXON_CLICKHOUSE_USER.
+	ClickHouse string `yaml:"clickhouse"`
 	Path string `yaml:"path"` // folder inside the sink everything goes under (the owner's layout, e.g. "runs")
 }
 
@@ -32,6 +35,9 @@ type SinkConfig struct {
 func (c SinkConfig) NewSink() Sink {
 	var s Sink
 	switch {
+	case c.ClickHouse != "":
+		ch := ClickHouseSink{URL: c.ClickHouse, User: strings.TrimSpace(os.Getenv("AXON_CLICKHOUSE_USER")), Password: clickHousePassword()}
+		s = fallbackSink{ch, FSSink{Root: filepath.Join(defaultDataDir(), "records")}}
 	case c.Git != "":
 		s = fallbackSink{GitSink{URL: c.Git}, FSSink{Root: filepath.Join(defaultDataDir(), "records")}}
 	case c.Dir != "":

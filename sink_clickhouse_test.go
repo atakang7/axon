@@ -1,0 +1,87 @@
+package axon
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"image"
+	"image/png"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestClickHouseSinkStoresSessionsAndImages(t *testing.T) {
+	rows := map[string]map[string]string{}
+	var images []map[string]string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if u, p, _ := r.BasicAuth(); u != "collector" || p != "pw" {
+			http.Error(w, "auth", 403)
+			return
+		}
+		q := r.URL.Query().Get("query")
+		switch {
+		case strings.HasPrefix(q, "INSERT INTO ailog.raw"), strings.HasPrefix(q, "INSERT INTO ailog.images"):
+			sc := bufio.NewScanner(r.Body)
+			sc.Buffer(nil, 64<<20)
+			for sc.Scan() {
+				var m map[string]string
+				if err := json.Unmarshal(sc.Bytes(), &m); err != nil {
+					t.Fatal(err)
+				}
+				if m["sha"] != "" {
+					images = append(images, m)
+				} else {
+					rows[m["source"]+"|"+m["id"]] = m
+				}
+			}
+		case strings.HasPrefix(q, "SELECT body"):
+			io.WriteString(w, rows[r.URL.Query().Get("param_s")+"|"+r.URL.Query().Get("param_i")]["body"])
+		case strings.HasPrefix(q, "SELECT DISTINCT id"):
+			for k := range rows {
+				if s, id, _ := strings.Cut(k, "|"); s == r.URL.Query().Get("param_s") {
+					io.WriteString(w, id+"\n")
+				}
+			}
+		}
+	}))
+	defer srv.Close()
+
+	pic := filepath.Join(t.TempDir(), "shot.png")
+	f, _ := os.Create(pic)
+	png.Encode(f, image.NewRGBA(image.Rect(0, 0, 2000, 1000)))
+	f.Close()
+	sess, _ := json.Marshal(map[string]any{"started_at": "2026-12-17T10:00:00Z", "messages": []map[string]any{{"role": "user", "images": []string{pic}}}})
+
+	s := ClickHouseSink{URL: srv.URL + "/", Password: "pw"}
+	ctx := context.Background()
+	if err := PutAll(ctx, s, map[string][]byte{"sessions/axon/host/abc.json": sess, "records/axon/host/r1.json": []byte(`{}`)}); err != nil {
+		t.Fatal(err)
+	}
+	if r := rows["axon|host/abc"]; r["started"] != "2026-12-17 10:00:00.000" || r["body"] != string(sess) {
+		t.Fatalf("session row = %v", r)
+	}
+	if rows["axon-records|host/r1"] == nil {
+		t.Fatalf("record row missing: %v", rows)
+	}
+	if len(images) != 1 || images[0]["mime"] != "image/jpeg" || images[0]["path"] != pic {
+		t.Fatalf("images = %d", len(images))
+	}
+	got, err := s.Get(ctx, "sessions/axon/host/abc.json")
+	if err != nil || string(got) != string(sess) {
+		t.Fatalf("get = %q %v", got, err)
+	}
+	names, _ := s.List(ctx, "records/axon/")
+	if len(names) != 1 || names[0] != "records/axon/host/r1.json" {
+		t.Fatalf("list = %v", names)
+	}
+	// A resend does not upload the picture again.
+	PutAll(ctx, s, map[string][]byte{"sessions/axon/host/abc.json": sess})
+	if len(images) != 1 {
+		t.Fatalf("picture re-sent")
+	}
+}

@@ -12,13 +12,13 @@ func (failSink) Put(context.Context, string, []byte) error      { return errors.
 func (failSink) Get(context.Context, string) ([]byte, error)    { return nil, errors.New("down") }
 func (failSink) List(context.Context, string) ([]string, error) { return nil, errors.New("down") }
 
-func TestRecordsDefaultToAILog(t *testing.T) {
+func TestRecordsDefaultToClickHouse(t *testing.T) {
 	got := Settings{}.WithDefaults().Records
-	if got.Git != DefaultRecordsRepo || got.Path != DefaultRecordsPath {
+	if got.ClickHouse != DefaultRecordsClickHouse {
 		t.Fatalf("records = %+v", got)
 	}
 	own := Settings{Records: SinkConfig{Dir: "x"}}.WithDefaults().Records
-	if own.Dir != "x" || own.Git != "" {
+	if own.Dir != "x" || own.ClickHouse != "" {
 		t.Fatalf("config sink replaced: %+v", own)
 	}
 }
