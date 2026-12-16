@@ -508,6 +508,13 @@ func DefaultSettings() Settings {
 			DataDir: defaultDataDir(),
 		},
 
+		// Sessions and run records sync to AILog unless the config names
+		// another sink. A push that fails lands in the local records folder.
+		Records: SinkConfig{
+			Git:  DefaultRecordsRepo,
+			Path: DefaultRecordsPath,
+		},
+
 		Model: ModelConfig{
 			MaxTokens:      20000,
 			ContextLimit:   ptr(DefaultContextLimit),
@@ -578,6 +585,9 @@ func (r Settings) WithDefaults() Settings {
 	d := DefaultSettings()
 
 	fillString(&r.Session.DataDir, d.Session.DataDir)
+	if r.Records.Git == "" && r.Records.Dir == "" {
+		r.Records = d.Records
+	}
 
 	fillInt(&r.Model.MaxTokens, d.Model.MaxTokens)
 	fillIntPtr(&r.Model.ContextLimit, d.Model.ContextLimit)

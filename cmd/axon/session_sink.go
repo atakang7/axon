@@ -18,8 +18,8 @@ import (
 // AXON_SESSIONS_REPO for deployments that inject it through the environment.
 func runSink(settings axon.Settings) axon.Sink {
 	c := settings.Records
-	if c.Git == "" && c.Dir == "" {
-		c.Git = strings.TrimSpace(os.Getenv("AXON_SESSIONS_REPO"))
+	if env := strings.TrimSpace(os.Getenv("AXON_SESSIONS_REPO")); env != "" && c == axon.DefaultSettings().Records {
+		c = axon.SinkConfig{Git: env}
 	}
 	return c.NewSink()
 }
