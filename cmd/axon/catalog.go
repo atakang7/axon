@@ -18,7 +18,7 @@ import (
 )
 
 // The model catalog: OpenRouter lists every model and, per model, every
-// provider endpoint with its prices. Cortex picks from that directly, so the
+// provider endpoint with its prices. Axon picks from that directly, so the
 // config no longer has to name models. Choices (favourites, the selected
 // model, the provider route) live in models.json next to config.yaml.
 

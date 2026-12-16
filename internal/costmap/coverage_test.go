@@ -122,7 +122,7 @@ func TestDefaultPathPicksNewestTrace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir := filepath.Join(cache, "cortex", "trace")
+	dir := filepath.Join(cache, "axon", "trace")
 	if err := os.MkdirAll(filepath.Join(dir, "sub.jsonl"), 0o755); err != nil {
 		t.Fatal(err)
 	}

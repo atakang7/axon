@@ -246,7 +246,7 @@ func (a *Assembler) Assemble(ctx context.Context, t Turn) Assembly {
 				allStop = false
 			}
 		}
-		// "cortex is", "the lab": a gram starting or ending in a stopword
+		// "axon is", "the lab": a gram starting or ending in a stopword
 		// counts only as a whole name, never as a prefix or a typo
 		edgeStop := len(ws) > 1 && (stopwords[ws[0]] || stopwords[ws[len(ws)-1]])
 		for _, f := range forms {

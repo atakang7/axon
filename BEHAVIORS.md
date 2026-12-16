@@ -27,7 +27,7 @@ A rule that the model can miss belongs in a higher layer if it can go there.
 | Prove the change | A check runs after the last change | Rule: a turn that changed files and ran no passing check since gets one note (`verify.go`); the state is shown at the end of every request |
 | Work like a terminal | cd and exports persist; long output keeps its errors | Structure: `shell_state.go`, `errorLines` |
 | Report honestly | Outcome, changes, proof, what was not verified | Prompt |
-| Survive the provider | Retries, stream errors, thinking-only replies, one sticky fast caching provider | Structure, invisible to the model (`agent.go` retries, cortex route ranking) |
+| Survive the provider | Retries, stream errors, thinking-only replies, one sticky fast caching provider | Structure, invisible to the model (`agent.go` retries, axon route ranking) |
 
 ## What was removed, and why
 
@@ -49,7 +49,7 @@ A rule that the model can miss belongs in a higher layer if it can go there.
 
 ## Measuring it
 
-`cortex/scripts/eval/behaviors.py` reads each run's log: replies, calls per
+`axon/scripts/eval/behaviors.py` reads each run's log: replies, calls per
 reply, tool errors, repeated reads, whether a plan was written, and whether
 the last change was followed by a passing check. Together with the hidden
 tests (`grade.sh`), a harness change is good when behaviour and results

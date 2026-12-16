@@ -248,7 +248,7 @@ func TestDefaultPathFindsTheNewestTrace(t *testing.T) {
 	os.Setenv("XDG_CACHE_HOME", dir)
 	defer os.Setenv("XDG_CACHE_HOME", old)
 
-	cache := filepath.Join(dir, "cortex", "trace")
+	cache := filepath.Join(dir, "axon", "trace")
 	if err := os.MkdirAll(cache, 0o755); err != nil {
 		t.Fatal(err)
 	}

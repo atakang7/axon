@@ -124,7 +124,7 @@ func TestStatsDefaultPathEdges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	trace := filepath.Join(cache, "cortex", "trace")
+	trace := filepath.Join(cache, "axon", "trace")
 	e.writeFile(t, filepath.Join(trace, "notes.txt"), "x")
 	_ = os.MkdirAll(filepath.Join(trace, "dir.jsonl"), 0o755)
 	if got := statsDefaultPath(); got != "" {
@@ -173,7 +173,7 @@ func TestTimemapCmdEdges(t *testing.T) {
 	t.Cleanup(func() { startCommand = old })
 
 	cache, _ := os.UserCacheDir()
-	trace := filepath.Join(cache, "cortex", "trace")
+	trace := filepath.Join(cache, "axon", "trace")
 	_ = os.MkdirAll(trace, 0o755)
 	// Defaults: last 30 days, report next to the trace dir, opened.
 	if _, _ = captureStdout(t, func() {
@@ -183,7 +183,7 @@ func TestTimemapCmdEdges(t *testing.T) {
 	}); len(opened) != 1 {
 		t.Errorf("opened = %v", opened)
 	}
-	if _, err := os.Stat(filepath.Join(cache, "cortex", "timemap.html")); err != nil {
+	if _, err := os.Stat(filepath.Join(cache, "axon", "timemap.html")); err != nil {
 		t.Errorf("default report: %v", err)
 	}
 

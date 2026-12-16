@@ -68,7 +68,7 @@ jobs:
       - run: npm run build
 
   extension:
-    name: VS Code extension / lint / test / package
+    name: axon UI / lint / test / package
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:

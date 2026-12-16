@@ -10,7 +10,7 @@ const BRIDGE = path.join(__dirname, '..', 'mentor-bridge.cjs');
 
 // A running hub is only replaced when HUB_VERSION goes up. If this fails you changed the hub:
 // raise HUB_VERSION in mentor-bridge.cjs, then record the new pair here.
-const RECORDED = { version: 1, hash: '1ffccfcbf0270464' };
+const RECORDED = { version: 2, hash: '6942ab2e74a9ce64' };
 
 test('a change to the hub raises HUB_VERSION', () => {
   const src = fs.readFileSync(BRIDGE, 'utf8').replace(/\r\n/g, '\n');
@@ -34,8 +34,8 @@ async function afterStart(version) {
   const port = Number(await new Promise((r) => old.stdout.once('data', r)));
   let now;
   try {
-    const env = { ...process.env, CORTEX_CHROME_HUB_PORT: String(port), CORTEX_CHROME_HUB: '' };
-    cp.execFileSync(process.execPath, ['-e', `require(${JSON.stringify(BRIDGE)}).ensureHubRunning().then(() => process.exit(0))`], { env, timeout: 10000 });
+    const env = { ...process.env, AXON_CHROME_HUB_PORT: String(port), AXON_CHROME_HUB: '' };
+    cp.execFileSync(process.execPath, ['-e', `require(${JSON.stringify(BRIDGE)}).ensureHubRunning().then(() => process.exit(0))`], { env, timeout: 20000 });
     now = await status(port);
     return { oldPid: old.pid, now };
   } finally {

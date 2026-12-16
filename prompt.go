@@ -12,7 +12,7 @@ import (
 // carries the same tools in its "tools" field — name, description and full
 // JSON Schema — put there by toolSpecs at the call boundary. Writing them
 // into the system message as well bought nothing and was charged for twice:
-// on cortex's seven built-ins the duplicate catalog was ~8.4KB against a
+// on axon's seven built-ins the duplicate catalog was ~8.4KB against a
 // ~2.2KB role prompt, so roughly 2,100 tokens of every single request, on
 // every call of every turn, restated what the API field beneath it already
 // said. The model reads the native definitions structurally; it does not need

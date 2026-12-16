@@ -1,4 +1,4 @@
-"""Second-by-second profile of an eval run from cortex's trace (~/AppData/Local/cortex/trace).
+"""Second-by-second profile of an eval run from axon's trace (~/AppData/Local/axon/trace).
 
 usage: python prof.py RUN_DIR [N]
 Prints where wall time went (model waits, each tool, gaps), then the N slowest steps.
@@ -11,7 +11,7 @@ from datetime import datetime
 
 run = os.path.abspath(sys.argv[1])
 top = int(sys.argv[2]) if len(sys.argv) > 2 else 15
-tdir = os.path.join(os.environ.get("LOCALAPPDATA", ""), "cortex", "trace")
+tdir = os.path.join(os.environ.get("LOCALAPPDATA", ""), "axon", "trace")
 
 
 def first(path):

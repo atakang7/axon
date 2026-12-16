@@ -18,7 +18,7 @@ import (
 var embeddedMentorBridge []byte
 
 const browserSystemHint = "\n\n# Browser tools (Chrome Tab Group)\n" +
-	"Connected to the user's signed-in Chrome in an isolated Cortex Tab Group (`new_page`, `navigate_page`, `take_snapshot`, `take_screenshot`, `click`, `fill`, `fill_form`, `form_autopilot`, `batch`, `evaluate_script`, `list_console_messages`, `list_network_requests`, etc.).\n" +
+	"Connected to the user's signed-in Chrome in an isolated Axon Tab Group (`new_page`, `navigate_page`, `take_snapshot`, `take_screenshot`, `click`, `fill`, `fill_form`, `form_autopilot`, `batch`, `evaluate_script`, `list_console_messages`, `list_network_requests`, etc.).\n" +
 	"- For website tasks (reading mail, posting, filling web forms): go straight to the most specific URL, work in ONE tab, act on visible labels, use `form_autopilot` once for multi-field forms, and use `batch` for multi-step flows. Action results already report what changed — do not follow every action with extra snapshots/reloads.\n" +
 	"- For local web-app development & verification: ALWAYS use the built-in `screenshot` tool (headless Chrome, auto-serves local files, works even if Chrome extension is disconnected) — never call `navigate_page` to reload a local dev server."
 
@@ -39,7 +39,7 @@ func mentorSystemHint(prefs modelPrefs) string {
 		modeTag = "\n[MAXIMIZER_MODE=ON] Strict Council mode is ON: consult `council` both to lock direction upfront and to sanity-check every file-changing run before finishing."
 	}
 	return "\n\n# brother and council: how to call them\n" +
-		"`delegate_file` has brother write a hard file whole; `brother` (ChatGPT = the user) locks the quality bar and taste of visual or open-ended work; `council` (Claude + Gemini, ~15s soft target, $0, in Chrome's 'Cortex · Council' tab group) handles high-stakes reasoning, hard bug diagnosis, and visual correctness; `direction_checkpoint` publishes milestones. Follow the routes in the team rules above, and never judge visuals yourself." + modeTag + "\n" +
+		"`delegate_file` has brother write a hard file whole; `brother` (ChatGPT = the user) locks the quality bar and taste of visual or open-ended work; `council` (Claude + Gemini, ~15s soft target, $0, in Chrome's 'Axon · Council' tab group) handles high-stakes reasoning, hard bug diagnosis, and visual correctness; `direction_checkpoint` publishes milestones. Follow the routes in the team rules above, and never judge visuals yourself." + modeTag + "\n" +
 		"- `brother` keeps one chat for the whole task: send the user's words verbatim, take back the locked quality bar, plan, and done-check, and show it screenshots; its YES / NOT YET is the user's. Every few changes the runtime itself asks it for the one ideal to drive now and pins that sentence on every request: it outranks everything else, so drive each change toward it.\n" +
 		"- `council` with `continue_thread: false` (default) opens fresh chats for independent high-stakes questions; `continue_thread: true` keeps one thread for a larger build. Keep your prompt under 100 words plus the code or output it must see. With screenshots it judges whether it works and meets the quality bar (PASS / FAIL), never taste.\n" +
 		"- For visual work, done = council PASS and brother YES. Their answers are decisions, not suggestions: execute them; when they conflict, brother wins on what to build, council on whether it works. Inspect a `pageId` with browser tools only when a call failed.\n"
@@ -106,12 +106,7 @@ func mentorEnabled(prefs modelPrefs) bool {
 // drive a browser, and with two or more the agent picks one per page.
 func remoteChromeHub() string { return strings.TrimSpace(os.Getenv("AXON_CHROME_HUB")) }
 
-func withChromeHub(env []string) []string {
-	if hub := remoteChromeHub(); hub != "" {
-		env = append(env, "CORTEX_CHROME_HUB="+hub)
-	}
-	return env
-}
+func withChromeHub(env []string) []string { return env } // the bridge reads AXON_CHROME_HUB itself
 
 func discoverMentorServer(sessionKey string) *config.MCPServer {
 	if remoteChromeHub() == "" && findChromeExecutable() == "" {
@@ -127,7 +122,7 @@ func discoverMentorServer(sessionKey string) *config.MCPServer {
 	}
 	var env []string
 	if sessionKey != "" {
-		env = append(env, "CORTEX_SESSION_KEY="+sessionKey)
+		env = append(env, "AXON_SESSION_KEY="+sessionKey)
 	}
 	return &config.MCPServer{
 		Command:    nodePath,
@@ -158,11 +153,11 @@ func hasConfiguredBrowserMCP(servers []config.MCPServer) bool {
 	return false
 }
 
-// discoverBrowserServer connects to the user's EXISTING Chrome via the Cortex
+// discoverBrowserServer connects to the user's EXISTING Chrome via the Axon
 // Browser Bridge extension and isolated Chrome Tab Groups:
 //   - Never spawns a separate automated/test Chrome instance
 //   - Never requires chrome://inspect/#remote-debugging
-//   - IsolateEnv: true strips all Cortex API keys, OAuth tokens, and .env secrets
+//   - IsolateEnv: true strips all Axon API keys, OAuth tokens, and .env secrets
 func discoverBrowserServer() *config.MCPServer {
 	if remoteChromeHub() == "" && findChromeExecutable() == "" {
 		return nil
@@ -178,7 +173,7 @@ func discoverBrowserServer() *config.MCPServer {
 	cwd, _ := os.Getwd()
 	var env []string
 	if cwd != "" {
-		env = append(env, "CORTEX_SESSION_KEY="+cwd, "CORTEX_GROUP_NAME="+filepath.Base(cwd))
+		env = append(env, "AXON_SESSION_KEY="+cwd, "AXON_GROUP_NAME="+filepath.Base(cwd))
 	}
 	return &config.MCPServer{
 		Command:    nodePath,

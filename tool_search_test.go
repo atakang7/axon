@@ -32,7 +32,7 @@ func TestSearchBlankQueryErrors(t *testing.T) {
 	}
 }
 
-// A traced Cortex run called search with {"literal":"needle"} instead of
+// A traced Axon run called search with {"literal":"needle"} instead of
 // {"query":"needle","mode":"literal"}. Treating that as a hard error cost a
 // full model round trip even though the intent was unambiguous.
 func TestSearchAcceptsLiteralAliasForQuery(t *testing.T) {

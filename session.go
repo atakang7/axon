@@ -81,7 +81,7 @@ func (a *Agent) deriveTitleWithModel(ctx context.Context, userInput string) stri
 // words, no trailing punctuation" instruction and produced ordinary turn
 // narration instead (a model asked for a tool-free title is still capable of
 // answering as if it were mid task — glm-5.2 has been observed doing exactly
-// that, replying "I'll start by reading the CORTEX_TASK.md file to
+// that, replying "I'll start by reading the AXON_TASK.md file to
 // understand the task."). Trailing '.', '!' or '?' is the strongest tell: a
 // title was told never to have one, so a sentence-ending reply is narration
 // almost by definition. The word count gives a second, generous check (8,
@@ -142,7 +142,7 @@ type Session struct {
 	Goals map[string]*Goal `json:"goals,omitempty"`
 
 	// TokenUsage accumulates the session's token accounting and cost across
-	// all API calls. On session restart (cortex resumes), these persisted
+	// all API calls. On session restart (axon resumes), these persisted
 	// totals re-seed the UI so the status line continues from where the
 	// previous run left off, rather than resetting to zero.
 	PromptTokens     int     `json:"prompt_tokens,omitempty"`

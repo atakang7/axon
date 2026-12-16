@@ -14,7 +14,7 @@ defer agent.Close()
 
 result, err := agent.Step(ctx, "Find and fix the failing test.")`;
 
-const cortexWiring = `return axon.New(axon.Config{
+const axonWiring = `return axon.New(axon.Config{
     Model:        model,
     SystemPrompt: cfg.SystemPrompt,
     MCPServers:   servers,
@@ -63,13 +63,13 @@ const events = [
       <div class="hero-kicker"><span class="pulse-dot"></span> OPEN-SOURCE · GO AGENT RUNTIME</div>
       <h1>Build the agent.<br /><span>Don’t rebuild the runtime.</span></h1>
       <p class="hero-lede">
-        Axon is the execution layer underneath <strong>Cortex</strong>, a real terminal coding agent.
+        Axon is the execution layer underneath <strong>Axon</strong>, a real terminal coding agent.
         It owns the long-running loop between models, tools, sessions, context, processes, and events —
         while your product stays in control of behavior and UX.
       </p>
       <div class="hero-actions">
         <a class="button button-primary" href="/axon/start/quickstart/">Start building <span>→</span></a>
-        <a class="button button-secondary" href="https://github.com/atakang7/cortex">Explore Cortex <span>↗</span></a>
+        <a class="button button-secondary" href="https://github.com/atakang7/axon">Explore Axon <span>↗</span></a>
       </div>
       <div class="install-line" aria-label="Go install command">
         <span class="install-prompt">$</span>
@@ -84,13 +84,13 @@ const events = [
       </div>
     </div>
 
-    <div class="hero-demo" aria-label="Cortex terminal demonstration">
+    <div class="hero-demo" aria-label="Axon terminal demonstration">
       <div class="demo-orbit orbit-one"></div>
       <div class="demo-orbit orbit-two"></div>
       <div class="terminal-window">
         <div class="terminal-bar">
           <div class="terminal-dots"><i></i><i></i><i></i></div>
-          <span>cortex</span>
+          <span>axon</span>
           <span class="terminal-branch">axon · main</span>
         </div>
         <div class="terminal-body">
@@ -99,11 +99,11 @@ const events = [
           <div class="terminal-space"></div>
           <div class="terminal-row heading"><span>## What changed</span></div>
           <div class="terminal-row"><span><b>axon</b> — runtime wiring stays isolated from the product.</span></div>
-          <div class="terminal-row"><span><b>cortex</b> — model, prompt, and terminal behavior stay above the line.</span></div>
+          <div class="terminal-row"><span><b>axon</b> — model, prompt, and terminal behavior stay above the line.</span></div>
           <div class="terminal-space"></div>
           <div class="terminal-row heading"><span>## Verified</span></div>
           <div class="terminal-row muted"><span class="gutter">•</span><span>axon: go build · go vet · go test ./...</span><span class="pass">PASS</span></div>
-          <div class="terminal-row muted"><span class="gutter">•</span><span>cortex: go build · go vet · go test ./...</span><span class="pass">PASS</span></div>
+          <div class="terminal-row muted"><span class="gutter">•</span><span>axon: go build · go vet · go test ./...</span><span class="pass">PASS</span></div>
           <div class="terminal-input"><span class="prompt-mark">❯</span><span>ask for a change, or /help</span><i></i></div>
         </div>
         <div class="terminal-status">
@@ -113,12 +113,12 @@ const events = [
           <span>ctx 13,868</span>
         </div>
       </div>
-      <div class="demo-caption"><span>REFERENCE PRODUCT</span> Cortex uses Axon as its execution runtime.</div>
+      <div class="demo-caption"><span>REFERENCE PRODUCT</span> Axon uses Axon as its execution runtime.</div>
     </div>
   </section>
 
   <nav class="section-rail" aria-label="Landing page sections">
-    <a href="#proof">Cortex</a>
+    <a href="#proof">Axon</a>
     <a href="#boundary">Boundary</a>
     <a href="#turn">Turn loop</a>
     <a href="#tools">Tools</a>
@@ -131,18 +131,18 @@ const events = [
   <section class="home-section proof-section" id="proof">
     <div class="section-heading narrow-heading">
       <span class="section-kicker">01 · REAL PRODUCT PROOF</span>
-      <h2>Cortex is not a demo for Axon.<br />It is a product built on Axon.</h2>
+      <h2>Axon is not a demo for Axon.<br />It is a product built on Axon.</h2>
       <p>
-        The cleanest way to understand the runtime is to look at what Cortex does <em>not</em> implement.
-        Cortex owns the coding-agent product. Axon owns the generic execution machinery underneath it.
+        The cleanest way to understand the runtime is to look at what Axon does <em>not</em> implement.
+        Axon owns the coding-agent product. Axon owns the generic execution machinery underneath it.
       </p>
     </div>
 
     <div class="proof-grid">
-      <article class="proof-card proof-cortex">
+      <article class="proof-card proof-axon">
         <div class="proof-card-head">
           <span class="repo-icon">C</span>
-          <div><b>github.com/atakang7/cortex</b><small>the coding agent</small></div>
+          <div><b>github.com/atakang7/axon</b><small>the coding agent</small></div>
         </div>
         <ul>
           <li><span>01</span> Model + provider selection</li>
@@ -177,14 +177,14 @@ const events = [
     <div class="wiring-proof">
       <div class="wiring-copy">
         <span class="mini-kicker">THE ACTUAL SEAM</span>
-        <h3>Cortex wires the runtime once.</h3>
+        <h3>Axon wires the runtime once.</h3>
         <p>
           Its <code>newAgent</code> function converts product configuration into an <code>axon.Config</code>.
           The interactive TUI and non-interactive CLI both go through that same constructor, so the product cannot quietly grow a second agent loop.
         </p>
-        <a href="https://github.com/atakang7/cortex/blob/main/cmd/cortex/main.go">Read Cortex wiring on GitHub ↗</a>
+        <a href="https://github.com/atakang7/axon/blob/main/cmd/axon/main.go">Read Axon wiring on GitHub ↗</a>
       </div>
-      <pre class="code-panel code-panel-compact"><code>{cortexWiring}</code></pre>
+      <pre class="code-panel code-panel-compact"><code>{axonWiring}</code></pre>
     </div>
   </section>
 
@@ -198,7 +198,7 @@ const events = [
     <div class="layer-stack">
       <div class="layer layer-product">
         <div class="layer-index">PRODUCT</div>
-        <div class="layer-title"><strong>Cortex / your agent</strong><span>what makes the agent yours</span></div>
+        <div class="layer-title"><strong>Axon / your agent</strong><span>what makes the agent yours</span></div>
         <div class="layer-pills"><span>Prompt</span><span>UI</span><span>Policy</span><span>Custom tools</span><span>Model choice</span></div>
       </div>
       <div class="layer-arrow"><span>calls Step()</span><i></i><span>receives Events</span></div>
@@ -378,7 +378,7 @@ const events = [
         <span class="section-kicker">07 · UI WITHOUT RUNTIME COUPLING</span>
         <h2>Everything important becomes an event.</h2>
       </div>
-      <p>Cortex’s terminal is not inside Axon. It subscribes to ordered runtime events, converts them into UI messages, and owns presentation on its own goroutine.</p>
+      <p>Axon’s terminal is not inside Axon. It subscribes to ordered runtime events, converts them into UI messages, and owns presentation on its own goroutine.</p>
     </div>
 
     <div class="events-layout">
@@ -435,9 +435,9 @@ const events = [
     <div class="benchmark-shell">
       <div class="benchmark-copy">
         <span class="section-kicker">09 · FALSIFIABLE, NOT VIBES</span>
-        <h2>Cortex proves the architecture.<br />SWE-rebench tests the performance.</h2>
+        <h2>Axon proves the architecture.<br />SWE-rebench tests the performance.</h2>
         <p>
-          The first Axon/Cortex benchmark is intentionally boring: the complete frozen February 2026 SWE-rebench split,
+          The first Axon benchmark is intentionally boring: the complete frozen February 2026 SWE-rebench split,
           one deterministic trajectory per task, the same model family, no web, and hidden PASS / FAIL evaluation.
         </p>
         <div class="benchmark-freeze">
@@ -448,7 +448,7 @@ const events = [
       <div class="benchmark-board">
         <div class="board-head"><span>SWE-rebench · 2026_02</span><b>RESULTS PENDING</b></div>
         <div class="board-row board-labels"><span>SYSTEM</span><span>TASKS</span><span>TRIALS</span><span>RESULT</span></div>
-        <div class="board-row focus"><span>Cortex + Axon + GPT-5.4</span><span>57 / 57</span><span>1×</span><span>—</span></div>
+        <div class="board-row focus"><span>Axon + Axon + GPT-5.4</span><span>57 / 57</span><span>1×</span><span>—</span></div>
         <div class="board-row"><span>Published Codex baseline</span><span>same split</span><span>existing</span><span>published</span></div>
         <div class="board-row"><span>Reference scaffold</span><span>same split</span><span>existing</span><span>published</span></div>
         <div class="board-metrics">
@@ -485,6 +485,6 @@ const events = [
 
   <footer class="home-footer">
     <div class="footer-mark"><b>AXON</b><span>Go runtime for tool-using LLM agents.</span></div>
-    <div class="footer-links"><a href="https://github.com/atakang7/axon">GitHub</a><a href="https://github.com/atakang7/cortex">Cortex</a><a href="/axon/start/quickstart/">Docs</a></div>
+    <div class="footer-links"><a href="https://github.com/atakang7/axon">GitHub</a><a href="https://github.com/atakang7/axon">Axon</a><a href="/axon/start/quickstart/">Docs</a></div>
   </footer>
 </div>

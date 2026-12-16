@@ -285,7 +285,7 @@
 .section-rail a { padding: .42rem .72rem; border-radius: 999px; color: var(--sl-color-gray-3); font-size: .69rem; font-weight: 650; white-space: nowrap; }
 .section-rail a:hover { color: var(--sl-color-white); background: color-mix(in srgb, var(--sl-color-gray-5) 60%, transparent); }
 
-/* Cortex proof */
+/* Axon proof */
 .proof-grid { display: grid; grid-template-columns: 1fr 90px 1fr; align-items: stretch; margin-top: 3rem; }
 .proof-card { padding: 1.45rem; border: 1px solid var(--home-border); border-radius: 17px; background: linear-gradient(180deg, color-mix(in srgb, var(--sl-color-gray-6) 72%, transparent), color-mix(in srgb, var(--sl-color-black) 66%, transparent)); }
 .proof-axon { border-color: color-mix(in srgb, var(--sl-color-accent) 55%, var(--home-border)); box-shadow: 0 25px 65px color-mix(in srgb, var(--sl-color-accent) 7%, transparent); }

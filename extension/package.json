@@ -1,6 +1,6 @@
 {
-  "name": "cortex-agent",
-  "displayName": "Axon",
+  "name": "axon-ui",
+  "displayName": "axon UI",
   "description": "An accessible coding workspace with live runtime activity, sessions, and reviewable changes.",
   "version": "1.27.1",
   "publisher": "local",
@@ -13,17 +13,17 @@
     "Other"
   ],
   "activationEvents": [
-    "onCommand:cortex.focusChat",
-    "onCommand:cortex.ask",
-    "onCommand:cortex.cancel",
-    "onCommand:cortex.undo",
-    "onCommand:cortex.newChat",
-    "onCommand:cortex.openTrace",
-    "onCommand:cortex.openSession",
-    "onCommand:cortex.openConfig",
-    "onCommand:cortex.openTerminal",
-    "onView:cortex.chatView",
-    "onView:cortex.secondaryChatView"
+    "onCommand:axon.focusChat",
+    "onCommand:axon.ask",
+    "onCommand:axon.cancel",
+    "onCommand:axon.undo",
+    "onCommand:axon.newChat",
+    "onCommand:axon.openTrace",
+    "onCommand:axon.openSession",
+    "onCommand:axon.openConfig",
+    "onCommand:axon.openTerminal",
+    "onView:axon.chatView",
+    "onView:axon.secondaryChatView"
   ],
   "main": "./extension-v2.js",
   "scripts": {
@@ -37,102 +37,102 @@
   "contributes": {
     "commands": [
       {
-        "command": "cortex.focusChat",
-        "title": "Cortex: Focus"
+        "command": "axon.focusChat",
+        "title": "Axon: Focus"
       },
       {
-        "command": "cortex.ask",
-        "title": "Cortex: Ask"
+        "command": "axon.ask",
+        "title": "Axon: Ask"
       },
       {
-        "command": "cortex.cancel",
-        "title": "Cortex: Stop"
+        "command": "axon.cancel",
+        "title": "Axon: Stop"
       },
       {
-        "command": "cortex.undo",
-        "title": "Cortex: Undo Last Edit"
+        "command": "axon.undo",
+        "title": "Axon: Undo Last Edit"
       },
       {
-        "command": "cortex.newChat",
-        "title": "Cortex: New Chat"
+        "command": "axon.newChat",
+        "title": "Axon: New Chat"
       },
       {
-        "command": "cortex.openTrace",
-        "title": "Cortex: Open Trace"
+        "command": "axon.openTrace",
+        "title": "Axon: Open Trace"
       },
       {
-        "command": "cortex.openSession",
-        "title": "Cortex: Open Session"
+        "command": "axon.openSession",
+        "title": "Axon: Open Session"
       },
       {
-        "command": "cortex.openConfig",
-        "title": "Cortex: Open Config"
+        "command": "axon.openConfig",
+        "title": "Axon: Open Config"
       },
       {
-        "command": "cortex.openTerminal",
-        "title": "Cortex: Open TUI"
+        "command": "axon.openTerminal",
+        "title": "Axon: Open TUI"
       },
       {
-        "command": "cortex.openTimemap",
-        "title": "Cortex: Open Timemap"
+        "command": "axon.openTimemap",
+        "title": "Axon: Open Timemap"
       }
     ],
     "configuration": {
-      "title": "Cortex",
+      "title": "Axon",
       "properties": {
-        "cortex.executablePath": {
+        "axon.executablePath": {
           "type": "string",
           "default": "axon",
-          "description": "Path or command name for Cortex."
+          "description": "Path or command name for Axon."
         },
-        "cortex.configPath": {
+        "axon.configPath": {
           "type": "string",
           "default": "",
-          "description": "Optional Cortex config file passed as -config."
+          "description": "Optional Axon config file passed as -config."
         },
-        "cortex.extraArgs": {
+        "axon.extraArgs": {
           "type": "array",
           "default": [],
           "items": {
             "type": "string"
           },
-          "description": "Extra Cortex CLI arguments passed before -prompt."
+          "description": "Extra Axon CLI arguments passed before -prompt."
         },
-        "cortex.timeoutSeconds": {
+        "axon.timeoutSeconds": {
           "type": "number",
           "default": 1800,
           "minimum": 5,
           "maximum": 7200,
-          "description": "Maximum time to wait for a Cortex run."
+          "description": "Maximum time to wait for a Axon run."
         },
-        "cortex.contextLimit": {
+        "axon.contextLimit": {
           "type": "number",
           "default": -1,
           "minimum": -1,
-          "description": "Estimated input-token ceiling for one request, passed as -context-limit. 0 means no limit at all. -1 (the default) leaves it to cortex.yaml, and otherwise to axon's model.context_limit."
+          "description": "Estimated input-token ceiling for one request, passed as -context-limit. 0 means no limit at all. -1 (the default) leaves it to axon.yaml, and otherwise to axon's model.context_limit."
         },
-        "cortex.mode": {
+        "axon.mode": {
           "type": "string",
           "enum": ["default", "agile"],
           "default": "default",
           "description": "How the agent works, passed as -mode. agile: short structured thinking and fast actions. Toggle with /agile."
         },
-        "cortex.axonDataDir": {
+        "axon.axonDataDir": {
           "type": "string",
           "default": "",
           "description": "Optional AXON_DATA_DIR override."
         },
-        "cortex.sessionPath": {
+        "axon.sessionPath": {
           "type": "string",
           "default": "",
           "description": "Optional AXON_SESSION_PATH override."
         },
-        "cortex.dictationGatewayUrl": {
+        "axon.dictationGatewayUrl": {
           "type": "string",
           "default": "ws://127.0.0.1:8765",
           "description": "WebSocket URL of the Android Remote Workstation speech gateway used for microphone dictation."
         },
-        "cortex.dictationToken": {
+        "axon.dictationToken": {
           "type": "string",
           "default": "",
           "description": "Pairing token for the dictation gateway. If empty, the token at ~/.android-remote-workstation/token is read automatically."
@@ -142,65 +142,65 @@
     "menus": {
       "commandPalette": [
         {
-          "command": "cortex.focusChat"
+          "command": "axon.focusChat"
         },
         {
-          "command": "cortex.ask"
+          "command": "axon.ask"
         },
         {
-          "command": "cortex.cancel"
+          "command": "axon.cancel"
         },
         {
-          "command": "cortex.undo"
+          "command": "axon.undo"
         },
         {
-          "command": "cortex.newChat"
+          "command": "axon.newChat"
         },
         {
-          "command": "cortex.openTrace"
+          "command": "axon.openTrace"
         },
         {
-          "command": "cortex.openSession"
+          "command": "axon.openSession"
         },
         {
-          "command": "cortex.openConfig"
+          "command": "axon.openConfig"
         },
         {
-          "command": "cortex.openTerminal"
+          "command": "axon.openTerminal"
         },
         {
-          "command": "cortex.openTimemap"
+          "command": "axon.openTimemap"
         }
       ]
     },
     "viewsContainers": {
       "activitybar": [
         {
-          "id": "cortex",
-          "title": "Cortex",
-          "icon": "media/cortex.svg"
+          "id": "axon",
+          "title": "Axon",
+          "icon": "media/axon.svg"
         }
       ],
       "secondarySidebar": [
         {
-          "id": "cortex-secondary",
-          "title": "Cortex",
-          "icon": "media/cortex.svg"
+          "id": "axon-secondary",
+          "title": "Axon",
+          "icon": "media/axon.svg"
         }
       ]
     },
     "views": {
-      "cortex": [
+      "axon": [
         {
-          "id": "cortex.chatView",
-          "name": "Cortex",
+          "id": "axon.chatView",
+          "name": "Axon",
           "type": "webview"
         }
       ],
-      "cortex-secondary": [
+      "axon-secondary": [
         {
-          "id": "cortex.secondaryChatView",
-          "name": "Cortex",
+          "id": "axon.secondaryChatView",
+          "name": "Axon",
           "type": "webview"
         }
       ]
@@ -216,7 +216,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/atakang7/vscode-cortex.git"
+    "url": "https://github.com/atakang7/axon.git"
   },
   "packageManager": "pnpm@11.25.0"
 }

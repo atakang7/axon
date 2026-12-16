@@ -8,7 +8,7 @@ import (
 	"github.com/atakang7/axon/v2"
 )
 
-// command.go owns the slash commands: input that cortex handles itself
+// command.go owns the slash commands: input that axon handles itself
 // instead of sending to the model.
 //
 // A handler never touches the terminal and never mutates the UI. It acts on
@@ -179,7 +179,7 @@ var commands = map[string]command{
 
 	"/quit": {
 		Name: "/quit",
-		Help: "exit cortex",
+		Help: "exit axon",
 		Run: func(*axon.Agent, string) commandResult {
 			return commandResult{Quit: true}
 		},

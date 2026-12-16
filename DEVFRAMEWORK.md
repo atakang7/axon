@@ -1,6 +1,6 @@
 # Axon Development & Fine-Tuning Framework
 
-How Axon (`axon` / `cortex`) is continuously improved, audited, benchmarked, and shipped.
+How Axon (`axon` / `axon`) is continuously improved, audited, benchmarked, and shipped.
 
 ---
 
@@ -13,7 +13,7 @@ Fix Axon one gate at a time on **one hard, unseen task** using the fixed default
 3. **Cut or Continue:**
    - **All 5 layers green** → let the run continue to the next 2-minute gate.
    - **Any layer red** → **stop the run immediately**, root-cause the failure, and design a **generalized fix** (never overfit to the task).
-4. **Ship Rapidly:** run targeted `go test`, commit, tag `v2.17.xx`, push `main`, rebuild and install `axon` + `cortex`.
+4. **Ship Rapidly:** run targeted `go test`, commit, tag `v2.17.xx`, push `main`, rebuild and install `axon` + `axon`.
 5. **Re-run clean A/B** on the same task to verify the fix moved the numbers and quality.
 6. **Record Raw Numbers** in `docs/BASELINES.json` and `docs/IMPROVEMENT_REPORT.md`.
 7. **Escalate:** once a task satisfies the quality bar cleanly, move to a **harder unseen task**.

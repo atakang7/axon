@@ -8,7 +8,7 @@ const { Updater, assetName, olderThan } = require("../updater");
 
 const release = (tag, extra = {}) => ({
   tag_name: tag, published_at: "2026-12-01T00:00:00Z", draft: false, prerelease: false,
-  assets: [assetName(), "checksums.txt", "cortex-agent.vsix"].map((name) => ({ name, browser_download_url: `x:/${tag}/${name}` })), ...extra
+  assets: [assetName(), "checksums.txt", "axon-ui.vsix"].map((name) => ({ name, browser_download_url: `x:/${tag}/${name}` })), ...extra
 });
 
 // A GitHub with three releases for this machine; a file's content is its tag.
@@ -64,7 +64,7 @@ test("updating installs axon and the extension, then asks for a reload", async (
   await updater.install("v1.10.0");
   assert.equal(read(), "v1.10.0");
   assert.equal(held(), false);
-  assert.deepEqual(calls, { installed: 1, vsix: ["cortex-agent-v1.10.0.vsix"] });
+  assert.deepEqual(calls, { installed: 1, vsix: ["axon-ui-v1.10.0.vsix"] });
   assert.equal(updater.state.reload, true);
   assert.equal(updater.state.offer, false);
 });

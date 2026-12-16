@@ -7,7 +7,7 @@ const rep = (a, b) => { const n = s.split(a).length - 1; if (n !== 1) throw new 
 
 // Self-contained resolver (injected functions can't share scope, so it is inlined as an IIFE).
 const FIND = (v) => String.raw`((q) => { q = String(q || "").replace(/\\"/g, '"').replace(/\\'/g, "'").trim();
-  const byUid = document.querySelector('[data-cortex-uid="' + q.replace(/"/g, "") + '"]'); if (byUid) return byUid;
+  const byUid = document.querySelector('[data-axon-uid="' + q.replace(/"/g, "") + '"]'); if (byUid) return byUid;
   const visible = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
   const norm = (t) => String(t || "").replace(/\s+/g, " ").trim().toLowerCase();
   const byText = (root, txt) => { txt = norm(txt); const c = [...root.querySelectorAll('button,a,[role=button],[role=link],[role=menuitem],[role=tab],input,select,textarea,label,[contenteditable=true],summary,option')].filter(visible);
@@ -23,8 +23,8 @@ const FIND = (v) => String.raw`((q) => { q = String(q || "").replace(/\\"/g, '"'
   if (!/[\[\]#.>=:]/.test(q)) return (dlg && byText(dlg, q)) || byText(document, q);
   return null; })(${v})`;
 
-rep("document.querySelector(`[data-cortex-uid=${JSON.stringify(uid)}]`) || (() => { try { return document.querySelector(String(uid).replace(/\\\\\"/g, \"\\\"\")); } catch { return null; } })();", FIND("uid") + ";");
-rep("(document.querySelector(`[data-cortex-uid=${JSON.stringify(item.uid)}]`) || document.querySelector(item.uid))", FIND("item.uid"));
+rep("document.querySelector(`[data-axon-uid=${JSON.stringify(uid)}]`) || (() => { try { return document.querySelector(String(uid).replace(/\\\\\"/g, \"\\\"\")); } catch { return null; } })();", FIND("uid") + ";");
+rep("(document.querySelector(`[data-axon-uid=${JSON.stringify(item.uid)}]`) || document.querySelector(item.uid))", FIND("item.uid"));
 rep(`          if (el.tagName === "SELECT") {
             el.value = val;`, `          if (el.tagName === "SELECT") {
             const lv = val.trim().toLowerCase();

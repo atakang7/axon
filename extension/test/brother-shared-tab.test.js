@@ -7,7 +7,7 @@ const { execFileSync } = require('node:child_process');
 
 process.env.SNAP_REAL_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'axon-brother-'));
 const { askBrother, loadBrotherThread } = require('../mentor-bridge.cjs');
-const as = (id) => { process.env.CORTEX_AGENT_ID = id; };
+const as = (id) => { process.env.AXON_AGENT_ID = id; };
 const uuid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
 // The extension with one shared tab: refuses any step without the current lock.

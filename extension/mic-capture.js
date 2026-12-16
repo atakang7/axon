@@ -8,7 +8,7 @@ const RATE = 16000;
 
 const WAVE_IN = `
 using System; using System.IO; using System.Runtime.InteropServices; using System.Threading;
-public static class CortexMic {
+public static class AxonMic {
   [StructLayout(LayoutKind.Sequential)] struct Fmt { public ushort tag, ch; public uint rate, bps; public ushort align, bits, cb; }
   [StructLayout(LayoutKind.Sequential)] struct Hdr { public IntPtr data; public uint len, rec; public IntPtr user; public uint flags, loops; public IntPtr next, res; }
   [DllImport("winmm.dll")] static extern int waveInOpen(out IntPtr h, int dev, ref Fmt f, IntPtr cb, IntPtr inst, int flags);
@@ -40,7 +40,7 @@ public static class CortexMic {
   }
 }`;
 
-const SCRIPT = `$ErrorActionPreference='Stop'; Add-Type -TypeDefinition @'\n${WAVE_IN}\n'@; exit [CortexMic]::Run(${RATE})`;
+const SCRIPT = `$ErrorActionPreference='Stop'; Add-Type -TypeDefinition @'\n${WAVE_IN}\n'@; exit [AxonMic]::Run(${RATE})`;
 
 function supported(platform = process.platform) {
   return platform === "win32";

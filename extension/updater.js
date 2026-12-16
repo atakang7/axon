@@ -52,7 +52,7 @@ class Updater {
   }
 
   async download(url) {
-    const response = await this.fetch(url, { headers: { "User-Agent": "cortex-agent" }, signal: AbortSignal.timeout(120000) });
+    const response = await this.fetch(url, { headers: { "User-Agent": "axon-ui" }, signal: AbortSignal.timeout(120000) });
     if (!response.ok) throw new Error(`GitHub answered ${response.status}`);
     return response;
   }
@@ -79,7 +79,7 @@ class Updater {
   async poll() {
     if (this.state.loading || this.state.installing) return;
     try {
-      const response = await this.fetch(LATEST, { method: "HEAD", headers: { "User-Agent": "cortex-agent" }, signal: AbortSignal.timeout(20000) });
+      const response = await this.fetch(LATEST, { method: "HEAD", headers: { "User-Agent": "axon-ui" }, signal: AbortSignal.timeout(20000) });
       const tag = /\/releases\/tag\/([^/?#]+)/.exec(response.url)?.[1];
       if (response.ok && tag && olderThan(this.state.latest, tag)) await this.check();
     } catch { /* offline: the next minute tries again */ }
@@ -112,9 +112,9 @@ class Updater {
   }
 
   async updateExtension(release) {
-    const asset = release.assets.find((a) => a.name === "cortex-agent.vsix");
+    const asset = release.assets.find((a) => a.name === "axon-ui.vsix");
     if (!asset) return false;
-    const file = path.join(this.storageDir, `cortex-agent-${release.tag_name}.vsix`);
+    const file = path.join(this.storageDir, `axon-ui-${release.tag_name}.vsix`);
     fs.mkdirSync(this.storageDir, { recursive: true });
     fs.writeFileSync(file, Buffer.from(await (await this.download(asset.browser_download_url)).arrayBuffer()));
     await this.installExtension(file);

@@ -87,7 +87,7 @@ func TestTraceLogConstructionAndPaths(t *testing.T) {
 		t.Error("opening a directory must fail")
 	}
 
-	if p := DefaultTracePath(); !strings.Contains(p, filepath.Join("cortex", "trace")) || !strings.HasSuffix(p, ".jsonl") {
+	if p := DefaultTracePath(); !strings.Contains(p, filepath.Join("axon", "trace")) || !strings.HasSuffix(p, ".jsonl") {
 		t.Errorf("DefaultTracePath = %q", p)
 	}
 	if runtime.GOOS == "windows" {

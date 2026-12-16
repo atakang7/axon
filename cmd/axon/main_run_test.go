@@ -265,11 +265,11 @@ func TestMainExitsNonZeroOnError(t *testing.T) {
 
 func TestMaxIterationsFromEnv(t *testing.T) {
 	t.Setenv("AXON_MAX_ITERATIONS", "")
-	t.Setenv("CORTEX_MAX_ITERATIONS", "7")
+	t.Setenv("AXON_MAX_ITERATIONS", "7")
 	if maxIterationsFromEnv() != 7 {
-		t.Error("CORTEX_MAX_ITERATIONS")
+		t.Error("AXON_MAX_ITERATIONS")
 	}
-	t.Setenv("CORTEX_MAX_ITERATIONS", "x")
+	t.Setenv("AXON_MAX_ITERATIONS", "x")
 	if maxIterationsFromEnv() != 400 {
 		t.Error("default")
 	}

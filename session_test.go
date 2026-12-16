@@ -736,7 +736,7 @@ func TestLooksLikeTitle(t *testing.T) {
 	}{
 		{"Fix refund reconciliation bug", true},
 		{"Investigate and fix ops bug report", true},
-		{"I'll start by reading the CORTEX_TASK.md file to understand the task.", false},
+		{"I'll start by reading the AXON_TASK.md file to understand the task.", false},
 		{"I'll start by reading the file to understand the task", false},
 		{"", false},
 		{strings.Repeat("x", 81), false},

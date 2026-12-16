@@ -60,7 +60,7 @@ func statsDefaultPath() string {
 	if err != nil {
 		return ""
 	}
-	return newestJSONL(filepath.Join(dir, "cortex", "trace"))
+	return newestJSONL(filepath.Join(dir, "axon", "trace"))
 }
 
 // newestJSONL returns the full path of the newest .jsonl file in dir, by

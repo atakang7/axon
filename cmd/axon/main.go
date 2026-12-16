@@ -1,7 +1,7 @@
 // Command axon is a terminal coding agent built on the axon runtime.
 //
 // axon owns the loop: streaming the model, dispatching tools, persisting an
-// append-only session, and pruning context under pressure. cortex owns the
+// append-only session, and pruning context under pressure. axon owns the
 // product around it — resolving which model to talk to, the role text that
 // makes it a coding agent, and the terminal it talks through.
 //
@@ -83,7 +83,7 @@ func run() error {
 	var (
 		configPath   = flag.String("config", "", "path to a config file, instead of the usual cascade")
 		prompt       = flag.String("prompt", "", "run one prompt non-interactively and exit")
-		stdioMode    = flag.Bool("stdio", false, "run the VS Code JSON bridge")
+		stdioMode    = flag.Bool("stdio", false, "run the axon UI JSON bridge")
 		acpMode      = flag.Bool("acp", false, "run as an ACP v1 agent over stdio")
 		contextLimit = flag.Int("context-limit", -1, "input-token ceiling for one request; 0 means no limit (-1 leaves it to the config)")
 		showVersion  = flag.Bool("version", false, "print the version and exit")
@@ -115,7 +115,7 @@ func run() error {
 		return err
 	}
 
-	// axon owns providers, credentials and every runtime knob. cortex's
+	// axon owns providers, credentials and every runtime knob. axon's
 	// config says which provider and model to use; axon's says where they
 	// live and how they are authenticated.
 	settings, err := axon.Load()
@@ -127,9 +127,9 @@ func run() error {
 		return err
 	}
 
-	// The context limit is the one runtime knob cortex's config and its
+	// The context limit is the one runtime knob axon's config and its
 	// command line both carry, because it is the one people change to match a
-	// model they just switched to. -context-limit wins over cortex.yaml,
+	// model they just switched to. -context-limit wins over axon.yaml,
 	// which wins over axon's own model.context_limit.
 	if *contextLimit >= 0 {
 		limit := *contextLimit
@@ -355,11 +355,11 @@ func fanOut(sinks ...func(context.Context, axon.Event)) func(context.Context, ax
 // multi-file feature settle around a dozen calls — so reaching it means the
 // loop is stuck, not that the work was large. Counted browser goals ("apply
 // to 20") legitimately need ~8 calls per item, so the default leaves room for
-// them; AXON_MAX_ITERATIONS (or CORTEX_MAX_ITERATIONS) overrides it.
+// them; AXON_MAX_ITERATIONS overrides it.
 var maxIterationsOnce = maxIterationsFromEnv()
 
 func maxIterationsFromEnv() int {
-	for _, k := range []string{"AXON_MAX_ITERATIONS", "CORTEX_MAX_ITERATIONS"} {
+	for _, k := range []string{"AXON_MAX_ITERATIONS"} {
 		var n int
 		if _, err := fmt.Sscanf(os.Getenv(k), "%d", &n); err == nil && n > 0 {
 			return n
@@ -379,7 +379,7 @@ func newAgent(cfg config.Config, settings axon.Settings, model axon.Model, side 
 	}
 	// One id per agent: its Chrome tabs are owned and labelled by it, so two
 	// agents in one folder never share brother, council or browser tabs.
-	agentEnv := "CORTEX_AGENT_ID=" + newAgentTag()
+	agentEnv := "AXON_AGENT_ID=" + newAgentTag()
 	servers := make([]axon.MCPServer, 0, len(cfg.MCPServers)+1)
 	for _, s := range cfg.MCPServers {
 		servers = append(servers, axon.MCPServer{Command: s.Command, Args: s.Args, Env: s.Env, IsolateEnv: s.IsolateEnv})
@@ -402,7 +402,7 @@ func newAgent(cfg config.Config, settings axon.Settings, model axon.Model, side 
 			if mentorEnabled(prefs) {
 				cfg.SystemPrompt += "\n\n" + config.TeamRules + mentorSystemHint(prefs)
 			} else {
-				env = append(env, "CORTEX_COUNCIL=0")
+				env = append(env, "AXON_COUNCIL=0")
 				cfg.SystemPrompt += brotherOnlyHint
 			}
 			servers = append(servers, axon.MCPServer{Command: mSrv.Command, Args: mSrv.Args, Env: env, IsolateEnv: mSrv.IsolateEnv})
@@ -432,12 +432,12 @@ func newAgent(cfg config.Config, settings axon.Settings, model axon.Model, side 
 // onboarding is what a first run with nothing configured prints.
 const onboarding = `no model configured
 
-Write ~/.config/cortex/config.yaml:
+Write ~/.config/axon/config.yaml:
 
     provider: openrouter
     model: deepseek/deepseek-v3.2
 
-A ./cortex.yaml in the working directory overrides the user config, and
+A ./axon.yaml in the working directory overrides the user config, and
 LLM_PROVIDER / LLM_MODEL override both.
 
 Providers and credentials are configured in axon:
@@ -445,7 +445,7 @@ Providers and credentials are configured in axon:
     See https://github.com/atakang7/axon#configuration`
 
 // axonSetup tells the user how to set up axon when its config is missing.
-const axonSetup = `cortex needs axon configured first.
+const axonSetup = `axon needs axon configured first.
 
     mkdir -p ~/.config/axon
     # Copy axon.example.yaml from the axon repo to ~/.config/axon/axon.yaml

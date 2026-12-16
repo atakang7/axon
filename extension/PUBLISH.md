@@ -1,4 +1,4 @@
-# Publish Cortex Agent
+# Publish Axon Agent
 
 The extension already packages as a VSIX. Publishing to the VS Code Marketplace
 requires a Marketplace publisher account and an Azure DevOps Personal Access

@@ -6,9 +6,9 @@ const path = require('node:path');
 const { snapshot, verifyLocal, checkReceipt } = require('../scripts/install-state.cjs');
 const { argsFrom } = require('../scripts/install.cjs');
 function fixture(t) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cortex-install-test-'));
-  t.after(() => { assert(path.resolve(dir).startsWith(path.join(os.tmpdir(), 'cortex-install-test-'))); fs.rmSync(dir, { recursive:true, force:true }); });
-  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({publisher:'local',name:'cortex-agent',version:'1.2.0'}));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'axon-install-test-'));
+  t.after(() => { assert(path.resolve(dir).startsWith(path.join(os.tmpdir(), 'axon-install-test-'))); fs.rmSync(dir, { recursive:true, force:true }); });
+  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({publisher:'local',name:'axon-ui',version:'1.2.0'}));
   fs.writeFileSync(path.join(dir, 'extension-v2.js'), 'original');
   return dir;
 }

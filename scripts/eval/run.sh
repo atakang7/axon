@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Runs one eval task with one cortex binary and prints one line of metrics.
+# Runs one eval task with one axon binary and prints one line of metrics.
 #
-#   scripts/eval/run.sh CORTEX_BIN TASK MODEL OUT_DIR [LABEL]
+#   scripts/eval/run.sh AXON_BIN TASK MODEL OUT_DIR [LABEL]
 #
-# The task's fixture is copied into a fresh git repository, cortex runs its
+# The task's fixture is copied into a fresh git repository, axon runs its
 # prompt once (-prompt) with its own data dir, then the task's check.sh decides
 # pass or fail. Metrics come from the session file: requests, tokens, cache
 # hits, cost, and the shape of the work (tool calls per reply, tools used).
@@ -43,7 +43,7 @@ base=${XDG_CONFIG_HOME:-$HOME/.config}
 mkdir -p "$run/xdg/axon"
 { cat "$base/axon/axon.yaml" 2>/dev/null; printf '%s\n' "${EVAL_AXON_YAML:-}"; } > "$run/xdg/axon/axon.yaml"
 [ -f "$base/axon/.env" ] && cp "$base/axon/.env" "$run/xdg/axon/.env"
-udir=$base/axon; [ -f "$udir/models.json" ] || udir=$base/cortex
+udir=$base/axon; [ -f "$udir/models.json" ] || udir=$base/axon
 for f in "$udir"/catalog*.json; do [ -f "$f" ] && cp "$f" "$run/xdg/axon/"; done
 route=$(sed -n "s|.*\"$model\": *\"\([^\"]*\)\".*|\1|p" "$udir/models.json" 2>/dev/null | head -1)
 # The run thinks as hard as the user's own setting, so a baseline measures what they get.

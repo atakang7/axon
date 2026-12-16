@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1440" height="760" viewBox="0 0 1440 760" role="img" aria-labelledby="title desc">
-  <title id="title">Concrete Cortex behavior</title>
-  <desc id="desc">Four panels show Cortex continuing through tools in one turn, reversible writes, managed background processes, and terminal-native output.</desc>
+  <title id="title">Concrete Axon behavior</title>
+  <desc id="desc">Four panels show Axon continuing through tools in one turn, reversible writes, managed background processes, and terminal-native output.</desc>
   <defs>
     <style>
       .m{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,"Liberation Mono",monospace}
@@ -12,7 +12,7 @@
 
   <rect width="1440" height="760" rx="28" fill="#0b0d12"/>
   <text x="58" y="58" class="s white h">The useful parts are not hidden behind “agentic”.</text>
-  <text x="58" y="88" class="s muted body">These are concrete runtime behaviors Cortex exposes every time it works.</text>
+  <text x="58" y="88" class="s muted body">These are concrete runtime behaviors Axon exposes every time it works.</text>
 
   <!-- loop -->
   <g transform="translate(55 125)">
@@ -30,7 +30,7 @@
   <g transform="translate(735 125)">
     <rect width="650" height="265" rx="18" fill="#15171d" stroke="#2b2f39"/>
     <text x="24" y="36" class="s brand eyebrow">02 · EDITS HAVE A REAL UNDO PATH</text>
-    <text x="24" y="70" class="s white h">Axon records what Cortex replaced.</text>
+    <text x="24" y="70" class="s white h">Axon records what Axon replaced.</text>
     <rect x="24" y="105" width="602" height="48" rx="9" fill="#101217" stroke="#343842"/>
     <text x="40" y="135" class="m tool bold mono">write</text><text x="100" y="135" class="m muted mono">greeter.go · replace_string</text><text x="500" y="135" class="m ok mono">✓ ok</text>
     <text x="46" y="180" class="m faint mono">old bytes</text><text x="158" y="180" class="m faint mono">──────────────→</text><text x="310" y="180" class="m assistant mono">edit record</text><text x="425" y="180" class="m faint mono">────────→</text><text x="520" y="180" class="m white mono">new file</text>
@@ -54,7 +54,7 @@
     <text x="24" y="36" class="s brand eyebrow">04 · THE UI DOES NOT OWN YOUR TERMINAL</text>
     <text x="24" y="70" class="s white h">Finished work is normal scrollback.</text>
     <text x="30" y="116" class="m assistant mono">Both tests pass. Changed only greeter.go.</text>
-    <text x="30" y="149" class="m faint mono">↑ searchable · selectable · copyable after Cortex exits</text>
+    <text x="30" y="149" class="m faint mono">↑ searchable · selectable · copyable after Axon exits</text>
     <rect x="24" y="176" width="602" height="42" rx="8" fill="#101217" stroke="#4b5563"/>
     <text x="40" y="203" class="m brand bold mono">❯</text><text x="68" y="203" class="m faint mono">ask for a change, or /help</text>
     <text x="30" y="250" class="m muted mono">--prompt:</text><text x="116" y="250" class="m white mono">stdout = final answer</text><text x="348" y="250" class="m faint mono">stderr = runtime activity</text>

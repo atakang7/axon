@@ -154,7 +154,7 @@ func bridgeSettings(t *testing.T, e *cliEnv) (config.Config, axon.Settings) {
 	s.Providers = map[string]axon.Endpoint{
 		"fake": {BaseURL: e.llm.srv.URL + "/openrouter.ai", Models: map[string]axon.ModelOptions{"m1": {}, "m2": {}}},
 	}
-	cfg := config.Config{Name: "cortex", Provider: "fake", ModelName: "m1", SystemPrompt: "test",
+	cfg := config.Config{Name: "axon", Provider: "fake", ModelName: "m1", SystemPrompt: "test",
 		Explorer: config.ExplorerRef{Models: []string{"m2"}}}
 	return cfg, s
 }

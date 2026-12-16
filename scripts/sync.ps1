@@ -1,7 +1,7 @@
 # One command keeps everything in step with github.com/atakang7/axon (main):
 #   1. commit every change in the repo (any agent's), never secrets
 #   2. pull --rebase, push
-#   3. build axon from this repo and install it as axon.exe + cortex.exe
+#   3. build axon from this repo and install it as axon.exe + axon.exe
 #   4. install the repo's mentor bridge where the runtime loads it
 #   5. reinstall the VS Code extension when its version changed (or -Extension)
 # This repo is the only source. Nothing else (old agent-stack copies,
@@ -51,7 +51,7 @@ if (-not $NoBuild) {
     & go build -o $new ./cmd/axon
     if ($LASTEXITCODE -ne 0) { throw 'go build failed; nothing installed' }
     New-Item -ItemType Directory -Force $bin | Out-Null
-    foreach ($name in 'axon.exe', 'cortex.exe') {
+    foreach ($name in 'axon.exe', 'axon.exe') {
         $dst = Join-Path $bin $name
         $prev = $dst -replace '\.exe$', '.prev.exe'
         if (Test-Path $dst) {
@@ -64,19 +64,19 @@ if (-not $NoBuild) {
         Copy-Item -Force $new $dst
     }
     Remove-Item -Force $new
-    Write-Host "installed $bin\axon.exe + cortex.exe ($head); previous kept as *.prev.exe"
+    Write-Host "installed $bin\axon.exe + axon.exe ($head); previous kept as *.prev.exe"
 }
 
 # 4. mentor bridge: the runtime loads it from the user config dir
 Step 'mentor bridge'
 $bridge = Join-Path $repo 'extension\mentor-bridge.cjs'
-foreach ($d in (Join-Path $HOME '.config\axon'), (Join-Path $HOME '.config\cortex')) {
+foreach ($d in (Join-Path $HOME '.config\axon'), (Join-Path $HOME '.config\axon')) {
     if (Test-Path $d) { Copy-Item -Force $bridge (Join-Path $d 'mentor-bridge.cjs'); Write-Host "bridge -> $d" }
 }
 
-# 4b. Chrome extension: Chrome loads it unpacked from the cortex config dir; the hub reloads it
+# 4b. Chrome extension: Chrome loads it unpacked from the axon config dir; the hub reloads it
 Step 'chrome extension'
-$ce = Join-Path $HOME '.config\cortex\chrome-extension'
+$ce = Join-Path $HOME '.config\axon\chrome-extension'
 if (Test-Path $ce) {
     Copy-Item -Force -Recurse (Join-Path $repo 'chrome-extension\*') $ce
     try { Invoke-RestMethod -Method Post -TimeoutSec 5 -Uri 'http://127.0.0.1:19335/call' -Body '{"command":"reload_self","params":{}}' | Out-Null; Write-Host "chrome extension -> $ce (reloaded)" }
@@ -86,12 +86,12 @@ if (Test-Path $ce) {
 # 5. VS Code extension, only when its version moved
 Step 'vscode extension'
 $ver = (Get-Content -Raw (Join-Path $repo 'extension\package.json') | ConvertFrom-Json).version
-$installed = Get-ChildItem (Join-Path $HOME '.vscode\extensions') -Directory -Filter 'local.cortex-agent-*' -ErrorAction SilentlyContinue |
-    ForEach-Object { $_.Name -replace '^local\.cortex-agent-', '' }
+$installed = Get-ChildItem (Join-Path $HOME '.vscode\extensions') -Directory -Filter 'local.axon-ui-*' -ErrorAction SilentlyContinue |
+    ForEach-Object { $_.Name -replace '^local\.axon-ui-', '' }
 if ($Extension -or -not ($installed -contains $ver)) {
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'extension\install.ps1') -Target local
     if ($LASTEXITCODE -ne 0) { throw 'extension install failed' }
     Write-Host "extension $ver installed"
 } else { Write-Host "extension $ver already installed" }
 
-Write-Host "done: repo, GitHub, binaries, bridge and extension all at $head. Restart running axon/cortex sessions to pick it up."
+Write-Host "done: repo, GitHub, binaries, bridge and extension all at $head. Restart running axon sessions to pick it up."

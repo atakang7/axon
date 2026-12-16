@@ -11,7 +11,7 @@ bin=$1 label=$2 out=$3 reps=${4:-1} par=${5:-4}
 shift $(( $# < 5 ? $# : 5 ))
 here=$(cd "$(dirname "$0")" && pwd)
 tasks=${*:-"py-median go-rename go-pricing py-report-format go-health py-ratelimit py-semver go-tasks-api py-uriref py-cron"}
-model=${EVAL_MODEL:-$(sed -n 's|.*"model": *"\([^"]*\)".*|\1|p' "${XDG_CONFIG_HOME:-$HOME/.config}/cortex/models.json" | head -1)}
+model=${EVAL_MODEL:-$(sed -n 's|.*"model": *"\([^"]*\)".*|\1|p' "${XDG_CONFIG_HOME:-$HOME/.config}/axon/models.json" | head -1)}
 mkdir -p "$out"
 export EVAL_NO_COUNCIL=${EVAL_NO_COUNCIL-1} EVAL_TIMEOUT=${EVAL_TIMEOUT:-1800}
 for r in $(seq 1 "$reps"); do for t in $tasks; do echo "$t $r"; done; done |

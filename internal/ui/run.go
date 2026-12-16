@@ -35,7 +35,7 @@ func runWith(ctx context.Context, bridge *Bridge, opts Options, extra ...tea.Pro
 	options := []tea.ProgramOption{
 		// No alternate screen. The transcript is committed to the terminal's
 		// own scrollback, so the session stays scrollable, searchable and
-		// copyable after cortex exits — the single most important property
+		// copyable after axon exits — the single most important property
 		// this UI has, and the one an altscreen would destroy.
 		tea.WithContext(ctx),
 	}

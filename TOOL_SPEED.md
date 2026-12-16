@@ -3,7 +3,7 @@
 ## Principles
 
 1. **The user's time is the metric.** Every second an agent sits blocked is a cost. Wall time decides; token counts and code elegance don't.
-2. **Measure before changing.** Real traces first (`~/AppData/Local/cortex/trace/*.jsonl`), not guesses. Every change ships with a before/after number.
+2. **Measure before changing.** Real traces first (`~/AppData/Local/axon/trace/*.jsonl`), not guesses. Every change ships with a before/after number.
 3. **Raw numbers, sharp tables.** Count calls and seconds, then rank by share of total time. Interpret only after that.
 4. **Find the root cause, not the symptom.** Ask why a call is slow, then classify the causes by reading the actual commands and outputs (e.g. timeouts → servers that never exit, hung tests, hung scripts).
 5. **Enforce in the runtime, not the prompt.** A rule the model has to remember will be broken. Make the wrong use impossible or harmless (e.g. auto-background instead of "please use run_in_background").

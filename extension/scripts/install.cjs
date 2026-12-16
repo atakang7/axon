@@ -12,10 +12,10 @@ function run(command, args, options = {}) {
 }
 function codeCli(override) {
   if (process.platform !== 'win32') {
-    const command = override || process.env.CORTEX_CODE_CLI || 'code';
+    const command = override || process.env.AXON_CODE_CLI || 'code';
     return args => run(command, args);
   }
-  const candidates = [override, process.env.CORTEX_CODE_CLI,
+  const candidates = [override, process.env.AXON_CODE_CLI,
     path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Microsoft VS Code', 'Code.exe'),
     path.join(process.env.ProgramFiles || '', 'Microsoft VS Code', 'Code.exe')].filter(Boolean);
   for (const executable of candidates) {
@@ -67,7 +67,7 @@ function install(options) {
   const tests = fs.readdirSync(path.join(root, 'test')).filter(x => x.endsWith('.test.js')).map(x => path.join('test', x));
   console.log(run(process.execPath, ['--test', ...tests]));
   fs.mkdirSync(path.join(root, 'dist'), { recursive: true });
-  const vsix = path.join(root, 'dist', `cortex-agent-${expected.version}.vsix`);
+  const vsix = path.join(root, 'dist', `axon-ui-${expected.version}.vsix`);
   const vsce = path.join(path.dirname(require.resolve('@vscode/vsce/package.json')), 'vsce');
   console.log(run(process.execPath, [vsce, 'package', '--no-dependencies', '--out', vsix]));
   const targets = [];

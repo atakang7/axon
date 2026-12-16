@@ -37,7 +37,7 @@ The WSL android sessions of 2026-10-24 (pre-scout, pre-batching):
 | Shell | Like a terminal: cwd and exports persist; sensible defaults; output keeps what matters. | **New.** `shell_state.go`: cwd (inside the workspace) and exported variables carry between commands. `tail_lines` optional (default 80, was a hard error); default timeout 2 min (was 30 s: builds timed out and were retried); hidden output keeps its error lines. |
 | Context | Append-only within a run, so every request hits the provider's prefix cache. Compaction is rare, explicit, and at a boundary. | **Changed.** The open run is never rewritten by policy: repeats are no longer stubbed mid-run, and finished steps fold only at the checkpoint trigger. Finished runs still fold between messages (batched, `minFoldBatch`). |
 | Wire | Send the model only what it needs. | **Changed.** A reply's reasoning stays in the log and is never sent back (`wireMessages`); OpenRouter's `reasoning` delta is read as well as `reasoning_content`. |
-| Measuring | Every change is run on fixed tasks: pass, wall time, requests, tokens, cache hit, cost. | **New.** `cortex/scripts/eval`: task fixtures with oracles and a runner. |
+| Measuring | Every change is run on fixed tasks: pass, wall time, requests, tokens, cache hit, cost. | **New.** `axon/scripts/eval`: task fixtures with oracles and a runner. |
 
 ## First eval (2026-10-28, MiMo-V2.6-Pro, one run per cell)
 
@@ -61,18 +61,18 @@ to run; it now names the interpreter that runs.
 Noted by the user while watching a frontier agent work: part of its quality
 is the harness, not the model. What it asks for, and where we stand:
 
-1. **A pinned plan, one step in progress.** Cortex has the task tool; the
+1. **A pinned plan, one step in progress.** Axon has the task tool; the
    prompt asks for it only for multi-step work. Keep.
 2. **Independent calls in one message.** Prompt and the gather nudge; the
    loop runs read-only calls in parallel. Keep.
 3. **Edits are trusted.** "Do not re-read a file you just edited to verify:
-   the edit would have errored." Now in the Cortex prompt, and backed by the
+   the edit would have errored." Now in the Axon prompt, and backed by the
    check line on every write.
 4. **Read before edit, from the file, not from memory.** `write` errors say
    this when old_str does not match.
 5. **Verify by running, report faithfully.** The goal contract.
 6. **Short progress updates to the user while working.** Not applicable to a
-   one-shot loop; the VS Code activity list shows the work.
+   one-shot loop; the axon UI activity list shows the work.
 
 ## Next, measured first
 

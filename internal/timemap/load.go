@@ -31,7 +31,7 @@ func DefaultDir() string {
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(dir, "cortex", "trace")
+	return filepath.Join(dir, "axon", "trace")
 }
 
 // parseFile is ParseFile; a variable so a test can make one file fail.

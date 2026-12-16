@@ -24,7 +24,7 @@ const briefInstructionBytes = 8 << 10
 
 // instructionFiles are read, in order, as the project's own instructions;
 // the first one present is used.
-var instructionFiles = []string{"AGENTS.md", "CLAUDE.md", ".cortex/instructions.md", ".github/copilot-instructions.md"}
+var instructionFiles = []string{"AGENTS.md", "CLAUDE.md", ".axon/instructions.md", ".github/copilot-instructions.md"}
 
 // workspaceBrief describes dir, or returns "" when there is nothing to say.
 func workspaceBrief(dir string) string {

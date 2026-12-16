@@ -1,9 +1,9 @@
-/* Cortex Browser Bridge — Manifest V3 Service Worker
+/* Axon Browser Bridge — Manifest V3 Service Worker
  *
  * Uses ONLY standard Chrome Extension APIs (tabs, tabGroups, scripting, storage, alarms).
  * Uses chrome.debugger (like Claude in Chrome) only for trusted input and
  * screenshots in background tabs, so it never activates tabs or steals focus.
- * Strictly isolates all agent tabs inside named Chrome Tab Groups ("Cortex" / "Cortex · Mentor")
+ * Strictly isolates all agent tabs inside named Chrome Tab Groups ("Axon" / "Axon · Mentor")
  * and refuses access to personal tabs outside those groups.
  */
 
@@ -18,8 +18,8 @@ let keepaliveTimer = null;
 // 3-judge parallel fan-out (ChatGPT + Claude + Gemini) never steals focus from
 // each other mid-paste, while all 3 stream responses 100% in parallel!
 let uiMutex = Promise.resolve();
-// Agent groups: the shared "Axon" group (and legacy "Cortex*" groups).
-function isAgentGroupTitle(t) { return t === "Axon" || String(t || "").startsWith("Cortex"); }
+// Agent groups: the shared "Axon" group (and legacy "Axon*" groups).
+function isAgentGroupTitle(t) { return t === "Axon" || String(t || "").startsWith("Axon"); }
 
 // Tab-strip edits fail while the user drags a tab; retry instead of failing the agent.
 async function retryTabEdit(fn) {
@@ -55,21 +55,21 @@ const mem = {
   groups: {},          // groupKey -> groupId (number)
   ownedTabs: {},       // tabId (string) -> { groupKey, createdAt }
   selectedTab: {},     // groupKey -> tabId (number)
-  userActive: {},      // windowId (string) -> last non-Cortex active tabId (number)
-  councilWindowId: 0,  // dedicated unfocused Chrome window for Cortex · Council so active-tab wake never touches personal tabs
+  userActive: {},      // windowId (string) -> last non-Axon active tabId (number)
+  councilWindowId: 0,  // dedicated unfocused Chrome window for Axon · Council so active-tab wake never touches personal tabs
 };
 
 async function seedUserActive() {
   try {
     const groups = await chrome.tabGroups.query({}).catch(() => []);
-    const cortexGroupIds = new Set(groups.filter((g) => g && g.title && isAgentGroupTitle(g.title)).map((g) => g.id));
+    const axonGroupIds = new Set(groups.filter((g) => g && g.title && isAgentGroupTitle(g.title)).map((g) => g.id));
     const activeTabs = await chrome.tabs.query({ active: true });
     let changed = false;
     for (const t of activeTabs) {
-      const isCortex = Boolean(mem.ownedTabs[String(t.id)]) ||
-        (typeof t.groupId === "number" && cortexGroupIds.has(t.groupId)) ||
+      const isAxon = Boolean(mem.ownedTabs[String(t.id)]) ||
+        (typeof t.groupId === "number" && axonGroupIds.has(t.groupId)) ||
         (t.openerTabId && Boolean(mem.ownedTabs[String(t.openerTabId)]));
-      if (!isCortex && mem.userActive[String(t.windowId)] !== t.id) {
+      if (!isAxon && mem.userActive[String(t.windowId)] !== t.id) {
         mem.userActive[String(t.windowId)] = t.id;
         changed = true;
       }
@@ -124,7 +124,7 @@ async function sweepLeases() {
   for (const [owner, at] of Object.entries(leases)) if (now - at > LEASE_MS) await closeOwnerTabs(owner);
   // agent tabs whose owner never took a lease (killed before its first heartbeat, older builds)
   await loadState();
-  const owners = new Set(Object.values(mem.ownedTabs).filter((t) => /^(axon|cortex)-(brother|council|surf):/.test(t.groupKey || "")).map((t) => ownerOf(t.groupKey)));
+  const owners = new Set(Object.values(mem.ownedTabs).filter((t) => /^(axon|axon)-(brother|council|surf):/.test(t.groupKey || "")).map((t) => ownerOf(t.groupKey)));
   for (const o of owners) {
     if (leases[o]) { delete unleasedSince[o]; continue; }
     unleasedSince[o] = unleasedSince[o] || now;
@@ -156,7 +156,7 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
 // Tab Group Sandbox Isolation
 // ---------------------------------------------------------------------------
 
-// The ONLY way Cortex closes a tab: it must be inside a Cortex-titled group right now.
+// The ONLY way Axon closes a tab: it must be inside a Axon-titled group right now.
 // Saved ids go stale (Chrome reuses tab ids), so ownership records alone never justify closing.
 const closeLog = [];
 function noteClose(id, why) { closeLog.push({ at: Date.now(), id, why: why || (new Error().stack || "").split("\n").slice(2, 5).map((l) => l.trim()).join(" < ") }); if (closeLog.length > 50) closeLog.shift(); }
@@ -164,15 +164,15 @@ async function safeRemove(tabId) {
   const id = Number(tabId);
   noteClose(id);
   const t = await chrome.tabs.get(id);
-  if (typeof t.groupId !== "number" || t.groupId < 0) throw new Error(`refusing to close tab ${id}: not in a Cortex group`);
+  if (typeof t.groupId !== "number" || t.groupId < 0) throw new Error(`refusing to close tab ${id}: not in a Axon group`);
   const g = await chrome.tabGroups.get(t.groupId);
-  if (!g || !g.title || !isAgentGroupTitle(g.title)) throw new Error(`refusing to close tab ${id}: not in a Cortex group`);
+  if (!g || !g.title || !isAgentGroupTitle(g.title)) throw new Error(`refusing to close tab ${id}: not in a Axon group`);
   return chrome.tabs.remove(id);
 }
 
 async function getTargetWindowId() {
   await loadState();
-  // Jail: every Cortex tab lives in one home window, inside its own group.
+  // Jail: every Axon tab lives in one home window, inside its own group.
   if (mem.councilWindowId) {
     try { await chrome.windows.get(mem.councilWindowId); return mem.councilWindowId; } catch { mem.councilWindowId = 0; }
   }
@@ -199,9 +199,9 @@ async function getUserWindowId() {
   return created.id;
 }
 
-// Never steal the user's screen: remember the user's own active tab per window; when a Cortex tab
+// Never steal the user's screen: remember the user's own active tab per window; when a Axon tab
 // spawns a new tab (target=_blank, "Apply on company website") Chrome activates it, so put the user back
-// and adopt the new tab silently into the Cortex group.
+// and adopt the new tab silently into the Axon group.
 async function restoreUserTab(windowId, avoidTabId) {
   const back = mem.userActive[String(windowId)];
   if (!back || back === avoidTabId) return;
@@ -216,20 +216,20 @@ chrome.tabs.onActivated.addListener(async ({ tabId, windowId }) => {
   await loadState();
   let tab = null;
   try { tab = await chrome.tabs.get(tabId); } catch { return; }
-  const spawnedByCortex = Boolean(tab.openerTabId && mem.ownedTabs[String(tab.openerTabId)]);
-  if (spawnedByCortex && !mem.ownedTabs[String(tabId)]) {
+  const spawnedByAxon = Boolean(tab.openerTabId && mem.ownedTabs[String(tab.openerTabId)]);
+  if (spawnedByAxon && !mem.ownedTabs[String(tabId)]) {
     // Chrome activated a popup/target=_blank tab before adoptTab finished: bounce user back immediately.
     await restoreUserTab(windowId, tabId);
     return;
   }
-  let inCortexGroup = false;
+  let inAxonGroup = false;
   if (typeof tab.groupId === "number" && tab.groupId >= 0) {
     try {
       const g = await chrome.tabGroups.get(tab.groupId);
-      inCortexGroup = Boolean(g && g.title && isAgentGroupTitle(g.title));
+      inAxonGroup = Boolean(g && g.title && isAgentGroupTitle(g.title));
     } catch { /* ignore */ }
   }
-  if (!mem.ownedTabs[String(tabId)] && !inCortexGroup) {
+  if (!mem.ownedTabs[String(tabId)] && !inAxonGroup) {
     if (mem.userActive[String(windowId)] !== tabId) {
       mem.userActive[String(windowId)] = tabId;
       await saveState();
@@ -242,7 +242,7 @@ async function adoptTab(tab) {
   await loadState();
   if (!tab.openerTabId || !mem.ownedTabs[String(tab.openerTabId)]) return;
   if (mem.ownedTabs[String(tab.id)] && mem.selectedTab[mem.ownedTabs[String(tab.id)].groupKey] === tab.id) return;
-  const gk = mem.ownedTabs[String(tab.openerTabId)].groupKey || "cortex-surf";
+  const gk = mem.ownedTabs[String(tab.openerTabId)].groupKey || "axon-surf";
   mem.ownedTabs[String(tab.id)] = { groupKey: gk, createdAt: Date.now(), label: mem.ownedTabs[String(tab.openerTabId)].label || "" };
   mem.selectedTab[gk] = tab.id; mem.selectedTab.__last = tab.id;
   await saveState();
@@ -276,11 +276,11 @@ async function isOwnedTab(tabId) {
 
 async function assertOwnedTab(tabId, groupKey = "") {
   if (!(await isOwnedTab(tabId))) {
-    throw new Error(`Tab ${tabId} is outside Cortex's isolated Tab Group and cannot be accessed.`);
+    throw new Error(`Tab ${tabId} is outside Axon's isolated Tab Group and cannot be accessed.`);
   }
   const owner = mem.ownedTabs[String(tabId)];
   if (groupKey && owner && owner.groupKey && owner.groupKey !== groupKey) {
-    throw new Error(`Tab ${tabId} belongs to another Cortex session and cannot be accessed; use your own pages.`);
+    throw new Error(`Tab ${tabId} belongs to another Axon session and cannot be accessed; use your own pages.`);
   }
   return await chrome.tabs.get(tabId);
 }
@@ -378,7 +378,7 @@ async function createGroupedTab({ groupKey, groupTitle, groupColor, url, collaps
   return tab;
 }
 
-// Tabs are a shared resource: keep at most MAX_TABS Cortex tabs per group, closing the least recently used.
+// Tabs are a shared resource: keep at most MAX_TABS Axon tabs per group, closing the least recently used.
 const MAX_TABS = 3;
 const tabUsed = {};
 let touchSaveTimer = null;
@@ -389,7 +389,7 @@ function touchTab(id) {
 }
 async function trimTabs(groupKey, keepId) {
   touchTab(keepId);
-  const mine = Object.entries(mem.ownedTabs).filter(([, v]) => (v.groupKey || "cortex-surf") === groupKey).map(([k, v]) => ({ id: Number(k), t: tabUsed[k] || v.used || v.createdAt || 0 }));
+  const mine = Object.entries(mem.ownedTabs).filter(([, v]) => (v.groupKey || "axon-surf") === groupKey).map(([k, v]) => ({ id: Number(k), t: tabUsed[k] || v.used || v.createdAt || 0 }));
   const live = [];
   for (const m of mine) { try { await chrome.tabs.get(m.id); live.push(m); } catch { delete mem.ownedTabs[String(m.id)]; } }
   live.sort((a, b) => b.t - a.t);
@@ -484,7 +484,7 @@ async function cdp(tabId, method, params = {}) {
 }
 
 async function ensureDedicatedCouncilWindow(existingTab = null, initialUrl = "about:blank") {
-  // Council tabs live in their session's group inside Cortex's one home window.
+  // Council tabs live in their session's group inside Axon's one home window.
   if (existingTab) return { windowId: existingTab.windowId, createdTab: null };
   return { windowId: await getTargetWindowId(), createdTab: null };
   await loadState();
@@ -514,48 +514,48 @@ async function ensureDedicatedCouncilWindow(existingTab = null, initialUrl = "ab
 }
 
 let lastGroupSyncAt = 0;
-async function syncCortexGroupMembership(force = false) {
+async function syncAxonGroupMembership(force = false) {
   await loadState();
   if (!force && Date.now() - lastGroupSyncAt < 2000 && Object.keys(mem.ownedTabs).length > 0) return;
   lastGroupSyncAt = Date.now();
   let groups = [];
   try { groups = await chrome.tabGroups.query({}); } catch { return; }
-  const cortexGroupIds = new Map();
+  const axonGroupIds = new Map();
   for (const g of groups) {
     if (g && g.title && isAgentGroupTitle(g.title)) {
-      cortexGroupIds.set(g.id, g.title);
+      axonGroupIds.set(g.id, g.title);
     }
   }
   const allTabs = await chrome.tabs.query({});
   let dirty = false;
   // Tab ids restart after a Chrome restart, so a stale owned id can point at someone
-  // else's tab (e.g. Claude in Chrome's group). Never own a tab in a non-Cortex group.
+  // else's tab (e.g. Claude in Chrome's group). Never own a tab in a non-Axon group.
   const live = new Map(allTabs.map((t) => [String(t.id), t]));
   for (const id of Object.keys(mem.ownedTabs)) {
     const t = live.get(id);
-    if (!t || !(typeof t.groupId === "number" && cortexGroupIds.has(t.groupId))) { delete mem.ownedTabs[id]; dirty = true; }
+    if (!t || !(typeof t.groupId === "number" && axonGroupIds.has(t.groupId))) { delete mem.ownedTabs[id]; dirty = true; }
   }
   for (const t of allTabs) {
-    if (typeof t.groupId === "number" && cortexGroupIds.has(t.groupId) && !mem.ownedTabs[String(t.id)]) {
-      mem.ownedTabs[String(t.id)] = { groupKey: cortexGroupIds.get(t.groupId), createdAt: Date.now() };
+    if (typeof t.groupId === "number" && axonGroupIds.has(t.groupId) && !mem.ownedTabs[String(t.id)]) {
+      mem.ownedTabs[String(t.id)] = { groupKey: axonGroupIds.get(t.groupId), createdAt: Date.now() };
       dirty = true;
     }
   }
   if (dirty) await saveState();
 }
 
-async function listGroupTabs(groupKey, includeAllCortex = false, forceSync = false) {
-  await syncCortexGroupMembership(forceSync);
+async function listGroupTabs(groupKey, includeAllAxon = false, forceSync = false) {
+  await syncAxonGroupMembership(forceSync);
   const allTabs = await chrome.tabs.query({});
   const matched = [];
   for (const t of allTabs) {
     const owned = mem.ownedTabs[String(t.id)];
     if (!owned) continue;
-    if (includeAllCortex || !groupKey || owned.groupKey === groupKey) {
+    if (includeAllAxon || !groupKey || owned.groupKey === groupKey) {
       matched.push(t);
     }
   }
-  // Garbage-collect stray about:blank Cortex tabs whenever real tabs exist!
+  // Garbage-collect stray about:blank Axon tabs whenever real tabs exist!
   const realTabs = matched.filter((t) => t.url && t.url !== "about:blank" && !t.url.startsWith("chrome://newtab"));
   if (realTabs.length > 0 && realTabs.length < matched.length) {
     for (const blank of matched) {
@@ -574,7 +574,7 @@ async function listGroupTabs(groupKey, includeAllCortex = false, forceSync = fal
 
 async function resolveTargetTab(params, groupKey) { const t = await resolveTargetTab0(params, groupKey); if (t && t.id) touchTab(t.id); return t; }
 async function resolveTargetTab0(params, groupKey) {
-  await syncCortexGroupMembership();
+  await syncAxonGroupMembership();
   if (params && params.pageId != null) {
     const explicit = await assertOwnedTab(Number(params.pageId), groupKey);
     mem.selectedTab[groupKey] = explicit.id;
@@ -599,7 +599,7 @@ async function resolveTargetTab0(params, groupKey) {
     await saveState();
     return pick;
   }
-  throw new Error("No open tab in Cortex's Tab Group yet. Call new_page with a URL first.");
+  throw new Error("No open tab in Axon's Tab Group yet. Call new_page with a URL first.");
 }
 
 // Requests in flight per tab, seen by the browser itself (every resource type, no page patching).
@@ -731,8 +731,8 @@ function waitForTabCompleteOld(tabId, timeoutMs = 15000, navigated = false) {
 }
 
 function formatPagesBlock(tabs, selectedId) {
-  if (!tabs.length) return "Pages in Cortex Tab Group: (none)";
-  const lines = ["Pages in Cortex Tab Group:"];
+  if (!tabs.length) return "Pages in Axon Tab Group: (none)";
+  const lines = ["Pages in Axon Tab Group:"];
   for (const t of tabs) {
     lines.push(`  pageId=${t.id}${t.id === selectedId ? " [selected]" : ""} — ${t.title || "(untitled)"} (${t.url || ""})`);
   }
@@ -749,9 +749,9 @@ async function ensurePageTelemetry(tabId) {
       target: { tabId },
       world: "MAIN",
       func: () => {
-        if (window.__cortexTelemetry) return;
+        if (window.__axonTelemetry) return;
         const tel = { logs: [], requests: [] };
-        window.__cortexTelemetry = tel;
+        window.__axonTelemetry = tel;
         for (const level of ["log", "info", "warn", "error"]) {
           const orig = console[level];
           console[level] = function (...args) {
@@ -802,16 +802,16 @@ async function wakeBackgroundPage(tabId) {
       target: { tabId },
       world: "MAIN",
       func: () => {
-        if (!window.__cortexWakeInstalled) {
-          window.__cortexWakeInstalled = true;
+        if (!window.__axonWakeInstalled) {
+          window.__axonWakeInstalled = true;
           try {
             Object.defineProperty(document, "hidden", { get: () => false, configurable: true });
             Object.defineProperty(document, "visibilityState", { get: () => "visible", configurable: true });
             Document.prototype.hasFocus = () => true;
           } catch { /* ignore */ }
         }
-        if (!window.__cortexRafInstalled) {
-          window.__cortexRafInstalled = true;
+        if (!window.__axonRafInstalled) {
+          window.__axonRafInstalled = true;
           try {
             const realHidden = () => { try { return Object.getOwnPropertyDescriptor(Document.prototype, "hidden").get.call(document); } catch { return false; } };
             const nativeRaf = window.requestAnimationFrame.bind(window);
@@ -849,7 +849,7 @@ async function wakeBackgroundPage(tabId) {
 // Command Handlers
 // ---------------------------------------------------------------------------
 
-function __cortexObserve() {
+function __axonObserve() {
   const vis = (el) => { const r = el.getBoundingClientRect(); const cs = getComputedStyle(el); return r.width > 1 && r.height > 1 && cs.visibility !== "hidden" && cs.display !== "none"; };
   const clean = (t) => String(t || "").replace(/[\u200e\u200f\u202a-\u202e]/g, "").replace(/\s+/g, " ").trim();
   const deepAll = (root, sel, out = []) => { for (const e of root.querySelectorAll(sel)) out.push(e); for (const n of root.querySelectorAll("*")) if (n.shadowRoot) deepAll(n.shadowRoot, sel, out); return out; };
@@ -893,9 +893,9 @@ function __cortexObserve() {
   return { url: location.href, title: document.title, dialogs, alerts: [...new Set(alerts)].slice(0, 4), heads, prog, ctrls, invalid, errs, errCount, pop, lines };
 }
 async function observeTab(tabId) {
-  try { const [r] = await chrome.scripting.executeScript({ target: { tabId }, func: __cortexObserve }); return r?.result || null; } catch { return null; }
+  try { const [r] = await chrome.scripting.executeScript({ target: { tabId }, func: __axonObserve }); return r?.result || null; } catch { return null; }
 }
-function __cortexQuiet() {
+function __axonQuiet() {
   if (!window.__cxMo) { window.__cxLast = Date.now(); window.__cxMo = new MutationObserver(() => { window.__cxLast = Date.now(); }); window.__cxMo.observe(document, { childList: true, subtree: true }); }
   const live = document.querySelectorAll("input:not([type=hidden]),textarea,[contenteditable=true],button,[role=button],a[href]").length;
   const a = document.activeElement;
@@ -911,7 +911,7 @@ function __cortexQuiet() {
 }
 async function quietTab(tabId) {
   try {
-    const [r] = await chrome.scripting.executeScript({ target: { tabId }, func: __cortexQuiet });
+    const [r] = await chrome.scripting.executeScript({ target: { tabId }, func: __axonQuiet });
     return r?.result || null;
   } catch (err) {
     const msg = String(err && err.message || err || "");
@@ -1176,8 +1176,8 @@ async function withMedia(out, tabId) {
 }
 
 async function handleCommand(cmd, params = {}) {
-  const groupKey = params.groupKey || "cortex-surf";
-  const groupTitle = params.groupTitle || "Cortex";
+  const groupKey = params.groupKey || "axon-surf";
+  const groupTitle = params.groupTitle || "Axon";
   const groupColor = params.groupColor || "orange";
   if (!["ping_status", "tabs_alive", "lease", "wait_tabs_closed"].includes(cmd)) { groupUsed[groupKey] = Date.now(); persistGroupUsed(); }
 
@@ -1379,7 +1379,7 @@ async function handleCommand(cmd, params = {}) {
 
         const clearOldUids = (root) => {
           if (!root || !root.querySelectorAll) return;
-          for (const old of root.querySelectorAll("[data-cortex-uid]")) old.removeAttribute("data-cortex-uid");
+          for (const old of root.querySelectorAll("[data-axon-uid]")) old.removeAttribute("data-axon-uid");
           for (const node of root.querySelectorAll("*")) if (node.shadowRoot) clearOldUids(node.shadowRoot);
         };
         clearOldUids(document);
@@ -1395,7 +1395,7 @@ async function handleCommand(cmd, params = {}) {
           if (style.visibility === "hidden" || style.display === "none") continue;
           if (!full && !scopeEl && seq > 30 && (el.tagName === "A" || el.getAttribute("role") === "link") && (el.innerText || "").length > 60) { skippedRows++; continue; }
           const uid = "e" + (seq++);
-          try { el.setAttribute("data-cortex-uid", uid); } catch { /* ignore */ }
+          try { el.setAttribute("data-axon-uid", uid); } catch { /* ignore */ }
           const tag = el.getAttribute("role") || el.tagName.toLowerCase();
           // Option text: the nearest short text around the input (label, wrapper, or sibling).
           let optText = "";
@@ -1534,7 +1534,7 @@ async function handleCommand(cmd, params = {}) {
       args: [String(params.from || ""), String(params.to || "")],
       func: (from, to) => {
         const find = (q) => { const __dq = (root, sel) => { const out = []; const walk = (r) => { try { out.push(...r.querySelectorAll(sel)); } catch {} for (const n of r.querySelectorAll("*")) if (n.shadowRoot) walk(n.shadowRoot); }; walk(root); return out; }; q = String(q || "").replace(/\\"/g, '"').replace(/\\'/g, "'").trim();
-  const byUid = __dq(document, '[data-cortex-uid="' + q.replace(/"/g, "") + '"]')[0]; if (byUid) return byUid;
+  const byUid = __dq(document, '[data-axon-uid="' + q.replace(/"/g, "") + '"]')[0]; if (byUid) return byUid;
   const visible = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
   const norm = (t) => String(t || "").replace(/\s+/g, " ").trim().toLowerCase();
   const byText = (root, txt) => { txt = norm(txt); const c = [...__dq(root, 'button,a,[role=button],[role=link],[role=menuitem],[role=tab],input,select,textarea,label,[contenteditable=true],summary,option')].filter(visible);
@@ -1613,7 +1613,7 @@ async function handleCommand(cmd, params = {}) {
       args: [String(params.uid || ""), cmd, Boolean(params.dblClick), params.button === "right", cmd === "click" && params.button !== "right" && params.trusted !== false],
       func: (uid, action, dbl, right, planTrusted) => {
         const el = ((q) => { const __dq = (root, sel) => { const out = []; const walk = (r) => { try { out.push(...r.querySelectorAll(sel)); } catch {} for (const n of r.querySelectorAll("*")) if (n.shadowRoot) walk(n.shadowRoot); }; walk(root); return out; }; q = String(q || "").replace(/\\"/g, '"').replace(/\\'/g, "'").trim();
-  const byUid = __dq(document, '[data-cortex-uid="' + q.replace(/"/g, "") + '"]')[0]; if (byUid) return byUid;
+  const byUid = __dq(document, '[data-axon-uid="' + q.replace(/"/g, "") + '"]')[0]; if (byUid) return byUid;
   const visible = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
   const norm = (t) => String(t || "").replace(/\s+/g, " ").trim().toLowerCase();
   const byText = (root, txt) => { txt = norm(txt); const c = [...__dq(root, 'button,a,[role=button],[role=link],[role=menuitem],[role=tab],input,select,textarea,label,[contenteditable=true],summary,option')].filter(visible);
@@ -1748,7 +1748,7 @@ async function handleCommand(cmd, params = {}) {
         let input = null;
         if (uid) {
           try { input = document.querySelector(uid); } catch {}
-          if (!input) input = document.querySelector('[data-cortex-uid="' + uid.replace(/"/g, "") + '"]');
+          if (!input) input = document.querySelector('[data-axon-uid="' + uid.replace(/"/g, "") + '"]');
           if (!input) {
             const t = uid.toLowerCase();
             const hit = [...root.querySelectorAll("button,label,a,[role=button],span,div")].filter(vis).find((e) => (e.getAttribute("aria-label") || e.innerText || "").trim().toLowerCase().startsWith(t));
@@ -1886,7 +1886,7 @@ async function handleCommand(cmd, params = {}) {
         for (const item of items) {
           let el = item.uid
             ? ((q) => { const __dq = (root, sel) => { const out = []; const walk = (r) => { try { out.push(...r.querySelectorAll(sel)); } catch {} for (const n of r.querySelectorAll("*")) if (n.shadowRoot) walk(n.shadowRoot); }; walk(root); return out; }; q = String(q || "").replace(/\\"/g, '"').replace(/\\'/g, "'").trim();
-  const byUid = __dq(document, '[data-cortex-uid="' + q.replace(/"/g, "") + '"]')[0]; if (byUid) return byUid;
+  const byUid = __dq(document, '[data-axon-uid="' + q.replace(/"/g, "") + '"]')[0]; if (byUid) return byUid;
   const visible = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
   const norm = (t) => String(t || "").replace(/\s+/g, " ").trim().toLowerCase();
   const byText = (root, txt) => { txt = norm(txt); const c = [...__dq(root, 'button,a,[role=button],[role=link],[role=menuitem],[role=tab],input,select,textarea,label,[contenteditable=true],summary,option')].filter(visible);
@@ -2140,7 +2140,7 @@ async function handleCommand(cmd, params = {}) {
       world: "MAIN",
       args: [cmd],
       func: (which) => {
-        const tel = window.__cortexTelemetry || { logs: [], requests: [] };
+        const tel = window.__axonTelemetry || { logs: [], requests: [] };
         if (which === "list_console_messages") {
           return tel.logs.length
             ? tel.logs.map((l) => `[${l.level}] ${l.text}`).join("\n")
@@ -2156,12 +2156,12 @@ async function handleCommand(cmd, params = {}) {
   }
 
   // -------------------------------------------------------------------------
-  // Mentor / Ideal Maximizer Tab Group Operations ("Cortex · Mentor" purple group)
+  // Mentor / Ideal Maximizer Tab Group Operations ("Axon · Mentor" purple group)
   // -------------------------------------------------------------------------
   if (cmd === "mentor_ensure_tab") {
     return await withUiLock(async () => {
-      const mGroupKey = params.mentorGroupKey || "cortex-council";
-      const mTitle = params.groupTitle || "Cortex · Council";
+      const mGroupKey = params.mentorGroupKey || "axon-council";
+      const mTitle = params.groupTitle || "Axon · Council";
       const mColor = params.groupColor || "purple";
       const mLabel = params.tabLabel || "";
       const groupTabs = await listGroupTabs(mGroupKey, false);
@@ -2896,9 +2896,9 @@ function connectHub() {
   }
 }
 
-chrome.alarms.create("cortex-hub-keepalive", { periodInMinutes: 0.4 });
+chrome.alarms.create("axon-hub-keepalive", { periodInMinutes: 0.4 });
 chrome.alarms.onAlarm.addListener((alarm) => {
-  if (alarm.name === "cortex-hub-keepalive") { connectHub(); reapIdleGroups(); }
+  if (alarm.name === "axon-hub-keepalive") { connectHub(); reapIdleGroups(); }
 });
 
 const IDLE_GROUP_MS = 10 * 60 * 1000;
@@ -2918,8 +2918,8 @@ async function reapIdleGroups() {
   const now = Date.now();
   let changed = false;
   for (const [id, v] of Object.entries(mem.ownedTabs)) {
-    const gk = v.groupKey || "cortex-surf";
-    if (gk.startsWith("cortex-council") || gk.startsWith("cortex-brother")) continue;
+    const gk = v.groupKey || "axon-surf";
+    if (gk.startsWith("axon-council") || gk.startsWith("axon-brother")) continue;
     const last = Math.max(tabUsed[id] || 0, v.used || 0, groupUsed[gk] || 0, v.createdAt || 0);
     if (now - last < IDLE_GROUP_MS) continue;
     try { await safeRemove(Number(id)); } catch { /* already gone */ }
@@ -2934,7 +2934,7 @@ chrome.runtime.onInstalled.addListener(() => connectHub());
 chrome.runtime.onStartup.addListener(() => connectHub());
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
-  if (msg && msg.type === "cortex_status") {
+  if (msg && msg.type === "axon_status") {
     loadState().then(() => {
       sendResponse({
         connected: Boolean(ws && ws.readyState === WebSocket.OPEN),
@@ -2943,7 +2943,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     });
     return true;
   }
-  if (msg && msg.type === "cortex_reconnect") {
+  if (msg && msg.type === "axon_reconnect") {
     if (ws) { try { ws.close(); } catch { /* ignore */ } ws = null; }
     connectHub();
     sendResponse({ ok: true });

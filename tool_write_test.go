@@ -632,7 +632,7 @@ func TestWriteErrorsOnlyNameRealModes(t *testing.T) {
 }
 
 // A replace_string call that omits content unmarshals to the empty string and
-// silently deletes the matched text. A traced cortex run lost a line of source
+// silently deletes the matched text. A traced axon run lost a line of source
 // that way and spent two calls putting it back. An absent key is a malformed
 // call; a deliberate deletion has to be written as content:"".
 func TestWriteReplaceStringRequiresContentToBePresent(t *testing.T) {

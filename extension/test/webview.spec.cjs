@@ -15,9 +15,9 @@ async function emit(page, message) {
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 }
 const sent = (page, type) => page.evaluate(t => window.sent.filter(m => m.type === t), type);
-const prompt = page => page.getByRole('textbox', { name: 'Message Cortex' });
+const prompt = page => page.getByRole('textbox', { name: 'Message Axon' });
 async function openControls(page, tab) {
-  await page.getByRole('button', { name: 'Cortex controls', exact: true }).click();
+  await page.getByRole('button', { name: 'Axon controls', exact: true }).click();
   if (tab) await page.getByRole('tab', { name: tab, exact: true }).click();
 }
 
@@ -102,12 +102,12 @@ test('drafts survive reloads and the controls dialog keeps focus inside', async 
   await expect(prompt(page)).toHaveValue('Unsent draft');
   await prompt(page).fill('Changed draft');
   expect(await page.evaluate(() => window.saved.draft)).toBe('Changed draft');
-  await page.getByRole('button', { name: 'Cortex controls', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: 'Cortex controls' })).toBeVisible();
+  await page.getByRole('button', { name: 'Axon controls', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Axon controls' })).toBeVisible();
   for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+Tab');
   expect(await page.locator('.panel').evaluate(e => e.contains(document.activeElement))).toBe(true);
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('button', { name: 'Cortex controls', exact: true })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Axon controls', exact: true })).toBeFocused();
 });
 
 test('runtime errors are visible and offer an actual reconnect action', async ({ page }) => {
@@ -150,10 +150,10 @@ test('markdown, tool rows and runtime events are readable and inspectable', asyn
 
 test('edits show their size, open a diff and undo byte for byte', async ({ page }) => {
   const state = fixture();
-  state.meta.edits = [{ Path: 'C:\\projects\\cortex\\shop\\money.go' }];
+  state.meta.edits = [{ Path: 'C:\\projects\\axon\\shop\\money.go' }];
   state.messages = [{ id: 'w', role: 'assistant', content: 'Fixed.', status: 'done', events: [
     { id: 'e1', kind: 'tool', name: 'write', args: { path: 'shop/money.go', mode: 'replace_string' }, result: 'ok', status: 'done',
-      change: { path: 'C:\\projects\\cortex\\shop\\money.go', name: 'money.go', relative: 'shop/money.go', added: 2, removed: 1, undoable: true } }]}];
+      change: { path: 'C:\\projects\\axon\\shop\\money.go', name: 'money.go', relative: 'shop/money.go', added: 2, removed: 1, undoable: true } }]}];
   await mount(page, state);
   await expect(page.locator('.changes-title')).toHaveText('Edited 1 file');
   await expect(page.locator('.step .step-name')).toHaveText('Edit');
@@ -303,7 +303,7 @@ test('the free filter asks for free models and the explorer can use any of them'
 });
 
 test('session and workspace controls reach the runtime', async ({ page }) => {
-  const state = fixture(); state.meta.edits = [{ Path: 'C:\\projects\\cortex\\a.go' }];
+  const state = fixture(); state.meta.edits = [{ Path: 'C:\\projects\\axon\\a.go' }];
   await mount(page, state);
   await openControls(page, 'Session');
   for (const [label, type] of [['Open session JSON', 'openSession'], ['Open trace', 'openTrace'], ['Open event log', 'openEventLog'], ['Undo last edit', 'undo']]) {
@@ -314,7 +314,7 @@ test('session and workspace controls reach the runtime', async ({ page }) => {
   await page.getByRole('textbox', { name: 'Working directory path' }).fill('C:\\other');
   await page.getByRole('button', { name: 'Apply', exact: true }).click();
   expect((await sent(page, 'changeCwd'))[0].path).toBe('C:\\other');
-  for (const [label, type] of [['Open configuration', 'openConfig'], ['Open Cortex TUI', 'openTerminal'], ['Stop runtime', 'stopRuntime']]) {
+  for (const [label, type] of [['Open configuration', 'openConfig'], ['Open Axon TUI', 'openTerminal'], ['Stop runtime', 'stopRuntime']]) {
     await page.getByRole('button', { name: label, exact: true }).click();
     expect((await sent(page, type)).length).toBe(1);
   }
@@ -379,7 +379,7 @@ const contextData = () => ({
   tokens: 11676, tools: 6890, trigger: 20000, limit: 70000,
   checkpoints: [{ at: 'm31', forced: true, before: 21000, after: 11600, kept: ['m12'], trimmed: ['m14'], dropped: ['m16', 'm18'] }],
   blocks: [
-    { role: 'system', state: 'system', tokens: 900, text: 'You are cortex, a coding agent.' },
+    { role: 'system', state: 'system', tokens: 900, text: 'You are axon, a coding agent.' },
     { id: 'm1', role: 'user', state: 'folded', tokens: 15, text: 'Explain the project' },
     { role: 'assistant', state: 'folded', tokens: 60, text: 'It is a small shop module.' },
     { role: 'user', state: 'history', tokens: 40, text: '[runtime note: work done on the requests above, folded; recall an id for the original]\n#m1 #m2..#m9: read 4 file(s)' },
@@ -450,7 +450,7 @@ test('an explore row shows the explorer working, then a count that opens to ever
   const live = page.locator('.substeps');
   await expect(live.locator('.substep:not(.more)')).toHaveText(['Search "MainActivity" in app', 'Read app/build.gradle.kts', 'Read app/src/main/AndroidManifest.xml']);
   await expect(live.getByText('+2 earlier')).toBeVisible();
-  await expect(page.getByRole('textbox', { name: 'Message Cortex' })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Message Axon' })).toBeVisible();
   await emit(page, { type: 'messageUpdate', message: explore('done', 5) });
   await expect(page.getByText('It is an Android app.')).toBeVisible();
   await page.getByRole('button', { name: 'Show the 5 steps' }).click();
