@@ -69,6 +69,9 @@ func run() error {
 	if len(os.Args) > 1 && os.Args[1] == "stats" {
 		return statsCmd(os.Args[2:])
 	}
+	if len(os.Args) > 1 && os.Args[1] == "env" {
+		return runEnvDaemon(os.Args[2:])
+	}
 	if len(os.Args) > 1 && os.Args[1] == "who" {
 		settings, err := axon.Load()
 		if err != nil {

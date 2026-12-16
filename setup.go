@@ -65,6 +65,10 @@ func New(cfg Config) (*Agent, error) {
 		}
 	}
 
+	if envs := envsFromEnvironment(sess.Cwd); envs != nil {
+		cfg.Tools = append(cfg.Tools, envs.Tools()...)
+	}
+
 	a := &Agent{
 		memory:          memory,
 		memoryProject:   filepath.Base(sess.Cwd),
