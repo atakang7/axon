@@ -579,33 +579,96 @@
 
   // Pictures the agent takes or looks at. Rows are rebuilt while a turn
   // streams, so the pixels are kept here by key and asked for only once.
+  // A picture that has not decoded yet sits behind a placeholder and is
+  // fetched again; after three failed tries its card shows an error.
+  const MAX_PICTURE_TRIES = 3;
+  const PICTURE_RETRY_MS = 900;
   const MAX_PICTURES = 80;
-  const pictures = new Map();
-  function shotCard(image) {
-    const img = h("img", { alt: image.name, "data-shot": image.key });
-    const data = pictures.get(image.key);
-    if (data) img.src = data;
-    else if (data === undefined) {
-      pictures.set(image.key, null);
+  const pictures = new Map(); // key -> { data, tries, error, timer }
+  const pictureFor = (key) => {
+    let entry = pictures.get(key);
+    if (!entry) {
+      entry = { data: "", tries: 0, error: false, timer: 0 };
+      pictures.set(key, entry);
       if (pictures.size > MAX_PICTURES) pictures.delete(pictures.keys().next().value);
-      post("loadImage", { path: image.path, key: image.key });
     }
-    return h("button", { class: "browser-shot", title: image.path, "aria-label": "Open image " + image.name, onclick: () => post("openAttachment", { path: image.path }) }, img);
+    return entry;
+  };
+  function shotCard(image) {
+    const entry = pictureFor(image.key);
+    const img = h("img", { alt: image.name, "data-shot": image.key });
+    const slot = h("span", { class: "shot-rect", "aria-hidden": "true" });
+    const card = h("button", { class: "browser-shot", title: image.path, "data-path": image.path, "aria-label": "Open image " + image.name, onclick: () => post("openAttachment", { path: image.path }) }, slot, img);
+    img.addEventListener("load", () => { card.classList.remove("loading", "failed"); card.removeAttribute("aria-busy"); img.hidden = false; slot.hidden = true; });
+    img.addEventListener("error", () => { img.removeAttribute("src"); showPicture(card, image, entry); });
+    showPicture(card, image, entry);
+    return card;
+  }
+  // Puts one card into the state its picture is in: loading (and asks for the
+  // pixels), loaded, or a failed-to-load error.
+  function showPicture(card, image, entry) {
+    const img = card.querySelector("img"), slot = card.querySelector(".shot-rect");
+    if (entry.data) {
+      card.classList.remove("loading", "failed");
+      card.removeAttribute("aria-busy");
+      card.title = image.path;
+      entry.error = false;
+      if (img.getAttribute("src") !== entry.data) img.src = entry.data;
+      return;
+    }
+    if (entry.error) {
+      card.classList.remove("loading");
+      card.classList.add("failed");
+      card.removeAttribute("aria-busy");
+      if (slot) { slot.hidden = false; slot.textContent = "Image failed to load"; }
+      card.title = "Could not load " + image.name + " after " + MAX_PICTURE_TRIES + " tries";
+      return;
+    }
+    card.classList.remove("failed");
+    card.classList.add("loading");
+    card.setAttribute("aria-busy", "true");
+    card.title = "Loading image " + image.name + (entry.tries ? " (try " + Math.min(entry.tries + 1, MAX_PICTURE_TRIES) + " of " + MAX_PICTURE_TRIES + ")" : "");
+    if (slot) slot.hidden = false;
+    requestPicture(image.key, image.path, entry);
+  }
+  function requestPicture(key, path, entry) {
+    if (!key) return;
+    if (entry.timer) return;
+    if (entry.tries >= MAX_PICTURE_TRIES) { entry.error = true; refreshPictures(key); return; }
+    entry.tries += 1;
+    post("loadImage", { path, key, attempt: entry.tries });
+    entry.timer = setTimeout(() => { entry.timer = 0; retryPicture(key); }, PICTURE_RETRY_MS);
+  }
+  // No pixels came back (an empty preview or no answer at all): one driver per
+  // key. Retry state never depends on the DOM — the card may be rebuilt at any
+  // moment while a turn streams, so refreshPictures paints whatever is on
+  // screen and the counter alone decides when to give up.
+  function retryPicture(key) {
+    const entry = pictures.get(key);
+    if (!entry || entry.data || entry.error) return;
+    clearTimeout(entry.timer);
+    entry.timer = 0;
+    if (entry.tries >= MAX_PICTURE_TRIES) { entry.error = true; refreshPictures(key); return; }
+    refreshPictures(key);
   }
   // An empty answer (file not on disk yet, host busy) is asked again, a few
   // times, instead of leaving the card blank for good.
-  const pictureTries = new Map();
   function pictureLoaded(key, preview) {
-    if (!preview) {
-      const tries = (pictureTries.get(key) || 0) + 1;
-      pictureTries.set(key, tries);
-      const img = [...document.querySelectorAll("img[data-shot]")].find((i) => i.dataset.shot === key);
-      if (tries <= 5 && img) setTimeout(() => post("loadImage", { path: img.closest("button").title, key }), 400 * tries);
-      else pictures.set(key, "");
-      return;
+    const entry = pictureFor(key);
+    if (entry.timer) { clearTimeout(entry.timer); entry.timer = 0; }
+    if (preview) { entry.data = preview; entry.error = false; refreshPictures(key); }
+    else retryPicture(key);
+  }
+  const imageName = (card) => (card.getAttribute("aria-label") || "").replace(/^Open image /, "");
+  const cssEscape = (value) => (window.CSS && CSS.escape ? CSS.escape(value) : String(value).replace(/["\\]/g, "\\$&"));
+  function refreshPictures(key) {
+    const entry = pictures.get(key);
+    if (!entry) return;
+    for (const img of document.querySelectorAll("img[data-shot]")) {
+      if (img.dataset.shot !== key) continue;
+      const card = img.closest(".browser-shot");
+      if (card) showPicture(card, { key, name: imageName(card), path: card.dataset.path || "" }, entry);
     }
-    pictures.set(key, preview);
-    if (preview) for (const img of document.querySelectorAll("img[data-shot]")) if (img.dataset.shot === key) img.src = preview;
   }
 
   // A file the agent made or downloaded: click for its folder, or open it. In

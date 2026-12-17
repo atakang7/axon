@@ -523,6 +523,19 @@ summary:hover > .step-chevron { color: var(--fg); }
 }
 .browser-shot:hover { border-color: var(--accent); }
 .browser-shot img { display: block; height: 220px; min-width: 90px; max-width: 100%; object-fit: cover; object-position: top; border-radius: var(--r-xs); }
+.browser-shot img[hidden] { display: none; }
+/* A fixed placeholder while pixels load, so text below never moves; a card
+   whose picture failed after three tries shows why instead. */
+.shot-rect {
+  display: grid; place-items: center; height: 220px; min-width: 90px; padding: 0 10px;
+  background: var(--surface-2); border-radius: var(--r-xs);
+  color: var(--muted); font-size: 12px; line-height: 1.3; text-align: center;
+}
+.shot-rect[hidden] { display: none; }
+.browser-shot.loading .shot-rect { animation: pulse 1.2s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .browser-shot.loading .shot-rect { animation: none; } }
+.browser-shot.failed { border-color: color-mix(in srgb, var(--err) 35%, var(--line-strong)); }
+.browser-shot.failed .shot-rect { color: var(--err); min-width: 160px; }
 .substeps { margin: 0 0 8px 26px; font-size: var(--fs-sm); line-height: 1.7; color: var(--muted); }
 .substep { position: relative; display: block; max-width: 100%; padding-left: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .substep:first-child::before { content: ""; position: absolute; left: 0; top: 4px; width: 8px; height: 6px; border-left: 1px solid; border-bottom: 1px solid; color: var(--faint); }

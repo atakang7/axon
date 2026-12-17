@@ -632,6 +632,27 @@ test('pictures appear under a running call and are fetched only once', async ({ 
   expect((await sent(page, 'openAttachment'))[0].path).toContain('phone.png');
 });
 
+test('a picture that never loads is fetched three times, then shows an error', async ({ page }) => {
+  await mount(page);
+  const message = { id: 'a', role: 'assistant', content: 'Shot taken.', status: 'done', events: [{ id: 's', kind: 'tool', name: 'screenshot', args: {}, status: 'done', result: '',
+    images: [{ path: 'C:\\t\\gone.png', name: 'gone.png', key: 'g1' }] }] };
+  await emit(page, { type: 'message', message });
+  await expect(page.locator('.browser-shot.loading')).toHaveCount(1);
+  expect((await sent(page, 'loadImage')).map(m => m.attempt)).toEqual([1]);
+  // An empty preview (the file moved or was never written) asks again.
+  await emit(page, { type: 'image', key: 'g1', preview: '' });
+  await page.waitForTimeout(1000);
+  expect((await sent(page, 'loadImage')).map(m => m.attempt)).toEqual([1, 2, 3]);
+  await page.waitForTimeout(1200);
+  await expect(page.locator('.browser-shot.failed')).toHaveCount(1);
+  await expect(page.locator('.browser-shot.failed .shot-rect')).toContainText('Image failed to load');
+  expect((await sent(page, 'loadImage')).length).toBe(3);
+  // A late answer still restores the picture.
+  await emit(page, { type: 'image', key: 'g1', preview: await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 80; c.height = 60; const g = c.getContext('2d'); g.fillStyle = 'teal'; g.fillRect(0, 0, 80, 60); return c.toDataURL(); }) });
+  await expect(page.locator('.browser-shot.failed')).toHaveCount(0);
+  await expect(page.locator('.shots img').first()).toHaveJSProperty('complete', true);
+});
+
 test('files show as cards that open or reveal them', async ({ page }) => {
   await mount(page);
   await emit(page, { type: 'message', message: { id: 'a', role: 'assistant', content: 'Downloaded both.', status: 'done', events: [{ id: 'k', kind: 'tool', name: 'click', args: {}, status: 'done', result: 'ok',
