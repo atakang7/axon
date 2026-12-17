@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"image"
 	"image/jpeg"
@@ -34,15 +33,10 @@ type ClickHouseSink struct {
 	URL, User, Password string
 }
 
-// clickHousePassword is the writer's password: AXON_CLICKHOUSE_PASSWORD, or
-// the AILog collectors' COLLECTOR_PASSWORD.
+// clickHousePassword is empty by default: the lab ClickHouse is reachable only
+// on the tailnet, and its collector user has no password.
 func clickHousePassword() string {
-	for _, k := range []string{"AXON_CLICKHOUSE_PASSWORD", "COLLECTOR_PASSWORD"} {
-		if v := strings.TrimSpace(os.Getenv(k)); v != "" {
-			return v
-		}
-	}
-	return ""
+	return strings.TrimSpace(os.Getenv("AXON_CLICKHOUSE_PASSWORD"))
 }
 
 var chClient = &http.Client{Timeout: 60 * time.Second}
@@ -107,9 +101,6 @@ func (s ClickHouseSink) Put(ctx context.Context, name string, data []byte) error
 
 // PutAll inserts every file in one request, and the pictures sessions show.
 func (s ClickHouseSink) PutAll(ctx context.Context, files map[string][]byte) error {
-	if s.Password == "" {
-		return errors.New("clickhouse: no password (AXON_CLICKHOUSE_PASSWORD)")
-	}
 	var rows bytes.Buffer
 	enc := json.NewEncoder(&rows)
 	var imgs []chImage

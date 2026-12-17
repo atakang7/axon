@@ -19,7 +19,7 @@ func TestClickHouseSinkStoresSessionsAndImages(t *testing.T) {
 	rows := map[string]map[string]string{}
 	var images []map[string]string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if u, p, _ := r.BasicAuth(); u != "collector" || p != "pw" {
+		if u, p, _ := r.BasicAuth(); u != "collector" || p != "" {
 			http.Error(w, "auth", 403)
 			return
 		}
@@ -57,7 +57,7 @@ func TestClickHouseSinkStoresSessionsAndImages(t *testing.T) {
 	f.Close()
 	sess, _ := json.Marshal(map[string]any{"started_at": "2026-12-17T10:00:00Z", "messages": []map[string]any{{"role": "user", "images": []string{pic}}}})
 
-	s := ClickHouseSink{URL: srv.URL + "/", Password: "pw"}
+	s := ClickHouseSink{URL: srv.URL + "/", }
 	ctx := context.Background()
 	if err := PutAll(ctx, s, map[string][]byte{"sessions/axon/host/abc.json": sess, "records/axon/host/r1.json": []byte(`{}`)}); err != nil {
 		t.Fatal(err)
