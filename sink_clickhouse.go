@@ -292,7 +292,9 @@ func PullSessions(ctx context.Context, s Sink, dir, skip string) (int, error) {
 	if !ok {
 		return 0, nil
 	}
-	out, err := ch.query(ctx, "SELECT id, toUnixTimestamp64Milli(max(collected_at)), argMax(length(body), collected_at) FROM ailog.raw WHERE source = {s:String} AND position(id, '/') = 0 GROUP BY id FORMAT TabSeparatedRaw",
+	out, err := ch.query(ctx, // Sessions pushed before v2.17.132 carry a machine prefix ("zperson/x"):
+		// the file name is the last part, the newest copy wins.
+		"SELECT splitByChar('/', id)[-1] AS name, toUnixTimestamp64Milli(max(collected_at)), argMax(length(body), collected_at), argMax(id, collected_at) FROM ailog.raw WHERE source = {s:String} GROUP BY name FORMAT TabSeparatedRaw",
 		map[string]string{"s": sessionSource}, nil)
 	if err != nil {
 		return 0, err
@@ -303,7 +305,7 @@ func PullSessions(ctx context.Context, s Sink, dir, skip string) (int, error) {
 	n := 0
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
 		f := strings.Split(line, "\t")
-		if len(f) != 3 || f[0] == "" || strings.ContainsAny(f[0], `/\:`) {
+		if len(f) != 4 || f[0] == "" || strings.ContainsAny(f[0], `/\:`) {
 			continue
 		}
 		ms, _ := strconv.ParseInt(f[1], 10, 64)
@@ -316,7 +318,8 @@ func PullSessions(ctx context.Context, s Sink, dir, skip string) (int, error) {
 		if fi, err := os.Stat(local); err == nil && (fi.Size() == size || !stamp.After(fi.ModTime())) {
 			continue
 		}
-		body, err := ch.Get(ctx, SessionSinkName(local))
+		body, err := ch.query(ctx, "SELECT body FROM ailog.raw FINAL WHERE source = {s:String} AND id = {i:String} LIMIT 1 FORMAT RawBLOB",
+			map[string]string{"s": sessionSource, "i": f[3]}, nil)
 		if err != nil {
 			return n, err
 		}
