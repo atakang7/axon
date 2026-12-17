@@ -2106,8 +2106,10 @@ async function pickHub(browser) {
   const want = String(browser || "").trim().toLowerCase();
   if (!want) return pickedHub;
   const named = () => HUBS.find((h) => h.name.toLowerCase() === want) || discovered.get(want);
-  const hub = named() || (await discoverHubs(), named());
-  if (!hub) throw new Error(HUBS.length > 1 ? `Unknown browser "${browser}". Use ${HUBS.map((h) => h.name).join(" or ")}.` : "Only one browser is set up here; leave browser out.");
+  // A hub also answers to its machine's own name (zperson for pc).
+  const own = async () => { for (const h of HUBS) { const st = await hubGetStatus(700, h).catch(() => null); if (st && String(st.name || "").toLowerCase() === want) return h; } return null; };
+  const hub = named() || (await own()) || (await discoverHubs(), named());
+  if (!hub) throw new Error(HUBS.length > 1 ? `Unknown browser "${browser}". Use ${HUBS.map((h) => h.name).join(" or ")}.` : `Unknown browser "${browser}". Only ${(HUBS[0] || LOCAL_HUB).name || "this machine's"} Chrome is set up here; leave browser out.`);
   return hub;
 }
 
