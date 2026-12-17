@@ -6,13 +6,15 @@ How Axon (`axon` / `axon`) is continuously improved, audited, benchmarked, and s
 
 ## 1. Core Loop — 2-Minute Maze-Gate Method
 
-Fix Axon one gate at a time on **one hard, unseen task** using the fixed default runtime config (`openrouter/deepseek/deepseek-v4.1-flash-1017` via `pearl-research/fp4`, `reasoning_effort: "low"`):
+Fix Axon one gate at a time on **one hard, unseen task** using the fixed default runtime config (`openrouter/deepseek/deepseek-v4.1-flash-1214` via `pearl-research/fp4Vision`, `reasoning_effort: "low"`):
 
 1. **Run a clean baseline** on an unseen, production-hard task (no warm-up, no manual hints).
 2. **Audit every 2 minutes** across all 5 layers (live trace, `<think>` reasoning, tool calls, files, and actual rendered outputs).
 3. **Cut or Continue:**
    - **All 5 layers green** → let the run continue to the next 2-minute gate.
-   - **Any layer red** → **stop the run immediately**, root-cause the failure, and design a **generalized fix** (never overfit to the task).
+   - **Any layer red** → **stop the run immediately** and root-cause the failure:
+     - **Model's own limit** → leave it; do not change the harness for it.
+     - **Harness weakness** → design a **generalized fix**; never overfit the harness to the task or the model.
 4. **Ship Rapidly:** run targeted `go test`, commit, tag `v2.17.xx`, push `main`, rebuild and install `axon` + `axon`.
 5. **Re-run clean A/B** on the same task to verify the fix moved the numbers and quality.
 6. **Record Raw Numbers** in `docs/BASELINES.json` and `docs/IMPROVEMENT_REPORT.md`.
