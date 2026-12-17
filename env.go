@@ -766,7 +766,7 @@ func (e *Envs) Tools() []Tool {
 		e.outputTool(),
 		{
 			Name:        "env_put",
-			Description: "Copy a file from this workspace to another machine, any size, byte for byte. A relative path lands in the folder env_exec runs in there. Use it instead of writing files through commands.",
+			Description: "Copy a file from this workspace to another machine, any size, byte for byte. A relative path lands in the folder env_exec runs in there.",
 			Schema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{

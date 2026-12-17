@@ -1592,7 +1592,7 @@ function synthesizeMaximizer(results, mode = "ask") {
 const MENTOR_TOOLS = [
   {
     name: "brother",
-    description: "Your brother: ChatGPT, and it IS the user (their memory, taste, email and connected accounts; web search, deep research, image generation, code execution). One persistent chat for the whole task. Use it for: (1) visual/taste specs & YES/NOT YET review, (2) fast architectural ideas, direction, or root-cause help when a multi-file task or stubborn bug approaches your limit, (3) anything needing the user's memory, taste, or web research. Runs in parallel with council and read tools when called in the same reply. For single-file dense logic (parsers, RFCs, algorithms, concurrency), prefer delegate_file.",
+    description: "Your brother: ChatGPT, with the user's memory, taste, email and connected accounts, web search, deep research, image generation and code execution. One persistent chat for the whole task, or a fresh one per new_chat call. Returns its answer; on visual/taste and contract work the reply opens with YES or NOT YET.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1605,12 +1605,12 @@ const MENTOR_TOOLS = [
   },
   {
     name: "council_status",
-    description: "Cheap health check: whether the council can be reached (hub up, Chrome extension connected). Fails when it cannot.",
+    description: "Cheap health check: whether the council can be reached (hub up, Chrome extension connected). Fails when it cannot be reached.",
     inputSchema: { type: "object", properties: {} },
   },
   {
     name: "council",
-    description: "Pragmatic reasoners (Claude + Gemini; ChatGPT too unless judges is narrowed), no memory of the user: use them for hard reasoning (specs, edge cases, which approach works, what will break) and to judge results; taste and direction belong to brother. Asks them simultaneously in parallel ($0 cost, 100% background tabs with background wake/scroll keepalive, waiting up to 2 minutes max so deep-thinking/web-search judges finish reliably). Automatically appends 'Answer in 3 strong sentences, condense as much as you can.' for high factual density. Supports TWO modes via continue_thread: (1) Disposable temporary judges (continue_thread=false, default) — fresh clean chat per question; (2) Long-context iterative threads (continue_thread=true) — multi-turn persistent architectural collaboration in the same live thread.",
+    description: "Pragmatic reasoners (Claude + Gemini, plus ChatGPT unless judges is narrowed) with no memory of the user. Asks them simultaneously in background tabs, waiting up to 2 minutes, and returns their replies; appends 'Answer in 3 strong sentences, condense as much as you can.' to the prompt. Two modes via continue_thread: false (default) = a fresh chat per question; true = continues the same multi-turn thread.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1624,7 +1624,7 @@ const MENTOR_TOOLS = [
   },
   {
     name: "direction_checkpoint",
-    description: "Publish clean, plain-language High-Level Direction Checkpoints & Comparison Artifacts to axon UI (no code dumps or raw logs).",
+    description: "Publish a plain-language Direction Checkpoint & Comparison Artifact to the axon UI: intent, checkpoints with status, optional comparison options with one recommended, confidence, lane, reviewer tier.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1712,7 +1712,7 @@ const BROWSER_TOOLS = [
   },
   {
     name: "focus_tab",
-    description: "Bring a tab inside Axon's Tab Group to the foreground and focus its window, mimicking a human actively opening/viewing the tab. Use when a page pauses, throttles, or refuses to load/render in the background (e.g. visibility-gated WebGL/video, lazy-loaded apps, or sites that require an active focused tab). Unlike select_page (background-only), this visibly activates the tab.",
+    description: "Bring a tab inside Axon's Tab Group to the foreground and focus its window (visible activation, unlike select_page). Waits waitMs after focusing for visibility/focus handlers.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1723,7 +1723,7 @@ const BROWSER_TOOLS = [
   },
   {
     name: "play_media",
-    description: "Start the page's music/video for real and VERIFY it plays (time advancing, unmuted, tab audible). Opens url first if given. Works in a background tab (renders it, starts with a trusted user gesture; never takes focus). Say \"playing\" to the user ONLY if the result says media: PLAYING. Also: click/new_page/navigate_page add a media: line when the page has media that should be playing.",
+    description: "Start the page's music/video in a background tab with a trusted user gesture and verify playback (time advancing, unmuted, tab audible). Opens url first if given. Returns the playback state, reported as media: PLAYING only on success.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1743,7 +1743,7 @@ const BROWSER_TOOLS = [
   },
   {
     name: "take_snapshot",
-    description: "Read the page: interactive elements with [eN] UIDs (fields show value=) plus visible text. If a dialog is open, ONLY that dialog is listed. Pass selector to read one region (a list, a message). Snapshot once before acting on an unfamiliar page; never re-snapshot just to verify an action, since click/fill/press_key already report their result.",
+    description: "Read the page: interactive elements with [eN] UIDs (fields show value=) plus visible text. If a dialog is open, only that dialog is listed. selector reads one region; full ignores an open dialog.",
     inputSchema: { type: "object", properties: { selector: { type: "string", description: "CSS selector of the region to read" }, full: { type: "boolean", description: "Whole page, ignore open dialog (bigger output)" } } },
   },
   {
@@ -1758,7 +1758,7 @@ const BROWSER_TOOLS = [
   },
   {
     name: "click",
-    description: "Click (button:\"right\" = right-click/context menu) by UID, CSS selector, or just the visible label (e.g. \"Issue refund\", \"Settings\") - no snapshot needed when you know the label. Waits up to 2.5s and returns what changed: dialog opened/closed, page alerts/toasts (e.g. 'Message sent' or an error), URL change. Trust this report as verification.",
+    description: "Click (button:\"right\" = right-click/context menu) by UID, CSS selector, or visible label. Waits up to 2.5s and returns what changed: dialog opened/closed, page alerts/toasts, URL change.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1809,7 +1809,7 @@ const BROWSER_TOOLS = [
   {"name":"form_autopilot","description":"Fastest way through any form or multi-step application. Give ALL answers up front; it runs every screen itself (matches questions by label, fills text/dropdowns/choices, uploads files, checks consent boxes, clicks Next/Continue/Submit) until the confirmation. It returns early only for questions it has no answer for, page errors, or a stuck screen: then call it again with just the missing answers (filled fields are kept). Draft the answers from the user facts BEFORE the page loads. Keys are short question phrases (\"first name\", \"last name\", \"email\", \"phone\", \"country\", \"city\", \"current job title\", \"years of experience\", \"highest degree\", \"authorized to work\", \"sponsorship\", \"notice period\", \"salary\", \"how did you hear\", \"linkedin\", \"gender\"...); values are the answer or option text.","inputSchema":{"type":"object","properties":{"answers":{"type":"object","description":"{question phrase: answer}. Use specific phrases (\"first name\", not \"name\")."},"files":{"type":"object","description":"{file field phrase: absolute path}, e.g. {\"resume\": \"C:/.../cv.pdf\"}"},"submit":{"type":"boolean","description":"Allow the final Submit/Apply click (default true; the user authorized it)."},"pageId":{"type":"number"}},"required":["answers"]}},
   {
     name: "batch",
-    description: "Run several browser actions in ONE call, in order, stopping at the first error (e.g. fill_form all fields + upload_file + click \"Next\"). Plan the whole step first, then send it as one batch. Returns each action's short result and the final screen in full.",
+    description: "Run several browser actions in ONE call, in order, stopping at the first error. Returns each action's short result and the final screen in full.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1827,7 +1827,7 @@ const BROWSER_TOOLS = [
   },
   {
     name: "fill_form",
-    description: "Fill a whole form screen in ONE call: text fields, native selects, custom dropdowns/comboboxes (the \"Select One\" buttons; value = option text, it opens, searches, picks and verifies), multiselect/autocomplete, radio/checkbox questions (uid=question text, value=option text). uid may be the field label or snapshot uid. Never click dropdown options yourself. Returns each field's actual value; MISMATCH means it was rejected.",
+    description: "Fill a whole form screen in ONE call: text fields, native selects, custom dropdowns/comboboxes (value = option text; the tool opens, searches, picks and verifies), multiselect/autocomplete, radio/checkbox questions (uid=question text, value=option text). uid may be the field label or snapshot uid. Returns each field's actual value; MISMATCH means it was rejected.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1879,7 +1879,7 @@ const BROWSER_TOOLS = [
   },
   {
     name: "evaluate_script",
-    description: "Run JavaScript in the page. Returns BLOCKED on CSP/Trusted-Types sites (Gmail, Google Docs, GitHub); then do not retry, use take_snapshot/click/fill. With filePath the result is written to that local file instead of returned (for bulk data: scrapers, exports), and the script may run up to timeout seconds.",
+    description: "Run JavaScript in the page. With filePath the result is written to that local file instead of returned, and the script may run up to timeout seconds. Returns BLOCKED on CSP/Trusted-Types sites (Gmail, Google Docs, GitHub).",
     inputSchema: {
       type: "object",
       properties: {

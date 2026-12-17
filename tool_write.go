@@ -25,16 +25,14 @@ import (
 //
 // Ordering now runs narrowest-first and names the condition for save in terms
 // of the edit rather than the model's context.
-const writeDescription = `Write to a file. Choose the mode by the size of the change, not by how much of the file you happen to have in hand.
-  - replace_string: replace one exact occurrence of old_str. This is the normal way to change a file that already exists. Include enough surrounding context in old_str for the match to be unique.
-  - replace_lines: replace lines [start_line, end_line]. Use when the text is long or awkward to quote exactly. Take the numbers from a fresh read of the file, not from memory, and include every line you intend to replace — a range that stops one line short silently deletes whatever closed the block.
-  - insert_at_line: insert before start_line (1-based). Use to add without disturbing what is already there.
-  - save: set the file's full contents. Correct for a new file, or when genuinely replacing nearly all of an existing one.
-  - edits: several exact replacements in one call, in one file or many: [{path, old_str, content}, ...] (path defaults to the top-level path; mode is not needed). All of them apply or none do. Use it whenever a change has more than one hunk: one call instead of one per hunk.
+const writeDescription = `Write to a file. Modes:
+  - replace_string: replace one exact occurrence of old_str.
+  - replace_lines: replace lines [start_line, end_line].
+  - insert_at_line: insert before start_line (1-based).
+  - save: set the file's full contents (creates the file).
+  - edits: several exact replacements in one call, in one file or many: [{path, old_str, content}, ...] (path defaults to the top-level path). All of them apply or none do.
 
-Having just read a file is not a reason to rewrite it. A full rewrite costs output in proportion to the file's size instead of the change's, and it silently drops anything you did not carry over.
-
-Writes are atomic (tmp + rename) and each one is recorded so it can be reverted. Write code indented as it should stay. After a write the result reports a check of what was written: Go is gofmt'ed and its package built, JSON parsed, Python compiled, JavaScript syntax-checked. "check: FAILED" means the edit broke something: fix it before anything else.`
+Writes are atomic (tmp + rename) and each one is recorded so it can be reverted. After a write the result reports a check of what was written: Go is gofmt'ed and its package built, JSON parsed, Python compiled, JavaScript syntax-checked.`
 
 type writeInput struct {
 	Edits     []writeEdit `json:"edits"`

@@ -22,9 +22,7 @@ import (
 // EXEC
 // ---------------------------------------------------------------------------
 
-const execDescription = `Run a shell command. Like a terminal: each command starts in the directory the previous one ended in (inside the workspace) and sees the variables earlier commands exported; the result's dir line says where it ran. Long output keeps its last tail_lines lines plus any error lines from the part cut off. Never pipe test or build commands through | tail or | head — bash already trims output via tail_lines, and piping buffers stdout so a hanging test times out with zero output. Pass timeout_seconds (e.g. 20) for tests that start servers or sockets.
-Set run_in_background=true for any command that *might* wait — servers, watchers, HTTP clients (curl/wget against any service, including ones you just started), database clients, anything reading stdin or a socket, anything connecting to a host you don't fully control. The rule is the chance of hanging, not the certainty: if you'd be surprised by either outcome, go background. Foreground is for commands you know terminate on their own (build, vet, test, format, file I/O, deterministic CPU work). Background returns a shell_id immediately; use bash_output to read logs and kill_shell to stop.
-Stdin is always /dev/null — interactive commands (prompts, REPLs, password reads) WILL hang. Use non-interactive flags (-y, --yes, --non-interactive) instead.`
+const execDescription = `Run a shell command. Each command starts in the directory the previous one ended in (inside the workspace) and sees the variables earlier commands exported; the result's dir line says where it ran. Output is trimmed to its last tail_lines lines plus any error lines from the part cut off. Stdin is /dev/null, so commands that prompt for input wait forever. A command still running after the foreground window becomes a background job returning a shell_id; set run_in_background=true to return a shell_id immediately. A long-running command is awaited up to timeout_seconds.`
 
 type execInput struct {
 	Command         string `json:"command"`
@@ -328,7 +326,7 @@ func numberedErrorLines(out string, hidden, offset int) []string {
 // maxRescuedLines bounds the error lines kept from hidden output.
 const maxRescuedLines = 25
 
-const bashOutputDescription = `Wait for a background shell and read its new output since the last read. Returns as soon as the shell exits or until matches, else after wait_seconds (default 20, up to 300). Pass wait_seconds: 0 to read without waiting.
+const bashOutputDescription = `Wait for a background shell and read its new output since the last read. Returns as soon as the shell exits or until matches, else after wait_seconds (default 20, up to 300). wait_seconds: 0 reads without waiting.
   - until: optional regex; return as soon as new output matches it (e.g. "Running on|ERROR").
   - tail_lines: optional. Keep only the last N lines of the delta.
   - max_bytes: optional. Cap returned bytes (tail kept). Default ~32 KiB.`
@@ -453,7 +451,7 @@ func bashOutputNext(sh *bgShell, status, out string, wait int, matched bool, unt
 	return n + "or kill_shell(" + sh.ID + ") to stop it.\n"
 }
 
-const killShellDescription = `Stop a background shell (SIGTERM, then SIGKILL after grace). Always kill servers you started — sessions do not leak processes, but cleaning up early frees ports.`
+const killShellDescription = `Stop a background shell (SIGTERM, then SIGKILL after grace). The process and its port are freed.`
 
 func KillShellTool(shells *BackgroundShells, lim Limits) Tool {
 	return Tool{

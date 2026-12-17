@@ -78,8 +78,7 @@ func ledgerOf(ws Workspace) *fileLedger {
 // read_file
 // ---------------------------------------------------------------------------
 
-const readFileDescription = `Read a file, with line numbers ("N<tab>text"). Reads up to 2000 lines from offset (1-based); pass offset and limit for a part of a long file. A directory returns its tree two levels deep.
-Read every file you will edit before editing it. Read several files at once by making several read_file calls in one reply.`
+const readFileDescription = `Read a file, with line numbers ("N<tab>text"). Reads up to 2000 lines from offset (1-based); pass offset and limit for a part of a long file. A directory returns its tree two levels deep.`
 
 // ReadFileTool reads a file or lists a directory.
 func ReadFileTool(ws Workspace, lim Limits) Tool {
@@ -180,8 +179,7 @@ func readLineRange(abs string, offset, limit, maxBytes int) (string, int, int, e
 // edit and write_file
 // ---------------------------------------------------------------------------
 
-const editDescription = `Replace exact text in a file. old_string must appear in the file exactly once (copy it from read_file output, without the line-number prefix, with enough surrounding lines to be unique), or set replace_all to replace every occurrence. The file must have been read first.
-For several changes, make several edit calls in one reply. The result ends with a check of what was written (Go is formatted and built; JSON, Python and JavaScript are syntax-checked): "check: FAILED" means the edit broke something; fix that first.`
+const editDescription = `Replace exact text in a file. old_string must appear in the file exactly once, or set replace_all to replace every occurrence. The file must have been read first. The result ends with a check of what was written (Go is formatted and built; JSON, Python and JavaScript are syntax-checked).`
 
 // EditTool replaces exact text in one file.
 func EditTool(ws Workspace) Tool {
@@ -350,8 +348,7 @@ func WriteFileTool(ws Workspace) Tool {
 // bash
 // ---------------------------------------------------------------------------
 
-const bashDescription = `Run a shell command and return its output and exit code. The shell keeps its working directory and exported variables between calls, like a terminal. Long output keeps its last lines plus any error lines from the part cut off. Do not pipe through | tail or | head; output is already trimmed.
-A command still running after 10 s moves to the background on its own and you get a shell_id: wait for it with bash_output (20 s by default, wait_seconds up to 300), stop it with kill_shell. So run servers, builds and tests plainly; no &, nohup, sleep or timeout needed. Commands get no stdin: pass flags such as -y. Prefer read_file, grep and glob over cat, grep and find.`
+const bashDescription = `Run a shell command and return its output and exit code. The shell keeps its working directory and exported variables between calls. Output is trimmed by the tool: it keeps the last lines plus any error lines from the part cut off. A command still running after 10 s moves to the background on its own and returns a shell_id. Commands get no stdin.`
 
 // BashTool runs shell commands.
 func BashTool(ws Workspace, shells *BackgroundShells, lim Limits) Tool {
@@ -387,7 +384,7 @@ func BashTool(ws Workspace, shells *BackgroundShells, lim Limits) Tool {
 // grep and glob
 // ---------------------------------------------------------------------------
 
-const grepDescription = `Search file contents with a regular expression (ripgrep syntax). Returns matching lines as path:line:text. Narrow with path (a directory or file) and glob (e.g. "*.go"). Use it to find definitions, callers and uses before reading.`
+const grepDescription = `Search file contents with a regular expression (ripgrep syntax). Returns matching lines as path:line:text. Narrow with path (a directory or file) and glob (e.g. "*.go").`
 
 // GrepTool searches file contents.
 func GrepTool(ws Workspace, lim Limits) Tool {
@@ -531,7 +528,7 @@ func globRegexp(pattern string) (*regexp.Regexp, error) {
 // todo_write
 // ---------------------------------------------------------------------------
 
-const todoDescription = `Keep the plan for multi-step work: the whole list each time, each item pending, in_progress or completed, exactly one in_progress while working. Write it before the first change of a multi-step task and update it as items finish. Skip it for single-step work.`
+const todoDescription = `Store the plan for multi-step work: the whole list each time, each item pending, in_progress or completed. The tool requires exactly one item in_progress.`
 
 // Todo is one item of the plan.
 type Todo struct {

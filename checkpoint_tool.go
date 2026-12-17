@@ -25,8 +25,7 @@ type gitCheckpointStore struct {
 	snaps []gitSnap
 }
 
-const gitCheckpointDesc = `Save or restore lightweight git working-tree checkpoints without touching commits, branches, or git stash.
-Use action="save" before risky multi-file refactors, action="list" to inspect saved checkpoints, and action="restore" to snap back cleanly if edits break the build or tests.`
+const gitCheckpointDesc = `Save or restore lightweight git working-tree checkpoints without touching commits, branches, or git stash. action="save" records the current tree with an optional label, action="list" lists saved checkpoints, action="restore" restores one (defaults to most recent).`
 
 // GitCheckpointTool creates and restores zero-pollution git tree snapshots of
 // the working directory so multi-file edits can be undone in one step.
