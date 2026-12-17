@@ -251,7 +251,6 @@ func shrink(raw []byte) ([]byte, string) {
 
 func (s ClickHouseSink) putImages(ctx context.Context, imgs []chImage) error {
 	var rows bytes.Buffer
-	enc := json.NewEncoder(&rows)
 	for _, im := range imgs {
 		if _, done := sentImages.Load(im.path); done {
 			continue
@@ -262,15 +261,17 @@ func (s ClickHouseSink) putImages(ctx context.Context, imgs []chImage) error {
 		}
 		body, mime := shrink(raw)
 		sum := sha256.Sum256(body)
-		if err := enc.Encode(map[string]string{"sha": hex.EncodeToString(sum[:]), "source": im.source, "session": im.session, "path": im.path, "mime": mime, "body": string(body)}); err != nil {
-			return err
+		// RowBinary: the pixels go as they are (JSON text would mangle them).
+		for _, f := range []string{hex.EncodeToString(sum[:]), im.source, im.session, im.path, mime, string(body)} {
+			rows.Write(binary.AppendUvarint(nil, uint64(len(f))))
+			rows.WriteString(f)
 		}
 		sentImages.Store(im.path, true)
 	}
 	if rows.Len() == 0 {
 		return nil
 	}
-	_, err := s.query(ctx, "INSERT INTO ailog.images (sha, source, session, path, mime, body) FORMAT JSONEachRow", nil, rows.Bytes())
+	_, err := s.query(ctx, "INSERT INTO ailog.images (sha, source, session, path, mime, body) FORMAT RowBinary", nil, rows.Bytes())
 	return err
 }
 
@@ -395,9 +396,16 @@ func (s ClickHouseSink) fetchImage(ctx context.Context, path, dir string) string
 	if !ok || sha == "" {
 		return ""
 	}
+	// Pixels sent as JSON text before v2.17.136 were mangled: a copy that
+	// does not match its hash is never used.
+	if sum := sha256.Sum256([]byte(data)); hex.EncodeToString(sum[:]) != sha {
+		return ""
+	}
 	local := filepath.Join(dir, sha+".jpg")
-	if _, err := os.Stat(local); err == nil {
-		return local
+	if old, err := os.ReadFile(local); err == nil {
+		if sum := sha256.Sum256(old); hex.EncodeToString(sum[:]) == sha {
+			return local
+		}
 	}
 	if os.MkdirAll(dir, 0o755) != nil || os.WriteFile(local, []byte(data), 0o644) != nil {
 		return ""

@@ -25,7 +25,20 @@ func TestClickHouseSinkStoresSessionsAndImages(t *testing.T) {
 		}
 		q := r.URL.Query().Get("query")
 		switch {
-		case strings.HasPrefix(q, "INSERT INTO ailog.raw"), strings.HasPrefix(q, "INSERT INTO ailog.images"):
+		case strings.HasPrefix(q, "INSERT INTO ailog.images"):
+			body, _ := io.ReadAll(r.Body)
+			for len(body) > 0 {
+				var f []string
+				for i := 0; i < 6; i++ {
+					v, rest, ok := readRowBinaryString(body)
+					if !ok {
+						t.Fatal("bad RowBinary")
+					}
+					f, body = append(f, v), rest
+				}
+				images = append(images, map[string]string{"sha": f[0], "source": f[1], "session": f[2], "path": f[3], "mime": f[4], "body": f[5]})
+			}
+		case strings.HasPrefix(q, "INSERT INTO ailog.raw"):
 			sc := bufio.NewScanner(r.Body)
 			sc.Buffer(nil, 64<<20)
 			for sc.Scan() {
