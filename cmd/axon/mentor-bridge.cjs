@@ -2511,17 +2511,17 @@ function startStdioServer(mode) {
         if (mode === "browser") { const __k = p.name + JSON.stringify(p.arguments || {}); const __busy = Date.now() - __m.last < 600000;
           let __no = "";
           if (__busy && __m.n >= Number(process.env.AXON_BROWSER_BUDGET || 400) && !/close_page|list_pages/.test(p.name)) __no = "BUDGET SPENT (" + (process.env.AXON_BROWSER_BUDGET || 400) + " browser calls). No more browser actions. Write your final answer now from the action reports you already have; mark anything unconfirmed as unconfirmed.";
-          else if (__busy && __m.seen.get(__k) && !/close_page|list_pages|take_snapshot|click|press_key/.test(p.name)) __no = "Refused: identical to an earlier call, same input gives the same result. Use what you got, or finish.";
+          else if (__busy && __m.lastOk === __k && !/close_page|list_pages|take_snapshot|click|press_key/.test(p.name)) __no = "Refused: identical to the call just before, which succeeded, same input gives the same result. Use what you got, or finish.";
           if (__no) { __m.last = Date.now(); write({ jsonrpc: "2.0", id: req.id, result: { isError: true, content: [{ type: "text", text: __no }] } }); return; } }
         let text = mode === "browser"
           ? await handleBrowserTool(p.name, p.arguments || {})
           : await handleMentorTool(p.name, p.arguments || {});
-        if (mode === "browser") text = __meter(p.name, p.arguments || {}, __t0, apFormHint(p.name, text), false);
+        if (mode === "browser") { __m.lastOk = /^(mcp tool error|Error|Timed out)/i.test(text) ? "" : p.name + JSON.stringify(p.arguments || {}); text = __meter(p.name, p.arguments || {}, __t0, apFormHint(p.name, text), false); }
         write({ jsonrpc: "2.0", id: req.id, result: { content: [{ type: "text", text }] } });
       } else {
         write({ jsonrpc: "2.0", id: req.id, error: { code: -32601, message: `Method not found: ${req.method}` } });
       }
-    } catch (err) {
+    } catch (err) { __m.lastOk = "";
       write({
         jsonrpc: "2.0",
         id: req.id,
