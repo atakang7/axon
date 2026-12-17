@@ -20,7 +20,7 @@ import (
 
 const (
 	toolDelegate         = "delegate_file"
-	delegateTimeout      = 190 * time.Second
+	delegateTimeout      = 300 * time.Second // a full hero module from a web chat often takes 3-4 min; 190 s cut them off
 	delegateBudget       = 6         // coding runs (generous safety valve; never artificially blocks frontier help)
 	visualDelegateBudget = 10        // multi-stage visual/creative runs (hero assets + cinematography/lighting + polish)
 	delegateContext      = 60 * 1024 // bytes of files sent along
@@ -431,7 +431,13 @@ func (a *Agent) delegatePrompt(path string, extra []string, test string, files [
 	}
 	left := delegateContext
 	seen := map[string]bool{}
-	allContext := append(append([]string{}, allTargets...), files...)
+	// The locked ideal travels with every delegation: brother judges and writes
+	// against the user's target, not only the small model's summary of it.
+	contract := strings.TrimSpace(a.settings.Review.Contract)
+	if contract == "" {
+		contract = "CONTRACT.md"
+	}
+	allContext := append(append(append([]string{}, allTargets...), contract), files...)
 	for i, f := range allContext {
 		if isImagePath(f) {
 			continue

@@ -62,6 +62,19 @@ func TestDelegateFileSavesBrothersCode(t *testing.T) {
 	}
 }
 
+func TestDelegatePromptCarriesContract(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "CONTRACT.md"), []byte("ideal: walnut, photographed not rendered"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := &Session{Cwd: dir, Messages: []Msg{{Role: "user", Content: "build the page"}}}
+	a := &Agent{session: s}
+	got := a.delegatePrompt("model.js", nil, "", nil, "")
+	if !strings.Contains(got, "photographed not rendered") {
+		t.Fatalf("brother was not handed the contract:\n%s", got)
+	}
+}
+
 func TestCodeBlocks(t *testing.T) {
 	blocks, rest := codeBlocks("hi\n````md\na\n```\nb\n```\nc\n````\nbye\n```\nx\n```")
 	if len(blocks) != 2 || blocks[0] != "a\n```\nb\n```\nc\n" || blocks[1] != "x\n" || rest != "hi\nbye" {
