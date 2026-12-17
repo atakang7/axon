@@ -76,7 +76,8 @@ function readSessionHistory(sessionPath) {
         // The log records whether the call failed; a command's own exit code
         // shows on its row, and words like "error" in output are just output.
         event.status = item.tool_failed ? "error" : "done";
-        addToolImages(event, [...argImages(event), ...resultImages(event)], session.cwd);
+        // The message's own images come first: a synced session points them at this machine's copies.
+        addToolImages(event, [...(item.images || []), ...argImages(event), ...resultImages(event)], session.cwd);
       }
     }
   }

@@ -368,15 +368,6 @@ func (s ClickHouseSink) localImages(ctx context.Context, body []byte, dir string
 				imgs[i], changed = l, true
 			}
 		}
-		// A tool's "screenshot saved to <path>" is how the UI finds the picture.
-		if text, ok := msg["content"].(string); ok {
-			for _, g := range savedImageRe.FindAllStringSubmatch(text, -1) {
-				if l := local(g[1]); l != "" {
-					text, changed = strings.ReplaceAll(text, g[1], l), true
-				}
-			}
-			msg["content"] = text
-		}
 	}
 	if !changed {
 		return body
