@@ -106,7 +106,7 @@ func (e *Envs) execTool() Tool {
 				"env":     map[string]any{"type": "string", "description": "environment name from env_list"},
 				"command": map[string]any{"type": "string"},
 				"dir":     map[string]any{"type": "string", "description": "subfolder of the workspace (optional)"},
-				"timeout": map[string]any{"type": "integer", "description": "seconds before the command is killed, default 600"},
+				"timeout": map[string]any{"type": "integer", "description": "seconds before the command is killed; default none, it runs until it ends"},
 			},
 			"required": []string{"env", "command"},
 		},

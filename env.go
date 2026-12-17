@@ -242,11 +242,12 @@ func (d *EnvDaemon) handleExec(w http.ResponseWriter, r *http.Request) {
 			dir = filepath.Join(dir, req.Dir)
 		}
 	}
-	timeout := 10 * time.Minute
+	// A command runs until it ends or its caller goes away, unless the
+	// caller asked for a limit.
+	ctx, cancel := context.WithCancel(r.Context())
 	if req.Timeout > 0 {
-		timeout = time.Duration(req.Timeout) * time.Second
+		ctx, cancel = context.WithTimeout(r.Context(), time.Duration(req.Timeout)*time.Second)
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
 
 	cmd := shellCommand(ctx, req.Command)
@@ -476,7 +477,7 @@ type Envs struct {
 
 func (e *Envs) client() *http.Client {
 	if e.http == nil {
-		e.http = &http.Client{Timeout: 15 * time.Minute}
+		e.http = &http.Client{} // a long command may run for hours
 	}
 	return e.http
 }
