@@ -344,20 +344,38 @@ func (s ClickHouseSink) localImages(ctx context.Context, body []byte, dir string
 	}
 	msgs, _ := sess["messages"].([]any)
 	changed := false
+	got := map[string]string{}
+	local := func(path string) string {
+		if path == "" {
+			return ""
+		}
+		if l, ok := got[path]; ok {
+			return l
+		}
+		l := ""
+		if _, err := os.Stat(path); err != nil {
+			l = s.fetchImage(ctx, path, dir)
+		}
+		got[path] = l
+		return l
+	}
 	for _, m := range msgs {
 		msg, _ := m.(map[string]any)
 		imgs, _ := msg["images"].([]any)
 		for i, p := range imgs {
 			path, _ := p.(string)
-			if path == "" {
-				continue
+			if l := local(path); l != "" {
+				imgs[i], changed = l, true
 			}
-			if _, err := os.Stat(path); err == nil {
-				continue
+		}
+		// A tool's "screenshot saved to <path>" is how the UI finds the picture.
+		if text, ok := msg["content"].(string); ok {
+			for _, g := range savedImageRe.FindAllStringSubmatch(text, -1) {
+				if l := local(g[1]); l != "" {
+					text, changed = strings.ReplaceAll(text, g[1], l), true
+				}
 			}
-			if local := s.fetchImage(ctx, path, dir); local != "" {
-				imgs[i], changed = local, true
-			}
+			msg["content"] = text
 		}
 	}
 	if !changed {
