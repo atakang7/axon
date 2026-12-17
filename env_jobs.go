@@ -99,7 +99,7 @@ func (j *envJobs) forget(id string) {
 func (e *Envs) execTool() Tool {
 	return Tool{
 		Name:        "env_exec",
-		Description: "Run a shell command on another machine. It runs inside the same shared workspace folder, so files written here are already there. Use it when this machine lacks what the command needs. A command still running after 15 s becomes a job: you get its id at once and keep working; collect it with env_output.",
+		Description: "Run a shell command on another machine. It runs in that machine's own folder, which is not this workspace unless env_list shows it mounted: copy files over with env_put first and back with env_fetch. Use it when this machine lacks what the command needs. A command still running after 15 s becomes a job: you get its id at once and keep working; collect it with env_output.",
 		Schema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{

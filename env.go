@@ -26,6 +26,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -156,6 +157,7 @@ func (d *EnvDaemon) Handler() http.Handler {
 	mux.HandleFunc("POST /exec", d.auth(d.handleExec))
 	mux.HandleFunc("POST /fetch", d.auth(d.handleFetch))
 	mux.HandleFunc("POST /mount", d.auth(d.handleMount))
+	mux.HandleFunc("POST /put", d.auth(d.handlePut))
 	return mux
 }
 
@@ -259,6 +261,44 @@ func shellCommand(ctx context.Context, command string) *exec.Cmd {
 		return exec.CommandContext(ctx, "powershell", "-NoProfile", "-NonInteractive", "-Command", command)
 	}
 	return exec.CommandContext(ctx, "sh", "-c", command)
+}
+
+// handlePut writes the request body to ?path on this machine. A relative
+// path lands in the folder commands run in, so a command finds it there.
+func (d *EnvDaemon) handlePut(w http.ResponseWriter, r *http.Request) {
+	p := r.URL.Query().Get("path")
+	if p == "" {
+		http.Error(w, "need path", http.StatusBadRequest)
+		return
+	}
+	if strings.HasPrefix(p, "~") {
+		home, _ := os.UserHomeDir()
+		p = filepath.Join(home, p[1:])
+	} else if !filepath.IsAbs(p) {
+		base := d.mount
+		if base == "" {
+			base = d.Folder
+		}
+		p = filepath.Join(base, p)
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	f, err := os.Create(p)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	n, err := io.Copy(f, r.Body)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, map[string]any{"path": p, "bytes": n})
 }
 
 func (d *EnvDaemon) handleFetch(w http.ResponseWriter, r *http.Request) {
@@ -583,6 +623,44 @@ func (e *Envs) Exec(ctx context.Context, name, command, dir string, timeout int)
 	return r.Output, r.Exit, nil
 }
 
+// Put copies src, a file in this axon's workspace, to path on the named
+// environment; a relative path lands where its commands run. It returns the
+// full path written there.
+func (e *Envs) Put(ctx context.Context, name, src, path string) (string, int64, error) {
+	st, err := e.find(ctx, name)
+	if err != nil {
+		return "", 0, err
+	}
+	if !filepath.IsAbs(src) {
+		src = filepath.Join(e.Local, src)
+	}
+	f, err := os.Open(src)
+	if err != nil {
+		return "", 0, err
+	}
+	defer f.Close()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+st.Addr+"/put?path="+url.QueryEscape(path), f)
+	if err != nil {
+		return "", 0, err
+	}
+	req.Header.Set("Authorization", "Bearer "+e.Token)
+	resp, err := e.client().Do(req)
+	if err != nil {
+		return "", 0, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return "", 0, fmt.Errorf("%s /put: %s", st.Addr, strings.TrimSpace(string(msg)))
+	}
+	var r struct {
+		Path  string `json:"path"`
+		Bytes int64  `json:"bytes"`
+	}
+	err = json.NewDecoder(resp.Body).Decode(&r)
+	return r.Path, r.Bytes, err
+}
+
 // Fetch copies a file from the named environment's own disk into dest, a
 // path inside this axon's workspace.
 func (e *Envs) Fetch(ctx context.Context, name, path, dest string) (int64, error) {
@@ -633,6 +711,30 @@ func (e *Envs) Tools() []Tool {
 		},
 		e.execTool(),
 		e.outputTool(),
+		{
+			Name:        "env_put",
+			Description: "Copy a file from this workspace to another machine, any size, byte for byte. A relative path lands in the folder env_exec runs in there. Use it instead of writing files through commands.",
+			Schema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"env":  map[string]any{"type": "string"},
+					"src":  map[string]any{"type": "string", "description": "file in this workspace"},
+					"path": map[string]any{"type": "string", "description": "where to put it on that machine; relative = its command folder, ~ = its home"},
+				},
+				"required": []string{"env", "src", "path"},
+			},
+			Fn: func(ctx context.Context, args json.RawMessage) (string, error) {
+				var a struct{ Env, Src, Path string }
+				if err := json.Unmarshal(args, &a); err != nil {
+					return "", err
+				}
+				full, n, err := e.Put(ctx, a.Env, a.Src, a.Path)
+				if err != nil {
+					return "", err
+				}
+				return fmt.Sprintf("copied %d bytes to %s:%s", n, a.Env, full), nil
+			},
+		},
 		{
 			Name:        "env_fetch",
 			Description: "Copy a file from another machine's own disk (e.g. ~/Documents/spec.pdf on pc) into this workspace.",
