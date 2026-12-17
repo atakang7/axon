@@ -84,7 +84,7 @@ func TestClickHouseSinkStoresSessionsAndImages(t *testing.T) {
 	f.Close()
 	sess, _ := json.Marshal(map[string]any{"started_at": "2026-12-17T10:00:00Z", "messages": []map[string]any{{"role": "user", "images": []string{pic}}}})
 
-	s := ClickHouseSink{URL: srv.URL + "/", }
+	s := ClickHouseSink{URL: srv.URL + "/"}
 	ctx := context.Background()
 	if err := PutAll(ctx, s, map[string][]byte{"sessions/axon/host/abc.json": sess, "records/axon/host/r1.json": []byte(`{}`)}); err != nil {
 		t.Fatal(err)
