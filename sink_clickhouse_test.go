@@ -78,7 +78,7 @@ func TestClickHouseSinkStoresSessionsAndImages(t *testing.T) {
 	if r := rows["axon|host/abc"]; r["started"] != "2026-12-17 10:00:00.000" || r["body"] != string(sess) {
 		t.Fatalf("session row = %v", r)
 	}
-	if rows["axon-records|host/r1"] == nil {
+	if rows["axon|@records/axon/host/r1.json"] == nil {
 		t.Fatalf("record row missing: %v", rows)
 	}
 	if len(images) != 1 || images[0]["mime"] != "image/jpeg" || images[0]["path"] != pic {

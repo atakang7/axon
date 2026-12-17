@@ -78,28 +78,23 @@ func (s ClickHouseSink) query(ctx context.Context, q string, params map[string]s
 	return out, nil
 }
 
-// row splits a sink name into its ailog.raw source and id.
+// chRow gives a sink name its ailog.raw source and id. Every file axon writes is
+// source "axon": a session of this app keeps its plain id, and any other file
+// (another app's sessions, live state, records) keeps its whole path behind "@".
+// One source means one mapping; a folder name never becomes a new source.
 func chRow(name string) (source, id string) {
-	parts := strings.SplitN(strings.Trim(name, "/"), "/", 3)
-	if len(parts) < 3 {
-		return AppName() + "-other", strings.TrimSuffix(name, ".json")
+	name = strings.Trim(name, "/")
+	if rest, ok := strings.CutPrefix(name, "sessions/axon/"); ok {
+		return "axon", strings.TrimSuffix(rest, ".json")
 	}
-	kind, app, rest := parts[0], parts[1], strings.TrimSuffix(parts[2], ".json")
-	if kind == "sessions" {
-		return app, rest
-	}
-	return app + "-" + kind, rest
+	return "axon", "@" + name
 }
 
 func chName(source, id string) string {
-	app, kind, ok := strings.Cut(source, "-")
-	if !ok {
-		return "sessions/" + source + "/" + id + ".json"
+	if path, ok := strings.CutPrefix(id, "@"); ok {
+		return path
 	}
-	if kind == "records" {
-		return kind + "/" + app + "/" + id + ".json"
-	}
-	return kind + "/" + app + "/" + id
+	return "sessions/" + source + "/" + id + ".json"
 }
 
 func (s ClickHouseSink) Put(ctx context.Context, name string, data []byte) error {
