@@ -78,10 +78,11 @@ func (s ClickHouseSink) query(ctx context.Context, q string, params map[string]s
 	return out, nil
 }
 
-// chRow gives a sink name its ailog.raw source and id. Every file axon writes is
-// source "axon": a session of this app keeps its plain id, and any other file
-// (another app's sessions, live state, records) keeps its whole path behind "@".
-// One source means one mapping; a folder name never becomes a new source.
+// isChat is true for a chat session; only chats go to ailog.raw.
+func isChat(name string) bool { return strings.HasPrefix(strings.TrimLeft(name, "/"), "sessions/") }
+
+// chRow gives a chat its ailog.raw source and id: always source "axon". A session
+// of this app keeps its plain id; another app's (standard-ui) keeps its path behind "@".
 func chRow(name string) (source, id string) {
 	name = strings.Trim(name, "/")
 	if rest, ok := strings.CutPrefix(name, "sessions/axon/"); ok {
@@ -106,7 +107,16 @@ func (s ClickHouseSink) PutAll(ctx context.Context, files map[string][]byte) err
 	var rows bytes.Buffer
 	enc := json.NewEncoder(&rows)
 	var imgs []chImage
+	var state bytes.Buffer
+	stateEnc := json.NewEncoder(&state)
 	for name, data := range files {
+		if !isChat(name) {
+			// axon's own state (live locks, run records) is not a chat: it has its own table.
+			if err := stateEnc.Encode(map[string]string{"path": strings.Trim(name, "/"), "body": string(data)}); err != nil {
+				return err
+			}
+			continue
+		}
 		source, id := chRow(name)
 		var head struct {
 			StartedAt string `json:"started_at"`
@@ -123,6 +133,14 @@ func (s ClickHouseSink) PutAll(ctx context.Context, files map[string][]byte) err
 			imgs = append(imgs, sessionImages(source, id, data)...)
 		}
 	}
+	if state.Len() > 0 {
+		if _, err := s.query(ctx, "INSERT INTO ailog.files (path, body) FORMAT JSONEachRow", nil, state.Bytes()); err != nil {
+			return err
+		}
+	}
+	if rows.Len() == 0 {
+		return nil
+	}
 	if _, err := s.query(ctx, "INSERT INTO ailog.raw (source, id, started, body) FORMAT JSONEachRow", nil, rows.Bytes()); err != nil {
 		return err
 	}
@@ -134,9 +152,16 @@ func (s ClickHouseSink) PutAll(ctx context.Context, files map[string][]byte) err
 }
 
 func (s ClickHouseSink) Get(ctx context.Context, name string) ([]byte, error) {
-	source, id := chRow(name)
-	out, err := s.query(ctx, "SELECT body FROM ailog.raw FINAL WHERE source = {s:String} AND id = {i:String} LIMIT 1 FORMAT RawBLOB",
-		map[string]string{"s": source, "i": id}, nil)
+	var out []byte
+	var err error
+	if isChat(name) {
+		source, id := chRow(name)
+		out, err = s.query(ctx, "SELECT body FROM ailog.raw FINAL WHERE source = {s:String} AND id = {i:String} LIMIT 1 FORMAT RawBLOB",
+			map[string]string{"s": source, "i": id}, nil)
+	} else {
+		out, err = s.query(ctx, "SELECT body FROM ailog.files FINAL WHERE path = {p:String} LIMIT 1 FORMAT RawBLOB",
+			map[string]string{"p": strings.Trim(name, "/")}, nil)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -147,29 +172,28 @@ func (s ClickHouseSink) Get(ctx context.Context, name string) ([]byte, error) {
 }
 
 func (s ClickHouseSink) List(ctx context.Context, prefix string) ([]string, error) {
-	// The prefix names a kind and app ("live/", "records/axon/"): list that source.
-	parts := strings.SplitN(strings.Trim(prefix, "/"), "/", 3)
-	var sources []string
-	switch {
-	case len(parts) >= 2:
-		src, _ := chRow(parts[0] + "/" + parts[1] + "/x")
-		sources = []string{src}
-	case parts[0] == "sessions":
-		sources = []string{AppName()}
-	default:
-		sources = []string{AppName() + "-" + parts[0]}
+	var out []byte
+	var err error
+	if isChat(prefix) {
+		out, err = s.query(ctx, "SELECT DISTINCT id FROM ailog.raw WHERE source = 'axon' FORMAT TabSeparatedRaw", nil, nil)
+	} else {
+		out, err = s.query(ctx, "SELECT DISTINCT path FROM ailog.files WHERE startsWith(path, {p:String}) FORMAT TabSeparatedRaw",
+			map[string]string{"p": strings.TrimLeft(prefix, "/")}, nil)
+	}
+	if err != nil {
+		return nil, err
 	}
 	var names []string
-	for _, src := range sources {
-		out, err := s.query(ctx, "SELECT DISTINCT id FROM ailog.raw WHERE source = {s:String} FORMAT TabSeparatedRaw",
-			map[string]string{"s": src}, nil)
-		if err != nil {
-			return nil, err
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if line == "" {
+			continue
 		}
-		for _, id := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-			if n := chName(src, id); id != "" && strings.HasPrefix(n, prefix) {
-				names = append(names, n)
-			}
+		n := line
+		if isChat(prefix) {
+			n = chName("axon", line)
+		}
+		if strings.HasPrefix(n, strings.TrimLeft(prefix, "/")) {
+			names = append(names, n)
 		}
 	}
 	return names, nil

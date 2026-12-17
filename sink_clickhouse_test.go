@@ -18,6 +18,7 @@ import (
 func TestClickHouseSinkStoresSessionsAndImages(t *testing.T) {
 	rows := map[string]map[string]string{}
 	var images []map[string]string
+	files := map[string]string{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if u, p, _ := r.BasicAuth(); u != "collector" || p != "" {
 			http.Error(w, "auth", 403)
@@ -37,6 +38,19 @@ func TestClickHouseSinkStoresSessionsAndImages(t *testing.T) {
 					f, body = append(f, v), rest
 				}
 				images = append(images, map[string]string{"sha": f[0], "source": f[1], "session": f[2], "path": f[3], "mime": f[4], "body": f[5]})
+			}
+		case strings.HasPrefix(q, "INSERT INTO ailog.files"):
+			sc := bufio.NewScanner(r.Body)
+			for sc.Scan() {
+				var m map[string]string
+				json.Unmarshal(sc.Bytes(), &m)
+				files[m["path"]] = m["body"]
+			}
+		case strings.HasPrefix(q, "SELECT DISTINCT path"):
+			for p := range files {
+				if strings.HasPrefix(p, r.URL.Query().Get("param_p")) {
+					io.WriteString(w, p+"\n")
+				}
 			}
 		case strings.HasPrefix(q, "INSERT INTO ailog.raw"):
 			sc := bufio.NewScanner(r.Body)
@@ -78,8 +92,8 @@ func TestClickHouseSinkStoresSessionsAndImages(t *testing.T) {
 	if r := rows["axon|host/abc"]; r["started"] != "2026-12-17 10:00:00.000" || r["body"] != string(sess) {
 		t.Fatalf("session row = %v", r)
 	}
-	if rows["axon|@records/axon/host/r1.json"] == nil {
-		t.Fatalf("record row missing: %v", rows)
+	if files["records/axon/host/r1.json"] == "" || len(rows) != 1 {
+		t.Fatalf("a record must go to ailog.files, not raw: rows=%v files=%v", rows, files)
 	}
 	if len(images) != 1 || images[0]["mime"] != "image/jpeg" || images[0]["path"] != pic {
 		t.Fatalf("images = %d", len(images))
