@@ -59,18 +59,16 @@ func TestContextLimitIsConfigurableFromZeroToUnlimited(t *testing.T) {
 	}
 }
 
-// With the limit off the governor leaves the context alone: nothing is
-// cleared or folded, because nothing was asked to stay small. The same
-// session under a limit small enough to bite must change, or the assertion
-// below proves nothing.
-func TestUnlimitedContextSkipsTheGovernor(t *testing.T) {
+// Over the size it aims at, the governor changes the context; under it, it
+// leaves it alone. The aim is the checkpoint trigger, not the ceiling.
+func TestGovernorOnlyActsPastTheSizeItAimsAt(t *testing.T) {
 	resetMeter(t)
 	small := 100000
 
 	bite := bigHistory(t, 40)
 	limited := &Agent{session: bite.s, settings: Settings{Model: ModelConfig{ContextLimit: &small}}.WithDefaults()}
 	before, _ := requestInputTokens(Request{Messages: bite.s.ContextMessages(-1)}, "")
-	if before <= small {
+	if before <= limited.clearance() {
 		t.Fatalf("fixture too small to prove anything: %d", before)
 	}
 	if err := limited.ensureContextBudget(context.Background(), nil); err != nil {
@@ -80,21 +78,23 @@ func TestUnlimitedContextSkipsTheGovernor(t *testing.T) {
 		t.Fatalf("the fixture does not trigger the governor: %d -> %d", before, after)
 	}
 
-	b := bigHistory(t, 40)
-	unlimited := ptr(0)
-	a := &Agent{session: b.s, settings: Settings{Model: ModelConfig{ContextLimit: unlimited}}.WithDefaults()}
+	// A ceiling far above the context: nothing to tidy, so nothing changes and
+	// the run stays quiet.
+	room := bigHistory(t, 40)
+	wide := 5_000_000
+	quiet := &Agent{session: room.s, settings: Settings{Model: ModelConfig{ContextLimit: &wide}}.WithDefaults()}
 	var events []Event
-	a.onEvent = func(_ context.Context, e Event) { events = append(events, e) }
-	before, _ = requestInputTokens(Request{Messages: b.s.ContextMessages(-1)}, "")
-	if err := a.ensureContextBudget(context.Background(), nil); err != nil {
+	quiet.onEvent = func(_ context.Context, e Event) { events = append(events, e) }
+	before, _ = requestInputTokens(Request{Messages: room.s.ContextMessages(-1)}, "")
+	if before >= quiet.clearance() {
+		t.Fatalf("fixture too big for this half of the test: %d", before)
+	}
+	if err := quiet.ensureContextBudget(context.Background(), nil); err != nil {
 		t.Fatal(err)
 	}
-	after, _ := requestInputTokens(Request{Messages: b.s.ContextMessages(-1)}, "")
-	if after != before {
-		t.Fatalf("an unlimited budget rewrote the context: %d -> %d", before, after)
-	}
-	if len(events) != 0 {
-		t.Fatalf("an unlimited budget reported events: %+v", events)
+	after, _ := requestInputTokens(Request{Messages: room.s.ContextMessages(-1)}, "")
+	if after != before || len(events) != 0 {
+		t.Fatalf("the governor acted with room to spare: %d -> %d, events %+v", before, after, events)
 	}
 }
 
@@ -158,13 +158,56 @@ func TestCheckpointTriggerFollowsTheContextLimit(t *testing.T) {
 // No ceiling means nothing forces a checkpoint: an unlimited context asks for
 // the whole thing to be kept, even though the governor returns early.
 func TestUnlimitedContextHasNoCheckpointTrigger(t *testing.T) {
-	p := PrunerSettings{Mode: PruneModerate}
-	if got := p.Trigger(ResolveContextLimit(0)); got != 0 {
-		t.Errorf("trigger with an unlimited limit = %d, want 0", got)
-	}
+	unlimited := ptr(0)
+	b := bigHistory(t, 2)
 	// An explicit trigger_tokens still wins: it is the user being specific.
-	p.TriggerTokens = 50000
-	if got := p.Trigger(ResolveContextLimit(0)); got != 50000 {
-		t.Errorf("explicit trigger under an unlimited limit = %d, want 50000", got)
+	a := &Agent{session: b.s, settings: Settings{Model: ModelConfig{ContextLimit: unlimited}, Pruner: PrunerSettings{Mode: PruneModerate, TriggerTokens: 50000}}.WithDefaults()}
+	if trigger := a.settings.Pruner.Trigger(a.limit()); trigger != 50000 {
+		t.Errorf("explicit trigger under an unlimited limit = %d, want 50000", trigger)
+	}
+	if got := a.checkpointTrigger(); got != 50000 {
+		t.Errorf("checkpoint trigger = %d, want the explicit 50000", got)
+	}
+}
+
+// Two different jobs, two different numbers: the checkpoint decides when the
+// session tidies itself, the ceiling caps a request. Turning the ceiling off
+// (0) must not stop the checkpoints — or the clearing they do — and an explicit
+// trigger_tokens of its own still says the size exactly.
+func TestBudgetOffKeepsTheCheckpointSize(t *testing.T) {
+	b := bigHistory(t, 2)
+	for _, tc := range []struct {
+		name       string
+		set        *int
+		trigger    int
+		clearance  int
+		checkpoint int
+	}{
+		{name: "the budget is off", set: ptr(0), clearance: 32000, checkpoint: 32000},
+		{name: "nothing is configured", clearance: DefaultContextLimit, checkpoint: 32000},
+		{name: "a tight ceiling wins", set: ptr(100000), clearance: 100000, checkpoint: 3200},
+		{name: "a wide ceiling leaves the trigger", set: ptr(5000000), clearance: 5000000, checkpoint: 160000},
+		{name: "an explicit trigger under no budget", set: ptr(0), trigger: 50000, clearance: 50000, checkpoint: 50000},
+	} {
+		a := &Agent{session: b.s, settings: Settings{Model: ModelConfig{ContextLimit: tc.set}, Pruner: PrunerSettings{TriggerTokens: tc.trigger}}.WithDefaults()}
+		if got := a.clearance(); got != tc.clearance {
+			t.Errorf("%s: clearing at %d, want %d", tc.name, got, tc.clearance)
+		}
+		if got := a.checkpointTrigger(); got != tc.checkpoint {
+			t.Errorf("%s: checkpoint at %d, want %d", tc.name, got, tc.checkpoint)
+		}
+	}
+}
+
+// Clearing is housekeeping, never a refusal: a request too large to shrink —
+// one huge message that no rule may drop — is still sent rather than failing
+// the turn with an error about a budget.
+func TestNothingClearableStillSendsTheRequest(t *testing.T) {
+	b := newRunBuilder(t)
+	b.user(strings.Repeat("x", 500000))
+	small := 100000
+	a := &Agent{session: b.s, settings: Settings{Model: ModelConfig{ContextLimit: &small}}.WithDefaults()}
+	if err := a.ensureContextBudget(context.Background(), nil); err != nil {
+		t.Fatalf("a request nothing can shrink must still go: %v", err)
 	}
 }

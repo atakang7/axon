@@ -163,14 +163,21 @@ func (o checkpointOutcome) report(before, after int) string {
 	return b.String()
 }
 
-// checkpointTrigger is the context size that forces a checkpoint now: the
-// configured trigger, or, when the last checkpoint of this run kept more than
-// that, its size plus the growth allowance. The trigger cuts bloat, never a
-// working set the model chose to keep.
+// checkpointTrigger is the context size that forces a checkpoint now: an
+// explicit trigger_tokens if the session set one, otherwise the usual share of
+// model.context_limit. When no ceiling is configured at all (0, no budget) the
+// share is taken of the historical default ceiling — the ceiling is a cap on a
+// request, not a request to stop tidying, and the size that tidying aims at is
+// the same 32K it has always been. The trigger cuts bloat, never a working set
+// the model chose to keep.
 func (a *Agent) checkpointTrigger() int {
-	trigger := a.settings.Pruner.Trigger(a.limit())
+	trigger := a.settings.Pruner.SafeTrigger(a.limit())
+	if trigger == 0 && a.settings.Model.ContextLimit != nil && *a.settings.Model.ContextLimit == 0 {
+		// No ceiling was asked for, so nothing follows from it: take the share
+		// of the size a config that says nothing would have been held to.
+		trigger = a.settings.Pruner.SafeTrigger(ResolveContextLimit(DefaultContextLimit))
+	}
 	if trigger == 0 {
-		// An unlimited context keeps the whole thing: nothing forces a fold.
 		return 0
 	}
 	if grown := a.keptTokens + a.settings.Pruner.GrowthTokens; a.keptTokens > 0 && grown > trigger {

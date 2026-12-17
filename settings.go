@@ -491,6 +491,9 @@ func (s PrunerSettings) Trigger(limit ModelLimit) int {
 		return s.TriggerTokens
 	}
 	if limit.Unlimited {
+		// No ceiling was asked for, so no size follows from it. The caller
+		// that does hold a size (an application's own default, say) supplies
+		// one; Trigger(ResolveContextLimit(0)) alone means "no trigger".
 		return 0
 	}
 	share := triggerShareModerate
@@ -500,11 +503,17 @@ func (s PrunerSettings) Trigger(limit ModelLimit) int {
 	case PruneExtreme:
 		share = triggerShareExtreme
 	}
-	t := limit.Resolved() * share / 1000
-	if t < 1 && limit.Resolved() > 0 {
-		return 1
+	return limit.Resolved() * share / 1000
+}
+
+// SafeTrigger is Trigger, but never 0 under a ceiling: a limit small enough
+// that its share rounds away must still checkpoint at 1 token rather than
+// dividing to 0, which would read as "no trigger".
+func (s PrunerSettings) SafeTrigger(limit ModelLimit) int {
+	if t := s.Trigger(limit); t > 0 || limit.Unlimited || limit.Resolved() <= 0 {
+		return t
 	}
-	return t
+	return 1
 }
 
 // ExplorerSettings bounds one explore call. See WORKING_CONTEXT.md.

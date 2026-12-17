@@ -60,19 +60,18 @@ func requestInputTokens(req Request, model string) (int, error) {
 // so the provider's cached prefix changes every other run, not every run.
 const minFoldBatch = 2
 
-// ensureContextBudget keeps the next request under the configured
-// model.context_limit. Below it nothing changes, so the cached prefix grows
-// untouched — and with the limit off (context_limit: 0) nothing ever changes.
-// Above it, old tool results are cleared in place, stale copies first and then
-// the oldest, down to the low-water mark; the user's words, the model's
-// replies and every call stay. Folding whole finished requests is the last
-// resort. See WORKING_CONTEXT.md.
+// ensureContextBudget keeps the next request under the size this session is
+// held to (see clearance). Below it nothing changes, so the cached prefix grows
+// untouched. Above it, old tool results are cleared in place, stale copies
+// first and then the oldest, down to the low-water mark; the user's words, the
+// model's replies and every call stay. Folding whole finished requests is the
+// last resort. This is housekeeping, never a refusal: the point is to fit, and
+// a request nothing can shrink is still sent. See WORKING_CONTEXT.md.
 func (a *Agent) ensureContextBudget(ctx context.Context, tools []Tool) error {
-	limit := a.limit()
-	if limit.Unlimited {
+	hard := a.clearance()
+	if hard == 0 {
 		return nil
 	}
-	hard := limit.Resolved()
 	model := modelName(a.model)
 	estimate := func() (int, error) {
 		return requestInputTokens(Request{Messages: a.session.ContextMessages(a.settings.Pruner.ContextWindow()), Tools: toolSpecs(tools)}, model)
@@ -112,10 +111,7 @@ func (a *Agent) ensureContextBudget(ctx context.Context, tools []Tool) error {
 		}
 	}
 	a.persistContext(ctx, before, n)
-	if n <= hard {
-		return nil
-	}
-	return fmt.Errorf("the current request alone is ~%d tokens, above the %d input budget, with old results cleared and every finished request folded", n, hard)
+	return nil
 }
 
 // limit is the request budget this agent's settings ask for, resolved once per
@@ -123,6 +119,27 @@ func (a *Agent) ensureContextBudget(ctx context.Context, tools []Tool) error {
 // in a test may not, and ModelConfig.Limit answers for both.
 func (a *Agent) limit() ModelLimit {
 	return a.settings.Model.Limit()
+}
+
+// clearance is the context size the next request must fit under before it is
+// sent, or 0 when nothing needs clearing.
+//
+// model.context_limit is a hard ceiling and also the size the checkpoint
+// trigger is a share of, so one number would otherwise serve twice: turning
+// the ceiling off (0, no budget) would silently turn checkpointing off too. The
+// trigger is the size the context is actually held to, so it wins whenever it
+// is known, and only a ceiling tighter than the trigger pulls clearing lower.
+// Nothing clearable is still sent: this is housekeeping, not a gate.
+func (a *Agent) clearance() int {
+	trigger := a.checkpointTrigger()
+	ceiling := a.limit().Resolved()
+	switch {
+	case trigger <= 0:
+		return ceiling
+	case a.limit().Unlimited, trigger > ceiling:
+		return trigger
+	}
+	return ceiling
 }
 
 // clearOldResults clears tool results until the context is about lowWater:

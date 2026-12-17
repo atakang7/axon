@@ -30,10 +30,11 @@ func TestSettingsModelLimitAndTrigger(t *testing.T) {
 		t.Fatalf("unlimited trigger = %d, want 0", trig)
 	}
 
-	// Small positive ContextLimit must not integer-divide to 0 (which means unlimited)
+	// Small positive ContextLimit must not integer-divide to 0 (which means no
+	// trigger at all), which is why the trigger the runtime reads is the safe one.
 	small := 10
 	sSmall := Settings{Model: ModelConfig{ContextLimit: &small}}.WithDefaults()
-	if trig := sSmall.Pruner.Trigger(sSmall.Model.Limit()); trig < 1 {
+	if trig := sSmall.Pruner.SafeTrigger(sSmall.Model.Limit()); trig < 1 {
 		t.Fatalf("small limit trigger = %d, want >= 1", trig)
 	}
 
