@@ -158,6 +158,9 @@ func (d *EnvDaemon) Handler() http.Handler {
 	mux.HandleFunc("POST /fetch", d.auth(d.handleFetch))
 	mux.HandleFunc("POST /mount", d.auth(d.handleMount))
 	mux.HandleFunc("POST /put", d.auth(d.handlePut))
+	mux.HandleFunc("POST /mirror/manifest", d.auth(d.handleMirrorManifest))
+	mux.HandleFunc("POST /mirror/in", d.auth(d.handleMirrorIn))
+	mux.HandleFunc("POST /mirror/out", d.auth(d.handleMirrorOut))
 	return mux
 }
 
@@ -200,6 +203,8 @@ type envExecReq struct {
 	Command string `json:"command"`
 	Dir     string `json:"dir,omitempty"` // relative to the mounted share; absolute is used as is
 	Timeout int    `json:"timeout,omitempty"`
+	// Workspace runs the command in that project's copy on this machine.
+	Workspace string `json:"workspace,omitempty"`
 }
 
 type envExecResp struct {
@@ -220,6 +225,15 @@ func (d *EnvDaemon) handleExec(w http.ResponseWriter, r *http.Request) {
 	d.mu.Unlock()
 	if dir == "" {
 		dir = d.Folder
+	}
+	if req.Workspace != "" {
+		root, err := mirrorRoot(req.Workspace)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		os.MkdirAll(root, 0o755)
+		dir = root
 	}
 	if req.Dir != "" {
 		if filepath.IsAbs(req.Dir) || dir == "" {
@@ -611,7 +625,19 @@ func (e *Envs) Exec(ctx context.Context, name, command, dir string, timeout int)
 		}
 		resp.Body.Close()
 	}
-	resp, err := e.post(ctx, st.Addr, "/exec", envExecReq{Command: command, Dir: dir, Timeout: timeout})
+	// No share: the project folder is copied there and back around the command.
+	ws := ""
+	var before map[string]mirrorFile
+	if e.Share == "" && e.Local != "" {
+		ws = workspaceID(e.Local)
+		pctx, cancel := context.WithTimeout(ctx, mirrorTimeout)
+		before, err = e.pushMirror(pctx, st.Addr, ws)
+		cancel()
+		if err != nil {
+			return "", 0, fmt.Errorf("copying the project to %s: %w", name, err)
+		}
+	}
+	resp, err := e.post(ctx, st.Addr, "/exec", envExecReq{Command: command, Dir: dir, Timeout: timeout, Workspace: ws})
 	if err != nil {
 		return "", 0, err
 	}
@@ -619,6 +645,14 @@ func (e *Envs) Exec(ctx context.Context, name, command, dir string, timeout int)
 	var r envExecResp
 	if err := json.NewDecoder(resp.Body).Decode(&r); err != nil {
 		return "", 0, err
+	}
+	if ws != "" {
+		pctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), mirrorTimeout)
+		err := e.pullMirror(pctx, st.Addr, ws, before)
+		cancel()
+		if err != nil {
+			r.Output += "\n[axon: copying results back failed: " + err.Error() + "]"
+		}
 	}
 	return r.Output, r.Exit, nil
 }
