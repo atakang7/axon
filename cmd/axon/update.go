@@ -39,6 +39,9 @@ const updatedPrefix = "axon updated: "
 type updateState struct {
 	LastCheck     time.Time `json:"last_check"`
 	FailedVersion string    `json:"failed_version,omitempty"`
+	// FailedModelTest: the failure was the model turn, which says nothing
+	// about the binary, so an update that skips that turn still takes it.
+	FailedModelTest bool `json:"failed_model_test,omitempty"`
 	LastUpdatedTo string    `json:"last_updated_to,omitempty"`
 }
 
@@ -312,7 +315,7 @@ func performUpdate(ctx context.Context, opts updateOptions) (string, error) {
 		saveUpdateState(opts.StatePath, st)
 		return fmt.Sprintf("axon %s is already up to date", opts.CurrentVer), nil
 	}
-	if !opts.Force && !opts.CheckOnly && st.FailedVersion == rel.TagName {
+	if !opts.Force && !opts.CheckOnly && st.FailedVersion == rel.TagName && !(opts.SkipModelTest && st.FailedModelTest) {
 		saveUpdateState(opts.StatePath, st)
 		return fmt.Sprintf("axon: skipping %s (failed smoke test earlier; pass --force to retry)", rel.TagName), nil
 	}
@@ -364,6 +367,7 @@ func performUpdate(ctx context.Context, opts updateOptions) (string, error) {
 	if err := opts.SmokeRunner(ctx, candidate, opts.SkipModelTest); err != nil {
 		_ = os.Remove(candidate)
 		st.FailedVersion = rel.TagName
+		st.FailedModelTest = !opts.SkipModelTest
 		saveUpdateState(opts.StatePath, st)
 		return "", fmt.Errorf("update: candidate %s failed smoke test (%v); kept %s", rel.TagName, err, opts.CurrentVer)
 	}
@@ -377,6 +381,7 @@ func performUpdate(ctx context.Context, opts updateOptions) (string, error) {
 	}
 	_ = os.Remove(opts.ExePath + ".hold")
 	st.FailedVersion = ""
+	st.FailedModelTest = false
 	st.LastUpdatedTo = rel.TagName
 	saveUpdateState(opts.StatePath, st)
 	return fmt.Sprintf(updatedPrefix+"%s -> %s (verified)", opts.CurrentVer, rel.TagName), nil
