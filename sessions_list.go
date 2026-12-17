@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"sync"
 	"time"
 )
 
@@ -66,13 +67,13 @@ func ListSessions(dir, currentPath string) []SessionMeta {
 		}
 
 		full := filepath.Join(dir, name)
-		data, err := os.ReadFile(full)
+		info, err := e.Info()
 		if err != nil {
 			continue
 		}
-
-		var h sessionHeader
-		if json.Unmarshal(data, &h) != nil {
+		// Every editor reply lists sessions: parse a file only when it changed.
+		h, ok := cachedHeader(full, info)
+		if !ok {
 			continue
 		}
 
@@ -99,6 +100,30 @@ func ListSessions(dir, currentPath string) []SessionMeta {
 	})
 
 	return metas
+}
+
+type headerEntry struct {
+	mod  time.Time
+	size int64
+	h    sessionHeader
+	ok   bool
+}
+
+var headerCache sync.Map // path -> headerEntry
+
+func cachedHeader(full string, info os.FileInfo) (sessionHeader, bool) {
+	if c, hit := headerCache.Load(full); hit {
+		if e := c.(headerEntry); e.mod.Equal(info.ModTime()) && e.size == info.Size() {
+			return e.h, e.ok
+		}
+	}
+	var h sessionHeader
+	data, err := os.ReadFile(full)
+	ok := err == nil && json.Unmarshal(data, &h) == nil
+	if err == nil {
+		headerCache.Store(full, headerEntry{info.ModTime(), info.Size(), h, ok})
+	}
+	return h, ok
 }
 
 // errSessionLoad is returned by SwitchSession when a target session file could
