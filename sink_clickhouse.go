@@ -42,12 +42,16 @@ func clickHousePassword() string {
 	return strings.TrimSpace(os.Getenv("AXON_CLICKHOUSE_PASSWORD"))
 }
 
+var chEscape = strings.NewReplacer(`\`, `\\`, "\t", `\t`, "\n", `\n`)
+
 var chClient = &http.Client{Timeout: 60 * time.Second}
 
 func (s ClickHouseSink) query(ctx context.Context, q string, params map[string]string, body []byte) ([]byte, error) {
 	v := url.Values{"query": {q}}
 	for k, p := range params {
-		v.Set("param_"+k, p)
+		// Parameter values are read in ClickHouse's escaped format: a Windows
+		// path's backslashes would otherwise start escape sequences.
+		v.Set("param_"+k, chEscape.Replace(p))
 	}
 	method := http.MethodGet
 	if body != nil {
@@ -273,8 +277,12 @@ func (s ClickHouseSink) putImages(ctx context.Context, imgs []chImage) error {
 // SessionSinkName is a session file's name in the sink: the same name on every
 // machine, so any axon can continue any session.
 func SessionSinkName(path string) string {
-	return "sessions/" + AppName() + "/" + filepath.Base(path)
+	return "sessions/" + sessionSource + "/" + filepath.Base(path)
 }
+
+// sessionSource is the one ailog.raw source every axon's sessions share,
+// whatever the process is called (a lab pod names itself after its namespace).
+const sessionSource = "axon"
 
 // PullSessions is the other half of the sync: every session in the sink that
 // is missing from dir or newer there is written into dir, with its pictures
@@ -285,7 +293,7 @@ func PullSessions(ctx context.Context, s Sink, dir, skip string) (int, error) {
 		return 0, nil
 	}
 	out, err := ch.query(ctx, "SELECT id, toUnixTimestamp64Milli(max(collected_at)), argMax(length(body), collected_at) FROM ailog.raw WHERE source = {s:String} AND position(id, '/') = 0 GROUP BY id FORMAT TabSeparatedRaw",
-		map[string]string{"s": AppName()}, nil)
+		map[string]string{"s": sessionSource}, nil)
 	if err != nil {
 		return 0, err
 	}
