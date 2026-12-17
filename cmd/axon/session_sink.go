@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"github.com/atakang7/axon/v2/internal/config"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -75,10 +74,9 @@ func (s *sessionSyncer) take() map[string][]byte {
 	}
 	dirty := s.dirty
 	s.dirty, s.timer = nil, nil
-	host, _ := os.Hostname()
 	files := map[string][]byte{}
 	for path, data := range dirty {
-		files[fmt.Sprintf("sessions/%s/%s/%s", axon.AppName(), host, filepath.Base(path))] = data
+		files[axon.SessionSinkName(path)] = data
 	}
 	return files
 }
@@ -133,7 +131,7 @@ func finishRun(cfg config.Config, settings axon.Settings, session string, start 
 	}
 	files[r.Name()] = rec
 	if data, err := os.ReadFile(session); err == nil && session != "" {
-		files[fmt.Sprintf("sessions/%s/%s/%s", axon.AppName(), host, filepath.Base(session))] = data
+		files[axon.SessionSinkName(session)] = data
 	}
 	handOff(sink, files)
 }
@@ -226,3 +224,30 @@ func startMeter(settings axon.Settings) (*axon.Meter, error) {
 type nopModel struct{}
 
 func (nopModel) Complete(context.Context, axon.Request) (*axon.Msg, error) { return nil, nil }
+
+// sessionPullEvery is how often an editor bridge takes the sessions other
+// axons left in the sink, so every axon has the same sessions locally.
+var sessionPullEvery = 30 * time.Second
+
+// pullSessions keeps dir up to date with the sink until stop is called.
+func pullSessions(sink axon.Sink, dir string, current func() string) (stop func()) {
+	if sink == nil {
+		return func() {}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		t := time.NewTicker(sessionPullEvery)
+		defer t.Stop()
+		for {
+			if _, err := axon.PullSessions(ctx, sink, dir, current()); err != nil && ctx.Err() == nil {
+				fmt.Fprintf(os.Stderr, "axon: sessions not pulled: %v\n", err)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
+		}
+	}()
+	return cancel
+}

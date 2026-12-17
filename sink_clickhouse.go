@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -14,7 +15,9 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -265,4 +268,151 @@ func (s ClickHouseSink) putImages(ctx context.Context, imgs []chImage) error {
 	}
 	_, err := s.query(ctx, "INSERT INTO ailog.images (sha, source, session, path, mime, body) FORMAT JSONEachRow", nil, rows.Bytes())
 	return err
+}
+
+// SessionSinkName is a session file's name in the sink: the same name on every
+// machine, so any axon can continue any session.
+func SessionSinkName(path string) string {
+	return "sessions/" + AppName() + "/" + filepath.Base(path)
+}
+
+// PullSessions is the other half of the sync: every session in the sink that
+// is missing from dir or newer there is written into dir, with its pictures
+// under dir/../images. The open session (skip) is left alone.
+func PullSessions(ctx context.Context, s Sink, dir, skip string) (int, error) {
+	ch, ok := findClickHouse(s)
+	if !ok {
+		return 0, nil
+	}
+	out, err := ch.query(ctx, "SELECT id, toUnixTimestamp64Milli(max(collected_at)), argMax(length(body), collected_at) FROM ailog.raw WHERE source = {s:String} AND position(id, '/') = 0 GROUP BY id FORMAT TabSeparatedRaw",
+		map[string]string{"s": AppName()}, nil)
+	if err != nil {
+		return 0, err
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		f := strings.Split(line, "\t")
+		if len(f) != 3 || f[0] == "" || strings.ContainsAny(f[0], `/\:`) {
+			continue
+		}
+		ms, _ := strconv.ParseInt(f[1], 10, 64)
+		size, _ := strconv.ParseInt(f[2], 10, 64)
+		stamp := time.UnixMilli(ms)
+		local := filepath.Join(dir, f[0]+".json")
+		if samePath(local, skip) {
+			continue
+		}
+		if fi, err := os.Stat(local); err == nil && (fi.Size() == size || !stamp.After(fi.ModTime())) {
+			continue
+		}
+		body, err := ch.Get(ctx, SessionSinkName(local))
+		if err != nil {
+			return n, err
+		}
+		body = ch.localImages(ctx, body, filepath.Join(filepath.Dir(dir), "images"))
+		tmp := local + ".pull"
+		if err := os.WriteFile(tmp, body, 0o644); err != nil {
+			return n, err
+		}
+		_ = os.Chtimes(tmp, stamp, stamp)
+		if err := os.Rename(tmp, local); err != nil {
+			os.Remove(tmp)
+			return n, err
+		}
+		n++
+	}
+	return n, nil
+}
+
+// localImages points every picture a pulled session shows that this machine
+// lacks at a local copy taken from ailog.images.
+func (s ClickHouseSink) localImages(ctx context.Context, body []byte, dir string) []byte {
+	var sess map[string]any
+	if json.Unmarshal(body, &sess) != nil {
+		return body
+	}
+	msgs, _ := sess["messages"].([]any)
+	changed := false
+	for _, m := range msgs {
+		msg, _ := m.(map[string]any)
+		imgs, _ := msg["images"].([]any)
+		for i, p := range imgs {
+			path, _ := p.(string)
+			if path == "" {
+				continue
+			}
+			if _, err := os.Stat(path); err == nil {
+				continue
+			}
+			if local := s.fetchImage(ctx, path, dir); local != "" {
+				imgs[i], changed = local, true
+			}
+		}
+	}
+	if !changed {
+		return body
+	}
+	if out, err := json.MarshalIndent(sess, "", "  "); err == nil {
+		return out
+	}
+	return body
+}
+
+func (s ClickHouseSink) fetchImage(ctx context.Context, path, dir string) string {
+	out, err := s.query(ctx, "SELECT sha, body FROM ailog.images WHERE path = {p:String} ORDER BY collected_at DESC LIMIT 1 FORMAT RowBinary",
+		map[string]string{"p": path}, nil)
+	if err != nil {
+		return ""
+	}
+	sha, rest, ok := readRowBinaryString(out)
+	if !ok {
+		return ""
+	}
+	data, _, ok := readRowBinaryString(rest)
+	if !ok || sha == "" {
+		return ""
+	}
+	local := filepath.Join(dir, sha+".jpg")
+	if _, err := os.Stat(local); err == nil {
+		return local
+	}
+	if os.MkdirAll(dir, 0o755) != nil || os.WriteFile(local, []byte(data), 0o644) != nil {
+		return ""
+	}
+	sentImages.Store(local, true) // already in the sink
+	return local
+}
+
+// readRowBinaryString reads one RowBinary String (uvarint length, bytes).
+func readRowBinaryString(b []byte) (string, []byte, bool) {
+	n, k := binary.Uvarint(b)
+	if k <= 0 || uint64(len(b)-k) < n {
+		return "", nil, false
+	}
+	return string(b[k : k+int(n)]), b[k+int(n):], true
+}
+
+func samePath(a, b string) bool {
+	if b == "" {
+		return false
+	}
+	x, err1 := filepath.Abs(a)
+	y, err2 := filepath.Abs(b)
+	return err1 == nil && err2 == nil && strings.EqualFold(x, y)
+}
+
+// findClickHouse looks through the wrappers NewSink adds.
+func findClickHouse(s Sink) (ClickHouseSink, bool) {
+	switch v := s.(type) {
+	case ClickHouseSink:
+		return v, true
+	case fallbackSink:
+		return findClickHouse(v.remote)
+	case prefixSink:
+		return findClickHouse(v.in)
+	}
+	return ClickHouseSink{}, false
 }

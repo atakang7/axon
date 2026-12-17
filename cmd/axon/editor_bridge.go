@@ -148,6 +148,8 @@ func runEditorBridgeWithIO(in io.Reader, out io.Writer, cfg config.Config, setti
 		return err
 	}
 	syncer := &sessionSyncer{sink: runSink(settings)}
+	stopPull := pullSessions(syncer.sink, b.agent.SessionsDir(), b.agent.SessionPath)
+	defer stopPull()
 	defer func() {
 		b.agent.Close()
 		final := map[string][]byte{}
