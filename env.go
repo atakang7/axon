@@ -36,6 +36,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -84,7 +85,12 @@ type EnvDaemon struct {
 	mount string
 	share string
 	seen  map[string]time.Time // host:port of daemons that checked in
+
+	running atomic.Int64 // commands running now; an update restart waits for 0
 }
+
+// Busy reports how many commands are running, so a restart can wait them out.
+func (d *EnvDaemon) Busy() int64 { return d.running.Load() }
 
 var envProbes = []string{"git", "go", "node", "python", "python3", "docker", "nvidia-smi", "rg"}
 
@@ -215,6 +221,8 @@ type envExecResp struct {
 const envOutputCap = 64 << 10
 
 func (d *EnvDaemon) handleExec(w http.ResponseWriter, r *http.Request) {
+	d.running.Add(1)
+	defer d.running.Add(-1)
 	var req envExecReq
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.Command) == "" {
 		http.Error(w, "need command", http.StatusBadRequest)

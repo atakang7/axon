@@ -49,8 +49,8 @@ func runEnv(args []string) error {
 	startAutoUpdate()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	ctx, swapped := envKeepUpdated(ctx)
 	d := &axon.EnvDaemon{Name: opts.name, Folder: opts.folder, MountDir: opts.mountDir, Token: axon.String("AXON_ENVD_TOKEN")}
+	ctx, swapped := envKeepUpdated(ctx, d.Busy)
 	fmt.Fprintf(os.Stderr, "axon env %q %s on %s, folder %s\n", d.Name, version, opts.listen, d.Folder)
 	if err := axon.ServeEnv(ctx, d, opts.listen); err != nil {
 		return err
@@ -63,12 +63,12 @@ func runEnv(args []string) error {
 }
 
 // envUpdateEvery is how often a running daemon checks for a release.
-const envUpdateEvery = 3 * time.Hour
+const envUpdateEvery = 5 * time.Minute
 
 // envKeepUpdated checks for a release every envUpdateEvery. When one is
 // swapped in it ends the returned context, so the daemon lets go of its port
 // first, and swapped then names the binary to restart into.
-func envKeepUpdated(parent context.Context) (context.Context, func() string) {
+func envKeepUpdated(parent context.Context, busy func() int64) (context.Context, func() string) {
 	if os.Getenv("AXON_NO_AUTO_UPDATE") == "1" || version == "dev" {
 		return parent, func() string { return "" }
 	}
@@ -93,6 +93,14 @@ func envKeepUpdated(parent context.Context) (context.Context, func() string) {
 			ucancel()
 			if strings.HasPrefix(msg, updatedPrefix) {
 				exe.Store(path)
+				// Restart only once no command is running: a render keeps going.
+				for busy() > 0 {
+					select {
+					case <-ctx.Done():
+						return
+					case <-time.After(5 * time.Second):
+					}
+				}
 				cancel()
 				return
 			}

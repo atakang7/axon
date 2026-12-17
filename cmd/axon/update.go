@@ -133,9 +133,9 @@ func startAutoUpdate() {
 	}
 }
 
-// watchReleases checks for a newer release on every tick while axon runs. It
-// only says so, once per release: a running task is never touched.
-func watchReleases(ctx context.Context, tick <-chan time.Time, say func(string)) {
+// watchReleases checks for a newer release on every tick while axon runs and
+// installs it, once per release: a running task is never touched.
+func watchReleases(ctx context.Context, tick <-chan time.Time, say func(string), install func() string) {
 	client := &http.Client{Timeout: 20 * time.Second}
 	told := version
 	for {
@@ -149,7 +149,9 @@ func watchReleases(ctx context.Context, tick <-chan time.Time, say func(string))
 			continue
 		}
 		told = rel.TagName
-		say(fmt.Sprintf("axon %s is available (you have %s). Type /update to install it, or carry on.", rel.TagName, version))
+		// Installed now, without asking; the running task is not touched and
+		// the next start runs the new release.
+		say(install())
 	}
 }
 

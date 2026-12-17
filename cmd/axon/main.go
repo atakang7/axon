@@ -269,7 +269,7 @@ func runInteractive(cfg config.Config, settings axon.Settings, model axon.Model,
 	if os.Getenv("AXON_NO_AUTO_UPDATE") != "1" && version != "dev" {
 		ticker := time.NewTicker(releaseCheckEvery)
 		defer ticker.Stop()
-		go watchReleases(ctx, ticker.C, bridge.Notice)
+		go watchReleases(ctx, ticker.C, bridge.Notice, installUpdate)
 	}
 
 	return runUI(ctx, bridge, ui.Options{
