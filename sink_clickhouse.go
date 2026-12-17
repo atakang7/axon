@@ -314,7 +314,7 @@ func PullSessions(ctx context.Context, s Sink, dir, skip string) (int, error) {
 	}
 	out, err := ch.query(ctx, // Sessions pushed before v2.17.132 carry a machine prefix ("zperson/x"):
 		// the file name is the last part, the newest copy wins.
-		"SELECT splitByChar('/', id)[-1] AS name, toUnixTimestamp64Milli(max(collected_at)), argMax(length(body), collected_at), argMax(id, collected_at) FROM ailog.raw WHERE source = {s:String} GROUP BY name FORMAT TabSeparatedRaw",
+		"SELECT splitByChar('/', id)[-1] AS name, toUnixTimestamp64Milli(max(collected_at)), 0, argMax(id, collected_at) FROM ailog.raw WHERE source = {s:String} GROUP BY name FORMAT TabSeparatedRaw",
 		map[string]string{"s": sessionSource}, nil)
 	if err != nil {
 		return 0, err
