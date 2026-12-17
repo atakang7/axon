@@ -131,7 +131,7 @@
   // Whether the thread follows new output, kept from scroll events so a
   // streaming frame never forces a layout just to ask.
   let pinned = true;
-  els.thread.addEventListener("scroll", () => { pinned = nearBottom(); els.jump.classList.toggle("hidden", pinned); }, { passive: true });
+  els.thread.addEventListener("scroll", () => { pinned = nearBottom(); if (els.thread.scrollTop < 300) growWindow(); els.jump.classList.toggle("hidden", pinned); }, { passive: true });
   els.thread.addEventListener("toggle", (e) => { const k = e.target && e.target.dataset && e.target.dataset.key; if (k) disclosure.set(k, e.target.open); }, true);
   els.jump = h("button", { class: "jump hidden", text: "↓ Latest", onclick: () => { scrollToBottom(); els.jump.classList.add("hidden"); } });
 
@@ -690,6 +690,15 @@
   // selection, focus and open rows survive.
   const nodes = new Map();
   let threadFrame = 0, forceBottom = false;
+  const WINDOW_STEP = 20;
+  let windowSize = WINDOW_STEP, windowChat;
+  function growWindow() {
+    if (windowSize >= state.messages.length) return;
+    const fromBottom = els.thread.scrollHeight - els.thread.scrollTop;
+    windowSize += WINDOW_STEP;
+    paintThread();
+    els.thread.scrollTop = els.thread.scrollHeight - fromBottom;
+  }
   function nearBottom() { return els.thread.scrollTop + els.thread.clientHeight >= els.thread.scrollHeight - 80; }
   function scrollToBottom() { els.thread.scrollTop = els.thread.scrollHeight; }
   function renderThread(bottom) {
@@ -713,7 +722,11 @@
     const desired = [];
     const seen = new Set();
     if (!state.messages.length) desired.push(nodes.get("__welcome") || (nodes.set("__welcome", welcome()), nodes.get("__welcome")));
+    // Windowing: only the latest messages are drawn; scrolling up draws more.
+    if (windowChat !== state.meta.sessionPath) { windowChat = state.meta.sessionPath; windowSize = WINDOW_STEP; }
+    const first = Math.max(0, state.messages.length - windowSize);
     state.messages.forEach((m, i) => {
+      if (i < first) return;
       const id = m.id || "history-" + i;
       seen.add(id);
       // The same cached string compares by reference; only a changed message
