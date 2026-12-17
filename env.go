@@ -254,7 +254,17 @@ func (d *EnvDaemon) handleExec(w http.ResponseWriter, r *http.Request) {
 	cmd.Dir = dir
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
-	err := cmd.Run()
+	// The command runs as one process group, so a stop or timeout ends the
+	// programs it started too (a render left behind keeps the GPU busy).
+	cmd.Cancel = func() error { return nil }
+	cmd.WaitDelay = 0
+	group, err := startManagedProcess(cmd)
+	if err == nil {
+		stop := context.AfterFunc(ctx, func() { group.terminate(true) })
+		err = cmd.Wait()
+		stop()
+		group.close()
+	}
 	code := 0
 	var ee *exec.ExitError
 	switch {
