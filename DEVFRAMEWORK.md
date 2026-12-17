@@ -4,6 +4,12 @@ How Axon is continuously improved, audited, benchmarked, and shipped.
 
 ---
 
+## 0. Main Lever
+
+Axon runs an average coding model. The biggest gain comes from tuning the **guiding prompt** so it knows how to get the most out of its tools (batching, search, delegation, brother/council, screenshots, tests) to reach the highest-quality result. Most harness fixes should land there.
+
+---
+
 ## 1. Core Loop — 2-Minute Maze-Gate Method
 
 Fix Axon one gate at a time on **one hard, unseen task** using the fixed default runtime config (`openrouter/deepseek/deepseek-v4.1-flash-1214` via `pearl-research/fp4Vision`, `reasoning_effort: "low"`):
