@@ -31,7 +31,7 @@ Check every layer in order at each 2-minute gate:
 | **1. Prompts** | Executable `IF -> THEN` rules (zero metaphors or vague scolding), Talking Contract, model-agnostic capability/limitation awareness | `internal/config/prompt.go`, `roles.go` |
 | **2. Tools** | Batching (`calls/reply`), zero duplicates, zero refusals, zero failed calls | `delegate.go`, `tool_write.go`, `tool_exec.go` |
 | **3. Reasoning** | `<think>` discipline, zero spirals, time awareness, accurate self-perception (knowing what it can solve solo vs. where it hits a quality cliff) | `agent.go`, `loop.go` |
-| **4. Brother / Council** | **Brother is told the user's ideal** (the concrete target the user set, e.g. `reference.png` and what "great" means) before any work, and every review is judged against it. Fast `CONTRACT.md` lock, zero-token async yield while `brother` runs, focused single-file `delegate_file` (within web-chat timeout limits), parallel side-by-side `council + brother` reviews | `brother_async.go`, `roles.go`, `delegate.go`, `gather.go` |
+| **4. Brother / Council** | **Brother is handed the task's ideal** (the concrete target the user set, e.g. `reference.png` and what "great" means) up front, so it knows what we are after. With that, brother does not micromanage steps; it stays out of the way while Axon is on track and comes down hard the moment Axon does something stupid or drifts from the ideal. Fast `CONTRACT.md` lock, zero-token async yield while `brother` runs, focused single-file `delegate_file` (within web-chat timeout limits), parallel side-by-side `council + brother` reviews | `brother_async.go`, `roles.go`, `delegate.go`, `gather.go` |
 | **5. Quality & Discernment** | Inspect real outputs with your own eyes against a **concrete ground-truth ideal** (`reference.png`) — refuse sterile checklist renders, demand living-object craft | `roles.go`, `internal/config/prompt.go`, benchmark fixtures |
 
 ---
@@ -51,7 +51,7 @@ Never test only toy tasks; escalate difficulty so each tier exposes deeper bottl
 - **Numbers over feelings:** every iteration must be justified by raw metrics — requests, tool calls, `calls/reply`, prompt/completion tokens, cache hit rate, `dup_calls`, `failed_calls`, wall time, cost (`$`), test pass rate, and visual fidelity.
 - **Root-cause & generalize:** never patch for a specific task, filename, or model; fix the underlying harness weakness so the gain transfers to unseen tasks.
 - **No new guards:** do not add blocking guards; they have caused more problems than they solved. Fix the harness design and the prompts (crisp `IF -> THEN` rules) instead.
-- **Brother knows the ideal:** the user's ideal is passed to `brother` and `council` every time; a review without it is invalid.
+- **Brother knows the ideal:** the task's ideal is handed to `brother` and `council` up front; they don't micromanage, they hit hard only when Axon does something stupid or drifts from it. A review without the ideal is invalid.
 - **Keep the base model fixed:** do not swap models or raise reasoning effort to mask harness/prompt flaws; improve the harness and `brother`/`council` coordination so a fast, cheap executor hits frontier quality.
 - **Inspect outputs directly:** a script that exited `0` or a screenshot tool call is not proof of quality — verify rendered frames and hidden tests directly.
 - **Rapid release:** every verified fix ships immediately (`go test` → commit → tag → push); Axon auto-installs it.
