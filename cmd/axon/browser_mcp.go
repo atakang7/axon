@@ -106,7 +106,16 @@ func mentorEnabled(prefs modelPrefs) bool {
 // drive a browser, and with two or more the agent picks one per page.
 func remoteChromeHub() string { return strings.TrimSpace(os.Getenv("AXON_CHROME_HUB")) }
 
-func withChromeHub(env []string) []string { return env } // the bridge reads AXON_CHROME_HUB itself
+// withChromeHub passes the browser settings through: the bridge runs with an
+// isolated environment, so without this it sees only this machine's Chrome.
+func withChromeHub(env []string) []string {
+	for _, k := range []string{"AXON_CHROME_HUB", "AXON_HUB_NAME", "AXON_CHROME_CDP", "AXON_BROWSER_BUDGET"} {
+		if v, ok := os.LookupEnv(k); ok {
+			env = append(env, k+"="+v)
+		}
+	}
+	return env
+}
 
 func discoverMentorServer(sessionKey string) *config.MCPServer {
 	if remoteChromeHub() == "" && findChromeExecutable() == "" {
