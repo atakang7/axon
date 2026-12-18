@@ -15,3 +15,7 @@ node_modules/
 
 # local AI session logs, never publish
 .ailog/
+
+# Real-message eval data, kept local only
+testdata/context_eval.jsonl
+testdata/consolidate_eval.jsonl

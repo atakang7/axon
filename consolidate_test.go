@@ -187,6 +187,9 @@ func TestConsolidateEval(t *testing.T) {
 	c := &Consolidator{Mem: mem, World: w, Model: model}
 
 	b, err := os.ReadFile("testdata/consolidate_eval.jsonl")
+	if os.IsNotExist(err) {
+		t.Skip("testdata/consolidate_eval.jsonl is local only")
+	}
 	if err != nil {
 		t.Fatal(err)
 	}

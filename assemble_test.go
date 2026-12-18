@@ -122,6 +122,9 @@ func TestContextEval(t *testing.T) {
 	a := &Assembler{World: w, Mem: mem}
 
 	f, err := os.Open("testdata/context_eval.jsonl")
+	if os.IsNotExist(err) {
+		t.Skip("testdata/context_eval.jsonl is local only")
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
