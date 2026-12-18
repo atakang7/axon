@@ -778,6 +778,23 @@
     if (s === undefined) { s = JSON.stringify(m); signatures.set(m, s); }
     return s;
   }
+  // A turn is pushed live ("message") and arrives again inside the whole
+  // history snapshot that follows a hydrate or sessionHistory post, so the same
+  // id can show up twice. Keep the first copy of each id, in order.
+  function withoutDuplicates(messages) {
+    const seen = new Set();
+    return (Array.isArray(messages) ? messages : []).filter((m) => {
+      if (!m || !m.id) return true;
+      if (seen.has(m.id)) return false;
+      seen.add(m.id);
+      return true;
+    });
+  }
+  function upsertMessage(message) {
+    if (!message) return;
+    const i = message.id ? state.messages.findIndex((x) => x && x.id === message.id) : -1;
+    if (i >= 0) state.messages[i] = message; else state.messages.push(message);
+  }
   function paintThread() {
     threadFrame = 0;
     const follow = forceBottom || pinned;
@@ -1963,13 +1980,15 @@
   window.addEventListener("message", ({ data: msg }) => {
     if (!msg || typeof msg !== "object") return;
     switch (msg.type) {
-      case "hydrate":
-        state = Object.assign({ messages: [], busy: false, meta: {}, events: [] }, msg.state || {});
-        state.meta = state.meta || {};
+      case "hydrate": {
+        const next = Object.assign({ messages: [], busy: false, meta: {}, events: [] }, msg.state || {});
+        next.meta = next.meta || {};
+        state = Object.assign(next, { messages: withoutDuplicates(next.messages) });
         render();
         break;
+      }
       case "message":
-        state.messages.push(msg.message);
+        upsertMessage(msg.message);
         renderThread(msg.message && msg.message.role === "user");
         break;
       case "assistantDelta": {
@@ -1985,7 +2004,7 @@
         break;
       }
       case "sessionHistory":
-        state.messages = Array.isArray(msg.messages) ? msg.messages : [];
+        state.messages = withoutDuplicates(Array.isArray(msg.messages) ? msg.messages : []);
         // Another chat: block ids (m1, m2...) repeat across chats, so nothing
         // keyed by them, and no context snapshot, may carry over.
         nodes.clear();
