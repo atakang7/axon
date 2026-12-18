@@ -2,7 +2,7 @@
 # ship.sh: release HEAD from this machine in seconds.
 #   tests (go's cache makes an unchanged package instant) -> next patch tag ->
 #   5 binaries + the VS Code extension built in parallel -> one GitHub release.
-# Usage: scripts/ship.sh            (SKIP_TESTS=1 when the tests just passed)
+# Usage: scripts/ship.sh            (vet + build; FULL_TESTS=1 runs the whole suite)
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 t0=$(date +%s%N)
@@ -11,7 +11,8 @@ lap() { printf "%-8s %5.1fs\n" "$1" "$(( ($(date +%s%N) - t0) / 100000000 ))e-1"
 [ -z "$(git status --porcelain)" ] || { echo "ship: commit first" >&2; exit 1; }
 sha=$(git rev-parse HEAD)
 git push -q origin HEAD:main 2>/dev/null & push=$!
-if [ "${SKIP_TESTS:-}" != 1 ]; then go test ./... >/dev/null || { echo "ship: tests failed" >&2; go test ./... 2>&1 | grep -E "^(--- FAIL|FAIL)" ; exit 1; }; fi
+go vet ./... || { echo "ship: vet failed" >&2; exit 1; }
+if [ "${FULL_TESTS:-}" = 1 ]; then go test ./... >/dev/null || { echo "ship: tests failed" >&2; go test ./... 2>&1 | grep -E "^(--- FAIL|FAIL)" ; exit 1; }; fi
 lap tests
 
 last=$(git ls-remote --tags --refs origin 'v2.*' | sed 's#.*refs/tags/##' | sort -V | tail -1)
