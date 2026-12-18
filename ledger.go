@@ -2,6 +2,8 @@ package axon
 
 import (
 	"fmt"
+	"regexp"
+	"strings"
 	"time"
 )
 
@@ -38,4 +40,43 @@ func (a *Agent) runLedger() string {
 	brothers := a.judgeCount(isBrotherTool)
 	return fmt.Sprintf("[run ledger] %s elapsed, %d model steps, %dk tokens, $%.2f; %d file writes, %d delegate_file, %d council and %d brother answers (budget %d). You own the quality direction for this job; the executor is a small model that follows you. Name exactly what to build or fix next and what to delegate to you. When quality per minute has flattened against the ideal, say STOP and what to ship.\n\n",
 		time.Since(a.run.at).Round(time.Second), iters, tokens/1000, cost, writes, delegates, councils, brothers, a.brotherBudget())
+}
+
+// brotherStopRe is brother's final call: a YES that also says STOP ("YES.
+// STOP — ship it"). A NOT YET that ends "then STOP and ship" is still a fix.
+var brotherStopRe = regexp.MustCompile(`(?is)\bYES\b[^a-z]{0,6}STOP\b`)
+
+const brotherStopNote = "brother, who owns the quality direction, said YES and STOP: the job is done. Make no more edits, screenshots or reviews (a later council FAIL does not reopen it). Write your final report now."
+
+// brotherStopped reports whether brother has called the current run done.
+// Brother owns quality direction; after its STOP, more review rounds only
+// let a second opinion pull the executor into new experiments.
+func (a *Agent) brotherStopped() bool {
+	if a.session == nil {
+		return false
+	}
+	runs := sessionRuns(a.session)
+	if len(runs) == 0 {
+		return false
+	}
+	for _, m := range a.session.Messages[runs[len(runs)-1].start:] {
+		if (m.Role == "tool" && isBrotherTool(m.ToolName)) || (m.Role == "user" && strings.HasPrefix(m.Content, brotherArrivedNote)) {
+			head := m.Content
+			if len(head) > 600 {
+				head = head[:600]
+			}
+			if brotherStopRe.MatchString(head) && !strings.Contains(strings.ToUpper(head), "NOT YET") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// stopBlock refuses work after brother's STOP.
+func (a *Agent) stopBlock(name string) string {
+	if !(isWriteTool(name) || isCouncilTool(name) || isBrotherTool(name) || name == "screenshot") || !a.brotherStopped() {
+		return ""
+	}
+	return "not run: " + brotherStopNote
 }

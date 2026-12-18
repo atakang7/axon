@@ -505,6 +505,9 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 		if msg := a.contractBlock(tc.Function.Name, input); msg != "" {
 			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: msg, ToolFailed: true}, nil
 		}
+		if msg := a.stopBlock(tc.Function.Name); msg != "" {
+			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: msg, ToolFailed: true}, nil
+		}
 		if msg := a.teamBlock(tc.Function.Name, input); msg != "" {
 			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: msg, ToolFailed: true}, nil
 		}
@@ -638,7 +641,9 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 					shotNote = fmt.Sprintf("\n[runtime note: council review #%d — batch ALL remaining high-impact fixes into ONE final edit round, take ONE verification screenshot, get final sign-off, and finish cleanly.]", n)
 				}
 			}
-			if (strings.Contains(out, "NOT YET") || strings.Contains(out, "FAIL")) &&
+			if isBrotherTool(tc.Function.Name) && brotherStopRe.MatchString(out) && !strings.Contains(out, "NOT YET") {
+				shotNote += "\n[runtime: " + brotherStopNote + "]"
+			} else if (strings.Contains(out, "NOT YET") || strings.Contains(out, "FAIL")) &&
 				a.hasTool(toolDelegate) && !a.watch.brotherDown() &&
 				a.judgeCount(func(n string) bool { return n == toolDelegate }) < delegateBudget {
 				shotNote += "\n[quality nudge: if the 3D geometry is already built and this rejection is CSS/HUD overlap, camera angle/framing, lighting/shadows, tabletop texture, or material roughness/color -> fix ALL of them in ONE batched edit reply (~10s) and re-screenshot (do NOT rewrite a >300-line file whole via delegate_file or it may time out); ONLY call delegate_file if the rejection cites fundamentally broken or missing 3D geometry.]"
