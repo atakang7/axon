@@ -739,37 +739,62 @@ test('a picture that never loads is fetched three times, then shows an error', a
   await expect(page.locator('.shots img').first()).toHaveJSProperty('complete', true);
 });
 
-test('files show as cards that open or reveal them', async ({ page }) => {
+test('files show as small chips: a click opens, right-click reveals', async ({ page }) => {
   await mount(page);
   await emit(page, { type: 'message', message: { id: 'a', role: 'assistant', content: 'Downloaded both.', status: 'done', events: [{ id: 'k', kind: 'tool', name: 'click', args: {}, status: 'done', result: 'ok',
     files: [{ path: 'C:\\d\\invoice.pdf', name: 'invoice.pdf', size: 248000, openable: true }, { path: 'C:\\d\\setup.exe', name: 'setup.exe', size: 5242880, openable: false }] }] } });
-  await expect(page.locator('.file-card')).toHaveCount(2);
-  await page.getByRole('button', { name: 'Show invoice.pdf in folder' }).click();
-  expect((await sent(page, 'revealFile'))[0].path).toContain('invoice.pdf');
-  await page.getByRole('button', { name: 'Open invoice.pdf', exact: true }).click();
+  await expect(page.locator('.file-chip')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Open invoice.pdf' }).click();
   expect((await sent(page, 'openFile'))[0].path).toContain('invoice.pdf');
-  await expect(page.getByRole('button', { name: 'Open setup.exe', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Open setup.exe' }).click();
+  expect((await sent(page, 'revealFile'))[0].path).toContain('setup.exe');
+  await page.getByRole('button', { name: 'Open invoice.pdf' }).click({ button: 'right' });
+  expect((await sent(page, 'revealFile'))[1].path).toContain('invoice.pdf');
   await page.screenshot({ path: 'test-results/files.png' });
 });
 
-test('screenshots of one name are versions of one card, newest in front', async ({ page }) => {
+test('many files stay one row: versions fold into one chip, the rest behind +N more', async ({ page }) => {
   await mount(page);
-  const file = (path, size) => ({ path, name: path.split('/').pop(), size, openable: true });
-  const message = (more = []) => ({ id: 'a', role: 'assistant', content: 'Done.', status: 'done', events: [{ id: 'k', kind: 'tool', name: 'screenshot', args: {}, status: 'done', result: 'ok',
-    files: [file('/t/1/desktop.png', 1024), file('/t/1/phone.png', 1024), file('/t/2/desktop.png', 2048), file('/a/index.html', 1024), file('/b/index.html', 1024), file('/t/3/desktop.png', 3072), ...more] }] });
-  await emit(page, { type: 'message', message: message() });
-  const cards = page.locator('.file-card:visible');
-  await expect(cards).toHaveCount(4);
-  await expect(cards.last().locator('.file-info')).toHaveText('v3 · PNG · 3 KB');
-  await cards.last().getByRole('button', { name: 'Open desktop.png', exact: true }).click();
-  expect((await sent(page, 'openFile'))[0].path).toBe('/t/3/desktop.png');
-  await page.getByText('2 older versions').click();
-  await expect(cards).toHaveCount(6);
-  await expect(page.locator('.file-older .file-info')).toHaveText(['v2 · PNG · 2 KB', 'v1 · PNG · 1 KB']);
-  // A new version arriving keeps the list open.
-  await emit(page, { type: 'messageUpdate', message: message([file('/t/4/desktop.png', 4096)]) });
-  await expect(page.locator('.file-older .file-card:visible')).toHaveCount(3);
+  const file = (path) => ({ path, name: path.split('/').pop(), size: 1024, openable: true });
+  const names = ['/t/1/desktop.png', '/t/2/desktop.png', '/t/3/desktop.png', '/a/index.html', '/b/index.html', '/c/a.css', '/c/b.js', '/c/c.md'];
+  await emit(page, { type: 'message', message: { id: 'a', role: 'assistant', content: 'Done.', status: 'done', events: [{ id: 'k', kind: 'tool', name: 'screenshot', args: {}, status: 'done', result: 'ok', files: names.map(file) }] } });
+  await expect(page.locator('.file-chip:visible')).toHaveCount(4);
+  await expect(page.locator('.file-chip').first().locator('.file-ver')).toHaveText('v3');
+  await page.getByText('+2 more').click();
+  await expect(page.locator('.file-chip:visible')).toHaveCount(6);
+  const box = await page.locator('.files').boundingBox();
+  expect(box.height).toBeLessThan(80);
   await page.screenshot({ path: 'test-results/file-versions.png' });
+});
+
+test('scrolling up while a reply streams stays where the user put it', async ({ page }) => {
+  await mount(page);
+  const long = (n) => Array.from({ length: n }, (_, i) => 'line ' + i).join('\n\n');
+  await emit(page, { type: 'message', message: { id: 'a', role: 'assistant', content: long(80), status: 'running', events: [] } });
+  const thread = page.locator('.thread');
+  await thread.hover();
+  await page.mouse.wheel(0, -60);
+  await page.waitForTimeout(100);
+  const top = await thread.evaluate((el) => el.scrollTop);
+  await emit(page, { type: 'messageUpdate', message: { id: 'a', role: 'assistant', content: long(160), status: 'running', events: [] } });
+  await page.waitForTimeout(100);
+  expect(Math.abs((await thread.evaluate((el) => el.scrollTop)) - top)).toBeLessThan(5);
+  await page.getByRole('button', { name: '↓ Latest' }).click();
+  await emit(page, { type: 'messageUpdate', message: { id: 'a', role: 'assistant', content: long(200), status: 'running', events: [] } });
+  await page.waitForTimeout(100);
+  expect(await thread.evaluate((el) => el.scrollTop + el.clientHeight >= el.scrollHeight - 4)).toBe(true);
+});
+
+test('simple view hides the work and keeps the answer', async ({ page }) => {
+  await mount(page);
+  await emit(page, { type: 'message', message: { id: 'a', role: 'assistant', content: 'Fixed.', status: 'done', events: [{ id: 'k', kind: 'tool', name: 'bash', args: { command: 'ls' }, status: 'done', result: 'ok' }, { id: 'k2', kind: 'tool', name: 'bash', args: { command: 'pwd' }, status: 'done', result: 'ok' }] } });
+  await emit(page, { type: 'message', message: { id: 'b', role: 'user', content: 'thanks' } });
+  await emit(page, { type: 'message', message: { id: 'c', role: 'assistant', content: 'Sure.', status: 'done', events: [] } });
+  await page.getByRole('button', { name: 'Axon controls' }).click();
+  await page.getByText('Simple view').click();
+  await expect(page.locator('body')).toHaveClass(/simple/);
+  await expect(page.locator('.turn.assistant').first().locator('.steps')).toBeHidden();
+  await expect(page.getByText('Fixed.')).toBeVisible();
 });
 
 test('a working turn reads as one line per call, in columns, at a readable size', async ({ page }) => {

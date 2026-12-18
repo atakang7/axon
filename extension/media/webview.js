@@ -26,7 +26,9 @@
     menuIndex: 0,
     busySince: 0,
     spin: 0,
+    simple: Boolean(saved.simple),
   };
+  document.body.classList.toggle("simple", ui.simple);
   const disclosure = new Map();
   const models = { data: {}, provider: "", query: "", filter: "all", timer: 0, asked: "" };
   const routes = { data: null, asked: "" };
@@ -131,7 +133,12 @@
   // Whether the thread follows new output, kept from scroll events so a
   // streaming frame never forces a layout just to ask.
   let pinned = true;
-  els.thread.addEventListener("scroll", () => { pinned = nearBottom(); if (els.thread.scrollTop < 300) growWindow(); els.jump.classList.toggle("hidden", pinned); }, { passive: true });
+  let lastTop = 0;
+  const unpin = () => { pinned = false; els.jump.classList.remove("hidden"); };
+  els.thread.addEventListener("wheel", (e) => { if (e.deltaY < 0) unpin(); }, { passive: true });
+  els.thread.addEventListener("touchmove", unpin, { passive: true });
+  els.thread.addEventListener("keydown", (e) => { if (["ArrowUp", "PageUp", "Home"].includes(e.key)) unpin(); });
+  els.thread.addEventListener("scroll", () => { const top = els.thread.scrollTop; if (top < lastTop - 2) pinned = false; else if (els.thread.scrollTop + els.thread.clientHeight >= els.thread.scrollHeight - 4) pinned = true; lastTop = top; if (els.thread.scrollTop < 300) growWindow(); els.jump.classList.toggle("hidden", pinned); }, { passive: true });
   els.thread.addEventListener("toggle", (e) => { const k = e.target && e.target.dataset && e.target.dataset.key; if (k) disclosure.set(k, e.target.open); }, true);
   els.jump = h("button", { class: "jump hidden", text: "↓ Latest", onclick: () => { scrollToBottom(); els.jump.classList.add("hidden"); } });
 
@@ -518,7 +525,7 @@
     if (m.content) markdown(text, m.content);
     art.append(text);
     const files = fileVersions(events.flatMap((e) => e.files || []));
-    if (files.length) art.append(h("div", { class: "files", role: "group", "aria-label": "Files" }, files.map((versions) => fileGroup(versions, m.id))));
+    if (files.length) art.append(fileStrip(files, m.id));
     if (m.notice) art.append(h("div", { class: "notice" + (m.status === "failed" ? " failed" : ""), text: m.notice }));
     if (m.content && m.status !== "running") {
       const copy = wireCopy(h("button", { class: "ghost", text: "Copy", "aria-label": "Copy response" }), m.content);
@@ -723,21 +730,6 @@
     }
   }
 
-  // A file the agent made or downloaded: click for its folder, or open it. In
-  // the web chat the agent is on another machine, so the same click downloads.
-  function fileCard(file, version) {
-    const remote = Boolean(window.axonRemoteFiles);
-    const type = /\.([^.]+)$/.exec(file.name);
-    const size = file.size < 1024 ? file.size + " B" : file.size < 1048576 ? Math.round(file.size / 1024) + " KB" : (file.size / 1048576).toFixed(1) + " MB";
-    return h("div", { class: "file-card" },
-      h("button", { class: "file-main", title: file.path, "aria-label": remote ? "Download " + file.name : "Show " + file.name + " in folder", onclick: () => post("revealFile", { path: file.path }) },
-        icon("file"),
-        h("span", { class: "file-name", text: file.name }),
-        h("span", { class: "file-info", text: (version ? "v" + version + " · " : "") + (type ? type[1].toUpperCase() + " · " : "") + size })),
-      file.openable ? h("button", { class: "btn", text: "Open", "aria-label": "Open " + file.name, onclick: () => post("openFile", { path: file.path }) }) : null,
-      h("button", { class: "btn", text: remote ? "Download" : "Show in folder", "aria-hidden": "true", tabindex: "-1", onclick: () => post("revealFile", { path: file.path }) }));
-  }
-
   // Every screenshot call saves to a folder of its own, so pictures with one
   // name are versions of one thing. Any other file is itself: two index.html
   // in two folders are two pages. Oldest first, both inside and across groups.
@@ -754,15 +746,23 @@
     return [...groups.values()];
   }
 
-  // The newest version is the card; the older ones wait behind one line.
-  function fileGroup(versions, messageId) {
-    const newest = versions[versions.length - 1], older = versions.length - 1;
-    if (!older) return fileCard(newest);
-    const d = details("files:" + (messageId || "") + ":" + newest.name, "file-older");
-    d.append(
-      h("summary", { "aria-label": older + " older version" + (older === 1 ? "" : "s") + " of " + newest.name }, icon("chevron"), older + " older version" + (older === 1 ? "" : "s")),
-      ...versions.slice(0, -1).map((file, i) => fileCard(file, i + 1)).reverse());
-    return h("div", { class: "file-group" }, fileCard(newest, versions.length), d);
+  // Files sit in one row of small chips; a click opens the file (or its folder).
+  const FILE_CHIPS = 4;
+  function fileChip(versions) {
+    const file = versions[versions.length - 1], n = versions.length;
+    const act = () => post(file.openable && !window.axonRemoteFiles ? "openFile" : "revealFile", { path: file.path });
+    return h("button", { class: "file-chip", title: file.path + (n > 1 ? " (" + n + " versions)" : ""), "aria-label": "Open " + file.name, onclick: act,
+      oncontextmenu: (e) => { e.preventDefault(); post("revealFile", { path: file.path }); } },
+      icon("file"), h("span", { class: "file-name", text: file.name }), n > 1 ? h("span", { class: "file-ver", text: "v" + n }) : null);
+  }
+  function fileStrip(files, messageId) {
+    const strip = h("div", { class: "files", role: "group", "aria-label": "Files" }, files.slice(0, FILE_CHIPS).map(fileChip));
+    if (files.length > FILE_CHIPS) {
+      const d = details("files:" + (messageId || ""), "file-more");
+      d.append(h("summary", { text: "+" + (files.length - FILE_CHIPS) + " more" }), ...files.slice(FILE_CHIPS).map(fileChip));
+      strip.append(d);
+    }
+    return strip;
   }
 
   function changesCard(events) {
@@ -815,7 +815,7 @@
     els.thread.scrollTop = els.thread.scrollHeight - fromBottom;
   }
   function nearBottom() { return els.thread.scrollTop + els.thread.clientHeight >= els.thread.scrollHeight - 80; }
-  function scrollToBottom() { els.thread.scrollTop = els.thread.scrollHeight; }
+  function scrollToBottom() { els.thread.scrollTop = els.thread.scrollHeight; lastTop = els.thread.scrollTop; }
   function renderThread(bottom) {
     forceBottom = forceBottom || Boolean(bottom);
     if (threadFrame) return;
@@ -872,8 +872,7 @@
     let cur = els.thread.firstElementChild;
     for (const node of desired) { if (node === cur) cur = cur.nextElementSibling; else els.thread.insertBefore(node, cur); }
     while (cur) { const next = cur.nextElementSibling; cur.remove(); cur = next; }
-    if (follow) scrollToBottom();
-    if (follow) pinned = true;
+    if (follow) { pinned = true; scrollToBottom(); }
     els.jump.classList.toggle("hidden", ui.view !== "chat" || pinned);
   }
 
@@ -995,7 +994,7 @@
   function persist() {
     if (vscode.setState) {
       const slim = pendingAttachments.map((a) => ({ path: a.path, name: a.name, kind: a.kind, isImageFile: a.isImageFile, size: a.size, preview: (a.preview || "").length <= 120000 ? a.preview : "" }));
-      vscode.setState({ view: ui.view, draft: els.prompt.value, inspector: ui.inspector, attachments: slim });
+      vscode.setState({ simple: ui.simple, view: ui.view, draft: els.prompt.value, inspector: ui.inspector, attachments: slim });
     }
   }
 
@@ -1386,7 +1385,8 @@
     else if (ui.tab === "workspace") body.append(workspaceTab());
     else if (ui.tab === "version" && state.meta.update) body.append(versionTab());
     else body.append(helpTab());
-    return panelFrame("Axon controls", tabs, body);
+    const simple = h("label", { class: "simple-toggle" }, h("input", { type: "checkbox", checked: ui.simple, onchange: (e) => { ui.simple = e.target.checked; document.body.classList.toggle("simple", ui.simple); persist(); } }), h("span", { text: "Simple view: only the answer, files and what is running" }));
+    return panelFrame("Axon controls", simple, tabs, body);
   }
 
   function askModels() {
