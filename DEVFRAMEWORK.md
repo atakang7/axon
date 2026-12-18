@@ -28,6 +28,7 @@ Fix Axon one gate at a time on **one hard, unseen task** using the fixed default
    - `result` (PASS|FAIL|BUILT|PARTIAL|TIMEOUT), `score`, `wall_s`, `steps`, `tool_calls`, `prompt_tokens`, `cost_usd`, copied from the run's eval JSON;
    - `change`: the one thing this release changed, in a few words.
    A run stopped by hand is not a measurement: it is not logged. An unknown optional number is null, never a guess. `scripts/progress_check.py` enforces this, and `ship.sh` refuses to ship when it fails.
+7. **Log Every Major Decision** in `docs/progress.json` `decisions`: `date`, `version` (first release that carries it), `decision`, and a one-sentence public `reason`. The page lists them next to the runs.
 7. **Escalate:** once a task satisfies the quality bar cleanly, move to a **harder unseen task**.
 
 ---

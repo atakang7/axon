@@ -114,5 +114,79 @@
       "cost_usd": 0.0779,
       "change": "ownership prompt, runtime gates removed"
     }
+  ],
+  "decisions": [
+    {
+      "date": "2026-12-17",
+      "version": "v2.17.147",
+      "decision": "Daemons update themselves every 5 minutes and restart once idle.",
+      "reason": "Every machine should run the latest harness without anyone touching it."
+    },
+    {
+      "date": "2026-12-17",
+      "version": "v2.17.150",
+      "decision": "Tool descriptions say what a tool does, with no policy or workflow.",
+      "reason": "A tool is a capability; how to work is the model's call."
+    },
+    {
+      "date": "2026-12-18",
+      "version": "v2.17.154",
+      "decision": "The mentor model (brother) writes the hardest file in the background and sees the run's cost ledger.",
+      "reason": "The executor should keep working instead of waiting on a slow helper."
+    },
+    {
+      "date": "2026-12-18",
+      "version": "v2.17.158",
+      "decision": "Brother is off by default; axon runs solo.",
+      "reason": "The turntable run went from 1557 s to 283 s without it."
+    },
+    {
+      "date": "2026-12-18",
+      "version": "v2.17.160",
+      "decision": "Axon owns the task: ownership prompt, runtime gates removed.",
+      "reason": "Gates made the model obey the harness instead of solving the task."
+    },
+    {
+      "date": "2026-12-18",
+      "version": "v2.17.161",
+      "decision": "The harness never commands the model; stop and budget notes become plain information.",
+      "reason": "Orders echo in the model's reasoning and push out its own judgment."
+    },
+    {
+      "date": "2026-12-18",
+      "version": "v2.17.162",
+      "decision": "Memory is off.",
+      "reason": "Injected memories leaked old rules into new tasks; it comes back when it helps."
+    },
+    {
+      "date": "2026-12-18",
+      "version": "v2.17.164",
+      "decision": "The env daemon installs everything axon needs on start (git, bash, node, python, go, rg, Chrome).",
+      "reason": "A machine should be ready for axon without manual setup."
+    },
+    {
+      "date": "2026-12-18",
+      "version": "v2.17.165",
+      "decision": "The todo_write tool is removed.",
+      "reason": "Planning on paper is the model's choice, not a tool the harness pushes."
+    },
+    {
+      "date": "2026-12-18",
+      "version": "v2.17.168",
+      "decision": "Tool descriptions are one-line function signatures.",
+      "reason": "A signature tells a model everything it needs in the fewest tokens."
+    },
+    {
+      "date": "2026-12-18",
+      "version": "v2.17.169",
+      "decision": "The system prompt is six short lines: see the target, build it, prove it, kill the cause, stop.",
+      "reason": "Sharp words steer a model's reasoning better than paragraphs of rules."
+    },
+    {
+      "date": "2026-12-18",
+      "version": "v2.17.171",
+      "decision": "The env daemon restarts into an update without waiting on the old process.",
+      "reason": "On Windows every release left one more idle daemon behind."
+    }
   ]
 }

@@ -27,5 +27,13 @@ for i, r in enumerate(d.get("runs", [])):
     if r.get("task") in last and v < last[r["task"]]:
         bad.append(f"{tag}: older than the run before it for this task")
     last[r.get("task")] = v
+for i, x in enumerate(d.get("decisions", [])):
+    for k in ("date", "version", "decision", "reason"):
+        if not x.get(k):
+            bad.append(f"decision {i}: {k} missing")
+    if x.get("reason", "").count(". ") > 0:
+        bad.append(f"decision {i}: reason must be one sentence")
+if not d.get("decisions"):
+    bad.append("decisions: every major decision needs a dated, versioned entry with a one-sentence reason")
 print("\n".join(bad) or f"ok: {len(d['runs'])} runs")
 sys.exit(1 if bad else 0)
