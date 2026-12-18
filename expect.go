@@ -37,6 +37,10 @@ type runWatch struct {
 // liveNote nudges once, as it happens, when the run keeps going after its
 // checks passed: the low-confidence loop of verify, re-verify, polish.
 func (w *runWatch) liveNote() string {
+	return "" // the agent decides when it is done
+}
+
+func (w *runWatch) liveNoteOld() string {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if !w.passed || w.afterPass <= expectAfterPass || w.warned {

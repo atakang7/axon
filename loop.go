@@ -372,9 +372,9 @@ func (a *Agent) Run(ctx context.Context, input InputFunc) error {
 // budgetWarnCalls is how many model calls before the limit the model is told.
 const budgetWarnCalls = 10
 
-const budgetNote = "[runtime note: %d model calls left in this request. Finish the step you are on, run its check, and commit or save finished work. Leave the rest for the next request and say exactly where you stopped.]"
+const budgetNote = "[runtime note: %d model calls left in this request.]"
 
-const limitNote = "[runtime note: this request has reached its step limit. Do not call tools. Report now, in the user's language: what is done and how it was checked, what is not done, and the exact next step.]"
+const limitNote = "[runtime note: this request has reached its step limit; tools are off until the next request.]"
 
 // reportAtLimit ends a request that reached its step limit with a report,
 // not an error: one more call, told not to use tools. Calls it makes anyway

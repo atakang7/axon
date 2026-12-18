@@ -218,10 +218,10 @@ func (a *Agent) chat(ctx context.Context, tools []Tool) (*Msg, error) {
 		effortOverride := ""
 		switch {
 		case attempt >= 2:
-			note = joinNotes(baseNote, runawayReasoningNote)
+			note = baseNote
 			effortOverride = "none"
 		case attempt == 1:
-			note = joinNotes(baseNote, runawayReasoningNote)
+			note = baseNote
 			if strings.EqualFold(a.settings.Model.ReasoningEffort, "low") {
 				effortOverride = "none"
 			} else {
@@ -610,6 +610,9 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 			}
 		}
 
+		if !a.hasBrother() && !a.hasCouncil() {
+			shotNote = "" // solo: the agent owns its loop, no nudges
+		}
 		return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: out + shotNote + a.watch.liveNote() + a.brotherAnswer(ctx, false) + timeNote() + a.resultNote, Images: images}, nil
 	}
 

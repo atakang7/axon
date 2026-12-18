@@ -38,10 +38,6 @@ func timeNoteAt(used, b time.Duration) string {
 	}
 	u, t := int(used.Minutes()), int(b.Minutes())
 	switch {
-	case used >= b*9/10:
-		return fmt.Sprintf("\n[runtime note: %dm of your %dm budget used. Write the report now, in your next reply: what is done and proven, and what is not.]", u, t)
-	case used >= b*3/4:
-		return fmt.Sprintf("\n[runtime note: %dm of your %dm budget used. Stop improving: finish the step in hand, run the final check, then report. Further polish goes in the report as not done.]", u, t)
 	default:
 		return fmt.Sprintf("\n[time: %dm of %dm used]", u, t)
 	}

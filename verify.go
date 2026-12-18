@@ -106,9 +106,9 @@ func (v verification) note() string {
 	case !v.wrote || v.state == "verified":
 		return ""
 	case v.state == "failed":
-		return fmt.Sprintf("[runtime note: the last check after your change failed (#%s, `%s`). Fix it and run it again, or say plainly in your answer that it fails and why. Do not repeat your previous answer.]", v.evidence, oneLine(v.command, 120))
+		return fmt.Sprintf("[runtime note: the last check after your change failed (#%s, `%s`). still failing.]", v.evidence, oneLine(v.command, 120))
 	default:
-		return "[runtime note: you changed files, but nothing has run since your last change to check them. Run the check that proves the change (the project's tests, a build, or the program itself) before answering. If it cannot run here, say so plainly in your answer. Do not repeat your previous answer.]"
+		return "[runtime note: files changed since the last check ran.]"
 	}
 }
 
