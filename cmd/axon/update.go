@@ -41,8 +41,8 @@ type updateState struct {
 	FailedVersion string    `json:"failed_version,omitempty"`
 	// FailedModelTest: the failure was the model turn, which says nothing
 	// about the binary, so an update that skips that turn still takes it.
-	FailedModelTest bool `json:"failed_model_test,omitempty"`
-	LastUpdatedTo string    `json:"last_updated_to,omitempty"`
+	FailedModelTest bool   `json:"failed_model_test,omitempty"`
+	LastUpdatedTo   string `json:"last_updated_to,omitempty"`
 }
 
 type releaseInfo struct {

@@ -35,7 +35,10 @@ func TestEnvExecSharesProjectFolder(t *testing.T) {
 		t.Fatalf("exec: %q %d %v", out, code, err)
 	}
 	if got, _ := os.ReadFile(filepath.Join(local, "out.txt")); !strings.HasPrefix(string(got), "made") {
-		ents, _ := os.ReadDir(local); r, _ := mirrorRoot(workspaceID(local)); rents, _ := os.ReadDir(r); t.Fatalf("out.txt not back: %q out=%q local=%v remote=%v", got, out, ents, rents)
+		ents, _ := os.ReadDir(local)
+		r, _ := mirrorRoot(workspaceID(local))
+		rents, _ := os.ReadDir(r)
+		t.Fatalf("out.txt not back: %q out=%q local=%v remote=%v", got, out, ents, rents)
 	}
 	if _, err := os.Stat(filepath.Join(local, "old.txt")); !os.IsNotExist(err) {
 		t.Fatal("old.txt should be gone")

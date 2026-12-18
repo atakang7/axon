@@ -158,7 +158,10 @@ func TestWatchReleasesOnlyAsks(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	tick, said, done := make(chan time.Time), make(chan string, 4), make(chan struct{})
-	go func() { watchReleases(ctx, tick, func(s string) { said <- s }, func() string { return "axon updated: v1.0.0 -> v1.1.0" }); close(done) }()
+	go func() {
+		watchReleases(ctx, tick, func(s string) { said <- s }, func() string { return "axon updated: v1.0.0 -> v1.1.0" })
+		close(done)
+	}()
 	tick <- time.Time{}
 	tick <- time.Time{} // the first check is over once the second tick is taken
 	cancel()
@@ -170,7 +173,10 @@ func TestWatchReleasesOnlyAsks(t *testing.T) {
 	tag.Store("v1.1.0")
 	ctx, cancel = context.WithCancel(context.Background())
 	done = make(chan struct{})
-	go func() { watchReleases(ctx, tick, func(s string) { said <- s }, func() string { return "axon updated: v1.0.0 -> v1.1.0" }); close(done) }()
+	go func() {
+		watchReleases(ctx, tick, func(s string) { said <- s }, func() string { return "axon updated: v1.0.0 -> v1.1.0" })
+		close(done)
+	}()
 	for range 3 {
 		tick <- time.Time{}
 	}

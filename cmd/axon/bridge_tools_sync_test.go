@@ -20,4 +20,3 @@ func TestEmbeddedBridgeMatchesExtensionBridge(t *testing.T) {
 		t.Fatal("cmd/axon/mentor-bridge.cjs is stale: copy extension/mentor-bridge.cjs over it")
 	}
 }
-

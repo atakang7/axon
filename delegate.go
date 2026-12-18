@@ -21,9 +21,9 @@ import (
 const (
 	toolDelegate         = "delegate_file"
 	delegateTimeout      = 300 * time.Second // a full hero module from a web chat often takes 3-4 min; 190 s cut them off
-	delegateBudget       = 6         // coding runs (generous safety valve; never artificially blocks frontier help)
-	visualDelegateBudget = 10        // multi-stage visual/creative runs (hero assets + cinematography/lighting + polish)
-	delegateContext      = 60 * 1024 // bytes of files sent along
+	delegateBudget       = 6                 // coding runs (generous safety valve; never artificially blocks frontier help)
+	visualDelegateBudget = 10                // multi-stage visual/creative runs (hero assets + cinematography/lighting + polish)
+	delegateContext      = 60 * 1024         // bytes of files sent along
 )
 
 const delegateDescription = `Have brother (a frontier specialist engineer/artist, ~60-130s, free) write ONE focused specialized module (<=350 lines) and save it for you. It runs in the background: the call returns at once, you write the other files (page, styles, wiring, docs) in the same or next reply, and brother's file lands after your next reply. One at a time (brother has one chat tab), and brother is busy until it lands. Good fit: dense algorithmic logic (parser/evaluator, scheduler, rate limiter, diff/merge, codec, RFC/spec corners) and any specialized visual/creative craft (3D modeling/shading, camera choreography/lighting, animation pipelines, graphic/thumbnail composition). Fields: path (primary file), extra_paths (at most 1 tightly coupled core file), test_path (project test file, written too), notes (verified repo facts only), context_files (text embedded, images attached).`

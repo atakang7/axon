@@ -445,7 +445,7 @@ func (d *EnvDaemon) installDevTools(ctx context.Context) {
 		{"python", "Python.Python.3.12", "python3 python-is-python3", "python"},
 		{"go", "GoLang.Go", "golang", "go"},
 		{"rg", "BurntSushi.ripgrep.MSVC", "ripgrep", "ripgrep"},
-		{"bash", "Git.Git", "bash", "bash"}, // exec runs in Git Bash on Windows
+		{"bash", "Git.Git", "bash", "bash"},                             // exec runs in Git Bash on Windows
 		{"chrome", "Google.Chrome", "chromium", "--cask google-chrome"}, // screenshot tool
 	} {
 		if haveTool(t[0]) {

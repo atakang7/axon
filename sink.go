@@ -23,12 +23,12 @@ const (
 
 // SinkConfig selects a Sink. Empty means no sink.
 type SinkConfig struct {
-	Dir  string `yaml:"dir"`  // local folder
-	Git  string `yaml:"git"`  // git repo URL; wins over Dir
+	Dir string `yaml:"dir"` // local folder
+	Git string `yaml:"git"` // git repo URL; wins over Dir
 	// ClickHouse is a ClickHouse HTTP URL; wins over Git. User "collector" with no
 	// password unless AXON_CLICKHOUSE_USER / AXON_CLICKHOUSE_PASSWORD say otherwise.
 	ClickHouse string `yaml:"clickhouse"`
-	Path string `yaml:"path"` // folder inside the sink everything goes under (the owner's layout, e.g. "runs")
+	Path       string `yaml:"path"` // folder inside the sink everything goes under (the owner's layout, e.g. "runs")
 }
 
 // NewSink builds the configured Sink, or nil when none is configured.
