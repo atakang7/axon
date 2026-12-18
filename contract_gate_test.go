@@ -79,3 +79,23 @@ func TestBrotherReviewCarriesContractWithoutConfig(t *testing.T) {
 		t.Fatal("attached a contract that does not exist")
 	}
 }
+
+func TestBrotherPromptCarriesRunLedger(t *testing.T) {
+	b := newRunBuilder(t)
+	b.user("build a page")
+	a := &Agent{session: b.s}
+	a.markRunStart()
+	a.session.Requests += 7
+	a.session.Cost += 0.42
+	out := a.attachLedger(json.RawMessage(`{"prompt":"review this"}`))
+	var args map[string]any
+	if err := json.Unmarshal(out, &args); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := args["prompt"].(string)
+	for _, want := range []string{"[run ledger]", "7 model steps", "$0.42", "STOP", "review this"} {
+		if !strings.Contains(p, want) {
+			t.Errorf("ledger prompt lacks %q: %s", want, p)
+		}
+	}
+}

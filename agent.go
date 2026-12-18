@@ -60,6 +60,7 @@ type Agent struct {
 	// usageMu guards the session's usage totals, which concurrent explore
 	// calls add to.
 	usageMu sync.Mutex
+	run     runSpend // spend at the start of the current request; see ledger.go
 
 	// Cancels the currently in-flight chat call; set by chat(), cleared after.
 	turnCancel atomic.Pointer[context.CancelFunc]

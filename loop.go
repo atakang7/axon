@@ -34,6 +34,7 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 	a.emit(ctx, Event{Kind: KindTurnStart})
 	a.watch.reset()
 	a.resetBrother()
+	a.markRunStart()
 	if a.session.Turn == 1 && a.session.Title == "" {
 		// Naming the session must not delay the first answer: use the cheap
 		// title now and swap in the model's title when the step ends.

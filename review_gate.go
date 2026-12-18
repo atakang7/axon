@@ -275,6 +275,9 @@ func (a *Agent) attachContract(name string, input json.RawMessage) json.RawMessa
 	if !isCouncilTool(name) && !isBrotherTool(name) {
 		return input
 	}
+	if isBrotherTool(name) {
+		input = a.attachLedger(input)
+	}
 	c := a.settings.Review.Contract
 	configured := c != ""
 	if !configured {
@@ -293,6 +296,25 @@ func (a *Agent) attachContract(name string, input json.RawMessage) json.RawMessa
 	}
 	list, _ := args["artifacts"].([]any)
 	args["artifacts"] = append(list, p)
+	out, err := json.Marshal(args)
+	if err != nil {
+		return input
+	}
+	return out
+}
+
+// attachLedger puts the run ledger at the top of a brother prompt.
+func (a *Agent) attachLedger(input json.RawMessage) json.RawMessage {
+	ledger := a.runLedger()
+	var args map[string]any
+	if ledger == "" || json.Unmarshal(input, &args) != nil || args == nil {
+		return input
+	}
+	p, ok := args["prompt"].(string)
+	if !ok {
+		return input
+	}
+	args["prompt"] = ledger + p
 	out, err := json.Marshal(args)
 	if err != nil {
 		return input
