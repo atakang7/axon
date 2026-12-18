@@ -78,7 +78,7 @@ func ledgerOf(ws Workspace) *fileLedger {
 // read_file
 // ---------------------------------------------------------------------------
 
-const readFileDescription = `Read a file with line numbers (up to 2000 lines; offset/limit for more). A directory returns its tree.`
+const readFileDescription = `read_file(path, offset?, limit?) → numbered lines; a dir → its tree`
 
 // ReadFileTool reads a file or lists a directory.
 func ReadFileTool(ws Workspace, lim Limits) Tool {
@@ -179,7 +179,7 @@ func readLineRange(abs string, offset, limit, maxBytes int) (string, int, int, e
 // edit and write_file
 // ---------------------------------------------------------------------------
 
-const editDescription = `Replace exact text in a read file (unique, or replace_all). Result includes a syntax/build check.`
+const editDescription = `edit(path, old_string, new_string, replace_all?) → syntax/build check`
 
 // EditTool replaces exact text in one file.
 func EditTool(ws Workspace) Tool {
@@ -292,7 +292,7 @@ func quoteLines(ls []string) string {
 	return strings.Join(q, " ")
 }
 
-const writeFileDescription = `Create or overwrite a whole file (existing files must be read first). Result includes a syntax/build check.`
+const writeFileDescription = `write_file(path, content) → syntax/build check`
 
 // WriteFileTool creates or replaces a whole file.
 func WriteFileTool(ws Workspace) Tool {
@@ -348,7 +348,7 @@ func WriteFileTool(ws Workspace) Tool {
 // bash
 // ---------------------------------------------------------------------------
 
-const bashDescription = `Run a shell command; returns output and exit code. State persists. After 10 s it backgrounds and returns a shell_id.`
+const bashDescription = `bash(command) → output, exit code; >10 s → shell_id`
 
 // BashTool runs shell commands.
 func BashTool(ws Workspace, shells *BackgroundShells, lim Limits) Tool {
@@ -384,7 +384,7 @@ func BashTool(ws Workspace, shells *BackgroundShells, lim Limits) Tool {
 // grep and glob
 // ---------------------------------------------------------------------------
 
-const grepDescription = `Regex search over files (ripgrep). Returns path:line:text. Filter with path and glob.`
+const grepDescription = `grep(pattern, path?, glob?) → path:line:text`
 
 // GrepTool searches file contents.
 func GrepTool(ws Workspace, lim Limits) Tool {
@@ -418,7 +418,7 @@ func GrepTool(ws Workspace, lim Limits) Tool {
 	}
 }
 
-const globDescription = `Find files by pattern, e.g. "**/*.go".`
+const globDescription = `glob(pattern) → paths`
 
 // maxGlobResults bounds one glob.
 const maxGlobResults = 300

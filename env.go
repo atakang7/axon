@@ -808,7 +808,7 @@ func (e *Envs) Tools() []Tool {
 	return []Tool{
 		{
 			Name:        "env_list",
-			Description: "List machines you can run on.",
+			Description: "env_list() → machines, OS, tools",
 			Schema:      map[string]any{"type": "object"},
 			Fn: func(ctx context.Context, _ json.RawMessage) (string, error) {
 				all := e.Discover(ctx)
@@ -826,7 +826,7 @@ func (e *Envs) Tools() []Tool {
 		e.outputTool(),
 		{
 			Name:        "env_put",
-			Description: "Copy a file to another machine.",
+			Description: "env_put(env, path)",
 			Schema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -850,7 +850,7 @@ func (e *Envs) Tools() []Tool {
 		},
 		{
 			Name:        "env_fetch",
-			Description: "Copy a file from another machine here.",
+			Description: "env_fetch(env, path)",
 			Schema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{

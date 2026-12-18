@@ -1672,7 +1672,7 @@ const MENTOR_TOOLS = [
 const BROWSER_TOOLS = [
   {
     name: "new_page",
-    description: "Open a URL in a new tab.",
+    description: "new_page(url) → tab",
     inputSchema: {
       type: "object",
       properties: {
@@ -1684,7 +1684,7 @@ const BROWSER_TOOLS = [
   },
   {
     name: "navigate_page",
-    description: "Go to a URL, back, forward or reload.",
+    description: "navigate_page(url|back|forward|reload)",
     inputSchema: {
       type: "object",
       properties: {
@@ -1696,12 +1696,12 @@ const BROWSER_TOOLS = [
   },
   {
     name: "list_pages",
-    description: "List open tabs.",
+    description: "list_pages() → tabs",
     inputSchema: { type: "object", properties: {} },
   },
   {
     name: "select_page",
-    description: "Switch to a tab.",
+    description: "select_page(pageId)",
     inputSchema: {
       type: "object",
       properties: {
@@ -1712,7 +1712,7 @@ const BROWSER_TOOLS = [
   },
   {
     name: "focus_tab",
-    description: "Bring a tab to the front.",
+    description: "focus_tab(pageId)",
     inputSchema: {
       type: "object",
       properties: {
@@ -1723,7 +1723,7 @@ const BROWSER_TOOLS = [
   },
   {
     name: "play_media",
-    description: "Start the page's audio/video.",
+    description: "play_media(url?) → playing",
     inputSchema: {
       type: "object",
       properties: {
@@ -1734,7 +1734,7 @@ const BROWSER_TOOLS = [
   },
   {
     name: "close_page",
-    description: "Close a tab.",
+    description: "close_page(pageId)",
     inputSchema: {
       type: "object",
       properties: { pageId: { type: "number" } },
@@ -1743,12 +1743,12 @@ const BROWSER_TOOLS = [
   },
   {
     name: "take_snapshot",
-    description: "Read the page: text plus clickable elements with ids.",
+    description: "take_snapshot(selector?) → page text + element ids",
     inputSchema: { type: "object", properties: { selector: { type: "string", description: "CSS selector of the region to read" }, full: { type: "boolean", description: "Whole page, ignore open dialog (bigger output)" } } },
   },
   {
     name: "take_screenshot",
-    description: "Screenshot the current tab.",
+    description: "take_screenshot() → PNG",
     inputSchema: {
       type: "object",
       properties: {
@@ -1758,7 +1758,7 @@ const BROWSER_TOOLS = [
   },
   {
     name: "click",
-    description: "Click an element by id, selector or label.",
+    description: "click(id|selector|label)",
     inputSchema: {
       type: "object",
       properties: {
@@ -1772,7 +1772,7 @@ const BROWSER_TOOLS = [
   },
   {
     name: "hover",
-    description: "Hover an element.",
+    description: "hover(id|selector|label) → what appeared",
     inputSchema: {
       type: "object",
       properties: { uid: { type: "string" } },
@@ -1781,7 +1781,7 @@ const BROWSER_TOOLS = [
   },
   {
     name: "drag",
-    description: "Drag one element onto another.",
+    description: "drag(from, to)",
     inputSchema: {
       type: "object",
       properties: { from: { type: "string" }, to: { type: "string" } },
@@ -1790,7 +1790,7 @@ const BROWSER_TOOLS = [
   },
   {
     name: "fill",
-    description: "Fill one field.",
+    description: "fill(field, value)",
     inputSchema: {
       type: "object",
       properties: {
@@ -1803,13 +1803,13 @@ const BROWSER_TOOLS = [
   },
   {
     name: "upload_file",
-    description: "Attach a local file to a file input.",
+    description: "upload_file(input, path)",
     inputSchema: { type: "object", properties: { uid: { type: "string" }, path: { type: "string", description: "Absolute local path" }, pageId: { type: "number" } }, required: ["path"] },
   },
   {"name":"form_autopilot","description":"Fastest way through any form or multi-step application. Give ALL answers up front; it runs every screen itself (matches questions by label, fills text/dropdowns/choices, uploads files, checks consent boxes, clicks Next/Continue/Submit) until the confirmation. It returns early only for questions it has no answer for, page errors, or a stuck screen: then call it again with just the missing answers (filled fields are kept). Draft the answers from the user facts BEFORE the page loads. Keys are short question phrases (\"first name\", \"last name\", \"email\", \"phone\", \"country\", \"city\", \"current job title\", \"years of experience\", \"highest degree\", \"authorized to work\", \"sponsorship\", \"notice period\", \"salary\", \"how did you hear\", \"linkedin\", \"gender\"...); values are the answer or option text.","inputSchema":{"type":"object","properties":{"answers":{"type":"object","description":"{question phrase: answer}. Use specific phrases (\"first name\", not \"name\")."},"files":{"type":"object","description":"{file field phrase: absolute path}, e.g. {\"resume\": \"C:/.../cv.pdf\"}"},"submit":{"type":"boolean","description":"Allow the final Submit/Apply click (default true; the user authorized it)."},"pageId":{"type":"number"}},"required":["answers"]}},
   {
     name: "batch",
-    description: "Run several browser actions in one call.",
+    description: "batch([actions]) → results",
     inputSchema: {
       type: "object",
       properties: {
@@ -1827,7 +1827,7 @@ const BROWSER_TOOLS = [
   },
   {
     name: "fill_form",
-    description: "Fill a whole form in one call.",
+    description: "fill_form(fields) → filled",
     inputSchema: {
       type: "object",
       properties: {
@@ -1845,7 +1845,7 @@ const BROWSER_TOOLS = [
   },
   {
     name: "type_text",
-    description: "Type text.",
+    description: "type_text(text)",
     inputSchema: {
       type: "object",
       properties: {
@@ -1858,7 +1858,7 @@ const BROWSER_TOOLS = [
   },
   {
     name: "press_key",
-    description: "Press a key, e.g. Enter.",
+    description: "press_key(key)",
     inputSchema: {
       type: "object",
       properties: { key: { type: "string" }, dialog: { type: "string", enum: ["accept", "dismiss"], description: "How to answer a native alert/confirm/prompt this action opens (default accept). The result names the dialog." }, },
@@ -1867,7 +1867,7 @@ const BROWSER_TOOLS = [
   },
   {
     name: "wait_for",
-    description: "Wait for text to appear.",
+    description: "wait_for(text)",
     inputSchema: {
       type: "object",
       properties: {
@@ -1879,7 +1879,7 @@ const BROWSER_TOOLS = [
   },
   {
     name: "evaluate_script",
-    description: "Run JavaScript in the page.",
+    description: "evaluate_script(function) → result",
     inputSchema: {
       type: "object",
       properties: {
@@ -1892,12 +1892,12 @@ const BROWSER_TOOLS = [
   },
   {
     name: "list_console_messages",
-    description: "List console logs and errors.",
+    description: "list_console_messages() → logs",
     inputSchema: { type: "object", properties: {} },
   },
   {
     name: "list_network_requests",
-    description: "List network requests.",
+    description: "list_network_requests() → requests",
     inputSchema: { type: "object", properties: {} },
   },
 ];
