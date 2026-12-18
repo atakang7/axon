@@ -518,7 +518,14 @@
     }
     const art = h("article", { class: "turn assistant", "data-message-id": m.id || "", "aria-label": "Axon" });
     const events = m.reasoning ? [{ id: "reasoning", kind: "thinking", text: m.reasoning }, ...(m.events || [])] : m.events || [];
-    if (events.length) art.append(h("div", { class: "steps" }, flowNodes(m, events)));
+    if (events.length) {
+      // A long turn draws only its latest steps: hundreds at once froze the chat for seconds on open.
+      const from = expandedSteps.has(m.id) ? 0 : Math.max(0, events.length - STEP_CAP);
+      let start = from;
+      while (start > 0 && events[start].kind === "tool" && events[start].reply != null && events[start - 1].reply === events[start].reply) start--;
+      const more = start ? h("button", { class: "ghost earlier-steps", text: "Show " + start + " earlier steps", onclick: () => { expandedSteps.add(m.id); nodes.delete(m.id); renderThread(); } }) : null;
+      art.append(h("div", { class: "steps" }, more, flowNodes(m, events.slice(start))));
+    }
     const changes = events.filter((e) => e.kind === "tool" && WRITE_TOOLS.has(e.name) && e.change);
     if (changes.length) art.append(changesCard(changes));
     const text = h("div", { class: "text" });
@@ -806,6 +813,8 @@
   const nodes = new Map();
   let threadFrame = 0, forceBottom = false;
   const WINDOW_STEP = 20;
+  const STEP_CAP = 40;
+  const expandedSteps = new Set();
   let windowSize = WINDOW_STEP, windowChat;
   function growWindow() {
     if (windowSize >= state.messages.length) return;
