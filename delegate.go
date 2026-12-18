@@ -26,7 +26,7 @@ const (
 	delegateContext      = 60 * 1024 // bytes of files sent along
 )
 
-const delegateDescription = `Have brother (a frontier specialist engineer/artist, ~60-130s, free) write ONE focused specialized module (<=350 lines) and save it for you. brother shares one chat tab, so two delegate_file calls in one reply collide — at most one per reply; long local jobs launched with bash(run_in_background: true) right before the call run concurrently with it. Good fit: dense algorithmic logic (parser/evaluator, scheduler, rate limiter, diff/merge, codec, RFC/spec corners) and any specialized visual/creative craft (3D modeling/shading, camera choreography/lighting, animation pipelines, graphic/thumbnail composition). Fields: path (primary file), extra_paths (at most 1 tightly coupled core file), test_path (project test file, written too), notes (verified repo facts only), context_files (text embedded, images attached).`
+const delegateDescription = `Have brother (a frontier specialist engineer/artist, ~60-130s, free) write ONE focused specialized module (<=350 lines) and save it for you. It runs in the background: the call returns at once, you write the other files (page, styles, wiring, docs) in the same or next reply, and brother's file lands after your next reply. One at a time (brother has one chat tab), and brother is busy until it lands. Good fit: dense algorithmic logic (parser/evaluator, scheduler, rate limiter, diff/merge, codec, RFC/spec corners) and any specialized visual/creative craft (3D modeling/shading, camera choreography/lighting, animation pipelines, graphic/thumbnail composition). Fields: path (primary file), extra_paths (at most 1 tightly coupled core file), test_path (project test file, written too), notes (verified repo facts only), context_files (text embedded, images attached).`
 
 const delegateRole = "You are my brother, the stronger engineer. A small, fast model will save your file as it is and test it. Write the complete final content of %s yourself: correct for the whole request, every edge case (empty/boundary/invalid inputs, spec corners) handled, matching the project's conventions, no new dependencies. Keep %s self-contained — do NOT import sibling modules that do not exist in the files below. When authoring a visual/3D hero module, own the complete visual pipeline together (geometry, materials, studio lighting + high-contrast reflection environment with alternating bright softboxes and dark negative-fill bands, grounded shadows, and hero camera framing) using metre-scale world units (~0.1-2.0 units so cameras, shadow frustums, and PMREM probes never clip default near/far bounds, with physically calibrated r155+ light intensities: DirectionalLight ~1.5-4, SpotLight/PointLight ~2-25 so dark surfaces never blow out white) with physical micro-details (bevels/chamfers catching rim light, surface grain/patina, light interaction, subtle secondary motion) so Pass 1 already reads like a real photographed object rather than a sterile diagram. Keep the code tight and concise (~180-300 lines max per file, no verbose comments or redundant boilerplate) so it streams quickly without timing out. The verbatim request and standard specification always override any speculative assumption in the small model's notes. Put any brief traps note (at most 2 lines) BEFORE the code block, then answer right away with %s pasted in the reply (no files, links, canvas, or text after the closing fence).\n\nRequest, verbatim:\n%s\n"
 
@@ -164,13 +164,12 @@ func (a *Agent) delegateTool(brother, write Tool) Tool {
 			if timedOut[p.Path] {
 				return "", fmt.Errorf("delegate_file already timed out on %s; do NOT retry the same oversized file — split into a smaller module or write %s yourself and review with council + brother", p.Path, p.Path)
 			}
+			if inFlight.Load() || a.delegatePending() {
+				return "", fmt.Errorf("refused: brother is still writing the previous delegate_file in the background (one brother tab). Write the independent files now; its result is added after your next reply")
+			}
 			if a.brotherInFlight(true) {
 				return "", fmt.Errorf("brother is already answering your earlier question in the background; do independent prep work now (e.g. write CONTRACT.md or non-visual scaffolding) and call delegate_file once [brother answered] arrives so its guidance informs the code (batch up to 3 coupled core files via extra_paths)")
 			}
-			if !inFlight.CompareAndSwap(false, true) {
-				return "", fmt.Errorf("refused: another delegate_file is already running in this reply — call AT MOST ONE delegate_file at a time (they share one brother tab)")
-			}
-			defer inFlight.Store(false)
 			a.waitBrotherPending(ctx)
 			var textContext []string
 			var imgArtifacts []any
@@ -203,14 +202,46 @@ func (a *Agent) delegateTool(brother, write Tool) Tool {
 				askMap["artifacts"] = imgArtifacts
 			}
 			ask, _ := json.Marshal(askMap)
-			cctx, cancel := context.WithTimeout(ctx, delegateTimeout)
-			defer cancel()
-			reply, err := brother.Fn(cctx, ask)
-			if err != nil {
-				if strings.Contains(err.Error(), "context deadline exceeded") {
+			// Brother takes minutes on a hero file. The call runs in the
+			// background and the model writes the independent files meanwhile;
+			// the files land and the result is added after its next reply.
+			spec := a.brotherAnswer(ctx, false) // deliver an answered spec before its slot is reused
+			bctx := context.WithoutCancel(ctx)
+			path, test := p.Path, p.Test
+			land := func(fctx context.Context, reply string, failed bool) (string, error) {
+				return a.landDelegate(fctx, write, timedOut, path, extras, test, reply, failed)
+			}
+			inFlight.Store(true)
+			a.startDelegate(func() (string, error) {
+				cctx, cancel := context.WithTimeout(bctx, delegateTimeout)
+				defer cancel()
+				return brother.Fn(cctx, ask)
+			}, func(fctx context.Context, reply string, failed bool) string {
+				defer inFlight.Store(false)
+				out, err := land(fctx, reply, failed)
+				if err != nil {
+					return err.Error()
+				}
+				return out
+			})
+			return fmt.Sprintf("brother is writing %s in the background (2-5 min). Do NOT write or edit %s yourself. Now write the other files the request needs that do not depend on its internals (page, styles, wiring, docs, small helpers) in one batched reply; its exports will match the names the request and CONTRACT.md give. When it lands, its result is added after your next reply.%s", strings.Join(append([]string{p.Path}, extras...), ", "), p.Path, spec), nil
+		},
+	}
+}
+
+// landDelegate saves brother's delegate_file reply.
+func (a *Agent) landDelegate(ctx context.Context, write Tool, timedOut map[string]bool, path string, extras []string, test, reply string, failed bool) (string, error) {
+	p := struct {
+		Path string
+		Test string
+	}{path, test}
+	{
+		{
+			if failed {
+				if strings.Contains(reply, "context deadline exceeded") {
 					timedOut[p.Path] = true
 				}
-				return "", fmt.Errorf("brother did not answer (%v); write %s yourself", err, p.Path)
+				return "", fmt.Errorf("brother did not answer (%s); write %s yourself", reply, p.Path)
 			}
 			blocks, rest := codeBlocks(reply)
 			targets := append([]string{p.Path}, extras...)
@@ -274,7 +305,7 @@ func (a *Agent) delegateTool(brother, write Tool) Tool {
 				left = fmt.Sprintf("run the tests ONCE; if they pass, do NOT read or edit %s — only wire any callers/exports or docs the request names, then report.", p.Path)
 			}
 			return fmt.Sprintf("brother wrote %s (%d lines).\n%s%s\nBrother's notes: %s\nHe is stronger than you at this logic, so do not re-read, review, research or cross-check it, and do not ask council about it. Left to do: %s Fix a small miss with edit; for a deeper one call delegate_file again with the failing output in notes.", p.Path, strings.Count(code, "\n"), out, exportSummary(code), short(brotherSentence(rest), 600), left), nil
-		},
+		}
 	}
 }
 

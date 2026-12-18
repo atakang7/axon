@@ -23,6 +23,43 @@ type pendingBrother struct {
 	failed           bool
 	delivered        bool
 	delegateDeferred bool
+	// finish, when set, marks a background delegate_file: it saves brother's
+	// files once the answer is in and returns the tool result text.
+	finish func(ctx context.Context, out string, failed bool) string
+}
+
+// startDelegate runs delegate_file's brother call in the background so the
+// model writes the independent files (page, styles, wiring) while brother
+// writes the hard one. finish runs when the answer is delivered.
+func (a *Agent) startDelegate(ask func() (string, error), finish func(ctx context.Context, out string, failed bool) string) {
+	p := &pendingBrother{done: make(chan struct{}), finish: finish}
+	a.brotherMu.Lock()
+	a.brother = p
+	a.brotherMu.Unlock()
+	go func() {
+		out, err := ask()
+		if err != nil {
+			out = err.Error()
+		}
+		p.mu.Lock()
+		p.out, p.failed = out, err != nil
+		p.mu.Unlock()
+		close(p.done)
+	}()
+}
+
+// delegatePending reports whether the in-flight background call is a
+// delegate_file whose result has not been delivered yet.
+func (a *Agent) delegatePending() bool {
+	a.brotherMu.Lock()
+	p := a.brother
+	a.brotherMu.Unlock()
+	if p == nil || p.finish == nil {
+		return false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return !p.delivered
 }
 
 // startBrother runs a brother call in the background and returns the
@@ -138,6 +175,9 @@ func (a *Agent) brotherAnswer(ctx context.Context, wait bool) string {
 	if p.delivered {
 		return ""
 	}
+	if p.finish != nil {
+		return "" // a background delegate_file lands from the loop (delegateResult)
+	}
 	p.delivered = true
 	if p.failed || a.watch.brotherDown() {
 		return "\n\n[brother failed and is down for this run: write the acceptance criteria yourself from the request and memory, test each one, and finish.]"
@@ -161,4 +201,39 @@ func (a *Agent) brotherStarted() bool {
 	a.brotherMu.Lock()
 	defer a.brotherMu.Unlock()
 	return a.brother != nil
+}
+
+// delegateResult lands a finished background delegate_file: it saves
+// brother's files and returns the result text, once. wait blocks until
+// brother answers. It runs on the loop goroutine, between replies, so the
+// writes never race the model's own tool calls.
+func (a *Agent) delegateResult(ctx context.Context, wait bool) string {
+	a.brotherMu.Lock()
+	p := a.brother
+	a.brotherMu.Unlock()
+	if p == nil || p.finish == nil {
+		return ""
+	}
+	if wait {
+		select {
+		case <-p.done:
+		case <-ctx.Done():
+			return ""
+		}
+	} else {
+		select {
+		case <-p.done:
+		default:
+			return ""
+		}
+	}
+	p.mu.Lock()
+	if p.delivered {
+		p.mu.Unlock()
+		return ""
+	}
+	p.delivered = true
+	out, failed := p.out, p.failed
+	p.mu.Unlock()
+	return "[delegate_file finished in the background]\n" + p.finish(ctx, out, failed)
 }

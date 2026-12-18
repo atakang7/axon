@@ -556,6 +556,9 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: msg + a.resultNote, ToolFailed: true}, nil
 		}
 		a.noteBrowserURL(tc.Function.Name, input)
+		if isBrotherTool(tc.Function.Name) && a.delegatePending() {
+			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: "not sent: brother is busy writing your delegate_file in the background (one brother tab). Write the independent files now; ask brother after the delegate result lands." + a.resultNote, ToolFailed: true}, nil
+		}
 		if !freshChat && a.asyncBrother(tc.Function.Name, tc.ID) {
 			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: a.startBrother(ctx, t, tc, input) + a.resultNote}, nil
 		}

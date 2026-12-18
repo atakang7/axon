@@ -167,6 +167,15 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 			// this is a visual/contract run (where passing a non-visual helper
 			// test before brother locks the contract is only pre-brother prep).
 			wait := a.session.verification().state != "verified" || a.session.reviewState().changed || a.visualRun() || strings.TrimSpace(a.settings.Review.Contract) != ""
+			if a.delegatePending() {
+				if res := a.delegateResult(ctx, true); res != "" {
+					a.session.Append(Msg{Role: "user", Content: res})
+					a.turnCancel.Store(nil)
+					cancel()
+					a.emit(ctx, Event{Kind: KindInfo, Text: "delegate_file landed; resuming"})
+					continue
+				}
+			}
 			if ans := a.brotherAnswer(ctx, wait); ans != "" {
 				// Persist brother's answer in session history (not ephemeral turnNote,
 				// which vanishes after one tool call and leaves the model thinking
@@ -300,6 +309,13 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 					a.emit(ctx, Event{Kind: KindTurnEnd})
 					return StepResult{Assistant: assistantText, ToolCalls: calls, Turn: a.session.Turn}, errReviewerDown("council answered nothing")
 				}
+			}
+		}
+
+		if turnCtx.Err() == nil {
+			if res := a.delegateResult(turnCtx, false); res != "" {
+				a.session.Append(Msg{Role: "user", Content: res})
+				a.emit(ctx, Event{Kind: KindInfo, Text: "delegate_file landed"})
 			}
 		}
 

@@ -28,7 +28,7 @@ func TestDelegateFileSavesBrothersCode(t *testing.T) {
 	if len(tools) != 3 || tools[2].Name != toolDelegate {
 		t.Fatal("delegate_file is not offered")
 	}
-	out, err := tools[2].Fn(context.Background(), json.RawMessage(`{"path":"cron.py","notes":"test_x failed"}`))
+	out, err := landNow(a, tools[2], `{"path":"cron.py","notes":"test_x failed"}`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,14 +44,14 @@ func TestDelegateFileSavesBrothersCode(t *testing.T) {
 		t.Errorf("notes lost: %q", out)
 	}
 	reply = "```\nnew = 3\n```\n```\nassert new == 3\n```"
-	if _, err := tools[2].Fn(context.Background(), json.RawMessage(`{"path":"cron.py","test_path":"test_cron.py"}`)); err != nil {
+	if _, err := landNow(a, tools[2], `{"path":"cron.py","test_path":"test_cron.py"}`); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := os.ReadFile(filepath.Join(dir, "test_cron.py")); string(got) != "assert new == 3\n" {
 		t.Fatalf("test file = %q", got)
 	}
 	reply = "I cannot do that."
-	if _, err := tools[2].Fn(context.Background(), json.RawMessage(`{"path":"cron.py"}`)); err == nil {
+	if out, _ := landNow(a, tools[2], `{"path":"cron.py"}`); !strings.Contains(out, "sent no code") {
 		t.Error("a reply without code must be an error")
 	}
 	if got, _ := os.ReadFile(path); string(got) != "new = 3\n" {
@@ -321,11 +321,20 @@ func TestDelegateFileWritesExtraPathsInOneShot(t *testing.T) {
 		},
 	}
 	dt := a.delegateTool(brother, write)
-	out, err := dt.Fn(context.Background(), json.RawMessage(`{"path":"lexer.py","extra_paths":["parser.py"],"test_path":"test_all.py"}`))
+	out, err := landNow(a, dt, `{"path":"lexer.py","extra_paths":["parser.py"],"test_path":"test_all.py"}`)
 	if err != nil {
 		t.Fatalf("delegate_file failed: %v", err)
 	}
 	if len(written) != 3 || !strings.Contains(written["parser.py"], "def parse") || !strings.Contains(written["test_all.py"], "test_all") {
 		t.Fatalf("unexpected written files: %+v (out=%s)", written, out)
 	}
+}
+
+// landNow calls delegate_file and lands its background result, as the loop
+// does after the model's next reply.
+func landNow(a *Agent, dt Tool, raw string) (string, error) {
+	if _, err := dt.Fn(context.Background(), json.RawMessage(raw)); err != nil {
+		return "", err
+	}
+	return a.delegateResult(context.Background(), true), nil
 }
