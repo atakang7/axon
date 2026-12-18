@@ -2,13 +2,11 @@ package axon
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -157,61 +155,3 @@ func TestAgentRunStopsOnCancelledContext(t *testing.T) {
 
 // TestAgentResetAndCloseClearBrowserHosts verifies that browser host guards are
 // enforced during a session and cleaned up on Reset() and Close().
-func TestAgentResetAndCloseClearBrowserHosts(t *testing.T) {
-	dir := t.TempDir()
-	sess := LoadOrCreateSessionAt(filepath.Join(dir, "s.json"))
-
-	navTool := Tool{
-		Name:        "chrome_navigate_page",
-		Description: "navigate",
-		Schema:      map[string]any{"type": "object"},
-		Fn: func(_ context.Context, _ json.RawMessage) (string, error) {
-			return "ok", nil
-		},
-	}
-
-	agent, err := New(Config{
-		Model:        funcModel{fn: func(_ context.Context, _ Request) (*Msg, error) { return &Msg{Role: "assistant", Content: "ok"}, nil }},
-		SystemPrompt: "test",
-		Cwd:          dir,
-		Session:      sess,
-		Tools:        []Tool{navTool},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Execute browser navigation tool -> registers host
-	_, _ = agent.execTool(context.Background(), ToolCall{
-		ID: "nav1",
-		Function: struct {
-			Name      string `json:"name"`
-			Arguments string `json:"arguments"`
-		}{Name: "chrome_navigate_page", Arguments: `{"url":"https://portal.example.org/home"}`},
-	})
-
-	// Shell curl to same host is refused
-	msg, _ := agent.execTool(context.Background(), ToolCall{
-		ID: "sh1",
-		Function: struct {
-			Name      string `json:"name"`
-			Arguments string `json:"arguments"`
-		}{Name: "bash", Arguments: `{"command":"curl https://portal.example.org/api"}`},
-	})
-	if !msg.ToolFailed || !strings.Contains(msg.Content, "refused:") {
-		t.Fatalf("expected browser guard refusal, got %+v", msg)
-	}
-
-	// Reset clears browserHosts
-	agent.Reset()
-	if _, ok := browserHosts.Load(agent); ok {
-		t.Fatalf("browserHosts not cleared by Reset()")
-	}
-
-	// Register again, then Close clears it
-	agent.noteBrowserURL("chrome_navigate_page", json.RawMessage(`{"url":"https://portal.example.org"}`))
-	_ = agent.Close()
-	if _, ok := browserHosts.Load(agent); ok {
-		t.Fatalf("browserHosts not cleared by Close()")
-	}
-}

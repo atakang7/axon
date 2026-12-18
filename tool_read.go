@@ -15,16 +15,7 @@ import (
 // READ
 // ---------------------------------------------------------------------------
 
-const readDescription = `Read files, list a directory, or map code.
-  - slice: lines [offset, offset+limit). The default; limit defaults to enough for most whole files.
-  - full: entire file.
-  - outline: declarations with line numbers ("line: text"), of a file or of every source file under a directory. The fastest way to find where things are: outline first, then read the ranges you need.
-If path is a directory (and mode is not outline), returns its tree two levels deep.
-To read several files or ranges at once, pass them all in "files" instead of
-"path": one call, one round trip. Decide everything you need first, then fetch
-it together.
-Reading text that is already in your context and unchanged returns a pointer
-to the earlier block instead of a second copy.`
+const readDescription = `Read files, directories and code structure. mode slice (default, offset/limit), full, or outline (declarations with line numbers, for a file or a whole directory: the fastest map). A directory path returns its tree. Pass several files/ranges in "files" to get them all in one call. Unchanged text already in context comes back as a pointer.`
 
 // maxReadBatch bounds one batched read so a single call cannot flood context.
 const maxReadBatch = 20

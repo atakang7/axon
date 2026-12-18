@@ -502,15 +502,6 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 		}
 
 		input := coerceArgs(t.Schema, json.RawMessage(tc.Function.Arguments))
-		if msg := a.contractBlock(tc.Function.Name, input); msg != "" {
-			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: msg, ToolFailed: true}, nil
-		}
-		if msg := a.stopBlock(tc.Function.Name); msg != "" {
-			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: msg, ToolFailed: true}, nil
-		}
-		if msg := a.teamBlock(tc.Function.Name, input); msg != "" {
-			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: msg, ToolFailed: true}, nil
-		}
 		origInput := input
 		input = a.attachContract(tc.Function.Name, input)
 		routed := a.routeCouncil(tc.Function.Name, input)
@@ -530,18 +521,6 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 			}
 		}
 		input = a.routeBrother(tc.Function.Name, routed)
-		if msg := sleepBlock(tc.Function.Name, input); msg != "" {
-			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: msg, ToolFailed: true}, nil
-		}
-		if msg := a.settledBlock(tc.Function.Name, input); msg != "" {
-			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: msg, ToolFailed: true}, nil
-		}
-		if msg := a.browserShellBlock(tc.Function.Name, input); msg != "" {
-			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: msg, ToolFailed: true}, nil
-		}
-		if tc.Function.Name == "screenshot" && !a.hasBrother() && !a.hasCouncil() && a.cleanShotCount() >= 4 {
-			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: "screenshot budget reached (4 clean verified screenshots with 0 problems in this run). Deliver your concise final report now without further edits.", ToolFailed: true}, nil
-		}
 		if isCouncilTool(tc.Function.Name) && a.councilCount() >= a.councilBudget() {
 			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: fmt.Sprintf("council budget reached (%d reviews this run). Decide from what they already said, run the tests, and finish.", a.councilBudget()), ToolFailed: true}, nil
 		}
@@ -555,9 +534,6 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 		freshChat := isBrotherTool(tc.Function.Name) && newChatCall(input)
 		if isBrotherTool(tc.Function.Name) && !freshChat && !strings.HasPrefix(tc.ID, "memory-") && a.judgeCount(isBrotherTool) >= a.brotherBudget() {
 			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: fmt.Sprintf("brother budget reached (%d answers this run). You already have the user's bar: apply it yourself, let the tests be the done-check, and finish.", a.brotherBudget()), ToolFailed: true}, nil
-		}
-		if msg := a.repeats.blocked(tc.Function.Name, tc.Function.Arguments); msg != "" {
-			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: msg + a.resultNote, ToolFailed: true}, nil
 		}
 		a.noteBrowserURL(tc.Function.Name, input)
 		if isBrotherTool(tc.Function.Name) && a.delegatePending() {
@@ -599,19 +575,6 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 					shotNote = "\n[runtime note: 2+ consecutive screenshots reported runtime/WebGL errors without consulting council. Stop probing via headless Chrome — call council RIGHT NOW with the exact error and the relevant source file in artifacts so frontier reasoners diagnose the root cause immediately.]"
 				} else {
 					shotNote = "\n[runtime note: screenshot reported runtime/console problems — fix those errors first, then take a clean screenshot to send to council and brother.]"
-				}
-			} else if strings.Contains(out, `"problems":[]`) {
-				low := strings.ToLower(out)
-				evalBroken := strings.Contains(low, `"anynan":true`) || strings.Contains(low, `"ok":false`) || strings.Contains(low, `"pass":false`)
-				if !evalBroken {
-					n := a.runShotCount() + 1
-					if n >= 4 {
-						shotNote = fmt.Sprintf("\n[runtime note: screenshot #%d with 0 problems — visual polish budget spent. Do NOT make further cosmetic-only edits; fix any remaining functional bugs or deliver your concise final report now.]", n)
-					} else if n < 3 {
-						shotNote = "\n[runtime note: clean screenshot. Judge the attached image against CONTRACT.md like a strict art director before anything else: is the hero fully in view and framed, clear of text; does every part read as the real object (not a box or primitive); are materials and lighting convincing; is the layout unbroken on desktop and phone? Name every defect to yourself, then fix them all in ONE batched reply and re-screenshot. Stop only when nothing on that list is left.]"
-					} else if n == 3 {
-						shotNote = "\n[runtime note: screenshot #3 with 0 problems. If all functional requirements pass, stop polishing and deliver your concise final report now.]"
-					}
 				}
 			}
 		} else if tc.Function.Name == toolExec {

@@ -15,12 +15,7 @@ import (
 // SEARCH
 // ---------------------------------------------------------------------------
 
-const searchDescription = `Search across files.
-  - literal: exact string.
-  - regex: regex pattern.
-To find where a symbol is defined, search for its declaration in the syntax of
-the language it is written in — you know the language, so you can match it
-exactly instead of guessing.`
+const searchDescription = `Search file contents across the workspace, literal or regex. To find a definition, search for its declaration syntax in that language.`
 
 func SearchTool(ws Workspace, lim Limits) Tool {
 	return Tool{

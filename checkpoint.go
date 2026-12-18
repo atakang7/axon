@@ -33,11 +33,7 @@ type CheckpointRecord struct {
 	Dropped []string `json:"dropped,omitempty"`
 }
 
-const checkpointDescription = `Mark which tool results stay in context and which become one-line stubs. Every older result not kept is replaced by a stub naming its id (with your note, if given); recall <id> returns the original.
-- keep {id}: the whole result stays.
-- keep {id, lines}: only those lines stay, e.g. "120-180, 300-310". For read results the numbers are file line numbers; for a read of several files, also give path. For other results they count the result's lines from 1.
-- notes {id, note}: one line with what was learned and where (file:line).
-User messages, the newest messages and unresolved failures always stay.`
+const checkpointDescription = `Trim your context: keep chosen tool results (whole, or just some lines), stub the rest with a one-line note; recall <id> brings any back. Use it to stay sharp on long tasks.`
 
 type checkpointArgs struct {
 	Keep  []keepEntry `json:"keep"`

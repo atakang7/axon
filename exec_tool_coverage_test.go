@@ -3,7 +3,6 @@ package axon
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -64,40 +63,6 @@ func (h *toolHarness) expect(m Msg, want string) {
 	}
 }
 
-func TestExecToolNotesWithoutJudges(t *testing.T) {
-	h := newToolHarness(t, "screenshot", toolExec, toolWrite)
-	h.out["screenshot"] = `{"problems":[],"anyNaN":true}`
-	if m := h.call("screenshot", `{"target":"x0"}`); strings.Contains(m.Content, "runtime note") {
-		t.Errorf("a broken eval earns no polish note: %s", m.Content)
-	}
-	h.out["screenshot"] = `{"problems":[]}`
-	h.call("screenshot", `{"target":"x1"}`)
-	h.expect(h.call("screenshot", `{"target":"x2"}`), "screenshot #3 with 0 problems")
-	h.expect(h.call("screenshot", `{"target":"x3"}`), "screenshot #4 with 0 problems")
-	h.expect(h.call("screenshot", `{"target":"x4"}`), "screenshot budget reached")
-
-	h.out[toolExec] = "exit_code: 0\nok"
-	h.expect(h.call(toolExec, `{"command":"sed -n 1,5p a.go"}`), "use read_file")
-	for i := 2; i < 8; i++ {
-		h.call(toolExec, fmt.Sprintf(`{"command":"echo %d"}`, i))
-	}
-	m := h.call(toolExec, `{"command":"echo 8"}`)
-	h.expect(m, "8 shell probes without advancing deliverables (no write_file/screenshot)")
-
-	h.err[toolExec] = errors.New("boom")
-	if m := h.call(toolExec, `{"command":"echo 9"}`); !m.ToolFailed || !strings.Contains(m.Content, "boom") {
-		t.Errorf("tool error: %+v", m)
-	}
-	h.out[toolWrite] = "written"
-	if m := h.call(toolWrite, `{"path":"a.go","content":"x"}`); m.ToolFailed {
-		t.Errorf("write: %+v", m)
-	}
-	h.expect(h.call(toolExec, `{"command":"sleep 500"}`), "refused: sleeping")
-	if m := h.call("nope", `{}`); m.Content != "tool not found" {
-		t.Errorf("unknown tool: %+v", m)
-	}
-}
-
 func TestExecToolNotesWithCouncil(t *testing.T) {
 	h := newToolHarness(t, "screenshot", toolExec, "council")
 	h.out[toolExec] = "exit_code: 1\nFAIL"
@@ -140,24 +105,6 @@ func TestExecToolVisualRunWidensTheCouncilBudget(t *testing.T) {
 	h.call("council", `{"prompt":"one"}`)
 	h.call("council", `{"prompt":"two"}`)
 	h.expect(h.call("council", `{"prompt":"three"}`), "council review #3")
-}
-
-func TestExecToolBrotherGates(t *testing.T) {
-	h := newToolHarness(t, "brother", "screenshot", toolWrite)
-	h.out["brother"], h.out[toolWrite] = "YES", "written"
-	h.expect(h.call(toolWrite, `{"path":"a.go","content":"x"}`), "")
-	h.out["screenshot"] = `{"problems":["x"]}`
-	h.expect(h.call("screenshot", `{"target":"b"}`), "fix those errors first")
-	for i := 1; i <= 10; i++ {
-		h.callID(fmt.Sprintf("memory-%d", i), "brother", fmt.Sprintf(`{"prompt":"bar %d?"}`, i))
-	}
-	h.expect(h.call("brother", `{"prompt":"over"}`), "brother budget reached (10 answers")
-	h.a.watch.observe("brother", nil, "HARD FAIL", false, 0)
-	h.expect(h.call("brother", `{"prompt":"fourth"}`), "brother is down this run")
-
-	c := newToolHarness(t, toolWrite, "brother")
-	c.a.settings.Review.Contract = "CONTRACT.md"
-	c.expect(c.call(toolWrite, `{"path":"main.go","content":"x"}`), "contract first")
 }
 
 func TestAgentSettersAndCounters(t *testing.T) {

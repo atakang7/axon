@@ -25,14 +25,7 @@ import (
 //
 // Ordering now runs narrowest-first and names the condition for save in terms
 // of the edit rather than the model's context.
-const writeDescription = `Write to a file. Modes:
-  - replace_string: replace one exact occurrence of old_str.
-  - replace_lines: replace lines [start_line, end_line].
-  - insert_at_line: insert before start_line (1-based).
-  - save: set the file's full contents (creates the file).
-  - edits: several exact replacements in one call, in one file or many: [{path, old_str, content}, ...] (path defaults to the top-level path). All of them apply or none do.
-
-Writes are atomic (tmp + rename) and each one is recorded so it can be reverted. After a write the result reports a check of what was written: Go is gofmt'ed and its package built, JSON parsed, Python compiled, JavaScript syntax-checked.`
+const writeDescription = `Change files. Modes: save (whole file, creates it), replace_string (one exact old_str), replace_lines / insert_at_line (by line), edits (many exact replacements across files, all-or-nothing). Writes are atomic and revertible; the result reports a syntax/build check of what you wrote (Go, JSON, Python, JS).`
 
 type writeInput struct {
 	Edits     []writeEdit `json:"edits"`

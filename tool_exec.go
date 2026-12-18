@@ -22,7 +22,7 @@ import (
 // EXEC
 // ---------------------------------------------------------------------------
 
-const execDescription = `Run a shell command. Each command starts in the directory the previous one ended in (inside the workspace) and sees the variables earlier commands exported; the result's dir line says where it ran. Output is trimmed to its last tail_lines lines plus any error lines from the part cut off. Stdin is /dev/null, so commands that prompt for input wait forever. A command still running after the foreground window becomes a background job returning a shell_id; set run_in_background=true to return a shell_id immediately. A long-running command is awaited up to timeout_seconds.`
+const execDescription = `Run a shell command in the workspace; cwd and exported variables carry over between calls. Output is the tail (plus error lines). Long commands turn into a background job (shell_id); set run_in_background=true for servers and slow jobs, then keep working. Stdin is empty: use non-interactive flags.`
 
 type execInput struct {
 	Command         string `json:"command"`
@@ -326,10 +326,7 @@ func numberedErrorLines(out string, hidden, offset int) []string {
 // maxRescuedLines bounds the error lines kept from hidden output.
 const maxRescuedLines = 25
 
-const bashOutputDescription = `Wait for a background shell and read its new output since the last read. Returns as soon as the shell exits or until matches, else after wait_seconds (default 20, up to 300). wait_seconds: 0 reads without waiting.
-  - until: optional regex; return as soon as new output matches it (e.g. "Running on|ERROR").
-  - tail_lines: optional. Keep only the last N lines of the delta.
-  - max_bytes: optional. Cap returned bytes (tail kept). Default ~32 KiB.`
+const bashOutputDescription = `Read new output from a background shell. Returns when it exits, when output matches until (regex, e.g. "listening|ERROR"), or after wait_seconds (default 20, max 300; 0 = peek). tail_lines / max_bytes trim it.`
 
 func BashOutputTool(shells *BackgroundShells, lim Limits) Tool {
 	return Tool{
@@ -451,7 +448,7 @@ func bashOutputNext(sh *bgShell, status, out string, wait int, matched bool, unt
 	return n + "or kill_shell(" + sh.ID + ") to stop it.\n"
 }
 
-const killShellDescription = `Stop a background shell (SIGTERM, then SIGKILL after grace). The process and its port are freed.`
+const killShellDescription = `Stop a background shell and free its port.`
 
 func KillShellTool(shells *BackgroundShells, lim Limits) Tool {
 	return Tool{

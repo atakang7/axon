@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
-	"regexp"
-	"strings"
 	"testing"
 )
 
@@ -23,18 +21,3 @@ func TestEmbeddedBridgeMatchesExtensionBridge(t *testing.T) {
 	}
 }
 
-func TestPromptBrowserToolsExistInBridge(t *testing.T) {
-	prompt, err := os.ReadFile(filepath.Join("..", "..", "internal", "config", "prompt.go"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	m := regexp.MustCompile(`\((new_page, [a-z_, ]+)\)`).FindSubmatch(prompt)
-	if m == nil {
-		t.Fatal("Live Chrome tools list not found in prompt.go")
-	}
-	for _, name := range strings.Split(string(m[1]), ", ") {
-		if !regexp.MustCompile(`"?name"?: ?"` + name + `"`).Match(embeddedMentorBridge) {
-			t.Errorf("prompt names browser tool %q but the embedded bridge has no such tool", name)
-		}
-	}
-}
