@@ -155,7 +155,7 @@ func TestExecToolBrotherGates(t *testing.T) {
 	h.a.watch.observe("brother", nil, "HARD FAIL", false, 0)
 	h.expect(h.call("brother", `{"prompt":"fourth"}`), "brother is down this run")
 
-	c := newToolHarness(t, toolWrite)
+	c := newToolHarness(t, toolWrite, "brother")
 	c.a.settings.Review.Contract = "CONTRACT.md"
 	c.expect(c.call(toolWrite, `{"path":"main.go","content":"x"}`), "contract first")
 }

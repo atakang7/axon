@@ -92,9 +92,9 @@ func openRouterVision(catalogURL string) map[string]bool {
 // selfCard tells the model what it actually is and can do, so it does not
 // overreach (seeing images it cannot see) or underuse what it has.
 func (c *Client) selfCard() string {
-	see := "You cannot see images: never claim to; send screenshots to brother or council and act on their answer."
+	see := "You cannot see images: never claim to; judge renders by the screenshot tool's reported problems and eval results."
 	if c.acceptsImages() {
-		see = "You can see images: check your own screenshots and fix what is plainly broken (blank canvas, loader stuck, overlap, cut-off text, the fixes you were given not landing). Taste and the final YES are brother's."
+		see = "You can see images: check your own screenshots and fix what is plainly broken (blank canvas, loader stuck, overlap, cut-off text, the fixes you were given not landing)."
 	}
-	return "# YOU\nModel: " + c.cfg.Provider.Model + ". " + see + " You own the task and execute it fast; brother controls the direction, the taste and the final YES; council answers hard reasoning and checks whether it works."
+	return "# YOU\nModel: " + c.cfg.Provider.Model + ". " + see + " You own the task end to end: plan it, build it, check it, and finish it."
 }

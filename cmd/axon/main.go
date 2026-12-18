@@ -410,7 +410,9 @@ func newAgent(cfg config.Config, settings axon.Settings, model axon.Model, side 
 	} else if hasConfiguredBrowserMCP(cfg.MCPServers) {
 		cfg.SystemPrompt += browserSystemHint
 	}
-	if !hasConfiguredMentorMCP(cfg.MCPServers) {
+	// Brother is off unless AXON_BROTHER=1: the agent works alone and its
+	// prompt never mentions brother; the bridge is a hook to plug back in.
+	if !hasConfiguredMentorMCP(cfg.MCPServers) && os.Getenv("AXON_BROTHER") == "1" {
 		// Brother is attached whenever it is reachable; the council switch
 		// only decides whether council comes with it.
 		cwd, _ := os.Getwd()

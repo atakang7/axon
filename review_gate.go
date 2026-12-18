@@ -253,7 +253,7 @@ func brotherAgrees(reply string) bool {
 // brother has agreed to the current contract.
 func (a *Agent) contractBlock(name string, input json.RawMessage) string {
 	c := a.settings.Review.Contract
-	if c == "" || !isWriteTool(name) {
+	if c == "" || !isWriteTool(name) || !a.hasBrother() {
 		return ""
 	}
 	paths := writtenPaths(input)

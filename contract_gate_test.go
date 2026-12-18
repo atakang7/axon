@@ -9,7 +9,7 @@ import (
 )
 
 func TestContractGateBlocksWorkUntilBrotherAgrees(t *testing.T) {
-	a := &Agent{session: &Session{}}
+	a := &Agent{session: &Session{}, tools: []Tool{{Name: "brother"}}}
 	a.settings.Review.Contract = "CONTRACT.md"
 	game := json.RawMessage(`{"path":"index.html","content":"x"}`)
 	if msg := a.contractBlock(toolWrite, game); !strings.Contains(msg, "contract first") {
