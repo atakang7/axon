@@ -87,9 +87,8 @@ func New(cfg Config) (*Agent, error) {
 		if m, err := OpenMemory(path, NewEmbedder(settings)); err == nil {
 			memory = m
 		}
-		if memory != nil && memory.Len() > 0 {
-			cfg.Tools = append(cfg.Tools, MemorySearchTool(memory, filepath.Base(sess.Cwd)))
-		}
+		_ = memory // memory is off for now: no tool, no injection
+		memory = nil
 	}
 
 	if envs != nil {
