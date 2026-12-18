@@ -86,7 +86,7 @@ if [ -n "$trace" ] && [ -f "$trace" ]; then
 fi
 echo "$obs" > "$run/observe.json"
 
-"$PY" - "$run/data" "$task" "$label" "$secs" "$code" "$verdict" "$run/observe.json" <<'PY'
+EVAL_HERE="$here" EVAL_BIN="$bin" EVAL_MODEL_ID="$model" "$PY" - "$run/data" "$task" "$label" "$secs" "$code" "$verdict" "$run/observe.json" <<'PY'
 import glob, json, os, sys
 data, task, label, secs, code, verdict, obsf = sys.argv[1:]
 obs = json.load(open(obsf, encoding="utf-8"))
@@ -106,4 +106,14 @@ print(json.dumps({
     "cache_hit": round(s.get("cached_tokens", 0) / prompt, 2) if prompt else 0,
     "cost": round(s.get("cost", 0), 4), "observe": obs,
 }))
+# Every measured run lands on the public progress page by itself.
+if os.environ.get("EVAL_PROGRESS", "1") != "0":
+    import subprocess
+    w = verdict.strip().split()[0].upper() if verdict.strip() else "FAIL"
+    result = w if w in ("PASS", "FAIL", "BUILT", "PARTIAL", "TIMEOUT") else "FAIL"
+    subprocess.run([sys.executable, os.path.join(os.environ["EVAL_HERE"], "..", "progress_add.py"),
+        "--bin", os.environ["EVAL_BIN"], "--model", os.environ["EVAL_MODEL_ID"], "--task", task,
+        "--result", result, "--wall", secs, "--cost", str(s.get("cost", 0)),
+        "--steps", str(s.get("requests", len(asst))), "--tool-calls", str(len(calls)),
+        "--prompt-tokens", str(prompt)], stdout=sys.stderr)
 PY
