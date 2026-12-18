@@ -780,6 +780,11 @@ test('scrolling up while a reply streams stays where the user put it', async ({ 
   await page.waitForTimeout(100);
   expect(Math.abs((await thread.evaluate((el) => el.scrollTop)) - top)).toBeLessThan(5);
   await page.getByRole('button', { name: '↓ Latest' }).click();
+  // Streaming with no user input stays at the bottom, even when the page briefly shrinks.
+  for (const n of [120, 90, 220]) {
+    await emit(page, { type: 'messageUpdate', message: { id: 'a', role: 'assistant', content: long(n), status: 'running', events: [] } });
+    await page.waitForTimeout(60);
+  }
   await emit(page, { type: 'messageUpdate', message: { id: 'a', role: 'assistant', content: long(200), status: 'running', events: [] } });
   await page.waitForTimeout(100);
   expect(await thread.evaluate((el) => el.scrollTop + el.clientHeight >= el.scrollHeight - 4)).toBe(true);

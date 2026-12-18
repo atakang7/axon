@@ -138,7 +138,7 @@
   els.thread.addEventListener("wheel", (e) => { if (e.deltaY < 0) unpin(); }, { passive: true });
   els.thread.addEventListener("touchmove", unpin, { passive: true });
   els.thread.addEventListener("keydown", (e) => { if (["ArrowUp", "PageUp", "Home"].includes(e.key)) unpin(); });
-  els.thread.addEventListener("scroll", () => { const top = els.thread.scrollTop; if (top < lastTop - 2) pinned = false; else if (els.thread.scrollTop + els.thread.clientHeight >= els.thread.scrollHeight - 4) pinned = true; lastTop = top; if (els.thread.scrollTop < 300) growWindow(); els.jump.classList.toggle("hidden", pinned); }, { passive: true });
+  els.thread.addEventListener("scroll", () => { const top = els.thread.scrollTop; if (els.thread.scrollTop + els.thread.clientHeight >= els.thread.scrollHeight - 4) pinned = true; lastTop = top; if (els.thread.scrollTop < 300) growWindow(); els.jump.classList.toggle("hidden", pinned); }, { passive: true });
   els.thread.addEventListener("toggle", (e) => { const k = e.target && e.target.dataset && e.target.dataset.key; if (k) disclosure.set(k, e.target.open); }, true);
   els.jump = h("button", { class: "jump hidden", text: "↓ Latest", onclick: () => { scrollToBottom(); els.jump.classList.add("hidden"); } });
 
@@ -863,7 +863,7 @@
       seen.add(id);
       // The same cached string compares by reference; only a changed message
       // pays for a full compare.
-      const signature = signatureOf(m), flags = (state.busy ? "1" : "0") + (state.meta.undoing ? "1" : "0");
+      const signature = signatureOf(m), flags = i === state.messages.length - 1 ? (state.busy ? "1" : "0") + (state.meta.undoing ? "1" : "0") : "";
       let entry = nodes.get(id);
       if (!entry || entry.flags !== flags || entry.signature !== signature) { entry = { signature, flags, node: messageNode(m) }; nodes.set(id, entry); }
       desired.push(entry.node);
@@ -2004,7 +2004,11 @@
     els.inspector.replaceChildren(envRows, mentorSection, ctxSection, costSection);
   }
 
+  let renderFrame = 0;
   function render() {
+    if (!renderFrame) renderFrame = requestAnimationFrame(() => { renderFrame = 0; renderNow(); });
+  }
+  function renderNow() {
     const m = state.meta;
     const busy = state.busy || Boolean(m.undoing);
     if (busy && !ui.busySince) ui.busySince = Date.now();
@@ -2042,6 +2046,7 @@
       case "hydrate": {
         const next = Object.assign({ messages: [], busy: false, meta: {}, events: [] }, msg.state || {});
         next.meta = next.meta || {};
+        if (next.meta.sessionPath !== state.meta.sessionPath) { nodes.clear(); disclosure.clear(); forceBottom = true; }
         state = Object.assign(next, { messages: withoutDuplicates(next.messages) });
         render();
         break;
@@ -2070,6 +2075,7 @@
         break;
       }
       case "sessionHistory":
+        if (msg.meta) { state.meta = msg.meta; state.busy = Boolean(msg.busy); }
         state.messages = withoutDuplicates(Array.isArray(msg.messages) ? msg.messages : []);
         // Another chat: block ids (m1, m2...) repeat across chats, so nothing
         // keyed by them, and no context snapshot, may carry over.

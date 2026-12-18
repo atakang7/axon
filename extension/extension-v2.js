@@ -1052,12 +1052,18 @@ class AxonController {
       this.loadCanonicalHistory(sessionPath);
       return;
     }
-    await this.command("switch_session", { path: sessionPath });
+    // The chosen chat shows at once; the runtime catches up behind it.
+    const previous = this.sessionPath;
     this.sessionPath = sessionPath;
-    this.meta.sessionPath = sessionPath;
-    await this.context.workspaceState.update(sessionKey(this.chatId), sessionPath);
-    this.clearChatView();
     this.loadCanonicalHistory(sessionPath);
+    try {
+      await this.command("switch_session", { path: sessionPath });
+    } catch (error) {
+      this.sessionPath = previous;
+      this.loadCanonicalHistory(previous);
+      throw error;
+    }
+    await this.context.workspaceState.update(sessionKey(this.chatId), sessionPath);
   }
 
   async selectModel(provider, model) {
@@ -1342,8 +1348,9 @@ class AxonController {
       this.meta.messageCount = history.messageCount;
       this.meta.edits = history.edits;
       this.meta.direction = history.direction || null;
-      this.hydrate();
-      this.post({ type: "sessionHistory", path: sessionPath, messages: history.messages });
+      this.meta.sessionPath = sessionPath;
+      // One post paints the chat once; a hydrate first would paint it twice.
+      this.post({ type: "sessionHistory", path: sessionPath, messages: history.messages, meta: this.meta, busy: this.busy });
     } catch (error) {
       this.output.appendLine(`Session load error: ${errorMessage(error)}`);
     }
