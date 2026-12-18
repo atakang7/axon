@@ -3,7 +3,7 @@
   "about": "One entry per measured eval run. Append-only. Numbers only, every field from the run's own eval JSON.",
   "fields": {
     "date": "YYYY-MM-DD",
-    "version": "Axon release tag",
+    "version": "Axon release tag (null when not recorded)",
     "model": "deciding model",
     "task": "eval task or suite",
     "result": "PASS | BUILT | FAIL | STOPPED",
@@ -16,10 +16,75 @@
     "change": "one line: what this release changed"
   },
   "runs": [
-    {"date": "2026-12-13", "version": "v2.17.96", "model": "deepseek-v4.1-flash-1017", "task": "swe-bench-verified-10", "result": "PASS", "score": "7/10", "wall_s": 558, "steps": null, "tool_calls": null, "prompt_tokens": null, "cost_usd": 0.0514, "change": "brother chat auto-rotation"},
-    {"date": "2026-12-13", "version": "v2.17.96", "model": "deepseek-v4.1-flash-1017", "task": "swe-bench-verified-10", "result": "PASS", "score": "8/10", "wall_s": 361, "steps": 216, "tool_calls": 262, "prompt_tokens": null, "cost_usd": 0.0638, "change": "reasoning effort max"},
-    {"date": "2026-12-17", "version": "v2.17.150", "model": "deepseek-v4.1-flash-1214", "task": "swe-bench-verified-10", "result": "PASS", "score": "9/10", "wall_s": 287, "steps": 135, "tool_calls": 160, "prompt_tokens": null, "cost_usd": 0.0586, "change": "new model 1214"},
-    {"date": "2026-12-18", "version": "v2.17.151", "model": "deepseek-v4.1-flash-1214", "task": "web-3d-turntable", "result": "STOPPED", "score": null, "wall_s": null, "steps": null, "tool_calls": null, "prompt_tokens": null, "cost_usd": null, "change": "baseline: hero delegate timed out at 190 s"},
-    {"date": "2026-12-18", "version": "v2.17.152", "model": "deepseek-v4.1-flash-1214", "task": "web-3d-turntable", "result": "BUILT", "score": null, "wall_s": 1784, "steps": 73, "tool_calls": 140, "prompt_tokens": 5673350, "cost_usd": 0.0508, "change": "300 s delegate timeout, brother always gets CONTRACT.md"}
+    {
+      "date": "2026-12-16",
+      "version": "v2.17.96",
+      "model": "deepseek-v4.1-flash-1017",
+      "task": "swe-bench-verified-10",
+      "result": "PASS",
+      "score": "7/10",
+      "wall_s": 558,
+      "steps": null,
+      "tool_calls": null,
+      "prompt_tokens": null,
+      "cost_usd": 0.0514,
+      "change": "brother chat auto-rotation"
+    },
+    {
+      "date": "2026-12-16",
+      "version": "v2.17.96",
+      "model": "deepseek-v4.1-flash-1017",
+      "task": "swe-bench-verified-10",
+      "result": "PASS",
+      "score": "8/10",
+      "wall_s": 361,
+      "steps": 216,
+      "tool_calls": 262,
+      "prompt_tokens": null,
+      "cost_usd": 0.0638,
+      "change": "reasoning effort max"
+    },
+    {
+      "date": "2026-12-16",
+      "version": null,
+      "model": "deepseek-v4.1-flash-1214",
+      "task": "swe-bench-verified-10",
+      "result": "PASS",
+      "score": "9/10",
+      "wall_s": 287,
+      "steps": 135,
+      "tool_calls": 160,
+      "prompt_tokens": null,
+      "cost_usd": 0.0586,
+      "change": "new model 1214 (version not recorded)"
+    },
+    {
+      "date": "2026-12-18",
+      "version": "v2.17.151",
+      "model": "deepseek-v4.1-flash-1214",
+      "task": "web-3d-turntable",
+      "result": "STOPPED",
+      "score": null,
+      "wall_s": null,
+      "steps": null,
+      "tool_calls": null,
+      "prompt_tokens": null,
+      "cost_usd": null,
+      "change": "baseline: hero delegate timed out at 190 s"
+    },
+    {
+      "date": "2026-12-18",
+      "version": "v2.17.152",
+      "model": "deepseek-v4.1-flash-1214",
+      "task": "web-3d-turntable",
+      "result": "BUILT",
+      "score": null,
+      "wall_s": 1784,
+      "steps": 73,
+      "tool_calls": 140,
+      "prompt_tokens": 5673350,
+      "cost_usd": 0.0508,
+      "change": "300 s delegate timeout, brother always gets CONTRACT.md"
+    }
   ]
 }
