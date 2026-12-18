@@ -607,6 +607,8 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 					n := a.runShotCount() + 1
 					if n >= 4 {
 						shotNote = fmt.Sprintf("\n[runtime note: screenshot #%d with 0 problems — visual polish budget spent. Do NOT make further cosmetic-only edits; fix any remaining functional bugs or deliver your concise final report now.]", n)
+					} else if n < 3 {
+						shotNote = "\n[runtime note: clean screenshot. Judge the attached image against CONTRACT.md like a strict art director before anything else: is the hero fully in view and framed, clear of text; does every part read as the real object (not a box or primitive); are materials and lighting convincing; is the layout unbroken on desktop and phone? Name every defect to yourself, then fix them all in ONE batched reply and re-screenshot. Stop only when nothing on that list is left.]"
 					} else if n == 3 {
 						shotNote = "\n[runtime note: screenshot #3 with 0 problems. If all functional requirements pass, stop polishing and deliver your concise final report now.]"
 					}
