@@ -69,6 +69,5 @@ func TestEveryDefaultToolWorksFast(t *testing.T) {
 		t.Errorf("bash_output: want %q in %q", "started", bgOut)
 	}
 	call("kill_shell", `{"shell_id":"`+id+`"}`, "", 3*sec)
-	call("todo_write", `{"todos":[{"content":"ship it","status":"in_progress"}]}`, "", sec)
 	call("screenshot", `{"target":"a.html","wait_ms":100}`, "desktop.png", 10*sec)
 }

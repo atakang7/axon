@@ -54,7 +54,7 @@ func TestBuildSystemPromptKeepsRoleTextFirst(t *testing.T) {
 func TestBuildSystemPromptStatesTheToolCallingRule(t *testing.T) {
 	got := buildSystemPrompt("role", promptFixtureTools())
 
-	for _, want := range []string{"tool-calling API", "not executed"} {
+	for _, want := range []string{"tool-calling API", "does not run"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("system prompt no longer states the tool-calling rule: missing %q", want)
 		}
