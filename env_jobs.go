@@ -99,7 +99,7 @@ func (j *envJobs) forget(id string) {
 func (e *Envs) execTool() Tool {
 	return Tool{
 		Name:        "env_exec",
-		Description: "Run a shell command on another machine. It runs in this same project folder: axon copies the project there before the command and copies back what it changed, so files written on either side are on both. A command still running after 15 s becomes a job: you get its id at once; collect it with env_output.",
+		Description: "Run a command on another machine, in a copy of this project.",
 		Schema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -127,7 +127,7 @@ func (e *Envs) execTool() Tool {
 func (e *Envs) outputTool() Tool {
 	return Tool{
 		Name:        "env_output",
-		Description: "Wait for an env_exec job and return its output, or stop it.",
+		Description: "Get or stop an env_exec job's output.",
 		Schema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{

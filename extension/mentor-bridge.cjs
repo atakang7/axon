@@ -1672,7 +1672,7 @@ const MENTOR_TOOLS = [
 const BROWSER_TOOLS = [
   {
     name: "new_page",
-    description: "Open a URL in a new tab inside Axon's isolated Tab Group in the user's existing Chrome.",
+    description: "Open a URL in a new tab.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1684,7 +1684,7 @@ const BROWSER_TOOLS = [
   },
   {
     name: "navigate_page",
-    description: "Navigate the selected Axon Tab Group page to a URL, back, forward, or reload.",
+    description: "Go to a URL, back, forward or reload.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1696,12 +1696,12 @@ const BROWSER_TOOLS = [
   },
   {
     name: "list_pages",
-    description: "List tabs inside Axon's isolated Tab Group (personal tabs outside the group are never listed).",
+    description: "List open tabs.",
     inputSchema: { type: "object", properties: {} },
   },
   {
     name: "select_page",
-    description: "Select a tab inside Axon's Tab Group by pageId (background only, never steals focus).",
+    description: "Switch to a tab.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1712,7 +1712,7 @@ const BROWSER_TOOLS = [
   },
   {
     name: "focus_tab",
-    description: "Bring a tab inside Axon's Tab Group to the foreground and focus its window (visible activation, unlike select_page). Waits waitMs after focusing for visibility/focus handlers.",
+    description: "Bring a tab to the front.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1723,7 +1723,7 @@ const BROWSER_TOOLS = [
   },
   {
     name: "play_media",
-    description: "Start the page's music/video in a background tab with a trusted user gesture and verify playback (time advancing, unmuted, tab audible). Opens url first if given. Returns the playback state, reported as media: PLAYING only on success.",
+    description: "Start the page's audio/video.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1734,7 +1734,7 @@ const BROWSER_TOOLS = [
   },
   {
     name: "close_page",
-    description: "Close a tab inside Axon's Tab Group by pageId.",
+    description: "Close a tab.",
     inputSchema: {
       type: "object",
       properties: { pageId: { type: "number" } },
@@ -1743,12 +1743,12 @@ const BROWSER_TOOLS = [
   },
   {
     name: "take_snapshot",
-    description: "Read the page: interactive elements with [eN] UIDs (fields show value=) plus visible text. If a dialog is open, only that dialog is listed. selector reads one region; full ignores an open dialog.",
+    description: "Read the page: text plus clickable elements with ids.",
     inputSchema: { type: "object", properties: { selector: { type: "string", description: "CSS selector of the region to read" }, full: { type: "boolean", description: "Whole page, ignore open dialog (bigger output)" } } },
   },
   {
     name: "take_screenshot",
-    description: "Capture a live PNG screenshot of the selected Axon Tab Group page (no debugger banner).",
+    description: "Screenshot the current tab.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1758,7 +1758,7 @@ const BROWSER_TOOLS = [
   },
   {
     name: "click",
-    description: "Click (button:\"right\" = right-click/context menu) by UID, CSS selector, or visible label. Waits up to 2.5s and returns what changed: dialog opened/closed, page alerts/toasts, URL change.",
+    description: "Click an element by id, selector or label.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1772,7 +1772,7 @@ const BROWSER_TOOLS = [
   },
   {
     name: "hover",
-    description: "Hover over an element by UID, CSS selector or label; returns what it revealed (new text, menus).",
+    description: "Hover an element.",
     inputSchema: {
       type: "object",
       properties: { uid: { type: "string" } },
@@ -1781,7 +1781,7 @@ const BROWSER_TOOLS = [
   },
   {
     name: "drag",
-    description: "Drag one element onto another (UID, CSS selector or label): HTML5 drag-and-drop and pointer drags (sortable lists, boards, handles). Returns what changed.",
+    description: "Drag one element onto another.",
     inputSchema: {
       type: "object",
       properties: { from: { type: "string" }, to: { type: "string" } },
@@ -1790,7 +1790,7 @@ const BROWSER_TOOLS = [
   },
   {
     name: "fill",
-    description: "Fill one input/textarea/select/contenteditable by UID, CSS selector, or its label (e.g. \"Amount\"); selects accept option text. Returns the value actually in the field; MISMATCH means it was rejected.",
+    description: "Fill one field.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1803,13 +1803,13 @@ const BROWSER_TOOLS = [
   },
   {
     name: "upload_file",
-    description: "Attach a local file (resume, image, doc) to a file input. uid = the file input, or its button/label text (e.g. \"Upload resume\"), or omit to use the only/first file input in the open dialog or page. Works on hidden inputs; no OS file picker opens.",
+    description: "Attach a local file to a file input.",
     inputSchema: { type: "object", properties: { uid: { type: "string" }, path: { type: "string", description: "Absolute local path" }, pageId: { type: "number" } }, required: ["path"] },
   },
   {"name":"form_autopilot","description":"Fastest way through any form or multi-step application. Give ALL answers up front; it runs every screen itself (matches questions by label, fills text/dropdowns/choices, uploads files, checks consent boxes, clicks Next/Continue/Submit) until the confirmation. It returns early only for questions it has no answer for, page errors, or a stuck screen: then call it again with just the missing answers (filled fields are kept). Draft the answers from the user facts BEFORE the page loads. Keys are short question phrases (\"first name\", \"last name\", \"email\", \"phone\", \"country\", \"city\", \"current job title\", \"years of experience\", \"highest degree\", \"authorized to work\", \"sponsorship\", \"notice period\", \"salary\", \"how did you hear\", \"linkedin\", \"gender\"...); values are the answer or option text.","inputSchema":{"type":"object","properties":{"answers":{"type":"object","description":"{question phrase: answer}. Use specific phrases (\"first name\", not \"name\")."},"files":{"type":"object","description":"{file field phrase: absolute path}, e.g. {\"resume\": \"C:/.../cv.pdf\"}"},"submit":{"type":"boolean","description":"Allow the final Submit/Apply click (default true; the user authorized it)."},"pageId":{"type":"number"}},"required":["answers"]}},
   {
     name: "batch",
-    description: "Run several browser actions in ONE call, in order, stopping at the first error. Returns each action's short result and the final screen in full.",
+    description: "Run several browser actions in one call.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1827,7 +1827,7 @@ const BROWSER_TOOLS = [
   },
   {
     name: "fill_form",
-    description: "Fill a whole form screen in ONE call: text fields, native selects, custom dropdowns/comboboxes (value = option text; the tool opens, searches, picks and verifies), multiselect/autocomplete, radio/checkbox questions (uid=question text, value=option text). uid may be the field label or snapshot uid. Returns each field's actual value; MISMATCH means it was rejected.",
+    description: "Fill a whole form in one call.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1845,7 +1845,7 @@ const BROWSER_TOOLS = [
   },
   {
     name: "type_text",
-    description: "Type text into the focused element or specified UID.",
+    description: "Type text.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1858,7 +1858,7 @@ const BROWSER_TOOLS = [
   },
   {
     name: "press_key",
-    description: "Press a key or combo on the focused element: 'Enter', 'Escape', 'Tab', 'Control+Enter'. Returns what changed (dialog/alert/URL).",
+    description: "Press a key, e.g. Enter.",
     inputSchema: {
       type: "object",
       properties: { key: { type: "string" }, dialog: { type: "string", enum: ["accept", "dismiss"], description: "How to answer a native alert/confirm/prompt this action opens (default accept). The result names the dialog." }, },
@@ -1867,7 +1867,7 @@ const BROWSER_TOOLS = [
   },
   {
     name: "wait_for",
-    description: "Wait until specific text appears on the selected Axon page.",
+    description: "Wait for text to appear.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1879,7 +1879,7 @@ const BROWSER_TOOLS = [
   },
   {
     name: "evaluate_script",
-    description: "Run JavaScript in the page. With filePath the result is written to that local file instead of returned, and the script may run up to timeout seconds. Returns BLOCKED on CSP/Trusted-Types sites (Gmail, Google Docs, GitHub).",
+    description: "Run JavaScript in the page.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1892,12 +1892,12 @@ const BROWSER_TOOLS = [
   },
   {
     name: "list_console_messages",
-    description: "List captured console logs and errors from the selected Axon Tab Group page.",
+    description: "List console logs and errors.",
     inputSchema: { type: "object", properties: {} },
   },
   {
     name: "list_network_requests",
-    description: "List recent network requests from the selected Axon Tab Group page.",
+    description: "List network requests.",
     inputSchema: { type: "object", properties: {} },
   },
 ];

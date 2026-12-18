@@ -808,7 +808,7 @@ func (e *Envs) Tools() []Tool {
 	return []Tool{
 		{
 			Name:        "env_list",
-			Description: "List the machines (environments) axon can run commands on: name, OS, and what each has (git, go, node, python, docker, nvidia-smi, desktop).",
+			Description: "List machines you can run on.",
 			Schema:      map[string]any{"type": "object"},
 			Fn: func(ctx context.Context, _ json.RawMessage) (string, error) {
 				all := e.Discover(ctx)
@@ -826,7 +826,7 @@ func (e *Envs) Tools() []Tool {
 		e.outputTool(),
 		{
 			Name:        "env_put",
-			Description: "Copy a file from this workspace to another machine, any size, byte for byte. A relative path lands in the folder env_exec runs in there.",
+			Description: "Copy a file to another machine.",
 			Schema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -850,7 +850,7 @@ func (e *Envs) Tools() []Tool {
 		},
 		{
 			Name:        "env_fetch",
-			Description: "Copy a file from another machine's own disk (e.g. ~/Documents/spec.pdf on pc) into this workspace.",
+			Description: "Copy a file from another machine here.",
 			Schema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
