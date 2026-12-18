@@ -183,7 +183,7 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 				// brother never replied).
 				a.session.Append(Msg{
 					Role:    "user",
-					Content: "Brother's answer just arrived; proceed using it (do not wait again):" + ans,
+					Content: brotherArrivedNote + "; proceed using it (do not wait again):" + ans,
 				})
 				a.turnCancel.Store(nil)
 				cancel()

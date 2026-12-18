@@ -109,7 +109,7 @@ func (a *Agent) frontierContext(includeReq, includeContract, includeFiles bool) 
 	var b strings.Builder
 	if includeReq {
 		for i := len(a.session.Messages) - 1; i >= 0; i-- {
-			if a.session.Messages[i].Role == "user" {
+			if a.session.Messages[i].Role == "user" && !harnessNote(a.session.Messages[i].Content) {
 				req := strings.TrimSpace(a.session.Messages[i].Content)
 				if req != "" {
 					if len(req) > 1800 {
@@ -234,7 +234,7 @@ func (a *Agent) routeBrother(name string, input json.RawMessage) json.RawMessage
 				args["artifacts"] = capped
 			}
 		}
-		args["prompt"] = brotherReviewRole + p + a.frontierContext(false, true, true)
+		args["prompt"] = brotherReviewRole + p + a.frontierContext(true, true, true)
 	} else if a.visualRun() || strings.TrimSpace(a.settings.Review.Contract) != "" || sentImage(args) {
 		args["prompt"] = brotherPlanRole + p + a.frontierContext(true, true, true)
 	} else {

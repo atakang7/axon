@@ -27,10 +27,22 @@ type RunNote struct {
 // half-open index range [start, end) of Session.Messages.
 type run struct{ start, end int }
 
+// Harness messages the loop adds as user turns mid-run (a late brother answer,
+// a background delegate_file landing). They are not the user's request: they
+// neither start a run nor stand in for the request.
+const (
+	brotherArrivedNote = "Brother's answer just arrived"
+	delegateLandedNote = "[delegate_file finished in the background]"
+)
+
+func harnessNote(content string) bool {
+	return strings.HasPrefix(content, brotherArrivedNote) || strings.HasPrefix(content, delegateLandedNote)
+}
+
 func sessionRuns(s *Session) []run {
 	var runs []run
 	for i, m := range s.Messages {
-		if m.Role != "user" || strings.HasPrefix(m.Content, "Brother's answer just arrived") {
+		if m.Role != "user" || harnessNote(m.Content) {
 			continue
 		}
 		if n := len(runs); n > 0 {

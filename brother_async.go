@@ -235,5 +235,5 @@ func (a *Agent) delegateResult(ctx context.Context, wait bool) string {
 	p.delivered = true
 	out, failed := p.out, p.failed
 	p.mu.Unlock()
-	return "[delegate_file finished in the background]\n" + p.finish(ctx, out, failed)
+	return delegateLandedNote + "\n" + p.finish(ctx, out, failed)
 }
