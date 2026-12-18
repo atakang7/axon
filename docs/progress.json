@@ -113,6 +113,20 @@
       "prompt_tokens": 10047350,
       "cost_usd": 0.0779,
       "change": "ownership prompt, runtime gates removed"
+    },
+    {
+      "date": "2026-12-18",
+      "version": "v2.17.172",
+      "model": "deepseek-v4.1-flash-1214",
+      "task": "swe-bench-verified-10",
+      "result": "PASS",
+      "score": "10/10",
+      "wall_s": 783,
+      "steps": 302,
+      "tool_calls": 345,
+      "prompt_tokens": null,
+      "cost_usd": 0.0768,
+      "change": "reasoning effort low; tools say where they run"
     }
   ],
   "decisions": [
