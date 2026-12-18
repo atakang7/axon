@@ -891,7 +891,8 @@ test('a long lab history shows its first message', async ({ page }) => {
   for (let i = 0; i < 180; i++) messages.push({ id: 'history-' + i, role: i % 60 ? 'assistant' : 'user', content: i % 60 ? '' : 'user ' + i, events: [], status: 'done' });
   messages.push({ id: 'history-180', role: 'assistant', content: 'last', events: [], status: 'done' });
   await emit(page, { type: 'hydrate', state: { busy: false, meta: {}, messages } });
-  await expect(page.locator('.turn.user')).toHaveCount(3);
-  await page.locator('#thread').evaluate(t => { t.scrollTop = 0; });
+  // Only the latest messages are drawn; each scroll to the top draws more.
+  await page.locator('#thread').evaluate(t => { for (let i = 0; i < 20; i++) { t.scrollTop = 0; t.dispatchEvent(new Event('scroll')); } t.scrollTop = 0; });
   await expect(page.getByText('user 0')).toBeInViewport();
+  await expect(page.locator('.turn.user')).toHaveCount(3);
 });
