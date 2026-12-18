@@ -2,9 +2,13 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	_ "embed"
 	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,17 +21,64 @@ import (
 //go:embed mentor-bridge.cjs
 var embeddedMentorBridge []byte
 
-const browserSystemHint = "\n\nBrowser tools drive the user's signed-in Chrome in its own tab group; `screenshot` renders local pages headless."
+const browserSystemHint = "\n- Chrome is the user's own browser."
 
-// browserHint is the browser part of the system prompt, plus how to choose when there are two Chromes.
-func browserHint() string {
-	if !strings.Contains(remoteChromeHub(), ",") {
-		return browserSystemHint
+// browserHint is empty: chromeLines, inside whereHint, names each Chrome.
+func browserHint() string { return "" }
+
+// chromeLines asks each Chrome hub who it is, so the model reads the real
+// machine name and knows whose localhost it can open.
+func chromeLines(ctx context.Context, self string) string {
+	hub := remoteChromeHub()
+	if hub == "" {
+		if findChromeExecutable() == "" {
+			return ""
+		}
+		hub = "pc=local"
 	}
-	return strings.Replace(browserSystemHint, "the user's signed-in Chrome in an isolated", "two Chromes, the user's signed-in one (`pc`) and a development one (`lab`), each in an isolated", 1) + "\n" +
-		"- Pick the Chrome with `browser` on every `new_page`: `pc` is the user's own, signed in, and where they are active; `lab` is a separate one for development. " +
-		"Use `lab` for development work: opening, checking or debugging any site the user makes, changed or deployed, live ones included (\"I changed my site, check it\" is `lab`), and whenever the user says lab. Use `pc` for everything else, and whenever the user names it or the task needs their accounts. " +
-		"`lab` runs on another machine, so it cannot open this machine's localhost. If the one you need is not reachable, say so instead of quietly using the other."
+	var b strings.Builder
+	for _, e := range strings.Split(hub, ",") {
+		name, addr, ok := strings.Cut(strings.TrimSpace(e), "=")
+		if !ok {
+			continue
+		}
+		local := addr == "local" || strings.HasPrefix(addr, "127.") || strings.HasPrefix(addr, "localhost")
+		if addr == "local" {
+			addr = "127.0.0.1:" + envOr("AXON_CHROME_HUB_PORT", "19335")
+		}
+		machine := hubName(ctx, addr)
+		if machine != "" && strings.EqualFold(machine, self) {
+			local = true
+		}
+		on := ""
+		if machine != "" {
+			on = " It runs on " + machine + "."
+		}
+		where := "It is on another machine, so it cannot open this machine's localhost."
+		if local {
+			where = "It is on this machine, so it can open this machine's localhost."
+		}
+		fmt.Fprintf(&b, "\n- Chrome %q: open it with new_page browser=%q.%s %s", name, name, on, where)
+	}
+	return b.String()
+}
+
+// hubName is the name a Chrome hub reports at /status, or "" if it does not answer.
+func hubName(ctx context.Context, addr string) string {
+	req, err := http.NewRequestWithContext(ctx, "GET", "http://"+addr+"/status", nil)
+	if err != nil {
+		return ""
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return ""
+	}
+	defer res.Body.Close()
+	var st struct{ Name string }
+	if json.NewDecoder(res.Body).Decode(&st) != nil {
+		return ""
+	}
+	return st.Name
 }
 
 func mentorSystemHint(prefs modelPrefs) string {
@@ -236,4 +287,11 @@ func newAgentTag() string {
 	b := make([]byte, 3)
 	_, _ = rand.Read(b) // crypto/rand.Read never returns an error (Go 1.24+)
 	return hex.EncodeToString(b)
+}
+
+func envOr(k, def string) string {
+	if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+		return v
+	}
+	return def
 }

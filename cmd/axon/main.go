@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/signal"
 	"runtime"
+	"strings"
 	"syscall"
 	"time"
 
@@ -389,11 +390,7 @@ func maxIterationsFromEnv() int {
 // drift into configuring the agent differently; what legitimately differs
 // between them is passed in.
 func newAgent(cfg config.Config, settings axon.Settings, model axon.Model, side sideModels, onEvent func(context.Context, axon.Event), maxIterations int) (*axon.Agent, error) {
-	if runtime.GOOS == "windows" {
-		// The exec tool prefers Git Bash and falls back to PowerShell; telling
-		// the model the wrong one made it write oracles that could not run.
-		cfg.SystemPrompt += "\n\nHost: Windows; bash runs in " + axon.ShellName() + "; python, not python3."
-	}
+	cfg.SystemPrompt += whereHint()
 	// One id per agent: its Chrome tabs are owned and labelled by it, so two
 	// agents in one folder never share brother, council or browser tabs.
 	agentEnv := "AXON_AGENT_ID=" + newAgentTag()
@@ -472,3 +469,42 @@ const axonSetup = `axon needs axon configured first.
     chmod 600 ~/.config/axon/.env
 
 See https://github.com/atakang7/axon#configuration`
+
+// whereHint tells the model where each tool runs. Every machine and Chrome is
+// named by what it advertises itself: daemons by /status, Chromes by their hub.
+func whereHint() string {
+	host, _ := os.Hostname()
+	wd, _ := os.Getwd()
+	ctx, cancel := context.WithTimeout(context.Background(), 600*time.Millisecond)
+	defer cancel()
+	var self axon.EnvStatus
+	var others []axon.EnvStatus
+	if e := axon.FindEnvs(ctx, wd); e != nil {
+		if st, ok := e.Self(ctx); ok {
+			self, host = st, st.Name
+		}
+		for _, st := range e.Discover(ctx) {
+			if st.Name != self.Name {
+				others = append(others, st)
+			}
+		}
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "\n\nWhere things run:\n- You are on %s (%s). Your folder is %s.\n- bash, file tools and screenshot run here. screenshot can open this machine's localhost.", host, runtime.GOOS, wd)
+	if runtime.GOOS == "windows" {
+		// The exec tool prefers Git Bash and falls back to PowerShell; telling
+		// the model the wrong one made it write oracles that could not run.
+		fmt.Fprintf(&b, "\n- Shell: %s. Use python, not python3.", axon.ShellName())
+	}
+	for _, st := range others {
+		fmt.Fprintf(&b, "\n- Machine %q (%s) has %s. Its folder is %s. Run commands there with env_exec env=%q.", st.Name, st.OS, strings.Join(st.Has, ", "), st.Folder, st.Name)
+		if st.Mount != "" {
+			fmt.Fprintf(&b, " It sees this workspace at %s.", st.Mount)
+		}
+	}
+	if len(others) > 0 {
+		b.WriteString("\n- env_put and env_fetch copy files to those machines and back.")
+	}
+	b.WriteString(chromeLines(ctx, host))
+	return b.String()
+}

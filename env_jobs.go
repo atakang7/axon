@@ -99,7 +99,7 @@ func (j *envJobs) forget(id string) {
 func (e *Envs) execTool() Tool {
 	return Tool{
 		Name:        "env_exec",
-		Description: "env_exec(env, command) → output (or job id)",
+		Description: "env_exec(env, command) → runs on that machine, in its command folder → output (or job id)",
 		Schema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{

@@ -808,7 +808,7 @@ func (e *Envs) Tools() []Tool {
 	return []Tool{
 		{
 			Name:        "env_list",
-			Description: "env_list() → machines, OS, tools",
+			Description: "env_list() → other machines' daemons: name, OS, tools, command folder, shared mount",
 			Schema:      map[string]any{"type": "object"},
 			Fn: func(ctx context.Context, _ json.RawMessage) (string, error) {
 				all := e.Discover(ctx)
@@ -826,7 +826,7 @@ func (e *Envs) Tools() []Tool {
 		e.outputTool(),
 		{
 			Name:        "env_put",
-			Description: "env_put(env, path)",
+			Description: "env_put(env, src, path) → copies a workspace file to that machine",
 			Schema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -850,7 +850,7 @@ func (e *Envs) Tools() []Tool {
 		},
 		{
 			Name:        "env_fetch",
-			Description: "env_fetch(env, path)",
+			Description: "env_fetch(env, path, dest) → copies a file from that machine into the workspace",
 			Schema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -974,4 +974,13 @@ func envAddrs() (addrs []string, ok bool) {
 		}
 	}
 	return addrs, true
+}
+
+// Self is the daemon on this machine, if one runs.
+func (e *Envs) Self(ctx context.Context) (EnvStatus, bool) {
+	got := e.probe(ctx, []string{net.JoinHostPort("127.0.0.1", fmt.Sprint(EnvPort))})
+	if len(got) == 0 {
+		return EnvStatus{}, false
+	}
+	return got[0], true
 }
