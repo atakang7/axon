@@ -819,7 +819,9 @@
   function renderThread(bottom) {
     forceBottom = forceBottom || Boolean(bottom);
     if (threadFrame) return;
-    threadFrame = requestAnimationFrame(paintThread);
+    const paint = () => { if (!threadFrame) return; try { paintThread(); } catch (e) { threadFrame = 0; report(e); } };
+    threadFrame = requestAnimationFrame(paint) || 1;
+    setTimeout(paint, 100);
   }
   // A message's serialized form, kept per object: messages are replaced, not
   // changed, except a streaming reply, which drops its entry on each delta. So
@@ -2006,7 +2008,10 @@
 
   let renderFrame = 0;
   function render() {
-    if (!renderFrame) renderFrame = requestAnimationFrame(() => { renderFrame = 0; renderNow(); });
+    if (renderFrame) return;
+    const paint = () => { if (!renderFrame) return; renderFrame = 0; try { renderNow(); } catch (e) { report(e); } };
+    renderFrame = requestAnimationFrame(paint) || 1;
+    setTimeout(paint, 100);
   }
   function renderNow() {
     const m = state.meta;
@@ -2040,10 +2045,15 @@
   }
 
   const SECTIONS = { model: "model", setup: "model", pruner: "context", explorer: "context", context: "context", session: "session", workspace: "workspace", commands: "help", help: "help" };
+  let hydrated = false;
+  function report(e) { try { post("webviewError", { message: String((e && (e.stack || e.message)) || e).slice(0, 2000) }); } catch {} }
+  window.addEventListener("error", (e) => report(e.error || e.message));
+  window.addEventListener("unhandledrejection", (e) => report(e.reason));
   window.addEventListener("message", ({ data: msg }) => {
     if (!msg || typeof msg !== "object") return;
     switch (msg.type) {
       case "hydrate": {
+        hydrated = true;
         const next = Object.assign({ messages: [], busy: false, meta: {}, events: [] }, msg.state || {});
         next.meta = next.meta || {};
         if (next.meta.sessionPath !== state.meta.sessionPath) { nodes.clear(); disclosure.clear(); forceBottom = true; }
@@ -2141,6 +2151,8 @@
 
   autoGrow();
   render();
+  // Ask for the chat until it comes: a lost "ready" would leave the page blank forever.
   post("ready");
+  const askAgain = setInterval(() => { if (hydrated) clearInterval(askAgain); else post("ready"); }, 1000);
   if (ui.view === "context") loadContext();
 })();

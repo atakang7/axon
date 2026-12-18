@@ -76,7 +76,7 @@ function spawnChatController() {
   panel.webview.html = webviewHtml(panel.webview);
   bindWebview(controller, panel.webview);
   activeController = controller;
-  controller.initialize();
+  Promise.resolve(controller.initialize()).catch((error) => { extensionOutput?.appendLine(`New chat failed to start: ${error?.stack || error}`); controller.hydrate(); });
   panel.onDidDispose(() => {
     controllers.delete(id);
     controller.dispose();
@@ -1579,6 +1579,7 @@ function bindWebview(controller, webview) {
     try {
       switch (message.type) {
         case "ready": return controller.hydrate();
+        case "webviewError": return extensionOutput?.appendLine(`Webview error: ${message.message}`);
         case "ask": return await controller.run(message.prompt, { images: message.images, files: message.files });
         case "pickAttachments": return await controller.pickAttachments();
         case "stageAttachment": return controller.stageAttachment(message);
@@ -1645,7 +1646,10 @@ function bindWebview(controller, webview) {
         case "restart": return await controller.startRuntime(controller.sessionPath);
       }
     } catch (error) {
+      extensionOutput?.appendLine(`${message.type} failed: ${error?.stack || errorMessage(error)}`);
       vscode.window.showErrorMessage(errorMessage(error));
+      // A failed switch or new chat must still leave a painted chat behind.
+      if (message.type !== "ready") try { controller.hydrate(); } catch {}
     }
   });
 }
