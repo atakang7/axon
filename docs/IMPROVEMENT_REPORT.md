@@ -108,6 +108,11 @@
     - **Matched `max`-vs-`max` Offline Showdown (both `5×` parallel, `max` effort, 100% offline, 0 crashes):** **Axon `8/10 (80%)`** vs **OpenCode `8/10 (80%)`** — **TIED on accuracy**, while Axon was **3.3× cheaper (\$0.0580 vs \$0.1908, -70% cost)**, **15% faster wall (10m53s vs 12m46s)**, **17% faster avg/task (177.7s vs 213.9s)**, **-16% LLM calls (228 vs 270)**, and **-33% tool calls (272 vs 405)**. Axon's only 2 misses (`sympy-24443`, `django-16950`) both hit the 300s timeout; OpenCode failed `flask-5014` and `django-17084`.
     - **New Model `deepseek/deepseek-v4.1-flash-1214` (`low` reasoning, `5×` parallel, 100% offline):** **9/10 RESOLVED (90.0% — Flask 1/1, Requests 2/2, SymPy 4/4, Django 2/3)** in **4m47s (287.1s)** wall (`71.6s` avg/task) for **\$0.0586 total (\$0.0065/pass — all-time record)** (`135` calls, `160` tools, `86.5%` cache). Only miss: `django-16950` (`88.2s`, `0L` diff).
 
+28. **New default model `deepseek-v4.1-flash-1214` via `pearl-research/fp4` (vision), unseen task `web-3d-turntable` (`v2.17.151`–`v2.17.154`):**
+    - `base1` (`v2.17.151`): stopped at gate 2. The hero `delegate_file` timed out at 190 s and brother never got CONTRACT.md. Fix (`v2.17.152`): 300 s delegate timeout, CONTRACT.md always in the delegate context.
+    - `ab1` (`v2.17.152`): **BUILT, 1784 s, 73 steps, 140 tool calls, 5.67M prompt tokens, 95% cache, \$0.051**. Delegates took 285 s + 224 s while Axon sat idle (509 s, 29% of wall). The brother screenshot review had no CONTRACT.md. Fix (`v2.17.153`): brother and council always get CONTRACT.md.
+    - `v2.17.154`: delegate_file runs in the background, so Axon writes the independent files while brother writes the hero. Every brother call now carries a run ledger (elapsed, steps, tokens, cost, writes, delegates, reviews), so brother owns the direction and calls STOP.
+
 ---
 
 ## 3. Honest Caveats & Remaining Bottlenecks

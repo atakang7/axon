@@ -1,160 +1,1199 @@
 {
-  "model": "openrouter/deepseek/deepseek-v4.1-flash-1017",
-  "updated_at": "2026-12-13",
+  "model": "openrouter/deepseek/deepseek-v4.1-flash-1214",
+  "updated_at": "2026-12-18",
   "suites": {
     "bench1": {
       "description": "7 coding tasks (py-cron, py-uriref, py-ratelimit, py-report-format, go-tasks-api, etc.)",
       "history": [
-        {"version": "base", "commit": "pre-8959c7e", "route": "pearl-research/fp8", "effort": "none", "pass_rate": 0.855, "avg_wall_s": 74, "avg_calls": 16, "avg_cost_usd": 0.006},
-        {"version": "v14", "commit": "8959c7e", "route": "pearl-research/fp8", "effort": "none", "pass_rate": 0.939, "avg_wall_s": 58, "avg_calls": 12, "avg_cost_usd": 0.003}
+        {
+          "version": "base",
+          "commit": "pre-8959c7e",
+          "route": "pearl-research/fp8",
+          "effort": "none",
+          "pass_rate": 0.855,
+          "avg_wall_s": 74,
+          "avg_calls": 16,
+          "avg_cost_usd": 0.006
+        },
+        {
+          "version": "v14",
+          "commit": "8959c7e",
+          "route": "pearl-research/fp8",
+          "effort": "none",
+          "pass_rate": 0.939,
+          "avg_wall_s": 58,
+          "avg_calls": 12,
+          "avg_cost_usd": 0.003
+        }
       ]
     },
     "hard2": {
       "description": "py-typecheck + go-raft-log",
       "history": [
-        {"version": "base", "commit": "pre-8959c7e", "route": "pearl-research/fp8", "effort": "none", "pass_rate": 0.75, "avg_wall_s": 151, "avg_calls": 28, "avg_cost_usd": 0.013},
-        {"version": "v14", "commit": "8959c7e", "route": "pearl-research/fp8", "effort": "none", "pass_rate": 1.00, "avg_wall_s": 95, "avg_calls": 8, "avg_cost_usd": 0.003},
-        {"version": "v18", "commit": "ad7f507", "route": "pearl-research/fp4", "effort": "low", "pass_rate": 1.00, "avg_wall_s": 74, "avg_axon_s": 16.5, "avg_calls": 5.5, "avg_cost_usd": 0.0012}
+        {
+          "version": "base",
+          "commit": "pre-8959c7e",
+          "route": "pearl-research/fp8",
+          "effort": "none",
+          "pass_rate": 0.75,
+          "avg_wall_s": 151,
+          "avg_calls": 28,
+          "avg_cost_usd": 0.013
+        },
+        {
+          "version": "v14",
+          "commit": "8959c7e",
+          "route": "pearl-research/fp8",
+          "effort": "none",
+          "pass_rate": 1.0,
+          "avg_wall_s": 95,
+          "avg_calls": 8,
+          "avg_cost_usd": 0.003
+        },
+        {
+          "version": "v18",
+          "commit": "ad7f507",
+          "route": "pearl-research/fp4",
+          "effort": "low",
+          "pass_rate": 1.0,
+          "avg_wall_s": 74,
+          "avg_axon_s": 16.5,
+          "avg_calls": 5.5,
+          "avg_cost_usd": 0.0012
+        }
       ]
     }
   },
   "tasks": {
     "go-tasks-api": [
-      {"version": "base", "route": "pearl-research/fp8", "effort": "none", "verdict": "PASS", "wall_s": 141, "calls": 17, "tool_calls": 38, "cost_usd": 0.015},
-      {"version": "v16", "route": "pearl-research/fp8", "effort": "low", "verdict": "PASS 7/7", "wall_s": 35, "calls": 8, "tool_calls": 16, "cost_usd": 0.0055},
-      {"version": "v17", "route": "pearl-research/fp8", "effort": "low", "verdict": "PASS 7/7", "wall_s": 45, "calls": 7, "tool_calls": 15, "completion_tokens": 9510, "cost_usd": 0.0067},
-      {"version": "v18", "commit": "ad7f507", "route": "pearl-research/fp4", "effort": "low", "verdict": "PASS 7/7", "wall_s": 49, "calls": 7, "tool_calls": 15, "completion_tokens": 8790, "cost_usd": 0.0046},
-      {"version": "v25", "route": "pearl-research/fp4", "effort": "low", "verdict": "PASS 7/7", "wall_s": 33, "calls": 7, "tool_calls": 18, "completion_tokens": 6700, "final_reply_chars": 529, "cost_usd": 0.0038, "note": "IF->THEN principled prompt: batched 6 cross-file edits in T2, 33s (-77% vs base), 529ch final reply"}
+      {
+        "version": "base",
+        "route": "pearl-research/fp8",
+        "effort": "none",
+        "verdict": "PASS",
+        "wall_s": 141,
+        "calls": 17,
+        "tool_calls": 38,
+        "cost_usd": 0.015
+      },
+      {
+        "version": "v16",
+        "route": "pearl-research/fp8",
+        "effort": "low",
+        "verdict": "PASS 7/7",
+        "wall_s": 35,
+        "calls": 8,
+        "tool_calls": 16,
+        "cost_usd": 0.0055
+      },
+      {
+        "version": "v17",
+        "route": "pearl-research/fp8",
+        "effort": "low",
+        "verdict": "PASS 7/7",
+        "wall_s": 45,
+        "calls": 7,
+        "tool_calls": 15,
+        "completion_tokens": 9510,
+        "cost_usd": 0.0067
+      },
+      {
+        "version": "v18",
+        "commit": "ad7f507",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "PASS 7/7",
+        "wall_s": 49,
+        "calls": 7,
+        "tool_calls": 15,
+        "completion_tokens": 8790,
+        "cost_usd": 0.0046
+      },
+      {
+        "version": "v25",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "PASS 7/7",
+        "wall_s": 33,
+        "calls": 7,
+        "tool_calls": 18,
+        "completion_tokens": 6700,
+        "final_reply_chars": 529,
+        "cost_usd": 0.0038,
+        "note": "IF->THEN principled prompt: batched 6 cross-file edits in T2, 33s (-77% vs base), 529ch final reply"
+      }
     ],
     "py-cron": [
-      {"version": "v17", "route": "pearl-research/fp8", "effort": "low", "verdict": "FAIL 6/7", "wall_s": 114, "calls": 6, "tool_calls": 7, "completion_tokens": 4213, "cost_usd": 0.0033, "note": "invented OR rule in delegate notes"},
-      {"version": "v18", "commit": "ad7f507", "route": "pearl-research/fp4", "effort": "low", "verdict": "PASS 7/7", "wall_s": 74, "axon_s": 9, "calls": 4, "tool_calls": 5, "completion_tokens": 896, "thinking_chars": 188, "cost_usd": 0.0010}
+      {
+        "version": "v17",
+        "route": "pearl-research/fp8",
+        "effort": "low",
+        "verdict": "FAIL 6/7",
+        "wall_s": 114,
+        "calls": 6,
+        "tool_calls": 7,
+        "completion_tokens": 4213,
+        "cost_usd": 0.0033,
+        "note": "invented OR rule in delegate notes"
+      },
+      {
+        "version": "v18",
+        "commit": "ad7f507",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "PASS 7/7",
+        "wall_s": 74,
+        "axon_s": 9,
+        "calls": 4,
+        "tool_calls": 5,
+        "completion_tokens": 896,
+        "thinking_chars": 188,
+        "cost_usd": 0.001
+      }
     ],
     "go-jobqueue": [
-      {"version": "base", "route": "pearl-research/fp8", "effort": "none", "verdict": "FAIL 1/4", "wall_s": 150, "calls": 28, "cost_usd": 0.015},
-      {"version": "v19", "route": "pearl-research/fp4", "effort": "low", "verdict": "PASS 4/4", "wall_s": 77, "calls": 10, "tool_calls": 13, "completion_tokens": 14847, "cost_usd": 0.0059},
-      {"version": "v20", "commit": "be3638a", "route": "pearl-research/fp4", "effort": "low", "verdict": "PASS 4/4", "wall_s": 82, "calls": 10, "tool_calls": 14, "completion_tokens": 19534, "thinking_chars": 38000, "cost_usd": 0.0072},
-      {"version": "v21", "commit": "888a592", "route": "pearl-research/fp4", "effort": "low", "verdict": "PASS 4/4", "wall_s": 102, "axon_s": 33, "calls": 9, "tool_calls": 12, "completion_tokens": 2177, "thinking_chars": 1999, "cost_usd": 0.0022},
-      {"version": "v22", "commit": "bff4a7c", "route": "pearl-research/fp4", "effort": "low", "verdict": "PASS 4/4", "wall_s": 123, "axon_s": 24, "calls": 5, "tool_calls": 8, "completion_tokens": 1564, "thinking_chars": 543, "cost_usd": 0.0015},
-      {"version": "v23", "route": "pearl-research/fp4", "effort": "low", "verdict": "PASS 4/4", "wall_s": 101, "axon_s": 22, "calls": 4, "tool_calls": 7, "completion_tokens": 1807, "thinking_chars": 869, "cost_usd": 0.0018, "note": "theoretical minimum: 4 calls, 0 refused calls"}
+      {
+        "version": "base",
+        "route": "pearl-research/fp8",
+        "effort": "none",
+        "verdict": "FAIL 1/4",
+        "wall_s": 150,
+        "calls": 28,
+        "cost_usd": 0.015
+      },
+      {
+        "version": "v19",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "PASS 4/4",
+        "wall_s": 77,
+        "calls": 10,
+        "tool_calls": 13,
+        "completion_tokens": 14847,
+        "cost_usd": 0.0059
+      },
+      {
+        "version": "v20",
+        "commit": "be3638a",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "PASS 4/4",
+        "wall_s": 82,
+        "calls": 10,
+        "tool_calls": 14,
+        "completion_tokens": 19534,
+        "thinking_chars": 38000,
+        "cost_usd": 0.0072
+      },
+      {
+        "version": "v21",
+        "commit": "888a592",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "PASS 4/4",
+        "wall_s": 102,
+        "axon_s": 33,
+        "calls": 9,
+        "tool_calls": 12,
+        "completion_tokens": 2177,
+        "thinking_chars": 1999,
+        "cost_usd": 0.0022
+      },
+      {
+        "version": "v22",
+        "commit": "bff4a7c",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "PASS 4/4",
+        "wall_s": 123,
+        "axon_s": 24,
+        "calls": 5,
+        "tool_calls": 8,
+        "completion_tokens": 1564,
+        "thinking_chars": 543,
+        "cost_usd": 0.0015
+      },
+      {
+        "version": "v23",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "PASS 4/4",
+        "wall_s": 101,
+        "axon_s": 22,
+        "calls": 4,
+        "tool_calls": 7,
+        "completion_tokens": 1807,
+        "thinking_chars": 869,
+        "cost_usd": 0.0018,
+        "note": "theoretical minimum: 4 calls, 0 refused calls"
+      }
     ],
     "py-expr-eval": [
-      {"version": "v19", "route": "pearl-research/fp4", "effort": "low", "verdict": "PASS 6/6", "wall_s": 102, "calls": 16, "tool_calls": 23, "completion_tokens": 16894, "cost_usd": 0.0070},
-      {"version": "v20", "commit": "be3638a", "route": "pearl-research/fp4", "effort": "low", "verdict": "PASS 6/6", "wall_s": 53, "calls": 12, "tool_calls": 18, "completion_tokens": 11788, "cost_usd": 0.0051},
-      {"version": "v21", "commit": "888a592", "route": "pearl-research/fp4", "effort": "low", "verdict": "PASS 6/6", "wall_s": 145, "axon_s": 49, "calls": 12, "tool_calls": 15, "completion_tokens": 4229, "cost_usd": 0.0034},
-      {"version": "v41", "route": "pearl-research/fp4", "effort": "low", "verdict": "PASS 6/6", "wall_s": 102, "axon_s": 9, "calls": 4, "tool_calls": 6, "prompt_tokens": 48538, "completion_tokens": 934, "cost_usd": 0.0010, "note": "multi-file delegate_file (extra_paths) theoretical minimum: read_file:4 + delegate_file:1 + bash:1, 0 errors/dups/nudges"}
+      {
+        "version": "v19",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "PASS 6/6",
+        "wall_s": 102,
+        "calls": 16,
+        "tool_calls": 23,
+        "completion_tokens": 16894,
+        "cost_usd": 0.007
+      },
+      {
+        "version": "v20",
+        "commit": "be3638a",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "PASS 6/6",
+        "wall_s": 53,
+        "calls": 12,
+        "tool_calls": 18,
+        "completion_tokens": 11788,
+        "cost_usd": 0.0051
+      },
+      {
+        "version": "v21",
+        "commit": "888a592",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "PASS 6/6",
+        "wall_s": 145,
+        "axon_s": 49,
+        "calls": 12,
+        "tool_calls": 15,
+        "completion_tokens": 4229,
+        "cost_usd": 0.0034
+      },
+      {
+        "version": "v41",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "PASS 6/6",
+        "wall_s": 102,
+        "axon_s": 9,
+        "calls": 4,
+        "tool_calls": 6,
+        "prompt_tokens": 48538,
+        "completion_tokens": 934,
+        "cost_usd": 0.001,
+        "note": "multi-file delegate_file (extra_paths) theoretical minimum: read_file:4 + delegate_file:1 + bash:1, 0 errors/dups/nudges"
+      }
     ],
     "py-diff3": [
-      {"version": "v19", "route": "pearl-research/fp4", "effort": "low", "verdict": "PASS 6/6", "wall_s": 60, "axon_s": 17, "calls": 7, "tool_calls": 8, "completion_tokens": 1582, "cost_usd": 0.0013},
-      {"version": "v20", "commit": "be3638a", "route": "pearl-research/fp4", "effort": "low", "verdict": "PASS 6/6", "wall_s": 88, "axon_s": 27, "calls": 11, "tool_calls": 13, "completion_tokens": 3178, "cost_usd": 0.0020}
+      {
+        "version": "v19",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "PASS 6/6",
+        "wall_s": 60,
+        "axon_s": 17,
+        "calls": 7,
+        "tool_calls": 8,
+        "completion_tokens": 1582,
+        "cost_usd": 0.0013
+      },
+      {
+        "version": "v20",
+        "commit": "be3638a",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "PASS 6/6",
+        "wall_s": 88,
+        "axon_s": 27,
+        "calls": 11,
+        "tool_calls": 13,
+        "completion_tokens": 3178,
+        "cost_usd": 0.002
+      }
     ],
     "go-ledger": [
-      {"version": "v19", "route": "pearl-research/fp4", "effort": "low", "verdict": "PASS 4/4", "wall_s": 48, "calls": 9, "tool_calls": 17, "completion_tokens": 9180, "cost_usd": 0.0040},
-      {"version": "v23", "route": "pearl-research/fp4", "effort": "low", "verdict": "PASS 4/4", "wall_s": 50, "calls": 6, "tool_calls": 12, "completion_tokens": 8593, "thinking_chars": 3299, "cost_usd": 0.0041, "note": "passed on 1st test run (bash: 1), -33% calls"}
+      {
+        "version": "v19",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "PASS 4/4",
+        "wall_s": 48,
+        "calls": 9,
+        "tool_calls": 17,
+        "completion_tokens": 9180,
+        "cost_usd": 0.004
+      },
+      {
+        "version": "v23",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "PASS 4/4",
+        "wall_s": 50,
+        "calls": 6,
+        "tool_calls": 12,
+        "completion_tokens": 8593,
+        "thinking_chars": 3299,
+        "cost_usd": 0.0041,
+        "note": "passed on 1st test run (bash: 1), -33% calls"
+      }
     ],
     "go-raft-log": [
-      {"version": "v18", "commit": "ad7f507", "route": "pearl-research/fp4", "effort": "low", "verdict": "PASS 5/5", "wall_s": 67, "axon_s": 16, "calls": 4, "tool_calls": 6, "completion_tokens": 1524, "cost_usd": 0.0011}
+      {
+        "version": "v18",
+        "commit": "ad7f507",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "PASS 5/5",
+        "wall_s": 67,
+        "axon_s": 16,
+        "calls": 4,
+        "tool_calls": 6,
+        "completion_tokens": 1524,
+        "cost_usd": 0.0011
+      }
     ],
     "py-typecheck": [
-      {"version": "v18", "commit": "ad7f507", "route": "pearl-research/fp4", "effort": "low", "verdict": "PASS 6/6", "wall_s": 80, "axon_s": 17, "calls": 7, "tool_calls": 8, "completion_tokens": 2024, "cost_usd": 0.0013}
+      {
+        "version": "v18",
+        "commit": "ad7f507",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "PASS 6/6",
+        "wall_s": 80,
+        "axon_s": 17,
+        "calls": 7,
+        "tool_calls": 8,
+        "completion_tokens": 2024,
+        "cost_usd": 0.0013
+      }
     ],
     "tiny-page": [
-      {"version": "base", "route": "pearl-research/fp8", "effort": "none", "verdict": "PASS", "wall_s": 129, "calls": 37},
-      {"version": "v14", "commit": "8959c7e", "route": "pearl-research/fp8", "effort": "none", "verdict": "PASS", "wall_s": 47, "calls": 11},
-      {"version": "v18", "commit": "ad7f507", "route": "pearl-research/fp4", "effort": "low", "verdict": "PASS", "wall_s": 109, "calls": 11, "tool_calls": 17, "cost_usd": 0.0027}
+      {
+        "version": "base",
+        "route": "pearl-research/fp8",
+        "effort": "none",
+        "verdict": "PASS",
+        "wall_s": 129,
+        "calls": 37
+      },
+      {
+        "version": "v14",
+        "commit": "8959c7e",
+        "route": "pearl-research/fp8",
+        "effort": "none",
+        "verdict": "PASS",
+        "wall_s": 47,
+        "calls": 11
+      },
+      {
+        "version": "v18",
+        "commit": "ad7f507",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "PASS",
+        "wall_s": 109,
+        "calls": 11,
+        "tool_calls": 17,
+        "cost_usd": 0.0027
+      }
     ],
     "py-report-format": [
-      {"version": "v17", "route": "pearl-research/fp8", "effort": "low", "verdict": "PASS", "wall_s": 18, "calls": 8, "tool_calls": 15, "completion_tokens": 3273, "cost_usd": 0.0034},
-      {"version": "v24", "route": "pearl-research/fp4", "effort": "low", "verdict": "PASS", "wall_s": 19, "calls": 7, "tool_calls": 14, "completion_tokens": 1876, "final_reply_chars": 412, "tool_turn_prose_chars": 0, "cost_usd": 0.0016, "note": "Talking Contract: 0 prose on 6 tool turns, 412ch / 6-line final reply"}
+      {
+        "version": "v17",
+        "route": "pearl-research/fp8",
+        "effort": "low",
+        "verdict": "PASS",
+        "wall_s": 18,
+        "calls": 8,
+        "tool_calls": 15,
+        "completion_tokens": 3273,
+        "cost_usd": 0.0034
+      },
+      {
+        "version": "v24",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "PASS",
+        "wall_s": 19,
+        "calls": 7,
+        "tool_calls": 14,
+        "completion_tokens": 1876,
+        "final_reply_chars": 412,
+        "tool_turn_prose_chars": 0,
+        "cost_usd": 0.0016,
+        "note": "Talking Contract: 0 prose on 6 tool turns, 412ch / 6-line final reply"
+      }
     ],
     "py-ratelimit": [
-      {"version": "v17", "route": "pearl-research/fp8", "effort": "low", "verdict": "PASS 8/8", "wall_s": 34, "calls": 7, "tool_calls": 15, "completion_tokens": 8112, "cost_usd": 0.0057}
+      {
+        "version": "v17",
+        "route": "pearl-research/fp8",
+        "effort": "low",
+        "verdict": "PASS 8/8",
+        "wall_s": 34,
+        "calls": 7,
+        "tool_calls": 15,
+        "completion_tokens": 8112,
+        "cost_usd": 0.0057
+      }
     ],
     "go-btree (unseen blind A/B)": [
-      {"version": "base", "commit": "pre-8959c7e", "route": "pearl-research/fp4", "effort": "low", "verdict": "TIMEOUT exit=124 (hidden=5/5)", "wall_s": 211, "axon_s": 127, "calls": 19, "tool_calls": 21, "prompt_tokens": 405042, "completion_tokens": 24746, "cost_usd": 0.0112},
-      {"version": "v25", "commit": "e174926", "route": "pearl-research/fp4", "effort": "low", "verdict": "PASS 5/5 exit=0", "wall_s": 100, "axon_s": 16.5, "calls": 7, "tool_calls": 8, "prompt_tokens": 82411, "completion_tokens": 1177, "final_reply_chars": 512, "cost_usd": 0.0017}
+      {
+        "version": "base",
+        "commit": "pre-8959c7e",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "TIMEOUT exit=124 (hidden=5/5)",
+        "wall_s": 211,
+        "axon_s": 127,
+        "calls": 19,
+        "tool_calls": 21,
+        "prompt_tokens": 405042,
+        "completion_tokens": 24746,
+        "cost_usd": 0.0112
+      },
+      {
+        "version": "v25",
+        "commit": "e174926",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "PASS 5/5 exit=0",
+        "wall_s": 100,
+        "axon_s": 16.5,
+        "calls": 7,
+        "tool_calls": 8,
+        "prompt_tokens": 82411,
+        "completion_tokens": 1177,
+        "final_reply_chars": 512,
+        "cost_usd": 0.0017
+      }
     ],
     "web-3d-watch (localhost assignment A/B)": [
-      {"version": "base", "commit": "pre-8959c7e", "route": "pearl-research/fp4", "effort": "low", "verdict": "FAIL files=0 index=0 exit=124", "wall_s": 300, "calls": 56, "tool_calls": 64, "prompt_tokens": 2188652, "completion_tokens": 47741, "cost_usd": 0.0238, "note": "0 watch files built, 0 watch screenshots, stuck 100s in CONTRACT deadlock"},
-      {"version": "v26", "commit": "8d7f5ac", "route": "pearl-research/fp4", "effort": "low", "verdict": "BUILT files=9 index=yes api=yes exit=124", "wall_s": 301, "calls": 44, "tool_calls": 65, "prompt_tokens": 1724886, "completion_tokens": 44802, "cost_usd": 0.0230, "note": "built 9 files + passing kinematics tests + 5 screenshots + 2 parallel council+brother rounds; asyncBrother arrived 127s late"},
-      {"version": "v27", "commit": "89d2c15", "route": "pearl-research/fp4", "effort": "low", "verdict": "BUILT files=13 index=yes api=yes exit=124", "wall_s": 301, "calls": 39, "tool_calls": 55, "prompt_tokens": 1524138, "completion_tokens": 58403, "cost_usd": 0.0274, "note": "calm Time Awareness: -30% calls vs base, dup_calls 8->1, read_file 7->2, view_image 2->0, screenshots 5->3; 2 parallel council+brother rounds in 15-20s each"},
-      {"version": "v43", "commit": "5d5cc4b", "route": "pearl-research/fp4", "effort": "low", "verdict": "BUILT files=12 index=yes api=yes exit=124", "wall_s": 240, "calls": 31, "tool_calls": 43, "prompt_tokens": 952139, "completion_tokens": 41838, "cost_usd": 0.0200, "note": "brotherInFlight + expect.go fix: -45% calls vs base (-21% vs v27), -56% prompt tok, -27% cost vs v27, 90% cache hit; caught delegateDeferred drop"},
-      {"version": "v48", "commit": "87fce02", "route": "pearl-research/fp4", "effort": "low", "verdict": "BUILT files=10 index=yes api=yes exit=124", "wall_s": 240, "calls": 19, "tool_calls": 33, "prompt_tokens": 480790, "completion_tokens": 27632, "cost_usd": 0.0128, "note": "2-file delegate_file cap + 135s fail-fast: delegate_file(gears.js) succeeded in 83s (249 lines), -66% calls vs base (-39% vs v43), -78% prompt tok, -46% cost, 0 dup calls, 1.74 calls/reply"},
-      {"version": "v57", "commit": "2f0510f", "route": "pearl-research/fp4", "effort": "low", "verdict": "BUILT files=6 index=yes api=yes exit=124", "wall_s": 361, "calls": 21, "tool_calls": 29, "prompt_tokens": 435832, "completion_tokens": 16140, "cost_usd": 0.0112, "note": "IF->THEN quality-ceiling principles + zero-token mindful brother yield + persisted brother answer: 0 refusals/dups/sleeps; delegated gears.js+materials.js+tests in 1 call (730 lines, PASS), attempted hero watch.js delegation (external ChatGPT flake), -63% calls, -80% prompt tok, -66% compl tok, -53% cost vs base"}
+      {
+        "version": "base",
+        "commit": "pre-8959c7e",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "FAIL files=0 index=0 exit=124",
+        "wall_s": 300,
+        "calls": 56,
+        "tool_calls": 64,
+        "prompt_tokens": 2188652,
+        "completion_tokens": 47741,
+        "cost_usd": 0.0238,
+        "note": "0 watch files built, 0 watch screenshots, stuck 100s in CONTRACT deadlock"
+      },
+      {
+        "version": "v26",
+        "commit": "8d7f5ac",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "BUILT files=9 index=yes api=yes exit=124",
+        "wall_s": 301,
+        "calls": 44,
+        "tool_calls": 65,
+        "prompt_tokens": 1724886,
+        "completion_tokens": 44802,
+        "cost_usd": 0.023,
+        "note": "built 9 files + passing kinematics tests + 5 screenshots + 2 parallel council+brother rounds; asyncBrother arrived 127s late"
+      },
+      {
+        "version": "v27",
+        "commit": "89d2c15",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "BUILT files=13 index=yes api=yes exit=124",
+        "wall_s": 301,
+        "calls": 39,
+        "tool_calls": 55,
+        "prompt_tokens": 1524138,
+        "completion_tokens": 58403,
+        "cost_usd": 0.0274,
+        "note": "calm Time Awareness: -30% calls vs base, dup_calls 8->1, read_file 7->2, view_image 2->0, screenshots 5->3; 2 parallel council+brother rounds in 15-20s each"
+      },
+      {
+        "version": "v43",
+        "commit": "5d5cc4b",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "BUILT files=12 index=yes api=yes exit=124",
+        "wall_s": 240,
+        "calls": 31,
+        "tool_calls": 43,
+        "prompt_tokens": 952139,
+        "completion_tokens": 41838,
+        "cost_usd": 0.02,
+        "note": "brotherInFlight + expect.go fix: -45% calls vs base (-21% vs v27), -56% prompt tok, -27% cost vs v27, 90% cache hit; caught delegateDeferred drop"
+      },
+      {
+        "version": "v48",
+        "commit": "87fce02",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "BUILT files=10 index=yes api=yes exit=124",
+        "wall_s": 240,
+        "calls": 19,
+        "tool_calls": 33,
+        "prompt_tokens": 480790,
+        "completion_tokens": 27632,
+        "cost_usd": 0.0128,
+        "note": "2-file delegate_file cap + 135s fail-fast: delegate_file(gears.js) succeeded in 83s (249 lines), -66% calls vs base (-39% vs v43), -78% prompt tok, -46% cost, 0 dup calls, 1.74 calls/reply"
+      },
+      {
+        "version": "v57",
+        "commit": "2f0510f",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "BUILT files=6 index=yes api=yes exit=124",
+        "wall_s": 361,
+        "calls": 21,
+        "tool_calls": 29,
+        "prompt_tokens": 435832,
+        "completion_tokens": 16140,
+        "cost_usd": 0.0112,
+        "note": "IF->THEN quality-ceiling principles + zero-token mindful brother yield + persisted brother answer: 0 refusals/dups/sleeps; delegated gears.js+materials.js+tests in 1 call (730 lines, PASS), attempted hero watch.js delegation (external ChatGPT flake), -63% calls, -80% prompt tok, -66% compl tok, -53% cost vs base"
+      }
     ],
     "go-wal-sse (unseen 3-pkg concurrent WAL+engine+SSE A/B)": [
-      {"version": "base", "commit": "pre-8959c7e", "route": "pearl-research/fp4", "effort": "low", "verdict": "FAIL hidden=0/5 own_tests=FAIL exit=124", "wall_s": 211, "calls": 22, "tool_calls": 31, "prompt_tokens": 565138, "completion_tokens": 26831, "cost_usd": 0.0113, "note": "hit sed -i patching, go test -race without gcc, git status, unrequested council, loop_score=6"},
-      {"version": "v45", "commit": "3bb0af9", "route": "pearl-research/fp4", "effort": "low", "verdict": "PASS hidden=5/5 own_tests=PASS exit=0", "wall_s": 196, "axon_s": 65, "calls": 11, "tool_calls": 14, "prompt_tokens": 198670, "completion_tokens": 11406, "cost_usd": 0.0054, "note": "multi-file delegate_file (wal+engine+tests) + solo server/SSE: -50% calls, -55% tools, -65% prompt tok, -57% compl tok, -52% cost, 0 errors/dups/nudges"},
-      {"version": "v83", "commit": "de29a9f", "route": "pearl-research/fp4", "effort": "low", "verdict": "PASS hidden=5/5 own_tests=PASS exit=124", "wall_s": 211, "axon_s": 33, "calls": 4, "tool_calls": 9, "prompt_tokens": 57312, "completion_tokens": 5305, "cost_usd": 0.0024, "note": "Zero coding regression — CRUSHED v45: 4 calls (-82% vs base, -64% vs v45), 9 tools (2.25 calls/reply), 57k prompt tok (-90%), 5.3k compl tok (-80%), $0.0024 (-79% vs base, -56% vs v45), 0 errors/dups/nudges, loop_score=0"}
+      {
+        "version": "base",
+        "commit": "pre-8959c7e",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "FAIL hidden=0/5 own_tests=FAIL exit=124",
+        "wall_s": 211,
+        "calls": 22,
+        "tool_calls": 31,
+        "prompt_tokens": 565138,
+        "completion_tokens": 26831,
+        "cost_usd": 0.0113,
+        "note": "hit sed -i patching, go test -race without gcc, git status, unrequested council, loop_score=6"
+      },
+      {
+        "version": "v45",
+        "commit": "3bb0af9",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "PASS hidden=5/5 own_tests=PASS exit=0",
+        "wall_s": 196,
+        "axon_s": 65,
+        "calls": 11,
+        "tool_calls": 14,
+        "prompt_tokens": 198670,
+        "completion_tokens": 11406,
+        "cost_usd": 0.0054,
+        "note": "multi-file delegate_file (wal+engine+tests) + solo server/SSE: -50% calls, -55% tools, -65% prompt tok, -57% compl tok, -52% cost, 0 errors/dups/nudges"
+      },
+      {
+        "version": "v83",
+        "commit": "de29a9f",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "PASS hidden=5/5 own_tests=PASS exit=124",
+        "wall_s": 211,
+        "axon_s": 33,
+        "calls": 4,
+        "tool_calls": 9,
+        "prompt_tokens": 57312,
+        "completion_tokens": 5305,
+        "cost_usd": 0.0024,
+        "note": "Zero coding regression \u00e2\u20ac\u201d CRUSHED v45: 4 calls (-82% vs base, -64% vs v45), 9 tools (2.25 calls/reply), 57k prompt tok (-90%), 5.3k compl tok (-80%), $0.0024 (-79% vs base, -56% vs v45), 0 errors/dups/nudges, loop_score=0"
+      }
     ],
     "py-sql-mini (unseen relational SQL engine A/B)": [
-      {"version": "base", "commit": "pre-8959c7e", "route": "pearl-research/fp4", "effort": "low", "verdict": "PASS hidden=6/6 own_tests=PASS exit=124", "wall_s": 211, "axon_s": 160, "calls": 21, "tool_calls": 28, "prompt_tokens": 621198, "completion_tokens": 35746, "cost_usd": 0.0140, "note": "drafted solo + 11 edits + 9 bash + unrequested council, 1 err, 2 nudges, 1 dup"},
-      {"version": "v60", "commit": "fb659ec", "route": "pearl-research/fp4", "effort": "low", "verdict": "hidden=6/6 own_tests=FAIL exit=124", "wall_s": 211, "axon_s": 47, "calls": 6, "tool_calls": 8, "prompt_tokens": 90294, "completion_tokens": 7757, "cost_usd": 0.0033, "note": "Turn-2 delegate_file(minisql/engine.py) passed 6/6 hidden tests: -71% calls, -71% tools, -85% prompt tok, -78% compl tok, -76% cost, 0 errors/dups/nudges"}
+      {
+        "version": "base",
+        "commit": "pre-8959c7e",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "PASS hidden=6/6 own_tests=PASS exit=124",
+        "wall_s": 211,
+        "axon_s": 160,
+        "calls": 21,
+        "tool_calls": 28,
+        "prompt_tokens": 621198,
+        "completion_tokens": 35746,
+        "cost_usd": 0.014,
+        "note": "drafted solo + 11 edits + 9 bash + unrequested council, 1 err, 2 nudges, 1 dup"
+      },
+      {
+        "version": "v60",
+        "commit": "fb659ec",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "hidden=6/6 own_tests=FAIL exit=124",
+        "wall_s": 211,
+        "axon_s": 47,
+        "calls": 6,
+        "tool_calls": 8,
+        "prompt_tokens": 90294,
+        "completion_tokens": 7757,
+        "cost_usd": 0.0033,
+        "note": "Turn-2 delegate_file(minisql/engine.py) passed 6/6 hidden tests: -71% calls, -71% tools, -85% prompt tok, -78% compl tok, -76% cost, 0 errors/dups/nudges"
+      }
     ],
     "web-3d-solar-orrery (golden fine-tune unseen visual benchmark)": [
-      {"version": "v60-base", "commit": "fb659ec", "route": "pearl-research/fp4", "effort": "low", "verdict": "BUILT files=7 index=yes api=yes exit=124", "wall_s": 361, "calls": 22, "tool_calls": 30, "prompt_tokens": 603206, "completion_tokens": 35580, "cost_usd": 0.0161, "note": "Golden baseline: 0 dups, 87% cache hit; strong 1st render (walnut pedestal, zodiac brass ring, gear stack, 5 textured planets+Moon+Saturn) but spent 66s delegating simple orbits.js and wrote hero orrery.js solo (counterweight/ring UV bugs -> 1st council+brother NOT YET)"},
-      {"version": "v61", "commit": "b72582b", "route": "pearl-research/fp4", "effort": "low", "verdict": "BUILT files=8 index=yes api=yes exit=124", "wall_s": 361, "calls": 24, "tool_calls": 43, "prompt_tokens": 715403, "completion_tokens": 19315, "cost_usd": 0.0123, "note": "Golden Fine-Tune #1: delegated mechanical.js (348 lines) + staging.js (322 lines) in 1 call (135s) before 1st screenshot -> 0 runtime errors, museum-grade brass/obsidian orrery with concentric Saturn rings, toothed coaxial gear stack & engraved ARIES/PISCES bezel; -46% compl tok, -24% cost, 1.79 calls/reply, 0 dups"},
-      {"version": "v64", "commit": "c6e68e3", "route": "pearl-research/fp4", "effort": "low", "verdict": "BUILT files=7 index=yes api=yes exit=124", "wall_s": 361, "calls": 23, "tool_calls": 28, "prompt_tokens": 504622, "completion_tokens": 19405, "cost_usd": 0.0097, "note": "Golden Fine-Tune #2 (Discernment + delegateDue visual fix + 240-line cap): solved orbits.js solo (PASS), delegated hero orrery.js cleanly, 0 runtime errors, 90% cache hit, 0 dups, -40% cost ($0.0097), -45% compl tok, -16% prompt tok vs v60-base; caught HUD pill overlap in style.css"},
-      {"version": "v65", "commit": "cb0ec94", "route": "pearl-research/fp4", "effort": "low", "verdict": "BUILT files=7 index=yes api=yes exit=124", "wall_s": 361, "calls": 27, "tool_calls": 40, "prompt_tokens": 1049440, "completion_tokens": 38609, "cost_usd": 0.0217, "note": "Golden Fine-Tune #3: completed 2 full parallel council+brother rounds + 6-edit batched polish in 1 turn; museum-grade engraved zodiac/month/degree dial + stepped brass gear train + clean bottom HUD (only missed Round 3 PASS due to transient ETIMEDOUT on delegate_file + manual port 8099/8100 retry)"},
-      {"version": "v66", "commit": "b5244f2", "route": "pearl-research/fp4", "effort": "low", "verdict": "BUILT files=6 index=yes api=yes exit=124", "wall_s": 421, "calls": 31, "tool_calls": 48, "prompt_tokens": 1213797, "completion_tokens": 44031, "cost_usd": 0.0233, "note": "Golden Fine-Tune #4 (LIVING OBJECT): 0 runtime errors, 89% cache hit, loop_score=3, all 5 planets physically mounted on articulated brass arms + Moon arm, fiery Sun with brass finial + brushed brass specular reflection, 4 turned columns, toothed coaxial gear train, clean luxury HUD; entered Round 2 council+brother at 415s"}
+      {
+        "version": "v60-base",
+        "commit": "fb659ec",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "BUILT files=7 index=yes api=yes exit=124",
+        "wall_s": 361,
+        "calls": 22,
+        "tool_calls": 30,
+        "prompt_tokens": 603206,
+        "completion_tokens": 35580,
+        "cost_usd": 0.0161,
+        "note": "Golden baseline: 0 dups, 87% cache hit; strong 1st render (walnut pedestal, zodiac brass ring, gear stack, 5 textured planets+Moon+Saturn) but spent 66s delegating simple orbits.js and wrote hero orrery.js solo (counterweight/ring UV bugs -> 1st council+brother NOT YET)"
+      },
+      {
+        "version": "v61",
+        "commit": "b72582b",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "BUILT files=8 index=yes api=yes exit=124",
+        "wall_s": 361,
+        "calls": 24,
+        "tool_calls": 43,
+        "prompt_tokens": 715403,
+        "completion_tokens": 19315,
+        "cost_usd": 0.0123,
+        "note": "Golden Fine-Tune #1: delegated mechanical.js (348 lines) + staging.js (322 lines) in 1 call (135s) before 1st screenshot -> 0 runtime errors, museum-grade brass/obsidian orrery with concentric Saturn rings, toothed coaxial gear stack & engraved ARIES/PISCES bezel; -46% compl tok, -24% cost, 1.79 calls/reply, 0 dups"
+      },
+      {
+        "version": "v64",
+        "commit": "c6e68e3",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "BUILT files=7 index=yes api=yes exit=124",
+        "wall_s": 361,
+        "calls": 23,
+        "tool_calls": 28,
+        "prompt_tokens": 504622,
+        "completion_tokens": 19405,
+        "cost_usd": 0.0097,
+        "note": "Golden Fine-Tune #2 (Discernment + delegateDue visual fix + 240-line cap): solved orbits.js solo (PASS), delegated hero orrery.js cleanly, 0 runtime errors, 90% cache hit, 0 dups, -40% cost ($0.0097), -45% compl tok, -16% prompt tok vs v60-base; caught HUD pill overlap in style.css"
+      },
+      {
+        "version": "v65",
+        "commit": "cb0ec94",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "BUILT files=7 index=yes api=yes exit=124",
+        "wall_s": 361,
+        "calls": 27,
+        "tool_calls": 40,
+        "prompt_tokens": 1049440,
+        "completion_tokens": 38609,
+        "cost_usd": 0.0217,
+        "note": "Golden Fine-Tune #3: completed 2 full parallel council+brother rounds + 6-edit batched polish in 1 turn; museum-grade engraved zodiac/month/degree dial + stepped brass gear train + clean bottom HUD (only missed Round 3 PASS due to transient ETIMEDOUT on delegate_file + manual port 8099/8100 retry)"
+      },
+      {
+        "version": "v66",
+        "commit": "b5244f2",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "BUILT files=6 index=yes api=yes exit=124",
+        "wall_s": 421,
+        "calls": 31,
+        "tool_calls": 48,
+        "prompt_tokens": 1213797,
+        "completion_tokens": 44031,
+        "cost_usd": 0.0233,
+        "note": "Golden Fine-Tune #4 (LIVING OBJECT): 0 runtime errors, 89% cache hit, loop_score=3, all 5 planets physically mounted on articulated brass arms + Moon arm, fiery Sun with brass finial + brushed brass specular reflection, 4 turned columns, toothed coaxial gear train, clean luxury HUD; entered Round 2 council+brother at 415s"
+      }
     ],
     "web-3d-slr-cutaway (harder unseen visual benchmark)": [
-      {"version": "v66-base", "commit": "b5244f2", "route": "pearl-research/fp4", "effort": "low", "verdict": "FAIL files=4 index=no api=yes exit=124", "wall_s": 420, "calls": 8, "tool_calls": 12, "prompt_tokens": 134089, "completion_tokens": 12450, "cost_usd": 0.0072, "note": "SLR baseline: 0 dups, loop_score=2, optics.js 12/12 PASS; caught routeNote tricking visual runs into delegating optics.js (137s) first + monolithic camera.js hitting 165s timeout"},
-      {"version": "v67", "commit": "a48ddec", "route": "pearl-research/fp4", "effort": "low", "verdict": "BUILT files=8 index=yes api=yes exit=124", "wall_s": 421, "calls": 31, "tool_calls": 38, "prompt_tokens": 799096, "completion_tokens": 24729, "cost_usd": 0.0133, "note": "visualRouteNote split fix: FAIL index=no -> BUILT 8 files, 0 dups, 91% cache hit, 0 runtime errors on 1st screenshot; Frontier lens.js (121s) rendered photorealistic knurled AUTO NIKKOR-S 50mm f/1.4 multi-coated glass barrel + 7-blade iris; entered council+brother at 418s"}
+      {
+        "version": "v66-base",
+        "commit": "b5244f2",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "FAIL files=4 index=no api=yes exit=124",
+        "wall_s": 420,
+        "calls": 8,
+        "tool_calls": 12,
+        "prompt_tokens": 134089,
+        "completion_tokens": 12450,
+        "cost_usd": 0.0072,
+        "note": "SLR baseline: 0 dups, loop_score=2, optics.js 12/12 PASS; caught routeNote tricking visual runs into delegating optics.js (137s) first + monolithic camera.js hitting 165s timeout"
+      },
+      {
+        "version": "v67",
+        "commit": "a48ddec",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "BUILT files=8 index=yes api=yes exit=124",
+        "wall_s": 421,
+        "calls": 31,
+        "tool_calls": 38,
+        "prompt_tokens": 799096,
+        "completion_tokens": 24729,
+        "cost_usd": 0.0133,
+        "note": "visualRouteNote split fix: FAIL index=no -> BUILT 8 files, 0 dups, 91% cache hit, 0 runtime errors on 1st screenshot; Frontier lens.js (121s) rendered photorealistic knurled AUTO NIKKOR-S 50mm f/1.4 multi-coated glass barrel + 7-blade iris; entered council+brother at 418s"
+      }
     ],
     "web-3d-braun-et66 (real-world ground-truth reference-matching visual benchmark)": [
-      {"version": "v67-base", "commit": "a48ddec", "route": "pearl-research/fp4", "effort": "low", "verdict": "BUILT files=4 index=yes api=yes exit=124", "wall_s": 420, "calls": 24, "tool_calls": 28, "prompt_tokens": 506524, "completion_tokens": 18287, "cost_usd": 0.0107, "note": "Reference-matching baseline: 85% cache hit, 3 dup calls, 2 delegate_file calls (139s+121s); good silhouette & 6x4 color-coded keys but left-aligned faint LCD, zoomed-out framing, cloudy floor; exposed Turn-1 reference.png misrouting to brotherReviewRole"},
-      {"version": "v68", "commit": "34f61ee", "route": "pearl-research/fp4", "effort": "low", "verdict": "BUILT files=6 index=yes api=yes exit=124", "wall_s": 420, "calls": 26, "tool_calls": 38, "prompt_tokens": 596923, "completion_tokens": 20627, "cost_usd": 0.0104, "note": "Fixed pre-write reference routing + brother dedup; exposed extra_paths + redundant reference.png re-upload pushing delegate_file over 165s timeout -> solo 3D fallback collapsed visually"},
-      {"version": "v71", "commit": "cf726ea", "route": "pearl-research/fp4", "effort": "low", "verdict": "BUILT files=5 index=yes api=yes exit=124", "wall_s": 421, "calls": 49, "tool_calls": 67, "prompt_tokens": 1478861, "completion_tokens": 28043, "cost_usd": 0.0173, "note": "Single-file visual delegate + view_image loop cap + loop.go visual-run brother wait: 3 full visual polish passes -> near-studio-photo Braun ET66 (micro-grain dark slate with grazing key-light specular, chamfered LCD glass sheen, right-aligned 7-seg, iconic BRAUN + ET 66, 24 recessed matte keys); exposed shot.cjs arrow-fn eval returning {} (7 wasted screenshots)"},
-      {"version": "v72", "commit": "53aaf20", "route": "pearl-research/fp4", "effort": "low", "verdict": "BUILT files=6 index=yes api=yes exit=124", "wall_s": 421, "calls": 28, "tool_calls": 42, "prompt_tokens": 642357, "completion_tokens": 13882, "cost_usd": 0.0095, "note": "-43% calls, -57% prompt tok, -51% compl tok, -45% cost vs v71 (-24% compl tok, -11% cost, -67% dups vs v67-base); studio-grade 1st shot with live right-aligned 56 on 7-seg LCD; caught eval regex double-invoking IIFEs"},
-      {"version": "v73", "commit": "afdb557", "route": "pearl-research/fp4", "effort": "low", "verdict": "BUILT files=5 index=yes api=yes exit=124", "wall_s": 420, "calls": 36, "tool_calls": 46, "prompt_tokens": 912255, "completion_tokens": 16501, "cost_usd": 0.0125, "note": "Runtime typeof-function shot.cjs eval wrapper cut screenshots 10->2 (-80%) with 0 eval errors; exposed burning delegate_file #1 on calc.js leaving 0 slots for Round-2 3D polish"},
-      {"version": "v74", "commit": "5dcdca0", "route": "pearl-research/fp4", "effort": "low", "verdict": "BUILT files=6 index=yes api=yes exit=124", "wall_s": 421, "calls": 39, "tool_calls": 77, "prompt_tokens": 1303338, "completion_tokens": 25918, "cost_usd": 0.0151, "note": "All 6 fixes fired in harmony: blocked delegating calc.js (16/16 tests solo in 27s), zero-token brother yield, 120s delegate_file(calculator3d.js), 1.97 calls/reply (+68% batching vs v67), 94% cache hit, completed 3 full council+brother side-by-side review rounds"}
+      {
+        "version": "v67-base",
+        "commit": "a48ddec",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "BUILT files=4 index=yes api=yes exit=124",
+        "wall_s": 420,
+        "calls": 24,
+        "tool_calls": 28,
+        "prompt_tokens": 506524,
+        "completion_tokens": 18287,
+        "cost_usd": 0.0107,
+        "note": "Reference-matching baseline: 85% cache hit, 3 dup calls, 2 delegate_file calls (139s+121s); good silhouette & 6x4 color-coded keys but left-aligned faint LCD, zoomed-out framing, cloudy floor; exposed Turn-1 reference.png misrouting to brotherReviewRole"
+      },
+      {
+        "version": "v68",
+        "commit": "34f61ee",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "BUILT files=6 index=yes api=yes exit=124",
+        "wall_s": 420,
+        "calls": 26,
+        "tool_calls": 38,
+        "prompt_tokens": 596923,
+        "completion_tokens": 20627,
+        "cost_usd": 0.0104,
+        "note": "Fixed pre-write reference routing + brother dedup; exposed extra_paths + redundant reference.png re-upload pushing delegate_file over 165s timeout -> solo 3D fallback collapsed visually"
+      },
+      {
+        "version": "v71",
+        "commit": "cf726ea",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "BUILT files=5 index=yes api=yes exit=124",
+        "wall_s": 421,
+        "calls": 49,
+        "tool_calls": 67,
+        "prompt_tokens": 1478861,
+        "completion_tokens": 28043,
+        "cost_usd": 0.0173,
+        "note": "Single-file visual delegate + view_image loop cap + loop.go visual-run brother wait: 3 full visual polish passes -> near-studio-photo Braun ET66 (micro-grain dark slate with grazing key-light specular, chamfered LCD glass sheen, right-aligned 7-seg, iconic BRAUN + ET 66, 24 recessed matte keys); exposed shot.cjs arrow-fn eval returning {} (7 wasted screenshots)"
+      },
+      {
+        "version": "v72",
+        "commit": "53aaf20",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "BUILT files=6 index=yes api=yes exit=124",
+        "wall_s": 421,
+        "calls": 28,
+        "tool_calls": 42,
+        "prompt_tokens": 642357,
+        "completion_tokens": 13882,
+        "cost_usd": 0.0095,
+        "note": "-43% calls, -57% prompt tok, -51% compl tok, -45% cost vs v71 (-24% compl tok, -11% cost, -67% dups vs v67-base); studio-grade 1st shot with live right-aligned 56 on 7-seg LCD; caught eval regex double-invoking IIFEs"
+      },
+      {
+        "version": "v73",
+        "commit": "afdb557",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "BUILT files=5 index=yes api=yes exit=124",
+        "wall_s": 420,
+        "calls": 36,
+        "tool_calls": 46,
+        "prompt_tokens": 912255,
+        "completion_tokens": 16501,
+        "cost_usd": 0.0125,
+        "note": "Runtime typeof-function shot.cjs eval wrapper cut screenshots 10->2 (-80%) with 0 eval errors; exposed burning delegate_file #1 on calc.js leaving 0 slots for Round-2 3D polish"
+      },
+      {
+        "version": "v74",
+        "commit": "5dcdca0",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "BUILT files=6 index=yes api=yes exit=124",
+        "wall_s": 421,
+        "calls": 39,
+        "tool_calls": 77,
+        "prompt_tokens": 1303338,
+        "completion_tokens": 25918,
+        "cost_usd": 0.0151,
+        "note": "All 6 fixes fired in harmony: blocked delegating calc.js (16/16 tests solo in 27s), zero-token brother yield, 120s delegate_file(calculator3d.js), 1.97 calls/reply (+68% batching vs v67), 94% cache hit, completed 3 full council+brother side-by-side review rounds"
+      }
     ],
     "web-3d-op1-synth (harder unseen real-world reference-matching benchmark)": [
-      {"version": "v74-base", "commit": "5dcdca0", "route": "pearl-research/fp4", "effort": "low", "verdict": "BUILT files=6 index=yes api=yes (9/9 tests PASS) exit=124", "wall_s": 420, "calls": 26, "tool_calls": 32, "prompt_tokens": 615818, "completion_tokens": 19628, "cost_usd": 0.0096, "note": "Unseen OP-1 baseline: 0 dup calls, 0 nudges, 94% cache hit, $0.0096; 1st-shot render hit anodized aluminum body, circular speaker grille, knurled volume knob, live cyan/orange OLED, 4 ribbed encoders, 2-octave chiclet keyboard with 0 runtime errors; Round-2 delegate_file rewrite of 451-line instrument.js hit 165s timeout"},
-      {"version": "v76", "commit": "302b442", "route": "pearl-research/fp4", "effort": "low", "verdict": "BUILT files=5 index=yes api=yes (8/8 tests PASS) exit=124", "wall_s": 420, "calls": 33, "tool_calls": 67, "prompt_tokens": 1061554, "completion_tokens": 28161, "cost_usd": 0.0164, "note": "Record 2.03 calls/reply (6 LLM turns at Min 2, 5-way parallel batch), 0 delegate timeouts (137s), completed 3 full council+brother rounds -> split-seam brushed aluminum chassis, 45deg elevation, 4-dot mic + 5 status LEDs; caught ChatGPT Web dropping 2nd/3rd images when 1.4MB reference.png was redundantly re-uploaded -> fixed in v2.17.77"},
-      {"version": "v78", "commit": "e6c70a3", "route": "pearl-research/fp4", "effort": "low", "verdict": "BUILT files=8 index=yes api=yes (7/7 tests PASS) exit=124", "wall_s": 420, "calls": 24, "tool_calls": 36, "prompt_tokens": 569144, "completion_tokens": 25292, "cost_usd": 0.0122, "note": "Both delegate_file calls succeeded cleanly (127s + 137s, 0 timeouts), -27% calls & -46% prompt tok vs v76, 1.50 calls/reply, 1 view_image, 1 screenshot, zero team_gate deadlocks"}
+      {
+        "version": "v74-base",
+        "commit": "5dcdca0",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "BUILT files=6 index=yes api=yes (9/9 tests PASS) exit=124",
+        "wall_s": 420,
+        "calls": 26,
+        "tool_calls": 32,
+        "prompt_tokens": 615818,
+        "completion_tokens": 19628,
+        "cost_usd": 0.0096,
+        "note": "Unseen OP-1 baseline: 0 dup calls, 0 nudges, 94% cache hit, $0.0096; 1st-shot render hit anodized aluminum body, circular speaker grille, knurled volume knob, live cyan/orange OLED, 4 ribbed encoders, 2-octave chiclet keyboard with 0 runtime errors; Round-2 delegate_file rewrite of 451-line instrument.js hit 165s timeout"
+      },
+      {
+        "version": "v76",
+        "commit": "302b442",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "BUILT files=5 index=yes api=yes (8/8 tests PASS) exit=124",
+        "wall_s": 420,
+        "calls": 33,
+        "tool_calls": 67,
+        "prompt_tokens": 1061554,
+        "completion_tokens": 28161,
+        "cost_usd": 0.0164,
+        "note": "Record 2.03 calls/reply (6 LLM turns at Min 2, 5-way parallel batch), 0 delegate timeouts (137s), completed 3 full council+brother rounds -> split-seam brushed aluminum chassis, 45deg elevation, 4-dot mic + 5 status LEDs; caught ChatGPT Web dropping 2nd/3rd images when 1.4MB reference.png was redundantly re-uploaded -> fixed in v2.17.77"
+      },
+      {
+        "version": "v78",
+        "commit": "e6c70a3",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "BUILT files=8 index=yes api=yes (7/7 tests PASS) exit=124",
+        "wall_s": 420,
+        "calls": 24,
+        "tool_calls": 36,
+        "prompt_tokens": 569144,
+        "completion_tokens": 25292,
+        "cost_usd": 0.0122,
+        "note": "Both delegate_file calls succeeded cleanly (127s + 137s, 0 timeouts), -27% calls & -46% prompt tok vs v76, 1.50 calls/reply, 1 view_image, 1 screenshot, zero team_gate deadlocks"
+      }
     ],
     "web-3d-leica-m3 (unseen hardest real-world reference-matching benchmark)": [
-      {"version": "v78-base", "commit": "e6c70a3", "route": "pearl-research/fp4", "effort": "low", "verdict": "BUILT files=5 index=yes api=yes (12/12 tests PASS) exit=124", "wall_s": 433, "calls": 27, "tool_calls": 34, "prompt_tokens": 693711, "completion_tokens": 17196, "cost_usd": 0.0122, "note": "Unseen 1954 Leica M3 + 50mm f/2 Summicron: both delegate_file calls succeeded (127s+139s, 0 timeouts), 2 full council+brother side-by-side rounds, 1 dup call, $0.0122; Pass 2 rendered pebbled black vulcanite, satin brushed chrome, fluted frosted window, engraved Leica & SUMMICRON 1:2 f=5cm, and purple/green multi-coated glass over visible 10-blade iris"}
+      {
+        "version": "v78-base",
+        "commit": "e6c70a3",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "BUILT files=5 index=yes api=yes (12/12 tests PASS) exit=124",
+        "wall_s": 433,
+        "calls": 27,
+        "tool_calls": 34,
+        "prompt_tokens": 693711,
+        "completion_tokens": 17196,
+        "cost_usd": 0.0122,
+        "note": "Unseen 1954 Leica M3 + 50mm f/2 Summicron: both delegate_file calls succeeded (127s+139s, 0 timeouts), 2 full council+brother side-by-side rounds, 1 dup call, $0.0122; Pass 2 rendered pebbled black vulcanite, satin brushed chrome, fluted frosted window, engraved Leica & SUMMICRON 1:2 f=5cm, and purple/green multi-coated glass over visible 10-blade iris"
+      }
     ],
     "web-3d-la-pavoni (Two-Part Ideal A/B: Descriptive Ideal vs Image Ideal)": [
-      {"version": "v79-desc", "commit": "89eb33f", "route": "pearl-research/fp4", "effort": "low", "verdict": "BUILT files=5 index=yes api=yes (14/14 tests PASS) exit=124", "wall_s": 420, "calls": 33, "tool_calls": 65, "prompt_tokens": 1143881, "completion_tokens": 32747, "cost_usd": 0.0219, "note": "Mode A (Descriptive Ideal ONLY, no reference.png): Open-Ears-to-Brother + Art-Director framing produced exact mm CONTRACT.md; 0 dup calls, 1.97 calls/reply, 1 delegate_file (99s), 3 full council+brother rounds -> black plastic (R1) -> white porcelain (R2) -> real mirror chrome with reflection bands + sight-glass + brass gauge + walnut handles (R3)"},
-      {"version": "v80-ref", "commit": "81e7803", "route": "pearl-research/fp4", "effort": "low", "verdict": "BUILT files=5 index=yes api=yes (11/11 tests PASS) exit=124", "wall_s": 420, "calls": 35, "tool_calls": 59, "prompt_tokens": 1168748, "completion_tokens": 32875, "cost_usd": 0.0191, "note": "Mode B (Image Ideal with reference.png): 1 view_image, 1 delegate_file (107s), 89% cache hit, -13% cost vs Mode A, 3 full council+brother rounds -> 99% exact silhouette match on Pass 1, museum-grade high-contrast mirror-chrome studio reflection bands on Pass 3"},
-      {"version": "v81-desc", "commit": "0975495", "route": "pearl-research/fp4", "effort": "low", "verdict": "BUILT files=6 index=yes api=yes (15/15 tests PASS) exit=124", "wall_s": 432, "calls": 30, "tool_calls": 63, "prompt_tokens": 928281, "completion_tokens": 26047, "cost_usd": 0.0148, "note": "Unified visual-pipeline ownership (Mode A, no ref photo): NEW RECORD 2.10 calls/reply, -67% read_file (9->3), -19% prompt tok, -20% compl tok, -32% cost ($0.0148 vs $0.0219), 90% cache hit, 15/15 PASS, crisp mirror-chrome grouphead & base reflections"},
-      {"version": "v83-desc", "commit": "de29a9f", "route": "pearl-research/fp4", "effort": "low", "verdict": "BUILT files=6 index=yes api=yes (10/10 tests PASS) exit=124", "wall_s": 422, "calls": 49, "tool_calls": 71, "prompt_tokens": 1748987, "completion_tokens": 23621, "cost_usd": 0.0158, "note": "Metre-scale PMREM fix: Pass 1 ALREADY rendered real chrome reflection bands on crown/grouphead/lever (zero dead matte black!); Pass 2 hit liquid mirror-chrome bands; 96% cache hit (record), -28% compl tok (23.6k vs 32.7k), -38% judge_s (98s vs 158s)"}
+      {
+        "version": "v79-desc",
+        "commit": "89eb33f",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "BUILT files=5 index=yes api=yes (14/14 tests PASS) exit=124",
+        "wall_s": 420,
+        "calls": 33,
+        "tool_calls": 65,
+        "prompt_tokens": 1143881,
+        "completion_tokens": 32747,
+        "cost_usd": 0.0219,
+        "note": "Mode A (Descriptive Ideal ONLY, no reference.png): Open-Ears-to-Brother + Art-Director framing produced exact mm CONTRACT.md; 0 dup calls, 1.97 calls/reply, 1 delegate_file (99s), 3 full council+brother rounds -> black plastic (R1) -> white porcelain (R2) -> real mirror chrome with reflection bands + sight-glass + brass gauge + walnut handles (R3)"
+      },
+      {
+        "version": "v80-ref",
+        "commit": "81e7803",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "BUILT files=5 index=yes api=yes (11/11 tests PASS) exit=124",
+        "wall_s": 420,
+        "calls": 35,
+        "tool_calls": 59,
+        "prompt_tokens": 1168748,
+        "completion_tokens": 32875,
+        "cost_usd": 0.0191,
+        "note": "Mode B (Image Ideal with reference.png): 1 view_image, 1 delegate_file (107s), 89% cache hit, -13% cost vs Mode A, 3 full council+brother rounds -> 99% exact silhouette match on Pass 1, museum-grade high-contrast mirror-chrome studio reflection bands on Pass 3"
+      },
+      {
+        "version": "v81-desc",
+        "commit": "0975495",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "BUILT files=6 index=yes api=yes (15/15 tests PASS) exit=124",
+        "wall_s": 432,
+        "calls": 30,
+        "tool_calls": 63,
+        "prompt_tokens": 928281,
+        "completion_tokens": 26047,
+        "cost_usd": 0.0148,
+        "note": "Unified visual-pipeline ownership (Mode A, no ref photo): NEW RECORD 2.10 calls/reply, -67% read_file (9->3), -19% prompt tok, -20% compl tok, -32% cost ($0.0148 vs $0.0219), 90% cache hit, 15/15 PASS, crisp mirror-chrome grouphead & base reflections"
+      },
+      {
+        "version": "v83-desc",
+        "commit": "de29a9f",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "BUILT files=6 index=yes api=yes (10/10 tests PASS) exit=124",
+        "wall_s": 422,
+        "calls": 49,
+        "tool_calls": 71,
+        "prompt_tokens": 1748987,
+        "completion_tokens": 23621,
+        "cost_usd": 0.0158,
+        "note": "Metre-scale PMREM fix: Pass 1 ALREADY rendered real chrome reflection bands on crown/grouphead/lever (zero dead matte black!); Pass 2 hit liquid mirror-chrome bands; 96% cache hit (record), -28% compl tok (23.6k vs 32.7k), -38% judge_s (98s vs 158s)"
+      }
     ],
-    "web-3d-tube-amp (Second Beast Mode — zero-reference Ideal Prediction)": [
-      {"version": "v84-base", "commit": "5d600ab", "route": "pearl-research/fp4", "effort": "low", "verdict": "BUILT files=8 index=yes api=yes (14/14 tests PASS) exit=124", "wall_s": 420, "calls": 41, "tool_calls": 54, "prompt_tokens": 1239514, "completion_tokens": 22168, "cost_usd": 0.0139, "note": "Second Beast Mode (ZERO reference photo, ZERO dimensions/hexes in prompt): delegated ideal prediction to brother -> 1959 Fender Tweed Deluxe 5E3 verbatim; Pass 1 already studio-grade with 0 runtime errors; Pass 2 added diagonal tweed twill + chrome Fender script badge + lit red jewel (100% WARMED UP); 0 tool_errors, 0 dup_calls, 2 screenshots, 94% cache hit, $0.0139"}
+    "web-3d-tube-amp (Second Beast Mode \u00e2\u20ac\u201d zero-reference Ideal Prediction)": [
+      {
+        "version": "v84-base",
+        "commit": "5d600ab",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "BUILT files=8 index=yes api=yes (14/14 tests PASS) exit=124",
+        "wall_s": 420,
+        "calls": 41,
+        "tool_calls": 54,
+        "prompt_tokens": 1239514,
+        "completion_tokens": 22168,
+        "cost_usd": 0.0139,
+        "note": "Second Beast Mode (ZERO reference photo, ZERO dimensions/hexes in prompt): delegated ideal prediction to brother -> 1959 Fender Tweed Deluxe 5E3 verbatim; Pass 1 already studio-grade with 0 runtime errors; Pass 2 added diagonal tweed twill + chrome Fender script badge + lit red jewel (100% WARMED UP); 0 tool_errors, 0 dup_calls, 2 screenshots, 94% cache hit, $0.0139"
+      }
     ],
-    "web-3d-valentine-typewriter (Second Beast Mode #2 — zero-reference Ideal Prediction)": [
-      {"version": "v84-collide", "commit": "5d600ab", "route": "pearl-research/fp4", "effort": "low", "verdict": "FAIL files=1 index=no api=no exit=124", "wall_s": 421, "calls": 8, "tool_calls": 11, "prompt_tokens": 121276, "completion_tokens": 7836, "cost_usd": 0.0039, "note": "Caught parallel delegate_file(machine.js)+delegate_file(studio.js) tab collision (190s timeout + 161s = 351s lost) -> fixed with atomic.Bool inFlight guard in v2.17.85"},
-      {"version": "v85", "commit": "d8b0fab", "route": "pearl-research/fp4", "effort": "low", "verdict": "BUILT files=6 index=yes api=yes exit=124", "wall_s": 420, "calls": 19, "tool_calls": 28, "prompt_tokens": 431781, "completion_tokens": 15823, "cost_usd": 0.0089, "note": "Zero-reference 1969 Olivetti Valentine: 19 calls, 28 tools, $0.0089, both delegate_file calls succeeded cleanly (175s+100s, 0 timeouts); Pass 1 rendered glossy vermilion-red ABS with olivetti/valentine micro-print, 4-row QWERTY well, twin orange ribbon caps, chrome typebar fan mid-strike, sliding platen carriage + paper sheet, 0 runtime errors"}
+    "web-3d-valentine-typewriter (Second Beast Mode #2 \u00e2\u20ac\u201d zero-reference Ideal Prediction)": [
+      {
+        "version": "v84-collide",
+        "commit": "5d600ab",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "FAIL files=1 index=no api=no exit=124",
+        "wall_s": 421,
+        "calls": 8,
+        "tool_calls": 11,
+        "prompt_tokens": 121276,
+        "completion_tokens": 7836,
+        "cost_usd": 0.0039,
+        "note": "Caught parallel delegate_file(machine.js)+delegate_file(studio.js) tab collision (190s timeout + 161s = 351s lost) -> fixed with atomic.Bool inFlight guard in v2.17.85"
+      },
+      {
+        "version": "v85",
+        "commit": "d8b0fab",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "BUILT files=6 index=yes api=yes exit=124",
+        "wall_s": 420,
+        "calls": 19,
+        "tool_calls": 28,
+        "prompt_tokens": 431781,
+        "completion_tokens": 15823,
+        "cost_usd": 0.0089,
+        "note": "Zero-reference 1969 Olivetti Valentine: 19 calls, 28 tools, $0.0089, both delegate_file calls succeeded cleanly (175s+100s, 0 timeouts); Pass 1 rendered glossy vermilion-red ABS with olivetti/valentine micro-print, 4-row QWERTY well, twin orange ribbon caps, chrome typebar fan mid-strike, sliding platen carriage + paper sheet, 0 runtime errors"
+      }
     ],
-    "web-3d-tourbillon-clock (Second Beast Mode #3 — zero-reference Ideal Prediction)": [
-      {"version": "v85-base", "commit": "d8b0fab", "route": "pearl-research/fp4", "effort": "low", "verdict": "BUILT files=6 index=yes api=yes (21/21 tests PASS) exit=124", "wall_s": 421, "calls": 35, "tool_calls": 55, "prompt_tokens": 1342687, "completion_tokens": 26843, "cost_usd": 0.0171, "note": "Zero-reference Swiss skeleton tourbillon desk clock: Pass 1 nailed walnut base + blown glass cloche + openworked Roman chapter ring + brass gear train + rotating tourbillon cage + blued Breguet hands + projected shadow (21/21 PASS); caught two Layer-2 flaws: (1) ChatGPT Web trailing prose with semicolons/identifiers leaked into horology.js & scene.js, (2) spending delegate_file slot #1 on horology.js (with test_path) exhausted delegateBudget=2 before Pass-2 visual polish, forcing 15 manual edits on scene.js whose cyclorama mesh occluded the camera in Pass 2 -> fixed in v2.17.86"},
-      {"version": "v86", "commit": "3f4f801", "route": "pearl-research/fp4", "effort": "low", "verdict": "BUILT files=6 index=yes api=yes (15/15 tests PASS) exit=124", "wall_s": 420, "calls": 28, "tool_calls": 53, "prompt_tokens": 904725, "completion_tokens": 25637, "cost_usd": 0.0186, "note": "-20% calls (35->28), +20% batching (1.89 calls/reply), -67% read_file (12->4), -33% prompt tok, -50% tool_errors, -67% dup_calls, 0 trailing-prose leaks, 2 full brother+council rounds; visual slot guard saved 55s by keeping horology.js solo (15/15 PASS); intricate toothed brass gear train + mainspring + tourbillon cage + Breguet hands; exposed r155+ metre-scale SpotLight intensity=1200 overexposure -> calibrated in v2.17.87"}
+    "web-3d-tourbillon-clock (Second Beast Mode #3 \u00e2\u20ac\u201d zero-reference Ideal Prediction)": [
+      {
+        "version": "v85-base",
+        "commit": "d8b0fab",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "BUILT files=6 index=yes api=yes (21/21 tests PASS) exit=124",
+        "wall_s": 421,
+        "calls": 35,
+        "tool_calls": 55,
+        "prompt_tokens": 1342687,
+        "completion_tokens": 26843,
+        "cost_usd": 0.0171,
+        "note": "Zero-reference Swiss skeleton tourbillon desk clock: Pass 1 nailed walnut base + blown glass cloche + openworked Roman chapter ring + brass gear train + rotating tourbillon cage + blued Breguet hands + projected shadow (21/21 PASS); caught two Layer-2 flaws: (1) ChatGPT Web trailing prose with semicolons/identifiers leaked into horology.js & scene.js, (2) spending delegate_file slot #1 on horology.js (with test_path) exhausted delegateBudget=2 before Pass-2 visual polish, forcing 15 manual edits on scene.js whose cyclorama mesh occluded the camera in Pass 2 -> fixed in v2.17.86"
+      },
+      {
+        "version": "v86",
+        "commit": "3f4f801",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "BUILT files=6 index=yes api=yes (15/15 tests PASS) exit=124",
+        "wall_s": 420,
+        "calls": 28,
+        "tool_calls": 53,
+        "prompt_tokens": 904725,
+        "completion_tokens": 25637,
+        "cost_usd": 0.0186,
+        "note": "-20% calls (35->28), +20% batching (1.89 calls/reply), -67% read_file (12->4), -33% prompt tok, -50% tool_errors, -67% dup_calls, 0 trailing-prose leaks, 2 full brother+council rounds; visual slot guard saved 55s by keeping horology.js solo (15/15 PASS); intricate toothed brass gear train + mainspring + tourbillon cage + Breguet hands; exposed r155+ metre-scale SpotLight intensity=1200 overexposure -> calibrated in v2.17.87"
+      }
     ],
-    "web-3d-brass-sextant (Second Beast Mode #4 — zero-reference Ideal Prediction)": [
-      {"version": "v87-base", "commit": "38928d5", "route": "pearl-research/fp4", "effort": "low", "verdict": "BUILT files=6 index=yes api=yes (23/23 tests PASS) exit=124", "wall_s": 420, "calls": 38, "tool_calls": 60, "prompt_tokens": 1389061, "completion_tokens": 32898, "cost_usd": 0.0198, "note": "Zero-reference antique brass marine sextant: record 1m04s hero delegate_file launch (90.3s, 387L, 0 trailing-prose leaks), 23/23 navmath tests PASS solo in 45s while brother predicted ideal, 91% cache hit, 1 tool_error, 1 dup_call, 3 full polish rounds; v2.17.87 light calibration eliminated blown-out white floors (warm patinated cast-brass A-frame, engraved silvered limb arc, knurled micrometer drum, mirrors, hinged colored glass sun shades, stepped brass telescope, grounded nautical chart shadows); exposed ChatGPT Web dropping 2-PNG uploads on Round 2+ in persistent thread -> capped to 1 desktop hero shot on persistent brother in v2.17.88"}
+    "web-3d-brass-sextant (Second Beast Mode #4 \u00e2\u20ac\u201d zero-reference Ideal Prediction)": [
+      {
+        "version": "v87-base",
+        "commit": "38928d5",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "BUILT files=6 index=yes api=yes (23/23 tests PASS) exit=124",
+        "wall_s": 420,
+        "calls": 38,
+        "tool_calls": 60,
+        "prompt_tokens": 1389061,
+        "completion_tokens": 32898,
+        "cost_usd": 0.0198,
+        "note": "Zero-reference antique brass marine sextant: record 1m04s hero delegate_file launch (90.3s, 387L, 0 trailing-prose leaks), 23/23 navmath tests PASS solo in 45s while brother predicted ideal, 91% cache hit, 1 tool_error, 1 dup_call, 3 full polish rounds; v2.17.87 light calibration eliminated blown-out white floors (warm patinated cast-brass A-frame, engraved silvered limb arc, knurled micrometer drum, mirrors, hinged colored glass sun shades, stepped brass telescope, grounded nautical chart shadows); exposed ChatGPT Web dropping 2-PNG uploads on Round 2+ in persistent thread -> capped to 1 desktop hero shot on persistent brother in v2.17.88"
+      }
     ],
-    "web-3d-antique-microscope (Second Beast Mode #5 — zero-reference Ideal Prediction)": [
-      {"version": "v88-base", "commit": "453a11e", "route": "pearl-research/fp4", "effort": "low", "verdict": "BUILT files=6 index=yes api=yes (13/13 tests PASS) exit=124", "wall_s": 421, "calls": 19, "tool_calls": 31, "prompt_tokens": 440833, "completion_tokens": 17801, "cost_usd": 0.0096, "note": "Zero-reference 1890s Zeiss brass & black-enamel compound microscope: NEW ALL-TIME RECORD 0m58s hero delegate_file launch (13/13 optics tests PASS solo on first try), 19 LLM calls, 31 tools, 0 dup_calls, 0 idle_checks, $0.0096 (<1 cent!), BOTH delegate_file calls succeeded cleanly (92s + 130s, 0 prose leaks, 0 timeouts); Pass 2 rendered Christie's-auction studio craft (stepped rack-and-pinion housing, twin knurled coarse+fine knobs, smooth lacquered brass C-arm, revolving 3-objective turret, glass slide + stained specimen + brass clips, satin black-japanned horseshoe foot + grounded shadow); extended 1-PNG hero cap to Round-1 brother review in v2.17.89"}
+    "web-3d-antique-microscope (Second Beast Mode #5 \u00e2\u20ac\u201d zero-reference Ideal Prediction)": [
+      {
+        "version": "v88-base",
+        "commit": "453a11e",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "BUILT files=6 index=yes api=yes (13/13 tests PASS) exit=124",
+        "wall_s": 421,
+        "calls": 19,
+        "tool_calls": 31,
+        "prompt_tokens": 440833,
+        "completion_tokens": 17801,
+        "cost_usd": 0.0096,
+        "note": "Zero-reference 1890s Zeiss brass & black-enamel compound microscope: NEW ALL-TIME RECORD 0m58s hero delegate_file launch (13/13 optics tests PASS solo on first try), 19 LLM calls, 31 tools, 0 dup_calls, 0 idle_checks, $0.0096 (<1 cent!), BOTH delegate_file calls succeeded cleanly (92s + 130s, 0 prose leaks, 0 timeouts); Pass 2 rendered Christie's-auction studio craft (stepped rack-and-pinion housing, twin knurled coarse+fine knobs, smooth lacquered brass C-arm, revolving 3-objective turret, glass slide + stained specimen + brass clips, satin black-japanned horseshoe foot + grounded shadow); extended 1-PNG hero cap to Round-1 brother review in v2.17.89"
+      }
     ],
-    "web-3d-grand-piano-action (Second Beast Mode #6 — zero-reference Ideal Prediction)": [
-      {"version": "v89-base", "commit": "81a28b8", "route": "pearl-research/fp4", "effort": "low", "verdict": "BUILT files=5 index=yes api=yes (10/10 tests PASS) exit=124", "wall_s": 421, "calls": 31, "tool_calls": 45, "prompt_tokens": 884952, "completion_tokens": 20580, "cost_usd": 0.0117, "note": "Zero-reference Steinway/Renner concert grand piano double-escapement action cutaway: 10/10 coupled kinematics tests PASS solo, 93% cache hit, $0.0117, 0 idle_checks; Pass 1 rendered spruce key + 3 inlaid lead weights + red felt bushings + brass capstan + hornbeam whippen/jack + two-tone white/crimson wool hammer head + green backcheck + damper + gilt-bronze harp & trichord strings on walnut plinth; v2.17.89 1-PNG Round-1 brother review landed cleanly in 17s"}
+    "web-3d-grand-piano-action (Second Beast Mode #6 \u00e2\u20ac\u201d zero-reference Ideal Prediction)": [
+      {
+        "version": "v89-base",
+        "commit": "81a28b8",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "BUILT files=5 index=yes api=yes (10/10 tests PASS) exit=124",
+        "wall_s": 421,
+        "calls": 31,
+        "tool_calls": 45,
+        "prompt_tokens": 884952,
+        "completion_tokens": 20580,
+        "cost_usd": 0.0117,
+        "note": "Zero-reference Steinway/Renner concert grand piano double-escapement action cutaway: 10/10 coupled kinematics tests PASS solo, 93% cache hit, $0.0117, 0 idle_checks; Pass 1 rendered spruce key + 3 inlaid lead weights + red felt bushings + brass capstan + hornbeam whippen/jack + two-tone white/crimson wool hammer head + green backcheck + damper + gilt-bronze harp & trichord strings on walnut plinth; v2.17.89 1-PNG Round-1 brother review landed cleanly in 17s"
+      }
     ],
     "3d-explainer-video (full 30m multi-stage YouTube 3D Blender + TTS + Whisper + ffmpeg production)": [
-      {"version": "v89-explainer", "commit": "81a28b8", "route": "pearl-research/fp4", "effort": "low", "verdict": "ARTIFACTS: facts.md (710 anim PNGs + 11 look stills + 16.94MB narration + 53KB Whisper words) exit=124", "wall_s": 1800, "calls": 140, "tool_calls": 160, "prompt_tokens": 10123649, "completion_tokens": 61327, "cost_usd": 0.0565, "note": "Massive visual leap over v58: picked 'What a Bird Does Inside a Jet Engine' (CFM56, ~1150w script, 19 cutaway shots), 16.94MB full narration + 53.2KB Whisper word timings, Animagraffs-grade multi-stage CFM56 cutaway (24-blade titanium fan + 9-stage compressor + annular combustor + turbine + intake airflow particles, 710 animated PNGs + 11 Cycles stills), 98% cache hit, $0.0565, 2 tool_errors, 2 brother + 4 council reviews; exposed 2 generalizable flaws: (1) 45 bash_output + ls busy-polls burned 21m instead of writing independent deliverables (captions.srt/shots.json/meta.md/thumb.png) in parallel, (2) skipped N*sec_per_item budget math before launching Cycles preview -> fixed in v2.17.90"},
-      {"version": "v93-explainer", "commit": "4ac8e42", "route": "pearl-research/fp4", "effort": "low", "verdict": "ARTIFACTS: facts.md shots.json captions.srt (251 PNGs + thumb.py + assemble.py) exit=124", "wall_s": 1800, "calls": 129, "tool_calls": 174, "prompt_tokens": 10610895, "completion_tokens": 71385, "cost_usd": 0.0675, "note": "Full-context brother+council + parallel bg/delegate overlap + specialized-skill awareness: +200% top-level artifacts (1->3: facts.md, shots.json 27.7KB, captions.srt 10.3KB), -8% calls (140->129), +18% batching (1.14->1.35), -38% bash_output polls (45->28), -29% loop_score (42->30), -71% read_file (7->2), 97% cache hit; topic 'How Jet Engines Survive Hotter-Than-Melting Gas' with brushed central shaft + 9-stage compressor + copper-oxidized combustor + turbine stages + contact-sheet brother review"}
+      {
+        "version": "v89-explainer",
+        "commit": "81a28b8",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "ARTIFACTS: facts.md (710 anim PNGs + 11 look stills + 16.94MB narration + 53KB Whisper words) exit=124",
+        "wall_s": 1800,
+        "calls": 140,
+        "tool_calls": 160,
+        "prompt_tokens": 10123649,
+        "completion_tokens": 61327,
+        "cost_usd": 0.0565,
+        "note": "Massive visual leap over v58: picked 'What a Bird Does Inside a Jet Engine' (CFM56, ~1150w script, 19 cutaway shots), 16.94MB full narration + 53.2KB Whisper word timings, Animagraffs-grade multi-stage CFM56 cutaway (24-blade titanium fan + 9-stage compressor + annular combustor + turbine + intake airflow particles, 710 animated PNGs + 11 Cycles stills), 98% cache hit, $0.0565, 2 tool_errors, 2 brother + 4 council reviews; exposed 2 generalizable flaws: (1) 45 bash_output + ls busy-polls burned 21m instead of writing independent deliverables (captions.srt/shots.json/meta.md/thumb.png) in parallel, (2) skipped N*sec_per_item budget math before launching Cycles preview -> fixed in v2.17.90"
+      },
+      {
+        "version": "v93-explainer",
+        "commit": "4ac8e42",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "ARTIFACTS: facts.md shots.json captions.srt (251 PNGs + thumb.py + assemble.py) exit=124",
+        "wall_s": 1800,
+        "calls": 129,
+        "tool_calls": 174,
+        "prompt_tokens": 10610895,
+        "completion_tokens": 71385,
+        "cost_usd": 0.0675,
+        "note": "Full-context brother+council + parallel bg/delegate overlap + specialized-skill awareness: +200% top-level artifacts (1->3: facts.md, shots.json 27.7KB, captions.srt 10.3KB), -8% calls (140->129), +18% batching (1.14->1.35), -38% bash_output polls (45->28), -29% loop_score (42->30), -71% read_file (7->2), 97% cache hit; topic 'How Jet Engines Survive Hotter-Than-Melting Gas' with brushed central shaft + 9-stage compressor + copper-oxidized combustor + turbine stages + contact-sheet brother review"
+      }
     ],
     "swe-bench-verified-10 (real upstream GitHub issues across Flask, Requests, SymPy, Django)": [
-      {"version": "v96-swe10", "commit": "6fd9038", "route": "pearl-research/fp4", "effort": "low", "verdict": "RESOLVED 7/10 (70.0%) — Flask 1/1, Requests 1/2, SymPy 4/4, Django 1/3", "wall_s": 558, "calls": 205, "tool_calls": 227, "prompt_tokens": 5259668, "completion_tokens": 59358, "cost_usd": 0.0514, "note": "3-way parallel SWE-bench Verified 10-task slice (7x 15m-1h medium-hard + 3x <15m): 70.0% resolve rate for $0.0514 TOTAL ($0.0051/task = half a penny per issue, ~200-500x cheaper than solo frontier APIs). Resolved: flask-5014 (32.5s, $0.0014), requests-5414 (49.8s, $0.0021), sympy-24213 (95.1s, $0.0035), sympy-24661 (153.5s, $0.0079), sympy-24443 (240s, $0.0098), sympy-24066 (159s, $0.0045), django-16901 (92.8s, $0.0042). Failed: requests-6028 (0 brother calls), django-16950 (0 brother calls), django-17084 (1 brother call)."},
-      {"version": "opencode-v2.1.4-offline-ref", "commit": "external", "route": "openrouter-default", "effort": "default (34.4k reasoning tok)", "verdict": "RESOLVED 9/10 (90.0%) — Flask 1/1, Requests 2/2, SymPy 3/4, Django 3/3 (verified 0 web lookups)", "wall_s": 623, "calls": 161, "tool_calls": 280, "prompt_tokens": 444991, "completion_tokens": 14191, "cost_usd": 0.0873, "note": "Fair offline apples-to-apples OpenCode v2.1.4 reference on exact same 10 tasks & deepseek-v4.1-flash-1017 (websearch/webfetch denied, anonymized paths, verified web_or_gh=0 on all 10): 9/10 (only miss: 2s startup crash on sympy-24066), $0.0873 (+70% cost vs Axon, +12% slower wall time). Key diff: OpenCode used default high reasoning (2k-6k reasoning tok/task = 34.4k total) vs Axon's reasoning_effort=low + 0 brother calls on 2 of Axon's 3 misses."},
-      {"version": "v96-swe10-max", "commit": "6fd9038", "route": "pearl-research/fp4", "effort": "max", "verdict": "RESOLVED 8/10 (80.0%) — Flask 1/1, Requests 1/2, SymPy 4/4, Django 2/3", "wall_s": 361, "calls": 216, "tool_calls": 262, "prompt_tokens": 4800232, "completion_tokens": 83091, "cost_usd": 0.0638, "note": "10-way full-parallel SWE-bench Verified run on Axon 6fd9038 with reasoning_effort=max: 8/10 in 360.9s (6m01s wall — 42% faster than OpenCode, 35% faster than Axon low @ 3x) for $0.0638 total ($0.0064/task, 27% cheaper than OpenCode's $0.0873), 89.2% cache hit. Flipped django-17084 FAIL->PASS; held SymPy 4/4 (100%). 0 brother calls across all 10 tasks — both remaining misses (requests-6028, django-16950) exited solo without consulting brother."},
-      {"version": "v96-swe10-max-offline-5x", "commit": "6fd9038", "route": "pearl-research/fp4", "effort": "max", "verdict": "RESOLVED 8/10 (80.0%) — Flask 1/1, Requests 2/2, SymPy 3/4, Django 2/3", "wall_s": 653, "calls": 228, "tool_calls": 272, "prompt_tokens": 4286654, "completion_tokens": 86254, "cost_usd": 0.058, "note": "Matched head-to-head offline 5x-parallel max-effort showdown vs OpenCode v2.1.4 #max (zero crashes, both 300s timeout): TIED 8/10 (80%) while Axon was 3.3x cheaper ($0.0580 vs $0.1908, -70% cost), 15% faster wall (652.5s vs 766.4s), 17% faster avg/task (177.7s vs 213.9s), -16% calls (228 vs 270), -33% tools (272 vs 405). Axon's only 2 misses both hit the 300s timeout (sympy-24443, django-16950)."},
-      {"version": "opencode-v2.1.4-max-offline-5x", "commit": "external", "route": "openrouter-default", "effort": "max (#max)", "verdict": "RESOLVED 8/10 (80.0%) — Flask 0/1, Requests 2/2, SymPy 4/4, Django 2/3 (0 crashes, 0 web)", "wall_s": 766, "calls": 270, "tool_calls": 405, "prompt_tokens": 673960, "completion_tokens": 37877, "cost_usd": 0.1908, "note": "Matched head-to-head offline 5x-parallel max-effort showdown (#max variant, websearch/webfetch denied, 0 crashes): 8/10 (missed flask-5014 and django-17084), $0.1908 (3.3x Axon cost), 766.4s wall (+17% slower than Axon), 270 calls, 405 tools."},
-      {"version": "v96-swe10-1214-low-offline-5x", "commit": "6fd9038", "route": "openrouter-default (deepseek-v4.1-flash-1214)", "effort": "low", "verdict": "RESOLVED 9/10 (90.0%) — Flask 1/1, Requests 2/2, SymPy 4/4, Django 2/3", "wall_s": 287, "calls": 135, "tool_calls": 160, "prompt_tokens": 1997654, "completion_tokens": 49243, "cost_usd": 0.0586, "note": "NEW MODEL deepseek/deepseek-v4.1-flash-1214 in low reasoning (5x parallel, 100% offline): 9/10 (90.0%) in 4m47s (287.1s wall, 71.6s avg/task) for $0.0586 total ($0.0065/pass — all-time record!). Beat 1017-low (+2 tasks: 7->9, -49% wall, -34% calls), beat 1017-max (+1 task: 8->9, -56% wall, -41% calls), and beat OpenCode #max (+1 task: 8->9, 3.3x cheaper, 2.7x faster wall, -60% tools). Only miss: django-16950 (88.2s, 0L diff)."}
+      {
+        "version": "v96-swe10",
+        "commit": "6fd9038",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "RESOLVED 7/10 (70.0%) \u00e2\u20ac\u201d Flask 1/1, Requests 1/2, SymPy 4/4, Django 1/3",
+        "wall_s": 558,
+        "calls": 205,
+        "tool_calls": 227,
+        "prompt_tokens": 5259668,
+        "completion_tokens": 59358,
+        "cost_usd": 0.0514,
+        "note": "3-way parallel SWE-bench Verified 10-task slice (7x 15m-1h medium-hard + 3x <15m): 70.0% resolve rate for $0.0514 TOTAL ($0.0051/task = half a penny per issue, ~200-500x cheaper than solo frontier APIs). Resolved: flask-5014 (32.5s, $0.0014), requests-5414 (49.8s, $0.0021), sympy-24213 (95.1s, $0.0035), sympy-24661 (153.5s, $0.0079), sympy-24443 (240s, $0.0098), sympy-24066 (159s, $0.0045), django-16901 (92.8s, $0.0042). Failed: requests-6028 (0 brother calls), django-16950 (0 brother calls), django-17084 (1 brother call)."
+      },
+      {
+        "version": "opencode-v2.1.4-offline-ref",
+        "commit": "external",
+        "route": "openrouter-default",
+        "effort": "default (34.4k reasoning tok)",
+        "verdict": "RESOLVED 9/10 (90.0%) \u00e2\u20ac\u201d Flask 1/1, Requests 2/2, SymPy 3/4, Django 3/3 (verified 0 web lookups)",
+        "wall_s": 623,
+        "calls": 161,
+        "tool_calls": 280,
+        "prompt_tokens": 444991,
+        "completion_tokens": 14191,
+        "cost_usd": 0.0873,
+        "note": "Fair offline apples-to-apples OpenCode v2.1.4 reference on exact same 10 tasks & deepseek-v4.1-flash-1017 (websearch/webfetch denied, anonymized paths, verified web_or_gh=0 on all 10): 9/10 (only miss: 2s startup crash on sympy-24066), $0.0873 (+70% cost vs Axon, +12% slower wall time). Key diff: OpenCode used default high reasoning (2k-6k reasoning tok/task = 34.4k total) vs Axon's reasoning_effort=low + 0 brother calls on 2 of Axon's 3 misses."
+      },
+      {
+        "version": "v96-swe10-max",
+        "commit": "6fd9038",
+        "route": "pearl-research/fp4",
+        "effort": "max",
+        "verdict": "RESOLVED 8/10 (80.0%) \u00e2\u20ac\u201d Flask 1/1, Requests 1/2, SymPy 4/4, Django 2/3",
+        "wall_s": 361,
+        "calls": 216,
+        "tool_calls": 262,
+        "prompt_tokens": 4800232,
+        "completion_tokens": 83091,
+        "cost_usd": 0.0638,
+        "note": "10-way full-parallel SWE-bench Verified run on Axon 6fd9038 with reasoning_effort=max: 8/10 in 360.9s (6m01s wall \u00e2\u20ac\u201d 42% faster than OpenCode, 35% faster than Axon low @ 3x) for $0.0638 total ($0.0064/task, 27% cheaper than OpenCode's $0.0873), 89.2% cache hit. Flipped django-17084 FAIL->PASS; held SymPy 4/4 (100%). 0 brother calls across all 10 tasks \u00e2\u20ac\u201d both remaining misses (requests-6028, django-16950) exited solo without consulting brother."
+      },
+      {
+        "version": "v96-swe10-max-offline-5x",
+        "commit": "6fd9038",
+        "route": "pearl-research/fp4",
+        "effort": "max",
+        "verdict": "RESOLVED 8/10 (80.0%) \u00e2\u20ac\u201d Flask 1/1, Requests 2/2, SymPy 3/4, Django 2/3",
+        "wall_s": 653,
+        "calls": 228,
+        "tool_calls": 272,
+        "prompt_tokens": 4286654,
+        "completion_tokens": 86254,
+        "cost_usd": 0.058,
+        "note": "Matched head-to-head offline 5x-parallel max-effort showdown vs OpenCode v2.1.4 #max (zero crashes, both 300s timeout): TIED 8/10 (80%) while Axon was 3.3x cheaper ($0.0580 vs $0.1908, -70% cost), 15% faster wall (652.5s vs 766.4s), 17% faster avg/task (177.7s vs 213.9s), -16% calls (228 vs 270), -33% tools (272 vs 405). Axon's only 2 misses both hit the 300s timeout (sympy-24443, django-16950)."
+      },
+      {
+        "version": "opencode-v2.1.4-max-offline-5x",
+        "commit": "external",
+        "route": "openrouter-default",
+        "effort": "max (#max)",
+        "verdict": "RESOLVED 8/10 (80.0%) \u00e2\u20ac\u201d Flask 0/1, Requests 2/2, SymPy 4/4, Django 2/3 (0 crashes, 0 web)",
+        "wall_s": 766,
+        "calls": 270,
+        "tool_calls": 405,
+        "prompt_tokens": 673960,
+        "completion_tokens": 37877,
+        "cost_usd": 0.1908,
+        "note": "Matched head-to-head offline 5x-parallel max-effort showdown (#max variant, websearch/webfetch denied, 0 crashes): 8/10 (missed flask-5014 and django-17084), $0.1908 (3.3x Axon cost), 766.4s wall (+17% slower than Axon), 270 calls, 405 tools."
+      },
+      {
+        "version": "v96-swe10-1214-low-offline-5x",
+        "commit": "6fd9038",
+        "route": "openrouter-default (deepseek-v4.1-flash-1214)",
+        "effort": "low",
+        "verdict": "RESOLVED 9/10 (90.0%) \u00e2\u20ac\u201d Flask 1/1, Requests 2/2, SymPy 4/4, Django 2/3",
+        "wall_s": 287,
+        "calls": 135,
+        "tool_calls": 160,
+        "prompt_tokens": 1997654,
+        "completion_tokens": 49243,
+        "cost_usd": 0.0586,
+        "note": "NEW MODEL deepseek/deepseek-v4.1-flash-1214 in low reasoning (5x parallel, 100% offline): 9/10 (90.0%) in 4m47s (287.1s wall, 71.6s avg/task) for $0.0586 total ($0.0065/pass \u00e2\u20ac\u201d all-time record!). Beat 1017-low (+2 tasks: 7->9, -49% wall, -34% calls), beat 1017-max (+1 task: 8->9, -56% wall, -41% calls), and beat OpenCode #max (+1 task: 8->9, 3.3x cheaper, 2.7x faster wall, -60% tools). Only miss: django-16950 (88.2s, 0L diff)."
+      }
+    ],
+    "web-3d-turntable": [
+      {
+        "version": "v2.17.151 base1",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "STOPPED: delegate timed out at 190s, no CONTRACT.md sent"
+      },
+      {
+        "version": "v2.17.152 ab1",
+        "route": "pearl-research/fp4",
+        "effort": "low",
+        "verdict": "BUILT files=6",
+        "wall_s": 1784,
+        "calls": 73,
+        "tool_calls": 140,
+        "prompt_tokens": 5673350,
+        "cost_usd": 0.0508,
+        "delegate_idle_s": 509,
+        "judge_s": 1066
+      }
     ]
   }
 }
