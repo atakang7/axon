@@ -127,6 +127,20 @@
       "prompt_tokens": null,
       "cost_usd": 0.0768,
       "change": "reasoning effort low; tools say where they run"
+    },
+    {
+      "date": "2026-12-18",
+      "version": "v2.17.173",
+      "model": "deepseek-v4.1-flash-1214",
+      "task": "swe-bench-verified-10",
+      "result": "PASS",
+      "score": "10/10",
+      "wall_s": 1298,
+      "steps": 234,
+      "tool_calls": 250,
+      "prompt_tokens": 4721059,
+      "cost_usd": 0.0645,
+      "change": "reasoning effort high"
     }
   ],
   "decisions": [
