@@ -29,6 +29,8 @@ type Agent struct {
 	titleCh chan string
 	// repeats refuses a call that keeps returning the same result; see repeat.go.
 	repeats repeatGuard
+	// envFails counts env_* calls that failed in a row; see tool_guards.go.
+	envFails atomic.Int32
 	// resultNote is appended to every tool result (Config.ResultNote).
 	resultNote string
 	tools      []Tool
@@ -547,8 +549,12 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 				return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: strings.TrimSpace(ans) + a.resultNote}, nil
 			}
 		}
+		if msg, stop := a.guardCall(tc, input); stop {
+			return msg, nil
+		}
 		began := time.Now()
 		out, err := t.Fn(a.toolContext(ctx, tc), input)
+		a.noteEnvResult(tc.Function.Name, err)
 		obsOut := out
 		if err != nil && obsOut == "" {
 			obsOut = err.Error()

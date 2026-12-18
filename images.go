@@ -101,26 +101,17 @@ func imageMIME(path string, data []byte) string {
 // withToolImages moves the images of tool results (view_image, screenshot) into
 // one user message after each run of tool results: tool messages carry text only
 // for most providers, and a user message may not sit between the results of one
-// assistant turn. Only tool-result images from the current (unseen) tool run —
-// after the last assistant message — are sent as live pixels; once the assistant
-// has already seen an image and replied, re-uploading/re-encoding the full PNG
-// on every subsequent turn destroys TTFT and prompt caching.
+// assistant turn. The newest liveToolImages images stay attached as pixels on
+// every turn, seen or not: dropping an image the model is working from makes it
+// view it again and redo its analysis. Older ones are named, not re-sent.
 func withToolImages(msgs []map[string]any) []map[string]any {
-	lastAssistant := -1
-	for i, m := range msgs {
-		if m["role"] == "assistant" {
-			lastAssistant = i
-		}
-	}
 	unseenTotal := 0
 	anyImages := false
-	for i, m := range msgs {
+	for _, m := range msgs {
 		if m["role"] == "tool" {
 			if l, ok := m["images"].([]any); ok && len(l) > 0 {
 				anyImages = true
-				if i > lastAssistant {
-					unseenTotal += len(l)
-				}
+				unseenTotal += len(l)
 			}
 		}
 	}
@@ -151,7 +142,7 @@ func withToolImages(msgs []map[string]any) []map[string]any {
 		out = append(out, m)
 		pending, notes = nil, nil
 	}
-	for i, m := range msgs {
+	for _, m := range msgs {
 		if m["role"] != "tool" {
 			flush()
 			out = append(out, m)
@@ -160,12 +151,10 @@ func withToolImages(msgs []map[string]any) []map[string]any {
 		if l, ok := m["images"].([]any); ok {
 			delete(m, "images")
 			for _, p := range l {
-				if i > lastAssistant {
-					unseenSeen++
-					if unseenTotal-unseenSeen < liveToolImages {
-						pending = append(pending, p)
-						continue
-					}
+				unseenSeen++
+				if unseenTotal-unseenSeen < liveToolImages {
+					pending = append(pending, p)
+					continue
 				}
 				if s, _ := p.(string); s != "" {
 					notes = append(notes, filepath.Base(s))
