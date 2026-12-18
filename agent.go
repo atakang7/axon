@@ -593,13 +593,8 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 		shotNote := ""
 		if tc.Function.Name == "screenshot" {
 			if a.hasBrother() || a.hasCouncil() {
-				// In mentor mode, judging visuals belongs to council/brother —
-				// never attach raw screenshot pixels to the executor model, or it
-				// gets tempted to self-review and collide with team_gate.
-				images = nil
-				out = strings.ReplaceAll(out, "\n[image attached above — do not call view_image on it]", "")
 				if strings.Contains(out, `"problems":[]`) {
-					shotNote = "\n[runtime note: screenshot saved with 0 runtime problems. Judging is never yours — emit BOTH council (PASS/FAIL) AND brother (YES/NOT YET) TOGETHER IN YOUR NEXT REPLY (they run in parallel) with the saved PNG path(s) in artifacts. Do NOT call only one, do NOT call view_image, and do NOT edit files until both answer.]"
+					shotNote = "\n[runtime note: screenshot saved with 0 runtime problems. Check it yourself first: did the fixes you were given land, and is anything plainly broken (blank or loading canvas, overlap, cut-off text, wrong framing)? Fix those yourself. Call brother (and council) with this PNG only when you believe it meets CONTRACT.md, or when you are stuck on a taste or direction call.]"
 				} else if a.hasCouncil() && a.consecutiveBrokenShotCount()+1 >= 2 {
 					shotNote = "\n[runtime note: 2+ consecutive screenshots reported runtime/WebGL errors without consulting council. Stop probing via headless Chrome — call council RIGHT NOW with the exact error and the relevant source file in artifacts so frontier reasoners diagnose the root cause immediately.]"
 				} else {

@@ -122,10 +122,7 @@ func TestExecToolNotesWithCouncil(t *testing.T) {
 	h.expect(h.call("screenshot", `{"target":"b2"}`), "2+ consecutive screenshots")
 	h.out["screenshot"] = "{\"problems\":[]}\n[image attached above — do not call view_image on it]"
 	m := h.call("screenshot", `{"target":"ok"}`)
-	h.expect(m, "Judging is never yours")
-	if strings.Contains(m.Content, "image attached above") || len(m.Images) > 0 {
-		t.Error("the executor must not get the pixels in judge mode")
-	}
+	h.expect(m, "Check it yourself first")
 
 	for i := 0; i < 9; i++ {
 		h.call("council", fmt.Sprintf(`{"prompt":"again-%d"}`, i))

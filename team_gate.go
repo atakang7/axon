@@ -15,10 +15,10 @@ import (
 //     until brother has been asked (taste is the user's). Plain code is not
 //     gated: on clear tasks brother doubled the time and changed no outcome
 //     (eval 2026-12-13: semver 32s -> 58s, tasks-api 97s -> 173s, both PASS);
-//   - no self-review: after a screenshot, no file is written until council or
-//     brother has been called with what was seen. Looking at an image counts
-//     only once the run has made something visual: before that it is a photo
-//     the user asked for, not the agent's own work.
+//   - the executor owns the task: it checks its own screenshots and fixes what
+//     is plainly broken; brother is called for direction and the final YES
+//     (ab3 2026-12-18: forcing a review after every screenshot cost 9 rounds,
+//     some for a single number).
 
 // bashWrites catches shell commands that change files, so the gate cannot be
 // walked around through bash.
@@ -134,13 +134,7 @@ func (a *Agent) teamBlock(name string, input json.RawMessage) string {
 	if !asked && changesVisual(name, input) {
 		return "brother first: no file may be written before brother locks the quality bar and architecture. Call brother with the user's words verbatim to lock the quality bar, tech stack, module architecture, key traps, and done-check. Then execute fast and cleanly."
 	}
-	if lastShot >= 0 && !forwarded {
-		hint := "Send the screenshots as artifacts"
-		if lastShotPath != "" {
-			hint = `Call council or brother RIGHT NOW with artifacts: ["` + lastShotPath + `"]`
-		}
-		return "no self-review: you took a screenshot and are about to change files on your own reading of it. Judging the result is never yours. " + hint + " (council: does it work PASS/FAIL; brother: is it what I want YES/NOT YET), then change ONLY what they name."
-	}
+	_, _ = lastShotPath, forwarded // the executor checks its own screenshots now; review is for done or direction
 	return ""
 }
 

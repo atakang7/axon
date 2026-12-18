@@ -94,7 +94,7 @@ func openRouterVision(catalogURL string) map[string]bool {
 func (c *Client) selfCard() string {
 	see := "You cannot see images: never claim to; send screenshots to brother or council and act on their answer."
 	if c.acceptsImages() {
-		see = "You can see images, but only to read facts off them (an error message, whether a page loaded); judging quality is never yours."
+		see = "You can see images: check your own screenshots and fix what is plainly broken (blank canvas, loader stuck, overlap, cut-off text, the fixes you were given not landing). Taste and the final YES are brother's."
 	}
-	return "# YOU\nModel: " + c.cfg.Provider.Model + ". " + see + " You are a fast executor, not a planner and never a reviewer: planning, direction and taste come from brother; hard reasoning and every review from council."
+	return "# YOU\nModel: " + c.cfg.Provider.Model + ". " + see + " You own the task and execute it fast; brother controls the direction, the taste and the final YES; council answers hard reasoning and checks whether it works."
 }

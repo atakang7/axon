@@ -46,16 +46,8 @@ func TestTeamGate(t *testing.T) {
 		t.Fatalf("looking at a downloaded photo is not self-review: %s", got)
 	}
 	shot := append(append([]Msg{}, asked...), gcall("w", "write_file", string(write)), gresult("w", "ok"), gcall("s", "view_image", `{}`), gresult("s", "img"))
-	if gateAgent(shot...).teamBlock("write_file", write) == "" {
-		t.Fatal("write right after a screenshot must be refused")
-	}
-	textOnlyCouncil := append(append([]Msg{}, shot...), gcall("c0", "council", `{"prompt":"looks ok?"}`), gresult("c0", "2/2 responded: PASS"))
-	if gateAgent(textOnlyCouncil...).teamBlock("write_file", write) == "" {
-		t.Fatal("council without screenshot artifacts must not clear no-self-review gate")
-	}
-	judged := append(append([]Msg{}, shot...), gcall("c", "council", `{"artifacts":["shot.png"]}`), gresult("c", "2/2 responded: FAIL"))
-	if gateAgent(judged...).teamBlock("write_file", write) != "" {
-		t.Fatal("write after council saw the shot must pass")
+	if got := gateAgent(shot...).teamBlock("write_file", write); got != "" {
+		t.Fatalf("the executor owns the task and fixes what its own screenshot shows: %s", got)
 	}
 	crashedShot := append(append([]Msg{}, asked...), gcall("s2", "screenshot", `{}`), gresult("s2", `{"results":[{"problems":["exception: TypeError: x is null"]}]}`))
 	if gateAgent(crashedShot...).teamBlock("write_file", write) != "" {
