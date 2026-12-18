@@ -525,7 +525,7 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: fmt.Sprintf("council budget reached (%d reviews this run). Decide from what they already said, run the tests, and finish.", a.councilBudget()), ToolFailed: true}, nil
 		}
 		if isBrotherTool(tc.Function.Name) && !strings.HasPrefix(tc.ID, "memory-") && a.watch.brotherDown() {
-			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: "brother is down this run (it failed after its own retries). Do not call it again. Write the acceptance criteria yourself from the request and the memory above into todo_write, test each one, and finish.", ToolFailed: true}, nil
+			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: "brother is down this run (it failed after its own retries).", ToolFailed: true}, nil
 		}
 		// new_chat: one independent job in a chat of its own (a workflow's item,
 		// batch or session). It is neither the run's bar nor a follow-up, so it

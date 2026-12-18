@@ -206,7 +206,6 @@ func builtinTools(ws *Session, shells *BackgroundShells, lim Limits, exclude []s
 		GrepTool(ws, lim),
 		GlobTool(ws),
 		GitCheckpointTool(ws),
-		TodoTool(ws),
 	}
 	return withoutExcluded(all, exclude)
 }
