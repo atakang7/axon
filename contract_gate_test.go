@@ -2,6 +2,8 @@ package axon
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -59,5 +61,21 @@ func TestCouncilCallAlwaysCarriesContract(t *testing.T) {
 	}
 	if string(a.attachContract("write", json.RawMessage(same))) != same {
 		t.Fatal("non-council call changed")
+	}
+}
+
+func TestBrotherReviewCarriesContractWithoutConfig(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "CONTRACT.md"), []byte("ideal"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a := &Agent{session: &Session{Cwd: dir}}
+	out := string(a.attachContract("mentor__brother", json.RawMessage(`{"prompt":"review","artifacts":["shot.png"]}`)))
+	if !strings.Contains(out, "CONTRACT.md") || !strings.Contains(out, "shot.png") {
+		t.Fatalf("screenshot review lost the contract: %s", out)
+	}
+	none := `{"prompt":"x"}`
+	if string((&Agent{session: &Session{Cwd: t.TempDir()}}).attachContract("mentor__brother", json.RawMessage(none))) != none {
+		t.Fatal("attached a contract that does not exist")
 	}
 }

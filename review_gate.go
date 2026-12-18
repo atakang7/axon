@@ -267,13 +267,18 @@ func (a *Agent) contractBlock(name string, input json.RawMessage) string {
 	return "contract first: nothing but " + c + " may be written until your brother has agreed to it. Write a SHORT " + c + " (under 25 lines, crisp bullets): Goal (one line); Quality bar; Tech stack; Screens/states; Acceptance checks (pass/fail); Applied Memory (IDs or none). Then call brother with " + c + " in artifacts asking for AGREED (plus any tweaks to apply while building) or NOT YET only for major missing requirements."
 }
 
-// attachContract adds the contract to council calls (and pre-agreement brother
-// calls once the contract exists on disk), so neither judge nor brother wastes
-// a round when the model forgets to list CONTRACT.md in artifacts.
+// attachContract hands the contract (the user's locked ideal) to every council
+// and brother call, screenshot reviews included, so judges know what we are
+// after and only push back when the work drifts from it. Without a configured
+// review.contract, a CONTRACT.md on disk is used.
 func (a *Agent) attachContract(name string, input json.RawMessage) json.RawMessage {
-	c := a.settings.Review.Contract
-	if c == "" || (!isCouncilTool(name) && !isBrotherTool(name)) {
+	if !isCouncilTool(name) && !isBrotherTool(name) {
 		return input
+	}
+	c := a.settings.Review.Contract
+	configured := c != ""
+	if !configured {
+		c = "CONTRACT.md"
 	}
 	var args map[string]any
 	if json.Unmarshal(input, &args) != nil || args == nil || sentFile(args, c) {
@@ -283,7 +288,7 @@ func (a *Agent) attachContract(name string, input json.RawMessage) json.RawMessa
 	if !filepath.IsAbs(p) && a.session != nil && a.session.Cwd != "" {
 		p = filepath.Join(a.session.Cwd, p)
 	}
-	if isBrotherTool(name) && (sentImage(args) || !fileExists(p)) {
+	if (isBrotherTool(name) || !configured) && !fileExists(p) {
 		return input
 	}
 	list, _ := args["artifacts"].([]any)
