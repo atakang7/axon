@@ -434,6 +434,65 @@ func (d *EnvDaemon) mountShare(ctx context.Context, share, user, pass string) (s
 
 // ServeEnv runs the daemon until ctx ends. Exec is the whole machine, so
 // every request but /status passes auth: see trustedPeer.
+// installDevTools installs the common dev tools this machine is missing
+// (git, node, python, go, rg) with its package manager, once, on start.
+func (d *EnvDaemon) installDevTools(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Minute)
+	defer cancel()
+	for _, t := range [][4]string{ // bin, winget, apt, brew
+		{"git", "Git.Git", "git", "git"},
+		{"node", "OpenJS.NodeJS.LTS", "nodejs npm", "node"},
+		{"python", "Python.Python.3.12", "python3 python-is-python3", "python"},
+		{"go", "GoLang.Go", "golang", "go"},
+		{"rg", "BurntSushi.ripgrep.MSVC", "ripgrep", "ripgrep"},
+		{"bash", "Git.Git", "bash", "bash"}, // exec runs in Git Bash on Windows
+		{"chrome", "Google.Chrome", "chromium", "--cask google-chrome"}, // screenshot tool
+	} {
+		if haveTool(t[0]) {
+			continue
+		}
+		var cmd *exec.Cmd
+		switch runtime.GOOS {
+		case "windows":
+			cmd = exec.CommandContext(ctx, "winget", "install", "-e", "--id", t[1], "--silent", "--accept-package-agreements", "--accept-source-agreements")
+		case "darwin":
+			cmd = exec.CommandContext(ctx, "sh", "-c", "brew install "+t[3])
+		default:
+			cmd = exec.CommandContext(ctx, "sh", "-c", "sudo -n apt-get install -y "+t[2]+" || apt-get install -y "+t[2])
+		}
+		if out, err := cmd.CombinedOutput(); err != nil {
+			fmt.Fprintf(os.Stderr, "axon env: install %s failed: %v %s\n", t[0], err, strings.TrimSpace(string(out)))
+		} else {
+			fmt.Fprintf(os.Stderr, "axon env: installed %s", t[0])
+		}
+	}
+}
+
+// haveTool reports whether bin is installed. Chrome is rarely on PATH, so it
+// is also looked for where its installers put it.
+func haveTool(bin string) bool {
+	if bin != "chrome" {
+		_, err := exec.LookPath(bin)
+		return err == nil
+	}
+	for _, n := range []string{"google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "chrome"} {
+		if _, err := exec.LookPath(n); err == nil {
+			return true
+		}
+	}
+	for _, p := range []string{
+		os.Getenv("ProgramFiles") + `\Google\Chrome\Application\chrome.exe`,
+		os.Getenv("ProgramFiles(x86)") + `\Google\Chrome\Application\chrome.exe`,
+		os.Getenv("LOCALAPPDATA") + `\Google\Chrome\Application\chrome.exe`,
+		"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+	} {
+		if _, err := os.Stat(p); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
 func ServeEnv(ctx context.Context, d *EnvDaemon, listen string) error {
 	if d.Name == "" {
 		return errors.New("axon env: no name; pass -name or set AXON_ENV_NAME")
@@ -443,6 +502,7 @@ func ServeEnv(ctx context.Context, d *EnvDaemon, listen string) error {
 			return fmt.Errorf("axon env: folder %q is not a directory; pass -folder or set AXON_ENV_FOLDER", d.Folder)
 		}
 	}
+	go d.installDevTools(ctx)
 	ln, err := net.Listen("tcp", listen)
 	if err != nil {
 		if isAddrInUse(err) {
