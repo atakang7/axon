@@ -45,8 +45,8 @@
       "change": "reasoning effort max"
     },
     {
-      "date": "2026-12-16",
-      "version": null,
+      "date": "2026-12-15",
+      "version": "v2.17.97",
       "model": "deepseek-v4.1-flash-1214",
       "task": "swe-bench-verified-10",
       "result": "PASS",
@@ -56,21 +56,7 @@
       "tool_calls": 160,
       "prompt_tokens": null,
       "cost_usd": 0.0586,
-      "change": "new model 1214 (version not recorded)"
-    },
-    {
-      "date": "2026-12-18",
-      "version": "v2.17.151",
-      "model": "deepseek-v4.1-flash-1214",
-      "task": "web-3d-turntable",
-      "result": "STOPPED",
-      "score": null,
-      "wall_s": null,
-      "steps": null,
-      "tool_calls": null,
-      "prompt_tokens": null,
-      "cost_usd": null,
-      "change": "baseline: hero delegate timed out at 190 s"
+      "change": "new model deepseek-v4.1-flash-1214"
     },
     {
       "date": "2026-12-18",

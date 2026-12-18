@@ -23,7 +23,11 @@ Fix Axon one gate at a time on **one hard, unseen task** using the fixed default
      - **Harness weakness** â†’ design a **generalized fix**; never overfit the harness to the task or the model.
 4. **Ship Rapidly:** run targeted `go test`, commit, tag `v2.17.xx`, push `main`. Axon installs new releases itself.
 5. **Re-run clean A/B** on the same task to verify the fix moved the numbers and quality.
-6. **Record Raw Numbers** in `docs/BASELINES.json` and `docs/IMPROVEMENT_REPORT.md`, and append one entry per run to `docs/progress.json` (schema `axon-progress/1`). atakangul.com reads that file live, so every number comes from the run's eval JSON, and an unknown field is null, never a guess.
+6. **Record Raw Numbers** in `docs/BASELINES.json` and `docs/IMPROVEMENT_REPORT.md`, and append one entry per measured run to `docs/progress.json` (schema `axon-progress/1`). atakangul.com/everyone-needs-their-own-harness renders it live, one row per release per task. Every entry carries:
+   - `date` (YYYY-MM-DD), `version` (the exact released `axon --version` that ran), `model`, `task`;
+   - `result` (PASS|FAIL|BUILT|PARTIAL|TIMEOUT), `score`, `wall_s`, `steps`, `tool_calls`, `prompt_tokens`, `cost_usd`, copied from the run's eval JSON;
+   - `change`: the one thing this release changed, in a few words.
+   A run stopped by hand is not a measurement: it is not logged. An unknown optional number is null, never a guess. `scripts/progress_check.py` enforces this, and `ship.sh` refuses to ship when it fails.
 7. **Escalate:** once a task satisfies the quality bar cleanly, move to a **harder unseen task**.
 
 ---

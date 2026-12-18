@@ -12,6 +12,7 @@ lap() { printf "%-8s %5.1fs\n" "$1" "$(( ($(date +%s%N) - t0) / 100000000 ))e-1"
 sha=$(git rev-parse HEAD)
 git push -q origin HEAD:main 2>/dev/null & push=$!
 go vet ./... || { echo "ship: vet failed" >&2; exit 1; }
+python scripts/progress_check.py >/dev/null || { python scripts/progress_check.py >&2; echo "ship: docs/progress.json is not a clean measurement log" >&2; exit 1; }
 if [ "${FULL_TESTS:-}" = 1 ]; then go test ./... >/dev/null || { echo "ship: tests failed" >&2; go test ./... 2>&1 | grep -E "^(--- FAIL|FAIL)" ; exit 1; }; fi
 lap tests
 
