@@ -826,7 +826,7 @@ func (e *Envs) Tools() []Tool {
 		e.outputTool(),
 		{
 			Name:        "env_put",
-			Description: "env_put(env, src, path) → copies a workspace file to that machine",
+			Description: "env_put(env, src, path) → copies a file to that machine, outside the shared workspace only (env_exec already sees the project files)",
 			Schema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -850,7 +850,7 @@ func (e *Envs) Tools() []Tool {
 		},
 		{
 			Name:        "env_fetch",
-			Description: "env_fetch(env, path, dest) → copies a file from that machine into the workspace",
+			Description: "env_fetch(env, path, dest) → copies a file from outside that machine's shared workspace into this one (files env_exec writes in the project are already here)",
 			Schema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{

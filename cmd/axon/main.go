@@ -503,7 +503,7 @@ func whereHint() string {
 		}
 	}
 	if len(others) > 0 {
-		b.WriteString("\n- env_put and env_fetch copy files to those machines and back.")
+		b.WriteString("\n- The workspace is shared: env_exec runs in the same project files there, and what it writes is here when it returns. Never copy project files between machines; env_put and env_fetch are only for files outside the workspace.")
 	}
 	b.WriteString(chromeLines(ctx, host))
 	return b.String()
