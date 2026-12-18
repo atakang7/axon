@@ -28,10 +28,7 @@ func buildSystemPrompt(rolePromptText string, _ []Tool) string {
 	var b strings.Builder
 
 	b.WriteString(strings.TrimRight(rolePromptText, "\n"))
-	b.WriteString("\n\n# TOOL CALLING\n")
-	b.WriteString("Invoke tools through the JSON tool-calling API, using the tool definitions supplied with this request.\n")
-	b.WriteString("Do not write tool calls into your reply as text — no <tool_call> elements, no XML, no Markdown code blocks pretending to be calls.\n")
-	b.WriteString("A call written as text is not executed. It is read as your final answer, and the turn ends there.\n")
+	b.WriteString("\n\nCall tools through the tool-calling API; a call written as text does not run.")
 
 	return strings.TrimRight(b.String(), "\n")
 }

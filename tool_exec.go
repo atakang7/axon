@@ -326,7 +326,7 @@ func numberedErrorLines(out string, hidden, offset int) []string {
 // maxRescuedLines bounds the error lines kept from hidden output.
 const maxRescuedLines = 25
 
-const bashOutputDescription = `Read new output from a background shell. Returns when it exits, when output matches until (regex, e.g. "listening|ERROR"), or after wait_seconds (default 20, max 300; 0 = peek). tail_lines / max_bytes trim it.`
+const bashOutputDescription = `Read new output from a background shell; waits for exit, an until regex, or wait_seconds.`
 
 func BashOutputTool(shells *BackgroundShells, lim Limits) Tool {
 	return Tool{
@@ -448,7 +448,7 @@ func bashOutputNext(sh *bgShell, status, out string, wait int, matched bool, unt
 	return n + "or kill_shell(" + sh.ID + ") to stop it.\n"
 }
 
-const killShellDescription = `Stop a background shell and free its port.`
+const killShellDescription = `Stop a background shell.`
 
 func KillShellTool(shells *BackgroundShells, lim Limits) Tool {
 	return Tool{

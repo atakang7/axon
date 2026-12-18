@@ -392,7 +392,7 @@ func newAgent(cfg config.Config, settings axon.Settings, model axon.Model, side 
 	if runtime.GOOS == "windows" {
 		// The exec tool prefers Git Bash and falls back to PowerShell; telling
 		// the model the wrong one made it write oracles that could not run.
-		cfg.SystemPrompt += "\n\nThis host is Windows. The exec tool runs commands in " + axon.ShellName() + "; write commands, and oracles, in that syntax. Use python (not python3) or node on Windows. Background commands use the same shell. The read and write tools accept both C:\\Users\\... and /c/Users/... paths."
+		cfg.SystemPrompt += "\n\nHost: Windows; bash runs in " + axon.ShellName() + "; python, not python3."
 	}
 	// One id per agent: its Chrome tabs are owned and labelled by it, so two
 	// agents in one folder never share brother, council or browser tabs.

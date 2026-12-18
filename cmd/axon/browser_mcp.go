@@ -17,10 +17,7 @@ import (
 //go:embed mentor-bridge.cjs
 var embeddedMentorBridge []byte
 
-const browserSystemHint = "\n\n# Browser tools (Chrome Tab Group)\n" +
-	"Connected to the user's signed-in Chrome in an isolated Axon Tab Group (`new_page`, `navigate_page`, `take_snapshot`, `take_screenshot`, `click`, `fill`, `fill_form`, `form_autopilot`, `batch`, `evaluate_script`, `list_console_messages`, `list_network_requests`, etc.).\n" +
-	"- For website tasks (reading mail, posting, filling web forms): go straight to the most specific URL, work in ONE tab, act on visible labels, use `form_autopilot` once for multi-field forms, and use `batch` for multi-step flows. Action results already report what changed — do not follow every action with extra snapshots/reloads.\n" +
-	"- For local web-app development & verification: ALWAYS use the built-in `screenshot` tool (headless Chrome, auto-serves local files, works even if Chrome extension is disconnected) — never call `navigate_page` to reload a local dev server."
+const browserSystemHint = "\n\nBrowser tools drive the user's signed-in Chrome in its own tab group; `screenshot` renders local pages headless."
 
 // browserHint is the browser part of the system prompt, plus how to choose when there are two Chromes.
 func browserHint() string {
