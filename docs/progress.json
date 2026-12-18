@@ -201,6 +201,18 @@
       "version": "v2.17.171",
       "decision": "The env daemon restarts into an update without waiting on the old process.",
       "reason": "On Windows every release left one more idle daemon behind."
+    },
+    {
+      "date": "2026-12-18",
+      "version": "v2.17.172",
+      "decision": "The prompt says where each tool runs, read live from every daemon and Chrome that advertises itself.",
+      "reason": "The model kept guessing which machine's localhost a browser could open."
+    },
+    {
+      "date": "2026-12-18",
+      "version": "v2.17.172",
+      "decision": "Every eval run logs itself to this page with its release version and change.",
+      "reason": "A progress page that waits for someone to type numbers in goes stale."
     }
   ]
 }
