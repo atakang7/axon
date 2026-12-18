@@ -62,11 +62,14 @@ const done = (o) => { console.log(JSON.stringify(o)); if (cdp) process.exit(0); 
     const reqUrls = new Map();
     let loaded = false;
     let domReadyAt = 0;
+    const inflight = new Set();
+    let netAt = Date.now();
     listeners.push((m) => {
       if (m.sessionId !== sessionId) return;
       const p = m.params || {};
       const noise = (u) => /\/favicon\.ico$/.test(u || "");
-      if (m.method === "Network.requestWillBeSent" && p.requestId && p.request?.url) reqUrls.set(p.requestId, p.request.url);
+      if (m.method === "Network.requestWillBeSent" && p.requestId && p.request?.url) { reqUrls.set(p.requestId, p.request.url); if (!/^data:/.test(p.request.url)) inflight.add(p.requestId); netAt = Date.now(); }
+      if ((m.method === "Network.loadingFinished" || m.method === "Network.loadingFailed") && inflight.delete(p.requestId)) netAt = Date.now();
       if (m.method === "Runtime.exceptionThrown") {
         const d = p.exceptionDetails || {};
         const msg = (d.exception?.description || d.text || "").split("\n")[0];
@@ -92,6 +95,13 @@ const done = (o) => { console.log(JSON.stringify(o)); if (cdp) process.exit(0); 
     for (let i = 0; i < 65 && !loaded; i++) {
       if (domReadyAt && Date.now() - domReadyAt >= 2000) break;
       await sleep(100);
+    }
+    // Module scripts, CDN imports and textures load after the load event: a
+    // fixed wait shot loading screens. Wait for the network to go quiet
+    // (nothing in flight for 600 ms, at most 6 s), then the settle wait. A page
+    // whose load event never fired has a hung resource: no quiet to wait for.
+    for (const until = Date.now() + 6000; loaded && Date.now() < until; await sleep(100)) {
+      if (inflight.size === 0 && Date.now() - netAt >= 600) break;
     }
     if (loaded || domReadyAt) await sleep(Number(waitMs) || 1500);
     if (!loaded && !domReadyAt) problems.push("load event not fired after 6.5s (a resource is hanging); shot taken anyway");

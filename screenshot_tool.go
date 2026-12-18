@@ -172,12 +172,13 @@ func (p *shotProgress) Write(b []byte) (int, error) {
 }
 
 // maxShotWait caps wait_ms; shotBudget is the whole call's time: Chrome start,
-// up to 6.5s of loading, the wait, an 8s eval and a 15s capture, plus slack.
+// up to 6.5s of loading, up to 6s for the network to go quiet, the wait, an
+// 8s eval and a 15s capture, plus slack.
 // A fixed 30s killed every call that asked for a long wait (25s wait + load).
 const maxShotWait = 60000
 
 func shotBudget(waitMs int) time.Duration {
-	return 45*time.Second + time.Duration(waitMs)*time.Millisecond
+	return 51*time.Second + time.Duration(waitMs)*time.Millisecond
 }
 
 var viewportSpec = regexp.MustCompile(`^[A-Za-z0-9_-]+:(\d+)x(\d+)(:mobile)?$`)
