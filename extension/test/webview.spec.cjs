@@ -148,6 +148,51 @@ test('markdown, tool rows and runtime events are readable and inspectable', asyn
   await page.screenshot({ path: 'test-results/activity.png' });
 });
 
+test('copy reaches the host clipboard, and a refusal says so', async ({ page }) => {
+  // A VS Code webview is a subframe: navigator.clipboard is refused there, so
+  // copy has to go through the host, which answers copyToClipboard with
+  // copyResult. A test that stubs the clipboard would never see that.
+  const state = fixture();
+  state.messages = [
+    { id: 'u', role: 'user', content: 'copy this prompt' },
+    { id: 'a', role: 'assistant', content: 'Use this:\n\n```sh\ngo test ./...\n```', status: 'done', events: [] }];
+  await page.evaluate(() => {
+    window.sent = []; window.hostClipboard = { text: null, fail: false };
+    // The condition the bug was: a webview's own document is a subframe, so
+    // the local clipboard is refused with NotAllowedError.
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: () => Promise.reject(new DOMException('Document is not focused.', 'NotAllowedError')) },
+      configurable: true,
+    });
+    window.acquireVsCodeApi = () => ({
+      postMessage: m => {
+        window.sent.push(m);
+        if (m.type !== 'copyToClipboard') return;
+        if (window.hostClipboard.fail) window.postMessage({ type: 'copyResult', id: m.id, ok: false, error: 'host refused' }, '*');
+        else { window.hostClipboard.text = m.text; window.postMessage({ type: 'copyResult', id: m.id, ok: true }, '*'); }
+      },
+      getState: () => ({}), setState: () => {} });
+  });
+  await page.setContent(html());
+  await emit(page, { type: 'hydrate', state });
+
+  await page.getByRole('button', { name: 'Copy response' }).click();
+  await expect(page.getByRole('button', { name: 'Copy response' })).toHaveText('Copied');
+  expect((await sent(page, 'copyToClipboard')).at(-1).text).toContain('go test ./...');
+
+  await page.getByRole('button', { name: 'Copy prompt' }).click();
+  await expect(page.getByRole('button', { name: 'Copy prompt' })).toHaveText('Copied');
+  expect((await sent(page, 'copyToClipboard')).at(-1).text).toBe('copy this prompt');
+
+  await page.getByRole('button', { name: 'Copy code block' }).click();
+  await expect(page.getByRole('button', { name: 'Copy code block' })).toHaveText('Copied');
+  expect((await sent(page, 'copyToClipboard')).at(-1).text).toBe('go test ./...');
+
+  await page.evaluate(() => { window.hostClipboard.fail = true; });
+  await page.getByRole('button', { name: 'Copy response' }).click();
+  await expect(page.getByRole('button', { name: 'Copy response' })).toHaveText('Copy failed');
+});
+
 test('edits show their size, open a diff and undo byte for byte', async ({ page }) => {
   const state = fixture();
   state.meta.edits = [{ Path: 'C:\\projects\\axon\\shop\\money.go' }];

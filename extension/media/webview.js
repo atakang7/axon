@@ -210,9 +210,44 @@
   function perM(v) { return v > 0 ? "$" + (v * 1e6).toFixed(2) : "free"; }
   function dateGroup(v) { const d = new Date(v); if (Number.isNaN(d.getTime())) return "Older"; const days = Math.floor((Date.now() - d.getTime()) / 86400000); return days < 1 ? "Today" : days < 7 ? "Previous 7 days" : "Older"; }
   function announce(text) { if (els.announcer.textContent !== text) els.announcer.textContent = text; }
-  async function copyText(value) {
-    if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(value); return; }
-    const area = h("textarea", { value, style: "position:fixed;opacity:0" }); document.body.append(area); area.select(); document.execCommand("copy"); area.remove();
+
+  // VS Code runs a webview as a subframe with the extension's own permissions,
+  // where navigator.clipboard is refused ("Document is not focused") and
+  // execCommand("copy") does nothing. The extension host owns a real clipboard,
+  // so that is the route that works; the frame-local one is tried first only
+  // because it is synchronous and therefore cheaper.
+  let copySeq = 0;
+  const pendingCopies = new Map();
+  function copyText(value) {
+    return new Promise((resolve, reject) => {
+      const local = navigator.clipboard && navigator.clipboard.writeText
+        ? navigator.clipboard.writeText(value).then(() => true, () => false)
+        : Promise.resolve(false);
+      local.then((done) => {
+        if (done) return resolve();
+        const id = ++copySeq;
+        pendingCopies.set(id, { resolve, reject });
+        post("copyToClipboard", { id, text: String(value == null ? "" : value) });
+        setTimeout(() => { if (pendingCopies.delete(id)) reject(new Error("copy timed out")); }, 3000);
+      });
+    });
+  }
+
+  // A copy button says what happened: "Copied" only when the text really
+  // reached the clipboard, "Copy failed" when neither route took it.
+  function wireCopy(button, value) {
+    let reset = 0;
+    button.onclick = () => {
+      const text = typeof value === "function" ? value() : value;
+      copyText(text).then(
+        () => { button.textContent = "Copied"; announce("Copied"); },
+        () => { button.textContent = "Copy failed"; announce("Could not copy"); }
+      ).then(() => {
+        clearTimeout(reset);
+        reset = setTimeout(() => { button.textContent = "Copy"; }, 1200);
+      });
+    };
+    return button;
   }
 
   // Tool names as the agent's work reads to a person.
@@ -357,8 +392,7 @@
     const flushList = () => { if (list) { container.append(list); list = null; } };
     const flushCode = () => {
       const codeEl = h("code", { class: language ? "language-" + language : null, text: code.join("\n") });
-      const copy = h("button", { class: "code-copy", text: "Copy", "aria-label": "Copy code block" });
-      copy.onclick = async () => { try { await copyText(codeEl.textContent); copy.textContent = "Copied"; } catch { copy.textContent = "Copy failed"; } setTimeout(() => (copy.textContent = "Copy"), 1200); };
+      const copy = wireCopy(h("button", { class: "code-copy", text: "Copy", "aria-label": "Copy code block" }), () => codeEl.textContent);
       container.append(h("pre", null, copy, codeEl)); code = []; language = "";
     };
     const flush = () => { flushParagraph(); flushList(); };
@@ -445,8 +479,7 @@
               h("span", { class: "msg-img-name", text: a.name || fileName(a.path) }))
           : h("button", { class: "msg-file-pill", title: a.path || a.name, "aria-label": "Open attached file " + (a.name || ""), onclick: () => a.path && post("openAttachment", { path: a.path }) },
               icon("file"), h("span", { text: a.name || fileName(a.path) })))) : null;
-      const copy = h("button", { class: "ghost", text: "Copy", "aria-label": "Copy prompt" });
-      copy.onclick = async () => { await copyText(content); copy.textContent = "Copied"; setTimeout(() => (copy.textContent = "Copy"), 1200); };
+      const copy = wireCopy(h("button", { class: "ghost", text: "Copy", "aria-label": "Copy prompt" }), content);
       const reuse = h("button", { class: "ghost", text: "Reuse", "aria-label": "Edit in composer", onclick: () => {
         els.prompt.value = content;
         if (atts.length) pendingAttachments = atts.map((x) => Object.assign({}, x));
@@ -468,8 +501,7 @@
     if (files.length) art.append(h("div", { class: "files", role: "group", "aria-label": "Files" }, files.map((versions) => fileGroup(versions, m.id))));
     if (m.notice) art.append(h("div", { class: "notice" + (m.status === "failed" ? " failed" : ""), text: m.notice }));
     if (m.content && m.status !== "running") {
-      const copy = h("button", { class: "ghost", text: "Copy", "aria-label": "Copy response" });
-      copy.onclick = async () => { await copyText(m.content); copy.textContent = "Copied"; setTimeout(() => (copy.textContent = "Copy"), 1200); };
+      const copy = wireCopy(h("button", { class: "ghost", text: "Copy", "aria-label": "Copy response" }), m.content);
       const toolCount = events.filter((e) => e.kind === "tool").length;
       const editCount = changes.length;
       const metaBits = [toolCount ? toolCount + (toolCount === 1 ? " step" : " steps") : "", editCount ? editCount + (editCount === 1 ? " file edited" : " files edited") : ""].filter(Boolean).join(" · ");
@@ -1997,6 +2029,13 @@
         break;
       }
       case "image": pictureLoaded(msg.key, msg.preview); break;
+      case "copyResult": {
+        const pending = pendingCopies.get(msg.id);
+        if (!pending) break;
+        pendingCopies.delete(msg.id);
+        if (msg.ok) pending.resolve(); else pending.reject(new Error(msg.error || "copy failed"));
+        break;
+      }
       case "messageUpdate": {
         const i = state.messages.findIndex((x) => x.id === msg.message.id);
         if (i >= 0) state.messages[i] = msg.message; else state.messages.push(msg.message);

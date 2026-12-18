@@ -1581,6 +1581,17 @@ function bindWebview(controller, webview) {
           return void webview.postMessage({ type: "image", key: message.key, preview });
         }
         case "openAttachment": return await controller.openAttachment(message.path);
+        case "copyToClipboard": {
+          const id = message.id;
+          try {
+            const api = vscode.env && vscode.env.clipboard;
+            if (!api || typeof api.writeText !== "function") throw new Error("no host clipboard");
+            await api.writeText(String(message.text == null ? "" : message.text));
+            return void webview.postMessage({ type: "copyResult", id, ok: true });
+          } catch (error) {
+            return void webview.postMessage({ type: "copyResult", id, ok: false, error: String(error && error.message || error) });
+          }
+        }
         case "openFile": return await controller.openFile(message.path);
         case "revealFile": return await controller.revealFile(message.path);
         case "cancel": return await controller.cancel();
