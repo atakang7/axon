@@ -52,13 +52,13 @@ printf '{"provider":"openrouter","model":"%s","route":"%s","browser":true,"mento
 # council (frontier web-chat review, screenshots included) and the browser come
 # from the mentor bridge; without it the prompt's visual review cannot happen.
 bridge=$(cd "$(dirname "$0")/../../extension" && pwd)/mentor-bridge.cjs
-[ -f "$bridge" ] && [ -z "${EVAL_NO_COUNCIL:-}" ] && printf 'mcp_servers:
+[ -f "$bridge" ] && [ "${AXON_BROTHER:-}" = 1 ] && printf 'mcp_servers:
     mentor:
         command: node
         args: ["%s"]
 ' "$(cygpath -m "$bridge" 2>/dev/null || echo "$bridge")" >> "$run/config.yaml"
 # No reviewer, no run: a run that cannot be judged stops instead of passing blind.
-[ -f "$bridge" ] && [ -z "${EVAL_NO_COUNCIL:-}" ] && printf 'review:
+[ -f "$bridge" ] && [ "${AXON_BROTHER:-}" = 1 ] && printf 'review:
     required: true
     probe: council_status
     contract: CONTRACT.md
