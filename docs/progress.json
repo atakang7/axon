@@ -85,6 +85,48 @@
       "prompt_tokens": 5673350,
       "cost_usd": 0.0508,
       "change": "300 s delegate timeout, brother always gets CONTRACT.md"
+    },
+    {
+      "date": "2026-12-18",
+      "version": "v2.17.155",
+      "model": "deepseek-v4.1-flash-1214",
+      "task": "web-3d-turntable",
+      "result": "BUILT",
+      "score": null,
+      "wall_s": 1557,
+      "steps": 68,
+      "tool_calls": 129,
+      "prompt_tokens": 5295059,
+      "cost_usd": 0.048,
+      "change": "brother mentor attached"
+    },
+    {
+      "date": "2026-12-18",
+      "version": "v2.17.158",
+      "model": "deepseek-v4.1-flash-1214",
+      "task": "web-3d-turntable",
+      "result": "BUILT",
+      "score": null,
+      "wall_s": 283,
+      "steps": 25,
+      "tool_calls": 28,
+      "prompt_tokens": 788632,
+      "cost_usd": 0.0137,
+      "change": "brother off: axon runs solo"
+    },
+    {
+      "date": "2026-12-18",
+      "version": "v2.17.160",
+      "model": "deepseek-v4.1-flash-1214",
+      "task": "web-3d-turntable",
+      "result": "BUILT",
+      "score": null,
+      "wall_s": 1085,
+      "steps": 117,
+      "tool_calls": 121,
+      "prompt_tokens": 10047350,
+      "cost_usd": 0.0779,
+      "change": "ownership prompt, runtime gates removed"
     }
   ]
 }
