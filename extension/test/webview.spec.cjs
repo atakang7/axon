@@ -193,6 +193,47 @@ test('copy reaches the host clipboard, and a refusal says so', async ({ page }) 
   await expect(page.getByRole('button', { name: 'Copy response' })).toHaveText('Copy failed');
 });
 
+test('a local clipboard that throws or stalls still reaches the host', async ({ page }) => {
+  // The frame-local route is only a cheap first try: a denied permission
+  // throws before writeText ever returns a promise, and an unfocused document
+  // can leave the promise pending forever. Neither may swallow the copy —
+  // both must fall through to the host, which is the route that works.
+  const state = fixture();
+  state.messages = [{ id: 'a', role: 'assistant', content: 'hello world', status: 'done', events: [] }];
+  await page.evaluate(() => {
+    window.sent = []; window.hostClipboard = { text: null, mode: 'throw' };
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: () => {
+        if (window.hostClipboard.mode === 'throw') throw new DOMException('Read permission denied.', 'NotAllowedError');
+        return new Promise(() => {}); // never settles
+      } },
+      configurable: true,
+    });
+    window.acquireVsCodeApi = () => ({
+      postMessage: m => {
+        window.sent.push(m);
+        if (m.type !== 'copyToClipboard') return;
+        window.hostClipboard.text = m.text;
+        window.postMessage({ type: 'copyResult', id: m.id, ok: true }, '*');
+      },
+      getState: () => ({}), setState: () => {} });
+  });
+  await page.setContent(html());
+  await emit(page, { type: 'hydrate', state });
+
+  await page.getByRole('button', { name: 'Copy response' }).click();
+  await expect(page.getByRole('button', { name: 'Copy response' })).toHaveText('Copied');
+  expect((await sent(page, 'copyToClipboard')).at(-1).text).toBe('hello world');
+
+  // Let the label settle back before the second click, so "Copied" cannot be
+  // left over from the first one and pass without a copy ever happening.
+  await expect(page.getByRole('button', { name: 'Copy response' })).toHaveText('Copy');
+  await page.evaluate(() => { window.hostClipboard.mode = 'stall'; window.hostClipboard.text = null; });
+  await page.getByRole('button', { name: 'Copy response' }).click();
+  await expect.poll(() => page.evaluate(() => window.hostClipboard.text)).toBe('hello world');
+  await expect(page.getByRole('button', { name: 'Copy response' })).toHaveText('Copied');
+});
+
 test('edits show their size, open a diff and undo byte for byte', async ({ page }) => {
   const state = fixture();
   state.meta.edits = [{ Path: 'C:\\projects\\axon\\shop\\money.go' }];
