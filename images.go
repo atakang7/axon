@@ -166,3 +166,34 @@ func withToolImages(msgs []map[string]any) []map[string]any {
 	flush()
 	return out
 }
+
+// namedImages returns the image files a prompt names by path, so they ride on
+// the prompt's own message: a task's target stays in view for the whole task
+// instead of being viewed once and cleared with the tool results.
+func namedImages(text string, have []string) []string {
+	seen := map[string]bool{}
+	for _, p := range have {
+		seen[filepath.Clean(p)] = true
+	}
+	var out []string
+	for _, f := range strings.FieldsFunc(text, func(r rune) bool {
+		return r == ' ' || r == '\n' || r == '\t' || r == '"' || r == '\'' || r == '`' || r == '(' || r == ')' || r == ',' || r == '='
+	}) {
+		f = strings.TrimRight(f, ".:;")
+		switch strings.ToLower(filepath.Ext(f)) {
+		case ".png", ".jpg", ".jpeg", ".webp", ".gif":
+		default:
+			continue
+		}
+		p := filepath.Clean(f)
+		if seen[p] {
+			continue
+		}
+		if st, err := os.Stat(p); err != nil || st.IsDir() || st.Size() > maxImageBytes {
+			continue
+		}
+		seen[p] = true
+		out = append(out, p)
+	}
+	return out
+}

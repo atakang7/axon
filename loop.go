@@ -61,6 +61,7 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 		}
 	}()
 	userInput = a.injectMemory(ctx, userInput)
+	images = append(images, namedImages(userInput, images)...)
 	a.session.Append(Msg{Role: "user", Content: userInput, Images: images})
 	if err := a.session.Save(); err != nil {
 		return StepResult{}, fmt.Errorf("agent: save session: %w", err)
