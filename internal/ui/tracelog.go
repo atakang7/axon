@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -84,6 +85,7 @@ type RunInfo struct {
 type wireLine struct {
 	Role           string          `json:"role"`
 	Call           int             `json:"call"`
+	Same           int             `json:"same,omitempty"` // leading messages unchanged since this role's previous request
 	Messages       []axon.Msg      `json:"messages,omitempty"`
 	Tools          []string        `json:"tools,omitempty"`
 	MaxTokens      int             `json:"max_tokens,omitempty"`
@@ -100,11 +102,29 @@ func NewTraceLog(path string) (*TraceLog, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, fmt.Errorf("trace log: %w", err)
 	}
+	pruneTraces(filepath.Dir(path), traceKeep)
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
 		return nil, fmt.Errorf("trace log: %w", err)
 	}
 	return &TraceLog{file: f, enc: json.NewEncoder(f)}, nil
+}
+
+// traceKeep is how long a trace stays: long enough to look back at a week's
+// runs, short enough that traces never fill a disk.
+const traceKeep = 14 * 24 * time.Hour
+
+// pruneTraces removes trace files older than keep from dir.
+func pruneTraces(dir string, keep time.Duration) {
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		if e.IsDir() || filepath.Ext(e.Name()) != ".jsonl" {
+			continue
+		}
+		if info, err := e.Info(); err == nil && time.Since(info.ModTime()) > keep {
+			_ = os.Remove(filepath.Join(dir, e.Name()))
+		}
+	}
 }
 
 func DefaultTracePath() string {
@@ -167,6 +187,28 @@ type wiretap struct {
 	role  string
 	inner axon.Model
 	calls atomic.Int64
+
+	mu   sync.Mutex
+	prev [][32]byte // hash of each message the previous request sent
+}
+
+// delta returns how many leading messages req shares with the previous
+// request. A turn re-sends the whole conversation, so writing it all each
+// call made one run's trace tens of megabytes; the new tail is what changed.
+func (w *wiretap) delta(msgs []axon.Msg) int {
+	sums := make([][32]byte, len(msgs))
+	for i, m := range msgs {
+		b, _ := json.Marshal(m)
+		sums[i] = sha256.Sum256(b)
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	same := 0
+	for same < len(sums) && same < len(w.prev) && sums[same] == w.prev[same] {
+		same++
+	}
+	w.prev = sums
+	return same
 }
 
 func (w *wiretap) Complete(ctx context.Context, req axon.Request) (*axon.Msg, error) {
@@ -175,7 +217,8 @@ func (w *wiretap) Complete(ctx context.Context, req axon.Request) (*axon.Msg, er
 	for i, spec := range req.Tools {
 		names[i] = spec.Name
 	}
-	w.trace.write(traceLine{Kind: kindWireRequest, Wire: &wireLine{Role: w.role, Call: call, Messages: req.Messages, Tools: names, MaxTokens: req.MaxTokens, ResponseFormat: req.ResponseFormat}})
+	same := w.delta(req.Messages)
+	w.trace.write(traceLine{Kind: kindWireRequest, Wire: &wireLine{Role: w.role, Call: call, Same: same, Messages: req.Messages[same:], Tools: names, MaxTokens: req.MaxTokens, ResponseFormat: req.ResponseFormat}})
 	start := time.Now()
 	reply, err := w.inner.Complete(ctx, req)
 	line := &wireLine{Role: w.role, Call: call, Reply: reply, ElapsedMS: time.Since(start).Milliseconds()}
