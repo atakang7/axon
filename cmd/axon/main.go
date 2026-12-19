@@ -155,6 +155,12 @@ func run() error {
 		}
 		cfg.ModelName = prefs.Model
 	}
+	// AXON_MODEL pins a model for one run (a specialised agent such as a
+	// video factory needs a model that can see), over the editor's pick.
+	if m := strings.TrimSpace(os.Getenv("AXON_MODEL")); m != "" {
+		cfg.ModelName = m
+		prefs.Route = ""
+	}
 	if route := resolveRoute(settings, cfg.Provider, cfg.ModelName, prefs); route != "" {
 		settings = settings.WithRoute(cfg.Provider, cfg.ModelName, route)
 	}
