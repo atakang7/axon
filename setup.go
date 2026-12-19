@@ -317,3 +317,18 @@ func (a *Agent) Close() error {
 
 	return nil
 }
+
+// StartFresh begins a new session for a self-contained task. The previous
+// transcript is kept beside it under its own id, so it stays listable, but
+// none of it rides into the new task: an old history makes the model repeat
+// its old approach, and an over-budget start clears the new task's own work.
+func (a *Agent) StartFresh() {
+	if a.session.Turn > 0 || len(a.session.Messages) > 1 {
+		path := a.SessionPath()
+		keep := strings.TrimSuffix(path, ".json") + "-" + a.session.ID + ".json"
+		if _, err := os.Stat(path); err == nil {
+			_ = os.Rename(path, keep)
+		}
+	}
+	a.Reset()
+}

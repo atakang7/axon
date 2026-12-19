@@ -343,6 +343,7 @@ func runOnce(cfg config.Config, settings axon.Settings, model axon.Model, side s
 		finishRun(cfg, settings, agent.SessionPath(), start, runErr, final)
 	}()
 
+	agent.StartFresh()
 	if _, err := agent.Step(ctx, prompt); err != nil {
 		if errors.Is(err, axon.ErrInterrupted) || errors.Is(err, context.Canceled) {
 			return nil
