@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -28,8 +29,17 @@ func hedgeDelay() time.Duration {
 			return time.Duration(n) * time.Millisecond
 		}
 	}
+	if time.Now().UnixNano() < throttled.Load() {
+		return 0 // the account is being throttled: a second request only adds to it
+	}
 	return 7 * time.Second
 }
+
+// throttled holds when the last 429 stops counting: until then requests are
+// not hedged, since a duplicate request doubles the rate that was refused.
+var throttled atomic.Int64
+
+const throttleQuiet = 2 * time.Minute
 
 // tokenLine is an SSE data line that carries model output, not a keep-alive
 // or an empty role chunk.

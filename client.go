@@ -238,10 +238,13 @@ func (c *Client) open(ctx context.Context, body []byte) (io.ReadCloser, error) {
 	if resp.StatusCode >= 300 {
 		defer resp.Body.Close()
 		detail, _ := io.ReadAll(io.LimitReader(resp.Body, errorBodyLimit))
+		if resp.StatusCode == http.StatusTooManyRequests {
+			throttled.Store(time.Now().Add(throttleQuiet).UnixNano())
+		}
 		return nil, &APIError{
 			Status:     resp.StatusCode,
 			Body:       strings.TrimSpace(string(detail)),
-			RetryAfter: parseRetryAfter(resp.Header.Get("Retry-After")),
+			RetryAfter: max(parseRetryAfter(resp.Header.Get("Retry-After")), parseRateReset(resp.Header.Get("X-RateLimit-Reset"))),
 		}
 	}
 
@@ -670,6 +673,21 @@ func (r *reply) message() *Msg {
 		Reasoning: finalReasoning,
 		ToolCalls: calls,
 	}
+}
+
+// parseRateReset reads X-RateLimit-Reset, the moment (epoch seconds or
+// milliseconds) an account-wide limit lifts: a retry before it only fails
+// again and adds to the rate that tripped it.
+func parseRateReset(v string) time.Duration {
+	n, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64)
+	if err != nil || n <= 0 {
+		return 0
+	}
+	at := time.Unix(n, 0)
+	if n > 1e12 {
+		at = time.UnixMilli(n)
+	}
+	return max(0, time.Until(at))
 }
 
 // parseRetryAfter converts a Retry-After header value to a duration. Most
