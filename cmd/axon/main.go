@@ -332,6 +332,18 @@ func runOnce(cfg config.Config, settings axon.Settings, model axon.Model, side s
 		return err
 	}
 	stopLive, err := goLive(settings, agent.SessionPath())
+	// A one-shot run has no one to tell "close it": it waits for the holder to
+	// finish or go stale, saying so once, instead of exiting with nothing done.
+	for waited := false; errors.Is(err, ErrSessionInUse) && ctx.Err() == nil; waited = true {
+		if !waited {
+			fmt.Fprintf(os.Stderr, "axon: %v; waiting for it\n", err)
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(5 * time.Second):
+		}
+		stopLive, err = goLive(settings, agent.SessionPath())
+	}
 	if err != nil {
 		agent.Close()
 		return err

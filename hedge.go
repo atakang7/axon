@@ -1,6 +1,7 @@
 package axon
 
 import (
+	"fmt"
 	"bufio"
 	"context"
 	"io"
@@ -17,6 +18,10 @@ import (
 // produce a token streams the reply and the other is cancelled.
 
 // hedgeDelay is AXON_HEDGE_MS (0 disables), default 7s.
+// firstTokenLimit bounds the wait for a reply's first token across both
+// hedged attempts; the median is seconds, so a minute is a stuck request.
+const firstTokenLimit = 60 * time.Second
+
 func hedgeDelay() time.Duration {
 	if v, ok := os.LookupEnv("AXON_HEDGE_MS"); ok {
 		if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
@@ -77,8 +82,17 @@ func hedged(ctx context.Context, delay time.Duration, open func(context.Context)
 	var firstErr attempt
 	timer := time.NewTimer(delay)
 	defer timer.Stop()
+	// Both attempts can hang on the same slow route for minutes; past this
+	// bound neither is worth waiting for, and a fresh retry usually answers fast.
+	giveUp := time.NewTimer(firstTokenLimit)
+	defer giveUp.Stop()
 	for {
 		select {
+		case <-giveUp.C:
+			for _, c := range cancels {
+				c()
+			}
+			return attempt{cancel: func() {}, err: fmt.Errorf("%w: no first token in %s", ErrStreamStalled, firstTokenLimit)}
 		case <-timer.C:
 			if len(cancels) == 1 {
 				run()

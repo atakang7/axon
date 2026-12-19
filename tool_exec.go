@@ -356,7 +356,7 @@ func BashOutputTool(shells *BackgroundShells, lim Limits) Tool {
 			}
 			wait := 20
 			if p.Wait != nil {
-				wait = max(0, min(*p.Wait, 30))
+				wait = max(0, min(*p.Wait, 300))
 			}
 			var until *regexp.Regexp
 			if p.Until != "" {
