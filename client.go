@@ -251,16 +251,26 @@ func (c *Client) open(ctx context.Context, body []byte) (io.ReadCloser, error) {
 	return resp.Body, nil
 }
 
-// wireMessages is the conversation as the provider receives it. A reply's
-// reasoning is kept in the log for the user to read, never sent back: it would
-// be paid again on every later request.
+// wireMessages is the conversation as the provider receives it. Reasoning
+// from the current turn (after the last user message) goes back with its
+// reply, so the model continues its plan across tool calls instead of
+// re-deriving it on every call: without it a 2026-12-19 run thought ~3x as
+// much per call and dropped half-made plans. Reasoning from earlier turns is
+// dropped; providers ignore it and it would be paid again.
 func wireMessages(msgs []Msg) []Msg {
-	for i := range msgs {
+	last := -1
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i].Role == "user" {
+			last = i
+			break
+		}
+	}
+	for i := 0; i < last; i++ {
 		if msgs[i].Reasoning == "" {
 			continue
 		}
 		out := append([]Msg(nil), msgs...)
-		for j := i; j < len(out); j++ {
+		for j := i; j < last; j++ {
 			out[j].Reasoning = ""
 		}
 		return out
