@@ -104,11 +104,10 @@ type Agent struct {
 
 	// One-shot note appended as a user message to the next request, for when
 	// the last message is the assistant's own answer; see goalTurnNote.
-	turnNote     string
-	ideal        string    // pinned ideal from brother's last ideal check, this run
-	runawayCount int       // runaway reasoning cuts in the current run; steps down effort after repeated spirals
-	turnStart    time.Time // wall-clock start of the current Step
-	turnStep     int       // 1-based LLM call count in the current Step
+	turnNote  string
+	ideal     string    // pinned ideal from brother's last ideal check, this run
+	turnStart time.Time // wall-clock start of the current Step
+	turnStep  int       // 1-based LLM call count in the current Step
 }
 
 // SetModel changes the model this agent talks to.
@@ -201,90 +200,36 @@ func (a *Agent) initSessionMessages() {
 	a.session.Messages[0] = sys
 }
 
-// maxReasoningChars bounds how much uninterrupted thinking a single call may
-// stream before producing any text or tool call. Models in high-effort mode
-// sometimes spiral into hand-computing math or drafting whole files in
-// thinking; cutting the spiral and nudging once saves minutes per turn.
-var maxReasoningChars = 4500
-
-const runawayReasoningNote = "[runtime note: your previous thinking exceeded 4,500 characters without calling a tool or answering. NEVER draft code, tests, or math in thinking — act now: call delegate_file or brother if the logic is dense, or write/edit files directly.]"
-
 func (a *Agent) chat(ctx context.Context, tools []Tool) (*Msg, error) {
 	if err := a.ensureContextBudget(ctx, tools); err != nil {
 		return nil, err
 	}
 	a.turnStep++
-	baseNote := joinNotes(a.idealNote(), a.clockNote(), a.turnNote)
-	for attempt := 0; attempt < 3; attempt++ {
-		note := baseNote
-		effortOverride := ""
-		switch {
-		case attempt >= 2:
-			note = baseNote
-			effortOverride = "none"
-		case attempt == 1:
-			note = baseNote
-			if strings.EqualFold(a.settings.Model.ReasoningEffort, "low") {
-				effortOverride = "none"
-			} else {
-				effortOverride = "low"
-			}
-		case a.runawayCount >= 3:
-			if strings.EqualFold(a.settings.Model.ReasoningEffort, "low") {
-				effortOverride = "none"
-			} else {
-				effortOverride = "low"
-			}
-		case a.runawayCount >= 2:
-			effortOverride = "medium"
-		}
-		callCtx, cancelCall := context.WithCancel(ctx)
-		reasonChars := 0
-		gotOutput := false
-		runaway := false
-
-		a.emit(ctx, Event{Kind: KindAPICall})
-		msg, err := a.complete(callCtx, a.model, Request{
-			Messages:        withTurnNote(withNudge(a.session.ContextMessages(a.settings.Pruner.ContextWindow()), a.nudge), note),
-			Tools:           toolSpecs(tools),
-			ReasoningEffort: effortOverride,
-			CacheKey:        a.session.ID,
-			Stream: Stream{
-				Route: func(model, reason string) {
-					// Said once while it holds, not before every request.
-					if route := model + " (" + reason + ")"; route != a.lastRoute {
-						a.lastRoute = route
-						a.emit(ctx, Event{Kind: KindInfo, Text: "model route: " + route})
-					}
-				},
-				Token: func(t string) {
-					gotOutput = true
-					a.emit(ctx, Event{Kind: KindToken, Text: t})
-				},
-				Reasoning: func(t string) {
-					reasonChars += len(t)
-					a.emit(ctx, Event{Kind: KindReasoning, Text: t})
-					if attempt < 2 && maxReasoningChars > 0 && !gotOutput && reasonChars > maxReasoningChars && !runaway {
-						runaway = true
-						cancelCall()
-					}
-				},
-				ToolArgs: func(name, delta string) {
-					gotOutput = true
-					a.emit(ctx, Event{Kind: KindToolArgDelta, Tool: &ToolEvent{Name: name, ArgsDelta: delta}})
-				},
+	note := joinNotes(a.idealNote(), a.clockNote(), a.turnNote)
+	a.emit(ctx, Event{Kind: KindAPICall})
+	return a.complete(ctx, a.model, Request{
+		Messages: withTurnNote(withNudge(a.session.ContextMessages(a.settings.Pruner.ContextWindow()), a.nudge), note),
+		Tools:    toolSpecs(tools),
+		CacheKey: a.session.ID,
+		Stream: Stream{
+			Route: func(model, reason string) {
+				// Said once while it holds, not before every request.
+				if route := model + " (" + reason + ")"; route != a.lastRoute {
+					a.lastRoute = route
+					a.emit(ctx, Event{Kind: KindInfo, Text: "model route: " + route})
+				}
 			},
-		}, a.recordUsage(ctx), false)
-		cancelCall()
-
-		if runaway && ctx.Err() == nil {
-			a.runawayCount++
-			a.emit(ctx, Event{Kind: KindInfo, Text: fmt.Sprintf("reasoning exceeded %d chars without acting; nudging model to act", maxReasoningChars)})
-			continue
-		}
-		return msg, err
-	}
-	return nil, context.Canceled
+			Token: func(t string) {
+				a.emit(ctx, Event{Kind: KindToken, Text: t})
+			},
+			Reasoning: func(t string) {
+				a.emit(ctx, Event{Kind: KindReasoning, Text: t})
+			},
+			ToolArgs: func(name, delta string) {
+				a.emit(ctx, Event{Kind: KindToolArgDelta, Tool: &ToolEvent{Name: name, ArgsDelta: delta}})
+			},
+		},
+	}, a.recordUsage(ctx), false)
 }
 
 // recordUsage returns the Stream hooks that add one request's usage to the
