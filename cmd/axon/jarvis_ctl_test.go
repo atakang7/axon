@@ -23,7 +23,7 @@ type fakeRec struct {
 func (r *fakeRec) finish() []byte {
 	pcm := make([]byte, jarvisRate*2/2) // 500 ms, every sample carries the id
 	for i := 0; i < len(pcm); i += 2 {
-		binary.LittleEndian.PutUint16(pcm[i:], uint16(1000+r.id))
+		binary.LittleEndian.PutUint16(pcm[i:], uint16(16384+r.id))
 	}
 	return pcm
 }
@@ -108,7 +108,7 @@ func newWorld(t *testing.T) (*world, *voiceCtl) {
 			if w.sttFail.Load() {
 				return "", errors.New("offline")
 			}
-			return strconv.Itoa(int(binary.LittleEndian.Uint16(wav[44:])) - 1000), nil
+			return strconv.Itoa(int(binary.LittleEndian.Uint16(wav[44:])) - 16384), nil
 		},
 		route: func(ctx context.Context, said string) (string, bool, error) {
 			id, _ := strconv.Atoi(said)
