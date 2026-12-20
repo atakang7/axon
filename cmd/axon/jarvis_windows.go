@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 	"unsafe"
@@ -27,6 +28,8 @@ var (
 	keybd     = user32.NewProc("keybd_event")
 	keyState  = user32.NewProc("GetAsyncKeyState")
 	inOpen    = winmm.NewProc("waveInOpen")
+	inCount   = winmm.NewProc("waveInGetNumDevs")
+	inMsg     = winmm.NewProc("waveInMessage")
 	inPrep    = winmm.NewProc("waveInPrepareHeader")
 	inUnpr    = winmm.NewProc("waveInUnprepareHeader")
 	inAdd     = winmm.NewProc("waveInAddBuffer")
@@ -106,10 +109,42 @@ type atomicTime struct {
 func (a *atomicTime) set(t time.Time) { a.mu.Lock(); a.t = t; a.mu.Unlock() }
 func (a *atomicTime) get() time.Time  { a.mu.Lock(); defer a.mu.Unlock(); return a.t }
 
+// pickMic is the default microphone unless it is Bluetooth: opening a
+// Bluetooth headset's mic drops its audio to hands-free quality, so then the
+// first mic that is not Bluetooth (the built-in one) is used instead.
+func pickMic() uintptr {
+	const mapper = 0xFFFFFFFF
+	var def, flags uint32 = mapper, 0
+	inMsg.Call(mapper, 0x2015, uintptr(unsafe.Pointer(&def)), uintptr(unsafe.Pointer(&flags))) // DRVM_MAPPER_PREFERRED_GET
+	n, _, _ := inCount.Call()
+	if def == mapper || uintptr(def) >= n || !bluetoothMic(uintptr(def)) {
+		return mapper
+	}
+	for i := uintptr(0); i < n; i++ {
+		if !bluetoothMic(i) {
+			return i
+		}
+	}
+	return mapper
+}
+
+// bluetoothMic reports whether input device i sits on a Bluetooth bus.
+func bluetoothMic(i uintptr) bool {
+	var size uint32
+	inMsg.Call(i, 0x080D, uintptr(unsafe.Pointer(&size)), 0) // DRV_QUERYDEVICEINTERFACESIZE
+	if size == 0 {
+		return false
+	}
+	buf := make([]uint16, size/2+1)
+	inMsg.Call(i, 0x080C, uintptr(unsafe.Pointer(&buf[0])), uintptr(size)) // DRV_QUERYDEVICEINTERFACE
+	path := strings.ToLower(windows.UTF16ToString(buf))
+	return strings.Contains(path, "bthenum") || strings.Contains(path, "bthhfenum") || strings.Contains(path, "bthleenum")
+}
+
 func startRecording() (*recorder, error) {
 	r := &recorder{stop: make(chan struct{}), done: make(chan struct{})}
 	f := waveFormat{Tag: 1, Channels: 1, Rate: jarvisRate, ByteRate: jarvisRate * 2, Align: 2, Bits: 16}
-	if rc, _, _ := inOpen.Call(uintptr(unsafe.Pointer(&r.h)), 0xFFFFFFFF, uintptr(unsafe.Pointer(&f)), 0, 0, 0); rc != 0 {
+	if rc, _, _ := inOpen.Call(uintptr(unsafe.Pointer(&r.h)), pickMic(), uintptr(unsafe.Pointer(&f)), 0, 0, 0); rc != 0 {
 		return nil, fmt.Errorf("waveInOpen failed (%d): no microphone?", rc)
 	}
 	for i := range r.hdrs {
