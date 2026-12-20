@@ -270,7 +270,6 @@ func runInteractive(cfg config.Config, settings axon.Settings, model axon.Model,
 		finishRun(cfg, settings, agent.SessionPath(), start, runErr, final)
 	}()
 
-	go envWatchdog(ctx)
 	go func() {
 		if o := findEnvOffer(ctx); len(o.Others) > 0 {
 			bridge.Notice(o.String())

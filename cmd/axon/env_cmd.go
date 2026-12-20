@@ -7,7 +7,6 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strings"
@@ -45,6 +44,9 @@ func runEnv(args []string) error {
 	if err != nil {
 		return err
 	}
+	if os.Getenv(envChildEnv) != "1" {
+		return superviseEnv()
+	}
 	// A daemon runs for days: it takes releases on start, like every axon,
 	// and again every few hours, restarting into the new one.
 	startAutoUpdate()
@@ -58,7 +60,8 @@ func runEnv(args []string) error {
 	}
 	if exe := swapped(); exe != "" {
 		fmt.Fprintf(os.Stderr, "axon env %q: restarting into the new release\n", d.Name)
-		restartDetached(exe)
+		// the supervisor starts the new binary at the same path
+		_ = exe
 	}
 	return nil
 }
@@ -307,15 +310,3 @@ func firstNonEmpty(v ...string) string {
 	return ""
 }
 
-// restartDetached starts exe with this process's arguments and exits without
-// waiting. The daemon has no terminal to hand over, so the old process must
-// not stay alive as a parent: on Windows, waiting chained one idle process per
-// release.
-func restartDetached(exe string) {
-	cmd := exec.Command(exe, os.Args[1:]...)
-	cmd.Env = append(os.Environ(), justUpdatedEnv+"=1")
-	if err := cmd.Start(); err != nil {
-		return // could not start it: carry on in this version
-	}
-	os.Exit(0)
-}

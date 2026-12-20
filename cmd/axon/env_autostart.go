@@ -163,3 +163,18 @@ func home() string {
 	h, _ := os.UserHomeDir()
 	return h
 }
+
+// startDetached starts cmd so it outlives this process.
+func startDetached(cmd []string) error {
+	start := exec.Command(cmd[0], cmd[1:]...)
+	detach(start)
+	if err := start.Start(); err != nil {
+		// the job this runs in may forbid breaking away; start it detached anyway
+		start = exec.Command(cmd[0], cmd[1:]...)
+		detachNoBreakaway(start)
+		if err := start.Start(); err != nil {
+			return err
+		}
+	}
+	return start.Process.Release()
+}
