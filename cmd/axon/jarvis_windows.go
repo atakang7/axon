@@ -3,7 +3,12 @@
 package main
 
 import (
+	"encoding/binary"
 	"fmt"
+	"math"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"runtime"
 	"sync"
 	"time"
@@ -96,7 +101,16 @@ func startRecording() (*recorder, error) {
 		for {
 			h := r.hdrs[next]
 			if h.Flags&1 != 0 { // WHDR_DONE
-				r.pcm = append(r.pcm, r.bufs[next][:h.Recorded]...)
+				chunk := r.bufs[next][:h.Recorded]
+				r.pcm = append(r.pcm, chunk...)
+				var sum float64
+				for i := 0; i+1 < len(chunk); i += 2 {
+					v := float64(int16(binary.LittleEndian.Uint16(chunk[i:]))) / 32768
+					sum += v * v
+				}
+				if len(chunk) > 1 {
+					hud.setLevel(math.Min(1, math.Sqrt(sum/float64(len(chunk)/2))*6))
+				}
 				select {
 				case <-r.stop:
 					return
@@ -139,7 +153,26 @@ func playPCM(pcm []byte, rate int) {
 
 func beep(freq, ms int) { go beepK.Call(uintptr(freq), uintptr(ms)) }
 
-func runJarvis(j *jarvis) error {
+func runJarvis(j *jarvis, foreground bool) error {
+	if !foreground {
+		// Run as a windowless app: start ourselves detached and return.
+		exe, _ := os.Executable()
+		cmd := exec.Command(exe, "jarvis", "-fg")
+		if log, err := os.Create(filepath.Join(jarvisDir(), "jarvis.log")); err == nil {
+			cmd.Stdout, cmd.Stderr = log, log
+		}
+		detach(cmd)
+		if err := cmd.Start(); err != nil {
+			return err
+		}
+		fmt.Println("Jarvis is on: see the orb in your tray. Copilot key to talk.")
+		return nil
+	}
+	name, _ := windows.UTF16PtrFromString("Local\\AxonJarvis")
+	if _, err := windows.CreateMutex(nil, false, name); err == windows.ERROR_ALREADY_EXISTS {
+		return fmt.Errorf("jarvis is already running")
+	}
+	hudShow = hud.set
 	go j.speaker(playPCM)
 	toggles := make(chan struct{}, 1)
 	go func() {
@@ -149,22 +182,24 @@ func runJarvis(j *jarvis) error {
 				r, err := startRecording()
 				if err != nil {
 					fmt.Println(err)
-					beep(300, 300)
+					hud.set(hudError, "No microphone", err.Error(), 3*time.Second)
 					continue
 				}
 				rec = r
-				beep(880, 70)
-				fmt.Println("listeningâ€¦")
+				beep(880, 60)
+				hud.set(hudListen, "Listening", "Copilot key to send", 0)
 				continue
 			}
 			pcm := rec.finish()
 			rec = nil
-			beep(660, 70)
+			hud.setLevel(0)
+			beep(660, 60)
 			go j.handle(pcm)
 		}
 	}()
 
 	runtime.LockOSThread()
+	w := newHUD()
 	cb := windows.NewCallback(func(code int, wparam uintptr, k *kbdHook) uintptr {
 		if code == 0 && k.VK == vkF23 && k.Flags&0x10 == 0 { // not injected
 			if wparam == wmKeyDown || wparam == wmSysDown {
@@ -185,10 +220,14 @@ func runJarvis(j *jarvis) error {
 		return fmt.Errorf("keyboard hook: %v", err)
 	}
 	fmt.Println("Jarvis is on. Press the Copilot key to talk, press again to send.")
+	hud.set(hudSent, "Jarvis online", "Copilot key to talk", 2500*time.Millisecond)
 	var msg [48]byte
 	for {
 		if rc, _, _ := getMsg.Call(uintptr(unsafe.Pointer(&msg[0])), 0, 0, 0); int32(rc) <= 0 {
+			w.trayRemove()
 			return nil
 		}
+		translate.Call(uintptr(unsafe.Pointer(&msg[0])))
+		dispatchMsg.Call(uintptr(unsafe.Pointer(&msg[0])))
 	}
 }

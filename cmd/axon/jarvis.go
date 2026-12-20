@@ -208,6 +208,18 @@ func voice(ctx context.Context, key, text string, summarize bool) ([]byte, error
 	return pcm, s.Err()
 }
 
+// HUD states; the platform HUD draws them, elsewhere they go nowhere.
+const (
+	hudHidden = iota
+	hudListen
+	hudThink
+	hudSent
+	hudSpeak
+	hudError
+)
+
+var hudShow = func(state int, text, sub string, hold time.Duration) {}
+
 // jarvis is the state shared by the platform's key and audio code.
 type jarvis struct {
 	key   string
@@ -215,13 +227,21 @@ type jarvis struct {
 }
 
 type speech struct {
-	text      string
-	summarize bool
+	text, label string
+	summarize   bool
 }
 
-func (j *jarvis) say(text string, summarize bool) {
+func short(s string, n int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if r := []rune(s); len(r) > n {
+		return string(r[:n]) + "â€¦"
+	}
+	return s
+}
+
+func (j *jarvis) say(label, text string, summarize bool) {
 	select {
-	case j.speak <- speech{text, summarize}:
+	case j.speak <- speech{text, label, summarize}:
 	default:
 	}
 }
@@ -234,7 +254,9 @@ func (j *jarvis) speaker(play func(pcm []byte, rate int)) {
 			fmt.Println("voice:", err)
 			continue
 		}
+		hudShow(hudSpeak, s.label, short(s.text, 90), 0)
 		play(pcm, 24000)
+		hudShow(hudHidden, "", "", 0)
 	}
 }
 
@@ -251,13 +273,14 @@ func (j *jarvis) handle(pcm []byte) {
 func (j *jarvis) handleWav(wav []byte) (done chan struct{}) {
 	done = make(chan struct{})
 	start := time.Now()
+	hudShow(hudThink, "Thinking", "", 0)
 	agents := liveAxons()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	h, err := hear(ctx, j.key, wav, agents)
 	if err != nil {
 		fmt.Println("hear:", err)
-		j.say("Sorry, I couldn't hear that.", false)
+		hudShow(hudError, "Couldn't hear that", short(err.Error(), 80), 3*time.Second)
 		close(done)
 		return done
 	}
@@ -270,7 +293,9 @@ func (j *jarvis) handleWav(wav []byte) (done chan struct{}) {
 	}
 	if to == nil {
 		if h.Say != "" {
-			j.say(h.Say, false)
+			j.say("Jarvis", h.Say, false)
+		} else {
+			hudShow(hudError, short(h.Transcript, 60), "No axon matched", 3*time.Second)
 		}
 		close(done)
 		return done
@@ -284,17 +309,19 @@ func (j *jarvis) handleWav(wav []byte) (done chan struct{}) {
 	data, _ := json.Marshal(jarvisRequest{Text: req, Reply: reply})
 	if err := writeAtomic(jarvisPath(to.PID, ".in.json"), data); err != nil {
 		fmt.Println("send:", err)
+		hudShow(hudError, "Couldn't reach "+to.Topic, short(err.Error(), 80), 3*time.Second)
 		close(done)
 		return done
 	}
 	fmt.Printf("sent to %s: %q\n", to.Topic, req)
+	hudShow(hudSent, short(req, 70), "â†’ "+to.Topic, 3*time.Second)
 	go func() {
 		defer close(done)
 		for pidAlive(to.PID) {
 			if b, err := os.ReadFile(reply); err == nil {
 				os.Remove(reply)
 				fmt.Printf("%s answered\n", to.Topic)
-				j.say(to.Topic+": "+string(b), true)
+				j.say(to.Topic, to.Topic+": "+string(b), true)
 				return
 			}
 			time.Sleep(500 * time.Millisecond)
@@ -321,5 +348,5 @@ func jarvisCmd(args []string) error {
 		<-spoken
 		return nil
 	}
-	return runJarvis(j)
+	return runJarvis(j, len(args) > 0 && args[0] == "-fg")
 }

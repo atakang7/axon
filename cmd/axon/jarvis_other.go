@@ -4,6 +4,6 @@ package main
 
 import "errors"
 
-func runJarvis(*jarvis) error { return errors.New("axon jarvis runs on Windows only for now") }
+func runJarvis(*jarvis, bool) error { return errors.New("axon jarvis runs on Windows only for now") }
 
 func playPCM([]byte, int) {}
