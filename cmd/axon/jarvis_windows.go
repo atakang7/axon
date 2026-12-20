@@ -409,6 +409,12 @@ func runJarvisFile(j *jarvis, wav []byte) error {
 	c := newVoiceCtl(jarvisPorts(j))
 	j.ctl = c
 	go c.run()
+	go func() { // measure the providers now and every six hours
+		for {
+			benchProviders(context.Background(), j.key)
+			time.Sleep(benchEvery)
+		}
+	}()
 	c.post(vevent{kind: evFile, pcm: wav})
 	busy := false
 	for quiet := 0; quiet < 15; time.Sleep(20 * time.Millisecond) {
@@ -447,6 +453,12 @@ func runJarvis(j *jarvis, foreground bool) error {
 	j.ctl = c
 	hudShow, hudPending, hudSpeakLevel = hud.set, hud.addPending, c.speakLevel
 	go c.run()
+	go func() { // measure the providers now and every six hours
+		for {
+			benchProviders(context.Background(), j.key)
+			time.Sleep(benchEvery)
+		}
+	}()
 
 	runtime.LockOSThread()
 	w := newHUD(c)

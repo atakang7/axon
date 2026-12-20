@@ -11,20 +11,21 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// The HUD is a small black hole that always shows what Jarvis is really
-// doing, with no text:
+// The HUD is a cloud of green dots flowing like water around a circle. It
+// always shows what Jarvis is really doing, with no text:
 //
-//	idle         faint, breathing slowly
-//	listen       the accretion ring bends with your voice (real mic levels)
-//	no signal    amber, still: the mic is giving nothing
-//	transcribe   particles spiral into the hole
-//	think        violet, spinning while the request is routed
-//	sent         a jet fires upward to the agent
-//	generate     a bright arc runs around the ring
-//	speak        waves roll outward with the spoken audio
-//	paused       frozen
-//	error        red pulse
-//	work         a small amber ember while agents are on a request
+//	perfect circle   all is well
+//	potato           an API call is taking long: the longer, the lumpier
+//	                 and the more it yellows; snaps round when it returns,
+//	                 then lumps again for the next call
+//	idle             dim, breathing, slow flow
+//	listen           the rim ripples with your voice (real mic bands)
+//	no signal        amber, still: the mic is giving nothing
+//	speak            waves run around the rim with the spoken audio
+//	sent             a droplet leaves upward to the agent
+//	work             small droplets orbit while agents are on a request
+//	paused           frozen
+//	error            deep red pulse
 
 var (
 	gdi32       = windows.NewLazySystemDLL("gdi32.dll")
@@ -118,27 +119,27 @@ func (h *hudState) setMic(rms, peak float64, bands [6]float64) {
 func stateColor(s int) [3]float64 {
 	switch s {
 	case hudThink:
-		return [3]float64{0.62, 0.38, 1.0}
+		return [3]float64{0.0, 0.78, 0.6}
 	case hudSent:
-		return [3]float64{0.25, 1.0, 0.6}
+		return [3]float64{0.6, 1.0, 0.7}
 	case hudWork:
-		return [3]float64{1.0, 0.62, 0.2}
+		return [3]float64{0.08, 0.6, 0.3}
 	case hudSpeak:
-		return [3]float64{0.3, 0.62, 1.0}
+		return [3]float64{0.3, 1.0, 0.55}
 	case hudError:
-		return [3]float64{1.0, 0.25, 0.3}
+		return [3]float64{0.9, 0.08, 0.15}
 	case hudTranscribe:
-		return [3]float64{0.5, 0.55, 1.0}
+		return [3]float64{0.08, 0.88, 0.55}
 	case hudGenerate:
-		return [3]float64{0.35, 0.7, 1.0}
+		return [3]float64{0.2, 0.92, 0.42}
 	case hudPaused:
-		return [3]float64{0.45, 0.55, 0.75}
+		return [3]float64{0.08, 0.42, 0.28}
 	case hudIdle:
-		return [3]float64{0.6, 0.72, 1.0}
+		return [3]float64{0.04, 0.55, 0.25}
 	case hudNoSignal:
-		return [3]float64{1.0, 0.7, 0.25}
+		return [3]float64{0.9, 0.62, 0.1}
 	}
-	return [3]float64{0.15, 0.9, 1.0}
+	return [3]float64{0.2, 1.0, 0.45} // listen
 }
 
 // look is what a state asks of the object; frames ease toward it.
@@ -203,6 +204,7 @@ type hudWindow struct {
 	mic        [8]float64 // smoothed rms, peak, bands
 	voice      []float64  // smoothed speaker loudness per frame
 	vis        float64    // drawn visibility, eases toward the state's
+	strain     float64    // how long the current API call is taking, 0 round … 1.4 very lumpy
 	trayRemove func()
 }
 
@@ -325,6 +327,8 @@ type hudSignal struct {
 	level, peak float64    // mic: RMS drives ring intensity, peak particle kick
 	bands       [6]float64 // mic spectrum, bends the ring
 	voice       []float64  // speaker loudness, newest last, one per frame
+	pending     int        // requests agents are still working on
+	strain      float64
 }
 
 // frame draws one frame and pushes it to the layered window: 60 per second
@@ -339,6 +343,7 @@ func (w *hudWindow) frame() {
 	raw := [8]float64{math.Min(1, hud.rms*6), math.Min(1, hud.peak*1.5)}
 	copy(raw[2:], hud.bands[:])
 	quiet := min(now.Sub(hud.heard), now.Sub(hud.since))
+	pending := hud.pending
 	hud.mu.Unlock()
 	if st == hudListen && quiet > 700*time.Millisecond {
 		st, age = hudNoSignal, quiet.Seconds()-0.7
@@ -383,165 +388,136 @@ func (w *hudWindow) frame() {
 		w.clock += dt
 		w.phase += w.cur.spin * dt
 	}
-	sig := hudSignal{level: w.mic[0], peak: w.mic[1], voice: w.voice}
+	// An API call in flight strains the circle, relative to how long that
+	// call usually takes; it snaps back (120 ms) as soon as the call returns.
+	strain := 0.0
+	if budget, ok := map[int]float64{hudTranscribe: 2.5, hudThink: 1.5, hudGenerate: 2}[st]; ok {
+		strain = math.Min(1.4, math.Max(0, (age-0.3)/budget))
+	}
+	if strain > w.strain {
+		w.strain += (strain - w.strain) * (1 - math.Exp(-dt/0.25))
+	} else {
+		w.strain = ease(w.strain, strain)
+	}
+	sig := hudSignal{level: w.mic[0], peak: w.mic[1], voice: w.voice, pending: pending, strain: w.strain}
 	copy(sig.bands[:], w.mic[2:])
 	w.paint(w.clock, st, age, sig)
 	w.push(w.vis)
 }
 
-// paint draws a small black hole: a black shadow, a thin photon ring, a
-// tilted accretion disk swirling around it whose far side is lensed up over
-// the top, plus what each state adds (see the top of this file).
+// paint draws the dot cloud: layers of dots flowing around the shape, the
+// outer ones faster and brighter (water shears), each with a short trail.
 func (w *hudWindow) paint(t float64, st int, age float64, sig hudSignal) {
+	for i := range w.bits {
+		w.bits[i] = 0
+	}
 	s, L := w.scale, w.cur
-	c := L.col
-	cx := float64(w.w)/2 + math.Sin(t*0.5)*2*s
-	cy := float64(w.h) - 62*s + math.Cos(t*0.7)*2*s
+	col := L.col
+	lump := sig.strain
+	for i, warn := range [3]float64{0.8, 0.85, 0.1} { // a slow call yellows
+		col[i] += (warn - col[i]) * math.Min(0.6, lump*0.45)
+	}
+	cx := float64(w.w) / 2
+	cy := float64(w.h) - 62*s
 	if L.shake > 0.05 {
 		cx += math.Sin(t*55) * 3 * s * L.shake * math.Exp(-age*2)
 	}
-	listen := st == hudListen
-	energy := 0.0
-	if listen {
-		energy = sig.level
-	}
-	breath := 0.04 * math.Sin(t*1.8)
+	breath := 0.03 * math.Sin(t*1.6)
 	if st == hudIdle {
-		breath = 0.06 * math.Sin(t*0.9)
+		breath = 0.05 * math.Sin(t*0.9)
 	}
-	rh := 12 * s * L.size * (1 + breath + 0.12*energy)
-	glow := 0.85 + L.rings*0.35 + energy*0.9
+	r0 := 19 * s * L.size * (1 + breath)
+	listen, speak := st == hudListen, st == hudSpeak
+	nv := len(sig.voice)
+	voiceAt := func(back int) float64 {
+		if back < nv {
+			return sig.voice[nv-1-back]
+		}
+		return 0
+	}
+	// rim is the shape's radius at angle a: a circle, lumped by strain,
+	// rippled by the mic bands while listening, by the voice while speaking.
+	rim := func(a float64) float64 {
+		r := 1.0
+		if lump > 0.001 {
+			r += lump * (0.2*math.Cos(2*a+0.35*t+1) + 0.13*math.Cos(3*a-0.5*t+2) + 0.07*math.Cos(5*a+0.8*t))
+		}
+		if listen {
+			band := math.Mod(a/(2*math.Pi)*6+6, 6)
+			j := int(band)
+			f := band - float64(j)
+			f = f * f * (3 - 2*f)
+			r += 0.35*(sig.bands[j]*(1-f)+sig.bands[(j+1)%6]*f) + 0.1*sig.level
+		}
+		if speak {
+			pos := math.Mod(a/(2*math.Pi)+1, 1)
+			r += 0.3 * voiceAt(int(pos*45)) * (0.6 + 0.4*math.Sin(6*a-5*t))
+		}
+		if st == hudError {
+			r += 0.08 * math.Sin(age*9)
+		}
+		return r0 * r
+	}
+	glow := 1.0
 	switch st {
-	case hudError:
-		glow *= 0.55 + 0.45*math.Cos(age*9)
 	case hudIdle:
-		glow *= 0.8 + 0.2*math.Sin(t*0.9)
-	case hudPaused:
-		glow *= 0.7
+		glow = 0.55 + 0.15*math.Sin(t*0.9)
+	case hudError:
+		glow = 0.6 + 0.4*math.Cos(age*9)
+	case hudPaused, hudNoSignal:
+		glow = 0.6
 	}
-	ph := w.phase * 2 * math.Pi
-	const tilt = 0.24
-	rIn, rOut := rh*1.55, rh*3.5
-	jet := 0.0
-	if st == hudSent {
-		jet = math.Max(0, 1-age*0.9)
-	}
-	// speech leaves as waves: the ring at distance d shows the loudness of
-	// what played when that wave left the shadow
-	const waveLen, waveHz = 0.55, 2.6 // in shadow radii, per second
-	waveAt := func(d float64) float64 {
-		lag := (d/rh - 1.2) / (waveLen * waveHz) // seconds since it left
-		i := len(sig.voice) - 1 - int(lag*60)
-		if lag < 0 || i < 0 {
-			return 0
-		}
-		return sig.voice[i]
-	}
-	for y := 0; y < w.h; y++ {
-		fy := float64(y) + 0.5
-		for x := 0; x < w.w; x++ {
-			fx := float64(x) + 0.5
-			dx, dy := fx-cx, fy-cy
-			d := math.Hypot(dx, dy)
-			var r, g, b, al float64
-			add := func(k, hot float64) { // k: intensity, hot: 0 tint .. 1 white
-				r += k * (c[0]*(1-hot) + hot)
-				g += k * (c[1]*(1-hot) + hot)
-				b += k * (c[2]*(1-hot) + hot)
-			}
-			if d < rOut*1.3+4*s || (jet > 0 && math.Abs(dx) < 10*s) {
-				ang := math.Atan2(dy, dx)
-				bend := 1.0
-				if listen { // the voice's spectrum bends the ring
-					var dfm float64
-					for k, a := range sig.bands {
-						dfm += a * 0.07 * math.Sin(float64(k+2)*ang+t*(1+0.7*float64(k)))
-					}
-					bend += dfm + sig.peak*0.04*math.Sin(9*ang-t*14)
-				}
-				q := d / (rh * bend)
-				// lensed far side of the disk: an arc hugging the shadow, strong on top
-				if q > 1 {
-					up := -dy / (d + 1e-9)
-					w8 := 0.35 + 0.65*smooth(-0.3, 0.9, up)
-					tex := 0.8 + 0.2*math.Sin(3*ang+ph*1.4)
-					add(w8*tex*glow*0.95*math.Exp(-math.Pow((q-1.45)/0.28, 2)), 0.25)
-				}
-				// photon ring
-				add(glow*0.8*math.Exp(-math.Pow((q-1.04)/0.035, 2)), 0.55)
-				if st == hudGenerate { // a bright arc running round the ring
-					head := math.Cos(ang - t*5)
-					add(glow*1.1*math.Pow(math.Max(0, head), 10)*math.Exp(-math.Pow((q-1.12)/0.07, 2)), 0.7)
-				}
-				if st == hudSpeak && q > 1.2 {
-					if a := waveAt(d); a > 0.01 {
-						wave := 0.5 + 0.5*math.Cos(2*math.Pi*((q-1.2)/waveLen-t*waveHz))
-						add(a*1.3*math.Pow(wave, 3)*smooth(rOut*1.3, rOut*0.6, d), 0.3)
-					}
-				}
-				// near side of the disk, flattened by the tilt
-				u, v := dx, dy/tilt
-				rd := math.Hypot(u, v) / bend
-				if rd > rIn*0.8 && rd < rOut*1.2 {
-					inFront := dy > 0 || d > rh*1.02
-					if inFront {
-						prof := smooth(rIn*0.8, rIn*1.05, rd) * smooth(rOut*1.2, rOut*0.55, rd) * math.Pow(rIn/rd, 1.6)
-						a := math.Atan2(v, u)
-						// spiral streaks drifting with the spin, faster inside
-						sp := a - ph*(rIn/rd)*1.6 + math.Log(rd/rIn)*1.3
-						tex := 0.72 + 0.28*math.Sin(2*sp)
-						dop := 1 + 0.55*(-u/rd) // approaching side is brighter
-						k := prof * tex * dop * glow * 1.25
-						add(k, smooth(rIn*2.2, rIn, rd)*0.8)
-					}
-				}
-				// relativistic jet out of the pole
-				if jet > 0 && dy < 0 {
-					h := -dy
-					front := (1 - age*0.9) // fades as it travels
-					reach := age * 260 * s
-					if h < reach {
-						wid := 1.2*s + h*0.04
-						k := jet * front * math.Exp(-math.Pow(dx/wid, 2)) * smooth(reach, reach-40*s, h) * smooth(rh*0.6, rh*1.4, h)
-						add(k*1.6, 0.6)
-					}
-				}
-				r, g, b = math.Min(r, 1), math.Min(g, 1), math.Min(b, 1)
-				al = math.Max(r, math.Max(g, b))
-				// the shadow itself: true black, opaque, soft edge
-				if sh := smooth(rh*1.0, rh*0.9, d); sh > 0 && !(dy > 0 && math.Hypot(dx, dy/tilt) > rIn*0.8 && math.Hypot(dx, dy/tilt) < rOut && r+g+b > 0.05) {
-					r, g, b = r*(1-sh), g*(1-sh), b*(1-sh)
-					al = math.Max(al, sh)
-				}
-			}
-			i := (y*w.w + x) * 4
-			w.bits[i], w.bits[i+1], w.bits[i+2], w.bits[i+3] = uint8(b*255), uint8(g*255), uint8(r*255), uint8(al*255)
-		}
-	}
-	// particles in the disk plane
-	dot := func(rr, a, k float64) {
-		px, py := cx+rr*math.Cos(a), cy+rr*math.Sin(a)*tilt
-		if math.Sin(a) < 0 && math.Hypot(px-cx, py-cy) < rh*1.05 {
-			return // behind the shadow
-		}
-		w.splat(px, py, 1.3*s, k, c)
-	}
+	flow := 1.0
 	switch st {
-	case hudTranscribe: // falling in, faster and brighter as they near the shadow
-		const n = 22
+	case hudIdle:
+		flow = 0.3
+	case hudNoSignal:
+		flow = 0.05
+	case hudThink, hudTranscribe, hudGenerate:
+		flow = 1.6
+	}
+	dot := func(x, y, k float64) {
+		w.splat(x, y, 0.8*s, k*glow, col)
+	}
+	const layers = 7
+	for l := 0; l < layers; l++ {
+		f := 0.35 + 0.65*float64(l)/(layers-1)
+		n := int(6 + 30*f)
+		speed := (0.25 + 0.55*f) * flow
+		bright := 0.1 + 0.8*f*f*f
 		for i := 0; i < n; i++ {
-			f := math.Mod(t*0.55+float64(i)/n, 1)
-			rr := rh * (1.05 + 2.9*math.Pow(1-f, 1.4))
-			a := float64(i)*2.39996 + t*0.4 + 2.2/(rr/rh)
-			dot(rr, a, 0.35+0.65*f)
+			fi := float64(i)
+			a := 2*math.Pi*fi/float64(n) + speed*t + float64(l)*0.9 + 0.08*math.Sin(fi*1.7+t*1.3)
+			rr := f*rim(a) + 0.7*s*math.Sin(t*2.1+fi*2.3+float64(l))
+			if listen && l == layers-1 {
+				rr += sig.peak * 7 * s * (0.5 + 0.5*math.Sin(fi*1.7+t*9))
+			}
+			for k := 0; k < 3; k++ { // the dot and its trail
+				b := a - float64(k)*0.06*math.Max(0.3, flow)
+				rk := rr
+				if k > 0 {
+					rk = f*rim(b) + 0.7*s*math.Sin(t*2.1+fi*2.3+float64(l))
+				}
+				dot(cx+math.Cos(b)*rk, cy+math.Sin(b)*rk*0.96, bright*[3]float64{1, 0.3, 0.1}[k])
+			}
 		}
-	case hudListen: // riding the disk, kicked outward by the voice's peaks
-		const n = 16
-		for i := 0; i < n; i++ {
-			base := rIn * (1.1 + 1.1*math.Mod(float64(i)*0.618, 1))
-			a := float64(i)*2.39996 + ph*(rIn/base)*0.5
-			kick := sig.peak * 9 * s * (0.5 + 0.5*math.Sin(float64(i)*1.7+t*9))
-			dot(base+kick, a, 0.25+0.6*sig.level)
+	}
+	// agents still working: small droplets orbiting the cloud
+	for d := 0; d < min(sig.pending, 4); d++ {
+		a := t*0.8 + float64(d)*2*math.Pi/float64(min(sig.pending, 4))
+		ox, oy := cx+math.Cos(a)*r0*1.6, cy+math.Sin(a)*r0*1.6*0.96
+		for i := 0; i < 6; i++ {
+			b := float64(i)*1.047 + t*2
+			dot(ox+math.Cos(b)*2.2*s, oy+math.Sin(b)*2.2*s, 0.55)
+		}
+	}
+	// sent: a droplet leaves upward to the agent
+	if st == hudSent && age < 1.2 {
+		y := cy - r0 - age*age*90*s
+		fade := 1 - age/1.2
+		for i := 0; i < 9; i++ {
+			b := float64(i) * 0.698
+			dot(cx+math.Cos(b)*3*s*(1+age), y+math.Sin(b)*3*s, fade)
 		}
 	}
 }
@@ -555,7 +531,7 @@ func (w *hudWindow) splat(x, y, rad, k float64, col [3]float64) {
 			}
 			e := k * math.Exp(-(math.Pow(float64(px)+0.5-x, 2)+math.Pow(float64(py)+0.5-y, 2))/(rad*rad))
 			i := (py*w.w + px) * 4
-			for ch, cv := range [3]float64{col[2]*0.6 + 0.4, col[1]*0.6 + 0.4, col[0]*0.6 + 0.4} {
+			for ch, cv := range [3]float64{col[2], col[1], col[0]} {
 				w.bits[i+ch] = uint8(math.Min(255, float64(w.bits[i+ch])+e*cv*255))
 			}
 			w.bits[i+3] = uint8(math.Min(255, math.Max(float64(w.bits[i+3]), float64(max(w.bits[i], w.bits[i+1], w.bits[i+2])))))

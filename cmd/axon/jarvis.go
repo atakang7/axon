@@ -32,7 +32,7 @@ const (
 	jarvisRouteModel = "deepseek/deepseek-v4.1-flash-1214"
 	jarvisSpeakModel = "fish-audio/s3-pro:free"
 	jarvisSpeakRate  = 44100
-	jarvisVoice      = "711cf3ed00ab441a8f54a45058047b7a" // Fish library "Verity"; JARVIS_VOICE overrides
+	jarvisVoice      = "933563129e564b19a115bedd57b7406a" // Fish library "Sarah", a soft female voice; JARVIS_VOICE overrides
 	jarvisRate       = 16000
 )
 
@@ -250,36 +250,6 @@ func speakStream(ctx context.Context, key, text string, out func([]byte)) error 
 }
 
 // chat runs one text-only call on the routing model.
-func chat(ctx context.Context, key, prompt string, asJSON bool) (string, error) {
-	req := map[string]any{"model": jarvisRouteModel, "messages": []any{map[string]string{"role": "user", "content": prompt}},
-		"reasoning": map[string]any{"enabled": false}, "provider": map[string]any{"sort": "latency"}}
-	if asJSON {
-		req["response_format"] = map[string]string{"type": "json_object"}
-	}
-	data, _ := json.Marshal(req)
-	var text string
-	err := retryOnce(ctx, func() error {
-		resp, err := openRouter(ctx, key, "chat/completions", "application/json", data)
-		if err != nil {
-			return err
-		}
-		defer resp.Body.Close()
-		var out struct {
-			Choices []struct {
-				Message struct {
-					Content string `json:"content"`
-				} `json:"message"`
-			} `json:"choices"`
-		}
-		if err := json.NewDecoder(resp.Body).Decode(&out); err != nil || len(out.Choices) == 0 {
-			return errors.New("no answer from " + jarvisRouteModel)
-		}
-		text = out.Choices[0].Message.Content
-		return nil
-	})
-	return text, err
-}
-
 func jsonObject(s string) string {
 	if i, j := strings.Index(s, "{"), strings.LastIndex(s, "}"); i >= 0 && j > i {
 		return s[i : j+1]
@@ -313,6 +283,7 @@ type jarvis struct {
 // route picks the axon the words are for and delivers them to its inbox.
 // It returns what Jarvis should say instead when they are for no axon.
 func (j *jarvis) route(ctx context.Context, said string) (string, bool, error) {
+	said = clip(said)
 	agents := liveAxons()
 	var list strings.Builder
 	for _, a := range agents {
@@ -378,7 +349,7 @@ func (j *jarvis) route(ctx context.Context, said string) (string, bool, error) {
 
 // direct has Jarvis turn an agent's report into one spoken line, or none.
 func (j *jarvis) direct(ctx context.Context, report string) (string, error) {
-	out, err := chat(ctx, j.key, "A coding agent the user asked something just reported back. Decide what Jarvis tells the user, if anything.\n\nReport:\n"+report+
+	out, err := chat(ctx, j.key, "A coding agent the user asked something just reported back. Decide what Jarvis tells the user, if anything.\n\nReport:\n"+clip(report)+
 		"\n\nReply with JSON only: {\"say\": \"...\"}\n\n"+jarvisPersona, true)
 	if err != nil {
 		return "", err
