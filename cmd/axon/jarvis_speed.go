@@ -29,7 +29,6 @@ const (
 	maxPerMinute = 12  // paid calls
 	maxPerDay    = 400 // paid calls
 	maxOutTokens = 300 // per call
-	maxPrice     = 4.0 // USD per million completion tokens
 	benchEvery   = 6 * time.Hour
 	maxSaid      = 1200 // characters of speech or agent report sent on
 )
@@ -45,6 +44,8 @@ func jarvisDailyUSD() float64 {
 type provSpeed struct {
 	TTFT float64   `json:"ttft"` // seconds, smoothed
 	TPS  float64   `json:"tps"`  // tokens per second, smoothed
+	In   float64   `json:"in"`   // USD per prompt token
+	Out  float64   `json:"out"`  // USD per completion token
 	Fail int       `json:"fail"` // failures in a row
 	At   time.Time `json:"at"`
 }
@@ -56,6 +57,7 @@ type speedBoard struct {
 	Day     string                `json:"day"`
 	DayN    int                   `json:"day_calls"`
 	DayUSD  float64               `json:"day_usd"`
+	Prompt  float64               `json:"prompt_tokens"` // a typical call's prompt, learned from real calls
 	minute  []time.Time
 	names   map[string]string // provider display name -> tag of the last pick
 	path    string
@@ -82,26 +84,61 @@ func (b *speedBoard) saveLocked() {
 	}
 }
 
-// score is the expected seconds for a typical line; lower is faster.
-func (p *provSpeed) score() float64 {
+// seconds is the expected time for a typical line.
+func (p *provSpeed) seconds() float64 {
 	if p.TPS <= 0 {
 		return math.Inf(1)
 	}
 	return p.TTFT + speedTokens/p.TPS + float64(p.Fail)*5
 }
 
-// order is the fastest three measured providers, best first.
+// score weighs speed against price equally: twice as fast is worth twice
+// the price, no more. Lower is better.
+func (b *speedBoard) score(p *provSpeed) float64 {
+	prompt := b.Prompt
+	if prompt == 0 {
+		prompt = 1000
+	}
+	usd := prompt*p.In + speedTokens*p.Out
+	if usd <= 0 {
+		return math.Inf(1) // price unknown until measured
+	}
+	return p.seconds() * usd
+}
+
+// jarvisBaseProvider goes first on every call; JARVIS_PROVIDER overrides.
+func jarvisBaseProvider() string {
+	if v := os.Getenv("JARVIS_PROVIDER"); v != "" {
+		return v
+	}
+	return "cloudflare"
+}
+
+// order is the base provider, then the two best measured ones for speed
+// per dollar as fallbacks.
 func (b *speedBoard) order() []string {
+	base := jarvisBaseProvider()
+	out := []string{base}
+	for _, t := range b.ranked() {
+		if t != base && len(out) < 3 {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// ranked is every measured provider, best speed per dollar first.
+func (b *speedBoard) ranked() []string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	var tags []string
 	for t, p := range b.Prov {
-		if !math.IsInf(p.score(), 1) {
+		if !math.IsInf(b.score(p), 1) {
 			tags = append(tags, t)
 		}
 	}
-	sort.Slice(tags, func(i, j int) bool { return b.Prov[tags[i]].score() < b.Prov[tags[j]].score() })
-	return tags[:min(3, len(tags))]
+	sort.Slice(tags, func(i, j int) bool { return b.score(b.Prov[tags[i]]) < b.score(b.Prov[tags[j]]) })
+	return tags
 }
 
 func (b *speedBoard) record(tag string, ttft, tps float64, err error) {
@@ -125,6 +162,17 @@ func (b *speedBoard) record(tag string, ttft, tps float64, err error) {
 	}
 	p.At = time.Now()
 	b.saveLocked()
+}
+
+func (b *speedBoard) price(tag string, in, out float64) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	p := b.Prov[tag]
+	if p == nil {
+		p = &provSpeed{}
+		b.Prov[tag] = p
+	}
+	p.In, p.Out = in, out
 }
 
 var errBudget = errors.New("jarvis spend limit reached")
@@ -172,6 +220,7 @@ type streamStat struct {
 	provider  string
 	ttft, tps float64
 	cost      float64
+	prompt    int
 }
 
 // chatStream makes one streamed chat call with the given provider routing
@@ -212,6 +261,7 @@ func chatStream(ctx context.Context, key, prompt string, asJSON bool, provider m
 				} `json:"delta"`
 			} `json:"choices"`
 			Usage *struct {
+				Prompt     int     `json:"prompt_tokens"`
 				Completion int     `json:"completion_tokens"`
 				Cost       float64 `json:"cost"`
 			} `json:"usage"`
@@ -235,7 +285,7 @@ func chatStream(ctx context.Context, key, prompt string, asJSON bool, provider m
 			text.WriteString(ev.Choices[0].Delta.Content)
 		}
 		if ev.Usage != nil {
-			tokens, st.cost = ev.Usage.Completion, ev.Usage.Cost
+			tokens, st.cost, st.prompt = ev.Usage.Completion, ev.Usage.Cost, ev.Usage.Prompt
 		}
 	}
 	board.cost(st.cost)
@@ -258,7 +308,7 @@ func chatStream(ctx context.Context, key, prompt string, asJSON bool, provider m
 // and learns from how fast the answer came.
 func chat(ctx context.Context, key, prompt string, asJSON bool) (string, error) {
 	order := board.order()
-	provider := map[string]any{"sort": "latency", "max_price": map[string]any{"completion": maxPrice}}
+	provider := map[string]any{"sort": "latency"}
 	if len(order) > 0 {
 		provider["order"] = order
 	}
@@ -277,6 +327,11 @@ func chat(ctx context.Context, key, prompt string, asJSON bool) (string, error) 
 		}
 		if tag != "" {
 			board.record(tag, st.ttft, st.tps, err)
+		}
+		if err == nil && st.prompt > 0 {
+			board.mu.Lock()
+			board.Prompt += (float64(st.prompt) - board.Prompt) * 0.3
+			board.mu.Unlock()
 		}
 		if err == nil {
 			board.logLine(fmt.Sprintf("chat via %s: first token %.0f ms, %.0f tok/s, $%.6f", st.provider, st.ttft*1000, st.tps, st.cost))
@@ -311,6 +366,7 @@ func benchProviders(ctx context.Context, key string) {
 				Tag     string `json:"tag"`
 				Status  int    `json:"status"`
 				Pricing struct {
+					Prompt     string `json:"prompt"`
 					Completion string `json:"completion"`
 				} `json:"pricing"`
 			} `json:"endpoints"`
@@ -326,10 +382,12 @@ func benchProviders(ctx context.Context, key string) {
 	var spent float64
 	var mu sync.Mutex
 	for _, e := range out.Data.Endpoints {
-		price, _ := strconv.ParseFloat(e.Pricing.Completion, 64)
-		if e.Status != 0 || price*1e6 > maxPrice || e.Tag == "" {
+		if e.Status != 0 || e.Tag == "" {
 			continue
 		}
+		in, _ := strconv.ParseFloat(e.Pricing.Prompt, 64)
+		out, _ := strconv.ParseFloat(e.Pricing.Completion, 64)
+		board.price(e.Tag, in, out)
 		wg.Add(1)
 		go func(tag string) {
 			defer wg.Done()

@@ -23,15 +23,16 @@ func TestJarvisSpendLimits(t *testing.T) {
 	}
 }
 
-func TestJarvisFastestOrder(t *testing.T) {
-	b := &speedBoard{Prov: map[string]*provSpeed{
-		"slow":  {TTFT: 0.9, TPS: 80},
-		"fast":  {TTFT: 0.2, TPS: 600},
-		"burst": {TTFT: 0.6, TPS: 900},
-		"down":  {TTFT: 0.1, TPS: 700, Fail: 3},
-		"none":  {},
+func TestJarvisProviderOrder(t *testing.T) {
+	t.Setenv("JARVIS_PROVIDER", "")
+	b := &speedBoard{Prompt: 1000, Prov: map[string]*provSpeed{
+		"pricey":     {TTFT: 0.3, TPS: 300, In: 1e-6, Out: 2e-6}, // fast but 5x the price
+		"cheap":      {TTFT: 0.4, TPS: 450, In: 0.2e-6, Out: 0.4e-6},
+		"slowcheap":  {TTFT: 2.0, TPS: 60, In: 0.1e-6, Out: 0.2e-6},
+		"down":       {TTFT: 0.1, TPS: 700, In: 0.2e-6, Out: 0.3e-6, Fail: 3},
+		"cloudflare": {TTFT: 0.5, TPS: 100, In: 0.3e-6, Out: 0.3e-6},
 	}}
-	if o := b.order(); len(o) != 3 || o[0] != "fast" || o[1] != "burst" || o[2] != "slow" {
+	if o := b.order(); len(o) != 3 || o[0] != "cloudflare" || o[1] != "cheap" || o[2] != "slowcheap" {
 		t.Fatalf("order %v", o)
 	}
 }

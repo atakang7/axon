@@ -16,6 +16,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -171,7 +172,7 @@ func openRouter(ctx context.Context, key, path, ctype string, body []byte) (*htt
 	return resp, nil
 }
 
-var speakerTag = regexp.MustCompile(`<\|[^|]*\|>`)
+var speakerTag = regexp.MustCompile(`<\|[^|]*\|>|\[[^\]]*\]`) // speaker and sound tags: <|speaker:0|>, [noise]
 
 // transcribe turns the clip into text with the speech model.
 func transcribe(ctx context.Context, key string, wav []byte) (string, error) {
@@ -278,6 +279,38 @@ type jarvis struct {
 	key     string
 	ctl     *voiceCtl
 	pending atomic.Int32 // requests an agent is still working on
+	mu      sync.Mutex
+	talk    []string // the conversation so far, oldest first
+}
+
+// remember adds a line to the conversation Jarvis carries into every prompt,
+// kept across restarts in jarvis/conversation.json.
+func (j *jarvis) remember(line string) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.talk == nil {
+		if data, err := os.ReadFile(filepath.Join(jarvisDir(), "conversation.json")); err == nil {
+			_ = json.Unmarshal(data, &j.talk)
+		}
+	}
+	j.talk = append(j.talk, time.Now().Format("15:04 ")+clip(line))
+	if len(j.talk) > 40 {
+		j.talk = j.talk[len(j.talk)-40:]
+	}
+	if data, err := json.Marshal(j.talk); err == nil {
+		_ = writeAtomic(filepath.Join(jarvisDir(), "conversation.json"), data)
+	}
+}
+
+func (j *jarvis) conversation() string {
+	j.remember("") // loads it on first use
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.talk = j.talk[:len(j.talk)-1]
+	if len(j.talk) == 0 {
+		return "Conversation so far: none yet.\n\n"
+	}
+	return "Conversation so far, oldest first (use it: names, what was asked, what was said):\n" + strings.Join(j.talk, "\n") + "\n\n"
 }
 
 // route picks the axon the words are for and delivers them to its inbox.
@@ -296,8 +329,10 @@ func (j *jarvis) route(ctx context.Context, said string) (string, bool, error) {
 	if list.Len() == 0 {
 		list.WriteString("(none running)\n")
 	}
-	prompt := "You are Jarvis, the user's voice front for their running Axon coding agents. " +
-		"The user said (Turkish or English): " + strconv.Quote(said) + "\n\nAgents:\n" + list.String() + "\n" +
+	history := j.conversation()
+	prompt := "You are Jarvis, the user's voice front for their running Axon coding agents, and a knowledgeable assistant: " +
+		"answer general questions yourself from your own knowledge and from the conversation. " + history +
+		"The user now said (Turkish or English): " + strconv.Quote(said) + "\n\nAgents:\n" + list.String() + "\n" +
 		"Decide which agent it is for. Reply with JSON only: {\"target\": <agent id, or 0 if it is for you or matches none>, " +
 		"\"request\": \"the request to send the agent, in the user's own words and language, without the agent's name\", " +
 		"\"say\": \"what Jarvis says out loud now, or empty. When target is set say nothing (the request just goes). When target is 0, answer it.\"}\n\n" + jarvisPersona
@@ -310,6 +345,10 @@ func (j *jarvis) route(ctx context.Context, said string) (string, bool, error) {
 		return "", false, fmt.Errorf("unreadable routing answer: %s", out)
 	}
 	fmt.Printf("heard %q -> %d\n", said, r.Target)
+	j.remember("User: " + said)
+	if r.Say != "" {
+		j.remember("Jarvis: " + r.Say)
+	}
 	var to *jarvisPresence
 	for i := range agents {
 		if agents[i].PID == r.Target {
@@ -330,6 +369,7 @@ func (j *jarvis) route(ctx context.Context, said string) (string, bool, error) {
 		return "", false, err
 	}
 	fmt.Printf("sent to %s: %q\n", to.Topic, req)
+	j.remember(fmt.Sprintf("Jarvis sent to agent %q: %s", to.Topic, req))
 	j.pending.Add(1)
 	hudPending(1)
 	go func() {
@@ -349,7 +389,8 @@ func (j *jarvis) route(ctx context.Context, said string) (string, bool, error) {
 
 // direct has Jarvis turn an agent's report into one spoken line, or none.
 func (j *jarvis) direct(ctx context.Context, report string) (string, error) {
-	out, err := chat(ctx, j.key, "A coding agent the user asked something just reported back. Decide what Jarvis tells the user, if anything.\n\nReport:\n"+clip(report)+
+	j.remember("An agent reported: " + report)
+	out, err := chat(ctx, j.key, j.conversation()+"A coding agent the user asked something just reported back (the last line above). Decide what Jarvis tells the user, if anything.\n\nReport:\n"+clip(report)+
 		"\n\nReply with JSON only: {\"say\": \"...\"}\n\n"+jarvisPersona, true)
 	if err != nil {
 		return "", err
@@ -358,6 +399,9 @@ func (j *jarvis) direct(ctx context.Context, report string) (string, error) {
 		Say string `json:"say"`
 	}
 	json.Unmarshal([]byte(jsonObject(out)), &v)
+	if v.Say != "" {
+		j.remember("Jarvis: " + v.Say)
+	}
 	return v.Say, nil
 }
 
