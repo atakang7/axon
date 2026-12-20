@@ -1,9 +1,9 @@
 package axon
 
 import (
-	"fmt"
 	"bufio"
 	"context"
+	"fmt"
 	"io"
 	"os"
 	"regexp"

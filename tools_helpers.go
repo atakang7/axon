@@ -1,12 +1,12 @@
 package axon
 
 import (
-	"time"
 	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 	"unicode/utf8"
 )
 
