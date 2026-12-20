@@ -34,17 +34,9 @@ func autostartInstall(cmd []string) (string, error) {
 		}
 		// Started directly, not through conhost: conhost --headless exits at
 		// once when its input and output lead nowhere, as they do here.
-		start := exec.Command(cmd[0], cmd[1:]...)
-		detach(start)
-		if err := start.Start(); err != nil {
-			// the job this runs in may forbid breaking away; start it detached anyway
-			start = exec.Command(cmd[0], cmd[1:]...)
-			detachNoBreakaway(start)
-			if err := start.Start(); err != nil {
-				return "", fmt.Errorf("axon env install: registered for login, but could not start it now: %w", err)
-			}
+		if err := startDetached(cmd); err != nil {
+			return "", fmt.Errorf("axon env install: registered for login, but could not start it now: %w", err)
 		}
-		_ = start.Process.Release()
 		return runKey + `\` + runValue, nil
 	case "darwin":
 		path := filepath.Join(home(), "Library", "LaunchAgents", launchLabel+".plist")
@@ -131,7 +123,7 @@ func systemdService(cmd []string) string {
 		quoted[i] = `"` + strings.ReplaceAll(a, `"`, `\"`) + `"`
 	}
 	return "[Unit]\nDescription=axon env daemon\n\n[Service]\nExecStart=" + strings.Join(quoted, " ") +
-		"\nRestart=on-failure\n\n[Install]\nWantedBy=default.target\n"
+		"\nRestart=always\nRestartSec=1\n\n[Install]\nWantedBy=default.target\n"
 }
 
 func winQuote(cmd []string) string {
