@@ -172,7 +172,7 @@ func runJarvis(j *jarvis, foreground bool) error {
 	if _, err := windows.CreateMutex(nil, false, name); err == windows.ERROR_ALREADY_EXISTS {
 		return fmt.Errorf("jarvis is already running")
 	}
-	hudShow = hud.set
+	hudShow, hudPending, hudVoice = hud.set, hud.addPending, hud.setVoice
 	go j.speaker(playPCM)
 	toggles := make(chan struct{}, 1)
 	go func() {

@@ -238,9 +238,14 @@ const (
 	hudSent
 	hudSpeak
 	hudError
+	hudWork
 )
 
-var hudShow = func(state int, text, sub string, hold time.Duration) {}
+var (
+	hudShow    = func(state int, text, sub string, hold time.Duration) {}
+	hudPending = func(delta int) {}            // requests agents are working on
+	hudVoice   = func(pcm []byte, rate int) {} // the answer about to play
+)
 
 // jarvis is the state shared by the platform's key and audio code.
 type jarvis struct {
@@ -276,6 +281,7 @@ func (j *jarvis) speaker(play func(pcm []byte, rate int)) {
 			fmt.Println("voice:", err)
 			continue
 		}
+		hudVoice(pcm, jarvisSpeakRate)
 		hudShow(hudSpeak, s.label, short(s.text, 90), 0)
 		play(pcm, jarvisSpeakRate)
 		hudShow(hudHidden, "", "", 0)
@@ -336,9 +342,11 @@ func (j *jarvis) handleWav(wav []byte) (done chan struct{}) {
 		return done
 	}
 	fmt.Printf("sent to %s: %q\n", to.Topic, req)
-	hudShow(hudSent, short(req, 70), "\u2192 "+to.Topic, 3*time.Second)
+	hudPending(1)
+	hudShow(hudSent, short(req, 70), "\u2192 "+to.Topic, 1200*time.Millisecond)
 	go func() {
 		defer close(done)
+		defer hudPending(-1)
 		for pidAlive(to.PID) {
 			if b, err := os.ReadFile(reply); err == nil {
 				os.Remove(reply)
@@ -370,5 +378,28 @@ func jarvisCmd(args []string) error {
 		<-spoken
 		return nil
 	}
+	if len(args) > 0 && args[0] == "-demo" {
+		go jarvisDemo()
+		return runJarvis(j, true)
+	}
 	return runJarvis(j, len(args) > 0 && args[0] == "-fg")
+}
+
+// jarvisDemo walks the HUD through every state so its look can be judged.
+func jarvisDemo() {
+	time.Sleep(3 * time.Second)
+	for {
+		hudShow(hudListen, "", "", 3*time.Second)
+		time.Sleep(3 * time.Second)
+		hudShow(hudThink, "", "", 0)
+		time.Sleep(2500 * time.Millisecond)
+		hudPending(1)
+		hudShow(hudSent, "", "", 1200*time.Millisecond)
+		time.Sleep(4 * time.Second)
+		hudPending(-1)
+		hudShow(hudSpeak, "", "", 3*time.Second)
+		time.Sleep(3 * time.Second)
+		hudShow(hudError, "", "", 1500*time.Millisecond)
+		time.Sleep(3 * time.Second)
+	}
 }

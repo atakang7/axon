@@ -3,24 +3,23 @@
 package main
 
 import (
-	"image"
-	"image/color"
 	"math"
-	"os"
 	"sync"
 	"time"
-	"unicode/utf8"
 	"unsafe"
 
-	"golang.org/x/image/font"
-	"golang.org/x/image/font/basicfont"
-	"golang.org/x/image/font/opentype"
-	"golang.org/x/image/math/fixed"
 	"golang.org/x/sys/windows"
 )
 
-// The HUD: a glass pill near the bottom of the screen with a living orb,
-// drawn per pixel into a layered window, plus a tray icon to quit.
+// The HUD is one living object, no text. Its colour, shape and motion say
+// what the backend is doing:
+//
+//	listen  cyan, surface ripples with your voice
+//	think   violet, folds and spins while hearing and routing
+//	sent    green, throws a droplet up and away to the agent
+//	work    small amber ember with a satellite: an agent is on it
+//	speak   blue, pulses with the spoken answer
+//	error   red, shudders and fades
 
 var (
 	gdi32       = windows.NewLazySystemDLL("gdi32.dll")
@@ -51,25 +50,49 @@ var (
 )
 
 type hudState struct {
-	mu          sync.Mutex
-	state       int
-	text, sub   string
-	until       time.Time // a passing state hides itself then
-	level       float64   // mic level 0..1
-	vis         float64   // drawn visibility, eases toward shown/hidden
-	quitRequest bool
+	mu      sync.Mutex
+	state   int
+	since   time.Time
+	until   time.Time // a passing state ends then
+	level   float64   // mic level 0..1
+	pending int       // requests an agent is still working on
+	vis     float64   // drawn visibility, eases toward shown/hidden
+	env     []float64 // loudness of the answer being spoken, 100 per second
+	envAt   time.Time
 }
 
 var hud = &hudState{}
 
-func (h *hudState) set(state int, text, sub string, hold time.Duration) {
+// rest is the state to fall back to: an ember while agents work, else nothing.
+func (h *hudState) rest() int {
+	if h.pending > 0 {
+		return hudWork
+	}
+	return hudHidden
+}
+
+func (h *hudState) set(state int, _, _ string, hold time.Duration) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.state, h.text, h.sub = state, text, sub
-	h.until = time.Time{}
+	if state == hudHidden {
+		state = h.rest()
+	}
+	if state != h.state {
+		h.since = time.Now()
+	}
+	h.state, h.until = state, time.Time{}
 	if hold > 0 {
 		h.until = time.Now().Add(hold)
 	}
+}
+
+func (h *hudState) addPending(d int) {
+	h.mu.Lock()
+	h.pending += d
+	if h.state == hudWork || h.state == hudHidden {
+		h.state = h.rest()
+	}
+	h.mu.Unlock()
 }
 
 func (h *hudState) setLevel(v float64) {
@@ -78,48 +101,85 @@ func (h *hudState) setLevel(v float64) {
 	h.mu.Unlock()
 }
 
+// setVoice records the loudness envelope of 16-bit mono PCM about to play.
+func (h *hudState) setVoice(pcm []byte, rate int) {
+	step := rate / 100
+	var env []float64
+	for i := 0; i+2*step <= len(pcm); i += 2 * step {
+		var sum float64
+		for k := i; k < i+2*step; k += 2 {
+			v := float64(int16(uint16(pcm[k])|uint16(pcm[k+1])<<8)) / 32768
+			sum += v * v
+		}
+		env = append(env, math.Min(1, math.Sqrt(sum/float64(step))*4))
+	}
+	h.mu.Lock()
+	h.env, h.envAt = env, time.Now()
+	h.mu.Unlock()
+}
+
 func stateColor(s int) [3]float64 {
 	switch s {
 	case hudThink:
-		return [3]float64{0.62, 0.42, 1.0}
+		return [3]float64{0.62, 0.38, 1.0}
 	case hudSent:
-		return [3]float64{0.3, 1.0, 0.62}
+		return [3]float64{0.25, 1.0, 0.6}
+	case hudWork:
+		return [3]float64{1.0, 0.62, 0.2}
 	case hudSpeak:
-		return [3]float64{0.35, 0.72, 1.0}
+		return [3]float64{0.3, 0.62, 1.0}
 	case hudError:
-		return [3]float64{1.0, 0.32, 0.38}
+		return [3]float64{1.0, 0.25, 0.3}
 	}
-	return [3]float64{0.2, 0.92, 1.0}
+	return [3]float64{0.15, 0.9, 1.0}
+}
+
+// look is what a state asks of the object; frames ease toward it.
+type look struct {
+	col                [3]float64
+	size, wobble, spin float64
+	rings, sat, shake  float64
+	lobes              float64
+}
+
+func lookOf(s int) look {
+	l := look{col: stateColor(s), size: 1, wobble: 0.05, spin: 0.3, lobes: 3}
+	switch s {
+	case hudThink:
+		l.size, l.wobble, l.spin, l.rings, l.lobes = 0.9, 0.16, 2.2, 1, 2
+	case hudSent:
+		l.size, l.wobble, l.spin = 0.8, 0.08, 0.6
+	case hudWork:
+		l.size, l.wobble, l.spin, l.sat = 0.42, 0.04, 0.25, 1
+	case hudSpeak:
+		l.size, l.wobble, l.spin, l.lobes = 0.95, 0.06, 0.4, 5
+	case hudError:
+		l.size, l.wobble, l.shake = 0.8, 0.1, 1
+	}
+	return l
+}
+
+func mixLook(a, b look, k float64) look {
+	m := func(x, y float64) float64 { return x + (y-x)*k }
+	for i := range a.col {
+		a.col[i] = m(a.col[i], b.col[i])
+	}
+	a.size, a.wobble, a.spin = m(a.size, b.size), m(a.wobble, b.wobble), m(a.spin, b.spin)
+	a.rings, a.sat, a.shake, a.lobes = m(a.rings, b.rings), m(a.sat, b.sat), m(a.shake, b.shake), m(a.lobes, b.lobes)
+	return a
 }
 
 type hudWindow struct {
 	hwnd, mem  uintptr
 	bits       []byte
-	img        *image.RGBA
 	w, h       int
 	x, y       int32
 	scale      float64
-	big, small font.Face
 	start      time.Time
-	col        [3]float64 // eased colour
+	last       time.Time
+	phase      float64 // integrated spin
+	cur        look
 	trayRemove func()
-}
-
-func loadFace(size float64) font.Face {
-	for _, f := range []string{`C:\Windows\Fonts\bahnschrift.ttf`, `C:\Windows\Fonts\segoeui.ttf`} {
-		data, err := os.ReadFile(f)
-		if err != nil {
-			continue
-		}
-		ft, err := opentype.Parse(data)
-		if err != nil {
-			continue
-		}
-		if face, err := opentype.NewFace(ft, &opentype.FaceOptions{Size: size, DPI: 72, Hinting: font.HintingFull}); err == nil {
-			return face
-		}
-	}
-	return basicfont.Face7x13
 }
 
 type wndClassEx struct {
@@ -167,12 +227,11 @@ func newHUD() *hudWindow {
 	if d, _, _ := dpiSystem.Call(); d > 0 {
 		scale = float64(d) / 96
 	}
-	w := &hudWindow{scale: scale, start: time.Now(), col: stateColor(hudListen)}
-	w.w, w.h = int(340*scale), int(56*scale)
+	w := &hudWindow{scale: scale, start: time.Now(), last: time.Now(), cur: lookOf(hudListen)}
+	w.w, w.h = int(150*scale), int(190*scale)
 	sw, _, _ := sysMetrics.Call(0)
 	sh, _, _ := sysMetrics.Call(1)
-	w.x, w.y = int32((int(sw)-w.w)/2), int32(int(sh)-w.h-int(64*scale))
-	w.big, w.small = loadFace(14*scale), loadFace(11*scale)
+	w.x, w.y = int32((int(sw)-w.w)/2), int32(int(sh)-w.h-int(40*scale))
 
 	name, _ := windows.UTF16PtrFromString("AxonJarvisHUD")
 	wc := wndClassEx{Proc: windows.NewCallback(w.proc), ClassName: name}
@@ -190,7 +249,6 @@ func newHUD() *hudWindow {
 	bmp, _, _ := dibSection.Call(w.mem, uintptr(unsafe.Pointer(&bi)), 0, uintptr(unsafe.Pointer(&bits)), 0, 0)
 	selectObj.Call(w.mem, bmp)
 	w.bits = unsafe.Slice((*byte)(bits), w.w*w.h*4)
-	w.img = image.NewRGBA(image.Rect(0, 0, w.w, w.h))
 
 	nid := notifyIconData{Wnd: w.hwnd, ID: 1, Flags: 0x1 | 0x2 | 0x4, CallbackMessage: wmTray, Icon: orbIcon()}
 	nid.Size = uint32(unsafe.Sizeof(nid))
@@ -226,153 +284,128 @@ func (w *hudWindow) proc(hwnd, msg, wparam, lparam uintptr) uintptr {
 	return r
 }
 
+func smooth(e0, e1, x float64) float64 {
+	t := math.Max(0, math.Min(1, (x-e0)/(e1-e0)))
+	return t * t * (3 - 2*t)
+}
+
 // frame draws one frame and pushes it to the layered window.
 func (w *hudWindow) frame() {
+	now := time.Now()
+	dt := math.Min(0.05, now.Sub(w.last).Seconds())
+	w.last = now
 	hud.mu.Lock()
-	if !hud.until.IsZero() && time.Now().After(hud.until) {
-		hud.state, hud.until = hudHidden, time.Time{}
+	if !hud.until.IsZero() && now.After(hud.until) {
+		hud.state, hud.until, hud.since = hud.rest(), time.Time{}, now
 	}
-	st, text, sub, level := hud.state, hud.text, hud.sub, hud.level
+	st, level, age := hud.state, hud.level, now.Sub(hud.since).Seconds()
+	voice := 0.0
+	if st == hudSpeak && len(hud.env) > 0 {
+		if i := int(now.Sub(hud.envAt).Seconds() * 100); i >= 0 && i < len(hud.env) {
+			voice = hud.env[i]
+		}
+	}
 	target := 1.0
 	if st == hudHidden {
 		target = 0
 	}
-	hud.vis += (target - hud.vis) * 0.18
+	hud.vis += (target - hud.vis) * (1 - math.Exp(-dt*8))
 	vis := hud.vis
 	hud.mu.Unlock()
 	if vis < 0.01 && target == 0 {
 		w.push(0)
 		return
 	}
-	want := stateColor(st)
-	for i := range w.col {
-		w.col[i] += (want[i] - w.col[i]) * 0.12
+	if st != hudHidden {
+		w.cur = mixLook(w.cur, lookOf(st), 1-math.Exp(-dt*6))
 	}
-	t := time.Since(w.start).Seconds()
-	w.paint(t, st, level)
-	w.text(text, sub)
-	w.shadow()
+	w.phase += w.cur.spin * dt
+	t := now.Sub(w.start).Seconds()
+	w.paint(t, st, age, level, voice)
 	w.push(vis)
 }
 
-func smooth(e0, e1, x float64) float64 {
-	t := math.Max(0, math.Min(1, (x-e0)/(e1-e0)))
-	return t * t * (3 - 2*t)
-}
-
-func (w *hudWindow) paint(t float64, st int, level float64) {
-	s, W, H := w.scale, float64(w.w), float64(w.h)
-	c := w.col
-	cx, cy := H/2, H/2
-	speed, arc := 0.22, 0.32
-	pulse := 0.06 * math.Sin(t*3.1)
-	switch st {
-	case hudThink:
-		speed, arc, pulse = 0.9, 0.22, 0.04*math.Sin(t*9)
-	case hudSpeak:
-		pulse = 0.1 * math.Abs(math.Sin(t*7.3)) * (0.6 + 0.4*math.Sin(t*2.3))
+// paint draws the object: a fluid blob with a hot core, a soft halo, and
+// per-state extras (orbit rings, a satellite, a thrown droplet).
+func (w *hudWindow) paint(t float64, st int, age, level, voice float64) {
+	s, L := w.scale, w.cur
+	c := L.col
+	cx := float64(w.w)/2 + math.Sin(t*0.7)*3*s
+	cy := float64(w.h) - 75*s + math.Cos(t*0.9)*3*s
+	if L.shake > 0.05 {
+		cx += math.Sin(t*55) * 4 * s * L.shake * math.Exp(-age*2)
 	}
-	r0 := 7 * s * (1 + pulse + 0.6*level)
-	_ = W
-	pix := w.img.Pix
+	energy := 0.0
+	switch st {
+	case hudListen:
+		energy = level
+	case hudSpeak:
+		energy = voice
+	}
+	r0 := 26 * s * L.size * (1 + 0.05*math.Sin(t*2.2) + 0.35*energy)
+	wob := L.wobble + 0.22*energy
+	ph := w.phase * 2 * math.Pi
+	n := L.lobes
+	// droplet thrown toward the agent, and satellite of a working agent
+	dropY := cy - r0 - age*220*s
+	dropR := 7 * s * math.Max(0, 1-age*1.1)
+	satA := t * 1.6
+	satX, satY := cx+math.Cos(satA)*r0*2.1, cy+math.Sin(satA)*r0*0.9
 	for y := 0; y < w.h; y++ {
 		fy := float64(y) + 0.5
 		for x := 0; x < w.w; x++ {
 			fx := float64(x) + 0.5
-			r, g, b, a := 0.0, 0.0, 0.0, 0.0
-			// orb
 			dx, dy := fx-cx, fy-cy
 			d := math.Hypot(dx, dy)
-			if d < r0+20*s {
-				core := smooth(r0, 0, d)
-				halo := math.Exp(-math.Pow((d-r0)/(4*s), 2)) * 0.9
-				white := math.Pow(core, 5) * 0.9
-				in := math.Pow(core, 1.4)*1.3 + halo
-				// rotating arcs
-				ang := math.Atan2(dy, dx)/(2*math.Pi) + 0.5
-				r1, r2 := r0+6*s, r0+10*s
-				if f := math.Mod(ang-t*speed+10, 1); f < arc {
-					in += math.Exp(-math.Pow((d-r1)/(0.8*s), 2)) * smooth(0, 0.06, f) * smooth(arc, arc-0.06, f)
+			var in, white float64
+			if d < r0*2.6+30*s {
+				a := math.Atan2(dy, dx)
+				edge := r0 * (1 + wob*(0.6*math.Sin(n*a+ph)+0.4*math.Sin((n+2)*a-ph*1.3+t*1.7)+0.3*math.Sin((n+5)*a+t*3.1)*energy))
+				q := d / edge
+				core := smooth(1.02, 0, q)
+				in = math.Pow(core, 0.8)*0.9 + math.Exp(-math.Pow((q-1)/0.18, 2))*0.9 + math.Exp(-(q-1)*3)*0.25*smooth(0.9, 1.2, q)
+				white = math.Pow(smooth(0.75, 0, q), 3) * 0.95
+				// inner swirl gives the body depth
+				in += 0.25 * core * math.Sin(3*a-ph*2+d/(6*s))
+				if L.rings > 0.02 {
+					ra := math.Mod(a/(2*math.Pi)+0.5-w.phase*0.7+10, 1)
+					rr := math.Exp(-math.Pow((d-r0*1.55)/(1.2*s), 2)) * smooth(0, 0.05, ra) * smooth(0.35, 0.28, ra)
+					rb := math.Mod(a/(2*math.Pi)+0.5+w.phase*1.1+10, 1)
+					rr += 0.7 * math.Exp(-math.Pow((d-r0*1.9)/(1*s), 2)) * smooth(0, 0.04, rb) * smooth(0.2, 0.15, rb)
+					in += L.rings * rr
 				}
-				if f := math.Mod(ang+t*speed*1.7+10, 1); f < arc*0.55 {
-					in += 0.55 * math.Exp(-math.Pow((d-r2)/(0.7*s), 2))
-				}
-				// tick ring
-				if math.Mod(ang*48, 1) < 0.18 {
-					in += 0.25 * math.Exp(-math.Pow((d-(r2+4*s))/(0.7*s), 2))
-				}
-				r, g, b = c[0]*in+white, c[1]*in+white, c[2]*in+white
-				r, g, b = math.Min(r, 1), math.Min(g, 1), math.Min(b, 1)
-				a = math.Max(r, math.Max(g, b))
 			}
-			i := y*w.img.Stride + x*4
-			pix[i], pix[i+1], pix[i+2], pix[i+3] = uint8(r*255), uint8(g*255), uint8(b*255), uint8(a*255)
-		}
-	}
-
-}
-
-// bars draws a small live waveform at the pill's right end.
-func (w *hudWindow) bars(t, level float64) {
-	s := w.scale
-	n, bw, gap := 9, int(3*s), int(4*s)
-	x0 := w.w - int(H2(w)) - n*(bw+gap)
-	for i := 0; i < n; i++ {
-		amp := 0.15 + 0.85*math.Abs(math.Sin(t*6+float64(i)*0.9))*math.Min(1, 0.25+level*2)
-		hgt := int(amp * 30 * s)
-		x := x0 + i*(bw+gap)
-		for y := w.h/2 - hgt/2; y < w.h/2+hgt/2; y++ {
-			for xx := x; xx < x+bw; xx++ {
-				j := y*w.img.Stride + xx*4
-				w.img.Pix[j] = uint8(math.Min(255, float64(w.img.Pix[j])+w.col[0]*200))
-				w.img.Pix[j+1] = uint8(math.Min(255, float64(w.img.Pix[j+1])+w.col[1]*200))
-				w.img.Pix[j+2] = uint8(math.Min(255, float64(w.img.Pix[j+2])+w.col[2]*200))
+			if st == hudSent && dropR > 0.2 {
+				dd := math.Hypot(fx-cx, (fy-dropY)*0.7)
+				in += smooth(dropR, 0, dd)*1.2 + math.Exp(-math.Pow(dd/(dropR*1.8+1), 2))*0.6
+				// trail
+				if fy > dropY && fy < cy-r0*0.5 {
+					in += 0.35 * math.Exp(-math.Pow((fx-cx)/(2*s), 2)) * math.Max(0, 1-age*1.1)
+				}
 			}
+			if L.sat > 0.05 {
+				ds := math.Hypot(fx-satX, fy-satY)
+				in += L.sat * (smooth(3*s, 0, ds)*1.2 + math.Exp(-math.Pow(ds/(6*s), 2))*0.4)
+				// faint orbit path
+				ox, oy := dx/(r0*2.1), dy/(r0*0.9)
+				in += L.sat * 0.12 * math.Exp(-math.Pow((math.Hypot(ox, oy)-1)/0.04, 2))
+			}
+			r := math.Min(1, c[0]*in+white)
+			g := math.Min(1, c[1]*in+white)
+			b := math.Min(1, c[2]*in+white)
+			al := math.Max(r, math.Max(g, b))
+			i := (y*w.w + x) * 4
+			w.bits[i], w.bits[i+1], w.bits[i+2], w.bits[i+3] = uint8(b*255), uint8(g*255), uint8(r*255), uint8(al*255)
 		}
 	}
 }
 
-func H2(w *hudWindow) float64 { return float64(w.h) * 0.42 }
-
-func fit(face font.Face, s string, max fixed.Int26_6) string {
-	if font.MeasureString(face, s) <= max {
-		return s
-	}
-	for len(s) > 0 && font.MeasureString(face, s+"ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦") > max {
-		_, n := utf8.DecodeLastRuneInString(s)
-		s = s[:len(s)-n]
-	}
-	return s + "ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦"
-}
-
-func (w *hudWindow) text(text, sub string) {
-	s := w.scale
-	x := int(float64(w.h) - 4*s)
-	max := fixed.I(w.w - x - int(4*s))
-	if sub == "" {
-		d := font.Drawer{Dst: w.img, Src: image.NewUniform(color.RGBA{235, 245, 255, 255}), Face: w.big,
-			Dot: fixed.P(x, w.h/2+int(5*s))}
-		d.DrawString(fit(w.big, text, max))
-		return
-	}
-	d := font.Drawer{Dst: w.img, Src: image.NewUniform(color.RGBA{235, 245, 255, 255}), Face: w.big,
-		Dot: fixed.P(x, w.h/2-int(1*s))}
-	d.DrawString(fit(w.big, text, max))
-	col := color.RGBA{uint8(w.col[0] * 255), uint8(w.col[1] * 255), uint8(w.col[2] * 255), 255}
-	d = font.Drawer{Dst: w.img, Src: image.NewUniform(col), Face: w.small, Dot: fixed.P(x, w.h/2+int(13*s))}
-	d.DrawString(fit(w.small, sub, max))
-}
-
-// push copies the RGBA frame (premultiplied) into the BGRA DIB and shows it.
+// push shows the frame (already premultiplied BGRA in the DIB).
 func (w *hudWindow) push(vis float64) {
-	src := w.img.Pix
-	for i := 0; i < len(src); i += 4 {
-		w.bits[i], w.bits[i+1], w.bits[i+2], w.bits[i+3] = src[i+2], src[i+1], src[i], src[i+3]
-	}
 	pos := [2]int32{w.x, w.y}
 	size := [2]int32{int32(w.w), int32(w.h)}
 	zero := [2]int32{}
-	blend := uint32(0) | uint32(uint8(vis*255))<<16 | 1<<24 // AC_SRC_OVER, alpha, AC_SRC_ALPHA
+	blend := uint32(uint8(vis*255))<<16 | 1<<24 // AC_SRC_OVER, alpha, AC_SRC_ALPHA
 	screen, _, _ := getDC.Call(0)
 	updLayered.Call(w.hwnd, screen, uintptr(unsafe.Pointer(&pos)), uintptr(unsafe.Pointer(&size)), w.mem,
 		uintptr(unsafe.Pointer(&zero)), 0, uintptr(unsafe.Pointer(&blend)), 2)
@@ -409,30 +442,4 @@ func orbIcon() uintptr {
 	}{1, 0, 0, mask, color}
 	h, _, _ := createIcon.Call(uintptr(unsafe.Pointer(&info)))
 	return h
-}
-
-// shadow gives text a soft dark halo so it reads on any background.
-func (w *hudWindow) shadow() {
-	p := w.img.Pix
-	out := make([]byte, len(p))
-	copy(out, p)
-	st := w.img.Stride
-	for y := 2; y < w.h-2; y++ {
-		for x := w.h - 8; x < w.w-2; x++ {
-			i := y*st + x*4
-			if p[i+3] > 0 {
-				continue
-			}
-			m := 0
-			for dy := -2; dy <= 2; dy++ {
-				for dx := -2; dx <= 2; dx++ {
-					if v := int(p[i+dy*st+dx*4+3]); v > m {
-						m = v
-					}
-				}
-			}
-			out[i+3] = uint8(m * 3 / 5)
-		}
-	}
-	copy(p, out)
 }
