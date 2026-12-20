@@ -31,7 +31,7 @@ const (
 	jarvisRouteModel = "deepseek/deepseek-v4.1-flash-1214"
 	jarvisSpeakModel = "fish-audio/s3-pro:free"
 	jarvisSpeakRate  = 44100
-	jarvisVoice      = "marin"
+	jarvisVoice      = "711cf3ed00ab441a8f54a45058047b7a" // Fish library "Verity"; JARVIS_VOICE overrides
 	jarvisRate       = 16000
 )
 
@@ -203,7 +203,7 @@ func hear(ctx context.Context, key string, wav []byte, agents []jarvisPresence) 
 		"The user said (Turkish or English): " + strconv.Quote(said) + "\n\nAgents:\n" + list.String() + "\n" +
 		"Decide which agent it is for. Reply with JSON only: {\"target\": <agent id, or 0 if it is for you or matches none>, " +
 		"\"request\": \"the request to send the agent, in the user's own words and language, without the agent's name\", " +
-		"\"say\": \"if target is 0: a short spoken answer (e.g. what the agents are), else empty\"}"
+		"\"say\": \"what Jarvis says out loud now, or empty. When target is set say nothing (the request just goes). When target is 0, answer it.\"}\n\n" + jarvisPersona
 	text, err := chat(ctx, key, prompt, true)
 	if err != nil {
 		return jarvisHeard{Transcript: said}, err
@@ -219,15 +219,42 @@ func hear(ctx context.Context, key string, wav []byte, agents []jarvisPresence) 
 	return h, nil
 }
 
-// voice turns text into 16-bit mono PCM at jarvisSpeakRate. summarize first
-// boils a coding agent's report down to a sentence or two.
-func voice(ctx context.Context, key, text string, summarize bool) ([]byte, error) {
-	if summarize {
-		if s, err := chat(ctx, key, "Tell the user what this coding agent's report says in one or two short spoken sentences, in the report's language. No code, no paths, no markdown. Report:\n"+text, false); err == nil && s != "" {
-			text = s
+// jarvisPersona is how Jarvis talks: the routing and reply prompts both end
+// with it, so every spoken line is written by the same character.
+const jarvisPersona = `How Jarvis speaks (every "say"):
+- A calm, dry-witted, quietly confident assistant who knows the work. Never chatty, never servile, no "certainly" or "great question".
+- Extremely short: 2 to 12 words. One beat, like a line in a film.
+- Same language as the user (Turkish or English).
+- Lead with tone tags in square brackets that the voice engine performs and never reads, e.g. [calm], [amused], [dry], [softly], [satisfied], [concerned], [chuckles], [sighs]. One or two tags, placed where the tone changes.
+- Only what matters: the outcome, or the one thing the user must know or decide. No code, paths, numbers or lists unless that single fact is the point.
+- Silence is often right: return an empty say when there is nothing worth saying aloud.`
+
+// voice turns text into 16-bit mono PCM at jarvisSpeakRate. A coding agent's
+// report goes through Jarvis first, who may decide it needs no words at all;
+// then voice returns nil.
+func voice(ctx context.Context, key, text string, report bool) ([]byte, error) {
+	if report {
+		out, err := chat(ctx, key, "A coding agent the user asked something just reported back. Decide what Jarvis tells the user, if anything.\n\nReport:\n"+text+
+			"\n\nReply with JSON only: {\"say\": \"...\"}\n\n"+jarvisPersona, true)
+		if err != nil {
+			return nil, err
 		}
+		var v struct {
+			Say string `json:"say"`
+		}
+		if i, j := strings.Index(out, "{"), strings.LastIndex(out, "}"); i >= 0 && j > i {
+			json.Unmarshal([]byte(out[i:j+1]), &v)
+		}
+		text = v.Say
 	}
-	body, _ := json.Marshal(map[string]string{"model": jarvisSpeakModel, "input": text, "response_format": "pcm"})
+	if strings.TrimSpace(text) == "" {
+		return nil, nil
+	}
+	ref := jarvisVoice
+	if v := os.Getenv("JARVIS_VOICE"); v != "" {
+		ref = v
+	}
+	body, _ := json.Marshal(map[string]string{"model": jarvisSpeakModel, "voice": ref, "input": text, "response_format": "pcm"})
 	return postAudio(ctx, key, "speech", "application/json", bytes.NewReader(body))
 }
 
@@ -280,6 +307,9 @@ func (j *jarvis) speaker(play func(pcm []byte, rate int)) {
 		pcm, err := voice(context.Background(), j.key, s.text, s.summarize)
 		if err != nil {
 			fmt.Println("voice:", err)
+			continue
+		}
+		if len(pcm) == 0 { // Jarvis chose silence
 			continue
 		}
 		hudVoice(pcm, jarvisSpeakRate)
