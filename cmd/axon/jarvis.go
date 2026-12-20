@@ -16,14 +16,15 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	axon "github.com/atakang7/axon/v2"
 )
 
-// axon jarvis: a voice front for the axons running on this machine. A key
-// toggles the mic; one model call hears the clip and picks the axon it is
-// for; the request goes into that axon's inbox (jarvis_inbox.go) and its
+// axon jarvis: a voice front for the axons running on this machine. Hold
+// Right Ctrl to talk; the clip is transcribed, a small model picks the axon it
+// is for, the request goes into that axon's inbox (jarvis_inbox.go) and its
 // answer comes back spoken.
 
 const (
@@ -90,45 +91,84 @@ func wavBytes(pcm []byte, rate int) []byte {
 	return b.Bytes()
 }
 
-func openRouter(ctx context.Context, key string, body map[string]any) (*http.Response, error) {
-	data, _ := json.Marshal(body)
-	req, _ := http.NewRequestWithContext(ctx, "POST", "https://openrouter.ai/api/v1/chat/completions", bytes.NewReader(data))
-	req.Header.Set("Authorization", "Bearer "+key)
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode != 200 {
-		msg, _ := io.ReadAll(resp.Body)
+// jarvisHTTP keeps one warm connection to OpenRouter for every call.
+var jarvisHTTP = &http.Client{Transport: &http.Transport{
+	MaxIdleConnsPerHost: 4,
+	IdleConnTimeout:     90 * time.Second,
+	ForceAttemptHTTP2:   true,
+}}
+
+// warmHTTP opens the connection (TLS included) so the next real call skips it.
+func warmHTTP() {
+	req, _ := http.NewRequest("HEAD", "https://openrouter.ai/api/v1/models", nil)
+	if resp, err := jarvisHTTP.Do(req); err == nil {
 		resp.Body.Close()
-		return nil, fmt.Errorf("openrouter %d: %s", resp.StatusCode, msg)
 	}
-	return resp, nil
 }
 
-type jarvisHeard struct {
-	Transcript string `json:"transcript"`
-	Target     int    `json:"target"`
-	Request    string `json:"request"`
-	Say        string `json:"say"`
+type httpStatusErr struct {
+	code  int
+	body  string
+	after time.Duration
 }
 
-// postAudio calls an OpenRouter audio endpoint and returns the body.
-func postAudio(ctx context.Context, key, path, ctype string, body io.Reader) ([]byte, error) {
-	req, _ := http.NewRequestWithContext(ctx, "POST", "https://openrouter.ai/api/v1/audio/"+path, body)
+func (e *httpStatusErr) Error() string {
+	if e.code == 429 {
+		return fmt.Sprintf("openrouter quota: retry after %s", e.after)
+	}
+	return fmt.Sprintf("openrouter %d: %s", e.code, e.body)
+}
+
+func statusErr(resp *http.Response) error {
+	msg, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
+	e := &httpStatusErr{code: resp.StatusCode, body: string(msg)}
+	if s, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil {
+		e.after = time.Duration(s) * time.Second
+	}
+	return e
+}
+
+// retryOnce runs fn and, on a transient failure (network, 5xx, 429 with a
+// delay that fits the deadline), runs it once more.
+func retryOnce(ctx context.Context, fn func() error) error {
+	err := fn()
+	if err == nil || ctx.Err() != nil {
+		return err
+	}
+	wait := 250 * time.Millisecond
+	var he *httpStatusErr
+	if errors.As(err, &he) {
+		switch {
+		case he.code == 429 && he.after > 0:
+			wait = he.after
+		case he.code < 500 && he.code != 429:
+			return err
+		}
+	}
+	if dl, ok := ctx.Deadline(); ok && time.Until(dl) < wait+time.Second {
+		return err
+	}
+	select {
+	case <-time.After(wait):
+	case <-ctx.Done():
+		return err
+	}
+	return fn()
+}
+
+func openRouter(ctx context.Context, key, path, ctype string, body []byte) (*http.Response, error) {
+	req, _ := http.NewRequestWithContext(ctx, "POST", "https://openrouter.ai/api/v1/"+path, bytes.NewReader(body))
 	req.Header.Set("Authorization", "Bearer "+key)
 	req.Header.Set("Content-Type", ctype)
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := jarvisHTTP.Do(req)
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
-	data, err := io.ReadAll(resp.Body)
 	if resp.StatusCode != 200 {
-		return nil, fmt.Errorf("openrouter %d: %s", resp.StatusCode, data)
+		defer resp.Body.Close()
+		return nil, statusErr(resp)
 	}
-	return data, err
+	return resp, nil
 }
 
 var speakerTag = regexp.MustCompile(`<\|[^|]*\|>`)
@@ -141,53 +181,139 @@ func transcribe(ctx context.Context, key string, wav []byte) (string, error) {
 	fw, _ := mw.CreateFormFile("file", "clip.wav")
 	fw.Write(wav)
 	mw.Close()
-	data, err := postAudio(ctx, key, "transcriptions", mw.FormDataContentType(), &body)
-	if err != nil {
-		return "", err
+	var text string
+	err := retryOnce(ctx, func() error {
+		resp, err := openRouter(ctx, key, "audio/transcriptions", mw.FormDataContentType(), body.Bytes())
+		if err != nil {
+			return err
+		}
+		defer resp.Body.Close()
+		var out struct {
+			Text string `json:"text"`
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+			return err
+		}
+		text = strings.TrimSpace(speakerTag.ReplaceAllString(out.Text, ""))
+		return nil
+	})
+	return text, err
+}
+
+func jarvisVoiceRef() string {
+	if v := os.Getenv("JARVIS_VOICE"); v != "" {
+		return v
 	}
-	var out struct {
-		Text string `json:"text"`
+	return jarvisVoice
+}
+
+// speakStream synthesizes text and hands 16-bit mono PCM at jarvisSpeakRate
+// to out as it arrives. It retries once only if nothing has arrived yet.
+func speakStream(ctx context.Context, key, text string, out func([]byte)) error {
+	body, _ := json.Marshal(map[string]string{"model": jarvisSpeakModel, "voice": jarvisVoiceRef(), "input": text, "response_format": "pcm"})
+	got := false
+	attempt := func() error {
+		resp, err := openRouter(ctx, key, "audio/speech", "application/json", body)
+		if err != nil {
+			return err
+		}
+		defer resp.Body.Close()
+		buf := make([]byte, 8192)
+		var odd []byte
+		for {
+			n, err := resp.Body.Read(buf)
+			if n > 0 {
+				chunk := append(odd, buf[:n]...)
+				even := len(chunk) &^ 1
+				odd = append([]byte(nil), chunk[even:]...)
+				if even > 0 {
+					got = true
+					out(append([]byte(nil), chunk[:even]...))
+				}
+			}
+			if err == io.EOF {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+		}
 	}
-	if err := json.Unmarshal(data, &out); err != nil {
-		return "", err
+	err := attempt()
+	if err != nil && !got {
+		err = retryOnce(ctx, func() error { return err })
+		if err == nil {
+			return attempt()
+		}
 	}
-	return strings.TrimSpace(speakerTag.ReplaceAllString(out.Text, "")), nil
+	return err
 }
 
 // chat runs one text-only call on the routing model.
 func chat(ctx context.Context, key, prompt string, asJSON bool) (string, error) {
-	body := map[string]any{"model": jarvisRouteModel, "messages": []any{map[string]string{"role": "user", "content": prompt}},
+	req := map[string]any{"model": jarvisRouteModel, "messages": []any{map[string]string{"role": "user", "content": prompt}},
 		"reasoning": map[string]any{"enabled": false}, "provider": map[string]any{"sort": "latency"}}
 	if asJSON {
-		body["response_format"] = map[string]string{"type": "json_object"}
+		req["response_format"] = map[string]string{"type": "json_object"}
 	}
-	resp, err := openRouter(ctx, key, body)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	var out struct {
-		Choices []struct {
-			Message struct {
-				Content string `json:"content"`
-			} `json:"message"`
-		} `json:"choices"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil || len(out.Choices) == 0 {
-		return "", errors.New("no answer from " + jarvisRouteModel)
-	}
-	return out.Choices[0].Message.Content, nil
+	data, _ := json.Marshal(req)
+	var text string
+	err := retryOnce(ctx, func() error {
+		resp, err := openRouter(ctx, key, "chat/completions", "application/json", data)
+		if err != nil {
+			return err
+		}
+		defer resp.Body.Close()
+		var out struct {
+			Choices []struct {
+				Message struct {
+					Content string `json:"content"`
+				} `json:"message"`
+			} `json:"choices"`
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&out); err != nil || len(out.Choices) == 0 {
+			return errors.New("no answer from " + jarvisRouteModel)
+		}
+		text = out.Choices[0].Message.Content
+		return nil
+	})
+	return text, err
 }
 
-// hear transcribes the clip, then routes the words to an agent.
-func hear(ctx context.Context, key string, wav []byte, agents []jarvisPresence) (jarvisHeard, error) {
-	said, err := transcribe(ctx, key, wav)
-	if err != nil {
-		return jarvisHeard{}, err
+func jsonObject(s string) string {
+	if i, j := strings.Index(s, "{"), strings.LastIndex(s, "}"); i >= 0 && j > i {
+		return s[i : j+1]
 	}
-	if said == "" {
-		return jarvisHeard{}, errors.New("heard nothing")
-	}
+	return s
+}
+
+type jarvisRoute struct {
+	Target  int    `json:"target"`
+	Request string `json:"request"`
+	Say     string `json:"say"`
+}
+
+// jarvisPersona is how Jarvis talks: the routing and reply prompts both end
+// with it, so every spoken line is written by the same character.
+const jarvisPersona = `How Jarvis speaks (every "say"):
+- A calm, dry-witted, quietly confident assistant who knows the work. Never chatty, never servile, no "certainly" or "great question".
+- Extremely short: 2 to 12 words. One beat, like a line in a film.
+- Same language as the user (Turkish or English).
+- Lead with tone tags in square brackets that the voice engine performs and never reads, e.g. [calm], [amused], [dry], [softly], [satisfied], [concerned], [chuckles], [sighs]. One or two tags, placed where the tone changes.
+- Only what matters: the outcome, or the one thing the user must know or decide. No code, paths, numbers or lists unless that single fact is the point.
+- Silence is often right: return an empty say when there is nothing worth saying aloud.`
+
+// jarvis connects the controller to the axons on this machine.
+type jarvis struct {
+	key     string
+	ctl     *voiceCtl
+	pending atomic.Int32 // requests an agent is still working on
+}
+
+// route picks the axon the words are for and delivers them to its inbox.
+// It returns what Jarvis should say instead when they are for no axon.
+func (j *jarvis) route(ctx context.Context, said string) (string, bool, error) {
+	agents := liveAxons()
 	var list strings.Builder
 	for _, a := range agents {
 		state := "idle"
@@ -204,191 +330,95 @@ func hear(ctx context.Context, key string, wav []byte, agents []jarvisPresence) 
 		"Decide which agent it is for. Reply with JSON only: {\"target\": <agent id, or 0 if it is for you or matches none>, " +
 		"\"request\": \"the request to send the agent, in the user's own words and language, without the agent's name\", " +
 		"\"say\": \"what Jarvis says out loud now, or empty. When target is set say nothing (the request just goes). When target is 0, answer it.\"}\n\n" + jarvisPersona
-	text, err := chat(ctx, key, prompt, true)
+	out, err := chat(ctx, j.key, prompt, true)
 	if err != nil {
-		return jarvisHeard{Transcript: said}, err
+		return "", false, err
 	}
-	if i, j := strings.Index(text, "{"), strings.LastIndex(text, "}"); i >= 0 && j > i {
-		text = text[i : j+1]
+	var r jarvisRoute
+	if err := json.Unmarshal([]byte(jsonObject(out)), &r); err != nil {
+		return "", false, fmt.Errorf("unreadable routing answer: %s", out)
 	}
-	var h jarvisHeard
-	if err := json.Unmarshal([]byte(text), &h); err != nil {
-		return jarvisHeard{Transcript: said}, fmt.Errorf("unreadable routing answer: %s", text)
+	fmt.Printf("heard %q -> %d\n", said, r.Target)
+	var to *jarvisPresence
+	for i := range agents {
+		if agents[i].PID == r.Target {
+			to = &agents[i]
+		}
 	}
-	h.Transcript = said
-	return h, nil
+	if to == nil {
+		return r.Say, false, nil
+	}
+	req := r.Request
+	if req == "" {
+		req = said
+	}
+	_ = os.MkdirAll(filepath.Join(jarvisDir(), "replies"), 0o700)
+	reply := filepath.Join(jarvisDir(), "replies", strconv.Itoa(to.PID)+"-"+strconv.FormatInt(time.Now().UnixNano(), 36)+".txt")
+	data, _ := json.Marshal(jarvisRequest{Text: req, Reply: reply})
+	if err := writeAtomic(jarvisPath(to.PID, ".in.json"), data); err != nil {
+		return "", false, err
+	}
+	fmt.Printf("sent to %s: %q\n", to.Topic, req)
+	j.pending.Add(1)
+	hudPending(1)
+	go func() {
+		defer func() { j.pending.Add(-1); hudPending(-1) }()
+		for pidAlive(to.PID) {
+			if b, err := os.ReadFile(reply); err == nil {
+				os.Remove(reply)
+				fmt.Printf("%s answered\n", to.Topic)
+				j.ctl.post(vevent{kind: evSpeak, report: true, text: to.Topic + ": " + string(b)})
+				return
+			}
+			time.Sleep(300 * time.Millisecond)
+		}
+	}()
+	return "", true, nil
 }
 
-// jarvisPersona is how Jarvis talks: the routing and reply prompts both end
-// with it, so every spoken line is written by the same character.
-const jarvisPersona = `How Jarvis speaks (every "say"):
-- A calm, dry-witted, quietly confident assistant who knows the work. Never chatty, never servile, no "certainly" or "great question".
-- Extremely short: 2 to 12 words. One beat, like a line in a film.
-- Same language as the user (Turkish or English).
-- Lead with tone tags in square brackets that the voice engine performs and never reads, e.g. [calm], [amused], [dry], [softly], [satisfied], [concerned], [chuckles], [sighs]. One or two tags, placed where the tone changes.
-- Only what matters: the outcome, or the one thing the user must know or decide. No code, paths, numbers or lists unless that single fact is the point.
-- Silence is often right: return an empty say when there is nothing worth saying aloud.`
-
-// voice turns text into 16-bit mono PCM at jarvisSpeakRate. A coding agent's
-// report goes through Jarvis first, who may decide it needs no words at all;
-// then voice returns nil.
-func voice(ctx context.Context, key, text string, report bool) ([]byte, error) {
-	if report {
-		out, err := chat(ctx, key, "A coding agent the user asked something just reported back. Decide what Jarvis tells the user, if anything.\n\nReport:\n"+text+
-			"\n\nReply with JSON only: {\"say\": \"...\"}\n\n"+jarvisPersona, true)
-		if err != nil {
-			return nil, err
-		}
-		var v struct {
-			Say string `json:"say"`
-		}
-		if i, j := strings.Index(out, "{"), strings.LastIndex(out, "}"); i >= 0 && j > i {
-			json.Unmarshal([]byte(out[i:j+1]), &v)
-		}
-		text = v.Say
+// direct has Jarvis turn an agent's report into one spoken line, or none.
+func (j *jarvis) direct(ctx context.Context, report string) (string, error) {
+	out, err := chat(ctx, j.key, "A coding agent the user asked something just reported back. Decide what Jarvis tells the user, if anything.\n\nReport:\n"+report+
+		"\n\nReply with JSON only: {\"say\": \"...\"}\n\n"+jarvisPersona, true)
+	if err != nil {
+		return "", err
 	}
-	if strings.TrimSpace(text) == "" {
-		return nil, nil
+	var v struct {
+		Say string `json:"say"`
 	}
-	ref := jarvisVoice
-	if v := os.Getenv("JARVIS_VOICE"); v != "" {
-		ref = v
-	}
-	body, _ := json.Marshal(map[string]string{"model": jarvisSpeakModel, "voice": ref, "input": text, "response_format": "pcm"})
-	return postAudio(ctx, key, "speech", "application/json", bytes.NewReader(body))
+	json.Unmarshal([]byte(jsonObject(out)), &v)
+	return v.Say, nil
 }
 
-// HUD states; the platform HUD draws them, elsewhere they go nowhere.
+// saveFailed keeps a recording that never got through, for retry.
+func saveFailed(wav []byte) {
+	dir := filepath.Join(jarvisDir(), "failed")
+	_ = os.MkdirAll(dir, 0o700)
+	_ = os.WriteFile(filepath.Join(dir, time.Now().Format("20060102-150405.000")+".wav"), wav, 0o600)
+}
+
+// HUD looks; the platform HUD draws them, elsewhere they go nowhere.
 const (
-	hudHidden = iota
+	hudIdle = iota
 	hudListen
 	hudThink
 	hudSent
 	hudSpeak
 	hudError
 	hudWork
+	hudTranscribe
+	hudGenerate
+	hudPaused
 )
 
 var (
-	hudShow    = func(state int, text, sub string, hold time.Duration) {}
-	hudPending = func(delta int) {}            // requests agents are working on
-	hudVoice   = func(pcm []byte, rate int) {} // the answer about to play
+	hudShow    = func(state int, hold time.Duration) {}
+	hudPending = func(delta int) {} // requests agents are working on
 )
 
-// jarvis is the state shared by the platform's key and audio code.
-type jarvis struct {
-	key   string
-	speak chan speech
-}
-
-type speech struct {
-	text, label string
-	summarize   bool
-}
-
-func short(s string, n int) string {
-	s = strings.Join(strings.Fields(s), " ")
-	if r := []rune(s); len(r) > n {
-		return string(r[:n]) + "\u2026"
-	}
-	return s
-}
-
-func (j *jarvis) say(label, text string, summarize bool) {
-	select {
-	case j.speak <- speech{text, label, summarize}:
-	default:
-	}
-}
-
-// speaker plays queued speech one at a time.
-func (j *jarvis) speaker(play func(pcm []byte, rate int)) {
-	for s := range j.speak {
-		pcm, err := voice(context.Background(), j.key, s.text, s.summarize)
-		if err != nil {
-			fmt.Println("voice:", err)
-			continue
-		}
-		if len(pcm) == 0 { // Jarvis chose silence
-			continue
-		}
-		hudVoice(pcm, jarvisSpeakRate)
-		hudShow(hudSpeak, s.label, short(s.text, 90), 0)
-		play(pcm, jarvisSpeakRate)
-		hudShow(hudHidden, "", "", 0)
-	}
-}
-
-// handle takes one recorded clip from hearing to delivery.
-func (j *jarvis) handle(pcm []byte) {
-	if len(pcm) < jarvisRate/2 { // under ~0.25 s: an accidental tap
-		return
-	}
-	j.handleWav(wavBytes(pcm, jarvisRate))
-}
-
-// handleWav routes one clip. It returns once the request is delivered; done
-// is closed once the answer has been spoken (or there is none to wait for).
-func (j *jarvis) handleWav(wav []byte) (done chan struct{}) {
-	done = make(chan struct{})
-	start := time.Now()
-	hudShow(hudThink, "Thinking", "", 0)
-	agents := liveAxons()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	h, err := hear(ctx, j.key, wav, agents)
-	if err != nil {
-		fmt.Println("hear:", err)
-		hudShow(hudError, "Couldn't hear that", short(err.Error(), 80), 3*time.Second)
-		close(done)
-		return done
-	}
-	fmt.Printf("heard in %s: %q -> %d\n", time.Since(start).Round(time.Millisecond), h.Transcript, h.Target)
-	var to *jarvisPresence
-	for i := range agents {
-		if agents[i].PID == h.Target {
-			to = &agents[i]
-		}
-	}
-	if to == nil {
-		if h.Say != "" {
-			j.say("Jarvis", h.Say, false)
-		} else {
-			hudShow(hudError, short(h.Transcript, 60), "No axon matched", 3*time.Second)
-		}
-		close(done)
-		return done
-	}
-	req := h.Request
-	if req == "" {
-		req = h.Transcript
-	}
-	_ = os.MkdirAll(filepath.Join(jarvisDir(), "replies"), 0o700)
-	reply := filepath.Join(jarvisDir(), "replies", strconv.Itoa(to.PID)+"-"+strconv.FormatInt(time.Now().UnixNano(), 36)+".txt")
-	data, _ := json.Marshal(jarvisRequest{Text: req, Reply: reply})
-	if err := writeAtomic(jarvisPath(to.PID, ".in.json"), data); err != nil {
-		fmt.Println("send:", err)
-		hudShow(hudError, "Couldn't reach "+to.Topic, short(err.Error(), 80), 3*time.Second)
-		close(done)
-		return done
-	}
-	fmt.Printf("sent to %s: %q\n", to.Topic, req)
-	hudPending(1)
-	hudShow(hudSent, short(req, 70), "\u2192 "+to.Topic, 1200*time.Millisecond)
-	go func() {
-		defer close(done)
-		defer hudPending(-1)
-		for pidAlive(to.PID) {
-			if b, err := os.ReadFile(reply); err == nil {
-				os.Remove(reply)
-				fmt.Printf("%s answered\n", to.Topic)
-				j.say(to.Topic, to.Topic+": "+string(b), true)
-				return
-			}
-			time.Sleep(500 * time.Millisecond)
-		}
-	}()
-	return done
+// hudOf is how the HUD shows each controller state.
+func hudOf(s vstate) int {
+	return [...]int{hudIdle, hudListen, hudTranscribe, hudThink, hudGenerate, hudSpeak, hudPaused, hudError}[s]
 }
 
 func jarvisCmd(args []string) error {
@@ -396,41 +426,32 @@ func jarvisCmd(args []string) error {
 	if key == "" {
 		return errors.New("OPENROUTER_API_KEY is not set in " + axon.EnvPath())
 	}
-	j := &jarvis{key: key, speak: make(chan speech, 4)}
-	if len(args) == 2 && args[0] == "-file" { // test: route a recorded clip, speak, exit
+	j := &jarvis{key: key}
+	switch {
+	case len(args) == 2 && args[0] == "-file": // test: route a recorded clip, speak, exit
 		wav, err := os.ReadFile(args[1])
 		if err != nil {
 			return err
 		}
-		spoken := make(chan struct{})
-		go func() { j.speaker(playPCM); close(spoken) }()
-		<-j.handleWav(wav)
-		close(j.speak)
-		<-spoken
-		return nil
-	}
-	if len(args) > 0 && args[0] == "-demo" {
+		return runJarvisFile(j, wav)
+	case len(args) > 0 && args[0] == "-demo":
 		go jarvisDemo()
 		return runJarvis(j, true)
 	}
 	return runJarvis(j, len(args) > 0 && args[0] == "-fg")
 }
 
-// jarvisDemo walks the HUD through every state so its look can be judged.
+// jarvisDemo walks the HUD through every look so it can be judged.
 func jarvisDemo() {
-	time.Sleep(3 * time.Second)
-	for {
-		hudShow(hudListen, "", "", 3*time.Second)
-		time.Sleep(3 * time.Second)
-		hudShow(hudThink, "", "", 0)
-		time.Sleep(2500 * time.Millisecond)
-		hudPending(1)
-		hudShow(hudSent, "", "", 1200*time.Millisecond)
-		time.Sleep(4 * time.Second)
-		hudPending(-1)
-		hudShow(hudSpeak, "", "", 3*time.Second)
-		time.Sleep(3 * time.Second)
-		hudShow(hudError, "", "", 1500*time.Millisecond)
-		time.Sleep(3 * time.Second)
+	time.Sleep(2 * time.Second)
+	for _, st := range []struct {
+		look int
+		d    time.Duration
+	}{{hudListen, 3 * time.Second}, {hudTranscribe, 2500 * time.Millisecond}, {hudThink, 2 * time.Second},
+		{hudSent, 1500 * time.Millisecond}, {hudGenerate, 2 * time.Second}, {hudSpeak, 3 * time.Second},
+		{hudPaused, 2 * time.Second}, {hudError, 1500 * time.Millisecond}, {hudIdle, 3 * time.Second}} {
+		hudShow(st.look, 0)
+		time.Sleep(st.d)
 	}
+	jarvisDemo()
 }
