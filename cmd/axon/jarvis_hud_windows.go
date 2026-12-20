@@ -168,11 +168,11 @@ func newHUD() *hudWindow {
 		scale = float64(d) / 96
 	}
 	w := &hudWindow{scale: scale, start: time.Now(), col: stateColor(hudListen)}
-	w.w, w.h = int(580*scale), int(132*scale)
+	w.w, w.h = int(340*scale), int(56*scale)
 	sw, _, _ := sysMetrics.Call(0)
 	sh, _, _ := sysMetrics.Call(1)
-	w.x, w.y = int32((int(sw)-w.w)/2), int32(int(sh)-w.h-int(96*scale))
-	w.big, w.small = loadFace(23*scale), loadFace(15*scale)
+	w.x, w.y = int32((int(sw)-w.w)/2), int32(int(sh)-w.h-int(64*scale))
+	w.big, w.small = loadFace(14*scale), loadFace(11*scale)
 
 	name, _ := windows.UTF16PtrFromString("AxonJarvisHUD")
 	wc := wndClassEx{Proc: windows.NewCallback(w.proc), ClassName: name}
@@ -251,6 +251,7 @@ func (w *hudWindow) frame() {
 	t := time.Since(w.start).Seconds()
 	w.paint(t, st, level)
 	w.text(text, sub)
+	w.shadow()
 	w.push(vis)
 }
 
@@ -271,58 +272,44 @@ func (w *hudWindow) paint(t float64, st int, level float64) {
 	case hudSpeak:
 		pulse = 0.1 * math.Abs(math.Sin(t*7.3)) * (0.6 + 0.4*math.Sin(t*2.3))
 	}
-	r0 := 26 * s * (1 + pulse + 0.45*level)
-	rad := H / 2
+	r0 := 7 * s * (1 + pulse + 0.6*level)
+	_ = W
 	pix := w.img.Pix
 	for y := 0; y < w.h; y++ {
 		fy := float64(y) + 0.5
 		for x := 0; x < w.w; x++ {
 			fx := float64(x) + 0.5
-			// pill signed distance
-			px := math.Max(math.Abs(fx-W/2)-(W/2-rad), 0)
-			sd := math.Hypot(px, fy-H/2) - (rad - 1.5*s)
-			cov := math.Max(0, math.Min(1, 0.5-sd))
-			// glass: dark, faint vertical sheen, scanlines
-			sheen := 0.035 * (1 - fy/H)
-			scan := 0.012 * math.Sin(fy*1.6/s)
-			r, g, b := 0.02+sheen+scan, 0.035+sheen+scan, 0.06+sheen+scan
-			a := 0.82
-			// rim glow
-			rim := math.Exp(-(sd*sd)/(2.2*s*s)) * 0.75
-			r, g, b = r+c[0]*rim, g+c[1]*rim, b+c[2]*rim
-			a = math.Max(a, rim)
+			r, g, b, a := 0.0, 0.0, 0.0, 0.0
 			// orb
 			dx, dy := fx-cx, fy-cy
 			d := math.Hypot(dx, dy)
-			if d < r0+40*s {
+			if d < r0+20*s {
 				core := smooth(r0, 0, d)
-				halo := math.Exp(-math.Pow((d-r0)/(9*s), 2)) * 0.9
+				halo := math.Exp(-math.Pow((d-r0)/(4*s), 2)) * 0.9
 				white := math.Pow(core, 5) * 0.9
 				in := math.Pow(core, 1.4)*1.3 + halo
 				// rotating arcs
 				ang := math.Atan2(dy, dx)/(2*math.Pi) + 0.5
-				r1, r2 := r0+13*s, r0+21*s
+				r1, r2 := r0+6*s, r0+10*s
 				if f := math.Mod(ang-t*speed+10, 1); f < arc {
-					in += math.Exp(-math.Pow((d-r1)/(1.3*s), 2)) * smooth(0, 0.06, f) * smooth(arc, arc-0.06, f)
+					in += math.Exp(-math.Pow((d-r1)/(0.8*s), 2)) * smooth(0, 0.06, f) * smooth(arc, arc-0.06, f)
 				}
 				if f := math.Mod(ang+t*speed*1.7+10, 1); f < arc*0.55 {
-					in += 0.55 * math.Exp(-math.Pow((d-r2)/(1.1*s), 2))
+					in += 0.55 * math.Exp(-math.Pow((d-r2)/(0.7*s), 2))
 				}
 				// tick ring
 				if math.Mod(ang*48, 1) < 0.18 {
-					in += 0.25 * math.Exp(-math.Pow((d-(r2+8*s))/(1.2*s), 2))
+					in += 0.25 * math.Exp(-math.Pow((d-(r2+4*s))/(0.7*s), 2))
 				}
-				r, g, b = r+c[0]*in+white, g+c[1]*in+white, b+c[2]*in+white
+				r, g, b = c[0]*in+white, c[1]*in+white, c[2]*in+white
+				r, g, b = math.Min(r, 1), math.Min(g, 1), math.Min(b, 1)
+				a = math.Max(r, math.Max(g, b))
 			}
-			a *= cov
-			r, g, b = math.Min(r, 1)*cov, math.Min(g, 1)*cov, math.Min(b, 1)*cov
 			i := y*w.img.Stride + x*4
 			pix[i], pix[i+1], pix[i+2], pix[i+3] = uint8(r*255), uint8(g*255), uint8(b*255), uint8(a*255)
 		}
 	}
-	if st == hudListen || st == hudSpeak {
-		w.bars(t, level)
-	}
+
 }
 
 // bars draws a small live waveform at the pill's right end.
@@ -351,28 +338,28 @@ func fit(face font.Face, s string, max fixed.Int26_6) string {
 	if font.MeasureString(face, s) <= max {
 		return s
 	}
-	for len(s) > 0 && font.MeasureString(face, s+"Ã¢â‚¬Â¦") > max {
+	for len(s) > 0 && font.MeasureString(face, s+"ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦") > max {
 		_, n := utf8.DecodeLastRuneInString(s)
 		s = s[:len(s)-n]
 	}
-	return s + "Ã¢â‚¬Â¦"
+	return s + "ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦"
 }
 
 func (w *hudWindow) text(text, sub string) {
 	s := w.scale
-	x := int(float64(w.h) + 6*s)
-	max := fixed.I(w.w - x - int(H2(w)) - int(80*s))
+	x := int(float64(w.h) - 4*s)
+	max := fixed.I(w.w - x - int(4*s))
 	if sub == "" {
 		d := font.Drawer{Dst: w.img, Src: image.NewUniform(color.RGBA{235, 245, 255, 255}), Face: w.big,
-			Dot: fixed.P(x, w.h/2+int(8*s))}
+			Dot: fixed.P(x, w.h/2+int(5*s))}
 		d.DrawString(fit(w.big, text, max))
 		return
 	}
 	d := font.Drawer{Dst: w.img, Src: image.NewUniform(color.RGBA{235, 245, 255, 255}), Face: w.big,
-		Dot: fixed.P(x, w.h/2-int(2*s))}
+		Dot: fixed.P(x, w.h/2-int(1*s))}
 	d.DrawString(fit(w.big, text, max))
 	col := color.RGBA{uint8(w.col[0] * 255), uint8(w.col[1] * 255), uint8(w.col[2] * 255), 255}
-	d = font.Drawer{Dst: w.img, Src: image.NewUniform(col), Face: w.small, Dot: fixed.P(x, w.h/2+int(22*s))}
+	d = font.Drawer{Dst: w.img, Src: image.NewUniform(col), Face: w.small, Dot: fixed.P(x, w.h/2+int(13*s))}
 	d.DrawString(fit(w.small, sub, max))
 }
 
@@ -422,4 +409,30 @@ func orbIcon() uintptr {
 	}{1, 0, 0, mask, color}
 	h, _, _ := createIcon.Call(uintptr(unsafe.Pointer(&info)))
 	return h
+}
+
+// shadow gives text a soft dark halo so it reads on any background.
+func (w *hudWindow) shadow() {
+	p := w.img.Pix
+	out := make([]byte, len(p))
+	copy(out, p)
+	st := w.img.Stride
+	for y := 2; y < w.h-2; y++ {
+		for x := w.h - 8; x < w.w-2; x++ {
+			i := y*st + x*4
+			if p[i+3] > 0 {
+				continue
+			}
+			m := 0
+			for dy := -2; dy <= 2; dy++ {
+				for dx := -2; dx <= 2; dx++ {
+					if v := int(p[i+dy*st+dx*4+3]); v > m {
+						m = v
+					}
+				}
+			}
+			out[i+3] = uint8(m * 3 / 5)
+		}
+	}
+	copy(p, out)
 }
