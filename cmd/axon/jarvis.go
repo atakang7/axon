@@ -28,7 +28,7 @@ import (
 
 const (
 	jarvisHearModel  = "fish-audio/transcribe-2-pro:free"
-	jarvisRouteModel = "google/gemini-3.5-flash-lite"
+	jarvisRouteModel = "deepseek/deepseek-v4.1-flash-1214"
 	jarvisSpeakModel = "fish-audio/s3-pro:free"
 	jarvisSpeakRate  = 44100
 	jarvisVoice      = "marin"
@@ -156,7 +156,8 @@ func transcribe(ctx context.Context, key string, wav []byte) (string, error) {
 
 // chat runs one text-only call on the routing model.
 func chat(ctx context.Context, key, prompt string, asJSON bool) (string, error) {
-	body := map[string]any{"model": jarvisRouteModel, "messages": []any{map[string]string{"role": "user", "content": prompt}}}
+	body := map[string]any{"model": jarvisRouteModel, "messages": []any{map[string]string{"role": "user", "content": prompt}},
+		"reasoning": map[string]any{"enabled": false}, "provider": map[string]any{"sort": "latency"}}
 	if asJSON {
 		body["response_format"] = map[string]string{"type": "json_object"}
 	}
