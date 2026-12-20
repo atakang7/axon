@@ -4,15 +4,16 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -26,8 +27,10 @@ import (
 // answer comes back spoken.
 
 const (
-	jarvisHearModel  = "google/gemini-3.5-flash-lite"
-	jarvisSpeakModel = "openai/gpt-audio-mini"
+	jarvisHearModel  = "fish-audio/transcribe-2-pro:free"
+	jarvisRouteModel = "google/gemini-3.5-flash-lite"
+	jarvisSpeakModel = "fish-audio/s3-pro:free"
+	jarvisSpeakRate  = 44100
 	jarvisVoice      = "marin"
 	jarvisRate       = 16000
 )
@@ -111,8 +114,79 @@ type jarvisHeard struct {
 	Say        string `json:"say"`
 }
 
-// hear transcribes the clip and routes it in one call.
+// postAudio calls an OpenRouter audio endpoint and returns the body.
+func postAudio(ctx context.Context, key, path, ctype string, body io.Reader) ([]byte, error) {
+	req, _ := http.NewRequestWithContext(ctx, "POST", "https://openrouter.ai/api/v1/audio/"+path, body)
+	req.Header.Set("Authorization", "Bearer "+key)
+	req.Header.Set("Content-Type", ctype)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(resp.Body)
+	if resp.StatusCode != 200 {
+		return nil, fmt.Errorf("openrouter %d: %s", resp.StatusCode, data)
+	}
+	return data, err
+}
+
+var speakerTag = regexp.MustCompile(`<\|[^|]*\|>`)
+
+// transcribe turns the clip into text with the speech model.
+func transcribe(ctx context.Context, key string, wav []byte) (string, error) {
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	mw.WriteField("model", jarvisHearModel)
+	fw, _ := mw.CreateFormFile("file", "clip.wav")
+	fw.Write(wav)
+	mw.Close()
+	data, err := postAudio(ctx, key, "transcriptions", mw.FormDataContentType(), &body)
+	if err != nil {
+		return "", err
+	}
+	var out struct {
+		Text string `json:"text"`
+	}
+	if err := json.Unmarshal(data, &out); err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(speakerTag.ReplaceAllString(out.Text, "")), nil
+}
+
+// chat runs one text-only call on the routing model.
+func chat(ctx context.Context, key, prompt string, asJSON bool) (string, error) {
+	body := map[string]any{"model": jarvisRouteModel, "messages": []any{map[string]string{"role": "user", "content": prompt}}}
+	if asJSON {
+		body["response_format"] = map[string]string{"type": "json_object"}
+	}
+	resp, err := openRouter(ctx, key, body)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	var out struct {
+		Choices []struct {
+			Message struct {
+				Content string `json:"content"`
+			} `json:"message"`
+		} `json:"choices"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil || len(out.Choices) == 0 {
+		return "", errors.New("no answer from " + jarvisRouteModel)
+	}
+	return out.Choices[0].Message.Content, nil
+}
+
+// hear transcribes the clip, then routes the words to an agent.
 func hear(ctx context.Context, key string, wav []byte, agents []jarvisPresence) (jarvisHeard, error) {
+	said, err := transcribe(ctx, key, wav)
+	if err != nil {
+		return jarvisHeard{}, err
+	}
+	if said == "" {
+		return jarvisHeard{}, errors.New("heard nothing")
+	}
 	var list strings.Builder
 	for _, a := range agents {
 		state := "idle"
@@ -125,87 +199,35 @@ func hear(ctx context.Context, key string, wav []byte, agents []jarvisPresence) 
 		list.WriteString("(none running)\n")
 	}
 	prompt := "You are Jarvis, the user's voice front for their running Axon coding agents. " +
-		"The audio is the user speaking Turkish or English. Transcribe it exactly, then decide which agent it is for.\n\n" +
-		"Agents:\n" + list.String() + "\n" +
-		"Reply with JSON only: {\"transcript\": \"...\", \"target\": <agent id, or 0 if it is for you or matches none>, " +
+		"The user said (Turkish or English): " + strconv.Quote(said) + "\n\nAgents:\n" + list.String() + "\n" +
+		"Decide which agent it is for. Reply with JSON only: {\"target\": <agent id, or 0 if it is for you or matches none>, " +
 		"\"request\": \"the request to send the agent, in the user's own words and language, without the agent's name\", " +
 		"\"say\": \"if target is 0: a short spoken answer (e.g. what the agents are), else empty\"}"
-	resp, err := openRouter(ctx, key, map[string]any{
-		"model":           jarvisHearModel,
-		"response_format": map[string]string{"type": "json_object"},
-		"messages": []any{map[string]any{"role": "user", "content": []any{
-			map[string]any{"type": "text", "text": prompt},
-			map[string]any{"type": "input_audio", "input_audio": map[string]string{"data": base64.StdEncoding.EncodeToString(wav), "format": "wav"}},
-		}}},
-	})
+	text, err := chat(ctx, key, prompt, true)
 	if err != nil {
-		return jarvisHeard{}, err
+		return jarvisHeard{Transcript: said}, err
 	}
-	defer resp.Body.Close()
-	var out struct {
-		Choices []struct {
-			Message struct {
-				Content string `json:"content"`
-			} `json:"message"`
-		} `json:"choices"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil || len(out.Choices) == 0 {
-		return jarvisHeard{}, errors.New("no answer from " + jarvisHearModel)
-	}
-	text := out.Choices[0].Message.Content
 	if i, j := strings.Index(text, "{"), strings.LastIndex(text, "}"); i >= 0 && j > i {
 		text = text[i : j+1]
 	}
 	var h jarvisHeard
 	if err := json.Unmarshal([]byte(text), &h); err != nil {
-		return jarvisHeard{}, fmt.Errorf("unreadable routing answer: %s", text)
+		return jarvisHeard{Transcript: said}, fmt.Errorf("unreadable routing answer: %s", text)
 	}
+	h.Transcript = said
 	return h, nil
 }
 
-// voice turns text into 24 kHz 16-bit mono PCM. summarize asks for a short
-// spoken summary instead of the text read verbatim.
+// voice turns text into 16-bit mono PCM at jarvisSpeakRate. summarize first
+// boils a coding agent's report down to a sentence or two.
 func voice(ctx context.Context, key, text string, summarize bool) ([]byte, error) {
-	sys := "You are Jarvis, a warm, calm companion. Say exactly the user's text, nothing else. Use the text's language."
 	if summarize {
-		sys = "You are Jarvis, a warm, calm companion. The user's text is a coding agent's report. Tell the user what it says in one or two short spoken sentences, in the report's language. No code, no paths."
-	}
-	resp, err := openRouter(ctx, key, map[string]any{
-		"model": jarvisSpeakModel, "modalities": []string{"text", "audio"}, "stream": true,
-		"audio":    map[string]string{"voice": jarvisVoice, "format": "pcm16"},
-		"messages": []any{map[string]string{"role": "system", "content": sys}, map[string]string{"role": "user", "content": text}},
-	})
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	var pcm []byte
-	s := bufio.NewScanner(resp.Body)
-	s.Buffer(make([]byte, 1<<16), 1<<24)
-	for s.Scan() {
-		line, ok := strings.CutPrefix(s.Text(), "data: ")
-		if !ok || line == "[DONE]" {
-			continue
-		}
-		var chunk struct {
-			Choices []struct {
-				Delta struct {
-					Audio struct {
-						Data string `json:"data"`
-					} `json:"audio"`
-				} `json:"delta"`
-			} `json:"choices"`
-		}
-		if json.Unmarshal([]byte(line), &chunk) != nil {
-			continue
-		}
-		for _, c := range chunk.Choices {
-			if d, err := base64.StdEncoding.DecodeString(c.Delta.Audio.Data); err == nil {
-				pcm = append(pcm, d...)
-			}
+		if s, err := chat(ctx, key, "Tell the user what this coding agent's report says in one or two short spoken sentences, in the report's language. No code, no paths, no markdown. Report:\n"+text, false); err == nil && s != "" {
+			text = s
 		}
 	}
-	return pcm, s.Err()
+	body, _ := json.Marshal(map[string]string{"model": jarvisSpeakModel, "input": text, "response_format": "pcm"})
+	return postAudio(ctx, key, "speech", "application/json", bytes.NewReader(body))
 }
 
 // HUD states; the platform HUD draws them, elsewhere they go nowhere.
@@ -234,7 +256,7 @@ type speech struct {
 func short(s string, n int) string {
 	s = strings.Join(strings.Fields(s), " ")
 	if r := []rune(s); len(r) > n {
-		return string(r[:n]) + "â€¦"
+		return string(r[:n]) + "\u2026"
 	}
 	return s
 }
@@ -255,7 +277,7 @@ func (j *jarvis) speaker(play func(pcm []byte, rate int)) {
 			continue
 		}
 		hudShow(hudSpeak, s.label, short(s.text, 90), 0)
-		play(pcm, 24000)
+		play(pcm, jarvisSpeakRate)
 		hudShow(hudHidden, "", "", 0)
 	}
 }
@@ -314,7 +336,7 @@ func (j *jarvis) handleWav(wav []byte) (done chan struct{}) {
 		return done
 	}
 	fmt.Printf("sent to %s: %q\n", to.Topic, req)
-	hudShow(hudSent, short(req, 70), "â†’ "+to.Topic, 3*time.Second)
+	hudShow(hudSent, short(req, 70), "\u2192 "+to.Topic, 3*time.Second)
 	go func() {
 		defer close(done)
 		for pidAlive(to.PID) {
