@@ -73,6 +73,9 @@ func run() error {
 	if len(os.Args) > 1 && os.Args[1] == "env" {
 		return runEnv(os.Args[2:])
 	}
+	if len(os.Args) > 1 && os.Args[1] == "jarvis" {
+		return jarvisCmd(os.Args[2:])
+	}
 	if len(os.Args) > 1 && os.Args[1] == "who" {
 		settings, err := axon.Load()
 		if err != nil {

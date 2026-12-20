@@ -162,13 +162,45 @@ func runEditorBridgeWithIO(in io.Reader, out io.Writer, cfg config.Config, setti
 	}
 	scanner := bufio.NewScanner(in)
 	scanner.Buffer(make([]byte, 65536), 16*1024*1024)
-	for scanner.Scan() {
+	lines := make(chan []byte)
+	go func() {
+		defer close(lines)
+		for scanner.Scan() {
+			lines <- append([]byte(nil), scanner.Bytes()...)
+		}
+	}()
+	jarvisCtx, stopJarvis := context.WithCancel(context.Background())
+	defer stopJarvis()
+	fromJarvis := make(chan jarvisRequest)
+	go watchJarvisInbox(jarvisCtx, func() jarvisPresence {
+		b.mu.Lock()
+		busy := b.busy
+		b.mu.Unlock()
+		cwd, _ := os.Getwd()
+		return jarvisPresence{PID: os.Getpid(), Cwd: cwd, Topic: sessionTopic(b.agent.SessionPath(), cwd), Busy: busy}
+	}, fromJarvis)
+	for {
 		var r editorRequest
-		if err := json.Unmarshal(scanner.Bytes(), &r); err != nil {
-			b.write(map[string]any{"type": "notice", "text": "Invalid JSON request"})
-			continue
+		var reply string
+		select {
+		case line, ok := <-lines:
+			if !ok {
+				goto done
+			}
+			if err := json.Unmarshal(line, &r); err != nil {
+				b.write(map[string]any{"type": "notice", "text": "Invalid JSON request"})
+				continue
+			}
+		case j := <-fromJarvis:
+			r, reply = editorRequest{Type: "step", Text: j.Text}, j.Reply
+			b.write(map[string]any{"type": "notice", "text": "Jarvis: " + j.Text})
 		}
 		b.mu.Lock()
+		if reply != "" && (b.busy || r.Type != "step") {
+			_ = writeAtomic(reply, []byte("I'm busy right now."))
+			b.mu.Unlock()
+			continue
+		}
 		if r.Type == "cancel" {
 			if b.cancel != nil {
 				b.cancel()
@@ -202,7 +234,14 @@ func runEditorBridgeWithIO(in io.Reader, out io.Writer, cfg config.Config, setti
 			go func() {
 				defer b.wg.Done()
 				defer cancel()
-				_, err := b.agent.StepWithImages(ctx, text, images)
+				res, err := b.agent.StepWithImages(ctx, text, images)
+				if reply != "" {
+					answer := res.Assistant
+					if err != nil {
+						answer = "That failed: " + err.Error()
+					}
+					_ = writeAtomic(reply, []byte(answer))
+				}
 				b.mu.Lock()
 				defer b.mu.Unlock()
 				b.busy = false
@@ -222,6 +261,7 @@ func runEditorBridgeWithIO(in io.Reader, out io.Writer, cfg config.Config, setti
 		b.respond(r, err)
 		b.mu.Unlock()
 	}
+done:
 	b.mu.Lock()
 	if b.cancel != nil {
 		b.cancel()
