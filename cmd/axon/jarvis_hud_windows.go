@@ -146,11 +146,11 @@ func lookOf(s int) look {
 	l := look{col: stateColor(s), size: 1, wobble: 0.05, spin: 0.3, lobes: 3}
 	switch s {
 	case hudThink:
-		l.size, l.wobble, l.spin, l.rings, l.lobes = 0.9, 0.16, 2.2, 1, 2
+		l.size, l.wobble, l.spin, l.rings, l.lobes = 0.95, 0.16, 1.2, 1, 2
 	case hudSent:
 		l.size, l.wobble, l.spin = 0.8, 0.08, 0.6
 	case hudWork:
-		l.size, l.wobble, l.spin, l.sat = 0.42, 0.04, 0.25, 1
+		l.size, l.wobble, l.spin, l.sat = 0.65, 0.04, 0.12, 1
 	case hudSpeak:
 		l.size, l.wobble, l.spin, l.lobes = 0.95, 0.06, 0.4, 5
 	case hudError:
@@ -325,15 +325,16 @@ func (w *hudWindow) frame() {
 	w.push(vis)
 }
 
-// paint draws the object: a fluid blob with a hot core, a soft halo, and
-// per-state extras (orbit rings, a satellite, a thrown droplet).
+// paint draws a small black hole: a black shadow, a thin photon ring, a
+// tilted accretion disk swirling around it whose far side is lensed up over
+// the top, and a jet that fires upward when a request is sent.
 func (w *hudWindow) paint(t float64, st int, age, level, voice float64) {
 	s, L := w.scale, w.cur
 	c := L.col
-	cx := float64(w.w)/2 + math.Sin(t*0.7)*3*s
-	cy := float64(w.h) - 75*s + math.Cos(t*0.9)*3*s
+	cx := float64(w.w)/2 + math.Sin(t*0.5)*2*s
+	cy := float64(w.h) - 62*s + math.Cos(t*0.7)*2*s
 	if L.shake > 0.05 {
-		cx += math.Sin(t*55) * 4 * s * L.shake * math.Exp(-age*2)
+		cx += math.Sin(t*55) * 3 * s * L.shake * math.Exp(-age*2)
 	}
 	energy := 0.0
 	switch st {
@@ -342,58 +343,74 @@ func (w *hudWindow) paint(t float64, st int, age, level, voice float64) {
 	case hudSpeak:
 		energy = voice
 	}
-	r0 := 26 * s * L.size * (1 + 0.05*math.Sin(t*2.2) + 0.35*energy)
-	wob := L.wobble + 0.22*energy
+	rh := 12 * s * L.size * (1 + 0.04*math.Sin(t*1.8) + 0.12*energy)
+	glow := 0.85 + L.rings*0.35 + energy*0.9
 	ph := w.phase * 2 * math.Pi
-	n := L.lobes
-	// droplet thrown toward the agent, and satellite of a working agent
-	dropY := cy - r0 - age*220*s
-	dropR := 7 * s * math.Max(0, 1-age*1.1)
-	satA := t * 1.6
-	satX, satY := cx+math.Cos(satA)*r0*2.1, cy+math.Sin(satA)*r0*0.9
+	const tilt = 0.24
+	rIn, rOut := rh*1.55, rh*3.5
+	jet := 0.0
+	if st == hudSent {
+		jet = math.Max(0, 1-age*0.9)
+	}
 	for y := 0; y < w.h; y++ {
 		fy := float64(y) + 0.5
 		for x := 0; x < w.w; x++ {
 			fx := float64(x) + 0.5
 			dx, dy := fx-cx, fy-cy
 			d := math.Hypot(dx, dy)
-			var in, white float64
-			if d < r0*2.6+30*s {
-				a := math.Atan2(dy, dx)
-				edge := r0 * (1 + wob*(0.6*math.Sin(n*a+ph)+0.4*math.Sin((n+2)*a-ph*1.3+t*1.7)+0.3*math.Sin((n+5)*a+t*3.1)*energy))
-				q := d / edge
-				core := smooth(1.02, 0, q)
-				in = math.Pow(core, 0.8)*0.9 + math.Exp(-math.Pow((q-1)/0.18, 2))*0.9 + math.Exp(-(q-1)*3)*0.25*smooth(0.9, 1.2, q)
-				white = math.Pow(smooth(0.75, 0, q), 3) * 0.95
-				// inner swirl gives the body depth
-				in += 0.25 * core * math.Sin(3*a-ph*2+d/(6*s))
-				if L.rings > 0.02 {
-					ra := math.Mod(a/(2*math.Pi)+0.5-w.phase*0.7+10, 1)
-					rr := math.Exp(-math.Pow((d-r0*1.55)/(1.2*s), 2)) * smooth(0, 0.05, ra) * smooth(0.35, 0.28, ra)
-					rb := math.Mod(a/(2*math.Pi)+0.5+w.phase*1.1+10, 1)
-					rr += 0.7 * math.Exp(-math.Pow((d-r0*1.9)/(1*s), 2)) * smooth(0, 0.04, rb) * smooth(0.2, 0.15, rb)
-					in += L.rings * rr
+			var r, g, b, al float64
+			add := func(k, hot float64) { // k: intensity, hot: 0 tint .. 1 white
+				r += k * (c[0]*(1-hot) + hot)
+				g += k * (c[1]*(1-hot) + hot)
+				b += k * (c[2]*(1-hot) + hot)
+			}
+			if d < rOut*1.25+4*s || (jet > 0 && math.Abs(dx) < 10*s) {
+				// lensed far side of the disk: an arc hugging the shadow, strong on top
+				q := d / rh
+				if q > 1 {
+					up := -dy / (d + 1e-9)
+					w8 := 0.35 + 0.65*smooth(-0.3, 0.9, up)
+					ang := math.Atan2(dy, dx)
+					tex := 0.8 + 0.2*math.Sin(3*ang+ph*1.4)
+					add(w8*tex*glow*0.95*math.Exp(-math.Pow((q-1.45)/0.28, 2)), 0.25)
+				}
+				// photon ring
+				add(glow*0.8*math.Exp(-math.Pow((q-1.04)/0.035, 2)), 0.55)
+				// near side of the disk, flattened by the tilt
+				u, v := dx, dy/tilt
+				rd := math.Hypot(u, v)
+				if rd > rIn*0.8 && rd < rOut*1.2 {
+					inFront := dy > 0 || d > rh*1.02
+					if inFront {
+						prof := smooth(rIn*0.8, rIn*1.05, rd) * smooth(rOut*1.2, rOut*0.55, rd) * math.Pow(rIn/rd, 1.6)
+						a := math.Atan2(v, u)
+						// spiral streaks drifting with the spin, faster inside
+						sp := a - ph*(rIn/rd)*1.6 + math.Log(rd/rIn)*1.3
+						tex := 0.72 + 0.28*math.Sin(2*sp)
+						dop := 1 + 0.55*(-u/rd) // approaching side is brighter
+						k := prof * tex * dop * glow * 1.25
+						add(k, smooth(rIn*2.2, rIn, rd)*0.8)
+					}
+				}
+				// relativistic jet out of the pole
+				if jet > 0 && dy < 0 {
+					h := -dy
+					front := (1 - age*0.9) // fades as it travels
+					reach := age * 260 * s
+					if h < reach {
+						wid := 1.2*s + h*0.04
+						k := jet * front * math.Exp(-math.Pow(dx/wid, 2)) * smooth(reach, reach-40*s, h) * smooth(rh*0.6, rh*1.4, h)
+						add(k*1.6, 0.6)
+					}
+				}
+				r, g, b = math.Min(r, 1), math.Min(g, 1), math.Min(b, 1)
+				al = math.Max(r, math.Max(g, b))
+				// the shadow itself: true black, opaque, soft edge
+				if sh := smooth(rh*1.0, rh*0.9, d); sh > 0 && !(dy > 0 && math.Hypot(dx, dy/tilt) > rIn*0.8 && math.Hypot(dx, dy/tilt) < rOut && r+g+b > 0.05) {
+					r, g, b = r*(1-sh), g*(1-sh), b*(1-sh)
+					al = math.Max(al, sh)
 				}
 			}
-			if st == hudSent && dropR > 0.2 {
-				dd := math.Hypot(fx-cx, (fy-dropY)*0.7)
-				in += smooth(dropR, 0, dd)*1.2 + math.Exp(-math.Pow(dd/(dropR*1.8+1), 2))*0.6
-				// trail
-				if fy > dropY && fy < cy-r0*0.5 {
-					in += 0.35 * math.Exp(-math.Pow((fx-cx)/(2*s), 2)) * math.Max(0, 1-age*1.1)
-				}
-			}
-			if L.sat > 0.05 {
-				ds := math.Hypot(fx-satX, fy-satY)
-				in += L.sat * (smooth(3*s, 0, ds)*1.2 + math.Exp(-math.Pow(ds/(6*s), 2))*0.4)
-				// faint orbit path
-				ox, oy := dx/(r0*2.1), dy/(r0*0.9)
-				in += L.sat * 0.12 * math.Exp(-math.Pow((math.Hypot(ox, oy)-1)/0.04, 2))
-			}
-			r := math.Min(1, c[0]*in+white)
-			g := math.Min(1, c[1]*in+white)
-			b := math.Min(1, c[2]*in+white)
-			al := math.Max(r, math.Max(g, b))
 			i := (y*w.w + x) * 4
 			w.bits[i], w.bits[i+1], w.bits[i+2], w.bits[i+3] = uint8(b*255), uint8(g*255), uint8(r*255), uint8(al*255)
 		}
