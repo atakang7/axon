@@ -211,6 +211,26 @@ func (w *world) waitRouted(t *testing.T, id int) {
 	}
 }
 
+// finishClip plays the current clip to its end, once all its audio is in.
+func (w *world) finishClip(t *testing.T) {
+	t.Helper()
+	w.mu.Lock()
+	p := w.players[len(w.players)-1]
+	w.mu.Unlock()
+	for start := time.Now(); ; time.Sleep(100 * time.Microsecond) {
+		p.mu.Lock()
+		ended := p.ended
+		p.mu.Unlock()
+		if ended {
+			p.finish()
+			return
+		}
+		if time.Since(start) > time.Second {
+			t.Fatal("the clip's audio never finished arriving")
+		}
+	}
+}
+
 func talk(c *voiceCtl) {
 	c.post(vevent{kind: evKeyDown})
 	c.post(vevent{kind: evKeyUp})
@@ -228,9 +248,11 @@ func TestKaraDelikSTTCycles(t *testing.T) {
 
 func TestKaraDelikPlaybackCycles(t *testing.T) {
 	w, c := newWorld(t)
+	w.playFor = time.Hour // a clip ends only once the test has seen it playing
 	for i := 0; i < 100; i++ {
 		c.post(vevent{kind: evSpeak, text: "line " + strconv.Itoa(i%10)})
 		waitFor(t, c, vPlaying)
+		w.finishClip(t)
 		waitFor(t, c, vIdle)
 	}
 	if n := w.ttsCalls.Load(); n != 10 {
@@ -243,9 +265,9 @@ func TestKaraDelikPlaybackCycles(t *testing.T) {
 	if d := time.Since(start); d > 100*time.Millisecond {
 		t.Errorf("replay took %s", d)
 	}
+	w.finishClip(t)
 	waitFor(t, c, vIdle)
 	// pause, resume, stop
-	w.playFor = 50 * time.Millisecond
 	c.post(vevent{kind: evSpeak, text: "long"})
 	waitFor(t, c, vPlaying)
 	c.post(vevent{kind: evPlayPause})
