@@ -104,6 +104,9 @@ type Engine struct {
 	persist BlobPersistence
 	seq     atomic.Uint64
 
+	// saveMu keeps saves in order, and hides an outcome from List until it is
+	// on disk: a restart never takes back what a reader was told.
+	saveMu  sync.RWMutex
 	mu      sync.RWMutex
 	cycles  map[string]*managedCycle
 	pollDur time.Duration
@@ -231,6 +234,12 @@ func (e *Engine) Start(ctx context.Context, spec Spec) (State, error) {
 
 // List returns all Cycles newest-first.
 func (e *Engine) List() []State {
+	e.saveMu.RLock()
+	defer e.saveMu.RUnlock()
+	return e.list()
+}
+
+func (e *Engine) list() []State {
 	e.mu.RLock()
 	out := make([]State, 0, len(e.cycles))
 	for _, mc := range e.cycles {
@@ -582,6 +591,8 @@ func (e *Engine) publishCycleOutcomeCard(
 
 // finish records the outcome, unless the Cycle was stopped first.
 func (e *Engine) finish(mc *managedCycle, outcome Status, cardID string) {
+	e.saveMu.Lock()
+	defer e.saveMu.Unlock()
 	mc.mu.Lock()
 	if mc.state.Status == StatusRunning {
 		mc.state.Status = outcome
@@ -590,10 +601,12 @@ func (e *Engine) finish(mc *managedCycle, outcome Status, cardID string) {
 		mc.state.UpdatedAt = time.Now()
 	}
 	mc.mu.Unlock()
-	e.save()
+	e.saveLocked()
 }
 
 func (e *Engine) failCycle(mc *managedCycle, err error) {
+	e.saveMu.Lock()
+	defer e.saveMu.Unlock()
 	mc.mu.Lock()
 	if mc.state.Status == StatusRunning {
 		mc.state.Status = StatusError
@@ -602,14 +615,20 @@ func (e *Engine) failCycle(mc *managedCycle, err error) {
 		mc.state.UpdatedAt = time.Now()
 	}
 	mc.mu.Unlock()
-	e.save()
+	e.saveLocked()
 }
 
 func (e *Engine) save() {
+	e.saveMu.Lock()
+	defer e.saveMu.Unlock()
+	e.saveLocked()
+}
+
+func (e *Engine) saveLocked() {
 	if e.persist == nil {
 		return
 	}
-	list := e.List()
+	list := e.list()
 	if raw, err := json.Marshal(list); err == nil {
 		e.persist.SaveCyclesBlob(raw)
 	}

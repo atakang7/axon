@@ -2,8 +2,10 @@ package cycle
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -71,5 +73,46 @@ func TestCycleFailsWhenTheBuilderCannotRun(t *testing.T) {
 	})
 	if st.Status == StatusPassed || st.Status == StatusNeedsHuman || !strings.Contains(st.LastError, "login expired") {
 		t.Fatalf("status %s, error %q", st.Status, st.LastError)
+	}
+}
+
+// slowDisk takes a while to save, as a busy machine does.
+type slowDisk struct {
+	mu   sync.Mutex
+	last json.RawMessage
+}
+
+func (d *slowDisk) SaveCyclesBlob(raw json.RawMessage) {
+	time.Sleep(20 * time.Millisecond)
+	d.mu.Lock()
+	d.last = raw
+	d.mu.Unlock()
+}
+func (d *slowDisk) LoadCyclesBlob() json.RawMessage {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.last
+}
+
+// Once a Cycle is seen as passed, a restart at that instant keeps it passed.
+func TestCycleOutcomeIsSavedBeforeItIsShown(t *testing.T) {
+	mgr := control.NewManager("m", func(context.Context, control.SpawnSpec, string) (control.WorkerHandle, error) {
+		return funcWorker(func(string) (string, error) { return "VERDICT: PASS", nil }), nil
+	})
+	defer mgr.Stop(context.Background(), "all")
+	disk := &slowDisk{}
+	eng := NewEngine(mgr, nil, disk)
+	eng.pollDur = time.Millisecond
+	if _, err := eng.Start(context.Background(), Spec{Goal: "g",
+		Builder: StageRunner{Runner: "axon"}, Verifier: StageRunner{Runner: "axon"}}); err != nil {
+		t.Fatal(err)
+	}
+	for start := time.Now(); eng.List()[0].Status == StatusRunning; time.Sleep(time.Millisecond) {
+		if time.Since(start) > 3*time.Second {
+			t.Fatal("cycle never finished")
+		}
+	}
+	if st := NewEngine(mgr, nil, disk).List()[0]; st.Status != StatusPassed {
+		t.Fatalf("after restart: %s (%s)", st.Status, st.Phase)
 	}
 }
