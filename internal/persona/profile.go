@@ -1,0 +1,311 @@
+// Package persona implements Axon Voice's 4-tier personal knowledge engine:
+//   - Tier 0: Evergreen structured UserDossier (never evicted by transient tasks)
+//   - Tier 1: Hot conversational window & organic emotional wave (mood/energy/depth)
+//   - Tier 2: Rolling digest + searchable append-only EpisodicJournal
+//   - Tier 3: Live local ProjectMap & Axon Memory v2 bridge
+//
+// It imports zero audio, HTTP, or OS-specific packages.
+package persona
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Category partitions permanent knowledge about the user from temporary arcs.
+const (
+	CatIdentity    = "identity"              // name, languages, core worldview, communication style
+	CatPeople      = "people"                // family, friends, collaborators, pets
+	CatDevices     = "devices_and_rituals"   // PC, TVs, audio/video rituals, daily setups
+	CatPreferences = "preferences_and_rules" // operator rules, coding tastes, companion cues
+	CatCare        = "emotional_care"        // grounding frameworks, sensitivities, support style
+	CatActiveArcs  = "active_arcs"           // current multi-day projects/exams (pruned when finished)
+)
+
+var categoryOrder = []string{
+	CatIdentity,
+	CatPeople,
+	CatDevices,
+	CatPreferences,
+	CatCare,
+	CatActiveArcs,
+}
+
+var categoryTitles = map[string]string{
+	CatIdentity:    "Identity & Communication",
+	CatPeople:      "Important People",
+	CatDevices:     "Devices, Environment & Rituals",
+	CatPreferences: "Preferences & Operator Rules",
+	CatCare:        "Emotional Grounding & Care",
+	CatActiveArcs:  "Active Current Arcs",
+}
+
+// DossierEntry is one keyed, updatable fact inside a dossier category.
+type DossierEntry struct {
+	Key       string    `json:"key"`
+	Value     string    `json:"value"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// UserDossier stores evergreen structured personal knowledge in profile.json.
+// Unlike a flat FIFO bullet list, transient task chatter never evicts permanent
+// truths about who the user is.
+type UserDossier struct {
+	mu       sync.Mutex
+	path     string
+	UserName string                    `json:"user_name,omitempty"`
+	Sections map[string][]DossierEntry `json:"sections"`
+	Migrated bool                      `json:"migrated,omitempty"`
+}
+
+// LoadDossier loads dir/profile.json or initializes a clean dossier.
+func LoadDossier(dir string) *UserDossier {
+	d := &UserDossier{
+		Sections: make(map[string][]DossierEntry),
+	}
+	if dir != "" {
+		d.path = filepath.Join(dir, "profile.json")
+		if b, err := os.ReadFile(d.path); err == nil {
+			_ = json.Unmarshal(b, d)
+		}
+	}
+	if d.Sections == nil {
+		d.Sections = make(map[string][]DossierEntry)
+	}
+	return d
+}
+
+// SetUserName sets the user's primary name.
+func (d *UserDossier) SetUserName(name string) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.UserName = name
+	d.saveLocked()
+}
+
+// Upsert creates or updates a keyed personal fact inside category.
+func (d *UserDossier) Upsert(category, key, value string) {
+	category = normalizeCategory(category)
+	key = normalizeKey(key)
+	value = strings.TrimSpace(value)
+	if key == "" || value == "" {
+		return
+	}
+	now := time.Now()
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	list := d.Sections[category]
+	for i := range list {
+		if strings.EqualFold(list[i].Key, key) {
+			list[i].Value = value
+			list[i].UpdatedAt = now
+			d.Sections[category] = list
+			d.saveLocked()
+			return
+		}
+	}
+	d.Sections[category] = append(list, DossierEntry{
+		Key:       key,
+		Value:     value,
+		UpdatedAt: now,
+	})
+	d.saveLocked()
+}
+
+// Remove deletes a keyed entry (for example, an active_arc once completed).
+func (d *UserDossier) Remove(category, key string) bool {
+	category = normalizeCategory(category)
+	key = normalizeKey(key)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	list := d.Sections[category]
+	for i := range list {
+		if strings.EqualFold(list[i].Key, key) {
+			d.Sections[category] = append(list[:i], list[i+1:]...)
+			d.saveLocked()
+			return true
+		}
+	}
+	return false
+}
+
+// MigrateFromLegacyFacts classifies flat legacy memory.json facts into permanent
+// structured sections once, preserving 100% of previously learned personal facts.
+func (d *UserDossier) MigrateFromLegacyFacts(userName string, facts []string) int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.UserName == "" && strings.TrimSpace(userName) != "" {
+		d.UserName = strings.TrimSpace(userName)
+	}
+	if d.Migrated || len(facts) == 0 {
+		return 0
+	}
+	existing := map[string]bool{}
+	for _, entries := range d.Sections {
+		for _, e := range entries {
+			existing[strings.ToLower(strings.TrimSpace(e.Value))] = true
+		}
+	}
+	added := 0
+	now := time.Now()
+	for idx, raw := range facts {
+		val := strings.TrimSpace(raw)
+		if val == "" || existing[strings.ToLower(val)] {
+			continue
+		}
+		existing[strings.ToLower(val)] = true
+		cat, key := classifyLegacyFact(idx, val)
+		d.Sections[cat] = append(d.Sections[cat], DossierEntry{
+			Key:       key,
+			Value:     val,
+			UpdatedAt: now,
+		})
+		added++
+	}
+	d.Migrated = true
+	d.saveLocked()
+	return added
+}
+
+// FormatPrompt renders the evergreen personal dossier into a clean, compact block.
+func (d *UserDossier) FormatPrompt() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	total := 0
+	for _, list := range d.Sections {
+		total += len(list)
+	}
+	if d.UserName == "" && total == 0 {
+		return ""
+	}
+
+	var b strings.Builder
+	if d.UserName != "" {
+		fmt.Fprintf(&b, "Personal Dossier (%s — evergreen truths, never forget):\n", d.UserName)
+	} else {
+		b.WriteString("Personal Dossier (evergreen truths, never forget):\n")
+	}
+	for _, cat := range categoryOrder {
+		entries := d.Sections[cat]
+		if len(entries) == 0 {
+			continue
+		}
+		title := categoryTitles[cat]
+		if title == "" {
+			title = cat
+		}
+		fmt.Fprintf(&b, "  [%s]\n", title)
+		for _, e := range entries {
+			fmt.Fprintf(&b, "  - %s: %s\n", e.Key, e.Value)
+		}
+	}
+	b.WriteByte('\n')
+	return b.String()
+}
+
+func (d *UserDossier) saveLocked() {
+	if d.path == "" {
+		return
+	}
+	_ = os.MkdirAll(filepath.Dir(d.path), 0o700)
+	if b, err := json.MarshalIndent(d, "", "  "); err == nil {
+		tmp := d.path + ".tmp"
+		if os.WriteFile(tmp, b, 0o600) == nil {
+			_ = os.Rename(tmp, d.path)
+		}
+	}
+}
+
+func normalizeCategory(c string) string {
+	c = strings.ToLower(strings.TrimSpace(c))
+	switch c {
+	case CatIdentity, "bio", "self", "language":
+		return CatIdentity
+	case CatPeople, "family", "friends", "relationships":
+		return CatPeople
+	case CatDevices, "devices", "rituals", "setup", "hardware", "tv", "pc":
+		return CatDevices
+	case CatPreferences, "preferences", "rules", "style", "vibe", "companion":
+		return CatPreferences
+	case CatCare, "care", "anxiety", "emotions", "grounding", "health":
+		return CatCare
+	case CatActiveArcs, "arcs", "tasks", "projects", "goals", "current":
+		return CatActiveArcs
+	default:
+		return CatPreferences
+	}
+}
+
+func normalizeKey(k string) string {
+	k = strings.ToLower(strings.TrimSpace(k))
+	k = strings.ReplaceAll(k, " ", "_")
+	if len(k) > 48 {
+		k = k[:48]
+	}
+	return k
+}
+
+func classifyLegacyFact(idx int, text string) (cat, key string) {
+	low := strings.ToLower(text)
+	words := slugWords(low, 4)
+	if words == "" {
+		words = fmt.Sprintf("fact_%d", idx+1)
+	}
+	switch {
+	case strings.Contains(low, "dad") || strings.Contains(low, "family") || strings.Contains(low, "friend"):
+		return CatPeople, words
+	case strings.Contains(low, "anxi") || strings.Contains(low, "flood") || strings.Contains(low, "happiness trap") || strings.Contains(low, "just love") || strings.Contains(low, "vulnerable"):
+		return CatCare, words
+	case strings.Contains(low, "samsung") || strings.Contains(low, "tizen") || strings.Contains(low, "google tv") || strings.Contains(low, "sunny morning") || strings.Contains(low, "2160p") || strings.Contains(low, "volume"):
+		return CatDevices, words
+	case strings.Contains(low, "english") || strings.Contains(low, "turkish") || strings.Contains(low, "open-source") || strings.Contains(low, "walled garden"):
+		return CatIdentity, words
+	case strings.Contains(low, "blog") || strings.Contains(low, "300-slide") || strings.Contains(low, "exam") || strings.Contains(low, "render.com"):
+		return CatActiveArcs, words
+	default:
+		return CatPreferences, words
+	}
+}
+
+func slugWords(low string, maxWords int) string {
+	stop := map[string]bool{
+		"user": true, "users": true, "user's": true, "wants": true, "likes": true,
+		"the": true, "and": true, "for": true, "with": true, "that": true, "when": true,
+		"axon": true, "should": true, "into": true, "from": true, "have": true, "has": true,
+	}
+	var picked []string
+	var cur strings.Builder
+	flush := func() {
+		w := cur.String()
+		cur.Reset()
+		if len(w) >= 3 && !stop[w] {
+			picked = append(picked, w)
+		}
+	}
+	for _, r := range low {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			cur.WriteRune(r)
+		} else {
+			flush()
+			if len(picked) >= maxWords {
+				break
+			}
+		}
+	}
+	if len(picked) < maxWords {
+		flush()
+	}
+	sort.SliceStable(picked, func(i, j int) bool { return i < j })
+	return strings.Join(picked, "_")
+}

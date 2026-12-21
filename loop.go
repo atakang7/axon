@@ -31,6 +31,8 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 	}
 
 	a.session.Turn++
+	a.noteTelemetryStepStart(userInput)
+	defer func() { a.noteTelemetryStepEnd("") }()
 	a.emit(ctx, Event{Kind: KindTurnStart})
 	a.watch.reset()
 	a.resetBrother()

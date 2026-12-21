@@ -79,6 +79,9 @@ type Settings struct {
 	// Routing picks the cheapest provider for the model. See cost_route.go.
 	Routing RoutingConfig `yaml:"routing"`
 
+	// Voice configures `axon voice` (STT, assistant router, TTS, and voice budget).
+	Voice VoiceSettings `yaml:"voice"`
+
 	// Meter, when set by the embedder, counts and caps every client built
 	// from these settings. Not config: see meter.go.
 	Meter *Meter `yaml:"-"`
@@ -111,6 +114,23 @@ type RoleModel struct {
 type MemorySettings struct {
 	Disable bool   `yaml:"disable"`
 	Path    string `yaml:"path"` // default %LOCALAPPDATA%/axon/memory.jsonl
+}
+
+// VoiceSettings configures `axon voice` in axon.yaml.
+type VoiceSettings struct {
+	Hotkey         string  `yaml:"hotkey"`
+	Provider       string  `yaml:"provider"`
+	STTModel       string  `yaml:"stt_model"`
+	AssistantModel string  `yaml:"assistant_model"`
+	TTSModel       string  `yaml:"tts_model"`
+	VoiceID        string  `yaml:"voice_id"`
+	Language       string  `yaml:"language"`
+	HUD            *bool   `yaml:"hud"`
+	SpeedRanking   *bool   `yaml:"speed_ranking"`
+	NotifyOnDone   *bool   `yaml:"notify_on_done"`
+	DailyUSD       float64 `yaml:"daily_usd"`
+	MaxPerMinute   int     `yaml:"max_per_minute"`
+	MaxPerDay      int     `yaml:"max_per_day"`
 }
 
 // ReviewSettings controls whether work may go on without a reviewer.

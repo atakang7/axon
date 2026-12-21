@@ -748,4 +748,4 @@ func contentStems(s string) map[string]bool {
 	return out
 }
 
-var adviceFiller = map[string]bool{"him": true, "his": true, "always": true, "never": true, "not": true, "don": true, "dont": true, "avoid": true, "use": true, "make": true, "sure": true, "every": true, "any": true, "should": true, "must": true, "only": true, "exactly": true, "atakan": true, "user": true, "them": true, "they": true, "when": true}
+var adviceFiller = map[string]bool{"him": true, "his": true, "always": true, "never": true, "not": true, "don": true, "dont": true, "avoid": true, "use": true, "make": true, "sure": true, "every": true, "any": true, "should": true, "must": true, "only": true, "exactly": true, "user": true, "them": true, "they": true, "when": true}

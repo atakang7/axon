@@ -49,11 +49,8 @@ func TestBrowserGuardNoteAndBlock(t *testing.T) {
 		t.Fatalf("non-exec tool should not be blocked, got %q", msg)
 	}
 
-	// clearBrowserHosts removes entry from package-level map (no *Agent leak)
+	// clearBrowserHosts clears the instance-scoped guard on Agent.
 	a.clearBrowserHosts()
-	if _, ok := browserHosts.Load(a); ok {
-		t.Fatalf("browserHosts still retains *Agent after clearBrowserHosts")
-	}
 	if msg := a.browserShellBlock("bash", json.RawMessage(`{"command":"curl https://example.com"}`)); msg != "" {
 		t.Fatalf("host should not be blocked after clearBrowserHosts, got %q", msg)
 	}

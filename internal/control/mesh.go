@@ -1,0 +1,167 @@
+package control
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// PeerNode describes one local or Tailscale-connected Axon node participating
+// in the unified Control Center mesh.
+type PeerNode struct {
+	Name    string   `json:"name"`
+	BaseURL string   `json:"base_url"` // e.g. "http://100.64.0.2:19336"
+	OS      string   `json:"os,omitempty"`
+	Folder  string   `json:"folder,omitempty"`
+	Tools   []string `json:"tools,omitempty"`
+	Token   string   `json:"-"`
+	Local   bool     `json:"local"`
+	Online  bool     `json:"online"`
+}
+
+// MeshOverview is the merged multi-machine snapshot returned by GET /v1/mesh/overview
+// so Control Center (/board v2) renders zperson + lab + any peer in one glass.
+type MeshOverview struct {
+	Self          string       `json:"self"`
+	FocusedCardID string       `json:"focused_card_id,omitempty"`
+	Peers         []PeerNode   `json:"peers"`
+	Agents        []AgentState `json:"agents"`
+	Cards         []WorkCard   `json:"cards"`
+}
+
+// Peers returns discovered peer nodes (always including self).
+func (m *Manager) Peers(ctx context.Context) []PeerNode {
+	m.mu.RLock()
+	fn := m.peersFn
+	self := m.machine
+	m.mu.RUnlock()
+	if fn != nil {
+		if list := fn(ctx); len(list) > 0 {
+			return list
+		}
+	}
+	return []PeerNode{{Name: self, Local: true, Online: true}}
+}
+
+// MeshOverview queries local state and fans out concurrently to all remote
+// peers with a tight 1.5s timeout so offline peers never stall the UI.
+func (m *Manager) MeshOverview(ctx context.Context, openCardsOnly bool) MeshOverview {
+	localAgents, _ := m.List(ctx)
+	localCards, _ := m.ListCards(ctx, openCardsOnly)
+	peers := m.Peers(ctx)
+
+	m.mu.RLock()
+	focused := m.focusedCardID
+	self := m.machine
+	m.mu.RUnlock()
+
+	var mu sync.Mutex
+	allAgents := append([]AgentState(nil), localAgents...)
+	allCards := append([]WorkCard(nil), localCards...)
+
+	var wg sync.WaitGroup
+	for i := range peers {
+		if peers[i].Local || strings.TrimSpace(peers[i].BaseURL) == "" {
+			peers[i].Online = true
+			continue
+		}
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			p := peers[idx]
+			pctx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+			defer cancel()
+			cli := &HTTPClient{BaseURL: p.BaseURL, Token: p.Token}
+			ag, aerr := cli.List(pctx)
+			cd, cerr := cli.ListCards(pctx, openCardsOnly)
+			mu.Lock()
+			defer mu.Unlock()
+			if aerr == nil || cerr == nil {
+				peers[idx].Online = true
+				allAgents = append(allAgents, ag...)
+				allCards = append(allCards, cd...)
+			}
+		}(i)
+	}
+	wg.Wait()
+
+	sort.Slice(allCards, func(i, j int) bool { return allCards[i].CreatedAt.After(allCards[j].CreatedAt) })
+	if allAgents == nil {
+		allAgents = []AgentState{}
+	}
+	if allCards == nil {
+		allCards = []WorkCard{}
+	}
+	return MeshOverview{
+		Self:          self,
+		FocusedCardID: focused,
+		Peers:         peers,
+		Agents:        allAgents,
+		Cards:         allCards,
+	}
+}
+
+// ResolvePeerClient returns an HTTPClient targeting machine if it refers to a
+// remote peer, or (nil, false) if machine is empty or local.
+func (m *Manager) ResolvePeerClient(ctx context.Context, machine string) (*HTTPClient, bool) {
+	target := strings.TrimSpace(machine)
+	if target == "" || strings.EqualFold(target, m.machine) || strings.EqualFold(target, "local") {
+		return nil, false
+	}
+	for _, p := range m.Peers(ctx) {
+		if !p.Local && strings.EqualFold(p.Name, target) && p.BaseURL != "" {
+			return &HTTPClient{BaseURL: p.BaseURL, Token: p.Token}, true
+		}
+	}
+	return nil, false
+}
+
+// ServeRemotePortProxy reverse-proxies /v1/proxy/{machine}/{port}/{rest...} to
+// http://<peer-host>:<port>/{rest...} so clicking "Open Live" on a preview built
+// on a remote Tailscale node (like `lab`) works from Desktop or Phone seamlessly.
+func (m *Manager) ServeRemotePortProxy(w http.ResponseWriter, r *http.Request, machine, portStr, rest string) {
+	port, err := strconv.Atoi(strings.TrimSpace(portStr))
+	if err != nil || port <= 0 || port > 65535 {
+		http.Error(w, "invalid port", http.StatusBadRequest)
+		return
+	}
+	host := "127.0.0.1"
+	if target := strings.TrimSpace(machine); target != "" && !strings.EqualFold(target, m.machine) && !strings.EqualFold(target, "local") {
+		found := false
+		for _, p := range m.Peers(r.Context()) {
+			if strings.EqualFold(p.Name, target) && p.BaseURL != "" {
+				if u, uerr := url.Parse(p.BaseURL); uerr == nil && u.Hostname() != "" {
+					host = u.Hostname()
+					found = true
+					break
+				}
+			}
+		}
+		if !found {
+			http.Error(w, fmt.Sprintf("unknown peer machine %q", machine), http.StatusNotFound)
+			return
+		}
+	}
+	upstream, err := url.Parse("http://" + net.JoinHostPort(host, strconv.Itoa(port)))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	proxy := httputil.NewSingleHostReverseProxy(upstream)
+	origDirector := proxy.Director
+	proxy.Director = func(req *http.Request) {
+		origDirector(req)
+		cleanPath := "/" + strings.TrimPrefix(rest, "/")
+		req.URL.Path = cleanPath
+		req.Host = upstream.Host
+	}
+	proxy.ServeHTTP(w, r)
+}

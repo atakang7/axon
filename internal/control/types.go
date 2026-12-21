@@ -1,0 +1,194 @@
+// Package control implements Axon's native stateful Control Plane for
+// managing local and remote Axon agent workers. It replaces ad-hoc file
+// polling and PID killing with a typed state machine, unique session
+// allocation, immediate steer/interrupt vs. FIFO queue delivery, live
+// mid-session reconfiguration, atomic teardown, and real-time SSE events.
+package control
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"time"
+)
+
+var (
+	ErrNotFound     = errors.New("control: agent not found")
+	ErrAlreadyEnded = errors.New("control: agent already stopped")
+	ErrEmptyPrompt  = errors.New("control: empty prompt")
+)
+
+// AgentStatus is the lifecycle state of a managed agent.
+type AgentStatus string
+
+const (
+	StatusStarting     AgentStatus = "starting"
+	StatusIdle         AgentStatus = "idle"
+	StatusWorking      AgentStatus = "working"
+	StatusInterrupting AgentStatus = "interrupting"
+	StatusStopped      AgentStatus = "stopped"
+	StatusError        AgentStatus = "error"
+)
+
+// AgentState is the live WHO/WHAT/HOW/WHY snapshot of one managed agent.
+type AgentState struct {
+	ID            string      `json:"id"`
+	PID           int         `json:"pid,omitempty"`
+	Name          string      `json:"name,omitempty"`
+	Runner        string      `json:"runner,omitempty"` // "axon", "claude", "codex", "antigravity"
+	Machine       string      `json:"machine,omitempty"`
+	SessionID     string      `json:"session_id,omitempty"`
+	Project       string      `json:"project,omitempty"`
+	Cwd           string      `json:"cwd,omitempty"`
+	Role          string      `json:"role,omitempty"`
+	Model         string      `json:"model,omitempty"`
+	Mode          string      `json:"mode,omitempty"`
+	NoReasoning   bool        `json:"no_reasoning,omitempty"`
+	ContextLimit  int         `json:"context_limit,omitempty"`
+	Status        AgentStatus `json:"status"`
+	CurrentStep   string      `json:"current_step,omitempty"`
+	CurrentTool   string      `json:"current_tool,omitempty"`
+	QueueDepth    int         `json:"queue_depth,omitempty"`
+	Turn          int         `json:"turn,omitempty"`
+	LastUserInput string      `json:"last_user_input,omitempty"`
+	LastSummary   string      `json:"last_summary,omitempty"`
+	LastError     string      `json:"last_error,omitempty"`
+	StartedAt     time.Time   `json:"started_at"`
+	UpdatedAt     time.Time   `json:"updated_at"`
+}
+
+// SpawnSpec describes a new managed worker to spawn.
+type SpawnSpec struct {
+	Name          string `json:"name,omitempty"`
+	Runner        string `json:"runner,omitempty"` // "axon" (default), "claude", "codex", "antigravity"
+	Machine       string `json:"machine,omitempty"`
+	SessionID     string `json:"session_id,omitempty"` // optional resume session ID
+	Cwd           string `json:"cwd,omitempty"`
+	Project       string `json:"project,omitempty"`
+	Role          string `json:"role,omitempty"`
+	Model         string `json:"model,omitempty"`
+	Mode          string `json:"mode,omitempty"`
+	Fresh         bool   `json:"fresh,omitempty"`
+	NoReasoning   bool   `json:"no_reasoning,omitempty"`
+	ContextLimit  int    `json:"context_limit,omitempty"`
+	InitialPrompt string `json:"initial_prompt,omitempty"`
+}
+
+// Normalize sanitizes placeholder values ("default", "auto", "none") so
+// callers can never accidentally pass invalid model IDs to providers.
+func (s SpawnSpec) Normalize() SpawnSpec {
+	s.Runner = strings.ToLower(strings.TrimSpace(s.Runner))
+	if s.Runner == "" {
+		s.Runner = "axon"
+	}
+	s.Model = NormalizeModel(s.Model)
+	s.Mode = strings.ToLower(strings.TrimSpace(s.Mode))
+	if s.Mode != "" && s.Mode != "default" && s.Mode != "agile" {
+		s.Mode = ""
+	}
+	return s
+}
+
+// NormalizeModel strips placeholder strings so an empty string cleanly
+// inherits axon.yaml's configured default model.
+func NormalizeModel(m string) string {
+	m = strings.TrimSpace(m)
+	switch strings.ToLower(m) {
+	case "", "default", "auto", "none", "null":
+		return ""
+	}
+	return m
+}
+
+// SendMode controls how a prompt is delivered to a busy agent.
+type SendMode string
+
+const (
+	// ModeSteer interrupts any active turn immediately and pivots to the new prompt.
+	ModeSteer SendMode = "steer"
+	// ModeQueue appends the prompt to run cleanly after the current turn finishes.
+	ModeQueue SendMode = "queue"
+)
+
+// SendRequest delivers a prompt to a managed agent.
+type SendRequest struct {
+	Prompt string   `json:"prompt"`
+	Mode   SendMode `json:"mode,omitempty"` // defaults to ModeSteer
+}
+
+// SendResult reports how a SendRequest was accepted.
+type SendResult struct {
+	AgentID     string   `json:"agent_id"`
+	Mode        SendMode `json:"mode"`
+	Interrupted bool     `json:"interrupted,omitempty"`
+	QueueDepth  int      `json:"queue_depth"`
+}
+
+// ConfigPatch updates a running worker's configuration live mid-session.
+type ConfigPatch struct {
+	Model        *string `json:"model,omitempty"`
+	Mode         *string `json:"mode,omitempty"`
+	NoReasoning  *bool   `json:"no_reasoning,omitempty"`
+	ContextLimit *int    `json:"context_limit,omitempty"`
+}
+
+// EventKind identifies a real-time fleet lifecycle event.
+type EventKind string
+
+const (
+	EventAgentStarted EventKind = "agent_started"
+	EventTurnStarted  EventKind = "turn_started"
+	EventToolStarted  EventKind = "tool_started"
+	EventToolFinished EventKind = "tool_finished"
+	EventTurnDone     EventKind = "turn_done"
+	EventAgentError   EventKind = "agent_error"
+	EventConfigured   EventKind = "configured"
+	EventAgentStopped EventKind = "agent_stopped"
+)
+
+// FleetEvent is pushed to subscribers in real time (zero file polling).
+type FleetEvent struct {
+	Kind    EventKind `json:"kind"`
+	AgentID string    `json:"agent_id"`
+	Machine string    `json:"machine,omitempty"`
+	Summary string    `json:"summary,omitempty"`
+	Detail  string    `json:"detail,omitempty"`
+	At      time.Time `json:"at"`
+}
+
+// ControlPlane is the unified stateful interface for controlling Axon agents
+// locally and across Tailscale nodes.
+type ControlPlane interface {
+	List(ctx context.Context) ([]AgentState, error)
+	Get(ctx context.Context, agentID string) (AgentState, error)
+	Spawn(ctx context.Context, spec SpawnSpec) (AgentState, error)
+	Send(ctx context.Context, agentID string, req SendRequest) (SendResult, error)
+	Interrupt(ctx context.Context, agentID string) error
+	Configure(ctx context.Context, agentID string, patch ConfigPatch) (AgentState, error)
+	Stop(ctx context.Context, agentID string) error
+	Subscribe(ctx context.Context) (<-chan FleetEvent, error)
+	PublishCard(ctx context.Context, card WorkCard) (WorkCard, error)
+	ListCards(ctx context.Context, openOnly bool) ([]WorkCard, error)
+	ReplyCard(ctx context.Context, cardID string, reply CardReply) (WorkCard, error)
+}
+
+// WorkerHandle is the runtime handle owned by Manager for one active agent
+// (backed either by an in-process *axon.Agent or a managed OS worker process).
+type WorkerHandle interface {
+	PID() int
+	Step(ctx context.Context, prompt string, onTool func(name string)) (string, error)
+	Interrupt() bool
+	Configure(patch ConfigPatch) error
+	Close() error
+}
+
+// SessionHandle is a WorkerHandle whose runner names its own session (a Claude
+// session, a Codex thread). The Manager saves that id, so the conversation
+// continues after the daemon restarts.
+type SessionHandle interface {
+	RunnerSessionID() string
+}
+
+// WorkerFactory creates a live WorkerHandle for a normalized SpawnSpec and
+// unique SessionID. Returning an error aborts Spawn cleanly with zero leaks.
+type WorkerFactory func(ctx context.Context, spec SpawnSpec, sessionID string) (WorkerHandle, error)

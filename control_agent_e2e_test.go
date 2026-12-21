@@ -1,0 +1,263 @@
+package axon
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/atakang7/axon/v2/internal/control"
+	"github.com/atakang7/axon/v2/internal/netx"
+)
+
+// realAgentHandle adapts a real *axon.Agent to control.WorkerHandle so the
+// stateful ControlPlane can drive full multi-tool Axon loops end-to-end.
+type realAgentHandle struct {
+	agent      *Agent
+	mu         sync.Mutex
+	stepCancel context.CancelFunc
+}
+
+func (h *realAgentHandle) PID() int { return os.Getpid() }
+
+func (h *realAgentHandle) Step(ctx context.Context, prompt string, _ func(name string)) (string, error) {
+	sctx, cancel := context.WithCancel(ctx)
+	h.mu.Lock()
+	h.stepCancel = cancel
+	h.mu.Unlock()
+	defer func() {
+		cancel()
+		h.mu.Lock()
+		h.stepCancel = nil
+		h.mu.Unlock()
+	}()
+	res, err := h.agent.Step(sctx, prompt)
+	if errors.Is(err, ErrInterrupted) || errors.Is(err, context.Canceled) {
+		return "", context.Canceled
+	}
+	return res.Assistant, err
+}
+
+func (h *realAgentHandle) Interrupt() bool {
+	h.mu.Lock()
+	c := h.stepCancel
+	h.mu.Unlock()
+	if c != nil {
+		c()
+	}
+	return h.agent.Interrupt() || c != nil
+}
+
+func (h *realAgentHandle) Configure(patch control.ConfigPatch) error {
+	if patch.ContextLimit != nil {
+		h.agent.SetContextLimit(*patch.ContextLimit)
+	}
+	if patch.NoReasoning != nil {
+		h.agent.settings.Model.ExcludeReasoning = *patch.NoReasoning
+	}
+	return nil
+}
+
+func (h *realAgentHandle) Close() error { return h.agent.Close() }
+
+// scriptedModel drives real built-in tools (write_file, read_file, bash) and
+// supports slow steps to test mid-flight steering/interrupts on a real Agent.
+type e2eScriptedModel struct {
+	mu       sync.Mutex
+	calls    int
+	slowStep bool
+	requests []Request
+}
+
+func (m *e2eScriptedModel) Complete(ctx context.Context, req Request) (*Msg, error) {
+	m.mu.Lock()
+	m.calls++
+	n := m.calls
+	m.requests = append(m.requests, req)
+	slow := m.slowStep
+	m.mu.Unlock()
+
+	last := req.Messages[len(req.Messages)-1]
+	for i := len(req.Messages) - 1; i >= 0; i-- {
+		c := strings.TrimSpace(req.Messages[i].Content)
+		if strings.Contains(c, "[clock:") || strings.Contains(c, "[change]") {
+			continue
+		}
+		last = req.Messages[i]
+		break
+	}
+	// Slow turn: wait for interrupt when asked for "slow-task".
+	if slow && last.Role == "user" && strings.Contains(last.Content, "slow-task") {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(5 * time.Second):
+			return &Msg{Role: "assistant", Content: "slow finished"}, nil
+		}
+	}
+	// Multi-tool task: write_file -> read_file -> done.
+	if last.Role == "user" && strings.Contains(last.Content, "create hello.txt") {
+		args, _ := json.Marshal(map[string]any{"path": "hello.txt", "content": "hello from e2e\n"})
+		return &Msg{
+			Role: "assistant",
+			ToolCalls: []ToolCall{{
+				ID:   "tc-write",
+				Type: "function",
+				Function: struct {
+					Name      string `json:"name"`
+					Arguments string `json:"arguments"`
+				}{Name: "write_file", Arguments: string(args)},
+			}},
+		}, nil
+	}
+	if last.Role == "tool" && last.ToolCallID == "tc-write" {
+		args, _ := json.Marshal(map[string]any{"path": "hello.txt"})
+		return &Msg{
+			Role: "assistant",
+			ToolCalls: []ToolCall{{
+				ID:   "tc-read",
+				Type: "function",
+				Function: struct {
+					Name      string `json:"name"`
+					Arguments string `json:"arguments"`
+				}{Name: "read_file", Arguments: string(args)},
+			}},
+		}, nil
+	}
+	if last.Role == "tool" && last.ToolCallID == "tc-read" {
+		return &Msg{Role: "assistant", Content: "Verified hello.txt on disk: " + strings.TrimSpace(last.Content)}, nil
+	}
+	return &Msg{Role: "assistant", Content: "Handled: " + last.Content + " (call #" + string(rune('0'+n%10)) + ")"}, nil
+}
+
+type envHandlerRT struct{ h http.Handler }
+
+func (rt envHandlerRT) RoundTrip(r *http.Request) (*http.Response, error) {
+	r.RemoteAddr = "127.0.0.1:50000"
+	rec := httptest.NewRecorder()
+	rt.h.ServeHTTP(rec, r)
+	return rec.Result(), nil
+}
+
+func TestE2E_RealAxonAgentThroughControlPlaneAndEnvDaemon(t *testing.T) {
+	wsDir := t.TempDir()
+	dataDir := t.TempDir()
+	var modelSeq atomic.Int32
+	models := map[string]*e2eScriptedModel{}
+	var mMu sync.Mutex
+
+	mgr := control.NewManager("zperson", func(_ context.Context, spec control.SpawnSpec, sessionID string) (control.WorkerHandle, error) {
+		sm := &e2eScriptedModel{slowStep: true}
+		mMu.Lock()
+		models[sessionID] = sm
+		mMu.Unlock()
+
+		st := DefaultSettings()
+		st.Session.DataDir = filepath.Join(dataDir, sessionID)
+		st.Memory.Disable = true
+		st.Goals.DisableNudges = true
+		st.Model.ExcludeReasoning = spec.NoReasoning
+
+		ag, err := New(Config{
+			Model:        sm,
+			SystemPrompt: "You are a concise test agent.",
+			Cwd:          spec.Cwd,
+			Settings:     st,
+		})
+		if err != nil {
+			return nil, err
+		}
+		modelSeq.Add(1)
+		return &realAgentHandle{agent: ag}, nil
+	})
+	defer mgr.Stop(context.Background(), "all")
+
+	daemon := &EnvDaemon{Name: "zperson", Folder: wsDir, Control: mgr}
+	cp := &control.HTTPClient{
+		BaseURL: "http://zperson.local",
+		HTTP:    netx.NewClient(netx.Options{Transport: envHandlerRT{daemon.Handler()}}),
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	events, err := mgr.Subscribe(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Spawn a real Axon agent on a slow task.
+	st, err := cp.Spawn(ctx, control.SpawnSpec{
+		Name:          "real-worker",
+		Cwd:           wsDir,
+		Fresh:         true,
+		NoReasoning:   true,
+		InitialPrompt: "slow-task hang here",
+	})
+	if err != nil {
+		t.Fatalf("Spawn: %v", err)
+	}
+
+	// Wait for slow turn to start.
+	deadline := time.After(3 * time.Second)
+	for {
+		select {
+		case ev := <-events:
+			if ev.Kind == control.EventTurnStarted && ev.AgentID == st.ID {
+				goto steerNow
+			}
+		case <-deadline:
+			t.Fatal("timed out waiting for slow turn start")
+		}
+	}
+
+steerNow:
+	// 2. Mid-flight STEER interrupts the slow real Agent and executes real write_file -> read_file!
+	res, err := cp.Send(ctx, st.ID, control.SendRequest{
+		Prompt: "create hello.txt and verify it",
+		Mode:   control.ModeSteer,
+	})
+	if err != nil || !res.Interrupted {
+		t.Fatalf("Send steer = (%+v, %v), want Interrupted=true", res, err)
+	}
+
+	// 3. Wait for real multi-tool turn_done and verify hello.txt was actually written to disk!
+	deadline = time.After(5 * time.Second)
+	var doneEv control.FleetEvent
+	for {
+		select {
+		case ev := <-events:
+			if ev.Kind == control.EventTurnDone && ev.AgentID == st.ID {
+				doneEv = ev
+				goto checkDisk
+			}
+		case <-deadline:
+			t.Fatal("timed out waiting for real agent turn_done")
+		}
+	}
+
+checkDisk:
+	if !strings.Contains(doneEv.Summary, "hello from e2e") {
+		t.Fatalf("unexpected real agent summary: %q", doneEv.Summary)
+	}
+	diskBytes, err := os.ReadFile(filepath.Join(wsDir, "hello.txt"))
+	if err != nil || strings.TrimSpace(string(diskBytes)) != "hello from e2e" {
+		t.Fatalf("hello.txt on disk = (%q, %v)", string(diskBytes), err)
+	}
+
+	// 4. Stop all and confirm clean teardown.
+	if err := cp.Stop(ctx, "all"); err != nil {
+		t.Fatalf("Stop(all): %v", err)
+	}
+	list, err := cp.List(ctx)
+	if err != nil || len(list) != 0 {
+		t.Fatalf("List after Stop(all) = (%d, %v)", len(list), err)
+	}
+}

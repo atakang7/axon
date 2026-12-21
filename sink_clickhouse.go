@@ -34,6 +34,15 @@ const DefaultRecordsClickHouse = "https://lab.atakangul.com/clickhouse/"
 //	records/... and live/...          -> source <app>-records / <app>-live, id the rest
 type ClickHouseSink struct {
 	URL, User, Password string
+	// Client overrides the default HTTP client when non-nil (mTLS, proxy, tests).
+	Client *http.Client
+}
+
+func (s ClickHouseSink) httpClient() *http.Client {
+	if s.Client != nil {
+		return s.Client
+	}
+	return chClient
 }
 
 // clickHousePassword is empty by default: the lab ClickHouse is reachable only
@@ -66,12 +75,15 @@ func (s ClickHouseSink) query(ctx context.Context, q string, params map[string]s
 		user = "collector"
 	}
 	req.SetBasicAuth(user, s.Password)
-	resp, err := chClient.Do(req)
+	resp, err := s.httpClient().Do(req)
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
-	out, _ := io.ReadAll(resp.Body)
+	out, readErr := io.ReadAll(resp.Body)
+	if readErr != nil {
+		return nil, fmt.Errorf("clickhouse read body: %w", readErr)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("clickhouse %d: %s", resp.StatusCode, strings.TrimSpace(string(out)))
 	}

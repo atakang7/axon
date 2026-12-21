@@ -19,6 +19,8 @@ import (
 	"os/signal"
 	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -73,8 +75,8 @@ func run() error {
 	if len(os.Args) > 1 && os.Args[1] == "env" {
 		return runEnv(os.Args[2:])
 	}
-	if len(os.Args) > 1 && os.Args[1] == "jarvis" {
-		return jarvisCmd(os.Args[2:])
+	if len(os.Args) > 1 && os.Args[1] == "voice" {
+		return voiceCmd(os.Args[2:])
 	}
 	if len(os.Args) > 1 && os.Args[1] == "who" {
 		settings, err := axon.Load()
@@ -93,6 +95,9 @@ func run() error {
 	var (
 		configPath   = flag.String("config", "", "path to a config file, instead of the usual cascade")
 		prompt       = flag.String("prompt", "", "run one prompt non-interactively and exit")
+		workerMode   = flag.Bool("worker", false, "run as a headless voice-managed worker (stays listening to voice inbox)")
+		newSession   = flag.Bool("new", false, "start a brand-new session instead of resuming the folder's latest session")
+		noReasoning  = flag.Bool("no-reasoning", false, "disable model reasoning tokens at the API level")
 		stdioMode    = flag.Bool("stdio", false, "run the axon UI JSON bridge")
 		acpMode      = flag.Bool("acp", false, "run as an ACP v1 agent over stdio")
 		contextLimit = flag.Int("context-limit", -1, "input-token ceiling for one request; 0 means no limit (-1 leaves it to the config)")
@@ -170,6 +175,10 @@ func run() error {
 	if prefs.ReasoningEffort != "" {
 		settings.Model.ReasoningEffort = prefs.ReasoningEffort
 	}
+	if *noReasoning {
+		settings.Model.ExcludeReasoning = true
+		settings.Model.ReasoningEffort = "none"
+	}
 	mode := resolveMode(*agentMode)
 	// applyMode lowers the effort for agile mode unless one was already
 	// chosen in the config or the editor.
@@ -231,6 +240,9 @@ func run() error {
 		return runACP(cfg, settings, model, side, trace)
 	}
 
+	if *workerMode {
+		return runWorker(cfg, settings, model, side, trace, *prompt, *newSession)
+	}
 	if *prompt != "" {
 		return runOnce(cfg, settings, model, side, trace, *prompt)
 	}
@@ -258,21 +270,53 @@ func runInteractive(cfg config.Config, settings axon.Settings, model axon.Model,
 	if err != nil {
 		return err
 	}
-	stopLive, err := goLive(settings, agent.SessionPath())
-	if err != nil {
-		agent.Close()
-		return err
-	}
+	stopLive, liveErr := goLive(settings, agent.SessionPath())
 	defer func() {
 		agent.Close()
 		final := map[string][]byte{}
-		stopLive(final)
+		if liveErr == nil && stopLive != nil {
+			stopLive(final)
+		}
 		finishRun(cfg, settings, agent.SessionPath(), start, runErr, final)
 	}()
 
 	go func() {
 		if o := findEnvOffer(ctx); len(o.Others) > 0 {
 			bridge.Notice(o.String())
+		}
+	}()
+
+	voiceCtx, stopVoice := context.WithCancel(ctx)
+	defer stopVoice()
+	var voiceBusy atomic.Bool
+	fromVoice := make(chan voiceRequest)
+	go watchVoiceInbox(voiceCtx, func() voicePresence {
+		cwd, _ := os.Getwd()
+		return voicePresence{
+			PID:   os.Getpid(),
+			Cwd:   cwd,
+			Topic: sessionTopic(agent.SessionPath(), cwd),
+			Busy:  voiceBusy.Load(),
+		}
+	}, fromVoice)
+	go func() {
+		for {
+			select {
+			case <-voiceCtx.Done():
+				return
+			case req := <-fromVoice:
+				voiceBusy.Store(true)
+				bridge.Notice("Axon Voice: " + req.Text)
+				res, stepErr := agent.Step(voiceCtx, req.Text)
+				voiceBusy.Store(false)
+				if req.Reply != "" {
+					replyText := res.Assistant
+					if stepErr != nil {
+						replyText = stepErr.Error()
+					}
+					_ = writeAtomic(req.Reply, []byte(replyText))
+				}
+			}
 		}
 	}()
 
@@ -309,6 +353,120 @@ func runInteractive(cfg config.Config, settings axon.Settings, model axon.Model,
 			}
 		},
 	})
+}
+
+// runWorker runs a headless agent that executes initialPrompt (if any) and
+// stays connected to watchVoiceInbox so `axon voice` can send follow-ups,
+// interrupt turns, and receive spoken answers back.
+func runWorker(cfg config.Config, settings axon.Settings, model axon.Model, side sideModels, trace *ui.TraceLog, initialPrompt string, freshSession bool) (runErr error) {
+	start := time.Now()
+	ctx, stop := onceContext()
+	defer stop()
+
+	agent, err := newAgent(cfg, settings, model, side, trace.Emit, maxIterationsOnce)
+	if err != nil {
+		return err
+	}
+	if freshSession {
+		agent.Reset()
+	}
+	stopLive, liveErr := goLive(settings, agent.SessionPath())
+	defer func() {
+		agent.Close()
+		final := map[string][]byte{}
+		if liveErr == nil && stopLive != nil {
+			stopLive(final)
+		}
+		finishRun(cfg, settings, agent.SessionPath(), start, runErr, final)
+	}()
+
+	var busy atomic.Bool
+	fromVoice := make(chan voiceRequest, 4)
+	go watchVoiceInbox(ctx, func() voicePresence {
+		cwd, _ := os.Getwd()
+		return voicePresence{
+			PID:   os.Getpid(),
+			Cwd:   cwd,
+			Topic: sessionTopic(agent.SessionPath(), cwd),
+			Busy:  busy.Load(),
+		}
+	}, fromVoice)
+
+	stepDone := make(chan struct{}, 1)
+	var stepRunning atomic.Bool
+	var stepMu sync.Mutex
+	var stepCancel context.CancelFunc
+	startStep := func(text, replyPath string) {
+		if stepRunning.Load() {
+			stepMu.Lock()
+			if stepCancel != nil {
+				stepCancel()
+			}
+			stepMu.Unlock()
+			agent.Interrupt()
+			select {
+			case <-stepDone:
+			case <-ctx.Done():
+				return
+			}
+		}
+		sctx, scancel := context.WithCancel(ctx)
+		stepMu.Lock()
+		stepCancel = scancel
+		stepMu.Unlock()
+		stepRunning.Store(true)
+		busy.Store(true)
+		go func() {
+			defer func() {
+				scancel()
+				stepMu.Lock()
+				stepCancel = nil
+				stepMu.Unlock()
+				busy.Store(false)
+				stepRunning.Store(false)
+				select {
+				case stepDone <- struct{}{}:
+				default:
+				}
+			}()
+			res, stepErr := agent.Step(sctx, text)
+			if replyPath != "" {
+				out := res.Assistant
+				if stepErr != nil {
+					out = stepErr.Error()
+				}
+				_ = writeAtomic(replyPath, []byte(out))
+			}
+		}()
+	}
+
+	if strings.TrimSpace(initialPrompt) != "" {
+		startStep(initialPrompt, "")
+	}
+
+	idle := time.NewTimer(30 * time.Minute)
+	defer idle.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			agent.Interrupt()
+			return nil
+		case <-idle.C:
+			if !stepRunning.Load() {
+				return nil
+			}
+			idle.Reset(30 * time.Minute)
+		case req := <-fromVoice:
+			if !idle.Stop() {
+				select {
+				case <-idle.C:
+				default:
+				}
+			}
+			idle.Reset(30 * time.Minute)
+			startStep(req.Text, req.Reply)
+		}
+	}
 }
 
 // runUI is ui.Run; a variable so a test can drive the options without a terminal.

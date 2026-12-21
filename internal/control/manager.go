@@ -1,0 +1,845 @@
+package control
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/atakang7/axon/v2/internal/state"
+)
+
+// ProofHook automatically packages a post-turn WorkCard (git diff, live preview
+// URL, Desktop+Mobile screenshots, test badge) whenever a runner finishes a turn
+// without manually publishing a card.
+type ProofHook func(ctx context.Context, st AgentState, prompt, assistantReply string) *WorkCard
+
+// Manager is the stateful in-process implementation of ControlPlane.
+// It owns every managed worker's lifecycle, FIFO/steer queue, live reconfig,
+// atomic teardown, crash-safe persistence, and real-time event fan-out.
+type Manager struct {
+	machine   string
+	factory   WorkerFactory
+	store     *state.Store
+	proofHook ProofHook
+	peersFn   func(ctx context.Context) []PeerNode
+	seq       atomic.Uint64
+
+	mu            sync.RWMutex
+	workers       map[string]*managedWorker
+	cards         map[string]WorkCard
+	focusedCardID string
+	cyclesRaw     json.RawMessage
+	history       []FleetEvent
+
+	// persistMu keeps snapshots in order: a slower, older one must never land
+	// on disk after a newer one.
+	persistMu sync.Mutex
+
+	subMu sync.RWMutex
+	subs  map[uint64]chan FleetEvent
+	subID atomic.Uint64
+}
+
+type queuedPrompt struct {
+	prompt string
+}
+
+type managedWorker struct {
+	mu      sync.Mutex
+	state   AgentState
+	handle  WorkerHandle
+	ctx     context.Context
+	cancel  context.CancelFunc
+	wake    chan struct{}
+	done    chan struct{}
+	queue   []queuedPrompt
+	stopped bool
+}
+
+// NewManager creates a ControlPlane Manager for machine using factory to boot
+// each new worker.
+func NewManager(machine string, factory WorkerFactory) *Manager {
+	if machine == "" {
+		machine, _ = os.Hostname()
+		if machine == "" {
+			machine = "local"
+		}
+	}
+	return &Manager{
+		machine: machine,
+		factory: factory,
+		workers: map[string]*managedWorker{},
+		subs:    map[uint64]chan FleetEvent{},
+	}
+}
+
+func (m *Manager) emit(ev FleetEvent) {
+	if ev.At.IsZero() {
+		ev.At = time.Now()
+	}
+	if ev.Machine == "" {
+		ev.Machine = m.machine
+	}
+	m.mu.Lock()
+	m.history = append(m.history, ev)
+	if len(m.history) > 600 {
+		m.history = append([]FleetEvent(nil), m.history[len(m.history)-600:]...)
+	}
+	st := m.store
+	m.mu.Unlock()
+	if st != nil {
+		_ = st.AppendEvent(ev)
+	}
+	m.subMu.RLock()
+	for _, ch := range m.subs {
+		select {
+		case ch <- ev:
+		default:
+			// Never block the control plane on a slow subscriber.
+		}
+	}
+	m.subMu.RUnlock()
+}
+
+// SetProofHook registers the automatic post-turn Proof Collector.
+func (m *Manager) SetProofHook(fn ProofHook) {
+	m.mu.Lock()
+	m.proofHook = fn
+	m.mu.Unlock()
+}
+
+// SetPeerDiscovery registers a function returning live peer nodes (local + Tailscale).
+func (m *Manager) SetPeerDiscovery(fn func(ctx context.Context) []PeerNode) {
+	m.mu.Lock()
+	m.peersFn = fn
+	m.mu.Unlock()
+}
+
+// Machine returns this manager's node name.
+func (m *Manager) Machine() string { return m.machine }
+
+// EnablePersistence attaches a crash-safe durable state.Store, reloading all
+// saved WorkCards, sequence counters, focused card, and resumable AgentStates.
+func (m *Manager) EnablePersistence(st *state.Store) error {
+	if st == nil {
+		return nil
+	}
+	snap, err := st.LoadSnapshot()
+	if err != nil {
+		return err
+	}
+	m.mu.Lock()
+	m.store = st
+	if snap.Seq > m.seq.Load() {
+		m.seq.Store(snap.Seq)
+	}
+	m.focusedCardID = snap.FocusedCardID
+	m.cyclesRaw = snap.Cycles
+	if len(snap.Cards) > 0 {
+		var savedCards []WorkCard
+		if json.Unmarshal(snap.Cards, &savedCards) == nil {
+			if m.cards == nil {
+				m.cards = map[string]WorkCard{}
+			}
+			for _, c := range savedCards {
+				m.cards[c.ID] = c
+			}
+		}
+	}
+	if len(snap.Agents) > 0 {
+		var savedAgents []AgentState
+		if json.Unmarshal(snap.Agents, &savedAgents) == nil {
+			for _, a := range savedAgents {
+				if a.Status == StatusStopped {
+					continue
+				}
+				if a.Status == StatusWorking || a.Status == StatusStarting || a.Status == StatusInterrupting {
+					a.Status = StatusIdle
+				}
+				a.CurrentStep = ""
+				a.CurrentTool = ""
+				a.QueueDepth = 0
+				if a.Runner == "" {
+					a.Runner = "axon"
+				}
+				// Rehydrated dormant worker: wakes and attaches handle on next Send/ReplyCard.
+				m.workers[a.ID] = &managedWorker{
+					state: a,
+					wake:  make(chan struct{}, 1),
+					done:  make(chan struct{}),
+				}
+			}
+		}
+	}
+	for _, raw := range st.RecentEvents(300) {
+		var ev FleetEvent
+		if json.Unmarshal(raw, &ev) == nil && ev.Kind != "" {
+			m.history = append(m.history, ev)
+		}
+	}
+	m.mu.Unlock()
+	return nil
+}
+
+func (m *Manager) persist() {
+	m.persistMu.Lock()
+	defer m.persistMu.Unlock()
+	m.mu.RLock()
+	st := m.store
+	if st == nil {
+		m.mu.RUnlock()
+		return
+	}
+	ws := make([]*managedWorker, 0, len(m.workers))
+	for _, w := range m.workers {
+		ws = append(ws, w)
+	}
+	cards := make([]WorkCard, 0, len(m.cards))
+	for _, c := range m.cards {
+		cards = append(cards, c)
+	}
+	focused := m.focusedCardID
+	cyclesRaw := append(json.RawMessage(nil), m.cyclesRaw...)
+	seq := m.seq.Load()
+	m.mu.RUnlock()
+
+	agents := make([]AgentState, 0, len(ws))
+	for _, w := range ws {
+		w.mu.Lock()
+		agents = append(agents, w.state)
+		w.mu.Unlock()
+	}
+	agentsJSON, _ := json.Marshal(agents)
+	cardsJSON, _ := json.Marshal(cards)
+	_ = st.SaveSnapshot(state.Snapshot{
+		Seq:           seq,
+		FocusedCardID: focused,
+		Agents:        agentsJSON,
+		Cards:         cardsJSON,
+		Cycles:        cyclesRaw,
+		UpdatedAt:     time.Now(),
+	})
+}
+
+// SaveCyclesBlob persists external Cycle Engine state inside the same atomic snapshot.
+func (m *Manager) SaveCyclesBlob(raw json.RawMessage) {
+	m.mu.Lock()
+	m.cyclesRaw = append(json.RawMessage(nil), raw...)
+	m.mu.Unlock()
+	m.persist()
+}
+
+// LoadCyclesBlob returns any persisted Cycle Engine JSON snapshot.
+func (m *Manager) LoadCyclesBlob() json.RawMessage {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return append(json.RawMessage(nil), m.cyclesRaw...)
+}
+
+// SetFocusedCard tracks which WorkCard the user currently has open/focused in UI
+// so Voice commands like "approve this" or "make the title bigger" target it automatically.
+func (m *Manager) SetFocusedCard(cardID string) {
+	m.mu.Lock()
+	m.focusedCardID = strings.TrimSpace(cardID)
+	m.mu.Unlock()
+	m.persist()
+}
+
+// FocusedCard returns the currently focused WorkCard (if still present).
+func (m *Manager) FocusedCard() (WorkCard, bool) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if m.focusedCardID == "" {
+		return WorkCard{}, false
+	}
+	c, ok := m.cards[m.focusedCardID]
+	return c, ok
+}
+
+// Timeline returns recent FleetEvents (filtered to agentID when non-empty).
+func (m *Manager) Timeline(agentID string, limit int) []FleetEvent {
+	if limit <= 0 {
+		limit = 100
+	}
+	id := strings.TrimSpace(agentID)
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	var out []FleetEvent
+	for i := len(m.history) - 1; i >= 0 && len(out) < limit; i-- {
+		ev := m.history[i]
+		if id == "" || strings.EqualFold(ev.AgentID, id) {
+			out = append(out, ev)
+		}
+	}
+	for l, r := 0, len(out)-1; l < r; l, r = l+1, r-1 {
+		out[l], out[r] = out[r], out[l]
+	}
+	return out
+}
+
+// Subscribe returns a live channel of FleetEvents until ctx is cancelled.
+func (m *Manager) Subscribe(ctx context.Context) (<-chan FleetEvent, error) {
+	id := m.subID.Add(1)
+	ch := make(chan FleetEvent, 64)
+	m.subMu.Lock()
+	m.subs[id] = ch
+	m.subMu.Unlock()
+	go func() {
+		<-ctx.Done()
+		m.subMu.Lock()
+		delete(m.subs, id)
+		close(ch)
+		m.subMu.Unlock()
+	}()
+	return ch, nil
+}
+
+// List returns live snapshots of all active (non-stopped) managed workers.
+func (m *Manager) List(_ context.Context) ([]AgentState, error) {
+	m.mu.RLock()
+	ws := make([]*managedWorker, 0, len(m.workers))
+	for _, w := range m.workers {
+		ws = append(ws, w)
+	}
+	m.mu.RUnlock()
+
+	out := make([]AgentState, 0, len(ws))
+	for _, w := range ws {
+		w.mu.Lock()
+		st := w.state
+		st.QueueDepth = len(w.queue)
+		w.mu.Unlock()
+		out = append(out, st)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].StartedAt.Before(out[j].StartedAt) })
+	return out, nil
+}
+
+// Get returns the live AgentState for agentID (exact ID or name match).
+func (m *Manager) Get(_ context.Context, agentID string) (AgentState, error) {
+	w, err := m.resolve(agentID)
+	if err != nil {
+		return AgentState{}, err
+	}
+	w.mu.Lock()
+	st := w.state
+	st.QueueDepth = len(w.queue)
+	w.mu.Unlock()
+	return st, nil
+}
+
+func (m *Manager) resolve(agentID string) (*managedWorker, error) {
+	id := strings.TrimSpace(agentID)
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if w, ok := m.workers[id]; ok {
+		return w, nil
+	}
+	lower := strings.ToLower(id)
+	for _, w := range m.workers {
+		w.mu.Lock()
+		name := strings.ToLower(w.state.Name)
+		pidStr := fmt.Sprintf("%d", w.state.PID)
+		w.mu.Unlock()
+		if name == lower || (pidStr != "0" && pidStr == id) {
+			return w, nil
+		}
+	}
+	return nil, fmt.Errorf("%w: %q", ErrNotFound, agentID)
+}
+
+// Spawn creates a brand-new managed worker with a unique SessionID, waits for
+// the WorkerFactory to verify it is live, and starts its stateful loop.
+func (m *Manager) Spawn(ctx context.Context, spec SpawnSpec) (AgentState, error) {
+	if m.factory == nil {
+		return AgentState{}, errors.New("control: no worker factory configured")
+	}
+	spec = spec.Normalize()
+	n := m.seq.Add(1)
+	now := time.Now()
+	sessionID := strings.TrimSpace(spec.SessionID)
+	if sessionID == "" {
+		sessionID = fmt.Sprintf("worker-%d-%d", now.UnixNano(), n)
+	}
+	agentID := fmt.Sprintf("%s:w%d", m.machine, n)
+
+	wctx, cancel := context.WithCancel(context.Background())
+	handle, err := m.factory(ctx, spec, sessionID)
+	if err != nil {
+		cancel()
+		return AgentState{}, fmt.Errorf("control: spawn failed: %w", err)
+	}
+
+	name := strings.TrimSpace(spec.Name)
+	if name == "" {
+		if spec.Project != "" {
+			name = spec.Project
+		} else if spec.Cwd != "" {
+			name = filepath.Base(spec.Cwd)
+		} else {
+			name = fmt.Sprintf("worker-%d", n)
+		}
+	}
+	project := spec.Project
+	if project == "" && spec.Cwd != "" {
+		project = filepath.Base(spec.Cwd)
+	}
+
+	st := AgentState{
+		ID:           agentID,
+		PID:          handle.PID(),
+		Name:         name,
+		Runner:       spec.Runner,
+		Machine:      m.machine,
+		SessionID:    sessionID,
+		Project:      project,
+		Cwd:          spec.Cwd,
+		Role:         spec.Role,
+		Model:        spec.Model,
+		Mode:         spec.Mode,
+		NoReasoning:  spec.NoReasoning,
+		ContextLimit: spec.ContextLimit,
+		Status:       StatusIdle,
+		StartedAt:    now,
+		UpdatedAt:    now,
+	}
+
+	w := &managedWorker{
+		state:  st,
+		handle: handle,
+		ctx:    wctx,
+		cancel: cancel,
+		wake:   make(chan struct{}, 1),
+		done:   make(chan struct{}),
+	}
+	if p := strings.TrimSpace(spec.InitialPrompt); p != "" {
+		w.queue = append(w.queue, queuedPrompt{prompt: p})
+		w.state.Status = StatusWorking
+		w.state.QueueDepth = 1
+		w.state.LastUserInput = clipText(p, 200)
+	}
+
+	m.mu.Lock()
+	m.workers[agentID] = w
+	m.mu.Unlock()
+	m.persist()
+
+	go m.runWorkerLoop(w)
+	if len(w.queue) > 0 {
+		w.signalWake()
+	}
+
+	m.emit(FleetEvent{
+		Kind:    EventAgentStarted,
+		AgentID: agentID,
+		Summary: fmt.Sprintf("spawned %s (session %s)", name, sessionID),
+	})
+
+	w.mu.Lock()
+	snap := w.state
+	snap.QueueDepth = len(w.queue)
+	w.mu.Unlock()
+	return snap, nil
+}
+
+func (w *managedWorker) signalWake() {
+	select {
+	case w.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (m *Manager) runWorkerLoop(w *managedWorker) {
+	defer close(w.done)
+	for {
+		w.mu.Lock()
+		if w.stopped {
+			w.mu.Unlock()
+			return
+		}
+		if len(w.queue) == 0 {
+			if w.state.Status != StatusIdle && w.state.Status != StatusError {
+				w.state.Status = StatusIdle
+				w.state.CurrentStep = ""
+				w.state.CurrentTool = ""
+				w.state.UpdatedAt = time.Now()
+			}
+			w.mu.Unlock()
+			select {
+			case <-w.ctx.Done():
+				return
+			case <-w.wake:
+				continue
+			}
+		}
+		next := w.queue[0]
+		w.queue = w.queue[1:]
+		w.state.Status = StatusWorking
+		w.state.Turn++
+		w.state.CurrentStep = "thinking"
+		w.state.CurrentTool = ""
+		w.state.LastUserInput = clipText(next.prompt, 200)
+		w.state.LastError = ""
+		w.state.UpdatedAt = time.Now()
+		agentID := w.state.ID
+		w.mu.Unlock()
+
+		turnStartedAt := time.Now()
+		m.emit(FleetEvent{
+			Kind:    EventTurnStarted,
+			AgentID: agentID,
+			Summary: clipText(next.prompt, 120),
+		})
+
+		reply, err := w.handle.Step(w.ctx, next.prompt, func(toolName string) {
+			w.mu.Lock()
+			w.state.CurrentTool = toolName
+			if toolName != "" {
+				w.state.CurrentStep = "running " + toolName
+			} else {
+				w.state.CurrentStep = "thinking"
+			}
+			w.state.UpdatedAt = time.Now()
+			w.mu.Unlock()
+			if toolName != "" {
+				m.emit(FleetEvent{Kind: EventToolStarted, AgentID: agentID, Summary: toolName})
+			} else {
+				m.emit(FleetEvent{Kind: EventToolFinished, AgentID: agentID})
+			}
+		})
+
+		w.mu.Lock()
+		wasStopped := w.stopped || w.ctx.Err() != nil
+		if s, ok := w.handle.(SessionHandle); ok {
+			if id := s.RunnerSessionID(); id != "" {
+				w.state.SessionID = id // what a resume after a restart must pass
+			}
+		}
+		w.state.CurrentTool = ""
+		w.state.CurrentStep = ""
+		w.state.UpdatedAt = time.Now()
+		if wasStopped {
+			w.state.Status = StatusStopped
+			w.mu.Unlock()
+			return
+		}
+		if err != nil {
+			if errors.Is(err, context.Canceled) {
+				// Interrupted cleanly (either by Interrupt or by a steer Send).
+				w.state.Status = StatusIdle
+				w.mu.Unlock()
+				continue
+			}
+			w.state.Status = StatusError
+			w.state.LastError = err.Error()
+			w.mu.Unlock()
+			m.emit(FleetEvent{Kind: EventAgentError, AgentID: agentID, Summary: clipText(err.Error(), 200)})
+			continue
+		}
+		w.state.LastSummary = clipText(reply, 240)
+		// Stay working until the proof is packaged: idle tells a waiting Cycle
+		// that this turn's WorkCard is there to read.
+		w.state.CurrentStep = "packaging proof"
+		stSnap := w.state
+		wctx := w.ctx
+		w.mu.Unlock()
+		m.persist()
+
+		m.emit(FleetEvent{
+			Kind:    EventTurnDone,
+			AgentID: agentID,
+			Summary: clipText(reply, 240),
+		})
+
+		// If the runner didn't publish a WorkCard manually during this turn, let
+		// the platform ProofHook package a verified WorkBlock automatically.
+		m.maybeCollectProof(wctx, stSnap, next.prompt, reply, turnStartedAt)
+	}
+}
+
+func (m *Manager) maybeCollectProof(ctx context.Context, st AgentState, prompt, reply string, since time.Time) {
+	m.mu.RLock()
+	hook := m.proofHook
+	alreadyPublished := false
+	for _, c := range m.cards {
+		if !c.CreatedAt.Before(since) && (strings.EqualFold(c.AgentID, st.ID) || (st.Name != "" && strings.EqualFold(c.AgentID, st.Name))) {
+			alreadyPublished = true
+			break
+		}
+	}
+	m.mu.RUnlock()
+	if hook == nil || alreadyPublished {
+		return
+	}
+	if card := hook(ctx, st, prompt, reply); card != nil && strings.TrimSpace(card.Headline) != "" {
+		if card.AgentID == "" {
+			card.AgentID = st.ID
+		}
+		if card.Runner == "" {
+			card.Runner = st.Runner
+		}
+		if card.Project == "" {
+			card.Project = st.Project
+		}
+		if card.Cwd == "" {
+			card.Cwd = st.Cwd
+		}
+		if card.Machine == "" {
+			card.Machine = st.Machine
+		}
+		_, _ = m.PublishCard(ctx, *card)
+	}
+}
+
+func (m *Manager) ensureHydrated(ctx context.Context, w *managedWorker) error {
+	w.mu.Lock()
+	if w.handle != nil || w.stopped {
+		w.mu.Unlock()
+		return nil
+	}
+	st := w.state
+	w.mu.Unlock()
+
+	if m.factory == nil {
+		return errors.New("control: no worker factory configured to resume session")
+	}
+	spec := SpawnSpec{
+		Name:         st.Name,
+		Runner:       st.Runner,
+		Machine:      st.Machine,
+		SessionID:    st.SessionID,
+		Cwd:          st.Cwd,
+		Project:      st.Project,
+		Role:         st.Role,
+		Model:        st.Model,
+		Mode:         st.Mode,
+		NoReasoning:  st.NoReasoning,
+		ContextLimit: st.ContextLimit,
+	}.Normalize()
+
+	handle, err := m.factory(ctx, spec, st.SessionID)
+	if err != nil {
+		return fmt.Errorf("control: resume %s failed: %w", st.ID, err)
+	}
+	wctx, cancel := context.WithCancel(context.Background())
+
+	w.mu.Lock()
+	if w.handle != nil {
+		w.mu.Unlock()
+		cancel()
+		_ = handle.Close()
+		return nil
+	}
+	w.handle = handle
+	w.ctx = wctx
+	w.cancel = cancel
+	w.done = make(chan struct{})
+	w.state.PID = handle.PID()
+	w.mu.Unlock()
+
+	go m.runWorkerLoop(w)
+	return nil
+}
+
+// Send delivers a prompt to agentID in either ModeSteer (interrupt active turn
+// and replace pending queue) or ModeQueue (append FIFO after current turn).
+func (m *Manager) Send(ctx context.Context, agentID string, req SendRequest) (SendResult, error) {
+	prompt := strings.TrimSpace(req.Prompt)
+	if prompt == "" {
+		return SendResult{}, ErrEmptyPrompt
+	}
+	mode := req.Mode
+	if mode == "" {
+		mode = ModeSteer
+	}
+	w, err := m.resolve(agentID)
+	if err != nil {
+		return SendResult{}, err
+	}
+	if err := m.ensureHydrated(ctx, w); err != nil {
+		return SendResult{}, err
+	}
+
+	w.mu.Lock()
+	if w.stopped {
+		w.mu.Unlock()
+		return SendResult{}, ErrAlreadyEnded
+	}
+	interrupted := false
+	if mode == ModeSteer {
+		// Replace any stale queued work and interrupt an active turn immediately.
+		w.queue = []queuedPrompt{{prompt: prompt}}
+		if w.state.Status == StatusWorking {
+			w.state.Status = StatusInterrupting
+			interrupted = true
+		}
+	} else {
+		w.queue = append(w.queue, queuedPrompt{prompt: prompt})
+	}
+	depth := len(w.queue)
+	id := w.state.ID
+	w.mu.Unlock()
+
+	if interrupted {
+		w.handle.Interrupt()
+	}
+	w.signalWake()
+
+	return SendResult{
+		AgentID:     id,
+		Mode:        mode,
+		Interrupted: interrupted,
+		QueueDepth:  depth,
+	}, nil
+}
+
+// Interrupt cancels the active turn of agentID without stopping the worker.
+func (m *Manager) Interrupt(_ context.Context, agentID string) error {
+	w, err := m.resolve(agentID)
+	if err != nil {
+		return err
+	}
+	w.mu.Lock()
+	if w.stopped {
+		w.mu.Unlock()
+		return ErrAlreadyEnded
+	}
+	w.queue = nil
+	if w.state.Status == StatusWorking {
+		w.state.Status = StatusInterrupting
+	}
+	hdl := w.handle
+	w.mu.Unlock()
+	if hdl != nil { // nil: restored from disk and not woken yet
+		hdl.Interrupt()
+	}
+	return nil
+}
+
+// Configure updates model, mode, reasoning, or context limit live mid-session.
+func (m *Manager) Configure(_ context.Context, agentID string, patch ConfigPatch) (AgentState, error) {
+	w, err := m.resolve(agentID)
+	if err != nil {
+		return AgentState{}, err
+	}
+	if patch.Model != nil {
+		norm := NormalizeModel(*patch.Model)
+		patch.Model = &norm
+	}
+	w.mu.Lock()
+	hdl := w.handle
+	w.mu.Unlock()
+	if hdl != nil { // nil: restored from disk; the patch applies when it wakes
+		if err := hdl.Configure(patch); err != nil {
+			return AgentState{}, err
+		}
+	}
+	w.mu.Lock()
+	if patch.Model != nil {
+		w.state.Model = *patch.Model
+	}
+	if patch.Mode != nil {
+		w.state.Mode = *patch.Mode
+	}
+	if patch.NoReasoning != nil {
+		w.state.NoReasoning = *patch.NoReasoning
+	}
+	if patch.ContextLimit != nil {
+		w.state.ContextLimit = *patch.ContextLimit
+	}
+	w.state.UpdatedAt = time.Now()
+	st := w.state
+	w.mu.Unlock()
+	m.persist()
+
+	m.emit(FleetEvent{
+		Kind:    EventConfigured,
+		AgentID: st.ID,
+		Summary: fmt.Sprintf("model=%q mode=%q no_reasoning=%v", st.Model, st.Mode, st.NoReasoning),
+	})
+	return st, nil
+}
+
+// Stop shuts down one worker or all workers (when agentID is "" or "all"),
+// closes their handles/process groups, and removes them atomically.
+func (m *Manager) Stop(_ context.Context, agentID string) error {
+	id := strings.TrimSpace(agentID)
+	var targets []*managedWorker
+
+	m.mu.Lock()
+	if id == "" || strings.EqualFold(id, "all") {
+		for k, w := range m.workers {
+			targets = append(targets, w)
+			delete(m.workers, k)
+		}
+	} else {
+		w, ok := m.workers[id]
+		if !ok {
+			// Also allow stopping by name or PID.
+			lower := strings.ToLower(id)
+			for k, cand := range m.workers {
+				cand.mu.Lock()
+				match := strings.ToLower(cand.state.Name) == lower || (cand.state.PID > 0 && fmt.Sprintf("%d", cand.state.PID) == id)
+				cand.mu.Unlock()
+				if match {
+					w, ok = cand, true
+					id = k
+					break
+				}
+			}
+		}
+		if !ok {
+			m.mu.Unlock()
+			return fmt.Errorf("%w: %q", ErrNotFound, agentID)
+		}
+		targets = append(targets, w)
+		delete(m.workers, id)
+	}
+	m.mu.Unlock()
+
+	for _, w := range targets {
+		w.mu.Lock()
+		w.stopped = true
+		w.queue = nil
+		w.state.Status = StatusStopped
+		w.state.UpdatedAt = time.Now()
+		wid := w.state.ID
+		hdl := w.handle
+		cancel := w.cancel
+		done := w.done
+		w.mu.Unlock()
+
+		if hdl != nil {
+			hdl.Interrupt()
+		}
+		if cancel != nil {
+			cancel()
+		}
+		if hdl != nil {
+			_ = hdl.Close()
+			select {
+			case <-done:
+			case <-time.After(2 * time.Second):
+			}
+		}
+		m.emit(FleetEvent{Kind: EventAgentStopped, AgentID: wid, Summary: "stopped"})
+	}
+	m.persist()
+	return nil
+}
+
+func clipText(s string, maxLen int) string {
+	s = strings.Join(strings.Fields(strings.TrimSpace(s)), " ")
+	if len(s) <= maxLen {
+		return s
+	}
+	return s[:maxLen] + "…"
+}

@@ -67,13 +67,13 @@ func TestCostRouterSaysWhenOverCap(t *testing.T) {
 func TestCostRouterLeavesWarmProviderWhenFarPricier(t *testing.T) {
 	r := testRouter(t, 0)
 	r.route(context.Background(), 1000, true)
-	r.current = "pricey/fp8"
-	r.lastNote = ""
-	r.out = 0 // nearly equal costs: within the sticky margin only if close
-	r.cache = 1
+	// Observe 100% cache hit and tiny completions; pricey cache read is 3.3x cheap's,
+	// well outside the sticky margin.
+	for range 10 {
+		r.observe(1000, 1000, 1)
+	}
 	body, _ := r.route(context.Background(), 1000, true)
 	if got := routeOrder(t, body); got[0] != "cheap/fp4" {
-		// pricey cache read is 3.3x cheap's: well outside the margin
 		t.Fatalf("order = %v", got)
 	}
 }
@@ -92,7 +92,8 @@ func TestCostRouterLearnsCacheRatio(t *testing.T) {
 	for range 20 {
 		r.observe(1000, 0, 100)
 	}
-	if r.cache > 0.01 || r.out > 101 {
-		t.Fatalf("cache=%v out=%v", r.cache, r.out)
+	cache, out := r.inner.LearnedStats()
+	if cache > 0.01 || out > 101 {
+		t.Fatalf("cache=%v out=%v", cache, out)
 	}
 }

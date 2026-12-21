@@ -13,6 +13,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/node"
 )
 
 // MCPServer configures an out-of-process Model Context Protocol server.
@@ -28,6 +30,8 @@ type MCPServer struct {
 // mcpClient manages a single MCP subprocess and its JSON-RPC lifecycle.
 type mcpClient struct {
 	cmd       *exec.Cmd
+	group     *processGroup
+	stderr    *node.BoundedBuffer
 	name      string
 	stdin     io.WriteCloser
 	seq       int64
@@ -75,12 +79,18 @@ func startMCP(cfg MCPServer) (*mcpClient, []Tool, error) {
 		return nil, nil, fmt.Errorf("mcp stdout: %w", err)
 	}
 
-	if err := cmd.Start(); err != nil {
+	stderrBuf := node.NewBoundedBuffer(8 << 10)
+	cmd.Stderr = stderrBuf
+
+	group, err := startManagedProcess(cmd)
+	if err != nil {
 		return nil, nil, fmt.Errorf("mcp start %q: %w", cfg.Command, err)
 	}
 
 	client := &mcpClient{
 		cmd:     cmd,
+		group:   group,
+		stderr:  stderrBuf,
 		name:    cfg.Command,
 		stdin:   stdin,
 		pending: make(map[int64]chan []byte),
@@ -267,6 +277,11 @@ func (m *mcpClient) callCtx(ctx context.Context, method string, params any) (jso
 		m.pendMu.Lock()
 		delete(m.pending, id)
 		m.pendMu.Unlock()
+		if m.stderr != nil {
+			if msg := strings.TrimSpace(m.stderr.String()); msg != "" {
+				return nil, fmt.Errorf("mcp server %q exited before responding to %s (stderr: %s)", m.name, method, msg)
+			}
+		}
 		return nil, fmt.Errorf("mcp server %q exited before responding to %s", m.name, method)
 	case <-ctx.Done():
 		m.pendMu.Lock()
@@ -313,8 +328,13 @@ func (m *mcpClient) Close() error {
 			_ = m.stdin.Close()
 			m.mu.Unlock()
 		}
-		if m.cmd != nil && m.cmd.Process != nil {
+		if m.group != nil {
+			_ = m.group.terminate(true)
+			m.group.close()
+		} else if m.cmd != nil && m.cmd.Process != nil {
 			_ = m.cmd.Process.Kill()
+		}
+		if m.cmd != nil && m.cmd.Process != nil {
 			if m.done != nil {
 				<-m.done
 			}

@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/atakang7/axon/v2/plug/openrouter"
 )
 
 // AppName labels every LLM call so OpenRouter's dashboard shows which app made it.
@@ -24,9 +26,11 @@ func AppName() string {
 	return "axon"
 }
 
+// DefaultReferer is the public project URL sent as HTTP-Referer when
+// AXON_REFERER is not set.
+const DefaultReferer = openrouter.DefaultReferer
+
 // setAttribution adds OpenRouter's app-attribution headers (HTTP-Referer + X-Title).
 func setAttribution(h http.Header) {
-	app := AppName()
-	h.Set("HTTP-Referer", "https://lab.atakangul.com/"+app)
-	h.Set("X-Title", "axon:"+app)
+	openrouter.SetAttribution(h, AppName(), strings.TrimSpace(os.Getenv("AXON_REFERER")))
 }

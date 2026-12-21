@@ -7,16 +7,16 @@ import (
 )
 
 func TestTokenMeterObserveAndEstimate(t *testing.T) {
-	m := &tokenMeter{ratio: map[string]float64{}}
+	m := &tokenMeter{}
 
 	// Before any observation -> defaultBytesPerToken
 	if got := m.bytesPerToken("deepseek/v3"); got != defaultBytesPerToken {
 		t.Fatalf("initial bytesPerToken = %v, want %v", got, defaultBytesPerToken)
 	}
 
-	// Below minCalibrationBytes or non-positive tokens -> ignored
-	m.observe("deepseek/v3", minCalibrationBytes-1, 1000)
-	m.observe("deepseek/v3", minCalibrationBytes, 0)
+	// Below minCalibrationBytes (4096) or non-positive tokens -> ignored
+	m.observe("deepseek/v3", 4095, 1000)
+	m.observe("deepseek/v3", 4096, 0)
 	if got := m.bytesPerToken("deepseek/v3"); got != defaultBytesPerToken {
 		t.Fatalf("ignored observations altered ratio: %v", got)
 	}
@@ -30,23 +30,23 @@ func TestTokenMeterObserveAndEstimate(t *testing.T) {
 		t.Fatalf("bytesPerToken(:free) = %v, want 4.0", got)
 	}
 
-	// Clamping to [minBytesPerToken, maxBytesPerToken]
-	m2 := &tokenMeter{ratio: map[string]float64{}}
+	// Clamping to [1.5, 5.0]
+	m2 := &tokenMeter{}
 	m2.observe("tiny", 5000, 5000) // 1.0 -> clamped to 1.5
-	if got := m2.bytesPerToken("tiny"); got != minBytesPerToken {
-		t.Fatalf("min clamp = %v, want %v", got, minBytesPerToken)
+	if got := m2.bytesPerToken("tiny"); got != 1.5 {
+		t.Fatalf("min clamp = %v, want 1.5", got)
 	}
 	m2.observe("huge", 50000, 1000) // 50.0 -> clamped to 5.0
-	if got := m2.bytesPerToken("huge"); got != maxBytesPerToken {
-		t.Fatalf("max clamp = %v, want %v", got, maxBytesPerToken)
+	if got := m2.bytesPerToken("huge"); got != 5.0 {
+		t.Fatalf("max clamp = %v, want 5.0", got)
 	}
 
 	// Empty model must update "" key only ONCE (0.7*old + 0.3*new), not twice
-	m3 := &tokenMeter{ratio: map[string]float64{}}
+	m3 := &tokenMeter{}
 	m3.observe("", 8000, 4000) // 2.0
 	m3.observe("", 8000, 2000) // 4.0 -> EMA = 0.7*2.0 + 0.3*4.0 = 2.6
 	wantEMA := 0.7*2.0 + 0.3*4.0
-	if got := m3.ratio[""]; math.Abs(got-wantEMA) > 1e-9 {
+	if got := m3.bytesPerToken(""); math.Abs(got-wantEMA) > 1e-9 {
 		t.Fatalf("empty-model EMA = %v, want %v (double-updated?)", got, wantEMA)
 	}
 
@@ -63,7 +63,7 @@ func TestTokenMeterObserveAndEstimate(t *testing.T) {
 }
 
 func TestTokenMeterConcurrent(t *testing.T) {
-	m := &tokenMeter{ratio: map[string]float64{}}
+	m := &tokenMeter{}
 	var wg sync.WaitGroup
 	for i := range 8 {
 		wg.Add(1)

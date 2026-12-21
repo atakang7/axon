@@ -9,7 +9,7 @@ import (
 
 func resetMeter(t *testing.T) {
 	old := meter
-	meter = &tokenMeter{ratio: map[string]float64{}}
+	meter = &tokenMeter{}
 	t.Cleanup(func() { meter = old })
 }
 
@@ -31,8 +31,8 @@ func TestTokenMeterCalibratesPerModelFromProviderUsage(t *testing.T) {
 	}
 	// Tiny payloads are template-dominated noise and do not calibrate.
 	meter.observe("tiny", 100, 90)
-	if _, ok := meter.ratio["tiny"]; ok {
-		t.Fatal("tiny request calibrated the meter")
+	if got := meter.bytesPerToken("tiny"); got != defaultBytesPerToken {
+		t.Fatalf("tiny request calibrated the meter: ratio=%v", got)
 	}
 }
 

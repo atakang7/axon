@@ -1,0 +1,202 @@
+package axon
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/atakang7/axon/v2/internal/voice"
+)
+
+const agentTelemetryTTL = 60 * time.Second
+
+func (d *EnvDaemon) voiceStore() *voice.LocalStore {
+	dir := d.VoiceDir
+	if dir == "" {
+		dir = filepath.Join(filepath.Dir(EnvPath()), "voice")
+	}
+	return &voice.LocalStore{
+		Dir:     dir,
+		Machine: d.Name,
+	}
+}
+
+func (d *EnvDaemon) handleAgentRegister(w http.ResponseWriter, r *http.Request) {
+	var card voice.AgentCard
+	if err := json.NewDecoder(r.Body).Decode(&card); err != nil {
+		http.Error(w, "invalid agent telemetry JSON", http.StatusBadRequest)
+		return
+	}
+	if card.Machine == "" {
+		card.Machine = d.Name
+	}
+	if card.ID == "" && card.PID > 0 {
+		card.ID = fmt.Sprintf("%s:%d", card.Machine, card.PID)
+	}
+	if card.ID == "" {
+		http.Error(w, "need agent id or pid", http.StatusBadRequest)
+		return
+	}
+	if card.Project == "" && card.Cwd != "" {
+		card.Project = filepath.Base(card.Cwd)
+	}
+	if card.Name == "" {
+		card.Name = card.Project
+	}
+	if card.State == "" {
+		if card.Busy {
+			card.State = "working"
+		} else {
+			card.State = "idle"
+		}
+	}
+	card.UpdatedAt = time.Now()
+
+	d.mu.Lock()
+	if d.agents == nil {
+		d.agents = map[string]voice.AgentCard{}
+	}
+	d.agents[card.ID] = card
+	d.mu.Unlock()
+
+	writeJSON(w, card)
+}
+
+func (d *EnvDaemon) handleAgentDelete(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if id == "" {
+		http.Error(w, "need agent id", http.StatusBadRequest)
+		return
+	}
+	d.mu.Lock()
+	delete(d.agents, id)
+	d.mu.Unlock()
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (d *EnvDaemon) mergedAgents(r *http.Request) []voice.AgentCard {
+	now := time.Now()
+	merged := map[string]voice.AgentCard{}
+
+	// 1. File-backed local cards (fallback when agent started without daemon).
+	if cards, err := d.voiceStore().List(r.Context()); err == nil {
+		for _, c := range cards {
+			if c.ID != "" {
+				merged[c.ID] = c
+			}
+		}
+	}
+
+	// 2. Live telemetry registered directly with this daemon (authoritative).
+	d.mu.Lock()
+	for id, c := range d.agents {
+		if now.Sub(c.UpdatedAt) > agentTelemetryTTL {
+			delete(d.agents, id)
+			continue
+		}
+		merged[id] = c
+	}
+	d.mu.Unlock()
+
+	out := make([]voice.AgentCard, 0, len(merged))
+	for _, c := range merged {
+		out = append(out, c)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
+}
+
+func (d *EnvDaemon) handleAgentsList(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, d.mergedAgents(r))
+}
+
+func (d *EnvDaemon) handleAgentCmd(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if strings.TrimSpace(id) == "" {
+		http.Error(w, "need agent id", http.StatusBadRequest)
+		return
+	}
+	var cmd voice.VoiceCommand
+	if err := json.NewDecoder(r.Body).Decode(&cmd); err != nil {
+		http.Error(w, "invalid command JSON", http.StatusBadRequest)
+		return
+	}
+	store := d.voiceStore()
+	cards := d.mergedAgents(r)
+	reg := &voice.FleetRegistry{Local: store}
+	card, ok := reg.Resolve(cards, id)
+	if !ok {
+		http.Error(w, "agent not found", http.StatusNotFound)
+		return
+	}
+	reply, err := store.Send(r.Context(), card, cmd)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, map[string]string{"status": "delivered", "agent": card.ID, "reply": reply})
+}
+
+func (d *EnvDaemon) handleAgentSpawn(w http.ResponseWriter, r *http.Request) {
+	var req voice.SpawnRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid spawn JSON", http.StatusBadRequest)
+		return
+	}
+	dir := req.Cwd
+	if dir == "" {
+		dir = d.Folder
+	}
+	if req.Project != "" && dir != "" && !filepath.IsAbs(req.Project) {
+		cand := filepath.Join(dir, req.Project)
+		if st, err := os.Stat(cand); err == nil && st.IsDir() {
+			dir = cand
+		}
+	}
+	exe, err := os.Executable()
+	if err != nil || exe == "" {
+		exe = "axon"
+	}
+	args := []string{"-worker"}
+	if req.Fresh {
+		args = append(args, "-new")
+	}
+	if req.NoReasoning {
+		args = append(args, "-no-reasoning")
+	}
+	if strings.TrimSpace(req.Mode) != "" {
+		args = append(args, "-mode", strings.TrimSpace(req.Mode))
+	}
+	if strings.TrimSpace(req.Prompt) != "" {
+		args = append(args, "-prompt", req.Prompt)
+	}
+	cmd := exec.Command(exe, args...)
+	cmd.Dir = dir
+	if m := strings.TrimSpace(req.Model); m != "" && !strings.EqualFold(m, "default") && !strings.EqualFold(m, "auto") && !strings.EqualFold(m, "none") {
+		cmd.Env = append(os.Environ(), "AXON_MODEL="+m)
+	}
+	if err := cmd.Start(); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	card := voice.AgentCard{
+		PID:       cmd.Process.Pid,
+		Name:      req.Project,
+		Machine:   d.Name,
+		Surface:   "headless",
+		Project:   filepath.Base(dir),
+		Cwd:       dir,
+		Role:      req.Role,
+		Model:     req.Model,
+		State:     "working",
+		Busy:      true,
+		StartedAt: time.Now(),
+	}
+	writeJSON(w, card)
+}

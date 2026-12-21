@@ -169,16 +169,16 @@ func runEditorBridgeWithIO(in io.Reader, out io.Writer, cfg config.Config, setti
 			lines <- append([]byte(nil), scanner.Bytes()...)
 		}
 	}()
-	jarvisCtx, stopJarvis := context.WithCancel(context.Background())
-	defer stopJarvis()
-	fromJarvis := make(chan jarvisRequest)
-	go watchJarvisInbox(jarvisCtx, func() jarvisPresence {
+	voiceCtx, stopVoice := context.WithCancel(context.Background())
+	defer stopVoice()
+	fromVoice := make(chan voiceRequest)
+	go watchVoiceInbox(voiceCtx, func() voicePresence {
 		b.mu.Lock()
 		busy := b.busy
 		b.mu.Unlock()
 		cwd, _ := os.Getwd()
-		return jarvisPresence{PID: os.Getpid(), Cwd: cwd, Topic: sessionTopic(b.agent.SessionPath(), cwd), Busy: busy}
-	}, fromJarvis)
+		return voicePresence{PID: os.Getpid(), Cwd: cwd, Topic: sessionTopic(b.agent.SessionPath(), cwd), Busy: busy}
+	}, fromVoice)
 	for {
 		var r editorRequest
 		var reply string
@@ -191,9 +191,9 @@ func runEditorBridgeWithIO(in io.Reader, out io.Writer, cfg config.Config, setti
 				b.write(map[string]any{"type": "notice", "text": "Invalid JSON request"})
 				continue
 			}
-		case j := <-fromJarvis:
-			r, reply = editorRequest{Type: "step", Text: j.Text}, j.Reply
-			b.write(map[string]any{"type": "notice", "text": "Jarvis: " + j.Text})
+		case req := <-fromVoice:
+			r, reply = editorRequest{Type: "step", Text: req.Text}, req.Reply
+			b.write(map[string]any{"type": "notice", "text": "Axon Voice: " + req.Text})
 		}
 		b.mu.Lock()
 		if reply != "" && (b.busy || r.Type != "step") {

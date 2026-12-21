@@ -52,8 +52,18 @@ func runEnv(args []string) error {
 	startAutoUpdate()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	d := &axon.EnvDaemon{Name: opts.name, Folder: opts.folder, MountDir: opts.mountDir, Token: axon.String("AXON_ENVD_TOKEN")}
-	ctx, swapped := envKeepUpdated(ctx, d.Busy)
+	mgr, cycles := newEnvControl(opts, newControlWorkerFactory(opts.folder), envStateDir())
+	d := &axon.EnvDaemon{
+		Name:     opts.name,
+		Folder:   opts.folder,
+		MountDir: opts.mountDir,
+		Token:    axon.String("AXON_ENVD_TOKEN"),
+		Control:  mgr,
+		Cycles:   cycles,
+	}
+	ctx, swapped := envKeepUpdated(ctx, func() int64 {
+		return d.Busy() + int64(workingAgents(mgr)+cycles.Running())
+	})
 	fmt.Fprintf(os.Stderr, "axon env %q %s on %s, folder %s\n", d.Name, version, opts.listen, d.Folder)
 	if err := axon.ServeEnv(ctx, d, opts.listen); err != nil {
 		return err

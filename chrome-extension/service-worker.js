@@ -105,18 +105,15 @@ async function saveState() {
 }
 
 // Ownership: an axon session (owner tag) holds a lease it renews every 10 s.
-// A lapsed lease (axon killed, hub gone) closes all of that owner's tabs.
+// Tabs stay open even when an agent exits or is killed; lapsing only clears the
+// expired lease entry without removing the user's tabs.
 const LEASE_MS = 30000;
 const leases = {}; // owner tag -> last renew ms
 const ownerOf = (key) => String(key || "").split(":").pop();
 async function closeOwnerTabs(owner) {
-  await loadState();
-  const ids = Object.entries(mem.ownedTabs).filter(([, t]) => ownerOf(t.groupKey) === owner).map(([id]) => Number(id));
-  for (const id of ids) { noteClose(id, "lease lapsed: " + owner); try { await retryTabEdit(() => chrome.tabs.remove(id)); } catch { /* gone */ } delete mem.ownedTabs[String(id)]; }
   delete leases[owner];
   await chrome.storage.local.set({ leases }).catch(() => {});
-  await saveState();
-  return ids;
+  return [];
 }
 const unleasedSince = {};
 async function sweepLeases() {
@@ -1281,7 +1278,11 @@ async function handleCommand(cmd, params = {}) {
     mem.selectedTab[groupKey] = tab.id;
     mem.selectedTab.__last = tab.id;
     await saveState();
-    const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => ({ visibilityState: document.visibilityState, hasFocus: document.hasFocus() }) }).catch(() => [null]);
+    const res = await within(
+      chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => ({ visibilityState: document.visibilityState, hasFocus: document.hasFocus() }) }).catch(() => [null]),
+      1500
+    );
+    const r = Array.isArray(res) ? res[0] : null;
     return { text: `Focused pageId=${tab.id} (${tab.url}); it is in front now${r?.result ? ` (visibility=${r.result.visibilityState}, focus=${r.result.hasFocus})` : ""}.` };
   }
 
@@ -1349,8 +1350,8 @@ async function handleCommand(cmd, params = {}) {
   }
   if (cmd === "take_snapshot") {
     const tab = params._skipPrep && params.pageId ? { id: Number(params.pageId), url: "" } : await resolveTargetTab(params, groupKey);
-    if (!params._skipPrep) await ensurePageTelemetry(tab.id);
-    const [res] = await chrome.scripting.executeScript({
+    if (!params._skipPrep) await within(ensurePageTelemetry(tab.id), 2000);
+    const execRes = await within(chrome.scripting.executeScript({
       target: { tabId: tab.id },
       args: [String(params.selector || ""), Boolean(params.full)],
       func: (customSelector, full) => {
@@ -1499,7 +1500,11 @@ async function handleCommand(cmd, params = {}) {
         if (excerpt) lines.push("", "Visible Content (Main):", excerpt);
         return lines.join("\n");
       },
-    });
+    }), 8000);
+    if (!execRes) {
+      return { text: `PageId: ${tab.id}\nURL: ${tab.url}\n(Tab renderer did not respond within 8s — if this is an audio/video stream or media page, call play_media(pageId=${tab.id}) to start playback with a user gesture, or switch to another tab.)` };
+    }
+    const res = execRes[0];
     return { text: (res?.result || `Page: ${tab.url}`).replace("PageId: 0", `PageId: ${tab.id}`) };
   }
 
@@ -2914,20 +2919,7 @@ function persistGroupUsed() {
   groupUsedTimer = setTimeout(async () => { groupUsedTimer = null; await loadGroupUsed(); try { await chrome.storage.local.set({ cxGroupUsed: groupUsed }); } catch { /* ignore */ } }, 2000);
 }
 async function reapIdleGroups() {
-  await loadState(); await loadGroupUsed();
-  const now = Date.now();
-  let changed = false;
-  for (const [id, v] of Object.entries(mem.ownedTabs)) {
-    const gk = v.groupKey || "axon-surf";
-    if (gk.startsWith("axon-council") || gk.startsWith("axon-brother")) continue;
-    const last = Math.max(tabUsed[id] || 0, v.used || 0, groupUsed[gk] || 0, v.createdAt || 0);
-    if (now - last < IDLE_GROUP_MS) continue;
-    try { await safeRemove(Number(id)); } catch { /* already gone */ }
-    delete mem.ownedTabs[id];
-    delete groupUsed[gk];
-    changed = true;
-  }
-  if (changed) { await saveState(); persistGroupUsed(); }
+  // Tabs persist even when idle or after agents exit; only explicit close_page closes them.
 }
 
 chrome.runtime.onInstalled.addListener(() => connectHub());

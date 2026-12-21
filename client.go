@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/netx"
 )
 
 // ---------------------------------------------------------------------------
@@ -58,6 +60,13 @@ type ClientConfig struct {
 	// silent mid-response fails fast rather than holding the turn for the
 	// whole of RequestTimeout.
 	IdleTimeout time.Duration
+
+	// Transport overrides http.DefaultTransport when non-nil (mTLS, proxy,
+	// offline fakes).
+	Transport http.RoundTripper
+
+	// Offline rejects non-loopback outbound HTTP requests.
+	Offline bool
 }
 
 // APIError is a non-2xx response from the provider.
@@ -129,7 +138,12 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 	}
 
 	return &Client{
-		http:    &http.Client{Timeout: cfg.RequestTimeout},
+		http: netx.NewClient(netx.Options{
+			Timeout:       cfg.RequestTimeout,
+			Transport:     cfg.Transport,
+			Offline:       cfg.Offline,
+			AllowLoopback: true,
+		}),
 		baseURL: url,
 		cfg:     cfg,
 	}, nil

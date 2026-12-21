@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/netx"
 )
 
 // Memory track: what changes the next decision, kept across tasks and years.
@@ -360,11 +362,28 @@ func overlap(q, d map[string]bool) float64 {
 	return float64(n) / float64(len(q))
 }
 
+// TextEmbedder is the pluggable embedding port used by memory search.
+type TextEmbedder interface {
+	One(ctx context.Context, text string) ([]float32, error)
+}
+
 // Embedder calls an OpenAI-compatible /embeddings endpoint.
 type Embedder struct {
 	BaseURL, APIKey, Model string
 	Dims                   int
-	http                   *http.Client
+	// HTTP overrides the default HTTP client when non-nil.
+	HTTP *http.Client
+	http *http.Client
+}
+
+func (e *Embedder) httpClient() *http.Client {
+	if e.HTTP != nil {
+		return e.HTTP
+	}
+	if e.http != nil {
+		return e.http
+	}
+	return netx.NewClient(netx.Options{Timeout: 20 * time.Second})
 }
 
 // NewEmbedder uses the openrouter provider from settings, or nil when there
@@ -381,7 +400,7 @@ func NewEmbedder(st Settings) *Embedder {
 	if !strings.HasSuffix(base, "/v1") {
 		base += "/v1"
 	}
-	return &Embedder{BaseURL: base, APIKey: ep.APIKey, Model: "openai/text-embedding-3-small", Dims: 512, http: &http.Client{Timeout: 20 * time.Second}}
+	return &Embedder{BaseURL: base, APIKey: ep.APIKey, Model: "openai/text-embedding-3-small", Dims: 512, http: netx.NewClient(netx.Options{Timeout: 20 * time.Second})}
 }
 
 // One embeds one text.
@@ -394,7 +413,7 @@ func (e *Embedder) One(ctx context.Context, text string) ([]float32, error) {
 	req.Header.Set("Authorization", "Bearer "+e.APIKey)
 	setAttribution(req.Header)
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := e.http.Do(req)
+	resp, err := e.httpClient().Do(req)
 	if err != nil {
 		return nil, err
 	}

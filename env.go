@@ -19,7 +19,6 @@ package axon
 import (
 	"bytes"
 	"context"
-	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -38,6 +37,12 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/control"
+	"github.com/atakang7/axon/v2/internal/cycle"
+	"github.com/atakang7/axon/v2/internal/node"
+	"github.com/atakang7/axon/v2/internal/voice"
+	"github.com/atakang7/axon/v2/plug/tailscale"
 )
 
 // EnvPort is the daemon's default port, next to the browser hub's 19335.
@@ -80,11 +85,22 @@ type EnvDaemon struct {
 	Token    string // lets callers outside this machine and the tailnet in
 	Folder   string // the folder this machine offers; commands run here by default
 	MountDir string // where other machines' shares are mounted; default ~/axon-share
+	// VoiceDir overrides where local Axon agent presence/inbox files live.
+	VoiceDir string
+	// Control exposes the native stateful /v1/agents and /v1/events control plane
+	// when non-nil.
+	Control control.ControlPlane
+	// Cycles serves /v1/cycles, builder and verifier loops over Control, when
+	// non-nil.
+	Cycles *cycle.Engine
+	// Authenticator overrides the default auth chain (loopback + tailscale + bearer token).
+	Authenticator node.Authenticator
 
-	mu    sync.Mutex
-	mount string
-	share string
-	seen  map[string]time.Time // host:port of daemons that checked in
+	mu     sync.Mutex
+	mount  string
+	share  string
+	seen   map[string]time.Time       // host:port of daemons that checked in
+	agents map[string]voice.AgentCard // live agent telemetry registered with this daemon
 
 	running atomic.Int64 // commands running now; an update restart waits for 0
 }
@@ -167,17 +183,45 @@ func (d *EnvDaemon) Handler() http.Handler {
 	mux.HandleFunc("POST /mirror/manifest", d.auth(d.handleMirrorManifest))
 	mux.HandleFunc("POST /mirror/in", d.auth(d.handleMirrorIn))
 	mux.HandleFunc("POST /mirror/out", d.auth(d.handleMirrorOut))
+	mux.HandleFunc("GET /agents", d.auth(d.handleAgentsList))
+	mux.HandleFunc("POST /agents/register", d.auth(d.handleAgentRegister))
+	mux.HandleFunc("POST /agents/spawn", d.auth(d.handleAgentSpawn))
+	mux.HandleFunc("POST /agents/{id}/cmd", d.auth(d.handleAgentCmd))
+	mux.HandleFunc("DELETE /agents/{id}", d.auth(d.handleAgentDelete))
+	cp := d.Control
+	if cp == nil {
+		cp = control.NewManager(d.Name, nil)
+		d.Control = cp
+	}
+	cpHandler := control.Handler(cp)
+	if d.Cycles != nil {
+		cycles := http.NewServeMux()
+		d.Cycles.RegisterRoutes(cycles)
+		mux.HandleFunc("/v1/cycles", d.auth(cycles.ServeHTTP))
+		mux.HandleFunc("/v1/cycles/", d.auth(cycles.ServeHTTP))
+	}
+	mux.HandleFunc("/v1/", d.auth(func(w http.ResponseWriter, r *http.Request) {
+		cpHandler.ServeHTTP(w, r)
+	}))
+	mux.HandleFunc("GET /board", d.auth(func(w http.ResponseWriter, r *http.Request) {
+		cpHandler.ServeHTTP(w, r)
+	}))
 	return mux
+}
+
+func (d *EnvDaemon) authenticator() node.Authenticator {
+	if d.Authenticator != nil {
+		return d.Authenticator
+	}
+	return node.ChainAuth{
+		node.TokenAuth{Token: d.Token, AllowLoopback: true},
+		tailscale.Auth{AllowTailnetIP: true},
+	}
 }
 
 func (d *EnvDaemon) auth(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if trustedPeer(r.RemoteAddr) {
-			h(w, r)
-			return
-		}
-		got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if d.Token != "" && subtle.ConstantTimeCompare([]byte(got), []byte(d.Token)) == 1 {
+		if _, err := d.authenticator().Authenticate(r); err == nil {
 			h(w, r)
 			return
 		}
@@ -192,17 +236,13 @@ func (d *EnvDaemon) auth(h http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// tailnet is Tailscale's address range: every peer on it is already
-// authenticated by Tailscale.
-var tailnet = &net.IPNet{IP: net.IPv4(100, 64, 0, 0), Mask: net.CIDRMask(10, 32)}
-
 func trustedPeer(remoteAddr string) bool {
 	host, _, err := net.SplitHostPort(remoteAddr)
 	if err != nil {
 		return false
 	}
 	ip := net.ParseIP(host)
-	return ip != nil && (ip.IsLoopback() || tailnet.Contains(ip))
+	return ip != nil && (ip.IsLoopback() || tailscale.IsTailnetIP(ip))
 }
 
 type envExecReq struct {
@@ -260,8 +300,8 @@ func (d *EnvDaemon) handleExec(w http.ResponseWriter, r *http.Request) {
 
 	cmd := shellCommand(ctx, req.Command)
 	cmd.Dir = dir
-	var out bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &out
+	out := node.NewBoundedBuffer(envOutputCap)
+	cmd.Stdout, cmd.Stderr = out, out
 	// The command runs as one process group, so a stop or timeout ends the
 	// programs it started too (a render left behind keeps the GPU busy).
 	cmd.Cancel = func() error { return nil }
@@ -280,11 +320,11 @@ func (d *EnvDaemon) handleExec(w http.ResponseWriter, r *http.Request) {
 		code = ee.ExitCode()
 	case err != nil:
 		code = -1
-		out.WriteString(err.Error())
+		_, _ = out.Write([]byte(err.Error()))
 	}
 	text := out.String()
-	if len(text) > envOutputCap {
-		text = "[…cut]\n" + text[len(text)-envOutputCap:]
+	if out.Truncated() {
+		text = "[…cut]\n" + text
 	}
 	writeJSON(w, envExecResp{Output: text, Exit: code})
 }
@@ -295,6 +335,9 @@ func shellCommand(ctx context.Context, command string) *exec.Cmd {
 	}
 	return exec.CommandContext(ctx, "sh", "-c", command)
 }
+
+// envPutMaxBytes bounds a single /put upload so one caller cannot fill disk.
+const envPutMaxBytes = 256 << 20
 
 // handlePut writes the request body to ?path on this machine. A relative
 // path lands in the folder commands run in, so a command finds it there.
@@ -308,7 +351,9 @@ func (d *EnvDaemon) handlePut(w http.ResponseWriter, r *http.Request) {
 		home, _ := os.UserHomeDir()
 		p = filepath.Join(home, p[1:])
 	} else if !filepath.IsAbs(p) {
+		d.mu.Lock()
 		base := d.mount
+		d.mu.Unlock()
 		if base == "" {
 			base = d.Folder
 		}
@@ -323,7 +368,8 @@ func (d *EnvDaemon) handlePut(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	n, err := io.Copy(f, r.Body)
+	body := http.MaxBytesReader(w, r.Body, envPutMaxBytes)
+	n, err := io.Copy(f, body)
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}

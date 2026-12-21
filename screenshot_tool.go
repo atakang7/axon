@@ -25,6 +25,10 @@ import (
 //go:embed shot.cjs
 var shotScript []byte
 
+// ShotScript is the node script behind the screenshot tool, for the env
+// daemon's proof collector.
+func ShotScript() []byte { return shotScript }
+
 var defaultViews = []string{"desktop:1280x800", "phone:390x844:mobile"}
 
 // ScreenshotTool serves a local file or folder (or opens a URL) in headless

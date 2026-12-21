@@ -1723,7 +1723,7 @@ const BROWSER_TOOLS = [
   },
   {
     name: "play_media",
-    description: "play_media(url?) → playing",
+    description: "play_media(url?, pageId?) → Start audio/video playback in Chrome with a real user gesture (bypasses autoplay policy). Use this for music, radio, YouTube, or any media playback.",
     inputSchema: {
       type: "object",
       properties: {
@@ -2189,6 +2189,7 @@ async function handleBrowserTool(name, { browser, ...args } = {}) {
     try {
       res = await callChrome("focus_tab", focusParams, 15000);
     } catch (e) {
+      if (!/unknown command/i.test(String(e?.message || e))) throw e;
       // Fallback for older browser extensions without native focus_tab:
       // select the tab with active/focus flags and fire focus/visibility hooks in-page.
       if (args.pageId != null) {
@@ -2463,24 +2464,12 @@ function startStdioServer(mode) {
     : councilOff ? MENTOR_TOOLS.filter((t) => !t.name.startsWith("council")) : MENTOR_TOOLS;
   const serverName = mode === "browser" ? "axon-chrome-tabgroup" : "axon-mentor-bridge";
   const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
-  // Session over: close its tabs except the one it ended on, so no model turn is spent on cleanup.
-  if (mode === "browser") rl.on("close", () => {
-    if (!globalThis.__cxUsedBrowser) return;
-    const sk = process.env.AXON_SESSION_KEY || process.cwd();
-    setTimeout(() => process.exit(0), 3500).unref();
-    Promise.all(hubsInUse().map((hub) => callExtension("release_tabs", { groupKey: `axon-surf:${SESSION_TAG}`, all: true }, 3000, hub).catch(() => {}))).finally(() => process.exit(0));
-  });
+  // Session over: keep tabs open so user pages (music, docs, previews) survive agent exit/kill.
+  if (mode === "browser") rl.on("close", () => process.exit(0));
   // Each agent warms its own brother and council tabs at start.
   if (mode === "mentor" && PREWARM) warmBoot = prewarmAll().catch(() => {});
-  // Mentor session over: close this agent's tabs, brother's too (its thread
-  // URL is saved, and the next agent opens its own warm tab).
   if (mode === "mentor") {
-    let leaving = false;
-    const leave = () => {
-      if (leaving) return; leaving = true;
-      setTimeout(() => process.exit(0), 3500).unref();
-      releaseAll().finally(() => process.exit(0));
-    };
+    const leave = () => process.exit(0);
     rl.on("close", leave);
     process.on("SIGINT", leave);
     process.on("SIGTERM", leave);
