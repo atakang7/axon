@@ -141,6 +141,7 @@ func (h *codexHandle) Step(ctx context.Context, prompt string, onTool func(strin
 	h.mu.Unlock()
 
 	var messages []string
+	failure, completed := "", false
 	sc := bufio.NewScanner(stdout)
 	sc.Buffer(make([]byte, 0, 64*1024), 2*1024*1024)
 	for sc.Scan() {
@@ -155,7 +156,10 @@ func (h *codexHandle) Step(ctx context.Context, prompt string, onTool func(strin
 		var ev struct {
 			Type     string `json:"type"`
 			ThreadID string `json:"thread_id"`
-			Item     struct {
+			Error    struct {
+				Message string `json:"message"`
+			} `json:"error"`
+			Item struct {
 				Type    string `json:"type"`
 				Text    string `json:"text"`
 				Command string `json:"command"`
@@ -170,6 +174,12 @@ func (h *codexHandle) Step(ctx context.Context, prompt string, onTool func(strin
 			h.mu.Unlock()
 		}
 		switch ev.Type {
+		case "turn.failed":
+			if failure = strings.TrimSpace(ev.Error.Message); failure == "" {
+				failure = "turn failed"
+			}
+		case "turn.completed":
+			failure, completed = "", true
 		case "item.started":
 			if onTool != nil && ev.Item.Type != "" && ev.Item.Type != "agent_message" {
 				onTool(ev.Item.Type)
@@ -189,12 +199,11 @@ func (h *codexHandle) Step(ctx context.Context, prompt string, onTool func(strin
 		return "", context.Canceled
 	}
 	out := strings.TrimSpace(strings.Join(messages, "\n\n"))
-	if waitErr != nil && out == "" {
-		errTxt := strings.TrimSpace(stderr.String())
-		if errTxt == "" {
-			errTxt = waitErr.Error()
-		}
-		return "", errors.New("codex: " + errTxt)
+	if failure != "" {
+		return "", errors.New("codex: " + failure)
+	}
+	if waitErr != nil && !completed { // died before finishing the turn
+		return "", errors.New("codex: " + exitReason(stderr.String(), out, waitErr))
 	}
 	return out, nil
 }

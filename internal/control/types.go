@@ -52,6 +52,7 @@ type AgentState struct {
 	Turn          int         `json:"turn,omitempty"`
 	LastUserInput string      `json:"last_user_input,omitempty"`
 	LastSummary   string      `json:"last_summary,omitempty"`
+	LastReply     string      `json:"last_reply,omitempty"` // the last turn's answer, up to maxReply
 	LastError     string      `json:"last_error,omitempty"`
 	StartedAt     time.Time   `json:"started_at"`
 	UpdatedAt     time.Time   `json:"updated_at"`

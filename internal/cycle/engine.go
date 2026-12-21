@@ -410,7 +410,7 @@ func (e *Engine) runLoop(ctx context.Context, mc *managedCycle) {
 		if ctx.Err() != nil {
 			return // stopped as the verdict came in
 		}
-		passed := parseVerdictPass(vState.LastSummary)
+		passed := parseVerdictPass(fullReply(vState))
 		verdictStr := "REVISE"
 		if passed {
 			verdictStr = "PASS"
@@ -443,7 +443,7 @@ func (e *Engine) runLoop(ctx context.Context, mc *managedCycle) {
 		if round < specSnap.MaxRounds {
 			nextBuildPrompt = fmt.Sprintf(
 				"[Cycle %s — Round %d/%d Revision Required]\nOriginal Goal: %s\n\nThe Verifier (%s) reviewed your Round %d output and requested these concrete fixes:\n%s\n\nApply every fix cleanly and verify.",
-				specSnap.ID, round+1, specSnap.MaxRounds, specSnap.Goal, specSnap.Verifier.Runner, round, vState.LastSummary,
+				specSnap.ID, round+1, specSnap.MaxRounds, specSnap.Goal, specSnap.Verifier.Runner, round, fullReply(vState),
 			)
 		} else {
 			finalCard := e.publishCycleOutcomeCard(bPlane, mc, builderSt.ID, lastCard, StatusNeedsHuman, round, vState.LastSummary)
@@ -498,7 +498,7 @@ func latestCardForAgent(ctx context.Context, cp control.ControlPlane, agentID st
 func buildVerifierPrompt(goal string, round, maxRounds int, bState control.AgentState, card *control.WorkCard) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "[Cycle Verification — Round %d/%d]\nUser Goal: %s\nBuilder (%s) Summary: %s\n",
-		round, maxRounds, goal, bState.Runner, bState.LastSummary)
+		round, maxRounds, goal, bState.Runner, fullReply(bState))
 	if card != nil {
 		if card.LiveURL != "" {
 			fmt.Fprintf(&b, "Live Preview URL: %s\n", card.LiveURL)
@@ -514,6 +514,15 @@ func buildVerifierPrompt(goal string, round, maxRounds int, bState control.Agent
 	}
 	b.WriteString("\nInspect the workspace, tests, and any live preview/screenshots. Reply starting with EXACTLY `VERDICT: PASS` if the goal is genuinely met and working cleanly, OR `VERDICT: REVISE` followed by concise bullet points of what is still broken or missing.")
 	return b.String()
+}
+
+// fullReply is the agent's whole answer. A machine on an older version sends
+// only the short summary.
+func fullReply(st control.AgentState) string {
+	if st.LastReply != "" {
+		return st.LastReply
+	}
+	return st.LastSummary
 }
 
 func parseVerdictPass(summary string) bool {

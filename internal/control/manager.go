@@ -542,6 +542,7 @@ func (m *Manager) runWorkerLoop(w *managedWorker) {
 			continue
 		}
 		w.state.LastSummary = clipText(reply, 240)
+		w.state.LastReply = clipReply(reply)
 		// Stay working until the proof is packaged: idle tells a waiting Cycle
 		// that this turn's WorkCard is there to read.
 		w.state.CurrentStep = "packaging proof"
@@ -831,6 +832,18 @@ func (m *Manager) Stop(_ context.Context, agentID string) error {
 	}
 	m.persist()
 	return nil
+}
+
+// maxReply bounds the answer kept per agent; a verifier's fix list fits easily.
+const maxReply = 16000
+
+// clipReply keeps the answer's own lines, dropping only what is past maxReply.
+func clipReply(s string) string {
+	s = strings.TrimSpace(s)
+	if len(s) <= maxReply {
+		return s
+	}
+	return strings.ToValidUTF8(s[:maxReply], "") + "…"
 }
 
 func clipText(s string, maxLen int) string {

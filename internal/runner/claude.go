@@ -143,7 +143,7 @@ func (h *claudeHandle) Step(ctx context.Context, prompt string, onTool func(stri
 	}
 	h.mu.Unlock()
 
-	var finalResult string
+	var finalResult, failure string
 	var textAccum strings.Builder
 
 	sc := bufio.NewScanner(stdout)
@@ -162,6 +162,7 @@ func (h *claudeHandle) Step(ctx context.Context, prompt string, onTool func(stri
 			SessionID string `json:"session_id"`
 			Result    string `json:"result"`
 			IsError   bool   `json:"is_error"`
+			Subtype   string `json:"subtype"`
 			Message   struct {
 				Content []struct {
 					Type string `json:"type"`
@@ -203,6 +204,12 @@ func (h *claudeHandle) Step(ctx context.Context, prompt string, onTool func(stri
 			if ev.Result != "" {
 				finalResult = ev.Result
 			}
+			// A login, quota or API failure arrives as a normal-looking result.
+			if failure = ""; ev.IsError {
+				if failure = strings.TrimSpace(ev.Result); failure == "" {
+					failure = "turn failed: " + ev.Subtype
+				}
+			}
 		}
 	}
 
@@ -214,12 +221,11 @@ func (h *claudeHandle) Step(ctx context.Context, prompt string, onTool func(stri
 	if out == "" {
 		out = strings.TrimSpace(textAccum.String())
 	}
-	if waitErr != nil && out == "" {
-		errTxt := strings.TrimSpace(stderr.String())
-		if errTxt == "" {
-			errTxt = waitErr.Error()
-		}
-		return "", errors.New("claude: " + errTxt)
+	if failure != "" {
+		return "", errors.New("claude: " + failure)
+	}
+	if waitErr != nil && finalResult == "" { // died before finishing the turn
+		return "", errors.New("claude: " + exitReason(stderr.String(), out, waitErr))
 	}
 	return out, nil
 }
@@ -251,6 +257,17 @@ func (h *claudeHandle) Configure(patch control.ConfigPatch) error {
 func (h *claudeHandle) Close() error {
 	h.Interrupt()
 	return nil
+}
+
+// exitReason says why a CLI exited with an error: what it wrote to stderr, else
+// the last thing it said, else the exit status.
+func exitReason(stderr, out string, err error) string {
+	for _, s := range []string{stderr, out} {
+		if s = strings.TrimSpace(s); s != "" {
+			return s
+		}
+	}
+	return err.Error()
 }
 
 func resolveCwd(baseFolder string, spec control.SpawnSpec) string {
