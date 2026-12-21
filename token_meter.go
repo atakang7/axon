@@ -2,6 +2,7 @@ package axon
 
 import (
 	"encoding/json"
+	"sync"
 
 	"github.com/atakang7/axon/v2/internal/llm"
 )
@@ -9,15 +10,18 @@ import (
 const defaultBytesPerToken = llm.DefaultBytesPerToken
 
 type tokenMeter struct {
+	once  sync.Once // the zero value works, also from several goroutines
 	inner *llm.TokenEstimator
 }
 
 var meter = &tokenMeter{inner: llm.NewTokenEstimator()}
 
 func (t *tokenMeter) estimator() *llm.TokenEstimator {
-	if t.inner == nil {
-		t.inner = llm.NewTokenEstimator()
-	}
+	t.once.Do(func() {
+		if t.inner == nil {
+			t.inner = llm.NewTokenEstimator()
+		}
+	})
 	return t.inner
 }
 

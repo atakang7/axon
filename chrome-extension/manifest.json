@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Axon Browser Bridge",
-  "version": "1.24.1",
+  "version": "1.24.2",
   "description": "Connects Axon to your existing Chrome using isolated Tab Groups — zero test browsers, zero personal tab access.",
   "permissions": [
     "tabs",

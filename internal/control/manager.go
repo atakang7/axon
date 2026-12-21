@@ -432,10 +432,7 @@ func (m *Manager) Spawn(ctx context.Context, spec SpawnSpec) (AgentState, error)
 	m.mu.Unlock()
 	m.persist()
 
-	go m.runWorkerLoop(w)
-	if len(w.queue) > 0 {
-		w.signalWake()
-	}
+	go m.runWorkerLoop(w) // starts with the queue, so an initial prompt needs no wake
 
 	m.emit(FleetEvent{
 		Kind:    EventAgentStarted,
