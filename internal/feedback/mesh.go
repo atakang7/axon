@@ -3,7 +3,9 @@ package feedback
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -27,14 +29,48 @@ func (m Mesh) Focused() (control.WorkCard, time.Time, bool) {
 }
 
 func (m Mesh) Reply(ctx context.Context, machine, cardID string, r control.CardReply) (control.WorkCard, error) {
-	if cli, ok := m.Manager.ResolvePeerClient(ctx, machine); ok {
-		return cli.ReplyCard(ctx, cardID, r)
+	cli, ok := m.Manager.ResolvePeerClient(ctx, machine)
+	if !ok {
+		if m.here(ctx, machine, cardID) {
+			return m.Manager.ReplyCard(ctx, cardID, r)
+		}
+		return control.WorkCard{}, &AwayError{Machine: machine, Err: control.ErrNotFound}
 	}
-	return m.Manager.ReplyCard(ctx, cardID, r)
+	// A machine that is off gives no answer at all, for minutes.
+	look, stop := context.WithTimeout(ctx, reachIn)
+	_, err := cli.List(look)
+	stop()
+	if unreachable(err) {
+		return control.WorkCard{}, &AwayError{Machine: machine, Err: err}
+	}
+	got, err := cli.ReplyCard(ctx, cardID, r)
+	if unreachable(err) {
+		return control.WorkCard{}, &AwayError{Machine: machine, Unsure: true, Err: err}
+	}
+	return got, err
+}
+
+// here is whether the result is this machine's own. Every machine counts its
+// results from one, so the number alone says nothing.
+func (m Mesh) here(ctx context.Context, machine, cardID string) bool {
+	if machine == "" || strings.EqualFold(machine, "local") || strings.EqualFold(machine, m.Manager.Machine()) {
+		return true
+	}
+	cards, _ := m.Manager.ListCards(ctx, false)
+	return slices.ContainsFunc(cards, func(c control.WorkCard) bool {
+		return c.ID == cardID && strings.EqualFold(c.Machine, machine)
+	})
+}
+
+// unreachable is whether a request ended without any answer.
+func unreachable(err error) bool {
+	var u *url.Error
+	return errors.As(err, &u)
 }
 
 var (
 	peersEvery = 30 * time.Second // how often new machines are looked for
+	reachIn    = 5 * time.Second  // how long a machine has to say it is there
 	retryEvery = 2 * time.Second  // how soon a lost machine is tried again
 	lostAfter  = 5 * time.Minute  // how long a machine can be gone before its unfinished work is news
 )
@@ -52,6 +88,7 @@ func (m Mesh) Follow(ctx context.Context, r *Router) {
 	follow(m.Manager, m.Manager.Machine())
 	known := map[string]bool{}
 	for {
+		go r.passOnAll(ctx) // a short absence can go unseen
 		for _, p := range m.Manager.Peers(ctx) {
 			key := strings.ToLower(p.Name)
 			if p.Local || p.BaseURL == "" || known[key] {
@@ -139,6 +176,7 @@ func (m Mesh) followOne(ctx context.Context, r *Router, cp control.ControlPlane,
 			missed(known)
 			look()
 			gone = 0
+			go r.passOn(ctx, machine)
 			for ev := range events {
 				switch ev.Kind {
 				case control.EventCardPublished:

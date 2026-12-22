@@ -172,6 +172,7 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- **Said once, also to a computer that is off.** A remark about a result whose computer was away was refused and lost, and could even land on a result of this computer, because every computer numbers its results from one. Now the words are kept in a file, passed on in order when the computer is back, and never twice. "Undo" and "stop" do not wait: they are about now, so they say that nothing was done.
 - **A terminal already open did not hear what you said elsewhere.** It read what Axon knows about you once, when it opened. Now what changed since goes along with each request to its model, and nothing is added when nothing changed. Tried with a stand-in model only; workers run by Claude or Codex still learn it on their next piece of work.
 
 - **The phone rang and the tap led nowhere.** When the home computer is off another one calls, but the tap opened the page of the one that was off. The call now carries the caller's own address, used only when home does not answer within 2.5 seconds. Tried in a real Chromium with the daemon on and killed; the opening itself was recorded, not done, and no real phone was used.

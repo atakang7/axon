@@ -31,7 +31,8 @@ type Work interface {
 	Cards(ctx context.Context) []control.WorkCard
 	// Focused is the result open on a screen, and since when.
 	Focused() (control.WorkCard, time.Time, bool)
-	// Reply hands the words to the maker of a result.
+	// Reply hands the words to the maker of a result. The error is an AwayError
+	// when its machine cannot be reached.
 	Reply(ctx context.Context, machine, cardID string, r control.CardReply) (control.WorkCard, error)
 }
 
@@ -55,6 +56,8 @@ type Words struct {
 type Receipt struct {
 	Card control.WorkCard `json:"card"`
 	Line string           `json:"line"` // what to tell the user
+	// Waiting means the machine is away and gets the words when it is back.
+	Waiting bool `json:"waiting,omitempty"`
 }
 
 // UnclearError means the words could be about more than one result, or none.
@@ -112,6 +115,9 @@ type Router struct {
 	told    map[string]time.Time // results the user heard of, on any machine
 	lastID  int64
 	subs    map[chan struct{}]struct{}
+	waits   []waiting // said to machines that were away, oldest first; see passOn
+
+	passing sync.Mutex // held while passing words on, so that none goes twice
 }
 
 func New(work Work) *Router {
@@ -142,7 +148,22 @@ func (r *Router) Say(ctx context.Context, w Words) (Receipt, error) {
 		text += proveIt
 	}
 	// Queued, so a second remark never throws away the first.
-	got, err := r.work.Reply(ctx, card.Machine, card.ID, control.CardReply{Text: text, Action: w.Action, Mode: control.ModeQueue, Wrong: wrong})
+	reply := control.CardReply{Text: text, Action: w.Action, Mode: control.ModeQueue, Wrong: wrong}
+	if _, behind := r.nextFor(card.Machine); behind && card.Machine != "" {
+		r.passOn(ctx, card.Machine) // what was said before comes first
+	}
+	got, err := r.work.Reply(ctx, card.Machine, card.ID, reply)
+	var away *AwayError
+	later := false
+	if errors.As(err, &away) {
+		if !canWait(w.Action) {
+			r.show(card)
+			return Receipt{}, away
+		}
+		if r.wait(waiting{Card: card, Reply: reply, Unsure: away.Unsure, At: time.Now()}) == nil {
+			got, err, later = card, nil, true
+		}
+	}
 	var no *control.UndoError
 	if errors.As(err, &no) {
 		r.show(card) // "undo it anyway" is about this one
@@ -176,6 +197,9 @@ func (r *Router) Say(ctx context.Context, w Words) (Receipt, error) {
 			line = fmt.Sprintf("Undone. %d files are as they were before.", n)
 		}
 	}
+	if later {
+		line = "I can't reach " + card.Machine + " right now. I'll pass it on when it's back."
+	}
 	if !w.Heard {
 		said := w.Text
 		if said == "" {
@@ -187,7 +211,7 @@ func (r *Router) Say(ctx context.Context, w Words) (Receipt, error) {
 		r.remember("User", fmt.Sprintf("About %q: %s", card.Headline, said))
 		r.remember("Axon Voice", line)
 	}
-	return Receipt{Card: got, Line: line}, nil
+	return Receipt{Card: got, Line: line, Waiting: later}, nil
 }
 
 func (r *Router) remember(speaker, text string) {
@@ -227,6 +251,9 @@ func (r *Router) Subject(ctx context.Context, w Words) (control.WorkCard, error)
 			if about(c, w) {
 				hits = append(hits, c)
 			}
+		}
+		if len(hits) == 0 { // its machine may be away: what the user was told is still known
+			hits = r.heardOf(w)
 		}
 		if len(hits) == 0 {
 			return control.WorkCard{}, &UnclearError{}
@@ -272,6 +299,23 @@ func (r *Router) inFront() (control.WorkCard, bool) {
 		return focused, true
 	}
 	return shown, shown.ID != ""
+}
+
+// heardOf are the results the user was told about that the words fit, newest
+// first.
+func (r *Router) heardOf(w Words) []control.WorkCard {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var hits []control.WorkCard
+	if r.shown.ID != "" && about(r.shown, w) {
+		hits = append(hits, r.shown)
+	}
+	for i := len(r.news) - 1; i >= 0; i-- {
+		if c := r.news[i].card; c.ID != "" && about(c, w) {
+			hits = append(hits, c)
+		}
+	}
+	return hits
 }
 
 func (r *Router) show(c control.WorkCard) {

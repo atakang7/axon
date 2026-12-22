@@ -42,6 +42,7 @@ func (r *Router) Keep(file string) {
 	if b, err := os.ReadFile(file); err == nil {
 		_ = json.Unmarshal(b, &r.told)
 	}
+	r.loadWaiting()
 }
 
 // stillNews is how old a result can be and still be told after a restart.
