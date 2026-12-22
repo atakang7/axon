@@ -75,7 +75,7 @@ func (c *Coordinator) Definitions() []tool.Def {
 					"agent_id":     map[string]any{"type": "string", "description": "Worker name, project or ID as listed. Leave out when the user names none: the one that is working is meant. For stop also a timer's name or ID, or 'timers' for all of them. 'all' for stop only if they said everything: it stops the workers and leaves timers"},
 					"name":         map[string]any{"type": "string", "description": "Short worker name on spawn (e.g. 'vlog', 'dad-music'), or what remind is for (e.g. 'pasta')"},
 					"seconds":      map[string]any{"type": "integer", "description": "For remind: how long from now (600 for 10 minutes)"},
-					"runner":       map[string]any{"type": "string", "description": "Which coding agent (axon, claude, codex, antigravity or another there is). Only if the user named one. Otherwise leave it out: Axon picks by what each has done so far"},
+					"runner":       map[string]any{"type": "string", "description": "Which coding agent, by the name the user gave it. Only if the user named one. Otherwise leave it out: Axon picks by what each has done so far"},
 					"want":         map[string]any{"type": "string", "enum": []string{"fast", "cheap"}, "description": "On spawn, only if the user said they want it quick or cheap"},
 					"machine":      map[string]any{"type": "string", "description": "Target machine name (e.g. 'zperson', 'lab'; only if the user named one, or what they mean is on it)"},
 					"project":      map[string]any{"type": "string", "description": "Project name or folder path"},
@@ -111,7 +111,7 @@ func (c *Coordinator) Definitions() []tool.Def {
 		},
 		{
 			Name:        "code_sessions",
-			Description: "Discover, inspect (git status/diff/recent commits), or message other live coding sessions & active repositories on the PC (interactive Axon TUIs, Claude Code, Codex, git worktrees). A message for a project with no open Axon terminal becomes work for a coding worker there, and its result comes back like any other.",
+			Description: "Discover, inspect (git status/diff/recent commits), or message other live coding sessions & active repositories on the PC (open Axon terminals, git worktrees). A message for a project with no open Axon terminal becomes work for a coding worker there, and its result comes back like any other.",
 			Parameters: map[string]any{
 				"type": "object",
 				"properties": map[string]any{

@@ -20,7 +20,7 @@ import (
 )
 
 // newEnvControl assembles what `axon env` runs agents with: every runner
-// (axon, Claude Code, Codex, Antigravity), proof after each turn, the other
+// there is, proof after each turn, the other
 // machines, state that survives a restart, and cycles on top.
 func newEnvControl(opts envFlags, axonWorkers control.WorkerFactory, stateDir string) (*control.Manager, *cycle.Engine) {
 	if stateDir != "" { // before anything new can start in the same folders
@@ -29,6 +29,7 @@ func newEnvControl(opts envFlags, axonWorkers control.WorkerFactory, stateDir st
 	bus := runner.NewStandardBus(axonWorkers, opts.folder)
 	mgr := control.NewManager(opts.name, bus.Factory())
 	mgr.SetRunners(bus.Ready)
+	mgr.SetNames(bus.Named)
 	mgr.SetOnline(isOnline)
 	if stateDir != "" {
 		st, err := state.Open(stateDir)

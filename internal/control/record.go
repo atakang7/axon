@@ -88,6 +88,13 @@ func (m *Manager) SetRunners(who func() []string) {
 	m.mu.Unlock()
 }
 
+// SetNames tells which of them a user means by a name.
+func (m *Manager) SetNames(named func(said string) string) {
+	m.mu.Lock()
+	m.named = named
+	m.mu.Unlock()
+}
+
 func (m *Manager) candidates() []string {
 	m.mu.RLock()
 	who := m.runners

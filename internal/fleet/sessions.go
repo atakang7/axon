@@ -1,7 +1,6 @@
 // Package fleet unifies Axon's stateful multi-machine ControlPlane + WorkCard
 // board with a Universal Code-Session Bridge capable of discovering, inspecting,
-// and messaging interactive Axon TUIs, external CLI coding agents (Claude Code,
-// Codex), and active local git worktrees.
+// and messaging open Axon terminals and active local git worktrees.
 package fleet
 
 import (
@@ -25,7 +24,7 @@ import (
 // discovered on this machine outside managed ControlPlane workers.
 type CodeSession struct {
 	ID         string    `json:"id"`
-	Kind       string    `json:"kind"` // "axon_tui", "claude_code", "codex", "git_worktree"
+	Kind       string    `json:"kind"` // "axon_tui", "git_worktree"
 	Name       string    `json:"name"`
 	PID        int       `json:"pid,omitempty"`
 	Cwd        string    `json:"cwd"`
@@ -39,17 +38,16 @@ type CodeSession struct {
 // SessionInspection provides deep on-demand visibility into any project or
 // code session (git branch, uncommitted changes, recent commits, handoff notes).
 type SessionInspection struct {
-	Project       string   `json:"project"`
-	Cwd           string   `json:"cwd"`
-	Branch        string   `json:"branch,omitempty"`
-	GitStatus     string   `json:"git_status,omitempty"`
-	DiffStat      string   `json:"diff_stat,omitempty"`
-	RecentCommits string   `json:"recent_commits,omitempty"`
-	AvailableCLIs []string `json:"available_clis,omitempty"`
+	Project       string `json:"project"`
+	Cwd           string `json:"cwd"`
+	Branch        string `json:"branch,omitempty"`
+	GitStatus     string `json:"git_status,omitempty"`
+	DiffStat      string `json:"diff_stat,omitempty"`
+	RecentCommits string `json:"recent_commits,omitempty"`
 }
 
 // SessionBridge discovers, inspects, and communicates with interactive Axon
-// terminals, external coding agents (Claude Code, Codex), and git repos.
+// terminals and git repos.
 type SessionBridge struct {
 	VoiceDir string // e.g. ~/.config/axon/voice
 	// Projects are the ones this machine offers, as its service lists them.
@@ -64,7 +62,7 @@ func NewSessionBridge(voiceDir string, projects func() []control.Project) *Sessi
 	return &SessionBridge{VoiceDir: voiceDir, Projects: projects}
 }
 
-// List discovers interactive Axon TUIs, recent Claude/Codex sessions, and active
+// List discovers interactive Axon terminals and active
 // git workspaces touched recently.
 func (sb *SessionBridge) List(ctx context.Context) []CodeSession {
 	var out []CodeSession
@@ -120,28 +118,7 @@ func (sb *SessionBridge) List(ctx context.Context) []CodeSession {
 		}
 	}
 
-	// 2. Recent external agent sessions (~/.claude/projects & ~/.codex/sessions) + active git worktrees.
-	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		if entries, err := os.ReadDir(filepath.Join(home, ".claude", "projects")); err == nil {
-			for _, e := range entries {
-				if !e.IsDir() {
-					continue
-				}
-				info, _ := e.Info()
-				if info != nil && time.Since(info.ModTime()) < 48*time.Hour {
-					add(CodeSession{
-						ID:        "claude:" + e.Name(),
-						Kind:      "claude_code",
-						Name:      e.Name(),
-						Cwd:       filepath.Join(home, ".claude", "projects", e.Name()),
-						Status:    "recent",
-						UpdatedAt: info.ModTime(),
-					})
-				}
-			}
-		}
-	}
-
+	// 2. Active git worktrees.
 	for _, p := range sb.projects() {
 		// Those touched in the last 72 hours, or enough to fill a short list.
 		if p.Branch == "" || (time.Since(p.Updated) > 72*time.Hour && len(out) >= 10) {
@@ -182,11 +159,6 @@ func (sb *SessionBridge) Inspect(ctx context.Context, projectOrPath string) (Ses
 		GitStatus:     runGit(cctx, dir, "status", "--short"),
 		DiffStat:      runGit(cctx, dir, "diff", "--stat"),
 		RecentCommits: runGit(cctx, dir, "log", "-n", "4", "--oneline"),
-	}
-	for _, bin := range []string{"axon", "claude", "codex", "git"} {
-		if _, err := exec.LookPath(bin); err == nil {
-			out.AvailableCLIs = append(out.AvailableCLIs, bin)
-		}
 	}
 	return out, nil
 }

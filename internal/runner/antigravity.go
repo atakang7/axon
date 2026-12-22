@@ -61,6 +61,7 @@ func (d *AntigravityDriver) Info() RunnerInfo {
 		return RunnerInfo{
 			Kind:      "antigravity",
 			Label:     "Antigravity",
+			Also:      []string{"agy"},
 			Available: false,
 			Detail:    "set ANTIGRAVITY_LS_ADDRESS to attach local Antigravity ConversationService",
 		}
@@ -68,6 +69,7 @@ func (d *AntigravityDriver) Info() RunnerInfo {
 	return RunnerInfo{
 		Kind:      "antigravity",
 		Label:     "Antigravity",
+		Also:      []string{"agy"},
 		Available: true,
 		Detail:    "Connect HTTP+JSON @ " + addr,
 	}

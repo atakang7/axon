@@ -33,7 +33,7 @@ const (
 
 // StageRunner configures one participant (Builder or Verifier) in a Cycle.
 type StageRunner struct {
-	Runner  string `json:"runner"`            // "axon", "claude", "codex", "antigravity"
+	Runner  string `json:"runner"`
 	Machine string `json:"machine,omitempty"` // e.g. "zperson", "lab" ("" = local)
 	Model   string `json:"model,omitempty"`
 	Role    string `json:"role,omitempty"`

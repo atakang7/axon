@@ -47,7 +47,7 @@ type WorkCard struct {
 
 	ID           string     `json:"id"`
 	AgentID      string     `json:"agent_id,omitempty"`
-	Runner       string     `json:"runner,omitempty"` // "axon", "claude", "codex", "antigravity"
+	Runner       string     `json:"runner,omitempty"`
 	Project      string     `json:"project,omitempty"`
 	Cwd          string     `json:"cwd,omitempty"`
 	Branch       string     `json:"branch,omitempty"`

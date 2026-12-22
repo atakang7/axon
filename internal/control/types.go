@@ -40,7 +40,7 @@ type AgentState struct {
 	ID            string      `json:"id"`
 	PID           int         `json:"pid,omitempty"`
 	Name          string      `json:"name,omitempty"`
-	Runner        string      `json:"runner,omitempty"` // "axon", "claude", "codex", "antigravity"
+	Runner        string      `json:"runner,omitempty"`
 	Machine       string      `json:"machine,omitempty"`
 	SessionID     string      `json:"session_id,omitempty"`
 	Project       string      `json:"project,omitempty"`
@@ -80,7 +80,7 @@ type SpawnSpec struct {
 	NewProject    bool   `json:"new_project,omitempty"` // KindLater: Project does not exist yet
 	Seconds       int    `json:"seconds,omitempty"`     // how long the timer runs
 	Name          string `json:"name,omitempty"`
-	Runner        string `json:"runner,omitempty"` // "axon", "claude", "codex", "antigravity"; "" leaves it to the record
+	Runner        string `json:"runner,omitempty"` // "" leaves it to the record
 	Want          string `json:"want,omitempty"`   // "fast" or "cheap", when no runner is named
 	Machine       string `json:"machine,omitempty"`
 	SessionID     string `json:"session_id,omitempty"` // optional resume session ID

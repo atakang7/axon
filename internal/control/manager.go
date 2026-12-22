@@ -43,6 +43,7 @@ type Manager struct {
 	peersFn   func(ctx context.Context) []PeerNode
 	known     func() string
 	runners   func() []string
+	named     func(said string) string
 	record    record
 	online    connection
 	seq       atomic.Uint64
@@ -516,6 +517,12 @@ func (m *Manager) Spawn(ctx context.Context, spec SpawnSpec) (AgentState, error)
 	}
 	if m.factory == nil {
 		return AgentState{}, errors.New("control: no worker factory configured")
+	}
+	m.mu.RLock()
+	named := m.named
+	m.mu.RUnlock()
+	if named != nil && NormalizeModel(spec.Runner) != "" {
+		spec.Runner = named(spec.Runner)
 	}
 	asked := spec
 	if spec.Why != "" { // chosen before the work was given to who checks it

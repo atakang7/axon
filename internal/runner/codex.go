@@ -40,9 +40,9 @@ func (d *CodexDriver) resolveBin() (string, error) {
 func (d *CodexDriver) Info() RunnerInfo {
 	bin, err := d.resolveBin()
 	if err != nil {
-		return RunnerInfo{Kind: "codex", Label: "Codex", Available: false, Detail: "codex CLI not in PATH"}
+		return RunnerInfo{Kind: "codex", Label: "Codex", Also: []string{"OpenAI Codex"}, Available: false, Detail: "codex CLI not in PATH"}
 	}
-	return RunnerInfo{Kind: "codex", Label: "Codex", Available: true, Detail: bin}
+	return RunnerInfo{Kind: "codex", Label: "Codex", Also: []string{"OpenAI Codex"}, Available: true, Detail: bin}
 }
 
 func (d *CodexDriver) Open(_ context.Context, spec control.SpawnSpec, sessionID string) (control.WorkerHandle, error) {

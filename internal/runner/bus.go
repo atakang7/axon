@@ -9,16 +9,18 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"unicode"
 
 	"github.com/atakang7/axon/v2/internal/control"
 )
 
 // RunnerInfo reports availability and capabilities of one registered runner.
 type RunnerInfo struct {
-	Kind      string `json:"kind"`      // "axon", "claude", "codex", "antigravity"
-	Label     string `json:"label"`     // Human display name
-	Available bool   `json:"available"` // Installed / reachable on this machine
-	Detail    string `json:"detail,omitempty"`
+	Kind      string   `json:"kind"`           // "axon", "claude"…
+	Label     string   `json:"label"`          // Human display name
+	Also      []string `json:"also,omitempty"` // other names it goes by
+	Available bool     `json:"available"`      // Installed / reachable on this machine
+	Detail    string   `json:"detail,omitempty"`
 }
 
 // Driver adapts one coding agent runtime to control.WorkerHandle.
@@ -127,28 +129,42 @@ func (b *Bus) Ready() []string {
 	return out
 }
 
+// Named is the runner a user means by said: its kind, its label or another name
+// it goes by, however it is spelled. One nobody knows comes back as it was said.
+func (b *Bus) Named(said string) string {
+	want := letters(said)
+	for _, r := range b.List() {
+		for _, name := range append([]string{r.Kind, r.Label}, r.Also...) {
+			if want != "" && letters(name) == want {
+				return r.Kind
+			}
+		}
+	}
+	return strings.ToLower(strings.TrimSpace(said))
+}
+
+func letters(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return unicode.ToLower(r)
+		}
+		return -1
+	}, s)
+}
+
 // Factory returns a control.WorkerFactory that dispatches each worker to the
 // requested runner Driver (spec.Runner).
 func (b *Bus) Factory() control.WorkerFactory {
 	return func(ctx context.Context, spec control.SpawnSpec, sessionID string) (control.WorkerHandle, error) {
-		kind := strings.ToLower(strings.TrimSpace(spec.Runner))
+		kind := b.Named(spec.Runner)
 		if kind == "" {
 			kind = b.defaultKind
-		}
-		// Normalize friendly aliases ("claude-code" -> "claude", "agy" -> "antigravity").
-		switch kind {
-		case "claude-code", "claudecode":
-			kind = "claude"
-		case "openai-codex":
-			kind = "codex"
-		case "agy":
-			kind = "antigravity"
 		}
 		b.mu.RLock()
 		drv, ok := b.drivers[kind]
 		b.mu.RUnlock()
 		if !ok {
-			return nil, fmt.Errorf("runner: unknown runner %q (supported: axon, claude, codex, antigravity)", kind)
+			return nil, fmt.Errorf("there is no %q here to do the work, only %s", spec.Runner, strings.Join(b.Ready(), ", "))
 		}
 		return drv.Open(ctx, spec, sessionID)
 	}
