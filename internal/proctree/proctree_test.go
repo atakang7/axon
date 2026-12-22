@@ -90,8 +90,11 @@ func TestAProgramLeftRunningDoesNotHoldTheCaller(t *testing.T) {
 	if string(out) != "said" || !errors.Is(err, exec.ErrWaitDelay) {
 		t.Errorf("%q %v", out, err)
 	}
+	// A busy machine may take seconds to let it write for the first time.
 	was := size(beat)
-	time.Sleep(200 * time.Millisecond)
+	for until := time.Now().Add(5 * time.Second); size(beat) == was && time.Now().Before(until); {
+		time.Sleep(20 * time.Millisecond)
+	}
 	if size(beat) == was {
 		t.Error("the program left running was ended")
 	}
