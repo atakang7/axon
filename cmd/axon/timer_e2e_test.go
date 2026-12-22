@@ -64,6 +64,7 @@ func TestAMutedVoiceStillRingsATimer(t *testing.T) {
 	}
 	w, c := newWorld(t)
 	r := feedback.New(noWork{})
+	r.Quiet = quiet
 	d := &fakeDesk{}
 	d.here.Store(true)
 	j := &voiceHub{ctl: c}

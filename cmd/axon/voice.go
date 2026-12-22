@@ -20,8 +20,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/atakang7/axon/v2/internal/atomicfile"
-
 	axon "github.com/atakang7/axon/v2"
 	"github.com/atakang7/axon/v2/internal/audio"
 	"github.com/atakang7/axon/v2/internal/control"
@@ -347,26 +345,6 @@ func jsonObject(s string) string {
 		return s[i : j+1]
 	}
 	return s
-}
-
-type voicePrefs struct {
-	NotificationsMuted bool   `json:"notifications_muted,omitempty"`
-	Style              string `json:"style,omitempty"`
-}
-
-func loadVoicePrefs() voicePrefs {
-	var p voicePrefs
-	if data, err := os.ReadFile(filepath.Join(voiceDir(), "prefs.json")); err == nil {
-		_ = json.Unmarshal(data, &p)
-	}
-	return p
-}
-
-func saveVoicePrefs(p voicePrefs) {
-	if data, err := json.MarshalIndent(p, "", "  "); err == nil {
-		_ = os.MkdirAll(voiceDir(), 0o700) // the phone may ask for quiet before the voice ever ran
-		_ = atomicfile.Write(filepath.Join(voiceDir(), "prefs.json"), data, 0o600)
-	}
 }
 
 // voicePersonaText keeps the voice raw, grounded, emotionally deep, and free

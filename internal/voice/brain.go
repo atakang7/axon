@@ -110,7 +110,7 @@ func (b *Brain) Tools() []tool.Def {
 	}
 
 	// 4. Companion Preferences (mute/unmute notifications, pin/reset vibe style)
-	out = append(out, tool.Def{Name: "voice_prefs", Description: "Mute/unmute proactive agent alerts or pin/reset your spoken vibe style.", Parameters: map[string]any{
+	out = append(out, tool.Def{Name: "voice_prefs", Description: "Mute/unmute news the user did not ask to be told, or pin/reset your spoken vibe style. It holds on all their machines and their phone; timers still ring.", Parameters: map[string]any{
 		"type": "object",
 		"properties": map[string]any{
 			"mute":  map[string]any{"type": "boolean"},

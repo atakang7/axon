@@ -38,6 +38,7 @@ func newTogether(mgr *control.Manager, known *persona.UserDossier, router *feedb
 			"memory": voice.LoadCompanionMemory(voiceDir()),
 			"known":  known,
 			"told":   router,
+			"prefs":  &sharedPrefs{},
 		},
 		Others: func(ctx context.Context) []together.Machine {
 			var out []together.Machine

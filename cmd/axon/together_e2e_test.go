@@ -52,6 +52,8 @@ func TestAxonStaysItselfWhenTheComputerIsOff(t *testing.T) {
 			return []string{textChunk("I'll tell you."), usageChunk(5, 5)}
 		case strings.Contains(string(said), "pasta"):
 			return []string{toolChunk("t1", "fleet_agents", `{"action":"remind","seconds":8,"name":"pasta"}`), usageChunk(5, 5)}
+		case strings.Contains(string(said), "be quiet"):
+			return []string{toolChunk("t2", "voice_prefs", `{"mute":true}`), usageChunk(5, 5)}
 		case strings.Contains(string(said), "who is my sister"):
 			name := "I don't know"
 			if strings.Contains(string(raw), "my sister is Ada") {
@@ -93,11 +95,14 @@ func TestAxonStaysItselfWhenTheComputerIsOff(t *testing.T) {
 	tg.reads(t, "Noted, says pc")
 	tg.say("tell me when the pasta is ready", 0)
 	tg.reads(t, "I'll tell you.")
+	tg.say("be quiet from now on", 0)
+	tg.reads(t, "I'll tell you.")
 	knows := func() bool { // a few seconds later the lab knows it too
 		m, _ := os.ReadFile(filepath.Join(labDir, "voice", "memory.json"))
 		w, _ := os.ReadFile(filepath.Join(labDir, "env-state", "timers.json"))
 		p, _ := os.ReadFile(filepath.Join(labDir, "env-state", "phone.json"))
-		return strings.Contains(string(m), "I'll tell you.") && strings.Contains(string(w), "pasta") && strings.Contains(string(p), `"chat":7`)
+		q, _ := os.ReadFile(filepath.Join(labDir, "voice", "prefs.json"))
+		return strings.Contains(string(m), "I'll tell you.") && strings.Contains(string(w), "pasta") && strings.Contains(string(p), `"chat":7`) && strings.Contains(string(q), `"notifications_muted": true`)
 	}
 	for end := time.Now().Add(20 * time.Second); !knows(); time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(end) {

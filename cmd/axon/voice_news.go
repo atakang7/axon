@@ -64,7 +64,7 @@ func (userDesktop) Open(url string) { _ = desk.NewPlatformDesktop().OpenTarget(u
 func (j *voiceHub) tellNews(ctx context.Context, src newsSource, d newsDesk) {
 	opened := map[string]bool{}
 	src.Listen(ctx, func(n feedback.News) {
-		if j.ctl == nil || (loadVoicePrefs().NotificationsMuted && !n.Asked) {
+		if j.ctl == nil {
 			return
 		}
 		for !d.Present() {

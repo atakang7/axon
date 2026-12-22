@@ -74,6 +74,7 @@ func runEnv(args []string) error {
 	mgr, cycles := newEnvControl(opts, newControlWorkerFactory(opts.folder), envStateDir())
 	work := feedback.Mesh{Manager: mgr}
 	router := feedback.New(work)
+	router.Quiet = quiet
 	router.Tally = &feedback.Tally{File: filepath.Join(envStateDir(), "trust.json")}
 	router.Keep(filepath.Join(envStateDir(), "told.json"))
 	memory := voice.LoadCompanionMemory(voiceDir())

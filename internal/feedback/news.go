@@ -144,7 +144,7 @@ func (r *Router) Latest() int64 {
 }
 
 // Listen calls each for all news after the given ID, in order, until ctx ends
-// or each fails. A slow listener misses nothing that is still kept, and a new
+// or each fails, except what the user wants no news of. A slow listener misses nothing that is still kept, and a new
 // one also gets what the user asked to be told, or a restart held up, and has
 // not heard.
 func (r *Router) Listen(ctx context.Context, after int64, each func(News) error) error {
@@ -166,9 +166,12 @@ func (r *Router) Listen(ctx context.Context, after int64, each func(News) error)
 			}
 		}
 		r.mu.Unlock()
+		quiet := len(fresh) > 0 && r.Quiet != nil && r.Quiet()
 		for _, n := range fresh {
-			if err := each(n); err != nil {
-				return err
+			if n.Asked || !quiet {
+				if err := each(n); err != nil {
+					return err
+				}
 			}
 			after = max(after, n.ID)
 		}
