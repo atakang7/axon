@@ -1113,7 +1113,10 @@ func (m *Manager) Interrupt(_ context.Context, agentID string) error {
 }
 
 // Configure updates model, mode, reasoning, or context limit live mid-session.
-func (m *Manager) Configure(_ context.Context, agentID string, patch ConfigPatch) (AgentState, error) {
+func (m *Manager) Configure(ctx context.Context, agentID string, patch ConfigPatch) (AgentState, error) {
+	if patch.Seconds != nil {
+		return m.move(ctx, agentID, time.Duration(min(max(*patch.Seconds, 0), 1<<30))*time.Second)
+	}
 	w, err := m.resolve(agentID)
 	if err != nil {
 		return AgentState{}, err

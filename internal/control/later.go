@@ -41,6 +41,7 @@ type later struct {
 	Places map[string][]string `json:"places,omitempty"` // by machine
 	Work   []laterWork         `json:"work,omitempty"`
 	asked  map[string]time.Time
+	wake   chan struct{} // something may be due
 }
 
 type laterWork struct {
@@ -52,7 +53,7 @@ type laterWork struct {
 
 // KeepLater lets work wait for machines that are away, across restarts.
 func (m *Manager) KeepLater(file string) error {
-	l := &later{file: file, asked: map[string]time.Time{}}
+	l := &later{file: file, asked: map[string]time.Time{}, wake: make(chan struct{}, 1)}
 	b, err := os.ReadFile(file)
 	if err == nil {
 		err = json.Unmarshal(b, l)
@@ -92,6 +93,10 @@ func (l *later) change(edit func([]laterWork) []laterWork) error {
 	if err := l.saveLocked(); err != nil {
 		l.Work = was
 		return err
+	}
+	select {
+	case l.wake <- struct{}{}:
+	default:
 	}
 	return nil
 }
@@ -393,6 +398,77 @@ func (m *Manager) startThere(ctx context.Context, there *HTTPClient, w laterWork
 		err = errors.New("the Axon there is an older one, it can't start work at a set time")
 	}
 	return err
+}
+
+// lookEvery is how long a computer that slept can take to see that work is due.
+const lookEvery = 30 * time.Second
+
+// RunDue starts the work that waits for its time, each at its time, until ctx
+// ends, and tells what could not start.
+func (m *Manager) RunDue(ctx context.Context, tell func(NotTaken)) {
+	for ctx.Err() == nil {
+		for _, w := range m.StartDue(ctx) {
+			tell(w)
+		}
+		l, wait := m.laterKept(), lookEvery
+		var wake chan struct{}
+		if l != nil {
+			wake = l.wake
+			l.mu.Lock()
+			for _, w := range l.Work {
+				if left := time.Until(w.Due); left > 0 && m.isHere(w.Spec.Machine) {
+					wait = min(wait, left)
+				}
+			}
+			l.mu.Unlock()
+		}
+		select {
+		case <-ctx.Done():
+		case <-wake:
+		case <-time.After(wait):
+		}
+	}
+}
+
+// move has waiting work or a timer happen this long from now instead. What
+// comes back every day and is wanted now comes back at its own time as well.
+func (m *Manager) move(ctx context.Context, id string, in time.Duration) (AgentState, error) {
+	if kept := m.timersKept(); kept != nil {
+		if t, ok, err := kept.Move(ctx, id, in); ok || err != nil {
+			return m.timerState(t), err
+		}
+	}
+	l := m.laterKept()
+	if l == nil {
+		return AgentState{}, ErrNotFound
+	}
+	var moved *laterWork
+	err := l.change(func(all []laterWork) []laterWork {
+		for i := range all {
+			w := &all[i]
+			if w.ID != id || w.Spec.End != "" {
+				continue
+			}
+			if in == 0 && w.Spec.Every != "" {
+				once := *w
+				once.ID, once.Spec.Every, once.Spec.Key = w.ID+"-now", "", NewKey()
+				all = append(all, once)
+				w = &all[len(all)-1]
+			}
+			w.Due = time.Now().Add(in)
+			got := *w
+			moved = &got
+			break
+		}
+		return all
+	})
+	if err != nil {
+		return AgentState{}, err
+	}
+	if moved == nil {
+		return AgentState{}, fmt.Errorf("%w: only what waits for its time can be moved", ErrNotFound)
+	}
+	return m.laterState(*moved), nil
 }
 
 // StartDue starts the work whose time has come on this machine. A computer that

@@ -202,6 +202,21 @@ func (s *Store) Cancel(ctx context.Context, which string) (int, error) {
 	return n, err
 }
 
+// Move has the running timer with this ID ring after d from now instead.
+func (s *Store) Move(ctx context.Context, id string, d time.Duration) (Timer, bool, error) {
+	running, err := s.List(ctx)
+	i := slices.IndexFunc(running, func(t Timer) bool { return t.ID == id })
+	if err != nil || i < 0 {
+		return Timer{}, false, err
+	}
+	t := running[i]
+	if d <= 0 || d > longest {
+		return t, false, fmt.Errorf("a timer can't be %v long", d)
+	}
+	t.FiresAt = s.now().Add(d)
+	return t, true, s.keep(t)
+}
+
 // over ends a timer, on every machine that may still ring it.
 func (s *Store) over(t Timer) error {
 	until := t.FiresAt.Add(stale)

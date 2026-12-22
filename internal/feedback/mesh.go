@@ -78,13 +78,13 @@ func (m Mesh) Follow(ctx context.Context, r *Router) {
 		}()
 	}
 	follow(m.Manager, m.Manager.Machine())
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		m.Manager.RunDue(ctx, func(w control.NotTaken) { r.notStarted("It is time", w) })
+	}()
 	known := map[string]bool{}
 	for {
-		go func() {
-			for _, w := range m.Manager.StartDue(ctx) {
-				r.notStarted("It is time", w)
-			}
-		}()
 		go r.passOnAll(ctx) // a short absence can go unseen
 		for _, p := range m.Manager.Peers(ctx) {
 			key := strings.ToLower(p.Name)

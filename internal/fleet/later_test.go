@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/internal/control"
+	"github.com/atakang7/axon/v2/internal/stream"
+	"github.com/atakang7/axon/v2/internal/timers"
 )
 
 // onOff is a machine with one project that can be switched off, also in the
@@ -508,5 +510,51 @@ func TestNowIsNotTonight(t *testing.T) {
 	s.say(t, `{"action":"stop","agent_id":"my shop"}`)
 	if a = agents(t, s.lab); len(a) != 0 {
 		t.Fatalf("%+v", a)
+	}
+}
+
+// "Make it nine", "do it now after all": what waits for its time moves.
+func TestWhatWaitsCanBeMoved(t *testing.T) {
+	s := newShopIsAway(t)
+	if err := s.lab.KeepLater(filepath.Join(t.TempDir(), "later.json")); err != nil {
+		t.Fatal(err)
+	}
+	s.pc.SetTimers(timers.New(stream.New()))
+	tonight := strings.Replace(inASecond, `"seconds":1`, `"seconds":3600,"every":"day"`, 1)
+	s.say(t, tonight)
+	s.say(t, `{"action":"remind","name":"pasta","seconds":600}`)
+	if out, line := s.say(t, `{"action":"move","seconds":60}`); !strings.Contains(line, "which one") {
+		t.Fatal(out)
+	}
+	if out, line := s.say(t, `{"action":"move","agent_id":"the pasta timer","seconds":1200}`); !strings.Contains(line, "moved: pasta rings in 20m") {
+		t.Fatal(line, out)
+	}
+	if _, line := s.say(t, `{"action":"move","agent_id":"pasta"}`); !strings.Contains(line, "FAILED") {
+		t.Fatal(line)
+	}
+	if out, line := s.say(t, `{"action":"move","agent_id":"my shop","seconds":7200}`); !strings.Contains(line, "then every day") {
+		t.Fatal(line, out)
+	}
+	due := func() time.Time {
+		for _, a := range agents(t, s.lab) {
+			if a.Kind == control.KindLater && a.Every != "" {
+				return a.FiresAt
+			}
+		}
+		t.Fatal("it no longer comes back")
+		return time.Time{}
+	}
+	at := due()
+	if in := time.Until(at); in < 119*time.Minute || in > 2*time.Hour {
+		t.Fatal(in)
+	}
+	if out, line := s.say(t, `{"action":"move","agent_id":"my shop"}`); !strings.Contains(line, "starts now") {
+		t.Fatal(line, out)
+	}
+	if a := startsNow(t, s.lab); len(a) != 2 || !due().Equal(at) {
+		t.Fatalf("%+v", a)
+	}
+	if out, line := s.say(t, `{"action":"move","agent_id":"nothing","seconds":60}`); !strings.Contains(line, "FAILED") {
+		t.Fatal(line, out)
 	}
 }

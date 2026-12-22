@@ -181,6 +181,7 @@ type ConfigPatch struct {
 	Mode         *string `json:"mode,omitempty"`
 	NoReasoning  *bool   `json:"no_reasoning,omitempty"`
 	ContextLimit *int    `json:"context_limit,omitempty"`
+	Seconds      *int    `json:"seconds,omitempty"` // for what waits for its time: from now until then
 }
 
 // EventKind identifies a real-time fleet lifecycle event.

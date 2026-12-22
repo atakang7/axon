@@ -14,8 +14,6 @@ import (
 // What was to be done every day is tried at its time by the background part
 // itself. When it cannot start, the user hears why, and it stays for tomorrow.
 func TestWorkStartsByItselfAtItsTime(t *testing.T) {
-	old := peersEvery
-	peersEvery = 20 * time.Millisecond
 	tried := make(chan string, 9)
 	m := control.NewManager("pc", func(_ context.Context, s control.SpawnSpec, _ string) (control.WorkerHandle, error) {
 		tried <- s.InitialPrompt
@@ -29,17 +27,20 @@ func TestWorkStartsByItselfAtItsTime(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	done := make(chan struct{})
 	go func() { mesh.Follow(ctx, r); close(done) }()
-	defer func() { cancel(); <-done; time.Sleep(50 * time.Millisecond); peersEvery = old }()
+	defer func() { cancel(); <-done }()
 
 	st, err := m.Spawn(ctx, control.SpawnSpec{Kind: control.KindLater, Name: "the news", Seconds: 1, Every: "day",
 		InitialPrompt: "sum up the news", Runner: "claude", Cwd: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	var heard string
+	begin, heard := time.Now(), ""
 	_ = r.Listen(ctx, 0, func(n News) error { heard = n.Line; cancel(); return nil })
 	if !strings.Contains(heard, "the news couldn't start") || !strings.Contains(heard, "sum up the news") || !strings.Contains(heard, "(the folder is gone)") || !strings.Contains(heard, "It tries again ") {
 		t.Errorf("heard %q", heard)
+	}
+	if late := time.Since(begin); late > 3*time.Second {
+		t.Errorf("started after %v", late)
 	}
 	if len(tried) != 1 {
 		t.Errorf("tried %d times", len(tried))

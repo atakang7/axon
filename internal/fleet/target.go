@@ -2,8 +2,10 @@ package fleet
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/atakang7/axon/v2/internal/control"
@@ -46,6 +48,52 @@ func (c *Coordinator) machine(ctx context.Context, name string) (control.Control
 		return nil, "", &notThere{fmt.Errorf("%s cannot be reached right now, so nothing was done; reachable: %s", name, strings.Join(up, ", "))}
 	}
 	return cp, got, nil
+}
+
+// move has a timer, or work with a set time, happen at another time.
+func (c *Coordinator) move(ctx context.Context, machine, said string, seconds int) (string, string) {
+	fail := func(err error) (string, string) { return errJSON(err), "move FAILED: " + err.Error() }
+	all, err := c.overview(ctx, false)
+	if err != nil {
+		return fail(err)
+	}
+	said, machine = strings.TrimSpace(said), strings.TrimSpace(machine)
+	var hits []control.AgentState
+	var names []string
+	for _, a := range all.Agents {
+		if a.FiresAt.IsZero() || machine != "" && !strings.EqualFold(machine, "local") && !strings.EqualFold(machineOf(a), machine) ||
+			slices.ContainsFunc(hits, func(h control.AgentState) bool { return h.ID == a.ID }) { // a timer all machines know
+			continue
+		}
+		names = append(names, callIt(a))
+		if a.ID == said {
+			hits = []control.AgentState{a}
+			break
+		}
+		if said == "" || timers.Means(said, a.ID, a.Name) || control.About(said, a.Project, a.Cwd) {
+			hits = append(hits, a)
+		}
+	}
+	if len(hits) != 1 {
+		if len(hits) > 1 {
+			names = names[:0]
+			for _, h := range hits {
+				names = append(names, callIt(h))
+			}
+			return fail(fmt.Errorf("more than one fits, so nothing was done; ask which one: %s", strings.Join(names, ", ")))
+		}
+		return fail(fmt.Errorf("nothing like that waits for its time; what does: %s", strings.Join(names, ", ")))
+	}
+	cp, _, err := c.machine(ctx, machineOf(hits[0]))
+	if err != nil {
+		return fail(err)
+	}
+	st, err := cp.Configure(ctx, hits[0].ID, control.ConfigPatch{Seconds: &seconds})
+	if err != nil {
+		return fail(err)
+	}
+	b, _ := json.Marshal(st)
+	return string(b), fmt.Sprintf("moved: %s %s", st.Name, st.CurrentStep)
 }
 
 // agent finds who the user means by a name, a project or nothing at all, on

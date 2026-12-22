@@ -75,14 +75,14 @@ func (c *Coordinator) Definitions() []tool.Def {
 	return []tool.Def{
 		{
 			Name:        "fleet_agents",
-			Description: "Everything under way for the user, on all their machines: coding workers and timers. list, machines (which of their computers are on, which one this is, and what each does), remind (a timer or reminder), spawn (for multi-file engineering/coding builds; if its machine is off it waits, status waiting, and starts when that is back; if somebody works in that project already it waits its turn, see current_step), steer (immediate <1ms interrupt & pivot), queue, interrupt, configure live mid-run, or stop (a worker or a timer).",
+			Description: "Everything under way for the user, on all their machines: coding workers and timers. list, machines (which of their computers are on, which one this is, and what each does), remind (a timer or reminder), spawn (for multi-file engineering/coding builds; if its machine is off it waits, status waiting, and starts when that is back; if somebody works in that project already it waits its turn, see current_step), move (what waits for its time, a reminder or work, to another time: seconds from now, 0 for now after all), steer (immediate <1ms interrupt & pivot), queue, interrupt, configure live mid-run, or stop (a worker or a timer).",
 			Parameters: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"action":       map[string]any{"type": "string", "enum": []string{"list", "machines", "remind", "spawn", "steer", "queue", "interrupt", "configure", "stop"}},
+					"action":       map[string]any{"type": "string", "enum": []string{"list", "machines", "remind", "spawn", "move", "steer", "queue", "interrupt", "configure", "stop"}},
 					"agent_id":     map[string]any{"type": "string", "description": "Worker name, project or ID as listed. Leave out when the user names none: the one that is working is meant. For stop also a timer's name or ID, or 'timers' for all of them. 'all' for stop only if they said everything: it stops the workers on every machine, unless one is named, and leaves timers"},
 					"name":         map[string]any{"type": "string", "description": "Short worker name on spawn (e.g. 'vlog', 'dad-music'), or what remind is for (e.g. 'pasta')"},
-					"seconds":      map[string]any{"type": "integer", "description": "For remind: how long from now (600 for 10 minutes). For spawn only if they want it done later (tonight, at 9, in an hour): how long until it starts"},
+					"seconds":      map[string]any{"type": "integer", "description": "For remind and move: how long from now (600 for 10 minutes). For spawn only if they want it done later (tonight, at 9, in an hour): how long until it starts"},
 					"every":        map[string]any{"type": "string", "enum": timers.Everies, "description": "With seconds, on remind and spawn, only if they want it again and again (every morning, every Monday): seconds is then until the first time"},
 					"runner":       map[string]any{"type": "string", "description": "Which coding agent, by the name the user gave it. Only if the user named one. Otherwise leave it out: Axon picks by what each has done so far"},
 					"want":         map[string]any{"type": "string", "enum": []string{"fast", "cheap"}, "description": "On spawn, only if the user said they want it quick or cheap"},
@@ -344,6 +344,9 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 			return errJSON(err), "interrupt FAILED: " + err.Error()
 		}
 		return `{"ok":true}`, "interrupted " + target
+
+	case "move":
+		return c.move(ctx, in.Machine, in.AgentID, in.Seconds)
 
 	case "configure":
 		cp, target, err := c.agent(ctx, in.Machine, in.AgentID, false)
