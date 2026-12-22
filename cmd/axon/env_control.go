@@ -29,6 +29,7 @@ func newEnvControl(opts envFlags, axonWorkers control.WorkerFactory, stateDir st
 	bus := runner.NewStandardBus(axonWorkers, opts.folder)
 	mgr := control.NewManager(opts.name, bus.Factory())
 	mgr.SetRunners(bus.Ready)
+	mgr.SetOnline(isOnline)
 	if stateDir != "" {
 		st, err := state.Open(stateDir)
 		if err == nil {

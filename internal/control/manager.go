@@ -43,6 +43,7 @@ type Manager struct {
 	known     func() string
 	runners   func() []string
 	record    record
+	online    connection
 	seq       atomic.Uint64
 
 	mu            sync.RWMutex
@@ -679,7 +680,7 @@ func (m *Manager) runWorkerLoop(w *managedWorker) {
 		w.state.LastUserInput = clipText(next.prompt, 200)
 		w.state.LastError, w.state.Instead = "", ""
 		w.state.UpdatedAt = time.Now()
-		agentID, handle := w.state.ID, w.handle
+		agentID, handle, runner := w.state.ID, w.handle, w.state.Runner
 		ctx, cancel := context.WithCancel(w.ctx)
 		w.endTurn = cancel // from here on a stop counts, also before the worker heard of the work
 		w.mu.Unlock()
@@ -693,7 +694,7 @@ func (m *Manager) runWorkerLoop(w *managedWorker) {
 
 		m.keepBefore(w)
 		m.persist() // should the power go now, what it was doing is known
-		reply, err := handle.Step(ctx, m.toTell(w)+said, func(toolName string) {
+		reply, waited, err := m.step(ctx, w, runner, handle, m.toTell(w)+said, func(toolName string) {
 			w.mu.Lock()
 			w.state.CurrentTool = toolName
 			if toolName != "" {
@@ -747,7 +748,7 @@ func (m *Manager) runWorkerLoop(w *managedWorker) {
 			}
 			stSnap := w.state
 			w.mu.Unlock()
-			m.did(stSnap, handle, next.task(), time.Since(turnStartedAt), err)
+			m.did(stSnap, handle, next.task(), time.Since(turnStartedAt)-waited, err)
 			if m.handOver(w, next, err) {
 				continue
 			}
@@ -775,7 +776,7 @@ func (m *Manager) runWorkerLoop(w *managedWorker) {
 		w.state.LastBefore, w.state.Before = w.state.Before, ""
 		wctx := w.ctx
 		w.mu.Unlock()
-		m.did(stSnap, handle, next.task(), time.Since(turnStartedAt), nil)
+		m.did(stSnap, handle, next.task(), time.Since(turnStartedAt)-waited, nil)
 		m.persist()
 
 		m.emit(FleetEvent{
