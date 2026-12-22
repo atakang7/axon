@@ -128,8 +128,8 @@ func TestAMessageToNobody(t *testing.T) {
 	if l := sb.List(context.Background()); len(l) != 0 {
 		t.Errorf("a closed terminal is listed: %+v", l)
 	}
-	for target, driver := range map[string]string{"tui-4242": "", "shop": "codex"} {
-		if out, err := sb.Message(context.Background(), target, "hi", driver); err == nil || !strings.Contains(err.Error(), "nobody got the message") {
+	for _, target := range []string{"tui-4242", "shop"} {
+		if out, err := sb.Message(context.Background(), target, "hi"); err == nil || !strings.Contains(err.Error(), "nobody got the message") {
 			t.Errorf("%s: %s, %v", target, out, err)
 		}
 	}

@@ -19,7 +19,6 @@ import (
 
 	"github.com/atakang7/axon/v2/internal/atomicfile"
 	"github.com/atakang7/axon/v2/internal/control"
-	"github.com/atakang7/axon/v2/internal/proctree"
 )
 
 // CodeSession represents one live or recently active coding session / workspace
@@ -192,80 +191,30 @@ func (sb *SessionBridge) Inspect(ctx context.Context, projectOrPath string) (Ses
 	return out, nil
 }
 
-// Message sends an instruction to an interactive Axon TUI (via <pid>.in.json),
-// invokes an external coding CLI turn ("claude" / "codex" when requested and
-// installed), or writes a structured .axon-handoff.md into the workspace.
-func (sb *SessionBridge) Message(ctx context.Context, target, prompt, driver string) (string, error) {
+// Message types prompt into an open Axon terminal ("tui-1234"). A project
+// without one open is no one to talk to: it takes a worker.
+func (sb *SessionBridge) Message(ctx context.Context, target, prompt string) (string, error) {
 	prompt = strings.TrimSpace(prompt)
 	if prompt == "" {
 		return "", errors.New("prompt is required")
 	}
-
-	// 1. Direct interactive Axon TUI inbox delivery (tui-<pid> or numeric PID).
-	if pid := parseTUIPID(target); pid > 0 && sb.VoiceDir != "" {
-		if sb.Alive != nil && !sb.Alive(pid) {
-			return "", errors.New("that terminal is closed, so nobody got the message")
-		}
-		inPath := filepath.Join(sb.VoiceDir, strconv.Itoa(pid)+".in.json")
-		payload, _ := json.Marshal(map[string]string{"text": prompt})
-		if err := os.MkdirAll(sb.VoiceDir, 0o700); err != nil {
-			return "", err
-		}
-		octx, cancel := context.WithTimeout(ctx, 3*time.Second)
-		defer cancel()
-		if err := atomicfile.Offer(octx, inPath, payload, 0o600); err != nil {
-			return "", err
-		}
-		return fmt.Sprintf(`{"delivered":"axon_tui_inbox","pid":%d}`, pid), nil
+	pid := parseTUIPID(target)
+	if pid <= 0 || sb.VoiceDir == "" {
+		return "", fmt.Errorf("%q is not an open terminal, so nobody got the message", target)
 	}
-
-	dir, name, err := sb.resolveDir(target)
-	if err != nil {
+	if sb.Alive != nil && !sb.Alive(pid) {
+		return "", errors.New("that terminal is closed, so nobody got the message")
+	}
+	payload, _ := json.Marshal(map[string]string{"text": prompt})
+	if err := os.MkdirAll(sb.VoiceDir, 0o700); err != nil {
 		return "", err
 	}
-
-	// 2. External CLI turn when driver == "claude" or "codex" and binary exists.
-	oneShot := map[string][]string{"claude": {"-p", prompt}, "codex": {"exec", prompt}}
-	cli := strings.ToLower(strings.TrimSpace(driver))
-	if args := oneShot[cli]; args != nil {
-		bin, err := exec.LookPath(cli)
-		if err != nil {
-			return "", fmt.Errorf("%s is not installed on this computer, so nobody got the message", cli)
-		}
-		reply, err := askCLI(ctx, bin, dir, args)
-		if err != nil {
-			return "", fmt.Errorf("%s CLI failed: %w", cli, err)
-		}
-		b, _ := json.Marshal(map[string]string{"delivered": cli + "_cli", "project": name, "reply": reply})
-		return string(b), nil
-	}
-
-	// 3. Universal workspace handoff note (.axon-handoff.md) readable by any IDE/agent session.
-	handoffPath := filepath.Join(dir, ".axon-handoff.md")
-	note := fmt.Sprintf("# Axon Voice Handoff (%s)\n\n%s\n", time.Now().Format(time.RFC3339), prompt)
-	if err := os.WriteFile(handoffPath, []byte(note), 0o644); err != nil {
-		return "", err
-	}
-	b, _ := json.Marshal(map[string]string{"delivered": "workspace_handoff", "project": name, "path": handoffPath,
-		"note": "nobody has read this yet: it waits for the next one who works there"})
-	return string(b), nil
-}
-
-// askCLI runs one turn of a coding CLI in dir and returns what it said.
-func askCLI(ctx context.Context, bin, dir string, args []string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	octx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	cmd := proctree.Command(ctx, bin, args...)
-	cmd.Dir = dir
-	out, err := cmd.CombinedOutput()
-	reply := strings.TrimSpace(string(out))
-	if len(reply) > 3000 {
-		reply = strings.ToValidUTF8(reply[:3000], "") + "…"
+	if err := atomicfile.Offer(octx, filepath.Join(sb.VoiceDir, strconv.Itoa(pid)+".in.json"), payload, 0o600); err != nil {
+		return "", err
 	}
-	if err != nil && !errors.Is(err, exec.ErrWaitDelay) {
-		return "", fmt.Errorf("%w (%s)", err, reply)
-	}
-	return reply, nil
+	return fmt.Sprintf(`{"delivered":"axon_tui_inbox","pid":%d}`, pid), nil
 }
 
 func (sb *SessionBridge) projects() []control.Project {

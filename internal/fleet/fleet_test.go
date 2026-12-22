@@ -2,6 +2,7 @@ package fleet
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -133,8 +134,13 @@ func TestCoordinator_FleetAgentsBoardCardsAndCodeSessions(t *testing.T) {
 		t.Fatalf("TUI inbox file not written: (%s, %v)", string(b), err)
 	}
 
-	outHandoff, _ := coord.Execute(ctx, "code_sessions", `{"action":"message","target":"standard-ui","prompt":"Polish mobile drawer","driver":"handoff"}`)
-	if !strings.Contains(outHandoff, "workspace_handoff") {
-		t.Fatalf("workspace handoff failed: %s", outHandoff)
+	// Nobody sits in the project itself, so a word to it is work like any other.
+	outWork, _ := coord.Execute(ctx, "code_sessions", `{"action":"message","target":"repo:standard-ui","prompt":"Polish mobile drawer"}`)
+	var st control.AgentState
+	if err := json.Unmarshal([]byte(outWork), &st); err != nil || st.ID == "" || st.Cwd != repoDir {
+		t.Fatalf("a message to a project did not become work there: %s", outWork)
+	}
+	if _, err := os.Stat(filepath.Join(repoDir, ".axon-handoff.md")); err == nil {
+		t.Fatal("a note nobody reads was left in the project")
 	}
 }

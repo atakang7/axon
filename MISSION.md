@@ -172,6 +172,11 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- **A side door past the workers is gone.** Telling a project something started
+  Claude or Codex by name for at most 45 seconds, or left a note nobody read,
+  and nothing of it was kept, checked, undone or told. It is now work like any
+  other, for whichever worker is best, on whichever machine has the project.
+
 - Closing the lid in the middle of checked work could fail that work: the time asleep counted as time the other machine was silent, and the network is not back yet when a computer wakes. Silence is now counted by tries, so a sleep of any length is no reason to give up. Not tried with a real laptop. A voice test that failed once on Windows was looking for a moment of 20 ms on a busy machine; it now holds that moment open.
 
 - **On the phone, the outcome could come before "On it."** A worker that failed at once was faster than the answer to the wish itself, so the news made no sense yet. News now waits for the answer being given in that chat, ten seconds at most. The voice already did this. Found by a test that failed one time in nine on a busy machine: 2 of 18 runs before, 0 of 30 after.

@@ -110,14 +110,13 @@ func (c *Coordinator) Definitions() []tool.Def {
 		},
 		{
 			Name:        "code_sessions",
-			Description: "Discover, inspect (git status/diff/recent commits), or message other live coding sessions & active repositories on the PC (interactive Axon TUIs, Claude Code, Codex, git worktrees).",
+			Description: "Discover, inspect (git status/diff/recent commits), or message other live coding sessions & active repositories on the PC (interactive Axon TUIs, Claude Code, Codex, git worktrees). A message for a project with no open Axon terminal becomes work for a coding worker there, and its result comes back like any other.",
 			Parameters: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
 					"action": map[string]any{"type": "string", "enum": []string{"list", "inspect", "message"}},
 					"target": map[string]any{"type": "string", "description": "Session ID (e.g. 'tui-1234'), project name (e.g. 'vlog', 'axon'), or folder path"},
 					"prompt": map[string]any{"type": "string", "description": "Message or coding instruction for action=message"},
-					"driver": map[string]any{"type": "string", "enum": []string{"auto", "claude", "codex", "handoff"}, "description": "Optional delivery driver for external sessions"},
 				},
 				"required": []string{"action"},
 			},
@@ -415,7 +414,6 @@ func (c *Coordinator) execCodeSessions(ctx context.Context, rawArgs string) (str
 		Action string `json:"action"`
 		Target string `json:"target"`
 		Prompt string `json:"prompt"`
-		Driver string `json:"driver"`
 	}
 	if err := json.Unmarshal([]byte(rawArgs), &in); err != nil {
 		return errJSON(err), "code_sessions bad args"
@@ -438,7 +436,17 @@ func (c *Coordinator) execCodeSessions(ctx context.Context, rawArgs string) (str
 		return string(b), fmt.Sprintf("inspected repo/session %q (branch=%s)", info.Project, info.Branch)
 
 	case "message":
-		out, err := c.Sessions.Message(ctx, in.Target, in.Prompt, in.Driver)
+		if parseTUIPID(in.Target) == 0 && strings.TrimSpace(in.Prompt) != "" {
+			// Nobody sits there, so it is work like any other: checked,
+			// taken back and told the same way.
+			work := map[string]string{"action": "spawn", "project": strings.TrimPrefix(strings.TrimSpace(in.Target), "repo:"), "prompt": in.Prompt}
+			if dir, name, err := c.Sessions.resolveDir(in.Target); err == nil {
+				work["project"], work["cwd"] = name, dir
+			}
+			b, _ := json.Marshal(work)
+			return c.execFleetAgents(ctx, string(b))
+		}
+		out, err := c.Sessions.Message(ctx, in.Target, in.Prompt)
 		if err != nil {
 			return errJSON(err), "message session FAILED: " + err.Error()
 		}
