@@ -35,12 +35,12 @@ var (
 	defProc     = user32.NewProc("DefWindowProcW")
 	setTimer    = user32.NewProc("SetTimer")
 	updLayered  = user32.NewProc("UpdateLayeredWindow")
-	getDC       = user32.NewProc("GetDC")
 	sysMetrics  = user32.NewProc("GetSystemMetrics")
 	dpiAware    = user32.NewProc("SetProcessDPIAware")
 	dpiSystem   = user32.NewProc("GetDpiForSystem")
 	postQuit    = user32.NewProc("PostQuitMessage")
 	popupMenu   = user32.NewProc("CreatePopupMenu")
+	destroyMenu = user32.NewProc("DestroyMenu")
 	appendMenu  = user32.NewProc("AppendMenuW")
 	trackMenu   = user32.NewProc("TrackPopupMenu")
 	cursorPos   = user32.NewProc("GetCursorPos")
@@ -275,8 +275,7 @@ func newHUD(c *voiceCtl) *hudWindow {
 	w.hwnd, _, _ = createWin.Call(exStyle, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(name)),
 		0x80000000|0x10000000, uintptr(w.x), uintptr(w.y), uintptr(w.w), uintptr(w.h), 0, 0, 0, 0) // popup | visible
 
-	screen, _, _ := getDC.Call(0)
-	w.mem, _, _ = compatDC.Call(screen)
+	w.mem, _, _ = compatDC.Call(0) // 0: like the screen
 	bi := bitmapInfo{Size: 40, Width: int32(w.w), Height: -int32(w.h), Planes: 1, Bits: 32}
 	var bits unsafe.Pointer
 	bmp, _, _ := dibSection.Call(w.mem, uintptr(unsafe.Pointer(&bi)), 0, uintptr(unsafe.Pointer(&bits)), 0, 0)
@@ -303,6 +302,7 @@ func (w *hudWindow) proc(hwnd, msg, wparam, lparam uintptr) uintptr {
 			var pt [2]int32
 			cursorPos.Call(uintptr(unsafe.Pointer(&pt)))
 			m, _, _ := popupMenu.Call()
+			defer destroyMenu.Call(m)
 			for i, s := range []string{"Replay last answer", "Retry last failed", "Quit Axon Voice"} {
 				label, _ := windows.UTF16PtrFromString(s)
 				appendMenu.Call(m, 0, uintptr(i+1), uintptr(unsafe.Pointer(label)))
@@ -531,13 +531,24 @@ func (w *hudWindow) paint(t float64, st int, age float64, sig hudSignal) {
 
 // splat adds a soft dot of colour col at (x, y).
 func (w *hudWindow) splat(x, y, rad, k float64, col [3]float64) {
-	for py := int(y - 3*rad); py <= int(y+3*rad); py++ {
-		for px := int(x - 3*rad); px <= int(x+3*rad); px++ {
-			if px < 0 || py < 0 || px >= w.w || py >= w.h {
+	// The fall-off is the same both ways, so it is worked out once per column
+	// and once per row, not for every pixel: this runs 60 times a second.
+	fall := func(d float64) float64 { return math.Exp(-d * d / (rad * rad)) }
+	x0, x1 := max(0, int(x-3*rad)), min(w.w-1, int(x+3*rad))
+	var room [32]float64
+	across := room[:0]
+	for px := x0; px <= x1; px++ {
+		across = append(across, fall(float64(px)+0.5-x))
+	}
+	least := 1 / (255 * max(col[0], col[1], col[2])) // less than this changes no pixel
+	for py := max(0, int(y-3*rad)); py <= min(w.h-1, int(y+3*rad)); py++ {
+		down := k * fall(float64(py)+0.5-y)
+		for j, a := range across {
+			e := down * a
+			if e < least {
 				continue
 			}
-			e := k * math.Exp(-(math.Pow(float64(px)+0.5-x, 2)+math.Pow(float64(py)+0.5-y, 2))/(rad*rad))
-			i := (py*w.w + px) * 4
+			i := (py*w.w + x0 + j) * 4
 			for ch, cv := range [3]float64{col[2], col[1], col[0]} {
 				w.bits[i+ch] = uint8(math.Min(255, float64(w.bits[i+ch])+e*cv*255))
 			}
@@ -552,8 +563,7 @@ func (w *hudWindow) push(vis float64) {
 	size := [2]int32{int32(w.w), int32(w.h)}
 	zero := [2]int32{}
 	blend := uint32(uint8(vis*255))<<16 | 1<<24 // AC_SRC_OVER, alpha, AC_SRC_ALPHA
-	screen, _, _ := getDC.Call(0)
-	updLayered.Call(w.hwnd, screen, uintptr(unsafe.Pointer(&pos)), uintptr(unsafe.Pointer(&size)), w.mem,
+	updLayered.Call(w.hwnd, 0, uintptr(unsafe.Pointer(&pos)), uintptr(unsafe.Pointer(&size)), w.mem,
 		uintptr(unsafe.Pointer(&zero)), 0, uintptr(unsafe.Pointer(&blend)), 2)
 }
 
