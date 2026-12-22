@@ -19,6 +19,7 @@ import (
 	"github.com/atakang7/axon/v2/internal/desk"
 	"github.com/atakang7/axon/v2/internal/fleet"
 	"github.com/atakang7/axon/v2/internal/persona"
+	"github.com/atakang7/axon/v2/internal/tool"
 	"github.com/atakang7/axon/v2/internal/voice"
 )
 
@@ -40,7 +41,7 @@ type openRouterStreamToolModel struct {
 	key string
 }
 
-func (m *openRouterStreamToolModel) StreamComplete(ctx context.Context, messages []voice.ChatMessage, tools []voice.ToolSpec, onTextDelta func(delta string)) (voice.ChatMessage, error) {
+func (m *openRouterStreamToolModel) StreamComplete(ctx context.Context, messages []voice.ChatMessage, tools []tool.Def, onTextDelta func(delta string)) (voice.ChatMessage, error) {
 	order := board.order()
 	provider := map[string]any{"sort": "latency"}
 	if len(order) > 0 {
@@ -99,7 +100,7 @@ func streamToolCallOnce(
 	ctx context.Context,
 	key string,
 	messages []voice.ChatMessage,
-	tools []voice.ToolSpec,
+	tools []tool.Def,
 	provider map[string]any,
 	onTextDelta func(string),
 ) (voice.ChatMessage, streamStat, error) {

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"fmt"
 	"os"
-	"path/filepath"
 	"sync"
 	"unicode/utf8"
 
@@ -15,52 +14,19 @@ import (
 // Shared utilities
 // ---------------------------------------------------------------------------
 
-// WriteFileAtomic writes atomically: tmp file in the same dir, then rename. The
-// rename is atomic on POSIX, so a crash mid-write never leaves a half-written
-// file at `path` — readers see either the old contents or the new, never a
-// truncated mix. Same-dir tmp matters: cross-filesystem renames degrade to
-// copy+unlink and lose the atomicity guarantee.
-//
-// File mode handling: if the destination already exists, its mode is preserved.
-// New files default to 0644.
+// WriteFileAtomic replaces the file at path, so that a reader or a crash sees
+// the old contents or the new, never a mix. An existing file keeps its mode; a
+// new one gets 0644.
 func WriteFileAtomic(path string, data []byte) error {
 	return writeFileAtomicMode(path, data, 0o644)
 }
 
 // writeFileAtomicMode is WriteFileAtomic with the mode a new file gets.
 func writeFileAtomicMode(path string, data []byte, mode os.FileMode) error {
-	dir := filepath.Dir(path)
-
 	if info, err := os.Stat(path); err == nil && !info.IsDir() {
 		mode = info.Mode().Perm()
 	}
-
-	tmp, err := os.CreateTemp(dir, ".axon-write-*")
-	if err != nil {
-		return err
-	}
-
-	tmpPath := tmp.Name()
-	cleanup := func() { _ = os.Remove(tmpPath) }
-
-	// one error path: the first failure wins, the temp file always closes
-	_, err = tmp.Write(data)
-	if err == nil {
-		err = tmp.Chmod(mode)
-	}
-	if err == nil {
-		err = tmp.Sync()
-	}
-	if cerr := tmp.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = atomicfile.Replace(tmpPath, path)
-	}
-	if err != nil {
-		cleanup()
-	}
-	return err
+	return atomicfile.Write(path, data, mode)
 }
 
 // binaryFileRefusal sniffs the first 8KB of path for binary indicators. NUL

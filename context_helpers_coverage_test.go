@@ -63,7 +63,7 @@ func TestSaveSessionAtomicErrors(t *testing.T) {
 	if err := WriteFileAtomic(p, []byte("y")); err == nil && runtime.GOOS == "windows" {
 		t.Error("read-only target")
 	}
-	if left, _ := filepath.Glob(filepath.Join(dir, ".axon-write-*")); len(left) != 0 {
+	if left, _ := filepath.Glob(filepath.Join(dir, "*.tmp")); len(left) != 0 {
 		t.Errorf("temp files left: %v", left)
 	}
 	if !strings.HasSuffix(p, "ro") {

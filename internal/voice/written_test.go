@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 	"unicode/utf8"
+
+	"github.com/atakang7/axon/v2/internal/tool"
 )
 
 func TestWrittenLeavesOutTheCues(t *testing.T) {
@@ -26,7 +28,7 @@ func TestWrittenLeavesOutTheCues(t *testing.T) {
 
 type toolLover struct{ calls int }
 
-func (m *toolLover) StreamComplete(_ context.Context, _ []ChatMessage, tools []ToolSpec, say func(string)) (ChatMessage, error) {
+func (m *toolLover) StreamComplete(_ context.Context, _ []ChatMessage, tools []tool.Def, say func(string)) (ChatMessage, error) {
 	if len(tools) == 0 {
 		say("Half of it is done.")
 		return ChatMessage{Role: "assistant", Content: "Half of it is done."}, nil
@@ -48,7 +50,7 @@ func TestTheBrainAlwaysAnswers(t *testing.T) {
 
 type dropsAfterTools struct{ toolLover }
 
-func (m *dropsAfterTools) StreamComplete(ctx context.Context, msgs []ChatMessage, tools []ToolSpec, say func(string)) (ChatMessage, error) {
+func (m *dropsAfterTools) StreamComplete(ctx context.Context, msgs []ChatMessage, tools []tool.Def, say func(string)) (ChatMessage, error) {
 	if m.calls > 0 {
 		return ChatMessage{}, errors.New("connection reset")
 	}

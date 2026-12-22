@@ -13,6 +13,7 @@ import (
 	"github.com/atakang7/axon/v2/internal/desk"
 	"github.com/atakang7/axon/v2/internal/fleet"
 	"github.com/atakang7/axon/v2/internal/persona"
+	"github.com/atakang7/axon/v2/internal/tool"
 )
 
 // StreamModel is the narrow streaming LLM port used by Brain.
@@ -20,7 +21,7 @@ import (
 // round), it delivers raw token deltas to onTextDelta in real time so
 // SentenceTTSPipeline can synthesize Clause 1 while Clause 2 is still generating.
 type StreamModel interface {
-	StreamComplete(ctx context.Context, messages []ChatMessage, tools []ToolSpec, onTextDelta func(delta string)) (ChatMessage, error)
+	StreamComplete(ctx context.Context, messages []ChatMessage, tools []tool.Def, onTextDelta func(delta string)) (ChatMessage, error)
 }
 
 // Brain is the distilled, specialized Axon Voice personal assistant.
@@ -74,20 +75,12 @@ func stripActionTags(s string) string {
 }
 
 // Tools assembles the complete native tool suite across Persona, Desk, Fleet, and Prefs.
-func (b *Brain) Tools() []ToolSpec {
-	mk := func(name, desc string, params map[string]any) ToolSpec {
-		var t ToolSpec
-		t.Type = "function"
-		t.Function.Name = name
-		t.Function.Description = desc
-		t.Function.Parameters = params
-		return t
-	}
-	var out []ToolSpec
+func (b *Brain) Tools() []tool.Def {
+	var out []tool.Def
 
 	// 1. Personal Knowledge Tools (internal/persona)
 	out = append(out,
-		mk("update_dossier", "Save or update an evergreen personal fact about the user (never evicted).", map[string]any{
+		tool.Def{Name: "update_dossier", Description: "Save or update an evergreen personal fact about the user (never evicted).", Parameters: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"category": map[string]any{"type": "string", "enum": []string{"identity", "people", "devices_and_rituals", "preferences_and_rules", "emotional_care", "active_arcs"}},
@@ -96,38 +89,34 @@ func (b *Brain) Tools() []ToolSpec {
 				"remove":   map[string]any{"type": "boolean", "description": "Set true to delete a completed active_arc or outdated key"},
 			},
 			"required": []string{"category", "key"},
-		}),
-		mk("recall_memory", "Search long-term episodic conversation history and discovered local projects.", map[string]any{
+		}},
+		tool.Def{Name: "recall_memory", Description: "Search long-term episodic conversation history and discovered local projects.", Parameters: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"query":            map[string]any{"type": "string", "description": "Keywords or topic to recall"},
 				"include_projects": map[string]any{"type": "boolean", "description": "Also return full list of local ~/projects repositories"},
 			},
-		}),
+		}},
 	)
 
 	// 2. Direct PC, Audio, Browser, Vision, Timer & Web Tools (internal/desk)
 	if b.Desk != nil {
-		for _, d := range b.Desk.Definitions() {
-			out = append(out, mk(d.Name, d.Description, d.Parameters))
-		}
+		out = append(out, b.Desk.Definitions()...)
 	}
 
 	// 3. Fleet Workers, /board WorkCards & Code Sessions (internal/fleet)
 	if b.Fleet != nil {
-		for _, f := range b.Fleet.Definitions() {
-			out = append(out, mk(f.Name, f.Description, f.Parameters))
-		}
+		out = append(out, b.Fleet.Definitions()...)
 	}
 
 	// 4. Companion Preferences (mute/unmute notifications, pin/reset vibe style)
-	out = append(out, mk("voice_prefs", "Mute/unmute proactive agent alerts or pin/reset your spoken vibe style.", map[string]any{
+	out = append(out, tool.Def{Name: "voice_prefs", Description: "Mute/unmute proactive agent alerts or pin/reset your spoken vibe style.", Parameters: map[string]any{
 		"type": "object",
 		"properties": map[string]any{
 			"mute":  map[string]any{"type": "boolean"},
 			"style": map[string]any{"type": "string", "description": "Pinned style (e.g. 'flirty', 'playful') or 'default' to reset"},
 		},
-	}))
+	}})
 
 	return out
 }

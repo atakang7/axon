@@ -45,6 +45,9 @@ func writeTemp(path string, data []byte, perm os.FileMode) (string, error) {
 	}
 	tmp := f.Name()
 	_, err = f.Write(data)
+	if err == nil {
+		err = f.Sync() // or a power cut could leave the new name on an empty file
+	}
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}

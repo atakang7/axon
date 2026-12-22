@@ -60,7 +60,7 @@ func TestWriteFileAtomicPreservesExistingMode(t *testing.T) {
 	}
 }
 
-// A leftover .axon-write-* temp file is a symptom the rename-based atomicity
+// A leftover *.tmp file is a symptom the rename-based atomicity
 // is leaking: it means either the happy path forgets to clean up, or a failure
 // path bails out before removing its scratch file, both of which would litter
 // a workspace the agent is editing.
@@ -102,7 +102,7 @@ func assertNoTempFiles(t *testing.T, dir string) {
 		t.Fatalf("read dir: %v", err)
 	}
 	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), ".axon-write-") {
+		if strings.HasSuffix(e.Name(), ".tmp") {
 			t.Fatalf("leftover temp file: %s", e.Name())
 		}
 	}

@@ -10,14 +10,8 @@ import (
 	"github.com/atakang7/axon/v2/internal/control"
 	"github.com/atakang7/axon/v2/internal/feedback"
 	"github.com/atakang7/axon/v2/internal/timers"
+	"github.com/atakang7/axon/v2/internal/tool"
 )
-
-// ToolDef is an OpenAI/OpenRouter function tool schema.
-type ToolDef struct {
-	Name        string
-	Description string
-	Parameters  map[string]any
-}
 
 // PeerResolver maps a machine name (e.g. "zperson", "lab", "" for local) to its
 // ControlPlane client.
@@ -69,8 +63,8 @@ func (c *Coordinator) planeFor(machine string) (control.ControlPlane, string) {
 }
 
 // Definitions returns the 3 fleet/board/session tools offered to Voice.
-func (c *Coordinator) Definitions() []ToolDef {
-	return []ToolDef{
+func (c *Coordinator) Definitions() []tool.Def {
+	return []tool.Def{
 		{
 			Name:        "fleet_agents",
 			Description: "Everything under way for the user, on all their machines: coding workers and timers. list, remind (a timer or reminder), spawn (for multi-file engineering/coding builds), steer (immediate <1ms interrupt & pivot), queue, interrupt, configure live mid-run, or stop (a worker or a timer).",

@@ -8,14 +8,9 @@ import (
 	"slices"
 	"strings"
 	"time"
-)
 
-// ToolDef is an OpenAI/OpenRouter function tool schema.
-type ToolDef struct {
-	Name        string
-	Description string
-	Parameters  map[string]any
-}
+	"github.com/atakang7/axon/v2/internal/tool"
+)
 
 // Toolset bundles Axon Voice's direct computer, audio, browser, visual
 // and web capabilities into loosely-coupled tool definitions + execution.
@@ -45,10 +40,10 @@ func NewDefaultToolset(vision VisionChecker) *Toolset {
 }
 
 // Definitions returns the 6 direct PC/Browser/Web tools offered to Voice.
-func (ts *Toolset) Definitions() []ToolDef {
+func (ts *Toolset) Definitions() []tool.Def {
 	tools := slices.Clip(deskTools)
 	if ts.ConnectPhone != nil {
-		tools = append(tools, ToolDef{
+		tools = append(tools, tool.Def{
 			Name:        "connect_phone",
 			Description: "Connect the user's phone, so that they can talk to you there and hear when something is done while they are away. It opens Telegram on this computer and does the rest itself. Only when they ask for it.",
 			Parameters: map[string]any{
@@ -60,7 +55,7 @@ func (ts *Toolset) Definitions() []ToolDef {
 	if ts.Send == nil {
 		return tools
 	}
-	return append(tools, ToolDef{
+	return append(tools, tool.Def{
 		Name:        "send_to_phone",
 		Description: "Send the user a picture of this computer's screen, or a picture or file from it, in the chat they are writing from. Use it when they want to see or have it, not when they ask about it.",
 		Parameters: map[string]any{
@@ -73,7 +68,7 @@ func (ts *Toolset) Definitions() []ToolDef {
 	})
 }
 
-var deskTools = []ToolDef{
+var deskTools = []tool.Def{
 	{
 		Name:        "pc_audio",
 		Description: "Control PC speakers & media keys, and VERIFY via hardware peak meter whether audio is physically playing right now.",

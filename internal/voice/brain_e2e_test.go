@@ -19,6 +19,8 @@ import (
 	"github.com/atakang7/axon/v2/internal/fleet"
 	"github.com/atakang7/axon/v2/internal/persona"
 	"github.com/atakang7/axon/v2/internal/timers"
+
+	"github.com/atakang7/axon/v2/internal/tool"
 )
 
 type fakeAudioCtrl struct {
@@ -71,7 +73,7 @@ type scriptedStreamModel struct {
 	fn func(msgs []ChatMessage, onDelta func(string)) ChatMessage
 }
 
-func (m *scriptedStreamModel) StreamComplete(_ context.Context, msgs []ChatMessage, _ []ToolSpec, onDelta func(string)) (ChatMessage, error) {
+func (m *scriptedStreamModel) StreamComplete(_ context.Context, msgs []ChatMessage, _ []tool.Def, onDelta func(string)) (ChatMessage, error) {
 	return m.fn(msgs, onDelta), nil
 }
 

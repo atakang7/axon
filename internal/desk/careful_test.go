@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/atakang7/axon/v2/internal/tool"
 )
 
 func TestOnlyTheWindowMeantIsClosed(t *testing.T) {
@@ -77,7 +79,7 @@ func TestAnUnclearSoundOrderChangesNothing(t *testing.T) {
 // "Send me my screen" exists only where the user is on the phone.
 func TestSendingToThePhone(t *testing.T) {
 	has := func(ts *Toolset) bool {
-		return slices.ContainsFunc(ts.Definitions(), func(d ToolDef) bool { return d.Name == "send_to_phone" })
+		return slices.ContainsFunc(ts.Definitions(), func(d tool.Def) bool { return d.Name == "send_to_phone" })
 	}
 	sent := ""
 	here, away := &Toolset{}, &Toolset{Send: func(_ context.Context, p string) error { sent = p; return nil }}

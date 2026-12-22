@@ -21,16 +21,6 @@ type ChatMessage struct {
 	ToolCallID string     `json:"tool_call_id,omitempty"`
 }
 
-// ToolSpec defines one OpenAI-compatible tool schema offered to the voice model.
-type ToolSpec struct {
-	Type     string `json:"type"`
-	Function struct {
-		Name        string         `json:"name"`
-		Description string         `json:"description"`
-		Parameters  map[string]any `json:"parameters"`
-	} `json:"function"`
-}
-
 // VoicePrefs stores live companion preferences (notifications mute + pinned vibe).
 type VoicePrefs struct {
 	NotificationsMuted bool   `json:"notifications_muted,omitempty"`
