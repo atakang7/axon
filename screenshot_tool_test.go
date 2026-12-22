@@ -87,6 +87,35 @@ func TestScreenshotToolReportsAPageThatNeverPaints(t *testing.T) {
 	}
 }
 
+// Chrome can lose a frame for a tab behind another one (seen on a Mac): the
+// page is fine, so it is asked again, and never blamed.
+func TestScreenshotToolAsksAgainWhenChromeLosesAFrame(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("no node")
+	}
+	t.Setenv("AXON_SHOT_CAPTURE_MS", "3000")
+	kept := shotScript
+	t.Cleanup(func() { shotScript = kept })
+	shoot := func(lost string) string {
+		script := strings.Replace(string(kept), "const capture = () => ", "let asked = 0; const capture = () => ++asked <= "+lost+" ? new Promise(() => {}) : ", 1)
+		if script == string(kept) {
+			t.Fatal("the capture moved: this test no longer loses a frame")
+		}
+		shotScript = []byte(script)
+		dir := t.TempDir()
+		os.WriteFile(filepath.Join(dir, "index.html"), []byte(`<h1>x</h1>`), 0o644)
+		out, err := ScreenshotTool(dirWS(dir)).Fn(context.Background(), json.RawMessage(`{"target":"index.html","wait_ms":50,"viewports":"desktop:800x600"}`))
+		skipWithoutChrome(t, out, err)
+		return out
+	}
+	if out := shoot("1"); strings.Contains(out, "no screenshot") {
+		t.Errorf("one lost frame cost the picture: %s", out)
+	}
+	if out := shoot("2"); !strings.Contains(out, "not the page's fault") {
+		t.Errorf("a page that answers was blamed: %s", out)
+	}
+}
+
 // A long wait_ms must fit in the call's time limit (a 25s wait was killed at 30s).
 func TestScreenshotBudgetCoversTheWait(t *testing.T) {
 	for _, w := range []int{1500, 25000, maxShotWait} {

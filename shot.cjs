@@ -115,7 +115,7 @@ const done = (o) => {
     });
     for (const d of ["Page.enable", "Runtime.enable", "Log.enable", "Network.enable"]) await send(d, {}, sessionId);
     await send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile }, sessionId);
-    if (cdp) await send("Emulation.setFocusEmulationEnabled", { enabled: true }, sessionId); // animations run in covered windows too
+    await send("Emulation.setFocusEmulationEnabled", { enabled: true }, sessionId); // covered windows and tabs behind another one paint too
     if (mobile) await send("Emulation.setTouchEmulationEnabled", { enabled: true }, sessionId);
     mark(name + " tab");
     await send("Page.navigate", { url }, sessionId);
@@ -154,11 +154,25 @@ const done = (o) => {
     // A page whose main thread never yields (a heavy WebGL scene on a software-GL
     // Chrome, an endless loop) never paints the frame a capture waits for.
     const captureMs = Number(process.env.AXON_SHOT_CAPTURE_MS) || 15000;
-    const shot = await Promise.race([send("Page.captureScreenshot", { format: "png" }, sessionId), sleep(captureMs).then(() => null)]);
+    const capture = () => send("Page.captureScreenshot", { format: "png" }, sessionId);
+    // Chrome itself can lose a frame, mostly for a tab behind another one. A
+    // page that still answers is asked again, in front (never in the user's
+    // own Chrome, where that would jump at them).
+    let answers = false, over = false;
+    const again = sleep(captureMs / 3).then(async () => {
+      if (over) return null;
+      await send("Runtime.evaluate", { expression: "1" }, sessionId);
+      answers = true;
+      if (!cdp) await send("Page.bringToFront", {}, sessionId);
+      return over ? null : capture();
+    });
+    const shot = await Promise.race([capture(), again, sleep(captureMs).then(() => null)]);
+    over = true;
     mark(name + " shot");
     if (!shot?.result?.data) {
       send("Target.closeTarget", { targetId });
       const why = shot ? "Chrome refused the capture: " + JSON.stringify(shot.error || shot).slice(0, 200)
+        : answers ? `Chrome gave no picture in ${captureMs / 1000}s, though the page itself answers: not the page's fault, take it again`
         : `the page did not paint a frame in ${captureMs / 1000}s (its main thread is busy: an endless loop, or a scene too heavy for this Chrome's software GPU)`;
       return { viewport: `${name} ${w}x${h}${mobile ? " mobile" : ""}`, file: null, loaded, problems: [...new Set([...problems, "no screenshot: " + why])] };
     }
