@@ -244,11 +244,14 @@ func TestDefaultPathFindsTheNewestTrace(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("LocalAppData", dir)
 	t.Setenv("USERPROFILE", dir)
-	old := os.Getenv("XDG_CACHE_HOME")
-	os.Setenv("XDG_CACHE_HOME", dir)
-	defer os.Setenv("XDG_CACHE_HOME", old)
+	t.Setenv("HOME", dir)
+	t.Setenv("XDG_CACHE_HOME", dir)
 
-	cache := filepath.Join(dir, "axon", "trace")
+	base, err := os.UserCacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache := filepath.Join(base, "axon", "trace")
 	if err := os.MkdirAll(cache, 0o755); err != nil {
 		t.Fatal(err)
 	}

@@ -157,9 +157,19 @@ func TestRunOnceReportsModelFailureAndIgnoresInterrupt(t *testing.T) {
 func TestRunTraceDisabledWhenCacheUnwritable(t *testing.T) {
 	e := newCLIEnv(t)
 	blocker := filepath.Join(e.root, "cachefile")
-	e.writeFile(t, blocker, "")
 	t.Setenv("LOCALAPPDATA", blocker)
 	t.Setenv("XDG_CACHE_HOME", blocker)
+	cache, err := os.UserCacheDir() // on a Mac it is always under HOME
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(cache); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(cache), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	e.writeFile(t, cache, "")
 	_, stderr, err := runArgs(t, "-prompt", "hi")
 	if err != nil || !strings.Contains(stderr, "trace log disabled") {
 		t.Errorf("stderr = %q, err = %v", stderr, err)

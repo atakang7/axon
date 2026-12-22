@@ -63,6 +63,7 @@ jobs:
       - run: go vet ./...
       - run: go test -timeout 8m ./...
       - name: Drive the real desktop
+        if: success() || failure() # a failed test says nothing about the desktop
         env:
           AXON_REAL_DESKTOP: "1"
           AXON_NO_SPEAKER: "1"
