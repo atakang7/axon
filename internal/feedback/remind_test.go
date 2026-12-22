@@ -1,0 +1,50 @@
+package feedback
+
+import (
+	"context"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/atakang7/axon/v2/internal/control"
+)
+
+func TestAReminderWaitsForAListenerAndIsNotWhatItMeans(t *testing.T) {
+	r := New(nil)
+	r.Claim(r.Tell(control.WorkCard{ID: "shop", Headline: "The shop is ready"}).ID)
+	told := 0
+	n := r.Remind("Time's up: tea.", time.Now().Add(-time.Hour), func() { told++ })
+	later := r.Tell(control.WorkCard{ID: "blog", Headline: "The blog is ready"})
+
+	// The voice starts only now: it hears the reminder, not the old results.
+	srv := httptest.NewServer(r)
+	defer srv.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	got := make(chan News, 4)
+	c := Client{BaseURL: srv.URL}
+	go c.Listen(ctx, func(n News) { got <- n })
+	next := func() News {
+		t.Helper()
+		select {
+		case n := <-got:
+			return n
+		case <-time.After(5 * time.Second):
+			t.Fatal("nothing came")
+			return News{}
+		}
+	}
+	if g := next(); g.ID != n.ID || !g.Asked {
+		t.Fatalf("got %+v", g)
+	}
+	if !c.Claim(ctx, n.ID) || c.Claim(ctx, n.ID) || told != 1 {
+		t.Fatalf("told %d times", told)
+	}
+	if r.shown.ID != "shop" {
+		t.Fatalf("it now means %q", r.shown.ID)
+	}
+	fresh := r.Tell(control.WorkCard{ID: "docs", Headline: "The docs are ready"})
+	if g := next(); g.ID != fresh.ID || g.ID <= later.ID {
+		t.Fatalf("an old result came again: %+v", g)
+	}
+}

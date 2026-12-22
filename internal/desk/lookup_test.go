@@ -54,30 +54,6 @@ func TestARefusedSearchIsNotAnEmptyOne(t *testing.T) {
 	}
 }
 
-// People cancel a timer by what it is for, and hear the next one first.
-func TestTimersAreCancelledByName(t *testing.T) {
-	tm := NewTimerManager(nil)
-	defer tm.Cancel("all")
-	for i, label := range []string{"Laundry", "Pasta", "Tea", "Bread", "Eggs"} {
-		if _, err := tm.Set(time.Duration(10-i)*time.Hour, label); err != nil {
-			t.Fatal(err)
-		}
-	}
-	var names []string
-	for _, x := range tm.List() {
-		names = append(names, x.Label)
-	}
-	if got := strings.Join(names, " "); got != "Eggs Bread Tea Pasta Laundry" {
-		t.Errorf("order: %s", got)
-	}
-	if n := tm.Cancel("the pasta timer"); n != 1 {
-		t.Errorf("cancelled %d", n)
-	}
-	if n := tm.Cancel("car"); n != 0 || len(tm.List()) != 4 {
-		t.Errorf("an unknown name cancelled %d", n)
-	}
-}
-
 func TestDangerousCommandsNeedAYes(t *testing.T) {
 	for _, bad := range []string{
 		"format c:", "format D: /q", "rm -fr build", "rm -r -f build", "rm -Rf /", "rm --recursive x", "rmdir /s /q x", "del /q /s x",

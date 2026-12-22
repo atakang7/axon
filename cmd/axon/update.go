@@ -19,6 +19,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/atakang7/axon/v2/internal/atomicfile"
 	"github.com/atakang7/axon/v2/internal/config"
 )
 
@@ -376,10 +377,12 @@ func performUpdate(ctx context.Context, opts updateOptions) (string, error) {
 
 	if err := opts.SmokeRunner(ctx, candidate, opts.SkipModelTest); err != nil {
 		_ = os.Remove(candidate)
-		st.FailedVersion = rel.TagName
-		st.FailedModelTest = !opts.SkipModelTest
+		if !errors.Is(err, errSlowStart) { // a busy computer says nothing about the release
+			st.FailedVersion = rel.TagName
+			st.FailedModelTest = !opts.SkipModelTest
+		}
 		saveUpdateState(opts.StatePath, st)
-		return "", fmt.Errorf("update: candidate %s failed smoke test (%v); kept %s", rel.TagName, err, opts.CurrentVer)
+		return "", fmt.Errorf("update: candidate %s failed smoke test (%w); kept %s", rel.TagName, err, opts.CurrentVer)
 	}
 
 	if err := atomicSwapBinary(opts.ExePath, candidate); err != nil {
@@ -506,14 +509,26 @@ func fetchChecksum(ctx context.Context, client *http.Client, url, assetName stri
 	return "", fmt.Errorf("asset %q not listed in checksums.txt", assetName)
 }
 
+// firstStartLimit is how long a new release may take to say its version. A
+// virus scanner reads a program it has never seen before letting it start,
+// which takes seconds on a busy Windows computer.
+var firstStartLimit = 30 * time.Second
+
+// errSlowStart means the new release was not given enough time. It is tried
+// again, where one that fails by itself is not.
+var errSlowStart = errors.New("the new release did not start in time")
+
 // runCandidateSmokeTest proves the downloaded binary executes cleanly and,
 // unless skipModel is set, completes a trivial 1-turn prompt with the default model.
 func runCandidateSmokeTest(ctx context.Context, candidatePath string, skipModel bool) error {
-	vctx, vcancel := context.WithTimeout(ctx, 5*time.Second)
+	vctx, vcancel := context.WithTimeout(ctx, firstStartLimit)
 	defer vcancel()
 	vcmd := exec.CommandContext(vctx, candidatePath, "-version")
 	vcmd.Env = append(os.Environ(), "AXON_NO_AUTO_UPDATE=1")
 	out, err := vcmd.CombinedOutput()
+	if vctx.Err() != nil {
+		return fmt.Errorf("-version: %w", errSlowStart)
+	}
 	if err != nil {
 		return fmt.Errorf("-version failed: %w (%s)", err, strings.TrimSpace(string(out)))
 	}
@@ -564,7 +579,7 @@ func atomicSwapBinary(exePath, candidatePath string) error {
 		}
 		hadOld = true
 	}
-	if err := os.Rename(candidatePath, exePath); err != nil {
+	if err := atomicfile.Replace(candidatePath, exePath); err != nil {
 		if hadOld {
 			_ = os.Rename(backup, exePath)
 		}

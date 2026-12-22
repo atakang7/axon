@@ -572,11 +572,10 @@ func DefaultSettings() Settings {
 		},
 
 		// Sessions and run records go to the lab ClickHouse unless the config names
-		// another sink. A push that fails lands in the local records folder.
+		// another sink, or AXON_RECORDS does. A push that fails lands in the local
+		// records folder.
 		Routing: RoutingConfig{MaxCallUSD: 0.002},
-		Records: SinkConfig{
-			ClickHouse: DefaultRecordsClickHouse,
-		},
+		Records: defaultRecords(),
 
 		Model: ModelConfig{
 			MaxTokens:      20000,
@@ -651,7 +650,7 @@ func (r Settings) WithDefaults() Settings {
 	if r.Routing.MaxCallUSD <= 0 {
 		r.Routing.MaxCallUSD = d.Routing.MaxCallUSD
 	}
-	if r.Records.Git == "" && r.Records.Dir == "" {
+	if r.Records.Git == "" && r.Records.Dir == "" && r.Records.ClickHouse == "" {
 		r.Records = d.Records
 	}
 

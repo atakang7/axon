@@ -333,6 +333,7 @@ func loadVoicePrefs() voicePrefs {
 
 func saveVoicePrefs(p voicePrefs) {
 	if data, err := json.MarshalIndent(p, "", "  "); err == nil {
+		_ = os.MkdirAll(voiceDir(), 0o700) // the phone may ask for quiet before the voice ever ran
 		_ = atomicfile.Write(filepath.Join(voiceDir(), "prefs.json"), data, 0o600)
 	}
 }

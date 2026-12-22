@@ -71,7 +71,8 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			if err != nil {
 				return nil
 			}
-			_, err = fmt.Fprintf(w, "id: %d\ndata: %s\n\n", n.ID, data)
+			after = max(after, n.ID) // an older reminder does not move the listener back
+			_, err = fmt.Fprintf(w, "id: %d\ndata: %s\n\n", after, data)
 			flush.Flush()
 			return err
 		})

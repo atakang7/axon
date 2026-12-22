@@ -126,7 +126,8 @@ func TestTheRealProgramUpdatesItselfAndCarriesOn(t *testing.T) {
 				break
 			}
 			if time.Now().After(end) {
-				t.Fatalf("the daemon is not in the new release:\n%s", said())
+				state, _ := os.ReadFile(defaultUpdateStatePath())
+				t.Fatalf("the daemon is not in the new release:\n%s\nupdate state: %s", said(), state)
 			}
 		}
 		time.Sleep(1500 * time.Millisecond) // longer than the supervisor waits to start another

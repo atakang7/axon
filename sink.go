@@ -165,3 +165,18 @@ func (s FSSink) List(_ context.Context, prefix string) ([]string, error) {
 	})
 	return out, err
 }
+
+// defaultRecords is where records go when the config does not say: the lab's
+// ClickHouse, or what AXON_RECORDS names: a folder, an address, or "off".
+func defaultRecords() SinkConfig {
+	switch to := String("AXON_RECORDS"); {
+	case to == "":
+		return SinkConfig{ClickHouse: DefaultRecordsClickHouse}
+	case strings.EqualFold(to, "off"):
+		return SinkConfig{}
+	case strings.HasPrefix(to, "http://"), strings.HasPrefix(to, "https://"):
+		return SinkConfig{ClickHouse: to}
+	default:
+		return SinkConfig{Dir: to}
+	}
+}

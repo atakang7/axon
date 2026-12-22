@@ -345,14 +345,7 @@ func (j *voiceHub) ensureBrain(newPl func(rate int) (voicePlayer, error)) (*voic
 		j.mem = voice.LoadCompanionMemory(voiceDir())
 	}
 	if j.deskTools == nil {
-		j.deskTools = desk.NewDefaultToolset(func(label string, d time.Duration) {
-			if j.ctl != nil {
-				j.ctl.post(vevent{
-					kind: evSpeak,
-					text: timerLine(label),
-				})
-			}
-		}, openRouterVisionChecker(j.key))
+		j.deskTools = desk.NewDefaultToolset(localTimers(), openRouterVisionChecker(j.key))
 	}
 	if j.fleetCoord == nil {
 		j.fleetCoord = &fleet.Coordinator{

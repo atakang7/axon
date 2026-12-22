@@ -153,6 +153,18 @@ func TestEveryDaemonRoute(t *testing.T) {
 		want(t, "DELETE", "/v1/cycles/nothing", "", 404, "")
 	})
 
+	t.Run("timers", func(t *testing.T) {
+		want(t, "GET", "/v1/timers", "", 200, "[]")
+		want(t, "POST", "/v1/timers", `{"seconds":600,"label":"tea"}`, 200, `"tea"`)
+		want(t, "GET", "/v1/timers", "", 200, "fires_at")
+		want(t, "POST", "/v1/timers", `{"label":"tea"}`, 400, "one second")
+		want(t, "POST", "/v1/timers", `{"seconds":9223372036854775807}`, 400, "one year")
+		want(t, "POST", "/v1/timers", `nonsense`, 400, "invalid")
+		want(t, "DELETE", "/v1/timers", "", 400, "which")
+		want(t, "DELETE", "/v1/timers?which=the+tea+timer", "", 200, `"cancelled":1`)
+		want(t, "PUT", "/v1/timers", "", 405, "")
+	})
+
 	t.Run("what it knows", func(t *testing.T) {
 		want(t, "GET", "/v1/projects", "", 200, "")
 		want(t, "PUT", "/v1/dossier", `{"category":"taste","key":"color","value":"blue"}`, 200, "blue")

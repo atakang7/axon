@@ -2,12 +2,12 @@ package main
 
 import (
 	"context"
-	"strings"
 	"time"
 
 	"github.com/atakang7/axon/v2/internal/control"
 	"github.com/atakang7/axon/v2/internal/desk"
 	"github.com/atakang7/axon/v2/internal/feedback"
+	"github.com/atakang7/axon/v2/internal/timers"
 )
 
 // This file is the voice plugin of internal/feedback: it speaks news while the
@@ -19,6 +19,10 @@ const (
 )
 
 var presenceEvery = 2 * time.Second
+
+func localTimers() timers.Client {
+	return timers.Client{BaseURL: localControlClient().BaseURL}
+}
 
 func localFeedback() feedback.Client {
 	return feedback.Client{BaseURL: localControlClient().BaseURL}
@@ -49,7 +53,7 @@ func (userDesktop) Open(url string) { _ = desk.NewPlatformDesktop().OpenTarget(u
 func (j *voiceHub) tellNews(ctx context.Context, src newsSource, d newsDesk) {
 	opened := map[string]bool{}
 	src.Listen(ctx, func(n feedback.News) {
-		if loadVoicePrefs().NotificationsMuted || j.ctl == nil {
+		if j.ctl == nil || (loadVoicePrefs().NotificationsMuted && !n.Asked) {
 			return
 		}
 		for !d.Present() {
@@ -75,14 +79,6 @@ func (j *voiceHub) tellNews(ctx context.Context, src newsSource, d newsDesk) {
 			return true
 		}})
 	})
-}
-
-// timerLine is what a finished timer says.
-func timerLine(label string) string {
-	if label = strings.TrimSpace(label); label == "" || strings.EqualFold(label, "timer") {
-		return "Your timer is done."
-	}
-	return "Time's up: " + label + "."
 }
 
 // watchWorking reports how many agents work, whenever that changes.

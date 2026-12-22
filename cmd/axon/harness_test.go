@@ -68,6 +68,7 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	_ = os.Setenv("XDG_CONFIG_HOME", own)
+	_ = os.Setenv("AXON_RECORDS", filepath.Join(own, "records")) // not the lab's real database
 	_ = os.Unsetenv("AXON_ENV")
 	board = loadBoard()
 	code := m.Run()

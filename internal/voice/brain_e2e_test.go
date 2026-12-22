@@ -18,6 +18,7 @@ import (
 	"github.com/atakang7/axon/v2/internal/feedback"
 	"github.com/atakang7/axon/v2/internal/fleet"
 	"github.com/atakang7/axon/v2/internal/persona"
+	"github.com/atakang7/axon/v2/internal/timers"
 )
 
 type fakeAudioCtrl struct {
@@ -103,6 +104,13 @@ func TestE2E_DistilledBrainAllDomainsAndStreamingAudio(t *testing.T) {
 
 	aud := &fakeAudioCtrl{vol: 30, playing: false}
 	timerFired := make(chan string, 1)
+	kept, err := timers.Open(filepath.Join(t.TempDir(), "timers.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ringing, stopRinging := context.WithCancel(context.Background())
+	defer stopRinging()
+	go kept.Run(ringing, func(x timers.Timer, _ string, _ func()) { timerFired <- x.Label })
 
 	// Fake Chrome Hub that turns speaker audio ON when browser_act("play") runs!
 	chromeMux := http.NewServeMux()
@@ -123,7 +131,7 @@ func TestE2E_DistilledBrainAllDomainsAndStreamingAudio(t *testing.T) {
 				return rec.Result(), nil
 			})},
 		},
-		Timers: desk.NewTimerManager(func(label string, _ time.Duration) { timerFired <- label }),
+		Timers: kept,
 	}
 
 	var workerPrompts []string
@@ -292,7 +300,7 @@ func TestE2E_DistilledBrainAllDomainsAndStreamingAudio(t *testing.T) {
 		if lbl != "chill-break" {
 			t.Fatalf("timer label = %q", lbl)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(5 * time.Second):
 		t.Fatal("chill-break timer did not fire")
 	}
 
@@ -306,7 +314,7 @@ func TestE2E_DistilledBrainAllDomainsAndStreamingAudio(t *testing.T) {
 		t.Fatalf("Turn 4 fleet spawn unexpected: %+v", r4)
 	}
 
-	_, err := cpMgr.PublishCard(context.Background(), control.WorkCard{
+	_, err = cpMgr.PublishCard(context.Background(), control.WorkCard{
 		AgentID:  "vlog",
 		Kind:     control.CardReview,
 		Headline: "vlog preview ready",

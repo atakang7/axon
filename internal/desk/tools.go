@@ -22,19 +22,19 @@ type Toolset struct {
 	Desktop DesktopController
 	Browser *BrowserBridge
 	Web     *WebLookup
-	Timers  *TimerManager
+	Timers  Timers
 	Vision  VisionChecker
 }
 
 // NewDefaultToolset creates a Toolset wired to the current OS's native adapters.
-func NewDefaultToolset(onTimer TimerAlertFunc, vision VisionChecker) *Toolset {
+func NewDefaultToolset(kept Timers, vision VisionChecker) *Toolset {
 	desk := NewPlatformDesktop()
 	return &Toolset{
 		Audio:   NewPlatformAudio(),
 		Desktop: desk,
 		Browser: NewBrowserBridge(desk),
 		Web:     NewWebLookup(),
-		Timers:  NewTimerManager(onTimer),
+		Timers:  kept,
 		Vision:  vision,
 	}
 }
@@ -347,7 +347,7 @@ func (ts *Toolset) Execute(ctx context.Context, toolName, rawArgs string) (strin
 			if ts.Timers == nil {
 				return `{"error":"timers unavailable"}`, "set_timer unavailable"
 			}
-			info, err := ts.Timers.Set(time.Duration(in.Seconds)*time.Second, in.Label)
+			info, err := ts.Timers.Set(ctx, time.Duration(min(in.Seconds, 1<<30))*time.Second, in.Label)
 			if err != nil {
 				return errJSON(err), "set_timer failed: " + err.Error()
 			}
@@ -357,14 +357,20 @@ func (ts *Toolset) Execute(ctx context.Context, toolName, rawArgs string) (strin
 			if ts.Timers == nil {
 				return `[]`, "listed 0 timers"
 			}
-			list := ts.Timers.List()
+			list, err := ts.Timers.List(ctx)
+			if err != nil {
+				return errJSON(err), "list_timers failed: " + err.Error()
+			}
 			b, _ := json.Marshal(list)
 			return string(b), fmt.Sprintf("listed %d timer(s)", len(list))
 		case "cancel_timer":
 			if ts.Timers == nil {
 				return `{"cancelled":0}`, "cancelled 0 timers"
 			}
-			n := ts.Timers.Cancel(in.Label)
+			n, err := ts.Timers.Cancel(ctx, in.Label)
+			if err != nil {
+				return errJSON(err), "cancel_timer failed: " + err.Error()
+			}
 			return fmt.Sprintf(`{"cancelled":%d}`, n), fmt.Sprintf("cancelled %d timer(s)", n)
 		default:
 			return `{"error":"unknown pc_check action"}`, "unknown pc_check action"

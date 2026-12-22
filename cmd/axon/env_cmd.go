@@ -17,6 +17,7 @@ import (
 	"github.com/atakang7/axon/v2/internal/config"
 	"github.com/atakang7/axon/v2/internal/feedback"
 	"github.com/atakang7/axon/v2/internal/persona"
+	"github.com/atakang7/axon/v2/internal/timers"
 )
 
 // runEnv is `axon env`: this machine's environment daemon.
@@ -78,6 +79,12 @@ func runEnv(args []string) error {
 	sites := previewSites(d, mgr, router, opts.listen)
 	defer sites.Close()
 	d.Preview, router.Page = sites, sites.Open
+	if kept, err := timers.Open(filepath.Join(envStateDir(), "timers.json")); err != nil {
+		fmt.Fprintf(os.Stderr, "axon env: no timers: %v\n", err)
+	} else {
+		d.Timers = kept
+		go kept.Run(ctx, func(t timers.Timer, line string, told func()) { router.Remind(line, t.FiresAt, told) })
+	}
 	go work.Follow(ctx, router)
 	go newPhone(mgr, router).Run(ctx)
 	ctx, swapped := envKeepUpdated(ctx, func() int64 {
@@ -109,6 +116,7 @@ func envKeepUpdated(parent context.Context, busy func() int64) (context.Context,
 	var exe atomic.Value
 	exe.Store("")
 	go func() {
+		lastErr := ""
 		for {
 			select {
 			case <-ctx.Done():
@@ -121,9 +129,13 @@ func envKeepUpdated(parent context.Context, busy func() int64) (context.Context,
 				continue
 			}
 			uctx, ucancel := context.WithTimeout(ctx, 2*time.Minute)
-			msg, _ := performUpdate(uctx, updateOptions{APIURL: releaseAPIURL(), CurrentVer: version, ExePath: path,
+			msg, err := performUpdate(uctx, updateOptions{APIURL: releaseAPIURL(), CurrentVer: version, ExePath: path,
 				StatePath: defaultUpdateStatePath(), SkipModelTest: true})
 			ucancel()
+			if err != nil && err.Error() != lastErr {
+				fmt.Fprintln(os.Stderr, "axon env:", err)
+				lastErr = err.Error()
+			}
 			if strings.HasPrefix(msg, updatedPrefix) {
 				exe.Store(path)
 				// Restart only once no command is running: a render keeps going.

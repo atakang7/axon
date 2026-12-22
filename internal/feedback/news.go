@@ -20,8 +20,12 @@ type News struct {
 	URL      string    `json:"url,omitempty"`     // where the result can be seen
 	Picture  string    `json:"picture,omitempty"` // a file on Machine
 	At       time.Time `json:"at"`
+	// Asked marks something the user asked to be told, such as a timer. It is
+	// told even while news is muted, and to a plugin that starts later.
+	Asked bool `json:"asked,omitempty"`
 
 	card control.WorkCard
+	told func()
 }
 
 // keepNews is how much a listener that was away can catch up on.
@@ -42,10 +46,21 @@ func (r *Router) Tell(c control.WorkCard) News {
 	if r.Page != nil && n.URL != "" {
 		n.URL = r.Page(c.Machine, n.URL)
 	}
+	return r.publish(n)
+}
+
+// Remind tells the user something they asked to be told, due at the given
+// time. told is called once a plugin has given it to them. It is not a result:
+// what "it" means stays as it was.
+func (r *Router) Remind(line string, due time.Time, told func()) News {
+	return r.publish(News{Line: line, At: due, Asked: true, told: told})
+}
+
+func (r *Router) publish(n News) News {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	// Based on the clock, so a listener's place survives a restart.
-	n.ID = max(r.lastID+1, n.At.UnixMilli())
+	n.ID = max(r.lastID+1, time.Now().UnixMilli())
 	r.lastID = n.ID
 	r.news = append(r.news, n)
 	if len(r.news) > keepNews {
@@ -65,19 +80,29 @@ func (r *Router) Tell(c control.WorkCard) News {
 // Only the first to ask gets true, so nothing is ever told twice. From then on
 // "it" means that result.
 func (r *Router) Claim(id int64) bool {
+	n, ok := r.claim(id)
+	if ok && n.told != nil {
+		n.told()
+	}
+	return ok
+}
+
+func (r *Router) claim(id int64) (News, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.claimed[id] {
-		return false
+		return News{}, false
 	}
 	for _, n := range r.news {
 		if n.ID == id {
 			r.claimed[id] = true
-			r.shown, r.shownAt = n.card, time.Now()
-			return true
+			if !n.Asked {
+				r.shown, r.shownAt = n.card, time.Now()
+			}
+			return n, true
 		}
 	}
-	return false
+	return News{}, false
 }
 
 // Listeners is how many plugins are waiting for news right now.
@@ -95,7 +120,8 @@ func (r *Router) Latest() int64 {
 }
 
 // Listen calls each for all news after the given ID, in order, until ctx ends
-// or each fails. A slow listener misses nothing that is still kept.
+// or each fails. A slow listener misses nothing that is still kept, and a new
+// one also gets what the user asked to be told and has not heard.
 func (r *Router) Listen(ctx context.Context, after int64, each func(News) error) error {
 	wake := make(chan struct{}, 1)
 	r.mu.Lock()
@@ -106,11 +132,11 @@ func (r *Router) Listen(ctx context.Context, after int64, each func(News) error)
 		delete(r.subs, wake)
 		r.mu.Unlock()
 	}()
-	for {
+	for first := true; ; first = false {
 		r.mu.Lock()
 		var fresh []News
 		for _, n := range r.news {
-			if n.ID > after {
+			if n.ID > after || (first && n.Asked && !r.claimed[n.ID]) {
 				fresh = append(fresh, n)
 			}
 		}
@@ -119,7 +145,7 @@ func (r *Router) Listen(ctx context.Context, after int64, each func(News) error)
 			if err := each(n); err != nil {
 				return err
 			}
-			after = n.ID
+			after = max(after, n.ID)
 		}
 		select {
 		case <-ctx.Done():

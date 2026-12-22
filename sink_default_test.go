@@ -13,6 +13,7 @@ func (failSink) Get(context.Context, string) ([]byte, error)    { return nil, er
 func (failSink) List(context.Context, string) ([]string, error) { return nil, errors.New("down") }
 
 func TestRecordsDefaultToClickHouse(t *testing.T) {
+	t.Setenv("AXON_RECORDS", "")
 	got := Settings{}.WithDefaults().Records
 	if got.ClickHouse != DefaultRecordsClickHouse {
 		t.Fatalf("records = %+v", got)
@@ -20,6 +21,16 @@ func TestRecordsDefaultToClickHouse(t *testing.T) {
 	own := Settings{Records: SinkConfig{Dir: "x"}}.WithDefaults().Records
 	if own.Dir != "x" || own.ClickHouse != "" {
 		t.Fatalf("config sink replaced: %+v", own)
+	}
+	mine := Settings{Records: SinkConfig{ClickHouse: "http://mine/"}}.WithDefaults().Records
+	if mine.ClickHouse != "http://mine/" {
+		t.Fatalf("the user's own database was replaced: %+v", mine)
+	}
+	for to, want := range map[string]SinkConfig{"off": {}, "/x/y": {Dir: "/x/y"}, "http://h/": {ClickHouse: "http://h/"}} {
+		t.Setenv("AXON_RECORDS", to)
+		if got := (Settings{}).WithDefaults().Records; got != want {
+			t.Errorf("AXON_RECORDS=%s: %+v", to, got)
+		}
 	}
 }
 

@@ -155,4 +155,6 @@ explorer:
 # Where each run leaves its Record (agent, version, model, route, session, times).
 # records:
 #   dir: /path/to/records       # local folder, or
-#   git: https://host/org/repo  # git repo (sessions go here too)
+#   git: https://host/org/repo  # git repo (sessions go here too), or
+#   clickhouse: https://host/   # ClickHouse HTTP address
+# AXON_RECORDS=off (or a folder, or an address) does the same without this file.

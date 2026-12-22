@@ -58,24 +58,7 @@ func TestToolset_GuardTimersBrowserAndWebStrip(t *testing.T) {
 		}
 	}
 
-	// 2. TimerManager fires callback accurately.
-	fired := make(chan string, 1)
-	tm := NewTimerManager(func(label string, _ time.Duration) {
-		fired <- label
-	})
-	if _, err := tm.Set(35*time.Millisecond, "10m-chill-break"); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case got := <-fired:
-		if got != "10m-chill-break" {
-			t.Fatalf("timer label = %q", got)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("timer did not fire")
-	}
-
-	// 3. BrowserBridge routes commands & media inspection through Chrome Hub protocol.
+	// 2. BrowserBridge routes commands & media inspection through Chrome Hub protocol.
 	hubMux := http.NewServeMux()
 	hubMux.HandleFunc("GET /status", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"ok":true,"extensionConnected":true}`))
@@ -104,13 +87,13 @@ func TestToolset_GuardTimersBrowserAndWebStrip(t *testing.T) {
 	if !bridge.Connected(context.Background()) {
 		t.Fatal("expected BrowserBridge.Connected == true")
 	}
-	ts := &Toolset{Browser: bridge, Timers: tm}
+	ts := &Toolset{Browser: bridge}
 	out, receipt := ts.Execute(context.Background(), "browser_act", `{"action":"play","volume_percent":45}`)
 	if !strings.Contains(out, `"paused":false`) || !strings.Contains(receipt, "browser media play") {
 		t.Fatalf("browser_act play unexpected: out=%s receipt=%s", out, receipt)
 	}
 
-	// 4. WebLookup StripHTML + DDG HTML parser.
+	// 3. WebLookup StripHTML + DDG HTML parser.
 	clean := StripHTML(`<html><head><title>x</title><style>.a{}</style></head><body><h1>Google TV</h1><script>alert(1)</script><p>Unlock bootloader via fastboot.</p></body></html>`)
 	if !strings.Contains(clean, "Google TV") || !strings.Contains(clean, "fastboot") || strings.Contains(clean, "alert(1)") {
 		t.Fatalf("StripHTML unexpected: %q", clean)
