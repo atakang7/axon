@@ -300,7 +300,7 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 		return string(b), fmt.Sprintf("spawned %s on %s (status=%s)", st.ID, mName, st.Status)
 
 	case "steer", "queue":
-		cp, target, err := c.agent(ctx, in.Machine, in.AgentID, false)
+		cp, target, err := c.agent(ctx, in.Machine, in.AgentID, true)
 		var none *nobody
 		if errors.As(err, &none) && strings.TrimSpace(in.Prompt) != "" {
 			// Whoever worked there is gone; the wish is still about what they made.
@@ -312,15 +312,16 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 				b, _ := json.Marshal(got)
 				return string(b), passedOn(got)
 			}
+			// They may be on a machine that is off: the words wait for it.
+			words := control.SpawnSpec{Tell: control.SendMode(act), InitialPrompt: strings.TrimSpace(in.Prompt), Look: in.JustLook}
+			if kept, ok := c.whenBack(ctx, words, in.Machine, in.AgentID); ok {
+				b, _ := json.Marshal(kept)
+				return string(b), fmt.Sprintf("nobody was told yet: %s %s", kept.Name, kept.CurrentStep)
+			}
 			// Without a result it is new work in the project.
-			// If that is on a machine that is off, it waits there.
-			var away *notThere
-			_, dir, perr := c.place(ctx, in.Machine, strings.TrimSpace(in.AgentID), false)
-			if dir != "" || errors.As(perr, &away) {
+			if _, dir, _ := c.place(ctx, in.Machine, strings.TrimSpace(in.AgentID), false); dir != "" {
 				b, _ := json.Marshal(map[string]any{"action": "spawn", "machine": in.Machine, "project": in.AgentID, "prompt": in.Prompt, "just_look": in.JustLook})
-				if out, receipt := c.execFleetAgents(ctx, string(b)); dir != "" || !strings.HasPrefix(receipt, "spawn FAILED") {
-					return out, receipt
-				}
+				return c.execFleetAgents(ctx, string(b))
 			}
 		}
 		if err != nil {
@@ -358,7 +359,7 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 		return c.move(ctx, in.Machine, in.AgentID, in.Seconds)
 
 	case "configure":
-		cp, target, err := c.agent(ctx, in.Machine, in.AgentID, true)
+		cp, target, err := c.agent(ctx, in.Machine, in.AgentID, false)
 		if err != nil {
 			return errJSON(err), "configure FAILED: " + err.Error()
 		}
@@ -377,7 +378,7 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 		if strings.EqualFold(strings.TrimSpace(in.AgentID), "all") {
 			return c.stopAll(ctx, in.Machine)
 		}
-		cp, target, err := c.agent(ctx, in.Machine, in.AgentID, true)
+		cp, target, err := c.agent(ctx, in.Machine, in.AgentID, false)
 		if err == nil {
 			err = cp.Stop(ctx, target)
 		} else if names := c.stopTimers(ctx, in.AgentID); names != "" {
@@ -397,12 +398,23 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 	}
 }
 
-// endLater has work on a machine that is off end when it is back: the wish is
-// not lost because a computer sleeps. It is false when nothing is off.
+// endLater has work on a machine that is off end when it is back.
 func (c *Coordinator) endLater(ctx context.Context, how, machine, said string) (string, string, bool) {
+	kept, ok := c.whenBack(ctx, control.SpawnSpec{End: how}, machine, said)
+	if !ok {
+		return "", "", false
+	}
+	b, _ := json.Marshal(map[string]any{"ok": true, "nothing_ended_yet": kept.CurrentStep})
+	return string(b), fmt.Sprintf("kept: %s", kept.CurrentStep), true
+}
+
+// whenBack keeps what is wanted of who works on a machine that is off until it
+// is back: the wish is not lost because a computer sleeps. It is false when
+// nothing is off.
+func (c *Coordinator) whenBack(ctx context.Context, spec control.SpawnSpec, machine, said string) (kept control.AgentState, ok bool) {
 	machine, said = strings.TrimSpace(machine), strings.TrimSpace(said)
 	if c.Local == nil || machine == "" && said == "" {
-		return "", "", false
+		return kept, false
 	}
 	if on, _, ok := strings.Cut(said, ":"); ok && machine == "" { // an agent's ID
 		machine = on
@@ -418,14 +430,11 @@ func (c *Coordinator) endLater(ctx context.Context, how, machine, said string) (
 	}
 	var gone *notThere
 	if !errors.As(err, &gone) && !control.Unanswered(err) {
-		return "", "", false
+		return kept, false
 	}
-	kept, err := c.Local.Spawn(ctx, control.SpawnSpec{Kind: control.KindLater, End: how, Machine: machine, Project: said})
-	if err != nil || kept.Kind != control.KindLater {
-		return "", "", false
-	}
-	b, _ := json.Marshal(map[string]any{"ok": true, "nothing_ended_yet": kept.CurrentStep})
-	return string(b), fmt.Sprintf("kept: %s", kept.CurrentStep), true
+	spec.Kind, spec.Machine, spec.Project = control.KindLater, machine, said
+	kept, err = c.Local.Spawn(ctx, spec)
+	return kept, err == nil && kept.Kind == control.KindLater
 }
 
 // stopAll stops everyone: on the machine the user named, or wherever somebody

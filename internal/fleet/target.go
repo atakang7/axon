@@ -99,55 +99,26 @@ func (c *Coordinator) move(ctx context.Context, machine, said string, seconds in
 // agent finds who the user means by a name, a project or nothing at all, on
 // any machine. It never guesses between two: its error is then a question.
 // Work with a set time is not meant by its project, or tonight's work would
-// swallow what is wanted now; with timed it is, when nobody else is.
-func (c *Coordinator) agent(ctx context.Context, machine, said string, timed bool) (control.ControlPlane, string, error) {
+// swallow what is wanted now; it is when this is no talk and nobody else is.
+// Words that wait for somebody are not them: only more talk joins those.
+func (c *Coordinator) agent(ctx context.Context, machine, said string, talk bool) (control.ControlPlane, string, error) {
 	said, machine = strings.TrimSpace(said), strings.TrimSpace(machine)
 	all, err := c.overview(ctx, false)
 	if err != nil {
 		return nil, "", err
 	}
-	var exact, loose, working, waiting []control.AgentState
+	var there []control.AgentState
 	var names []string
 	for _, a := range all.Agents {
-		if a.Kind == control.KindTimer {
+		if a.Kind == control.KindTimer || a.Tell && !talk && a.ID != said {
 			continue
 		}
 		if machine != "" && !strings.EqualFold(machine, "local") && !strings.EqualFold(machineOf(a), machine) {
 			continue
 		}
-		names = append(names, callIt(a))
-		aside := a.Kind == control.KindLater && !a.FiresAt.IsZero() && a.ID != said
-		switch {
-		case aside && (said == "" || control.About(said, a.Project, a.Cwd)):
-			waiting = append(waiting, a)
-		case said == "":
-			loose = append(loose, a)
-			if a.Status == control.StatusWorking || a.QueueDepth > 0 {
-				working = append(working, a)
-			}
-		case a.ID == said:
-			exact = []control.AgentState{a}
-		case control.SameName(a.Name, said):
-			exact = append(exact, a)
-		case control.About(said, a.Project, a.Cwd):
-			loose = append(loose, a)
-		}
-		if a.ID == said {
-			break
-		}
+		there, names = append(there, a), append(names, callIt(a))
 	}
-	hits := exact
-	if len(hits) == 0 {
-		hits = working
-	}
-	if len(hits) == 0 {
-		hits = loose
-	}
-	if len(hits) == 0 && timed {
-		hits = waiting
-	} else if said != "" {
-		hits = theOne(hits)
-	}
+	hits := control.Meant(there, said, !talk)
 	switch {
 	case len(hits) == 1:
 		cp, _, err := c.machine(ctx, machineOf(hits[0]))
@@ -158,35 +129,17 @@ func (c *Coordinator) agent(ctx context.Context, machine, said string, timed boo
 			which[i] = callIt(a)
 		}
 		return nil, "", fmt.Errorf("more than one fits, so nothing was done; ask which one: %s", strings.Join(which, ", "))
-	case len(names) == 0:
-		return nil, "", &nobody{errors.New("no agent is there")}
 	}
-	return nil, "", &nobody{fmt.Errorf("no agent is called %q; there are: %s", said, strings.Join(names, ", "))}
-}
-
-// theOne leaves whoever the user can only mean out of several on the same
-// thing: the one at work, or when all are finished, the last one.
-func theOne(hits []control.AgentState) []control.AgentState {
-	if len(hits) < 2 {
-		return hits
+	why := "no agent is there"
+	if len(names) > 0 {
+		why = fmt.Sprintf("no agent is called %q; there are: %s", said, strings.Join(names, ", "))
 	}
-	var busy []control.AgentState
-	last := hits[0]
-	for _, a := range hits {
-		if a.Status == control.StatusWorking || a.Status == control.StatusStarting || a.QueueDepth > 0 {
-			busy = append(busy, a)
-		}
-		if a.Cwd != last.Cwd || a.Project != last.Project || machineOf(a) != machineOf(last) {
-			return hits // the same name in two places is a question
-		}
-		if a.UpdatedAt.After(last.UpdatedAt) {
-			last = a
+	for _, p := range all.Peers {
+		if machine == "" && !p.Online && !p.Local {
+			why += "; " + p.Name + " is off, so who works there can't be seen: if it is there, say it again with that machine and it waits"
 		}
 	}
-	if len(busy) > 0 {
-		return busy
-	}
-	return []control.AgentState{last}
+	return nil, "", &nobody{errors.New(why)}
 }
 
 // lastOf is the last result of a worker or project the user names. Results of

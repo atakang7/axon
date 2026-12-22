@@ -136,7 +136,7 @@ func (m *Manager) startLater(spec SpawnSpec) (AgentState, error) {
 			continue
 		}
 		there := slices.ContainsFunc(has, func(p string) bool { return SameName(p, spec.Project) })
-		if there || spec.Machine != "" && (spec.Project == "" || spec.Cwd != "" || spec.NewProject || spec.End != "") {
+		if there || spec.Machine != "" && (spec.Project == "" || spec.Cwd != "" || spec.NewProject || spec.End != "" || spec.Tell != "") {
 			at = append(at, machine)
 		}
 	}
@@ -181,6 +181,9 @@ func (m *Manager) laterState(w laterWork) AgentState {
 	if w.Spec.End != "" {
 		what, told = w.Spec.End+"s who works there", w.Spec.End
 	}
+	if w.Spec.Tell != "" {
+		what = "is told"
+	}
 	name := w.Spec.Name
 	if name == "" {
 		name = w.Spec.Project
@@ -197,7 +200,7 @@ func (m *Manager) laterState(w laterWork) AgentState {
 		when = "now"
 	}
 	when += timers.Then(w.Spec.Every)
-	return AgentState{Kind: KindLater, ID: w.ID, Name: name, Project: w.Spec.Project, Runner: w.Spec.Runner, Machine: m.machine,
+	return AgentState{Kind: KindLater, ID: w.ID, Name: name, Project: w.Spec.Project, Runner: w.Spec.Runner, Machine: m.machine, Tell: w.Spec.Tell != "",
 		Status: StatusWaiting, LastUserInput: told, FiresAt: w.Due, Every: w.Spec.Every, StartedAt: w.At, UpdatedAt: w.At, CurrentStep: what + " " + when}
 }
 
@@ -327,9 +330,13 @@ func (m *Manager) Back(ctx context.Context, machine string, there *HTTPClient) (
 			return refused
 		}
 		var err error
+		var heard bool
 		if w.Spec.End != "" {
 			err = endThere(ctx, there, w)
-		} else {
+		} else if w.Spec.Tell != "" {
+			heard, err = tellThere(ctx, there, w)
+		}
+		if err == nil && !heard && w.Spec.End == "" {
 			err = m.startThere(ctx, there, w, projects)
 		}
 		if Unanswered(err) {
@@ -373,6 +380,36 @@ func endThere(ctx context.Context, there *HTTPClient, w laterWork) error {
 	return nil
 }
 
+// tellThere passes on what was said to somebody while their machine was away.
+// With nobody there any more it is not heard, and is new work.
+func tellThere(ctx context.Context, there *HTTPClient, w laterWork) (heard bool, err error) {
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	all, err := there.List(ctx)
+	if err != nil {
+		return false, err
+	}
+	all = slices.DeleteFunc(all, func(a AgentState) bool { return a.Kind == KindTimer })
+	hits := Meant(all, w.Spec.Project, false)
+	if len(hits) > 1 {
+		return false, fmt.Errorf("%d there could be meant", len(hits))
+	}
+	if len(hits) == 0 {
+		if w.Spec.Project == "" {
+			err = errors.New("nobody works there any more")
+		}
+		return false, err
+	}
+	if a := hits[0]; a.LastUserInput == clipText(w.Spec.InitialPrompt, 200) && a.UpdatedAt.After(w.At) {
+		return true, nil // heard before, only the answer was lost
+	}
+	_, err = there.Send(ctx, hits[0].ID, SendRequest{Prompt: w.Spec.InitialPrompt, Mode: w.Spec.Tell, Look: w.Spec.Look})
+	if errors.Is(err, ErrNotFound) { // gone just now
+		return false, nil
+	}
+	return err == nil, err
+}
+
 func (m *Manager) startThere(ctx context.Context, there *HTTPClient, w laterWork, projects []Project) error {
 	spec := w.Spec
 	if spec.Cwd == "" && spec.Project != "" {
@@ -390,7 +427,7 @@ func (m *Manager) startThere(ctx context.Context, there *HTTPClient, w laterWork
 			return fmt.Errorf("%w: project %q", ErrNotFound, spec.Project)
 		}
 	}
-	spec.NewProject = false
+	spec.NewProject, spec.Tell = false, ""
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	if left := time.Until(w.Due); left > 0 || w.Spec.Every != "" { // it waits there from now on

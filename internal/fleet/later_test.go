@@ -232,7 +232,7 @@ func TestAddingToWorkOnAComputerThatIsOffWaits(t *testing.T) {
 	if out, line := s.say(t, `{"action":"steer","agent_id":"bakery","prompt":"make it blue"}`); !strings.Contains(line, "steer FAILED") || len(agents(t, s.pc)) != 0 {
 		t.Fatal("nobody knows a bakery:", out, line)
 	}
-	if out, line := s.say(t, `{"action":"steer","agent_id":"my shop","prompt":"make it blue"}`); !strings.Contains(line, "nothing runs yet") {
+	if out, line := s.say(t, `{"action":"steer","agent_id":"my shop","prompt":"make it blue"}`); !strings.Contains(line, "nobody was told yet") {
 		t.Fatal(out, line)
 	}
 	s.lab.off.Store(false)
@@ -603,5 +603,81 @@ func TestWhatWaitsCanBeDoneAnotherWay(t *testing.T) {
 	s.back(t)
 	if a := agents(t, s.lab); len(a) != 1 || a[0].Model != "big-one" {
 		t.Fatalf("%+v", a)
+	}
+}
+
+// Words to somebody at work on a computer that is off reach them when it is
+// back, not somebody new.
+func TestWordsWaitForAWorkerOnAComputerThatIsOff(t *testing.T) {
+	for _, to := range []string{`"machine":"lab","agent_id":"cart fixer"`, `"agent_id":"lab:w1"`, `"machine":"lab"`, `"agent_id":"my shop"`} {
+		t.Run(to, func(t *testing.T) {
+			s := newShopIsAway(t)
+			s.lab.off.Store(false)
+			if _, err := s.lab.Spawn(t.Context(), control.SpawnSpec{Name: "cart fixer", Project: "my-shop", Cwd: "/there/my-shop", InitialPrompt: "a cart"}); err != nil {
+				t.Fatal(err)
+			}
+			s.back(t)
+			s.lab.off.Store(true)
+			for _, words := range []string{"make it green", "and round"} {
+				if out, line := s.say(t, `{"action":"steer",`+to+`,"prompt":"`+words+`"}`); strings.Contains(line, "FAILED") {
+					t.Fatal(line, out)
+				}
+			}
+			if all := agents(t, s.pc); len(all) == 0 || !all[0].Tell || all[0].CurrentStep != "is told when lab is back" {
+				t.Fatalf("what waits: %+v", all)
+			}
+			s.lab.off.Store(false)
+			if no := s.back(t); len(no) != 0 {
+				t.Fatal(no)
+			}
+			all := agents(t, s.lab)
+			if len(all) != 1 || !strings.Contains(all[0].LastUserInput, "and round") {
+				t.Fatalf("on the lab: %+v", all)
+			}
+			if left := agents(t, s.pc); len(left) != 0 {
+				t.Fatalf("still waits: %+v", left)
+			}
+		})
+	}
+}
+
+func TestWordsForAWorkerWhoIsGone(t *testing.T) {
+	s := newShopIsAway(t)
+	s.lab.off.Store(false)
+	s.back(t)
+	s.lab.off.Store(true)
+	// A worker nobody can see is not said to be nowhere.
+	if _, line := s.say(t, `{"action":"steer","agent_id":"cart fixer","prompt":"make it green"}`); !strings.Contains(line, "lab is off") {
+		t.Fatal(line)
+	}
+	s.say(t, `{"action":"steer","agent_id":"my shop","prompt":"make it green"}`)
+	s.say(t, `{"action":"steer","machine":"lab","agent_id":"cart fixer","prompt":"make it blue"}`)
+	s.lab.off.Store(false)
+	no := s.back(t)
+	if all := agents(t, s.lab); len(all) != 1 || all[0].Cwd != "/there/my-shop" || all[0].LastUserInput != "make it green" {
+		t.Fatalf("the project's words are new work: %+v", all)
+	}
+	if len(no) != 1 || no[0].Prompt != "make it blue" {
+		t.Fatalf("words nobody can take are told: %+v", no)
+	}
+}
+
+// Whoever is stopped is not told anything first, and stopping them is not only
+// taking the words back.
+func TestStoppingAWorkerWithWordsWaiting(t *testing.T) {
+	s := newShopIsAway(t)
+	s.lab.off.Store(false)
+	if _, err := s.lab.Spawn(t.Context(), control.SpawnSpec{Name: "cart fixer", Project: "my-shop", Cwd: "/there/my-shop", InitialPrompt: "a cart"}); err != nil {
+		t.Fatal(err)
+	}
+	s.back(t)
+	s.lab.off.Store(true)
+	s.say(t, `{"action":"steer","machine":"lab","agent_id":"cart fixer","prompt":"make it green"}`)
+	if out, line := s.say(t, `{"action":"stop","machine":"lab","agent_id":"cart fixer"}`); !strings.HasPrefix(line, "kept:") {
+		t.Fatal(line, out)
+	}
+	s.lab.off.Store(false)
+	if no := s.back(t); len(no) != 0 || len(agents(t, s.lab)) != 0 {
+		t.Fatal(no, agents(t, s.lab))
 	}
 }

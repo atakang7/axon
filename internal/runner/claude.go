@@ -179,6 +179,11 @@ func WorkDir(baseFolder string, spec control.SpawnSpec) (string, error) {
 		if d == "" {
 			continue
 		}
+		if rest, ok := strings.CutPrefix(filepath.ToSlash(d), "~/"); ok || d == "~" {
+			if home, err := os.UserHomeDir(); err == nil {
+				d = filepath.Join(home, strings.TrimPrefix(rest, "~"))
+			}
+		}
 		for _, dir := range []string{filepath.Join(base, d), filepath.Join(base, "projects", d)} {
 			if filepath.IsAbs(d) {
 				dir = d

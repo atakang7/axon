@@ -31,7 +31,7 @@ func TestTheOneTheUserCanOnlyMean(t *testing.T) {
 		"two folders: ask":   {[]control.AgentState{late, a("pc:w9", "/old/shop", control.StatusWorking, 0)}, "pc:w2 pc:w9"},
 	} {
 		var got []string
-		for _, h := range theOne(x.of) {
+		for _, h := range control.Meant(x.of, "shop", false) {
 			got = append(got, h.ID)
 		}
 		if strings.Join(got, " ") != x.want {

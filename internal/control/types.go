@@ -55,6 +55,7 @@ type AgentState struct {
 	ContextLimit  int         `json:"context_limit,omitempty"`
 	Status        AgentStatus `json:"status"`
 	CurrentStep   string      `json:"current_step,omitempty"`
+	Tell          bool        `json:"tell,omitempty"` // KindLater: words that wait for somebody
 	CurrentTool   string      `json:"current_tool,omitempty"`
 	QueueDepth    int         `json:"queue_depth,omitempty"`
 	Turn          int         `json:"turn,omitempty"`
@@ -78,31 +79,32 @@ type AgentState struct {
 
 // SpawnSpec describes a new managed worker to spawn.
 type SpawnSpec struct {
-	Kind          string `json:"kind,omitempty"`        // KindTimer starts a timer, KindLater keeps work for a machine that is away, "" an agent
-	Key           string `json:"key,omitempty"`         // the same work asked for twice with one key starts once
-	NewProject    bool   `json:"new_project,omitempty"` // KindLater: Project does not exist yet
-	End           string `json:"end,omitempty"`         // KindLater: EndStop or EndTurn who works on Project there, or on anything
-	Every         string `json:"every,omitempty"`       // with Seconds: it comes back this often (timers.Everies)
-	Seconds       int    `json:"seconds,omitempty"`     // how long the timer runs, or (KindLater) until the work starts
-	Name          string `json:"name,omitempty"`
-	Runner        string `json:"runner,omitempty"` // "" leaves it to the record
-	Want          string `json:"want,omitempty"`   // "fast" or "cheap", when no runner is named
-	Machine       string `json:"machine,omitempty"`
-	SessionID     string `json:"session_id,omitempty"` // optional resume session ID
-	Cwd           string `json:"cwd,omitempty"`
-	Project       string `json:"project,omitempty"`
-	Role          string `json:"role,omitempty"`
-	For           string `json:"for,omitempty"` // the agent whose work this one checks
-	Not           string `json:"not,omitempty"` // a runner to take only if there is no other: who made it sees less than somebody else
-	Model         string `json:"model,omitempty"`
-	Mode          string `json:"mode,omitempty"`
-	Fresh         bool   `json:"fresh,omitempty"`
-	NoReasoning   bool   `json:"no_reasoning,omitempty"`
-	ContextLimit  int    `json:"context_limit,omitempty"`
-	InitialPrompt string `json:"initial_prompt,omitempty"`
-	Check         *Check `json:"check,omitempty"` // have the work checked before it counts as done
-	Look          bool   `json:"look,omitempty"`  // only a question about what is there: see SendRequest.Look
-	Why           string `json:"-"`               // why Axon chose the runner
+	Kind          string   `json:"kind,omitempty"`        // KindTimer starts a timer, KindLater keeps work for a machine that is away, "" an agent
+	Key           string   `json:"key,omitempty"`         // the same work asked for twice with one key starts once
+	NewProject    bool     `json:"new_project,omitempty"` // KindLater: Project does not exist yet
+	Tell          SendMode `json:"tell,omitempty"`        // KindLater: InitialPrompt is for who works on Project there, sent this way
+	End           string   `json:"end,omitempty"`         // KindLater: EndStop or EndTurn who works on Project there, or on anything
+	Every         string   `json:"every,omitempty"`       // with Seconds: it comes back this often (timers.Everies)
+	Seconds       int      `json:"seconds,omitempty"`     // how long the timer runs, or (KindLater) until the work starts
+	Name          string   `json:"name,omitempty"`
+	Runner        string   `json:"runner,omitempty"` // "" leaves it to the record
+	Want          string   `json:"want,omitempty"`   // "fast" or "cheap", when no runner is named
+	Machine       string   `json:"machine,omitempty"`
+	SessionID     string   `json:"session_id,omitempty"` // optional resume session ID
+	Cwd           string   `json:"cwd,omitempty"`
+	Project       string   `json:"project,omitempty"`
+	Role          string   `json:"role,omitempty"`
+	For           string   `json:"for,omitempty"` // the agent whose work this one checks
+	Not           string   `json:"not,omitempty"` // a runner to take only if there is no other: who made it sees less than somebody else
+	Model         string   `json:"model,omitempty"`
+	Mode          string   `json:"mode,omitempty"`
+	Fresh         bool     `json:"fresh,omitempty"`
+	NoReasoning   bool     `json:"no_reasoning,omitempty"`
+	ContextLimit  int      `json:"context_limit,omitempty"`
+	InitialPrompt string   `json:"initial_prompt,omitempty"`
+	Check         *Check   `json:"check,omitempty"` // have the work checked before it counts as done
+	Look          bool     `json:"look,omitempty"`  // only a question about what is there: see SendRequest.Look
+	Why           string   `json:"-"`               // why Axon chose the runner
 }
 
 // Check asks for a second agent that looks at the work, and sends it back until
