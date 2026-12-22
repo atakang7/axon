@@ -10,8 +10,10 @@ package stream
 import (
 	"bytes"
 	"cmp"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -56,6 +58,7 @@ type Stream struct {
 	mu    sync.Mutex
 	known map[string]Signal
 	info  os.FileInfo // the file that was read
+	mark  []byte      // how it starts
 	read  int64       // up to here
 	hear  []listener
 	told  []Signal // for the listeners
@@ -66,7 +69,10 @@ type listener struct {
 	f      func(Signal)
 }
 
-const slack = 256 << 10 // bytes of old words before the file is written anew
+const (
+	slack   = 256 << 10 // bytes of old words before the file is written anew
+	markLen = 32        // bytes that tell one file from another
+)
 
 var (
 	openMu sync.Mutex
@@ -265,7 +271,13 @@ func (s *Stream) write(lines []byte) error {
 		return err
 	}
 	_, err = f.Write(lines)
-	return errors.Join(err, f.Close())
+	mine, err1 := f.Stat()
+	now, err2 := os.Stat(s.file)
+	err = errors.Join(err, f.Close())
+	if err == nil && err1 == nil && err2 == nil && !os.SameFile(mine, now) {
+		return s.write(lines) // it was written anew meanwhile, without these
+	}
+	return err
 }
 
 func (s *Stream) know(n Signal) {
@@ -288,7 +300,7 @@ func (s *Stream) catchUp() error {
 	if err != nil {
 		return err
 	}
-	if s.info != nil && info.Size() == s.read && os.SameFile(info, s.info) {
+	if s.info != nil && info.Size() == s.read && info.ModTime().Equal(s.info.ModTime()) && os.SameFile(info, s.info) {
 		return nil
 	}
 	f, err := os.Open(s.file)
@@ -299,7 +311,15 @@ func (s *Stream) catchUp() error {
 	if info, err = f.Stat(); err != nil {
 		return err
 	}
-	anew := len(s.known) > 0 && (s.read == 0 || info.Size() < s.read || !os.SameFile(info, s.info))
+	// A new file often gets the number of an old one, so SameFile is not enough.
+	mark := make([]byte, markLen)
+	n, err := f.ReadAt(mark, 0)
+	if err != nil && err != io.EOF {
+		return err
+	}
+	mark = mark[:n]
+	anew := len(s.known) > 0 && (s.read == 0 || info.Size() < s.read || !bytes.HasPrefix(mark, s.mark) || !os.SameFile(info, s.info))
+	s.mark = mark
 	if anew {
 		s.read = 0
 	}
@@ -312,13 +332,10 @@ func (s *Stream) catchUp() error {
 	}
 	data = data[:bytes.LastIndexByte(data, '\n')+1] // the rest is still being written
 	in := map[string]Signal{}
-	for line := range bytes.Lines(data) {
-		var n Signal
-		if json.Unmarshal(line, &n) == nil {
-			s.know(n)
-			if was, ok := in[n.Key]; !ok || n.after(was) {
-				in[n.Key] = n
-			}
+	for _, n := range signals(data) {
+		s.know(n)
+		if was, ok := in[n.Key]; !ok || n.after(was) {
+			in[n.Key] = n
 		}
 	}
 	s.info, s.read = info, s.read+int64(len(data))
@@ -336,30 +353,44 @@ func (s *Stream) catchUp() error {
 			return err
 		}
 	}
-	s.shorten()
-	return nil
+	return s.shorten(f)
 }
 
-// shorten writes the file anew when most of it is old words.
-func (s *Stream) shorten() {
+func signals(data []byte) []Signal {
+	var out []Signal
+	for line := range bytes.Lines(data) {
+		var n Signal
+		if json.Unmarshal(line, &n) == nil && n.Key != "" {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// shorten writes the file anew when most of it is old words. f is the file as
+// it was read.
+func (s *Stream) shorten(f *os.File) error {
 	if s.read < slack {
-		return
+		return nil
 	}
 	var out bytes.Buffer
+	fmt.Fprintf(&out, "%-*q\n", markLen-1, rand.Text())
 	for _, n := range s.pick(func(Signal) bool { return true }) {
 		line, err := json.Marshal(n)
 		if err != nil {
-			return
+			return err
 		}
 		out.Write(line)
 		out.WriteByte('\n')
 	}
 	if s.read < slack+2*int64(out.Len()) {
-		return
+		return nil
 	}
 	if atomicfile.Write(s.file, out.Bytes(), 0o600) != nil {
-		return // it is only longer than it needs to be
+		return nil // it is only longer than it needs to be
 	}
+	// What was said to the old file until now.
+	late, err := io.ReadAll(io.NewSectionReader(f, s.read, 1<<40))
 	s.info, s.read = nil, 0 // read again next time, to see that nobody else wrote it anew too
 	now := time.Now()
 	for k, n := range s.known {
@@ -367,4 +398,5 @@ func (s *Stream) shorten() {
 			delete(s.known, k)
 		}
 	}
+	return errors.Join(err, s.add(signals(late)...))
 }

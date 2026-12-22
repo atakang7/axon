@@ -99,6 +99,59 @@ func TestProcessesShareTheFileAndNoWordIsLost(t *testing.T) {
 	}
 }
 
+// A file written anew can get the number of the one before the last, and look
+// like it.
+func TestAFileWithTheSameNumberIsNotTheSameFile(t *testing.T) {
+	for times := range 4 {
+		a := fresh(t)
+		if err := a.Say("mine", "1"); err != nil {
+			t.Fatal(err)
+		}
+		a.All("")
+		// Somebody who never heard it writes the file, and writes it anew.
+		_ = os.Remove(a.file)
+		b := another(a)
+		for i := range 40 + 70*times {
+			if err := b.Say("noise", strings.Repeat("x", 4000)+fmt.Sprint(i)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		a.All("")
+		if text(another(a), "mine") != "1" {
+			t.Errorf("lost after %d", times)
+		}
+	}
+}
+
+// A process that says one word and is gone cannot say it again.
+func TestAWordSaidWhileTheFileIsWrittenAnew(t *testing.T) {
+	first := fresh(t)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		s := another(first)
+		for i := range 300 {
+			_ = s.Say("noise", strings.Repeat("x", 4000)+fmt.Sprint(i))
+		}
+	}()
+	n := 0
+	for ; ; n++ {
+		select {
+		case <-done:
+			for i := range n {
+				if text(first, fmt.Sprint("w", i)) == "" {
+					t.Errorf("word %d of %d was lost", i, n)
+				}
+			}
+			return
+		default:
+			if err := another(first).Say(fmt.Sprint("w", n), "1"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
 func TestALineCutOffHidesNothing(t *testing.T) {
 	s := fresh(t)
 	_ = s.Say("a", "1")
