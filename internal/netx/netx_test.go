@@ -134,6 +134,7 @@ func TestOneThatComesRightBackIsWaitedFor(t *testing.T) {
 	if _, err := ask(); err != nil || asked.Load() != 1 {
 		t.Fatal(err, asked.Load())
 	}
+	Machines.(*http.Transport).CloseIdleConnections()
 	srv.Close()
 	if _, err := ask(); err == nil {
 		t.Fatal("it is gone")
