@@ -80,6 +80,10 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- The engine imported the whole voice assistant for one small type. Agent cards and inboxes are now
+  their own package, `internal/roster`. A request is measured once in the client, not twice.
+- Two long soaks failed because the PC went to sleep in them. The test's waits now count tries, not
+  only the clock.
 - An agent's orders slowed as it aged. Axon parsed every old tool call again several times per request
   and saved every result ever made on every change: calls are now parsed once, the newest 500 results
   are kept, history is saved compactly (283 to 254 ms for an agent 300 orders old). Most of the rest

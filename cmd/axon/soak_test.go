@@ -129,11 +129,11 @@ func TestSoakALongDay(t *testing.T) {
 	var took []time.Duration
 	order, crashes := 0, 0
 	linked := func(id int64) { // a crash in the same millisecond is not a day of use
-		for end := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		for tries := 0; ; time.Sleep(5 * time.Millisecond) {
 			if b, _ := os.ReadFile(filepath.Join(e.userDir, "env-state", "phone.json")); strings.Contains(string(b), fmt.Sprintf(`"%d":`, id)) {
 				return
 			}
-			if time.Now().After(end) {
+			if tries++; tries > 1000 {
 				t.Fatalf("message %d was never linked to its result", id)
 			}
 		}

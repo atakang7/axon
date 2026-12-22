@@ -189,7 +189,9 @@ func startAxonEnvAs(t *testing.T, name, folder string) *axonEnvProcess {
 
 func (p *axonEnvProcess) wait(t *testing.T) {
 	t.Helper()
-	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+	// Tries inside the limit, too: a PC that slept meanwhile used up only the clock.
+	for end, tries := time.Now().Add(20*time.Second), 0; tries < 40 || time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+		tries++
 		if envAnswers(p.url + "/status") {
 			return
 		}
