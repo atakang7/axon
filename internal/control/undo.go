@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"sort"
 	"strings"
@@ -217,11 +218,16 @@ func (m *Manager) undoCard(ctx context.Context, card WorkCard, anyway bool) (Wor
 	}
 	files, err := s.Undo(ctx, dir, card.Before, card.After, anyway)
 	var since *undo.ChangedSinceError
+	var half *undo.HalfwayError
 	switch {
 	case errors.As(err, &since):
 		return card, &UndoError{fmt.Sprintf("Nothing is undone yet: %s. Undoing would lose that too. Say \"undo it anyway\" if that's fine.", since)}
+	case errors.As(err, &half):
+		log.Printf("undo %s: %v", card.ID, err)
+		return card, &UndoError{fmt.Sprintf("That went wrong halfway, so some of these %d files may be mixed up. I still have both versions. Make room on the disk, close what uses the files, and say \"undo it anyway\".", len(half.Files))}
 	case err != nil:
-		return card, &UndoError{fmt.Sprintf("I couldn't undo that: %v.", err)}
+		log.Printf("undo %s: %v", card.ID, err)
+		return card, &UndoError{"I couldn't undo that, so I left your files as they are. The disk may be full, or another program may be using them."}
 	}
 	card.Undone, card.UndoneFiles = true, len(files)
 	if w, err := m.resolve(card.AgentID); err == nil {

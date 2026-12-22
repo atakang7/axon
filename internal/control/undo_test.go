@@ -267,3 +267,23 @@ func TestOneYesGoesOnWithEverythingCutOff(t *testing.T) {
 		t.Error("that is not a plain yes")
 	}
 }
+
+func TestAnUndoThatFailsSaysSoInPlainWords(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("blue"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m := NewManager("pc", nil)
+	m.KeepCopies(&undo.Store{Dir: t.TempDir()}, nil)
+	// Copies that are gone: git has a long and ugly answer to that.
+	_, err := m.undoCard(context.Background(), WorkCard{Cwd: dir, Before: strings.Repeat("a", 40), After: strings.Repeat("b", 40)}, false)
+	if err == nil || strings.Contains(err.Error(), "git") || !strings.Contains(err.Error(), "left your files as they are") {
+		t.Errorf("the user hears: %v", err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "a.txt")); string(b) != "blue" {
+		t.Errorf("the file is now %q", b)
+	}
+}

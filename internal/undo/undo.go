@@ -55,6 +55,16 @@ func (e *ChangedSinceError) Error() string {
 	return "changed again since then: " + strings.Join(short(e.Files, 3), ", ")
 }
 
+// HalfwayError lists files that may be neither as they were nor as they were
+// before the work. Both copies are still there, so undoing again can mend it.
+type HalfwayError struct {
+	Files []string
+	Err   error
+}
+
+func (e *HalfwayError) Error() string { return "undo failed halfway: " + e.Err.Error() }
+func (e *HalfwayError) Unwrap() error { return e.Err }
+
 // never is what is made again by a tool and costs too much to copy.
 const never = `.git/
 node_modules/
@@ -141,7 +151,7 @@ func (s *Store) Undo(ctx context.Context, dir, from, to string, anyway bool) ([]
 	if err := r.put(ctx, from, files); err != nil {
 		// Half taken back would be worse than not at all.
 		if back := r.put(context.WithoutCancel(ctx), now, files); back != nil {
-			return nil, fmt.Errorf("undo failed halfway: %w (and putting it back: %v)", err, back)
+			return nil, &HalfwayError{Files: files, Err: errors.Join(err, back)}
 		}
 		return nil, err
 	}

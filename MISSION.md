@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- **Undo on a full disk loses nothing.** Tried on a real 3 MB disk, filled to the last byte, with the copies on it and elsewhere: the files stayed as they were, and undo worked once there was room. Only the words were bad: the user would have heard git's own error. Now it says what to do.
+
 - **One yes goes on with everything a restart cut off.** Each agent used to ask by itself, and a "yes" reached only the last one. Now it is asked once, about all of them. Anything more than a plain yes is still about the last one.
 
 - **Nobody could install Axon with its own installer.** It asked for a file no release has, and it sent Windows users to WSL. There is now one line for Linux and macOS and one for Windows; both check the download, make `axon` work in a new terminal, and go straight on to setup. A test installs a real build with the real script on each system, so the names can't drift apart again.
