@@ -35,8 +35,9 @@ const (
 
 // AgentState is the live WHO/WHAT/HOW/WHY snapshot of one managed agent.
 type AgentState struct {
-	Kind          string      `json:"kind,omitempty"` // KindTimer, KindLater; "" is an agent
-	Key           string      `json:"key,omitempty"`  // what it was started with, if anything
+	Kind          string      `json:"kind,omitempty"`  // KindTimer, KindLater; "" is an agent
+	Key           string      `json:"key,omitempty"`   // what it was started with, if anything
+	Heard         string      `json:"heard,omitempty"` // the key of the last words sent with one
 	FiresAt       time.Time   `json:"fires_at,omitzero"`
 	Every         string      `json:"every,omitempty"` // it comes back this often
 	ID            string      `json:"id"`
@@ -156,6 +157,9 @@ const (
 type SendRequest struct {
 	Prompt string   `json:"prompt"`
 	Mode   SendMode `json:"mode,omitempty"` // defaults to ModeSteer
+	// Key names these words: said again because the answer was lost, they are
+	// heard once.
+	Key string `json:"key,omitempty"`
 	// Continues says that this goes on with the last piece of work, such as
 	// the next round of a cycle: both are shown, and undone, as one.
 	Continues bool `json:"continues,omitempty"`

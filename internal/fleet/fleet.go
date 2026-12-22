@@ -301,6 +301,12 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 
 	case "steer", "queue":
 		cp, target, err := c.agent(ctx, in.Machine, in.AgentID, true)
+		words := control.SpawnSpec{Key: control.NewKey(), Tell: control.SendMode(act), InitialPrompt: strings.TrimSpace(in.Prompt), Look: in.JustLook}
+		wait := func(who string) (string, string, bool) {
+			kept, ok := c.whenBack(ctx, words, in.Machine, who)
+			b, _ := json.Marshal(kept)
+			return string(b), fmt.Sprintf("nobody was told yet: %s %s", kept.Name, kept.CurrentStep), ok
+		}
 		var none *nobody
 		if errors.As(err, &none) && strings.TrimSpace(in.Prompt) != "" {
 			// Whoever worked there is gone; the wish is still about what they made.
@@ -313,10 +319,8 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 				return string(b), passedOn(got)
 			}
 			// They may be on a machine that is off: the words wait for it.
-			words := control.SpawnSpec{Tell: control.SendMode(act), InitialPrompt: strings.TrimSpace(in.Prompt), Look: in.JustLook}
-			if kept, ok := c.whenBack(ctx, words, in.Machine, in.AgentID); ok {
-				b, _ := json.Marshal(kept)
-				return string(b), fmt.Sprintf("nobody was told yet: %s %s", kept.Name, kept.CurrentStep)
+			if out, receipt, ok := wait(in.AgentID); ok {
+				return out, receipt
 			}
 			// Without a result it is new work in the project.
 			if _, dir, _ := c.place(ctx, in.Machine, strings.TrimSpace(in.AgentID), false); dir != "" {
@@ -335,7 +339,13 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 			Prompt: strings.TrimSpace(in.Prompt),
 			Mode:   mode,
 			Look:   in.JustLook,
+			Key:    words.Key, // the answer can get lost after they are heard
 		})
+		if control.Unanswered(err) { // it went off just now
+			if out, receipt, ok := wait(target); ok {
+				return out, receipt
+			}
+		}
 		if err != nil {
 			return errJSON(err), fmt.Sprintf("%s FAILED: %s", act, err.Error())
 		}

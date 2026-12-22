@@ -400,10 +400,7 @@ func tellThere(ctx context.Context, there *HTTPClient, w laterWork) (heard bool,
 		}
 		return false, err
 	}
-	if a := hits[0]; a.LastUserInput == clipText(w.Spec.InitialPrompt, 200) && a.UpdatedAt.After(w.At) {
-		return true, nil // heard before, only the answer was lost
-	}
-	_, err = there.Send(ctx, hits[0].ID, SendRequest{Prompt: w.Spec.InitialPrompt, Mode: w.Spec.Tell, Look: w.Spec.Look})
+	_, err = there.Send(ctx, hits[0].ID, SendRequest{Prompt: w.Spec.InitialPrompt, Mode: w.Spec.Tell, Look: w.Spec.Look, Key: w.Spec.Key})
 	if errors.Is(err, ErrNotFound) { // gone just now
 		return false, nil
 	}

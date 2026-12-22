@@ -983,6 +983,15 @@ func (m *Manager) ensureHydrated(ctx context.Context, w *managedWorker) error {
 const justLook = "\n\n[This is only a question. Look at what you need and answer in a few plain sentences. You can't change anything now, so don't try.]"
 
 func (m *Manager) Send(ctx context.Context, agentID string, req SendRequest) (SendResult, error) {
+	if w, err := m.resolve(agentID); err == nil && req.Key != "" {
+		w.mu.Lock()
+		heard, id := w.state.Heard == req.Key, w.state.ID
+		w.state.Heard = req.Key
+		w.mu.Unlock()
+		if heard {
+			return SendResult{AgentID: id, Mode: ModeQueue}, nil
+		}
+	}
 	if req.Look {
 		return m.ask(ctx, agentID, req)
 	}

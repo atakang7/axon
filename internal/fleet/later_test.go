@@ -681,3 +681,31 @@ func TestStoppingAWorkerWithWordsWaiting(t *testing.T) {
 		t.Fatal(no, agents(t, s.lab))
 	}
 }
+
+// A computer that goes off while it is told something may have heard it: it
+// hears it once.
+func TestWordsWhoseAnswerIsLostAreHeardOnce(t *testing.T) {
+	s := newShopIsAway(t)
+	s.lab.off.Store(false)
+	if _, err := s.lab.Spawn(t.Context(), control.SpawnSpec{Name: "cart fixer", Project: "my-shop", Cwd: "/there/my-shop", InitialPrompt: "a cart"}); err != nil {
+		t.Fatal(err)
+	}
+	s.back(t)
+	s.lab.mute.Store(true)
+	out, line := s.say(t, `{"action":"steer","agent_id":"cart fixer","prompt":"make it green"}`)
+	if !strings.Contains(line, "nobody was told yet") {
+		t.Fatal(line, out)
+	}
+	turn := agents(t, s.lab)[0].Turn
+	s.lab.mute.Store(false)
+	s.lab.off.Store(false)
+	if no := s.back(t); len(no) != 0 {
+		t.Fatal(no)
+	}
+	if all := agents(t, s.lab); len(all) != 1 || all[0].LastUserInput != "make it green" || all[0].Turn != turn || all[0].QueueDepth != 0 {
+		t.Fatalf("on the lab: %+v", all)
+	}
+	if left := agents(t, s.pc); len(left) != 0 {
+		t.Fatalf("still waits: %+v", left)
+	}
+}
