@@ -162,6 +162,14 @@ func Handler(cp ControlPlane) http.Handler {
 		_, _ = io.WriteString(w, boardHTML)
 	})
 	if mgr, ok := cp.(*Manager); ok {
+		mux.HandleFunc("GET /v1/timeline", func(w http.ResponseWriter, r *http.Request) {
+			agentID := r.URL.Query().Get("agent_id")
+			evs := mgr.Timeline(agentID, 120)
+			if evs == nil {
+				evs = []FleetEvent{}
+			}
+			writeJSON(w, http.StatusOK, evs)
+		})
 		mux.HandleFunc("GET /v1/focus", func(w http.ResponseWriter, r *http.Request) {
 			card, ok := mgr.FocusedCard()
 			writeJSON(w, http.StatusOK, map[string]any{"ok": ok, "card": card})

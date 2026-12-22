@@ -82,7 +82,7 @@ func TestE2E_DurableStateCrashReloadAndSessionRehydration(t *testing.T) {
 	}
 	defer mgr2.Stop(ctx, "all")
 
-	// 1. Saved WorkCards, FocusedCard and dormant AgentState all survived reboot!
+	// 1. Saved WorkCards, FocusedCard, Timeline, and dormant AgentState all survived reboot!
 	cards, _ := mgr2.ListCards(ctx, true)
 	if len(cards) != 1 || cards[0].Runner != "claude" || cards[0].LiveURL != "http://127.0.0.1:4322" {
 		t.Fatalf("reloaded cards mismatch: %+v", cards)
@@ -94,6 +94,9 @@ func TestE2E_DurableStateCrashReloadAndSessionRehydration(t *testing.T) {
 	agents, _ := mgr2.List(ctx)
 	if len(agents) != 1 || agents[0].ID != ag.ID || agents[0].SessionID != "claude-sess-99" {
 		t.Fatalf("reloaded agents mismatch: %+v", agents)
+	}
+	if len(mgr2.Timeline(ag.ID, 20)) == 0 {
+		t.Fatal("expected reloaded historical timeline events")
 	}
 
 	// 2. Replying to the pre-reboot WorkCard transparently rehydrates claude-sess-99 and steers it!
