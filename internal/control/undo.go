@@ -21,6 +21,8 @@ type Turn struct {
 	Known              bool
 	Files              []string
 	DiffStat, DiffText string
+	// Look says that the user only asked something: Reply is the answer.
+	Look bool
 	// Hurry is closed when the user says something new: looking longer at
 	// this result would keep them waiting.
 	Hurry <-chan struct{}
@@ -112,13 +114,22 @@ const maxDiff = 12000
 // what it was. Call it once, when everything else is set.
 func (m *Manager) TellCutOff(checked map[string]string) {
 	m.mu.RLock()
-	var cut []*managedWorker
+	var cut, asked []*managedWorker
 	for _, w := range m.workers {
-		if w.state.Unfinished != "" || checked[w.state.ID] != "" {
+		if w.state.Look && w.state.Unfinished != "" && checked[w.state.ID] == "" {
+			asked = append(asked, w)
+		} else if w.state.Unfinished != "" || checked[w.state.ID] != "" {
 			cut = append(cut, w)
 		}
 	}
 	m.mu.RUnlock()
+	for _, w := range asked { // a question can simply be asked again
+		w.mu.Lock()
+		id, was := w.state.ID, w.state.Unfinished
+		w.state.Unfinished = ""
+		w.mu.Unlock()
+		_, _ = m.send(context.Background(), id, SendRequest{Prompt: was, Look: true})
+	}
 	sort.Slice(cut, func(i, j int) bool { return cut[i].state.ID < cut[j].state.ID })
 	// Asked once, about all of them: one yes has to be enough.
 	var ids []string
@@ -224,6 +235,9 @@ func (m *Manager) leftBehind(w *managedWorker, kind CardKind, say func(files str
 func (m *Manager) undoCard(ctx context.Context, card WorkCard, anyway bool) (WorkCard, error) {
 	if card.Undone {
 		return card, &UndoError{"That is undone already."}
+	}
+	if card.Look {
+		return card, &UndoError{"That was only an answer. It changed nothing."}
 	}
 	if card.Before == "" || card.After == "" {
 		return card, &UndoError{"I have no copy from before that, so I can't take it back exactly. Tell me what it should be and I'll change it."}

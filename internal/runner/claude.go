@@ -58,7 +58,11 @@ func (d *ClaudeDriver) Open(_ context.Context, spec control.SpawnSpec, sessionID
 type claudeHandle struct {
 	*cli
 	cost float64 // of the last turn
+	look bool
 }
+
+// Look leaves Claude Code only the tools that change nothing.
+func (h *claudeHandle) Look(only bool) { h.look = only }
 
 // LastCost is what Claude Code said the last turn cost, in US dollars.
 func (h *claudeHandle) LastCost() float64 { return h.cost }
@@ -76,7 +80,11 @@ func (h *claudeHandle) Step(ctx context.Context, prompt string, onTool func(stri
 		if model != "" {
 			args = append(args, "--model", model)
 		}
-		return append(append(args, h.extraArgs...), prompt)
+		args = append(args, h.extraArgs...)
+		if h.look { // the list ends at the next flag, so the prompt is not taken for a tool
+			args = append(args, "--tools=Read,Glob,Grep,WebFetch,WebSearch", "--strict-mcp-config")
+		}
+		return append(args, prompt)
 	}
 	stderr, waitErr := h.run(ctx, args, func(line string) {
 		if !strings.HasPrefix(line, "{") {

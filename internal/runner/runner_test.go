@@ -212,7 +212,15 @@ func init() {
 		fmt.Println(string(res))
 		os.Exit(0)
 	}
-	if strings.Contains(joined, "--full-auto") {
+	if strings.Contains(joined, "--full-auto") { // as the real one does since 0.179
+		fmt.Fprintln(os.Stderr, "error: unexpected argument '--full-auto' found")
+		os.Exit(2)
+	}
+	if strings.Contains(joined, "mcp list --json") {
+		fmt.Println("[\n  {\"name\": \"shop\"}\n]")
+		os.Exit(0)
+	}
+	if strings.Contains(joined, "sandbox_mode=") {
 		fmt.Println(`{"type":"thread.started","thread_id":"codex-th-88"}`)
 		fmt.Println(`{"type":"item.started","item":{"type":"command_execution"}}`)
 		res, _ := json.Marshal(map[string]any{

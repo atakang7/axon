@@ -497,7 +497,7 @@ func (m *Manager) handOver(w *managedWorker, failed queuedPrompt, cause error) b
 			m.record.add(Job{Agent: st.ID, Runner: spec.Runner, Failed: clipText(err.Error(), 200), At: time.Now()})
 			continue
 		}
-		next := queuedPrompt{prompt: failed.prompt, continues: true, about: failed.task(), round: failed.round, tried: keys(not)}
+		next := queuedPrompt{prompt: failed.prompt, continues: true, about: failed.task(), round: failed.round, look: failed.look, tried: keys(not)}
 		if !failed.handed {
 			next.handed = true
 			next.prompt = fmt.Sprintf("[Another agent "+began,

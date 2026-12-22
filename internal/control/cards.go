@@ -70,6 +70,7 @@ type WorkCard struct {
 	With         []string   `json:"with,omitempty"` // other agents a plain yes to the question is meant for
 	Status       CardStatus `json:"status"`
 	Reply        string     `json:"reply,omitempty"`
+	Look         bool       `json:"look,omitempty"` // the answer to a question, in Summary: nothing was changed
 	CycleID      string     `json:"cycle_id,omitempty"`
 	CreatedAt    time.Time  `json:"created_at"`
 	ResolvedAt   *time.Time `json:"resolved_at,omitempty"`

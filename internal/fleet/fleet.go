@@ -82,6 +82,7 @@ func (c *Coordinator) Definitions() []tool.Def {
 					"new_project":  map[string]any{"type": "boolean", "description": "Set true on spawn when they want something that does not exist yet: it gets its own folder, named by project"},
 					"cwd":          map[string]any{"type": "string", "description": "Explicit working directory path. Leave out when project names it: it is found on whichever machine has it"},
 					"prompt":       map[string]any{"type": "string", "description": "Detailed engineering instruction for spawn/steer/queue"},
+					"just_look":    map[string]any{"type": "boolean", "description": "On spawn/steer/queue, true when they only ask something about a project (how does it work, why is it slow, what is left) and want nothing changed. It is answered at once, also while somebody works there, and can't change anything. Leave it out as soon as they want something done"},
 					"checked_by":   map[string]any{"type": "string", "description": "On spawn: a second coding agent checks the work and sends it back until it is right. Use it when they want it checked, verified or perfect. Say 'anyone', and Axon picks who; a name only if the user named one for this"},
 					"checked_on":   map[string]any{"type": "string", "description": "Machine for checked_by, only if the user named another one for it"},
 					"max_rounds":   map[string]any{"type": "integer", "description": "How often checked_by may send it back (default 3)"},
@@ -163,6 +164,7 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 		NoReasoning *bool   `json:"no_reasoning"`
 		NewProject  bool    `json:"new_project"`
 		CheckedBy   string  `json:"checked_by"`
+		JustLook    bool    `json:"just_look"`
 		CheckedOn   string  `json:"checked_on"`
 		MaxRounds   int     `json:"max_rounds"`
 		Seconds     int     `json:"seconds"`
@@ -233,6 +235,7 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 			Mode:          modeStr,
 			Fresh:         true,
 			NoReasoning:   noReason,
+			Look:          in.JustLook,
 			InitialPrompt: strings.TrimSpace(in.Prompt),
 		}
 		st, mName, err := c.spawn(ctx, spec, in.NewProject)
@@ -257,6 +260,7 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 		res, err := cp.Send(ctx, target, control.SendRequest{
 			Prompt: strings.TrimSpace(in.Prompt),
 			Mode:   mode,
+			Look:   in.JustLook,
 		})
 		if err != nil {
 			return errJSON(err), fmt.Sprintf("%s FAILED: %s", act, err.Error())

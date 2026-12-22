@@ -77,6 +77,9 @@ func (c *Collector) Hook() control.ProofHook {
 // and runner output to produce a canonical visual-first WorkCard.
 func (c *Collector) Collect(ctx context.Context, st control.AgentState, t control.Turn) control.WorkCard {
 	reply := t.Reply
+	if t.Look {
+		return answer(st, t)
+	}
 	dir := strings.TrimSpace(st.Cwd)
 	branch, diffStat, diffText, changedFiles := collectGitDelta(ctx, dir)
 	if t.Known { // exactly this turn's work, not all that was never committed
@@ -193,6 +196,26 @@ func (c *Collector) Collect(ctx context.Context, st control.AgentState, t contro
 		Artifacts:    artifacts,
 		Question:     question,
 	}
+}
+
+// answer is what a question brought. There is nothing to look at or to check.
+func answer(st control.AgentState, t control.Turn) control.WorkCard {
+	var said []string
+	for _, line := range strings.Split(t.Reply, "\n") {
+		if m := bulletRe.FindStringSubmatch(line); m != nil {
+			line = m[1]
+		}
+		if line = cleanInlineMD(strings.TrimLeft(line, "# ")); line != "" {
+			said = append(said, line)
+		}
+	}
+	headline, bullets, question := DistillDigest(st.Name, t.Prompt, t.Reply, nil)
+	kind := control.CardDone
+	if question != "" {
+		kind = control.CardDecision
+	}
+	return control.WorkCard{AgentID: st.ID, Runner: st.Runner, Project: st.Project, Cwd: st.Cwd, Machine: st.Machine,
+		Kind: kind, Look: true, Headline: headline, Summary: clipClean(strings.Join(said, " "), 420), CoreBullets: bullets, Question: question}
 }
 
 // DistillDigest extracts a crisp 1-line headline, up to 3 core bullets, and any

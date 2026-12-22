@@ -58,6 +58,7 @@ type AgentState struct {
 	Turn          int         `json:"turn,omitempty"`
 	Round         bool        `json:"round,omitempty"` // this turn is a step of checked work: its outcome is for the user, the step is not
 	LastUserInput string      `json:"last_user_input,omitempty"`
+	Look          bool        `json:"look,omitempty"`       // it is only answering a question
 	Unfinished    string      `json:"unfinished,omitempty"` // all it was told for the work in progress; "" once that ended
 	Note          string      `json:"note,omitempty"`       // said to it with the next prompt
 	LastSummary   string      `json:"last_summary,omitempty"`
@@ -95,6 +96,7 @@ type SpawnSpec struct {
 	ContextLimit  int    `json:"context_limit,omitempty"`
 	InitialPrompt string `json:"initial_prompt,omitempty"`
 	Check         *Check `json:"check,omitempty"` // have the work checked before it counts as done
+	Look          bool   `json:"look,omitempty"`  // only a question about what is there: see SendRequest.Look
 	Why           string `json:"-"`               // why Axon chose the runner
 }
 
@@ -156,6 +158,9 @@ type SendRequest struct {
 	Round bool `json:"round,omitempty"`
 	// Wrong says that the agent's last piece of work was not right.
 	Wrong bool `json:"wrong,omitempty"`
+	// Look says that this only asks something. Nothing is changed for it, so
+	// it waits for nobody and stops nobody.
+	Look bool `json:"look,omitempty"`
 }
 
 // SendResult reports how a SendRequest was accepted.
@@ -228,6 +233,12 @@ type WorkerHandle interface {
 // continues after the daemon restarts.
 type SessionHandle interface {
 	RunnerSessionID() string
+}
+
+// Looker is a WorkerHandle that can promise to change nothing. The promise is
+// kept by the tools it leaves the agent, not by asking the agent to behave.
+type Looker interface {
+	Look(only bool) // from the next Step on
 }
 
 // WorkerFactory creates a live WorkerHandle for a normalized SpawnSpec and

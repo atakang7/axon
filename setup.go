@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -220,12 +221,34 @@ func withoutExcluded(tools []Tool, exclude []string) []Tool {
 // agent rather than the session, because they act on its context and models.
 func (a *Agent) ownTools() []Tool {
 	own := builtinTools(a.session, a.shells, a.limits, nil)
-	return withoutExcluded(own, a.excludeBuiltins)
+	own = withoutExcluded(own, a.excludeBuiltins)
+	if a.lookOnly {
+		own = slices.DeleteFunc(own, func(t Tool) bool { return !looking[t.Name] })
+	}
+	return own
+}
+
+// looking are the built-in tools that change nothing.
+var looking = map[string]bool{toolRead: true, toolSearch: true, toolGlob: true, "view_image": true}
+
+// LookOnly leaves the agent only the tools that change nothing, or gives it
+// all of them back. A custom tool may do anything, so it is taken away too.
+//
+// Not safe to call while Step is running.
+func (a *Agent) LookOnly(only bool) {
+	if a.lookOnly != only {
+		a.lookOnly = only
+		a.rebindTools()
+	}
 }
 
 // rebindTools rebuilds the tool list after the session or the explorer
 // changed. Custom tools were validated by New and are appended as they are.
 func (a *Agent) rebindTools() {
+	if a.lookOnly {
+		a.tools = a.ownTools()
+		return
+	}
 	a.tools = a.withDelegate(append(a.ownTools(), a.customTools...))
 }
 

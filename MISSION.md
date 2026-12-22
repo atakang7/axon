@@ -172,7 +172,11 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
-- Two wishes for one project used to start two workers that wrote over each other's files, and an undo or a check of one saw the other's changes. A folder now takes one job at a time, in the order they were said: the next one waits, says for whom, and starts by itself. Checked work keeps the folder until it is right. Other projects don't wait, and what waits can still be changed or called off. One rule in the one place every worker passes, not in each caller. Not covered: an agent the user runs by hand in a terminal, and a quick question about a busy project, which waits like work does.
+- A question about a project somebody works in waited like work does. Whoever asks something now gets the answer at once: the question carries that it only asks, the agent is left without the tools that change anything (its own ones, and Codex's and Claude Code's by their flags, the user's added servers too), and so it needs no turn. A question to an agent at work goes to somebody else and leaves that work alone. One that can't make the promise (Antigravity) still waits. One question cut off by a restart is asked again, not reported.
+
+- Codex 0.179 refuses `--full-auto`, so every job for it died at the start, and the fake in the tests still accepted it. Found by running the real program against a made-up model. It gets the same limit by its setting now, and the fake refuses what the real one refuses.
+
+- Two wishes for one project used to start two workers that wrote over each other's files, and an undo or a check of one saw the other's changes. A folder now takes one job at a time, in the order they were said: the next one waits, says for whom, and starts by itself. Checked work keeps the folder until it is right. Other projects don't wait, and what waits can still be changed or called off. One rule in the one place every worker passes, not in each caller. Not covered: an agent the user runs by hand in a terminal.
 
 
 - **A side door past the workers is gone.** Telling a project something started

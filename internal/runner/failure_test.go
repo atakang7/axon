@@ -44,7 +44,7 @@ func TestFailedTurnIsAnError(t *testing.T) {
 			if tc.runner == "claude" {
 				h = &claudeHandle{cli: newCLI(exe, t.TempDir(), nil, "", "")}
 			} else {
-				h = &codexHandle{newCLI(exe, t.TempDir(), nil, "", "")}
+				h = &codexHandle{cli: newCLI(exe, t.TempDir(), nil, "", "")}
 			}
 			reply, err := h.Step(context.Background(), "go", nil)
 			if err == nil || !strings.Contains(err.Error(), tc.want) || reply != "" {

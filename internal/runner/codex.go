@@ -12,7 +12,7 @@ import (
 	"github.com/atakang7/axon/v2/internal/control"
 )
 
-// CodexDriver drives the OpenAI Codex CLI (`codex exec --json --full-auto` and
+// CodexDriver drives the OpenAI Codex CLI (`codex exec --json` and
 // `codex exec resume <thread_id>`) across Windows, macOS, and Linux.
 type CodexDriver struct {
 	Bin        string
@@ -50,24 +50,65 @@ func (d *CodexDriver) Open(_ context.Context, spec control.SpawnSpec, sessionID 
 	if err != nil {
 		return nil, fmt.Errorf("codex runner unavailable: %w", err)
 	}
-	return &codexHandle{newCLI(bin, WorkDir(d.BaseFolder, spec), d.ExtraArgs, spec.Model, sessionID)}, nil
+	return &codexHandle{cli: newCLI(bin, WorkDir(d.BaseFolder, spec), d.ExtraArgs, spec.Model, sessionID)}, nil
 }
 
-type codexHandle struct{ *cli }
+type codexHandle struct {
+	*cli
+	look bool
+}
+
+// Look has Codex's own sandbox keep it from writing, and takes away the servers
+// the user gave it: their tools run outside of that sandbox.
+func (h *codexHandle) Look(only bool) { h.look = only }
+
+// limits are the settings that hold for this turn.
+func (h *codexHandle) limits(ctx context.Context) ([]string, error) {
+	if !h.look {
+		return []string{"-c", `sandbox_mode="workspace-write"`}, nil
+	}
+	var out strings.Builder
+	var servers []struct {
+		Name string `json:"name"`
+	}
+	_, err := h.run(ctx, func(string, string) []string {
+		return append([]string{"mcp", "list", "--json"}, h.extraArgs...)
+	}, func(line string) { out.WriteString(line) })
+	if err == nil {
+		err = json.Unmarshal([]byte(out.String()), &servers)
+	}
+	if errors.Is(err, context.Canceled) {
+		return nil, err
+	}
+	if err != nil {
+		return nil, fmt.Errorf("codex: can't tell which servers to leave out of a question: %w", err)
+	}
+	set := []string{"-c", `sandbox_mode="read-only"`}
+	for _, s := range servers {
+		set = append(set, "-c", "mcp_servers."+s.Name+".enabled=false")
+	}
+	return set, nil
+}
 
 func (h *codexHandle) Step(ctx context.Context, prompt string, onTool func(string)) (string, error) {
 	var messages []string
 	failure, completed := "", false
+	limits, err := h.limits(ctx)
+	if err != nil {
+		return "", err
+	}
 
 	args := func(session, model string) []string {
-		args := []string{"exec", "--json", "--full-auto", "--skip-git-repo-check"}
+		args := []string{"exec"}
 		if session != "" {
-			args = []string{"exec", "resume", session, "--json", "--full-auto"}
+			args = append(args, "resume", session)
 		}
+		// Resume knows no --sandbox, but both take the setting.
+		args = append(args, "--json", "--skip-git-repo-check")
 		if model != "" {
 			args = append(args, "-m", model)
 		}
-		return append(append(args, h.extraArgs...), prompt)
+		return append(append(append(args, h.extraArgs...), limits...), prompt)
 	}
 	stderr, waitErr := h.run(ctx, args, func(line string) {
 		if !strings.HasPrefix(line, "{") {

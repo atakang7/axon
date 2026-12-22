@@ -75,6 +75,7 @@ type queuedPrompt struct {
 	continues bool
 	about     string   // the work itself, when the prompt says more
 	round     bool     // a step of checked work
+	look      bool     // only a question
 	tried     []string // who could not go on with it
 	handed    bool     // it says so already
 }
@@ -522,6 +523,9 @@ func (m *Manager) Spawn(ctx context.Context, spec SpawnSpec) (AgentState, error)
 	}
 	spec, _ = m.assign(spec, nil)
 	spec = spec.Normalize()
+	if spec.Look {
+		spec.Check = nil // there will be no work to check
+	}
 	if spec.Check != nil {
 		m.mu.RLock()
 		checked := m.checked
@@ -600,7 +604,7 @@ func (m *Manager) Spawn(ctx context.Context, spec SpawnSpec) (AgentState, error)
 		done:    make(chan struct{}),
 	}
 	if p := strings.TrimSpace(spec.InitialPrompt); p != "" {
-		w.queue = append(w.queue, queuedPrompt{prompt: p})
+		w.queue = append(w.queue, queuedPrompt{prompt: p, look: spec.Look})
 		w.state.Status = StatusWorking
 		w.state.QueueDepth = 1
 		w.state.LastUserInput = clipText(p, 200)
@@ -623,6 +627,9 @@ func (m *Manager) Spawn(ctx context.Context, spec SpawnSpec) (AgentState, error)
 	snap := w.state
 	snap.QueueDepth = len(w.queue)
 	w.mu.Unlock()
+	if _, ok := handle.(Looker); ok && spec.Look {
+		return snap, nil
+	}
 	if who := m.waitsFor(snap); who != "" {
 		snap.CurrentStep = "waiting for " + who + " to finish there"
 	}
@@ -687,12 +694,12 @@ func (m *Manager) runWorkerLoop(w *managedWorker) {
 		w.queue = w.queue[1:]
 		said := w.state.Note + next.prompt
 		w.state.Note, w.state.Unfinished = "", said
-		if next.continues && w.state.Before == "" {
+		if next.continues && !next.look && w.state.Before == "" {
 			w.state.Before = w.state.LastBefore
 		}
 		w.state.Status = StatusWorking
 		w.state.Turn++
-		w.state.Round = next.round
+		w.state.Round, w.state.Look = next.round, next.look
 		w.state.CurrentStep = "thinking"
 		w.state.CurrentTool = ""
 		w.state.LastUserInput = clipText(next.prompt, 200)
@@ -703,8 +710,13 @@ func (m *Manager) runWorkerLoop(w *managedWorker) {
 		w.endTurn = cancel // from here on a stop counts, also before the worker heard of the work
 		w.mu.Unlock()
 
+		looker, looks := handle.(Looker)
+		if looks {
+			looks = next.look
+			looker.Look(looks)
+		}
 		var err error
-		if leave == nil {
+		if leave == nil && !looks {
 			leave, err = m.takeTurn(ctx, w)
 		}
 		turnStartedAt, from := time.Now(), m.seq.Add(1)
@@ -717,9 +729,15 @@ func (m *Manager) runWorkerLoop(w *managedWorker) {
 		var reply string
 		var waited time.Duration
 		if err == nil {
-			m.keepBefore(w)
+			ask := said
+			if next.look {
+				ask += justLook
+			}
+			if !looks { // one that can't promise it is watched like at any work
+				m.keepBefore(w)
+			}
 			m.persist() // should the power go now, what it was doing is known
-			reply, waited, err = m.step(ctx, w, runner, handle, m.toTell(w)+said, func(toolName string) {
+			reply, waited, err = m.step(ctx, w, runner, handle, m.toTell(w)+ask, func(toolName string) {
 				w.mu.Lock()
 				w.state.CurrentTool = toolName
 				if toolName != "" {
@@ -767,7 +785,7 @@ func (m *Manager) runWorkerLoop(w *managedWorker) {
 				w.state.Status = StatusIdle
 				goesOn := len(w.queue) > 0
 				w.mu.Unlock()
-				if !goesOn {
+				if !goesOn && !looks {
 					m.tellHalfway(w)
 				}
 				continue
@@ -807,10 +825,16 @@ func (m *Manager) runWorkerLoop(w *managedWorker) {
 		// that this turn's WorkCard is there to read.
 		w.state.CurrentStep = "packaging proof"
 		stSnap := w.state
-		w.state.LastBefore, w.state.Before = w.state.Before, ""
+		if looks {
+			stSnap.Before = "" // its last work can still go on, or be taken back
+		} else {
+			w.state.LastBefore, w.state.Before = w.state.Before, ""
+		}
 		wctx := w.ctx
 		w.mu.Unlock()
-		m.did(stSnap, handle, next.task(), time.Since(turnStartedAt)-waited, nil)
+		if !looks { // an answer says little about how good or quick its work is
+			m.did(stSnap, handle, next.task(), time.Since(turnStartedAt)-waited, nil)
+		}
 		m.persist()
 
 		m.emit(FleetEvent{
@@ -821,12 +845,13 @@ func (m *Manager) runWorkerLoop(w *managedWorker) {
 
 		// If the runner didn't publish a WorkCard manually during this turn, let
 		// the platform ProofHook package a verified WorkBlock automatically.
-		m.maybeCollectProof(wctx, w, stSnap, Turn{Prompt: next.prompt, Reply: reply}, from)
+		m.maybeCollectProof(wctx, w, stSnap, Turn{Prompt: next.prompt, Reply: reply, Look: next.look, Known: looks}, from)
 	}
 }
 
 func (m *Manager) maybeCollectProof(ctx context.Context, w *managedWorker, st AgentState, t Turn, from uint64) {
 	after := m.seeChanges(ctx, st, &t)
+	t.Look = t.Look && t.Known && len(t.Files) == 0 // one that changed something did work
 	before := st.Before
 	if after == "" {
 		before = ""
@@ -938,7 +963,13 @@ func (m *Manager) ensureHydrated(ctx context.Context, w *managedWorker) error {
 // Send delivers a prompt to agentID in either ModeSteer (interrupt active turn
 // and replace pending queue) or ModeQueue (append FIFO after current turn).
 // What is said to an agent whose work is checked becomes part of that work.
+// justLook goes with a question.
+const justLook = "\n\n[This is only a question. Look at what you need and answer in a few plain sentences. You can't change anything now, so don't try.]"
+
 func (m *Manager) Send(ctx context.Context, agentID string, req SendRequest) (SendResult, error) {
+	if req.Look {
+		return m.ask(ctx, agentID, req)
+	}
 	prompt := strings.TrimSpace(req.Prompt)
 	m.mu.RLock()
 	goOn := m.goOn
@@ -963,6 +994,28 @@ func (m *Manager) Send(ctx context.Context, agentID string, req SendRequest) (Se
 		}
 	}
 	return m.send(ctx, agentID, req)
+}
+
+// ask puts a question to an agent. One that is busy, or in the middle of
+// checked work, is left alone: somebody else looks and answers.
+func (m *Manager) ask(ctx context.Context, agentID string, req SendRequest) (SendResult, error) {
+	w, err := m.resolve(agentID)
+	if err != nil {
+		return m.send(ctx, agentID, req)
+	}
+	w.mu.Lock()
+	st := w.state
+	busy := !w.stopped && (st.Status == StatusWorking || st.Status == StatusInterrupting || len(w.queue) > 0 || !st.GoesOn.IsZero())
+	w.mu.Unlock()
+	m.mu.RLock()
+	working := m.working
+	m.mu.RUnlock()
+	if !busy && (working == nil || !working(jobOf(st))) {
+		return m.send(ctx, st.ID, req)
+	}
+	aside, err := m.Spawn(ctx, SpawnSpec{Name: st.Name + " question", Project: st.Project, Cwd: st.Cwd,
+		NoReasoning: st.NoReasoning, Look: true, InitialPrompt: req.Prompt})
+	return SendResult{AgentID: aside.ID, Mode: ModeQueue}, err
 }
 
 func (m *Manager) send(ctx context.Context, agentID string, req SendRequest) (SendResult, error) {
@@ -990,16 +1043,17 @@ func (m *Manager) send(ctx context.Context, agentID string, req SendRequest) (Se
 		w.mu.Unlock()
 		return SendResult{}, ErrAlreadyEnded
 	}
+	said := queuedPrompt{prompt: prompt, continues: req.Continues, about: req.About, round: req.Round, look: req.Look}
 	interrupted := false
 	if mode == ModeSteer {
 		// Replace any stale queued work and interrupt an active turn immediately.
-		w.queue = []queuedPrompt{{prompt: prompt, continues: req.Continues, about: req.About, round: req.Round}}
+		w.queue = []queuedPrompt{said}
 		if w.state.Status == StatusWorking {
 			w.state.Status = StatusInterrupting
 			interrupted = true
 		}
 	} else {
-		w.queue = append(w.queue, queuedPrompt{prompt: prompt, continues: req.Continues, about: req.About, round: req.Round})
+		w.queue = append(w.queue, said)
 	}
 	depth := len(w.queue)
 	id := w.state.ID

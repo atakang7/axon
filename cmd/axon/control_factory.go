@@ -56,6 +56,8 @@ func (h *controlAgentHandle) Configure(patch control.ConfigPatch) error {
 	return nil
 }
 
+func (h *controlAgentHandle) Look(only bool) { h.agent.LookOnly(only) }
+
 func (h *controlAgentHandle) Close() error { return h.agent.Close() }
 
 func (h *controlAgentHandle) handleEvent(_ context.Context, e axon.Event) {

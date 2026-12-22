@@ -76,6 +76,7 @@ type Agent struct {
 
 	// Config.ExcludeBuiltins, kept so Reset rebinds the same tool set.
 	excludeBuiltins []string
+	lookOnly        bool // only the tools that change nothing: see LookOnly
 
 	// Background-process registry; per-agent so Close/Reset don't affect others.
 	shells *BackgroundShells

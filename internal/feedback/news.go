@@ -184,6 +184,9 @@ func (r *Router) Listen(ctx context.Context, after int64, each func(News) error)
 // now, and what is asked. No IDs, no agents, no cards.
 func line(c control.WorkCard) string {
 	head := sentence(c.Headline)
+	if c.Look && c.Summary != "" { // they asked, so they get the answer and not its title
+		head = sentence(c.Summary)
+	}
 	if c.Project != "" && !strings.Contains(strings.ToLower(head), strings.ToLower(c.Project)) {
 		head = c.Project + ": " + head
 	}
