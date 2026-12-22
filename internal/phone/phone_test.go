@@ -322,3 +322,34 @@ func TestOnlyTheNewestMessagesAreKept(t *testing.T) {
 		t.Error("the oldest is still there")
 	}
 }
+
+// A worker can be done, or give up, before Axon has said that it began.
+func TestTheAnswerComesBeforeTheNews(t *testing.T) {
+	fast(t)
+	g, f := newPlace(), &fakeFeedback{news: make(chan feedback.News)}
+	p := &Phone{Feedback: f, Kinds: g.kinds(), File: filepath.Join(t.TempDir(), "phone.json"), Away: func() bool { return true },
+		Ask: func(context.Context, string) (string, error) {
+			f.news <- feedback.News{ID: 1, Line: "It is ready."}
+			time.Sleep(200 * time.Millisecond)
+			return "On it.", nil
+		}}
+	if err := store(p.File, pairing); err != nil {
+		t.Fatal(err)
+	}
+	start(t, p)
+	g.ups <- Event{Mark: 1, ID: "a", Text: "build it"}
+	var said []string
+	for len(said) < 2 {
+		select {
+		case c := <-g.calls:
+			if strings.HasPrefix(c, "Say") {
+				said = append(said, c)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatalf("only %q", said)
+		}
+	}
+	if !strings.Contains(said[0], "On it.") || !strings.Contains(said[1], "It is ready.") {
+		t.Errorf("the phone shows %q", said)
+	}
+}

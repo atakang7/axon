@@ -65,6 +65,7 @@ type Phone struct {
 	mu    sync.Mutex
 	pair  Pairing
 	notes map[string]string // what the voice notes heard so far say
+	busy  chan struct{}     // closed once the message being answered is answered
 	// sending is read-held from a message leaving until what it is about is
 	// kept: the user can answer before we hear that it arrived.
 	sending sync.RWMutex
@@ -184,8 +185,28 @@ func (p *Phone) serve(ctx context.Context, chat Chat, pair Pairing) {
 	}
 }
 
+// answerFirst is how long news waits for the answer the user is waiting for.
+// Work can fail or finish before Axon has even said that it began.
+const answerFirst = 10 * time.Second
+
+func (p *Phone) afterAnswer(ctx context.Context) {
+	p.mu.Lock()
+	busy := p.busy
+	p.mu.Unlock()
+	if busy == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, answerFirst)
+	defer cancel()
+	select {
+	case <-busy:
+	case <-ctx.Done():
+	}
+}
+
 // tell sends one piece of news, unless the user got it at the computer.
 func (p *Phone) tell(ctx, turn context.Context, chat Chat, n feedback.News) {
+	p.afterAnswer(turn)
 	for end := time.Now().Add(grace); turn.Err() == nil && !p.Away() && time.Now().Before(end); {
 		sleep(turn, grace/30)
 	}
@@ -226,6 +247,11 @@ func (p *Phone) tell(ctx, turn context.Context, chat Chat, n feedback.News) {
 // heard answers one message. It returns the mark of a "stop" that came
 // meanwhile, or 0.
 func (p *Phone) heard(ctx context.Context, chat Chat, m Event) (stopped int64) {
+	busy := make(chan struct{})
+	defer close(busy)
+	p.mu.Lock()
+	p.busy = busy
+	p.mu.Unlock()
 	text := strings.TrimSpace(m.Text)
 	say := func(line, to string) {
 		// An answer took work to get: a short loss of the network must not eat it.
