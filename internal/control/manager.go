@@ -1117,13 +1117,16 @@ func (m *Manager) Configure(ctx context.Context, agentID string, patch ConfigPat
 	if patch.Seconds != nil {
 		return m.move(ctx, agentID, time.Duration(min(max(*patch.Seconds, 0), 1<<30))*time.Second)
 	}
-	w, err := m.resolve(agentID)
-	if err != nil {
-		return AgentState{}, err
-	}
 	if patch.Model != nil {
 		norm := NormalizeModel(*patch.Model)
 		patch.Model = &norm
+	}
+	w, err := m.resolve(agentID)
+	if err != nil {
+		if st, ok, lerr := m.configureLater(agentID, patch); ok || lerr != nil {
+			return st, lerr
+		}
+		return AgentState{}, err
 	}
 	w.mu.Lock()
 	hdl := w.handle

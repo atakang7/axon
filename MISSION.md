@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- "Use the better model for that" also holds for work that hasn't started. Until now it failed when the work still waited for its time or for a computer that is off, because only a running agent could be told. The wish is now written on the waiting work, and it starts that way. Not covered: an agent already at work on a computer that is off now.
+
 - One at a time writes in the memory. The voice, the background part and the phone command share one file, and whoever tidied it up tried to pick up afterwards what others had said meanwhile. On Windows, now and then, words were still lost that way: the test caught it in two runs. That guessing is gone. A lock beside the file (`stream.lock`) lets one process have it at a time, and the system takes it back from one that dies.
 
 - A wish said while Axon starts again isn't refused. The background part ends and comes back by itself, after every update for one, and whatever was said to the voice in that second or two failed with "connection refused". Now the voice waits up to eight seconds for it to come back. Nothing has been sent at that point, so nothing is done twice; one that stays away is waited for once, not on every sentence.

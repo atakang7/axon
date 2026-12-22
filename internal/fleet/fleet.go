@@ -358,7 +358,7 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 		return c.move(ctx, in.Machine, in.AgentID, in.Seconds)
 
 	case "configure":
-		cp, target, err := c.agent(ctx, in.Machine, in.AgentID, false)
+		cp, target, err := c.agent(ctx, in.Machine, in.AgentID, true)
 		if err != nil {
 			return errJSON(err), "configure FAILED: " + err.Error()
 		}

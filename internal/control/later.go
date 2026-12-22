@@ -475,6 +475,37 @@ func (m *Manager) move(ctx context.Context, id string, in time.Duration) (AgentS
 	return m.laterState(*moved), nil
 }
 
+// configureLater has waiting work done the way patch says once it starts.
+func (m *Manager) configureLater(id string, patch ConfigPatch) (st AgentState, ok bool, err error) {
+	l := m.laterKept()
+	if l == nil {
+		return st, false, nil
+	}
+	err = l.change(func(all []laterWork) []laterWork {
+		for i := range all {
+			w := &all[i]
+			if w.ID != id || w.Spec.End != "" {
+				continue
+			}
+			if patch.Model != nil {
+				w.Spec.Model = *patch.Model
+			}
+			if patch.Mode != nil {
+				w.Spec.Mode = *patch.Mode
+			}
+			if patch.NoReasoning != nil {
+				w.Spec.NoReasoning = *patch.NoReasoning
+			}
+			if patch.ContextLimit != nil {
+				w.Spec.ContextLimit = *patch.ContextLimit
+			}
+			st, ok = m.laterState(*w), true
+		}
+		return all
+	})
+	return st, ok, err
+}
+
 // StartDue starts the work whose time has come on this machine. A computer that
 // slept through it starts it when it wakes.
 func (m *Manager) StartDue(ctx context.Context) (refused []NotTaken) {

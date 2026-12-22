@@ -562,3 +562,32 @@ func TestWhatWaitsCanBeMoved(t *testing.T) {
 		t.Fatal(line, out)
 	}
 }
+
+// How work is done can be said until it starts, on a computer that is off too.
+func TestWhatWaitsCanBeDoneAnotherWay(t *testing.T) {
+	s := newShopIsAway(t)
+	if err := s.lab.KeepLater(filepath.Join(t.TempDir(), "later.json")); err != nil {
+		t.Fatal(err)
+	}
+	s.say(t, inASecond)
+	if out, line := s.say(t, `{"action":"configure","agent_id":"my shop","model":"big-one","no_reasoning":true}`); !strings.HasPrefix(line, "configured") {
+		t.Fatal(line, out)
+	}
+	time.Sleep(1100 * time.Millisecond)
+	a := startsNow(t, s.lab)
+	if len(a) != 1 || a[0].Kind == control.KindLater || a[0].Model != "big-one" || !a[0].NoReasoning {
+		t.Fatalf("%+v", a)
+	}
+
+	s = newShopIsAway(t)
+	s.lab.off.Store(true)
+	s.say(t, `{"action":"spawn","project":"my shop","prompt":"make the button green"}`)
+	if out, line := s.say(t, `{"action":"configure","agent_id":"my shop","model":"big-one"}`); !strings.HasPrefix(line, "configured") {
+		t.Fatal(line, out)
+	}
+	s.lab.off.Store(false)
+	s.back(t)
+	if a := agents(t, s.lab); len(a) != 1 || a[0].Model != "big-one" {
+		t.Fatalf("%+v", a)
+	}
+}
