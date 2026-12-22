@@ -289,20 +289,22 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 			if gi < lastWriteGroup {
 				gctx = withDeferCheck(turnCtx)
 			}
-			for i, result := range a.runToolGroup(gctx, group) {
-				tc := group[i]
-				result = a.dedupRead(result)
-				a.session.Append(result)
-
-				blockID := a.session.Messages[len(a.session.Messages)-1].ID
-				if blockID != "" {
-					a.session.Messages[len(a.session.Messages)-1].Content = "[#" + blockID + "]\n" + result.Content
+			// Results that arrive together are saved together, before any is shown.
+			results := a.runToolGroup(gctx, group)
+			blockIDs := make([]string, len(results))
+			for i := range results {
+				results[i] = a.dedupRead(results[i])
+				a.session.Append(results[i])
+				last := &a.session.Messages[len(a.session.Messages)-1]
+				if blockIDs[i] = last.ID; last.ID != "" {
+					last.Content = "[#" + last.ID + "]\n" + results[i].Content
 				}
-
-				if err := a.session.Save(); err != nil {
-					a.emit(ctx, Event{Kind: KindError, Err: err, Text: "session not persisted"})
-				}
-
+			}
+			if err := a.session.Save(); err != nil {
+				a.emit(ctx, Event{Kind: KindError, Err: err, Text: "session not persisted"})
+			}
+			for i, result := range results {
+				tc, blockID := group[i], blockIDs[i]
 				a.emit(ctx, Event{Kind: KindToolResult, Tool: &ToolEvent{
 					ID: tc.ID, Name: tc.Function.Name, Result: result.Content, BlockID: blockID,
 				}})

@@ -111,3 +111,38 @@ func TestToolGroupsBrotherBesideReads(t *testing.T) {
 		t.Fatalf("groups = %d, first = %d; want brother+reads together, then edit, then read", len(g), len(g[0]))
 	}
 }
+
+func TestResultsThatArriveTogetherAreAllSavedBeforeAnyIsShown(t *testing.T) {
+	cfg := noToolsConfig(t)
+	say := func(s string) func(context.Context, json.RawMessage) (string, error) {
+		return func(context.Context, json.RawMessage) (string, error) { return s, nil }
+	}
+	cfg.Tools = []Tool{fnTool("lookup_a", say("first-result")), fnTool("lookup_b", say("second-result"))}
+	concurrentTools["lookup_a"], concurrentTools["lookup_b"] = true, true
+	defer delete(concurrentTools, "lookup_a")
+	defer delete(concurrentTools, "lookup_b")
+	cfg.Model = newQueueModel(scriptedReply{msg: &Msg{Role: "assistant", ToolCalls: calls("lookup_a", "lookup_b")}}, scriptedReply{msg: finalMsg("ok")})
+	var a *Agent
+	var shown []string
+	cfg.OnEvent = func(_ context.Context, e Event) {
+		if e.Kind != KindToolResult {
+			return
+		}
+		shown = append(shown, e.Tool.Name+"="+e.Tool.Result)
+		saved, err := os.ReadFile(a.session.Path())
+		if err != nil || !strings.Contains(string(saved), "first-result") || !strings.Contains(string(saved), "second-result") {
+			t.Errorf("%s was shown before both results were saved (%v)", e.Tool.Name, err)
+		}
+	}
+	a, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	if _, err := a.Step(context.Background(), "go"); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(shown, " "); got != "lookup_a=first-result lookup_b=second-result" {
+		t.Fatalf("shown %q", got)
+	}
+}
