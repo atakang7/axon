@@ -177,6 +177,7 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 	if err := json.Unmarshal([]byte(rawArgs), &in); err != nil {
 		return errJSON(err), "fleet_agents bad args"
 	}
+	in.Machine = c.called(ctx, in.Machine)
 	act := strings.ToLower(strings.TrimSpace(in.Action))
 	switch act {
 	case "list":
@@ -285,7 +286,16 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 		cp, target, err := c.agent(ctx, in.Machine, in.AgentID)
 		var none *nobody
 		if errors.As(err, &none) && strings.TrimSpace(in.Prompt) != "" {
-			// Whoever worked there is gone; the wish is still about the project.
+			// Whoever worked there is gone; the wish is still about what they made.
+			if card, ok := c.lastOf(ctx, in.Machine, in.AgentID); ok && !in.JustLook {
+				got, err := c.Feedback.Say(ctx, feedback.Words{Text: in.Prompt, CardID: card.ID, Machine: card.Machine, Heard: true})
+				if err != nil {
+					return errJSON(err), act + " FAILED: " + err.Error()
+				}
+				b, _ := json.Marshal(got)
+				return string(b), fmt.Sprintf("%s goes on from %q", got.Card.AgentID, card.Headline)
+			}
+			// Without a result it is new work in the project.
 			// If that is on a machine that is off, it waits there.
 			var away *notThere
 			_, dir, perr := c.place(ctx, in.Machine, strings.TrimSpace(in.AgentID), false)

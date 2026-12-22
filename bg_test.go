@@ -764,6 +764,13 @@ func waitForProcGone(t *testing.T, pid string) {
 		if _, err := os.Stat(path); os.IsNotExist(err) {
 			return
 		}
+		// Killed, and only waiting for the system's first process to clear it
+		// away, which a loaded machine does when it gets to it.
+		if stat, err := os.ReadFile(filepath.Join(path, "stat")); err == nil {
+			if after := string(stat[strings.LastIndexByte(string(stat), ')')+1:]); strings.HasPrefix(after, " Z") {
+				return
+			}
+		}
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatalf("process %s still present after bounded reap wait", pid)

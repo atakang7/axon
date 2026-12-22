@@ -90,6 +90,9 @@ func (c *Coordinator) agent(ctx context.Context, machine, said string) (control.
 	if len(hits) == 0 {
 		hits = loose
 	}
+	if said != "" {
+		hits = theOne(hits)
+	}
 	switch {
 	case len(hits) == 1:
 		cp, _, err := c.machine(ctx, machineOf(hits[0]))
@@ -104,6 +107,82 @@ func (c *Coordinator) agent(ctx context.Context, machine, said string) (control.
 		return nil, "", &nobody{errors.New("no agent is there")}
 	}
 	return nil, "", &nobody{fmt.Errorf("no agent is called %q; there are: %s", said, strings.Join(names, ", "))}
+}
+
+// theOne leaves whoever the user can only mean out of several on the same
+// thing: the one at work, or when all are finished, the last one.
+func theOne(hits []control.AgentState) []control.AgentState {
+	if len(hits) < 2 {
+		return hits
+	}
+	var busy []control.AgentState
+	last := hits[0]
+	for _, a := range hits {
+		if a.Status == control.StatusWorking || a.Status == control.StatusStarting || a.QueueDepth > 0 {
+			busy = append(busy, a)
+		}
+		if a.Cwd != last.Cwd || a.Project != last.Project || machineOf(a) != machineOf(last) {
+			return hits // the same name in two places is a question
+		}
+		if a.UpdatedAt.After(last.UpdatedAt) {
+			last = a
+		}
+	}
+	if len(busy) > 0 {
+		return busy
+	}
+	return []control.AgentState{last}
+}
+
+// lastOf is the last result of a worker or project the user names. Results of
+// two places are not one thing: then there is none.
+func (c *Coordinator) lastOf(ctx context.Context, machine, said string) (last control.WorkCard, ok bool) {
+	said = strings.TrimSpace(said)
+	if c.Feedback == nil || said == "" {
+		return last, false
+	}
+	all, err := c.overview(ctx, false)
+	if err != nil {
+		return last, false
+	}
+	for _, d := range all.Cards {
+		if d.AgentID == "" || d.AgentID != said && !control.About(said, d.Project, d.Cwd) {
+			continue
+		}
+		if machine != "" && !strings.EqualFold(machine, "local") && !strings.EqualFold(machine, d.Machine) {
+			continue
+		}
+		if ok && (d.Machine != last.Machine || d.Cwd != last.Cwd) {
+			return control.WorkCard{}, false
+		}
+		if !ok || d.CreatedAt.After(last.CreatedAt) {
+			last, ok = d, true
+		}
+	}
+	return last, ok
+}
+
+// called is the name of the machine the user said: "office pc" is office-pc.
+func (c *Coordinator) called(ctx context.Context, said string) string {
+	said = strings.TrimSpace(said)
+	d, ok := c.Local.(*control.HTTPClient)
+	if !ok || said == "" || strings.EqualFold(said, "local") {
+		return said
+	}
+	peers, err := d.Peers(ctx)
+	if err != nil {
+		return said
+	}
+	name := said
+	for _, p := range peers {
+		if strings.EqualFold(p.Name, said) {
+			return p.Name
+		}
+		if control.SameName(p.Name, said) {
+			name = p.Name
+		}
+	}
+	return name
 }
 
 // nobody is an agent that is not there, or no longer.
