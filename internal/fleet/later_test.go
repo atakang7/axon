@@ -709,3 +709,56 @@ func TestWordsWhoseAnswerIsLostAreHeardOnce(t *testing.T) {
 		t.Fatalf("still waits: %+v", left)
 	}
 }
+
+// Words for a worker who is gone when their computer is back are about what
+// they made: somebody goes on with that, and knows what was made.
+func TestWordsForAWorkerWhoIsGoneByThen(t *testing.T) {
+	for name, to := range map[string]string{"by id": "ID", "by machine": ""} {
+		t.Run(name, func(t *testing.T) {
+			s := newShopIsAway(t)
+			ctx := t.Context()
+			a, err := s.lab.Spawn(ctx, control.SpawnSpec{Name: "painter", Cwd: "/there/my-shop"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.lab.PublishCard(ctx, control.WorkCard{AgentID: a.ID, Cwd: a.Cwd, Project: "my-shop", Kind: control.CardDone, Headline: "The button is red"}); err != nil {
+				t.Fatal(err)
+			}
+			if to != "" {
+				to = a.ID
+			}
+			s.lab.off.Store(true)
+			if out, line := s.say(t, `{"action":"steer","machine":"lab","agent_id":"`+to+`","prompt":"make it blue"}`); !strings.Contains(line, "nobody was told yet") {
+				t.Fatal(out, line)
+			}
+			if err := s.lab.Stop(ctx, a.ID); err != nil {
+				t.Fatal(err)
+			}
+			s.lab.off.Store(false)
+			if not := s.back(t); len(not) != 0 {
+				t.Fatalf("not taken: %+v", not)
+			}
+			got := agents(t, s.lab)
+			if len(got) != 1 || got[0].Cwd != "/there/my-shop" || !strings.Contains(got[0].LastUserInput, "blue") || !strings.Contains(got[0].LastUserInput, "The button is red") {
+				t.Fatalf("on the lab: %+v", got)
+			}
+		})
+	}
+}
+
+// With results from two places nobody can tell which was meant. The user hears
+// so, and nothing is changed in the wrong one.
+func TestWordsForSomebodyGoneAreNotGuessed(t *testing.T) {
+	s := newShopIsAway(t)
+	for _, dir := range []string{"/there/my-shop", "/there/other"} {
+		if _, err := s.lab.PublishCard(t.Context(), control.WorkCard{AgentID: "gone", Cwd: dir, Kind: control.CardDone, Headline: "Ready"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.lab.off.Store(true)
+	s.say(t, `{"action":"steer","machine":"lab","prompt":"make it blue"}`)
+	s.lab.off.Store(false)
+	if not := s.back(t); len(not) != 1 || not[0].Prompt != "make it blue" || len(agents(t, s.lab)) != 0 {
+		t.Fatalf("%+v, %+v", not, agents(t, s.lab))
+	}
+}

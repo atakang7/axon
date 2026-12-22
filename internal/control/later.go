@@ -1,6 +1,7 @@
 package control
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -337,7 +338,7 @@ func (m *Manager) Back(ctx context.Context, machine string, there *HTTPClient) (
 			heard, err = tellThere(ctx, there, w)
 		}
 		if err == nil && !heard && w.Spec.End == "" {
-			err = m.startThere(ctx, there, w, projects)
+			err = m.startThere(ctx, there, afterThem(ctx, there, w), projects)
 		}
 		if Unanswered(err) {
 			return refused // away again
@@ -395,10 +396,7 @@ func tellThere(ctx context.Context, there *HTTPClient, w laterWork) (heard bool,
 		return false, fmt.Errorf("%d there could be meant", len(hits))
 	}
 	if len(hits) == 0 {
-		if w.Spec.Project == "" {
-			err = errors.New("nobody works there any more")
-		}
-		return false, err
+		return false, nil
 	}
 	_, err = there.Send(ctx, hits[0].ID, SendRequest{Prompt: w.Spec.InitialPrompt, Mode: w.Spec.Tell, Look: w.Spec.Look, Key: w.Spec.Key})
 	if errors.Is(err, ErrNotFound) { // gone just now
@@ -407,8 +405,44 @@ func tellThere(ctx context.Context, there *HTTPClient, w laterWork) (heard bool,
 	return err == nil, err
 }
 
+// afterThem is what was said to somebody who is gone by now, as work on what
+// they made: their last result says where, and what is there already.
+func afterThem(ctx context.Context, there *HTTPClient, w laterWork) laterWork {
+	if w.Spec.Tell == "" || w.Spec.Cwd != "" {
+		return w
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	all, err := there.ListCards(ctx, false)
+	if err != nil {
+		return w
+	}
+	var last WorkCard
+	for _, c := range all {
+		said := w.Spec.Project
+		if c.AgentID == "" || c.Cwd == "" || said != "" && c.AgentID != said && !About(said, c.Project, c.Cwd) {
+			continue
+		}
+		if last.Cwd != "" && last.Cwd != c.Cwd {
+			return w // two places are not one thing
+		}
+		if last.Cwd == "" || c.CreatedAt.After(last.CreatedAt) {
+			last = c
+		}
+	}
+	if last.Cwd != "" {
+		w.Spec.Name, w.Spec.Project, w.Spec.Cwd = last.Project, last.Project, last.Cwd
+		w.Spec.Runner = cmp.Or(w.Spec.Runner, last.Runner)
+		w.Spec.InitialPrompt = takeover(last, w.Spec.InitialPrompt)
+	}
+	return w
+}
+
 func (m *Manager) startThere(ctx context.Context, there *HTTPClient, w laterWork, projects []Project) error {
 	spec := w.Spec
+	if spec.Cwd == "" && spec.Project == "" && spec.Tell != "" {
+		return errors.New("nobody works there any more")
+	}
 	if spec.Cwd == "" && spec.Project != "" {
 		i := slices.IndexFunc(projects, func(p Project) bool { return SameName(p.Name, spec.Project) })
 		switch {

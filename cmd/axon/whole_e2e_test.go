@@ -238,3 +238,70 @@ func TestAWishWaitsOutALimitByItself(t *testing.T) {
 	d.wait(t)
 	t.Logf("the phone shows: %q", tg.reads(t, "shop page is ready").Text)
 }
+
+// What the user added for later, and was told is heard, is not lost with the
+// power: one yes goes on with the work and with what was to come after it.
+func TestWordsForLaterSurviveAPowerCut(t *testing.T) {
+	e := newCLIEnv(t)
+	t.Setenv("PATH", e.bin)
+	started, cut := make(chan struct{}), make(chan struct{})
+	var once, release sync.Once
+	free := func() { release.Do(func() { close(cut) }) }
+	t.Cleanup(free)
+	e.llm.reply = func(_ int, body map[string]any) []string {
+		say := func(s string) []string { return []string{textChunk(s), usageChunk(5, 5)} }
+		raw, _ := json.Marshal(body["messages"])
+		all := string(raw)
+		msgs, _ := body["messages"].([]any)
+		lastRaw, _ := json.Marshal(msgs[len(msgs)-1])
+		last := string(lastRaw)
+		switch {
+		case body["model"] == voiceRouteModel && strings.Contains(last, `"role":"tool"`):
+			return say("On it.")
+		case body["model"] == voiceRouteModel && strings.Contains(last, "yes"):
+			return say("Yes to what?")
+		case body["model"] == voiceRouteModel && strings.Contains(last, "cart"):
+			return []string{toolChunk("b2", "fleet_agents", `{"action":"queue","agent_id":"shop","prompt":"Add a cart too"}`), usageChunk(5, 5)}
+		case body["model"] == voiceRouteModel:
+			return []string{toolChunk("b1", "fleet_agents", `{"action":"spawn","name":"shop","prompt":"Build the shop page"}`), usageChunk(5, 5)}
+		case body["tools"] == nil:
+			return say("Shop page")
+		case strings.Contains(all, "Build the shop page") && strings.Contains(all, "Add a cart too"):
+			return say("The shop page is ready with a cart.")
+		}
+		once.Do(func() { close(started) })
+		<-cut
+		return say("The shop page is ready without a cart.")
+	}
+	tg := newChat(t)
+	e.writeFile(t, filepath.Join(e.userDir, ".env"), "FAKE_KEY=k\nOPENROUTER_API_KEY=k\n")
+	e.writeFile(t, filepath.Join(e.userDir, "env-state", "phone.json"), `{"token":"T","chat":7,"after":0}`)
+	t.Setenv("AXON_ENVS", "off")
+	t.Setenv("AXON_TELEGRAM_URL", tg.URL)
+	t.Setenv("AXON_OPENROUTER_URL", e.llm.srv.URL)
+	d := startAxonEnv(t, e.work)
+
+	tg.say("I want a shop page", 0)
+	tg.reads(t, "On it.")
+	select {
+	case <-started:
+	case <-time.After(20 * time.Second):
+		t.Fatal("nobody started building")
+	}
+	tg.say("and after that a cart", 0)
+	tg.reads(t, "On it.")
+	d.killDaemon() // at once: what was said is already kept
+	free()
+	time.Sleep(200 * time.Millisecond)
+	d.wait(t)
+	t.Logf("after the cut: %q", tg.reads(t, "cut off").Text)
+	tg.say("yes", 0)
+	if got := tg.reads(t, "shop page is ready"); !strings.Contains(got.Text, "with a cart") {
+		t.Errorf("the phone shows %q", got.Text)
+	}
+	select {
+	case l := <-tg.seen:
+		t.Errorf("one result, but then came %q", l.Text)
+	case <-time.After(2 * time.Second):
+	}
+}
