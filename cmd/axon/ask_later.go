@@ -41,7 +41,6 @@ type patient struct {
 
 type heldWords struct {
 	Said   []heldWord `json:"said,omitempty"`
-	Begun  int        `json:"begun,omitempty"`   // this many of them were being acted on
 	Answer []string   `json:"answers,omitempty"` // found, and not told yet
 }
 
@@ -50,6 +49,8 @@ type heldWord struct {
 	Note []byte    `json:"note,omitempty"` // a voice note nobody has heard yet
 	For  string    `json:"for,omitempty"`  // what the note answers
 	At   time.Time `json:"at"`
+	// Begun means something was being done about it.
+	Begun bool `json:"begun,omitempty"`
 }
 
 const (
@@ -66,7 +67,7 @@ func newPatient(ctx context.Context, file string, think func(context.Context, st
 	if b, err := os.ReadFile(file); err == nil {
 		_ = json.Unmarshal(b, &p.kept)
 	}
-	go p.run(len(p.kept.Said) > 0)
+	go p.run(len(p.kept.Said) > 0, slices.Clone(p.kept.Answer))
 	return p
 }
 
@@ -117,7 +118,7 @@ func (p *patient) Ask(ctx context.Context, text string) (string, error) {
 // found lets go of the first held words, and keeps their answer until it is told.
 func (p *patient) found(words int, answer string) {
 	_ = p.change(func(k *heldWords) {
-		k.Said, k.Begun = slices.Delete(k.Said, 0, min(words, len(k.Said))), 0
+		k.Said = slices.Delete(k.Said, 0, min(words, len(k.Said)))
 		if answer != "" {
 			k.Answer = append(slices.Clone(k.Answer), answer)
 		}
@@ -148,7 +149,15 @@ func (p *patient) begin() {
 	p.mu.Lock()
 	n := p.thinking
 	p.mu.Unlock()
-	_ = p.change(func(k *heldWords) { k.Begun = n })
+	p.begun(n)
+}
+
+func (p *patient) begun(n int) {
+	_ = p.change(func(k *heldWords) {
+		for i := range min(n, len(k.Said)) {
+			k.Said[i].Begun = true
+		}
+	})
 }
 
 // drop lets go of the held words from one place to another. What came in after
@@ -156,19 +165,17 @@ func (p *patient) begin() {
 func (p *patient) drop(from, to int) {
 	_ = p.change(func(k *heldWords) {
 		to = min(to, len(k.Said))
-		k.Said, k.Begun = slices.Delete(k.Said, min(from, to), to), 0
+		k.Said = slices.Delete(k.Said, min(from, to), to)
 	})
 }
 
 // open returns what is held and not begun. If Axon ended in the middle of doing
 // something, the user hears that first.
 func (p *patient) open() []heldWord {
-	p.mu.Lock()
-	n := min(p.kept.Begun, len(p.kept.Said))
-	p.mu.Unlock()
-	if n > 0 {
-		cut := p.said()[:n]
-		p.drop(0, n)
+	begun := func(w heldWord) bool { return w.Begun }
+	whole := func(w heldWord) bool { return !w.Begun }
+	if cut := slices.DeleteFunc(p.said(), whole); len(cut) > 0 {
+		_ = p.change(func(k *heldWords) { k.Said = slices.DeleteFunc(k.Said, begun) })
 		p.tell("I was cut off in the middle of what you asked: "+quoted(cut)+". Some of it may be done and some not. Ask me what is under way.", nil)
 	}
 	return p.said()
@@ -293,11 +300,8 @@ func hearAll(ctx context.Context, held []heldWord, hear func(context.Context, []
 
 // run sleeps until something is held, and then tries until it is answered. What
 // was left by an Axon that ended is tried at once.
-func (p *patient) run(left bool) {
+func (p *patient) run(left bool, answers []string) {
 	defer close(p.gone)
-	p.mu.Lock()
-	answers := slices.Clone(p.kept.Answer)
-	p.mu.Unlock()
 	for _, answer := range answers {
 		p.give(answer)
 	}
@@ -346,7 +350,7 @@ func (p *patient) retry() time.Duration {
 		p.give(answer)
 	case p.end.Err() != nil: // the next Axon goes on with it
 	case errors.As(err, &half):
-		_ = p.change(func(k *heldWords) { k.Begun = len(held) })
+		p.begun(len(held))
 		p.open()
 	case !passes(err):
 		p.giveUp(held, "")
@@ -400,7 +404,8 @@ func (p *patient) change(edit func(*heldWords)) error {
 	next := p.kept
 	next.Said = slices.Clone(next.Said)
 	edit(&next)
-	if len(next.Said) == len(p.kept.Said) && slices.Equal(next.Answer, p.kept.Answer) && next.Begun == p.kept.Begun {
+	same := func(a, b heldWord) bool { return a.Begun == b.Begun }
+	if slices.EqualFunc(next.Said, p.kept.Said, same) && slices.Equal(next.Answer, p.kept.Answer) {
 		return nil
 	}
 	b, err := json.Marshal(next)

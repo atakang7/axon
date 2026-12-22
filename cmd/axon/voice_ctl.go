@@ -103,6 +103,7 @@ type voicePorts struct {
 	// held takes back what waits there. Both are optional.
 	keep func(said []heldWord) error
 	held func(ctx context.Context) []heldWord
+	said *saidFile // outlives the voice; optional
 	// plain speaks with the computer's own voice, which needs no network, until
 	// it is through or ctx ends. Optional.
 	plain func(ctx context.Context, text string)
@@ -179,7 +180,13 @@ func newVoiceCtl(p voicePorts) *voiceCtl {
 
 func (c *voiceCtl) get() vstate   { return vstate(c.state.Load()) }
 func (c *voiceCtl) post(e vevent) { c.ev <- e }
-func (c *voiceCtl) set(s vstate)  { c.state.Store(int32(s)); c.p.show(s) }
+func (c *voiceCtl) set(s vstate) {
+	if s == vIdle || s == vError || s == vRecording {
+		c.p.said.hold() // answered, handed on or let go of
+	}
+	c.state.Store(int32(s))
+	c.p.show(s)
+}
 func (c *voiceCtl) speakLevel() float64 {
 	if p := c.speaking.Load(); p != nil {
 		return (*p).level()
@@ -337,7 +344,7 @@ func (c *voiceCtl) handle(e vevent) {
 			c.failedText = ""
 			c.failed, c.held, c.recText = nil, nil, txt
 			c.op++
-			c.startRouting(txt)
+			c.startRouting(heldWord{Text: txt, At: time.Now()})
 		} else if c.failed != nil {
 			wav := c.failed
 			c.failed = nil
@@ -370,7 +377,7 @@ func (c *voiceCtl) handle(e vevent) {
 			return
 		}
 		c.recText, c.held = e.text, e.held
-		c.startRouting(inOne(append(slices.Clone(c.held), heldWord{Text: e.text, At: time.Now()})))
+		c.startRouting(append(slices.Clone(c.held), heldWord{Text: e.text, At: time.Now()})...)
 
 	case evSpeak:
 		c.queue = append(c.queue, e)
@@ -447,7 +454,7 @@ func (c *voiceCtl) handle(e vevent) {
 		}
 
 	case evStop:
-		if s == vGenerating || s == vPlaying || s == vPaused || s == vError {
+		if s != vIdle && s != vRecording {
 			c.abort()
 			c.idle()
 		}
@@ -472,7 +479,9 @@ func (c *voiceCtl) handle(e vevent) {
 	}
 }
 
-func (c *voiceCtl) startRouting(said string) {
+func (c *voiceCtl) startRouting(words ...heldWord) {
+	c.p.said.hold(words...)
+	said := inOne(words)
 	ctx, cancel := context.WithTimeout(context.Background(), routeLimit)
 	c.cancel = cancel
 	c.set(vRouting)
@@ -569,6 +578,7 @@ func (c *voiceCtl) transcribe(wav []byte) {
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	c.cancel, c.recWav, c.recText, c.held = cancel, wav, "", nil
 	c.set(vTranscribing)
+	c.p.said.hold(heldWord{Note: wav, At: time.Now()})
 	go func() {
 		text, err := c.p.stt(ctx, wav)
 		var held []heldWord

@@ -3,7 +3,6 @@ package audio
 import (
 	"bytes"
 	"context"
-	"errors"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -194,38 +193,5 @@ func TestSentenceTTSPipeline_ParallelPrefetchStrictOrderAndBargeIn(t *testing.T)
 	}
 	if !pl2.(*fakePlayer).stopped.Load() {
 		t.Fatal("player.Stop() was not called on Abort()")
-	}
-}
-
-func TestWALSpool_ZeroLostVoiceAndCrashRecovery(t *testing.T) {
-	dir := t.TempDir()
-	spool := NewWALSpool(dir)
-
-	wav := WAVBytes(make([]byte, 640), 16000)
-	id := spool.Begin(wav)
-	spool.SaveTranscript(id, "Two-minute detailed architecture explanation for my dad's music app.")
-
-	// Simulate crash before Commit/Fail: a fresh WALSpool instance recovers both WAV and transcript!
-	recovered := NewWALSpool(dir)
-	turn, ok := recovered.LastFailed()
-	if !ok || turn.Transcript == "" || len(turn.WAV) != len(wav) {
-		t.Fatalf("crash recovery failed: ok=%v turn=%+v", ok, turn)
-	}
-
-	// Explicit Fail archives to failed/ and PopFailed pops once.
-	spool.Fail(id, errors.New("simulated network drop"))
-	popped, ok := spool.PopFailed()
-	if !ok || popped.Transcript != turn.Transcript {
-		t.Fatalf("PopFailed mismatch: %+v", popped)
-	}
-	if _, ok := spool.PopFailed(); ok {
-		t.Fatal("expected PopFailed to clear lastFailed")
-	}
-
-	// Commit removes inflight files so subsequent startup sees clean slate.
-	spool.Commit(id)
-	clean := NewWALSpool(dir)
-	if _, ok := clean.LastFailed(); ok {
-		t.Fatal("expected no orphaned turn after Commit")
 	}
 }

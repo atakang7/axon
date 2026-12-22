@@ -4,6 +4,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -371,11 +372,13 @@ func runVoice(j *voiceHub, foreground bool) error {
 	if err != nil {
 		return err
 	}
+	left := j.said.left()
 	c := newVoiceCtl(voicePortsFor(j))
 	j.ctl = c
 	j.ensureBrain(openPlayer)
 	go c.run()
 	go keepBenching(j)
+	go handOver(context.Background(), left)
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
 	go func() { <-stop; _ = l.Close() }()

@@ -330,14 +330,11 @@ func openRouterVisionChecker(key string) desk.VisionChecker {
 }
 
 // ensureBrain lazily initializes the loosely coupled v2 Personal Assistant stack
-// (Persona + Desk + Fleet + Streaming Brain + WAL Spool + SentenceTTSPipeline).
-func (j *voiceHub) ensureBrain(newPl func(rate int) (voicePlayer, error)) (*voice.Brain, *audio.SentenceTTSPipeline, *audio.WALSpool) {
+// (Persona + Desk + Fleet + Streaming Brain + SentenceTTSPipeline).
+func (j *voiceHub) ensureBrain(newPl func(rate int) (voicePlayer, error)) (*voice.Brain, *audio.SentenceTTSPipeline) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 
-	if j.spool == nil {
-		j.spool = audio.NewWALSpool(voiceDir())
-	}
 	if j.personaEng == nil {
 		j.personaEng = persona.Open(known(), voiceDir(), userName(), localProjects)
 	}
@@ -404,7 +401,7 @@ func (j *voiceHub) ensureBrain(newPl func(rate int) (voicePlayer, error)) (*voic
 			},
 		})
 	}
-	return j.brain, j.ttsPipe, j.spool
+	return j.brain, j.ttsPipe
 }
 
 // runStreamingTurn executes one full user utterance through the v2 StreamingBrain
@@ -416,7 +413,7 @@ func (j *voiceHub) runStreamingTurn(
 	newPl func(rate int) (voicePlayer, error),
 	onPlayerStart func(voicePlayer),
 ) ([]byte, error) {
-	brain, pipe, _ := j.ensureBrain(newPl)
+	brain, pipe := j.ensureBrain(newPl)
 	sess := pipe.StartStream(ctx, func(pl audio.PCMPlayer) {
 		if b, ok := pl.(pcmPlayerBridge); ok && onPlayerStart != nil {
 			onPlayerStart(b.vp)
@@ -429,6 +426,9 @@ func (j *voiceHub) runStreamingTurn(
 
 	res, err := brain.HandleStream(ctx, said, sess.PushToken, func(toolName string) {
 		if toolName != "" {
+			if ctx.Err() == nil {
+				j.said.begin()
+			}
 			fmt.Printf("voice tool -> %s\n", toolName)
 			hudShow(hudWork, 0)
 		}

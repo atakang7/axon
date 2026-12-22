@@ -377,7 +377,7 @@ type voiceHub struct {
 	front      atomic.Pointer[frontWindow] // seen when the user began to speak
 	mu         sync.Mutex
 	mem        *voice.CompanionMemory
-	spool      *audio.WALSpool
+	said       *saidFile
 	ttsPipe    *audio.SentenceTTSPipeline
 	personaEng *persona.Engine
 	deskTools  *desk.Toolset
@@ -516,7 +516,7 @@ func voiceCmd(args []string) error {
 	if key == "" {
 		return errors.New("Axon isn't set up yet. Run: axon setup")
 	}
-	j := &voiceHub{key: key}
+	j := &voiceHub{key: key, said: &saidFile{dir: filepath.Join(voiceDir(), "unsaid")}}
 	switch {
 	case len(args) == 2 && args[0] == "-file": // test: route a recorded clip, speak, exit
 		wav, err := os.ReadFile(args[1])

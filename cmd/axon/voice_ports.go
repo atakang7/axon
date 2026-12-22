@@ -26,26 +26,16 @@ func voicePortsFor(j *voiceHub) voicePorts {
 		},
 		warm: warmHTTP,
 		stt: func(ctx context.Context, wav []byte) (string, error) {
-			_, _, spool := j.ensureBrain(openPlayer)
-			walID := spool.Begin(wav)
-			txt, err := transcribe(ctx, j.key, wav)
-			if err != nil {
-				spool.Fail(walID, err)
-				return "", err
-			}
-			spool.SaveTranscript(walID, txt)
-			return txt, nil
+			return transcribe(ctx, j.key, wav)
 		},
 		streamTurn: func(ctx context.Context, said string, onPlayer func(voicePlayer)) ([]byte, error) {
-			_, _, spool := j.ensureBrain(openPlayer)
 			pcm, err := j.runStreamingTurn(ctx, said, openPlayer, onPlayer)
-			if err != nil {
-				spool.Fail("", err)
-				return pcm, err
+			if err == nil && ctx.Err() == nil {
+				j.said.hold()
 			}
-			spool.Commit("")
-			return pcm, nil
+			return pcm, err
 		},
+		said: j.said,
 		tts: func(ctx context.Context, text string, out func([]byte)) error {
 			return speakStream(ctx, j.key, text, out)
 		},

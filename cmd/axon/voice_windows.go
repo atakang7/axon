@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -402,12 +403,14 @@ func runVoice(j *voiceHub, foreground bool) error {
 	if _, err := windows.CreateMutex(nil, false, name); err == windows.ERROR_ALREADY_EXISTS {
 		return fmt.Errorf("axon voice is already running")
 	}
+	left := j.said.left()
 	c := newVoiceCtl(voicePortsFor(j))
 	j.ctl = c
 	j.ensureBrain(openPlayer)
 	hudShow, hudWorking, hudSpeakLevel = hud.set, hud.setWorking, c.speakLevel
 	go c.run()
 	go keepBenching(j)
+	go handOver(context.Background(), left)
 
 	runtime.LockOSThread()
 	w := newHUD(c)
@@ -465,7 +468,7 @@ func runVoice(j *voiceHub, foreground bool) error {
 			}
 		case k.VK == vkStop:
 			switch c.get() {
-			case vGenerating, vPlaying, vPaused:
+			case vTranscribing, vRouting, vGenerating, vPlaying, vPaused:
 				if down {
 					send(evStop)
 				}

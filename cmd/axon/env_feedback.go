@@ -106,7 +106,7 @@ func newPhone(ctx context.Context, mgr *control.Manager, router *feedback.Router
 	think := func(ctx context.Context, text string) (string, error) {
 		ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 		defer cancel()
-		brain, _, _ := hub.ensureBrain(nil)
+		brain, _ := hub.ensureBrain(nil)
 		hub.deskTools.Send = p.Send
 		brain.Where = "They are writing from their phone, or another place that is not this computer. They may not see or hear this computer: put what they want to know in your answer, and open or play things on the computer only if they ask for that. Leave out vocal cues."
 		if elsewhere.Load() {
