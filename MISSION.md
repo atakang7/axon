@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- Closing the lid in the middle of checked work could fail that work: the time asleep counted as time the other machine was silent, and the network is not back yet when a computer wakes. Silence is now counted by tries, so a sleep of any length is no reason to give up. Not tried with a real laptop. A voice test that failed once on Windows was looking for a moment of 20 ms on a busy machine; it now holds that moment open.
+
 - **On the phone, the outcome could come before "On it."** A worker that failed at once was faster than the answer to the wish itself, so the news made no sense yet. News now waits for the answer being given in that chat, ten seconds at most. The voice already did this. Found by a test that failed one time in nine on a busy machine: 2 of 18 runs before, 0 of 30 after.
 - "Have it checked" without a name always gave the check to the same worker, even the one that built it, and when that checker could not go on the user was asked who else should. Now somebody other than the maker checks, chosen from the record, and another takes over without a word. A checker the user named is still theirs: they are asked. While testing this, one test reached the real Claude on the machine, because tests could find real agents: two runs, ten short replies. The command's tests now take real agents off the path first, and one test fails if any is still in reach.
 

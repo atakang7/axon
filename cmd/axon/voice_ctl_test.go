@@ -334,11 +334,14 @@ func TestKaraDelikInterruptions(t *testing.T) {
 		waitFor(t, c, vIdle)
 	}
 	// Right Ctrl during transcription: old job dropped, never delivered late
-	w.sttDelay = 20 * time.Millisecond
 	for i := 0; i < 20; i++ {
+		w.sttHang.Store(true) // until the key is pressed again
 		talk(c)
 		waitFor(t, c, vTranscribing)
-		talk(c)
+		c.post(vevent{kind: evKeyDown})
+		waitFor(t, c, vRecording)
+		w.sttHang.Store(false)
+		c.post(vevent{kind: evKeyUp})
 		waitFor(t, c, vIdle)
 	}
 	time.Sleep(30 * time.Millisecond)

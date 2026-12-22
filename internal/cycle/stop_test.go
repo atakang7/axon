@@ -104,6 +104,41 @@ func TestALostLookDoesNotFailTheWork(t *testing.T) {
 	}
 }
 
+// sleepyPlane is reached from a machine that sleeps in the middle of a look: it
+// wakes long after, and its network is not there yet.
+type sleepyPlane struct {
+	control.ControlPlane
+	n     atomic.Int32
+	sleep time.Duration
+}
+
+func (f *sleepyPlane) Get(ctx context.Context, id string) (control.AgentState, error) {
+	switch f.n.Add(1) {
+	case 2:
+		time.Sleep(f.sleep)
+		return control.AgentState{}, errors.New("network is unreachable")
+	case 3:
+		return control.AgentState{}, errors.New("network is unreachable")
+	}
+	return f.ControlPlane.Get(ctx, id)
+}
+
+func TestAClosedLidDoesNotFailTheWork(t *testing.T) {
+	mgr := control.NewManager("m", func(context.Context, control.SpawnSpec, string) (control.WorkerHandle, error) {
+		return funcWorker(func(string) (string, error) { return "VERDICT: PASS", nil }), nil
+	})
+	defer mgr.Stop(context.Background(), "all")
+	eng := NewEngine(&sleepyPlane{ControlPlane: mgr, sleep: 700 * time.Millisecond}, nil, mgr)
+	eng.pollDur, eng.patience = time.Millisecond, 400*time.Millisecond
+	if _, err := eng.Start(context.Background(), control.SpawnSpec{InitialPrompt: "g", Check: &control.Check{}}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "an end", func() bool { return eng.List()[0].Status != StatusRunning })
+	if st := eng.List()[0]; st.Status != StatusPassed {
+		t.Fatalf("status %s, error %q", st.Status, st.LastError)
+	}
+}
+
 // After a restart nobody waits for the verdict, so the checker goes home.
 func TestARestartLeavesNoCheckerBehind(t *testing.T) {
 	busy := make(chan string, 4)

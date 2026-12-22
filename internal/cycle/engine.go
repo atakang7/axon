@@ -562,21 +562,24 @@ func (e *Engine) runLoop(ctx context.Context, mc *managedCycle, builder, verifie
 // moment is waited for. wrong says that who's last answer was not right. It ends
 // early, with errMore, when the user says something.
 func (e *Engine) runAndWaitTurn(ctx context.Context, mc *managedCycle, who, partner member, prompt, about string, mode control.SendMode, wrong bool) (control.AgentState, error) {
-	pause, heard := e.pollDur, time.Now()
+	pause, silent := e.pollDur, time.Duration(0)
 	look := func(m member) (control.AgentState, error) {
 		for {
+			tried := time.Now()
 			st, err := m.Get(ctx, m.id)
 			switch {
 			case errors.Is(err, control.ErrNotFound), err == nil && st.Status == control.StatusStopped:
 				return st, errLetGo
 			case err == nil:
-				heard = time.Now()
+				silent = 0
 				return st, nil
-			case ctx.Err() != nil || time.Since(heard) > e.patience:
+			case ctx.Err() != nil || silent > e.patience:
 				return st, err
 			}
 			time.Sleep(pause)
 			pause = min(pause*3/2, time.Second)
+			// One try counts for half at most: while this machine sleeps, nobody else is silent.
+			silent += min(time.Since(tried), e.patience/2)
 		}
 	}
 	before, err := look(who)
