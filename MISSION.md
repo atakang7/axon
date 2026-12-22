@@ -80,6 +80,7 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- Updating is tested with the real program: two releases are built, the old one is started, and an order, a failing order and the daemon each end up in the new release, answered once and with nothing started twice. No fault found. Reading the version updates too, as the release policy says.
 - **Screenshots start sooner.** Chrome opened with a blank tab nobody used while each shot started a new one. The first
   shot now takes it: median 4.7 s against 5.4 s on this PC under limits. A shot slower than 8 s now says where its time
   went, because a page that never finishes loading took 10.5 s on GitHub's Windows machine and nothing said why. Tried and
