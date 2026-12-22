@@ -124,6 +124,36 @@ func (m *Manager) ResolvePeerClient(ctx context.Context, machine string) (*HTTPC
 	return nil, false
 }
 
+// servePeerAPI passes /v1/peer/{machine}/{rest...} on to that machine's own
+// /v1/{rest...}, so Control Center steers agents and answers cards anywhere
+// from the one page it is on.
+func (m *Manager) servePeerAPI(w http.ResponseWriter, r *http.Request) {
+	machine := r.PathValue("machine")
+	cli, ok := m.ResolvePeerClient(r.Context(), machine)
+	if !ok {
+		http.Error(w, fmt.Sprintf("unknown peer machine %q", machine), http.StatusNotFound)
+		return
+	}
+	upstream, err := url.Parse(cli.BaseURL)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	rest := r.PathValue("rest")
+	proxy := &httputil.ReverseProxy{Rewrite: func(pr *httputil.ProxyRequest) {
+		pr.Out.URL.Scheme, pr.Out.URL.Host = upstream.Scheme, upstream.Host
+		pr.Out.URL.Path, pr.Out.URL.RawPath = "/v1/"+rest, ""
+		pr.Out.Host = upstream.Host
+		// This daemon already checked where the request came from.
+		pr.Out.Header.Del("Origin")
+		pr.Out.Header.Del("Authorization")
+		if cli.Token != "" {
+			pr.Out.Header.Set("Authorization", "Bearer "+cli.Token)
+		}
+	}}
+	proxy.ServeHTTP(w, r)
+}
+
 // ServeRemotePortProxy reverse-proxies /v1/proxy/{machine}/{port}/{rest...} to
 // http://<peer-host>:<port>/{rest...} so clicking "Open Live" on a preview built
 // on a remote Tailscale node (like `lab`) works from Desktop or Phone seamlessly.

@@ -182,7 +182,7 @@ func TestE2E_RealAxonAgentThroughControlPlaneAndEnvDaemon(t *testing.T) {
 
 	daemon := &EnvDaemon{Name: "zperson", Folder: wsDir, Control: mgr}
 	cp := &control.HTTPClient{
-		BaseURL: "http://zperson.local",
+		BaseURL: "http://127.0.0.1:19336",
 		HTTP:    netx.NewClient(netx.Options{Transport: envHandlerRT{daemon.Handler()}}),
 	}
 

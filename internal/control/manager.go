@@ -36,6 +36,8 @@ type Manager struct {
 	workers       map[string]*managedWorker
 	cards         map[string]WorkCard
 	focusedCardID string
+	focusedPeer   *WorkCard // the focused card when another machine has it
+	focusedAt     time.Time // zero after a restart
 	cyclesRaw     json.RawMessage
 	history       []FleetEvent
 
@@ -249,19 +251,55 @@ func (m *Manager) LoadCyclesBlob() json.RawMessage {
 func (m *Manager) SetFocusedCard(cardID string) {
 	m.mu.Lock()
 	m.focusedCardID = strings.TrimSpace(cardID)
+	m.focusedPeer = nil
+	m.focusedAt = time.Now()
 	m.mu.Unlock()
 	m.persist()
+}
+
+// FocusPeerCard focuses a card that lives on another machine. The card itself
+// is kept, so asking what is focused never waits for that machine.
+func (m *Manager) FocusPeerCard(ctx context.Context, machine, cardID string) error {
+	cli, ok := m.ResolvePeerClient(ctx, machine)
+	if !ok {
+		return fmt.Errorf("control: unknown machine %q", machine)
+	}
+	cards, err := cli.ListCards(ctx, false)
+	if err != nil {
+		return err
+	}
+	for _, c := range cards {
+		if c.ID == cardID {
+			c.Machine = machine
+			m.mu.Lock()
+			m.focusedCardID, m.focusedPeer, m.focusedAt = "", &c, time.Now()
+			m.mu.Unlock()
+			return nil
+		}
+	}
+	return fmt.Errorf("%w: %q on %s", ErrCardNotFound, cardID, machine)
 }
 
 // FocusedCard returns the currently focused WorkCard (if still present).
 func (m *Manager) FocusedCard() (WorkCard, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
+	if m.focusedPeer != nil {
+		return *m.focusedPeer, true
+	}
 	if m.focusedCardID == "" {
 		return WorkCard{}, false
 	}
 	c, ok := m.cards[m.focusedCardID]
 	return c, ok
+}
+
+// FocusedAt is when the user opened the focused card, zero if that was before
+// this daemon started.
+func (m *Manager) FocusedAt() time.Time {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.focusedAt
 }
 
 // Timeline returns recent FleetEvents (filtered to agentID when non-empty).
@@ -851,5 +889,5 @@ func clipText(s string, maxLen int) string {
 	if len(s) <= maxLen {
 		return s
 	}
-	return s[:maxLen] + "…"
+	return strings.ToValidUTF8(s[:maxLen], "") + "…"
 }

@@ -1,0 +1,241 @@
+// Package feedback is the one place where finished work reaches the user and
+// the user's words reach whoever made it.
+//
+// It has two halves. News is what the user should hear: one plain sentence per
+// finished piece of work. Words is what they say back, wherever they say it:
+// the Router works out which result is meant and passes the words on.
+//
+// Voice, the phone, the editor and the changed site are plugins on these two.
+// None of them knows about agents or cards, and the Router knows none of them.
+package feedback
+
+import (
+	"context"
+	"errors"
+	"net"
+	"net/url"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/atakang7/axon/v2/internal/control"
+)
+
+// Work is what the Router needs from the agents' side.
+type Work interface {
+	// Cards are all results on every reachable machine, newest first.
+	Cards(ctx context.Context) []control.WorkCard
+	// Focused is the result open on a screen, and since when.
+	Focused() (control.WorkCard, time.Time, bool)
+	// Reply hands the words to the maker of a result.
+	Reply(ctx context.Context, machine, cardID string, r control.CardReply) (control.WorkCard, error)
+}
+
+// Words is something the user said about a result. Only Text or Action is
+// needed. The rest is what the plugin happens to know about where it was said.
+type Words struct {
+	Text    string `json:"text"`
+	Action  string `json:"action,omitempty"` // "approve", "stop" or empty
+	CardID  string `json:"card_id,omitempty"`
+	Machine string `json:"machine,omitempty"`
+	Project string `json:"project,omitempty"`
+	URL     string `json:"url,omitempty"`   // the page it was said on
+	File    string `json:"file,omitempty"`  // the file it was said on
+	About   string `json:"about,omitempty"` // the part pointed at: an element, some lines
+}
+
+// Receipt says who got the words.
+type Receipt struct {
+	Card control.WorkCard `json:"card"`
+	Line string           `json:"line"` // what to tell the user
+}
+
+// UnclearError means the words could be about more than one result, or none.
+// Its text is a question the user can answer.
+type UnclearError struct{ Choices []string }
+
+func (e *UnclearError) Error() string {
+	switch len(e.Choices) {
+	case 0:
+		return "I don't know which work you mean. Which project is it?"
+	case 1:
+		return "Do you mean " + e.Choices[0] + "?"
+	}
+	last := len(e.Choices) - 1
+	return "Which one do you mean: " + strings.Join(e.Choices[:last], ", ") + " or " + e.Choices[last] + "?"
+}
+
+var errNoWords = errors.New("nothing was said")
+
+// Router connects the user's words to the work, and the work's news to the user.
+type Router struct {
+	work Work
+
+	mu      sync.Mutex
+	shown   control.WorkCard // the last result the user heard, saw or answered
+	shownAt time.Time
+	news    []News
+	heard   map[int64]bool
+	lastID  int64
+	subs    map[chan struct{}]struct{}
+}
+
+func New(work Work) *Router {
+	return &Router{work: work, heard: map[int64]bool{}, subs: map[chan struct{}]struct{}{}}
+}
+
+// Say delivers the user's words to the maker of the result they are about.
+func (r *Router) Say(ctx context.Context, w Words) (Receipt, error) {
+	w.Text, w.Action = strings.TrimSpace(w.Text), strings.TrimSpace(w.Action)
+	if w.Text == "" && w.Action == "" {
+		return Receipt{}, errNoWords
+	}
+	card, err := r.Subject(ctx, w)
+	if err != nil {
+		return Receipt{}, err
+	}
+	text := w.Text
+	if about := strings.TrimSpace(w.About); about != "" && text != "" {
+		text += "\n\nThe user was pointing at this: " + about
+	}
+	// Queued, so a second remark never throws away the first.
+	got, err := r.work.Reply(ctx, card.Machine, card.ID, control.CardReply{Text: text, Action: w.Action, Mode: control.ModeQueue})
+	if err != nil {
+		return Receipt{}, err
+	}
+	if got.Machine == "" {
+		got.Machine = card.Machine
+	}
+	r.show(got)
+	line := "On it."
+	switch strings.ToLower(w.Action) {
+	case "approve":
+		line = "Good."
+	case "stop":
+		line = "Stopped."
+	}
+	return Receipt{Card: got, Line: line}, nil
+}
+
+// Subject is the result the words are about. What the plugin knows for sure
+// comes first, then what the user has in front of them, then what they heard
+// last. It never guesses between two.
+func (r *Router) Subject(ctx context.Context, w Words) (control.WorkCard, error) {
+	placed := w.CardID != "" || w.URL != "" || w.File != "" || w.Project != ""
+	if !placed {
+		if c, ok := r.inFront(); ok {
+			return c, nil
+		}
+	}
+	cards := r.work.Cards(ctx)
+	if placed {
+		var hits []control.WorkCard
+		for _, c := range cards {
+			if about(c, w) {
+				hits = append(hits, c)
+			}
+		}
+		if len(hits) == 0 {
+			return control.WorkCard{}, &UnclearError{}
+		}
+		best := hits[0] // newest first
+		if w.File != "" {
+			for _, c := range hits { // the innermost folder made it
+				if len(c.Cwd) > len(best.Cwd) {
+					best = c
+				}
+			}
+		}
+		return best, nil
+	}
+
+	// Nothing was shown yet: only a single open result is unmistakable.
+	var open []control.WorkCard
+	names := []string{}
+	seen := map[string]bool{}
+	for _, c := range cards {
+		if c.Status != control.CardOpen {
+			continue
+		}
+		open = append(open, c)
+		if n := nameOf(c); !seen[n] && len(names) < 3 {
+			seen[n] = true
+			names = append(names, n)
+		}
+	}
+	if len(open) > 0 && len(names) == 1 {
+		return open[0], nil
+	}
+	return control.WorkCard{}, &UnclearError{Choices: names}
+}
+
+// inFront is the result the user opened or heard last, whichever is newer.
+func (r *Router) inFront() (control.WorkCard, bool) {
+	r.mu.Lock()
+	shown, at := r.shown, r.shownAt
+	r.mu.Unlock()
+	focused, since, ok := r.work.Focused()
+	if ok && (shown.ID == "" || since.After(at)) {
+		return focused, true
+	}
+	return shown, shown.ID != ""
+}
+
+func (r *Router) show(c control.WorkCard) {
+	r.mu.Lock()
+	r.shown, r.shownAt = c, time.Now()
+	r.mu.Unlock()
+}
+
+func about(c control.WorkCard, w Words) bool {
+	if w.CardID != "" && c.ID != w.CardID {
+		return false
+	}
+	if w.Machine != "" && !strings.EqualFold(c.Machine, w.Machine) {
+		return false
+	}
+	if w.Project != "" && !strings.EqualFold(c.Project, w.Project) && !strings.EqualFold(filepath.Base(c.Cwd), w.Project) {
+		return false
+	}
+	if w.URL != "" && !samePage(c.LiveURL, w.URL) {
+		return false
+	}
+	return w.File == "" || inside(c.Cwd, w.File)
+}
+
+// samePage compares what serves two addresses; the path is whatever part of
+// the site the user is on.
+func samePage(a, b string) bool {
+	ua, errA := url.Parse(a)
+	ub, errB := url.Parse(b)
+	if errA != nil || errB != nil || ua.Host == "" || ub.Host == "" || ua.Port() != ub.Port() {
+		return false
+	}
+	return strings.EqualFold(ua.Hostname(), ub.Hostname()) || (loopback(ua.Hostname()) && loopback(ub.Hostname()))
+}
+
+func loopback(host string) bool {
+	ip := net.ParseIP(host)
+	return strings.EqualFold(host, "localhost") || (ip != nil && (ip.IsLoopback() || ip.IsUnspecified()))
+}
+
+func inside(dir, file string) bool {
+	if dir == "" {
+		return false
+	}
+	if runtime.GOOS == "windows" {
+		dir, file = strings.ToLower(dir), strings.ToLower(file)
+	}
+	rel, err := filepath.Rel(dir, file)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// nameOf is what the user would call the work.
+func nameOf(c control.WorkCard) string {
+	if c.Project != "" {
+		return c.Project
+	}
+	return c.Headline
+}

@@ -1,0 +1,92 @@
+package axon
+
+import (
+	"encoding/json"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// What Control Center (/board) needs beyond agents, cards and cycles: the
+// projects on this machine and what axon voice knows about the user.
+
+// sameSite tells the user's own clients from a website open in their browser.
+// This machine and the tailnet are trusted by address, and a browser shares
+// that address with every page in it, so a page's requests are only taken from
+// a page this daemon served.
+func sameSite(r *http.Request) bool {
+	if o := r.Header.Get("Origin"); o != "" {
+		u, err := url.Parse(o)
+		if err != nil || !strings.EqualFold(u.Host, r.Host) {
+			return false
+		}
+	}
+	// A website can also point its own name at 127.0.0.1. Its pages then share
+	// this daemon's origin, but still carry that name.
+	from, _, _ := net.SplitHostPort(r.RemoteAddr)
+	if ip := net.ParseIP(from); ip == nil || !ip.IsLoopback() {
+		return true
+	}
+	host := r.Host
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	host = strings.ToLower(strings.Trim(host, "[]"))
+	return host == "localhost" || net.ParseIP(host) != nil ||
+		!strings.Contains(host, ".") || strings.HasSuffix(host, ".ts.net")
+}
+
+type envProject struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+}
+
+// projects lists the folders an agent can be started in: those in
+// <folder>/projects, or in the folder itself when it has no projects folder.
+func (d *EnvDaemon) projects() []envProject {
+	out := []envProject{}
+	if d.Folder == "" {
+		return out
+	}
+	root := filepath.Join(d.Folder, "projects")
+	if info, err := os.Stat(root); err != nil || !info.IsDir() {
+		root = d.Folder
+	}
+	entries, _ := os.ReadDir(root)
+	for _, e := range entries {
+		if e.IsDir() && !strings.HasPrefix(e.Name(), ".") && !strings.HasPrefix(e.Name(), "_") {
+			out = append(out, envProject{Name: e.Name(), Path: filepath.Join(root, e.Name())})
+		}
+	}
+	return out
+}
+
+func (d *EnvDaemon) handleProjects(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, d.projects())
+}
+
+func (d *EnvDaemon) handleDossier(w http.ResponseWriter, _ *http.Request) {
+	name, sections := d.Dossier.List()
+	writeJSON(w, map[string]any{"user_name": name, "sections": sections})
+}
+
+func (d *EnvDaemon) handleDossierPut(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Category, Key, Value string }
+	if json.NewDecoder(r.Body).Decode(&in) != nil || strings.TrimSpace(in.Key) == "" || strings.TrimSpace(in.Value) == "" {
+		http.Error(w, "need category, key and value", http.StatusBadRequest)
+		return
+	}
+	d.Dossier.Upsert(in.Category, in.Key, in.Value)
+	d.handleDossier(w, r)
+}
+
+func (d *EnvDaemon) handleDossierDelete(w http.ResponseWriter, r *http.Request) {
+	if !d.Dossier.Remove(r.URL.Query().Get("category"), r.URL.Query().Get("key")) {
+		http.Error(w, "no such entry", http.StatusNotFound)
+		return
+	}
+	d.handleDossier(w, r)
+}

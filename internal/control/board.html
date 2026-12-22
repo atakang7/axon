@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Axon Control Center</title>
+<style>
+:root{color-scheme:light dark;
+ --bg:light-dark(#f5f5f7,#0c0d0f);--panel:light-dark(#fff,#17181b);--sunk:light-dark(#f0f0f3,#101114);
+ --line:light-dark(#e2e2e7,#2a2c31);--text:light-dark(#1b1c1f,#ececef);--muted:light-dark(#6a6c74,#9a9ca5);
+ --accent:light-dark(#0b63ce,#6cabff);--on-accent:light-dark(#fff,#08111d);
+ --ok:light-dark(#19743c,#5fcf8a);--warn:light-dark(#8f5a00,#eab04f);--bad:light-dark(#b3261e,#ff8a80)}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 -apple-system,"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+button{background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:6px 13px;cursor:pointer;white-space:nowrap}
+button:hover{border-color:var(--muted)} button:disabled{opacity:.5;cursor:default}
+button.main{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
+button.quiet{background:none;border-color:transparent;color:var(--muted)} button.quiet:hover{color:var(--text)}
+button.danger{color:var(--bad)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+input,select,textarea{width:100%;background:var(--sunk);border:1px solid var(--line);border-radius:9px;padding:8px 11px}
+textarea{resize:vertical;min-height:104px}
+a{color:var(--accent)}
+h1,h2,h3,p{margin:0} h1{font-size:16px} h2{font-size:14px;color:var(--muted);font-weight:600;margin-bottom:10px} h3{font-size:17px;line-height:1.35}
+.muted{color:var(--muted)} .small{font-size:13px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap} .grow{flex:1;min-width:0}
+header{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--line);padding:11px 24px}
+#pill{font-size:13px;color:var(--muted)} #pill::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--muted);margin-right:7px}
+#pill.working::before{background:var(--warn)} #pill.ready::before{background:var(--ok)} #pill.off::before{background:var(--bad)}
+main{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:32px;max-width:1180px;margin:0 auto;padding:24px}
+.stack{display:grid;grid-template-columns:minmax(0,1fr);gap:14px} aside{display:grid;gap:26px;align-content:start}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px 20px;display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0}
+.card.focused{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)} .card.resolved{opacity:.65}
+.card ul{margin:0;padding-left:18px} .card li,.card h3,.card p{overflow-wrap:anywhere}
+.tag{font-size:13px} .tag.pass{color:var(--ok)} .tag.fail,.tag.error{color:var(--bad)} .tag.working{color:var(--warn)}
+.shot{display:block;max-width:100%;max-height:420px;border-radius:10px;border:1px solid var(--line);cursor:zoom-in}
+.tabs button{padding:3px 11px;font-size:13px} .tabs button[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
+.ask{background:var(--sunk);border-radius:10px;padding:10px 13px}
+details summary{cursor:pointer;color:var(--muted);font-size:13px}
+pre{margin:8px 0 0;background:var(--sunk);border-radius:10px;padding:12px;overflow:auto;max-height:420px;font:12.5px/1.55 ui-monospace,"Cascadia Code",Menlo,monospace}
+pre .a{color:var(--ok)} pre .d{color:var(--bad)} pre .h{color:var(--accent)}
+.item{width:100%;text-align:left;white-space:normal;padding:10px 13px;display:grid;gap:2px;border-radius:11px}
+.item b{font-weight:600} .item span{overflow-wrap:anywhere}
+.empty{color:var(--muted);padding:34px 20px;text-align:center;border:1px dashed var(--line);border-radius:14px}
+dialog{border:1px solid var(--line);border-radius:16px;background:var(--panel);color:var(--text);padding:22px;width:min(560px,calc(100vw - 28px));max-height:calc(100dvh - 40px);overflow:auto}
+dialog::backdrop{background:rgb(0 0 0/.42)}
+dialog form,dialog .stack{display:grid;gap:14px} label{display:grid;gap:5px;font-size:13px;color:var(--muted)} label>*{font-size:15px;color:var(--text)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+#agent{margin:0 0 0 auto;height:100dvh;max-height:none;width:min(480px,100vw);border-radius:0;border-width:0 0 0 1px}
+#zoom{width:auto;max-width:96vw;padding:0} #zoom img{display:block;max-width:96vw;max-height:94vh}
+.log{list-style:none;margin:0;padding:0;display:grid;gap:5px;max-height:300px;overflow:auto} .log li{display:grid;grid-template-columns:66px 1fr;gap:10px;font-size:13px;overflow-wrap:anywhere}
+.fact{display:grid;grid-template-columns:130px 1fr auto auto;gap:8px;align-items:center}
+#toast{position:fixed;left:50%;bottom:24px;translate:-50% 0;background:var(--text);color:var(--bg);border-radius:10px;padding:9px 16px;font-size:14px;max-width:90vw;z-index:9}
+@media(max-width:820px){main{grid-template-columns:minmax(0,1fr);padding:16px;gap:26px} header{padding:10px 16px} .fact{grid-template-columns:1fr auto auto}.fact .k{grid-column:1/-1}}
+</style></head><body>
+<header class="row">
+  <h1>Axon</h1><span id="pill" role="status">Connecting</span><span class="grow"></span>
+  <button class="quiet" id="knows">What Axon knows</button>
+  <button class="quiet danger" id="stopall">Stop everything</button>
+  <button id="newcycle">New cycle</button><button class="main" id="newtask">New task</button>
+</header>
+<main>
+  <section><div class="row"><h2 class="grow" id="feedtitle">Needs you</h2><button class="quiet small" id="older"></button></div><div id="cards" class="stack"></div></section>
+  <aside>
+    <section><h2>Agents</h2><div id="agents" class="stack" style="gap:8px"></div></section>
+    <section id="cyclebox" hidden><h2>Cycles</h2><div id="cycles" class="stack" style="gap:8px"></div></section>
+    <section><h2>Machines</h2><div id="machines" class="small"></div></section>
+  </aside>
+</main>
+<dialog id="task" aria-label="New task"></dialog><dialog id="agent" aria-label="Agent"></dialog>
+<dialog id="facts" aria-label="What Axon knows"></dialog><dialog id="ask" aria-label="Confirm"></dialog><dialog id="zoom" aria-label="Screenshot"></dialog>
+<div id="toast" role="alert" hidden></div>
+<script>
+const $ = id => document.getElementById(id);
+// Text only ever enters the page as text nodes, so nothing an agent wrote can run.
+function h(tag, props, ...kids){
+  const el = document.createElement(tag);
+  for (const [k,v] of Object.entries(props||{})) {
+    if (v == null || v === false) continue;
+    if (k in el && k !== 'list') el[k] = v; else el.setAttribute(k, v);
+  }
+  el.append(...kids.flat().filter(x => x != null && x !== false && x !== ''));
+  return el;
+}
+const RUNNERS = {axon:'Axon', claude:'Claude', codex:'Codex', antigravity:'Antigravity'};
+const runner = r => RUNNERS[r] || r || 'Axon';
+let S = {self:'', peers:[], agents:[], cards:[]}, cycles = [], focused = '', showOld = false, open = null, online = false;
+const drafts = {}, shotOf = {}, diffOpen = {};
+const isSelf = m => !m || m === S.self;
+const key = x => (x.machine || S.self) + '/' + x.id;
+const base = m => isSelf(m) ? '/v1/' : '/v1/peer/' + encodeURIComponent(m) + '/';
+async function api(machine, path, method, body){
+  const r = await fetch(base(machine) + path, {method: method||'GET', headers: body ? {'Content-Type':'application/json'} : {}, body: body && JSON.stringify(body)});
+  const t = await r.text();
+  if (!r.ok) { let m = t; try { m = JSON.parse(t).error || t } catch {} throw new Error(m.trim() || r.statusText); }
+  return t ? JSON.parse(t) : null;
+}
+let toastT;
+function toast(msg){ const t = $('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 5000); }
+async function act(btn, fn){
+  btn.disabled = true;
+  try { await fn(); await load(); } catch(e) { toast(e.message); } finally { btn.disabled = false; }
+}
+const button = (text, cls, fn) => { const b = h('button', {type:'button', className:cls||''}, text); b.onclick = () => act(b, fn); return b; };
+function ago(t){ const s = Math.max(0, (Date.now() - new Date(t)) / 1000); return s < 60 ? 'now' : s < 3600 ? Math.floor(s/60) + ' min ago' : s < 86400 ? Math.floor(s/3600) + ' h ago' : Math.floor(s/86400) + ' d ago'; }
+function lasted(t){ const s = Math.max(0, Math.floor((Date.now() - new Date(t)) / 1000)); return s < 60 ? s + ' s' : Math.floor(s/60) + ' min ' + s%60 + ' s'; }
+
+// ---- lists: an item is redrawn only when its own data changes, so typing is never lost
+function list(box, items, draw, empty){
+  const old = box._items || new Map(), now = new Map();
+  for (const it of items) {
+    const k = key(it), sig = JSON.stringify(it), was = old.get(k);
+    if (was && (was.sig === sig || was.el.contains(document.activeElement) && document.activeElement.value)) now.set(k, was);
+    else now.set(k, {sig, el: draw(it)});
+  }
+  box._items = now;
+  const want = items.length ? [...now.values()].map(x => x.el) : empty ? [h('div', {className:'empty'}, empty)] : [];
+  [...box.children].forEach(c => { if (!want.includes(c)) c.remove(); });
+  want.forEach((el, i) => { if (box.children[i] !== el) box.insertBefore(el, box.children[i] || null); });
+}
+
+// ---- work cards
+function liveLink(c){
+  let u; try { u = new URL(c.live_url) } catch { return '' }
+  if (!/^https?:$/.test(u.protocol)) return '';
+  const local = ['localhost','127.0.0.1','0.0.0.0','[::1]'];
+  if (!local.includes(u.hostname) || isSelf(c.machine) && local.includes(location.hostname)) return u.href;
+  return '/v1/proxy/' + encodeURIComponent(c.machine || S.self) + '/' + (u.port || (u.protocol === 'https:' ? 443 : 80)) + u.pathname + u.search;
+}
+const fileURL = (c, a) => a.path ? base(c.machine) + 'artifact?path=' + encodeURIComponent(a.path) : /^https?:/.test(a.href||'') ? a.href : '';
+function diffView(text){
+  return h('pre', {}, text.split('\n').map(l => h('span', {className: /^(\+\+\+|---|diff|index|@@)/.test(l) ? 'h' : l[0] === '+' ? 'a' : l[0] === '-' ? 'd' : ''}, l + '\n')));
+}
+function shots(c){
+  const imgs = (c.artifacts||[]).filter(a => a.type === 'image' && fileURL(c, a));
+  if (!imgs.length) return null;
+  const k = key(c), img = h('img', {className:'shot', tabIndex:0});
+  const tabs = imgs.map((a, i) => { const b = h('button', {type:'button'}, a.caption || 'Screenshot ' + (i+1)); b.onclick = () => show(i); return b; });
+  const show = i => { shotOf[k] = i; img.src = fileURL(c, imgs[i]); img.alt = imgs[i].caption || 'Screenshot'; tabs.forEach((t, j) => t.setAttribute('aria-pressed', i === j)); };
+  img.onclick = () => { $('zoom').replaceChildren(h('img', {src:img.src, alt:img.alt})); $('zoom').showModal(); };
+  img.onkeydown = e => { if (e.key === 'Enter') img.onclick(); };
+  show(Math.min(shotOf[k]||0, imgs.length-1));
+  return h('div', {className:'stack', style:'gap:9px'}, imgs.length > 1 && h('div', {className:'row tabs'}, tabs), img);
+}
+function drawCard(c){
+  const k = key(c), isOpen = c.status === 'open', live = c.live_url && liveLink(c);
+  const el = h('article', {className:'card' + (isOpen ? '' : ' resolved') + (focused === k ? ' focused' : '')});
+  const verify = {pass:'Checks passed', fail:'Checks failed'}[c.verify_status];
+  const files = (c.artifacts||[]).filter(a => a.type !== 'image' && a.href !== c.live_url && fileURL(c, a));
+  const box = h('input', {placeholder: c.question ? 'Answer' : 'Ask for a change', value: drafts[k]||'', 'aria-label':'Reply'});
+  box.oninput = () => drafts[k] = box.value;
+  const reply = (action, text) => async () => { await api(c.machine, 'cards/' + encodeURIComponent(c.id) + '/reply', 'POST', {action, text}); delete drafts[k]; box.value = ''; };
+  const send = button('Reply', '', async () => { if (!box.value.trim()) { box.focus(); return; } await reply('revise', box.value.trim())(); });
+  box.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) send.click(); };
+  const diff = c.diff_text && h('details', {open: !!diffOpen[k]}, h('summary', {}, 'Changes' + (c.diff_stat ? ': ' + c.diff_stat.trim().split('\n').pop().trim() : '')));
+  if (diff) { const fill = () => { diffOpen[k] = diff.open; if (diff.open && !diff._full) { diff._full = true; diff.append(diffView(c.diff_text)); } }; diff.ontoggle = fill; fill(); }
+  el.append(...[
+    h('div', {className:'row small muted'}, h('span', {}, [c.project, runner(c.runner), !isSelf(c.machine) && c.machine, ago(c.created_at)].filter(Boolean).join(' · ')),
+      h('span', {className:'grow'}), c.kind === 'error' ? h('span', {className:'tag error'}, 'Failed') : verify && h('span', {className:'tag ' + c.verify_status}, verify)),
+    h('h3', {}, c.headline || 'Work finished'),
+    (c.core_bullets||[]).length ? h('ul', {}, c.core_bullets.slice(0,3).map(b => h('li', {}, b))) : c.summary && c.summary !== c.headline && h('p', {className:'muted'}, c.summary.slice(0,400)),
+    shots(c), c.question && h('div', {className:'ask'}, c.question),
+    (live || files.length) && h('div', {className:'row small'}, live && h('a', {href:live, target:'_blank', rel:'noreferrer'}, 'Open live'), files.map(a => h('a', {href:fileURL(c, a), target:'_blank', rel:'noreferrer'}, a.caption || (a.path||a.href).split(/[\\/]/).pop()))),
+    diff,
+    isOpen ? h('div', {className:'row'}, button('Approve', 'main', reply('approve', '')), h('div', {className:'grow', style:'min-width:180px'}, box), send,
+      button('Hand off', 'quiet', async () => taskForm(false, c)), button('Stop', 'quiet danger', reply('stop', '')))
+      : c.reply && h('p', {className:'small muted'}, 'You: ' + c.reply)
+  ].filter(Boolean));
+  if (isOpen) { el.addEventListener('pointerdown', () => focusCard(c)); el.addEventListener('focusin', () => focusCard(c)); }
+  return el;
+}
+// The card being worked on is the one voice means by "this".
+function focusCard(c){
+  const k = c ? key(c) : ''; if (k === focused) return;
+  focused = k;
+  for (const [id, x] of $('cards')._items || []) x.el.classList.toggle('focused', id === k);
+  fetch('/v1/focus', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(c ? {card_id:c.id, machine:c.machine||''} : {card_id:''})}).catch(() => {});
+}
+addEventListener('pagehide', () => { if (focused) navigator.sendBeacon('/v1/focus', '{"card_id":""}'); focused = ''; });
+
+// ---- agents and cycles
+const STATUS = {starting:'Starting', idle:'Idle', working:'Working', interrupting:'Pausing', stopped:'Stopped', error:'Failed'};
+function drawAgent(a){
+  const b = h('button', {type:'button', className:'item'}, h('b', {}, a.name || a.id),
+    h('span', {className:'small muted'}, [runner(a.runner), a.project, !isSelf(a.machine) && a.machine].filter(Boolean).join(' · ')),
+    h('span', {className:'tag ' + a.status}, STATUS[a.status] || a.status, a.status === 'working' && a.current_tool ? ': ' + a.current_tool : '', a.queue_depth ? ', ' + a.queue_depth + ' queued' : ''));
+  b.onclick = () => inspect(a); return b;
+}
+const CYCLE = {running:'Running', passed:'Passed', needs_human:'Needs you', stopped:'Stopped', error:'Failed'};
+function drawCycle(c){
+  const cls = {passed:'pass', error:'error', needs_human:'working', running:'working'}[c.status] || '';
+  return h('div', {className:'card', style:'padding:11px 13px;gap:3px'}, h('b', {}, c.name || c.goal.slice(0,60)),
+    h('span', {className:'small muted'}, 'Round ' + c.current_round + ' of ' + c.max_rounds + ', ' + runner(c.builder.runner) + ' then ' + runner(c.verifier.runner)),
+    h('div', {className:'row'}, h('span', {className:'grow tag ' + cls}, (CYCLE[c.status]||c.status) + (c.status === 'running' && c.phase ? ': ' + c.phase : '')),
+      c.status === 'running' && button('Stop', 'quiet danger small', () => api(c.machine, 'cycles/' + encodeURIComponent(c.id), 'DELETE'))),
+    c.last_error && h('span', {className:'small muted'}, c.last_error.slice(0,300)));
+}
+
+// ---- agent inspector
+function inspect(a){
+  const d = $('agent'), prompt = h('textarea', {placeholder:'Tell it what to do next', style:'min-height:76px', 'aria-label':'Message'});
+  const head = h('div', {className:'stack', style:'gap:4px'}), log = h('ul', {className:'log'}), more = h('div', {className:'stack'});
+  const id = 'agents/' + encodeURIComponent(a.id);
+  const send = mode => async () => { if (!prompt.value.trim()) { prompt.focus(); return; } await api(a.machine, id + '/send', 'POST', {prompt:prompt.value.trim(), mode}); prompt.value = ''; };
+  d.replaceChildren(h('div', {className:'stack'}, head, prompt,
+    h('div', {className:'row'}, button('Steer now', 'main', send('steer')), button('Queue for next turn', '', send('queue')), h('span', {className:'grow'}),
+      button('Pause', 'quiet', () => api(a.machine, id + '/interrupt', 'POST', {})), button('Kill', 'quiet danger', async () => { await api(a.machine, id, 'DELETE'); d.close(); })),
+    more, h('h2', {style:'margin:0'}, 'Activity'), log));
+  open = {key: key(a), refresh: async () => {
+    const now = S.agents.find(x => key(x) === key(a)) || {...a, status:'stopped'};
+    const evs = await api(a.machine, 'timeline?agent_id=' + encodeURIComponent(a.id)).catch(() => []);
+    const started = evs.filter(e => e.kind === 'turn_started').pop();
+    head.replaceChildren(h('div', {className:'row'}, h('h3', {className:'grow'}, now.name || now.id), closer(d)),
+      h('span', {className:'small muted'}, [runner(now.runner), now.model, now.machine || S.self, now.cwd].filter(Boolean).join(' · ')),
+      h('span', {className:'tag ' + now.status}, STATUS[now.status] || now.status, now.status === 'working' && started ? ' for ' + lasted(started.at) : '', now.current_tool ? ', using ' + now.current_tool : ''));
+    const card = S.cards.filter(c => c.agent_id === a.id && (c.machine||S.self) === (a.machine||S.self) && c.diff_stat).sort((x,y) => x.created_at < y.created_at ? 1 : -1)[0];
+    const files = card ? card.diff_stat.split('\n').filter(l => l.includes('|')).map(l => l.trim()) : [];
+    more.replaceChildren(...[now.last_error && h('div', {className:'ask tag error'}, now.last_error),
+      now.last_user_input && h('div', {}, h('h2', {style:'margin:0'}, 'Asked'), h('p', {}, now.last_user_input.slice(0,600))),
+      (now.last_reply||now.last_summary) && h('details', {open: more.querySelector('details') ? more.querySelector('details').open : false}, h('summary', {}, 'Last answer'), h('pre', {style:'white-space:pre-wrap'}, now.last_reply||now.last_summary)),
+      files.length && h('div', {}, h('h2', {style:'margin:0'}, 'Files changed'), h('pre', {}, files.join('\n')))].filter(Boolean));
+    log.replaceChildren(...evs.slice().reverse().map(e => h('li', {}, h('span', {className:'muted'}, new Date(e.at).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit', second:'2-digit'})), h('span', {}, eventText(e)))));
+    if (!evs.length) log.replaceChildren(h('li', {}, h('span', {className:'muted'}, 'None yet')));
+  }};
+  d.showModal(); open.refresh();
+}
+$('agent').onclose = () => open = null;
+function eventText(e){
+  const what = {agent_started:'Started', turn_started:'New turn', tool_started:'Using', tool_finished:'Finished', turn_done:'Turn done', agent_error:'Failed', configured:'Settings changed', agent_stopped:'Stopped', card_published:'Card ready', card_resolved:'Card answered'}[e.kind] || e.kind;
+  return e.summary ? what + (e.kind === 'tool_started' || e.kind === 'tool_finished' ? ' ' : ': ') + e.summary : what;
+}
+
+// ---- dialogs
+function closer(d){ const b = h('button', {type:'button', className:'quiet'}, 'Close'); b.onclick = () => d.close(); return b; }
+const options = (list, sel) => list.map(([v, t]) => h('option', {value:v, selected:v === sel}, t));
+const field = (text, input) => h('label', {}, text, input);
+async function taskForm(cycle, from){
+  const d = $('task'), up = S.peers.filter(p => p.online || p.local).map(p => [p.name, p.name]);
+  const machine = h('select', {}, options(up, from ? from.machine || S.self : S.self)), project = h('input', {placeholder:'Pick or type a folder', required:true, value: from ? from.cwd || from.project || '' : ''});
+  project.setAttribute('list', 'projects');
+  const known = h('datalist', {id:'projects'});
+  const fill = async () => known.replaceChildren(...(await api(machine.value, 'projects').catch(() => [])).map(p => h('option', {value:p.name})));
+  machine.onchange = fill; fill();
+  const who = sel => h('select', {}, options(Object.entries(RUNNERS), sel));
+  const other = from && from.runner !== 'claude' ? 'claude' : 'axon';
+  const run = who(from ? other : 'axon'), check = who('claude'), rounds = h('input', {type:'number', min:1, max:8, value:3}), model = h('input', {placeholder:'Default'});
+  const prompt = h('textarea', {required:true, placeholder: cycle ? 'What should be true when it is done?' : 'What should it do?',
+    value: from ? 'Take over this work from ' + runner(from.runner) + '. The changes so far are in this folder.\n\nDone so far: ' + (from.headline||'') + (from.core_bullets||[]).map(b => '\n- ' + b).join('') + (from.question ? '\n\nOpen question: ' + from.question : '') + '\n\nNext: ' : ''});
+  const go = h('button', {className:'main'}, from ? 'Hand off' : cycle ? 'Start cycle' : 'Start'), cancel = closer(d); cancel.textContent = 'Cancel';
+  const f = h('form', {}, h('h3', {}, from ? 'Hand off' : cycle ? 'New cycle' : 'New task'), cycle && h('p', {className:'small muted'}, 'One agent builds, another checks it, and they repeat until it passes.'),
+    h('div', {className:'two'}, field('Machine', machine), field('Project', project)), known,
+    cycle ? h('div', {className:'two'}, field('Builds', run), field('Checks', check)) : h('div', {className:'two'}, field('Agent', run), field('Model', model)),
+    cycle && field('Most rounds', rounds), field(cycle ? 'Goal' : 'Task', prompt), h('div', {className:'row', style:'justify-content:flex-end'}, cancel, go));
+  f.onsubmit = e => { e.preventDefault(); act(go, async () => {
+    const at = project.value.trim(), text = prompt.value.trim(), m = machine.value;
+    // The daemon that has the folder runs the work.
+    if (cycle) await api(m, 'cycles', 'POST', {project:at, goal:text, max_rounds:+rounds.value||3, builder:{runner:run.value}, verifier:{runner:check.value}});
+    else await api(m, 'agents/spawn', 'POST', {runner:run.value, project:from ? from.project : at, cwd:from ? at : '', model:model.value.trim(), initial_prompt:text});
+    d.close();
+  }); };
+  d.replaceChildren(f); d.showModal(); (from ? prompt : project).focus();
+}
+async function facts(){
+  const d = $('facts'), body = h('div', {className:'stack'});
+  const draw = data => body.replaceChildren(...data.sections.map(s => h('section', {className:'stack', style:'gap:8px'}, h('h2', {style:'margin:0'}, s.title),
+    s.entries.map(e => row(s.category, e.key, e.value)), row(s.category, '', ''))));
+  const row = (category, k, v) => {
+    const name = k ? h('span', {className:'k small'}, k) : h('input', {className:'k', placeholder:'New', 'aria-label':'Name'}), val = h('input', {value:v, placeholder:k ? '' : 'What to remember', 'aria-label':k || 'Value'});
+    const save = button(k ? 'Save' : 'Add', '', async () => { const n = k || name.value.trim(); if (!n || !val.value.trim()) return; draw(await api('', 'dossier', 'PUT', {category, key:n, value:val.value.trim()})); });
+    const del = k ? button('Delete', 'quiet danger', async () => draw(await api('', 'dossier?category=' + encodeURIComponent(category) + '&key=' + encodeURIComponent(k), 'DELETE'))) : h('span');
+    if (k) { save.hidden = true; val.oninput = () => save.hidden = val.value === v; }
+    return h('div', {className:'fact'}, name, val, save, del);
+  };
+  try { draw(await api('', 'dossier')); } catch(e) { toast(e.message); return; }
+  d.replaceChildren(h('div', {className:'stack'}, h('div', {className:'row'}, h('h3', {className:'grow'}, 'What Axon knows about you'), closer(d)), body)); d.showModal();
+}
+$('newtask').onclick = () => taskForm(false); $('newcycle').onclick = () => taskForm(true); $('knows').onclick = facts;
+$('stopall').onclick = () => {
+  const d = $('ask'), no = closer(d); no.textContent = 'Cancel';
+  d.replaceChildren(h('div', {className:'stack'}, h('h3', {}, 'Stop every agent and cycle?'), h('p', {className:'muted'}, 'This covers every connected machine. Files they already changed stay as they are.'),
+    h('div', {className:'row', style:'justify-content:flex-end'}, no, button('Stop everything', 'danger', async () => {
+      // Cycles first, or one would start its next agent.
+      await Promise.allSettled(cycles.filter(c => c.status === 'running').map(c => api(c.machine, 'cycles/' + encodeURIComponent(c.id), 'DELETE')));
+      const up = S.peers.filter(p => p.online || p.local), done = await Promise.allSettled(up.map(p => api(p.name, 'agents/all', 'DELETE')));
+      d.close();
+      const bad = up.filter((p, i) => done[i].status === 'rejected'); if (bad.length) toast('Could not stop agents on ' + bad.map(p => p.name).join(', '));
+    })))); d.showModal();
+};
+$('older').onclick = () => { showOld = !showOld; draw(); };
+$('zoom').onclick = () => $('zoom').close();
+
+// ---- state
+function draw(){
+  const newest = (x, y) => x.created_at < y.created_at ? 1 : -1;
+  const ready = S.cards.filter(c => c.status === 'open').sort(newest), old = S.cards.filter(c => c.status !== 'open').sort(newest).slice(0, 30);
+  if (focused && !ready.some(c => key(c) === focused)) focusCard(null);
+  list($('cards'), showOld ? ready.concat(old) : ready, drawCard, S.agents.some(a => a.status === 'working') ? 'Nothing needs you. Agents are still working.' : 'Nothing needs you.');
+  $('older').hidden = !old.length; $('older').textContent = showOld ? 'Hide answered' : 'Show answered';
+  const agents = S.agents.filter(a => a.status !== 'stopped');
+  list($('agents'), agents, drawAgent, 'No agents running');
+  const recent = cycles.slice().sort(newest).filter((c, i) => c.status === 'running' || i < 5);
+  $('cyclebox').hidden = !recent.length; list($('cycles'), recent, drawCycle);
+  $('machines').replaceChildren(...S.peers.map(p => h('div', {className: p.online || p.local ? '' : 'muted'}, p.name + (p.local ? ' (this one)' : p.online ? '' : ' (offline)'))));
+  const working = S.agents.filter(a => a.status === 'working').length, pill = $('pill');
+  pill.textContent = !online ? 'Reconnecting' : [working && working + ' working', ready.length && ready.length + ' ready'].filter(Boolean).join(' · ') || 'Idle';
+  pill.className = !online ? 'off' : ready.length ? 'ready' : working ? 'working' : '';
+  document.title = (ready.length ? '(' + ready.length + ') ' : '') + 'Axon Control Center';
+}
+let busy = null, again = false;
+function load(){
+  if (busy) { again = true; return busy; }
+  return busy = (async () => {
+    do {
+      again = false;
+      try {
+        const o = await api('', 'mesh/overview');
+        S = {self:o.self, peers:o.peers||[], agents:o.agents||[], cards:o.cards||[]};
+        const up = S.peers.filter(p => p.online || p.local);
+        cycles = (await Promise.all(up.map(p => api(p.name, 'cycles').then(cs => (cs||[]).map(c => ({...c, machine:p.name}))).catch(() => [])))).flat();
+        online = true;
+      } catch { online = false; }
+      draw(); if (open) open.refresh();
+    } while (again);
+  })().finally(() => busy = null);
+}
+let soon;
+const changed = () => { clearTimeout(soon); soon = setTimeout(load, 120); };
+// One stream for this machine; the others are asked every few seconds.
+const es = new EventSource('/v1/events');
+es.onmessage = changed; es.onopen = changed; es.onerror = () => { online = false; draw(); };
+setInterval(() => { if (!document.hidden && (S.peers.length > 1 || open || cycles.some(c => c.status === 'running'))) load(); }, 5000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
+load();
+</script></body></html>

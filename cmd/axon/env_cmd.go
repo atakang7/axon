@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2"
+	"github.com/atakang7/axon/v2/internal/persona"
 	"github.com/atakang7/axon/v2/internal/config"
 )
 
@@ -60,6 +61,7 @@ func runEnv(args []string) error {
 		Token:    axon.String("AXON_ENVD_TOKEN"),
 		Control:  mgr,
 		Cycles:   cycles,
+		Dossier:  persona.LoadDossier(voiceDir()),
 	}
 	ctx, swapped := envKeepUpdated(ctx, func() int64 {
 		return d.Busy() + int64(workingAgents(mgr)+cycles.Running())

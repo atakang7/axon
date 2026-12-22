@@ -59,6 +59,7 @@ type DossierEntry struct {
 type UserDossier struct {
 	mu       sync.Mutex
 	path     string
+	seen     time.Time                 // the file version in memory
 	UserName string                    `json:"user_name,omitempty"`
 	Sections map[string][]DossierEntry `json:"sections"`
 	Migrated bool                      `json:"migrated,omitempty"`
@@ -71,14 +72,60 @@ func LoadDossier(dir string) *UserDossier {
 	}
 	if dir != "" {
 		d.path = filepath.Join(dir, "profile.json")
-		if b, err := os.ReadFile(d.path); err == nil {
-			_ = json.Unmarshal(b, d)
-		}
+		d.reloadLocked()
 	}
 	if d.Sections == nil {
 		d.Sections = make(map[string][]DossierEntry)
 	}
 	return d
+}
+
+// reloadLocked takes in what another process saved: voice and Control Center
+// both edit this file, and neither may undo the other. A file that does not
+// parse is left out, so what is in memory stays.
+func (d *UserDossier) reloadLocked() {
+	if d.path == "" {
+		return
+	}
+	info, err := os.Stat(d.path)
+	if err != nil || info.ModTime().Equal(d.seen) {
+		return
+	}
+	b, err := os.ReadFile(d.path)
+	if err != nil {
+		return
+	}
+	var f struct {
+		UserName string                    `json:"user_name"`
+		Sections map[string][]DossierEntry `json:"sections"`
+		Migrated bool                      `json:"migrated"`
+	}
+	if json.Unmarshal(b, &f) != nil {
+		return
+	}
+	if f.Sections == nil {
+		f.Sections = map[string][]DossierEntry{}
+	}
+	d.UserName, d.Sections, d.Migrated, d.seen = f.UserName, f.Sections, f.Migrated, info.ModTime()
+}
+
+// DossierSection is one category with its entries, for a person to read.
+type DossierSection struct {
+	Category string         `json:"category"`
+	Title    string         `json:"title"`
+	Entries  []DossierEntry `json:"entries"`
+}
+
+// List returns every category in reading order, empty ones too.
+func (d *UserDossier) List() (userName string, sections []DossierSection) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.reloadLocked()
+	for _, cat := range categoryOrder {
+		sections = append(sections, DossierSection{Category: cat, Title: categoryTitles[cat],
+			Entries: append([]DossierEntry{}, d.Sections[cat]...)})
+	}
+	return d.UserName, sections
 }
 
 // SetUserName sets the user's primary name.
@@ -89,6 +136,7 @@ func (d *UserDossier) SetUserName(name string) {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	d.reloadLocked()
 	d.UserName = name
 	d.saveLocked()
 }
@@ -104,6 +152,7 @@ func (d *UserDossier) Upsert(category, key, value string) {
 	now := time.Now()
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	d.reloadLocked()
 	list := d.Sections[category]
 	for i := range list {
 		if strings.EqualFold(list[i].Key, key) {
@@ -128,6 +177,7 @@ func (d *UserDossier) Remove(category, key string) bool {
 	key = normalizeKey(key)
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	d.reloadLocked()
 	list := d.Sections[category]
 	for i := range list {
 		if strings.EqualFold(list[i].Key, key) {
@@ -144,6 +194,7 @@ func (d *UserDossier) Remove(category, key string) bool {
 func (d *UserDossier) MigrateFromLegacyFacts(userName string, facts []string) int {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	d.reloadLocked()
 	if d.UserName == "" && strings.TrimSpace(userName) != "" {
 		d.UserName = strings.TrimSpace(userName)
 	}
@@ -181,6 +232,7 @@ func (d *UserDossier) MigrateFromLegacyFacts(userName string, facts []string) in
 func (d *UserDossier) FormatPrompt() string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	d.reloadLocked()
 
 	total := 0
 	for _, list := range d.Sections {
@@ -222,7 +274,11 @@ func (d *UserDossier) saveLocked() {
 	if b, err := json.MarshalIndent(d, "", "  "); err == nil {
 		tmp := d.path + ".tmp"
 		if os.WriteFile(tmp, b, 0o600) == nil {
-			_ = os.Rename(tmp, d.path)
+			if os.Rename(tmp, d.path) == nil {
+				if info, err := os.Stat(d.path); err == nil {
+					d.seen = info.ModTime()
+				}
+			}
 		}
 	}
 }
@@ -251,7 +307,7 @@ func normalizeKey(k string) string {
 	k = strings.ToLower(strings.TrimSpace(k))
 	k = strings.ReplaceAll(k, " ", "_")
 	if len(k) > 48 {
-		k = k[:48]
+		k = strings.ToValidUTF8(k[:48], "")
 	}
 	return k
 }

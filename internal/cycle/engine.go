@@ -171,6 +171,17 @@ func (e *Engine) Running() int {
 	return n
 }
 
+// Owns reports whether agentID is working inside a running Cycle. Its rounds
+// are the Cycle's own business: the user hears the outcome.
+func (e *Engine) Owns(agentID string) bool {
+	for _, st := range e.List() {
+		if st.Status == StatusRunning && (st.BuilderAgentID == agentID || st.VerifierAgentID == agentID) {
+			return true
+		}
+	}
+	return false
+}
+
 // Start launches a new stateful Builder -> Verifier Cycle asynchronously and
 // returns its initial State immediately.
 func (e *Engine) Start(ctx context.Context, spec Spec) (State, error) {
@@ -573,14 +584,14 @@ func (e *Engine) publishCycleOutcomeCard(
 	if outcome == StatusPassed {
 		card.Kind = control.CardReview
 		card.VerifyStatus = "pass"
-		card.Headline = fmt.Sprintf("%s — Verified PASS in %d round(s)", st.Name, roundsUsed)
+		card.Headline = fmt.Sprintf("%s is done and checked", st.Name)
 		card.Summary = fmt.Sprintf("Builder (%s) + Verifier (%s) completed cycle. %s", st.Builder.Runner, st.Verifier.Runner, verifierNotes)
 	} else {
 		card.Kind = control.CardDecision
 		card.VerifyStatus = "fail"
-		card.Headline = fmt.Sprintf("%s — Reached %d rounds (needs your call)", st.Name, roundsUsed)
+		card.Headline = fmt.Sprintf("%s is still not right after %d rounds", st.Name, roundsUsed)
 		card.Summary = verifierNotes
-		card.Question = "Run another revision round, tweak direction, or approve as-is?"
+		card.Question = "Should I keep going, change direction, or leave it as it is?"
 	}
 	pub, err := cp.PublishCard(context.Background(), card)
 	if err != nil {

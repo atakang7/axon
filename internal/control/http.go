@@ -135,6 +135,8 @@ func Handler(cp ControlPlane) http.Handler {
 			http.Error(w, "need path", http.StatusBadRequest)
 			return
 		}
+		// A page an agent wrote must not be able to use this API.
+		w.Header().Set("Content-Security-Policy", "sandbox")
 		http.ServeFile(w, r, p)
 	})
 	mux.HandleFunc("GET /board", func(w http.ResponseWriter, r *http.Request) {
@@ -156,10 +158,19 @@ func Handler(cp ControlPlane) http.Handler {
 		})
 		mux.HandleFunc("POST /v1/focus", func(w http.ResponseWriter, r *http.Request) {
 			var in struct {
-				CardID string `json:"card_id"`
+				CardID  string `json:"card_id"`
+				Machine string `json:"machine"`
 			}
-			_ = json.NewDecoder(r.Body).Decode(&in)
-			mgr.SetFocusedCard(in.CardID)
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				http.Error(w, "invalid focus JSON", http.StatusBadRequest)
+				return
+			}
+			if in.CardID == "" || in.Machine == "" || strings.EqualFold(in.Machine, mgr.Machine()) {
+				mgr.SetFocusedCard(in.CardID)
+			} else if err := mgr.FocusPeerCard(r.Context(), in.Machine, in.CardID); err != nil {
+				writeErr(w, err)
+				return
+			}
 			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "card_id": in.CardID})
 		})
 		mux.HandleFunc("GET /v1/peers", func(w http.ResponseWriter, r *http.Request) {
@@ -169,6 +180,7 @@ func Handler(cp ControlPlane) http.Handler {
 			openOnly := r.URL.Query().Get("open") == "1" || r.URL.Query().Get("open") == "true"
 			writeJSON(w, http.StatusOK, mgr.MeshOverview(r.Context(), openOnly))
 		})
+		mux.HandleFunc("/v1/peer/{machine}/{rest...}", mgr.servePeerAPI)
 		mux.HandleFunc("/v1/proxy/{machine}/{port}/{rest...}", func(w http.ResponseWriter, r *http.Request) {
 			mgr.ServeRemotePortProxy(w, r, r.PathValue("machine"), r.PathValue("port"), r.PathValue("rest"))
 		})
@@ -332,6 +344,16 @@ func (c *HTTPClient) ReplyCard(ctx context.Context, cardID string, reply CardRep
 	var out WorkCard
 	err := c.do(ctx, http.MethodPost, "/v1/cards/"+url.PathEscape(cardID)+"/reply", reply, &out)
 	return out, err
+}
+
+// FocusedCard is the card open in Control Center right now, if any.
+func (c *HTTPClient) FocusedCard(ctx context.Context) (WorkCard, bool) {
+	var out struct {
+		OK   bool     `json:"ok"`
+		Card WorkCard `json:"card"`
+	}
+	err := c.do(ctx, http.MethodGet, "/v1/focus", nil, &out)
+	return out.Card, err == nil && out.OK
 }
 
 func (c *HTTPClient) Subscribe(ctx context.Context) (<-chan FleetEvent, error) {

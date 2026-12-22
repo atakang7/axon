@@ -80,7 +80,7 @@ func TestE2E_WorkCardLifecycleBoardAndArtifacts(t *testing.T) {
 	// 4. GET /board serves the live HTML board UI.
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/board", nil))
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Axon Board") {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Axon Control Center") {
 		t.Fatalf("GET /board status=%d len=%d", rec.Code, rec.Body.Len())
 	}
 
@@ -145,5 +145,41 @@ func TestE2E_WorkCardLifecycleBoardAndArtifacts(t *testing.T) {
 	// 8. Replying to an unknown card ID returns an error.
 	if _, err := client.ReplyCard(ctx, "card-missing", CardReply{Action: "approve"}); err == nil {
 		t.Fatal("expected error for missing card ID")
+	}
+}
+
+func TestReplyThatCannotArriveLeavesTheCardOpen(t *testing.T) {
+	m := NewManager("pc", nil)
+	ctx := context.Background()
+	c, err := m.PublishCard(ctx, WorkCard{AgentID: "gone", Headline: "The cart is blue"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.ReplyCard(ctx, c.ID, CardReply{Text: "darker"}); err == nil {
+		t.Fatal("a lost reply was reported as delivered")
+	}
+	if open, _ := m.ListCards(ctx, true); len(open) != 1 {
+		t.Fatal("the card was closed although nobody got the reply")
+	}
+	if _, err := m.ReplyCard(ctx, c.ID, CardReply{Action: "approve"}); err != nil {
+		t.Fatalf("approving finished work: %v", err)
+	}
+}
+
+func TestReplyToAGoneAgentStartsASuccessor(t *testing.T) {
+	m := NewManager("pc", func(_ context.Context, spec SpawnSpec, session string) (WorkerHandle, error) {
+		return &fakeWorker{pid: 1, sessionID: session, cfg: spec, stepDelay: time.Millisecond}, nil
+	})
+	ctx := context.Background()
+	defer m.Stop(ctx, "all")
+	events, _ := m.Subscribe(ctx)
+	c, _ := m.PublishCard(ctx, WorkCard{AgentID: "gone", Cwd: t.TempDir(), Headline: "The cart is blue"})
+	got, err := m.ReplyCard(ctx, c.ID, CardReply{Text: "darker"})
+	if err != nil || got.AgentID == "gone" || got.AgentID == "" {
+		t.Fatalf("maker %q, err %v", got.AgentID, err)
+	}
+	ev := waitForEvent(t, events, func(e FleetEvent) bool { return e.Kind == EventTurnDone && e.AgentID == got.AgentID }, 2*time.Second)
+	if !strings.Contains(ev.Summary, "darker") || !strings.Contains(ev.Summary, "The cart is blue") {
+		t.Fatalf("successor was not told enough: %q", ev.Summary)
 	}
 }

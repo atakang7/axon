@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/atakang7/axon/v2/internal/control"
 	"github.com/atakang7/axon/v2/internal/cycle"
@@ -28,6 +29,20 @@ type Coordinator struct {
 	Resolve  PeerResolver
 	Sessions *SessionBridge
 	Cycles   *cycle.Engine
+}
+
+// FocusedCard is the card open in Control Center right now, so "make that
+// button green" is about what the user is looking at.
+func (c *Coordinator) FocusedCard(ctx context.Context) (control.WorkCard, bool) {
+	f, ok := c.Local.(interface {
+		FocusedCard(context.Context) (control.WorkCard, bool)
+	})
+	if !ok {
+		return control.WorkCard{}, false
+	}
+	ctx, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
+	defer cancel()
+	return f.FocusedCard(ctx)
 }
 
 func (c *Coordinator) planeFor(machine string) (control.ControlPlane, string) {
@@ -71,7 +86,7 @@ func (c *Coordinator) Definitions() []ToolDef {
 				"properties": map[string]any{
 					"action":       map[string]any{"type": "string", "enum": []string{"list", "reply"}},
 					"open_only":    map[string]any{"type": "boolean", "description": "Default true: only list unresolved WorkCards"},
-					"card_id":      map[string]any{"type": "string", "description": "WorkCard ID (e.g. 'card-3') for action=reply"},
+					"card_id":      map[string]any{"type": "string", "description": "WorkCard ID (e.g. 'card-3') for action=reply. Leave out for the card the user is looking at"},
 					"reply_action": map[string]any{"type": "string", "enum": []string{"approve", "revise", "stop"}},
 					"reply_text":   map[string]any{"type": "string", "description": "Spoken feedback or revision instructions routed straight to the card's agent"},
 				},
@@ -298,6 +313,13 @@ func (c *Coordinator) execBoardCards(ctx context.Context, rawArgs string) (strin
 
 	case "reply":
 		cardID := strings.TrimSpace(in.CardID)
+		// The card on screen is the one meant, and it may be on another machine.
+		if card, ok := c.FocusedCard(ctx); ok && (cardID == "" || cardID == card.ID) {
+			cardID = card.ID
+			if p, _ := c.planeFor(card.Machine); p != nil {
+				cp = p
+			}
+		}
 		if cardID == "" {
 			// If exactly 1 open card exists, target it automatically.
 			if cards, err := cp.ListCards(ctx, true); err == nil && len(cards) == 1 {

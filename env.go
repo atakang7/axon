@@ -41,6 +41,7 @@ import (
 	"github.com/atakang7/axon/v2/internal/control"
 	"github.com/atakang7/axon/v2/internal/cycle"
 	"github.com/atakang7/axon/v2/internal/node"
+	"github.com/atakang7/axon/v2/internal/persona"
 	"github.com/atakang7/axon/v2/internal/voice"
 	"github.com/atakang7/axon/v2/plug/tailscale"
 )
@@ -93,6 +94,9 @@ type EnvDaemon struct {
 	// Cycles serves /v1/cycles, builder and verifier loops over Control, when
 	// non-nil.
 	Cycles *cycle.Engine
+	// Dossier serves /v1/dossier, what axon voice knows about the user, when
+	// non-nil.
+	Dossier *persona.UserDossier
 	// Authenticator overrides the default auth chain (loopback + tailscale + bearer token).
 	Authenticator node.Authenticator
 
@@ -200,6 +204,12 @@ func (d *EnvDaemon) Handler() http.Handler {
 		mux.HandleFunc("/v1/cycles", d.auth(cycles.ServeHTTP))
 		mux.HandleFunc("/v1/cycles/", d.auth(cycles.ServeHTTP))
 	}
+	mux.HandleFunc("GET /v1/projects", d.auth(d.handleProjects))
+	if d.Dossier != nil {
+		mux.HandleFunc("GET /v1/dossier", d.auth(d.handleDossier))
+		mux.HandleFunc("PUT /v1/dossier", d.auth(d.handleDossierPut))
+		mux.HandleFunc("DELETE /v1/dossier", d.auth(d.handleDossierDelete))
+	}
 	mux.HandleFunc("/v1/", d.auth(func(w http.ResponseWriter, r *http.Request) {
 		cpHandler.ServeHTTP(w, r)
 	}))
@@ -222,6 +232,10 @@ func (d *EnvDaemon) authenticator() node.Authenticator {
 func (d *EnvDaemon) auth(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if _, err := d.authenticator().Authenticate(r); err == nil {
+			if !sameSite(r) {
+				http.Error(w, "axon env: refused a request made by another website", http.StatusForbidden)
+				return
+			}
 			h(w, r)
 			return
 		}

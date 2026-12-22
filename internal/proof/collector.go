@@ -224,7 +224,7 @@ func DistillDigest(workerName, prompt, reply string, changedFiles []string) (hea
 		}
 	}
 	if len(headline) > 95 {
-		headline = headline[:92] + "…"
+		headline = strings.ToValidUTF8(headline[:92], "") + "…"
 	}
 	if len(bullets) == 0 && len(changedFiles) > 0 {
 		shown := changedFiles
@@ -265,7 +265,7 @@ func collectGitDelta(ctx context.Context, dir string) (branch, stat, diff string
 	}
 	diff = runGitCmd(gctx, dir, "diff", "HEAD")
 	if len(diff) > 12000 {
-		diff = diff[:12000] + "\n…(diff truncated)"
+		diff = strings.ToValidUTF8(diff[:12000], "") + "\n…(diff truncated)"
 	}
 	return branch, stat, diff, files
 }
@@ -371,7 +371,7 @@ func clipClean(s string, maxLen int) string {
 	if len(s) <= maxLen {
 		return s
 	}
-	return s[:maxLen] + "…"
+	return strings.ToValidUTF8(s[:maxLen], "") + "…"
 }
 
 // NodeShotScreenshotter wraps Axon's embedded cross-platform shot.cjs script

@@ -31,7 +31,7 @@ func TestEnvDaemonAgentsListAndCmd(t *testing.T) {
 
 	// GET /agents from loopback succeeds.
 	req := httptest.NewRequest(http.MethodGet, "/agents", nil)
-	req.RemoteAddr = "127.0.0.1:12345"
+	req.Host, req.RemoteAddr = "127.0.0.1:19336", "127.0.0.1:12345"
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -68,7 +68,7 @@ func TestEnvDaemonAgentsListAndCmd(t *testing.T) {
 		LastUserInput: "implement telemetry",
 	})
 	req = httptest.NewRequest(http.MethodPost, "/agents/register", bytes.NewReader(regBody))
-	req.RemoteAddr = "127.0.0.1:12345"
+	req.Host, req.RemoteAddr = "127.0.0.1:19336", "127.0.0.1:12345"
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -77,7 +77,7 @@ func TestEnvDaemonAgentsListAndCmd(t *testing.T) {
 
 	// GET /agents now includes both the file-backed and registered agents.
 	req = httptest.NewRequest(http.MethodGet, "/agents", nil)
-	req.RemoteAddr = "127.0.0.1:12345"
+	req.Host, req.RemoteAddr = "127.0.0.1:19336", "127.0.0.1:12345"
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	var both []voice.AgentCard
@@ -87,7 +87,7 @@ func TestEnvDaemonAgentsListAndCmd(t *testing.T) {
 
 	// DELETE /agents/{id} deregisters cleanly.
 	req = httptest.NewRequest(http.MethodDelete, "/agents/lab:888", nil)
-	req.RemoteAddr = "127.0.0.1:12345"
+	req.Host, req.RemoteAddr = "127.0.0.1:19336", "127.0.0.1:12345"
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusNoContent {

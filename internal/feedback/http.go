@@ -1,0 +1,78 @@
+package feedback
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strconv"
+
+	"github.com/atakang7/axon/v2/internal/control"
+)
+
+// ServeHTTP is how plugins outside this process take part:
+//
+//	POST /v1/feedback        Words in, Receipt out. 409 is a question for the user.
+//	GET  /v1/feedback/news   News as it happens (SSE); ?after=ID catches up.
+//	POST /v1/feedback/heard  {"id": ID}: the user got this news.
+func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
+	switch req.Method + " " + req.URL.Path {
+	case "POST /v1/feedback":
+		var in Words
+		if json.NewDecoder(http.MaxBytesReader(w, req.Body, 1<<20)).Decode(&in) != nil {
+			http.Error(w, "invalid feedback JSON", http.StatusBadRequest)
+			return
+		}
+		out, err := r.Say(req.Context(), in)
+		var unclear *UnclearError
+		switch {
+		case errors.As(err, &unclear):
+			http.Error(w, err.Error(), http.StatusConflict)
+		case errors.Is(err, errNoWords):
+			http.Error(w, err.Error(), http.StatusBadRequest)
+		case errors.Is(err, control.ErrCardNotFound), errors.Is(err, control.ErrNotFound):
+			http.Error(w, err.Error(), http.StatusNotFound)
+		case err != nil:
+			http.Error(w, err.Error(), http.StatusBadGateway)
+		default:
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(out)
+		}
+	case "POST /v1/feedback/heard":
+		var in struct {
+			ID int64 `json:"id"`
+		}
+		if json.NewDecoder(req.Body).Decode(&in) != nil {
+			http.Error(w, "invalid JSON", http.StatusBadRequest)
+			return
+		}
+		r.Heard(in.ID)
+		w.WriteHeader(http.StatusNoContent)
+	case "GET /v1/feedback/news":
+		after, err := strconv.ParseInt(req.URL.Query().Get("after"), 10, 64)
+		if err != nil {
+			after = r.Latest()
+		}
+		flush, ok := w.(http.Flusher)
+		if !ok {
+			http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Header().Set("Cache-Control", "no-cache")
+		// Where this listener stands, so it can catch up after a cut.
+		_, _ = fmt.Fprintf(w, "id: %d\n\n", after)
+		flush.Flush()
+		_ = r.Listen(req.Context(), after, func(n News) error {
+			data, err := json.Marshal(n)
+			if err != nil {
+				return nil
+			}
+			_, err = fmt.Fprintf(w, "id: %d\ndata: %s\n\n", n.ID, data)
+			flush.Flush()
+			return err
+		})
+	default:
+		http.NotFound(w, req)
+	}
+}

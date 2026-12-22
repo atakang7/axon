@@ -132,46 +132,35 @@ func (m *Manager) ListCards(_ context.Context, openOnly bool) ([]WorkCard, error
 	return out, nil
 }
 
-// ReplyCard resolves a WorkCard and forwards the human's decision directly to
-// the owning agent via Send or Stop.
+// ReplyCard hands the user's words to whoever made the result, then resolves
+// the card. A reply that could not be delivered leaves the card as it was. A
+// card can be answered again: the words still go to its maker.
 func (m *Manager) ReplyCard(ctx context.Context, cardID string, reply CardReply) (WorkCard, error) {
-	m.mu.Lock()
+	m.mu.RLock()
 	card, ok := m.cards[cardID]
+	m.mu.RUnlock()
 	if !ok {
-		m.mu.Unlock()
 		return WorkCard{}, fmt.Errorf("%w: %q", ErrCardNotFound, cardID)
 	}
+	text := strings.TrimSpace(reply.Text)
+	if text == "" {
+		text = strings.TrimSpace(reply.Action)
+	}
+	maker, err := m.deliver(ctx, card, reply)
+	if err != nil {
+		return WorkCard{}, fmt.Errorf("control: the reply did not reach the agent: %w", err)
+	}
+
 	now := time.Now()
+	m.mu.Lock()
+	card = m.cards[cardID]
+	card.AgentID = maker
 	card.Status = CardResolved
 	card.ResolvedAt = &now
-	text := strings.TrimSpace(reply.Text)
-	if text == "" && reply.Action != "" {
-		text = reply.Action
-	}
 	card.Reply = text
 	m.cards[cardID] = card
 	m.mu.Unlock()
 	m.persist()
-
-	if card.AgentID != "" {
-		switch strings.ToLower(strings.TrimSpace(reply.Action)) {
-		case "stop":
-			_ = m.Stop(ctx, card.AgentID)
-		default:
-			msg := text
-			if strings.EqualFold(reply.Action, "approve") && msg == "approve" {
-				msg = "Approved — proceed."
-			}
-			if msg != "" {
-				mode := reply.Mode
-				if mode == "" {
-					mode = ModeSteer
-				}
-				contextual := fmt.Sprintf("[User feedback on WorkCard %s (%q)]: %s", card.ID, card.Headline, msg)
-				_, _ = m.Send(ctx, card.AgentID, SendRequest{Prompt: contextual, Mode: mode})
-			}
-		}
-	}
 
 	m.emit(FleetEvent{
 		Kind:    EventCardResolved,
@@ -182,4 +171,65 @@ func (m *Manager) ReplyCard(ctx context.Context, cardID string, reply CardReply)
 		At:      now,
 	})
 	return card, nil
+}
+
+// deliver passes a reply on and returns the agent that has it now: the card's
+// own, or a new one in the same folder when that one is gone.
+func (m *Manager) deliver(ctx context.Context, card WorkCard, reply CardReply) (string, error) {
+	action := strings.ToLower(strings.TrimSpace(reply.Action))
+	text := strings.TrimSpace(reply.Text)
+	if card.AgentID == "" {
+		return "", nil // a script's card: it reads the answer from the card
+	}
+	if action == "stop" {
+		if err := m.Stop(ctx, card.AgentID); err != nil && !errors.Is(err, ErrNotFound) {
+			return "", err
+		}
+		return card.AgentID, nil
+	}
+	approved := action == "approve" && (text == "" || strings.EqualFold(text, "approve"))
+	if approved {
+		text = "Approved — proceed."
+	} else if text == "" {
+		text = strings.TrimSpace(reply.Action)
+	}
+	if text == "" {
+		return card.AgentID, nil
+	}
+	_, err := m.Send(ctx, card.AgentID, SendRequest{
+		Prompt: fmt.Sprintf("[User feedback on your result %q]: %s", card.Headline, text),
+		Mode:   reply.Mode,
+	})
+	gone := errors.Is(err, ErrNotFound) || errors.Is(err, ErrAlreadyEnded)
+	if !gone || approved {
+		if gone {
+			err = nil // finished and approved: nothing is left to do
+		}
+		return card.AgentID, err
+	}
+	if m.factory == nil || card.Cwd == "" {
+		return "", err
+	}
+	next, err := m.Spawn(ctx, SpawnSpec{
+		Name:          card.Project,
+		Runner:        card.Runner,
+		Project:       card.Project,
+		Cwd:           card.Cwd,
+		InitialPrompt: takeover(card, text),
+	})
+	return next.ID, err
+}
+
+// takeover tells a new agent what the one before it made and what is wanted now.
+func takeover(card WorkCard, text string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "An earlier agent worked in this folder and is gone. You take over.\nIts last result: %s\n", card.Headline)
+	if card.Summary != "" {
+		fmt.Fprintf(&b, "%s\n", card.Summary)
+	}
+	if card.DiffStat != "" {
+		fmt.Fprintf(&b, "Files it changed:\n%s\n", card.DiffStat)
+	}
+	fmt.Fprintf(&b, "\nThe user looked at that result and says: %s", text)
+	return b.String()
 }

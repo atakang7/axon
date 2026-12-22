@@ -30,6 +30,10 @@ they asked for.
   at. If they are out, a picture of it lands on the phone.
 - **"It" just works.** "A bit darker", "ship it" and "undo that" mean the last
   thing shown or said, and reach whoever made it.
+- **Feedback is built into the paths the user already takes.** One small shared
+  piece takes the words and finds who made the thing. Voice, the phone, the
+  editor and the changed site are thin plugins on it. Each can be added or
+  removed without touching the rest.
 - **Replace what does not fit.** An existing piece is not a reason to keep a
   step the user has to think about.
 

@@ -161,6 +161,12 @@ func (b *Brain) HandleStream(ctx context.Context, said string, onToken func(delt
 	} else {
 		sys.WriteString("Notifications: on\n")
 	}
+	if b.Fleet != nil {
+		if card, ok := b.Fleet.FocusedCard(ctx); ok {
+			fmt.Fprintf(&sys, "The user is looking at this WorkCard right now: %s on %s, project %s: %s. \"This\", \"that\" and \"it\" about work mean this card; answer it with board_cards action=reply and no card_id.\n",
+				card.ID, card.Machine, card.Project, card.Headline)
+		}
+	}
 
 	msgs := []ChatMessage{{Role: "system", Content: sys.String()}}
 	if b.Memory != nil {
