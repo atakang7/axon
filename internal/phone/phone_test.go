@@ -24,6 +24,7 @@ type telegram struct {
 	calls chan string // "method body"
 	mu    sync.Mutex
 	next  int64
+	kept  []string          // given out and not confirmed yet: given again
 	fail  map[string]string // method -> one failing answer
 	slow  time.Duration     // how late a sent message is confirmed
 }
@@ -38,8 +39,17 @@ func newTelegram(t *testing.T) *telegram {
 		}
 		method := strings.TrimPrefix(r.URL.Path, "/botT/")
 		if method == "getUpdates" {
+			var in struct{ Offset int64 }
+			_ = json.Unmarshal(body, &in)
+			if again := g.unconfirmed(in.Offset); again != "" {
+				io.WriteString(w, `{"ok":true,"result":[`+again+`]}`)
+				return
+			}
 			select {
 			case u := <-g.ups:
+				g.mu.Lock()
+				g.kept = append(g.kept, u)
+				g.mu.Unlock()
 				io.WriteString(w, `{"ok":true,"result":[`+u+`]}`)
 			case <-time.After(50 * time.Millisecond):
 				io.WriteString(w, `{"ok":true,"result":[]}`)
@@ -72,6 +82,31 @@ func newTelegram(t *testing.T) *telegram {
 	}))
 	t.Cleanup(g.Close)
 	return g
+}
+
+func (g *telegram) unconfirmed(offset int64) string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for more := true; more && len(g.kept) > 0; {
+		select {
+		case u := <-g.ups:
+			g.kept = append(g.kept, u)
+		default:
+			more = false
+		}
+	}
+	var left []string
+	for _, u := range g.kept {
+		var all []struct {
+			ID int64 `json:"update_id"`
+		}
+		_ = json.Unmarshal([]byte("["+u+"]"), &all)
+		if len(all) > 0 && all[len(all)-1].ID >= offset {
+			left = append(left, u)
+		}
+	}
+	g.kept = left
+	return strings.Join(left, ",")
 }
 
 func (g *telegram) want(t *testing.T, parts ...string) string {
@@ -139,9 +174,10 @@ func (f *fakeFeedback) want(t *testing.T, w feedback.Words) {
 }
 
 func fast(t *testing.T) {
-	g, l, p, w := grace, lookEvery, pollFor, pause
+	g, l, p, w, s := grace, lookEvery, pollFor, pause, stopEvery
+	stopEvery = 10 * time.Millisecond
 	grace, lookEvery, pollFor, pause = 300*time.Millisecond, 10*time.Millisecond, time.Second, 10*time.Millisecond
-	t.Cleanup(func() { grace, lookEvery, pollFor, pause = g, l, p, w })
+	t.Cleanup(func() { grace, lookEvery, pollFor, pause, stopEvery = g, l, p, w, s })
 }
 
 func start(t *testing.T, p *Phone) {
@@ -182,15 +218,15 @@ func TestTheChatIsTheWholeInterface(t *testing.T) {
 	g.want(t, "sendChatAction")
 	g.want(t, "sendMessage", "You said heard bytes of a.bin")
 
-	g.ups <- `{"update_id":9,"message":{"message_id":9,"chat":{"id":7},"text":"undo it","reply_to_message":{"message_id":1,"text":"shop: Long ago."}}}`
+	g.ups <- `{"update_id":4,"message":{"message_id":9,"chat":{"id":7},"text":"undo it","reply_to_message":{"message_id":1,"text":"shop: Long ago."}}}`
 	g.want(t, "sendChatAction")
 	g.want(t, "sendMessage", "You said undo it", "shop: Long ago.")
 
 	// A stranger who finds the bot gets nothing, not even an answer.
-	g.ups <- `{"update_id":4,"message":{"message_id":7,"chat":{"id":8},"text":"stop everything"}}`
+	g.ups <- `{"update_id":5,"message":{"message_id":7,"chat":{"id":8},"text":"stop everything"}}`
 	g.quiet(t)
 
-	g.ups <- `{"update_id":5,"message":{"message_id":8,"chat":{"id":7},"caption":"like this","photo":[{"file_id":"s"},{"file_id":"big"}],"reply_to_message":{"message_id":101}}}`
+	g.ups <- `{"update_id":6,"message":{"message_id":8,"chat":{"id":7},"caption":"like this","photo":[{"file_id":"s"},{"file_id":"big"}],"reply_to_message":{"message_id":101}}}`
 	g.want(t, "getFile", "big")
 	w := <-f.said
 	_, at, _ := strings.Cut(w.Text, "with it: ")
@@ -201,7 +237,7 @@ func TestTheChatIsTheWholeInterface(t *testing.T) {
 
 	// What was sent and handled survives a restart.
 	pair, err := load(p.File)
-	if err != nil || pair.After != 5 || pair.Sent[101].Card != "card-1" {
+	if err != nil || pair.After != 6 || pair.Sent[101].Card != "card-1" {
 		t.Fatalf("pairing %+v %v", pair, err)
 	}
 }

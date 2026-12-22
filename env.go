@@ -75,6 +75,9 @@ type EnvStatus struct {
 	Share  string   `json:"share,omitempty"`  // which share is mounted there
 	Addr   string   `json:"addr,omitempty"`   // filled by the client: where it answered
 	Seen   []string `json:"seen,omitempty"`   // other daemons that checked in lately, host:port
+	Proof  string   `json:"proof,omitempty"`  // that it knows the token; see env_known.go
+
+	known bool
 }
 
 // envCheckInHeader marks a /status call from another daemon; its value is the
@@ -205,7 +208,9 @@ func (d *EnvDaemon) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /status", func(w http.ResponseWriter, r *http.Request) {
 		d.noteCheckIn(r)
-		writeJSON(w, d.status())
+		st := d.status()
+		st.Proof = d.prove(r)
+		writeJSON(w, st)
 	})
 	mux.HandleFunc("POST /exec", d.auth(d.handleExec))
 	mux.HandleFunc("POST /fetch", d.auth(d.handleFetch))
@@ -726,6 +731,10 @@ func (e *Envs) probe(ctx context.Context, addrs []string) []EnvStatus {
 				req.Header.Set(envCheckInHeader, strconv.Itoa(e.checkInPort))
 				req.Header.Set(envCheckInName, e.checkInName)
 			}
+			ask := e.ask(addr)
+			if ask != "" {
+				req.Header.Set(envAskHeader, ask)
+			}
 			resp, err := probe.Do(req)
 			if err != nil {
 				return
@@ -736,8 +745,11 @@ func (e *Envs) probe(ctx context.Context, addrs []string) []EnvStatus {
 				return
 			}
 			st.Addr = addr
+			st.check(e, ask)
 			mu.Lock()
-			if prev, ok := order[st.Name]; !ok || i < prev {
+			// A stranger cannot take the name of a machine that is known.
+			prev, ok := order[st.Name]
+			if was := found[st.Name].known; !ok || (st.known && !was) || (st.known == was && i < prev) {
 				found[st.Name], order[st.Name] = st, i
 			}
 			mu.Unlock()
@@ -763,7 +775,7 @@ func (e *Envs) find(ctx context.Context, name string) (EnvStatus, error) {
 	e.foundMu.Unlock()
 	if time.Since(at) < envFoundFor {
 		for _, st := range recent {
-			if st.Name == name {
+			if st.Name == name && st.known {
 				return st, nil
 			}
 		}
@@ -773,8 +785,11 @@ func (e *Envs) find(ctx context.Context, name string) (EnvStatus, error) {
 	e.found, e.foundAt = all, time.Now()
 	e.foundMu.Unlock()
 	for _, st := range all {
-		if st.Name == name {
+		if st.Name == name && st.known {
 			return st, nil
+		}
+		if st.Name == name {
+			return EnvStatus{}, fmt.Errorf("environment %q at %s did not show that it is yours: set the same AXON_ENVD_TOKEN on both machines (and update axon there), or name %s in AXON_ENVS", name, st.Addr, st.Addr)
 		}
 	}
 	names := make([]string, len(all))
@@ -931,7 +946,13 @@ func (e *Envs) Tools() []Tool {
 				}
 				var b strings.Builder
 				for _, st := range all {
+					if !st.known {
+						continue
+					}
 					fmt.Fprintf(&b, "%s  %s/%s  has: %s\n", st.Name, st.OS, st.Arch, strings.Join(st.Has, ","))
+				}
+				if b.Len() == 0 {
+					return "machines answer on the network, but none showed that it is the user's: AXON_ENVD_TOKEN has to be the same on both", nil
 				}
 				return b.String(), nil
 			},

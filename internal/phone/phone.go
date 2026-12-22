@@ -176,7 +176,13 @@ func (p *Phone) serve(ctx context.Context, bot Bot, pair Pairing) {
 			p.save(func(pr *Pairing) { pr.After = after }) // first: never do a thing twice
 			switch {
 			case u.Message != nil && u.Message.Chat.ID == pair.Chat:
-				p.heard(ctx, bot, u.Message)
+				if last := p.heard(ctx, bot, u.Message, after); last > after {
+					after = last // "stop" is about all that was said before it
+					p.save(func(pr *Pairing) { pr.After = after })
+					for i+1 < len(ups) && ups[i+1].ID <= after {
+						i++
+					}
+				}
 			case u.Reaction != nil && u.Reaction.Chat.ID == pair.Chat:
 				p.reacted(ctx, bot, u.Reaction)
 			}
@@ -228,7 +234,9 @@ func (p *Phone) tell(ctx, turn context.Context, bot Bot, chat int64, n feedback.
 	}
 }
 
-func (p *Phone) heard(ctx context.Context, bot Bot, m *message) {
+// heard answers one message. It returns the update of a "stop" that came
+// meanwhile, or 0.
+func (p *Phone) heard(ctx context.Context, bot Bot, m *message, after int64) (stopped int64) {
 	text := strings.TrimSpace(m.Text + m.Caption)
 	for _, r := range m.rest {
 		text = strings.TrimSpace(text + " " + r.Caption)
@@ -301,8 +309,20 @@ func (p *Phone) heard(ctx context.Context, bot Bot, m *message) {
 	}
 	thinking, stop := context.WithCancel(ctx)
 	bot.typing(thinking, m.Chat.ID)
-	answer, err := p.Ask(ctx, text)
+	stopAt := make(chan int64, 1)
+	go func() {
+		at := bot.stopWord(thinking, m.Chat.ID, after)
+		if at > 0 {
+			stop()
+		}
+		stopAt <- at
+	}()
+	answer, err := p.Ask(thinking, text)
 	stop()
+	if stopped = <-stopAt; stopped > 0 {
+		say("Stopped.", 0)
+		return
+	}
 	if err != nil {
 		say(err.Error(), m.ID)
 		return
@@ -312,6 +332,35 @@ func (p *Phone) heard(ctx context.Context, bot Bot, m *message) {
 		return
 	}
 	_ = bot.react(ctx, m.Chat.ID, m.ID, "👌")
+	return
+}
+
+// stopWord waits for the user to say stop while an answer is being made. What
+// else they say meanwhile is left alone, and comes after.
+func (b Bot) stopWord(ctx context.Context, chat, after int64) int64 {
+	for ctx.Err() == nil {
+		ups, err := b.poll(ctx, after, pollFor)
+		for _, u := range ups {
+			if u.Message != nil && u.Message.Chat.ID == chat && isStop(u.Message.Text) {
+				return u.ID
+			}
+		}
+		if err != nil || len(ups) > 0 { // what is waiting comes back at once
+			sleep(ctx, stopEvery)
+		}
+	}
+	return 0
+}
+
+var stopEvery = time.Second
+
+func isStop(text string) bool {
+	text = strings.NewReplacer("İ", "i", "I", "i", "ı", "i").Replace(text)
+	switch strings.ToLower(strings.Trim(text, " \t\n.,!?…")) {
+	case "stop", "stop it", "stop that", "cancel", "cancel that", "never mind", "nevermind", "forget it", "dur", "iptal", "iptal et", "vazgeç", "boşver", "boş ver", "birak":
+		return true
+	}
+	return false
 }
 
 func (p *Phone) reacted(ctx context.Context, bot Bot, r *reaction) {

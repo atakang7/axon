@@ -86,6 +86,12 @@ The daemon serves only this machine and the tailnet (`100.64.0.0/10`). Any
 other caller is refused with a message that names `AXON_ENVD_TOKEN`: set it on
 both sides to let that caller in.
 
+It works the other way round too. Anything on the same Wi-Fi can answer like a
+daemon, so a machine that was only found there must first show that it knows the
+token, without sending it. Until then it gets no token, commands or files, and
+nothing it reports is shown. An address you name in `AXON_ENVS` is taken at your
+word.
+
 ## Your own machines are one Axon
 
 Machines signed in to Tailscale as the same user share what Axon knows: the

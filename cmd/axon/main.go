@@ -666,7 +666,7 @@ func whereHint() string {
 			self, host = st, st.Name
 		}
 		for _, st := range e.Discover(ctx) {
-			if st.Name != self.Name {
+			if st.Name != self.Name && st.Known() {
 				others = append(others, st)
 			}
 		}
