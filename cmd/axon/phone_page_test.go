@@ -78,3 +78,23 @@ func TestAPhoneComesInThroughTheCode(t *testing.T) {
 		t.Errorf("nobody noticed the phone: %+v", s)
 	}
 }
+
+func TestTheMachineThatCallsSaysWhereItIs(t *testing.T) {
+	ready := node.Own{Ready: true, IPs: []string{"100.64.0.7"}}
+	for _, c := range []struct {
+		own    node.Own
+		err    error
+		listen string
+		want   string
+	}{
+		{ready, nil, "0.0.0.0:19336", "http://100.64.0.7:19336"},
+		{ready, nil, ":19336", "http://100.64.0.7:19336"},
+		{node.Own{Ready: true}, nil, ":19336", ""},
+		{node.Own{IPs: ready.IPs}, nil, ":19336", ""},
+		{ready, errors.New("missing"), ":19336", ""},
+	} {
+		if got := addressOnNetwork(t.Context(), func(context.Context) (node.Own, error) { return c.own, c.err }, c.listen); got != c.want {
+			t.Errorf("%+v %s: %q", c.own, c.listen, got)
+		}
+	}
+}

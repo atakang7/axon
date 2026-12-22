@@ -91,6 +91,17 @@ func phoneStep(own node.Own, err error, port, secure string) (s struct {
 	return s
 }
 
+// addressOnNetwork is where the user's other devices reach this machine, "" if
+// they can't.
+func addressOnNetwork(ctx context.Context, network func(context.Context) (node.Own, error), listen string) string {
+	own, err := network(ctx)
+	_, port, bad := net.SplitHostPort(listen)
+	if err != nil || bad != nil || !own.Ready || len(own.IPs) == 0 {
+		return ""
+	}
+	return "http://" + net.JoinHostPort(own.IPs[0], port)
+}
+
 func (p *phonePage) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	switch r.Method + " " + r.URL.Path {

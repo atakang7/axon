@@ -110,7 +110,7 @@ func runEnv(args []string) error {
 	user := hands{desk.NewPlatformDesktop(), group, func() bool { return router.Listeners() > int(places.Load()) }}
 	ph := newPhone(mgr, router, group, &places, user)
 	router.Ask, d.Hand = ph.Ask, user
-	calls := &phoneCaller{phones: page.phones, added: page.added, news: remoteNews{feedback.Local{Router: router}, &places}, away: user.away}
+	calls := &phoneCaller{phones: page.phones, added: page.added, news: remoteNews{feedback.Local{Router: router}, &places}, away: user.away, at: func(ctx context.Context) string { return addressOnNetwork(ctx, ownNetwork, opts.listen) }}
 	if group != nil {
 		group.Parts["phone"], group.Parts["calls"] = ph, page.phones
 		calls.mine = func(home string) bool { return group.Mine(jobCalls, home) }

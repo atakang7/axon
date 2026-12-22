@@ -47,6 +47,9 @@ type Message struct {
 	Title string `json:"title"`
 	Body  string `json:"body"`
 	Open  string `json:"open,omitempty"` // the page a tap opens
+	// Caller is the same page on the machine that calls, for when the one the
+	// phone knows is off.
+	Caller string `json:"caller,omitempty"`
 }
 
 // Devices are the phones to call, kept in a file with the key they know this

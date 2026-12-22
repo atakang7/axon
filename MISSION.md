@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- **The phone rang and the tap led nowhere.** When the home computer is off another one calls, but the tap opened the page of the one that was off. The call now carries the caller's own address, used only when home does not answer within 2.5 seconds. Tried in a real Chromium with the daemon on and killed; the opening itself was recorded, not done, and no real phone was used.
+
 - **A computer that went dark in the middle of work was silence, and silence means all is well.** Now, five minutes after a machine stops answering while something was being worked on there, the user hears it once, where they are: "I can't reach pc. It was still working on shop." A short gap or an idle machine says nothing, and this machine's own sleep does not count as the other one being gone. It does not say whether the work goes on, because nobody can know. Tried with a stand-in machine whose connection is cut, not by pulling a real plug.
 
 - **What you told a terminal died with it.** Voice and phone could keep "never use tabs"; the terminal could only read what they kept. All three now offer the same one tool, written once. It also no longer answers "ok" when it kept or removed nothing. An already open terminal learns of a new fact only when it starts again. Tried with a scripted model, not a real one, so whether a real one keeps the right things is open.

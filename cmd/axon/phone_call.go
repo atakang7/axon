@@ -37,7 +37,9 @@ type phoneCaller struct {
 	away   func() bool
 	// mine says whether this machine calls now, given the phones' home. Nil
 	// when there are no other machines.
-	mine    func(home string) bool
+	mine func(home string) bool
+	// at is this machine's address for the user's phone, "" when it has none.
+	at      func(context.Context) string
 	serving atomic.Bool
 }
 
@@ -93,5 +95,11 @@ func (c *phoneCaller) tell(ctx, turn context.Context, n feedback.News) {
 	if n.Project != "" {
 		title = n.Project
 	}
-	c.phones.Send(ctx, push.Message{Title: title, Body: n.Line, Open: "/board"})
+	m := push.Message{Title: title, Body: n.Line, Open: "/board"}
+	if c.at != nil {
+		if at := c.at(ctx); at != "" {
+			m.Caller = at + "/board"
+		}
+	}
+	c.phones.Send(ctx, m)
 }
