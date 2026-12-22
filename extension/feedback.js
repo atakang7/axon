@@ -6,8 +6,8 @@ const GRACE = 10000; // the voice goes first
 const RETRY = 5000;
 
 class Feedback {
-  constructor({ base = DAEMON, fetch: get } = {}) {
-    this.base = base;
+  constructor({ base, fetch: get } = {}) {
+    this.base = (base || DAEMON).replace(/\/+$/, "");
     this.fetch = get || globalThis.fetch;
   }
 
@@ -66,7 +66,8 @@ function pointedAt(editor) {
   return `${where} of ${editor.document.uri.fsPath}:\n${text.slice(0, 4000)}`;
 }
 
-function plug(vscode, context, feedback = new Feedback(), grace = GRACE) {
+function plug(vscode, context, feedback, grace = GRACE) {
+  feedback ??= new Feedback({ base: vscode.workspace.getConfiguration("axon").get("daemon") });
   const ask = async (words, prompt = "What should change?") => {
     let value = "";
     for (let note = prompt; ;) {

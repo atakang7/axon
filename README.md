@@ -33,6 +33,7 @@
  ┌──────────────────────────▼────────────────────────────────┐
  │ axon env, the environment daemon   env.go  cmd/axon env   │
  │ one per machine · owned by the machine · exec · fetch     │
+ │ agents · build-and-check cycles · voice · phone · feedback│
  └───────────────────────────────────────────────────────────┘
 ```
 

@@ -77,6 +77,15 @@ test("news shows once, only if nothing else told it, and survives a cut", async 
   assert.equal(got.asked[1], "/v1/feedback/news?after=2");
 });
 
+test("the daemon's address is a setting", async (t) => {
+  const { got, feedback: { base } } = await daemon(t);
+  const { seen, context, vscode } = editorHost(t, ["simpler"]);
+  vscode.workspace = { getConfiguration: () => ({ get: (name) => name === "daemon" ? `${base}/` : undefined }) };
+  plug(vscode, context);
+  await seen["axon.change"]();
+  assert.equal(got.said[0].text, "simpler");
+});
+
 test("without a selection it is about the current line", () => {
   const at = { line: 4, character: 2 };
   assert.equal(pointedAt({ selection: { start: at, end: at, isEmpty: true },

@@ -33,6 +33,7 @@ activity, token usage, session path, model, cwd, and errors.
 
 - `Axon: Focus`
 - `Axon: Ask`
+- `Axon: Change This` (Alt+A): say what should change on the code you are at; the agent that made it gets it
 - `Axon: Stop`
 - `Axon: New Chat`
 - `Axon: Open Trace`

@@ -31,7 +31,7 @@ func (s *slowSink) Get(context.Context, string) ([]byte, error)    { return nil,
 
 func TestSessionSyncerBatchesTurnsIntoOnePush(t *testing.T) {
 	old := sessionSyncDelay
-	sessionSyncDelay = 30 * time.Millisecond
+	sessionSyncDelay = time.Hour // only the flush below pushes
 	defer func() { sessionSyncDelay = old }()
 	path := filepath.Join(t.TempDir(), "chat.json")
 	sink := &slowSink{entered: make(chan struct{}), release: make(chan struct{})}
@@ -43,11 +43,30 @@ func TestSessionSyncerBatchesTurnsIntoOnePush(t *testing.T) {
 		}
 		s.turnDone(path)
 	}
-	time.Sleep(80 * time.Millisecond)
 	s.flush()
 	if len(sink.got) != 1 || !strings.HasSuffix(sink.got[0], "/chat.json=three") {
 		t.Fatalf("puts = %q, want one push of turn three", sink.got)
 	}
+}
+
+func TestSessionSyncerPushesByItself(t *testing.T) {
+	old := sessionSyncDelay
+	sessionSyncDelay = time.Millisecond
+	defer func() { sessionSyncDelay = old }()
+	path := filepath.Join(t.TempDir(), "chat.json")
+	if err := os.WriteFile(path, []byte("one"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sink := &slowSink{entered: make(chan struct{}), release: make(chan struct{})}
+	close(sink.release)
+	s := &sessionSyncer{sink: sink}
+	s.turnDone(path)
+	select {
+	case <-sink.entered:
+	case <-time.After(10 * time.Second):
+		t.Fatal("nothing was pushed")
+	}
+	s.flush() // waits for the push to end before the delay is put back
 }
 
 func TestSessionSyncerCloseFlushesPending(t *testing.T) {
