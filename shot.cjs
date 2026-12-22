@@ -159,7 +159,7 @@ const done = (o) => {
     // page that still answers is asked again, in front (never in the user's
     // own Chrome, where that would jump at them).
     let answers = false, over = false;
-    const again = sleep(captureMs / 3).then(async () => {
+    const again = sleep(Math.min(2000, captureMs / 3)).then(async () => {
       if (over) return null;
       await send("Runtime.evaluate", { expression: "1" }, sessionId);
       answers = true;

@@ -18,7 +18,9 @@
         Invoke-WebRequest -UseBasicParsing "$from/$name" -OutFile $new
         Invoke-WebRequest -UseBasicParsing "$from/checksums.txt" -OutFile $sums
         $want = Get-Content $sums | ForEach-Object { $h, $n = $_ -split '\s+\*?', 2; if ($n -eq $name) { $h } }
-        if (-not $want -or (Get-FileHash -Algorithm SHA256 $new).Hash -ne $want) {
+        # Get-FileHash is missing in a PowerShell started from a newer one.
+        $got = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes($new))) -replace '-'
+        if (-not $want -or $got -ne $want) {
             throw 'axon: the download is damaged; nothing was installed. Try again.'
         }
         # A running Axon can be moved aside, not replaced. It clears this away itself.

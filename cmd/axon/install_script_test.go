@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -18,15 +19,20 @@ import (
 func TestTheInstallerInstallsWhatAReleaseHas(t *testing.T) {
 	v1, v2 := realAxons(t)
 	asset := expectedAssetName(runtime.GOOS, runtime.GOARCH)
+	var mu sync.Mutex
 	serve, damaged := v1, false
+	now := func(file string, broken bool) { mu.Lock(); defer mu.Unlock(); serve, damaged = file, broken }
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		b, err := os.ReadFile(serve)
+		mu.Lock()
+		file, broken := serve, damaged
+		mu.Unlock()
+		b, err := os.ReadFile(file)
 		if err != nil {
 			t.Error(err)
 		}
 		switch r.URL.Path {
 		case "/" + asset:
-			if damaged {
+			if broken {
 				b = b[:len(b)/2]
 			}
 			_, _ = w.Write(b)
@@ -60,7 +66,9 @@ func TestTheInstallerInstallsWhatAReleaseHas(t *testing.T) {
 	}
 	has := func(version string) {
 		t.Helper()
-		out, err := exec.Command(exe, "--version").CombinedOutput()
+		cmd := exec.Command(exe, "--version")
+		cmd.Env = append(os.Environ(), "AXON_NO_AUTO_UPDATE=1") // or it becomes the real release
+		out, err := cmd.CombinedOutput()
 		if err != nil || !strings.Contains(string(out), version) {
 			t.Errorf("it is %q, %v; want %s", out, err, version)
 		}
@@ -71,13 +79,13 @@ func TestTheInstallerInstallsWhatAReleaseHas(t *testing.T) {
 	}
 	has("1.0.0")
 
-	serve, damaged = v2, true
+	now(v2, true)
 	if out, err := install(); err == nil || !strings.Contains(out, "damaged") {
 		t.Errorf("a damaged download was taken: %v\n%s", err, out)
 	}
 	has("1.0.0")
 
-	damaged = false
+	now(v2, false)
 	if out, err := install(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
