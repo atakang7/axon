@@ -13,7 +13,7 @@ package axon
 // (a login item on a PC, a container in a pod) and any number of axons use
 // it. Axon never starts one; with none around it runs its tools locally.
 //
-// Trust: requests from this machine and from the tailnet (100.64.0.0/10)
+// Trust: requests from this machine and from the user's private network
 // are served; anyone else needs AXON_ENVD_TOKEN.
 
 import (
@@ -99,7 +99,7 @@ const envCheckInEvery = 3 * time.Minute
 // EnvDaemon serves one machine to axon.
 type EnvDaemon struct {
 	Name     string
-	Token    string // lets callers outside this machine and the tailnet in
+	Token    string // lets callers outside this machine and the private network in
 	Folder   string // the folder this machine offers; commands run here by default
 	MountDir string // where other machines' shares are mounted; default ~/axon-share
 	// Control exposes the native stateful /v1/agents and /v1/events control plane
@@ -280,7 +280,7 @@ func (d *EnvDaemon) auth(h http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		host, _, _ := net.SplitHostPort(r.RemoteAddr)
-		msg := fmt.Sprintf("axon env %q: refused %s: only this machine and the tailnet (100.64.0.0/10) are trusted", d.Name, host)
+		msg := fmt.Sprintf("axon env %q: refused %s: only this machine and your private network are trusted", d.Name, host)
 		if d.Token != "" {
 			msg += "; the token sent does not match AXON_ENVD_TOKEN"
 		} else {
@@ -1060,7 +1060,7 @@ func dedupe(in []string) []string {
 //
 //	AXON_ENVS            extra daemon addresses, host[:port], comma separated; "off" skips the probe
 //	AXON_ENV_NEIGHBOURS  "off" looks only at this machine and the AXON_ENVS addresses
-//	AXON_ENVD_TOKEN      sent to daemons outside this machine and the tailnet
+//	AXON_ENVD_TOKEN      sent to daemons outside this machine and the private network
 //	AXON_ENV_SHARE       this workspace's SMB share (//host/name), mounted by daemons that run commands
 //	AXON_ENV_SHARE_USER  credentials for it, when it needs them
 //	AXON_ENV_SHARE_PASS

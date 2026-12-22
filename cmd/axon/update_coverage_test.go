@@ -86,7 +86,7 @@ func TestPerformUpdateFailurePaths(t *testing.T) {
 	exe := filepath.Join(dir, "axon")
 	_ = os.WriteFile(exe, []byte("old"), 0o755)
 	state := filepath.Join(dir, "state.json")
-	pass := func(context.Context, string, bool) error { return nil }
+	pass := func(context.Context, string) error { return nil }
 	upd := func(mut func(*updateOptions)) (string, error) {
 		o := updateOptions{APIURL: rs.srv.URL + "/latest", CurrentVer: "v1.0.0", ExePath: exe, StatePath: state, SmokeRunner: pass}
 		if mut != nil {
@@ -156,7 +156,7 @@ func TestPerformUpdateFailurePaths(t *testing.T) {
 	// A swap that cannot replace the binary still records the check.
 	// The smoke runner removes the candidate, so the rename has nothing to move.
 	_ = os.Remove(state)
-	vanish := func(_ context.Context, cand string, _ bool) error { return os.Remove(cand) }
+	vanish := func(_ context.Context, cand string) error { return os.Remove(cand) }
 	if _, err := upd(func(o *updateOptions) { o.SmokeRunner = vanish; o.Force = true }); err == nil || !strings.Contains(err.Error(), "swap binary") {
 		t.Errorf("swap of a vanished candidate = %v", err)
 	}
@@ -171,7 +171,7 @@ func TestPerformUpdateFailurePaths(t *testing.T) {
 	// HTTP client and smoke runner are used when none is given.
 	rs.noChecksum = true
 	t.Setenv("AXON_TEST_FAKE_CANDIDATE", "ok")
-	if msg, err := upd(func(o *updateOptions) { o.SmokeRunner = nil; o.SkipModelTest = true; o.Force = true }); err == nil || !strings.Contains(err.Error(), "smoke") {
+	if msg, err := upd(func(o *updateOptions) { o.SmokeRunner = nil; o.Force = true }); err == nil || !strings.Contains(err.Error(), "smoke") {
 		// "new-binary" is not executable, so the real smoke runner fails it.
 		t.Errorf("real smoke runner on junk = %q, %v", msg, err)
 	}
@@ -213,23 +213,12 @@ func TestRunCandidateSmokeTest(t *testing.T) {
 		"ok":          "",
 		"failversion": "-version failed",
 		"badversion":  "output unexpected",
-		"failmodel":   "smoke test failed",
-		"empty":       "empty output",
 	} {
 		t.Setenv("AXON_TEST_FAKE_CANDIDATE", mode)
-		err := runCandidateSmokeTest(ctx, self, false)
+		err := runCandidateSmokeTest(ctx, self)
 		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
 			t.Errorf("%s: %v, want %q", mode, err, want)
 		}
-	}
-	t.Setenv("AXON_TEST_FAKE_CANDIDATE", "ok")
-	if err := runCandidateSmokeTest(ctx, self, true); err != nil {
-		t.Errorf("skip model: %v", err)
-	}
-	t.Setenv("TMP", filepath.Join(t.TempDir(), "missing"))
-	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "missing"))
-	if err := runCandidateSmokeTest(ctx, self, false); err == nil {
-		t.Error("no temp dir must fail")
 	}
 }
 

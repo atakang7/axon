@@ -31,7 +31,6 @@ const (
 	autoAskWait         = 500 * time.Millisecond // for the answer whether there is a newer release
 	autoUpdateWait      = 3 * time.Second        // for getting it, once there is
 	releaseCheckEvery   = time.Minute
-	smokeTestTimeout    = 25 * time.Second
 	updateDownloadLimit = 128 << 20 // 128 MiB safety ceiling
 )
 
@@ -41,10 +40,8 @@ const updatedPrefix = "axon updated: "
 type updateState struct {
 	LastCheck     time.Time `json:"last_check"`
 	FailedVersion string    `json:"failed_version,omitempty"`
-	// FailedModelTest: the failure was the model turn, which says nothing
 	// about the binary, so an update that skips that turn still takes it.
-	FailedModelTest bool   `json:"failed_model_test,omitempty"`
-	LastUpdatedTo   string `json:"last_updated_to,omitempty"`
+	LastUpdatedTo string `json:"last_updated_to,omitempty"`
 }
 
 type releaseInfo struct {
@@ -56,16 +53,15 @@ type releaseInfo struct {
 }
 
 type updateOptions struct {
-	APIURL        string
-	CurrentVer    string
-	ExePath       string
-	StatePath     string
-	CheckOnly     bool
-	SkipModelTest bool
-	Force         bool
-	HTTPClient    *http.Client
-	SmokeRunner   func(ctx context.Context, candidatePath string, skipModel bool) error
-	Found         func() // called once a newer release is about to be downloaded
+	APIURL      string
+	CurrentVer  string
+	ExePath     string
+	StatePath   string
+	CheckOnly   bool
+	Force       bool
+	HTTPClient  *http.Client
+	SmokeRunner func(ctx context.Context, candidatePath string) error
+	Found       func() // called once a newer release is about to be downloaded
 }
 
 // executable is os.Executable; a variable so tests update a temp binary,
@@ -123,12 +119,11 @@ func startAutoUpdate() {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
 		msg, _ := performUpdate(ctx, updateOptions{
-			APIURL:        releaseAPIURL(),
-			CurrentVer:    version,
-			ExePath:       exe,
-			StatePath:     statePath,
-			SkipModelTest: true,
-			Found:         func() { close(found) },
+			APIURL:     releaseAPIURL(),
+			CurrentVer: version,
+			ExePath:    exe,
+			StatePath:  statePath,
+			Found:      func() { close(found) },
 		})
 		done <- strings.HasPrefix(msg, updatedPrefix)
 	}()
@@ -182,11 +177,10 @@ func installUpdate() string {
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	msg, err := performUpdate(ctx, updateOptions{
-		APIURL:        releaseAPIURL(),
-		CurrentVer:    version,
-		ExePath:       exe,
-		StatePath:     defaultUpdateStatePath(),
-		SkipModelTest: true,
+		APIURL:     releaseAPIURL(),
+		CurrentVer: version,
+		ExePath:    exe,
+		StatePath:  defaultUpdateStatePath(),
 	})
 	if err != nil {
 		return err.Error()
@@ -237,7 +231,6 @@ func restartInto(exe string) {
 func updateCmd(args []string) error {
 	fs := flag.NewFlagSet("update", flag.ContinueOnError)
 	checkOnly := fs.Bool("check", false, "check whether a newer release exists without installing")
-	skipModel := fs.Bool("no-model-test", false, "skip the 1-turn default-model smoke test before swapping")
 	force := fs.Bool("force", false, "reinstall even if already on the latest version or previously failed")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -249,13 +242,12 @@ func updateCmd(args []string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	msg, err := performUpdate(ctx, updateOptions{
-		APIURL:        releaseAPIURL(),
-		CurrentVer:    version,
-		ExePath:       exe,
-		StatePath:     defaultUpdateStatePath(),
-		CheckOnly:     *checkOnly,
-		SkipModelTest: *skipModel,
-		Force:         *force,
+		APIURL:     releaseAPIURL(),
+		CurrentVer: version,
+		ExePath:    exe,
+		StatePath:  defaultUpdateStatePath(),
+		CheckOnly:  *checkOnly,
+		Force:      *force,
 	})
 	if err != nil {
 		return err
@@ -337,7 +329,7 @@ func performUpdate(ctx context.Context, opts updateOptions) (string, error) {
 		saveUpdateState(opts.StatePath, st)
 		return fmt.Sprintf("axon %s is already up to date", opts.CurrentVer), nil
 	}
-	if !opts.Force && !opts.CheckOnly && st.FailedVersion == rel.TagName && !(opts.SkipModelTest && st.FailedModelTest) {
+	if !opts.Force && !opts.CheckOnly && st.FailedVersion == rel.TagName {
 		saveUpdateState(opts.StatePath, st)
 		return fmt.Sprintf("axon: skipping %s (failed smoke test earlier; pass --force to retry)", rel.TagName), nil
 	}
@@ -389,11 +381,10 @@ func performUpdate(ctx context.Context, opts updateOptions) (string, error) {
 		}
 	}
 
-	if err := opts.SmokeRunner(ctx, candidate, opts.SkipModelTest); err != nil {
+	if err := opts.SmokeRunner(ctx, candidate); err != nil {
 		_ = os.Remove(candidate)
 		if !errors.Is(err, errSlowStart) { // a busy computer says nothing about the release
 			st.FailedVersion = rel.TagName
-			st.FailedModelTest = !opts.SkipModelTest
 		}
 		saveUpdateState(opts.StatePath, st)
 		return "", fmt.Errorf("update: candidate %s failed smoke test (%w); kept %s", rel.TagName, err, opts.CurrentVer)
@@ -408,7 +399,6 @@ func performUpdate(ctx context.Context, opts updateOptions) (string, error) {
 	}
 	_ = os.Remove(opts.ExePath + ".hold")
 	st.FailedVersion = ""
-	st.FailedModelTest = false
 	st.LastUpdatedTo = rel.TagName
 	saveUpdateState(opts.StatePath, st)
 	return fmt.Sprintf(updatedPrefix+"%s -> %s (verified)", opts.CurrentVer, rel.TagName), nil
@@ -532,9 +522,9 @@ var firstStartLimit = 30 * time.Second
 // again, where one that fails by itself is not.
 var errSlowStart = errors.New("the new release did not start in time")
 
-// runCandidateSmokeTest proves the downloaded binary executes cleanly and,
-// unless skipModel is set, completes a trivial 1-turn prompt with the default model.
-func runCandidateSmokeTest(ctx context.Context, candidatePath string, skipModel bool) error {
+// runCandidateSmokeTest proves the downloaded binary runs. It asks no
+// model: an update must also go in while the AI can't be reached.
+func runCandidateSmokeTest(ctx context.Context, candidatePath string) error {
 	vctx, vcancel := context.WithTimeout(ctx, firstStartLimit)
 	defer vcancel()
 	vcmd := exec.CommandContext(vctx, candidatePath, "-version")
@@ -548,28 +538,6 @@ func runCandidateSmokeTest(ctx context.Context, candidatePath string, skipModel 
 	}
 	if !strings.Contains(strings.ToLower(string(out)), "axon") {
 		return fmt.Errorf("-version output unexpected: %q", strings.TrimSpace(string(out)))
-	}
-	if skipModel {
-		return nil
-	}
-
-	tmpDir, err := os.MkdirTemp("", "axon-update-smoke-*")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(tmpDir)
-
-	mctx, mcancel := context.WithTimeout(ctx, smokeTestTimeout)
-	defer mcancel()
-	mcmd := exec.CommandContext(mctx, candidatePath, "-mode", "agile", "-prompt", "Reply with just OK and nothing else.")
-	mcmd.Dir = tmpDir
-	mcmd.Env = append(os.Environ(), "AXON_NO_AUTO_UPDATE=1")
-	mout, err := mcmd.CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("default-model smoke test failed: %w (%s)", err, strings.TrimSpace(string(mout)))
-	}
-	if strings.TrimSpace(string(mout)) == "" {
-		return errors.New("default-model smoke test produced empty output")
 	}
 	return nil
 }

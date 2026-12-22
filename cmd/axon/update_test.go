@@ -58,7 +58,7 @@ func TestPerformUpdateSwapsOnPassAndRollsBackOnSmokeFailure(t *testing.T) {
 		ExePath:    exe,
 		StatePath:  state,
 		HTTPClient: srv.Client(),
-		SmokeRunner: func(ctx context.Context, candidatePath string, skipModel bool) error {
+		SmokeRunner: func(ctx context.Context, candidatePath string) error {
 			return errors.New("boom")
 		},
 	})
@@ -85,21 +85,6 @@ func TestPerformUpdateSwapsOnPassAndRollsBackOnSmokeFailure(t *testing.T) {
 		t.Fatalf("expected skip of previously failed version, got msg=%q err=%v", msg, err)
 	}
 
-	// 2b. That failure was the model turn: an update without it still swaps.
-	msg, err = performUpdate(context.Background(), updateOptions{
-		APIURL:        srv.URL + "/latest",
-		CurrentVer:    "v1.0.0",
-		ExePath:       filepath.Join(t.TempDir(), "axon"),
-		StatePath:     state,
-		SkipModelTest: true,
-		HTTPClient:    srv.Client(),
-		SmokeRunner:   func(context.Context, string, bool) error { return nil },
-	})
-	if strings.Contains(msg, "skipping") {
-		t.Fatalf("a model-test failure blocked an update that skips the model test: %q", msg)
-	}
-	saveUpdateState(state, updateState{FailedVersion: "v1.2.3", FailedModelTest: true})
-
 	// 3. With --force and passing smoke test, binary swaps atomically.
 	if err := os.WriteFile(exe+".hold", []byte("v1.0.0\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -111,7 +96,7 @@ func TestPerformUpdateSwapsOnPassAndRollsBackOnSmokeFailure(t *testing.T) {
 		StatePath:  state,
 		Force:      true,
 		HTTPClient: srv.Client(),
-		SmokeRunner: func(ctx context.Context, candidatePath string, skipModel bool) error {
+		SmokeRunner: func(ctx context.Context, candidatePath string) error {
 			return nil
 		},
 	})

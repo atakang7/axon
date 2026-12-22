@@ -150,7 +150,7 @@ func stopTestHub(port string) {
 }
 
 // fakeCandidate plays a downloaded release binary for the update smoke test.
-// mode picks how it misbehaves: ok, badversion, failversion, failmodel, empty.
+// mode picks how it misbehaves: ok, badversion, failversion.
 func fakeCandidate(mode string, args []string) int {
 	if len(args) > 0 && args[0] == "-version" {
 		switch mode {
@@ -164,14 +164,6 @@ func fakeCandidate(mode string, args []string) int {
 		fmt.Println("axon v9.9.9")
 		return 0
 	}
-	switch mode {
-	case "failmodel":
-		fmt.Println("no model")
-		return 1
-	case "empty":
-		return 0
-	}
-	fmt.Println("OK")
 	return 0
 }
 

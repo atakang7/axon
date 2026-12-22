@@ -176,7 +176,7 @@ func envKeepUpdated(parent context.Context, busy func() int64) (context.Context,
 			}
 			uctx, ucancel := context.WithTimeout(ctx, 2*time.Minute)
 			msg, err := performUpdate(uctx, updateOptions{APIURL: releaseAPIURL(), CurrentVer: version, ExePath: path,
-				StatePath: defaultUpdateStatePath(), SkipModelTest: true})
+				StatePath: defaultUpdateStatePath()})
 			ucancel()
 			if err != nil && err.Error() != lastErr {
 				fmt.Fprintln(os.Stderr, "axon env:", err)

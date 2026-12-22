@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- `axon update` asked the AI a question before it let a new version in. So somebody without a key, over their limit or offline could not update, and paid for it otherwise. The updates that go in by themselves never did this, so they and this one now check the same: the right file, and that it starts.
+
 - Three other parts kept a list of the workers there are, so a new one would have needed four changes, and "Claude Code" with a space was nobody. Now a worker brings the names it goes by, everything else asks, and a name nobody goes by is answered with who is here. What a job was given to "Claude Code" also counts for Claude's record, which it did not. The list of a user's sessions no longer peeks into another program's folder.
 
 - A question about a project somebody works in waited like work does. Whoever asks something now gets the answer at once: the question carries that it only asks, the agent is left without the tools that change anything (its own ones, and Codex's and Claude Code's by their flags, the user's added servers too), and so it needs no turn. A question to an agent at work goes to somebody else and leaves that work alone. One that can't make the promise (Antigravity) still waits. One question cut off by a restart is asked again, not reported.

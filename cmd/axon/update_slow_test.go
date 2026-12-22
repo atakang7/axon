@@ -20,11 +20,11 @@ func TestASlowStartIsTriedAgain(t *testing.T) {
 	real := firstStartLimit
 	t.Cleanup(func() { firstStartLimit = real })
 	firstStartLimit = -time.Second // over before it began, whatever the clock
-	opts := updateOptions{APIURL: releaseAPIURL(), CurrentVer: "v0.0.1", ExePath: exe, StatePath: state, SkipModelTest: true}
+	opts := updateOptions{APIURL: releaseAPIURL(), CurrentVer: "v0.0.1", ExePath: exe, StatePath: state}
 	if _, err := performUpdate(context.Background(), opts); !errors.Is(err, errSlowStart) {
 		t.Fatalf("got %v", err)
 	}
-	opts.SmokeRunner = func(context.Context, string, bool) error { return nil }
+	opts.SmokeRunner = func(context.Context, string) error { return nil }
 	if _, err := performUpdate(context.Background(), opts); err != nil {
 		t.Fatal(err)
 	}
