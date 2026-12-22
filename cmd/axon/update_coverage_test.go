@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // releaseServer publishes tag with a binary and checksums; the handlers can
@@ -293,6 +294,24 @@ func TestUpdateCmdAndAutoUpdate(t *testing.T) {
 	if b, _ := os.ReadFile(exe); string(b) != "old-binary" {
 		t.Errorf("installed binary changed: %q", b)
 	}
+
+	// A network that does not answer holds up a start for a moment only.
+	slow := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-time.After(5 * time.Second):
+		}
+	}))
+	defer slow.Close()
+	defer slow.CloseClientConnections()
+	api := os.Getenv("AXON_RELEASE_API")
+	t.Setenv("AXON_RELEASE_API", slow.URL)
+	began := time.Now()
+	startAutoUpdate()
+	if d := time.Since(began); d > 2*time.Second {
+		t.Errorf("the start waited %v", d)
+	}
+	t.Setenv("AXON_RELEASE_API", api)
 
 	old := executable
 	executable = func() (string, error) { return "", errors.New("no exe") }

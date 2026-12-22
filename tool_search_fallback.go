@@ -105,7 +105,7 @@ func searchFallback(parent context.Context, ws Workspace, lim Limits, p searchIn
 				continue
 			}
 			if len(text) > fallbackLineCap {
-				text = text[:fallbackLineCap] + "…"
+				text = strings.ToValidUTF8(text[:fallbackLineCap], "") + "…"
 			}
 			if !write(fmt.Sprintf("%s:%d:%s", rel, n, text)) {
 				return fs.SkipAll

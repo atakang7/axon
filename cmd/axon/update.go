@@ -28,7 +28,8 @@ const (
 	// which a check every minute would use up.
 	defaultReleaseURL   = "https://github.com/atakang7/axon/releases/latest"
 	justUpdatedEnv      = "AXON_JUST_UPDATED"
-	autoUpdateWait      = 3 * time.Second
+	autoAskWait         = 500 * time.Millisecond // for the answer whether there is a newer release
+	autoUpdateWait      = 3 * time.Second        // for getting it, once there is
 	releaseCheckEvery   = time.Minute
 	smokeTestTimeout    = 25 * time.Second
 	updateDownloadLimit = 128 << 20 // 128 MiB safety ceiling
@@ -64,6 +65,7 @@ type updateOptions struct {
 	Force         bool
 	HTTPClient    *http.Client
 	SmokeRunner   func(ctx context.Context, candidatePath string, skipModel bool) error
+	Found         func() // called once a newer release is about to be downloaded
 }
 
 // executable is os.Executable; a variable so tests update a temp binary,
@@ -111,11 +113,12 @@ func startAutoUpdate() {
 	if updated || heldAt(exe) == normalizeVersion(version) {
 		return
 	}
-	// Checked on every start. The check gets autoUpdateWait; if a newer
-	// release is swapped in within it, axon restarts into it right away.
+	// Checked on every start. The question alone may hold it up for no more
+	// than autoAskWait. If there is a newer release, getting it has
+	// autoUpdateWait, and axon restarts into it right away.
 	// A slower network still finishes in the background, so the update
 	// is in place by the next start: the wait can never starve it.
-	done := make(chan bool, 1)
+	done, found := make(chan bool, 1), make(chan struct{})
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
@@ -125,15 +128,23 @@ func startAutoUpdate() {
 			ExePath:       exe,
 			StatePath:     statePath,
 			SkipModelTest: true,
+			Found:         func() { close(found) },
 		})
 		done <- strings.HasPrefix(msg, updatedPrefix)
 	}()
-	select {
-	case swapped := <-done:
-		if swapped {
-			restartInto(exe)
+	newer := found
+	for limit := time.After(autoAskWait); ; {
+		select {
+		case swapped := <-done:
+			if swapped {
+				restartInto(exe)
+			}
+			return
+		case <-newer:
+			newer, limit = nil, time.After(autoUpdateWait)
+		case <-limit:
+			return
 		}
-	case <-time.After(autoUpdateWait):
 	}
 }
 
@@ -350,6 +361,9 @@ func performUpdate(ctx context.Context, opts updateOptions) (string, error) {
 		return "", fmt.Errorf("update: release %s has no asset %q", rel.TagName, assetName)
 	}
 
+	if opts.Found != nil {
+		opts.Found()
+	}
 	// One name per process: several axons may start, and update, at once.
 	candidate := fmt.Sprintf("%s.new.%d", opts.ExePath, os.Getpid())
 	hashHex, err := downloadFile(ctx, opts.HTTPClient, binURL, candidate)
