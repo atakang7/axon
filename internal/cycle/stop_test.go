@@ -256,7 +256,7 @@ func TestAnswersToCheckedWorkAreCheckedToo(t *testing.T) {
 			eventually(t, "it is right now", func() bool {
 				all, _ := mgr.ListCards(ctx, false)
 				l := shown(all)
-				return eng.List()[0].Status == StatusPassed && len(l) == 2 && strings.Contains(l[0].Headline, "is done and checked")
+				return eng.List()[0].Status == StatusPassed && len(l) == 2 && strings.Contains(l[0].Headline, "It's checked.")
 			})
 			if l := eng.List(); len(l) != 1 {
 				t.Errorf("%d works, not one", len(l))

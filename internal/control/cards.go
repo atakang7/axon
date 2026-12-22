@@ -107,7 +107,8 @@ func (m *Manager) PublishCard(_ context.Context, card WorkCard) (WorkCard, error
 	card.Status = CardOpen
 	if w, err := m.resolve(card.AgentID); err == nil && card.AgentID != "" && card.CycleID == "" {
 		w.mu.Lock()
-		if w.state.Round && w.state.Status == StatusWorking {
+		// Interrupting, too: something new was said just as the step ended.
+		if s := w.state.Status; w.state.Round && (s == StatusWorking || s == StatusInterrupting) {
 			card.Status = CardRound
 		}
 		w.mu.Unlock()

@@ -709,6 +709,13 @@ func (e *Engine) publishCycleOutcomeCard(
 		card.Headline = fmt.Sprintf("%s is done and checked", st.Name)
 		if prev != nil {
 			card.Summary = prev.Summary // what was done, not who checked it
+			if did := strings.TrimSpace(prev.Headline); did != "" {
+				// The headline is all that is said aloud.
+				if !strings.ContainsAny(did[len(did)-1:], ".!?") && !strings.HasSuffix(did, "…") {
+					did += "."
+				}
+				card.Headline = did + " It's checked."
+			}
 		}
 		if said := withoutVerdict(verifierNotes); said != "" {
 			card.Summary = strings.TrimSpace(card.Summary + "\n" + said)
