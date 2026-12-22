@@ -41,6 +41,7 @@ type Manager struct {
 	copies    *undo.Store
 	workDir   func(AgentState) string
 	peersFn   func(ctx context.Context) []PeerNode
+	doesFn    func(machine string) []string // see PeerNode.Does
 	known     func() string
 	runners   func() []string
 	named     func(said string) string
@@ -160,6 +161,13 @@ func (m *Manager) SetProofHook(fn ProofHook) {
 func (m *Manager) SetChecked(fn func(context.Context, SpawnSpec) (AgentState, error), goOn func(ctx context.Context, agentID, words string) (bool, error), working func(agentID string) bool) {
 	m.mu.Lock()
 	m.checked, m.goOn, m.working = fn, goOn, working
+	m.mu.Unlock()
+}
+
+// SetDoes registers what tells which jobs a machine does now.
+func (m *Manager) SetDoes(fn func(machine string) []string) {
+	m.mu.Lock()
+	m.doesFn = fn
 	m.mu.Unlock()
 }
 

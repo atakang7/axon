@@ -75,7 +75,8 @@ func realBrowser(t *testing.T) *BrowserBridge {
 	run([]string{"HOME=" + dir}, bin, "--headless=new", "--no-sandbox", "--no-first-run", "--mute-audio", "--no-proxy-server",
 		"--user-data-dir="+filepath.Join(dir, "profile"), "--disable-extensions-except="+ext, "--load-extension="+ext, "about:blank")
 	b := &BrowserBridge{HubURL: "http://127.0.0.1:" + port, HTTP: &http.Client{Timeout: 25 * time.Second}}
-	for end := time.Now().Add(30 * time.Second); !b.Connected(context.Background()); time.Sleep(100 * time.Millisecond) {
+	// An extension that was up before the hub looks again within half a minute.
+	for end := time.Now().Add(75 * time.Second); !b.Connected(context.Background()); time.Sleep(100 * time.Millisecond) {
 		if time.Now().After(end) {
 			hub, _ := http.Get(b.HubURL + "/status")
 			log, _ := os.ReadFile(said)

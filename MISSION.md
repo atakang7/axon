@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- Ask any Axon "which of my computers are on, and what does each do?" and it answers: which one you are talking to, who works where, which one answers your phone, which is nearly always on and so stands in for the others. Nobody gives a computer its role: it is read from what it does, so it changes by itself when another takes over. Not proven: with a real model, and between two real computers.
+
 - The user's own machines now share one thing instead of seven. What was already told, the phones to call and the connected chat joined the same memory as the settings, timers, facts and talks, so a new piece only has to say what it knows and every machine has it. Each of these had its own file format, its own rule for who is right and its own merging, all of it gone. What stays outside is what belongs to one computer: its own calling key, words that wait for a line, and how steady it is. Two machines that were apart each keep their own mark of the last chat message handled and the higher one counts, so a message is not done twice because the slower machine spoke last. A chat connected with a released version is taken over by itself, and its old file, which holds a key, is removed.
 
 - One memory, next boxes: what Axon knows about you, and what you talked about, were two more files, each with its own way of being shared and settled between machines. Both are signals on the one stream now, and what an older Axon had in those files is brought along at the first start. 300 lines less, and what is left has one rule: the newest word holds.

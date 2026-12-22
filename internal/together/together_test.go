@@ -72,6 +72,16 @@ func TestTheMachinesKnowTheSameAndShareTheWork(t *testing.T) {
 	meet := func() { attic.meet(ctx); lab.meet(ctx) }
 	meet()
 	who("lab") // the one that is always on stands in, whatever its name
+	jobs["lab"] = []string{"phone"}
+	meet()
+	if does, steady := attic.Doing("LAB"); len(does) != 1 || does[0] != "phone" || steady != Always {
+		t.Errorf("the lab does %v, steady %d", does, steady)
+	}
+	if does, steady := lab.Doing("pc"); does != nil || steady != 0 {
+		t.Errorf("a computer that is off does %v, steady %d", does, steady)
+	}
+	jobs["lab"] = nil
+	meet()
 	steady["attic"] = 0
 	meet()
 	who("attic") // an older Axon does not say, and both must still agree

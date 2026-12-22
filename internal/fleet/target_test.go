@@ -88,6 +88,11 @@ func TestWhoTheUserMeans(t *testing.T) {
 	if out := do(`{"action":"list"}`); !strings.Contains(out, "shop") || !strings.Contains(out, "blog") {
 		t.Errorf("the list misses a machine: %s", out)
 	}
+	pc.SetDoes(func(m string) []string { return map[string][]string{"lab": {"answers their phone chat"}}[m] })
+	if out := do(`{"action":"machines"}`); !strings.Contains(out, `{"name":"pc","this_one":true,"under_way":["shop`) ||
+		!strings.Contains(out, `{"name":"lab","does":["answers their phone chat"],"under_way":["blog`) {
+		t.Errorf("the computers are: %s", out)
+	}
 	// "Stop" with two at work is a question, and stops nobody.
 	if out := do(`{"action":"stop"}`); !strings.Contains(out, "ask which") || working(t, pc) != "shop" || working(t, lab) != "blog" {
 		t.Errorf("a bare stop said %s, working %q %q", out, working(t, pc), working(t, lab))

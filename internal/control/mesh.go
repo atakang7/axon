@@ -26,6 +26,9 @@ type PeerNode struct {
 	Token   string   `json:"-"`
 	Local   bool     `json:"local"`
 	Online  bool     `json:"online"`
+	// Does is what it does for the user now, beside work, in plain words. It is
+	// seen, not set: another machine may do it tomorrow.
+	Does []string `json:"does,omitempty"`
 }
 
 // MeshOverview is the merged multi-machine snapshot returned by GET /v1/mesh/overview
@@ -61,8 +64,13 @@ func (m *Manager) MeshOverview(ctx context.Context, openCardsOnly bool) MeshOver
 
 	m.mu.RLock()
 	focused := m.focusedCardID
-	self := m.machine
+	self, does := m.machine, m.doesFn
 	m.mu.RUnlock()
+	if does != nil {
+		for i := range peers {
+			peers[i].Does = does(peers[i].Name)
+		}
+	}
 
 	var mu sync.Mutex
 	allAgents := append([]AgentState(nil), localAgents...)

@@ -28,6 +28,9 @@ const (
 	saveLate = 10 * time.Minute
 )
 
+// Always is the level of a machine that is hardly ever off.
+const Always = 7
+
 // Level is from 1, new here or mostly off, to 8, never off. It is coarse, so
 // that two machines alike do not keep handing work to each other. Asking is
 // what counts the time.

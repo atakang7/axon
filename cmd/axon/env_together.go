@@ -24,6 +24,23 @@ const (
 	jobCalls  = "calls"  // calling the phones whose page is closed
 )
 
+// does says in plain words what a machine is here for, from what it does.
+func does(g *together.Group, machine string) (out []string) {
+	jobs, steady := g.Doing(machine)
+	for _, j := range jobs {
+		switch j {
+		case jobPhone:
+			out = append(out, "answers their phone chat")
+		case jobCalls:
+			out = append(out, "calls their phone with news")
+		}
+	}
+	if steady >= together.Always {
+		out = append(out, "is nearly always on, so it stands in for the others")
+	}
+	return out
+}
+
 // newTogether is nil when the machines share nothing.
 func newTogether(mgr *control.Manager) *together.Group {
 	if s := axon.String("AXON_OWN"); strings.EqualFold(s, "off") || strings.EqualFold(axon.String("AXON_ENVS"), "off") {

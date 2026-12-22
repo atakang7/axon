@@ -69,11 +69,11 @@ func (c *Coordinator) Definitions() []tool.Def {
 	return []tool.Def{
 		{
 			Name:        "fleet_agents",
-			Description: "Everything under way for the user, on all their machines: coding workers and timers. list, remind (a timer or reminder), spawn (for multi-file engineering/coding builds; if its machine is off it waits, status waiting, and starts when that is back; if somebody works in that project already it waits its turn, see current_step), steer (immediate <1ms interrupt & pivot), queue, interrupt, configure live mid-run, or stop (a worker or a timer).",
+			Description: "Everything under way for the user, on all their machines: coding workers and timers. list, machines (which of their computers are on, which one this is, and what each does), remind (a timer or reminder), spawn (for multi-file engineering/coding builds; if its machine is off it waits, status waiting, and starts when that is back; if somebody works in that project already it waits its turn, see current_step), steer (immediate <1ms interrupt & pivot), queue, interrupt, configure live mid-run, or stop (a worker or a timer).",
 			Parameters: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"action":       map[string]any{"type": "string", "enum": []string{"list", "remind", "spawn", "steer", "queue", "interrupt", "configure", "stop"}},
+					"action":       map[string]any{"type": "string", "enum": []string{"list", "machines", "remind", "spawn", "steer", "queue", "interrupt", "configure", "stop"}},
 					"agent_id":     map[string]any{"type": "string", "description": "Worker name, project or ID as listed. Leave out when the user names none: the one that is working is meant. For stop also a timer's name or ID, or 'timers' for all of them. 'all' for stop only if they said everything: it stops the workers on every machine, unless one is named, and leaves timers"},
 					"name":         map[string]any{"type": "string", "description": "Short worker name on spawn (e.g. 'vlog', 'dad-music'), or what remind is for (e.g. 'pasta')"},
 					"seconds":      map[string]any{"type": "integer", "description": "For remind: how long from now (600 for 10 minutes)"},
@@ -189,6 +189,34 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 		}
 		b, _ := json.Marshal(list)
 		return string(b), fmt.Sprintf("listed %d under way", len(list))
+
+	case "machines":
+		all, err := c.overview(ctx, true)
+		if err != nil {
+			return errJSON(err), "machines FAILED: " + err.Error()
+		}
+		type machine struct {
+			Name string   `json:"name"`
+			This bool     `json:"this_one,omitempty"`
+			OS   string   `json:"os,omitempty"`
+			Does []string `json:"does,omitempty"`
+			Work []string `json:"under_way,omitempty"`
+		}
+		on := []machine{}
+		for _, p := range all.Peers {
+			if !p.Online {
+				continue
+			}
+			m := machine{Name: p.Name, This: p.Local, OS: p.OS, Does: p.Does}
+			for _, a := range all.Agents {
+				if a.Kind != control.KindTimer && a.Kind != control.KindLater && strings.EqualFold(machineOf(a), p.Name) {
+					m.Work = append(m.Work, callIt(a))
+				}
+			}
+			on = append(on, m)
+		}
+		b, _ := json.Marshal(map[string]any{"on": on, "note": "any other computer of theirs is off, asleep or without Axon"})
+		return string(b), fmt.Sprintf("%d computer(s) on", len(on))
 
 	case "remind":
 		if c.Local == nil {

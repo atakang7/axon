@@ -252,6 +252,23 @@ func (g *Group) Mine(job, home string) bool {
 	return true
 }
 
+// Doing is which jobs a machine does now, and how steadily it is on: 0 when
+// that is not known.
+func (g *Group) Doing(machine string) (jobs []string, steady int) {
+	if strings.EqualFold(machine, g.Self) {
+		if g.Busy != nil {
+			jobs = g.Busy()
+		}
+		return jobs, g.steady()
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if o := g.others[strings.ToLower(machine)]; o != nil && time.Since(o.seen) < Gone {
+		return o.Jobs, o.Steady
+	}
+	return nil, 0
+}
+
 func (g *Group) steady() int {
 	if g.Steady == nil {
 		return 0

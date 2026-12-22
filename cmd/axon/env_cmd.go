@@ -129,6 +129,7 @@ func runEnv(args []string) error {
 			return jobs
 		}
 		d.Together = group
+		mgr.SetDoes(func(machine string) []string { return does(group, machine) })
 		go group.Run(ctx)
 	}
 	go ph.Run(ctx)
