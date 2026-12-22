@@ -164,6 +164,12 @@ func TestWhatIsSentToTelegram(t *testing.T) {
 			t.Errorf("%d: %v", code, err)
 		}
 	}
+	for code, shut := range map[int]bool{403: true, 401: true, 400: false, 500: false} {
+		g.fail["sendMessage"] = fmt.Sprintf(`{"ok":false,"error_code":%d,"description":"no"}`, code)
+		if _, err := c.Say(ctx, "x", "", false); errors.Is(err, phone.ErrShut) != shut {
+			t.Errorf("%d: %v", code, err)
+		}
+	}
 	if _, err := Kind("http://127.0.0.1:1").Open("SECRET", "7").Say(ctx, "x", "", false); err == nil || strings.Contains(err.Error(), "SECRET") {
 		t.Errorf("error %v", err)
 	}

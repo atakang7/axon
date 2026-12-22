@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -293,6 +294,39 @@ func TestNewsGoesToThePhoneOnlyWhenTheComputerDidNotTellIt(t *testing.T) {
 	if !strings.Contains(got, "Nobody said this.") || !strings.Contains(got, "With a picture.") {
 		t.Fatalf("sent %q", got)
 	}
+	g.quiet(t)
+}
+
+// again is feedback where news that didn't reach the user is news again.
+type again struct {
+	*fakeFeedback
+	line string
+	next atomic.Int64
+}
+
+func (a *again) Told(_ int64, reached bool) {
+	if !reached {
+		id := a.next.Add(1)
+		go func() { a.news <- feedback.News{ID: 100 + id, Line: a.line} }()
+	}
+}
+
+func TestNewsWaitsWhileTheChatIsBlocked(t *testing.T) {
+	fast(t)
+	g, f := newPlace(), &again{fakeFeedback: &fakeFeedback{news: make(chan feedback.News, 9)}, line: "The shop is ready."}
+	known := stream.New()
+	if err := known.Say(chatKey, pairing); err != nil {
+		t.Fatal(err)
+	}
+	g.fail["Say"] = fmt.Errorf("blocked: %w", errors.Join(ErrShut, ErrRefused))
+	start(t, &Phone{Feedback: f, Kinds: g.kinds(), Known: known, Away: func() bool { return true }})
+	f.news <- feedback.News{ID: 1, Line: f.line}
+	g.quiet(t)
+	if _, taken := f.claimed.Load(int64(101)); taken || f.next.Load() != 1 {
+		t.Fatalf("the computer can't tell it: taken %v, came back %d times", taken, f.next.Load())
+	}
+	g.ups <- Event{Mark: 1} // they opened the chat again
+	g.want(t, "Say The shop is ready.")
 	g.quiet(t)
 }
 

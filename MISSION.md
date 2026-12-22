@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- A blocked chat no longer swallows results. When the user had blocked Axon's chat on the phone, every result sent there was refused and still counted as told, so no computer said it either. Now a refusal that means "this chat is shut" is told apart from one that means "not these words": the result is news again, the computer can tell it, and the phone claims nothing more until the user opens the chat again, which sends what is still untold. Tried with a pretend chat, not with a real blocked one.
+
 - An agent that starts while Axon restarts no longer loses the other computers. The daemon starts again after every update and with the computer, and an agent that began in those seconds found nobody and never looked again. On a computer that has had a daemon it now keeps the tools for the others anyway, and finds them when it needs them. A computer that never had one still offers nothing.
 
 - A computer that is only busy no longer counts as off. The daemon gave each of the user's computers 1.5 seconds for everything, so one in the middle of a build was missing from "what is going on", and "stop everything" passed it by. Now it has 1.5 seconds to take the connection, which tells a computer that is off, and 4 seconds to answer. Naming a computer waits long enough for that too, 6 seconds instead of 3.

@@ -64,6 +64,7 @@ type Phone struct {
 	mu    sync.Mutex
 	notes map[string]string // what the voice notes heard so far say
 	busy  chan struct{}     // closed once the message being answered is answered
+	shut  chan struct{}     // while the user has the chat blocked; closed once they are back
 	// sending is read-held from a message leaving until what it is about is
 	// kept: the user can answer before we hear that it arrived.
 	sending sync.RWMutex
@@ -112,6 +113,7 @@ func (p *Phone) Run(ctx context.Context) {
 			sleep(ctx, turnEvery)
 			continue
 		}
+		p.opened() // another pairing is another chat
 		p.serving.Store(true)
 		p.serve(ctx, chat, pair)
 		p.serving.Store(false)
@@ -162,6 +164,7 @@ func (p *Phone) serve(ctx context.Context, chat Chat, pair Pairing) {
 				continue // "stop" is about all that was said before it
 			}
 			after = e.Mark
+			p.opened()
 			// Before anything is done about it: never do a thing twice.
 			handle := func() bool {
 				if p.after(pair) >= e.Mark {
@@ -206,12 +209,43 @@ func (p *Phone) afterAnswer(ctx context.Context) {
 	}
 }
 
+func (p *Phone) shutNow() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.shut == nil {
+		p.shut = make(chan struct{})
+	}
+}
+
+func (p *Phone) opened() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.shut != nil {
+		close(p.shut)
+		p.shut = nil
+	}
+}
+
+func (p *Phone) untilOpen(ctx context.Context) {
+	p.mu.Lock()
+	shut := p.shut
+	p.mu.Unlock()
+	if shut == nil {
+		return
+	}
+	select {
+	case <-shut:
+	case <-ctx.Done():
+	}
+}
+
 // tell sends one piece of news, unless the user got it at the computer.
 func (p *Phone) tell(ctx, turn context.Context, chat Chat, n feedback.News) {
 	p.afterAnswer(turn)
 	for end := time.Now().Add(grace); turn.Err() == nil && !p.Away() && time.Now().Before(end); {
 		sleep(turn, grace/30)
 	}
+	p.untilOpen(turn) // unclaimed, so the computer can tell it meanwhile
 	if turn.Err() != nil || !p.Feedback.Claim(ctx, n.ID) {
 		return
 	}
@@ -238,6 +272,10 @@ func (p *Phone) tell(ctx, turn context.Context, chat Chat, n feedback.News) {
 			reached = true
 			return
 		}
+		if errors.Is(err, ErrShut) {
+			p.shutNow()
+			return
+		}
 		if refused(err) {
 			if len(png) == 0 {
 				reached = true // it would refuse the same words again
@@ -262,7 +300,11 @@ func (p *Phone) heard(ctx context.Context, chat Chat, m Event, handle func() boo
 	say := func(line, to string) bool {
 		// An answer took work to get: a short loss of the network must not eat it.
 		for range 20 {
-			if _, err := chat.Say(ctx, line, to, false); err == nil || refused(err) {
+			_, err := chat.Say(ctx, line, to, false)
+			if errors.Is(err, ErrShut) {
+				return false
+			}
+			if err == nil || refused(err) {
 				return true
 			}
 			if sleep(ctx, pause); ctx.Err() != nil {

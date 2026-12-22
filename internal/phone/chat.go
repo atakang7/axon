@@ -55,6 +55,10 @@ type File struct{ Ref, Name string }
 // ErrRefused marks an error after which trying the same again cannot work.
 var ErrRefused = errors.New("refused")
 
+// ErrShut marks a refusal that is not about the words: nothing gets through
+// until the user opens the chat again.
+var ErrShut = errors.New("the chat is shut")
+
 // Kind is a sort of place a phone can be reached at, and the words for
 // connecting one.
 type Kind struct {

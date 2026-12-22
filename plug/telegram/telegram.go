@@ -350,6 +350,9 @@ type apiError struct {
 func (e *apiError) Error() string { return "telegram: " + e.Text }
 
 func (e *apiError) Is(target error) bool {
+	if target == phone.ErrShut { // blocked, or the key was taken back
+		return e.Code == http.StatusForbidden || e.Code == http.StatusUnauthorized
+	}
 	return target == phone.ErrRefused && e.Code >= 400 && e.Code < 500 && e.Code != http.StatusTooManyRequests
 }
 
