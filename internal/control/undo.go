@@ -176,7 +176,7 @@ func (m *Manager) tellHalfway(w *managedWorker) {
 // tellFailed publishes that an agent could not go on, and asks for the way on.
 func (m *Manager) tellFailed(w *managedWorker, why error) {
 	w.mu.Lock()
-	question := ""
+	question, st := "", w.state
 	if len(w.queue) == 0 { // else it goes on by itself
 		question = w.state.WayOn()
 	}
@@ -184,6 +184,9 @@ func (m *Manager) tellFailed(w *managedWorker, why error) {
 	m.leftBehind(w, CardError, func(files string) string {
 		if files != "" {
 			files = " after " + files + " changed"
+		}
+		if waits := st.Waits(files); waits != "" {
+			return waits
 		}
 		return fmt.Sprintf("It stopped%s: %s", files, clipText(why.Error(), 200))
 	}, question)

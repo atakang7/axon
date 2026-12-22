@@ -64,6 +64,7 @@ type AgentState struct {
 	LastReply     string      `json:"last_reply,omitempty"` // the last turn's answer, up to maxReply
 	LastError     string      `json:"last_error,omitempty"`
 	Instead       string      `json:"instead,omitempty"` // the runner that could carry on after LastError, if the user agrees
+	GoesOn        time.Time   `json:"goes_on,omitzero"`  // when its worker's limit ends and it goes on by itself
 	Why           string      `json:"why,omitempty"`     // why Axon chose this runner; "" when it did not
 	Before        string      `json:"before,omitempty"`  // the folder's copy from before the work in progress
 	LastBefore    string      `json:"last_before,omitempty"`

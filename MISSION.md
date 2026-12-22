@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- When a worker reached its limit and nobody else could or should take over, the work lay there until the user came back and said yes. Workers mostly say when their limit ends, so Axon now reads that, tells the user once ("Claude reached its limit. It goes on by itself at 15:00.") and goes on at that time, through the check where there is one, also after a restart or a sleep. A yes hands it over before that, a no or a stop ends the wait. A limit of seconds is waited out without a word. The wording was taken from what the workers are known to print; no real limit has ended yet.
+
 - A result could go missing: whether a piece of work already had its result was read off the clock, and a clock can be set back or, on Windows, stand still for some milliseconds. The result before then passed for this one. Results are now counted as they come.
 - An editor or terminal that closed did not wait for its voice inbox to clean up, so voice could go on seeing it as open. Closing now waits for that.
 - **A lost internet connection blamed the workers.** A worker that failed because the computer was offline was marked down, the next one got the work and failed too, and it ended in "Shall I try again?". Now, when a worker fails and the connection it had is gone, the work waits and the same worker goes on by itself once it is back; it can still be stopped or changed meanwhile. A connection that was never seen counts as an ordinary failure, so a blocked check cannot make work wait for ever. Tested with a real daemon and a fake worker; not with a real cable.

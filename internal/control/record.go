@@ -26,6 +26,7 @@ type Job struct {
 	Cost    float64       `json:"cost,omitempty"`   // US dollars, 0 when nobody said
 	Right   *bool         `json:"right,omitempty"`  // nil until something or somebody showed it
 	Failed  string        `json:"failed,omitempty"` // why it could not go on at all
+	Until   time.Time     `json:"until,omitzero"`   // when its limit ends, where it said so
 	At      time.Time     `json:"at"`               // when it ended
 }
 
@@ -141,7 +142,7 @@ func (m *Manager) did(st AgentState, h WorkerHandle, task string, took time.Dura
 	}
 	j := Job{Agent: st.ID, Runner: st.Runner, Model: st.Model, Project: st.Project, About: about(task), Took: took, At: time.Now()}
 	if err != nil {
-		j.Failed = clipText(err.Error(), 200)
+		j.Failed, j.Until = clipText(err.Error(), 200), limitEnds(err.Error(), j.At)
 	}
 	if c, ok := h.(Costly); ok {
 		j.Cost = c.LastCost()
@@ -294,7 +295,11 @@ func rests(jobs []Job, runner string, now time.Time) resting {
 	if n < 9 {
 		d = min(restFirst<<(n-1), restMost)
 	}
-	if until := last.At.Add(d); until.After(now) {
+	until := last.At.Add(d)
+	if !last.Until.IsZero() {
+		until = last.Until
+	}
+	if until.After(now) {
 		return resting{until, last.Failed}
 	}
 	return resting{}
@@ -524,6 +529,9 @@ func (m *Manager) whoElse(st AgentState, failed queuedPrompt) string {
 
 // WayOn is the question to the user after an agent failed.
 func (st AgentState) WayOn() string {
+	if st.Instead == "" && !st.GoesOn.IsZero() {
+		return "" // it does so by itself
+	}
 	if st.Instead == "" {
 		return "Shall I try again?"
 	}
@@ -531,7 +539,7 @@ func (st AgentState) WayOn() string {
 	if st.For != "" {
 		verb = "check it"
 	}
-	return fmt.Sprintf("Shall %s%s %s instead?", strings.ToUpper(st.Instead[:1]), st.Instead[1:], verb)
+	return fmt.Sprintf("Shall %s %s instead?", called(st.Instead), verb)
 }
 
 // useOther gives a failed agent the worker the user was offered, for its next
@@ -540,7 +548,7 @@ func (m *Manager) useOther(ctx context.Context, w *managedWorker) error {
 	w.mu.Lock()
 	st, old := w.state, w.handle
 	w.mu.Unlock()
-	if st.Status != StatusError || st.Instead == "" {
+	if st.Status != StatusError || st.Instead == "" || st.LimitOver() {
 		return nil
 	}
 	session := fmt.Sprintf("worker-%d-%d", time.Now().UnixNano(), m.seq.Add(1))

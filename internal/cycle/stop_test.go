@@ -379,3 +379,45 @@ func TestWhatIsSaidDuringWorkIsPartOfIt(t *testing.T) {
 	hears(checked, "now smaller")
 	goOn <- struct{}{}
 }
+
+// Whichever of the two is at its limit, checked work is taken up again when the
+// limit ends, by the one the user chose, and checked.
+func TestCheckedWorkGoesOnWhenTheLimitEnds(t *testing.T) {
+	for role, want := range map[string]string{"": "shop has to wait: Claude reached its limit. It goes on by itself ", RoleVerifier: "shop is built, but the check has to wait: Claude reached its limit. It goes on by itself "} {
+		var free atomic.Bool
+		var others atomic.Int32
+		mgr := control.NewManager("m", func(_ context.Context, s control.SpawnSpec, _ string) (control.WorkerHandle, error) {
+			return funcWorker(func(string) (string, error) {
+				if s.Role == role && s.Runner != "claude" {
+					others.Add(1)
+				}
+				if s.Role == role && !free.Load() {
+					return "", errors.New("You've hit your limit, try again in 2 hours")
+				}
+				return "built\nVERDICT: PASS", nil
+			}), nil
+		})
+		mgr.SetRunners(func() []string { return []string{"claude", "other"} })
+		eng := NewEngine(mgr, nil, &slowDisk{})
+		eng.pollDur = time.Millisecond
+		mgr.SetChecked(eng.Start, eng.GoOn)
+		b, err := eng.Start(context.Background(), control.SpawnSpec{Name: "shop", InitialPrompt: "g", Runner: "claude", Check: &control.Check{Runner: "claude"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		eventually(t, "an end", func() bool { return eng.Running() == 0 })
+		if cards, _ := mgr.ListCards(context.Background(), true); len(cards) != 1 || !strings.HasPrefix(cards[0].Headline, want) || !strings.HasPrefix(cards[0].Question, "Shall Other ") {
+			t.Errorf("the user is told %+v", cards)
+		}
+		eventually(t, "a wait", func() bool { st, _ := mgr.Get(context.Background(), b.ID); return !st.GoesOn.IsZero() })
+		free.Store(true)
+		if err := mgr.GoOnAt(b.ID, time.Now().Add(50*time.Millisecond)); err != nil {
+			t.Fatal(err)
+		}
+		eventually(t, "a good end", func() bool { return eng.List()[0].Status == StatusPassed })
+		if n := others.Load(); n > 0 {
+			t.Errorf("somebody the user did not choose was asked %d times", n)
+		}
+		_ = mgr.Stop(context.Background(), "all")
+	}
+}

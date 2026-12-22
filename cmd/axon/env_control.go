@@ -62,6 +62,7 @@ func newEnvControl(opts envFlags, axonWorkers control.WorkerFactory, stateDir st
 	cycles := cycle.NewEngine(mgr, resolve, mgr)
 	mgr.SetChecked(cycles.Start, cycles.GoOn)
 	mgr.TellCutOff(cycles.CutOff())
+	mgr.WaitForLimits()
 	return mgr, cycles
 }
 

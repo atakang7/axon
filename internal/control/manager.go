@@ -87,6 +87,7 @@ type managedWorker struct {
 	stopped bool
 	endTurn context.CancelFunc // ends the running turn, if one runs
 	known   string             // what this handle was told about the user
+	waits   int                // counts the waits for a limit to end: only the last one is still on
 }
 
 // NewManager creates a ControlPlane Manager for machine using factory to boot
@@ -678,7 +679,7 @@ func (m *Manager) runWorkerLoop(w *managedWorker) {
 		w.state.CurrentStep = "thinking"
 		w.state.CurrentTool = ""
 		w.state.LastUserInput = clipText(next.prompt, 200)
-		w.state.LastError, w.state.Instead = "", ""
+		w.state.LastError, w.state.Instead, w.state.GoesOn = "", "", time.Time{}
 		w.state.UpdatedAt = time.Now()
 		agentID, handle, runner := w.state.ID, w.handle, w.state.Runner
 		ctx, cancel := context.WithCancel(w.ctx)
@@ -756,12 +757,20 @@ func (m *Manager) runWorkerLoop(w *managedWorker) {
 			w.mu.Lock()
 			w.state.Status = StatusError
 			w.state.LastError, w.state.Instead = err.Error(), instead
+			w.state.GoesOn = limitEnds(err.Error(), time.Now())
+			goesOn := w.state.GoesOn
+			if len(w.queue) > 0 {
+				goesOn, w.state.GoesOn = time.Time{}, time.Time{} // it has more to do now
+			}
 			if !next.round {
 				w.state.Note = fmt.Sprintf("[This could not be finished: %s. See what is there already before you go on with it.]\n%s\n\n[The user now says:]\n",
 					clipText(err.Error(), 200), said)
 			}
 			w.mu.Unlock()
 			m.emit(FleetEvent{Kind: EventAgentError, AgentID: agentID, Summary: clipText(err.Error(), 200)})
+			if !goesOn.IsZero() && stSnap.For == "" { // whoever has work checked waits for the check
+				_ = m.GoOnAt(agentID, goesOn)
+			}
 			if !next.round && stSnap.For == "" {
 				m.tellFailed(w, err)
 			}

@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -174,4 +175,66 @@ func wish(t *testing.T, trouble string) {
 	case <-time.After(2 * time.Second):
 	}
 	t.Logf("the phone shows: %q", got.Text)
+}
+
+// The worker the user chose hits its limit and says when that ends. The user
+// does nothing, the computer even restarts, and the result comes.
+func TestAWishWaitsOutALimitByItself(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the worker is a shell script")
+	}
+	e := newCLIEnv(t)
+	t.Setenv("PATH", e.bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	e.llm.reply = func(_ int, body map[string]any) []string {
+		msgs, _ := body["messages"].([]any)
+		last, _ := json.Marshal(msgs[len(msgs)-1])
+		switch {
+		case body["model"] == voiceRouteModel && !strings.Contains(string(last), `"role":"tool"`):
+			return []string{toolChunk("b1", "fleet_agents", `{"action":"spawn","name":"shop","runner":"claude","prompt":"Build the shop page"}`), usageChunk(5, 5)}
+		case body["model"] == voiceRouteModel:
+			return []string{textChunk("On it."), usageChunk(5, 5)}
+		}
+		return []string{textChunk("Shop page"), usageChunk(5, 5)}
+	}
+	tg := newChat(t)
+	asked := filepath.Join(e.work, "asked")
+	e.writeFile(t, filepath.Join(e.userDir, ".env"), "FAKE_KEY=k\nOPENROUTER_API_KEY=k\n")
+	e.writeFile(t, filepath.Join(e.userDir, "env-state", "phone.json"), `{"token":"T","chat":7,"after":0}`)
+	e.writeFile(t, filepath.Join(e.bin, "claude"), "#!/bin/sh\nif [ -e '"+asked+"' ]; then\n"+
+		`echo '{"type":"result","result":"The shop page is ready."}'`+"\nelse\n: > '"+asked+"'\n"+
+		`echo '{"type":"result","is_error":true,"result":"You have hit your limit, try again in 2 hours"}'`+"\nfi\n")
+	if err := os.Chmod(filepath.Join(e.bin, "claude"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("AXON_ENVS", "off")
+	t.Setenv("AXON_TELEGRAM_URL", tg.URL)
+	t.Setenv("AXON_OPENROUTER_URL", e.llm.srv.URL)
+	d := startAxonEnv(t, e.work)
+
+	tg.say("I want a shop page, by Claude", 0)
+	tg.reads(t, "On it.")
+	if l := tg.reads(t, "limit"); !strings.Contains(l.Text, "It goes on by itself ") {
+		t.Errorf("the user is told %q", l.Text)
+	}
+	// Nobody waits two hours here, so the time is brought forward on disk.
+	time.Sleep(200 * time.Millisecond)
+	found := 0
+	goesOn := regexp.MustCompile(`"goes_on":\s*"[^"]*"`)
+	_ = filepath.WalkDir(filepath.Join(e.userDir, "env-state"), func(p string, f os.DirEntry, err error) error {
+		if err != nil || f.IsDir() {
+			return nil
+		}
+		if b, _ := os.ReadFile(p); goesOn.Match(b) {
+			found++
+			b = goesOn.ReplaceAll(b, []byte(`"goes_on":"`+time.Now().Add(time.Second).Format(time.RFC3339Nano)+`"`))
+			_ = os.WriteFile(p, b, 0o600)
+		}
+		return nil
+	})
+	if found == 0 {
+		t.Fatal("the wait is not kept")
+	}
+	d.killDaemon()
+	d.wait(t)
+	t.Logf("the phone shows: %q", tg.reads(t, "shop page is ready").Text)
 }

@@ -308,6 +308,10 @@ func (m *Manager) deliver(ctx context.Context, card WorkCard, reply CardReply) (
 	if card.AgentID == "" {
 		return "", nil // a script's card: it reads the answer from the card
 	}
+	if card.Kind == CardError && plainNo(text) && action == "" {
+		m.leaveIt(card.AgentID)
+		return card.AgentID, nil
+	}
 	if action == "stop" {
 		if err := m.Stop(ctx, card.AgentID); err != nil && !errors.Is(err, ErrNotFound) {
 			return "", err

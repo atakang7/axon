@@ -197,7 +197,7 @@ func (e *Engine) GoOn(ctx context.Context, builderID, words string) (bool, error
 	if n := len(st.Rounds); n > 0 && st.Rounds[n-1].VerifierVerdict == "REVISE" {
 		first += "\n\nWhat the check last found wrong:\n" + st.Rounds[n-1].VerifierNotes
 	}
-	if words == "" && st.Instead != "" {
+	if words == "" && st.Instead != "" && !builder.LimitOver() {
 		st.Verifier.Runner, st.Verifier.Model = st.Instead, ""
 	}
 	verifier, err := e.hire(ctx, builder, control.Check{Runner: st.Verifier.Runner, Machine: st.Verifier.Machine, Model: st.Verifier.Model})
@@ -385,7 +385,7 @@ func (e *Engine) giveUp(mc *managedCycle, builder, broke member, prev *control.W
 	if len(why) > 200 {
 		why = append(why[:200], '…')
 	}
-	question := "Shall I try again?"
+	question, headline := "Shall I try again?", what+": "+string(why)
 	if st, err := broke.Get(context.Background(), broke.id); err == nil && st.Status == control.StatusError {
 		question = st.WayOn()
 		if broke.id != builder.id {
@@ -393,8 +393,17 @@ func (e *Engine) giveUp(mc *managedCycle, builder, broke member, prev *control.W
 			mc.state.Instead = st.Instead
 			mc.mu.Unlock()
 		}
+		if waits := st.Waits(""); waits != "" {
+			headline = "has to wait: " + waits
+			if broke.id != builder.id {
+				headline = "is built, but the check has to wait: " + waits
+				if g, ok := e.local.(interface{ GoOnAt(string, time.Time) error }); ok {
+					defer func() { _ = g.GoOnAt(builder.id, st.GoesOn) }()
+				}
+			}
+		}
 	}
-	card := e.publishCycleOutcomeCard(builder, mc, builder.id, prev, StatusError, round, what+": "+string(why), question)
+	card := e.publishCycleOutcomeCard(builder, mc, builder.id, prev, StatusError, round, headline, question)
 	e.end(mc, StatusError, "error", card.ID, fmt.Sprintf("round %d: %v", round, err))
 }
 
