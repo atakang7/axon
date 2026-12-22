@@ -11,15 +11,15 @@ import (
 
 func TestASpokenStopCountsAtOnce(t *testing.T) {
 	fast(t)
-	g, f := newTelegram(t), &fakeFeedback{news: make(chan feedback.News), said: make(chan feedback.Words, 9)}
+	g, f := newPlace(), &fakeFeedback{news: make(chan feedback.News), said: make(chan feedback.Words, 9)}
 	file := filepath.Join(t.TempDir(), "phone.json")
-	if err := store(file, Pairing{Token: "T", Chat: 7}); err != nil {
+	if err := store(file, pairing); err != nil {
 		t.Fatal(err)
 	}
 	var heard atomic.Int32
 	asked, says := make(chan string, 9), make(chan string, 9)
 	go func() { says <- "and the footer"; says <- "Stop."; says <- "hello" }()
-	start(t, &Phone{Feedback: f, Base: g.URL, File: file, Away: func() bool { return true },
+	start(t, &Phone{Feedback: f, Kinds: g.kinds(), File: file, Away: func() bool { return true },
 		Hear: func(context.Context, []byte) (string, error) { heard.Add(1); return <-says, nil },
 		Ask: func(ctx context.Context, s string) (string, error) {
 			if asked <- s; s == "a long job" {
@@ -29,17 +29,17 @@ func TestASpokenStopCountsAtOnce(t *testing.T) {
 			return "You said " + s, nil
 		}})
 
-	g.ups <- `{"update_id":1,"message":{"message_id":5,"chat":{"id":7},"text":"a long job"}}`
+	g.ups <- Event{Mark: 1, ID: "5", Text: "a long job"}
 	<-asked
-	g.want(t, "sendChatAction")
-	g.ups <- `{"update_id":2,"message":{"message_id":6,"chat":{"id":7},"voice":{"file_id":"v2"}}}`
-	g.want(t, "getFile", "v2")
-	g.ups <- `{"update_id":3,"message":{"message_id":7,"chat":{"id":7},"voice":{"file_id":"v3"}}}`
-	g.want(t, "getFile", "v3")
-	g.want(t, "sendMessage", "Stopped.")
+	g.want(t, "Typing")
+	g.ups <- Event{Mark: 2, ID: "6", Voice: "v2"}
+	g.want(t, "Fetch v2")
+	g.ups <- Event{Mark: 3, ID: "7", Voice: "v3"}
+	g.want(t, "Fetch v3")
+	g.want(t, "Say Stopped.")
 
-	g.ups <- `{"update_id":4,"message":{"message_id":8,"chat":{"id":7},"voice":{"file_id":"v4"}}}`
-	g.want(t, "getFile", "v4")
+	g.ups <- Event{Mark: 4, ID: "8", Voice: "v4"}
+	g.want(t, "Fetch v4")
 	if s := <-asked; s != "hello" {
 		t.Errorf("after the stop it is asked %q", s)
 	}

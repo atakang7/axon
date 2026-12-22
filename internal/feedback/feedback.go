@@ -96,6 +96,9 @@ type Router struct {
 	// Remember keeps what was said, wherever that was: on a page, in the editor,
 	// by phone or aloud. Optional; set it before use.
 	Remember func(speaker, text string)
+	// Ask answers anything the user says that is not about one result.
+	// Optional; set it before use.
+	Ask func(ctx context.Context, text string) (string, error)
 
 	work Work
 	born time.Time

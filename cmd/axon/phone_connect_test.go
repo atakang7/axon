@@ -11,6 +11,7 @@ import (
 
 	"github.com/atakang7/axon/v2/internal/desk"
 	"github.com/atakang7/axon/v2/internal/phone"
+	"github.com/atakang7/axon/v2/plug/telegram"
 )
 
 type tgDesktop struct {
@@ -47,13 +48,13 @@ func TestConnectMyPhoneNeedsNoTerminal(t *testing.T) {
 	})
 	d := &tgDesktop{clip: "something of the user's", opened: make(chan string, 9)}
 	said := make(chan string, 9)
-	if line := askForBot(d); !strings.Contains(line, "Telegram is opening") || !strings.Contains(<-d.opened, "BotFather") {
+	if line := askForKey(d, telegram.Kind("")); !strings.Contains(line, "Telegram is opening") || !strings.Contains(<-d.opened, "BotFather") {
 		t.Fatal(line)
 	}
 	end := make(chan string, 1)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	go func() { end <- pairPhone(ctx, d, phone.Bot{Base: tg.URL}, func(s string) { said <- s }) }()
+	go func() { end <- pairPhone(ctx, d, telegram.Kind(tg.URL), func(s string) { said <- s }) }()
 	time.Sleep(30 * time.Millisecond)
 	if got, _ := d.GetClipboard(); got != "something of the user's" {
 		t.Fatalf("the clipboard was touched: %q", got)

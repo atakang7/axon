@@ -12,10 +12,10 @@ import (
 
 func TestStopWorksWhileAxonIsStillThinking(t *testing.T) {
 	fast(t)
-	g := newTelegram(t)
+	g := newPlace()
 	asked := make(chan string, 9)
 	p := &Phone{
-		Feedback: &fakeFeedback{news: make(chan feedback.News)}, Base: g.URL, File: filepath.Join(t.TempDir(), "phone.json"),
+		Feedback: &fakeFeedback{news: make(chan feedback.News)}, Kinds: g.kinds(), File: filepath.Join(t.TempDir(), "phone.json"),
 		Away: func() bool { return true },
 		Ask: func(ctx context.Context, s string) (string, error) {
 			asked <- s
@@ -30,27 +30,27 @@ func TestStopWorksWhileAxonIsStillThinking(t *testing.T) {
 			}
 		},
 	}
-	if err := store(p.File, Pairing{Token: "T", Chat: 7}); err != nil {
+	if err := store(p.File, pairing); err != nil {
 		t.Fatal(err)
 	}
 	start(t, p)
 	say := func(id int, text string) {
-		g.ups <- fmt.Sprintf(`{"update_id":%d,"message":{"message_id":%d,"chat":{"id":7},"text":%q}}`, id, id, text)
+		g.ups <- Event{Mark: int64(id), ID: fmt.Sprint(id), Text: text}
 	}
 	say(1, "write a long story")
 	if got := <-asked; got != "write a long story" {
 		t.Fatal(got)
 	}
-	g.want(t, "sendChatAction")
+	g.want(t, "Typing")
 	say(2, "and a poem")
 	say(3, "Stop!")
-	g.want(t, "sendMessage", "Stopped.")
+	g.want(t, "Say Stopped.")
 	say(4, "quick")
 	if got := <-asked; got != "quick" {
 		t.Fatalf("after the stop it went on with %q", got)
 	}
 	for {
-		if c := g.want(t); c[:4] == "send" && c[:11] == "sendMessage" {
+		if c := g.want(t); c[:4] == "Say " {
 			break
 		}
 	}

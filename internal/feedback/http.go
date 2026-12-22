@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/atakang7/axon/v2/internal/control"
 )
@@ -15,6 +16,7 @@ import (
 //	POST /v1/feedback        Words in, Receipt out. 409 is a question for the user.
 //	GET  /v1/feedback/news   News as it happens (SSE); ?after=ID catches up.
 //	GET  /v1/feedback/trust  how often "done" was true.
+//	POST /v1/feedback/ask    {"text": ...}: anything the user wants. {"answer": ...} back.
 //	POST /v1/feedback/claim  {"id": ID}: may I tell the user this? 204 or 409.
 func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	switch req.Method + " " + req.URL.Path {
@@ -53,6 +55,25 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
+	case "POST /v1/feedback/ask":
+		var in struct {
+			Text string `json:"text"`
+		}
+		if json.NewDecoder(http.MaxBytesReader(w, req.Body, 1<<20)).Decode(&in) != nil || strings.TrimSpace(in.Text) == "" {
+			http.Error(w, `expected {"text": "..."}`, http.StatusBadRequest)
+			return
+		}
+		if r.Ask == nil {
+			http.Error(w, "nobody can answer here", http.StatusNotImplemented)
+			return
+		}
+		answer, err := r.Ask(req.Context(), in.Text)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]string{"answer": answer})
 	case "GET /v1/feedback/trust":
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(r.Tally.Read())

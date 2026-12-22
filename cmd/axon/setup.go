@@ -229,7 +229,7 @@ func setupCmd(args []string) error {
 	if err != nil {
 		fmt.Println("Voice is off:", err)
 	}
-	fmt.Println("Say \"connect my phone\" to Axon to have it on your phone too, or type axon in a project.")
+	fmt.Println("Say \"connect my phone\" to Axon to have it on your phone too, \"connect my other computer\" for a second one, or type axon in a project.")
 	return nil
 }
 

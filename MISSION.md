@@ -172,6 +172,10 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- **Nothing in Axon is tied to Telegram or Tailscale any more.** Axon knows "a place the user can be reached" (`phone.Kind`) and "the private line between the user's computers" (`node.Network`). Telegram and Tailscale are one piece each under `plug/`, and each is chosen on one line (`phoneKinds`, `private.Net`). Their wording and pages moved with them.
+- **Any program can be a place to reach the user.** `POST /v1/feedback/ask` takes anything the user says and answers with the same brain and memory the phone has; `/news` and `/claim` were already there. A test plays such a program: it asks for a reminder, hears it, claims it once, and is refused the second time.
+- **"Connect my other computer" says one step at a time:** get the private line, sign in, do the same on the other one, put Axon there, connected. Tested with a stand-in, never with two real computers.
+
 - **A clock put right no longer silences Axon.** After a clock that ran 3 hours ahead was corrected, every new result looked older than the last one and was not told for 3 hours. A result is now always later than the one before it.
 
 - **Undo on a full disk loses nothing.** Tried on a real 3 MB disk, filled to the last byte, with the copies on it and elsewhere: the files stayed as they were, and undo worked once there was room. Only the words were bad: the user would have heard git's own error. Now it says what to do.

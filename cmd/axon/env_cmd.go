@@ -102,6 +102,7 @@ func runEnv(args []string) error {
 	}
 	go work.Follow(ctx, router)
 	ph := newPhone(mgr, router, group)
+	router.Ask = ph.Ask
 	if group != nil {
 		group.Parts["phone"] = ph
 		group.Busy = func() []string {

@@ -1,5 +1,5 @@
 // Command axon-node runs a standalone remote compute node daemon for Axon.
-// It is thin wiring over internal/config, internal/node, and plug/tailscale.
+// It is thin wiring over internal/config, internal/node, and internal/private.
 package main
 
 import (
@@ -13,7 +13,7 @@ import (
 	"github.com/atakang7/axon/v2"
 	"github.com/atakang7/axon/v2/internal/config"
 	"github.com/atakang7/axon/v2/internal/node"
-	"github.com/atakang7/axon/v2/plug/tailscale"
+	"github.com/atakang7/axon/v2/internal/private"
 )
 
 func main() {
@@ -41,7 +41,7 @@ func run() error {
 		node.TokenAuth{Token: env.EnvToken, AllowLoopback: true},
 	}
 	if *useTailscale {
-		auth = append(auth, tailscale.Auth{AllowTailnetIP: true})
+		auth = append(auth, private.Net)
 	}
 
 	d := &axon.EnvDaemon{

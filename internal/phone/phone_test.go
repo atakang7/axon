@@ -3,11 +3,11 @@ package phone
 import (
 	"context"
 	"encoding/json"
-	"io"
-	"net/http"
-	"net/http/httptest"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -16,100 +16,98 @@ import (
 	"github.com/atakang7/axon/v2/internal/feedback"
 )
 
-// telegram is a stand-in for Telegram's servers: updates go in, and every
-// call the plugin makes comes out.
-type telegram struct {
-	*httptest.Server
-	ups   chan string
-	calls chan string // "method body"
+// place is a chat that exists only here: events go in, and every call the
+// plugin makes comes out. Its message IDs are words, as some places have them.
+type place struct {
+	ups   chan Event
+	calls chan string // "Method ..."
 	mu    sync.Mutex
-	next  int64
-	kept  []string          // given out and not confirmed yet: given again
-	fail  map[string]string // method -> one failing answer
-	slow  time.Duration     // how late a sent message is confirmed
+	next  int
+	kept  []Event          // given out and not confirmed yet: given again
+	fail  map[string]error // method -> one failing answer
+	slow  time.Duration    // how late a sent message is confirmed
 }
 
-func newTelegram(t *testing.T) *telegram {
-	g := &telegram{ups: make(chan string, 10), calls: make(chan string, 50), next: 100, fail: map[string]string{}}
-	g.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
-		if strings.HasPrefix(r.URL.Path, "/file/botT/") {
-			io.WriteString(w, "bytes of "+strings.TrimPrefix(r.URL.Path, "/file/botT/"))
-			return
+func newPlace() *place {
+	return &place{ups: make(chan Event, 10), calls: make(chan string, 50), next: 100, fail: map[string]error{}}
+}
+
+func (g *place) kinds() []Kind {
+	return []Kind{{Name: "Paper"}, {Name: "Smoke", Open: func(key, address string) Chat {
+		if key != "T" || address != "hill" {
+			return nil
 		}
-		method := strings.TrimPrefix(r.URL.Path, "/botT/")
-		if method == "getUpdates" {
-			var in struct{ Offset int64 }
-			_ = json.Unmarshal(body, &in)
-			if again := g.unconfirmed(in.Offset); again != "" {
-				io.WriteString(w, `{"ok":true,"result":[`+again+`]}`)
-				return
-			}
-			select {
-			case u := <-g.ups:
-				g.mu.Lock()
-				g.kept = append(g.kept, u)
-				g.mu.Unlock()
-				io.WriteString(w, `{"ok":true,"result":[`+u+`]}`)
-			case <-time.After(50 * time.Millisecond):
-				io.WriteString(w, `{"ok":true,"result":[]}`)
-			case <-r.Context().Done():
-			}
-			return
-		}
+		return g
+	}, Join: func(_ context.Context, key string, show func(string) error) (string, int64, error) {
+		return "hill", 4, show("smoke://" + key)
+	}}}
+}
+
+var pairing = Pairing{Kind: "Smoke", Token: "T", Chat: "hill"}
+
+func (g *place) Next(ctx context.Context, after int64, wait time.Duration) ([]Event, error) {
+	end := time.After(min(wait, 50*time.Millisecond))
+	for {
 		g.mu.Lock()
-		bad := g.fail[method]
-		delete(g.fail, method)
-		g.next++
-		id, slow := g.next, g.slow
+		for more := true; more; {
+			select {
+			case e := <-g.ups:
+				g.kept = append(g.kept, e)
+			default:
+				more = false
+			}
+		}
+		g.kept = slices.DeleteFunc(g.kept, func(e Event) bool { return e.Mark <= after })
+		out := slices.Clone(g.kept)
 		g.mu.Unlock()
-		if bad != "" {
-			io.WriteString(w, bad)
-			return
+		if len(out) > 0 {
+			return out, nil
 		}
-		g.calls <- method + " " + string(body)
-		switch method {
-		case "getMe":
-			io.WriteString(w, `{"ok":true,"result":{"username":"my_axon_bot"}}`)
-		case "getFile":
-			io.WriteString(w, `{"ok":true,"result":{"file_path":"a.bin"}}`)
-		case "sendMessage", "sendPhoto", "sendDocument":
-			time.Sleep(slow)
-			json.NewEncoder(w).Encode(map[string]any{"ok": true, "result": map[string]any{"message_id": id}})
-		default:
-			io.WriteString(w, `{"ok":true,"result":true}`)
-		}
-	}))
-	t.Cleanup(g.Close)
-	return g
-}
-
-func (g *telegram) unconfirmed(offset int64) string {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	for more := true; more && len(g.kept) > 0; {
 		select {
-		case u := <-g.ups:
-			g.kept = append(g.kept, u)
-		default:
-			more = false
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-end:
+			return nil, nil
+		case <-time.After(time.Millisecond):
 		}
 	}
-	var left []string
-	for _, u := range g.kept {
-		var all []struct {
-			ID int64 `json:"update_id"`
-		}
-		_ = json.Unmarshal([]byte("["+u+"]"), &all)
-		if len(all) > 0 && all[len(all)-1].ID >= offset {
-			left = append(left, u)
-		}
-	}
-	g.kept = left
-	return strings.Join(left, ",")
 }
 
-func (g *telegram) want(t *testing.T, parts ...string) string {
+func (g *place) call(method, rest string) (string, error) {
+	g.mu.Lock()
+	bad, slow := g.fail[method], g.slow
+	delete(g.fail, method)
+	g.next++
+	id := fmt.Sprint("m", g.next)
+	g.mu.Unlock()
+	if bad != nil {
+		return "", bad
+	}
+	g.calls <- method + " " + rest
+	if method == "Say" || method == "Show" || method == "Give" {
+		time.Sleep(slow)
+	}
+	return id, nil
+}
+
+func (g *place) Say(_ context.Context, text, to string, _ bool) (string, error) {
+	return g.call("Say", text+" >"+to)
+}
+func (g *place) Show(_ context.Context, pic []byte, caption string) (string, error) {
+	return g.call("Show", string(pic)+" "+caption)
+}
+func (g *place) Give(_ context.Context, name string, data []byte) (string, error) {
+	return g.call("Give", name+" "+string(data))
+}
+func (g *place) Nod(_ context.Context, msg string) error { _, err := g.call("Nod", msg); return err }
+func (g *place) Typing(context.Context)                  { _, _ = g.call("Typing", "") }
+func (g *place) Fetch(_ context.Context, ref string) ([]byte, error) {
+	_, err := g.call("Fetch", ref)
+	return []byte("bytes of " + ref), err
+}
+func (g *place) Limits() Limits { return Limits{Name: "Smoke", Takes: 2, Gives: 5} }
+
+func (g *place) want(t *testing.T, parts ...string) string {
 	t.Helper()
 	select {
 	case c := <-g.calls:
@@ -125,7 +123,7 @@ func (g *telegram) want(t *testing.T, parts ...string) string {
 	return ""
 }
 
-func (g *telegram) quiet(t *testing.T) {
+func (g *place) quiet(t *testing.T) {
 	t.Helper()
 	select {
 	case c := <-g.calls:
@@ -189,127 +187,138 @@ func start(t *testing.T, p *Phone) {
 
 func TestTheChatIsTheWholeInterface(t *testing.T) {
 	fast(t)
-	g, f := newTelegram(t), &fakeFeedback{news: make(chan feedback.News), said: make(chan feedback.Words, 9)}
+	g, f := newPlace(), &fakeFeedback{news: make(chan feedback.News), said: make(chan feedback.Words, 9)}
 	dir := t.TempDir()
 	p := &Phone{
-		Feedback: f, Base: g.URL, File: filepath.Join(dir, "phone.json"), Pictures: filepath.Join(dir, "pics"),
+		Feedback: f, Kinds: g.kinds(), File: filepath.Join(dir, "phone.json"), Pictures: filepath.Join(dir, "pics"),
 		Away: func() bool { return true },
 		Link: func(n feedback.News) string { return n.URL },
 		Ask:  func(_ context.Context, s string) (string, error) { return "You said " + s, nil },
 		Hear: func(_ context.Context, ogg []byte) (string, error) { return "heard " + string(ogg), nil },
 	}
 	start(t, p) // before the pairing: the daemon picks it up by itself
-	if err := store(p.File, Pairing{Token: "T", Chat: 7}); err != nil {
+	if err := Connect(context.Background(), g.kinds()[1], "T", p.File, func(l string) {
+		if l != "smoke://T" {
+			t.Error(l)
+		}
+	}); err != nil {
 		t.Fatal(err)
 	}
+	g.want(t, "Say", "This is Axon") // m101
 
 	f.news <- feedback.News{ID: 1, Line: "shop: The cart is green.", CardID: "card-1", Machine: "lab", URL: "http://x/"}
-	g.want(t, "sendMessage", `"chat_id":7`, "The cart is green.", "http://x/") // message 101
+	g.want(t, "Say", "The cart is green.", "http://x/") // m102
 
-	g.ups <- `{"update_id":1,"message":{"message_id":5,"chat":{"id":7},"text":"darker","reply_to_message":{"message_id":101}}}`
+	g.ups <- Event{Mark: 5, ID: "a", Text: "darker", ReplyTo: "m102"}
 	f.want(t, feedback.Words{Text: "darker", CardID: "card-1", Machine: "lab"})
-	g.want(t, "setMessageReaction", `"message_id":5`)
+	g.want(t, "Nod a")
 
-	g.ups <- `{"update_id":2,"message_reaction":{"chat":{"id":7},"message_id":101,"new_reaction":[{"type":"emoji","emoji":"👍"}]}}`
+	g.ups <- Event{Mark: 6, ID: "m102", Feel: 1}
 	f.want(t, feedback.Words{Action: "approve", CardID: "card-1", Machine: "lab"})
 
-	g.ups <- `{"update_id":3,"message":{"message_id":6,"chat":{"id":7},"voice":{"file_id":"v"}}}`
-	g.want(t, "getFile")
-	g.want(t, "sendChatAction")
-	g.want(t, "sendMessage", "You said heard bytes of a.bin")
+	g.ups <- Event{Mark: 7, ID: "m102", Feel: -1}
+	g.want(t, "Say What should change? >m102") // m104
+	g.ups <- Event{Mark: 8, ID: "b", Text: "bigger", ReplyTo: "m104"}
+	f.want(t, feedback.Words{Text: "bigger", CardID: "card-1", Machine: "lab"})
+	g.want(t, "Nod b")
 
-	g.ups <- `{"update_id":4,"message":{"message_id":9,"chat":{"id":7},"text":"undo it","reply_to_message":{"message_id":1,"text":"shop: Long ago."}}}`
-	g.want(t, "sendChatAction")
-	g.want(t, "sendMessage", "You said undo it", "shop: Long ago.")
+	g.ups <- Event{Mark: 9, ID: "c", Voice: "v"}
+	g.want(t, "Fetch v")
+	g.want(t, "Typing")
+	g.want(t, "Say You said heard bytes of v")
 
-	// A stranger who finds the bot gets nothing, not even an answer.
-	g.ups <- `{"update_id":5,"message":{"message_id":7,"chat":{"id":8},"text":"stop everything"}}`
+	g.ups <- Event{Mark: 10, ID: "d", Text: "undo it", ReplyTo: "old", Was: "shop: Long ago."}
+	g.want(t, "Typing")
+	g.want(t, "Say You said undo it", "shop: Long ago.")
+
+	g.ups <- Event{Mark: 11} // nothing to do with the user
 	g.quiet(t)
 
-	g.ups <- `{"update_id":6,"message":{"message_id":8,"chat":{"id":7},"caption":"like this","photo":[{"file_id":"s"},{"file_id":"big"}],"reply_to_message":{"message_id":101}}}`
-	g.want(t, "getFile", "big")
+	g.ups <- Event{Mark: 12, ID: "e", Text: "like this", Files: []File{{Ref: "big"}}, ReplyTo: "m102"}
+	g.want(t, "Fetch big")
 	w := <-f.said
 	_, at, _ := strings.Cut(w.Text, "with it: ")
-	if b, err := os.ReadFile(at); err != nil || string(b) != "bytes of a.bin" || !strings.HasPrefix(w.Text, "like this") {
+	if b, err := os.ReadFile(at); err != nil || string(b) != "bytes of big" || !strings.HasPrefix(w.Text, "like this") {
 		t.Fatalf("picture: %q %v", w.Text, err)
 	}
-	g.want(t, "setMessageReaction")
+	g.want(t, "Nod e")
 
 	// What was sent and handled survives a restart.
 	pair, err := load(p.File)
-	if err != nil || pair.After != 6 || pair.Sent[101].Card != "card-1" {
+	if err != nil || pair.After != 12 || pair.Sent["m102"].Card != "card-1" {
 		t.Fatalf("pairing %+v %v", pair, err)
 	}
 }
 
 func TestAnAnswerCanBeatTheConfirmationOfItsMessage(t *testing.T) {
 	fast(t)
-	g, f := newTelegram(t), &fakeFeedback{news: make(chan feedback.News), said: make(chan feedback.Words, 9)}
+	g, f := newPlace(), &fakeFeedback{news: make(chan feedback.News), said: make(chan feedback.Words, 9)}
 	g.slow = 200 * time.Millisecond
 	file := filepath.Join(t.TempDir(), "phone.json")
-	if err := store(file, Pairing{Token: "T", Chat: 7}); err != nil {
+	if err := store(file, pairing); err != nil {
 		t.Fatal(err)
 	}
-	start(t, &Phone{Feedback: f, Base: g.URL, File: file, Away: func() bool { return true },
+	start(t, &Phone{Feedback: f, Kinds: g.kinds(), File: file, Away: func() bool { return true },
 		Ask: func(_ context.Context, s string) (string, error) { return "New wish: " + s, nil }})
 	f.news <- feedback.News{ID: 1, Line: "Quick.", CardID: "card-1"}
-	g.want(t, "sendMessage", "Quick.") // message 101
-	g.ups <- `{"update_id":1,"message":{"message_id":5,"chat":{"id":7},"text":"darker","reply_to_message":{"message_id":101}}}`
+	g.want(t, "Say Quick.") // m101
+	g.ups <- Event{Mark: 1, ID: "a", Text: "darker", ReplyTo: "m101"}
 	f.want(t, feedback.Words{Text: "darker", CardID: "card-1"})
 }
 
 func TestNewsGoesToThePhoneOnlyWhenTheComputerDidNotTellIt(t *testing.T) {
 	fast(t)
-	g, f := newTelegram(t), &fakeFeedback{news: make(chan feedback.News), said: make(chan feedback.Words, 9)}
+	g, f := newPlace(), &fakeFeedback{news: make(chan feedback.News), said: make(chan feedback.Words, 9)}
 	file := filepath.Join(t.TempDir(), "phone.json")
-	if err := store(file, Pairing{Token: "T", Chat: 7}); err != nil {
+	if err := store(file, pairing); err != nil {
 		t.Fatal(err)
 	}
-	start(t, &Phone{Feedback: f, Base: g.URL, File: file, Away: func() bool { return false },
+	start(t, &Phone{Feedback: f, Kinds: g.kinds(), File: file, Away: func() bool { return false },
 		Picture: func(context.Context, feedback.News) []byte { return []byte("png") }})
 
 	f.news <- feedback.News{ID: 1, Line: "Spoken."}
 	f.Claim(context.Background(), 1) // the voice was first
 	f.news <- feedback.News{ID: 2, Line: "Nobody said this."}
 	g.mu.Lock()
-	g.fail["sendPhoto"] = `{"ok":false,"error_code":400,"description":"bad picture"}`
-	g.fail["sendMessage"] = `{"ok":false,"error_code":429,"description":"slow down"}`
+	g.fail["Show"] = fmt.Errorf("bad picture: %w", ErrRefused)
+	g.fail["Say"] = errors.New("slow down")
 	g.mu.Unlock()
 	f.news <- feedback.News{ID: 3, Line: "With a picture.", Picture: "a.png"}
-	got := g.want(t, "sendMessage") + g.want(t, "sendMessage")
+	got := g.want(t, "Say") + g.want(t, "Say")
 	if !strings.Contains(got, "Nobody said this.") || !strings.Contains(got, "With a picture.") {
 		t.Fatalf("sent %q", got)
 	}
 	g.quiet(t)
 }
 
-func TestOnlyTheOneWhoOpensTheLinkIsPaired(t *testing.T) {
-	fast(t)
-	g := newTelegram(t)
-	file := filepath.Join(t.TempDir(), "phone.json")
-	links := make(chan string, 1)
-	done := make(chan error, 1)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	go func() { done <- Pair(ctx, Bot{Token: "T", Base: g.URL}, file, func(l string) { links <- l }) }()
-	link := <-links
-	code, ok := strings.CutPrefix(link, "https://t.me/my_axon_bot?start=")
-	if !ok || len(code) != 32 {
-		t.Fatalf("link %q", link)
+// Machines of one user can run different versions of Axon.
+func TestThePairingOfAnOlderAxonStillWorksBothWays(t *testing.T) {
+	const old = `{"token":"T","chat":7,"after":3,"sent":{"101":{"card":"c"}}}`
+	var p Pairing
+	if err := json.Unmarshal([]byte(old), &p); err != nil || p.Chat != "7" || p.Sent["101"].Card != "c" {
+		t.Fatalf("%+v %v", p, err)
 	}
-	g.ups <- `{"update_id":1,"message":{"message_id":1,"chat":{"id":8,"type":"private"},"text":"/start guess"}}`
-	g.ups <- `{"update_id":2,"message":{"message_id":2,"chat":{"id":7,"type":"private"},"text":"/start ` + code + `"}}`
-	if err := <-done; err != nil {
-		t.Fatal(err)
+	if b, _ := json.Marshal(p); string(b) != old {
+		t.Errorf("an older version would get %s", b)
 	}
-	if p, err := load(file); err != nil || p.Chat != 7 || p.Token != "T" || p.After != 2 {
-		t.Fatalf("paired %+v %v", p, err)
+	if b, _ := json.Marshal(Pairing{}); !strings.Contains(string(b), `"chat":0`) {
+		t.Errorf("a disconnection is %s", b)
+	}
+	if b, _ := json.Marshal(pairing); json.Unmarshal(b, &p) != nil || p.Chat != "hill" {
+		t.Errorf("%s", b)
 	}
 }
 
-func TestTheTokenNeverShowsInAnError(t *testing.T) {
-	_, err := Bot{Token: "SECRET", Base: "http://127.0.0.1:1"}.name(context.Background())
-	if err == nil || strings.Contains(err.Error(), "SECRET") {
-		t.Fatalf("error %v", err)
+func TestOnlyTheNewestMessagesAreKept(t *testing.T) {
+	sent := map[string]result{"99": {}, "101": {}}
+	for i := range keepSent - 1 {
+		sent[fmt.Sprint("m", i)] = result{At: int64(i + 1)}
+	}
+	forget(sent)
+	if _, ok := sent["101"]; !ok || len(sent) != keepSent {
+		t.Errorf("%d left", len(sent))
+	}
+	if _, ok := sent["99"]; ok {
+		t.Error("the oldest is still there")
 	}
 }

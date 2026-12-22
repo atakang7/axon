@@ -438,6 +438,7 @@ type voiceHub struct {
 	ctl        *voiceCtl
 	folding    atomic.Bool                 // true while async memory fold is running
 	pairing    atomic.Bool                 // a phone is being connected
+	joining    atomic.Bool                 // another computer is
 	front      atomic.Pointer[frontWindow] // seen when the user began to speak
 	mu         sync.Mutex
 	mem        *voice.CompanionMemory

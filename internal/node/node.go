@@ -73,6 +73,33 @@ type Discovery interface {
 	Peers(ctx context.Context) ([]string, error)
 }
 
+// Network is a private line between the user's own computers.
+type Network interface {
+	Authenticator
+	Discovery
+	// Has reports whether an address belongs to it.
+	Has(ip net.IP) bool
+	// Own is what the user has on it. Being on it is not enough: a machine of
+	// someone else can be too.
+	Own(ctx context.Context) (Own, error)
+}
+
+// Own is the user's part of a Network. Next is set even with an error.
+type Own struct {
+	Ready   bool // this computer is on it
+	Devices []Device
+	Next    string // what the user does next to have another computer on it
+	Page    string // where they do that, if there is a page
+}
+
+// Device is another device of the same user.
+type Device struct {
+	Name   string
+	Phone  bool
+	Online bool
+	IPs    []string
+}
+
 // TokenAuth authenticates loopback callers and callers presenting a matching
 // Bearer token.
 type TokenAuth struct {

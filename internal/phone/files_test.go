@@ -2,6 +2,7 @@ package phone
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,23 +10,20 @@ import (
 	"time"
 )
 
-func paired(t *testing.T, g *telegram, heard chan string) *Phone {
+func paired(t *testing.T, g *place, heard chan string) *Phone {
 	fast(t)
-	wait := albumWait
-	albumWait = 0
-	t.Cleanup(func() { albumWait = wait })
 	dir := t.TempDir()
-	p := &Phone{Feedback: &fakeFeedback{}, Base: g.URL, File: filepath.Join(dir, "phone.json"), Pictures: filepath.Join(dir, "sent"),
+	p := &Phone{Feedback: &fakeFeedback{}, Kinds: g.kinds(), File: filepath.Join(dir, "phone.json"), Pictures: filepath.Join(dir, "sent"),
 		Away: func() bool { return true },
 		Ask:  func(_ context.Context, s string) (string, error) { heard <- s; return "Done.", nil }}
-	if err := store(p.File, Pairing{Token: "T", Chat: 7}); err != nil {
+	if err := store(p.File, pairing); err != nil {
 		t.Fatal(err)
 	}
 	return p
 }
 
 func TestWhatTheUserSendsIsOneWish(t *testing.T) {
-	g, heard := newTelegram(t), make(chan string, 9)
+	g, heard := newPlace(), make(chan string, 9)
 	p := paired(t, g, heard)
 	if err := os.MkdirAll(p.Pictures, 0o700); err != nil {
 		t.Fatal(err)
@@ -35,10 +33,7 @@ func TestWhatTheUserSendsIsOneWish(t *testing.T) {
 	_ = os.Chtimes(old, time.Now().Add(-keepFiles-time.Hour), time.Now().Add(-keepFiles-time.Hour))
 	start(t, p)
 
-	// Telegram sends an album as one message for each picture, here in two parts.
-	g.ups <- `{"update_id":1,"message":{"message_id":5,"chat":{"id":7},"media_group_id":"a","caption":"make it like these","photo":[{"file_id":"p1"}]}},
-		{"update_id":2,"message":{"message_id":6,"chat":{"id":7},"media_group_id":"a","photo":[{"file_id":"p2"}]}}`
-	g.ups <- `{"update_id":3,"message":{"message_id":7,"chat":{"id":7},"media_group_id":"a","photo":[{"file_id":"p3"}]}}`
+	g.ups <- Event{Mark: 3, ID: "a", Text: "make it like these", Files: []File{{Ref: "p1"}, {Ref: "p2"}, {Ref: "p3"}}}
 	got := <-heard
 	if n := strings.Count(got, ".jpg"); n != 3 || !strings.HasPrefix(got, "make it like these") {
 		t.Fatalf("heard %q", got)
@@ -47,22 +42,17 @@ func TestWhatTheUserSendsIsOneWish(t *testing.T) {
 		t.Error("a picture from long ago is still there")
 	}
 
-	g.ups <- `{"update_id":4,"message":{"message_id":8,"chat":{"id":7},"caption":"fill this in","document":{"file_id":"d","file_name":"../..\\my tax: 2026.pdf"}}}`
+	g.ups <- Event{Mark: 4, ID: "b", Text: "fill this in", Files: []File{{Ref: "d", Name: `../..\my tax: 2026.pdf`}}}
 	got = <-heard
 	_, at, _ := strings.Cut(got, "with it: ")
-	if b, err := os.ReadFile(at); err != nil || string(b) != "bytes of a.bin" || filepath.Dir(at) != p.Pictures || !strings.HasSuffix(at, "-my-tax--2026.pdf") {
+	if b, err := os.ReadFile(at); err != nil || string(b) != "bytes of d" || filepath.Dir(at) != p.Pictures || !strings.HasSuffix(at, "-my-tax--2026.pdf") {
 		t.Fatalf("kept at %q: %q %v", at, b, err)
-	}
-	select {
-	case more := <-heard:
-		t.Fatalf("the album became another wish: %q", more)
-	default:
 	}
 	for len(g.calls) > 0 {
 		<-g.calls
 	}
-	g.ups <- `{"update_id":5,"message":{"message_id":9,"chat":{"id":7}}}` // a sticker
-	for c := ""; !strings.HasPrefix(c, "sendMessage"); {
+	g.ups <- Event{Mark: 5, ID: "c"} // a sticker
+	for c := ""; !strings.HasPrefix(c, "Say"); {
 		select {
 		case c = <-g.calls:
 		case <-time.After(3 * time.Second):
@@ -73,18 +63,18 @@ func TestWhatTheUserSendsIsOneWish(t *testing.T) {
 
 // The network goes away just when the answer is ready.
 func TestAnAnswerSurvivesALostNetwork(t *testing.T) {
-	g, heard := newTelegram(t), make(chan string, 9)
+	g, heard := newPlace(), make(chan string, 9)
 	p := paired(t, g, heard)
-	g.fail["sendMessage"] = "bad gateway"
+	g.fail["Say"] = errors.New("bad gateway")
 	start(t, p)
-	g.ups <- `{"update_id":1,"message":{"message_id":5,"chat":{"id":7},"text":"do it"}}`
+	g.ups <- Event{Mark: 1, ID: "a", Text: "do it"}
 	<-heard
-	g.want(t, "sendChatAction")
-	g.want(t, "sendMessage", "Done.")
+	g.want(t, "Typing")
+	g.want(t, "Say Done.")
 }
 
 func TestSendingAFileToThePhone(t *testing.T) {
-	g, heard := newTelegram(t), make(chan string, 9)
+	g, heard := newPlace(), make(chan string, 9)
 	p := paired(t, g, heard)
 	pic, doc := filepath.Join(t.TempDir(), "screen.png"), filepath.Join(t.TempDir(), "plan.pdf")
 	_ = os.WriteFile(pic, []byte("PNG!"), 0o600)
@@ -92,23 +82,29 @@ func TestSendingAFileToThePhone(t *testing.T) {
 	if err := p.Send(context.Background(), pic); err == nil {
 		t.Error("sent to nobody")
 	}
-	p.pair = Pairing{Token: "T", Chat: 7}
+	p.pair = pairing
 	if err := p.Send(context.Background(), pic); err != nil {
 		t.Fatal(err)
 	}
-	g.want(t, "sendPhoto", "PNG!")
+	g.want(t, "Show PNG!")
 	if err := p.Send(context.Background(), doc); err != nil {
 		t.Fatal(err)
 	}
-	g.want(t, "sendDocument", "PDF!", `filename="plan.pdf"`)
-	// A picture that is too long for Telegram arrives as a file.
+	g.want(t, "Give plan.pdf PDF!")
+	// A picture that is too long to be shown arrives as a file.
 	g.mu.Lock()
-	g.fail["sendPhoto"] = `{"ok":false,"error_code":400,"description":"PHOTO_INVALID_DIMENSIONS"}`
+	g.fail["Show"] = ErrRefused
 	g.mu.Unlock()
 	if err := p.Send(context.Background(), pic); err != nil {
 		t.Fatal(err)
 	}
-	g.want(t, "sendDocument", "PNG!")
+	g.want(t, "Give screen.png PNG!")
+	big := filepath.Join(t.TempDir(), "film.mov")
+	_ = os.WriteFile(big, nil, 0o600)
+	_ = os.Truncate(big, 6<<20)
+	if err := p.Send(context.Background(), big); err == nil || err.Error() != "Smoke takes files up to 5 MB" {
+		t.Error(err)
+	}
 	for _, bad := range []string{t.TempDir(), filepath.Join(t.TempDir(), "gone")} {
 		if err := p.Send(context.Background(), bad); err == nil {
 			t.Errorf("%s was sent", bad)

@@ -22,10 +22,10 @@ import (
 	"github.com/atakang7/axon/v2/internal/desk"
 	"github.com/atakang7/axon/v2/internal/feedback"
 	"github.com/atakang7/axon/v2/internal/phone"
+	"github.com/atakang7/axon/v2/internal/private"
 	"github.com/atakang7/axon/v2/internal/site"
 	"github.com/atakang7/axon/v2/internal/together"
 	"github.com/atakang7/axon/v2/internal/voice"
-	"github.com/atakang7/axon/v2/plug/tailscale"
 )
 
 // This file plugs the changed site and the phone into the daemon's feedback.
@@ -69,7 +69,7 @@ func newPhone(mgr *control.Manager, router *feedback.Router, g *together.Group) 
 		Name:     mgr.Machine(),
 		File:     phoneFile(),
 		Pictures: filepath.Join(envStateDir(), "phone"),
-		Base:     telegramURL(),
+		Kinds:    phoneKinds(),
 		// With nothing at the computer to tell the news, waiting for the
 		// computer to go first would only make it late.
 		Away: func() bool { return router.Listeners() <= 1 || !userDesktop{}.Present() },
@@ -95,12 +95,19 @@ func newPhone(mgr *control.Manager, router *feedback.Router, g *together.Group) 
 		}
 		return p // replies still work: they need no model
 	}
+	one := make(chan struct{}, 1) // one conversation, however many places it comes from
 	p.Ask = func(ctx context.Context, text string) (string, error) {
+		select {
+		case one <- struct{}{}:
+			defer func() { <-one }()
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
 		ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 		defer cancel()
 		brain, _, _ := hub.ensureBrain(nil)
 		hub.deskTools.Send = p.Send
-		brain.Where = "They are writing from their phone. They may not see or hear this computer: put what they want to know in your answer, and open or play things on the computer only if they ask for that. Leave out vocal cues."
+		brain.Where = "They are writing from their phone, or another place that is not this computer. They may not see or hear this computer: put what they want to know in your answer, and open or play things on the computer only if they ask for that. Leave out vocal cues."
 		if elsewhere.Load() {
 			brain.Where += fmt.Sprintf(" Their computer %s is off or asleep, so you answer from %s. The screen, sound, apps and browser you can reach are %[2]s's, not theirs, and projects on %[1]s cannot be worked on until it is back: say so when it matters.", homeName.Load(), mgr.Machine())
 		}
@@ -139,7 +146,7 @@ func whyNot(err error) string {
 }
 
 // phoneLink is where the phone opens a result: over the private network, which
-// needs Tailscale on both ends.
+// needs the private network on both ends.
 func phoneLink(n feedback.News) string {
 	if n.URL == "" {
 		return ""
@@ -147,7 +154,7 @@ func phoneLink(n feedback.News) string {
 	host := ""
 	addrs, _ := net.InterfaceAddrs()
 	for _, a := range addrs {
-		if ipn, ok := a.(*net.IPNet); ok && ipn.IP.To4() != nil && tailscale.IsTailnetIP(ipn.IP) {
+		if ipn, ok := a.(*net.IPNet); ok && ipn.IP.To4() != nil && private.Net.Has(ipn.IP) {
 			host = ipn.IP.String()
 		}
 	}
@@ -159,7 +166,7 @@ func phoneLink(n feedback.News) string {
 }
 
 func loadPicture(ctx context.Context, mgr *control.Manager, n feedback.News) []byte {
-	const most = 10 << 20 // Telegram's limit for photos
+	const most = 10 << 20 // more than a chat takes as a picture
 	cli, ok := mgr.ResolvePeerClient(ctx, n.Machine)
 	if !ok {
 		if st, err := os.Stat(n.Picture); err != nil || st.Size() > most {
@@ -189,7 +196,7 @@ func loadPicture(ctx context.Context, mgr *control.Manager, n feedback.News) []b
 	return b
 }
 
-// phoneCmd connects the user's Telegram to this machine, once.
+// phoneCmd connects the user's phone to this machine, once.
 func phoneCmd(args []string) error {
 	if len(args) == 1 && args[0] == "off" {
 		if err := phone.Disconnect(phoneFile()); err != nil {
@@ -207,19 +214,20 @@ func phoneCmd(args []string) error {
 	if desk.HasDesktop() {
 		d = desk.NewPlatformDesktop()
 	}
-	fmt.Println(askForBot(d))
+	k := phoneKinds()[0]
+	fmt.Println(askForKey(d, k))
 	fmt.Print("Copy the token it gives you, or paste it here: ")
 	typed := make(chan string, 1)
 	go func() {
 		line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
 		typed <- strings.TrimSpace(line)
 	}()
-	token, err := takeToken(ctx, d, typed)
+	key, err := takeKey(ctx, d, k, typed)
 	if err != nil {
 		return err
 	}
-	if err := phone.Pair(ctx, phone.Bot{Token: token, Base: telegramURL()}, phoneFile(), func(link string) {
-		fmt.Println("\nNow press Start in Telegram, here or on your phone:\n\n  " + link + "\n")
+	if err := phone.Connect(ctx, k, key, phoneFile(), func(link string) {
+		fmt.Println("\nNow " + k.Last + " in " + k.Name + ", here or on your phone:\n\n  " + link + "\n")
 		if d != nil {
 			_ = d.OpenTarget(link)
 		}

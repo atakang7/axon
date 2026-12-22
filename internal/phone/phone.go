@@ -1,5 +1,5 @@
-// Package phone is the phone plugin of internal/feedback, over a Telegram chat
-// that only the user's account can use.
+// Package phone is the phone plugin of internal/feedback, over a chat that only
+// the user can use. Which chat that is, it does not know: see Chat.
 //
 // News arrives there when the user is not at the computer. Replying to a
 // message is feedback on exactly that result, a thumbs-up approves it, and
@@ -8,14 +8,16 @@
 package phone
 
 import (
+	"cmp"
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -49,7 +51,7 @@ type Phone struct {
 	// File is where the pairing is kept, and Pictures where the photos and
 	// files the user sends go.
 	File, Pictures string
-	Base           string // another Bot API server; default Telegram's own
+	Kinds          []Kind // the places this machine can reach a phone at
 	// Name is this machine, and Mine says whether it is the one to answer the
 	// chat now, given the machine that was connected. Without Mine it always is.
 	Name string
@@ -61,23 +63,25 @@ type Phone struct {
 	pair  Pairing
 	notes map[string]string // what the voice notes heard so far say
 	// sending is read-held from a message leaving until what it is about is
-	// kept: the user can answer before Telegram's reply to us arrives.
+	// kept: the user can answer before we hear that it arrived.
 	sending sync.RWMutex
 }
 
 // Pairing connects this machine to the user's chat.
 type Pairing struct {
-	Token string           `json:"token"`
-	Chat  int64            `json:"chat"`
-	After int64            `json:"after"`          // the last update that was handled
-	Sent  map[int64]result `json:"sent,omitempty"` // message -> what it was about
-	At    time.Time        `json:"at,omitzero"`    // when it was connected, or disconnected if Chat is 0
-	Home  string           `json:"home,omitempty"` // the machine it was connected on
+	Kind  string            `json:"kind,omitempty"`
+	Token string            `json:"token"`
+	Chat  Address           `json:"chat"`
+	After int64             `json:"after"`          // the mark of the last event that was handled
+	Sent  map[string]result `json:"sent,omitempty"` // message -> what it was about
+	At    time.Time         `json:"at,omitzero"`    // when it was connected, or disconnected without a Chat
+	Home  string            `json:"home,omitempty"` // the machine it was connected on
 }
 
 type result struct {
 	Card    string `json:"card"`
 	Machine string `json:"machine,omitempty"`
+	At      int64  `json:"at,omitempty"` // when it was sent, in milliseconds
 }
 
 const (
@@ -93,7 +97,6 @@ var (
 
 	typingEvery = 4 * time.Second
 	turnEvery   = time.Second
-	albumWait   = time.Second
 )
 
 // Run serves the paired chat until ctx ends, and waits for a pairing if there
@@ -104,7 +107,8 @@ func (p *Phone) Run(ctx context.Context) {
 		pair, err := p.ownLocked()
 		p.pair = pair
 		p.mu.Unlock()
-		if err != nil || pair.Chat == 0 {
+		chat := p.open(pair)
+		if err != nil || chat == nil {
 			sleep(ctx, lookEvery)
 			continue
 		}
@@ -113,7 +117,7 @@ func (p *Phone) Run(ctx context.Context) {
 			continue
 		}
 		p.serving.Store(true)
-		p.serve(ctx, Bot{Token: pair.Token, Base: p.Base}, pair)
+		p.serve(ctx, chat, pair)
 		p.serving.Store(false)
 	}
 }
@@ -122,7 +126,7 @@ func (p *Phone) mine(pair Pairing) bool { return p.Mine == nil || p.Mine(pair.Ho
 
 // serve ends when the pairing changes, or when it is another machine's turn.
 // What it is in the middle of then it finishes first.
-func (p *Phone) serve(ctx context.Context, bot Bot, pair Pairing) {
+func (p *Phone) serve(ctx context.Context, chat Chat, pair Pairing) {
 	var working sync.WaitGroup
 	defer working.Wait() // nothing is sent for a pairing after it ended
 	ctx, cancel := context.WithCancel(ctx)
@@ -140,12 +144,12 @@ func (p *Phone) serve(ctx context.Context, bot Bot, pair Pairing) {
 	}
 	working.Go(func() {
 		p.Feedback.Listen(turn, func(n feedback.News) {
-			working.Go(func() { p.tell(ctx, turn, bot, pair.Chat, n) })
+			working.Go(func() { p.tell(ctx, turn, chat, n) })
 		})
 	})
 	after := pair.After
 	for ctx.Err() == nil {
-		ups, err := bot.poll(turn, after, pollFor)
+		evs, err := chat.Next(turn, after, pollFor)
 		if p.paired(pair) == no {
 			return
 		}
@@ -157,42 +161,28 @@ func (p *Phone) serve(ctx context.Context, bot Bot, pair Pairing) {
 			sleep(ctx, pause)
 			continue
 		}
-		for len(ups) > 0 && inAlbum(ups[len(ups)-1]) { // more of it may be on its way
-			more, err := bot.poll(ctx, ups[len(ups)-1].ID, albumWait)
-			if err != nil || len(more) == 0 {
-				break
+		for _, e := range evs {
+			if e.Mark <= after {
+				continue // "stop" is about all that was said before it
 			}
-			ups = append(ups, more...)
-		}
-		for i := 0; i < len(ups); i++ {
-			u := ups[i]
-			for i+1 < len(ups) && inAlbum(u) && inAlbum(ups[i+1]) &&
-				u.Message.Album == ups[i+1].Message.Album && u.Message.Chat.ID == ups[i+1].Message.Chat.ID {
-				i++
-				u.Message.rest = append(u.Message.rest, ups[i].Message)
-			}
-			after = ups[i].ID
+			after = e.Mark
 			p.save(func(pr *Pairing) { pr.After = after }) // first: never do a thing twice
 			switch {
-			case u.Message != nil && u.Message.Chat.ID == pair.Chat:
-				if last := p.heard(ctx, bot, u.Message, after); last > after {
-					after = last // "stop" is about all that was said before it
+			case e.ID == "":
+			case e.Feel != 0:
+				p.felt(ctx, chat, e)
+			default:
+				if last := p.heard(ctx, chat, e); last > after {
+					after = last
 					p.save(func(pr *Pairing) { pr.After = after })
-					for i+1 < len(ups) && ups[i+1].ID <= after {
-						i++
-					}
 				}
-			case u.Reaction != nil && u.Reaction.Chat.ID == pair.Chat:
-				p.reacted(ctx, bot, u.Reaction)
 			}
 		}
 	}
 }
 
-func inAlbum(u update) bool { return u.Message != nil && u.Message.Album != "" }
-
 // tell sends one piece of news, unless the user got it at the computer.
-func (p *Phone) tell(ctx, turn context.Context, bot Bot, chat int64, n feedback.News) {
+func (p *Phone) tell(ctx, turn context.Context, chat Chat, n feedback.News) {
 	for end := time.Now().Add(grace); turn.Err() == nil && !p.Away() && time.Now().Before(end); {
 		sleep(turn, grace/30)
 	}
@@ -210,11 +200,11 @@ func (p *Phone) tell(ctx, turn context.Context, bot Bot, chat int64, n feedback.
 		png = p.Picture(ctx, n)
 	}
 	for ctx.Err() == nil {
-		err := p.sendAbout(result{Card: n.CardID, Machine: n.Machine}, func() (int64, error) {
+		err := p.sendAbout(result{Card: n.CardID, Machine: n.Machine}, func() (string, error) {
 			if len(png) > 0 {
-				return bot.sendPhoto(ctx, chat, png, text)
+				return chat.Show(ctx, png, text)
 			}
-			return bot.send(ctx, chat, text, 0, false)
+			return chat.Say(ctx, text, "", false)
 		})
 		if err == nil {
 			return
@@ -230,47 +220,42 @@ func (p *Phone) tell(ctx, turn context.Context, bot Bot, chat int64, n feedback.
 	}
 }
 
-// heard answers one message. It returns the update of a "stop" that came
+// heard answers one message. It returns the mark of a "stop" that came
 // meanwhile, or 0.
-func (p *Phone) heard(ctx context.Context, bot Bot, m *message, after int64) (stopped int64) {
-	text := strings.TrimSpace(m.Text + m.Caption)
-	for _, r := range m.rest {
-		text = strings.TrimSpace(text + " " + r.Caption)
-	}
-	say := func(line string, to int64) {
+func (p *Phone) heard(ctx context.Context, chat Chat, m Event) (stopped int64) {
+	text := strings.TrimSpace(m.Text)
+	say := func(line, to string) {
 		// An answer took work to get: a short loss of the network must not eat it.
 		for range 20 {
-			if _, err := bot.send(ctx, m.Chat.ID, line, to, false); err == nil || refused(err) || ctx.Err() != nil {
+			if _, err := chat.Say(ctx, line, to, false); err == nil || refused(err) || ctx.Err() != nil {
 				return
 			}
 			sleep(ctx, pause)
 		}
 	}
-	if m.Voice != nil {
+	if m.Voice != "" {
 		if p.Hear == nil {
 			say("I can't hear voice notes yet. Your keyboard's microphone works.", m.ID)
 			return
 		}
-		said, err := p.words(ctx, bot, m.Voice.ID)
+		said, err := p.words(ctx, chat, m.Voice)
 		if text = strings.TrimSpace(said); err != nil || text == "" {
 			say("I couldn't make that out. Could you say it again?", m.ID)
 			return
 		}
 	}
-	if files := m.attached(); len(files) > 0 {
+	if len(m.Files) > 0 {
 		var kept []string
-		for _, f := range files {
-			at, err := p.keep(ctx, bot, f)
+		for _, f := range m.Files {
+			at, err := p.keep(ctx, chat, f)
 			if err != nil {
-				say("That file didn't come through. Telegram lets me have up to 20 MB. Could you send it again?", m.ID)
+				l := chat.Limits()
+				say(fmt.Sprintf("That file didn't come through. %s lets me have up to %d MB. Could you send it again?", l.Name, l.Takes), m.ID)
 				return
 			}
 			kept = append(kept, at)
 		}
 		text = strings.TrimSpace(text + "\n\nThe user sent this with it: " + strings.Join(kept, ", "))
-	}
-	if strings.HasPrefix(text, "/start") {
-		return
 	}
 	if text == "" {
 		say("I can't do anything with that. Words, voice notes, pictures and files work.", m.ID)
@@ -278,8 +263,8 @@ func (p *Phone) heard(ctx context.Context, bot Bot, m *message, after int64) (st
 	}
 
 	about, ok := result{}, false
-	if m.ReplyTo != nil {
-		about, ok = p.about(m.ReplyTo.ID)
+	if m.ReplyTo != "" {
+		about, ok = p.about(m.ReplyTo)
 	}
 	if (ok && about.Card != "") || p.Ask == nil {
 		got, err := p.Feedback.Say(ctx, feedback.Words{Text: text, CardID: about.Card, Machine: about.Machine})
@@ -291,20 +276,26 @@ func (p *Phone) heard(ctx context.Context, bot Bot, m *message, after int64) (st
 			say(got.Line, m.ID)
 			return
 		}
-		_ = bot.react(ctx, m.Chat.ID, m.ID, "👌")
+		_ = chat.Nod(ctx, m.ID)
 		return
 	}
-	if m.ReplyTo != nil {
+	if m.ReplyTo != "" {
 		// Too old to be linked to its result: the words still say what it is about.
-		if was := strings.TrimSpace(m.ReplyTo.Text + m.ReplyTo.Caption); was != "" {
+		if was := strings.TrimSpace(m.Was); was != "" {
 			text += "\n\nThe user was answering this message: " + was
 		}
 	}
 	thinking, stop := context.WithCancel(ctx)
-	bot.typing(thinking, m.Chat.ID)
+	chat.Typing(thinking)
+	every := typingEvery
+	go func() {
+		for sleep(thinking, every); thinking.Err() == nil; sleep(thinking, every) {
+			chat.Typing(thinking)
+		}
+	}()
 	stopAt := make(chan int64, 1)
 	go func() {
-		at := p.stopWord(thinking, bot, m.Chat.ID, after)
+		at := p.stopWord(thinking, chat, m.Mark)
 		if at > 0 {
 			stop()
 		}
@@ -313,7 +304,7 @@ func (p *Phone) heard(ctx context.Context, bot Bot, m *message, after int64) (st
 	answer, err := p.Ask(thinking, text)
 	stop()
 	if stopped = <-stopAt; stopped > 0 {
-		say("Stopped.", 0)
+		say("Stopped.", "")
 		return
 	}
 	if err != nil {
@@ -321,23 +312,23 @@ func (p *Phone) heard(ctx context.Context, bot Bot, m *message, after int64) (st
 		return
 	}
 	if answer = strings.TrimSpace(answer); answer != "" {
-		say(answer, 0)
+		say(answer, "")
 		return
 	}
-	_ = bot.react(ctx, m.Chat.ID, m.ID, "👌")
+	_ = chat.Nod(ctx, m.ID)
 	return
 }
 
 // words is what a voice note says. It is listened to once: while an answer is
 // made it is looked at for a "stop", and again when its turn comes.
-func (p *Phone) words(ctx context.Context, bot Bot, note string) (string, error) {
+func (p *Phone) words(ctx context.Context, chat Chat, note string) (string, error) {
 	p.mu.Lock()
 	said, ok := p.notes[note]
 	p.mu.Unlock()
 	if ok {
 		return said, nil
 	}
-	ogg, err := bot.download(ctx, note)
+	ogg, err := chat.Fetch(ctx, note)
 	if err != nil {
 		return "", err
 	}
@@ -355,24 +346,24 @@ func (p *Phone) words(ctx context.Context, bot Bot, note string) (string, error)
 
 // stopWord waits for the user to say stop, typed or spoken, while an answer is
 // being made. What else they say meanwhile is left alone, and comes after.
-func (p *Phone) stopWord(ctx context.Context, bot Bot, chat, after int64) int64 {
+func (p *Phone) stopWord(ctx context.Context, chat Chat, after int64) int64 {
 	tried := map[string]bool{} // a note that can't be made out is asked about later
 	for ctx.Err() == nil {
-		ups, err := bot.poll(ctx, after, pollFor)
-		for _, u := range ups {
-			if u.Message == nil || u.Message.Chat.ID != chat {
+		evs, err := chat.Next(ctx, after, pollFor)
+		for _, e := range evs {
+			if e.ID == "" || e.Feel != 0 {
 				continue
 			}
-			said := u.Message.Text
-			if v := u.Message.Voice; v != nil && p.Hear != nil && !tried[v.ID] {
-				tried[v.ID] = true
-				said, _ = p.words(ctx, bot, v.ID)
+			said := e.Text
+			if e.Voice != "" && p.Hear != nil && !tried[e.Voice] {
+				tried[e.Voice] = true
+				said, _ = p.words(ctx, chat, e.Voice)
 			}
 			if isStop(said) {
-				return u.ID
+				return e.Mark
 			}
 		}
-		if err != nil || len(ups) > 0 { // what is waiting comes back at once
+		if err != nil || len(evs) > 0 { // what is waiting comes back at once
 			sleep(ctx, stopEvery)
 		}
 	}
@@ -390,26 +381,25 @@ func isStop(text string) bool {
 	return false
 }
 
-func (p *Phone) reacted(ctx context.Context, bot Bot, r *reaction) {
-	about, ok := p.about(r.MessageID)
-	if !ok || about.Card == "" || len(r.New) == 0 {
+func (p *Phone) felt(ctx context.Context, chat Chat, e Event) {
+	about, ok := p.about(e.ID)
+	if !ok || about.Card == "" {
 		return
 	}
-	switch r.New[len(r.New)-1].Emoji {
-	case "👍", "❤", "🔥", "👏", "🎉", "👌", "💯", "🤩":
-		if _, err := p.Feedback.Say(ctx, feedback.Words{Action: "approve", CardID: about.Card, Machine: about.Machine}); err != nil {
-			_, _ = bot.send(ctx, r.Chat.ID, err.Error(), r.MessageID, false)
-		}
-	case "👎", "💩", "🤮", "😢", "🤬":
-		_ = p.sendAbout(about, func() (int64, error) {
-			return bot.send(ctx, r.Chat.ID, "What should change?", r.MessageID, true)
+	if e.Feel < 0 {
+		_ = p.sendAbout(about, func() (string, error) {
+			return chat.Say(ctx, "What should change?", e.ID, true)
 		})
+		return
+	}
+	if _, err := p.Feedback.Say(ctx, feedback.Words{Action: "approve", CardID: about.Card, Machine: about.Machine}); err != nil {
+		_, _ = chat.Say(ctx, err.Error(), e.ID, false)
 	}
 }
 
 // keep stores a file the user sent, under its own name if it has one.
-func (p *Phone) keep(ctx context.Context, bot Bot, f fileRef) (string, error) {
-	data, err := bot.download(ctx, f.ID)
+func (p *Phone) keep(ctx context.Context, chat Chat, f File) (string, error) {
+	data, err := chat.Fetch(ctx, f.Ref)
 	if err != nil {
 		return "", err
 	}
@@ -454,35 +444,36 @@ func (p *Phone) Send(ctx context.Context, path string) error {
 	p.mu.Lock()
 	pair := p.pair
 	p.mu.Unlock()
-	if pair.Chat == 0 {
+	chat := p.open(pair)
+	if chat == nil {
 		return errors.New("no phone is connected")
 	}
+	limits := chat.Limits()
 	info, err := os.Stat(path)
 	switch {
 	case err != nil:
 		return err
 	case !info.Mode().IsRegular():
 		return errors.New("only a file can be sent")
-	case info.Size() > 50<<20:
-		return errors.New("Telegram takes files up to 50 MB")
+	case info.Size() > limits.Gives<<20:
+		return fmt.Errorf("%s takes files up to %d MB", limits.Name, limits.Gives)
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return err
 	}
-	bot := Bot{Token: pair.Token, Base: p.Base}
 	switch strings.ToLower(filepath.Ext(path)) {
 	case ".png", ".jpg", ".jpeg", ".webp":
-		if _, err = bot.sendPhoto(ctx, pair.Chat, data, ""); err == nil || !refused(err) {
+		if _, err = chat.Show(ctx, data, ""); err == nil || !refused(err) {
 			return err
 		} // too large or too long for a picture
 	}
-	_, err = bot.sendFile(ctx, pair.Chat, filepath.Base(path), data)
+	_, err = chat.Give(ctx, filepath.Base(path), data)
 	return err
 }
 
 // sendAbout sends a message and keeps what it is about.
-func (p *Phone) sendAbout(r result, send func() (int64, error)) error {
+func (p *Phone) sendAbout(r result, send func() (string, error)) error {
 	p.sending.RLock()
 	defer p.sending.RUnlock()
 	id, err := send()
@@ -492,7 +483,7 @@ func (p *Phone) sendAbout(r result, send func() (int64, error)) error {
 	return err
 }
 
-func (p *Phone) about(msg int64) (result, bool) {
+func (p *Phone) about(msg string) (result, bool) {
 	if r, ok := p.kept(msg); ok {
 		return r, ok
 	}
@@ -501,25 +492,35 @@ func (p *Phone) about(msg int64) (result, bool) {
 	return p.kept(msg)
 }
 
-func (p *Phone) kept(msg int64) (result, bool) {
+func (p *Phone) kept(msg string) (result, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	r, ok := p.pair.Sent[msg]
 	return r, ok
 }
 
-func (p *Phone) remember(msg int64, r result) {
+func (p *Phone) remember(msg string, r result) {
+	r.At = time.Now().UnixMilli()
 	p.save(func(pr *Pairing) {
 		if pr.Sent == nil {
-			pr.Sent = map[int64]result{}
+			pr.Sent = map[string]result{}
 		}
 		pr.Sent[msg] = r
-		for id := range pr.Sent { // Telegram counts up, so low numbers are old
-			if id <= msg-keepSent {
-				delete(pr.Sent, id)
-			}
-		}
+		forget(pr.Sent)
 	})
+}
+
+// forget lets go of all but the newest messages.
+func forget(sent map[string]result) {
+	if len(sent) <= keepSent {
+		return
+	}
+	ids := slices.SortedFunc(maps.Keys(sent), func(a, b string) int {
+		return cmp.Or(cmp.Compare(sent[b].At, sent[a].At), cmp.Compare(len(b), len(a)), cmp.Compare(b, a))
+	})
+	for _, id := range ids[keepSent:] {
+		delete(sent, id)
+	}
 }
 
 type answer int
@@ -561,57 +562,31 @@ func (p *Phone) save(change func(*Pairing)) {
 	_ = store(p.File, p.pair)
 }
 
-// Pair connects the first account that opens the link shown to it.
-func Pair(ctx context.Context, bot Bot, file string, show func(link string)) error {
-	name, err := bot.name(ctx)
+// Connect connects the first who opens the link shown to them.
+func Connect(ctx context.Context, k Kind, key, file string, show func(link string)) error {
+	address, after, err := k.Join(ctx, key, func(link string) error {
+		if err := Disconnect(file); err != nil { // the daemon lets go of the old chat
+			return err
+		}
+		show(link)
+		return nil
+	})
 	if err != nil {
 		return err
 	}
-	secret := make([]byte, 16)
-	if _, err := rand.Read(secret); err != nil {
+	if err := store(file, Pairing{Kind: k.Name, Token: key, Chat: Address(address), After: after, At: time.Now().UTC().Round(0)}); err != nil {
 		return err
 	}
-	code := hex.EncodeToString(secret)
-	if err := Disconnect(file); err != nil { // the daemon lets go of the old chat
-		return err
-	}
-	show("https://t.me/" + name + "?start=" + code)
-	after := int64(0)
-	for ctx.Err() == nil {
-		ups, err := bot.poll(ctx, after, pollFor)
-		if refused(err) {
-			var e *apiError
-			if errors.As(err, &e) && e.Code != 409 { // 409: the daemon is about to stop listening
-				return err
-			}
-		}
-		if err != nil {
-			sleep(ctx, pause)
-			continue
-		}
-		for _, u := range ups {
-			after = u.ID
-			m := u.Message
-			if m == nil || m.Chat.Type != "private" || m.Text != "/start "+code {
-				continue
-			}
-			if err := store(file, Pairing{Token: bot.Token, Chat: m.Chat.ID, After: after, At: time.Now().UTC().Round(0)}); err != nil {
-				return err
-			}
-			_, err := bot.send(ctx, m.Chat.ID, "This is Axon. Tell me what you want, and I'll tell you when it's done.\n\nReply to a result to change it, or give it a 👍.", 0, false)
-			return err
-		}
-	}
-	return ctx.Err()
+	_, err = k.Open(key, address).Say(ctx, "This is Axon. Tell me what you want, and I'll tell you when it's done.\n\nReply to a result to change it, or give it a 👍.", "", false)
+	return err
 }
 
-// Refused reports that Telegram answered no, and not that it was out of reach.
-func Refused(err error) bool { return refused(err) }
+func refused(err error) bool { return errors.Is(err, ErrRefused) }
 
 // Connected reports whether a phone is connected.
 func Connected(file string) bool {
 	p, err := load(file)
-	return err == nil && p.Token != "" && p.Chat != 0
+	return err == nil && p.Token != "" && p.Chat != ""
 }
 
 func load(file string) (Pairing, error) {

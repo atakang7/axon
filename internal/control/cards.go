@@ -41,7 +41,7 @@ type Artifact struct {
 
 // WorkCard is the standardized output contract every Axon agent uses to report
 // milestones, screenshots, previews, or decisions to ANY surface (Voice, Web
-// Board, VS Code, mobile, Telegram/Discord).
+// Board, VS Code, phone).
 type WorkCard struct {
 	ID           string     `json:"id"`
 	AgentID      string     `json:"agent_id,omitempty"`

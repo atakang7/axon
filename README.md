@@ -73,6 +73,18 @@ irm https://raw.githubusercontent.com/atakang7/axon/main/scripts/install.ps1 | i
 It then opens your browser (`axon setup` does this again whenever you like). Press Authorize, and Axon is ready: the key
 comes back by itself, and Axon starts with your computer.
 
+Say "connect my phone" or "connect my other computer", and Axon walks you
+through it one step at a time.
+
+Any program can be a place where Axon reaches you. It needs three requests to
+the daemon on your computer:
+
+```bash
+curl -N localhost:19336/v1/feedback/news                                    # hear what is new
+curl localhost:19336/v1/feedback/claim -d '{"id": 1}'                       # "I'm telling it": 204, or 409 if told already
+curl localhost:19336/v1/feedback/ask -d '{"text": "how is the login going?"}' # say anything
+```
+
 ## Quickstart
 
 ```bash

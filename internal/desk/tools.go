@@ -25,6 +25,8 @@ type Toolset struct {
 	// ConnectPhone begins connecting the user's phone and returns what they
 	// have to do now. The rest goes on by itself.
 	ConnectPhone func(again bool) (string, error)
+	// ConnectComputer does the same for another computer of theirs.
+	ConnectComputer func() string
 }
 
 // NewDefaultToolset creates a Toolset wired to the current OS's native adapters.
@@ -45,11 +47,18 @@ func (ts *Toolset) Definitions() []tool.Def {
 	if ts.ConnectPhone != nil {
 		tools = append(tools, tool.Def{
 			Name:        "connect_phone",
-			Description: "Connect the user's phone, so that they can talk to you there and hear when something is done while they are away. It opens Telegram on this computer and does the rest itself. Only when they ask for it.",
+			Description: "Connect the user's phone, so that they can talk to you there and hear when something is done while they are away. It opens the right place on this computer and does the rest itself. Only when they ask for it.",
 			Parameters: map[string]any{
 				"type":       "object",
 				"properties": map[string]any{"again": map[string]any{"type": "boolean", "description": "Set true only if a phone is connected and they want another one instead"}},
 			},
+		})
+	}
+	if ts.ConnectComputer != nil {
+		tools = append(tools, tool.Def{
+			Name:        "connect_computer",
+			Description: "Connect another computer of the user's, so that Axon is one across both. It opens what is needed, watches, and tells them each next step itself. Only when they ask for it.",
+			Parameters:  map[string]any{"type": "object", "properties": map[string]any{}},
 		})
 	}
 	if ts.Send == nil {
@@ -151,7 +160,7 @@ var deskTools = []tool.Def{
 // CanHandle reports whether toolName belongs to Toolset.
 func (ts *Toolset) CanHandle(toolName string) bool {
 	switch toolName {
-	case "pc_audio", "pc_apps", "browser_act", "inspect_visual", "pc_check", "web_lookup", "send_to_phone", "connect_phone":
+	case "pc_audio", "pc_apps", "browser_act", "inspect_visual", "pc_check", "web_lookup", "send_to_phone", "connect_phone", "connect_computer":
 		return true
 	}
 	return false
@@ -160,6 +169,13 @@ func (ts *Toolset) CanHandle(toolName string) bool {
 // Execute runs one desk tool and returns (jsonResult, humanReceipt).
 func (ts *Toolset) Execute(ctx context.Context, toolName, rawArgs string) (string, string) {
 	switch toolName {
+	case "connect_computer":
+		if ts.ConnectComputer == nil {
+			return `{"error":"they have to be at the computer for this"}`, "connect_computer unavailable"
+		}
+		b, _ := json.Marshal(map[string]any{"begun": true, "connected": false, "tell_the_user": ts.ConnectComputer()})
+		return string(b), "began connecting a computer"
+
 	case "connect_phone":
 		var in struct {
 			Again bool `json:"again"`

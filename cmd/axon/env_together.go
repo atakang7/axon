@@ -13,9 +13,9 @@ import (
 	"github.com/atakang7/axon/v2/internal/control"
 	"github.com/atakang7/axon/v2/internal/feedback"
 	"github.com/atakang7/axon/v2/internal/persona"
+	"github.com/atakang7/axon/v2/internal/private"
 	"github.com/atakang7/axon/v2/internal/together"
 	"github.com/atakang7/axon/v2/internal/voice"
-	"github.com/atakang7/axon/v2/plug/tailscale"
 )
 
 // This file decides which machines are one Axon, and what they share.
@@ -52,7 +52,7 @@ func newTogether(mgr *control.Manager, known *persona.UserDossier, router *feedb
 }
 
 // ownMachines knows the user's own machines: the devices signed in to
-// Tailscale as the same user, and the addresses in AXON_OWN (comma separated).
+// the private network as the same user, and the addresses in AXON_OWN (comma separated).
 // Being reachable is not enough: a machine at work, or a stranger's on the
 // same Wi-Fi, may answer too, and what is shared is private. A name is not
 // enough either: anyone can answer with any name.
@@ -81,7 +81,7 @@ func (o *ownMachines) has(ctx context.Context, addr string) bool {
 		}
 	}
 	ip := net.ParseIP(host)
-	if !tailscale.IsTailnetIP(ip) {
+	if !private.Net.Has(ip) {
 		return false
 	}
 	o.mu.Lock()
@@ -89,8 +89,13 @@ func (o *ownMachines) has(ctx context.Context, addr string) bool {
 	if time.Since(o.at) > ownFor {
 		ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 		defer cancel()
-		if ips, err := (tailscale.Discovery{}).OwnIPs(ctx); err == nil {
-			o.ips = ips
+		if own, err := private.Net.Own(ctx); err == nil {
+			o.ips = map[string]bool{}
+			for _, d := range own.Devices {
+				for _, ip := range d.IPs {
+					o.ips[ip] = true
+				}
+			}
 		}
 		o.at = time.Now()
 	}

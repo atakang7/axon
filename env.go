@@ -43,7 +43,7 @@ import (
 	"github.com/atakang7/axon/v2/internal/feedback"
 	"github.com/atakang7/axon/v2/internal/node"
 	"github.com/atakang7/axon/v2/internal/persona"
-	"github.com/atakang7/axon/v2/plug/tailscale"
+	"github.com/atakang7/axon/v2/internal/private"
 )
 
 // EnvPort is the daemon's default port, next to the browser hub's 19335.
@@ -116,7 +116,7 @@ type EnvDaemon struct {
 	// Dossier serves /v1/dossier, what axon voice knows about the user, when
 	// non-nil.
 	Dossier *persona.UserDossier
-	// Authenticator overrides the default auth chain (loopback + tailscale + bearer token).
+	// Authenticator overrides the default auth chain (loopback + private network + bearer token).
 	Authenticator node.Authenticator
 
 	mu    sync.Mutex
@@ -245,7 +245,7 @@ func (d *EnvDaemon) authenticator() node.Authenticator {
 	}
 	return node.ChainAuth{
 		node.TokenAuth{Token: d.Token, AllowLoopback: true},
-		tailscale.Auth{AllowTailnetIP: true},
+		private.Net,
 	}
 }
 
@@ -283,7 +283,7 @@ func trustedPeer(remoteAddr string) bool {
 		return false
 	}
 	ip := net.ParseIP(host)
-	return ip != nil && (ip.IsLoopback() || tailscale.IsTailnetIP(ip))
+	return ip != nil && (ip.IsLoopback() || private.Net.Has(ip))
 }
 
 type envExecReq struct {

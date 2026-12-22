@@ -27,7 +27,7 @@ func (p *Phone) Take() (json.RawMessage, error) {
 // was more than one machine, belongs to this one.
 func (p *Phone) ownLocked() (Pairing, error) {
 	pair, err := load(p.File)
-	if err != nil || p.Name == "" || pair.Chat == 0 || pair.Home != "" {
+	if err != nil || p.Name == "" || pair.Chat == "" || pair.Home != "" {
 		return pair, err
 	}
 	pair.Home = p.Name
@@ -56,20 +56,15 @@ func (p *Phone) Merge(_ string, theirs json.RawMessage) error {
 	if !o.At.Equal(mine.At) || o.Token != mine.Token || o.Chat != mine.Chat {
 		return nil
 	}
-	was := len(mine.Sent)
-	sent := maps.Clone(mine.Sent)
-	if sent == nil {
-		sent = map[int64]result{}
-	}
-	newest := int64(0)
-	for id := range sent {
-		newest = max(newest, id)
-	}
+	sent := map[string]result{}
+	maps.Copy(sent, mine.Sent)
 	for id, r := range o.Sent {
-		sent[id], newest = r, max(newest, id)
+		if was, ok := sent[id]; !ok || r.At > was.At {
+			sent[id] = r
+		}
 	}
-	maps.DeleteFunc(sent, func(id int64, _ result) bool { return id <= newest-keepSent })
-	if o.After <= mine.After && maps.Equal(sent, mine.Sent) || (o.After <= mine.After && was == 0 && len(sent) == 0) {
+	forget(sent)
+	if o.After <= mine.After && maps.Equal(sent, mine.Sent) {
 		return nil
 	}
 	mine.After, mine.Sent = max(mine.After, o.After), sent
@@ -83,7 +78,7 @@ func (p *Phone) Merge(_ string, theirs json.RawMessage) error {
 // all others.
 func Disconnect(file string) error {
 	pair, err := load(file)
-	if errors.Is(err, fs.ErrNotExist) || (err == nil && pair.Chat == 0) {
+	if errors.Is(err, fs.ErrNotExist) || (err == nil && pair.Chat == "") {
 		return nil
 	}
 	return store(file, Pairing{At: time.Now().UTC().Round(0)})

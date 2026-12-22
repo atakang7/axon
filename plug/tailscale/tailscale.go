@@ -7,14 +7,18 @@ package tailscale
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strconv"
 
 	"github.com/atakang7/axon/v2/internal/node"
+	"github.com/atakang7/axon/v2/internal/proctree"
 )
 
 var (
@@ -109,52 +113,74 @@ func (d Discovery) Peers(ctx context.Context) ([]string, error) {
 	return addrs, nil
 }
 
-// OwnIPs are the addresses of the devices signed in as the same user as this
-// one. Devices of others in the tailnet, shared ones and tagged servers are
-// not among them.
-func (d Discovery) OwnIPs(ctx context.Context) (map[string]bool, error) {
+// ErrMissing means that Tailscale isn't on this computer.
+var ErrMissing = errors.New("tailscale is not installed")
+
+// Status is how far this computer is, and the user's other devices.
+type Status struct {
+	Running bool
+	SignIn  string // the page to sign in on, when Tailscale offers one
+	Own     []node.Device
+}
+
+// Status asks Tailscale. The devices are those signed in as the same user as
+// this one. Tagged devices belong to nobody, and shared ones to somebody else.
+func (d Discovery) Status(ctx context.Context) (Status, error) {
 	fetch := d.StatusJSON
 	if fetch == nil {
 		fetch = defaultStatusJSON
 	}
 	raw, err := fetch(ctx)
 	if err != nil {
-		return nil, err
+		return Status{}, err
 	}
 	type device struct {
+		HostName, OS string
+		Online       bool
 		UserID       int64
 		TailscaleIPs []string
 		Tags         []string
 		ShareeNode   bool
 	}
 	var st struct {
-		Self device
-		Peer map[string]device
+		BackendState string
+		AuthURL      string
+		Self         device
+		Peer         map[string]device
 	}
 	if err := json.Unmarshal(raw, &st); err != nil {
-		return nil, fmt.Errorf("tailscale status: %w", err)
+		return Status{}, fmt.Errorf("tailscale status: %w", err)
 	}
-	own := map[string]bool{}
+	out := Status{Running: st.BackendState == "Running", SignIn: st.AuthURL}
 	if st.Self.UserID == 0 || len(st.Self.Tags) > 0 {
-		return own, nil // this device is nobody's
+		return out, nil // this device is nobody's
 	}
 	for _, p := range st.Peer {
 		if p.UserID == st.Self.UserID && len(p.Tags) == 0 && !p.ShareeNode {
-			for _, ip := range p.TailscaleIPs {
-				own[ip] = true
-			}
+			out.Own = append(out.Own, node.Device{Name: p.HostName, Phone: p.OS == "iOS" || p.OS == "android", Online: p.Online, IPs: p.TailscaleIPs})
 		}
 	}
-	return own, nil
+	return out, nil
 }
 
 func defaultStatusJSON(ctx context.Context) ([]byte, error) {
 	exe, err := exec.LookPath("tailscale")
 	if err != nil && runtime.GOOS == "darwin" { // the App Store's version has no command
 		exe, err = "/Applications/Tailscale.app/Contents/MacOS/Tailscale", nil
+		if _, serr := os.Stat(exe); serr != nil {
+			err = serr
+		}
+	}
+	if err != nil && runtime.GOOS == "windows" { // installed just now: our PATH is older
+		exe = filepath.Join(os.Getenv("ProgramFiles"), "Tailscale", "tailscale.exe")
+		_, err = os.Stat(exe)
 	}
 	if err != nil {
-		return nil, err
+		return nil, ErrMissing
 	}
-	return exec.CommandContext(ctx, exe, "status", "--json").Output()
+	out, err := proctree.Command(ctx, exe, "status", "--json").Output()
+	if len(out) > 0 { // signed out, it answers and fails
+		return out, nil
+	}
+	return out, err
 }
