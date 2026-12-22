@@ -36,6 +36,9 @@ type Brain struct {
 	Desk    *desk.Toolset
 	Fleet   *fleet.Coordinator
 
+	// Where says how the user is talking to Axon when not by voice at the PC.
+	Where string
+
 	StylePrompt func(VoicePrefs) string
 	GetPrefs    func() VoicePrefs
 	SavePrefs   func(VoicePrefs)
@@ -161,6 +164,9 @@ func (b *Brain) HandleStream(ctx context.Context, said string, onToken func(delt
 	} else {
 		sys.WriteString("Notifications: on\n")
 	}
+	if b.Where != "" {
+		sys.WriteString(b.Where + "\n")
+	}
 	if b.Fleet != nil {
 		if card, ok := b.Fleet.FocusedCard(ctx); ok {
 			fmt.Fprintf(&sys, "The user is looking at this WorkCard right now: %s on %s, project %s: %s. \"This\", \"that\" and \"it\" about work mean this card; answer it with board_cards action=reply and no card_id.\n",
@@ -241,7 +247,21 @@ func (b *Brain) HandleStream(ctx context.Context, said string, onToken func(delt
 			}
 		})
 		if err != nil {
-			return res, err
+			if len(res.ToolsUsed) == 0 {
+				return res, err // nothing happened: trying again is safe
+			}
+			b.recordActions(res.Receipts)
+			if ctx.Err() != nil {
+				return res, err
+			}
+			res.Spoken = strings.TrimSpace(spokenBuf.String() + " " + lostPartway)
+			if onToken != nil {
+				onToken(lostPartway)
+			}
+			if b.Memory != nil {
+				b.Memory.Record(time.Now(), "Axon Voice", res.Spoken)
+			}
+			return res, nil
 		}
 		if !gateOpen && !suppressedFake && gateBuf.Len() > 0 {
 			flushDelta(gateBuf.String())
@@ -318,9 +338,7 @@ func (b *Brain) HandleStream(ctx context.Context, said string, onToken func(delt
 	}
 
 	if b.Memory != nil {
-		if len(res.Receipts) > 0 {
-			b.Memory.Record(time.Now(), "Axon", "[ACTION EXECUTED] "+strings.Join(res.Receipts, "; "))
-		}
+		b.recordActions(res.Receipts)
 		if res.Spoken != "" {
 			mood, energy := inferOrganicMood(res.Spoken)
 			b.Memory.UpdateMood(time.Now(), mood, energy, 0)
@@ -409,6 +427,17 @@ func (b *Brain) execTool(ctx context.Context, name, rawArgs string) (string, str
 		return b.Fleet.Execute(ctx, name, rawArgs)
 	}
 	return `{"error":"unknown tool"}`, "unknown tool " + name
+}
+
+// lostPartway is said when the model went away after some of the work was
+// already done. Failing instead would make the user ask, and get, it twice.
+const lostPartway = "I lost my connection partway through. Part of it may be done already. Ask me how it went before trying again."
+
+// recordActions remembers what really ran, so "how did it go" has an answer.
+func (b *Brain) recordActions(receipts []string) {
+	if b.Memory != nil && len(receipts) > 0 {
+		b.Memory.Record(time.Now(), "Axon", "[ACTION EXECUTED] "+strings.Join(receipts, "; "))
+	}
 }
 
 // inferOrganicMood derives lightweight organic mood/energy continuity from the

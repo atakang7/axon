@@ -80,8 +80,13 @@ func newPhone(mgr *control.Manager, router *feedback.Router) *phone.Phone {
 		ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 		defer cancel()
 		brain, _, _ := hub.ensureBrain(nil)
+		brain.Where = "They are writing from their phone. They may not see or hear this computer: put what they want to know in your answer, and open or play things on the computer only if they ask for that. Leave out vocal cues."
 		res, err := brain.HandleStream(ctx, text, func(string) {}, func(string) {})
-		return voice.Written(res.Spoken), err
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "axon env: phone:", err)
+			return "", errors.New(whyNot(err))
+		}
+		return voice.Written(res.Spoken), nil
 	}
 	p.Hear = func(ctx context.Context, ogg []byte) (string, error) {
 		ctx, cancel := context.WithTimeout(ctx, time.Minute)
@@ -89,6 +94,25 @@ func newPhone(mgr *control.Manager, router *feedback.Router) *phone.Phone {
 		return transcribeFile(ctx, hub.key, "clip.ogg", ogg)
 	}
 	return p
+}
+
+// whyNot is why Axon has no answer, in words that say what to do about it.
+func whyNot(err error) string {
+	var he *httpStatusErr
+	if errors.As(err, &he) {
+		switch he.code {
+		case http.StatusUnauthorized, http.StatusForbidden:
+			return "OpenRouter doesn't accept my key any more, so I can't think. It needs a new one on your computer. Nothing was done."
+		case http.StatusPaymentRequired:
+			return "Your OpenRouter credit has run out, so I can't think. Nothing was done."
+		case http.StatusTooManyRequests:
+			if he.after >= time.Minute {
+				return fmt.Sprintf("I've reached OpenRouter's limit. It opens again in %d minutes. Nothing was done.", int(he.after.Minutes()+0.99))
+			}
+			return "OpenRouter is asking me to slow down. Nothing was done; try again in a minute."
+		}
+	}
+	return "I can't reach my model right now. Nothing was done; try again in a minute."
 }
 
 // phoneLink is where the phone opens a result: over the private network, which

@@ -36,6 +36,9 @@ type CompanionMemory struct {
 	mu   sync.Mutex
 	path string
 	seen os.FileInfo // the file as last read or written here
+	// foldTo is the newest turn in the last FoldPrompt: later ones are not in
+	// its digest yet.
+	foldTo time.Time
 
 	memoryState
 }
@@ -274,6 +277,7 @@ func (m *CompanionMemory) FoldPrompt() (string, bool) {
 	for _, t := range m.PendingFold {
 		fmt.Fprintf(&b, "%s %s: %s\n", t.At.Format("15:04"), t.Speaker, t.Text)
 	}
+	m.foldTo = m.PendingFold[len(m.PendingFold)-1].At
 	return b.String(), true
 }
 
@@ -285,7 +289,7 @@ func (m *CompanionMemory) ApplyFold(digest string, newFacts []string) {
 	m.freshLocked()
 	digest = strings.TrimSpace(digest)
 	if len(digest) > maxDigestLen {
-		digest = digest[:maxDigestLen]
+		digest = strings.ToValidUTF8(digest[:maxDigestLen], "")
 	}
 	if digest != "" {
 		m.Digest = digest
@@ -306,7 +310,13 @@ func (m *CompanionMemory) ApplyFold(digest string, newFacts []string) {
 	if len(m.Facts) > coreFactsCap {
 		m.Facts = m.Facts[len(m.Facts)-coreFactsCap:]
 	}
-	m.PendingFold = nil
+	var later []TurnEntry
+	for _, t := range m.PendingFold {
+		if t.At.After(m.foldTo) {
+			later = append(later, t)
+		}
+	}
+	m.PendingFold = later
 	m.saveLocked()
 }
 

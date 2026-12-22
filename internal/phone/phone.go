@@ -78,6 +78,8 @@ var (
 	lookEvery = 5 * time.Second // how soon a new pairing is noticed
 	pollFor   = 50 * time.Second
 	pause     = 3 * time.Second // after a failed call
+
+	typingEvery = 4 * time.Second
 )
 
 // Run serves the paired chat until ctx ends, and waits for a pairing if there
@@ -220,10 +222,12 @@ func (p *Phone) heard(ctx context.Context, bot Bot, m *message) {
 			text += "\n\nThe user was answering this message: " + was
 		}
 	}
-	bot.typing(ctx, m.Chat.ID)
+	thinking, stop := context.WithCancel(ctx)
+	bot.typing(thinking, m.Chat.ID)
 	answer, err := p.Ask(ctx, text)
+	stop()
 	if err != nil {
-		say("That didn't work: "+err.Error(), m.ID)
+		say(err.Error(), m.ID)
 		return
 	}
 	if answer = strings.TrimSpace(answer); answer != "" {

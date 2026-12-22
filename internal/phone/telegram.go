@@ -98,8 +98,19 @@ func (b Bot) react(ctx context.Context, chat, msg int64, emoji string) error {
 	}, nil)
 }
 
+// typing shows that an answer is coming until ctx ends. Telegram shows it for
+// five seconds each time.
 func (b Bot) typing(ctx context.Context, chat int64) {
-	_ = b.call(ctx, "sendChatAction", map[string]any{"chat_id": chat, "action": "typing"}, nil)
+	show := func() {
+		_ = b.call(ctx, "sendChatAction", map[string]any{"chat_id": chat, "action": "typing"}, nil)
+	}
+	show()
+	every := typingEvery
+	go func() {
+		for sleep(ctx, every); ctx.Err() == nil; sleep(ctx, every) {
+			show()
+		}
+	}()
 }
 
 func (b Bot) name(ctx context.Context) (string, error) {
