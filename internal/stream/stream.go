@@ -353,7 +353,8 @@ func (s *Stream) catchUp() error {
 			return err
 		}
 	}
-	return s.shorten(f)
+	_ = f.Close() // Windows replaces no file that is open
+	return s.shorten()
 }
 
 func signals(data []byte) []Signal {
@@ -367,9 +368,8 @@ func signals(data []byte) []Signal {
 	return out
 }
 
-// shorten writes the file anew when most of it is old words. f is the file as
-// it was read.
-func (s *Stream) shorten(f *os.File) error {
+// shorten writes the file anew when most of it is old words.
+func (s *Stream) shorten() error {
 	if s.read < slack {
 		return nil
 	}
@@ -386,11 +386,20 @@ func (s *Stream) shorten(f *os.File) error {
 	if s.read < slack+2*int64(out.Len()) {
 		return nil
 	}
-	if atomicfile.Write(s.file, out.Bytes(), 0o600) != nil {
+	// A second name for the old file, to read what is said to it until the end.
+	old := s.file + "." + rand.Text() + ".old"
+	if os.Link(s.file, old) != nil {
 		return nil // it is only longer than it needs to be
 	}
-	// What was said to the old file until now.
-	late, err := io.ReadAll(io.NewSectionReader(f, s.read, 1<<40))
+	defer os.Remove(old)
+	if info, err := os.Stat(old); err != nil || !os.SameFile(info, s.info) {
+		return nil // somebody else just wrote it anew
+	}
+	if atomicfile.Write(s.file, out.Bytes(), 0o600) != nil {
+		return nil
+	}
+	late, err := os.ReadFile(old)
+	late = late[min(s.read, int64(len(late))):]
 	s.info, s.read = nil, 0 // read again next time, to see that nobody else wrote it anew too
 	now := time.Now()
 	for k, n := range s.known {

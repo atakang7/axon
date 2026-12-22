@@ -1,0 +1,51 @@
+package feedback
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/atakang7/axon/v2/internal/control"
+)
+
+// What was to be done every day is tried at its time by the background part
+// itself. When it cannot start, the user hears why, and it stays for tomorrow.
+func TestWorkStartsByItselfAtItsTime(t *testing.T) {
+	old := peersEvery
+	peersEvery = 20 * time.Millisecond
+	tried := make(chan string, 9)
+	m := control.NewManager("pc", func(_ context.Context, s control.SpawnSpec, _ string) (control.WorkerHandle, error) {
+		tried <- s.InitialPrompt
+		return nil, errors.New("the folder is gone")
+	})
+	if err := m.KeepLater(filepath.Join(t.TempDir(), "later.json")); err != nil {
+		t.Fatal(err)
+	}
+	mesh := Mesh{Manager: m}
+	r := New(mesh)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	done := make(chan struct{})
+	go func() { mesh.Follow(ctx, r); close(done) }()
+	defer func() { cancel(); <-done; time.Sleep(50 * time.Millisecond); peersEvery = old }()
+
+	st, err := m.Spawn(ctx, control.SpawnSpec{Kind: control.KindLater, Name: "the news", Seconds: 1, Every: "day",
+		InitialPrompt: "sum up the news", Runner: "claude", Cwd: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var heard string
+	_ = r.Listen(ctx, 0, func(n News) error { heard = n.Line; cancel(); return nil })
+	if !strings.Contains(heard, "the news couldn't start") || !strings.Contains(heard, "sum up the news") || !strings.Contains(heard, "(the folder is gone)") || !strings.Contains(heard, "It tries again ") {
+		t.Errorf("heard %q", heard)
+	}
+	if len(tried) != 1 {
+		t.Errorf("tried %d times", len(tried))
+	}
+	left, _ := m.List(context.Background())
+	if len(left) != 1 || !left[0].FiresAt.After(st.FiresAt.Add(20*time.Hour)) {
+		t.Errorf("for tomorrow: %+v", left)
+	}
+}

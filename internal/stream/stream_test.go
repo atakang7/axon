@@ -165,3 +165,25 @@ func TestALineCutOffHidesNothing(t *testing.T) {
 		t.Fatal("a whole word was lost")
 	}
 }
+
+// The file is written anew at once and leaves nothing behind. (On Windows it
+// once could not be replaced while it was being read, and every word waited.)
+func TestTheFileStaysShort(t *testing.T) {
+	s := fresh(t)
+	begin := time.Now()
+	for i := range 300 {
+		if err := s.Say("noise", strings.Repeat("x", 4000)+fmt.Sprint(i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if took := time.Since(begin); took > 20*time.Second {
+		t.Errorf("300 words took %v", took)
+	}
+	left, err := os.ReadDir(filepath.Dir(s.file))
+	if err != nil || len(left) != 1 {
+		t.Fatal(left, err)
+	}
+	if info, err := left[0].Info(); err != nil || info.Size() > slack+8<<10 {
+		t.Fatal(info.Size(), err)
+	}
+}

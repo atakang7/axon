@@ -82,7 +82,7 @@ func (m Mesh) Follow(ctx context.Context, r *Router) {
 	for {
 		go func() {
 			for _, w := range m.Manager.StartDue(ctx) {
-				r.notTaken(w.Machine, "It is time", "the work on "+cmp.Or(w.Name, "it")+" couldn't start", w.Prompt)
+				r.notStarted("It is time", w)
 			}
 		}()
 		go r.passOnAll(ctx) // a short absence can go unseen
@@ -195,7 +195,7 @@ func (m Mesh) back(ctx context.Context, r *Router, cp control.ControlPlane, mach
 		return
 	}
 	for _, w := range m.Manager.Back(ctx, machine, there) {
-		r.notTaken(machine, machine+" is back", "the work on "+cmp.Or(w.Name, "it")+" couldn't start", w.Prompt)
+		r.notStarted(machine+" is back", w)
 	}
 }
 

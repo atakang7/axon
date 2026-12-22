@@ -1,6 +1,7 @@
 package feedback
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -145,15 +146,37 @@ func (r *Router) passOn(ctx context.Context, machine string) {
 
 // notTaken says that a machine refused what waited until now.
 func (r *Router) notTaken(machine, now, what, said string) {
-	line := now + ", but " + what
-	first := []rune(strings.TrimSpace(strings.SplitN(strings.TrimSpace(said), "\n", 2)[0]))
-	if len(first) > 80 {
-		first = append(first[:80], '…')
+	r.notDone(machine, now+", but "+what, said, "Say it again as something new.")
+}
+
+// notStarted is work that waited and could not start: which, why, and what
+// happens next.
+func (r *Router) notStarted(now string, w control.NotTaken) {
+	what := now + ", but the work on " + cmp.Or(w.Name, "it") + " couldn't start"
+	if w.Err != nil {
+		why := strings.TrimPrefix(strings.TrimPrefix(w.Err.Error(), "control: "), "spawn failed: ")
+		what += " (" + firstLine(why, 120) + ")"
 	}
-	if len(first) > 0 {
-		line += ": \"" + string(first) + "\""
+	then := "Say it again as something new."
+	if !w.Next.IsZero() {
+		then = "It tries again " + w.Next.Local().Format("Monday at 15:04") + "."
 	}
-	r.publish(News{Line: line + ". Say it again as something new.", At: time.Now(), Asked: true, Machine: machine})
+	r.notDone(w.Machine, what, w.Prompt, then)
+}
+
+func firstLine(s string, most int) string {
+	first := []rune(strings.TrimSpace(strings.SplitN(strings.TrimSpace(s), "\n", 2)[0]))
+	if len(first) > most {
+		first = append(first[:most], '…')
+	}
+	return string(first)
+}
+
+func (r *Router) notDone(machine, line, said, then string) {
+	if first := firstLine(said, 80); first != "" {
+		line += ": \"" + first + "\""
+	}
+	r.publish(News{Line: line + ". " + then, At: time.Now(), Asked: true, Machine: machine})
 }
 
 // passOnAll tries every machine something waits for.

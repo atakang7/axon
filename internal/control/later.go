@@ -264,6 +264,7 @@ func (m *Manager) addLater(id, prompt string) (bool, error) {
 type NotTaken struct {
 	Machine, Name, Prompt string
 	Err                   error
+	Next                  time.Time // when it is tried again by itself, if ever
 }
 
 // Back is called while a machine answers. It learns what is on it, and hands
@@ -329,7 +330,7 @@ func (m *Manager) Back(ctx context.Context, machine string, there *HTTPClient) (
 			return slices.DeleteFunc(all, func(o laterWork) bool { return o.ID == w.ID })
 		})
 		if err != nil {
-			refused = append(refused, NotTaken{machine, m.laterState(w).Name, m.laterState(w).LastUserInput, err})
+			refused = append(refused, NotTaken{machine, m.laterState(w).Name, m.laterState(w).LastUserInput, err, time.Time{}})
 		}
 	}
 	return refused
@@ -417,17 +418,19 @@ func (m *Manager) StartDue(ctx context.Context) (refused []NotTaken) {
 		if ctx.Err() != nil {
 			return refused
 		}
+		var next time.Time
 		_ = l.change(func(all []laterWork) []laterWork {
 			i := slices.IndexFunc(all, func(o laterWork) bool { return o.ID == w.ID })
 			if i >= 0 && w.Spec.Every != "" {
-				all[i].Due, all[i].Spec.Key = timers.Next(w.Due, now, w.Spec.Every), NewKey()
+				next = timers.Next(w.Due, now, w.Spec.Every)
+				all[i].Due, all[i].Spec.Key = next, NewKey()
 			} else if i >= 0 {
 				all = slices.Delete(all, i, i+1)
 			}
 			return all
 		})
 		if err != nil {
-			refused = append(refused, NotTaken{m.machine, m.laterState(w).Name, w.Spec.InitialPrompt, err})
+			refused = append(refused, NotTaken{m.machine, m.laterState(w).Name, w.Spec.InitialPrompt, err, next})
 		}
 	}
 	return refused
