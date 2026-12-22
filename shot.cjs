@@ -2,6 +2,8 @@
 // Opens URL in real headless Chrome per viewport (true device emulation, not
 // --window-size), waits, screenshots, and reports console errors, page
 // exceptions and failed requests as one JSON line.
+const t0 = Date.now(), took = [];
+const mark = (what) => took.push(`${what} ${((Date.now() - t0) / 1000).toFixed(1)}s`);
 const { spawn } = require("child_process");
 const fs = require("fs"), os = require("os"), path = require("path");
 
@@ -35,6 +37,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // The answer goes out at once. The profile can only go when Chrome has let go of
 // it, which nobody has to wait for: a process of its own sees to that.
 const done = (o) => {
+  if (Date.now() - t0 > 8000) o.slow = took.join(", "); // a slow shot says where its time went
   fs.writeSync(1, JSON.stringify(o) + "\n");
   if (!cdp) {
     try { proc.kill(); } catch {}
@@ -63,6 +66,7 @@ const done = (o) => {
       await sleep(150);
     }
   }
+  mark("chrome up");
   let id = 0; const wait = new Map(); const listeners = [];
   ws.onmessage = (e) => {
     const m = JSON.parse(e.data);
@@ -76,7 +80,9 @@ const done = (o) => {
 
   const shoot = async (v) => {
     const [name, size, kind] = v.split(":"); const [w, h] = size.split("x").map(Number); const mobile = kind === "mobile";
-    const { result: { targetId } } = await send("Target.createTarget", { url: "about:blank", ...own });
+    // The first shot takes the blank tab Chrome opened with: starting another costs up to a second.
+    const spare = !cdp && v === views[0] && (await send("Target.getTargets")).result.targetInfos.find((t) => t.type === "page");
+    const targetId = spare ? spare.targetId : (await send("Target.createTarget", { url: "about:blank", ...own })).result.targetId;
     const { result: { sessionId } } = await send("Target.attachToTarget", { targetId, flatten: true });
     const problems = [];
     const reqUrls = new Map();
@@ -111,7 +117,9 @@ const done = (o) => {
     await send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile }, sessionId);
     if (cdp) await send("Emulation.setFocusEmulationEnabled", { enabled: true }, sessionId); // animations run in covered windows too
     if (mobile) await send("Emulation.setTouchEmulationEnabled", { enabled: true }, sessionId);
+    mark(name + " tab");
     await send("Page.navigate", { url }, sessionId);
+    mark(name + " opened");
     for (const until = Date.now() + 5000; !loaded && Date.now() < until;) {
       if (domReadyAt && Date.now() - domReadyAt >= 2000) break;
       await sleep(20);
@@ -123,6 +131,7 @@ const done = (o) => {
     for (const until = Date.now() + 6000; loaded && Date.now() < until; await sleep(20)) {
       if (inflight.size === 0 && Date.now() - netAt >= 600) break;
     }
+    mark(name + (loaded ? " loaded" : " gave up loading"));
     if (loaded || domReadyAt) await sleep(Number(waitMs) || 1500);
     if (!loaded && !domReadyAt) problems.push("load event not fired after 5s (a resource is hanging); shot taken anyway");
     let evalOut;
@@ -146,6 +155,7 @@ const done = (o) => {
     // Chrome, an endless loop) never paints the frame a capture waits for.
     const captureMs = Number(process.env.AXON_SHOT_CAPTURE_MS) || 15000;
     const shot = await Promise.race([send("Page.captureScreenshot", { format: "png" }, sessionId), sleep(captureMs).then(() => null)]);
+    mark(name + " shot");
     if (!shot?.result?.data) {
       send("Target.closeTarget", { targetId });
       const why = shot ? "Chrome refused the capture: " + JSON.stringify(shot.error || shot).slice(0, 200)

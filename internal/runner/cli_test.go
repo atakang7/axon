@@ -100,6 +100,18 @@ func alive(beat string) bool {
 	return string(a) != string(b)
 }
 
+// stillBeats waits for a sign of life after now: on a busy machine a program
+// that lives may take seconds to give its first.
+func stillBeats(beat string, d time.Duration) bool {
+	was, _ := os.ReadFile(beat)
+	for until := time.Now().Add(d); time.Now().Before(until); time.Sleep(20 * time.Millisecond) {
+		if now, _ := os.ReadFile(beat); len(now) > 0 && string(now) != string(was) {
+			return true
+		}
+	}
+	return false
+}
+
 // A tool result can carry a whole picture on one line.
 func TestAVeryLongLineDoesNotHangTheTurn(t *testing.T) {
 	t.Setenv("AXON_CLI_DOES", "long line")
@@ -123,7 +135,7 @@ func TestAProgramLeftRunningDoesNotHoldTheTurn(t *testing.T) {
 			if s := within(t, 10*time.Second, startStep(context.Background(), h)); s.err != nil || s.reply != "done" {
 				t.Fatalf("%q %v", s.reply, s.err)
 			}
-			if !alive(beat) {
+			if !stillBeats(beat, 5*time.Second) {
 				t.Error("the program the agent left for the user was ended")
 			}
 		})

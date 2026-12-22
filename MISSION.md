@@ -80,6 +80,13 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- **Screenshots start sooner.** Chrome opened with a blank tab nobody used while each shot started a new one. The first
+  shot now takes it: median 4.7 s against 5.4 s on this PC under limits. A shot slower than 8 s now says where its time
+  went, because a page that never finishes loading took 10.5 s on GitHub's Windows machine and nothing said why. Tried and
+  dropped: giving up after 3 s of network silence (Chrome reports nothing while a slow script arrives, so a living page
+  lost its script) and driving Chrome over a pipe (no measurable gain). Also: the test for a program an agent leaves
+  running took one that had not started yet for a dead one; it now waits for a sign of life.
+
 - Desktop control guesses less. Closing a window asks which one when several
   match; a page Chrome was slow to confirm is not opened a second time; a volume
   order without a number, or an unknown sound order, changes nothing.

@@ -40,7 +40,7 @@ func TestScreenshotToolIsFastOnEveryPageShape(t *testing.T) {
 		d := time.Since(s)
 		t.Logf("%-11s %5.1fs err=%v out=%.300s", name, d.Seconds(), err, out)
 		if d > 10*time.Second {
-			t.Errorf("%s took %v; a tool call must stay under 10s or it compounds", name, d)
+			t.Errorf("%s took %v; a tool call must stay under 10s or it compounds: %s", name, d, out)
 		}
 		if name != "missing" && err != nil && strings.Contains(err.Error(), "Chrome did not start") {
 			t.Skip(err)
