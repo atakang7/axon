@@ -132,6 +132,17 @@ func (b *Brain) HandleStream(ctx context.Context, said string, onToken func(delt
 	if said == "" {
 		return TurnResult{}, nil
 	}
+	if b.Memory != nil && b.Fleet != nil {
+		// A yes to what Axon just asked needs no thought, and no model.
+		if t := b.Memory.RecentTurns(); len(t) > 0 && t[len(t)-1].Speaker == "Axon Voice" {
+			if line, ok := b.Fleet.Agree(ctx, t[len(t)-1].Text, said); ok {
+				if onToken != nil {
+					onToken(line)
+				}
+				return TurnResult{Spoken: line}, nil
+			}
+		}
+	}
 
 	prefs := VoicePrefs{}
 	if b.GetPrefs != nil {

@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- **The same wish with the power cut in the middle.** It was noticed ("I was cut off… Shall I go on?"), but the plain "yes" that followed went to the model to be understood: slower, not certain, and stuck when the model is away. A plain yes right after Axon's own question now goes straight to the work it was about, by voice and by phone, in one place. If anything else was said in between, or the yes has more in it, it is thought about as before.
+
 - **One wish, all the way, with the real program and a scripted model.** Said on the phone, built, changed halfway, sent back once by the checker, told once. Two faults no smaller test had shown. Speaking just as a step ended made that step count as a result: the user heard "ready, I couldn't check it" and later heard it again, done. And the result itself said only "shop is done and checked", without what was done. It now says what was done, and that it's checked.
 
 - **One keeper for what got no answer.** Voice kept unanswered words in its own memory, the phone kept them on disk in the daemon. So a restart lost what was said aloud, and a late answer was spoken at that computer even with nobody there. Voice now hands them to the daemon: they survive a restart, the answer goes wherever the user is, and what is said next by voice brings them along. The second keeper in voice is gone. Still open: if voice is killed in the seconds between taking them back and answering, they are lost; with no daemon running or no key there, voice only keeps the recording for a retry by hand.

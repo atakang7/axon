@@ -51,6 +51,9 @@ type Words struct {
 	// Heard is set when Axon itself passes on what the user told it, so it
 	// remembers those words already.
 	Heard bool `json:"heard,omitempty"`
+	// Asked is the news they answer, word for word as the user was told it. It
+	// has to have been a question.
+	Asked string `json:"asked,omitempty"`
 }
 
 // Receipt says who got the words.
@@ -242,6 +245,12 @@ func undoWords(s string) string {
 // comes first, then what the user has in front of them, then what they heard
 // last. It never guesses between two.
 func (r *Router) Subject(ctx context.Context, w Words) (control.WorkCard, error) {
+	if w.Asked != "" {
+		if c, ok := r.asked(w.Asked); ok {
+			return c, nil
+		}
+		return control.WorkCard{}, &UnclearError{}
+	}
 	placed := w.CardID != "" || w.URL != "" || w.File != "" || w.Project != ""
 	if !placed {
 		if c, ok := r.inFront(); ok {
@@ -303,6 +312,18 @@ func (r *Router) inFront() (control.WorkCard, bool) {
 		return focused, true
 	}
 	return shown, shown.ID != ""
+}
+
+// asked is the result the user was asked about with that line.
+func (r *Router) asked(line string) (control.WorkCard, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for i := len(r.news) - 1; i >= 0; i-- {
+		if n := r.news[i]; n.Line == line {
+			return n.card, n.Question && r.claimed[n.ID]
+		}
+	}
+	return control.WorkCard{}, false
 }
 
 // heardOf are the results the user was told about that the words fit, newest

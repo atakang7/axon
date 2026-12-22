@@ -43,6 +43,16 @@ func (c *Coordinator) FocusedCard(ctx context.Context) (control.WorkCard, bool) 
 	return f.FocusedCard(ctx)
 }
 
+// Agree passes on a plain yes to what the user was just asked, and returns what
+// to tell them. Anything else needs thought, and gets false.
+func (c *Coordinator) Agree(ctx context.Context, asked, said string) (string, bool) {
+	if c.Feedback == nil || !control.PlainYes(said) {
+		return "", false
+	}
+	got, err := c.Feedback.Say(ctx, feedback.Words{Text: said, Asked: asked, Heard: true})
+	return got.Line, err == nil
+}
+
 func (c *Coordinator) planeFor(machine string) (control.ControlPlane, string) {
 	if c.Resolve != nil {
 		if cp, name := c.Resolve(machine); cp != nil {

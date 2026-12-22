@@ -206,7 +206,7 @@ func (e *Engine) GoOn(ctx context.Context, builderID, words string) (bool, error
 	}
 	mc.state.VerifierAgentID = verifier.id
 	if words != "" {
-		mc.state.Goal += "\nLater the user said: " + words
+		mc.state.Goal = ended(mc.state.Goal) + "\nLater the user said: " + words
 	}
 	mc.state.CurrentRound, mc.state.Phase = 1, "building"
 	mc.state.FinalCardID, mc.state.LastError = "", ""
@@ -406,7 +406,7 @@ func (e *Engine) runLoop(ctx context.Context, mc *managedCycle, builder, verifie
 	takeUp := func(round int) {
 		mc.mu.Lock()
 		words := mc.state.More
-		mc.state.Goal += "\nLater the user said: " + words
+		mc.state.Goal = ended(mc.state.Goal) + "\nLater the user said: " + words
 		mc.state.More = ""
 		specSnap = mc.state
 		mc.mu.Unlock()
@@ -711,10 +711,7 @@ func (e *Engine) publishCycleOutcomeCard(
 			card.Summary = prev.Summary // what was done, not who checked it
 			if did := strings.TrimSpace(prev.Headline); did != "" {
 				// The headline is all that is said aloud.
-				if !strings.ContainsAny(did[len(did)-1:], ".!?") && !strings.HasSuffix(did, "…") {
-					did += "."
-				}
-				card.Headline = did + " It's checked."
+				card.Headline = ended(did) + " It's checked."
 			}
 		}
 		if said := withoutVerdict(verifierNotes); said != "" {
@@ -774,4 +771,13 @@ func (e *Engine) saveLocked() {
 	if raw, err := json.Marshal(list); err == nil {
 		e.persist.SaveCyclesBlob(raw)
 	}
+}
+
+// ended closes a sentence, so that another can follow it.
+func ended(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" || strings.ContainsAny(s[len(s)-1:], ".!?") || strings.HasSuffix(s, "…") {
+		return s
+	}
+	return s + "."
 }

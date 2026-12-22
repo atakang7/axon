@@ -263,7 +263,7 @@ func TestOneYesGoesOnWithEverythingCutOff(t *testing.T) {
 			t.Errorf("%s was not told to go on", n)
 		}
 	}
-	if plainYes("yes, but make it green") || plainYes("no") || plainYes("") {
+	if PlainYes("yes, but make it green") || PlainYes("no") || PlainYes("") {
 		t.Error("that is not a plain yes")
 	}
 }

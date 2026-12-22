@@ -902,7 +902,7 @@ func (m *Manager) Send(ctx context.Context, agentID string, req SendRequest) (Se
 	m.mu.RUnlock()
 	if goOn != nil && !req.Round && prompt != "" {
 		words := prompt
-		if plainYes(prompt) {
+		if PlainYes(prompt) {
 			words = ""
 		}
 		if w, err := m.resolve(agentID); err == nil {

@@ -213,7 +213,7 @@ func (m *Manager) ReplyCard(ctx context.Context, cardID string, reply CardReply)
 		if maker, err = m.deliver(ctx, card, reply); err != nil {
 			return WorkCard{}, fmt.Errorf("control: the reply did not reach the agent: %w", err)
 		}
-		if plainYes(text) {
+		if PlainYes(text) {
 			for _, id := range card.With {
 				if err := m.answer(ctx, id, "", SendRequest{Prompt: text, Mode: ModeQueue}); err != nil && !errors.Is(err, ErrNotFound) {
 					return WorkCard{}, fmt.Errorf("control: the reply did not reach every agent: %w", err)
@@ -269,9 +269,9 @@ func (m *Manager) answer(ctx context.Context, agentID, words string, req SendReq
 	return err
 }
 
-// plainYes is whether the words only agree. Anything with more in them is
+// PlainYes is whether the words only agree. Anything with more in them is
 // about the one thing that was asked last.
-func plainYes(s string) bool {
+func PlainYes(s string) bool {
 	s = strings.ReplaceAll(strings.ToLower(s), "keep going", "go on") // but "keep it" leaves it as it is
 	words := strings.FieldsFunc(s, func(r rune) bool { return !unicode.IsLetter(r) })
 	for _, w := range words {
@@ -324,7 +324,7 @@ func (m *Manager) deliver(ctx context.Context, card WorkCard, reply CardReply) (
 		_, err = m.send(ctx, card.AgentID, req)
 	} else {
 		words := text
-		if approved || plainYes(text) {
+		if approved || PlainYes(text) {
 			words = ""
 		}
 		err = m.answer(ctx, card.AgentID, words, req)

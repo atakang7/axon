@@ -14,7 +14,12 @@ import (
 // One wish from the phone, all the way: someone builds it, the user changes
 // their mind halfway, someone else checks it and sends it back once, and the
 // user hears one result, about everything they said.
-func TestAWishChangedHalfwayComesBackOnceAndChecked(t *testing.T) {
+func TestAWishChangedHalfwayComesBackOnceAndChecked(t *testing.T) { wish(t, false) }
+
+// The same wish, and the power goes in the middle of it.
+func TestAWishSurvivesAPowerCut(t *testing.T) { wish(t, true) }
+
+func wish(t *testing.T, powerCut bool) {
 	git, err := exec.LookPath("git")
 	if err != nil {
 		t.Skip("no git")
@@ -44,6 +49,8 @@ func TestAWishChangedHalfwayComesBackOnceAndChecked(t *testing.T) {
 		switch {
 		case body["model"] == voiceRouteModel && strings.Contains(last, `"role":"tool"`):
 			return say("On it.")
+		case body["model"] == voiceRouteModel && strings.Contains(last, "yes"):
+			return say("Yes to what?")
 		case body["model"] == voiceRouteModel && strings.Contains(last, "cart"):
 			return []string{toolChunk("b2", "fleet_agents", `{"action":"steer","agent_id":"shop","prompt":"Add a cart too"}`), usageChunk(5, 5)}
 		case body["model"] == voiceRouteModel:
@@ -83,7 +90,7 @@ func TestAWishChangedHalfwayComesBackOnceAndChecked(t *testing.T) {
 	t.Setenv("AXON_ENVS", "off")
 	t.Setenv("AXON_TELEGRAM_URL", tg.URL)
 	t.Setenv("AXON_OPENROUTER_URL", e.llm.srv.URL)
-	startAxonEnv(t, e.work)
+	d := startAxonEnv(t, e.work)
 
 	tg.say("I want a shop page, and have it checked", 0)
 	tg.reads(t, "On it.")
@@ -94,6 +101,14 @@ func TestAWishChangedHalfwayComesBackOnceAndChecked(t *testing.T) {
 	}
 	tg.say("oh, and a cart", 0)
 	tg.reads(t, "On it.")
+	if powerCut {
+		d.killDaemon()
+		free()
+		time.Sleep(200 * time.Millisecond)
+		d.wait(t)
+		t.Logf("after the cut: %q", tg.reads(t, "cut off").Text)
+		tg.say("yes", 0)
+	}
 	free()
 
 	got := tg.reads(t, "shop page is ready")
