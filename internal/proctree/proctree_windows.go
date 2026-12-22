@@ -72,7 +72,7 @@ func born(pid int) string {
 	}
 	defer func() { _ = windows.CloseHandle(h) }()
 	var born, exit, kernel, user windows.Filetime
-	if windows.GetProcessTimes(h, &born, &exit, &kernel, &user) != nil || exit.Nanoseconds() > born.Nanoseconds() {
+	if windows.GetProcessTimes(h, &born, &exit, &kernel, &user) != nil || exit != (windows.Filetime{}) { // it has ended
 		return ""
 	}
 	return strconv.FormatInt(born.Nanoseconds(), 10)
