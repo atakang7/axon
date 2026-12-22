@@ -136,3 +136,62 @@ func TestRunRingsATimerSetWhileItWaits(t *testing.T) {
 	stop()
 	<-done
 }
+
+// "Every morning" comes back after it was heard, slept through or missed for
+// days, until it is cancelled.
+func TestAReminderThatComesBack(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "stream")
+	c := &clock{at: time.Date(2026, 3, 2, 8, 0, 0, 0, time.Local)} // a Monday
+	s := open(t, file, c)
+	if _, err := s.SetEvery(ctx, time.Hour, "pills", "day"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SetEvery(ctx, time.Hour, "pills", "blue moon"); err == nil {
+		t.Fatal("every blue moon")
+	}
+	for day := range 3 {
+		if got := rings(s, true); got != "" {
+			t.Fatalf("day %d, too early: %q", day, got)
+		}
+		c.pass(time.Hour)
+		if got := rings(s, true); got != "Time's up: pills." {
+			t.Fatalf("day %d: %q", day, got)
+		}
+		s = open(t, file, c)
+		c.pass(23 * time.Hour)
+	}
+	c.pass(5*24*time.Hour + 8*time.Hour) // the computer was off for days
+	if got := rings(s, true); got != "" {
+		t.Fatalf("an old one: %q", got)
+	}
+	c.pass(17 * time.Hour)
+	var told func()
+	s.ringDue(func(_ Timer, _ string, f func()) { told = f })
+	if told == nil {
+		t.Fatal("it did not come back")
+	}
+	told()
+	if got := rings(open(t, file, c), true); got != "" {
+		t.Fatalf("told again: %q", got)
+	}
+	if n, err := s.Cancel(ctx, "pills"); n != 1 || err != nil {
+		t.Fatal(n, err)
+	}
+	told() // heard while it was cancelled
+	c.pass(24 * time.Hour)
+	if got := rings(open(t, file, c), true); got != "" {
+		t.Fatalf("cancelled: %q", got)
+	}
+}
+
+func TestNextIsTheSameTimeOnTheWall(t *testing.T) {
+	friday := time.Date(2026, 3, 27, 9, 0, 0, 0, time.Local)
+	for every, want := range map[string]time.Time{
+		"hour": friday.Add(time.Hour), "day": friday.AddDate(0, 0, 1),
+		"weekday": friday.AddDate(0, 0, 3), "week": friday.AddDate(0, 0, 7),
+	} {
+		if got := Next(friday, friday, every); !got.Equal(want) {
+			t.Errorf("every %s: %v", every, got)
+		}
+	}
+}

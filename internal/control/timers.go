@@ -33,7 +33,7 @@ func (m *Manager) startTimer(ctx context.Context, spec SpawnSpec) (AgentState, e
 	if kept == nil {
 		return AgentState{}, errors.New("control: timers cannot be kept here")
 	}
-	t, err := kept.Set(ctx, time.Duration(min(spec.Seconds, 1<<30))*time.Second, spec.Name)
+	t, err := kept.SetEvery(ctx, time.Duration(min(spec.Seconds, 1<<30))*time.Second, spec.Name, spec.Every)
 	if err != nil {
 		return AgentState{}, errors.Join(ErrNoTimer, err)
 	}
@@ -55,7 +55,7 @@ func (m *Manager) timerStates(ctx context.Context) []AgentState {
 
 func (m *Manager) timerState(t timers.Timer) AgentState {
 	return AgentState{Kind: KindTimer, ID: t.ID, Name: t.Label, Machine: m.machine, Status: StatusWaiting,
-		FiresAt: t.FiresAt, CurrentStep: "rings in " + time.Until(t.FiresAt).Round(time.Second).String()}
+		FiresAt: t.FiresAt, Every: t.Every, CurrentStep: "rings in " + time.Until(t.FiresAt).Round(time.Second).String() + timers.Then(t.Every)}
 }
 
 // stopTimer stops the timers with this ID or name and says whether there were any.

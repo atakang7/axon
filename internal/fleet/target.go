@@ -50,13 +50,15 @@ func (c *Coordinator) machine(ctx context.Context, name string) (control.Control
 
 // agent finds who the user means by a name, a project or nothing at all, on
 // any machine. It never guesses between two: its error is then a question.
-func (c *Coordinator) agent(ctx context.Context, machine, said string) (control.ControlPlane, string, error) {
+// Work with a set time is not meant by its project, or tonight's work would
+// swallow what is wanted now; with timed it is, when nobody else is.
+func (c *Coordinator) agent(ctx context.Context, machine, said string, timed bool) (control.ControlPlane, string, error) {
 	said, machine = strings.TrimSpace(said), strings.TrimSpace(machine)
 	all, err := c.overview(ctx, false)
 	if err != nil {
 		return nil, "", err
 	}
-	var exact, loose, working []control.AgentState
+	var exact, loose, working, waiting []control.AgentState
 	var names []string
 	for _, a := range all.Agents {
 		if a.Kind == control.KindTimer {
@@ -66,7 +68,10 @@ func (c *Coordinator) agent(ctx context.Context, machine, said string) (control.
 			continue
 		}
 		names = append(names, callIt(a))
+		aside := a.Kind == control.KindLater && !a.FiresAt.IsZero() && a.ID != said
 		switch {
+		case aside && (said == "" || control.About(said, a.Project, a.Cwd)):
+			waiting = append(waiting, a)
 		case said == "":
 			loose = append(loose, a)
 			if a.Status == control.StatusWorking || a.QueueDepth > 0 {
@@ -90,7 +95,9 @@ func (c *Coordinator) agent(ctx context.Context, machine, said string) (control.
 	if len(hits) == 0 {
 		hits = loose
 	}
-	if said != "" {
+	if len(hits) == 0 && timed {
+		hits = waiting
+	} else if said != "" {
 		hits = theOne(hits)
 	}
 	switch {

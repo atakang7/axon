@@ -13,6 +13,7 @@ import (
 
 	"github.com/atakang7/axon/v2/internal/control"
 	"github.com/atakang7/axon/v2/internal/feedback"
+	"github.com/atakang7/axon/v2/internal/timers"
 	"github.com/atakang7/axon/v2/internal/tool"
 )
 
@@ -82,6 +83,7 @@ func (c *Coordinator) Definitions() []tool.Def {
 					"agent_id":     map[string]any{"type": "string", "description": "Worker name, project or ID as listed. Leave out when the user names none: the one that is working is meant. For stop also a timer's name or ID, or 'timers' for all of them. 'all' for stop only if they said everything: it stops the workers on every machine, unless one is named, and leaves timers"},
 					"name":         map[string]any{"type": "string", "description": "Short worker name on spawn (e.g. 'vlog', 'dad-music'), or what remind is for (e.g. 'pasta')"},
 					"seconds":      map[string]any{"type": "integer", "description": "For remind: how long from now (600 for 10 minutes). For spawn only if they want it done later (tonight, at 9, in an hour): how long until it starts"},
+					"every":        map[string]any{"type": "string", "enum": timers.Everies, "description": "With seconds, on remind and spawn, only if they want it again and again (every morning, every Monday): seconds is then until the first time"},
 					"runner":       map[string]any{"type": "string", "description": "Which coding agent, by the name the user gave it. Only if the user named one. Otherwise leave it out: Axon picks by what each has done so far"},
 					"want":         map[string]any{"type": "string", "enum": []string{"fast", "cheap"}, "description": "On spawn, only if the user said they want it quick or cheap"},
 					"machine":      map[string]any{"type": "string", "description": "Target machine name (e.g. 'zperson', 'lab'; only if the user named one, or what they mean is on it)"},
@@ -175,6 +177,7 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 		CheckedOn   string  `json:"checked_on"`
 		MaxRounds   int     `json:"max_rounds"`
 		Seconds     int     `json:"seconds"`
+		Every       string  `json:"every"`
 	}
 	if err := json.Unmarshal([]byte(rawArgs), &in); err != nil {
 		return errJSON(err), "fleet_agents bad args"
@@ -228,15 +231,16 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 		if c.Local == nil {
 			return `{"error":"Axon is not running in the background on this computer"}`, "remind FAILED: no daemon"
 		}
-		t, err := c.Local.Spawn(ctx, control.SpawnSpec{Kind: control.KindTimer, Name: in.Name, Seconds: in.Seconds})
-		if err == nil && t.Kind != control.KindTimer {
+		t, err := c.Local.Spawn(ctx, control.SpawnSpec{Kind: control.KindTimer, Name: in.Name, Seconds: in.Seconds, Every: in.Every})
+		if err == nil && (t.Kind != control.KindTimer || t.Every != in.Every) {
+			_ = c.Local.Stop(ctx, t.ID)
 			err = errors.New("no timer was set: the Axon running in the background is an older one")
 		}
 		if err != nil {
 			return errJSON(err), "remind FAILED: " + err.Error()
 		}
 		b, _ := json.Marshal(t)
-		return string(b), fmt.Sprintf("set timer %q for %ds", t.Name, in.Seconds)
+		return string(b), fmt.Sprintf("set timer %q for %ds%s", t.Name, in.Seconds, timers.Then(in.Every))
 
 	case "spawn":
 		name := strings.TrimSpace(in.Name)
@@ -262,6 +266,7 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 		spec := control.SpawnSpec{
 			Check:         check,
 			Seconds:       in.Seconds,
+			Every:         in.Every,
 			Name:          name,
 			Runner:        named(in.Runner),
 			Want:          in.Want,
@@ -286,7 +291,7 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 		return string(b), fmt.Sprintf("spawned %s on %s (status=%s)", st.ID, mName, st.Status)
 
 	case "steer", "queue":
-		cp, target, err := c.agent(ctx, in.Machine, in.AgentID)
+		cp, target, err := c.agent(ctx, in.Machine, in.AgentID, false)
 		var none *nobody
 		if errors.As(err, &none) && strings.TrimSpace(in.Prompt) != "" {
 			// Whoever worked there is gone; the wish is still about what they made.
@@ -328,7 +333,7 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 		return string(b), fmt.Sprintf("sent (%s) to %s", res.Mode, res.AgentID)
 
 	case "interrupt":
-		cp, target, err := c.agent(ctx, in.Machine, in.AgentID)
+		cp, target, err := c.agent(ctx, in.Machine, in.AgentID, false)
 		if err == nil {
 			err = cp.Interrupt(ctx, target)
 		}
@@ -341,7 +346,7 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 		return `{"ok":true}`, "interrupted " + target
 
 	case "configure":
-		cp, target, err := c.agent(ctx, in.Machine, in.AgentID)
+		cp, target, err := c.agent(ctx, in.Machine, in.AgentID, false)
 		if err != nil {
 			return errJSON(err), "configure FAILED: " + err.Error()
 		}
@@ -360,7 +365,7 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 		if strings.EqualFold(strings.TrimSpace(in.AgentID), "all") {
 			return c.stopAll(ctx, in.Machine)
 		}
-		cp, target, err := c.agent(ctx, in.Machine, in.AgentID)
+		cp, target, err := c.agent(ctx, in.Machine, in.AgentID, true)
 		if err == nil {
 			err = cp.Stop(ctx, target)
 		} else if names := c.stopTimers(ctx, in.AgentID); names != "" {

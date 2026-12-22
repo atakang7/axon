@@ -14,6 +14,7 @@ import (
 	"unicode"
 
 	"github.com/atakang7/axon/v2/internal/atomicfile"
+	"github.com/atakang7/axon/v2/internal/timers"
 )
 
 // KindLater marks work for a machine that is away. It is in the list of what is
@@ -103,6 +104,9 @@ func (m *Manager) startLater(spec SpawnSpec) (AgentState, error) {
 	if strings.TrimSpace(spec.InitialPrompt) == "" && spec.End == "" {
 		return AgentState{}, ErrEmptyPrompt
 	}
+	if !timers.Known(spec.Every) || spec.Every != "" && spec.Seconds <= 0 {
+		return AgentState{}, fmt.Errorf("control: work can't come back every %q", spec.Every)
+	}
 	now := time.Now()
 	w := laterWork{Spec: spec, At: now}
 	if spec.Seconds > 0 {
@@ -191,8 +195,9 @@ func (m *Manager) laterState(w laterWork) AgentState {
 	} else if m.isHere(w.Spec.Machine) {
 		when = "now"
 	}
+	when += timers.Then(w.Spec.Every)
 	return AgentState{Kind: KindLater, ID: w.ID, Name: name, Project: w.Spec.Project, Runner: w.Spec.Runner, Machine: m.machine,
-		Status: StatusWaiting, LastUserInput: told, StartedAt: w.At, UpdatedAt: w.At, CurrentStep: what + " " + when}
+		Status: StatusWaiting, LastUserInput: told, FiresAt: w.Due, Every: w.Spec.Every, StartedAt: w.At, UpdatedAt: w.At, CurrentStep: what + " " + when}
 }
 
 func (m *Manager) laterStates() []AgentState {
@@ -378,11 +383,11 @@ func (m *Manager) startThere(ctx context.Context, there *HTTPClient, w laterWork
 	spec.NewProject = false
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	if left := time.Until(w.Due); left > 0 { // it waits there from now on
-		spec.Kind, spec.Seconds = KindLater, int(left/time.Second)+1
+	if left := time.Until(w.Due); left > 0 || w.Spec.Every != "" { // it waits there from now on
+		spec.Kind, spec.Seconds = KindLater, int(max(left, 0)/time.Second)+1
 	}
 	st, err := there.Spawn(ctx, spec)
-	if err == nil && st.Kind != spec.Kind && spec.Kind != "" {
+	if err == nil && spec.Kind != "" && (st.Kind != spec.Kind || st.Every != spec.Every) {
 		_ = there.Stop(ctx, st.ID)
 		err = errors.New("the Axon there is an older one, it can't start work at a set time")
 	}
@@ -406,12 +411,20 @@ func (m *Manager) StartDue(ctx context.Context) (refused []NotTaken) {
 		if !m.isHere(w.Spec.Machine) || w.Due.After(now) {
 			continue
 		}
-		_, err := m.Spawn(ctx, w.Spec)
+		once := w.Spec
+		once.Every = ""
+		_, err := m.Spawn(ctx, once)
 		if ctx.Err() != nil {
 			return refused
 		}
 		_ = l.change(func(all []laterWork) []laterWork {
-			return slices.DeleteFunc(all, func(o laterWork) bool { return o.ID == w.ID })
+			i := slices.IndexFunc(all, func(o laterWork) bool { return o.ID == w.ID })
+			if i >= 0 && w.Spec.Every != "" {
+				all[i].Due, all[i].Spec.Key = timers.Next(w.Due, now, w.Spec.Every), NewKey()
+			} else if i >= 0 {
+				all = slices.Delete(all, i, i+1)
+			}
+			return all
 		})
 		if err != nil {
 			refused = append(refused, NotTaken{m.machine, m.laterState(w).Name, w.Spec.InitialPrompt, err})

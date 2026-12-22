@@ -426,8 +426,8 @@ func TestWorkForLaterCanBeStoppedAndAddedTo(t *testing.T) {
 	if err := s.lab.KeepLater(filepath.Join(t.TempDir(), "later.json")); err != nil {
 		t.Fatal(err)
 	}
-	s.say(t, inASecond)
-	if out, line := s.say(t, `{"action":"queue","agent_id":"my shop","prompt":"and blue"}`); strings.Contains(line, "FAILED") {
+	s.say(t, strings.Replace(inASecond, `{`, `{"name":"tonight",`, 1))
+	if out, line := s.say(t, `{"action":"queue","agent_id":"tonight","prompt":"and blue"}`); strings.Contains(line, "FAILED") {
 		t.Fatal(out)
 	}
 	if a := agents(t, s.lab); len(a) != 1 || !strings.Contains(a[0].LastUserInput, "blue") {
@@ -478,5 +478,35 @@ func TestAnOlderAxonDoesNotStartTooEarly(t *testing.T) {
 	}
 	if a := agents(t, s.lab); len(a) != 0 {
 		t.Fatalf("it runs: %+v", a)
+	}
+}
+
+// What is wanted now does not become a part of what is wanted tonight.
+func TestNowIsNotTonight(t *testing.T) {
+	s := newShopIsAway(t)
+	if err := s.lab.KeepLater(filepath.Join(t.TempDir(), "later.json")); err != nil {
+		t.Fatal(err)
+	}
+	daily := strings.Replace(inASecond, `"seconds":1`, `"seconds":1,"every":"day"`, 1)
+	if out, _ := s.say(t, daily); !strings.Contains(out, "then every day") {
+		t.Fatal(out)
+	}
+	if out, line := s.say(t, `{"action":"steer","agent_id":"my shop","prompt":"make it green"}`); strings.Contains(line, "FAILED") {
+		t.Fatal(out)
+	}
+	if a := agents(t, s.lab); len(a) != 2 || strings.Contains(a[0].LastUserInput, "cart") == strings.Contains(a[1].LastUserInput, "cart") {
+		t.Fatalf("%+v", a)
+	}
+	s.say(t, `{"action":"stop","agent_id":"my shop"}`)
+	time.Sleep(1100 * time.Millisecond)
+	startsNow(t, s.lab)
+	a := startsNow(t, s.lab) // once a day, not twice
+	if len(a) != 2 {
+		t.Fatalf("at its time: %+v", a)
+	}
+	s.say(t, `{"action":"stop","agent_id":"my shop"}`) // who works, then what comes back
+	s.say(t, `{"action":"stop","agent_id":"my shop"}`)
+	if a = agents(t, s.lab); len(a) != 0 {
+		t.Fatalf("%+v", a)
 	}
 }

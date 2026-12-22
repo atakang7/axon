@@ -106,7 +106,7 @@ func (c *Coordinator) place(ctx context.Context, machine, project string, isNew 
 func (c *Coordinator) spawn(ctx context.Context, spec control.SpawnSpec, isNew bool) (control.AgentState, string, error) {
 	spec.Key = control.NewKey() // the answer can get lost after it started
 	st, at, err := c.spawnNow(ctx, spec, isNew)
-	if err == nil && spec.Seconds > 0 && st.Kind != control.KindLater {
+	if err == nil && spec.Seconds > 0 && (st.Kind != control.KindLater || st.Every != spec.Every) {
 		if cp, _, err := c.machine(ctx, at); err == nil {
 			_ = cp.Stop(ctx, st.ID)
 		}
@@ -127,7 +127,7 @@ func (c *Coordinator) spawn(ctx context.Context, spec control.SpawnSpec, isNew b
 	if lerr != nil {
 		return st, at, err
 	}
-	if kept.Kind != control.KindLater { // an older Axon in the background started it here
+	if kept.Kind != control.KindLater || kept.Every != spec.Every { // an older Axon in the background started it here
 		_ = c.Local.Stop(ctx, kept.ID)
 		return st, at, err
 	}

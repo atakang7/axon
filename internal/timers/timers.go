@@ -20,7 +20,8 @@ type Timer struct {
 	ID      string    `json:"id"`
 	Label   string    `json:"label"`
 	FiresAt time.Time `json:"fires_at"`
-	On      string    `json:"on,omitempty"` // the machine that rings it, while it is on
+	Every   string    `json:"every,omitempty"` // one of Everies: it comes back
+	On      string    `json:"on,omitempty"`    // the machine that rings it, while it is on
 }
 
 const (
@@ -50,6 +51,40 @@ type Store struct {
 
 const prefix = "timer/"
 
+// Everies is how often something can come back.
+var Everies = []string{"hour", "day", "weekday", "week"}
+
+// Known says whether something can come back this often; "" is once.
+func Known(every string) bool { return every == "" || slices.Contains(Everies, every) }
+
+// Next is the first time after now that something comes back which was due at
+// the given time. A day later is the same time on the wall, also when the
+// clocks change.
+func Next(due, now time.Time, every string) time.Time {
+	for t := due.Local(); ; {
+		switch every {
+		case "hour":
+			t = t.Add(time.Hour)
+		case "week":
+			t = t.AddDate(0, 0, 7)
+		default:
+			t = t.AddDate(0, 0, 1)
+		}
+		weekend := t.Weekday() == time.Saturday || t.Weekday() == time.Sunday
+		if t.After(now) && (every != "weekday" || !weekend) {
+			return t
+		}
+	}
+}
+
+// Then is what to add to a time that comes back.
+func Then(every string) string {
+	if every == "" {
+		return ""
+	}
+	return ", then every " + every
+}
+
 // New is the timers kept in the stream.
 func New(in *stream.Stream) *Store {
 	s := &Store{in: in, now: time.Now, wake: make(chan struct{}, 1), rung: map[string]bool{}}
@@ -63,7 +98,15 @@ func New(in *stream.Stream) *Store {
 }
 
 // Set starts a timer. It is on disk when Set returns.
-func (s *Store) Set(_ context.Context, d time.Duration, label string) (Timer, error) {
+func (s *Store) Set(ctx context.Context, d time.Duration, label string) (Timer, error) {
+	return s.SetEvery(ctx, d, label, "")
+}
+
+// SetEvery starts a timer that comes back.
+func (s *Store) SetEvery(_ context.Context, d time.Duration, label, every string) (Timer, error) {
+	if !Known(every) {
+		return Timer{}, fmt.Errorf("nothing comes back every %q, only every %s", every, strings.Join(Everies, ", "))
+	}
 	if d <= 0 || d > longest {
 		return Timer{}, errors.New("a timer needs a time between one second and one year")
 	}
@@ -73,17 +116,39 @@ func (s *Store) Set(_ context.Context, d time.Duration, label string) (Timer, er
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now().Round(0)
-	t := Timer{Label: label, FiresAt: now.Add(d), On: s.Self}
+	t := Timer{Label: label, FiresAt: now.Add(d), On: s.Self, Every: every}
 	for n := now.UnixMilli(); ; n++ {
 		t.ID = fmt.Sprintf("timer-%d", n)
 		if _, taken := s.in.Signal(prefix + t.ID); !taken {
 			break
 		}
 	}
-	if err := s.in.SayUntil(prefix+t.ID, t, t.FiresAt.Add(stale)); err != nil {
+	if err := s.keep(t); err != nil {
 		return Timer{}, err
 	}
 	return t, nil
+}
+
+func (s *Store) keep(t Timer) error {
+	until := t.FiresAt.Add(stale)
+	if t.Every != "" {
+		until = t.FiresAt.Add(10 * longest) // until it is cancelled
+	}
+	return s.in.SayUntil(prefix+t.ID, t, until)
+}
+
+// told is a timer somebody heard: it is over, or waits for its next time.
+func (s *Store) told(t Timer) {
+	if t.Every == "" {
+		_ = s.over(t)
+		return
+	}
+	var is Timer
+	if n, ok := s.in.Signal(prefix + t.ID); !ok || n.Read(&is) != nil || is.FiresAt.After(t.FiresAt) {
+		return // cancelled, or told by another machine
+	}
+	t.FiresAt = Next(t.FiresAt, s.now(), t.Every)
+	_ = s.keep(t)
 }
 
 // all is every timer that was not told or cancelled, the next to finish first.
@@ -91,7 +156,17 @@ func (s *Store) all() []Timer {
 	var out []Timer
 	for _, n := range s.in.All(prefix) {
 		var t Timer
-		if n.Read(&t) == nil && s.now().Sub(t.FiresAt) <= stale {
+		if n.Read(&t) != nil {
+			continue
+		}
+		if t.Every != "" && s.now().Sub(t.FiresAt) > stale {
+			still := stale // a time this long ago is still told
+			if t.Every == "hour" {
+				still = time.Hour
+			}
+			t.FiresAt = Next(t.FiresAt, s.now().Add(-still), t.Every)
+		}
+		if s.now().Sub(t.FiresAt) <= stale {
 			out = append(out, t)
 		}
 	}
@@ -102,7 +177,13 @@ func (s *Store) all() []Timer {
 // List is every running timer, the next to finish first.
 func (s *Store) List(context.Context) ([]Timer, error) {
 	now := s.now()
-	return append([]Timer{}, slices.DeleteFunc(s.all(), func(t Timer) bool { return !t.FiresAt.After(now) })...), s.in.Err()
+	all := s.all()
+	for i, t := range all {
+		if t.Every != "" && !t.FiresAt.After(now) {
+			all[i].FiresAt = Next(t.FiresAt, now, t.Every)
+		}
+	}
+	return append([]Timer{}, slices.DeleteFunc(all, func(t Timer) bool { return !t.FiresAt.After(now) })...), s.in.Err()
 }
 
 // Cancel stops the running timers meant: by ID, by what they are for ("the
@@ -122,7 +203,13 @@ func (s *Store) Cancel(ctx context.Context, which string) (int, error) {
 }
 
 // over ends a timer, on every machine that may still ring it.
-func (s *Store) over(t Timer) error { return s.in.Forget(prefix+t.ID, t.FiresAt.Add(stale)) }
+func (s *Store) over(t Timer) error {
+	until := t.FiresAt.Add(stale)
+	if t.Every != "" {
+		until = t.FiresAt.Add(longest) // a machine that was off that long may still have it
+	}
+	return s.in.Forget(prefix+t.ID, until)
+}
 
 // Run calls ring once for each timer that runs out, until ctx ends. The timer
 // stays on disk until told is called, so one that nobody heard rings again
@@ -141,6 +228,9 @@ func (s *Store) Run(ctx context.Context, ring func(t Timer, line string, told fu
 	}
 }
 
+// at names one ringing of a timer.
+func at(t Timer) string { return t.ID + t.FiresAt.UTC().String() }
+
 // ringDue says whether a timer is still to be rung.
 func (s *Store) ringDue(ring func(Timer, string, func())) (more bool) {
 	now := s.now()
@@ -148,17 +238,17 @@ func (s *Store) ringDue(ring func(Timer, string, func())) (more bool) {
 	s.mu.Lock()
 	for _, t := range s.all() {
 		switch {
-		case s.rung[t.ID]:
+		case s.rung[at(t)]:
 		case t.FiresAt.After(now) || s.Mine != nil && !s.Mine(t.On):
 			more = true
 		default:
-			s.rung[t.ID] = true
+			s.rung[at(t)] = true
 			due = append(due, t)
 		}
 	}
 	s.mu.Unlock()
 	for _, t := range due {
-		ring(t, Line(t, now), func() { _ = s.over(t) })
+		ring(t, Line(t, now), func() { s.told(t) })
 	}
 	return more
 }
