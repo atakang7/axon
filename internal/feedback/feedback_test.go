@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -170,6 +171,85 @@ func TestFollowTellsNewResultsOnceAndSkipsQuietOnes(t *testing.T) {
 	var got []string
 	_ = r.Listen(lctx, 0, func(n News) error { got = append(got, n.Line); return nil })
 	if strings.Join(got, " ") != "New. Newer." {
+		t.Fatalf("heard %q", got)
+	}
+}
+
+// cutPlane is another machine whose connection the test can cut.
+type cutPlane struct {
+	control.ControlPlane
+	mu     sync.Mutex
+	agents []control.AgentState
+	events chan control.FleetEvent
+}
+
+func (p *cutPlane) ListCards(context.Context, bool) ([]control.WorkCard, error) { return nil, nil }
+
+func (p *cutPlane) List(context.Context) ([]control.AgentState, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]control.AgentState(nil), p.agents...), nil
+}
+
+func (p *cutPlane) Get(ctx context.Context, id string) (control.AgentState, error) {
+	all, _ := p.List(ctx)
+	for _, a := range all {
+		if a.ID == id {
+			return a, nil
+		}
+	}
+	return control.AgentState{}, errors.New("gone")
+}
+
+func (p *cutPlane) Subscribe(ctx context.Context) (<-chan control.FleetEvent, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.events = make(chan control.FleetEvent, 4)
+	context.AfterFunc(ctx, p.cut)
+	return p.events, nil
+}
+
+func (p *cutPlane) cut() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.events != nil {
+		close(p.events)
+		p.events = nil
+	}
+}
+
+func TestAFailureWhileDisconnectedIsStillToldOnce(t *testing.T) {
+	old := retryEvery
+	retryEvery = 10 * time.Millisecond
+	defer func() { retryEvery = old }()
+	bad := func(id, why string) control.AgentState {
+		return control.AgentState{ID: id, Turn: 1, Status: control.StatusError, LastError: why}
+	}
+	p := &cutPlane{agents: []control.AgentState{bad("old", "long ago")}}
+	r := New(Mesh{})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { Mesh{}.followOne(ctx, r, p, "laptop"); close(done) }()
+	defer func() { cancel(); <-done }()
+
+	time.Sleep(100 * time.Millisecond)
+	p.mu.Lock()
+	p.agents = append(p.agents, bad("shop", "no disk space"))
+	p.mu.Unlock()
+	for range 2 { // the second time it has been told already
+		p.cut()
+		time.Sleep(100 * time.Millisecond)
+	}
+	p.mu.Lock()
+	p.agents[0] = control.AgentState{ID: "old", Turn: 3, Status: control.StatusWorking}
+	p.events <- control.FleetEvent{Kind: control.EventAgentError, AgentID: "old", Summary: "timed out"}
+	p.mu.Unlock()
+
+	lctx, stop := context.WithTimeout(ctx, 300*time.Millisecond)
+	defer stop()
+	var got []string
+	_ = r.Listen(lctx, 0, func(n News) error { got = append(got, n.Line); return nil })
+	if strings.Join(got, " ") != "It stopped: no disk space. It stopped: timed out." {
 		t.Fatalf("heard %q", got)
 	}
 }

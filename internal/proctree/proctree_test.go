@@ -25,6 +25,14 @@ func init() {
 			time.Sleep(20 * time.Millisecond)
 		}
 		os.Exit(0)
+	case "breeds": // never stops starting programs
+		for range 80 {
+			child := exec.Command(os.Args[0])
+			child.Env = append(os.Environ(), "PROCTREE_AS=child")
+			_ = child.Start()
+		}
+		time.Sleep(20 * time.Second)
+		os.Exit(0)
 	case "parent", "leaves":
 		child := exec.Command(os.Args[0])
 		child.Env = append(os.Environ(), "PROCTREE_AS=child")
@@ -60,9 +68,15 @@ func start(t *testing.T, ctx context.Context, as string) (*exec.Cmd, string) {
 }
 
 func TestTheEndOfTheContextEndsTheWholeTree(t *testing.T) {
+	for _, as := range []string{"parent", "breeds"} {
+		t.Run(as, func(t *testing.T) { endsWholeTree(t, as) })
+	}
+}
+
+func endsWholeTree(t *testing.T, as string) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	cmd, beat := start(t, ctx, "parent")
+	cmd, beat := start(t, ctx, as)
 	go func() {
 		for i := 0; i < 500 && size(beat) == 0; i++ {
 			time.Sleep(10 * time.Millisecond)

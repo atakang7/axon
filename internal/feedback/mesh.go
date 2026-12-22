@@ -2,6 +2,7 @@ package feedback
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -93,18 +94,39 @@ func (m Mesh) followOne(ctx context.Context, r *Router, cp control.ControlPlane,
 		}
 		since, started = last, true
 	}
+	failed := map[string]string{} // by agent, the failure last seen
+	fail := func(a control.AgentState, tell bool) {
+		key := fmt.Sprint(a.Turn, a.LastError)
+		if failed[a.ID] != key && tell && (m.Quiet == nil || !m.Quiet(a.ID)) {
+			r.Tell(trouble(machine, a))
+		}
+		failed[a.ID] = key
+	}
+	// missed finds the agents that failed while nobody was listening.
+	missed := func(tell bool) {
+		agents, _ := cp.List(ctx)
+		for _, a := range agents {
+			if a.Status == control.StatusError {
+				fail(a, tell)
+			}
+		}
+	}
 	for ctx.Err() == nil {
 		sctx, cancel := context.WithCancel(ctx)
 		if events, err := cp.Subscribe(sctx); err == nil {
+			known := started // what failed before the first look is old
 			sweep()
+			missed(known)
 			for ev := range events {
 				switch ev.Kind {
 				case control.EventCardPublished:
 					sweep()
 				case control.EventAgentError:
-					if m.Quiet == nil || !m.Quiet(ev.AgentID) {
-						r.Tell(trouble(ctx, cp, machine, ev))
+					a, _ := cp.Get(ctx, ev.AgentID)
+					if a.Status != control.StatusError { // it has gone on to what was waiting
+						a.ID, a.LastError = ev.AgentID, ev.Summary
 					}
+					fail(a, true)
 				}
 			}
 		}
@@ -117,10 +139,11 @@ func (m Mesh) followOne(ctx context.Context, r *Router, cp control.ControlPlane,
 }
 
 // trouble is news about an agent that could not finish.
-func trouble(ctx context.Context, cp control.ControlPlane, machine string, ev control.FleetEvent) control.WorkCard {
-	c := control.WorkCard{Kind: control.CardError, Machine: machine, AgentID: ev.AgentID, Headline: "It stopped: " + ev.Summary}
-	if st, err := cp.Get(ctx, ev.AgentID); err == nil {
-		c.Project, c.Cwd, c.Runner = st.Project, st.Cwd, st.Runner
+func trouble(machine string, a control.AgentState) control.WorkCard {
+	why := []rune(a.LastError)
+	if len(why) > 200 {
+		why = append(why[:200], '…')
 	}
-	return c
+	return control.WorkCard{Kind: control.CardError, Machine: machine, AgentID: a.ID, Headline: "It stopped: " + string(why),
+		Project: a.Project, Cwd: a.Cwd, Runner: a.Runner}
 }
