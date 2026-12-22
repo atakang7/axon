@@ -80,6 +80,11 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- An agent's orders slowed as it aged. Axon parsed every old tool call again several times per request
+  and saved every result ever made on every change: calls are now parsed once, the newest 500 results
+  are kept, history is saved compactly (283 to 254 ms for an agent 300 orders old). Most of the rest
+  was the test's own model rereading the history. Forcing history to disk stays: a power cut must not
+  empty it.
 - The soak grew extra agents: an answer sent before Telegram had confirmed the message it was about
   became a new wish. The answer now waits for the link. CI's Mac had been failing on the same race.
   A session file that could not be read for a moment (Windows, during a replace) counted as an empty

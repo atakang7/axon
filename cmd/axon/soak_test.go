@@ -27,7 +27,11 @@ func soakPeople(root string) func(int, map[string]any) []string {
 	return func(_ int, body map[string]any) []string {
 		raw, _ := json.Marshal(body["messages"])
 		all := string(raw)
-		orders := soakOrder.FindAllStringSubmatch(all, -1)
+		// The newest order is at the end; searching it all would time this model.
+		orders := soakOrder.FindAllStringSubmatch(all[max(0, len(all)-4000):], -1)
+		if len(orders) == 0 {
+			orders = soakOrder.FindAllStringSubmatch(all, -1)
+		}
 		if body["model"] == voiceRouteModel {
 			msgs, _ := body["messages"].([]any)
 			last, _ := msgs[len(msgs)-1].(map[string]any)
