@@ -9,8 +9,9 @@ import (
 	"image/png"
 	"math"
 	"os"
-	"path/filepath"
+	"runtime"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unsafe"
@@ -256,23 +257,44 @@ func (w *winAudio) MediaKey(action string) error {
 
 type winDesktop struct{}
 
+// The callback Windows calls for each window is made once: Go never frees one,
+// and crashes the program after about 2000.
+var (
+	enumMu    sync.Mutex
+	enumEach  func(hwnd uintptr)
+	enumProcs = sync.OnceValue(func() uintptr {
+		return syscall.NewCallback(func(hwnd, _ uintptr) uintptr { enumEach(hwnd); return 1 })
+	})
+)
+
+// asleep is a store app that is not open: its window counts as visible anyway.
+// (A window on another virtual desktop is hidden in a different way.)
+func asleep(hwnd uintptr) bool {
+	const byItself = 1
+	var hidden uint32
+	err := windows.DwmGetWindowAttribute(windows.HWND(hwnd), windows.DWMWA_CLOAKED, unsafe.Pointer(&hidden), uint32(unsafe.Sizeof(hidden)))
+	return err == nil && hidden&byItself != 0
+}
+
 func (d *winDesktop) ListWindows() ([]WindowInfo, error) {
 	fg, _, _ := procGetForegroundWindow.Call()
 	var out []WindowInfo
-	cb := syscall.NewCallback(func(hwnd, _ uintptr) uintptr {
+	enumMu.Lock()
+	defer enumMu.Unlock()
+	enumEach = func(hwnd uintptr) {
 		vis, _, _ := procIsWindowVisible.Call(hwnd)
-		if vis == 0 {
-			return 1
+		if vis == 0 || asleep(hwnd) {
+			return
 		}
 		length, _, _ := procGetWindowTextLengthW.Call(hwnd)
 		if length == 0 {
-			return 1
+			return
 		}
 		buf := make([]uint16, length+1)
 		_, _, _ = procGetWindowTextW.Call(hwnd, uintptr(unsafe.Pointer(&buf[0])), length+1)
 		title := strings.TrimSpace(windows.UTF16ToString(buf))
 		if title == "" || title == "Program Manager" || title == "AxonAxon VoiceHUD" {
-			return 1
+			return
 		}
 		var pid uint32
 		_, _, _ = procGetWindowThreadProcessId.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
@@ -282,9 +304,8 @@ func (d *winDesktop) ListWindows() ([]WindowInfo, error) {
 			Title:  title,
 			Active: hwnd == fg,
 		})
-		return 1
-	})
-	_, _, _ = procEnumWindows.Call(cb, 0)
+	}
+	_, _, _ = procEnumWindows.Call(enumProcs(), 0)
 	return out, nil
 }
 
@@ -297,9 +318,22 @@ func (d *winDesktop) FocusWindow(titleQuery string) (WindowInfo, error) {
 	if iconic != 0 {
 		_, _, _ = procShowWindow.Call(win.Handle, 9) // SW_RESTORE
 	}
-	_, _, _ = procSetForegroundWindow.Call(win.Handle)
-	win.Active = true
-	return win, nil
+	for try := range 2 {
+		if try == 1 {
+			// Windows lets only the program with the latest input take the front.
+			// Letting go of a key that does not exist is such an input, and does nothing.
+			const noKey, keyUp = 0xE8, 2
+			_, _, _ = procKeybdEvent.Call(noKey, 0, keyUp, 0)
+		}
+		_, _, _ = procSetForegroundWindow.Call(win.Handle)
+		for end := time.Now().Add(200 * time.Millisecond); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+			if fg, _, _ := procGetForegroundWindow.Call(); fg == win.Handle {
+				win.Active = true
+				return win, nil
+			}
+		}
+	}
+	return win, fmt.Errorf("Windows did not let %q come to the front", win.Title)
 }
 
 func (d *winDesktop) CloseWindow(titleQuery string) (WindowInfo, error) {
@@ -337,12 +371,26 @@ func (d *winDesktop) OpenTarget(urlOrPath string) error {
 	return nil
 }
 
-func (d *winDesktop) GetClipboard() (string, error) {
-	r, _, _ := procOpenClipboard.Call(0)
-	if r == 0 {
-		return "", errors.New("clipboard busy")
+// openClipboard waits a moment for a program that is using it. The clipboard
+// belongs to the thread that opened it, so the caller stays on that thread.
+func openClipboard() (closeIt func(), err error) {
+	runtime.LockOSThread()
+	for range 20 {
+		if r, _, _ := procOpenClipboard.Call(0); r != 0 {
+			return func() { _, _, _ = procCloseClipboard.Call(); runtime.UnlockOSThread() }, nil
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
-	defer procCloseClipboard.Call()
+	runtime.UnlockOSThread()
+	return nil, errors.New("clipboard busy")
+}
+
+func (d *winDesktop) GetClipboard() (string, error) {
+	closeIt, err := openClipboard()
+	if err != nil {
+		return "", err
+	}
+	defer closeIt()
 	const cfUnicodeText = 13
 	h, _, _ := procGetClipboardData.Call(cfUnicodeText)
 	if h == 0 {
@@ -361,11 +409,11 @@ func (d *winDesktop) SetClipboard(text string) error {
 	if err != nil {
 		return err
 	}
-	r, _, _ := procOpenClipboard.Call(0)
-	if r == 0 {
-		return errors.New("clipboard busy")
+	closeIt, err := openClipboard()
+	if err != nil {
+		return err
 	}
-	defer procCloseClipboard.Call()
+	defer closeIt()
 	_, _, _ = procEmptyClipboard.Call()
 	size := uintptr(len(u16) * 2)
 	const gmemMoveable = 0x0002
@@ -467,10 +515,8 @@ func (d *winDesktop) CaptureScreenPNG(outPath string) (string, error) {
 		img.Pix[i+3] = 255
 	}
 
-	if outPath == "" {
-		outPath = filepath.Join(os.TempDir(), fmt.Sprintf("axon-voice-screen-%d.png", time.Now().UnixMilli()))
-	}
-	if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
+	outPath, err := shotPath(outPath)
+	if err != nil {
 		return "", err
 	}
 	f, err := os.Create(outPath)

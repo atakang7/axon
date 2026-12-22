@@ -81,7 +81,15 @@ func shotPath(out string) (string, error) {
 	if out != "" {
 		return out, os.MkdirAll(filepath.Dir(out), 0o755)
 	}
-	f, err := os.CreateTemp("", "axon-screen-*.png")
+	// A picture of the screen is private: earlier ones do not stay around.
+	const mine = "axon-screen-*.png"
+	old, _ := filepath.Glob(filepath.Join(os.TempDir(), mine))
+	for _, p := range old {
+		if fi, err := os.Stat(p); err == nil && time.Since(fi.ModTime()) > time.Hour {
+			_ = os.Remove(p)
+		}
+	}
+	f, err := os.CreateTemp("", mine)
 	if err != nil {
 		return "", err
 	}

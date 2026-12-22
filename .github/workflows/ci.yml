@@ -49,6 +49,17 @@ jobs:
       - run: go build ./...
       - run: go vet ./...
       - run: go test -timeout 5m ./...
+      - name: Drive the real desktop
+        if: success() || failure() # a failed test says nothing about the desktop
+        env:
+          AXON_REAL_DESKTOP: "1"
+          AXON_NO_SPEAKER: "1"
+          AXON_TEST_WINDOW: axon-test-window
+        run: |
+          Start-Process conhost -ArgumentList 'cmd /k title axon-test-window'
+          Start-Process conhost -ArgumentList 'cmd /k title in-front' # so the first one has to come forward
+          Start-Sleep 2
+          go test -count=1 -v -run TestRealDesktop ./internal/desk
 
   macos:
     name: macOS / build / vet / test

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"strings"
@@ -103,7 +104,7 @@ func (b *BrowserBridge) OpenURL(ctx context.Context, targetURL string) (string, 
 		return "", errors.New("url is required")
 	}
 	if !strings.Contains(targetURL, "://") {
-		targetURL = "https://" + targetURL
+		targetURL = schemeFor(targetURL) + targetURL
 	}
 	if res, err := b.Call(ctx, "new_page", map[string]any{"url": targetURL}, 10000); err == nil {
 		return fmt.Sprintf(`{"opened_via":"chrome_extension","url":%q,"result":%s}`, targetURL, string(res)), nil
@@ -115,6 +116,20 @@ func (b *BrowserBridge) OpenURL(ctx context.Context, targetURL string) (string, 
 		return fmt.Sprintf(`{"opened_via":"os_default_browser","url":%q}`, targetURL), nil
 	}
 	return "", errors.New("chrome extension offline and no desktop launcher configured")
+}
+
+// schemeFor picks http for this computer and the home network, whose servers
+// rarely have a certificate, and https for the rest.
+func schemeFor(address string) string {
+	host, _, _ := strings.Cut(address, "/")
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	ip := net.ParseIP(strings.Trim(host, "[]"))
+	if host == "localhost" || strings.HasSuffix(host, ".local") || ip != nil && (ip.IsLoopback() || ip.IsPrivate()) {
+		return "http://"
+	}
+	return "https://"
 }
 
 // MediaControl manipulates and inspects HTML5 <video>/<audio> players (YouTube,

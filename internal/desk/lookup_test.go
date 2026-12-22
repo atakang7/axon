@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -100,5 +101,40 @@ func TestDangerousCommandsNeedAYes(t *testing.T) {
 func TestLongOutputIsCutBetweenLetters(t *testing.T) {
 	if got := clipOut("a" + strings.Repeat("ğ", 4000)); !utf8.ValidString(got) {
 		t.Error("cut inside a letter")
+	}
+}
+
+func TestALocalAddressOpensWithoutACertificate(t *testing.T) {
+	for address, want := range map[string]string{
+		"localhost:4322": "http://", "127.0.0.1:80/x": "http://", "192.168.1.5": "http://", "[::1]:3000": "http://",
+		"tv.local/setup": "http://", "example.com": "https://", "8.8.8.8": "https://", "localhost.example.com": "https://",
+	} {
+		if got := schemeFor(address); got != want {
+			t.Errorf("%s opens with %s", address, got)
+		}
+	}
+}
+
+func TestOldPicturesOfTheScreenAreRemoved(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TMPDIR", dir)
+	t.Setenv("TMP", dir)
+	old, err := shotPath("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	past := time.Now().Add(-2 * time.Hour)
+	if err := os.Chtimes(old, past, past); err != nil {
+		t.Fatal(err)
+	}
+	fresh, _ := shotPath("")
+	if _, err := shotPath(""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(old); err == nil {
+		t.Error("the old one is still there")
+	}
+	if _, err := os.Stat(fresh); err != nil {
+		t.Error("the one just taken is gone")
 	}
 }
