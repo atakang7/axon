@@ -131,7 +131,6 @@ func TestE2E_DistilledBrainAllDomainsAndStreamingAudio(t *testing.T) {
 				return rec.Result(), nil
 			})},
 		},
-		Timers: kept,
 	}
 
 	var workerPrompts []string
@@ -147,6 +146,7 @@ func TestE2E_DistilledBrainAllDomainsAndStreamingAudio(t *testing.T) {
 
 	fleetCoord := &fleet.Coordinator{
 		Local:    cpMgr,
+		Timers:   kept,
 		Feedback: feedback.New(feedback.Mesh{Manager: cpMgr}),
 		Sessions: fleet.NewSessionBridge("", voiceDir, projRoot),
 	}
@@ -190,7 +190,7 @@ func TestE2E_DistilledBrainAllDomainsAndStreamingAudio(t *testing.T) {
 				tc2.ID, tc2.Type = "c2", "function"
 				tc2.Function.Name, tc2.Function.Arguments = "pc_audio", `{"action":"set_volume","volume_percent":45}`
 				tc3.ID, tc3.Type = "c3", "function"
-				tc3.Function.Name, tc3.Function.Arguments = "pc_check", `{"action":"set_timer","seconds":1,"label":"chill-break"}`
+				tc3.Function.Name, tc3.Function.Arguments = "fleet_agents", `{"action":"remind","seconds":1,"name":"chill-break"}`
 				return ChatMessage{Role: "assistant", ToolCalls: []ToolCall{tc1, tc2, tc3}}
 
 			case strings.Contains(userText, "open up some music") && last.Role == "tool":

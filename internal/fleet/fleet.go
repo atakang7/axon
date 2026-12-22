@@ -9,6 +9,7 @@ import (
 
 	"github.com/atakang7/axon/v2/internal/control"
 	"github.com/atakang7/axon/v2/internal/feedback"
+	"github.com/atakang7/axon/v2/internal/timers"
 )
 
 // ToolDef is an OpenAI/OpenRouter function tool schema.
@@ -22,12 +23,22 @@ type ToolDef struct {
 // ControlPlane client.
 type PeerResolver func(machine string) (control.ControlPlane, string)
 
+// Timers are the user's timers, wherever they are kept.
+type Timers interface {
+	Set(ctx context.Context, d time.Duration, label string) (timers.Timer, error)
+	List(ctx context.Context) ([]timers.Timer, error)
+	// Cancel takes an ID, what the timer is for, or "all".
+	Cancel(ctx context.Context, which string) (int, error)
+}
+
 // Coordinator exposes unified multi-machine Axon agent orchestration, /board
 // WorkCard inspection & replies, and the Universal Code-Session Bridge.
 type Coordinator struct {
 	Local    control.ControlPlane
 	Resolve  PeerResolver
 	Sessions *SessionBridge
+	// Timers are the user's timers. They are under way like any other work.
+	Timers Timers
 	// Feedback finds the result the user's words are about and passes them on.
 	Feedback interface {
 		Say(ctx context.Context, w feedback.Words) (feedback.Receipt, error)
@@ -62,13 +73,14 @@ func (c *Coordinator) Definitions() []ToolDef {
 	return []ToolDef{
 		{
 			Name:        "fleet_agents",
-			Description: "Manage background Axon coding workers across local and Tailscale machines: list, spawn (for multi-file engineering/coding builds), steer (immediate <1ms interrupt & pivot), queue, interrupt, configure live mid-run, or stop.",
+			Description: "Everything under way for the user, on all their machines: coding workers and timers. list, remind (a timer or reminder), spawn (for multi-file engineering/coding builds), steer (immediate <1ms interrupt & pivot), queue, interrupt, configure live mid-run, or stop (a worker or a timer).",
 			Parameters: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"action":       map[string]any{"type": "string", "enum": []string{"list", "spawn", "steer", "queue", "interrupt", "configure", "stop"}},
-					"agent_id":     map[string]any{"type": "string", "description": "Worker name, project or ID as listed. Leave out when the user names none: the one that is working is meant. 'all' for stop only if they said everything"},
-					"name":         map[string]any{"type": "string", "description": "Short worker name on spawn (e.g. 'vlog', 'dad-music')"},
+					"action":       map[string]any{"type": "string", "enum": []string{"list", "remind", "spawn", "steer", "queue", "interrupt", "configure", "stop"}},
+					"agent_id":     map[string]any{"type": "string", "description": "Worker name, project or ID as listed. Leave out when the user names none: the one that is working is meant. For stop also a timer's name or ID, or 'timers' for all of them. 'all' for stop only if they said everything: it stops the workers and leaves timers"},
+					"name":         map[string]any{"type": "string", "description": "Short worker name on spawn (e.g. 'vlog', 'dad-music'), or what remind is for (e.g. 'pasta')"},
+					"seconds":      map[string]any{"type": "integer", "description": "For remind: how long from now (600 for 10 minutes)"},
 					"runner":       map[string]any{"type": "string", "enum": []string{"axon", "claude", "codex", "antigravity"}, "description": "Which coding agent runtime to spawn (default 'axon')"},
 					"machine":      map[string]any{"type": "string", "description": "Target machine name (e.g. 'zperson', 'lab'; only if the user named one)"},
 					"project":      map[string]any{"type": "string", "description": "Project name or folder path"},
@@ -158,6 +170,7 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 		CheckedBy   string  `json:"checked_by"`
 		CheckedOn   string  `json:"checked_on"`
 		MaxRounds   int     `json:"max_rounds"`
+		Seconds     int     `json:"seconds"`
 	}
 	if err := json.Unmarshal([]byte(rawArgs), &in); err != nil {
 		return errJSON(err), "fleet_agents bad args"
@@ -169,14 +182,28 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 		if err != nil {
 			return errJSON(err), "fleet list FAILED: " + err.Error()
 		}
-		list := []control.AgentState{}
+		list := []any{}
 		for _, a := range all.Agents {
 			if in.Machine == "" || strings.EqualFold(in.Machine, "local") || strings.EqualFold(machineOf(a), in.Machine) {
-				list = append(list, a)
+				list = append(list, brief(a))
 			}
 		}
-		b, _ := json.Marshal(brief(list))
-		return string(b), fmt.Sprintf("listed %d fleet agent(s)", len(list))
+		if in.Machine == "" {
+			list = append(list, c.timersUnderWay(ctx)...)
+		}
+		b, _ := json.Marshal(list)
+		return string(b), fmt.Sprintf("listed %d under way", len(list))
+
+	case "remind":
+		if c.Timers == nil {
+			return `{"error":"timers unavailable"}`, "remind FAILED: timers unavailable"
+		}
+		t, err := c.Timers.Set(ctx, time.Duration(min(in.Seconds, 1<<30))*time.Second, in.Name)
+		if err != nil {
+			return errJSON(err), "remind FAILED: " + err.Error()
+		}
+		b, _ := json.Marshal(t)
+		return string(b), fmt.Sprintf("set timer %q for %ds", t.Label, in.Seconds)
 
 	case "spawn":
 		cp, mName, err := c.machine(ctx, in.Machine)
@@ -285,6 +312,8 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 		cp, target, err := c.agent(ctx, in.Machine, in.AgentID)
 		if err == nil {
 			err = cp.Stop(ctx, target)
+		} else if n := c.stopTimer(ctx, in.AgentID); n > 0 {
+			target, err = fmt.Sprintf("%d timer(s)", n), nil
 		}
 		if err != nil {
 			return errJSON(err), "stop FAILED: " + err.Error()
@@ -315,7 +344,7 @@ func (c *Coordinator) stopAll(ctx context.Context, machine string) (string, stri
 			}
 		}
 	}
-	b, _ := json.Marshal(map[string]any{"ok": true, "stopped": "all on " + name, "still_working_elsewhere": left})
+	b, _ := json.Marshal(map[string]any{"ok": true, "stopped": "all on " + name, "still_working_elsewhere": left, "timers_still_running": c.timersUnderWay(ctx)})
 	return string(b), "stopped all on " + name
 }
 

@@ -345,7 +345,7 @@ func (j *voiceHub) ensureBrain(newPl func(rate int) (voicePlayer, error)) (*voic
 		j.mem = voice.LoadCompanionMemory(voiceDir())
 	}
 	if j.deskTools == nil {
-		j.deskTools = desk.NewDefaultToolset(localTimers(), openRouterVisionChecker(j.key))
+		j.deskTools = desk.NewDefaultToolset(openRouterVisionChecker(j.key))
 		if j.ctl != nil && desk.HasDesktop() { // the voice at the computer
 			j.deskTools.ConnectPhone = j.connectPhone
 		}
@@ -355,6 +355,7 @@ func (j *voiceHub) ensureBrain(newPl func(rate int) (voicePlayer, error)) (*voic
 		sessions.Alive = pidAlive
 		j.fleetCoord = &fleet.Coordinator{
 			Local:    localControlClient(),
+			Timers:   localTimers(),
 			Feedback: localFeedback(),
 			Resolve: func(machine string) (control.ControlPlane, string) {
 				envs := liveEnvironments()

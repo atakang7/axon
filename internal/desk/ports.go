@@ -10,8 +10,6 @@ package desk
 import (
 	"context"
 	"time"
-
-	"github.com/atakang7/axon/v2/internal/timers"
 )
 
 // AudioStatus reports real-time system speaker state, including whether audio
@@ -55,11 +53,3 @@ type DesktopController interface {
 
 // VisionChecker analyzes a captured PNG image to answer a visual question.
 type VisionChecker func(ctx context.Context, pngPath, question string) (string, error)
-
-// Timers are the user's timers, wherever they are kept.
-type Timers interface {
-	Set(ctx context.Context, d time.Duration, label string) (timers.Timer, error)
-	List(ctx context.Context) ([]timers.Timer, error)
-	// Cancel takes an ID, what the timer is for, or "all".
-	Cancel(ctx context.Context, which string) (int, error)
-}

@@ -75,8 +75,8 @@ In code: one kind of signal ("this happened", "this is wanted"), one stream that
 every part listens to without knowing the others, and memory is that stream. A
 new part joins by listening. Where the code still falls short of it:
 
-- Agents, results, timers and remote commands are four kinds of work,
-  each with its own way to start, list and stop.
+- Agents and timers share one list and one stop; remote commands still have
+  their own.
 - There are two event streams: `control.Manager.Subscribe` and
   `feedback.Router.Listen`.
 - A tool is defined four times (`axon`, `desk`, `fleet`, `voice`), and the
@@ -162,6 +162,7 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- **One list of what is under way.** Timers had their own three commands inside the tool that looks at ports. Now "what's going on?" shows workers and timers together and "stop the pasta" ends either. "Stop everything" stops the work and leaves the timers, and says so: nobody who stops an agent means the oven. "Stop" with no name never touches a timer.
 - **Checked work is just work.** Having a second agent check the first was a machine of its own, with its own start, list and stop, so "stop everything" stopped the agents and left the checking running or reported it as failed. Now it is an ordinary agent started with "have it checked": one start, one stop, one line in the list. Stopping either of the two ends both without an error, a machine that drops off the network is waited for up to two minutes, and a restart no longer leaves a checker behind.
 - **A lost picture is no longer the page's fault.** On a Mac, Chrome once gave no picture for a trivial page and the tool blamed the page. Now it asks the page whether it is alive, brings it to the front and tries again, and if there is still no picture it says so honestly. The cause (a tab hidden behind another) is a reading, not proven.
 - **One way to run an agent, one turn at a time.** The background service had two sets of commands to start and steer agents, and nothing used the old one: it is gone, with the hidden `-worker` mode it started and the `-new` flag only that mode read. Following it showed a real fault: words spoken to an open terminal started a second turn beside the one already running in the same conversation, and spoken to a busy editor they were lost. Now they wait for the turn to end, in order, and the terminal shows them like typed ones.

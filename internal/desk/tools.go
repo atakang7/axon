@@ -17,14 +17,13 @@ type ToolDef struct {
 	Parameters  map[string]any
 }
 
-// Toolset bundles Axon Voice's direct computer, audio, browser, visual, timer,
+// Toolset bundles Axon Voice's direct computer, audio, browser, visual
 // and web capabilities into loosely-coupled tool definitions + execution.
 type Toolset struct {
 	Audio   AudioController
 	Desktop DesktopController
 	Browser *BrowserBridge
 	Web     *WebLookup
-	Timers  Timers
 	Vision  VisionChecker
 	// Send gives the user a file where they are, when that is not here.
 	Send func(ctx context.Context, path string) error
@@ -34,19 +33,18 @@ type Toolset struct {
 }
 
 // NewDefaultToolset creates a Toolset wired to the current OS's native adapters.
-func NewDefaultToolset(kept Timers, vision VisionChecker) *Toolset {
+func NewDefaultToolset(vision VisionChecker) *Toolset {
 	desk := NewPlatformDesktop()
 	return &Toolset{
 		Audio:   NewPlatformAudio(),
 		Desktop: desk,
 		Browser: NewBrowserBridge(desk),
 		Web:     NewWebLookup(),
-		Timers:  kept,
 		Vision:  vision,
 	}
 }
 
-// Definitions returns the 6 direct PC/Browser/Web/Timer tools offered to Voice.
+// Definitions returns the 6 direct PC/Browser/Web tools offered to Voice.
 func (ts *Toolset) Definitions() []ToolDef {
 	tools := slices.Clip(deskTools)
 	if ts.ConnectPhone != nil {
@@ -127,17 +125,15 @@ var deskTools = []ToolDef{
 	},
 	{
 		Name:        "pc_check",
-		Description: "Check if a local/remote TCP port is up, run a fast (<12s) guarded shell inspection/control command, or set/cancel a spoken timer.",
+		Description: "Check if a local/remote TCP port is up or run a fast (<12s) guarded shell inspection/control command.",
 		Parameters: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"action":       map[string]any{"type": "string", "enum": []string{"check_port", "quick_exec", "set_timer", "list_timers", "cancel_timer"}},
+				"action":       map[string]any{"type": "string", "enum": []string{"check_port", "quick_exec"}},
 				"port_or_addr": map[string]any{"type": "string", "description": "Port or host:port for check_port (e.g. '4322' or '127.0.0.1:3000')"},
 				"command":      map[string]any{"type": "string", "description": "Fast shell command for quick_exec"},
 				"cwd":          map[string]any{"type": "string", "description": "Optional working directory for quick_exec"},
 				"confirmed":    map[string]any{"type": "boolean", "description": "Set true ONLY if the user explicitly confirmed a destructive command"},
-				"seconds":      map[string]any{"type": "integer", "description": "Countdown duration in seconds for set_timer (e.g. 600 for 10 min)"},
-				"label":        map[string]any{"type": "string", "description": "Timer reminder label or timer ID to cancel"},
 			},
 			"required": []string{"action"},
 		},
@@ -412,8 +408,6 @@ func (ts *Toolset) Execute(ctx context.Context, toolName, rawArgs string) (strin
 			Command    string `json:"command"`
 			Cwd        string `json:"cwd"`
 			Confirmed  bool   `json:"confirmed"`
-			Seconds    int    `json:"seconds"`
-			Label      string `json:"label"`
 		}
 		if err := json.Unmarshal([]byte(rawArgs), &in); err != nil {
 			return errJSON(err), "pc_check bad args"
@@ -430,35 +424,6 @@ func (ts *Toolset) Execute(ctx context.Context, toolName, rawArgs string) (strin
 			}
 			b, _ := json.Marshal(res)
 			return string(b), fmt.Sprintf("quick_exec exit=%d (%s)", res.ExitCode, res.Duration)
-		case "set_timer":
-			if ts.Timers == nil {
-				return `{"error":"timers unavailable"}`, "set_timer unavailable"
-			}
-			info, err := ts.Timers.Set(ctx, time.Duration(min(in.Seconds, 1<<30))*time.Second, in.Label)
-			if err != nil {
-				return errJSON(err), "set_timer failed: " + err.Error()
-			}
-			b, _ := json.Marshal(info)
-			return string(b), fmt.Sprintf("set timer %q for %ds", info.Label, in.Seconds)
-		case "list_timers":
-			if ts.Timers == nil {
-				return `[]`, "listed 0 timers"
-			}
-			list, err := ts.Timers.List(ctx)
-			if err != nil {
-				return errJSON(err), "list_timers failed: " + err.Error()
-			}
-			b, _ := json.Marshal(list)
-			return string(b), fmt.Sprintf("listed %d timer(s)", len(list))
-		case "cancel_timer":
-			if ts.Timers == nil {
-				return `{"cancelled":0}`, "cancelled 0 timers"
-			}
-			n, err := ts.Timers.Cancel(ctx, in.Label)
-			if err != nil {
-				return errJSON(err), "cancel_timer failed: " + err.Error()
-			}
-			return fmt.Sprintf(`{"cancelled":%d}`, n), fmt.Sprintf("cancelled %d timer(s)", n)
 		default:
 			return `{"error":"unknown pc_check action"}`, "unknown pc_check action"
 		}

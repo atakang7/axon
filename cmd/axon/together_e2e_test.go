@@ -42,7 +42,7 @@ func TestAxonStaysItselfWhenTheComputerIsOff(t *testing.T) {
 		case last["role"] == "tool":
 			return []string{textChunk("I'll tell you."), usageChunk(5, 5)}
 		case strings.Contains(string(said), "pasta"):
-			return []string{toolChunk("t1", "pc_check", `{"action":"set_timer","seconds":8,"label":"pasta"}`), usageChunk(5, 5)}
+			return []string{toolChunk("t1", "fleet_agents", `{"action":"remind","seconds":8,"name":"pasta"}`), usageChunk(5, 5)}
 		case strings.Contains(string(said), "who is my sister"):
 			name := "I don't know"
 			if strings.Contains(string(raw), "my sister is Ada") {

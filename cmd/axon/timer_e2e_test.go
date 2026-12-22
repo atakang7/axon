@@ -23,7 +23,7 @@ func TestATimerFromThePhoneRingsAfterACrash(t *testing.T) {
 			}
 			return []string{textChunk("[softly] I'll tell you."), usageChunk(5, 5)}
 		}
-		return []string{toolChunk("t1", "pc_check", `{"action":"set_timer","seconds":3,"label":"pasta"}`), usageChunk(5, 5)}
+		return []string{toolChunk("t1", "fleet_agents", `{"action":"remind","seconds":3,"name":"pasta"}`), usageChunk(5, 5)}
 	}
 	tg := newChat(t)
 	e.writeFile(t, filepath.Join(e.userDir, ".env"), "FAKE_KEY=k\nOPENROUTER_API_KEY=k\n")

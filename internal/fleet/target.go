@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/atakang7/axon/v2/internal/control"
 )
@@ -142,14 +143,40 @@ func callIt(a control.AgentState) string {
 
 // brief leaves out what only costs reading time: an answer can be 16,000
 // characters long, and "how is it going" needs its beginning.
-func brief(all []control.AgentState) []control.AgentState {
-	out := make([]control.AgentState, len(all))
-	for i, a := range all {
-		a.LastReply, a.LastUserInput = clip(a.LastReply, 400), clip(a.LastUserInput, 200)
-		a.SessionID, a.PID, a.ContextLimit = "", 0, 0
-		out[i] = a
+func brief(a control.AgentState) control.AgentState {
+	a.LastReply, a.LastUserInput = clip(a.LastReply, 400), clip(a.LastUserInput, 200)
+	a.SessionID, a.PID, a.ContextLimit = "", 0, 0
+	return a
+}
+
+// timersUnderWay are the running timers as entries of the one list.
+func (c *Coordinator) timersUnderWay(ctx context.Context) []any {
+	if c.Timers == nil {
+		return nil
+	}
+	all, err := c.Timers.List(ctx)
+	if err != nil {
+		return []any{map[string]any{"kind": "timer", "error": err.Error()}}
+	}
+	out := make([]any, len(all))
+	for i, t := range all {
+		out[i] = map[string]any{"kind": "timer", "id": t.ID, "name": t.Label, "fires_at": t.FiresAt,
+			"seconds_left": int(time.Until(t.FiresAt).Seconds())}
 	}
 	return out
+}
+
+// stopTimer cancels the timers the user means, and only if they named one:
+// "stop" alone is about the work.
+func (c *Coordinator) stopTimer(ctx context.Context, said string) int {
+	if said = strings.TrimSpace(said); said == "" || c.Timers == nil {
+		return 0
+	}
+	if strings.EqualFold(said, "timers") {
+		said = "all"
+	}
+	n, _ := c.Timers.Cancel(ctx, said)
+	return n
 }
 
 func clip(s string, n int) string {
