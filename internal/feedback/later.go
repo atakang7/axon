@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -17,9 +18,7 @@ import (
 // cannot be reached. Words are then kept until it can.
 type AwayError struct {
 	Machine string
-	// Unsure means the words may have arrived all the same.
-	Unsure bool
-	Err    error
+	Err     error
 }
 
 func (e *AwayError) Error() string {
@@ -29,10 +28,9 @@ func (e *AwayError) Unwrap() error { return e.Err }
 
 // waiting is something the user said to a machine that was away.
 type waiting struct {
-	Card   control.WorkCard  `json:"card"`
-	Reply  control.CardReply `json:"reply"`
-	Unsure bool              `json:"unsure,omitempty"`
-	At     time.Time         `json:"at"`
+	Card  control.WorkCard  `json:"card"`
+	Reply control.CardReply `json:"reply"`
+	At    time.Time         `json:"at"`
 }
 
 // canWait is whether an answer still means the same later. Taking something
@@ -67,6 +65,9 @@ func (r *Router) saveWaitingLocked() error {
 func (r *Router) wait(w waiting) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if slices.ContainsFunc(r.waits, func(o waiting) bool { return w.Reply.Key != "" && o.Reply.Key == w.Reply.Key }) {
+		return nil
+	}
 	r.waits = append(r.waits, w)
 	if err := r.saveWaitingLocked(); err != nil {
 		r.waits = r.waits[:len(r.waits)-1]
@@ -99,18 +100,6 @@ func (r *Router) dropFirst(machine string) {
 	}
 }
 
-func (r *Router) unsure(machine string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	for i := range r.waits {
-		if strings.EqualFold(r.waits[i].Card.Machine, machine) {
-			r.waits[i].Unsure = true
-			_ = r.saveWaitingLocked()
-			return
-		}
-	}
-}
-
 // passOn gives a machine what was said to it while it was away, in the order it
 // was said. What arrives is not announced: the result will be. What the maker
 // does not take is, because the user counts on it.
@@ -122,16 +111,9 @@ func (r *Router) passOn(ctx context.Context, machine string) {
 		if !ok {
 			return
 		}
-		if w.Unsure && r.arrived(ctx, w) {
-			r.dropFirst(machine)
-			continue
-		}
 		_, err := r.work.Reply(ctx, w.Card.Machine, w.Card.ID, w.Reply)
 		var away *AwayError
 		if errors.As(err, &away) {
-			if away.Unsure {
-				r.unsure(machine)
-			}
 			return
 		}
 		if err != nil && ctx.Err() != nil {
@@ -190,14 +172,4 @@ func (r *Router) passOnAll(ctx context.Context) {
 	for name := range names {
 		r.passOn(ctx, name)
 	}
-}
-
-// arrived is whether words nobody confirmed did reach their result.
-func (r *Router) arrived(ctx context.Context, w waiting) bool {
-	for _, c := range r.work.Cards(ctx) {
-		if c.ID == w.Card.ID && strings.EqualFold(c.Machine, w.Card.Machine) {
-			return c.Status == control.CardResolved && c.Reply == w.Reply.Text
-		}
-	}
-	return false
 }

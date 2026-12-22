@@ -7,11 +7,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/atakang7/axon/v2/internal/netx"
 	"io"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/control"
+	"github.com/atakang7/axon/v2/internal/netx"
 )
 
 // Local is the Router as a plugin in the same process sees it: the same three
@@ -47,7 +49,13 @@ func (c Client) Say(ctx context.Context, w Words) (Receipt, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	var out Receipt
+	if w.Key == "" {
+		w.Key = control.NewKey()
+	}
 	res, err := c.do(ctx, http.MethodPost, "/v1/feedback", w)
+	if control.Unanswered(err) && ctx.Err() == nil { // started anew while it listened
+		res, err = c.do(ctx, http.MethodPost, "/v1/feedback", w)
+	}
 	if err != nil {
 		return out, err
 	}

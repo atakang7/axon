@@ -43,7 +43,7 @@ func (m Mesh) Reply(ctx context.Context, machine, cardID string, r control.CardR
 	}
 	got, err := cli.ReplyCard(ctx, cardID, r)
 	if control.Unanswered(err) {
-		return control.WorkCard{}, &AwayError{Machine: machine, Unsure: true, Err: err}
+		return control.WorkCard{}, &AwayError{Machine: machine, Err: err}
 	}
 	return got, err
 }

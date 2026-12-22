@@ -70,7 +70,8 @@ type WorkCard struct {
 	With         []string   `json:"with,omitempty"` // other agents a plain yes to the question is meant for
 	Status       CardStatus `json:"status"`
 	Reply        string     `json:"reply,omitempty"`
-	Look         bool       `json:"look,omitempty"` // the answer to a question, in Summary: nothing was changed
+	Heard        string     `json:"heard,omitempty"` // the key of the last reply that came with one
+	Look         bool       `json:"look,omitempty"`  // the answer to a question, in Summary: nothing was changed
 	CycleID      string     `json:"cycle_id,omitempty"`
 	CreatedAt    time.Time  `json:"created_at"`
 	ResolvedAt   *time.Time `json:"resolved_at,omitempty"`
@@ -82,6 +83,7 @@ type CardReply struct {
 	Action string   `json:"action,omitempty"` // "approve", "revise", "stop", "undo", "undo_anyway", or ""
 	Mode   SendMode `json:"mode,omitempty"`   // defaults to ModeSteer
 	Wrong  bool     `json:"wrong,omitempty"`  // the result is not what it was said to be
+	Key    string   `json:"key,omitempty"`    // see NewKey: the same words said again count once
 }
 
 // Additional FleetEvent kinds for WorkCards.
@@ -199,6 +201,9 @@ func (m *Manager) ReplyCard(ctx context.Context, cardID string, reply CardReply)
 	if !ok {
 		return WorkCard{}, fmt.Errorf("%w: %q", ErrCardNotFound, cardID)
 	}
+	if reply.Key != "" && card.Heard == reply.Key {
+		return card, nil
+	}
 	text := strings.TrimSpace(reply.Text)
 	if text == "" {
 		text = strings.TrimSpace(reply.Action)
@@ -242,6 +247,9 @@ func (m *Manager) ReplyCard(ctx context.Context, cardID string, reply CardReply)
 	card.Status = CardResolved
 	card.ResolvedAt = &now
 	card.Reply = text
+	if reply.Key != "" {
+		card.Heard = reply.Key
+	}
 	m.cards[cardID] = card
 	m.mu.Unlock()
 	m.persist()
@@ -332,6 +340,9 @@ func (m *Manager) deliver(ctx context.Context, card WorkCard, reply CardReply) (
 		Prompt: fmt.Sprintf("[User feedback on your result %q]: %s", card.Headline, text),
 		Mode:   reply.Mode,
 	}
+	if m.heard(card.AgentID, reply.Key) {
+		return card.AgentID, nil
+	}
 	var err error
 	// To approve what is still wrong is to take it as it is.
 	if approved && card.VerifyStatus == "fail" {
@@ -359,6 +370,7 @@ func (m *Manager) deliver(ctx context.Context, card WorkCard, reply CardReply) (
 		Project:       card.Project,
 		Cwd:           card.Cwd,
 		InitialPrompt: takeover(card, text),
+		Key:           reply.Key,
 	})
 	return next.ID, err
 }

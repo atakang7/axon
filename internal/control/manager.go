@@ -1008,14 +1008,8 @@ func (m *Manager) ensureHydrated(ctx context.Context, w *managedWorker) error {
 const justLook = "\n\n[This is only a question. Look at what you need and answer in a few plain sentences. You can't change anything now, so don't try.]"
 
 func (m *Manager) Send(ctx context.Context, agentID string, req SendRequest) (SendResult, error) {
-	if w, err := m.resolve(agentID); err == nil && req.Key != "" {
-		w.mu.Lock()
-		heard, id := w.state.Heard == req.Key, w.state.ID
-		w.state.Heard = req.Key
-		w.mu.Unlock()
-		if heard {
-			return SendResult{AgentID: id, Mode: ModeQueue}, nil
-		}
+	if m.heard(agentID, req.Key) {
+		return SendResult{AgentID: agentID, Mode: ModeQueue}, nil
 	}
 	if req.Look {
 		return m.ask(ctx, agentID, req)
@@ -1291,4 +1285,18 @@ func clipText(s string, maxLen int) string {
 		return s
 	}
 	return strings.ToValidUTF8(s[:maxLen], "") + "…"
+}
+
+// heard is whether an agent already has the words with that key. From now on it
+// has.
+func (m *Manager) heard(agentID, key string) bool {
+	w, err := m.resolve(agentID)
+	if err != nil || key == "" {
+		return false
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	was := w.state.Heard
+	w.state.Heard = key
+	return was == key
 }

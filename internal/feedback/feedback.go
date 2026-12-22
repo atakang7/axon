@@ -55,6 +55,8 @@ type Words struct {
 	// Asked is the news they answer, word for word as the user was told it. It
 	// has to have been a question.
 	Asked string `json:"asked,omitempty"`
+	// Key makes the same words said again count once, see control.NewKey.
+	Key string `json:"key,omitempty"`
 }
 
 // Receipt says who got the words.
@@ -120,8 +122,6 @@ type Router struct {
 	waitingFile string         // see Keep
 
 	mu      sync.Mutex
-	shown   control.WorkCard // the last result the user heard, saw or answered
-	shownAt time.Time
 	news    []News
 	claimed map[int64]bool
 	lastID  int64
@@ -159,7 +159,10 @@ func (r *Router) Say(ctx context.Context, w Words) (Receipt, error) {
 		text += proveIt
 	}
 	// Queued, so a second remark never throws away the first.
-	reply := control.CardReply{Text: text, Action: w.Action, Mode: control.ModeQueue, Wrong: wrong}
+	reply := control.CardReply{Text: text, Action: w.Action, Mode: control.ModeQueue, Wrong: wrong, Key: w.Key}
+	if reply.Key == "" {
+		reply.Key = control.NewKey()
+	}
 	if _, behind := r.nextFor(card.Machine); behind && card.Machine != "" {
 		r.passOn(ctx, card.Machine) // what was said before comes first
 	}
@@ -171,7 +174,7 @@ func (r *Router) Say(ctx context.Context, w Words) (Receipt, error) {
 			r.show(card)
 			return Receipt{}, away
 		}
-		if r.wait(waiting{Card: card, Reply: reply, Unsure: away.Unsure, At: time.Now()}) == nil {
+		if r.wait(waiting{Card: card, Reply: reply, At: time.Now()}) == nil {
 			got, err, later = card, nil, true
 		}
 	}
@@ -308,9 +311,7 @@ func (r *Router) Subject(ctx context.Context, w Words) (control.WorkCard, error)
 
 // inFront is the result the user opened or heard last, whichever is newer.
 func (r *Router) inFront() (control.WorkCard, bool) {
-	r.mu.Lock()
-	shown, at := r.shown, r.shownAt
-	r.mu.Unlock()
+	shown, at := r.it()
 	focused, since, ok := r.work.Focused()
 	if ok && (shown.ID == "" || since.After(at)) {
 		return focused, true
@@ -336,8 +337,8 @@ func (r *Router) heardOf(w Words) []control.WorkCard {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	var hits []control.WorkCard
-	if r.shown.ID != "" && about(r.shown, w) {
-		hits = append(hits, r.shown)
+	if it, _ := r.it(); it.ID != "" && about(it, w) {
+		hits = append(hits, it)
 	}
 	for i := len(r.news) - 1; i >= 0; i-- {
 		if c := r.news[i].card; c.ID != "" && about(c, w) {
@@ -347,10 +348,20 @@ func (r *Router) heardOf(w Words) []control.WorkCard {
 	return hits
 }
 
+// itKey remembers the last result the user heard, saw or answered: what "it"
+// means, on whichever of their machines they say it, and after a restart.
+const itKey = "it"
+
 func (r *Router) show(c control.WorkCard) {
-	r.mu.Lock()
-	r.shown, r.shownAt = c, time.Now()
-	r.mu.Unlock()
+	c.Artifacts = nil
+	_ = r.known.SayUntil(itKey, c, time.Now().Add(keepTold))
+}
+
+func (r *Router) it() (c control.WorkCard, at time.Time) {
+	if s, ok := r.known.Signal(itKey); ok && s.Read(&c) == nil {
+		at = s.At
+	}
+	return c, at
 }
 
 func about(c control.WorkCard, w Words) bool {

@@ -114,7 +114,7 @@ func (r *Router) claim(id int64) (News, bool) {
 				_ = r.known.SayUntil(k, true, time.Now().Add(keepTold))
 			}
 			if !n.Asked {
-				r.shown, r.shownAt = n.card, time.Now()
+				r.show(n.card)
 			}
 			return n, true
 		}

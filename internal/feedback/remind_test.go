@@ -40,8 +40,8 @@ func TestAReminderWaitsForAListenerAndIsNotWhatItMeans(t *testing.T) {
 	if !c.Claim(ctx, n.ID) || c.Claim(ctx, n.ID) || told != 1 {
 		t.Fatalf("told %d times", told)
 	}
-	if r.shown.ID != "shop" {
-		t.Fatalf("it now means %q", r.shown.ID)
+	if it, _ := r.it(); it.ID != "shop" {
+		t.Fatalf("it now means %q", it.ID)
 	}
 	fresh := r.Tell(control.WorkCard{ID: "docs", Headline: "The docs are ready"})
 	if g := next(); g.ID != fresh.ID || g.ID <= later.ID {
