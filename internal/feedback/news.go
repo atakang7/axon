@@ -27,7 +27,7 @@ type News struct {
 
 	card control.WorkCard
 	told func()
-	late bool // from before a restart, or it did not reach the user
+	late bool // from before a restart, it did not reach the user, or nobody was there to tell them
 }
 
 // keepNews is how much a listener that was away can catch up on.
@@ -70,6 +70,7 @@ func (r *Router) publish(n News) News {
 	// Based on the clock, so a listener's place survives a restart.
 	n.ID = max(r.lastID+1, time.Now().UnixMilli())
 	r.lastID = n.ID
+	n.late = n.late || len(r.subs) == 0
 	r.news = append(r.news, n)
 	if len(r.news) > keepNews {
 		delete(r.claimed, r.news[0].ID)
@@ -196,8 +197,8 @@ func (r *Router) Latest() int64 {
 
 // Listen calls each for all news after the given ID, in order, until ctx ends
 // or each fails, except what the user wants no news of. A slow listener misses nothing that is still kept, and a new
-// one also gets what the user asked to be told, or a restart held up, and has
-// not heard.
+// one also gets what the user asked to be told, or what was held up by a restart
+// or came while nobody listened, and has not heard.
 func (r *Router) Listen(ctx context.Context, after int64, each func(News) error) error {
 	wake := make(chan struct{}, 1)
 	r.mu.Lock()

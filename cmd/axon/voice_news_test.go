@@ -197,3 +197,48 @@ type onlyOne struct{ routerSource }
 func (s onlyOne) Listen(ctx context.Context, each func(feedback.News)) {
 	_ = s.Router.Listen(ctx, 0, func(n feedback.News) error { each(n); return errors.New("gone") })
 }
+
+// Work that finished at night is told in the morning, and a reminder says when
+// it was due.
+func TestTheMorningTellsWhatTheNightDid(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	night := time.Now().Add(-9 * time.Hour)
+	for name, x := range map[string]struct {
+		n    feedback.News
+		said string
+	}{
+		"a result":      {feedback.News{ID: 1, Line: "The blog has tags.", At: night}, "The blog has tags."},
+		"a reminder":    {feedback.News{ID: 1, Line: "Call mom.", At: night, Asked: true}, "Call mom. That was at " + night.Local().Format("15:04") + "."},
+		"an old result": {feedback.News{ID: 1, Line: "The blog has tags.", At: night.Add(-feedback.StillNews)}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, c := newWorld(t)
+			said := make(chan string, 9)
+			tts := c.p.tts
+			c.p.tts = func(ctx context.Context, text string, out func([]byte)) error {
+				said <- text
+				return tts(ctx, text, out)
+			}
+			d := &fakeDesk{}
+			d.here.Store(true)
+			(&voiceHub{ctl: c}).tellNews(t.Context(), oldNews{x.n}, d)
+			select {
+			case got := <-said:
+				if got != x.said {
+					t.Errorf("said %q", got)
+				}
+			case <-time.After(200 * time.Millisecond):
+				if x.said != "" {
+					t.Error("silent")
+				}
+			}
+			waitFor(t, c, vIdle)
+		})
+	}
+}
+
+type oldNews struct{ n feedback.News }
+
+func (o oldNews) Listen(_ context.Context, each func(feedback.News)) { each(o.n) }
+func (oldNews) Hold(context.Context, int64) bool                     { return true }
+func (oldNews) Told(int64, bool)                                     {}

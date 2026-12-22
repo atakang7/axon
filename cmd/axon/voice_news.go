@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -16,8 +17,8 @@ import (
 // user is at the computer. Their answer goes through the board_cards tool.
 
 const (
-	userAway = 5 * time.Minute // untouched for this long: nobody is listening
-	newsLate = 6 * time.Hour   // older than this when they return: not worth saying
+	userAway  = 5 * time.Minute // untouched for this long: nobody is listening
+	longAfter = time.Hour       // from here on they hear when it was due
 )
 
 var presenceEvery = 2 * time.Second
@@ -77,8 +78,12 @@ func (j *voiceHub) tellNews(ctx context.Context, src newsSource, d newsDesk) {
 			case <-time.After(presenceEvery):
 			}
 		}
-		if time.Since(n.At) > newsLate {
+		age := time.Since(n.At)
+		if age > feedback.StillNews {
 			return
+		}
+		if at := n.At.Local().Format("15:04"); n.Asked && age > longAfter && !strings.Contains(n.Line, at) {
+			n.Line += " That was at " + at + "."
 		}
 		show := n.URL != "" && !opened[n.URL]
 		opened[n.URL] = true

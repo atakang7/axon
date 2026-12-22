@@ -16,7 +16,7 @@ func TestAReminderWaitsForAListenerAndIsNotWhatItMeans(t *testing.T) {
 	n := r.Remind("Time's up: tea.", time.Now().Add(-time.Hour), func() { told++ })
 	later := r.Tell(control.WorkCard{ID: "blog", Headline: "The blog is ready"})
 
-	// The voice starts only now: it hears the reminder, not the old results.
+	// The voice starts only now: it hears what nobody was there to tell.
 	srv := httptest.NewServer(r)
 	defer srv.Close()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -42,6 +42,9 @@ func TestAReminderWaitsForAListenerAndIsNotWhatItMeans(t *testing.T) {
 	}
 	if it, _ := r.it(); it.ID != "shop" {
 		t.Fatalf("it now means %q", it.ID)
+	}
+	if g := next(); g.ID != later.ID {
+		t.Fatalf("got %+v", g)
 	}
 	fresh := r.Tell(control.WorkCard{ID: "docs", Headline: "The docs are ready"})
 	if g := next(); g.ID != fresh.ID || g.ID <= later.ID {

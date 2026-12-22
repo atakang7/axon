@@ -48,14 +48,15 @@ func (r *Router) heard(key string) bool {
 	return ok
 }
 
-// stillNews is how old a result can be and still be told after a restart.
-const stillNews = 6 * time.Hour
+// StillNews is how old a result can be and still be told: from Friday evening
+// to Monday morning.
+const StillNews = 3 * 24 * time.Hour
 
 // since is from when a machine's results are news to a router that has just
 // started. Zero means from now on: the user never heard from that machine.
 func (r *Router) since(machine string) time.Time {
 	if len(r.known.All(toldOf(machine))) > 0 {
-		return r.born.Add(-stillNews)
+		return r.born.Add(-StillNews)
 	}
 	return time.Time{}
 }
