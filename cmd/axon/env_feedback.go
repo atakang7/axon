@@ -52,14 +52,21 @@ func previewSites(d *axon.EnvDaemon, mgr *control.Manager, router *feedback.Rout
 
 func phoneFile() string { return filepath.Join(envStateDir(), "phone.json") }
 
+// telegramURL is empty for Telegram's own servers, or the address of a Bot API
+// server the user runs.
+func telegramURL() string { return strings.TrimRight(axon.String("AXON_TELEGRAM_URL"), "/") }
+
 func newPhone(mgr *control.Manager, router *feedback.Router) *phone.Phone {
 	hub := &voiceHub{key: openRouterKey()}
 	p := &phone.Phone{
 		Feedback: feedback.Local{Router: router},
 		File:     phoneFile(),
 		Pictures: filepath.Join(envStateDir(), "phone"),
-		Away:     func() bool { return !userDesktop{}.Present() },
-		Link:     phoneLink,
+		Base:     telegramURL(),
+		// With nothing at the computer to tell the news, waiting for the
+		// computer to go first would only make it late.
+		Away: func() bool { return router.Listeners() <= 1 || !userDesktop{}.Present() },
+		Link: phoneLink,
 		Picture: func(ctx context.Context, n feedback.News) []byte {
 			return loadPicture(ctx, mgr, n)
 		},
@@ -154,7 +161,7 @@ func phoneCmd(args []string) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	if err := phone.Pair(ctx, phone.Bot{Token: token}, phoneFile(), func(link string) {
+	if err := phone.Pair(ctx, phone.Bot{Token: token, Base: telegramURL()}, phoneFile(), func(link string) {
 		fmt.Println("\nNow open this on your phone and press Start:\n\n  " + link + "\n")
 	}); err != nil {
 		return err

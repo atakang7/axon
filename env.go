@@ -51,6 +51,19 @@ import (
 // EnvPort is the daemon's default port, next to the browser hub's 19335.
 const EnvPort = 19336
 
+// LocalEnvAddr is where this machine's daemon answers: AXON_ENV_LISTEN, the
+// address the daemon was told to listen on, or the default port.
+func LocalEnvAddr() string {
+	host, port, err := net.SplitHostPort(String("AXON_ENV_LISTEN"))
+	if err != nil || port == "" {
+		return net.JoinHostPort("127.0.0.1", strconv.Itoa(EnvPort))
+	}
+	if ip := net.ParseIP(host); host == "" || (ip != nil && ip.IsUnspecified()) {
+		host = "127.0.0.1"
+	}
+	return net.JoinHostPort(host, port)
+}
+
 // EnvStatus is what a daemon says about itself.
 type EnvStatus struct {
 	Name   string   `json:"name"`
@@ -649,7 +662,7 @@ func (e *Envs) client() *http.Client {
 // probed too, one hop, so a machine that cannot see another on its own
 // network (a pod) still finds it through a daemon that can.
 func (e *Envs) Discover(ctx context.Context) []EnvStatus {
-	addrs := []string{net.JoinHostPort("127.0.0.1", fmt.Sprint(EnvPort))}
+	addrs := []string{LocalEnvAddr()}
 	addrs = append(addrs, e.Addrs...)
 	for _, ip := range neighbourIPs(ctx) {
 		addrs = append(addrs, net.JoinHostPort(ip, fmt.Sprint(EnvPort)))
@@ -1048,7 +1061,7 @@ func envAddrs() (addrs []string, ok bool) {
 	if strings.EqualFold(list, "off") {
 		return nil, false
 	}
-	addrs = []string{net.JoinHostPort("127.0.0.1", fmt.Sprint(EnvPort))}
+	addrs = []string{LocalEnvAddr()}
 	for _, a := range strings.Split(list, ",") {
 		if a = strings.TrimSpace(a); a != "" {
 			if _, _, err := net.SplitHostPort(a); err != nil {
@@ -1062,7 +1075,7 @@ func envAddrs() (addrs []string, ok bool) {
 
 // Self is the daemon on this machine, if one runs.
 func (e *Envs) Self(ctx context.Context) (EnvStatus, bool) {
-	got := e.probe(ctx, []string{net.JoinHostPort("127.0.0.1", fmt.Sprint(EnvPort))})
+	got := e.probe(ctx, []string{LocalEnvAddr()})
 	if len(got) == 0 {
 		return EnvStatus{}, false
 	}

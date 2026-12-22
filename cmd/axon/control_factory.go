@@ -6,12 +6,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 
 	"github.com/atakang7/axon/v2"
 	"github.com/atakang7/axon/v2/internal/config"
 	"github.com/atakang7/axon/v2/internal/control"
+	"github.com/atakang7/axon/v2/internal/runner"
 )
 
 // controlAgentHandle adapts a live in-process *axon.Agent to control.WorkerHandle
@@ -82,32 +82,6 @@ func (h *controlAgentHandle) handleEvent(_ context.Context, e axon.Event) {
 	}
 }
 
-// resolveWorkerCwd picks the best working directory for a spawned worker.
-func resolveWorkerCwd(baseFolder string, spec control.SpawnSpec) string {
-	if c := strings.TrimSpace(spec.Cwd); c != "" {
-		if info, err := os.Stat(c); err == nil && info.IsDir() {
-			return c
-		}
-	}
-	if p := strings.TrimSpace(spec.Project); p != "" {
-		candidates := []string{
-			p,
-			filepath.Join(baseFolder, p),
-			filepath.Join(baseFolder, "projects", p),
-		}
-		for _, cand := range candidates {
-			if info, err := os.Stat(cand); err == nil && info.IsDir() {
-				return cand
-			}
-		}
-	}
-	if baseFolder != "" {
-		return baseFolder
-	}
-	cwd, _ := os.Getwd()
-	return cwd
-}
-
 // newControlWorkerFactory returns a control.WorkerFactory that spawns real,
 // full-tool *axon.Agent workers inside EnvDaemon with isolated per-worker
 // session storage so multiple agents in the same folder never collide.
@@ -172,12 +146,12 @@ func newControlWorkerFactory(baseFolder string) control.WorkerFactory {
 			return nil, err
 		}
 
-		dir := resolveWorkerCwd(baseFolder, spec)
+		dir := runner.WorkDir(baseFolder, spec)
 		h := &controlAgentHandle{}
 
 		cfg.SystemPrompt += whereHint() + fmt.Sprintf(
-			"\n\n[WorkCard Protocol] When you finish a milestone, have a screenshot/preview URL to show, or need a decision from the user, POST a WorkCard to http://127.0.0.1:%d/v1/cards as JSON: {\"agent_id\":%q,\"project\":%q,\"kind\":\"review|decision|done|error\",\"headline\":\"...\",\"summary\":\"...\",\"artifacts\":[{\"type\":\"image|url|file\",\"path\":\"...\",\"href\":\"...\",\"caption\":\"...\"}],\"question\":\"...\"}. It immediately appears on the user's live /board and notifies Voice.",
-			axon.EnvPort, spec.Name, spec.Project,
+			"\n\n[WorkCard Protocol] When you finish a milestone, have a screenshot/preview URL to show, or need a decision from the user, POST a WorkCard to http://%s/v1/cards as JSON: {\"agent_id\":%q,\"project\":%q,\"kind\":\"review|decision|done|error\",\"headline\":\"...\",\"summary\":\"...\",\"artifacts\":[{\"type\":\"image|url|file\",\"path\":\"...\",\"href\":\"...\",\"caption\":\"...\"}],\"question\":\"...\"}. It immediately appears on the user's live /board and notifies Voice.",
+			axon.LocalEnvAddr(), spec.Name, spec.Project,
 		)
 
 		agentEnv := "AXON_AGENT_ID=" + newAgentTag()

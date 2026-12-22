@@ -363,7 +363,7 @@ func (j *voiceHub) ensureBrain(newPl func(rate int) (voicePlayer, error)) (*voic
 				envs := liveEnvironments()
 				return controlClientFor(envs, machine)
 			},
-			Sessions: fleet.NewSessionBridge(fmt.Sprintf("http://127.0.0.1:%d", axon.EnvPort), voiceDir()),
+			Sessions: fleet.NewSessionBridge("http://"+axon.LocalEnvAddr(), voiceDir()),
 		}
 	}
 	if j.brain == nil {

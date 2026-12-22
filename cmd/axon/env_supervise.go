@@ -33,7 +33,7 @@ func superviseEnv() error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	status := fmt.Sprintf("http://127.0.0.1:%d/status", axon.EnvPort)
+	status := "http://" + axon.LocalEnvAddr() + "/status"
 	for ctx.Err() == nil {
 		// A daemon left over from an earlier supervisor still serves: leave
 		// it be, and take over once it dies.

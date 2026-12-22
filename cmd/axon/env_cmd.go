@@ -48,6 +48,11 @@ func runEnv(args []string) error {
 	if err != nil {
 		return err
 	}
+	// Everything in this process, and every axon it starts, looks for the
+	// daemon where this one listens.
+	if err := os.Setenv("AXON_ENV_LISTEN", opts.listen); err != nil {
+		return err
+	}
 	if os.Getenv(envChildEnv) != "1" {
 		return superviseEnv()
 	}
@@ -148,7 +153,7 @@ func parseEnvFlags(args []string) (envFlags, error) {
 	fs.StringVar(&o.name, "name", firstNonEmpty(axon.String("AXON_ENV_NAME"), strings.ToLower(host)), "name this machine announces")
 	fs.StringVar(&o.folder, "folder", firstNonEmpty(axon.String("AXON_ENV_FOLDER"), envFolder(cwd)), "folder this machine offers; commands run here by default")
 	fs.StringVar(&o.mountDir, "mount-dir", axon.String("AXON_ENV_MOUNT_DIR"), "where other machines' shares are mounted (default ~/axon-share)")
-	fs.StringVar(&o.listen, "listen", firstNonEmpty(axon.String("AXON_ENV_LISTEN"), fmt.Sprintf("0.0.0.0:%d", axon.EnvPort)), "address to listen on")
+	fs.StringVar(&o.listen, "listen", firstNonEmpty(axon.String("AXON_ENV_LISTEN"), defaultEnvListen()), "address to listen on")
 	if err := fs.Parse(args); err != nil {
 		return o, err
 	}
@@ -157,6 +162,8 @@ func parseEnvFlags(args []string) (envFlags, error) {
 	}
 	return o, nil
 }
+
+func defaultEnvListen() string { return fmt.Sprintf("0.0.0.0:%d", axon.EnvPort) }
 
 func installEnv(args []string) error {
 	opts, err := parseEnvFlags(args)
@@ -178,7 +185,7 @@ func installEnvHere(opts envFlags) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("axon env install: cannot find this axon binary: %w", err)
 	}
-	where, err := autostartInstall([]string{exe, "env", "-name", opts.name, "-folder", opts.folder})
+	where, err := autostartInstall(loginCommand(exe, opts))
 	if err != nil {
 		return "", err
 	}
@@ -331,4 +338,17 @@ func firstNonEmpty(v ...string) string {
 		}
 	}
 	return ""
+}
+
+// loginCommand is what runs at every login. It names all that is not the
+// default, because the login may not see today's environment.
+func loginCommand(exe string, opts envFlags) []string {
+	argv := []string{exe, "env", "-name", opts.name, "-folder", opts.folder}
+	if opts.listen != "" && opts.listen != defaultEnvListen() {
+		argv = append(argv, "-listen", opts.listen)
+	}
+	if opts.mountDir != "" {
+		argv = append(argv, "-mount-dir", opts.mountDir)
+	}
+	return argv
 }

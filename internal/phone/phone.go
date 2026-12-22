@@ -47,7 +47,7 @@ type Phone struct {
 	// File is where the pairing is kept, and Pictures where the user's
 	// photos go.
 	File, Pictures string
-	Base           string // Telegram's address, for tests
+	Base           string // another Bot API server; default Telegram's own
 
 	mu   sync.Mutex
 	pair Pairing
@@ -204,6 +204,12 @@ func (p *Phone) heard(ctx context.Context, bot Bot, m *message) {
 		}
 		_ = bot.react(ctx, m.Chat.ID, m.ID, "👌")
 		return
+	}
+	if m.ReplyTo != nil {
+		// Too old to be linked to its result: the words still say what it is about.
+		if was := strings.TrimSpace(m.ReplyTo.Text + m.ReplyTo.Caption); was != "" {
+			text += "\n\nThe user was answering this message: " + was
+		}
 	}
 	bot.typing(ctx, m.Chat.ID)
 	answer, err := p.Ask(ctx, text)

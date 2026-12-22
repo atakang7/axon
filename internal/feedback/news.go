@@ -80,6 +80,13 @@ func (r *Router) Claim(id int64) bool {
 	return false
 }
 
+// Listeners is how many plugins are waiting for news right now.
+func (r *Router) Listeners() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.subs)
+}
+
 // Latest is the ID of the newest news, where a new listener starts.
 func (r *Router) Latest() int64 {
 	r.mu.Lock()

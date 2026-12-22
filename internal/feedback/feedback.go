@@ -67,6 +67,18 @@ func (e *UnclearError) Error() string {
 	return "Which one do you mean: " + strings.Join(e.Choices[:last], ", ") + " or " + e.Choices[last] + "?"
 }
 
+// LostError means the words did not arrive. Its text is for the user; the cause
+// is in Err.
+type LostError struct {
+	About string
+	Err   error
+}
+
+func (e *LostError) Error() string {
+	return "That didn't get through to " + e.About + ". Nothing was changed. Try once more, or say it as something new."
+}
+func (e *LostError) Unwrap() error { return e.Err }
+
 var errNoWords = errors.New("nothing was said")
 
 // Router connects the user's words to the work, and the work's news to the user.
@@ -107,7 +119,7 @@ func (r *Router) Say(ctx context.Context, w Words) (Receipt, error) {
 	// Queued, so a second remark never throws away the first.
 	got, err := r.work.Reply(ctx, card.Machine, card.ID, control.CardReply{Text: text, Action: w.Action, Mode: control.ModeQueue})
 	if err != nil {
-		return Receipt{}, err
+		return Receipt{}, &LostError{About: nameOf(card), Err: err}
 	}
 	if got.Machine == "" {
 		got.Machine = card.Machine

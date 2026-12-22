@@ -60,7 +60,7 @@ func openRouterKey() string {
 }
 
 func localControlClient() *control.HTTPClient {
-	return &control.HTTPClient{BaseURL: fmt.Sprintf("http://127.0.0.1:%d", axon.EnvPort)}
+	return &control.HTTPClient{BaseURL: "http://" + axon.LocalEnvAddr()}
 }
 
 func controlClientFor(envs []voiceEnv, machine string) (*control.HTTPClient, string) {
@@ -117,7 +117,7 @@ func liveAxons() []voice.AgentCard {
 	}
 
 	// 2. Secondary: interactive TUI agents registered on GET /agents.
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d/agents", axon.EnvPort), nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+axon.LocalEnvAddr()+"/agents", nil)
 	if err == nil {
 		if resp, err := voiceHTTP.Do(req); err == nil {
 			defer resp.Body.Close()
@@ -261,8 +261,13 @@ func retryOnce(ctx context.Context, fn func() error) error {
 	return err
 }
 
+// openRouterURL is OpenRouter, or a stand-in or proxy that speaks the same API.
+func openRouterURL() string {
+	return strings.TrimRight(firstNonEmpty(axon.String("AXON_OPENROUTER_URL"), openrouter.DefaultBaseURL), "/")
+}
+
 func openRouter(ctx context.Context, key, path, ctype string, body []byte) (*http.Response, error) {
-	req, _ := http.NewRequestWithContext(ctx, "POST", openrouter.DefaultBaseURL+"/"+path, bytes.NewReader(body))
+	req, _ := http.NewRequestWithContext(ctx, "POST", openRouterURL()+"/"+path, bytes.NewReader(body))
 	req.Header.Set("Authorization", "Bearer "+key)
 	req.Header.Set("Content-Type", ctype)
 	openrouter.SetAttribution(req.Header, axon.AppName(), strings.TrimSpace(os.Getenv("AXON_REFERER")))
@@ -469,7 +474,7 @@ type voiceEnv struct {
 func liveEnvironments() []voiceEnv {
 	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
 	defer cancel()
-	localAddr := fmt.Sprintf("127.0.0.1:%d", axon.EnvPort)
+	localAddr := axon.LocalEnvAddr()
 	fetch := func(addr string) (*axon.EnvStatus, bool) {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+addr+"/status", nil)
 		if err != nil {
@@ -964,7 +969,7 @@ func (j *voiceHub) route(ctx context.Context, said string) (string, bool, error)
 			}
 		case "exec":
 			if strings.TrimSpace(act.Command) != "" {
-				addr := fmt.Sprintf("127.0.0.1:%d", axon.EnvPort)
+				addr := axon.LocalEnvAddr()
 				for _, e := range envs {
 					if act.Machine != "" && strings.EqualFold(e.Name, act.Machine) {
 						addr = e.Addr

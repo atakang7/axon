@@ -80,6 +80,20 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- The whole promise is now one test with the real program (`loop_e2e_test.go`):
+  ask on the phone, get the result there, correct it, crash the daemon, correct
+  it again. The phone and the models in it are fakes. It takes 2 seconds, and it
+  found the next three.
+- After a crash, an answer could not reach an agent started by project name: its
+  folder was kept as a relative path. All workers now share one folder rule.
+- A daemon on another port had agents, voice and phone that talked to the
+  default port. There is now one place that knows the address
+  (`AXON_ENV_LISTEN`), and the login entry keeps `-listen` and `-mount-dir`.
+- With nothing listening at the computer, the phone still got the news a minute
+  late. It now comes at once. An answer to a very old message carries its words.
+- A slow, busy machine was taken for one without Python or a browser.
+- macOS and Linux have desktop control and voice; CI drives real desktops on
+  both, and all jobs passed at `4987352`. No Mac, phone or microphone was at hand.
 - Feedback is one small piece (`internal/feedback`) with three calls: say, listen,
   claim. Voice, phone (`internal/phone`, Telegram), the changed page itself
   (`internal/site`) and the editor (`extension/feedback.js`) are plugins on it;

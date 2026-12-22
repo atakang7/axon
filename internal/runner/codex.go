@@ -59,7 +59,7 @@ func (d *CodexDriver) Open(_ context.Context, spec control.SpawnSpec, sessionID 
 	}
 	return &codexHandle{
 		bin:       bin,
-		cwd:       resolveCwd(d.BaseFolder, spec),
+		cwd:       WorkDir(d.BaseFolder, spec),
 		model:     spec.Model,
 		extraArgs: append([]string(nil), d.ExtraArgs...),
 		threadID:  threadID,

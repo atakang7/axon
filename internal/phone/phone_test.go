@@ -180,6 +180,10 @@ func TestTheChatIsTheWholeInterface(t *testing.T) {
 	g.want(t, "sendChatAction")
 	g.want(t, "sendMessage", "You said heard bytes of a.bin")
 
+	g.ups <- `{"update_id":9,"message":{"message_id":9,"chat":{"id":7},"text":"undo it","reply_to_message":{"message_id":1,"text":"shop: Long ago."}}}`
+	g.want(t, "sendChatAction")
+	g.want(t, "sendMessage", "You said undo it", "shop: Long ago.")
+
 	// A stranger who finds the bot gets nothing, not even an answer.
 	g.ups <- `{"update_id":4,"message":{"message_id":7,"chat":{"id":8},"text":"stop everything"}}`
 	g.quiet(t)

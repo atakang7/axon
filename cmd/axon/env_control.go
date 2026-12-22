@@ -67,7 +67,7 @@ func envProofHook(folder string) control.ProofHook {
 		}
 		if st.Cwd == "" && st.Project != "" {
 			// Spawned by project name: look where the worker worked.
-			if dir := resolveWorkerCwd(folder, control.SpawnSpec{Project: st.Project}); dir != folder {
+			if dir := runner.WorkDir(folder, control.SpawnSpec{Project: st.Project}); dir != folder {
 				st.Cwd = dir
 			}
 		}

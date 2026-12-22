@@ -55,7 +55,7 @@ func (d *ClaudeDriver) Open(_ context.Context, spec control.SpawnSpec, sessionID
 	if err != nil {
 		return nil, fmt.Errorf("claude runner unavailable: %w", err)
 	}
-	cwd := resolveCwd(d.BaseFolder, spec)
+	cwd := WorkDir(d.BaseFolder, spec)
 	resumeID := ""
 	// Only pass --resume if sessionID already looks like a persisted Claude UUID,
 	// not an auto-generated "worker-..." placeholder.
@@ -270,26 +270,26 @@ func exitReason(stderr, out string, err error) string {
 	return err.Error()
 }
 
-func resolveCwd(baseFolder string, spec control.SpawnSpec) string {
-	if c := strings.TrimSpace(spec.Cwd); c != "" {
-		if st, err := os.Stat(c); err == nil && st.IsDir() {
-			return c
-		}
+// WorkDir is the folder a worker starts in: the one asked for, else the
+// project's under baseFolder, else baseFolder. It is always absolute, because a
+// worker that is resumed later may start from somewhere else.
+func WorkDir(baseFolder string, spec control.SpawnSpec) string {
+	base := baseFolder
+	if abs, err := filepath.Abs(base); err == nil { // the working directory if empty
+		base = abs
 	}
-	if p := strings.TrimSpace(spec.Project); p != "" {
-		for _, cand := range []string{
-			p,
-			filepath.Join(baseFolder, p),
-			filepath.Join(baseFolder, "projects", p),
-		} {
-			if st, err := os.Stat(cand); err == nil && st.IsDir() {
-				return cand
+	for _, d := range []string{strings.TrimSpace(spec.Cwd), strings.TrimSpace(spec.Project)} {
+		if d == "" {
+			continue
+		}
+		for _, dir := range []string{filepath.Join(base, d), filepath.Join(base, "projects", d)} {
+			if filepath.IsAbs(d) {
+				dir = d
+			}
+			if info, err := os.Stat(dir); err == nil && info.IsDir() {
+				return dir
 			}
 		}
 	}
-	if baseFolder != "" {
-		return baseFolder
-	}
-	wd, _ := os.Getwd()
-	return wd
+	return base
 }

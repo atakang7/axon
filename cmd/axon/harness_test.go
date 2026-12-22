@@ -18,7 +18,15 @@ import (
 // TestMain lets the test binary stand in for the Node mentor bridge: copied
 // to a temp bin dir as "node", it is started with --mode=browser or
 // --mode=mentor and then answers as a minimal MCP server with no tools.
+//
+// With AXON_TEST_PIDS set it is axon itself, and leaves its process number in
+// that folder.
 func TestMain(m *testing.M) {
+	if dir := os.Getenv("AXON_TEST_PIDS"); dir != "" {
+		_ = os.WriteFile(filepath.Join(dir, fmt.Sprint(os.Getpid())), []byte(os.Getenv(envChildEnv)), 0o600)
+		main()
+		os.Exit(0)
+	}
 	if mode := os.Getenv("AXON_TEST_FAKE_CANDIDATE"); mode != "" {
 		os.Exit(fakeCandidate(mode, os.Args[1:]))
 	}

@@ -20,7 +20,7 @@ import (
 )
 
 // agentTelemetry owns live WHO/WHAT/HOW/WHY self-reporting for one Agent.
-// It publishes directly to the local axon-node daemon (127.0.0.1:EnvPort) on
+// It publishes directly to the local axon-node daemon (LocalEnvAddr) on
 // state transitions and a 10s heartbeat, with an atomic local file fallback so
 // every surface (TUI, VS Code, ACP, headless, -prompt) is automatically visible
 // to `axon voice` and any daemon observer without UI-layer plumbing.
@@ -57,7 +57,7 @@ func (a *Agent) startTelemetry() {
 		startedAt: time.Now(),
 		machine:   host,
 		id:        fmt.Sprintf("%s:%d", host, pid),
-		daemonURL: fmt.Sprintf("http://127.0.0.1:%d", EnvPort),
+		daemonURL: "http://" + LocalEnvAddr(),
 		voiceDir:  filepath.Join(filepath.Dir(EnvPath()), "voice"),
 		http:      netx.NewClient(netx.Options{Timeout: 1500 * time.Millisecond}),
 		notify:    make(chan struct{}, 1),
@@ -247,7 +247,7 @@ func (t *agentTelemetry) publish(ctx context.Context, card voice.AgentCard) {
 	if err != nil {
 		return
 	}
-	// 1. Primary: register with local daemon (127.0.0.1:EnvPort).
+	// 1. Primary: register with local daemon (LocalEnvAddr).
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, t.daemonURL+"/agents/register", bytes.NewReader(data))
 	if err == nil {
 		req.Header.Set("Content-Type", "application/json")
