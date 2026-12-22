@@ -11,6 +11,7 @@ import (
 )
 
 const (
+	maxSaidBytes  = 1200
 	hotWindowCap  = 10
 	coreFactsCap  = 25
 	foldBatchMin  = 4
@@ -98,8 +99,8 @@ func (m *CompanionMemory) Record(now time.Time, speaker, text string) {
 	if text == "" {
 		return
 	}
-	if len(text) > DefaultMaxSaidChars {
-		text = text[:DefaultMaxSaidChars]
+	if len(text) > maxSaidBytes {
+		text = strings.ToValidUTF8(text[:maxSaidBytes], "") // never half a letter
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()

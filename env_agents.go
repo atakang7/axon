@@ -129,8 +129,7 @@ func (d *EnvDaemon) handleAgentCmd(w http.ResponseWriter, r *http.Request) {
 	}
 	store := d.voiceStore()
 	cards := d.mergedAgents(r)
-	reg := &voice.FleetRegistry{Local: store}
-	card, ok := reg.Resolve(cards, id)
+	card, ok := voice.Resolve(cards, id)
 	if !ok {
 		http.Error(w, "agent not found", http.StatusNotFound)
 		return

@@ -117,7 +117,7 @@ func TestE2E_DistilledBrainAllDomainsAndStreamingAudio(t *testing.T) {
 		Audio: aud,
 		Browser: &desk.BrowserBridge{
 			HubURL: "http://chrome.local",
-			HTTP: &http.Client{Transport: rtFunc(func(r *http.Request) (*http.Response, error) {
+			HTTP: &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
 				rec := httptest.NewRecorder()
 				chromeMux.ServeHTTP(rec, r)
 				return rec.Result(), nil

@@ -143,8 +143,6 @@ func (b *Brain) HandleStream(ctx context.Context, said string, onToken func(delt
 	var sys strings.Builder
 	if b.StylePrompt != nil {
 		sys.WriteString(b.StylePrompt(prefs))
-	} else {
-		sys.WriteString(Persona)
 	}
 	sys.WriteString("\n\n")
 	sys.WriteString(operatorGuidance)
