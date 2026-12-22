@@ -88,7 +88,7 @@ func (c *phoneCaller) tell(ctx, turn context.Context, n feedback.News) {
 		case <-time.After(callGrace / 30):
 		}
 	}
-	if turn.Err() != nil || !c.news.Claim(ctx, n.ID) {
+	if turn.Err() != nil || !c.turn() || !c.news.Claim(ctx, n.ID) {
 		return
 	}
 	title := "Axon"
@@ -101,5 +101,12 @@ func (c *phoneCaller) tell(ctx, turn context.Context, n feedback.News) {
 			m.Caller = at + "/board"
 		}
 	}
-	c.phones.Send(ctx, m)
+	reached := c.phones.Send(ctx, m)
+	if !reached {
+		select {
+		case <-ctx.Done():
+		case <-time.After(callTurn):
+		}
+	}
+	c.news.Told(n.ID, reached)
 }

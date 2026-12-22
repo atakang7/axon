@@ -42,6 +42,9 @@ func TestATimerFromThePhoneRingsAfterACrash(t *testing.T) {
 	d.wait(t)
 	tg.reads(t, "Time's up: pasta.")
 
+	// The phone's answer gets back first. Without it nobody can know that it
+	// rang, and then it rings again rather than never.
+	time.Sleep(300 * time.Millisecond)
 	d.killDaemon()
 	time.Sleep(200 * time.Millisecond)
 	d.wait(t)

@@ -28,6 +28,7 @@ import (
 type Feedback interface {
 	Say(ctx context.Context, w feedback.Words) (feedback.Receipt, error)
 	Claim(ctx context.Context, id int64) bool
+	Told(id int64, reached bool)
 	Listen(ctx context.Context, each func(feedback.News))
 }
 
@@ -208,6 +209,8 @@ func (p *Phone) tell(ctx, turn context.Context, chat Chat, n feedback.News) {
 			text += "\n" + u
 		}
 	}
+	reached := false
+	defer func() { p.Feedback.Told(n.ID, reached) }()
 	var png []byte
 	if p.Picture != nil && n.Picture != "" {
 		png = p.Picture(ctx, n)
@@ -220,10 +223,12 @@ func (p *Phone) tell(ctx, turn context.Context, chat Chat, n feedback.News) {
 			return chat.Say(ctx, text, "", false)
 		})
 		if err == nil {
+			reached = true
 			return
 		}
 		if refused(err) {
 			if len(png) == 0 {
+				reached = true // it would refuse the same words again
 				return
 			}
 			png = nil // the words matter more than the picture

@@ -21,8 +21,13 @@ func TestAClosedPhoneIsCalled(t *testing.T) {
 	callGrace, callTurn = 300*time.Millisecond, 10*time.Millisecond
 	t.Cleanup(func() { callGrace, callTurn = grace, turn })
 	calls := make(chan int, 9)
+	var gone atomic.Bool
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
+		if gone.Load() {
+			w.WriteHeader(http.StatusGone)
+			return
+		}
 		calls <- len(b)
 	}))
 	defer srv.Close()
@@ -91,7 +96,8 @@ func TestAClosedPhoneIsCalled(t *testing.T) {
 	}
 
 	// Somebody at the computer hears it there, and the phone stays quiet.
-	go feedback.Local{Router: router}.Listen(t.Context(), func(n feedback.News) { router.Claim(n.ID) })
+	there, quit := context.WithCancel(t.Context())
+	go feedback.Local{Router: router}.Listen(there, func(n feedback.News) { router.Claim(n.ID) })
 	for end := time.Now().Add(5 * time.Second); router.Listeners() < 2 && time.Now().Before(end); {
 		time.Sleep(time.Millisecond)
 	}
@@ -100,5 +106,30 @@ func TestAClosedPhoneIsCalled(t *testing.T) {
 	case <-calls:
 		t.Error("told twice")
 	case <-time.After(callGrace * 2):
+	}
+
+	// The phone took no more calls: what it missed is told where they are.
+	quit()
+	for end := time.Now().Add(5 * time.Second); router.Listeners() > 1 && time.Now().Before(end); {
+		time.Sleep(time.Millisecond)
+	}
+	gone.Store(true)
+	router.Remind("The shop is open.", time.Now(), nil)
+	for end := time.Now().Add(5 * time.Second); places.Load() > 0 && time.Now().Before(end); {
+		time.Sleep(time.Millisecond)
+	}
+	heard := make(chan string, 9)
+	go feedback.Local{Router: router}.Listen(t.Context(), func(n feedback.News) {
+		if router.Claim(n.ID) {
+			heard <- n.Line
+		}
+	})
+	select {
+	case line := <-heard:
+		if line != "The shop is open." {
+			t.Errorf("heard %q", line)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("the news is lost with the phone")
 	}
 }

@@ -132,8 +132,20 @@ func runEnv(args []string) error {
 		mgr.SetDoes(func(machine string) []string { return does(group, machine) })
 		go group.Run(ctx)
 	}
-	go ph.Run(ctx)
-	go calls.Run(ctx)
+	// What could not be told by the end is told after it: they get to say so.
+	telling, enough := context.WithCancel(ctx)
+	var told sync.WaitGroup
+	told.Go(func() { ph.Run(telling) })
+	told.Go(func() { calls.Run(telling) })
+	defer func() {
+		enough()
+		done := make(chan struct{})
+		go func() { told.Wait(); close(done) }()
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+		}
+	}()
 	ctx, swapped := envKeepUpdated(ctx, func() int64 {
 		return d.Busy() + int64(workingAgents(mgr)+cycles.Running())
 	})

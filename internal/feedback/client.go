@@ -16,8 +16,8 @@ import (
 	"github.com/atakang7/axon/v2/internal/netx"
 )
 
-// Local is the Router as a plugin in the same process sees it: the same three
-// methods as Client.
+// Local is the Router as a plugin in the same process sees it: the methods of
+// Client, but a claim ends with Told, as the way to the user can fail.
 type Local struct {
 	*Router
 	// From is where a new listener starts, when that is not now: somebody
@@ -25,7 +25,7 @@ type Local struct {
 	From func() time.Time
 }
 
-func (l Local) Claim(_ context.Context, id int64) bool { return l.Router.Claim(id) }
+func (l Local) Claim(_ context.Context, id int64) bool { return l.Router.claim(id) }
 
 // Listen calls each for every piece of news from now on, until ctx ends.
 func (l Local) Listen(ctx context.Context, each func(News)) {

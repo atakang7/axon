@@ -140,3 +140,28 @@ func TestNewsIsToldAfterTheClockWasSetBack(t *testing.T) {
 		t.Errorf("heard %q", heard)
 	}
 }
+
+// A phone that could not be reached before Axon was started anew leaves the
+// result to be told after it.
+func TestNewsThatDidNotReachThemIsNewsAgain(t *testing.T) {
+	ctx := context.Background()
+	memory := stream.New()
+	r := New(Mesh{Manager: control.NewManager("pc", nil)})
+	r.Keep(memory, "")
+	r.Claim(r.Tell(control.WorkCard{ID: "1", Machine: "pc", Headline: "The blog is up"}).ID)
+	c := control.WorkCard{ID: "2", Machine: "pc", Headline: "The shop is open", CreatedAt: time.Now()}
+	n := r.Tell(c)
+	l := Local{Router: r}
+	if !l.Claim(ctx, n.ID) || l.Claim(ctx, n.ID) {
+		t.Fatal("not claimed once")
+	}
+	r.Told(n.ID, false)
+	again := New(Mesh{Manager: control.NewManager("pc", nil)})
+	again.Keep(memory, "")
+	if n := again.Tell(c); n.Line == "" || !again.Claim(n.ID) {
+		t.Fatalf("lost: %+v", n)
+	}
+	if again.Claim(again.Tell(c).ID) {
+		t.Fatal("told twice")
+	}
+}

@@ -2,6 +2,7 @@ package feedback
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -26,7 +27,7 @@ type News struct {
 
 	card control.WorkCard
 	told func()
-	late bool // from before a restart
+	late bool // from before a restart, or it did not reach the user
 }
 
 // keepNews is how much a listener that was away can catch up on.
@@ -87,39 +88,65 @@ func (r *Router) publish(n News) News {
 // Only the first to ask gets true, so nothing is ever told twice. From then on
 // "it" means that result.
 func (r *Router) Claim(id int64) bool {
-	n, ok := r.claim(id)
+	ok := r.claim(id)
 	if ok {
-		r.Tally.told(n.card)
-		r.remember("Axon Voice", n.Line)
-	}
-	if ok && n.told != nil {
-		n.told()
+		r.Told(id, true)
 	}
 	return ok
 }
 
-func (r *Router) claim(id int64) (News, bool) {
+// Told ends a claim that takes a while: whether the news reached the user. When
+// it did not, it is news again, for whoever can reach them next.
+func (r *Router) Told(id int64, reached bool) {
+	r.mu.Lock()
+	i := slices.IndexFunc(r.news, func(n News) bool { return n.ID == id })
+	if i < 0 {
+		r.mu.Unlock()
+		return
+	}
+	n := r.news[i]
+	if !reached {
+		r.news = slices.Delete(slices.Clone(r.news), i, i+1)
+		delete(r.claimed, id)
+	}
+	r.mu.Unlock()
+	if reached {
+		r.Tally.told(n.card)
+		r.remember("Axon Voice", n.Line)
+		if n.told != nil {
+			n.told()
+		}
+		return
+	}
+	if k := n.key(); k != "" {
+		_ = r.known.Forget(k, time.Now().Add(keepTold))
+	}
+	n.late = true
+	r.publish(n)
+}
+
+func (r *Router) claim(id int64) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.claimed[id] {
-		return News{}, false
+		return false
 	}
 	for _, n := range r.news {
 		if n.ID == id {
 			r.claimed[id] = true
 			if k := n.key(); k != "" {
 				if r.heard(k) {
-					return News{}, false
+					return false
 				}
 				_ = r.known.SayUntil(k, true, time.Now().Add(keepTold))
 			}
 			if !n.Asked {
 				r.show(n.card)
 			}
-			return n, true
+			return true
 		}
 	}
-	return News{}, false
+	return false
 }
 
 // Listeners is how many plugins are waiting for news right now.

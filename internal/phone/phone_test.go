@@ -148,6 +148,8 @@ func (f *fakeFeedback) Claim(_ context.Context, id int64) bool {
 	return !taken
 }
 
+func (f *fakeFeedback) Told(int64, bool) {}
+
 func (f *fakeFeedback) Listen(ctx context.Context, each func(feedback.News)) {
 	for {
 		select {
