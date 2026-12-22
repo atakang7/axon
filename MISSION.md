@@ -172,6 +172,12 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- **A machine that slept took the phone chat from the computer it belongs to.**
+  It counted its own silence as the other's. Now a machine is off only when it
+  was asked again and again for that long and did not answer. Found while
+  reading a Windows run in which the wrong machine answered; that this was the
+  cause there is likely, not proven (two overloaded runs here did not repeat it).
+
 - **Axon knew the title of the window in front of the user, not the project
   behind it**, so where "make this blue" went was left to the model's guess. The
   project is now read from the title, and two that fit equally count as none.

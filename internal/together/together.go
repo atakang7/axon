@@ -53,6 +53,10 @@ type other struct {
 	Machine
 	seen time.Time
 	tag  string
+	// Unanswered questions since it was last heard: when the first and the
+	// latest were asked. Silence alone proves nothing: it is this machine that
+	// was asleep, or too busy to ask.
+	first, last time.Time
 	doing
 }
 
@@ -68,7 +72,7 @@ type packet struct {
 
 var (
 	Every = 5 * time.Second  // how often the others are asked
-	Gone  = 20 * time.Second // not heard from for this long: it is off
+	Gone  = 20 * time.Second // no answer for this long, however often asked: it is off
 	wait  = 4 * time.Second
 )
 
@@ -118,9 +122,20 @@ func (g *Group) meet(ctx context.Context) {
 }
 
 func (g *Group) ask(ctx context.Context, o *other) {
+	asked := time.Now()
 	g.mu.Lock()
-	m, tag := o.Machine, o.tag
+	m, tag, seen := o.Machine, o.tag, o.seen
 	g.mu.Unlock()
+	defer func() {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		if !o.seen.Equal(seen) {
+			return
+		}
+		if o.last = asked; o.first.IsZero() {
+			o.first = asked
+		}
+	}()
 	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(m.BaseURL, "/")+"/v1/together", nil)
@@ -172,6 +187,7 @@ func (g *Group) ask(ctx context.Context, o *other) {
 
 func (g *Group) heardLocked(o *other, d doing) {
 	o.seen, o.doing = time.Now(), d
+	o.first, o.last = time.Time{}, time.Time{}
 	for _, j := range d.Jobs {
 		g.did[j] = o.seen
 	}
@@ -194,7 +210,7 @@ func (g *Group) Mine(job, home string) bool {
 		return strings.ToLower(name)
 	}
 	for _, o := range g.others {
-		if o.seen.IsZero() || time.Since(o.seen) > Gone {
+		if o.seen.IsZero() || !o.last.IsZero() && o.last.Sub(o.first) >= Gone-Every {
 			continue
 		}
 		if rank(o.Name) < rank(g.Self) {

@@ -33,9 +33,9 @@ func (w words) Merge(_ string, raw json.RawMessage) error {
 }
 
 func TestTheMachinesKnowTheSameAndShareTheWork(t *testing.T) {
-	was := Gone
-	Gone = 300 * time.Millisecond
-	defer func() { Gone = was }()
+	wasGone, wasEvery := Gone, Every
+	Gone, Every = 300*time.Millisecond, 50*time.Millisecond
+	defer func() { Gone, Every = wasGone, wasEvery }()
 	ctx := context.Background()
 	var at []Machine
 	jobs := map[string][]string{}
@@ -78,9 +78,14 @@ func TestTheMachinesKnowTheSameAndShareTheWork(t *testing.T) {
 		}
 	}
 	who("pc")
+	time.Sleep(Gone + 50*time.Millisecond)
+	who("pc") // they slept through it: that does not make it off
 	pcSrv.CloseClientConnections()
 	pcSrv.Config.Handler = http.NotFoundHandler()
-	time.Sleep(Gone + 50*time.Millisecond)
+	attic.meet(ctx)
+	lab.meet(ctx)
+	who("pc") // one question without an answer can be a network just waking up
+	time.Sleep(Gone)
 	attic.meet(ctx)
 	lab.meet(ctx)
 	who("attic")
