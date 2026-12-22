@@ -80,9 +80,12 @@ new part joins by listening. Where the code still falls short of it:
   flows one way to voice, phone, site and editor.
 - Work has one door: an agent, a timer and checked work are started, listed and
   stopped the same way. Projects (places) and what Axon knows (memory) keep a
-  door each on purpose: they are not work. Not flat yet: results, live steps
-  and the user's replies still travel on separate streams (`/v1/events`,
-  `/v1/feedback`, `/v1/cards`), and memory is a file beside them.
+  door each on purpose: they are not work. What the user says and what the
+  user should hear have one door too (`/v1/feedback`), and what passes there is
+  remembered. The live steps of one machine (`/v1/events`) stay apart on
+  purpose: a phone or an editor would wake for every step of every agent. Not
+  flat yet: news lives in the daemon's working memory, so what finished while
+  it was down is not told.
 
 Move one at a time, delete the old path in the same change, and keep the tests
 green. If the code grows, a layer was added, not a foundation.
@@ -170,6 +173,10 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 ## Log
 
 Newest first: what was tried, what broke, what changed.
+
+- **Axon remembers what you say, wherever you say it.** Voice and phone kept a shared memory, each writing its own part, while words typed on the board, in the editor or on a page were in nobody's memory: asked aloud "did you make it darker?", Axon knew of no such wish. Every reply and all news already pass through one place, so that place now remembers them, and the voice's and the phone's own copies of the job are gone.
+
+- **One result per piece of work, and one way to answer it.** Checked work showed "built it" as a result of its own beside the real outcome, and two places had to ask the cycle engine whether to stay quiet. A step is now marked on the work itself, so nobody asks. Replies typed on the board skipped the path voice, phone and editor share, so "undo that" typed there went to the agent as a request; now they take the same path and the board shows the same answer. Trying that in a browser showed that undo never worked when Axon was started inside the project's own folder: it was taken for the folder that holds all projects. A git repository is now always a project.
 
 - **Checked work is one thing under way, not a second list.** It had its own address and its own box. Now the shared list says "being checked by claude, round 2" on the agent itself, on every machine. The box was also the only place that said a check had broken, or that a restart had cut it off; both are now told like any other result. Trying it in a browser showed that the page never drew the step, which no test had noticed. The program did not get smaller: what the second list took away, telling the failures put back.
 - **Timers are under way like any other work.** They had their own address, client and list. Now a timer is started, listed and stopped through the same door as an agent, the board shows it, and a timer shared by two machines appears once. 52 lines of program fewer.

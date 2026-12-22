@@ -67,7 +67,6 @@ func (j *voiceHub) tellNews(ctx context.Context, src newsSource, d newsDesk) {
 			if !src.Claim(ctx, n.ID) {
 				return false
 			}
-			j.remember("Axon Voice: " + n.Line)
 			if show {
 				d.Open(n.URL)
 			}

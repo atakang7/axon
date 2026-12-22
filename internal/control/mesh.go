@@ -102,6 +102,7 @@ func (m *Manager) MeshOverview(ctx context.Context, openCardsOnly bool) MeshOver
 	}
 	wg.Wait()
 
+	allCards = slices.DeleteFunc(allCards, func(c WorkCard) bool { return c.Status == CardRound })
 	sort.Slice(allCards, func(i, j int) bool { return allCards[i].CreatedAt.After(allCards[j].CreatedAt) })
 	if allCards == nil {
 		allCards = []WorkCard{}

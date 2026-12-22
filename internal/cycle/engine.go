@@ -175,17 +175,6 @@ func (e *Engine) Running() int {
 	return n
 }
 
-// Owns reports whether agentID is working inside a running Cycle. Its rounds
-// are the Cycle's own business: the user hears the outcome.
-func (e *Engine) Owns(agentID string) bool {
-	for _, st := range e.List() {
-		if st.Status == StatusRunning && (st.BuilderAgentID == agentID || st.VerifierAgentID == agentID) {
-			return true
-		}
-	}
-	return false
-}
-
 // Start spawns the builder spec describes, with an agent that checks its work,
 // and returns the builder. It is control.Manager's answer to a spec with Check.
 func (e *Engine) Start(ctx context.Context, spec control.SpawnSpec) (control.AgentState, error) {
@@ -417,7 +406,7 @@ func (e *Engine) runAndWaitTurn(ctx context.Context, who, partner member, prompt
 	if err != nil {
 		return before, err
 	}
-	if _, err := who.Send(ctx, who.id, control.SendRequest{Prompt: prompt, Mode: control.ModeQueue, Continues: true, About: about, Wrong: wrong}); err != nil {
+	if _, err := who.Send(ctx, who.id, control.SendRequest{Prompt: prompt, Mode: control.ModeQueue, Continues: true, Round: true, About: about, Wrong: wrong}); err != nil {
 		if errors.Is(err, control.ErrNotFound) {
 			err = errLetGo
 		}

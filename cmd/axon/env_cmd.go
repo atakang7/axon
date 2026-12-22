@@ -18,6 +18,7 @@ import (
 	"github.com/atakang7/axon/v2/internal/feedback"
 	"github.com/atakang7/axon/v2/internal/persona"
 	"github.com/atakang7/axon/v2/internal/timers"
+	"github.com/atakang7/axon/v2/internal/voice"
 )
 
 // runEnv is `axon env`: this machine's environment daemon.
@@ -63,9 +64,11 @@ func runEnv(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	mgr, cycles := newEnvControl(opts, newControlWorkerFactory(opts.folder), envStateDir())
-	work := feedback.Mesh{Manager: mgr, Quiet: cycles.Owns}
+	work := feedback.Mesh{Manager: mgr}
 	router := feedback.New(work)
 	router.Tally = &feedback.Tally{File: filepath.Join(envStateDir(), "trust.json")}
+	memory := voice.LoadCompanionMemory(voiceDir())
+	router.Remember = func(speaker, text string) { memory.Record(time.Now(), speaker, text) }
 	d := &axon.EnvDaemon{
 		Name:     opts.name,
 		Folder:   opts.folder,

@@ -83,6 +83,7 @@ func (r *Router) Claim(id int64) bool {
 	n, ok := r.claim(id)
 	if ok {
 		r.Tally.told(n.card)
+		r.remember("Axon Voice", n.Line)
 	}
 	if ok && n.told != nil {
 		n.told()

@@ -162,19 +162,27 @@ func TestFollowTellsNewResultsOnceAndSkipsQuietOnes(t *testing.T) {
 	}
 	_, _ = before.PublishCard(context.Background(), control.WorkCard{Headline: "Old"})
 	time.Sleep(2 * time.Millisecond)
-	m := control.NewManager("pc", nil) // Axon starts again, and something ends before anybody listens
+	m := control.NewManager("pc", func(context.Context, control.SpawnSpec, string) (control.WorkerHandle, error) {
+		return holdWorker{}, nil
+	}) // Axon starts again, and something ends before anybody listens
 	if err := m.EnablePersistence(disk); err != nil {
 		t.Fatal(err)
 	}
 	_, _ = m.PublishCard(context.Background(), control.WorkCard{Headline: "Early"})
-	mesh := Mesh{Manager: m, Quiet: func(id string) bool { return id == "round" }}
+	mesh := Mesh{Manager: m}
 	r := New(mesh)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { mesh.Follow(ctx, r); close(done) }()
 	defer func() { cancel(); <-done }()
+	defer m.Stop(context.Background(), "all")
+	round, err := m.Spawn(ctx, control.SpawnSpec{Name: "round"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = m.Send(ctx, round.ID, control.SendRequest{Prompt: "a step of checked work", Round: true})
 	time.Sleep(100 * time.Millisecond) // the follower reads what is already there
-	for _, c := range []control.WorkCard{{Headline: "Round", AgentID: "round"}, {Headline: "New"}, {Headline: "Newer"}} {
+	for _, c := range []control.WorkCard{{Headline: "Round", AgentID: round.ID}, {Headline: "New"}, {Headline: "Newer"}} {
 		if _, err := m.PublishCard(ctx, c); err != nil {
 			t.Fatal(err)
 		}
@@ -188,6 +196,17 @@ func TestFollowTellsNewResultsOnceAndSkipsQuietOnes(t *testing.T) {
 		t.Fatalf("heard %q", got)
 	}
 }
+
+// holdWorker works until it is stopped.
+type holdWorker struct{}
+
+func (holdWorker) PID() int { return 1 }
+func (holdWorker) Step(ctx context.Context, _ string, _ func(string)) (string, error) {
+	<-ctx.Done()
+	return "", ctx.Err()
+}
+func (holdWorker) Configure(control.ConfigPatch) error { return nil }
+func (holdWorker) Close() error                        { return nil }
 
 // cutPlane is another machine whose connection the test can cut.
 type cutPlane struct {

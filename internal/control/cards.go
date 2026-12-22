@@ -27,6 +27,7 @@ type CardStatus string
 const (
 	CardOpen     CardStatus = "open"
 	CardResolved CardStatus = "resolved"
+	CardRound    CardStatus = "round" // a step of checked work: for the checker, not for the user
 )
 
 // Artifact is one visual or inspectable attachment on a WorkCard.
@@ -102,6 +103,13 @@ func (m *Manager) PublishCard(_ context.Context, card WorkCard) (WorkCard, error
 		card.Machine = m.machine
 	}
 	card.Status = CardOpen
+	if w, err := m.resolve(card.AgentID); err == nil && card.AgentID != "" && card.CycleID == "" {
+		w.mu.Lock()
+		if w.state.Round && w.state.Status == StatusWorking {
+			card.Status = CardRound
+		}
+		w.mu.Unlock()
+	}
 	card.CreatedAt = now
 
 	m.mu.Lock()

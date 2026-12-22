@@ -64,6 +64,7 @@ type queuedPrompt struct {
 	prompt    string
 	continues bool
 	about     string   // the work itself, when the prompt says more
+	round     bool     // a step of checked work
 	tried     []string // who could not go on with it
 	handed    bool     // it says so already
 }
@@ -623,6 +624,7 @@ func (m *Manager) runWorkerLoop(w *managedWorker) {
 		}
 		w.state.Status = StatusWorking
 		w.state.Turn++
+		w.state.Round = next.round
 		w.state.CurrentStep = "thinking"
 		w.state.CurrentTool = ""
 		w.state.LastUserInput = clipText(next.prompt, 200)
@@ -866,13 +868,13 @@ func (m *Manager) Send(ctx context.Context, agentID string, req SendRequest) (Se
 	interrupted := false
 	if mode == ModeSteer {
 		// Replace any stale queued work and interrupt an active turn immediately.
-		w.queue = []queuedPrompt{{prompt: prompt, continues: req.Continues, about: req.About}}
+		w.queue = []queuedPrompt{{prompt: prompt, continues: req.Continues, about: req.About, round: req.Round}}
 		if w.state.Status == StatusWorking {
 			w.state.Status = StatusInterrupting
 			interrupted = true
 		}
 	} else {
-		w.queue = append(w.queue, queuedPrompt{prompt: prompt, continues: req.Continues, about: req.About})
+		w.queue = append(w.queue, queuedPrompt{prompt: prompt, continues: req.Continues, about: req.About, round: req.Round})
 	}
 	depth := len(w.queue)
 	id := w.state.ID

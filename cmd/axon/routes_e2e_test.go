@@ -136,6 +136,10 @@ func TestEveryDaemonRoute(t *testing.T) {
 		want(t, "POST", "/v1/cards/nothing/reply", `{"text":"x"}`, 404, "")
 		want(t, "POST", "/v1/feedback", `{}`, 400, "")
 		want(t, "POST", "/v1/feedback", `nonsense`, 400, "invalid")
+		want(t, "POST", "/v1/feedback", `{"card_id":"c1","text":"darker","about":"the button"}`, 200, "Noted")
+		if said, err := os.ReadFile(filepath.Join(e.userDir, "voice", "memory.json")); err != nil || !strings.Contains(string(said), `About \"The shop is ready\": darker (pointing at the button)`) {
+			t.Errorf("Axon does not remember what was typed: %s %v", said, err)
+		}
 	})
 
 	t.Run("everything the board asks for", func(t *testing.T) {
@@ -149,8 +153,11 @@ func TestEveryDaemonRoute(t *testing.T) {
 			if strings.HasSuffix(path, "/") || strings.HasSuffix(path, "=") {
 				path += "x" + a[2]
 			}
-			if _, out := d.call(t, "GET", path, ""); strings.Contains(out, "404 page not found") {
-				t.Errorf("the board asks for %s, which is not there", path)
+			const none = "404 page not found"
+			if _, out := d.call(t, "GET", path, ""); strings.Contains(out, none) {
+				if _, out = d.call(t, "POST", path, "{}"); strings.Contains(out, none) {
+					t.Errorf("the board asks for %s, which is not there", path)
+				}
 			}
 		}
 	})

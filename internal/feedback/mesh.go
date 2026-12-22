@@ -13,9 +13,6 @@ import (
 // Mesh is Work across this machine and every other one it can reach.
 type Mesh struct {
 	Manager *control.Manager
-	// Quiet marks agents whose results are not for the user, such as the
-	// rounds of work still being checked. Optional.
-	Quiet func(agentID string) bool
 }
 
 func (m Mesh) Cards(ctx context.Context) []control.WorkCard {
@@ -89,7 +86,7 @@ func (m Mesh) followOne(ctx context.Context, r *Router, cp control.ControlPlane,
 				continue
 			}
 			last = c.CreatedAt
-			if !started || (m.Quiet != nil && c.CycleID == "" && m.Quiet(c.AgentID)) {
+			if !started || c.Status == control.CardRound {
 				continue
 			}
 			c.Machine = machine // the name it is reached by
@@ -100,7 +97,7 @@ func (m Mesh) followOne(ctx context.Context, r *Router, cp control.ControlPlane,
 	failed := map[string]string{} // by agent, the failure last seen
 	fail := func(a control.AgentState, tell bool) {
 		key := fmt.Sprint(a.Turn, a.LastError)
-		if failed[a.ID] != key && tell && (m.Quiet == nil || !m.Quiet(a.ID)) {
+		if failed[a.ID] != key && tell && !a.Round {
 			r.Tell(trouble(machine, a))
 		}
 		failed[a.ID] = key

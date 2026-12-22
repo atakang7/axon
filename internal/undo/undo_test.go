@@ -199,6 +199,10 @@ func TestWhatIsNotAProjectIsNotCopied(t *testing.T) {
 			t.Errorf("%s: %v", dir, err)
 		}
 	}
+	f.put(".git/HEAD", "ref: refs/heads/main") // Axon was started inside the project
+	if _, err := s.Save(context.Background(), f.dir); err != nil {
+		t.Errorf("a repository: %v", err)
+	}
 	home, _ := os.UserHomeDir()
 	if _, err := s.Save(context.Background(), home); !errors.Is(err, ErrTooBig) {
 		t.Errorf("home: %v", err)

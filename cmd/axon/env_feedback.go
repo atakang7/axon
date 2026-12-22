@@ -77,7 +77,6 @@ func newPhone(mgr *control.Manager, router *feedback.Router, g *together.Group) 
 		Picture: func(ctx context.Context, n feedback.News) []byte {
 			return loadPicture(ctx, mgr, n)
 		},
-		Told: func(line string) { hub.memory().Record(time.Now(), "Axon Voice", line) },
 	}
 	if g != nil {
 		p.Feedback = feedback.Local{Router: router, From: func() time.Time { return g.LastDone(jobPhone) }}

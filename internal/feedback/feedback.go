@@ -46,6 +46,9 @@ type Words struct {
 	URL     string `json:"url,omitempty"`   // the page it was said on
 	File    string `json:"file,omitempty"`  // the file it was said on
 	About   string `json:"about,omitempty"` // the part pointed at: an element, some lines
+	// Heard is set when Axon itself passes on what the user told it, so it
+	// remembers those words already.
+	Heard bool `json:"heard,omitempty"`
 }
 
 // Receipt says who got the words.
@@ -90,6 +93,9 @@ type Router struct {
 	Page func(machine, live string) string
 	// Tally counts how often "done" was true. Optional; set it before use.
 	Tally *Tally
+	// Remember keeps what was said, wherever that was: on a page, in the editor,
+	// by phone or aloud. Optional; set it before use.
+	Remember func(speaker, text string)
 
 	work Work
 
@@ -165,7 +171,24 @@ func (r *Router) Say(ctx context.Context, w Words) (Receipt, error) {
 			line = fmt.Sprintf("Undone. %d files are as they were before.", n)
 		}
 	}
+	if !w.Heard {
+		said := w.Text
+		if said == "" {
+			said = w.Action
+		}
+		if w.About != "" {
+			said += " (pointing at " + w.About + ")"
+		}
+		r.remember("User", fmt.Sprintf("About %q: %s", card.Headline, said))
+		r.remember("Axon Voice", line)
+	}
 	return Receipt{Card: got, Line: line}, nil
+}
+
+func (r *Router) remember(speaker, text string) {
+	if r.Remember != nil {
+		r.Remember(speaker, text)
+	}
 }
 
 // undoWords recognises the plain wish to take a result back. Anything with more

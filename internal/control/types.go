@@ -55,6 +55,7 @@ type AgentState struct {
 	CurrentTool   string      `json:"current_tool,omitempty"`
 	QueueDepth    int         `json:"queue_depth,omitempty"`
 	Turn          int         `json:"turn,omitempty"`
+	Round         bool        `json:"round,omitempty"` // this turn is a step of checked work: its outcome is for the user, the step is not
 	LastUserInput string      `json:"last_user_input,omitempty"`
 	LastSummary   string      `json:"last_summary,omitempty"`
 	LastReply     string      `json:"last_reply,omitempty"` // the last turn's answer, up to maxReply
@@ -143,6 +144,8 @@ type SendRequest struct {
 	Continues bool `json:"continues,omitempty"`
 	// About is the work itself, when Prompt says more than that.
 	About string `json:"about,omitempty"`
+	// Round says that this is a step of checked work.
+	Round bool `json:"round,omitempty"`
 	// Wrong says that the agent's last piece of work was not right.
 	Wrong bool `json:"wrong,omitempty"`
 }

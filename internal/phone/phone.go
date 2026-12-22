@@ -46,8 +46,6 @@ type Phone struct {
 	Link func(feedback.News) string
 	// Picture loads what a result looks like. Optional.
 	Picture func(context.Context, feedback.News) []byte
-	// Told is called with each line the user got here. Optional.
-	Told func(line string)
 	// File is where the pairing is kept, and Pictures where the photos and
 	// files the user sends go.
 	File, Pictures string
@@ -218,9 +216,6 @@ func (p *Phone) tell(ctx, turn context.Context, bot Bot, chat int64, n feedback.
 			return bot.send(ctx, chat, text, 0, false)
 		})
 		if err == nil {
-			if p.Told != nil {
-				p.Told(n.Line)
-			}
 			return
 		}
 		if refused(err) {

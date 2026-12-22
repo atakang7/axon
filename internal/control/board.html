@@ -148,8 +148,8 @@ function drawCard(c){
   const files = (c.artifacts||[]).filter(a => a.type !== 'image' && a.href !== c.live_url && fileURL(c, a));
   const box = h('input', {placeholder: c.question ? 'Answer' : 'Ask for a change', value: drafts[k]||'', 'aria-label':'Reply'});
   box.oninput = () => drafts[k] = box.value;
-  const reply = (action, text) => async () => { await api(c.machine, 'cards/' + encodeURIComponent(c.id) + '/reply', 'POST', {action, text}); delete drafts[k]; box.value = ''; };
-  const send = button('Reply', '', async () => { if (!box.value.trim()) { box.focus(); return; } await reply('revise', box.value.trim())(); });
+  const reply = (action, text) => async () => { toast((await api('', 'feedback', 'POST', {card_id:c.id, machine:c.machine||'', action, text})).line); delete drafts[k]; box.value = ''; };
+  const send = button('Reply', '', async () => { if (!box.value.trim()) { box.focus(); return; } await reply('', box.value.trim())(); });
   box.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) send.click(); };
   const diff = c.diff_text && h('details', {open: !!diffOpen[k]}, h('summary', {}, 'Changes' + (c.diff_stat ? ': ' + c.diff_stat.trim().split('\n').pop().trim() : '')));
   if (diff) { const fill = () => { diffOpen[k] = diff.open; if (diff.open && !diff._full) { diff._full = true; diff.append(diffView(c.diff_text)); } }; diff.ontoggle = fill; fill(); }

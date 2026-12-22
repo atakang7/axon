@@ -372,6 +372,7 @@ func (c *Coordinator) execBoardCards(ctx context.Context, rawArgs string) (strin
 			Action:  in.ReplyAction,
 			CardID:  strings.TrimSpace(in.CardID),
 			Project: strings.TrimSpace(in.Project),
+			Heard:   true,
 		})
 		if err != nil {
 			return errJSON(err), "reply FAILED: " + err.Error()

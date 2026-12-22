@@ -116,34 +116,46 @@ func TestCycleOutcomeIsSavedBeforeItIsShown(t *testing.T) {
 	}
 }
 
-func TestTheEngineKnowsWhoWorksForACycle(t *testing.T) {
-	release := make(chan struct{})
-	mgr := control.NewManager("m", func(context.Context, control.SpawnSpec, string) (control.WorkerHandle, error) {
-		return funcWorker(func(string) (string, error) { <-release; return "VERDICT: PASS", nil }), nil
+// The user asked for one thing: what each round made is for the checker, and
+// the outcome is the only result shown.
+func TestOnlyTheOutcomeIsShown(t *testing.T) {
+	checks := 0
+	mgr := control.NewManager("m", func(_ context.Context, s control.SpawnSpec, _ string) (control.WorkerHandle, error) {
+		if s.Role != RoleVerifier {
+			return funcWorker(func(string) (string, error) { return "built", nil }), nil
+		}
+		return funcWorker(func(string) (string, error) {
+			if checks++; checks == 1 {
+				return "VERDICT: REVISE", nil
+			}
+			return "VERDICT: PASS", nil
+		}), nil
 	})
 	defer mgr.Stop(context.Background(), "all")
-	eng := NewEngine(mgr, nil, &slowDisk{})
+	mgr.SetProofHook(func(_ context.Context, st control.AgentState, _ control.Turn) *control.WorkCard {
+		return &control.WorkCard{Headline: "built it", LiveURL: "http://127.0.0.1:1/"}
+	})
+	eng := NewEngine(mgr, nil, mgr)
 	eng.pollDur = time.Millisecond
-	if _, err := eng.Start(context.Background(), control.SpawnSpec{InitialPrompt: "g", Runner: "axon",
-		Check: &control.Check{Runner: "axon"}}); err != nil {
+	b, err := eng.Start(context.Background(), control.SpawnSpec{InitialPrompt: "g", Name: "shop", Check: &control.Check{}})
+	if err != nil {
 		t.Fatal(err)
 	}
-	builder := ""
-	for start := time.Now(); builder == ""; time.Sleep(time.Millisecond) {
-		if builder = eng.List()[0].BuilderAgentID; time.Since(start) > 3*time.Second {
-			t.Fatal("no builder")
+	shown := func() []control.WorkCard { return mgr.MeshOverview(context.Background(), false).Cards }
+	eventually(t, "the check passes", func() bool {
+		for _, c := range shown() {
+			if c.CycleID == "" {
+				t.Fatalf("a round was shown: %+v", c)
+			}
 		}
+		return eng.Running() == 0
+	})
+	if got := shown(); len(got) != 1 || got[0].Status != control.CardOpen || got[0].LiveURL == "" {
+		t.Fatalf("shown %+v", got)
 	}
-	if eng.Running() != 1 || !eng.Owns(builder) || eng.Owns("someone-else") {
-		t.Fatalf("running %d, owns builder %v", eng.Running(), eng.Owns(builder))
+	// What the user asks of the same agent afterwards is theirs to see.
+	if _, err := mgr.Send(context.Background(), b.ID, control.SendRequest{Prompt: "darker"}); err != nil {
+		t.Fatal(err)
 	}
-	close(release)
-	for start := time.Now(); eng.Running() != 0; time.Sleep(time.Millisecond) {
-		if time.Since(start) > 3*time.Second {
-			t.Fatal("cycle never finished")
-		}
-	}
-	if eng.Owns(builder) {
-		t.Fatal("a finished cycle still owns its builder")
-	}
+	eventually(t, "the next result is shown", func() bool { return len(shown()) == 2 })
 }

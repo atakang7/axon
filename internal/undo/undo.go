@@ -28,8 +28,9 @@ import (
 // Store holds the copies of all folders, under Dir.
 type Store struct {
 	Dir string
-	// Not lists folders that are never copied, such as the one all projects
-	// are in. The home folder and a drive's root never are.
+	// Not lists folders that are not copied unless they are a git repository,
+	// such as the one all projects are in. The home folder and a drive's root
+	// never are.
 	Not []string
 
 	mu    sync.Mutex
@@ -44,7 +45,7 @@ var (
 )
 
 // ErrTooBig means that a folder is no project, or too large to copy.
-var ErrTooBig = errors.New("this folder is too large to keep a copy of")
+var ErrTooBig = errors.New("this folder is no project, or too large to keep a copy of")
 
 // ChangedSinceError lists files that were changed again after the work that is
 // to be undone. Nothing was touched.
@@ -167,7 +168,11 @@ func (s *Store) open(ctx context.Context, dir string) (*repo, error) {
 		return nil, errors.New(dir + " is not a folder")
 	}
 	home, _ := os.UserHomeDir()
-	for _, no := range append([]string{home, filepath.VolumeName(dir) + string(filepath.Separator)}, s.Not...) {
+	never := []string{home, filepath.VolumeName(dir) + string(filepath.Separator)}
+	if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil { // else it is a project itself
+		never = append(never, s.Not...)
+	}
+	for _, no := range never {
 		if no == "" {
 			continue
 		}
