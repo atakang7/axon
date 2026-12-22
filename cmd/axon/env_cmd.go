@@ -111,7 +111,7 @@ func runEnv(args []string) error {
 	go work.Follow(ctx, router)
 	// Places away from the computer listen too, but nobody hears them there.
 	user := hands{desk.NewPlatformDesktop(), group, func() bool { return router.Listeners() > int(places.Load()) }}
-	ph := newPhone(mgr, router, group, &places, user)
+	ph := newPhone(ctx, mgr, router, group, &places, user)
 	router.Ask, d.Hand = ph.Ask, user
 	calls := &phoneCaller{phones: page.phones, added: page.added, news: remoteNews{feedback.Local{Router: router}, &places}, away: user.away, at: func(ctx context.Context) string { return addressOnNetwork(ctx, ownNetwork, opts.listen) }}
 	if group != nil {

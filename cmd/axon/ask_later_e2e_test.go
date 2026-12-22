@@ -1,0 +1,55 @@
+package main
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+)
+
+// Said on the phone while the model is out of reach, with a real daemon that
+// is even restarted meanwhile: the answer comes by itself.
+func TestThePhoneNeedNotAskTwice(t *testing.T) {
+	e := newCLIEnv(t)
+	var away atomic.Bool
+	model := e.llm.srv.Config.Handler
+	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if away.Load() {
+			http.Error(w, "down", http.StatusServiceUnavailable)
+			return
+		}
+		model.ServeHTTP(w, r)
+	}))
+	t.Cleanup(front.Close)
+	e.llm.reply = func(int, map[string]any) []string {
+		return []string{textChunk("Paris it is."), usageChunk(5, 5)}
+	}
+	tg := newChat(t)
+	at := freeAddr(t)
+	t.Setenv("AXON_ENVS", at)
+	t.Setenv("AXON_ENV_NEIGHBOURS", "off")
+	t.Setenv("AXON_OWN", "127.0.0.1")
+	t.Setenv("AXON_TEST_FAST", "1")
+	t.Setenv("AXON_TELEGRAM_URL", tg.URL)
+	t.Setenv("AXON_OPENROUTER_URL", front.URL)
+	t.Setenv("XDG_CONFIG_HOME", e.xdg)
+	t.Setenv("AppData", e.xdg)
+	t.Setenv("AXON_DATA_DIR", filepath.Join(e.xdg, "data"))
+	e.writeFile(t, filepath.Join(e.userDir, ".env"), "OPENROUTER_API_KEY=k\n")
+	e.writeFile(t, filepath.Join(e.userDir, "env-state", "phone.json"), `{"token":"T","chat":7,"after":0}`)
+
+	away.Store(true)
+	d := startAxonEnvAt(t, "pc", e.work, at)
+	tg.say("capital of France?", 0)
+	tg.reads(t, holdingLine)
+	d.off()
+	away.Store(false)
+	startAxonEnvAt(t, "pc", e.work, at)
+	tg.reads(t, "Paris it is.")
+	if b, _ := os.ReadFile(filepath.Join(e.userDir, "env-state", "asked.json")); strings.Contains(string(b), "France") {
+		t.Errorf("still held: %s", b)
+	}
+}

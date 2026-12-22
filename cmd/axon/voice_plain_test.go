@@ -40,7 +40,7 @@ func TestTheVoiceSaysWhatIsWrong(t *testing.T) {
 
 	w.sttFail.Store(true)
 	talk(c)
-	hears("I can't reach my model")
+	hears("holding on to that")
 	time.Sleep(60 * time.Millisecond)
 	if c.get() != vError {
 		t.Fatal("it went on while it was still explaining")

@@ -436,6 +436,9 @@ func (j *voiceHub) runStreamingTurn(
 	if err != nil {
 		sess.Abort()
 		saveFailedTranscript(said, err)
+		if len(res.ToolsUsed) > 0 {
+			return nil, &halfDone{err}
+		}
 		return nil, err
 	}
 	fmt.Printf("heard %q -> tools=%v spoken_len=%d\n", clip(said), res.ToolsUsed, len(res.Spoken))

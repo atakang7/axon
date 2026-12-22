@@ -60,7 +60,7 @@ func phoneFile() string { return filepath.Join(envStateDir(), "phone.json") }
 // server the user runs.
 func telegramURL() string { return strings.TrimRight(axon.String("AXON_TELEGRAM_URL"), "/") }
 
-func newPhone(mgr *control.Manager, router *feedback.Router, g *together.Group, places *atomic.Int32, user hands) *phone.Phone {
+func newPhone(ctx context.Context, mgr *control.Manager, router *feedback.Router, g *together.Group, places *atomic.Int32, user hands) *phone.Phone {
 	hub := &voiceHub{key: openRouterKey()}
 	var elsewhere atomic.Bool // the user's own computer is off, and this one answers for it
 	var homeName atomic.Value
@@ -95,14 +95,7 @@ func newPhone(mgr *control.Manager, router *feedback.Router, g *together.Group, 
 		}
 		return p // replies still work: they need no model
 	}
-	one := make(chan struct{}, 1) // one conversation, however many places it comes from
-	p.Ask = func(ctx context.Context, text string) (string, error) {
-		select {
-		case one <- struct{}{}:
-			defer func() { <-one }()
-		case <-ctx.Done():
-			return "", ctx.Err()
-		}
+	think := func(ctx context.Context, text string) (string, error) {
 		ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 		defer cancel()
 		brain, _, _ := hub.ensureBrain(nil)
@@ -116,7 +109,10 @@ func newPhone(mgr *control.Manager, router *feedback.Router, g *together.Group, 
 		res, err := brain.HandleStream(ctx, text, func(string) {}, func(string) {})
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "axon env: phone:", err)
-			return "", errors.New(whyNot(err))
+			if len(res.ToolsUsed) > 0 {
+				return "", &halfDone{err}
+			}
+			return "", err
 		}
 		return voice.Written(res.Spoken), nil
 	}
@@ -125,11 +121,19 @@ func newPhone(mgr *control.Manager, router *feedback.Router, g *together.Group, 
 		defer cancel()
 		return transcribeFile(ctx, hub.key, "clip.ogg", ogg)
 	}
+	held := newPatient(ctx, filepath.Join(envStateDir(), "asked.json"), think, p.Hear, func(line string, told func()) {
+		router.Remind(line, time.Now(), told)
+	})
+	p.Ask, p.Keep = held.Ask, held.KeepNote
 	return p
 }
 
 // whyNot is why Axon has no answer, in words that say what to do about it.
 func whyNot(err error) string {
+	var half *halfDone
+	if errors.As(err, &half) {
+		return "I was cut off partway, so some of it may be done and some not. Ask me what is under way."
+	}
 	var he *httpStatusErr
 	if errors.As(err, &he) {
 		switch he.code {

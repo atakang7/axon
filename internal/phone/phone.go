@@ -42,6 +42,9 @@ type Phone struct {
 	Ask func(ctx context.Context, text string) (string, error)
 	// Hear turns a voice note (Ogg Opus) into words. Optional.
 	Hear func(ctx context.Context, ogg []byte) (string, error)
+	// Keep holds on to a note that could not be heard because of why, and
+	// returns what to tell the user. about says what the note answers. Optional.
+	Keep func(ogg []byte, about string, why error) string
 	// Away reports whether the user left the computer.
 	Away func() bool
 	// Link is the address of a result as seen from the phone, or "".
@@ -239,6 +242,12 @@ func (p *Phone) heard(ctx context.Context, chat Chat, m Event) (stopped int64) {
 			return
 		}
 		said, err := p.words(ctx, chat, m.Voice)
+		if err != nil && p.Keep != nil {
+			if ogg, gone := chat.Fetch(ctx, m.Voice); gone == nil {
+				say(p.Keep(ogg, p.answers(m), err), m.ID)
+				return
+			}
+		}
 		if text = strings.TrimSpace(said); err != nil || text == "" {
 			say("I couldn't make that out. Could you say it again?", m.ID)
 			return
@@ -285,7 +294,7 @@ func (p *Phone) heard(ctx context.Context, chat Chat, m Event) (stopped int64) {
 			text += "\n\nThe user was answering this message: " + was
 		}
 	}
-	thinking, stop := context.WithCancel(ctx)
+	thinking, stop := context.WithCancelCause(ctx)
 	chat.Typing(thinking)
 	every := typingEvery
 	go func() {
@@ -297,12 +306,12 @@ func (p *Phone) heard(ctx context.Context, chat Chat, m Event) (stopped int64) {
 	go func() {
 		at := p.stopWord(thinking, chat, m.Mark)
 		if at > 0 {
-			stop()
+			stop(ErrStopped)
 		}
 		stopAt <- at
 	}()
 	answer, err := p.Ask(thinking, text)
-	stop()
+	stop(nil)
 	if stopped = <-stopAt; stopped > 0 {
 		say("Stopped.", "")
 		return
@@ -317,6 +326,22 @@ func (p *Phone) heard(ctx context.Context, chat Chat, m Event) (stopped int64) {
 	}
 	_ = chat.Nod(ctx, m.ID)
 	return
+}
+
+// answers is what a message is an answer to, for someone who sees only that
+// message. Empty if it is no answer.
+func (p *Phone) answers(m Event) string {
+	if m.ReplyTo == "" {
+		return ""
+	}
+	var parts []string
+	if a, ok := p.about(m.ReplyTo); ok && a.Card != "" {
+		parts = append(parts, fmt.Sprintf("result %s on %s", a.Card, a.Machine))
+	}
+	if was := strings.TrimSpace(m.Was); was != "" {
+		parts = append(parts, fmt.Sprintf("the message %q", was))
+	}
+	return strings.Join(parts, ", ")
 }
 
 // words is what a voice note says. It is listened to once: while an answer is
@@ -359,7 +384,7 @@ func (p *Phone) stopWord(ctx context.Context, chat Chat, after int64) int64 {
 				tried[e.Voice] = true
 				said, _ = p.words(ctx, chat, e.Voice)
 			}
-			if isStop(said) {
+			if IsStop(said) {
 				return e.Mark
 			}
 		}
@@ -372,7 +397,11 @@ func (p *Phone) stopWord(ctx context.Context, chat Chat, after int64) int64 {
 
 var stopEvery = time.Second
 
-func isStop(text string) bool {
+// ErrStopped is why an answer was broken off when the user said stop.
+var ErrStopped = errors.New("the user said stop")
+
+// IsStop is whether the user says to stop, and nothing else.
+func IsStop(text string) bool {
 	text = strings.NewReplacer("İ", "i", "I", "i", "ı", "i").Replace(text)
 	switch strings.ToLower(strings.Trim(text, " \t\n.,!?…")) {
 	case "stop", "stop it", "stop that", "cancel", "cancel that", "never mind", "nevermind", "forget it", "dur", "iptal", "iptal et", "vazgeç", "boşver", "boş ver", "birak":

@@ -5,6 +5,7 @@ package voice
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -195,7 +196,6 @@ func (b *Brain) HandleStream(ctx context.Context, said string, onToken func(delt
 			}
 			msgs = append(msgs, ChatMessage{Role: role, Content: cleanText})
 		}
-		b.Memory.Record(now, "User", said)
 	}
 	msgs = append(msgs, ChatMessage{Role: "user", Content: said})
 
@@ -248,6 +248,11 @@ func (b *Brain) HandleStream(ctx context.Context, said string, onToken func(delt
 				gateBuf.Reset()
 			}
 		})
+		// Words that got no answer are said again, so they are not remembered
+		// twice. Words the user broke off themselves were still said.
+		if b.Memory != nil && round == 0 && (err == nil || errors.Is(ctx.Err(), context.Canceled)) {
+			b.Memory.Record(now, "User", said)
+		}
 		if err != nil {
 			if len(res.ToolsUsed) == 0 {
 				return res, err // nothing happened: trying again is safe

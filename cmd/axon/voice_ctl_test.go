@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -390,4 +391,85 @@ func TestKaraDelikFailures(t *testing.T) {
 	waitFor(t, c, vPlaying)
 	waitFor(t, c, vIdle)
 	w.check(t)
+}
+
+// Spoken while the network is out: Axon says so once, tries by itself, and does
+// it all in one go, with what was said since.
+func TestSpokenWordsWaitForTheNetwork(t *testing.T) {
+	was, hold := askAgain, errHold
+	askAgain, errHold = 300*time.Millisecond, 10*time.Millisecond
+	defer func() { askAgain, errHold = was, hold }()
+	var mu sync.Mutex
+	var sttErr, turnErr error
+	var said, plain []string
+	var heard []int
+	c := newVoiceCtl(voicePorts{
+		startRec: func() (voiceRec, error) { return &testRec{pcm: loudPCM(250)}, nil },
+		stt: func(_ context.Context, wav []byte) (string, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			heard = append(heard, len(wav))
+			return fmt.Sprintf("wish %d", len(heard)), sttErr
+		},
+		streamTurn: func(_ context.Context, text string, _ func(voicePlayer)) ([]byte, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			if turnErr == nil {
+				said = append(said, text)
+			}
+			return nil, turnErr
+		},
+		plain:      func(_ context.Context, s string) { mu.Lock(); plain = append(plain, s); mu.Unlock() },
+		newPlayer:  func(int) (voicePlayer, error) { return newFakeVoicePlayer(), nil },
+		sound:      func(int) {},
+		show:       func(vstate) {},
+		saveFailed: func([]byte) {},
+	})
+	go c.run()
+	defer c.post(vevent{kind: evQuit})
+	speak := func() {
+		c.post(vevent{kind: evKeyDown})
+		waitState(t, c, vRecording)
+		c.post(vevent{kind: evKeyUp})
+	}
+	set := func(a, b error) { mu.Lock(); sttErr, turnErr = a, b; mu.Unlock() }
+	done := func(n int) []string {
+		t.Helper()
+		for end := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+			mu.Lock()
+			got := append([]string(nil), said...)
+			mu.Unlock()
+			if len(got) >= n {
+				return got
+			}
+			if time.Now().After(end) {
+				t.Fatalf("never answered; heard %v", heard)
+			}
+		}
+	}
+
+	set(noLine, nil) // not even made out
+	speak()
+	waitState(t, c, vError)
+	set(nil, nil)
+	done(1)
+
+	set(nil, noLine) // made out, not answered; more is said before the next try
+	speak()
+	waitState(t, c, vError)
+	set(nil, nil)
+	speak()
+	got := done(2)
+	if strings.Count(got[1], "wish") != 2 {
+		t.Errorf("not both wishes at once: %q", got[1])
+	}
+	time.Sleep(2 * askAgain)
+	if got = done(2); len(got) != 2 {
+		t.Errorf("answered again: %q", got)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(plain) != 2 || plain[0] != holdingLine {
+		t.Errorf("said %q", plain)
+	}
 }

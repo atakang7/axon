@@ -59,8 +59,8 @@ func TestStopWorksWhileAxonIsStillThinking(t *testing.T) {
 
 func TestWhatCountsAsStop(t *testing.T) {
 	for s, want := range map[string]bool{"stop": true, "STOP.": true, "İptal": true, "IPTAL": true, "Bırak": true, "Boşver": true, "stop the music": false, "": false, "don't stop": false} {
-		if isStop(s) != want {
-			t.Errorf("isStop(%q) = %v", s, !want)
+		if IsStop(s) != want {
+			t.Errorf("IsStop(%q) = %v", s, !want)
 		}
 	}
 }
