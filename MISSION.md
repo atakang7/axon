@@ -17,9 +17,33 @@ is never a required stop.
 
 That goes for everything in this repo, not only the newest parts.
 
+## What this is for
+
+Look back from 2050. Nobody "develops software". People live their day, and the
+things they need come to exist and change around them, in one conversation that
+never starts over, on whatever is nearest: an ear, a phone, a car, a wall.
+
+So Axon is not a maker of websites or a manager of agents. Those are its hands.
+The product is:
+
+- **one memory**: it is the same Axon everywhere, and it knows what was said;
+- **judgement**: when to act, when to ask, and when to stay quiet;
+- **trust**: what it says is true, and anything it did can be undone.
+
+Choose work by which of these it makes stronger.
+
 ## Done
 
-Done is when the user stops noticing Axon. For a full week of real use, on
+Done is the day Axon goes missing and it feels like losing a part of your own
+mind. You half-say a thing and it exists. It remembers what you forgot. It moves
+with you from room to room and device to device. You no longer look back to
+check. And someone who has never heard the word "software" feels the same within
+a minute of picking it up.
+
+### How we would know
+
+
+For a full week of real use, on
 their own devices, they never:
 
 - **repeat themselves**: what was said once was understood, kept and acted on;
