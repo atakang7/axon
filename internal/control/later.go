@@ -310,6 +310,13 @@ func NewKey() string { return rand.Text() }
 // SameName compares names as they are said: "my shop" is my-shop and MyShop.
 func SameName(a, b string) bool { return spoken(a) != "" && spoken(a) == spoken(b) }
 
+// About tells whether work is about the project the user named. Its folder can
+// be on a computer of another kind.
+func About(said, project, cwd string) bool {
+	cwd = strings.TrimRight(cwd, `/\`)
+	return SameName(said, project) || SameName(said, cwd[strings.LastIndexAny(cwd, `/\`)+1:])
+}
+
 func spoken(s string) string {
 	return strings.Map(func(r rune) rune {
 		if unicode.IsLetter(r) || unicode.IsDigit(r) {

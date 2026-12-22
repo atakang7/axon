@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- Said out loud it is "my shop", written it is "my-shop". Starting work already knew these are the same, but adding, stopping, finding a result and the record of who does well in a project did not: "make the button green in my shop" could miss the agent at work there, and since the entry below even start a second one beside it. One rule now says whether something is about the project you named, and it reads a folder of a Windows computer on a Linux one too.
+
 - The same wish about a project on a computer that is off was still an error; it now waits and starts when that computer is back, like any other work. Also: the Windows test of taking over an older Axon's phone connection failed once. The code was right and the test wrong (it made its "old" file after the disconnect, and passed only where file times are coarse); the file now has a truly old date, and a newer connection is checked to count. And the Mac tests did not run for these versions because GitHub had no Mac free, not because of newer saves.
 
 - "And make the shop's button green too", said after the shop's worker was gone, was answered with an error. The wish is about the shop, not about who worked there, so it now becomes new work in that project, on the computer that has it. A name that is no project still gets a plain "nobody is called that", and an unclear one still changes nothing.

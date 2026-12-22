@@ -231,7 +231,7 @@ func (r *record) guesses(who []string, project, prompt string, now time.Time) []
 		if shared > 0 {
 			l += 0.6 * shared / math.Sqrt(mine*size(j.About))
 		}
-		if project != "" && strings.EqualFold(project, j.Project) {
+		if SameName(project, j.Project) {
 			l += 0.3
 		}
 		// Workers change: what one did long ago says less about it now.

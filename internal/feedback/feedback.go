@@ -360,7 +360,7 @@ func about(c control.WorkCard, w Words) bool {
 	if w.Machine != "" && !strings.EqualFold(c.Machine, w.Machine) {
 		return false
 	}
-	if w.Project != "" && !strings.EqualFold(c.Project, w.Project) && !strings.EqualFold(filepath.Base(c.Cwd), w.Project) {
+	if w.Project != "" && !control.About(w.Project, c.Project, c.Cwd) {
 		return false
 	}
 	if w.URL != "" && !samePage(c.LiveURL, w.URL) {

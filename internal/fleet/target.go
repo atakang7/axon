@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 
 	"github.com/atakang7/axon/v2/internal/control"
@@ -75,9 +74,9 @@ func (c *Coordinator) agent(ctx context.Context, machine, said string) (control.
 			}
 		case a.ID == said:
 			exact = []control.AgentState{a}
-		case strings.EqualFold(a.Name, said):
+		case control.SameName(a.Name, said):
 			exact = append(exact, a)
-		case strings.EqualFold(a.Project, said), a.Cwd != "" && strings.EqualFold(filepath.Base(a.Cwd), said):
+		case control.About(said, a.Project, a.Cwd):
 			loose = append(loose, a)
 		}
 		if a.ID == said {

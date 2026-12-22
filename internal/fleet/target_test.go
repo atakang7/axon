@@ -115,6 +115,14 @@ func TestWhoTheUserMeans(t *testing.T) {
 	if out := do(`{"action":"stop","agent_id":"Blog-App"}`); !strings.Contains(out, `"ok":true`) || working(t, lab) != "" {
 		t.Errorf("stopping by project said %s, working %q", out, working(t, lab))
 	}
+	// As it is said, not as it is written.
+	start(t, lab, "blog")
+	if out := do(`{"action":"queue","agent_id":"blog app","prompt":"and blue"}`); !strings.Contains(out, `"agent_id":"lab:`) {
+		t.Errorf("adding by a spoken name said %s", out)
+	}
+	if out := do(`{"action":"stop","agent_id":"blog app"}`); !strings.Contains(out, `"ok":true`) || working(t, lab) != "" {
+		t.Errorf("stopping by a spoken name said %s, working %q", out, working(t, lab))
+	}
 	// The only one at work is the one meant.
 	start(t, lab, "game")
 	if out := do(`{"action":"stop"}`); !strings.Contains(out, `"ok":true`) || working(t, lab) != "" {
