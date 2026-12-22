@@ -260,6 +260,13 @@ func (m *Manager) answer(ctx context.Context, agentID, words string, req SendReq
 	m.mu.RLock()
 	goOn := m.goOn
 	m.mu.RUnlock()
+	if words == "" {
+		if w, err := m.resolve(agentID); err == nil {
+			if err := m.useOther(ctx, w); err != nil {
+				return err
+			}
+		}
+	}
 	if goOn != nil {
 		if took, err := goOn(ctx, agentID, words); took || err != nil {
 			return err

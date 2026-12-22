@@ -110,7 +110,7 @@ func (m Mesh) followOne(ctx context.Context, r *Router, cp control.ControlPlane,
 	if since.IsZero() && cp == control.ControlPlane(m.Manager) {
 		since = m.Manager.Born() // what happened here before anybody listened is still news
 	}
-	begin, started := since, !since.IsZero()
+	started := !since.IsZero()
 	// read holds the results of the very moment since: a clock can be so coarse
 	// that another one comes in the same moment, after the look.
 	read := map[string]bool{}
@@ -138,23 +138,6 @@ func (m Mesh) followOne(ctx context.Context, r *Router, cp control.ControlPlane,
 		}
 		since, started = last, true
 	}
-	failed := map[string]string{} // by agent, the failure last seen
-	fail := func(a control.AgentState, tell bool) {
-		key := fmt.Sprint(a.Turn, a.LastError)
-		if failed[a.ID] != key && tell && !a.Round {
-			r.Tell(trouble(machine, a))
-		}
-		failed[a.ID] = key
-	}
-	// missed finds the agents that failed while nobody was listening.
-	missed := func(tell bool) {
-		agents, _ := cp.List(ctx)
-		for _, a := range agents {
-			if a.Status == control.StatusError {
-				fail(a, tell && (a.UpdatedAt.IsZero() || a.UpdatedAt.After(begin)))
-			}
-		}
-	}
 	var busy []control.AgentState // what was being worked on there when it was last heard
 	look := func() {
 		if agents, err := cp.List(ctx); err == nil {
@@ -168,9 +151,7 @@ func (m Mesh) followOne(ctx context.Context, r *Router, cp control.ControlPlane,
 		tried := time.Now()
 		sctx, cancel := context.WithCancel(ctx)
 		if events, err := cp.Subscribe(sctx); err == nil {
-			known := started // what failed before the first look is old
 			sweep()
-			missed(known)
 			look()
 			gone = 0
 			go r.passOn(ctx, machine)
@@ -179,12 +160,6 @@ func (m Mesh) followOne(ctx context.Context, r *Router, cp control.ControlPlane,
 				switch ev.Kind {
 				case control.EventCardPublished:
 					sweep()
-				case control.EventAgentError:
-					a, _ := cp.Get(ctx, ev.AgentID)
-					if a.Status != control.StatusError { // it has gone on to what was waiting
-						a.ID, a.LastError = ev.AgentID, ev.Summary
-					}
-					fail(a, true)
 				}
 				switch ev.Kind {
 				case control.EventTurnStarted, control.EventTurnDone, control.EventAgentError, control.EventAgentStopped:
@@ -229,14 +204,4 @@ func lost(machine string, busy []control.AgentState) control.WorkCard {
 	}
 	return control.WorkCard{Kind: control.CardError, Machine: machine, AgentID: a.ID, Project: a.Project, Cwd: a.Cwd, Runner: a.Runner,
 		Headline: fmt.Sprintf("I can't reach %s. It was still working on %s", machine, what)}
-}
-
-// trouble is news about an agent that could not finish.
-func trouble(machine string, a control.AgentState) control.WorkCard {
-	why := []rune(a.LastError)
-	if len(why) > 200 {
-		why = append(why[:200], '…')
-	}
-	return control.WorkCard{Kind: control.CardError, Machine: machine, AgentID: a.ID, Headline: "It stopped: " + string(why),
-		Project: a.Project, Cwd: a.Cwd, Runner: a.Runner, CreatedAt: a.UpdatedAt}
 }

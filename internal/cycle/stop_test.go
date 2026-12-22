@@ -146,8 +146,46 @@ func TestCheckedWorkThatBreaksIsTold(t *testing.T) {
 		}
 		eventually(t, "an end", func() bool { return eng.Running() == 0 })
 		cards, _ := mgr.ListCards(context.Background(), true)
-		if len(cards) != 1 || cards[0].Kind != control.CardError || cards[0].Headline != want {
+		if len(cards) != 1 || cards[0].Kind != control.CardError || cards[0].Headline != want || cards[0].Question != "Shall I try again?" {
 			t.Errorf("the user is told %+v", cards)
+		}
+		_ = mgr.Stop(context.Background(), "all")
+	}
+}
+
+// When the user chose who builds or checks, and that one cannot go on, a yes
+// gives its part to somebody else.
+func TestCheckedWorkGoesOnWithAnotherOnAYes(t *testing.T) {
+	for role, asks := range map[string]string{"": "Shall Other carry on instead?", RoleVerifier: "Shall Other check it instead?"} {
+		mgr := control.NewManager("m", func(_ context.Context, s control.SpawnSpec, _ string) (control.WorkerHandle, error) {
+			return funcWorker(func(string) (string, error) {
+				switch {
+				case s.Role == role && s.Runner == "axon":
+					return "", errors.New("out of credit")
+				case s.Role == RoleVerifier:
+					return "VERDICT: PASS", nil
+				}
+				return "built", nil
+			}), nil
+		})
+		mgr.SetRunners(func() []string { return []string{"axon", "other"} })
+		eng := NewEngine(mgr, nil, &slowDisk{})
+		eng.pollDur = time.Millisecond
+		mgr.SetChecked(eng.Start, eng.GoOn)
+		if _, err := eng.Start(context.Background(), control.SpawnSpec{Name: "shop", InitialPrompt: "g", Runner: "axon", Check: &control.Check{Runner: "axon"}}); err != nil {
+			t.Fatal(err)
+		}
+		eventually(t, "an end", func() bool { return eng.Running() == 0 })
+		cards, _ := mgr.ListCards(context.Background(), false)
+		if len(cards) == 0 || cards[0].Question != asks {
+			t.Fatalf("the user is asked %+v", cards)
+		}
+		if _, err := mgr.ReplyCard(context.Background(), cards[0].ID, control.CardReply{Text: "yes"}); err != nil {
+			t.Fatal(err)
+		}
+		eventually(t, "a second end", func() bool { return eng.Running() == 0 && eng.List()[0].Status != StatusError })
+		if st := eng.List()[0]; st.Status != StatusPassed {
+			t.Errorf("%q: %+v", role, st)
 		}
 		_ = mgr.Stop(context.Background(), "all")
 	}

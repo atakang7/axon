@@ -66,6 +66,7 @@ type State struct {
 	Status          Status      `json:"status"`
 	FinalCardID     string      `json:"final_card_id,omitempty"`
 	LastError       string      `json:"last_error,omitempty"`
+	Instead         string      `json:"instead,omitempty"` // the runner that could check instead, if the user agrees
 	Rounds          []RoundLog  `json:"rounds,omitempty"`
 	CreatedAt       time.Time   `json:"created_at"`
 	UpdatedAt       time.Time   `json:"updated_at"`
@@ -196,6 +197,9 @@ func (e *Engine) GoOn(ctx context.Context, builderID, words string) (bool, error
 	if n := len(st.Rounds); n > 0 && st.Rounds[n-1].VerifierVerdict == "REVISE" {
 		first += "\n\nWhat the check last found wrong:\n" + st.Rounds[n-1].VerifierNotes
 	}
+	if words == "" && st.Instead != "" {
+		st.Verifier.Runner, st.Verifier.Model = st.Instead, ""
+	}
 	verifier, err := e.hire(ctx, builder, control.Check{Runner: st.Verifier.Runner, Machine: st.Verifier.Machine, Model: st.Verifier.Model})
 	mc.mu.Lock()
 	if err != nil {
@@ -205,6 +209,7 @@ func (e *Engine) GoOn(ctx context.Context, builderID, words string) (bool, error
 		return true, err
 	}
 	mc.state.VerifierAgentID = verifier.id
+	mc.state.Builder.Runner, mc.state.Verifier, mc.state.Instead = builder.Runner, st.Verifier, ""
 	if words != "" {
 		mc.state.Goal = ended(mc.state.Goal) + "\nLater the user said: " + words
 	}
@@ -370,7 +375,7 @@ func (mc *managedCycle) saidMore() bool {
 }
 
 // giveUp ends a Cycle that cannot go on, and says so. Being stopped is no failure.
-func (e *Engine) giveUp(mc *managedCycle, builder member, prev *control.WorkCard, what string, round int, err error) {
+func (e *Engine) giveUp(mc *managedCycle, builder, broke member, prev *control.WorkCard, what string, round int, err error) {
 	if errors.Is(err, errLetGo) {
 		builder.stop()
 		e.end(mc, StatusStopped, "stopped", "", "")
@@ -380,7 +385,16 @@ func (e *Engine) giveUp(mc *managedCycle, builder member, prev *control.WorkCard
 	if len(why) > 200 {
 		why = append(why[:200], '…')
 	}
-	card := e.publishCycleOutcomeCard(builder, mc, builder.id, prev, StatusError, round, what+": "+string(why))
+	question := "Shall I try again?"
+	if st, err := broke.Get(context.Background(), broke.id); err == nil && st.Status == control.StatusError {
+		question = st.WayOn()
+		if broke.id != builder.id {
+			mc.mu.Lock()
+			mc.state.Instead = st.Instead
+			mc.mu.Unlock()
+		}
+	}
+	card := e.publishCycleOutcomeCard(builder, mc, builder.id, prev, StatusError, round, what+": "+string(why), question)
 	e.end(mc, StatusError, "error", card.ID, fmt.Sprintf("round %d: %v", round, err))
 }
 
@@ -434,7 +448,7 @@ func (e *Engine) runLoop(ctx context.Context, mc *managedCycle, builder, verifie
 		}
 		mode, wrong = control.ModeQueue, true
 		if err != nil {
-			e.giveUp(mc, builder, lastCard, "stopped", round, err)
+			e.giveUp(mc, builder, builder, lastCard, "stopped", round, err)
 			return
 		}
 
@@ -478,7 +492,7 @@ func (e *Engine) runLoop(ctx context.Context, mc *managedCycle, builder, verifie
 			continue
 		}
 		if err != nil {
-			e.giveUp(mc, builder, lastCard, "is built, but the check could not finish", round, err)
+			e.giveUp(mc, builder, verifier, lastCard, "is built, but the check could not finish", round, err)
 			return
 		}
 
@@ -511,7 +525,7 @@ func (e *Engine) runLoop(ctx context.Context, mc *managedCycle, builder, verifie
 		e.save()
 
 		if passed {
-			finalCard := e.publishCycleOutcomeCard(builder, mc, builder.id, lastCard, StatusPassed, round, vState.LastSummary)
+			finalCard := e.publishCycleOutcomeCard(builder, mc, builder.id, lastCard, StatusPassed, round, vState.LastSummary, "")
 			e.end(mc, StatusPassed, "done", finalCard.ID, "")
 			return
 		}
@@ -522,7 +536,8 @@ func (e *Engine) runLoop(ctx context.Context, mc *managedCycle, builder, verifie
 				specSnap.ID, round+1, specSnap.MaxRounds, specSnap.Goal, specSnap.Verifier.Runner, round, notes,
 			)
 		} else {
-			finalCard := e.publishCycleOutcomeCard(builder, mc, builder.id, lastCard, StatusNeedsHuman, round, vState.LastSummary)
+			finalCard := e.publishCycleOutcomeCard(builder, mc, builder.id, lastCard, StatusNeedsHuman, round, vState.LastSummary,
+				"Should I keep going, change direction, or leave it as it is?")
 			e.end(mc, StatusNeedsHuman, "done", finalCard.ID, "")
 			return
 		}
@@ -677,17 +692,19 @@ func (e *Engine) publishCycleOutcomeCard(
 	outcome Status,
 	roundsUsed int,
 	verifierNotes string,
+	question string,
 ) control.WorkCard {
 	mc.mu.Lock()
 	st := mc.state
 	mc.mu.Unlock()
 
 	card := control.WorkCard{
-		AgentID: builderAgentID,
-		Runner:  st.Builder.Runner,
-		Project: st.Project,
-		Cwd:     st.Cwd,
-		CycleID: st.ID,
+		AgentID:  builderAgentID,
+		Runner:   st.Builder.Runner,
+		Project:  st.Project,
+		Cwd:      st.Cwd,
+		CycleID:  st.ID,
+		Question: question,
 	}
 	if prev != nil {
 		card.Branch = prev.Branch
@@ -722,7 +739,6 @@ func (e *Engine) publishCycleOutcomeCard(
 		card.VerifyStatus = "fail"
 		card.Headline = fmt.Sprintf("%s is still not right after %d rounds", st.Name, roundsUsed)
 		card.Summary = withoutVerdict(verifierNotes)
-		card.Question = "Should I keep going, change direction, or leave it as it is?"
 	}
 	pub, err := cp.PublishCard(context.Background(), card)
 	if err != nil {

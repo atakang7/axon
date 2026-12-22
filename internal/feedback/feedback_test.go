@@ -214,10 +214,15 @@ type cutPlane struct {
 	off    bool
 	mu     sync.Mutex
 	agents []control.AgentState
+	cards  []control.WorkCard // newest first
 	events chan control.FleetEvent
 }
 
-func (p *cutPlane) ListCards(context.Context, bool) ([]control.WorkCard, error) { return nil, nil }
+func (p *cutPlane) ListCards(context.Context, bool) ([]control.WorkCard, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]control.WorkCard(nil), p.cards...), nil
+}
 
 func (p *cutPlane) List(context.Context) ([]control.AgentState, error) {
 	p.mu.Lock()
@@ -259,10 +264,10 @@ func TestAFailureWhileDisconnectedIsStillToldOnce(t *testing.T) {
 	old := retryEvery
 	retryEvery = 10 * time.Millisecond
 	defer func() { retryEvery = old }()
-	bad := func(id, why string) control.AgentState {
-		return control.AgentState{ID: id, Turn: 1, Status: control.StatusError, LastError: why}
+	bad := func(id, why string) control.WorkCard {
+		return control.WorkCard{ID: id, Kind: control.CardError, Headline: "It stopped: " + why, CreatedAt: time.Now()}
 	}
-	p := &cutPlane{agents: []control.AgentState{bad("old", "long ago")}}
+	p := &cutPlane{cards: []control.WorkCard{bad("old", "long ago")}}
 	r := New(Mesh{})
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -271,15 +276,15 @@ func TestAFailureWhileDisconnectedIsStillToldOnce(t *testing.T) {
 
 	time.Sleep(100 * time.Millisecond)
 	p.mu.Lock()
-	p.agents = append(p.agents, bad("shop", "no disk space"))
+	p.cards = append([]control.WorkCard{bad("shop", "no disk space")}, p.cards...)
 	p.mu.Unlock()
 	for range 2 { // the second time it has been told already
 		p.cut()
 		time.Sleep(100 * time.Millisecond)
 	}
 	p.mu.Lock()
-	p.agents[0] = control.AgentState{ID: "old", Turn: 3, Status: control.StatusWorking}
-	p.events <- control.FleetEvent{Kind: control.EventAgentError, AgentID: "old", Summary: "timed out"}
+	p.cards = append([]control.WorkCard{bad("old again", "timed out")}, p.cards...)
+	p.events <- control.FleetEvent{Kind: control.EventCardPublished}
 	p.mu.Unlock()
 
 	lctx, stop := context.WithTimeout(ctx, 300*time.Millisecond)

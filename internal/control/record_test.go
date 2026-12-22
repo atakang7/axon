@@ -145,6 +145,43 @@ func TestANamedWorkerIsNeverSwapped(t *testing.T) {
 	}
 }
 
+// It is offered, and a plain yes is enough. Nobody else being there, the same
+// one can only try again.
+func TestANamedWorkerIsSwappedOnAYes(t *testing.T) {
+	for _, c := range []struct {
+		crew          []string
+		asks, say, by string
+	}{
+		{[]string{"axon", "other"}, "Shall Other carry on instead?", "yes", "other"},
+		{[]string{"axon", "other"}, "Shall Other carry on instead?", "no, wait until tomorrow", "axon"},
+		{[]string{"axon"}, "Shall I try again?", "yes", "axon"},
+	} {
+		m := crew(t, map[string]string{"axon": "step"}, c.crew...)
+		st := picked(t, m, SpawnSpec{Name: "a", Runner: "axon", InitialPrompt: "open the shop"})
+		var card WorkCard
+		for end := time.Now().Add(5 * time.Second); card.ID == "" && time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+			if cards, _ := m.ListCards(context.Background(), false); len(cards) > 0 {
+				card = cards[0]
+			}
+		}
+		if card.Kind != CardError || card.Question != c.asks || !strings.HasPrefix(card.Headline, "It stopped: ") {
+			t.Fatalf("%v: %+v", c, card)
+		}
+		if _, err := m.ReplyCard(context.Background(), card.ID, CardReply{Text: c.say}); err != nil {
+			t.Fatal(err)
+		}
+		for end := time.Now().Add(5 * time.Second); st.Turn < 2 && time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+			st, _ = m.Get(context.Background(), st.ID)
+		}
+		if st = rest(t, m, st.ID); st.Runner != c.by || (st.Status == StatusError) != (c.by == "axon") {
+			t.Errorf("%v: %+v", c, st)
+		}
+		if h, ok := m.workers[st.ID].handle.(*fakeWorker); ok && c.by == "other" && !strings.Contains(strings.Join(h.promptsSeen, "|"), "open the shop") {
+			t.Errorf("the new worker was not told the work: %q", h.promptsSeen)
+		}
+	}
+}
+
 func TestWhatTheUserSaysCorrectsTheRecord(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "record.json")
 	m := crew(t, nil, "axon")

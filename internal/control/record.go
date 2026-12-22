@@ -511,6 +511,70 @@ func (m *Manager) handOver(w *managedWorker, failed queuedPrompt, cause error) b
 	}
 }
 
+// whoElse is the worker that could take over from one that failed, though the
+// user did not leave the choice to Axon. "" is nobody.
+func (m *Manager) whoElse(st AgentState, failed queuedPrompt) string {
+	not := map[string]bool{st.Runner: true}
+	for _, name := range failed.tried {
+		not[name] = true
+	}
+	spec, _ := m.assign(SpawnSpec{Name: st.Name, Cwd: st.Cwd, Project: st.Project, InitialPrompt: failed.task()}, not)
+	return spec.Runner
+}
+
+// WayOn is the question to the user after an agent failed.
+func (st AgentState) WayOn() string {
+	if st.Instead == "" {
+		return "Shall I try again?"
+	}
+	verb := "carry on"
+	if st.For != "" {
+		verb = "check it"
+	}
+	return fmt.Sprintf("Shall %s%s %s instead?", strings.ToUpper(st.Instead[:1]), st.Instead[1:], verb)
+}
+
+// useOther gives a failed agent the worker the user was offered, for its next
+// prompt. It changes nothing when none was offered.
+func (m *Manager) useOther(ctx context.Context, w *managedWorker) error {
+	w.mu.Lock()
+	st, old := w.state, w.handle
+	w.mu.Unlock()
+	if st.Status != StatusError || st.Instead == "" {
+		return nil
+	}
+	session := fmt.Sprintf("worker-%d-%d", time.Now().UnixNano(), m.seq.Add(1))
+	var next WorkerHandle
+	if old != nil { // else it is opened when it is needed
+		var err error
+		next, err = m.factory(ctx, SpawnSpec{Name: st.Name, Runner: st.Instead, Machine: st.Machine, SessionID: session, Cwd: st.Cwd, Project: st.Project,
+			Role: st.Role, Mode: st.Mode, NoReasoning: st.NoReasoning, ContextLimit: st.ContextLimit}.Normalize(), session)
+		if err != nil {
+			return fmt.Errorf("%s could not start: %w", st.Instead, err)
+		}
+	}
+	w.mu.Lock()
+	if w.stopped || w.state.SessionID != st.SessionID || (w.handle == nil) != (old == nil) || w.state.Status != StatusError { // a second yes was quicker
+		w.mu.Unlock()
+		if next != nil {
+			_ = next.Close()
+		}
+		return nil
+	}
+	w.handle, w.known = next, ""
+	w.state.Runner, w.state.Model, w.state.Instead = st.Instead, "", ""
+	w.state.Why, w.state.SessionID = "the user agreed to it", session
+	if next != nil {
+		w.state.PID = next.PID()
+	}
+	w.mu.Unlock()
+	if old != nil {
+		_ = old.Close()
+	}
+	m.persist()
+	return nil
+}
+
 func keys(set map[string]bool) []string {
 	out := make([]string, 0, len(set))
 	for k := range set {

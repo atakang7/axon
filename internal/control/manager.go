@@ -677,7 +677,7 @@ func (m *Manager) runWorkerLoop(w *managedWorker) {
 		w.state.CurrentStep = "thinking"
 		w.state.CurrentTool = ""
 		w.state.LastUserInput = clipText(next.prompt, 200)
-		w.state.LastError = ""
+		w.state.LastError, w.state.Instead = "", ""
 		w.state.UpdatedAt = time.Now()
 		agentID, handle := w.state.ID, w.handle
 		ctx, cancel := context.WithCancel(w.ctx)
@@ -751,11 +751,19 @@ func (m *Manager) runWorkerLoop(w *managedWorker) {
 			if m.handOver(w, next, err) {
 				continue
 			}
+			instead := m.whoElse(stSnap, next)
 			w.mu.Lock()
 			w.state.Status = StatusError
-			w.state.LastError = err.Error()
+			w.state.LastError, w.state.Instead = err.Error(), instead
+			if !next.round {
+				w.state.Note = fmt.Sprintf("[This could not be finished: %s. See what is there already before you go on with it.]\n%s\n\n[The user now says:]\n",
+					clipText(err.Error(), 200), said)
+			}
 			w.mu.Unlock()
 			m.emit(FleetEvent{Kind: EventAgentError, AgentID: agentID, Summary: clipText(err.Error(), 200)})
+			if !next.round && stSnap.For == "" {
+				m.tellFailed(w, err)
+			}
 			continue
 		}
 		w.state.LastSummary = clipText(reply, 240)
@@ -909,6 +917,11 @@ func (m *Manager) Send(ctx context.Context, agentID string, req SendRequest) (Se
 			w.mu.Lock()
 			agentID = w.state.ID
 			w.mu.Unlock()
+			if words == "" {
+				if err := m.useOther(ctx, w); err != nil {
+					return SendResult{}, err
+				}
+			}
 		}
 		if took, err := goOn(ctx, agentID, words); took || err != nil {
 			return SendResult{AgentID: agentID, Mode: ModeSteer}, err

@@ -5,21 +5,30 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/control"
 )
 
 // One wish from the phone, all the way: someone builds it, the user changes
 // their mind halfway, someone else checks it and sends it back once, and the
 // user hears one result, about everything they said.
-func TestAWishChangedHalfwayComesBackOnceAndChecked(t *testing.T) { wish(t, false) }
+func TestAWishChangedHalfwayComesBackOnceAndChecked(t *testing.T) { wish(t, "") }
 
 // The same wish, and the power goes in the middle of it.
-func TestAWishSurvivesAPowerCut(t *testing.T) { wish(t, true) }
+func TestAWishSurvivesAPowerCut(t *testing.T) { wish(t, "power") }
 
-func wish(t *testing.T, powerCut bool) {
+// The same wish, and the worker who began it hits its limit in the middle.
+func TestAWishOutlivesItsWorker(t *testing.T) { wish(t, "limit") }
+
+// The same, but the user asked for that worker. So they are asked, once.
+func TestAWishOutlivesTheWorkerTheUserChose(t *testing.T) { wish(t, "chosen") }
+
+func wish(t *testing.T, trouble string) {
 	git, err := exec.LookPath("git")
 	if err != nil {
 		t.Skip("no git")
@@ -54,7 +63,11 @@ func wish(t *testing.T, powerCut bool) {
 		case body["model"] == voiceRouteModel && strings.Contains(last, "cart"):
 			return []string{toolChunk("b2", "fleet_agents", `{"action":"steer","agent_id":"shop","prompt":"Add a cart too"}`), usageChunk(5, 5)}
 		case body["model"] == voiceRouteModel:
-			return []string{toolChunk("b1", "fleet_agents", `{"action":"spawn","name":"shop","project":"shop","prompt":"Build the shop page","checked_by":"axon"}`), usageChunk(5, 5)}
+			by := ""
+			if trouble == "chosen" {
+				by = `"runner":"claude",`
+			}
+			return []string{toolChunk("b1", "fleet_agents", `{"action":"spawn","name":"shop","project":"shop",`+by+`"prompt":"Build the shop page","checked_by":"axon"}`), usageChunk(5, 5)}
 		case body["tools"] == nil:
 			return say("Shop page")
 		case strings.Contains(all, "[Cycle Verification"):
@@ -90,18 +103,47 @@ func wish(t *testing.T, powerCut bool) {
 	t.Setenv("AXON_ENVS", "off")
 	t.Setenv("AXON_TELEGRAM_URL", tg.URL)
 	t.Setenv("AXON_OPENROUTER_URL", e.llm.srv.URL)
+	limited := trouble == "limit" || trouble == "chosen"
+	if limited {
+		if runtime.GOOS == "windows" {
+			t.Skip("the worker that fails is a shell script")
+		}
+		// Claude did well at this before, so it is given the work.
+		var jobs []control.Job
+		right, wrong := true, false
+		for range 4 {
+			jobs = append(jobs, control.Job{Runner: "claude", Took: time.Minute, Right: &right, At: time.Now()},
+				control.Job{Runner: "axon", Took: time.Minute, Right: &wrong, At: time.Now()})
+		}
+		b, _ := json.Marshal(jobs)
+		e.writeFile(t, filepath.Join(e.userDir, "env-state", "record.json"), string(b))
+		e.writeFile(t, filepath.Join(e.bin, "claude"), "#!/bin/sh\nprintf half > '"+file+"'\n"+
+			`echo '{"type":"result","is_error":true,"result":"You have hit your usage limit"}'`+"\n")
+		if err := os.Chmod(filepath.Join(e.bin, "claude"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
 	d := startAxonEnv(t, e.work)
 
 	tg.say("I want a shop page, and have it checked", 0)
 	tg.reads(t, "On it.")
+	if trouble == "chosen" {
+		if l := tg.reads(t, "usage limit"); !strings.Contains(l.Text, "Shall Axon carry on instead?") {
+			t.Errorf("no way on is offered: %q", l.Text)
+		}
+		tg.say("yes", 0)
+	}
 	select {
 	case <-started:
 	case <-time.After(20 * time.Second):
 		t.Fatal("nobody started building")
 	}
+	if limited && made() != "half" {
+		t.Errorf("the first worker made %q, so it was never asked", made())
+	}
 	tg.say("oh, and a cart", 0)
 	tg.reads(t, "On it.")
-	if powerCut {
+	if trouble == "power" {
 		d.killDaemon()
 		free()
 		time.Sleep(200 * time.Millisecond)

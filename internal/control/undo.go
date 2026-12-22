@@ -150,7 +150,7 @@ func (m *Manager) TellCutOff(checked map[string]string) {
 					question = fmt.Sprintf("Shall I go on with all %d?", told)
 				}
 			}
-			m.leftBehind(w, func(files string) string {
+			m.leftBehind(w, CardDone, func(files string) string {
 				if files != "" {
 					files = ", after " + files + " changed"
 				}
@@ -165,7 +165,7 @@ func (m *Manager) TellCutOff(checked map[string]string) {
 
 // tellHalfway publishes what an agent left behind when the user stopped it.
 func (m *Manager) tellHalfway(w *managedWorker) {
-	m.leftBehind(w, func(files string) string {
+	m.leftBehind(w, CardDone, func(files string) string {
 		if files == "" {
 			return ""
 		}
@@ -173,8 +173,24 @@ func (m *Manager) tellHalfway(w *managedWorker) {
 	}, "")
 }
 
+// tellFailed publishes that an agent could not go on, and asks for the way on.
+func (m *Manager) tellFailed(w *managedWorker, why error) {
+	w.mu.Lock()
+	question := ""
+	if len(w.queue) == 0 { // else it goes on by itself
+		question = w.state.WayOn()
+	}
+	w.mu.Unlock()
+	m.leftBehind(w, CardError, func(files string) string {
+		if files != "" {
+			files = " after " + files + " changed"
+		}
+		return fmt.Sprintf("It stopped%s: %s", files, clipText(why.Error(), 200))
+	}, question)
+}
+
 // leftBehind publishes work that ended early, unless there is nothing to say.
-func (m *Manager) leftBehind(w *managedWorker, say func(files string) string, question string, with ...string) {
+func (m *Manager) leftBehind(w *managedWorker, kind CardKind, say func(files string) string, question string, with ...string) {
 	w.mu.Lock()
 	st := w.state
 	w.state.Before = ""
@@ -195,7 +211,7 @@ func (m *Manager) leftBehind(w *managedWorker, say func(files string) string, qu
 		return
 	}
 	_, _ = m.PublishCard(ctx, WorkCard{
-		AgentID: st.ID, Runner: st.Runner, Project: st.Project, Cwd: st.Cwd, Machine: st.Machine, Kind: CardDone,
+		AgentID: st.ID, Runner: st.Runner, Project: st.Project, Cwd: st.Cwd, Machine: st.Machine, Kind: kind,
 		Headline: headline, Question: question, With: with,
 		DiffStat: t.DiffStat, DiffText: t.DiffText, Before: st.Before, After: after,
 	})

@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- **A worker at its limit was a dead end when the user had chosen it.** They read "It stopped: You have hit your usage limit" and there was nothing to say yes to. Now it asks "Shall Axon carry on instead?" (or check instead), and a plain yes hands the same work over, still checked, without the AI. Never without that yes. With nobody else there it asks whether to try again. A failure is now an ordinary result like any other, so the second way of telling it is gone. Two whole-path tests cover it: a worker Axon picked is replaced without a word, one the user picked after one question.
+
 - **The same wish with the power cut in the middle.** It was noticed ("I was cut off… Shall I go on?"), but the plain "yes" that followed went to the model to be understood: slower, not certain, and stuck when the model is away. A plain yes right after Axon's own question now goes straight to the work it was about, by voice and by phone, in one place. If anything else was said in between, or the yes has more in it, it is thought about as before.
 
 - **One wish, all the way, with the real program and a scripted model.** Said on the phone, built, changed halfway, sent back once by the checker, told once. Two faults no smaller test had shown. Speaking just as a step ended made that step count as a result: the user heard "ready, I couldn't check it" and later heard it again, done. And the result itself said only "shop is done and checked", without what was done. It now says what was done, and that it's checked.
