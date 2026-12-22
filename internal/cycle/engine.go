@@ -55,6 +55,7 @@ type State struct {
 	Project         string      `json:"project,omitempty"`
 	Cwd             string      `json:"cwd,omitempty"`
 	Goal            string      `json:"goal"`
+	More            string      `json:"more,omitempty"` // what the user said while it was running
 	Builder         StageRunner `json:"builder"`
 	Verifier        StageRunner `json:"verifier"`
 	BuilderAgentID  string      `json:"builder_agent_id,omitempty"`
@@ -155,12 +156,13 @@ func (e *Engine) CutOff() map[string]string { return e.cut }
 // GoOn goes on with the last Cycle of a builder, with what the user said about
 // it. No words are a plain yes, and mean only work that ended before it was
 // right: a restart ended it, something broke, or the rounds ran out. What the
-// builder changes then is checked like before.
+// builder changes then is checked like before. Words said while it is being
+// worked on are kept, and are gone on with as soon as that ends.
 func (e *Engine) GoOn(ctx context.Context, builderID, words string) (bool, error) {
 	var mc *managedCycle
 	for _, st := range e.List() { // newest first
 		if st.BuilderAgentID == builderID {
-			if words != "" || st.Status == StatusError || st.Status == StatusNeedsHuman || st.Phase == cutOff {
+			if words != "" || st.More != "" || st.Status == StatusError || st.Status == StatusNeedsHuman || st.Phase == cutOff {
 				e.mu.RLock()
 				mc = e.cycles[st.ID]
 				e.mu.RUnlock()
@@ -176,12 +178,16 @@ func (e *Engine) GoOn(ctx context.Context, builderID, words string) (bool, error
 		return false, nil // gone: somebody new takes it over
 	}
 	mc.mu.Lock()
+	if words = strings.TrimSpace(mc.state.More + "\n" + words); mc.state.Status == StatusRunning {
+		mc.state.More = words
+		mc.mu.Unlock()
+		e.save()
+		return true, nil
+	}
+	mc.state.More = ""
 	st := mc.state
 	mc.state.Status = StatusRunning // a second yes finds nothing to do
 	mc.mu.Unlock()
-	if st.Status == StatusRunning {
-		return true, nil
-	}
 	first := "The user wants you to go on with this work, which ended before it was right. See what is there already."
 	if words != "" {
 		first = "The user looked at the result and says: " + words + "\nDo what they want now, which may be nothing. What was asked before:"
@@ -195,6 +201,7 @@ func (e *Engine) GoOn(ctx context.Context, builderID, words string) (bool, error
 	if err != nil {
 		mc.state.Status = st.Status
 		mc.mu.Unlock()
+		e.save()
 		return true, err
 	}
 	mc.state.VerifierAgentID = verifier.id
@@ -608,6 +615,17 @@ func readVerdict(reply string) (pass, clear bool) {
 	return pass, clear
 }
 
+// withoutVerdict is what a checker said, without the line that is for Axon.
+func withoutVerdict(notes string) string {
+	var keep []string
+	for _, l := range strings.Split(notes, "\n") {
+		if !strings.HasPrefix(strings.ToUpper(strings.Trim(l, " *`#")), "VERDICT") {
+			keep = append(keep, l)
+		}
+	}
+	return strings.TrimSpace(strings.Join(keep, "\n"))
+}
+
 func (e *Engine) publishCycleOutcomeCard(
 	cp control.ControlPlane,
 	mc *managedCycle,
@@ -646,12 +664,17 @@ func (e *Engine) publishCycleOutcomeCard(
 		card.Kind = control.CardReview
 		card.VerifyStatus = "pass"
 		card.Headline = fmt.Sprintf("%s is done and checked", st.Name)
-		card.Summary = fmt.Sprintf("Builder (%s) + Verifier (%s) completed cycle. %s", st.Builder.Runner, st.Verifier.Runner, verifierNotes)
+		if prev != nil {
+			card.Summary = prev.Summary // what was done, not who checked it
+		}
+		if said := withoutVerdict(verifierNotes); said != "" {
+			card.Summary = strings.TrimSpace(card.Summary + "\n" + said)
+		}
 	default:
 		card.Kind = control.CardDecision
 		card.VerifyStatus = "fail"
 		card.Headline = fmt.Sprintf("%s is still not right after %d rounds", st.Name, roundsUsed)
-		card.Summary = verifierNotes
+		card.Summary = withoutVerdict(verifierNotes)
 		card.Question = "Should I keep going, change direction, or leave it as it is?"
 	}
 	pub, err := cp.PublishCard(context.Background(), card)
@@ -664,13 +687,27 @@ func (e *Engine) publishCycleOutcomeCard(
 // end records how the Cycle came out.
 func (e *Engine) end(mc *managedCycle, outcome Status, phase, cardID, trouble string) {
 	e.saveMu.Lock()
-	defer e.saveMu.Unlock()
 	mc.mu.Lock()
 	mc.state.Status, mc.state.Phase = outcome, phase
 	mc.state.FinalCardID, mc.state.LastError = cardID, trouble
 	mc.state.UpdatedAt = time.Now()
+	if outcome == StatusStopped {
+		mc.state.More = ""
+	}
+	st := mc.state
 	mc.mu.Unlock()
 	e.saveLocked()
+	e.saveMu.Unlock()
+	if st.More == "" {
+		return
+	}
+	ctx := context.Background()
+	if took, err := e.GoOn(ctx, st.BuilderAgentID, ""); err != nil || !took {
+		_, _ = e.local.PublishCard(ctx, control.WorkCard{
+			AgentID: st.BuilderAgentID, CycleID: st.ID, Kind: control.CardError,
+			Headline: "I could not go on with what you said about " + st.Name, Summary: "You said: " + st.More,
+		})
+	}
 }
 
 func (e *Engine) save() {

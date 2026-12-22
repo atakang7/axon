@@ -240,9 +240,11 @@ func TestAnswersToCheckedWorkAreCheckedToo(t *testing.T) {
 					l := shown(all)
 					return len(l) == 2 && l[0].Headline == "I say built" && l[0].Status == control.CardOpen
 				})
-				if st := eng.List()[0]; st.Status != ended || st.Goal != "make it blue" {
-					t.Errorf("it is now %+v", st)
-				}
+				// The answer is out a moment before the work is put back as it was.
+				eventually(t, "the work stands as before", func() bool {
+					st := eng.List()[0]
+					return st.Status == ended && st.Goal == "make it blue"
+				})
 				return
 			}
 			if !strings.Contains(heard, c.on) {
@@ -266,4 +268,48 @@ func TestAnswersToCheckedWorkAreCheckedToo(t *testing.T) {
 // shown is what the user sees of the cards.
 func shown(cards []control.WorkCard) []control.WorkCard {
 	return slices.DeleteFunc(cards, func(c control.WorkCard) bool { return c.Status == control.CardRound })
+}
+
+// Said while the builder is still busy with what was said before.
+func TestNothingSaidWhileWorkRunsIsLost(t *testing.T) {
+	ctx := context.Background()
+	built, goOn := make(chan string, 20), make(chan struct{}, 20)
+	mgr := control.NewManager("m", func(_ context.Context, s control.SpawnSpec, _ string) (control.WorkerHandle, error) {
+		return funcWorker(func(p string) (string, error) {
+			if s.Role == RoleVerifier {
+				return "VERDICT: PASS", nil
+			}
+			built <- p
+			<-goOn
+			return "built", nil
+		}), nil
+	})
+	defer mgr.Stop(ctx, "all")
+	eng := NewEngine(mgr, nil, &slowDisk{})
+	eng.pollDur = time.Millisecond
+	mgr.SetChecked(eng.Start, eng.GoOn)
+	b, err := mgr.Spawn(ctx, control.SpawnSpec{Name: "shop", Cwd: t.TempDir(), InitialPrompt: "make it blue", Check: &control.Check{Rounds: 1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-built
+	for _, words := range []string{"and larger", "no, green"} {
+		if took, err := eng.GoOn(ctx, b.ID, words); !took || err != nil {
+			t.Fatal(took, err)
+		}
+	}
+	goOn <- struct{}{}
+	select {
+	case p := <-built:
+		if !strings.Contains(p, "and larger\nno, green") || !strings.Contains(p, "Goal: make it blue") {
+			t.Errorf("the builder heard %q", p)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("what was said is lost")
+	}
+	goOn <- struct{}{}
+	eventually(t, "it is over", func() bool { return eng.Running() == 0 })
+	if st := eng.List()[0]; st.More != "" || len(built) != 0 {
+		t.Errorf("not over: %+v", st)
+	}
 }
