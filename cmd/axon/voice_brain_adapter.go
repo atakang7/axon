@@ -348,6 +348,8 @@ func (j *voiceHub) ensureBrain(newPl func(rate int) (voicePlayer, error)) (*voic
 		j.deskTools = desk.NewDefaultToolset(localTimers(), openRouterVisionChecker(j.key))
 	}
 	if j.fleetCoord == nil {
+		sessions := fleet.NewSessionBridge("http://"+axon.LocalEnvAddr(), voiceDir())
+		sessions.Alive = pidAlive
 		j.fleetCoord = &fleet.Coordinator{
 			Local:    localControlClient(),
 			Feedback: localFeedback(),
@@ -355,7 +357,7 @@ func (j *voiceHub) ensureBrain(newPl func(rate int) (voicePlayer, error)) (*voic
 				envs := liveEnvironments()
 				return controlClientFor(envs, machine)
 			},
-			Sessions: fleet.NewSessionBridge("http://"+axon.LocalEnvAddr(), voiceDir()),
+			Sessions: sessions,
 		}
 	}
 	if j.brain == nil {

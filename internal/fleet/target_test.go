@@ -3,6 +3,8 @@ package fleet
 import (
 	"context"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -106,5 +108,32 @@ func TestWhoTheUserMeans(t *testing.T) {
 	start(t, lab, "game")
 	if out := do(`{"action":"stop"}`); !strings.Contains(out, `"ok":true`) || working(t, lab) != "" {
 		t.Errorf("a bare stop of one said %s, working %q", out, working(t, lab))
+	}
+}
+
+// A message nobody can read is not reported as delivered.
+func TestAMessageToNobody(t *testing.T) {
+	dir, root := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "4242.json"), []byte(`{"pid":4242,"cwd":"/x/shop"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(root, "shop"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", t.TempDir())
+	sb := NewSessionBridge("", dir, root)
+	sb.Alive = func(int) bool { return false }
+	if l := sb.List(context.Background()); len(l) != 0 {
+		t.Errorf("a closed terminal is listed: %+v", l)
+	}
+	for target, driver := range map[string]string{"tui-4242": "", "shop": "codex"} {
+		if out, err := sb.Message(context.Background(), target, "hi", driver); err == nil || !strings.Contains(err.Error(), "nobody got the message") {
+			t.Errorf("%s: %s, %v", target, out, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "4242.in.json")); err == nil {
+		t.Error("the message was left for a closed terminal")
 	}
 }

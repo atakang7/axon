@@ -80,6 +80,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- **Name the project, not the place.** "Make my shop blue" is started on whichever machine has that project, in its folder ("my shop" finds `my-shop`). Before, a project that was not on this PC had its agent started here, in the folder that holds all projects. A name nobody has is not guessed at: Axon gets the list of what there is, and which machines did not answer. Something new gets a folder of its own. Same for cycles.
+- A message to a terminal that had closed, or to Claude or Codex where it is not installed, was reported as delivered. It says nobody got it now.
 - **The phone behaves when things go wrong.** "Typing" vanished after five seconds of a long answer; it stays now. Errors were shown raw ("openrouter 401: {...}"); it now says in plain words what happened and what to do. The brain knows the user is on the phone, so it puts the answer in the message instead of opening it on a PC nobody looks at.
 - A connection lost after the work was done was reported as a failure, and trying again did the work twice. Axon now says part of it may be done, and remembers what ran. Also: words said while old memory was being summed up were lost, and a long summary could end in half a letter.
 - **Axon knows who is meant, on any machine.** Used the way the user would from the phone, with fakes. "Stop" with no name stopped every agent; now it is the one at work, or a question naming the choices. An agent is found by name, project or ID on every machine, and the lists cover them all. "Run it on the lab" with the lab off ran here; now it says so and starts nothing. "Stop everything" says who still works elsewhere.

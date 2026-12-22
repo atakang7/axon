@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/atakang7/axon/v2/internal/control"
 )
 
 // What Control Center (/board) needs beyond agents, cards and cycles: the
@@ -39,10 +41,7 @@ func sameSite(r *http.Request) bool {
 		!strings.Contains(host, ".") || strings.HasSuffix(host, ".ts.net")
 }
 
-type envProject struct {
-	Name string `json:"name"`
-	Path string `json:"path"`
-}
+type envProject = control.Project
 
 // projects lists the folders an agent can be started in: those in
 // <folder>/projects, or in the folder itself when it has no projects folder.
@@ -51,10 +50,7 @@ func (d *EnvDaemon) projects() []envProject {
 	if d.Folder == "" {
 		return out
 	}
-	root := filepath.Join(d.Folder, "projects")
-	if info, err := os.Stat(root); err != nil || !info.IsDir() {
-		root = d.Folder
-	}
+	root := d.projectRoot()
 	entries, _ := os.ReadDir(root)
 	for _, e := range entries {
 		if e.IsDir() && !strings.HasPrefix(e.Name(), ".") && !strings.HasPrefix(e.Name(), "_") {
@@ -66,6 +62,30 @@ func (d *EnvDaemon) projects() []envProject {
 
 func (d *EnvDaemon) handleProjects(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, d.projects())
+}
+
+func (d *EnvDaemon) projectRoot() string {
+	root := filepath.Join(d.Folder, "projects")
+	if info, err := os.Stat(root); err != nil || !info.IsDir() {
+		return d.Folder
+	}
+	return root
+}
+
+// handleProjectNew makes the folder of a new project, so that its agent does
+// not work in the folder all the others are in.
+func (d *EnvDaemon) handleProjectNew(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Name string }
+	if json.NewDecoder(r.Body).Decode(&in) != nil || !control.PlainName(in.Name) || d.Folder == "" {
+		http.Error(w, "need a plain name", http.StatusBadRequest)
+		return
+	}
+	p := envProject{Name: in.Name, Path: filepath.Join(d.projectRoot(), in.Name)}
+	if err := os.MkdirAll(p.Path, 0o755); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, p)
 }
 
 func (d *EnvDaemon) handleDossier(w http.ResponseWriter, _ *http.Request) {

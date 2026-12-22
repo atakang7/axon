@@ -74,7 +74,8 @@ func (c *Coordinator) Definitions() []ToolDef {
 					"runner":       map[string]any{"type": "string", "enum": []string{"axon", "claude", "codex", "antigravity"}, "description": "Which coding agent runtime to spawn (default 'axon')"},
 					"machine":      map[string]any{"type": "string", "description": "Target machine name (e.g. 'zperson', 'lab'; only if the user named one)"},
 					"project":      map[string]any{"type": "string", "description": "Project name or folder path"},
-					"cwd":          map[string]any{"type": "string", "description": "Explicit working directory path"},
+					"new_project":  map[string]any{"type": "boolean", "description": "Set true on spawn when they want something that does not exist yet: it gets its own folder, named by project"},
+					"cwd":          map[string]any{"type": "string", "description": "Explicit working directory path. Leave out when project names it: it is found on whichever machine has it"},
 					"prompt":       map[string]any{"type": "string", "description": "Detailed engineering instruction for spawn/steer/queue"},
 					"model":        map[string]any{"type": "string", "description": "Optional real model ID override"},
 					"mode":         map[string]any{"type": "string", "enum": []string{"default", "agile"}},
@@ -123,7 +124,8 @@ func (c *Coordinator) Definitions() []ToolDef {
 					"cycle_id":         map[string]any{"type": "string", "description": "Cycle ID (e.g. 'cycle-1' or 'all') for action=stop"},
 					"name":             map[string]any{"type": "string", "description": "Friendly cycle name"},
 					"project":          map[string]any{"type": "string", "description": "Project name or folder"},
-					"cwd":              map[string]any{"type": "string", "description": "Workspace path"},
+					"new_project":      map[string]any{"type": "boolean", "description": "Set true on start when the project does not exist yet: it gets its own folder"},
+					"cwd":              map[string]any{"type": "string", "description": "Workspace path. Leave out when project names it"},
 					"goal":             map[string]any{"type": "string", "description": "Complete engineering goal for the cycle"},
 					"builder_runner":   map[string]any{"type": "string", "enum": []string{"axon", "claude", "codex", "antigravity"}},
 					"builder_machine":  map[string]any{"type": "string", "description": "Machine for builder (e.g. 'zperson', 'lab')"},
@@ -175,6 +177,7 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 		Model       *string `json:"model"`
 		Mode        *string `json:"mode"`
 		NoReasoning *bool   `json:"no_reasoning"`
+		NewProject  bool    `json:"new_project"`
 	}
 	if err := json.Unmarshal([]byte(rawArgs), &in); err != nil {
 		return errJSON(err), "fleet_agents bad args"
@@ -216,11 +219,22 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 		if in.NoReasoning != nil {
 			noReason = *in.NoReasoning
 		}
+		if in.Cwd = strings.TrimSpace(in.Cwd); in.Cwd == "" {
+			at, dir, err := c.place(ctx, in.Machine, in.Project, in.NewProject)
+			if err != nil {
+				return errJSON(err), "spawn FAILED: " + err.Error()
+			}
+			if in.Cwd = dir; at != "" {
+				if cp, mName, err = c.machine(ctx, at); err != nil {
+					return errJSON(err), "spawn FAILED: " + err.Error()
+				}
+			}
+		}
 		st, err := cp.Spawn(ctx, control.SpawnSpec{
 			Name:          name,
 			Runner:        strings.TrimSpace(in.Runner),
 			Machine:       mName,
-			Cwd:           strings.TrimSpace(in.Cwd),
+			Cwd:           in.Cwd,
 			Project:       strings.TrimSpace(in.Project),
 			Model:         control.NormalizeModel(modelStr),
 			Mode:          modeStr,
@@ -417,6 +431,7 @@ func (c *Coordinator) execFleetCycles(ctx context.Context, rawArgs string) (stri
 		Name            string `json:"name"`
 		Project         string `json:"project"`
 		Cwd             string `json:"cwd"`
+		NewProject      bool   `json:"new_project"`
 		Goal            string `json:"goal"`
 		BuilderRunner   string `json:"builder_runner"`
 		BuilderMachine  string `json:"builder_machine"`
@@ -426,6 +441,15 @@ func (c *Coordinator) execFleetCycles(ctx context.Context, rawArgs string) (stri
 	}
 	if err := json.Unmarshal([]byte(rawArgs), &in); err != nil {
 		return errJSON(err), "fleet_cycles bad args"
+	}
+	if strings.EqualFold(strings.TrimSpace(in.Action), "start") && strings.TrimSpace(in.Cwd) == "" && in.BuilderMachine == in.VerifierMachine {
+		at, dir, err := c.place(ctx, in.BuilderMachine, in.Project, in.NewProject)
+		if err != nil {
+			return errJSON(err), "start cycle FAILED: " + err.Error()
+		}
+		if in.Cwd = dir; at != "" {
+			in.BuilderMachine, in.VerifierMachine = at, at
+		}
 	}
 	if c.Cycles == nil {
 		// Fall back to HTTP /v1/cycles on the local ControlPlane HTTPClient when

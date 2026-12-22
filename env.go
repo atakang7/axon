@@ -239,6 +239,7 @@ func (d *EnvDaemon) Handler() http.Handler {
 		mux.HandleFunc("GET /v1/preview", d.auth(d.Preview.ServeHTTP))
 	}
 	mux.HandleFunc("GET /v1/projects", d.auth(d.handleProjects))
+	mux.HandleFunc("POST /v1/projects", d.auth(d.handleProjectNew))
 	if d.Dossier != nil {
 		mux.HandleFunc("GET /v1/dossier", d.auth(d.handleDossier))
 		mux.HandleFunc("PUT /v1/dossier", d.auth(d.handleDossierPut))

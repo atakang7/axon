@@ -56,6 +56,9 @@ type SessionBridge struct {
 	VoiceDir     string   // e.g. ~/.config/axon/voice
 	ProjectRoots []string // e.g. [~/projects]
 	HTTP         *http.Client
+	// Alive, if set, tells a running terminal from one that ended without
+	// saying so.
+	Alive func(pid int) bool
 }
 
 // NewSessionBridge constructs a bridge for this machine's live code sessions.
@@ -157,7 +160,7 @@ func (sb *SessionBridge) List(ctx context.Context) []CodeSession {
 				Topic string `json:"topic"`
 				Busy  bool   `json:"busy"`
 			}
-			if json.Unmarshal(b, &p) != nil || p.PID <= 0 {
+			if json.Unmarshal(b, &p) != nil || p.PID <= 0 || (sb.Alive != nil && !sb.Alive(p.PID)) {
 				continue
 			}
 			st := "idle"
@@ -284,6 +287,9 @@ func (sb *SessionBridge) Message(ctx context.Context, target, prompt, driver str
 
 	// 1. Direct interactive Axon TUI inbox delivery (tui-<pid> or numeric PID).
 	if pid := parseTUIPID(target); pid > 0 && sb.VoiceDir != "" {
+		if sb.Alive != nil && !sb.Alive(pid) {
+			return "", errors.New("that terminal is closed, so nobody got the message")
+		}
 		inPath := filepath.Join(sb.VoiceDir, strconv.Itoa(pid)+".in.json")
 		payload, _ := json.Marshal(map[string]string{"text": prompt})
 		if err := os.MkdirAll(sb.VoiceDir, 0o700); err != nil {
@@ -306,14 +312,16 @@ func (sb *SessionBridge) Message(ctx context.Context, target, prompt, driver str
 	oneShot := map[string][]string{"claude": {"-p", prompt}, "codex": {"exec", prompt}}
 	cli := strings.ToLower(strings.TrimSpace(driver))
 	if args := oneShot[cli]; args != nil {
-		if bin, err := exec.LookPath(cli); err == nil {
-			reply, err := askCLI(ctx, bin, dir, args)
-			if err != nil {
-				return "", fmt.Errorf("%s CLI failed: %w", cli, err)
-			}
-			b, _ := json.Marshal(map[string]string{"delivered": cli + "_cli", "project": name, "reply": reply})
-			return string(b), nil
+		bin, err := exec.LookPath(cli)
+		if err != nil {
+			return "", fmt.Errorf("%s is not installed on this computer, so nobody got the message", cli)
 		}
+		reply, err := askCLI(ctx, bin, dir, args)
+		if err != nil {
+			return "", fmt.Errorf("%s CLI failed: %w", cli, err)
+		}
+		b, _ := json.Marshal(map[string]string{"delivered": cli + "_cli", "project": name, "reply": reply})
+		return string(b), nil
 	}
 
 	// 3. Universal workspace handoff note (.axon-handoff.md) readable by any IDE/agent session.
@@ -322,7 +330,8 @@ func (sb *SessionBridge) Message(ctx context.Context, target, prompt, driver str
 	if err := os.WriteFile(handoffPath, []byte(note), 0o644); err != nil {
 		return "", err
 	}
-	b, _ := json.Marshal(map[string]string{"delivered": "workspace_handoff", "project": name, "path": handoffPath})
+	b, _ := json.Marshal(map[string]string{"delivered": "workspace_handoff", "project": name, "path": handoffPath,
+		"note": "nobody has read this yet: it waits for the next one who works there"})
 	return string(b), nil
 }
 
