@@ -70,10 +70,10 @@ func TestToolset_GuardTimersBrowserAndWebStrip(t *testing.T) {
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		if body.Command == "evaluate_script" {
-			_, _ = w.Write([]byte(`{"ok":true,"result":{"found":true,"paused":false,"volume_percent":45,"title":"Supermix - YouTube Music"}}`))
+			_, _ = w.Write([]byte(`{"ok":true,"result":{"text":"{\"found\":true,\"playing\":true,\"volume_percent\":45,\"title\":\"Supermix - YouTube Music\"}"}}`))
 			return
 		}
-		_, _ = w.Write([]byte(`{"ok":true,"result":[{"id":7,"title":"YouTube Music"}]}`))
+		_, _ = w.Write([]byte(`{"ok":true,"result":{"text":"Pages in Axon Tab Group:\n  pageId=7 [selected] — YouTube Music (https://music.youtube.com/)"}}`))
 	})
 
 	bridge := &BrowserBridge{
@@ -89,7 +89,7 @@ func TestToolset_GuardTimersBrowserAndWebStrip(t *testing.T) {
 	}
 	ts := &Toolset{Browser: bridge}
 	out, receipt := ts.Execute(context.Background(), "browser_act", `{"action":"play","volume_percent":45}`)
-	if !strings.Contains(out, `"paused":false`) || !strings.Contains(receipt, "browser media play") {
+	if !strings.Contains(out, `"playing":true`) || !strings.Contains(receipt, "browser media play") {
 		t.Fatalf("browser_act play unexpected: out=%s receipt=%s", out, receipt)
 	}
 

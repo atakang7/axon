@@ -10,6 +10,8 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -107,7 +109,8 @@ func (b *BrowserBridge) OpenURL(ctx context.Context, targetURL string) (string, 
 		targetURL = schemeFor(targetURL) + targetURL
 	}
 	if res, err := b.Call(ctx, "new_page", map[string]any{"url": targetURL}, 10000); err == nil {
-		return fmt.Sprintf(`{"opened_via":"chrome_extension","url":%q,"result":%s}`, targetURL, string(res)), nil
+		b, _ := json.Marshal(map[string]any{"opened_via": "chrome_extension", "url": targetURL, "result": res})
+		return string(b), nil
 	} else if late := net.Error(nil); ctx.Err() != nil || strings.Contains(err.Error(), "timed out") || errors.As(err, &late) && late.Timeout() {
 		// Chrome got the request, so opening it again could show the page twice.
 		return "", fmt.Errorf("chrome did not confirm in time; %s may already be open: %w", targetURL, err)
@@ -116,7 +119,8 @@ func (b *BrowserBridge) OpenURL(ctx context.Context, targetURL string) (string, 
 		if err := b.Desktop.OpenTarget(targetURL); err != nil {
 			return "", err
 		}
-		return fmt.Sprintf(`{"opened_via":"os_default_browser","url":%q}`, targetURL), nil
+		b, _ := json.Marshal(map[string]string{"opened_via": "os_default_browser", "url": targetURL})
+		return string(b), nil
 	}
 	return "", errors.New("chrome extension offline and no desktop launcher configured")
 }
@@ -135,65 +139,226 @@ func schemeFor(address string) string {
 	return "https://"
 }
 
-// MediaControl manipulates and inspects HTML5 <video>/<audio> players (YouTube,
-// YouTube Music, Spotify Web, Vimeo, etc.) in the selected Chrome tab and returns
-// verified DOM playback state.
-func (b *BrowserBridge) MediaControl(ctx context.Context, action string, volumePercent int, tabID int) (string, error) {
-	if tabID > 0 {
-		_, _ = b.Call(ctx, "select_page", map[string]any{"pageIdx": tabID, "tabId": tabID}, 4000)
-	}
-	js := fmt.Sprintf(`() => {
-		const action = %q;
-		const vol = %d;
-		const media = Array.from(document.querySelectorAll('video, audio'));
-		const el = media.find(m => m.duration > 0 || m.src || m.currentSrc) || media[0];
-		if (!el) {
-			// Try YouTube Music / Spotify play button if media tag isn't mounted yet.
-			const playBtn = document.querySelector('#play-pause-button, .ytp-play-button, [aria-label="Play"], [data-testid="control-button-playpause"]');
-			if (playBtn && (action === 'play' || action === 'toggle')) playBtn.click();
-			return { found: false, title: document.title, url: location.href, clickedButton: Boolean(playBtn) };
-		}
-		if (vol >= 0 && vol <= 100) {
-			el.volume = vol / 100;
-			el.muted = (vol === 0);
-		}
-		if (action === 'play') { el.muted = false; el.play(); }
-		else if (action === 'pause') { el.pause(); }
-		else if (action === 'toggle') { el.paused ? el.play() : el.pause(); }
-		else if (action === 'fullscreen') {
-			const player = document.querySelector('#movie_player, .html5-video-player') || el;
-			if (player.requestFullscreen) player.requestFullscreen().catch(() => {});
-		} else if (action === 'max_quality') {
-			const yt = document.getElementById('movie_player');
-			if (yt && typeof yt.getAvailableQualityLevels === 'function' && typeof yt.setPlaybackQualityRange === 'function') {
-				const levels = yt.getAvailableQualityLevels();
-				if (levels && levels.length > 0) {
-					yt.setPlaybackQualityRange(levels[0], levels[0]);
-				}
-			}
-		}
-		return {
-			found: true,
-			title: document.title,
-			url: location.href,
-			paused: el.paused,
-			muted: el.muted,
-			volume_percent: Math.round(el.volume * 100),
-			current_time: Math.round(el.currentTime),
-			duration: Math.round(el.duration || 0),
-			video_height: el.videoHeight || 0
-		};
-	}`, strings.ToLower(strings.TrimSpace(action)), volumePercent)
+// page is a tab Axon may use: its own group only, never the user's other tabs.
+type page struct {
+	id       int
+	selected bool
+}
 
-	params := map[string]any{"function": js}
-	if tabID > 0 {
-		params["tabId"] = tabID
+var pageRe = regexp.MustCompile(`(?m)^\s*pageId=(\d+)( \[selected\])?`)
+
+// pages lists Axon's tabs, the one used last first.
+func (b *BrowserBridge) pages(ctx context.Context) ([]page, error) {
+	res, err := b.Call(ctx, "list_pages", nil, 6000)
+	if err != nil {
+		return nil, err
 	}
-	res, err := b.Call(ctx, "evaluate_script", params, 6000)
+	var out []page
+	for _, m := range pageRe.FindAllStringSubmatch(textOf(res), -1) {
+		id, _ := strconv.Atoi(m[1])
+		p := page{id: id, selected: m[2] != ""}
+		if p.selected {
+			out = append([]page{p}, out...)
+		} else {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
+// textOf is what a command said: the extension answers {"text": "..."}.
+func textOf(res json.RawMessage) string {
+	var said struct{ Text string }
+	if json.Unmarshal(res, &said) == nil && said.Text != "" {
+		return said.Text
+	}
+	return string(res)
+}
+
+// onPage names a tab the way the extension does. 0 is the one used last.
+func onPage(tab int, params map[string]any) map[string]any {
+	if params == nil {
+		params = map[string]any{}
+	}
+	if tab > 0 {
+		params["pageId"] = tab
+	}
+	return params
+}
+
+// media is what a tab's player is doing, as measured on the page.
+type media struct {
+	Page       int    `json:"tab_id,omitempty"`
+	Found      bool   `json:"found"`
+	Playing    bool   `json:"playing"` // its time moves on
+	Muted      bool   `json:"muted"`
+	Volume     int    `json:"volume_percent"`
+	Title      string `json:"title,omitempty"`
+	URL        string `json:"url,omitempty"`
+	At         int    `json:"current_time"`
+	Duration   int    `json:"duration"`
+	Height     int    `json:"video_height,omitempty"`
+	Fullscreen bool   `json:"fullscreen,omitempty"`
+	Note       string `json:"note,omitempty"`
+}
+
+// findPlayer is the page's player: the one that plays, else one that could.
+const findPlayer = `const all = Array.from(document.querySelectorAll('video, audio'));
+	const el = all.find(m => !m.paused) || all.find(m => m.duration > 0 || m.src || m.currentSrc) || all[0];`
+
+// lookAtMedia does one thing to the player, then watches whether it plays.
+// Only "find" takes the player's word for it: it is about which tab, now.
+const lookAtMedia = `async () => {
+	const action = %q, vol = %d;
+	` + findPlayer + `
+	const page = { title: document.title, url: location.href };
+	if (!el) {
+		if (action === 'press') { // YouTube Music and Spotify make their player on the first press
+			const btn = document.querySelector('#play-pause-button, .ytp-play-button, [aria-label="Play"], [data-testid="control-button-playpause"]');
+			if (btn) btn.click();
+		}
+		return JSON.stringify({ found: false, ...page });
+	}
+	if (vol >= 0 && vol <= 100) { el.volume = vol / 100; el.muted = vol === 0; }
+	if (action === 'pause') el.pause();
+	if (action === 'play') {
+		el.muted = false;
+		try { await Promise.race([el.play(), new Promise(r => setTimeout(r, 400))]); } catch (e) { /* not without a person's click */ }
+	}
+	if (action === 'max_quality') {
+		const yt = document.getElementById('movie_player');
+		const levels = yt && yt.getAvailableQualityLevels && yt.setPlaybackQualityRange && yt.getAvailableQualityLevels();
+		if (levels && levels.length) yt.setPlaybackQualityRange(levels[0], levels[0]);
+	}
+	const from = el.currentTime;
+	const find = action === 'find';
+	if (!el.paused && !find) await new Promise(r => setTimeout(r, 350));
+	return JSON.stringify({ found: true, ...page, playing: !el.paused && (find || el.currentTime !== from), muted: el.muted,
+		volume_percent: Math.round(el.volume * 100), current_time: Math.round(el.currentTime),
+		duration: Number.isFinite(el.duration) ? Math.round(el.duration) : 0, video_height: el.videoHeight || 0,
+		fullscreen: Boolean(document.fullscreenElement) });
+}`
+
+func (b *BrowserBridge) look(ctx context.Context, tab int, action string, vol int) (media, error) {
+	res, err := b.Call(ctx, "evaluate_script", onPage(tab, map[string]any{"function": fmt.Sprintf(lookAtMedia, action, vol)}), 6000)
+	if err != nil {
+		return media{}, err
+	}
+	m := media{}
+	if err := json.Unmarshal([]byte(textOf(res)), &m); err != nil {
+		return media{}, fmt.Errorf("the page gave no clear answer: %w", err)
+	}
+	m.Page = tab
+	return m, nil
+}
+
+// player finds the tab the user means: the one that plays, else the one used
+// last that could. "Pause the music" must work after another page was opened.
+func (b *BrowserBridge) player(ctx context.Context, tab int) (media, error) {
+	tabs := []page{{id: tab}}
+	if tab <= 0 {
+		var err error
+		if tabs, err = b.pages(ctx); err != nil {
+			return media{}, err
+		}
+	}
+	if len(tabs) == 0 {
+		return media{Note: "Axon has no tab open"}, nil
+	}
+	best := media{}
+	var firstErr error
+	for i, t := range tabs[:min(len(tabs), 12)] {
+		m, err := b.look(ctx, t.id, "find", -1)
+		if err != nil { // a page of the browser itself, or one that hangs
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		if m.Playing {
+			return m, nil
+		}
+		if i == 0 || best.Page == 0 || (m.Found && !best.Found) {
+			best = m
+		}
+	}
+	if best.Page == 0 {
+		return best, firstErr
+	}
+	return best, nil
+}
+
+// MediaControl works the player in one of Axon's tabs (YouTube, YouTube Music,
+// Spotify Web and so on) and says what it really does afterwards.
+func (b *BrowserBridge) MediaControl(ctx context.Context, action string, volumePercent int, tabID int) (string, error) {
+	action = strings.ToLower(strings.TrimSpace(action))
+	m, err := b.player(ctx, tabID)
 	if err != nil {
 		return "", err
 	}
-	return string(res), nil
+	if action == "toggle" {
+		action = map[bool]string{true: "pause", false: "play"}[m.Playing]
+	}
+	note := m.Note
+	switch {
+	case m.Page == 0:
+	case action == "play" && !m.Playing:
+		if !m.Found {
+			if _, err = b.look(ctx, m.Page, "press", -1); err != nil {
+				return "", err
+			}
+			time.Sleep(700 * time.Millisecond)
+		}
+		// The extension presses play the way a person would, which pages insist on.
+		// That takes two seconds, so first the quick way: often it is enough.
+		if m, err = b.look(ctx, m.Page, "play", volumePercent); err != nil {
+			return "", err
+		}
+		if m.Playing {
+			break
+		}
+		res, err := b.Call(ctx, "play_media", onPage(m.Page, nil), 12000)
+		if err != nil {
+			return "", err
+		}
+		if m, err = b.look(ctx, m.Page, "", volumePercent); err != nil {
+			return "", err
+		}
+		if !m.Playing {
+			note = textOf(res)
+		}
+	case action == "fullscreen" && m.Found:
+		// A page may only fill the screen when it is in front and was just used.
+		if _, err := b.Call(ctx, "focus_tab", onPage(m.Page, nil), 5000); err != nil {
+			return "", err
+		}
+		fill := `(async () => { ` + findPlayer + `
+			const box = document.querySelector('#movie_player, .html5-video-player') || el;
+			try { await box.requestFullscreen(); return 'ok'; } catch (e) { return String(e.message || e); } })()`
+		if _, err := b.Call(ctx, "cdp", map[string]any{"tabId": m.Page, "method": "Runtime.evaluate",
+			"params": map[string]any{"expression": fill, "userGesture": true, "awaitPromise": true}}, 6000); err != nil {
+			return "", err
+		}
+		if m, err = b.look(ctx, m.Page, "", volumePercent); err != nil {
+			return "", err
+		}
+		if !m.Fullscreen {
+			note = "the page did not go fullscreen"
+		}
+	case m.Found:
+		if m, err = b.look(ctx, m.Page, action, volumePercent); err != nil {
+			return "", err
+		}
+	}
+	if !m.Found && note == "" {
+		note = "no player in Axon's tabs"
+	}
+	if !m.Found {
+		note += "; for sound from the user's own tabs or apps use pc_audio"
+	}
+	m.Note = note
+	out, _ := json.Marshal(m)
+	return string(out), nil
 }
 
 func (b *BrowserBridge) client() *http.Client {

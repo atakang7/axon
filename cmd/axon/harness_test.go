@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -70,10 +71,39 @@ func TestMain(m *testing.M) {
 	_ = os.Setenv("XDG_CONFIG_HOME", own)
 	_ = os.Setenv("AXON_RECORDS", filepath.Join(own, "records")) // not the lab's real database
 	_ = os.Unsetenv("AXON_ENV")
+	// Nor may it leave a link to Chrome behind on the port the user's own is on.
+	hub := freeTestPort()
+	_ = os.Setenv("AXON_CHROME_HUB_PORT", hub)
 	board = loadBoard()
 	code := m.Run()
+	stopTestHub(hub)
 	_ = os.RemoveAll(own)
 	os.Exit(code)
+}
+
+func freeTestPort() string {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		panic(err)
+	}
+	defer l.Close()
+	return fmt.Sprint(l.Addr().(*net.TCPAddr).Port)
+}
+
+// stopTestHub ends the link to Chrome that an agent in a test started: it is
+// made to outlive the agent.
+func stopTestHub(port string) {
+	res, err := (&http.Client{Timeout: 2 * time.Second}).Get("http://127.0.0.1:" + port + "/status")
+	if err != nil {
+		return
+	}
+	defer res.Body.Close()
+	var st struct{ HubPid int }
+	if json.NewDecoder(res.Body).Decode(&st) == nil && st.HubPid > 0 {
+		if p, err := os.FindProcess(st.HubPid); err == nil {
+			_ = p.Kill()
+		}
+	}
 }
 
 // fakeCandidate plays a downloaded release binary for the update smoke test.

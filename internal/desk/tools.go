@@ -74,7 +74,7 @@ func (ts *Toolset) Definitions() []ToolDef {
 				"properties": map[string]any{
 					"action":         map[string]any{"type": "string", "enum": []string{"list_tabs", "open_url", "focus_tab", "play", "pause", "toggle", "fullscreen", "max_quality", "media_status", "eval_js"}},
 					"url":            map[string]any{"type": "string", "description": "URL for open_url"},
-					"tab_id":         map[string]any{"type": "integer", "description": "Optional Chrome tab ID"},
+					"tab_id":         map[string]any{"type": "integer", "description": "Optional: the pageId from list_tabs. Leave out for the tab that plays or was used last"},
 					"volume_percent": map[string]any{"type": "integer", "description": "Optional player volume 0..100 (-1 to leave unchanged)"},
 					"js":             map[string]any{"type": "string", "description": "JS arrow function () => ... for eval_js"},
 				},
@@ -217,7 +217,8 @@ func (ts *Toolset) Execute(ctx context.Context, toolName, rawArgs string) (strin
 			if err := ts.Desktop.OpenTarget(in.Target); err != nil {
 				return errJSON(err), "open failed: " + err.Error()
 			}
-			return fmt.Sprintf(`{"ok":true,"opened":%q}`, in.Target), fmt.Sprintf("opened %q", in.Target)
+			b, _ := json.Marshal(map[string]any{"ok": true, "opened": in.Target})
+			return string(b), fmt.Sprintf("opened %q", in.Target)
 		case "get_clipboard":
 			txt, err := ts.Desktop.GetClipboard()
 			if err != nil {
@@ -267,7 +268,7 @@ func (ts *Toolset) Execute(ctx context.Context, toolName, rawArgs string) (strin
 			}
 			return out, fmt.Sprintf("opened URL %q", in.URL)
 		case "focus_tab":
-			res, err := ts.Browser.Call(ctx, "focus_tab", map[string]any{"tabId": in.TabID, "pageIdx": in.TabID}, 5000)
+			res, err := ts.Browser.Call(ctx, "focus_tab", onPage(in.TabID, nil), 5000)
 			if err != nil {
 				return errJSON(err), "focus_tab failed: " + err.Error()
 			}
@@ -279,11 +280,7 @@ func (ts *Toolset) Execute(ctx context.Context, toolName, rawArgs string) (strin
 			}
 			return out, fmt.Sprintf("browser media %s", act)
 		case "eval_js":
-			params := map[string]any{"function": in.JS}
-			if in.TabID > 0 {
-				params["tabId"] = in.TabID
-			}
-			res, err := ts.Browser.Call(ctx, "evaluate_script", params, 7000)
+			res, err := ts.Browser.Call(ctx, "evaluate_script", onPage(in.TabID, map[string]any{"function": in.JS}), 7000)
 			if err != nil {
 				return errJSON(err), "eval_js failed: " + err.Error()
 			}

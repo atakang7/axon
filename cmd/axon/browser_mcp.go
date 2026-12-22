@@ -157,7 +157,7 @@ func remoteChromeHub() string { return strings.TrimSpace(os.Getenv("AXON_CHROME_
 // withChromeHub passes the browser settings through: the bridge runs with an
 // isolated environment, so without this it sees only this machine's Chrome.
 func withChromeHub(env []string) []string {
-	for _, k := range []string{"AXON_CHROME_HUB", "AXON_HUB_NAME", "AXON_CHROME_CDP", "AXON_BROWSER_BUDGET"} {
+	for _, k := range []string{"AXON_CHROME_HUB", "AXON_CHROME_HUB_PORT", "AXON_HUB_NAME", "AXON_CHROME_CDP", "AXON_BROWSER_BUDGET"} {
 		if v, ok := os.LookupEnv(k); ok {
 			env = append(env, k+"="+v)
 		}
