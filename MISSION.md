@@ -78,8 +78,9 @@ new part joins by listening. Where the code still falls short of it:
 - Agents and timers share one list and one stop, and a command on another
   machine ends with its agent. What agents do becomes news in one place and
   flows one way to voice, phone, site and editor.
-- A tool is defined four times (`axon`, `desk`, `fleet`, `voice`), and the
-  service has two sets of agent routes (`/agents`, `/v1/agents`).
+- A project is found four ways: the service's list, what the companion knows
+  about them, the scan for code sessions, and a terminal's own look at its
+  folder.
 
 Move one at a time, delete the old path in the same change, and keep the tests
 green. If the code grows, a layer was added, not a foundation.

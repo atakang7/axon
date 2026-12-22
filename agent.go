@@ -25,8 +25,6 @@ type Agent struct {
 	titleCh chan string
 	// repeats refuses a call that keeps returning the same result; see repeat.go.
 	repeats repeatGuard
-	// telemetry advertises live WHO/WHAT/HOW/WHY state to the local daemon.
-	telemetry *agentTelemetry
 	// envFails counts env_* calls that failed in a row; see tool_guards.go.
 	envFails atomic.Int32
 	// resultNote is appended to every tool result (Config.ResultNote).

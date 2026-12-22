@@ -44,7 +44,6 @@ import (
 	"github.com/atakang7/axon/v2/internal/feedback"
 	"github.com/atakang7/axon/v2/internal/node"
 	"github.com/atakang7/axon/v2/internal/persona"
-	"github.com/atakang7/axon/v2/internal/roster"
 	"github.com/atakang7/axon/v2/plug/tailscale"
 )
 
@@ -104,10 +103,6 @@ type EnvDaemon struct {
 	Token    string // lets callers outside this machine and the tailnet in
 	Folder   string // the folder this machine offers; commands run here by default
 	MountDir string // where other machines' shares are mounted; default ~/axon-share
-	// VoiceDir overrides where local Axon agent presence/inbox files live.
-	VoiceDir string
-	// PIDAlive, if set, drops cards of agents that ended without saying so.
-	PIDAlive func(int) bool
 	// Control exposes the native stateful /v1/agents and /v1/events control plane
 	// when non-nil.
 	Control control.ControlPlane
@@ -129,11 +124,10 @@ type EnvDaemon struct {
 	// Authenticator overrides the default auth chain (loopback + tailscale + bearer token).
 	Authenticator node.Authenticator
 
-	mu     sync.Mutex
-	mount  string
-	share  string
-	seen   map[string]time.Time        // host:port of daemons that checked in
-	agents map[string]roster.AgentCard // live agent telemetry registered with this daemon
+	mu    sync.Mutex
+	mount string
+	share string
+	seen  map[string]time.Time // host:port of daemons that checked in
 
 	running atomic.Int64 // commands running now; an update restart waits for 0
 }
@@ -218,9 +212,6 @@ func (d *EnvDaemon) Handler() http.Handler {
 	mux.HandleFunc("POST /mirror/manifest", d.auth(d.handleMirrorManifest))
 	mux.HandleFunc("POST /mirror/in", d.auth(d.handleMirrorIn))
 	mux.HandleFunc("POST /mirror/out", d.auth(d.handleMirrorOut))
-	mux.HandleFunc("GET /agents", d.auth(d.handleAgentsList))
-	mux.HandleFunc("POST /agents/register", d.auth(d.handleAgentRegister))
-	mux.HandleFunc("DELETE /agents/{id}", d.auth(d.handleAgentDelete))
 	cp := d.Control
 	if cp == nil {
 		cp = control.NewManager(d.Name, nil)

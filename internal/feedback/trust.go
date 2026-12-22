@@ -7,8 +7,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/atakang7/axon/v2/internal/atomicfile"
 	"github.com/atakang7/axon/v2/internal/control"
-	"github.com/atakang7/axon/v2/internal/roster"
 )
 
 // Trust counts how often "done" was true. A result the user was told is done,
@@ -67,7 +67,7 @@ func (t *Tally) change(f func(*Trust)) {
 	}
 	f(&s)
 	if b, err := json.MarshalIndent(s, "", "  "); err == nil {
-		_ = roster.WriteAtomic(t.File, b)
+		_ = atomicfile.Save(t.File, b)
 	}
 }
 

@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -52,27 +51,23 @@ type SessionInspection struct {
 // SessionBridge discovers, inspects, and communicates with interactive Axon
 // terminals, external coding agents (Claude Code, Codex), and git repos.
 type SessionBridge struct {
-	DaemonURL    string   // e.g. http://127.0.0.1:19336
 	VoiceDir     string   // e.g. ~/.config/axon/voice
 	ProjectRoots []string // e.g. [~/projects]
-	HTTP         *http.Client
 	// Alive, if set, tells a running terminal from one that ended without
 	// saying so.
 	Alive func(pid int) bool
 }
 
 // NewSessionBridge constructs a bridge for this machine's live code sessions.
-func NewSessionBridge(daemonURL, voiceDir string, projectRoots ...string) *SessionBridge {
+func NewSessionBridge(voiceDir string, projectRoots ...string) *SessionBridge {
 	if len(projectRoots) == 0 {
 		if home, err := os.UserHomeDir(); err == nil && home != "" {
 			projectRoots = []string{filepath.Join(home, "projects")}
 		}
 	}
 	return &SessionBridge{
-		DaemonURL:    strings.TrimRight(daemonURL, "/"),
 		VoiceDir:     voiceDir,
 		ProjectRoots: projectRoots,
-		HTTP:         &http.Client{Timeout: 2 * time.Second},
 	}
 }
 
@@ -90,64 +85,11 @@ func (sb *SessionBridge) List(ctx context.Context) []CodeSession {
 		out = append(out, cs)
 	}
 
-	// 1. Live interactive Axon TUI agents registered on GET /agents.
-	if sb.DaemonURL != "" {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, sb.DaemonURL+"/agents", nil)
-		if err == nil {
-			if resp, err := sb.client().Do(req); err == nil {
-				var cards []struct {
-					ID            string    `json:"id"`
-					PID           int       `json:"pid"`
-					Name          string    `json:"name"`
-					Cwd           string    `json:"cwd"`
-					State         string    `json:"state"`
-					Topic         string    `json:"topic"`
-					LastUserInput string    `json:"last_user_input"`
-					UpdatedAt     time.Time `json:"updated_at"`
-				}
-				_ = json.NewDecoder(resp.Body).Decode(&cards)
-				resp.Body.Close()
-				for _, c := range cards {
-					if strings.Contains(c.ID, ":w") {
-						continue // already shown in fleet_agents
-					}
-					id := c.ID
-					if id == "" && c.PID > 0 {
-						id = fmt.Sprintf("tui-%d", c.PID)
-					}
-					topic := c.Topic
-					if topic == "" {
-						topic = c.LastUserInput
-					}
-					name := c.Name
-					if name == "" && c.Cwd != "" {
-						name = filepath.Base(c.Cwd)
-					}
-					st := c.State
-					if st == "" {
-						st = "active"
-					}
-					add(CodeSession{
-						ID:        id,
-						Kind:      "axon_tui",
-						Name:      name,
-						PID:       c.PID,
-						Cwd:       c.Cwd,
-						Status:    st,
-						Topic:     topic,
-						UpdatedAt: c.UpdatedAt,
-					})
-				}
-			}
-		}
-	}
-
-	// 2. Local voice presence files (<pid>.json) for standalone Axon TUIs.
+	// 1. Open terminals and editors: each keeps <pid>.json here while it runs.
 	if sb.VoiceDir != "" {
 		files, _ := filepath.Glob(filepath.Join(sb.VoiceDir, "*.json"))
 		for _, f := range files {
-			base := filepath.Base(f)
-			if strings.HasSuffix(base, ".in.json") || base == "memory.json" || base == "profile.json" || base == "prefs.json" || base == "providers.json" || base == "conversation.json" {
+			if _, err := strconv.Atoi(strings.TrimSuffix(filepath.Base(f), ".json")); err != nil {
 				continue
 			}
 			b, err := os.ReadFile(f)
@@ -185,7 +127,7 @@ func (sb *SessionBridge) List(ctx context.Context) []CodeSession {
 		}
 	}
 
-	// 3. Recent external agent sessions (~/.claude/projects & ~/.codex/sessions) + active git worktrees.
+	// 2. Recent external agent sessions (~/.claude/projects & ~/.codex/sessions) + active git worktrees.
 	if home, err := os.UserHomeDir(); err == nil && home != "" {
 		if entries, err := os.ReadDir(filepath.Join(home, ".claude", "projects")); err == nil {
 			for _, e := range entries {
@@ -376,13 +318,6 @@ func (sb *SessionBridge) resolveDir(query string) (string, string, error) {
 		}
 	}
 	return "", "", fmt.Errorf("project or directory %q not found", query)
-}
-
-func (sb *SessionBridge) client() *http.Client {
-	if sb.HTTP != nil {
-		return sb.HTTP
-	}
-	return http.DefaultClient
 }
 
 func parseTUIPID(target string) int {

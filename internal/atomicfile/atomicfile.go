@@ -77,3 +77,12 @@ func Replace(tmp, path string) error {
 	}
 	return err
 }
+
+// Save is Write for a file of Axon's own: only its user may read it, and its
+// folder is made first.
+func Save(path string, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	return Write(path, data, 0o600)
+}

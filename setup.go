@@ -140,8 +140,6 @@ func New(cfg Config) (*Agent, error) {
 		PrunerOn: true,
 	}})
 
-	a.startTelemetry()
-
 	return a, nil
 }
 
@@ -233,7 +231,6 @@ func (a *Agent) rebindTools() {
 // Reset wipes the session and rebuilds the system prompt and tool set.
 // Background shells are killed.
 func (a *Agent) Reset() {
-	a.stopTelemetry()
 	a.endCommands()
 	a.titleCh = nil
 
@@ -295,7 +292,6 @@ func (a *Agent) Close() error {
 		PrunerOn: true,
 	}})
 
-	a.stopTelemetry()
 	a.endCommands()
 	for _, c := range a.mcpClients {
 		c.Close()

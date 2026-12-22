@@ -60,7 +60,7 @@ func TestCoordinator_FleetAgentsBoardCardsAndCodeSessions(t *testing.T) {
 	coord := &Coordinator{
 		Local:    mgr,
 		Feedback: feedback.New(feedback.Mesh{Manager: mgr}),
-		Sessions: NewSessionBridge("", voiceDir, projRoot),
+		Sessions: NewSessionBridge(voiceDir, projRoot),
 	}
 
 	ctx := context.Background()

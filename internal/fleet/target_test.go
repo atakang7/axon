@@ -123,7 +123,7 @@ func TestAMessageToNobody(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("USERPROFILE", t.TempDir())
-	sb := NewSessionBridge("", dir, root)
+	sb := NewSessionBridge(dir, root)
 	sb.Alive = func(int) bool { return false }
 	if l := sb.List(context.Background()); len(l) != 0 {
 		t.Errorf("a closed terminal is listed: %+v", l)

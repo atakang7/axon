@@ -55,10 +55,17 @@ func realBrowser(t *testing.T) *BrowserBridge {
 	if err := os.WriteFile(worker, mine, 0o644); err != nil {
 		t.Fatal(err)
 	}
+	said := filepath.Join(dir, "said.log") // what the two said, for when it fails
 	run := func(env []string, name string, args ...string) {
+		log, err := os.OpenFile(said, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer log.Close()
 		ctx, cancel := context.WithCancel(context.Background())
 		cmd := proctree.Command(ctx, name, args...) // with its helpers, which write on for a moment
 		cmd.Env = append(os.Environ(), env...)
+		cmd.Stdout, cmd.Stderr = log, log
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)
 		}
@@ -70,7 +77,9 @@ func realBrowser(t *testing.T) *BrowserBridge {
 	b := &BrowserBridge{HubURL: "http://127.0.0.1:" + port, HTTP: &http.Client{Timeout: 25 * time.Second}}
 	for end := time.Now().Add(30 * time.Second); !b.Connected(context.Background()); time.Sleep(100 * time.Millisecond) {
 		if time.Now().After(end) {
-			t.Fatal("the extension never connected")
+			hub, _ := http.Get(b.HubURL + "/status")
+			log, _ := os.ReadFile(said)
+			t.Fatalf("the extension never connected; hub %+v; the browser and the hub said:\n%s", hub, log[max(0, len(log)-4000):])
 		}
 	}
 	return b

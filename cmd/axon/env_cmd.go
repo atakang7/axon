@@ -75,7 +75,6 @@ func runEnv(args []string) error {
 		Cycles:   cycles,
 		Feedback: router,
 		Dossier:  persona.LoadDossier(voiceDir()),
-		PIDAlive: pidAlive,
 	}
 	mgr.SetKnown(d.Dossier.ForWork)
 	sites := previewSites(d, mgr, router, opts.listen)

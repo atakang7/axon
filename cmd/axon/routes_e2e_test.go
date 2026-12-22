@@ -97,16 +97,6 @@ func TestEveryDaemonRoute(t *testing.T) {
 		want(t, "POST", "/mirror/in?ws=..", "", 400, "bad workspace")
 	})
 
-	t.Run("terminals", func(t *testing.T) {
-		want(t, "POST", "/agents/register", `{"id":"here:1","cwd":"/x/shop","busy":true}`, 200, `"shop"`)
-		want(t, "GET", "/agents", "", 200, "here:1")
-		want(t, "POST", "/agents/register", `{}`, 400, "need agent id")
-		want(t, "DELETE", "/agents/here:1", "", 204, "")
-		if _, out := d.call(t, "GET", "/agents", ""); strings.Contains(out, "here:1") {
-			t.Fatalf("still listed: %s", out)
-		}
-	})
-
 	t.Run("agents", func(t *testing.T) {
 		events := d.listen(t, "/v1/events")
 		out := want(t, "POST", "/v1/agents/spawn", `{"name":"one","initial_prompt":"say ok"}`, 200, `"one"`)

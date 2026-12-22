@@ -150,7 +150,7 @@ func TestE2E_DistilledBrainAllDomainsAndStreamingAudio(t *testing.T) {
 		Local:    cpMgr,
 		Timers:   kept,
 		Feedback: feedback.New(feedback.Mesh{Manager: cpMgr}),
-		Sessions: fleet.NewSessionBridge("", voiceDir, projRoot),
+		Sessions: fleet.NewSessionBridge(voiceDir, projRoot),
 	}
 
 	pEng := persona.Open(voiceDir, "Atakan", projRoot)

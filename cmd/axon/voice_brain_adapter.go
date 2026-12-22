@@ -13,7 +13,6 @@ import (
 	"strings"
 	"time"
 
-	axon "github.com/atakang7/axon/v2"
 	"github.com/atakang7/axon/v2/internal/audio"
 	"github.com/atakang7/axon/v2/internal/control"
 	"github.com/atakang7/axon/v2/internal/desk"
@@ -352,7 +351,7 @@ func (j *voiceHub) ensureBrain(newPl func(rate int) (voicePlayer, error)) (*voic
 		}
 	}
 	if j.fleetCoord == nil {
-		sessions := fleet.NewSessionBridge("http://"+axon.LocalEnvAddr(), voiceDir())
+		sessions := fleet.NewSessionBridge(voiceDir())
 		sessions.Alive = pidAlive
 		j.fleetCoord = &fleet.Coordinator{
 			Local:    localControlClient(),
