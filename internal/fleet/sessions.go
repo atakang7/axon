@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/internal/atomicfile"
+	"github.com/atakang7/axon/v2/internal/control"
 	"github.com/atakang7/axon/v2/internal/proctree"
 )
 
@@ -51,24 +52,17 @@ type SessionInspection struct {
 // SessionBridge discovers, inspects, and communicates with interactive Axon
 // terminals, external coding agents (Claude Code, Codex), and git repos.
 type SessionBridge struct {
-	VoiceDir     string   // e.g. ~/.config/axon/voice
-	ProjectRoots []string // e.g. [~/projects]
+	VoiceDir string // e.g. ~/.config/axon/voice
+	// Projects are the ones this machine offers, as its service lists them.
+	Projects func() []control.Project
 	// Alive, if set, tells a running terminal from one that ended without
 	// saying so.
 	Alive func(pid int) bool
 }
 
 // NewSessionBridge constructs a bridge for this machine's live code sessions.
-func NewSessionBridge(voiceDir string, projectRoots ...string) *SessionBridge {
-	if len(projectRoots) == 0 {
-		if home, err := os.UserHomeDir(); err == nil && home != "" {
-			projectRoots = []string{filepath.Join(home, "projects")}
-		}
-	}
-	return &SessionBridge{
-		VoiceDir:     voiceDir,
-		ProjectRoots: projectRoots,
-	}
+func NewSessionBridge(voiceDir string, projects func() []control.Project) *SessionBridge {
+	return &SessionBridge{VoiceDir: voiceDir, Projects: projects}
 }
 
 // List discovers interactive Axon TUIs, recent Claude/Codex sessions, and active
@@ -149,40 +143,20 @@ func (sb *SessionBridge) List(ctx context.Context) []CodeSession {
 		}
 	}
 
-	for _, root := range sb.ProjectRoots {
-		entries, err := os.ReadDir(root)
-		if err != nil {
+	for _, p := range sb.projects() {
+		// Those touched in the last 72 hours, or enough to fill a short list.
+		if p.Branch == "" || (time.Since(p.Updated) > 72*time.Hour && len(out) >= 10) {
 			continue
 		}
-		for _, e := range entries {
-			if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
-				continue
-			}
-			dir := filepath.Join(root, e.Name())
-			headPath := filepath.Join(dir, ".git", "HEAD")
-			hst, err := os.Stat(headPath)
-			if err != nil {
-				continue
-			}
-			mt := hst.ModTime()
-			if ist, err := os.Stat(filepath.Join(dir, ".git", "index")); err == nil && ist.ModTime().After(mt) {
-				mt = ist.ModTime()
-			}
-			// Include repos touched in the last 72 hours (up to 12).
-			if time.Since(mt) > 72*time.Hour && len(out) >= 10 {
-				continue
-			}
-			branch := readBranch(headPath)
-			add(CodeSession{
-				ID:        "repo:" + e.Name(),
-				Kind:      "git_worktree",
-				Name:      e.Name(),
-				Cwd:       dir,
-				Branch:    branch,
-				Status:    "active",
-				UpdatedAt: mt,
-			})
-		}
+		add(CodeSession{
+			ID:        "repo:" + p.Name,
+			Kind:      "git_worktree",
+			Name:      p.Name,
+			Cwd:       p.Path,
+			Branch:    p.Branch,
+			Status:    "active",
+			UpdatedAt: p.Updated,
+		})
 	}
 
 	sort.Slice(out, func(i, j int) bool { return out[i].UpdatedAt.After(out[j].UpdatedAt) })
@@ -205,7 +179,7 @@ func (sb *SessionBridge) Inspect(ctx context.Context, projectOrPath string) (Ses
 	out := SessionInspection{
 		Project:       name,
 		Cwd:           dir,
-		Branch:        readBranch(filepath.Join(dir, ".git", "HEAD")),
+		Branch:        runGit(cctx, dir, "branch", "--show-current"),
 		GitStatus:     runGit(cctx, dir, "status", "--short"),
 		DiffStat:      runGit(cctx, dir, "diff", "--stat"),
 		RecentCommits: runGit(cctx, dir, "log", "-n", "4", "--oneline"),
@@ -294,6 +268,13 @@ func askCLI(ctx context.Context, bin, dir string, args []string) (string, error)
 	return reply, nil
 }
 
+func (sb *SessionBridge) projects() []control.Project {
+	if sb.Projects == nil {
+		return nil
+	}
+	return sb.Projects()
+}
+
 func (sb *SessionBridge) resolveDir(query string) (string, string, error) {
 	q := strings.TrimSpace(query)
 	q = strings.TrimPrefix(q, "repo:")
@@ -303,18 +284,9 @@ func (sb *SessionBridge) resolveDir(query string) (string, string, error) {
 	if st, err := os.Stat(q); err == nil && st.IsDir() {
 		return q, filepath.Base(q), nil
 	}
-	for _, root := range sb.ProjectRoots {
-		cand := filepath.Join(root, q)
-		if st, err := os.Stat(cand); err == nil && st.IsDir() {
-			return cand, filepath.Base(cand), nil
-		}
-		// Fuzzy case-insensitive match.
-		entries, _ := os.ReadDir(root)
-		for _, e := range entries {
-			if e.IsDir() && strings.EqualFold(e.Name(), q) {
-				full := filepath.Join(root, e.Name())
-				return full, e.Name(), nil
-			}
+	for _, p := range sb.projects() {
+		if sameName(p.Name, q) {
+			return p.Path, p.Name, nil
 		}
 	}
 	return "", "", fmt.Errorf("project or directory %q not found", query)
@@ -328,21 +300,6 @@ func parseTUIPID(target string) int {
 		return 0
 	}
 	return pid
-}
-
-func readBranch(headPath string) string {
-	b, err := os.ReadFile(headPath)
-	if err != nil {
-		return ""
-	}
-	s := strings.TrimSpace(string(b))
-	if ref, ok := strings.CutPrefix(s, "ref: refs/heads/"); ok {
-		return ref
-	}
-	if len(s) >= 7 {
-		return s[:7]
-	}
-	return ""
 }
 
 func runGit(ctx context.Context, dir string, args ...string) string {

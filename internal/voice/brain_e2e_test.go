@@ -146,14 +146,17 @@ func TestE2E_DistilledBrainAllDomainsAndStreamingAudio(t *testing.T) {
 	})
 	defer cpMgr.Stop(context.Background(), "all")
 
+	known := func() []control.Project {
+		return []control.Project{{Name: "vlog", Path: filepath.Join(projRoot, "vlog"), Branch: "main", Updated: time.Now()}}
+	}
 	fleetCoord := &fleet.Coordinator{
 		Local:    cpMgr,
 		Timers:   kept,
 		Feedback: feedback.New(feedback.Mesh{Manager: cpMgr}),
-		Sessions: fleet.NewSessionBridge(voiceDir, projRoot),
+		Sessions: fleet.NewSessionBridge(voiceDir, known),
 	}
 
-	pEng := persona.Open(voiceDir, "Atakan", projRoot)
+	pEng := persona.Open(voiceDir, "Atakan", known)
 	_ = pEng.Journal.Append(persona.JournalEntry{
 		At:      time.Now().Add(-24 * time.Hour),
 		Summary: "Researched Google TV fastboot unlock and custom LineageOS ROMs.",

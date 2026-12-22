@@ -2,27 +2,31 @@ package persona
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/control"
 )
 
 // Engine unifies Tier 0 (UserDossier), Tier 2 (EpisodicJournal), and Tier 3
-// (ProjectMap) alongside the existing Tier 1 CompanionMemory.
+// (the projects) alongside the existing Tier 1 CompanionMemory.
 type Engine struct {
-	Dossier  *UserDossier
-	Journal  *EpisodicJournal
-	Projects *ProjectMap
+	Dossier *UserDossier
+	Journal *EpisodicJournal
+	// Projects are the ones this machine offers, as its service lists them.
+	Projects func() []control.Project
 }
 
 // Open initializes the personal knowledge engine rooted at voiceDir and
 // automatically migrates any legacy memory.json facts into profile.json on
 // first boot so zero user history is ever lost.
-func Open(voiceDir, defaultUserName string, projectRoots ...string) *Engine {
+func Open(voiceDir, defaultUserName string, projects func() []control.Project) *Engine {
 	dossier := LoadDossier(voiceDir)
 	journal := LoadJournal(voiceDir)
-	projects := NewProjectMap(projectRoots...)
 
 	if voiceDir != "" && !dossier.Migrated {
 		var legacy struct {
@@ -78,7 +82,31 @@ func (e *Engine) FormatKnowledgeBlock() string {
 		b.WriteString(e.Dossier.FormatPrompt())
 	}
 	if e.Projects != nil {
-		b.WriteString(e.Projects.FormatCompact(8))
+		writeProjects(&b, e.Projects(), 8)
 	}
 	return b.String()
+}
+
+// writeProjects names the projects worked on last.
+func writeProjects(b *strings.Builder, list []control.Project, most int) {
+	if len(list) == 0 {
+		return
+	}
+	list = slices.Clone(list)
+	slices.SortStableFunc(list, func(x, y control.Project) int { return y.Updated.Compare(x.Updated) })
+	b.WriteString("Known local projects on this PC:\n")
+	for _, p := range list[:min(most, len(list))] {
+		fmt.Fprintf(b, "- %s (%s", p.Name, p.Path)
+		if p.Branch != "" {
+			fmt.Fprintf(b, ", branch %s", p.Branch)
+		}
+		if len(p.Stack) > 0 {
+			fmt.Fprintf(b, ", %s", strings.Join(p.Stack, "/"))
+		}
+		b.WriteString(")\n")
+	}
+	if more := len(list) - most; more > 0 {
+		fmt.Fprintf(b, "  (+%d more: recall_memory with include_projects)\n", more)
+	}
+	b.WriteByte('\n')
 }

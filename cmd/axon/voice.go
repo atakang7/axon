@@ -64,6 +64,29 @@ func localControlClient() *control.HTTPClient {
 	return &control.HTTPClient{BaseURL: "http://" + axon.LocalEnvAddr()}
 }
 
+var projectsSeen struct {
+	sync.Mutex
+	list []control.Project
+	at   time.Time
+}
+
+// localProjects are the projects this machine's service offers, asked for at
+// most every half minute: each spoken turn names them to the companion.
+func localProjects() []control.Project {
+	p := &projectsSeen
+	p.Lock()
+	defer p.Unlock()
+	if time.Since(p.at) > 30*time.Second {
+		ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
+		defer cancel()
+		if list, err := localControlClient().Projects(ctx, ""); err == nil {
+			p.list = list
+		}
+		p.at = time.Now()
+	}
+	return p.list
+}
+
 func controlClientFor(envs []voiceEnv, machine string) (*control.HTTPClient, string) {
 	for _, e := range envs {
 		if machine != "" && strings.EqualFold(e.Name, machine) {

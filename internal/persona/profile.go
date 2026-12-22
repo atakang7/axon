@@ -2,7 +2,7 @@
 //   - Tier 0: Evergreen structured UserDossier (never evicted by transient tasks)
 //   - Tier 1: Hot conversational window & organic emotional wave (mood/energy/depth)
 //   - Tier 2: Rolling digest + searchable append-only EpisodicJournal
-//   - Tier 3: Live local ProjectMap & Axon Memory v2 bridge
+//   - Tier 3: The projects this machine offers & Axon Memory v2 bridge
 //
 // It imports zero audio, HTTP, or OS-specific packages.
 package persona

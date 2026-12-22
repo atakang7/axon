@@ -54,7 +54,17 @@ func (d *EnvDaemon) projects() []envProject {
 	entries, _ := os.ReadDir(root)
 	for _, e := range entries {
 		if e.IsDir() && !strings.HasPrefix(e.Name(), ".") && !strings.HasPrefix(e.Name(), "_") {
-			out = append(out, envProject{Name: e.Name(), Path: filepath.Join(root, e.Name())})
+			at := filepath.Join(root, e.Name())
+			p := envProject{Name: e.Name(), Path: at, Updated: latestMtime(at)}
+			if known := scanProject(at); known != nil {
+				p.Branch, p.Stack = known.Branch, known.Stack
+				p.Updated = known.Active
+				// What was staged is newer than the last commit.
+				if t := latestMtime(filepath.Join(resolveGitDir(at), "index")); known.Branch != "" && t.After(p.Updated) {
+					p.Updated = t
+				}
+			}
+			out = append(out, p)
 		}
 	}
 	return out

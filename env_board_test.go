@@ -58,6 +58,14 @@ func TestEnvProjectsAndDossier(t *testing.T) {
 	if _, body := call("GET", "/v1/projects", ""); !strings.Contains(body, `"web"`) || strings.Contains(body, "_old") || strings.Contains(body, ".git") || strings.Contains(body, "other") {
 		t.Errorf("projects: %s", body)
 	}
+	// What the companion says about a project comes from here too.
+	web := filepath.Join(home, "projects", "web")
+	os.MkdirAll(filepath.Join(web, ".git"), 0o755)
+	os.WriteFile(filepath.Join(web, ".git", "HEAD"), []byte("ref: refs/heads/dark\n"), 0o644)
+	os.WriteFile(filepath.Join(web, "go.mod"), []byte("module web\n"), 0o644)
+	if p := d.projects(); len(p) != 1 || p[0].Branch != "dark" || len(p[0].Stack) != 1 || p[0].Stack[0] != "go" || p[0].Updated.IsZero() {
+		t.Errorf("projects: %+v", p)
+	}
 
 	// Voice has the same file open: neither side may undo the other.
 	voice := persona.LoadDossier(dir)

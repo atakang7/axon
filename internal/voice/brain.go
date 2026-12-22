@@ -27,7 +27,7 @@ type StreamModel interface {
 // Brain is the distilled, specialized Axon Voice personal assistant.
 // It composes four strictly decoupled domains through narrow interfaces:
 //   - CompanionMemory + Persona (exact voice, tone, emotional wave, hot window)
-//   - persona.Engine            (evergreen UserDossier, EpisodicJournal, ProjectMap)
+//   - persona.Engine            (evergreen UserDossier, EpisodicJournal, projects)
 //   - desk.Toolset              (direct PC audio/WASAPI peak, windows, Chrome media, vision, timers, web)
 //   - fleet.Coordinator         (multi-machine Axon workers, /board WorkCards, external code sessions)
 type Brain struct {
@@ -94,7 +94,7 @@ func (b *Brain) Tools() []tool.Def {
 			"type": "object",
 			"properties": map[string]any{
 				"query":            map[string]any{"type": "string", "description": "Keywords or topic to recall"},
-				"include_projects": map[string]any{"type": "boolean", "description": "Also return full list of local ~/projects repositories"},
+				"include_projects": map[string]any{"type": "boolean", "description": "Also return the full list of projects on this computer"},
 			},
 		}},
 	)
@@ -386,7 +386,7 @@ func (b *Brain) execTool(ctx context.Context, name, rawArgs string) (string, str
 			count = len(hits)
 		}
 		if in.IncludeProjects && b.Persona != nil && b.Persona.Projects != nil {
-			resp["projects"] = b.Persona.Projects.List()
+			resp["projects"] = b.Persona.Projects()
 		}
 		raw, _ := json.Marshal(resp)
 		return string(raw), fmt.Sprintf("recalled %d episode(s) for %q", count, in.Query)

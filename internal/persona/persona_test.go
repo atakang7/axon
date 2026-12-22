@@ -7,19 +7,16 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/control"
 )
 
 func TestEngine_LegacyMigrationEvergreenDossierAndJournalRecall(t *testing.T) {
 	voiceDir := t.TempDir()
-	projRoot := t.TempDir()
 
-	// Seed a simulated ~/projects/vlog repo with .git/HEAD and package.json.
-	vlogDir := filepath.Join(projRoot, "vlog")
-	if err := os.MkdirAll(filepath.Join(vlogDir, ".git"), 0o755); err != nil {
-		t.Fatal(err)
+	projects := func() []control.Project {
+		return []control.Project{{Name: "vlog", Path: "/home/me/projects/vlog", Branch: "main", Stack: []string{"node"}}}
 	}
-	_ = os.WriteFile(filepath.Join(vlogDir, ".git", "HEAD"), []byte("ref: refs/heads/main\n"), 0o644)
-	_ = os.WriteFile(filepath.Join(vlogDir, "package.json"), []byte(`{"name":"vlog"}`), 0o644)
 
 	// Seed a realistic legacy memory.json matching live production data.
 	legacy := map[string]any{
@@ -37,7 +34,7 @@ func TestEngine_LegacyMigrationEvergreenDossierAndJournalRecall(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	eng := Open(voiceDir, "Atakan", projRoot)
+	eng := Open(voiceDir, "Atakan", projects)
 
 	// 1. Verify all 5 legacy facts migrated into structured evergreen sections.
 	block := eng.FormatKnowledgeBlock()
@@ -49,7 +46,7 @@ func TestEngine_LegacyMigrationEvergreenDossierAndJournalRecall(t *testing.T) {
 		"open-source control",
 		"vlog",
 		"branch main",
-		"Node/TS",
+		"node",
 	} {
 		if !strings.Contains(block, want) {
 			t.Fatalf("knowledge block missing %q:\n%s", want, block)
@@ -60,7 +57,7 @@ func TestEngine_LegacyMigrationEvergreenDossierAndJournalRecall(t *testing.T) {
 	eng.Dossier.Upsert(CatDevices, "chill_music", "YouTube Music Supermix at 45% volume")
 	eng.Dossier.Upsert(CatDevices, "chill_music", "YouTube Music Supermix at 50% volume")
 
-	reloaded := Open(voiceDir, "Atakan", projRoot)
+	reloaded := Open(voiceDir, "Atakan", projects)
 	reloadedPrompt := reloaded.Dossier.FormatPrompt()
 	if strings.Count(reloadedPrompt, "chill_music:") != 1 || !strings.Contains(reloadedPrompt, "50% volume") {
 		t.Fatalf("Upsert did not update key cleanly:\n%s", reloadedPrompt)

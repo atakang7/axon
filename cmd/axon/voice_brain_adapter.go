@@ -339,7 +339,7 @@ func (j *voiceHub) ensureBrain(newPl func(rate int) (voicePlayer, error)) (*voic
 		j.spool = audio.NewWALSpool(voiceDir())
 	}
 	if j.personaEng == nil {
-		j.personaEng = persona.Open(voiceDir(), userName())
+		j.personaEng = persona.Open(voiceDir(), userName(), localProjects)
 	}
 	if j.mem == nil {
 		j.mem = voice.LoadCompanionMemory(voiceDir())
@@ -351,7 +351,7 @@ func (j *voiceHub) ensureBrain(newPl func(rate int) (voicePlayer, error)) (*voic
 		}
 	}
 	if j.fleetCoord == nil {
-		sessions := fleet.NewSessionBridge(voiceDir())
+		sessions := fleet.NewSessionBridge(voiceDir(), localProjects)
 		sessions.Alive = pidAlive
 		j.fleetCoord = &fleet.Coordinator{
 			Local:    localControlClient(),

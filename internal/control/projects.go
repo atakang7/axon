@@ -5,12 +5,16 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 )
 
 // Project is a folder an agent can work in, on the machine that was asked.
 type Project struct {
-	Name string `json:"name"`
-	Path string `json:"path"`
+	Name    string    `json:"name"`
+	Path    string    `json:"path"`
+	Branch  string    `json:"branch,omitempty"`
+	Stack   []string  `json:"stack,omitempty"`
+	Updated time.Time `json:"updated"`
 }
 
 // PlainName reports whether name can be a project's folder as it is.
