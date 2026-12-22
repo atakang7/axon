@@ -46,7 +46,6 @@ type Manager struct {
 	focusedPeer   *WorkCard // the focused card when another machine has it
 	focusedAt     time.Time // zero after a restart
 	cyclesRaw     json.RawMessage
-	history       []FleetEvent
 
 	// persistMu keeps snapshots in order: a slower, older one must never land
 	// on disk after a newer one.
@@ -103,16 +102,6 @@ func (m *Manager) emit(ev FleetEvent) {
 	}
 	if ev.Machine == "" {
 		ev.Machine = m.machine
-	}
-	m.mu.Lock()
-	m.history = append(m.history, ev)
-	if len(m.history) > 600 {
-		m.history = append([]FleetEvent(nil), m.history[len(m.history)-600:]...)
-	}
-	st := m.store
-	m.mu.Unlock()
-	if st != nil {
-		_ = st.AppendEvent(ev)
 	}
 	m.subMu.RLock()
 	for _, ch := range m.subs {
@@ -232,12 +221,6 @@ func (m *Manager) EnablePersistence(st *state.Store) error {
 			}
 		}
 	}
-	for _, raw := range st.RecentEvents(300) {
-		var ev FleetEvent
-		if json.Unmarshal(raw, &ev) == nil && ev.Kind != "" {
-			m.history = append(m.history, ev)
-		}
-	}
 	m.mu.Unlock()
 	return nil
 }
@@ -351,27 +334,6 @@ func (m *Manager) FocusedAt() time.Time {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return m.focusedAt
-}
-
-// Timeline returns recent FleetEvents (filtered to agentID when non-empty).
-func (m *Manager) Timeline(agentID string, limit int) []FleetEvent {
-	if limit <= 0 {
-		limit = 100
-	}
-	id := strings.TrimSpace(agentID)
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	var out []FleetEvent
-	for i := len(m.history) - 1; i >= 0 && len(out) < limit; i-- {
-		ev := m.history[i]
-		if id == "" || strings.EqualFold(ev.AgentID, id) {
-			out = append(out, ev)
-		}
-	}
-	for l, r := 0, len(out)-1; l < r; l, r = l+1, r-1 {
-		out[l], out[r] = out[r], out[l]
-	}
-	return out
 }
 
 // Subscribe returns a live channel of FleetEvents until ctx is cancelled.

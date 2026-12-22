@@ -106,7 +106,6 @@ func TestEveryDaemonRoute(t *testing.T) {
 		}
 		events.reads(t, string(control.EventTurnDone))
 		want(t, "GET", "/v1/agents/"+st.ID, "", 200, `"last_reply":"ok"`)
-		want(t, "GET", "/v1/timeline?agent_id="+st.ID, "", 200, string(control.EventTurnDone))
 		want(t, "PATCH", "/v1/agents/"+st.ID+"/config", `{"model":"fake/m2"}`, 200, "m2")
 		want(t, "POST", "/v1/agents/"+st.ID+"/send", `{"prompt":"again"}`, 200, st.ID)
 		events.reads(t, string(control.EventTurnDone))
