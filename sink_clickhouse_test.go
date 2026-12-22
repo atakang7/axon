@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -110,5 +111,69 @@ func TestClickHouseSinkStoresSessionsAndImages(t *testing.T) {
 	PutAll(ctx, s, map[string][]byte{"sessions/axon/host/abc.json": sess})
 	if len(images) != 1 {
 		t.Fatalf("picture re-sent")
+	}
+}
+
+// clickHouse answers queries with reply and counts the pictures it kept.
+func clickHouse(t *testing.T, reply func(q string, w http.ResponseWriter)) ClickHouseSink {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		reply(r.URL.Query().Get("query"), w)
+	}))
+	t.Cleanup(srv.Close)
+	return ClickHouseSink{URL: srv.URL + "/"}
+}
+
+func TestAPictureIsSentAgainAfterAFailedUploadOrANewShot(t *testing.T) {
+	var tries, down = 0, true
+	s := clickHouse(t, func(q string, w http.ResponseWriter) {
+		if !strings.HasPrefix(q, "INSERT INTO ailog.images") {
+			return
+		}
+		tries++
+		if down {
+			http.Error(w, "busy", 500)
+		}
+	})
+	pic := filepath.Join(t.TempDir(), "again.png")
+	if err := os.WriteFile(pic, []byte("one"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	put := func(want int, why string) {
+		t.Helper()
+		_ = s.putImages(context.Background(), []chImage{{"axon", "a", pic}})
+		if tries != want {
+			t.Fatalf("%s: %d uploads, want %d", why, tries, want)
+		}
+	}
+	put(1, "first")
+	down = false
+	put(2, "after a failed upload")
+	put(2, "already stored")
+	if err := os.WriteFile(pic, []byte("a new shot"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	put(3, "a new shot at the same path")
+}
+
+func TestAPulledSessionIsPrivate(t *testing.T) {
+	s := clickHouse(t, func(q string, w http.ResponseWriter) {
+		if strings.HasPrefix(q, "SELECT splitByChar") {
+			_, _ = io.WriteString(w, "abc\t1766000000000\t0\tabc\n")
+		} else {
+			_, _ = io.WriteString(w, `{"messages":[]}`)
+		}
+	})
+	dir := t.TempDir()
+	if n, err := PullSessions(context.Background(), s, dir, ""); n != 1 || err != nil {
+		t.Fatalf("pulled %d, %v", n, err)
+	}
+	fi, err := os.Stat(filepath.Join(dir, "abc.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
+		t.Fatalf("mode %v", fi.Mode().Perm())
 	}
 }

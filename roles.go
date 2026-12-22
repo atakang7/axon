@@ -344,7 +344,7 @@ func (s *Session) reviewState() reviewState {
 		case isCouncilTool(u.name):
 			st.judged = true
 			st.judgeSaid = m.Content
-			st.judgePass = !judgeFail.MatchString(m.Content) && judgePassW.MatchString(m.Content)
+			st.judgePass = !judgeFail.MatchString(noFail.ReplaceAllString(m.Content, "")) && judgePassW.MatchString(m.Content)
 		}
 	}
 	return st

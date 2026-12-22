@@ -116,3 +116,35 @@ func TestCycleOutcomeIsSavedBeforeItIsShown(t *testing.T) {
 		t.Fatalf("after restart: %s (%s)", st.Status, st.Phase)
 	}
 }
+
+func TestTheEngineKnowsWhoWorksForACycle(t *testing.T) {
+	release := make(chan struct{})
+	mgr := control.NewManager("m", func(context.Context, control.SpawnSpec, string) (control.WorkerHandle, error) {
+		return funcWorker(func(string) (string, error) { <-release; return "VERDICT: PASS", nil }), nil
+	})
+	defer mgr.Stop(context.Background(), "all")
+	eng := NewEngine(mgr, nil, &slowDisk{})
+	eng.pollDur = time.Millisecond
+	if _, err := eng.Start(context.Background(), Spec{Goal: "g",
+		Builder: StageRunner{Runner: "axon"}, Verifier: StageRunner{Runner: "axon"}}); err != nil {
+		t.Fatal(err)
+	}
+	builder := ""
+	for start := time.Now(); builder == ""; time.Sleep(time.Millisecond) {
+		if builder = eng.List()[0].BuilderAgentID; time.Since(start) > 3*time.Second {
+			t.Fatal("no builder")
+		}
+	}
+	if eng.Running() != 1 || !eng.Owns(builder) || eng.Owns("someone-else") {
+		t.Fatalf("running %d, owns builder %v", eng.Running(), eng.Owns(builder))
+	}
+	close(release)
+	for start := time.Now(); eng.Running() != 0; time.Sleep(time.Millisecond) {
+		if time.Since(start) > 3*time.Second {
+			t.Fatal("cycle never finished")
+		}
+	}
+	if eng.Owns(builder) {
+		t.Fatal("a finished cycle still owns its builder")
+	}
+}

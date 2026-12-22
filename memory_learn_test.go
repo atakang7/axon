@@ -54,3 +54,34 @@ func TestVerdictSkipsCouncilRepliesWithoutVerdict(t *testing.T) {
 		t.Fatalf("verdict %d, want the earlier PASS", v)
 	}
 }
+
+func councilSays(s *Session, id, out string) {
+	tc := ToolCall{ID: id}
+	tc.Function.Name, tc.Function.Arguments = "mentor__council", `{"prompt":"x"}`
+	s.Messages = append(s.Messages, Msg{Role: "assistant", ToolCalls: []ToolCall{tc}}, Msg{Role: "tool", ToolCallID: id, Content: out})
+}
+
+func TestAVerdictThatCountsNoFailuresIsAPass(t *testing.T) {
+	for said, want := range map[string]int{
+		"PASS. 12 passed, 0 FAILED.":      1,
+		"PASS: no checks failed.":         1,
+		"Check 1 PASS\nCheck 2 FAIL":      -1,
+		"PASS on layout. 1 failed check.": -1,
+		"No, FAIL.":                       -1,
+	} {
+		s := &Session{Messages: []Msg{{Role: "user", Content: "build it"}}}
+		councilSays(s, "1", "# Frontier Council — 1/1 Brothers Responded\n"+said)
+		if got, _ := s.lastVerdict(); got != want {
+			t.Errorf("%q: verdict %d, want %d", said, got, want)
+		}
+	}
+}
+
+func TestAVerdictBelongsToTheTurnItWasGivenIn(t *testing.T) {
+	s := &Session{Messages: []Msg{{Role: "user", Content: "build it"}}}
+	councilSays(s, "1", "# Frontier Council — 1/1 Brothers Responded\nFAIL")
+	s.Messages = append(s.Messages, Msg{Role: "assistant", Content: "sorry"}, Msg{Role: "user", Content: "what time is it"}, Msg{Role: "assistant", Content: "noon"})
+	if got, _ := s.lastVerdict(); got != 0 {
+		t.Fatalf("an old review judged a new turn: %d", got)
+	}
+}

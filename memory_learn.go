@@ -125,20 +125,26 @@ func appliedMemory(contractPath string) []string {
 
 var (
 	failWord = regexp.MustCompile(`(?i)\b(FAIL|FAILED|NOT YET|REJECT(ED)?)\b`)
+	// "0 failed" and "no checks failed" are not failures.
+	noFail   = regexp.MustCompile(`(?i)\b(0|no|none|zero|without)\s+((tests?|checks?|items?|criteria)\s+)?(FAIL(ED|S|URES?)?|REJECT(ED|IONS?)?)\b`)
 	passWord = regexp.MustCompile(`(?i)\b(PASS(ED)?|AGREED|APPROVED?|SHIP IT)\b`)
 )
 
-// lastVerdict reads the last council result of the session: +1 pass, -1
+// lastVerdict reads the last council result of the open run: +1 pass, -1
 // fail, 0 none. Any failed check fails the run.
 func (s *Session) lastVerdict() (int, string) {
 	uses := toolUses(s)
-	for i := len(s.Messages) - 1; i >= 0; i-- {
+	start := 0 // an earlier run was judged when it ended
+	if runs := sessionRuns(s); len(runs) > 0 {
+		start = runs[len(runs)-1].start
+	}
+	for i := len(s.Messages) - 1; i >= start; i-- {
 		m := s.Messages[i]
 		if m.Role != "tool" || !isCouncilTool(uses[m.ToolCallID].name) || councilUnanswered(m) {
 			continue
 		}
 		switch {
-		case failWord.MatchString(m.Content):
+		case failWord.MatchString(noFail.ReplaceAllString(m.Content, "")):
 			return -1, m.Content
 		case passWord.MatchString(m.Content):
 			return 1, m.Content

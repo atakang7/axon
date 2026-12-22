@@ -251,8 +251,8 @@ func sessionImages(source, id string, data []byte) []chImage {
 	return out
 }
 
-// sentImages remembers what this process already stored, so a session pushed
-// every 20 s sends each picture once.
+// sentImages remembers which version of each picture this process already
+// stored, so a session pushed every 20 s sends it once.
 var sentImages sync.Map
 
 const maxImageSide = 1280
@@ -284,8 +284,14 @@ func shrink(raw []byte) ([]byte, string) {
 
 func (s ClickHouseSink) putImages(ctx context.Context, imgs []chImage) error {
 	var rows bytes.Buffer
+	sending := map[string]string{}
 	for _, im := range imgs {
-		if _, done := sentImages.Load(im.path); done {
+		fi, err := os.Stat(im.path)
+		if err != nil {
+			continue
+		}
+		version := fmt.Sprint(fi.ModTime().UnixNano(), fi.Size())
+		if v, _ := sentImages.Load(im.path); v == version || sending[im.path] == version {
 			continue
 		}
 		raw, err := os.ReadFile(im.path)
@@ -299,12 +305,17 @@ func (s ClickHouseSink) putImages(ctx context.Context, imgs []chImage) error {
 			rows.Write(binary.AppendUvarint(nil, uint64(len(f))))
 			rows.WriteString(f)
 		}
-		sentImages.Store(im.path, true)
+		sending[im.path] = version
 	}
 	if rows.Len() == 0 {
 		return nil
 	}
 	_, err := s.query(ctx, "INSERT INTO ailog.images (sha, source, session, path, mime, body) FORMAT RowBinary", nil, rows.Bytes())
+	if err == nil {
+		for path, version := range sending {
+			sentImages.Store(path, version)
+		}
+	}
 	return err
 }
 
@@ -359,7 +370,7 @@ func PullSessions(ctx context.Context, s Sink, dir, skip string) (int, error) {
 		}
 		body = ch.localImages(ctx, body, filepath.Join(filepath.Dir(dir), "images"))
 		tmp := local + ".pull"
-		if err := os.WriteFile(tmp, body, 0o644); err != nil {
+		if err := os.WriteFile(tmp, body, 0o600); err != nil {
 			return n, err
 		}
 		_ = os.Chtimes(tmp, stamp, stamp)

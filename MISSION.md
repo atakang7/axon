@@ -80,6 +80,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- Reading and testing the memory and session-store code found five bugs, all fixed: a review saying "0 failed" counted as a failure; one old review was scored again after every later turn, so good memories drifted to retired; a picture whose upload failed was never sent again, nor was a new screenshot at the same path; sessions pulled from the store were readable by other users of the machine. Results that arrive together are now saved once instead of once each.
+- Orders slow from about 135 to 180 ms over 300 orders in one conversation. That is the conversation itself growing (it is sent and saved whole), and is small next to a real model's seconds.
 - Tests for the parts nothing covered found five bugs, all fixed: the preview proxy handed the daemon's access token to the page it showed; it also broke page addresses holding an encoded slash; a machine without an address was shown as online; an interrupted `env_exec` left its command running on the other machine; and autostart on Linux broke on paths holding `%`, `$` or a backslash.
 - A screenshot now answers as soon as it is taken and tidies up afterwards, and no longer leaves its browser profile in the temp folder. On a quiet PC a page takes 3 to 4 s and one that never finishes loading 6.7 s. The same code took up to 9.9 s while the PC was busy, so compare timings only side by side.
 - The 10-minute crash run passed: 8 projects, 2,863 orders, 41 daemon crashes, nothing forgotten,
