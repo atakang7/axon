@@ -67,3 +67,14 @@ func TestCouncilUnanswered(t *testing.T) {
 		}
 	}
 }
+
+func TestRequiredReviewIsNotCappedAtTwo(t *testing.T) {
+	a := &Agent{}
+	if a.reviewLimit() != 2 {
+		t.Fatal("advice review should nudge twice")
+	}
+	a.settings.Review.Required = true
+	if a.reviewLimit() <= 2 {
+		t.Fatal("required review gave up after two notes")
+	}
+}

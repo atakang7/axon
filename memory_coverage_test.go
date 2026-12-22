@@ -219,48 +219,6 @@ func TestMemorySearchRanksWithVectors(t *testing.T) {
 	}
 }
 
-func TestMemorySearchToolAndInjection(t *testing.T) {
-	ctx := context.Background()
-	s, _ := OpenMemory(filepath.Join(t.TempDir(), "m.jsonl"), nil)
-	tool := MemorySearchTool(s, "p")
-	for _, raw := range []string{`{`, `{"query":" "}`} {
-		if _, err := tool.Fn(ctx, json.RawMessage(raw)); err == nil {
-			t.Errorf("%s: want error", raw)
-		}
-	}
-	if out, _ := tool.Fn(ctx, json.RawMessage(`{"query":"tabs"}`)); out != "no memory bears on this" {
-		t.Error(out)
-	}
-	for i := range 12 {
-		s.Add(ctx, MemoryRecord{Kind: "rule", Key: "tabs" + itoa64(int64(i)), Text: "Use tabs in file " + itoa64(int64(i)) + ".", Source: "user"})
-	}
-	out, _ := tool.Fn(ctx, json.RawMessage(`{"query":"tabs file","k":50}`))
-	if n := strings.Count(out, "\n[M"); n != 10 {
-		t.Errorf("k is capped at 10: %d\n%s", n, out)
-	}
-	if out := MemoryBlock([]MemoryHit{{Rec: &MemoryRecord{Text: strings.Repeat("x", 100)}}}, 10); strings.Contains(out, "xxx") {
-		t.Error("a line over the budget is left out")
-	}
-
-	a := &Agent{session: newTestSession(t), settings: DefaultSettings()}
-	if a.injectMemory(ctx, "hi") != "hi" {
-		t.Error("no memory")
-	}
-	a.memory = s
-	a.session.Turn = 2
-	if a.injectMemory(ctx, "tabs file") != "tabs file" {
-		t.Error("only the first turn")
-	}
-	a.session.Turn = 1
-	if a.injectMemory(ctx, "zzz qqq") != "zzz qqq" {
-		t.Error("nothing relevant")
-	}
-	a.settings.Review.Contract = "CONTRACT.md"
-	if got := a.injectMemory(ctx, "tabs file"); !strings.Contains(got, "## Applied Memory") || !strings.HasSuffix(got, "\n\ntabs file") {
-		t.Errorf("%s", got)
-	}
-}
-
 func TestRewriteMemory(t *testing.T) {
 	dir := t.TempDir()
 	if _, err := RewriteMemory(filepath.Join(dir, "none"), nil); err == nil {

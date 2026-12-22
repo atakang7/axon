@@ -255,3 +255,13 @@ func (a *Agent) attachLedger(input json.RawMessage) json.RawMessage {
 	}
 	return out
 }
+
+// brotherTool names the agent's brother tool, "" without one.
+func (a *Agent) brotherTool() string {
+	for _, t := range a.tools {
+		if isBrotherTool(t.Name) {
+			return t.Name
+		}
+	}
+	return ""
+}

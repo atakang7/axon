@@ -381,6 +381,7 @@ func (j *voiceHub) ensureBrain(newPl func(rate int) (voicePlayer, error)) (*voic
 				saveVoicePrefs(voicePrefs{NotificationsMuted: vp.NotificationsMuted, Style: vp.Style})
 			},
 			OnFoldReady: j.maybeFoldAsync,
+			InFront:     j.inFront,
 		}
 	}
 	if j.ttsPipe == nil && newPl != nil {

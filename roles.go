@@ -288,11 +288,19 @@ type reviewState struct {
 }
 
 var (
-	judgeFail  = regexp.MustCompile(`\bFAIL(ED|S)?\b`)
+	judgeFail = regexp.MustCompile(`\bFAIL(ED|S)?\b`)
+	// "0 failed" and "no checks failed" are not failures.
+	noFail     = regexp.MustCompile(`(?i)\b(0|no|none|zero|without)\s+((tests?|checks?|items?|criteria)\s+)?(FAIL(ED|S|URES?)?|REJECT(ED|IONS?)?)\b`)
 	judgePassW = regexp.MustCompile(`(?i)\bpass(ed|es)?\b`)
 	notYet     = regexp.MustCompile(`(?i)\bNOT YET\b|\bnot what I want\b`)
 	tasteGood  = regexp.MustCompile(`\bYES\b|(?i:\bthis is what I want\b)|\bAPPROVED\b`)
 )
+
+// judgesPass says whether a council reply passes the work: it says pass and no
+// check failed.
+func judgesPass(said string) bool {
+	return !judgeFail.MatchString(noFail.ReplaceAllString(said, "")) && judgePassW.MatchString(said)
+}
 
 func (s *Session) reviewState() reviewState {
 	var st reviewState
@@ -344,7 +352,7 @@ func (s *Session) reviewState() reviewState {
 		case isCouncilTool(u.name):
 			st.judged = true
 			st.judgeSaid = m.Content
-			st.judgePass = !judgeFail.MatchString(noFail.ReplaceAllString(m.Content, "")) && judgePassW.MatchString(m.Content)
+			st.judgePass = judgesPass(m.Content)
 		}
 	}
 	return st

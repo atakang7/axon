@@ -277,6 +277,28 @@ func (d *UserDossier) FormatPrompt() string {
 	return b.String()
 }
 
+// ForWork is what a coding agent should know about the user: who they are, how
+// they like things, and what they are busy with. People and feelings stay with
+// the assistant they were told to.
+func (d *UserDossier) ForWork() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.reloadLocked()
+	var b strings.Builder
+	if d.UserName != "" {
+		fmt.Fprintf(&b, "- name: %s\n", d.UserName)
+	}
+	for _, cat := range []string{CatIdentity, CatPreferences, CatDevices, CatActiveArcs} {
+		for _, e := range d.Sections[cat] {
+			fmt.Fprintf(&b, "- %s: %s\n", e.Key, e.Value)
+		}
+	}
+	if b.Len() == 0 {
+		return ""
+	}
+	return "[What the user already told Axon. Never ask for it again. What they say now, and the project's own rules, come first.]\n" + b.String()
+}
+
 func (d *UserDossier) saveLocked() {
 	if d.path == "" {
 		return

@@ -19,11 +19,7 @@ type Agent struct {
 	watch     runWatch // expectations for the current run; see expect.go
 	brotherMu sync.Mutex
 	brother   *pendingBrother // the run's spec call, answered in the background
-	misses    []string
-
-	memory        *MemoryStore // long-term memory track; nil when off or empty
-	memoryProject string
-	model         Model
+	model     Model
 
 	// titleCh delivers the model title computed off the critical path.
 	titleCh chan string

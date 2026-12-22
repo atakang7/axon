@@ -33,6 +33,7 @@ type Manager struct {
 	copies    *undo.Store
 	workDir   func(AgentState) string
 	peersFn   func(ctx context.Context) []PeerNode
+	known     func() string
 	seq       atomic.Uint64
 
 	mu            sync.RWMutex
@@ -69,6 +70,7 @@ type managedWorker struct {
 	queue   []queuedPrompt
 	stopped bool
 	note    string // said to the agent with the next prompt
+	known   string // what this handle was told about the user
 }
 
 // NewManager creates a ControlPlane Manager for machine using factory to boot
@@ -128,6 +130,35 @@ func (m *Manager) SetPeerDiscovery(fn func(ctx context.Context) []PeerNode) {
 	m.mu.Lock()
 	m.peersFn = fn
 	m.mu.Unlock()
+}
+
+// SetKnown registers what Axon knows about the user. Every agent, whatever runs
+// it, is told with its first prompt and again when it changed.
+func (m *Manager) SetKnown(fn func() string) {
+	m.mu.Lock()
+	m.known = fn
+	m.mu.Unlock()
+}
+
+// toTell is what w has not been told about the user yet.
+func (m *Manager) toTell(w *managedWorker) string {
+	m.mu.RLock()
+	fn := m.known
+	m.mu.RUnlock()
+	if fn == nil {
+		return ""
+	}
+	now := fn()
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if now == w.known {
+		return ""
+	}
+	w.known = now
+	if now == "" {
+		return "[Forget what you were told about the user.]\n\n"
+	}
+	return now + "\n"
 }
 
 // Machine returns this manager's node name.
@@ -545,7 +576,7 @@ func (m *Manager) runWorkerLoop(w *managedWorker) {
 		})
 
 		m.keepBefore(w)
-		reply, err := w.handle.Step(w.ctx, said, func(toolName string) {
+		reply, err := w.handle.Step(w.ctx, m.toTell(w)+said, func(toolName string) {
 			w.mu.Lock()
 			w.state.CurrentTool = toolName
 			if toolName != "" {
@@ -563,6 +594,9 @@ func (m *Manager) runWorkerLoop(w *managedWorker) {
 		})
 
 		w.mu.Lock()
+		if err != nil {
+			w.known = "" // it may never have read it: say it again next time
+		}
 		wasStopped := w.stopped || w.ctx.Err() != nil
 		if s, ok := w.handle.(SessionHandle); ok {
 			if id := s.RunnerSessionID(); id != "" {
@@ -717,7 +751,7 @@ func (m *Manager) ensureHydrated(ctx context.Context, w *managedWorker) error {
 		_ = handle.Close()
 		return nil
 	}
-	w.handle = handle
+	w.handle, w.known = handle, ""
 	w.ctx = wctx
 	w.cancel = cancel
 	w.done = make(chan struct{})

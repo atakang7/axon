@@ -28,6 +28,7 @@ import (
 	"github.com/atakang7/axon/v2"
 
 	"github.com/atakang7/axon/v2/internal/config"
+	"github.com/atakang7/axon/v2/internal/persona"
 	"github.com/atakang7/axon/v2/internal/ui"
 )
 
@@ -573,6 +574,9 @@ func maxIterationsFromEnv() int {
 // between them is passed in.
 func newAgent(cfg config.Config, settings axon.Settings, model axon.Model, side sideModels, onEvent func(context.Context, axon.Event), maxIterations int) (*axon.Agent, error) {
 	cfg.SystemPrompt += whereHint()
+	if known := persona.LoadDossier(voiceDir()).ForWork(); known != "" {
+		cfg.SystemPrompt += "\n\n" + known
+	}
 	// One id per agent: its Chrome tabs are owned and labelled by it, so two
 	// agents in one folder never share brother, council or browser tabs.
 	agentEnv := "AXON_AGENT_ID=" + newAgentTag()

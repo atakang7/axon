@@ -58,6 +58,33 @@ called done because its tests pass: it is "ready to be lived with", and the log
 says what only the user's devices can prove. As of now the week has not
 started, and Axon is far from this.
 
+### The ideal
+
+An axon is the nerve that carries what you want to your hand. Axon is not an
+assistant you talk to; it is part of you. You want, it happens, and you feel it
+only when it matters. The day the user says "I did it" instead of "Axon did
+it", it is right.
+
+- **It knows where your hand is**: the machine you are at and what is in front
+  of you, so "make this blue" is a complete sentence.
+- **It knows where your mind is**: what you already said, once, to anyone.
+- **Silence means healthy.** Like a nerve, it fires when there is something to
+  carry and rests when there is not, for the user and for the processor.
+
+In code: one kind of signal ("this happened", "this is wanted"), one stream that
+every part listens to without knowing the others, and memory is that stream. A
+new part joins by listening. Where the code still falls short of it:
+
+- Agents, results, cycles, timers and remote commands are five kinds of work,
+  each with its own way to start, list and stop.
+- There are two event streams: `control.Manager.Subscribe` and
+  `feedback.Router.Listen`.
+- A tool is defined four times (`axon`, `desk`, `fleet`, `voice`), and the
+  service has two sets of agent routes (`/agents`, `/v1/agents`).
+
+Move one at a time, delete the old path in the same change, and keep the tests
+green. If the code grows, a layer was added, not a foundation.
+
 ### Trust
 
 Enough trust is when Axon says "done" and the user feels no urge to look, the
@@ -135,6 +162,9 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- **Told once, known everywhere.** What the user told Axon by voice or phone never reached the agents that do the work: their long-term memory had been switched off in the code since 20 December. Now every agent, and Axon in a terminal, starts with what the user likes and uses, and is told again only when that changes. Facts about people and about how the user is feeling stay out, because an agent may run at an outside company. The switched-off path is deleted; the records in `memory.jsonl` and the `axon memory` and `axon context` commands are untouched. Tried with stand-in agents, not a real model.
+- **"This" means what is in front of the user.** Talking at the computer now carries the title of the window in use, never one that is private. On Linux it needs wmctrl and xdotool. Not tried on a real desktop.
+- **What Axon does while nothing happens, measured.** Two background services sharing with each other woke about 1.6 times a second each and used under 0.1 % of one processor. The voice part looked 40 times a second with nothing to look at; now it only does while recording or showing an error. Each open terminal still looks for a voice request about three times a second.
 - **"Connect my phone" is all it takes.** It took a terminal, a command and a pasted secret. Now, said at the computer, Axon opens Telegram with the right message ready, picks the token up when the user copies it and clears it from the clipboard, opens the last step and says when the phone is connected. Telegram still wants the user to name their own bot, and no program may do that for them. Tried against a stand-in for Telegram, not the real one.
 - **Pictures of the Windows screen.** Each one could leave a handle behind, because Windows takes it back only from the thread it gave it to and Go moves work between threads. On a scaled display (125 %, 150 %) the picture was too small and cut off. And with two monitors only the main one was ever seen; now it is the one with the window in use. CI counts the handles on a real Windows desktop; a scaled or second display has not been tried.
 - **Starting axon could hang for three seconds on a slow network**, every time, to ask for a newer release. The question now holds a start up for half a second at most; only a release that is really there may take the three. A start without the question takes about 40 ms.

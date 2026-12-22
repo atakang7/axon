@@ -51,10 +51,6 @@ screenshot
 - bad viewport → error
 - page throws → exception in result
 
-memory_search
-- empty query → error
-- embed endpoint dead → keyword results within ~10s
-
 ## Browser tools (MCP via Axon Browser Bridge, `cmd/axon/browser_mcp.go`)
 
 new_page / navigate_page

@@ -91,3 +91,32 @@ func same(a, b WindowInfo) bool {
 func plainLines(s string) string {
 	return strings.TrimRight(strings.ReplaceAll(s, "\r\n", "\n"), "\n")
 }
+
+// InFront is the title of the window the user has in front of them. It is ""
+// when that is unknown or when they asked their browser for privacy.
+func InFront(d DesktopController) string {
+	if d == nil {
+		return ""
+	}
+	list, err := d.ListWindows()
+	if err != nil {
+		return ""
+	}
+	for _, w := range list {
+		if !w.Active {
+			continue
+		}
+		low := strings.ToLower(w.Title)
+		for _, private := range []string{"incognito", "inprivate", "private browsing", "gizli"} {
+			if strings.Contains(low, private) {
+				return ""
+			}
+		}
+		title := []rune(strings.TrimSpace(w.Title))
+		if len(title) > 200 {
+			title = title[:200]
+		}
+		return string(title)
+	}
+	return ""
+}

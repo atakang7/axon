@@ -16,6 +16,7 @@ import (
 func voicePortsFor(j *voiceHub) voicePorts {
 	return voicePorts{
 		startRec: func() (voiceRec, error) {
+			j.glance()
 			r, err := startRecording()
 			if err != nil {
 				return nil, err

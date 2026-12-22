@@ -413,8 +413,9 @@ func voicePersonaText(prefs voicePrefs) string {
 type voiceHub struct {
 	key        string
 	ctl        *voiceCtl
-	folding    atomic.Bool // true while async memory fold is running
-	pairing    atomic.Bool // a phone is being connected
+	folding    atomic.Bool                 // true while async memory fold is running
+	pairing    atomic.Bool                 // a phone is being connected
+	front      atomic.Pointer[frontWindow] // seen when the user began to speak
 	mu         sync.Mutex
 	mem        *voice.CompanionMemory
 	spool      *audio.WALSpool

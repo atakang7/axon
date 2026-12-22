@@ -191,3 +191,16 @@ func TestDriftCheckAsksBrotherEveryTenWrites(t *testing.T) {
 		t.Fatalf("change of direction not passed on: %q", note)
 	}
 }
+
+func TestAVerdictThatCountsNoFailuresIsAPass(t *testing.T) {
+	for said, want := range map[string]bool{
+		"PASS. 12 passed, 0 FAILED.": true,
+		"PASS: no checks failed.":    true,
+		"Check 1 PASS\nCheck 2 FAIL": false,
+		"No, FAIL.":                  false,
+	} {
+		if got := judgesPass(said); got != want {
+			t.Errorf("%q: pass %v, want %v", said, got, want)
+		}
+	}
+}

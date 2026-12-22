@@ -83,3 +83,18 @@ func TestNothingIsSaidToHaveHappenedThatDidNot(t *testing.T) {
 		t.Error("a new tab was not seen")
 	}
 }
+
+func TestWhatIsInFrontOfTheUser(t *testing.T) {
+	for title, want := range map[string]string{
+		"style.css - shop - Visual Studio Code": "style.css - shop - Visual Studio Code",
+		"My bank - Google Chrome (Incognito)":   "",
+	} {
+		d := &stubborn{windows: []WindowInfo{{Title: "behind"}, {Title: title, Active: true}}}
+		if got := InFront(d); got != want {
+			t.Errorf("%q: got %q", title, got)
+		}
+	}
+	if got := InFront(&stubborn{windows: []WindowInfo{{Title: "behind"}}}); got != "" {
+		t.Errorf("nothing is in front, got %q", got)
+	}
+}

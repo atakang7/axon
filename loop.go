@@ -62,7 +62,6 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 		default:
 		}
 	}()
-	userInput = a.injectMemory(ctx, userInput)
 	images = append(images, namedImages(userInput, images)...)
 	a.session.Append(Msg{Role: "user", Content: userInput, Images: images})
 	if err := a.session.Save(); err != nil {
@@ -234,25 +233,11 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 			}
 			a.turnCancel.Store(nil)
 			cancel()
-			a.misses = a.watch.misses()
-			if len(a.misses) > 0 {
-				a.emit(ctx, Event{Kind: KindInfo, Text: "expectations missed: " + strings.Join(a.misses, " | ")})
+			if misses := a.watch.misses(); len(misses) > 0 {
+				a.emit(ctx, Event{Kind: KindInfo, Text: "expectations missed: " + strings.Join(misses, " | ")})
 			}
 			a.emit(ctx, Event{Kind: KindTurnEnd})
-			// Learn after the turn ends: it asks brother (about a minute in
-			// the 2026-12-09 baseline), and the user already has the answer.
-			// Learn from surprises only: a missed expectation, an unverified
-			// change, or a long run. A clean short run has nothing to teach
-			// and the lesson call costs about a minute of brother.
-			if a.memory != nil {
-				a.judgeOutcome(ctx)
-				surprise := len(a.misses) > 0 || (v.wrote && v.state != "verified") || len(calls) >= 20
-				if surprise && !a.watch.brotherDown() {
-					if n := a.learn(ctx); n > 0 {
-						a.emit(ctx, Event{Kind: KindInfo, Text: fmt.Sprintf("memory: stored %d lessons from this run", n)})
-					}
-				}
-			}
+
 			return StepResult{
 				Assistant: assistantText,
 				ToolCalls: calls,

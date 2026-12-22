@@ -179,9 +179,12 @@ func (c *voiceCtl) speakLevel() float64 {
 }
 
 func (c *voiceCtl) run() {
-	tick := time.NewTicker(25 * time.Millisecond)
-	defer tick.Stop()
 	for {
+		// Nothing to watch, nothing to wake for: at rest only an event counts.
+		var look <-chan time.Time
+		if s := c.get(); s == vRecording || s == vError {
+			look = time.After(25 * time.Millisecond)
+		}
 		select {
 		case e := <-c.ev:
 			if e.kind == evQuit {
@@ -192,7 +195,7 @@ func (c *voiceCtl) run() {
 				return
 			}
 			c.handle(e)
-		case <-tick.C:
+		case <-look:
 			c.watch()
 		}
 	}

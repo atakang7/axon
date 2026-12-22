@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 )
@@ -77,27 +76,11 @@ func New(cfg Config) (*Agent, error) {
 		return nil, startErr
 	}
 
-	// The memory track: injected before the first request, searchable after.
-	var memory *MemoryStore
-	if !settings.Memory.Disable {
-		path := settings.Memory.Path
-		if path == "" {
-			path = DefaultMemoryPath()
-		}
-		if m, err := OpenMemory(path, NewEmbedder(settings)); err == nil {
-			memory = m
-		}
-		_ = memory // memory is off for now: no tool, no injection
-		memory = nil
-	}
-
 	if envs != nil {
 		cfg.Tools = append(cfg.Tools, envs.Tools()...)
 	}
 
 	a := &Agent{
-		memory:          memory,
-		memoryProject:   filepath.Base(sess.Cwd),
 		model:           cfg.Model,
 		session:         sess,
 		shells:          shells,

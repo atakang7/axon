@@ -3,8 +3,6 @@ package axon
 import (
 	"context"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -334,60 +332,4 @@ func TestToolTestsSpec(t *testing.T) {
 			t.Fatalf("expected exception in result, got out=%q err=%v", out, err)
 		}
 	})
-
-	t.Run("memory_search", func(t *testing.T) {
-		stop := make(chan struct{})
-		dead := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			select {
-			case <-stop:
-			case <-time.After(30 * time.Second):
-			case <-r.Context().Done():
-			}
-		}))
-		defer func() {
-			close(stop)
-			dead.Close()
-		}()
-		// Add record with nil embedder first so Add does not block on dead embedder, then reopen with dead embedder.
-		memPath := filepath.Join(t.TempDir(), "mem.jsonl")
-		seed, err := OpenMemory(memPath, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, _ = seed.Add(context.Background(), MemoryRecord{
-			Kind: "rule", Key: "speed", Text: "Always keep browser tools blazingly fast",
-		})
-		store, err := OpenMemory(memPath, &Embedder{
-			BaseURL: dead.URL,
-			APIKey:  "test",
-			Model:   "test",
-			Dims:    4,
-			http:    &http.Client{Timeout: 20 * time.Second},
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		ms := MemorySearchTool(store, "axon")
-
-		// empty query -> error
-		if _, err := ms.Fn(context.Background(), mustJSON(t, map[string]any{"query": "   "})); err == nil {
-			t.Fatal("expected error for empty query")
-		}
-
-		// embed endpoint dead -> keyword results within ~10s
-		t0 := time.Now()
-		out, err := ms.Fn(context.Background(), mustJSON(t, map[string]any{"query": "browser tools fast"}))
-		d := time.Since(t0)
-		t.Logf("memory_search dead embed: %v out=%q", d, out)
-		if err != nil {
-			t.Fatalf("memory_search dead embed: %v", err)
-		}
-		if d > 12*time.Second {
-			t.Fatalf("memory_search dead embed took %v (>12s)", d)
-		}
-		if !strings.Contains(out, "blazingly fast") {
-			t.Fatalf("expected keyword fallback hit, got %q", out)
-		}
-	})
-
 }

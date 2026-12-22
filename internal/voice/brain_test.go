@@ -33,3 +33,25 @@ func TestFailedStartReachesTheBrain(t *testing.T) {
 		t.Fatalf("heard %q, said %+v, %v", heard, res, err)
 	}
 }
+
+// "Make this blue" is a whole sentence: Axon knows what the user sees.
+func TestThisMeansWhatIsInFrontOfTheUser(t *testing.T) {
+	sys := ""
+	b := &Brain{InFront: func() string { return "style.css - shop" }, Model: &scriptedStreamModel{fn: func(msgs []ChatMessage, say func(string)) ChatMessage {
+		sys = msgs[0].Content
+		return ChatMessage{Role: "assistant", Content: "Sure."}
+	}}}
+	ask := func() string {
+		if _, err := b.HandleStream(context.Background(), "make this blue", func(string) {}, nil); err != nil {
+			t.Fatal(err)
+		}
+		return sys
+	}
+	if !strings.Contains(ask(), `"style.css - shop"`) {
+		t.Errorf("the window in front is not known: %s", sys)
+	}
+	b.Where = "They are writing from their phone."
+	if strings.Contains(ask(), "style.css") {
+		t.Error("someone away from the computer has nothing of it in front of them")
+	}
+}
