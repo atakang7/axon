@@ -7,14 +7,10 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/atakang7/axon/v2/internal/control"
+	"github.com/atakang7/axon/v2/internal/proctree"
 )
-
-// leftBehind is how long a finished CLI's output may stay open. A program it
-// left running holds it, and must not hold the turn.
-const leftBehind = time.Second
 
 // cli is an agent that is a command-line program: one process for each turn,
 // one JSON event on each line it prints. Claude and Codex differ only in their
@@ -96,12 +92,8 @@ func (c *cli) run(ctx context.Context, args func(session, model string) []string
 	defer cancel()
 
 	c.mu.Lock()
-	cmd := exec.CommandContext(ctx, c.bin, args(c.session, c.model)...)
+	cmd := proctree.Command(ctx, c.bin, args(c.session, c.model)...)
 	cmd.Dir = c.cwd
-	cmd.WaitDelay = leftBehind
-	configureCmdGroup(cmd)
-	kill := sync.OnceFunc(func() { killCmdTree(cmd) })
-	cmd.Cancel = func() error { kill(); return nil }
 	var stderr bytes.Buffer
 	out := &lineWriter{line: line}
 	cmd.Stdout, cmd.Stderr = out, &stderr
@@ -110,7 +102,7 @@ func (c *cli) run(ctx context.Context, args func(session, model string) []string
 		return "", err
 	}
 	c.pid = cmd.Process.Pid
-	c.stop = func() { kill(); cancel() }
+	c.stop = func() { proctree.Kill(cmd); cancel() }
 	c.mu.Unlock()
 
 	err := cmd.Wait()

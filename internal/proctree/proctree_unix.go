@@ -1,6 +1,6 @@
 //go:build !windows
 
-package runner
+package proctree
 
 import (
 	"os/exec"
@@ -8,14 +8,15 @@ import (
 	"time"
 )
 
-func configureCmdGroup(cmd *exec.Cmd) {
+func group(cmd *exec.Cmd) {
 	if cmd == nil {
 		return
 	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 }
 
-func killCmdTree(cmd *exec.Cmd) {
+// Kill ends a running command and every program it started.
+func Kill(cmd *exec.Cmd) {
 	if cmd == nil || cmd.Process == nil {
 		return
 	}

@@ -1,15 +1,16 @@
 //go:build windows
 
-package runner
+package proctree
 
 import (
 	"os/exec"
 	"strconv"
 )
 
-func configureCmdGroup(_ *exec.Cmd) {}
+func group(_ *exec.Cmd) {}
 
-func killCmdTree(cmd *exec.Cmd) {
+// Kill ends a running command and every program it started.
+func Kill(cmd *exec.Cmd) {
 	if cmd == nil || cmd.Process == nil {
 		return
 	}

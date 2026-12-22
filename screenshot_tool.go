@@ -9,12 +9,13 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/proctree"
 )
 
 // screenshot is a standard primitive: a page people look at is proven by
@@ -118,7 +119,7 @@ func ScreenshotTool(ws Workspace) Tool {
 		budget := shotBudget(wait)
 		cctx, cancel := context.WithTimeout(ctx, budget)
 		defer cancel()
-		cmd := exec.CommandContext(cctx, "node", append([]string{script, url, out, fmt.Sprint(wait)}, views...)...)
+		cmd := proctree.Command(cctx, "node", append([]string{script, url, out, fmt.Sprint(wait)}, views...)...)
 		if a.Eval != "" {
 			cmd.Env = append(os.Environ(), "AXON_SHOT_EVAL="+a.Eval)
 		}

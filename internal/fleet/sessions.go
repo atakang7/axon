@@ -5,7 +5,6 @@
 package fleet
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -20,6 +19,7 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/internal/atomicfile"
+	"github.com/atakang7/axon/v2/internal/proctree"
 )
 
 // CodeSession represents one live or recently active coding session / workspace
@@ -303,43 +303,15 @@ func (sb *SessionBridge) Message(ctx context.Context, target, prompt, driver str
 	}
 
 	// 2. External CLI turn when driver == "claude" or "codex" and binary exists.
-	switch strings.ToLower(strings.TrimSpace(driver)) {
-	case "claude":
-		if bin, err := exec.LookPath("claude"); err == nil {
-			cctx, cancel := context.WithTimeout(ctx, 45*time.Second)
-			defer cancel()
-			cmd := exec.CommandContext(cctx, bin, "-p", prompt)
-			cmd.Dir = dir
-			var buf bytes.Buffer
-			cmd.Stdout, cmd.Stderr = &buf, &buf
-			err := cmd.Run()
-			res := strings.TrimSpace(buf.String())
-			if len(res) > 3000 {
-				res = res[:3000] + "…"
-			}
+	oneShot := map[string][]string{"claude": {"-p", prompt}, "codex": {"exec", prompt}}
+	cli := strings.ToLower(strings.TrimSpace(driver))
+	if args := oneShot[cli]; args != nil {
+		if bin, err := exec.LookPath(cli); err == nil {
+			reply, err := askCLI(ctx, bin, dir, args)
 			if err != nil {
-				return "", fmt.Errorf("claude CLI failed: %v (%s)", err, res)
+				return "", fmt.Errorf("%s CLI failed: %w", cli, err)
 			}
-			b, _ := json.Marshal(map[string]string{"delivered": "claude_cli", "project": name, "reply": res})
-			return string(b), nil
-		}
-	case "codex":
-		if bin, err := exec.LookPath("codex"); err == nil {
-			cctx, cancel := context.WithTimeout(ctx, 45*time.Second)
-			defer cancel()
-			cmd := exec.CommandContext(cctx, bin, "exec", prompt)
-			cmd.Dir = dir
-			var buf bytes.Buffer
-			cmd.Stdout, cmd.Stderr = &buf, &buf
-			err := cmd.Run()
-			res := strings.TrimSpace(buf.String())
-			if len(res) > 3000 {
-				res = res[:3000] + "…"
-			}
-			if err != nil {
-				return "", fmt.Errorf("codex CLI failed: %v (%s)", err, res)
-			}
-			b, _ := json.Marshal(map[string]string{"delivered": "codex_cli", "project": name, "reply": res})
+			b, _ := json.Marshal(map[string]string{"delivered": cli + "_cli", "project": name, "reply": reply})
 			return string(b), nil
 		}
 	}
@@ -352,6 +324,23 @@ func (sb *SessionBridge) Message(ctx context.Context, target, prompt, driver str
 	}
 	b, _ := json.Marshal(map[string]string{"delivered": "workspace_handoff", "project": name, "path": handoffPath})
 	return string(b), nil
+}
+
+// askCLI runs one turn of a coding CLI in dir and returns what it said.
+func askCLI(ctx context.Context, bin, dir string, args []string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	defer cancel()
+	cmd := proctree.Command(ctx, bin, args...)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	reply := strings.TrimSpace(string(out))
+	if len(reply) > 3000 {
+		reply = strings.ToValidUTF8(reply[:3000], "") + "…"
+	}
+	if err != nil && !errors.Is(err, exec.ErrWaitDelay) {
+		return "", fmt.Errorf("%w (%s)", err, reply)
+	}
+	return reply, nil
 }
 
 func (sb *SessionBridge) resolveDir(query string) (string, string, error) {

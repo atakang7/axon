@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/internal/control"
+	"github.com/atakang7/axon/v2/internal/proctree"
 )
 
 // ShotResult describes one captured viewport screenshot.
@@ -397,7 +398,7 @@ func NodeShotScreenshotter(shotScript []byte) Screenshotter {
 				return nil, werr
 			}
 		}
-		cmd := exec.CommandContext(ctx, "node", scriptPath, targetURL, outDir, "1200", "desktop:1280x800", "phone:390x844:mobile")
+		cmd := proctree.Command(ctx, "node", scriptPath, targetURL, outDir, "1200", "desktop:1280x800", "phone:390x844:mobile")
 		_, _ = cmd.CombinedOutput()
 
 		var out []ShotResult

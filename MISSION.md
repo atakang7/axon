@@ -80,6 +80,11 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- The 10-minute crash run passed: 8 projects, 2,863 orders, 41 daemon crashes, nothing forgotten,
+  54 MB. The middle order went from 229 ms in the first half to 441 ms in the second.
+- Screenshots, proof shots, file checks and one-shot Claude/Codex questions could outlive their time
+  limit, because what they had started held their output, and a timed-out screenshot left its browser
+  running. All go through `internal/proctree` now, which ends a command with everything it started.
 - A Claude or Codex agent could stay "working" forever: when one line it printed passed 2 MB (a
   picture in a tool result), when it left a server running, or when it was cancelled while a program
   it started lived on. Both now share one way to run a turn (`internal/runner/cli.go`).
