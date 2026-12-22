@@ -85,7 +85,7 @@ var voiceHTTP = &http.Client{Transport: &http.Transport{
 
 // warmHTTP opens the connection (TLS included) so the next real call skips it.
 func warmHTTP() {
-	req, _ := http.NewRequest("HEAD", "https://openrouter.ai/api/v1/models", nil)
+	req, _ := http.NewRequest("HEAD", openRouterURL()+"/models", nil)
 	if resp, err := voiceHTTP.Do(req); err == nil {
 		resp.Body.Close()
 	}
@@ -144,7 +144,6 @@ func retryOnce(ctx context.Context, fn func() error) error {
 	return err
 }
 
-// openRouterURL is OpenRouter, or a stand-in or proxy that speaks the same API.
 // userName is what the voice calls the user until told otherwise:
 // AXON_USER_NAME, or the first name on this computer's account.
 func userName() string {
@@ -161,6 +160,7 @@ func userName() string {
 	return ""
 }
 
+// openRouterURL is OpenRouter, or a stand-in or proxy that speaks the same API.
 func openRouterURL() string {
 	return strings.TrimRight(firstNonEmpty(axon.String("AXON_OPENROUTER_URL"), openrouter.DefaultBaseURL), "/")
 }
@@ -218,10 +218,14 @@ func transcribeFile(ctx context.Context, key, name string, sound []byte) (string
 			}
 			defer resp.Body.Close()
 			var out struct {
-				Text string `json:"text"`
+				Text  string          `json:"text"`
+				Error json.RawMessage `json:"error"`
 			}
 			if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
 				return err
+			}
+			if len(out.Error) > 0 && string(out.Error) != "null" { // it can come with a 200
+				return fmt.Errorf("openrouter: %s", out.Error)
 			}
 			text = strings.TrimSpace(speakerTag.ReplaceAllString(out.Text, ""))
 			return nil
@@ -253,15 +257,18 @@ func voiceIDRef() string {
 // to out as it arrives. It retries once if nothing has arrived yet, and falls
 // back from a ":free" variant to its paid sibling when the free endpoint fails.
 func speakStream(ctx context.Context, key, text string, out func([]byte)) error {
+	got := false // once something was heard, starting over would say it twice
 	run := func(model string) error {
 		body, _ := json.Marshal(map[string]string{"model": model, "voice": voiceIDRef(), "input": text, "response_format": "pcm"})
-		got := false
 		attempt := func() error {
 			resp, err := openRouter(ctx, key, "audio/speech", "application/json", body)
 			if err != nil {
 				return err
 			}
 			defer resp.Body.Close()
+			if strings.Contains(resp.Header.Get("Content-Type"), "json") { // an error, not sound
+				return statusErr(resp)
+			}
 			buf := make([]byte, 8192)
 			var odd []byte
 			for {
@@ -294,7 +301,7 @@ func speakStream(ctx context.Context, key, text string, out func([]byte)) error 
 		return run(paid)
 	}
 	err := run(voiceSpeakModel)
-	if err != nil && ctx.Err() == nil {
+	if err != nil && !got && ctx.Err() == nil {
 		if paid, ok := paidSibling(voiceSpeakModel); ok {
 			ttsFreeCooldownUntil.Store(time.Now().Add(5 * time.Minute).UnixNano())
 			fmt.Printf("tts %s failed (%v); falling back to %s (5m cooldown)\n", voiceSpeakModel, err, paid)

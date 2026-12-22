@@ -80,6 +80,7 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- The voice's calls to its models, against a stand-in: when the free voice broke off mid-sentence the paid one said the whole sentence again; an error that came with a 200 was taken for silence (the recording was dropped) or played as sound. All fixed. Tests of the command can no longer touch the user's own settings: one had written to the voice's call counter.
 - What the voice does by itself, tested for the first time: a web page with a header lost its text up to the next script; a refused search sounded like "nothing found", and descriptions could sit on the wrong result; "cancel the pasta timer" cancelled nothing; and `format c:`, `rm -fr`, `git push --force` and a dozen more ran without asking. All fixed.
 - Reading and testing the memory and session-store code found five bugs, all fixed: a review saying "0 failed" counted as a failure; one old review was scored again after every later turn, so good memories drifted to retired; a picture whose upload failed was never sent again, nor was a new screenshot at the same path; sessions pulled from the store were readable by other users of the machine. Results that arrive together are now saved once instead of once each.
 - Orders slow from about 135 to 180 ms over 300 orders in one conversation. That is the conversation itself growing (it is sent and saved whole), and is small next to a real model's seconds.

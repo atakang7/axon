@@ -62,7 +62,17 @@ func TestMain(m *testing.M) {
 	for k, v := range map[string]string{"AXON_ENVS": "off", "AXON_ENV_NEIGHBOURS": "off", "AXON_ENV_LISTEN": "127.0.0.1:1"} {
 		_ = os.Setenv(k, v)
 	}
-	os.Exit(m.Run())
+	// Nor may it write to this user's own settings, voice memory or call counts.
+	own, err := os.MkdirTemp("", "axon-test-config")
+	if err != nil {
+		panic(err)
+	}
+	_ = os.Setenv("XDG_CONFIG_HOME", own)
+	_ = os.Unsetenv("AXON_ENV")
+	board = loadBoard()
+	code := m.Run()
+	_ = os.RemoveAll(own)
+	os.Exit(code)
 }
 
 // fakeCandidate plays a downloaded release binary for the update smoke test.
