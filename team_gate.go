@@ -1,7 +1,6 @@
 package axon
 
 import (
-	"encoding/json"
 	"regexp"
 	"strings"
 )
@@ -33,10 +32,6 @@ func isShotTool(name string) bool {
 	return false
 }
 
-func isViewImage(name string) bool {
-	return name == "view_image" || strings.HasSuffix(name, "__view_image") || strings.HasSuffix(name, ".view_image")
-}
-
 func (a *Agent) hasBrother() bool {
 	for _, t := range a.tools {
 		if isBrotherTool(t.Name) {
@@ -46,97 +41,7 @@ func (a *Agent) hasBrother() bool {
 	return false
 }
 
-// changesFiles reports whether a call writes files.
-func changesFiles(name string, input json.RawMessage) bool {
-	if isWriteTool(name) {
-		return true
-	}
-	if name != "bash" {
-		return false
-	}
-	var args map[string]any
-	_ = json.Unmarshal(input, &args)
-	return bashWrites.MatchString(argString(args, "command"))
-}
-
 var visualInCommand = regexp.MustCompile(`(?i)\.(html?|css|scss|less|svg|tsx|jsx|vue|svelte|astro)\b`)
-
-// changesVisual reports whether a file change touches what the user will see.
-func changesVisual(name string, input json.RawMessage) bool {
-	var args map[string]any
-	_ = json.Unmarshal(input, &args)
-	if name == "bash" {
-		return visualInCommand.MatchString(argString(args, "command"))
-	}
-	return isVisualPath(argString(args, "path"))
-}
-
-// teamBlock refuses a file change that skips brother or reviews by itself.
-func (a *Agent) teamBlock(name string, input json.RawMessage) string {
-	if a.session == nil || !a.hasBrother() {
-		return ""
-	}
-	if name == "view_image" {
-		return "" // the agent may always look at any image, its own renders included
-	}
-	if a.watch.brotherDown() {
-		return ""
-	}
-	if !changesFiles(name, input) {
-		return ""
-	}
-	runs := sessionRuns(a.session)
-	if len(runs) == 0 {
-		return ""
-	}
-	uses := toolUses(a.session)
-	asked, made, lastShot, forwarded := false, false, -1, false
-	lastShotPath := ""
-	for i := runs[len(runs)-1].start + 1; i < len(a.session.Messages); i++ {
-		m := a.session.Messages[i]
-		if m.Role != "tool" || m.ToolFailed {
-			continue
-		}
-		u := uses[m.ToolCallID]
-		switch {
-		case isBrotherTool(u.name) && !councilUnanswered(m):
-			asked = true
-			if lastShot < 0 || sentImage(u.args) {
-				forwarded = true
-			}
-		case isCouncilTool(u.name) && !councilUnanswered(m):
-			if lastShot < 0 || sentImage(u.args) {
-				forwarded = true
-			}
-		case isShotTool(u.name):
-			// A screenshot that reports console/exception/HTTP problems is a
-			// runtime crash, not a clean render to review — let the model fix
-			// the crash before forwarding a clean screenshot to council/brother.
-			if strings.Contains(m.Content, `"problems":`) && !strings.Contains(m.Content, `"problems":[]`) {
-				continue
-			}
-			vp := strings.ToLower(strings.ReplaceAll(argString(u.args, "path"), "\\", "/"))
-			if idx := strings.LastIndex(vp, "/"); idx >= 0 {
-				vp = vp[idx+1:]
-			}
-			if isViewImage(u.name) && (!made || strings.Contains(vp, "ref") || strings.Contains(vp, "mockup") || strings.Contains(vp, "target") || strings.Contains(vp, "ideal")) {
-				continue
-			}
-			lastShot, forwarded = i, false
-			for _, p := range shotPath.FindAllString(m.Content, -1) {
-				lastShotPath = strings.ReplaceAll(p, `\\`, `\`)
-				break
-			}
-		case changesFiles(u.name, json.RawMessage(u.raw)) && changesVisual(u.name, json.RawMessage(u.raw)):
-			made = true
-		}
-	}
-	if !asked && changesVisual(name, input) {
-		return "brother first: no file may be written before brother locks the quality bar and architecture. Call brother with the user's words verbatim to lock the quality bar, tech stack, module architecture, key traps, and done-check. Then execute fast and cleanly."
-	}
-	_, _ = lastShotPath, forwarded // the executor checks its own screenshots now; review is for done or direction
-	return ""
-}
 
 // unreviewedShotPath returns the path of the latest clean screenshot in the
 // current run that has not yet been sent to council or brother, or "".

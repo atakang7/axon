@@ -8,46 +8,6 @@ import (
 	"testing"
 )
 
-func TestContractGateBlocksWorkUntilBrotherAgrees(t *testing.T) {
-	a := &Agent{session: &Session{}, tools: []Tool{{Name: "brother"}}}
-	a.settings.Review.Contract = "CONTRACT.md"
-	game := json.RawMessage(`{"path":"index.html","content":"x"}`)
-	if msg := a.contractBlock(toolWrite, game); !strings.Contains(msg, "contract first") {
-		t.Fatalf("work before a contract was not refused: %q", msg)
-	}
-	if msg := a.contractBlock(toolWrite, json.RawMessage(`{"path":"CONTRACT.md","content":"x"}`)); msg != "" {
-		t.Fatalf("writing the contract itself was refused: %q", msg)
-	}
-	call := func(id, name, args, out string) {
-		tc := ToolCall{ID: id}
-		tc.Function.Name, tc.Function.Arguments = name, args
-		a.session.Messages = append(a.session.Messages,
-			Msg{Role: "assistant", ToolCalls: []ToolCall{tc}},
-			Msg{Role: "tool", ToolCallID: id, Content: out})
-	}
-	call("1", toolWrite, `{"path":"CONTRACT.md","content":"x"}`, "ok")
-	if a.contractBlock(toolWrite, game) == "" {
-		t.Fatal("a contract nobody agreed to unlocked the work")
-	}
-	call("2", "mentor__brother", `{"prompt":"agree?","artifacts":["CONTRACT.md"]}`, "# Frontier Council — 1/1 Brothers Responded\nNOT YET — no acceptance checks")
-	if a.contractBlock(toolWrite, game) == "" {
-		t.Fatal("NOT YET unlocked the work")
-	}
-	call("2b", "mentor__brother", `{"prompt":"agree?","artifacts":["CONTRACT.md"]}`, "# Frontier Council — 1/1 Brothers Responded\nAGREED — lock it")
-	if msg := a.contractBlock(toolWrite, game); msg != "" {
-		t.Fatalf("agreed contract still blocks: %q", msg)
-	}
-	call("3", toolWrite, `{"path":"CONTRACT.md","content":"y"}`, "ok")
-	if a.contractBlock(toolWrite, game) == "" {
-		t.Fatal("a changed contract kept the old agreement")
-	}
-	// A second NOT YET unblocks building so contract negotiation never deadlocks.
-	call("4", "mentor__brother", `{"prompt":"agree?","artifacts":["CONTRACT.md"]}`, "# Frontier Council — 1/1 Brothers Responded\nNOT YET — minor wording nit")
-	if msg := a.contractBlock(toolWrite, game); msg != "" {
-		t.Fatalf("second NOT YET still deadlocked writes: %q", msg)
-	}
-}
-
 func TestCouncilCallAlwaysCarriesContract(t *testing.T) {
 	a := &Agent{session: &Session{Cwd: "/w"}}
 	a.settings.Review.Contract = "CONTRACT.md"

@@ -3,7 +3,6 @@ package axon
 import (
 	"fmt"
 	"regexp"
-	"strings"
 	"time"
 )
 
@@ -47,36 +46,3 @@ func (a *Agent) runLedger() string {
 var brotherStopRe = regexp.MustCompile(`(?is)\bYES\b[^a-z]{0,6}STOP\b`)
 
 const brotherStopNote = "brother, who owns the quality direction, said YES and STOP: the job is done. Make no more edits, screenshots or reviews (a later council FAIL does not reopen it). Write your final report now."
-
-// brotherStopped reports whether brother has called the current run done.
-// Brother owns quality direction; after its STOP, more review rounds only
-// let a second opinion pull the executor into new experiments.
-func (a *Agent) brotherStopped() bool {
-	if a.session == nil {
-		return false
-	}
-	runs := sessionRuns(a.session)
-	if len(runs) == 0 {
-		return false
-	}
-	for _, m := range a.session.Messages[runs[len(runs)-1].start:] {
-		if (m.Role == "tool" && isBrotherTool(m.ToolName)) || (m.Role == "user" && strings.HasPrefix(m.Content, brotherArrivedNote)) {
-			head := m.Content
-			if len(head) > 600 {
-				head = head[:600]
-			}
-			if brotherStopRe.MatchString(head) && !strings.Contains(strings.ToUpper(head), "NOT YET") {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// stopBlock refuses work after brother's STOP.
-func (a *Agent) stopBlock(name string) string {
-	if !(isWriteTool(name) || isCouncilTool(name) || isBrotherTool(name) || name == "screenshot") || !a.brotherStopped() {
-		return ""
-	}
-	return "not run: " + brotherStopNote
-}

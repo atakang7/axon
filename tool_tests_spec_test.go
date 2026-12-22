@@ -2,7 +2,6 @@ package axon
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -391,16 +390,4 @@ func TestToolTestsSpec(t *testing.T) {
 		}
 	})
 
-	t.Run("browser_guard", func(t *testing.T) {
-		a := &Agent{}
-		a.noteBrowserURL("new_page", json.RawMessage(`{"url":"https://example.com/dashboard"}`))
-		msg := a.browserShellBlock("bash", json.RawMessage(`{"command":"curl -s https://example.com/api"}`))
-		if msg == "" || !strings.Contains(msg, "refused") {
-			t.Fatalf("expected browser guard refusal, got %q", msg)
-		}
-		// Different host is allowed
-		if ok := a.browserShellBlock("bash", json.RawMessage(`{"command":"curl -s https://other.org/api"}`)); ok != "" {
-			t.Fatalf("unexpected refusal for other host: %q", ok)
-		}
-	})
 }

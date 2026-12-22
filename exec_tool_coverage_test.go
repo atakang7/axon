@@ -134,7 +134,7 @@ func TestAgentSettersAndCounters(t *testing.T) {
 		t.Error("explorer not removed")
 	}
 	for _, x := range []*Agent{{}, {session: &Session{}}} {
-		if x.consecutiveBashFailCount()+x.consecutiveBashProbeCount()+x.consecutiveBrokenShotCount()+x.councilCount()+x.runShotCount()+x.cleanShotCount()+x.judgeCount(isBrotherTool) != 0 || x.visualRun() {
+		if x.consecutiveBashFailCount()+x.consecutiveBashProbeCount()+x.consecutiveBrokenShotCount()+x.councilCount()+x.judgeCount(isBrotherTool) != 0 || x.visualRun() {
 			t.Error("no session or no run counts nothing")
 		}
 	}

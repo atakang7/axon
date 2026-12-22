@@ -62,22 +62,6 @@ func exitCode(content string) string {
 	return ""
 }
 
-// groundQuote finds quote in content and returns the exact source text. Models
-// routinely normalize whitespace (tabs to spaces, CRLF, collapsed runs) when
-// copying, so a run of whitespace in the quote matches any run in the source.
-// Every non-space character must still appear in order, contiguously.
-func groundQuote(content, quote string) (string, bool) {
-	if quote != "" && strings.Contains(content, quote) {
-		return quote, len([]rune(quote)) <= 600
-	}
-	loc := quoteIndex(content, quote)
-	if loc == nil {
-		return "", false
-	}
-	match := content[loc[0]:loc[1]]
-	return match, len([]rune(match)) <= 600
-}
-
 // quoteIndex is groundQuote's match position, or nil.
 func quoteIndex(content, quote string) []int {
 	if quote != "" {

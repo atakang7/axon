@@ -130,39 +130,6 @@ func TestDelegateDueAfterTwoFailedFixes(t *testing.T) {
 	}
 }
 
-func TestSettledBlockStopsCheckingBrothersFile(t *testing.T) {
-	b := newRunBuilder(t)
-	a := &Agent{session: b.s, tools: []Tool{{Name: toolDelegate}}}
-	more := json.RawMessage(`{"command":"python oracle.py"}`)
-	run := func(cmd, out string) { b.call(toolExec, map[string]any{"command": cmd}, out, false) }
-	b.user("write a cron parser")
-	b.call(toolDelegate, map[string]any{"path": "cron.py"}, "brother wrote cron.py", false)
-	run("pytest", "exit_code: 1")
-	run("pytest", "exit_code: 0")
-	if a.settledBlock("council", json.RawMessage(`{"prompt":"is it right?"}`)) == "" {
-		t.Fatal("council has nothing to add to a passing file of brother's")
-	}
-	if a.settledBlock(toolExec, more) == "" {
-		t.Fatal("after a passing check on brother's file, further checks are refused")
-	}
-	if a.settledBlock(toolExec, json.RawMessage(`{"command":"git status"}`)) != "" {
-		t.Fatal("looking is always allowed")
-	}
-	b.call(toolExec, map[string]any{"command": "python oracle.py"}, "[#m9]\n"+a.settledBlock(toolExec, more), true)
-	if v := b.s.verification(); v.state != "verified" {
-		t.Fatalf("a block-tagged refused command counted as a failed check: %+v", v)
-	}
-	b.call(toolEdit, map[string]any{"path": "cron.py"}, "edited", false)
-	if a.settledBlock(toolExec, more) != "" {
-		t.Fatal("a change must be checkable")
-	}
-	// A heredoc append via bash writes files and must never count as a passing test.
-	run("cat >> cron_test.go <<'EOF'\nfunc TestX() {}\nEOF", "exit_code: 0")
-	if a.settledBlock(toolExec, json.RawMessage(`{"command":"go test ./..."}`)) != "" {
-		t.Fatal("a heredoc append must not block running go test")
-	}
-}
-
 func TestDelegateDueIgnoresTestEdits(t *testing.T) {
 	b := newRunBuilder(t)
 	a := &Agent{session: b.s, tools: []Tool{{Name: toolDelegate}}}
@@ -203,21 +170,6 @@ func TestToolGroupsRunsCouncilAndBrotherInParallel(t *testing.T) {
 	groups := toolGroups([]ToolCall{c1, c2})
 	if len(groups) != 1 || len(groups[0]) != 2 {
 		t.Fatalf("council + brother were not grouped together for parallel execution: %d groups", len(groups))
-	}
-}
-
-func TestSettledBlockIgnoresZeroTestRuns(t *testing.T) {
-	b := newRunBuilder(t)
-	a := &Agent{session: b.s, tools: []Tool{{Name: toolDelegate}}}
-	b.user("implement diff3")
-	b.call(toolDelegate, map[string]any{"path": "diff3.py"}, "brother wrote diff3.py", false)
-	b.call(toolExec, map[string]any{"command": "python -m unittest discover"}, "exit_code: 0\nRan 0 tests in 0.000s\nOK", false)
-	if msg := a.settledBlock(toolExec, json.RawMessage(`{"command":"python -m unittest tests/test_diff3.py"}`)); msg != "" {
-		t.Fatalf("Ran 0 tests must NOT trigger settledBlock, got: %s", msg)
-	}
-	b.call(toolExec, map[string]any{"command": "python -m unittest tests/test_diff3.py"}, "exit_code: 0\nRan 18 tests in 0.02s\nOK", false)
-	if msg := a.settledBlock(toolExec, json.RawMessage(`{"command":"python -m unittest tests/test_diff3.py"}`)); msg == "" {
-		t.Fatal("real passing test suite should trigger settledBlock")
 	}
 }
 

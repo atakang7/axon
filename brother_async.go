@@ -195,14 +195,6 @@ func (a *Agent) resetBrother() {
 	a.brotherMu.Unlock()
 }
 
-// brotherStarted: the spec call is out. Work proceeds beside it; the run is
-// checked against its answer before it may finish (see loop.go).
-func (a *Agent) brotherStarted() bool {
-	a.brotherMu.Lock()
-	defer a.brotherMu.Unlock()
-	return a.brother != nil
-}
-
 // delegateResult lands a finished background delegate_file: it saves
 // brother's files and returns the result text, once. wait blocks until
 // brother answers. It runs on the loop goroutine, between replies, so the

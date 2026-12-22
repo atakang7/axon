@@ -251,7 +251,6 @@ func (a *Agent) rebindTools() {
 func (a *Agent) Reset() {
 	a.stopTelemetry()
 	a.shells.KillAll()
-	a.clearBrowserHosts()
 	a.titleCh = nil
 
 	a.session.Reset()
@@ -314,7 +313,6 @@ func (a *Agent) Close() error {
 
 	a.stopTelemetry()
 	a.shells.KillAll()
-	a.clearBrowserHosts()
 	for _, c := range a.mcpClients {
 		c.Close()
 	}

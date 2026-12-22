@@ -346,53 +346,6 @@ func (a *Agent) delegateDue(out string) bool {
 var realTestCmd = regexp.MustCompile(`(?i)\b(go\s+test|pytest|unittest|npm\s+test|pnpm\s+test|yarn\s+test|bun\s+test|cargo\s+test|jest|vitest|mvn\s+.*test|gradle.*test|rspec)\b`)
 var zeroTestOut = regexp.MustCompile(`(?i)(\bRan 0 tests\b|\bcollected 0 items\b|\bno test files\b|\b0 passed\b|\b0 tests?\s+ran\b)`)
 
-func isRealTestCommand(cmd string) bool {
-	return !bashWrites.MatchString(cmd) && !strings.Contains(cmd, "<<") && realTestCmd.MatchString(cmd)
-}
-
-// settledBlock ends the checking of a file brother wrote: once a real test
-// suite passed with nothing changed since, further check commands are refused.
-// File-writing bash commands (cat >>, sed -i, heredocs) reset the state and
-// never count as passing checks.
-func (a *Agent) settledBlock(name string, input json.RawMessage) string {
-	var args map[string]any
-	council := isCouncilTool(name)
-	if a.session == nil || !a.hasTool(toolDelegate) || json.Unmarshal(input, &args) != nil {
-		return ""
-	}
-	cmd := argString(args, "command")
-	if !council && (name != toolExec || changesFiles(name, input) || strings.Contains(cmd, "<<") || !isCheckCommand(cmd)) {
-		return ""
-	}
-	runs := sessionRuns(a.session)
-	if len(runs) == 0 {
-		return ""
-	}
-	uses := toolUses(a.session)
-	delegated, checks, passed := false, 0, false
-	for _, m := range a.session.Messages[runs[len(runs)-1].start+1:] {
-		u := uses[m.ToolCallID]
-		switch {
-		case m.Role != "tool":
-		case changesFiles(u.name, json.RawMessage(u.raw)) && !m.ToolFailed:
-			delegated = delegated || u.name == toolDelegate
-			checks, passed = 0, false
-		case u.name == toolExec && !m.ToolFailed && isRealTestCommand(argString(u.args, "command")):
-			if execExitCode(m.Content) == 0 && !zeroTestOut.MatchString(m.Content) {
-				passed = true
-				checks++
-			}
-		}
-	}
-	if delegated && council && passed {
-		return "refused: brother is stronger than council and the checks on his file passed. Finish any part of the request still open (docs, callers), then report."
-	}
-	if council || !delegated || checks < 1 {
-		return ""
-	}
-	return "refused: the tests on brother's file already passed and nothing has changed since, so another check proves nothing. Do NOT read or edit brother's file; finish any remaining non-code ask (docs, callers) and report now."
-}
-
 // writeFailDue reports that the model has hit 2+ consecutive build/syntax
 // check: FAILED results on non-test edits without delegating.
 func (a *Agent) writeFailDue(out string) bool {

@@ -7,8 +7,6 @@ import (
 	"errors"
 	"strings"
 	"sync"
-	"sync/atomic"
-	"time"
 )
 
 // ErrBudget is returned when a spend meter reaches its configured cap.
@@ -84,82 +82,4 @@ func (t *TokenEstimator) Tokens(model string, payloadBytes int) int {
 		return 0
 	}
 	return int(float64(payloadBytes)/t.BytesPerToken(model)*tokenSafety) + 1
-}
-
-// ---------------------------------------------------------------------------
-// Hedge Throttle Guard
-// ---------------------------------------------------------------------------
-
-// ThrottleGuard suppresses speculative request hedging for a quiet window
-// after a provider returns 429 Too Many Requests.
-type ThrottleGuard struct {
-	until atomic.Int64 // unix nanos
-}
-
-// Mark suppresses hedging for quiet duration starting from now.
-func (g *ThrottleGuard) Mark(now time.Time, quiet time.Duration) {
-	g.until.Store(now.Add(quiet).UnixNano())
-}
-
-// IsThrottled reports whether hedging is currently suppressed at now.
-func (g *ThrottleGuard) IsThrottled(now time.Time) bool {
-	return now.UnixNano() < g.until.Load()
-}
-
-// Delay returns base when not throttled, or 0 while throttled.
-func (g *ThrottleGuard) Delay(base time.Duration, now time.Time) time.Duration {
-	if g.IsThrottled(now) {
-		return 0
-	}
-	return base
-}
-
-// ---------------------------------------------------------------------------
-// Budget Meter
-// ---------------------------------------------------------------------------
-
-// BudgetMeter tracks spend for an agent/process against a daily cap.
-// A nil BudgetMeter tracks nothing and never refuses.
-type BudgetMeter struct {
-	mu         sync.Mutex
-	cap, prior float64
-	spent      float64
-}
-
-// NewBudgetMeter creates a BudgetMeter with cap and prior spend already used.
-func NewBudgetMeter(capUSD, priorUSD float64) *BudgetMeter {
-	return &BudgetMeter{cap: capUSD, prior: priorUSD}
-}
-
-// Spent returns spend accumulated in this meter instance.
-func (m *BudgetMeter) Spent() float64 {
-	if m == nil {
-		return 0
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.spent
-}
-
-// Add records costUSD of spend.
-func (m *BudgetMeter) Add(costUSD float64) {
-	if m == nil {
-		return
-	}
-	m.mu.Lock()
-	m.spent += costUSD
-	m.mu.Unlock()
-}
-
-// Check returns ErrBudget if prior+spent has reached or exceeded cap.
-func (m *BudgetMeter) Check() error {
-	if m == nil || m.cap <= 0 {
-		return nil
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.prior+m.spent >= m.cap {
-		return ErrBudget
-	}
-	return nil
 }

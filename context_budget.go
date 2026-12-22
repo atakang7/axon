@@ -42,12 +42,6 @@ const minClearBytes = 400
 // must see all of it to choose.
 const PrunerInputLimit = DefaultContextLimit * 6 / 5
 
-// RequestInputBudget estimates req's input tokens with the meter's
-// cross-model ratio. This is a local admission estimate, not billable usage.
-func RequestInputBudget(req Request) (int, error) {
-	return requestInputTokens(req, "")
-}
-
 func requestInputTokens(req Request, model string) (int, error) {
 	n, err := requestPayloadBytes(req)
 	if err != nil {

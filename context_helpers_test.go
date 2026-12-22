@@ -3,36 +3,8 @@ package axon
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 )
-
-func TestGroundQuoteAndCap(t *testing.T) {
-	src := "func hello(a int,\n\tb string) error {\n\treturn nil\n}\n"
-
-	// Exact match
-	got, ok := groundQuote(src, "return nil")
-	if !ok || got != "return nil" {
-		t.Fatalf("exact match = (%q, %v)", got, ok)
-	}
-
-	// Whitespace-normalized match returns exact source slice
-	got, ok = groundQuote(src, "func hello(a int, b string) error {")
-	if !ok || !strings.Contains(got, "\n\tb string") {
-		t.Fatalf("ws-normalized match = (%q, %v)", got, ok)
-	}
-
-	// Missing quote
-	if _, ok := groundQuote(src, "does not exist"); ok {
-		t.Fatalf("expected false for missing quote")
-	}
-
-	// Exact match exceeding 600 runes must be rejected
-	longQuote := strings.Repeat("a", 601)
-	if _, ok := groundQuote(longQuote, longQuote); ok {
-		t.Fatalf("expected >600 rune exact quote to be rejected")
-	}
-}
 
 func TestUnresolvedToolFailures(t *testing.T) {
 	s := newTestSession(t)

@@ -21,43 +21,6 @@ func gcall(id, name, args string) Msg {
 
 func gresult(id, out string) Msg { return Msg{Role: "tool", ToolCallID: id, Content: out} }
 
-func TestTeamGate(t *testing.T) {
-	write := json.RawMessage(`{"path":"a.html","mode":"save","content":"x"}`)
-	user := Msg{Role: "user", Content: "make a game"}
-
-	if gateAgent(user).teamBlock("write_file", write) == "" {
-		t.Fatal("write before brother must be refused")
-	}
-	if gateAgent(user).teamBlock("bash", json.RawMessage(`{"command":"python - <<EOF\nopen('a.html','w').write('x')\nEOF"}`)) == "" {
-		t.Fatal("bash write before brother must be refused")
-	}
-	if gateAgent(user).teamBlock("write_file", json.RawMessage(`{"path":"a.go","content":"x"}`)) != "" {
-		t.Fatal("plain code must not wait for brother")
-	}
-	if gateAgent(user).teamBlock("bash", json.RawMessage(`{"command":"ls -a"}`)) != "" {
-		t.Fatal("read-only bash must pass")
-	}
-	asked := []Msg{user, gcall("b", "brother", `{}`), gresult("b", "1/1 responded: plan")}
-	if gateAgent(asked...).teamBlock("write_file", write) != "" {
-		t.Fatal("write after brother must pass")
-	}
-	photo := append(append([]Msg{}, asked...), gcall("p", "view_image", `{"path":"photo.jpg"}`), gresult("p", "img"))
-	if got := gateAgent(photo...).teamBlock("write_file", write); got != "" {
-		t.Fatalf("looking at a downloaded photo is not self-review: %s", got)
-	}
-	shot := append(append([]Msg{}, asked...), gcall("w", "write_file", string(write)), gresult("w", "ok"), gcall("s", "view_image", `{}`), gresult("s", "img"))
-	if got := gateAgent(shot...).teamBlock("write_file", write); got != "" {
-		t.Fatalf("the executor owns the task and fixes what its own screenshot shows: %s", got)
-	}
-	crashedShot := append(append([]Msg{}, asked...), gcall("s2", "screenshot", `{}`), gresult("s2", `{"results":[{"problems":["exception: TypeError: x is null"]}]}`))
-	if gateAgent(crashedShot...).teamBlock("write_file", write) != "" {
-		t.Fatal("fixing a JS runtime crash reported by screenshot must not be blocked as self-review")
-	}
-	if gateAgent(asked...).teamBlock("view_image", json.RawMessage(`{"path":"C:\\Users\\x\\AppData\\Local\\Temp\\axon-shots\\123\\desktop.png"}`)) != "" {
-		t.Fatal("the agent may look at its own screenshots with view_image")
-	}
-}
-
 func TestRouteCouncilAutoAttachesPendingShot(t *testing.T) {
 	tmp := t.TempDir()
 	png := filepath.Join(tmp, "desktop.png")

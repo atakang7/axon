@@ -13,8 +13,6 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
-
-	"github.com/atakang7/axon/v2/internal/tools"
 )
 
 type Agent struct {
@@ -31,8 +29,6 @@ type Agent struct {
 	titleCh chan string
 	// repeats refuses a call that keeps returning the same result; see repeat.go.
 	repeats repeatGuard
-	// browserGuard blocks shell HTTP calls to hosts already open in the browser.
-	browserGuard tools.HostGuard
 	// telemetry advertises live WHO/WHAT/HOW/WHY state to the local daemon.
 	telemetry *agentTelemetry
 	// envFails counts env_* calls that failed in a row; see tool_guards.go.
@@ -488,7 +484,6 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 		if isBrotherTool(tc.Function.Name) && !freshChat && !strings.HasPrefix(tc.ID, "memory-") && a.judgeCount(isBrotherTool) >= a.brotherBudget() {
 			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: fmt.Sprintf("brother budget reached (%d answers this run). You already have the user's bar: apply it yourself, let the tests be the done-check, and finish.", a.brotherBudget()), ToolFailed: true}, nil
 		}
-		a.noteBrowserURL(tc.Function.Name, input)
 		if isBrotherTool(tc.Function.Name) && a.delegatePending() {
 			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: "not sent: brother is busy writing your delegate_file in the background (one brother tab). Write the independent files now; ask brother after the delegate result lands." + a.resultNote, ToolFailed: true}, nil
 		}
@@ -746,43 +741,6 @@ func (a *Agent) councilCount() int {
 			continue
 		}
 		if u := uses[m.ToolCallID]; isCouncilTool(u.name) && !councilUnanswered(m) {
-			n++
-		}
-	}
-	return n
-}
-
-func (a *Agent) runShotCount() int {
-	if a.session == nil {
-		return 0
-	}
-	runs := sessionRuns(a.session)
-	if len(runs) == 0 {
-		return 0
-	}
-	n := 0
-	for i := runs[len(runs)-1].start + 1; i < len(a.session.Messages); i++ {
-		m := a.session.Messages[i]
-		if m.Role == "tool" && m.ToolName == "screenshot" {
-			n++
-		}
-	}
-	return n
-}
-
-// cleanShotCount counts screenshot results with zero reported problems in the current run.
-func (a *Agent) cleanShotCount() int {
-	if a.session == nil {
-		return 0
-	}
-	runs := sessionRuns(a.session)
-	if len(runs) == 0 {
-		return 0
-	}
-	n := 0
-	for i := runs[len(runs)-1].start + 1; i < len(a.session.Messages); i++ {
-		m := a.session.Messages[i]
-		if m.Role == "tool" && m.ToolName == "screenshot" && !m.ToolFailed && strings.Contains(m.Content, `"problems":[]`) {
 			n++
 		}
 	}
