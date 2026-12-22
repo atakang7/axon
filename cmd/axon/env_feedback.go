@@ -109,7 +109,6 @@ func newPhone(mgr *control.Manager, router *feedback.Router, g *together.Group) 
 			fmt.Fprintln(os.Stderr, "axon env: phone:", err)
 			return "", errors.New(whyNot(err))
 		}
-		hub.maybeFoldAsync()
 		return voice.Written(res.Spoken), nil
 	}
 	p.Hear = func(ctx context.Context, ogg []byte) (string, error) {

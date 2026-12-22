@@ -200,6 +200,11 @@ func (ts *Toolset) Execute(ctx context.Context, toolName, rawArgs string) (strin
 			if err := ts.Audio.SetVolume(*in.VolumePercent); err != nil {
 				return errJSON(err), "set_volume failed: " + err.Error()
 			}
+			want := min(max(*in.VolumePercent, 0), 100)
+			if st, err := ts.Audio.Status(); err == nil && (st.VolumePercent < want-3 || st.VolumePercent > want+3) {
+				err := fmt.Errorf("the volume is still %d%%: this device did not take the change", st.VolumePercent)
+				return errJSON(err), "set_volume did nothing"
+			}
 		case "mute":
 			if err := ts.Audio.SetMuted(true); err != nil {
 				return errJSON(err), "mute failed: " + err.Error()
@@ -255,14 +260,23 @@ func (ts *Toolset) Execute(ctx context.Context, toolName, rawArgs string) (strin
 			if err != nil {
 				return errJSON(err), "close_window failed: " + err.Error()
 			}
-			b, _ := json.Marshal(w)
+			if ts.stillOpen(ctx, w) {
+				b, _ := json.Marshal(map[string]any{"closed": false, "title": w.Title, "why": "it is still open; it may be asking something first, such as whether to save"})
+				return string(b), fmt.Sprintf("asked %q to close, and it is still open", w.Title)
+			}
+			b, _ := json.Marshal(map[string]any{"closed": true, "title": w.Title})
 			return string(b), fmt.Sprintf("closed window %q", w.Title)
 		case "open":
+			before, berr := ts.Desktop.ListWindows()
 			if err := ts.Desktop.OpenTarget(in.Target); err != nil {
 				return errJSON(err), "open failed: " + err.Error()
 			}
-			b, _ := json.Marshal(map[string]any{"ok": true, "opened": in.Target})
-			return string(b), fmt.Sprintf("opened %q", in.Target)
+			if w, ok := ts.newInFront(ctx, before, berr); ok {
+				b, _ := json.Marshal(map[string]any{"opened": in.Target, "window": w.Title})
+				return string(b), fmt.Sprintf("opened %q: window %q", in.Target, w.Title)
+			}
+			b, _ := json.Marshal(map[string]any{"asked_to_open": in.Target, "seen": false, "note": "no new window was seen yet: do not say that it is open"})
+			return string(b), fmt.Sprintf("asked to open %q, no window seen yet", in.Target)
 		case "get_clipboard":
 			txt, err := ts.Desktop.GetClipboard()
 			if err != nil {
@@ -273,6 +287,9 @@ func (ts *Toolset) Execute(ctx context.Context, toolName, rawArgs string) (strin
 		case "set_clipboard":
 			if err := ts.Desktop.SetClipboard(in.Target); err != nil {
 				return errJSON(err), "set_clipboard failed"
+			}
+			if got, err := ts.Desktop.GetClipboard(); err == nil && plainLines(got) != plainLines(in.Target) {
+				return `{"error":"the clipboard holds something else: another program may have taken it"}`, "set_clipboard did nothing"
 			}
 			return `{"ok":true}`, "updated clipboard"
 		default:
