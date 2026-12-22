@@ -67,6 +67,7 @@ func TestAnAgentUsesEveryTool(t *testing.T) {
 		{"bash_output", args{"shell_id": "bash_1", "until": "started", "wait_seconds": 10}, "started"},
 		{"kill_shell", args{"shell_id": "bash_1"}, ""},
 		{"view_image", args{"path": "dot.png"}, ""},
+		{"update_dossier", args{"category": "preferences_and_rules", "key": "indent", "value": "never tabs"}, "kept"},
 		{"env_list", args{}, "here"},
 		{"env_put", args{"env": "here", "src": "a.txt", "path": "in/a.txt"}, ""},
 		{"env_exec", args{"env": "here", "command": "echo from-the-box"}, "from-the-box"},

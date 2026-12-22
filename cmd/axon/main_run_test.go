@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/atakang7/axon/v2/internal/persona"
 	"github.com/atakang7/axon/v2/internal/ui"
 )
 
@@ -123,6 +125,37 @@ func TestRunOncePrintsTheAnswer(t *testing.T) {
 	}
 	if _, _, err := runArgs(t, "-prompt", "hello", "-context-limit", "0"); err != nil {
 		t.Errorf("-context-limit 0: %v", err)
+	}
+}
+
+// "Never use tabs", said once in one terminal, holds in every later one and for
+// voice and phone, which read the same file.
+func TestWhatIsSaidInATerminalIsKnownEverywhere(t *testing.T) {
+	e := newCLIEnv(t)
+	var later string
+	told := false
+	e.llm.reply = func(_ int, body map[string]any) []string {
+		if body["tools"] == nil { // naming the session
+			return []string{textChunk("ok"), usageChunk(10, 2)}
+		}
+		if !told {
+			told = true
+			return []string{toolChunk("c1", "update_dossier", `{"category":"preferences_and_rules","key":"indent","value":"never tabs"}`), usageChunk(10, 2)}
+		}
+		b, _ := json.Marshal(body["messages"])
+		later = string(b)
+		return []string{textChunk("ok"), usageChunk(10, 2)}
+	}
+	for _, say := range []string{"never use tabs", "write a function"} {
+		if _, _, err := runArgs(t, "-prompt", say); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !strings.Contains(later, "- indent: never tabs") {
+		t.Error("the next terminal did not know")
+	}
+	if got := persona.LoadDossier(voiceDir()).FormatPrompt(); !strings.Contains(got, "never tabs") {
+		t.Errorf("voice does not know: %s", got)
 	}
 }
 

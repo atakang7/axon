@@ -128,3 +128,37 @@ func TestWordsSaidOnThePageReachItsMaker(t *testing.T) {
 		t.Fatalf("a stopped preview: %d %q", code, body)
 	}
 }
+
+// A result tapped on a phone opens there, whether it came by plain or secure
+// address, and the link leads nowhere but to previews.
+func TestALinkOpensOnThePhone(t *testing.T) {
+	made := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "the page") }))
+	defer made.Close()
+	at, _ := url.Parse(made.URL)
+	s := &Sites{Find: func(context.Context, string, int) (Upstream, error) { return Upstream{URL: at}, nil }}
+	defer s.Close()
+	for _, host := range []string{"pc.example.ts.net", "100.64.0.7:19336"} {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest("GET", "/v1/preview?machine=pc&url="+url.QueryEscape("http://localhost:"+at.Port()+"/a?b=c"), nil)
+		r.Host = host
+		s.ServeHTTP(w, r)
+		to, err := url.Parse(w.Header().Get("Location"))
+		if err != nil || to.Hostname() != hostOf(host) || to.RequestURI() != "/a?b=c" {
+			t.Fatalf("from %s: %d %q", host, w.Code, w.Header().Get("Location"))
+		}
+		res, err := http.Get("http://127.0.0.1:" + to.Port() + "/a")
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		if !strings.Contains(string(b), "the page") {
+			t.Errorf("got %q", b)
+		}
+	}
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, httptest.NewRequest("GET", "/v1/preview?machine=pc&url=https://example.com/", nil))
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("it led away: %d", w.Code)
+	}
+}

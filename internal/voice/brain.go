@@ -88,16 +88,7 @@ func (b *Brain) Tools() []tool.Def {
 
 	// 1. Personal Knowledge Tools (internal/persona)
 	out = append(out,
-		tool.Def{Name: "update_dossier", Description: "Save or update an evergreen personal fact about the user (never evicted).", Parameters: map[string]any{
-			"type": "object",
-			"properties": map[string]any{
-				"category": map[string]any{"type": "string", "enum": []string{"identity", "people", "devices_and_rituals", "preferences_and_rules", "emotional_care", "active_arcs"}},
-				"key":      map[string]any{"type": "string", "description": "Short snake_case key (e.g. 'chill_music', 'tv_setup', 'final_exam')"},
-				"value":    map[string]any{"type": "string", "description": "Clear, concise fact or preference (empty string with remove=true to delete)"},
-				"remove":   map[string]any{"type": "boolean", "description": "Set true to delete a completed active_arc or outdated key"},
-			},
-			"required": []string{"category", "key"},
-		}},
+		persona.Learn,
 		tool.Def{Name: "recall_memory", Description: "Search long-term episodic conversation history and discovered local projects.", Parameters: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -364,25 +355,15 @@ func (b *Brain) HandleStream(ctx context.Context, said string, onToken func(delt
 
 func (b *Brain) execTool(ctx context.Context, name, rawArgs string) (string, string) {
 	switch name {
-	case "update_dossier":
-		var in struct {
-			Category string `json:"category"`
-			Key      string `json:"key"`
-			Value    string `json:"value"`
-			Remove   bool   `json:"remove"`
-		}
-		if err := json.Unmarshal([]byte(rawArgs), &in); err != nil {
-			return errJSON(err), "update_dossier bad args"
-		}
+	case persona.Learn.Name:
 		if b.Persona == nil || b.Persona.Dossier == nil {
-			return `{"error":"dossier unavailable"}`, "update_dossier unavailable"
+			return `{"error":"dossier unavailable"}`, name + " unavailable"
 		}
-		if in.Remove {
-			ok := b.Persona.Dossier.Remove(in.Category, in.Key)
-			return fmt.Sprintf(`{"ok":true,"removed":%v}`, ok), fmt.Sprintf("removed dossier %s/%s", in.Category, in.Key)
+		did, err := b.Persona.Dossier.Learn(json.RawMessage(rawArgs))
+		if err != nil {
+			return errJSON(err), name + " bad args"
 		}
-		b.Persona.Dossier.Upsert(in.Category, in.Key, in.Value)
-		return `{"ok":true}`, fmt.Sprintf("saved dossier %s/%s", in.Category, in.Key)
+		return `{"ok":true}`, did
 
 	case "recall_memory":
 		var in struct {

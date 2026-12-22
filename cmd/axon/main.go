@@ -12,6 +12,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -458,7 +459,8 @@ func maxIterationsFromEnv() int {
 // between them is passed in.
 func newAgent(cfg config.Config, settings axon.Settings, model axon.Model, side sideModels, onEvent func(context.Context, axon.Event), maxIterations int) (*axon.Agent, error) {
 	cfg.SystemPrompt += whereHint()
-	if known := persona.LoadDossier(voiceDir()).ForWork(); known != "" {
+	user := persona.LoadDossier(voiceDir())
+	if known := user.ForWork(); known != "" {
 		cfg.SystemPrompt += "\n\n" + known
 	}
 	// One id per agent: its Chrome tabs are owned and labelled by it, so two
@@ -498,10 +500,14 @@ func newAgent(cfg config.Config, settings axon.Settings, model axon.Model, side 
 	}
 
 	return axon.New(axon.Config{
-		Model:         model,
-		SystemPrompt:  cfg.SystemPrompt,
-		ResultNote:    modeResultNote,
-		MCPServers:    servers,
+		Model:        model,
+		SystemPrompt: cfg.SystemPrompt,
+		ResultNote:   modeResultNote,
+		MCPServers:   servers,
+		Tools: []axon.Tool{{
+			Name: persona.Learn.Name, Description: persona.Learn.Description, Schema: persona.Learn.Parameters,
+			Fn: func(_ context.Context, args json.RawMessage) (string, error) { return user.Learn(args) },
+		}},
 		OnEvent:       onEvent,
 		Settings:      settings,
 		Pruner:        side.pruner,
