@@ -42,6 +42,7 @@ type AgentState struct {
 	Project       string      `json:"project,omitempty"`
 	Cwd           string      `json:"cwd,omitempty"`
 	Role          string      `json:"role,omitempty"`
+	For           string      `json:"for,omitempty"` // the agent whose work this one checks
 	Model         string      `json:"model,omitempty"`
 	Mode          string      `json:"mode,omitempty"`
 	NoReasoning   bool        `json:"no_reasoning,omitempty"`
@@ -70,12 +71,23 @@ type SpawnSpec struct {
 	Cwd           string `json:"cwd,omitempty"`
 	Project       string `json:"project,omitempty"`
 	Role          string `json:"role,omitempty"`
+	For           string `json:"for,omitempty"` // the agent whose work this one checks
 	Model         string `json:"model,omitempty"`
 	Mode          string `json:"mode,omitempty"`
 	Fresh         bool   `json:"fresh,omitempty"`
 	NoReasoning   bool   `json:"no_reasoning,omitempty"`
 	ContextLimit  int    `json:"context_limit,omitempty"`
 	InitialPrompt string `json:"initial_prompt,omitempty"`
+	Check         *Check `json:"check,omitempty"` // have the work checked before it counts as done
+}
+
+// Check asks for a second agent that looks at the work, and sends it back until
+// it is right.
+type Check struct {
+	Runner  string `json:"runner,omitempty"`
+	Machine string `json:"machine,omitempty"` // "" is the builder's
+	Model   string `json:"model,omitempty"`
+	Rounds  int    `json:"rounds,omitempty"` // default 3, most 8
 }
 
 // Normalize sanitizes placeholder values ("default", "auto", "none") so

@@ -1,9 +1,7 @@
-// Package cycle implements Axon's stateful Multi-Agent Cycle Engine ("Apple
-// Shortcuts for Engineering Loops"). A Cycle pairs any Builder runner (e.g.
-// Claude Code on `lab` or Codex locally) with any Verifier runner (e.g. Axon
-// with browser/screenshot QA), automatically handing the Builder's Proof Block
-// (git diff, live preview URL, screenshots) to the Verifier and iterating up
-// to MaxRounds (default 3) until VERDICT: PASS or human review.
+// Package cycle checks work: an agent spawned with a check builds, a second
+// agent looks at the result, and they repeat until it passes or a person has to
+// decide. To everyone else the pair is one ordinary agent, the builder: it is
+// found, steered and stopped like any other.
 package cycle
 
 import (
@@ -38,17 +36,6 @@ type StageRunner struct {
 	Machine string `json:"machine,omitempty"` // e.g. "zperson", "lab" ("" = local)
 	Model   string `json:"model,omitempty"`
 	Role    string `json:"role,omitempty"`
-}
-
-// Spec defines a new multi-agent Cycle to launch.
-type Spec struct {
-	Name      string      `json:"name,omitempty"`
-	Project   string      `json:"project,omitempty"`
-	Cwd       string      `json:"cwd,omitempty"`
-	Goal      string      `json:"goal"`
-	Builder   StageRunner `json:"builder"`
-	Verifier  StageRunner `json:"verifier"`
-	MaxRounds int         `json:"max_rounds,omitempty"` // default 3, max 8
 }
 
 // RoundLog records one Builder -> Verifier iteration inside a Cycle.
@@ -106,27 +93,28 @@ type Engine struct {
 
 	// saveMu keeps saves in order, and hides an outcome from List until it is
 	// on disk: a restart never takes back what a reader was told.
-	saveMu  sync.RWMutex
-	mu      sync.RWMutex
-	cycles  map[string]*managedCycle
-	pollDur time.Duration
+	saveMu   sync.RWMutex
+	mu       sync.RWMutex
+	cycles   map[string]*managedCycle
+	pollDur  time.Duration // the first wait between two looks at an agent
+	patience time.Duration // how long a silent machine is waited for
 }
 
 type managedCycle struct {
-	mu     sync.Mutex
-	state  State
-	cancel context.CancelFunc
+	mu    sync.Mutex
+	state State
 }
 
 // NewEngine creates a Cycle Engine backed by local ControlPlane and optional
 // peer resolver + durable blob persistence.
 func NewEngine(local control.ControlPlane, resolve PlaneResolver, persist BlobPersistence) *Engine {
 	e := &Engine{
-		local:   local,
-		resolve: resolve,
-		persist: persist,
-		cycles:  map[string]*managedCycle{},
-		pollDur: 40 * time.Millisecond,
+		local:    local,
+		resolve:  resolve,
+		persist:  persist,
+		cycles:   map[string]*managedCycle{},
+		pollDur:  40 * time.Millisecond,
+		patience: 2 * time.Minute,
 	}
 	if persist != nil {
 		if raw := persist.LoadCyclesBlob(); len(raw) > 0 {
@@ -137,6 +125,8 @@ func NewEngine(local control.ControlPlane, resolve PlaneResolver, persist BlobPe
 					if st.Status == StatusRunning {
 						st.Status = StatusStopped
 						st.Phase = "interrupted_by_restart"
+						// Nobody would hear its verdict any more.
+						go e.dismiss(st)
 					}
 					e.cycles[st.ID] = &managedCycle{state: st}
 					var n uint64
@@ -149,6 +139,15 @@ func NewEngine(local control.ControlPlane, resolve PlaneResolver, persist BlobPe
 		}
 	}
 	return e
+}
+
+// dismiss stops the checking agent of a Cycle that a restart ended.
+func (e *Engine) dismiss(st State) {
+	ctx, cancel := context.WithTimeout(context.Background(), e.patience)
+	defer cancel()
+	if there := e.plane(ctx, st.Verifier.Machine); there != nil && st.VerifierAgentID != "" {
+		_ = there.Stop(ctx, st.VerifierAgentID)
+	}
 }
 
 // plane is the ControlPlane for machine, or nil when no such machine answers:
@@ -182,65 +181,70 @@ func (e *Engine) Owns(agentID string) bool {
 	return false
 }
 
-// Start launches a new stateful Builder -> Verifier Cycle asynchronously and
-// returns its initial State immediately.
-func (e *Engine) Start(ctx context.Context, spec Spec) (State, error) {
-	goal := strings.TrimSpace(spec.Goal)
+// Start spawns the builder spec describes, with an agent that checks its work,
+// and returns the builder. It is control.Manager's answer to a spec with Check.
+func (e *Engine) Start(ctx context.Context, spec control.SpawnSpec) (control.AgentState, error) {
+	var none control.AgentState
+	goal, check := strings.TrimSpace(spec.InitialPrompt), control.Check{}
 	if goal == "" {
-		return State{}, errors.New("cycle: goal is required")
+		return none, fmt.Errorf("%w: checked work needs a goal", control.ErrEmptyPrompt)
 	}
-	if strings.TrimSpace(spec.Builder.Runner) == "" {
-		spec.Builder.Runner = "axon"
+	if spec.Check != nil {
+		check = *spec.Check
 	}
-	if strings.TrimSpace(spec.Verifier.Runner) == "" {
-		spec.Verifier.Runner = "axon"
+	if check.Runner = strings.ToLower(strings.TrimSpace(check.Runner)); check.Runner == "" {
+		check.Runner = "axon"
 	}
-	maxR := spec.MaxRounds
-	if maxR <= 0 {
-		maxR = 3
+	if check.Rounds <= 0 {
+		check.Rounds = 3
 	}
-	if maxR > 8 {
-		maxR = 8
+	check.Rounds = min(check.Rounds, 8)
+	there := e.plane(ctx, check.Machine)
+	if there == nil {
+		return none, fmt.Errorf("%s cannot be reached to check the work, so nothing was started", check.Machine)
 	}
-	n := e.seq.Add(1)
-	id := fmt.Sprintf("cycle-%d", n)
-	name := strings.TrimSpace(spec.Name)
-	if name == "" {
-		if spec.Project != "" {
-			name = fmt.Sprintf("%s (%s -> %s)", spec.Project, spec.Builder.Runner, spec.Verifier.Runner)
-		} else {
-			name = fmt.Sprintf("Cycle #%d (%s -> %s)", n, spec.Builder.Runner, spec.Verifier.Runner)
-		}
+
+	spec.Check, spec.InitialPrompt = nil, "" // the first round tells it
+	builder, err := e.local.Spawn(ctx, spec)
+	if err != nil {
+		return none, err
+	}
+	look := control.SpawnSpec{Name: builder.Name + " check", For: builder.ID, Role: RoleVerifier, Runner: check.Runner,
+		Machine: check.Machine, Project: builder.Project, Cwd: builder.Cwd, Model: check.Model, NoReasoning: true}
+	if there != e.local {
+		look.Cwd = "" // a path here means nothing there: the project is found by name
+	}
+	verifier, err := there.Spawn(ctx, look)
+	if err != nil {
+		_ = e.local.Stop(context.WithoutCancel(ctx), builder.ID)
+		return none, fmt.Errorf("the checking agent (%s) did not start: %w", check.Runner, err)
 	}
 
 	now := time.Now()
-	st := State{
-		ID:           id,
-		Name:         name,
-		Project:      strings.TrimSpace(spec.Project),
-		Cwd:          strings.TrimSpace(spec.Cwd),
-		Goal:         goal,
-		Builder:      spec.Builder,
-		Verifier:     spec.Verifier,
-		CurrentRound: 1,
-		MaxRounds:    maxR,
-		Phase:        "building",
-		Status:       StatusRunning,
-		CreatedAt:    now,
-		UpdatedAt:    now,
-	}
-
-	cctx, cancel := context.WithCancel(context.Background())
-	mc := &managedCycle{state: st, cancel: cancel}
-
+	mc := &managedCycle{state: State{
+		ID:              fmt.Sprintf("cycle-%d", e.seq.Add(1)),
+		Name:            builder.Name,
+		Project:         builder.Project,
+		Cwd:             builder.Cwd,
+		Goal:            goal,
+		Builder:         StageRunner{Runner: builder.Runner, Model: builder.Model},
+		Verifier:        StageRunner{Runner: check.Runner, Machine: check.Machine, Model: check.Model},
+		BuilderAgentID:  builder.ID,
+		VerifierAgentID: verifier.ID,
+		CurrentRound:    1,
+		MaxRounds:       check.Rounds,
+		Phase:           "building",
+		Status:          StatusRunning,
+		CreatedAt:       now,
+		UpdatedAt:       now,
+	}}
 	e.mu.Lock()
-	e.cycles[id] = mc
+	e.cycles[mc.state.ID] = mc
 	e.mu.Unlock()
 	e.save()
-
-	go e.runLoop(cctx, mc)
-	_ = ctx
-	return st, nil
+	go e.runLoop(context.Background(), mc, member{e.local, builder.ID}, member{there, verifier.ID})
+	builder.Status = control.StatusWorking
+	return builder, nil
 }
 
 // List returns all Cycles newest-first.
@@ -263,121 +267,32 @@ func (e *Engine) list() []State {
 	return out
 }
 
-// Stop cancels one Cycle (or "all" active Cycles) and stops its worker sessions.
-func (e *Engine) Stop(ctx context.Context, cycleID string) error {
-	target := strings.TrimSpace(cycleID)
-	e.mu.RLock()
-	var list []*managedCycle
-	if target == "" || strings.EqualFold(target, "all") {
-		for _, mc := range e.cycles {
-			mc.mu.Lock()
-			running := mc.state.Status == StatusRunning
-			mc.mu.Unlock()
-			if running {
-				list = append(list, mc)
-			}
-		}
-	} else if mc, ok := e.cycles[target]; ok {
-		list = append(list, mc)
-	}
-	e.mu.RUnlock()
-	if len(list) == 0 && target != "" && !strings.EqualFold(target, "all") {
-		return fmt.Errorf("cycle %q not found", cycleID)
-	}
-
-	for _, mc := range list {
-		mc.mu.Lock()
-		if mc.cancel != nil {
-			mc.cancel()
-		}
-		bID := mc.state.BuilderAgentID
-		bMach := mc.state.Builder.Machine
-		vID := mc.state.VerifierAgentID
-		vMach := mc.state.Verifier.Machine
-		if mc.state.Status == StatusRunning {
-			mc.state.Status = StatusStopped
-			mc.state.Phase = "stopped"
-			mc.state.UpdatedAt = time.Now()
-		}
-		mc.mu.Unlock()
-
-		if bID != "" {
-			if cp := e.plane(ctx, bMach); cp != nil {
-				_ = cp.Stop(ctx, bID)
-			}
-		}
-		if vID != "" {
-			if cp := e.plane(ctx, vMach); cp != nil {
-				_ = cp.Stop(ctx, vID)
-			}
-		}
-	}
-	e.save()
-	return nil
+// member is one of the two agents, and where it is reached.
+type member struct {
+	control.ControlPlane
+	id string
 }
 
-func (e *Engine) runLoop(ctx context.Context, mc *managedCycle) {
+func (m member) stop() { _ = m.Stop(context.Background(), m.id) }
+
+// errLetGo means that somebody stopped one of the two. Then both are done.
+var errLetGo = errors.New("stopped")
+
+// giveUp ends a Cycle that cannot go on. Being stopped is no failure.
+func (e *Engine) giveUp(mc *managedCycle, builder member, during string, err error) {
+	if errors.Is(err, errLetGo) {
+		builder.stop()
+		e.end(mc, StatusStopped, "stopped", "", "")
+		return
+	}
+	e.end(mc, StatusError, "error", "", during+": "+err.Error())
+}
+
+func (e *Engine) runLoop(ctx context.Context, mc *managedCycle, builder, verifier member) {
 	mc.mu.Lock()
 	specSnap := mc.state
 	mc.mu.Unlock()
-
-	bPlane := e.plane(ctx, specSnap.Builder.Machine)
-	vPlane := e.plane(ctx, specSnap.Verifier.Machine)
-	if bPlane == nil {
-		e.failCycle(mc, fmt.Errorf("builder machine %q is not reachable", specSnap.Builder.Machine))
-		return
-	}
-	if vPlane == nil {
-		e.failCycle(mc, fmt.Errorf("verifier machine %q is not reachable", specSnap.Verifier.Machine))
-		return
-	}
-
-	// 1. Spawn persistent Builder & Verifier sessions (idle initially so we track turns cleanly).
-	builderSt, err := bPlane.Spawn(ctx, control.SpawnSpec{
-		Name:        fmt.Sprintf("%s-builder", specSnap.ID),
-		Runner:      specSnap.Builder.Runner,
-		Machine:     specSnap.Builder.Machine,
-		Project:     specSnap.Project,
-		Cwd:         specSnap.Cwd,
-		Model:       specSnap.Builder.Model,
-		NoReasoning: true,
-	})
-	if err != nil {
-		e.failCycle(mc, fmt.Errorf("spawn builder (%s): %w", specSnap.Builder.Runner, err))
-		return
-	}
-
-	verifierSt, err := vPlane.Spawn(ctx, control.SpawnSpec{
-		Name:        fmt.Sprintf("%s-verifier", specSnap.ID),
-		Role:        RoleVerifier,
-		Runner:      specSnap.Verifier.Runner,
-		Machine:     specSnap.Verifier.Machine,
-		Project:     specSnap.Project,
-		Cwd:         specSnap.Cwd,
-		Model:       specSnap.Verifier.Model,
-		NoReasoning: true,
-	})
-	if err != nil {
-		_ = bPlane.Stop(context.Background(), builderSt.ID)
-		e.failCycle(mc, fmt.Errorf("spawn verifier (%s): %w", specSnap.Verifier.Runner, err))
-		return
-	}
-	defer func() {
-		// Always retire the temporary verifier worker when the Cycle finishes.
-		_ = vPlane.Stop(context.Background(), verifierSt.ID)
-	}()
-
-	mc.mu.Lock()
-	if ctx.Err() != nil { // stopped while spawning: Stop could not see the builder yet
-		mc.mu.Unlock()
-		_ = bPlane.Stop(context.Background(), builderSt.ID)
-		return
-	}
-	mc.state.BuilderAgentID = builderSt.ID
-	mc.state.VerifierAgentID = verifierSt.ID
-	mc.state.UpdatedAt = time.Now()
-	mc.mu.Unlock()
-	e.save()
+	defer verifier.stop()
 
 	nextBuildPrompt := fmt.Sprintf(
 		"[Cycle %s — Round 1/%d Builder]\nGoal: %s\n\nBuild and verify the requested changes cleanly in the workspace. Start or test any relevant preview/tests and summarize concretely what you built.",
@@ -387,9 +302,6 @@ func (e *Engine) runLoop(ctx context.Context, mc *managedCycle) {
 	var lastCard *control.WorkCard
 
 	for round := 1; round <= specSnap.MaxRounds; round++ {
-		if ctx.Err() != nil {
-			return
-		}
 		mc.mu.Lock()
 		mc.state.CurrentRound = round
 		mc.state.Phase = "building"
@@ -398,17 +310,14 @@ func (e *Engine) runLoop(ctx context.Context, mc *managedCycle) {
 		e.save()
 
 		// Step A: Builder Turn
-		bState, err := e.runAndWaitTurn(ctx, bPlane, builderSt.ID, nextBuildPrompt)
+		bState, err := e.runAndWaitTurn(ctx, builder, verifier, nextBuildPrompt)
 		if err != nil {
-			if ctx.Err() != nil {
-				return
-			}
-			e.failCycle(mc, fmt.Errorf("builder round %d: %w", round, err))
+			e.giveUp(mc, builder, fmt.Sprintf("builder round %d", round), err)
 			return
 		}
 
 		// Grab latest WorkCard emitted for Builder (from ProofHook or manual PublishCard).
-		lastCard = latestCardForAgent(ctx, bPlane, builderSt.ID)
+		lastCard = latestCardForAgent(ctx, builder, builder.id)
 
 		mc.mu.Lock()
 		mc.state.Phase = "verifying"
@@ -418,18 +327,12 @@ func (e *Engine) runLoop(ctx context.Context, mc *managedCycle) {
 
 		// Step B: Verifier Turn (receives full Proof Handoff Packet!)
 		verifyPrompt := buildVerifierPrompt(specSnap.Goal, round, specSnap.MaxRounds, bState, lastCard)
-		vState, err := e.runAndWaitTurn(ctx, vPlane, verifierSt.ID, verifyPrompt)
+		vState, err := e.runAndWaitTurn(ctx, verifier, builder, verifyPrompt)
 		if err != nil {
-			if ctx.Err() != nil {
-				return
-			}
-			e.failCycle(mc, fmt.Errorf("verifier round %d: %w", round, err))
+			e.giveUp(mc, builder, fmt.Sprintf("verifier round %d", round), err)
 			return
 		}
 
-		if ctx.Err() != nil {
-			return // stopped as the verdict came in
-		}
 		notes := fullReply(vState)
 		passed := parseVerdictPass(notes)
 		if passed && lastCard != nil && lastCard.VerifyStatus == "fail" {
@@ -461,8 +364,8 @@ func (e *Engine) runLoop(ctx context.Context, mc *managedCycle) {
 		e.save()
 
 		if passed {
-			finalCard := e.publishCycleOutcomeCard(bPlane, mc, builderSt.ID, lastCard, StatusPassed, round, vState.LastSummary)
-			e.finish(mc, StatusPassed, finalCard.ID)
+			finalCard := e.publishCycleOutcomeCard(builder, mc, builder.id, lastCard, StatusPassed, round, vState.LastSummary)
+			e.end(mc, StatusPassed, "done", finalCard.ID, "")
 			return
 		}
 
@@ -472,37 +375,62 @@ func (e *Engine) runLoop(ctx context.Context, mc *managedCycle) {
 				specSnap.ID, round+1, specSnap.MaxRounds, specSnap.Goal, specSnap.Verifier.Runner, round, notes,
 			)
 		} else {
-			finalCard := e.publishCycleOutcomeCard(bPlane, mc, builderSt.ID, lastCard, StatusNeedsHuman, round, vState.LastSummary)
-			e.finish(mc, StatusNeedsHuman, finalCard.ID)
+			finalCard := e.publishCycleOutcomeCard(builder, mc, builder.id, lastCard, StatusNeedsHuman, round, vState.LastSummary)
+			e.end(mc, StatusNeedsHuman, "done", finalCard.ID, "")
 			return
 		}
 	}
 }
 
-func (e *Engine) runAndWaitTurn(ctx context.Context, cp control.ControlPlane, agentID, prompt string) (control.AgentState, error) {
-	before, err := cp.Get(ctx, agentID)
-	if err != nil {
-		return control.AgentState{}, err
+// runAndWaitTurn gives who a prompt and waits for the answer. It looks often at
+// first and then once a second, and a machine that drops off the network for a
+// moment is waited for.
+func (e *Engine) runAndWaitTurn(ctx context.Context, who, partner member, prompt string) (control.AgentState, error) {
+	pause, heard := e.pollDur, time.Now()
+	look := func(m member) (control.AgentState, error) {
+		for {
+			st, err := m.Get(ctx, m.id)
+			switch {
+			case errors.Is(err, control.ErrNotFound), err == nil && st.Status == control.StatusStopped:
+				return st, errLetGo
+			case err == nil:
+				heard = time.Now()
+				return st, nil
+			case ctx.Err() != nil || time.Since(heard) > e.patience:
+				return st, err
+			}
+			time.Sleep(pause)
+			pause = min(pause*3/2, time.Second)
+		}
 	}
-	wantTurn := before.Turn + 1
-	if _, err := cp.Send(ctx, agentID, control.SendRequest{Prompt: prompt, Mode: control.ModeQueue, Continues: true}); err != nil {
-		return control.AgentState{}, err
+	before, err := look(who)
+	if err != nil {
+		return before, err
+	}
+	if _, err := who.Send(ctx, who.id, control.SendRequest{Prompt: prompt, Mode: control.ModeQueue, Continues: true}); err != nil {
+		if errors.Is(err, control.ErrNotFound) {
+			err = errLetGo
+		}
+		return before, err
 	}
 	for {
-		select {
-		case <-ctx.Done():
-			return control.AgentState{}, ctx.Err()
-		case <-time.After(e.pollDur):
+		time.Sleep(pause)
+		pause = min(pause*3/2, time.Second)
+		cur, err := look(who)
+		if err == nil {
+			_, err = look(partner)
 		}
-		cur, err := cp.Get(ctx, agentID)
 		if err != nil {
-			return control.AgentState{}, err
+			return cur, err
 		}
-		if cur.Turn >= wantTurn && cur.Status == control.StatusError {
+		began, resting := cur.Turn > before.Turn, cur.QueueDepth == 0
+		switch {
+		case began && cur.Status == control.StatusError:
 			return cur, errors.New(cur.LastError)
-		}
-		if cur.Turn >= wantTurn && cur.Status == control.StatusIdle && cur.QueueDepth == 0 {
+		case began && resting && cur.Status == control.StatusIdle:
 			return cur, nil
+		case !began && resting && cur.Status == control.StatusIdle:
+			return cur, errors.New("its machine restarted in the middle of the work")
 		}
 	}
 }
@@ -611,31 +539,14 @@ func (e *Engine) publishCycleOutcomeCard(
 	return pub
 }
 
-// finish records the outcome, unless the Cycle was stopped first.
-func (e *Engine) finish(mc *managedCycle, outcome Status, cardID string) {
+// end records how the Cycle came out.
+func (e *Engine) end(mc *managedCycle, outcome Status, phase, cardID, trouble string) {
 	e.saveMu.Lock()
 	defer e.saveMu.Unlock()
 	mc.mu.Lock()
-	if mc.state.Status == StatusRunning {
-		mc.state.Status = outcome
-		mc.state.Phase = "done"
-		mc.state.FinalCardID = cardID
-		mc.state.UpdatedAt = time.Now()
-	}
-	mc.mu.Unlock()
-	e.saveLocked()
-}
-
-func (e *Engine) failCycle(mc *managedCycle, err error) {
-	e.saveMu.Lock()
-	defer e.saveMu.Unlock()
-	mc.mu.Lock()
-	if mc.state.Status == StatusRunning {
-		mc.state.Status = StatusError
-		mc.state.Phase = "error"
-		mc.state.LastError = err.Error()
-		mc.state.UpdatedAt = time.Now()
-	}
+	mc.state.Status, mc.state.Phase = outcome, phase
+	mc.state.FinalCardID, mc.state.LastError = cardID, trouble
+	mc.state.UpdatedAt = time.Now()
 	mc.mu.Unlock()
 	e.saveLocked()
 }
@@ -656,32 +567,11 @@ func (e *Engine) saveLocked() {
 	}
 }
 
-// RegisterRoutes mounts GET /v1/cycles, POST /v1/cycles, and DELETE /v1/cycles/{id}
-// on mux.
+// RegisterRoutes mounts GET /v1/cycles: how the checked work is coming along.
+// It is started and stopped like any agent.
 func (e *Engine) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/cycles", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(e.List())
-	})
-	mux.HandleFunc("POST /v1/cycles", func(w http.ResponseWriter, r *http.Request) {
-		var spec Spec
-		if err := json.NewDecoder(r.Body).Decode(&spec); err != nil {
-			http.Error(w, "invalid cycle JSON", http.StatusBadRequest)
-			return
-		}
-		st, err := e.Start(r.Context(), spec)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(st)
-	})
-	mux.HandleFunc("DELETE /v1/cycles/{id}", func(w http.ResponseWriter, r *http.Request) {
-		if err := e.Stop(r.Context(), r.PathValue("id")); err != nil {
-			http.Error(w, err.Error(), http.StatusNotFound)
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
 	})
 }

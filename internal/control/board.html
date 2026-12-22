@@ -192,7 +192,7 @@ function drawCycle(c){
   return h('div', {className:'card', style:'padding:11px 13px;gap:3px'}, h('b', {}, c.name || c.goal.slice(0,60)),
     h('span', {className:'small muted'}, 'Round ' + c.current_round + ' of ' + c.max_rounds + ', ' + runner(c.builder.runner) + ' then ' + runner(c.verifier.runner)),
     h('div', {className:'row'}, h('span', {className:'grow tag ' + cls}, (CYCLE[c.status]||c.status) + (c.status === 'running' && c.phase ? ': ' + c.phase : '')),
-      c.status === 'running' && button('Stop', 'quiet danger small', () => api(c.machine, 'cycles/' + encodeURIComponent(c.id), 'DELETE'))),
+      c.status === 'running' && button('Stop', 'quiet danger small', () => api(c.machine, 'agents/' + encodeURIComponent(c.builder_agent_id), 'DELETE'))),
     c.last_error && h('span', {className:'small muted'}, c.last_error.slice(0,300)));
 }
 
@@ -254,8 +254,8 @@ async function taskForm(cycle, from){
   f.onsubmit = e => { e.preventDefault(); act(go, async () => {
     const at = project.value.trim(), text = prompt.value.trim(), m = machine.value;
     // The daemon that has the folder runs the work.
-    if (cycle) await api(m, 'cycles', 'POST', {project:at, goal:text, max_rounds:+rounds.value||3, builder:{runner:run.value}, verifier:{runner:check.value}});
-    else await api(m, 'agents/spawn', 'POST', {runner:run.value, project:from ? from.project : at, cwd:from ? at : '', model:model.value.trim(), initial_prompt:text});
+    await api(m, 'agents/spawn', 'POST', {runner:run.value, project:from ? from.project : at, cwd:from ? at : '', model:model.value.trim(), initial_prompt:text,
+      check: cycle ? {runner:check.value, rounds:+rounds.value||3} : undefined});
     d.close();
   }); };
   d.replaceChildren(f); d.showModal(); (from ? prompt : project).focus();
@@ -279,8 +279,6 @@ $('stopall').onclick = () => {
   const d = $('ask'), no = closer(d); no.textContent = 'Cancel';
   d.replaceChildren(h('div', {className:'stack'}, h('h3', {}, 'Stop every agent and cycle?'), h('p', {className:'muted'}, 'This covers every connected machine. Files they already changed stay as they are.'),
     h('div', {className:'row', style:'justify-content:flex-end'}, no, button('Stop everything', 'danger', async () => {
-      // Cycles first, or one would start its next agent.
-      await Promise.allSettled(cycles.filter(c => c.status === 'running').map(c => api(c.machine, 'cycles/' + encodeURIComponent(c.id), 'DELETE')));
       const up = S.peers.filter(p => p.online || p.local), done = await Promise.allSettled(up.map(p => api(p.name, 'agents/all', 'DELETE')));
       d.close();
       const bad = up.filter((p, i) => done[i].status === 'rejected'); if (bad.length) toast('Could not stop agents on ' + bad.map(p => p.name).join(', '));
@@ -296,7 +294,7 @@ function draw(){
   if (focused && !ready.some(c => key(c) === focused)) focusCard(null);
   list($('cards'), showOld ? ready.concat(old) : ready, drawCard, S.agents.some(a => a.status === 'working') ? 'Nothing needs you. Agents are still working.' : 'Nothing needs you.');
   $('older').hidden = !old.length; $('older').textContent = showOld ? 'Hide answered' : 'Show answered';
-  const agents = S.agents.filter(a => a.status !== 'stopped');
+  const agents = S.agents.filter(a => a.status !== 'stopped' && !a.for);
   list($('agents'), agents, drawAgent, 'No agents running');
   const recent = cycles.slice().sort(newest).filter((c, i) => c.status === 'running' || i < 5);
   $('cyclebox').hidden = !recent.length; list($('cycles'), recent, drawCycle);

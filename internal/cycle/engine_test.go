@@ -59,7 +59,7 @@ func TestE2E_MultiRunnerCycleReviseThenPass(t *testing.T) {
 	// Attach a simulated ProofHook so every Builder round produces a WorkCard with LiveURL + DiffStat.
 	mgr.SetProofHook(func(_ context.Context, ag control.AgentState, turn control.Turn) *control.WorkCard {
 		reply := turn.Reply
-		if !strings.Contains(ag.Name, "builder") {
+		if ag.Role == RoleVerifier {
 			return nil
 		}
 		return &control.WorkCard{
@@ -74,13 +74,12 @@ func TestE2E_MultiRunnerCycleReviseThenPass(t *testing.T) {
 	eng := NewEngine(mgr, nil, mgr)
 	eng.pollDur = 10 * time.Millisecond
 
-	st, err := eng.Start(context.Background(), Spec{
-		Name:      "Auth Page Polish",
-		Project:   "standard-ui",
-		Goal:      "Build responsive login page with mobile padding",
-		Builder:   StageRunner{Runner: "claude"},
-		Verifier:  StageRunner{Runner: "axon"},
-		MaxRounds: 3,
+	st, err := eng.Start(context.Background(), control.SpawnSpec{
+		Name:          "Auth Page Polish",
+		Project:       "standard-ui",
+		InitialPrompt: "Build responsive login page with mobile padding",
+		Runner:        "claude",
+		Check:         &control.Check{Runner: "axon", Rounds: 3},
 	})
 	if err != nil || st.ID == "" {
 		t.Fatalf("Start cycle: st=%+v err=%v", st, err)

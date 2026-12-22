@@ -30,8 +30,8 @@ func runCycle(t *testing.T, workers map[string]funcWorker) State {
 	defer mgr.Stop(context.Background(), "all")
 	eng := NewEngine(mgr, nil, mgr)
 	eng.pollDur = time.Millisecond
-	if _, err := eng.Start(context.Background(), Spec{Goal: "g", MaxRounds: 2,
-		Builder: StageRunner{Runner: "claude"}, Verifier: StageRunner{Runner: "axon"}}); err != nil {
+	if _, err := eng.Start(context.Background(), control.SpawnSpec{InitialPrompt: "g", Runner: "claude",
+		Check: &control.Check{Runner: "axon", Rounds: 2}}); err != nil {
 		t.Fatal(err)
 	}
 	for start := time.Now(); time.Since(start) < 3*time.Second; time.Sleep(time.Millisecond) {
@@ -103,8 +103,8 @@ func TestCycleOutcomeIsSavedBeforeItIsShown(t *testing.T) {
 	disk := &slowDisk{}
 	eng := NewEngine(mgr, nil, disk)
 	eng.pollDur = time.Millisecond
-	if _, err := eng.Start(context.Background(), Spec{Goal: "g",
-		Builder: StageRunner{Runner: "axon"}, Verifier: StageRunner{Runner: "axon"}}); err != nil {
+	if _, err := eng.Start(context.Background(), control.SpawnSpec{InitialPrompt: "g", Runner: "axon",
+		Check: &control.Check{Runner: "axon"}}); err != nil {
 		t.Fatal(err)
 	}
 	for start := time.Now(); eng.List()[0].Status == StatusRunning; time.Sleep(time.Millisecond) {
@@ -125,8 +125,8 @@ func TestTheEngineKnowsWhoWorksForACycle(t *testing.T) {
 	defer mgr.Stop(context.Background(), "all")
 	eng := NewEngine(mgr, nil, &slowDisk{})
 	eng.pollDur = time.Millisecond
-	if _, err := eng.Start(context.Background(), Spec{Goal: "g",
-		Builder: StageRunner{Runner: "axon"}, Verifier: StageRunner{Runner: "axon"}}); err != nil {
+	if _, err := eng.Start(context.Background(), control.SpawnSpec{InitialPrompt: "g", Runner: "axon",
+		Check: &control.Check{Runner: "axon"}}); err != nil {
 		t.Fatal(err)
 	}
 	builder := ""

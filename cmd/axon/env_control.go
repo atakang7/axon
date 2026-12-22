@@ -50,7 +50,9 @@ func newEnvControl(opts envFlags, axonWorkers control.WorkerFactory, stateDir st
 		return nil
 	}
 	// After EnablePersistence: the engine reads its saved cycles right here.
-	return mgr, cycle.NewEngine(mgr, resolve, mgr)
+	cycles := cycle.NewEngine(mgr, resolve, mgr)
+	mgr.SetChecked(cycles.Start)
+	return mgr, cycles
 }
 
 // envStateDir is where the daemon keeps its agents, cards and cycles.

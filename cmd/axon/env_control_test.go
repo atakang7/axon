@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -69,16 +68,11 @@ func listCycles(t *testing.T, url string) []cycle.State {
 	return out
 }
 
-func startCycle(t *testing.T, url string, spec cycle.Spec) cycle.State {
+func startCycle(t *testing.T, url string, spec control.SpawnSpec) cycle.State {
 	t.Helper()
-	raw, _ := json.Marshal(spec)
-	resp, err := http.Post(url+"/v1/cycles", "application/json", bytes.NewReader(raw))
-	if err != nil {
+	spec.Check = &control.Check{}
+	if _, err := (&control.HTTPClient{BaseURL: url}).Spawn(context.Background(), spec); err != nil {
 		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("POST /v1/cycles: HTTP %d", resp.StatusCode)
 	}
 	for end := time.Now().Add(15 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
 		if got := listCycles(t, url); got[0].Status != cycle.StatusRunning {
@@ -108,7 +102,7 @@ func TestEnvServesCyclesWithProofAndKeepsThem(t *testing.T) {
 		return &envCycleWorker{spec: spec, seen: seen}, nil
 	}
 	srv := startEnvServer(t, stateDir, workers)
-	got := startCycle(t, srv.URL, cycle.Spec{Goal: "build it", Cwd: repo})
+	got := startCycle(t, srv.URL, control.SpawnSpec{InitialPrompt: "build it", Cwd: repo})
 	if got.Status != cycle.StatusPassed || len(got.Rounds) != 2 {
 		t.Fatalf("cycle = %+v", got)
 	}
@@ -141,20 +135,50 @@ func TestEnvCycleOnUnknownMachineFailsInsteadOfRunningHere(t *testing.T) {
 		t.Error("spawned a worker here")
 		return nil, os.ErrInvalid
 	})
-	got := startCycle(t, srv.URL, cycle.Spec{Goal: "x", Builder: cycle.StageRunner{Machine: "nowhere"}})
-	if got.Status != cycle.StatusError || !strings.Contains(got.LastError, "nowhere") {
-		t.Fatalf("cycle = %+v", got)
+	cli := &control.HTTPClient{BaseURL: srv.URL}
+	_, err := cli.Spawn(context.Background(), control.SpawnSpec{InitialPrompt: "x", Check: &control.Check{Machine: "nowhere"}})
+	if err == nil || !strings.Contains(err.Error(), "nowhere") {
+		t.Fatalf("err = %v", err)
+	}
+	if l := listCycles(t, srv.URL); len(l) != 0 {
+		t.Fatalf("cycles = %+v", l)
 	}
 }
 
-func TestVoiceReachesEnvCycles(t *testing.T) {
+// slowWorker works until it is stopped.
+type slowWorker struct{ envCycleWorker }
+
+func (*slowWorker) Step(ctx context.Context, _ string, _ func(string)) (string, error) {
+	<-ctx.Done()
+	return "", ctx.Err()
+}
+
+// Checked work is started and stopped by voice like any other work.
+func TestVoiceStartsAndStopsCheckedWork(t *testing.T) {
 	t.Setenv("AXON_ENVS", "off")
-	srv := startEnvServer(t, "", nil)
+	srv := startEnvServer(t, "", func(context.Context, control.SpawnSpec, string) (control.WorkerHandle, error) {
+		return &slowWorker{}, nil
+	})
 	c := &fleet.Coordinator{Local: &control.HTTPClient{BaseURL: srv.URL}}
-	if out, _ := c.Execute(context.Background(), "fleet_cycles", `{"action":"list"}`); strings.TrimSpace(out) != "[]" {
-		t.Errorf("list = %q", out)
+	if out, err := c.Execute(context.Background(), "fleet_agents",
+		`{"action":"spawn","name":"shop","runner":"axon","prompt":"make it blue","checked_by":"claude"}`); !strings.Contains(out, "shop") {
+		t.Fatal(out, err)
 	}
-	if out, _ := c.Execute(context.Background(), "fleet_cycles", `{"action":"stop","cycle_id":"cycle-9"}`); !strings.Contains(out, "not found") {
-		t.Errorf("stopping an unknown cycle = %q", out)
+	if l := listCycles(t, srv.URL); len(l) != 1 || l[0].Goal != "make it blue" || l[0].Verifier.Runner != "claude" {
+		t.Fatalf("cycles = %+v", l)
+	}
+	if out, _ := c.Execute(context.Background(), "fleet_agents", `{"action":"list"}`); !strings.Contains(out, "shop") || strings.Contains(out, "shop check") {
+		t.Errorf("list = %s", out)
+	}
+	if out, err := c.Execute(context.Background(), "fleet_agents", `{"action":"stop","agent_id":"shop"}`); strings.Contains(out, "rror") {
+		t.Fatal(out, err)
+	}
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		agents, _ := c.Local.List(context.Background())
+		if st := listCycles(t, srv.URL)[0]; st.Status == cycle.StatusStopped && len(agents) == 0 {
+			return
+		} else if time.Now().After(end) {
+			t.Fatalf("still there: %+v %+v", st, agents)
+		}
 	}
 }

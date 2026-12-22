@@ -111,8 +111,7 @@ type EnvDaemon struct {
 	// Control exposes the native stateful /v1/agents and /v1/events control plane
 	// when non-nil.
 	Control control.ControlPlane
-	// Cycles serves /v1/cycles, builder and verifier loops over Control, when
-	// non-nil.
+	// Cycles serves /v1/cycles, the rounds of checked work, when non-nil.
 	Cycles *cycle.Engine
 	// Feedback serves /v1/feedback, where results reach the user and the user's
 	// words reach whoever made them, when non-nil.
@@ -232,7 +231,6 @@ func (d *EnvDaemon) Handler() http.Handler {
 		cycles := http.NewServeMux()
 		d.Cycles.RegisterRoutes(cycles)
 		mux.HandleFunc("/v1/cycles", d.auth(cycles.ServeHTTP))
-		mux.HandleFunc("/v1/cycles/", d.auth(cycles.ServeHTTP))
 	}
 	if d.Feedback != nil {
 		mux.HandleFunc("/v1/feedback", d.auth(d.Feedback.ServeHTTP))

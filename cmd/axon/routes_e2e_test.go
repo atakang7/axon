@@ -148,8 +148,7 @@ func TestEveryDaemonRoute(t *testing.T) {
 
 	t.Run("cycles", func(t *testing.T) {
 		want(t, "GET", "/v1/cycles", "", 200, "[")
-		want(t, "POST", "/v1/cycles", `{}`, 400, "")
-		want(t, "DELETE", "/v1/cycles/nothing", "", 404, "")
+		want(t, "POST", "/v1/agents/spawn", `{"check":{}}`, 400, "goal")
 	})
 
 	t.Run("timers", func(t *testing.T) {

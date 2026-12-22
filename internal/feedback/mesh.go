@@ -13,7 +13,7 @@ import (
 type Mesh struct {
 	Manager *control.Manager
 	// Quiet marks agents whose results are not for the user, such as the
-	// rounds inside a running cycle. Optional.
+	// rounds of work still being checked. Optional.
 	Quiet func(agentID string) bool
 }
 

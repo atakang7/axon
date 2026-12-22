@@ -10,8 +10,29 @@ import (
 	"github.com/atakang7/axon/v2/internal/control"
 )
 
-// overview is every agent and result on every machine that answers.
+// overview is every agent and result on every machine that answers. An agent
+// that checks another's work is part of that one: nobody asked for it by name.
 func (c *Coordinator) overview(ctx context.Context, openOnly bool) (control.MeshOverview, error) {
+	all, err := c.everyone(ctx, openOnly)
+	checking := map[string]bool{}
+	shown := make([]control.AgentState, 0, len(all.Agents))
+	for _, a := range all.Agents {
+		if a.For == "" {
+			shown = append(shown, a)
+		} else if a.Status == control.StatusWorking {
+			checking[a.For] = true
+		}
+	}
+	for i, a := range shown {
+		if checking[a.ID] && a.Status == control.StatusIdle {
+			shown[i].Status, shown[i].CurrentStep = control.StatusWorking, "being checked"
+		}
+	}
+	all.Agents = shown
+	return all, err
+}
+
+func (c *Coordinator) everyone(ctx context.Context, openOnly bool) (control.MeshOverview, error) {
 	switch l := c.Local.(type) {
 	case *control.HTTPClient:
 		return l.Overview(ctx, openOnly)

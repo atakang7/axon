@@ -30,6 +30,7 @@ type Manager struct {
 	factory   WorkerFactory
 	store     *state.Store
 	proofHook ProofHook
+	checked   func(context.Context, SpawnSpec) (AgentState, error)
 	copies    *undo.Store
 	workDir   func(AgentState) string
 	peersFn   func(ctx context.Context) []PeerNode
@@ -122,6 +123,13 @@ func (m *Manager) emit(ev FleetEvent) {
 func (m *Manager) SetProofHook(fn ProofHook) {
 	m.mu.Lock()
 	m.proofHook = fn
+	m.mu.Unlock()
+}
+
+// SetChecked registers who runs work that is to be checked (SpawnSpec.Check).
+func (m *Manager) SetChecked(fn func(context.Context, SpawnSpec) (AgentState, error)) {
+	m.mu.Lock()
+	m.checked = fn
 	m.mu.Unlock()
 }
 
@@ -437,6 +445,15 @@ func (m *Manager) Spawn(ctx context.Context, spec SpawnSpec) (AgentState, error)
 		return AgentState{}, errors.New("control: no worker factory configured")
 	}
 	spec = spec.Normalize()
+	if spec.Check != nil {
+		m.mu.RLock()
+		checked := m.checked
+		m.mu.RUnlock()
+		if checked == nil {
+			return AgentState{}, errors.New("control: nobody here can check work")
+		}
+		return checked(ctx, spec)
+	}
 	n := m.seq.Add(1)
 	now := time.Now()
 	sessionID := strings.TrimSpace(spec.SessionID)
@@ -477,6 +494,7 @@ func (m *Manager) Spawn(ctx context.Context, spec SpawnSpec) (AgentState, error)
 		Project:      project,
 		Cwd:          spec.Cwd,
 		Role:         spec.Role,
+		For:          spec.For,
 		Model:        spec.Model,
 		Mode:         spec.Mode,
 		NoReasoning:  spec.NoReasoning,

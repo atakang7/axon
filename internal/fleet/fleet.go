@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/internal/control"
-	"github.com/atakang7/axon/v2/internal/cycle"
 	"github.com/atakang7/axon/v2/internal/feedback"
 )
 
@@ -29,7 +28,6 @@ type Coordinator struct {
 	Local    control.ControlPlane
 	Resolve  PeerResolver
 	Sessions *SessionBridge
-	Cycles   *cycle.Engine
 	// Feedback finds the result the user's words are about and passes them on.
 	Feedback interface {
 		Say(ctx context.Context, w feedback.Words) (feedback.Receipt, error)
@@ -77,6 +75,9 @@ func (c *Coordinator) Definitions() []ToolDef {
 					"new_project":  map[string]any{"type": "boolean", "description": "Set true on spawn when they want something that does not exist yet: it gets its own folder, named by project"},
 					"cwd":          map[string]any{"type": "string", "description": "Explicit working directory path. Leave out when project names it: it is found on whichever machine has it"},
 					"prompt":       map[string]any{"type": "string", "description": "Detailed engineering instruction for spawn/steer/queue"},
+					"checked_by":   map[string]any{"type": "string", "enum": []string{"axon", "claude", "codex", "antigravity"}, "description": "On spawn: a second agent checks the work and sends it back until it is right. Use it when they want it checked, verified or perfect"},
+					"checked_on":   map[string]any{"type": "string", "description": "Machine for checked_by, only if the user named another one for it"},
+					"max_rounds":   map[string]any{"type": "integer", "description": "How often checked_by may send it back (default 3)"},
 					"model":        map[string]any{"type": "string", "description": "Optional real model ID override"},
 					"mode":         map[string]any{"type": "string", "enum": []string{"default", "agile"}},
 					"no_reasoning": map[string]any{"type": "boolean", "description": "Disable reasoning tokens for faster execution"},
@@ -114,35 +115,13 @@ func (c *Coordinator) Definitions() []ToolDef {
 				"required": []string{"action"},
 			},
 		},
-		{
-			Name:        "fleet_cycles",
-			Description: "Create, list, or stop automated multi-agent Builder -> Verifier Cycles across any runners (axon, claude, codex, antigravity) and machines (e.g. Claude builds on lab -> Axon screenshots & verifies until clean).",
-			Parameters: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"action":           map[string]any{"type": "string", "enum": []string{"start", "list", "stop"}},
-					"cycle_id":         map[string]any{"type": "string", "description": "Cycle ID (e.g. 'cycle-1' or 'all') for action=stop"},
-					"name":             map[string]any{"type": "string", "description": "Friendly cycle name"},
-					"project":          map[string]any{"type": "string", "description": "Project name or folder"},
-					"new_project":      map[string]any{"type": "boolean", "description": "Set true on start when the project does not exist yet: it gets its own folder"},
-					"cwd":              map[string]any{"type": "string", "description": "Workspace path. Leave out when project names it"},
-					"goal":             map[string]any{"type": "string", "description": "Complete engineering goal for the cycle"},
-					"builder_runner":   map[string]any{"type": "string", "enum": []string{"axon", "claude", "codex", "antigravity"}},
-					"builder_machine":  map[string]any{"type": "string", "description": "Machine for builder (e.g. 'zperson', 'lab')"},
-					"verifier_runner":  map[string]any{"type": "string", "enum": []string{"axon", "claude", "codex", "antigravity"}},
-					"verifier_machine": map[string]any{"type": "string", "description": "Machine for verifier"},
-					"max_rounds":       map[string]any{"type": "integer", "description": "Max Builder->Verifier rounds (default 3)"},
-				},
-				"required": []string{"action"},
-			},
-		},
 	}
 }
 
 // CanHandle reports whether toolName belongs to Coordinator.
 func (c *Coordinator) CanHandle(toolName string) bool {
 	switch toolName {
-	case "fleet_agents", "board_cards", "code_sessions", "fleet_cycles":
+	case "fleet_agents", "board_cards", "code_sessions":
 		return true
 	}
 	return false
@@ -157,8 +136,6 @@ func (c *Coordinator) Execute(ctx context.Context, toolName, rawArgs string) (st
 		return c.execBoardCards(ctx, rawArgs)
 	case "code_sessions":
 		return c.execCodeSessions(ctx, rawArgs)
-	case "fleet_cycles":
-		return c.execFleetCycles(ctx, rawArgs)
 	default:
 		return `{"error":"unknown fleet tool"}`, "unknown fleet tool " + toolName
 	}
@@ -178,6 +155,9 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 		Mode        *string `json:"mode"`
 		NoReasoning *bool   `json:"no_reasoning"`
 		NewProject  bool    `json:"new_project"`
+		CheckedBy   string  `json:"checked_by"`
+		CheckedOn   string  `json:"checked_on"`
+		MaxRounds   int     `json:"max_rounds"`
 	}
 	if err := json.Unmarshal([]byte(rawArgs), &in); err != nil {
 		return errJSON(err), "fleet_agents bad args"
@@ -230,7 +210,12 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 				}
 			}
 		}
+		var check *control.Check
+		if in.CheckedBy != "" || in.CheckedOn != "" {
+			check = &control.Check{Runner: in.CheckedBy, Machine: strings.TrimSpace(in.CheckedOn), Rounds: in.MaxRounds}
+		}
 		st, err := cp.Spawn(ctx, control.SpawnSpec{
+			Check:         check,
 			Name:          name,
 			Runner:        strings.TrimSpace(in.Runner),
 			Machine:       mName,
@@ -436,77 +421,4 @@ func (c *Coordinator) execCodeSessions(ctx context.Context, rawArgs string) (str
 func errJSON(err error) string {
 	b, _ := json.Marshal(map[string]string{"error": err.Error()})
 	return string(b)
-}
-
-func (c *Coordinator) execFleetCycles(ctx context.Context, rawArgs string) (string, string) {
-	var in struct {
-		Action          string `json:"action"`
-		CycleID         string `json:"cycle_id"`
-		Name            string `json:"name"`
-		Project         string `json:"project"`
-		Cwd             string `json:"cwd"`
-		NewProject      bool   `json:"new_project"`
-		Goal            string `json:"goal"`
-		BuilderRunner   string `json:"builder_runner"`
-		BuilderMachine  string `json:"builder_machine"`
-		VerifierRunner  string `json:"verifier_runner"`
-		VerifierMachine string `json:"verifier_machine"`
-		MaxRounds       int    `json:"max_rounds"`
-	}
-	if err := json.Unmarshal([]byte(rawArgs), &in); err != nil {
-		return errJSON(err), "fleet_cycles bad args"
-	}
-	if strings.EqualFold(strings.TrimSpace(in.Action), "start") && strings.TrimSpace(in.Cwd) == "" && in.BuilderMachine == in.VerifierMachine {
-		at, dir, err := c.place(ctx, in.BuilderMachine, in.Project, in.NewProject)
-		if err != nil {
-			return errJSON(err), "start cycle FAILED: " + err.Error()
-		}
-		if in.Cwd = dir; at != "" {
-			in.BuilderMachine, in.VerifierMachine = at, at
-		}
-	}
-	if c.Cycles == nil {
-		// Fall back to HTTP /v1/cycles on the local ControlPlane HTTPClient when
-		// Voice runs in a separate process from axon env!
-		if hc, ok := c.Local.(*control.HTTPClient); ok && hc != nil {
-			return execFleetCyclesHTTP(ctx, hc.BaseURL, in.Action, in.CycleID, cycle.Spec{
-				Name:      in.Name,
-				Project:   in.Project,
-				Cwd:       in.Cwd,
-				Goal:      in.Goal,
-				Builder:   cycle.StageRunner{Runner: in.BuilderRunner, Machine: in.BuilderMachine},
-				Verifier:  cycle.StageRunner{Runner: in.VerifierRunner, Machine: in.VerifierMachine},
-				MaxRounds: in.MaxRounds,
-			})
-		}
-		return `{"error":"cycle engine unavailable"}`, "fleet_cycles unavailable"
-	}
-	switch strings.ToLower(strings.TrimSpace(in.Action)) {
-	case "list":
-		list := c.Cycles.List()
-		b, _ := json.Marshal(list)
-		return string(b), fmt.Sprintf("listed %d cycle(s)", len(list))
-	case "start":
-		st, err := c.Cycles.Start(ctx, cycle.Spec{
-			Name:      in.Name,
-			Project:   in.Project,
-			Cwd:       in.Cwd,
-			Goal:      in.Goal,
-			Builder:   cycle.StageRunner{Runner: in.BuilderRunner, Machine: in.BuilderMachine},
-			Verifier:  cycle.StageRunner{Runner: in.VerifierRunner, Machine: in.VerifierMachine},
-			MaxRounds: in.MaxRounds,
-		})
-		if err != nil {
-			return errJSON(err), "start cycle FAILED: " + err.Error()
-		}
-		b, _ := json.Marshal(st)
-		return string(b), fmt.Sprintf("started cycle %s (%s -> %s)", st.ID, st.Builder.Runner, st.Verifier.Runner)
-	case "stop":
-		if err := c.Cycles.Stop(ctx, in.CycleID); err != nil {
-			return errJSON(err), "stop cycle FAILED: " + err.Error()
-		}
-		return `{"ok":true}`, "stopped cycle " + in.CycleID
-	default:
-		return `{"error":"unknown fleet_cycles action"}`, "unknown fleet_cycles action"
-	}
 }
