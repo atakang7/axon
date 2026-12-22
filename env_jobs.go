@@ -90,6 +90,18 @@ func (j *envJobs) stop(id string) (string, error) {
 	return fmt.Sprintf("%s stopped on %s after %s", id, job.env, time.Since(job.started).Round(time.Second)), nil
 }
 
+// stopAll ends every command still running: the work they were for is over.
+func (j *envJobs) stopAll() {
+	j.mu.Lock()
+	jobs := j.jobs
+	j.jobs = nil
+	j.mu.Unlock()
+	for _, job := range jobs {
+		job.cancel()
+		<-job.done
+	}
+}
+
 func (j *envJobs) forget(id string) {
 	j.mu.Lock()
 	delete(j.jobs, id)

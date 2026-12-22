@@ -87,3 +87,52 @@ func TestAnInterruptedEnvExecEndsItsCommand(t *testing.T) {
 		t.Fatalf("%d jobs left behind", n)
 	}
 }
+
+// Stopping an agent, or starting over, ends what it left running elsewhere.
+func TestCommandsElsewhereEndWithTheirAgent(t *testing.T) {
+	for name, end := range map[string]func(*Agent){
+		"stopped": func(a *Agent) { _ = a.Close() },
+		"new":     (*Agent).Reset,
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			srv := httptest.NewServer((&EnvDaemon{Name: "box", Folder: dir}).Handler())
+			defer srv.Close()
+			t.Setenv("AXON_ENVS", strings.TrimPrefix(srv.URL, "http://"))
+			t.Setenv("AXON_ENV_NEIGHBOURS", "off")
+			old := envExecWait
+			envExecWait = 50 * time.Millisecond
+			defer func() { envExecWait = old }()
+
+			work := t.TempDir()
+			a, err := New(Config{Model: funcModel{}, SystemPrompt: "test", Cwd: work, Session: LoadOrCreateSessionAt(filepath.Join(work, "s.json"))})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer a.Close()
+			if a.envs == nil {
+				t.Fatal("the agent did not find the other machine")
+			}
+			begun, late := filepath.Join(dir, "begun"), filepath.Join(dir, "late")
+			raw, _ := json.Marshal(map[string]any{"env": "box", "command": fmt.Sprintf(
+				`python -c "import time; open(r'%s','w'); time.sleep(1.5); open(r'%s','w')"`, begun, late)})
+			if out, err := a.envs.execTool().Fn(context.Background(), raw); err != nil || !strings.Contains(out, "still running") {
+				t.Fatal(out, err)
+			}
+			for i := 0; ; i++ {
+				if _, err := os.Stat(begun); err == nil {
+					break
+				}
+				if i > 1000 {
+					t.Fatal("the command never began")
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			end(a)
+			time.Sleep(2 * time.Second)
+			if _, err := os.Stat(late); err == nil {
+				t.Error("the command kept running on the other machine")
+			}
+		})
+	}
+}

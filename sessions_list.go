@@ -149,7 +149,7 @@ func (a *Agent) SwitchSession(path string) error {
 		return errSessionLoad
 	}
 
-	a.shells.KillAll()
+	a.endCommands()
 
 	a.session = sess
 	a.initSessionMessages()

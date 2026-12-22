@@ -84,6 +84,7 @@ func New(cfg Config) (*Agent, error) {
 		model:           cfg.Model,
 		session:         sess,
 		shells:          shells,
+		envs:            envs,
 		limits:          limits,
 		prunerModel:     cfg.Pruner,
 		onEvent:         cfg.OnEvent,
@@ -233,7 +234,7 @@ func (a *Agent) rebindTools() {
 // Background shells are killed.
 func (a *Agent) Reset() {
 	a.stopTelemetry()
-	a.shells.KillAll()
+	a.endCommands()
 	a.titleCh = nil
 
 	a.session.Reset()
@@ -295,12 +296,21 @@ func (a *Agent) Close() error {
 	}})
 
 	a.stopTelemetry()
-	a.shells.KillAll()
+	a.endCommands()
 	for _, c := range a.mcpClients {
 		c.Close()
 	}
 
 	return nil
+}
+
+// endCommands stops what the session's commands left running, on this machine
+// and on others, so nothing outlives the work it was for.
+func (a *Agent) endCommands() {
+	a.shells.KillAll()
+	if a.envs != nil {
+		a.envs.jobs.stopAll()
+	}
 }
 
 // StartFresh begins a new session for a self-contained task. The previous
