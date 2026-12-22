@@ -154,9 +154,16 @@ func launchAgentWith(label string, cmd []string) string {
 func systemdService(cmd []string) string { return systemdServiceWith("axon env daemon", cmd) }
 
 func systemdServiceWith(desc string, cmd []string) string {
+	// systemd reads \ and " as quoting, % as a specifier and, after the
+	// program itself, $ as a variable.
+	esc := strings.NewReplacer(`\`, `\\`, `"`, `\"`, `%`, `%%`)
 	quoted := make([]string, len(cmd))
 	for i, a := range cmd {
-		quoted[i] = `"` + strings.ReplaceAll(a, `"`, `\"`) + `"`
+		a = esc.Replace(a)
+		if i > 0 {
+			a = strings.ReplaceAll(a, `$`, `$$`)
+		}
+		quoted[i] = `"` + a + `"`
 	}
 	return "[Unit]\nDescription=" + desc + "\n\n[Service]\nExecStart=" + strings.Join(quoted, " ") +
 		"\nRestart=always\nRestartSec=1\n\n[Install]\nWantedBy=default.target\n"

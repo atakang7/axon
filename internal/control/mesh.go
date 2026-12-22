@@ -69,8 +69,12 @@ func (m *Manager) MeshOverview(ctx context.Context, openCardsOnly bool) MeshOver
 
 	var wg sync.WaitGroup
 	for i := range peers {
-		if peers[i].Local || strings.TrimSpace(peers[i].BaseURL) == "" {
+		if peers[i].Local {
 			peers[i].Online = true
+			continue
+		}
+		if strings.TrimSpace(peers[i].BaseURL) == "" {
+			peers[i].Online = false
 			continue
 		}
 		wg.Add(1)
@@ -185,13 +189,17 @@ func (m *Manager) ServeRemotePortProxy(w http.ResponseWriter, r *http.Request, m
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	proxy := httputil.NewSingleHostReverseProxy(upstream)
-	origDirector := proxy.Director
-	proxy.Director = func(req *http.Request) {
-		origDirector(req)
-		cleanPath := "/" + strings.TrimPrefix(rest, "/")
-		req.URL.Path = cleanPath
-		req.Host = upstream.Host
-	}
+	proxy := &httputil.ReverseProxy{Rewrite: func(pr *httputil.ProxyRequest) {
+		pr.Out.URL.Scheme, pr.Out.URL.Host = upstream.Scheme, upstream.Host
+		pr.Out.URL.Path, pr.Out.URL.RawPath = "/"+strings.TrimPrefix(rest, "/"), ""
+		// Keep the page's own spelling of its path, such as an encoded slash.
+		if parts := strings.SplitN(pr.In.URL.EscapedPath(), "/", 6); len(parts) == 6 {
+			pr.Out.URL.RawPath = "/" + parts[5]
+		}
+		pr.Out.URL.RawQuery = pr.In.URL.RawQuery
+		pr.Out.Host = upstream.Host
+		// The token is for this daemon, not for whatever page is shown.
+		pr.Out.Header.Del("Authorization")
+	}}
 	proxy.ServeHTTP(w, r)
 }

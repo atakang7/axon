@@ -80,6 +80,7 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- Tests for the parts nothing covered found five bugs, all fixed: the preview proxy handed the daemon's access token to the page it showed; it also broke page addresses holding an encoded slash; a machine without an address was shown as online; an interrupted `env_exec` left its command running on the other machine; and autostart on Linux broke on paths holding `%`, `$` or a backslash.
 - A screenshot now answers as soon as it is taken and tidies up afterwards, and no longer leaves its browser profile in the temp folder. On a quiet PC a page takes 3 to 4 s and one that never finishes loading 6.7 s. The same code took up to 9.9 s while the PC was busy, so compare timings only side by side.
 - The 10-minute crash run passed: 8 projects, 2,863 orders, 41 daemon crashes, nothing forgotten,
   54 MB. The middle order went from 229 ms in the first half to 441 ms in the second.

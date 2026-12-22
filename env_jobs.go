@@ -119,7 +119,11 @@ func (e *Envs) execTool() Tool {
 				return "", err
 			}
 			id, _ := e.jobs.start(e, a.Env, a.Command, a.Dir, a.Timeout)
-			return e.jobs.wait(ctx, id, envExecWait)
+			out, err := e.jobs.wait(ctx, id, envExecWait)
+			if ctx.Err() != nil {
+				_, _ = e.jobs.stop(id) // the caller never learned its id
+			}
+			return out, err
 		},
 	}
 }

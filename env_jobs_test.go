@@ -3,7 +3,10 @@ package axon
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -45,5 +48,42 @@ func TestEnvExecSlowCommandBecomesAJob(t *testing.T) {
 	}
 	if out := call(e.execTool(), map[string]any{"env": "box", "command": "echo quick"}); !strings.Contains(out, "quick") {
 		t.Fatalf("a quick command answers directly, got %q", out)
+	}
+}
+
+// Nobody knows the id of a job whose env_exec was interrupted, so it must not
+// be left running on the other machine.
+func TestAnInterruptedEnvExecEndsItsCommand(t *testing.T) {
+	t.Setenv("AXON_ENVS", "off")
+	dir := t.TempDir()
+	d := &EnvDaemon{Name: "box", Folder: dir}
+	srv := httptest.NewServer(d.Handler())
+	defer srv.Close()
+	e := &Envs{Addrs: []string{strings.TrimPrefix(srv.URL, "http://")}}
+	begun, late := filepath.Join(dir, "begun"), filepath.Join(dir, "late")
+	raw, _ := json.Marshal(map[string]any{"env": "box", "command": fmt.Sprintf(
+		`python -c "import time; open(r'%s','w'); time.sleep(1.5); open(r'%s','w')"`, begun, late)})
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		for i := 0; i < 500; i++ {
+			if _, err := os.Stat(begun); err == nil {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		cancel()
+	}()
+	if _, err := e.execTool().Fn(ctx, raw); err == nil {
+		t.Fatal("the interrupted call reported a result")
+	}
+	if _, err := os.Stat(begun); err != nil {
+		t.Fatal("the command never began")
+	}
+	time.Sleep(2 * time.Second)
+	if _, err := os.Stat(late); err == nil {
+		t.Fatal("the command kept running")
+	}
+	if n := len(e.jobs.jobs); n != 0 {
+		t.Fatalf("%d jobs left behind", n)
 	}
 }
