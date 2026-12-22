@@ -22,6 +22,9 @@ type Toolset struct {
 	Vision  VisionChecker
 	// Send gives the user a file where they are, when that is not here.
 	Send func(ctx context.Context, path string) error
+	// Reach does a tool at another of the user's machines: the one named, or the
+	// one they are at. It is false when that is this one. nil: only this one.
+	Reach func(ctx context.Context, machine, toolName, rawArgs string) (result, receipt string, there bool)
 	// ConnectPhone begins connecting the user's phone and returns what they
 	// have to do now. The rest goes on by itself.
 	// messages asks for a chat app instead of the phone's browser.
@@ -70,16 +73,20 @@ func (ts *Toolset) Definitions() []tool.Def {
 	}
 	return append(tools, tool.Def{
 		Name:        "send_to_phone",
-		Description: "Send the user a picture of this computer's screen, or a picture or file from it, in the chat they are writing from. Use it when they want to see or have it, not when they ask about it.",
+		Description: "Send the user a picture of their computer's screen, or a picture or file from it, in the chat they are writing from. Use it when they want to see or have it, not when they ask about it.",
 		Parameters: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"path": map[string]any{"type": "string", "description": "Full path of the file, or 'screen' for a picture of the screen now"},
+				"machine": whichMachine,
+				"path":    map[string]any{"type": "string", "description": "Full path of the file, or 'screen' for a picture of the screen now"},
 			},
 			"required": []string{"path"},
 		},
 	})
 }
+
+// whichMachine is on every tool that touches a computer.
+var whichMachine = map[string]any{"type": "string", "description": "Leave out for the computer the user is at, or was at last. Set it only if they name another of their computers"}
 
 var deskTools = []tool.Def{
 	{
@@ -88,6 +95,7 @@ var deskTools = []tool.Def{
 		Parameters: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
+				"machine":        whichMachine,
 				"action":         map[string]any{"type": "string", "enum": []string{"status", "set_volume", "mute", "unmute", "play_pause", "next", "prev", "stop"}},
 				"volume_percent": map[string]any{"type": "integer", "description": "Target volume 0..100 when action=set_volume"},
 			},
@@ -100,8 +108,9 @@ var deskTools = []tool.Def{
 		Parameters: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"action": map[string]any{"type": "string", "enum": []string{"list_windows", "focus_window", "close_window", "open", "get_clipboard", "set_clipboard"}},
-				"target": map[string]any{"type": "string", "description": "Window title substring, URL, file/app path, or clipboard text"},
+				"machine": whichMachine,
+				"action":  map[string]any{"type": "string", "enum": []string{"list_windows", "focus_window", "close_window", "open", "get_clipboard", "set_clipboard"}},
+				"target":  map[string]any{"type": "string", "description": "Window title substring, URL, file/app path, or clipboard text"},
 			},
 			"required": []string{"action"},
 		},
@@ -112,6 +121,7 @@ var deskTools = []tool.Def{
 		Parameters: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
+				"machine":        whichMachine,
 				"action":         map[string]any{"type": "string", "enum": []string{"list_tabs", "open_url", "focus_tab", "play", "pause", "toggle", "fullscreen", "max_quality", "media_status", "eval_js"}},
 				"url":            map[string]any{"type": "string", "description": "URL for open_url"},
 				"tab_id":         map[string]any{"type": "integer", "description": "Optional: the pageId from list_tabs. Leave out for the tab that plays or was used last"},
@@ -127,6 +137,7 @@ var deskTools = []tool.Def{
 		Parameters: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
+				"machine":  whichMachine,
 				"question": map[string]any{"type": "string", "description": "What to check or read on the screen"},
 			},
 		},
@@ -137,6 +148,7 @@ var deskTools = []tool.Def{
 		Parameters: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
+				"machine":      whichMachine,
 				"action":       map[string]any{"type": "string", "enum": []string{"check_port", "quick_exec"}},
 				"port_or_addr": map[string]any{"type": "string", "description": "Port or host:port for check_port (e.g. '4322' or '127.0.0.1:3000')"},
 				"command":      map[string]any{"type": "string", "description": "Fast shell command for quick_exec"},
@@ -172,6 +184,18 @@ func (ts *Toolset) CanHandle(toolName string) bool {
 
 // Execute runs one desk tool and returns (jsonResult, humanReceipt).
 func (ts *Toolset) Execute(ctx context.Context, toolName, rawArgs string) (string, string) {
+	switch toolName {
+	case "pc_audio", "pc_apps", "browser_act", "inspect_visual", "pc_check", "send_to_phone":
+		var at struct {
+			Machine string `json:"machine"`
+		}
+		_ = json.Unmarshal([]byte(rawArgs), &at)
+		if ts.Reach != nil {
+			if result, receipt, there := ts.Reach(ctx, at.Machine, toolName, rawArgs); there {
+				return result, receipt
+			}
+		}
+	}
 	switch toolName {
 	case "connect_computer":
 		if ts.ConnectComputer == nil {

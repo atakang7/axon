@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- "Pause the music" or "what is on my screen" acted on whichever computer answered, so from the phone it could be the wrong one, and no computer could do anything at another. The sound, screen, windows, browser and files are now those of the computer the user is at, was at last, or names (`cmd/axon/reach.go`). If that one is off, nothing is done elsewhere instead, and they are told. Only the user's own machines may ask. Tried with stand-ins, not between two real computers.
+
 - "Stop everything" stopped the computer that heard it and then listed who was still working elsewhere. The user has one Axon, so it now stops the workers on every computer, at once, and names only the computers it could not reach. "Stop everything on the lab" still means the lab.
 
 - Breaking off a worker in the middle of checked work counted as "finished": the checker went on to judge half a job. Now breaking off either of the two ends the checked work, nothing half done is told as an outcome, and the builder is still there for whatever is said next.

@@ -10,6 +10,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -111,8 +112,11 @@ func runEnv(args []string) error {
 	go work.Follow(ctx, router)
 	// Places away from the computer listen too, but nobody hears them there.
 	user := hands{desk.NewPlatformDesktop(), group, func() bool { return router.Listeners() > int(places.Load()) }}
-	ph := newPhone(ctx, mgr, router, group, &places, user)
-	router.Ask, d.Hand = ph.Ask, user
+	there := reach{opts.name, group, sync.OnceValue(func() *desk.Toolset {
+		return desk.NewDefaultToolset(openRouterVisionChecker(openRouterKey()))
+	})}
+	ph := newPhone(ctx, mgr, router, group, &places, user, there)
+	router.Ask, d.Hand, d.Reach = ph.Ask, user, there
 	calls := &phoneCaller{phones: page.phones, added: page.added, news: remoteNews{feedback.Local{Router: router}, &places}, away: user.away, at: func(ctx context.Context) string { return addressOnNetwork(ctx, ownNetwork, opts.listen) }}
 	if group != nil {
 		group.Parts["phone"], group.Parts["calls"] = ph, page.phones

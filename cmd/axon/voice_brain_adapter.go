@@ -346,6 +346,7 @@ func (j *voiceHub) ensureBrain(newPl func(rate int) (voicePlayer, error)) (*voic
 	}
 	if j.deskTools == nil {
 		j.deskTools = desk.NewDefaultToolset(openRouterVisionChecker(j.key))
+		j.deskTools.Reach = j.reachFrom
 		if j.ctl != nil && desk.HasDesktop() { // the voice at the computer
 			j.deskTools.ConnectPhone = j.connectPhone
 			j.deskTools.ConnectComputer = j.connectComputer

@@ -402,6 +402,7 @@ type voiceHub struct {
 	ttsPipe    *audio.SentenceTTSPipeline
 	personaEng *persona.Engine
 	deskTools  *desk.Toolset
+	reach      func(context.Context, wanted) (did, error) // other machines; nil: through this one's service
 	fleetCoord *fleet.Coordinator
 	brain      *voice.Brain
 }

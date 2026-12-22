@@ -60,8 +60,8 @@ func phoneFile() string { return filepath.Join(envStateDir(), "phone.json") }
 // server the user runs.
 func telegramURL() string { return strings.TrimRight(axon.String("AXON_TELEGRAM_URL"), "/") }
 
-func newPhone(ctx context.Context, mgr *control.Manager, router *feedback.Router, g *together.Group, places *atomic.Int32, user hands) *phone.Phone {
-	hub := &voiceHub{key: openRouterKey()}
+func newPhone(ctx context.Context, mgr *control.Manager, router *feedback.Router, g *together.Group, places *atomic.Int32, user hands, there reach) *phone.Phone {
+	hub := &voiceHub{key: openRouterKey(), reach: there.do}
 	var elsewhere atomic.Bool // the user's own computer is off, and this one answers for it
 	var homeName atomic.Value
 	p := &phone.Phone{
@@ -102,7 +102,7 @@ func newPhone(ctx context.Context, mgr *control.Manager, router *feedback.Router
 		hub.deskTools.Send = p.Send
 		brain.Where = "They are writing from their phone, or another place that is not this computer. They may not see or hear this computer: put what they want to know in your answer, and open or play things on the computer only if they ask for that. Leave out vocal cues."
 		if elsewhere.Load() {
-			brain.Where += fmt.Sprintf(" Their computer %s is off or asleep, so you answer from %s. The screen, sound, apps and browser you can reach are %[2]s's, not theirs, and projects on %[1]s cannot be worked on until it is back: say so when it matters.", homeName.Load(), mgr.Machine())
+			brain.Where += fmt.Sprintf(" Their computer %s is off or asleep, so you answer from %s. You cannot reach the screen, sound, apps, browser or files of %[1]s, and its projects cannot be worked on until it is back: say so when it matters.", homeName.Load(), mgr.Machine())
 		}
 		// "Carry on with that page" means the one they left open.
 		hub.see(user.last(ctx))
