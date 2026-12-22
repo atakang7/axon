@@ -12,6 +12,7 @@ import (
 
 	"github.com/atakang7/axon/v2/internal/control"
 	"github.com/atakang7/axon/v2/internal/state"
+	"github.com/atakang7/axon/v2/internal/stream"
 )
 
 func TestARestartNeitherLosesNewsNorRepeatsIt(t *testing.T) {
@@ -34,7 +35,7 @@ func TestARestartNeitherLosesNewsNorRepeatsIt(t *testing.T) {
 		}
 		mesh := Mesh{Manager: m}
 		r := New(mesh)
-		r.Keep(filepath.Join(dir, "told.json"))
+		r.Keep(stream.Open(filepath.Join(dir, "stream")), filepath.Join(dir, "waiting.json"))
 		ctx, stop := context.WithTimeout(context.Background(), 300*time.Millisecond)
 		defer stop()
 		done := make(chan struct{})
@@ -65,8 +66,8 @@ func TestWhatOneMachineToldTheOtherDoesNotTellAgain(t *testing.T) {
 	if !lab.Claim(lab.Tell(c).ID) {
 		t.Fatal("not told at all")
 	}
-	told, _ := lab.Take()
-	if err := pc.Merge("lab", told); err != nil {
+	told, _ := lab.known.Take()
+	if err := pc.known.Merge("lab", told); err != nil {
 		t.Fatal(err)
 	}
 	if pc.Claim(pc.Tell(c).ID) {

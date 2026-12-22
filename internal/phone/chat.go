@@ -85,19 +85,9 @@ func (p *Phone) open(pair Pairing) Chat {
 	return nil
 }
 
-// Address is where in its kind the user is. One that is a number is kept as
-// one, which is all that older versions of Axon understand.
+// Address is where in its kind the user is. Older versions of Axon kept one
+// that is a number as a number.
 type Address string
-
-func (a Address) MarshalJSON() ([]byte, error) {
-	if a == "" {
-		return []byte("0"), nil
-	}
-	if n, err := strconv.ParseInt(string(a), 10, 64); err == nil && strconv.FormatInt(n, 10) == string(a) {
-		return []byte(a), nil
-	}
-	return json.Marshal(string(a))
-}
 
 func (a *Address) UnmarshalJSON(b []byte) error {
 	if len(b) > 0 && b[0] == '"' {

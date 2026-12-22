@@ -12,7 +12,6 @@ import (
 
 	axon "github.com/atakang7/axon/v2"
 	"github.com/atakang7/axon/v2/internal/control"
-	"github.com/atakang7/axon/v2/internal/feedback"
 	"github.com/atakang7/axon/v2/internal/private"
 	"github.com/atakang7/axon/v2/internal/together"
 )
@@ -26,17 +25,14 @@ const (
 )
 
 // newTogether is nil when the machines share nothing.
-func newTogether(mgr *control.Manager, router *feedback.Router) *together.Group {
+func newTogether(mgr *control.Manager) *together.Group {
 	if s := axon.String("AXON_OWN"); strings.EqualFold(s, "off") || strings.EqualFold(axon.String("AXON_ENVS"), "off") {
 		return nil
 	}
 	own := &ownMachines{}
 	return &together.Group{
-		Self: mgr.Machine(),
-		Parts: map[string]together.Part{
-			"told":   router,
-			"stream": known(),
-		},
+		Self:  mgr.Machine(),
+		Known: known(),
 		Others: func(ctx context.Context) []together.Machine {
 			var out []together.Machine
 			for _, p := range mgr.Peers(ctx) {

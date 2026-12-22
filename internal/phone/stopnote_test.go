@@ -2,24 +2,24 @@ package phone
 
 import (
 	"context"
-	"path/filepath"
 	"sync/atomic"
 	"testing"
 
 	"github.com/atakang7/axon/v2/internal/feedback"
+	"github.com/atakang7/axon/v2/internal/stream"
 )
 
 func TestASpokenStopCountsAtOnce(t *testing.T) {
 	fast(t)
 	g, f := newPlace(), &fakeFeedback{news: make(chan feedback.News), said: make(chan feedback.Words, 9)}
-	file := filepath.Join(t.TempDir(), "phone.json")
-	if err := store(file, pairing); err != nil {
+	known := stream.New()
+	if err := known.Say(chatKey, pairing); err != nil {
 		t.Fatal(err)
 	}
 	var heard atomic.Int32
 	asked, says := make(chan string, 9), make(chan string, 9)
 	go func() { says <- "and the footer"; says <- "Stop."; says <- "hello" }()
-	start(t, &Phone{Feedback: f, Kinds: g.kinds(), File: file, Away: func() bool { return true },
+	start(t, &Phone{Feedback: f, Kinds: g.kinds(), Known: known, Away: func() bool { return true },
 		Hear: func(context.Context, []byte) (string, error) { heard.Add(1); return <-says, nil },
 		Ask: func(ctx context.Context, s string) (string, error) {
 			if asked <- s; s == "a long job" {

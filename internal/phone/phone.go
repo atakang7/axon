@@ -8,23 +8,18 @@
 package phone
 
 import (
-	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
-	"maps"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 	"unicode"
 
-	"github.com/atakang7/axon/v2/internal/atomicfile"
+	"github.com/atakang7/axon/v2/internal/stream"
 
 	"github.com/atakang7/axon/v2/internal/feedback"
 )
@@ -51,10 +46,11 @@ type Phone struct {
 	Link func(feedback.News) string
 	// Picture loads what a result looks like. Optional.
 	Picture func(context.Context, feedback.News) []byte
-	// File is where the pairing is kept, and Pictures where the photos and
+	// Known is where the pairing is kept, and Pictures where the photos and
 	// files the user sends go.
-	File, Pictures string
-	Kinds          []Kind // the places this machine can reach a phone at
+	Known    *stream.Stream
+	Pictures string
+	Kinds    []Kind // the places this machine can reach a phone at
 	// Name is this machine, and Mine says whether it is the one to answer the
 	// chat now, given the machine that was connected. Without Mine it always is.
 	Name string
@@ -63,7 +59,6 @@ type Phone struct {
 	serving atomic.Bool
 
 	mu    sync.Mutex
-	pair  Pairing
 	notes map[string]string // what the voice notes heard so far say
 	busy  chan struct{}     // closed once the message being answered is answered
 	// sending is read-held from a message leaving until what it is about is
@@ -71,25 +66,22 @@ type Phone struct {
 	sending sync.RWMutex
 }
 
-// Pairing connects this machine to the user's chat.
+// Pairing connects Axon to the user's chat.
 type Pairing struct {
-	Kind  string            `json:"kind,omitempty"`
-	Token string            `json:"token"`
-	Chat  Address           `json:"chat"`
-	After int64             `json:"after"`          // the mark of the last event that was handled
-	Sent  map[string]result `json:"sent,omitempty"` // message -> what it was about
-	At    time.Time         `json:"at,omitzero"`    // when it was connected, or disconnected without a Chat
-	Home  string            `json:"home,omitempty"` // the machine it was connected on
+	Kind  string  `json:"kind,omitempty"`
+	Token string  `json:"token"`
+	Chat  Address `json:"chat"`
+	Home  string  `json:"home,omitempty"` // the machine it was connected on
 }
 
+// result is what a message was about.
 type result struct {
 	Card    string `json:"card"`
 	Machine string `json:"machine,omitempty"`
-	At      int64  `json:"at,omitempty"` // when it was sent, in milliseconds
 }
 
 const (
-	keepSent  = 300 // messages that can still be replied to
+	keepSent  = 60 * 24 * time.Hour // how long a message can be replied to
 	keepFiles = 30 * 24 * time.Hour
 )
 
@@ -107,10 +99,7 @@ var (
 // is none yet.
 func (p *Phone) Run(ctx context.Context) {
 	for ctx.Err() == nil {
-		p.mu.Lock()
-		pair, err := p.ownLocked()
-		p.pair = pair
-		p.mu.Unlock()
+		pair, err := p.paired()
 		chat := p.open(pair)
 		if err != nil || chat == nil {
 			sleep(ctx, lookEvery)
@@ -151,10 +140,10 @@ func (p *Phone) serve(ctx context.Context, chat Chat, pair Pairing) {
 			working.Go(func() { p.tell(ctx, turn, chat, n) })
 		})
 	})
-	after := pair.After
+	after := p.after(pair)
 	for ctx.Err() == nil {
 		evs, err := chat.Next(turn, after, pollFor)
-		if p.paired(pair) == no {
+		if now, err := p.paired(); err == nil && (now.Token != pair.Token || now.Chat != pair.Chat) {
 			return
 		}
 		if turn.Err() != nil && ctx.Err() == nil {
@@ -170,7 +159,7 @@ func (p *Phone) serve(ctx context.Context, chat Chat, pair Pairing) {
 				continue // "stop" is about all that was said before it
 			}
 			after = e.Mark
-			p.save(func(pr *Pairing) { pr.After = after }) // first: never do a thing twice
+			p.handled(pair, after) // first: never do a thing twice
 			switch {
 			case e.ID == "":
 			case e.Feel != 0:
@@ -178,7 +167,7 @@ func (p *Phone) serve(ctx context.Context, chat Chat, pair Pairing) {
 			default:
 				if last := p.heard(ctx, chat, e); last > after {
 					after = last
-					p.save(func(pr *Pairing) { pr.After = after })
+					p.handled(pair, after)
 				}
 			}
 		}
@@ -496,9 +485,7 @@ func (p *Phone) tidy() {
 
 // Send gives the user a file from this computer, as a picture if it is one.
 func (p *Phone) Send(ctx context.Context, path string) error {
-	p.mu.Lock()
-	pair := p.pair
-	p.mu.Unlock()
+	pair, _ := p.paired()
 	chat := p.open(pair)
 	if chat == nil {
 		return errors.New("no phone is connected")
@@ -547,80 +534,20 @@ func (p *Phone) about(msg string) (result, bool) {
 	return p.kept(msg)
 }
 
-func (p *Phone) kept(msg string) (result, bool) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	r, ok := p.pair.Sent[msg]
-	return r, ok
+func (p *Phone) kept(msg string) (r result, ok bool) {
+	pair, _ := p.paired()
+	return r, p.Known.Get(pair.on("sent/"+msg), &r)
 }
 
 func (p *Phone) remember(msg string, r result) {
-	r.At = time.Now().UnixMilli()
-	p.save(func(pr *Pairing) {
-		if pr.Sent == nil {
-			pr.Sent = map[string]result{}
-		}
-		pr.Sent[msg] = r
-		forget(pr.Sent)
-	})
-}
-
-// forget lets go of all but the newest messages.
-func forget(sent map[string]result) {
-	if len(sent) <= keepSent {
-		return
-	}
-	ids := slices.SortedFunc(maps.Keys(sent), func(a, b string) int {
-		return cmp.Or(cmp.Compare(sent[b].At, sent[a].At), cmp.Compare(len(b), len(a)), cmp.Compare(b, a))
-	})
-	for _, id := range ids[keepSent:] {
-		delete(sent, id)
-	}
-}
-
-type answer int
-
-const (
-	unknown answer = iota // the file could not be read just now
-	yes
-	no
-)
-
-// paired reports whether the file still has this pairing.
-func (p *Phone) paired(pair Pairing) answer {
-	p.mu.Lock() // a file being replaced cannot be read on Windows
-	defer p.mu.Unlock()
-	return p.pairedLocked(pair)
-}
-
-func (p *Phone) pairedLocked(pair Pairing) answer {
-	now, err := load(p.File)
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		return no
-	case err != nil:
-		return unknown
-	case now.Token != pair.Token || now.Chat != pair.Chat:
-		return no
-	}
-	return yes
-}
-
-func (p *Phone) save(change func(*Pairing)) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	// A pairing made meanwhile must not be overwritten by the old one.
-	if p.pairedLocked(p.pair) != yes {
-		return
-	}
-	change(&p.pair)
-	_ = store(p.File, p.pair)
+	pair, _ := p.paired()
+	_ = p.Known.SayUntil(pair.on("sent/"+msg), r, time.Now().Add(keepSent))
 }
 
 // Connect connects the first who opens the link shown to them.
-func Connect(ctx context.Context, k Kind, key, file string, show func(link string)) error {
+func Connect(ctx context.Context, k Kind, key string, known *stream.Stream, show func(link string)) error {
 	address, after, err := k.Join(ctx, key, func(link string) error {
-		if err := Disconnect(file); err != nil { // the daemon lets go of the old chat
+		if err := Disconnect(known); err != nil { // the daemon lets go of the old chat
 			return err
 		}
 		show(link)
@@ -629,7 +556,8 @@ func Connect(ctx context.Context, k Kind, key, file string, show func(link strin
 	if err != nil {
 		return err
 	}
-	if err := store(file, Pairing{Kind: k.Name, Token: key, Chat: Address(address), After: after, At: time.Now().UTC().Round(0)}); err != nil {
+	c := Pairing{Kind: k.Name, Token: key, Chat: Address(address)}
+	if err := errors.Join(known.Say(c.on("after/"), after), known.Say(chatKey, c)); err != nil {
 		return err
 	}
 	_, err = k.Open(key, address).Say(ctx, "This is Axon. Tell me what you want, and I'll tell you when it's done.\n\nReply to a result to change it, or give it a 👍.", "", false)
@@ -637,32 +565,6 @@ func Connect(ctx context.Context, k Kind, key, file string, show func(link strin
 }
 
 func refused(err error) bool { return errors.Is(err, ErrRefused) }
-
-// Connected reports whether a phone is connected.
-func Connected(file string) bool {
-	p, err := load(file)
-	return err == nil && p.Token != "" && p.Chat != ""
-}
-
-func load(file string) (Pairing, error) {
-	var p Pairing
-	data, err := atomicfile.Read(file)
-	if err == nil {
-		err = json.Unmarshal(data, &p)
-	}
-	return p, err
-}
-
-func store(file string, p Pairing) error {
-	data, err := json.Marshal(p)
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
-		return err
-	}
-	return atomicfile.Write(file, data, 0o600)
-}
 
 func sleep(ctx context.Context, d time.Duration) {
 	select {

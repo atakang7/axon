@@ -3,6 +3,7 @@ package phone
 import (
 	"context"
 	"errors"
+	"github.com/atakang7/axon/v2/internal/stream"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,10 +14,10 @@ import (
 func paired(t *testing.T, g *place, heard chan string) *Phone {
 	fast(t)
 	dir := t.TempDir()
-	p := &Phone{Feedback: &fakeFeedback{}, Kinds: g.kinds(), File: filepath.Join(dir, "phone.json"), Pictures: filepath.Join(dir, "sent"),
+	p := &Phone{Feedback: &fakeFeedback{}, Kinds: g.kinds(), Known: stream.New(), Pictures: filepath.Join(dir, "sent"),
 		Away: func() bool { return true },
 		Ask:  func(_ context.Context, s string) (string, error) { heard <- s; return "Done.", nil }}
-	if err := store(p.File, pairing); err != nil {
+	if err := p.Known.Say(chatKey, pairing); err != nil {
 		t.Fatal(err)
 	}
 	return p
@@ -79,10 +80,11 @@ func TestSendingAFileToThePhone(t *testing.T) {
 	pic, doc := filepath.Join(t.TempDir(), "screen.png"), filepath.Join(t.TempDir(), "plan.pdf")
 	_ = os.WriteFile(pic, []byte("PNG!"), 0o600)
 	_ = os.WriteFile(doc, []byte("PDF!"), 0o600)
+	_ = Disconnect(p.Known)
 	if err := p.Send(context.Background(), pic); err == nil {
 		t.Error("sent to nobody")
 	}
-	p.pair = pairing
+	_ = p.Known.Say(chatKey, pairing)
 	if err := p.Send(context.Background(), pic); err != nil {
 		t.Fatal(err)
 	}

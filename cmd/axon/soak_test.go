@@ -130,7 +130,7 @@ func TestSoakALongDay(t *testing.T) {
 	order, crashes := 0, 0
 	linked := func(id int64) { // a crash in the same millisecond is not a day of use
 		for tries := 0; ; time.Sleep(5 * time.Millisecond) {
-			if b, _ := os.ReadFile(filepath.Join(e.userDir, "env-state", "phone.json")); strings.Contains(string(b), fmt.Sprintf(`"%d":`, id)) {
+			if b, _ := os.ReadFile(filepath.Join(e.userDir, "stream")); strings.Contains(string(b), fmt.Sprintf(`/sent/%d"`, id)) {
 				return
 			}
 			if tries++; tries > 1000 {

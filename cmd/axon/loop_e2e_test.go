@@ -295,9 +295,9 @@ func TestSayItGetItCorrectItFromThePhone(t *testing.T) {
 	tg.say("make the title bigger", first.ID)
 	second := tg.reads(t, "The shop title is bigger now.")
 	made("bigger")
-	phoneFile := filepath.Join(e.userDir, "env-state", "phone.json")
+	known := filepath.Join(e.userDir, "stream")
 	for end := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		if b, _ := os.ReadFile(phoneFile); strings.Contains(string(b), fmt.Sprintf(`"%d":`, second.ID)) {
+		if b, _ := os.ReadFile(known); strings.Contains(string(b), fmt.Sprintf(`/sent/%d"`, second.ID)) {
 			break // what the message is about is kept
 		}
 		if time.Now().After(end) {

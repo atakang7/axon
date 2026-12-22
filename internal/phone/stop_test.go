@@ -3,11 +3,11 @@ package phone
 import (
 	"context"
 	"fmt"
-	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/atakang7/axon/v2/internal/feedback"
+	"github.com/atakang7/axon/v2/internal/stream"
 )
 
 func TestStopWorksWhileAxonIsStillThinking(t *testing.T) {
@@ -15,7 +15,7 @@ func TestStopWorksWhileAxonIsStillThinking(t *testing.T) {
 	g := newPlace()
 	asked := make(chan string, 9)
 	p := &Phone{
-		Feedback: &fakeFeedback{news: make(chan feedback.News)}, Kinds: g.kinds(), File: filepath.Join(t.TempDir(), "phone.json"),
+		Feedback: &fakeFeedback{news: make(chan feedback.News)}, Kinds: g.kinds(), Known: stream.New(),
 		Away: func() bool { return true },
 		Ask: func(ctx context.Context, s string) (string, error) {
 			asked <- s
@@ -30,7 +30,7 @@ func TestStopWorksWhileAxonIsStillThinking(t *testing.T) {
 			}
 		},
 	}
-	if err := store(p.File, pairing); err != nil {
+	if err := p.Known.Say(chatKey, pairing); err != nil {
 		t.Fatal(err)
 	}
 	start(t, p)

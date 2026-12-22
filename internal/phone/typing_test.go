@@ -3,7 +3,7 @@ package phone
 import (
 	"context"
 	"errors"
-	"path/filepath"
+	"github.com/atakang7/axon/v2/internal/stream"
 	"strings"
 	"testing"
 	"time"
@@ -18,12 +18,12 @@ func TestTypingLastsAsLongAsThinking(t *testing.T) {
 	t.Cleanup(func() { typingEvery = every })
 	g, f := newPlace(), &fakeFeedback{}
 	enough := make(chan struct{})
-	p := &Phone{Feedback: f, Kinds: g.kinds(), File: filepath.Join(t.TempDir(), "phone.json"), Away: func() bool { return true },
+	p := &Phone{Feedback: f, Kinds: g.kinds(), Known: stream.New(), Away: func() bool { return true },
 		Ask: func(context.Context, string) (string, error) {
 			<-enough
 			return "", errors.New("I can't reach my model.")
 		}}
-	if err := store(p.File, pairing); err != nil {
+	if err := p.Known.Say(chatKey, pairing); err != nil {
 		t.Fatal(err)
 	}
 	start(t, p)

@@ -2,7 +2,6 @@ package phone
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -14,6 +13,7 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/internal/feedback"
+	"github.com/atakang7/axon/v2/internal/stream"
 )
 
 // place is a chat that exists only here: events go in, and every call the
@@ -190,14 +190,14 @@ func TestTheChatIsTheWholeInterface(t *testing.T) {
 	g, f := newPlace(), &fakeFeedback{news: make(chan feedback.News), said: make(chan feedback.Words, 9)}
 	dir := t.TempDir()
 	p := &Phone{
-		Feedback: f, Kinds: g.kinds(), File: filepath.Join(dir, "phone.json"), Pictures: filepath.Join(dir, "pics"),
+		Feedback: f, Kinds: g.kinds(), Known: stream.New(), Pictures: filepath.Join(dir, "pics"),
 		Away: func() bool { return true },
 		Link: func(n feedback.News) string { return n.URL },
 		Ask:  func(_ context.Context, s string) (string, error) { return "You said " + s, nil },
 		Hear: func(_ context.Context, ogg []byte) (string, error) { return "heard " + string(ogg), nil },
 	}
 	start(t, p) // before the pairing: the daemon picks it up by itself
-	if err := Connect(context.Background(), g.kinds()[1], "T", p.File, func(l string) {
+	if err := Connect(context.Background(), g.kinds()[1], "T", p.Known, func(l string) {
 		if l != "smoke://T" {
 			t.Error(l)
 		}
@@ -244,8 +244,8 @@ func TestTheChatIsTheWholeInterface(t *testing.T) {
 	g.want(t, "Nod e")
 
 	// What was sent and handled survives a restart.
-	pair, err := load(p.File)
-	if err != nil || pair.After != 12 || pair.Sent["m102"].Card != "card-1" {
+	pair, err := p.paired()
+	if r, _ := p.kept("m102"); err != nil || p.after(pair) != 12 || r.Card != "card-1" {
 		t.Fatalf("pairing %+v %v", pair, err)
 	}
 }
@@ -254,11 +254,11 @@ func TestAnAnswerCanBeatTheConfirmationOfItsMessage(t *testing.T) {
 	fast(t)
 	g, f := newPlace(), &fakeFeedback{news: make(chan feedback.News), said: make(chan feedback.Words, 9)}
 	g.slow = 200 * time.Millisecond
-	file := filepath.Join(t.TempDir(), "phone.json")
-	if err := store(file, pairing); err != nil {
+	known := stream.New()
+	if err := known.Say(chatKey, pairing); err != nil {
 		t.Fatal(err)
 	}
-	start(t, &Phone{Feedback: f, Kinds: g.kinds(), File: file, Away: func() bool { return true },
+	start(t, &Phone{Feedback: f, Kinds: g.kinds(), Known: known, Away: func() bool { return true },
 		Ask: func(_ context.Context, s string) (string, error) { return "New wish: " + s, nil }})
 	f.news <- feedback.News{ID: 1, Line: "Quick.", CardID: "card-1"}
 	g.want(t, "Say Quick.") // m101
@@ -269,11 +269,11 @@ func TestAnAnswerCanBeatTheConfirmationOfItsMessage(t *testing.T) {
 func TestNewsGoesToThePhoneOnlyWhenTheComputerDidNotTellIt(t *testing.T) {
 	fast(t)
 	g, f := newPlace(), &fakeFeedback{news: make(chan feedback.News), said: make(chan feedback.Words, 9)}
-	file := filepath.Join(t.TempDir(), "phone.json")
-	if err := store(file, pairing); err != nil {
+	known := stream.New()
+	if err := known.Say(chatKey, pairing); err != nil {
 		t.Fatal(err)
 	}
-	start(t, &Phone{Feedback: f, Kinds: g.kinds(), File: file, Away: func() bool { return false },
+	start(t, &Phone{Feedback: f, Kinds: g.kinds(), Known: known, Away: func() bool { return false },
 		Picture: func(context.Context, feedback.News) []byte { return []byte("png") }})
 
 	f.news <- feedback.News{ID: 1, Line: "Spoken."}
@@ -292,34 +292,42 @@ func TestNewsGoesToThePhoneOnlyWhenTheComputerDidNotTellIt(t *testing.T) {
 }
 
 // Machines of one user can run different versions of Axon.
-func TestThePairingOfAnOlderAxonStillWorksBothWays(t *testing.T) {
-	const old = `{"token":"T","chat":7,"after":3,"sent":{"101":{"card":"c"}}}`
-	var p Pairing
-	if err := json.Unmarshal([]byte(old), &p); err != nil || p.Chat != "7" || p.Sent["101"].Card != "c" {
-		t.Fatalf("%+v %v", p, err)
+func TestThePairingOfAnOlderAxonIsTakenOver(t *testing.T) {
+	file, known := filepath.Join(t.TempDir(), "phone.json"), stream.New()
+	old := `{"token":"T","chat":7,"after":3,"sent":{"101":{"card":"c"}}}`
+	if err := os.WriteFile(file, []byte(old), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	if b, _ := json.Marshal(p); string(b) != old {
-		t.Errorf("an older version would get %s", b)
+	Bring(known, file)
+	p := &Phone{Known: known, Name: "pc"}
+	pair, err := p.paired()
+	if r, _ := p.kept("101"); err != nil || pair.Chat != "7" || pair.Home != "pc" || p.after(pair) != 3 || r.Card != "c" {
+		t.Fatalf("%+v %v", pair, err)
 	}
-	if b, _ := json.Marshal(Pairing{}); !strings.Contains(string(b), `"chat":0`) {
-		t.Errorf("a disconnection is %s", b)
+	if _, err := os.Stat(file); err == nil {
+		t.Error("the key is still in the old file")
 	}
-	if b, _ := json.Marshal(pairing); json.Unmarshal(b, &p) != nil || p.Chat != "hill" {
-		t.Errorf("%s", b)
+	if err := Disconnect(known); err != nil || Connected(known) {
+		t.Error("still connected")
+	}
+	_ = os.WriteFile(file, []byte(old), 0o600)
+	Bring(known, file) // an old file never undoes what was said since
+	if Connected(known) {
+		t.Error("connected again")
 	}
 }
 
-func TestOnlyTheNewestMessagesAreKept(t *testing.T) {
-	sent := map[string]result{"99": {}, "101": {}}
-	for i := range keepSent - 1 {
-		sent[fmt.Sprint("m", i)] = result{At: int64(i + 1)}
+func TestTwoMachinesThatWereApartNeverGoBack(t *testing.T) {
+	a, b := &Phone{Known: stream.New(), Name: "pc"}, &Phone{Known: stream.New(), Name: "lab"}
+	a.handled(pairing, 9)
+	b.handled(pairing, 5) // later, and knowing less
+	theirs, err := b.Known.Take()
+	if err != nil || a.Known.Merge("lab", theirs) != nil || a.after(pairing) != 9 {
+		t.Errorf("went back to %d", a.after(pairing))
 	}
-	forget(sent)
-	if _, ok := sent["101"]; !ok || len(sent) != keepSent {
-		t.Errorf("%d left", len(sent))
-	}
-	if _, ok := sent["99"]; ok {
-		t.Error("the oldest is still there")
+	other := pairing
+	if other.Chat = "valley"; a.after(other) != 0 {
+		t.Error("another chat counts from here")
 	}
 }
 
@@ -327,13 +335,13 @@ func TestOnlyTheNewestMessagesAreKept(t *testing.T) {
 func TestTheAnswerComesBeforeTheNews(t *testing.T) {
 	fast(t)
 	g, f := newPlace(), &fakeFeedback{news: make(chan feedback.News)}
-	p := &Phone{Feedback: f, Kinds: g.kinds(), File: filepath.Join(t.TempDir(), "phone.json"), Away: func() bool { return true },
+	p := &Phone{Feedback: f, Kinds: g.kinds(), Known: stream.New(), Away: func() bool { return true },
 		Ask: func(context.Context, string) (string, error) {
 			f.news <- feedback.News{ID: 1, Line: "It is ready."}
 			time.Sleep(200 * time.Millisecond)
 			return "On it.", nil
 		}}
-	if err := store(p.File, pairing); err != nil {
+	if err := p.Known.Say(chatKey, pairing); err != nil {
 		t.Fatal(err)
 	}
 	start(t, p)

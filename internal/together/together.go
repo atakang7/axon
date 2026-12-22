@@ -19,14 +19,9 @@ import (
 	"strings"
 	"sync"
 	"time"
-)
 
-// Part is one kind of thing the machines share. Merge must give the same
-// result in any order, and change nothing when it is told the same twice.
-type Part interface {
-	Take() (json.RawMessage, error)
-	Merge(from string, theirs json.RawMessage) error
-}
+	"github.com/atakang7/axon/v2/internal/stream"
+)
 
 // Machine is another one of the user's.
 type Machine struct {
@@ -55,7 +50,7 @@ func (m Machine) Get(ctx context.Context, path string, into any) error {
 
 type Group struct {
 	Self  string
-	Parts map[string]Part
+	Known *stream.Stream // what this machine shares
 	// Others finds the user's other machines that can be reached now.
 	Others func(ctx context.Context) []Machine
 	// Allow says whether a caller is one of the user's own machines.
@@ -88,8 +83,8 @@ type doing struct {
 }
 
 type packet struct {
-	Name  string                     `json:"name"`
-	Parts map[string]json.RawMessage `json:"parts"`
+	Name  string          `json:"name"`
+	Known json.RawMessage `json:"known,omitempty"`
 	doing
 }
 
@@ -192,12 +187,10 @@ func (g *Group) ask(ctx context.Context, o *other) {
 		return
 	}
 	whole := true
-	for name, theirs := range p.Parts {
-		if part := g.Parts[name]; part != nil {
-			if err := part.Merge(p.Name, theirs); err != nil {
-				whole = false // asked for again next time
-				fmt.Fprintf(os.Stderr, "axon env: %s from %s: %v\n", name, p.Name, err)
-			}
+	if p.Known != nil {
+		if err := g.Known.Merge(p.Name, p.Known); err != nil {
+			whole = false // asked for again next time
+			fmt.Fprintf(os.Stderr, "axon env: what %s knows: %v\n", p.Name, err)
 		}
 	}
 	g.mu.Lock()
@@ -283,11 +276,9 @@ func (g *Group) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "only the user's own machines share what Axon knows", http.StatusForbidden)
 		return
 	}
-	p := packet{Name: g.Self, Parts: map[string]json.RawMessage{}}
-	for name, part := range g.Parts {
-		if data, err := part.Take(); err == nil && data != nil {
-			p.Parts[name] = data
-		}
+	p := packet{Name: g.Self}
+	if known, err := g.Known.Take(); err == nil {
+		p.Known = known
 	}
 	p.Steady = g.steady()
 	if g.Busy != nil {

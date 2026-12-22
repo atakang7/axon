@@ -24,6 +24,7 @@ import (
 	"unicode"
 
 	"github.com/atakang7/axon/v2/internal/control"
+	"github.com/atakang7/axon/v2/internal/stream"
 )
 
 // Work is what the Router needs from the agents' side.
@@ -113,16 +114,16 @@ type Router struct {
 	// answer yet. Optional; set it before use.
 	Held http.Handler
 
-	work Work
-	born time.Time
-	file string // where told is kept; see Keep
+	work        Work
+	born        time.Time
+	known       *stream.Stream // which results the user heard of, on any machine
+	waitingFile string         // see Keep
 
 	mu      sync.Mutex
 	shown   control.WorkCard // the last result the user heard, saw or answered
 	shownAt time.Time
 	news    []News
 	claimed map[int64]bool
-	told    map[string]time.Time // results the user heard of, on any machine
 	lastID  int64
 	subs    map[chan struct{}]struct{}
 	waits   []waiting // said to machines that were away, oldest first; see passOn
@@ -131,7 +132,7 @@ type Router struct {
 }
 
 func New(work Work) *Router {
-	return &Router{work: work, born: time.Now(), claimed: map[int64]bool{}, subs: map[chan struct{}]struct{}{}}
+	return &Router{work: work, known: stream.New(), born: time.Now(), claimed: map[int64]bool{}, subs: map[chan struct{}]struct{}{}}
 }
 
 // Say delivers the user's words to the maker of the result they are about.

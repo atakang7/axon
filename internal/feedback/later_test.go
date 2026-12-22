@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/internal/control"
+	"github.com/atakang7/axon/v2/internal/stream"
 )
 
 // farMachine is a real other machine that can go dark, and one that can go
@@ -68,9 +69,9 @@ func TestWordsForAComputerThatIsOffWaitForIt(t *testing.T) {
 	if own, _ := mesh.Manager.PublishCard(ctx, control.WorkCard{Headline: "Mine"}); own.ID != card.ID {
 		t.Fatalf("want the same number, got %s and %s", own.ID, card.ID)
 	}
-	file := filepath.Join(t.TempDir(), "told.json")
+	file := filepath.Join(t.TempDir(), "waiting.json")
 	r := New(mesh)
-	r.Keep(file)
+	r.Keep(stream.New(), file)
 	r.Tell(card)
 	far.off.Store(true)
 	about := Words{CardID: card.ID, Machine: "pc"}
@@ -88,7 +89,7 @@ func TestWordsForAComputerThatIsOffWaitForIt(t *testing.T) {
 	}
 
 	r = New(mesh) // restarted
-	r.Keep(file)
+	r.Keep(stream.New(), file)
 	r.passOnAll(ctx)
 	if far.replies.Load() != 0 {
 		t.Fatal("it is still off")
@@ -103,7 +104,7 @@ func TestWordsForAComputerThatIsOffWaitForIt(t *testing.T) {
 		t.Fatal("the wrong machine got the words")
 	}
 	r = New(mesh)
-	r.Keep(file)
+	r.Keep(stream.New(), file)
 	if _, ok := r.nextFor(""); ok {
 		t.Fatal("delivered words come back after a restart")
 	}

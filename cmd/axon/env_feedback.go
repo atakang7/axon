@@ -24,6 +24,7 @@ import (
 	"github.com/atakang7/axon/v2/internal/phone"
 	"github.com/atakang7/axon/v2/internal/private"
 	"github.com/atakang7/axon/v2/internal/site"
+	"github.com/atakang7/axon/v2/internal/stream"
 	"github.com/atakang7/axon/v2/internal/together"
 	"github.com/atakang7/axon/v2/internal/voice"
 )
@@ -54,7 +55,13 @@ func previewSites(d *axon.EnvDaemon, mgr *control.Manager, router *feedback.Rout
 	}
 }
 
-func phoneFile() string { return filepath.Join(envStateDir(), "phone.json") }
+// knownChat is what Axon knows, with the chat an Axon before the stream was
+// connected to.
+func knownChat() *stream.Stream {
+	k := known()
+	phone.Bring(k, filepath.Join(envStateDir(), "phone.json"))
+	return k
+}
 
 // telegramURL is empty for Telegram's own servers, or the address of a Bot API
 // server the user runs.
@@ -67,7 +74,7 @@ func newPhone(ctx context.Context, mgr *control.Manager, router *feedback.Router
 	p := &phone.Phone{
 		Feedback: remoteNews{feedback.Local{Router: router}, places},
 		Name:     mgr.Machine(),
-		File:     phoneFile(),
+		Known:    knownChat(),
 		Pictures: filepath.Join(envStateDir(), "phone"),
 		Kinds:    phoneKinds(),
 		// With nothing at the computer to tell the news, waiting for the
@@ -205,7 +212,7 @@ func loadPicture(ctx context.Context, mgr *control.Manager, n feedback.News) []b
 // phoneCmd connects the user's phone to this machine, once.
 func phoneCmd(args []string) error {
 	if len(args) == 1 && args[0] == "off" {
-		if err := phone.Disconnect(phoneFile()); err != nil {
+		if err := phone.Disconnect(knownChat()); err != nil {
 			return err
 		}
 		fmt.Println("Your phone is disconnected.")
@@ -232,7 +239,7 @@ func phoneCmd(args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := phone.Connect(ctx, k, key, phoneFile(), func(link string) {
+	if err := phone.Connect(ctx, k, key, knownChat(), func(link string) {
 		fmt.Println("\nNow " + k.Last + " in " + k.Name + ", here or on your phone:\n\n  " + link + "\n")
 		if d != nil {
 			_ = d.OpenTarget(link)

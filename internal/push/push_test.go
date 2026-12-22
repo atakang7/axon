@@ -16,6 +16,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/stream"
 )
 
 func phone(endpoint string) (d Device) {
@@ -62,7 +64,7 @@ func TestPhonesAreCalledUntilTheyAreGone(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	d := &Devices{File: filepath.Join(t.TempDir(), "push.json"), Client: srv.Client()}
+	d := &Devices{File: filepath.Join(t.TempDir(), "push.json"), Known: stream.New(), Client: srv.Client()}
 	if _, any := d.Home(); any {
 		t.Error("a phone nobody added")
 	}
@@ -81,8 +83,8 @@ func TestPhonesAreCalledUntilTheyAreGone(t *testing.T) {
 	if !d.Send(context.Background(), Message{Title: "Axon", Body: strings.Repeat("long ", 2000)}) || calls.Load() != 2 {
 		t.Errorf("not told after a hiccup: %d calls", calls.Load())
 	}
-	if k, _ := d.load(); len(k.Devices) != 2 || k.Devices[0].Gone || !k.Devices[1].Gone || k.Devices[1].Endpoint != srv.URL+"/gone" {
-		t.Errorf("kept %+v", k.Devices)
+	if k := d.Known.All(callKey); len(k) != 1 || k[0].Key != callKey+srv.URL+"/here" {
+		t.Errorf("kept %+v", k)
 	}
 	if again, _ := d.Key(); again != key {
 		t.Error("the key changed, so every phone would have to be added again")
@@ -117,15 +119,15 @@ func TestAnotherComputerCanCallThePhoneToo(t *testing.T) {
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { from.Store(r.Header.Get("Authorization")) }))
 	defer srv.Close()
 	on := func(name string) *Devices {
-		return &Devices{Self: name, File: filepath.Join(t.TempDir(), "push.json"), Client: srv.Client()}
+		return &Devices{Self: name, File: filepath.Join(t.TempDir(), "push.json"), Known: stream.New(), Client: srv.Client()}
 	}
 	give := func(a, b *Devices) {
 		t.Helper()
-		raw, err := a.Take()
+		raw, err := a.Known.Take()
 		if err != nil {
 			t.Fatal(err)
 		}
-		if raw != nil && b.Merge(a.Self, raw) != nil {
+		if raw != nil && b.Known.Merge(a.Self, raw) != nil {
 			t.Fatal("not taken")
 		}
 	}
@@ -144,8 +146,7 @@ func TestAnotherComputerCanCallThePhoneToo(t *testing.T) {
 	}
 
 	// Gone on one is gone on both, whoever speaks last.
-	k, _ := laptop.load()
-	laptop.drop(k.Devices[0])
+	_ = laptop.Known.Forget(callKey+srv.URL+"/a", time.Time{})
 	give(pc, laptop)
 	give(laptop, pc)
 	for _, d := range []*Devices{pc, laptop} {

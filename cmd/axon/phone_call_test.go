@@ -13,6 +13,7 @@ import (
 
 	"github.com/atakang7/axon/v2/internal/feedback"
 	"github.com/atakang7/axon/v2/internal/node"
+	"github.com/atakang7/axon/v2/internal/stream"
 )
 
 func TestAClosedPhoneIsCalled(t *testing.T) {
@@ -25,7 +26,7 @@ func TestAClosedPhoneIsCalled(t *testing.T) {
 		calls <- len(b)
 	}))
 	defer srv.Close()
-	page := newPhonePage(func(context.Context) (node.Own, error) { return node.Own{}, nil }, nil, "pc", filepath.Join(t.TempDir(), "push.json"))
+	page := newPhonePage(func(context.Context) (node.Own, error) { return node.Own{}, nil }, nil, "pc", filepath.Join(t.TempDir(), "push.json"), stream.New())
 	page.phones.Client = srv.Client()
 	ask := func(method, path, body string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()

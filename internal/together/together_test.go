@@ -2,35 +2,13 @@ package together
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"sync"
 	"testing"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/stream"
 )
-
-type words map[string]bool
-
-var wordsMu sync.Mutex
-
-func (w words) Take() (json.RawMessage, error) {
-	wordsMu.Lock()
-	defer wordsMu.Unlock()
-	return json.Marshal(map[string]bool(w))
-}
-func (w words) Merge(_ string, raw json.RawMessage) error {
-	wordsMu.Lock()
-	defer wordsMu.Unlock()
-	var o map[string]bool
-	if err := json.Unmarshal(raw, &o); err != nil {
-		return err
-	}
-	for k := range o {
-		w[k] = true
-	}
-	return nil
-}
 
 func TestTheMachinesKnowTheSameAndShareTheWork(t *testing.T) {
 	wasGone, wasEvery := Gone, Every
@@ -39,9 +17,10 @@ func TestTheMachinesKnowTheSameAndShareTheWork(t *testing.T) {
 	ctx := context.Background()
 	var at []Machine
 	jobs, steady := map[string][]string{}, map[string]int{}
-	group := func(name, knows string) (*Group, words, *httptest.Server) {
-		w := words{knows: true}
-		g := &Group{Self: name, Parts: map[string]Part{"w": w}, Others: func(context.Context) []Machine { return at },
+	group := func(name, knows string) (*Group, *stream.Stream, *httptest.Server) {
+		w := stream.New()
+		_ = w.Say(knows, true)
+		g := &Group{Self: name, Known: w, Others: func(context.Context) []Machine { return at },
 			Allow: func(*http.Request) bool { return name != "work" }, Busy: func() []string { return jobs[name] }, Steady: func() int { return steady[name] }}
 		srv := httptest.NewServer(g)
 		t.Cleanup(srv.Close)
@@ -61,9 +40,9 @@ func TestTheMachinesKnowTheSameAndShareTheWork(t *testing.T) {
 			g.meet(ctx)
 		}
 	}
-	for _, w := range []words{pcW, atticW, labW} {
-		if len(w) != 3 || w["secret"] {
-			t.Errorf("knows %v", w)
+	for _, w := range []*stream.Stream{pcW, atticW, labW} {
+		if len(w.All("")) != 3 || w.Get("secret", new(bool)) {
+			t.Errorf("knows %v", w.All(""))
 		}
 	}
 	who := func(want string) {

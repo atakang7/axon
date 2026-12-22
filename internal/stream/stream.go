@@ -51,7 +51,7 @@ func (s Signal) after(o Signal) bool {
 
 // Stream is the file and what it adds up to.
 type Stream struct {
-	file string
+	file string // "" is none
 
 	mu    sync.Mutex
 	known map[string]Signal
@@ -80,10 +80,14 @@ func Open(file string) *Stream {
 	if s := open[file]; s != nil {
 		return s
 	}
-	s := &Stream{file: file, known: map[string]Signal{}}
+	s := New()
+	s.file = file
 	open[file] = s
 	return s
 }
+
+// New is a stream that lasts as long as the process.
+func New() *Stream { return &Stream{known: map[string]Signal{}} }
 
 // Say makes key so from now on.
 func (s *Stream) Say(key string, value any) error { return s.SayUntil(key, value, time.Time{}) }
@@ -241,6 +245,18 @@ func (s *Stream) add(more ...Signal) error {
 	if len(fresh) == 0 {
 		return nil
 	}
+	if s.file != "" {
+		if err := s.write(lines.Bytes()); err != nil {
+			return err
+		}
+	}
+	for _, n := range fresh {
+		s.know(n)
+	}
+	return nil
+}
+
+func (s *Stream) write(lines []byte) error {
 	if err := os.MkdirAll(filepath.Dir(s.file), 0o700); err != nil {
 		return err
 	}
@@ -248,14 +264,8 @@ func (s *Stream) add(more ...Signal) error {
 	if err != nil {
 		return err
 	}
-	_, err = f.Write(lines.Bytes())
-	if err = errors.Join(err, f.Close()); err != nil {
-		return err
-	}
-	for _, n := range fresh {
-		s.know(n)
-	}
-	return nil
+	_, err = f.Write(lines)
+	return errors.Join(err, f.Close())
 }
 
 func (s *Stream) know(n Signal) {
@@ -267,6 +277,9 @@ func (s *Stream) know(n Signal) {
 
 // catchUp reads what was added since the last time, by any process.
 func (s *Stream) catchUp() error {
+	if s.file == "" {
+		return nil
+	}
 	info, err := os.Stat(s.file)
 	if errors.Is(err, fs.ErrNotExist) {
 		s.info, s.read = nil, 0

@@ -15,6 +15,7 @@ import (
 	"github.com/atakang7/axon/v2/internal/node"
 	"github.com/atakang7/axon/v2/internal/push"
 	"github.com/atakang7/axon/v2/internal/qr"
+	"github.com/atakang7/axon/v2/internal/stream"
 )
 
 //go:embed phone_page.html
@@ -39,8 +40,8 @@ type phonePage struct {
 	asked  time.Time // when we last tried to get one
 }
 
-func newPhonePage(own func(context.Context) (node.Own, error), secure func(context.Context, string) (string, error), self, file string) *phonePage {
-	return &phonePage{own: own, secure: secure, phones: &push.Devices{Self: self, File: file}, added: make(chan struct{}, 1)}
+func newPhonePage(own func(context.Context) (node.Own, error), secure func(context.Context, string) (string, error), self, file string, known *stream.Stream) *phonePage {
+	return &phonePage{own: own, secure: secure, phones: &push.Devices{Self: self, File: file, Known: known}, added: make(chan struct{}, 1)}
 }
 
 // secureAt is our https address, or empty when there is none.

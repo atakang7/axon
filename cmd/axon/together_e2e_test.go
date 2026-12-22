@@ -100,8 +100,7 @@ func TestAxonStaysItselfWhenTheComputerIsOff(t *testing.T) {
 	tg.reads(t, "I'll tell you.")
 	knows := func() bool { // a few seconds later the lab knows it too
 		k, _ := os.ReadFile(filepath.Join(labDir, "stream"))
-		p, _ := os.ReadFile(filepath.Join(labDir, "env-state", "phone.json"))
-		return strings.Contains(string(k), "I'll tell you.") && strings.Contains(string(k), "pasta") && strings.Contains(string(k), "prefs/quiet") && strings.Contains(string(p), `"chat":7`)
+		return strings.Contains(string(k), "I'll tell you.") && strings.Contains(string(k), "pasta") && strings.Contains(string(k), "prefs/quiet") && strings.Contains(string(k), `"chat":"7"`)
 	}
 	for end := time.Now().Add(20 * time.Second); !knows(); time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(end) {
@@ -185,9 +184,8 @@ func TestAClosedPhoneIsCalledWhenTheComputerIsOff(t *testing.T) {
 	}
 	res.Body.Close()
 	knows := func() bool {
-		p, _ := os.ReadFile(filepath.Join(lab, "push.json"))
 		w, _ := os.ReadFile(filepath.Join(filepath.Dir(lab), "stream"))
-		return strings.Contains(string(p), maker.URL) && strings.Contains(string(w), "pasta")
+		return strings.Contains(string(w), maker.URL) && strings.Contains(string(w), "pasta")
 	}
 	for end := time.Now().Add(10 * time.Second); !knows(); time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(end) {

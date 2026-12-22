@@ -72,11 +72,11 @@ func TestConnectMyPhoneNeedsNoTerminal(t *testing.T) {
 	if _, ok := seen.Load("bot" + token); !ok {
 		t.Error("another token was used")
 	}
-	if phone.Connected(phoneFile()) {
+	if phone.Connected(knownChat()) {
 		t.Error("connected before anyone pressed Start")
 	}
 	tg.say("/start "+link.Query().Get("start"), 0)
-	if got := <-end; !strings.Contains(got, "is connected") || !phone.Connected(phoneFile()) {
+	if got := <-end; !strings.Contains(got, "is connected") || !phone.Connected(knownChat()) {
 		t.Fatalf("%q", got)
 	}
 }

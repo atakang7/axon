@@ -76,11 +76,11 @@ func runEnv(args []string) error {
 	router := feedback.New(work)
 	router.Quiet = quiet
 	router.Tally = &feedback.Tally{File: filepath.Join(envStateDir(), "trust.json")}
-	router.Keep(filepath.Join(envStateDir(), "told.json"))
+	router.Keep(known(), filepath.Join(envStateDir(), "waiting.json"))
 	memory := voice.LoadCompanionMemory(known(), voiceDir())
 	router.Remember = func(speaker, text string) { memory.Record(time.Now(), speaker, text) }
 	var places atomic.Int32
-	page := newPhonePage(ownNetwork, private.Net.Secure, opts.name, filepath.Join(envStateDir(), "push.json"))
+	page := newPhonePage(ownNetwork, private.Net.Secure, opts.name, filepath.Join(envStateDir(), "push.json"), known())
 	d := &axon.EnvDaemon{
 		Name:     opts.name,
 		Folder:   opts.folder,
@@ -95,7 +95,7 @@ func runEnv(args []string) error {
 	sites := previewSites(d, mgr, router, opts.listen)
 	defer sites.Close()
 	d.Preview, router.Page = sites, sites.Open
-	group := newTogether(mgr, router)
+	group := newTogether(mgr)
 	kept := timers.New(known())
 	kept.Self = opts.name
 	if group != nil {
@@ -116,7 +116,6 @@ func runEnv(args []string) error {
 	router.Ask, d.Hand, d.Reach = ph.Ask, user, there
 	calls := &phoneCaller{phones: page.phones, added: page.added, news: remoteNews{feedback.Local{Router: router}, &places}, away: user.away, at: func(ctx context.Context) string { return addressOnNetwork(ctx, ownNetwork, opts.listen) }}
 	if group != nil {
-		group.Parts["phone"], group.Parts["calls"] = ph, page.phones
 		calls.mine = func(home string) bool { return group.Mine(jobCalls, home) }
 		calls.news.From = func() time.Time { return group.LastDone(jobCalls) }
 		group.Busy = func() []string {

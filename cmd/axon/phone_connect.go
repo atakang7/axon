@@ -78,7 +78,7 @@ func (j *voiceHub) connectPhone(messages, again bool) (string, error) {
 // connectChat has Axon write to the user in a chat app, which also reaches
 // them when Axon is not open on the phone.
 func (j *voiceHub) connectChat(again bool) (string, error) {
-	if !again && phone.Connected(phoneFile()) {
+	if !again && phone.Connected(knownChat()) {
 		return "", errors.New("a chat is connected already. Ask whether they want another one instead")
 	}
 	k := phoneKinds()[0]
@@ -102,7 +102,7 @@ func pairPhone(ctx context.Context, d desk.DesktopController, k phone.Kind, say 
 	if err != nil {
 		return "" // they let it be
 	}
-	err = phone.Connect(ctx, k, key, phoneFile(), func(link string) {
+	err = phone.Connect(ctx, k, key, knownChat(), func(link string) {
 		if d.OpenTarget(link) != nil {
 			say("I have it, but I couldn't open " + k.Name + ". Look up what you just made there and " + k.Last + ".")
 			return

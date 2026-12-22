@@ -49,10 +49,7 @@ func (r *Router) Tell(c control.WorkCard) News {
 	}
 	if at := c.CreatedAt; !at.IsZero() && at.Before(r.born) { // from before a restart
 		n.At, n.late = at, true
-		r.mu.Lock()
-		_, heard := r.told[n.key()]
-		r.mu.Unlock()
-		if heard || (c.Status != "" && c.Status != control.CardOpen) {
+		if r.heard(n.key()) || (c.Status != "" && c.Status != control.CardOpen) {
 			return News{}
 		}
 	}
@@ -111,14 +108,10 @@ func (r *Router) claim(id int64) (News, bool) {
 		if n.ID == id {
 			r.claimed[id] = true
 			if k := n.key(); k != "" {
-				if _, heard := r.told[k]; heard {
+				if r.heard(k) {
 					return News{}, false
 				}
-				if r.told == nil {
-					r.told = map[string]time.Time{}
-				}
-				r.told[k] = time.Now()
-				r.toldChangedLocked()
+				_ = r.known.SayUntil(k, true, time.Now().Add(keepTold))
 			}
 			if !n.Asked {
 				r.shown, r.shownAt = n.card, time.Now()

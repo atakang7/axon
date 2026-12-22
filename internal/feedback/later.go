@@ -44,28 +44,21 @@ func canWait(action string) bool {
 	return true
 }
 
-func (r *Router) laterFile() string {
-	if r.file == "" {
-		return ""
-	}
-	return r.file + ".waiting"
-}
-
 func (r *Router) loadWaiting() {
-	if b, err := os.ReadFile(r.laterFile()); err == nil {
+	if b, err := os.ReadFile(r.waitingFile); err == nil {
 		_ = json.Unmarshal(b, &r.waits)
 	}
 }
 
 func (r *Router) saveWaitingLocked() error {
-	if r.file == "" {
+	if r.waitingFile == "" {
 		return nil
 	}
 	b, err := json.Marshal(r.waits)
 	if err != nil {
 		return err
 	}
-	return atomicfile.Save(r.laterFile(), b)
+	return atomicfile.Save(r.waitingFile, b)
 }
 
 // wait keeps the words. An error means they are not safe, and the user has to
