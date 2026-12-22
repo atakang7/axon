@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -327,13 +328,20 @@ func (e *Engine) runLoop(ctx context.Context, mc *managedCycle, builder, verifie
 		// Step B: Verifier Turn (receives full Proof Handoff Packet!)
 		verifyPrompt := buildVerifierPrompt(specSnap.Goal, round, specSnap.MaxRounds, bState, lastCard)
 		vState, err := e.runAndWaitTurn(ctx, verifier, builder, verifyPrompt, specSnap.Goal, false)
+		notes := fullReply(vState)
+		passed, clear := readVerdict(notes)
+		if err == nil && !clear {
+			vState, err = e.runAndWaitTurn(ctx, verifier, builder, "Your answer has no verdict. Reply with `VERDICT: PASS` or `VERDICT: REVISE` as the first line, then what is still broken or missing, if anything.", specSnap.Goal, false)
+			notes = fullReply(vState)
+			if passed, clear = readVerdict(notes); err == nil && !clear {
+				err = errors.New("the checker did not say whether it is right")
+			}
+		}
 		if err != nil {
 			e.giveUp(mc, builder, lastCard, "is built, but the check could not finish", round, err)
 			return
 		}
 
-		notes := fullReply(vState)
-		passed := parseVerdictPass(notes)
 		if passed && lastCard != nil && lastCard.VerifyStatus == "fail" {
 			passed = false // the reviewer's word does not outweigh what was seen
 			notes = "The reviewer was content, but this was found when checking: " + lastCard.Checked
@@ -481,12 +489,22 @@ func fullReply(st control.AgentState) string {
 	return st.LastSummary
 }
 
-func parseVerdictPass(summary string) bool {
-	up := strings.ToUpper(summary)
-	if strings.Contains(up, "VERDICT: REVISE") || strings.Contains(up, "VERDICT: FAIL") {
-		return false
+// verdictWord finds the word after "verdict", however it is dressed up:
+// "**Verdict:** pass" says what "VERDICT: PASS" does.
+var verdictWord = regexp.MustCompile(`(?i)\bverdict\b[^\pL]*(\pL+)`)
+
+// readVerdict says whether the checker was content. clear is false when it
+// gave no verdict, which must not count as one.
+func readVerdict(reply string) (pass, clear bool) {
+	for _, m := range verdictWord.FindAllStringSubmatch(reply, -1) {
+		switch strings.ToUpper(m[1]) {
+		case "PASS", "PASSED", "PASSES":
+			pass, clear = true, true
+		case "REVISE", "FAIL", "FAILED", "FAILS":
+			return false, true
+		}
 	}
-	return strings.Contains(up, "VERDICT: PASS")
+	return pass, clear
 }
 
 func (e *Engine) publishCycleOutcomeCard(

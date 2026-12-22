@@ -161,7 +161,7 @@ func TestFollowTellsNewResultsOnceAndSkipsQuietOnes(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, _ = before.PublishCard(context.Background(), control.WorkCard{Headline: "Old"})
-	time.Sleep(2 * time.Millisecond)
+	time.Sleep(20 * time.Millisecond) // longer than the coarsest clock ticks
 	m := control.NewManager("pc", func(context.Context, control.SpawnSpec, string) (control.WorkerHandle, error) {
 		return holdWorker{}, nil
 	}) // Axon starts again, and something ends before anybody listens
@@ -284,5 +284,47 @@ func TestAFailureWhileDisconnectedIsStillToldOnce(t *testing.T) {
 	_ = r.Listen(lctx, 0, func(n News) error { got = append(got, n.Line); return nil })
 	if strings.Join(got, " ") != "It stopped: no disk space. It stopped: timed out." {
 		t.Fatalf("heard %q", got)
+	}
+}
+
+// samePlane shows results that all came in the same tick of a coarse clock.
+type samePlane struct {
+	control.ControlPlane
+	cards  chan []control.WorkCard
+	events chan control.FleetEvent
+}
+
+func (p samePlane) ListCards(context.Context, bool) ([]control.WorkCard, error) {
+	return <-p.cards, nil
+}
+func (p samePlane) List(context.Context) ([]control.AgentState, error) { return nil, nil }
+func (p samePlane) Subscribe(context.Context) (<-chan control.FleetEvent, error) {
+	return p.events, nil
+}
+
+func TestResultsOfTheSameMomentAreAllTold(t *testing.T) {
+	tick := time.Now()
+	card := func(id string) control.WorkCard {
+		return control.WorkCard{ID: id, Headline: id, CreatedAt: tick, Status: control.CardOpen}
+	}
+	p := samePlane{cards: make(chan []control.WorkCard), events: make(chan control.FleetEvent)}
+	r := New(Mesh{Manager: control.NewManager("me", nil)})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	go Mesh{}.followOne(ctx, r, p, "pc")
+	p.cards <- []control.WorkCard{card("old")}
+	for _, list := range [][]control.WorkCard{{card("a"), card("old")}, {card("b"), card("a"), card("old")}} {
+		p.events <- control.FleetEvent{Kind: control.EventCardPublished}
+		p.cards <- list // the newest first
+	}
+	got := ""
+	_ = r.Listen(ctx, 0, func(n News) error {
+		if got += n.Line; strings.Contains(got, "b") {
+			cancel()
+		}
+		return nil
+	})
+	if got != "a.b." {
+		t.Errorf("heard %q", got)
 	}
 }

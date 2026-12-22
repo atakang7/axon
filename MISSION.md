@@ -172,6 +172,9 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- **Two results in the same moment are both told.** Windows' clock ticks coarsely. Axon asked for results newer than the last one, so a second one from the same tick was never told; the Windows check on GitHub caught it. It now remembers which results of that moment it has read.
+- **A checker that forgets its verdict is asked, not obeyed.** Only the exact text "VERDICT: PASS" counted, so "**Verdict:** pass", or no verdict at all, sent the builder off to redo work that was right. The verdict is now read however it is written, and a missing one is asked for once; still none is told as "the check could not finish".
+
 - **A power cut no longer swallows work.** An agent in the middle of a job came back as merely idle after a restart: nobody told the user, and the agent had forgotten the job. Now the job is on disk from the moment it starts. After the restart the user hears "I was cut off by a restart, after one file was changed, while working on: make it blue. Shall I go on?", "yes" gives the agent the whole job again, and "undo" takes the half back. It is said once. Tried on a real daemon killed with `kill -9` mid-job, with a stand-in for the agent.
 
 - **A restart loses no news.** What the user had been told was kept only in working memory, so a daemon that restarted, which it does by itself for every update, forgot results nobody had heard yet. It now keeps a list of what was told and, after a restart, tells the rest of the last six hours once, unless the user already answered it. The same goes for machines it has told news from before.

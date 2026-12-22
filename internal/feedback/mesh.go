@@ -74,6 +74,9 @@ func (m Mesh) followOne(ctx context.Context, r *Router, cp control.ControlPlane,
 		since = m.Manager.Born() // what happened here before anybody listened is still news
 	}
 	begin, started := since, !since.IsZero()
+	// read holds the results of the very moment since: a clock can be so coarse
+	// that another one comes in the same moment, after the look.
+	read := map[string]bool{}
 	sweep := func() {
 		cards, err := cp.ListCards(ctx, false)
 		if err != nil {
@@ -82,10 +85,14 @@ func (m Mesh) followOne(ctx context.Context, r *Router, cp control.ControlPlane,
 		last := since
 		for i := len(cards) - 1; i >= 0; i-- { // oldest first
 			c := cards[i]
-			if !c.CreatedAt.After(since) {
+			if c.CreatedAt.Before(since) || c.CreatedAt.Equal(since) && read[c.ID] {
 				continue
 			}
-			last = c.CreatedAt
+			if c.CreatedAt.After(last) {
+				last = c.CreatedAt
+				clear(read)
+			}
+			read[c.ID] = true
 			if !started || c.Status == control.CardRound {
 				continue
 			}

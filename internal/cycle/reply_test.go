@@ -159,3 +159,37 @@ func TestOnlyTheOutcomeIsShown(t *testing.T) {
 	}
 	eventually(t, "the next result is shown", func() bool { return len(shown()) == 2 })
 }
+
+// A real checker dresses its verdict up, or forgets it. Neither may send the
+// builder back to work that is right.
+func TestAVerdictIsReadHoweverItIsWritten(t *testing.T) {
+	for reply, want := range map[string][2]bool{
+		"VERDICT: PASS":                            {true, true},
+		"All good.\n\n**Verdict:** pass":           {true, true},
+		"## Verdict\n\nPASSED":                     {true, true},
+		"**VERDICT: REVISE**\n- fix it":            {false, true},
+		"Verdict: fail. After that: VERDICT: PASS": {false, true},
+		"It looks fine to me.":                     {false, false},
+		"The verdict is hard to give":              {false, false},
+	} {
+		if pass, clear := readVerdict(reply); pass != want[0] || clear != want[1] {
+			t.Errorf("%q reads as pass=%v clear=%v", reply, pass, clear)
+		}
+	}
+
+	for second, want := range map[string]Status{"VERDICT: PASS": StatusPassed, "Hard to say.": StatusError} {
+		built, asked := 0, 0
+		st := runCycle(t, map[string]funcWorker{
+			"claude": func(string) (string, error) { built++; return "built", nil },
+			"axon": func(string) (string, error) {
+				if asked++; asked == 1 {
+					return "I looked at everything.", nil
+				}
+				return second, nil
+			},
+		})
+		if st.Status != want || built != 1 || asked != 2 {
+			t.Errorf("after %q: %s, built %d times, asked %d times", second, st.Status, built, asked)
+		}
+	}
+}
