@@ -258,6 +258,15 @@ type HTTPClient struct {
 	BaseURL string
 	Token   string
 	HTTP    *http.Client
+
+	machine string // another machine, reached through that daemon; see On
+}
+
+func (c *HTTPClient) url(path string) string {
+	if c.machine != "" {
+		path = on(c.machine, strings.TrimPrefix(path, "/v1/"))
+	}
+	return strings.TrimRight(c.BaseURL, "/") + path
 }
 
 func (c *HTTPClient) client() *http.Client {
@@ -276,7 +285,7 @@ func (c *HTTPClient) do(ctx context.Context, method, path string, in, out any) e
 		}
 		body = bytes.NewReader(b)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(c.BaseURL, "/")+path, body)
+	req, err := http.NewRequestWithContext(ctx, method, c.url(path), body)
 	if err != nil {
 		return err
 	}
@@ -399,7 +408,7 @@ func (c *HTTPClient) FocusedCard(ctx context.Context) (WorkCard, bool) {
 }
 
 func (c *HTTPClient) Subscribe(ctx context.Context) (<-chan FleetEvent, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(c.BaseURL, "/")+"/v1/events", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.url("/v1/events"), nil)
 	if err != nil {
 		return nil, err
 	}

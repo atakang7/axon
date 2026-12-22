@@ -67,7 +67,7 @@ func (c *Coordinator) Definitions() []tool.Def {
 					"seconds":      map[string]any{"type": "integer", "description": "For remind: how long from now (600 for 10 minutes)"},
 					"runner":       map[string]any{"type": "string", "description": "Which coding agent (axon, claude, codex, antigravity or another there is). Only if the user named one. Otherwise leave it out: Axon picks by what each has done so far"},
 					"want":         map[string]any{"type": "string", "enum": []string{"fast", "cheap"}, "description": "On spawn, only if the user said they want it quick or cheap"},
-					"machine":      map[string]any{"type": "string", "description": "Target machine name (e.g. 'zperson', 'lab'; only if the user named one)"},
+					"machine":      map[string]any{"type": "string", "description": "Target machine name (e.g. 'zperson', 'lab'; only if the user named one, or what they mean is on it)"},
 					"project":      map[string]any{"type": "string", "description": "Project name or folder path"},
 					"new_project":  map[string]any{"type": "boolean", "description": "Set true on spawn when they want something that does not exist yet: it gets its own folder, named by project"},
 					"cwd":          map[string]any{"type": "string", "description": "Explicit working directory path. Leave out when project names it: it is found on whichever machine has it"},

@@ -43,10 +43,8 @@ func TestAProjectIsFoundWhereverItIs(t *testing.T) {
 	pc.SetPeerDiscovery(func(context.Context) []control.PeerNode {
 		return []control.PeerNode{{Name: "pc", Local: true}, {Name: "lab", BaseURL: labAt.URL}, {Name: "attic", BaseURL: "http://127.0.0.1:1"}}
 	})
-	envs := []voiceEnv{{Name: "pc", Addr: strings.TrimPrefix(pcAt.URL, "http://")}, {Name: "lab", Addr: strings.TrimPrefix(labAt.URL, "http://")}}
-	c := &fleet.Coordinator{Local: &control.HTTPClient{BaseURL: pcAt.URL}, Resolve: func(m string) (control.ControlPlane, string) {
-		return controlClientFor(envs, m)
-	}}
+	local := &control.HTTPClient{BaseURL: pcAt.URL}
+	c := &fleet.Coordinator{Local: local, Resolve: func(m string) (control.ControlPlane, string) { return machineNamed(local, m) }}
 	spawn := func(args string) string {
 		out, _ := c.Execute(ctx, "fleet_agents", `{"action":"spawn","prompt":"go",`+args+`}`)
 		return out

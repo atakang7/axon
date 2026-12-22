@@ -33,6 +33,26 @@ type Machine struct {
 	Name, BaseURL, Token string
 }
 
+// Get asks the machine for something; no answer to give is an error too.
+func (m Machine) Get(ctx context.Context, path string, into any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(m.BaseURL, "/")+path, nil)
+	if err != nil {
+		return err
+	}
+	if m.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+m.Token)
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return fmt.Errorf("%s: %s", m.Name, res.Status)
+	}
+	return json.NewDecoder(io.LimitReader(res.Body, biggest)).Decode(into)
+}
+
 type Group struct {
 	Self  string
 	Parts map[string]Part

@@ -15,6 +15,7 @@ import (
 
 	"github.com/atakang7/axon/v2"
 	"github.com/atakang7/axon/v2/internal/config"
+	"github.com/atakang7/axon/v2/internal/desk"
 	"github.com/atakang7/axon/v2/internal/feedback"
 	"github.com/atakang7/axon/v2/internal/persona"
 	"github.com/atakang7/axon/v2/internal/private"
@@ -122,7 +123,7 @@ func runEnv(args []string) error {
 			}
 			return jobs
 		}
-		d.Together = group
+		d.Together, d.Hand = group, serveHand(desk.NewPlatformDesktop(), group.Allow)
 		go group.Run(ctx)
 	}
 	go ph.Run(ctx)

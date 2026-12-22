@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
+	"net/url"
 	"time"
 
 	"github.com/atakang7/axon/v2/internal/desk"
@@ -117,9 +117,12 @@ func newJoiner(d desk.DesktopController) joiner {
 		own: ownNetwork,
 		axons: func() map[string]string {
 			out := map[string]string{}
-			for _, e := range liveEnvironments() {
-				if host, _, err := net.SplitHostPort(e.Addr); err == nil {
-					out[host] = e.Name
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			peers, _ := localControlClient().Peers(ctx)
+			for _, p := range peers {
+				if u, err := url.Parse(p.BaseURL); err == nil && u.Hostname() != "" {
+					out[u.Hostname()] = p.Name
 				}
 			}
 			return out

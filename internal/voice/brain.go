@@ -53,8 +53,9 @@ type Brain struct {
 
 // Front is a window the user sees, and the project it belongs to if known.
 type Front struct {
-	Title   string
-	Project control.Project
+	Title   string          `json:"title"`
+	Project control.Project `json:"project"`
+	Machine string          `json:"machine,omitempty"` // when not the one that answers
 }
 
 const operatorGuidance = `[How You Operate as Their Distilled Personal Assistant]
@@ -469,7 +470,13 @@ func inferOrganicMood(spoken string) (mood, energy string) {
 }
 
 func (f Front) tellProject(b *strings.Builder) {
+	if f.Machine != "" {
+		fmt.Fprintf(b, "That window is on their machine %s, not on this one.\n", f.Machine)
+	}
 	if f.Project.Name != "" {
 		fmt.Fprintf(b, "By its title it belongs to the project %s in %s: work on it goes there, unless their words name another.\n", f.Project.Name, f.Project.Path)
+		if f.Machine != "" {
+			fmt.Fprintf(b, "Give that work machine=%s.\n", f.Machine)
+		}
 	}
 }

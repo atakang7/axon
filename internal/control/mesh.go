@@ -177,6 +177,8 @@ func (m *Manager) servePeerAPI(w http.ResponseWriter, r *http.Request) {
 		if cli.Token != "" {
 			pr.Out.Header.Set("Authorization", "Bearer "+cli.Token)
 		}
+	}, ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) {
+		http.Error(w, machine+" cannot be reached right now", http.StatusBadGateway)
 	}}
 	proxy.ServeHTTP(w, r)
 }

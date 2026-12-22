@@ -78,6 +78,14 @@ func on(machine, path string) string {
 	return "/v1/peer/" + url.PathEscape(machine) + "/" + path
 }
 
+// On is the same machine-wide API at another machine, reached through this
+// daemon.
+func (c *HTTPClient) On(machine string) *HTTPClient {
+	at := *c
+	at.machine = machine
+	return &at
+}
+
 // Projects lists what can be worked on at a machine; "" is the daemon's own.
 func (c *HTTPClient) Projects(ctx context.Context, machine string) ([]Project, error) {
 	var out []Project

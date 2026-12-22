@@ -87,16 +87,24 @@ func localProjects() []control.Project {
 	return p.list
 }
 
-func controlClientFor(envs []voiceEnv, machine string) (*control.HTTPClient, string) {
-	for _, e := range envs {
-		if machine != "" && strings.EqualFold(e.Name, machine) {
-			return &control.HTTPClient{BaseURL: "http://" + e.Addr}, e.Name
+// machineNamed is another of the user's machines, reached through this one's
+// daemon: it alone knows where they are and may talk to them. A name it does
+// not know gives this machine, called "local".
+func machineNamed(c *control.HTTPClient, name string) (control.ControlPlane, string) {
+	if name != "" && !strings.EqualFold(name, "local") {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		peers, _ := c.Peers(ctx)
+		for _, p := range peers {
+			if strings.EqualFold(p.Name, name) {
+				if p.Local {
+					return c, p.Name
+				}
+				return c.On(p.Name), p.Name
+			}
 		}
 	}
-	if len(envs) > 0 && machine == "" {
-		return &control.HTTPClient{BaseURL: "http://" + envs[0].Addr}, envs[0].Name
-	}
-	return localControlClient(), "local"
+	return c, "local"
 }
 
 // voiceHTTP keeps one warm connection to OpenRouter for every call.
@@ -359,58 +367,6 @@ func saveVoicePrefs(p voicePrefs) {
 		_ = os.MkdirAll(voiceDir(), 0o700) // the phone may ask for quiet before the voice ever ran
 		_ = atomicfile.Write(filepath.Join(voiceDir(), "prefs.json"), data, 0o600)
 	}
-}
-
-type voiceEnv struct {
-	Name   string
-	Addr   string
-	OS     string
-	Folder string
-	Has    []string
-}
-
-func liveEnvironments() []voiceEnv {
-	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
-	defer cancel()
-	localAddr := axon.LocalEnvAddr()
-	fetch := func(addr string) (*axon.EnvStatus, bool) {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+addr+"/status", nil)
-		if err != nil {
-			return nil, false
-		}
-		resp, err := voiceHTTP.Do(req)
-		if err != nil {
-			return nil, false
-		}
-		defer resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
-			return nil, false
-		}
-		var st axon.EnvStatus
-		if json.NewDecoder(resp.Body).Decode(&st) != nil || st.Name == "" {
-			return nil, false
-		}
-		st.Addr = addr
-		return &st, true
-	}
-	var out []voiceEnv
-	seen := map[string]bool{}
-	add := func(st *axon.EnvStatus) {
-		if st == nil || seen[st.Name] {
-			return
-		}
-		seen[st.Name] = true
-		out = append(out, voiceEnv{Name: st.Name, Addr: st.Addr, OS: st.OS, Folder: st.Folder, Has: st.Has})
-	}
-	if local, ok := fetch(localAddr); ok {
-		add(local)
-		for _, peer := range local.Seen {
-			if st, ok := fetch(peer); ok {
-				add(st)
-			}
-		}
-	}
-	return out
 }
 
 // voicePersonaText keeps the voice raw, grounded, emotionally deep, and free

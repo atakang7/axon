@@ -354,12 +354,12 @@ func (j *voiceHub) ensureBrain(newPl func(rate int) (voicePlayer, error)) (*voic
 	if j.fleetCoord == nil {
 		sessions := fleet.NewSessionBridge(voiceDir(), localProjects)
 		sessions.Alive = pidAlive
+		local := localControlClient()
 		j.fleetCoord = &fleet.Coordinator{
-			Local:    localControlClient(),
+			Local:    local,
 			Feedback: localFeedback(),
 			Resolve: func(machine string) (control.ControlPlane, string) {
-				envs := liveEnvironments()
-				return controlClientFor(envs, machine)
+				return machineNamed(local, machine)
 			},
 			Sessions: sessions,
 		}

@@ -172,6 +172,9 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- **The hand is on whichever machine you touched last.** "Make that page blue" from the phone used to look only at the computer that happened to answer the chat. That computer now asks the user's other machines, once per sentence and only then, what was last in front of them (`/v1/hand`, own machines only, nothing kept), and the work goes to the machine and project the page is in. Tried end to end with two daemons, a stand-in chat, stand-in windows and a scripted brain; not with a real desktop or a real model.
+- **Two ways of finding a machine, and they disagreed.** Work meant for the laptop failed with "laptop cannot be reached; reachable: pc, laptop": the voice looked machines up by itself, from who had checked in lately, without the access token, while the daemon knew better. The voice's own lookup is gone; every other machine is now reached through the daemon.
+
 - **A machine that slept took the phone chat from the computer it belongs to.**
   It counted its own silence as the other's. Now a machine is off only when it
   was asked again and again for that long and did not answer. Found while
