@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -141,6 +142,22 @@ func TestEveryDaemonRoute(t *testing.T) {
 		want(t, "POST", "/v1/agents/spawn", `{"check":{}}`, 400, "goal")
 	})
 
+	t.Run("everything the board asks for", func(t *testing.T) {
+		_, page := d.call(t, "GET", "/board", "")
+		asked := regexp.MustCompile(`api\([^,()]*, '([^']+)'(?: \+ encodeURIComponent\([^)]*\) \+ '([^']+)')?`).FindAllStringSubmatch(page, -1)
+		if len(asked) < 10 {
+			t.Fatalf("found only %d calls in the board", len(asked))
+		}
+		for _, a := range asked {
+			path := "/v1/" + a[1]
+			if strings.HasSuffix(path, "/") || strings.HasSuffix(path, "=") {
+				path += "x" + a[2]
+			}
+			if _, out := d.call(t, "GET", path, ""); strings.Contains(out, "404 page not found") {
+				t.Errorf("the board asks for %s, which is not there", path)
+			}
+		}
+	})
 	t.Run("timers", func(t *testing.T) {
 		want(t, "GET", "/v1/timers", "", 200, "[]")
 		want(t, "POST", "/v1/timers", `{"seconds":600,"label":"tea"}`, 200, `"tea"`)
