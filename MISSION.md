@@ -80,6 +80,9 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- A Claude or Codex agent could stay "working" forever: when one line it printed passed 2 MB (a
+  picture in a tool result), when it left a server running, or when it was cancelled while a program
+  it started lived on. Both now share one way to run a turn (`internal/runner/cli.go`).
 - The engine imported the whole voice assistant for one small type. Agent cards and inboxes are now
   their own package, `internal/roster`. A request is measured once in the client, not twice.
 - Two long soaks failed because the PC went to sleep in them. The test's waits now count tries, not

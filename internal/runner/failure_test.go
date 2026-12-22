@@ -42,9 +42,9 @@ func TestFailedTurnIsAnError(t *testing.T) {
 			t.Setenv("AXON_FAIL_EXIT", tc.exit)
 			var h control.WorkerHandle
 			if tc.runner == "claude" {
-				h = &claudeHandle{bin: exe, cwd: t.TempDir()}
+				h = &claudeHandle{newCLI(exe, t.TempDir(), nil, "", "")}
 			} else {
-				h = &codexHandle{bin: exe, cwd: t.TempDir()}
+				h = &codexHandle{newCLI(exe, t.TempDir(), nil, "", "")}
 			}
 			reply, err := h.Step(context.Background(), "go", nil)
 			if err == nil || !strings.Contains(err.Error(), tc.want) || reply != "" {

@@ -1,8 +1,6 @@
 package runner
 
 import (
-	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"strings"
-	"sync"
 
 	"github.com/atakang7/axon/v2/internal/control"
 )
@@ -53,105 +50,29 @@ func (d *CodexDriver) Open(_ context.Context, spec control.SpawnSpec, sessionID 
 	if err != nil {
 		return nil, fmt.Errorf("codex runner unavailable: %w", err)
 	}
-	threadID := ""
-	if !strings.HasPrefix(sessionID, "worker-") && strings.TrimSpace(sessionID) != "" {
-		threadID = strings.TrimSpace(sessionID)
-	}
-	return &codexHandle{
-		bin:       bin,
-		cwd:       WorkDir(d.BaseFolder, spec),
-		model:     spec.Model,
-		extraArgs: append([]string(nil), d.ExtraArgs...),
-		threadID:  threadID,
-	}, nil
+	return &codexHandle{newCLI(bin, WorkDir(d.BaseFolder, spec), d.ExtraArgs, spec.Model, sessionID)}, nil
 }
 
-type codexHandle struct {
-	bin       string
-	cwd       string
-	model     string
-	extraArgs []string
-
-	mu       sync.Mutex
-	threadID string
-	active   *exec.Cmd
-	pid      int
-	cancel   context.CancelFunc
-}
-
-// RunnerSessionID is the id a later process resumes this conversation with.
-func (h *codexHandle) RunnerSessionID() string {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.threadID
-}
-
-func (h *codexHandle) PID() int {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.pid
-}
+type codexHandle struct{ *cli }
 
 func (h *codexHandle) Step(ctx context.Context, prompt string, onTool func(string)) (string, error) {
-	sctx, cancel := context.WithCancel(ctx)
-	h.mu.Lock()
-	h.cancel = cancel
-	threadID := h.threadID
-	model := h.model
-	h.mu.Unlock()
-	defer func() {
-		cancel()
-		h.mu.Lock()
-		h.cancel = nil
-		h.active = nil
-		h.mu.Unlock()
-	}()
-
-	var args []string
-	if threadID != "" {
-		args = []string{"exec", "resume", threadID, "--json", "--full-auto"}
-	} else {
-		args = []string{"exec", "--json", "--full-auto", "--skip-git-repo-check"}
-	}
-	if model != "" {
-		args = append(args, "-m", model)
-	}
-	args = append(args, h.extraArgs...)
-	args = append(args, prompt)
-
-	cmd := exec.CommandContext(sctx, h.bin, args...)
-	cmd.Dir = h.cwd
-	configureCmdGroup(cmd)
-
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return "", err
-	}
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-
-	if err := cmd.Start(); err != nil {
-		return "", err
-	}
-	h.mu.Lock()
-	h.active = cmd
-	if cmd.Process != nil {
-		h.pid = cmd.Process.Pid
-	}
-	h.mu.Unlock()
-
 	var messages []string
 	failure, completed := "", false
-	sc := bufio.NewScanner(stdout)
-	sc.Buffer(make([]byte, 0, 64*1024), 2*1024*1024)
-	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
-		if line == "" {
-			continue
+
+	args := func(session, model string) []string {
+		args := []string{"exec", "--json", "--full-auto", "--skip-git-repo-check"}
+		if session != "" {
+			args = []string{"exec", "resume", session, "--json", "--full-auto"}
 		}
+		if model != "" {
+			args = append(args, "-m", model)
+		}
+		return append(append(args, h.extraArgs...), prompt)
+	}
+	stderr, waitErr := h.run(ctx, args, func(line string) {
 		if !strings.HasPrefix(line, "{") {
 			messages = append(messages, line)
-			continue
+			return
 		}
 		var ev struct {
 			Type     string `json:"type"`
@@ -166,13 +87,9 @@ func (h *codexHandle) Step(ctx context.Context, prompt string, onTool func(strin
 			} `json:"item"`
 		}
 		if json.Unmarshal([]byte(line), &ev) != nil {
-			continue
+			return
 		}
-		if ev.ThreadID != "" {
-			h.mu.Lock()
-			h.threadID = ev.ThreadID
-			h.mu.Unlock()
-		}
+		h.setSession(ev.ThreadID)
 		switch ev.Type {
 		case "turn.failed":
 			if failure = strings.TrimSpace(ev.Error.Message); failure == "" {
@@ -192,47 +109,16 @@ func (h *codexHandle) Step(ctx context.Context, prompt string, onTool func(strin
 				messages = append(messages, strings.TrimSpace(ev.Item.Text))
 			}
 		}
-	}
-
-	waitErr := cmd.Wait()
-	if sctx.Err() != nil {
-		return "", context.Canceled
+	})
+	if errors.Is(waitErr, context.Canceled) {
+		return "", waitErr
 	}
 	out := strings.TrimSpace(strings.Join(messages, "\n\n"))
 	if failure != "" {
 		return "", errors.New("codex: " + failure)
 	}
 	if waitErr != nil && !completed { // died before finishing the turn
-		return "", errors.New("codex: " + exitReason(stderr.String(), out, waitErr))
+		return "", errors.New("codex: " + exitReason(stderr, out, waitErr))
 	}
 	return out, nil
-}
-
-func (h *codexHandle) Interrupt() bool {
-	h.mu.Lock()
-	c := h.cancel
-	cmd := h.active
-	h.mu.Unlock()
-	if cmd != nil {
-		killCmdTree(cmd)
-	}
-	if c != nil {
-		c()
-		return true
-	}
-	return false
-}
-
-func (h *codexHandle) Configure(patch control.ConfigPatch) error {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if patch.Model != nil {
-		h.model = control.NormalizeModel(*patch.Model)
-	}
-	return nil
-}
-
-func (h *codexHandle) Close() error {
-	h.Interrupt()
-	return nil
 }

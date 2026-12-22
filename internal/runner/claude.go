@@ -1,8 +1,6 @@
 package runner
 
 import (
-	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,7 +9,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
 
 	"github.com/atakang7/axon/v2/internal/control"
 )
@@ -55,107 +52,29 @@ func (d *ClaudeDriver) Open(_ context.Context, spec control.SpawnSpec, sessionID
 	if err != nil {
 		return nil, fmt.Errorf("claude runner unavailable: %w", err)
 	}
-	cwd := WorkDir(d.BaseFolder, spec)
-	resumeID := ""
-	// Only pass --resume if sessionID already looks like a persisted Claude UUID,
-	// not an auto-generated "worker-..." placeholder.
-	if !strings.HasPrefix(sessionID, "worker-") && strings.TrimSpace(sessionID) != "" {
-		resumeID = strings.TrimSpace(sessionID)
-	}
-	return &claudeHandle{
-		bin:       bin,
-		cwd:       cwd,
-		model:     spec.Model,
-		extraArgs: append([]string(nil), d.ExtraArgs...),
-		resumeID:  resumeID,
-	}, nil
+	return &claudeHandle{newCLI(bin, WorkDir(d.BaseFolder, spec), d.ExtraArgs, spec.Model, sessionID)}, nil
 }
 
-type claudeHandle struct {
-	bin       string
-	cwd       string
-	model     string
-	extraArgs []string
-
-	mu       sync.Mutex
-	resumeID string
-	active   *exec.Cmd
-	pid      int
-	cancel   context.CancelFunc
-}
-
-// RunnerSessionID is the id a later process resumes this conversation with.
-func (h *claudeHandle) RunnerSessionID() string {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.resumeID
-}
-
-func (h *claudeHandle) PID() int {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.pid
-}
+type claudeHandle struct{ *cli }
 
 func (h *claudeHandle) Step(ctx context.Context, prompt string, onTool func(string)) (string, error) {
-	sctx, cancel := context.WithCancel(ctx)
-	h.mu.Lock()
-	h.cancel = cancel
-	resume := h.resumeID
-	model := h.model
-	h.mu.Unlock()
-	defer func() {
-		cancel()
-		h.mu.Lock()
-		h.cancel = nil
-		h.active = nil
-		h.mu.Unlock()
-	}()
-
-	args := []string{"-p", "--output-format", "stream-json", "--verbose", "--dangerously-skip-permissions"}
-	if resume != "" {
-		args = append(args, "--resume", resume)
-	}
-	if model != "" {
-		args = append(args, "--model", model)
-	}
-	args = append(args, h.extraArgs...)
-	args = append(args, prompt)
-
-	cmd := exec.CommandContext(sctx, h.bin, args...)
-	cmd.Dir = h.cwd
-	configureCmdGroup(cmd)
-
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return "", err
-	}
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-
-	if err := cmd.Start(); err != nil {
-		return "", err
-	}
-	h.mu.Lock()
-	h.active = cmd
-	if cmd.Process != nil {
-		h.pid = cmd.Process.Pid
-	}
-	h.mu.Unlock()
-
 	var finalResult, failure string
 	var textAccum strings.Builder
 
-	sc := bufio.NewScanner(stdout)
-	sc.Buffer(make([]byte, 0, 64*1024), 2*1024*1024)
-	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
-		if line == "" {
-			continue
+	args := func(session, model string) []string {
+		args := []string{"-p", "--output-format", "stream-json", "--verbose", "--dangerously-skip-permissions"}
+		if session != "" {
+			args = append(args, "--resume", session)
 		}
+		if model != "" {
+			args = append(args, "--model", model)
+		}
+		return append(append(args, h.extraArgs...), prompt)
+	}
+	stderr, waitErr := h.run(ctx, args, func(line string) {
 		if !strings.HasPrefix(line, "{") {
 			textAccum.WriteString(line + "\n")
-			continue
+			return
 		}
 		var ev struct {
 			Type      string `json:"type"`
@@ -172,13 +91,9 @@ func (h *claudeHandle) Step(ctx context.Context, prompt string, onTool func(stri
 			} `json:"message"`
 		}
 		if json.Unmarshal([]byte(line), &ev) != nil {
-			continue
+			return
 		}
-		if ev.SessionID != "" {
-			h.mu.Lock()
-			h.resumeID = ev.SessionID
-			h.mu.Unlock()
-		}
+		h.setSession(ev.SessionID)
 		switch ev.Type {
 		case "assistant":
 			for _, part := range ev.Message.Content {
@@ -211,11 +126,9 @@ func (h *claudeHandle) Step(ctx context.Context, prompt string, onTool func(stri
 				}
 			}
 		}
-	}
-
-	waitErr := cmd.Wait()
-	if sctx.Err() != nil {
-		return "", context.Canceled
+	})
+	if errors.Is(waitErr, context.Canceled) {
+		return "", waitErr
 	}
 	out := strings.TrimSpace(finalResult)
 	if out == "" {
@@ -225,49 +138,9 @@ func (h *claudeHandle) Step(ctx context.Context, prompt string, onTool func(stri
 		return "", errors.New("claude: " + failure)
 	}
 	if waitErr != nil && finalResult == "" { // died before finishing the turn
-		return "", errors.New("claude: " + exitReason(stderr.String(), out, waitErr))
+		return "", errors.New("claude: " + exitReason(stderr, out, waitErr))
 	}
 	return out, nil
-}
-
-func (h *claudeHandle) Interrupt() bool {
-	h.mu.Lock()
-	c := h.cancel
-	cmd := h.active
-	h.mu.Unlock()
-	if cmd != nil {
-		killCmdTree(cmd)
-	}
-	if c != nil {
-		c()
-		return true
-	}
-	return false
-}
-
-func (h *claudeHandle) Configure(patch control.ConfigPatch) error {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if patch.Model != nil {
-		h.model = control.NormalizeModel(*patch.Model)
-	}
-	return nil
-}
-
-func (h *claudeHandle) Close() error {
-	h.Interrupt()
-	return nil
-}
-
-// exitReason says why a CLI exited with an error: what it wrote to stderr, else
-// the last thing it said, else the exit status.
-func exitReason(stderr, out string, err error) string {
-	for _, s := range []string{stderr, out} {
-		if s = strings.TrimSpace(s); s != "" {
-			return s
-		}
-	}
-	return err.Error()
 }
 
 // WorkDir is the folder a worker starts in: the one asked for, else the
