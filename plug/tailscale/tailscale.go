@@ -119,7 +119,8 @@ var ErrMissing = errors.New("tailscale is not installed")
 // Status is how far this computer is, and the user's other devices.
 type Status struct {
 	Running bool
-	SignIn  string // the page to sign in on, when Tailscale offers one
+	SignIn  string   // the page to sign in on, when Tailscale offers one
+	IPs     []string // this computer's
 	Own     []node.Device
 }
 
@@ -151,7 +152,7 @@ func (d Discovery) Status(ctx context.Context) (Status, error) {
 	if err := json.Unmarshal(raw, &st); err != nil {
 		return Status{}, fmt.Errorf("tailscale status: %w", err)
 	}
-	out := Status{Running: st.BackendState == "Running", SignIn: st.AuthURL}
+	out := Status{Running: st.BackendState == "Running", SignIn: st.AuthURL, IPs: st.Self.TailscaleIPs}
 	if st.Self.UserID == 0 || len(st.Self.Tags) > 0 {
 		return out, nil // this device is nobody's
 	}

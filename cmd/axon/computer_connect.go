@@ -106,13 +106,15 @@ func (j *voiceHub) connectComputer() string {
 	return first.line + " I'll tell you what comes next."
 }
 
+func ownNetwork(ctx context.Context) (node.Own, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	return private.Net.Own(ctx)
+}
+
 func newJoiner(d desk.DesktopController) joiner {
 	return joiner{
-		own: func(ctx context.Context) (node.Own, error) {
-			ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-			defer cancel()
-			return private.Net.Own(ctx)
-		},
+		own: ownNetwork,
 		axons: func() map[string]string {
 			out := map[string]string{}
 			for _, e := range liveEnvironments() {

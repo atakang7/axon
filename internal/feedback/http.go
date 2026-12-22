@@ -1,6 +1,7 @@
 package feedback
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -67,7 +68,8 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			http.Error(w, "nobody can answer here", http.StatusNotImplemented)
 			return
 		}
-		answer, err := r.Ask(req.Context(), in.Text)
+		// A phone that locks or loses its line has still said it.
+		answer, err := r.Ask(context.WithoutCancel(req.Context()), in.Text)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadGateway)
 			return

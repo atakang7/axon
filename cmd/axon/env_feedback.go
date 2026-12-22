@@ -91,7 +91,7 @@ func newPhone(mgr *control.Manager, router *feedback.Router, g *together.Group) 
 	}
 	if hub.key == "" {
 		p.Ask = func(context.Context, string) (string, error) {
-			return "", errors.New("I can only pass on what you say about a result right now: reply to its message. For anything else " + mgr.Machine() + " needs an OpenRouter key.")
+			return "", errors.New("I can only pass on what you say about a result right now: answer on the result itself. For anything else " + mgr.Machine() + " needs an OpenRouter key.")
 		}
 		return p // replies still work: they need no model
 	}

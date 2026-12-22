@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/atakang7/axon/v2"
 	"github.com/atakang7/axon/v2/internal/desk"
 	"github.com/atakang7/axon/v2/internal/phone"
 	"github.com/atakang7/axon/v2/plug/telegram"
@@ -16,7 +17,7 @@ import (
 // place and picks up the rest: nothing is typed, and no terminal is needed.
 
 // phoneKinds are the places a phone can be reached at. The first is the one
-// "connect my phone" connects.
+// "message me on my phone" connects.
 func phoneKinds() []phone.Kind { return []phone.Kind{telegram.Kind(telegramURL())} }
 
 var (
@@ -60,10 +61,25 @@ func takeKey(ctx context.Context, d desk.DesktopController, k phone.Kind, typed 
 	}
 }
 
-// connectPhone is "connect my phone", said at the computer.
-func (j *voiceHub) connectPhone(again bool) (string, error) {
+// connectPhone is "connect my phone", said at the computer. The phone needs
+// nothing but the private network the user's computers are on already.
+func (j *voiceHub) connectPhone(messages, again bool) (string, error) {
+	if messages {
+		return j.connectChat(again)
+	}
+	page := "http://" + axon.LocalEnvAddr() + "/phone"
+	if d := j.deskTools.Desktop; d == nil || d.OpenTarget(page) != nil {
+		return "Open " + page + " on this computer. It shows what to do.", nil
+	}
+	own, err := ownNetwork(context.Background())
+	return "It's on your screen. " + phoneStep(own, err, "").Line, nil
+}
+
+// connectChat has Axon write to the user in a chat app, which also reaches
+// them when Axon is not open on the phone.
+func (j *voiceHub) connectChat(again bool) (string, error) {
 	if !again && phone.Connected(phoneFile()) {
-		return "", errors.New("a phone is connected already. Ask whether they want another one instead")
+		return "", errors.New("a chat is connected already. Ask whether they want another one instead")
 	}
 	k := phoneKinds()[0]
 	if !j.pairing.CompareAndSwap(false, true) {
@@ -95,15 +111,15 @@ func pairPhone(ctx context.Context, d desk.DesktopController, k phone.Kind, say 
 	})
 	switch {
 	case err == nil:
-		return "Your phone is connected. I'll tell you there when something is done and you're away."
+		return "The chat is connected. I'll tell you there when something is done and you're away."
 	case ctx.Err() != nil:
-		return "Your phone isn't connected: the last step was to " + k.Last + ", and nobody did. Say connect my phone to try again."
+		return "The chat isn't connected: the last step was to " + k.Last + ", and nobody did. Say message me on my phone to try again."
 	}
 	fmt.Println("phone:", err)
 	if !errors.Is(err, phone.ErrRefused) {
-		return "Your phone isn't connected: I can't reach " + k.Name + " right now. Say connect my phone to try again."
+		return "The chat isn't connected: I can't reach " + k.Name + " right now. Say message me on my phone to try again."
 	}
-	return "Your phone isn't connected: " + k.Name + " didn't accept that token. Say connect my phone to try again."
+	return "The chat isn't connected: " + k.Name + " didn't accept that token. Say message me on my phone to try again."
 }
 
 // say speaks a line when nothing else is being said.

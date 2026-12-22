@@ -24,7 +24,8 @@ type Toolset struct {
 	Send func(ctx context.Context, path string) error
 	// ConnectPhone begins connecting the user's phone and returns what they
 	// have to do now. The rest goes on by itself.
-	ConnectPhone func(again bool) (string, error)
+	// messages asks for a chat app instead of the phone's browser.
+	ConnectPhone func(messages, again bool) (string, error)
 	// ConnectComputer does the same for another computer of theirs.
 	ConnectComputer func() string
 }
@@ -47,10 +48,13 @@ func (ts *Toolset) Definitions() []tool.Def {
 	if ts.ConnectPhone != nil {
 		tools = append(tools, tool.Def{
 			Name:        "connect_phone",
-			Description: "Connect the user's phone, so that they can talk to you there and hear when something is done while they are away. It opens the right place on this computer and does the rest itself. Only when they ask for it.",
+			Description: "Connect the user's phone, so that they can talk to you there and see their work. It shows a code on this computer's screen that they point the phone at, over their own private network. Only when they ask for it.",
 			Parameters: map[string]any{
-				"type":       "object",
-				"properties": map[string]any{"again": map[string]any{"type": "boolean", "description": "Set true only if a phone is connected and they want another one instead"}},
+				"type": "object",
+				"properties": map[string]any{
+					"messages": map[string]any{"type": "boolean", "description": "Set true only if they want messages that arrive while Axon is not open on the phone, or name a chat app. That needs an account there"},
+					"again":    map[string]any{"type": "boolean", "description": "Only with messages: true if a chat is connected and they want another one instead"},
+				},
 			},
 		})
 	}
@@ -178,13 +182,14 @@ func (ts *Toolset) Execute(ctx context.Context, toolName, rawArgs string) (strin
 
 	case "connect_phone":
 		var in struct {
-			Again bool `json:"again"`
+			Messages bool `json:"messages"`
+			Again    bool `json:"again"`
 		}
 		_ = json.Unmarshal([]byte(rawArgs), &in)
 		if ts.ConnectPhone == nil {
 			return `{"error":"they have to be at the computer for this"}`, "connect_phone unavailable"
 		}
-		next, err := ts.ConnectPhone(in.Again)
+		next, err := ts.ConnectPhone(in.Messages, in.Again)
 		if err != nil {
 			return errJSON(err), "connect_phone: " + err.Error()
 		}

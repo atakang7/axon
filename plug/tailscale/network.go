@@ -26,5 +26,5 @@ func (n Network) Own(ctx context.Context) (node.Own, error) {
 	case !st.Running:
 		return node.Own{Next: "Open Tailscale on this computer and sign in.", Page: st.SignIn}, nil
 	}
-	return node.Own{Ready: true, Devices: st.Own, Next: "This computer is ready. On the other one, install Tailscale and sign in with the same account."}, nil
+	return node.Own{Name: "Tailscale", Get: "https://tailscale.com/download", Ready: true, IPs: st.IPs, Devices: st.Own, Next: "This computer is ready. On the other one, install Tailscale and sign in with the same account."}, nil
 }

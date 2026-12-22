@@ -105,6 +105,8 @@ type EnvDaemon struct {
 	// Control exposes the native stateful /v1/agents and /v1/events control plane
 	// when non-nil.
 	Control control.ControlPlane
+	// Phone serves /phone, the one address that brings a phone to Axon.
+	Phone http.Handler
 	// Feedback serves /v1/feedback, where results reach the user and the user's
 	// words reach whoever made them, when non-nil.
 	Feedback *feedback.Router
@@ -233,6 +235,10 @@ func (d *EnvDaemon) Handler() http.Handler {
 	mux.HandleFunc("/v1/", d.auth(func(w http.ResponseWriter, r *http.Request) {
 		cpHandler.ServeHTTP(w, r)
 	}))
+	if d.Phone != nil {
+		mux.HandleFunc("GET /phone", d.auth(d.Phone.ServeHTTP))
+		mux.HandleFunc("GET /phone/state", d.auth(d.Phone.ServeHTTP))
+	}
 	mux.HandleFunc("GET /board", d.auth(func(w http.ResponseWriter, r *http.Request) {
 		cpHandler.ServeHTTP(w, r)
 	}))

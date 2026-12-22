@@ -82,6 +82,7 @@ func runEnv(args []string) error {
 		Token:    axon.String("AXON_ENVD_TOKEN"),
 		Control:  mgr,
 		Feedback: router,
+		Phone:    &phonePage{own: ownNetwork},
 		Dossier:  persona.LoadDossier(voiceDir()),
 	}
 	mgr.SetKnown(d.Dossier.ForWork)

@@ -105,11 +105,17 @@ address in `AXON_OWN` on both sides to include it.
 
 ## Your phone
 
-Say "connect my phone" to axon voice, or run `axon env phone`. Axon opens
-Telegram, where you name a bot of your own, and picks up the token when you copy
-it. From then on you can write or talk to Axon there, send it files, and hear
-when something is done while you are not at the computer. "Stop" ends what it is
-doing, and `axon env phone off` disconnects.
+Say "connect my phone" to axon voice, or open `http://127.0.0.1:19336/phone` on
+the computer. Point the phone's camera at the code there. The phone lands in
+Axon over your own Tailscale network: no account, no key, nothing in between.
+Say anything, see results, answer them, stop work. Add the page to the home
+screen to have it one tap away. If the phone is not on Tailscale yet, the code
+leads there first.
+
+A page that is closed cannot call you. To get messages while it is closed, say
+"message me on my phone", or run `axon env phone`: Axon opens Telegram, where
+you name a bot of your own, and picks up the token when you copy it. `axon env
+phone off` disconnects.
 
 ## Settings
 

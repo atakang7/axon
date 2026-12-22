@@ -86,7 +86,10 @@ type Network interface {
 
 // Own is the user's part of a Network. Next is set even with an error.
 type Own struct {
-	Ready   bool // this computer is on it
+	Name    string   // what the user knows it as
+	Get     string   // where another device gets it
+	Ready   bool     // this computer is on it
+	IPs     []string // this computer's addresses on it
 	Devices []Device
 	Next    string // what the user does next to have another computer on it
 	Page    string // where they do that, if there is a page

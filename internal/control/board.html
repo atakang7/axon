@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Axon">
 <title>Axon Control Center</title>
 <style>
 :root{color-scheme:light dark;
@@ -50,8 +50,10 @@ dialog form,dialog .stack{display:grid;gap:14px} label{display:grid;gap:5px;font
 #zoom{width:auto;max-width:96vw;padding:0} #zoom img{display:block;max-width:96vw;max-height:94vh}
 .log{list-style:none;margin:0;padding:0;display:grid;gap:5px;max-height:300px;overflow:auto} .log li{display:grid;grid-template-columns:66px 1fr;gap:10px;font-size:13px;overflow-wrap:anywhere}
 .fact{display:grid;grid-template-columns:130px 1fr auto auto;gap:8px;align-items:center}
+#say{margin-bottom:14px} #say input{padding:11px 14px;font-size:16px;width:auto} #say button{padding:11px 16px}
+#talk{margin-bottom:22px;gap:8px} #talk:empty{display:none} #talk p{overflow-wrap:anywhere;white-space:pre-wrap} #talk .me{color:var(--muted)}
 #toast{position:fixed;left:50%;bottom:24px;translate:-50% 0;background:var(--text);color:var(--bg);border-radius:10px;padding:9px 16px;font-size:14px;max-width:90vw;z-index:9}
-@media(max-width:820px){main{grid-template-columns:minmax(0,1fr);padding:16px;gap:26px} header{padding:10px 16px} .fact{grid-template-columns:1fr auto auto}.fact .k{grid-column:1/-1}}
+@media(max-width:820px){main{grid-template-columns:minmax(0,1fr);padding:16px;gap:26px} header{padding:10px 16px} header .grow{flex-basis:50%} header button{font-size:13px;padding:5px 10px} header button.quiet{padding:5px 0;margin-right:10px} #newcycle{display:none} #newtask{margin-left:auto} .fact{grid-template-columns:1fr auto auto}.fact .k{grid-column:1/-1}}
 </style></head><body>
 <header class="row">
   <h1>Axon</h1><span id="pill" role="status">Connecting</span><span class="grow"></span>
@@ -60,7 +62,9 @@ dialog form,dialog .stack{display:grid;gap:14px} label{display:grid;gap:5px;font
   <button id="newcycle">Checked task</button><button class="main" id="newtask">New task</button>
 </header>
 <main>
-  <section><div class="row"><h2 class="grow" id="feedtitle">Needs you</h2><button class="quiet small" id="older"></button></div><div id="cards" class="stack"></div></section>
+  <section><form id="say" class="row"><input id="words" class="grow" aria-label="Tell Axon anything" placeholder="Tell Axon anything" autocomplete="off" enterkeyhint="send"><button class="main">Send</button></form>
+    <div id="talk" class="stack" role="log" aria-live="polite"></div>
+    <div class="row"><h2 class="grow" id="feedtitle">Needs you</h2><button class="quiet small" id="older"></button></div><div id="cards" class="stack"></div></section>
   <aside>
     <section><h2>Under way</h2><div id="agents" class="stack" style="gap:8px"></div></section>
     <section><h2>Machines</h2><div id="machines" class="small"></div></section>
@@ -311,6 +315,18 @@ function load(){
 }
 let soon;
 const changed = () => { clearTimeout(soon); soon = setTimeout(load, 120); };
+// Talking: the same Axon as on the computer, with the same memory.
+$('say').onsubmit = async e => {
+  e.preventDefault();
+  const text = $('words').value.trim(); if (!text) return;
+  $('words').value = '';
+  const answer = h('p', {className:'muted'}, 'Working on it');
+  $('talk').append(h('p', {className:'me'}, text), answer);
+  while ($('talk').children.length > 8) $('talk').firstChild.remove();
+  try { answer.textContent = (await api('', 'feedback/ask', 'POST', {text})).answer; answer.className = ''; }
+  catch (err) { answer.textContent = err instanceof TypeError ? 'The line was cut before the answer came. Whatever it started shows up below.' : err.message; }
+  load();
+};
 // One stream for this machine; the others are asked every few seconds.
 const es = new EventSource('/v1/events');
 es.onmessage = changed; es.onopen = changed; es.onerror = () => { online = false; draw(); };
