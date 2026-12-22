@@ -55,6 +55,7 @@ func voicePortsFor(j *voiceHub) voicePorts {
 		},
 		keyHeld:    talkKeyHeld,
 		saveFailed: saveFailed,
+		plain:      audio.PlainVoice,
 	}
 }
 

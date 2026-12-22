@@ -436,7 +436,17 @@ func (j *voiceHub) runStreamingTurn(
 	fmt.Printf("heard %q -> tools=%v spoken_len=%d\n", clip(said), res.ToolsUsed, len(res.Spoken))
 	pcm, ttsErr := sess.CloseInput()
 	if ttsErr != nil {
-		return pcm, ttsErr
+		return pcm, &unspokenError{text: res.Spoken, err: ttsErr}
 	}
 	return pcm, nil
 }
+
+// unspokenError means the turn is done and only the voice failed: what was
+// asked for must not be done again.
+type unspokenError struct {
+	text string
+	err  error
+}
+
+func (e *unspokenError) Error() string { return "answer not spoken: " + e.err.Error() }
+func (e *unspokenError) Unwrap() error { return e.err }

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/internal/audio"
+	"github.com/atakang7/axon/v2/internal/voice"
 )
 
 // voiceCtl is Axon Voice's single source of truth. Every input (keys, network
@@ -55,6 +57,7 @@ const (
 var (
 	recMax       = 10 * time.Minute
 	errHold      = 3 * time.Second
+	plainLimit   = 45 * time.Second
 	sttLimit     = 20 * time.Second // after dispatch
 	sttLongLimit = 90 * time.Second // clips over 30 s (multi-minute explanations)
 	routeLimit   = 90 * time.Second // headroom for multi-tool actions + streaming TTS
@@ -94,6 +97,9 @@ type voicePorts struct {
 	show       func(s vstate)
 	keyHeld    func() bool
 	saveFailed func(wav []byte)
+	// plain speaks with the computer's own voice, which needs no network, until
+	// it is through or ctx ends. Optional.
+	plain func(ctx context.Context, text string)
 }
 
 const (
@@ -149,6 +155,8 @@ type voiceCtl struct {
 	lineFail   *vevent // last line that could not be spoken, for retry
 	queue      []vevent
 	errUntil   time.Time
+	explaining atomic.Bool // the computer's own voice is speaking
+	talks      atomic.Int64
 
 	cacheMu sync.Mutex
 	cache   map[[32]byte][]byte
@@ -217,11 +225,33 @@ func (c *voiceCtl) idle() {
 	c.next()
 }
 
-func (c *voiceCtl) fail() {
+// fail shows that something went wrong and says what, in a voice that works
+// without the network.
+func (c *voiceCtl) fail(say string) {
+	c.release()
 	c.p.sound(sndErr)
 	c.errUntil = time.Now().Add(errHold)
+	if c.p.plain != nil && say != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), plainLimit)
+		c.cancel = cancel
+		c.explaining.Store(true)
+		c.talks.Add(1)
+		mine := c.talks.Load()
+		go func() {
+			c.p.plain(ctx, say)
+			if c.talks.Load() == mine {
+				c.explaining.Store(false)
+			}
+		}()
+	}
 	c.set(vError)
 }
+
+const (
+	noMic     = "I can't hear you. No microphone is working."
+	noSpeaker = "I can't play that. No speaker is working."
+	micGone   = "The microphone stopped while you were talking. I kept what I heard."
+)
 
 func (c *voiceCtl) handle(e vevent) {
 	s := c.get()
@@ -237,7 +267,8 @@ func (c *voiceCtl) handle(e vevent) {
 		c.op++
 		r, err := c.p.startRec()
 		if err != nil {
-			c.fail()
+			fmt.Printf("microphone: %v\n", err)
+			c.fail(noMic)
 			return
 		}
 		c.rec, c.recAt, c.recToggle, c.released = r, time.Now(), e.kind == evToggle, 0
@@ -292,7 +323,7 @@ func (c *voiceCtl) handle(e vevent) {
 		if e.err != nil {
 			fmt.Printf("stt error: %v\n", e.err)
 			c.keepFailed()
-			c.fail()
+			c.fail(whyNot(e.err))
 			return
 		}
 		if strings.TrimSpace(e.text) == "" {
@@ -329,14 +360,28 @@ func (c *voiceCtl) handle(e vevent) {
 		}
 		if e.err != nil && (s == vGenerating || s == vRouting || s == vPlaying) {
 			fmt.Printf("turn/audio error: %v\n", e.err)
-			if s == vRouting {
+			say := ""
+			var unspoken *unspokenError
+			if errors.As(e.err, &unspoken) {
+				c.line = vevent{text: unspoken.text}
+				c.recWav, c.recText = nil, ""
+				if s == vRouting {
+					s = vGenerating
+				}
+			}
+			switch s {
+			case vRouting:
 				c.keepFailed()
-			} else {
+				say = whyNot(e.err)
+			case vGenerating: // none of it was heard: the computer's own voice says it
+				say = voice.Written(c.line.text)
+				fallthrough
+			default:
 				l := c.line
-				c.lineFail = &l
+				c.lineFail, c.failed, c.failedText = &l, nil, "" // retry is about what failed last
 			}
 			c.abort()
-			c.fail()
+			c.fail(say)
 			return
 		}
 		c.recWav = nil
@@ -365,7 +410,7 @@ func (c *voiceCtl) handle(e vevent) {
 		}
 
 	case evStop:
-		if s == vGenerating || s == vPlaying || s == vPaused {
+		if s == vGenerating || s == vPlaying || s == vPaused || s == vError {
 			c.abort()
 			c.idle()
 		}
@@ -381,7 +426,7 @@ func (c *voiceCtl) handle(e vevent) {
 		c.op++
 		pl, err := c.p.newPlayer(voiceSpeakRate)
 		if err != nil {
-			c.fail()
+			c.fail(noSpeaker)
 			return
 		}
 		pl.write(c.last)
@@ -436,8 +481,10 @@ func (c *voiceCtl) watch() {
 			if audio.Voiced(pcm, voiceCaptureRate) {
 				c.failed = audio.WAVBytes(pcm, voiceCaptureRate)
 				c.p.saveFailed(c.failed)
+				c.fail(micGone)
+				return
 			}
-			c.fail()
+			c.fail(noMic)
 			return
 		}
 		if time.Since(c.recAt) > recMax {
@@ -452,7 +499,8 @@ func (c *voiceCtl) watch() {
 			}
 		}
 	case vError:
-		if time.Now().After(c.errUntil) {
+		if time.Now().After(c.errUntil) && !c.explaining.Load() {
+			c.release()
 			c.idle()
 		}
 	}
