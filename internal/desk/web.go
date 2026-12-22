@@ -38,12 +38,21 @@ func NewWebLookup() *WebLookup {
 var (
 	ddgResultLinkRe = regexp.MustCompile(`(?is)<a[^>]*class="[^"]*result__a[^"]*"[^>]*href="([^"]+)"[^>]*>(.*?)</a>`)
 	ddgSnippetRe    = regexp.MustCompile(`(?is)<a[^>]*class="[^"]*result__snippet[^"]*"[^>]*>(.*?)</a>|<div[^>]*class="[^"]*result__snippet[^"]*"[^>]*>(.*?)</div>`)
-	scriptStyleRe   = regexp.MustCompile(`(?is)<(script|style|noscript|svg|head)[^>]*>.*?</(script|style|noscript|svg|head)>`)
+	commentRe       = regexp.MustCompile(`(?s)<!--.*?-->`)
 	blockTagRe      = regexp.MustCompile(`(?i)</?(p|div|br|li|tr|h[1-6]|section|article|header|footer|pre|blockquote)[^>]*>`)
 	anyTagRe        = regexp.MustCompile(`(?s)<[^>]+>`)
 	multiSpaceRe    = regexp.MustCompile(`[ \t\f\r]+`)
 	multiNLRe       = regexp.MustCompile(`\n{3,}`)
 )
+
+// unreadRe matches the parts of a page that are not for reading, each up to its
+// own closing tag.
+var unreadRe = func() (out []*regexp.Regexp) {
+	for _, tag := range []string{"script", "style", "noscript", "svg", "head"} {
+		out = append(out, regexp.MustCompile(`(?is)<`+tag+`\b[^>]*>.*?</`+tag+`\s*>`))
+	}
+	return out
+}()
 
 // Search queries the web and returns up to limit clean hits.
 func (w *WebLookup) Search(ctx context.Context, query string, limit int) ([]SearchHit, error) {
@@ -71,6 +80,9 @@ func (w *WebLookup) Search(ctx context.Context, query string, limit int) ([]Sear
 		return nil, err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK { // 202 is how it asks whether we are a robot
+		return nil, fmt.Errorf("the search engine refused (HTTP %d)", resp.StatusCode)
+	}
 	bodyBytes, err := io.ReadAll(io.LimitReader(resp.Body, 512*1024))
 	if err != nil {
 		return nil, err
@@ -103,6 +115,9 @@ func (w *WebLookup) ReadURL(ctx context.Context, targetURL string, maxChars int)
 	if resp.StatusCode >= 400 {
 		return "", fmt.Errorf("HTTP %d reading %s", resp.StatusCode, targetURL)
 	}
+	if kind := resp.Header.Get("Content-Type"); !readable(kind) {
+		return "", fmt.Errorf("%s is not a page that can be read (%s)", targetURL, kind)
+	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 768*1024))
 	if err != nil {
 		return "", err
@@ -114,9 +129,23 @@ func (w *WebLookup) ReadURL(ctx context.Context, targetURL string, maxChars int)
 	return clean, nil
 }
 
+// readable reports whether a content type is some kind of text.
+func readable(kind string) bool {
+	kind = strings.ToLower(kind)
+	for _, k := range []string{"text/", "json", "xml", "javascript", "yaml"} {
+		if strings.Contains(kind, k) {
+			return true
+		}
+	}
+	return kind == ""
+}
+
 // StripHTML converts raw HTML into readable plain text.
 func StripHTML(src string) string {
-	s := scriptStyleRe.ReplaceAllString(src, " ")
+	s := commentRe.ReplaceAllString(src, " ")
+	for _, re := range unreadRe {
+		s = re.ReplaceAllString(s, " ")
+	}
 	s = blockTagRe.ReplaceAllString(s, "\n")
 	s = anyTagRe.ReplaceAllString(s, " ")
 	s = html.UnescapeString(s)
@@ -130,25 +159,24 @@ func StripHTML(src string) string {
 }
 
 func parseDDGHTML(doc string, limit int) []SearchHit {
-	links := ddgResultLinkRe.FindAllStringSubmatch(doc, limit*2)
-	snips := ddgSnippetRe.FindAllStringSubmatch(doc, limit*2)
+	links := ddgResultLinkRe.FindAllStringSubmatchIndex(doc, limit*2)
 	var out []SearchHit
 	for i, m := range links {
 		if len(out) >= limit {
 			break
 		}
-		href := unwrapDDGRedirect(html.UnescapeString(strings.TrimSpace(m[1])))
-		title := StripHTML(m[2])
+		href := unwrapDDGRedirect(html.UnescapeString(strings.TrimSpace(doc[m[2]:m[3]])))
+		title := StripHTML(doc[m[4]:m[5]])
 		if href == "" || title == "" || strings.Contains(href, "duckduckgo.com/y.js") {
 			continue
 		}
+		end := len(doc) // its description comes before the next result
+		if i+1 < len(links) {
+			end = links[i+1][0]
+		}
 		snip := ""
-		if i < len(snips) {
-			rawSnip := snips[i][1]
-			if rawSnip == "" {
-				rawSnip = snips[i][2]
-			}
-			snip = StripHTML(rawSnip)
+		if s := ddgSnippetRe.FindStringSubmatch(doc[m[1]:end]); s != nil {
+			snip = StripHTML(s[1] + s[2])
 		}
 		out = append(out, SearchHit{Title: title, URL: href, Snippet: snip})
 	}

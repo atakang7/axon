@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"regexp"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -46,7 +47,19 @@ func CheckPort(addr string, timeout time.Duration) PortStatus {
 	}
 }
 
-var destructiveCmdRe = regexp.MustCompile(`(?i)\b(rm\s+-rf|remove-item\b[^\n]*-recurse|del\s+/s|rd\s+/s|format\s+[a-z]:|diskpart|stop-computer|restart-computer|shutdown\b|reg\s+delete|git\s+reset\s+--hard|git\s+clean\s+-fd)\b`)
+// destructiveCmdRe finds commands that delete a lot, wipe a disk, throw away
+// work in git or turn the machine off.
+var destructiveCmdRe = regexp.MustCompile(`(?i)` + strings.Join([]string{
+	`\b(rm|ri|remove-item|del|erase|rd|rmdir)\b[^\n;|&]*\s(-\w*[rf]\w*|--recursive|--force|/s)\b`,
+	`\bformat(\.com)?\s+[a-z]:`,
+	`\b(format-volume|clear-disk|remove-partition|diskpart|mkfs)\b`,
+	`\bdd\s[^\n;|&]*\bof=`,
+	`\b(stop-computer|restart-computer|shutdown|reboot|poweroff)\b`,
+	`\breg\s+delete\b`,
+	`\bgit\b[^\n;|&]*\sreset\b[^\n;|&]*\s--hard\b`,
+	`\bgit\b[^\n;|&]*\sclean\b[^\n;|&]*\s(-\w*f|--force)`,
+	`\bgit\b[^\n;|&]*\spush\b[^\n;|&]*\s(-\w*f\w*|--force|--delete|--mirror)\b`,
+}, "|"))
 
 // IsDestructiveCommand flags high-risk destructive shell commands so Voice
 // refuses unconfirmed wipes/reboots while running safe inspection & control freely.
@@ -115,7 +128,7 @@ func QuickExec(ctx context.Context, command string, cwd string, confirmed bool) 
 func clipOut(s string) string {
 	s = strings.TrimSpace(s)
 	if len(s) > 4000 {
-		return s[:4000] + "\n…(truncated)"
+		return strings.ToValidUTF8(s[:4000], "") + "\n…(truncated)"
 	}
 	return s
 }
@@ -176,6 +189,8 @@ func (tm *TimerManager) Set(duration time.Duration, label string) (ActiveTimer, 
 	return info, nil
 }
 
+// Cancel stops the timers meant: by ID, by what they are for ("the pasta
+// timer"), or all of them.
 func (tm *TimerManager) Cancel(idOrAll string) int {
 	tm.mu.Lock()
 	defer tm.mu.Unlock()
@@ -192,9 +207,24 @@ func (tm *TimerManager) Cancel(idOrAll string) int {
 		delete(tm.timers, idOrAll)
 		return 1
 	}
-	return 0
+	n, want := 0, timerName(idOrAll)
+	for k, e := range tm.timers {
+		if timerName(e.info.Label) == want {
+			e.stop.Stop()
+			delete(tm.timers, k)
+			n++
+		}
+	}
+	return n
 }
 
+// timerName is a label without the words people add when they speak.
+func timerName(s string) string {
+	s = strings.ToLower(strings.TrimSpace(s))
+	return strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(s, "the "), " timer"))
+}
+
+// List is every running timer, the next to finish first.
 func (tm *TimerManager) List() []ActiveTimer {
 	tm.mu.Lock()
 	defer tm.mu.Unlock()
@@ -202,5 +232,6 @@ func (tm *TimerManager) List() []ActiveTimer {
 	for _, e := range tm.timers {
 		out = append(out, e.info)
 	}
+	sort.Slice(out, func(i, j int) bool { return out[i].FiresAt.Before(out[j].FiresAt) })
 	return out
 }
