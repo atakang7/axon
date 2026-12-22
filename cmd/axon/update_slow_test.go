@@ -19,7 +19,7 @@ func TestASlowStartIsTriedAgain(t *testing.T) {
 	}
 	real := firstStartLimit
 	t.Cleanup(func() { firstStartLimit = real })
-	firstStartLimit = time.Nanosecond
+	firstStartLimit = -time.Second // over before it began, whatever the clock
 	opts := updateOptions{APIURL: releaseAPIURL(), CurrentVer: "v0.0.1", ExePath: exe, StatePath: state, SkipModelTest: true}
 	if _, err := performUpdate(context.Background(), opts); !errors.Is(err, errSlowStart) {
 		t.Fatalf("got %v", err)
