@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- **A computer that went dark in the middle of work was silence, and silence means all is well.** Now, five minutes after a machine stops answering while something was being worked on there, the user hears it once, where they are: "I can't reach pc. It was still working on shop." A short gap or an idle machine says nothing, and this machine's own sleep does not count as the other one being gone. It does not say whether the work goes on, because nobody can know. Tried with a stand-in machine whose connection is cut, not by pulling a real plug.
+
 - **What you told a terminal died with it.** Voice and phone could keep "never use tabs"; the terminal could only read what they kept. All three now offer the same one tool, written once. It also no longer answers "ok" when it kept or removed nothing. An already open terminal learns of a new fact only when it starts again. Tried with a scripted model, not a real one, so whether a real one keeps the right things is open.
 
 - **Two computers spoke the same result, and the phone rang while you sat at the laptop.** Each machine judged by its own keyboard whether you were there, and what one had told reached the others up to five seconds later. Now the machine you touched last speaks, the others wait, and the phone is called only when you are at none of them. It is the same fact as "that page", asked for only while there is something to tell. A machine without a running voice does not count as a place to be told. Tried with two daemons and stand-in desktops.

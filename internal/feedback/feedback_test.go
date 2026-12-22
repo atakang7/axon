@@ -211,6 +211,7 @@ func (holdWorker) Close() error                        { return nil }
 // cutPlane is another machine whose connection the test can cut.
 type cutPlane struct {
 	control.ControlPlane
+	off    bool
 	mu     sync.Mutex
 	agents []control.AgentState
 	events chan control.FleetEvent
@@ -237,6 +238,9 @@ func (p *cutPlane) Get(ctx context.Context, id string) (control.AgentState, erro
 func (p *cutPlane) Subscribe(ctx context.Context) (<-chan control.FleetEvent, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.off {
+		return nil, errors.New("no answer")
+	}
 	p.events = make(chan control.FleetEvent, 4)
 	context.AfterFunc(ctx, p.cut)
 	return p.events, nil
@@ -326,5 +330,52 @@ func TestResultsOfTheSameMomentAreAllTold(t *testing.T) {
 	})
 	if got != "a.b." {
 		t.Errorf("heard %q", got)
+	}
+}
+
+// A machine that goes dark in the middle of work is not silence: silence means
+// all is well. A short gap, or nothing being worked on, is nobody's business.
+func TestWorkOnAMachineThatWentDarkIsNews(t *testing.T) {
+	was, wasLost := retryEvery, lostAfter
+	retryEvery, lostAfter = 10*time.Millisecond, 100*time.Millisecond
+	defer func() { retryEvery, lostAfter = was, wasLost }()
+	busy := control.AgentState{ID: "a", Project: "shop", Status: control.StatusWorking}
+	for name, c := range map[string]struct {
+		does control.AgentState
+		back bool
+		want string
+	}{
+		"dark at work":  {busy, false, "I can't reach pc. It was still working on shop."},
+		"a short gap":   {busy, true, ""},
+		"dark but idle": {control.AgentState{ID: "a", Project: "shop", Status: control.StatusIdle}, false, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := &cutPlane{}
+			r := New(Mesh{})
+			ctx, cancel := context.WithCancel(context.Background())
+			done := make(chan struct{})
+			go func() { Mesh{}.followOne(ctx, r, p, "pc"); close(done) }()
+			defer func() { cancel(); <-done }()
+			for up := false; !up; time.Sleep(time.Millisecond) {
+				p.mu.Lock()
+				if up = p.events != nil; up { // work that began after it was first seen
+					p.agents = []control.AgentState{c.does}
+					p.events <- control.FleetEvent{Kind: control.EventTurnStarted, AgentID: "a"}
+				}
+				p.mu.Unlock()
+			}
+			time.Sleep(50 * time.Millisecond)
+			p.mu.Lock()
+			p.off = !c.back
+			p.mu.Unlock()
+			p.cut()
+			lctx, stop := context.WithTimeout(ctx, 500*time.Millisecond)
+			defer stop()
+			got := ""
+			_ = r.Listen(lctx, 0, func(n News) error { got += n.Line; return nil })
+			if got != c.want {
+				t.Errorf("heard %q", got)
+			}
+		})
 	}
 }
