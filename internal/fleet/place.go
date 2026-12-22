@@ -106,6 +106,12 @@ func (c *Coordinator) place(ctx context.Context, machine, project string, isNew 
 func (c *Coordinator) spawn(ctx context.Context, spec control.SpawnSpec, isNew bool) (control.AgentState, string, error) {
 	spec.Key = control.NewKey() // the answer can get lost after it started
 	st, at, err := c.spawnNow(ctx, spec, isNew)
+	if err == nil && spec.Seconds > 0 && st.Kind != control.KindLater {
+		if cp, _, err := c.machine(ctx, at); err == nil {
+			_ = cp.Stop(ctx, st.ID)
+		}
+		return control.AgentState{}, at, errors.New("the Axon on " + at + " is an older one, it can't start work at a set time")
+	}
 	if err == nil || c.Local == nil || strings.EqualFold(spec.Machine, "local") {
 		return st, at, err
 	}
@@ -148,6 +154,9 @@ func (c *Coordinator) spawnNow(ctx context.Context, spec control.SpawnSpec, isNe
 		}
 	}
 	spec.Machine = name
+	if spec.Seconds > 0 {
+		spec.Kind = control.KindLater
+	}
 	st, err := cp.Spawn(ctx, spec)
 	return st, name, err
 }

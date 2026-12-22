@@ -138,14 +138,14 @@ func (r *Router) passOn(ctx context.Context, machine string) {
 		}
 		r.dropFirst(machine)
 		if err != nil {
-			r.notTaken(w.Card.Machine, "what you said about "+nameOf(w.Card)+" didn't get through", w.Reply.Text)
+			r.notTaken(w.Card.Machine, w.Card.Machine+" is back", "what you said about "+nameOf(w.Card)+" didn't get through", w.Reply.Text)
 		}
 	}
 }
 
-// notTaken says that a machine is back but refused what waited for it.
-func (r *Router) notTaken(machine, what, said string) {
-	line := machine + " is back, but " + what
+// notTaken says that a machine refused what waited until now.
+func (r *Router) notTaken(machine, now, what, said string) {
+	line := now + ", but " + what
 	first := []rune(strings.TrimSpace(strings.SplitN(strings.TrimSpace(said), "\n", 2)[0]))
 	if len(first) > 80 {
 		first = append(first[:80], '…')

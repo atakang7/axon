@@ -1,9 +1,11 @@
 package fleet
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -11,6 +13,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/atakang7/axon/v2/internal/control"
 )
@@ -22,6 +25,14 @@ type onOff struct {
 	srv       *httptest.Server
 	off, mute atomic.Bool
 	empty     atomic.Bool
+}
+
+func startsNow(t *testing.T, m *onOff) []control.AgentState {
+	t.Helper()
+	if no := m.StartDue(t.Context()); len(no) != 0 {
+		t.Fatal(no)
+	}
+	return agents(t, m)
 }
 
 func newOnOff(t *testing.T, name, project string, peers func() []control.PeerNode) *onOff {
@@ -366,5 +377,106 @@ func TestStopEverythingAndThenGoOn(t *testing.T) {
 	s.back(t)
 	if a := agents(t, s.lab); len(a) != 1 || a[0].Name == "old" {
 		t.Fatalf("%+v", a)
+	}
+}
+
+const inASecond = `{"action":"spawn","project":"my shop","prompt":"fix the cart","seconds":1}`
+
+// "Do it tonight" waits on the computer that will do it, whether that is on,
+// asleep when it is said, or started again in between.
+func TestWorkForLaterStartsAtItsTime(t *testing.T) {
+	for _, off := range []bool{false, true} {
+		s := newShopIsAway(t)
+		file := filepath.Join(t.TempDir(), "later.json")
+		if err := s.lab.KeepLater(file); err != nil {
+			t.Fatal(err)
+		}
+		s.lab.off.Store(off)
+		at := time.Now().Add(time.Second)
+		out, line := s.say(t, inASecond)
+		if !strings.Contains(out, "starts at ") || !strings.Contains(line, "nothing runs yet") {
+			t.Fatal(out, line)
+		}
+		if off {
+			s.lab.off.Store(false)
+			if no := s.back(t); len(no) != 0 {
+				t.Fatal(no)
+			}
+		}
+		if a := agents(t, s.pc); len(a) != 0 {
+			t.Fatalf("it is the lab's: %+v", a)
+		}
+		if a := startsNow(t, s.lab); time.Now().Before(at) && (len(a) != 1 || a[0].Kind != control.KindLater) {
+			t.Fatalf("too early: %+v", a)
+		}
+		if err := s.lab.KeepLater(file); err != nil { // Axon was started again
+			t.Fatal(err)
+		}
+		time.Sleep(time.Until(at.Add(1100 * time.Millisecond)))
+		startsNow(t, s.lab)
+		a := startsNow(t, s.lab)
+		if len(a) != 1 || a[0].Kind != "" || a[0].Cwd != "/there/my-shop" || a[0].LastUserInput != "fix the cart" {
+			t.Fatalf("at its time: %+v", a)
+		}
+	}
+}
+
+func TestWorkForLaterCanBeStoppedAndAddedTo(t *testing.T) {
+	s := newShopIsAway(t)
+	if err := s.lab.KeepLater(filepath.Join(t.TempDir(), "later.json")); err != nil {
+		t.Fatal(err)
+	}
+	s.say(t, inASecond)
+	if out, line := s.say(t, `{"action":"queue","agent_id":"my shop","prompt":"and blue"}`); strings.Contains(line, "FAILED") {
+		t.Fatal(out)
+	}
+	if a := agents(t, s.lab); len(a) != 1 || !strings.Contains(a[0].LastUserInput, "blue") {
+		t.Fatalf("%+v", a)
+	}
+	if out, line := s.say(t, `{"action":"stop","agent_id":"my shop"}`); strings.Contains(line, "FAILED") {
+		t.Fatal(out)
+	}
+	time.Sleep(1100 * time.Millisecond)
+	if a := startsNow(t, s.lab); len(a) != 0 {
+		t.Fatalf("it started: %+v", a)
+	}
+}
+
+// What waits for a computer that is off is ended by a stop said after it.
+func TestStopEndsWhatStillWaits(t *testing.T) {
+	s := newShopIsAway(t)
+	s.lab.off.Store(true)
+	s.say(t, fixIt)
+	if out, line := s.say(t, `{"action":"stop","agent_id":"all","machine":"lab"}`); strings.Contains(line, "FAILED") {
+		t.Fatal(out)
+	}
+	s.lab.off.Store(false)
+	s.back(t)
+	if a := agents(t, s.lab); len(a) != 0 {
+		t.Fatalf("%+v", a)
+	}
+}
+
+// An Axon that knows no set times must not start tonight's work now.
+func TestAnOlderAxonDoesNotStartTooEarly(t *testing.T) {
+	s := newShopIsAway(t)
+	h := control.Handler(s.lab.Manager)
+	old := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			b, _ := io.ReadAll(r.Body)
+			b = []byte(strings.Replace(string(b), `"kind":"later",`, "", 1))
+			r.Body, r.ContentLength = io.NopCloser(bytes.NewReader(b)), int64(len(b))
+		}
+		h.ServeHTTP(w, r)
+	}))
+	defer old.Close()
+	there := &control.HTTPClient{BaseURL: old.URL}
+	s.Coordinator = &Coordinator{Local: there, Resolve: func(string) (control.ControlPlane, string) { return there, "lab" }}
+	out, line := s.say(t, `{"action":"spawn","cwd":"/there/my-shop","prompt":"fix the cart","seconds":60}`)
+	if !strings.Contains(line, "FAILED") || !strings.Contains(out, "older") {
+		t.Fatal(out, line)
+	}
+	if a := agents(t, s.lab); len(a) != 0 {
+		t.Fatalf("it runs: %+v", a)
 	}
 }

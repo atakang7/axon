@@ -81,7 +81,7 @@ func (c *Coordinator) Definitions() []tool.Def {
 					"action":       map[string]any{"type": "string", "enum": []string{"list", "machines", "remind", "spawn", "steer", "queue", "interrupt", "configure", "stop"}},
 					"agent_id":     map[string]any{"type": "string", "description": "Worker name, project or ID as listed. Leave out when the user names none: the one that is working is meant. For stop also a timer's name or ID, or 'timers' for all of them. 'all' for stop only if they said everything: it stops the workers on every machine, unless one is named, and leaves timers"},
 					"name":         map[string]any{"type": "string", "description": "Short worker name on spawn (e.g. 'vlog', 'dad-music'), or what remind is for (e.g. 'pasta')"},
-					"seconds":      map[string]any{"type": "integer", "description": "For remind: how long from now (600 for 10 minutes)"},
+					"seconds":      map[string]any{"type": "integer", "description": "For remind: how long from now (600 for 10 minutes). For spawn only if they want it done later (tonight, at 9, in an hour): how long until it starts"},
 					"runner":       map[string]any{"type": "string", "description": "Which coding agent, by the name the user gave it. Only if the user named one. Otherwise leave it out: Axon picks by what each has done so far"},
 					"want":         map[string]any{"type": "string", "enum": []string{"fast", "cheap"}, "description": "On spawn, only if the user said they want it quick or cheap"},
 					"machine":      map[string]any{"type": "string", "description": "Target machine name (e.g. 'zperson', 'lab'; only if the user named one, or what they mean is on it)"},
@@ -261,6 +261,7 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 		}
 		spec := control.SpawnSpec{
 			Check:         check,
+			Seconds:       in.Seconds,
 			Name:          name,
 			Runner:        named(in.Runner),
 			Want:          in.Want,

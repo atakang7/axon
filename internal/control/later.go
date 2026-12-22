@@ -46,6 +46,7 @@ type laterWork struct {
 	ID   string    `json:"id"`
 	Spec SpawnSpec `json:"spec"`
 	At   time.Time `json:"at"`
+	Due  time.Time `json:"due,omitzero"` // not before this
 }
 
 // KeepLater lets work wait for machines that are away, across restarts.
@@ -102,8 +103,25 @@ func (m *Manager) startLater(spec SpawnSpec) (AgentState, error) {
 	if strings.TrimSpace(spec.InitialPrompt) == "" && spec.End == "" {
 		return AgentState{}, ErrEmptyPrompt
 	}
+	now := time.Now()
+	w := laterWork{Spec: spec, At: now}
+	if spec.Seconds > 0 {
+		w.Due = now.Add(time.Duration(min(spec.Seconds, 1<<30)) * time.Second)
+	}
+	if spec.Key != "" { // asked again, its answer was lost
+		if st, ok := m.started(spec.Key); ok {
+			return st, nil
+		}
+	}
 	l.mu.Lock()
+	if i := slices.IndexFunc(l.Work, func(o laterWork) bool { return spec.Key != "" && o.Spec.Key == spec.Key }); i >= 0 {
+		defer l.mu.Unlock()
+		return m.laterState(l.Work[i]), nil
+	}
 	var at []string
+	if m.isHere(spec.Machine) && !w.Due.IsZero() && spec.Cwd != "" {
+		at = append(at, m.machine)
+	}
 	for machine, has := range l.Places {
 		if spec.Machine != "" && !strings.EqualFold(machine, spec.Machine) || strings.EqualFold(machine, m.machine) {
 			continue
@@ -118,9 +136,7 @@ func (m *Manager) startLater(spec SpawnSpec) (AgentState, error) {
 		slices.Sort(at)
 		return AgentState{}, fmt.Errorf("%w: it could be on %q", ErrNotFound, at)
 	}
-	spec.Kind, spec.Machine = "", at[0]
-	now := time.Now()
-	w := laterWork{Spec: spec, At: now}
+	w.Spec.Kind, w.Spec.Machine, w.Spec.Seconds = "", at[0], 0
 	if w.Spec.Key == "" {
 		w.Spec.Key = NewKey()
 	}
@@ -130,7 +146,13 @@ func (m *Manager) startLater(spec SpawnSpec) (AgentState, error) {
 		}
 		if w.Spec.End != "" { // the last one asked for holds
 			all = slices.DeleteFunc(all, func(o laterWork) bool {
-				return o.Spec.End == w.Spec.End && o.Spec.Machine == w.Spec.Machine && o.Spec.Project == w.Spec.Project
+				if o.Spec.Machine != w.Spec.Machine {
+					return false
+				}
+				if o.Spec.End == "" { // it would start only to be stopped
+					return w.Spec.End == EndStop && (w.Spec.Project == "" || About(w.Spec.Project, o.Spec.Project, o.Spec.Cwd))
+				}
+				return o.Spec.End == w.Spec.End && o.Spec.Project == w.Spec.Project
 			})
 		}
 		return append(all, w)
@@ -138,6 +160,11 @@ func (m *Manager) startLater(spec SpawnSpec) (AgentState, error) {
 		return AgentState{}, err
 	}
 	return m.laterState(w), nil
+}
+
+// isHere tells whether a machine's name means this one.
+func (m *Manager) isHere(name string) bool {
+	return name == "" || strings.EqualFold(name, "local") || strings.EqualFold(name, m.machine)
 }
 
 func (m *Manager) laterState(w laterWork) AgentState {
@@ -149,8 +176,23 @@ func (m *Manager) laterState(w laterWork) AgentState {
 	if name == "" {
 		name = w.Spec.Project
 	}
+	when := "when " + w.Spec.Machine + " is back"
+	if now := time.Now(); w.Due.After(now) {
+		day := "Mon 2 Jan 15:04"
+		if w.Due.Format(time.DateOnly) == now.Format(time.DateOnly) {
+			day = "15:04"
+		}
+		at := "at " + w.Due.Format(day)
+		if m.isHere(w.Spec.Machine) {
+			when = at
+		} else {
+			when = at + ", if " + w.Spec.Machine + " is back by then"
+		}
+	} else if m.isHere(w.Spec.Machine) {
+		when = "now"
+	}
 	return AgentState{Kind: KindLater, ID: w.ID, Name: name, Project: w.Spec.Project, Runner: w.Spec.Runner, Machine: m.machine,
-		Status: StatusWaiting, LastUserInput: told, UpdatedAt: w.At, CurrentStep: what + " when " + w.Spec.Machine + " is back"}
+		Status: StatusWaiting, LastUserInput: told, StartedAt: w.At, UpdatedAt: w.At, CurrentStep: what + " " + when}
 }
 
 func (m *Manager) laterStates() []AgentState {
@@ -273,7 +315,7 @@ func (m *Manager) Back(ctx context.Context, machine string, there *HTTPClient) (
 		if w.Spec.End != "" {
 			err = endThere(ctx, there, w)
 		} else {
-			err = m.startThere(ctx, there, w.Spec, projects)
+			err = m.startThere(ctx, there, w, projects)
 		}
 		if Unanswered(err) {
 			return refused // away again
@@ -316,7 +358,8 @@ func endThere(ctx context.Context, there *HTTPClient, w laterWork) error {
 	return nil
 }
 
-func (m *Manager) startThere(ctx context.Context, there *HTTPClient, spec SpawnSpec, projects []Project) error {
+func (m *Manager) startThere(ctx context.Context, there *HTTPClient, w laterWork, projects []Project) error {
+	spec := w.Spec
 	if spec.Cwd == "" && spec.Project != "" {
 		i := slices.IndexFunc(projects, func(p Project) bool { return SameName(p.Name, spec.Project) })
 		switch {
@@ -335,8 +378,46 @@ func (m *Manager) startThere(ctx context.Context, there *HTTPClient, spec SpawnS
 	spec.NewProject = false
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	_, err := there.Spawn(ctx, spec)
+	if left := time.Until(w.Due); left > 0 { // it waits there from now on
+		spec.Kind, spec.Seconds = KindLater, int(left/time.Second)+1
+	}
+	st, err := there.Spawn(ctx, spec)
+	if err == nil && st.Kind != spec.Kind && spec.Kind != "" {
+		_ = there.Stop(ctx, st.ID)
+		err = errors.New("the Axon there is an older one, it can't start work at a set time")
+	}
 	return err
+}
+
+// StartDue starts the work whose time has come on this machine. A computer that
+// slept through it starts it when it wakes.
+func (m *Manager) StartDue(ctx context.Context) (refused []NotTaken) {
+	l := m.laterKept()
+	if l == nil {
+		return nil
+	}
+	l.turn.Lock()
+	defer l.turn.Unlock()
+	l.mu.Lock()
+	all := slices.Clone(l.Work)
+	l.mu.Unlock()
+	now := time.Now()
+	for _, w := range all {
+		if !m.isHere(w.Spec.Machine) || w.Due.After(now) {
+			continue
+		}
+		_, err := m.Spawn(ctx, w.Spec)
+		if ctx.Err() != nil {
+			return refused
+		}
+		_ = l.change(func(all []laterWork) []laterWork {
+			return slices.DeleteFunc(all, func(o laterWork) bool { return o.ID == w.ID })
+		})
+		if err != nil {
+			refused = append(refused, NotTaken{m.machine, m.laterState(w).Name, w.Spec.InitialPrompt, err})
+		}
+	}
+	return refused
 }
 
 // started finds the agent work with this key already has.

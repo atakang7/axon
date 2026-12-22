@@ -80,7 +80,7 @@ type SpawnSpec struct {
 	Key           string `json:"key,omitempty"`         // the same work asked for twice with one key starts once
 	NewProject    bool   `json:"new_project,omitempty"` // KindLater: Project does not exist yet
 	End           string `json:"end,omitempty"`         // KindLater: EndStop or EndTurn who works on Project there, or on anything
-	Seconds       int    `json:"seconds,omitempty"`     // how long the timer runs
+	Seconds       int    `json:"seconds,omitempty"`     // how long the timer runs, or (KindLater) until the work starts
 	Name          string `json:"name,omitempty"`
 	Runner        string `json:"runner,omitempty"` // "" leaves it to the record
 	Want          string `json:"want,omitempty"`   // "fast" or "cheap", when no runner is named
