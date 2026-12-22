@@ -115,8 +115,8 @@ type EnvDaemon struct {
 	// Together serves /v1/together, what the user's own machines share, when
 	// non-nil.
 	Together http.Handler
-	// Hand serves /v1/hand, what the user last had in front of them here, when
-	// non-nil.
+	// Hand serves /v1/hand, what the user last had in front of them here, and
+	// /v1/hand/here, whether they are here now, when non-nil.
 	Hand http.Handler
 	// Dossier serves /v1/dossier, what axon voice knows about the user, when
 	// non-nil.
@@ -227,6 +227,7 @@ func (d *EnvDaemon) Handler() http.Handler {
 	}
 	if d.Hand != nil {
 		mux.HandleFunc("GET /v1/hand", d.auth(d.Hand.ServeHTTP))
+		mux.HandleFunc("GET /v1/hand/here", d.auth(d.Hand.ServeHTTP))
 	}
 	if d.Preview != nil {
 		mux.HandleFunc("GET /v1/preview", d.auth(d.Preview.ServeHTTP))

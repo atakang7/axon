@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -40,81 +41,136 @@ func frontOf(d desk.DesktopController) (f voice.Front) {
 	return f
 }
 
-// hand is what the user last had in front of them at one machine, and how long
-// ago they touched it.
+// hand is where the user last was: what they had in front of them at one
+// machine, and how long ago they touched it.
 type hand struct {
 	voice.Front
 	Idle time.Duration `json:"idle"`
+	// Hears is whether a result told at that machine reaches them there.
+	Hears bool `json:"hears,omitempty"`
 }
 
 // longAgo stands for a desktop that cannot tell when it was last touched: any
 // machine that can comes first.
 const longAgo = 365 * 24 * time.Hour
 
-// handAt is false where nobody works, such as a server.
-func handAt(d desk.DesktopController) (hand, bool) {
-	idle, err := d.IdleFor()
-	f := frontOf(d)
-	if err != nil {
-		return hand{f, longAgo}, f.Title != ""
-	}
-	return hand{f, idle}, true
-}
-
-// serveHand tells the user's other machines, when one asks: nothing is watched
-// or kept in between.
-func serveHand(d desk.DesktopController, allow func(*http.Request) bool) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if !allow(r) {
-			http.Error(w, "only the user's own machines may ask", http.StatusForbidden)
-			return
-		}
-		h, ok := handAt(d)
-		if !ok {
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(h)
-	}
-}
+// there is whether the user is at that machine to be told something. One that
+// cannot tell counts, or it would never say anything.
+func (h hand) there() bool { return h.Hears && (h.Idle < userAway || h.Idle == longAgo) }
 
 const handWait = 1500 * time.Millisecond
 
-// lastHand is the window the user left at whichever of their machines they
-// touched last. One in private there is nothing, not the next machine's.
-func lastHand(ctx context.Context, d desk.DesktopController, g *together.Group) voice.Front {
+// hands finds the user among their machines. It asks only when somebody wants
+// to know: nothing is watched or kept in between.
+type hands struct {
+	desk  desk.DesktopController
+	group *together.Group // nil: this machine only
+	hears func() bool     // whether a voice listens here
+}
+
+// near is when this machine was last touched, without a look at its windows.
+func (s hands) near() hand {
+	h := hand{Hears: s.hears != nil && s.hears()}
+	var err error
+	if h.Idle, err = s.desk.IdleFor(); err != nil {
+		h.Idle = longAgo
+	}
+	return h
+}
+
+// here is false where nobody works, such as a server.
+func (s hands) here() (hand, bool) {
+	h := s.near()
+	h.Front = frontOf(s.desk)
+	return h, h.Idle != longAgo || h.Title != "" || h.Hears
+}
+
+func (s hands) others(ctx context.Context) []hand {
+	if s.group == nil {
+		return nil
+	}
 	ctx, cancel := context.WithTimeout(ctx, handWait)
 	defer cancel()
 	var mu sync.Mutex
-	var best hand
-	found := false
-	take := func(h hand) {
-		mu.Lock()
-		defer mu.Unlock()
+	var all []hand
+	var wg sync.WaitGroup
+	for _, m := range s.group.Others(ctx) {
+		wg.Go(func() {
+			var h hand
+			if m.Get(ctx, "/v1/hand", &h) == nil {
+				h.Machine = m.Name
+				mu.Lock()
+				defer mu.Unlock()
+				all = append(all, h)
+			}
+		})
+	}
+	wg.Wait()
+	return all
+}
+
+// last is the window the user left at whichever machine they touched last. One
+// in private there is nothing, not the next machine's.
+func (s hands) last(ctx context.Context) voice.Front {
+	best, found := s.here()
+	for _, h := range s.others(ctx) {
 		if !found || h.Idle < best.Idle {
 			best, found = h, true
 		}
 	}
-	var wg sync.WaitGroup
-	wg.Go(func() {
-		if h, ok := handAt(d); ok {
-			take(h)
-		}
-	})
-	if g != nil {
-		for _, m := range g.Others(ctx) {
-			wg.Go(func() {
-				var h hand
-				if m.Get(ctx, "/v1/hand", &h) == nil {
-					h.Machine = m.Name
-					take(h)
-				}
-			})
+	return best.Front
+}
+
+// toldHere is whether this is the machine to tell the user something: they are
+// at it, and were at no other one since.
+func (s hands) toldHere(ctx context.Context) bool {
+	me := s.near()
+	if !me.there() {
+		return false
+	}
+	for _, h := range s.others(ctx) {
+		if h.there() && h.Idle < me.Idle {
+			return false
 		}
 	}
-	wg.Wait()
-	return best.Front
+	return true
+}
+
+// away is whether the user is at none of their machines.
+func (s hands) away() bool {
+	if s.near().there() {
+		return false
+	}
+	for _, h := range s.others(context.Background()) {
+		if h.there() {
+			return false
+		}
+	}
+	return true
+}
+
+// ServeHTTP is GET /v1/hand, for the user's other machines, and
+// GET /v1/hand/here, for this one's voice: may it speak? 204 or 409.
+func (s hands) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if strings.HasSuffix(r.URL.Path, "/here") {
+		if !s.toldHere(r.Context()) {
+			w.WriteHeader(http.StatusConflict)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if s.group == nil || !s.group.Allow(r) {
+		http.Error(w, "only the user's own machines may ask", http.StatusForbidden)
+		return
+	}
+	h, ok := s.here()
+	if !ok {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(h)
 }
 
 // see makes f what is in front of the user.

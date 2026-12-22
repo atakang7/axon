@@ -106,9 +106,11 @@ func runEnv(args []string) error {
 		go kept.Run(ctx, func(t timers.Timer, line string, told func()) { router.Remind(line, t.FiresAt, told) })
 	}
 	go work.Follow(ctx, router)
-	ph := newPhone(mgr, router, group, &places)
-	router.Ask = ph.Ask
-	calls := &phoneCaller{phones: page.phones, added: page.added, news: remoteNews{feedback.Local{Router: router}, &places}, away: awayFrom(router, &places)}
+	// Places away from the computer listen too, but nobody hears them there.
+	user := hands{desk.NewPlatformDesktop(), group, func() bool { return router.Listeners() > int(places.Load()) }}
+	ph := newPhone(mgr, router, group, &places, user)
+	router.Ask, d.Hand = ph.Ask, user
+	calls := &phoneCaller{phones: page.phones, added: page.added, news: remoteNews{feedback.Local{Router: router}, &places}, away: user.away}
 	if group != nil {
 		group.Parts["phone"], group.Parts["calls"] = ph, page.phones
 		calls.mine = func(home string) bool { return group.Mine(jobCalls, home) }
@@ -123,7 +125,7 @@ func runEnv(args []string) error {
 			}
 			return jobs
 		}
-		d.Together, d.Hand = group, serveHand(desk.NewPlatformDesktop(), group.Allow)
+		d.Together = group
 		go group.Run(ctx)
 	}
 	go ph.Run(ctx)

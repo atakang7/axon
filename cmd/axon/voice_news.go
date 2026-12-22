@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"net/http"
 	"time"
 
 	"github.com/atakang7/axon/v2/internal/control"
@@ -38,7 +39,22 @@ type userDesktop struct{}
 
 func (userDesktop) Present() bool {
 	idle, err := desk.NewPlatformDesktop().IdleFor()
-	return err != nil || idle < userAway // unknown counts as here
+	if err == nil && idle >= userAway {
+		return false
+	}
+	// The daemon knows whether they are at another of their machines instead.
+	ctx, cancel := context.WithTimeout(context.Background(), 2*handWait)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, localControlClient().BaseURL+"/v1/hand/here", nil)
+	if err != nil {
+		return true
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return true
+	}
+	res.Body.Close()
+	return res.StatusCode != http.StatusConflict
 }
 
 func (userDesktop) Open(url string) { _ = desk.NewPlatformDesktop().OpenTarget(url) }

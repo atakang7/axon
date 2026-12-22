@@ -4,12 +4,16 @@ package main
 
 import (
 	"encoding/json"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/atakang7/axon/v2/internal/feedback"
 )
 
 // The user left a file of the shop open on the computer and says from the
@@ -153,5 +157,24 @@ func TestThatPageIsOnTheMachineTheyWereLastAt(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(works["pc"], "shop", "style.css")); err == nil {
 		t.Error("the PC's copy was changed")
+	}
+
+	// They walk from the PC to the laptop: only its voice may speak now.
+	e.writeFile(t, filepath.Join(e.root, "pc", "idle"), "90000\n")
+	for _, at := range []string{pcAt, laptopAt} {
+		go feedback.Client{BaseURL: "http://" + at}.Listen(t.Context(), func(feedback.News) {})
+	}
+	speaks := func(at string) bool {
+		res, err := http.Get("http://" + at + "/v1/hand/here")
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		return res.StatusCode == http.StatusNoContent
+	}
+	for end := time.Now().Add(10 * time.Second); !speaks(laptopAt) || speaks(pcAt); time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("laptop speaks: %v, pc speaks: %v", speaks(laptopAt), speaks(pcAt))
+		}
 	}
 }

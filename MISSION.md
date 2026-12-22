@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- **Two computers spoke the same result, and the phone rang while you sat at the laptop.** Each machine judged by its own keyboard whether you were there, and what one had told reached the others up to five seconds later. Now the machine you touched last speaks, the others wait, and the phone is called only when you are at none of them. It is the same fact as "that page", asked for only while there is something to tell. A machine without a running voice does not count as a place to be told. Tried with two daemons and stand-in desktops.
+
 - **The hand is on whichever machine you touched last.** "Make that page blue" from the phone used to look only at the computer that happened to answer the chat. That computer now asks the user's other machines, once per sentence and only then, what was last in front of them (`/v1/hand`, own machines only, nothing kept), and the work goes to the machine and project the page is in. Tried end to end with two daemons, a stand-in chat, stand-in windows and a scripted brain; not with a real desktop or a real model.
 - **Two ways of finding a machine, and they disagreed.** Work meant for the laptop failed with "laptop cannot be reached; reachable: pc, laptop": the voice looked machines up by itself, from who had checked in lately, without the access token, while the daemon knew better. The voice's own lookup is gone; every other machine is now reached through the daemon.
 
