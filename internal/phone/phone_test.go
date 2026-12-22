@@ -295,9 +295,13 @@ func TestNewsGoesToThePhoneOnlyWhenTheComputerDidNotTellIt(t *testing.T) {
 func TestThePairingOfAnOlderAxonIsTakenOver(t *testing.T) {
 	file, known := filepath.Join(t.TempDir(), "phone.json"), stream.New()
 	old := `{"token":"T","chat":7,"after":3,"sent":{"101":{"card":"c"}}}`
-	if err := os.WriteFile(file, []byte(old), 0o600); err != nil {
-		t.Fatal(err)
+	write := func(at time.Time) {
+		if err := errors.Join(os.WriteFile(file, []byte(old), 0o600), os.Chtimes(file, at, at)); err != nil {
+			t.Fatal(err)
+		}
 	}
+	before := time.Now().Add(-time.Hour)
+	write(before)
 	Bring(known, file)
 	p := &Phone{Known: known, Name: "pc"}
 	pair, err := p.paired()
@@ -310,10 +314,15 @@ func TestThePairingOfAnOlderAxonIsTakenOver(t *testing.T) {
 	if err := Disconnect(known); err != nil || Connected(known) {
 		t.Error("still connected")
 	}
-	_ = os.WriteFile(file, []byte(old), 0o600)
+	write(before)
 	Bring(known, file) // an old file never undoes what was said since
 	if Connected(known) {
 		t.Error("connected again")
+	}
+	write(time.Now().Add(time.Second))
+	Bring(known, file) // the older Axon was connected afresh
+	if !Connected(known) {
+		t.Error("the new connection was lost")
 	}
 }
 

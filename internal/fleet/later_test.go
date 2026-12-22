@@ -195,3 +195,20 @@ func TestAnUnknownProjectDoesNotWait(t *testing.T) {
 		t.Fatal("something new on a machine that is off:", line)
 	}
 }
+
+// Adding to work whose worker is gone is new work, also where nobody is home.
+func TestAddingToWorkOnAComputerThatIsOffWaits(t *testing.T) {
+	s := newShopIsAway(t)
+	s.lab.off.Store(true)
+	if out, line := s.say(t, `{"action":"steer","agent_id":"bakery","prompt":"make it blue"}`); !strings.Contains(line, "steer FAILED") || len(agents(t, s.pc)) != 0 {
+		t.Fatal("nobody knows a bakery:", out, line)
+	}
+	if out, line := s.say(t, `{"action":"steer","agent_id":"my shop","prompt":"make it blue"}`); !strings.Contains(line, "nothing runs yet") {
+		t.Fatal(out, line)
+	}
+	s.lab.off.Store(false)
+	s.back(t)
+	if a := agents(t, s.lab); len(a) != 1 || a[0].Cwd != "/there/my-shop" || !strings.Contains(a[0].LastUserInput, "blue") {
+		t.Fatalf("on the lab: %+v", a)
+	}
+}

@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- The same wish about a project on a computer that is off was still an error; it now waits and starts when that computer is back, like any other work. Also: the Windows test of taking over an older Axon's phone connection failed once. The code was right and the test wrong (it made its "old" file after the disconnect, and passed only where file times are coarse); the file now has a truly old date, and a newer connection is checked to count. And the Mac tests did not run for these versions because GitHub had no Mac free, not because of newer saves.
+
 - "And make the shop's button green too", said after the shop's worker was gone, was answered with an error. The wish is about the shop, not about who worked there, so it now becomes new work in that project, on the computer that has it. A name that is no project still gets a plain "nobody is called that", and an unclear one still changes nothing.
 
 - "What is open in the shop terminal?" was answered only from the computer that happened to hear it: from the phone that could be the wrong one, and it said there was no such project. Now the open terminals and projects of all your computers are one list, and a look or a message goes to the computer where the thing is. It uses the way to other computers that sound and screen already had. Not proven: between two real computers.
