@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -119,7 +120,10 @@ func TestNewsIsToldAfterTheClockWasSetBack(t *testing.T) {
 	}
 	m := start()
 	r := New(Mesh{Manager: m})
-	go Mesh{Manager: m}.Follow(ctx, r)
+	var following sync.WaitGroup
+	following.Go(func() { Mesh{Manager: m}.Follow(ctx, r) })
+	defer following.Wait()
+	defer stop()
 	time.Sleep(100 * time.Millisecond) // it has looked at what is there
 	if _, err := m.PublishCard(ctx, control.WorkCard{Headline: "After"}); err != nil {
 		t.Fatal(err)

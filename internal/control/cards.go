@@ -214,7 +214,7 @@ func (m *Manager) ReplyCard(ctx context.Context, cardID string, reply CardReply)
 		}
 		if plainYes(text) {
 			for _, id := range card.With {
-				if _, err := m.Send(ctx, id, SendRequest{Prompt: text, Mode: ModeQueue}); err != nil && !errors.Is(err, ErrNotFound) {
+				if err := m.agree(ctx, id, SendRequest{Prompt: text, Mode: ModeQueue}); err != nil && !errors.Is(err, ErrNotFound) {
 					return WorkCard{}, fmt.Errorf("control: the reply did not reach every agent: %w", err)
 				}
 			}
@@ -253,10 +253,26 @@ func (m *Manager) ReplyCard(ctx context.Context, cardID string, reply CardReply)
 	return card, nil
 }
 
+// agree tells an agent that the user wants it to go on. Work that was to be
+// checked is still to be checked.
+func (m *Manager) agree(ctx context.Context, agentID string, req SendRequest) error {
+	m.mu.RLock()
+	goOn := m.goOn
+	m.mu.RUnlock()
+	if goOn != nil {
+		if took, err := goOn(ctx, agentID); took || err != nil {
+			return err
+		}
+	}
+	_, err := m.Send(ctx, agentID, req)
+	return err
+}
+
 // plainYes is whether the words only agree. Anything with more in them is
 // about the one thing that was asked last.
 func plainYes(s string) bool {
-	words := strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) })
+	s = strings.ReplaceAll(strings.ToLower(s), "keep going", "go on") // but "keep it" leaves it as it is
+	words := strings.FieldsFunc(s, func(r rune) bool { return !unicode.IsLetter(r) })
 	for _, w := range words {
 		if !yesWords[w] {
 			return false
@@ -268,8 +284,10 @@ func plainYes(s string) bool {
 var yesWords = map[string]bool{
 	"yes": true, "yeah": true, "yep": true, "sure": true, "ok": true, "okay": true, "please": true, "approve": true,
 	"go": true, "on": true, "ahead": true, "continue": true, "carry": true, "do": true, "with": true,
+	"try": true, "again": true, "retry": true,
 	"it": true, "them": true, "all": true, "both": true, "of": true,
 	"evet": true, "tamam": true, "olur": true, "devam": true, "et": true, "hepsi": true, "hepsine": true, "lütfen": true,
+	"tekrar": true, "dene": true,
 }
 
 // deliver passes a reply on and returns the agent that has it now: the card's
@@ -295,10 +313,17 @@ func (m *Manager) deliver(ctx context.Context, card WorkCard, reply CardReply) (
 	if text == "" {
 		return card.AgentID, nil
 	}
-	_, err := m.Send(ctx, card.AgentID, SendRequest{
+	req := SendRequest{
 		Prompt: fmt.Sprintf("[User feedback on your result %q]: %s", card.Headline, text),
 		Mode:   reply.Mode,
-	})
+	}
+	var err error
+	// To approve what is still wrong is to take it as it is.
+	if plainYes(reply.Text) || approved && card.VerifyStatus != "fail" {
+		err = m.agree(ctx, card.AgentID, req)
+	} else {
+		_, err = m.Send(ctx, card.AgentID, req)
+	}
 	gone := errors.Is(err, ErrNotFound) || errors.Is(err, ErrAlreadyEnded)
 	if !gone || approved {
 		if gone {

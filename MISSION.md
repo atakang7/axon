@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- **A yes to checked work keeps it checked.** Checked work cut off by a restart ended in a message with nothing to answer, and "keep going" on work that was still wrong went on without its checker. Now it is part of the one question after a restart, and a plain yes ("go on", "keep going", "try again") hires a new checker and goes on with the same work. The test found one more: the old "still not right" was read as evidence against the new work, so it could never pass. Open: an answer with more in it than a yes ("yes, but in blue") reaches the builder and is not checked again.
+
 - **Nothing in Axon is tied to Telegram or Tailscale any more.** Axon knows "a place the user can be reached" (`phone.Kind`) and "the private line between the user's computers" (`node.Network`). Telegram and Tailscale are one piece each under `plug/`, and each is chosen on one line (`phoneKinds`, `private.Net`). Their wording and pages moved with them.
 - **Any program can be a place to reach the user.** `POST /v1/feedback/ask` takes anything the user says and answers with the same brain and memory the phone has; `/news` and `/claim` were already there. A test plays such a program: it asks for a reminder, hears it, claims it once, and is refused the second time.
 - **"Connect my other computer" says one step at a time:** get the private line, sign in, do the same on the other one, put Axon there, connected. Tested with a stand-in, never with two real computers.

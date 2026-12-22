@@ -172,7 +172,7 @@ func TestWorkCutOffByARestartIsToldAndGoesOn(t *testing.T) {
 			t.Fatal(err)
 		}
 		m.KeepCopies(&undo.Store{Dir: copies}, nil)
-		m.TellCutOff()
+		m.TellCutOff(nil)
 		return m, w
 	}
 	first, w := start()
@@ -226,7 +226,7 @@ func TestOneYesGoesOnWithEverythingCutOff(t *testing.T) {
 		if err := m.EnablePersistence(disk); err != nil {
 			t.Fatal(err)
 		}
-		m.TellCutOff()
+		m.TellCutOff(nil)
 		return m, ws
 	}
 	first, ws := start()

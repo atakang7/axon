@@ -98,6 +98,7 @@ type Engine struct {
 	cycles   map[string]*managedCycle
 	pollDur  time.Duration // the first wait between two looks at an agent
 	patience time.Duration // how long a silent machine is waited for
+	cut      map[string]string
 }
 
 type managedCycle struct {
@@ -115,6 +116,7 @@ func NewEngine(local control.ControlPlane, resolve PlaneResolver, persist BlobPe
 		cycles:   map[string]*managedCycle{},
 		pollDur:  40 * time.Millisecond,
 		patience: 2 * time.Minute,
+		cut:      map[string]string{},
 	}
 	if persist != nil {
 		if raw := persist.LoadCyclesBlob(); len(raw) > 0 {
@@ -124,15 +126,12 @@ func NewEngine(local control.ControlPlane, resolve PlaneResolver, persist BlobPe
 				for _, st := range saved {
 					if st.Status == StatusRunning {
 						st.Status = StatusStopped
-						st.Phase = "interrupted_by_restart"
-					}
-					mc := &managedCycle{state: st}
-					if st.Phase == "interrupted_by_restart" && st.FinalCardID == "" {
-						card := e.publishCycleOutcomeCard(local, mc, st.BuilderAgentID, nil, StatusError, st.CurrentRound, "stopped: Axon restarted in the middle of the work")
-						mc.state.FinalCardID = card.ID
+						st.Phase = cutOff
+						e.cut[st.BuilderAgentID] = st.Goal
 						// Nobody would hear its verdict any more.
 						go e.dismiss(st)
 					}
+					mc := &managedCycle{state: st}
 					e.cycles[st.ID] = mc
 					var n uint64
 					if _, err := fmt.Sscanf(st.ID, "cycle-%d", &n); err == nil && n > maxSeq {
@@ -145,6 +144,80 @@ func NewEngine(local control.ControlPlane, resolve PlaneResolver, persist BlobPe
 		}
 	}
 	return e
+}
+
+// cutOff is the phase of a Cycle that a restart ended.
+const cutOff = "interrupted_by_restart"
+
+// CutOff is the work that the last restart ended: the agent and its goal.
+func (e *Engine) CutOff() map[string]string { return e.cut }
+
+// GoOn goes on with the last Cycle of a builder, if that ended before the work
+// was right: a restart ended it, something broke, or the rounds ran out. What
+// is made then is checked like before.
+func (e *Engine) GoOn(ctx context.Context, builderID string) (bool, error) {
+	var mc *managedCycle
+	for _, st := range e.List() { // newest first
+		if st.BuilderAgentID == builderID {
+			if st.Status == StatusError || st.Status == StatusNeedsHuman || st.Phase == cutOff {
+				e.mu.RLock()
+				mc = e.cycles[st.ID]
+				e.mu.RUnlock()
+			}
+			break
+		}
+	}
+	if mc == nil {
+		return false, nil
+	}
+	builder, err := e.local.Get(ctx, builderID)
+	if err != nil || builder.Status == control.StatusStopped {
+		return false, nil // gone: somebody new takes it over
+	}
+	mc.mu.Lock()
+	st := mc.state
+	mc.state.Status = StatusRunning // a second yes finds nothing to do
+	mc.mu.Unlock()
+	if st.Status == StatusRunning {
+		return true, nil
+	}
+	verifier, err := e.hire(ctx, builder, control.Check{Runner: st.Verifier.Runner, Machine: st.Verifier.Machine, Model: st.Verifier.Model})
+	mc.mu.Lock()
+	if err != nil {
+		mc.state.Status = st.Status
+		mc.mu.Unlock()
+		return true, err
+	}
+	mc.state.VerifierAgentID = verifier.id
+	mc.state.CurrentRound, mc.state.Phase = 1, "building"
+	mc.state.FinalCardID, mc.state.LastError = "", ""
+	mc.state.UpdatedAt = time.Now()
+	mc.mu.Unlock()
+	e.save()
+	first := "The user wants you to go on with this work, which ended before it was right. See what is there already.\nGoal: " + st.Goal
+	if n := len(st.Rounds); n > 0 && st.Rounds[n-1].VerifierVerdict == "REVISE" {
+		first += "\n\nWhat the check last found wrong:\n" + st.Rounds[n-1].VerifierNotes
+	}
+	go e.runLoop(context.Background(), mc, member{e.local, builderID}, verifier, first)
+	return true, nil
+}
+
+// hire starts the agent that checks a builder's work.
+func (e *Engine) hire(ctx context.Context, builder control.AgentState, check control.Check) (member, error) {
+	there := e.plane(ctx, check.Machine)
+	if there == nil {
+		return member{}, fmt.Errorf("%s cannot be reached to check the work, so nothing was started", check.Machine)
+	}
+	look := control.SpawnSpec{Name: builder.Name + " check", For: builder.ID, Role: RoleVerifier, Runner: check.Runner,
+		Machine: check.Machine, Project: builder.Project, Cwd: builder.Cwd, Model: check.Model, NoReasoning: true}
+	if there != e.local {
+		look.Cwd = "" // a path here means nothing there: the project is found by name
+	}
+	verifier, err := there.Spawn(ctx, look)
+	if err != nil {
+		return member{}, fmt.Errorf("the checking agent (%s) did not start: %w", check.Runner, err)
+	}
+	return member{there, verifier.ID}, nil
 }
 
 // dismiss stops the checking agent of a Cycle that a restart ended.
@@ -194,8 +267,7 @@ func (e *Engine) Start(ctx context.Context, spec control.SpawnSpec) (control.Age
 		check.Rounds = 3
 	}
 	check.Rounds = min(check.Rounds, 8)
-	there := e.plane(ctx, check.Machine)
-	if there == nil {
+	if e.plane(ctx, check.Machine) == nil { // before anything is built
 		return none, fmt.Errorf("%s cannot be reached to check the work, so nothing was started", check.Machine)
 	}
 
@@ -204,15 +276,10 @@ func (e *Engine) Start(ctx context.Context, spec control.SpawnSpec) (control.Age
 	if err != nil {
 		return none, err
 	}
-	look := control.SpawnSpec{Name: builder.Name + " check", For: builder.ID, Role: RoleVerifier, Runner: check.Runner,
-		Machine: check.Machine, Project: builder.Project, Cwd: builder.Cwd, Model: check.Model, NoReasoning: true}
-	if there != e.local {
-		look.Cwd = "" // a path here means nothing there: the project is found by name
-	}
-	verifier, err := there.Spawn(ctx, look)
+	verifier, err := e.hire(ctx, builder, check)
 	if err != nil {
 		_ = e.local.Stop(context.WithoutCancel(ctx), builder.ID)
-		return none, fmt.Errorf("the checking agent (%s) did not start: %w", check.Runner, err)
+		return none, err
 	}
 
 	now := time.Now()
@@ -225,7 +292,7 @@ func (e *Engine) Start(ctx context.Context, spec control.SpawnSpec) (control.Age
 		Builder:         StageRunner{Runner: builder.Runner, Model: builder.Model},
 		Verifier:        StageRunner{Runner: check.Runner, Machine: check.Machine, Model: check.Model},
 		BuilderAgentID:  builder.ID,
-		VerifierAgentID: verifier.ID,
+		VerifierAgentID: verifier.id,
 		CurrentRound:    1,
 		MaxRounds:       check.Rounds,
 		Phase:           "building",
@@ -237,7 +304,7 @@ func (e *Engine) Start(ctx context.Context, spec control.SpawnSpec) (control.Age
 	e.cycles[mc.state.ID] = mc
 	e.mu.Unlock()
 	e.save()
-	go e.runLoop(context.Background(), mc, member{e.local, builder.ID}, member{there, verifier.ID})
+	go e.runLoop(context.Background(), mc, member{e.local, builder.ID}, verifier, "Goal: "+goal)
 	builder.Status = control.StatusWorking
 	return builder, nil
 }
@@ -288,15 +355,15 @@ func (e *Engine) giveUp(mc *managedCycle, builder member, prev *control.WorkCard
 	e.end(mc, StatusError, "error", card.ID, fmt.Sprintf("round %d: %v", round, err))
 }
 
-func (e *Engine) runLoop(ctx context.Context, mc *managedCycle, builder, verifier member) {
+func (e *Engine) runLoop(ctx context.Context, mc *managedCycle, builder, verifier member, first string) {
 	mc.mu.Lock()
 	specSnap := mc.state
 	mc.mu.Unlock()
 	defer verifier.stop()
 
 	nextBuildPrompt := fmt.Sprintf(
-		"[Cycle %s — Round 1/%d Builder]\nGoal: %s\n\nBuild and verify the requested changes cleanly in the workspace. Start or test any relevant preview/tests and summarize concretely what you built.",
-		specSnap.ID, specSnap.MaxRounds, specSnap.Goal,
+		"[Cycle %s — Round 1/%d Builder]\n%s\n\nBuild and verify the requested changes cleanly in the workspace. Start or test any relevant preview/tests and summarize concretely what you built.",
+		specSnap.ID, specSnap.MaxRounds, first,
 	)
 
 	var lastCard *control.WorkCard
@@ -448,7 +515,8 @@ func latestCardForAgent(ctx context.Context, cp control.ControlPlane, agentID st
 		return nil
 	}
 	for i := range cards {
-		if strings.EqualFold(cards[i].AgentID, agentID) {
+		// How a Cycle came out says nothing about what was made since.
+		if strings.EqualFold(cards[i].AgentID, agentID) && cards[i].CycleID == "" {
 			cpCard := cards[i]
 			return &cpCard
 		}

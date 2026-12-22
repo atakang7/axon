@@ -182,7 +182,7 @@ func TestWhatTheUserSaysCorrectsTheRecord(t *testing.T) {
 func TestWeakWorkIsCheckedByItself(t *testing.T) {
 	m := crew(t, nil, "axon")
 	var got SpawnSpec
-	m.SetChecked(func(_ context.Context, s SpawnSpec) (AgentState, error) { got = s; return AgentState{}, nil })
+	m.SetChecked(func(_ context.Context, s SpawnSpec) (AgentState, error) { got = s; return AgentState{}, nil }, nil)
 	picked(t, m, SpawnSpec{Name: "a", InitialPrompt: "fix the login page"})
 	if got.Check != nil {
 		t.Fatal("checked with nothing on record")

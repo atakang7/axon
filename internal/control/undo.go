@@ -108,12 +108,13 @@ const NothingChanged = "no file changed"
 const maxDiff = 12000
 
 // TellCutOff tells the user about the work a restart or a power cut ended, and
-// the agent that did it. Call it once, when everything else is set.
-func (m *Manager) TellCutOff() {
+// the agent that did it. checked are the agents whose checked work ended, and
+// what it was. Call it once, when everything else is set.
+func (m *Manager) TellCutOff(checked map[string]string) {
 	m.mu.RLock()
 	var cut []*managedWorker
 	for _, w := range m.workers {
-		if w.state.Unfinished != "" {
+		if w.state.Unfinished != "" || checked[w.state.ID] != "" {
 			cut = append(cut, w)
 		}
 	}
@@ -122,18 +123,25 @@ func (m *Manager) TellCutOff() {
 	// Asked once, about all of them: one yes has to be enough.
 	var ids []string
 	for _, w := range cut {
-		if !w.state.Round {
+		if !w.state.Round || checked[w.state.ID] != "" {
 			ids = append(ids, w.state.ID)
 		}
 	}
 	told := 0
 	for _, w := range cut {
 		w.mu.Lock()
-		was, checked := w.state.Unfinished, w.state.Round
+		was, step, goal := w.state.Unfinished, w.state.Round, checked[w.state.ID]
+		if goal == "" {
+			goal = w.state.LastUserInput
+		} else {
+			step = false
+		}
 		w.state.Unfinished = ""
-		w.state.Note = "[Axon was restarted while you worked on what follows, so it is not finished. See what is there already before you go on with it.]\n" + was + "\n\n[The user now says:]\n"
+		if was != "" {
+			w.state.Note = "[Axon was restarted while you worked on what follows, so it is not finished. See what is there already before you go on with it.]\n" + was + "\n\n[The user now says:]\n"
+		}
 		w.mu.Unlock()
-		if !checked { // whoever has it checked tells the user
+		if !step { // a step means nothing to the user
 			told++
 			question, with := "", []string(nil)
 			if told == len(ids) {
@@ -146,7 +154,7 @@ func (m *Manager) TellCutOff() {
 				if files != "" {
 					files = ", after " + files + " changed"
 				}
-				return fmt.Sprintf("I was cut off by a restart%s, while working on: %s", files, clipText(w.state.LastUserInput, 100))
+				return fmt.Sprintf("I was cut off by a restart%s, while working on: %s", files, clipText(goal, 100))
 			}, question, with...)
 		}
 	}

@@ -34,6 +34,7 @@ type Manager struct {
 	store     *state.Store
 	proofHook ProofHook
 	checked   func(context.Context, SpawnSpec) (AgentState, error)
+	goOn      func(context.Context, string) (bool, error)
 	timers    *timers.Store
 	copies    *undo.Store
 	workDir   func(AgentState) string
@@ -143,9 +144,11 @@ func (m *Manager) SetProofHook(fn ProofHook) {
 }
 
 // SetChecked registers who runs work that is to be checked (SpawnSpec.Check).
-func (m *Manager) SetChecked(fn func(context.Context, SpawnSpec) (AgentState, error)) {
+// goOn goes on with an agent's checked work that ended before it was right,
+// and reports whether there was any.
+func (m *Manager) SetChecked(fn func(context.Context, SpawnSpec) (AgentState, error), goOn func(ctx context.Context, agentID string) (bool, error)) {
 	m.mu.Lock()
-	m.checked = fn
+	m.checked, m.goOn = fn, goOn
 	m.mu.Unlock()
 }
 

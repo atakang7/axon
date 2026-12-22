@@ -108,7 +108,7 @@ func TestARestartLeavesNoCheckerBehind(t *testing.T) {
 	defer mgr.Stop(context.Background(), "all")
 	b, _ := mgr.Spawn(context.Background(), control.SpawnSpec{Name: "b"})
 	v, _ := mgr.Spawn(context.Background(), control.SpawnSpec{Name: "b check", Role: RoleVerifier, For: b.ID})
-	disk := &slowDisk{last: []byte(`[{"id":"cycle-1","status":"running","builder_agent_id":"` + b.ID + `","verifier_agent_id":"` + v.ID + `"}]`)}
+	disk := &slowDisk{last: []byte(`[{"id":"cycle-1","status":"running","goal":"make it blue","builder_agent_id":"` + b.ID + `","verifier_agent_id":"` + v.ID + `"}]`)}
 	eng := NewEngine(mgr, nil, disk)
 	eventually(t, "only the builder left", func() bool {
 		l, _ := mgr.List(context.Background())
@@ -117,8 +117,9 @@ func TestARestartLeavesNoCheckerBehind(t *testing.T) {
 	if st := eng.List()[0]; st.Status != StatusStopped || !strings.Contains(st.Phase, "restart") {
 		t.Fatalf("%+v", st)
 	}
-	NewEngine(mgr, nil, disk) // a second restart has nothing new to say
-	if cards, _ := mgr.ListCards(context.Background(), true); len(cards) != 1 || !strings.Contains(cards[0].Headline, "restarted") || cards[0].CycleID == "" {
+	mgr.TellCutOff(eng.CutOff())
+	mgr.TellCutOff(NewEngine(mgr, nil, disk).CutOff()) // a second restart has nothing new to say
+	if cards, _ := mgr.ListCards(context.Background(), true); len(cards) != 1 || !strings.Contains(cards[0].Headline, "working on: make it blue") || cards[0].Question != "Shall I go on?" {
 		t.Fatalf("the user is told %+v", cards)
 	}
 }
@@ -145,5 +146,87 @@ func TestCheckedWorkThatBreaksIsTold(t *testing.T) {
 			t.Errorf("the user is told %+v", cards)
 		}
 		_ = mgr.Stop(context.Background(), "all")
+	}
+}
+
+// Work that ended before it was right goes on with one yes, and is still
+// checked. Nothing starts when the user leaves it as it is.
+func TestAYesGoesOnWithCheckedWork(t *testing.T) {
+	for _, c := range []struct {
+		end   string // how the first try ends
+		reply control.CardReply
+		on    bool
+	}{
+		{"restart", control.CardReply{Text: "yes"}, true},
+		{"restart", control.CardReply{Action: "approve"}, true},
+		{"wrong", control.CardReply{Text: "Keep going!"}, true},
+		{"broken", control.CardReply{Text: "try again"}, true},
+		{"wrong", control.CardReply{Text: "leave it as it is"}, false},
+		{"wrong", control.CardReply{Text: "keep it"}, false},
+		{"wrong", control.CardReply{Action: "approve"}, false},
+	} {
+		t.Run(c.end+" "+c.reply.Text+c.reply.Action, func(t *testing.T) {
+			ctx := context.Background()
+			var again atomic.Bool // the first try is over
+			built := make(chan string, 20)
+			mgr := control.NewManager("m", func(_ context.Context, s control.SpawnSpec, _ string) (control.WorkerHandle, error) {
+				return funcWorker(func(p string) (string, error) {
+					switch {
+					case s.Role != RoleVerifier:
+						built <- p
+						return "built", nil
+					case again.Load():
+						return "VERDICT: PASS", nil
+					case c.end == "broken":
+						return "", errors.New("out of credit")
+					}
+					return "VERDICT: REVISE\nthe footer is red", nil
+				}), nil
+			})
+			defer mgr.Stop(ctx, "all")
+			b, err := mgr.Spawn(ctx, control.SpawnSpec{Name: "shop", Cwd: t.TempDir()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			disk := &slowDisk{}
+			if c.end == "restart" {
+				disk.last = []byte(`[{"id":"cycle-1","goal":"make it blue","max_rounds":2,"status":"running","builder_agent_id":"` + b.ID + `","verifier":{"runner":"axon"}}]`)
+			}
+			eng := NewEngine(mgr, nil, disk)
+			eng.pollDur = time.Millisecond
+			mgr.SetChecked(eng.Start, eng.GoOn)
+			mgr.TellCutOff(eng.CutOff())
+			if c.end != "restart" {
+				if _, err := mgr.Spawn(ctx, control.SpawnSpec{Name: "shop", InitialPrompt: "make it blue", Check: &control.Check{Rounds: 1}}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			eventually(t, "the first try ends", func() bool { return eng.Running() == 0 && eng.List()[0].Status != StatusRunning })
+			cards, _ := mgr.ListCards(ctx, false)
+			if len(cards) != 1 {
+				t.Fatalf("the user is told %+v", cards)
+			}
+			for len(built) > 0 {
+				<-built
+			}
+			again.Store(true)
+			if _, err := mgr.ReplyCard(ctx, cards[0].ID, c.reply); err != nil {
+				t.Fatal(err)
+			}
+			heard := <-built
+			if !c.on {
+				if strings.Contains(heard, "Goal:") || eng.List()[0].Status == StatusRunning || eng.List()[0].Status == StatusPassed {
+					t.Fatalf("it went on: %q", heard)
+				}
+				return
+			}
+			if !strings.Contains(heard, "Goal: make it blue") || c.end == "wrong" && !strings.Contains(heard, "the footer is red") {
+				t.Errorf("the builder heard %q", heard)
+			}
+			eventually(t, "it is right now", func() bool { return eng.List()[0].Status == StatusPassed })
+			if l := eng.List(); len(l) != 1 {
+				t.Errorf("%d works, not one", len(l))
+			}
+		})
 	}
 }
