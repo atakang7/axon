@@ -19,6 +19,7 @@ import (
 
 	axon "github.com/atakang7/axon/v2"
 	"github.com/atakang7/axon/v2/internal/control"
+	"github.com/atakang7/axon/v2/internal/desk"
 	"github.com/atakang7/axon/v2/internal/feedback"
 	"github.com/atakang7/axon/v2/internal/phone"
 	"github.com/atakang7/axon/v2/internal/site"
@@ -201,16 +202,28 @@ func phoneCmd(args []string) error {
 	if len(args) > 0 {
 		return errors.New("usage: axon env phone [off]")
 	}
-	fmt.Print("In Telegram, open @BotFather, send /newbot and pick any name.\nPaste the token it gives you here: ")
-	line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
-	token := strings.TrimSpace(line)
-	if token == "" {
-		return errors.New("no token given")
-	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
+	var d desk.DesktopController
+	if desk.HasDesktop() {
+		d = desk.NewPlatformDesktop()
+	}
+	fmt.Println(askForBot(d))
+	fmt.Print("Copy the token it gives you, or paste it here: ")
+	typed := make(chan string, 1)
+	go func() {
+		line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+		typed <- strings.TrimSpace(line)
+	}()
+	token, err := takeToken(ctx, d, typed)
+	if err != nil {
+		return err
+	}
 	if err := phone.Pair(ctx, phone.Bot{Token: token, Base: telegramURL()}, phoneFile(), func(link string) {
-		fmt.Println("\nNow open this on your phone and press Start:\n\n  " + link + "\n")
+		fmt.Println("\nNow press Start in Telegram, here or on your phone:\n\n  " + link + "\n")
+		if d != nil {
+			_ = d.OpenTarget(link)
+		}
 	}); err != nil {
 		return err
 	}

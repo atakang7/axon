@@ -414,6 +414,7 @@ type voiceHub struct {
 	key        string
 	ctl        *voiceCtl
 	folding    atomic.Bool // true while async memory fold is running
+	pairing    atomic.Bool // a phone is being connected
 	mu         sync.Mutex
 	mem        *voice.CompanionMemory
 	spool      *audio.WALSpool

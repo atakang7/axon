@@ -28,6 +28,9 @@ type Toolset struct {
 	Vision  VisionChecker
 	// Send gives the user a file where they are, when that is not here.
 	Send func(ctx context.Context, path string) error
+	// ConnectPhone begins connecting the user's phone and returns what they
+	// have to do now. The rest goes on by itself.
+	ConnectPhone func(again bool) (string, error)
 }
 
 // NewDefaultToolset creates a Toolset wired to the current OS's native adapters.
@@ -45,10 +48,21 @@ func NewDefaultToolset(kept Timers, vision VisionChecker) *Toolset {
 
 // Definitions returns the 6 direct PC/Browser/Web/Timer tools offered to Voice.
 func (ts *Toolset) Definitions() []ToolDef {
-	if ts.Send == nil {
-		return deskTools
+	tools := slices.Clip(deskTools)
+	if ts.ConnectPhone != nil {
+		tools = append(tools, ToolDef{
+			Name:        "connect_phone",
+			Description: "Connect the user's phone, so that they can talk to you there and hear when something is done while they are away. It opens Telegram on this computer and does the rest itself. Only when they ask for it.",
+			Parameters: map[string]any{
+				"type":       "object",
+				"properties": map[string]any{"again": map[string]any{"type": "boolean", "description": "Set true only if a phone is connected and they want another one instead"}},
+			},
+		})
 	}
-	return append(slices.Clip(deskTools), ToolDef{
+	if ts.Send == nil {
+		return tools
+	}
+	return append(tools, ToolDef{
 		Name:        "send_to_phone",
 		Description: "Send the user a picture of this computer's screen, or a picture or file from it, in the chat they are writing from. Use it when they want to see or have it, not when they ask about it.",
 		Parameters: map[string]any{
@@ -146,7 +160,7 @@ var deskTools = []ToolDef{
 // CanHandle reports whether toolName belongs to Toolset.
 func (ts *Toolset) CanHandle(toolName string) bool {
 	switch toolName {
-	case "pc_audio", "pc_apps", "browser_act", "inspect_visual", "pc_check", "web_lookup", "send_to_phone":
+	case "pc_audio", "pc_apps", "browser_act", "inspect_visual", "pc_check", "web_lookup", "send_to_phone", "connect_phone":
 		return true
 	}
 	return false
@@ -155,6 +169,21 @@ func (ts *Toolset) CanHandle(toolName string) bool {
 // Execute runs one desk tool and returns (jsonResult, humanReceipt).
 func (ts *Toolset) Execute(ctx context.Context, toolName, rawArgs string) (string, string) {
 	switch toolName {
+	case "connect_phone":
+		var in struct {
+			Again bool `json:"again"`
+		}
+		_ = json.Unmarshal([]byte(rawArgs), &in)
+		if ts.ConnectPhone == nil {
+			return `{"error":"they have to be at the computer for this"}`, "connect_phone unavailable"
+		}
+		next, err := ts.ConnectPhone(in.Again)
+		if err != nil {
+			return errJSON(err), "connect_phone: " + err.Error()
+		}
+		b, _ := json.Marshal(map[string]any{"begun": true, "connected": false, "tell_the_user": next})
+		return string(b), "began connecting the phone"
+
 	case "send_to_phone":
 		var in struct {
 			Path string `json:"path"`

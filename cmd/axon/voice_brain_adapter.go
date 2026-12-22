@@ -346,6 +346,9 @@ func (j *voiceHub) ensureBrain(newPl func(rate int) (voicePlayer, error)) (*voic
 	}
 	if j.deskTools == nil {
 		j.deskTools = desk.NewDefaultToolset(localTimers(), openRouterVisionChecker(j.key))
+		if j.ctl != nil && desk.HasDesktop() { // the voice at the computer
+			j.deskTools.ConnectPhone = j.connectPhone
+		}
 	}
 	if j.fleetCoord == nil {
 		sessions := fleet.NewSessionBridge("http://"+axon.LocalEnvAddr(), voiceDir())

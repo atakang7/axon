@@ -103,6 +103,14 @@ Machines of other users, tagged servers and whatever answers on the local
 network get none of this, even when axon can run commands on them. Name an
 address in `AXON_OWN` on both sides to include it.
 
+## Your phone
+
+Say "connect my phone" to axon voice, or run `axon env phone`. Axon opens
+Telegram, where you name a bot of your own, and picks up the token when you copy
+it. From then on you can write or talk to Axon there, send it files, and hear
+when something is done while you are not at the computer. "Stop" ends what it is
+doing, and `axon env phone off` disconnects.
+
 ## Settings
 
 | Variable | Meaning |

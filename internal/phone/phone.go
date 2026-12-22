@@ -578,6 +578,15 @@ func Pair(ctx context.Context, bot Bot, file string, show func(link string)) err
 	return ctx.Err()
 }
 
+// Refused reports that Telegram answered no, and not that it was out of reach.
+func Refused(err error) bool { return refused(err) }
+
+// Connected reports whether a phone is connected.
+func Connected(file string) bool {
+	p, err := load(file)
+	return err == nil && p.Token != "" && p.Chat != 0
+}
+
 func load(file string) (Pairing, error) {
 	var p Pairing
 	data, err := atomicfile.Read(file)
