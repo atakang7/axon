@@ -56,7 +56,8 @@ type AgentState struct {
 	CurrentTool   string      `json:"current_tool,omitempty"`
 	QueueDepth    int         `json:"queue_depth,omitempty"`
 	Turn          int         `json:"turn,omitempty"`
-	Round         bool        `json:"round,omitempty"` // this turn is a step of checked work: its outcome is for the user, the step is not
+	Round         bool        `json:"round,omitempty"`  // this turn is a step of checked work: its outcome is for the user, the step is not
+	Halted        bool        `json:"halted,omitempty"` // the user broke off what it was at, and it got nothing new since
 	LastUserInput string      `json:"last_user_input,omitempty"`
 	Look          bool        `json:"look,omitempty"`       // it is only answering a question
 	Unfinished    string      `json:"unfinished,omitempty"` // all it was told for the work in progress; "" once that ended

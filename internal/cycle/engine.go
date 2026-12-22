@@ -376,6 +376,10 @@ func (m member) stop() { _ = m.Stop(context.Background(), m.id) }
 // errLetGo means that somebody stopped one of the two. Then both are done.
 var errLetGo = errors.New("stopped")
 
+// errHalted means that the user broke off what one of the two was at. That ends
+// the checked work, and the builder stays for whatever they say next.
+var errHalted = errors.New("broken off")
+
 // errMore means that the user said something while one of the two was busy.
 var errMore = errors.New("the user said more")
 
@@ -388,8 +392,10 @@ func (mc *managedCycle) saidMore() bool {
 
 // giveUp ends a Cycle that cannot go on, and says so. Being stopped is no failure.
 func (e *Engine) giveUp(mc *managedCycle, builder, broke member, prev *control.WorkCard, what string, round int, err error) {
-	if errors.Is(err, errLetGo) {
-		builder.stop()
+	if errors.Is(err, errLetGo) || errors.Is(err, errHalted) {
+		if errors.Is(err, errLetGo) {
+			builder.stop()
+		}
 		e.end(mc, StatusStopped, "stopped", "", "")
 		return
 	}
@@ -594,6 +600,10 @@ func (e *Engine) runAndWaitTurn(ctx context.Context, mc *managedCycle, who, part
 	if err != nil {
 		return before, err
 	}
+	other, err := look(partner)
+	if err != nil {
+		return before, err
+	}
 	if _, err := who.Send(ctx, who.id, control.SendRequest{Prompt: prompt, Mode: mode, Continues: true, Round: true, About: about, Wrong: wrong}); err != nil {
 		if errors.Is(err, control.ErrNotFound) {
 			err = errLetGo
@@ -604,9 +614,10 @@ func (e *Engine) runAndWaitTurn(ctx context.Context, mc *managedCycle, who, part
 		time.Sleep(pause)
 		pause = min(pause*3/2, time.Second)
 		cur, err := look(who)
-		if err == nil {
-			_, err = look(partner)
+		if err != nil {
+			return cur, err
 		}
+		now, err := look(partner)
 		if err != nil {
 			return cur, err
 		}
@@ -615,6 +626,8 @@ func (e *Engine) runAndWaitTurn(ctx context.Context, mc *managedCycle, who, part
 		}
 		began, resting := cur.Turn > before.Turn, cur.QueueDepth == 0
 		switch {
+		case cur.Halted && (began || !before.Halted), now.Halted && !other.Halted:
+			return cur, errHalted
 		case began && cur.Status == control.StatusError:
 			return cur, errors.New(cur.LastError)
 		case began && resting && cur.Status == control.StatusIdle:

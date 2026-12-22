@@ -706,6 +706,7 @@ func (m *Manager) runWorkerLoop(w *managedWorker) {
 		}
 		w.state.Status = StatusWorking
 		w.state.Turn++
+		w.state.Halted = false
 		w.state.Round, w.state.Look = next.round, next.look
 		w.state.CurrentStep = "thinking"
 		w.state.CurrentTool = ""
@@ -1094,6 +1095,7 @@ func (m *Manager) Interrupt(_ context.Context, agentID string) error {
 		return ErrAlreadyEnded
 	}
 	w.queue = nil
+	w.state.Halted = true
 	if w.state.Status == StatusWorking {
 		w.state.Status = StatusInterrupting
 		w.endTurn()

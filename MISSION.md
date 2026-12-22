@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- Breaking off a worker in the middle of checked work counted as "finished": the checker went on to judge half a job. Now breaking off either of the two ends the checked work, nothing half done is told as an outcome, and the builder is still there for whatever is said next.
+
 - `axon update` asked the AI a question before it let a new version in. So somebody without a key, over their limit or offline could not update, and paid for it otherwise. The updates that go in by themselves never did this, so they and this one now check the same: the right file, and that it starts.
 
 - Three other parts kept a list of the workers there are, so a new one would have needed four changes, and "Claude Code" with a space was nobody. Now a worker brings the names it goes by, everything else asks, and a name nobody goes by is answered with who is here. What a job was given to "Claude Code" also counts for Claude's record, which it did not. The list of a user's sessions no longer peeks into another program's folder.

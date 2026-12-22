@@ -75,6 +75,48 @@ func TestOneStopEndsCheckedWork(t *testing.T) {
 	}
 }
 
+// Breaking off either of the two ends checked work too: half of it is never
+// checked, or told as finished. The builder stays for the user's next words.
+func TestBreakingOffEndsCheckedWork(t *testing.T) {
+	for _, during := range []string{"building", "verifying"} {
+		for _, target := range []string{"builder", "verifier"} {
+			t.Run(during+" "+target, func(t *testing.T) {
+				busy := make(chan string, 4)
+				mgr := control.NewManager("m", func(_ context.Context, s control.SpawnSpec, _ string) (control.WorkerHandle, error) {
+					w := patientWorker{busy: busy, role: s.Role}
+					if during == "verifying" && s.Role != RoleVerifier {
+						w.busy = nil
+					}
+					return w, nil
+				})
+				defer mgr.Stop(context.Background(), "all")
+				eng := NewEngine(mgr, nil, mgr)
+				eng.pollDur = time.Millisecond
+				b, err := eng.Start(context.Background(), control.SpawnSpec{InitialPrompt: "g", Check: &control.Check{}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				<-busy
+				id := map[string]string{"builder": b.ID, "verifier": eng.List()[0].VerifierAgentID}[target]
+				if err := mgr.Interrupt(context.Background(), id); err != nil {
+					t.Fatal(err)
+				}
+				eventually(t, "ended", func() bool { return eng.List()[0].Status != StatusRunning })
+				if st := eng.List()[0]; st.Status != StatusStopped || st.LastError != "" {
+					t.Fatalf("status %s, error %q", st.Status, st.LastError)
+				}
+				if cards, _ := mgr.ListCards(context.Background(), false); len(cards) > 0 && cards[0].CycleID != "" {
+					t.Fatalf("told as an outcome: %q", cards[0].Headline)
+				}
+				eventually(t, "only the builder left", func() bool {
+					l, _ := mgr.List(context.Background())
+					return len(l) == 1 && l[0].ID == b.ID
+				})
+			})
+		}
+	}
+}
+
 // flakyPlane loses every third look, as a machine on bad Wi-Fi does.
 type flakyPlane struct {
 	control.ControlPlane
