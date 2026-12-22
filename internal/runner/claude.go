@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -52,7 +53,11 @@ func (d *ClaudeDriver) Open(_ context.Context, spec control.SpawnSpec, sessionID
 	if err != nil {
 		return nil, fmt.Errorf("claude runner unavailable: %w", err)
 	}
-	return &claudeHandle{cli: newCLI(bin, WorkDir(d.BaseFolder, spec), d.ExtraArgs, spec.Model, sessionID)}, nil
+	dir, err := WorkDir(d.BaseFolder, spec)
+	if err != nil {
+		return nil, err
+	}
+	return &claudeHandle{cli: newCLI(bin, dir, d.ExtraArgs, spec.Model, sessionID)}, nil
 }
 
 type claudeHandle struct {
@@ -161,9 +166,11 @@ func (h *claudeHandle) Step(ctx context.Context, prompt string, onTool func(stri
 }
 
 // WorkDir is the folder a worker starts in: the one asked for, else the
-// project's under baseFolder, else baseFolder. It is always absolute, because a
-// worker that is resumed later may start from somewhere else.
-func WorkDir(baseFolder string, spec control.SpawnSpec) string {
+// project's under baseFolder, and baseFolder if neither was asked for. One that
+// is not there is an error: work must not land in another folder than the user
+// said. It is always absolute, because a worker that is resumed later may start
+// from somewhere else.
+func WorkDir(baseFolder string, spec control.SpawnSpec) (string, error) {
 	base := baseFolder
 	if abs, err := filepath.Abs(base); err == nil { // the working directory if empty
 		base = abs
@@ -177,9 +184,12 @@ func WorkDir(baseFolder string, spec control.SpawnSpec) string {
 				dir = d
 			}
 			if info, err := os.Stat(dir); err == nil && info.IsDir() {
-				return dir
+				return dir, nil
 			}
 		}
 	}
-	return base
+	if d := cmp.Or(strings.TrimSpace(spec.Cwd), strings.TrimSpace(spec.Project)); d != "" {
+		return "", fmt.Errorf("%w: %s", control.ErrNoFolder, d)
+	}
+	return base, nil
 }

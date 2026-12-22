@@ -144,7 +144,10 @@ func newControlWorkerFactory(baseFolder string) control.WorkerFactory {
 			return nil, err
 		}
 
-		dir := runner.WorkDir(baseFolder, spec)
+		dir, err := runner.WorkDir(baseFolder, spec)
+		if err != nil {
+			return nil, err
+		}
 		h := &controlAgentHandle{}
 
 		cfg.SystemPrompt += whereHint() + fmt.Sprintf(

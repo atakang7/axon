@@ -27,6 +27,7 @@ type onOff struct {
 	srv       *httptest.Server
 	off, mute atomic.Bool
 	empty     atomic.Bool
+	slow      atomic.Bool
 }
 
 func startsNow(t *testing.T, m *onOff) []control.AgentState {
@@ -49,6 +50,9 @@ func newOnOff(t *testing.T, name, project string, peers func() []control.PeerNod
 			panic(http.ErrAbortHandler)
 		}
 		if r.URL.Path == "/v1/projects" {
+			if m.slow.Load() {
+				time.Sleep(1600 * time.Millisecond)
+			}
 			list := []control.Project{}
 			if project != "" && !m.empty.Load() {
 				list = append(list, control.Project{Name: project, Path: "/there/" + project})
@@ -194,6 +198,16 @@ func TestWaitingWorkCanBeStoppedAndRefused(t *testing.T) {
 	}
 	if n := len(agents(t, s.lab)); n != 0 {
 		t.Fatal("it was started without its project")
+	}
+}
+
+// A computer that just started takes long to look through its folders.
+func TestWorkWaitsForItsFolderToBeFound(t *testing.T) {
+	s := newShopIsAway(t)
+	s.pc.slow.Store(true)
+	out, line := s.say(t, `{"action":"spawn","project":"blog","prompt":"fix it"}`)
+	if a := agents(t, s.pc); len(a) != 1 || a[0].Cwd != "/there/blog" {
+		t.Fatal(line, out, a)
 	}
 }
 

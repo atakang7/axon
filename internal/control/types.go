@@ -14,6 +14,7 @@ import (
 
 var (
 	ErrNotFound     = errors.New("control: agent not found")
+	ErrNoFolder     = errors.New("the folder is not there")
 	ErrAlreadyEnded = errors.New("control: agent already stopped")
 	ErrEmptyPrompt  = errors.New("control: empty prompt")
 	ErrNoHeadline   = errors.New("control: card headline required")

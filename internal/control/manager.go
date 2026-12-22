@@ -560,7 +560,7 @@ func (m *Manager) Spawn(ctx context.Context, spec SpawnSpec) (AgentState, error)
 
 	wctx, cancel := context.WithCancel(context.Background())
 	handle, err := m.factory(ctx, spec, sessionID)
-	for not := map[string]bool{}; err != nil && spec.Why != "" && ctx.Err() == nil; {
+	for not := map[string]bool{}; err != nil && !errors.Is(err, ErrNoFolder) && spec.Why != "" && ctx.Err() == nil; {
 		m.record.add(Job{Agent: agentID, Runner: spec.Runner, Failed: clipText(err.Error(), 200), At: time.Now()})
 		not[spec.Runner] = true
 		next, ok := m.assign(asked, not)

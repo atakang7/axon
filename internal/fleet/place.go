@@ -52,7 +52,11 @@ func (c *Coordinator) place(ctx context.Context, machine, project string, isNew 
 	var wg sync.WaitGroup
 	for i := range all {
 		wg.Go(func() {
-			ctx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+			wait := 1500 * time.Millisecond
+			if all[i].machine == self { // it is there, however slow
+				wait = time.Minute
+			}
+			ctx, cancel := context.WithTimeout(ctx, wait)
 			defer cancel()
 			all[i].list, all[i].err = d.Projects(ctx, via(all[i].machine))
 		})

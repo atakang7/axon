@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- Work never starts in a folder nobody named. When this computer took longer than 1.5 seconds to list its projects (just after it started, say), or when a project's folder was gone, the worker silently started in the base folder instead, and could have changed things there. Now Axon waits for its own computer's list, and a folder that is not there is said to the user; it also no longer counts as a failure of the worker. Not covered: Antigravity is not told a folder at all.
+
 - "Use the better model for that" also holds for work that hasn't started. Until now it failed when the work still waited for its time or for a computer that is off, because only a running agent could be told. The wish is now written on the waiting work, and it starts that way. Not covered: an agent already at work on a computer that is off now.
 
 - One at a time writes in the memory. The voice, the background part and the phone command share one file, and whoever tidied it up tried to pick up afterwards what others had said meanwhile. On Windows, now and then, words were still lost that way: the test caught it in two runs. That guessing is gone. A lock beside the file (`stream.lock`) lets one process have it at a time, and the system takes it back from one that dies.

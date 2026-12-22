@@ -94,7 +94,7 @@ func envProofHook(folder string) control.ProofHook {
 func workFolder(folder string) func(control.AgentState) string {
 	return func(st control.AgentState) string {
 		if st.Cwd == "" && st.Project != "" {
-			if dir := runner.WorkDir(folder, control.SpawnSpec{Project: st.Project}); dir != folder {
+			if dir, err := runner.WorkDir(folder, control.SpawnSpec{Project: st.Project}); err == nil {
 				return dir
 			}
 		}

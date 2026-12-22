@@ -50,7 +50,11 @@ func (d *CodexDriver) Open(_ context.Context, spec control.SpawnSpec, sessionID 
 	if err != nil {
 		return nil, fmt.Errorf("codex runner unavailable: %w", err)
 	}
-	return &codexHandle{cli: newCLI(bin, WorkDir(d.BaseFolder, spec), d.ExtraArgs, spec.Model, sessionID)}, nil
+	dir, err := WorkDir(d.BaseFolder, spec)
+	if err != nil {
+		return nil, err
+	}
+	return &codexHandle{cli: newCLI(bin, dir, d.ExtraArgs, spec.Model, sessionID)}, nil
 }
 
 type codexHandle struct {

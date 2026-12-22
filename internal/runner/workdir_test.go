@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -24,13 +25,18 @@ func TestAWorkerAlwaysGetsAFullPath(t *testing.T) {
 		{control.SpawnSpec{Project: "blog"}, filepath.Join(base, "projects", "blog")},
 		{control.SpawnSpec{Cwd: "shop", Project: "blog"}, filepath.Join(base, "shop")},
 		{control.SpawnSpec{Cwd: filepath.Join(base, "shop")}, filepath.Join(base, "shop")},
-		{control.SpawnSpec{Cwd: "gone", Project: "gone"}, base},
+		{control.SpawnSpec{}, base},
 	} {
-		if got := WorkDir(base, c.spec); got != c.want {
-			t.Errorf("WorkDir(%+v) = %q, want %q", c.spec, got, c.want)
+		if got, err := WorkDir(base, c.spec); err != nil || got != c.want {
+			t.Errorf("WorkDir(%+v) = %q, %v, want %q", c.spec, got, err, c.want)
 		}
 	}
-	if got := WorkDir("", control.SpawnSpec{Project: "shop"}); !filepath.IsAbs(got) {
+	for _, gone := range []control.SpawnSpec{{Project: "gone"}, {Cwd: filepath.Join(base, "gone")}} {
+		if got, err := WorkDir(base, gone); !errors.Is(err, control.ErrNoFolder) {
+			t.Errorf("WorkDir(%+v) = %q, %v: work went to a folder nobody named", gone, got, err)
+		}
+	}
+	if got, _ := WorkDir("", control.SpawnSpec{Project: "shop"}); !filepath.IsAbs(got) {
 		t.Errorf("without a base folder: %q is not a full path", got)
 	}
 }
