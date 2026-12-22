@@ -324,6 +324,9 @@ func TestQueuedWordsSurviveARestart(t *testing.T) {
 	if len(list) != 1 {
 		t.Fatalf("the user is told %+v", list)
 	}
+	if told := list[0].Headline + list[0].Summary; !strings.Contains(told, "make it blue, then hang. You also wanted: then add a cart, and 1 more") {
+		t.Errorf("what was added is not named: %q", told)
+	}
 	if _, err := third.ReplyCard(ctx, list[0].ID, CardReply{Text: "yes"}); err != nil {
 		t.Fatal(err)
 	}

@@ -88,6 +88,21 @@ func TestFindEnvsOffSkipsTheProbe(t *testing.T) {
 	}
 }
 
+// A daemon on a busy machine answers late. The agent that starts then still
+// knows the other machines.
+func TestABusyDaemonIsStillFound(t *testing.T) {
+	h := (&EnvDaemon{Name: "lab"}).Handler()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(900 * time.Millisecond)
+		h.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+	t.Setenv("AXON_ENVS", strings.TrimPrefix(srv.URL, "http://"))
+	if FindEnvs(context.Background(), t.TempDir()) == nil {
+		t.Fatal("not found")
+	}
+}
+
 func TestDaemonsFindEachOtherThroughCheckIns(t *testing.T) {
 	t.Setenv("AXON_ENVS", "off")
 	pc := &EnvDaemon{Name: "pc"}

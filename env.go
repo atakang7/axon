@@ -721,6 +721,11 @@ func (e *Envs) Discover(ctx context.Context) []EnvStatus {
 // probe asks each address for /status once, in parallel, and keeps the
 // daemons that answer, in address order.
 func (e *Envs) probe(ctx context.Context, addrs []string) []EnvStatus {
+	return e.probeWithin(ctx, 700*time.Millisecond, addrs)
+}
+
+// probeWithin is probe with its own time for an address to accept.
+func (e *Envs) probeWithin(ctx context.Context, accept time.Duration, addrs []string) []EnvStatus {
 	var (
 		mu    sync.Mutex
 		found = map[string]EnvStatus{}
@@ -729,7 +734,7 @@ func (e *Envs) probe(ctx context.Context, addrs []string) []EnvStatus {
 	)
 	// An address with nobody there is given up on quickly. One that accepted
 	// the connection is a machine that may only be busy, so it gets longer.
-	transport := &http.Transport{DialContext: (&net.Dialer{Timeout: 700 * time.Millisecond}).DialContext, DisableKeepAlives: true}
+	transport := &http.Transport{DialContext: (&net.Dialer{Timeout: accept}).DialContext, DisableKeepAlives: true}
 	probe := &http.Client{Transport: transport, Timeout: 4 * time.Second}
 	for i, a := range dedupe(addrs) {
 		wg.Add(1)
@@ -1058,6 +1063,11 @@ func dedupe(in []string) []string {
 	return out
 }
 
+// startupAccept is how long a starting axon waits for an address to accept. A
+// daemon that accepted is there and may only be busy, so it gets longer: an
+// agent that misses it here never sees the other machines.
+const startupAccept = 400 * time.Millisecond
+
 // FindEnvs returns the environments' handle when a daemon answers on this
 // machine or at an AXON_ENVS address, and nil when none does: then axon runs
 // its tools locally, as if environments did not exist. It never starts a
@@ -1078,9 +1088,7 @@ func FindEnvs(ctx context.Context, workdir string) *Envs {
 	e := &Envs{Addrs: addrs[1:], Token: String("AXON_ENVD_TOKEN"), Share: String("AXON_ENV_SHARE"),
 		User: String("AXON_ENV_SHARE_USER"), Pass: String("AXON_ENV_SHARE_PASS"), Local: workdir}
 
-	ctx, cancel := context.WithTimeout(ctx, 400*time.Millisecond)
-	defer cancel()
-	if len(e.probe(ctx, addrs)) == 0 {
+	if len(e.probeWithin(ctx, startupAccept, addrs)) == 0 {
 		return nil
 	}
 	return e
@@ -1097,9 +1105,7 @@ func EnvOffer(ctx context.Context) []EnvStatus {
 		return nil
 	}
 	e := &Envs{Addrs: addrs[1:], Token: String("AXON_ENVD_TOKEN")}
-	local, cancel := context.WithTimeout(ctx, 400*time.Millisecond)
-	defer cancel()
-	if len(e.probe(local, addrs[:1])) > 0 {
+	if len(e.probeWithin(ctx, startupAccept, addrs[:1])) > 0 {
 		return nil
 	}
 	return e.Discover(ctx)

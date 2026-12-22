@@ -153,6 +153,7 @@ func (m *Manager) TellCutOff(checked map[string]string) {
 	told := 0
 	for _, w := range cut {
 		w.mu.Lock()
+		after := ""
 		was, step, goal := w.state.Unfinished, w.state.Round, checked[w.state.ID]
 		if goal == "" {
 			goal = w.state.LastUserInput
@@ -162,6 +163,13 @@ func (m *Manager) TellCutOff(checked map[string]string) {
 		w.state.Unfinished = ""
 		if was != "" {
 			w.state.Note = "[Axon was restarted while you worked on what follows, so it is not finished. See what is there already before you go on with it.]\n" + was
+			switch n := len(w.queue); n { // a no means these too, so they are named
+			case 0:
+			case 1:
+				after = ". You also wanted: " + clipText(w.queue[0].task(), 60)
+			default:
+				after = fmt.Sprintf(". You also wanted: %s, and %d more", clipText(w.queue[0].task(), 60), n-1)
+			}
 			for _, q := range w.queue {
 				w.state.Note += "\n\n[They said after that:]\n" + q.prompt
 			}
@@ -182,7 +190,7 @@ func (m *Manager) TellCutOff(checked map[string]string) {
 				if files != "" {
 					files = ", after " + files + " changed"
 				}
-				return fmt.Sprintf("I was cut off by a restart%s, while working on: %s", files, clipText(goal, 100))
+				return fmt.Sprintf("I was cut off by a restart%s, while working on: %s%s", files, clipText(goal, 100), after)
 			}, question, with...)
 		}
 	}
