@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -108,6 +109,66 @@ func (p *patient) KeepNote(ogg []byte, about string, why error) string {
 	return holdingLine
 }
 
+// ServeHTTP is for the voice, which talks to the user in a process of its own.
+// POST holds what it got no answer to. DELETE gives everything held back to it,
+// to answer together with what the user says now.
+func (p *patient) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodPost:
+		var said []heldWord
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<20)).Decode(&said) != nil || len(said) == 0 {
+			http.Error(w, `expected [{"text": "...", "at": "..."}]`, http.StatusBadRequest)
+			return
+		}
+		if err := p.change(func(k *heldWords) { k.Said = append(k.Said, said...) }); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		p.nudge()
+		w.WriteHeader(http.StatusNoContent)
+	case http.MethodDelete:
+		said := []heldWord{}
+		select {
+		case p.one <- struct{}{}:
+			said = append(said, p.said()...)
+			p.change(func(k *heldWords) { k.Said = nil })
+			<-p.one
+		default: // it is being answered this moment
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(said)
+	default:
+		http.Error(w, "POST or DELETE", http.StatusMethodNotAllowed)
+	}
+}
+
+// heldThere reaches the daemon's patient from another process.
+func heldThere(ctx context.Context, method string, say []heldWord) ([]heldWord, error) {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	body, err := json.Marshal(say)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, method, localControlClient().BaseURL+"/v1/feedback/held", bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode >= 300 {
+		return nil, statusErr(res)
+	}
+	var said []heldWord
+	if method == http.MethodDelete {
+		err = json.NewDecoder(res.Body).Decode(&said)
+	}
+	return said, err
+}
+
 func (p *patient) nudge() {
 	select {
 	case p.wake <- struct{}{}:
@@ -117,22 +178,36 @@ func (p *patient) nudge() {
 
 // answer listens to what is still a voice note, and then thinks about it all.
 func (p *patient) answer(ctx context.Context, held []heldWord) (string, error) {
+	if err := hearAll(ctx, held, p.hear); err != nil {
+		return "", err
+	}
+	return p.think(ctx, inOne(held))
+}
+
+// hearAll writes out what is still sound. After an error held is as it was.
+func hearAll(ctx context.Context, held []heldWord, hear func(context.Context, []byte) (string, error)) error {
+	texts := make([]string, len(held))
 	for i, s := range held {
 		if s.Note == nil {
 			continue
 		}
-		said, err := p.hear(ctx, s.Note)
+		said, err := hear(ctx, s.Note)
 		if err != nil {
-			return "", err
+			return err
 		}
-		if held[i].Text = strings.TrimSpace(said); held[i].Text == "" {
-			held[i].Text = "(a voice note that can't be made out: ask them what it was)"
+		if texts[i] = strings.TrimSpace(said); texts[i] == "" {
+			texts[i] = "(a voice note that can't be made out: ask them what it was)"
 		}
 		if s.For != "" {
-			held[i].Text += " (this answers " + s.For + ")"
+			texts[i] += " (this answers " + s.For + ")"
 		}
 	}
-	return p.think(ctx, inOne(held))
+	for i, text := range texts {
+		if text != "" {
+			held[i].Text, held[i].Note, held[i].For = text, nil, ""
+		}
+	}
+	return nil
 }
 
 // run sleeps until something is held, and then tries until it is answered.

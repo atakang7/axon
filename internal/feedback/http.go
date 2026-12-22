@@ -105,6 +105,10 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			return err
 		})
 	default:
+		if r.Held != nil && req.URL.Path == "/v1/feedback/held" {
+			r.Held.ServeHTTP(w, req)
+			return
+		}
 		http.NotFound(w, req)
 	}
 }

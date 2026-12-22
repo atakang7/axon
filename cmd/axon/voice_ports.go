@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math"
+	"net/http"
 	"time"
 
 	"github.com/atakang7/axon/v2/internal/audio"
@@ -56,7 +57,23 @@ func voicePortsFor(j *voiceHub) voicePorts {
 		},
 		keyHeld:    talkKeyHeld,
 		saveFailed: saveFailed,
-		plain:      audio.PlainVoice,
+		keep: func(said []heldWord) error {
+			_, err := heldThere(context.Background(), http.MethodPost, said)
+			return err
+		},
+		held: func(ctx context.Context) []heldWord {
+			said, err := heldThere(ctx, http.MethodDelete, nil)
+			if err != nil || len(said) == 0 {
+				return nil
+			}
+			hear := func(ctx context.Context, sound []byte) (string, error) { return transcribe(ctx, j.key, sound) }
+			if hearAll(ctx, said, hear) != nil {
+				_, _ = heldThere(context.WithoutCancel(ctx), http.MethodPost, said)
+				return nil
+			}
+			return said
+		},
+		plain: audio.PlainVoice,
 	}
 }
 

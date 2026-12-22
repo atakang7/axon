@@ -228,12 +228,12 @@ func paidSibling(model string) (string, bool) {
 
 // transcribe turns the clip into text with the speech model, falling back from
 // a ":free" variant to its paid sibling if the free endpoint fails.
-func transcribe(ctx context.Context, key string, wav []byte) (string, error) {
-	return transcribeFile(ctx, key, "clip.wav", wav)
-}
-
-// transcribeFile takes any sound file; its name says which kind it is.
-func transcribeFile(ctx context.Context, key, name string, sound []byte) (string, error) {
+// It takes what a microphone records here and what a phone sends.
+func transcribe(ctx context.Context, key string, sound []byte) (string, error) {
+	name := "clip.ogg"
+	if bytes.HasPrefix(sound, []byte("RIFF")) {
+		name = "clip.wav"
+	}
 	run := func(model string) (string, error) {
 		var body bytes.Buffer
 		mw := multipart.NewWriter(&body)

@@ -119,12 +119,12 @@ func newPhone(ctx context.Context, mgr *control.Manager, router *feedback.Router
 	p.Hear = func(ctx context.Context, ogg []byte) (string, error) {
 		ctx, cancel := context.WithTimeout(ctx, time.Minute)
 		defer cancel()
-		return transcribeFile(ctx, hub.key, "clip.ogg", ogg)
+		return transcribe(ctx, hub.key, ogg)
 	}
 	held := newPatient(ctx, filepath.Join(envStateDir(), "asked.json"), think, p.Hear, func(line string, told func()) {
 		router.Remind(line, time.Now(), told)
 	})
-	p.Ask, p.Keep = held.Ask, held.KeepNote
+	p.Ask, p.Keep, router.Held = held.Ask, held.KeepNote, held
 	return p
 }
 

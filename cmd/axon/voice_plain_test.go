@@ -17,6 +17,7 @@ func TestTheVoiceSaysWhatIsWrong(t *testing.T) {
 	w, c := newWorld(t)
 	said, cut := make(chan string, 9), make(chan bool, 9)
 	hold := make(chan struct{})
+	c.p.keep = func([]heldWord) error { return nil }
 	c.p.plain = func(ctx context.Context, text string) {
 		said <- text
 		select {

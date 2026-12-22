@@ -99,6 +99,10 @@ type voicePorts struct {
 	show       func(s vstate)
 	keyHeld    func() bool
 	saveFailed func(wav []byte)
+	// keep hands on what got no answer, to be answered when that is possible.
+	// held takes back what waits there. Both are optional.
+	keep func(said []heldWord) error
+	held func(ctx context.Context) []heldWord
 	// plain speaks with the computer's own voice, which needs no network, until
 	// it is through or ctx ends. Optional.
 	plain func(ctx context.Context, text string)
@@ -130,6 +134,7 @@ type vevent struct {
 	claim func() bool // news: asked right before it is spoken; false means the user has it
 	pcm   []byte
 	pl    voicePlayer
+	held  []heldWord // taken back, to be answered with text
 }
 
 type voiceCtl struct {
@@ -145,12 +150,7 @@ type voiceCtl struct {
 	rec        voiceRec
 	recAt      time.Time
 	recToggle  bool
-	held       []heldWord    // what got no answer yet
-	heldWav    []byte        // and what was said after that, not made out yet
-	heldAt     time.Time     // since when it waits, zero if nothing does
-	againAt    time.Time     // when they are tried next
-	againIn    time.Duration // and how long to wait after that
-	byItself   bool          // this try is Axon's own
+	held       []heldWord // said before and unanswered, part of this turn
 	released   int
 	recWav     []byte // the recording in flight, until its text is delivered
 	recText    string // transcript of recWav once STT completes
@@ -192,8 +192,6 @@ func (c *voiceCtl) run() {
 		var look <-chan time.Time
 		if s := c.get(); s == vRecording || s == vError {
 			look = time.After(25 * time.Millisecond)
-		} else if s == vIdle && !c.againAt.IsZero() {
-			look = time.After(max(time.Until(c.againAt), 0) + time.Millisecond)
 		}
 		select {
 		case e := <-c.ev:
@@ -238,68 +236,25 @@ func (c *voiceCtl) idle() {
 	c.next()
 }
 
-// unanswered is for words that got no answer. If the reason passes by itself,
-// they are kept and tried again, and the user is told so once.
+// unanswered is for words that got no answer. If the reason passes by itself
+// they are handed on, and the answer reaches the user wherever they are then.
 func (c *voiceCtl) unanswered(err error) {
-	quiet := c.byItself
-	c.byItself = false
-	if !passes(err) || (!c.heldAt.IsZero() && time.Since(c.heldAt) > holdFor) {
-		if len(c.held) > 0 && c.recText != "" {
-			c.recText = inOne(append(c.held, heldWord{Text: c.recText, At: time.Now()}))
-		} else if len(c.held) > 0 {
-			c.recText = inOne(c.held)
-		}
-		c.keepFailed() // for when the user asks for it again
-		c.letGo()
-		if passes(err) {
-			c.fail("I never got to what you asked. My model couldn't be reached for hours. Nothing was done.")
-		} else {
-			c.fail(whyNot(err))
-		}
-		return
+	now := heldWord{Text: c.recText, At: time.Now()}
+	if now.Text == "" {
+		now.Note = c.recWav
 	}
-	if c.recWav != nil {
-		c.p.saveFailed(c.recWav)
+	said := append(c.held, now)
+	c.held = nil
+	if passes(err) && c.p.keep != nil && c.p.keep(said) == nil {
+		c.recText, c.recWav, c.failed, c.failedText = "", nil, nil, ""
+		c.fail(holdingLine)
+		return
 	}
 	if c.recText != "" {
-		c.held = append(c.held, heldWord{Text: c.recText, At: time.Now()})
-		c.heldWav = nil
-	} else if c.recWav != nil {
-		c.heldWav = c.recWav
+		c.recText = inOne(said)
 	}
-	c.recText, c.recWav, c.failed, c.failedText = "", nil, nil, ""
-	if c.heldAt.IsZero() {
-		c.heldAt, c.againIn = time.Now(), askAgain
-	}
-	wait := c.againIn
-	var he *httpStatusErr
-	if errors.As(err, &he) {
-		wait = max(wait, min(he.after, askAgainMost))
-	}
-	c.againAt, c.againIn = time.Now().Add(wait), min(2*c.againIn, askAgainMost)
-	if quiet {
-		c.release()
-		c.idle()
-		return
-	}
-	c.fail(holdingLine)
-}
-
-// again tries what is held once more.
-func (c *voiceCtl) again() {
-	c.againAt = time.Now().Add(c.againIn) // should this try be broken off
-	if c.heldWav != nil {
-		c.transcribe(c.heldWav)
-		return
-	}
-	c.op++
-	c.recText = ""
-	c.startRouting(inOne(c.held))
-}
-
-// letGo forgets what is held: it was answered, or the user said stop.
-func (c *voiceCtl) letGo() {
-	c.held, c.heldWav, c.heldAt, c.againAt, c.byItself = nil, nil, time.Time{}, time.Time{}, false
+	c.keepFailed() // for when the user asks for it again
+	c.fail(whyNot(err))
 }
 
 // fail shows that something went wrong and says what, in a voice that works
@@ -340,9 +295,6 @@ func (c *voiceCtl) handle(e vevent) {
 			}
 			return // auto-repeat
 		}
-		if s == vRouting {
-			c.letGo() // broken off by the user, and in memory as said
-		}
 		c.abort()
 		c.op++
 		r, err := c.p.startRec()
@@ -379,14 +331,10 @@ func (c *voiceCtl) handle(e vevent) {
 		if s != vIdle && s != vError {
 			return
 		}
-		if !c.heldAt.IsZero() {
-			c.again()
-			return
-		}
 		if c.failedText != "" {
 			txt := c.failedText
 			c.failedText = ""
-			c.failed = nil
+			c.failed, c.held, c.recText = nil, nil, txt
 			c.op++
 			c.startRouting(txt)
 		} else if c.failed != nil {
@@ -415,13 +363,12 @@ func (c *voiceCtl) handle(e vevent) {
 			c.idle()
 			return
 		}
-		if !c.heldAt.IsZero() && phone.IsStop(e.text) {
-			c.letGo()
+		if len(e.held) > 0 && phone.IsStop(e.text) {
 			c.recWav = nil
 			c.idle()
 			return
 		}
-		c.recText = e.text
+		c.recText, c.held = e.text, e.held
 		c.startRouting(inOne(append(slices.Clone(c.held), heldWord{Text: e.text, At: time.Now()})))
 
 	case evSpeak:
@@ -435,9 +382,6 @@ func (c *voiceCtl) handle(e vevent) {
 		if e.op != c.op || (s != vGenerating && s != vRouting) {
 			e.pl.stop()
 			return
-		}
-		if s == vRouting {
-			c.letGo()
 		}
 		c.recWav = nil
 		c.recText = ""
@@ -458,7 +402,6 @@ func (c *voiceCtl) handle(e vevent) {
 				c.line = vevent{text: unspoken.text}
 				c.recWav, c.recText = nil, ""
 				if s == vRouting {
-					c.letGo()
 					s = vGenerating
 				}
 			}
@@ -476,9 +419,6 @@ func (c *voiceCtl) handle(e vevent) {
 			c.abort()
 			c.fail(say)
 			return
-		}
-		if s == vRouting {
-			c.letGo()
 		}
 		c.recWav = nil
 		c.recText = ""
@@ -570,11 +510,6 @@ func (c *voiceCtl) startPlayer(pl voicePlayer) {
 // watch runs on a 25 ms tick: missed key releases, unplugged mics, limits.
 func (c *voiceCtl) watch() {
 	switch c.get() {
-	case vIdle:
-		if !c.againAt.IsZero() && time.Now().After(c.againAt) {
-			c.byItself = true
-			c.again()
-		}
 	case vRecording:
 		if c.rec.stalled() {
 			pcm := c.rec.finish()
@@ -620,15 +555,8 @@ func (c *voiceCtl) finishRec() {
 		c.idle()
 		return
 	}
-	c.byItself = false
-	wav := audio.WAVBytes(audio.NormalizeGain(pcm), voiceCaptureRate)
-	if c.heldWav != nil { // both are one request, in the order they were said
-		wav = audio.WAVBytes(append(slices.Clone(c.heldWav[wavHeader:]), wav[wavHeader:]...), voiceCaptureRate)
-	}
-	c.transcribe(wav)
+	c.transcribe(audio.WAVBytes(audio.NormalizeGain(pcm), voiceCaptureRate))
 }
-
-const wavHeader = 44 // bytes before the sound in what audio.WAVBytes makes
 
 func (c *voiceCtl) transcribe(wav []byte) {
 	c.op++
@@ -638,11 +566,15 @@ func (c *voiceCtl) transcribe(wav []byte) {
 		limit = sttLongLimit
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
-	c.cancel, c.recWav, c.recText = cancel, wav, ""
+	c.cancel, c.recWav, c.recText, c.held = cancel, wav, "", nil
 	c.set(vTranscribing)
 	go func() {
 		text, err := c.p.stt(ctx, wav)
-		c.post(vevent{kind: evHeard, op: op, text: text, err: err})
+		var held []heldWord
+		if err == nil && strings.TrimSpace(text) != "" && c.p.held != nil {
+			held = c.p.held(ctx)
+		}
+		c.post(vevent{kind: evHeard, op: op, text: text, err: err, held: held})
 	}()
 }
 

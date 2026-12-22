@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"net/url"
 	"path/filepath"
 	"runtime"
@@ -102,6 +103,9 @@ type Router struct {
 	// Ask answers anything the user says that is not about one result.
 	// Optional; set it before use.
 	Ask func(ctx context.Context, text string) (string, error)
+	// Held serves /v1/feedback/held, what the user said that nobody could
+	// answer yet. Optional; set it before use.
+	Held http.Handler
 
 	work Work
 	born time.Time
