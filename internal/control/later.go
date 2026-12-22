@@ -1,0 +1,327 @@
+package control
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+
+	"github.com/atakang7/axon/v2/internal/atomicfile"
+)
+
+// KindLater marks work for a machine that is away. It is in the list of what is
+// under way, can be added to and stopped like an agent, and starts by itself
+// when its machine is back.
+const KindLater = "later"
+
+// placesEvery is how old what is known about a machine's projects may get.
+const placesEvery = 10 * time.Minute
+
+// later is the work that waits, and what is needed to know where it belongs:
+// the projects of machines that cannot be asked now.
+type later struct {
+	file string
+	turn sync.Mutex // one hand-over at a time
+
+	mu     sync.Mutex
+	Places map[string][]string `json:"places,omitempty"` // by machine
+	Work   []laterWork         `json:"work,omitempty"`
+	asked  map[string]time.Time
+}
+
+type laterWork struct {
+	ID   string    `json:"id"`
+	Spec SpawnSpec `json:"spec"`
+	At   time.Time `json:"at"`
+}
+
+// KeepLater lets work wait for machines that are away, across restarts.
+func (m *Manager) KeepLater(file string) error {
+	l := &later{file: file, asked: map[string]time.Time{}}
+	b, err := os.ReadFile(file)
+	if err == nil {
+		err = json.Unmarshal(b, l)
+	}
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if l.Places == nil {
+		l.Places = map[string][]string{}
+	}
+	m.mu.Lock()
+	m.later = l
+	m.mu.Unlock()
+	return nil
+}
+
+func (m *Manager) laterKept() *later {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.later
+}
+
+func (l *later) saveLocked() error {
+	b, err := json.Marshal(l)
+	if err != nil {
+		return err
+	}
+	return atomicfile.Save(l.file, b)
+}
+
+// change edits the waiting work and undoes the edit if it cannot be kept.
+func (l *later) change(edit func([]laterWork) []laterWork) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	was := l.Work
+	l.Work = edit(slices.Clone(was))
+	if err := l.saveLocked(); err != nil {
+		l.Work = was
+		return err
+	}
+	return nil
+}
+
+func (m *Manager) startLater(spec SpawnSpec) (AgentState, error) {
+	l := m.laterKept()
+	if l == nil {
+		return AgentState{}, errors.New("control: work cannot wait here")
+	}
+	if strings.TrimSpace(spec.InitialPrompt) == "" {
+		return AgentState{}, ErrEmptyPrompt
+	}
+	l.mu.Lock()
+	var at []string
+	for machine, has := range l.Places {
+		if spec.Machine != "" && !strings.EqualFold(machine, spec.Machine) || strings.EqualFold(machine, m.machine) {
+			continue
+		}
+		there := slices.ContainsFunc(has, func(p string) bool { return SameName(p, spec.Project) })
+		if there || spec.Machine != "" && (spec.Project == "" || spec.Cwd != "" || spec.NewProject) {
+			at = append(at, machine)
+		}
+	}
+	l.mu.Unlock()
+	if len(at) != 1 {
+		slices.Sort(at)
+		return AgentState{}, fmt.Errorf("%w: it could be on %q", ErrNotFound, at)
+	}
+	spec.Kind, spec.Machine = "", at[0]
+	now := time.Now()
+	w := laterWork{Spec: spec, At: now}
+	if w.Spec.Key == "" {
+		w.Spec.Key = NewKey()
+	}
+	if err := l.change(func(all []laterWork) []laterWork {
+		for n := 1; w.ID == "" || slices.ContainsFunc(all, func(o laterWork) bool { return o.ID == w.ID }); n++ {
+			w.ID = fmt.Sprintf("%s:l%d", m.machine, n)
+		}
+		return append(all, w)
+	}); err != nil {
+		return AgentState{}, err
+	}
+	return m.laterState(w), nil
+}
+
+func (m *Manager) laterState(w laterWork) AgentState {
+	name := w.Spec.Name
+	if name == "" {
+		name = w.Spec.Project
+	}
+	return AgentState{Kind: KindLater, ID: w.ID, Name: name, Project: w.Spec.Project, Runner: w.Spec.Runner, Machine: m.machine,
+		Status: StatusWaiting, LastUserInput: w.Spec.InitialPrompt, UpdatedAt: w.At, CurrentStep: "starts when " + w.Spec.Machine + " is back"}
+}
+
+func (m *Manager) laterStates() []AgentState {
+	l := m.laterKept()
+	if l == nil {
+		return nil
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	out := make([]AgentState, len(l.Work))
+	for i, w := range l.Work {
+		out[i] = m.laterState(w)
+	}
+	return out
+}
+
+// dropLater forgets the waiting work with this ID or name, or all of it.
+func (m *Manager) dropLater(which string) (bool, error) {
+	l := m.laterKept()
+	if l == nil {
+		return false, nil
+	}
+	was := false
+	meant := func(w laterWork) bool {
+		return strings.EqualFold(which, "all") || w.ID == which || SameName(w.Spec.Name, which)
+	}
+	l.mu.Lock()
+	was = slices.ContainsFunc(l.Work, meant)
+	l.mu.Unlock()
+	if !was {
+		return false, nil
+	}
+	return true, l.change(func(all []laterWork) []laterWork { return slices.DeleteFunc(all, meant) })
+}
+
+// addLater adds to what waiting work is told.
+func (m *Manager) addLater(id, prompt string) (bool, error) {
+	l := m.laterKept()
+	if l == nil {
+		return false, nil
+	}
+	l.mu.Lock()
+	i := slices.IndexFunc(l.Work, func(w laterWork) bool { return w.ID == id })
+	l.mu.Unlock()
+	if i < 0 {
+		return false, nil
+	}
+	found := false
+	err := l.change(func(all []laterWork) []laterWork {
+		for i := range all {
+			if all[i].ID == id {
+				all[i].Spec.InitialPrompt += "\n\n" + prompt
+				found = true
+			}
+		}
+		return all
+	})
+	return found, err
+}
+
+// NotTaken is work that waited for a machine which then did not take it.
+type NotTaken struct {
+	Machine, Name, Prompt string
+	Err                   error
+}
+
+// Back is called while a machine answers. It learns what is on it, and hands
+// over what waited for it. Work handed over twice starts once, by its key, so an
+// answer lost on the way costs nothing.
+func (m *Manager) Back(ctx context.Context, machine string, there *HTTPClient) (refused []NotTaken) {
+	l := m.laterKept()
+	if l == nil {
+		return nil
+	}
+	l.turn.Lock()
+	defer l.turn.Unlock()
+	next := func() (laterWork, bool) {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		i := slices.IndexFunc(l.Work, func(w laterWork) bool { return strings.EqualFold(w.Spec.Machine, machine) })
+		if i < 0 {
+			return laterWork{}, false
+		}
+		return l.Work[i], true
+	}
+	_, waits := next()
+	l.mu.Lock()
+	fresh := time.Since(l.asked[machine]) < placesEvery
+	l.mu.Unlock()
+	if fresh && !waits {
+		return nil
+	}
+	ask, cancel := context.WithTimeout(ctx, 10*time.Second)
+	projects, err := there.Projects(ask, "")
+	cancel()
+	if err != nil {
+		return nil
+	}
+	names := make([]string, len(projects))
+	for i, p := range projects {
+		names[i] = p.Name
+	}
+	slices.Sort(names)
+	l.mu.Lock()
+	l.asked[machine] = time.Now()
+	if had, ok := l.Places[machine]; !ok || !slices.Equal(had, names) {
+		l.Places[machine] = names
+		_ = l.saveLocked()
+	}
+	l.mu.Unlock()
+
+	for ctx.Err() == nil {
+		w, ok := next()
+		if !ok {
+			return refused
+		}
+		err := m.startThere(ctx, there, w.Spec, projects)
+		if Unanswered(err) {
+			return refused // away again
+		}
+		_ = l.change(func(all []laterWork) []laterWork {
+			return slices.DeleteFunc(all, func(o laterWork) bool { return o.ID == w.ID })
+		})
+		if err != nil {
+			refused = append(refused, NotTaken{machine, m.laterState(w).Name, w.Spec.InitialPrompt, err})
+		}
+	}
+	return refused
+}
+
+func (m *Manager) startThere(ctx context.Context, there *HTTPClient, spec SpawnSpec, projects []Project) error {
+	if spec.Cwd == "" && spec.Project != "" {
+		i := slices.IndexFunc(projects, func(p Project) bool { return SameName(p.Name, spec.Project) })
+		switch {
+		case i >= 0:
+			spec.Cwd = projects[i].Path
+		case spec.NewProject:
+			p, err := there.NewProject(ctx, "", FolderName(spec.Project))
+			if err != nil {
+				return err
+			}
+			spec.Cwd = p.Path
+		default:
+			return fmt.Errorf("%w: project %q", ErrNotFound, spec.Project)
+		}
+	}
+	spec.NewProject = false
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	_, err := there.Spawn(ctx, spec)
+	return err
+}
+
+// started finds the agent work with this key already has.
+func (m *Manager) started(key string) (AgentState, bool) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for _, w := range m.workers {
+		w.mu.Lock()
+		st := w.state
+		w.mu.Unlock()
+		if st.Key == key {
+			return st, true
+		}
+	}
+	return AgentState{}, false
+}
+
+// NewKey marks work so that asking for it again does not start it again.
+func NewKey() string { return rand.Text() }
+
+// SameName compares names as they are said: "my shop" is my-shop and MyShop.
+func SameName(a, b string) bool { return spoken(a) != "" && spoken(a) == spoken(b) }
+
+func spoken(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return unicode.ToLower(r)
+		}
+		return -1
+	}, s)
+}
+
+// FolderName is the folder a project gets that was named out loud.
+func FolderName(s string) string {
+	return strings.Join(strings.FieldsFunc(strings.ToLower(s), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	}), "-")
+}

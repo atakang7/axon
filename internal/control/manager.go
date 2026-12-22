@@ -36,6 +36,7 @@ type Manager struct {
 	checked   func(context.Context, SpawnSpec) (AgentState, error)
 	goOn      func(ctx context.Context, agentID, words string) (bool, error)
 	timers    *timers.Store
+	later     *later
 	copies    *undo.Store
 	workDir   func(AgentState) string
 	peersFn   func(ctx context.Context) []PeerNode
@@ -455,7 +456,7 @@ func (m *Manager) List(ctx context.Context) ([]AgentState, error) {
 		out = append(out, st)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].StartedAt.Before(out[j].StartedAt) })
-	return append(out, m.timerStates(ctx)...), nil
+	return append(append(out, m.laterStates()...), m.timerStates(ctx)...), nil
 }
 
 // Get returns the live AgentState for agentID (exact ID or name match).
@@ -496,6 +497,14 @@ func (m *Manager) resolve(agentID string) (*managedWorker, error) {
 func (m *Manager) Spawn(ctx context.Context, spec SpawnSpec) (AgentState, error) {
 	if spec.Kind == KindTimer {
 		return m.startTimer(ctx, spec)
+	}
+	if spec.Kind == KindLater {
+		return m.startLater(spec)
+	}
+	if spec.Key != "" {
+		if st, ok := m.started(spec.Key); ok {
+			return st, nil
+		}
 	}
 	if m.factory == nil {
 		return AgentState{}, errors.New("control: no worker factory configured")
@@ -564,6 +573,7 @@ func (m *Manager) Spawn(ctx context.Context, spec SpawnSpec) (AgentState, error)
 		Why:          spec.Why,
 		Role:         spec.Role,
 		For:          spec.For,
+		Key:          spec.Key,
 		Model:        spec.Model,
 		Mode:         spec.Mode,
 		NoReasoning:  spec.NoReasoning,
@@ -893,6 +903,9 @@ func (m *Manager) Send(ctx context.Context, agentID string, req SendRequest) (Se
 	if mode == "" {
 		mode = ModeSteer
 	}
+	if added, err := m.addLater(agentID, prompt); added || err != nil {
+		return SendResult{AgentID: agentID, Mode: ModeQueue}, err
+	}
 	w, err := m.resolve(agentID)
 	if err != nil {
 		return SendResult{}, err
@@ -1031,6 +1044,9 @@ func (m *Manager) Stop(ctx context.Context, agentID string) error {
 		}
 		if !ok {
 			m.mu.Unlock()
+			if was, err := m.dropLater(id); was || err != nil {
+				return err
+			}
 			if was, err := m.stopTimer(ctx, id); was || err != nil {
 				return err
 			}
@@ -1040,6 +1056,11 @@ func (m *Manager) Stop(ctx context.Context, agentID string) error {
 		delete(m.workers, id)
 	}
 	m.mu.Unlock()
+	if id == "" || strings.EqualFold(id, "all") {
+		if _, err := m.dropLater("all"); err != nil {
+			return err
+		}
+	}
 
 	for _, w := range targets {
 		w.mu.Lock()

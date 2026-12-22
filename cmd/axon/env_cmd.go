@@ -105,6 +105,9 @@ func runEnv(args []string) error {
 		mgr.SetTimers(kept)
 		go kept.Run(ctx, func(t timers.Timer, line string, told func()) { router.Remind(line, t.FiresAt, told) })
 	}
+	if err := mgr.KeepLater(filepath.Join(envStateDir(), "later.json")); err != nil {
+		fmt.Fprintf(os.Stderr, "axon env: work cannot wait for a computer that is off: %v\n", err)
+	}
 	go work.Follow(ctx, router)
 	// Places away from the computer listen too, but nobody hears them there.
 	user := hands{desk.NewPlatformDesktop(), group, func() bool { return router.Listeners() > int(places.Load()) }}

@@ -145,17 +145,22 @@ func (r *Router) passOn(ctx context.Context, machine string) {
 		}
 		r.dropFirst(machine)
 		if err != nil {
-			said := []rune(strings.TrimSpace(strings.SplitN(w.Reply.Text, "\n", 2)[0]))
-			if len(said) > 80 {
-				said = append(said[:80], '…')
-			}
-			line := w.Card.Machine + " is back, but what you said about " + nameOf(w.Card) + " didn't get through"
-			if len(said) > 0 {
-				line += ": \"" + string(said) + "\""
-			}
-			r.publish(News{Line: line + ". Say it again as something new.", At: time.Now(), Asked: true, Machine: w.Card.Machine})
+			r.notTaken(w.Card.Machine, "what you said about "+nameOf(w.Card)+" didn't get through", w.Reply.Text)
 		}
 	}
+}
+
+// notTaken says that a machine is back but refused what waited for it.
+func (r *Router) notTaken(machine, what, said string) {
+	line := machine + " is back, but " + what
+	first := []rune(strings.TrimSpace(strings.SplitN(strings.TrimSpace(said), "\n", 2)[0]))
+	if len(first) > 80 {
+		first = append(first[:80], '…')
+	}
+	if len(first) > 0 {
+		line += ": \"" + string(first) + "\""
+	}
+	r.publish(News{Line: line + ". Say it again as something new.", At: time.Now(), Asked: true, Machine: machine})
 }
 
 // passOnAll tries every machine something waits for.

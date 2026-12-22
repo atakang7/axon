@@ -285,7 +285,7 @@ func (sb *SessionBridge) resolveDir(query string) (string, string, error) {
 		return q, filepath.Base(q), nil
 	}
 	for _, p := range sb.projects() {
-		if sameName(p.Name, q) {
+		if control.SameName(p.Name, q) {
 			return p.Path, p.Name, nil
 		}
 	}

@@ -2,11 +2,11 @@ package fleet
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
 	"time"
-	"unicode"
 
 	"github.com/atakang7/axon/v2/internal/control"
 )
@@ -68,7 +68,7 @@ func (c *Coordinator) place(ctx context.Context, machine, project string, isNew 
 		}
 		answered = true
 		for _, p := range f.list {
-			if sameName(p.Name, project) {
+			if control.SameName(p.Name, project) {
 				if at == "" || f.machine == self { // this machine's copy first
 					at, dir = f.machine, p.Path
 				}
@@ -89,32 +89,65 @@ func (c *Coordinator) place(ctx context.Context, machine, project string, isNew 
 		if len(silent) > 0 {
 			off = " It may be on a machine that does not answer now: " + strings.Join(silent, ", ") + "."
 		}
-		return "", "", fmt.Errorf("there is no project %q, so nothing was started.%s If they mean one of these, use its name; if they want something new, call again with new_project=true: %s", project, off, strings.Join(known, ", "))
+		return "", "", &notThere{fmt.Errorf("there is no project %q, so nothing was started.%s If they mean one of these, use its name; if they want something new, call again with new_project=true: %s", project, off, strings.Join(known, ", "))}
 	}
 	if at = machine; at == "" || strings.EqualFold(at, "local") {
 		at = self
 	}
-	made, err := d.NewProject(ctx, via(at), folderName(project))
+	made, err := d.NewProject(ctx, via(at), control.FolderName(project))
 	if err != nil {
 		return "", "", fmt.Errorf("could not make a folder for %s: %w", project, err)
 	}
 	return at, made.Path, nil
 }
 
-// sameName compares names as they are said: "my shop" is my-shop and MyShop.
-func sameName(a, b string) bool { return spoken(a) != "" && spoken(a) == spoken(b) }
-
-func spoken(s string) string {
-	return strings.Map(func(r rune) rune {
-		if unicode.IsLetter(r) || unicode.IsDigit(r) {
-			return unicode.ToLower(r)
-		}
-		return -1
-	}, s)
+// spawn starts work where its project is. If that machine is off, the work
+// waits for it: the answer is then of KindLater.
+func (c *Coordinator) spawn(ctx context.Context, spec control.SpawnSpec, isNew bool) (control.AgentState, string, error) {
+	spec.Key = control.NewKey() // the answer can get lost after it started
+	st, at, err := c.spawnNow(ctx, spec, isNew)
+	if err == nil || c.Local == nil || strings.EqualFold(spec.Machine, "local") {
+		return st, at, err
+	}
+	var gone *notThere
+	if !errors.As(err, &gone) && !control.Unanswered(err) {
+		return st, at, err
+	}
+	spec.Kind, spec.NewProject = control.KindLater, isNew
+	if spec.Machine == "" {
+		spec.Machine = at
+	}
+	kept, lerr := c.Local.Spawn(ctx, spec)
+	if lerr != nil {
+		return st, at, err
+	}
+	if kept.Kind != control.KindLater { // an older Axon in the background started it here
+		_ = c.Local.Stop(ctx, kept.ID)
+		return st, at, err
+	}
+	return kept, "", nil
 }
 
-func folderName(s string) string {
-	return strings.Join(strings.FieldsFunc(strings.ToLower(s), func(r rune) bool {
-		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
-	}), "-")
+// notThere is a machine or a project that no machine in reach has.
+type notThere struct{ error }
+
+func (c *Coordinator) spawnNow(ctx context.Context, spec control.SpawnSpec, isNew bool) (control.AgentState, string, error) {
+	cp, name, err := c.machine(ctx, spec.Machine)
+	if err != nil {
+		return control.AgentState{}, "", err
+	}
+	if spec.Cwd == "" {
+		at, dir, err := c.place(ctx, spec.Machine, spec.Project, isNew)
+		if err != nil {
+			return control.AgentState{}, "", err
+		}
+		if spec.Cwd = dir; at != "" {
+			if cp, name, err = c.machine(ctx, at); err != nil {
+				return control.AgentState{}, at, err
+			}
+		}
+	}
+	spec.Machine = name
+	st, err := cp.Spawn(ctx, spec)
+	return st, name, err
 }

@@ -57,7 +57,7 @@ func (c *Coordinator) Definitions() []tool.Def {
 	return []tool.Def{
 		{
 			Name:        "fleet_agents",
-			Description: "Everything under way for the user, on all their machines: coding workers and timers. list, remind (a timer or reminder), spawn (for multi-file engineering/coding builds), steer (immediate <1ms interrupt & pivot), queue, interrupt, configure live mid-run, or stop (a worker or a timer).",
+			Description: "Everything under way for the user, on all their machines: coding workers and timers. list, remind (a timer or reminder), spawn (for multi-file engineering/coding builds; if its machine is off it waits, status waiting, and starts when that is back), steer (immediate <1ms interrupt & pivot), queue, interrupt, configure live mid-run, or stop (a worker or a timer).",
 			Parameters: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -192,10 +192,6 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 		return string(b), fmt.Sprintf("set timer %q for %ds", t.Name, in.Seconds)
 
 	case "spawn":
-		cp, mName, err := c.machine(ctx, in.Machine)
-		if err != nil {
-			return errJSON(err), "spawn FAILED: " + err.Error()
-		}
 		name := strings.TrimSpace(in.Name)
 		if name == "" {
 			name = strings.TrimSpace(in.Project)
@@ -212,39 +208,32 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 		if in.NoReasoning != nil {
 			noReason = *in.NoReasoning
 		}
-		if in.Cwd = strings.TrimSpace(in.Cwd); in.Cwd == "" {
-			at, dir, err := c.place(ctx, in.Machine, in.Project, in.NewProject)
-			if err != nil {
-				return errJSON(err), "spawn FAILED: " + err.Error()
-			}
-			if in.Cwd = dir; at != "" {
-				if cp, mName, err = c.machine(ctx, at); err != nil {
-					return errJSON(err), "spawn FAILED: " + err.Error()
-				}
-			}
-		}
 		var check *control.Check
 		if in.CheckedBy != "" || in.CheckedOn != "" {
 			check = &control.Check{Runner: in.CheckedBy, Machine: strings.TrimSpace(in.CheckedOn), Rounds: in.MaxRounds}
 		}
-		st, err := cp.Spawn(ctx, control.SpawnSpec{
+		spec := control.SpawnSpec{
 			Check:         check,
 			Name:          name,
 			Runner:        strings.TrimSpace(in.Runner),
 			Want:          in.Want,
-			Machine:       mName,
-			Cwd:           in.Cwd,
+			Machine:       strings.TrimSpace(in.Machine),
+			Cwd:           strings.TrimSpace(in.Cwd),
 			Project:       strings.TrimSpace(in.Project),
 			Model:         control.NormalizeModel(modelStr),
 			Mode:          modeStr,
 			Fresh:         true,
 			NoReasoning:   noReason,
 			InitialPrompt: strings.TrimSpace(in.Prompt),
-		})
+		}
+		st, mName, err := c.spawn(ctx, spec, in.NewProject)
 		if err != nil {
 			return errJSON(err), "spawn FAILED: " + err.Error()
 		}
 		b, _ := json.Marshal(st)
+		if st.Kind == control.KindLater {
+			return string(b), fmt.Sprintf("nothing runs yet: %s %s", st.Name, st.CurrentStep)
+		}
 		return string(b), fmt.Sprintf("spawned %s on %s (status=%s)", st.ID, mName, st.Status)
 
 	case "steer", "queue":
@@ -378,6 +367,9 @@ func (c *Coordinator) execBoardCards(ctx context.Context, rawArgs string) (strin
 			return errJSON(err), "reply FAILED: " + err.Error()
 		}
 		b, _ := json.Marshal(got)
+		if got.Waiting {
+			return string(b), fmt.Sprintf("%s is off; the user's words about %q wait for it", got.Card.Machine, got.Card.Headline)
+		}
 		return string(b), fmt.Sprintf("passed on the user's words about %q", got.Card.Headline)
 
 	case "trust":

@@ -3,9 +3,7 @@ package feedback
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
-	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -40,11 +38,11 @@ func (m Mesh) Reply(ctx context.Context, machine, cardID string, r control.CardR
 	look, stop := context.WithTimeout(ctx, reachIn)
 	_, err := cli.List(look)
 	stop()
-	if unreachable(err) {
+	if control.Unanswered(err) {
 		return control.WorkCard{}, &AwayError{Machine: machine, Err: err}
 	}
 	got, err := cli.ReplyCard(ctx, cardID, r)
-	if unreachable(err) {
+	if control.Unanswered(err) {
 		return control.WorkCard{}, &AwayError{Machine: machine, Unsure: true, Err: err}
 	}
 	return got, err
@@ -60,12 +58,6 @@ func (m Mesh) here(ctx context.Context, machine, cardID string) bool {
 	return slices.ContainsFunc(cards, func(c control.WorkCard) bool {
 		return c.ID == cardID && strings.EqualFold(c.Machine, machine)
 	})
-}
-
-// unreachable is whether a request ended without any answer.
-func unreachable(err error) bool {
-	var u *url.Error
-	return errors.As(err, &u)
 }
 
 var (
@@ -91,11 +83,16 @@ func (m Mesh) Follow(ctx context.Context, r *Router) {
 		go r.passOnAll(ctx) // a short absence can go unseen
 		for _, p := range m.Manager.Peers(ctx) {
 			key := strings.ToLower(p.Name)
-			if p.Local || p.BaseURL == "" || known[key] {
+			if p.Local || p.BaseURL == "" {
+				continue
+			}
+			cp := &control.HTTPClient{BaseURL: p.BaseURL, Token: p.Token}
+			if known[key] {
+				go m.back(ctx, r, cp, p.Name)
 				continue
 			}
 			known[key] = true
-			follow(&control.HTTPClient{BaseURL: p.BaseURL, Token: p.Token}, p.Name)
+			follow(cp, p.Name)
 		}
 		select {
 		case <-ctx.Done():
@@ -177,6 +174,7 @@ func (m Mesh) followOne(ctx context.Context, r *Router, cp control.ControlPlane,
 			look()
 			gone = 0
 			go r.passOn(ctx, machine)
+			go m.back(ctx, r, cp, machine)
 			for ev := range events {
 				switch ev.Kind {
 				case control.EventCardPublished:
@@ -206,6 +204,18 @@ func (m Mesh) followOne(ctx context.Context, r *Router, cp control.ControlPlane,
 			r.Tell(lost(machine, busy))
 			busy = nil // once is enough
 		}
+	}
+}
+
+// back hands a machine that answers the work that waited for it. That is not
+// announced: its result will be. Work it does not take is.
+func (m Mesh) back(ctx context.Context, r *Router, cp control.ControlPlane, machine string) {
+	there, ok := cp.(*control.HTTPClient)
+	if !ok || m.Manager == nil {
+		return
+	}
+	for _, w := range m.Manager.Back(ctx, machine, there) {
+		r.notTaken(machine, "the work on "+cmp.Or(w.Name, "it")+" couldn't start", w.Prompt)
 	}
 }
 

@@ -225,7 +225,7 @@ addEventListener('pagehide', () => { if (focused) navigator.sendBeacon('/v1/focu
 // ---- under way
 const STATUS = {starting:'Starting', idle:'Idle', working:'Working', interrupting:'Pausing', stopped:'Stopped', error:'Failed'};
 function drawAgent(a){
-  if (a.kind === 'timer') return h('div', {className:'card', style:'padding:11px 13px;gap:3px'}, h('b', {}, a.name), h('span', {className:'small muted'}, a.current_step),
+  if (a.kind) return h('div', {className:'card', style:'padding:11px 13px;gap:3px'}, h('b', {}, a.name), h('span', {className:'small muted'}, a.current_step),
     button('Stop', 'quiet danger small', () => api(a.machine, 'agents/' + encodeURIComponent(a.id), 'DELETE')));
   const b = h('button', {type:'button', className:'item'}, h('b', {}, a.name || a.id),
     h('span', {className:'small muted'}, [runner(a.runner), a.project, !isSelf(a.machine) && a.machine].filter(Boolean).join(' · ')),

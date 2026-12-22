@@ -29,12 +29,13 @@ const (
 	StatusInterrupting AgentStatus = "interrupting"
 	StatusStopped      AgentStatus = "stopped"
 	StatusError        AgentStatus = "error"
-	StatusWaiting      AgentStatus = "waiting" // a timer that runs
+	StatusWaiting      AgentStatus = "waiting" // a timer that runs, or work for a machine that is away
 )
 
 // AgentState is the live WHO/WHAT/HOW/WHY snapshot of one managed agent.
 type AgentState struct {
-	Kind          string      `json:"kind,omitempty"` // KindTimer; "" is an agent
+	Kind          string      `json:"kind,omitempty"` // KindTimer, KindLater; "" is an agent
+	Key           string      `json:"key,omitempty"`  // what it was started with, if anything
 	FiresAt       time.Time   `json:"fires_at,omitzero"`
 	ID            string      `json:"id"`
 	PID           int         `json:"pid,omitempty"`
@@ -71,8 +72,10 @@ type AgentState struct {
 
 // SpawnSpec describes a new managed worker to spawn.
 type SpawnSpec struct {
-	Kind          string `json:"kind,omitempty"`    // KindTimer starts a timer, "" an agent
-	Seconds       int    `json:"seconds,omitempty"` // how long the timer runs
+	Kind          string `json:"kind,omitempty"`        // KindTimer starts a timer, KindLater keeps work for a machine that is away, "" an agent
+	Key           string `json:"key,omitempty"`         // the same work asked for twice with one key starts once
+	NewProject    bool   `json:"new_project,omitempty"` // KindLater: Project does not exist yet
+	Seconds       int    `json:"seconds,omitempty"`     // how long the timer runs
 	Name          string `json:"name,omitempty"`
 	Runner        string `json:"runner,omitempty"` // "axon", "claude", "codex", "antigravity"; "" leaves it to the record
 	Want          string `json:"want,omitempty"`   // "fast" or "cheap", when no runner is named

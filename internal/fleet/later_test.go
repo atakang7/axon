@@ -1,0 +1,197 @@
+package fleet
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/atakang7/axon/v2/internal/control"
+)
+
+// onOff is a machine with one project that can be switched off, also in the
+// middle of an answer.
+type onOff struct {
+	*control.Manager
+	srv       *httptest.Server
+	off, mute atomic.Bool
+	empty     atomic.Bool
+}
+
+func newOnOff(t *testing.T, name, project string, peers func() []control.PeerNode) *onOff {
+	t.Helper()
+	m := &onOff{Manager: control.NewManager(name, func(context.Context, control.SpawnSpec, string) (control.WorkerHandle, error) {
+		return &busyWorker{}, nil
+	})}
+	m.SetPeerDiscovery(func(context.Context) []control.PeerNode { return peers() })
+	h := control.Handler(m.Manager)
+	m.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if m.off.Load() {
+			panic(http.ErrAbortHandler)
+		}
+		if r.URL.Path == "/v1/projects" {
+			list := []control.Project{}
+			if project != "" && !m.empty.Load() {
+				list = append(list, control.Project{Name: project, Path: "/there/" + project})
+			}
+			_ = json.NewEncoder(w).Encode(list)
+			return
+		}
+		if m.mute.Load() && r.Method == http.MethodPost {
+			h.ServeHTTP(httptest.NewRecorder(), r)
+			m.off.Store(true)
+			panic(http.ErrAbortHandler)
+		}
+		h.ServeHTTP(w, r)
+	}))
+	t.Cleanup(func() {
+		_ = m.Stop(context.Background(), "all")
+		m.srv.Close()
+	})
+	return m
+}
+
+type shopIsAway struct {
+	*Coordinator
+	pc, lab *onOff
+	file    string
+	gone    bool // the lab is no longer in the list of machines either
+}
+
+func newShopIsAway(t *testing.T) *shopIsAway {
+	s := &shopIsAway{file: filepath.Join(t.TempDir(), "later.json")}
+	s.lab = newOnOff(t, "lab", "my-shop", func() []control.PeerNode { return nil })
+	s.pc = newOnOff(t, "pc", "blog", func() []control.PeerNode {
+		all := []control.PeerNode{{Name: "pc", Local: true}, {Name: "lab", BaseURL: s.lab.srv.URL}}
+		if s.gone {
+			all = all[:1]
+		}
+		return all
+	})
+	if err := s.pc.KeepLater(s.file); err != nil {
+		t.Fatal(err)
+	}
+	s.back(t) // it was here once
+	local := &control.HTTPClient{BaseURL: s.pc.srv.URL}
+	s.Coordinator = &Coordinator{Local: local, Resolve: func(m string) (control.ControlPlane, string) {
+		switch {
+		case m == "" || m == "pc":
+			return local, "pc"
+		case m == "lab" && !s.gone:
+			return local.On("lab"), "lab"
+		}
+		return local, "local"
+	}}
+	return s
+}
+
+func (s *shopIsAway) back(t *testing.T) []control.NotTaken {
+	t.Helper()
+	return s.pc.Back(t.Context(), "lab", &control.HTTPClient{BaseURL: s.lab.srv.URL})
+}
+
+func (s *shopIsAway) say(t *testing.T, args string) (string, string) {
+	t.Helper()
+	return s.Execute(t.Context(), "fleet_agents", args)
+}
+
+func agents(t *testing.T, m *onOff) []control.AgentState {
+	t.Helper()
+	all, err := m.List(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return all
+}
+
+const fixIt = `{"action":"spawn","project":"my shop","prompt":"fix the cart"}`
+
+func TestWorkForAComputerThatIsOffStartsWhenItIsBack(t *testing.T) {
+	for _, gone := range []bool{false, true} {
+		s := newShopIsAway(t)
+		s.gone = gone
+		s.lab.off.Store(true)
+		out, line := s.say(t, fixIt)
+		if !strings.Contains(out, "starts when lab is back") || !strings.Contains(line, "nothing runs yet") {
+			t.Fatalf("gone=%v: %s / %s", gone, out, line)
+		}
+		if a := agents(t, s.pc); len(a) != 1 || a[0].Kind != control.KindLater || a[0].Status != control.StatusWaiting {
+			t.Fatalf("what is under way: %+v", a)
+		}
+		if out, line = s.say(t, `{"action":"queue","agent_id":"my shop","prompt":"and make it blue"}`); strings.Contains(line, "FAILED") {
+			t.Fatal(out, line)
+		}
+		if err := s.pc.KeepLater(s.file); err != nil { // Axon was started again
+			t.Fatal(err)
+		}
+		if s.back(t); len(agents(t, s.pc)) != 1 {
+			t.Fatal("it did not wait")
+		}
+		s.lab.off.Store(false)
+		if no := s.back(t); len(no) != 0 {
+			t.Fatal(no)
+		}
+		s.back(t)
+		a := agents(t, s.lab)
+		if len(a) != 1 || a[0].Cwd != "/there/my-shop" || !strings.Contains(a[0].LastUserInput, "fix the cart") || !strings.Contains(a[0].LastUserInput, "blue") {
+			t.Fatalf("on the lab: %+v", a)
+		}
+		if a := agents(t, s.pc); len(a) != 0 {
+			t.Fatalf("still waits: %+v", a)
+		}
+	}
+}
+
+func TestWorkWhoseAnswerWasLostStartsOnce(t *testing.T) {
+	s := newShopIsAway(t)
+	s.lab.mute.Store(true) // it starts, and goes dark before it says so
+	if out, line := s.say(t, fixIt); !strings.Contains(line, "nothing runs yet") {
+		t.Fatal(out, line)
+	}
+	s.lab.mute.Store(false)
+	s.lab.off.Store(false)
+	s.back(t)
+	if n := len(agents(t, s.lab)); n != 1 {
+		t.Fatalf("started %d times", n)
+	}
+	if n := len(agents(t, s.pc)); n != 0 {
+		t.Fatal("still waits")
+	}
+}
+
+func TestWaitingWorkCanBeStoppedAndRefused(t *testing.T) {
+	s := newShopIsAway(t)
+	s.lab.off.Store(true)
+	s.say(t, fixIt)
+	if out, line := s.say(t, `{"action":"stop","agent_id":"my shop"}`); strings.Contains(line, "FAILED") || len(agents(t, s.pc)) != 0 {
+		t.Fatal(out, line)
+	}
+	s.say(t, fixIt)
+	s.lab.off.Store(false)
+	s.lab.empty.Store(true)
+	no := s.back(t)
+	if len(no) != 1 || no[0].Machine != "lab" || no[0].Prompt != "fix the cart" || len(agents(t, s.pc)) != 0 {
+		t.Fatalf("%+v", no)
+	}
+	if n := len(agents(t, s.lab)); n != 0 {
+		t.Fatal("it was started without its project")
+	}
+}
+
+func TestAnUnknownProjectDoesNotWait(t *testing.T) {
+	s := newShopIsAway(t)
+	s.lab.off.Store(true)
+	if out, line := s.say(t, `{"action":"spawn","project":"bakery","prompt":"go"}`); !strings.Contains(line, "FAILED") || !strings.Contains(out, "bakery") {
+		t.Fatal(out, line)
+	}
+	if n := len(agents(t, s.pc)); n != 0 {
+		t.Fatal("it waits for nothing")
+	}
+	if _, line := s.say(t, `{"action":"spawn","machine":"lab","project":"bakery","new_project":true,"prompt":"go"}`); !strings.Contains(line, "nothing runs yet") {
+		t.Fatal("something new on a machine that is off:", line)
+	}
+}

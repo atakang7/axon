@@ -44,7 +44,7 @@ func (c *Coordinator) machine(ctx context.Context, name string) (control.Control
 				}
 			}
 		}
-		return nil, "", fmt.Errorf("%s cannot be reached right now, so nothing was done; reachable: %s", name, strings.Join(up, ", "))
+		return nil, "", &notThere{fmt.Errorf("%s cannot be reached right now, so nothing was done; reachable: %s", name, strings.Join(up, ", "))}
 	}
 	return cp, got, nil
 }

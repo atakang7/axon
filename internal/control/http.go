@@ -305,6 +305,9 @@ func (c *HTTPClient) do(ctx context.Context, method, path string, in, out any) e
 		if resp.StatusCode == http.StatusNotFound {
 			return fmt.Errorf("%w: %s", ErrNotFound, strings.TrimSpace(string(msg)))
 		}
+		if resp.StatusCode == http.StatusBadGateway {
+			return fmt.Errorf("%w: %s", errAway, strings.TrimSpace(string(msg)))
+		}
 		if resp.StatusCode == http.StatusUnprocessableEntity {
 			return &UndoError{strings.TrimSpace(string(msg))}
 		}
@@ -314,6 +317,16 @@ func (c *HTTPClient) do(ctx context.Context, method, path string, in, out any) e
 		return json.NewDecoder(resp.Body).Decode(out)
 	}
 	return nil
+}
+
+// errAway is the word of a daemon that could not pass a request on.
+var errAway = errors.New("not reached")
+
+// Unanswered is whether a request ended without an answer: the machine is away,
+// or went while it answered.
+func Unanswered(err error) bool {
+	var u *url.Error
+	return errors.As(err, &u) || errors.Is(err, errAway) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
 }
 
 func (c *HTTPClient) List(ctx context.Context) ([]AgentState, error) {
