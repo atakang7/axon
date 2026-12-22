@@ -339,10 +339,10 @@ func (j *voiceHub) ensureBrain(newPl func(rate int) (voicePlayer, error)) (*voic
 		j.spool = audio.NewWALSpool(voiceDir())
 	}
 	if j.personaEng == nil {
-		j.personaEng = persona.Open(voiceDir(), userName(), localProjects)
+		j.personaEng = persona.Open(known(), voiceDir(), userName(), localProjects)
 	}
 	if j.mem == nil {
-		j.mem = voice.LoadCompanionMemory(voiceDir())
+		j.mem = voice.LoadCompanionMemory(known(), voiceDir())
 	}
 	if j.deskTools == nil {
 		j.deskTools = desk.NewDefaultToolset(openRouterVisionChecker(j.key))

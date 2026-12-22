@@ -2,25 +2,56 @@ package voice
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/stream"
 )
+
+func memoryIn(dir string) *CompanionMemory {
+	return LoadCompanionMemory(stream.Open(filepath.Join(dir, "stream")), dir)
+}
+
+func testMemory(t *testing.T) *CompanionMemory { return memoryIn(t.TempDir()) }
+
+// An update does not make Axon forget the conversation.
+func TestAnOlderMemoryIsBroughtAlong(t *testing.T) {
+	dir := t.TempDir()
+	old := `{"turns":[{"at":"2026-12-20T14:01:00Z","speaker":"User","text":"build the shop"},{"at":"2026-12-20T14:02:00Z","speaker":"Axon Voice","text":"It is green."}],
+	"pending_fold":[{"at":"2026-12-20T14:00:00Z","speaker":"User","text":"my sister is Ada"}],
+	"digest":"They talked about Izmir.","facts":["likes jazz"],"mood":"playful","energy":"high","intensity":3,"mood_at":"2026-12-20T14:02:00Z","session_start":"2026-12-20T13:52:00Z"}`
+	if err := os.WriteFile(filepath.Join(dir, "memory.json"), []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 20, 14, 5, 0, 0, time.UTC)
+	for range 2 { // and the second start does not undo what came after the first
+		s := memoryIn(dir).FormatContext(now)
+		for _, want := range []string{"Ada", "build the shop", "It is green.", "Izmir", "jazz", "mood=playful", "depth=3", "Session: 13 min", "Last spoke: 3m ago"} {
+			if !strings.Contains(s, want) {
+				t.Errorf("forgot %q:\n%s", want, s)
+			}
+		}
+	}
+}
 
 func TestCompanionMemoryTiersMoodAndTime(t *testing.T) {
 	dir := t.TempDir()
-	m := LoadCompanionMemory(dir)
+	m := memoryIn(dir)
 	base := time.Date(2026, 12, 20, 14, 0, 0, 0, time.Local)
 
 	// Record 14 turns -> hot window stays capped at 10, 4 spill into PendingFold.
 	for i := 1; i <= 14; i++ {
 		m.Record(base.Add(time.Duration(i)*time.Minute), "User", fmt.Sprintf("turn %d", i))
 	}
-	if len(m.Turns) != hotWindowCap {
-		t.Fatalf("hot turns = %d, want %d", len(m.Turns), hotWindowCap)
+	pending, hot := m.turns()
+	if len(hot) != hotWindowCap {
+		t.Fatalf("hot turns = %d, want %d", len(hot), hotWindowCap)
 	}
-	if len(m.PendingFold) != 4 {
-		t.Fatalf("PendingFold = %d, want 4", len(m.PendingFold))
+	if len(pending) != 4 {
+		t.Fatalf("%d turns wait, want 4", len(pending))
 	}
 	if prompt, ok := m.FoldPrompt(); !ok || !strings.Contains(prompt, "turn 1") {
 		t.Fatalf("FoldPrompt = (%v, %q)", ok, prompt)
@@ -32,11 +63,11 @@ func TestCompanionMemoryTiersMoodAndTime(t *testing.T) {
 		many[i] = fmt.Sprintf("fact %d", i)
 	}
 	m.ApplyFold("Built a test site and joked around.", append(many, "fact 0"))
-	if len(m.Facts) != coreFactsCap {
-		t.Fatalf("Facts len = %d, want %d", len(m.Facts), coreFactsCap)
+	if n := len(m.facts()); n != coreFactsCap {
+		t.Fatalf("%d facts, want %d", n, coreFactsCap)
 	}
-	if len(m.PendingFold) != 0 {
-		t.Fatalf("PendingFold not cleared: %d", len(m.PendingFold))
+	if pending, _ = m.turns(); len(pending) != 0 {
+		t.Fatalf("%d turns still wait", len(pending))
 	}
 
 	// Organic mood holds within 2h and decays to late-night baseline after >2h.
@@ -50,7 +81,7 @@ func TestCompanionMemoryTiersMoodAndTime(t *testing.T) {
 	}
 
 	// Reload from disk preserves all tiers.
-	reloaded := LoadCompanionMemory(dir)
+	reloaded := memoryIn(dir)
 	ctx := reloaded.FormatContext(base.Add(16 * time.Minute))
 	for _, want := range []string{"afternoon", "Last spoke: 2m ago", "Core memory", "Built a test site", "turn 14"} {
 		if !strings.Contains(ctx, want) {

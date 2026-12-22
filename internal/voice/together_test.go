@@ -1,7 +1,6 @@
 package voice
 
 import (
-	"encoding/json"
 	"reflect"
 	"strings"
 	"testing"
@@ -10,18 +9,18 @@ import (
 
 func TestTwoMachinesHoldOneConversation(t *testing.T) {
 	now := time.Now()
-	a, b := LoadCompanionMemory(t.TempDir()), LoadCompanionMemory(t.TempDir())
+	a, b := testMemory(t), testMemory(t)
 	swap := func() {
 		t.Helper()
 		for range 2 {
-			x, _ := a.Take()
-			y, _ := b.Take()
-			if a.Merge("b", y) != nil || b.Merge("a", x) != nil {
+			x, _ := a.known.Take()
+			y, _ := b.known.Take()
+			if a.known.Merge("b", y) != nil || b.known.Merge("a", x) != nil {
 				t.Fatal("no merge")
 			}
 		}
-		x, _ := a.Take()
-		y, _ := b.Take()
+		x, _ := a.known.Take()
+		y, _ := b.known.Take()
 		if string(x) != string(y) {
 			t.Fatalf("they differ:\n%s\n%s", x, y)
 		}
@@ -48,15 +47,15 @@ func TestTwoMachinesHoldOneConversation(t *testing.T) {
 	}
 	a.ApplyFold("They counted.", []string{"likes x"})
 	swap()
-	if len(b.PendingFold) != 0 || b.Digest != "They counted." || len(b.Facts) != 1 || len(b.RecentTurns()) != hotWindowCap {
-		raw, _ := json.Marshal(b.memoryState)
-		t.Errorf("b has %s", raw)
+	pending, hot := b.turns()
+	if len(pending) != 0 || len(hot) != hotWindowCap || !strings.Contains(b.FormatContext(now), "They counted.") || len(b.facts()) != 1 {
+		t.Errorf("b knows %d+%d turns, %q", len(pending), len(hot), b.FormatContext(now))
 	}
 }
 
 // Between the last few turns and the summary there is no blind spot.
 func TestNothingFallsBetweenTurnsAndDigest(t *testing.T) {
-	m := LoadCompanionMemory(t.TempDir())
+	m := testMemory(t)
 	now := time.Now()
 	m.Record(now, "User", "my sister is Ada")
 	for i := range hotWindowCap + foldBatchMin - 1 {

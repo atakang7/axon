@@ -99,10 +99,9 @@ func TestAxonStaysItselfWhenTheComputerIsOff(t *testing.T) {
 	tg.say("be quiet from now on", 0)
 	tg.reads(t, "I'll tell you.")
 	knows := func() bool { // a few seconds later the lab knows it too
-		m, _ := os.ReadFile(filepath.Join(labDir, "voice", "memory.json"))
 		k, _ := os.ReadFile(filepath.Join(labDir, "stream"))
 		p, _ := os.ReadFile(filepath.Join(labDir, "env-state", "phone.json"))
-		return strings.Contains(string(m), "I'll tell you.") && strings.Contains(string(k), "pasta") && strings.Contains(string(k), "prefs/quiet") && strings.Contains(string(p), `"chat":7`)
+		return strings.Contains(string(k), "I'll tell you.") && strings.Contains(string(k), "pasta") && strings.Contains(string(k), "prefs/quiet") && strings.Contains(string(p), `"chat":7`)
 	}
 	for end := time.Now().Add(20 * time.Second); !knows(); time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(end) {

@@ -1,15 +1,18 @@
 package voice
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/atakang7/axon/v2/internal/atomicfile"
+	"github.com/atakang7/axon/v2/internal/stream"
 )
 
 const (
@@ -29,77 +32,152 @@ type TurnEntry struct {
 	Text    string    `json:"text"`
 }
 
-// CompanionMemory is the 3-tier, non-bloating memory + time + organic mood
-// primitive for `axon voice`. All state persists atomically to Dir/memory.json.
+// CompanionMemory is the one conversation the user has with Axon, wherever it
+// goes on. It is kept on the stream:
+//
+//	said/<when>/<who>  a turn, until it is folded into the digest
+//	talk/digest        what was said before those
+//	talk/fact/<fact>   what is worth keeping longer
+//	talk/mood          how it feels right now
+//	talk/since         when this sitting began
 type CompanionMemory struct {
-	mu   sync.Mutex
-	path string
-	seen os.FileInfo // the file as last read or written here
+	known *stream.Stream
+
+	mu sync.Mutex
 	// foldTo is the newest turn in the last FoldPrompt: later ones are not in
 	// its digest yet.
 	foldTo time.Time
-
-	memoryState
 }
 
-type memoryState struct {
-	Turns        []TurnEntry `json:"turns,omitempty"`        // Tier 1: Hot Window (cap 10)
-	Digest       string      `json:"digest,omitempty"`       // Tier 2: Rolling Recent Digest (<= 3 sentences)
-	Facts        []string    `json:"facts,omitempty"`        // Tier 3: Core Memory (cap 25 bullets)
-	PendingFold  []TurnEntry `json:"pending_fold,omitempty"` // overflow waiting for async fold
-	Mood         string      `json:"mood,omitempty"`         // warm, playful, sharp, dry, flirty, chill, hyped, tired
-	Energy       string      `json:"energy,omitempty"`       // low, steady, high
-	Intensity    int         `json:"intensity,omitempty"`    // 1 (light) .. 5 (deeply immersed)
-	MoodAt       time.Time   `json:"mood_at,omitempty"`
-	SessionStart time.Time   `json:"session_start,omitempty"`
-	LastSpoke    time.Time   `json:"last_spoke,omitempty"`
-	FoldedTo     time.Time   `json:"folded_to,omitempty"` // turns up to here are in Digest
+const (
+	saidKey   = "said/"
+	factKey   = "talk/fact/"
+	digestKey = "talk/digest"
+	moodKey   = "talk/mood"
+	sinceKey  = "talk/since"
+
+	pendingCap = 30             // offline runs must not grow it forever
+	goneFor    = 24 * time.Hour // a turn that comes back later is older than the digest, and goes again
+)
+
+type talkDigest struct {
+	Text string    `json:"text"`
+	To   time.Time `json:"to"` // turns up to here are in it
 }
 
-// LoadCompanionMemory loads Dir/memory.json, or returns an initialized empty
-// memory if none exists yet.
-func LoadCompanionMemory(dir string) *CompanionMemory {
-	m := &CompanionMemory{}
-	if dir != "" {
-		m.path = filepath.Join(dir, "memory.json")
-		m.freshLocked()
+type talkMood struct {
+	Mood      string    `json:"mood,omitempty"`      // warm, playful, sharp, dry, flirty, chill, hyped, tired
+	Energy    string    `json:"energy,omitempty"`    // low, steady, high
+	Intensity int       `json:"intensity,omitempty"` // 1 (light) .. 5 (deeply immersed)
+	At        time.Time `json:"at"`
+}
+
+// LoadCompanionMemory is the conversation on known. dir is where an Axon
+// before the stream kept it.
+func LoadCompanionMemory(known *stream.Stream, dir string) *CompanionMemory {
+	m := &CompanionMemory{known: known}
+	if len(known.All("talk/")) == 0 {
+		m.importOld(filepath.Join(dir, "memory.json"))
 	}
 	return m
 }
 
-// freshLocked takes over what another process remembered: the voice and the
-// phone are one conversation, held by two programs.
-func (m *CompanionMemory) freshLocked() {
-	if m.path == "" {
-		return
-	}
-	st, err := os.Stat(m.path)
-	if err != nil || (m.seen != nil && st.ModTime().Equal(m.seen.ModTime()) && st.Size() == m.seen.Size()) {
-		return
-	}
-	data, err := atomicfile.Read(m.path)
+func (m *CompanionMemory) importOld(file string) {
+	info, err := os.Stat(file)
 	if err != nil {
 		return
 	}
-	var s memoryState
-	if json.Unmarshal(data, &s) == nil {
-		m.memoryState, m.seen = s, st
+	var old struct {
+		talkMood
+		Turns        []TurnEntry `json:"turns"`
+		Digest       string      `json:"digest"`
+		Facts        []string    `json:"facts"`
+		PendingFold  []TurnEntry `json:"pending_fold"`
+		MoodAt       time.Time   `json:"mood_at"`
+		SessionStart time.Time   `json:"session_start"`
+		FoldedTo     time.Time   `json:"folded_to"`
 	}
-}
-
-func (m *CompanionMemory) saveLocked() {
-	if m.path == "" {
+	data, err := os.ReadFile(file)
+	if err != nil || json.Unmarshal(data, &old) != nil {
 		return
 	}
-	if data, err := json.MarshalIndent(m.memoryState, "", "  "); err == nil {
-		if atomicfile.Save(m.path, data) == nil {
-			m.seen, _ = os.Stat(m.path)
+	var all []stream.Signal
+	bring := func(key string, at time.Time, v any) {
+		raw, _ := json.Marshal(v)
+		all = append(all, stream.Signal{Key: key, At: at.UTC().Round(0), Value: raw})
+	}
+	for _, t := range append(old.PendingFold, old.Turns...) {
+		bring(turnKey(t.At, t.Speaker), t.At, t.Text)
+	}
+	at := info.ModTime()
+	for i, f := range old.Facts {
+		bring(factKey+plain(f), at.Add(time.Duration(i-len(old.Facts))*time.Millisecond), f)
+	}
+	bring(digestKey, at, talkDigest{old.Digest, old.FoldedTo})
+	bring(sinceKey, at, old.SessionStart)
+	if old.talkMood.At = old.MoodAt; old.Mood != "" {
+		bring(moodKey, at, old.talkMood)
+	}
+	_ = m.known.Bring(all...)
+}
+
+func plain(s string) string { return strings.ToLower(strings.TrimSpace(s)) }
+
+func turnKey(at time.Time, speaker string) string {
+	return fmt.Sprintf("%s%020d/%s", saidKey, at.UnixNano(), speaker)
+}
+
+// turns is what was said and is not in the digest, oldest first: what waits
+// to be folded, and the hot window.
+func (m *CompanionMemory) turns() (pending, hot []TurnEntry) {
+	var d talkDigest
+	m.known.Get(digestKey, &d)
+	var all []TurnEntry
+	for _, s := range m.known.All(saidKey) {
+		when, who, _ := strings.Cut(strings.TrimPrefix(s.Key, saidKey), "/")
+		n, err := strconv.ParseInt(when, 10, 64)
+		t := TurnEntry{At: time.Unix(0, n), Speaker: who}
+		if err == nil && t.At.After(d.To) && s.Read(&t.Text) == nil {
+			all = append(all, t)
+		}
+	}
+	all = all[max(0, len(all)-hotWindowCap-pendingCap):]
+	cut := max(0, len(all)-hotWindowCap)
+	return all[:cut:cut], all[cut:]
+}
+
+// facts is what is worth keeping longer, oldest first.
+func (m *CompanionMemory) facts() []string {
+	all := m.known.All(factKey)
+	slices.SortStableFunc(all, func(a, b stream.Signal) int { return a.At.Compare(b.At) })
+	var out []string
+	for _, s := range all[max(0, len(all)-coreFactsCap):] {
+		var f string
+		if s.Read(&f) == nil {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// tidy forgets what turns and facts leave out.
+func (m *CompanionMemory) tidy() {
+	keep := map[string]bool{}
+	pending, hot := m.turns()
+	for _, t := range append(pending, hot...) {
+		keep[turnKey(t.At, t.Speaker)] = true
+	}
+	for _, f := range m.facts() {
+		keep[factKey+plain(f)] = true
+	}
+	for _, s := range append(m.known.All(saidKey), m.known.All(factKey)...) {
+		if !keep[s.Key] {
+			_ = m.known.Forget(s.Key, time.Now().Add(goneFor))
 		}
 	}
 }
 
-// Record appends one turn to Tier 1, updates session/last-spoke clocks, and
-// spills overflow turns into PendingFold for asynchronous background folding.
+// Record adds one turn.
 func (m *CompanionMemory) Record(now time.Time, speaker, text string) {
 	text = strings.TrimSpace(text)
 	if text == "" {
@@ -110,90 +188,58 @@ func (m *CompanionMemory) Record(now time.Time, speaker, text string) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.freshLocked()
-
-	if m.LastSpoke.IsZero() || now.Sub(m.LastSpoke) > sessionGapMax {
-		m.SessionStart = now
+	if _, hot := m.turns(); len(hot) == 0 || now.Sub(hot[len(hot)-1].At) > sessionGapMax {
+		_ = m.known.Say(sinceKey, now.UTC().Round(0))
 	}
-	m.LastSpoke = now
-	m.Turns = append(m.Turns, TurnEntry{At: now, Speaker: speaker, Text: text})
-	m.spill()
-	m.saveLocked()
-}
-
-// spill moves what is past the hot window into PendingFold, which is bounded
-// too: offline runs must not grow it forever.
-func (s *memoryState) spill() {
-	if over := len(s.Turns) - hotWindowCap; over > 0 {
-		s.PendingFold = append(s.PendingFold, s.Turns[:over]...)
-		s.Turns = append([]TurnEntry(nil), s.Turns[over:]...)
+	for len(m.known.All(turnKey(now, ""))) > 0 { // a clock that stood still
+		now = now.Add(1)
 	}
-	if over := len(s.PendingFold) - 30; over > 0 {
-		s.PendingFold = append([]TurnEntry(nil), s.PendingFold[over:]...)
-	}
+	_ = m.known.Say(turnKey(now, speaker), text)
+	m.tidy()
 }
 
 // UpdateMood records an organic mood/energy/intensity shift from the assistant's reply.
 func (m *CompanionMemory) UpdateMood(now time.Time, mood, energy string, intensity int) {
-	mood = strings.ToLower(strings.TrimSpace(mood))
-	energy = strings.ToLower(strings.TrimSpace(energy))
+	mood, energy = plain(mood), plain(energy)
 	if mood == "" && energy == "" && intensity <= 0 {
 		return
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.freshLocked()
+	var is talkMood
+	m.known.Get(moodKey, &is)
 	if mood != "" {
-		if mood == m.Mood && intensity <= 0 && m.Intensity < 5 {
-			m.Intensity++
+		if mood == is.Mood && intensity <= 0 {
+			is.Intensity++
 		}
-		m.Mood = mood
+		is.Mood = mood
 	}
 	if energy != "" {
-		m.Energy = energy
+		is.Energy = energy
 	}
 	if intensity > 0 {
-		if intensity > 5 {
-			intensity = 5
-		}
-		m.Intensity = intensity
+		is.Intensity = intensity
 	}
-	if m.Intensity <= 0 {
-		m.Intensity = 1
-	}
-	m.MoodAt = now
-	m.saveLocked()
+	is.Intensity = min(max(is.Intensity, 1), 5)
+	is.At = now.UTC().Round(0)
+	_ = m.known.Say(moodKey, is)
 }
 
 // EffectiveMood returns the current mood, energy, and intensity, gently decaying
 // back to a natural time-of-day baseline after idle hours.
 func (m *CompanionMemory) EffectiveMood(now time.Time) (mood, energy string, intensity int) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.freshLocked()
 	baseMood, baseEnergy := timeOfDayBaseline(now)
-	if m.Mood == "" || m.MoodAt.IsZero() || now.Sub(m.MoodAt) > moodDecayMax {
+	var is talkMood
+	if !m.known.Get(moodKey, &is) || is.Mood == "" || now.Sub(is.At) > moodDecayMax {
 		return baseMood, baseEnergy, 1
 	}
-	mood = m.Mood
-	energy = m.Energy
-	if energy == "" {
-		energy = baseEnergy
-	}
-	intensity = m.Intensity
-	if intensity <= 0 {
-		intensity = 1
-	}
-	return mood, energy, intensity
+	return is.Mood, cmp.Or(is.Energy, baseEnergy), max(is.Intensity, 1)
 }
 
-// RecentTurns returns a copy of the Tier 1 hot window turns for multi-turn
-// message construction.
+// RecentTurns is the hot window, for multi-turn message construction.
 func (m *CompanionMemory) RecentTurns() []TurnEntry {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.freshLocked()
-	return append([]TurnEntry(nil), m.Turns...)
+	_, hot := m.turns()
+	return hot
 }
 
 // FormatContext renders Time, Organic Mood, Core Memory, Recent Digest, and
@@ -201,15 +247,18 @@ func (m *CompanionMemory) RecentTurns() []TurnEntry {
 func (m *CompanionMemory) FormatContext(now time.Time) string {
 	mood, energy, intensity := m.EffectiveMood(now)
 
-	m.mu.Lock()
-	lastSpoke := m.LastSpoke
-	sessStart := m.SessionStart
-	facts := append([]string(nil), m.Facts...)
-	digest := m.Digest
+	facts := m.facts()
+	var digest talkDigest
+	m.known.Get(digestKey, &digest)
+	var lastSpoke, sessStart time.Time
+	m.known.Get(sinceKey, &sessStart)
 	// What waits to be folded is in no digest yet: without it, Axon would not
 	// know what was said a dozen turns ago.
-	turns := append(append([]TurnEntry(nil), m.PendingFold...), m.Turns...)
-	m.mu.Unlock()
+	turns, hot := m.turns()
+	turns = append(turns, hot...)
+	if len(turns) > 0 {
+		lastSpoke = turns[len(turns)-1].At
+	}
 
 	var b strings.Builder
 	// 1. Time & Gap Awareness
@@ -237,8 +286,8 @@ func (m *CompanionMemory) FormatContext(now time.Time) string {
 	}
 
 	// 3. Tier 2 — Recent Digest
-	if digest != "" {
-		b.WriteString("Earlier context: " + digest + "\n\n")
+	if digest.Text != "" {
+		b.WriteString("Earlier context: " + digest.Text + "\n\n")
 	}
 
 	// 4. Tier 1 — Hot Window
@@ -258,75 +307,60 @@ func (m *CompanionMemory) FormatContext(now time.Time) string {
 // into Tier 2 (Digest) and Tier 3 (Core Facts), or ("", false) when not enough
 // turns have spilled over yet.
 func (m *CompanionMemory) FoldPrompt() (string, bool) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.freshLocked()
-	if len(m.PendingFold) < foldBatchMin {
+	pending, _ := m.turns()
+	if len(pending) < foldBatchMin {
 		return "", false
 	}
+	var digest talkDigest
+	m.known.Get(digestKey, &digest)
 	var b strings.Builder
 	b.WriteString("You maintain compact companion memory for Axon Voice. Fold the overflow turns below into:\n")
 	b.WriteString("1. \"digest\": 1-3 short sentences summarizing recent context (max 350 chars).\n")
 	b.WriteString("2. \"facts\": ONLY durable new personal facts, preferences, inside jokes, or recurring setups (0 to 3 short bullets; omit transient chatter).\n")
 	b.WriteString("Reply with JSON ONLY: {\"digest\":\"...\",\"facts\":[\"...\"]}\n\n")
-	if m.Digest != "" {
-		b.WriteString("Existing digest: " + m.Digest + "\n\n")
+	if digest.Text != "" {
+		b.WriteString("Existing digest: " + digest.Text + "\n\n")
 	}
-	if len(m.Facts) > 0 {
+	if facts := m.facts(); len(facts) > 0 {
 		b.WriteString("Existing core facts:\n")
-		for _, f := range m.Facts {
+		for _, f := range facts {
 			b.WriteString("- " + f + "\n")
 		}
 		b.WriteByte('\n')
 	}
 	b.WriteString("Overflow turns to fold:\n")
-	for _, t := range m.PendingFold {
+	for _, t := range pending {
 		fmt.Fprintf(&b, "%s %s: %s\n", t.At.Format("15:04"), t.Speaker, t.Text)
 	}
-	m.foldTo = m.PendingFold[len(m.PendingFold)-1].At
+	m.mu.Lock()
+	m.foldTo = pending[len(pending)-1].At
+	m.mu.Unlock()
 	return b.String(), true
 }
 
-// ApplyFold commits the folded digest and deduplicated core facts, clearing
-// PendingFold and enforcing hard size caps.
+// ApplyFold keeps the digest and what is worth keeping longer. The turns of
+// the last FoldPrompt are in it now.
 func (m *CompanionMemory) ApplyFold(digest string, newFacts []string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.freshLocked()
 	digest = strings.TrimSpace(digest)
 	if len(digest) > maxDigestLen {
 		digest = strings.ToValidUTF8(digest[:maxDigestLen], "")
 	}
-	if digest != "" {
-		m.Digest = digest
+	var d talkDigest
+	m.known.Get(digestKey, &d)
+	d.Text = cmp.Or(digest, d.Text)
+	if m.foldTo.After(d.To) {
+		d.To = m.foldTo.UTC().Round(0)
 	}
-	seen := map[string]bool{}
-	for _, f := range m.Facts {
-		seen[strings.ToLower(strings.TrimSpace(f))] = true
-	}
+	_ = m.known.Say(digestKey, d)
 	for _, f := range newFacts {
-		clean := strings.TrimSpace(f)
-		key := strings.ToLower(clean)
-		if clean == "" || seen[key] {
-			continue
-		}
-		seen[key] = true
-		m.Facts = append(m.Facts, clean)
-	}
-	if len(m.Facts) > coreFactsCap {
-		m.Facts = m.Facts[len(m.Facts)-coreFactsCap:]
-	}
-	var later []TurnEntry
-	for _, t := range m.PendingFold {
-		if t.At.After(m.foldTo) {
-			later = append(later, t)
+		key := factKey + plain(f)
+		if _, had := m.known.Signal(key); !had && key != factKey {
+			_ = m.known.Say(key, strings.TrimSpace(f))
 		}
 	}
-	m.PendingFold = later
-	if m.foldTo.After(m.FoldedTo) {
-		m.FoldedTo = m.foldTo
-	}
-	m.saveLocked()
+	m.tidy()
 }
 
 func timeOfDayBucket(t time.Time) string {

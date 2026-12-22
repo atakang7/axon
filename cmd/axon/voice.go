@@ -389,7 +389,7 @@ func (j *voiceHub) memory() *voice.CompanionMemory {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	if j.mem == nil {
-		j.mem = voice.LoadCompanionMemory(voiceDir())
+		j.mem = voice.LoadCompanionMemory(known(), voiceDir())
 	}
 	return j.mem
 }

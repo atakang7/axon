@@ -109,13 +109,16 @@ func (d *EnvDaemon) handleDossierPut(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "need category, key and value", http.StatusBadRequest)
 		return
 	}
-	d.Dossier.Upsert(in.Category, in.Key, in.Value)
+	if err := d.Dossier.Upsert(in.Category, in.Key, in.Value); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
 	d.handleDossier(w, r)
 }
 
 func (d *EnvDaemon) handleDossierDelete(w http.ResponseWriter, r *http.Request) {
-	if !d.Dossier.Remove(r.URL.Query().Get("category"), r.URL.Query().Get("key")) {
-		http.Error(w, "no such entry", http.StatusNotFound)
+	if err := d.Dossier.Remove(r.URL.Query().Get("category"), r.URL.Query().Get("key")); err != nil {
+		http.Error(w, err.Error(), http.StatusNotFound)
 		return
 	}
 	d.handleDossier(w, r)

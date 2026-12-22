@@ -154,7 +154,7 @@ func TestWhatIsSaidInATerminalIsKnownEverywhere(t *testing.T) {
 	if !strings.Contains(later, "- indent: never tabs") {
 		t.Error("the next terminal did not know")
 	}
-	if got := persona.LoadDossier(voiceDir()).FormatPrompt(); !strings.Contains(got, "never tabs") {
+	if got := persona.LoadDossier(known(), voiceDir()).FormatPrompt(); !strings.Contains(got, "never tabs") {
 		t.Errorf("voice does not know: %s", got)
 	}
 }
@@ -163,7 +163,7 @@ func TestWhatIsSaidInATerminalIsKnownEverywhere(t *testing.T) {
 // and is told nothing when nothing was said.
 func TestAnOpenTerminalHearsWhatIsSaidElsewhere(t *testing.T) {
 	e := newCLIEnv(t)
-	persona.LoadDossier(voiceDir()).Upsert("preferences", "font", "Inter")
+	persona.LoadDossier(known(), voiceDir()).Upsert("preferences", "font", "Inter")
 	var seen []string
 	e.llm.reply = func(_ int, body map[string]any) []string {
 		if body["tools"] == nil {
@@ -172,7 +172,7 @@ func TestAnOpenTerminalHearsWhatIsSaidElsewhere(t *testing.T) {
 		b, _ := json.Marshal(body["messages"])
 		seen = append(seen, string(b))
 		if len(seen) == 1 {
-			elsewhere := persona.LoadDossier(voiceDir())
+			elsewhere := persona.LoadDossier(known(), voiceDir())
 			elsewhere.Upsert("preferences", "indent", "never tabs")
 			elsewhere.Remove("preferences", "font")
 			return []string{toolChunk("c1", "bash", `{"command":"true"}`), usageChunk(10, 2)}

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/atakang7/axon/v2/internal/persona"
+	"github.com/atakang7/axon/v2/internal/stream"
 )
 
 // A website open in the user's browser shares the machine's trusted address;
@@ -47,7 +48,7 @@ func TestEnvProjectsAndDossier(t *testing.T) {
 		os.MkdirAll(filepath.Join(home, p), 0o755)
 	}
 	dir := t.TempDir()
-	d := &EnvDaemon{Name: "box", Folder: home, Dossier: persona.LoadDossier(dir)}
+	d := &EnvDaemon{Name: "box", Folder: home, Dossier: persona.LoadDossier(stream.Open(filepath.Join(dir, "stream")), dir)}
 	call := func(method, path, body string) (int, string) {
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
 		req.Host, req.RemoteAddr = "localhost:19336", "127.0.0.1:5"
@@ -68,7 +69,7 @@ func TestEnvProjectsAndDossier(t *testing.T) {
 	}
 
 	// Voice has the same file open: neither side may undo the other.
-	voice := persona.LoadDossier(dir)
+	voice := persona.LoadDossier(stream.Open(filepath.Join(dir, "stream")), dir)
 	if code, body := call("PUT", "/v1/dossier", `{"category":"preferences","key":"music","value":"jazz"}`); code != 200 || !strings.Contains(body, "jazz") {
 		t.Fatalf("put: %d %s", code, body)
 	}

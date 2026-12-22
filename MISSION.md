@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- One memory, next boxes: what Axon knows about you, and what you talked about, were two more files, each with its own way of being shared and settled between machines. Both are signals on the one stream now, and what an older Axon had in those files is brought along at the first start. 300 lines less, and what is left has one rule: the newest word holds.
+
 - One memory, first two boxes. Settings and timers each had their own file and their own way of getting to the other machines; "be quiet" once held on one computer only because nobody had built that way for settings. Now there is one stream (`internal/stream`): every word is kept with its time, the newest wins, and it reaches every machine by one road. A part that wants something known everywhere says it there and does nothing else. The old timer file and both copying codes are gone; the released settings file is read in once. Next: the facts, the phone, what was told, the talk.
 - Every Axon starts the same and becomes what it is by what it has: the one with the microphone is the voice, and what only one may do for all (ringing a timer whose machine is off, calling the phone) now goes to the machine that has been awake most in the last week, not to the first name in the alphabet.
 

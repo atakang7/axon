@@ -460,7 +460,7 @@ func maxIterationsFromEnv() int {
 // between them is passed in.
 func newAgent(cfg config.Config, settings axon.Settings, model axon.Model, side sideModels, onEvent func(context.Context, axon.Event), maxIterations int) (*axon.Agent, error) {
 	cfg.SystemPrompt += whereHint()
-	user := persona.LoadDossier(voiceDir())
+	user := persona.LoadDossier(known(), voiceDir())
 	if known := user.ForWork(); known != "" {
 		cfg.SystemPrompt += "\n\n" + known
 	}

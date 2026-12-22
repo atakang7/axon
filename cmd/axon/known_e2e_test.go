@@ -42,7 +42,7 @@ func TestAnAgentAnywhereKnowsWhatAxonWasTold(t *testing.T) {
 		}
 		startAxonEnvAt(t, x.name, e.work, x.addr)
 	}
-	labFile := filepath.Join(e.root, "lab", "axon", "voice", "profile.json")
+	labFile := filepath.Join(e.root, "lab", "axon", "stream")
 	for end := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		if b, _ := os.ReadFile(labFile); strings.Contains(string(b), "sea blue") {
 			break

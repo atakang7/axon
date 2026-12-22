@@ -60,7 +60,7 @@ func (m *dropsAfterTools) StreamComplete(ctx context.Context, msgs []ChatMessage
 // Work that was done is not reported as a failure, which would have it done
 // twice, and the next turn knows about it.
 func TestALostConnectionAfterTheWork(t *testing.T) {
-	mem := LoadCompanionMemory(t.TempDir())
+	mem := testMemory(t)
 	b := &Brain{Model: &dropsAfterTools{}, Memory: mem}
 	heard := ""
 	res, err := b.HandleStream(context.Background(), "do it", func(d string) { heard += d }, nil)
@@ -74,7 +74,7 @@ func TestALostConnectionAfterTheWork(t *testing.T) {
 
 // What is said while the memory is being summed up is not lost.
 func TestTurnsDuringAFoldAreKept(t *testing.T) {
-	m := LoadCompanionMemory("")
+	m := testMemory(t)
 	at := time.Now()
 	add := func(n int) {
 		for range n {
@@ -88,7 +88,7 @@ func TestTurnsDuringAFoldAreKept(t *testing.T) {
 	}
 	add(2)
 	m.ApplyFold(strings.Repeat("ş", 400), nil)
-	if len(m.PendingFold) != 2 || !utf8.ValidString(m.Digest) {
-		t.Errorf("%d turns wait, digest valid: %v", len(m.PendingFold), utf8.ValidString(m.Digest))
+	if pending, _ := m.turns(); len(pending) != 2 || !utf8.ValidString(m.FormatContext(at)) {
+		t.Errorf("%d turns wait, or the digest is broken", len(pending))
 	}
 }

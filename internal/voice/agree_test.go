@@ -37,7 +37,7 @@ func TestAYesIsOnlyForWhatAxonAskedLast(t *testing.T) {
 	} {
 		thought := false
 		heard := &heardWords{}
-		mem := LoadCompanionMemory(t.TempDir())
+		mem := testMemory(t)
 		for _, l := range c.talk {
 			mem.Record(time.Now(), l[0], l[1])
 		}

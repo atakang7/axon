@@ -8,7 +8,7 @@ import (
 
 // It never says it kept or forgot what it did not.
 func TestLearnSaysOnlyWhatItDid(t *testing.T) {
-	d := LoadDossier(t.TempDir())
+	d := testDossier(t)
 	for _, x := range []struct{ args, did, err string }{
 		{`{"category":"identity","key":"city","value":"Izmir"}`, "kept identity/city", ""},
 		{`{"category":"identity","key":"city","value":" "}`, "", "nothing was kept"},

@@ -137,7 +137,7 @@ func TestEveryDaemonRoute(t *testing.T) {
 		want(t, "POST", "/v1/feedback", `{}`, 400, "")
 		want(t, "POST", "/v1/feedback", `nonsense`, 400, "invalid")
 		want(t, "POST", "/v1/feedback", `{"card_id":"c1","text":"darker","about":"the button"}`, 200, "Noted")
-		if said, err := os.ReadFile(filepath.Join(e.userDir, "voice", "memory.json")); err != nil || !strings.Contains(string(said), `About \"The shop is ready\": darker (pointing at the button)`) {
+		if said, err := os.ReadFile(filepath.Join(e.userDir, "stream")); err != nil || !strings.Contains(string(said), `About \"The shop is ready\": darker (pointing at the button)`) {
 			t.Errorf("Axon does not remember what was typed: %s %v", said, err)
 		}
 	})
@@ -179,7 +179,7 @@ func TestEveryDaemonRoute(t *testing.T) {
 		want(t, "PUT", "/v1/dossier", `{"category":"taste","key":"color","value":"blue"}`, 200, "blue")
 		want(t, "GET", "/v1/dossier", "", 200, "blue")
 		want(t, "DELETE", "/v1/dossier?category=taste&key=color", "", 200, "")
-		want(t, "DELETE", "/v1/dossier?category=taste&key=color", "", 404, "no such entry")
+		want(t, "DELETE", "/v1/dossier?category=taste&key=color", "", 404, "nothing is kept under")
 		want(t, "GET", "/v1/peers", "", 200, "")
 		want(t, "GET", "/v1/mesh/overview", "", 200, "")
 		want(t, "GET", "/v1/peer/nowhere/agents", "", 404, "")

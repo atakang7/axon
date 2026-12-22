@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/internal/control"
+	"github.com/atakang7/axon/v2/internal/stream"
 )
 
 func TestEngine_LegacyMigrationEvergreenDossierAndJournalRecall(t *testing.T) {
@@ -34,7 +35,7 @@ func TestEngine_LegacyMigrationEvergreenDossierAndJournalRecall(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	eng := Open(voiceDir, "Atakan", projects)
+	eng := Open(stream.Open(filepath.Join(voiceDir, "stream")), voiceDir, "Atakan", projects)
 
 	// 1. Verify all 5 legacy facts migrated into structured evergreen sections.
 	block := eng.FormatKnowledgeBlock()
@@ -57,7 +58,7 @@ func TestEngine_LegacyMigrationEvergreenDossierAndJournalRecall(t *testing.T) {
 	eng.Dossier.Upsert(CatDevices, "chill_music", "YouTube Music Supermix at 45% volume")
 	eng.Dossier.Upsert(CatDevices, "chill_music", "YouTube Music Supermix at 50% volume")
 
-	reloaded := Open(voiceDir, "Atakan", projects)
+	reloaded := Open(stream.Open(filepath.Join(voiceDir, "stream")), voiceDir, "Atakan", projects)
 	reloadedPrompt := reloaded.Dossier.FormatPrompt()
 	if strings.Count(reloadedPrompt, "chill_music:") != 1 || !strings.Contains(reloadedPrompt, "50% volume") {
 		t.Fatalf("Upsert did not update key cleanly:\n%s", reloadedPrompt)

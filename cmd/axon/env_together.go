@@ -13,10 +13,8 @@ import (
 	axon "github.com/atakang7/axon/v2"
 	"github.com/atakang7/axon/v2/internal/control"
 	"github.com/atakang7/axon/v2/internal/feedback"
-	"github.com/atakang7/axon/v2/internal/persona"
 	"github.com/atakang7/axon/v2/internal/private"
 	"github.com/atakang7/axon/v2/internal/together"
-	"github.com/atakang7/axon/v2/internal/voice"
 )
 
 // This file decides which machines are one Axon, and what they share.
@@ -28,7 +26,7 @@ const (
 )
 
 // newTogether is nil when the machines share nothing.
-func newTogether(mgr *control.Manager, dossier *persona.UserDossier, router *feedback.Router) *together.Group {
+func newTogether(mgr *control.Manager, router *feedback.Router) *together.Group {
 	if s := axon.String("AXON_OWN"); strings.EqualFold(s, "off") || strings.EqualFold(axon.String("AXON_ENVS"), "off") {
 		return nil
 	}
@@ -36,8 +34,6 @@ func newTogether(mgr *control.Manager, dossier *persona.UserDossier, router *fee
 	return &together.Group{
 		Self: mgr.Machine(),
 		Parts: map[string]together.Part{
-			"memory": voice.LoadCompanionMemory(voiceDir()),
-			"known":  dossier,
 			"told":   router,
 			"stream": known(),
 		},

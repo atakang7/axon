@@ -1,15 +1,13 @@
 package persona
 
 import (
-	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/atakang7/axon/v2/internal/control"
+	"github.com/atakang7/axon/v2/internal/stream"
 )
 
 // Engine unifies Tier 0 (UserDossier), Tier 2 (EpisodicJournal), and Tier 3
@@ -21,36 +19,11 @@ type Engine struct {
 	Projects func() []control.Project
 }
 
-// Open initializes the personal knowledge engine rooted at voiceDir and
-// automatically migrates any legacy memory.json facts into profile.json on
-// first boot so zero user history is ever lost.
-func Open(voiceDir, defaultUserName string, projects func() []control.Project) *Engine {
-	dossier := LoadDossier(voiceDir)
-	journal := LoadJournal(voiceDir)
-
-	if voiceDir != "" && !dossier.Migrated {
-		var legacy struct {
-			Digest string   `json:"digest"`
-			Facts  []string `json:"facts"`
-		}
-		if b, err := os.ReadFile(filepath.Join(voiceDir, "memory.json")); err == nil {
-			if json.Unmarshal(b, &legacy) == nil && len(legacy.Facts) > 0 {
-				dossier.MigrateFromLegacyFacts(defaultUserName, legacy.Facts)
-				if strings.TrimSpace(legacy.Digest) != "" {
-					_ = journal.Append(JournalEntry{
-						At:      time.Now(),
-						Summary: legacy.Digest,
-						Facts:   legacy.Facts,
-						Tags:    []string{"migrated"},
-					})
-				}
-			}
-		}
-	}
-	if dossier.UserName == "" && strings.TrimSpace(defaultUserName) != "" {
-		dossier.SetUserName(defaultUserName)
-	}
-
+// Open is the personal knowledge on known, with what an Axon before the stream
+// kept in voiceDir.
+func Open(known *stream.Stream, voiceDir, defaultUserName string, projects func() []control.Project) *Engine {
+	dossier, journal := LoadDossier(known, voiceDir), LoadJournal(voiceDir)
+	dossier.GuessName(defaultUserName)
 	return &Engine{
 		Dossier:  dossier,
 		Journal:  journal,

@@ -77,7 +77,7 @@ func runEnv(args []string) error {
 	router.Quiet = quiet
 	router.Tally = &feedback.Tally{File: filepath.Join(envStateDir(), "trust.json")}
 	router.Keep(filepath.Join(envStateDir(), "told.json"))
-	memory := voice.LoadCompanionMemory(voiceDir())
+	memory := voice.LoadCompanionMemory(known(), voiceDir())
 	router.Remember = func(speaker, text string) { memory.Record(time.Now(), speaker, text) }
 	var places atomic.Int32
 	page := newPhonePage(ownNetwork, private.Net.Secure, opts.name, filepath.Join(envStateDir(), "push.json"))
@@ -89,13 +89,13 @@ func runEnv(args []string) error {
 		Control:  mgr,
 		Feedback: router,
 		Phone:    page,
-		Dossier:  persona.LoadDossier(voiceDir()),
+		Dossier:  persona.LoadDossier(known(), voiceDir()),
 	}
 	mgr.SetKnown(d.Dossier.ForWork)
 	sites := previewSites(d, mgr, router, opts.listen)
 	defer sites.Close()
 	d.Preview, router.Page = sites, sites.Open
-	group := newTogether(mgr, d.Dossier, router)
+	group := newTogether(mgr, router)
 	kept := timers.New(known())
 	kept.Self = opts.name
 	if group != nil {

@@ -154,13 +154,13 @@ func TestE2E_DistilledBrainAllDomainsAndStreamingAudio(t *testing.T) {
 		Sessions: fleet.NewSessionBridge(voiceDir, known),
 	}
 
-	pEng := persona.Open(voiceDir, "Atakan", known)
+	pEng := persona.Open(stream.Open(filepath.Join(voiceDir, "stream")), voiceDir, "Atakan", known)
 	_ = pEng.Journal.Append(persona.JournalEntry{
 		At:      time.Now().Add(-24 * time.Hour),
 		Summary: "Researched Google TV fastboot unlock and custom LineageOS ROMs.",
 	})
 
-	mem := LoadCompanionMemory(voiceDir)
+	mem := memoryIn(voiceDir)
 
 	model := &scriptedStreamModel{
 		fn: func(msgs []ChatMessage, onDelta func(string)) ChatMessage {

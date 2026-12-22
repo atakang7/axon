@@ -9,7 +9,7 @@ import (
 
 func TestTwoProgramsHoldOneConversation(t *testing.T) {
 	dir := t.TempDir()
-	pc, phone := LoadCompanionMemory(dir), LoadCompanionMemory(dir)
+	pc, phone := memoryIn(dir), memoryIn(dir)
 	now := time.Now()
 	pc.Record(now, "User", "build the shop")
 	phone.Record(now.Add(time.Second), "User", "make it green")
@@ -21,7 +21,7 @@ func TestTwoProgramsHoldOneConversation(t *testing.T) {
 }
 
 func TestLongSpeechIsNotCutInsideALetter(t *testing.T) {
-	m := LoadCompanionMemory(t.TempDir())
+	m := testMemory(t)
 	m.Record(time.Now(), "User", "a"+strings.Repeat("ş", 1000))
 	turns := m.RecentTurns()
 	if len(turns) != 1 || !utf8.ValidString(turns[0].Text) || len(turns[0].Text) < 1190 {
