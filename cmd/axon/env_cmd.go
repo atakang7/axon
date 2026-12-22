@@ -71,16 +71,16 @@ func runEnv(args []string) error {
 		return err
 	}
 	defer ln.Close()
-	mgr, cycles := newEnvControl(opts, newControlWorkerFactory(opts.folder), envStateDir())
+	mgr, cycles := newEnvControl(opts, newControlWorkerFactory(opts.folder), axon.EnvStateDir())
 	work := feedback.Mesh{Manager: mgr}
 	router := feedback.New(work)
 	router.Quiet = quiet
-	router.Tally = &feedback.Tally{File: filepath.Join(envStateDir(), "trust.json")}
-	router.Keep(known(), filepath.Join(envStateDir(), "waiting.json"))
+	router.Tally = &feedback.Tally{File: filepath.Join(axon.EnvStateDir(), "trust.json")}
+	router.Keep(known(), filepath.Join(axon.EnvStateDir(), "waiting.json"))
 	memory := voice.LoadCompanionMemory(known(), voiceDir())
 	router.Remember = func(speaker, text string) { memory.Record(time.Now(), speaker, text) }
 	var places atomic.Int32
-	page := newPhonePage(ownNetwork, private.Net.Secure, opts.name, filepath.Join(envStateDir(), "push.json"), known())
+	page := newPhonePage(ownNetwork, private.Net.Secure, opts.name, filepath.Join(axon.EnvStateDir(), "push.json"), known())
 	d := &axon.EnvDaemon{
 		Name:     opts.name,
 		Folder:   opts.folder,
@@ -103,7 +103,7 @@ func runEnv(args []string) error {
 	}
 	mgr.SetTimers(kept)
 	go kept.Run(ctx, func(t timers.Timer, line string, told func()) { router.Remind(line, t.FiresAt, told) })
-	if err := mgr.KeepLater(filepath.Join(envStateDir(), "later.json")); err != nil {
+	if err := mgr.KeepLater(filepath.Join(axon.EnvStateDir(), "later.json")); err != nil {
 		fmt.Fprintf(os.Stderr, "axon env: work cannot wait for a computer that is off: %v\n", err)
 	}
 	go work.Follow(ctx, router)

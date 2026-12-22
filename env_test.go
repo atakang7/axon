@@ -103,6 +103,40 @@ func TestABusyDaemonIsStillFound(t *testing.T) {
 	}
 }
 
+// After an update the daemon starts again. An agent that starts in that moment
+// finds the other machines once it is back.
+func TestAnAgentStartedDuringARestartKnowsTheOthers(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	ln.Close()
+	t.Setenv("AXON_ENVS", addr)
+	t.Setenv("AXON_ENV_LISTEN", addr)
+	t.Setenv("AXON_ENV_NEIGHBOURS", "off")
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if FindEnvs(context.Background(), t.TempDir()) != nil {
+		t.Fatal("a machine that never had a daemon offers the others")
+	}
+	if err := os.MkdirAll(EnvStateDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	e := FindEnvs(context.Background(), t.TempDir())
+	if e == nil {
+		t.Fatal("the agent will never know the others")
+	}
+	if ln, err = net.Listen("tcp", addr); err != nil {
+		t.Skip("the address was taken: ", err)
+	}
+	srv := &http.Server{Handler: (&EnvDaemon{Name: "lab"}).Handler()}
+	go srv.Serve(ln)
+	defer srv.Close()
+	if got := e.Discover(context.Background()); len(got) != 1 || got[0].Name != "lab" {
+		t.Fatalf("after the restart it knows %+v", got)
+	}
+}
+
 func TestDaemonsFindEachOtherThroughCheckIns(t *testing.T) {
 	t.Setenv("AXON_ENVS", "off")
 	pc := &EnvDaemon{Name: "pc"}

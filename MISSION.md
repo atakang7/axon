@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- An agent that starts while Axon restarts no longer loses the other computers. The daemon starts again after every update and with the computer, and an agent that began in those seconds found nobody and never looked again. On a computer that has had a daemon it now keeps the tools for the others anyway, and finds them when it needs them. A computer that never had one still offers nothing.
+
 - A computer that is only busy no longer counts as off. The daemon gave each of the user's computers 1.5 seconds for everything, so one in the middle of a build was missing from "what is going on", and "stop everything" passed it by. Now it has 1.5 seconds to take the connection, which tells a computer that is off, and 4 seconds to answer. Naming a computer waits long enough for that too, 6 seconds instead of 3.
 
 - An agent that starts on a busy computer still knows the others. It gave them 0.4 seconds to answer when it started, and one that was only busy was then unknown to that agent for as long as it lived: "run it on the lab" failed. It turned up as one red test on a loaded Windows machine. Now 0.4 seconds is only for somebody to be there at all; whoever is there gets four seconds. And the question after a restart names what was said after the work, because a no drops that too. The same run was red on a slow Mac, where a plain page took four seconds to photograph: the test now measures the trouble a page makes against a plain page on the same machine, not against a clock.

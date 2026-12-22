@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2"
-	"github.com/atakang7/axon/v2/internal/config"
 	"github.com/atakang7/axon/v2/internal/control"
 	"github.com/atakang7/axon/v2/internal/cycle"
 	"github.com/atakang7/axon/v2/internal/proof"
@@ -65,15 +64,6 @@ func newEnvControl(opts envFlags, axonWorkers control.WorkerFactory, stateDir st
 	mgr.TellCutOff(cycles.CutOff())
 	mgr.WaitForLimits()
 	return mgr, cycles
-}
-
-// envStateDir is where the daemon keeps its agents, cards and cycles.
-func envStateDir() string {
-	dir := config.UserDir()
-	if dir == "" {
-		return ""
-	}
-	return filepath.Join(dir, "env-state")
 }
 
 // envProofHook packages each finished turn, except a cycle verifier's.

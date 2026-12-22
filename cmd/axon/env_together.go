@@ -60,7 +60,7 @@ func newTogether(mgr *control.Manager) *together.Group {
 			return out
 		},
 		Allow:  func(r *http.Request) bool { return own.has(r.Context(), r.RemoteAddr) },
-		Steady: (&together.Awake{File: filepath.Join(envStateDir(), "awake.json")}).Level,
+		Steady: (&together.Awake{File: filepath.Join(axon.EnvStateDir(), "awake.json")}).Level,
 	}
 }
 

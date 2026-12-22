@@ -1088,11 +1088,22 @@ func FindEnvs(ctx context.Context, workdir string) *Envs {
 	e := &Envs{Addrs: addrs[1:], Token: String("AXON_ENVD_TOKEN"), Share: String("AXON_ENV_SHARE"),
 		User: String("AXON_ENV_SHARE_USER"), Pass: String("AXON_ENV_SHARE_PASS"), Local: workdir}
 
-	if len(e.probeWithin(ctx, startupAccept, addrs)) == 0 {
+	if len(e.probeWithin(ctx, startupAccept, addrs)) == 0 && !daemonLivesHere() {
 		return nil
 	}
 	return e
 }
+
+// daemonLivesHere is whether this machine has had a daemon. One that doesn't
+// answer is then only starting again, after an update or with the computer.
+func daemonLivesHere() bool {
+	_, err := os.Stat(EnvStateDir())
+	return err == nil
+}
+
+// EnvStateDir is where this machine's daemon keeps its own things. Only the
+// daemon makes it.
+func EnvStateDir() string { return filepath.Join(configHome(), "axon", "env-state") }
 
 // EnvOffer finds daemons on other machines when this machine runs none: the
 // cue to offer installing one here, so the others can run commands on it.

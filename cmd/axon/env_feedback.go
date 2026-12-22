@@ -59,7 +59,7 @@ func previewSites(d *axon.EnvDaemon, mgr *control.Manager, router *feedback.Rout
 // connected to.
 func knownChat() *stream.Stream {
 	k := known()
-	phone.Bring(k, filepath.Join(envStateDir(), "phone.json"))
+	phone.Bring(k, filepath.Join(axon.EnvStateDir(), "phone.json"))
 	return k
 }
 
@@ -75,7 +75,7 @@ func newPhone(ctx context.Context, mgr *control.Manager, router *feedback.Router
 		Feedback: remoteNews{feedback.Local{Router: router}, places},
 		Name:     mgr.Machine(),
 		Known:    knownChat(),
-		Pictures: filepath.Join(envStateDir(), "phone"),
+		Pictures: filepath.Join(axon.EnvStateDir(), "phone"),
 		Kinds:    phoneKinds(),
 		// With nothing at the computer to tell the news, waiting for the
 		// computer to go first would only make it late.
@@ -129,7 +129,7 @@ func newPhone(ctx context.Context, mgr *control.Manager, router *feedback.Router
 		defer cancel()
 		return transcribe(ctx, hub.key, ogg)
 	}
-	held = newPatient(ctx, filepath.Join(envStateDir(), "asked.json"), think, p.Hear, func(line string, told func()) {
+	held = newPatient(ctx, filepath.Join(axon.EnvStateDir(), "asked.json"), think, p.Hear, func(line string, told func()) {
 		router.Remind(line, time.Now(), told)
 	})
 	p.Ask, p.Got, p.Keep, router.Held = held.Ask, held.Got, held.KeepNote, held
