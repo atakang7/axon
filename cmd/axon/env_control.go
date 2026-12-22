@@ -90,7 +90,7 @@ func workFolder(folder string) func(control.AgentState) string {
 
 // envPeersFor is how long a peer list is reused: finding them probes the
 // network, and the preview proxy asks on every request.
-const envPeersFor = 30 * time.Second
+var envPeersFor = 30 * time.Second
 
 // envPeers lists this machine and every other daemon axon can reach.
 func envPeers(opts envFlags) func(context.Context) []control.PeerNode {

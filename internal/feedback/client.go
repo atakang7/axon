@@ -15,13 +15,24 @@ import (
 
 // Local is the Router as a plugin in the same process sees it: the same three
 // methods as Client.
-type Local struct{ *Router }
+type Local struct {
+	*Router
+	// From is where a new listener starts, when that is not now: somebody
+	// else told the news until then. Optional.
+	From func() time.Time
+}
 
 func (l Local) Claim(_ context.Context, id int64) bool { return l.Router.Claim(id) }
 
 // Listen calls each for every piece of news from now on, until ctx ends.
 func (l Local) Listen(ctx context.Context, each func(News)) {
-	_ = l.Router.Listen(ctx, l.Latest(), func(n News) error { each(n); return nil })
+	after := l.Latest()
+	if l.From != nil {
+		if at := l.From(); !at.IsZero() {
+			after = min(after, at.UnixMilli())
+		}
+	}
+	_ = l.Router.Listen(ctx, after, func(n News) error { each(n); return nil })
 }
 
 // Client is the Router as seen from another process.

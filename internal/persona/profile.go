@@ -65,6 +65,9 @@ type UserDossier struct {
 	UserName string                    `json:"user_name,omitempty"`
 	Sections map[string][]DossierEntry `json:"sections"`
 	Migrated bool                      `json:"migrated,omitempty"`
+	// Removed is when "category/key" was forgotten, so that another of the
+	// user's machines does not bring it back.
+	Removed map[string]time.Time `json:"removed,omitempty"`
 }
 
 // LoadDossier loads dir/profile.json or initializes a clean dossier.
@@ -101,6 +104,7 @@ func (d *UserDossier) reloadLocked() {
 		UserName string                    `json:"user_name"`
 		Sections map[string][]DossierEntry `json:"sections"`
 		Migrated bool                      `json:"migrated"`
+		Removed  map[string]time.Time      `json:"removed"`
 	}
 	if json.Unmarshal(b, &f) != nil {
 		return
@@ -109,6 +113,7 @@ func (d *UserDossier) reloadLocked() {
 		f.Sections = map[string][]DossierEntry{}
 	}
 	d.UserName, d.Sections, d.Migrated, d.seen = f.UserName, f.Sections, f.Migrated, info.ModTime()
+	d.Removed = f.Removed
 }
 
 // DossierSection is one category with its entries, for a person to read.
@@ -182,8 +187,12 @@ func (d *UserDossier) Remove(category, key string) bool {
 	d.reloadLocked()
 	list := d.Sections[category]
 	for i := range list {
-		if strings.EqualFold(list[i].Key, key) {
+		if was := list[i].Key; strings.EqualFold(was, key) {
 			d.Sections[category] = append(list[:i], list[i+1:]...)
+			if d.Removed == nil {
+				d.Removed = map[string]time.Time{}
+			}
+			d.Removed[category+"/"+strings.ToLower(was)] = time.Now()
 			d.saveLocked()
 			return true
 		}

@@ -96,6 +96,7 @@ type Router struct {
 	shownAt time.Time
 	news    []News
 	claimed map[int64]bool
+	told    map[string]time.Time // results the user heard of, on any machine
 	lastID  int64
 	subs    map[chan struct{}]struct{}
 }

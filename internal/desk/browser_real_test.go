@@ -17,6 +17,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/proctree"
 )
 
 // realBrowser starts Chromium with Axon's extension and the hub between them,
@@ -54,12 +56,13 @@ func realBrowser(t *testing.T) *BrowserBridge {
 		t.Fatal(err)
 	}
 	run := func(env []string, name string, args ...string) {
-		cmd := exec.Command(name, args...)
+		ctx, cancel := context.WithCancel(context.Background())
+		cmd := proctree.Command(ctx, name, args...) // with its helpers, which write on for a moment
 		cmd.Env = append(os.Environ(), env...)
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+		t.Cleanup(func() { cancel(); _ = cmd.Wait(); time.Sleep(200 * time.Millisecond) })
 	}
 	run([]string{"AXON_CHROME_HUB_PORT=" + port, "HOME=" + dir}, node, "../../extension/mentor-bridge.cjs", "--hub")
 	run([]string{"HOME=" + dir}, bin, "--headless=new", "--no-sandbox", "--no-first-run", "--mute-audio", "--no-proxy-server",

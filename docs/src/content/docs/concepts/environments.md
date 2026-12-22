@@ -86,6 +86,17 @@ The daemon serves only this machine and the tailnet (`100.64.0.0/10`). Any
 other caller is refused with a message that names `AXON_ENVD_TOKEN`: set it on
 both sides to let that caller in.
 
+## Your own machines are one Axon
+
+Machines signed in to Tailscale as the same user share what Axon knows: the
+conversation, what it learned about you, your timers, and the connection to your
+phone. When the machine your phone was connected on is off, another one answers.
+It needs its own OpenRouter key to think.
+
+Machines of other users, tagged servers and whatever answers on the local
+network get none of this, even when axon can run commands on them. Name an
+address in `AXON_OWN` on both sides to include it.
+
 ## Settings
 
 | Variable | Meaning |
@@ -93,6 +104,7 @@ both sides to let that caller in.
 | `AXON_ENVS` | extra daemons, `host[:port]` comma separated; `off` skips the probe |
 | `AXON_ENV_NEIGHBOURS` | `off` looks only at this machine and `AXON_ENVS`, not at the local network |
 | `AXON_ENVD_TOKEN` | the token for callers outside the tailnet |
+| `AXON_OWN` | addresses of more machines that are yours, comma separated; `off` shares nothing |
 | `AXON_ENV_NAME` / `AXON_ENV_FOLDER` | defaults for `-name` / `-folder` |
 | `AXON_ENV_LISTEN` | the default for `-listen`, the address the daemon answers at |
 | `AXON_USER_NAME` | what the voice calls you; by default the first name on your computer account |

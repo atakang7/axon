@@ -20,10 +20,10 @@ func TestAReminderWaitsForAListenerAndIsNotWhatItMeans(t *testing.T) {
 	srv := httptest.NewServer(r)
 	defer srv.Close()
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	got := make(chan News, 4)
+	got, ended := make(chan News, 4), make(chan struct{})
+	defer func() { cancel(); <-ended }()
 	c := Client{BaseURL: srv.URL}
-	go c.Listen(ctx, func(n News) { got <- n })
+	go func() { c.Listen(ctx, func(n News) { got <- n }); close(ended) }()
 	next := func() News {
 		t.Helper()
 		select {

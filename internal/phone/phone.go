@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 
@@ -51,6 +52,12 @@ type Phone struct {
 	// files the user sends go.
 	File, Pictures string
 	Base           string // another Bot API server; default Telegram's own
+	// Name is this machine, and Mine says whether it is the one to answer the
+	// chat now, given the machine that was connected. Without Mine it always is.
+	Name string
+	Mine func(home string) bool
+
+	serving atomic.Bool
 
 	mu   sync.Mutex
 	pair Pairing
@@ -65,6 +72,8 @@ type Pairing struct {
 	Chat  int64            `json:"chat"`
 	After int64            `json:"after"`          // the last update that was handled
 	Sent  map[int64]result `json:"sent,omitempty"` // message -> what it was about
+	At    time.Time        `json:"at,omitzero"`    // when it was connected, or disconnected if Chat is 0
+	Home  string           `json:"home,omitempty"` // the machine it was connected on
 }
 
 type result struct {
@@ -84,6 +93,7 @@ var (
 	pause     = 3 * time.Second // after a failed call
 
 	typingEvery = 4 * time.Second
+	turnEvery   = time.Second
 	albumWait   = time.Second
 )
 
@@ -91,33 +101,57 @@ var (
 // is none yet.
 func (p *Phone) Run(ctx context.Context) {
 	for ctx.Err() == nil {
-		pair, err := load(p.File)
+		p.mu.Lock()
+		pair, err := p.ownLocked()
+		p.pair = pair
+		p.mu.Unlock()
 		if err != nil || pair.Chat == 0 {
 			sleep(ctx, lookEvery)
 			continue
 		}
-		p.mu.Lock()
-		p.pair = pair
-		p.mu.Unlock()
+		if !p.mine(pair) {
+			sleep(ctx, turnEvery)
+			continue
+		}
+		p.serving.Store(true)
 		p.serve(ctx, Bot{Token: pair.Token, Base: p.Base}, pair)
+		p.serving.Store(false)
 	}
 }
 
-// serve ends when the pairing changes.
+func (p *Phone) mine(pair Pairing) bool { return p.Mine == nil || p.Mine(pair.Home) }
+
+// serve ends when the pairing changes, or when it is another machine's turn.
+// What it is in the middle of then it finishes first.
 func (p *Phone) serve(ctx context.Context, bot Bot, pair Pairing) {
 	var working sync.WaitGroup
 	defer working.Wait() // nothing is sent for a pairing after it ended
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	turn, over := context.WithCancel(ctx)
+	defer over()
+	if p.Mine != nil {
+		working.Go(func() {
+			for sleep(turn, turnEvery); turn.Err() == nil; sleep(turn, turnEvery) {
+				if !p.mine(pair) {
+					over()
+				}
+			}
+		})
+	}
 	working.Go(func() {
-		p.Feedback.Listen(ctx, func(n feedback.News) {
-			working.Go(func() { p.tell(ctx, bot, pair.Chat, n) })
+		p.Feedback.Listen(turn, func(n feedback.News) {
+			working.Go(func() { p.tell(ctx, turn, bot, pair.Chat, n) })
 		})
 	})
 	after := pair.After
 	for ctx.Err() == nil {
-		ups, err := bot.poll(ctx, after, pollFor)
+		ups, err := bot.poll(turn, after, pollFor)
 		if p.paired(pair) == no {
+			return
+		}
+		if turn.Err() != nil && ctx.Err() == nil {
+			working.Wait()
 			return
 		}
 		if err != nil {
@@ -153,11 +187,11 @@ func (p *Phone) serve(ctx context.Context, bot Bot, pair Pairing) {
 func inAlbum(u update) bool { return u.Message != nil && u.Message.Album != "" }
 
 // tell sends one piece of news, unless the user got it at the computer.
-func (p *Phone) tell(ctx context.Context, bot Bot, chat int64, n feedback.News) {
-	for end := time.Now().Add(grace); !p.Away() && time.Now().Before(end); {
-		sleep(ctx, grace/30)
+func (p *Phone) tell(ctx, turn context.Context, bot Bot, chat int64, n feedback.News) {
+	for end := time.Now().Add(grace); turn.Err() == nil && !p.Away() && time.Now().Before(end); {
+		sleep(turn, grace/30)
 	}
-	if ctx.Err() != nil || !p.Feedback.Claim(ctx, n.ID) {
+	if turn.Err() != nil || !p.Feedback.Claim(ctx, n.ID) {
 		return
 	}
 	text := n.Line
@@ -462,7 +496,9 @@ func Pair(ctx context.Context, bot Bot, file string, show func(link string)) err
 		return err
 	}
 	code := hex.EncodeToString(secret)
-	_ = os.Remove(file) // the daemon lets go of the old chat
+	if err := Disconnect(file); err != nil { // the daemon lets go of the old chat
+		return err
+	}
 	show("https://t.me/" + name + "?start=" + code)
 	after := int64(0)
 	for ctx.Err() == nil {
@@ -483,7 +519,7 @@ func Pair(ctx context.Context, bot Bot, file string, show func(link string)) err
 			if m == nil || m.Chat.Type != "private" || m.Text != "/start "+code {
 				continue
 			}
-			if err := store(file, Pairing{Token: bot.Token, Chat: m.Chat.ID, After: after}); err != nil {
+			if err := store(file, Pairing{Token: bot.Token, Chat: m.Chat.ID, After: after, At: time.Now().UTC().Round(0)}); err != nil {
 				return err
 			}
 			_, err := bot.send(ctx, m.Chat.ID, "This is Axon. Tell me what you want, and I'll tell you when it's done.\n\nReply to a result to change it, or give it a 👍.", 0, false)

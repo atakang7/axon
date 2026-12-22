@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	axon "github.com/atakang7/axon/v2"
@@ -21,6 +22,7 @@ import (
 	"github.com/atakang7/axon/v2/internal/feedback"
 	"github.com/atakang7/axon/v2/internal/phone"
 	"github.com/atakang7/axon/v2/internal/site"
+	"github.com/atakang7/axon/v2/internal/together"
 	"github.com/atakang7/axon/v2/internal/voice"
 	"github.com/atakang7/axon/v2/plug/tailscale"
 )
@@ -57,10 +59,13 @@ func phoneFile() string { return filepath.Join(envStateDir(), "phone.json") }
 // server the user runs.
 func telegramURL() string { return strings.TrimRight(axon.String("AXON_TELEGRAM_URL"), "/") }
 
-func newPhone(mgr *control.Manager, router *feedback.Router) *phone.Phone {
+func newPhone(mgr *control.Manager, router *feedback.Router, g *together.Group) *phone.Phone {
 	hub := &voiceHub{key: openRouterKey()}
+	var elsewhere atomic.Bool // the user's own computer is off, and this one answers for it
+	var homeName atomic.Value
 	p := &phone.Phone{
 		Feedback: feedback.Local{Router: router},
+		Name:     mgr.Machine(),
 		File:     phoneFile(),
 		Pictures: filepath.Join(envStateDir(), "phone"),
 		Base:     telegramURL(),
@@ -73,7 +78,21 @@ func newPhone(mgr *control.Manager, router *feedback.Router) *phone.Phone {
 		},
 		Told: func(line string) { hub.memory().Record(time.Now(), "Axon Voice", line) },
 	}
+	if g != nil {
+		p.Feedback = feedback.Local{Router: router, From: func() time.Time { return g.LastDone(jobPhone) }}
+		p.Mine = func(home string) bool {
+			if !g.Mine(jobPhone, home) {
+				return false
+			}
+			elsewhere.Store(home != "" && !strings.EqualFold(home, mgr.Machine()))
+			homeName.Store(home)
+			return true
+		}
+	}
 	if hub.key == "" {
+		p.Ask = func(context.Context, string) (string, error) {
+			return "", errors.New("I can only pass on what you say about a result right now: reply to its message. For anything else " + mgr.Machine() + " needs an OpenRouter key.")
+		}
 		return p // replies still work: they need no model
 	}
 	p.Ask = func(ctx context.Context, text string) (string, error) {
@@ -82,11 +101,15 @@ func newPhone(mgr *control.Manager, router *feedback.Router) *phone.Phone {
 		brain, _, _ := hub.ensureBrain(nil)
 		hub.deskTools.Send = p.Send
 		brain.Where = "They are writing from their phone. They may not see or hear this computer: put what they want to know in your answer, and open or play things on the computer only if they ask for that. Leave out vocal cues."
+		if elsewhere.Load() {
+			brain.Where += fmt.Sprintf(" Their computer %s is off or asleep, so you answer from %s. The screen, sound, apps and browser you can reach are %[2]s's, not theirs, and projects on %[1]s cannot be worked on until it is back: say so when it matters.", homeName.Load(), mgr.Machine())
+		}
 		res, err := brain.HandleStream(ctx, text, func(string) {}, func(string) {})
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "axon env: phone:", err)
 			return "", errors.New(whyNot(err))
 		}
+		hub.maybeFoldAsync()
 		return voice.Written(res.Spoken), nil
 	}
 	p.Hear = func(ctx context.Context, ogg []byte) (string, error) {
@@ -170,7 +193,7 @@ func loadPicture(ctx context.Context, mgr *control.Manager, n feedback.News) []b
 // phoneCmd connects the user's Telegram to this machine, once.
 func phoneCmd(args []string) error {
 	if len(args) == 1 && args[0] == "off" {
-		if err := os.Remove(phoneFile()); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := phone.Disconnect(phoneFile()); err != nil {
 			return err
 		}
 		fmt.Println("Your phone is disconnected.")

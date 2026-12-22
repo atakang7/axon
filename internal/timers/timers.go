@@ -4,11 +4,13 @@
 package timers
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -24,6 +26,7 @@ type Timer struct {
 	ID      string    `json:"id"`
 	Label   string    `json:"label"`
 	FiresAt time.Time `json:"fires_at"`
+	On      string    `json:"on,omitempty"` // the machine that rings it, while it is on
 }
 
 const (
@@ -38,13 +41,19 @@ var tick = time.Second
 
 // Store holds the timers of one computer.
 type Store struct {
+	// Self is this machine's name and Mine says whether it rings a timer set
+	// on the given one. Without Mine it rings all. Set both before use.
+	Self string
+	Mine func(on string) bool
+
 	file string
 	now  func() time.Time
 	wake chan struct{}
 
 	mu   sync.Mutex
-	all  []Timer         // running, or run out and not told yet
-	rung map[string]bool // announced by this process
+	all  []Timer              // running, or run out and not told yet
+	over map[string]time.Time // told or cancelled, by ID
+	rung map[string]bool      // announced by this process
 }
 
 // Open reads the timers kept in file. One that cannot be read is an error, so
@@ -58,8 +67,15 @@ func Open(file string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	if json.Unmarshal(data, &s.all) != nil {
-		s.all = nil
+	if data = bytes.TrimSpace(data); bytes.HasPrefix(data, []byte("[")) { // before there was more than one machine
+		err = json.Unmarshal(data, &s.all)
+	} else {
+		var k kept
+		err = json.Unmarshal(data, &k)
+		s.all, s.over = k.Timers, k.Over
+	}
+	if err != nil {
+		s.all, s.over = nil, nil
 		_ = os.Rename(file, file+".broken")
 	}
 	return s, nil
@@ -76,7 +92,7 @@ func (s *Store) Set(_ context.Context, d time.Duration, label string) (Timer, er
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now().Round(0)
-	t := Timer{Label: label, FiresAt: now.Add(d)}
+	t := Timer{Label: label, FiresAt: now.Add(d), On: s.Self}
 	for n := now.UnixMilli(); t.ID == "" || s.has(t.ID); n++ {
 		t.ID = fmt.Sprintf("timer-%d", n)
 	}
@@ -139,7 +155,7 @@ func (s *Store) ringDue(ring func(Timer, string, func())) {
 	s.mu.Lock()
 	var due []Timer
 	for _, t := range s.all {
-		if !t.FiresAt.After(now) && !s.rung[t.ID] {
+		if !t.FiresAt.After(now) && !s.rung[t.ID] && (s.Mine == nil || s.Mine(t.On)) {
 			s.rung[t.ID] = true
 			due = append(due, t)
 		}
@@ -184,18 +200,35 @@ func (s *Store) drop(gone func(Timer) bool) (int, error) {
 	if len(ids) == 0 {
 		return 0, nil
 	}
-	if err := s.save(keep); err != nil {
-		return 0, err
+	over := maps.Clone(s.over)
+	if over == nil {
+		over = map[string]time.Time{}
 	}
 	for _, id := range ids {
-		delete(s.rung, id)
+		over[id] = s.now()
+	}
+	if err := s.saveBoth(keep, over); err != nil {
+		return 0, err
 	}
 	return len(ids), nil
 }
 
 // save puts timers on disk first, then in memory. The caller holds the lock.
-func (s *Store) save(all []Timer) error {
-	data, err := json.Marshal(all)
+func (s *Store) save(all []Timer) error { return s.saveBoth(all, s.over) }
+
+// kept is the file, and what the user's machines tell each other.
+type kept struct {
+	Timers []Timer              `json:"timers"`
+	Over   map[string]time.Time `json:"over,omitempty"`
+}
+
+// remember is how long a finished timer is known, so that a machine that was
+// off meanwhile does not ring it again.
+const remember = longest + 30*24*time.Hour
+
+func (s *Store) saveBoth(all []Timer, over map[string]time.Time) error {
+	maps.DeleteFunc(over, func(_ string, at time.Time) bool { return s.now().Sub(at) > remember })
+	data, err := json.Marshal(kept{all, over})
 	if err == nil {
 		err = os.MkdirAll(filepath.Dir(s.file), 0o700)
 	}
@@ -203,9 +236,62 @@ func (s *Store) save(all []Timer) error {
 		err = atomicfile.Write(s.file, data, 0o600)
 	}
 	if err == nil {
-		s.all = all
+		s.all, s.over = all, over
+		for id := range s.rung {
+			if !s.has(id) {
+				delete(s.rung, id)
+			}
+		}
 	}
 	return err
+}
+
+// Take is this machine's timers for the user's other ones.
+func (s *Store) Take() (json.RawMessage, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return json.Marshal(kept{s.all, s.over})
+}
+
+// Merge takes in another machine's timers, and those it finished.
+func (s *Store) Merge(_ string, theirs json.RawMessage) error {
+	var k kept
+	if err := json.Unmarshal(theirs, &k); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	over, changed := maps.Clone(s.over), false
+	if over == nil {
+		over = map[string]time.Time{}
+	}
+	for id, at := range k.Over {
+		if _, ok := over[id]; !ok && s.now().Sub(at) <= remember {
+			over[id], changed = at, true
+		}
+	}
+	var all []Timer
+	for _, t := range s.all {
+		if _, done := over[t.ID]; !done {
+			all = append(all, t)
+		}
+	}
+	for _, t := range k.Timers {
+		if _, done := over[t.ID]; !done && t.ID != "" && !s.has(t.ID) && s.now().Sub(t.FiresAt) <= stale {
+			all, changed = append(all, t), true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	if err := s.saveBoth(all, over); err != nil {
+		return err
+	}
+	select {
+	case s.wake <- struct{}{}:
+	default:
+	}
+	return nil
 }
 
 // Line is what a finished timer says.

@@ -22,11 +22,29 @@ import (
 // phoneChat stands in for Telegram, with the user's phone on the other side.
 type phoneChat struct {
 	*httptest.Server
-	typed chan string // updates on their way to axon
-	seen  chan chatLine
+	seen chan chatLine
 
-	mu   sync.Mutex
-	next int64
+	mu    sync.Mutex
+	next  int64
+	typed []typedUpdate // not confirmed by axon yet: given again, as Telegram does
+}
+
+type typedUpdate struct {
+	id   int64
+	json string
+}
+
+func (c *phoneChat) waiting(offset int64) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for len(c.typed) > 0 && c.typed[0].id < offset {
+		c.typed = c.typed[1:]
+	}
+	var all []string
+	for _, u := range c.typed {
+		all = append(all, u.json)
+	}
+	return strings.Join(all, ",")
 }
 
 type chatLine struct {
@@ -35,17 +53,22 @@ type chatLine struct {
 }
 
 func newChat(t *testing.T) *phoneChat {
-	c := &phoneChat{typed: make(chan string, 9), seen: make(chan chatLine, 99), next: 100}
+	c := &phoneChat{seen: make(chan chatLine, 99), next: 100}
 	c.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch filepath.Base(r.URL.Path) {
 		case "getUpdates":
-			select {
-			case u := <-c.typed:
-				fmt.Fprintf(w, `{"ok":true,"result":[%s]}`, u)
-			case <-time.After(100 * time.Millisecond):
-				io.WriteString(w, `{"ok":true,"result":[]}`)
-			case <-r.Context().Done():
+			var in struct {
+				Offset int64 `json:"offset"`
 			}
+			_ = json.NewDecoder(r.Body).Decode(&in)
+			ups := ""
+			for range 10 {
+				if ups = c.waiting(in.Offset); ups != "" || r.Context().Err() != nil {
+					break
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			fmt.Fprintf(w, `{"ok":true,"result":[%s]}`, ups)
 		case "sendMessage":
 			line := chatLine{ID: c.id()}
 			_ = json.NewDecoder(r.Body).Decode(&line)
@@ -74,7 +97,9 @@ func (c *phoneChat) say(text string, to int64) {
 		m["reply_to_message"] = map[string]any{"message_id": to}
 	}
 	b, _ := json.Marshal(map[string]any{"update_id": id, "message": m})
-	c.typed <- string(b)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.typed = append(c.typed, typedUpdate{id, string(b)})
 }
 
 // reads waits for a message on the phone that has the given words.
@@ -156,11 +181,15 @@ func startAxonEnv(t *testing.T, folder string) *axonEnvProcess {
 
 func startAxonEnvAs(t *testing.T, name, folder string) *axonEnvProcess {
 	t.Helper()
+	return startAxonEnvAt(t, name, folder, freeAddr(t))
+}
+
+func startAxonEnvAt(t *testing.T, name, folder, addr string) *axonEnvProcess {
+	t.Helper()
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	addr := freeAddr(t)
 	p := &axonEnvProcess{url: "http://" + addr, pids: t.TempDir()}
 	p.log = filepath.Join(p.pids, "log")
 	out, err := os.Create(p.log)

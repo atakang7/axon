@@ -96,6 +96,16 @@ func (r *Router) claim(id int64) (News, bool) {
 	for _, n := range r.news {
 		if n.ID == id {
 			r.claimed[id] = true
+			if k := n.key(); k != "" {
+				if _, heard := r.told[k]; heard {
+					return News{}, false
+				}
+				if r.told == nil {
+					r.told = map[string]time.Time{}
+				}
+				r.told[k] = time.Now()
+				r.forgetLocked()
+			}
 			if !n.Asked {
 				r.shown, r.shownAt = n.card, time.Now()
 			}

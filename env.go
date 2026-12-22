@@ -118,6 +118,9 @@ type EnvDaemon struct {
 	Timers http.Handler
 	// Preview serves /v1/preview, which leads to a result's page, when non-nil.
 	Preview http.Handler
+	// Together serves /v1/together, what the user's own machines share, when
+	// non-nil.
+	Together http.Handler
 	// Dossier serves /v1/dossier, what axon voice knows about the user, when
 	// non-nil.
 	Dossier *persona.UserDossier
@@ -231,6 +234,9 @@ func (d *EnvDaemon) Handler() http.Handler {
 	if d.Feedback != nil {
 		mux.HandleFunc("/v1/feedback", d.auth(d.Feedback.ServeHTTP))
 		mux.HandleFunc("/v1/feedback/", d.auth(d.Feedback.ServeHTTP))
+	}
+	if d.Together != nil {
+		mux.HandleFunc("GET /v1/together", d.auth(d.Together.ServeHTTP))
 	}
 	if d.Timers != nil {
 		mux.HandleFunc("/v1/timers", d.auth(d.Timers.ServeHTTP))

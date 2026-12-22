@@ -79,14 +79,32 @@ func runEnv(args []string) error {
 	sites := previewSites(d, mgr, router, opts.listen)
 	defer sites.Close()
 	d.Preview, router.Page = sites, sites.Open
+	group := newTogether(mgr, d.Dossier, router)
 	if kept, err := timers.Open(filepath.Join(envStateDir(), "timers.json")); err != nil {
 		fmt.Fprintf(os.Stderr, "axon env: no timers: %v\n", err)
 	} else {
+		kept.Self = opts.name
+		if group != nil {
+			kept.Mine = func(on string) bool { return group.Mine(jobTimers, on) }
+			group.Parts["timers"] = kept
+		}
 		d.Timers = kept
 		go kept.Run(ctx, func(t timers.Timer, line string, told func()) { router.Remind(line, t.FiresAt, told) })
 	}
 	go work.Follow(ctx, router)
-	go newPhone(mgr, router).Run(ctx)
+	ph := newPhone(mgr, router, group)
+	if group != nil {
+		group.Parts["phone"] = ph
+		group.Busy = func() []string {
+			if ph.Serving() {
+				return []string{jobPhone}
+			}
+			return nil
+		}
+		d.Together = group
+		go group.Run(ctx)
+	}
+	go ph.Run(ctx)
 	ctx, swapped := envKeepUpdated(ctx, func() int64 {
 		return d.Busy() + int64(workingAgents(mgr)+cycles.Running())
 	})

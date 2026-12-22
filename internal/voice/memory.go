@@ -54,6 +54,7 @@ type memoryState struct {
 	MoodAt       time.Time   `json:"mood_at,omitempty"`
 	SessionStart time.Time   `json:"session_start,omitempty"`
 	LastSpoke    time.Time   `json:"last_spoke,omitempty"`
+	FoldedTo     time.Time   `json:"folded_to,omitempty"` // turns up to here are in Digest
 }
 
 // LoadCompanionMemory loads Dir/memory.json, or returns an initialized empty
@@ -117,16 +118,20 @@ func (m *CompanionMemory) Record(now time.Time, speaker, text string) {
 	}
 	m.LastSpoke = now
 	m.Turns = append(m.Turns, TurnEntry{At: now, Speaker: speaker, Text: text})
-	if len(m.Turns) > hotWindowCap {
-		overflow := len(m.Turns) - hotWindowCap
-		m.PendingFold = append(m.PendingFold, m.Turns[:overflow]...)
-		m.Turns = append([]TurnEntry(nil), m.Turns[overflow:]...)
-		// Bound PendingFold so offline runs never grow unbounded.
-		if len(m.PendingFold) > 30 {
-			m.PendingFold = m.PendingFold[len(m.PendingFold)-30:]
-		}
-	}
+	m.spill()
 	m.saveLocked()
+}
+
+// spill moves what is past the hot window into PendingFold, which is bounded
+// too: offline runs must not grow it forever.
+func (s *memoryState) spill() {
+	if over := len(s.Turns) - hotWindowCap; over > 0 {
+		s.PendingFold = append(s.PendingFold, s.Turns[:over]...)
+		s.Turns = append([]TurnEntry(nil), s.Turns[over:]...)
+	}
+	if over := len(s.PendingFold) - 30; over > 0 {
+		s.PendingFold = append([]TurnEntry(nil), s.PendingFold[over:]...)
+	}
 }
 
 // UpdateMood records an organic mood/energy/intensity shift from the assistant's reply.
@@ -202,7 +207,9 @@ func (m *CompanionMemory) FormatContext(now time.Time) string {
 	sessStart := m.SessionStart
 	facts := append([]string(nil), m.Facts...)
 	digest := m.Digest
-	turns := append([]TurnEntry(nil), m.Turns...)
+	// What waits to be folded is in no digest yet: without it, Axon would not
+	// know what was said a dozen turns ago.
+	turns := append(append([]TurnEntry(nil), m.PendingFold...), m.Turns...)
 	m.mu.Unlock()
 
 	var b strings.Builder
@@ -317,6 +324,9 @@ func (m *CompanionMemory) ApplyFold(digest string, newFacts []string) {
 		}
 	}
 	m.PendingFold = later
+	if m.foldTo.After(m.FoldedTo) {
+		m.FoldedTo = m.foldTo
+	}
 	m.saveLocked()
 }
 

@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"os/exec"
+	"runtime"
 	"strconv"
 
 	"github.com/atakang7/axon/v2/internal/node"
@@ -108,6 +109,52 @@ func (d Discovery) Peers(ctx context.Context) ([]string, error) {
 	return addrs, nil
 }
 
+// OwnIPs are the addresses of the devices signed in as the same user as this
+// one. Devices of others in the tailnet, shared ones and tagged servers are
+// not among them.
+func (d Discovery) OwnIPs(ctx context.Context) (map[string]bool, error) {
+	fetch := d.StatusJSON
+	if fetch == nil {
+		fetch = defaultStatusJSON
+	}
+	raw, err := fetch(ctx)
+	if err != nil {
+		return nil, err
+	}
+	type device struct {
+		UserID       int64
+		TailscaleIPs []string
+		Tags         []string
+		ShareeNode   bool
+	}
+	var st struct {
+		Self device
+		Peer map[string]device
+	}
+	if err := json.Unmarshal(raw, &st); err != nil {
+		return nil, fmt.Errorf("tailscale status: %w", err)
+	}
+	own := map[string]bool{}
+	if st.Self.UserID == 0 || len(st.Self.Tags) > 0 {
+		return own, nil // this device is nobody's
+	}
+	for _, p := range st.Peer {
+		if p.UserID == st.Self.UserID && len(p.Tags) == 0 && !p.ShareeNode {
+			for _, ip := range p.TailscaleIPs {
+				own[ip] = true
+			}
+		}
+	}
+	return own, nil
+}
+
 func defaultStatusJSON(ctx context.Context) ([]byte, error) {
-	return exec.CommandContext(ctx, "tailscale", "status", "--json").Output()
+	exe, err := exec.LookPath("tailscale")
+	if err != nil && runtime.GOOS == "darwin" { // the App Store's version has no command
+		exe, err = "/Applications/Tailscale.app/Contents/MacOS/Tailscale", nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return exec.CommandContext(ctx, exe, "status", "--json").Output()
 }
