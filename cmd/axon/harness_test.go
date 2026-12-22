@@ -36,6 +36,10 @@ func TestMain(m *testing.M) {
 			os.Exit(0)
 		}
 	}
+	// A test must not find or talk to this computer's own daemon.
+	for k, v := range map[string]string{"AXON_ENVS": "off", "AXON_ENV_NEIGHBOURS": "off", "AXON_ENV_LISTEN": "127.0.0.1:1"} {
+		_ = os.Setenv(k, v)
+	}
 	os.Exit(m.Run())
 }
 

@@ -978,6 +978,9 @@ func (e *Envs) Tools() []Tool {
 // neighbourIPs lists the IPv4 addresses this machine has recently talked to,
 // from the OS neighbour table. Nothing is scanned.
 func neighbourIPs(ctx context.Context) []string {
+	if strings.EqualFold(String("AXON_ENV_NEIGHBOURS"), "off") {
+		return nil
+	}
 	var out []byte
 	if data, err := os.ReadFile("/proc/net/arp"); err == nil {
 		out = data
@@ -1018,6 +1021,7 @@ func dedupe(in []string) []string {
 // daemons around pays well under a second.
 //
 //	AXON_ENVS            extra daemon addresses, host[:port], comma separated; "off" skips the probe
+//	AXON_ENV_NEIGHBOURS  "off" looks only at this machine and the AXON_ENVS addresses
 //	AXON_ENVD_TOKEN      sent to daemons outside this machine and the tailnet
 //	AXON_ENV_SHARE       this workspace's SMB share (//host/name), mounted by daemons that run commands
 //	AXON_ENV_SHARE_USER  credentials for it, when it needs them

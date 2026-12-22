@@ -10,6 +10,10 @@ import (
 
 // Tests never read the user's real memory.
 func TestMain(m *testing.M) {
+	// A test must not find or talk to this computer's own daemon.
+	for k, v := range map[string]string{"AXON_ENVS": "off", "AXON_ENV_NEIGHBOURS": "off", "AXON_ENV_LISTEN": "127.0.0.1:1"} {
+		_ = os.Setenv(k, v)
+	}
 	dir, _ := os.MkdirTemp("", "axon-mem")
 	os.Setenv("AXON_MEMORY", filepath.Join(dir, "none.jsonl"))
 	retryWaitScale = 1000 // retries wait ms, not seconds

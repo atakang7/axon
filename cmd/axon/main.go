@@ -54,6 +54,10 @@ var (
 	date    = "unknown"
 )
 
+const commandList = `axon            start in this folder
+axon <command>  context, costmap, env, help, memory, sink-put, stats,
+                timemap, update, version, voice, who, world`
+
 func run() error {
 	cleanupOldBinary()
 	if len(os.Args) > 1 && os.Args[1] == "context" {
@@ -108,6 +112,18 @@ func run() error {
 	)
 	flag.Parse()
 
+	switch word := flag.Arg(0); {
+	case word == "version" && flag.NArg() == 1:
+		*showVersion = true
+	case word == "help" && flag.NArg() == 1:
+		fmt.Println(commandList)
+		flag.CommandLine.SetOutput(os.Stdout)
+		flag.PrintDefaults()
+		return nil
+	case word != "":
+		// Dropping it silently would start something the user did not ask for.
+		return fmt.Errorf("unknown command %q; to run one prompt: axon -prompt \"...\"\n%s", word, commandList)
+	}
 	if *showVersion {
 		fmt.Printf("axon %s (%s, built %s)\n", version, commit, date)
 

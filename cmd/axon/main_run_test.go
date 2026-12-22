@@ -51,6 +51,15 @@ func TestRunFlagValidation(t *testing.T) {
 	if err != nil || !strings.HasPrefix(out, "axon dev") {
 		t.Errorf("-version = %q, %v", out, err)
 	}
+	if out, _, err := runArgs(t, "version"); err != nil || !strings.HasPrefix(out, "axon dev") {
+		t.Errorf("version = %q, %v", out, err)
+	}
+	if out, _, err := runArgs(t, "help"); err != nil || !strings.Contains(out, "timemap") || !strings.Contains(out, "-prompt") {
+		t.Errorf("help = %q, %v", out, err)
+	}
+	if _, _, err := runArgs(t, "updaet"); err == nil || !strings.Contains(err.Error(), "updaet") {
+		t.Errorf("a mistyped command = %v", err)
+	}
 	for _, args := range [][]string{
 		{"-stdio", "-acp"}, {"-stdio", "-prompt", "x"}, {"-acp", "-prompt", "x"}, {"-context-limit", "-5"},
 	} {

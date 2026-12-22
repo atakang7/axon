@@ -91,6 +91,7 @@ both sides to let that caller in.
 | Variable | Meaning |
 |----------|---------|
 | `AXON_ENVS` | extra daemons, `host[:port]` comma separated; `off` skips the probe |
+| `AXON_ENV_NEIGHBOURS` | `off` looks only at this machine and `AXON_ENVS`, not at the local network |
 | `AXON_ENVD_TOKEN` | the token for callers outside the tailnet |
 | `AXON_ENV_NAME` / `AXON_ENV_FOLDER` | defaults for `-name` / `-folder` |
 | `AXON_ENV_LISTEN` | the default for `-listen`, the address the daemon answers at |

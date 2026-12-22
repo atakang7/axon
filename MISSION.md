@@ -80,6 +80,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- One agent used every tool it is offered except the browser screenshot, against a second daemon. `axon version` and mistyped commands used to open the interactive screen; now `version` and `help` work and an unknown word is an error. Tests could find this computer's own daemon and its neighbours; they no longer look (`AXON_ENV_NEIGHBOURS=off`).
+
 - Every daemon route is now called in the real program (`routes_e2e_test.go`).
   It found that fetching a short path looked in the wrong folder and that an
   empty card was a server error.
