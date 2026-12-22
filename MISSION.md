@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- **One yes goes on with everything a restart cut off.** Each agent used to ask by itself, and a "yes" reached only the last one. Now it is asked once, about all of them. Anything more than a plain yes is still about the last one.
+
 - **Nobody could install Axon with its own installer.** It asked for a file no release has, and it sent Windows users to WSL. There is now one line for Linux and macOS and one for Windows; both check the download, make `axon` work in a new terminal, and go straight on to setup. A test installs a real build with the real script on each system, so the names can't drift apart again.
 
 - **A full disk or a damaged file no longer costs memory in silence.** With the disk full, work went on and was told, but nothing was saved and nobody knew. Axon now says once that it can't save, and tries until it can. A damaged state file used to stop every later start from remembering until someone removed it; it is now set aside, kept, and remembering goes on. Tried on a real daemon on a full 2 MB disk. Undo was checked by reading: a failed one puts the files back.

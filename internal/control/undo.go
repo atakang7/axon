@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sort"
 	"strings"
 	"time"
 
@@ -116,6 +117,15 @@ func (m *Manager) TellCutOff() {
 		}
 	}
 	m.mu.RUnlock()
+	sort.Slice(cut, func(i, j int) bool { return cut[i].state.ID < cut[j].state.ID })
+	// Asked once, about all of them: one yes has to be enough.
+	var ids []string
+	for _, w := range cut {
+		if !w.state.Round {
+			ids = append(ids, w.state.ID)
+		}
+	}
+	told := 0
 	for _, w := range cut {
 		w.mu.Lock()
 		was, checked := w.state.Unfinished, w.state.Round
@@ -123,12 +133,20 @@ func (m *Manager) TellCutOff() {
 		w.state.Note = "[Axon was restarted while you worked on what follows, so it is not finished. See what is there already before you go on with it.]\n" + was + "\n\n[The user now says:]\n"
 		w.mu.Unlock()
 		if !checked { // whoever has it checked tells the user
+			told++
+			question, with := "", []string(nil)
+			if told == len(ids) {
+				question, with = "Shall I go on?", ids[:told-1]
+				if told > 1 {
+					question = fmt.Sprintf("Shall I go on with all %d?", told)
+				}
+			}
 			m.leftBehind(w, func(files string) string {
 				if files != "" {
 					files = ", after " + files + " changed"
 				}
 				return fmt.Sprintf("I was cut off by a restart%s, while working on: %s", files, clipText(w.state.LastUserInput, 100))
-			}, "Shall I go on?")
+			}, question, with...)
 		}
 	}
 	if len(cut) > 0 {
@@ -147,7 +165,7 @@ func (m *Manager) tellHalfway(w *managedWorker) {
 }
 
 // leftBehind publishes work that ended early, unless there is nothing to say.
-func (m *Manager) leftBehind(w *managedWorker, say func(files string) string, question string) {
+func (m *Manager) leftBehind(w *managedWorker, say func(files string) string, question string, with ...string) {
 	w.mu.Lock()
 	st := w.state
 	w.state.Before = ""
@@ -169,7 +187,7 @@ func (m *Manager) leftBehind(w *managedWorker, say func(files string) string, qu
 	}
 	_, _ = m.PublishCard(ctx, WorkCard{
 		AgentID: st.ID, Runner: st.Runner, Project: st.Project, Cwd: st.Cwd, Machine: st.Machine, Kind: CardDone,
-		Headline: headline, Question: question,
+		Headline: headline, Question: question, With: with,
 		DiffStat: t.DiffStat, DiffText: t.DiffText, Before: st.Before, After: after,
 	})
 }

@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 )
 
 var ErrCardNotFound = errors.New("control: work card not found")
@@ -64,6 +65,7 @@ type WorkCard struct {
 	UndoneFiles  int        `json:"undone_files,omitempty"`
 	Artifacts    []Artifact `json:"artifacts,omitempty"`
 	Question     string     `json:"question,omitempty"`
+	With         []string   `json:"with,omitempty"` // other agents a plain yes to the question is meant for
 	Status       CardStatus `json:"status"`
 	Reply        string     `json:"reply,omitempty"`
 	CycleID      string     `json:"cycle_id,omitempty"`
@@ -203,6 +205,13 @@ func (m *Manager) ReplyCard(ctx context.Context, cardID string, reply CardReply)
 		if maker, err = m.deliver(ctx, card, reply); err != nil {
 			return WorkCard{}, fmt.Errorf("control: the reply did not reach the agent: %w", err)
 		}
+		if plainYes(text) {
+			for _, id := range card.With {
+				if _, err := m.Send(ctx, id, SendRequest{Prompt: text, Mode: ModeQueue}); err != nil && !errors.Is(err, ErrNotFound) {
+					return WorkCard{}, fmt.Errorf("control: the reply did not reach every agent: %w", err)
+				}
+			}
+		}
 	}
 
 	switch {
@@ -215,7 +224,7 @@ func (m *Manager) ReplyCard(ctx context.Context, cardID string, reply CardReply)
 	now := time.Now()
 	m.mu.Lock()
 	card = m.cards[cardID]
-	card.AgentID = maker
+	card.AgentID, card.With = maker, nil // a second yes is not for everyone again
 	if undone > 0 {
 		card.Undone, card.UndoneFiles = true, undone
 	}
@@ -235,6 +244,25 @@ func (m *Manager) ReplyCard(ctx context.Context, cardID string, reply CardReply)
 		At:      now,
 	})
 	return card, nil
+}
+
+// plainYes is whether the words only agree. Anything with more in them is
+// about the one thing that was asked last.
+func plainYes(s string) bool {
+	words := strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) })
+	for _, w := range words {
+		if !yesWords[w] {
+			return false
+		}
+	}
+	return len(words) > 0
+}
+
+var yesWords = map[string]bool{
+	"yes": true, "yeah": true, "yep": true, "sure": true, "ok": true, "okay": true, "please": true, "approve": true,
+	"go": true, "on": true, "ahead": true, "continue": true, "carry": true, "do": true, "with": true,
+	"it": true, "them": true, "all": true, "both": true, "of": true,
+	"evet": true, "tamam": true, "olur": true, "devam": true, "et": true, "hepsi": true, "hepsine": true, "lütfen": true,
 }
 
 // deliver passes a reply on and returns the agent that has it now: the card's

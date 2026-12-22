@@ -210,3 +210,60 @@ func TestWorkCutOffByARestartIsToldAndGoesOn(t *testing.T) {
 		t.Errorf("finished work is told as cut off: %+v", fourth.cards)
 	}
 }
+
+func TestOneYesGoesOnWithEverythingCutOff(t *testing.T) {
+	ctx, saved := context.Background(), t.TempDir()
+	start := func() (*Manager, map[string]*writer) {
+		disk, err := state.Open(saved)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ws := map[string]*writer{}
+		for _, n := range []string{"shop", "blog", "game"} {
+			ws[n] = &writer{dir: t.TempDir(), heard: make(chan string, 9)}
+		}
+		m := NewManager("pc", func(_ context.Context, s SpawnSpec, _ string) (WorkerHandle, error) { return ws[s.Name], nil })
+		if err := m.EnablePersistence(disk); err != nil {
+			t.Fatal(err)
+		}
+		m.TellCutOff()
+		return m, ws
+	}
+	first, ws := start()
+	defer first.Stop(ctx, "all")
+	for n, w := range ws {
+		if _, err := first.Spawn(ctx, SpawnSpec{Name: n, Cwd: w.dir, InitialPrompt: "the " + n + ", then hang"}); err != nil {
+			t.Fatal(err)
+		}
+		<-w.heard
+	}
+
+	second, ws := start()
+	defer second.Stop(ctx, "all")
+	list, _ := second.ListCards(ctx, false)
+	var asked []WorkCard
+	for _, c := range list {
+		if c.Question != "" {
+			asked = append(asked, c)
+		}
+	}
+	if len(list) != 3 || len(asked) != 1 || asked[0].Question != "Shall I go on with all 3?" {
+		t.Fatalf("the user is told %+v", list)
+	}
+	if _, err := second.ReplyCard(ctx, asked[0].ID, CardReply{Text: "Yes, go on."}); err != nil {
+		t.Fatal(err)
+	}
+	for n, w := range ws {
+		select {
+		case got := <-w.heard:
+			if !strings.Contains(got, "the "+n+", then hang") {
+				t.Errorf("%s heard %q", n, got)
+			}
+		case <-time.After(5 * time.Second):
+			t.Errorf("%s was not told to go on", n)
+		}
+	}
+	if plainYes("yes, but make it green") || plainYes("no") || plainYes("") {
+		t.Error("that is not a plain yes")
+	}
+}
