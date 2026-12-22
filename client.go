@@ -157,7 +157,8 @@ func (c *Client) Model() string {
 // Complete sends one request and assembles the reply, invoking req.Stream as output arrives.
 func (c *Client) Complete(ctx context.Context, req Request) (*Msg, error) {
 	// Every reply's prompt_tokens calibrates the meter for this model.
-	if payload, err := requestPayloadBytes(req); err == nil {
+	payload, sizeErr := requestPayloadBytes(req)
+	if sizeErr == nil {
 		report := req.Stream.Usage
 		req.Stream.Usage = func(prompt, completion int, cost float64) {
 			meter.observe(c.Model(), payload, prompt)
@@ -167,7 +168,7 @@ func (c *Client) Complete(ctx context.Context, req Request) (*Msg, error) {
 		}
 	}
 	if c.router != nil && len(c.cfg.Provider.Extra) == 0 {
-		if payload, err := requestPayloadBytes(req); err == nil {
+		if sizeErr == nil {
 			var note string
 			req.provider, note = c.router.route(ctx, meter.tokens(c.Model(), payload), len(req.Tools) > 0)
 			if note != "" && req.Stream.Route != nil {
