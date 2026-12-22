@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- **"Stop" spoken into the phone counts at once.** Typed, it already did; as a voice note it waited behind the very thing it should stop. Notes that come while Axon is busy are now listened to right away, each only once.
+
 - **Two results in the same moment are both told.** Windows' clock ticks coarsely. Axon asked for results newer than the last one, so a second one from the same tick was never told; the Windows check on GitHub caught it. It now remembers which results of that moment it has read.
 - **A checker that forgets its verdict is asked, not obeyed.** Only the exact text "VERDICT: PASS" counted, so "**Verdict:** pass", or no verdict at all, sent the builder off to redo work that was right. The verdict is now read however it is written, and a missing one is asked for once; still none is told as "the check could not finish".
 

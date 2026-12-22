@@ -57,8 +57,9 @@ type Phone struct {
 
 	serving atomic.Bool
 
-	mu   sync.Mutex
-	pair Pairing
+	mu    sync.Mutex
+	pair  Pairing
+	notes map[string]string // what the voice notes heard so far say
 	// sending is read-held from a message leaving until what it is about is
 	// kept: the user can answer before Telegram's reply to us arrives.
 	sending sync.RWMutex
@@ -250,11 +251,8 @@ func (p *Phone) heard(ctx context.Context, bot Bot, m *message, after int64) (st
 			say("I can't hear voice notes yet. Your keyboard's microphone works.", m.ID)
 			return
 		}
-		ogg, err := bot.download(ctx, m.Voice.ID)
-		if err == nil {
-			text, err = p.Hear(ctx, ogg)
-		}
-		if err != nil || strings.TrimSpace(text) == "" {
+		said, err := p.words(ctx, bot, m.Voice.ID)
+		if text = strings.TrimSpace(said); err != nil || text == "" {
 			say("I couldn't make that out. Could you say it again?", m.ID)
 			return
 		}
@@ -306,7 +304,7 @@ func (p *Phone) heard(ctx context.Context, bot Bot, m *message, after int64) (st
 	bot.typing(thinking, m.Chat.ID)
 	stopAt := make(chan int64, 1)
 	go func() {
-		at := bot.stopWord(thinking, m.Chat.ID, after)
+		at := p.stopWord(thinking, bot, m.Chat.ID, after)
 		if at > 0 {
 			stop()
 		}
@@ -330,13 +328,47 @@ func (p *Phone) heard(ctx context.Context, bot Bot, m *message, after int64) (st
 	return
 }
 
-// stopWord waits for the user to say stop while an answer is being made. What
-// else they say meanwhile is left alone, and comes after.
-func (b Bot) stopWord(ctx context.Context, chat, after int64) int64 {
+// words is what a voice note says. It is listened to once: while an answer is
+// made it is looked at for a "stop", and again when its turn comes.
+func (p *Phone) words(ctx context.Context, bot Bot, note string) (string, error) {
+	p.mu.Lock()
+	said, ok := p.notes[note]
+	p.mu.Unlock()
+	if ok {
+		return said, nil
+	}
+	ogg, err := bot.download(ctx, note)
+	if err != nil {
+		return "", err
+	}
+	if said, err = p.Hear(ctx, ogg); err != nil {
+		return "", err
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.notes == nil || len(p.notes) > 50 {
+		p.notes = map[string]string{}
+	}
+	p.notes[note] = said
+	return said, nil
+}
+
+// stopWord waits for the user to say stop, typed or spoken, while an answer is
+// being made. What else they say meanwhile is left alone, and comes after.
+func (p *Phone) stopWord(ctx context.Context, bot Bot, chat, after int64) int64 {
+	tried := map[string]bool{} // a note that can't be made out is asked about later
 	for ctx.Err() == nil {
-		ups, err := b.poll(ctx, after, pollFor)
+		ups, err := bot.poll(ctx, after, pollFor)
 		for _, u := range ups {
-			if u.Message != nil && u.Message.Chat.ID == chat && isStop(u.Message.Text) {
+			if u.Message == nil || u.Message.Chat.ID != chat {
+				continue
+			}
+			said := u.Message.Text
+			if v := u.Message.Voice; v != nil && p.Hear != nil && !tried[v.ID] {
+				tried[v.ID] = true
+				said, _ = p.words(ctx, bot, v.ID)
+			}
+			if isStop(said) {
 				return u.ID
 			}
 		}
