@@ -103,15 +103,25 @@ type toolUse struct {
 	raw  string
 }
 
+// toolUses maps each call's id to what it asked for; callers only read it.
+// A call is parsed once: every request asks for the whole session several
+// times.
 func toolUses(s *Session) map[string]toolUse {
-	uses := map[string]toolUse{}
+	s.usesMu.Lock()
+	defer s.usesMu.Unlock()
+	uses := make(map[string]toolUse, len(s.uses)+1)
 	for _, m := range s.Messages {
 		for _, tc := range m.ToolCalls {
-			var args map[string]any
-			_ = json.Unmarshal([]byte(tc.Function.Arguments), &args)
-			uses[tc.ID] = toolUse{name: tc.Function.Name, args: args, raw: tc.Function.Arguments}
+			u, ok := s.uses[tc.ID]
+			if !ok || u.raw != tc.Function.Arguments {
+				u = toolUse{raw: tc.Function.Arguments}
+				_ = json.Unmarshal([]byte(u.raw), &u.args)
+			}
+			u.name = tc.Function.Name
+			uses[tc.ID] = u
 		}
 	}
+	s.uses = uses
 	return uses
 }
 

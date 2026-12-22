@@ -161,6 +161,8 @@ type Session struct {
 
 	path    string
 	editsMu sync.Mutex
+	uses    map[string]toolUse // the last toolUses
+	usesMu  sync.Mutex
 }
 
 func (s *Session) TaskBlock() string {

@@ -126,7 +126,7 @@ func unresolvedToolFailures(s *Session) map[string]bool {
 // saveSessionAtomic writes the session through a temporary file and a rename,
 // so a crash mid-write cannot leave a half-written session behind.
 func saveSessionAtomic(s *Session) error {
-	data, err := json.MarshalIndent(s, "", "  ")
+	data, err := json.Marshal(s)
 	if err != nil {
 		return err
 	}
