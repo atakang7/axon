@@ -149,9 +149,12 @@ func TestSoakALongDay(t *testing.T) {
 			}
 			waiting[strconv.Itoa(order)] = p
 		}
+		// Ticks, not a deadline: a PC that slept meanwhile gives one, not all.
+		awake, silent := time.NewTicker(time.Second), 0
 		for len(waiting) > 0 {
 			select {
 			case l := <-tg.seen:
+				silent = 0
 				seen = append(seen, l.Text)
 				m := done.FindStringSubmatch(l.Text)
 				if m == nil {
@@ -173,10 +176,14 @@ func TestSoakALongDay(t *testing.T) {
 				results[p] = l
 				took = append(took, time.Since(start))
 				delete(waiting, m[1])
-			case <-time.After(30 * time.Second):
+			case <-awake.C:
+				if silent++; silent < 30 {
+					continue
+				}
 				t.Fatalf("after %d orders and %d crashes, never heard of %v; the phone last showed %q; agents %+v", order, crashes, waiting, seen[max(0, len(seen)-12):], d.agents(t))
 			}
 		}
+		awake.Stop()
 		if order%20 < 2 {
 			t.Logf("%s: %d orders, daemon %d MB", time.Since(began).Round(time.Second), order, memoryOf(d.daemonPID()))
 		}

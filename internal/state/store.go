@@ -73,7 +73,7 @@ func (s *Store) SaveSnapshot(snap Snapshot) error {
 	if snap.UpdatedAt.IsZero() {
 		snap.UpdatedAt = time.Now()
 	}
-	b, err := json.MarshalIndent(snap, "", "  ")
+	b, err := json.Marshal(snap)
 	if err != nil {
 		return err
 	}

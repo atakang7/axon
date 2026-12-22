@@ -10,10 +10,26 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/pprof"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
+
+// profileFor writes to out where the CPU goes, one file per stretch of time.
+func profileFor(out string, each time.Duration) {
+	for i := 1; ; i++ {
+		f, err := os.Create(fmt.Sprintf("%s-%d.cpu", out, i))
+		if err != nil {
+			return
+		}
+		_ = pprof.StartCPUProfile(f)
+		time.Sleep(each)
+		pprof.StopCPUProfile()
+		_ = f.Close()
+	}
+}
 
 // TestMain lets the test binary stand in for the Node mentor bridge: copied
 // to a temp bin dir as "node", it is started with --mode=browser or
@@ -26,6 +42,9 @@ func TestMain(m *testing.M) {
 		_ = os.WriteFile(filepath.Join(dir, fmt.Sprint(os.Getpid())), []byte(os.Getenv(envChildEnv)), 0o600)
 		if os.Getenv("AXON_TEST_NO_CALL_LIMIT") != "" {
 			maxPerMinute, maxPerDay = 1<<30, 1<<30
+		}
+		if out := os.Getenv("AXON_TEST_PROFILE"); out != "" && os.Getenv(envChildEnv) == "1" {
+			go profileFor(out, 25*time.Second)
 		}
 		main()
 		os.Exit(0)

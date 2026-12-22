@@ -103,6 +103,7 @@ func (m *Manager) PublishCard(_ context.Context, card WorkCard) (WorkCard, error
 		m.cards = map[string]WorkCard{}
 	}
 	m.cards[card.ID] = card
+	m.dropOldCardsLocked()
 	m.mu.Unlock()
 	m.persist()
 
@@ -115,6 +116,32 @@ func (m *Manager) PublishCard(_ context.Context, card WorkCard) (WorkCard, error
 		At:      now,
 	})
 	return card, nil
+}
+
+// maxCards is how many results are kept: all of them are saved on every change.
+const maxCards = 500
+
+// dropOldCardsLocked forgets the oldest results past maxCards, answered ones
+// first. The focused one stays.
+func (m *Manager) dropOldCardsLocked() {
+	if len(m.cards) <= maxCards {
+		return
+	}
+	old := make([]WorkCard, 0, len(m.cards))
+	for _, c := range m.cards {
+		if c.ID != m.focusedCardID {
+			old = append(old, c)
+		}
+	}
+	sort.Slice(old, func(i, j int) bool {
+		if a, b := old[i].Status == CardOpen, old[j].Status == CardOpen; a != b {
+			return b
+		}
+		return old[i].CreatedAt.Before(old[j].CreatedAt)
+	})
+	for _, c := range old[:len(m.cards)-maxCards] {
+		delete(m.cards, c.ID)
+	}
 }
 
 // ListCards returns WorkCards newest-first (optionally filtered to open only).
