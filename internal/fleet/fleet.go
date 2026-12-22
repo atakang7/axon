@@ -69,10 +69,10 @@ func (c *Coordinator) Definitions() []ToolDef {
 				"type": "object",
 				"properties": map[string]any{
 					"action":       map[string]any{"type": "string", "enum": []string{"list", "spawn", "steer", "queue", "interrupt", "configure", "stop"}},
-					"agent_id":     map[string]any{"type": "string", "description": "Agent ID (e.g. 'zperson:w1'), worker name, or 'all' for stop"},
+					"agent_id":     map[string]any{"type": "string", "description": "Worker name, project or ID as listed. Leave out when the user names none: the one that is working is meant. 'all' for stop only if they said everything"},
 					"name":         map[string]any{"type": "string", "description": "Short worker name on spawn (e.g. 'vlog', 'dad-music')"},
 					"runner":       map[string]any{"type": "string", "enum": []string{"axon", "claude", "codex", "antigravity"}, "description": "Which coding agent runtime to spawn (default 'axon')"},
-					"machine":      map[string]any{"type": "string", "description": "Target machine name (e.g. 'zperson', 'lab'; omit for local)"},
+					"machine":      map[string]any{"type": "string", "description": "Target machine name (e.g. 'zperson', 'lab'; only if the user named one)"},
 					"project":      map[string]any{"type": "string", "description": "Project name or folder path"},
 					"cwd":          map[string]any{"type": "string", "description": "Explicit working directory path"},
 					"prompt":       map[string]any{"type": "string", "description": "Detailed engineering instruction for spawn/steer/queue"},
@@ -179,27 +179,27 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 	if err := json.Unmarshal([]byte(rawArgs), &in); err != nil {
 		return errJSON(err), "fleet_agents bad args"
 	}
-	// Infer machine prefix from agent_id like "lab:w2" if machine wasn't specified.
-	machine := strings.TrimSpace(in.Machine)
-	if machine == "" && strings.Contains(in.AgentID, ":w") {
-		machine, _, _ = strings.Cut(in.AgentID, ":")
-	}
-	cp, mName := c.planeFor(machine)
-	if cp == nil {
-		return `{"error":"control plane unavailable"}`, "fleet_agents failed: no control plane"
-	}
-
 	act := strings.ToLower(strings.TrimSpace(in.Action))
 	switch act {
 	case "list":
-		list, err := cp.List(ctx)
+		all, err := c.overview(ctx, true)
 		if err != nil {
 			return errJSON(err), "fleet list FAILED: " + err.Error()
 		}
-		b, _ := json.Marshal(list)
+		list := []control.AgentState{}
+		for _, a := range all.Agents {
+			if in.Machine == "" || strings.EqualFold(in.Machine, "local") || strings.EqualFold(machineOf(a), in.Machine) {
+				list = append(list, a)
+			}
+		}
+		b, _ := json.Marshal(brief(list))
 		return string(b), fmt.Sprintf("listed %d fleet agent(s)", len(list))
 
 	case "spawn":
+		cp, mName, err := c.machine(ctx, in.Machine)
+		if err != nil {
+			return errJSON(err), "spawn FAILED: " + err.Error()
+		}
 		name := strings.TrimSpace(in.Name)
 		if name == "" {
 			name = strings.TrimSpace(in.Project)
@@ -235,12 +235,9 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 		return string(b), fmt.Sprintf("spawned %s on %s (status=%s)", st.ID, mName, st.Status)
 
 	case "steer", "queue":
-		target := strings.TrimSpace(in.AgentID)
-		if target == "" {
-			// Convenience: if exactly 1 agent is live, target it automatically.
-			if list, err := cp.List(ctx); err == nil && len(list) == 1 {
-				target = list[0].ID
-			}
+		cp, target, err := c.agent(ctx, in.Machine, in.AgentID)
+		if err != nil {
+			return errJSON(err), act + " FAILED: " + err.Error()
 		}
 		mode := control.ModeSteer
 		if act == "queue" {
@@ -257,13 +254,21 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 		return string(b), fmt.Sprintf("sent (%s) to %s", res.Mode, res.AgentID)
 
 	case "interrupt":
-		if err := cp.Interrupt(ctx, strings.TrimSpace(in.AgentID)); err != nil {
+		cp, target, err := c.agent(ctx, in.Machine, in.AgentID)
+		if err == nil {
+			err = cp.Interrupt(ctx, target)
+		}
+		if err != nil {
 			return errJSON(err), "interrupt FAILED: " + err.Error()
 		}
-		return `{"ok":true}`, "interrupted " + in.AgentID
+		return `{"ok":true}`, "interrupted " + target
 
 	case "configure":
-		st, err := cp.Configure(ctx, strings.TrimSpace(in.AgentID), control.ConfigPatch{
+		cp, target, err := c.agent(ctx, in.Machine, in.AgentID)
+		if err != nil {
+			return errJSON(err), "configure FAILED: " + err.Error()
+		}
+		st, err := cp.Configure(ctx, target, control.ConfigPatch{
 			Model:       in.Model,
 			Mode:        in.Mode,
 			NoReasoning: in.NoReasoning,
@@ -275,18 +280,44 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 		return string(b), fmt.Sprintf("configured %s", st.ID)
 
 	case "stop":
-		target := strings.TrimSpace(in.AgentID)
-		if target == "" {
-			target = "all"
+		if strings.EqualFold(strings.TrimSpace(in.AgentID), "all") {
+			return c.stopAll(ctx, in.Machine)
 		}
-		if err := cp.Stop(ctx, target); err != nil {
+		cp, target, err := c.agent(ctx, in.Machine, in.AgentID)
+		if err == nil {
+			err = cp.Stop(ctx, target)
+		}
+		if err != nil {
 			return errJSON(err), "stop FAILED: " + err.Error()
 		}
-		return `{"ok":true,"stopped":"` + target + `"}`, "stopped " + target
+		b, _ := json.Marshal(map[string]any{"ok": true, "stopped": target})
+		return string(b), "stopped " + target
 
 	default:
 		return `{"error":"unknown fleet_agents action"}`, "unknown fleet_agents action"
 	}
+}
+
+// stopAll stops everyone on one machine, and says who still runs elsewhere, so
+// "I stopped everything" is never said when it is not so.
+func (c *Coordinator) stopAll(ctx context.Context, machine string) (string, string) {
+	cp, name, err := c.machine(ctx, machine)
+	if err == nil {
+		err = cp.Stop(ctx, "all")
+	}
+	if err != nil {
+		return errJSON(err), "stop FAILED: " + err.Error()
+	}
+	left := []string{}
+	if all, err := c.overview(ctx, true); err == nil {
+		for _, a := range all.Agents {
+			if a.Status == control.StatusWorking {
+				left = append(left, callIt(a))
+			}
+		}
+	}
+	b, _ := json.Marshal(map[string]any{"ok": true, "stopped": "all on " + name, "still_working_elsewhere": left})
+	return string(b), "stopped all on " + name
 }
 
 func (c *Coordinator) execBoardCards(ctx context.Context, rawArgs string) (string, string) {
@@ -301,22 +332,18 @@ func (c *Coordinator) execBoardCards(ctx context.Context, rawArgs string) (strin
 	if err := json.Unmarshal([]byte(rawArgs), &in); err != nil {
 		return errJSON(err), "board_cards bad args"
 	}
-	cp, _ := c.planeFor("")
-	if cp == nil {
-		return `{"error":"control plane unavailable"}`, "board_cards unavailable"
-	}
 	switch strings.ToLower(strings.TrimSpace(in.Action)) {
 	case "list":
 		openOnly := true
 		if in.OpenOnly != nil {
 			openOnly = *in.OpenOnly
 		}
-		cards, err := cp.ListCards(ctx, openOnly)
+		all, err := c.overview(ctx, openOnly)
 		if err != nil {
 			return errJSON(err), "list cards FAILED: " + err.Error()
 		}
-		b, _ := json.Marshal(cards)
-		return string(b), fmt.Sprintf("listed %d WorkCard(s)", len(cards))
+		b, _ := json.Marshal(all.Cards)
+		return string(b), fmt.Sprintf("listed %d WorkCard(s)", len(all.Cards))
 
 	case "reply":
 		if c.Feedback == nil {

@@ -21,6 +21,7 @@ import (
 	"github.com/atakang7/axon/v2/internal/feedback"
 	"github.com/atakang7/axon/v2/internal/phone"
 	"github.com/atakang7/axon/v2/internal/site"
+	"github.com/atakang7/axon/v2/internal/voice"
 	"github.com/atakang7/axon/v2/plug/tailscale"
 )
 
@@ -80,7 +81,7 @@ func newPhone(mgr *control.Manager, router *feedback.Router) *phone.Phone {
 		defer cancel()
 		brain, _, _ := hub.ensureBrain(nil)
 		res, err := brain.HandleStream(ctx, text, func(string) {}, func(string) {})
-		return res.Spoken, err
+		return voice.Written(res.Spoken), err
 	}
 	p.Hear = func(ctx context.Context, ogg []byte) (string, error) {
 		ctx, cancel := context.WithTimeout(ctx, time.Minute)

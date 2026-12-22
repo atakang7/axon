@@ -21,7 +21,7 @@ func TestATimerFromThePhoneRingsAfterACrash(t *testing.T) {
 			if out, _ := last["content"].(string); !strings.Contains(out, "fires_at") {
 				return []string{textChunk("It failed: " + out), usageChunk(5, 5)}
 			}
-			return []string{textChunk("I'll tell you."), usageChunk(5, 5)}
+			return []string{textChunk("[softly] I'll tell you."), usageChunk(5, 5)}
 		}
 		return []string{toolChunk("t1", "pc_check", `{"action":"set_timer","seconds":3,"label":"pasta"}`), usageChunk(5, 5)}
 	}
@@ -34,7 +34,9 @@ func TestATimerFromThePhoneRingsAfterACrash(t *testing.T) {
 	d := startAxonEnv(t, e.work)
 
 	tg.say("tell me when the pasta is ready", 0)
-	tg.reads(t, "I'll tell you.")
+	if l := tg.reads(t, "I'll tell you."); strings.Contains(l.Text, "[") {
+		t.Errorf("the phone shows how to say it: %q", l.Text)
+	}
 	d.killDaemon()
 	time.Sleep(200 * time.Millisecond)
 	d.wait(t)

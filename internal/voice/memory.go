@@ -204,7 +204,7 @@ func (m *CompanionMemory) FormatContext(now time.Time) string {
 
 	var b strings.Builder
 	// 1. Time & Gap Awareness
-	fmt.Fprintf(&b, "Now: %s %s (%s)", now.Format("Mon"), now.Format("15:04"), timeOfDayBucket(now))
+	fmt.Fprintf(&b, "Now: %s (%s)", now.Format("Mon 2 Jan 2006 15:04"), timeOfDayBucket(now))
 	if !lastSpoke.IsZero() {
 		fmt.Fprintf(&b, " · Last spoke: %s", formatRelativeGap(now, lastSpoke))
 	} else {

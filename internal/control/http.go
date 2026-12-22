@@ -346,6 +346,17 @@ func (c *HTTPClient) ReplyCard(ctx context.Context, cardID string, reply CardRep
 	return out, err
 }
 
+// Overview is every agent and card on every machine the daemon can reach.
+func (c *HTTPClient) Overview(ctx context.Context, openOnly bool) (MeshOverview, error) {
+	path := "/v1/mesh/overview"
+	if openOnly {
+		path += "?open=1"
+	}
+	var out MeshOverview
+	err := c.do(ctx, http.MethodGet, path, nil, &out)
+	return out, err
+}
+
 // FocusedCard is the card open in Control Center right now, if any.
 func (c *HTTPClient) FocusedCard(ctx context.Context) (WorkCard, bool) {
 	var out struct {

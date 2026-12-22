@@ -1,0 +1,110 @@
+package fleet
+
+import (
+	"context"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/atakang7/axon/v2/internal/control"
+)
+
+// busyWorker works until it is stopped.
+type busyWorker struct{ stubWorker }
+
+func (*busyWorker) Step(ctx context.Context, _ string, _ func(string)) (string, error) {
+	<-ctx.Done()
+	return "", ctx.Err()
+}
+
+// twoMachines is a PC and a lab machine that know each other, as the voice on
+// the PC sees them.
+func twoMachines(t *testing.T) (*Coordinator, *control.Manager, *control.Manager) {
+	busy := func(context.Context, control.SpawnSpec, string) (control.WorkerHandle, error) {
+		return &busyWorker{}, nil
+	}
+	pc, lab := control.NewManager("pc", busy), control.NewManager("lab", busy)
+	pcAt, labAt := httptest.NewServer(control.Handler(pc)), httptest.NewServer(control.Handler(lab))
+	pc.SetPeerDiscovery(func(context.Context) []control.PeerNode {
+		return []control.PeerNode{{Name: "pc", Local: true}, {Name: "lab", BaseURL: labAt.URL}, {Name: "attic", BaseURL: "http://127.0.0.1:1"}}
+	})
+	t.Cleanup(func() {
+		_, _ = pc.Stop(context.Background(), "all"), lab.Stop(context.Background(), "all")
+		pcAt.Close()
+		labAt.Close()
+	})
+	local := &control.HTTPClient{BaseURL: pcAt.URL}
+	return &Coordinator{Local: local, Resolve: func(m string) (control.ControlPlane, string) {
+		switch m {
+		case "", "pc":
+			return local, "pc"
+		case "lab":
+			return &control.HTTPClient{BaseURL: labAt.URL}, "lab"
+		}
+		return local, "local"
+	}}, pc, lab
+}
+
+func working(t *testing.T, m *control.Manager) string {
+	t.Helper()
+	list, err := m.List(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, a := range list {
+		if a.Status == control.StatusWorking {
+			names = append(names, a.Name)
+		}
+	}
+	return strings.Join(names, " ")
+}
+
+func start(t *testing.T, m *control.Manager, name string) {
+	t.Helper()
+	if _, err := m.Spawn(context.Background(), control.SpawnSpec{Name: name, Project: name + "-app", InitialPrompt: "go"}); err != nil {
+		t.Fatal(err)
+	}
+	for end := time.Now().Add(3 * time.Second); !strings.Contains(working(t, m), name); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("%s never began", name)
+		}
+	}
+}
+
+func TestWhoTheUserMeans(t *testing.T) {
+	c, pc, lab := twoMachines(t)
+	ctx := context.Background()
+	do := func(args string) string { out, _ := c.Execute(ctx, "fleet_agents", args); return out }
+
+	if out := do(`{"action":"stop"}`); !strings.Contains(out, "no agent is there") {
+		t.Errorf("stopping nobody said %s", out)
+	}
+	start(t, pc, "shop")
+	start(t, lab, "blog")
+	if out := do(`{"action":"list"}`); !strings.Contains(out, "shop") || !strings.Contains(out, "blog") {
+		t.Errorf("the list misses a machine: %s", out)
+	}
+	// "Stop" with two at work is a question, and stops nobody.
+	if out := do(`{"action":"stop"}`); !strings.Contains(out, "ask which") || working(t, pc) != "shop" || working(t, lab) != "blog" {
+		t.Errorf("a bare stop said %s, working %q %q", out, working(t, pc), working(t, lab))
+	}
+	// A machine that is off must not mean this one.
+	if out := do(`{"action":"spawn","machine":"attic","name":"x","prompt":"go"}`); !strings.Contains(out, "cannot be reached") || !strings.Contains(out, "lab") || working(t, pc) != "shop" {
+		t.Errorf("work for the attic said %s, working %q", out, working(t, pc))
+	}
+	// "All" is honest about what it did not reach.
+	if out := do(`{"action":"stop","agent_id":"all","machine":"pc"}`); !strings.Contains(out, "blog") || strings.Contains(out, "shop") || working(t, pc) != "" {
+		t.Errorf("stop all said %s, working %q", out, working(t, pc))
+	}
+	// By its project, on another machine.
+	if out := do(`{"action":"stop","agent_id":"Blog-App"}`); !strings.Contains(out, `"ok":true`) || working(t, lab) != "" {
+		t.Errorf("stopping by project said %s, working %q", out, working(t, lab))
+	}
+	// The only one at work is the one meant.
+	start(t, lab, "game")
+	if out := do(`{"action":"stop"}`); !strings.Contains(out, `"ok":true`) || working(t, lab) != "" {
+		t.Errorf("a bare stop of one said %s, working %q", out, working(t, lab))
+	}
+}

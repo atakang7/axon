@@ -198,7 +198,6 @@ func (b *Brain) HandleStream(ctx context.Context, said string, onToken func(delt
 
 	const maxRounds = 6
 	for round := range maxRounds {
-		_ = round
 		var roundText strings.Builder
 		var gateBuf strings.Builder
 		gateOpen := false
@@ -211,6 +210,11 @@ func (b *Brain) HandleStream(ctx context.Context, said string, onToken func(delt
 			onToken(d)
 		}
 
+		if round == maxRounds-1 {
+			// It has done enough: the user must get an answer, not silence.
+			msgs = append(msgs, ChatMessage{Role: "user", Content: "[SYSTEM: No more tools now. Say in one or two sentences what is done and what is not.]"})
+			tools = nil
+		}
 		reply, err := b.Model.StreamComplete(ctx, msgs, tools, func(delta string) {
 			if delta == "" {
 				return
