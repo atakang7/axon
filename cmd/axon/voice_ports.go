@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/internal/audio"
+	"github.com/atakang7/axon/v2/internal/desk"
 )
 
 // What every system shares: the wiring of the controller and the cue sounds.
@@ -40,7 +41,11 @@ func voicePortsFor(j *voiceHub) voicePorts {
 			return speakStream(ctx, j.key, text, out)
 		},
 		newPlayer: openPlayer,
-		sound:     playCue,
+		muted: func() bool {
+			st, err := desk.NewPlatformAudio().Status()
+			return err == nil && (st.Muted || st.VolumePercent == 0)
+		},
+		sound: playCue,
 		show: func(s vstate) {
 			fmt.Println(time.Now().Format("15:04:05.000"), s)
 			hudShow(hudOf(s), 0)

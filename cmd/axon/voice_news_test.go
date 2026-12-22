@@ -72,6 +72,11 @@ func TestVoiceTellsNewsOnceAndOnlyToSomeoneWhoIsThere(t *testing.T) {
 // A computer without a speaker leaves the news to the phone, and says what
 // nobody took once there is a speaker.
 func TestNewsIsNotTakenWithoutASpeaker(t *testing.T) {
+	t.Run("none", func(t *testing.T) { newsWaitsForASpeaker(t, false) })
+	t.Run("muted", func(t *testing.T) { newsWaitsForASpeaker(t, true) })
+}
+
+func newsWaitsForASpeaker(t *testing.T, muted bool) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	every := speakerEvery
 	speakerEvery = 5 * time.Millisecond
@@ -81,11 +86,18 @@ func TestNewsIsNotTakenWithoutASpeaker(t *testing.T) {
 	var asked atomic.Int32
 	deaf.Store(true)
 	c.p.newPlayer = func(rate int) (voicePlayer, error) {
-		if deaf.Load() {
+		if deaf.Load() && !muted {
 			asked.Add(1)
 			return nil, errors.New("no speaker")
 		}
 		return open(rate)
+	}
+	c.p.muted = func() bool {
+		if muted && deaf.Load() {
+			asked.Add(1)
+			return true
+		}
+		return false
 	}
 	r := feedback.New(noWork{})
 	d := &fakeDesk{}

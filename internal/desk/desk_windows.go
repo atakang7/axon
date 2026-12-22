@@ -142,13 +142,16 @@ func (w *winAudio) Status() (AudioStatus, error) {
 	defer dev.release()
 
 	var st AudioStatus
-	if ep, err := activateAudioInterface(dev, &iidIAudioEndpointVolume); err == nil {
+	if ep, err := activateAudioInterface(dev, &iidIAudioEndpointVolume); err != nil {
+		return st, err
+	} else {
 		defer ep.release()
 		// GetMasterVolumeLevelScalar = slot 9; GetMute = slot 15
 		var vol float32
-		if hr, _, _ := syscall.SyscallN(ep.vt[9], uintptr(unsafe.Pointer(ep)), uintptr(unsafe.Pointer(&vol))); hr == 0 {
-			st.VolumePercent = int(math.Round(float64(vol) * 100))
+		if hr, _, _ := syscall.SyscallN(ep.vt[9], uintptr(unsafe.Pointer(ep)), uintptr(unsafe.Pointer(&vol))); hr != 0 {
+			return st, fmt.Errorf("the volume cannot be read (hr=0x%x)", hr) // 0 would mean silent
 		}
+		st.VolumePercent = int(math.Round(float64(vol) * 100))
 		var mute int32
 		if hr, _, _ := syscall.SyscallN(ep.vt[15], uintptr(unsafe.Pointer(ep)), uintptr(unsafe.Pointer(&mute))); hr == 0 {
 			st.Muted = mute != 0

@@ -95,6 +95,7 @@ type voicePorts struct {
 	streamTurn func(ctx context.Context, said string, onPlayer func(voicePlayer)) ([]byte, error)
 	tts        func(ctx context.Context, text string, out func([]byte)) error
 	newPlayer  func(rate int) (voicePlayer, error)
+	muted      func() bool // nobody would hear it; optional
 	sound      func(kind int)
 	show       func(s vstate)
 	keyHeld    func() bool
@@ -620,18 +621,21 @@ func (c *voiceCtl) next() {
 	c.speak(e.text)
 }
 
-// speakerEvery is how often news looks for a speaker when there is none.
+// speakerEvery is how often news looks for a speaker when there is none, or a
+// muted one.
 var speakerEvery = 20 * time.Second
 
 // speakNews speaks a line unless the user got it elsewhere meanwhile.
-// Without a speaker it is not taken from a place that can reach them, and said
+// Without a speaker, or with a muted one, it is not taken from a place that can reach them, and said
 // here once there is one.
 func (c *voiceCtl) speakNews(e vevent) {
 	c.telling = e.told
 	c.say(e.text, func(ctx context.Context, op uint64) {
-		if pl, err := c.p.newPlayer(voiceSpeakRate); err == nil {
+		pl, err := c.p.newPlayer(voiceSpeakRate)
+		if err == nil {
 			pl.stop()
-		} else if !e.shown {
+		}
+		if !e.shown && (err != nil || c.p.muted != nil && c.p.muted()) {
 			time.AfterFunc(speakerEvery, func() { c.post(e) })
 			c.post(vevent{kind: evGenDone, op: op})
 			return
