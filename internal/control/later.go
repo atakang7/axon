@@ -186,12 +186,8 @@ func (m *Manager) laterState(w laterWork) AgentState {
 		name = w.Spec.Project
 	}
 	when := "when " + w.Spec.Machine + " is back"
-	if now := time.Now(); w.Due.After(now) {
-		day := "Mon 2 Jan 15:04"
-		if w.Due.Format(time.DateOnly) == now.Format(time.DateOnly) {
-			day = "15:04"
-		}
-		at := "at " + w.Due.Format(day)
+	if w.Due.After(time.Now()) {
+		at := "at " + clock(w.Due)
 		if m.isHere(w.Spec.Machine) {
 			when = at
 		} else {
@@ -203,6 +199,14 @@ func (m *Manager) laterState(w laterWork) AgentState {
 	when += timers.Then(w.Spec.Every)
 	return AgentState{Kind: KindLater, ID: w.ID, Name: name, Project: w.Spec.Project, Runner: w.Spec.Runner, Machine: m.machine,
 		Status: StatusWaiting, LastUserInput: told, FiresAt: w.Due, Every: w.Spec.Every, StartedAt: w.At, UpdatedAt: w.At, CurrentStep: what + " " + when}
+}
+
+// clock is a time as people say it.
+func clock(t time.Time) string {
+	if t = t.Local(); t.Format(time.DateOnly) == time.Now().Format(time.DateOnly) {
+		return t.Format("15:04")
+	}
+	return t.Format("Mon 2 Jan 15:04")
 }
 
 func (m *Manager) laterStates() []AgentState {

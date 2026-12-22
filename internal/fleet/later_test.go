@@ -535,6 +535,10 @@ func TestWhatWaitsCanBeMoved(t *testing.T) {
 	if out, line := s.say(t, `{"action":"move","agent_id":"my shop","seconds":7200}`); !strings.Contains(line, "then every day") {
 		t.Fatal(line, out)
 	}
+	nine := time.Now().Add(26 * time.Hour).Truncate(time.Minute)
+	if out, line := s.say(t, `{"action":"move","agent_id":"pasta","at":"`+nine.Format("2006-01-02 15:04")+`"}`); !strings.Contains(line, "rings at "+nine.Format("Mon 2 Jan 15:04")) {
+		t.Fatal(line, out)
+	}
 	due := func() time.Time {
 		for _, a := range agents(t, s.lab) {
 			if a.Kind == control.KindLater && a.Every != "" {

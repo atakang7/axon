@@ -77,6 +77,33 @@ func Next(due, now time.Time, every string) time.Time {
 	}
 }
 
+// Until is how many seconds from now it is at what a clock says: "21:00" is the
+// next time it is nine, "2026-12-24 21:00" that day. Nobody has to count.
+func Until(at string, now time.Time, every string) (int, error) {
+	at = strings.TrimSpace(at)
+	now = now.Local()
+	when, err := time.ParseInLocation("2006-01-02 15:04", strings.Replace(at, "T", " ", 1), time.Local)
+	if err != nil {
+		clock, cerr := time.Parse("15:04", at)
+		if cerr != nil {
+			return 0, fmt.Errorf("%q is no time; write 21:00, or 2026-12-24 21:00 for another day", at)
+		}
+		day := now
+		for {
+			when = time.Date(day.Year(), day.Month(), day.Day(), clock.Hour(), clock.Minute(), 0, 0, time.Local)
+			weekend := when.Weekday() == time.Saturday || when.Weekday() == time.Sunday
+			if when.After(now) && (every != "weekday" || !weekend) {
+				break
+			}
+			day = day.AddDate(0, 0, 1)
+		}
+	}
+	if !when.After(now) {
+		return 0, fmt.Errorf("%s is over already", at)
+	}
+	return int((when.Sub(now) + time.Second - 1) / time.Second), nil
+}
+
 // Then is what to add to a time that comes back.
 func Then(every string) string {
 	if every == "" {

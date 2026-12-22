@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- "At nine" is nine. Until now the model that listens had to count how many seconds away nine is, from a clock it knows only to the minute; models count badly, and a wish that is an hour off is a lost wish. Now it passes on the time as it was said, and Axon counts: the next nine o'clock, the next working day for "every weekday", and a time that is over is refused instead of guessed.
+
 - What waits for its time can be moved: "make the pasta timer twenty minutes", "do tonight's work at nine", "do it now after all". What comes back every day and is wanted now starts now and still comes back at its own time. Two that fit are asked about, never guessed. Waiting work also starts at its time now, not up to half a minute later; only a computer that slept can take half a minute to notice. Known limit: a timer can't be moved to "now", it can only be stopped.
 
 - On Windows Axon would have become slow for good: once its memory file passed 256 KB, every single thing it wanted to remember waited two seconds, because the file was still open for reading while it was to be replaced, which Windows refuses. GitHub's Windows test found it. The old file now gets a second name instead, so it can be replaced at once and the last words said to it are still read. Also new: a test in which the background part starts waiting work by itself, at its time. It showed that the user was told that work couldn't start, but not why, and was asked to say it again even when it comes back every day. Now they hear the reason and when it is tried again.

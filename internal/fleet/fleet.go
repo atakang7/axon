@@ -75,15 +75,16 @@ func (c *Coordinator) Definitions() []tool.Def {
 	return []tool.Def{
 		{
 			Name:        "fleet_agents",
-			Description: "Everything under way for the user, on all their machines: coding workers and timers. list, machines (which of their computers are on, which one this is, and what each does), remind (a timer or reminder), spawn (for multi-file engineering/coding builds; if its machine is off it waits, status waiting, and starts when that is back; if somebody works in that project already it waits its turn, see current_step), move (what waits for its time, a reminder or work, to another time: seconds from now, 0 for now after all), steer (immediate <1ms interrupt & pivot), queue, interrupt, configure live mid-run, or stop (a worker or a timer).",
+			Description: "Everything under way for the user, on all their machines: coding workers and timers. list, machines (which of their computers are on, which one this is, and what each does), remind (a timer or reminder), spawn (for multi-file engineering/coding builds; if its machine is off it waits, status waiting, and starts when that is back; if somebody works in that project already it waits its turn, see current_step), move (what waits for its time, a reminder or work, to another time: at or seconds from now, neither for now after all), steer (immediate <1ms interrupt & pivot), queue, interrupt, configure live mid-run, or stop (a worker or a timer).",
 			Parameters: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
 					"action":       map[string]any{"type": "string", "enum": []string{"list", "machines", "remind", "spawn", "move", "steer", "queue", "interrupt", "configure", "stop"}},
 					"agent_id":     map[string]any{"type": "string", "description": "Worker name, project or ID as listed. Leave out when the user names none: the one that is working is meant. For stop also a timer's name or ID, or 'timers' for all of them. 'all' for stop only if they said everything: it stops the workers on every machine, unless one is named, and leaves timers"},
 					"name":         map[string]any{"type": "string", "description": "Short worker name on spawn (e.g. 'vlog', 'dad-music'), or what remind is for (e.g. 'pasta')"},
-					"seconds":      map[string]any{"type": "integer", "description": "For remind and move: how long from now (600 for 10 minutes). For spawn only if they want it done later (tonight, at 9, in an hour): how long until it starts"},
-					"every":        map[string]any{"type": "string", "enum": timers.Everies, "description": "With seconds, on remind and spawn, only if they want it again and again (every morning, every Monday): seconds is then until the first time"},
+					"seconds":      map[string]any{"type": "integer", "description": "For remind and move: how long from now (600 for 10 minutes). For spawn only if they want it done later (in an hour): how long until it starts. When they name a time or a day, give at instead"},
+					"at":           map[string]any{"type": "string", "description": "Instead of seconds, when they name a time (at 9, tonight, tomorrow morning): the user's clock as 24-hour HH:MM for the next time it is that late, or YYYY-MM-DD HH:MM for another day. Don't count it out yourself"},
+					"every":        map[string]any{"type": "string", "enum": timers.Everies, "description": "With seconds or at, on remind and spawn, only if they want it again and again (every morning, every Monday): seconds or at is then the first time"},
 					"runner":       map[string]any{"type": "string", "description": "Which coding agent, by the name the user gave it. Only if the user named one. Otherwise leave it out: Axon picks by what each has done so far"},
 					"want":         map[string]any{"type": "string", "enum": []string{"fast", "cheap"}, "description": "On spawn, only if the user said they want it quick or cheap"},
 					"machine":      map[string]any{"type": "string", "description": "Target machine name (e.g. 'zperson', 'lab'; only if the user named one, or what they mean is on it)"},
@@ -177,6 +178,7 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 		CheckedOn   string  `json:"checked_on"`
 		MaxRounds   int     `json:"max_rounds"`
 		Seconds     int     `json:"seconds"`
+		At          string  `json:"at"`
 		Every       string  `json:"every"`
 	}
 	if err := json.Unmarshal([]byte(rawArgs), &in); err != nil {
@@ -184,6 +186,13 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 	}
 	in.Machine = c.called(ctx, in.Machine)
 	act := strings.ToLower(strings.TrimSpace(in.Action))
+	if in.At != "" {
+		left, err := timers.Until(in.At, time.Now(), in.Every)
+		if err != nil {
+			return errJSON(err), act + " FAILED: " + err.Error()
+		}
+		in.Seconds = left
+	}
 	switch act {
 	case "list":
 		all, err := c.overview(ctx, true)
@@ -240,7 +249,7 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 			return errJSON(err), "remind FAILED: " + err.Error()
 		}
 		b, _ := json.Marshal(t)
-		return string(b), fmt.Sprintf("set timer %q for %ds%s", t.Name, in.Seconds, timers.Then(in.Every))
+		return string(b), fmt.Sprintf("set timer %q: %s", t.Name, t.CurrentStep)
 
 	case "spawn":
 		name := strings.TrimSpace(in.Name)

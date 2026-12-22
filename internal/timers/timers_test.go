@@ -195,3 +195,27 @@ func TestNextIsTheSameTimeOnTheWall(t *testing.T) {
 		}
 	}
 }
+
+func TestAxonCountsTheTimeItself(t *testing.T) {
+	friday := time.Date(2026, 12, 18, 22, 37, 12, 5e8, time.Local)
+	for _, c := range []struct {
+		at, every string
+		want      time.Time
+	}{
+		{"23:00", "", time.Date(2026, 12, 18, 23, 0, 0, 0, time.Local)},
+		{"9:00", "", time.Date(2026, 12, 19, 9, 0, 0, 0, time.Local)},
+		{"09:00", "weekday", time.Date(2026, 12, 21, 9, 0, 0, 0, time.Local)},
+		{"2026-12-24 18:30", "", time.Date(2026, 12, 24, 18, 30, 0, 0, time.Local)},
+		{"2026-12-24T18:30", "", time.Date(2026, 12, 24, 18, 30, 0, 0, time.Local)},
+	} {
+		n, err := Until(c.at, friday, c.every)
+		if got := friday.Add(time.Duration(n) * time.Second); err != nil || got.Before(c.want) || got.Sub(c.want) >= time.Second {
+			t.Errorf("%s %s: %v %v", c.at, c.every, got, err)
+		}
+	}
+	for _, bad := range []string{"nine", "25:00", "2026-12-18 09:00"} {
+		if n, err := Until(bad, friday, ""); err == nil {
+			t.Errorf("%s: %d", bad, n)
+		}
+	}
+}

@@ -54,8 +54,12 @@ func (m *Manager) timerStates(ctx context.Context) []AgentState {
 }
 
 func (m *Manager) timerState(t timers.Timer) AgentState {
+	when := "rings in " + time.Until(t.FiresAt).Round(time.Second).String()
+	if time.Until(t.FiresAt) > time.Hour {
+		when = "rings at " + clock(t.FiresAt)
+	}
 	return AgentState{Kind: KindTimer, ID: t.ID, Name: t.Label, Machine: m.machine, Status: StatusWaiting,
-		FiresAt: t.FiresAt, Every: t.Every, CurrentStep: "rings in " + time.Until(t.FiresAt).Round(time.Second).String() + timers.Then(t.Every)}
+		FiresAt: t.FiresAt, Every: t.Every, CurrentStep: when + timers.Then(t.Every)}
 }
 
 // stopTimer stops the timers with this ID or name and says whether there were any.
