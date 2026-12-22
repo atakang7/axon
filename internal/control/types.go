@@ -16,6 +16,7 @@ var (
 	ErrNotFound     = errors.New("control: agent not found")
 	ErrAlreadyEnded = errors.New("control: agent already stopped")
 	ErrEmptyPrompt  = errors.New("control: empty prompt")
+	ErrNoHeadline   = errors.New("control: card headline required")
 )
 
 // AgentStatus is the lifecycle state of a managed agent.

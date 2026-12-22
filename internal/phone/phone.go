@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -93,13 +94,19 @@ func (p *Phone) Run(ctx context.Context) {
 
 // serve ends when the pairing changes.
 func (p *Phone) serve(ctx context.Context, bot Bot, pair Pairing) {
+	var working sync.WaitGroup
+	defer working.Wait() // nothing is sent for a pairing after it ended
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	go p.Feedback.Listen(ctx, func(n feedback.News) { go p.tell(ctx, bot, pair.Chat, n) })
+	working.Go(func() {
+		p.Feedback.Listen(ctx, func(n feedback.News) {
+			working.Go(func() { p.tell(ctx, bot, pair.Chat, n) })
+		})
+	})
 	after := pair.After
 	for ctx.Err() == nil {
 		ups, err := bot.poll(ctx, after, pollFor)
-		if now, lerr := load(p.File); lerr != nil || now.Token != pair.Token || now.Chat != pair.Chat {
+		if p.paired(pair) == no {
 			return
 		}
 		if err != nil {
@@ -274,11 +281,39 @@ func (p *Phone) remember(msg int64, r result) {
 	})
 }
 
+type answer int
+
+const (
+	unknown answer = iota // the file could not be read just now
+	yes
+	no
+)
+
+// paired reports whether the file still has this pairing.
+func (p *Phone) paired(pair Pairing) answer {
+	p.mu.Lock() // a file being replaced cannot be read on Windows
+	defer p.mu.Unlock()
+	return p.pairedLocked(pair)
+}
+
+func (p *Phone) pairedLocked(pair Pairing) answer {
+	now, err := load(p.File)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return no
+	case err != nil:
+		return unknown
+	case now.Token != pair.Token || now.Chat != pair.Chat:
+		return no
+	}
+	return yes
+}
+
 func (p *Phone) save(change func(*Pairing)) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	// A pairing made meanwhile must not be overwritten by the old one.
-	if now, err := load(p.File); err != nil || now.Token != p.pair.Token || now.Chat != p.pair.Chat {
+	if p.pairedLocked(p.pair) != yes {
 		return
 	}
 	change(&p.pair)

@@ -316,12 +316,7 @@ func (d *EnvDaemon) handleExec(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "need command", http.StatusBadRequest)
 		return
 	}
-	d.mu.Lock()
-	dir := d.mount
-	d.mu.Unlock()
-	if dir == "" {
-		dir = d.Folder
-	}
+	dir := d.workFolder()
 	if req.Workspace != "" {
 		root, err := mirrorRoot(req.Workspace)
 		if err != nil {
@@ -387,6 +382,28 @@ func shellCommand(ctx context.Context, command string) *exec.Cmd {
 // envPutMaxBytes bounds a single /put upload so one caller cannot fill disk.
 const envPutMaxBytes = 256 << 20
 
+// workFolder is where commands run and short paths start.
+func (d *EnvDaemon) workFolder() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.mount != "" {
+		return d.mount
+	}
+	return d.Folder
+}
+
+// resolve turns a path from a caller into one on this machine's disk.
+func (d *EnvDaemon) resolve(p string) string {
+	if strings.HasPrefix(p, "~") {
+		home, _ := os.UserHomeDir()
+		return filepath.Join(home, p[1:])
+	}
+	if filepath.IsAbs(p) {
+		return p
+	}
+	return filepath.Join(d.workFolder(), p)
+}
+
 // handlePut writes the request body to ?path on this machine. A relative
 // path lands in the folder commands run in, so a command finds it there.
 func (d *EnvDaemon) handlePut(w http.ResponseWriter, r *http.Request) {
@@ -395,18 +412,7 @@ func (d *EnvDaemon) handlePut(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "need path", http.StatusBadRequest)
 		return
 	}
-	if strings.HasPrefix(p, "~") {
-		home, _ := os.UserHomeDir()
-		p = filepath.Join(home, p[1:])
-	} else if !filepath.IsAbs(p) {
-		d.mu.Lock()
-		base := d.mount
-		d.mu.Unlock()
-		if base == "" {
-			base = d.Folder
-		}
-		p = filepath.Join(base, p)
-	}
+	p = d.resolve(p)
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -436,12 +442,7 @@ func (d *EnvDaemon) handleFetch(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "need path", http.StatusBadRequest)
 		return
 	}
-	p := req.Path
-	if strings.HasPrefix(p, "~") {
-		home, _ := os.UserHomeDir()
-		p = filepath.Join(home, p[1:])
-	}
-	f, err := os.Open(p)
+	f, err := os.Open(d.resolve(req.Path))
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusNotFound)
 		return
@@ -526,8 +527,6 @@ func (d *EnvDaemon) mountShare(ctx context.Context, share, user, pass string) (s
 	return target, nil
 }
 
-// ServeEnv runs the daemon until ctx ends. Exec is the whole machine, so
-// every request but /status passes auth: see trustedPeer.
 // installDevTools installs the common dev tools this machine is missing
 // (git, node, python, go, rg) with its package manager, once, on start.
 func (d *EnvDaemon) installDevTools(ctx context.Context) {
@@ -587,6 +586,8 @@ func haveTool(bin string) bool {
 	return false
 }
 
+// ServeEnv runs the daemon until ctx ends. Exec is the whole machine, so
+// every request but /status passes auth.
 func ServeEnv(ctx context.Context, d *EnvDaemon, listen string) error {
 	if d.Name == "" {
 		return errors.New("axon env: no name; pass -name or set AXON_ENV_NAME")
@@ -596,7 +597,9 @@ func ServeEnv(ctx context.Context, d *EnvDaemon, listen string) error {
 			return fmt.Errorf("axon env: folder %q is not a directory; pass -folder or set AXON_ENV_FOLDER", d.Folder)
 		}
 	}
-	go d.installDevTools(ctx)
+	if !strings.EqualFold(os.Getenv("AXON_ENV_INSTALL"), "off") {
+		go d.installDevTools(ctx)
+	}
 	ln, err := net.Listen("tcp", listen)
 	if err != nil {
 		if isAddrInUse(err) {

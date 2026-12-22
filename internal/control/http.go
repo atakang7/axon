@@ -222,7 +222,7 @@ func writeErr(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, ErrNotFound), errors.Is(err, ErrCardNotFound):
 		http.Error(w, err.Error(), http.StatusNotFound)
-	case errors.Is(err, ErrEmptyPrompt):
+	case errors.Is(err, ErrEmptyPrompt), errors.Is(err, ErrNoHeadline):
 		http.Error(w, err.Error(), http.StatusBadRequest)
 	case errors.Is(err, ErrAlreadyEnded):
 		http.Error(w, err.Error(), http.StatusConflict)

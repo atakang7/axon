@@ -93,4 +93,7 @@ both sides to let that caller in.
 | `AXON_ENVS` | extra daemons, `host[:port]` comma separated; `off` skips the probe |
 | `AXON_ENVD_TOKEN` | the token for callers outside the tailnet |
 | `AXON_ENV_NAME` / `AXON_ENV_FOLDER` | defaults for `-name` / `-folder` |
+| `AXON_ENV_LISTEN` | the default for `-listen`, the address the daemon answers at |
+| `AXON_ENV_INSTALL` | `off` stops the daemon from installing missing dev tools when it starts |
+| `AXON_TELEGRAM_URL` / `AXON_OPENROUTER_URL` | another Telegram Bot API server / OpenRouter-compatible server |
 | `AXON_ENV_SHARE` | this workspace's SMB share; daemons mount it before running commands |

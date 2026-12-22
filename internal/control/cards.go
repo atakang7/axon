@@ -82,7 +82,7 @@ const (
 // every attached surface (Voice, /board, VS Code) sees it immediately.
 func (m *Manager) PublishCard(_ context.Context, card WorkCard) (WorkCard, error) {
 	if strings.TrimSpace(card.Headline) == "" {
-		return WorkCard{}, errors.New("control: card headline required")
+		return WorkCard{}, ErrNoHeadline
 	}
 	now := time.Now()
 	n := m.seq.Add(1)
