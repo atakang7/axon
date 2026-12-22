@@ -96,7 +96,7 @@ func runEnv(args []string) error {
 }
 
 // envUpdateEvery is how often a running daemon checks for a release.
-const envUpdateEvery = 5 * time.Minute
+var envUpdateEvery = 5 * time.Minute
 
 // envKeepUpdated checks for a release every envUpdateEvery. When one is
 // swapped in it ends the returned context, so the daemon lets go of its port
@@ -117,7 +117,7 @@ func envKeepUpdated(parent context.Context, busy func() int64) (context.Context,
 			case <-time.After(envUpdateEvery):
 			}
 			path, err := executable()
-			if err != nil || path == "" {
+			if err != nil || path == "" || held() {
 				continue
 			}
 			uctx, ucancel := context.WithTimeout(ctx, 2*time.Minute)

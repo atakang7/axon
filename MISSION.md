@@ -80,6 +80,12 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- A version the user picked in the UI was updated away within minutes by any
+  running session or daemon, and the choice was deleted. Both now leave a picked
+  version alone.
+- The page path is tested with the real daemon: a result's page opens through
+  it, words left on the page reach the agent that made it, and another website
+  cannot speak for the user.
 - Pulling the headphones out: on Windows the voice waited forever for a sentence that could no longer play, and stayed "speaking". On macOS and Linux "stop" could not get through to a stuck sound program. Now the first gives up after 2 seconds and the second stops at once.
 - The hands on Windows: listing the open windows leaked until, after about 2000 times, the voice crashed. "Bring it to the front" said yes when Windows had refused. Store apps that were not open were listed as open, the clipboard gave up at once when another program held it, `localhost:3000` opened as https, and pictures of the screen stayed in the temp folder for good. All fixed, and CI now drives the real Windows desktop as it already did on macOS and Linux.
 - The voice's calls to its models, against a stand-in: when the free voice broke off mid-sentence the paid one said the whole sentence again; an error that came with a 200 was taken for silence (the recording was dropped) or played as sound. All fixed. Tests of the command can no longer touch the user's own settings: one had written to the voice's call counter.

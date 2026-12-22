@@ -147,6 +147,9 @@ func watchReleases(ctx context.Context, tick <-chan time.Time, say func(string),
 			return
 		case <-tick:
 		}
+		if held() {
+			continue
+		}
 		rel, err := fetchLatestRelease(ctx, client, releaseAPIURL())
 		if err != nil || rel.TagName == "" || !olderThan(told, rel.TagName) {
 			continue
@@ -191,6 +194,13 @@ func heldAt(exe string) string {
 		return ""
 	}
 	return normalizeVersion(string(b))
+}
+
+// held reports whether the user picked the version of this binary, so nothing
+// replaces it unasked.
+func held() bool {
+	exe, err := executable()
+	return err == nil && heldAt(exe) != ""
 }
 
 // restartInto runs the freshly swapped binary with the same arguments and
