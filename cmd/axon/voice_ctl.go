@@ -132,6 +132,7 @@ type vevent struct {
 	text  string
 	err   error
 	claim func() bool // news: asked right before it is spoken; false means the user has it
+	shown bool        // claiming it also shows it, so it reaches them without a speaker
 	pcm   []byte
 	pl    voicePlayer
 	held  []heldWord // taken back, to be answered with text
@@ -592,9 +593,21 @@ func (c *voiceCtl) next() {
 	c.speak(e.text)
 }
 
+// speakerEvery is how often news looks for a speaker when there is none.
+var speakerEvery = 20 * time.Second
+
 // speakNews speaks a line unless the user got it elsewhere meanwhile.
+// Without a speaker it is not taken from a place that can reach them, and said
+// here once there is one.
 func (c *voiceCtl) speakNews(e vevent) {
 	c.say(e.text, func(ctx context.Context, op uint64) {
+		if pl, err := c.p.newPlayer(voiceSpeakRate); err == nil {
+			pl.stop()
+		} else if !e.shown {
+			time.AfterFunc(speakerEvery, func() { c.post(e) })
+			c.post(vevent{kind: evGenDone, op: op})
+			return
+		}
 		if !e.claim() {
 			c.post(vevent{kind: evGenDone, op: op})
 			return

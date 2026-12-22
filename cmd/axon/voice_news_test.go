@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -64,6 +65,46 @@ func TestVoiceTellsNewsOnceAndOnlyToSomeoneWhoIsThere(t *testing.T) {
 	defer d.mu.Unlock()
 	if w.ttsCalls.Load() != 2 || len(d.opened) != 1 {
 		t.Fatalf("spoke %d times and opened %v, want 2 and the page once", w.ttsCalls.Load(), d.opened)
+	}
+}
+
+// A computer without a speaker leaves the news to the phone, and says what
+// nobody took once there is a speaker.
+func TestNewsIsNotTakenWithoutASpeaker(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	every := speakerEvery
+	speakerEvery = 5 * time.Millisecond
+	w, c := newWorld(t)
+	open := c.p.newPlayer
+	var deaf atomic.Bool
+	var asked atomic.Int32
+	deaf.Store(true)
+	c.p.newPlayer = func(rate int) (voicePlayer, error) {
+		if deaf.Load() {
+			asked.Add(1)
+			return nil, errors.New("no speaker")
+		}
+		return open(rate)
+	}
+	r := feedback.New(noWork{})
+	d := &fakeDesk{}
+	d.here.Store(true)
+	j := &voiceHub{ctl: c}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { j.tellNews(ctx, routerSource{r}, d); close(done) }()
+	defer func() { cancel(); <-done; speakerEvery = every }()
+
+	n := r.Tell(control.WorkCard{ID: "card-1", Headline: "The blog has tags"})
+	eventually(t, func() bool { return asked.Load() > 1 })
+	if !r.Claim(n.ID) {
+		t.Fatal("taken from the phone by a computer that cannot say it")
+	}
+	n = r.Tell(control.WorkCard{ID: "card-2", Headline: "The cart is blue"})
+	deaf.Store(false)
+	eventually(t, func() bool { return w.ttsCalls.Load() == 1 })
+	if r.Claim(n.ID) {
+		t.Fatal("it is told twice")
 	}
 }
 

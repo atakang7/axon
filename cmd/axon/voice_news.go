@@ -80,7 +80,7 @@ func (j *voiceHub) tellNews(ctx context.Context, src newsSource, d newsDesk) {
 		}
 		show := n.URL != "" && !opened[n.URL]
 		opened[n.URL] = true
-		j.ctl.post(vevent{kind: evSpeak, text: n.Line, claim: func() bool {
+		j.ctl.post(vevent{kind: evSpeak, text: n.Line, shown: show, claim: func() bool {
 			if !src.Claim(ctx, n.ID) {
 				return false
 			}
