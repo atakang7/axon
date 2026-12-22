@@ -67,6 +67,7 @@ func runEnv(args []string) error {
 	work := feedback.Mesh{Manager: mgr}
 	router := feedback.New(work)
 	router.Tally = &feedback.Tally{File: filepath.Join(envStateDir(), "trust.json")}
+	router.Keep(filepath.Join(envStateDir(), "told.json"))
 	memory := voice.LoadCompanionMemory(voiceDir())
 	router.Remember = func(speaker, text string) { memory.Record(time.Now(), speaker, text) }
 	d := &axon.EnvDaemon{

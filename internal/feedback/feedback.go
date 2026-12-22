@@ -98,6 +98,8 @@ type Router struct {
 	Remember func(speaker, text string)
 
 	work Work
+	born time.Time
+	file string // where told is kept; see Keep
 
 	mu      sync.Mutex
 	shown   control.WorkCard // the last result the user heard, saw or answered
@@ -110,7 +112,7 @@ type Router struct {
 }
 
 func New(work Work) *Router {
-	return &Router{work: work, claimed: map[int64]bool{}, subs: map[chan struct{}]struct{}{}}
+	return &Router{work: work, born: time.Now(), claimed: map[int64]bool{}, subs: map[chan struct{}]struct{}{}}
 }
 
 // Say delivers the user's words to the maker of the result they are about.

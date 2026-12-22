@@ -69,11 +69,11 @@ func (m Mesh) Follow(ctx context.Context, r *Router) {
 // followOne reads a machine's results. An event only says that there is
 // something to read, so one lost on the way costs nothing.
 func (m Mesh) followOne(ctx context.Context, r *Router, cp control.ControlPlane, machine string) {
-	var since time.Time // by that machine's clock
-	started := cp == control.ControlPlane(m.Manager)
-	if started { // what happened here before anybody listened is still news
-		since = m.Manager.Born()
+	since := r.since(machine) // by that machine's clock
+	if since.IsZero() && cp == control.ControlPlane(m.Manager) {
+		since = m.Manager.Born() // what happened here before anybody listened is still news
 	}
+	begin, started := since, !since.IsZero()
 	sweep := func() {
 		cards, err := cp.ListCards(ctx, false)
 		if err != nil {
@@ -107,7 +107,7 @@ func (m Mesh) followOne(ctx context.Context, r *Router, cp control.ControlPlane,
 		agents, _ := cp.List(ctx)
 		for _, a := range agents {
 			if a.Status == control.StatusError {
-				fail(a, tell)
+				fail(a, tell && (a.UpdatedAt.IsZero() || a.UpdatedAt.After(begin)))
 			}
 		}
 	}
@@ -145,5 +145,5 @@ func trouble(machine string, a control.AgentState) control.WorkCard {
 		why = append(why[:200], '…')
 	}
 	return control.WorkCard{Kind: control.CardError, Machine: machine, AgentID: a.ID, Headline: "It stopped: " + string(why),
-		Project: a.Project, Cwd: a.Cwd, Runner: a.Runner}
+		Project: a.Project, Cwd: a.Cwd, Runner: a.Runner, CreatedAt: a.UpdatedAt}
 }

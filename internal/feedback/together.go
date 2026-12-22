@@ -4,9 +4,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"os"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/atomicfile"
 )
 
 // keepTold is how many told results are remembered: as many as can come up
@@ -30,6 +33,40 @@ func (n News) key() string {
 		key += n.At.UTC().Format("/2006-01-02")
 	}
 	return key
+}
+
+// Keep holds what the user was told in a file, so that a restart neither
+// repeats it nor loses what they have not heard. Call it before use.
+func (r *Router) Keep(file string) {
+	r.file = file
+	if b, err := os.ReadFile(file); err == nil {
+		_ = json.Unmarshal(b, &r.told)
+	}
+}
+
+// stillNews is how old a result can be and still be told after a restart.
+const stillNews = 6 * time.Hour
+
+// since is from when a machine's results are news to a router that has just
+// started. Zero means from now on: the user never heard from that machine.
+func (r *Router) since(machine string) time.Time {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for k := range r.told {
+		if strings.HasPrefix(k, strings.ToLower(machine)+"/") {
+			return r.born.Add(-stillNews)
+		}
+	}
+	return time.Time{}
+}
+
+func (r *Router) toldChangedLocked() {
+	r.forgetLocked()
+	if r.file != "" {
+		if b, err := json.Marshal(r.told); err == nil {
+			_ = atomicfile.Save(r.file, b)
+		}
+	}
 }
 
 func (r *Router) forgetLocked() {
@@ -64,11 +101,14 @@ func (r *Router) Merge(_ string, theirs json.RawMessage) error {
 	if r.told == nil {
 		r.told = map[string]time.Time{}
 	}
+	changed := false
 	for k, at := range told {
 		if have, ok := r.told[k]; !ok || at.Before(have) {
-			r.told[k] = at
+			r.told[k], changed = at, true
 		}
 	}
-	r.forgetLocked()
+	if changed {
+		r.toldChangedLocked()
+	}
 	return nil
 }

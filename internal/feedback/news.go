@@ -26,6 +26,7 @@ type News struct {
 
 	card control.WorkCard
 	told func()
+	late bool // from before a restart
 }
 
 // keepNews is how much a listener that was away can catch up on.
@@ -45,6 +46,15 @@ func (r *Router) Tell(c control.WorkCard) News {
 	}
 	if r.Page != nil && n.URL != "" {
 		n.URL = r.Page(c.Machine, n.URL)
+	}
+	if at := c.CreatedAt; !at.IsZero() && at.Before(r.born) { // from before a restart
+		n.At, n.late = at, true
+		r.mu.Lock()
+		_, heard := r.told[n.key()]
+		r.mu.Unlock()
+		if heard || (c.Status != "" && c.Status != control.CardOpen) {
+			return News{}
+		}
 	}
 	return r.publish(n)
 }
@@ -108,7 +118,7 @@ func (r *Router) claim(id int64) (News, bool) {
 					r.told = map[string]time.Time{}
 				}
 				r.told[k] = time.Now()
-				r.forgetLocked()
+				r.toldChangedLocked()
 			}
 			if !n.Asked {
 				r.shown, r.shownAt = n.card, time.Now()
@@ -135,7 +145,8 @@ func (r *Router) Latest() int64 {
 
 // Listen calls each for all news after the given ID, in order, until ctx ends
 // or each fails. A slow listener misses nothing that is still kept, and a new
-// one also gets what the user asked to be told and has not heard.
+// one also gets what the user asked to be told, or a restart held up, and has
+// not heard.
 func (r *Router) Listen(ctx context.Context, after int64, each func(News) error) error {
 	wake := make(chan struct{}, 1)
 	r.mu.Lock()
@@ -150,7 +161,7 @@ func (r *Router) Listen(ctx context.Context, after int64, each func(News) error)
 		r.mu.Lock()
 		var fresh []News
 		for _, n := range r.news {
-			if n.ID > after || (first && n.Asked && !r.claimed[n.ID]) {
+			if n.ID > after || (first && (n.Asked || n.late) && !r.claimed[n.ID]) {
 				fresh = append(fresh, n)
 			}
 		}

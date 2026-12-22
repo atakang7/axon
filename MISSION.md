@@ -83,9 +83,7 @@ new part joins by listening. Where the code still falls short of it:
   door each on purpose: they are not work. What the user says and what the
   user should hear have one door too (`/v1/feedback`), and what passes there is
   remembered. The live steps of one machine (`/v1/events`) stay apart on
-  purpose: a phone or an editor would wake for every step of every agent. Not
-  flat yet: news lives in the daemon's working memory, so what finished while
-  it was down is not told.
+  purpose: a phone or an editor would wake for every step of every agent.
 
 Move one at a time, delete the old path in the same change, and keep the tests
 green. If the code grows, a layer was added, not a foundation.
@@ -173,6 +171,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 ## Log
 
 Newest first: what was tried, what broke, what changed.
+
+- **A restart loses no news.** What the user had been told was kept only in working memory, so a daemon that restarted, which it does by itself for every update, forgot results nobody had heard yet. It now keeps a list of what was told and, after a restart, tells the rest of the last six hours once, unless the user already answered it. The same goes for machines it has told news from before.
 
 - **Axon remembers what you say, wherever you say it.** Voice and phone kept a shared memory, each writing its own part, while words typed on the board, in the editor or on a page were in nobody's memory: asked aloud "did you make it darker?", Axon knew of no such wish. Every reply and all news already pass through one place, so that place now remembers them, and the voice's and the phone's own copies of the job are gone.
 
