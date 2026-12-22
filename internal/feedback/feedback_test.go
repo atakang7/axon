@@ -216,11 +216,13 @@ type cutPlane struct {
 	agents []control.AgentState
 	cards  []control.WorkCard // newest first
 	events chan control.FleetEvent
+	looks  int // how often the results were read
 }
 
 func (p *cutPlane) ListCards(context.Context, bool) ([]control.WorkCard, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.looks++
 	return append([]control.WorkCard(nil), p.cards...), nil
 }
 
@@ -247,16 +249,41 @@ func (p *cutPlane) Subscribe(ctx context.Context) (<-chan control.FleetEvent, er
 		return nil, errors.New("no answer")
 	}
 	p.events = make(chan control.FleetEvent, 4)
-	context.AfterFunc(ctx, p.cut)
-	return p.events, nil
+	events := p.events
+	context.AfterFunc(ctx, func() { p.cutThis(events) })
+	return events, nil
 }
 
 func (p *cutPlane) cut() {
 	p.mu.Lock()
+	events := p.events
+	p.mu.Unlock()
+	p.cutThis(events)
+}
+
+// cutThis leaves a newer connection alone.
+func (p *cutPlane) cutThis(events chan control.FleetEvent) {
+	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.events != nil {
+	if p.events != nil && p.events == events {
 		close(p.events)
 		p.events = nil
+	}
+}
+
+// looked waits until the results have been read n times.
+func (p *cutPlane) looked(t *testing.T, n int) {
+	t.Helper()
+	for start := time.Now(); ; time.Sleep(time.Millisecond) {
+		p.mu.Lock()
+		looks := p.looks
+		p.mu.Unlock()
+		if looks >= n {
+			return
+		}
+		if time.Since(start) > 10*time.Second {
+			t.Fatalf("the results were read %d times, want %d", looks, n)
+		}
 	}
 }
 
@@ -274,18 +301,19 @@ func TestAFailureWhileDisconnectedIsStillToldOnce(t *testing.T) {
 	go func() { Mesh{}.followOne(ctx, r, p, "laptop"); close(done) }()
 	defer func() { cancel(); <-done }()
 
-	time.Sleep(100 * time.Millisecond)
+	p.looked(t, 1)
 	p.mu.Lock()
 	p.cards = append([]control.WorkCard{bad("shop", "no disk space")}, p.cards...)
 	p.mu.Unlock()
-	for range 2 { // the second time it has been told already
+	for n := range 2 { // the second time it has been told already
 		p.cut()
-		time.Sleep(100 * time.Millisecond)
+		p.looked(t, n+2)
 	}
 	p.mu.Lock()
 	p.cards = append([]control.WorkCard{bad("old again", "timed out")}, p.cards...)
 	p.events <- control.FleetEvent{Kind: control.EventCardPublished}
 	p.mu.Unlock()
+	p.looked(t, 4)
 
 	lctx, stop := context.WithTimeout(ctx, 300*time.Millisecond)
 	defer stop()
