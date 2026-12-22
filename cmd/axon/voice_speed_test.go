@@ -1,9 +1,11 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestAxonVoiceSpendLimits(t *testing.T) {
@@ -20,6 +22,25 @@ func TestAxonVoiceSpendLimits(t *testing.T) {
 	b.cost(voiceDailyUSD())
 	if err := b.spend(false); !errors.Is(err, errBudget) {
 		t.Fatal("a call over the daily dollar cap was allowed")
+	}
+}
+
+func TestAFullMinuteDelaysACallInsteadOfLosingIt(t *testing.T) {
+	full := func() *speedBoard {
+		b := &speedBoard{Prov: map[string]*provSpeed{}, path: filepath.Join(t.TempDir(), "p.json")}
+		for range maxPerMinute {
+			b.minute = append(b.minute, time.Now().Add(-time.Minute+100*time.Millisecond))
+		}
+		return b
+	}
+	start := time.Now()
+	if err := full().admit(t.Context(), false); err != nil || time.Since(start) < 50*time.Millisecond {
+		t.Fatalf("got %v after %v", err, time.Since(start))
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel()
+	if err := full().admit(ctx, false); !errors.Is(err, errBudget) {
+		t.Fatalf("no time to wait, got %v", err)
 	}
 }
 

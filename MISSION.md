@@ -80,6 +80,7 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- Soak test (`AXON_SOAK=10m go test ./cmd/axon -run TestSoak`): random wishes, corrections and daemon crashes from the phone. It found that the seventh wish in a minute was thrown away by the spending limit; a full minute now delays a wish instead.
 - Ran a real worker and two linked daemons end to end. Fixed what broke: messages sent through the daemon landed in a folder no worker reads and were lost; a second message could replace an unread one; turns could overlap; ended workers were never collected; crashed agents stayed listed.
 - One agent used every tool it is offered except the browser screenshot, against a second daemon. `axon version` and mistyped commands used to open the interactive screen; now `version` and `help` work and an unknown word is an error. Tests could find this computer's own daemon and its neighbours; they no longer look (`AXON_ENV_NEIGHBOURS=off`).
 

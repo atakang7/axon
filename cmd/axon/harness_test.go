@@ -24,6 +24,9 @@ import (
 func TestMain(m *testing.M) {
 	if dir := os.Getenv("AXON_TEST_PIDS"); dir != "" {
 		_ = os.WriteFile(filepath.Join(dir, fmt.Sprint(os.Getpid())), []byte(os.Getenv(envChildEnv)), 0o600)
+		if os.Getenv("AXON_TEST_NO_CALL_LIMIT") != "" {
+			maxPerMinute, maxPerDay = 1<<30, 1<<30
+		}
 		main()
 		os.Exit(0)
 	}

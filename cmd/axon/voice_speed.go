@@ -26,12 +26,13 @@ import (
 
 const (
 	speedTokens  = 60   // a typical Axon Voice line, to weigh TTFT against throughput
-	maxPerMinute = 12   // paid calls
-	maxPerDay    = 400  // paid calls
 	maxOutTokens = 2048 // per call: large enough that long multi-minute instructions never truncate JSON
 	benchEvery   = 6 * time.Hour
 	maxSaid      = 16000 // characters of speech or agent report (~15 min of continuous speech)
 )
+
+// How many paid calls a minute and a day may hold.
+var maxPerMinute, maxPerDay = 12, 400
 
 // voiceDailyUSD caps a day's spend; AXON_VOICE_DAILY_USD overrides.
 func voiceDailyUSD() float64 {
@@ -177,6 +178,35 @@ func (b *speedBoard) price(tag string, in, out float64) {
 
 var errBudget = errors.New("axon voice spend limit reached")
 
+// admit is spend for a call somebody waits for: a full minute delays it
+// instead of losing what the user said. It gives up at once when ctx would end
+// before there is room.
+func (b *speedBoard) admit(ctx context.Context, bench bool) error {
+	for {
+		err := b.spend(bench)
+		var full minuteFull
+		if !errors.As(err, &full) {
+			return err
+		}
+		if end, ok := ctx.Deadline(); ok && time.Until(end) < full.wait {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(full.wait):
+		}
+	}
+}
+
+// minuteFull says there is room for another call after wait.
+type minuteFull struct{ wait time.Duration }
+
+func (minuteFull) Error() string {
+	return fmt.Sprintf("%v: %d calls this minute", errBudget, maxPerMinute)
+}
+func (minuteFull) Unwrap() error { return errBudget }
+
 // spend admits one paid call, or refuses it once a limit is hit: calls a
 // minute, calls a day, or dollars a day. The provider measure only answers
 // to the dollar cap.
@@ -200,7 +230,7 @@ func (b *speedBoard) spend(bench bool) error {
 	case bench:
 		return nil
 	case len(b.minute) >= maxPerMinute:
-		return fmt.Errorf("%w: %d calls this minute", errBudget, maxPerMinute)
+		return minuteFull{time.Minute - now.Sub(b.minute[0]) + time.Millisecond}
 	case b.DayN >= maxPerDay:
 		return fmt.Errorf("%w: %d calls today", errBudget, maxPerDay)
 	}
@@ -231,7 +261,7 @@ func chatStream(ctx context.Context, key, prompt string, asJSON bool, provider m
 
 func chatStreamMsgs(ctx context.Context, key string, messages []map[string]string, asJSON bool, provider map[string]any, maxTokens int, temp float64) (string, streamStat, error) {
 	var st streamStat
-	if err := board.spend(provider["allow_fallbacks"] == false); err != nil {
+	if err := board.admit(ctx, provider["allow_fallbacks"] == false); err != nil {
 		return "", st, err
 	}
 	req := map[string]any{"model": voiceRouteModel, "stream": true, "max_tokens": maxTokens,

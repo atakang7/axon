@@ -104,7 +104,7 @@ func streamToolCallOnce(
 	onTextDelta func(string),
 ) (voice.ChatMessage, streamStat, error) {
 	var st streamStat
-	if err := board.spend(false); err != nil {
+	if err := board.admit(ctx, false); err != nil {
 		return voice.ChatMessage{}, st, err
 	}
 
