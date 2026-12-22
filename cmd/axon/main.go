@@ -24,6 +24,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/atakang7/axon/v2/internal/atomicfile"
+
 	"github.com/atakang7/axon/v2"
 
 	"github.com/atakang7/axon/v2/internal/config"
@@ -314,7 +316,7 @@ func runInteractive(cfg config.Config, settings axon.Settings, model axon.Model,
 					if stepErr != nil {
 						replyText = stepErr.Error()
 					}
-					_ = writeAtomic(req.Reply, []byte(replyText))
+					_ = atomicfile.Write(req.Reply, []byte(replyText), 0o600)
 				}
 			}
 		}
@@ -435,7 +437,7 @@ func runWorker(cfg config.Config, settings axon.Settings, model axon.Model, side
 				if stepErr != nil {
 					out = stepErr.Error()
 				}
-				_ = writeAtomic(replyPath, []byte(out))
+				_ = atomicfile.Write(replyPath, []byte(out), 0o600)
 			}
 		}()
 	}

@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/atakang7/axon/v2/internal/atomicfile"
 )
 
 // Sink is where axon leaves its records. axon does not know which backend it
@@ -135,11 +137,7 @@ func (s FSSink) Put(_ context.Context, name string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return err
 	}
-	tmp := p + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, p)
+	return atomicfile.Write(p, data, 0o644)
 }
 
 func (s FSSink) Get(_ context.Context, name string) ([]byte, error) {

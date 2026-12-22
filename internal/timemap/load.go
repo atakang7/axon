@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/atomicfile"
 )
 
 // cacheVersion changes whenever parsing changes, so stale results are redone.
@@ -103,10 +105,7 @@ func LoadDir(dir string, since time.Time, cachePath string) ([]*Run, error) {
 	if cachePath != "" && len(jobs) > 0 {
 		if b, err := json.Marshal(cache); err == nil {
 			_ = os.MkdirAll(filepath.Dir(cachePath), 0o755)
-			tmp := cachePath + ".tmp"
-			if os.WriteFile(tmp, b, 0o644) == nil {
-				_ = os.Rename(tmp, cachePath)
-			}
+			_ = atomicfile.Write(cachePath, b, 0o644)
 		}
 	}
 

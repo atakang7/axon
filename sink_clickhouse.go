@@ -21,6 +21,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/atomicfile"
 )
 
 // DefaultRecordsClickHouse is the lab's ClickHouse HTTP API: sessions land in
@@ -361,7 +363,7 @@ func PullSessions(ctx context.Context, s Sink, dir, skip string) (int, error) {
 			return n, err
 		}
 		_ = os.Chtimes(tmp, stamp, stamp)
-		if err := os.Rename(tmp, local); err != nil {
+		if err := atomicfile.Replace(tmp, local); err != nil {
 			os.Remove(tmp)
 			return n, err
 		}

@@ -13,13 +13,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/atomicfile"
 
 	"github.com/atakang7/axon/v2/internal/feedback"
 )
@@ -379,11 +380,7 @@ func store(file string, p Pairing) error {
 	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 		return err
 	}
-	tmp := fmt.Sprintf("%s.%d.tmp", file, os.Getpid())
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, file)
+	return atomicfile.Write(file, data, 0o600)
 }
 
 func sleep(ctx context.Context, d time.Duration) {

@@ -6,8 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
-	"time"
 	"unicode/utf8"
+
+	"github.com/atakang7/axon/v2/internal/atomicfile"
 )
 
 // ---------------------------------------------------------------------------
@@ -54,7 +55,7 @@ func writeFileAtomicMode(path string, data []byte, mode os.FileMode) error {
 		err = cerr
 	}
 	if err == nil {
-		err = renameRetry(tmpPath, path)
+		err = atomicfile.Replace(tmpPath, path)
 	}
 	if err != nil {
 		cleanup()
@@ -151,20 +152,4 @@ func (b *limitBuf) snapshot() (string, bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.buf.String(), b.truncated
-}
-
-// renameRetry replaces path with tmp. On Windows a rename onto a file that
-// another process has open for a moment (a reader, a sync, a virus scan)
-// fails with "Access is denied"; that hold lasts milliseconds, so trying
-// again for up to two seconds turns a lost save into a late one.
-func renameRetry(tmp, path string) error {
-	err := os.Rename(tmp, path)
-	for wait := 10 * time.Millisecond; err != nil && wait <= time.Second; wait *= 2 {
-		if _, serr := os.Stat(tmp); serr != nil {
-			return err
-		}
-		time.Sleep(wait)
-		err = os.Rename(tmp, path)
-	}
-	return err
 }

@@ -19,6 +19,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/atakang7/axon/v2/internal/atomicfile"
+
 	axon "github.com/atakang7/axon/v2"
 	"github.com/atakang7/axon/v2/internal/audio"
 	"github.com/atakang7/axon/v2/internal/control"
@@ -307,7 +309,7 @@ func loadVoicePrefs() voicePrefs {
 
 func saveVoicePrefs(p voicePrefs) {
 	if data, err := json.MarshalIndent(p, "", "  "); err == nil {
-		_ = writeAtomic(filepath.Join(voiceDir(), "prefs.json"), data)
+		_ = atomicfile.Write(filepath.Join(voiceDir(), "prefs.json"), data, 0o600)
 	}
 }
 

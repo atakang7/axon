@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/atomicfile"
 )
 
 // RecoverableTurn holds the last in-flight or failed user utterance so retry
@@ -66,7 +68,7 @@ func (s *WALSpool) Begin(wav []byte) string {
 	if s.dir != "" && len(wav) > 0 {
 		spoolDir := filepath.Join(s.dir, "spool")
 		_ = os.MkdirAll(spoolDir, 0o700)
-		_ = writeAtomic(filepath.Join(spoolDir, "inflight.wav"), wav)
+		_ = atomicfile.Write(filepath.Join(spoolDir, "inflight.wav"), wav, 0o600)
 		_ = os.Remove(filepath.Join(spoolDir, "inflight.txt"))
 	}
 	return id
@@ -84,7 +86,7 @@ func (s *WALSpool) SaveTranscript(id, text string) {
 	if s.dir != "" && text != "" {
 		spoolDir := filepath.Join(s.dir, "spool")
 		_ = os.MkdirAll(spoolDir, 0o700)
-		_ = writeAtomic(filepath.Join(spoolDir, "inflight.txt"), []byte(text))
+		_ = atomicfile.Write(filepath.Join(spoolDir, "inflight.txt"), []byte(text), 0o600)
 	}
 }
 
@@ -166,12 +168,4 @@ func (s *WALSpool) PopFailed() (RecoverableTurn, bool) {
 	cp.WAV = append([]byte(nil), s.lastFailed.WAV...)
 	s.lastFailed = nil
 	return cp, true
-}
-
-func writeAtomic(path string, data []byte) error {
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
 }

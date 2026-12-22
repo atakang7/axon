@@ -22,6 +22,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/atomicfile"
 )
 
 // paraphraseCos is the cosine (text-embedding-3-small, 512 dims) at and above
@@ -302,11 +304,7 @@ func RewriteMemory(path string, recs []MemoryRecord) (string, error) {
 		b.Write(line)
 		b.WriteByte('\n')
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, []byte(b.String()), 0o644); err != nil {
-		return bak, err
-	}
-	return bak, os.Rename(tmp, path)
+	return bak, atomicfile.Write(path, []byte(b.String()), 0o644)
 }
 
 // sameName reports two name records for the same entity sharing a form.

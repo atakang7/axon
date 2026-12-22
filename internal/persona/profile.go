@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/atomicfile"
 )
 
 // Category partitions permanent knowledge about the user from temporary arcs.
@@ -272,12 +274,9 @@ func (d *UserDossier) saveLocked() {
 	}
 	_ = os.MkdirAll(filepath.Dir(d.path), 0o700)
 	if b, err := json.MarshalIndent(d, "", "  "); err == nil {
-		tmp := d.path + ".tmp"
-		if os.WriteFile(tmp, b, 0o600) == nil {
-			if os.Rename(tmp, d.path) == nil {
-				if info, err := os.Stat(d.path); err == nil {
-					d.seen = info.ModTime()
-				}
+		if atomicfile.Write(d.path, b, 0o600) == nil {
+			if info, err := os.Stat(d.path); err == nil {
+				d.seen = info.ModTime()
 			}
 		}
 	}

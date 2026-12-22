@@ -18,6 +18,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/atomicfile"
 )
 
 // CodeSession represents one live or recently active coding session / workspace
@@ -284,14 +286,10 @@ func (sb *SessionBridge) Message(ctx context.Context, target, prompt, driver str
 	if pid := parseTUIPID(target); pid > 0 && sb.VoiceDir != "" {
 		inPath := filepath.Join(sb.VoiceDir, strconv.Itoa(pid)+".in.json")
 		payload, _ := json.Marshal(map[string]string{"text": prompt})
-		tmp := inPath + ".tmp"
 		if err := os.MkdirAll(sb.VoiceDir, 0o700); err != nil {
 			return "", err
 		}
-		if err := os.WriteFile(tmp, payload, 0o600); err != nil {
-			return "", err
-		}
-		if err := os.Rename(tmp, inPath); err != nil {
+		if err := atomicfile.Write(inPath, payload, 0o600); err != nil {
 			return "", err
 		}
 		return fmt.Sprintf(`{"delivered":"axon_tui_inbox","pid":%d}`, pid), nil

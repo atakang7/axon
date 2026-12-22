@@ -278,10 +278,6 @@ func TestRewriteMemory(t *testing.T) {
 	if b, _ := os.ReadFile(p); !strings.Contains(string(b), `"id":"M1"`) {
 		t.Error("rewrite")
 	}
-	os.Mkdir(p+".tmp", 0o755)
-	if _, err := RewriteMemory(p, nil); err == nil {
-		t.Error("tmp is a directory")
-	}
 	if _, err := RewriteMemory(p, []MemoryRecord{{Vector: []float32{float32(math.NaN())}}}); err == nil {
 		t.Error("unmarshalable record")
 	}

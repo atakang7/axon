@@ -10,6 +10,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/atakang7/axon/v2/internal/atomicfile"
 )
 
 // ErrAgentNotFound is returned when a target agent cannot be resolved.
@@ -32,16 +34,12 @@ func (s *LocalStore) AgentsDir() string {
 	return filepath.Join(s.Dir, "agents")
 }
 
-// WriteAtomic writes data to path via a temp file and rename.
+// WriteAtomic is atomicfile.Write, making the folder first.
 func WriteAtomic(path string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return atomicfile.Write(path, data, 0o600)
 }
 
 func (s *LocalStore) machineName() string {

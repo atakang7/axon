@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/atakang7/axon/v2/internal/atomicfile"
+
 	axon "github.com/atakang7/axon/v2"
 )
 
@@ -34,15 +36,6 @@ func voicePath(pid int, suffix string) string {
 	return filepath.Join(voiceDir(), strconv.Itoa(pid)+suffix)
 }
 
-// writeAtomic writes via a temp file and rename, so a reader never sees half.
-func writeAtomic(path string, data []byte) error {
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
-}
-
 // watchVoiceInbox keeps this process's presence current and sends each
 // request it finds to out while idle() holds. It stops when ctx ends and
 // removes its files.
@@ -58,7 +51,7 @@ func watchVoiceInbox(ctx context.Context, presence func() voicePresence, out cha
 	for {
 		p := presence()
 		if data, _ := json.Marshal(p); string(data) != string(last) {
-			if writeAtomic(me, data) == nil {
+			if atomicfile.Write(me, data, 0o600) == nil {
 				last = data
 			}
 		}

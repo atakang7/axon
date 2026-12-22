@@ -9,10 +9,11 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/atomicfile"
 )
 
 // Snapshot is the durable state envelope persisted atomically to state.json.
@@ -78,7 +79,7 @@ func (s *Store) SaveSnapshot(snap Snapshot) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return writeAtomicFile(s.statePath, b)
+	return atomicfile.Write(s.statePath, b, 0o600)
 }
 
 // AppendEvent appends one JSON-serializable event to the rolling event log,
@@ -143,19 +144,5 @@ func (s *Store) rewriteEventsLocked() error {
 		buf = append(buf, e...)
 		buf = append(buf, '\n')
 	}
-	return writeAtomicFile(s.eventPath, buf)
-}
-
-func writeAtomicFile(path string, data []byte) error {
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil && runtime.GOOS == "windows" {
-		_ = os.Remove(path)
-		return os.Rename(tmp, path)
-	} else if err != nil {
-		return err
-	}
-	return nil
+	return atomicfile.Write(s.eventPath, buf, 0o600)
 }

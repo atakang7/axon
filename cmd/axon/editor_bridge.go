@@ -10,6 +10,8 @@ import (
 	"os"
 	"sync"
 
+	"github.com/atakang7/axon/v2/internal/atomicfile"
+
 	"github.com/atakang7/axon/v2"
 	"github.com/atakang7/axon/v2/internal/config"
 	"github.com/atakang7/axon/v2/internal/ui"
@@ -197,7 +199,7 @@ func runEditorBridgeWithIO(in io.Reader, out io.Writer, cfg config.Config, setti
 		}
 		b.mu.Lock()
 		if reply != "" && (b.busy || r.Type != "step") {
-			_ = writeAtomic(reply, []byte("I'm busy right now."))
+			_ = atomicfile.Write(reply, []byte("I'm busy right now."), 0o600)
 			b.mu.Unlock()
 			continue
 		}
@@ -240,7 +242,7 @@ func runEditorBridgeWithIO(in io.Reader, out io.Writer, cfg config.Config, setti
 					if err != nil {
 						answer = "That failed: " + err.Error()
 					}
-					_ = writeAtomic(reply, []byte(answer))
+					_ = atomicfile.Write(reply, []byte(answer), 0o600)
 				}
 				b.mu.Lock()
 				defer b.mu.Unlock()

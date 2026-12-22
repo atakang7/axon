@@ -80,6 +80,12 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- Every daemon route is now called in the real program (`routes_e2e_test.go`).
+  It found that fetching a short path looked in the wrong folder and that an
+  empty card was a server error.
+- A phone message could be lost on Windows: its file was being replaced while
+  another part read it, which looked like "unpaired". Ten copies of "save a
+  file safely" are now `internal/atomicfile`, which waits for a busy file.
 - One voice brain: the older router, its spawner and its inbox sender were unreachable and are gone. The working-agents indicator had been dead since; it now follows the daemon's events. A finished timer no longer costs a model call. The sound maths lives only in `internal/audio`.
 - The whole promise is now one test with the real program (`loop_e2e_test.go`):
   ask on the phone, get the result there, correct it, crash the daemon, correct

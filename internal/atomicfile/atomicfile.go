@@ -1,0 +1,48 @@
+// Package atomicfile replaces files so that a reader sees the old content or
+// the new, never half of it.
+package atomicfile
+
+import (
+	"os"
+	"path/filepath"
+	"time"
+)
+
+// Write replaces the file at path with data. Its folder must exist.
+func Write(path string, data []byte, perm os.FileMode) error {
+	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	_, err = f.Write(data)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Chmod(tmp, perm)
+	}
+	if err == nil {
+		err = Replace(tmp, path)
+	}
+	if err != nil {
+		_ = os.Remove(tmp)
+	}
+	return err
+}
+
+// Replace moves tmp onto path. On Windows a rename onto a file that another
+// process has open for a moment (a reader, a sync, a virus scan) fails with
+// "Access is denied"; that hold lasts milliseconds, so trying again for up to
+// two seconds turns a lost save into a late one.
+func Replace(tmp, path string) error {
+	err := os.Rename(tmp, path)
+	for wait := 10 * time.Millisecond; err != nil && wait <= time.Second; wait *= 2 {
+		if _, serr := os.Stat(tmp); serr != nil {
+			return err
+		}
+		time.Sleep(wait)
+		err = os.Rename(tmp, path)
+	}
+	return err
+}
