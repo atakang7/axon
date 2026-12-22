@@ -8,6 +8,7 @@ import (
 	"github.com/atakang7/axon/v2/internal/control"
 	"github.com/atakang7/axon/v2/internal/desk"
 	"github.com/atakang7/axon/v2/internal/feedback"
+	"github.com/atakang7/axon/v2/internal/netx"
 )
 
 // This file is the voice plugin of internal/feedback: it speaks news while the
@@ -49,7 +50,7 @@ func (userDesktop) Present() bool {
 	if err != nil {
 		return true
 	}
-	res, err := http.DefaultClient.Do(req)
+	res, err := netx.NewClient(netx.Options{Transport: netx.Machines}).Do(req)
 	if err != nil {
 		return true
 	}

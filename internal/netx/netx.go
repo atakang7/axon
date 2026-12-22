@@ -6,11 +6,13 @@
 package netx
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -33,18 +35,69 @@ type Options struct {
 	AllowLoopback bool
 }
 
-// NewClient constructs an *http.Client honoring Transport, Timeout, and Offline.
 // Machines reaches the user's other computers. One that loses power or falls
 // asleep says no goodbye. The system asks a silent connection whether anybody
 // is there, which wakes no program, so it is known within half a minute.
 var Machines http.RoundTripper = func() *http.Transport {
 	t := http.DefaultTransport.(*http.Transport).Clone()
-	t.DialContext = (&net.Dialer{Timeout: 30 * time.Second, KeepAliveConfig: net.KeepAliveConfig{
+	dial := (&net.Dialer{Timeout: 30 * time.Second, KeepAliveConfig: net.KeepAliveConfig{
 		Enable: true, Idle: 15 * time.Second, Interval: 5 * time.Second, Count: 3,
 	}}).DialContext
+	t.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		for {
+			c, err := dial(ctx, network, addr)
+			if !comesBack.wait(ctx, addr, err) {
+				return c, err
+			}
+		}
+	}
 	return t
 }()
 
+// backWithin is how long a program that starts again may take.
+var backWithin = 8 * time.Second
+
+var comesBack = restarts{gone: map[string]time.Time{}}
+
+// restarts are the addresses of programs that come right back when they end,
+// as after an update, and since when they are gone.
+type restarts struct {
+	sync.Mutex
+	gone map[string]time.Time
+}
+
+// ComesBack says that who listens at addr is started again when it ends:
+// Machines then waits for it a moment instead of failing. Nothing was sent yet,
+// so nothing is done twice. One that stays away is waited for only once.
+func ComesBack(addr string) {
+	comesBack.Lock()
+	defer comesBack.Unlock()
+	comesBack.gone[addr] = time.Time{}
+}
+
+// wait tells whether to try once more, after a pause.
+func (r *restarts) wait(ctx context.Context, addr string, err error) bool {
+	r.Lock()
+	since, ok := r.gone[addr]
+	if ok && err == nil {
+		r.gone[addr] = time.Time{}
+	} else if ok && since.IsZero() {
+		since = time.Now()
+		r.gone[addr] = since
+	}
+	r.Unlock()
+	if !ok || err == nil || time.Since(since) > backWithin {
+		return false
+	}
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(100 * time.Millisecond):
+		return true
+	}
+}
+
+// NewClient constructs an *http.Client honoring Transport, Timeout, and Offline.
 func NewClient(opts Options) *http.Client {
 	rt := opts.Transport
 	if rt == nil {

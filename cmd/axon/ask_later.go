@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/internal/atomicfile"
+	"github.com/atakang7/axon/v2/internal/netx"
 	"github.com/atakang7/axon/v2/internal/phone"
 )
 
@@ -154,7 +155,7 @@ func heldThere(ctx context.Context, method string, say []heldWord) ([]heldWord, 
 	if err != nil {
 		return nil, err
 	}
-	res, err := http.DefaultClient.Do(req)
+	res, err := netx.NewClient(netx.Options{Transport: netx.Machines}).Do(req)
 	if err != nil {
 		return nil, err
 	}

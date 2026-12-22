@@ -16,6 +16,7 @@ import (
 
 	"github.com/atakang7/axon/v2/internal/desk"
 	"github.com/atakang7/axon/v2/internal/fleet"
+	"github.com/atakang7/axon/v2/internal/netx"
 	"github.com/atakang7/axon/v2/internal/together"
 )
 
@@ -143,7 +144,7 @@ func askToDo(ctx context.Context, m together.Machine, w wanted) (d did, err erro
 	if m.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+m.Token)
 	}
-	res, err := http.DefaultClient.Do(req)
+	res, err := netx.NewClient(netx.Options{Transport: netx.Machines}).Do(req)
 	if err != nil {
 		return d, err
 	}

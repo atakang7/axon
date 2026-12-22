@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- A wish said while Axon starts again isn't refused. The background part ends and comes back by itself, after every update for one, and whatever was said to the voice in that second or two failed with "connection refused". Now the voice waits up to eight seconds for it to come back. Nothing has been sent at that point, so nothing is done twice; one that stays away is waited for once, not on every sentence.
+
 - "At nine" is nine. Until now the model that listens had to count how many seconds away nine is, from a clock it knows only to the minute; models count badly, and a wish that is an hour off is a lost wish. Now it passes on the time as it was said, and Axon counts: the next nine o'clock, the next working day for "every weekday", and a time that is over is refused instead of guessed.
 
 - What waits for its time can be moved: "make the pasta timer twenty minutes", "do tonight's work at nine", "do it now after all". What comes back every day and is wanted now starts now and still comes back at its own time. Two that fit are asked about, never guessed. Waiting work also starts at its time now, not up to half a minute later; only a computer that slept can take half a minute to notice. Known limit: a timer can't be moved to "now", it can only be stopped.

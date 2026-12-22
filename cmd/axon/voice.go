@@ -25,6 +25,7 @@ import (
 	"github.com/atakang7/axon/v2/internal/control"
 	"github.com/atakang7/axon/v2/internal/desk"
 	"github.com/atakang7/axon/v2/internal/fleet"
+	"github.com/atakang7/axon/v2/internal/netx"
 	"github.com/atakang7/axon/v2/internal/persona"
 	"github.com/atakang7/axon/v2/internal/voice"
 	"github.com/atakang7/axon/v2/plug/openrouter"
@@ -527,6 +528,7 @@ func voiceCmd(args []string) error {
 		go voiceDemo()
 		return runVoice(j, true)
 	}
+	netx.ComesBack(axon.LocalEnvAddr())
 	go j.tellNews(context.Background(), localFeedback(), userDesktop{})
 	go watchWorking(context.Background(), localControlClient(), func(n int) { hudWorking(n) })
 	return runVoice(j, len(args) > 0 && args[0] == "-fg")

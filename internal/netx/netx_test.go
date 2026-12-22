@@ -3,8 +3,11 @@ package netx
 import (
 	"errors"
 	"io"
+	"net"
 	"net/http"
+	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -94,5 +97,50 @@ func TestIsLoopbackHost(t *testing.T) {
 		if got := IsLoopbackHost(tc.host); got != tc.want {
 			t.Errorf("IsLoopbackHost(%q) = %v, want %v", tc.host, got, tc.want)
 		}
+	}
+}
+
+// A program that is starting again is waited for, and what it is asked is done once.
+func TestOneThatComesRightBackIsWaitedFor(t *testing.T) {
+	was := backWithin
+	backWithin = 2 * time.Second
+	defer func() { backWithin = was }()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	ln.Close()
+	ask := func() (time.Duration, error) {
+		begin := time.Now()
+		res, err := NewClient(Options{Transport: Machines}).Post("http://"+addr, "text/plain", strings.NewReader("do it"))
+		if err == nil {
+			res.Body.Close()
+		}
+		return time.Since(begin), err
+	}
+	if _, err := ask(); err == nil {
+		t.Fatal("nobody is there")
+	}
+	ComesBack(addr)
+	var asked atomic.Int32
+	srv := &http.Server{Handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) { asked.Add(1) })}
+	go func() {
+		time.Sleep(300 * time.Millisecond)
+		if ln, err := net.Listen("tcp", addr); err == nil {
+			_ = srv.Serve(ln)
+		}
+	}()
+	if _, err := ask(); err != nil || asked.Load() != 1 {
+		t.Fatal(err, asked.Load())
+	}
+	srv.Close()
+	if _, err := ask(); err == nil {
+		t.Fatal("it is gone")
+	}
+	// It stays away: that is known now, and nobody waits again.
+	time.Sleep(200 * time.Millisecond)
+	if took, err := ask(); err == nil || took > time.Second && runtime.GOOS != "windows" {
+		t.Fatal(took, err)
 	}
 }

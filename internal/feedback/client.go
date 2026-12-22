@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/atakang7/axon/v2/internal/netx"
 	"io"
 	"net/http"
 	"strings"
@@ -134,7 +135,7 @@ func (c Client) do(ctx context.Context, method, path string, in any) (*http.Resp
 	if c.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.Token)
 	}
-	res, err := http.DefaultClient.Do(req)
+	res, err := netx.NewClient(netx.Options{Transport: netx.Machines}).Do(req)
 	if err != nil {
 		return nil, err
 	}
