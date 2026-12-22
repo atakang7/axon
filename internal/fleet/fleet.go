@@ -67,7 +67,7 @@ func (c *Coordinator) Definitions() []tool.Def {
 	return []tool.Def{
 		{
 			Name:        "fleet_agents",
-			Description: "Everything under way for the user, on all their machines: coding workers and timers. list, remind (a timer or reminder), spawn (for multi-file engineering/coding builds; if its machine is off it waits, status waiting, and starts when that is back), steer (immediate <1ms interrupt & pivot), queue, interrupt, configure live mid-run, or stop (a worker or a timer).",
+			Description: "Everything under way for the user, on all their machines: coding workers and timers. list, remind (a timer or reminder), spawn (for multi-file engineering/coding builds; if its machine is off it waits, status waiting, and starts when that is back; if somebody works in that project already it waits its turn, see current_step), steer (immediate <1ms interrupt & pivot), queue, interrupt, configure live mid-run, or stop (a worker or a timer).",
 			Parameters: map[string]any{
 				"type": "object",
 				"properties": map[string]any{

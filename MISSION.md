@@ -172,6 +172,9 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- Two wishes for one project used to start two workers that wrote over each other's files, and an undo or a check of one saw the other's changes. A folder now takes one job at a time, in the order they were said: the next one waits, says for whom, and starts by itself. Checked work keeps the folder until it is right. Other projects don't wait, and what waits can still be changed or called off. One rule in the one place every worker passes, not in each caller. Not covered: an agent the user runs by hand in a terminal, and a quick question about a busy project, which waits like work does.
+
+
 - **A side door past the workers is gone.** Telling a project something started
   Claude or Codex by name for at most 45 seconds, or left a note nobody read,
   and nothing of it was kept, checked, undone or told. It is now work like any

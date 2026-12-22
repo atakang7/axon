@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -265,6 +266,13 @@ func (e *Engine) plane(ctx context.Context, machine string) control.ControlPlane
 		return e.resolve(ctx, machine)
 	}
 	return e.local
+}
+
+// Working reports whether the checked work of a builder is still under way.
+func (e *Engine) Working(builderID string) bool {
+	return slices.ContainsFunc(e.list(), func(st State) bool {
+		return st.BuilderAgentID == builderID && st.Status == StatusRunning
+	})
 }
 
 // Running reports how many Cycles are in progress.

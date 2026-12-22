@@ -207,7 +207,7 @@ func TestCheckedWorkGoesOnWithAnotherOnAYes(t *testing.T) {
 		mgr.SetRunners(func() []string { return []string{"axon", "other"} })
 		eng := NewEngine(mgr, nil, &slowDisk{})
 		eng.pollDur = time.Millisecond
-		mgr.SetChecked(eng.Start, eng.GoOn)
+		mgr.SetChecked(eng.Start, eng.GoOn, eng.Working)
 		if _, err := eng.Start(context.Background(), control.SpawnSpec{Name: "shop", InitialPrompt: "g", Runner: "axon", Check: &control.Check{Runner: "axon"}}); err != nil {
 			t.Fatal(err)
 		}
@@ -286,7 +286,7 @@ func TestAnswersToCheckedWorkAreCheckedToo(t *testing.T) {
 			}
 			eng := NewEngine(mgr, nil, disk)
 			eng.pollDur = time.Millisecond
-			mgr.SetChecked(eng.Start, eng.GoOn)
+			mgr.SetChecked(eng.Start, eng.GoOn, eng.Working)
 			mgr.TellCutOff(eng.CutOff())
 			if c.end != "restart" {
 				if _, err := mgr.Spawn(ctx, control.SpawnSpec{Name: "shop", Cwd: dir, InitialPrompt: "make it blue", Check: &control.Check{Rounds: 1}}); err != nil {
@@ -368,7 +368,7 @@ func TestWhatIsSaidDuringWorkIsPartOfIt(t *testing.T) {
 	defer mgr.Stop(ctx, "all")
 	eng := NewEngine(mgr, nil, &slowDisk{})
 	eng.pollDur = time.Millisecond
-	mgr.SetChecked(eng.Start, eng.GoOn)
+	mgr.SetChecked(eng.Start, eng.GoOn, eng.Working)
 	b, err := mgr.Spawn(ctx, control.SpawnSpec{Name: "shop", Cwd: t.TempDir(), InitialPrompt: "make it blue", Check: &control.Check{Rounds: 1}})
 	if err != nil {
 		t.Fatal(err)
@@ -436,7 +436,7 @@ func TestCheckedWorkGoesOnWhenTheLimitEnds(t *testing.T) {
 		mgr.SetRunners(func() []string { return []string{"claude", "other"} })
 		eng := NewEngine(mgr, nil, &slowDisk{})
 		eng.pollDur = time.Millisecond
-		mgr.SetChecked(eng.Start, eng.GoOn)
+		mgr.SetChecked(eng.Start, eng.GoOn, eng.Working)
 		b, err := eng.Start(context.Background(), control.SpawnSpec{Name: "shop", InitialPrompt: "g", Runner: "claude", Check: &control.Check{Runner: "claude"}})
 		if err != nil {
 			t.Fatal(err)

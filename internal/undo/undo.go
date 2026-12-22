@@ -163,6 +163,35 @@ type repo struct {
 	lock       *sync.Mutex
 }
 
+// Shared is whether dir is no project of its own, but where many things are,
+// such as the home folder.
+func (s *Store) Shared(dir string) bool {
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = real
+	}
+	return s.shared(dir)
+}
+
+func (s *Store) shared(dir string) bool {
+	home, _ := os.UserHomeDir()
+	never := []string{home, filepath.VolumeName(dir) + string(filepath.Separator)}
+	if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil { // else it is a project itself
+		never = append(never, s.Not...)
+	}
+	for _, no := range never {
+		if no == "" {
+			continue
+		}
+		if real, err := filepath.EvalSymlinks(no); err == nil {
+			no = real
+		}
+		if rel, err := filepath.Rel(dir, no); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return true // it is that folder, or holds it
+		}
+	}
+	return false
+}
+
 // open returns the folder's own store, locked.
 func (s *Store) open(ctx context.Context, dir string) (*repo, error) {
 	dir, err := filepath.Abs(dir)
@@ -177,21 +206,8 @@ func (s *Store) open(ctx context.Context, dir string) (*repo, error) {
 	} else if !fi.IsDir() {
 		return nil, errors.New(dir + " is not a folder")
 	}
-	home, _ := os.UserHomeDir()
-	never := []string{home, filepath.VolumeName(dir) + string(filepath.Separator)}
-	if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil { // else it is a project itself
-		never = append(never, s.Not...)
-	}
-	for _, no := range never {
-		if no == "" {
-			continue
-		}
-		if real, err := filepath.EvalSymlinks(no); err == nil {
-			no = real
-		}
-		if rel, err := filepath.Rel(dir, no); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			return nil, ErrTooBig // it is that folder, or holds it
-		}
+	if s.shared(dir) {
+		return nil, ErrTooBig
 	}
 	sum := sha256.Sum256([]byte(dir))
 	r := &repo{dir: dir, store: filepath.Join(s.Dir, hex.EncodeToString(sum[:8])+".git")}

@@ -35,6 +35,7 @@ type Manager struct {
 	proofHook ProofHook
 	checked   func(context.Context, SpawnSpec) (AgentState, error)
 	goOn      func(ctx context.Context, agentID, words string) (bool, error)
+	working   func(agentID string) bool // whether its checked work is still under way
 	timers    *timers.Store
 	later     *later
 	copies    *undo.Store
@@ -60,6 +61,9 @@ type Manager struct {
 	persistMu sync.Mutex
 	unsaved   error // why the last snapshot is not on disk
 	saving    bool  // saveLater is on it
+
+	foldersMu sync.Mutex
+	folders   map[string]*folder
 
 	subMu sync.RWMutex
 	subs  map[uint64]chan FleetEvent
@@ -150,9 +154,10 @@ func (m *Manager) SetProofHook(fn ProofHook) {
 // goOn hands the user's words to an agent whose checked work ended, so that what
 // it changes then is checked too, and reports whether there was any. No words
 // are a plain yes, which only means work that ended before it was right.
-func (m *Manager) SetChecked(fn func(context.Context, SpawnSpec) (AgentState, error), goOn func(ctx context.Context, agentID, words string) (bool, error)) {
+// working reports whether an agent's checked work is still under way.
+func (m *Manager) SetChecked(fn func(context.Context, SpawnSpec) (AgentState, error), goOn func(ctx context.Context, agentID, words string) (bool, error), working func(agentID string) bool) {
 	m.mu.Lock()
-	m.checked, m.goOn = fn, goOn
+	m.checked, m.goOn, m.working = fn, goOn, working
 	m.mu.Unlock()
 }
 
@@ -618,6 +623,9 @@ func (m *Manager) Spawn(ctx context.Context, spec SpawnSpec) (AgentState, error)
 	snap := w.state
 	snap.QueueDepth = len(w.queue)
 	w.mu.Unlock()
+	if who := m.waitsFor(snap); who != "" {
+		snap.CurrentStep = "waiting for " + who + " to finish there"
+	}
 	return snap, nil
 }
 
@@ -644,6 +652,14 @@ func (w *managedWorker) signalWake() {
 
 func (m *Manager) runWorkerLoop(w *managedWorker) {
 	defer close(w.done)
+	var leave func() // gives the folder back, while it is this worker's turn there
+	rest := func() {
+		if leave != nil {
+			leave()
+			leave = nil
+		}
+	}
+	defer rest()
 	for {
 		w.mu.Lock()
 		if w.stopped {
@@ -658,6 +674,7 @@ func (m *Manager) runWorkerLoop(w *managedWorker) {
 				w.state.UpdatedAt = time.Now()
 			}
 			w.mu.Unlock()
+			rest()
 			m.persist()
 			select {
 			case <-w.ctx.Done():
@@ -686,6 +703,10 @@ func (m *Manager) runWorkerLoop(w *managedWorker) {
 		w.endTurn = cancel // from here on a stop counts, also before the worker heard of the work
 		w.mu.Unlock()
 
+		var err error
+		if leave == nil {
+			leave, err = m.takeTurn(ctx, w)
+		}
 		turnStartedAt, from := time.Now(), m.seq.Add(1)
 		m.emit(FleetEvent{
 			Kind:    EventTurnStarted,
@@ -693,24 +714,28 @@ func (m *Manager) runWorkerLoop(w *managedWorker) {
 			Summary: clipText(next.prompt, 120),
 		})
 
-		m.keepBefore(w)
-		m.persist() // should the power go now, what it was doing is known
-		reply, waited, err := m.step(ctx, w, runner, handle, m.toTell(w)+said, func(toolName string) {
-			w.mu.Lock()
-			w.state.CurrentTool = toolName
-			if toolName != "" {
-				w.state.CurrentStep = "running " + toolName
-			} else {
-				w.state.CurrentStep = "thinking"
-			}
-			w.state.UpdatedAt = time.Now()
-			w.mu.Unlock()
-			if toolName != "" {
-				m.emit(FleetEvent{Kind: EventToolStarted, AgentID: agentID, Summary: toolName})
-			} else {
-				m.emit(FleetEvent{Kind: EventToolFinished, AgentID: agentID})
-			}
-		})
+		var reply string
+		var waited time.Duration
+		if err == nil {
+			m.keepBefore(w)
+			m.persist() // should the power go now, what it was doing is known
+			reply, waited, err = m.step(ctx, w, runner, handle, m.toTell(w)+said, func(toolName string) {
+				w.mu.Lock()
+				w.state.CurrentTool = toolName
+				if toolName != "" {
+					w.state.CurrentStep = "running " + toolName
+				} else {
+					w.state.CurrentStep = "thinking"
+				}
+				w.state.UpdatedAt = time.Now()
+				w.mu.Unlock()
+				if toolName != "" {
+					m.emit(FleetEvent{Kind: EventToolStarted, AgentID: agentID, Summary: toolName})
+				} else {
+					m.emit(FleetEvent{Kind: EventToolFinished, AgentID: agentID})
+				}
+			})
+		}
 
 		w.mu.Lock()
 		if err != nil && ctx.Err() != nil {
