@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/internal/control"
+	"github.com/atakang7/axon/v2/internal/feedback"
 )
 
 type stubWorker struct {
@@ -58,6 +59,7 @@ func TestCoordinator_FleetAgentsBoardCardsAndCodeSessions(t *testing.T) {
 
 	coord := &Coordinator{
 		Local:    mgr,
+		Feedback: feedback.New(feedback.Mesh{Manager: mgr}),
 		Sessions: NewSessionBridge("", voiceDir, projRoot),
 	}
 

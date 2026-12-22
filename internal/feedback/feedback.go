@@ -77,13 +77,13 @@ type Router struct {
 	shown   control.WorkCard // the last result the user heard, saw or answered
 	shownAt time.Time
 	news    []News
-	heard   map[int64]bool
+	claimed map[int64]bool
 	lastID  int64
 	subs    map[chan struct{}]struct{}
 }
 
 func New(work Work) *Router {
-	return &Router{work: work, heard: map[int64]bool{}, subs: map[chan struct{}]struct{}{}}
+	return &Router{work: work, claimed: map[int64]bool{}, subs: map[chan struct{}]struct{}{}}
 }
 
 // Say delivers the user's words to the maker of the result they are about.

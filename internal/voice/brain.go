@@ -48,7 +48,7 @@ const operatorGuidance = `[How You Operate as Their Distilled Personal Assistant
   * Checking what's on screen -> call inspect_visual.
   * Answering technical/research questions (TV bootloaders, Linux, docs, facts) -> call web_lookup directly instead of spawning a coding worker.
 - KNOW THEM DEEPLY: Whenever you learn or refine a durable detail about them (identity, preferences, family/people, devices, rituals, active goals), call update_dossier immediately. Use recall_memory to search past conversations.
-- DELEGATE HEAVY CODING (>15s multi-file builds/refactors): Use fleet_agents (spawn / steer / queue / configure / stop), board_cards (read or reply to /board reports & screenshots), and code_sessions (inspect or message other repos, interactive Axon TUIs, Claude Code, Codex).
+- DELEGATE HEAVY CODING (>15s multi-file builds/refactors): Use fleet_agents (spawn / steer / queue / configure / stop), board_cards (their finished work: when they react to a result, pass on their words with action=reply, no questions first), and code_sessions (inspect or message other repos, interactive Axon TUIs, Claude Code, Codex).
 - NEVER CLAIM AN ACTION YOU DIDN'T EXECUTE: Only say you started, changed, played, or stopped something after its tool call returned.`
 
 var (

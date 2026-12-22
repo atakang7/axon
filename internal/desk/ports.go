@@ -47,6 +47,8 @@ type DesktopController interface {
 	GetClipboard() (string, error)
 	SetClipboard(text string) error
 	CaptureScreenPNG(outPath string) (string, error)
+	// IdleFor is how long the keyboard and mouse have been untouched.
+	IdleFor() (time.Duration, error)
 }
 
 // VisionChecker analyzes a captured PNG image to answer a visual question.

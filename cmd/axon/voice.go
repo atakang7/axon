@@ -1095,56 +1095,6 @@ func hudOf(s vstate) int {
 	return [...]int{hudIdle, hudListen, hudTranscribe, hudThink, hudGenerate, hudSpeak, hudPaused, hudError}[s]
 }
 
-// startControlEventWatcher subscribes to the local EnvDaemon SSE stream
-// (/v1/events) so Voice automatically announces completed turns, errors, and
-// newly published WorkCards without polling.
-func (j *voiceHub) startControlEventWatcher() {
-	go func() {
-		client := &http.Client{}
-		url := fmt.Sprintf("http://127.0.0.1:%d/v1/events", axon.EnvPort)
-		for {
-			req, err := http.NewRequest(http.MethodGet, url, nil)
-			if err != nil {
-				time.Sleep(2 * time.Second)
-				continue
-			}
-			resp, err := client.Do(req)
-			if err != nil {
-				time.Sleep(2 * time.Second)
-				continue
-			}
-			sc := bufio.NewScanner(resp.Body)
-			sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
-			for sc.Scan() {
-				line := sc.Text()
-				data, ok := strings.CutPrefix(line, "data:")
-				if !ok {
-					continue
-				}
-				var ev control.FleetEvent
-				if json.Unmarshal([]byte(strings.TrimSpace(data)), &ev) != nil {
-					continue
-				}
-				if j.ctl == nil {
-					continue
-				}
-				switch ev.Kind {
-				case control.EventTurnDone:
-					if strings.TrimSpace(ev.Summary) != "" {
-						j.ctl.post(vevent{kind: evSpeak, report: true, text: fmt.Sprintf("Agent %s finished: %s", ev.AgentID, ev.Summary)})
-					}
-				case control.EventAgentError:
-					j.ctl.post(vevent{kind: evSpeak, report: true, text: fmt.Sprintf("Agent %s hit an error: %s", ev.AgentID, ev.Summary)})
-				case control.EventCardPublished:
-					j.ctl.post(vevent{kind: evSpeak, report: true, text: fmt.Sprintf("New WorkCard on /board from %s: %s", ev.AgentID, ev.Summary)})
-				}
-			}
-			resp.Body.Close()
-			time.Sleep(1500 * time.Millisecond)
-		}
-	}()
-}
-
 func voiceCmd(args []string) error {
 	if len(args) > 0 {
 		switch args[0] {
@@ -1188,7 +1138,7 @@ func voiceCmd(args []string) error {
 		go voiceDemo()
 		return runVoice(j, true)
 	}
-	j.startControlEventWatcher()
+	go j.tellNews(context.Background(), localFeedback(), userDesktop{})
 	return runVoice(j, len(args) > 0 && args[0] == "-fg")
 }
 

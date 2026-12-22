@@ -15,6 +15,7 @@ import (
 	"github.com/atakang7/axon/v2/internal/audio"
 	"github.com/atakang7/axon/v2/internal/control"
 	"github.com/atakang7/axon/v2/internal/desk"
+	"github.com/atakang7/axon/v2/internal/feedback"
 	"github.com/atakang7/axon/v2/internal/fleet"
 	"github.com/atakang7/axon/v2/internal/persona"
 )
@@ -138,6 +139,7 @@ func TestE2E_DistilledBrainAllDomainsAndStreamingAudio(t *testing.T) {
 
 	fleetCoord := &fleet.Coordinator{
 		Local:    cpMgr,
+		Feedback: feedback.New(feedback.Mesh{Manager: cpMgr}),
 		Sessions: fleet.NewSessionBridge("", voiceDir, projRoot),
 	}
 

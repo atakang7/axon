@@ -125,6 +125,7 @@ type vevent struct {
 	err    error
 	sent   bool
 	report bool
+	claim  func() bool // news: asked right before it is spoken; false means the user has it
 	pcm    []byte
 	pl     voicePlayer
 }
@@ -531,17 +532,37 @@ func (c *voiceCtl) next() {
 	e := c.queue[0]
 	c.queue = c.queue[1:]
 	c.queued.Store(int32(len(c.queue)))
+	if e.claim != nil {
+		c.speakNews(e)
+		return
+	}
 	c.speak(e.text, e.report)
 }
 
+// speakNews speaks a line unless the user got it elsewhere meanwhile.
+func (c *voiceCtl) speakNews(e vevent) {
+	c.say(e.text, func(ctx context.Context, op uint64) {
+		if !e.claim() {
+			c.post(vevent{kind: evGenDone, op: op})
+			return
+		}
+		c.generate(ctx, op, e.text, false)
+	})
+}
+
 func (c *voiceCtl) speak(text string, report bool) {
-	c.line = vevent{text: text, report: report}
+	c.say(text, func(ctx context.Context, op uint64) { c.generate(ctx, op, text, report) })
+	c.line.report = report
+}
+
+func (c *voiceCtl) say(text string, run func(ctx context.Context, op uint64)) {
+	c.line = vevent{text: text}
 	c.op++
 	op := c.op
 	ctx, cancel := context.WithCancel(context.Background())
 	c.cancel = cancel
 	c.set(vGenerating)
-	go c.generate(ctx, op, text, report)
+	go run(ctx, op)
 }
 
 // generate writes the line (for an agent report), then streams it to the

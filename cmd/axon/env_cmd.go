@@ -14,8 +14,9 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2"
-	"github.com/atakang7/axon/v2/internal/persona"
 	"github.com/atakang7/axon/v2/internal/config"
+	"github.com/atakang7/axon/v2/internal/feedback"
+	"github.com/atakang7/axon/v2/internal/persona"
 )
 
 // runEnv is `axon env`: this machine's environment daemon.
@@ -54,6 +55,9 @@ func runEnv(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	mgr, cycles := newEnvControl(opts, newControlWorkerFactory(opts.folder), envStateDir())
+	work := feedback.Mesh{Manager: mgr, Quiet: cycles.Owns}
+	router := feedback.New(work)
+	go work.Follow(ctx, router)
 	d := &axon.EnvDaemon{
 		Name:     opts.name,
 		Folder:   opts.folder,
@@ -61,6 +65,7 @@ func runEnv(args []string) error {
 		Token:    axon.String("AXON_ENVD_TOKEN"),
 		Control:  mgr,
 		Cycles:   cycles,
+		Feedback: router,
 		Dossier:  persona.LoadDossier(voiceDir()),
 	}
 	ctx, swapped := envKeepUpdated(ctx, func() int64 {

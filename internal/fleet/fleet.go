@@ -9,6 +9,7 @@ import (
 
 	"github.com/atakang7/axon/v2/internal/control"
 	"github.com/atakang7/axon/v2/internal/cycle"
+	"github.com/atakang7/axon/v2/internal/feedback"
 )
 
 // ToolDef is an OpenAI/OpenRouter function tool schema.
@@ -29,6 +30,10 @@ type Coordinator struct {
 	Resolve  PeerResolver
 	Sessions *SessionBridge
 	Cycles   *cycle.Engine
+	// Feedback finds the result the user's words are about and passes them on.
+	Feedback interface {
+		Say(ctx context.Context, w feedback.Words) (feedback.Receipt, error)
+	}
 }
 
 // FocusedCard is the card open in Control Center right now, so "make that
@@ -80,15 +85,16 @@ func (c *Coordinator) Definitions() []ToolDef {
 		},
 		{
 			Name:        "board_cards",
-			Description: "Read open WorkCards (reports, screenshots, preview URLs, questions) on /board, or reply/approve/revise/stop a WorkCard directly by voice.",
+			Description: "Finished work: list the open results, or pass on what the user says about one (action=reply). Reply finds the right result by itself: the one they are looking at or heard about last.",
 			Parameters: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
 					"action":       map[string]any{"type": "string", "enum": []string{"list", "reply"}},
 					"open_only":    map[string]any{"type": "boolean", "description": "Default true: only list unresolved WorkCards"},
-					"card_id":      map[string]any{"type": "string", "description": "WorkCard ID (e.g. 'card-3') for action=reply. Leave out for the card the user is looking at"},
+					"card_id":      map[string]any{"type": "string", "description": "Only for action=reply on a result you just listed. Leave out for \"this\", \"that\" or \"it\""},
+					"project":      map[string]any{"type": "string", "description": "Project the user named for action=reply"},
 					"reply_action": map[string]any{"type": "string", "enum": []string{"approve", "revise", "stop"}},
-					"reply_text":   map[string]any{"type": "string", "description": "Spoken feedback or revision instructions routed straight to the card's agent"},
+					"reply_text":   map[string]any{"type": "string", "description": "The user's own words about the result"},
 				},
 				"required": []string{"action"},
 			},
@@ -288,6 +294,7 @@ func (c *Coordinator) execBoardCards(ctx context.Context, rawArgs string) (strin
 		Action      string `json:"action"`
 		OpenOnly    *bool  `json:"open_only"`
 		CardID      string `json:"card_id"`
+		Project     string `json:"project"`
 		ReplyAction string `json:"reply_action"`
 		ReplyText   string `json:"reply_text"`
 	}
@@ -312,30 +319,20 @@ func (c *Coordinator) execBoardCards(ctx context.Context, rawArgs string) (strin
 		return string(b), fmt.Sprintf("listed %d WorkCard(s)", len(cards))
 
 	case "reply":
-		cardID := strings.TrimSpace(in.CardID)
-		// The card on screen is the one meant, and it may be on another machine.
-		if card, ok := c.FocusedCard(ctx); ok && (cardID == "" || cardID == card.ID) {
-			cardID = card.ID
-			if p, _ := c.planeFor(card.Machine); p != nil {
-				cp = p
-			}
+		if c.Feedback == nil {
+			return `{"error":"replies are unavailable"}`, "reply FAILED: unavailable"
 		}
-		if cardID == "" {
-			// If exactly 1 open card exists, target it automatically.
-			if cards, err := cp.ListCards(ctx, true); err == nil && len(cards) == 1 {
-				cardID = cards[0].ID
-			}
-		}
-		card, err := cp.ReplyCard(ctx, cardID, control.CardReply{
-			Action: strings.TrimSpace(in.ReplyAction),
-			Text:   strings.TrimSpace(in.ReplyText),
-			Mode:   control.ModeSteer,
+		got, err := c.Feedback.Say(ctx, feedback.Words{
+			Text:    in.ReplyText,
+			Action:  in.ReplyAction,
+			CardID:  strings.TrimSpace(in.CardID),
+			Project: strings.TrimSpace(in.Project),
 		})
 		if err != nil {
-			return errJSON(err), "reply card FAILED: " + err.Error()
+			return errJSON(err), "reply FAILED: " + err.Error()
 		}
-		b, _ := json.Marshal(card)
-		return string(b), fmt.Sprintf("replied to WorkCard %s (%s)", card.ID, card.Status)
+		b, _ := json.Marshal(got)
+		return string(b), fmt.Sprintf("passed on the user's words about %q", got.Card.Headline)
 
 	default:
 		return `{"error":"unknown board_cards action"}`, "unknown board_cards action"

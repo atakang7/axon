@@ -14,7 +14,7 @@ import (
 //
 //	POST /v1/feedback        Words in, Receipt out. 409 is a question for the user.
 //	GET  /v1/feedback/news   News as it happens (SSE); ?after=ID catches up.
-//	POST /v1/feedback/heard  {"id": ID}: the user got this news.
+//	POST /v1/feedback/claim  {"id": ID}: may I tell the user this? 204 or 409.
 func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	switch req.Method + " " + req.URL.Path {
 	case "POST /v1/feedback":
@@ -38,7 +38,7 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(out)
 		}
-	case "POST /v1/feedback/heard":
+	case "POST /v1/feedback/claim":
 		var in struct {
 			ID int64 `json:"id"`
 		}
@@ -46,7 +46,10 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			http.Error(w, "invalid JSON", http.StatusBadRequest)
 			return
 		}
-		r.Heard(in.ID)
+		if !r.Claim(in.ID) {
+			http.Error(w, "the user has this already", http.StatusConflict)
+			return
+		}
 		w.WriteHeader(http.StatusNoContent)
 	case "GET /v1/feedback/news":
 		after, err := strconv.ParseInt(req.URL.Query().Get("after"), 10, 64)

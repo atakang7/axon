@@ -84,7 +84,9 @@ func TestItMeansWhatTheUserHeardOrOpenedLast(t *testing.T) {
 	r := New(work)
 	n := r.Tell(work.cards[0])
 	r.Tell(work.cards[1])
-	r.Heard(n.ID)
+	if !r.Claim(n.ID) || r.Claim(n.ID) {
+		t.Fatal("news must be told exactly once")
+	}
 	if c, err := r.Subject(context.Background(), Words{}); err != nil || c.ID != "card-2" {
 		t.Fatalf("got %s (%v), want the heard one", c.ID, err)
 	}

@@ -40,6 +40,7 @@ import (
 
 	"github.com/atakang7/axon/v2/internal/control"
 	"github.com/atakang7/axon/v2/internal/cycle"
+	"github.com/atakang7/axon/v2/internal/feedback"
 	"github.com/atakang7/axon/v2/internal/node"
 	"github.com/atakang7/axon/v2/internal/persona"
 	"github.com/atakang7/axon/v2/internal/voice"
@@ -94,6 +95,9 @@ type EnvDaemon struct {
 	// Cycles serves /v1/cycles, builder and verifier loops over Control, when
 	// non-nil.
 	Cycles *cycle.Engine
+	// Feedback serves /v1/feedback, where results reach the user and the user's
+	// words reach whoever made them, when non-nil.
+	Feedback *feedback.Router
 	// Dossier serves /v1/dossier, what axon voice knows about the user, when
 	// non-nil.
 	Dossier *persona.UserDossier
@@ -203,6 +207,10 @@ func (d *EnvDaemon) Handler() http.Handler {
 		d.Cycles.RegisterRoutes(cycles)
 		mux.HandleFunc("/v1/cycles", d.auth(cycles.ServeHTTP))
 		mux.HandleFunc("/v1/cycles/", d.auth(cycles.ServeHTTP))
+	}
+	if d.Feedback != nil {
+		mux.HandleFunc("/v1/feedback", d.auth(d.Feedback.ServeHTTP))
+		mux.HandleFunc("/v1/feedback/", d.auth(d.Feedback.ServeHTTP))
 	}
 	mux.HandleFunc("GET /v1/projects", d.auth(d.handleProjects))
 	if d.Dossier != nil {

@@ -2,7 +2,10 @@
 
 package desk
 
-import "errors"
+import (
+	"errors"
+	"time"
+)
 
 var errUnsupportedOS = errors.New("desk: native desktop adapter not implemented on this OS")
 
@@ -25,3 +28,4 @@ func (stubDesktop) OpenTarget(string) error                 { return errUnsuppor
 func (stubDesktop) GetClipboard() (string, error)           { return "", errUnsupportedOS }
 func (stubDesktop) SetClipboard(string) error               { return errUnsupportedOS }
 func (stubDesktop) CaptureScreenPNG(string) (string, error) { return "", errUnsupportedOS }
+func (stubDesktop) IdleFor() (time.Duration, error)         { return 0, errUnsupportedOS }

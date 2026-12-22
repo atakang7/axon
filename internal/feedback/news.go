@@ -46,7 +46,7 @@ func (r *Router) Tell(c control.WorkCard) News {
 	r.lastID = n.ID
 	r.news = append(r.news, n)
 	if len(r.news) > keepNews {
-		delete(r.heard, r.news[0].ID)
+		delete(r.claimed, r.news[0].ID)
 		r.news = append([]News(nil), r.news[1:]...)
 	}
 	for ch := range r.subs {
@@ -58,25 +58,23 @@ func (r *Router) Tell(c control.WorkCard) News {
 	return n
 }
 
-// Heard records that the user got a piece of news. From now on "it" means that
-// result, and no other plugin needs to repeat it.
-func (r *Router) Heard(id int64) {
+// Claim is called by a plugin right before it gives the user a piece of news.
+// Only the first to ask gets true, so nothing is ever told twice. From then on
+// "it" means that result.
+func (r *Router) Claim(id int64) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.claimed[id] {
+		return false
+	}
 	for _, n := range r.news {
 		if n.ID == id {
-			r.heard[id] = true
+			r.claimed[id] = true
 			r.shown, r.shownAt = n.card, time.Now()
-			return
+			return true
 		}
 	}
-}
-
-// WasHeard reports whether some plugin already got this news to the user.
-func (r *Router) WasHeard(id int64) bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.heard[id]
+	return false
 }
 
 // Latest is the ID of the newest news, where a new listener starts.
