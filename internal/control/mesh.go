@@ -163,7 +163,7 @@ func (m *Manager) ServeRemotePortProxy(w http.ResponseWriter, r *http.Request, m
 		http.Error(w, "invalid port", http.StatusBadRequest)
 		return
 	}
-	host := "127.0.0.1"
+	host := "localhost" // some dev servers listen on ::1 only
 	if target := strings.TrimSpace(machine); target != "" && !strings.EqualFold(target, m.machine) && !strings.EqualFold(target, "local") {
 		found := false
 		for _, p := range m.Peers(r.Context()) {

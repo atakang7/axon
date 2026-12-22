@@ -71,6 +71,10 @@ var errNoWords = errors.New("nothing was said")
 
 // Router connects the user's words to the work, and the work's news to the user.
 type Router struct {
+	// Page gives a result's page the address the user should open. Optional;
+	// set it before use.
+	Page func(machine, live string) string
+
 	work Work
 
 	mu      sync.Mutex
@@ -110,6 +114,9 @@ func (r *Router) Say(ctx context.Context, w Words) (Receipt, error) {
 	}
 	r.show(got)
 	line := "On it."
+	if got.AgentID == "" {
+		line = "Noted." // a script made it: nobody is working on it now
+	}
 	switch strings.ToLower(w.Action) {
 	case "approve":
 		line = "Good."

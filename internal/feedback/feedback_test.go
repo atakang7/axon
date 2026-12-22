@@ -32,7 +32,7 @@ func (f *fakeWork) Reply(_ context.Context, machine, id string, r control.CardRe
 		return control.WorkCard{}, f.err
 	}
 	f.replies, f.to = append(f.replies, r), append(f.to, machine+"/"+id)
-	return control.WorkCard{ID: id, Machine: machine}, nil
+	return control.WorkCard{ID: id, Machine: machine, AgentID: "a1"}, nil
 }
 
 func shopAndBlog(t *testing.T) (*fakeWork, string) {

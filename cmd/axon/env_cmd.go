@@ -38,6 +38,8 @@ func runEnv(args []string) error {
 			return uninstallEnv()
 		case "offer":
 			return offerEnv(args[1:])
+		case "phone":
+			return phoneCmd(args[1:])
 		case "decline":
 			return declineEnv()
 		}
@@ -57,7 +59,6 @@ func runEnv(args []string) error {
 	mgr, cycles := newEnvControl(opts, newControlWorkerFactory(opts.folder), envStateDir())
 	work := feedback.Mesh{Manager: mgr, Quiet: cycles.Owns}
 	router := feedback.New(work)
-	go work.Follow(ctx, router)
 	d := &axon.EnvDaemon{
 		Name:     opts.name,
 		Folder:   opts.folder,
@@ -68,6 +69,11 @@ func runEnv(args []string) error {
 		Feedback: router,
 		Dossier:  persona.LoadDossier(voiceDir()),
 	}
+	sites := previewSites(d, mgr, router, opts.listen)
+	defer sites.Close()
+	d.Preview, router.Page = sites, sites.Open
+	go work.Follow(ctx, router)
+	go newPhone(mgr, router).Run(ctx)
 	ctx, swapped := envKeepUpdated(ctx, func() int64 {
 		return d.Busy() + int64(workingAgents(mgr)+cycles.Running())
 	})
@@ -147,7 +153,7 @@ func parseEnvFlags(args []string) (envFlags, error) {
 		return o, err
 	}
 	if fs.NArg() > 0 {
-		return o, fmt.Errorf("axon env: unexpected %q; subcommands are install, uninstall, offer and decline", fs.Arg(0))
+		return o, fmt.Errorf("axon env: unexpected %q; subcommands are install, uninstall, phone, offer and decline", fs.Arg(0))
 	}
 	return o, nil
 }

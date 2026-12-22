@@ -16,6 +16,20 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
+func TestQuickExecSaysWhenItRanOutOfTime(t *testing.T) {
+	real := quickLimit
+	defer func() { quickLimit = real }()
+	quickLimit = 200 * time.Millisecond
+	wait := "sleep 5"
+	if runtime.GOOS == "windows" {
+		wait = "Start-Sleep 5"
+	}
+	res, err := QuickExec(context.Background(), wait, "", false)
+	if err == nil || !strings.Contains(err.Error(), "exceeded") || res.ExitCode != -1 {
+		t.Fatalf("a stopped command looked finished: %+v, %v", res, err)
+	}
+}
+
 func TestToolset_GuardTimersBrowserAndWebStrip(t *testing.T) {
 	// 1. Destructive command guard blocks rm -rf / Remove-Item -Recurse / shutdown without confirmation.
 	for _, bad := range []string{
@@ -32,7 +46,11 @@ func TestToolset_GuardTimersBrowserAndWebStrip(t *testing.T) {
 		}
 	}
 
-	// Safe inspection command runs cleanly.
+	// Safe inspection command runs cleanly. A cold CI machine can need longer
+	// than the real limit just to start PowerShell.
+	real := quickLimit
+	defer func() { quickLimit = real }()
+	quickLimit = time.Minute
 	res, err := QuickExec(context.Background(), "Write-Output 'desk-ok'", "", false)
 	if runtime.GOOS == "windows" {
 		if err != nil || !strings.Contains(res.Output, "desk-ok") {

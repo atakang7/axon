@@ -39,6 +39,9 @@ func (r *Router) Tell(c control.WorkCard) News {
 			break
 		}
 	}
+	if r.Page != nil && n.URL != "" {
+		n.URL = r.Page(c.Machine, n.URL)
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	// Based on the clock, so a listener's place survives a restart.

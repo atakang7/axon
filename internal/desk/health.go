@@ -61,6 +61,9 @@ type ExecResult struct {
 	Duration string `json:"duration"`
 }
 
+// quickLimit is how long QuickExec lets a command run.
+var quickLimit = 12 * time.Second
+
 // QuickExec runs a fast bounded (<12s) shell command for direct PC inspection
 // or light automation, blocking destructive commands unless confirmed=true.
 func QuickExec(ctx context.Context, command string, cwd string, confirmed bool) (ExecResult, error) {
@@ -71,7 +74,7 @@ func QuickExec(ctx context.Context, command string, cwd string, confirmed bool) 
 	if !confirmed && IsDestructiveCommand(command) {
 		return ExecResult{}, errors.New("blocked destructive command (ask the user for explicit confirmation first, then pass confirmed=true)")
 	}
-	cctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	cctx, cancel := context.WithTimeout(ctx, quickLimit)
 	defer cancel()
 
 	var cmd *exec.Cmd
@@ -86,16 +89,18 @@ func QuickExec(ctx context.Context, command string, cwd string, confirmed bool) 
 	var buf bytes.Buffer
 	cmd.Stdout = &buf
 	cmd.Stderr = &buf
+	cmd.WaitDelay = time.Second // a child that lives on must not hold us
 
 	t0 := time.Now()
 	err := cmd.Run()
 	code := 0
 	if err != nil {
 		var ee *exec.ExitError
-		if errors.As(err, &ee) {
+		// The limit comes first: a killed command also looks like one that failed.
+		if errors.Is(cctx.Err(), context.DeadlineExceeded) {
+			return ExecResult{ExitCode: -1, Output: clipOut(buf.String()), Duration: time.Since(t0).Round(time.Millisecond).String()}, fmt.Errorf("command exceeded %s quick_exec limit — delegate long tasks to a fleet agent instead", quickLimit)
+		} else if errors.As(err, &ee) {
 			code = ee.ExitCode()
-		} else if errors.Is(cctx.Err(), context.DeadlineExceeded) {
-			return ExecResult{ExitCode: -1, Output: clipOut(buf.String()), Duration: time.Since(t0).Round(time.Millisecond).String()}, errors.New("command exceeded 12s quick_exec limit — delegate long tasks to a fleet agent instead")
 		} else {
 			return ExecResult{ExitCode: -1, Output: err.Error()}, err
 		}

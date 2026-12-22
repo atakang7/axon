@@ -13,6 +13,17 @@ import (
 	"time"
 )
 
+// Local is the Router as a plugin in the same process sees it: the same three
+// methods as Client.
+type Local struct{ *Router }
+
+func (l Local) Claim(_ context.Context, id int64) bool { return l.Router.Claim(id) }
+
+// Listen calls each for every piece of news from now on, until ctx ends.
+func (l Local) Listen(ctx context.Context, each func(News)) {
+	_ = l.Router.Listen(ctx, l.Latest(), func(n News) error { each(n); return nil })
+}
+
 // Client is the Router as seen from another process.
 type Client struct {
 	BaseURL string // the daemon, such as http://127.0.0.1:19336

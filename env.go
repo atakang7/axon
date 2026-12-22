@@ -98,6 +98,8 @@ type EnvDaemon struct {
 	// Feedback serves /v1/feedback, where results reach the user and the user's
 	// words reach whoever made them, when non-nil.
 	Feedback *feedback.Router
+	// Preview serves /v1/preview, which leads to a result's page, when non-nil.
+	Preview http.Handler
 	// Dossier serves /v1/dossier, what axon voice knows about the user, when
 	// non-nil.
 	Dossier *persona.UserDossier
@@ -212,6 +214,9 @@ func (d *EnvDaemon) Handler() http.Handler {
 		mux.HandleFunc("/v1/feedback", d.auth(d.Feedback.ServeHTTP))
 		mux.HandleFunc("/v1/feedback/", d.auth(d.Feedback.ServeHTTP))
 	}
+	if d.Preview != nil {
+		mux.HandleFunc("GET /v1/preview", d.auth(d.Preview.ServeHTTP))
+	}
 	mux.HandleFunc("GET /v1/projects", d.auth(d.handleProjects))
 	if d.Dossier != nil {
 		mux.HandleFunc("GET /v1/dossier", d.auth(d.handleDossier))
@@ -235,6 +240,13 @@ func (d *EnvDaemon) authenticator() node.Authenticator {
 		node.TokenAuth{Token: d.Token, AllowLoopback: true},
 		tailscale.Auth{AllowTailnetIP: true},
 	}
+}
+
+// Trusted reports whether a request comes from this machine, the user's private
+// network or a holder of the token, and not from another website.
+func (d *EnvDaemon) Trusted(r *http.Request) bool {
+	_, err := d.authenticator().Authenticate(r)
+	return err == nil && sameSite(r)
 }
 
 func (d *EnvDaemon) auth(h http.HandlerFunc) http.HandlerFunc {

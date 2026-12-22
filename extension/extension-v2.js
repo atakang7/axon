@@ -10,6 +10,7 @@ const { EventLedger } = require("./event-ledger");
 const micCapture = require("./mic-capture");
 const { discoverClaudeToken } = require("./claude-token");
 const { Updater } = require("./updater");
+const feedback = require("./feedback");
 
 // Each chat view owns a runtime: its own axon process, session file, event
 // journal and chat state. Two chats therefore run at the same time without
@@ -158,6 +159,8 @@ function activate(context) {
   }
 
   createUpdater(context, output);
+
+  feedback.plug(vscode, context);
 
   // A command acts on the chat that is showing, so it never surprises the
   // other one.

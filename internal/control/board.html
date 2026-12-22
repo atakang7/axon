@@ -124,8 +124,8 @@ function liveLink(c){
   let u; try { u = new URL(c.live_url) } catch { return '' }
   if (!/^https?:$/.test(u.protocol)) return '';
   const local = ['localhost','127.0.0.1','0.0.0.0','[::1]'];
-  if (!local.includes(u.hostname) || isSelf(c.machine) && local.includes(location.hostname)) return u.href;
-  return '/v1/proxy/' + encodeURIComponent(c.machine || S.self) + '/' + (u.port || (u.protocol === 'https:' ? 443 : 80)) + u.pathname + u.search;
+  if (!local.includes(u.hostname)) return u.href;
+  return '/v1/preview?' + new URLSearchParams({machine: c.machine || S.self, url: u.href});
 }
 const fileURL = (c, a) => a.path ? base(c.machine) + 'artifact?path=' + encodeURIComponent(a.path) : /^https?:/.test(a.href||'') ? a.href : '';
 function diffView(text){

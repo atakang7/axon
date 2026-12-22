@@ -80,6 +80,17 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- Feedback is one small piece (`internal/feedback`) with three calls: say, listen,
+  claim. Voice, phone (`internal/phone`, Telegram), the changed page itself
+  (`internal/site`) and the editor (`extension/feedback.js`) are plugins on it;
+  removing one changes nothing else. Whoever tells the news first claims it, so
+  it is told once. The page plugin was tried in a browser; the phone only
+  against a fake Telegram, the editor only against a fake VS Code.
+- Voice and phone now share one conversation. Before, two programs writing
+  `memory.json` would have erased each other's turns.
+- A quick command that ran out of time was reported as a normal failure with
+  exit code 1. It now says it was stopped. Found by the Windows CI machine.
+- Feedback on a script's result said "On it." with nobody on it. Now "Noted."
 - Spent on paid APIs so far: $0.
 - The API trusted this machine by address, so any website open in the browser
   could have run commands through it. It now refuses requests from other sites.

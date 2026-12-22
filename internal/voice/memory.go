@@ -31,7 +31,12 @@ type TurnEntry struct {
 type CompanionMemory struct {
 	mu   sync.Mutex
 	path string
+	seen os.FileInfo // the file as last read or written here
 
+	memoryState
+}
+
+type memoryState struct {
 	Turns        []TurnEntry `json:"turns,omitempty"`        // Tier 1: Hot Window (cap 10)
 	Digest       string      `json:"digest,omitempty"`       // Tier 2: Rolling Recent Digest (<= 3 sentences)
 	Facts        []string    `json:"facts,omitempty"`        // Tier 3: Core Memory (cap 25 bullets)
@@ -50,19 +55,39 @@ func LoadCompanionMemory(dir string) *CompanionMemory {
 	m := &CompanionMemory{}
 	if dir != "" {
 		m.path = filepath.Join(dir, "memory.json")
-		if data, err := os.ReadFile(m.path); err == nil {
-			_ = json.Unmarshal(data, m)
-		}
+		m.freshLocked()
 	}
 	return m
+}
+
+// freshLocked takes over what another process remembered: the voice and the
+// phone are one conversation, held by two programs.
+func (m *CompanionMemory) freshLocked() {
+	if m.path == "" {
+		return
+	}
+	st, err := os.Stat(m.path)
+	if err != nil || (m.seen != nil && st.ModTime().Equal(m.seen.ModTime()) && st.Size() == m.seen.Size()) {
+		return
+	}
+	data, err := os.ReadFile(m.path)
+	if err != nil {
+		return
+	}
+	var s memoryState
+	if json.Unmarshal(data, &s) == nil {
+		m.memoryState, m.seen = s, st
+	}
 }
 
 func (m *CompanionMemory) saveLocked() {
 	if m.path == "" {
 		return
 	}
-	if data, err := json.MarshalIndent(m, "", "  "); err == nil {
-		_ = WriteAtomic(m.path, data)
+	if data, err := json.MarshalIndent(m.memoryState, "", "  "); err == nil {
+		if WriteAtomic(m.path, data) == nil {
+			m.seen, _ = os.Stat(m.path)
+		}
 	}
 }
 
@@ -78,6 +103,7 @@ func (m *CompanionMemory) Record(now time.Time, speaker, text string) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.freshLocked()
 
 	if m.LastSpoke.IsZero() || now.Sub(m.LastSpoke) > sessionGapMax {
 		m.SessionStart = now
@@ -105,6 +131,7 @@ func (m *CompanionMemory) UpdateMood(now time.Time, mood, energy string, intensi
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.freshLocked()
 	if mood != "" {
 		if mood == m.Mood && intensity <= 0 && m.Intensity < 5 {
 			m.Intensity++
@@ -132,6 +159,7 @@ func (m *CompanionMemory) UpdateMood(now time.Time, mood, energy string, intensi
 func (m *CompanionMemory) EffectiveMood(now time.Time) (mood, energy string, intensity int) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.freshLocked()
 	baseMood, baseEnergy := timeOfDayBaseline(now)
 	if m.Mood == "" || m.MoodAt.IsZero() || now.Sub(m.MoodAt) > moodDecayMax {
 		return baseMood, baseEnergy, 1
@@ -153,6 +181,7 @@ func (m *CompanionMemory) EffectiveMood(now time.Time) (mood, energy string, int
 func (m *CompanionMemory) RecentTurns() []TurnEntry {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.freshLocked()
 	return append([]TurnEntry(nil), m.Turns...)
 }
 
@@ -218,6 +247,7 @@ func (m *CompanionMemory) FormatContext(now time.Time) string {
 func (m *CompanionMemory) FoldPrompt() (string, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.freshLocked()
 	if len(m.PendingFold) < foldBatchMin {
 		return "", false
 	}
@@ -248,6 +278,7 @@ func (m *CompanionMemory) FoldPrompt() (string, bool) {
 func (m *CompanionMemory) ApplyFold(digest string, newFacts []string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.freshLocked()
 	digest = strings.TrimSpace(digest)
 	if len(digest) > maxDigestLen {
 		digest = digest[:maxDigestLen]
