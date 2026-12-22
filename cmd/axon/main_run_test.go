@@ -159,6 +159,40 @@ func TestWhatIsSaidInATerminalIsKnownEverywhere(t *testing.T) {
 	}
 }
 
+// A terminal that is already at work hears what is told to voice or the phone,
+// and is told nothing when nothing was said.
+func TestAnOpenTerminalHearsWhatIsSaidElsewhere(t *testing.T) {
+	e := newCLIEnv(t)
+	persona.LoadDossier(voiceDir()).Upsert("preferences", "font", "Inter")
+	var seen []string
+	e.llm.reply = func(_ int, body map[string]any) []string {
+		if body["tools"] == nil {
+			return []string{textChunk("ok"), usageChunk(10, 2)}
+		}
+		b, _ := json.Marshal(body["messages"])
+		seen = append(seen, string(b))
+		if len(seen) == 1 {
+			elsewhere := persona.LoadDossier(voiceDir())
+			elsewhere.Upsert("preferences", "indent", "never tabs")
+			elsewhere.Remove("preferences", "font")
+			return []string{toolChunk("c1", "bash", `{"command":"true"}`), usageChunk(10, 2)}
+		}
+		return []string{textChunk("ok"), usageChunk(10, 2)}
+	}
+	if _, _, err := runArgs(t, "-prompt", "write a function"); err != nil {
+		t.Fatal(err)
+	}
+	if len(seen) < 2 {
+		t.Fatalf("%d requests", len(seen))
+	}
+	if strings.Contains(seen[0], "since you started") {
+		t.Error("told of news when there was none")
+	}
+	if !strings.Contains(seen[1], "- indent: never tabs") || !strings.Contains(seen[1], "- font: no longer true") {
+		t.Errorf("it did not hear: %s", seen[1][max(0, len(seen[1])-600):])
+	}
+}
+
 func TestRunRoutesOpenRouterModels(t *testing.T) {
 	e := newCLIEnv(t)
 	e.writeAxon(t, e.llm.srv.URL+"/openrouter.ai")

@@ -503,6 +503,7 @@ func newAgent(cfg config.Config, settings axon.Settings, model axon.Model, side 
 		Model:        model,
 		SystemPrompt: cfg.SystemPrompt,
 		ResultNote:   modeResultNote,
+		Note:         user.NewForWork(),
 		MCPServers:   servers,
 		Tools: []axon.Tool{{
 			Name: persona.Learn.Name, Description: persona.Learn.Description, Schema: persona.Learn.Parameters,

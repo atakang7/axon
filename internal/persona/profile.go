@@ -277,6 +277,8 @@ func (d *UserDossier) FormatPrompt() string {
 	return b.String()
 }
 
+var workSections = []string{CatIdentity, CatPreferences, CatDevices, CatActiveArcs}
+
 // ForWork is what a coding agent should know about the user: who they are, how
 // they like things, and what they are busy with. People and feelings stay with
 // the assistant they were told to.
@@ -288,7 +290,7 @@ func (d *UserDossier) ForWork() string {
 	if d.UserName != "" {
 		fmt.Fprintf(&b, "- name: %s\n", d.UserName)
 	}
-	for _, cat := range []string{CatIdentity, CatPreferences, CatDevices, CatActiveArcs} {
+	for _, cat := range workSections {
 		for _, e := range d.Sections[cat] {
 			fmt.Fprintf(&b, "- %s: %s\n", e.Key, e.Value)
 		}
@@ -297,6 +299,46 @@ func (d *UserDossier) ForWork() string {
 		return ""
 	}
 	return "[What the user already told Axon. Never ask for it again. What they say now, and the project's own rules, come first.]\n" + b.String()
+}
+
+// NewForWork watches what ForWork said just now. The function it returns says
+// what has changed since, wherever the user said it, or nothing.
+func (d *UserDossier) NewForWork() func() string {
+	facts := func() map[string]string {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		d.reloadLocked()
+		out := map[string]string{}
+		if d.UserName != "" {
+			out["name"] = d.UserName
+		}
+		for _, cat := range workSections {
+			for _, e := range d.Sections[cat] {
+				out[e.Key] = e.Value
+			}
+		}
+		return out
+	}
+	before := facts()
+	return func() string {
+		now := facts()
+		var lines []string
+		for k, v := range now {
+			if old, ok := before[k]; !ok || old != v {
+				lines = append(lines, fmt.Sprintf("- %s: %s", k, v))
+			}
+		}
+		for k := range before {
+			if _, ok := now[k]; !ok {
+				lines = append(lines, fmt.Sprintf("- %s: no longer true", k))
+			}
+		}
+		if len(lines) == 0 {
+			return ""
+		}
+		sort.Strings(lines)
+		return "[The user has told Axon since you started, here or elsewhere. It replaces what you knew:\n" + strings.Join(lines, "\n") + "]"
+	}
 }
 
 func (d *UserDossier) saveLocked() {

@@ -92,6 +92,11 @@ type Config struct {
 	// standing reminder (a thinking format, a mode's rules) that small models
 	// follow far better there than in a system prompt they drift from.
 	ResultNote string
+
+	// Note, when set, is asked before every request to the model and what it
+	// returns goes along with that request only. It is for what can change
+	// while the agent runs; what is fixed belongs in SystemPrompt.
+	Note func() string
 }
 
 // InputFunc supplies user input to Run. Returns (line, true) per turn, (_, false) when exhausted.

@@ -95,6 +95,7 @@ func New(cfg Config) (*Agent, error) {
 		titleModel:      cfg.TitleModel,
 		maxIterations:   cfg.MaxIterations,
 		resultNote:      cfg.ResultNote,
+		note:            cfg.Note,
 	}
 	for _, m := range append([]Model{cfg.Explorer}, cfg.Explorers...) {
 		if m != nil {

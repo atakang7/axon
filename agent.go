@@ -27,6 +27,8 @@ type Agent struct {
 	repeats repeatGuard
 	// envFails counts env_* calls that failed in a row; see tool_guards.go.
 	envFails atomic.Int32
+	note     func() string // Config.Note
+
 	// resultNote is appended to every tool result (Config.ResultNote).
 	resultNote string
 	tools      []Tool
@@ -202,7 +204,7 @@ func (a *Agent) chat(ctx context.Context, tools []Tool) (*Msg, error) {
 		return nil, err
 	}
 	a.turnStep++
-	note := joinNotes(a.idealNote(), a.clockNote(), a.turnNote)
+	note := joinNotes(a.liveNote(), a.idealNote(), a.clockNote(), a.turnNote)
 	a.emit(ctx, Event{Kind: KindAPICall})
 	return a.complete(ctx, a.model, Request{
 		Messages: withTurnNote(withNudge(a.session.ContextMessages(a.settings.Pruner.ContextWindow()), a.nudge), note),
@@ -847,6 +849,14 @@ func (a *Agent) retryable(err error) bool {
 	}
 
 	return false
+}
+
+// liveNote is what Config.Note says now.
+func (a *Agent) liveNote() string {
+	if a.note == nil {
+		return ""
+	}
+	return a.note()
 }
 
 // joinNotes joins the non-empty notes with a blank line.
