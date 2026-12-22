@@ -180,7 +180,7 @@ func TestTheFileStaysShort(t *testing.T) {
 		t.Errorf("300 words took %v", took)
 	}
 	left, err := os.ReadDir(filepath.Dir(s.file))
-	if err != nil || len(left) != 1 {
+	if err != nil || len(left) != 2 { // it and its lock
 		t.Fatal(left, err)
 	}
 	if info, err := left[0].Info(); err != nil || info.Size() > slack+8<<10 {

@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- One at a time writes in the memory. The voice, the background part and the phone command share one file, and whoever tidied it up tried to pick up afterwards what others had said meanwhile. On Windows, now and then, words were still lost that way: the test caught it in two runs. That guessing is gone. A lock beside the file (`stream.lock`) lets one process have it at a time, and the system takes it back from one that dies.
+
 - A wish said while Axon starts again isn't refused. The background part ends and comes back by itself, after every update for one, and whatever was said to the voice in that second or two failed with "connection refused". Now the voice waits up to eight seconds for it to come back. Nothing has been sent at that point, so nothing is done twice; one that stays away is waited for once, not on every sentence.
 
 - "At nine" is nine. Until now the model that listens had to count how many seconds away nine is, from a clock it knows only to the minute; models count badly, and a wish that is an hour off is a lost wish. Now it passes on the time as it was said, and Axon counts: the next nine o'clock, the next working day for "every weekday", and a time that is over is refused instead of guessed.

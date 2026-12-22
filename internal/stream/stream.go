@@ -1,8 +1,9 @@
 // Package stream is what Axon knows, as one stream of signals in one file.
 //
 // A signal says that something is so since a moment, or no longer. The newest
-// word about a key holds. Saying is adding a line, so any process may speak at
-// any time, and what is known is what the lines add up to. The user's other
+// word about a key holds. Saying is adding a line, and what is known is what the
+// lines add up to. Any process may speak; one at a time has the file (a lock
+// beside it, which the system takes back from one that dies). The user's other
 // machines hold the same stream: two of them that met know the same, in
 // whatever order they heard it.
 package stream
@@ -117,7 +118,8 @@ func (s *Stream) say(n Signal) error {
 	defer s.tell()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.catchUp(); err != nil {
+	defer s.alone()()
+	if err := s.readNew(); err != nil {
 		return err
 	}
 	was, ok := s.known[n.Key]
@@ -222,7 +224,8 @@ func (s *Stream) Bring(more ...Signal) error {
 	defer s.tell()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.catchUp(); err != nil {
+	defer s.alone()()
+	if err := s.readNew(); err != nil {
 		return err
 	}
 	return s.add(more...)
@@ -263,21 +266,30 @@ func (s *Stream) add(more ...Signal) error {
 }
 
 func (s *Stream) write(lines []byte) error {
-	if err := os.MkdirAll(filepath.Dir(s.file), 0o700); err != nil {
-		return err
-	}
 	f, err := os.OpenFile(s.file, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
 	_, err = f.Write(lines)
-	mine, err1 := f.Stat()
-	now, err2 := os.Stat(s.file)
-	err = errors.Join(err, f.Close())
-	if err == nil && err1 == nil && err2 == nil && !os.SameFile(mine, now) {
-		return s.write(lines) // it was written anew meanwhile, without these
+	return errors.Join(err, f.Close())
+}
+
+// alone waits until no other process has the file, and returns how to give it
+// back.
+func (s *Stream) alone() func() {
+	if s.file == "" {
+		return func() {}
 	}
-	return err
+	_ = os.MkdirAll(filepath.Dir(s.file), 0o700)
+	f, err := os.OpenFile(s.file+".lock", os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return func() {} // then the file cannot be written either
+	}
+	_ = lock(f) // a disk without locks is better than no memory
+	return func() {
+		unlock(f)
+		_ = f.Close()
+	}
 }
 
 func (s *Stream) know(n Signal) {
@@ -289,10 +301,28 @@ func (s *Stream) know(n Signal) {
 
 // catchUp reads what was added since the last time, by any process.
 func (s *Stream) catchUp() error {
-	if s.file == "" {
+	if s.file == "" || s.same() {
 		return nil
 	}
+	if _, err := os.Stat(filepath.Dir(s.file)); errors.Is(err, fs.ErrNotExist) {
+		return nil // nothing was ever said
+	}
+	defer s.alone()()
+	return s.readNew()
+}
+
+// same is whether the file is as it was when it was read.
+func (s *Stream) same() bool {
 	info, err := os.Stat(s.file)
+	return err == nil && s.info != nil && info.Size() == s.read && info.ModTime().Equal(s.info.ModTime()) && os.SameFile(info, s.info)
+}
+
+// readNew is catchUp for who has the file alone.
+func (s *Stream) readNew() error {
+	if s.file == "" || s.same() {
+		return nil
+	}
+	f, err := os.Open(s.file)
 	if errors.Is(err, fs.ErrNotExist) {
 		s.info, s.read = nil, 0
 		return nil
@@ -300,15 +330,9 @@ func (s *Stream) catchUp() error {
 	if err != nil {
 		return err
 	}
-	if s.info != nil && info.Size() == s.read && info.ModTime().Equal(s.info.ModTime()) && os.SameFile(info, s.info) {
-		return nil
-	}
-	f, err := os.Open(s.file)
-	if err != nil {
-		return err
-	}
 	defer f.Close()
-	if info, err = f.Stat(); err != nil {
+	info, err := f.Stat()
+	if err != nil {
 		return err
 	}
 	// A new file often gets the number of an old one, so SameFile is not enough.
@@ -339,7 +363,7 @@ func (s *Stream) catchUp() error {
 		}
 	}
 	s.info, s.read = info, s.read+int64(len(data))
-	if anew { // it was written anew while somebody was speaking
+	if anew { // by somebody who may not know all that is known here
 		var lost []Signal
 		for k, n := range s.known {
 			if was, ok := in[k]; !ok || n.after(was) {
@@ -386,26 +410,15 @@ func (s *Stream) shorten() error {
 	if s.read < slack+2*int64(out.Len()) {
 		return nil
 	}
-	// A second name for the old file, to read what is said to it until the end.
-	old := s.file + "." + rand.Text() + ".old"
-	if os.Link(s.file, old) != nil {
+	if atomicfile.Write(s.file, out.Bytes(), 0o600) != nil {
 		return nil // it is only longer than it needs to be
 	}
-	defer os.Remove(old)
-	if info, err := os.Stat(old); err != nil || !os.SameFile(info, s.info) {
-		return nil // somebody else just wrote it anew
-	}
-	if atomicfile.Write(s.file, out.Bytes(), 0o600) != nil {
-		return nil
-	}
-	late, err := os.ReadFile(old)
-	late = late[min(s.read, int64(len(late))):]
-	s.info, s.read = nil, 0 // read again next time, to see that nobody else wrote it anew too
+	s.info, s.read = nil, 0
 	now := time.Now()
 	for k, n := range s.known {
 		if n.over(now) {
 			delete(s.known, k)
 		}
 	}
-	return errors.Join(err, s.add(signals(late)...))
+	return nil
 }
