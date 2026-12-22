@@ -234,7 +234,12 @@ func (p *axonEnvProcess) agents(t *testing.T) []control.AgentState {
 // the phone, the result comes to the phone, and an answer to it reaches the
 // one who made it, even when the daemon died in between.
 func TestSayItGetItCorrectItFromThePhone(t *testing.T) {
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("no git")
+	}
 	e := newCLIEnv(t)
+	t.Setenv("PATH", e.bin+string(os.PathListSeparator)+filepath.Dir(git))
 	shop := filepath.Join(e.work, "shop")
 	if err := os.MkdirAll(shop, 0o755); err != nil {
 		t.Fatal(err)
@@ -276,8 +281,22 @@ func TestSayItGetItCorrectItFromThePhone(t *testing.T) {
 	axonEnv.wait(t)
 
 	tg.say("make it blue", second.ID)
-	tg.reads(t, "The shop page is blue now.")
+	blue := tg.reads(t, "The shop page is blue now.")
+	if !strings.Contains(blue.Text, "I couldn't check it.") {
+		t.Errorf("nobody checked it, and the phone shows %q", blue.Text)
+	}
 	made("blue")
+
+	// What was made before the crash can still be taken back, step by step.
+	tg.say("undo", second.ID)
+	tg.reads(t, "Nothing is undone yet")
+	made("blue")
+	tg.say("undo that", blue.ID)
+	tg.reads(t, "Undone.")
+	made("bigger")
+	tg.say("Undo.", second.ID)
+	tg.reads(t, "Undone.")
+	made("plain")
 
 	if as := axonEnv.agents(t); len(as) != 1 || as[0].Name != "shop" {
 		t.Fatalf("one agent should have done it all, got %+v", as)

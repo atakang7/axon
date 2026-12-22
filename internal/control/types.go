@@ -55,6 +55,8 @@ type AgentState struct {
 	LastSummary   string      `json:"last_summary,omitempty"`
 	LastReply     string      `json:"last_reply,omitempty"` // the last turn's answer, up to maxReply
 	LastError     string      `json:"last_error,omitempty"`
+	Before        string      `json:"before,omitempty"` // the folder's copy from before the work in progress
+	LastBefore    string      `json:"last_before,omitempty"`
 	StartedAt     time.Time   `json:"started_at"`
 	UpdatedAt     time.Time   `json:"updated_at"`
 }
@@ -116,6 +118,9 @@ const (
 type SendRequest struct {
 	Prompt string   `json:"prompt"`
 	Mode   SendMode `json:"mode,omitempty"` // defaults to ModeSteer
+	// Continues says that this goes on with the last piece of work, such as
+	// the next round of a cycle: both are shown, and undone, as one.
+	Continues bool `json:"continues,omitempty"`
 }
 
 // SendResult reports how a SendRequest was accepted.

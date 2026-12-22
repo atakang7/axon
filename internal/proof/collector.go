@@ -39,14 +39,13 @@ type Collector struct {
 	ShotsDir   string
 	Capture    Screenshotter
 	ProbePorts bool
+	RunChecks  bool // run the project's own tests after a change
 }
 
 var (
 	localURLRe = regexp.MustCompile(`https?://(?:localhost|127\.0\.0\.1|0\.0\.0\.0):(\d{2,5})(?:/[^\s)"'<>]*)?`)
 	mdHeaderRe = regexp.MustCompile(`^#{1,4}\s+(.+)$`)
 	bulletRe   = regexp.MustCompile(`^(?:[-*•]|\d+\.)\s+(.+)$`)
-	failWordRe = regexp.MustCompile(`(?i)\b(FAIL|FAILED|build failed|compile error|panic:|exception)\b`)
-	passWordRe = regexp.MustCompile(`(?i)\b(PASS|all tests passed|0 broken|tests green|exit code 0|ok\s+github\.com)\b`)
 )
 
 // NewCollector creates a cross-platform Proof Collector writing screenshots to shotsDir.
@@ -62,28 +61,38 @@ func NewCollector(shotsDir string, capture Screenshotter) *Collector {
 		ShotsDir:   shotsDir,
 		Capture:    capture,
 		ProbePorts: true,
+		RunChecks:  true,
 	}
 }
 
 // Hook returns a control.ProofHook ready to plug into control.Manager.SetProofHook.
 func (c *Collector) Hook() control.ProofHook {
-	return func(ctx context.Context, st control.AgentState, prompt, reply string) *control.WorkCard {
-		card := c.Collect(ctx, st, prompt, reply)
+	return func(ctx context.Context, st control.AgentState, t control.Turn) *control.WorkCard {
+		card := c.Collect(ctx, st, t)
 		return &card
 	}
 }
 
 // Collect inspects workspace git state, live preview ports/HTML, screenshots,
 // and runner output to produce a canonical visual-first WorkCard.
-func (c *Collector) Collect(ctx context.Context, st control.AgentState, prompt, reply string) control.WorkCard {
+func (c *Collector) Collect(ctx context.Context, st control.AgentState, t control.Turn) control.WorkCard {
+	reply := t.Reply
 	dir := strings.TrimSpace(st.Cwd)
 	branch, diffStat, diffText, changedFiles := collectGitDelta(ctx, dir)
-	headline, bullets, question := DistillDigest(st.Name, prompt, reply, changedFiles)
-	verify := inferVerifyStatus(reply, diffStat)
+	if t.Known { // exactly this turn's work, not all that was never committed
+		diffStat, diffText, changedFiles = t.DiffStat, t.DiffText, t.Files
+	}
+	headline, bullets, question := DistillDigest(st.Name, t.Prompt, reply, changedFiles)
 
 	var artifacts []control.Artifact
-	liveURL := detectLiveURL(reply, dir, c.ProbePorts)
+	liveURL := detectLiveURL(reply, dir, false)
+	named := liveURL != ""
+	if !named && c.ProbePorts {
+		// Something on a usual port may be another project: worth showing, no proof.
+		liveURL = detectLiveURL("", dir, true)
+	}
 	shotTarget := liveURL
+	var pictures []ShotResult
 
 	// If no live server is listening, check for a static built HTML entrypoint
 	// so static sites STILL get automatic Desktop + Mobile visual proof!
@@ -118,6 +127,7 @@ func (c *Collector) Collect(ctx context.Context, st control.AgentState, prompt, 
 			shots, serr := c.Capture(sctx, shotTarget, outDir)
 			cancel()
 			if serr == nil {
+				pictures = shots
 				for _, sh := range shots {
 					if fi, err := os.Stat(sh.PNGPath); err == nil && fi.Size() > 0 {
 						artifacts = append(artifacts, control.Artifact{
@@ -130,6 +140,12 @@ func (c *Collector) Collect(ctx context.Context, st control.AgentState, prompt, 
 			}
 		}
 	}
+
+	page := verdict{}
+	if shotTarget != "" && (named || liveURL == "") {
+		page = checkPage(ctx, shotTarget, pictures)
+	}
+	result := c.check(ctx, dir, t, page)
 
 	for i, f := range changedFiles {
 		if i >= 4 {
@@ -172,7 +188,8 @@ func (c *Collector) Collect(ctx context.Context, st control.AgentState, prompt, 
 		LiveURL:      liveURL,
 		DiffStat:     diffStat,
 		DiffText:     diffText,
-		VerifyStatus: verify,
+		VerifyStatus: result.status,
+		Checked:      result.checked,
 		Artifacts:    artifacts,
 		Question:     question,
 	}
@@ -331,19 +348,6 @@ func tcpAlive(addr string) bool {
 	}
 	_ = conn.Close()
 	return true
-}
-
-func inferVerifyStatus(reply, diffStat string) string {
-	switch {
-	case failWordRe.MatchString(reply):
-		return "fail"
-	case passWordRe.MatchString(reply):
-		return "pass"
-	case diffStat != "":
-		return "pass"
-	default:
-		return "unverified"
-	}
 }
 
 func runGitCmd(ctx context.Context, dir string, args ...string) string {

@@ -57,7 +57,8 @@ func TestE2E_MultiRunnerCycleReviseThenPass(t *testing.T) {
 	defer mgr.Stop(context.Background(), "all")
 
 	// Attach a simulated ProofHook so every Builder round produces a WorkCard with LiveURL + DiffStat.
-	mgr.SetProofHook(func(_ context.Context, ag control.AgentState, _, reply string) *control.WorkCard {
+	mgr.SetProofHook(func(_ context.Context, ag control.AgentState, turn control.Turn) *control.WorkCard {
+		reply := turn.Reply
 		if !strings.Contains(ag.Name, "builder") {
 			return nil
 		}

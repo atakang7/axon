@@ -66,7 +66,7 @@ func TestCollector_GitDiffLiveURLDualViewportShotsAndDigest(t *testing.T) {
 		Project: "vlog",
 		Cwd:     ws,
 		Machine: "zperson",
-	}, "Build vlog hero", reply)
+	}, control.Turn{Prompt: "Build vlog hero", Reply: reply})
 
 	if card.Headline != "Render-style Hero & Episode Grid Ready" {
 		t.Fatalf("unexpected Headline: %q", card.Headline)

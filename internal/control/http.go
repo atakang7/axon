@@ -109,6 +109,9 @@ func Handler(cp ControlPlane) http.Handler {
 			http.Error(w, "invalid card JSON", http.StatusBadRequest)
 			return
 		}
+		if card.VerifyStatus == "pass" && card.CycleID == "" {
+			card.VerifyStatus = "unverified" // nobody passes their own work
+		}
 		out, err := cp.PublishCard(r.Context(), card)
 		if err != nil {
 			writeErr(w, err)
@@ -219,7 +222,10 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 }
 
 func writeErr(w http.ResponseWriter, err error) {
+	var no *UndoError
 	switch {
+	case errors.As(err, &no):
+		http.Error(w, no.Text, http.StatusUnprocessableEntity)
 	case errors.Is(err, ErrNotFound), errors.Is(err, ErrCardNotFound):
 		http.Error(w, err.Error(), http.StatusNotFound)
 	case errors.Is(err, ErrEmptyPrompt), errors.Is(err, ErrNoHeadline):
@@ -274,6 +280,9 @@ func (c *HTTPClient) do(ctx context.Context, method, path string, in, out any) e
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
 		if resp.StatusCode == http.StatusNotFound {
 			return fmt.Errorf("%w: %s", ErrNotFound, strings.TrimSpace(string(msg)))
+		}
+		if resp.StatusCode == http.StatusUnprocessableEntity {
+			return &UndoError{strings.TrimSpace(string(msg))}
 		}
 		return fmt.Errorf("control %s %s: %d %s", method, path, resp.StatusCode, strings.TrimSpace(string(msg)))
 	}

@@ -247,9 +247,13 @@ func (p *Phone) heard(ctx context.Context, bot Bot, m *message) {
 		about, ok = p.about(m.ReplyTo.ID)
 	}
 	if (ok && about.Card != "") || p.Ask == nil {
-		_, err := p.Feedback.Say(ctx, feedback.Words{Text: text, CardID: about.Card, Machine: about.Machine})
+		got, err := p.Feedback.Say(ctx, feedback.Words{Text: text, CardID: about.Card, Machine: about.Machine})
 		if err != nil {
 			say(err.Error(), m.ID)
+			return
+		}
+		if got.Card.Undone { // it happened just now: a thumb is too little to trust
+			say(got.Line, m.ID)
 			return
 		}
 		_ = bot.react(ctx, m.Chat.ID, m.ID, "👌")

@@ -55,7 +55,12 @@ type WorkCard struct {
 	LiveURL      string     `json:"live_url,omitempty"`
 	DiffStat     string     `json:"diff_stat,omitempty"`
 	DiffText     string     `json:"diff_text,omitempty"`
-	VerifyStatus string     `json:"verify_status,omitempty"` // "pass", "fail", "unverified"
+	VerifyStatus string     `json:"verify_status,omitempty"` // what Axon saw itself: "pass", "fail", or "unverified"
+	Checked      string     `json:"checked,omitempty"`       // what was looked at, in a few words
+	Before       string     `json:"before,omitempty"`        // copies of the folder around the work,
+	After        string     `json:"after,omitempty"`         // for taking it back
+	Undone       bool       `json:"undone,omitempty"`
+	UndoneFiles  int        `json:"undone_files,omitempty"`
 	Artifacts    []Artifact `json:"artifacts,omitempty"`
 	Question     string     `json:"question,omitempty"`
 	Status       CardStatus `json:"status"`
@@ -68,7 +73,7 @@ type WorkCard struct {
 // CardReply is a human response to a WorkCard from any surface (Voice or UI).
 type CardReply struct {
 	Text   string   `json:"text,omitempty"`
-	Action string   `json:"action,omitempty"` // "approve", "revise", "stop", or ""
+	Action string   `json:"action,omitempty"` // "approve", "revise", "stop", "undo", "undo_anyway", or ""
 	Mode   SendMode `json:"mode,omitempty"`   // defaults to ModeSteer
 }
 
@@ -173,15 +178,28 @@ func (m *Manager) ReplyCard(ctx context.Context, cardID string, reply CardReply)
 	if text == "" {
 		text = strings.TrimSpace(reply.Action)
 	}
-	maker, err := m.deliver(ctx, card, reply)
-	if err != nil {
-		return WorkCard{}, fmt.Errorf("control: the reply did not reach the agent: %w", err)
+	maker, undone := card.AgentID, 0
+	var err error
+	switch action := strings.ToLower(strings.TrimSpace(reply.Action)); action {
+	case "undo", "undo_anyway":
+		back, err := m.undoCard(ctx, card, action == "undo_anyway")
+		if err != nil {
+			return WorkCard{}, err
+		}
+		undone, text = back.UndoneFiles, "undo"
+	default:
+		if maker, err = m.deliver(ctx, card, reply); err != nil {
+			return WorkCard{}, fmt.Errorf("control: the reply did not reach the agent: %w", err)
+		}
 	}
 
 	now := time.Now()
 	m.mu.Lock()
 	card = m.cards[cardID]
 	card.AgentID = maker
+	if undone > 0 {
+		card.Undone, card.UndoneFiles = true, undone
+	}
 	card.Status = CardResolved
 	card.ResolvedAt = &now
 	card.Reply = text

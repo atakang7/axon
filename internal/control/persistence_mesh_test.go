@@ -37,7 +37,8 @@ func TestE2E_DurableStateCrashReloadAndSessionRehydration(t *testing.T) {
 	if err := mgr1.EnablePersistence(st); err != nil {
 		t.Fatal(err)
 	}
-	mgr1.SetProofHook(func(_ context.Context, ag AgentState, _, reply string) *WorkCard {
+	mgr1.SetProofHook(func(_ context.Context, ag AgentState, turn Turn) *WorkCard {
+		reply := turn.Reply
 		return &WorkCard{
 			Kind:         CardReview,
 			Headline:     "Auto-packaged Proof Block for " + ag.Name,

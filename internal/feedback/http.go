@@ -25,8 +25,9 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		}
 		out, err := r.Say(req.Context(), in)
 		var unclear *UnclearError
+		var no *control.UndoError
 		switch {
-		case errors.As(err, &unclear):
+		case errors.As(err, &unclear), errors.As(err, &no):
 			http.Error(w, err.Error(), http.StatusConflict)
 		case errors.Is(err, errNoWords):
 			http.Error(w, err.Error(), http.StatusBadRequest)

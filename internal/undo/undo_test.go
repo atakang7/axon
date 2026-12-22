@@ -1,0 +1,212 @@
+package undo
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+type folder struct {
+	t   *testing.T
+	dir string
+}
+
+func (f folder) put(name, text string) {
+	f.t.Helper()
+	at := filepath.Join(f.dir, filepath.FromSlash(name))
+	if err := os.MkdirAll(filepath.Dir(at), 0o755); err != nil {
+		f.t.Fatal(err)
+	}
+	if err := os.WriteFile(at, []byte(text), 0o644); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f folder) rm(name string) {
+	f.t.Helper()
+	if err := os.RemoveAll(filepath.Join(f.dir, filepath.FromSlash(name))); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f folder) all() map[string]string {
+	out := map[string]string{}
+	_ = filepath.WalkDir(f.dir, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && d.IsDir() && d.Name() == ".git" {
+			return filepath.SkipDir
+		}
+		rel, _ := filepath.Rel(f.dir, p)
+		if err == nil && d.IsDir() && rel != "." {
+			out[filepath.ToSlash(rel)+"/"] = ""
+		} else if err == nil && !d.IsDir() {
+			b, _ := os.ReadFile(p)
+			out[filepath.ToSlash(rel)] = string(b)
+		}
+		return nil
+	})
+	return out
+}
+
+func setup(t *testing.T) (*Store, folder, func() string) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	s, f := &Store{Dir: t.TempDir()}, folder{t, t.TempDir()}
+	return s, f, func() string {
+		t.Helper()
+		p, err := s.Save(context.Background(), f.dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+}
+
+func TestUndoBringsBackExactlyWhatWasThere(t *testing.T) {
+	ctx := context.Background()
+	s, f, save := setup(t)
+	f.put("a.txt", "one\r\ntwo\n") // line ends stay as they are
+	f.put(".gitattributes", "* text=auto eol=lf\n")
+	f.put("gone/deep/b.txt", "b")
+	f.put("ünï [x] *.md", "odd name")
+	f.put("was-file", "f")
+	f.put("same.txt", "same")
+	was := f.all()
+	before := save()
+
+	f.put("a.txt", "changed")
+	f.rm("gone")
+	f.put("new/deep/c.txt", "c")
+	f.put("ünï [x] *.md", "other")
+	f.rm("was-file")
+	f.put("was-file/now-folder.txt", "x")
+	after := save()
+
+	files, err := s.Changed(ctx, f.dir, before, after)
+	if err != nil || len(files) != 6 {
+		t.Fatalf("changed %q %v", files, err)
+	}
+	f.put("mine.txt", "written by the user meanwhile")
+	stat, patch, err := s.Diff(ctx, f.dir, before, after)
+	if err != nil || !strings.Contains(stat, "a.txt") || !strings.Contains(patch, "+changed") {
+		t.Errorf("diff %q %q %v", stat, patch, err)
+	}
+	if _, err := s.Undo(ctx, f.dir, before, after, false); err != nil {
+		t.Fatal(err)
+	}
+	was["mine.txt"] = "written by the user meanwhile"
+	if got := f.all(); !reflect.DeepEqual(got, was) {
+		t.Errorf("after undo:\n%v\nwant\n%v", got, was)
+	}
+	// And the undo can be undone.
+	if _, err := s.Undo(ctx, f.dir, after, before, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.all()["a.txt"]; got != "changed" {
+		t.Errorf("redo gave %q", got)
+	}
+}
+
+func TestLaterWorkOnTheSameFileIsNotLost(t *testing.T) {
+	ctx := context.Background()
+	s, f, save := setup(t)
+	f.put("a", "1")
+	f.put("b", "1")
+	before := save()
+	f.put("a", "2")
+	f.put("b", "2")
+	after := save()
+	f.put("b", "the user's own")
+	_, err := s.Undo(ctx, f.dir, before, after, false)
+	var since *ChangedSinceError
+	if !errors.As(err, &since) || !reflect.DeepEqual(since.Files, []string{"b"}) {
+		t.Fatalf("got %v", err)
+	}
+	if got := f.all(); got["a"] != "2" || got["b"] != "the user's own" {
+		t.Errorf("it touched something: %v", got)
+	}
+	if _, err := s.Undo(ctx, f.dir, before, after, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.all(); got["a"] != "1" || got["b"] != "1" {
+		t.Errorf("anyway gave %v", got)
+	}
+}
+
+func TestTheUsersRepositoryIsLeftAlone(t *testing.T) {
+	ctx := context.Background()
+	s, f, save := setup(t)
+	git := func(args ...string) string {
+		cmd := exec.Command("git", append([]string{"-c", "user.name=u", "-c", "user.email=u@example.com"}, args...)...)
+		cmd.Dir = f.dir
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %s", args, out)
+		}
+		return string(out)
+	}
+	git("init", "-q")
+	f.put(".gitignore", "secret.env\n")
+	f.put("secret.env", "KEY=1")
+	f.put("a", "1")
+	git("add", "-A")
+	git("commit", "-qm", "first")
+	f.put("staged", "s")
+	git("add", "staged")
+	state := func() string {
+		return git("status", "--porcelain") + git("log", "--oneline", "--all") + git("count-objects")
+	}
+	was := state()
+	before := save()
+	f.put("a", "2")
+	f.put("secret.env", "KEY=2")
+	git("commit", "-qam", "by the agent")
+	after := save()
+	if files, _ := s.Changed(ctx, f.dir, before, after); !reflect.DeepEqual(files, []string{"a"}) {
+		t.Errorf("changed %q", files)
+	}
+	if _, err := s.Undo(ctx, f.dir, before, after, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.all(); got["a"] != "1" || got["secret.env"] != "KEY=2" {
+		t.Errorf("after undo %v", got)
+	}
+	if was == state() {
+		t.Error("this test cannot see a commit")
+	}
+	if n := strings.Count(git("log", "--oneline", "--all"), "\n"); n != 2 {
+		t.Errorf("%d commits", n)
+	}
+}
+
+func TestWhatIsNotAProjectIsNotCopied(t *testing.T) {
+	s, f, _ := setup(t)
+	s.Not = []string{filepath.Join(f.dir, "projects")}
+	f.put("projects/x/a", "1")
+	for dir, want := range map[string]bool{f.dir: false, s.Not[0]: false, filepath.Join(s.Not[0], "x"): true, filepath.Join(f.dir, "none"): false} {
+		if _, err := s.Save(context.Background(), dir); (err == nil) != want {
+			t.Errorf("%s: %v", dir, err)
+		}
+	}
+	home, _ := os.UserHomeDir()
+	if _, err := s.Save(context.Background(), home); !errors.Is(err, ErrTooBig) {
+		t.Errorf("home: %v", err)
+	}
+	was := maxFiles
+	maxFiles = 2
+	defer func() { maxFiles = was }()
+	big := folder{t, t.TempDir()}
+	for _, n := range []string{"a", "b", "c"} {
+		big.put(n, n)
+		big.put("node_modules/"+n, n)
+	}
+	if _, err := s.Save(context.Background(), big.dir); !errors.Is(err, ErrTooBig) {
+		t.Errorf("big: %v", err)
+	}
+}

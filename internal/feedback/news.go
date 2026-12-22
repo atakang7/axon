@@ -165,6 +165,13 @@ func line(c control.WorkCard) string {
 	if c.VerifyStatus == "fail" && c.CycleID == "" {
 		head += " Its checks are failing."
 	}
+	if c.VerifyStatus == "unverified" && c.CycleID == "" {
+		if c.Checked == control.NothingChanged {
+			head += " But no file changed."
+		} else {
+			head += " I couldn't check it."
+		}
+	}
 	if q := strings.TrimSpace(c.Question); q != "" && !strings.Contains(head, q) {
 		head += " " + q
 	}

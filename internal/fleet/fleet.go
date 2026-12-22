@@ -94,7 +94,7 @@ func (c *Coordinator) Definitions() []ToolDef {
 					"open_only":    map[string]any{"type": "boolean", "description": "Default true: only list unresolved WorkCards"},
 					"card_id":      map[string]any{"type": "string", "description": "Only for action=reply on a result you just listed. Leave out for \"this\", \"that\" or \"it\""},
 					"project":      map[string]any{"type": "string", "description": "Project the user named for action=reply"},
-					"reply_action": map[string]any{"type": "string", "enum": []string{"approve", "revise", "stop"}},
+					"reply_action": map[string]any{"type": "string", "enum": []string{"approve", "revise", "stop", "undo", "undo_anyway"}, "description": "undo takes back exactly what that result changed. undo_anyway only after the user heard that later changes are lost and agreed"},
 					"reply_text":   map[string]any{"type": "string", "description": "The user's own words about the result"},
 				},
 				"required": []string{"action"},

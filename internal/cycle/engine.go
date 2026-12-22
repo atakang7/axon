@@ -430,7 +430,13 @@ func (e *Engine) runLoop(ctx context.Context, mc *managedCycle) {
 		if ctx.Err() != nil {
 			return // stopped as the verdict came in
 		}
-		passed := parseVerdictPass(fullReply(vState))
+		notes := fullReply(vState)
+		passed := parseVerdictPass(notes)
+		if passed && lastCard != nil && lastCard.VerifyStatus == "fail" {
+			passed = false // the reviewer's word does not outweigh what was seen
+			notes = "The reviewer was content, but this was found when checking: " + lastCard.Checked
+			vState.LastSummary = notes
+		}
 		verdictStr := "REVISE"
 		if passed {
 			verdictStr = "PASS"
@@ -463,7 +469,7 @@ func (e *Engine) runLoop(ctx context.Context, mc *managedCycle) {
 		if round < specSnap.MaxRounds {
 			nextBuildPrompt = fmt.Sprintf(
 				"[Cycle %s — Round %d/%d Revision Required]\nOriginal Goal: %s\n\nThe Verifier (%s) reviewed your Round %d output and requested these concrete fixes:\n%s\n\nApply every fix cleanly and verify.",
-				specSnap.ID, round+1, specSnap.MaxRounds, specSnap.Goal, specSnap.Verifier.Runner, round, fullReply(vState),
+				specSnap.ID, round+1, specSnap.MaxRounds, specSnap.Goal, specSnap.Verifier.Runner, round, notes,
 			)
 		} else {
 			finalCard := e.publishCycleOutcomeCard(bPlane, mc, builderSt.ID, lastCard, StatusNeedsHuman, round, vState.LastSummary)
@@ -479,7 +485,7 @@ func (e *Engine) runAndWaitTurn(ctx context.Context, cp control.ControlPlane, ag
 		return control.AgentState{}, err
 	}
 	wantTurn := before.Turn + 1
-	if _, err := cp.Send(ctx, agentID, control.SendRequest{Prompt: prompt, Mode: control.ModeQueue}); err != nil {
+	if _, err := cp.Send(ctx, agentID, control.SendRequest{Prompt: prompt, Mode: control.ModeQueue, Continues: true}); err != nil {
 		return control.AgentState{}, err
 	}
 	for {
@@ -522,6 +528,9 @@ func buildVerifierPrompt(goal string, round, maxRounds int, bState control.Agent
 	if card != nil {
 		if card.LiveURL != "" {
 			fmt.Fprintf(&b, "Live Preview URL: %s\n", card.LiveURL)
+		}
+		if card.Checked != "" {
+			fmt.Fprintf(&b, "Checked from outside: %s\n", card.Checked)
 		}
 		if card.DiffStat != "" {
 			fmt.Fprintf(&b, "Git Diff Stat:\n%s\n", card.DiffStat)
@@ -580,6 +589,8 @@ func (e *Engine) publishCycleOutcomeCard(
 		card.DiffText = prev.DiffText
 		card.Artifacts = prev.Artifacts
 		card.CoreBullets = prev.CoreBullets
+		card.Checked = prev.Checked
+		card.Before, card.After = prev.Before, prev.After
 	}
 	if outcome == StatusPassed {
 		card.Kind = control.CardReview

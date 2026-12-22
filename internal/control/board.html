@@ -145,7 +145,7 @@ function shots(c){
 function drawCard(c){
   const k = key(c), isOpen = c.status === 'open', live = c.live_url && liveLink(c);
   const el = h('article', {className:'card' + (isOpen ? '' : ' resolved') + (focused === k ? ' focused' : '')});
-  const verify = {pass:'Checks passed', fail:'Checks failed'}[c.verify_status];
+  const verify = {pass:'Checks passed', fail:'Checks failed', unverified:'Not checked'}[c.verify_status];
   const files = (c.artifacts||[]).filter(a => a.type !== 'image' && a.href !== c.live_url && fileURL(c, a));
   const box = h('input', {placeholder: c.question ? 'Answer' : 'Ask for a change', value: drafts[k]||'', 'aria-label':'Reply'});
   box.oninput = () => drafts[k] = box.value;
@@ -163,8 +163,8 @@ function drawCard(c){
     (live || files.length) && h('div', {className:'row small'}, live && h('a', {href:live, target:'_blank', rel:'noreferrer'}, 'Open live'), files.map(a => h('a', {href:fileURL(c, a), target:'_blank', rel:'noreferrer'}, a.caption || (a.path||a.href).split(/[\\/]/).pop()))),
     diff,
     isOpen ? h('div', {className:'row'}, button('Approve', 'main', reply('approve', '')), h('div', {className:'grow', style:'min-width:180px'}, box), send,
-      button('Hand off', 'quiet', async () => taskForm(false, c)), button('Stop', 'quiet danger', reply('stop', '')))
-      : c.reply && h('p', {className:'small muted'}, 'You: ' + c.reply)
+      c.before && c.before !== c.after && button('Undo', 'quiet', reply('undo', '')), button('Hand off', 'quiet', async () => taskForm(false, c)), button('Stop', 'quiet danger', reply('stop', '')))
+      : c.undone ? h('p', {className:'small muted'}, 'Undone') : c.reply && h('div', {className:'row'}, h('p', {className:'small muted grow'}, 'You: ' + c.reply), c.before && c.before !== c.after && button('Undo', 'quiet', reply('undo', '')))
   ].filter(Boolean));
   if (isOpen) { el.addEventListener('pointerdown', () => focusCard(c)); el.addEventListener('focusin', () => focusCard(c)); }
   return el;

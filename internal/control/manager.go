@@ -14,12 +14,13 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/internal/state"
+	"github.com/atakang7/axon/v2/internal/undo"
 )
 
 // ProofHook automatically packages a post-turn WorkCard (git diff, live preview
 // URL, Desktop+Mobile screenshots, test badge) whenever a runner finishes a turn
 // without manually publishing a card.
-type ProofHook func(ctx context.Context, st AgentState, prompt, assistantReply string) *WorkCard
+type ProofHook func(ctx context.Context, st AgentState, t Turn) *WorkCard
 
 // Manager is the stateful in-process implementation of ControlPlane.
 // It owns every managed worker's lifecycle, FIFO/steer queue, live reconfig,
@@ -29,6 +30,8 @@ type Manager struct {
 	factory   WorkerFactory
 	store     *state.Store
 	proofHook ProofHook
+	copies    *undo.Store
+	workDir   func(AgentState) string
 	peersFn   func(ctx context.Context) []PeerNode
 	seq       atomic.Uint64
 
@@ -51,7 +54,8 @@ type Manager struct {
 }
 
 type queuedPrompt struct {
-	prompt string
+	prompt    string
+	continues bool
 }
 
 type managedWorker struct {
@@ -64,6 +68,7 @@ type managedWorker struct {
 	done    chan struct{}
 	queue   []queuedPrompt
 	stopped bool
+	note    string // said to the agent with the next prompt
 }
 
 // NewManager creates a ControlPlane Manager for machine using factory to boot
@@ -517,6 +522,11 @@ func (m *Manager) runWorkerLoop(w *managedWorker) {
 		}
 		next := w.queue[0]
 		w.queue = w.queue[1:]
+		said := w.note + next.prompt
+		w.note = ""
+		if next.continues && w.state.Before == "" {
+			w.state.Before = w.state.LastBefore
+		}
 		w.state.Status = StatusWorking
 		w.state.Turn++
 		w.state.CurrentStep = "thinking"
@@ -534,7 +544,8 @@ func (m *Manager) runWorkerLoop(w *managedWorker) {
 			Summary: clipText(next.prompt, 120),
 		})
 
-		reply, err := w.handle.Step(w.ctx, next.prompt, func(toolName string) {
+		m.keepBefore(w)
+		reply, err := w.handle.Step(w.ctx, said, func(toolName string) {
 			w.mu.Lock()
 			w.state.CurrentTool = toolName
 			if toolName != "" {
@@ -564,13 +575,18 @@ func (m *Manager) runWorkerLoop(w *managedWorker) {
 		if wasStopped {
 			w.state.Status = StatusStopped
 			w.mu.Unlock()
+			m.tellHalfway(w)
 			return
 		}
 		if err != nil {
 			if errors.Is(err, context.Canceled) {
 				// Interrupted cleanly (either by Interrupt or by a steer Send).
 				w.state.Status = StatusIdle
+				goesOn := len(w.queue) > 0
 				w.mu.Unlock()
+				if !goesOn {
+					m.tellHalfway(w)
+				}
 				continue
 			}
 			w.state.Status = StatusError
@@ -585,6 +601,7 @@ func (m *Manager) runWorkerLoop(w *managedWorker) {
 		// that this turn's WorkCard is there to read.
 		w.state.CurrentStep = "packaging proof"
 		stSnap := w.state
+		w.state.LastBefore, w.state.Before = w.state.Before, ""
 		wctx := w.ctx
 		w.mu.Unlock()
 		m.persist()
@@ -597,25 +614,51 @@ func (m *Manager) runWorkerLoop(w *managedWorker) {
 
 		// If the runner didn't publish a WorkCard manually during this turn, let
 		// the platform ProofHook package a verified WorkBlock automatically.
-		m.maybeCollectProof(wctx, stSnap, next.prompt, reply, turnStartedAt)
+		m.maybeCollectProof(wctx, w, stSnap, Turn{Prompt: next.prompt, Reply: reply}, turnStartedAt)
 	}
 }
 
-func (m *Manager) maybeCollectProof(ctx context.Context, st AgentState, prompt, reply string, since time.Time) {
-	m.mu.RLock()
+func (m *Manager) maybeCollectProof(ctx context.Context, w *managedWorker, st AgentState, t Turn, since time.Time) {
+	after := m.seeChanges(ctx, st, &t)
+	before := st.Before
+	if after == "" {
+		before = ""
+	}
+	m.mu.Lock()
 	hook := m.proofHook
 	alreadyPublished := false
-	for _, c := range m.cards {
+	for id, c := range m.cards {
 		if !c.CreatedAt.Before(since) && (strings.EqualFold(c.AgentID, st.ID) || (st.Name != "" && strings.EqualFold(c.AgentID, st.Name))) {
 			alreadyPublished = true
-			break
+			c.Before, c.After = before, after // it can be undone like any other
+			m.cards[id] = c
 		}
 	}
-	m.mu.RUnlock()
+	m.mu.Unlock()
 	if hook == nil || alreadyPublished {
 		return
 	}
-	if card := hook(ctx, st, prompt, reply); card != nil && strings.TrimSpace(card.Headline) != "" {
+	hurry, seen := make(chan struct{}), make(chan struct{})
+	defer close(seen)
+	go func() {
+		for {
+			select {
+			case <-seen:
+				return
+			case <-time.After(200 * time.Millisecond):
+			}
+			w.mu.Lock()
+			waiting := len(w.queue) > 0
+			w.mu.Unlock()
+			if waiting {
+				close(hurry)
+				return
+			}
+		}
+	}()
+	t.Hurry = hurry
+	if card := hook(ctx, st, t); card != nil && strings.TrimSpace(card.Headline) != "" {
+		card.Before, card.After = before, after
 		if card.AgentID == "" {
 			card.AgentID = st.ID
 		}
@@ -712,13 +755,13 @@ func (m *Manager) Send(ctx context.Context, agentID string, req SendRequest) (Se
 	interrupted := false
 	if mode == ModeSteer {
 		// Replace any stale queued work and interrupt an active turn immediately.
-		w.queue = []queuedPrompt{{prompt: prompt}}
+		w.queue = []queuedPrompt{{prompt: prompt, continues: req.Continues}}
 		if w.state.Status == StatusWorking {
 			w.state.Status = StatusInterrupting
 			interrupted = true
 		}
 	} else {
-		w.queue = append(w.queue, queuedPrompt{prompt: prompt})
+		w.queue = append(w.queue, queuedPrompt{prompt: prompt, continues: req.Continues})
 	}
 	depth := len(w.queue)
 	id := w.state.ID

@@ -16,6 +16,7 @@ import (
 	"github.com/atakang7/axon/v2/internal/proof"
 	"github.com/atakang7/axon/v2/internal/runner"
 	"github.com/atakang7/axon/v2/internal/state"
+	"github.com/atakang7/axon/v2/internal/undo"
 )
 
 // newEnvControl assembles what `axon env` runs agents with: every runner
@@ -34,6 +35,9 @@ func newEnvControl(opts envFlags, axonWorkers control.WorkerFactory, stateDir st
 		}
 	}
 	mgr.SetProofHook(envProofHook(opts.folder))
+	if stateDir != "" {
+		mgr.KeepCopies(&undo.Store{Dir: filepath.Join(stateDir, "copies"), Not: []string{opts.folder, filepath.Join(opts.folder, "projects")}}, workFolder(opts.folder))
+	}
 	mgr.SetPeerDiscovery(envPeers(opts))
 	resolve := func(ctx context.Context, machine string) control.ControlPlane {
 		m := strings.TrimSpace(machine)
@@ -61,17 +65,26 @@ func envStateDir() string {
 // envProofHook packages each finished turn, except a cycle verifier's.
 func envProofHook(folder string) control.ProofHook {
 	collect := proof.NewCollector("", proof.NodeShotScreenshotter(axon.ShotScript())).Hook()
-	return func(ctx context.Context, st control.AgentState, prompt, reply string) *control.WorkCard {
+	where := workFolder(folder)
+	return func(ctx context.Context, st control.AgentState, t control.Turn) *control.WorkCard {
 		if st.Role == cycle.RoleVerifier {
 			return nil
 		}
+		st.Cwd = where(st)
+		return collect(ctx, st, t)
+	}
+}
+
+// workFolder says where an agent works. One spawned by project name has no
+// folder of its own in its state.
+func workFolder(folder string) func(control.AgentState) string {
+	return func(st control.AgentState) string {
 		if st.Cwd == "" && st.Project != "" {
-			// Spawned by project name: look where the worker worked.
 			if dir := runner.WorkDir(folder, control.SpawnSpec{Project: st.Project}); dir != folder {
-				st.Cwd = dir
+				return dir
 			}
 		}
-		return collect(ctx, st, prompt, reply)
+		return st.Cwd
 	}
 }
 

@@ -1,0 +1,171 @@
+package control
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/atakang7/axon/v2/internal/undo"
+)
+
+// Turn is one finished piece of work, as Axon saw it from outside.
+type Turn struct {
+	Prompt, Reply string
+	// Known says that a copy of the folder from before is there to compare
+	// with. Then Files, DiffStat and DiffText are what this turn changed.
+	Known              bool
+	Files              []string
+	DiffStat, DiffText string
+	// Hurry is closed when the user says something new: looking longer at
+	// this result would keep them waiting.
+	Hurry <-chan struct{}
+}
+
+// UndoError is why work was not taken back, in words for the user. Nothing was
+// touched.
+type UndoError struct{ Text string }
+
+func (e *UndoError) Error() string { return e.Text }
+
+// KeepCopies makes the manager keep a copy of the folder around each turn, so
+// that its work can be shown and taken back. dir says where an agent works.
+func (m *Manager) KeepCopies(s *undo.Store, dir func(AgentState) string) {
+	m.mu.Lock()
+	m.copies, m.workDir = s, dir
+	m.mu.Unlock()
+}
+
+func (m *Manager) keeper(st AgentState) (*undo.Store, string) {
+	m.mu.RLock()
+	s, find := m.copies, m.workDir
+	m.mu.RUnlock()
+	dir := st.Cwd
+	if find != nil {
+		dir = find(st)
+	}
+	if s == nil || dir == "" {
+		return nil, ""
+	}
+	return s, dir
+}
+
+// keepBefore copies the folder before a turn. After a turn that was cut short
+// the older copy stays: what it left half done belongs to the next one.
+func (m *Manager) keepBefore(w *managedWorker) {
+	w.mu.Lock()
+	st, ctx := w.state, w.ctx
+	w.mu.Unlock()
+	if st.Before != "" {
+		return
+	}
+	s, dir := m.keeper(st)
+	if s == nil {
+		return
+	}
+	copied, err := s.Save(ctx, dir)
+	if err != nil {
+		// The work matters more; undo will say that there is no copy.
+		fmt.Fprintf(os.Stderr, "axon: no copy of %s, so work there cannot be undone: %v\n", dir, err)
+		return
+	}
+	w.mu.Lock()
+	w.state.Before = copied
+	w.mu.Unlock()
+	m.persist()
+}
+
+// seeChanges copies the folder after a turn and fills in what it changed.
+func (m *Manager) seeChanges(ctx context.Context, st AgentState, t *Turn) (after string) {
+	s, dir := m.keeper(st)
+	if s == nil || st.Before == "" {
+		return ""
+	}
+	after, err := s.Save(ctx, dir)
+	if err != nil {
+		return ""
+	}
+	if t.Files, err = s.Changed(ctx, dir, st.Before, after); err != nil {
+		return ""
+	}
+	t.Known = true
+	if len(t.Files) > 0 {
+		t.DiffStat, t.DiffText, _ = s.Diff(ctx, dir, st.Before, after)
+		if len(t.DiffText) > maxDiff {
+			t.DiffText = strings.ToValidUTF8(t.DiffText[:maxDiff], "") + "\n…(diff truncated)"
+		}
+	}
+	return after
+}
+
+// NothingChanged is what Checked says when an agent reports a change and no
+// file is different.
+const NothingChanged = "no file changed"
+
+const maxDiff = 12000
+
+// tellHalfway publishes what an agent left behind when the user stopped it.
+func (m *Manager) tellHalfway(w *managedWorker) {
+	w.mu.Lock()
+	st := w.state
+	w.state.Before = ""
+	w.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	var t Turn
+	after := m.seeChanges(ctx, st, &t)
+	if len(t.Files) == 0 {
+		return
+	}
+	files := "one file was"
+	if n := len(t.Files); n > 1 {
+		files = fmt.Sprintf("%d files were", n)
+	}
+	_, _ = m.PublishCard(ctx, WorkCard{
+		AgentID: st.ID, Runner: st.Runner, Project: st.Project, Cwd: st.Cwd, Machine: st.Machine, Kind: CardDone,
+		Headline: "I stopped halfway, and " + files + " already changed. Say undo to take that back.",
+		DiffStat: t.DiffStat, DiffText: t.DiffText, Before: st.Before, After: after,
+	})
+}
+
+// undoCard takes back what a result changed and leaves everything else.
+func (m *Manager) undoCard(ctx context.Context, card WorkCard, anyway bool) (WorkCard, error) {
+	if card.Undone {
+		return card, &UndoError{"That is undone already."}
+	}
+	if card.Before == "" || card.After == "" {
+		return card, &UndoError{"I have no copy from before that, so I can't take it back exactly. Tell me what it should be and I'll change it."}
+	}
+	if card.Before == card.After {
+		return card, &UndoError{"That changed no files, so there is nothing to undo."}
+	}
+	if w, err := m.resolve(card.AgentID); err == nil {
+		w.mu.Lock()
+		busy := w.state.Status == StatusWorking || w.state.Status == StatusInterrupting || len(w.queue) > 0
+		w.mu.Unlock()
+		if busy {
+			return card, &UndoError{"It is being worked on right now. Say stop first, then undo."}
+		}
+	}
+	s, dir := m.keeper(AgentState{Cwd: card.Cwd, Project: card.Project})
+	if s == nil {
+		return card, &UndoError{"I can't undo on this machine."}
+	}
+	files, err := s.Undo(ctx, dir, card.Before, card.After, anyway)
+	var since *undo.ChangedSinceError
+	switch {
+	case errors.As(err, &since):
+		return card, &UndoError{fmt.Sprintf("Nothing is undone yet: %s. Undoing would lose that too. Say \"undo it anyway\" if that's fine.", since)}
+	case err != nil:
+		return card, &UndoError{fmt.Sprintf("I couldn't undo that: %v.", err)}
+	}
+	card.Undone, card.UndoneFiles = true, len(files)
+	if w, err := m.resolve(card.AgentID); err == nil {
+		w.mu.Lock()
+		w.note = fmt.Sprintf("[The user took back your result %q. Its files are again as they were before it. Do not bring it back unless asked.]\n\n", card.Headline)
+		w.mu.Unlock()
+	}
+	return card, nil
+}

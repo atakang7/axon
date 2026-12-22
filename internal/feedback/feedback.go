@@ -12,6 +12,7 @@ package feedback
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/url"
 	"path/filepath"
@@ -19,6 +20,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/atakang7/axon/v2/internal/control"
 )
@@ -37,7 +39,7 @@ type Work interface {
 // needed. The rest is what the plugin happens to know about where it was said.
 type Words struct {
 	Text    string `json:"text"`
-	Action  string `json:"action,omitempty"` // "approve", "stop" or empty
+	Action  string `json:"action,omitempty"` // "approve", "stop", "undo", "undo_anyway" or empty
 	CardID  string `json:"card_id,omitempty"`
 	Machine string `json:"machine,omitempty"`
 	Project string `json:"project,omitempty"`
@@ -108,6 +110,11 @@ func (r *Router) Say(ctx context.Context, w Words) (Receipt, error) {
 	if w.Text == "" && w.Action == "" {
 		return Receipt{}, errNoWords
 	}
+	if w.Action == "" || strings.EqualFold(w.Action, "revise") {
+		if a := undoWords(w.Text); a != "" {
+			w.Action = a
+		}
+	}
 	card, err := r.Subject(ctx, w)
 	if err != nil {
 		return Receipt{}, err
@@ -118,6 +125,11 @@ func (r *Router) Say(ctx context.Context, w Words) (Receipt, error) {
 	}
 	// Queued, so a second remark never throws away the first.
 	got, err := r.work.Reply(ctx, card.Machine, card.ID, control.CardReply{Text: text, Action: w.Action, Mode: control.ModeQueue})
+	var no *control.UndoError
+	if errors.As(err, &no) {
+		r.show(card) // "undo it anyway" is about this one
+		return Receipt{}, no
+	}
 	if err != nil {
 		return Receipt{}, &LostError{About: nameOf(card), Err: err}
 	}
@@ -134,8 +146,27 @@ func (r *Router) Say(ctx context.Context, w Words) (Receipt, error) {
 		line = "Good."
 	case "stop":
 		line = "Stopped."
+	case "undo", "undo_anyway":
+		line = "Undone. One file is as it was before."
+		if n := got.UndoneFiles; n != 1 {
+			line = fmt.Sprintf("Undone. %d files are as they were before.", n)
+		}
 	}
 	return Receipt{Card: got, Line: line}, nil
+}
+
+// undoWords recognises the plain wish to take a result back. Anything with more
+// in it ("undo the blue part") is for the agent.
+func undoWords(s string) string {
+	s = strings.ToLower(strings.Join(strings.FieldsFunc(s, func(r rune) bool { return !unicode.IsLetter(r) }), " "))
+	s = strings.TrimSuffix(strings.TrimPrefix(s, "please "), " please")
+	switch s {
+	case "undo", "undo that", "undo it", "undo this", "take that back", "take it back", "put it back", "geri al", "bunu geri al", "onu geri al":
+		return "undo"
+	case "undo anyway", "undo it anyway", "undo that anyway", "yine de geri al":
+		return "undo_anyway"
+	}
+	return ""
 }
 
 // Subject is the result the words are about. What the plugin knows for sure
