@@ -5,6 +5,17 @@
 const { spawn } = require("child_process");
 const fs = require("fs"), os = require("os"), path = require("path");
 
+// --clear PROFILE: remove it, and those of runs that a time limit cut off.
+const clear = (own) => {
+  const rm = (d) => { try { fs.rmSync(d, { recursive: true, force: true, maxRetries: 40, retryDelay: 50 }); } catch {} };
+  rm(own);
+  for (const d of fs.readdirSync(os.tmpdir())) {
+    const old = path.join(os.tmpdir(), d);
+    try { if (/^axon-shot-[A-Za-z0-9]{6}$/.test(d) && Date.now() - fs.statSync(old).mtimeMs > 3600e3) rm(old); } catch {}
+  }
+};
+if (process.argv[2] === "--clear") { clear(process.argv[3]); process.exit(0); }
+
 const [url, outDir, waitMs, ...views] = process.argv.slice(2);
 const chrome = process.env.AXON_CHROME || [
   "C:/Program Files/Google/Chrome/Application/chrome.exe",
@@ -21,12 +32,22 @@ const proc = cdp ? null : spawn(chrome, ["--headless=new", "--remote-debugging-p
   "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", "--enable-webgl", "--ignore-gpu-blocklist", "about:blank"], { stdio: "ignore" });
 if (proc) proc.on("error", (e) => { console.log(JSON.stringify({ error: "Chrome did not start: " + e.message })); process.exit(0); });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const done = (o) => { console.log(JSON.stringify(o)); if (cdp) process.exit(0); try { proc.kill(); } catch {} setTimeout(() => { try { fs.rmSync(prof, { recursive: true, force: true }); } catch {} process.exit(0); }, 300); };
+// The answer goes out at once. The profile can only go when Chrome has let go of
+// it, which nobody has to wait for: a process of its own sees to that.
+const done = (o) => {
+  fs.writeSync(1, JSON.stringify(o) + "\n");
+  if (!cdp) {
+    try { proc.kill(); } catch {}
+    spawn(process.execPath, [__filename, "--clear", prof], { detached: true, stdio: "ignore", windowsHide: true }).unref();
+  }
+  process.exit(0);
+};
 
 (async () => {
-  let port;
-  for (let i = 0; !cdp && i < 100 && !port; i++) {
-    try { port = fs.readFileSync(path.join(prof, "DevToolsActivePort"), "utf8").split("\n")[0]; } catch { await sleep(100); }
+  let port, wsPath;
+  for (let i = 0; !cdp && i < 500 && !port; i++) {
+    try { [port, wsPath] = fs.readFileSync(path.join(prof, "DevToolsActivePort"), "utf8").split("\n"); } catch {}
+    if (!port || !wsPath) { port = ""; await sleep(20); }
   }
   if (!cdp && !port) return done({ error: "Chrome did not start" });
   // A Chrome that just wrote its port may not take a connection yet, most
@@ -34,8 +55,7 @@ const done = (o) => { console.log(JSON.stringify(o)); if (cdp) process.exit(0); 
   let ws;
   for (let i = 0; ; i++) {
     try {
-      const ver = await (await fetch(`http://${cdp || "127.0.0.1:" + port}/json/version`)).json();
-      ws = new WebSocket(ver.webSocketDebuggerUrl);
+      ws = new WebSocket(cdp ? (await (await fetch(`http://${cdp}/json/version`)).json()).webSocketDebuggerUrl : `ws://127.0.0.1:${port}${wsPath}`);
       await new Promise((r, j) => { ws.onopen = r; ws.onerror = () => j(new Error("CDP connection refused")); });
       break;
     } catch (e) {
@@ -94,13 +114,13 @@ const done = (o) => { console.log(JSON.stringify(o)); if (cdp) process.exit(0); 
     await send("Page.navigate", { url }, sessionId);
     for (const until = Date.now() + 5000; !loaded && Date.now() < until;) {
       if (domReadyAt && Date.now() - domReadyAt >= 2000) break;
-      await sleep(100);
+      await sleep(20);
     }
     // Module scripts, CDN imports and textures load after the load event: a
     // fixed wait shot loading screens. Wait for the network to go quiet
     // (nothing in flight for 600 ms, at most 6 s), then the settle wait. A page
     // whose load event never fired has a hung resource: no quiet to wait for.
-    for (const until = Date.now() + 6000; loaded && Date.now() < until; await sleep(100)) {
+    for (const until = Date.now() + 6000; loaded && Date.now() < until; await sleep(20)) {
       if (inflight.size === 0 && Date.now() - netAt >= 600) break;
     }
     if (loaded || domReadyAt) await sleep(Number(waitMs) || 1500);
@@ -135,7 +155,7 @@ const done = (o) => { console.log(JSON.stringify(o)); if (cdp) process.exit(0); 
     const file = path.join(outDir, `${name}.png`);
     fs.mkdirSync(outDir, { recursive: true });
     fs.writeFileSync(file, Buffer.from(shot.result.data, "base64"));
-    process.stderr.write("shot " + file + "\n"); // announced at once, before the other viewports finish
+    fs.writeSync(2, "shot " + file + "\n"); // announced at once, before the other viewports finish
     send("Target.closeTarget", { targetId });
     const res = { viewport: `${name} ${w}x${h}${mobile ? " mobile" : ""}`, file, loaded, problems: [...new Set(problems)] };
     if (evalExpr) res.eval = evalOut;
