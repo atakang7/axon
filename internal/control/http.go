@@ -273,7 +273,7 @@ func (c *HTTPClient) client() *http.Client {
 	if c.HTTP != nil {
 		return c.HTTP
 	}
-	return netx.NewClient(netx.Options{Timeout: 10 * time.Second})
+	return netx.NewClient(netx.Options{Transport: netx.Machines, Timeout: 10 * time.Second})
 }
 
 func (c *HTTPClient) do(ctx context.Context, method, path string, in, out any) error {
@@ -420,26 +420,40 @@ func (c *HTTPClient) FocusedCard(ctx context.Context) (WorkCard, bool) {
 	return out.Card, err == nil && out.OK
 }
 
+// streamStarts is how long a machine may take to begin its stream of events.
+var streamStarts = 10 * time.Second
+
 func (c *HTTPClient) Subscribe(ctx context.Context) (<-chan FleetEvent, error) {
+	ctx, cancel := context.WithCancel(ctx)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.url("/v1/events"), nil)
 	if err != nil {
+		cancel()
 		return nil, err
 	}
 	if c.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.Token)
 	}
 	streamClient := netx.NewClient(netx.Options{Transport: c.client().Transport})
+	// An old connection to a computer that went dark swallows the request.
+	quiet := time.AfterFunc(streamStarts, cancel)
 	resp, err := streamClient.Do(req)
+	if !quiet.Stop() && err == nil {
+		resp.Body.Close()
+		err = context.DeadlineExceeded
+	}
 	if err != nil {
+		cancel()
 		return nil, err
 	}
 	if resp.StatusCode != http.StatusOK {
+		cancel()
 		resp.Body.Close()
 		return nil, fmt.Errorf("control SSE: %s", resp.Status)
 	}
 	ch := make(chan FleetEvent, 64)
 	go func() {
 		defer close(ch)
+		defer cancel()
 		defer resp.Body.Close()
 		sc := bufio.NewScanner(resp.Body)
 		sc.Buffer(make([]byte, 4096), 1<<20)

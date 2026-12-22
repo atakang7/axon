@@ -34,6 +34,17 @@ type Options struct {
 }
 
 // NewClient constructs an *http.Client honoring Transport, Timeout, and Offline.
+// Machines reaches the user's other computers. One that loses power or falls
+// asleep says no goodbye. The system asks a silent connection whether anybody
+// is there, which wakes no program, so it is known within half a minute.
+var Machines http.RoundTripper = func() *http.Transport {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.DialContext = (&net.Dialer{Timeout: 30 * time.Second, KeepAliveConfig: net.KeepAliveConfig{
+		Enable: true, Idle: 15 * time.Second, Interval: 5 * time.Second, Count: 3,
+	}}).DialContext
+	return t
+}()
+
 func NewClient(opts Options) *http.Client {
 	rt := opts.Transport
 	if rt == nil {
