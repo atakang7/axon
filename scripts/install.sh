@@ -1,56 +1,63 @@
 #!/bin/sh
+# Installs Axon on Linux and macOS, and gets it ready:
+#   curl -fsSL https://raw.githubusercontent.com/atakang7/axon/main/scripts/install.sh | sh
 set -eu
 
-repo="atakang7/axon"
-install_dir="${AXON_INSTALL_DIR:-$HOME/.local/bin}"
+from="${AXON_DOWNLOAD:-https://github.com/atakang7/axon/releases/latest/download}"
+dir="${AXON_INSTALL_DIR:-$HOME/.local/bin}"
 
-os=$(uname -s | tr '[:upper:]' '[:lower:]')
-case "$os" in
-  linux|darwin) ;;
-  *)
-    echo "axon: unsupported OS '$os'. On Windows, run this installer inside WSL2." >&2
-    exit 1
-    ;;
+stop() { echo "axon: $*" >&2; exit 1; }
+
+case $(uname -s) in
+  Linux) os=linux ;;
+  Darwin) os=darwin ;;
+  *) stop "on Windows, run this in PowerShell: irm https://raw.githubusercontent.com/atakang7/axon/main/scripts/install.ps1 | iex" ;;
 esac
-
-arch=$(uname -m)
-case "$arch" in
+case $(uname -m) in
   x86_64|amd64) arch=amd64 ;;
   arm64|aarch64) arch=arm64 ;;
-  *)
-    echo "axon: unsupported architecture '$arch' (supported: amd64, arm64)." >&2
-    exit 1
-    ;;
+  *) stop "there is no Axon for this processor ($(uname -m))" ;;
 esac
+name="axon_${os}_${arch}" # as scripts/ship.sh names it
 
-asset="axon-${os}-${arch}.tar.gz"
-url="https://github.com/${repo}/releases/latest/download/${asset}"
-
-tmp=$(mktemp -d)
+mkdir -p "$dir"
+tmp=$(mktemp -d "$dir/.axon.XXXXXX") # next to its place, so that moving it is one step
 trap 'rm -rf "$tmp"' EXIT HUP INT TERM
 
-mkdir -p "$install_dir"
-echo "axon: downloading latest ${os}/${arch} release..."
-curl -fL --retry 3 --retry-delay 1 "$url" -o "$tmp/axon.tar.gz"
-tar -xzf "$tmp/axon.tar.gz" -C "$tmp" axon
-install -m 0755 "$tmp/axon" "$install_dir/axon"
+echo "Getting Axon..."
+curl -fsSL --retry 3 --retry-delay 1 "$from/$name" -o "$tmp/axon" || stop "could not download $from/$name"
+curl -fsSL --retry 3 --retry-delay 1 "$from/checksums.txt" -o "$tmp/sums" || stop "could not download the checksums"
+want=$(awk -v n="$name" '$2 == n || $2 == "*" n { print $1 }' "$tmp/sums")
+if command -v sha256sum >/dev/null; then got=$(sha256sum < "$tmp/axon"); else got=$(shasum -a 256 < "$tmp/axon"); fi
+[ -n "$want" ] && [ "${got%% *}" = "$want" ] || stop "the download is damaged; nothing was installed. Try again"
 
-echo "axon: installed to $install_dir/axon"
+chmod 755 "$tmp/axon"
+mv -f "$tmp/axon" "$dir/axon"
+echo "Installed $("$dir/axon" --version) in $dir"
 
-case ":${PATH}:" in
-  *":${install_dir}:"*) ;;
+# Typing "axon" should work from now on, without the user editing anything.
+case ":$PATH:" in
+  *":$dir:"*) ;;
   *)
-    echo "axon: add $install_dir to PATH, for example:" >&2
-    echo "  export PATH=\"$install_dir:\$PATH\"" >&2
+    line="export PATH=\"$dir:\$PATH\""
+    case "${SHELL##*/}-$os" in
+      zsh-*) rc="${ZDOTDIR:-$HOME}/.zshrc" ;;
+      bash-darwin) rc="$HOME/.bash_profile" ;;
+      bash-*) rc="$HOME/.bashrc" ;;
+      *) rc="" ;;
+    esac
+    if [ -z "$rc" ]; then
+      echo "Add $dir to your PATH to start it by typing axon."
+    elif grep -qsF "$line" "$rc" || printf '\n# Axon\n%s\n' "$line" >> "$rc"; then
+      echo "In a new terminal, axon starts it."
+    fi
     ;;
 esac
-
-"$install_dir/axon" --version
 
 # A person is watching: finish the job. Piped into sh, this script is the
 # input, so the terminal has to be named.
 if [ -t 1 ] && (: </dev/tty) 2>/dev/null; then
-  "$install_dir/axon" setup </dev/tty || echo "axon is installed. To finish: axon setup"
+  "$dir/axon" setup </dev/tty || echo "Axon is installed. To finish: $dir/axon setup"
 else
-  echo "axon: next, run: axon setup"
+  echo "To finish: $dir/axon setup"
 fi

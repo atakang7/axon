@@ -58,14 +58,19 @@ axon/
 └── docs/              docs site
 ```
 
-Install the coding agent:
+Install Axon on Linux or macOS:
 
 ```bash
-go install github.com/atakang7/axon/v2/cmd/axon@latest
-axon setup
+curl -fsSL https://raw.githubusercontent.com/atakang7/axon/main/scripts/install.sh | sh
 ```
 
-`axon setup` opens your browser. Press Authorize, and Axon is ready: the key
+On Windows, in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/atakang7/axon/main/scripts/install.ps1 | iex
+```
+
+It then opens your browser (`axon setup` does this again whenever you like). Press Authorize, and Axon is ready: the key
 comes back by itself, and Axon starts with your computer.
 
 ## Quickstart
