@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -74,7 +75,11 @@ func TestUndoBringsBackExactlyWhatWasThere(t *testing.T) {
 	f.put("a.txt", "one\r\ntwo\n") // line ends stay as they are
 	f.put(".gitattributes", "* text=auto eol=lf\n")
 	f.put("gone/deep/b.txt", "b")
-	f.put("ünï [x] *.md", "odd name")
+	odd := "ünï [x] *.md"
+	if runtime.GOOS == "windows" {
+		odd = "ünï [x] !.md" // no stars in names there
+	}
+	f.put(odd, "odd name")
 	f.put("was-file", "f")
 	f.put("same.txt", "same")
 	was := f.all()
@@ -83,7 +88,7 @@ func TestUndoBringsBackExactlyWhatWasThere(t *testing.T) {
 	f.put("a.txt", "changed")
 	f.rm("gone")
 	f.put("new/deep/c.txt", "c")
-	f.put("ünï [x] *.md", "other")
+	f.put(odd, "other")
 	f.rm("was-file")
 	f.put("was-file/now-folder.txt", "x")
 	after := save()
