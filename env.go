@@ -237,7 +237,7 @@ func (d *EnvDaemon) Handler() http.Handler {
 	}))
 	if d.Phone != nil {
 		mux.HandleFunc("GET /phone", d.auth(d.Phone.ServeHTTP))
-		mux.HandleFunc("GET /phone/state", d.auth(d.Phone.ServeHTTP))
+		mux.HandleFunc("/phone/", d.auth(d.Phone.ServeHTTP))
 	}
 	mux.HandleFunc("GET /board", d.auth(func(w http.ResponseWriter, r *http.Request) {
 		cpHandler.ServeHTTP(w, r)

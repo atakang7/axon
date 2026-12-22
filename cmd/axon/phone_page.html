@@ -3,9 +3,10 @@
 :root{color-scheme:light dark}
 body{margin:0;min-height:100dvh;display:grid;place-content:center;justify-items:center;gap:28px;padding:24px;box-sizing:border-box;text-align:center;
  background:light-dark(#f5f5f7,#0c0d0f);color:light-dark(#1b1c1f,#ececef);font:20px/1.45 -apple-system,"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
-p{margin:0;max-width:26em;text-wrap:balance} #code svg{display:block;width:min(300px,70vw);border-radius:18px} a{color:light-dark(#0b63ce,#6cabff)} [hidden]{display:none}
+#more{font-size:16px;opacity:.75} p{margin:0;max-width:26em;text-wrap:balance} #code svg{display:block;width:min(300px,70vw);border-radius:18px} a{color:light-dark(#0b63ce,#6cabff)} [hidden]{display:none}
 </style></head><body>
 <div id="code"></div><p id="line" role="status"></p><a id="page" hidden target="_blank" rel="noopener">Open</a>
+<p id="more" hidden><span></span> <a target="_blank" rel="noopener">Open it</a></p>
 <script>
 let first, was;
 async function look(){
@@ -14,12 +15,13 @@ async function look(){
     first ??= s.arrived;
     const here = s.arrived > first;
     if (here) s.line = 'Your phone is connected. Add the page to its home screen, and Axon is one tap away.';
-    const now = JSON.stringify([s.line, s.link, here]);
+    const now = JSON.stringify([s.line, s.link, s.more, here]);
     if (now !== was) {
       was = now;
       document.getElementById('line').textContent = s.line;
       document.getElementById('code').innerHTML = here ? '' : s.code || ''; // drawn by this computer
       const a = document.getElementById('page'); a.hidden = here || !s.page; a.href = s.page || '#';
+      const more = document.getElementById('more'); more.hidden = here || !s.more; more.firstChild.textContent = s.more || ''; more.lastChild.href = s.more_at || '#';
     }
     if (here) return;
   } catch { document.getElementById('line').textContent = "Axon isn't running on this computer right now."; was = ''; }

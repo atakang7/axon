@@ -72,7 +72,7 @@ func (j *voiceHub) connectPhone(messages, again bool) (string, error) {
 		return "Open " + page + " on this computer. It shows what to do.", nil
 	}
 	own, err := ownNetwork(context.Background())
-	return "It's on your screen. " + phoneStep(own, err, "").Line, nil
+	return "It's on your screen. " + phoneStep(own, err, "", "").Line, nil
 }
 
 // connectChat has Axon write to the user in a chat app, which also reaches

@@ -60,26 +60,26 @@ func phoneFile() string { return filepath.Join(envStateDir(), "phone.json") }
 // server the user runs.
 func telegramURL() string { return strings.TrimRight(axon.String("AXON_TELEGRAM_URL"), "/") }
 
-func newPhone(mgr *control.Manager, router *feedback.Router, g *together.Group) *phone.Phone {
+func newPhone(mgr *control.Manager, router *feedback.Router, g *together.Group, places *atomic.Int32) *phone.Phone {
 	hub := &voiceHub{key: openRouterKey()}
 	var elsewhere atomic.Bool // the user's own computer is off, and this one answers for it
 	var homeName atomic.Value
 	p := &phone.Phone{
-		Feedback: feedback.Local{Router: router},
+		Feedback: remoteNews{feedback.Local{Router: router}, places},
 		Name:     mgr.Machine(),
 		File:     phoneFile(),
 		Pictures: filepath.Join(envStateDir(), "phone"),
 		Kinds:    phoneKinds(),
 		// With nothing at the computer to tell the news, waiting for the
 		// computer to go first would only make it late.
-		Away: func() bool { return router.Listeners() <= 1 || !userDesktop{}.Present() },
+		Away: awayFrom(router, places),
 		Link: phoneLink,
 		Picture: func(ctx context.Context, n feedback.News) []byte {
 			return loadPicture(ctx, mgr, n)
 		},
 	}
 	if g != nil {
-		p.Feedback = feedback.Local{Router: router, From: func() time.Time { return g.LastDone(jobPhone) }}
+		p.Feedback = remoteNews{feedback.Local{Router: router, From: func() time.Time { return g.LastDone(jobPhone) }}, places}
 		p.Mine = func(home string) bool {
 			if !g.Mine(jobPhone, home) {
 				return false
@@ -124,6 +124,11 @@ func newPhone(mgr *control.Manager, router *feedback.Router, g *together.Group) 
 		return transcribeFile(ctx, hub.key, "clip.ogg", ogg)
 	}
 	return p
+}
+
+// awayFrom reports whether nobody is at the computer to be told there.
+func awayFrom(router *feedback.Router, places *atomic.Int32) func() bool {
+	return func() bool { return router.Listeners() <= int(places.Load()) || !userDesktop{}.Present() }
 }
 
 // whyNot is why Axon has no answer, in words that say what to do about it.

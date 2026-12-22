@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Axon">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Axon"><link rel="manifest" href="/phone/app.webmanifest"><link rel="apple-touch-icon" href="/phone/icon.png">
 <title>Axon Control Center</title>
 <style>
 :root{color-scheme:light dark;
@@ -63,6 +63,7 @@ dialog form,dialog .stack{display:grid;gap:14px} label{display:grid;gap:5px;font
 </header>
 <main>
   <section><form id="say" class="row"><input id="words" class="grow" aria-label="Tell Axon anything" placeholder="Tell Axon anything" autocomplete="off" enterkeyhint="send"><button class="main">Send</button></form>
+    <div id="calls" class="muted" style="margin-bottom:14px" hidden></div>
     <div id="talk" class="stack" role="log" aria-live="polite"></div>
     <div class="row"><h2 class="grow" id="feedtitle">Needs you</h2><button class="quiet small" id="older"></button></div><div id="cards" class="stack"></div></section>
   <aside>
@@ -327,6 +328,33 @@ $('say').onsubmit = async e => {
   catch (err) { answer.textContent = err instanceof TypeError ? 'The line was cut before the answer came. Whatever it started shows up below.' : err.message; }
   load();
 };
+// Being told while this page is closed. A browser allows that only over https,
+// and an iPhone only once the page is on the home screen.
+async function calls(){
+  if (!isSecureContext || !matchMedia('(pointer:coarse)').matches) return;
+  const box = $('calls'), say = t => { box.replaceChildren(t); box.hidden = !t; };
+  if (!('PushManager' in window && 'serviceWorker' in navigator)) return say(navigator.standalone === false ? 'To be told when something is done, add this page to your home screen and open it there.' : '');
+  if (Notification.permission === 'denied') return;
+  const reg = await navigator.serviceWorker.register('/phone/sw.js');
+  const key = await (await fetch('/phone/key')).text();
+  const on = async () => {
+    let sub = await reg.pushManager.getSubscription();
+    const known = sub && btoa(String.fromCharCode(...new Uint8Array(sub.options.applicationServerKey))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=/g,'');
+    if (sub && known !== key) { await sub.unsubscribe(); sub = null; }
+    sub ||= await reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: key});
+    const r = await fetch('/phone/call', {method:'POST', body: JSON.stringify(sub)});
+    if (!r.ok) throw new Error(await r.text());
+    say('');
+  };
+  if (Notification.permission === 'granted') return on();
+  const b = h('button', {}, 'Tell me here when something is done');
+  b.onclick = async () => {
+    if (await Notification.requestPermission() !== 'granted') return say('');
+    try { await on() } catch (e) { say("That didn't work: " + e.message) }
+  };
+  say(b);
+}
+calls().catch(() => {});
 // One stream for this machine; the others are asked every few seconds.
 const es = new EventSource('/v1/events');
 es.onmessage = changed; es.onopen = changed; es.onerror = () => { online = false; draw(); };

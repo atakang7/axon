@@ -52,7 +52,7 @@ func (ts *Toolset) Definitions() []tool.Def {
 			Parameters: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"messages": map[string]any{"type": "boolean", "description": "Set true only if they want messages that arrive while Axon is not open on the phone, or name a chat app. That needs an account there"},
+					"messages": map[string]any{"type": "boolean", "description": "Set true only if they ask for a chat app, such as Telegram. That needs an account there. Being told while Axon is closed on the phone needs no chat"},
 					"again":    map[string]any{"type": "boolean", "description": "Only with messages: true if a chat is connected and they want another one instead"},
 				},
 			},

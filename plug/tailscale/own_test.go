@@ -41,3 +41,17 @@ func TestItKnowsWhatTheUserDoesNext(t *testing.T) {
 		}
 	}
 }
+
+func TestTheHTTPSNameIsKnownOnceItIsOn(t *testing.T) {
+	for domains, want := range map[string]string{`null`: "", `["pc.tail1.ts.net"]`: "pc.tail1.ts.net"} {
+		n := Network{Discovery: Discovery{StatusJSON: func(context.Context) ([]byte, error) {
+			return []byte(`{"BackendState":"Running","Self":{"HostName":"pc"},"CertDomains":` + domains + `}`), nil
+		}}}
+		if own, err := n.Own(t.Context()); err != nil || own.Host != want || own.On == "" {
+			t.Errorf("%s: %+v %v", domains, own, err)
+		}
+		if _, err := n.Secure(t.Context(), "1"); want == "" && err == nil {
+			t.Error("served without a certificate")
+		}
+	}
+}

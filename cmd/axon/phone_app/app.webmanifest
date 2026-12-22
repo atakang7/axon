@@ -1,0 +1,2 @@
+{"name": "Axon", "short_name": "Axon", "id": "/board", "start_url": "/board", "scope": "/", "display": "standalone", "background_color": "#f5f5f7", "theme_color": "#f5f5f7",
+ "icons": [{"src": "/phone/icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any"}]}

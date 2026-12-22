@@ -17,6 +17,7 @@ import (
 	"github.com/atakang7/axon/v2/internal/config"
 	"github.com/atakang7/axon/v2/internal/feedback"
 	"github.com/atakang7/axon/v2/internal/persona"
+	"github.com/atakang7/axon/v2/internal/private"
 	"github.com/atakang7/axon/v2/internal/timers"
 	"github.com/atakang7/axon/v2/internal/voice"
 )
@@ -75,6 +76,8 @@ func runEnv(args []string) error {
 	router.Keep(filepath.Join(envStateDir(), "told.json"))
 	memory := voice.LoadCompanionMemory(voiceDir())
 	router.Remember = func(speaker, text string) { memory.Record(time.Now(), speaker, text) }
+	var places atomic.Int32
+	page := newPhonePage(ownNetwork, private.Net.Secure, filepath.Join(envStateDir(), "push.json"))
 	d := &axon.EnvDaemon{
 		Name:     opts.name,
 		Folder:   opts.folder,
@@ -82,7 +85,7 @@ func runEnv(args []string) error {
 		Token:    axon.String("AXON_ENVD_TOKEN"),
 		Control:  mgr,
 		Feedback: router,
-		Phone:    &phonePage{own: ownNetwork},
+		Phone:    page,
 		Dossier:  persona.LoadDossier(voiceDir()),
 	}
 	mgr.SetKnown(d.Dossier.ForWork)
@@ -102,7 +105,7 @@ func runEnv(args []string) error {
 		go kept.Run(ctx, func(t timers.Timer, line string, told func()) { router.Remind(line, t.FiresAt, told) })
 	}
 	go work.Follow(ctx, router)
-	ph := newPhone(mgr, router, group)
+	ph := newPhone(mgr, router, group, &places)
 	router.Ask = ph.Ask
 	if group != nil {
 		group.Parts["phone"] = ph
@@ -116,6 +119,7 @@ func runEnv(args []string) error {
 		go group.Run(ctx)
 	}
 	go ph.Run(ctx)
+	go callPhones(ctx, page.phones, page.added, remoteNews{feedback.Local{Router: router}, &places}, awayFrom(router, &places))
 	ctx, swapped := envKeepUpdated(ctx, func() int64 {
 		return d.Busy() + int64(workingAgents(mgr)+cycles.Running())
 	})

@@ -82,6 +82,9 @@ type Network interface {
 	// Own is what the user has on it. Being on it is not enough: a machine of
 	// someone else can be too.
 	Own(ctx context.Context) (Own, error)
+	// Secure gives what listens on a port of this computer an https address
+	// for the user's devices. Browsers let a page call the user only from one.
+	Secure(ctx context.Context, port string) (string, error)
 }
 
 // Own is the user's part of a Network. Next is set even with an error.
@@ -93,6 +96,9 @@ type Own struct {
 	Devices []Device
 	Next    string // what the user does next to have another computer on it
 	Page    string // where they do that, if there is a page
+	Host    string // this computer's name for https addresses, once those are on
+	TurnOn  string // what the user does to turn them on
+	On      string // where
 }
 
 // Device is another device of the same user.

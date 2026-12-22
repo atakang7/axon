@@ -44,13 +44,37 @@ func TestAPhoneComesInThroughTheCode(t *testing.T) {
 	if s := state(); s.Link != "http://100.64.0.1:19336/phone" || s.Code == "" || s.Arrived != 0 {
 		t.Errorf("ready for the phone: %+v", s)
 	}
+	own.TurnOn, own.On = "turn it on", "http://on"
+	if w := get("127.0.0.1", "/phone/state"); !strings.Contains(w.Body.String(), "turn it on") || !strings.Contains(w.Body.String(), "http://on") {
+		t.Errorf("nothing about being told with the page closed: %s", w.Body)
+	}
+	asked := 0
+	p.secure = func(_ context.Context, port string) (string, error) {
+		if asked++; port != "19336" {
+			t.Errorf("port %s", port)
+		}
+		return "https://pc.net:1", nil
+	}
+	own.Host = "pc.net"
+	for range 2 {
+		if s := state(); s.Link != "https://pc.net:1/phone" || asked != 1 {
+			t.Errorf("with https: %+v, asked %d times", s, asked)
+		}
+	}
 	if w := get("127.0.0.1", "/phone"); w.Code != 200 || !strings.Contains(w.Body.String(), "/phone/state") {
 		t.Errorf("the computer's page: %d", w.Code)
 	}
 	if w := get("100.64.0.7", "/phone"); w.Header().Get("Location") != "/board" {
 		t.Errorf("the phone was sent to %q", w.Header().Get("Location"))
 	}
-	if s := state(); s.Arrived != 1 {
+	r := httptest.NewRequest("GET", "https://pc.net:1/phone", nil)
+	r.RemoteAddr = "127.0.0.1:5000"
+	r.Header.Set("X-Forwarded-For", "100.64.0.7")
+	w := httptest.NewRecorder()
+	if p.ServeHTTP(w, r); w.Header().Get("Location") != "/board" {
+		t.Errorf("over https the phone was taken for the computer")
+	}
+	if s := state(); s.Arrived != 2 {
 		t.Errorf("nobody noticed the phone: %+v", s)
 	}
 }

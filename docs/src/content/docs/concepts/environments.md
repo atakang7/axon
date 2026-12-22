@@ -112,10 +112,17 @@ Say anything, see results, answer them, stop work. Add the page to the home
 screen to have it one tap away. If the phone is not on Tailscale yet, the code
 leads there first.
 
-A page that is closed cannot call you. To get messages while it is closed, say
-"message me on my phone", or run `axon env phone`: Axon opens Telegram, where
-you name a bot of your own, and picks up the token when you copy it. `axon env
-phone off` disconnects.
+To be told when something is done while the page is closed, press **Tell me here
+when something is done** on the phone (on an iPhone, from the home screen).
+Your computer calls the phone itself, with a message only that phone can read.
+Browsers allow this only over https, so Tailscale needs **Enable HTTPS** on its
+[DNS page](https://login.tailscale.com/admin/dns) once; Axon does the rest and
+leaves your other `tailscale serve` addresses alone. It puts the computer's
+Tailscale name in the public list of certificates.
+
+A chat works too, if you prefer one: say "message me on my phone", or run `axon
+env phone`. Axon opens Telegram, where you name a bot of your own, and picks up
+the token when you copy it. `axon env phone off` disconnects.
 
 ## Settings
 

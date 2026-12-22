@@ -122,6 +122,7 @@ type Status struct {
 	SignIn  string   // the page to sign in on, when Tailscale offers one
 	IPs     []string // this computer's
 	Own     []node.Device
+	Host    string // the name it has certificates for, if HTTPS is on
 }
 
 // Status asks Tailscale. The devices are those signed in as the same user as
@@ -147,12 +148,16 @@ func (d Discovery) Status(ctx context.Context) (Status, error) {
 		BackendState string
 		AuthURL      string
 		Self         device
+		CertDomains  []string
 		Peer         map[string]device
 	}
 	if err := json.Unmarshal(raw, &st); err != nil {
 		return Status{}, fmt.Errorf("tailscale status: %w", err)
 	}
 	out := Status{Running: st.BackendState == "Running", SignIn: st.AuthURL, IPs: st.Self.TailscaleIPs}
+	if len(st.CertDomains) > 0 {
+		out.Host = st.CertDomains[0]
+	}
 	if st.Self.UserID == 0 || len(st.Self.Tags) > 0 {
 		return out, nil // this device is nobody's
 	}
@@ -165,6 +170,18 @@ func (d Discovery) Status(ctx context.Context) (Status, error) {
 }
 
 func defaultStatusJSON(ctx context.Context) ([]byte, error) {
+	exe, err := command()
+	if err != nil {
+		return nil, err
+	}
+	out, err := proctree.Command(ctx, exe, "status", "--json").Output()
+	if len(out) > 0 { // signed out, it answers and fails
+		return out, nil
+	}
+	return out, err
+}
+
+func command() (string, error) {
 	exe, err := exec.LookPath("tailscale")
 	if err != nil && runtime.GOOS == "darwin" { // the App Store's version has no command
 		exe, err = "/Applications/Tailscale.app/Contents/MacOS/Tailscale", nil
@@ -177,11 +194,7 @@ func defaultStatusJSON(ctx context.Context) ([]byte, error) {
 		_, err = os.Stat(exe)
 	}
 	if err != nil {
-		return nil, ErrMissing
+		return "", ErrMissing
 	}
-	out, err := proctree.Command(ctx, exe, "status", "--json").Output()
-	if len(out) > 0 { // signed out, it answers and fails
-		return out, nil
-	}
-	return out, err
+	return exe, nil
 }
