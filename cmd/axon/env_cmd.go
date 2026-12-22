@@ -73,6 +73,7 @@ func runEnv(args []string) error {
 		Cycles:   cycles,
 		Feedback: router,
 		Dossier:  persona.LoadDossier(voiceDir()),
+		PIDAlive: pidAlive,
 	}
 	sites := previewSites(d, mgr, router, opts.listen)
 	defer sites.Close()

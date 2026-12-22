@@ -3,6 +3,7 @@
 package atomicfile
 
 import (
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"time"
@@ -10,9 +11,21 @@ import (
 
 // Write replaces the file at path with data. Its folder must exist.
 func Write(path string, data []byte, perm os.FileMode) error {
-	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
+	tmp, err := writeTemp(path, data, perm)
 	if err != nil {
 		return err
+	}
+	if err = Replace(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+	}
+	return err
+}
+
+// writeTemp writes data to a new file next to path and returns its name.
+func writeTemp(path string, data []byte, perm os.FileMode) (string, error) {
+	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
+	if err != nil {
+		return "", err
 	}
 	tmp := f.Name()
 	_, err = f.Write(data)
@@ -22,13 +35,11 @@ func Write(path string, data []byte, perm os.FileMode) error {
 	if err == nil {
 		err = os.Chmod(tmp, perm)
 	}
-	if err == nil {
-		err = Replace(tmp, path)
-	}
 	if err != nil {
 		_ = os.Remove(tmp)
+		return "", err
 	}
-	return err
+	return tmp, nil
 }
 
 // Replace moves tmp onto path. On Windows a rename onto a file that another
@@ -37,11 +48,12 @@ func Write(path string, data []byte, perm os.FileMode) error {
 // two seconds turns a lost save into a late one.
 func Replace(tmp, path string) error {
 	err := os.Rename(tmp, path)
-	for wait := 10 * time.Millisecond; err != nil && wait <= time.Second; wait *= 2 {
+	// Many short tries: a file that is read all the time is free only briefly.
+	for end := time.Now().Add(2 * time.Second); err != nil && time.Now().Before(end); {
 		if _, serr := os.Stat(tmp); serr != nil {
 			return err
 		}
-		time.Sleep(wait)
+		time.Sleep(time.Duration(2+rand.IntN(10)) * time.Millisecond)
 		err = os.Rename(tmp, path)
 	}
 	return err

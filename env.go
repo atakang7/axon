@@ -103,6 +103,8 @@ type EnvDaemon struct {
 	MountDir string // where other machines' shares are mounted; default ~/axon-share
 	// VoiceDir overrides where local Axon agent presence/inbox files live.
 	VoiceDir string
+	// PIDAlive, if set, drops cards of agents that ended without saying so.
+	PIDAlive func(int) bool
 	// Control exposes the native stateful /v1/agents and /v1/events control plane
 	// when non-nil.
 	Control control.ControlPlane
@@ -538,7 +540,7 @@ func (d *EnvDaemon) installDevTools(ctx context.Context) {
 		{"python", "Python.Python.3.12", "python3 python-is-python3", "python"},
 		{"go", "GoLang.Go", "golang", "go"},
 		{"rg", "BurntSushi.ripgrep.MSVC", "ripgrep", "ripgrep"},
-		{"bash", "Git.Git", "bash", "bash"},                             // exec runs in Git Bash on Windows
+		{"bash", "Git.Git", "bash", "bash"},                             // for agents that call bash
 		{"chrome", "Google.Chrome", "chromium", "--cask google-chrome"}, // screenshot tool
 	} {
 		if haveTool(t[0]) {
@@ -556,7 +558,7 @@ func (d *EnvDaemon) installDevTools(ctx context.Context) {
 		if out, err := cmd.CombinedOutput(); err != nil {
 			fmt.Fprintf(os.Stderr, "axon env: install %s failed: %v %s\n", t[0], err, strings.TrimSpace(string(out)))
 		} else {
-			fmt.Fprintf(os.Stderr, "axon env: installed %s", t[0])
+			fmt.Fprintf(os.Stderr, "axon env: installed %s\n", t[0])
 		}
 	}
 }

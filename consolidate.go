@@ -83,7 +83,7 @@ var correction = regexp.MustCompile(`(?i)\b(i meant|not that one|wrong (project|
 
 var opKinds = map[string]bool{"rule": true, "taste": true, "verdict": true, "decision": true, "name": true}
 
-const consolidatePrompt = `You maintain the long-term memory of one user, Atakan, about how he works and what he means. Read the transcript slice and the existing records, and write memory operations.
+const consolidatePrompt = `You maintain the long-term memory of one user, about how he works and what he means. Read the transcript slice and the existing records, and write memory operations.
 
 Keep only what should change FUTURE work in OTHER sessions:
 - rule: how to work with him ("never ask him questions; decide and act"), stated or clearly implied by his reaction.
@@ -182,7 +182,7 @@ func (c *Consolidator) Run(ctx context.Context, t Transcript) (Consolidation, er
 	return out, nil
 }
 
-const judgePrompt = `You check memory candidates from a chat with Atakan. Each candidate shows what he said and what would be stored about it.
+const judgePrompt = `You check memory candidates from a chat with the user. Each candidate shows what he said and what would be stored about it.
 First read only what he said and ask: would these words still apply next week, to other work? Ignore how the stored text generalizes them.
 LASTING: yes. How he wants work done, a lasting taste, or a fact to keep. Mid-task, angry, in caps or with "don't"/"never" still counts. Examples: "STOP CHECKING WITH ME", "quit doing them one by one, run them together", "keep replies short", "that font looks cheap", "never touch my drafts", "always run the tests before you say done".
 ONE-OFF: no. An order or report about the current run: stopping, cancelling, choosing something for this one, saying something is broken, clarifying what he meant, short reactions. Examples: "kill the build", "cancel the upload", "use sonnet for this one", "the header is broken fix it", "no I meant the other file", "ok", "so slow".
@@ -294,7 +294,7 @@ func (c *Consolidator) extract(ctx context.Context, t Transcript, start, end int
 	for i := start; i < end; i++ {
 		m := t.Msgs[i]
 		if m.Role == "user" {
-			fmt.Fprintf(&b, "[%d] Atakan: %s\n", i, clip(m.Text, 700))
+			fmt.Fprintf(&b, "[%d] user: %s\n", i, clip(m.Text, 700))
 		} else {
 			fmt.Fprintf(&b, "[%d] assistant: %s\n", i, clip(strings.Join(strings.Fields(m.Text), " "), 200))
 		}

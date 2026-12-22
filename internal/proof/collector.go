@@ -270,12 +270,18 @@ func collectGitDelta(ctx context.Context, dir string) (branch, stat, diff string
 	return branch, stat, diff, files
 }
 
+// daemonPort is the port this computer's daemon was told to use, if any.
+func daemonPort() string {
+	_, port, _ := net.SplitHostPort(os.Getenv("AXON_ENV_LISTEN"))
+	return port
+}
+
 func detectLiveURL(reply, dir string, probePorts bool) string {
 	// 1. Check any explicit localhost/127.0.0.1 URL mentioned in the runner's reply.
 	matches := localURLRe.FindAllStringSubmatch(reply, 4)
 	for _, m := range matches {
 		port := m[1]
-		if port == "19336" || port == "19335" {
+		if port == "19336" || port == "19335" || port == daemonPort() {
 			continue // skip Axon daemon & Chrome hub ports
 		}
 		full := strings.Replace(m[0], "0.0.0.0", "127.0.0.1", 1)

@@ -151,6 +151,11 @@ type axonEnvProcess struct {
 
 func startAxonEnv(t *testing.T, folder string) *axonEnvProcess {
 	t.Helper()
+	return startAxonEnvAs(t, "here", folder)
+}
+
+func startAxonEnvAs(t *testing.T, name, folder string) *axonEnvProcess {
+	t.Helper()
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -162,7 +167,7 @@ func startAxonEnv(t *testing.T, folder string) *axonEnvProcess {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.cmd = exec.Command(self, "env", "-name", "here", "-folder", folder, "-listen", addr)
+	p.cmd = exec.Command(self, "env", "-name", name, "-folder", folder, "-listen", addr)
 	p.cmd.Env = append(os.Environ(), "AXON_TEST_PIDS="+p.pids)
 	p.cmd.Stdout, p.cmd.Stderr = out, out
 	if err := p.cmd.Start(); err != nil {

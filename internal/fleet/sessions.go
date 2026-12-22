@@ -289,7 +289,9 @@ func (sb *SessionBridge) Message(ctx context.Context, target, prompt, driver str
 		if err := os.MkdirAll(sb.VoiceDir, 0o700); err != nil {
 			return "", err
 		}
-		if err := atomicfile.Write(inPath, payload, 0o600); err != nil {
+		octx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		defer cancel()
+		if err := atomicfile.Offer(octx, inPath, payload, 0o600); err != nil {
 			return "", err
 		}
 		return fmt.Sprintf(`{"delivered":"axon_tui_inbox","pid":%d}`, pid), nil

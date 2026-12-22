@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/atakang7/axon/v2/internal/atomicfile"
 )
@@ -29,7 +30,7 @@ type LocalStore struct {
 	PIDAlive func(int) bool
 }
 
-// AgentsDir returns the directory holding local agent presence & inbox files.
+// AgentsDir returns the directory holding the cards of local agents.
 func (s *LocalStore) AgentsDir() string {
 	return filepath.Join(s.Dir, "agents")
 }
@@ -99,7 +100,7 @@ func (s *LocalStore) List(_ context.Context) ([]AgentCard, error) {
 }
 
 // Send writes a VoiceCommand to a local agent's inbox file.
-func (s *LocalStore) Send(_ context.Context, card AgentCard, cmd VoiceCommand) (string, error) {
+func (s *LocalStore) Send(ctx context.Context, card AgentCard, cmd VoiceCommand) (string, error) {
 	if card.PID <= 0 {
 		return "", fmt.Errorf("%w: local card %q has no PID", ErrAgentNotFound, card.ID)
 	}
@@ -110,8 +111,14 @@ func (s *LocalStore) Send(_ context.Context, card AgentCard, cmd VoiceCommand) (
 	if err != nil {
 		return "", err
 	}
-	inPath := filepath.Join(s.AgentsDir(), strconv.Itoa(card.PID)+".in.json")
-	if err := WriteAtomic(inPath, data); err != nil {
+	// The agent reads its inbox in Dir itself; AgentsDir holds only cards.
+	inPath := filepath.Join(s.Dir, strconv.Itoa(card.PID)+".in.json")
+	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
+		return "", err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	if err := atomicfile.Offer(ctx, inPath, data, 0o600); err != nil {
 		return "", err
 	}
 	return cmd.Reply, nil

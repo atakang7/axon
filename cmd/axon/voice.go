@@ -11,6 +11,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"os"
+	"os/user"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -144,6 +145,22 @@ func retryOnce(ctx context.Context, fn func() error) error {
 }
 
 // openRouterURL is OpenRouter, or a stand-in or proxy that speaks the same API.
+// userName is what the voice calls the user until told otherwise:
+// AXON_USER_NAME, or the first name on this computer's account.
+func userName() string {
+	if name := strings.TrimSpace(axon.String("AXON_USER_NAME")); name != "" {
+		return name
+	}
+	u, err := user.Current()
+	if err != nil {
+		return ""
+	}
+	if first := strings.Fields(u.Name); len(first) > 0 {
+		return first[0]
+	}
+	return ""
+}
+
 func openRouterURL() string {
 	return strings.TrimRight(firstNonEmpty(axon.String("AXON_OPENROUTER_URL"), openrouter.DefaultBaseURL), "/")
 }

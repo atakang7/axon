@@ -19,7 +19,6 @@ import (
 	"os/signal"
 	"runtime"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -410,43 +409,28 @@ func runWorker(cfg config.Config, settings axon.Settings, model axon.Model, side
 		}
 	}, fromVoice)
 
-	stepDone := make(chan struct{}, 1)
-	var stepRunning atomic.Bool
-	var stepMu sync.Mutex
-	var stepCancel context.CancelFunc
+	// Requests come from this loop only. A new one stops the one before it and
+	// waits until that has really ended: an agent takes one turn at a time.
+	stopStep, stepDone := func() {}, make(chan struct{})
+	close(stepDone)
 	startStep := func(text, replyPath string) {
-		if stepRunning.Load() {
-			stepMu.Lock()
-			if stepCancel != nil {
-				stepCancel()
-			}
-			stepMu.Unlock()
+		if busy.Load() {
+			stopStep()
 			agent.Interrupt()
-			select {
-			case <-stepDone:
-			case <-ctx.Done():
-				return
-			}
 		}
-		sctx, scancel := context.WithCancel(ctx)
-		stepMu.Lock()
-		stepCancel = scancel
-		stepMu.Unlock()
-		stepRunning.Store(true)
+		select {
+		case <-stepDone:
+		case <-ctx.Done():
+			return
+		}
+		sctx, cancel := context.WithCancel(ctx)
+		done := make(chan struct{})
+		stopStep, stepDone = cancel, done
 		busy.Store(true)
 		go func() {
-			defer func() {
-				scancel()
-				stepMu.Lock()
-				stepCancel = nil
-				stepMu.Unlock()
-				busy.Store(false)
-				stepRunning.Store(false)
-				select {
-				case stepDone <- struct{}{}:
-				default:
-				}
-			}()
+			defer close(done)
+			defer busy.Store(false)
+			defer cancel()
 			res, stepErr := agent.Step(sctx, text)
 			if replyPath != "" {
 				out := res.Assistant
@@ -470,7 +454,7 @@ func runWorker(cfg config.Config, settings axon.Settings, model axon.Model, side
 			agent.Interrupt()
 			return nil
 		case <-idle.C:
-			if !stepRunning.Load() {
+			if !busy.Load() {
 				return nil
 			}
 			idle.Reset(30 * time.Minute)

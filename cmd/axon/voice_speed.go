@@ -368,7 +368,7 @@ func benchProviders(ctx context.Context, key string) {
 	if fresh {
 		return
 	}
-	req, _ := http.NewRequestWithContext(ctx, "GET", "https://openrouter.ai/api/v1/models/"+voiceRouteModel+"/endpoints", nil)
+	req, _ := http.NewRequestWithContext(ctx, "GET", openRouterURL()+"/models/"+voiceRouteModel+"/endpoints", nil)
 	resp, err := voiceHTTP.Do(req)
 	if err != nil {
 		return

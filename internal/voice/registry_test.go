@@ -35,8 +35,12 @@ func TestLocalAgentsAreFoundAndReached(t *testing.T) {
 	if _, err := store.Send(context.Background(), cards[0], VoiceCommand{Text: "run tests"}); err != nil {
 		t.Fatal(err)
 	}
-	raw, err := os.ReadFile(filepath.Join(store.AgentsDir(), "1234.in.json"))
+	raw, err := os.ReadFile(filepath.Join(store.Dir, "1234.in.json"))
 	if err != nil || !strings.Contains(string(raw), "run tests") || !strings.Contains(string(raw), `"dispatch"`) {
 		t.Fatalf("inbox: %s %v", raw, err)
+	}
+	store.PIDAlive = func(int) bool { return false }
+	if cards, _ := store.List(context.Background()); len(cards) != 0 {
+		t.Errorf("an agent that ended is still listed: %+v", cards)
 	}
 }

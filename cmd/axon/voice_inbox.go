@@ -55,8 +55,7 @@ func watchVoiceInbox(ctx context.Context, presence func() voicePresence, out cha
 				last = data
 			}
 		}
-		if data, err := os.ReadFile(in); err == nil {
-			os.Remove(in)
+		if data, err := os.ReadFile(in); err == nil && os.Remove(in) == nil { // a file still held is read next time
 			var r voiceRequest
 			if json.Unmarshal(data, &r) == nil && r.Text != "" {
 				select {

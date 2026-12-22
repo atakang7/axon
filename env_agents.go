@@ -22,8 +22,9 @@ func (d *EnvDaemon) voiceStore() *voice.LocalStore {
 		dir = filepath.Join(filepath.Dir(EnvPath()), "voice")
 	}
 	return &voice.LocalStore{
-		Dir:     dir,
-		Machine: d.Name,
+		Dir:      dir,
+		Machine:  d.Name,
+		PIDAlive: d.PIDAlive,
 	}
 }
 
@@ -184,6 +185,7 @@ func (d *EnvDaemon) handleAgentSpawn(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	go func() { _ = cmd.Wait() }() // or it stays in the process list after it ends
 	card := voice.AgentCard{
 		PID:       cmd.Process.Pid,
 		Name:      req.Project,

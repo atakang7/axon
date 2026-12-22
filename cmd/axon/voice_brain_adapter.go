@@ -339,7 +339,7 @@ func (j *voiceHub) ensureBrain(newPl func(rate int) (voicePlayer, error)) (*voic
 		j.spool = audio.NewWALSpool(voiceDir())
 	}
 	if j.personaEng == nil {
-		j.personaEng = persona.Open(voiceDir(), "Atakan")
+		j.personaEng = persona.Open(voiceDir(), userName())
 	}
 	if j.mem == nil {
 		j.mem = voice.LoadCompanionMemory(voiceDir())
