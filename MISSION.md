@@ -42,9 +42,7 @@ a minute of picking it up.
 
 ### How we would know
 
-
-For a full week of real use, on
-their own devices, they never:
+For a full week of real use, on their own devices, they never:
 
 - **repeat themselves**: what was said once was understood, kept and acted on;
 - **check whether it worked**: the result came to them, and it was true;
@@ -59,6 +57,20 @@ Tests cannot show this. They show that a known fault stays away. So nothing is
 called done because its tests pass: it is "ready to be lived with", and the log
 says what only the user's devices can prove. As of now the week has not
 started, and Axon is far from this.
+
+### Trust
+
+Enough trust is when Axon says "done" and the user feels no urge to look, the
+way nobody checks that their alarm is set. So "done" is earned:
+
+- **Who did the work never says it is done.** Something else looks at the real
+  result first: the page opened, the music is playing, the checks ran.
+- **What could not be checked is said as that**: "I couldn't confirm it", never
+  "done". What failed is said first, before the user finds it.
+- **Every change can be undone.** A restore point is made before the work, and
+  "undo that" brings back exactly what was there, and says what it could not
+  bring back.
+- **A false "done" is counted.** The target is zero.
 
 ## The design standard
 
