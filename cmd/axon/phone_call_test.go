@@ -16,16 +16,16 @@ import (
 )
 
 func TestAClosedPhoneIsCalled(t *testing.T) {
-	was := callGrace
-	callGrace = 300 * time.Millisecond
-	t.Cleanup(func() { callGrace = was })
+	grace, turn := callGrace, callTurn
+	callGrace, callTurn = 300*time.Millisecond, 10*time.Millisecond
+	t.Cleanup(func() { callGrace, callTurn = grace, turn })
 	calls := make(chan int, 9)
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		calls <- len(b)
 	}))
 	defer srv.Close()
-	page := newPhonePage(func(context.Context) (node.Own, error) { return node.Own{}, nil }, nil, filepath.Join(t.TempDir(), "push.json"))
+	page := newPhonePage(func(context.Context) (node.Own, error) { return node.Own{}, nil }, nil, "pc", filepath.Join(t.TempDir(), "push.json"))
 	page.phones.Client = srv.Client()
 	ask := func(method, path, body string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
@@ -36,7 +36,13 @@ func TestAClosedPhoneIsCalled(t *testing.T) {
 	router := feedback.New(noWork{})
 	var places atomic.Int32
 	news := remoteNews{feedback.Local{Router: router}, &places}
-	go callPhones(t.Context(), page.phones, page.added, news, func() bool { return router.Listeners() <= int(places.Load()) })
+	var elsewhere atomic.Bool
+	caller := &phoneCaller{phones: page.phones, added: page.added, news: news, away: func() bool { return router.Listeners() <= int(places.Load()) },
+		mine: func(home string) bool { return home == "pc" && !elsewhere.Load() }}
+	ctx, stop := context.WithCancel(t.Context())
+	ended := make(chan struct{})
+	go func() { defer close(ended); caller.Run(ctx) }()
+	t.Cleanup(func() { stop(); <-ended }) // before the times are put back
 	time.Sleep(20 * time.Millisecond)
 	if places.Load() != 0 {
 		t.Error("listens without a phone to call")
@@ -68,6 +74,19 @@ func TestAClosedPhoneIsCalled(t *testing.T) {
 	case <-calls:
 	case <-time.After(5 * time.Second):
 		t.Fatal("the phone was not called")
+	}
+
+	// While it is another machine's turn, this one leaves the news to it.
+	elsewhere.Store(true)
+	for end := time.Now().Add(5 * time.Second); caller.serving.Load() && time.Now().Before(end); {
+		time.Sleep(time.Millisecond)
+	}
+	if n := router.Remind("Tea.", time.Now(), nil); !router.Claim(n.ID) || caller.serving.Load() {
+		t.Error("took news out of turn")
+	}
+	elsewhere.Store(false)
+	for end := time.Now().Add(5 * time.Second); places.Load() == 0 && time.Now().Before(end); {
+		time.Sleep(time.Millisecond)
 	}
 
 	// Somebody at the computer hears it there, and the phone stays quiet.

@@ -23,6 +23,7 @@ import (
 const (
 	jobPhone  = "phone"  // answering the user's chat
 	jobTimers = "timers" // ringing them
+	jobCalls  = "calls"  // calling the phones whose page is closed
 )
 
 // newTogether is nil when the machines share nothing.

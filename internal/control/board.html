@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Axon"><link rel="manifest" href="/phone/app.webmanifest"><link rel="apple-touch-icon" href="/phone/icon.png">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Axon"><link rel="manifest" href="/phone/app.webmanifest"><link rel="apple-touch-icon" href="/phone/icon.png">
 <title>Axon Control Center</title>
 <style>
 :root{color-scheme:light dark;
@@ -53,7 +53,36 @@ dialog form,dialog .stack{display:grid;gap:14px} label{display:grid;gap:5px;font
 #say{margin-bottom:14px} #say input{padding:11px 14px;font-size:16px;width:auto} #say button{padding:11px 16px}
 #talk{margin-bottom:22px;gap:8px} #talk:empty{display:none} #talk p{overflow-wrap:anywhere;white-space:pre-wrap} #talk .me{color:var(--muted)}
 #toast{position:fixed;left:50%;bottom:24px;translate:-50% 0;background:var(--text);color:var(--bg);border-radius:10px;padding:9px 16px;font-size:14px;max-width:90vw;z-index:9}
-@media(max-width:820px){main{grid-template-columns:minmax(0,1fr);padding:16px;gap:26px} header{padding:10px 16px} header .grow{flex-basis:50%} header button{font-size:13px;padding:5px 10px} header button.quiet{padding:5px 0;margin-right:10px} #newcycle{display:none} #newtask{margin-left:auto} .fact{grid-template-columns:1fr auto auto}.fact .k{grid-column:1/-1}}
+.phone,#calm{display:none}
+/* On a phone there is one thing at a time: what needs you, a page each, and
+   last a quiet page. The one place to talk is about the page you look at. */
+@media(max-width:820px){
+ body{height:100dvh;display:flex;flex-direction:column;overflow:hidden;font-size:17px;--panel:light-dark(#fff,#1a1b1f)}
+ header.row{display:none} .phone{display:initial}
+ main{flex:1;min-height:0;display:flex;gap:0;padding:0;margin:0;max-width:none;width:100%;overflow:auto hidden;scroll-snap-type:x mandatory;scrollbar-width:none;overscroll-behavior:none}
+ main>section,#cards{display:contents} #feed,#cards .empty,#agents .empty,.inline{display:none}
+ main .card:not(aside *),aside{flex:0 0 100%;scroll-snap-align:center;scroll-snap-stop:always;overflow:hidden auto;padding:max(28px,env(safe-area-inset-top)) 26px 20px;background:none;border:0;border-radius:0;box-shadow:none!important}
+ main .card:not(aside *){align-content:safe center;gap:20px} .card h3{font-size:30px;line-height:1.18;letter-spacing:-.021em;font-weight:650;text-wrap:balance}
+ .card .ask{background:none;padding:0;font-size:20px;color:var(--muted)} .card ul{list-style:none;padding:0;display:grid;gap:6px;color:var(--muted)}
+ .shot{border-radius:20px;max-height:46dvh;border:0;box-shadow:0 12px 40px rgb(0 0 0/.16)}
+ button{border-radius:99px;padding:12px 20px;touch-action:manipulation} button.main{padding:15px 30px;font-size:18px} button:active{transform:scale(.97)}
+ .tabs button{padding:7px 14px} .rare{display:none} .more .rare{display:initial} .more .phone{display:none}
+ aside{display:flex;flex-direction:column;gap:26px} aside h2{display:none} aside section:empty{display:none}
+ #calm{display:grid;justify-items:center;gap:26px;margin:auto 0;padding:24px 0;text-align:center;font-size:30px;line-height:1.18;letter-spacing:-.021em;font-weight:650;text-wrap:balance}
+ #calm::before{content:"";width:92px;height:92px;border-radius:50%;background:radial-gradient(circle at 34% 28%,light-dark(#fff,#dbe9ff),var(--glow) 58%,transparent 72%);--glow:light-dark(#b9c4d6,#46536a);filter:drop-shadow(0 10px 26px var(--glow));transition:opacity .4s}
+ #calm.working::before{--glow:light-dark(#6ba8f5,#3d7fdc);animation:breathe 3.6s ease-in-out infinite} #calm.off::before{opacity:.35}
+ .item,#agents .card{background:none;border:0;padding:8px 0;text-align:center;justify-items:center} #machines{text-align:center}
+ #links{display:flex;flex-wrap:wrap;justify-content:center;gap:0 6px} #links button{font-size:15px;padding:9px 12px;color:var(--muted)}
+ #talk{margin:0} #talk p{padding:11px 16px;border-radius:20px;background:var(--panel);justify-self:start;max-width:88%} #talk .me{justify-self:end;background:var(--accent);color:var(--on-accent)}
+ #calls{margin:0!important;text-align:center;font-size:15px}
+ #dots{display:flex;justify-content:center;gap:0;min-height:30px;align-items:center} #dots button{padding:10px 5px;background:none;border:0} #dots button::before{content:"";display:block;width:7px;height:7px;border-radius:9px;background:var(--muted);opacity:.35;transition:.25s} #dots button[aria-current=true]::before{width:20px;background:var(--text);opacity:1}
+ #say{margin:0;padding:4px 14px max(14px,env(safe-area-inset-bottom));flex-wrap:nowrap} #say input{border-radius:99px;padding:15px 21px;font-size:17px;background:var(--panel)}
+ #say button{width:50px;height:50px;padding:0;font-size:0;flex:none} #say button::before{content:"\2191";font-size:23px} #say:has(input:placeholder-shown) button{display:none}
+ #toast{bottom:calc(96px + env(safe-area-inset-bottom));border-radius:99px;padding:12px 20px;width:max-content}
+ dialog{border-radius:26px} #agent{width:100vw} .fact{grid-template-columns:1fr auto auto}.fact .k{grid-column:1/-1}
+}
+@keyframes breathe{50%{transform:scale(1.09);opacity:.78}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style></head><body>
 <header class="row">
   <h1>Axon</h1><span id="pill" role="status">Connecting</span><span class="grow"></span>
@@ -65,12 +94,15 @@ dialog form,dialog .stack{display:grid;gap:14px} label{display:grid;gap:5px;font
   <section><form id="say" class="row"><input id="words" class="grow" aria-label="Tell Axon anything" placeholder="Tell Axon anything" autocomplete="off" enterkeyhint="send"><button class="main">Send</button></form>
     <div id="calls" class="muted" style="margin-bottom:14px" hidden></div>
     <div id="talk" class="stack" role="log" aria-live="polite"></div>
-    <div class="row"><h2 class="grow" id="feedtitle">Needs you</h2><button class="quiet small" id="older"></button></div><div id="cards" class="stack"></div></section>
-  <aside>
+    <div class="row" id="feed"><h2 class="grow" id="feedtitle">Needs you</h2><button class="quiet small" id="older"></button></div><div id="cards" class="stack"></div></section>
+  <aside id="home">
+    <div id="calm" role="status"></div>
     <section><h2>Under way</h2><div id="agents" class="stack" style="gap:8px"></div></section>
     <section><h2>Machines</h2><div id="machines" class="small"></div></section>
+    <div id="links"></div>
   </aside>
 </main>
+<nav id="dots" aria-label="Pages"></nav>
 <dialog id="task" aria-label="New task"></dialog><dialog id="agent" aria-label="Agent"></dialog>
 <dialog id="facts" aria-label="What Axon knows"></dialog><dialog id="ask" aria-label="Confirm"></dialog><dialog id="zoom" aria-label="Screenshot"></dialog>
 <div id="toast" role="alert" hidden></div>
@@ -88,7 +120,7 @@ function h(tag, props, ...kids){
 }
 const RUNNERS = {axon:'Axon', claude:'Claude', codex:'Codex', antigravity:'Antigravity'};
 const runner = r => RUNNERS[r] || r || 'Axon';
-let S = {self:'', peers:[], agents:[], cards:[]}, focused = '', showOld = false, open = null, online = false;
+let S = {self:'', peers:[], agents:[], cards:[]}, focused = '', showOld = false, open = null, online = false, tried = false;
 const drafts = {}, shotOf = {}, diffOpen = {};
 const isSelf = m => !m || m === S.self;
 const key = x => (x.machine || S.self) + '/' + x.id;
@@ -115,7 +147,7 @@ function list(box, items, draw, empty){
   for (const it of items) {
     const k = key(it), sig = JSON.stringify(it), was = old.get(k);
     if (was && (was.sig === sig || was.el.contains(document.activeElement) && document.activeElement.value)) now.set(k, was);
-    else now.set(k, {sig, el: draw(it)});
+    else now.set(k, {sig, card: it, el: draw(it)});
   }
   box._items = now;
   const want = items.length ? [...now.values()].map(x => x.el) : empty ? [h('div', {className:'empty'}, empty)] : [];
@@ -146,6 +178,13 @@ function shots(c){
   show(Math.min(shotOf[k]||0, imgs.length-1));
   return h('div', {className:'stack', style:'gap:9px'}, imgs.length > 1 && h('div', {className:'row tabs'}, tabs), img);
 }
+const changedFiles = c => +(/(\d+) files? changed/.exec(c.diff_stat||'')||[])[1] || 0;
+const changed = c => { const n = changedFiles(c); return n ? n + (n === 1 ? ' file' : ' files') + ' changed' : 'What changed'; };
+// What one press says. A question that yes does not answer gets no such button.
+function yes(c){
+  if (!c.question) return 'Looks good';
+  return /^(shall|should|may|can|could|do|does|did|is|are|was|will|would|want|ok|okay|ready)\b/i.test(c.question) && !/\bor\b/i.test(c.question) ? 'Yes' : '';
+}
 function drawCard(c){
   const k = key(c), isOpen = c.status === 'open', live = c.live_url && liveLink(c);
   const el = h('article', {className:'card' + (isOpen ? '' : ' resolved') + (focused === k ? ' focused' : '')});
@@ -154,9 +193,10 @@ function drawCard(c){
   const box = h('input', {placeholder: c.question ? 'Answer' : 'Ask for a change', value: drafts[k]||'', 'aria-label':'Reply'});
   box.oninput = () => drafts[k] = box.value;
   const reply = (action, text) => async () => { toast((await api('', 'feedback', 'POST', {card_id:c.id, machine:c.machine||'', action, text})).line); delete drafts[k]; box.value = ''; };
-  const send = button('Reply', '', async () => { if (!box.value.trim()) { box.focus(); return; } await reply('', box.value.trim())(); });
+  const send = button('Reply', 'inline', async () => { if (!box.value.trim()) { box.focus(); return; } await reply('', box.value.trim())(); });
   box.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) send.click(); };
-  const diff = c.diff_text && h('details', {open: !!diffOpen[k]}, h('summary', {}, 'Changes' + (c.diff_stat ? ': ' + c.diff_stat.trim().split('\n').pop().trim() : '')));
+  const moreBtn = h('button', {type:'button', className:'quiet phone', 'aria-label':'More'}, '\u22ef'); moreBtn.onclick = () => el.classList.add('more');
+  const diff = c.diff_text && h('details', {open: !!diffOpen[k]}, h('summary', {}, changed(c)));
   if (diff) { const fill = () => { diffOpen[k] = diff.open; if (diff.open && !diff._full) { diff._full = true; diff.append(diffView(c.diff_text)); } }; diff.ontoggle = fill; fill(); }
   el.append(...[
     h('div', {className:'row small muted'}, h('span', {}, [c.project, runner(c.runner), !isSelf(c.machine) && c.machine, ago(c.created_at)].filter(Boolean).join(' · ')),
@@ -166,8 +206,8 @@ function drawCard(c){
     shots(c), c.question && h('div', {className:'ask'}, c.question),
     (live || files.length) && h('div', {className:'row small'}, live && h('a', {href:live, target:'_blank', rel:'noreferrer'}, 'Open live'), files.map(a => h('a', {href:fileURL(c, a), target:'_blank', rel:'noreferrer'}, a.caption || (a.path||a.href).split(/[\\/]/).pop()))),
     diff,
-    isOpen ? h('div', {className:'row'}, button('Approve', 'main', reply('approve', '')), h('div', {className:'grow', style:'min-width:180px'}, box), send,
-      c.before && c.before !== c.after && button('Undo', 'quiet', reply('undo', '')), button('Hand off', 'quiet', async () => taskForm(false, c)), button('Stop', 'quiet danger', reply('stop', '')))
+    isOpen ? h('div', {className:'row'}, yes(c) && button(yes(c), 'main', reply('approve', '')), h('div', {className:'grow inline', style:'min-width:180px'}, box), send,
+      c.before && c.before !== c.after && button('Undo', 'quiet', reply('undo', '')), moreBtn, button('Hand off', 'quiet rare', async () => taskForm(false, c)), button('Stop', 'quiet danger rare', reply('stop', '')))
       : c.undone ? h('p', {className:'small muted'}, 'Undone') : c.reply && h('div', {className:'row'}, h('p', {className:'small muted grow'}, 'You: ' + c.reply), c.before && c.before !== c.after && button('Undo', 'quiet', reply('undo', '')))
   ].filter(Boolean));
   if (isOpen) { el.addEventListener('pointerdown', () => focusCard(c)); el.addEventListener('focusin', () => focusCard(c)); }
@@ -284,6 +324,39 @@ $('stopall').onclick = () => {
 $('older').onclick = () => { showOld = !showOld; draw(); };
 $('zoom').onclick = () => $('zoom').close();
 
+// ---- one page at a time, on a phone
+const small = matchMedia('(max-width:820px)'), deck = document.querySelector('main');
+const pages = () => [...$('cards').querySelectorAll(':scope>.card'), $('home')];
+let page = null, moved = false; // the one in view, and whether the user chose it
+const cardOf = el => { for (const x of ($('cards')._items || new Map()).values()) if (x.el === el) return x.card; };
+function turned(el){
+  page = el;
+  const all = pages(), c = cardOf(el), open = c && c.status === 'open';
+  $('dots').replaceChildren(...(all.length < 2 ? [] : all.map(p => { const b = h('button', {type:'button', 'aria-label': cardOf(p)?.headline || 'Everything else', 'aria-current': String(p === el)}); b.onclick = () => p.scrollIntoView({inline:'center', behavior:'smooth'}); return b; })));
+  $('words').placeholder = !small.matches || !open ? 'Tell Axon anything' : c.question ? 'Answer' : 'Ask for a change';
+}
+function settle(){ // after the pages changed: stay where the user was
+  if (!small.matches) return;
+  const all = pages(), at = Math.min(Math.round(deck.scrollLeft / (deck.clientWidth||1)), all.length - 1);
+  const el = !moved ? all[0] : all.includes(page) ? page : all[at];
+  if (all[at] !== el) deck.scrollTo({left: all.indexOf(el) * deck.clientWidth, behavior:'instant'});
+  turned(el);
+}
+let turning;
+deck.addEventListener('scroll', () => { if (!small.matches) return; clearTimeout(turning); turning = setTimeout(() => {
+  const el = pages()[Math.round(deck.scrollLeft / deck.clientWidth)]; if (!el || el === page) return;
+  moved = true;
+  turned(el); const c = cardOf(el); focusCard(c && c.status === 'open' ? c : null);
+}, 90); });
+function arrange(){
+  const s = small.matches;
+  if (s) { $('home').insertBefore($('talk'), $('links')); $('home').insertBefore($('calls'), $('links')); $('links').append($('older'), $('newtask'), $('knows'), $('stopall')); document.body.insertBefore($('say'), $('dots').nextSibling); }
+  else { $('feed').before($('say'), $('calls'), $('talk')); $('feed').append($('older')); document.querySelector('header').append($('knows'), $('stopall'), $('newcycle'), $('newtask')); }
+  $('newtask').className = s ? 'quiet' : 'main';
+  page = null; draw();
+}
+small.onchange = arrange;
+
 // ---- state
 function draw(){
   const newest = (x, y) => x.created_at < y.created_at ? 1 : -1;
@@ -297,6 +370,11 @@ function draw(){
   const working = S.agents.filter(a => a.status === 'working').length, pill = $('pill');
   pill.textContent = !online ? 'Reconnecting' : [working && working + ' working', ready.length && ready.length + ' ready'].filter(Boolean).join(' · ') || 'Idle';
   pill.className = !online ? 'off' : ready.length ? 'ready' : working ? 'working' : '';
+  const calm = $('calm'), many = (n, one, more) => n === 1 ? one : n + ' ' + more;
+  calm.textContent = !tried ? '' : !online ? "Can't reach your computer." : working ? many(working, 'Working on it.', 'things under way.') : ready.length ? many(ready.length, 'One thing needs you.', 'things need you.') : 'All quiet.';
+  calm.className = !online ? 'off' : working ? 'working' : '';
+  $('machines').parentElement.hidden = small.matches && S.peers.length < 2;
+  settle();
   document.title = (ready.length ? '(' + ready.length + ') ' : '') + 'Axon Control Center';
 }
 let busy = null, again = false;
@@ -310,23 +388,30 @@ function load(){
         S = {self:o.self, peers:o.peers||[], agents:o.agents||[], cards:o.cards||[]};
         online = true;
       } catch { online = false; }
-      draw(); if (open) open.refresh();
+      tried = true; draw(); if (open) open.refresh();
     } while (again);
   })().finally(() => busy = null);
 }
 let soon;
-const changed = () => { clearTimeout(soon); soon = setTimeout(load, 120); };
+const stale = () => { clearTimeout(soon); soon = setTimeout(load, 120); };
 // Talking: the same Axon as on the computer, with the same memory.
 $('say').onsubmit = async e => {
   e.preventDefault();
   const text = $('words').value.trim(); if (!text) return;
   $('words').value = '';
+  const c = small.matches && cardOf(page);
+  if (c && c.status === 'open') {
+    try { toast((await api('', 'feedback', 'POST', {card_id:c.id, machine:c.machine||'', action:'', text})).line); }
+    catch (err) { $('words').value = text; toast(err.message); }
+    return load();
+  }
   const answer = h('p', {className:'muted'}, 'Working on it');
   $('talk').append(h('p', {className:'me'}, text), answer);
   while ($('talk').children.length > 8) $('talk').firstChild.remove();
+  const low = () => { if (small.matches) answer.scrollIntoView({block:'end'}); }; low();
   try { answer.textContent = (await api('', 'feedback/ask', 'POST', {text})).answer; answer.className = ''; }
   catch (err) { answer.textContent = err instanceof TypeError ? 'The line was cut before the answer came. Whatever it started shows up below.' : err.message; }
-  load();
+  low(); load();
 };
 // Being told while this page is closed. A browser allows that only over https,
 // and an iPhone only once the page is on the home screen.
@@ -357,8 +442,8 @@ async function calls(){
 calls().catch(() => {});
 // One stream for this machine; the others are asked every few seconds.
 const es = new EventSource('/v1/events');
-es.onmessage = changed; es.onopen = changed; es.onerror = () => { online = false; draw(); };
+es.onmessage = stale; es.onopen = stale; es.onerror = () => { online = false; load(); };
 setInterval(() => { if (!document.hidden && (S.peers.length > 1 || open)) load(); }, 5000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
-load();
+arrange(); load();
 </script></body></html>

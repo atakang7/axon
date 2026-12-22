@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -11,6 +12,9 @@ import (
 
 // callGrace is how long the computer has to tell the news first.
 var callGrace = time.Minute
+
+// callTurn is how often it is checked which machine calls.
+var callTurn = 5 * time.Second
 
 // remoteNews is the news for a place away from the computer. It counts those
 // places, so they don't take each other for somebody at the computer.
@@ -25,33 +29,69 @@ func (n remoteNews) Listen(ctx context.Context, each func(feedback.News)) {
 	n.Local.Listen(ctx, each)
 }
 
-// callPhones tells the user's phones the news they did not get at the computer.
-// Until there is a phone, it does nothing.
-func callPhones(ctx context.Context, phones *push.Devices, added <-chan struct{}, news remoteNews, away func() bool) {
-	for !phones.Any() {
-		select {
-		case <-ctx.Done():
-			return
-		case <-added:
+// phoneCaller tells the user's phones the news they did not get at a computer.
+type phoneCaller struct {
+	phones *push.Devices
+	added  <-chan struct{} // looks again at once
+	news   remoteNews
+	away   func() bool
+	// mine says whether this machine calls now, given the phones' home. Nil
+	// when there are no other machines.
+	mine    func(home string) bool
+	serving atomic.Bool
+}
+
+func (c *phoneCaller) turn() bool {
+	home, any := c.phones.Home()
+	return any && (c.mine == nil || c.mine(home))
+}
+
+// Run listens to the news only while there is a phone and it is this machine's
+// turn.
+func (c *phoneCaller) Run(ctx context.Context) {
+	var working sync.WaitGroup
+	defer working.Wait()
+	for ctx.Err() == nil {
+		if !c.turn() {
+			select {
+			case <-ctx.Done():
+			case <-c.added:
+			case <-time.After(callTurn):
+			}
+			continue
 		}
-	}
-	news.Listen(ctx, func(n feedback.News) {
-		go func() {
-			for end := time.Now().Add(callGrace); !away() && time.Now().Before(end); {
+		turn, over := context.WithCancel(ctx)
+		c.serving.Store(true)
+		working.Go(func() {
+			defer over()
+			for c.turn() {
 				select {
-				case <-ctx.Done():
+				case <-turn.Done():
 					return
-				case <-time.After(callGrace / 30):
+				case <-time.After(callTurn):
 				}
 			}
-			if !phones.Any() || !news.Claim(ctx, n.ID) {
-				return
-			}
-			title := "Axon"
-			if n.Project != "" {
-				title = n.Project
-			}
-			phones.Send(ctx, push.Message{Title: title, Body: n.Line, Open: "/board"})
-		}()
-	})
+		})
+		c.news.Listen(turn, func(n feedback.News) { working.Go(func() { c.tell(ctx, turn, n) }) })
+		over()
+		c.serving.Store(false)
+	}
+}
+
+func (c *phoneCaller) tell(ctx, turn context.Context, n feedback.News) {
+	for end := time.Now().Add(callGrace); !c.away() && time.Now().Before(end); {
+		select {
+		case <-turn.Done():
+			return // the machine that calls now tells it
+		case <-time.After(callGrace / 30):
+		}
+	}
+	if turn.Err() != nil || !c.news.Claim(ctx, n.ID) {
+		return
+	}
+	title := "Axon"
+	if n.Project != "" {
+		title = n.Project
+	}
+	c.phones.Send(ctx, push.Message{Title: title, Body: n.Line, Open: "/board"})
 }

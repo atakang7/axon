@@ -77,7 +77,7 @@ func runEnv(args []string) error {
 	memory := voice.LoadCompanionMemory(voiceDir())
 	router.Remember = func(speaker, text string) { memory.Record(time.Now(), speaker, text) }
 	var places atomic.Int32
-	page := newPhonePage(ownNetwork, private.Net.Secure, filepath.Join(envStateDir(), "push.json"))
+	page := newPhonePage(ownNetwork, private.Net.Secure, opts.name, filepath.Join(envStateDir(), "push.json"))
 	d := &axon.EnvDaemon{
 		Name:     opts.name,
 		Folder:   opts.folder,
@@ -107,19 +107,26 @@ func runEnv(args []string) error {
 	go work.Follow(ctx, router)
 	ph := newPhone(mgr, router, group, &places)
 	router.Ask = ph.Ask
+	calls := &phoneCaller{phones: page.phones, added: page.added, news: remoteNews{feedback.Local{Router: router}, &places}, away: awayFrom(router, &places)}
 	if group != nil {
-		group.Parts["phone"] = ph
+		group.Parts["phone"], group.Parts["calls"] = ph, page.phones
+		calls.mine = func(home string) bool { return group.Mine(jobCalls, home) }
+		calls.news.From = func() time.Time { return group.LastDone(jobCalls) }
 		group.Busy = func() []string {
+			var jobs []string
 			if ph.Serving() {
-				return []string{jobPhone}
+				jobs = append(jobs, jobPhone)
 			}
-			return nil
+			if calls.serving.Load() {
+				jobs = append(jobs, jobCalls)
+			}
+			return jobs
 		}
 		d.Together = group
 		go group.Run(ctx)
 	}
 	go ph.Run(ctx)
-	go callPhones(ctx, page.phones, page.added, remoteNews{feedback.Local{Router: router}, &places}, awayFrom(router, &places))
+	go calls.Run(ctx)
 	ctx, swapped := envKeepUpdated(ctx, func() int64 {
 		return d.Busy() + int64(workingAgents(mgr)+cycles.Running())
 	})

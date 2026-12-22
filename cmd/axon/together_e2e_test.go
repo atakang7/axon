@@ -1,7 +1,11 @@
 package main
 
 import (
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,6 +20,11 @@ import (
 func init() {
 	if os.Getenv("AXON_TEST_FAST") != "" { // a daemon in a test: seconds stand for minutes
 		together.Every, together.Gone, envPeersFor = 200*time.Millisecond, 1500*time.Millisecond, 500*time.Millisecond
+	}
+	if cert, err := os.ReadFile(os.Getenv("AXON_TEST_CERT")); err == nil { // the stand-in for a phone maker's service
+		pool := x509.NewCertPool()
+		pool.AppendCertsFromPEM(cert)
+		http.DefaultTransport.(*http.Transport).TLSClientConfig = &tls.Config{RootCAs: pool}
 	}
 }
 
@@ -124,5 +133,73 @@ func TestAxonStaysItselfWhenTheComputerIsOff(t *testing.T) {
 	own := &ownMachines{}
 	if own.has(r.Context(), r.RemoteAddr) || !own.has(r.Context(), "127.0.0.1:99") {
 		t.Error("who is the user's own is decided wrongly")
+	}
+}
+
+// The phone's page is closed and the computer it was opened from is off. What
+// was to be told is still told, by another machine, once.
+func TestAClosedPhoneIsCalledWhenTheComputerIsOff(t *testing.T) {
+	calls := make(chan string, 10)
+	maker := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls <- r.Header.Get("Authorization")
+		w.WriteHeader(http.StatusCreated)
+	}))
+	defer maker.Close()
+	root := t.TempDir()
+	cert := filepath.Join(root, "cert.pem")
+	if err := os.WriteFile(cert, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: maker.Certificate().Raw}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pcAt, labAt := freeAddr(t), freeAddr(t)
+	for k, v := range map[string]string{"AXON_ENVS": pcAt + "," + labAt, "AXON_ENV_NEIGHBOURS": "off", "AXON_OWN": "127.0.0.1", "AXON_TEST_FAST": "1", "AXON_TEST_CERT": cert} {
+		t.Setenv(k, v)
+	}
+	machine := func(name, addr string) (*axonEnvProcess, string) {
+		dir := filepath.Join(root, name)
+		t.Setenv("HOME", dir)
+		t.Setenv("XDG_CONFIG_HOME", dir)
+		t.Setenv("AppData", dir)
+		t.Setenv("AXON_DATA_DIR", filepath.Join(dir, "data"))
+		state := filepath.Join(dir, "axon", "env-state")
+		if err := os.MkdirAll(state, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(filepath.Join(state, "timers.json")); name == "pc" && err != nil {
+			timer := fmt.Sprintf(`{"timers":[{"id":"t1","label":"pasta","fires_at":%q,"on":"pc"}]}`, time.Now().Add(12*time.Second).Format(time.RFC3339Nano))
+			if err := os.WriteFile(filepath.Join(state, "timers.json"), []byte(timer), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return startAxonEnvAt(t, name, dir, addr), state
+	}
+	_, lab := machine("lab", labAt)
+	pc, _ := machine("pc", pcAt)
+
+	res, err := http.Post(pc.url+"/phone/call", "application/json", strings.NewReader(`{"endpoint":"`+maker.URL+`/a","keys":{"p256dh":"BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4","auth":"BTBZMqHH6r4Tts7J_aSIgg"}}`))
+	if err != nil || res.StatusCode != http.StatusNoContent {
+		t.Fatal(res, err)
+	}
+	res.Body.Close()
+	knows := func() bool {
+		p, _ := os.ReadFile(filepath.Join(lab, "push.json"))
+		w, _ := os.ReadFile(filepath.Join(lab, "timers.json"))
+		return strings.Contains(string(p), maker.URL) && strings.Contains(string(w), "pasta")
+	}
+	for end := time.Now().Add(10 * time.Second); !knows(); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the lab never learned of the phone")
+		}
+	}
+	pc.off()
+	select {
+	case <-calls:
+	case <-time.After(25 * time.Second):
+		t.Fatal("nobody called the phone")
+	}
+	_, _ = machine("pc", pcAt)
+	select {
+	case <-calls:
+		t.Error("it was told twice")
+	case <-time.After(3 * time.Second):
 	}
 }

@@ -172,6 +172,14 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- **The user said the work had drifted from what they imagine: too much of it
+  was screens to open.** The rule from here: a page is only the last resort, for
+  when a word, a sound or the thing itself in front of the user cannot carry it.
+  No new pages, no new buttons. What counts is the path from a wish to a result.
+- **When the computer a phone was added on is off, another of the user's
+  computers calls the phone**, once. The phone shows one thing at a time instead
+  of a list of cards with ten buttons.
+
 - **A closed phone is called by the computer itself.** The last thing only the chat bot could do. One button on the phone's page, and `internal/push` sends news through the browser's own message service, sealed so only that phone can read it (checked against the standard's own example). The rule stays: the computer tells first, and once told, the phone stays quiet. Needs https, which Tailscale serves on its own port; the code page says what to switch on. Tried in Chromium with a stand-in for Tailscale and for the message service. Open: no real phone, and a computer that is off calls nobody.
 
 - **The phone comes in over the user's own network.** "Connect my phone" led through a bot in a chat app, although every daemon was already reachable from the phone over the private network. Now the computer shows a code, the phone's camera opens it, and the phone is in Axon: the board has a line to say anything, answered by the same Axon with the same memory. The code's page leads to the network first if the phone is not on it, and notices when the phone arrives. What was said is carried out even if the phone locks before the answer comes. The chat app stays as an extra ("message me on my phone"), because a closed page cannot call anyone. Tried in a real browser at phone size with a stand-in for Tailscale; the code itself was read back by an independent reader at every length. Open: a real phone, and calling a closed page without a chat app (web push needs HTTPS on the private network).

@@ -63,7 +63,7 @@ func TestPhonesAreCalledUntilTheyAreGone(t *testing.T) {
 	}))
 	defer srv.Close()
 	d := &Devices{File: filepath.Join(t.TempDir(), "push.json"), Client: srv.Client()}
-	if d.Any() {
+	if _, any := d.Home(); any {
 		t.Error("a phone nobody added")
 	}
 	key, err := d.Key()
@@ -81,7 +81,7 @@ func TestPhonesAreCalledUntilTheyAreGone(t *testing.T) {
 	if !d.Send(context.Background(), Message{Title: "Axon", Body: strings.Repeat("long ", 2000)}) || calls.Load() != 2 {
 		t.Errorf("not told after a hiccup: %d calls", calls.Load())
 	}
-	if k, _, _ := d.load(); len(k.Devices) != 1 || k.Devices[0].Endpoint != srv.URL+"/here" {
+	if k, _ := d.load(); len(k.Devices) != 2 || k.Devices[0].Gone || !k.Devices[1].Gone || k.Devices[1].Endpoint != srv.URL+"/gone" {
 		t.Errorf("kept %+v", k.Devices)
 	}
 	if again, _ := d.Key(); again != key {
@@ -109,5 +109,56 @@ func TestPhonesAreCalledUntilTheyAreGone(t *testing.T) {
 	body, _ := b64.DecodeString(part[1])
 	if json.Unmarshal(body, &c) != nil || c.Aud != srv.URL {
 		t.Errorf("signed for %q", c.Aud)
+	}
+}
+
+func TestAnotherComputerCanCallThePhoneToo(t *testing.T) {
+	var from atomic.Value
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { from.Store(r.Header.Get("Authorization")) }))
+	defer srv.Close()
+	on := func(name string) *Devices {
+		return &Devices{Self: name, File: filepath.Join(t.TempDir(), "push.json"), Client: srv.Client()}
+	}
+	give := func(a, b *Devices) {
+		t.Helper()
+		raw, err := a.Take()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if raw != nil && b.Merge(a.Self, raw) != nil {
+			t.Fatal("not taken")
+		}
+	}
+	pc, laptop := on("pc"), on("laptop")
+	give(laptop, pc) // nothing yet
+	if err := pc.Add(phone(srv.URL + "/a")); err != nil {
+		t.Fatal(err)
+	}
+	give(pc, laptop)
+	if home, any := laptop.Home(); home != "pc" || !any {
+		t.Errorf("home %q", home)
+	}
+	key, _ := pc.Key()
+	if !laptop.Send(t.Context(), Message{Body: "x"}) || !strings.HasSuffix(from.Load().(string), "k="+key) {
+		t.Errorf("the phone takes messages only from the key it knows, not %v", from.Load())
+	}
+
+	// Gone on one is gone on both, whoever speaks last.
+	k, _ := laptop.load()
+	laptop.drop(k.Devices[0])
+	give(pc, laptop)
+	give(laptop, pc)
+	for _, d := range []*Devices{pc, laptop} {
+		if _, any := d.Home(); any {
+			t.Errorf("%s still calls it", d.Self)
+		}
+	}
+	// It can come back, to another machine.
+	if err := laptop.Add(phone(srv.URL + "/a")); err != nil {
+		t.Fatal(err)
+	}
+	give(laptop, pc)
+	if home, _ := pc.Home(); home != "laptop" {
+		t.Errorf("home %q", home)
 	}
 }

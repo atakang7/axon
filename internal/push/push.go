@@ -5,6 +5,7 @@ package push
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
@@ -20,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"math/big"
 	"net/http"
 	"net/url"
@@ -51,14 +53,24 @@ type Message struct {
 // computer by.
 type Devices struct {
 	File   string
+	Self   string       // this machine's name
 	Client *http.Client // nil for the default one
 
 	mu sync.Mutex
 }
 
 type kept struct {
-	Key     string   `json:"key"`
-	Devices []Device `json:"devices"`
+	Key     string  `json:"key"`
+	Devices []known `json:"devices"`
+}
+
+// known is a phone with all another machine needs to call it too.
+type known struct {
+	Device
+	Key  string    `json:"key"`  // of the machine it was added on
+	Home string    `json:"home"` // that machine
+	At   time.Time `json:"at"`   // of the last change
+	Gone bool      `json:"gone,omitempty"`
 }
 
 const keepDevices = 10
@@ -71,21 +83,29 @@ var (
 	errGone = errors.New("the phone no longer takes messages")
 )
 
-func (d *Devices) load() (k kept, priv *ecdsa.PrivateKey, err error) {
-	if raw, rerr := atomicfile.Read(d.File); rerr == nil {
-		if err = json.Unmarshal(raw, &k); err != nil {
-			return k, nil, err
-		}
+func (d *Devices) load() (k kept, err error) {
+	raw, err := atomicfile.Read(d.File)
+	if errors.Is(err, fs.ErrNotExist) {
+		return k, nil
+	}
+	if err == nil {
+		err = json.Unmarshal(raw, &k)
+	}
+	return k, err
+}
+
+// loadKey also makes this machine's key when there is none yet.
+func (d *Devices) loadKey() (kept, *ecdsa.PrivateKey, error) {
+	k, err := d.load()
+	if err != nil {
+		return k, nil, err
 	}
 	if k.Key != "" {
-		raw, err := b64.DecodeString(k.Key)
-		if err != nil {
-			return k, nil, err
-		}
-		priv, err = ecdsa.ParseRawPrivateKey(elliptic.P256(), raw)
+		priv, err := parse(k.Key)
 		return k, priv, err
 	}
-	if priv, err = ecdsa.GenerateKey(elliptic.P256(), rand.Reader); err != nil {
+	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
 		return k, nil, err
 	}
 	raw, err := priv.Bytes()
@@ -94,6 +114,14 @@ func (d *Devices) load() (k kept, priv *ecdsa.PrivateKey, err error) {
 	}
 	k.Key = b64.EncodeToString(raw)
 	return k, priv, d.save(k)
+}
+
+func parse(key string) (*ecdsa.PrivateKey, error) {
+	raw, err := b64.DecodeString(key)
+	if err != nil {
+		return nil, err
+	}
+	return ecdsa.ParseRawPrivateKey(elliptic.P256(), raw)
 }
 
 func (d *Devices) save(k kept) error {
@@ -108,7 +136,7 @@ func (d *Devices) save(k kept) error {
 func (d *Devices) Key() (string, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	_, priv, err := d.load()
+	_, priv, err := d.loadKey()
 	if err != nil {
 		return "", err
 	}
@@ -127,41 +155,101 @@ func (d *Devices) Add(dev Device) error {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	k, _, err := d.load()
-	if err != nil || slices.Contains(k.Devices, dev) {
+	k, _, err := d.loadKey()
+	if err != nil {
 		return err
 	}
-	k.Devices = slices.DeleteFunc(k.Devices, func(o Device) bool { return o.Endpoint == dev.Endpoint })
-	k.Devices = append(k.Devices, dev)
+	now := known{Device: dev, Key: k.Key, Home: d.Self, At: time.Now().UTC().Round(0)}
+	for _, was := range k.Devices {
+		if same := was; !was.Gone {
+			if same.At = now.At; same == now {
+				return nil
+			}
+		}
+	}
+	return d.put(k, now)
+}
+
+// put keeps the newest of what is known about each phone.
+func (d *Devices) put(k kept, more ...known) error {
+	was := slices.Clone(k.Devices)
+	for _, n := range more {
+		i := slices.IndexFunc(k.Devices, func(o known) bool { return o.Endpoint == n.Endpoint })
+		switch {
+		case i < 0:
+			k.Devices = append(k.Devices, n)
+		case newer(n, k.Devices[i]) > 0:
+			k.Devices[i] = n
+		}
+	}
+	slices.SortFunc(k.Devices, newer)
 	if n := len(k.Devices) - keepDevices; n > 0 {
-		k.Devices = k.Devices[n:]
+		k.Devices = slices.Delete(k.Devices, 0, n)
+	}
+	if slices.Equal(was, k.Devices) {
+		return nil
 	}
 	return d.save(k)
 }
 
-func (d *Devices) drop(endpoint string) {
+func newer(a, b known) int {
+	return cmp.Or(a.At.Compare(b.At), cmp.Compare(a.Endpoint, b.Endpoint), cmp.Compare(a.Key, b.Key))
+}
+
+func (d *Devices) drop(dev known) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if k, _, err := d.load(); err == nil {
-		k.Devices = slices.DeleteFunc(k.Devices, func(o Device) bool { return o.Endpoint == endpoint })
-		_ = d.save(k)
+	if k, err := d.load(); err == nil {
+		dev.Gone, dev.At = true, time.Now().UTC().Round(0)
+		_ = d.put(k, dev)
 	}
 }
 
-// Any reports whether there is a phone to call.
-func (d *Devices) Any() bool {
+// Take is what the user's other machines need to call the phones too.
+func (d *Devices) Take() (json.RawMessage, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	raw, err := atomicfile.Read(d.File)
-	var k kept
-	return err == nil && json.Unmarshal(raw, &k) == nil && len(k.Devices) > 0
+	k, err := d.load()
+	if err != nil || len(k.Devices) == 0 {
+		return nil, err
+	}
+	return json.Marshal(k.Devices)
+}
+
+// Merge adds the phones another machine knows.
+func (d *Devices) Merge(_ string, theirs json.RawMessage) error {
+	var more []known
+	if err := json.Unmarshal(theirs, &more); err != nil {
+		return err
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	k, err := d.load()
+	if err != nil {
+		return err
+	}
+	return d.put(k, more...)
+}
+
+// Home is the machine that calls the phones while it is on: the one the last
+// phone was added on. There is none without a phone to call.
+func (d *Devices) Home() (string, bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	k, _ := d.load()
+	for _, dev := range slices.Backward(k.Devices) {
+		if !dev.Gone {
+			return dev.Home, true
+		}
+	}
+	return "", false
 }
 
 // Send calls every phone, and tries again for a few minutes when the line is
 // down. It reports whether at least one took the message.
 func (d *Devices) Send(ctx context.Context, m Message) bool {
 	d.mu.Lock()
-	k, priv, err := d.load()
+	k, err := d.load()
 	d.mu.Unlock()
 	if err != nil {
 		return false
@@ -176,16 +264,20 @@ func (d *Devices) Send(ctx context.Context, m Message) bool {
 	var wg sync.WaitGroup
 	took := make([]bool, len(k.Devices))
 	for i, dev := range k.Devices {
+		priv, err := parse(dev.Key)
+		if dev.Gone || err != nil {
+			continue
+		}
 		wg.Go(func() {
 			wait := pause
 			for n := range tries {
-				err := d.post(ctx, priv, dev, text)
+				err := d.post(ctx, priv, dev.Device, text)
 				if err == nil {
 					took[i] = true
 					return
 				}
 				if errors.Is(err, errGone) {
-					d.drop(dev.Endpoint)
+					d.drop(dev)
 					return
 				}
 				if n == tries-1 {
