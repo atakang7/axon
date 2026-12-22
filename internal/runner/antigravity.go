@@ -75,14 +75,14 @@ func (d *AntigravityDriver) Info() RunnerInfo {
 	}
 }
 
-func (d *AntigravityDriver) Open(_ context.Context, spec control.SpawnSpec, sessionID string) (control.WorkerHandle, error) {
+func (d *AntigravityDriver) Open(_ context.Context, spec control.SpawnSpec, _ string) (control.WorkerHandle, error) {
 	addr, csrf, proj := d.endpoint()
 	if addr == "" {
 		return nil, errors.New("antigravity runner unavailable: ANTIGRAVITY_LS_ADDRESS is not set")
 	}
-	convID := ""
-	if !strings.HasPrefix(sessionID, "worker-") && strings.TrimSpace(sessionID) != "" {
-		convID = strings.TrimSpace(sessionID)
+	dir, err := WorkDir(d.BaseFolder, spec)
+	if err != nil {
+		return nil, err
 	}
 	poll := d.PollInterval
 	if poll <= 0 {
@@ -98,7 +98,7 @@ func (d *AntigravityDriver) Open(_ context.Context, spec control.SpawnSpec, sess
 		projectID: proj,
 		title:     spec.Name,
 		model:     spec.Model,
-		convID:    convID,
+		dir:       dir,
 		pollEvery: poll,
 		http:      cli,
 	}, nil
@@ -113,8 +113,10 @@ type antigravityHandle struct {
 	pollEvery time.Duration
 	http      *http.Client
 
+	dir string
+
 	mu     sync.Mutex
-	convID string
+	before string // what was asked and answered so far, as every turn is a new conversation
 }
 
 func (h *antigravityHandle) PID() int { return os.Getpid() }
@@ -123,7 +125,13 @@ func (h *antigravityHandle) Step(ctx context.Context, prompt string, onTool func
 	h.mu.Lock()
 	model := h.model
 	title := h.title
+	text := "Work in the folder " + h.dir + ".\n\n"
+	if h.before != "" {
+		text += "You already worked on this. What was said so far:\n" + h.before + "\nNow:\n"
+	}
 	h.mu.Unlock()
+	text += prompt
+	h.remember("Asked: " + prompt)
 
 	if model == "" {
 		model = "pro"
@@ -131,7 +139,7 @@ func (h *antigravityHandle) Step(ctx context.Context, prompt string, onTool func
 	createReq := map[string]any{
 		"model":  model,
 		"tags":   []string{"axon"},
-		"prompt": []map[string]string{{"text": prompt}},
+		"prompt": []map[string]string{{"text": text}},
 	}
 	if title != "" {
 		createReq["title"] = title
@@ -152,9 +160,6 @@ func (h *antigravityHandle) Step(ctx context.Context, prompt string, onTool func
 	if cid == "" {
 		return "", errors.New("antigravity: CreateConversation returned empty conversation ID")
 	}
-	h.mu.Lock()
-	h.convID = cid
-	h.mu.Unlock()
 
 	if onTool != nil {
 		onTool("antigravity:" + cid)
@@ -190,9 +195,21 @@ func (h *antigravityHandle) Step(ctx context.Context, prompt string, onTool func
 				if sum == "" {
 					sum = fmt.Sprintf("Antigravity conversation %s finished.", cid)
 				}
+				h.remember("You answered: " + sum)
 				return sum, nil
 			}
 		}
+	}
+}
+
+// remember keeps the end of the talk, so a long one still fits in a prompt.
+func (h *antigravityHandle) remember(line string) {
+	const most = 8000
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.before += line + "\n"
+	if n := len(h.before) - most; n > 0 {
+		h.before = "…" + strings.ToValidUTF8(h.before[n:], "")
 	}
 }
 

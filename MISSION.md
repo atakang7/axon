@@ -172,7 +172,9 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
-- Work never starts in a folder nobody named. When this computer took longer than 1.5 seconds to list its projects (just after it started, say), or when a project's folder was gone, the worker silently started in the base folder instead, and could have changed things there. Now Axon waits for its own computer's list, and a folder that is not there is said to the user; it also no longer counts as a failure of the worker. Not covered: Antigravity is not told a folder at all.
+- Antigravity now knows where it works and what was said before. Each message to it opens a new conversation, so "make it green too" reached a worker that had never heard of the button, and it was never told its folder. Both now go along with every message (the last 8000 letters of the talk). Not covered: after Axon starts again the earlier talk is gone for such a worker, and all of this is tried only with a pretend Antigravity.
+
+- Work never starts in a folder nobody named. When this computer took longer than 1.5 seconds to list its projects (just after it started, say), or when a project's folder was gone, the worker silently started in the base folder instead, and could have changed things there. Now Axon waits for its own computer's list, and a folder that is not there is said to the user; it also no longer counts as a failure of the worker.
 
 - "Use the better model for that" also holds for work that hasn't started. Until now it failed when the work still waited for its time or for a computer that is off, because only a running agent could be told. The wish is now written on the waiting work, and it starts that way. Not covered: an agent already at work on a computer that is off now.
 
