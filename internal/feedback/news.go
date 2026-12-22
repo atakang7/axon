@@ -95,6 +95,37 @@ func (r *Router) Claim(id int64) bool {
 	return ok
 }
 
+// holdMost is how long another process may take to tell what it holds. Longer
+// than that, it has ended.
+var holdMost = 2 * time.Minute
+
+// Hold is Claim by another process, for news that takes a while to give. It
+// ends with Let.
+func (r *Router) Hold(id int64) bool {
+	if !r.claim(id) {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.held == nil {
+		r.held = map[int64]*time.Timer{}
+	}
+	r.held[id] = time.AfterFunc(holdMost, func() { r.Let(id, false) })
+	return true
+}
+
+// Let is Told for what was held.
+func (r *Router) Let(id int64, reached bool) {
+	r.mu.Lock()
+	t := r.held[id]
+	delete(r.held, id)
+	r.mu.Unlock()
+	if t != nil {
+		t.Stop()
+		r.Told(id, reached)
+	}
+}
+
 // Told ends a claim that takes a while: whether the news reached the user. When
 // it did not, it is news again, for whoever can reach them next.
 func (r *Router) Told(id int64, reached bool) {

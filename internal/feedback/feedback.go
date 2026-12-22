@@ -124,6 +124,7 @@ type Router struct {
 	mu      sync.Mutex
 	news    []News
 	claimed map[int64]bool
+	held    map[int64]*time.Timer // claimed by another process that is still telling it
 	lastID  int64
 	subs    map[chan struct{}]struct{}
 	waits   []waiting // said to machines that were away, oldest first; see passOn

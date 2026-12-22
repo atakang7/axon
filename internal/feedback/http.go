@@ -19,6 +19,8 @@ import (
 //	GET  /v1/feedback/trust  how often "done" was true.
 //	POST /v1/feedback/ask    {"text": ...}: anything the user wants. {"answer": ...} back.
 //	POST /v1/feedback/claim  {"id": ID}: may I tell the user this? 204 or 409.
+//	POST /v1/feedback/hold   the same, for news that takes a while to give, ended by
+//	POST /v1/feedback/told   {"id": ID, "reached": bool}
 func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	switch req.Method + " " + req.URL.Path {
 	case "POST /v1/feedback":
@@ -43,15 +45,23 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(out)
 		}
-	case "POST /v1/feedback/claim":
+	case "POST /v1/feedback/claim", "POST /v1/feedback/hold", "POST /v1/feedback/told":
 		var in struct {
-			ID int64 `json:"id"`
+			ID      int64 `json:"id"`
+			Reached bool  `json:"reached"`
 		}
 		if json.NewDecoder(req.Body).Decode(&in) != nil {
 			http.Error(w, "invalid JSON", http.StatusBadRequest)
 			return
 		}
-		if !r.Claim(in.ID) {
+		claim := r.Claim
+		switch req.URL.Path {
+		case "/v1/feedback/hold":
+			claim = r.Hold
+		case "/v1/feedback/told":
+			claim = func(id int64) bool { r.Let(id, in.Reached); return true }
+		}
+		if !claim(in.ID) {
 			http.Error(w, "the user has this already", http.StatusConflict)
 			return
 		}

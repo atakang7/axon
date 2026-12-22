@@ -19,7 +19,8 @@ type routerSource struct{ *feedback.Router }
 func (s routerSource) Listen(ctx context.Context, each func(feedback.News)) {
 	_ = s.Router.Listen(ctx, 0, func(n feedback.News) error { each(n); return nil })
 }
-func (s routerSource) Claim(_ context.Context, id int64) bool { return s.Router.Claim(id) }
+func (s routerSource) Hold(_ context.Context, id int64) bool { return s.Router.Hold(id) }
+func (s routerSource) Told(id int64, reached bool)           { s.Router.Let(id, reached) }
 
 type fakeDesk struct {
 	here   atomic.Bool
@@ -115,4 +116,72 @@ func eventually(t *testing.T, ok func() bool) {
 			t.Fatal("did not happen within 2 s")
 		}
 	}
+}
+
+// A result counts as told once it was heard. Otherwise it is news again, for
+// whoever can reach the user next.
+func TestNewsIsToldOnceItWasHeard(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	for name, x := range map[string]struct {
+		silent bool // the first sound never comes
+		then   int  // what the user or the computer does meanwhile
+		again  bool
+	}{
+		"to the end":                      {then: -1},
+		"stopped by the user":             {then: evStop},
+		"paused by the user":              {then: evPlayPause},
+		"answered by the user":            {then: evKeyDown},
+		"the voice ends":                  {then: evQuit, again: true},
+		"talked over before it was heard": {silent: true, then: evKeyDown, again: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, c := newWorld(t)
+			if x.then >= 0 {
+				w.playFor = time.Hour
+			}
+			started := make(chan struct{}, 9)
+			tts := c.p.tts
+			c.p.tts = func(ctx context.Context, text string, out func([]byte)) error {
+				started <- struct{}{}
+				if x.silent {
+					<-ctx.Done()
+					return ctx.Err()
+				}
+				return tts(ctx, text, out)
+			}
+			r := feedback.New(noWork{})
+			first := r.Tell(control.WorkCard{ID: "card-1", Headline: "The blog has tags"})
+			d := &fakeDesk{}
+			d.here.Store(true)
+			ctx, cancel := context.WithCancel(context.Background())
+			done := make(chan struct{})
+			go func() { (&voiceHub{ctl: c}).tellNews(ctx, onlyOne{routerSource{r}}, d); close(done) }()
+			defer func() { cancel(); <-done }()
+
+			<-started
+			if x.then >= 0 {
+				if !x.silent {
+					waitState(t, c, vPlaying)
+				}
+				c.post(vevent{kind: x.then})
+			} else {
+				eventually(t, func() bool { return w.ttsCalls.Load() == 1 && c.get() == vIdle })
+			}
+			if x.again {
+				eventually(t, func() bool { return r.Latest() != first.ID && r.Claim(r.Latest()) })
+				return
+			}
+			time.Sleep(30 * time.Millisecond)
+			if r.Latest() != first.ID {
+				t.Error("it is told twice")
+			}
+		})
+	}
+}
+
+// onlyOne hears of the first news only, as if the voice was gone after it.
+type onlyOne struct{ routerSource }
+
+func (s onlyOne) Listen(ctx context.Context, each func(feedback.News)) {
+	_ = s.Router.Listen(ctx, 0, func(n feedback.News) error { each(n); return errors.New("gone") })
 }

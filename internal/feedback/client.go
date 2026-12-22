@@ -78,9 +78,23 @@ func (c Client) Trust(ctx context.Context) (Trust, error) {
 
 // Claim is Router.Claim. When the daemon cannot be asked, the answer is no.
 func (c Client) Claim(ctx context.Context, id int64) bool {
+	return c.post(ctx, "/v1/feedback/claim", map[string]any{"id": id})
+}
+
+// Hold is Router.Hold.
+func (c Client) Hold(ctx context.Context, id int64) bool {
+	return c.post(ctx, "/v1/feedback/hold", map[string]any{"id": id})
+}
+
+// Told ends a Hold: whether the user got it.
+func (c Client) Told(id int64, reached bool) {
+	c.post(context.Background(), "/v1/feedback/told", map[string]any{"id": id, "reached": reached})
+}
+
+func (c Client) post(ctx context.Context, path string, body any) bool {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	res, err := c.do(ctx, http.MethodPost, "/v1/feedback/claim", map[string]int64{"id": id})
+	res, err := c.do(ctx, http.MethodPost, path, body)
 	if err == nil {
 		res.Body.Close()
 	}

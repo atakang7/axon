@@ -132,8 +132,9 @@ type vevent struct {
 	op    uint64
 	text  string
 	err   error
-	claim func() bool // news: asked right before it is spoken; false means the user has it
-	shown bool        // claiming it also shows it, so it reaches them without a speaker
+	told  func(reached bool) // ends a claim
+	claim func() bool        // news: asked right before it is spoken; false means the user has it
+	shown bool               // claiming it also shows it, so it reaches them without a speaker
 	pcm   []byte
 	pl    voicePlayer
 	held  []heldWord // taken back, to be answered with text
@@ -160,9 +161,10 @@ type voiceCtl struct {
 	failedText string // transcript of failed recording (skips re-STT on retry)
 	player     voicePlayer
 	playAt     time.Time
-	last       []byte  // last spoken audio, for replay
-	line       vevent  // what is being spoken now
-	lineFail   *vevent // last line that could not be spoken, for retry
+	last       []byte             // last spoken audio, for replay
+	line       vevent             // what is being spoken now
+	telling    func(reached bool) // ends the news being spoken
+	lineFail   *vevent            // last line that could not be spoken, for retry
 	queue      []vevent
 	errUntil   time.Time
 	explaining atomic.Bool // the computer's own voice is speaking
@@ -204,6 +206,7 @@ func (c *voiceCtl) run() {
 		select {
 		case e := <-c.ev:
 			if e.kind == evQuit {
+				c.heard(false)
 				c.abort()
 				if c.rec != nil {
 					c.rec.finish()
@@ -224,9 +227,19 @@ func (c *voiceCtl) release() {
 	}
 }
 
+// heard ends the news being spoken: whether the user got it. What they stopped
+// or talked over they did get.
+func (c *voiceCtl) heard(it bool) {
+	if c.telling != nil {
+		go c.telling(it)
+		c.telling = nil
+	}
+}
+
 // abort cancels whatever is in flight. An unsent recording is kept for retry.
 func (c *voiceCtl) abort() {
 	c.release()
+	c.heard(c.player != nil)
 	if s := c.get(); (s == vTranscribing || s == vRouting) && c.recWav != nil {
 		c.failed = c.recWav
 		c.p.saveFailed(c.recWav)
@@ -423,6 +436,7 @@ func (c *voiceCtl) handle(e vevent) {
 			default:
 				l := c.line
 				c.lineFail, c.failed, c.failedText = &l, nil, "" // retry is about what failed last
+				c.heard(true)
 			}
 			c.abort()
 			c.fail(say)
@@ -431,6 +445,7 @@ func (c *voiceCtl) handle(e vevent) {
 		c.recWav = nil
 		c.recText = ""
 		if s == vGenerating || s == vRouting { // nothing worth saying or ultra-short clip
+			c.heard(true)
 			c.release()
 			c.idle()
 		}
@@ -439,6 +454,7 @@ func (c *voiceCtl) handle(e vevent) {
 		if e.op == c.op && (s == vPlaying || s == vPaused) {
 			c.player = nil
 			c.speaking.Store(nil)
+			c.heard(true)
 			c.release()
 			c.idle()
 		}
@@ -447,6 +463,7 @@ func (c *voiceCtl) handle(e vevent) {
 		switch s {
 		case vPlaying:
 			c.player.pause()
+			c.heard(true)
 			c.set(vPaused)
 		case vPaused:
 			c.player.resume()
@@ -610,6 +627,7 @@ var speakerEvery = 20 * time.Second
 // Without a speaker it is not taken from a place that can reach them, and said
 // here once there is one.
 func (c *voiceCtl) speakNews(e vevent) {
+	c.telling = e.told
 	c.say(e.text, func(ctx context.Context, op uint64) {
 		if pl, err := c.p.newPlayer(voiceSpeakRate); err == nil {
 			pl.stop()
@@ -618,7 +636,8 @@ func (c *voiceCtl) speakNews(e vevent) {
 			c.post(vevent{kind: evGenDone, op: op})
 			return
 		}
-		if !e.claim() {
+		if !e.claim() || ctx.Err() != nil {
+			e.told(false)
 			c.post(vevent{kind: evGenDone, op: op})
 			return
 		}

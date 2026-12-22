@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"net/http"
+	"sync/atomic"
 	"time"
 
 	"github.com/atakang7/axon/v2/internal/control"
@@ -27,7 +28,8 @@ func localFeedback() feedback.Client {
 
 type newsSource interface {
 	Listen(ctx context.Context, each func(feedback.News))
-	Claim(ctx context.Context, id int64) bool
+	Hold(ctx context.Context, id int64) bool
+	Told(id int64, reached bool)
 }
 
 // newsDesk is what the plugin needs from the computer.
@@ -80,10 +82,17 @@ func (j *voiceHub) tellNews(ctx context.Context, src newsSource, d newsDesk) {
 		}
 		show := n.URL != "" && !opened[n.URL]
 		opened[n.URL] = true
-		j.ctl.post(vevent{kind: evSpeak, text: n.Line, shown: show, claim: func() bool {
-			if !src.Claim(ctx, n.ID) {
+		var held atomic.Bool
+		told := func(reached bool) {
+			if held.CompareAndSwap(true, false) {
+				src.Told(n.ID, reached)
+			}
+		}
+		j.ctl.post(vevent{kind: evSpeak, text: n.Line, shown: show, told: told, claim: func() bool {
+			if !src.Hold(ctx, n.ID) {
 				return false
 			}
+			held.Store(true)
 			if show {
 				d.Open(n.URL)
 			}
