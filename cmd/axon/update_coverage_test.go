@@ -306,10 +306,17 @@ func TestUpdateCmdAndAutoUpdate(t *testing.T) {
 	defer slow.CloseClientConnections()
 	api := os.Getenv("AXON_RELEASE_API")
 	t.Setenv("AXON_RELEASE_API", slow.URL)
+	saveUpdateState(statePath, updateState{})
 	began := time.Now()
 	startAutoUpdate()
 	if d := time.Since(began); d > 2*time.Second {
 		t.Errorf("the start waited %v", d)
+	}
+	slow.CloseClientConnections() // let what goes on behind it finish
+	for end := time.Now().Add(20 * time.Second); loadUpdateState(statePath).LastCheck.IsZero(); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the check behind a slow start never ended")
+		}
 	}
 	t.Setenv("AXON_RELEASE_API", api)
 

@@ -161,6 +161,17 @@ func TestWhatTheUserSaysCorrectsTheRecord(t *testing.T) {
 	if _, err := m.ReplyCard(ctx, card.ID, CardReply{Text: "it is still shut", Mode: ModeQueue, Wrong: true}); err != nil {
 		t.Fatal(err)
 	}
+	defer func() { // the correction is work too, and noted when it is done
+		for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+			m.record.mu.Lock()
+			n := len(m.record.jobs)
+			m.record.mu.Unlock()
+			if n == 2 {
+				return
+			}
+		}
+		t.Error("the correction was never noted")
+	}()
 	again := crew(t, nil, "axon")
 	again.KeepRecord(file)
 	if got, _ := again.Record(ctx, "shop"); got[0].Wrong != 1 || got[0].Right != 0 {
