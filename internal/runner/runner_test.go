@@ -233,6 +233,5 @@ func (stubAxonHandle) PID() int { return 1001 }
 func (stubAxonHandle) Step(context.Context, string, func(string)) (string, error) {
 	return "axon ok", nil
 }
-func (stubAxonHandle) Interrupt() bool                     { return true }
 func (stubAxonHandle) Configure(control.ConfigPatch) error { return nil }
 func (stubAxonHandle) Close() error                        { return nil }

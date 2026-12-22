@@ -131,7 +131,7 @@ func (r *Router) Say(ctx context.Context, w Words) (Receipt, error) {
 		text += proveIt
 	}
 	// Queued, so a second remark never throws away the first.
-	got, err := r.work.Reply(ctx, card.Machine, card.ID, control.CardReply{Text: text, Action: w.Action, Mode: control.ModeQueue})
+	got, err := r.work.Reply(ctx, card.Machine, card.ID, control.CardReply{Text: text, Action: w.Action, Mode: control.ModeQueue, Wrong: wrong})
 	var no *control.UndoError
 	if errors.As(err, &no) {
 		r.show(card) // "undo it anyway" is about this one

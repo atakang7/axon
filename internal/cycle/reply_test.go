@@ -18,7 +18,6 @@ func (f funcWorker) PID() int { return 1 }
 func (f funcWorker) Step(_ context.Context, prompt string, _ func(string)) (string, error) {
 	return f(prompt)
 }
-func (f funcWorker) Interrupt() bool                     { return true }
 func (f funcWorker) Configure(control.ConfigPatch) error { return nil }
 func (f funcWorker) Close() error                        { return nil }
 

@@ -35,6 +35,8 @@ type Manager struct {
 	workDir   func(AgentState) string
 	peersFn   func(ctx context.Context) []PeerNode
 	known     func() string
+	runners   func() []string
+	record    record
 	seq       atomic.Uint64
 
 	mu            sync.RWMutex
@@ -58,6 +60,9 @@ type Manager struct {
 type queuedPrompt struct {
 	prompt    string
 	continues bool
+	about     string   // the work itself, when the prompt says more
+	tried     []string // who could not go on with it
+	handed    bool     // it says so already
 }
 
 type managedWorker struct {
@@ -70,8 +75,9 @@ type managedWorker struct {
 	done    chan struct{}
 	queue   []queuedPrompt
 	stopped bool
-	note    string // said to the agent with the next prompt
-	known   string // what this handle was told about the user
+	endTurn context.CancelFunc // ends the running turn, if one runs
+	note    string             // said to the agent with the next prompt
+	known   string             // what this handle was told about the user
 }
 
 // NewManager creates a ControlPlane Manager for machine using factory to boot
@@ -218,9 +224,10 @@ func (m *Manager) EnablePersistence(st *state.Store) error {
 				}
 				// Rehydrated dormant worker: wakes and attaches handle on next Send/ReplyCard.
 				m.workers[a.ID] = &managedWorker{
-					state: a,
-					wake:  make(chan struct{}, 1),
-					done:  make(chan struct{}),
+					state:   a,
+					endTurn: func() {},
+					wake:    make(chan struct{}, 1),
+					done:    make(chan struct{}),
 				}
 			}
 		}
@@ -444,6 +451,11 @@ func (m *Manager) Spawn(ctx context.Context, spec SpawnSpec) (AgentState, error)
 	if m.factory == nil {
 		return AgentState{}, errors.New("control: no worker factory configured")
 	}
+	asked := spec
+	if spec.Why != "" { // chosen before the work was given to who checks it
+		asked.Runner = ""
+	}
+	spec, _ = m.assign(spec, nil)
 	spec = spec.Normalize()
 	if spec.Check != nil {
 		m.mu.RLock()
@@ -464,6 +476,17 @@ func (m *Manager) Spawn(ctx context.Context, spec SpawnSpec) (AgentState, error)
 
 	wctx, cancel := context.WithCancel(context.Background())
 	handle, err := m.factory(ctx, spec, sessionID)
+	for not := map[string]bool{}; err != nil && spec.Why != "" && ctx.Err() == nil; {
+		m.record.add(Job{Agent: agentID, Runner: spec.Runner, Failed: clipText(err.Error(), 200), At: time.Now()})
+		not[spec.Runner] = true
+		next, ok := m.assign(asked, not)
+		if !ok {
+			break
+		}
+		spec = next.Normalize()
+		spec.Check = nil
+		handle, err = m.factory(ctx, spec, sessionID)
+	}
 	if err != nil {
 		cancel()
 		return AgentState{}, fmt.Errorf("control: spawn failed: %w", err)
@@ -479,10 +502,6 @@ func (m *Manager) Spawn(ctx context.Context, spec SpawnSpec) (AgentState, error)
 			name = fmt.Sprintf("worker-%d", n)
 		}
 	}
-	project := spec.Project
-	if project == "" && spec.Cwd != "" {
-		project = filepath.Base(spec.Cwd)
-	}
 
 	st := AgentState{
 		ID:           agentID,
@@ -491,8 +510,9 @@ func (m *Manager) Spawn(ctx context.Context, spec SpawnSpec) (AgentState, error)
 		Runner:       spec.Runner,
 		Machine:      m.machine,
 		SessionID:    sessionID,
-		Project:      project,
+		Project:      projectOf(spec),
 		Cwd:          spec.Cwd,
+		Why:          spec.Why,
 		Role:         spec.Role,
 		For:          spec.For,
 		Model:        spec.Model,
@@ -505,12 +525,13 @@ func (m *Manager) Spawn(ctx context.Context, spec SpawnSpec) (AgentState, error)
 	}
 
 	w := &managedWorker{
-		state:  st,
-		handle: handle,
-		ctx:    wctx,
-		cancel: cancel,
-		wake:   make(chan struct{}, 1),
-		done:   make(chan struct{}),
+		state:   st,
+		endTurn: func() {},
+		handle:  handle,
+		ctx:     wctx,
+		cancel:  cancel,
+		wake:    make(chan struct{}, 1),
+		done:    make(chan struct{}),
 	}
 	if p := strings.TrimSpace(spec.InitialPrompt); p != "" {
 		w.queue = append(w.queue, queuedPrompt{prompt: p})
@@ -537,6 +558,20 @@ func (m *Manager) Spawn(ctx context.Context, spec SpawnSpec) (AgentState, error)
 	snap.QueueDepth = len(w.queue)
 	w.mu.Unlock()
 	return snap, nil
+}
+
+func (q queuedPrompt) task() string {
+	if q.about != "" {
+		return q.about
+	}
+	return q.prompt
+}
+
+func projectOf(spec SpawnSpec) string {
+	if spec.Project == "" && spec.Cwd != "" {
+		return filepath.Base(spec.Cwd)
+	}
+	return spec.Project
 }
 
 func (w *managedWorker) signalWake() {
@@ -583,7 +618,9 @@ func (m *Manager) runWorkerLoop(w *managedWorker) {
 		w.state.LastUserInput = clipText(next.prompt, 200)
 		w.state.LastError = ""
 		w.state.UpdatedAt = time.Now()
-		agentID := w.state.ID
+		agentID, handle := w.state.ID, w.handle
+		ctx, cancel := context.WithCancel(w.ctx)
+		w.endTurn = cancel // from here on a stop counts, also before the worker heard of the work
 		w.mu.Unlock()
 
 		turnStartedAt := time.Now()
@@ -594,7 +631,7 @@ func (m *Manager) runWorkerLoop(w *managedWorker) {
 		})
 
 		m.keepBefore(w)
-		reply, err := w.handle.Step(w.ctx, m.toTell(w)+said, func(toolName string) {
+		reply, err := handle.Step(ctx, m.toTell(w)+said, func(toolName string) {
 			w.mu.Lock()
 			w.state.CurrentTool = toolName
 			if toolName != "" {
@@ -612,6 +649,10 @@ func (m *Manager) runWorkerLoop(w *managedWorker) {
 		})
 
 		w.mu.Lock()
+		if err != nil && ctx.Err() != nil {
+			err = context.Canceled
+		}
+		cancel()
 		if err != nil {
 			w.known = "" // it may never have read it: say it again next time
 		}
@@ -641,6 +682,13 @@ func (m *Manager) runWorkerLoop(w *managedWorker) {
 				}
 				continue
 			}
+			stSnap := w.state
+			w.mu.Unlock()
+			m.did(stSnap, handle, next.task(), time.Since(turnStartedAt), err)
+			if m.handOver(w, next, err) {
+				continue
+			}
+			w.mu.Lock()
 			w.state.Status = StatusError
 			w.state.LastError = err.Error()
 			w.mu.Unlock()
@@ -656,6 +704,7 @@ func (m *Manager) runWorkerLoop(w *managedWorker) {
 		w.state.LastBefore, w.state.Before = w.state.Before, ""
 		wctx := w.ctx
 		w.mu.Unlock()
+		m.did(stSnap, handle, next.task(), time.Since(turnStartedAt), nil)
 		m.persist()
 
 		m.emit(FleetEvent{
@@ -807,21 +856,24 @@ func (m *Manager) Send(ctx context.Context, agentID string, req SendRequest) (Se
 	interrupted := false
 	if mode == ModeSteer {
 		// Replace any stale queued work and interrupt an active turn immediately.
-		w.queue = []queuedPrompt{{prompt: prompt, continues: req.Continues}}
+		w.queue = []queuedPrompt{{prompt: prompt, continues: req.Continues, about: req.About}}
 		if w.state.Status == StatusWorking {
 			w.state.Status = StatusInterrupting
 			interrupted = true
 		}
 	} else {
-		w.queue = append(w.queue, queuedPrompt{prompt: prompt, continues: req.Continues})
+		w.queue = append(w.queue, queuedPrompt{prompt: prompt, continues: req.Continues, about: req.About})
 	}
 	depth := len(w.queue)
 	id := w.state.ID
-	w.mu.Unlock()
-
 	if interrupted {
-		w.handle.Interrupt()
+		w.endTurn()
 	}
+	w.mu.Unlock()
+	if req.Wrong {
+		m.record.judge(id, time.Now(), false)
+	}
+
 	w.signalWake()
 
 	return SendResult{
@@ -846,12 +898,9 @@ func (m *Manager) Interrupt(_ context.Context, agentID string) error {
 	w.queue = nil
 	if w.state.Status == StatusWorking {
 		w.state.Status = StatusInterrupting
+		w.endTurn()
 	}
-	hdl := w.handle
 	w.mu.Unlock()
-	if hdl != nil { // nil: restored from disk and not woken yet
-		hdl.Interrupt()
-	}
 	return nil
 }
 
@@ -948,9 +997,6 @@ func (m *Manager) Stop(_ context.Context, agentID string) error {
 		done := w.done
 		w.mu.Unlock()
 
-		if hdl != nil {
-			hdl.Interrupt()
-		}
 		if cancel != nil {
 			cancel()
 		}

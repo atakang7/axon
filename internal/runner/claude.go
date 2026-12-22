@@ -52,14 +52,21 @@ func (d *ClaudeDriver) Open(_ context.Context, spec control.SpawnSpec, sessionID
 	if err != nil {
 		return nil, fmt.Errorf("claude runner unavailable: %w", err)
 	}
-	return &claudeHandle{newCLI(bin, WorkDir(d.BaseFolder, spec), d.ExtraArgs, spec.Model, sessionID)}, nil
+	return &claudeHandle{cli: newCLI(bin, WorkDir(d.BaseFolder, spec), d.ExtraArgs, spec.Model, sessionID)}, nil
 }
 
-type claudeHandle struct{ *cli }
+type claudeHandle struct {
+	*cli
+	cost float64 // of the last turn
+}
+
+// LastCost is what Claude Code said the last turn cost, in US dollars.
+func (h *claudeHandle) LastCost() float64 { return h.cost }
 
 func (h *claudeHandle) Step(ctx context.Context, prompt string, onTool func(string)) (string, error) {
 	var finalResult, failure string
 	var textAccum strings.Builder
+	h.cost = 0
 
 	args := func(session, model string) []string {
 		args := []string{"-p", "--output-format", "stream-json", "--verbose", "--dangerously-skip-permissions"}
@@ -77,11 +84,12 @@ func (h *claudeHandle) Step(ctx context.Context, prompt string, onTool func(stri
 			return
 		}
 		var ev struct {
-			Type      string `json:"type"`
-			SessionID string `json:"session_id"`
-			Result    string `json:"result"`
-			IsError   bool   `json:"is_error"`
-			Subtype   string `json:"subtype"`
+			Type      string  `json:"type"`
+			SessionID string  `json:"session_id"`
+			Result    string  `json:"result"`
+			IsError   bool    `json:"is_error"`
+			Subtype   string  `json:"subtype"`
+			Cost      float64 `json:"total_cost_usd"`
 			Message   struct {
 				Content []struct {
 					Type string `json:"type"`
@@ -116,6 +124,7 @@ func (h *claudeHandle) Step(ctx context.Context, prompt string, onTool func(stri
 			if onTool != nil {
 				onTool("")
 			}
+			h.cost = ev.Cost
 			if ev.Result != "" {
 				finalResult = ev.Result
 			}

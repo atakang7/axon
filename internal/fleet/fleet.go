@@ -75,13 +75,14 @@ func (c *Coordinator) Definitions() []tool.Def {
 					"agent_id":     map[string]any{"type": "string", "description": "Worker name, project or ID as listed. Leave out when the user names none: the one that is working is meant. For stop also a timer's name or ID, or 'timers' for all of them. 'all' for stop only if they said everything: it stops the workers and leaves timers"},
 					"name":         map[string]any{"type": "string", "description": "Short worker name on spawn (e.g. 'vlog', 'dad-music'), or what remind is for (e.g. 'pasta')"},
 					"seconds":      map[string]any{"type": "integer", "description": "For remind: how long from now (600 for 10 minutes)"},
-					"runner":       map[string]any{"type": "string", "enum": []string{"axon", "claude", "codex", "antigravity"}, "description": "Which coding agent runtime to spawn (default 'axon')"},
+					"runner":       map[string]any{"type": "string", "description": "Which coding agent (axon, claude, codex, antigravity or another there is). Only if the user named one. Otherwise leave it out: Axon picks by what each has done so far"},
+					"want":         map[string]any{"type": "string", "enum": []string{"fast", "cheap"}, "description": "On spawn, only if the user said they want it quick or cheap"},
 					"machine":      map[string]any{"type": "string", "description": "Target machine name (e.g. 'zperson', 'lab'; only if the user named one)"},
 					"project":      map[string]any{"type": "string", "description": "Project name or folder path"},
 					"new_project":  map[string]any{"type": "boolean", "description": "Set true on spawn when they want something that does not exist yet: it gets its own folder, named by project"},
 					"cwd":          map[string]any{"type": "string", "description": "Explicit working directory path. Leave out when project names it: it is found on whichever machine has it"},
 					"prompt":       map[string]any{"type": "string", "description": "Detailed engineering instruction for spawn/steer/queue"},
-					"checked_by":   map[string]any{"type": "string", "enum": []string{"axon", "claude", "codex", "antigravity"}, "description": "On spawn: a second agent checks the work and sends it back until it is right. Use it when they want it checked, verified or perfect"},
+					"checked_by":   map[string]any{"type": "string", "description": "On spawn: a second coding agent, by the same names, checks the work and sends it back until it is right. Use it when they want it checked, verified or perfect"},
 					"checked_on":   map[string]any{"type": "string", "description": "Machine for checked_by, only if the user named another one for it"},
 					"max_rounds":   map[string]any{"type": "integer", "description": "How often checked_by may send it back (default 3)"},
 					"model":        map[string]any{"type": "string", "description": "Optional real model ID override"},
@@ -93,7 +94,7 @@ func (c *Coordinator) Definitions() []tool.Def {
 		},
 		{
 			Name:        "board_cards",
-			Description: "Finished work: list the open results, pass on what the user says about one (action=reply), or see how often \"done\" turned out to be wrong (action=trust). Reply finds the right result by itself: the one they are looking at or heard about last.",
+			Description: "Finished work: list the open results, pass on what the user says about one (action=reply), or see how often \"done\" turned out to be wrong and how good, quick and dear each coding agent has been (action=trust). Reply finds the right result by itself: the one they are looking at or heard about last.",
 			Parameters: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -153,6 +154,7 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 		AgentID     string  `json:"agent_id"`
 		Name        string  `json:"name"`
 		Runner      string  `json:"runner"`
+		Want        string  `json:"want"`
 		Machine     string  `json:"machine"`
 		Project     string  `json:"project"`
 		Cwd         string  `json:"cwd"`
@@ -239,6 +241,7 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 			Check:         check,
 			Name:          name,
 			Runner:        strings.TrimSpace(in.Runner),
+			Want:          in.Want,
 			Machine:       mName,
 			Cwd:           in.Cwd,
 			Project:       strings.TrimSpace(in.Project),
@@ -394,7 +397,16 @@ func (c *Coordinator) execBoardCards(ctx context.Context, rawArgs string) (strin
 		if err != nil {
 			return errJSON(err), "trust FAILED: " + err.Error()
 		}
-		b, _ := json.Marshal(got)
+		var workers []control.Standing
+		if rec, ok := c.Local.(interface {
+			Record(context.Context, string) ([]control.Standing, error)
+		}); ok {
+			workers, _ = rec.Record(ctx, "")
+		}
+		b, _ := json.Marshal(struct {
+			feedback.Trust
+			Workers []control.Standing `json:"workers,omitempty"`
+		}{got, workers})
 		return string(b), fmt.Sprintf("%d of %d results told as done were not", got.Wrong, got.Done)
 
 	default:

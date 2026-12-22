@@ -26,7 +26,6 @@ func (s *stubWorker) Step(_ context.Context, prompt string, _ func(string)) (str
 	s.mu.Unlock()
 	return "done: " + prompt, nil
 }
-func (s *stubWorker) Interrupt() bool                     { return true }
 func (s *stubWorker) Configure(control.ConfigPatch) error { return nil }
 func (s *stubWorker) Close() error                        { return nil }
 

@@ -145,39 +145,30 @@ func TestAProgramLeftRunningDoesNotHoldTheTurn(t *testing.T) {
 // Stopping an agent, or the daemon behind it, ends the programs it started too.
 func TestStoppingAnAgentEndsWhatItStarted(t *testing.T) {
 	t.Setenv("AXON_CLI_DOES", "works on")
-	for _, how := range []string{"interrupt", "cancel"} {
-		for name, h := range cliHandles(t) {
-			t.Run(how+" "+name, func(t *testing.T) {
-				beat := filepath.Join(t.TempDir(), "beat")
-				t.Setenv("AXON_CLI_BEAT", beat)
-				ctx, cancel := context.WithCancel(context.Background())
-				defer cancel()
-				c := startStep(ctx, h)
-				for i := 0; ; i++ {
-					if _, err := os.Stat(beat); err == nil {
-						break
-					}
-					if i > 500 {
-						t.Fatal("the agent did not start")
-					}
-					time.Sleep(20 * time.Millisecond)
+	for name, h := range cliHandles(t) {
+		t.Run(name, func(t *testing.T) {
+			beat := filepath.Join(t.TempDir(), "beat")
+			t.Setenv("AXON_CLI_BEAT", beat)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			c := startStep(ctx, h)
+			for i := 0; ; i++ {
+				if _, err := os.Stat(beat); err == nil {
+					break
 				}
-				if how == "cancel" {
-					cancel()
-				} else if !h.Interrupt() {
-					t.Fatal("nothing to interrupt")
+				if i > 500 {
+					t.Fatal("the agent did not start")
 				}
-				if s := within(t, 10*time.Second, c); s.err == nil {
-					t.Fatalf("a stopped turn passed for finished: %q", s.reply)
-				}
-				if alive(beat) {
-					t.Error("a program it started still runs")
-				}
-				if h.Interrupt() {
-					t.Error("an agent at rest was interrupted")
-				}
-			})
-		}
+				time.Sleep(20 * time.Millisecond)
+			}
+			cancel()
+			if s := within(t, 10*time.Second, c); s.err == nil {
+				t.Fatalf("a stopped turn passed for finished: %q", s.reply)
+			}
+			if alive(beat) {
+				t.Error("a program it started still runs")
+			}
+		})
 	}
 }
 

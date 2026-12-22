@@ -21,39 +21,18 @@ import (
 // realAgentHandle adapts a real *axon.Agent to control.WorkerHandle so the
 // stateful ControlPlane can drive full multi-tool Axon loops end-to-end.
 type realAgentHandle struct {
-	agent      *Agent
-	mu         sync.Mutex
-	stepCancel context.CancelFunc
+	agent *Agent
+	mu    sync.Mutex
 }
 
 func (h *realAgentHandle) PID() int { return os.Getpid() }
 
 func (h *realAgentHandle) Step(ctx context.Context, prompt string, _ func(name string)) (string, error) {
-	sctx, cancel := context.WithCancel(ctx)
-	h.mu.Lock()
-	h.stepCancel = cancel
-	h.mu.Unlock()
-	defer func() {
-		cancel()
-		h.mu.Lock()
-		h.stepCancel = nil
-		h.mu.Unlock()
-	}()
-	res, err := h.agent.Step(sctx, prompt)
+	res, err := h.agent.Step(ctx, prompt)
 	if errors.Is(err, ErrInterrupted) || errors.Is(err, context.Canceled) {
 		return "", context.Canceled
 	}
 	return res.Assistant, err
-}
-
-func (h *realAgentHandle) Interrupt() bool {
-	h.mu.Lock()
-	c := h.stepCancel
-	h.mu.Unlock()
-	if c != nil {
-		c()
-	}
-	return h.agent.Interrupt() || c != nil
 }
 
 func (h *realAgentHandle) Configure(patch control.ConfigPatch) error {

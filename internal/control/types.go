@@ -56,6 +56,7 @@ type AgentState struct {
 	LastSummary   string      `json:"last_summary,omitempty"`
 	LastReply     string      `json:"last_reply,omitempty"` // the last turn's answer, up to maxReply
 	LastError     string      `json:"last_error,omitempty"`
+	Why           string      `json:"why,omitempty"`    // why Axon chose this runner; "" when it did not
 	Before        string      `json:"before,omitempty"` // the folder's copy from before the work in progress
 	LastBefore    string      `json:"last_before,omitempty"`
 	StartedAt     time.Time   `json:"started_at"`
@@ -65,7 +66,8 @@ type AgentState struct {
 // SpawnSpec describes a new managed worker to spawn.
 type SpawnSpec struct {
 	Name          string `json:"name,omitempty"`
-	Runner        string `json:"runner,omitempty"` // "axon" (default), "claude", "codex", "antigravity"
+	Runner        string `json:"runner,omitempty"` // "axon", "claude", "codex", "antigravity"; "" leaves it to the record
+	Want          string `json:"want,omitempty"`   // "fast" or "cheap", when no runner is named
 	Machine       string `json:"machine,omitempty"`
 	SessionID     string `json:"session_id,omitempty"` // optional resume session ID
 	Cwd           string `json:"cwd,omitempty"`
@@ -79,6 +81,7 @@ type SpawnSpec struct {
 	ContextLimit  int    `json:"context_limit,omitempty"`
 	InitialPrompt string `json:"initial_prompt,omitempty"`
 	Check         *Check `json:"check,omitempty"` // have the work checked before it counts as done
+	Why           string `json:"-"`               // why Axon chose the runner
 }
 
 // Check asks for a second agent that looks at the work, and sends it back until
@@ -133,6 +136,10 @@ type SendRequest struct {
 	// Continues says that this goes on with the last piece of work, such as
 	// the next round of a cycle: both are shown, and undone, as one.
 	Continues bool `json:"continues,omitempty"`
+	// About is the work itself, when Prompt says more than that.
+	About string `json:"about,omitempty"`
+	// Wrong says that the agent's last piece of work was not right.
+	Wrong bool `json:"wrong,omitempty"`
 }
 
 // SendResult reports how a SendRequest was accepted.
@@ -196,7 +203,6 @@ type ControlPlane interface {
 type WorkerHandle interface {
 	PID() int
 	Step(ctx context.Context, prompt string, onTool func(name string)) (string, error)
-	Interrupt() bool
 	Configure(patch ConfigPatch) error
 	Close() error
 }

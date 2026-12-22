@@ -39,7 +39,6 @@ func (w *cycleScriptWorker) Step(_ context.Context, prompt string, _ func(string
 	return "VERDICT: PASS — Desktop and mobile layouts both clean and functional.", nil
 }
 
-func (w *cycleScriptWorker) Interrupt() bool                     { return true }
 func (w *cycleScriptWorker) Configure(control.ConfigPatch) error { return nil }
 func (w *cycleScriptWorker) Close() error                        { return nil }
 

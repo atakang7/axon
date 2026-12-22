@@ -359,7 +359,6 @@ func (w *fakeBrainWorker) Step(_ context.Context, p string, _ func(string)) (str
 	}
 	return "completed: " + p, nil
 }
-func (w *fakeBrainWorker) Interrupt() bool                     { return true }
 func (w *fakeBrainWorker) Configure(control.ConfigPatch) error { return nil }
 func (w *fakeBrainWorker) Close() error                        { return nil }
 

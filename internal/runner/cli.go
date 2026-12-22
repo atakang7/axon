@@ -24,7 +24,6 @@ type cli struct {
 	session string // the CLI's own id for the conversation, to resume it with
 	model   string
 	pid     int
-	stop    func() // ends the running turn, nil at rest
 }
 
 // newCLI prepares a CLI. A "worker-…" id is axon's own, not one to resume.
@@ -59,17 +58,6 @@ func (c *cli) PID() int {
 
 // Interrupt ends the running turn and every program it started. It reports
 // whether there was one.
-func (c *cli) Interrupt() bool {
-	c.mu.Lock()
-	stop := c.stop
-	c.mu.Unlock()
-	if stop == nil {
-		return false
-	}
-	stop()
-	return true
-}
-
 func (c *cli) Configure(patch control.ConfigPatch) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -80,7 +68,6 @@ func (c *cli) Configure(patch control.ConfigPatch) error {
 }
 
 func (c *cli) Close() error {
-	c.Interrupt()
 	return nil
 }
 
@@ -88,9 +75,6 @@ func (c *cli) Close() error {
 // CLI prints. It returns what the CLI wrote to stderr and how it exited, or
 // context.Canceled when the turn was stopped.
 func (c *cli) run(ctx context.Context, args func(session, model string) []string, line func(string)) (string, error) {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-
 	c.mu.Lock()
 	cmd := proctree.Command(ctx, c.bin, args(c.session, c.model)...)
 	cmd.Dir = c.cwd
@@ -102,13 +86,9 @@ func (c *cli) run(ctx context.Context, args func(session, model string) []string
 		return "", err
 	}
 	c.pid = cmd.Process.Pid
-	c.stop = func() { proctree.Kill(cmd); cancel() }
 	c.mu.Unlock()
 
 	err := cmd.Wait()
-	c.mu.Lock()
-	c.stop = nil
-	c.mu.Unlock()
 	if ctx.Err() != nil {
 		return "", context.Canceled
 	}

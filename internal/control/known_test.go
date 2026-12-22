@@ -15,7 +15,6 @@ func (h hearing) Step(_ context.Context, said string, _ func(string)) (string, e
 	h.heard <- said
 	return "ok", nil
 }
-func (hearing) Interrupt() bool             { return true }
 func (hearing) Configure(ConfigPatch) error { return nil }
 func (hearing) Close() error                { return nil }
 

@@ -18,42 +18,35 @@ import (
 // so EnvDaemon's ControlPlane (/v1/agents, /board, SSE) owns the full lifecycle,
 // real-time tool progress, instant steering/interrupts, and clean shutdown.
 type controlAgentHandle struct {
-	agent      *axon.Agent
-	mu         sync.Mutex
-	stepCancel context.CancelFunc
-	onTool     func(string)
+	agent  *axon.Agent
+	mu     sync.Mutex
+	onTool func(string)
+	cost   float64 // of the last turn
+}
+
+// LastCost is what the last turn cost, in US dollars.
+func (h *controlAgentHandle) LastCost() float64 {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.cost
 }
 
 func (h *controlAgentHandle) PID() int { return os.Getpid() }
 
 func (h *controlAgentHandle) Step(ctx context.Context, prompt string, onTool func(name string)) (string, error) {
-	sctx, cancel := context.WithCancel(ctx)
 	h.mu.Lock()
-	h.stepCancel = cancel
-	h.onTool = onTool
+	h.onTool, h.cost = onTool, 0
 	h.mu.Unlock()
 	defer func() {
-		cancel()
 		h.mu.Lock()
-		h.stepCancel = nil
 		h.onTool = nil
 		h.mu.Unlock()
 	}()
-	res, err := h.agent.Step(sctx, prompt)
+	res, err := h.agent.Step(ctx, prompt)
 	if errors.Is(err, axon.ErrInterrupted) || errors.Is(err, context.Canceled) {
 		return "", context.Canceled
 	}
 	return res.Assistant, err
-}
-
-func (h *controlAgentHandle) Interrupt() bool {
-	h.mu.Lock()
-	c := h.stepCancel
-	h.mu.Unlock()
-	if c != nil {
-		c()
-	}
-	return h.agent.Interrupt() || c != nil
 }
 
 func (h *controlAgentHandle) Configure(patch control.ConfigPatch) error {
@@ -67,6 +60,9 @@ func (h *controlAgentHandle) Close() error { return h.agent.Close() }
 
 func (h *controlAgentHandle) handleEvent(_ context.Context, e axon.Event) {
 	h.mu.Lock()
+	if e.Kind == axon.KindUsage && e.Usage != nil {
+		h.cost += e.Usage.Cost
+	}
 	fn := h.onTool
 	h.mu.Unlock()
 	if fn == nil {

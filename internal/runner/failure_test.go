@@ -42,7 +42,7 @@ func TestFailedTurnIsAnError(t *testing.T) {
 			t.Setenv("AXON_FAIL_EXIT", tc.exit)
 			var h control.WorkerHandle
 			if tc.runner == "claude" {
-				h = &claudeHandle{newCLI(exe, t.TempDir(), nil, "", "")}
+				h = &claudeHandle{cli: newCLI(exe, t.TempDir(), nil, "", "")}
 			} else {
 				h = &codexHandle{newCLI(exe, t.TempDir(), nil, "", "")}
 			}

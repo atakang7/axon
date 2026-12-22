@@ -113,24 +113,15 @@ type antigravityHandle struct {
 
 	mu     sync.Mutex
 	convID string
-	cancel context.CancelFunc
 }
 
 func (h *antigravityHandle) PID() int { return os.Getpid() }
 
 func (h *antigravityHandle) Step(ctx context.Context, prompt string, onTool func(string)) (string, error) {
-	sctx, cancel := context.WithCancel(ctx)
 	h.mu.Lock()
-	h.cancel = cancel
 	model := h.model
 	title := h.title
 	h.mu.Unlock()
-	defer func() {
-		cancel()
-		h.mu.Lock()
-		h.cancel = nil
-		h.mu.Unlock()
-	}()
 
 	if model == "" {
 		model = "pro"
@@ -152,7 +143,7 @@ func (h *antigravityHandle) Step(ctx context.Context, prompt string, onTool func
 			ID string `json:"id"`
 		} `json:"conversation"`
 	}
-	if err := h.rpc(sctx, "CreateConversation", createReq, &created); err != nil {
+	if err := h.rpc(ctx, "CreateConversation", createReq, &created); err != nil {
 		return "", err
 	}
 	cid := strings.TrimSpace(created.Conversation.ID)
@@ -173,7 +164,7 @@ func (h *antigravityHandle) Step(ctx context.Context, prompt string, onTool func
 	idleTicks := 0
 	for {
 		select {
-		case <-sctx.Done():
+		case <-ctx.Done():
 			return "", context.Canceled
 		case <-time.After(h.pollEvery):
 		}
@@ -183,7 +174,7 @@ func (h *antigravityHandle) Step(ctx context.Context, prompt string, onTool func
 				RunState string `json:"runState"`
 			} `json:"state"`
 		}
-		if err := h.rpc(sctx, "GetConversation", map[string]string{"conversationId": cid}, &got); err != nil {
+		if err := h.rpc(ctx, "GetConversation", map[string]string{"conversationId": cid}, &got); err != nil {
 			return "", err
 		}
 		switch got.State.RunState {
@@ -234,17 +225,6 @@ func (h *antigravityHandle) rpc(ctx context.Context, method string, in, out any)
 	return nil
 }
 
-func (h *antigravityHandle) Interrupt() bool {
-	h.mu.Lock()
-	c := h.cancel
-	h.mu.Unlock()
-	if c != nil {
-		c()
-		return true
-	}
-	return false
-}
-
 func (h *antigravityHandle) Configure(patch control.ConfigPatch) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -255,6 +235,5 @@ func (h *antigravityHandle) Configure(patch control.ConfigPatch) error {
 }
 
 func (h *antigravityHandle) Close() error {
-	h.Interrupt()
 	return nil
 }

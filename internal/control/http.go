@@ -91,6 +91,21 @@ func Handler(cp ControlPlane) http.Handler {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
+	mux.HandleFunc("GET /v1/record", func(w http.ResponseWriter, r *http.Request) {
+		rec, ok := cp.(interface {
+			Record(context.Context, string) ([]Standing, error)
+		})
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		out, err := rec.Record(r.Context(), r.URL.Query().Get("about"))
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, out)
+	})
 	mux.HandleFunc("GET /v1/cards", func(w http.ResponseWriter, r *http.Request) {
 		openOnly := r.URL.Query().Get("open") == "1" || r.URL.Query().Get("open") == "true"
 		cards, err := cp.ListCards(r.Context(), openOnly)
@@ -331,6 +346,13 @@ func (c *HTTPClient) Stop(ctx context.Context, agentID string) error {
 		agentID = "all"
 	}
 	return c.do(ctx, http.MethodDelete, "/v1/agents/"+url.PathEscape(agentID), nil, nil)
+}
+
+// Record is what each worker there has shown at work like about.
+func (c *HTTPClient) Record(ctx context.Context, about string) ([]Standing, error) {
+	var out []Standing
+	err := c.do(ctx, http.MethodGet, "/v1/record?about="+url.QueryEscape(about), nil, &out)
+	return out, err
 }
 
 func (c *HTTPClient) PublishCard(ctx context.Context, card WorkCard) (WorkCard, error) {

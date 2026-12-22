@@ -75,6 +75,7 @@ type CardReply struct {
 	Text   string   `json:"text,omitempty"`
 	Action string   `json:"action,omitempty"` // "approve", "revise", "stop", "undo", "undo_anyway", or ""
 	Mode   SendMode `json:"mode,omitempty"`   // defaults to ModeSteer
+	Wrong  bool     `json:"wrong,omitempty"`  // the result is not what it was said to be
 }
 
 // Additional FleetEvent kinds for WorkCards.
@@ -110,6 +111,9 @@ func (m *Manager) PublishCard(_ context.Context, card WorkCard) (WorkCard, error
 	m.cards[card.ID] = card
 	m.dropOldCardsLocked()
 	m.mu.Unlock()
+	if card.VerifyStatus == "pass" || card.VerifyStatus == "fail" {
+		m.record.judge(card.AgentID, now, card.VerifyStatus == "pass")
+	}
 	m.persist()
 
 	m.emit(FleetEvent{
@@ -191,6 +195,13 @@ func (m *Manager) ReplyCard(ctx context.Context, cardID string, reply CardReply)
 		if maker, err = m.deliver(ctx, card, reply); err != nil {
 			return WorkCard{}, fmt.Errorf("control: the reply did not reach the agent: %w", err)
 		}
+	}
+
+	switch {
+	case reply.Wrong || undone > 0:
+		m.record.judge(card.AgentID, card.CreatedAt, false)
+	case strings.EqualFold(strings.TrimSpace(reply.Action), "approve"):
+		m.record.judge(card.AgentID, card.CreatedAt, true)
 	}
 
 	now := time.Now()

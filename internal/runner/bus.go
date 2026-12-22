@@ -7,7 +7,6 @@ package runner
 import (
 	"context"
 	"fmt"
-	"sort"
 	"strings"
 	"sync"
 
@@ -59,6 +58,7 @@ func (f FuncDriver) Open(ctx context.Context, spec control.SpawnSpec, sessionID 
 type Bus struct {
 	mu          sync.RWMutex
 	drivers     map[string]Driver
+	order       []string // as they joined
 	defaultKind string
 }
 
@@ -97,27 +97,33 @@ func (b *Bus) Register(d Driver) {
 		return
 	}
 	b.mu.Lock()
-	b.drivers[strings.ToLower(strings.TrimSpace(d.Kind()))] = d
+	kind := strings.ToLower(strings.TrimSpace(d.Kind()))
+	if _, ok := b.drivers[kind]; !ok {
+		b.order = append(b.order, kind)
+	}
+	b.drivers[kind] = d
 	b.mu.Unlock()
 }
 
-// List returns availability metadata for all registered runners in deterministic order.
+// List returns availability metadata for all registered runners in the order they joined.
 func (b *Bus) List() []RunnerInfo {
 	b.mu.RLock()
 	out := make([]RunnerInfo, 0, len(b.drivers))
-	for _, d := range b.drivers {
-		out = append(out, d.Info())
+	for _, kind := range b.order {
+		out = append(out, b.drivers[kind].Info())
 	}
 	b.mu.RUnlock()
-	order := map[string]int{"axon": 0, "claude": 1, "codex": 2, "antigravity": 3}
-	sort.Slice(out, func(i, j int) bool {
-		oi, okI := order[out[i].Kind]
-		oj, okJ := order[out[j].Kind]
-		if okI && okJ {
-			return oi < oj
+	return out
+}
+
+// Ready names the runners that can work here now, the usual one first.
+func (b *Bus) Ready() []string {
+	var out []string
+	for _, r := range b.List() {
+		if r.Available {
+			out = append(out, r.Kind)
 		}
-		return out[i].Kind < out[j].Kind
-	})
+	}
 	return out
 }
 

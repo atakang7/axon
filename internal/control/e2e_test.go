@@ -16,13 +16,12 @@ import (
 )
 
 // fakeWorker simulates a real multi-step Axon agent executing slow tools,
-// honoring Interrupt(), Configure(), and Close() deterministically.
+// honoring Configure(), and Close() deterministically.
 type fakeWorker struct {
 	pid         int
 	sessionID   string
 	mu          sync.Mutex
 	cfg         SpawnSpec
-	stepCancel  context.CancelFunc
 	closed      atomic.Bool
 	stepCount   atomic.Int32
 	toolsRun    []string
@@ -37,15 +36,12 @@ func (f *fakeWorker) Step(ctx context.Context, prompt string, onTool func(name s
 	if f.failOn != "" && strings.Contains(prompt, f.failOn) {
 		return "", errors.New("simulated tool/model failure")
 	}
-	sctx, cancel := context.WithCancel(ctx)
 	f.mu.Lock()
-	f.stepCancel = cancel
 	f.promptsSeen = append(f.promptsSeen, prompt)
 	noReason := f.cfg.NoReasoning
 	mode := f.cfg.Mode
 	model := f.cfg.Model
 	f.mu.Unlock()
-	defer cancel()
 
 	// Simulate multi-step tool loop (read_file -> bash -> write_file).
 	tools := []string{"read_file", "bash", "write_file"}
@@ -58,7 +54,7 @@ func (f *fakeWorker) Step(ctx context.Context, prompt string, onTool func(name s
 			onTool(tn)
 		}
 		select {
-		case <-sctx.Done():
+		case <-ctx.Done():
 			return "", context.Canceled
 		case <-time.After(delay):
 		}
@@ -71,17 +67,6 @@ func (f *fakeWorker) Step(ctx context.Context, prompt string, onTool func(name s
 	}
 	n := f.stepCount.Add(1)
 	return fmt.Sprintf("done#%d session=%s no_reasoning=%v mode=%s model=%s prompt=%s", n, f.sessionID, noReason, mode, model, prompt), nil
-}
-
-func (f *fakeWorker) Interrupt() bool {
-	f.mu.Lock()
-	c := f.stepCancel
-	f.mu.Unlock()
-	if c != nil {
-		c()
-		return true
-	}
-	return false
 }
 
 func (f *fakeWorker) Configure(patch ConfigPatch) error {
@@ -104,7 +89,6 @@ func (f *fakeWorker) Configure(patch ConfigPatch) error {
 
 func (f *fakeWorker) Close() error {
 	f.closed.Store(true)
-	f.Interrupt()
 	return nil
 }
 

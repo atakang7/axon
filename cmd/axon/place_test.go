@@ -18,7 +18,6 @@ type idleWorker struct{}
 
 func (idleWorker) PID() int                                                   { return 1 }
 func (idleWorker) Step(context.Context, string, func(string)) (string, error) { return "ok", nil }
-func (idleWorker) Interrupt() bool                                            { return true }
 func (idleWorker) Configure(control.ConfigPatch) error                        { return nil }
 func (idleWorker) Close() error                                               { return nil }
 

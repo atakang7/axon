@@ -78,9 +78,6 @@ new part joins by listening. Where the code still falls short of it:
 - Agents and timers share one list and one stop, and a command on another
   machine ends with its agent. What agents do becomes news in one place and
   flows one way to voice, phone, site and editor.
-- A project is found four ways: the service's list, what the companion knows
-  about them, the scan for code sessions, and a terminal's own look at its
-  folder.
 
 Move one at a time, delete the old path in the same change, and keep the tests
 green. If the code grows, a layer was added, not a foundation.
@@ -98,6 +95,13 @@ way nobody checks that their alarm is set. So "done" is earned:
   "undo that" brings back exactly what was there, and says what it could not
   bring back.
 - **A false "done" is counted.** The target is zero.
+
+## Pieces fit like bricks
+
+Every piece has the same studs, so any piece fits any other. A new worker, room
+or sense joins by registering, and shows what it is good for by what it does.
+If code has to be written about a piece anywhere but in the piece, a stud is
+missing.
 
 ## The design standard
 
@@ -162,6 +166,11 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- **"No, do this instead" is never lost.** Said in the first instant after work started, before the worker had heard of it, the stop reached nobody and the old work went on. A stop now belongs to the work, not to the worker, so workers no longer need a stop of their own.
+- **Axon chooses who does the work by what each has done.** Everything went to one worker unless the user named another. Now every finished job is kept (who, how long, what it cost, whether it was right), and new work goes to whoever did best at work like it; among equals the quicker or cheaper one. "Right" comes from the proof, the checker, an undo and what the user says. A worker that cannot go on (no login, no quota) rests, and another carries on under the same name without the user hearing of it. Work of a kind that keeps going wrong is checked by a second agent unasked. Old jobs fade, like the scent on an ant trail. No worker is named in the choosing. Tried only with stand-ins: whether the choice is good with real workers is not proven, and a plan's remaining quota is learned only by running into it.
+- **Projects are found in one place.** The service, the companion, code sessions and terminals each looked for themselves; now they ask one list.
+- **Terminals announce themselves in one place.** One terminal was listed twice, and a message to one of the two never arrived.
+- **One kind of tool and one safe way to save a file**, instead of several of each.
 - **Setup is one button.** A new user met one of two walls of text, and the first told them to write a settings file that would not load. Now `axon setup` (or just `axon`) opens the browser, they press Authorize at OpenRouter, and the key comes back by itself. Settings are written only where there are none, and Axon starts with the computer. Without a browser they paste a short code. Tried from an empty home in a real terminal against a stand-in; the real OpenRouter page is not proven.
 - **A crash on another machine is always told.** One that came while the connection was down was lost; now reconnecting asks who is stuck, and tells it once. Looked at merging events and news too: news is already made only from events, so there is nothing to merge. The terminal's look at its inbox stays: three small file checks a second cost less than a file watcher per system.
 - **Windows: nothing escapes a stop.** A program started at the very moment its parent was stopped went on running. The parent now ends first, then its children, until none is left.

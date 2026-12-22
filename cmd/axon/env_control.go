@@ -23,7 +23,9 @@ import (
 // (axon, Claude Code, Codex, Antigravity), proof after each turn, the other
 // machines, state that survives a restart, and cycles on top.
 func newEnvControl(opts envFlags, axonWorkers control.WorkerFactory, stateDir string) (*control.Manager, *cycle.Engine) {
-	mgr := control.NewManager(opts.name, runner.NewStandardBus(axonWorkers, opts.folder).Factory())
+	bus := runner.NewStandardBus(axonWorkers, opts.folder)
+	mgr := control.NewManager(opts.name, bus.Factory())
+	mgr.SetRunners(bus.Ready)
 	if stateDir != "" {
 		st, err := state.Open(stateDir)
 		if err == nil {
@@ -37,6 +39,9 @@ func newEnvControl(opts envFlags, axonWorkers control.WorkerFactory, stateDir st
 	mgr.SetProofHook(envProofHook(opts.folder))
 	if stateDir != "" {
 		mgr.KeepCopies(&undo.Store{Dir: filepath.Join(stateDir, "copies"), Not: []string{opts.folder, filepath.Join(opts.folder, "projects")}}, workFolder(opts.folder))
+	}
+	if stateDir != "" {
+		mgr.KeepRecord(filepath.Join(stateDir, "record.json"))
 	}
 	mgr.SetPeerDiscovery(envPeers(opts))
 	resolve := func(ctx context.Context, machine string) control.ControlPlane {

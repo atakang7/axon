@@ -41,7 +41,6 @@ func (w *envCycleWorker) Step(_ context.Context, prompt string, _ func(string)) 
 	}
 	return "VERDICT: PASS", nil
 }
-func (w *envCycleWorker) Interrupt() bool                     { return false }
 func (w *envCycleWorker) Configure(control.ConfigPatch) error { return nil }
 func (w *envCycleWorker) Close() error                        { return nil }
 

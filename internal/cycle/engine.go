@@ -310,7 +310,7 @@ func (e *Engine) runLoop(ctx context.Context, mc *managedCycle, builder, verifie
 		e.save()
 
 		// Step A: Builder Turn
-		bState, err := e.runAndWaitTurn(ctx, builder, verifier, nextBuildPrompt)
+		bState, err := e.runAndWaitTurn(ctx, builder, verifier, nextBuildPrompt, specSnap.Goal, round > 1)
 		if err != nil {
 			e.giveUp(mc, builder, fmt.Sprintf("builder round %d", round), err)
 			return
@@ -327,7 +327,7 @@ func (e *Engine) runLoop(ctx context.Context, mc *managedCycle, builder, verifie
 
 		// Step B: Verifier Turn (receives full Proof Handoff Packet!)
 		verifyPrompt := buildVerifierPrompt(specSnap.Goal, round, specSnap.MaxRounds, bState, lastCard)
-		vState, err := e.runAndWaitTurn(ctx, verifier, builder, verifyPrompt)
+		vState, err := e.runAndWaitTurn(ctx, verifier, builder, verifyPrompt, specSnap.Goal, false)
 		if err != nil {
 			e.giveUp(mc, builder, fmt.Sprintf("verifier round %d", round), err)
 			return
@@ -384,8 +384,8 @@ func (e *Engine) runLoop(ctx context.Context, mc *managedCycle, builder, verifie
 
 // runAndWaitTurn gives who a prompt and waits for the answer. It looks often at
 // first and then once a second, and a machine that drops off the network for a
-// moment is waited for.
-func (e *Engine) runAndWaitTurn(ctx context.Context, who, partner member, prompt string) (control.AgentState, error) {
+// moment is waited for. wrong says that who's last answer was not right.
+func (e *Engine) runAndWaitTurn(ctx context.Context, who, partner member, prompt, about string, wrong bool) (control.AgentState, error) {
 	pause, heard := e.pollDur, time.Now()
 	look := func(m member) (control.AgentState, error) {
 		for {
@@ -407,7 +407,7 @@ func (e *Engine) runAndWaitTurn(ctx context.Context, who, partner member, prompt
 	if err != nil {
 		return before, err
 	}
-	if _, err := who.Send(ctx, who.id, control.SendRequest{Prompt: prompt, Mode: control.ModeQueue, Continues: true}); err != nil {
+	if _, err := who.Send(ctx, who.id, control.SendRequest{Prompt: prompt, Mode: control.ModeQueue, Continues: true, About: about, Wrong: wrong}); err != nil {
 		if errors.Is(err, control.ErrNotFound) {
 			err = errLetGo
 		}

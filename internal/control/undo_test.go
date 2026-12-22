@@ -18,7 +18,6 @@ import (
 type writer struct {
 	dir   string
 	heard chan string
-	stop  chan struct{}
 }
 
 func (w *writer) PID() int { return 1 }
@@ -27,20 +26,10 @@ func (w *writer) Step(ctx context.Context, p string, _ func(string)) (string, er
 	_ = os.WriteFile(filepath.Join(w.dir, "a.txt"), []byte(word), 0o600)
 	w.heard <- p
 	if word == "hang" {
-		select {
-		case <-w.stop:
-		case <-ctx.Done():
-		}
+		<-ctx.Done()
 		return "", context.Canceled
 	}
 	return "Wrote " + word, nil
-}
-func (w *writer) Interrupt() bool {
-	select {
-	case w.stop <- struct{}{}:
-	default:
-	}
-	return true
 }
 func (w *writer) Configure(ConfigPatch) error { return nil }
 func (w *writer) Close() error                { return nil }
@@ -50,7 +39,7 @@ func TestUndoTakesBackAResult(t *testing.T) {
 		t.Skip("no git")
 	}
 	ctx, dir := context.Background(), t.TempDir()
-	w := &writer{dir: dir, heard: make(chan string, 9), stop: make(chan struct{})}
+	w := &writer{dir: dir, heard: make(chan string, 9)}
 	m := NewManager("pc", func(context.Context, SpawnSpec, string) (WorkerHandle, error) { return w, nil })
 	m.KeepCopies(&undo.Store{Dir: t.TempDir()}, nil)
 	m.SetProofHook(func(_ context.Context, _ AgentState, turn Turn) *WorkCard {
