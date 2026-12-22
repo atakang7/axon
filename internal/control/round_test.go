@@ -41,3 +41,34 @@ func TestAStepIsNoResultWhenTheUserSpeaksAsItEnds(t *testing.T) {
 		}
 	}
 }
+
+// The clock of a computer can be set back, and on Windows it stands still for
+// milliseconds. The result before must not pass for this one.
+func TestEveryPieceOfWorkHasItsResultWhateverTheClockSays(t *testing.T) {
+	ctx := context.Background()
+	w := &writer{dir: t.TempDir(), heard: make(chan string, 9)}
+	m := NewManager("pc", func(context.Context, SpawnSpec, string) (WorkerHandle, error) { return w, nil })
+	defer m.Stop(ctx, "all")
+	m.SetProofHook(func(_ context.Context, _ AgentState, turn Turn) *WorkCard { return &WorkCard{Headline: turn.Reply} })
+	a, err := m.Spawn(ctx, SpawnSpec{Name: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for n, prompt := range []string{"write one", "write two"} {
+		if _, err := m.Send(ctx, a.ID, SendRequest{Prompt: prompt}); err != nil {
+			t.Fatal(err)
+		}
+		var cards []WorkCard
+		for end := time.Now().Add(5 * time.Second); len(cards) <= n; time.Sleep(5 * time.Millisecond) {
+			if cards, _ = m.ListCards(ctx, false); time.Now().After(end) {
+				t.Fatalf("%d results after %q", len(cards), prompt)
+			}
+		}
+		m.mu.Lock()
+		for id, c := range m.cards {
+			c.CreatedAt = c.CreatedAt.Add(time.Hour)
+			m.cards[id] = c
+		}
+		m.mu.Unlock()
+	}
+}

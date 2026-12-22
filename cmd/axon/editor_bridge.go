@@ -169,16 +169,15 @@ func runEditorBridgeWithIO(in io.Reader, out io.Writer, cfg config.Config, setti
 			lines <- append([]byte(nil), scanner.Bytes()...)
 		}
 	}()
-	voiceCtx, stopVoice := context.WithCancel(context.Background())
-	defer stopVoice()
 	fromVoice := make(chan voiceRequest)
-	go watchVoiceInbox(voiceCtx, func() voicePresence {
+	stopVoice := watchVoiceInbox(context.Background(), func() voicePresence {
 		b.mu.Lock()
 		busy := b.busy
 		b.mu.Unlock()
 		cwd, _ := os.Getwd()
 		return voicePresence{PID: os.Getpid(), Cwd: cwd, Topic: sessionTopic(b.agent.SessionPath(), cwd), Busy: busy}
 	}, fromVoice)
+	defer stopVoice()
 	free := make(chan struct{}, 1) // a turn ended
 	for {
 		var r editorRequest

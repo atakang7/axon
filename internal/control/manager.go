@@ -685,7 +685,7 @@ func (m *Manager) runWorkerLoop(w *managedWorker) {
 		w.endTurn = cancel // from here on a stop counts, also before the worker heard of the work
 		w.mu.Unlock()
 
-		turnStartedAt := time.Now()
+		turnStartedAt, from := time.Now(), m.seq.Add(1)
 		m.emit(FleetEvent{
 			Kind:    EventTurnStarted,
 			AgentID: agentID,
@@ -787,11 +787,11 @@ func (m *Manager) runWorkerLoop(w *managedWorker) {
 
 		// If the runner didn't publish a WorkCard manually during this turn, let
 		// the platform ProofHook package a verified WorkBlock automatically.
-		m.maybeCollectProof(wctx, w, stSnap, Turn{Prompt: next.prompt, Reply: reply}, turnStartedAt)
+		m.maybeCollectProof(wctx, w, stSnap, Turn{Prompt: next.prompt, Reply: reply}, from)
 	}
 }
 
-func (m *Manager) maybeCollectProof(ctx context.Context, w *managedWorker, st AgentState, t Turn, since time.Time) {
+func (m *Manager) maybeCollectProof(ctx context.Context, w *managedWorker, st AgentState, t Turn, from uint64) {
 	after := m.seeChanges(ctx, st, &t)
 	before := st.Before
 	if after == "" {
@@ -801,7 +801,7 @@ func (m *Manager) maybeCollectProof(ctx context.Context, w *managedWorker, st Ag
 	hook := m.proofHook
 	alreadyPublished := false
 	for id, c := range m.cards {
-		if !c.CreatedAt.Before(since) && (strings.EqualFold(c.AgentID, st.ID) || (st.Name != "" && strings.EqualFold(c.AgentID, st.Name))) {
+		if c.nth > from && (strings.EqualFold(c.AgentID, st.ID) || (st.Name != "" && strings.EqualFold(c.AgentID, st.Name))) {
 			alreadyPublished = true
 			c.Before, c.After = before, after // it can be undone like any other
 			m.cards[id] = c

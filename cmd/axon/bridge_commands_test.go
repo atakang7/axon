@@ -58,6 +58,9 @@ type bridgeTest struct {
 	msgs chan map[string]any
 	done chan error
 	id   int
+
+	once sync.Once
+	err  error
 }
 
 func startBridge(t *testing.T, cfg config.Config, settings axon.Settings, side sideModels, trace *ui.TraceLog) *bridgeTest {
@@ -84,6 +87,7 @@ func startBridge(t *testing.T, cfg config.Config, settings axon.Settings, side s
 			}
 		}
 	}()
+	t.Cleanup(func() { _ = b.close() }) // it writes to the test's folder until it is gone
 	b.until("ready")
 	return b
 }
@@ -140,10 +144,13 @@ func (b *bridgeTest) fails(req map[string]any, want string) {
 }
 
 func (b *bridgeTest) close() error {
-	_ = b.in.Close()
-	for range b.msgs {
-	}
-	return <-b.done
+	b.once.Do(func() {
+		_ = b.in.Close()
+		for range b.msgs {
+		}
+		b.err = <-b.done
+	})
+	return b.err
 }
 
 // bridgeSettings points a "fake" provider at the fake LLM through a path

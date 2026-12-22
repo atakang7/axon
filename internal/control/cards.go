@@ -43,6 +43,8 @@ type Artifact struct {
 // milestones, screenshots, previews, or decisions to ANY surface (Voice, Web
 // Board, VS Code, phone).
 type WorkCard struct {
+	nth uint64 // counts up as they are published: a clock can stand still or go back
+
 	ID           string     `json:"id"`
 	AgentID      string     `json:"agent_id,omitempty"`
 	Runner       string     `json:"runner,omitempty"` // "axon", "claude", "codex", "antigravity"
@@ -94,9 +96,9 @@ func (m *Manager) PublishCard(_ context.Context, card WorkCard) (WorkCard, error
 		return WorkCard{}, ErrNoHeadline
 	}
 	now := time.Now()
-	n := m.seq.Add(1)
+	card.nth = m.seq.Add(1)
 	if card.ID == "" {
-		card.ID = fmt.Sprintf("card-%d", n)
+		card.ID = fmt.Sprintf("card-%d", card.nth)
 	}
 	if card.Kind == "" {
 		card.Kind = CardDone

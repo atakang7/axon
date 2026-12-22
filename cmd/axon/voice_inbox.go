@@ -35,9 +35,22 @@ func voicePath(pid int, suffix string) string {
 }
 
 // watchVoiceInbox keeps this process's presence current and sends each
-// request it finds to out while idle() holds. It stops when ctx ends and
-// removes its files.
-func watchVoiceInbox(ctx context.Context, presence func() voicePresence, out chan<- voiceRequest) {
+// request it finds to out while idle() holds. The returned stop ends it and
+// comes back once its files are gone.
+func watchVoiceInbox(ctx context.Context, presence func() voicePresence, out chan<- voiceRequest) (stop func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	gone := make(chan struct{})
+	go func() {
+		defer close(gone)
+		voiceInbox(ctx, presence, out)
+	}()
+	return func() {
+		cancel()
+		<-gone
+	}
+}
+
+func voiceInbox(ctx context.Context, presence func() voicePresence, out chan<- voiceRequest) {
 	_ = os.MkdirAll(voiceDir(), 0o700)
 	pid := os.Getpid()
 	me, in := voicePath(pid, ".json"), voicePath(pid, ".in.json")

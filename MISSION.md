@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- A result could go missing: whether a piece of work already had its result was read off the clock, and a clock can be set back or, on Windows, stand still for some milliseconds. The result before then passed for this one. Results are now counted as they come.
+- An editor or terminal that closed did not wait for its voice inbox to clean up, so voice could go on seeing it as open. Closing now waits for that.
 - **A lost internet connection blamed the workers.** A worker that failed because the computer was offline was marked down, the next one got the work and failed too, and it ended in "Shall I try again?". Now, when a worker fails and the connection it had is gone, the work waits and the same worker goes on by itself once it is back; it can still be stopped or changed meanwhile. A connection that was never seen counts as an ordinary failure, so a blocked check cannot make work wait for ever. Tested with a real daemon and a fake worker; not with a real cable.
 
 - **A worker at its limit was a dead end when the user had chosen it.** They read "It stopped: You have hit your usage limit" and there was nothing to say yes to. Now it asks "Shall Axon carry on instead?" (or check instead), and a plain yes hands the same work over, still checked, without the AI. Never without that yes. With nobody else there it asks whether to try again. A failure is now an ordinary result like any other, so the second way of telling it is gone. Two whole-path tests cover it: a worker Axon picked is replaced without a word, one the user picked after one question.

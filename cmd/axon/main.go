@@ -301,7 +301,7 @@ func runInteractive(cfg config.Config, settings axon.Settings, model axon.Model,
 	defer stopVoice()
 	var voiceBusy atomic.Bool
 	fromVoice := make(chan voiceRequest)
-	go watchVoiceInbox(voiceCtx, func() voicePresence {
+	stopInbox := watchVoiceInbox(voiceCtx, func() voicePresence {
 		cwd, _ := os.Getwd()
 		return voicePresence{
 			PID:   os.Getpid(),
@@ -310,6 +310,7 @@ func runInteractive(cfg config.Config, settings axon.Settings, model axon.Model,
 			Busy:  voiceBusy.Load(),
 		}
 	}, fromVoice)
+	defer stopInbox()
 	go func() {
 		for {
 			select {
