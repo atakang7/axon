@@ -160,14 +160,24 @@ func (p *Phone) serve(ctx context.Context, chat Chat, pair Pairing) {
 				continue // "stop" is about all that was said before it
 			}
 			after = e.Mark
-			p.handled(pair, after) // first: never do a thing twice
+			// Before anything is done about it: never do a thing twice.
+			handle := func() bool {
+				if p.after(pair) >= e.Mark {
+					return false // another machine was faster
+				}
+				p.handled(pair, e.Mark)
+				return true
+			}
 			switch {
 			case e.ID == "":
+				handle()
 			case e.Feel != 0:
-				p.felt(ctx, chat, e)
+				if handle() {
+					p.felt(ctx, chat, e)
+				}
 			default:
-				if last := p.heard(ctx, chat, e); last > after {
-					after = last
+				after = max(after, p.heard(ctx, chat, e, handle))
+				if ctx.Err() == nil && p.after(pair) < after {
 					p.handled(pair, after)
 				}
 			}
@@ -240,7 +250,7 @@ func (p *Phone) tell(ctx, turn context.Context, chat Chat, n feedback.News) {
 
 // heard answers one message. It returns the mark of a "stop" that came
 // meanwhile, or 0.
-func (p *Phone) heard(ctx context.Context, chat Chat, m Event) (stopped int64) {
+func (p *Phone) heard(ctx context.Context, chat Chat, m Event, handle func() bool) (stopped int64) {
 	busy := make(chan struct{})
 	defer close(busy)
 	p.mu.Lock()
@@ -291,6 +301,11 @@ func (p *Phone) heard(ctx context.Context, chat Chat, m Event) (stopped int64) {
 		return
 	}
 
+	// Listening and fetching change nothing, so if Axon ended meanwhile the next
+	// one does them again.
+	if !handle() {
+		return
+	}
 	about, ok := result{}, false
 	if m.ReplyTo != "" {
 		about, ok = p.about(m.ReplyTo)

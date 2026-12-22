@@ -193,3 +193,62 @@ func TestHeldForTooLongIsSaid(t *testing.T) {
 		t.Error("still held")
 	}
 }
+
+// Axon can end at any moment while it thinks. Before it has done anything the
+// next one simply goes on. After that the user hears it, and nothing is done
+// twice.
+func TestAxonEndsWhileItThinks(t *testing.T) {
+	for _, c := range []struct {
+		begun bool
+		want  string
+		asked int
+	}{{false, "done", 1}, {true, "in the middle of what you asked: “make it blue”", 0}} {
+		m, start, file := newSlowMind(t, time.Hour)
+		p := start()
+		thinks := make(chan struct{})
+		p.think = func(ctx context.Context, _ string) (string, error) {
+			if c.begun {
+				p.begin()
+			}
+			close(thinks)
+			<-ctx.Done() // the power goes: nobody hears of an answer
+			return "", ctx.Err()
+		}
+		ctx, off := context.WithCancel(t.Context())
+		gone := make(chan struct{})
+		go func() { _, _ = p.Ask(ctx, "make it blue"); close(gone) }()
+		<-thinks
+		if err := p.change(func(k *heldWords) { k.Said = append(k.Said, heldWord{Text: "and the shop?", At: time.Now()}) }); err != nil {
+			t.Fatal(err)
+		}
+		off()
+		<-gone
+		start()
+		m.hears(t, c.want)
+		if c.begun {
+			m.hears(t, "done") // what nobody had begun on is still answered
+		}
+		m.again(0)
+		if n := strings.Count(strings.Join(m.asked, ""), "make it blue"); n != c.asked {
+			t.Errorf("begun %v: thought about it %d times, want %d", c.begun, n, c.asked)
+		}
+		if b, _ := os.ReadFile(file); strings.Contains(string(b), "blue") || strings.Contains(string(b), "shop") {
+			t.Errorf("still held: %s", b)
+		}
+	}
+}
+
+// What comes in while an answer is being found is not let go of with it.
+func TestWordsThatComeInMeanwhileAreKept(t *testing.T) {
+	_, start, _ := newSlowMind(t, time.Hour)
+	p := start()
+	p.think = func(context.Context, string) (string, error) {
+		return "done", p.change(func(k *heldWords) { k.Said = append(k.Said, heldWord{Text: "and the shop?", At: time.Now()}) })
+	}
+	if got, err := p.Ask(t.Context(), "make it blue"); err != nil || got != "done" {
+		t.Fatalf("%q, %v", got, err)
+	}
+	if said := p.said(); len(said) != 1 || said[0].Text != "and the shop?" {
+		t.Errorf("held: %v", said)
+	}
+}

@@ -102,6 +102,7 @@ func newPhone(ctx context.Context, mgr *control.Manager, router *feedback.Router
 		}
 		return p // replies still work: they need no model
 	}
+	var held *patient
 	think := func(ctx context.Context, text string) (string, error) {
 		ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 		defer cancel()
@@ -113,7 +114,7 @@ func newPhone(ctx context.Context, mgr *control.Manager, router *feedback.Router
 		}
 		// "Carry on with that page" means the one they left open.
 		hub.see(user.last(ctx))
-		res, err := brain.HandleStream(ctx, text, func(string) {}, func(string) {})
+		res, err := brain.HandleStream(ctx, text, func(string) {}, func(string) { held.begin() })
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "axon env: phone:", err)
 			if len(res.ToolsUsed) > 0 {
@@ -128,7 +129,7 @@ func newPhone(ctx context.Context, mgr *control.Manager, router *feedback.Router
 		defer cancel()
 		return transcribe(ctx, hub.key, ogg)
 	}
-	held := newPatient(ctx, filepath.Join(envStateDir(), "asked.json"), think, p.Hear, func(line string, told func()) {
+	held = newPatient(ctx, filepath.Join(envStateDir(), "asked.json"), think, p.Hear, func(line string, told func()) {
 		router.Remind(line, time.Now(), told)
 	})
 	p.Ask, p.Keep, router.Held = held.Ask, held.KeepNote, held

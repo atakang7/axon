@@ -372,3 +372,45 @@ func TestTheAnswerComesBeforeTheNews(t *testing.T) {
 		t.Errorf("the phone shows %q", said)
 	}
 }
+
+// Axon ends while it listens to a voice note: the next one hears it. Before,
+// the note counted as handled and nobody ever answered it.
+func TestAVoiceNoteOutlivesTheAxonThatHeardIt(t *testing.T) {
+	fast(t)
+	g := newPlace()
+	p := &Phone{Feedback: &fakeFeedback{news: make(chan feedback.News), said: make(chan feedback.Words, 9)}, Known: stream.New(), Name: "pc", Kinds: g.kinds()}
+	if err := Connect(t.Context(), g.kinds()[1], "T", p.Known, func(string) {}); err != nil {
+		t.Fatal(err)
+	}
+	listens := make(chan struct{})
+	p.Hear = func(ctx context.Context, _ []byte) (string, error) {
+		close(listens)
+		<-ctx.Done()
+		return "", ctx.Err()
+	}
+	ctx, off := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { p.Run(ctx); close(done) }()
+	g.ups <- Event{Mark: 9, ID: "9", Voice: "note"}
+	<-listens
+	off()
+	<-done
+
+	next := &Phone{Feedback: p.Feedback, Known: p.Known, Name: p.Name, Kinds: p.Kinds}
+	next.Hear = func(context.Context, []byte) (string, error) { return "make it blue", nil }
+	asked := make(chan string, 9)
+	next.Ask = func(_ context.Context, text string) (string, error) { asked <- text; return "On it.", nil }
+	start(t, next)
+	select {
+	case got := <-asked:
+		if got != "make it blue" {
+			t.Fatalf("asked %q", got)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("the voice note is lost")
+	}
+	time.Sleep(50 * time.Millisecond)
+	if len(asked) != 0 {
+		t.Fatal("asked twice")
+	}
+}

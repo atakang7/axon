@@ -47,9 +47,27 @@ func TestThePhoneNeedNotAskTwice(t *testing.T) {
 	tg.reads(t, holdingLine)
 	d.off()
 	away.Store(false)
-	startAxonEnvAt(t, "pc", e.work, at)
+	d = startAxonEnvAt(t, "pc", e.work, at)
 	tg.reads(t, "Paris it is.")
-	if b, _ := os.ReadFile(filepath.Join(e.userDir, "env-state", "asked.json")); strings.Contains(string(b), "France") {
+
+	// The power goes while it is thinking.
+	thinks, hold := make(chan struct{}, 9), make(chan struct{})
+	var slow atomic.Bool
+	slow.Store(true)
+	e.llm.reply = func(int, map[string]any) []string {
+		if slow.Swap(false) {
+			thinks <- struct{}{}
+			<-hold
+		}
+		return []string{textChunk("Rome it is."), usageChunk(5, 5)}
+	}
+	tg.say("and of Italy?", 0)
+	<-thinks
+	d.off()
+	close(hold)
+	startAxonEnvAt(t, "pc", e.work, at)
+	tg.reads(t, "Rome it is.")
+	if b, _ := os.ReadFile(filepath.Join(e.userDir, "env-state", "asked.json")); strings.Contains(string(b), "France") || strings.Contains(string(b), "Italy") {
 		t.Errorf("still held: %s", b)
 	}
 }

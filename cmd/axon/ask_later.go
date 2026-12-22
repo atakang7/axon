@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -17,8 +18,9 @@ import (
 	"github.com/atakang7/axon/v2/internal/phone"
 )
 
-// patient answers the user, and holds on to what they said while the model
-// cannot be reached, so they never have to say it twice.
+// patient answers the user, and holds on to what they said until it is answered,
+// so they never have to say it twice: not when the model cannot be reached, and
+// not when Axon ends while it thinks.
 type patient struct {
 	// think answers. An error means nothing was done.
 	think func(ctx context.Context, text string) (string, error)
@@ -32,12 +34,14 @@ type patient struct {
 	gone chan struct{}   // closed when run has ended
 	end  context.Context // of the daemon
 
-	mu   sync.Mutex
-	kept heldWords
+	mu       sync.Mutex
+	kept     heldWords
+	thinking int // how many of the held words are being answered
 }
 
 type heldWords struct {
 	Said   []heldWord `json:"said,omitempty"`
+	Begun  int        `json:"begun,omitempty"`  // this many of them were being acted on
 	Answer string     `json:"answer,omitempty"` // found, and not told yet
 }
 
@@ -62,7 +66,7 @@ func newPatient(ctx context.Context, file string, think func(context.Context, st
 	if b, err := os.ReadFile(file); err == nil {
 		_ = json.Unmarshal(b, &p.kept)
 	}
-	go p.run()
+	go p.run(len(p.kept.Said) > 0)
 	return p
 }
 
@@ -74,27 +78,68 @@ func (p *patient) Ask(ctx context.Context, text string) (string, error) {
 	case <-ctx.Done():
 		return "", ctx.Err()
 	}
-	held := p.said()
+	held := p.open()
 	if len(held) > 0 && phone.IsStop(text) {
 		p.change(func(k *heldWords) { k.Said = nil })
 		return "Stopped. I let go of what you said before, too.", nil
 	}
-	now := heldWord{Text: text, At: time.Now()}
-	answer, err := p.answer(ctx, append(held, now))
+	now, before := heldWord{Text: text, At: time.Now()}, len(held)
+	safe := p.change(func(k *heldWords) { k.Said = slices.Insert(k.Said, before, now) }) == nil
+	held = append(held, now)
+	saved := before
+	if safe {
+		saved++
+	}
+	answer, err := p.answer(ctx, held)
+	var half *halfDone
 	switch {
-	case err == nil:
-		p.change(func(k *heldWords) { k.Said = nil })
-		return answer, nil
-	case ctx.Err() != nil:
-		if errors.Is(context.Cause(ctx), phone.ErrStopped) {
-			p.change(func(k *heldWords) { k.Said = nil })
-		}
+	case err == nil, errors.Is(context.Cause(ctx), phone.ErrStopped):
+		p.drop(0, saved)
+		return answer, err
+	case ctx.Err() != nil: // Axon is ending: the next one goes on with it
+		p.nudge()
 		return "", err
-	case !passes(err) || p.change(func(k *heldWords) { k.Said = append(k.Said, now) }) != nil:
+	case errors.As(err, &half):
+		p.drop(0, saved)
+		return "", errors.New(whyNot(err))
+	case !passes(err) || !safe:
+		p.drop(before, saved)
 		return "", errors.New(whyNot(err))
 	}
 	p.nudge()
 	return holdingLine, nil
+}
+
+// begin is called before the first thing is done about what is being answered.
+// From then on it is not done again from the start.
+func (p *patient) begin() {
+	p.mu.Lock()
+	n := p.thinking
+	p.mu.Unlock()
+	_ = p.change(func(k *heldWords) { k.Begun = n })
+}
+
+// drop lets go of the held words from one place to another. What came in after
+// them is still to be answered.
+func (p *patient) drop(from, to int) {
+	_ = p.change(func(k *heldWords) {
+		to = min(to, len(k.Said))
+		k.Said, k.Begun = slices.Delete(k.Said, min(from, to), to), 0
+	})
+}
+
+// open returns what is held and not begun. If Axon ended in the middle of doing
+// something, the user hears that first.
+func (p *patient) open() []heldWord {
+	p.mu.Lock()
+	n := min(p.kept.Begun, len(p.kept.Said))
+	p.mu.Unlock()
+	if n > 0 {
+		cut := p.said()[:n]
+		p.drop(0, n)
+		p.tell("I was cut off in the middle of what you asked: "+quoted(cut)+". Some of it may be done and some not. Ask me what is under way.", nil)
+	}
+	return p.said()
 }
 
 // KeepNote holds a voice note that could not be heard, and returns what to
@@ -131,8 +176,8 @@ func (p *patient) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		said := []heldWord{}
 		select {
 		case p.one <- struct{}{}:
-			said = append(said, p.said()...)
-			p.change(func(k *heldWords) { k.Said = nil })
+			said = append(said, p.open()...)
+			p.drop(0, len(said))
 			<-p.one
 		default: // it is being answered this moment
 		}
@@ -182,6 +227,9 @@ func (p *patient) answer(ctx context.Context, held []heldWord) (string, error) {
 	if err := hearAll(ctx, held, p.hear); err != nil {
 		return "", err
 	}
+	p.mu.Lock()
+	p.thinking = len(held)
+	p.mu.Unlock()
 	return p.think(ctx, inOne(held))
 }
 
@@ -211,14 +259,18 @@ func hearAll(ctx context.Context, held []heldWord, hear func(context.Context, []
 	return nil
 }
 
-// run sleeps until something is held, and then tries until it is answered.
-func (p *patient) run() {
+// run sleeps until something is held, and then tries until it is answered. What
+// was left by an Axon that ended is tried at once.
+func (p *patient) run(left bool) {
 	defer close(p.gone)
 	p.mu.Lock()
 	answer := p.kept.Answer
 	p.mu.Unlock()
 	if answer != "" {
 		p.give(answer)
+	}
+	if left {
+		p.retry()
 	}
 	wait := askAgain
 	for {
@@ -242,7 +294,7 @@ func (p *patient) run() {
 func (p *patient) retry() time.Duration {
 	p.one <- struct{}{}
 	defer func() { <-p.one }()
-	held := p.said()
+	held := p.open()
 	if len(held) == 0 {
 		return 0
 	}
@@ -252,14 +304,20 @@ func (p *patient) retry() time.Duration {
 	}
 	answer, err := p.answer(p.end, held)
 	var he *httpStatusErr
+	var half *halfDone
 	switch {
-	case p.end.Err() != nil:
 	case err == nil:
 		if answer = strings.TrimSpace(answer); answer == "" {
 			answer = "What you asked for is done."
 		}
-		p.change(func(k *heldWords) { *k = heldWords{Answer: answer} })
+		_ = p.change(func(k *heldWords) {
+			k.Said, k.Begun, k.Answer = slices.Delete(k.Said, 0, min(len(held), len(k.Said))), 0, answer
+		})
 		p.give(answer)
+	case p.end.Err() != nil: // the next Axon goes on with it
+	case errors.As(err, &half):
+		_ = p.change(func(k *heldWords) { k.Begun = len(held) })
+		p.open()
 	case !passes(err):
 		p.giveUp(held, "")
 		p.tell(whyNot(err), nil)
@@ -280,22 +338,28 @@ func (p *patient) give(answer string) {
 }
 
 func (p *patient) giveUp(held []heldWord, why string) {
-	p.change(func(k *heldWords) { k.Said = nil })
-	what := []rune(held[0].Text)
-	if len(what) > 100 {
-		what = append(what[:100], '…')
-	}
-	line := fmt.Sprintf("I never got to what you asked: “%s”", string(what))
-	if held[0].Note != nil {
-		line = "I never got to hear your voice note"
-	}
-	if n := len(held) - 1; n > 0 {
-		line += fmt.Sprintf(", and %d more", n)
-	}
+	p.drop(0, len(held))
+	line := "I never got to what you asked: " + quoted(held)
 	if why != "" {
 		line += ". For hours " + why
 	}
 	p.tell(line+". Nothing was done.", nil)
+}
+
+// quoted is what was said, short enough to hear.
+func quoted(held []heldWord) string {
+	what := []rune(held[0].Text)
+	if len(what) > 100 {
+		what = append(what[:100], '…')
+	}
+	line := "“" + string(what) + "”"
+	if held[0].Note != nil {
+		line = "your voice note"
+	}
+	if n := len(held) - 1; n > 0 {
+		line += fmt.Sprintf(", and %d more", n)
+	}
+	return line
 }
 
 func (p *patient) said() []heldWord {
@@ -309,9 +373,10 @@ func (p *patient) said() []heldWord {
 func (p *patient) change(edit func(*heldWords)) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	next := heldWords{append([]heldWord(nil), p.kept.Said...), p.kept.Answer}
+	next := p.kept
+	next.Said = slices.Clone(next.Said)
 	edit(&next)
-	if len(next.Said) == len(p.kept.Said) && next.Answer == p.kept.Answer {
+	if len(next.Said) == len(p.kept.Said) && next.Answer == p.kept.Answer && next.Begun == p.kept.Begun {
 		return nil
 	}
 	b, err := json.Marshal(next)
