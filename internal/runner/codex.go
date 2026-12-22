@@ -115,10 +115,10 @@ func (h *codexHandle) Step(ctx context.Context, prompt string, onTool func(strin
 	}
 	out := strings.TrimSpace(strings.Join(messages, "\n\n"))
 	if failure != "" {
-		return "", errors.New("codex: " + failure)
+		return "", stopped("Codex", "codex login", failure)
 	}
 	if waitErr != nil && !completed { // died before finishing the turn
-		return "", errors.New("codex: " + exitReason(stderr, out, waitErr))
+		return "", stopped("Codex", "codex login", exitReason(stderr, out, waitErr))
 	}
 	return out, nil
 }

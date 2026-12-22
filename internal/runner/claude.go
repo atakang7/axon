@@ -144,10 +144,10 @@ func (h *claudeHandle) Step(ctx context.Context, prompt string, onTool func(stri
 		out = strings.TrimSpace(textAccum.String())
 	}
 	if failure != "" {
-		return "", errors.New("claude: " + failure)
+		return "", stopped("Claude", "claude /login", failure)
 	}
 	if waitErr != nil && finalResult == "" { // died before finishing the turn
-		return "", errors.New("claude: " + exitReason(stderr, out, waitErr))
+		return "", stopped("Claude", "claude /login", exitReason(stderr, out, waitErr))
 	}
 	return out, nil
 }

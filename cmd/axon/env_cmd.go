@@ -63,6 +63,11 @@ func runEnv(args []string) error {
 	startAutoUpdate()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
+	ln, err := axon.ListenEnv(opts.listen)
+	if err != nil {
+		return err
+	}
+	defer ln.Close()
 	mgr, cycles := newEnvControl(opts, newControlWorkerFactory(opts.folder), envStateDir())
 	work := feedback.Mesh{Manager: mgr}
 	router := feedback.New(work)
@@ -113,7 +118,7 @@ func runEnv(args []string) error {
 		return d.Busy() + int64(workingAgents(mgr)+cycles.Running())
 	})
 	fmt.Fprintf(os.Stderr, "axon env %q %s on %s, folder %s\n", d.Name, version, opts.listen, d.Folder)
-	if err := axon.ServeEnv(ctx, d, opts.listen); err != nil {
+	if err := d.Serve(ctx, ln); err != nil {
 		return err
 	}
 	if exe := swapped(); exe != "" {

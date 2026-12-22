@@ -579,9 +579,32 @@ func haveTool(bin string) bool {
 	return false
 }
 
-// ServeEnv runs the daemon until ctx ends. Exec is the whole machine, so
-// every request but /status passes auth.
+// ListenEnv takes the daemon's address. Whoever holds it is the one daemon
+// here, so take it before touching anything a running one has saved.
+func ListenEnv(listen string) (net.Listener, error) {
+	ln, err := net.Listen("tcp", listen)
+	if err != nil {
+		if isAddrInUse(err) {
+			return nil, fmt.Errorf("axon env: %s is taken; is another daemon already running here? (`curl http://%s/status`)", listen, strings.Replace(listen, "0.0.0.0", "127.0.0.1", 1))
+		}
+		return nil, fmt.Errorf("axon env: listen %s: %w", listen, err)
+	}
+	return ln, nil
+}
+
+// ServeEnv takes the address and runs the daemon there until ctx ends.
 func ServeEnv(ctx context.Context, d *EnvDaemon, listen string) error {
+	ln, err := ListenEnv(listen)
+	if err != nil {
+		return err
+	}
+	return d.Serve(ctx, ln)
+}
+
+// Serve runs the daemon on ln until ctx ends. Exec is the whole machine, so
+// every request but /status passes auth.
+func (d *EnvDaemon) Serve(ctx context.Context, ln net.Listener) error {
+	defer ln.Close()
 	if d.Name == "" {
 		return errors.New("axon env: no name; pass -name or set AXON_ENV_NAME")
 	}
@@ -592,13 +615,6 @@ func ServeEnv(ctx context.Context, d *EnvDaemon, listen string) error {
 	}
 	if !strings.EqualFold(os.Getenv("AXON_ENV_INSTALL"), "off") {
 		go d.installDevTools(ctx)
-	}
-	ln, err := net.Listen("tcp", listen)
-	if err != nil {
-		if isAddrInUse(err) {
-			return fmt.Errorf("axon env: %s is taken; is another daemon already running here? (`curl http://%s/status`)", listen, strings.Replace(listen, "0.0.0.0", "127.0.0.1", 1))
-		}
-		return fmt.Errorf("axon env: listen %s: %w", listen, err)
 	}
 	srv := &http.Server{Handler: d.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	go func() { <-ctx.Done(); srv.Close() }()

@@ -172,6 +172,10 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- **A signed-out agent says what to do.** The phone got "claude: Invalid API key · Please run /login". It now reads: Claude is signed out on this computer. Run "claude /login" there to sign in.
+
+- **A killed Axon leaves no agent working unseen.** Killed hard, it left its agent running; after the restart a second one could work on the same files. Axon now keeps which agents run (number and time of birth, so a stranger with a reused number is safe) and ends the leftovers when it starts. It also takes its port before it reads anything saved, so a second copy cannot touch what the first one is doing. Tried on a real daemon with `kill -9`.
+
 - **"Stop" spoken into the phone counts at once.** Typed, it already did; as a voice note it waited behind the very thing it should stop. Notes that come while Axon is busy are now listened to right away, each only once.
 
 - **Two results in the same moment are both told.** Windows' clock ticks coarsely. Axon asked for results newer than the last one, so a second one from the same tick was never told; the Windows check on GitHub caught it. It now remembers which results of that moment it has read.

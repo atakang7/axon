@@ -3,6 +3,7 @@
 package proctree
 
 import (
+	"errors"
 	"os/exec"
 	"syscall"
 	"time"
@@ -28,4 +29,15 @@ func Kill(cmd *exec.Cmd) {
 		})
 	}
 	_ = cmd.Process.Kill()
+}
+
+// end ends the group pid leads, and returns once it is gone.
+func end(pid int) bool {
+	_ = syscall.Kill(-pid, syscall.SIGTERM)
+	for until := time.Now().Add(leftBehind); time.Now().Before(until); time.Sleep(20 * time.Millisecond) {
+		if errors.Is(syscall.Kill(-pid, 0), syscall.ESRCH) {
+			return true
+		}
+	}
+	return syscall.Kill(-pid, syscall.SIGKILL) == nil
 }

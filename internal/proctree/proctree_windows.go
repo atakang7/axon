@@ -4,6 +4,7 @@ package proctree
 
 import (
 	"os/exec"
+	"strconv"
 	"time"
 	"unsafe"
 
@@ -19,9 +20,15 @@ func Kill(cmd *exec.Cmd) {
 	if cmd == nil || cmd.Process == nil || cmd.Process.Pid <= 0 {
 		return
 	}
+	if !end(cmd.Process.Pid) {
+		_ = cmd.Process.Kill()
+	}
+}
+
+func end(root int) bool {
 	began := map[uint32]int64{} // the ended ones, by when they started
 	var ended []windows.Handle
-	end := func(pid uint32, after int64) bool {
+	one := func(pid uint32, after int64) bool {
 		h, err := windows.OpenProcess(windows.PROCESS_TERMINATE|windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.SYNCHRONIZE, false, pid)
 		if err != nil {
 			return false
@@ -37,15 +44,14 @@ func Kill(cmd *exec.Cmd) {
 		ended = append(ended, h) // held open, so the number stays theirs
 		return true
 	}
-	if !end(uint32(cmd.Process.Pid), 0) {
-		_ = cmd.Process.Kill()
-		return
+	if !one(uint32(root), 0) {
+		return false
 	}
 	for more := true; more; {
 		more = false
 		for pid, parent := range parents() {
 			after, ours := began[parent]
-			if _, done := began[pid]; ours && !done && end(pid, after) {
+			if _, done := began[pid]; ours && !done && one(pid, after) {
 				more = true
 			}
 		}
@@ -55,6 +61,21 @@ func Kill(cmd *exec.Cmd) {
 		_, _ = windows.WaitForSingleObject(h, uint32(max(0, time.Until(until).Milliseconds())))
 		_ = windows.CloseHandle(h)
 	}
+	return true
+}
+
+// born tells a process from a later one with the same number.
+func born(pid int) string {
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+	if err != nil {
+		return ""
+	}
+	defer func() { _ = windows.CloseHandle(h) }()
+	var born, exit, kernel, user windows.Filetime
+	if windows.GetProcessTimes(h, &born, &exit, &kernel, &user) != nil || exit.Nanoseconds() > born.Nanoseconds() {
+		return ""
+	}
+	return strconv.FormatInt(born.Nanoseconds(), 10)
 }
 
 // parents maps every process to the one that started it.

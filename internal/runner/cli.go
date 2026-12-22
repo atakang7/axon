@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os/exec"
+	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/atakang7/axon/v2/internal/control"
 	"github.com/atakang7/axon/v2/internal/proctree"
@@ -87,6 +90,7 @@ func (c *cli) run(ctx context.Context, args func(session, model string) []string
 	}
 	c.pid = cmd.Process.Pid
 	c.mu.Unlock()
+	defer running.Load().Add(c.pid)()
 
 	err := cmd.Wait()
 	if ctx.Err() != nil {
@@ -98,6 +102,14 @@ func (c *cli) run(ctx context.Context, args func(session, model string) []string
 	}
 	return stderr.String(), err
 }
+
+// running keeps which agents run now, once EndLeftovers was told where.
+var running atomic.Pointer[proctree.List]
+
+// EndLeftovers ends the agents a killed or crashed axon left running, and from
+// here on keeps those of this one in file. Two agents would else work on the
+// same files, one of them unseen.
+func EndLeftovers(file string) { running.Store(proctree.Reopen(file)) }
 
 // lineWriter hands on whole lines, however long, without blanks around them.
 type lineWriter struct {
@@ -136,4 +148,15 @@ func exitReason(stderr, out string, err error) string {
 		}
 	}
 	return err.Error()
+}
+
+var signedOut = regexp.MustCompile(`(?i)(^|\s)/login($|\W?(\s|$))|codex login|invalid api key|not (logged|signed) in|401 unauthorized`)
+
+// stopped is why an agent could not finish, for someone who may be reading it
+// on a phone: what only they can put right is said as what to do.
+func stopped(name, login, why string) error {
+	if signedOut.MatchString(why) {
+		return fmt.Errorf("%s is signed out on this computer. Run %q there to sign in", name, login)
+	}
+	return errors.New(strings.ToLower(name) + ": " + why)
 }

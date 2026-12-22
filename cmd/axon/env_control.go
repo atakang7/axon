@@ -23,6 +23,9 @@ import (
 // (axon, Claude Code, Codex, Antigravity), proof after each turn, the other
 // machines, state that survives a restart, and cycles on top.
 func newEnvControl(opts envFlags, axonWorkers control.WorkerFactory, stateDir string) (*control.Manager, *cycle.Engine) {
+	if stateDir != "" { // before anything new can start in the same folders
+		runner.EndLeftovers(filepath.Join(stateDir, "running.json"))
+	}
 	bus := runner.NewStandardBus(axonWorkers, opts.folder)
 	mgr := control.NewManager(opts.name, bus.Factory())
 	mgr.SetRunners(bus.Ready)
