@@ -3,26 +3,16 @@ package roster
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
-	"strconv"
 	"strings"
-	"time"
 
 	"github.com/atakang7/axon/v2/internal/atomicfile"
 )
 
-// ErrAgentNotFound is returned when a target agent cannot be resolved.
-var ErrAgentNotFound = errors.New("roster: agent not found")
-
-// ---------------------------------------------------------------------------
-// Local Filesystem Inbox Store
-// ---------------------------------------------------------------------------
-
-// LocalStore discovers and communicates with Axon agents running on this
+// LocalStore discovers the Axon agents running on this
 // machine via atomic JSON files under Dir/agents/.
 type LocalStore struct {
 	Dir      string
@@ -97,53 +87,4 @@ func (s *LocalStore) List(_ context.Context) ([]AgentCard, error) {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out, nil
-}
-
-// Send writes a VoiceCommand to a local agent's inbox file.
-func (s *LocalStore) Send(ctx context.Context, card AgentCard, cmd VoiceCommand) (string, error) {
-	if card.PID <= 0 {
-		return "", fmt.Errorf("%w: local card %q has no PID", ErrAgentNotFound, card.ID)
-	}
-	if cmd.Type == "" {
-		cmd.Type = CmdDispatch
-	}
-	data, err := json.Marshal(cmd)
-	if err != nil {
-		return "", err
-	}
-	// The agent reads its inbox in Dir itself; AgentsDir holds only cards.
-	inPath := filepath.Join(s.Dir, strconv.Itoa(card.PID)+".in.json")
-	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
-		return "", err
-	}
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	if err := atomicfile.Offer(ctx, inPath, data, 0o600); err != nil {
-		return "", err
-	}
-	return cmd.Reply, nil
-}
-
-// Resolve finds an AgentCard by exact ID, PID string, or case-insensitive name/project.
-func Resolve(cards []AgentCard, target string) (AgentCard, bool) {
-	t := strings.TrimSpace(strings.ToLower(target))
-	if t == "" {
-		return AgentCard{}, false
-	}
-	for _, c := range cards {
-		if strings.ToLower(c.ID) == t || (c.PID > 0 && strconv.Itoa(c.PID) == t) {
-			return c, true
-		}
-	}
-	for _, c := range cards {
-		if strings.ToLower(c.Name) == t || strings.ToLower(c.Project) == t {
-			return c, true
-		}
-	}
-	for _, c := range cards {
-		if strings.Contains(strings.ToLower(c.Name), t) || strings.Contains(strings.ToLower(c.Topic), t) {
-			return c, true
-		}
-	}
-	return AgentCard{}, false
 }

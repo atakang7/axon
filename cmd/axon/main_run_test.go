@@ -212,6 +212,9 @@ func TestRunInteractiveWiresTheUI(t *testing.T) {
 	if _, stderr, err := runArgs(t); err != nil {
 		t.Fatalf("interactive: %v\n%s", err, stderr)
 	}
+	if got.OnBusy == nil {
+		t.Error("the terminal never says it is busy")
+	}
 	if got.Agent == nil || got.ModelName != "m1" {
 		t.Errorf("options = %+v", got)
 	}

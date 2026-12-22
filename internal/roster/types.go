@@ -1,5 +1,5 @@
-// Package roster is who is working: the card each running agent publishes, the
-// folder those cards live in, and the way to send one of those agents a message.
+// Package roster is who is working: the card each running agent publishes, and
+// the folder those cards live in.
 package roster
 
 import "time"
@@ -41,38 +41,4 @@ type AgentCard struct {
 	LastUserInput string `json:"last_user_input,omitempty"` // latest user prompt/goal
 	LastSummary   string `json:"last_summary,omitempty"`    // concise outcome of last turn
 	PendingGate   string `json:"pending_gate,omitempty"`    // non-empty when waiting for approval/decision
-}
-
-// CommandType identifies a management command delivered to an agent.
-type CommandType string
-
-const (
-	CmdDispatch  CommandType = "dispatch"
-	CmdInterrupt CommandType = "interrupt"
-	CmdStop      CommandType = "stop"
-	CmdDecide    CommandType = "decide"
-	CmdFocus     CommandType = "focus"
-)
-
-// VoiceCommand is a structured instruction delivered to an agent's inbox.
-type VoiceCommand struct {
-	Type      CommandType `json:"type,omitempty"`       // defaults to CmdDispatch when empty
-	Text      string      `json:"text,omitempty"`       // user instruction / note
-	QueueMode string      `json:"queue_mode,omitempty"` // "wait" | "interrupt"
-	Approve   *bool       `json:"approve,omitempty"`    // for CmdDecide
-	Reply     string      `json:"reply,omitempty"`      // local path for async reply file
-}
-
-// SpawnRequest asks a local host or remote axon-node to start a new headless
-// Axon agent.
-type SpawnRequest struct {
-	Machine     string `json:"machine,omitempty"`
-	Project     string `json:"project,omitempty"`
-	Cwd         string `json:"cwd,omitempty"`
-	Role        string `json:"role,omitempty"`
-	Model       string `json:"model,omitempty"`
-	Mode        string `json:"mode,omitempty"`         // "default" | "agile"
-	Fresh       bool   `json:"fresh,omitempty"`        // true -> start a brand-new session (-new)
-	NoReasoning bool   `json:"no_reasoning,omitempty"` // true -> disable reasoning tokens (-no-reasoning)
-	Prompt      string `json:"prompt,omitempty"`
 }

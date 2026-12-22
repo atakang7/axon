@@ -10,10 +10,12 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/atakang7/axon/v2"
+	"github.com/atakang7/axon/v2/internal/atomicfile"
 	"github.com/atakang7/axon/v2/internal/config"
 	"github.com/atakang7/axon/v2/internal/ui"
 )
@@ -301,6 +303,53 @@ func TestEditorBridgeRejectsCommandsWhileBusyAndCancels(t *testing.T) {
 	b.ok(map[string]any{"type": "step", "text": "again"})
 	if err := b.close(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A request spoken to a busy editor is neither lost nor run beside the turn
+// already going: it waits, then runs.
+func TestSpokenRequestWaitsForTheEditorsTurn(t *testing.T) {
+	e := newCLIEnv(t)
+	cfg, settings := bridgeSettings(t, e)
+	release := make(chan struct{})
+	var calls atomic.Int32
+	e.llm.srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprintf(w, "data: %s\n\ndata: [DONE]\n\n", textChunk("fine"))
+	})
+	b := startBridge(t, cfg, settings, sideModels{}, nil)
+	b.ok(map[string]any{"type": "step", "text": "typed"})
+	inbox := voicePath(os.Getpid(), ".in.json")
+	if err := atomicfile.Write(inbox, []byte(`{"text":"spoken"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if _, err := os.Stat(inbox); err != nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("nobody took the spoken request")
+		}
+	}
+	time.Sleep(200 * time.Millisecond)
+	before := calls.Load()
+	close(release)
+	if m := b.until("turn_complete"); m["ok"] != true {
+		t.Errorf("typed turn = %v", m)
+	}
+	if m := b.until("notice"); m["text"] != "Axon Voice: spoken" {
+		t.Errorf("notice = %v", m)
+	}
+	if m := b.until("turn_complete"); m["ok"] != true {
+		t.Errorf("spoken turn = %v", m)
+	}
+	if before > 2 { // the turn itself, and the session's title
+		t.Errorf("%d model calls during the typed turn", before)
 	}
 }
 

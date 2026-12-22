@@ -10,8 +10,6 @@ import (
 	"os"
 	"sync"
 
-	"github.com/atakang7/axon/v2/internal/atomicfile"
-
 	"github.com/atakang7/axon/v2"
 	"github.com/atakang7/axon/v2/internal/config"
 	"github.com/atakang7/axon/v2/internal/ui"
@@ -181,10 +179,18 @@ func runEditorBridgeWithIO(in io.Reader, out io.Writer, cfg config.Config, setti
 		cwd, _ := os.Getwd()
 		return voicePresence{PID: os.Getpid(), Cwd: cwd, Topic: sessionTopic(b.agent.SessionPath(), cwd), Busy: busy}
 	}, fromVoice)
+	free := make(chan struct{}, 1) // a turn ended
 	for {
 		var r editorRequest
-		var reply string
+		b.mu.Lock()
+		voice := fromVoice
+		if b.busy {
+			voice = nil // a spoken request waits for the turn to end
+		}
+		b.mu.Unlock()
 		select {
+		case <-free:
+			continue
 		case line, ok := <-lines:
 			if !ok {
 				goto done
@@ -193,16 +199,11 @@ func runEditorBridgeWithIO(in io.Reader, out io.Writer, cfg config.Config, setti
 				b.write(map[string]any{"type": "notice", "text": "Invalid JSON request"})
 				continue
 			}
-		case req := <-fromVoice:
-			r, reply = editorRequest{Type: "step", Text: req.Text}, req.Reply
+		case req := <-voice:
+			r = editorRequest{Type: "step", Text: req.Text}
 			b.write(map[string]any{"type": "notice", "text": "Axon Voice: " + req.Text})
 		}
 		b.mu.Lock()
-		if reply != "" && (b.busy || r.Type != "step") {
-			_ = atomicfile.Write(reply, []byte("I'm busy right now."), 0o600)
-			b.mu.Unlock()
-			continue
-		}
 		if r.Type == "cancel" {
 			if b.cancel != nil {
 				b.cancel()
@@ -236,18 +237,15 @@ func runEditorBridgeWithIO(in io.Reader, out io.Writer, cfg config.Config, setti
 			go func() {
 				defer b.wg.Done()
 				defer cancel()
-				res, err := b.agent.StepWithImages(ctx, text, images)
-				if reply != "" {
-					answer := res.Assistant
-					if err != nil {
-						answer = "That failed: " + err.Error()
-					}
-					_ = atomicfile.Write(reply, []byte(answer), 0o600)
-				}
+				_, err := b.agent.StepWithImages(ctx, text, images)
 				b.mu.Lock()
 				defer b.mu.Unlock()
 				b.busy = false
 				b.cancel = nil
+				select {
+				case free <- struct{}{}:
+				default:
+				}
 				interrupted := errors.Is(err, axon.ErrInterrupted) || errors.Is(err, context.Canceled)
 				result := map[string]any{"type": "turn_complete", "ok": err == nil, "interrupted": interrupted, "state": b.state()}
 				if err != nil && !interrupted {

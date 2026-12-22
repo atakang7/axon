@@ -4,11 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/atakang7/axon/v2/internal/roster"
@@ -115,89 +112,4 @@ func (d *EnvDaemon) mergedAgents(r *http.Request) []roster.AgentCard {
 
 func (d *EnvDaemon) handleAgentsList(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, d.mergedAgents(r))
-}
-
-func (d *EnvDaemon) handleAgentCmd(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	if strings.TrimSpace(id) == "" {
-		http.Error(w, "need agent id", http.StatusBadRequest)
-		return
-	}
-	var cmd roster.VoiceCommand
-	if err := json.NewDecoder(r.Body).Decode(&cmd); err != nil {
-		http.Error(w, "invalid command JSON", http.StatusBadRequest)
-		return
-	}
-	store := d.voiceStore()
-	cards := d.mergedAgents(r)
-	card, ok := roster.Resolve(cards, id)
-	if !ok {
-		http.Error(w, "agent not found", http.StatusNotFound)
-		return
-	}
-	reply, err := store.Send(r.Context(), card, cmd)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	writeJSON(w, map[string]string{"status": "delivered", "agent": card.ID, "reply": reply})
-}
-
-func (d *EnvDaemon) handleAgentSpawn(w http.ResponseWriter, r *http.Request) {
-	var req roster.SpawnRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "invalid spawn JSON", http.StatusBadRequest)
-		return
-	}
-	dir := req.Cwd
-	if dir == "" {
-		dir = d.Folder
-	}
-	if req.Project != "" && dir != "" && !filepath.IsAbs(req.Project) {
-		cand := filepath.Join(dir, req.Project)
-		if st, err := os.Stat(cand); err == nil && st.IsDir() {
-			dir = cand
-		}
-	}
-	exe, err := os.Executable()
-	if err != nil || exe == "" {
-		exe = "axon"
-	}
-	args := []string{"-worker"}
-	if req.Fresh {
-		args = append(args, "-new")
-	}
-	if req.NoReasoning {
-		args = append(args, "-no-reasoning")
-	}
-	if strings.TrimSpace(req.Mode) != "" {
-		args = append(args, "-mode", strings.TrimSpace(req.Mode))
-	}
-	if strings.TrimSpace(req.Prompt) != "" {
-		args = append(args, "-prompt", req.Prompt)
-	}
-	cmd := exec.Command(exe, args...)
-	cmd.Dir = dir
-	if m := strings.TrimSpace(req.Model); m != "" && !strings.EqualFold(m, "default") && !strings.EqualFold(m, "auto") && !strings.EqualFold(m, "none") {
-		cmd.Env = append(os.Environ(), "AXON_MODEL="+m)
-	}
-	if err := cmd.Start(); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	go func() { _ = cmd.Wait() }() // or it stays in the process list after it ends
-	card := roster.AgentCard{
-		PID:       cmd.Process.Pid,
-		Name:      req.Project,
-		Machine:   d.Name,
-		Surface:   "headless",
-		Project:   filepath.Base(dir),
-		Cwd:       dir,
-		Role:      req.Role,
-		Model:     req.Model,
-		State:     "working",
-		Busy:      true,
-		StartedAt: time.Now(),
-	}
-	writeJSON(w, card)
 }

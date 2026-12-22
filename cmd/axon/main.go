@@ -23,8 +23,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/atakang7/axon/v2/internal/atomicfile"
-
 	"github.com/atakang7/axon/v2"
 
 	"github.com/atakang7/axon/v2/internal/config"
@@ -101,8 +99,6 @@ func run() error {
 	var (
 		configPath   = flag.String("config", "", "path to a config file, instead of the usual cascade")
 		prompt       = flag.String("prompt", "", "run one prompt non-interactively and exit")
-		workerMode   = flag.Bool("worker", false, "run as a headless voice-managed worker (stays listening to voice inbox)")
-		newSession   = flag.Bool("new", false, "start a brand-new session instead of resuming the folder's latest session")
 		noReasoning  = flag.Bool("no-reasoning", false, "disable model reasoning tokens at the API level")
 		stdioMode    = flag.Bool("stdio", false, "run the axon UI JSON bridge")
 		acpMode      = flag.Bool("acp", false, "run as an ACP v1 agent over stdio")
@@ -258,9 +254,6 @@ func run() error {
 		return runACP(cfg, settings, model, side, trace)
 	}
 
-	if *workerMode {
-		return runWorker(cfg, settings, model, side, trace, *prompt, *newSession)
-	}
 	if *prompt != "" {
 		return runOnce(cfg, settings, model, side, trace, *prompt)
 	}
@@ -323,17 +316,7 @@ func runInteractive(cfg config.Config, settings axon.Settings, model axon.Model,
 			case <-voiceCtx.Done():
 				return
 			case req := <-fromVoice:
-				voiceBusy.Store(true)
-				bridge.Notice("Axon Voice: " + req.Text)
-				res, stepErr := agent.Step(voiceCtx, req.Text)
-				voiceBusy.Store(false)
-				if req.Reply != "" {
-					replyText := res.Assistant
-					if stepErr != nil {
-						replyText = stepErr.Error()
-					}
-					_ = atomicfile.Write(req.Reply, []byte(replyText), 0o600)
-				}
+				bridge.Say(req.Text)
 			}
 		}
 	}()
@@ -347,6 +330,7 @@ func runInteractive(cfg config.Config, settings axon.Settings, model axon.Model,
 	return runUI(ctx, bridge, ui.Options{
 		Update:       func() { go func() { bridge.Notice(installUpdate()) }() },
 		Env:          func(arg string) { go func() { bridge.Notice(envCommand(arg)) }() },
+		OnBusy:       voiceBusy.Store,
 		Agent:        agent,
 		Context:      ctx,
 		ModelName:    cfg.ModelName,
@@ -371,105 +355,6 @@ func runInteractive(cfg config.Config, settings axon.Settings, model axon.Model,
 			}
 		},
 	})
-}
-
-// runWorker runs a headless agent that executes initialPrompt (if any) and
-// stays connected to watchVoiceInbox so `axon voice` can send follow-ups,
-// interrupt turns, and receive spoken answers back.
-func runWorker(cfg config.Config, settings axon.Settings, model axon.Model, side sideModels, trace *ui.TraceLog, initialPrompt string, freshSession bool) (runErr error) {
-	start := time.Now()
-	ctx, stop := onceContext()
-	defer stop()
-
-	agent, err := newAgent(cfg, settings, model, side, trace.Emit, maxIterationsOnce)
-	if err != nil {
-		return err
-	}
-	if freshSession {
-		agent.Reset()
-	}
-	stopLive, liveErr := goLive(settings, agent.SessionPath())
-	defer func() {
-		agent.Close()
-		final := map[string][]byte{}
-		if liveErr == nil && stopLive != nil {
-			stopLive(final)
-		}
-		finishRun(cfg, settings, agent.SessionPath(), start, runErr, final)
-	}()
-
-	var busy atomic.Bool
-	fromVoice := make(chan voiceRequest, 4)
-	go watchVoiceInbox(ctx, func() voicePresence {
-		cwd, _ := os.Getwd()
-		return voicePresence{
-			PID:   os.Getpid(),
-			Cwd:   cwd,
-			Topic: sessionTopic(agent.SessionPath(), cwd),
-			Busy:  busy.Load(),
-		}
-	}, fromVoice)
-
-	// Requests come from this loop only. A new one stops the one before it and
-	// waits until that has really ended: an agent takes one turn at a time.
-	stopStep, stepDone := func() {}, make(chan struct{})
-	close(stepDone)
-	startStep := func(text, replyPath string) {
-		if busy.Load() {
-			stopStep()
-			agent.Interrupt()
-		}
-		select {
-		case <-stepDone:
-		case <-ctx.Done():
-			return
-		}
-		sctx, cancel := context.WithCancel(ctx)
-		done := make(chan struct{})
-		stopStep, stepDone = cancel, done
-		busy.Store(true)
-		go func() {
-			defer close(done)
-			defer busy.Store(false)
-			defer cancel()
-			res, stepErr := agent.Step(sctx, text)
-			if replyPath != "" {
-				out := res.Assistant
-				if stepErr != nil {
-					out = stepErr.Error()
-				}
-				_ = atomicfile.Write(replyPath, []byte(out), 0o600)
-			}
-		}()
-	}
-
-	if strings.TrimSpace(initialPrompt) != "" {
-		startStep(initialPrompt, "")
-	}
-
-	idle := time.NewTimer(30 * time.Minute)
-	defer idle.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			agent.Interrupt()
-			return nil
-		case <-idle.C:
-			if !busy.Load() {
-				return nil
-			}
-			idle.Reset(30 * time.Minute)
-		case req := <-fromVoice:
-			if !idle.Stop() {
-				select {
-				case <-idle.C:
-				default:
-				}
-			}
-			idle.Reset(30 * time.Minute)
-			startStep(req.Text, req.Reply)
-		}
-	}
 }
 
 // runUI is ui.Run; a variable so a test can drive the options without a terminal.

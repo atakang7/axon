@@ -101,7 +101,6 @@ func TestEveryDaemonRoute(t *testing.T) {
 		want(t, "POST", "/agents/register", `{"id":"here:1","cwd":"/x/shop","busy":true}`, 200, `"shop"`)
 		want(t, "GET", "/agents", "", 200, "here:1")
 		want(t, "POST", "/agents/register", `{}`, 400, "need agent id")
-		want(t, "POST", "/agents/nobody/cmd", `{"text":"hi"}`, 404, "not found")
 		want(t, "DELETE", "/agents/here:1", "", 204, "")
 		if _, out := d.call(t, "GET", "/agents", ""); strings.Contains(out, "here:1") {
 			t.Fatalf("still listed: %s", out)

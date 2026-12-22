@@ -6,13 +6,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/atakang7/axon/v2/internal/roster"
 )
 
-func TestEnvDaemonAgentsListAndCmd(t *testing.T) {
+func TestEnvDaemonAgentsList(t *testing.T) {
 	voiceDir := t.TempDir()
 	d := &EnvDaemon{Name: "lab", VoiceDir: voiceDir}
 	h := d.Handler()
@@ -40,19 +39,6 @@ func TestEnvDaemonAgentsListAndCmd(t *testing.T) {
 	var cards []roster.AgentCard
 	if err := json.Unmarshal(rec.Body.Bytes(), &cards); err != nil || len(cards) != 1 || cards[0].Name != "backend" {
 		t.Fatalf("cards = (%+v, %v)", cards, err)
-	}
-
-	// POST /agents/{id}/cmd delivers command into inbox.
-	cmdBody, _ := json.Marshal(roster.VoiceCommand{Type: roster.CmdDispatch, Text: "run build"})
-	req = httptest.NewRequest(http.MethodPost, "/agents/lab:777/cmd", bytes.NewReader(cmdBody))
-	req.RemoteAddr = "100.117.47.78:44321" // Tailscale peer
-	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("POST /agents/lab:777/cmd = %d %s", rec.Code, rec.Body.String())
-	}
-	if !strings.Contains(rec.Body.String(), "delivered") {
-		t.Fatalf("unexpected body: %s", rec.Body.String())
 	}
 
 	// POST /agents/register upserts full WHO/WHAT/HOW/WHY telemetry in memory.

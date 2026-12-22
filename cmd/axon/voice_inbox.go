@@ -15,8 +15,7 @@ import (
 
 // Axon Voice inbox: every axon UI bridge announces itself in voiceDir() as
 // <pid>.json (folder, topic) and takes requests that `axon voice` drops as
-// <pid>.in.json, between turns. The answer is written to the request's Reply
-// path so axon voice can speak it.
+// <pid>.in.json. One that comes during a turn waits for it to end.
 
 type voicePresence struct {
 	PID   int    `json:"pid"`
@@ -26,8 +25,7 @@ type voicePresence struct {
 }
 
 type voiceRequest struct {
-	Text  string `json:"text"`
-	Reply string `json:"reply"`
+	Text string `json:"text"`
 }
 
 func voiceDir() string { return filepath.Join(filepath.Dir(axon.EnvPath()), "voice") }

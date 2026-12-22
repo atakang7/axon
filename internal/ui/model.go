@@ -152,6 +152,10 @@ type Options struct {
 	// Env runs /env with its argument. It must return at once and report
 	// through Bridge.Notice. May be nil.
 	Env func(arg string)
+
+	// OnBusy is told when a turn starts and ends, from the turn's own
+	// goroutine. May be nil.
+	OnBusy func(busy bool)
 }
 
 // Model is the Bubble Tea model. It is passed by value, so every field must
@@ -197,6 +201,10 @@ type Model struct {
 	// and drives the spinner.
 	busy      bool
 	turnStart time.Time
+	onBusy    func(bool)
+
+	// spoken are requests from Axon Voice waiting for their turn.
+	spoken []string
 
 	// interrupted records that the user asked to cancel this turn, so the
 	// ErrInterrupted that comes back is reported as a choice, not a failure.
@@ -252,6 +260,7 @@ func New(opts Options) Model {
 		onExplorerChanged: opts.OnExplorerChanged,
 		update:            opts.Update,
 		env:               opts.Env,
+		onBusy:            opts.OnBusy,
 	}
 
 	// Seed usage from the session's persisted totals so the status line
@@ -353,6 +362,30 @@ func (m Model) Init() tea.Cmd {
 // Update is the single place UI state changes. It is organised by where a
 // message came from: the terminal, the runtime, or the turn command.
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if said, ok := msg.(spokenMsg); ok {
+		m.spoken = append(m.spoken, string(said))
+		return m.takeSpoken(nil)
+	}
+	next, cmd := m.react(msg)
+	return next.(Model).takeSpoken(cmd)
+}
+
+// takeSpoken starts the oldest spoken request once the agent is free. The
+// agent runs one turn at a time, so a request that comes during a turn, or
+// while the user picks from a list, waits here.
+func (m Model) takeSpoken(before tea.Cmd) (tea.Model, tea.Cmd) {
+	picking := m.pickingModel || m.pickingPruner || m.pickingExplorer || m.pickingSession
+	if len(m.spoken) == 0 || m.busy || picking || m.turnCtx.Err() != nil {
+		return m, before
+	}
+	line := m.spoken[0]
+	m.spoken = m.spoken[1:]
+	next, cmd := m.startTurn(line)
+	return next, tea.Sequence(before, cmd)
+}
+
+// react is what one message changes.
+func (m Model) react(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.picking() {
 		var cmd tea.Cmd
 		switch msg := msg.(type) {
@@ -649,28 +682,35 @@ func (m Model) submit() (tea.Model, tea.Cmd) {
 	m.input.Reset()
 	m.input.SetHeight(1)
 
-	echo := tea.Println(renderUser(line, m.width))
-
 	if isCommand(line) {
 		updated, cmd := m.applyCommand(runCommand(m.agent, line))
 
-		return updated, tea.Sequence(echo, cmd)
+		return updated, tea.Sequence(tea.Println(renderUser(line, m.width)), cmd)
 	}
 
+	return m.startTurn(line)
+}
+
+// startTurn shows a request and gives it to the agent.
+func (m Model) startTurn(line string) (tea.Model, tea.Cmd) {
 	m.busy = true
 	m.interrupted = false
 	m.turnStart = time.Now()
 
-	return m, tea.Sequence(echo, tea.Batch(m.runTurn(line), tickElapsed()))
+	return m, tea.Sequence(tea.Println(renderUser(line, m.width)), tea.Batch(m.runTurn(line), tickElapsed()))
 }
 
 // runTurn drives one Step on its own goroutine. Output does not come back
 // through this command — it arrives as messages from the Bridge while Step is
 // still running. Only the completion is reported here.
 func (m Model) runTurn(input string) tea.Cmd {
-	agent, ctx := m.agent, m.turnCtx
+	agent, ctx, onBusy := m.agent, m.turnCtx, m.onBusy
 
 	return func() tea.Msg {
+		if onBusy != nil {
+			onBusy(true)
+			defer onBusy(false)
+		}
 		_, err := agent.Step(ctx, input)
 
 		return turnDoneMsg{Err: err}

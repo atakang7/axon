@@ -59,6 +59,17 @@ func (b *Bridge) Notice(text string) {
 	}
 }
 
+// spokenMsg is a request that came from Axon Voice instead of the keyboard.
+type spokenMsg string
+
+// Say puts a request in as if it was typed; one that comes during a turn waits
+// for it to end. Safe from any goroutine.
+func (b *Bridge) Say(text string) {
+	if program := b.program.Load(); program != nil {
+		program.Send(spokenMsg(text))
+	}
+}
+
 // translate maps a runtime event to its UI message, or nil for events the UI
 // has nothing to say about. Returning nil rather than a no-op message keeps
 // the Update switch free of cases that do nothing.

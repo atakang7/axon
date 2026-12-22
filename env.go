@@ -221,8 +221,6 @@ func (d *EnvDaemon) Handler() http.Handler {
 	mux.HandleFunc("POST /mirror/out", d.auth(d.handleMirrorOut))
 	mux.HandleFunc("GET /agents", d.auth(d.handleAgentsList))
 	mux.HandleFunc("POST /agents/register", d.auth(d.handleAgentRegister))
-	mux.HandleFunc("POST /agents/spawn", d.auth(d.handleAgentSpawn))
-	mux.HandleFunc("POST /agents/{id}/cmd", d.auth(d.handleAgentCmd))
 	mux.HandleFunc("DELETE /agents/{id}", d.auth(d.handleAgentDelete))
 	cp := d.Control
 	if cp == nil {
