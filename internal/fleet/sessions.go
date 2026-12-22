@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/atakang7/axon/v2/internal/atomicfile"
@@ -26,6 +27,7 @@ type CodeSession struct {
 	ID         string    `json:"id"`
 	Kind       string    `json:"kind"` // "axon_tui", "git_worktree"
 	Name       string    `json:"name"`
+	Machine    string    `json:"machine,omitempty"` // when not the one that answers
 	PID        int       `json:"pid,omitempty"`
 	Cwd        string    `json:"cwd"`
 	Branch     string    `json:"branch,omitempty"`
@@ -55,6 +57,66 @@ type SessionBridge struct {
 	// Alive, if set, tells a running terminal from one that ended without
 	// saying so.
 	Alive func(pid int) bool
+}
+
+// at is one of the user's other machines, asked about its own sessions.
+type at struct {
+	machine string
+	do      func(ctx context.Context, action, target, prompt string) (result, receipt string, ok bool)
+}
+
+const (
+	sessionWait  = 4 * time.Second
+	mostSessions = 20
+)
+
+func (c *Coordinator) others(ctx context.Context) (all []at) {
+	d, ok := c.Local.(*control.HTTPClient)
+	if !ok || c.Elsewhere == nil {
+		return nil
+	}
+	peers, _ := d.Peers(ctx)
+	for _, p := range peers {
+		if p.Local {
+			continue
+		}
+		all = append(all, at{p.Name, func(ctx context.Context, action, target, prompt string) (string, string, bool) {
+			ctx, cancel := context.WithTimeout(ctx, sessionWait)
+			defer cancel()
+			args, _ := json.Marshal(map[string]string{"action": action, "target": target, "prompt": prompt})
+			result, receipt, there := c.Elsewhere(ctx, p.Name, "code_sessions", string(args))
+			var failed struct {
+				Error string `json:"error"`
+			}
+			_ = json.Unmarshal([]byte(result), &failed)
+			return result, receipt, there && failed.Error == ""
+		}})
+	}
+	return all
+}
+
+// sessions are those of all the user's machines, the latest first.
+func (c *Coordinator) sessions(ctx context.Context) []CodeSession {
+	out := c.Sessions.List(ctx)
+	others := c.others(ctx)
+	lists := make([][]CodeSession, len(others))
+	var wg sync.WaitGroup
+	for i, o := range others {
+		wg.Go(func() {
+			if result, _, ok := o.do(ctx, "list", "", ""); ok {
+				_ = json.Unmarshal([]byte(result), &lists[i])
+			}
+			for j := range lists[i] {
+				lists[i][j].Machine, lists[i][j].ID = o.machine, o.machine+":"+lists[i][j].ID
+			}
+		})
+	}
+	wg.Wait()
+	for _, l := range lists {
+		out = append(out, l...)
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].UpdatedAt.After(out[j].UpdatedAt) })
+	return out[:min(len(out), mostSessions)]
 }
 
 // NewSessionBridge constructs a bridge for this machine's live code sessions.
@@ -136,10 +198,7 @@ func (sb *SessionBridge) List(ctx context.Context) []CodeSession {
 	}
 
 	sort.Slice(out, func(i, j int) bool { return out[i].UpdatedAt.After(out[j].UpdatedAt) })
-	if len(out) > 20 {
-		out = out[:20]
-	}
-	return out
+	return out[:min(len(out), mostSessions)]
 }
 
 // Inspect checks git branch, dirty files, diff stat, and recent commits for a

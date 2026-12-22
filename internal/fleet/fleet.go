@@ -25,6 +25,9 @@ type Coordinator struct {
 	Local    control.ControlPlane
 	Resolve  PeerResolver
 	Sessions *SessionBridge
+	// Elsewhere does a tool at another of the user's machines; false when that
+	// is this one.
+	Elsewhere func(ctx context.Context, machine, toolName, rawArgs string) (result, receipt string, there bool)
 	// Feedback finds the result the user's words are about and passes them on.
 	Feedback interface {
 		Say(ctx context.Context, w feedback.Words) (feedback.Receipt, error)
@@ -113,12 +116,12 @@ func (c *Coordinator) Definitions() []tool.Def {
 		},
 		{
 			Name:        "code_sessions",
-			Description: "Discover, inspect (git status/diff/recent commits), or message other live coding sessions & active repositories on the PC (open Axon terminals, git worktrees). A message for a project with no open Axon terminal becomes work for a coding worker there, and its result comes back like any other.",
+			Description: "Discover, inspect (git status/diff/recent commits), or message other live coding sessions & active repositories on all their machines (open Axon terminals, git worktrees). A message for a project with no open Axon terminal becomes work for a coding worker there, and its result comes back like any other.",
 			Parameters: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
 					"action": map[string]any{"type": "string", "enum": []string{"list", "inspect", "message"}},
-					"target": map[string]any{"type": "string", "description": "Session ID (e.g. 'tui-1234'), project name (e.g. 'vlog', 'axon'), or folder path"},
+					"target": map[string]any{"type": "string", "description": "Session ID as listed (e.g. 'tui-1234', 'lab:tui-1234'), project name (e.g. 'vlog', 'axon'), or folder path"},
 					"prompt": map[string]any{"type": "string", "description": "Message or coding instruction for action=message"},
 				},
 				"required": []string{"action"},
@@ -491,15 +494,34 @@ func (c *Coordinator) execCodeSessions(ctx context.Context, rawArgs string) (str
 	if c.Sessions == nil {
 		return `{"error":"session bridge unavailable"}`, "code_sessions unavailable"
 	}
-	switch strings.ToLower(strings.TrimSpace(in.Action)) {
+	act := strings.ToLower(strings.TrimSpace(in.Action))
+	machine := ""
+	if act == "inspect" || act == "message" {
+		for _, o := range c.others(ctx) {
+			if name, target, ok := strings.Cut(strings.TrimSpace(in.Target), ":"); ok && strings.EqualFold(name, o.machine) {
+				if act == "message" && parseTUIPID(target) == 0 { // a project: work for a worker there
+					in.Target, machine = target, o.machine
+					break
+				}
+				result, receipt, _ := o.do(ctx, act, target, in.Prompt)
+				return result, receipt
+			}
+		}
+	}
+	switch act {
 	case "list":
-		list := c.Sessions.List(ctx)
+		list := c.sessions(ctx)
 		b, _ := json.Marshal(list)
 		return string(b), fmt.Sprintf("discovered %d code session(s)/repos", len(list))
 
 	case "inspect":
 		info, err := c.Sessions.Inspect(ctx, in.Target)
 		if err != nil {
+			for _, o := range c.others(ctx) {
+				if result, receipt, ok := o.do(ctx, act, in.Target, ""); ok {
+					return result, receipt
+				}
+			}
 			return errJSON(err), "inspect session FAILED: " + err.Error()
 		}
 		b, _ := json.Marshal(info)
@@ -509,8 +531,8 @@ func (c *Coordinator) execCodeSessions(ctx context.Context, rawArgs string) (str
 		if parseTUIPID(in.Target) == 0 && strings.TrimSpace(in.Prompt) != "" {
 			// Nobody sits there, so it is work like any other: checked,
 			// taken back and told the same way.
-			work := map[string]string{"action": "spawn", "project": strings.TrimPrefix(strings.TrimSpace(in.Target), "repo:"), "prompt": in.Prompt}
-			if dir, name, err := c.Sessions.resolveDir(in.Target); err == nil {
+			work := map[string]string{"action": "spawn", "machine": machine, "project": strings.TrimPrefix(strings.TrimSpace(in.Target), "repo:"), "prompt": in.Prompt}
+			if dir, name, err := c.Sessions.resolveDir(in.Target); err == nil && machine == "" {
 				work["project"], work["cwd"] = name, dir
 			}
 			b, _ := json.Marshal(work)

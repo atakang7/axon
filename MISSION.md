@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- "What is open in the shop terminal?" was answered only from the computer that happened to hear it: from the phone that could be the wrong one, and it said there was no such project. Now the open terminals and projects of all your computers are one list, and a look or a message goes to the computer where the thing is. It uses the way to other computers that sound and screen already had. Not proven: between two real computers.
+
 - Ask any Axon "which of my computers are on, and what does each do?" and it answers: which one you are talking to, who works where, which one answers your phone, which is nearly always on and so stands in for the others. Nobody gives a computer its role: it is read from what it does, so it changes by itself when another takes over. Not proven: with a real model, and between two real computers.
 
 - The user's own machines now share one thing instead of seven. What was already told, the phones to call and the connected chat joined the same memory as the settings, timers, facts and talks, so a new piece only has to say what it knows and every machine has it. Each of these had its own file format, its own rule for who is right and its own merging, all of it gone. What stays outside is what belongs to one computer: its own calling key, words that wait for a line, and how steady it is. Two machines that were apart each keep their own mark of the last chat message handled and the higher one counts, so a message is not done twice because the slower machine spoke last. A chat connected with a released version is taken over by itself, and its old file, which holds a key, is removed.

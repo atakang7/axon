@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/internal/desk"
+	"github.com/atakang7/axon/v2/internal/fleet"
 	"github.com/atakang7/axon/v2/internal/together"
 )
 
@@ -90,12 +91,22 @@ func (s reach) here(ctx context.Context, w wanted) (d did) {
 		d.Data, err = os.ReadFile(path)
 		return err
 	}
+	if w.Tool == "code_sessions" { // the open terminals and projects here
+		d.Result, d.Receipt = (&fleet.Coordinator{Sessions: localSessions()}).Execute(ctx, w.Tool, w.Args)
+		return d
+	}
 	if !ts.CanHandle(w.Tool) {
 		d.Result, d.Receipt = `{"error":"that computer cannot do this"}`, "unknown tool "+w.Tool
 		return d
 	}
 	d.Result, d.Receipt = ts.Execute(ctx, w.Tool, w.Args)
 	return d
+}
+
+func localSessions() *fleet.SessionBridge {
+	sb := fleet.NewSessionBridge(voiceDir(), localProjects)
+	sb.Alive = pidAlive
+	return sb
 }
 
 // ServeHTTP is for this machine's voice, and for the user's other machines.
