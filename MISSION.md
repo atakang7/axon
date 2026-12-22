@@ -78,8 +78,11 @@ new part joins by listening. Where the code still falls short of it:
 - Agents and timers share one list and one stop, and a command on another
   machine ends with its agent. What agents do becomes news in one place and
   flows one way to voice, phone, site and editor.
-- Not one door yet: projects and what Axon knows
-  (`/v1/dossier`) each still have an address and a client of their own.
+- Work has one door: an agent, a timer and checked work are started, listed and
+  stopped the same way. Projects (places) and what Axon knows (memory) keep a
+  door each on purpose: they are not work. Not flat yet: results, live steps
+  and the user's replies still travel on separate streams (`/v1/events`,
+  `/v1/feedback`, `/v1/cards`), and memory is a file beside them.
 
 Move one at a time, delete the old path in the same change, and keep the tests
 green. If the code grows, a layer was added, not a foundation.
