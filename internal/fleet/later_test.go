@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -210,5 +211,76 @@ func TestAddingToWorkOnAComputerThatIsOffWaits(t *testing.T) {
 	s.back(t)
 	if a := agents(t, s.lab); len(a) != 1 || a[0].Cwd != "/there/my-shop" || !strings.Contains(a[0].LastUserInput, "blue") {
 		t.Fatalf("on the lab: %+v", a)
+	}
+}
+
+// Words for a terminal the user closed since, or whose computer went off, are
+// still the user's words: somebody does it in that folder.
+func TestWordsForATerminalThatIsGone(t *testing.T) {
+	s := newShopIsAway(t)
+	here, there := t.TempDir(), t.TempDir()
+	closed := map[int]bool{99: true}
+	bridge := func(dir string) *SessionBridge {
+		sb := NewSessionBridge(dir, nil)
+		sb.Alive = func(pid int) bool { return !closed[pid] }
+		return sb
+	}
+	write := func(dir, pid, cwd string) {
+		b, _ := json.Marshal(map[string]any{"pid": json.Number(pid), "cwd": cwd})
+		if err := os.WriteFile(filepath.Join(dir, pid+".json"), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	blog, shop := t.TempDir(), t.TempDir()
+	write(here, "11", blog)
+	write(there, "22", shop)
+	s.Sessions = bridge(here)
+	s.Elsewhere = func(ctx context.Context, machine, tool, args string) (string, string, bool) {
+		if s.lab.off.Load() {
+			return `{"error":"it is off"}`, "FAILED", true
+		}
+		out, line := (&Coordinator{Sessions: bridge(there)}).Execute(ctx, tool, args)
+		return out, line, true
+	}
+	do := func(args string) (string, string) { return s.Execute(t.Context(), "code_sessions", args) }
+
+	if out, _ := do(`{"action":"message","target":"tui-99","prompt":"hi"}`); !strings.Contains(out, "error") {
+		t.Errorf("a terminal nobody ever saw took a message: %s", out)
+	}
+	do(`{"action":"list"}`)
+	for _, target := range []string{"tui-11", "lab:tui-22"} {
+		if out, line := do(`{"action":"message","target":"` + target + `","prompt":"make it blue"}`); !strings.Contains(out, "delivered") {
+			t.Fatalf("%s is open: %s, %s", target, out, line)
+		}
+	}
+	if n := len(agents(t, s.pc)) + len(agents(t, s.lab)); n != 0 {
+		t.Fatalf("%d agents besides the open terminals", n)
+	}
+
+	closed[11] = true
+	if out, line := do(`{"action":"message","target":"tui-11","prompt":"make it red"}`); strings.Contains(line, "FAILED") {
+		t.Fatal(out, line)
+	}
+	if a := agents(t, s.pc); len(a) != 1 || a[0].Cwd != blog || a[0].LastUserInput != "make it red" {
+		t.Errorf("after the terminal closed: %+v", a)
+	}
+
+	s.lab.off.Store(true)
+	for _, args := range []string{
+		`{"action":"message","target":"lab:tui-22","prompt":"make it green"}`,
+		`{"action":"message","target":"lab:repo:my-shop","prompt":"add a cart"}`,
+	} {
+		if out, line := do(args); strings.Contains(line, "FAILED") || !strings.Contains(line, "when lab is back") {
+			t.Errorf("%s: %s, %s", args, out, line)
+		}
+	}
+	s.lab.off.Store(false)
+	s.back(t)
+	got := map[string]string{}
+	for _, a := range agents(t, s.lab) {
+		got[a.LastUserInput] = a.Cwd
+	}
+	if len(got) != 2 || got["make it green"] != shop || got["add a cart"] != "/there/my-shop" {
+		t.Errorf("when it was back: %v", got)
 	}
 }

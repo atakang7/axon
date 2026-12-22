@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -95,6 +96,73 @@ func (c *Coordinator) others(ctx context.Context) (all []at) {
 	return all
 }
 
+// tell gives the user's words to an open terminal. Where nobody sits, in a
+// project or a terminal closed since, they are work like any other: checked,
+// taken back and told the same way, and kept while that machine is off.
+func (c *Coordinator) tell(ctx context.Context, target, prompt string) (string, string) {
+	work := map[string]string{"action": "spawn", "prompt": prompt}
+	dir, name, err := c.Sessions.resolveDir(target)
+	machine, there := "", target
+	// A drive letter is no machine.
+	if m, rest, ok := strings.Cut(target, ":"); ok && err != nil && len(m) > 1 && m != "repo" {
+		machine, there = c.called(ctx, m), rest
+	}
+	if parseTUIPID(there) == 0 {
+		work["machine"], work["project"] = machine, strings.TrimPrefix(there, "repo:")
+		if err == nil {
+			work["project"], work["cwd"] = name, dir
+		}
+	} else {
+		id := there
+		if machine != "" {
+			id = machine + ":" + there
+		}
+		was, known := c.terminals.Load(id)
+		if !known || c.open(ctx, machine, there) {
+			return c.message(ctx, machine, there, prompt)
+		}
+		s := was.(CodeSession)
+		work["machine"], work["project"], work["cwd"] = machine, s.Name, s.Cwd
+	}
+	b, _ := json.Marshal(work)
+	return c.execFleetAgents(ctx, string(b))
+}
+
+// open is whether a terminal is still there. Asked before anything is said to
+// it: afterwards nobody could tell words that got lost from words that got in.
+func (c *Coordinator) open(ctx context.Context, machine, id string) bool {
+	list := []CodeSession{}
+	if machine == "" {
+		list = c.Sessions.List(ctx)
+	}
+	for _, o := range c.others(ctx) {
+		if o.machine == machine {
+			if result, _, ok := o.do(ctx, "list", "", ""); ok {
+				_ = json.Unmarshal([]byte(result), &list)
+			}
+		}
+	}
+	return slices.ContainsFunc(list, func(s CodeSession) bool { return s.ID == id })
+}
+
+func (c *Coordinator) message(ctx context.Context, machine, id, prompt string) (string, string) {
+	if machine == "" {
+		out, err := c.Sessions.Message(ctx, id, prompt)
+		if err != nil {
+			return errJSON(err), "message session FAILED: " + err.Error()
+		}
+		return out, fmt.Sprintf("messaged session %q", id)
+	}
+	for _, o := range c.others(ctx) {
+		if o.machine == machine {
+			result, receipt, _ := o.do(ctx, "message", id, prompt)
+			return result, receipt
+		}
+	}
+	err := fmt.Errorf("%s is not on, so nobody got the message", machine)
+	return errJSON(err), "message session FAILED: " + err.Error()
+}
+
 // sessions are those of all the user's machines, the latest first.
 func (c *Coordinator) sessions(ctx context.Context) []CodeSession {
 	out := c.Sessions.List(ctx)
@@ -114,6 +182,11 @@ func (c *Coordinator) sessions(ctx context.Context) []CodeSession {
 	wg.Wait()
 	for _, l := range lists {
 		out = append(out, l...)
+	}
+	for _, s := range out {
+		if s.PID > 0 {
+			c.terminals.Store(s.ID, s)
+		}
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].UpdatedAt.After(out[j].UpdatedAt) })
 	return out[:min(len(out), mostSessions)]

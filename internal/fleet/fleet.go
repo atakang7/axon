@@ -32,6 +32,7 @@ type Coordinator struct {
 	Feedback interface {
 		Say(ctx context.Context, w feedback.Words) (feedback.Receipt, error)
 	}
+	terminals sync.Map // the terminals listed so far, by ID: where each one worked
 }
 
 // FocusedCard is the card open in Control Center right now, so "make that
@@ -518,15 +519,14 @@ func (c *Coordinator) execCodeSessions(ctx context.Context, rawArgs string) (str
 		return `{"error":"session bridge unavailable"}`, "code_sessions unavailable"
 	}
 	act := strings.ToLower(strings.TrimSpace(in.Action))
-	machine := ""
-	if act == "inspect" || act == "message" {
+	in.Target = strings.TrimSpace(in.Target)
+	if act == "message" && strings.TrimSpace(in.Prompt) != "" {
+		return c.tell(ctx, in.Target, in.Prompt)
+	}
+	if act == "inspect" {
 		for _, o := range c.others(ctx) {
-			if name, target, ok := strings.Cut(strings.TrimSpace(in.Target), ":"); ok && strings.EqualFold(name, o.machine) {
-				if act == "message" && parseTUIPID(target) == 0 { // a project: work for a worker there
-					in.Target, machine = target, o.machine
-					break
-				}
-				result, receipt, _ := o.do(ctx, act, target, in.Prompt)
+			if name, target, ok := strings.Cut(in.Target, ":"); ok && control.SameName(name, o.machine) {
+				result, receipt, _ := o.do(ctx, act, target, "")
 				return result, receipt
 			}
 		}
@@ -551,21 +551,7 @@ func (c *Coordinator) execCodeSessions(ctx context.Context, rawArgs string) (str
 		return string(b), fmt.Sprintf("inspected repo/session %q (branch=%s)", info.Project, info.Branch)
 
 	case "message":
-		if parseTUIPID(in.Target) == 0 && strings.TrimSpace(in.Prompt) != "" {
-			// Nobody sits there, so it is work like any other: checked,
-			// taken back and told the same way.
-			work := map[string]string{"action": "spawn", "machine": machine, "project": strings.TrimPrefix(strings.TrimSpace(in.Target), "repo:"), "prompt": in.Prompt}
-			if dir, name, err := c.Sessions.resolveDir(in.Target); err == nil && machine == "" {
-				work["project"], work["cwd"] = name, dir
-			}
-			b, _ := json.Marshal(work)
-			return c.execFleetAgents(ctx, string(b))
-		}
-		out, err := c.Sessions.Message(ctx, in.Target, in.Prompt)
-		if err != nil {
-			return errJSON(err), "message session FAILED: " + err.Error()
-		}
-		return out, fmt.Sprintf("messaged session %q", in.Target)
+		return `{"error":"prompt is required"}`, "message session FAILED: nothing to say"
 
 	default:
 		return `{"error":"unknown code_sessions action"}`, "unknown code_sessions action"
