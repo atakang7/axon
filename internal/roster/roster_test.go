@@ -1,18 +1,13 @@
-package voice
+package roster
 
 import (
 	"context"
 	"encoding/json"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
-
-type roundTrip func(*http.Request) (*http.Response, error)
-
-func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func TestLocalAgentsAreFoundAndReached(t *testing.T) {
 	store := &LocalStore{Dir: t.TempDir(), Machine: "pc", PIDAlive: func(int) bool { return true }}

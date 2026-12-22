@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/internal/netx"
-	"github.com/atakang7/axon/v2/internal/voice"
+	"github.com/atakang7/axon/v2/internal/roster"
 )
 
 // agentTelemetry owns live WHO/WHAT/HOW/WHY self-reporting for one Agent.
@@ -128,7 +128,7 @@ func (a *Agent) noteTelemetryStepEnd(summary string) {
 }
 
 // TelemetrySnapshot returns the Agent's current WHO/WHAT/HOW/WHY telemetry card.
-func (a *Agent) TelemetrySnapshot() voice.AgentCard {
+func (a *Agent) TelemetrySnapshot() roster.AgentCard {
 	host, _ := os.Hostname()
 	if host == "" {
 		host = "local"
@@ -189,7 +189,7 @@ func (a *Agent) TelemetrySnapshot() voice.AgentCard {
 		state = "working"
 	}
 
-	return voice.AgentCard{
+	return roster.AgentCard{
 		// WHO
 		ID:        id,
 		PID:       pid,
@@ -226,7 +226,7 @@ func (t *agentTelemetry) trigger() {
 	}
 }
 
-func (t *agentTelemetry) publish(ctx context.Context, card voice.AgentCard) {
+func (t *agentTelemetry) publish(ctx context.Context, card roster.AgentCard) {
 	data, err := json.Marshal(card)
 	if err != nil {
 		return
@@ -241,7 +241,7 @@ func (t *agentTelemetry) publish(ctx context.Context, card voice.AgentCard) {
 	}
 	// 2. Fallback: atomic local file under voice/agents/<pid>.json.
 	if t.voiceDir != "" && card.PID > 0 {
-		_ = voice.WriteAtomic(filepath.Join(t.voiceDir, "agents", strconv.Itoa(card.PID)+".json"), data)
+		_ = roster.WriteAtomic(filepath.Join(t.voiceDir, "agents", strconv.Itoa(card.PID)+".json"), data)
 	}
 }
 

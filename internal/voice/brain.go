@@ -1,3 +1,5 @@
+// Package voice is the assistant behind `axon voice`: the brain that answers and
+// acts, and its memory of the conversation.
 package voice
 
 import (

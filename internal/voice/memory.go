@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/internal/atomicfile"
+	"github.com/atakang7/axon/v2/internal/roster"
 )
 
 const (
@@ -88,7 +89,7 @@ func (m *CompanionMemory) saveLocked() {
 		return
 	}
 	if data, err := json.MarshalIndent(m.memoryState, "", "  "); err == nil {
-		if WriteAtomic(m.path, data) == nil {
+		if roster.WriteAtomic(m.path, data) == nil {
 			m.seen, _ = os.Stat(m.path)
 		}
 	}

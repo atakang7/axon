@@ -44,7 +44,7 @@ import (
 	"github.com/atakang7/axon/v2/internal/feedback"
 	"github.com/atakang7/axon/v2/internal/node"
 	"github.com/atakang7/axon/v2/internal/persona"
-	"github.com/atakang7/axon/v2/internal/voice"
+	"github.com/atakang7/axon/v2/internal/roster"
 	"github.com/atakang7/axon/v2/plug/tailscale"
 )
 
@@ -125,8 +125,8 @@ type EnvDaemon struct {
 	mu     sync.Mutex
 	mount  string
 	share  string
-	seen   map[string]time.Time       // host:port of daemons that checked in
-	agents map[string]voice.AgentCard // live agent telemetry registered with this daemon
+	seen   map[string]time.Time        // host:port of daemons that checked in
+	agents map[string]roster.AgentCard // live agent telemetry registered with this daemon
 
 	running atomic.Int64 // commands running now; an update restart waits for 0
 }

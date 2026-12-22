@@ -11,17 +11,17 @@ import (
 	"strings"
 	"time"
 
-	"github.com/atakang7/axon/v2/internal/voice"
+	"github.com/atakang7/axon/v2/internal/roster"
 )
 
 const agentTelemetryTTL = 60 * time.Second
 
-func (d *EnvDaemon) voiceStore() *voice.LocalStore {
+func (d *EnvDaemon) voiceStore() *roster.LocalStore {
 	dir := d.VoiceDir
 	if dir == "" {
 		dir = filepath.Join(filepath.Dir(EnvPath()), "voice")
 	}
-	return &voice.LocalStore{
+	return &roster.LocalStore{
 		Dir:      dir,
 		Machine:  d.Name,
 		PIDAlive: d.PIDAlive,
@@ -29,7 +29,7 @@ func (d *EnvDaemon) voiceStore() *voice.LocalStore {
 }
 
 func (d *EnvDaemon) handleAgentRegister(w http.ResponseWriter, r *http.Request) {
-	var card voice.AgentCard
+	var card roster.AgentCard
 	if err := json.NewDecoder(r.Body).Decode(&card); err != nil {
 		http.Error(w, "invalid agent telemetry JSON", http.StatusBadRequest)
 		return
@@ -61,7 +61,7 @@ func (d *EnvDaemon) handleAgentRegister(w http.ResponseWriter, r *http.Request) 
 
 	d.mu.Lock()
 	if d.agents == nil {
-		d.agents = map[string]voice.AgentCard{}
+		d.agents = map[string]roster.AgentCard{}
 	}
 	d.agents[card.ID] = card
 	d.mu.Unlock()
@@ -81,9 +81,9 @@ func (d *EnvDaemon) handleAgentDelete(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (d *EnvDaemon) mergedAgents(r *http.Request) []voice.AgentCard {
+func (d *EnvDaemon) mergedAgents(r *http.Request) []roster.AgentCard {
 	now := time.Now()
-	merged := map[string]voice.AgentCard{}
+	merged := map[string]roster.AgentCard{}
 
 	// 1. File-backed local cards (fallback when agent started without daemon).
 	if cards, err := d.voiceStore().List(r.Context()); err == nil {
@@ -105,7 +105,7 @@ func (d *EnvDaemon) mergedAgents(r *http.Request) []voice.AgentCard {
 	}
 	d.mu.Unlock()
 
-	out := make([]voice.AgentCard, 0, len(merged))
+	out := make([]roster.AgentCard, 0, len(merged))
 	for _, c := range merged {
 		out = append(out, c)
 	}
@@ -123,14 +123,14 @@ func (d *EnvDaemon) handleAgentCmd(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "need agent id", http.StatusBadRequest)
 		return
 	}
-	var cmd voice.VoiceCommand
+	var cmd roster.VoiceCommand
 	if err := json.NewDecoder(r.Body).Decode(&cmd); err != nil {
 		http.Error(w, "invalid command JSON", http.StatusBadRequest)
 		return
 	}
 	store := d.voiceStore()
 	cards := d.mergedAgents(r)
-	card, ok := voice.Resolve(cards, id)
+	card, ok := roster.Resolve(cards, id)
 	if !ok {
 		http.Error(w, "agent not found", http.StatusNotFound)
 		return
@@ -144,7 +144,7 @@ func (d *EnvDaemon) handleAgentCmd(w http.ResponseWriter, r *http.Request) {
 }
 
 func (d *EnvDaemon) handleAgentSpawn(w http.ResponseWriter, r *http.Request) {
-	var req voice.SpawnRequest
+	var req roster.SpawnRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "invalid spawn JSON", http.StatusBadRequest)
 		return
@@ -186,7 +186,7 @@ func (d *EnvDaemon) handleAgentSpawn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	go func() { _ = cmd.Wait() }() // or it stays in the process list after it ends
-	card := voice.AgentCard{
+	card := roster.AgentCard{
 		PID:       cmd.Process.Pid,
 		Name:      req.Project,
 		Machine:   d.Name,

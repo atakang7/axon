@@ -349,3 +349,7 @@ func (w *fakeBrainWorker) Step(_ context.Context, p string, _ func(string)) (str
 func (w *fakeBrainWorker) Interrupt() bool                     { return true }
 func (w *fakeBrainWorker) Configure(control.ConfigPatch) error { return nil }
 func (w *fakeBrainWorker) Close() error                        { return nil }
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

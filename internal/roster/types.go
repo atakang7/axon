@@ -1,6 +1,6 @@
-// Package voice is the assistant behind `axon voice`: the brain that answers and
-// acts, its memory of the conversation, and the cards running agents publish.
-package voice
+// Package roster is who is working: the card each running agent publishes, the
+// folder those cards live in, and the way to send one of those agents a message.
+package roster
 
 import "time"
 

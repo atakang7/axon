@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/atakang7/axon/v2/internal/voice"
+	"github.com/atakang7/axon/v2/internal/roster"
 )
 
 // A worker started by the daemon takes messages while it works: each new one
@@ -51,7 +51,7 @@ func TestAWorkerTakesOneTurnAtATime(t *testing.T) {
 	}
 	d := startAxonEnv(t, e.work)
 	code, out := d.call(t, "POST", "/agents/spawn", `{"prompt":"quick start","fresh":true}`)
-	var card voice.AgentCard
+	var card roster.AgentCard
 	if code != 200 || json.Unmarshal([]byte(out), &card) != nil || card.PID == 0 {
 		t.Fatalf("spawn: %d %s", code, out)
 	}
@@ -70,9 +70,9 @@ func TestAWorkerTakesOneTurnAtATime(t *testing.T) {
 		}
 	}
 
-	store := voice.LocalStore{Dir: voiceDir()}
+	store := roster.LocalStore{Dir: voiceDir()}
 	for i, text := range texts {
-		if _, err := store.Send(context.Background(), card, voice.VoiceCommand{Text: text, Reply: replies[i]}); err != nil {
+		if _, err := store.Send(context.Background(), card, roster.VoiceCommand{Text: text, Reply: replies[i]}); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -1,4 +1,4 @@
-package voice
+package roster
 
 import (
 	"context"
@@ -16,7 +16,7 @@ import (
 )
 
 // ErrAgentNotFound is returned when a target agent cannot be resolved.
-var ErrAgentNotFound = errors.New("voice: agent not found")
+var ErrAgentNotFound = errors.New("roster: agent not found")
 
 // ---------------------------------------------------------------------------
 // Local Filesystem Inbox Store

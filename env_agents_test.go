@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/atakang7/axon/v2/internal/voice"
+	"github.com/atakang7/axon/v2/internal/roster"
 )
 
 func TestEnvDaemonAgentsListAndCmd(t *testing.T) {
@@ -18,14 +18,14 @@ func TestEnvDaemonAgentsListAndCmd(t *testing.T) {
 	h := d.Handler()
 
 	// Seed a live local agent card.
-	cardBytes, _ := json.Marshal(voice.AgentCard{
+	cardBytes, _ := json.Marshal(roster.AgentCard{
 		PID:     777,
 		Name:    "backend",
 		Machine: "lab",
 		State:   "idle",
 		Topic:   "api refactor",
 	})
-	if err := voice.WriteAtomic(filepath.Join(voiceDir, "agents", "777.json"), cardBytes); err != nil {
+	if err := roster.WriteAtomic(filepath.Join(voiceDir, "agents", "777.json"), cardBytes); err != nil {
 		t.Fatal(err)
 	}
 
@@ -37,13 +37,13 @@ func TestEnvDaemonAgentsListAndCmd(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /agents = %d %s", rec.Code, rec.Body.String())
 	}
-	var cards []voice.AgentCard
+	var cards []roster.AgentCard
 	if err := json.Unmarshal(rec.Body.Bytes(), &cards); err != nil || len(cards) != 1 || cards[0].Name != "backend" {
 		t.Fatalf("cards = (%+v, %v)", cards, err)
 	}
 
 	// POST /agents/{id}/cmd delivers command into inbox.
-	cmdBody, _ := json.Marshal(voice.VoiceCommand{Type: voice.CmdDispatch, Text: "run build"})
+	cmdBody, _ := json.Marshal(roster.VoiceCommand{Type: roster.CmdDispatch, Text: "run build"})
 	req = httptest.NewRequest(http.MethodPost, "/agents/lab:777/cmd", bytes.NewReader(cmdBody))
 	req.RemoteAddr = "100.117.47.78:44321" // Tailscale peer
 	rec = httptest.NewRecorder()
@@ -56,7 +56,7 @@ func TestEnvDaemonAgentsListAndCmd(t *testing.T) {
 	}
 
 	// POST /agents/register upserts full WHO/WHAT/HOW/WHY telemetry in memory.
-	regBody, _ := json.Marshal(voice.AgentCard{
+	regBody, _ := json.Marshal(roster.AgentCard{
 		PID:           888,
 		Name:          "axon",
 		Model:         "openai/gpt-4o",
@@ -80,7 +80,7 @@ func TestEnvDaemonAgentsListAndCmd(t *testing.T) {
 	req.Host, req.RemoteAddr = "127.0.0.1:19336", "127.0.0.1:12345"
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
-	var both []voice.AgentCard
+	var both []roster.AgentCard
 	if err := json.Unmarshal(rec.Body.Bytes(), &both); err != nil || len(both) != 2 {
 		t.Fatalf("GET /agents after register = (%+v, %v)", both, err)
 	}
