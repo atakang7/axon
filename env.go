@@ -40,6 +40,7 @@ import (
 
 	"github.com/atakang7/axon/v2/internal/control"
 	"github.com/atakang7/axon/v2/internal/cycle"
+	"github.com/atakang7/axon/v2/internal/desk"
 	"github.com/atakang7/axon/v2/internal/feedback"
 	"github.com/atakang7/axon/v2/internal/node"
 	"github.com/atakang7/axon/v2/internal/persona"
@@ -127,7 +128,7 @@ func (d *EnvDaemon) status() EnvStatus {
 			has = append(has, p)
 		}
 	}
-	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+	if desk.HasDesktop() {
 		has = append(has, "desktop")
 	}
 	d.mu.Lock()

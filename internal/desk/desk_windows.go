@@ -313,20 +313,11 @@ func (d *winDesktop) CloseWindow(titleQuery string) (WindowInfo, error) {
 }
 
 func (d *winDesktop) matchWindow(query string) (WindowInfo, error) {
-	q := strings.ToLower(strings.TrimSpace(query))
-	if q == "" {
-		return WindowInfo{}, errors.New("window title query is required")
-	}
 	list, err := d.ListWindows()
 	if err != nil {
 		return WindowInfo{}, err
 	}
-	for _, w := range list {
-		if strings.Contains(strings.ToLower(w.Title), q) {
-			return w, nil
-		}
-	}
-	return WindowInfo{}, fmt.Errorf("no open window matching %q", query)
+	return findWindow(list, query)
 }
 
 func (d *winDesktop) OpenTarget(urlOrPath string) error {

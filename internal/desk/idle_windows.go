@@ -18,3 +18,6 @@ func (d *winDesktop) IdleFor() (time.Duration, error) {
 	now, _, _ := procGetTickCount.Call()
 	return time.Duration(uint32(now)-in.tick) * time.Millisecond, nil
 }
+
+// HasDesktop reports whether someone could be sitting at this machine.
+func HasDesktop() bool { return true }

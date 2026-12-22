@@ -50,6 +50,56 @@ jobs:
       - run: go vet ./...
       - run: go test -timeout 5m ./...
 
+  macos:
+    name: macOS / build / vet / test
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go build ./...
+      - run: go vet ./...
+      - run: go test -timeout 8m ./...
+      - name: Drive the real desktop
+        env:
+          AXON_REAL_DESKTOP: "1"
+          AXON_NO_SPEAKER: "1"
+        run: go test -count=1 -v -run TestRealDesktop ./internal/desk
+
+  linux-desktop:
+    name: Linux / real desktop and sound
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: A virtual screen and speaker
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy --no-install-recommends xvfb openbox xterm wmctrl xdotool xclip xprintidle imagemagick pulseaudio pulseaudio-utils
+      - name: Drive them
+        env:
+          AXON_REAL_DESKTOP: "1"
+          AXON_REAL_SOUND: "1"
+          AXON_TEST_WINDOW: axon-test-window
+          DISPLAY: ":99"
+        run: |
+          Xvfb :99 -screen 0 1280x800x24 &
+          sleep 1
+          openbox &
+          xterm -T axon-test-window -e sleep 300 &
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=virtual
+          pactl set-default-sink virtual
+          pactl set-default-source virtual.monitor
+          sleep 1
+          go test -count=1 -v -run TestRealDesktop ./internal/desk
+          go test -count=1 -v -run 'TestRealSound|TestPlayer|TestRecorder|TestShortcut' ./cmd/axon
+
   docs:
     name: docs / build
     runs-on: ubuntu-latest

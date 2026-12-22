@@ -1125,6 +1125,8 @@ func voiceCmd(args []string) error {
 			}
 			fmt.Printf("removed axon voice login entry (%s).\n", where)
 			return nil
+		case "talk", "pause", "stop", "again", "quit":
+			return sendVoiceSignal(args[0])
 		}
 	}
 	key := openRouterKey()
