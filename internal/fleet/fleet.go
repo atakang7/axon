@@ -294,7 +294,7 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 					return errJSON(err), act + " FAILED: " + err.Error()
 				}
 				b, _ := json.Marshal(got)
-				return string(b), fmt.Sprintf("%s goes on from %q", got.Card.AgentID, card.Headline)
+				return string(b), passedOn(got)
 			}
 			// Without a result it is new work in the project.
 			// If that is on a machine that is off, it waits there.
@@ -473,10 +473,7 @@ func (c *Coordinator) execBoardCards(ctx context.Context, rawArgs string) (strin
 			return errJSON(err), "reply FAILED: " + err.Error()
 		}
 		b, _ := json.Marshal(got)
-		if got.Waiting {
-			return string(b), fmt.Sprintf("%s is off; the user's words about %q wait for it", got.Card.Machine, got.Card.Headline)
-		}
-		return string(b), fmt.Sprintf("passed on the user's words about %q", got.Card.Headline)
+		return string(b), passedOn(got)
 
 	case "trust":
 		f, ok := c.Feedback.(interface {
@@ -556,6 +553,13 @@ func (c *Coordinator) execCodeSessions(ctx context.Context, rawArgs string) (str
 	default:
 		return `{"error":"unknown code_sessions action"}`, "unknown code_sessions action"
 	}
+}
+
+func passedOn(got feedback.Receipt) string {
+	if got.Waiting {
+		return fmt.Sprintf("%s is off; the user's words about %q wait for it", got.Card.Machine, got.Card.Headline)
+	}
+	return fmt.Sprintf("passed on the user's words about %q", got.Card.Headline)
 }
 
 func errJSON(err error) string {

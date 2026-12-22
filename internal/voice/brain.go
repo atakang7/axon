@@ -72,7 +72,6 @@ const operatorGuidance = `[How You Operate as Their Distilled Personal Assistant
 - NEVER CLAIM AN ACTION YOU DIDN'T EXECUTE: Only say you started, changed, played, or stopped something after its tool call returned.`
 
 var (
-	brainFakeClaimRe  = regexp.MustCompile(`(?i)\b(spawned|spun up|started|launched|created|fired up|kicked off)\b[^.!?]{0,40}\b(agent|worker)\b`)
 	actionTagLineRe   = regexp.MustCompile(`(?im)^\s*\[ACTION[^\]]*\][^\n]*\n?`)
 	inlineActionTagRe = regexp.MustCompile(`(?i)\[ACTION[^\]]*\]`)
 )
@@ -214,6 +213,7 @@ func (b *Brain) HandleStream(ctx context.Context, said string, onToken func(delt
 	var res TurnResult
 	var spokenBuf strings.Builder
 	repairedFakeAction := false
+	acted, asked := false, false
 
 	const maxRounds = 6
 	for round := range maxRounds {
@@ -239,7 +239,7 @@ func (b *Brain) HandleStream(ctx context.Context, said string, onToken func(delt
 				return
 			}
 			roundText.WriteString(delta)
-			if suppressedFake {
+			if suppressedFake || (asked && !acted) { // first see whether it does it now
 				return
 			}
 			if gateOpen {
@@ -281,7 +281,8 @@ func (b *Brain) HandleStream(ctx context.Context, said string, onToken func(delt
 			}
 			return res, nil
 		}
-		if !gateOpen && !suppressedFake && gateBuf.Len() > 0 {
+		held := asked && !acted
+		if !gateOpen && !suppressedFake && !held && gateBuf.Len() > 0 {
 			flushDelta(gateBuf.String())
 		}
 		if reply.Content == "" && roundText.Len() > 0 {
@@ -304,6 +305,17 @@ func (b *Brain) HandleStream(ctx context.Context, said string, onToken func(delt
 		reply.Content = stripActionTags(reply.Content)
 		msgs = append(msgs, reply)
 
+		if held && len(reply.ToolCalls) == 0 {
+			switch {
+			case strings.Contains(reply.Content, meantBefore):
+				reply.Content = ""
+			case promises(reply.Content):
+				reply.Content = notStarted
+			}
+			roundText.Reset() // nothing of it was said yet
+		} else if held {
+			flushDelta(reply.Content)
+		}
 		if len(reply.ToolCalls) == 0 {
 			if roundText.Len() == 0 && strings.TrimSpace(reply.Content) != "" {
 				flushDelta(reply.Content)
@@ -314,6 +326,13 @@ func (b *Brain) HandleStream(ctx context.Context, said string, onToken func(delt
 				spokenBuf.WriteByte(' ')
 			}
 			spokenBuf.WriteString(strings.TrimSpace(reply.Content))
+			if !acted && !asked && tools != nil && promises(reply.Content) {
+				// The user heard that it is being done, and nobody does it.
+				asked = true
+				flushDelta(" ")
+				msgs = append(msgs, ChatMessage{Role: "user", Content: doItNow})
+				continue
+			}
 			break
 		}
 
@@ -336,6 +355,7 @@ func (b *Brain) HandleStream(ctx context.Context, said string, onToken func(delt
 			if receipt != "" {
 				res.Receipts = append(res.Receipts, receipt)
 			}
+			acted = acted || (!strings.HasPrefix(out, `{"error"`) && !onlyLooks(tc.Function.Name, tc.Function.Arguments))
 			msgs = append(msgs, ChatMessage{
 				Role:       "tool",
 				ToolCallID: tc.ID,
@@ -348,12 +368,6 @@ func (b *Brain) HandleStream(ctx context.Context, said string, onToken func(delt
 	}
 
 	res.Spoken = strings.TrimSpace(spokenBuf.String())
-
-	// Zero-lie safety net: if 0 tools ran, block unexecuted worker spawn hallucinations.
-	if len(res.ToolsUsed) == 0 && brainFakeClaimRe.MatchString(res.Spoken) {
-		fallback := "[pause] Hold on — I didn't actually launch a worker yet. Tell me what you want it to build and I'll spin it up for real."
-		res.Spoken = fallback
-	}
 
 	if b.Memory != nil {
 		b.recordActions(res.Receipts)
