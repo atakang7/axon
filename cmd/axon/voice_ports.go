@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"math"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/audio"
 )
 
 // What every system shares: the wiring of the controller and the cue sounds.
@@ -98,7 +100,7 @@ func cue(ms int, gain, f0, f1 float64) []byte {
 		env := math.Min(1, math.Min(t*12, (1-t)*6))
 		binary.LittleEndian.PutUint16(pcm[2*i:], uint16(int16(math.Sin(ph)*env*gain*32767)))
 	}
-	return wavBytes(pcm, rate)
+	return audio.WAVBytes(pcm, rate)
 }
 
 // keepBenching measures the providers now and every six hours.

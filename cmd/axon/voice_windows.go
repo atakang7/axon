@@ -17,6 +17,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/atakang7/axon/v2/internal/audio"
 	"golang.org/x/sys/windows"
 )
 
@@ -308,7 +309,7 @@ func (p *wavePlayer) level() float64 {
 	if at >= len(p.all) {
 		return 0
 	}
-	return math.Min(1, pcmRMS(p.all[at:min(len(p.all), at+win)])*4)
+	return math.Min(1, audio.RMS(p.all[at:min(len(p.all), at+win)])*4)
 }
 
 // watch closes fin once everything written has played (or on stop) and frees the device.
@@ -349,16 +350,6 @@ func sendVoiceSignal(string) error {
 
 func playCue(kind int) {
 	playSnd.Call(uintptr(unsafe.Pointer(&cues[kind][0])), 0, 0x0001|0x0004) // SND_ASYNC | SND_MEMORY
-}
-
-func playPCM(pcm []byte, rate int) {
-	p, err := openPlayer(rate)
-	if err != nil {
-		return
-	}
-	p.write(pcm)
-	p.end()
-	<-p.done()
 }
 
 func runVoice(j *voiceHub, foreground bool) error {

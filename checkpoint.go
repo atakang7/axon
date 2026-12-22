@@ -149,16 +149,6 @@ type checkpointOutcome struct {
 	ignored                []string
 }
 
-func (o checkpointOutcome) report(before, after int) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "Checkpoint applied: ~%d → ~%d tokens. Kept %d, trimmed %d, dropped %d (recall any id for the original).",
-		before, after, len(o.kept), len(o.trimmed), len(o.dropped))
-	for _, line := range o.ignored {
-		b.WriteString("\nignored: " + line)
-	}
-	return b.String()
-}
-
 // checkpointTrigger is the context size that forces a checkpoint now: an
 // explicit trigger_tokens if the session set one, otherwise the usual share of
 // model.context_limit. When no ceiling is configured at all (0, no budget) the

@@ -4,12 +4,12 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
-	"math"
-	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/audio"
 )
 
 // voiceCtl is Axon Voice's single source of truth. Every input (keys, network
@@ -433,8 +433,8 @@ func (c *voiceCtl) watch() {
 		if c.rec.stalled() {
 			pcm := c.rec.finish()
 			c.rec = nil
-			if voiced(pcm) {
-				c.failed = wavBytes(pcm, voiceCaptureRate)
+			if audio.Voiced(pcm, voiceCaptureRate) {
+				c.failed = audio.WAVBytes(pcm, voiceCaptureRate)
 				c.p.saveFailed(c.failed)
 			}
 			c.fail()
@@ -465,12 +465,13 @@ func (c *voiceCtl) finishRec() {
 	if len(pcm) > trimLead {
 		pcm = pcm[trimLead:]
 	}
-	if !voiced(pcm) {
-		fmt.Printf("silent clip dropped: %.0f ms, loudest %.4f, floor %.4f\n", float64(len(pcm))/32, loudness(pcm, 1), loudness(pcm, 0.2))
+	if !audio.Voiced(pcm, voiceCaptureRate) {
+		levels := audio.FrameLevels(pcm, voiceCaptureRate)
+		fmt.Printf("silent clip dropped: %.0f ms, loudest %.4f, floor %.4f\n", float64(len(pcm))/32, audio.QuantileLoudness(levels, 1), audio.QuantileLoudness(levels, 0.2))
 		c.idle()
 		return
 	}
-	c.transcribe(wavBytes(louder(pcm), voiceCaptureRate))
+	c.transcribe(audio.WAVBytes(audio.NormalizeGain(pcm), voiceCaptureRate))
 }
 
 func (c *voiceCtl) transcribe(wav []byte) {
@@ -616,77 +617,4 @@ func (c *voiceCtl) store(k [32]byte, pcm []byte) {
 		delete(c.cache, c.order[0])
 		c.order = c.order[1:]
 	}
-}
-
-// voiced reports whether 16 kHz PCM holds at least ~120 ms of real sound.
-// voiced reports whether a clip holds speech: at least 120 ms of 20 ms
-// frames clearly above the clip's own noise floor. Relative, so a quiet
-// built-in mic counts as much as a loud headset.
-func voiced(pcm []byte) bool {
-	lv := frameLevels(pcm)
-	floor := loudness(pcm, 0.2)
-	th := math.Min(0.01, math.Max(0.002, floor*3)) // loud enough always counts
-	loud := 0
-	for _, v := range lv {
-		if v > th {
-			if loud++; loud >= 6 {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func frameLevels(pcm []byte) []float64 {
-	const frame = voiceCaptureRate * 2 / 50 // 20 ms
-	var lv []float64
-	for i := 0; i+frame <= len(pcm); i += frame {
-		lv = append(lv, pcmRMS(pcm[i:i+frame]))
-	}
-	return lv
-}
-
-// loudness is the q-quantile of the clip's 20 ms frame levels.
-func loudness(pcm []byte, q float64) float64 {
-	lv := frameLevels(pcm)
-	if len(lv) == 0 {
-		return 0
-	}
-	sort.Float64s(lv)
-	return lv[int(q*float64(len(lv)-1))]
-}
-
-// louder lifts a quiet clip so its peak sits near half scale, at most 16x.
-func louder(pcm []byte) []byte {
-	peak := 0
-	for i := 0; i+1 < len(pcm); i += 2 {
-		v := int(int16(uint16(pcm[i]) | uint16(pcm[i+1])<<8))
-		if v < 0 {
-			v = -v
-		}
-		peak = max(peak, v)
-	}
-	if peak == 0 || peak >= 16384 {
-		return pcm
-	}
-	g := math.Min(16, 16384/float64(peak))
-	out := make([]byte, len(pcm))
-	for i := 0; i+1 < len(pcm); i += 2 {
-		v := int16(float64(int16(uint16(pcm[i])|uint16(pcm[i+1])<<8)) * g)
-		out[i], out[i+1] = byte(v), byte(uint16(v)>>8)
-	}
-	return out
-}
-
-func pcmRMS(b []byte) float64 {
-	var sum float64
-	n := len(b) / 2
-	for i := 0; i+1 < len(b); i += 2 {
-		v := float64(int16(uint16(b[i])|uint16(b[i+1])<<8)) / 32768
-		sum += v * v
-	}
-	if n == 0 {
-		return 0
-	}
-	return math.Sqrt(sum / float64(n))
 }

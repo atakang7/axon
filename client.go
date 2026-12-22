@@ -154,14 +154,6 @@ func (c *Client) Model() string {
 	return c.cfg.Provider.Model
 }
 
-// limit is the input budget this client enforces on every request.
-func (c ClientConfig) limit() ModelLimit {
-	if c.Unlimited {
-		return ModelLimit{Unlimited: true}
-	}
-	return ModelLimit{Tokens: c.ContextLimit}
-}
-
 // Complete sends one request and assembles the reply, invoking req.Stream as output arrives.
 func (c *Client) Complete(ctx context.Context, req Request) (*Msg, error) {
 	// Every reply's prompt_tokens calibrates the meter for this model.

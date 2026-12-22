@@ -40,16 +40,6 @@ func (w *runWatch) liveNote() string {
 	return "" // the agent decides when it is done
 }
 
-func (w *runWatch) liveNoteOld() string {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if !w.passed || w.afterPass <= expectAfterPass || w.warned {
-		return ""
-	}
-	w.warned = true
-	return fmt.Sprintf("\n[runtime note: your checks passed %d calls ago and nothing has changed since. If every acceptance criterion has a passing test, stop and report now. If one has no test yet, write that test, and only that.]", w.afterPass)
-}
-
 // brotherDown reports whether brother already failed after its own retries in
 // this run. Another call would wait minutes on the same broken bridge.
 func (w *runWatch) brotherDown() bool {

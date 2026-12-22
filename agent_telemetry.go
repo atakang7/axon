@@ -111,22 +111,6 @@ func (a *Agent) noteTelemetryStepStart(userInput string) {
 	t.trigger()
 }
 
-func (a *Agent) noteTelemetryTool(toolName string) {
-	t := a.telemetry
-	if t == nil {
-		return
-	}
-	t.mu.Lock()
-	t.currentTool = toolName
-	if toolName != "" {
-		t.currentStep = "running " + toolName
-	} else {
-		t.currentStep = "thinking"
-	}
-	t.mu.Unlock()
-	t.trigger()
-}
-
 func (a *Agent) noteTelemetryStepEnd(summary string) {
 	t := a.telemetry
 	if t == nil {

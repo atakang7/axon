@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/audio"
 )
 
 func TestSoundProgramFitsTheSystem(t *testing.T) {
@@ -179,7 +181,7 @@ func TestRealSound(t *testing.T) {
 	const frame = voiceCaptureRate * 2 / 50 // 20 ms
 	loud := 0
 	for i := 0; i+frame <= len(pcm); i += frame {
-		if pcmRMS(pcm[i:i+frame]) > 0.05 {
+		if audio.RMS(pcm[i:i+frame]) > 0.05 {
 			loud++
 		}
 	}

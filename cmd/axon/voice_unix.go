@@ -19,6 +19,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/audio"
 )
 
 // Voice on macOS and Linux. Sound goes through the system's own command-line
@@ -262,7 +264,7 @@ func (p *pipePlayer) level() float64 {
 	if p.paused || at >= p.fed {
 		return 0
 	}
-	return math.Min(1, pcmRMS(p.all[at:min(p.fed, at+p.bytesIn(playTick))])*4)
+	return math.Min(1, audio.RMS(p.all[at:min(p.fed, at+p.bytesIn(playTick))])*4)
 }
 
 func playCue(kind int) {

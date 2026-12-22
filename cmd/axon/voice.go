@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -72,25 +71,6 @@ func controlClientFor(envs []voiceEnv, machine string) (*control.HTTPClient, str
 		return &control.HTTPClient{BaseURL: "http://" + envs[0].Addr}, envs[0].Name
 	}
 	return localControlClient(), "local"
-}
-
-func wavBytes(pcm []byte, rate int) []byte {
-	var b bytes.Buffer
-	w := func(v any) { binary.Write(&b, binary.LittleEndian, v) }
-	b.WriteString("RIFF")
-	w(uint32(36 + len(pcm)))
-	b.WriteString("WAVEfmt ")
-	w(uint32(16))
-	w(uint16(1))
-	w(uint16(1))
-	w(uint32(rate))
-	w(uint32(rate * 2))
-	w(uint16(2))
-	w(uint16(16))
-	b.WriteString("data")
-	w(uint32(len(pcm)))
-	b.Write(pcm)
-	return b.Bytes()
 }
 
 // voiceHTTP keeps one warm connection to OpenRouter for every call.
