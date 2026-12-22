@@ -17,6 +17,25 @@ is never a required stop.
 
 That goes for everything in this repo, not only the newest parts.
 
+## Done
+
+Done is when the user stops noticing Axon. For a full week of real use, on
+their own devices, they never:
+
+- **repeat themselves**: what was said once was understood, kept and acted on;
+- **check whether it worked**: the result came to them, and it was true;
+- **think about where**: which device they speak from, which machine does the
+  work, what is switched on and which network they are on is Axon's concern;
+- **hear "done" when it is not**: one false "done" makes them check forever.
+
+Each time one of these happens is a fault to fix here, even if every test is
+green. The week starts again after it.
+
+Tests cannot show this. They show that a known fault stays away. So nothing is
+called done because its tests pass: it is "ready to be lived with", and the log
+says what only the user's devices can prove. As of now the week has not
+started, and Axon is far from this.
+
 ## The design standard
 
 There is no app, page or agent to think about. There is the user and the thing
