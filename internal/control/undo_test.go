@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/atakang7/axon/v2/internal/state"
 	"github.com/atakang7/axon/v2/internal/undo"
 )
 
@@ -150,5 +151,62 @@ func TestUndoTakesBackAResult(t *testing.T) {
 	list, _ := m.ListCards(ctx, true)
 	if len(list) != 2 || !strings.Contains(list[0].Headline, "halfway") {
 		t.Errorf("after stop: %+v", list)
+	}
+}
+
+func TestWorkCutOffByARestartIsToldAndGoesOn(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	ctx, dir, copies := context.Background(), t.TempDir(), t.TempDir()
+	saved := t.TempDir()
+	// start is Axon starting, on the same computer each time.
+	start := func() (*Manager, *writer) {
+		disk, err := state.Open(saved)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := &writer{dir: dir, heard: make(chan string, 9)}
+		m := NewManager("pc", func(context.Context, SpawnSpec, string) (WorkerHandle, error) { return w, nil })
+		if err := m.EnablePersistence(disk); err != nil {
+			t.Fatal(err)
+		}
+		m.KeepCopies(&undo.Store{Dir: copies}, nil)
+		m.TellCutOff()
+		return m, w
+	}
+	first, w := start()
+	defer first.Stop(ctx, "all")
+	a, err := first.Spawn(ctx, SpawnSpec{Name: "shop", Cwd: dir, InitialPrompt: "make it blue, then hang"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-w.heard // the power goes while it works: nothing else is said to the first one
+
+	second, _ := start()
+	list, _ := second.ListCards(ctx, false)
+	if len(list) != 1 || !strings.Contains(list[0].Headline, "after one file was changed, while working on: make it blue") || list[0].Question == "" {
+		t.Fatalf("the user is told %+v", list)
+	}
+	third, w := start() // once more, before any answer: it is not said twice
+	defer third.Stop(ctx, "all")
+	if again, _ := third.ListCards(ctx, false); len(again) != 1 {
+		t.Fatalf("told again: %+v", again)
+	}
+	if _, err := third.ReplyCard(ctx, list[0].ID, CardReply{Text: "yes"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-w.heard; !strings.Contains(got, "make it blue, then hang") || !strings.HasSuffix(got, "yes") {
+		t.Errorf("%s heard %q", a.ID, got)
+	}
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if st, _ := third.Get(ctx, a.ID); st.Status == StatusIdle && st.Unfinished == "" {
+			break
+		} else if time.Now().After(end) {
+			t.Fatalf("it still works: %+v", st)
+		}
+	}
+	if fourth, _ := start(); len(fourth.cards) != 1 {
+		t.Errorf("finished work is told as cut off: %+v", fourth.cards)
 	}
 }

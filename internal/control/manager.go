@@ -80,7 +80,6 @@ type managedWorker struct {
 	queue   []queuedPrompt
 	stopped bool
 	endTurn context.CancelFunc // ends the running turn, if one runs
-	note    string             // said to the agent with the next prompt
 	known   string             // what this handle was told about the user
 }
 
@@ -608,6 +607,7 @@ func (m *Manager) runWorkerLoop(w *managedWorker) {
 				w.state.UpdatedAt = time.Now()
 			}
 			w.mu.Unlock()
+			m.persist()
 			select {
 			case <-w.ctx.Done():
 				return
@@ -617,8 +617,8 @@ func (m *Manager) runWorkerLoop(w *managedWorker) {
 		}
 		next := w.queue[0]
 		w.queue = w.queue[1:]
-		said := w.note + next.prompt
-		w.note = ""
+		said := w.state.Note + next.prompt
+		w.state.Note, w.state.Unfinished = "", said
 		if next.continues && w.state.Before == "" {
 			w.state.Before = w.state.LastBefore
 		}
@@ -643,6 +643,7 @@ func (m *Manager) runWorkerLoop(w *managedWorker) {
 		})
 
 		m.keepBefore(w)
+		m.persist() // should the power go now, what it was doing is known
 		reply, err := handle.Step(ctx, m.toTell(w)+said, func(toolName string) {
 			w.mu.Lock()
 			w.state.CurrentTool = toolName
@@ -676,6 +677,7 @@ func (m *Manager) runWorkerLoop(w *managedWorker) {
 		}
 		w.state.CurrentTool = ""
 		w.state.CurrentStep = ""
+		w.state.Unfinished = ""
 		w.state.UpdatedAt = time.Now()
 		if wasStopped {
 			w.state.Status = StatusStopped

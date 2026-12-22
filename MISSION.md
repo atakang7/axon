@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- **A power cut no longer swallows work.** An agent in the middle of a job came back as merely idle after a restart: nobody told the user, and the agent had forgotten the job. Now the job is on disk from the moment it starts. After the restart the user hears "I was cut off by a restart, after one file was changed, while working on: make it blue. Shall I go on?", "yes" gives the agent the whole job again, and "undo" takes the half back. It is said once. Tried on a real daemon killed with `kill -9` mid-job, with a stand-in for the agent.
+
 - **A restart loses no news.** What the user had been told was kept only in working memory, so a daemon that restarted, which it does by itself for every update, forgot results nobody had heard yet. It now keeps a list of what was told and, after a restart, tells the rest of the last six hours once, unless the user already answered it. The same goes for machines it has told news from before.
 
 - **Axon remembers what you say, wherever you say it.** Voice and phone kept a shared memory, each writing its own part, while words typed on the board, in the editor or on a page were in nobody's memory: asked aloud "did you make it darker?", Axon knew of no such wish. Every reply and all news already pass through one place, so that place now remembers them, and the voice's and the phone's own copies of the job are gone.

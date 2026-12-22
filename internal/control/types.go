@@ -57,6 +57,8 @@ type AgentState struct {
 	Turn          int         `json:"turn,omitempty"`
 	Round         bool        `json:"round,omitempty"` // this turn is a step of checked work: its outcome is for the user, the step is not
 	LastUserInput string      `json:"last_user_input,omitempty"`
+	Unfinished    string      `json:"unfinished,omitempty"` // all it was told for the work in progress; "" once that ended
+	Note          string      `json:"note,omitempty"`       // said to it with the next prompt
 	LastSummary   string      `json:"last_summary,omitempty"`
 	LastReply     string      `json:"last_reply,omitempty"` // the last turn's answer, up to maxReply
 	LastError     string      `json:"last_error,omitempty"`

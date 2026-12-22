@@ -74,7 +74,6 @@ func (m *Manager) keepBefore(w *managedWorker) {
 	w.mu.Lock()
 	w.state.Before = copied
 	w.mu.Unlock()
-	m.persist()
 }
 
 // seeChanges copies the folder after a turn and fills in what it changed.
@@ -106,8 +105,49 @@ const NothingChanged = "no file changed"
 
 const maxDiff = 12000
 
+// TellCutOff tells the user about the work a restart or a power cut ended, and
+// the agent that did it. Call it once, when everything else is set.
+func (m *Manager) TellCutOff() {
+	m.mu.RLock()
+	var cut []*managedWorker
+	for _, w := range m.workers {
+		if w.state.Unfinished != "" {
+			cut = append(cut, w)
+		}
+	}
+	m.mu.RUnlock()
+	for _, w := range cut {
+		w.mu.Lock()
+		was, checked := w.state.Unfinished, w.state.Round
+		w.state.Unfinished = ""
+		w.state.Note = "[Axon was restarted while you worked on what follows, so it is not finished. See what is there already before you go on with it.]\n" + was + "\n\n[The user now says:]\n"
+		w.mu.Unlock()
+		if !checked { // whoever has it checked tells the user
+			m.leftBehind(w, func(files string) string {
+				if files != "" {
+					files = ", after " + files + " changed"
+				}
+				return fmt.Sprintf("I was cut off by a restart%s, while working on: %s", files, clipText(w.state.LastUserInput, 100))
+			}, "Shall I go on?")
+		}
+	}
+	if len(cut) > 0 {
+		m.persist()
+	}
+}
+
 // tellHalfway publishes what an agent left behind when the user stopped it.
 func (m *Manager) tellHalfway(w *managedWorker) {
+	m.leftBehind(w, func(files string) string {
+		if files == "" {
+			return ""
+		}
+		return "I stopped halfway, and " + files + " already changed. Say undo to take that back."
+	}, "")
+}
+
+// leftBehind publishes work that ended early, unless there is nothing to say.
+func (m *Manager) leftBehind(w *managedWorker, say func(files string) string, question string) {
 	w.mu.Lock()
 	st := w.state
 	w.state.Before = ""
@@ -116,16 +156,20 @@ func (m *Manager) tellHalfway(w *managedWorker) {
 	defer cancel()
 	var t Turn
 	after := m.seeChanges(ctx, st, &t)
-	if len(t.Files) == 0 {
-		return
-	}
-	files := "one file was"
-	if n := len(t.Files); n > 1 {
+	files := ""
+	switch n := len(t.Files); {
+	case n == 1:
+		files = "one file was"
+	case n > 1:
 		files = fmt.Sprintf("%d files were", n)
+	}
+	headline := say(files)
+	if headline == "" {
+		return
 	}
 	_, _ = m.PublishCard(ctx, WorkCard{
 		AgentID: st.ID, Runner: st.Runner, Project: st.Project, Cwd: st.Cwd, Machine: st.Machine, Kind: CardDone,
-		Headline: "I stopped halfway, and " + files + " already changed. Say undo to take that back.",
+		Headline: headline, Question: question,
 		DiffStat: t.DiffStat, DiffText: t.DiffText, Before: st.Before, After: after,
 	})
 }
@@ -164,7 +208,7 @@ func (m *Manager) undoCard(ctx context.Context, card WorkCard, anyway bool) (Wor
 	card.Undone, card.UndoneFiles = true, len(files)
 	if w, err := m.resolve(card.AgentID); err == nil {
 		w.mu.Lock()
-		w.note = fmt.Sprintf("[The user took back your result %q. Its files are again as they were before it. Do not bring it back unless asked.]\n\n", card.Headline)
+		w.state.Note = fmt.Sprintf("[The user took back your result %q. Its files are again as they were before it. Do not bring it back unless asked.]\n\n", card.Headline)
 		w.mu.Unlock()
 	}
 	return card, nil

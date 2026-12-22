@@ -57,6 +57,7 @@ func newEnvControl(opts envFlags, axonWorkers control.WorkerFactory, stateDir st
 	// After EnablePersistence: the engine reads its saved cycles right here.
 	cycles := cycle.NewEngine(mgr, resolve, mgr)
 	mgr.SetChecked(cycles.Start)
+	mgr.TellCutOff()
 	return mgr, cycles
 }
 
