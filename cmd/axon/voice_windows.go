@@ -242,8 +242,24 @@ type wavePlayer struct {
 	bufs    [][]byte // the queued buffers, alive while the device reads them
 	all     []byte   // everything written, for the loudness at the play head
 	ended   bool
+	paused  bool
 	stopped bool
 	fin     chan struct{}
+}
+
+// playHead notices a speaker that went away: sound is waiting, nobody paused
+// it, and the position has not moved for a while. Windows never says so.
+type playHead struct {
+	at    uint32
+	moved time.Time
+}
+
+func (h *playHead) stuck(now time.Time, at uint32, waiting, paused bool) bool {
+	if at != h.at || !waiting || paused || h.moved.IsZero() {
+		h.at, h.moved = at, now
+		return false
+	}
+	return now.Sub(h.moved) > 2*time.Second
 }
 
 func openPlayer(rate int) (voicePlayer, error) {
@@ -271,17 +287,21 @@ func (p *wavePlayer) write(pcm []byte) {
 	p.hdrs = append(p.hdrs, h)
 	p.bufs = append(p.bufs, buf)
 	outPrep.Call(p.h, uintptr(unsafe.Pointer(h)), hdrSize)
-	outWrite.Call(p.h, uintptr(unsafe.Pointer(h)), hdrSize)
+	if rc, _, _ := outWrite.Call(p.h, uintptr(unsafe.Pointer(h)), hdrSize); rc != 0 {
+		h.Flags |= 1 // refused: it will never play, so nobody waits for it
+	}
 }
 
 func (p *wavePlayer) end() { p.mu.Lock(); p.ended = true; p.mu.Unlock() }
 func (p *wavePlayer) pause() {
 	p.mu.Lock()
+	p.paused = true
 	outPause.Call(p.h)
 	p.mu.Unlock()
 }
 func (p *wavePlayer) resume() {
 	p.mu.Lock()
+	p.paused = false
 	outResume.Call(p.h)
 	p.mu.Unlock()
 }
@@ -296,15 +316,12 @@ func (p *wavePlayer) stop() {
 func (p *wavePlayer) done() <-chan struct{} { return p.fin }
 
 func (p *wavePlayer) level() float64 {
-	var mt [3]uint32
-	mt[0] = 4 // TIME_BYTES
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.stopped {
 		return 0
 	}
-	outPos.Call(p.h, uintptr(unsafe.Pointer(&mt[0])), 12)
-	at := int(mt[1]) &^ 1
+	at := int(p.position()) &^ 1
 	win := p.rate * 2 / 50
 	if at >= len(p.all) {
 		return 0
@@ -312,21 +329,27 @@ func (p *wavePlayer) level() float64 {
 	return math.Min(1, audio.RMS(p.all[at:min(len(p.all), at+win)])*4)
 }
 
+// position is how many bytes have been heard. The caller holds p.mu.
+func (p *wavePlayer) position() uint32 {
+	mt := [3]uint32{4} // TIME_BYTES
+	outPos.Call(p.h, uintptr(unsafe.Pointer(&mt[0])), unsafe.Sizeof(mt))
+	return mt[1]
+}
+
 // watch closes fin once everything written has played (or on stop) and frees the device.
 func (p *wavePlayer) watch() {
+	var head playHead
 	for {
 		time.Sleep(10 * time.Millisecond)
 		p.mu.Lock()
-		over := p.stopped
-		if p.ended && !over {
-			over = true
-			for _, h := range p.hdrs {
-				if h.Flags&1 == 0 {
-					over = false
-					break
-				}
+		waiting := false
+		for _, h := range p.hdrs {
+			if h.Flags&1 == 0 {
+				waiting = true
+				break
 			}
 		}
+		over := p.stopped || p.ended && !waiting || head.stuck(time.Now(), p.position(), waiting, p.paused)
 		if over {
 			outReset.Call(p.h)
 			for _, h := range p.hdrs {

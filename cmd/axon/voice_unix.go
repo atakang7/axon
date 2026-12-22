@@ -253,7 +253,9 @@ func (p *pipePlayer) write(pcm []byte) { p.mu.Lock(); p.all = append(p.all, pcm.
 func (p *pipePlayer) end()             { p.mu.Lock(); p.ended = true; p.mu.Unlock() }
 func (p *pipePlayer) pause()           { p.mu.Lock(); p.paused = true; p.holdLocked(); p.mu.Unlock() }
 func (p *pipePlayer) resume()          { p.mu.Lock(); p.paused = false; p.mu.Unlock() }
-func (p *pipePlayer) stop()            { p.once.Do(func() { close(p.quit) }) }
+
+// stop kills the program itself too: feed may be stuck handing it sound.
+func (p *pipePlayer) stop() { p.once.Do(func() { close(p.quit); _ = p.cmd.Process.Kill() }) }
 
 func (p *pipePlayer) done() <-chan struct{} { return p.fin }
 

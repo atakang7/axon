@@ -189,3 +189,20 @@ func TestRealSound(t *testing.T) {
 		t.Fatalf("heard %d ms of a tone of at least 700 ms, in %d bytes", loud*20, len(pcm))
 	}
 }
+
+// A sound program that stopped reading must not keep "stop" from working.
+func TestStopGetsThroughToAStuckSpeaker(t *testing.T) {
+	const rate = 4 << 20 // so fast that the pipe is full at once
+	p, err := playInto(exec.Command("sleep", "30"), rate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.write(make([]byte, 4*rate))
+	time.Sleep(200 * time.Millisecond)
+	p.stop()
+	select {
+	case <-p.done():
+	case <-time.After(3 * time.Second):
+		t.Fatal("still speaking after stop")
+	}
+}
