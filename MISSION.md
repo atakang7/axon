@@ -172,6 +172,12 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- **Axon knew the title of the window in front of the user, not the project
+  behind it**, so where "make this blue" went was left to the model's guess. The
+  project is now read from the title, and two that fit equally count as none.
+  From the phone, "that page" means the window left open at the computer.
+  Proven with made-up titles only, not with real windows or a real model.
+
 - **The user said the work had drifted from what they imagine: too much of it
   was screens to open.** The rule from here: a page is only the last resort, for
   when a word, a sound or the thing itself in front of the user cannot carry it.

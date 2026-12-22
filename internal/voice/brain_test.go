@@ -37,7 +37,9 @@ func TestFailedStartReachesTheBrain(t *testing.T) {
 // "Make this blue" is a whole sentence: Axon knows what the user sees.
 func TestThisMeansWhatIsInFrontOfTheUser(t *testing.T) {
 	sys := ""
-	b := &Brain{InFront: func() string { return "style.css - shop" }, Model: &scriptedStreamModel{fn: func(msgs []ChatMessage, say func(string)) ChatMessage {
+	b := &Brain{InFront: func() Front {
+		return Front{Title: "style.css - shop", Project: control.Project{Name: "shop", Path: "/code/shop"}}
+	}, Model: &scriptedStreamModel{fn: func(msgs []ChatMessage, say func(string)) ChatMessage {
 		sys = msgs[0].Content
 		return ChatMessage{Role: "assistant", Content: "Sure."}
 	}}}
@@ -47,11 +49,11 @@ func TestThisMeansWhatIsInFrontOfTheUser(t *testing.T) {
 		}
 		return sys
 	}
-	if !strings.Contains(ask(), `"style.css - shop"`) {
+	if !strings.Contains(ask(), `"style.css - shop"`) || !strings.Contains(sys, "/code/shop") {
 		t.Errorf("the window in front is not known: %s", sys)
 	}
 	b.Where = "They are writing from their phone."
-	if strings.Contains(ask(), "style.css") {
-		t.Error("someone away from the computer has nothing of it in front of them")
+	if got := ask(); strings.Contains(got, "in front of the user when") || !strings.Contains(got, "they left in front") || !strings.Contains(got, "/code/shop") {
+		t.Errorf("away, it is what they left there, not what they see: %s", got)
 	}
 }

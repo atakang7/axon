@@ -111,6 +111,10 @@ func newPhone(mgr *control.Manager, router *feedback.Router, g *together.Group, 
 		if elsewhere.Load() {
 			brain.Where += fmt.Sprintf(" Their computer %s is off or asleep, so you answer from %s. The screen, sound, apps and browser you can reach are %[2]s's, not theirs, and projects on %[1]s cannot be worked on until it is back: say so when it matters.", homeName.Load(), mgr.Machine())
 		}
+		hub.front.Store(nil)
+		if !elsewhere.Load() {
+			hub.glance() // "carry on with that page" means the one they left open here
+		}
 		res, err := brain.HandleStream(ctx, text, func(string) {}, func(string) {})
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "axon env: phone:", err)
