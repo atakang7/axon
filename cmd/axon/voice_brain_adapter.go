@@ -355,7 +355,6 @@ func (j *voiceHub) ensureBrain(newPl func(rate int) (voicePlayer, error)) (*voic
 		sessions.Alive = pidAlive
 		j.fleetCoord = &fleet.Coordinator{
 			Local:    localControlClient(),
-			Timers:   localTimers(),
 			Feedback: localFeedback(),
 			Resolve: func(machine string) (control.ControlPlane, string) {
 				envs := liveEnvironments()

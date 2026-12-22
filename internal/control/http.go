@@ -243,7 +243,7 @@ func writeErr(w http.ResponseWriter, err error) {
 		http.Error(w, no.Text, http.StatusUnprocessableEntity)
 	case errors.Is(err, ErrNotFound), errors.Is(err, ErrCardNotFound):
 		http.Error(w, err.Error(), http.StatusNotFound)
-	case errors.Is(err, ErrEmptyPrompt), errors.Is(err, ErrNoHeadline):
+	case errors.Is(err, ErrEmptyPrompt), errors.Is(err, ErrNoHeadline), errors.Is(err, ErrNoTimer):
 		http.Error(w, err.Error(), http.StatusBadRequest)
 	case errors.Is(err, ErrAlreadyEnded):
 		http.Error(w, err.Error(), http.StatusConflict)

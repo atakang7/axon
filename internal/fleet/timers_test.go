@@ -16,7 +16,7 @@ func TestTimersAreUnderWayLikeOtherWork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.Timers = kept
+	pc.SetTimers(kept)
 	do := func(args string) string {
 		out, _ := c.Execute(context.Background(), "fleet_agents", args)
 		return out

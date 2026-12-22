@@ -2,7 +2,6 @@ package timers
 
 import (
 	"context"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -83,16 +82,13 @@ func TestATimerSurvivesRestartsAndSleep(t *testing.T) {
 // People cancel a timer by what it is for, and hear the next one first.
 func TestTimersAreCancelledByName(t *testing.T) {
 	s := open(t, filepath.Join(t.TempDir(), "t.json"), &clock{at: time.Now()})
-	srv := httptest.NewServer(s)
-	defer srv.Close()
-	cl := Client{BaseURL: srv.URL}
 	for i, label := range []string{"Laundry", "Pasta", "Tea", "Bread", "Eggs"} {
-		if x, err := cl.Set(ctx, time.Duration(10-i)*time.Hour, label); err != nil || x.Label != label || x.ID == "" {
+		if x, err := s.Set(ctx, time.Duration(10-i)*time.Hour, label); err != nil || x.Label != label || x.ID == "" {
 			t.Fatal(x, err)
 		}
 	}
 	list := func() string {
-		all, err := cl.List(ctx)
+		all, err := s.List(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -105,21 +101,17 @@ func TestTimersAreCancelledByName(t *testing.T) {
 	if got := list(); got != "Eggs Bread Tea Pasta Laundry" {
 		t.Errorf("order: %s", got)
 	}
-	if n, err := cl.Cancel(ctx, "the pasta timer"); n != 1 || err != nil {
+	if n, err := s.Cancel(ctx, "the pasta timer"); n != 1 || err != nil {
 		t.Errorf("cancelled %d, %v", n, err)
 	}
-	if n, _ := cl.Cancel(ctx, "car"); n != 0 || list() != "Eggs Bread Tea Laundry" {
+	if n, _ := s.Cancel(ctx, "car"); n != 0 || list() != "Eggs Bread Tea Laundry" {
 		t.Errorf("an unknown name cancelled %d", n)
 	}
-	if n, _ := cl.Cancel(ctx, ""); n != 4 || list() != "" {
+	if n, _ := s.Cancel(ctx, ""); n != 4 || list() != "" {
 		t.Errorf("all cancelled %d", n)
 	}
-	if _, err := cl.Set(ctx, 0, "x"); err == nil {
+	if _, err := s.Set(ctx, 0, "x"); err == nil {
 		t.Error("a timer without a time was taken")
-	}
-	srv.Close()
-	if _, err := cl.List(ctx); err == nil || !strings.Contains(err.Error(), "not") {
-		t.Errorf("no daemon: %v", err)
 	}
 }
 

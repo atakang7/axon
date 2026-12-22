@@ -145,13 +145,13 @@ func TestE2E_DistilledBrainAllDomainsAndStreamingAudio(t *testing.T) {
 		}}, nil
 	})
 	defer cpMgr.Stop(context.Background(), "all")
+	cpMgr.SetTimers(kept)
 
 	known := func() []control.Project {
 		return []control.Project{{Name: "vlog", Path: filepath.Join(projRoot, "vlog"), Branch: "main", Updated: time.Now()}}
 	}
 	fleetCoord := &fleet.Coordinator{
 		Local:    cpMgr,
-		Timers:   kept,
 		Feedback: feedback.New(feedback.Mesh{Manager: cpMgr}),
 		Sessions: fleet.NewSessionBridge(voiceDir, known),
 	}

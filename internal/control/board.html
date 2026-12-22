@@ -62,7 +62,7 @@ dialog form,dialog .stack{display:grid;gap:14px} label{display:grid;gap:5px;font
 <main>
   <section><div class="row"><h2 class="grow" id="feedtitle">Needs you</h2><button class="quiet small" id="older"></button></div><div id="cards" class="stack"></div></section>
   <aside>
-    <section><h2>Agents</h2><div id="agents" class="stack" style="gap:8px"></div></section>
+    <section><h2>Under way</h2><div id="agents" class="stack" style="gap:8px"></div></section>
     <section id="cyclebox" hidden><h2>Cycles</h2><div id="cycles" class="stack" style="gap:8px"></div></section>
     <section><h2>Machines</h2><div id="machines" class="small"></div></section>
   </aside>
@@ -181,6 +181,8 @@ addEventListener('pagehide', () => { if (focused) navigator.sendBeacon('/v1/focu
 // ---- agents and cycles
 const STATUS = {starting:'Starting', idle:'Idle', working:'Working', interrupting:'Pausing', stopped:'Stopped', error:'Failed'};
 function drawAgent(a){
+  if (a.kind === 'timer') return h('div', {className:'card', style:'padding:11px 13px;gap:3px'}, h('b', {}, a.name), h('span', {className:'small muted'}, a.current_step),
+    button('Stop', 'quiet danger small', () => api(a.machine, 'agents/' + encodeURIComponent(a.id), 'DELETE')));
   const b = h('button', {type:'button', className:'item'}, h('b', {}, a.name || a.id),
     h('span', {className:'small muted'}, [runner(a.runner), a.project, !isSelf(a.machine) && a.machine].filter(Boolean).join(' · ')),
     h('span', {className:'tag ' + a.status}, STATUS[a.status] || a.status, a.status === 'working' && a.current_tool ? ': ' + a.current_tool : '', a.queue_depth ? ', ' + a.queue_depth + ' queued' : ''));
@@ -295,7 +297,7 @@ function draw(){
   list($('cards'), showOld ? ready.concat(old) : ready, drawCard, S.agents.some(a => a.status === 'working') ? 'Nothing needs you. Agents are still working.' : 'Nothing needs you.');
   $('older').hidden = !old.length; $('older').textContent = showOld ? 'Hide answered' : 'Show answered';
   const agents = S.agents.filter(a => a.status !== 'stopped' && !a.for);
-  list($('agents'), agents, drawAgent, 'No agents running');
+  list($('agents'), agents, drawAgent, 'Nothing under way');
   const recent = cycles.slice().sort(newest).filter((c, i) => c.status === 'running' || i < 5);
   $('cyclebox').hidden = !recent.length; list($('cycles'), recent, drawCycle);
   $('machines').replaceChildren(...S.peers.map(p => h('div', {className: p.online || p.local ? '' : 'muted'}, p.name + (p.local ? ' (this one)' : p.online ? '' : ' (offline)'))));

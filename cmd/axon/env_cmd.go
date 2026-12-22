@@ -89,7 +89,7 @@ func runEnv(args []string) error {
 			kept.Mine = func(on string) bool { return group.Mine(jobTimers, on) }
 			group.Parts["timers"] = kept
 		}
-		d.Timers = kept
+		mgr.SetTimers(kept)
 		go kept.Run(ctx, func(t timers.Timer, line string, told func()) { router.Remind(line, t.FiresAt, told) })
 	}
 	go work.Follow(ctx, router)

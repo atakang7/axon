@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -90,7 +91,11 @@ func (m *Manager) MeshOverview(ctx context.Context, openCardsOnly bool) MeshOver
 			defer mu.Unlock()
 			if aerr == nil || cerr == nil {
 				peers[idx].Online = true
-				allAgents = append(allAgents, ag...)
+				for _, a := range ag { // machines that share their timers all list them
+					if a.Kind != KindTimer || !slices.ContainsFunc(allAgents, func(b AgentState) bool { return a.ID == b.ID }) {
+						allAgents = append(allAgents, a)
+					}
+				}
 				allCards = append(allCards, cd...)
 			}
 		}(i)

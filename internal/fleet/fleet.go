@@ -3,13 +3,13 @@ package fleet
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/atakang7/axon/v2/internal/control"
 	"github.com/atakang7/axon/v2/internal/feedback"
-	"github.com/atakang7/axon/v2/internal/timers"
 	"github.com/atakang7/axon/v2/internal/tool"
 )
 
@@ -17,22 +17,12 @@ import (
 // ControlPlane client.
 type PeerResolver func(machine string) (control.ControlPlane, string)
 
-// Timers are the user's timers, wherever they are kept.
-type Timers interface {
-	Set(ctx context.Context, d time.Duration, label string) (timers.Timer, error)
-	List(ctx context.Context) ([]timers.Timer, error)
-	// Cancel takes an ID, what the timer is for, or "all".
-	Cancel(ctx context.Context, which string) (int, error)
-}
-
 // Coordinator exposes unified multi-machine Axon agent orchestration, /board
 // WorkCard inspection & replies, and the Universal Code-Session Bridge.
 type Coordinator struct {
 	Local    control.ControlPlane
 	Resolve  PeerResolver
 	Sessions *SessionBridge
-	// Timers are the user's timers. They are under way like any other work.
-	Timers Timers
 	// Feedback finds the result the user's words are about and passes them on.
 	Feedback interface {
 		Say(ctx context.Context, w feedback.Words) (feedback.Receipt, error)
@@ -184,22 +174,22 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 				list = append(list, brief(a))
 			}
 		}
-		if in.Machine == "" {
-			list = append(list, c.timersUnderWay(ctx)...)
-		}
 		b, _ := json.Marshal(list)
 		return string(b), fmt.Sprintf("listed %d under way", len(list))
 
 	case "remind":
-		if c.Timers == nil {
-			return `{"error":"timers unavailable"}`, "remind FAILED: timers unavailable"
+		if c.Local == nil {
+			return `{"error":"Axon is not running in the background on this computer"}`, "remind FAILED: no daemon"
 		}
-		t, err := c.Timers.Set(ctx, time.Duration(min(in.Seconds, 1<<30))*time.Second, in.Name)
+		t, err := c.Local.Spawn(ctx, control.SpawnSpec{Kind: control.KindTimer, Name: in.Name, Seconds: in.Seconds})
+		if err == nil && t.Kind != control.KindTimer {
+			err = errors.New("no timer was set: the Axon running in the background is an older one")
+		}
 		if err != nil {
 			return errJSON(err), "remind FAILED: " + err.Error()
 		}
 		b, _ := json.Marshal(t)
-		return string(b), fmt.Sprintf("set timer %q for %ds", t.Label, in.Seconds)
+		return string(b), fmt.Sprintf("set timer %q for %ds", t.Name, in.Seconds)
 
 	case "spawn":
 		cp, mName, err := c.machine(ctx, in.Machine)
@@ -309,8 +299,8 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 		cp, target, err := c.agent(ctx, in.Machine, in.AgentID)
 		if err == nil {
 			err = cp.Stop(ctx, target)
-		} else if n := c.stopTimer(ctx, in.AgentID); n > 0 {
-			target, err = fmt.Sprintf("%d timer(s)", n), nil
+		} else if names := c.stopTimers(ctx, in.AgentID); names != "" {
+			target, err = "timer "+names, nil
 		}
 		if err != nil {
 			return errJSON(err), "stop FAILED: " + err.Error()
@@ -333,15 +323,18 @@ func (c *Coordinator) stopAll(ctx context.Context, machine string) (string, stri
 	if err != nil {
 		return errJSON(err), "stop FAILED: " + err.Error()
 	}
-	left := []string{}
+	left, ringing := []string{}, []string{}
 	if all, err := c.overview(ctx, true); err == nil {
 		for _, a := range all.Agents {
 			if a.Status == control.StatusWorking {
 				left = append(left, callIt(a))
 			}
+			if a.Kind == control.KindTimer {
+				ringing = append(ringing, a.Name)
+			}
 		}
 	}
-	b, _ := json.Marshal(map[string]any{"ok": true, "stopped": "all on " + name, "still_working_elsewhere": left, "timers_still_running": c.timersUnderWay(ctx)})
+	b, _ := json.Marshal(map[string]any{"ok": true, "stopped": "all on " + name, "still_working_elsewhere": left, "timers_still_running": ringing})
 	return string(b), "stopped all on " + name
 }
 

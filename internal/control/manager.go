@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/internal/state"
+	"github.com/atakang7/axon/v2/internal/timers"
 	"github.com/atakang7/axon/v2/internal/undo"
 )
 
@@ -31,6 +32,7 @@ type Manager struct {
 	store     *state.Store
 	proofHook ProofHook
 	checked   func(context.Context, SpawnSpec) (AgentState, error)
+	timers    *timers.Store
 	copies    *undo.Store
 	workDir   func(AgentState) string
 	peersFn   func(ctx context.Context) []PeerNode
@@ -392,7 +394,7 @@ func (m *Manager) Subscribe(ctx context.Context) (<-chan FleetEvent, error) {
 }
 
 // List returns live snapshots of all active (non-stopped) managed workers.
-func (m *Manager) List(_ context.Context) ([]AgentState, error) {
+func (m *Manager) List(ctx context.Context) ([]AgentState, error) {
 	m.mu.RLock()
 	ws := make([]*managedWorker, 0, len(m.workers))
 	for _, w := range m.workers {
@@ -409,7 +411,7 @@ func (m *Manager) List(_ context.Context) ([]AgentState, error) {
 		out = append(out, st)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].StartedAt.Before(out[j].StartedAt) })
-	return out, nil
+	return append(out, m.timerStates(ctx)...), nil
 }
 
 // Get returns the live AgentState for agentID (exact ID or name match).
@@ -448,6 +450,9 @@ func (m *Manager) resolve(agentID string) (*managedWorker, error) {
 // Spawn creates a brand-new managed worker with a unique SessionID, waits for
 // the WorkerFactory to verify it is live, and starts its stateful loop.
 func (m *Manager) Spawn(ctx context.Context, spec SpawnSpec) (AgentState, error) {
+	if spec.Kind == KindTimer {
+		return m.startTimer(ctx, spec)
+	}
 	if m.factory == nil {
 		return AgentState{}, errors.New("control: no worker factory configured")
 	}
@@ -950,7 +955,7 @@ func (m *Manager) Configure(_ context.Context, agentID string, patch ConfigPatch
 
 // Stop shuts down one worker or all workers (when agentID is "" or "all"),
 // closes their handles/process groups, and removes them atomically.
-func (m *Manager) Stop(_ context.Context, agentID string) error {
+func (m *Manager) Stop(ctx context.Context, agentID string) error {
 	id := strings.TrimSpace(agentID)
 	var targets []*managedWorker
 
@@ -978,6 +983,9 @@ func (m *Manager) Stop(_ context.Context, agentID string) error {
 		}
 		if !ok {
 			m.mu.Unlock()
+			if was, err := m.stopTimer(ctx, id); was || err != nil {
+				return err
+			}
 			return fmt.Errorf("%w: %q", ErrNotFound, agentID)
 		}
 		targets = append(targets, w)

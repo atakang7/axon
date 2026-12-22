@@ -29,10 +29,13 @@ const (
 	StatusInterrupting AgentStatus = "interrupting"
 	StatusStopped      AgentStatus = "stopped"
 	StatusError        AgentStatus = "error"
+	StatusWaiting      AgentStatus = "waiting" // a timer that runs
 )
 
 // AgentState is the live WHO/WHAT/HOW/WHY snapshot of one managed agent.
 type AgentState struct {
+	Kind          string      `json:"kind,omitempty"` // KindTimer; "" is an agent
+	FiresAt       time.Time   `json:"fires_at,omitzero"`
 	ID            string      `json:"id"`
 	PID           int         `json:"pid,omitempty"`
 	Name          string      `json:"name,omitempty"`
@@ -59,12 +62,14 @@ type AgentState struct {
 	Why           string      `json:"why,omitempty"`    // why Axon chose this runner; "" when it did not
 	Before        string      `json:"before,omitempty"` // the folder's copy from before the work in progress
 	LastBefore    string      `json:"last_before,omitempty"`
-	StartedAt     time.Time   `json:"started_at"`
-	UpdatedAt     time.Time   `json:"updated_at"`
+	StartedAt     time.Time   `json:"started_at,omitzero"`
+	UpdatedAt     time.Time   `json:"updated_at,omitzero"`
 }
 
 // SpawnSpec describes a new managed worker to spawn.
 type SpawnSpec struct {
+	Kind          string `json:"kind,omitempty"`    // KindTimer starts a timer, "" an agent
+	Seconds       int    `json:"seconds,omitempty"` // how long the timer runs
 	Name          string `json:"name,omitempty"`
 	Runner        string `json:"runner,omitempty"` // "axon", "claude", "codex", "antigravity"; "" leaves it to the record
 	Want          string `json:"want,omitempty"`   // "fast" or "cheap", when no runner is named

@@ -7,7 +7,6 @@ import (
 	"github.com/atakang7/axon/v2/internal/control"
 	"github.com/atakang7/axon/v2/internal/desk"
 	"github.com/atakang7/axon/v2/internal/feedback"
-	"github.com/atakang7/axon/v2/internal/timers"
 )
 
 // This file is the voice plugin of internal/feedback: it speaks news while the
@@ -19,10 +18,6 @@ const (
 )
 
 var presenceEvery = 2 * time.Second
-
-func localTimers() timers.Client {
-	return timers.Client{BaseURL: localControlClient().BaseURL}
-}
 
 func localFeedback() feedback.Client {
 	return feedback.Client{BaseURL: localControlClient().BaseURL}

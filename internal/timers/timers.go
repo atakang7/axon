@@ -125,9 +125,8 @@ func (s *Store) List(context.Context) ([]Timer, error) {
 // pasta timer"), or all of them ("all" or nothing).
 func (s *Store) Cancel(_ context.Context, which string) (int, error) {
 	all := strings.TrimSpace(which) == "" || strings.EqualFold(strings.TrimSpace(which), "all")
-	want := name(which)
 	return s.drop(func(t Timer) bool {
-		return t.FiresAt.After(s.now()) && (all || t.ID == which || name(t.Label) == want)
+		return t.FiresAt.After(s.now()) && (all || Means(which, t.ID, t.Label))
 	})
 }
 
@@ -304,6 +303,11 @@ func Line(t Timer, now time.Time) string {
 		line += " It was due at " + t.FiresAt.Local().Format("15:04") + "."
 	}
 	return line
+}
+
+// Means says whether the user's words name this timer: "the pasta timer".
+func Means(said, id, label string) bool {
+	return strings.TrimSpace(said) != "" && (said == id || name(said) == name(label))
 }
 
 // name is a label without the words people add when they speak.

@@ -78,6 +78,8 @@ new part joins by listening. Where the code still falls short of it:
 - Agents and timers share one list and one stop, and a command on another
   machine ends with its agent. What agents do becomes news in one place and
   flows one way to voice, phone, site and editor.
+- Not one door yet: checked work (`/v1/cycles`), projects and what Axon knows
+  (`/v1/dossier`) each still have an address and a client of their own.
 
 Move one at a time, delete the old path in the same change, and keep the tests
 green. If the code grows, a layer was added, not a foundation.
@@ -166,6 +168,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- **Timers are under way like any other work.** They had their own address, client and list. Now a timer is started, listed and stopped through the same door as an agent, the board shows it, and a timer shared by two machines appears once. 52 lines of program fewer.
+- **The step history was deleted by mistake, and is back.** A search for who used it missed the board, which hid the error and would have said "None yet". A test now asks for every address the board uses.
 - **"No, do this instead" is never lost.** Said in the first instant after work started, before the worker had heard of it, the stop reached nobody and the old work went on. A stop now belongs to the work, not to the worker, so workers no longer need a stop of their own.
 - **Axon chooses who does the work by what each has done.** Everything went to one worker unless the user named another. Now every finished job is kept (who, how long, what it cost, whether it was right), and new work goes to whoever did best at work like it; among equals the quicker or cheaper one. "Right" comes from the proof, the checker, an undo and what the user says. A worker that cannot go on (no login, no quota) rests, and another carries on under the same name without the user hearing of it. Work of a kind that keeps going wrong is checked by a second agent unasked. Old jobs fade, like the scent on an ant trail. No worker is named in the choosing. Tried only with stand-ins: whether the choice is good with real workers is not proven, and a plan's remaining quota is learned only by running into it.
 - **Projects are found in one place.** The service, the companion, code sessions and terminals each looked for themselves; now they ask one list.

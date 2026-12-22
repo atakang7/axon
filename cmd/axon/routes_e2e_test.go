@@ -159,15 +159,16 @@ func TestEveryDaemonRoute(t *testing.T) {
 		}
 	})
 	t.Run("timers", func(t *testing.T) {
-		want(t, "GET", "/v1/timers", "", 200, "[]")
-		want(t, "POST", "/v1/timers", `{"seconds":600,"label":"tea"}`, 200, `"tea"`)
-		want(t, "GET", "/v1/timers", "", 200, "fires_at")
-		want(t, "POST", "/v1/timers", `{"label":"tea"}`, 400, "one second")
-		want(t, "POST", "/v1/timers", `{"seconds":9223372036854775807}`, 400, "one year")
-		want(t, "POST", "/v1/timers", `nonsense`, 400, "invalid")
-		want(t, "DELETE", "/v1/timers", "", 400, "which")
-		want(t, "DELETE", "/v1/timers?which=the+tea+timer", "", 200, `"cancelled":1`)
-		want(t, "PUT", "/v1/timers", "", 405, "")
+		spawn := "/v1/agents/spawn"
+		want(t, "POST", spawn, `{"kind":"timer","seconds":600,"name":"tea"}`, 200, `"tea"`)
+		want(t, "GET", "/v1/agents", "", 200, "fires_at")
+		want(t, "GET", "/v1/mesh/overview", "", 200, `"rings in `)
+		want(t, "POST", spawn, `{"kind":"timer","name":"tea"}`, 400, "one second")
+		want(t, "POST", spawn, `{"kind":"timer","seconds":9223372036854775807}`, 400, "one year")
+		want(t, "DELETE", "/v1/agents/all", "", 204, "")
+		want(t, "GET", "/v1/agents", "", 200, "fires_at") // stopping the work leaves timers
+		want(t, "DELETE", "/v1/agents/the%20tea%20timer", "", 204, "")
+		want(t, "DELETE", "/v1/agents/tea", "", 404, "")
 	})
 
 	t.Run("what it knows", func(t *testing.T) {

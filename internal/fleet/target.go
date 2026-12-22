@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/atakang7/axon/v2/internal/control"
+	"github.com/atakang7/axon/v2/internal/timers"
 )
 
 // overview is every agent and result on every machine that answers. An agent
@@ -81,6 +81,9 @@ func (c *Coordinator) agent(ctx context.Context, machine, said string) (control.
 	var exact, loose, working []control.AgentState
 	var names []string
 	for _, a := range all.Agents {
+		if a.Kind == control.KindTimer {
+			continue
+		}
 		if machine != "" && !strings.EqualFold(machine, "local") && !strings.EqualFold(machineOf(a), machine) {
 			continue
 		}
@@ -149,34 +152,20 @@ func brief(a control.AgentState) control.AgentState {
 	return a
 }
 
-// timersUnderWay are the running timers as entries of the one list.
-func (c *Coordinator) timersUnderWay(ctx context.Context) []any {
-	if c.Timers == nil {
-		return nil
-	}
-	all, err := c.Timers.List(ctx)
-	if err != nil {
-		return []any{map[string]any{"kind": "timer", "error": err.Error()}}
-	}
-	out := make([]any, len(all))
-	for i, t := range all {
-		out[i] = map[string]any{"kind": "timer", "id": t.ID, "name": t.Label, "fires_at": t.FiresAt,
-			"seconds_left": int(time.Until(t.FiresAt).Seconds())}
-	}
-	return out
-}
-
-// stopTimer cancels the timers the user means, and only if they named one:
+// stopTimers stops the timers the user means, and only if they named one:
 // "stop" alone is about the work.
-func (c *Coordinator) stopTimer(ctx context.Context, said string) int {
-	if said = strings.TrimSpace(said); said == "" || c.Timers == nil {
-		return 0
+func (c *Coordinator) stopTimers(ctx context.Context, said string) string {
+	var names []string
+	all, _ := c.overview(ctx, true)
+	for _, a := range all.Agents {
+		if a.Kind != control.KindTimer || !strings.EqualFold(strings.TrimSpace(said), "timers") && !timers.Means(said, a.ID, a.Name) {
+			continue
+		}
+		if cp, _, err := c.machine(ctx, machineOf(a)); err == nil && cp.Stop(ctx, a.ID) == nil {
+			names = append(names, a.Name)
+		}
 	}
-	if strings.EqualFold(said, "timers") {
-		said = "all"
-	}
-	n, _ := c.Timers.Cancel(ctx, said)
-	return n
+	return strings.Join(names, ", ")
 }
 
 func clip(s string, n int) string {

@@ -111,8 +111,6 @@ type EnvDaemon struct {
 	// Feedback serves /v1/feedback, where results reach the user and the user's
 	// words reach whoever made them, when non-nil.
 	Feedback *feedback.Router
-	// Timers serves /v1/timers, the user's timers on this machine, when non-nil.
-	Timers http.Handler
 	// Preview serves /v1/preview, which leads to a result's page, when non-nil.
 	Preview http.Handler
 	// Together serves /v1/together, what the user's own machines share, when
@@ -229,9 +227,6 @@ func (d *EnvDaemon) Handler() http.Handler {
 	}
 	if d.Together != nil {
 		mux.HandleFunc("GET /v1/together", d.auth(d.Together.ServeHTTP))
-	}
-	if d.Timers != nil {
-		mux.HandleFunc("/v1/timers", d.auth(d.Timers.ServeHTTP))
 	}
 	if d.Preview != nil {
 		mux.HandleFunc("GET /v1/preview", d.auth(d.Preview.ServeHTTP))
