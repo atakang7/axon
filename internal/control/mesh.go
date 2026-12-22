@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/http/httputil"
 	"net/url"
 	"slices"
@@ -56,7 +57,7 @@ func (m *Manager) Peers(ctx context.Context) []PeerNode {
 }
 
 // MeshOverview queries local state and fans out concurrently to all remote
-// peers with a tight 1.5s timeout so offline peers never stall the UI.
+// peers. One that is off is given up on quickly, one that is only busy is not.
 func (m *Manager) MeshOverview(ctx context.Context, openCardsOnly bool) MeshOverview {
 	localAgents, _ := m.List(ctx)
 	localCards, _ := m.ListCards(ctx, openCardsOnly)
@@ -90,7 +91,7 @@ func (m *Manager) MeshOverview(ctx context.Context, openCardsOnly bool) MeshOver
 		go func(idx int) {
 			defer wg.Done()
 			p := peers[idx]
-			pctx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+			pctx, cancel := reached(ctx, 1500*time.Millisecond, 4*time.Second)
 			defer cancel()
 			cli := &HTTPClient{BaseURL: p.BaseURL, Token: p.Token}
 			ag, aerr := cli.List(pctx)
@@ -122,6 +123,16 @@ func (m *Manager) MeshOverview(ctx context.Context, openCardsOnly bool) MeshOver
 		Agents:        foldChecks(allAgents),
 		Cards:         allCards,
 	}
+}
+
+// reached ends after accept when no machine took the connection by then, and
+// after answer in any case: a machine that is there may only be busy.
+func reached(ctx context.Context, accept, answer time.Duration) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithTimeout(ctx, answer)
+	nobody := time.AfterFunc(accept, cancel)
+	return httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		GotConn: func(httptrace.GotConnInfo) { nobody.Stop() },
+	}), cancel
 }
 
 // foldChecks shows an agent that checks another's work as part of that one:

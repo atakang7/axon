@@ -91,7 +91,8 @@ func localProjects() []control.Project {
 // not know gives this machine, called "local".
 func machineNamed(c *control.HTTPClient, name string) (control.ControlPlane, string) {
 	if name != "" && !strings.EqualFold(name, "local") {
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		// The daemon waits up to 4 s for a machine that is only busy.
+		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
 		defer cancel()
 		peers, _ := c.Peers(ctx)
 		for _, p := range peers {

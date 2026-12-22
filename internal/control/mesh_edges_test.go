@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestAPreviewNeverSeesTheDaemonsToken(t *testing.T) {
@@ -54,5 +55,34 @@ func TestAMachineThatCannotBeReachedIsNotOnline(t *testing.T) {
 		if p.Online != p.Local {
 			t.Errorf("%s online = %v", p.Name, p.Online)
 		}
+	}
+}
+
+func TestABusyMachineIsNotOff(t *testing.T) {
+	busy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/agents" {
+			time.Sleep(1800 * time.Millisecond)
+			fmt.Fprint(w, `[{"id":"a1","name":"shop"}]`)
+			return
+		}
+		fmt.Fprint(w, `[]`)
+	}))
+	defer busy.Close()
+	m := &Manager{machine: "here", peersFn: func(context.Context) []PeerNode {
+		return []PeerNode{{Name: "here", Local: true}, {Name: "lab", BaseURL: busy.URL}}
+	}}
+	all := m.MeshOverview(context.Background(), true)
+	if !all.Peers[1].Online || len(all.Agents) != 1 {
+		t.Fatalf("a busy machine counts as off: %+v, agents %+v", all.Peers[1], all.Agents)
+	}
+}
+
+func TestAMachineThatIsOffIsGivenUpOnQuickly(t *testing.T) {
+	ctx, cancel := reached(context.Background(), 20*time.Millisecond, time.Minute)
+	defer cancel()
+	select {
+	case <-ctx.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("still waiting for a machine nobody answers at")
 	}
 }
