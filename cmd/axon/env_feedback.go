@@ -132,7 +132,7 @@ func newPhone(ctx context.Context, mgr *control.Manager, router *feedback.Router
 	held = newPatient(ctx, filepath.Join(envStateDir(), "asked.json"), think, p.Hear, func(line string, told func()) {
 		router.Remind(line, time.Now(), told)
 	})
-	p.Ask, p.Keep, router.Held = held.Ask, held.KeepNote, held
+	p.Ask, p.Got, p.Keep, router.Held = held.Ask, held.Got, held.KeepNote, held
 	return p
 }
 

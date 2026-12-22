@@ -14,6 +14,9 @@ const asks = "The shop stopped. Shall I try again?"
 type heardWords []feedback.Words
 
 func (h *heardWords) Say(_ context.Context, w feedback.Words) (feedback.Receipt, error) {
+	if w.Asked == "" {
+		panic("a yes to nothing would go to whatever is in front of the user")
+	}
 	if w.Asked != asks { // only what work asked can be answered there
 		return feedback.Receipt{}, &feedback.UnclearError{}
 	}
@@ -22,7 +25,7 @@ func (h *heardWords) Say(_ context.Context, w feedback.Words) (feedback.Receipt,
 }
 
 // A bare yes goes straight to the work only while Axon's question is the last
-// thing that was said. Any other yes means something the model must work out.
+// one and the user said nothing since. Any other yes means something the model must work out.
 func TestAYesIsOnlyForWhatAxonAskedLast(t *testing.T) {
 	for name, c := range map[string]struct {
 		talk   [][2]string
@@ -32,6 +35,8 @@ func TestAYesIsOnlyForWhatAxonAskedLast(t *testing.T) {
 		"right after the question":     {[][2]string{{"Axon Voice", asks}}, "yes", true},
 		"after they changed the topic": {[][2]string{{"Axon Voice", asks}, {"User", "is it raining?"}}, "yes", false},
 		"after a chat since":           {[][2]string{{"Axon Voice", asks}, {"User", "is it raining?"}, {"Axon Voice", "No. Want the forecast?"}}, "yes", false},
+		"news came in since":           {[][2]string{{"Axon Voice", asks}, {"Axon Voice", "Your tea is ready."}}, "yes", true},
+		"another question since":       {[][2]string{{"Axon Voice", asks}, {"Axon Voice", "Want the forecast?"}}, "yes", false},
 		"more than a yes":              {[][2]string{{"Axon Voice", asks}}, "yes but in blue", false},
 		"nothing said before":          {nil, "yes", false},
 	} {

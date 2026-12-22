@@ -120,6 +120,22 @@ func (b *Brain) Tools() []tool.Def {
 	return out
 }
 
+// lastAsked is what Axon asked since the user last spoke. News may have come in
+// after it, and a yes is still to the question. Without a question it is the
+// last thing Axon said.
+func lastAsked(turns []TurnEntry) string {
+	last := ""
+	for i := len(turns) - 1; i >= 0 && turns[i].Speaker == "Axon Voice"; i-- {
+		if strings.Contains(turns[i].Text, "?") {
+			return turns[i].Text
+		}
+		if last == "" {
+			last = turns[i].Text
+		}
+	}
+	return last
+}
+
 // HandleStream executes a full agentic voice turn:
 //   - Pure conversation (0 tool calls): streams tokens directly into onToken as
 //     they arrive from the LLM so TTS begins on Sentence 1 immediately.
@@ -133,8 +149,8 @@ func (b *Brain) HandleStream(ctx context.Context, said string, onToken func(delt
 	}
 	if b.Memory != nil && b.Fleet != nil {
 		// A yes to what Axon just asked needs no thought, and no model.
-		if t := b.Memory.RecentTurns(); len(t) > 0 && t[len(t)-1].Speaker == "Axon Voice" {
-			if line, ok := b.Fleet.Agree(ctx, t[len(t)-1].Text, said); ok {
+		if asked := lastAsked(b.Memory.RecentTurns()); asked != "" {
+			if line, ok := b.Fleet.Agree(ctx, asked, said); ok {
 				if onToken != nil {
 					onToken(line)
 				}

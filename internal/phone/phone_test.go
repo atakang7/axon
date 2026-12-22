@@ -165,6 +165,9 @@ func (f *fakeFeedback) want(t *testing.T, w feedback.Words) {
 	t.Helper()
 	select {
 	case got := <-f.said:
+		if w.Key == "" {
+			got.Key = "" // the test is not about it
+		}
 		if got != w {
 			t.Fatalf("said %+v, want %+v", got, w)
 		}
@@ -413,4 +416,41 @@ func TestAVoiceNoteOutlivesTheAxonThatHeardIt(t *testing.T) {
 	if len(asked) != 0 {
 		t.Fatal("asked twice")
 	}
+}
+
+// Axon ends while it passes on what was said about a result: the next one says
+// it again with the same key, so the worker hears it once.
+func TestWordsAboutAResultOutliveTheAxonThatHeardThem(t *testing.T) {
+	fast(t)
+	g, f := newPlace(), &fakeFeedback{news: make(chan feedback.News), said: make(chan feedback.Words, 9)}
+	p := &Phone{Feedback: f, Known: stream.New(), Name: "pc", Kinds: g.kinds(), Away: func() bool { return true }}
+	if err := Connect(t.Context(), g.kinds()[1], "T", p.Known, func(string) {}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, off := context.WithCancel(t.Context())
+	cut := &cutOff{fakeFeedback: f, off: off}
+	p.Feedback = cut
+	done := make(chan struct{})
+	go func() { p.Run(ctx); close(done) }()
+	g.ups <- Event{Mark: 9, ID: "9", Text: "darker"}
+	<-done
+	first := <-f.said
+
+	start(t, &Phone{Feedback: f, Known: p.Known, Name: "pc", Kinds: p.Kinds})
+	if first.Key == "" {
+		t.Fatal("no key")
+	}
+	f.want(t, first)
+}
+
+// cutOff ends Axon while the words are on their way.
+type cutOff struct {
+	*fakeFeedback
+	off func()
+}
+
+func (c *cutOff) Say(ctx context.Context, w feedback.Words) (feedback.Receipt, error) {
+	c.said <- w
+	c.off()
+	return feedback.Receipt{}, ctx.Err()
 }

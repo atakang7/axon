@@ -36,6 +36,8 @@ type Phone struct {
 	Feedback Feedback
 	// Ask passes words that are not about a result to Axon. Optional.
 	Ask func(ctx context.Context, text string) (string, error)
+	// Got hears whether an answer of Ask reached the user. Optional.
+	Got func(answer string, reached bool)
 	// Hear turns a voice note (Ogg Opus) into words. Optional.
 	Hear func(ctx context.Context, ogg []byte) (string, error)
 	// Keep holds on to a note that could not be heard because of why, and
@@ -257,14 +259,17 @@ func (p *Phone) heard(ctx context.Context, chat Chat, m Event, handle func() boo
 	p.busy = busy
 	p.mu.Unlock()
 	text := strings.TrimSpace(m.Text)
-	say := func(line, to string) {
+	say := func(line, to string) bool {
 		// An answer took work to get: a short loss of the network must not eat it.
 		for range 20 {
-			if _, err := chat.Say(ctx, line, to, false); err == nil || refused(err) || ctx.Err() != nil {
-				return
+			if _, err := chat.Say(ctx, line, to, false); err == nil || refused(err) {
+				return true
 			}
-			sleep(ctx, pause)
+			if sleep(ctx, pause); ctx.Err() != nil {
+				break
+			}
 		}
+		return false
 	}
 	if m.Voice != "" {
 		if p.Hear == nil {
@@ -274,6 +279,9 @@ func (p *Phone) heard(ctx context.Context, chat Chat, m Event, handle func() boo
 		said, err := p.words(ctx, chat, m.Voice)
 		if err != nil && p.Keep != nil {
 			if ogg, gone := chat.Fetch(ctx, m.Voice); gone == nil {
+				if !handle() {
+					return
+				}
 				say(p.Keep(ogg, p.answers(m), err), m.ID)
 				return
 			}
@@ -301,17 +309,19 @@ func (p *Phone) heard(ctx context.Context, chat Chat, m Event, handle func() boo
 		return
 	}
 
-	// Listening and fetching change nothing, so if Axon ended meanwhile the next
-	// one does them again.
-	if !handle() {
-		return
-	}
 	about, ok := result{}, false
 	if m.ReplyTo != "" {
 		about, ok = p.about(m.ReplyTo)
 	}
+	// Up to here nothing was changed, so if Axon ended meanwhile the next one does
+	// it again.
 	if (ok && about.Card != "") || p.Ask == nil {
-		got, err := p.Feedback.Say(ctx, feedback.Words{Text: text, CardID: about.Card, Machine: about.Machine})
+		// Words about a result have a key: passed on again they count once.
+		got, err := p.Feedback.Say(ctx, feedback.Words{Text: text, CardID: about.Card, Machine: about.Machine,
+			Key: fmt.Sprintf("%s-%d", chat.Limits().Name, m.Mark)})
+		if ctx.Err() != nil || !handle() {
+			return
+		}
 		if err != nil {
 			say(err.Error(), m.ID)
 			return
@@ -321,6 +331,9 @@ func (p *Phone) heard(ctx context.Context, chat Chat, m Event, handle func() boo
 			return
 		}
 		_ = chat.Nod(ctx, m.ID)
+		return
+	}
+	if !handle() {
 		return
 	}
 	if m.ReplyTo != "" {
@@ -347,16 +360,24 @@ func (p *Phone) heard(ctx context.Context, chat Chat, m Event, handle func() boo
 	}()
 	answer, err := p.Ask(thinking, text)
 	stop(nil)
-	if stopped = <-stopAt; stopped > 0 {
+	stopped = <-stopAt
+	answer = strings.TrimSpace(answer)
+	got := func(told bool) {
+		if p.Got != nil && answer != "" {
+			p.Got(answer, told)
+		}
+	}
+	if stopped > 0 {
 		say("Stopped.", "")
+		got(true)
 		return
 	}
 	if err != nil {
 		say(err.Error(), m.ID)
 		return
 	}
-	if answer = strings.TrimSpace(answer); answer != "" {
-		say(answer, "")
+	if answer != "" {
+		got(say(answer, ""))
 		return
 	}
 	_ = chat.Nod(ctx, m.ID)

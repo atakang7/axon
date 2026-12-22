@@ -41,8 +41,8 @@ type patient struct {
 
 type heldWords struct {
 	Said   []heldWord `json:"said,omitempty"`
-	Begun  int        `json:"begun,omitempty"`  // this many of them were being acted on
-	Answer string     `json:"answer,omitempty"` // found, and not told yet
+	Begun  int        `json:"begun,omitempty"`   // this many of them were being acted on
+	Answer []string   `json:"answers,omitempty"` // found, and not told yet
 }
 
 type heldWord struct {
@@ -93,9 +93,13 @@ func (p *patient) Ask(ctx context.Context, text string) (string, error) {
 	answer, err := p.answer(ctx, held)
 	var half *halfDone
 	switch {
-	case err == nil, errors.Is(context.Cause(ctx), phone.ErrStopped):
+	case errors.Is(context.Cause(ctx), phone.ErrStopped):
 		p.drop(0, saved)
-		return answer, err
+		return "", phone.ErrStopped
+	case err == nil:
+		answer = strings.TrimSpace(answer)
+		p.found(saved, answer)
+		return answer, nil
 	case ctx.Err() != nil: // Axon is ending: the next one goes on with it
 		p.nudge()
 		return "", err
@@ -108,6 +112,34 @@ func (p *patient) Ask(ctx context.Context, text string) (string, error) {
 	}
 	p.nudge()
 	return holdingLine, nil
+}
+
+// found lets go of the first held words, and keeps their answer until it is told.
+func (p *patient) found(words int, answer string) {
+	_ = p.change(func(k *heldWords) {
+		k.Said, k.Begun = slices.Delete(k.Said, 0, min(words, len(k.Said))), 0
+		if answer != "" {
+			k.Answer = append(slices.Clone(k.Answer), answer)
+		}
+	})
+}
+
+// Got is called when an answer that Ask returned was told, or could not be.
+// Then it comes like any late one.
+func (p *patient) Got(answer string, told bool) {
+	if told {
+		p.told(answer)
+	} else if p.end.Err() == nil {
+		p.give(answer)
+	}
+}
+
+func (p *patient) told(answer string) {
+	_ = p.change(func(k *heldWords) {
+		if i := slices.Index(k.Answer, answer); i >= 0 {
+			k.Answer = slices.Delete(slices.Clone(k.Answer), i, i+1)
+		}
+	})
 }
 
 // begin is called before the first thing is done about what is being answered.
@@ -264,9 +296,9 @@ func hearAll(ctx context.Context, held []heldWord, hear func(context.Context, []
 func (p *patient) run(left bool) {
 	defer close(p.gone)
 	p.mu.Lock()
-	answer := p.kept.Answer
+	answers := slices.Clone(p.kept.Answer)
 	p.mu.Unlock()
-	if answer != "" {
+	for _, answer := range answers {
 		p.give(answer)
 	}
 	if left {
@@ -310,9 +342,7 @@ func (p *patient) retry() time.Duration {
 		if answer = strings.TrimSpace(answer); answer == "" {
 			answer = "What you asked for is done."
 		}
-		_ = p.change(func(k *heldWords) {
-			k.Said, k.Begun, k.Answer = slices.Delete(k.Said, 0, min(len(held), len(k.Said))), 0, answer
-		})
+		p.found(len(held), answer)
 		p.give(answer)
 	case p.end.Err() != nil: // the next Axon goes on with it
 	case errors.As(err, &half):
@@ -328,13 +358,7 @@ func (p *patient) retry() time.Duration {
 }
 
 func (p *patient) give(answer string) {
-	p.tell(answer, func() {
-		p.change(func(k *heldWords) {
-			if k.Answer == answer {
-				k.Answer = ""
-			}
-		})
-	})
+	p.tell(answer, func() { p.told(answer) })
 }
 
 func (p *patient) giveUp(held []heldWord, why string) {
@@ -376,7 +400,7 @@ func (p *patient) change(edit func(*heldWords)) error {
 	next := p.kept
 	next.Said = slices.Clone(next.Said)
 	edit(&next)
-	if len(next.Said) == len(p.kept.Said) && next.Answer == p.kept.Answer && next.Begun == p.kept.Begun {
+	if len(next.Said) == len(p.kept.Said) && slices.Equal(next.Answer, p.kept.Answer) && next.Begun == p.kept.Begun {
 		return nil
 	}
 	b, err := json.Marshal(next)

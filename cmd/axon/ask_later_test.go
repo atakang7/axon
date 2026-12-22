@@ -238,6 +238,35 @@ func TestAxonEndsWhileItThinks(t *testing.T) {
 	}
 }
 
+// An answer that never got out is told by the next Axon, and one that did is not
+// told again.
+func TestAnAnswerIsKeptUntilItIsTold(t *testing.T) {
+	m, start, _ := newSlowMind(t, time.Hour)
+	p := start()
+	if got, err := p.Ask(t.Context(), "make it blue"); err != nil || got != "done" {
+		t.Fatalf("%q, %v", got, err)
+	}
+	p = start() // the power went before it was sent
+	m.hears(t, "done")
+	if _, err := p.Ask(t.Context(), "and the shop?"); err != nil {
+		t.Fatal(err)
+	}
+	p.Got("done", false) // no network
+	m.hears(t, "done")
+	if _, err := p.Ask(t.Context(), "and the cart?"); err != nil {
+		t.Fatal(err)
+	}
+	p.Got("done", true)
+	start()
+	m.again(0)
+	if len(m.told) != 0 {
+		t.Errorf("told again: %s", <-m.told)
+	}
+	if len(m.asked) != 3 {
+		t.Errorf("thought %d times", len(m.asked))
+	}
+}
+
 // What comes in while an answer is being found is not let go of with it.
 func TestWordsThatComeInMeanwhileAreKept(t *testing.T) {
 	_, start, _ := newSlowMind(t, time.Hour)

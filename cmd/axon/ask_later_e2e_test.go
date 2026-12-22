@@ -67,7 +67,8 @@ func TestThePhoneNeedNotAskTwice(t *testing.T) {
 	close(hold)
 	startAxonEnvAt(t, "pc", e.work, at)
 	tg.reads(t, "Rome it is.")
-	if b, _ := os.ReadFile(filepath.Join(e.userDir, "env-state", "asked.json")); strings.Contains(string(b), "France") || strings.Contains(string(b), "Italy") {
-		t.Errorf("still held: %s", b)
-	}
+	eventually(t, func() bool {
+		b, _ := os.ReadFile(filepath.Join(e.userDir, "env-state", "asked.json"))
+		return !strings.Contains(string(b), "France") && !strings.Contains(string(b), "Italy") && !strings.Contains(string(b), "Rome")
+	})
 }
