@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -397,6 +398,11 @@ func (m *Manager) assign(spec SpawnSpec, not map[string]bool) (SpawnSpec, bool) 
 			return spec, false
 		}
 	}
+	if spec.Not != "" {
+		if others := slices.DeleteFunc(slices.Clone(all), func(g guess) bool { return g.runner == spec.Not || !g.until.IsZero() }); len(others) > 0 {
+			all = others
+		}
+	}
 	pick, why := choose(all, strings.ToLower(strings.TrimSpace(spec.Want)))
 	spec.Runner, spec.Why = pick.runner, why
 
@@ -409,13 +415,7 @@ func (m *Manager) assign(spec SpawnSpec, not map[string]bool) (SpawnSpec, bool) 
 	m.mu.RUnlock()
 	if canCheck && spec.Check == nil && spec.For == "" && len(not) == 0 &&
 		strings.TrimSpace(spec.InitialPrompt) != "" && seen >= 1 && pick.chance < doubtful {
-		spec.Check = &Check{Runner: pick.runner}
-		for _, g := range all { // somebody else sees more than its maker does
-			if g.runner != pick.runner && g.until.IsZero() {
-				spec.Check.Runner = g.runner
-				break
-			}
-		}
+		spec.Check = &Check{}
 		spec.Why += "; work like this went wrong before, so it is checked"
 	}
 	return spec, true
@@ -468,8 +468,17 @@ func (m *Manager) handOver(w *managedWorker, failed queuedPrompt, cause error) b
 	w.mu.Lock()
 	st, old := w.state, w.handle
 	w.mu.Unlock()
-	if st.Why == "" || st.Model != "" || st.For != "" {
+	if st.Why == "" || st.Model != "" {
 		return false
+	}
+	began, maker := "began this and could not go on: %s]\nLook at what is already changed in this folder, then finish it:\n%s", ""
+	if st.For != "" {
+		began = "was to check this and could not: %s]\n%s"
+		if b, err := m.resolve(st.For); err == nil {
+			b.mu.Lock()
+			maker = b.state.Runner
+			b.mu.Unlock()
+		}
 	}
 	not := map[string]bool{st.Runner: true}
 	for _, name := range failed.tried {
@@ -477,7 +486,7 @@ func (m *Manager) handOver(w *managedWorker, failed queuedPrompt, cause error) b
 	}
 	for {
 		spec, ok := m.assign(SpawnSpec{Name: st.Name, Cwd: st.Cwd, Project: st.Project, Role: st.Role, Mode: st.Mode, Machine: st.Machine,
-			NoReasoning: st.NoReasoning, ContextLimit: st.ContextLimit, InitialPrompt: failed.task()}, not)
+			NoReasoning: st.NoReasoning, ContextLimit: st.ContextLimit, InitialPrompt: failed.task(), For: st.For, Not: maker}, not)
 		if !ok {
 			return false
 		}
@@ -491,7 +500,7 @@ func (m *Manager) handOver(w *managedWorker, failed queuedPrompt, cause error) b
 		next := queuedPrompt{prompt: failed.prompt, continues: true, about: failed.task(), round: failed.round, tried: keys(not)}
 		if !failed.handed {
 			next.handed = true
-			next.prompt = fmt.Sprintf("[Another agent began this and could not go on: %s]\nLook at what is already changed in this folder, then finish it:\n%s",
+			next.prompt = fmt.Sprintf("[Another agent "+began,
 				clipText(cause.Error(), 200), failed.prompt)
 			if st.LastSummary != "" {
 				next.prompt += "\n\nWhat was done before that: " + st.LastSummary

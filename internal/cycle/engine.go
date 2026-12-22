@@ -36,6 +36,7 @@ type StageRunner struct {
 	Machine string `json:"machine,omitempty"` // e.g. "zperson", "lab" ("" = local)
 	Model   string `json:"model,omitempty"`
 	Role    string `json:"role,omitempty"`
+	Any     bool   `json:"any,omitempty"` // Axon chose the runner, so it may choose another
 }
 
 // RoundLog records one Builder -> Verifier iteration inside a Cycle.
@@ -200,7 +201,7 @@ func (e *Engine) GoOn(ctx context.Context, builderID, words string) (bool, error
 	if words == "" && st.Instead != "" && !builder.LimitOver() {
 		st.Verifier.Runner, st.Verifier.Model = st.Instead, ""
 	}
-	verifier, err := e.hire(ctx, builder, control.Check{Runner: st.Verifier.Runner, Machine: st.Verifier.Machine, Model: st.Verifier.Model})
+	verifier, err := e.hire(ctx, builder, &st.Verifier)
 	mc.mu.Lock()
 	if err != nil {
 		mc.state.Status = st.Status
@@ -227,7 +228,7 @@ func (e *Engine) GoOn(ctx context.Context, builderID, words string) (bool, error
 }
 
 // hire starts the agent that checks a builder's work.
-func (e *Engine) hire(ctx context.Context, builder control.AgentState, check control.Check) (member, error) {
+func (e *Engine) hire(ctx context.Context, builder control.AgentState, check *StageRunner) (member, error) {
 	there := e.plane(ctx, check.Machine)
 	if there == nil {
 		return member{}, fmt.Errorf("%s cannot be reached to check the work, so nothing was started", check.Machine)
@@ -237,10 +238,14 @@ func (e *Engine) hire(ctx context.Context, builder control.AgentState, check con
 	if there != e.local {
 		look.Cwd = "" // a path here means nothing there: the project is found by name
 	}
+	if check.Any {
+		look.Runner, look.Not = "", builder.Runner
+	}
 	verifier, err := there.Spawn(ctx, look)
 	if err != nil {
 		return member{}, fmt.Errorf("the checking agent (%s) did not start: %w", check.Runner, err)
 	}
+	check.Runner = verifier.Runner
 	return member{there, verifier.ID}, nil
 }
 
@@ -284,9 +289,6 @@ func (e *Engine) Start(ctx context.Context, spec control.SpawnSpec) (control.Age
 	if spec.Check != nil {
 		check = *spec.Check
 	}
-	if check.Runner = strings.ToLower(strings.TrimSpace(check.Runner)); check.Runner == "" {
-		check.Runner = "axon"
-	}
 	if check.Rounds <= 0 {
 		check.Rounds = 3
 	}
@@ -300,7 +302,9 @@ func (e *Engine) Start(ctx context.Context, spec control.SpawnSpec) (control.Age
 	if err != nil {
 		return none, err
 	}
-	verifier, err := e.hire(ctx, builder, check)
+	checker := StageRunner{Runner: strings.ToLower(strings.TrimSpace(check.Runner)), Machine: check.Machine, Model: check.Model}
+	checker.Any = checker.Runner == "" && checker.Model == ""
+	verifier, err := e.hire(ctx, builder, &checker)
 	if err != nil {
 		_ = e.local.Stop(context.WithoutCancel(ctx), builder.ID)
 		return none, err
@@ -314,7 +318,7 @@ func (e *Engine) Start(ctx context.Context, spec control.SpawnSpec) (control.Age
 		Cwd:             builder.Cwd,
 		Goal:            goal,
 		Builder:         StageRunner{Runner: builder.Runner, Model: builder.Model},
-		Verifier:        StageRunner{Runner: check.Runner, Machine: check.Machine, Model: check.Model},
+		Verifier:        checker,
 		BuilderAgentID:  builder.ID,
 		VerifierAgentID: verifier.id,
 		CurrentRound:    1,

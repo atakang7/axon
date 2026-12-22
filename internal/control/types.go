@@ -87,6 +87,7 @@ type SpawnSpec struct {
 	Project       string `json:"project,omitempty"`
 	Role          string `json:"role,omitempty"`
 	For           string `json:"for,omitempty"` // the agent whose work this one checks
+	Not           string `json:"not,omitempty"` // a runner to take only if there is no other: who made it sees less than somebody else
 	Model         string `json:"model,omitempty"`
 	Mode          string `json:"mode,omitempty"`
 	Fresh         bool   `json:"fresh,omitempty"`
@@ -100,7 +101,7 @@ type SpawnSpec struct {
 // Check asks for a second agent that looks at the work, and sends it back until
 // it is right.
 type Check struct {
-	Runner  string `json:"runner,omitempty"`
+	Runner  string `json:"runner,omitempty"`  // "" leaves it to the record
 	Machine string `json:"machine,omitempty"` // "" is the builder's
 	Model   string `json:"model,omitempty"`
 	Rounds  int    `json:"rounds,omitempty"` // default 3, most 8

@@ -9,9 +9,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"runtime/pprof"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -71,6 +73,8 @@ func TestMain(m *testing.M) {
 	_ = os.Setenv("XDG_CONFIG_HOME", own)
 	_ = os.Setenv("AXON_RECORDS", filepath.Join(own, "records")) // not the lab's real database
 	_ = os.Unsetenv("AXON_ENV")
+	// Nor may it wake a real coding agent: that costs the user money.
+	hideAgents(filepath.Join(own, "path"))
 	// Nor may it leave a link to Chrome behind on the port the user's own is on.
 	hub := freeTestPort()
 	_ = os.Setenv("AXON_CHROME_HUB_PORT", hub)
@@ -79,6 +83,45 @@ func TestMain(m *testing.M) {
 	stopTestHub(hub)
 	_ = os.RemoveAll(own)
 	os.Exit(code)
+}
+
+// hideAgents takes the coding agents of this computer off the PATH. What else is
+// in their folders stays reachable through links in dir.
+func hideAgents(dir string) {
+	for _, v := range []string{"ANTIGRAVITY_LS_ADDRESS", "ANTIGRAVITY_CSRF_TOKEN", "ANTIGRAVITY_PROJECT_ID"} {
+		_ = os.Unsetenv(v)
+	}
+	agent := func(name string) bool {
+		name, _, _ = strings.Cut(strings.ToLower(name), ".")
+		return name == "claude" || name == "codex"
+	}
+	var path []string
+	for i, from := range filepath.SplitList(os.Getenv("PATH")) {
+		in, _ := os.ReadDir(from)
+		if !slices.ContainsFunc(in, func(e os.DirEntry) bool { return agent(e.Name()) }) {
+			path = append(path, from)
+			continue
+		}
+		to := filepath.Join(dir, fmt.Sprint(i))
+		if os.MkdirAll(to, 0o700) != nil {
+			continue
+		}
+		for _, e := range in {
+			if !agent(e.Name()) { // Windows may refuse links: then they are gone too
+				_ = os.Symlink(filepath.Join(from, e.Name()), filepath.Join(to, e.Name()))
+			}
+		}
+		path = append(path, to)
+	}
+	_ = os.Setenv("PATH", strings.Join(path, string(os.PathListSeparator)))
+}
+
+func TestNoRealAgentIsWithinReach(t *testing.T) {
+	for _, name := range []string{"claude", "codex"} {
+		if at, err := exec.LookPath(name); err == nil {
+			t.Errorf("a test could start the real %s at %s", name, at)
+		}
+	}
 }
 
 func freeTestPort() string {

@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- "Have it checked" without a name always gave the check to the same worker, even the one that built it, and when that checker could not go on the user was asked who else should. Now somebody other than the maker checks, chosen from the record, and another takes over without a word. A checker the user named is still theirs: they are asked. While testing this, one test reached the real Claude on the machine, because tests could find real agents: two runs, ten short replies. The command's tests now take real agents off the path first, and one test fails if any is still in reach.
+
 - When a worker reached its limit and nobody else could or should take over, the work lay there until the user came back and said yes. Workers mostly say when their limit ends, so Axon now reads that, tells the user once ("Claude reached its limit. It goes on by itself at 15:00.") and goes on at that time, through the check where there is one, also after a restart or a sleep. A yes hands it over before that, a no or a stop ends the wait. A limit of seconds is waited out without a word. The wording was taken from what the workers are known to print; no real limit has ended yet.
 
 - A result could go missing: whether a piece of work already had its result was read off the clock, and a clock can be set back or, on Windows, stand still for some milliseconds. The result before then passed for this one. Results are now counted as they come.

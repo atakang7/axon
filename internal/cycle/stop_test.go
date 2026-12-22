@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -419,5 +420,45 @@ func TestCheckedWorkGoesOnWhenTheLimitEnds(t *testing.T) {
 			t.Errorf("somebody the user did not choose was asked %d times", n)
 		}
 		_ = mgr.Stop(context.Background(), "all")
+	}
+}
+
+// When the user only wants it checked, somebody other than its maker checks it,
+// and if that one cannot, another does without the user hearing of it.
+func TestWhoeverIsFreeChecks(t *testing.T) {
+	var mu sync.Mutex
+	var asked []string
+	mgr := control.NewManager("m", func(_ context.Context, s control.SpawnSpec, _ string) (control.WorkerHandle, error) {
+		return funcWorker(func(p string) (string, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			if s.Role != RoleVerifier {
+				return "built", nil
+			}
+			asked = append(asked, s.Runner)
+			if len(asked) == 1 {
+				return "", errors.New("out of credit")
+			}
+			if !strings.Contains(p, "a blue shop") {
+				t.Errorf("the second checker does not know what to check: %q", p)
+			}
+			return "VERDICT: PASS", nil
+		}), nil
+	})
+	defer mgr.Stop(context.Background(), "all")
+	mgr.SetRunners(func() []string { return []string{"maker", "b", "c"} })
+	eng := NewEngine(mgr, nil, &slowDisk{})
+	eng.pollDur = time.Millisecond
+	if _, err := eng.Start(context.Background(), control.SpawnSpec{Name: "shop", InitialPrompt: "a blue shop", Runner: "maker", Check: &control.Check{}}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "a good end", func() bool { return eng.List()[0].Status == StatusPassed })
+	mu.Lock()
+	defer mu.Unlock()
+	if len(asked) != 2 || asked[0] == asked[1] || slices.Contains(asked, "maker") {
+		t.Errorf("checked by %q", asked)
+	}
+	if cards, _ := mgr.ListCards(context.Background(), true); len(cards) != 1 || cards[0].Kind == control.CardError {
+		t.Errorf("the user is told %+v", cards)
 	}
 }

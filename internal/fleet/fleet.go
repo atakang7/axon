@@ -82,7 +82,7 @@ func (c *Coordinator) Definitions() []tool.Def {
 					"new_project":  map[string]any{"type": "boolean", "description": "Set true on spawn when they want something that does not exist yet: it gets its own folder, named by project"},
 					"cwd":          map[string]any{"type": "string", "description": "Explicit working directory path. Leave out when project names it: it is found on whichever machine has it"},
 					"prompt":       map[string]any{"type": "string", "description": "Detailed engineering instruction for spawn/steer/queue"},
-					"checked_by":   map[string]any{"type": "string", "description": "On spawn: a second coding agent, by the same names, checks the work and sends it back until it is right. Use it when they want it checked, verified or perfect"},
+					"checked_by":   map[string]any{"type": "string", "description": "On spawn: a second coding agent checks the work and sends it back until it is right. Use it when they want it checked, verified or perfect. Say 'anyone', and Axon picks who; a name only if the user named one for this"},
 					"checked_on":   map[string]any{"type": "string", "description": "Machine for checked_by, only if the user named another one for it"},
 					"max_rounds":   map[string]any{"type": "integer", "description": "How often checked_by may send it back (default 3)"},
 					"model":        map[string]any{"type": "string", "description": "Optional real model ID override"},
@@ -220,12 +220,12 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 		}
 		var check *control.Check
 		if in.CheckedBy != "" || in.CheckedOn != "" {
-			check = &control.Check{Runner: in.CheckedBy, Machine: strings.TrimSpace(in.CheckedOn), Rounds: in.MaxRounds}
+			check = &control.Check{Runner: named(in.CheckedBy), Machine: strings.TrimSpace(in.CheckedOn), Rounds: in.MaxRounds}
 		}
 		spec := control.SpawnSpec{
 			Check:         check,
 			Name:          name,
-			Runner:        strings.TrimSpace(in.Runner),
+			Runner:        named(in.Runner),
 			Want:          in.Want,
 			Machine:       strings.TrimSpace(in.Machine),
 			Cwd:           strings.TrimSpace(in.Cwd),
@@ -452,4 +452,14 @@ func (c *Coordinator) execCodeSessions(ctx context.Context, rawArgs string) (str
 func errJSON(err error) string {
 	b, _ := json.Marshal(map[string]string{"error": err.Error()})
 	return string(b)
+}
+
+// named is the runner that was asked for, or "" when any will do.
+func named(runner string) string {
+	switch r := strings.ToLower(strings.TrimSpace(runner)); r {
+	case "any", "anyone", "anybody", "someone", "somebody", "another", "auto", "default", "yes", "true":
+		return ""
+	default:
+		return r
+	}
 }
