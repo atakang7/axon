@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -27,7 +28,7 @@ const (
 )
 
 // newTogether is nil when the machines share nothing.
-func newTogether(mgr *control.Manager, known *persona.UserDossier, router *feedback.Router) *together.Group {
+func newTogether(mgr *control.Manager, dossier *persona.UserDossier, router *feedback.Router) *together.Group {
 	if s := axon.String("AXON_OWN"); strings.EqualFold(s, "off") || strings.EqualFold(axon.String("AXON_ENVS"), "off") {
 		return nil
 	}
@@ -36,9 +37,9 @@ func newTogether(mgr *control.Manager, known *persona.UserDossier, router *feedb
 		Self: mgr.Machine(),
 		Parts: map[string]together.Part{
 			"memory": voice.LoadCompanionMemory(voiceDir()),
-			"known":  known,
+			"known":  dossier,
 			"told":   router,
-			"prefs":  &sharedPrefs{},
+			"stream": known(),
 		},
 		Others: func(ctx context.Context) []together.Machine {
 			var out []together.Machine
@@ -49,7 +50,8 @@ func newTogether(mgr *control.Manager, known *persona.UserDossier, router *feedb
 			}
 			return out
 		},
-		Allow: func(r *http.Request) bool { return own.has(r.Context(), r.RemoteAddr) },
+		Allow:  func(r *http.Request) bool { return own.has(r.Context(), r.RemoteAddr) },
+		Steady: (&together.Awake{File: filepath.Join(envStateDir(), "awake.json")}).Level,
 	}
 }
 

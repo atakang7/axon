@@ -4,62 +4,58 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"sync"
-	"time"
 
-	"github.com/atakang7/axon/v2/internal/atomicfile"
+	"github.com/atakang7/axon/v2/internal/stream"
 )
 
+// known is what Axon knows: one stream for the voice, the phone and
+// everything else on this computer, and the same one on the user's others.
+func known() *stream.Stream { return stream.Open(filepath.Join(filepath.Dir(voiceDir()), "stream")) }
+
 // voicePrefs is how the user wants Axon to be. It is said once, to any of
-// their machines, and the newest word holds on all of them.
+// their machines.
 type voicePrefs struct {
-	NotificationsMuted bool      `json:"notifications_muted,omitempty"`
-	Style              string    `json:"style,omitempty"`
-	At                 time.Time `json:"at,omitzero"` // when they said so
+	NotificationsMuted bool   `json:"notifications_muted"`
+	Style              string `json:"style"`
 }
 
-func loadVoicePrefs() voicePrefs {
-	var p voicePrefs
-	if data, err := os.ReadFile(filepath.Join(voiceDir(), "prefs.json")); err == nil {
-		_ = json.Unmarshal(data, &p)
+const (
+	quietKey = "prefs/quiet"
+	styleKey = "prefs/style"
+)
+
+func loadVoicePrefs() (p voicePrefs) {
+	k := known()
+	if !k.Get(quietKey, &p.NotificationsMuted) {
+		importPrefs(k)
+		k.Get(quietKey, &p.NotificationsMuted)
 	}
+	k.Get(styleKey, &p.Style)
 	return p
 }
 
 func saveVoicePrefs(p voicePrefs) {
-	p.At = time.Now().UTC()
-	if was := loadVoicePrefs().At; !p.At.After(was) { // the clock went back
-		p.At = was.Add(time.Millisecond)
-	}
-	_ = storeVoicePrefs(p)
-}
-
-func storeVoicePrefs(p voicePrefs) error {
-	data, err := json.MarshalIndent(p, "", "  ")
-	if err != nil {
-		return err
-	}
-	_ = os.MkdirAll(voiceDir(), 0o700) // the phone may ask for quiet before the voice ever ran
-	return atomicfile.Write(filepath.Join(voiceDir(), "prefs.json"), data, 0o600)
+	_ = known().Say(quietKey, p.NotificationsMuted)
+	_ = known().Say(styleKey, p.Style)
 }
 
 // quiet is true when the user wants to hear only what they asked to be told.
 func quiet() bool { return loadVoicePrefs().NotificationsMuted }
 
-// sharedPrefs is the part the user's machines have in common.
-type sharedPrefs struct{ mu sync.Mutex }
-
-func (*sharedPrefs) Take() (json.RawMessage, error) { return json.Marshal(loadVoicePrefs()) }
-
-func (s *sharedPrefs) Merge(_ string, theirs json.RawMessage) error {
-	var o voicePrefs
-	if err := json.Unmarshal(theirs, &o); err != nil {
-		return err
+// importPrefs brings in the file an Axon before the stream kept.
+func importPrefs(k *stream.Stream) {
+	file := filepath.Join(voiceDir(), "prefs.json")
+	info, err := os.Stat(file)
+	if err != nil {
+		return
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if !o.At.After(loadVoicePrefs().At) {
-		return nil
+	var p voicePrefs
+	data, err := os.ReadFile(file)
+	if err != nil || json.Unmarshal(data, &p) != nil {
+		return
 	}
-	return storeVoicePrefs(o)
+	at := info.ModTime().UTC()
+	muted, _ := json.Marshal(p.NotificationsMuted)
+	style, _ := json.Marshal(p.Style)
+	_ = k.Bring(stream.Signal{Key: quietKey, At: at, Value: muted}, stream.Signal{Key: styleKey, At: at, Value: style})
 }

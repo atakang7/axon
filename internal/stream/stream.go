@@ -1,0 +1,357 @@
+// Package stream is what Axon knows, as one stream of signals in one file.
+//
+// A signal says that something is so since a moment, or no longer. The newest
+// word about a key holds. Saying is adding a line, so any process may speak at
+// any time, and what is known is what the lines add up to. The user's other
+// machines hold the same stream: two of them that met know the same, in
+// whatever order they heard it.
+package stream
+
+import (
+	"bytes"
+	"cmp"
+	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/atakang7/axon/v2/internal/atomicfile"
+)
+
+// Signal is one thing that is so.
+type Signal struct {
+	Key   string          `json:"k"`
+	At    time.Time       `json:"at"`
+	Until time.Time       `json:"until,omitzero"` // nobody needs it after this
+	Gone  bool            `json:"gone,omitempty"`
+	Value json.RawMessage `json:"v,omitempty"`
+}
+
+// Read puts what the signal says into v.
+func (s Signal) Read(v any) error { return json.Unmarshal(s.Value, v) }
+
+func (s Signal) over(now time.Time) bool { return !s.Until.IsZero() && now.After(s.Until) }
+
+// after orders two words about the same key, on every machine the same way.
+func (s Signal) after(o Signal) bool {
+	gone := func(s Signal) int {
+		if s.Gone {
+			return 1
+		}
+		return 0
+	}
+	return cmp.Or(s.At.Compare(o.At), cmp.Compare(gone(s), gone(o)), bytes.Compare(s.Value, o.Value), s.Until.Compare(o.Until)) > 0
+}
+
+// Stream is the file and what it adds up to.
+type Stream struct {
+	file string
+
+	mu    sync.Mutex
+	known map[string]Signal
+	info  os.FileInfo // the file that was read
+	read  int64       // up to here
+	hear  []listener
+	told  []Signal // for the listeners
+}
+
+type listener struct {
+	prefix string
+	f      func(Signal)
+}
+
+const slack = 256 << 10 // bytes of old words before the file is written anew
+
+var (
+	openMu sync.Mutex
+	open   = map[string]*Stream{}
+)
+
+// Open is the stream kept in file: one for the whole process.
+func Open(file string) *Stream {
+	openMu.Lock()
+	defer openMu.Unlock()
+	if s := open[file]; s != nil {
+		return s
+	}
+	s := &Stream{file: file, known: map[string]Signal{}}
+	open[file] = s
+	return s
+}
+
+// Say makes key so from now on.
+func (s *Stream) Say(key string, value any) error { return s.SayUntil(key, value, time.Time{}) }
+
+// SayUntil is Say for what nobody needs to know after a time.
+func (s *Stream) SayUntil(key string, value any, until time.Time) error {
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	return s.say(Signal{Key: key, Value: raw, Until: until})
+}
+
+// Forget makes key no longer so, here and on the user's other machines. Until
+// says when no machine can still believe it; zero is never.
+func (s *Stream) Forget(key string, until time.Time) error {
+	return s.say(Signal{Key: key, Gone: true, Until: until})
+}
+
+func (s *Stream) say(n Signal) error {
+	defer s.tell()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.catchUp(); err != nil {
+		return err
+	}
+	was, ok := s.known[n.Key]
+	if ok && was.Gone == n.Gone && bytes.Equal(was.Value, n.Value) && was.Until.Equal(n.Until) || !ok && n.Gone {
+		return nil
+	}
+	if n.At = time.Now().UTC().Round(0); !n.At.After(was.At) { // the clock went back
+		n.At = was.At.Add(time.Millisecond)
+	}
+	return s.add(n)
+}
+
+// Get reads what is so about key.
+func (s *Stream) Get(key string, v any) bool {
+	n, ok := s.Signal(key)
+	return ok && n.Read(v) == nil
+}
+
+// Signal is the word that holds about key.
+func (s *Stream) Signal(key string) (Signal, bool) {
+	defer s.tell()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_ = s.catchUp()
+	n, ok := s.known[key]
+	return n, ok && !n.Gone && !n.over(time.Now())
+}
+
+// Err says why the file cannot be read, if so.
+func (s *Stream) Err() error {
+	defer s.tell()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.catchUp()
+}
+
+// All is everything that is so and begins with prefix, by key.
+func (s *Stream) All(prefix string) []Signal {
+	defer s.tell()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_ = s.catchUp()
+	return s.pick(func(n Signal) bool { return !n.Gone && strings.HasPrefix(n.Key, prefix) })
+}
+
+func (s *Stream) pick(want func(Signal) bool) []Signal {
+	var out []Signal
+	now := time.Now()
+	for _, n := range s.known {
+		if want(n) && !n.over(now) {
+			out = append(out, n)
+		}
+	}
+	slices.SortFunc(out, func(a, b Signal) int { return strings.Compare(a.Key, b.Key) })
+	return out
+}
+
+// Listen calls f for every new word about a key that begins with prefix,
+// whoever said it and wherever, once this process gets to know it.
+func (s *Stream) Listen(prefix string, f func(Signal)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.hear = append(s.hear, listener{prefix, f})
+}
+
+func (s *Stream) tell() {
+	s.mu.Lock()
+	told, hear := s.told, slices.Clone(s.hear)
+	s.told = nil
+	s.mu.Unlock()
+	for _, n := range told {
+		for _, l := range hear {
+			if strings.HasPrefix(n.Key, l.prefix) {
+				l.f(n)
+			}
+		}
+	}
+}
+
+// Take is all of it, for the user's other machines.
+func (s *Stream) Take() (json.RawMessage, error) {
+	defer s.tell()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.catchUp(); err != nil {
+		return nil, err
+	}
+	return json.Marshal(s.pick(func(Signal) bool { return true }))
+}
+
+// Merge takes in what another machine knows.
+func (s *Stream) Merge(_ string, theirs json.RawMessage) error {
+	var more []Signal
+	if err := json.Unmarshal(theirs, &more); err != nil {
+		return err
+	}
+	return s.Bring(more...)
+}
+
+// Bring adds words that were said before, with the time they were said.
+func (s *Stream) Bring(more ...Signal) error {
+	defer s.tell()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.catchUp(); err != nil {
+		return err
+	}
+	return s.add(more...)
+}
+
+// add writes down what is new, and then knows it.
+func (s *Stream) add(more ...Signal) error {
+	now := time.Now()
+	var lines bytes.Buffer
+	var fresh []Signal
+	for _, n := range more {
+		if was, ok := s.known[n.Key]; n.Key == "" || n.over(now) || ok && !n.after(was) {
+			continue
+		}
+		line, err := json.Marshal(n)
+		if err != nil {
+			return err
+		}
+		if lines.Len() == 0 {
+			lines.WriteByte('\n') // whoever wrote last may have been cut off
+		}
+		lines.Write(line)
+		lines.WriteByte('\n')
+		fresh = append(fresh, n)
+	}
+	if len(fresh) == 0 {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(s.file), 0o700); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(s.file, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(lines.Bytes())
+	if err = errors.Join(err, f.Close()); err != nil {
+		return err
+	}
+	for _, n := range fresh {
+		s.know(n)
+	}
+	return nil
+}
+
+func (s *Stream) know(n Signal) {
+	if was, ok := s.known[n.Key]; n.Key != "" && (!ok || n.after(was)) {
+		s.known[n.Key] = n
+		s.told = append(s.told, n)
+	}
+}
+
+// catchUp reads what was added since the last time, by any process.
+func (s *Stream) catchUp() error {
+	info, err := os.Stat(s.file)
+	if errors.Is(err, fs.ErrNotExist) {
+		s.info, s.read = nil, 0
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if s.info != nil && info.Size() == s.read && os.SameFile(info, s.info) {
+		return nil
+	}
+	f, err := os.Open(s.file)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if info, err = f.Stat(); err != nil {
+		return err
+	}
+	anew := len(s.known) > 0 && (s.read == 0 || info.Size() < s.read || !os.SameFile(info, s.info))
+	if anew {
+		s.read = 0
+	}
+	if _, err := f.Seek(s.read, io.SeekStart); err != nil {
+		return err
+	}
+	data, err := io.ReadAll(f)
+	if err != nil {
+		return err
+	}
+	data = data[:bytes.LastIndexByte(data, '\n')+1] // the rest is still being written
+	in := map[string]Signal{}
+	for line := range bytes.Lines(data) {
+		var n Signal
+		if json.Unmarshal(line, &n) == nil {
+			s.know(n)
+			if was, ok := in[n.Key]; !ok || n.after(was) {
+				in[n.Key] = n
+			}
+		}
+	}
+	s.info, s.read = info, s.read+int64(len(data))
+	if anew { // it was written anew while somebody was speaking
+		var lost []Signal
+		for k, n := range s.known {
+			if was, ok := in[k]; !ok || n.after(was) {
+				lost = append(lost, n)
+			}
+		}
+		for _, n := range lost {
+			delete(s.known, n.Key)
+		}
+		if err := s.add(lost...); err != nil {
+			return err
+		}
+	}
+	s.shorten()
+	return nil
+}
+
+// shorten writes the file anew when most of it is old words.
+func (s *Stream) shorten() {
+	if s.read < slack {
+		return
+	}
+	var out bytes.Buffer
+	for _, n := range s.pick(func(Signal) bool { return true }) {
+		line, err := json.Marshal(n)
+		if err != nil {
+			return
+		}
+		out.Write(line)
+		out.WriteByte('\n')
+	}
+	if s.read < slack+2*int64(out.Len()) {
+		return
+	}
+	if atomicfile.Write(s.file, out.Bytes(), 0o600) != nil {
+		return // it is only longer than it needs to be
+	}
+	s.info, s.read = nil, 0 // read again next time, to see that nobody else wrote it anew too
+	now := time.Now()
+	for k, n := range s.known {
+		if n.over(now) {
+			delete(s.known, k)
+		}
+	}
+}

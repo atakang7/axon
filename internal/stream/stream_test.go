@@ -1,0 +1,114 @@
+package stream
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// another is what another process sees of the same file.
+func another(s *Stream) *Stream { return &Stream{file: s.file, known: map[string]Signal{}} }
+
+func fresh(t *testing.T) *Stream { return Open(filepath.Join(t.TempDir(), "sub", "stream")) }
+
+func text(s *Stream, key string) string {
+	var v string
+	s.Get(key, &v)
+	return v
+}
+
+func TestTheNewestWordHoldsOnEveryMachine(t *testing.T) {
+	pc, lab := fresh(t), fresh(t)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	meet := func() {
+		t.Helper()
+		for _, x := range [][2]*Stream{{pc, lab}, {lab, pc}} {
+			all, err := x[0].Take()
+			must(err)
+			must(x[1].Merge("", all))
+			must(x[1].Merge("", all))
+		}
+		a, _ := pc.Take()
+		if b, _ := lab.Take(); string(a) != string(b) {
+			t.Fatalf("they differ:\n%s\n%s", a, b)
+		}
+	}
+	var heard []string
+	lab.Listen("fact/", func(n Signal) { heard = append(heard, n.Key) })
+	must(pc.Say("fact/tea", "green"))
+	must(pc.Say("quiet", "yes"))
+	must(lab.Say("fact/dog", "Rex <3"))
+	meet()
+	if text(lab, "fact/tea") != "green" || text(pc, "fact/dog") != "Rex <3" {
+		t.Fatal("they do not know the same")
+	}
+	must(pc.Forget("fact/dog", time.Time{}))
+	must(lab.Say("fact/tea", "black"))
+	meet()
+	if text(pc, "fact/tea") != "black" || text(lab, "fact/dog") != "" || len(pc.All("fact/")) != 1 {
+		t.Fatal("the newest word does not hold")
+	}
+	if got := strings.Join(heard, " "); got != "fact/dog fact/tea fact/tea fact/dog" {
+		t.Fatalf("heard %s", got)
+	}
+	must(lab.SayUntil("soon", 1, time.Now().Add(30*time.Millisecond)))
+	meet()
+	time.Sleep(40 * time.Millisecond)
+	if _, ok := pc.Signal("soon"); ok {
+		t.Fatal("it is over")
+	}
+}
+
+func TestProcessesShareTheFileAndNoWordIsLost(t *testing.T) {
+	first := fresh(t)
+	var wg sync.WaitGroup
+	for p := range 4 { // each a process of its own, and the file is written anew several times
+		wg.Go(func() {
+			s := another(first)
+			for i := range 60 {
+				if err := s.Say(fmt.Sprintf("p%d/%d", p, i%20), strings.Repeat("x", 4000)+fmt.Sprint(i)); err != nil {
+					t.Error(err)
+				}
+			}
+			for range 5 {
+				time.Sleep(5 * time.Millisecond)
+				s.All("")
+			}
+		})
+	}
+	wg.Wait()
+	s := another(first)
+	for p := range 4 {
+		for i := range 20 {
+			if got := text(s, fmt.Sprintf("p%d/%d", p, i)); !strings.HasSuffix(got, "x"+fmt.Sprint(40+i)) {
+				t.Errorf("p%d/%d ends in %q", p, i, got[max(0, len(got)-4):])
+			}
+		}
+	}
+	if info, _ := os.Stat(first.file); info.Size() > 960*4000*2/3 {
+		t.Errorf("%d bytes: old words stay", info.Size())
+	}
+}
+
+func TestALineCutOffHidesNothing(t *testing.T) {
+	s := fresh(t)
+	_ = s.Say("a", "1")
+	f, _ := os.OpenFile(s.file, os.O_APPEND|os.O_WRONLY, 0)
+	_, _ = f.WriteString(`{"k":"b","at":`) // the power went
+	_ = f.Close()
+	if err := another(s).Say("c", "3"); err != nil {
+		t.Fatal(err)
+	}
+	if n := another(s); text(n, "a") != "1" || text(n, "c") != "3" || text(s, "c") != "3" {
+		t.Fatal("a whole word was lost")
+	}
+}

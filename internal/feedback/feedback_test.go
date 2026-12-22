@@ -181,6 +181,14 @@ func TestFollowTellsNewResultsOnceAndSkipsQuietOnes(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, _ = m.Send(ctx, round.ID, control.SendRequest{Prompt: "a step of checked work", Round: true})
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(time.Millisecond) { // a real card comes from inside the turn
+		if st, err := m.Get(ctx, round.ID); err == nil && st.Round && st.Status == control.StatusWorking {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the step never began")
+		}
+	}
 	time.Sleep(100 * time.Millisecond) // the follower reads what is already there
 	for _, c := range []control.WorkCard{{Headline: "Round", AgentID: round.ID}, {Headline: "New"}, {Headline: "Newer"}} {
 		if _, err := m.PublishCard(ctx, c); err != nil {

@@ -1,7 +1,8 @@
 package main
 
 import (
-	"encoding/json"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -12,41 +13,37 @@ func TestTheNewestWishAboutQuietHolds(t *testing.T) {
 		t.Setenv("AppData", dir)
 		t.Setenv("HOME", dir)
 	}
-	pc, lab, part := t.TempDir(), t.TempDir(), &sharedPrefs{}
-	take := func(dir string) json.RawMessage {
-		at(dir)
-		raw, err := part.Take()
-		if err != nil {
-			t.Fatal(err)
-		}
-		return raw
+	pc, lab := t.TempDir(), t.TempDir()
+	at(pc)
+	// The user asked for quiet before Axon had a stream.
+	_ = os.MkdirAll(voiceDir(), 0o700)
+	if err := os.WriteFile(filepath.Join(voiceDir(), "prefs.json"), []byte(`{"notifications_muted":true,"style":"dry"}`), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	meet := func() {
-		a, b := take(pc), take(lab)
-		at(pc)
-		if err := part.Merge("lab", b); err != nil {
-			t.Fatal(err)
-		}
-		at(lab)
-		if err := part.Merge("pc", a); err != nil {
-			t.Fatal(err)
-		}
-	}
-	is := func(want bool) {
+	is := func(want voicePrefs) {
 		t.Helper()
 		for _, dir := range []string{pc, lab} {
-			if at(dir); quiet() != want {
-				t.Fatalf("quiet in %s is %v", dir, !want)
+			if at(dir); loadVoicePrefs() != want || quiet() != want.NotificationsMuted {
+				t.Fatalf("%s holds %+v", dir, loadVoicePrefs())
 			}
 		}
 	}
-	at(pc)
-	saveVoicePrefs(voicePrefs{NotificationsMuted: true})
+	meet := func() {
+		at(pc)
+		a := known()
+		loadVoicePrefs()
+		at(lab)
+		b := known()
+		x, _ := a.Take()
+		y, _ := b.Take()
+		if a.Merge("lab", y) != nil || b.Merge("pc", x) != nil {
+			t.Fatal("they do not meet")
+		}
+	}
 	meet()
-	is(true)
+	is(voicePrefs{true, "dry"})
 	at(lab)
-	saveVoicePrefs(voicePrefs{})
+	saveVoicePrefs(voicePrefs{Style: "dry"})
 	meet()
-	meet()
-	is(false)
+	is(voicePrefs{Style: "dry"})
 }

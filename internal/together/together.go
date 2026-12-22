@@ -62,6 +62,8 @@ type Group struct {
 	Allow func(r *http.Request) bool
 	// Busy says which jobs this machine does right now.
 	Busy func() []string
+	// Steady is how well this machine can be counted on to be on, from 1 up.
+	Steady func() int
 
 	mu     sync.Mutex
 	others map[string]*other
@@ -81,7 +83,8 @@ type other struct {
 }
 
 type doing struct {
-	Jobs []string `json:"jobs,omitempty"`
+	Jobs   []string `json:"jobs,omitempty"`
+	Steady int      `json:"steady,omitempty"` // 0 from an older Axon
 }
 
 type packet struct {
@@ -110,6 +113,7 @@ func (g *Group) Run(ctx context.Context) {
 }
 
 func (g *Group) meet(ctx context.Context) {
+	g.steady() // counts the time
 	found := g.Others(ctx)
 	g.mu.Lock()
 	if g.others == nil {
@@ -214,26 +218,36 @@ func (g *Group) heardLocked(o *other, d doing) {
 }
 
 // Mine says whether this machine should do a job now. It belongs to its home
-// machine; while that is off, to the first of the others by name.
+// machine; while that is off, to the steadiest of the others. Alike, or with an
+// older Axon among them that does not say, the first by name.
 //
 // Until the others were asked once, the answer is no: one of them may be at it.
 func (g *Group) Mine(job, home string) bool {
+	steady := g.steady()
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if !g.round {
 		return false
 	}
-	rank := func(name string) string {
-		if strings.EqualFold(name, home) {
-			return ""
-		}
-		return strings.ToLower(name)
-	}
+	var on []*other
+	allSay := steady > 0
 	for _, o := range g.others {
 		if o.seen.IsZero() || !o.last.IsZero() && o.last.Sub(o.first) >= Gone-Every {
 			continue
 		}
-		if rank(o.Name) < rank(g.Self) {
+		on = append(on, o)
+		allSay = allSay && o.Steady > 0
+	}
+	for _, o := range on {
+		switch {
+		case strings.EqualFold(o.Name, home):
+			return false
+		case strings.EqualFold(g.Self, home):
+		case allSay && o.Steady != steady:
+			if o.Steady > steady {
+				return false
+			}
+		case strings.ToLower(o.Name) < strings.ToLower(g.Self):
 			return false
 		}
 		for _, j := range o.Jobs { // it lets go as soon as it sees us
@@ -243,6 +257,13 @@ func (g *Group) Mine(job, home string) bool {
 		}
 	}
 	return true
+}
+
+func (g *Group) steady() int {
+	if g.Steady == nil {
+		return 0
+	}
+	return g.Steady()
 }
 
 // LastDone is when another machine was last seen doing a job, or zero.
@@ -268,6 +289,7 @@ func (g *Group) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			p.Parts[name] = data
 		}
 	}
+	p.Steady = g.steady()
 	if g.Busy != nil {
 		p.Jobs = g.Busy()
 	}

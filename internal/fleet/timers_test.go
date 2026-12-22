@@ -6,16 +6,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/atakang7/axon/v2/internal/stream"
 	"github.com/atakang7/axon/v2/internal/timers"
 )
 
 // Work and timers are one list with one stop, and only what was meant stops.
 func TestTimersAreUnderWayLikeOtherWork(t *testing.T) {
 	c, pc, _ := twoMachines(t)
-	kept, err := timers.Open(filepath.Join(t.TempDir(), "timers.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	kept := timers.New(stream.Open(filepath.Join(t.TempDir(), "stream")))
 	pc.SetTimers(kept)
 	do := func(args string) string {
 		out, _ := c.Execute(context.Background(), "fleet_agents", args)

@@ -5,7 +5,6 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/atakang7/axon/v2/internal/stream"
+	"github.com/atakang7/axon/v2/internal/timers"
 	"github.com/atakang7/axon/v2/internal/together"
 )
 
@@ -99,10 +100,9 @@ func TestAxonStaysItselfWhenTheComputerIsOff(t *testing.T) {
 	tg.reads(t, "I'll tell you.")
 	knows := func() bool { // a few seconds later the lab knows it too
 		m, _ := os.ReadFile(filepath.Join(labDir, "voice", "memory.json"))
-		w, _ := os.ReadFile(filepath.Join(labDir, "env-state", "timers.json"))
+		k, _ := os.ReadFile(filepath.Join(labDir, "stream"))
 		p, _ := os.ReadFile(filepath.Join(labDir, "env-state", "phone.json"))
-		q, _ := os.ReadFile(filepath.Join(labDir, "voice", "prefs.json"))
-		return strings.Contains(string(m), "I'll tell you.") && strings.Contains(string(w), "pasta") && strings.Contains(string(p), `"chat":7`) && strings.Contains(string(q), `"notifications_muted": true`)
+		return strings.Contains(string(m), "I'll tell you.") && strings.Contains(string(k), "pasta") && strings.Contains(string(k), "prefs/quiet") && strings.Contains(string(p), `"chat":7`)
 	}
 	for end := time.Now().Add(20 * time.Second); !knows(); time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(end) {
@@ -169,9 +169,9 @@ func TestAClosedPhoneIsCalledWhenTheComputerIsOff(t *testing.T) {
 		if err := os.MkdirAll(state, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := os.Stat(filepath.Join(state, "timers.json")); name == "pc" && err != nil {
-			timer := fmt.Sprintf(`{"timers":[{"id":"t1","label":"pasta","fires_at":%q,"on":"pc"}]}`, time.Now().Add(12*time.Second).Format(time.RFC3339Nano))
-			if err := os.WriteFile(filepath.Join(state, "timers.json"), []byte(timer), 0o600); err != nil {
+		known := filepath.Join(dir, "axon", "stream")
+		if _, err := os.Stat(known); name == "pc" && err != nil {
+			if err := stream.Open(known).Say("timer/t1", timers.Timer{ID: "t1", Label: "pasta", FiresAt: time.Now().Add(12 * time.Second), On: "pc"}); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -187,7 +187,7 @@ func TestAClosedPhoneIsCalledWhenTheComputerIsOff(t *testing.T) {
 	res.Body.Close()
 	knows := func() bool {
 		p, _ := os.ReadFile(filepath.Join(lab, "push.json"))
-		w, _ := os.ReadFile(filepath.Join(lab, "timers.json"))
+		w, _ := os.ReadFile(filepath.Join(filepath.Dir(lab), "stream"))
 		return strings.Contains(string(p), maker.URL) && strings.Contains(string(w), "pasta")
 	}
 	for end := time.Now().Add(10 * time.Second); !knows(); time.Sleep(20 * time.Millisecond) {

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/atakang7/axon/v2/internal/stream"
 	"github.com/atakang7/axon/v2/internal/timers"
 )
 
@@ -13,17 +14,10 @@ import (
 // has is stopped there.
 func TestASharedTimerIsListedOnce(t *testing.T) {
 	ctx := context.Background()
-	keep := func() *timers.Store {
-		s, err := timers.Open(filepath.Join(t.TempDir(), "timers.json"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return s
-	}
 	shared, there := NewManager("pc", nil), NewManager("lab", nil)
-	pcKept, labKept := keep(), keep()
-	shared.SetTimers(pcKept)
-	there.SetTimers(labKept)
+	pcKnows, labKnows := stream.Open(filepath.Join(t.TempDir(), "stream")), stream.Open(filepath.Join(t.TempDir(), "stream"))
+	shared.SetTimers(timers.New(pcKnows))
+	there.SetTimers(timers.New(labKnows))
 	srv := httptest.NewServer(Handler(there))
 	defer srv.Close()
 	shared.SetPeerDiscovery(func(context.Context) []PeerNode {
@@ -32,11 +26,11 @@ func TestASharedTimerIsListedOnce(t *testing.T) {
 	if _, err := shared.Spawn(ctx, SpawnSpec{Kind: KindTimer, Name: "tea", Seconds: 600}); err != nil {
 		t.Fatal(err)
 	}
-	data, err := pcKept.Take()
+	data, err := pcKnows.Take()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := labKept.Merge("pc", data); err != nil {
+	if err := labKnows.Merge("pc", data); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := there.Spawn(ctx, SpawnSpec{Kind: KindTimer, Name: "lab only", Seconds: 900}); err != nil {

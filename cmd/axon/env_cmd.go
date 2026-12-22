@@ -96,17 +96,13 @@ func runEnv(args []string) error {
 	defer sites.Close()
 	d.Preview, router.Page = sites, sites.Open
 	group := newTogether(mgr, d.Dossier, router)
-	if kept, err := timers.Open(filepath.Join(envStateDir(), "timers.json")); err != nil {
-		fmt.Fprintf(os.Stderr, "axon env: no timers: %v\n", err)
-	} else {
-		kept.Self = opts.name
-		if group != nil {
-			kept.Mine = func(on string) bool { return group.Mine(jobTimers, on) }
-			group.Parts["timers"] = kept
-		}
-		mgr.SetTimers(kept)
-		go kept.Run(ctx, func(t timers.Timer, line string, told func()) { router.Remind(line, t.FiresAt, told) })
+	kept := timers.New(known())
+	kept.Self = opts.name
+	if group != nil {
+		kept.Mine = func(on string) bool { return group.Mine(jobTimers, on) }
 	}
+	mgr.SetTimers(kept)
+	go kept.Run(ctx, func(t timers.Timer, line string, told func()) { router.Remind(line, t.FiresAt, told) })
 	if err := mgr.KeepLater(filepath.Join(envStateDir(), "later.json")); err != nil {
 		fmt.Fprintf(os.Stderr, "axon env: work cannot wait for a computer that is off: %v\n", err)
 	}

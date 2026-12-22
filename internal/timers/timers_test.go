@@ -2,12 +2,13 @@ package timers
 
 import (
 	"context"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/stream"
 )
 
 type clock struct {
@@ -26,10 +27,7 @@ var ctx = context.Background()
 
 func open(t *testing.T, file string, c *clock) *Store {
 	t.Helper()
-	s, err := Open(file)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := New(stream.Open(file))
 	s.now = c.now
 	return s
 }
@@ -47,8 +45,9 @@ func rings(s *Store, heard bool) string {
 }
 
 func TestATimerSurvivesRestartsAndSleep(t *testing.T) {
-	file := filepath.Join(t.TempDir(), "sub", "timers.json")
-	c := &clock{at: time.Date(2026, 5, 4, 14, 0, 0, 0, time.Local)}
+	file := filepath.Join(t.TempDir(), "sub", "stream")
+	c := &clock{at: time.Now()}
+	due := c.at.Add(10 * time.Minute).Format("15:04")
 	s := open(t, file, c)
 	if _, err := s.Set(ctx, 10*time.Minute, "  pasta "); err != nil {
 		t.Fatal(err)
@@ -59,7 +58,7 @@ func TestATimerSurvivesRestartsAndSleep(t *testing.T) {
 	}
 	s = open(t, file, c) // restarted, and the computer slept through it
 	c.pass(31 * time.Minute)
-	if got := rings(s, false); got != "Time's up: pasta. It was due at 14:10." {
+	if got := rings(s, false); got != "Time's up: pasta. It was due at "+due+"." {
 		t.Fatalf("after sleep: %q", got)
 	}
 	if got := rings(s, false); got != "" {
@@ -116,10 +115,7 @@ func TestTimersAreCancelledByName(t *testing.T) {
 }
 
 func TestRunRingsATimerSetWhileItWaits(t *testing.T) {
-	s, err := Open(filepath.Join(t.TempDir(), "t.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := New(stream.Open(filepath.Join(t.TempDir(), "stream")))
 	run, stop := context.WithCancel(ctx)
 	rang, done := make(chan string, 4), make(chan struct{})
 	go func() {
@@ -139,16 +135,4 @@ func TestRunRingsATimerSetWhileItWaits(t *testing.T) {
 	}
 	stop()
 	<-done
-}
-
-func TestABrokenFileIsKeptAside(t *testing.T) {
-	file := filepath.Join(t.TempDir(), "t.json")
-	_ = os.WriteFile(file, []byte("{half"), 0o600)
-	s := open(t, file, &clock{at: time.Now()})
-	if _, err := s.Set(ctx, time.Hour, "tea"); err != nil {
-		t.Fatal(err)
-	}
-	if b, _ := os.ReadFile(file + ".broken"); string(b) != "{half" {
-		t.Errorf("lost: %q", b)
-	}
 }
