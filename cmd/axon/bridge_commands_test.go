@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -312,6 +313,8 @@ func TestSpokenRequestWaitsForTheEditorsTurn(t *testing.T) {
 	e := newCLIEnv(t)
 	cfg, settings := bridgeSettings(t, e)
 	release := make(chan struct{})
+	letGo := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(letGo) // a failed test must not leave the model waiting
 	var calls atomic.Int32
 	e.llm.srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
@@ -325,6 +328,9 @@ func TestSpokenRequestWaitsForTheEditorsTurn(t *testing.T) {
 	b := startBridge(t, cfg, settings, sideModels{}, nil)
 	b.ok(map[string]any{"type": "step", "text": "typed"})
 	inbox := voicePath(os.Getpid(), ".in.json")
+	if err := os.MkdirAll(filepath.Dir(inbox), 0o700); err != nil { // the editor may not have made it yet
+		t.Fatal(err)
+	}
 	if err := atomicfile.Write(inbox, []byte(`{"text":"spoken"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -338,7 +344,7 @@ func TestSpokenRequestWaitsForTheEditorsTurn(t *testing.T) {
 	}
 	time.Sleep(200 * time.Millisecond)
 	before := calls.Load()
-	close(release)
+	letGo()
 	if m := b.until("turn_complete"); m["ok"] != true {
 		t.Errorf("typed turn = %v", m)
 	}

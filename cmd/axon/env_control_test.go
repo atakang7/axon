@@ -161,10 +161,10 @@ func TestVoiceStartsAndStopsCheckedWork(t *testing.T) {
 	})
 	c := &fleet.Coordinator{Local: &control.HTTPClient{BaseURL: srv.URL}}
 	if out, err := c.Execute(context.Background(), "fleet_agents",
-		`{"action":"spawn","name":"shop","runner":"axon","prompt":"make it blue","checked_by":"claude"}`); !strings.Contains(out, "shop") {
+		`{"action":"spawn","name":"shop","runner":"axon","prompt":"make it blue","checked_by":"axon"}`); !strings.Contains(out, "shop") {
 		t.Fatal(out, err)
 	}
-	if l := listCycles(t, srv.URL); len(l) != 1 || l[0].Goal != "make it blue" || l[0].Verifier.Runner != "claude" {
+	if l := listCycles(t, srv.URL); len(l) != 1 || l[0].Goal != "make it blue" || l[0].Verifier.Runner != "axon" {
 		t.Fatalf("cycles = %+v", l)
 	}
 	if out, _ := c.Execute(context.Background(), "fleet_agents", `{"action":"list"}`); !strings.Contains(out, "shop") || strings.Contains(out, "shop check") {
