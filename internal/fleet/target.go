@@ -102,10 +102,13 @@ func (c *Coordinator) agent(ctx context.Context, machine, said string) (control.
 		}
 		return nil, "", fmt.Errorf("more than one fits, so nothing was done; ask which one: %s", strings.Join(which, ", "))
 	case len(names) == 0:
-		return nil, "", errors.New("no agent is there")
+		return nil, "", &nobody{errors.New("no agent is there")}
 	}
-	return nil, "", fmt.Errorf("no agent is called %q; there are: %s", said, strings.Join(names, ", "))
+	return nil, "", &nobody{fmt.Errorf("no agent is called %q; there are: %s", said, strings.Join(names, ", "))}
 }
+
+// nobody is an agent that is not there, or no longer.
+type nobody struct{ error }
 
 func machineOf(a control.AgentState) string {
 	if m, _, ok := strings.Cut(a.ID, ":"); ok {

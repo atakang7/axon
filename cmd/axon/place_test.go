@@ -70,6 +70,9 @@ func TestAProjectIsFoundWhereverItIs(t *testing.T) {
 		{`"project":"../../etc","new_project":true`, "", "", ""},
 		{`"project":"Dad Music","new_project":true`, filepath.Join(pcDir, "projects", "dad-music"), "", ""},
 		{`"project":"game","new_project":true,"machine":"lab"`, "", filepath.Join(labDir, "projects", "game"), ""},
+		// Adding to work whose worker is long gone is new work there.
+		{`"action":"steer","agent_id":"my shop"`, "", filepath.Join(labDir, "projects", "my-shop"), ""},
+		{`"action":"queue","agent_id":"chop"`, "", "", "no agent is there"},
 	} {
 		out := spawn(x.args)
 		gotPC, gotLab := strings.TrimSpace(where(pc)), strings.TrimSpace(where(lab))

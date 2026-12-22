@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- "And make the shop's button green too", said after the shop's worker was gone, was answered with an error. The wish is about the shop, not about who worked there, so it now becomes new work in that project, on the computer that has it. A name that is no project still gets a plain "nobody is called that", and an unclear one still changes nothing.
+
 - "What is open in the shop terminal?" was answered only from the computer that happened to hear it: from the phone that could be the wrong one, and it said there was no such project. Now the open terminals and projects of all your computers are one list, and a look or a message goes to the computer where the thing is. It uses the way to other computers that sound and screen already had. Not proven: between two real computers.
 
 - Ask any Axon "which of my computers are on, and what does each do?" and it answers: which one you are talking to, who works where, which one answers your phone, which is nearly always on and so stands in for the others. Nobody gives a computer its role: it is read from what it does, so it changes by itself when another takes over. Not proven: with a real model, and between two real computers.

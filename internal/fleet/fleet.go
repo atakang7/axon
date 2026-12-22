@@ -283,6 +283,14 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 
 	case "steer", "queue":
 		cp, target, err := c.agent(ctx, in.Machine, in.AgentID)
+		var none *nobody
+		if errors.As(err, &none) && strings.TrimSpace(in.Prompt) != "" {
+			// Whoever worked there is gone; the wish is still about the project.
+			if _, dir, perr := c.place(ctx, in.Machine, strings.TrimSpace(in.AgentID), false); perr == nil && dir != "" {
+				b, _ := json.Marshal(map[string]any{"action": "spawn", "machine": in.Machine, "project": in.AgentID, "prompt": in.Prompt, "just_look": in.JustLook})
+				return c.execFleetAgents(ctx, string(b))
+			}
+		}
 		if err != nil {
 			return errJSON(err), act + " FAILED: " + err.Error()
 		}
