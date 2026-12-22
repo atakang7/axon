@@ -103,9 +103,6 @@ func (m *Manager) MeshOverview(ctx context.Context, openCardsOnly bool) MeshOver
 	wg.Wait()
 
 	sort.Slice(allCards, func(i, j int) bool { return allCards[i].CreatedAt.After(allCards[j].CreatedAt) })
-	if allAgents == nil {
-		allAgents = []AgentState{}
-	}
 	if allCards == nil {
 		allCards = []WorkCard{}
 	}
@@ -113,9 +110,29 @@ func (m *Manager) MeshOverview(ctx context.Context, openCardsOnly bool) MeshOver
 		Self:          self,
 		FocusedCardID: focused,
 		Peers:         peers,
-		Agents:        allAgents,
+		Agents:        foldChecks(allAgents),
 		Cards:         allCards,
 	}
+}
+
+// foldChecks shows an agent that checks another's work as part of that one:
+// nobody asked for it by name.
+func foldChecks(all []AgentState) []AgentState {
+	checking := map[string]AgentState{}
+	shown := make([]AgentState, 0, len(all))
+	for _, a := range all {
+		if a.For == "" {
+			shown = append(shown, a)
+		} else if a.Status == StatusWorking {
+			checking[a.For] = a
+		}
+	}
+	for i, a := range shown {
+		if by, ok := checking[a.ID]; ok && a.Status == StatusIdle {
+			shown[i].Status, shown[i].CurrentStep = StatusWorking, fmt.Sprintf("being checked by %s, round %d", by.Runner, by.Turn)
+		}
+	}
+	return shown
 }
 
 // ResolvePeerClient returns an HTTPClient targeting machine if it refers to a

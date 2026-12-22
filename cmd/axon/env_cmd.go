@@ -72,7 +72,6 @@ func runEnv(args []string) error {
 		MountDir: opts.mountDir,
 		Token:    axon.String("AXON_ENVD_TOKEN"),
 		Control:  mgr,
-		Cycles:   cycles,
 		Feedback: router,
 		Dossier:  persona.LoadDossier(voiceDir()),
 	}

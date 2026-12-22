@@ -117,4 +117,33 @@ func TestARestartLeavesNoCheckerBehind(t *testing.T) {
 	if st := eng.List()[0]; st.Status != StatusStopped || !strings.Contains(st.Phase, "restart") {
 		t.Fatalf("%+v", st)
 	}
+	NewEngine(mgr, nil, disk) // a second restart has nothing new to say
+	if cards, _ := mgr.ListCards(context.Background(), true); len(cards) != 1 || !strings.Contains(cards[0].Headline, "restarted") || cards[0].CycleID == "" {
+		t.Fatalf("the user is told %+v", cards)
+	}
+}
+
+// Work that cannot be finished says so, whichever of the two agents broke.
+func TestCheckedWorkThatBreaksIsTold(t *testing.T) {
+	for role, want := range map[string]string{"": "shop stopped: out of credit", RoleVerifier: "shop is built, but the check could not finish: out of credit"} {
+		mgr := control.NewManager("m", func(_ context.Context, s control.SpawnSpec, _ string) (control.WorkerHandle, error) {
+			return funcWorker(func(string) (string, error) {
+				if s.Role == role {
+					return "", errors.New("out of credit")
+				}
+				return "built", nil
+			}), nil
+		})
+		eng := NewEngine(mgr, nil, &slowDisk{})
+		eng.pollDur = time.Millisecond
+		if _, err := eng.Start(context.Background(), control.SpawnSpec{Name: "shop", InitialPrompt: "g", Runner: "axon"}); err != nil {
+			t.Fatal(err)
+		}
+		eventually(t, "an end", func() bool { return eng.Running() == 0 })
+		cards, _ := mgr.ListCards(context.Background(), true)
+		if len(cards) != 1 || cards[0].Kind != control.CardError || cards[0].Headline != want {
+			t.Errorf("the user is told %+v", cards)
+		}
+		_ = mgr.Stop(context.Background(), "all")
+	}
 }

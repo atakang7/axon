@@ -39,7 +39,6 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/internal/control"
-	"github.com/atakang7/axon/v2/internal/cycle"
 	"github.com/atakang7/axon/v2/internal/desk"
 	"github.com/atakang7/axon/v2/internal/feedback"
 	"github.com/atakang7/axon/v2/internal/node"
@@ -106,8 +105,6 @@ type EnvDaemon struct {
 	// Control exposes the native stateful /v1/agents and /v1/events control plane
 	// when non-nil.
 	Control control.ControlPlane
-	// Cycles serves /v1/cycles, the rounds of checked work, when non-nil.
-	Cycles *cycle.Engine
 	// Feedback serves /v1/feedback, where results reach the user and the user's
 	// words reach whoever made them, when non-nil.
 	Feedback *feedback.Router
@@ -216,11 +213,6 @@ func (d *EnvDaemon) Handler() http.Handler {
 		d.Control = cp
 	}
 	cpHandler := control.Handler(cp)
-	if d.Cycles != nil {
-		cycles := http.NewServeMux()
-		d.Cycles.RegisterRoutes(cycles)
-		mux.HandleFunc("/v1/cycles", d.auth(cycles.ServeHTTP))
-	}
 	if d.Feedback != nil {
 		mux.HandleFunc("/v1/feedback", d.auth(d.Feedback.ServeHTTP))
 		mux.HandleFunc("/v1/feedback/", d.auth(d.Feedback.ServeHTTP))

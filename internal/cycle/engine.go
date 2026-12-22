@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"sort"
 	"strings"
 	"sync"
@@ -125,16 +124,22 @@ func NewEngine(local control.ControlPlane, resolve PlaneResolver, persist BlobPe
 					if st.Status == StatusRunning {
 						st.Status = StatusStopped
 						st.Phase = "interrupted_by_restart"
+					}
+					mc := &managedCycle{state: st}
+					if st.Phase == "interrupted_by_restart" && st.FinalCardID == "" {
+						card := e.publishCycleOutcomeCard(local, mc, st.BuilderAgentID, nil, StatusError, st.CurrentRound, "stopped: Axon restarted in the middle of the work")
+						mc.state.FinalCardID = card.ID
 						// Nobody would hear its verdict any more.
 						go e.dismiss(st)
 					}
-					e.cycles[st.ID] = &managedCycle{state: st}
+					e.cycles[st.ID] = mc
 					var n uint64
 					if _, err := fmt.Sscanf(st.ID, "cycle-%d", &n); err == nil && n > maxSeq {
 						maxSeq = n
 					}
 				}
 				e.seq.Store(maxSeq)
+				e.save()
 			}
 		}
 	}
@@ -278,14 +283,19 @@ func (m member) stop() { _ = m.Stop(context.Background(), m.id) }
 // errLetGo means that somebody stopped one of the two. Then both are done.
 var errLetGo = errors.New("stopped")
 
-// giveUp ends a Cycle that cannot go on. Being stopped is no failure.
-func (e *Engine) giveUp(mc *managedCycle, builder member, during string, err error) {
+// giveUp ends a Cycle that cannot go on, and says so. Being stopped is no failure.
+func (e *Engine) giveUp(mc *managedCycle, builder member, prev *control.WorkCard, what string, round int, err error) {
 	if errors.Is(err, errLetGo) {
 		builder.stop()
 		e.end(mc, StatusStopped, "stopped", "", "")
 		return
 	}
-	e.end(mc, StatusError, "error", "", during+": "+err.Error())
+	why := []rune(err.Error())
+	if len(why) > 200 {
+		why = append(why[:200], '…')
+	}
+	card := e.publishCycleOutcomeCard(builder, mc, builder.id, prev, StatusError, round, what+": "+string(why))
+	e.end(mc, StatusError, "error", card.ID, fmt.Sprintf("round %d: %v", round, err))
 }
 
 func (e *Engine) runLoop(ctx context.Context, mc *managedCycle, builder, verifier member) {
@@ -312,7 +322,7 @@ func (e *Engine) runLoop(ctx context.Context, mc *managedCycle, builder, verifie
 		// Step A: Builder Turn
 		bState, err := e.runAndWaitTurn(ctx, builder, verifier, nextBuildPrompt, specSnap.Goal, round > 1)
 		if err != nil {
-			e.giveUp(mc, builder, fmt.Sprintf("builder round %d", round), err)
+			e.giveUp(mc, builder, lastCard, "stopped", round, err)
 			return
 		}
 
@@ -329,7 +339,7 @@ func (e *Engine) runLoop(ctx context.Context, mc *managedCycle, builder, verifie
 		verifyPrompt := buildVerifierPrompt(specSnap.Goal, round, specSnap.MaxRounds, bState, lastCard)
 		vState, err := e.runAndWaitTurn(ctx, verifier, builder, verifyPrompt, specSnap.Goal, false)
 		if err != nil {
-			e.giveUp(mc, builder, fmt.Sprintf("verifier round %d", round), err)
+			e.giveUp(mc, builder, lastCard, "is built, but the check could not finish", round, err)
 			return
 		}
 
@@ -520,12 +530,16 @@ func (e *Engine) publishCycleOutcomeCard(
 		card.Checked = prev.Checked
 		card.Before, card.After = prev.Before, prev.After
 	}
-	if outcome == StatusPassed {
+	switch outcome {
+	case StatusError:
+		card.Kind = control.CardError
+		card.Headline = st.Name + " " + verifierNotes
+	case StatusPassed:
 		card.Kind = control.CardReview
 		card.VerifyStatus = "pass"
 		card.Headline = fmt.Sprintf("%s is done and checked", st.Name)
 		card.Summary = fmt.Sprintf("Builder (%s) + Verifier (%s) completed cycle. %s", st.Builder.Runner, st.Verifier.Runner, verifierNotes)
-	} else {
+	default:
 		card.Kind = control.CardDecision
 		card.VerifyStatus = "fail"
 		card.Headline = fmt.Sprintf("%s is still not right after %d rounds", st.Name, roundsUsed)
@@ -565,13 +579,4 @@ func (e *Engine) saveLocked() {
 	if raw, err := json.Marshal(list); err == nil {
 		e.persist.SaveCyclesBlob(raw)
 	}
-}
-
-// RegisterRoutes mounts GET /v1/cycles: how the checked work is coming along.
-// It is started and stopped like any agent.
-func (e *Engine) RegisterRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /v1/cycles", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(e.List())
-	})
 }

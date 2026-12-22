@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
-	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -44,41 +42,27 @@ func (w *envCycleWorker) Step(_ context.Context, prompt string, _ func(string)) 
 func (w *envCycleWorker) Configure(control.ConfigPatch) error { return nil }
 func (w *envCycleWorker) Close() error                        { return nil }
 
-func startEnvServer(t *testing.T, stateDir string, workers control.WorkerFactory) *httptest.Server {
+func startEnvServer(t *testing.T, stateDir string, workers control.WorkerFactory) (*httptest.Server, *cycle.Engine) {
 	t.Helper()
 	opts := envFlags{name: "here", folder: t.TempDir()}
 	mgr, cycles := newEnvControl(opts, workers, stateDir)
-	srv := httptest.NewServer((&axon.EnvDaemon{Name: opts.name, Folder: opts.folder, Control: mgr, Cycles: cycles}).Handler())
+	srv := httptest.NewServer((&axon.EnvDaemon{Name: opts.name, Folder: opts.folder, Control: mgr}).Handler())
 	t.Cleanup(func() { srv.Close(); _ = mgr.Stop(context.Background(), "all") })
-	return srv
+	return srv, cycles
 }
 
-func listCycles(t *testing.T, url string) []cycle.State {
-	t.Helper()
-	resp, err := http.Get(url + "/v1/cycles")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	var out []cycle.State
-	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
-		t.Fatalf("GET /v1/cycles: HTTP %d: %v", resp.StatusCode, err)
-	}
-	return out
-}
-
-func startCycle(t *testing.T, url string, spec control.SpawnSpec) cycle.State {
+func startCycle(t *testing.T, cycles *cycle.Engine, url string, spec control.SpawnSpec) cycle.State {
 	t.Helper()
 	spec.Check = &control.Check{}
 	if _, err := (&control.HTTPClient{BaseURL: url}).Spawn(context.Background(), spec); err != nil {
 		t.Fatal(err)
 	}
 	for end := time.Now().Add(15 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
-		if got := listCycles(t, url); got[0].Status != cycle.StatusRunning {
+		if got := cycles.List(); got[0].Status != cycle.StatusRunning {
 			return got[0]
 		}
 	}
-	t.Fatalf("cycle still running: %+v", listCycles(t, url))
+	t.Fatalf("cycle still running: %+v", cycles.List())
 	return cycle.State{}
 }
 
@@ -100,8 +84,8 @@ func TestEnvServesCyclesWithProofAndKeepsThem(t *testing.T) {
 	workers := func(_ context.Context, spec control.SpawnSpec, _ string) (control.WorkerHandle, error) {
 		return &envCycleWorker{spec: spec, seen: seen}, nil
 	}
-	srv := startEnvServer(t, stateDir, workers)
-	got := startCycle(t, srv.URL, control.SpawnSpec{InitialPrompt: "build it", Cwd: repo})
+	srv, cycles := startEnvServer(t, stateDir, workers)
+	got := startCycle(t, cycles, srv.URL, control.SpawnSpec{InitialPrompt: "build it", Cwd: repo})
 	if got.Status != cycle.StatusPassed || len(got.Rounds) != 2 {
 		t.Fatalf("cycle = %+v", got)
 	}
@@ -114,8 +98,8 @@ func TestEnvServesCyclesWithProofAndKeepsThem(t *testing.T) {
 
 	// A restarted daemon still has the cycle and its builder, and can be
 	// steered before that builder is awake.
-	again := startEnvServer(t, stateDir, workers)
-	if l := listCycles(t, again.URL); len(l) != 1 || l[0].Status != cycle.StatusPassed {
+	again, kept := startEnvServer(t, stateDir, workers)
+	if l := kept.List(); len(l) != 1 || l[0].Status != cycle.StatusPassed {
 		t.Fatalf("after restart: %+v", l)
 	}
 	cli := &control.HTTPClient{BaseURL: again.URL}
@@ -130,7 +114,7 @@ func TestEnvServesCyclesWithProofAndKeepsThem(t *testing.T) {
 
 func TestEnvCycleOnUnknownMachineFailsInsteadOfRunningHere(t *testing.T) {
 	t.Setenv("AXON_ENVS", "off")
-	srv := startEnvServer(t, "", func(context.Context, control.SpawnSpec, string) (control.WorkerHandle, error) {
+	srv, cycles := startEnvServer(t, "", func(context.Context, control.SpawnSpec, string) (control.WorkerHandle, error) {
 		t.Error("spawned a worker here")
 		return nil, os.ErrInvalid
 	})
@@ -139,7 +123,7 @@ func TestEnvCycleOnUnknownMachineFailsInsteadOfRunningHere(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "nowhere") {
 		t.Fatalf("err = %v", err)
 	}
-	if l := listCycles(t, srv.URL); len(l) != 0 {
+	if l := cycles.List(); len(l) != 0 {
 		t.Fatalf("cycles = %+v", l)
 	}
 }
@@ -155,7 +139,7 @@ func (*slowWorker) Step(ctx context.Context, _ string, _ func(string)) (string, 
 // Checked work is started and stopped by voice like any other work.
 func TestVoiceStartsAndStopsCheckedWork(t *testing.T) {
 	t.Setenv("AXON_ENVS", "off")
-	srv := startEnvServer(t, "", func(context.Context, control.SpawnSpec, string) (control.WorkerHandle, error) {
+	srv, cycles := startEnvServer(t, "", func(context.Context, control.SpawnSpec, string) (control.WorkerHandle, error) {
 		return &slowWorker{}, nil
 	})
 	c := &fleet.Coordinator{Local: &control.HTTPClient{BaseURL: srv.URL}}
@@ -163,7 +147,7 @@ func TestVoiceStartsAndStopsCheckedWork(t *testing.T) {
 		`{"action":"spawn","name":"shop","runner":"axon","prompt":"make it blue","checked_by":"axon"}`); !strings.Contains(out, "shop") {
 		t.Fatal(out, err)
 	}
-	if l := listCycles(t, srv.URL); len(l) != 1 || l[0].Goal != "make it blue" || l[0].Verifier.Runner != "axon" {
+	if l := cycles.List(); len(l) != 1 || l[0].Goal != "make it blue" || l[0].Verifier.Runner != "axon" {
 		t.Fatalf("cycles = %+v", l)
 	}
 	if out, _ := c.Execute(context.Background(), "fleet_agents", `{"action":"list"}`); !strings.Contains(out, "shop") || strings.Contains(out, "shop check") {
@@ -174,7 +158,7 @@ func TestVoiceStartsAndStopsCheckedWork(t *testing.T) {
 	}
 	for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		agents, _ := c.Local.List(context.Background())
-		if st := listCycles(t, srv.URL)[0]; st.Status == cycle.StatusStopped && len(agents) == 0 {
+		if st := cycles.List()[0]; st.Status == cycle.StatusStopped && len(agents) == 0 {
 			return
 		} else if time.Now().After(end) {
 			t.Fatalf("still there: %+v %+v", st, agents)

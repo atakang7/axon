@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/internal/control"
+	"github.com/atakang7/axon/v2/internal/state"
 )
 
 type fakeWork struct {
@@ -151,8 +152,21 @@ func TestNewsStreamCatchesUp(t *testing.T) {
 }
 
 func TestFollowTellsNewResultsOnceAndSkipsQuietOnes(t *testing.T) {
-	m := control.NewManager("pc", nil)
-	_, _ = m.PublishCard(context.Background(), control.WorkCard{Headline: "Old"})
+	disk, err := state.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := control.NewManager("pc", nil)
+	if err := before.EnablePersistence(disk); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = before.PublishCard(context.Background(), control.WorkCard{Headline: "Old"})
+	time.Sleep(2 * time.Millisecond)
+	m := control.NewManager("pc", nil) // Axon starts again, and something ends before anybody listens
+	if err := m.EnablePersistence(disk); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = m.PublishCard(context.Background(), control.WorkCard{Headline: "Early"})
 	mesh := Mesh{Manager: m, Quiet: func(id string) bool { return id == "round" }}
 	r := New(mesh)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -170,7 +184,7 @@ func TestFollowTellsNewResultsOnceAndSkipsQuietOnes(t *testing.T) {
 	defer stop()
 	var got []string
 	_ = r.Listen(lctx, 0, func(n News) error { got = append(got, n.Line); return nil })
-	if strings.Join(got, " ") != "New. Newer." {
+	if strings.Join(got, " ") != "Early. New. Newer." {
 		t.Fatalf("heard %q", got)
 	}
 }

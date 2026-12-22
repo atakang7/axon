@@ -51,3 +51,12 @@ func TestASharedTimerIsListedOnce(t *testing.T) {
 		t.Errorf("under way: %+v", all)
 	}
 }
+
+// An agent and the one checking it are one thing under way.
+func TestACheckIsPartOfTheWork(t *testing.T) {
+	got := foldChecks([]AgentState{{ID: "a", Status: StatusIdle}, {ID: "b", Status: StatusIdle},
+		{ID: "c", For: "a", Runner: "claude", Turn: 2, Status: StatusWorking}, {ID: "d", For: "b", Status: StatusIdle}})
+	if len(got) != 2 || got[0].Status != StatusWorking || got[0].CurrentStep != "being checked by claude, round 2" || got[1].Status != StatusIdle {
+		t.Errorf("%+v", got)
+	}
+}

@@ -28,6 +28,7 @@ type ProofHook func(ctx context.Context, st AgentState, t Turn) *WorkCard
 // atomic teardown, crash-safe persistence, and real-time event fan-out.
 type Manager struct {
 	machine   string
+	born      time.Time
 	factory   WorkerFactory
 	store     *state.Store
 	proofHook ProofHook
@@ -92,6 +93,7 @@ func NewManager(machine string, factory WorkerFactory) *Manager {
 		}
 	}
 	return &Manager{
+		born:    time.Now(),
 		machine: machine,
 		factory: factory,
 		workers: map[string]*managedWorker{},
@@ -126,6 +128,9 @@ func (m *Manager) emit(ev FleetEvent) {
 	}
 	m.subMu.RUnlock()
 }
+
+// Born is when this manager began.
+func (m *Manager) Born() time.Time { return m.born }
 
 // SetProofHook registers the automatic post-turn Proof Collector.
 func (m *Manager) SetProofHook(fn ProofHook) {

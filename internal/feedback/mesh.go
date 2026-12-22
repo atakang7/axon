@@ -73,7 +73,10 @@ func (m Mesh) Follow(ctx context.Context, r *Router) {
 // something to read, so one lost on the way costs nothing.
 func (m Mesh) followOne(ctx context.Context, r *Router, cp control.ControlPlane, machine string) {
 	var since time.Time // by that machine's clock
-	started := false
+	started := cp == control.ControlPlane(m.Manager)
+	if started { // what happened here before anybody listened is still news
+		since = m.Manager.Born()
+	}
 	sweep := func() {
 		cards, err := cp.ListCards(ctx, false)
 		if err != nil {

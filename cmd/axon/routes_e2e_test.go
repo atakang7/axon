@@ -99,6 +99,7 @@ func TestEveryDaemonRoute(t *testing.T) {
 	})
 
 	t.Run("agents", func(t *testing.T) {
+		want(t, "POST", "/v1/agents/spawn", `{"check":{}}`, 400, "goal")
 		events := d.listen(t, "/v1/events")
 		out := want(t, "POST", "/v1/agents/spawn", `{"name":"one","initial_prompt":"say ok"}`, 200, `"one"`)
 		var st control.AgentState
@@ -135,11 +136,6 @@ func TestEveryDaemonRoute(t *testing.T) {
 		want(t, "POST", "/v1/cards/nothing/reply", `{"text":"x"}`, 404, "")
 		want(t, "POST", "/v1/feedback", `{}`, 400, "")
 		want(t, "POST", "/v1/feedback", `nonsense`, 400, "invalid")
-	})
-
-	t.Run("cycles", func(t *testing.T) {
-		want(t, "GET", "/v1/cycles", "", 200, "[")
-		want(t, "POST", "/v1/agents/spawn", `{"check":{}}`, 400, "goal")
 	})
 
 	t.Run("everything the board asks for", func(t *testing.T) {

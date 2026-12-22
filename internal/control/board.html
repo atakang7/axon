@@ -57,13 +57,12 @@ dialog form,dialog .stack{display:grid;gap:14px} label{display:grid;gap:5px;font
   <h1>Axon</h1><span id="pill" role="status">Connecting</span><span class="grow"></span>
   <button class="quiet" id="knows">What Axon knows</button>
   <button class="quiet danger" id="stopall">Stop everything</button>
-  <button id="newcycle">New cycle</button><button class="main" id="newtask">New task</button>
+  <button id="newcycle">Checked task</button><button class="main" id="newtask">New task</button>
 </header>
 <main>
   <section><div class="row"><h2 class="grow" id="feedtitle">Needs you</h2><button class="quiet small" id="older"></button></div><div id="cards" class="stack"></div></section>
   <aside>
     <section><h2>Under way</h2><div id="agents" class="stack" style="gap:8px"></div></section>
-    <section id="cyclebox" hidden><h2>Cycles</h2><div id="cycles" class="stack" style="gap:8px"></div></section>
     <section><h2>Machines</h2><div id="machines" class="small"></div></section>
   </aside>
 </main>
@@ -84,7 +83,7 @@ function h(tag, props, ...kids){
 }
 const RUNNERS = {axon:'Axon', claude:'Claude', codex:'Codex', antigravity:'Antigravity'};
 const runner = r => RUNNERS[r] || r || 'Axon';
-let S = {self:'', peers:[], agents:[], cards:[]}, cycles = [], focused = '', showOld = false, open = null, online = false;
+let S = {self:'', peers:[], agents:[], cards:[]}, focused = '', showOld = false, open = null, online = false;
 const drafts = {}, shotOf = {}, diffOpen = {};
 const isSelf = m => !m || m === S.self;
 const key = x => (x.machine || S.self) + '/' + x.id;
@@ -178,24 +177,15 @@ function focusCard(c){
 }
 addEventListener('pagehide', () => { if (focused) navigator.sendBeacon('/v1/focus', '{"card_id":""}'); focused = ''; });
 
-// ---- agents and cycles
+// ---- under way
 const STATUS = {starting:'Starting', idle:'Idle', working:'Working', interrupting:'Pausing', stopped:'Stopped', error:'Failed'};
 function drawAgent(a){
   if (a.kind === 'timer') return h('div', {className:'card', style:'padding:11px 13px;gap:3px'}, h('b', {}, a.name), h('span', {className:'small muted'}, a.current_step),
     button('Stop', 'quiet danger small', () => api(a.machine, 'agents/' + encodeURIComponent(a.id), 'DELETE')));
   const b = h('button', {type:'button', className:'item'}, h('b', {}, a.name || a.id),
     h('span', {className:'small muted'}, [runner(a.runner), a.project, !isSelf(a.machine) && a.machine].filter(Boolean).join(' · ')),
-    h('span', {className:'tag ' + a.status}, STATUS[a.status] || a.status, a.status === 'working' && a.current_tool ? ': ' + a.current_tool : '', a.queue_depth ? ', ' + a.queue_depth + ' queued' : ''));
+    h('span', {className:'tag ' + a.status}, STATUS[a.status] || a.status, a.status === 'working' && (a.current_tool || a.current_step) ? ': ' + (a.current_tool || a.current_step) : '', a.queue_depth ? ', ' + a.queue_depth + ' queued' : ''));
   b.onclick = () => inspect(a); return b;
-}
-const CYCLE = {running:'Running', passed:'Passed', needs_human:'Needs you', stopped:'Stopped', error:'Failed'};
-function drawCycle(c){
-  const cls = {passed:'pass', error:'error', needs_human:'working', running:'working'}[c.status] || '';
-  return h('div', {className:'card', style:'padding:11px 13px;gap:3px'}, h('b', {}, c.name || c.goal.slice(0,60)),
-    h('span', {className:'small muted'}, 'Round ' + c.current_round + ' of ' + c.max_rounds + ', ' + runner(c.builder.runner) + ' then ' + runner(c.verifier.runner)),
-    h('div', {className:'row'}, h('span', {className:'grow tag ' + cls}, (CYCLE[c.status]||c.status) + (c.status === 'running' && c.phase ? ': ' + c.phase : '')),
-      c.status === 'running' && button('Stop', 'quiet danger small', () => api(c.machine, 'agents/' + encodeURIComponent(c.builder_agent_id), 'DELETE'))),
-    c.last_error && h('span', {className:'small muted'}, c.last_error.slice(0,300)));
 }
 
 // ---- agent inspector
@@ -248,8 +238,8 @@ async function taskForm(cycle, from){
   const run = who(from ? other : 'axon'), check = who('claude'), rounds = h('input', {type:'number', min:1, max:8, value:3}), model = h('input', {placeholder:'Default'});
   const prompt = h('textarea', {required:true, placeholder: cycle ? 'What should be true when it is done?' : 'What should it do?',
     value: from ? 'Take over this work from ' + runner(from.runner) + '. The changes so far are in this folder.\n\nDone so far: ' + (from.headline||'') + (from.core_bullets||[]).map(b => '\n- ' + b).join('') + (from.question ? '\n\nOpen question: ' + from.question : '') + '\n\nNext: ' : ''});
-  const go = h('button', {className:'main'}, from ? 'Hand off' : cycle ? 'Start cycle' : 'Start'), cancel = closer(d); cancel.textContent = 'Cancel';
-  const f = h('form', {}, h('h3', {}, from ? 'Hand off' : cycle ? 'New cycle' : 'New task'), cycle && h('p', {className:'small muted'}, 'One agent builds, another checks it, and they repeat until it passes.'),
+  const go = h('button', {className:'main'}, from ? 'Hand off' : 'Start'), cancel = closer(d); cancel.textContent = 'Cancel';
+  const f = h('form', {}, h('h3', {}, from ? 'Hand off' : cycle ? 'Checked task' : 'New task'), cycle && h('p', {className:'small muted'}, 'One agent builds, another checks it, and they repeat until it passes.'),
     h('div', {className:'two'}, field('Machine', machine), field('Project', project)), known,
     cycle ? h('div', {className:'two'}, field('Builds', run), field('Checks', check)) : h('div', {className:'two'}, field('Agent', run), field('Model', model)),
     cycle && field('Most rounds', rounds), field(cycle ? 'Goal' : 'Task', prompt), h('div', {className:'row', style:'justify-content:flex-end'}, cancel, go));
@@ -279,7 +269,7 @@ async function facts(){
 $('newtask').onclick = () => taskForm(false); $('newcycle').onclick = () => taskForm(true); $('knows').onclick = facts;
 $('stopall').onclick = () => {
   const d = $('ask'), no = closer(d); no.textContent = 'Cancel';
-  d.replaceChildren(h('div', {className:'stack'}, h('h3', {}, 'Stop every agent and cycle?'), h('p', {className:'muted'}, 'This covers every connected machine. Files they already changed stay as they are.'),
+  d.replaceChildren(h('div', {className:'stack'}, h('h3', {}, 'Stop every agent?'), h('p', {className:'muted'}, 'This covers every connected machine. Files they already changed stay as they are.'),
     h('div', {className:'row', style:'justify-content:flex-end'}, no, button('Stop everything', 'danger', async () => {
       const up = S.peers.filter(p => p.online || p.local), done = await Promise.allSettled(up.map(p => api(p.name, 'agents/all', 'DELETE')));
       d.close();
@@ -296,10 +286,8 @@ function draw(){
   if (focused && !ready.some(c => key(c) === focused)) focusCard(null);
   list($('cards'), showOld ? ready.concat(old) : ready, drawCard, S.agents.some(a => a.status === 'working') ? 'Nothing needs you. Agents are still working.' : 'Nothing needs you.');
   $('older').hidden = !old.length; $('older').textContent = showOld ? 'Hide answered' : 'Show answered';
-  const agents = S.agents.filter(a => a.status !== 'stopped' && !a.for);
+  const agents = S.agents.filter(a => a.status !== 'stopped');
   list($('agents'), agents, drawAgent, 'Nothing under way');
-  const recent = cycles.slice().sort(newest).filter((c, i) => c.status === 'running' || i < 5);
-  $('cyclebox').hidden = !recent.length; list($('cycles'), recent, drawCycle);
   $('machines').replaceChildren(...S.peers.map(p => h('div', {className: p.online || p.local ? '' : 'muted'}, p.name + (p.local ? ' (this one)' : p.online ? '' : ' (offline)'))));
   const working = S.agents.filter(a => a.status === 'working').length, pill = $('pill');
   pill.textContent = !online ? 'Reconnecting' : [working && working + ' working', ready.length && ready.length + ' ready'].filter(Boolean).join(' · ') || 'Idle';
@@ -315,8 +303,6 @@ function load(){
       try {
         const o = await api('', 'mesh/overview');
         S = {self:o.self, peers:o.peers||[], agents:o.agents||[], cards:o.cards||[]};
-        const up = S.peers.filter(p => p.online || p.local);
-        cycles = (await Promise.all(up.map(p => api(p.name, 'cycles').then(cs => (cs||[]).map(c => ({...c, machine:p.name}))).catch(() => [])))).flat();
         online = true;
       } catch { online = false; }
       draw(); if (open) open.refresh();
@@ -328,7 +314,7 @@ const changed = () => { clearTimeout(soon); soon = setTimeout(load, 120); };
 // One stream for this machine; the others are asked every few seconds.
 const es = new EventSource('/v1/events');
 es.onmessage = changed; es.onopen = changed; es.onerror = () => { online = false; draw(); };
-setInterval(() => { if (!document.hidden && (S.peers.length > 1 || open || cycles.some(c => c.status === 'running'))) load(); }, 5000);
+setInterval(() => { if (!document.hidden && (S.peers.length > 1 || open)) load(); }, 5000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
 load();
 </script></body></html>
