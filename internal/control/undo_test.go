@@ -287,3 +287,86 @@ func TestAnUndoThatFailsSaysSoInPlainWords(t *testing.T) {
 		t.Errorf("the file is now %q", b)
 	}
 }
+
+// What the user was told is queued is still there after a restart.
+func TestQueuedWordsSurviveARestart(t *testing.T) {
+	ctx, dir, saved := context.Background(), t.TempDir(), t.TempDir()
+	start := func() (*Manager, *writer) {
+		disk, err := state.Open(saved)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := &writer{dir: dir, heard: make(chan string, 9)}
+		m := NewManager("pc", func(context.Context, SpawnSpec, string) (WorkerHandle, error) { return w, nil })
+		if err := m.EnablePersistence(disk); err != nil {
+			t.Fatal(err)
+		}
+		m.TellCutOff(nil)
+		return m, w
+	}
+	first, w := start()
+	defer first.Stop(ctx, "all")
+	a, err := first.Spawn(ctx, SpawnSpec{Name: "shop", Cwd: dir, InitialPrompt: "make it blue, then hang"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-w.heard
+	for _, more := range []string{"then add a cart", "then write the docs"} {
+		if _, err := first.Send(ctx, a.ID, SendRequest{Prompt: more, Mode: ModeQueue}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	second, _ := start() // the power went
+	third, w := start()  // and once more, before any answer
+	defer second.Stop(ctx, "all")
+	defer third.Stop(ctx, "all")
+	list, _ := third.ListCards(ctx, false)
+	if len(list) != 1 {
+		t.Fatalf("the user is told %+v", list)
+	}
+	if _, err := third.ReplyCard(ctx, list[0].ID, CardReply{Text: "yes"}); err != nil {
+		t.Fatal(err)
+	}
+	got := <-w.heard
+	blue, cart, docs := strings.Index(got, "make it blue"), strings.Index(got, "then add a cart"), strings.Index(got, "then write the docs")
+	if blue < 0 || cart < blue || docs < cart || !strings.HasSuffix(got, "yes") {
+		t.Errorf("heard %q", got)
+	}
+}
+
+// What was not begun yet simply begins: nothing is halfway, so nobody is asked.
+func TestWordsNotBegunBeginAfterARestart(t *testing.T) {
+	ctx, dir, saved := context.Background(), t.TempDir(), t.TempDir()
+	disk, err := state.Open(saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := &writer{dir: dir, heard: make(chan string, 9)}
+	make1 := func(context.Context, SpawnSpec, string) (WorkerHandle, error) { return w, nil }
+	first := NewManager("pc", make1)
+	if err := first.EnablePersistence(disk); err != nil {
+		t.Fatal(err)
+	}
+	a, err := first.Spawn(ctx, SpawnSpec{Name: "shop", Cwd: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Stop(ctx, "all")
+	fw, _ := first.resolve(a.ID)
+	fw.mu.Lock()
+	fw.queue = []queuedPrompt{{prompt: "add a cart"}} // the power goes before it is taken up
+	fw.mu.Unlock()
+	first.persist()
+
+	disk, err = state.Open(saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := NewManager("pc", make1)
+	if err := second.EnablePersistence(disk); err != nil {
+		t.Fatal(err)
+	}
+	defer second.Stop(ctx, "all")
+	second.TellCutOff(nil)
+	hears(t, w.heard, "add a cart")
+}

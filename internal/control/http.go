@@ -319,6 +319,17 @@ func (c *HTTPClient) do(ctx context.Context, method, path string, in, out any) e
 	return nil
 }
 
+// once posts what is done once however often it is said, thanks to its key. So
+// it is said again when this computer's daemon was started anew while it
+// listened. Another machine may be off for long: whoever asks decides there.
+func (c *HTTPClient) once(ctx context.Context, key, path string, in, out any) error {
+	err := c.do(ctx, http.MethodPost, path, in, out)
+	if key != "" && c.machine == "" && Unanswered(err) && !errors.Is(err, errAway) && ctx.Err() == nil {
+		err = c.do(ctx, http.MethodPost, path, in, out)
+	}
+	return err
+}
+
 // errAway is the word of a daemon that could not pass a request on.
 var errAway = errors.New("not reached")
 
@@ -343,13 +354,13 @@ func (c *HTTPClient) Get(ctx context.Context, agentID string) (AgentState, error
 
 func (c *HTTPClient) Spawn(ctx context.Context, spec SpawnSpec) (AgentState, error) {
 	var out AgentState
-	err := c.do(ctx, http.MethodPost, "/v1/agents/spawn", spec, &out)
+	err := c.once(ctx, spec.Key, "/v1/agents/spawn", spec, &out)
 	return out, err
 }
 
 func (c *HTTPClient) Send(ctx context.Context, agentID string, req SendRequest) (SendResult, error) {
 	var out SendResult
-	err := c.do(ctx, http.MethodPost, "/v1/agents/"+url.PathEscape(agentID)+"/send", req, &out)
+	err := c.once(ctx, req.Key, "/v1/agents/"+url.PathEscape(agentID)+"/send", req, &out)
 	return out, err
 }
 

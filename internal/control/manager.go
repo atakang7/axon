@@ -82,6 +82,22 @@ type queuedPrompt struct {
 	handed    bool     // it says so already
 }
 
+// queuedOnDisk is a queuedPrompt as it outlives a restart. Who failed at it
+// before may do better by then.
+type queuedOnDisk struct {
+	Prompt    string `json:"prompt"`
+	Continues bool   `json:"continues,omitempty"`
+	About     string `json:"about,omitempty"`
+	Round     bool   `json:"round,omitempty"`
+	Look      bool   `json:"look,omitempty"`
+}
+
+// savedAgent is an agent on disk: with what it was told and has not begun.
+type savedAgent struct {
+	AgentState
+	Queue []queuedOnDisk `json:"queue,omitempty"`
+}
+
 type managedWorker struct {
 	mu      sync.Mutex
 	state   AgentState
@@ -239,7 +255,7 @@ func (m *Manager) EnablePersistence(st *state.Store) error {
 		}
 	}
 	if len(snap.Agents) > 0 {
-		var savedAgents []AgentState
+		var savedAgents []savedAgent
 		if json.Unmarshal(snap.Agents, &savedAgents) == nil {
 			for _, a := range savedAgents {
 				if a.Status == StatusStopped {
@@ -254,9 +270,14 @@ func (m *Manager) EnablePersistence(st *state.Store) error {
 				if a.Runner == "" {
 					a.Runner = "axon"
 				}
+				var queue []queuedPrompt
+				for _, q := range a.Queue {
+					queue = append(queue, queuedPrompt{prompt: q.Prompt, continues: q.Continues, about: q.About, round: q.Round, look: q.Look})
+				}
 				// Rehydrated dormant worker: wakes and attaches handle on next Send/ReplyCard.
 				m.workers[a.ID] = &managedWorker{
-					state:   a,
+					state:   a.AgentState,
+					queue:   queue,
 					endTurn: func() {},
 					wake:    make(chan struct{}, 1),
 					done:    make(chan struct{}),
@@ -296,11 +317,15 @@ func (m *Manager) persist() {
 	seq := m.seq.Load()
 	m.mu.RUnlock()
 
-	agents := make([]AgentState, 0, len(ws))
+	agents := make([]savedAgent, 0, len(ws))
 	for _, w := range ws {
 		w.mu.Lock()
-		agents = append(agents, w.state)
+		a := savedAgent{AgentState: w.state}
+		for _, q := range w.queue {
+			a.Queue = append(a.Queue, queuedOnDisk{q.prompt, q.continues, q.about, q.round, q.look})
+		}
 		w.mu.Unlock()
+		agents = append(agents, a)
 	}
 	agentsJSON, _ := json.Marshal(agents)
 	cardsJSON, _ := json.Marshal(cards)
@@ -1091,6 +1116,7 @@ func (m *Manager) send(ctx context.Context, agentID string, req SendRequest) (Se
 	}
 
 	w.signalWake()
+	m.persist() // whoever was told that it was heard can count on it
 
 	return SendResult{
 		AgentID:     id,

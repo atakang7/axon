@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -114,8 +115,14 @@ const maxDiff = 12000
 // what it was. Call it once, when everything else is set.
 func (m *Manager) TellCutOff(checked map[string]string) {
 	m.mu.RLock()
-	var cut, asked []*managedWorker
+	var cut, asked, next []*managedWorker
 	for _, w := range m.workers {
+		w.mu.Lock()
+		w.queue = slices.DeleteFunc(w.queue, func(q queuedPrompt) bool { return q.round }) // whoever sent it is gone
+		if len(w.queue) > 0 && w.state.Unfinished == "" && checked[w.state.ID] == "" {
+			next = append(next, w)
+		}
+		w.mu.Unlock()
 		if w.state.Look && w.state.Unfinished != "" && checked[w.state.ID] == "" {
 			asked = append(asked, w)
 		} else if w.state.Unfinished != "" || checked[w.state.ID] != "" {
@@ -129,6 +136,11 @@ func (m *Manager) TellCutOff(checked map[string]string) {
 		w.state.Unfinished = ""
 		w.mu.Unlock()
 		_, _ = m.send(context.Background(), id, SendRequest{Prompt: was, Look: true})
+	}
+	for _, w := range next { // not begun yet, so nothing is halfway
+		if err := m.ensureHydrated(context.Background(), w); err == nil {
+			w.signalWake()
+		}
 	}
 	sort.Slice(cut, func(i, j int) bool { return cut[i].state.ID < cut[j].state.ID })
 	// Asked once, about all of them: one yes has to be enough.
@@ -149,7 +161,12 @@ func (m *Manager) TellCutOff(checked map[string]string) {
 		}
 		w.state.Unfinished = ""
 		if was != "" {
-			w.state.Note = "[Axon was restarted while you worked on what follows, so it is not finished. See what is there already before you go on with it.]\n" + was + "\n\n[The user now says:]\n"
+			w.state.Note = "[Axon was restarted while you worked on what follows, so it is not finished. See what is there already before you go on with it.]\n" + was
+			for _, q := range w.queue {
+				w.state.Note += "\n\n[They said after that:]\n" + q.prompt
+			}
+			w.state.Note += "\n\n[The user now says:]\n"
+			w.queue = nil // else what they say now would come last
 		}
 		w.mu.Unlock()
 		if !step { // a step means nothing to the user
