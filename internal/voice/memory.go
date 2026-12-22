@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/atomicfile"
 )
 
 const (
@@ -71,7 +73,7 @@ func (m *CompanionMemory) freshLocked() {
 	if err != nil || (m.seen != nil && st.ModTime().Equal(m.seen.ModTime()) && st.Size() == m.seen.Size()) {
 		return
 	}
-	data, err := os.ReadFile(m.path)
+	data, err := atomicfile.Read(m.path)
 	if err != nil {
 		return
 	}

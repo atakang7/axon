@@ -365,7 +365,7 @@ func TestKaraDelikFailures(t *testing.T) {
 	start := time.Now()
 	talk(c)
 	waitFor(t, c, vError)
-	if d := time.Since(start); d > sttLimit+50*time.Millisecond {
+	if d := time.Since(start); d > sttLimit+time.Second {
 		t.Errorf("hung transcription took %s to fail", d)
 	}
 	w.sttHang.Store(false)

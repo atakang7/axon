@@ -57,7 +57,7 @@ func (s *Store) LoadSnapshot() (Snapshot, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var snap Snapshot
-	b, err := os.ReadFile(s.statePath)
+	b, err := atomicfile.Read(s.statePath)
 	if os.IsNotExist(err) {
 		return snap, nil
 	}

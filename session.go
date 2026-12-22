@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/atomicfile"
 )
 
 // Edit is one recorded file mutation: path and pre-edit content for undo.
@@ -217,7 +219,7 @@ func LoadOrCreateSessionAt(p string) *Session {
 		p = SessionPath()
 	}
 
-	if data, err := os.ReadFile(p); err == nil {
+	if data, err := atomicfile.Read(p); err == nil {
 		var s Session
 
 		if json.Unmarshal(data, &s) == nil {

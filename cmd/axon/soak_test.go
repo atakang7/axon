@@ -52,6 +52,9 @@ func soakPeople(root string) func(int, map[string]any) []string {
 			knows := "done"
 			if !soakWant.MatchString(all) {
 				knows = "forgot"
+				if dir := os.Getenv("AXON_SOAK_DUMP"); dir != "" {
+					_ = os.WriteFile(filepath.Join(dir, "forgot-"+o[2]+".json"), raw, 0o600)
+				}
 			}
 			return []string{textChunk(fmt.Sprintf("Order %s is %s.", o[2], knows)), usageChunk(5, 5)}
 		}
@@ -106,7 +109,13 @@ func TestSoakALongDay(t *testing.T) {
 	t.Setenv("AXON_OPENROUTER_URL", e.llm.srv.URL)
 	d := startAxonEnv(t, e.work)
 
-	const projects = 8
+	projects, crashOnce := 8, 25 // AXON_SOAK_PROJECTS=1 ages one agent fast; AXON_SOAK_CRASH=0 never crashes
+	if n, err := strconv.Atoi(os.Getenv("AXON_SOAK_PROJECTS")); err == nil {
+		projects = n
+	}
+	if n, err := strconv.Atoi(os.Getenv("AXON_SOAK_CRASH")); err == nil {
+		crashOnce = n
+	}
 	seed := uint64(time.Now().UnixNano())
 	t.Logf("seed %d", seed)
 	rnd := rand.New(rand.NewPCG(seed, 1))
@@ -115,12 +124,22 @@ func TestSoakALongDay(t *testing.T) {
 	var seen []string
 	var took []time.Duration
 	order, crashes := 0, 0
+	linked := func(id int64) { // a crash in the same millisecond is not a day of use
+		for end := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+			if b, _ := os.ReadFile(filepath.Join(e.userDir, "env-state", "phone.json")); strings.Contains(string(b), fmt.Sprintf(`"%d":`, id)) {
+				return
+			}
+			if time.Now().After(end) {
+				t.Fatalf("message %d was never linked to its result", id)
+			}
+		}
+	}
 	done := regexp.MustCompile(`Order (\d+) is (\w+)`)
 
 	for began := time.Now(); time.Since(began) < long; {
 		waiting := map[string]int{}
 		start := time.Now()
-		for _, p := range rnd.Perm(projects)[:1+rnd.IntN(3)] {
+		for _, p := range rnd.Perm(projects)[:1+rnd.IntN(min(3, projects))] {
 			order++
 			if r, ok := results[p]; ok {
 				tg.say(fmt.Sprintf("change p%dx%d", p, order), r.ID)
@@ -161,9 +180,11 @@ func TestSoakALongDay(t *testing.T) {
 		if order%20 < 2 {
 			t.Logf("%s: %d orders, daemon %d MB", time.Since(began).Round(time.Second), order, memoryOf(d.daemonPID()))
 		}
-		if rnd.IntN(25) == 0 {
+		if crashOnce > 0 && rnd.IntN(crashOnce) == 0 {
 			crashes++
-			time.Sleep(300 * time.Millisecond) // the last message is linked to its result
+			for _, l := range results {
+				linked(l.ID)
+			}
 			d.killDaemon()
 			time.Sleep(200 * time.Millisecond)
 			d.wait(t)

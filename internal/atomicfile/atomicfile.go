@@ -3,6 +3,8 @@
 package atomicfile
 
 import (
+	"errors"
+	"io/fs"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -19,6 +21,20 @@ func Write(path string, data []byte, perm os.FileMode) error {
 		_ = os.Remove(tmp)
 	}
 	return err
+}
+
+// Read reads a file that others replace. On Windows that fails for a moment
+// while it is being replaced, which must not pass for "there is nothing".
+func Read(path string) ([]byte, error) {
+	data, err := os.ReadFile(path)
+	for end := time.Now().Add(2 * time.Second); err != nil && !errors.Is(err, fs.ErrNotExist) && time.Now().Before(end); {
+		if st, serr := os.Stat(path); serr == nil && st.IsDir() {
+			return nil, err
+		}
+		time.Sleep(time.Duration(2+rand.IntN(10)) * time.Millisecond)
+		data, err = os.ReadFile(path)
+	}
+	return data, err
 }
 
 // writeTemp writes data to a new file next to path and returns its name.

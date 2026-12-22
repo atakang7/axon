@@ -53,6 +53,9 @@ type Phone struct {
 
 	mu   sync.Mutex
 	pair Pairing
+	// sending is read-held from a message leaving until what it is about is
+	// kept: the user can answer before Telegram's reply to us arrives.
+	sending sync.RWMutex
 }
 
 // Pairing connects this machine to the user's chat.
@@ -146,15 +149,13 @@ func (p *Phone) tell(ctx context.Context, bot Bot, chat int64, n feedback.News) 
 		png = p.Picture(ctx, n)
 	}
 	for ctx.Err() == nil {
-		var id int64
-		var err error
-		if len(png) > 0 {
-			id, err = bot.sendPhoto(ctx, chat, png, text)
-		} else {
-			id, err = bot.send(ctx, chat, text, 0, false)
-		}
+		err := p.sendAbout(result{Card: n.CardID, Machine: n.Machine}, func() (int64, error) {
+			if len(png) > 0 {
+				return bot.sendPhoto(ctx, chat, png, text)
+			}
+			return bot.send(ctx, chat, text, 0, false)
+		})
 		if err == nil {
-			p.remember(id, result{Card: n.CardID, Machine: n.Machine})
 			if p.Told != nil {
 				p.Told(n.Line)
 			}
@@ -243,9 +244,9 @@ func (p *Phone) reacted(ctx context.Context, bot Bot, r *reaction) {
 			_, _ = bot.send(ctx, r.Chat.ID, err.Error(), r.MessageID, false)
 		}
 	case "👎", "💩", "🤮", "😢", "🤬":
-		if id, err := bot.send(ctx, r.Chat.ID, "What should change?", r.MessageID, true); err == nil {
-			p.remember(id, about)
-		}
+		_ = p.sendAbout(about, func() (int64, error) {
+			return bot.send(ctx, r.Chat.ID, "What should change?", r.MessageID, true)
+		})
 	}
 }
 
@@ -261,7 +262,27 @@ func (p *Phone) keep(ctx context.Context, bot Bot, id string) (string, error) {
 	return at, os.WriteFile(at, data, 0o600)
 }
 
+// sendAbout sends a message and keeps what it is about.
+func (p *Phone) sendAbout(r result, send func() (int64, error)) error {
+	p.sending.RLock()
+	defer p.sending.RUnlock()
+	id, err := send()
+	if err == nil {
+		p.remember(id, r)
+	}
+	return err
+}
+
 func (p *Phone) about(msg int64) (result, bool) {
+	if r, ok := p.kept(msg); ok {
+		return r, ok
+	}
+	p.sending.Lock() // it may be a message that is just being sent
+	p.sending.Unlock()
+	return p.kept(msg)
+}
+
+func (p *Phone) kept(msg int64) (result, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	r, ok := p.pair.Sent[msg]
@@ -365,7 +386,7 @@ func Pair(ctx context.Context, bot Bot, file string, show func(link string)) err
 
 func load(file string) (Pairing, error) {
 	var p Pairing
-	data, err := os.ReadFile(file)
+	data, err := atomicfile.Read(file)
 	if err == nil {
 		err = json.Unmarshal(data, &p)
 	}

@@ -25,6 +25,7 @@ type telegram struct {
 	mu    sync.Mutex
 	next  int64
 	fail  map[string]string // method -> one failing answer
+	slow  time.Duration     // how late a sent message is confirmed
 }
 
 func newTelegram(t *testing.T) *telegram {
@@ -50,7 +51,7 @@ func newTelegram(t *testing.T) *telegram {
 		bad := g.fail[method]
 		delete(g.fail, method)
 		g.next++
-		id := g.next
+		id, slow := g.next, g.slow
 		g.mu.Unlock()
 		if bad != "" {
 			io.WriteString(w, bad)
@@ -63,6 +64,7 @@ func newTelegram(t *testing.T) *telegram {
 		case "getFile":
 			io.WriteString(w, `{"ok":true,"result":{"file_path":"a.bin"}}`)
 		case "sendMessage", "sendPhoto":
+			time.Sleep(slow)
 			json.NewEncoder(w).Encode(map[string]any{"ok": true, "result": map[string]any{"message_id": id}})
 		default:
 			io.WriteString(w, `{"ok":true,"result":true}`)
@@ -202,6 +204,22 @@ func TestTheChatIsTheWholeInterface(t *testing.T) {
 	if err != nil || pair.After != 5 || pair.Sent[101].Card != "card-1" {
 		t.Fatalf("pairing %+v %v", pair, err)
 	}
+}
+
+func TestAnAnswerCanBeatTheConfirmationOfItsMessage(t *testing.T) {
+	fast(t)
+	g, f := newTelegram(t), &fakeFeedback{news: make(chan feedback.News), said: make(chan feedback.Words, 9)}
+	g.slow = 200 * time.Millisecond
+	file := filepath.Join(t.TempDir(), "phone.json")
+	if err := store(file, Pairing{Token: "T", Chat: 7}); err != nil {
+		t.Fatal(err)
+	}
+	start(t, &Phone{Feedback: f, Base: g.URL, File: file, Away: func() bool { return true },
+		Ask: func(_ context.Context, s string) (string, error) { return "New wish: " + s, nil }})
+	f.news <- feedback.News{ID: 1, Line: "Quick.", CardID: "card-1"}
+	g.want(t, "sendMessage", "Quick.") // message 101
+	g.ups <- `{"update_id":1,"message":{"message_id":5,"chat":{"id":7},"text":"darker","reply_to_message":{"message_id":101}}}`
+	f.want(t, feedback.Words{Text: "darker", CardID: "card-1"})
 }
 
 func TestNewsGoesToThePhoneOnlyWhenTheComputerDidNotTellIt(t *testing.T) {
