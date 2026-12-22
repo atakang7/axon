@@ -21,6 +21,12 @@ import (
 // when its machine is back.
 const KindLater = "later"
 
+// What SpawnSpec.End can ask for.
+const (
+	EndStop = "stop"
+	EndTurn = "interrupt"
+)
+
 // placesEvery is how old what is known about a machine's projects may get.
 const placesEvery = 10 * time.Minute
 
@@ -93,7 +99,7 @@ func (m *Manager) startLater(spec SpawnSpec) (AgentState, error) {
 	if l == nil {
 		return AgentState{}, errors.New("control: work cannot wait here")
 	}
-	if strings.TrimSpace(spec.InitialPrompt) == "" {
+	if strings.TrimSpace(spec.InitialPrompt) == "" && spec.End == "" {
 		return AgentState{}, ErrEmptyPrompt
 	}
 	l.mu.Lock()
@@ -103,7 +109,7 @@ func (m *Manager) startLater(spec SpawnSpec) (AgentState, error) {
 			continue
 		}
 		there := slices.ContainsFunc(has, func(p string) bool { return SameName(p, spec.Project) })
-		if there || spec.Machine != "" && (spec.Project == "" || spec.Cwd != "" || spec.NewProject) {
+		if there || spec.Machine != "" && (spec.Project == "" || spec.Cwd != "" || spec.NewProject || spec.End != "") {
 			at = append(at, machine)
 		}
 	}
@@ -122,6 +128,11 @@ func (m *Manager) startLater(spec SpawnSpec) (AgentState, error) {
 		for n := 1; w.ID == "" || slices.ContainsFunc(all, func(o laterWork) bool { return o.ID == w.ID }); n++ {
 			w.ID = fmt.Sprintf("%s:l%d", m.machine, n)
 		}
+		if w.Spec.End != "" { // the last one asked for holds
+			all = slices.DeleteFunc(all, func(o laterWork) bool {
+				return o.Spec.End == w.Spec.End && o.Spec.Machine == w.Spec.Machine && o.Spec.Project == w.Spec.Project
+			})
+		}
 		return append(all, w)
 	}); err != nil {
 		return AgentState{}, err
@@ -130,12 +141,16 @@ func (m *Manager) startLater(spec SpawnSpec) (AgentState, error) {
 }
 
 func (m *Manager) laterState(w laterWork) AgentState {
+	what, told := "starts", w.Spec.InitialPrompt
+	if w.Spec.End != "" {
+		what, told = w.Spec.End+"s who works there", w.Spec.End
+	}
 	name := w.Spec.Name
 	if name == "" {
 		name = w.Spec.Project
 	}
 	return AgentState{Kind: KindLater, ID: w.ID, Name: name, Project: w.Spec.Project, Runner: w.Spec.Runner, Machine: m.machine,
-		Status: StatusWaiting, LastUserInput: w.Spec.InitialPrompt, UpdatedAt: w.At, CurrentStep: "starts when " + w.Spec.Machine + " is back"}
+		Status: StatusWaiting, LastUserInput: told, UpdatedAt: w.At, CurrentStep: what + " when " + w.Spec.Machine + " is back"}
 }
 
 func (m *Manager) laterStates() []AgentState {
@@ -145,9 +160,11 @@ func (m *Manager) laterStates() []AgentState {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	out := make([]AgentState, len(l.Work))
-	for i, w := range l.Work {
-		out[i] = m.laterState(w)
+	var out []AgentState
+	for _, w := range l.Work {
+		if w.Spec.End == "" { // nobody to talk to
+			out = append(out, m.laterState(w))
+		}
 	}
 	return out
 }
@@ -160,7 +177,7 @@ func (m *Manager) dropLater(which string) (bool, error) {
 	}
 	was := false
 	meant := func(w laterWork) bool {
-		return strings.EqualFold(which, "all") || w.ID == which || SameName(w.Spec.Name, which)
+		return w.Spec.End == "" && strings.EqualFold(which, "all") || w.ID == which || SameName(w.Spec.Name, which)
 	}
 	l.mu.Lock()
 	was = slices.ContainsFunc(l.Work, meant)
@@ -252,7 +269,12 @@ func (m *Manager) Back(ctx context.Context, machine string, there *HTTPClient) (
 		if !ok {
 			return refused
 		}
-		err := m.startThere(ctx, there, w.Spec, projects)
+		var err error
+		if w.Spec.End != "" {
+			err = endThere(ctx, there, w)
+		} else {
+			err = m.startThere(ctx, there, w.Spec, projects)
+		}
 		if Unanswered(err) {
 			return refused // away again
 		}
@@ -260,10 +282,38 @@ func (m *Manager) Back(ctx context.Context, machine string, there *HTTPClient) (
 			return slices.DeleteFunc(all, func(o laterWork) bool { return o.ID == w.ID })
 		})
 		if err != nil {
-			refused = append(refused, NotTaken{machine, m.laterState(w).Name, w.Spec.InitialPrompt, err})
+			refused = append(refused, NotTaken{machine, m.laterState(w).Name, m.laterState(w).LastUserInput, err})
 		}
 	}
 	return refused
+}
+
+// endThere ends what the user wanted ended while the machine was away, but
+// nothing that was started after they said it.
+func endThere(ctx context.Context, there *HTTPClient, w laterWork) error {
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	all, err := there.List(ctx)
+	if err != nil {
+		return err
+	}
+	for _, a := range all {
+		said := w.Spec.Project
+		if a.Kind == KindTimer || a.StartedAt.After(w.At) || said != "" && a.ID != said && !About(said, a.Project, a.Cwd) && !SameName(said, a.Name) {
+			continue
+		}
+		if w.Spec.End == EndTurn {
+			if a.Status == StatusWorking {
+				err = there.Interrupt(ctx, a.ID)
+			}
+		} else {
+			err = there.Stop(ctx, a.ID)
+		}
+		if err != nil && !errors.Is(err, ErrNotFound) {
+			return err
+		}
+	}
+	return nil
 }
 
 func (m *Manager) startThere(ctx context.Context, there *HTTPClient, spec SpawnSpec, projects []Project) error {

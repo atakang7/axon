@@ -79,6 +79,7 @@ type SpawnSpec struct {
 	Kind          string `json:"kind,omitempty"`        // KindTimer starts a timer, KindLater keeps work for a machine that is away, "" an agent
 	Key           string `json:"key,omitempty"`         // the same work asked for twice with one key starts once
 	NewProject    bool   `json:"new_project,omitempty"` // KindLater: Project does not exist yet
+	End           string `json:"end,omitempty"`         // KindLater: EndStop or EndTurn who works on Project there, or on anything
 	Seconds       int    `json:"seconds,omitempty"`     // how long the timer runs
 	Name          string `json:"name,omitempty"`
 	Runner        string `json:"runner,omitempty"` // "" leaves it to the record

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -331,6 +332,9 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 			err = cp.Interrupt(ctx, target)
 		}
 		if err != nil {
+			if out, receipt, ok := c.endLater(ctx, control.EndTurn, in.Machine, in.AgentID); ok {
+				return out, receipt
+			}
 			return errJSON(err), "interrupt FAILED: " + err.Error()
 		}
 		return `{"ok":true}`, "interrupted " + target
@@ -362,6 +366,9 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 			target, err = "timer "+names, nil
 		}
 		if err != nil {
+			if out, receipt, ok := c.endLater(ctx, control.EndStop, in.Machine, in.AgentID); ok {
+				return out, receipt
+			}
 			return errJSON(err), "stop FAILED: " + err.Error()
 		}
 		b, _ := json.Marshal(map[string]any{"ok": true, "stopped": target})
@@ -372,12 +379,46 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 	}
 }
 
+// endLater has work on a machine that is off end when it is back: the wish is
+// not lost because a computer sleeps. It is false when nothing is off.
+func (c *Coordinator) endLater(ctx context.Context, how, machine, said string) (string, string, bool) {
+	machine, said = strings.TrimSpace(machine), strings.TrimSpace(said)
+	if c.Local == nil || machine == "" && said == "" {
+		return "", "", false
+	}
+	if on, _, ok := strings.Cut(said, ":"); ok && machine == "" { // an agent's ID
+		machine = on
+	}
+	var err error
+	if machine != "" {
+		var cp control.ControlPlane
+		if cp, _, err = c.machine(ctx, machine); err == nil {
+			_, err = cp.List(ctx)
+		}
+	} else {
+		_, _, err = c.place(ctx, "", said, false)
+	}
+	var gone *notThere
+	if !errors.As(err, &gone) && !control.Unanswered(err) {
+		return "", "", false
+	}
+	kept, err := c.Local.Spawn(ctx, control.SpawnSpec{Kind: control.KindLater, End: how, Machine: machine, Project: said})
+	if err != nil || kept.Kind != control.KindLater {
+		return "", "", false
+	}
+	b, _ := json.Marshal(map[string]any{"ok": true, "nothing_ended_yet": kept.CurrentStep})
+	return string(b), fmt.Sprintf("kept: %s", kept.CurrentStep), true
+}
+
 // stopAll stops everyone: on the machine the user named, or wherever somebody
 // works. It says who still runs, so "I stopped everything" is never said when
 // it is not so.
 func (c *Coordinator) stopAll(ctx context.Context, machine string) (string, string) {
 	cp, name, err := c.machine(ctx, machine)
 	if err != nil {
+		if out, receipt, ok := c.endLater(ctx, control.EndStop, machine, ""); ok {
+			return out, receipt
+		}
 		return errJSON(err), "stop FAILED: " + err.Error()
 	}
 	planes, away := map[string]control.ControlPlane{name: cp}, []string{}
@@ -413,11 +454,22 @@ func (c *Coordinator) stopAll(ctx context.Context, machine string) (string, stri
 	}
 	wg.Wait()
 	if len(stopped) == 0 {
+		if out, receipt, ok := c.endLater(ctx, control.EndStop, machine, ""); ok {
+			return out, receipt
+		}
 		err := errors.Join(failed...)
 		return errJSON(err), "stop FAILED: " + err.Error()
 	}
 	sort.Strings(stopped)
 	sort.Strings(away)
+	waits := []string{}
+	away = slices.DeleteFunc(away, func(on string) bool {
+		_, _, ok := c.endLater(ctx, control.EndStop, on, "")
+		if ok {
+			waits = append(waits, on)
+		}
+		return ok
+	})
 	left, ringing := []string{}, []string{}
 	if all, err := c.overview(ctx, true); err == nil {
 		for _, a := range all.Agents {
@@ -429,7 +481,7 @@ func (c *Coordinator) stopAll(ctx context.Context, machine string) (string, stri
 			}
 		}
 	}
-	b, _ := json.Marshal(map[string]any{"ok": true, "stopped_all_on": stopped, "not_reached": away, "still_working": left, "timers_still_running": ringing})
+	b, _ := json.Marshal(map[string]any{"ok": true, "stopped_all_on": stopped, "not_reached": away, "off_now_stopped_when_back": waits, "still_working": left, "timers_still_running": ringing})
 	return string(b), "stopped all on " + strings.Join(stopped, ", ")
 }
 

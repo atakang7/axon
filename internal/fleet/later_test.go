@@ -3,6 +3,7 @@ package fleet
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -282,5 +283,88 @@ func TestWordsForATerminalThatIsGone(t *testing.T) {
 	}
 	if len(got) != 2 || got["make it green"] != shop || got["add a cart"] != "/there/my-shop" {
 		t.Errorf("when it was back: %v", got)
+	}
+}
+
+// "Stop" holds for a computer that sleeps too, for what ran when it was said.
+func TestStopHoldsForAComputerThatIsOff(t *testing.T) {
+	for _, gone := range []bool{false, true} {
+		for name, c := range map[string]struct {
+			say  string
+			left int
+		}{
+			"the project":     {`{"action":"stop","agent_id":"my shop"}`, 1},
+			"the machine":     {`{"action":"stop","agent_id":"all","machine":"lab"}`, 0},
+			"an agent there":  {`{"action":"stop","agent_id":"lab:1","machine":"lab"}`, 1},
+			"only this turn":  {`{"action":"interrupt","agent_id":"my shop"}`, 2},
+			"nothing by that": {`{"action":"stop","agent_id":"the moon"}`, 2},
+		} {
+			t.Run(fmt.Sprint(name, gone), func(t *testing.T) {
+				s := newShopIsAway(t)
+				s.gone = gone
+				for _, dir := range []string{"/there/my-shop", "/there/other"} {
+					st, err := s.lab.Spawn(t.Context(), control.SpawnSpec{Cwd: dir, InitialPrompt: "go"})
+					if err != nil {
+						t.Fatal(err)
+					}
+					if dir == "/there/my-shop" {
+						c.say = strings.Replace(c.say, "lab:1", st.ID, 1)
+					}
+				}
+				s.lab.off.Store(true)
+				out, line := s.say(t, c.say)
+				if lost := strings.Contains(line, "FAILED"); lost != (name == "nothing by that") {
+					t.Fatal(out, line)
+				}
+				if !strings.Contains(line, "FAILED") && !strings.Contains(out, "nothing_ended_yet") {
+					t.Fatal("it says it is done:", out)
+				}
+				s.say(t, c.say) // said twice is one wish
+				if a := agents(t, s.pc); len(a) != 0 {
+					t.Fatalf("nobody to talk to: %+v", a)
+				}
+				s.lab.off.Store(false)
+				newer, err := s.lab.Spawn(t.Context(), control.SpawnSpec{Cwd: "/there/newer", InitialPrompt: "go"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if no := s.back(t); len(no) != 0 {
+					t.Fatal(no)
+				}
+				left := agents(t, s.lab)
+				if len(left) != c.left+1 {
+					t.Fatalf("left: %+v", left)
+				}
+				for _, a := range left {
+					if a.ID == newer.ID && a.Halted {
+						t.Error("work from after it was said was ended")
+					}
+					if name == "only this turn" && a.Cwd == "/there/my-shop" && !a.Halted {
+						t.Errorf("it went on: %+v", a)
+					}
+				}
+			})
+		}
+	}
+}
+
+// "Stop everything" reaches the computers that are off when they are back, and
+// what was asked for after it still starts.
+func TestStopEverythingAndThenGoOn(t *testing.T) {
+	s := newShopIsAway(t)
+	if _, err := s.lab.Spawn(t.Context(), control.SpawnSpec{Name: "old", Cwd: "/there/my-shop", InitialPrompt: "go"}); err != nil {
+		t.Fatal(err)
+	}
+	s.lab.off.Store(true)
+	if out, _ := s.say(t, `{"action":"stop","agent_id":"all"}`); !strings.Contains(out, `"off_now_stopped_when_back":["lab"]`) {
+		t.Fatal(out)
+	}
+	if out, line := s.say(t, fixIt); strings.Contains(line, "FAILED") {
+		t.Fatal(out)
+	}
+	s.lab.off.Store(false)
+	s.back(t)
+	if a := agents(t, s.lab); len(a) != 1 || a[0].Name == "old" {
+		t.Fatalf("%+v", a)
 	}
 }
