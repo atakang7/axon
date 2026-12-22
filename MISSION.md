@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- **A clock put right no longer silences Axon.** After a clock that ran 3 hours ahead was corrected, every new result looked older than the last one and was not told for 3 hours. A result is now always later than the one before it.
+
 - **Undo on a full disk loses nothing.** Tried on a real 3 MB disk, filled to the last byte, with the copies on it and elsewhere: the files stayed as they were, and undo worked once there was room. Only the words were bad: the user would have heard git's own error. Now it says what to do.
 
 - **One yes goes on with everything a restart cut off.** Each agent used to ask by itself, and a "yes" reached only the last one. Now it is asked once, about all of them. Anything more than a plain yes is still about the last one.

@@ -112,9 +112,16 @@ func (m *Manager) PublishCard(_ context.Context, card WorkCard) (WorkCard, error
 		}
 		w.mu.Unlock()
 	}
-	card.CreatedAt = now
 
 	m.mu.Lock()
+	// Always later than the one before, by the clock on the wall: whoever
+	// listens takes an earlier one for old, also when the clock was set back.
+	card.CreatedAt = now
+	for _, c := range m.cards {
+		if at := c.CreatedAt.Round(0); !card.CreatedAt.Round(0).After(at) {
+			card.CreatedAt = at.Add(time.Microsecond)
+		}
+	}
 	if m.cards == nil {
 		m.cards = map[string]WorkCard{}
 	}

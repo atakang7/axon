@@ -2,7 +2,10 @@ package feedback
 
 import (
 	"context"
+	"os"
 	"path/filepath"
+	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -75,5 +78,60 @@ func TestWhatOneMachineToldTheOtherDoesNotTellAgain(t *testing.T) {
 	c.ID = "card-2"
 	if !pc.Claim(pc.Tell(c).ID) {
 		t.Error("another result was not told")
+	}
+}
+
+// A clock that ran ahead and is put right, as on a PC with two systems.
+func TestNewsIsToldAfterTheClockWasSetBack(t *testing.T) {
+	dir := t.TempDir()
+	disk, err := state.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := func() *control.Manager {
+		m := control.NewManager("pc", nil)
+		if err := m.EnablePersistence(disk); err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	ctx, stop := context.WithTimeout(context.Background(), 5*time.Second)
+	defer stop()
+	if _, err := start().PublishCard(ctx, control.WorkCard{Headline: "Before"}); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "state.json")
+	b, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ahead := time.Now().Add(3 * time.Hour).Format(time.RFC3339Nano)
+	moved := regexp.MustCompile(`("created_at": ?)"[^"]*"`).ReplaceAll(b, []byte(`${1}"`+ahead+`"`))
+	if string(moved) == string(b) {
+		t.Fatalf("no times in %s", b)
+	}
+	if err := os.WriteFile(file, moved, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if disk, err = state.Open(dir); err != nil {
+		t.Fatal(err)
+	}
+	m := start()
+	r := New(Mesh{Manager: m})
+	go Mesh{Manager: m}.Follow(ctx, r)
+	time.Sleep(100 * time.Millisecond) // it has looked at what is there
+	if _, err := m.PublishCard(ctx, control.WorkCard{Headline: "After"}); err != nil {
+		t.Fatal(err)
+	}
+	heard := ""
+	_ = r.Listen(ctx, 0, func(n News) error {
+		if heard += n.Line; strings.Contains(heard, "After") {
+			stop()
+		}
+		return nil
+	})
+	if !strings.Contains(heard, "After.") {
+		t.Errorf("heard %q", heard)
 	}
 }
