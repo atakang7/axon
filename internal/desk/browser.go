@@ -108,6 +108,9 @@ func (b *BrowserBridge) OpenURL(ctx context.Context, targetURL string) (string, 
 	}
 	if res, err := b.Call(ctx, "new_page", map[string]any{"url": targetURL}, 10000); err == nil {
 		return fmt.Sprintf(`{"opened_via":"chrome_extension","url":%q,"result":%s}`, targetURL, string(res)), nil
+	} else if late := net.Error(nil); ctx.Err() != nil || strings.Contains(err.Error(), "timed out") || errors.As(err, &late) && late.Timeout() {
+		// Chrome got the request, so opening it again could show the page twice.
+		return "", fmt.Errorf("chrome did not confirm in time; %s may already be open: %w", targetURL, err)
 	}
 	if b.Desktop != nil {
 		if err := b.Desktop.OpenTarget(targetURL); err != nil {

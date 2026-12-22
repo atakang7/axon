@@ -56,12 +56,48 @@ func findWindow(list []WindowInfo, query string) (WindowInfo, error) {
 	if q == "" {
 		return WindowInfo{}, errors.New("window title query is required")
 	}
+	found := matching(list, q)
+	if len(found) == 0 {
+		return WindowInfo{}, fmt.Errorf("no open window matching %q", query)
+	}
+	return found[0], nil
+}
+
+// windowToClose is findWindow for an act that cannot be undone: when several
+// windows fit, it names them instead of picking one.
+func windowToClose(list []WindowInfo, query string) (WindowInfo, error) {
+	w, err := findWindow(list, query)
+	if err != nil {
+		return w, err
+	}
+	q := strings.ToLower(strings.TrimSpace(query))
+	found := matching(list, q)
+	if len(found) == 1 || strings.ToLower(strings.TrimSpace(w.Title)) == q && !sameTitle(found[0], found[1]) {
+		return w, nil
+	}
+	var titles []string
+	for _, f := range found[:min(len(found), 6)] {
+		titles = append(titles, strconv.Quote(f.Title))
+	}
+	return WindowInfo{}, fmt.Errorf("nothing was closed: %d windows match %q (%s); say which one by its full title", len(found), query, strings.Join(titles, ", "))
+}
+
+func sameTitle(a, b WindowInfo) bool {
+	return strings.EqualFold(strings.TrimSpace(a.Title), strings.TrimSpace(b.Title))
+}
+
+// matching lists the windows with q in the title, those called exactly q first.
+func matching(list []WindowInfo, q string) []WindowInfo {
+	var exact, rest []WindowInfo
 	for _, w := range list {
-		if strings.Contains(strings.ToLower(w.Title), q) {
-			return w, nil
+		switch title := strings.ToLower(strings.TrimSpace(w.Title)); {
+		case title == q:
+			exact = append(exact, w)
+		case strings.Contains(title, q):
+			rest = append(rest, w)
 		}
 	}
-	return WindowInfo{}, fmt.Errorf("no open window matching %q", query)
+	return append(exact, rest...)
 }
 
 // openable refuses what the opener would read as an option.

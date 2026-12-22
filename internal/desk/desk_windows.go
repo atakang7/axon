@@ -57,6 +57,7 @@ var (
 	procGlobalAlloc  = k32.NewProc("GlobalAlloc")
 	procGlobalLock   = k32.NewProc("GlobalLock")
 	procGlobalUnlock = k32.NewProc("GlobalUnlock")
+	procGlobalFree   = k32.NewProc("GlobalFree")
 
 	procShellExecuteW = sh32.NewProc("ShellExecuteW")
 
@@ -337,12 +338,18 @@ func (d *winDesktop) FocusWindow(titleQuery string) (WindowInfo, error) {
 }
 
 func (d *winDesktop) CloseWindow(titleQuery string) (WindowInfo, error) {
-	win, err := d.matchWindow(titleQuery)
+	list, err := d.ListWindows()
+	if err != nil {
+		return WindowInfo{}, err
+	}
+	win, err := windowToClose(list, titleQuery)
 	if err != nil {
 		return WindowInfo{}, err
 	}
 	const wmClose = 0x0010
-	_, _, _ = procPostMessageW.Call(win.Handle, wmClose, 0, 0)
+	if ok, _, err := procPostMessageW.Call(win.Handle, wmClose, 0, 0); ok == 0 {
+		return WindowInfo{}, fmt.Errorf("could not close %q: %w", win.Title, err)
+	}
 	return win, nil
 }
 
@@ -423,6 +430,7 @@ func (d *winDesktop) SetClipboard(text string) error {
 	}
 	ptr, _, _ := procGlobalLock.Call(hMem)
 	if ptr == 0 {
+		_, _, _ = procGlobalFree.Call(hMem)
 		return errors.New("GlobalLock failed")
 	}
 	dst := unsafe.Slice(*(**uint16)(unsafe.Pointer(&ptr)), len(u16))
@@ -430,6 +438,7 @@ func (d *winDesktop) SetClipboard(text string) error {
 	_, _, _ = procGlobalUnlock.Call(hMem)
 	const cfUnicodeText = 13
 	if rc, _, _ := procSetClipboardData.Call(cfUnicodeText, hMem); rc == 0 {
+		_, _, _ = procGlobalFree.Call(hMem) // still ours when Windows did not take it
 		return errors.New("SetClipboardData failed")
 	}
 	return nil

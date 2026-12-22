@@ -150,11 +150,10 @@ func (ts *Toolset) Execute(ctx context.Context, toolName, rawArgs string) (strin
 		act := strings.ToLower(strings.TrimSpace(in.Action))
 		switch act {
 		case "set_volume":
-			v := 50
-			if in.VolumePercent != nil {
-				v = *in.VolumePercent
+			if in.VolumePercent == nil {
+				return `{"error":"set_volume needs volume_percent; nothing was changed"}`, "set_volume without a number"
 			}
-			if err := ts.Audio.SetVolume(v); err != nil {
+			if err := ts.Audio.SetVolume(*in.VolumePercent); err != nil {
 				return errJSON(err), "set_volume failed: " + err.Error()
 			}
 		case "mute":
@@ -170,6 +169,9 @@ func (ts *Toolset) Execute(ctx context.Context, toolName, rawArgs string) (strin
 				return errJSON(err), "media key failed: " + err.Error()
 			}
 			time.Sleep(180 * time.Millisecond)
+		case "status":
+		default:
+			return `{"error":"unknown pc_audio action"}`, "unknown pc_audio action"
 		}
 		st, err := ts.Audio.Status()
 		if err != nil {

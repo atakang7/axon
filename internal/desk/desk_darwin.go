@@ -115,12 +115,12 @@ func (macDesktop) ListWindows() ([]WindowInfo, error) {
 	return parseMacWindows(out)
 }
 
-func (d macDesktop) do(query, what string) (WindowInfo, error) {
+func (d macDesktop) do(find func([]WindowInfo, string) (WindowInfo, error), query, what string) (WindowInfo, error) {
 	list, err := d.ListWindows()
 	if err != nil {
 		return WindowInfo{}, err
 	}
-	w, err := findWindow(list, query)
+	w, err := find(list, query)
 	if err != nil {
 		return w, err
 	}
@@ -129,11 +129,13 @@ func (d macDesktop) do(query, what string) (WindowInfo, error) {
 }
 
 func (d macDesktop) FocusWindow(q string) (WindowInfo, error) {
-	w, err := d.do(q, "focus")
+	w, err := d.do(findWindow, q, "focus")
 	w.Active = err == nil
 	return w, err
 }
-func (d macDesktop) CloseWindow(q string) (WindowInfo, error) { return d.do(q, "close") }
+func (d macDesktop) CloseWindow(q string) (WindowInfo, error) {
+	return d.do(windowToClose, q, "close")
+}
 
 func (macDesktop) OpenTarget(target string) error {
 	target, err := openable(target)

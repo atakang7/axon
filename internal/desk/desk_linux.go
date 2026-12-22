@@ -102,12 +102,12 @@ func (linuxDesktop) ListWindows() ([]WindowInfo, error) {
 	return parseWmctrl(out, active), nil
 }
 
-func (d linuxDesktop) onWindow(query, flag string) (WindowInfo, error) {
+func (d linuxDesktop) onWindow(find func([]WindowInfo, string) (WindowInfo, error), query, flag string) (WindowInfo, error) {
 	list, err := d.ListWindows()
 	if err != nil {
 		return WindowInfo{}, err
 	}
-	w, err := findWindow(list, query)
+	w, err := find(list, query)
 	if err != nil {
 		return w, err
 	}
@@ -116,11 +116,13 @@ func (d linuxDesktop) onWindow(query, flag string) (WindowInfo, error) {
 }
 
 func (d linuxDesktop) FocusWindow(q string) (WindowInfo, error) {
-	w, err := d.onWindow(q, "-a")
+	w, err := d.onWindow(findWindow, q, "-a")
 	w.Active = err == nil
 	return w, err
 }
-func (d linuxDesktop) CloseWindow(q string) (WindowInfo, error) { return d.onWindow(q, "-c") }
+func (d linuxDesktop) CloseWindow(q string) (WindowInfo, error) {
+	return d.onWindow(windowToClose, q, "-c")
+}
 
 func (linuxDesktop) OpenTarget(target string) error {
 	target, err := openable(target)

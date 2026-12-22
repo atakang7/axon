@@ -80,6 +80,9 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- Desktop control guesses less. Closing a window asks which one when several
+  match; a page Chrome was slow to confirm is not opened a second time; a volume
+  order without a number, or an unknown sound order, changes nothing.
 - A version the user picked in the UI was updated away within minutes by any
   running session or daemon, and the choice was deleted. Both now leave a picked
   version alone.
