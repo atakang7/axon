@@ -80,6 +80,7 @@ func newPhone(mgr *control.Manager, router *feedback.Router) *phone.Phone {
 		ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 		defer cancel()
 		brain, _, _ := hub.ensureBrain(nil)
+		hub.deskTools.Send = p.Send
 		brain.Where = "They are writing from their phone. They may not see or hear this computer: put what they want to know in your answer, and open or play things on the computer only if they ask for that. Leave out vocal cues."
 		res, err := brain.HandleStream(ctx, text, func(string) {}, func(string) {})
 		if err != nil {

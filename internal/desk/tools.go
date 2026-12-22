@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -24,6 +26,8 @@ type Toolset struct {
 	Web     *WebLookup
 	Timers  Timers
 	Vision  VisionChecker
+	// Send gives the user a file where they are, when that is not here.
+	Send func(ctx context.Context, path string) error
 }
 
 // NewDefaultToolset creates a Toolset wired to the current OS's native adapters.
@@ -41,93 +45,108 @@ func NewDefaultToolset(kept Timers, vision VisionChecker) *Toolset {
 
 // Definitions returns the 6 direct PC/Browser/Web/Timer tools offered to Voice.
 func (ts *Toolset) Definitions() []ToolDef {
-	return []ToolDef{
-		{
-			Name:        "pc_audio",
-			Description: "Control PC speakers & media keys, and VERIFY via hardware peak meter whether audio is physically playing right now.",
-			Parameters: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"action":         map[string]any{"type": "string", "enum": []string{"status", "set_volume", "mute", "unmute", "play_pause", "next", "prev", "stop"}},
-					"volume_percent": map[string]any{"type": "integer", "description": "Target volume 0..100 when action=set_volume"},
-				},
-				"required": []string{"action"},
-			},
-		},
-		{
-			Name:        "pc_apps",
-			Description: "List open windows, focus or close a window by title, launch a URL or local app/file, or read/write the clipboard.",
-			Parameters: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"action": map[string]any{"type": "string", "enum": []string{"list_windows", "focus_window", "close_window", "open", "get_clipboard", "set_clipboard"}},
-					"target": map[string]any{"type": "string", "description": "Window title substring, URL, file/app path, or clipboard text"},
-				},
-				"required": []string{"action"},
-			},
-		},
-		{
-			Name:        "browser_act",
-			Description: "Directly control Chrome tabs and HTML5 video/music players (YouTube, YouTube Music, etc.) in <50ms and verify real playback/tab state.",
-			Parameters: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"action":         map[string]any{"type": "string", "enum": []string{"list_tabs", "open_url", "focus_tab", "play", "pause", "toggle", "fullscreen", "max_quality", "media_status", "eval_js"}},
-					"url":            map[string]any{"type": "string", "description": "URL for open_url"},
-					"tab_id":         map[string]any{"type": "integer", "description": "Optional: the pageId from list_tabs. Leave out for the tab that plays or was used last"},
-					"volume_percent": map[string]any{"type": "integer", "description": "Optional player volume 0..100 (-1 to leave unchanged)"},
-					"js":             map[string]any{"type": "string", "description": "JS arrow function () => ... for eval_js"},
-				},
-				"required": []string{"action"},
-			},
-		},
-		{
-			Name:        "inspect_visual",
-			Description: "Take a fast native screenshot of the user's screen right now and inspect what is visible.",
-			Parameters: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"question": map[string]any{"type": "string", "description": "What to check or read on the screen"},
-				},
-			},
-		},
-		{
-			Name:        "pc_check",
-			Description: "Check if a local/remote TCP port is up, run a fast (<12s) guarded shell inspection/control command, or set/cancel a spoken timer.",
-			Parameters: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"action":       map[string]any{"type": "string", "enum": []string{"check_port", "quick_exec", "set_timer", "list_timers", "cancel_timer"}},
-					"port_or_addr": map[string]any{"type": "string", "description": "Port or host:port for check_port (e.g. '4322' or '127.0.0.1:3000')"},
-					"command":      map[string]any{"type": "string", "description": "Fast shell command for quick_exec"},
-					"cwd":          map[string]any{"type": "string", "description": "Optional working directory for quick_exec"},
-					"confirmed":    map[string]any{"type": "boolean", "description": "Set true ONLY if the user explicitly confirmed a destructive command"},
-					"seconds":      map[string]any{"type": "integer", "description": "Countdown duration in seconds for set_timer (e.g. 600 for 10 min)"},
-					"label":        map[string]any{"type": "string", "description": "Timer reminder label or timer ID to cancel"},
-				},
-				"required": []string{"action"},
-			},
-		},
-		{
-			Name:        "web_lookup",
-			Description: "Search the web or read a URL directly in ~2s to answer technical or world questions yourself without spawning a worker.",
-			Parameters: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"action": map[string]any{"type": "string", "enum": []string{"search", "read_url"}},
-					"query":  map[string]any{"type": "string", "description": "Search query for action=search"},
-					"url":    map[string]any{"type": "string", "description": "Web URL for action=read_url"},
-				},
-				"required": []string{"action"},
-			},
-		},
+	if ts.Send == nil {
+		return deskTools
 	}
+	return append(slices.Clip(deskTools), ToolDef{
+		Name:        "send_to_phone",
+		Description: "Send the user a picture of this computer's screen, or a picture or file from it, in the chat they are writing from. Use it when they want to see or have it, not when they ask about it.",
+		Parameters: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"path": map[string]any{"type": "string", "description": "Full path of the file, or 'screen' for a picture of the screen now"},
+			},
+			"required": []string{"path"},
+		},
+	})
+}
+
+var deskTools = []ToolDef{
+	{
+		Name:        "pc_audio",
+		Description: "Control PC speakers & media keys, and VERIFY via hardware peak meter whether audio is physically playing right now.",
+		Parameters: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"action":         map[string]any{"type": "string", "enum": []string{"status", "set_volume", "mute", "unmute", "play_pause", "next", "prev", "stop"}},
+				"volume_percent": map[string]any{"type": "integer", "description": "Target volume 0..100 when action=set_volume"},
+			},
+			"required": []string{"action"},
+		},
+	},
+	{
+		Name:        "pc_apps",
+		Description: "List open windows, focus or close a window by title, launch a URL or local app/file, or read/write the clipboard.",
+		Parameters: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"action": map[string]any{"type": "string", "enum": []string{"list_windows", "focus_window", "close_window", "open", "get_clipboard", "set_clipboard"}},
+				"target": map[string]any{"type": "string", "description": "Window title substring, URL, file/app path, or clipboard text"},
+			},
+			"required": []string{"action"},
+		},
+	},
+	{
+		Name:        "browser_act",
+		Description: "Directly control Chrome tabs and HTML5 video/music players (YouTube, YouTube Music, etc.) in <50ms and verify real playback/tab state.",
+		Parameters: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"action":         map[string]any{"type": "string", "enum": []string{"list_tabs", "open_url", "focus_tab", "play", "pause", "toggle", "fullscreen", "max_quality", "media_status", "eval_js"}},
+				"url":            map[string]any{"type": "string", "description": "URL for open_url"},
+				"tab_id":         map[string]any{"type": "integer", "description": "Optional: the pageId from list_tabs. Leave out for the tab that plays or was used last"},
+				"volume_percent": map[string]any{"type": "integer", "description": "Optional player volume 0..100 (-1 to leave unchanged)"},
+				"js":             map[string]any{"type": "string", "description": "JS arrow function () => ... for eval_js"},
+			},
+			"required": []string{"action"},
+		},
+	},
+	{
+		Name:        "inspect_visual",
+		Description: "Take a fast native screenshot of the user's screen right now and inspect what is visible.",
+		Parameters: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"question": map[string]any{"type": "string", "description": "What to check or read on the screen"},
+			},
+		},
+	},
+	{
+		Name:        "pc_check",
+		Description: "Check if a local/remote TCP port is up, run a fast (<12s) guarded shell inspection/control command, or set/cancel a spoken timer.",
+		Parameters: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"action":       map[string]any{"type": "string", "enum": []string{"check_port", "quick_exec", "set_timer", "list_timers", "cancel_timer"}},
+				"port_or_addr": map[string]any{"type": "string", "description": "Port or host:port for check_port (e.g. '4322' or '127.0.0.1:3000')"},
+				"command":      map[string]any{"type": "string", "description": "Fast shell command for quick_exec"},
+				"cwd":          map[string]any{"type": "string", "description": "Optional working directory for quick_exec"},
+				"confirmed":    map[string]any{"type": "boolean", "description": "Set true ONLY if the user explicitly confirmed a destructive command"},
+				"seconds":      map[string]any{"type": "integer", "description": "Countdown duration in seconds for set_timer (e.g. 600 for 10 min)"},
+				"label":        map[string]any{"type": "string", "description": "Timer reminder label or timer ID to cancel"},
+			},
+			"required": []string{"action"},
+		},
+	},
+	{
+		Name:        "web_lookup",
+		Description: "Search the web or read a URL directly in ~2s to answer technical or world questions yourself without spawning a worker.",
+		Parameters: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"action": map[string]any{"type": "string", "enum": []string{"search", "read_url"}},
+				"query":  map[string]any{"type": "string", "description": "Search query for action=search"},
+				"url":    map[string]any{"type": "string", "description": "Web URL for action=read_url"},
+			},
+			"required": []string{"action"},
+		},
+	},
 }
 
 // CanHandle reports whether toolName belongs to Toolset.
 func (ts *Toolset) CanHandle(toolName string) bool {
 	switch toolName {
-	case "pc_audio", "pc_apps", "browser_act", "inspect_visual", "pc_check", "web_lookup":
+	case "pc_audio", "pc_apps", "browser_act", "inspect_visual", "pc_check", "web_lookup", "send_to_phone":
 		return true
 	}
 	return false
@@ -136,6 +155,31 @@ func (ts *Toolset) CanHandle(toolName string) bool {
 // Execute runs one desk tool and returns (jsonResult, humanReceipt).
 func (ts *Toolset) Execute(ctx context.Context, toolName, rawArgs string) (string, string) {
 	switch toolName {
+	case "send_to_phone":
+		var in struct {
+			Path string `json:"path"`
+		}
+		if err := json.Unmarshal([]byte(rawArgs), &in); err != nil {
+			return errJSON(err), "send_to_phone bad args"
+		}
+		if ts.Send == nil {
+			return `{"error":"the user is not on their phone"}`, "send_to_phone unavailable"
+		}
+		path := strings.TrimSpace(in.Path)
+		if strings.EqualFold(path, "screen") {
+			if ts.Desktop == nil {
+				return `{"error":"this machine has no screen"}`, "send_to_phone: no screen"
+			}
+			var err error
+			if path, err = ts.Desktop.CaptureScreenPNG(""); err != nil {
+				return errJSON(err), "screen capture failed: " + err.Error()
+			}
+		}
+		if err := ts.Send(ctx, path); err != nil {
+			return errJSON(err), "send_to_phone FAILED: " + err.Error()
+		}
+		return `{"ok":true,"sent":true}`, fmt.Sprintf("sent %s to the phone", filepath.Base(path))
+
 	case "pc_audio":
 		var in struct {
 			Action        string `json:"action"`

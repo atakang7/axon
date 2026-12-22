@@ -37,10 +37,34 @@ type message struct {
 	ReplyTo *message  `json:"reply_to_message"`
 	Voice   *fileRef  `json:"voice"`
 	Photo   []fileRef `json:"photo"` // the same picture, smallest first
+	File    *fileRef  `json:"document"`
+	Audio   *fileRef  `json:"audio"`
+	Video   *fileRef  `json:"video"`
+	Note    *fileRef  `json:"video_note"`
+	Album   string    `json:"media_group_id"` // sent together: one message each
+
+	rest []*message // the others of its album
+}
+
+// attached is everything the user sent with the words, but not a voice note.
+func (m *message) attached() (out []fileRef) {
+	if n := len(m.Photo); n > 0 {
+		out = append(out, m.Photo[n-1])
+	}
+	for _, f := range []*fileRef{m.File, m.Audio, m.Video, m.Note} {
+		if f != nil {
+			out = append(out, *f)
+		}
+	}
+	for _, r := range m.rest {
+		out = append(out, r.attached()...)
+	}
+	return out
 }
 
 type fileRef struct {
-	ID string `json:"file_id"`
+	ID   string `json:"file_id"`
+	Name string `json:"file_name"`
 }
 
 type reaction struct {
@@ -79,15 +103,25 @@ func (b Bot) send(ctx context.Context, chat int64, text string, replyTo int64, a
 }
 
 func (b Bot) sendPhoto(ctx context.Context, chat int64, png []byte, caption string) (int64, error) {
+	return b.upload(ctx, chat, "sendPhoto", "photo", "result.png", png, caption)
+}
+
+func (b Bot) sendFile(ctx context.Context, chat int64, name string, data []byte) (int64, error) {
+	return b.upload(ctx, chat, "sendDocument", "document", name, data, "")
+}
+
+func (b Bot) upload(ctx context.Context, chat int64, method, field, name string, data []byte, caption string) (int64, error) {
 	var body bytes.Buffer
 	mw := multipart.NewWriter(&body)
 	mw.WriteField("chat_id", strconv.FormatInt(chat, 10))
-	mw.WriteField("caption", clip(caption, 1024))
-	f, _ := mw.CreateFormFile("photo", "result.png")
-	f.Write(png)
+	if caption != "" {
+		mw.WriteField("caption", clip(caption, 1024))
+	}
+	f, _ := mw.CreateFormFile(field, name)
+	f.Write(data)
 	mw.Close()
 	var m message
-	err := b.post(ctx, "sendPhoto", mw.FormDataContentType(), &body, &m)
+	err := b.post(ctx, method, mw.FormDataContentType(), &body, &m)
 	return m.ID, err
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -70,5 +71,26 @@ func TestAnUnclearSoundOrderChangesNothing(t *testing.T) {
 		if out, _ := ts.Execute(context.Background(), "pc_audio", args); !strings.Contains(out, "error") {
 			t.Errorf("%s answered %s", args, out)
 		}
+	}
+}
+
+// "Send me my screen" exists only where the user is on the phone.
+func TestSendingToThePhone(t *testing.T) {
+	has := func(ts *Toolset) bool {
+		return slices.ContainsFunc(ts.Definitions(), func(d ToolDef) bool { return d.Name == "send_to_phone" })
+	}
+	sent := ""
+	here, away := &Toolset{}, &Toolset{Send: func(_ context.Context, p string) error { sent = p; return nil }}
+	if has(here) || !has(away) || has(here) {
+		t.Error("offered in the wrong place")
+	}
+	if out, _ := here.Execute(context.Background(), "send_to_phone", `{"path":"/x"}`); !strings.Contains(out, "error") {
+		t.Error(out)
+	}
+	if out, _ := away.Execute(context.Background(), "send_to_phone", `{"path":"/x/plan.pdf"}`); sent != "/x/plan.pdf" || !strings.Contains(out, `"sent":true`) {
+		t.Errorf("sent %q: %s", sent, out)
+	}
+	if out, _ := away.Execute(context.Background(), "send_to_phone", `{"path":"screen"}`); !strings.Contains(out, "no screen") {
+		t.Error(out)
 	}
 }

@@ -63,7 +63,7 @@ func newTelegram(t *testing.T) *telegram {
 			io.WriteString(w, `{"ok":true,"result":{"username":"my_axon_bot"}}`)
 		case "getFile":
 			io.WriteString(w, `{"ok":true,"result":{"file_path":"a.bin"}}`)
-		case "sendMessage", "sendPhoto":
+		case "sendMessage", "sendPhoto", "sendDocument":
 			time.Sleep(slow)
 			json.NewEncoder(w).Encode(map[string]any{"ok": true, "result": map[string]any{"message_id": id}})
 		default:

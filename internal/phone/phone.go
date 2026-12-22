@@ -19,6 +19,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/atakang7/axon/v2/internal/atomicfile"
 
@@ -46,8 +47,8 @@ type Phone struct {
 	Picture func(context.Context, feedback.News) []byte
 	// Told is called with each line the user got here. Optional.
 	Told func(line string)
-	// File is where the pairing is kept, and Pictures where the user's
-	// photos go.
+	// File is where the pairing is kept, and Pictures where the photos and
+	// files the user sends go.
 	File, Pictures string
 	Base           string // another Bot API server; default Telegram's own
 
@@ -71,7 +72,10 @@ type result struct {
 	Machine string `json:"machine,omitempty"`
 }
 
-const keepSent = 300 // messages that can still be replied to
+const (
+	keepSent  = 300 // messages that can still be replied to
+	keepFiles = 30 * 24 * time.Hour
+)
 
 var (
 	grace     = time.Minute     // how long the computer has to tell the news first
@@ -80,6 +84,7 @@ var (
 	pause     = 3 * time.Second // after a failed call
 
 	typingEvery = 4 * time.Second
+	albumWait   = time.Second
 )
 
 // Run serves the paired chat until ctx ends, and waits for a pairing if there
@@ -119,8 +124,21 @@ func (p *Phone) serve(ctx context.Context, bot Bot, pair Pairing) {
 			sleep(ctx, pause)
 			continue
 		}
-		for _, u := range ups {
-			after = u.ID
+		for len(ups) > 0 && inAlbum(ups[len(ups)-1]) { // more of it may be on its way
+			more, err := bot.poll(ctx, ups[len(ups)-1].ID, albumWait)
+			if err != nil || len(more) == 0 {
+				break
+			}
+			ups = append(ups, more...)
+		}
+		for i := 0; i < len(ups); i++ {
+			u := ups[i]
+			for i+1 < len(ups) && inAlbum(u) && inAlbum(ups[i+1]) &&
+				u.Message.Album == ups[i+1].Message.Album && u.Message.Chat.ID == ups[i+1].Message.Chat.ID {
+				i++
+				u.Message.rest = append(u.Message.rest, ups[i].Message)
+			}
+			after = ups[i].ID
 			p.save(func(pr *Pairing) { pr.After = after }) // first: never do a thing twice
 			switch {
 			case u.Message != nil && u.Message.Chat.ID == pair.Chat:
@@ -131,6 +149,8 @@ func (p *Phone) serve(ctx context.Context, bot Bot, pair Pairing) {
 		}
 	}
 }
+
+func inAlbum(u update) bool { return u.Message != nil && u.Message.Album != "" }
 
 // tell sends one piece of news, unless the user got it at the computer.
 func (p *Phone) tell(ctx context.Context, bot Bot, chat int64, n feedback.News) {
@@ -176,7 +196,18 @@ func (p *Phone) tell(ctx context.Context, bot Bot, chat int64, n feedback.News) 
 
 func (p *Phone) heard(ctx context.Context, bot Bot, m *message) {
 	text := strings.TrimSpace(m.Text + m.Caption)
-	say := func(line string, to int64) { _, _ = bot.send(ctx, m.Chat.ID, line, to, false) }
+	for _, r := range m.rest {
+		text = strings.TrimSpace(text + " " + r.Caption)
+	}
+	say := func(line string, to int64) {
+		// An answer took work to get: a short loss of the network must not eat it.
+		for range 20 {
+			if _, err := bot.send(ctx, m.Chat.ID, line, to, false); err == nil || refused(err) || ctx.Err() != nil {
+				return
+			}
+			sleep(ctx, pause)
+		}
+	}
 	if m.Voice != nil {
 		if p.Hear == nil {
 			say("I can't hear voice notes yet. Your keyboard's microphone works.", m.ID)
@@ -191,15 +222,23 @@ func (p *Phone) heard(ctx context.Context, bot Bot, m *message) {
 			return
 		}
 	}
-	if len(m.Photo) > 0 {
-		at, err := p.keep(ctx, bot, m.Photo[len(m.Photo)-1].ID)
-		if err != nil {
-			say("That picture didn't come through. Could you send it again?", m.ID)
-			return
+	if files := m.attached(); len(files) > 0 {
+		var kept []string
+		for _, f := range files {
+			at, err := p.keep(ctx, bot, f)
+			if err != nil {
+				say("That file didn't come through. Telegram lets me have up to 20 MB. Could you send it again?", m.ID)
+				return
+			}
+			kept = append(kept, at)
 		}
-		text = strings.TrimSpace(text + "\n\nThe user sent this picture with it: " + at)
+		text = strings.TrimSpace(text + "\n\nThe user sent this with it: " + strings.Join(kept, ", "))
 	}
-	if text == "" || strings.HasPrefix(text, "/start") {
+	if strings.HasPrefix(text, "/start") {
+		return
+	}
+	if text == "" {
+		say("I can't do anything with that. Words, voice notes, pictures and files work.", m.ID)
 		return
 	}
 
@@ -254,16 +293,78 @@ func (p *Phone) reacted(ctx context.Context, bot Bot, r *reaction) {
 	}
 }
 
-func (p *Phone) keep(ctx context.Context, bot Bot, id string) (string, error) {
-	data, err := bot.download(ctx, id)
+// keep stores a file the user sent, under its own name if it has one.
+func (p *Phone) keep(ctx context.Context, bot Bot, f fileRef) (string, error) {
+	data, err := bot.download(ctx, f.ID)
 	if err != nil {
 		return "", err
 	}
 	if err := os.MkdirAll(p.Pictures, 0o700); err != nil {
 		return "", err
 	}
-	at := filepath.Join(p.Pictures, time.Now().Format("20060102-150405.000")+".jpg")
+	p.tidy()
+	at := filepath.Join(p.Pictures, time.Now().Format("20060102-150405.000000")+cleanName(f.Name))
 	return at, os.WriteFile(at, data, 0o600)
+}
+
+// cleanName is the end of a kept file's name: what the sender called it, with
+// nothing in it that means something to a computer.
+func cleanName(name string) string {
+	name = strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || strings.ContainsRune(".-_", r) {
+			return r
+		}
+		return '-'
+	}, filepath.Base(strings.ReplaceAll(name, `\`, "/")))
+	if r := []rune(name); len(r) > 60 {
+		name = string(r[len(r)-60:]) // the end says what kind of file it is
+	}
+	if name == "." || name == "-" || name == "" {
+		return ".jpg"
+	}
+	return "-" + name
+}
+
+// tidy lets go of what was sent more than keepFiles ago.
+func (p *Phone) tidy() {
+	entries, _ := os.ReadDir(p.Pictures)
+	for _, e := range entries {
+		if info, err := e.Info(); err == nil && info.Mode().IsRegular() && time.Since(info.ModTime()) > keepFiles {
+			_ = os.Remove(filepath.Join(p.Pictures, e.Name()))
+		}
+	}
+}
+
+// Send gives the user a file from this computer, as a picture if it is one.
+func (p *Phone) Send(ctx context.Context, path string) error {
+	p.mu.Lock()
+	pair := p.pair
+	p.mu.Unlock()
+	if pair.Chat == 0 {
+		return errors.New("no phone is connected")
+	}
+	info, err := os.Stat(path)
+	switch {
+	case err != nil:
+		return err
+	case !info.Mode().IsRegular():
+		return errors.New("only a file can be sent")
+	case info.Size() > 50<<20:
+		return errors.New("Telegram takes files up to 50 MB")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	bot := Bot{Token: pair.Token, Base: p.Base}
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".png", ".jpg", ".jpeg", ".webp":
+		if _, err = bot.sendPhoto(ctx, pair.Chat, data, ""); err == nil || !refused(err) {
+			return err
+		} // too large or too long for a picture
+	}
+	_, err = bot.sendFile(ctx, pair.Chat, filepath.Base(path), data)
+	return err
 }
 
 // sendAbout sends a message and keeps what it is about.
