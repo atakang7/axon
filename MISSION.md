@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- "Stop everything" stopped the computer that heard it and then listed who was still working elsewhere. The user has one Axon, so it now stops the workers on every computer, at once, and names only the computers it could not reach. "Stop everything on the lab" still means the lab.
+
 - Breaking off a worker in the middle of checked work counted as "finished": the checker went on to judge half a job. Now breaking off either of the two ends the checked work, nothing half done is told as an outcome, and the builder is still there for whatever is said next.
 
 - `axon update` asked the AI a question before it let a new version in. So somebody without a key, over their limit or offline could not update, and paid for it otherwise. The updates that go in by themselves never did this, so they and this one now check the same: the right file, and that it starts.

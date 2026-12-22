@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/atakang7/axon/v2/internal/control"
@@ -72,7 +74,7 @@ func (c *Coordinator) Definitions() []tool.Def {
 				"type": "object",
 				"properties": map[string]any{
 					"action":       map[string]any{"type": "string", "enum": []string{"list", "remind", "spawn", "steer", "queue", "interrupt", "configure", "stop"}},
-					"agent_id":     map[string]any{"type": "string", "description": "Worker name, project or ID as listed. Leave out when the user names none: the one that is working is meant. For stop also a timer's name or ID, or 'timers' for all of them. 'all' for stop only if they said everything: it stops the workers and leaves timers"},
+					"agent_id":     map[string]any{"type": "string", "description": "Worker name, project or ID as listed. Leave out when the user names none: the one that is working is meant. For stop also a timer's name or ID, or 'timers' for all of them. 'all' for stop only if they said everything: it stops the workers on every machine, unless one is named, and leaves timers"},
 					"name":         map[string]any{"type": "string", "description": "Short worker name on spawn (e.g. 'vlog', 'dad-music'), or what remind is for (e.g. 'pasta')"},
 					"seconds":      map[string]any{"type": "integer", "description": "For remind: how long from now (600 for 10 minutes)"},
 					"runner":       map[string]any{"type": "string", "description": "Which coding agent, by the name the user gave it. Only if the user named one. Otherwise leave it out: Axon picks by what each has done so far"},
@@ -315,16 +317,52 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 	}
 }
 
-// stopAll stops everyone on one machine, and says who still runs elsewhere, so
-// "I stopped everything" is never said when it is not so.
+// stopAll stops everyone: on the machine the user named, or wherever somebody
+// works. It says who still runs, so "I stopped everything" is never said when
+// it is not so.
 func (c *Coordinator) stopAll(ctx context.Context, machine string) (string, string) {
 	cp, name, err := c.machine(ctx, machine)
-	if err == nil {
-		err = cp.Stop(ctx, "all")
-	}
 	if err != nil {
 		return errJSON(err), "stop FAILED: " + err.Error()
 	}
+	planes, away := map[string]control.ControlPlane{name: cp}, []string{}
+	if all, err := c.overview(ctx, true); err == nil && strings.TrimSpace(machine) == "" && c.Resolve != nil {
+		for _, p := range all.Peers {
+			if p.Local {
+				continue
+			}
+			if there, got := c.Resolve(p.Name); p.Online && there != nil && strings.EqualFold(got, p.Name) {
+				planes[got] = there
+			} else {
+				away = append(away, p.Name)
+			}
+		}
+	}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	var failed []error
+	stopped := []string{}
+	for on, there := range planes {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			err := there.Stop(ctx, "all")
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil {
+				failed, away = append(failed, fmt.Errorf("%s: %w", on, err)), append(away, on)
+				return
+			}
+			stopped = append(stopped, on)
+		}()
+	}
+	wg.Wait()
+	if len(stopped) == 0 {
+		err := errors.Join(failed...)
+		return errJSON(err), "stop FAILED: " + err.Error()
+	}
+	sort.Strings(stopped)
+	sort.Strings(away)
 	left, ringing := []string{}, []string{}
 	if all, err := c.overview(ctx, true); err == nil {
 		for _, a := range all.Agents {
@@ -336,8 +374,8 @@ func (c *Coordinator) stopAll(ctx context.Context, machine string) (string, stri
 			}
 		}
 	}
-	b, _ := json.Marshal(map[string]any{"ok": true, "stopped": "all on " + name, "still_working_elsewhere": left, "timers_still_running": ringing})
-	return string(b), "stopped all on " + name
+	b, _ := json.Marshal(map[string]any{"ok": true, "stopped_all_on": stopped, "not_reached": away, "still_working": left, "timers_still_running": ringing})
+	return string(b), "stopped all on " + strings.Join(stopped, ", ")
 }
 
 func (c *Coordinator) execBoardCards(ctx context.Context, rawArgs string) (string, string) {

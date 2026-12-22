@@ -100,6 +100,12 @@ func TestWhoTheUserMeans(t *testing.T) {
 	if out := do(`{"action":"stop","agent_id":"all","machine":"pc"}`); !strings.Contains(out, "blog") || strings.Contains(out, "shop") || working(t, pc) != "" {
 		t.Errorf("stop all said %s, working %q", out, working(t, pc))
 	}
+	// Without a machine it means every one, whichever heard it.
+	start(t, pc, "shop")
+	if out := do(`{"action":"stop","agent_id":"all"}`); !strings.Contains(out, `"stopped_all_on":["lab","pc"]`) || working(t, pc)+working(t, lab) != "" {
+		t.Errorf("stop everything said %s, working %q %q", out, working(t, pc), working(t, lab))
+	}
+	start(t, lab, "blog")
 	// By its project, on another machine.
 	if out := do(`{"action":"stop","agent_id":"Blog-App"}`); !strings.Contains(out, `"ok":true`) || working(t, lab) != "" {
 		t.Errorf("stopping by project said %s, working %q", out, working(t, lab))
