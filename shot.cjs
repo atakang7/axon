@@ -92,7 +92,7 @@ const done = (o) => { console.log(JSON.stringify(o)); if (cdp) process.exit(0); 
     if (cdp) await send("Emulation.setFocusEmulationEnabled", { enabled: true }, sessionId); // animations run in covered windows too
     if (mobile) await send("Emulation.setTouchEmulationEnabled", { enabled: true }, sessionId);
     await send("Page.navigate", { url }, sessionId);
-    for (let i = 0; i < 65 && !loaded; i++) {
+    for (const until = Date.now() + 5000; !loaded && Date.now() < until;) {
       if (domReadyAt && Date.now() - domReadyAt >= 2000) break;
       await sleep(100);
     }
@@ -104,7 +104,7 @@ const done = (o) => { console.log(JSON.stringify(o)); if (cdp) process.exit(0); 
       if (inflight.size === 0 && Date.now() - netAt >= 600) break;
     }
     if (loaded || domReadyAt) await sleep(Number(waitMs) || 1500);
-    if (!loaded && !domReadyAt) problems.push("load event not fired after 6.5s (a resource is hanging); shot taken anyway");
+    if (!loaded && !domReadyAt) problems.push("load event not fired after 5s (a resource is hanging); shot taken anyway");
     let evalOut;
     const evalExpr = process.env.AXON_SHOT_EVAL;
     if (evalExpr) {

@@ -202,8 +202,11 @@ func pythonCommand() string {
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			err := exec.CommandContext(ctx, name, "-c", "import sys").Run()
+			slow := ctx.Err() != nil
 			cancel()
-			if err == nil {
+			// The stub fails at once. One that is still starting is a real
+			// Python on a busy machine, and this answer is kept for good.
+			if err == nil || slow {
 				pythonName = name
 				return
 			}

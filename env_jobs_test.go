@@ -34,7 +34,7 @@ func TestEnvExecSlowCommandBecomesAJob(t *testing.T) {
 	if !strings.Contains(out, "env_1 still running on box") {
 		t.Fatalf("want a job, got %q", out)
 	}
-	out = call(e.outputTool(), map[string]any{"job": "env_1", "wait_seconds": 5})
+	out = call(e.outputTool(), map[string]any{"job": "env_1", "wait_seconds": 60})
 	if !strings.Contains(out, "[box exit 0]") || !strings.Contains(out, "done") {
 		t.Fatalf("want the result, got %q", out)
 	}

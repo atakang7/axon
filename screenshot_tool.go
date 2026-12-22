@@ -176,7 +176,7 @@ func (p *shotProgress) Write(b []byte) (int, error) {
 }
 
 // maxShotWait caps wait_ms; shotBudget is the whole call's time: Chrome start,
-// up to 6.5s of loading, up to 6s for the network to go quiet, the wait, an
+// up to 5s of loading, up to 6s for the network to go quiet, the wait, an
 // 8s eval and a 15s capture, plus slack.
 // A fixed 30s killed every call that asked for a long wait (25s wait + load).
 const maxShotWait = 60000

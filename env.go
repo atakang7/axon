@@ -683,7 +683,10 @@ func (e *Envs) probe(ctx context.Context, addrs []string) []EnvStatus {
 		order = map[string]int{}
 		wg    sync.WaitGroup
 	)
-	probe := &http.Client{Timeout: 700 * time.Millisecond}
+	// An address with nobody there is given up on quickly. One that accepted
+	// the connection is a machine that may only be busy, so it gets longer.
+	transport := &http.Transport{DialContext: (&net.Dialer{Timeout: 700 * time.Millisecond}).DialContext, DisableKeepAlives: true}
+	probe := &http.Client{Transport: transport, Timeout: 4 * time.Second}
 	for i, a := range dedupe(addrs) {
 		wg.Add(1)
 		go func(i int, addr string) {
