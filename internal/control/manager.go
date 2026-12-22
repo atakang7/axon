@@ -34,7 +34,7 @@ type Manager struct {
 	store     *state.Store
 	proofHook ProofHook
 	checked   func(context.Context, SpawnSpec) (AgentState, error)
-	goOn      func(context.Context, string) (bool, error)
+	goOn      func(ctx context.Context, agentID, words string) (bool, error)
 	timers    *timers.Store
 	copies    *undo.Store
 	workDir   func(AgentState) string
@@ -144,9 +144,10 @@ func (m *Manager) SetProofHook(fn ProofHook) {
 }
 
 // SetChecked registers who runs work that is to be checked (SpawnSpec.Check).
-// goOn goes on with an agent's checked work that ended before it was right,
-// and reports whether there was any.
-func (m *Manager) SetChecked(fn func(context.Context, SpawnSpec) (AgentState, error), goOn func(ctx context.Context, agentID string) (bool, error)) {
+// goOn hands the user's words to an agent whose checked work ended, so that what
+// it changes then is checked too, and reports whether there was any. No words
+// are a plain yes, which only means work that ended before it was right.
+func (m *Manager) SetChecked(fn func(context.Context, SpawnSpec) (AgentState, error), goOn func(ctx context.Context, agentID, words string) (bool, error)) {
 	m.mu.Lock()
 	m.checked, m.goOn = fn, goOn
 	m.mu.Unlock()

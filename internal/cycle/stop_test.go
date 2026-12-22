@@ -3,12 +3,16 @@ package cycle
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/atakang7/axon/v2/internal/control"
+	"github.com/atakang7/axon/v2/internal/undo"
 )
 
 // patientWorker works until it is told to stop.
@@ -150,32 +154,42 @@ func TestCheckedWorkThatBreaksIsTold(t *testing.T) {
 }
 
 // Work that ended before it was right goes on with one yes, and is still
-// checked. Nothing starts when the user leaves it as it is.
-func TestAYesGoesOnWithCheckedWork(t *testing.T) {
+// checked. So is whatever else an answer changes; one that changes nothing is
+// only answered.
+func TestAnswersToCheckedWorkAreCheckedToo(t *testing.T) {
 	for _, c := range []struct {
 		end   string // how the first try ends
 		reply control.CardReply
-		on    bool
+		on    string // what the builder is told to go on with
 	}{
-		{"restart", control.CardReply{Text: "yes"}, true},
-		{"restart", control.CardReply{Action: "approve"}, true},
-		{"wrong", control.CardReply{Text: "Keep going!"}, true},
-		{"broken", control.CardReply{Text: "try again"}, true},
-		{"wrong", control.CardReply{Text: "leave it as it is"}, false},
-		{"wrong", control.CardReply{Text: "keep it"}, false},
-		{"wrong", control.CardReply{Action: "approve"}, false},
+		{"restart", control.CardReply{Text: "yes"}, "go on"},
+		{"restart", control.CardReply{Action: "approve"}, "go on"},
+		{"wrong", control.CardReply{Text: "Keep going!"}, "go on"},
+		{"broken", control.CardReply{Text: "try again"}, "go on"},
+		{"wrong", control.CardReply{Text: "yes, and make a file"}, "make a file"},
+		{"right", control.CardReply{Text: "now make a file"}, "make a file"},
+		{"wrong", control.CardReply{Text: "leave it as it is"}, ""},
+		{"wrong", control.CardReply{Text: "keep it"}, ""},
+		{"right", control.CardReply{Text: "nice, what does it do?"}, ""},
+		{"wrong", control.CardReply{Action: "approve"}, ""},
 	} {
 		t.Run(c.end+" "+c.reply.Text+c.reply.Action, func(t *testing.T) {
 			ctx := context.Background()
 			var again atomic.Bool // the first try is over
 			built := make(chan string, 20)
+			dir := t.TempDir()
 			mgr := control.NewManager("m", func(_ context.Context, s control.SpawnSpec, _ string) (control.WorkerHandle, error) {
 				return funcWorker(func(p string) (string, error) {
 					switch {
 					case s.Role != RoleVerifier:
+						if strings.Contains(p, "make a file") {
+							if err := os.WriteFile(filepath.Join(dir, "new"), []byte("x"), 0o600); err != nil {
+								t.Error(err)
+							}
+						}
 						built <- p
 						return "built", nil
-					case again.Load():
+					case again.Load() || c.end == "right":
 						return "VERDICT: PASS", nil
 					case c.end == "broken":
 						return "", errors.New("out of credit")
@@ -184,7 +198,11 @@ func TestAYesGoesOnWithCheckedWork(t *testing.T) {
 				}), nil
 			})
 			defer mgr.Stop(ctx, "all")
-			b, err := mgr.Spawn(ctx, control.SpawnSpec{Name: "shop", Cwd: t.TempDir()})
+			mgr.KeepCopies(&undo.Store{Dir: t.TempDir()}, nil)
+			mgr.SetProofHook(func(_ context.Context, st control.AgentState, turn control.Turn) *control.WorkCard {
+				return &control.WorkCard{AgentID: st.ID, Headline: "I say " + turn.Reply}
+			})
+			b, err := mgr.Spawn(ctx, control.SpawnSpec{Name: "shop", Cwd: dir})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -197,15 +215,17 @@ func TestAYesGoesOnWithCheckedWork(t *testing.T) {
 			mgr.SetChecked(eng.Start, eng.GoOn)
 			mgr.TellCutOff(eng.CutOff())
 			if c.end != "restart" {
-				if _, err := mgr.Spawn(ctx, control.SpawnSpec{Name: "shop", InitialPrompt: "make it blue", Check: &control.Check{Rounds: 1}}); err != nil {
+				if _, err := mgr.Spawn(ctx, control.SpawnSpec{Name: "shop", Cwd: dir, InitialPrompt: "make it blue", Check: &control.Check{Rounds: 1}}); err != nil {
 					t.Fatal(err)
 				}
 			}
 			eventually(t, "the first try ends", func() bool { return eng.Running() == 0 && eng.List()[0].Status != StatusRunning })
 			cards, _ := mgr.ListCards(ctx, false)
+			cards = shown(cards)
 			if len(cards) != 1 {
 				t.Fatalf("the user is told %+v", cards)
 			}
+			ended := eng.List()[0].Status
 			for len(built) > 0 {
 				<-built
 			}
@@ -214,19 +234,36 @@ func TestAYesGoesOnWithCheckedWork(t *testing.T) {
 				t.Fatal(err)
 			}
 			heard := <-built
-			if !c.on {
-				if strings.Contains(heard, "Goal:") || eng.List()[0].Status == StatusRunning || eng.List()[0].Status == StatusPassed {
-					t.Fatalf("it went on: %q", heard)
+			if c.on == "" {
+				eventually(t, "the user is answered", func() bool {
+					all, _ := mgr.ListCards(ctx, false)
+					l := shown(all)
+					return len(l) == 2 && l[0].Headline == "I say built" && l[0].Status == control.CardOpen
+				})
+				if st := eng.List()[0]; st.Status != ended || st.Goal != "make it blue" {
+					t.Errorf("it is now %+v", st)
 				}
 				return
+			}
+			if !strings.Contains(heard, c.on) {
+				t.Errorf("the builder heard %q", heard)
 			}
 			if !strings.Contains(heard, "Goal: make it blue") || c.end == "wrong" && !strings.Contains(heard, "the footer is red") {
 				t.Errorf("the builder heard %q", heard)
 			}
-			eventually(t, "it is right now", func() bool { return eng.List()[0].Status == StatusPassed })
+			eventually(t, "it is right now", func() bool {
+				all, _ := mgr.ListCards(ctx, false)
+				l := shown(all)
+				return eng.List()[0].Status == StatusPassed && len(l) == 2 && strings.Contains(l[0].Headline, "is done and checked")
+			})
 			if l := eng.List(); len(l) != 1 {
 				t.Errorf("%d works, not one", len(l))
 			}
 		})
 	}
+}
+
+// shown is what the user sees of the cards.
+func shown(cards []control.WorkCard) []control.WorkCard {
+	return slices.DeleteFunc(cards, func(c control.WorkCard) bool { return c.Status == control.CardRound })
 }

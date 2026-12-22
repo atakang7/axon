@@ -214,7 +214,7 @@ func (m *Manager) ReplyCard(ctx context.Context, cardID string, reply CardReply)
 		}
 		if plainYes(text) {
 			for _, id := range card.With {
-				if err := m.agree(ctx, id, SendRequest{Prompt: text, Mode: ModeQueue}); err != nil && !errors.Is(err, ErrNotFound) {
+				if err := m.answer(ctx, id, "", SendRequest{Prompt: text, Mode: ModeQueue}); err != nil && !errors.Is(err, ErrNotFound) {
 					return WorkCard{}, fmt.Errorf("control: the reply did not reach every agent: %w", err)
 				}
 			}
@@ -253,14 +253,14 @@ func (m *Manager) ReplyCard(ctx context.Context, cardID string, reply CardReply)
 	return card, nil
 }
 
-// agree tells an agent that the user wants it to go on. Work that was to be
-// checked is still to be checked.
-func (m *Manager) agree(ctx context.Context, agentID string, req SendRequest) error {
+// answer gives an agent the user's answer. Work that was to be checked is still
+// to be checked. No words are a plain yes.
+func (m *Manager) answer(ctx context.Context, agentID, words string, req SendRequest) error {
 	m.mu.RLock()
 	goOn := m.goOn
 	m.mu.RUnlock()
 	if goOn != nil {
-		if took, err := goOn(ctx, agentID); took || err != nil {
+		if took, err := goOn(ctx, agentID, words); took || err != nil {
 			return err
 		}
 	}
@@ -319,10 +319,14 @@ func (m *Manager) deliver(ctx context.Context, card WorkCard, reply CardReply) (
 	}
 	var err error
 	// To approve what is still wrong is to take it as it is.
-	if plainYes(reply.Text) || approved && card.VerifyStatus != "fail" {
-		err = m.agree(ctx, card.AgentID, req)
-	} else {
+	if approved && card.VerifyStatus == "fail" {
 		_, err = m.Send(ctx, card.AgentID, req)
+	} else {
+		words := text
+		if approved || plainYes(text) {
+			words = ""
+		}
+		err = m.answer(ctx, card.AgentID, words, req)
 	}
 	gone := errors.Is(err, ErrNotFound) || errors.Is(err, ErrAlreadyEnded)
 	if !gone || approved {

@@ -152,14 +152,15 @@ const cutOff = "interrupted_by_restart"
 // CutOff is the work that the last restart ended: the agent and its goal.
 func (e *Engine) CutOff() map[string]string { return e.cut }
 
-// GoOn goes on with the last Cycle of a builder, if that ended before the work
-// was right: a restart ended it, something broke, or the rounds ran out. What
-// is made then is checked like before.
-func (e *Engine) GoOn(ctx context.Context, builderID string) (bool, error) {
+// GoOn goes on with the last Cycle of a builder, with what the user said about
+// it. No words are a plain yes, and mean only work that ended before it was
+// right: a restart ended it, something broke, or the rounds ran out. What the
+// builder changes then is checked like before.
+func (e *Engine) GoOn(ctx context.Context, builderID, words string) (bool, error) {
 	var mc *managedCycle
 	for _, st := range e.List() { // newest first
 		if st.BuilderAgentID == builderID {
-			if st.Status == StatusError || st.Status == StatusNeedsHuman || st.Phase == cutOff {
+			if words != "" || st.Status == StatusError || st.Status == StatusNeedsHuman || st.Phase == cutOff {
 				e.mu.RLock()
 				mc = e.cycles[st.ID]
 				e.mu.RUnlock()
@@ -181,6 +182,14 @@ func (e *Engine) GoOn(ctx context.Context, builderID string) (bool, error) {
 	if st.Status == StatusRunning {
 		return true, nil
 	}
+	first := "The user wants you to go on with this work, which ended before it was right. See what is there already."
+	if words != "" {
+		first = "The user looked at the result and says: " + words + "\nDo what they want now, which may be nothing. What was asked before:"
+	}
+	first += "\nGoal: " + st.Goal
+	if n := len(st.Rounds); n > 0 && st.Rounds[n-1].VerifierVerdict == "REVISE" {
+		first += "\n\nWhat the check last found wrong:\n" + st.Rounds[n-1].VerifierNotes
+	}
 	verifier, err := e.hire(ctx, builder, control.Check{Runner: st.Verifier.Runner, Machine: st.Verifier.Machine, Model: st.Verifier.Model})
 	mc.mu.Lock()
 	if err != nil {
@@ -189,16 +198,19 @@ func (e *Engine) GoOn(ctx context.Context, builderID string) (bool, error) {
 		return true, err
 	}
 	mc.state.VerifierAgentID = verifier.id
+	if words != "" {
+		mc.state.Goal += "\nLater the user said: " + words
+	}
 	mc.state.CurrentRound, mc.state.Phase = 1, "building"
 	mc.state.FinalCardID, mc.state.LastError = "", ""
 	mc.state.UpdatedAt = time.Now()
 	mc.mu.Unlock()
 	e.save()
-	first := "The user wants you to go on with this work, which ended before it was right. See what is there already.\nGoal: " + st.Goal
-	if n := len(st.Rounds); n > 0 && st.Rounds[n-1].VerifierVerdict == "REVISE" {
-		first += "\n\nWhat the check last found wrong:\n" + st.Rounds[n-1].VerifierNotes
+	var was *State
+	if words != "" {
+		was = &st
 	}
-	go e.runLoop(context.Background(), mc, member{e.local, builderID}, verifier, first)
+	go e.runLoop(context.Background(), mc, member{e.local, builderID}, verifier, first, was)
 	return true, nil
 }
 
@@ -304,7 +316,7 @@ func (e *Engine) Start(ctx context.Context, spec control.SpawnSpec) (control.Age
 	e.cycles[mc.state.ID] = mc
 	e.mu.Unlock()
 	e.save()
-	go e.runLoop(context.Background(), mc, member{e.local, builder.ID}, verifier, "Goal: "+goal)
+	go e.runLoop(context.Background(), mc, member{e.local, builder.ID}, verifier, "Goal: "+goal, nil)
 	builder.Status = control.StatusWorking
 	return builder, nil
 }
@@ -355,7 +367,10 @@ func (e *Engine) giveUp(mc *managedCycle, builder member, prev *control.WorkCard
 	e.end(mc, StatusError, "error", card.ID, fmt.Sprintf("round %d: %v", round, err))
 }
 
-func (e *Engine) runLoop(ctx context.Context, mc *managedCycle, builder, verifier member, first string) {
+// runLoop has the builder build and the verifier check until the work is right
+// or the rounds run out. was is how the Cycle stood before the user said
+// something about it, which may ask for nothing.
+func (e *Engine) runLoop(ctx context.Context, mc *managedCycle, builder, verifier member, first string, was *State) {
 	mc.mu.Lock()
 	specSnap := mc.state
 	mc.mu.Unlock()
@@ -366,7 +381,7 @@ func (e *Engine) runLoop(ctx context.Context, mc *managedCycle, builder, verifie
 		specSnap.ID, specSnap.MaxRounds, first,
 	)
 
-	var lastCard *control.WorkCard
+	lastCard := latestCardForAgent(ctx, builder, builder.id)
 
 	for round := 1; round <= specSnap.MaxRounds; round++ {
 		mc.mu.Lock()
@@ -384,7 +399,19 @@ func (e *Engine) runLoop(ctx context.Context, mc *managedCycle, builder, verifie
 		}
 
 		// Grab latest WorkCard emitted for Builder (from ProofHook or manual PublishCard).
+		older := lastCard
 		lastCard = latestCardForAgent(ctx, builder, builder.id)
+
+		if was != nil && round == 1 && (older == nil || lastCard == nil || older.ID != lastCard.ID) && changedNothing(lastCard) {
+			card := *lastCard // hidden so far, as a step
+			card.ID, card.CycleID = "", specSnap.ID
+			card, _ = builder.PublishCard(ctx, card)
+			mc.mu.Lock()
+			mc.state.Goal = was.Goal
+			mc.mu.Unlock()
+			e.end(mc, was.Status, was.Phase, card.ID, was.LastError)
+			return
+		}
 
 		mc.mu.Lock()
 		mc.state.Phase = "verifying"
@@ -507,6 +534,12 @@ func (e *Engine) runAndWaitTurn(ctx context.Context, who, partner member, prompt
 			return cur, errors.New("its machine restarted in the middle of the work")
 		}
 	}
+}
+
+// changedNothing is whether it is certain that a turn left every file alone, and
+// said so.
+func changedNothing(c *control.WorkCard) bool {
+	return c != nil && c.Before != "" && c.Before == c.After && c.Checked != control.NothingChanged
 }
 
 func latestCardForAgent(ctx context.Context, cp control.ControlPlane, agentID string) *control.WorkCard {
