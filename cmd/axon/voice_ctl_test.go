@@ -110,7 +110,7 @@ func newWorld(t *testing.T) (*world, *voiceCtl) {
 			}
 			return strconv.Itoa(int(binary.LittleEndian.Uint16(wav[44:])) - 16384), nil
 		},
-		route: func(ctx context.Context, said string) (string, bool, error) {
+		streamTurn: func(_ context.Context, said string, _ func(voicePlayer)) ([]byte, error) {
 			id, _ := strconv.Atoi(said)
 			w.mu.Lock()
 			w.routed[id]++
@@ -119,9 +119,8 @@ func newWorld(t *testing.T) (*world, *voiceCtl) {
 			}
 			w.lastID = max(w.lastID, id)
 			w.mu.Unlock()
-			return "", true, nil
+			return nil, nil
 		},
-		direct: func(ctx context.Context, report string) (string, error) { return report, nil },
 		tts: func(ctx context.Context, text string, out func([]byte)) error {
 			w.ttsCalls.Add(1)
 			if w.ttsFail.Load() {
@@ -149,7 +148,6 @@ func newWorld(t *testing.T) (*world, *voiceCtl) {
 		},
 		sound:      func(int) {},
 		show:       func(vstate) {},
-		sent:       func() {},
 		saveFailed: func([]byte) {},
 	})
 	go c.run()

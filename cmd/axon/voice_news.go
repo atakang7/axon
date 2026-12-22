@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"strings"
 	"time"
 
+	"github.com/atakang7/axon/v2/internal/control"
 	"github.com/atakang7/axon/v2/internal/desk"
 	"github.com/atakang7/axon/v2/internal/feedback"
 )
@@ -73,4 +75,51 @@ func (j *voiceHub) tellNews(ctx context.Context, src newsSource, d newsDesk) {
 			return true
 		}})
 	})
+}
+
+// timerLine is what a finished timer says.
+func timerLine(label string) string {
+	if label = strings.TrimSpace(label); label == "" || strings.EqualFold(label, "timer") {
+		return "Your timer is done."
+	}
+	return "Time's up: " + label + "."
+}
+
+// watchWorking reports how many agents work, whenever that changes.
+func watchWorking(ctx context.Context, cp control.ControlPlane, show func(int)) {
+	last := 0
+	count := func() {
+		agents, err := cp.List(ctx)
+		n := 0
+		for _, a := range agents {
+			if a.Status == control.StatusWorking {
+				n++
+			}
+		}
+		if err == nil && n != last {
+			last = n
+			show(n)
+		}
+	}
+	for ctx.Err() == nil {
+		sctx, cancel := context.WithCancel(ctx)
+		if events, err := cp.Subscribe(sctx); err == nil {
+			count()
+			for ev := range events {
+				switch ev.Kind {
+				case control.EventAgentStarted, control.EventTurnStarted, control.EventTurnDone, control.EventAgentError, control.EventAgentStopped:
+					count()
+				}
+			}
+		}
+		cancel()
+		if last != 0 { // the daemon went away, and its agents with it
+			last = 0
+			show(0)
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(presenceEvery):
+		}
+	}
 }

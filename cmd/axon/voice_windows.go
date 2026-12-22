@@ -391,7 +391,7 @@ func runVoice(j *voiceHub, foreground bool) error {
 	c := newVoiceCtl(voicePortsFor(j))
 	j.ctl = c
 	j.ensureBrain(openPlayer)
-	hudShow, hudPending, hudSpeakLevel = hud.set, hud.addPending, c.speakLevel
+	hudShow, hudWorking, hudSpeakLevel = hud.set, hud.setWorking, c.speakLevel
 	go c.run()
 	go keepBenching(j)
 

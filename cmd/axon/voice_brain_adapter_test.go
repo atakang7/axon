@@ -42,7 +42,6 @@ func TestVoiceCtl_StreamTurnAndInstantTranscriptRetry(t *testing.T) {
 		newPlayer:  func(int) (voicePlayer, error) { return newFakeVoicePlayer(), nil },
 		sound:      func(int) {},
 		show:       func(vstate) {},
-		sent:       func() {},
 		saveFailed: func([]byte) {},
 	})
 	go c.run()

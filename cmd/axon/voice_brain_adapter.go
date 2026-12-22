@@ -348,9 +348,8 @@ func (j *voiceHub) ensureBrain(newPl func(rate int) (voicePlayer, error)) (*voic
 		j.deskTools = desk.NewDefaultToolset(func(label string, d time.Duration) {
 			if j.ctl != nil {
 				j.ctl.post(vevent{
-					kind:   evSpeak,
-					report: true,
-					text:   fmt.Sprintf("The user's %s timer (%s) just finished — gently let them know.", label, d.Round(time.Second)),
+					kind: evSpeak,
+					text: timerLine(label),
 				})
 			}
 		}, openRouterVisionChecker(j.key))

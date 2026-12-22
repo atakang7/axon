@@ -18,7 +18,7 @@ import (
 // the interface. Each piece of async work carries the op id it was started
 // under; when the op has moved on, its result is dropped unseen.
 //
-//	idle ─key down─▶ recording ─key up─▶ transcribing ─text─▶ routing ─sent─▶ idle
+//	idle ─key down─▶ recording ─key up─▶ transcribing ─text─▶ routing ─done─▶ idle
 //	                     │ empty/chord ▶ idle      │ fail ▶ error    └─say─▶ generating
 //	idle ◀─finished/stop─ playing ◀──first audio── generating ◀─agent reply/replay
 //	                      ▲  │ play/pause
@@ -87,14 +87,11 @@ type voicePorts struct {
 	startRec   func() (voiceRec, error)
 	warm       func() // open the API connection while the user speaks
 	stt        func(ctx context.Context, wav []byte) (string, error)
-	route      func(ctx context.Context, said string) (say string, sent bool, err error)
 	streamTurn func(ctx context.Context, said string, onPlayer func(voicePlayer)) ([]byte, error)
-	direct     func(ctx context.Context, report string) (string, error) // agent report to a spoken line, maybe ""
 	tts        func(ctx context.Context, text string, out func([]byte)) error
 	newPlayer  func(rate int) (voicePlayer, error)
 	sound      func(kind int)
 	show       func(s vstate)
-	sent       func()
 	keyHeld    func() bool
 	saveFailed func(wav []byte)
 }
@@ -108,10 +105,9 @@ const (
 	evStop
 	evReplay
 	evRetry
-	evSpeak // an agent reported back (report) or Axon Voice has a line (text)
+	evSpeak // Axon Voice has a line to say (text)
 	evFile  // transcribe this wav (pcm) as if just recorded
 	evHeard
-	evRouted
 	evAudio
 	evGenDone
 	evPlayed
@@ -119,15 +115,13 @@ const (
 )
 
 type vevent struct {
-	kind   int
-	op     uint64
-	text   string
-	err    error
-	sent   bool
-	report bool
-	claim  func() bool // news: asked right before it is spoken; false means the user has it
-	pcm    []byte
-	pl     voicePlayer
+	kind  int
+	op    uint64
+	text  string
+	err   error
+	claim func() bool // news: asked right before it is spoken; false means the user has it
+	pcm   []byte
+	pl    voicePlayer
 }
 
 type voiceCtl struct {
@@ -287,7 +281,7 @@ func (c *voiceCtl) handle(e vevent) {
 		} else if c.lineFail != nil {
 			l := *c.lineFail
 			c.lineFail = nil
-			c.speak(l.text, l.report)
+			c.speak(l.text)
 		}
 
 	case evHeard:
@@ -309,29 +303,6 @@ func (c *voiceCtl) handle(e vevent) {
 		}
 		c.recText = e.text
 		c.startRouting(e.text)
-
-	case evRouted:
-		if e.op != c.op || s != vRouting {
-			return
-		}
-		c.release()
-		if e.err != nil {
-			fmt.Printf("route error: %v\n", e.err)
-			c.keepFailed()
-			c.fail()
-			return
-		}
-		c.recWav = nil // delivered: exactly once
-		switch {
-		case e.sent:
-			c.p.sound(sndOK)
-			c.p.sent()
-			c.idle()
-		case strings.TrimSpace(e.text) != "":
-			c.speak(e.text, false)
-		default:
-			c.fail() // nobody to send it to
-		}
 
 	case evSpeak:
 		c.queue = append(c.queue, e)
@@ -424,18 +395,11 @@ func (c *voiceCtl) startRouting(said string) {
 	c.cancel = cancel
 	c.set(vRouting)
 	op := c.op
-	if c.p.streamTurn != nil {
-		go func() {
-			pcm, err := c.p.streamTurn(ctx, said, func(pl voicePlayer) {
-				c.post(vevent{kind: evAudio, op: op, pl: pl})
-			})
-			c.post(vevent{kind: evGenDone, op: op, pcm: pcm, err: err})
-		}()
-		return
-	}
 	go func() {
-		say, sent, err := c.p.route(ctx, said)
-		c.post(vevent{kind: evRouted, op: op, text: say, sent: sent, err: err})
+		pcm, err := c.p.streamTurn(ctx, said, func(pl voicePlayer) {
+			c.post(vevent{kind: evAudio, op: op, pl: pl})
+		})
+		c.post(vevent{kind: evGenDone, op: op, pcm: pcm, err: err})
 	}()
 }
 
@@ -536,7 +500,7 @@ func (c *voiceCtl) next() {
 		c.speakNews(e)
 		return
 	}
-	c.speak(e.text, e.report)
+	c.speak(e.text)
 }
 
 // speakNews speaks a line unless the user got it elsewhere meanwhile.
@@ -546,13 +510,12 @@ func (c *voiceCtl) speakNews(e vevent) {
 			c.post(vevent{kind: evGenDone, op: op})
 			return
 		}
-		c.generate(ctx, op, e.text, false)
+		c.generate(ctx, op, e.text)
 	})
 }
 
-func (c *voiceCtl) speak(text string, report bool) {
-	c.say(text, func(ctx context.Context, op uint64) { c.generate(ctx, op, text, report) })
-	c.line.report = report
+func (c *voiceCtl) speak(text string) {
+	c.say(text, func(ctx context.Context, op uint64) { c.generate(ctx, op, text) })
 }
 
 func (c *voiceCtl) say(text string, run func(ctx context.Context, op uint64)) {
@@ -565,20 +528,9 @@ func (c *voiceCtl) say(text string, run func(ctx context.Context, op uint64)) {
 	go run(ctx, op)
 }
 
-// generate writes the line (for an agent report), then streams it to the
-// speaker, starting as soon as playLead bytes are in.
-func (c *voiceCtl) generate(ctx context.Context, op uint64, text string, report bool) {
+// generate streams the line to the speaker, starting as soon as playLead bytes are in.
+func (c *voiceCtl) generate(ctx context.Context, op uint64, text string) {
 	post := func(e vevent) { e.op = op; c.post(e) }
-	if report {
-		dctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		line, err := c.p.direct(dctx, text)
-		cancel()
-		if err != nil {
-			post(vevent{kind: evGenDone, err: err})
-			return
-		}
-		text = line
-	}
 	if strings.TrimSpace(text) == "" {
 		post(vevent{kind: evGenDone})
 		return

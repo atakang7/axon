@@ -32,7 +32,6 @@ func voicePortsFor(j *voiceHub) voicePorts {
 			spool.SaveTranscript(walID, txt)
 			return txt, nil
 		},
-		route: j.route,
 		streamTurn: func(ctx context.Context, said string, onPlayer func(voicePlayer)) ([]byte, error) {
 			_, _, spool := j.ensureBrain(openPlayer)
 			pcm, err := j.runStreamingTurn(ctx, said, openPlayer, onPlayer)
@@ -43,7 +42,6 @@ func voicePortsFor(j *voiceHub) voicePorts {
 			spool.Commit("")
 			return pcm, nil
 		},
-		direct: j.direct,
 		tts: func(ctx context.Context, text string, out func([]byte)) error {
 			return speakStream(ctx, j.key, text, out)
 		},
@@ -53,7 +51,6 @@ func voicePortsFor(j *voiceHub) voicePorts {
 			fmt.Println(time.Now().Format("15:04:05.000"), s)
 			hudShow(hudOf(s), 0)
 		},
-		sent:       func() { hudShow(hudSent, 1200*time.Millisecond) },
 		keyHeld:    talkKeyHeld,
 		saveFailed: saveFailed,
 	}

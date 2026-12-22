@@ -60,7 +60,7 @@ type hudState struct {
 	state   int
 	since   time.Time
 	until   time.Time // a passing state ends then
-	pending int       // requests an agent is still working on
+	pending int       // agents working now
 	// the last 20 ms mic frame, raw; frames smooth it
 	rms, peak float64
 	bands     [6]float64
@@ -98,13 +98,20 @@ func (h *hudState) set(state int, hold time.Duration) {
 	}
 }
 
-func (h *hudState) addPending(d int) {
+// setWorking shows how many agents work; one more starting sends the droplet.
+func (h *hudState) setWorking(n int) {
 	h.mu.Lock()
-	h.pending += d
-	if h.state == hudWork || h.state == hudIdle {
-		h.state = h.rest()
+	defer h.mu.Unlock()
+	more := n > h.pending
+	h.pending = n
+	if h.state != hudWork && h.state != hudIdle {
+		return
 	}
-	h.mu.Unlock()
+	h.state = h.rest()
+	if more {
+		h.state, h.since = hudSent, time.Now()
+		h.until = h.since.Add(1200 * time.Millisecond)
+	}
 }
 
 func (h *hudState) setMic(rms, peak float64, bands [6]float64) {
@@ -327,7 +334,7 @@ type hudSignal struct {
 	level, peak float64    // mic: RMS drives ring intensity, peak particle kick
 	bands       [6]float64 // mic spectrum, bends the ring
 	voice       []float64  // speaker loudness, newest last, one per frame
-	pending     int        // requests agents are still working on
+	pending     int        // agents working now
 	strain      float64
 }
 
