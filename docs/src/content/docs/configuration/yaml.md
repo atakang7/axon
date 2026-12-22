@@ -3,7 +3,7 @@ title: axon.yaml Reference
 description: Every field in the configuration file.
 ---
 
-Copy to `~/.config/axon/axon.yaml`. No secrets in this file — `${VAR}` is resolved from the `.env` beside it. Safe to commit.
+`axon setup` writes `~/.config/axon/axon.yaml` and signs you in; edit it from there. No secrets in this file — `${VAR}` is resolved from the `.env` beside it. Safe to commit.
 
 Every field is optional. Unset fields take defaults. A config that sets 3 things is better than one that restates 30.
 

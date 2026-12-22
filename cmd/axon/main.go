@@ -53,8 +53,8 @@ var (
 )
 
 const commandList = `axon            start in this folder
-axon <command>  context, costmap, env, help, memory, sink-put, stats,
-                timemap, update, version, voice, who, world`
+axon <command>  context, costmap, env, help, memory, setup, sink-put,
+                stats, timemap, update, version, voice, who, world`
 
 func run() error {
 	cleanupOldBinary()
@@ -78,6 +78,9 @@ func run() error {
 	}
 	if len(os.Args) > 1 && os.Args[1] == "env" {
 		return runEnv(os.Args[2:])
+	}
+	if len(os.Args) > 1 && os.Args[1] == "setup" {
+		return setupCmd(os.Args[2:])
 	}
 	if len(os.Args) > 1 && os.Args[1] == "voice" {
 		return voiceCmd(os.Args[2:])
@@ -135,24 +138,20 @@ func run() error {
 		return fmt.Errorf("-context-limit %d is not a size: use 0 for no limit, or a token count", *contextLimit)
 	}
 
-	cfg, err := config.Load(*configPath)
-	if err != nil {
-		if errors.Is(err, config.ErrNoModel) {
-			return errors.New(onboarding)
+	// axon.yaml says which provider and model to use, where they live and how
+	// they are authenticated. A person who starts axon for the first time gets
+	// it set up on the spot.
+	cfg, settings, err := loadConfigs(*configPath)
+	if notSetUp(err) {
+		if *stdioMode || *acpMode || *prompt != "" || !atTerminal() {
+			return errors.New("Axon isn't set up yet. Run: axon setup")
 		}
-
-		return err
+		if err := setupHere(context.Background()); err != nil {
+			return err
+		}
+		cfg, settings, err = loadConfigs(*configPath)
 	}
-
-	// axon owns providers, credentials and every runtime knob. axon's
-	// config says which provider and model to use; axon's says where they
-	// live and how they are authenticated.
-	settings, err := axon.Load()
 	if err != nil {
-		if errors.Is(err, axon.ErrMissingConfig) || errors.Is(err, axon.ErrMissingEnv) {
-			return fmt.Errorf("%w\n\n%s", err, axonSetup)
-		}
-
 		return err
 	}
 
@@ -515,31 +514,6 @@ func newAgent(cfg config.Config, settings axon.Settings, model axon.Model, side 
 		TitleModel: model,
 	})
 }
-
-// onboarding is what a first run with nothing configured prints.
-const onboarding = `no model configured
-
-Write ~/.config/axon/axon.yaml:
-
-    provider: openrouter
-    model: deepseek/deepseek-v3.2
-
-A ./axon.yaml in the working directory overrides the user config, and
-LLM_PROVIDER / LLM_MODEL override both.
-
-Providers and credentials are configured in axon:
-
-    See https://github.com/atakang7/axon#configuration`
-
-// axonSetup tells the user how to set up axon when its config is missing.
-const axonSetup = `axon needs axon configured first.
-
-    mkdir -p ~/.config/axon
-    # Copy axon.example.yaml from the axon repo to ~/.config/axon/axon.yaml
-    printf 'OPENROUTER_API_KEY=sk-or-...\n' > ~/.config/axon/.env
-    chmod 600 ~/.config/axon/.env
-
-See https://github.com/atakang7/axon#configuration`
 
 // whereHint tells the model where each tool runs. Every machine and Chrome is
 // named by what it advertises itself: daemons by /status, Chromes by their hub.

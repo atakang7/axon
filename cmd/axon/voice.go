@@ -51,13 +51,13 @@ func openRouterKey() string {
 		defer f.Close()
 		s := bufio.NewScanner(f)
 		for s.Scan() {
-			k, v, ok := strings.Cut(strings.TrimSpace(s.Text()), "=")
-			if ok && strings.TrimSpace(k) == "OPENROUTER_API_KEY" {
+			k, v, ok := strings.Cut(strings.TrimPrefix(strings.TrimSpace(s.Text()), "export "), "=")
+			if ok && strings.TrimSpace(k) == keyName {
 				return strings.Trim(strings.TrimSpace(v), `"'`)
 			}
 		}
 	}
-	return axon.String("OPENROUTER_API_KEY")
+	return axon.String(keyName)
 }
 
 func localControlClient() *control.HTTPClient {
@@ -547,8 +547,14 @@ func voiceCmd(args []string) error {
 		}
 	}
 	key := openRouterKey()
+	if key == "" && atTerminal() {
+		if err := setupHere(context.Background()); err != nil {
+			return err
+		}
+		key = openRouterKey()
+	}
 	if key == "" {
-		return errors.New("OPENROUTER_API_KEY is not set in " + axon.EnvPath())
+		return errors.New("Axon isn't set up yet. Run: axon setup")
 	}
 	j := &voiceHub{key: key}
 	switch {

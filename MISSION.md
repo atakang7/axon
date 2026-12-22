@@ -76,9 +76,8 @@ every part listens to without knowing the others, and memory is that stream. A
 new part joins by listening. Where the code still falls short of it:
 
 - Agents and timers share one list and one stop, and a command on another
-  machine ends with its agent. Results still arrive apart from them.
-- There are two event streams: `control.Manager.Subscribe` and
-  `feedback.Router.Listen`.
+  machine ends with its agent. What agents do becomes news in one place and
+  flows one way to voice, phone, site and editor.
 - A tool is defined four times (`axon`, `desk`, `fleet`, `voice`), and the
   service has two sets of agent routes (`/agents`, `/v1/agents`).
 
@@ -162,6 +161,7 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- **Setup is one button.** A new user met one of two walls of text, and the first told them to write a settings file that would not load. Now `axon setup` (or just `axon`) opens the browser, they press Authorize at OpenRouter, and the key comes back by itself. Settings are written only where there are none, and Axon starts with the computer. Without a browser they paste a short code. Tried from an empty home in a real terminal against a stand-in; the real OpenRouter page is not proven.
 - **A crash on another machine is always told.** One that came while the connection was down was lost; now reconnecting asks who is stuck, and tells it once. Looked at merging events and news too: news is already made only from events, so there is nothing to merge. The terminal's look at its inbox stays: three small file checks a second cost less than a file watcher per system.
 - **Windows: nothing escapes a stop.** A program started at the very moment its parent was stopped went on running. The parent now ends first, then its children, until none is left.
 - **Stop reaches the other machines.** A stopped worker's commands died here but went on running elsewhere, so "stop everything" could leave a render going on another PC. A command on another machine belongs to the worker that started it: it is not a kind of work of its own, and now it ends with its worker, or when that worker starts over.

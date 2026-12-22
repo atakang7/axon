@@ -90,18 +90,18 @@ func TestRunConfigErrors(t *testing.T) {
 
 	e.writeAgent(t, "")
 	_ = os.Remove(filepath.Join(e.userDir, "models.json"))
-	if _, _, err := runArgs(t, "-prompt", "x"); err == nil || !strings.Contains(err.Error(), "no model configured") {
+	if _, _, err := runArgs(t, "-prompt", "x"); err == nil || !strings.Contains(err.Error(), "add provider: and model:") {
 		t.Errorf("no model = %v", err)
 	}
 
 	e.writeFile(t, filepath.Join(e.userDir, "axon.yaml"), "provider: fake\nmodel: m1\nbogus_field: 1\n")
-	if _, _, err := runArgs(t, "-prompt", "x"); err == nil || strings.Contains(err.Error(), "needs axon configured") {
+	if _, _, err := runArgs(t, "-prompt", "x"); err == nil || strings.Contains(err.Error(), "axon setup") {
 		t.Errorf("invalid axon config = %v", err)
 	}
 	_ = os.Remove(filepath.Join(e.userDir, "axon.yaml"))
 	t.Setenv("LLM_PROVIDER", "fake")
 	t.Setenv("LLM_MODEL", "m1")
-	if _, _, err := runArgs(t, "-prompt", "x"); err == nil || !strings.Contains(err.Error(), "needs axon configured") {
+	if _, _, err := runArgs(t, "-prompt", "x"); err == nil || !strings.Contains(err.Error(), "axon setup") {
 		t.Errorf("missing axon config = %v", err)
 	}
 }

@@ -46,3 +46,11 @@ case ":${PATH}:" in
 esac
 
 "$install_dir/axon" --version
+
+# A person is watching: finish the job. Piped into sh, this script is the
+# input, so the terminal has to be named.
+if [ -t 1 ] && (: </dev/tty) 2>/dev/null; then
+  "$install_dir/axon" setup </dev/tty || echo "axon is installed. To finish: axon setup"
+else
+  echo "axon: next, run: axon setup"
+fi

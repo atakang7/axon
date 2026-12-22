@@ -62,7 +62,11 @@ Install the coding agent:
 
 ```bash
 go install github.com/atakang7/axon/v2/cmd/axon@latest
+axon setup
 ```
+
+`axon setup` opens your browser. Press Authorize, and Axon is ready: the key
+comes back by itself, and Axon starts with your computer.
 
 ## Quickstart
 
