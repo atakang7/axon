@@ -44,7 +44,9 @@ var (
 	procSetClipboardData         = u32.NewProc("SetClipboardData")
 	procGetDC                    = u32.NewProc("GetDC")
 	procReleaseDC                = u32.NewProc("ReleaseDC")
-	procGetSystemMetrics         = u32.NewProc("GetSystemMetrics")
+	procMonitorFromWindow        = u32.NewProc("MonitorFromWindow")
+	procGetMonitorInfoW          = u32.NewProc("GetMonitorInfoW")
+	procSetThreadDpiAwareness    = u32.NewProc("SetThreadDpiAwarenessContext")
 
 	procCreateCompatibleDC     = g32.NewProc("CreateCompatibleDC")
 	procDeleteDC               = g32.NewProc("DeleteDC")
@@ -459,17 +461,52 @@ type bitmapInfoHeader struct {
 }
 
 // CaptureScreenPNG snapshots the primary monitor in ~25ms via GDI BitBlt.
-func (d *winDesktop) CaptureScreenPNG(outPath string) (string, error) {
-	const (
-		smCxScreen = 0
-		smCyScreen = 1
-		srccopy    = 0x00CC0020
-	)
-	w, _, _ := procGetSystemMetrics.Call(smCxScreen)
-	h, _, _ := procGetSystemMetrics.Call(smCyScreen)
-	if w == 0 || h == 0 {
-		return "", errors.New("invalid screen dimensions")
+type monitorInfo struct {
+	Size          uint32
+	Monitor, Work windows.Rect
+	Flags         uint32
+}
+
+// screenInUse is where the monitor with the user's current window is.
+func screenInUse() (windows.Rect, error) {
+	const orPrimary = 1
+	fg, _, _ := procGetForegroundWindow.Call()
+	mon, _, _ := procMonitorFromWindow.Call(fg, orPrimary)
+	mi := monitorInfo{Size: uint32(unsafe.Sizeof(monitorInfo{}))}
+	ok, _, _ := procGetMonitorInfoW.Call(mon, uintptr(unsafe.Pointer(&mi)))
+	if ok == 0 || mi.Monitor.Right <= mi.Monitor.Left || mi.Monitor.Bottom <= mi.Monitor.Top {
+		return windows.Rect{}, errors.New("no screen found")
 	}
+	return mi.Monitor, nil
+}
+
+// realPixels makes this thread see the screen as it is. On a scaled display
+// (125 %, 150 %) Windows otherwise gives a smaller screen, and a picture of
+// only a part of it. The thread must be locked; call the result to go back.
+func realPixels() func() {
+	const perMonitorV2 = ^uintptr(3) // -4
+	if procSetThreadDpiAwareness.Find() != nil {
+		return func() {} // before Windows 10
+	}
+	was, _, _ := procSetThreadDpiAwareness.Call(perMonitorV2)
+	return func() {
+		if was != 0 {
+			procSetThreadDpiAwareness.Call(was)
+		}
+	}
+}
+
+func (d *winDesktop) CaptureScreenPNG(outPath string) (string, error) {
+	const srccopy = 0x00CC0020
+	// Windows takes a screen handle back only from the thread it gave it to.
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	defer realPixels()()
+	at, err := screenInUse()
+	if err != nil {
+		return "", err
+	}
+	w, h := uintptr(at.Right-at.Left), uintptr(at.Bottom-at.Top)
 
 	hdcScreen, _, _ := procGetDC.Call(0)
 	if hdcScreen == 0 {
@@ -492,7 +529,7 @@ func (d *winDesktop) CaptureScreenPNG(outPath string) (string, error) {
 	old, _, _ := procSelectObject.Call(hdcMem, hBmp)
 	defer procSelectObject.Call(hdcMem, old)
 
-	ok, _, _ := procBitBlt.Call(hdcMem, 0, 0, w, h, hdcScreen, 0, 0, srccopy)
+	ok, _, _ := procBitBlt.Call(hdcMem, 0, 0, w, h, hdcScreen, uintptr(at.Left), uintptr(at.Top), srccopy)
 	if ok == 0 {
 		return "", errors.New("BitBlt failed")
 	}
@@ -524,7 +561,7 @@ func (d *winDesktop) CaptureScreenPNG(outPath string) (string, error) {
 		img.Pix[i+3] = 255
 	}
 
-	outPath, err := shotPath(outPath)
+	outPath, err = shotPath(outPath)
 	if err != nil {
 		return "", err
 	}
