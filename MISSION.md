@@ -80,6 +80,7 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- Found, not fixed yet: a timer lives only in the memory of the program that set it. Restarting voice loses it silently, one set from the phone never tells anyone (`ensureBrain` has no voice there), and a laptop that slept fires it late. A finished timer is news: the daemon should keep timers in a file, watch the wall clock, and announce them through `feedback.Router`, so they reach the user by voice or phone like any result.
 - The voice overlay took a screen handle from Windows for every frame and never gave it back. Windows ends a program's drawing at 10,000 handles, about 3 minutes of activity. Fixed, with a test on the real overlay that also checks each state can be told apart. A dot now costs a sixth of the time to draw (8.0 to 1.3 microseconds) and the picture is the same to the last bit.
 - Updating is tested with the real program: two releases are built, the old one is started, and an order, a failing order and the daemon each end up in the new release, answered once and with nothing started twice. No fault found. Reading the version updates too, as the release policy says.
 - **Screenshots start sooner.** Chrome opened with a blank tab nobody used while each shot started a new one. The first
