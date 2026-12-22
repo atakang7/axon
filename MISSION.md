@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- **A full disk or a damaged file no longer costs memory in silence.** With the disk full, work went on and was told, but nothing was saved and nobody knew. Axon now says once that it can't save, and tries until it can. A damaged state file used to stop every later start from remembering until someone removed it; it is now set aside, kept, and remembering goes on. Tried on a real daemon on a full 2 MB disk. Undo was checked by reading: a failed one puts the files back.
+
 - **A signed-out agent says what to do.** The phone got "claude: Invalid API key · Please run /login". It now reads: Claude is signed out on this computer. Run "claude /login" there to sign in.
 
 - **A killed Axon leaves no agent working unseen.** Killed hard, it left its agent running; after the restart a second one could work on the same files. Axon now keeps which agents run (number and time of birth, so a stranger with a reused number is safe) and ends the leftovers when it starts. It also takes its port before it reads anything saved, so a second copy cannot touch what the first one is doing. Tried on a real daemon with `kill -9`.

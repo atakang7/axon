@@ -2,6 +2,8 @@ package state
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -44,5 +46,29 @@ func TestStore_AtomicSnapshotAndBoundedEventLog(t *testing.T) {
 	evs := st2.RecentEvents(5)
 	if len(evs) != 5 {
 		t.Fatalf("expected 5 recent events, got %d", len(evs))
+	}
+}
+
+func TestADamagedFileIsSetAsideAndRememberingGoesOn(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "state.json")
+	if err := os.WriteFile(file, []byte(`{"seq": 7, "agen`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snap, err := s.LoadSnapshot(); err != nil || snap.Seq != 0 {
+		t.Fatalf("got %+v, %v; want a fresh start", snap, err)
+	}
+	if b, _ := os.ReadFile(file + ".damaged"); string(b) != `{"seq": 7, "agen` {
+		t.Errorf("the old file was not kept: %q", b)
+	}
+	if err := s.SaveSnapshot(Snapshot{Seq: 8}); err != nil {
+		t.Fatal(err)
+	}
+	if snap, err := s.LoadSnapshot(); err != nil || snap.Seq != 8 {
+		t.Errorf("got %+v, %v after saving", snap, err)
 	}
 }

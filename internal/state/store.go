@@ -7,6 +7,7 @@ package state
 import (
 	"bufio"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -64,8 +65,17 @@ func (s *Store) LoadSnapshot() (Snapshot, error) {
 	if err != nil {
 		return snap, err
 	}
-	err = json.Unmarshal(b, &snap)
-	return snap, err
+	if err = json.Unmarshal(b, &snap); err == nil {
+		return snap, nil
+	}
+	// A damaged file must not stop every later life from remembering. It is
+	// set aside, not deleted: someone may still want to look inside.
+	aside := s.statePath + ".damaged"
+	if err := atomicfile.Replace(s.statePath, aside); err != nil {
+		return Snapshot{}, err
+	}
+	fmt.Fprintf(os.Stderr, "axon env: the saved work could not be read, so this starts fresh; the old file is %s\n", aside)
+	return Snapshot{}, nil
 }
 
 // SaveSnapshot atomically writes snap to state.json via temp-file + rename.

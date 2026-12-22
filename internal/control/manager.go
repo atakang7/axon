@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -54,6 +55,8 @@ type Manager struct {
 	// persistMu keeps snapshots in order: a slower, older one must never land
 	// on disk after a newer one.
 	persistMu sync.Mutex
+	unsaved   error // why the last snapshot is not on disk
+	saving    bool  // saveLater is on it
 
 	subMu sync.RWMutex
 	subs  map[uint64]chan FleetEvent
@@ -279,7 +282,7 @@ func (m *Manager) persist() {
 	}
 	agentsJSON, _ := json.Marshal(agents)
 	cardsJSON, _ := json.Marshal(cards)
-	_ = st.SaveSnapshot(state.Snapshot{
+	m.unsaved = st.SaveSnapshot(state.Snapshot{
 		Seq:           seq,
 		FocusedCardID: focused,
 		Agents:        agentsJSON,
@@ -287,6 +290,38 @@ func (m *Manager) persist() {
 		Cycles:        cyclesRaw,
 		UpdatedAt:     time.Now(),
 	})
+	if m.unsaved != nil && !m.saving {
+		m.saving = true
+		go m.saveLater()
+	}
+}
+
+// saveAgain is how long to wait before trying to save once more: soon at
+// first, as the trouble is mostly over in a moment.
+var saveAgain = [2]time.Duration{2 * time.Second, 30 * time.Second}
+
+// saveLater tries until it is saved. If it does not pass in a moment, it says
+// so once: work that a restart would forget must not look safe.
+func (m *Manager) saveLater() {
+	for i := 0; ; i++ {
+		time.Sleep(saveAgain[min(i, 1)])
+		m.persist()
+		m.persistMu.Lock()
+		why := m.unsaved
+		m.saving = why != nil
+		m.persistMu.Unlock()
+		if why == nil {
+			return
+		}
+		if i == 0 {
+			var file *fs.PathError
+			if errors.As(why, &file) {
+				why = file.Err
+			}
+			_, _ = m.PublishCard(context.Background(), WorkCard{Kind: CardError,
+				Headline: fmt.Sprintf("I can't save on this computer: %v. The work goes on, but a restart would make me forget it.", why)})
+		}
+	}
 }
 
 // SaveCyclesBlob persists external Cycle Engine state inside the same atomic snapshot.
