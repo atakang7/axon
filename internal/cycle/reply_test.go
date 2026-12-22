@@ -193,3 +193,13 @@ func TestAVerdictIsReadHoweverItIsWritten(t *testing.T) {
 		}
 	}
 }
+
+// ctxWorker is a funcWorker that can be broken off.
+type ctxWorker func(ctx context.Context, prompt string) (string, error)
+
+func (f ctxWorker) PID() int { return 1 }
+func (f ctxWorker) Step(ctx context.Context, prompt string, _ func(string)) (string, error) {
+	return f(ctx, prompt)
+}
+func (f ctxWorker) Configure(control.ConfigPatch) error { return nil }
+func (f ctxWorker) Close() error                        { return nil }

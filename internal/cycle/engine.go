@@ -157,7 +157,7 @@ func (e *Engine) CutOff() map[string]string { return e.cut }
 // it. No words are a plain yes, and mean only work that ended before it was
 // right: a restart ended it, something broke, or the rounds ran out. What the
 // builder changes then is checked like before. Words said while it is being
-// worked on are kept, and are gone on with as soon as that ends.
+// worked on go to the builder at once, and the check is for all of it.
 func (e *Engine) GoOn(ctx context.Context, builderID, words string) (bool, error) {
 	var mc *managedCycle
 	for _, st := range e.List() { // newest first
@@ -359,6 +359,16 @@ func (m member) stop() { _ = m.Stop(context.Background(), m.id) }
 // errLetGo means that somebody stopped one of the two. Then both are done.
 var errLetGo = errors.New("stopped")
 
+// errMore means that the user said something while one of the two was busy.
+var errMore = errors.New("the user said more")
+
+// saidMore is whether the user said something that nobody took up yet.
+func (mc *managedCycle) saidMore() bool {
+	mc.mu.Lock()
+	defer mc.mu.Unlock()
+	return mc.state.More != ""
+}
+
 // giveUp ends a Cycle that cannot go on, and says so. Being stopped is no failure.
 func (e *Engine) giveUp(mc *managedCycle, builder member, prev *control.WorkCard, what string, round int, err error) {
 	if errors.Is(err, errLetGo) {
@@ -389,6 +399,23 @@ func (e *Engine) runLoop(ctx context.Context, mc *managedCycle, builder, verifie
 	)
 
 	lastCard := latestCardForAgent(ctx, builder, builder.id)
+	mode, wrong := control.ModeQueue, false
+
+	// takeUp makes what the user said meanwhile part of the goal and has the
+	// builder do it now. Whatever was being built or checked is out of date.
+	takeUp := func(round int) {
+		mc.mu.Lock()
+		words := mc.state.More
+		mc.state.Goal += "\nLater the user said: " + words
+		mc.state.More = ""
+		specSnap = mc.state
+		mc.mu.Unlock()
+		was, mode, wrong = nil, control.ModeSteer, false
+		nextBuildPrompt = fmt.Sprintf(
+			"[Cycle %s — Round %d/%d Builder]\nThe user says, while this is being worked on: %s\nTake that in and finish all of it.\nGoal: %s",
+			specSnap.ID, round, specSnap.MaxRounds, words, specSnap.Goal,
+		)
+	}
 
 	for round := 1; round <= specSnap.MaxRounds; round++ {
 		mc.mu.Lock()
@@ -399,7 +426,13 @@ func (e *Engine) runLoop(ctx context.Context, mc *managedCycle, builder, verifie
 		e.save()
 
 		// Step A: Builder Turn
-		bState, err := e.runAndWaitTurn(ctx, builder, verifier, nextBuildPrompt, specSnap.Goal, round > 1)
+		bState, err := e.runAndWaitTurn(ctx, mc, builder, verifier, nextBuildPrompt, specSnap.Goal, mode, wrong)
+		if errors.Is(err, errMore) {
+			takeUp(round)
+			round--
+			continue
+		}
+		mode, wrong = control.ModeQueue, true
 		if err != nil {
 			e.giveUp(mc, builder, lastCard, "stopped", round, err)
 			return
@@ -428,15 +461,21 @@ func (e *Engine) runLoop(ctx context.Context, mc *managedCycle, builder, verifie
 
 		// Step B: Verifier Turn (receives full Proof Handoff Packet!)
 		verifyPrompt := buildVerifierPrompt(specSnap.Goal, round, specSnap.MaxRounds, bState, lastCard)
-		vState, err := e.runAndWaitTurn(ctx, verifier, builder, verifyPrompt, specSnap.Goal, false)
+		vState, err := e.runAndWaitTurn(ctx, mc, verifier, builder, verifyPrompt, specSnap.Goal, control.ModeQueue, false)
 		notes := fullReply(vState)
 		passed, clear := readVerdict(notes)
 		if err == nil && !clear {
-			vState, err = e.runAndWaitTurn(ctx, verifier, builder, "Your answer has no verdict. Reply with `VERDICT: PASS` or `VERDICT: REVISE` as the first line, then what is still broken or missing, if anything.", specSnap.Goal, false)
+			vState, err = e.runAndWaitTurn(ctx, mc, verifier, builder, "Your answer has no verdict. Reply with `VERDICT: PASS` or `VERDICT: REVISE` as the first line, then what is still broken or missing, if anything.", specSnap.Goal, control.ModeQueue, false)
 			notes = fullReply(vState)
 			if passed, clear = readVerdict(notes); err == nil && !clear {
 				err = errors.New("the checker did not say whether it is right")
 			}
+		}
+		if errors.Is(err, errMore) || err == nil && mc.saidMore() {
+			_ = verifier.Interrupt(ctx, verifier.id)
+			takeUp(round)
+			round--
+			continue
 		}
 		if err != nil {
 			e.giveUp(mc, builder, lastCard, "is built, but the check could not finish", round, err)
@@ -492,8 +531,9 @@ func (e *Engine) runLoop(ctx context.Context, mc *managedCycle, builder, verifie
 
 // runAndWaitTurn gives who a prompt and waits for the answer. It looks often at
 // first and then once a second, and a machine that drops off the network for a
-// moment is waited for. wrong says that who's last answer was not right.
-func (e *Engine) runAndWaitTurn(ctx context.Context, who, partner member, prompt, about string, wrong bool) (control.AgentState, error) {
+// moment is waited for. wrong says that who's last answer was not right. It ends
+// early, with errMore, when the user says something.
+func (e *Engine) runAndWaitTurn(ctx context.Context, mc *managedCycle, who, partner member, prompt, about string, mode control.SendMode, wrong bool) (control.AgentState, error) {
 	pause, heard := e.pollDur, time.Now()
 	look := func(m member) (control.AgentState, error) {
 		for {
@@ -515,7 +555,7 @@ func (e *Engine) runAndWaitTurn(ctx context.Context, who, partner member, prompt
 	if err != nil {
 		return before, err
 	}
-	if _, err := who.Send(ctx, who.id, control.SendRequest{Prompt: prompt, Mode: control.ModeQueue, Continues: true, Round: true, About: about, Wrong: wrong}); err != nil {
+	if _, err := who.Send(ctx, who.id, control.SendRequest{Prompt: prompt, Mode: mode, Continues: true, Round: true, About: about, Wrong: wrong}); err != nil {
 		if errors.Is(err, control.ErrNotFound) {
 			err = errLetGo
 		}
@@ -530,6 +570,9 @@ func (e *Engine) runAndWaitTurn(ctx context.Context, who, partner member, prompt
 		}
 		if err != nil {
 			return cur, err
+		}
+		if mc.saidMore() {
+			return cur, errMore
 		}
 		began, resting := cur.Turn > before.Turn, cur.QueueDepth == 0
 		switch {

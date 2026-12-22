@@ -264,7 +264,7 @@ func (m *Manager) answer(ctx context.Context, agentID, words string, req SendReq
 			return err
 		}
 	}
-	_, err := m.Send(ctx, agentID, req)
+	_, err := m.send(ctx, agentID, req)
 	return err
 }
 
@@ -320,7 +320,7 @@ func (m *Manager) deliver(ctx context.Context, card WorkCard, reply CardReply) (
 	var err error
 	// To approve what is still wrong is to take it as it is.
 	if approved && card.VerifyStatus == "fail" {
-		_, err = m.Send(ctx, card.AgentID, req)
+		_, err = m.send(ctx, card.AgentID, req)
 	} else {
 		words := text
 		if approved || plainYes(text) {

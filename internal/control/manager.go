@@ -894,7 +894,30 @@ func (m *Manager) ensureHydrated(ctx context.Context, w *managedWorker) error {
 
 // Send delivers a prompt to agentID in either ModeSteer (interrupt active turn
 // and replace pending queue) or ModeQueue (append FIFO after current turn).
+// What is said to an agent whose work is checked becomes part of that work.
 func (m *Manager) Send(ctx context.Context, agentID string, req SendRequest) (SendResult, error) {
+	prompt := strings.TrimSpace(req.Prompt)
+	m.mu.RLock()
+	goOn := m.goOn
+	m.mu.RUnlock()
+	if goOn != nil && !req.Round && prompt != "" {
+		words := prompt
+		if plainYes(prompt) {
+			words = ""
+		}
+		if w, err := m.resolve(agentID); err == nil {
+			w.mu.Lock()
+			agentID = w.state.ID
+			w.mu.Unlock()
+		}
+		if took, err := goOn(ctx, agentID, words); took || err != nil {
+			return SendResult{AgentID: agentID, Mode: ModeSteer}, err
+		}
+	}
+	return m.send(ctx, agentID, req)
+}
+
+func (m *Manager) send(ctx context.Context, agentID string, req SendRequest) (SendResult, error) {
 	prompt := strings.TrimSpace(req.Prompt)
 	if prompt == "" {
 		return SendResult{}, ErrEmptyPrompt

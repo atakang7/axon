@@ -270,18 +270,25 @@ func shown(cards []control.WorkCard) []control.WorkCard {
 	return slices.DeleteFunc(cards, func(c control.WorkCard) bool { return c.Status == control.CardRound })
 }
 
-// Said while the builder is still busy with what was said before.
-func TestNothingSaidWhileWorkRunsIsLost(t *testing.T) {
+// Said while the work is being built, and again while it is being checked: the
+// builder does it at once, and only all of it together is told as checked.
+func TestWhatIsSaidDuringWorkIsPartOfIt(t *testing.T) {
 	ctx := context.Background()
-	built, goOn := make(chan string, 20), make(chan struct{}, 20)
+	built, checked := make(chan string, 20), make(chan string, 20)
+	goOn := make(chan struct{}, 20)
 	mgr := control.NewManager("m", func(_ context.Context, s control.SpawnSpec, _ string) (control.WorkerHandle, error) {
-		return funcWorker(func(p string) (string, error) {
+		return ctxWorker(func(ctx context.Context, p string) (string, error) {
+			to, says := built, "built"
 			if s.Role == RoleVerifier {
-				return "VERDICT: PASS", nil
+				to, says = checked, "VERDICT: PASS"
 			}
-			built <- p
-			<-goOn
-			return "built", nil
+			to <- p
+			select {
+			case <-goOn:
+				return says, nil
+			case <-ctx.Done():
+				return "", ctx.Err()
+			}
 		}), nil
 	})
 	defer mgr.Stop(ctx, "all")
@@ -292,24 +299,45 @@ func TestNothingSaidWhileWorkRunsIsLost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	<-built
-	for _, words := range []string{"and larger", "no, green"} {
-		if took, err := eng.GoOn(ctx, b.ID, words); !took || err != nil {
-			t.Fatal(took, err)
+	hears := func(c chan string, words ...string) {
+		t.Helper()
+		select {
+		case p := <-c:
+			for _, w := range words {
+				if !strings.Contains(p, w) {
+					t.Errorf("%q is not in %q", w, p)
+				}
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatalf("nobody heard %q", words)
 		}
 	}
+	say := func(words string, mode control.SendMode) {
+		t.Helper()
+		if _, err := mgr.Send(ctx, b.ID, control.SendRequest{Prompt: words, Mode: mode}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hears(built, "make it blue")
+	say("and larger", control.ModeSteer)
+	hears(built, "and larger", "make it blue")
 	goOn <- struct{}{}
-	select {
-	case p := <-built:
-		if !strings.Contains(p, "and larger\nno, green") || !strings.Contains(p, "Goal: make it blue") {
-			t.Errorf("the builder heard %q", p)
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("what was said is lost")
-	}
+	hears(checked, "make it blue", "and larger")
+	say("no, green", control.ModeQueue)
+	hears(built, "no, green", "and larger")
+	goOn <- struct{}{}
+	hears(checked, "no, green")
 	goOn <- struct{}{}
 	eventually(t, "it is over", func() bool { return eng.Running() == 0 })
-	if st := eng.List()[0]; st.More != "" || len(built) != 0 {
-		t.Errorf("not over: %+v", st)
+	st := eng.List()[0]
+	all, _ := mgr.ListCards(ctx, false)
+	if l := shown(all); st.Status != StatusPassed || st.More != "" || len(st.Rounds) != 1 || len(l) != 1 {
+		t.Errorf("%+v, and the user is told %+v", st, l)
 	}
+	// Said to the builder afterwards, without a word about the result.
+	say("now smaller", control.ModeSteer)
+	hears(built, "now smaller")
+	goOn <- struct{}{}
+	hears(checked, "now smaller")
+	goOn <- struct{}{}
 }
