@@ -530,17 +530,17 @@ func whereHint() string {
 	wd, _ := os.Getwd()
 	ctx, cancel := context.WithTimeout(context.Background(), 600*time.Millisecond)
 	defer cancel()
-	var self axon.EnvStatus
 	var others []axon.EnvStatus
+	missing := false
 	if e := axon.FindEnvs(ctx, wd); e != nil {
-		if st, ok := e.Self(ctx); ok {
-			self, host = st, st.Name
-		}
 		for _, st := range e.Discover(ctx) {
-			if st.Name != self.Name && st.Known() {
+			if st.Addr == axon.LocalEnvAddr() {
+				host = st.Name
+			} else if st.Known() {
 				others = append(others, st)
 			}
 		}
+		missing = ctx.Err() != nil
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "\n\nWhere things run:\n- You are on %s (%s). Your folder is %s.\n- bash, file tools and screenshot run here. screenshot can open this machine's localhost.", host, runtime.GOOS, wd)
@@ -554,6 +554,9 @@ func whereHint() string {
 		if st.Mount != "" {
 			fmt.Fprintf(&b, " It sees this workspace at %s.", st.Mount)
 		}
+	}
+	if missing {
+		b.WriteString("\n- Another of the user's machines may be on but busy: it did not answer in time. Look with env_list before you say one is off or not there.")
 	}
 	if len(others) > 0 {
 		b.WriteString("\n- The workspace is shared: env_exec runs in the same project files there, and what it writes is here when it returns. Never copy project files between machines; env_put and env_fetch are only for files outside the workspace.")

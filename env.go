@@ -1088,10 +1088,27 @@ func FindEnvs(ctx context.Context, workdir string) *Envs {
 	e := &Envs{Addrs: addrs[1:], Token: String("AXON_ENVD_TOKEN"), Share: String("AXON_ENV_SHARE"),
 		User: String("AXON_ENV_SHARE_USER"), Pass: String("AXON_ENV_SHARE_PASS"), Local: workdir}
 
-	if len(e.probeWithin(ctx, startupAccept, addrs)) == 0 && !daemonLivesHere() {
+	if !e.anyone(ctx, addrs) && !daemonLivesHere() {
 		return nil
 	}
 	return e
+}
+
+// anyone is whether a daemon answers at one of the addresses. The first to
+// answer is enough: one that is busy or off holds up nobody.
+func (e *Envs) anyone(ctx context.Context, addrs []string) bool {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	answers := make(chan bool, len(addrs))
+	for _, a := range addrs {
+		go func() { answers <- len(e.probeWithin(ctx, startupAccept, []string{a})) > 0 }()
+	}
+	for range addrs {
+		if <-answers {
+			return true
+		}
+	}
+	return false
 }
 
 // daemonLivesHere is whether this machine has had a daemon. One that doesn't
@@ -1139,13 +1156,4 @@ func envAddrs() (addrs []string, ok bool) {
 		}
 	}
 	return addrs, true
-}
-
-// Self is the daemon on this machine, if one runs.
-func (e *Envs) Self(ctx context.Context) (EnvStatus, bool) {
-	got := e.probe(ctx, []string{LocalEnvAddr()})
-	if len(got) == 0 {
-		return EnvStatus{}, false
-	}
-	return got[0], true
 }

@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- One busy computer no longer hides the others from an agent that starts. At its start an agent is told where things run, and has 0.6 seconds to find out. It waited for every computer to answer before going on, so a single busy one used all of it and the agent was told of no other computer at all. Now the first answer is enough to go on, and when somebody was too slow the agent is told so, and to look again before it says a computer is off.
+
 - A blocked chat no longer swallows results. When the user had blocked Axon's chat on the phone, every result sent there was refused and still counted as told, so no computer said it either. Now a refusal that means "this chat is shut" is told apart from one that means "not these words": the result is news again, the computer can tell it, and the phone claims nothing more until the user opens the chat again, which sends what is still untold. Tried with a pretend chat, not with a real blocked one.
 
 - An agent that starts while Axon restarts no longer loses the other computers. The daemon starts again after every update and with the computer, and an agent that began in those seconds found nobody and never looked again. On a computer that has had a daemon it now keeps the tools for the others anyway, and finds them when it needs them. A computer that never had one still offers nothing.
