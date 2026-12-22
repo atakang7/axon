@@ -65,6 +65,7 @@ func runEnv(args []string) error {
 	mgr, cycles := newEnvControl(opts, newControlWorkerFactory(opts.folder), envStateDir())
 	work := feedback.Mesh{Manager: mgr, Quiet: cycles.Owns}
 	router := feedback.New(work)
+	router.Tally = &feedback.Tally{File: filepath.Join(envStateDir(), "trust.json")}
 	d := &axon.EnvDaemon{
 		Name:     opts.name,
 		Folder:   opts.folder,

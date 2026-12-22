@@ -86,11 +86,11 @@ func (c *Coordinator) Definitions() []ToolDef {
 		},
 		{
 			Name:        "board_cards",
-			Description: "Finished work: list the open results, or pass on what the user says about one (action=reply). Reply finds the right result by itself: the one they are looking at or heard about last.",
+			Description: "Finished work: list the open results, pass on what the user says about one (action=reply), or see how often \"done\" turned out to be wrong (action=trust). Reply finds the right result by itself: the one they are looking at or heard about last.",
 			Parameters: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"action":       map[string]any{"type": "string", "enum": []string{"list", "reply"}},
+					"action":       map[string]any{"type": "string", "enum": []string{"list", "reply", "trust"}},
 					"open_only":    map[string]any{"type": "boolean", "description": "Default true: only list unresolved WorkCards"},
 					"card_id":      map[string]any{"type": "string", "description": "Only for action=reply on a result you just listed. Leave out for \"this\", \"that\" or \"it\""},
 					"project":      map[string]any{"type": "string", "description": "Project the user named for action=reply"},
@@ -374,6 +374,20 @@ func (c *Coordinator) execBoardCards(ctx context.Context, rawArgs string) (strin
 		}
 		b, _ := json.Marshal(got)
 		return string(b), fmt.Sprintf("passed on the user's words about %q", got.Card.Headline)
+
+	case "trust":
+		f, ok := c.Feedback.(interface {
+			Trust(context.Context) (feedback.Trust, error)
+		})
+		if !ok {
+			return `{"error":"nobody counted"}`, "trust unavailable"
+		}
+		got, err := f.Trust(ctx)
+		if err != nil {
+			return errJSON(err), "trust FAILED: " + err.Error()
+		}
+		b, _ := json.Marshal(got)
+		return string(b), fmt.Sprintf("%d of %d results told as done were not", got.Wrong, got.Done)
 
 	default:
 		return `{"error":"unknown board_cards action"}`, "unknown board_cards action"

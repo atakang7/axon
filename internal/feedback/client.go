@@ -54,6 +54,19 @@ func (c Client) Say(ctx context.Context, w Words) (Receipt, error) {
 	return out, json.NewDecoder(res.Body).Decode(&out)
 }
 
+// Trust is how often "done" was true.
+func (c Client) Trust(ctx context.Context) (Trust, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	var out Trust
+	res, err := c.do(ctx, http.MethodGet, "/v1/feedback/trust", nil)
+	if err != nil {
+		return out, err
+	}
+	defer res.Body.Close()
+	return out, json.NewDecoder(res.Body).Decode(&out)
+}
+
 // Claim is Router.Claim. When the daemon cannot be asked, the answer is no.
 func (c Client) Claim(ctx context.Context, id int64) bool {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)

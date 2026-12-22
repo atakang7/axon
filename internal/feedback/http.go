@@ -14,6 +14,7 @@ import (
 //
 //	POST /v1/feedback        Words in, Receipt out. 409 is a question for the user.
 //	GET  /v1/feedback/news   News as it happens (SSE); ?after=ID catches up.
+//	GET  /v1/feedback/trust  how often "done" was true.
 //	POST /v1/feedback/claim  {"id": ID}: may I tell the user this? 204 or 409.
 func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	switch req.Method + " " + req.URL.Path {
@@ -52,6 +53,9 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
+	case "GET /v1/feedback/trust":
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(r.Tally.Read())
 	case "GET /v1/feedback/news":
 		after, err := strconv.ParseInt(req.URL.Query().Get("after"), 10, 64)
 		if err != nil {

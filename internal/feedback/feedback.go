@@ -88,6 +88,8 @@ type Router struct {
 	// Page gives a result's page the address the user should open. Optional;
 	// set it before use.
 	Page func(machine, live string) string
+	// Tally counts how often "done" was true. Optional; set it before use.
+	Tally *Tally
 
 	work Work
 
@@ -124,6 +126,10 @@ func (r *Router) Say(ctx context.Context, w Words) (Receipt, error) {
 	if about := strings.TrimSpace(w.About); about != "" && text != "" {
 		text += "\n\nThe user was pointing at this: " + about
 	}
+	wrong := saidDone(card) && w.Action != "approve" && soundsBroken(w.Text)
+	if wrong && (w.Action == "" || strings.EqualFold(w.Action, "revise")) {
+		text += proveIt
+	}
 	// Queued, so a second remark never throws away the first.
 	got, err := r.work.Reply(ctx, card.Machine, card.ID, control.CardReply{Text: text, Action: w.Action, Mode: control.ModeQueue})
 	var no *control.UndoError
@@ -134,6 +140,9 @@ func (r *Router) Say(ctx context.Context, w Words) (Receipt, error) {
 	if err != nil {
 		return Receipt{}, &LostError{About: nameOf(card), Err: err}
 	}
+	if wrong {
+		r.Tally.wrong(card, w.Text)
+	}
 	if got.Machine == "" {
 		got.Machine = card.Machine
 	}
@@ -141,6 +150,8 @@ func (r *Router) Say(ctx context.Context, w Words) (Receipt, error) {
 	line := "On it."
 	if got.AgentID == "" {
 		line = "Noted." // a script made it: nobody is working on it now
+	} else if wrong {
+		line = "I told you that was done, and it wasn't. On it."
 	}
 	switch strings.ToLower(w.Action) {
 	case "approve":
@@ -148,6 +159,7 @@ func (r *Router) Say(ctx context.Context, w Words) (Receipt, error) {
 	case "stop":
 		line = "Stopped."
 	case "undo", "undo_anyway":
+		r.Tally.change(func(s *Trust) { s.Undone++ })
 		line = "Undone. One file is as it was before."
 		if n := got.UndoneFiles; n != 1 {
 			line = fmt.Sprintf("Undone. %d files are as they were before.", n)

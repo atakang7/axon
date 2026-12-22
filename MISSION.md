@@ -135,6 +135,7 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- **A false "done" is counted and becomes a check.** When the user says that something told as done is broken, Axon says so ("I told you that was done, and it wasn't. On it."), and whoever made it must first add a check that fails, then fix it. "How often were you wrong?" has an answer, by voice and on the phone. Words are matched by a list, in English and Turkish: an unusual complaint is still passed on, but not counted.
 - **"Stop" on the phone waited its turn.** It was read only after the answer it should have stopped, up to two minutes later. Now it ends the answer within a second or two, with whatever was asked before it. English and Turkish.
 - **A stranger on the same Wi-Fi could pose as one of the user's machines.** Anything that answered like a daemon was sent the token, the share's password and the project's files, and its results were shown as the user's own. A machine that was only found on the network now has to show first that it knows the token, without either side sending it. Machines on the tailnet and in `AXON_ENVS` work as before. On a plain network both machines need this version.
 - **Axon checks its own hands too.** "Closed", "opened", "copied" and "the volume is 30" were said because the command gave no error. Now it looks: a window that asks "save first?" is told as still open, something that opened no window is told as not seen, and the volume and clipboard are read back.

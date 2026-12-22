@@ -81,6 +81,9 @@ func (r *Router) publish(n News) News {
 // "it" means that result.
 func (r *Router) Claim(id int64) bool {
 	n, ok := r.claim(id)
+	if ok {
+		r.Tally.told(n.card)
+	}
 	if ok && n.told != nil {
 		n.told()
 	}
