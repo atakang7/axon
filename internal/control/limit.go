@@ -239,7 +239,7 @@ func (m *Manager) awaitLimit(w *managedWorker, nth int) {
 func (m *Manager) signedIn(st AgentState) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	h, err := m.factory(ctx, SpawnSpec{Name: st.Name, Runner: st.SignIn, Cwd: st.Cwd, Look: true}.Normalize(),
+	h, err := m.factory(ctx, SpawnSpec{Name: st.Name, Runner: st.SignIn, Model: st.Model, Cwd: st.Cwd, Look: true, Try: true}.Normalize(),
 		fmt.Sprintf("worker-%d-%d", time.Now().UnixNano(), m.seq.Add(1)))
 	if err != nil {
 		return false

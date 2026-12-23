@@ -107,6 +107,7 @@ type SpawnSpec struct {
 	Check         *Check   `json:"check,omitempty"` // have the work checked before it counts as done
 	Look          bool     `json:"look,omitempty"`  // only a question about what is there: see SendRequest.Look
 	Why           string   `json:"-"`               // why Axon chose the runner
+	Try           bool     `json:"-"`               // it is only asked whether it can be used, and gets no work
 }
 
 // Check asks for a second agent that looks at the work, and sends it back until

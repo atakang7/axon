@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- Axon's own agent ran out of credit, or its key was refused, in the middle of its work: the user read "API error 402" and the work was dead. Now they are told what to do, and the work goes on once they did it, like work whose Claude or Codex was signed out. An agent keeps the key it was opened with, so it is opened again, with the same conversation, before it goes on. Tried with a real daemon and a pretend model site only.
+
 - When the user blocked the phone chat, or its key was taken back, results waited for it and nobody said so: Axon just seemed silent. It is now told once wherever else the user can be reached, by voice or on the phone page, with what to do about it. The chat itself never gets that line, because it would arrive when it is no longer true. Still open: with no other way to reach the user, they only learn it when they look.
 
 - When Claude or Codex was signed out, Axon said how to sign in, and that was all: whoever signed in had to remember what had stopped and ask for it again. Signing in is now all there is to do. The work waits as it does for a limit, and goes on once the worker answers again. That is asked for with one word at first after ten seconds, later every two minutes, because a sign-in that ran out still looks like one from outside; asking a signed-out worker costs nothing. It holds for checked work, for a checker that is signed out and over a restart. Still open: this was tried with stand-ins, not with a real account.
