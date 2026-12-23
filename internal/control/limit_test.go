@@ -224,9 +224,6 @@ func TestAWorkerRestsUntilItsLimitEnds(t *testing.T) {
 
 // Signing in is all the user has to do: the work that waited for it goes on.
 func TestWorkGoesOnOnceTheUserSignedIn(t *testing.T) {
-	was := signInFirst
-	signInFirst = 20 * time.Millisecond
-	defer func() { signInFirst = was }()
 	for _, restart := range []bool{false, true} {
 		dir, in := t.TempDir(), &atomic.Bool{}
 		var tries, opened atomic.Int32
@@ -246,6 +243,7 @@ func TestWorkGoesOnOnceTheUserSignedIn(t *testing.T) {
 					return "done", nil
 				}), nil
 			})
+			m.signInFirst = 20 * time.Millisecond
 			m.SetRunners(who("claude", "axon"))
 			st, err := state.Open(filepath.Join(dir, "s"))
 			if err == nil {

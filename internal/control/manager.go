@@ -28,26 +28,27 @@ type ProofHook func(ctx context.Context, st AgentState, t Turn) *WorkCard
 // It owns every managed worker's lifecycle, FIFO/steer queue, live reconfig,
 // atomic teardown, crash-safe persistence, and real-time event fan-out.
 type Manager struct {
-	machine   string
-	born      time.Time
-	factory   WorkerFactory
-	store     *state.Store
-	proofHook ProofHook
-	checked   func(context.Context, SpawnSpec) (AgentState, error)
-	goOn      func(ctx context.Context, agentID, words string) (bool, error)
-	working   func(agentID string) bool // whether its checked work is still under way
-	timers    *timers.Store
-	later     *later
-	copies    *undo.Store
-	workDir   func(AgentState) string
-	peersFn   func(ctx context.Context) []PeerNode
-	doesFn    func(machine string) []string // see PeerNode.Does
-	known     func() string
-	runners   func() []string
-	named     func(said string) string
-	record    record
-	online    connection
-	seq       atomic.Uint64
+	signInFirst time.Duration // see limit.go; tests do not wait that long
+	machine     string
+	born        time.Time
+	factory     WorkerFactory
+	store       *state.Store
+	proofHook   ProofHook
+	checked     func(context.Context, SpawnSpec) (AgentState, error)
+	goOn        func(ctx context.Context, agentID, words string) (bool, error)
+	working     func(agentID string) bool // whether its checked work is still under way
+	timers      *timers.Store
+	later       *later
+	copies      *undo.Store
+	workDir     func(AgentState) string
+	peersFn     func(ctx context.Context) []PeerNode
+	doesFn      func(machine string) []string // see PeerNode.Does
+	known       func() string
+	runners     func() []string
+	named       func(said string) string
+	record      record
+	online      connection
+	seq         atomic.Uint64
 
 	mu            sync.RWMutex
 	workers       map[string]*managedWorker
@@ -123,11 +124,12 @@ func NewManager(machine string, factory WorkerFactory) *Manager {
 		}
 	}
 	return &Manager{
-		born:    time.Now(),
-		machine: machine,
-		factory: factory,
-		workers: map[string]*managedWorker{},
-		subs:    map[uint64]chan FleetEvent{},
+		signInFirst: signInFirst,
+		born:        time.Now(),
+		machine:     machine,
+		factory:     factory,
+		workers:     map[string]*managedWorker{},
+		subs:        map[uint64]chan FleetEvent{},
 	}
 }
 

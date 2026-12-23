@@ -27,10 +27,9 @@ const (
 	// long. Whether the user signed in is looked at from signInFirst on, ever
 	// less often until signInMost: asking a signed-out worker costs nothing.
 	signInAgain = 3 * 24 * time.Hour
+	signInFirst = 10 * time.Second
 	signInMost  = 2 * time.Minute
 )
-
-var signInFirst = 10 * time.Second // tests don't wait that long
 
 // ErrSignedOut marks what only the user can put right, by signing in to the
 // worker on its computer.
@@ -202,7 +201,7 @@ func (m *Manager) WaitForLimits() {
 }
 
 func (m *Manager) awaitLimit(w *managedWorker, nth int) {
-	for look := signInFirst; ; look = min(look*3/2, signInMost) {
+	for look := m.signInFirst; ; look = min(look*3/2, signInMost) {
 		w.mu.Lock()
 		st, over := w.state, w.stopped || w.waits != nth || w.state.GoesOn.IsZero()
 		w.mu.Unlock()
