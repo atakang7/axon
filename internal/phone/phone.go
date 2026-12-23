@@ -297,20 +297,21 @@ func (p *Phone) heard(ctx context.Context, chat Chat, m Event, handle func() boo
 	p.busy = busy
 	p.mu.Unlock()
 	text := strings.TrimSpace(m.Text)
-	shut := false
 	say := func(line, to string) bool {
 		// An answer took work to get: a short loss of the network must not eat it.
 		err := insist(ctx, func() error {
 			_, err := chat.Say(ctx, line, to, false)
 			return err
 		})
-		shut = errors.Is(err, ErrShut)
 		return err == nil || refused(err)
 	}
 	steady := patient{chat}
-	// again is whether to start over: the user could not even be told that it
-	// didn't come through, so the network is what's missing, not the file.
-	again := func(line string) bool { return !say(line, m.ID) && !shut && ctx.Err() == nil }
+	// again asks for it once more. If not even that can be said, the network is
+	// what's missing, not the file: then it is true, and it is fetched again.
+	again := func(line string) bool {
+		_, err := chat.Say(ctx, line, m.ID, false)
+		return err != nil && !refused(err) && !errors.Is(err, ErrShut) && ctx.Err() == nil
+	}
 	if m.Voice != "" {
 		if p.Hear == nil {
 			say("I can't hear voice notes yet. Your keyboard's microphone works.", m.ID)
@@ -540,11 +541,11 @@ func (c patient) Fetch(ctx context.Context, ref string) (data []byte, err error)
 
 // insist tries for a minute, unless the chat itself says no.
 func insist(ctx context.Context, try func() error) (err error) {
-	for range 20 {
-		if err = try(); err == nil || refused(err) || errors.Is(err, ErrShut) {
-			break
+	for i := range 20 {
+		if i > 0 {
+			sleep(ctx, pause)
 		}
-		if sleep(ctx, pause); ctx.Err() != nil {
+		if err = try(); err == nil || refused(err) || errors.Is(err, ErrShut) || ctx.Err() != nil {
 			break
 		}
 	}

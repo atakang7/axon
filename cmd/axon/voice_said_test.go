@@ -97,7 +97,7 @@ func TestWhatIsSaidOutlivesTheVoiceThatHeardIt(t *testing.T) {
 
 // Whatever is answered leaves nothing behind.
 func TestAnAnsweredTurnLeavesNothing(t *testing.T) {
-	_, c := newWorld(t)
+	w, c := newWorld(t)
 	said := &saidFile{dir: t.TempDir()}
 	said.hold(heldWord{Text: "make it blue"})
 	if len(said.left()) != 1 {
@@ -105,5 +105,6 @@ func TestAnAnsweredTurnLeavesNothing(t *testing.T) {
 	}
 	c.p.said = said
 	talk(c)
+	w.waitRouted(t, 1) // before that nothing is there either
 	eventually(t, func() bool { return c.get() == vIdle && len(said.left()) == 0 })
 }

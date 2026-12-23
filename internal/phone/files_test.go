@@ -3,6 +3,7 @@ package phone
 import (
 	"context"
 	"errors"
+	"fmt"
 	"github.com/atakang7/axon/v2/internal/stream"
 	"os"
 	"path/filepath"
@@ -139,16 +140,16 @@ func (o offline) Say(ctx context.Context, text, to string, ask bool) (string, er
 // The network goes away while a picture or a voice note is fetched: the user
 // sent it once, and that is enough, however long it takes.
 func TestWhatWasSentOutlivesALostNetwork(t *testing.T) {
-	for name, away := range map[string]time.Duration{"a moment": 30 * time.Millisecond, "long": 900 * time.Millisecond} {
+	for _, away := range []time.Duration{30, 250, 350, 700} { // whatever it is doing when the network is back
 		for _, sent := range []Event{
 			{Mark: 1, ID: "a", Text: "like this", Files: []File{{Ref: "pic"}}},
 			{Mark: 1, ID: "a", Voice: "note"},
 		} {
-			t.Run(name+sent.Voice, func(t *testing.T) {
+			t.Run(fmt.Sprint(int(away), sent.Voice), func(t *testing.T) {
 				g, heard := newPlace(), make(chan string, 9)
 				p := paired(t, g, heard)
 				p.Hear = func(_ context.Context, b []byte) (string, error) { return string(b), nil }
-				chat := offline{g, time.Now().Add(away)}
+				chat := offline{g, time.Now().Add(away * time.Millisecond)}
 				p.heard(t.Context(), chat, sent, func() bool { return true })
 				select {
 				case got := <-heard:

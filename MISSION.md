@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- The Mac and Windows tests found a hole in the fix below: if the network came back while Axon was trying to say "could you send it again?", that was said, though the file could be had by then. Now the question gets one try, right after a failed fetch; if it can't be said, the file is fetched again. A Windows test of the voice looked before the talk had begun; it waits for it now.
+
 - A file the user asked for on the phone was sent with a single try, so a short network drop meant asking again. Now it is tried for a minute, like everything else. And "that didn't work" was dropped when the network stayed away longer than that: an answer was kept until told, a failure was not. Now both are.
 
 - A picture, file or voice note sent from the phone was fetched only once. If the network dropped at that moment, Axon asked for it again; if it stayed away for over a minute, even that question was lost and the wish was gone without a word. Now Axon keeps trying until the network is back, and asks again only when the network works and the file itself can't be had. The Mac, Windows and Linux tests are all green for the version before this one.
