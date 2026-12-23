@@ -297,11 +297,13 @@ func (p *Phone) heard(ctx context.Context, chat Chat, m Event, handle func() boo
 	p.busy = busy
 	p.mu.Unlock()
 	text := strings.TrimSpace(m.Text)
+	shut := false
 	say := func(line, to string) bool {
 		// An answer took work to get: a short loss of the network must not eat it.
 		for range 20 {
 			_, err := chat.Say(ctx, line, to, false)
 			if errors.Is(err, ErrShut) {
+				shut = true
 				return false
 			}
 			if err == nil || refused(err) {
@@ -313,14 +315,18 @@ func (p *Phone) heard(ctx context.Context, chat Chat, m Event, handle func() boo
 		}
 		return false
 	}
+	steady := patient{chat}
+	// again is whether to start over: the user could not even be told that it
+	// didn't come through, so the network is what's missing, not the file.
+	again := func(line string) bool { return !say(line, m.ID) && !shut && ctx.Err() == nil }
 	if m.Voice != "" {
 		if p.Hear == nil {
 			say("I can't hear voice notes yet. Your keyboard's microphone works.", m.ID)
 			return
 		}
-		said, err := p.words(ctx, chat, m.Voice)
+		said, err := p.words(ctx, steady, m.Voice)
 		if err != nil && p.Keep != nil {
-			if ogg, gone := chat.Fetch(ctx, m.Voice); gone == nil {
+			if ogg, gone := steady.Fetch(ctx, m.Voice); gone == nil {
 				if !handle() {
 					return
 				}
@@ -329,17 +335,21 @@ func (p *Phone) heard(ctx context.Context, chat Chat, m Event, handle func() boo
 			}
 		}
 		if text = strings.TrimSpace(said); err != nil || text == "" {
-			say("I couldn't make that out. Could you say it again?", m.ID)
+			if again("I couldn't make that out. Could you say it again?") {
+				return p.heard(ctx, chat, m, handle)
+			}
 			return
 		}
 	}
 	if len(m.Files) > 0 {
 		var kept []string
 		for _, f := range m.Files {
-			at, err := p.keep(ctx, chat, f)
+			at, err := p.keep(ctx, steady, f)
 			if err != nil {
 				l := chat.Limits()
-				say(fmt.Sprintf("That file didn't come through. %s lets me have up to %d MB. Could you send it again?", l.Name, l.Takes), m.ID)
+				if again(fmt.Sprintf("That file didn't come through. %s lets me have up to %d MB. Could you send it again?", l.Name, l.Takes)) {
+					return p.heard(ctx, chat, m, handle)
+				}
 				return
 			}
 			kept = append(kept, at)
@@ -522,6 +532,22 @@ func (p *Phone) felt(ctx context.Context, chat Chat, e Event) {
 	if _, err := p.Feedback.Say(ctx, feedback.Words{Action: "approve", CardID: about.Card, Machine: about.Machine}); err != nil {
 		_, _ = chat.Say(ctx, err.Error(), e.ID, false)
 	}
+}
+
+// patient is a chat that tries again when what was sent can't be had just now.
+type patient struct{ Chat }
+
+func (c patient) Fetch(ctx context.Context, ref string) (data []byte, err error) {
+	for range 20 {
+		data, err = c.Chat.Fetch(ctx, ref)
+		if err == nil || refused(err) || errors.Is(err, ErrShut) {
+			break
+		}
+		if sleep(ctx, pause); ctx.Err() != nil {
+			break
+		}
+	}
+	return data, err
 }
 
 // keep stores a file the user sent, under its own name if it has one.

@@ -113,3 +113,57 @@ func TestSendingAFileToThePhone(t *testing.T) {
 		}
 	}
 }
+
+// offline is a chat whose network is away until back.
+type offline struct {
+	*place
+	back time.Time
+}
+
+var errAway = errors.New("no network")
+
+func (o offline) Fetch(ctx context.Context, ref string) ([]byte, error) {
+	if time.Now().Before(o.back) {
+		return nil, errAway
+	}
+	return o.place.Fetch(ctx, ref)
+}
+
+func (o offline) Say(ctx context.Context, text, to string, ask bool) (string, error) {
+	if time.Now().Before(o.back) {
+		return "", errAway
+	}
+	return o.place.Say(ctx, text, to, ask)
+}
+
+// The network goes away while a picture or a voice note is fetched: the user
+// sent it once, and that is enough, however long it takes.
+func TestWhatWasSentOutlivesALostNetwork(t *testing.T) {
+	for name, away := range map[string]time.Duration{"a moment": 30 * time.Millisecond, "long": 900 * time.Millisecond} {
+		for _, sent := range []Event{
+			{Mark: 1, ID: "a", Text: "like this", Files: []File{{Ref: "pic"}}},
+			{Mark: 1, ID: "a", Voice: "note"},
+		} {
+			t.Run(name+sent.Voice, func(t *testing.T) {
+				g, heard := newPlace(), make(chan string, 9)
+				p := paired(t, g, heard)
+				p.Hear = func(_ context.Context, b []byte) (string, error) { return string(b), nil }
+				chat := offline{g, time.Now().Add(away)}
+				p.heard(t.Context(), chat, sent, func() bool { return true })
+				select {
+				case got := <-heard:
+					if !strings.HasPrefix(got, "like this") && got != "bytes of note" {
+						t.Fatalf("heard %q", got)
+					}
+				default:
+					t.Fatal("what was sent is lost")
+				}
+				for len(g.calls) > 0 {
+					if c := <-g.calls; strings.Contains(c, "again?") {
+						t.Fatalf("the user is asked to repeat it: %s", c)
+					}
+				}
+			})
+		}
+	}
+}
