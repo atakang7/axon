@@ -100,6 +100,7 @@ func onlyCard(t *testing.T, m *Manager) WorkCard {
 	t.Helper()
 	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
 		if cards, _ := m.ListCards(context.Background(), false); len(cards) > 0 {
+			m.persist() // it is in the list just before it is saved, and announced only then
 			return cards[0]
 		}
 	}
