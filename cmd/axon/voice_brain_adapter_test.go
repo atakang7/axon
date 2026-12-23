@@ -133,7 +133,7 @@ func TestOpenRouterSSEToolCallParsing(t *testing.T) {
 		return rec.Result(), nil
 	})}
 
-	msg, st, err := streamToolCallOnce(context.Background(), "test-key", nil, nil, map[string]any{}, nil)
+	msg, st, err := streamToolCallOnce(context.Background(), nil, nil, map[string]any{}, nil)
 	if err != nil {
 		t.Fatalf("streamToolCallOnce: %v", err)
 	}

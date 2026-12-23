@@ -15,10 +15,16 @@ import (
 func TestThePhoneNeedNotAskTwice(t *testing.T) {
 	e := newCLIEnv(t)
 	var away atomic.Bool
+	var key atomic.Value // the one OpenRouter knows
+	key.Store("k")
 	model := e.llm.srv.Config.Handler
 	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if away.Load() {
 			http.Error(w, "down", http.StatusServiceUnavailable)
+			return
+		}
+		if r.Header.Get("Authorization") != "Bearer "+key.Load().(string) {
+			http.Error(w, "User not found.", http.StatusUnauthorized)
 			return
 		}
 		model.ServeHTTP(w, r)
@@ -49,6 +55,16 @@ func TestThePhoneNeedNotAskTwice(t *testing.T) {
 	away.Store(false)
 	d = startAxonEnvAt(t, "pc", e.work, at)
 	tg.reads(t, "Paris it is.")
+
+	// The key is replaced while Axon runs on.
+	key.Store("k2")
+	e.llm.reply = func(int, map[string]any) []string {
+		return []string{textChunk("Madrid it is."), usageChunk(5, 5)}
+	}
+	tg.say("and of Spain?", 0)
+	tg.reads(t, keyLine)
+	e.writeFile(t, filepath.Join(e.userDir, ".env"), "OPENROUTER_API_KEY=k2\n")
+	tg.reads(t, "Madrid it is.")
 
 	// The power goes while it is thinking.
 	thinks, hold := make(chan struct{}, 9), make(chan struct{})

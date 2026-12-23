@@ -58,6 +58,7 @@ const (
 	holdFor     = 3 * time.Hour // later than this, a wish is mostly no longer one
 	holdingLine = "I can't think right now, so I'm holding on to that. You'll hear from me as soon as I can."
 	brokeLine   = "Your OpenRouter credit has run out, so I can't think. I'm holding on to that, and do it once there is credit again."
+	keyLine     = "OpenRouter doesn't accept my key any more, so I can't think. Run axon setup on your computer to give me a new one. I'm holding on to that, and do it then."
 )
 
 var askAgain = 15 * time.Second // doubled each time, up to askAgainMost
@@ -338,8 +339,11 @@ func (p *patient) retry() time.Duration {
 	}
 	if time.Since(held[0].At) > holdFor {
 		why := "my model couldn't be reached"
-		if broke(p.why) {
+		switch refusal(p.why) {
+		case http.StatusPaymentRequired:
 			why = "there was no OpenRouter credit"
+		case http.StatusUnauthorized:
+			why = "OpenRouter didn't accept my key"
 		}
 		p.giveUp(held, why)
 		return 0
@@ -451,23 +455,30 @@ func passes(err error) bool {
 	if errors.As(err, &half) {
 		return false
 	}
-	var he *httpStatusErr
-	if errors.As(err, &he) && he.code >= 400 && he.code < 500 {
-		return broke(err) || he.code == http.StatusTooManyRequests || he.code == http.StatusRequestTimeout
+	switch code := refusal(err); code {
+	case http.StatusUnauthorized, http.StatusPaymentRequired, http.StatusTooManyRequests, http.StatusRequestTimeout:
+		return true
+	default:
+		return code < 400 || code >= 500
 	}
-	return true
 }
 
-// broke is whether there is no credit left to think with.
-func broke(err error) bool {
+// refusal is the code OpenRouter answered with, or 0.
+func refusal(err error) int {
 	var he *httpStatusErr
-	return errors.As(err, &he) && he.code == http.StatusPaymentRequired
+	if errors.As(err, &he) {
+		return he.code
+	}
+	return 0
 }
 
 // holding tells the user that they need not say it again.
 func holding(err error) string {
-	if broke(err) {
+	switch refusal(err) {
+	case http.StatusPaymentRequired:
 		return brokeLine
+	case http.StatusUnauthorized:
+		return keyLine
 	}
 	return holdingLine
 }

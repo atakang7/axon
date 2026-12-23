@@ -196,9 +196,10 @@ func openRouterURL() string {
 	return strings.TrimRight(firstNonEmpty(axon.String("AXON_OPENROUTER_URL"), openrouter.DefaultBaseURL), "/")
 }
 
-func openRouter(ctx context.Context, key, path, ctype string, body []byte) (*http.Response, error) {
+// openRouter reads the key each time, so a new one counts at once.
+func openRouter(ctx context.Context, path, ctype string, body []byte) (*http.Response, error) {
 	req, _ := http.NewRequestWithContext(ctx, "POST", openRouterURL()+"/"+path, bytes.NewReader(body))
-	req.Header.Set("Authorization", "Bearer "+key)
+	req.Header.Set("Authorization", "Bearer "+openRouterKey())
 	req.Header.Set("Content-Type", ctype)
 	openrouter.SetAttribution(req.Header, axon.AppName(), strings.TrimSpace(os.Getenv("AXON_REFERER")))
 	resp, err := voiceHTTP.Do(req)
@@ -229,7 +230,7 @@ func paidSibling(model string) (string, bool) {
 // transcribe turns the clip into text with the speech model, falling back from
 // a ":free" variant to its paid sibling if the free endpoint fails.
 // It takes what a microphone records here and what a phone sends.
-func transcribe(ctx context.Context, key string, sound []byte) (string, error) {
+func transcribe(ctx context.Context, sound []byte) (string, error) {
 	name := "clip.ogg"
 	if bytes.HasPrefix(sound, []byte("RIFF")) {
 		name = "clip.wav"
@@ -243,7 +244,7 @@ func transcribe(ctx context.Context, key string, sound []byte) (string, error) {
 		mw.Close()
 		var text string
 		err := retryOnce(ctx, func() error {
-			resp, err := openRouter(ctx, key, "audio/transcriptions", mw.FormDataContentType(), body.Bytes())
+			resp, err := openRouter(ctx, "audio/transcriptions", mw.FormDataContentType(), body.Bytes())
 			if err != nil {
 				return err
 			}
@@ -287,12 +288,12 @@ func voiceIDRef() string {
 // speakStream synthesizes text and hands 16-bit mono PCM at voiceSpeakRate
 // to out as it arrives. It retries once if nothing has arrived yet, and falls
 // back from a ":free" variant to its paid sibling when the free endpoint fails.
-func speakStream(ctx context.Context, key, text string, out func([]byte)) error {
+func speakStream(ctx context.Context, text string, out func([]byte)) error {
 	got := false // once something was heard, starting over would say it twice
 	run := func(model string) error {
 		body, _ := json.Marshal(map[string]string{"model": model, "voice": voiceIDRef(), "input": text, "response_format": "pcm"})
 		attempt := func() error {
-			resp, err := openRouter(ctx, key, "audio/speech", "application/json", body)
+			resp, err := openRouter(ctx, "audio/speech", "application/json", body)
 			if err != nil {
 				return err
 			}
@@ -370,7 +371,6 @@ func voicePersonaText(prefs voicePrefs) string {
 
 // voiceHub connects the voice controller to the Axon fleet on this machine and tailnet.
 type voiceHub struct {
-	key        string
 	ctl        *voiceCtl
 	folding    atomic.Bool                 // true while async memory fold is running
 	pairing    atomic.Bool                 // a phone is being connected
@@ -415,7 +415,7 @@ func (j *voiceHub) maybeFoldAsync() {
 		defer j.folding.Store(false)
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		out, err := chat(ctx, j.key, prompt, true)
+		out, err := chat(ctx, prompt, true)
 		if err != nil {
 			return
 		}
@@ -507,17 +507,15 @@ func voiceCmd(args []string) error {
 			return sendVoiceSignal(args[0])
 		}
 	}
-	key := openRouterKey()
-	if key == "" && atTerminal() {
+	if openRouterKey() == "" && atTerminal() {
 		if err := setupHere(context.Background()); err != nil {
 			return err
 		}
-		key = openRouterKey()
 	}
-	if key == "" {
+	if openRouterKey() == "" {
 		return errors.New("Axon isn't set up yet. Run: axon setup")
 	}
-	j := &voiceHub{key: key, said: &saidFile{dir: filepath.Join(voiceDir(), "unsaid")}}
+	j := &voiceHub{said: &saidFile{dir: filepath.Join(voiceDir(), "unsaid")}}
 	switch {
 	case len(args) == 2 && args[0] == "-file": // test: route a recorded clip, speak, exit
 		wav, err := os.ReadFile(args[1])

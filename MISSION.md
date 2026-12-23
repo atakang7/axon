@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- When OpenRouter no longer accepted Axon's key, there was no way out: the wish was forgotten, `axon setup` saw that there was a key and did not ask for a new one, and a new one put there by hand only counted after a restart. Now the wish is held, Axon says to run `axon setup`, that signs in again when the key is dead (and not when merely the network is), and the running Axon does the wish with the new key. The key is read where a request leaves, no longer handed through a dozen functions.
+
 - When the OpenRouter credit ran out, Axon said so and forgot the wish, and those it was already holding too: after paying, everything had to be said again. Now it holds on to them as it does when the network is away, says why, and does them once there is credit. After three hours without any it says what it never got to, and why.
 
 - On a Mac test machine, stopping work that was busy starting programs left one of them running. The likely reason, not proven: a program only just being started can miss the one signal it gets. Now everything it started is told to end again and again until nobody is left, for up to a second.

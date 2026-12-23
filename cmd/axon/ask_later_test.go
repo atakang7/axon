@@ -168,7 +168,7 @@ func TestOnlyWhatPassesIsHeld(t *testing.T) {
 		err  error
 		want string
 	}{
-		{&httpStatusErr{code: 401}, "new one on your computer"},
+		{&httpStatusErr{code: 400}, "can't reach"},
 		{&halfDone{noLine}, "partway"},
 	} {
 		m.set(c.err)

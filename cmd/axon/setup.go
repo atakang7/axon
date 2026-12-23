@@ -162,11 +162,11 @@ func saveKey(path, key string) error {
 }
 
 // makeReady fills in what is missing for Axon to work, and touches nothing
-// that is there. It asks for a sign-in only when there is no key.
+// that is there. It asks for a sign-in only when there is no key that works.
 func makeReady(ctx context.Context, base string, open func(string) error, typed io.Reader, say func(string)) error {
 	key := openRouterKey()
 	_, err := os.Stat(axon.EnvPath())
-	if key == "" {
+	if key == "" || refused(ctx, base, key) {
 		if key, err = signIn(ctx, base, open, typed, say); err != nil {
 			return err
 		}
@@ -184,6 +184,24 @@ func makeReady(ctx context.Context, base string, open func(string) error, typed 
 		return atomicfile.Write(axon.ConfigPath(), []byte(firstConfig), 0o600)
 	}
 	return nil
+}
+
+// refused is whether OpenRouter says it doesn't know the key. Not reaching it
+// says nothing about the key.
+func refused(ctx context.Context, base, key string) bool {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/api/v1/key", nil)
+	if err != nil {
+		return false
+	}
+	req.Header.Set("Authorization", "Bearer "+key)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return false
+	}
+	resp.Body.Close()
+	return resp.StatusCode == http.StatusUnauthorized
 }
 
 func openForUser(link string) error {

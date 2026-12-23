@@ -68,7 +68,7 @@ func knownChat() *stream.Stream {
 func telegramURL() string { return strings.TrimRight(axon.String("AXON_TELEGRAM_URL"), "/") }
 
 func newPhone(ctx context.Context, mgr *control.Manager, router *feedback.Router, g *together.Group, places *atomic.Int32, user hands, there reach) *phone.Phone {
-	hub := &voiceHub{key: openRouterKey(), reach: there.do}
+	hub := &voiceHub{reach: there.do}
 	var elsewhere atomic.Bool // the user's own computer is off, and this one answers for it
 	var homeName atomic.Value
 	p := &phone.Phone{
@@ -96,12 +96,6 @@ func newPhone(ctx context.Context, mgr *control.Manager, router *feedback.Router
 			return true
 		}
 	}
-	if hub.key == "" {
-		p.Ask = func(context.Context, string) (string, error) {
-			return "", errors.New("I can only pass on what you say about a result right now: answer on the result itself. For anything else " + mgr.Machine() + " needs an OpenRouter key.")
-		}
-		return p // replies still work: they need no model
-	}
 	var held *patient
 	think := func(ctx context.Context, text string) (string, error) {
 		ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
@@ -127,12 +121,18 @@ func newPhone(ctx context.Context, mgr *control.Manager, router *feedback.Router
 	p.Hear = func(ctx context.Context, ogg []byte) (string, error) {
 		ctx, cancel := context.WithTimeout(ctx, time.Minute)
 		defer cancel()
-		return transcribe(ctx, hub.key, ogg)
+		return transcribe(ctx, ogg)
 	}
 	held = newPatient(ctx, filepath.Join(axon.EnvStateDir(), "asked.json"), think, p.Hear, func(line string, told func()) {
 		router.Remind(line, time.Now(), told)
 	})
-	p.Ask, p.Got, p.Keep, router.Held = held.Ask, held.Got, held.KeepNote, held
+	p.Got, p.Keep, router.Held = held.Got, held.KeepNote, held
+	p.Ask = func(ctx context.Context, text string) (string, error) {
+		if openRouterKey() == "" { // replies still work: they need no model
+			return "", errors.New("I can only pass on what you say about a result right now: answer on the result itself. For anything else run axon setup on " + mgr.Machine() + ".")
+		}
+		return held.Ask(ctx, text)
+	}
 	return p
 }
 
@@ -146,7 +146,7 @@ func whyNot(err error) string {
 	if errors.As(err, &he) {
 		switch he.code {
 		case http.StatusUnauthorized, http.StatusForbidden:
-			return "OpenRouter doesn't accept my key any more, so I can't think. It needs a new one on your computer. Nothing was done."
+			return "OpenRouter doesn't accept my key any more, so I can't think. Run axon setup on your computer to give me a new one. Nothing was done."
 		case http.StatusPaymentRequired:
 			return "Your OpenRouter credit has run out, so I can't think. Nothing was done."
 		case http.StatusTooManyRequests:

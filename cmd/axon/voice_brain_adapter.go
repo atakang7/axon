@@ -37,7 +37,6 @@ func (b pcmPlayerBridge) Done() <-chan struct{} { return b.vp.done() }
 // streaming chat/completions endpoint with native tool-calling + provider speed
 // routing + spend budget tracking.
 type openRouterStreamToolModel struct {
-	key string
 }
 
 func (m *openRouterStreamToolModel) StreamComplete(ctx context.Context, messages []voice.ChatMessage, tools []tool.Def, onTextDelta func(delta string)) (voice.ChatMessage, error) {
@@ -49,7 +48,7 @@ func (m *openRouterStreamToolModel) StreamComplete(ctx context.Context, messages
 	var outMsg voice.ChatMessage
 	err := retryOnce(ctx, func() error {
 		emittedAny := false
-		msg, st, err := streamToolCallOnce(ctx, m.key, messages, tools, provider, func(d string) {
+		msg, st, err := streamToolCallOnce(ctx, messages, tools, provider, func(d string) {
 			emittedAny = true
 			if onTextDelta != nil {
 				onTextDelta(d)
@@ -97,7 +96,6 @@ type streamedToolAccum struct {
 
 func streamToolCallOnce(
 	ctx context.Context,
-	key string,
 	messages []voice.ChatMessage,
 	tools []tool.Def,
 	provider map[string]any,
@@ -142,7 +140,7 @@ func streamToolCallOnce(
 
 	data, _ := json.Marshal(req)
 	start := time.Now()
-	resp, err := openRouter(ctx, key, "chat/completions", "application/json", data)
+	resp, err := openRouter(ctx, "chat/completions", "application/json", data)
 	if err != nil {
 		return voice.ChatMessage{}, st, err
 	}
@@ -272,7 +270,7 @@ func streamToolCallOnce(
 
 // openRouterVisionChecker lets Voice inspect captured desktop screenshots using
 // live verified multimodal models on OpenRouter with automatic fallback.
-func openRouterVisionChecker(key string) desk.VisionChecker {
+func openRouterVisionChecker() desk.VisionChecker {
 	return func(ctx context.Context, pngPath, question string) (string, error) {
 		imgBytes, err := os.ReadFile(pngPath)
 		if err != nil {
@@ -303,7 +301,7 @@ func openRouterVisionChecker(key string) desk.VisionChecker {
 				},
 			})
 			vctx, cancel := context.WithTimeout(ctx, 12*time.Second)
-			resp, err := openRouter(vctx, key, "chat/completions", "application/json", payload)
+			resp, err := openRouter(vctx, "chat/completions", "application/json", payload)
 			if err != nil {
 				cancel()
 				lastErr = err
@@ -342,7 +340,7 @@ func (j *voiceHub) ensureBrain(newPl func(rate int) (voicePlayer, error)) (*voic
 		j.mem = voice.LoadCompanionMemory(known(), voiceDir())
 	}
 	if j.deskTools == nil {
-		j.deskTools = desk.NewDefaultToolset(openRouterVisionChecker(j.key))
+		j.deskTools = desk.NewDefaultToolset(openRouterVisionChecker())
 		j.deskTools.Reach = j.reachFrom
 		if j.ctl != nil && desk.HasDesktop() { // the voice at the computer
 			j.deskTools.ConnectPhone = j.connectPhone
@@ -363,7 +361,7 @@ func (j *voiceHub) ensureBrain(newPl func(rate int) (voicePlayer, error)) (*voic
 	}
 	if j.brain == nil {
 		j.brain = &voice.Brain{
-			Model:   &openRouterStreamToolModel{key: j.key},
+			Model:   &openRouterStreamToolModel{},
 			Memory:  j.mem,
 			Persona: j.personaEng,
 			Desk:    j.deskTools,
@@ -390,7 +388,7 @@ func (j *voiceHub) ensureBrain(newPl func(rate int) (voicePlayer, error)) (*voic
 			CacheSize:  64,
 			CacheSalt:  voiceSpeakModel + ":" + voiceIDRef(),
 			Synth: func(ctx context.Context, clause string, onPCM func([]byte)) error {
-				return speakStream(ctx, j.key, clause, onPCM)
+				return speakStream(ctx, clause, onPCM)
 			},
 			NewPlayer: func(rate int) (audio.PCMPlayer, error) {
 				vp, err := newPl(rate)

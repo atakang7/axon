@@ -14,7 +14,7 @@ func TestWhyNotIsPlain(t *testing.T) {
 		err  error
 		want string
 	}{
-		{&httpStatusErr{code: 401, body: `{"error":"No auth"}`}, "new one on your computer"},
+		{&httpStatusErr{code: 401, body: `{"error":"No auth"}`}, "axon setup on your computer"},
 		{fmt.Errorf("turn: %w", &httpStatusErr{code: 402}), "credit has run out"},
 		{&httpStatusErr{code: 429, after: 61 * time.Minute}, "in 61 minutes"},
 		{&httpStatusErr{code: 429, after: time.Second}, "slow down"},

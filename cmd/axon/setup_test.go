@@ -31,6 +31,12 @@ func signInSite(t *testing.T) (base string, visit func(link string) url.Values) 
 		}
 		_ = json.NewDecoder(r.Body).Decode(&in)
 		sum := sha256.Sum256([]byte(in.Verifier))
+		if r.URL.Path == "/api/v1/key" {
+			if r.Header.Get("Authorization") != "Bearer sk-or-mine" {
+				http.Error(w, "User not found.", http.StatusUnauthorized)
+			}
+			return
+		}
 		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/auth/keys" || in.Code != "yes" || in.Method != "S256" ||
 			base64.RawURLEncoding.EncodeToString(sum[:]) != challenge {
 			http.Error(w, "no", http.StatusForbidden)
@@ -118,6 +124,23 @@ func TestSigningInWithoutABrowserHere(t *testing.T) {
 	none := func(string) error { return errors.New("no desktop") }
 	if err := makeReady(context.Background(), base, none, strings.NewReader("yes\n"), say); err != nil || openRouterKey() != "sk-or-mine" {
 		t.Errorf("%v after %q", err, said)
+	}
+}
+
+// A key can be deleted or replaced on OpenRouter's side.
+func TestAKeyThatNoLongerWorksIsReplaced(t *testing.T) {
+	freshHome(t)
+	base, visit := signInSite(t)
+	if err := saveKey(axon.EnvPath(), "sk-or-gone"); err != nil {
+		t.Fatal(err)
+	}
+	none := func(string) error { return errors.New("no desktop") }
+	say := func(s string) { visit(s[strings.Index(s, "http"):]) }
+	if err := makeReady(context.Background(), "http://127.0.0.1:1", none, strings.NewReader("yes\n"), say); err != nil || openRouterKey() != "sk-or-gone" {
+		t.Errorf("%v: a key was thrown away because the network was", err)
+	}
+	if err := makeReady(context.Background(), base, none, strings.NewReader("yes\n"), say); err != nil || openRouterKey() != "sk-or-mine" {
+		t.Errorf("%v, the key is %q", err, openRouterKey())
 	}
 }
 

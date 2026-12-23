@@ -110,7 +110,7 @@ func runEnv(args []string) error {
 	// Places away from the computer listen too, but nobody hears them there.
 	user := hands{desk.NewPlatformDesktop(), group, func() bool { return router.Listeners() > int(places.Load()) }}
 	there := reach{opts.name, group, sync.OnceValue(func() *desk.Toolset {
-		return desk.NewDefaultToolset(openRouterVisionChecker(openRouterKey()))
+		return desk.NewDefaultToolset(openRouterVisionChecker())
 	})}
 	ph := newPhone(ctx, mgr, router, group, &places, user, there)
 	router.Ask, d.Hand, d.Reach = ph.Ask, user, there

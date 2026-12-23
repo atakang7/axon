@@ -49,7 +49,7 @@ func TestSpeechFallsBackBeforeAnythingIsHeard(t *testing.T) {
 	})
 	for range 2 {
 		var heard []byte
-		if err := speakStream(speechCtx(t), "k", "hello", func(b []byte) { heard = append(heard, b...) }); err != nil || string(heard) != "abcd" {
+		if err := speakStream(speechCtx(t), "hello", func(b []byte) { heard = append(heard, b...) }); err != nil || string(heard) != "abcd" {
 			t.Fatalf("heard %q, %v", heard, err)
 		}
 	}
@@ -69,7 +69,7 @@ func TestABrokenSentenceDoesNotStartOver(t *testing.T) {
 		_, _ = w.Write([]byte("abcdefgh"))
 	})
 	var heard []byte
-	err := speakStream(speechCtx(t), "k", "hello", func(b []byte) { heard = append(heard, b...) })
+	err := speakStream(speechCtx(t), "hello", func(b []byte) { heard = append(heard, b...) })
 	if err == nil || string(heard) != "abcd" {
 		t.Fatalf("heard %q, %v", heard, err)
 	}
@@ -81,10 +81,10 @@ func TestAnErrorIsNotSilenceOrSound(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"error":{"code":502,"message":"provider is down"}}`))
 	})
-	if text, err := transcribe(speechCtx(t), "k", []byte("RIFF")); err == nil {
+	if text, err := transcribe(speechCtx(t), []byte("RIFF")); err == nil {
 		t.Errorf("the recording was taken for silence: %q", text)
 	}
-	if err := speakStream(speechCtx(t), "k", "hello", func(b []byte) { t.Errorf("played %q", b) }); err == nil {
+	if err := speakStream(speechCtx(t), "hello", func(b []byte) { t.Errorf("played %q", b) }); err == nil {
 		t.Error("nothing was spoken and nobody said so")
 	}
 }
@@ -96,7 +96,7 @@ func TestWhatWasHeardIsPlainText(t *testing.T) {
 		}
 		_, _ = w.Write([]byte(`{"text":"<|speaker:0|>[noise] make it blue "}`))
 	})
-	if text, err := transcribe(speechCtx(t), "k", []byte("RIFF")); err != nil || text != "make it blue" {
+	if text, err := transcribe(speechCtx(t), []byte("RIFF")); err != nil || text != "make it blue" {
 		t.Fatalf("%q, %v", text, err)
 	}
 }
@@ -112,11 +112,11 @@ func TestABrainErrorIsNotAnEmptyAnswer(t *testing.T) {
 			speechServer(t, func(w http.ResponseWriter, _, _ string) { _, _ = io.WriteString(w, body) })
 			ctx, cancel := context.WithTimeout(context.Background(), 1100*time.Millisecond) // no room for retries
 			defer cancel()
-			msg, _, err := streamToolCallOnce(ctx, "k", []voice.ChatMessage{{Role: "user", Content: "hi"}}, nil, nil, nil)
+			msg, _, err := streamToolCallOnce(ctx, []voice.ChatMessage{{Role: "user", Content: "hi"}}, nil, nil, nil)
 			if err == nil {
 				t.Errorf("brain answered %+v", msg)
 			}
-			if text, err := chat(ctx, "k", "hi", false); err == nil {
+			if text, err := chat(ctx, "hi", false); err == nil {
 				t.Errorf("chat answered %q", text)
 			}
 		})

@@ -255,11 +255,11 @@ type streamStat struct {
 
 // chatStream makes one streamed chat call with the given provider routing
 // and reports how fast it came.
-func chatStream(ctx context.Context, key, prompt string, asJSON bool, provider map[string]any, maxTokens int) (string, streamStat, error) {
-	return chatStreamMsgs(ctx, key, []map[string]string{{"role": "user", "content": prompt}}, asJSON, provider, maxTokens, 0)
+func chatStream(ctx context.Context, prompt string, asJSON bool, provider map[string]any, maxTokens int) (string, streamStat, error) {
+	return chatStreamMsgs(ctx, []map[string]string{{"role": "user", "content": prompt}}, asJSON, provider, maxTokens, 0)
 }
 
-func chatStreamMsgs(ctx context.Context, key string, messages []map[string]string, asJSON bool, provider map[string]any, maxTokens int, temp float64) (string, streamStat, error) {
+func chatStreamMsgs(ctx context.Context, messages []map[string]string, asJSON bool, provider map[string]any, maxTokens int, temp float64) (string, streamStat, error) {
 	var st streamStat
 	if err := board.admit(ctx, provider["allow_fallbacks"] == false); err != nil {
 		return "", st, err
@@ -277,7 +277,7 @@ func chatStreamMsgs(ctx context.Context, key string, messages []map[string]strin
 	}
 	data, _ := json.Marshal(req)
 	start := time.Now()
-	resp, err := openRouter(ctx, key, "chat/completions", "application/json", data)
+	resp, err := openRouter(ctx, "chat/completions", "application/json", data)
 	if err != nil {
 		return "", st, err
 	}
@@ -345,11 +345,11 @@ func chatStreamMsgs(ctx context.Context, key string, messages []map[string]strin
 
 // chat asks the model, routed to the fastest providers measured so far,
 // and learns from how fast the answer came.
-func chat(ctx context.Context, key, prompt string, asJSON bool) (string, error) {
-	return chatMsgs(ctx, key, []map[string]string{{"role": "user", "content": prompt}}, asJSON, 0)
+func chat(ctx context.Context, prompt string, asJSON bool) (string, error) {
+	return chatMsgs(ctx, []map[string]string{{"role": "user", "content": prompt}}, asJSON, 0)
 }
 
-func chatMsgs(ctx context.Context, key string, messages []map[string]string, asJSON bool, temp float64) (string, error) {
+func chatMsgs(ctx context.Context, messages []map[string]string, asJSON bool, temp float64) (string, error) {
 	order := board.order()
 	provider := map[string]any{"sort": "latency"}
 	if len(order) > 0 {
@@ -357,7 +357,7 @@ func chatMsgs(ctx context.Context, key string, messages []map[string]string, asJ
 	}
 	var text string
 	err := retryOnce(ctx, func() error {
-		out, st, err := chatStreamMsgs(ctx, key, messages, asJSON, provider, maxOutTokens, temp)
+		out, st, err := chatStreamMsgs(ctx, messages, asJSON, provider, maxOutTokens, temp)
 		if errors.Is(err, errBudget) {
 			return err
 		}
@@ -391,7 +391,7 @@ func providerSlug(name string) string {
 
 // benchProviders measures every provider of the model once (a tiny call
 // each, about $0.003 in all) when the last measure is older than benchEvery.
-func benchProviders(ctx context.Context, key string) {
+func benchProviders(ctx context.Context) {
 	board.mu.Lock()
 	fresh := time.Since(board.Bench) < benchEvery && len(board.Prov) > 0
 	board.mu.Unlock()
@@ -438,7 +438,7 @@ func benchProviders(ctx context.Context, key string) {
 			defer func() { <-sem }()
 			cctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 			defer cancel()
-			_, st, err := chatStream(cctx, key, `Reply as JSON {"say":"..."} with a short friendly greeting of about ten words.`, true,
+			_, st, err := chatStream(cctx, `Reply as JSON {"say":"..."} with a short friendly greeting of about ten words.`, true,
 				map[string]any{"order": []string{tag}, "allow_fallbacks": false}, 40)
 			if errors.Is(err, errBudget) {
 				return

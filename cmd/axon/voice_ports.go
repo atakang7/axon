@@ -27,7 +27,7 @@ func voicePortsFor(j *voiceHub) voicePorts {
 		},
 		warm: warmHTTP,
 		stt: func(ctx context.Context, wav []byte) (string, error) {
-			return transcribe(ctx, j.key, wav)
+			return transcribe(ctx, wav)
 		},
 		streamTurn: func(ctx context.Context, said string, onPlayer func(voicePlayer)) ([]byte, error) {
 			pcm, err := j.runStreamingTurn(ctx, said, openPlayer, onPlayer)
@@ -38,7 +38,7 @@ func voicePortsFor(j *voiceHub) voicePorts {
 		},
 		said: j.said,
 		tts: func(ctx context.Context, text string, out func([]byte)) error {
-			return speakStream(ctx, j.key, text, out)
+			return speakStream(ctx, text, out)
 		},
 		newPlayer: openPlayer,
 		muted: func() bool {
@@ -61,7 +61,7 @@ func voicePortsFor(j *voiceHub) voicePorts {
 			if err != nil || len(said) == 0 {
 				return nil
 			}
-			hear := func(ctx context.Context, sound []byte) (string, error) { return transcribe(ctx, j.key, sound) }
+			hear := func(ctx context.Context, sound []byte) (string, error) { return transcribe(ctx, sound) }
 			if hearAll(ctx, said, hear) != nil {
 				_, _ = heldThere(context.WithoutCancel(ctx), http.MethodPost, said)
 				return nil
@@ -120,7 +120,7 @@ func cue(ms int, gain, f0, f1 float64) []byte {
 // keepBenching measures the providers now and every six hours.
 func keepBenching(j *voiceHub) {
 	for {
-		benchProviders(context.Background(), j.key)
+		benchProviders(context.Background())
 		time.Sleep(benchEvery)
 	}
 }
