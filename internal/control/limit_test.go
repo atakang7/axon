@@ -3,6 +3,7 @@ package control
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -131,7 +132,7 @@ func TestWorkGoesOnByItselfWhenTheLimitEnds(t *testing.T) {
 			t.Errorf("it goes on in %v", d)
 		}
 		free.Store(true)
-		if err := m.GoOnAt(st.ID, time.Now().Add(300*time.Millisecond)); err != nil {
+		if err := m.GoOnAt(st.ID, time.Now().Add(300*time.Millisecond), ""); err != nil {
 			t.Fatal(err)
 		}
 		if restart {
@@ -187,7 +188,7 @@ func TestTheUserDecidesWhileALimitLasts(t *testing.T) {
 		if c.Question != "Shall Axon carry on instead?" {
 			t.Errorf("no way on is offered: %+v", c)
 		}
-		if err := m.GoOnAt(st.ID, time.Now().Add(400*time.Millisecond)); err != nil {
+		if err := m.GoOnAt(st.ID, time.Now().Add(400*time.Millisecond), ""); err != nil {
 			t.Fatal(err)
 		}
 		free.Store(true)
@@ -217,5 +218,73 @@ func TestAWorkerRestsUntilItsLimitEnds(t *testing.T) {
 	jobs := []Job{{Runner: "a", Failed: "limit", At: now.Add(-time.Hour), Until: now.Add(time.Hour)}, {Runner: "b", Failed: "limit", At: now.Add(-time.Minute), Until: now.Add(-time.Second)}}
 	if a, b := rests(jobs, "a", now), rests(jobs, "b", now); a.until.IsZero() || !b.until.IsZero() {
 		t.Errorf("a rests until %v, b until %v", a.until, b.until)
+	}
+}
+
+// Signing in is all the user has to do: the work that waited for it goes on.
+func TestWorkGoesOnOnceTheUserSignedIn(t *testing.T) {
+	was := signInFirst
+	signInFirst = 20 * time.Millisecond
+	defer func() { signInFirst = was }()
+	for _, restart := range []bool{false, true} {
+		dir, in := t.TempDir(), &atomic.Bool{}
+		var tries, opened atomic.Int32
+		saw := make(chan string, 99)
+		open := func() *Manager {
+			nth := opened.Add(1)
+			m := NewManager("pc", func(_ context.Context, spec SpawnSpec, _ string) (WorkerHandle, error) {
+				return sayer(func(p string) (string, error) {
+					if nth != opened.Load() { // from before the restart
+						return "", ErrSignedOut
+					}
+					if !in.Load() && spec.Runner == "claude" {
+						tries.Add(1)
+						return "", fmt.Errorf("Claude %w. Sign in there", ErrSignedOut)
+					}
+					saw <- spec.Runner + ": " + p
+					return "done", nil
+				}), nil
+			})
+			m.SetRunners(who("claude", "axon"))
+			st, err := state.Open(filepath.Join(dir, "s"))
+			if err == nil {
+				err = m.EnablePersistence(st)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			return m
+		}
+		m := open()
+		st := rest(t, m, picked(t, m, SpawnSpec{Name: "a", Runner: "claude", InitialPrompt: "open the shop"}).ID)
+		c := onlyCard(t, m)
+		if c.Headline != "Claude is signed out on this computer. Sign in there. It goes on by itself once you have." || c.Question != "Shall Axon carry on instead?" {
+			t.Errorf("the user is told %+v", c)
+		}
+		if restart {
+			m = open()
+			m.WaitForLimits()
+		}
+		for n, end := tries.Load(), time.Now().Add(5*time.Second); tries.Load() < n+3 && time.Now().Before(end); {
+			time.Sleep(5 * time.Millisecond)
+		}
+		if cards, _ := m.ListCards(context.Background(), true); len(cards) != 1 {
+			t.Errorf("looking whether they signed in told the user %d things", len(cards))
+		}
+		in.Store(true)
+		for work := ""; !strings.Contains(work, "open the shop"); {
+			select {
+			case work = <-saw:
+				if !strings.HasPrefix(work, "claude: ") {
+					t.Errorf("somebody else was asked: %q", work)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("it never went on")
+			}
+		}
+		if st = rest(t, m, st.ID); st.Status != StatusIdle || st.SignIn != "" || !st.GoesOn.IsZero() {
+			t.Errorf("%+v", st)
+		}
+		_ = m.Stop(context.Background(), "all")
 	}
 }

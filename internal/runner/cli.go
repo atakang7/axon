@@ -156,7 +156,7 @@ var signedOut = regexp.MustCompile(`(?i)(^|\s)/login($|\W?(\s|$))|codex login|in
 // on a phone: what only they can put right is said as what to do.
 func stopped(name, login, why string) error {
 	if signedOut.MatchString(why) {
-		return fmt.Errorf("%s is signed out on this computer. Run %q there to sign in", name, login)
+		return fmt.Errorf("%s %w. Run %q there to sign in", name, control.ErrSignedOut, login)
 	}
 	return errors.New(strings.ToLower(name) + ": " + why)
 }

@@ -415,8 +415,10 @@ func (e *Engine) giveUp(mc *managedCycle, builder, broke member, prev *control.W
 			headline = "has to wait: " + waits
 			if broke.id != builder.id {
 				headline = "is built, but the check has to wait: " + waits
-				if g, ok := e.local.(interface{ GoOnAt(string, time.Time) error }); ok {
-					defer func() { _ = g.GoOnAt(builder.id, st.GoesOn) }()
+				if g, ok := e.local.(interface {
+					GoOnAt(string, time.Time, string) error
+				}); ok {
+					defer func() { _ = g.GoOnAt(builder.id, st.GoesOn, st.SignIn) }()
 				}
 			}
 		}

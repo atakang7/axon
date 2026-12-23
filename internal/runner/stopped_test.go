@@ -1,6 +1,12 @@
 package runner
 
-import "testing"
+import (
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/atakang7/axon/v2/internal/control"
+)
 
 func TestASignedOutAgentSaysWhatToDo(t *testing.T) {
 	for why, want := range map[string]string{
@@ -12,6 +18,9 @@ func TestASignedOutAgentSaysWhatToDo(t *testing.T) {
 	} {
 		if got := stopped("Claude", "claude /login", why).Error(); got != want {
 			t.Errorf("%q became %q, want %q", why, got, want)
+		}
+		if err := stopped("Claude", "claude /login", why); errors.Is(err, control.ErrSignedOut) != strings.Contains(want, "signed out") {
+			t.Errorf("%q: %v waits for a sign-in, or should", why, err)
 		}
 	}
 }

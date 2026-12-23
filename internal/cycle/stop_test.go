@@ -3,6 +3,7 @@ package cycle
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -459,9 +460,20 @@ func TestWhatIsSaidDuringWorkIsPartOfIt(t *testing.T) {
 }
 
 // Whichever of the two is at its limit, checked work is taken up again when the
-// limit ends, by the one the user chose, and checked.
+// limit ends, by the one the user chose, and checked. So it is when the user
+// signed in again.
 func TestCheckedWorkGoesOnWhenTheLimitEnds(t *testing.T) {
-	for role, want := range map[string]string{"": "shop has to wait: Claude reached its limit. It goes on by itself ", RoleVerifier: "shop is built, but the check has to wait: Claude reached its limit. It goes on by itself "} {
+	limit, out := errors.New("You've hit your limit, try again in 2 hours"), fmt.Errorf("Claude %w. Sign in there", control.ErrSignedOut)
+	for _, c := range []struct {
+		role, want, signIn string
+		why                error
+	}{
+		{"", "shop has to wait: Claude reached its limit. It goes on by itself ", "", limit},
+		{RoleVerifier, "shop is built, but the check has to wait: Claude reached its limit. It goes on by itself ", "", limit},
+		{"", "shop has to wait: Claude is signed out on this computer. Sign in there. It goes on by itself ", "claude", out},
+		{RoleVerifier, "shop is built, but the check has to wait: Claude is signed out on this computer. Sign in there. It goes on by itself ", "claude", out},
+	} {
+		role, want := c.role, c.want
 		var free atomic.Bool
 		var others atomic.Int32
 		mgr := control.NewManager("m", func(_ context.Context, s control.SpawnSpec, _ string) (control.WorkerHandle, error) {
@@ -470,7 +482,7 @@ func TestCheckedWorkGoesOnWhenTheLimitEnds(t *testing.T) {
 					others.Add(1)
 				}
 				if s.Role == role && !free.Load() {
-					return "", errors.New("You've hit your limit, try again in 2 hours")
+					return "", c.why
 				}
 				return "built\nVERDICT: PASS", nil
 			}), nil
@@ -487,9 +499,12 @@ func TestCheckedWorkGoesOnWhenTheLimitEnds(t *testing.T) {
 		if cards, _ := mgr.ListCards(context.Background(), true); len(cards) != 1 || !strings.HasPrefix(cards[0].Headline, want) || !strings.HasPrefix(cards[0].Question, "Shall Other ") {
 			t.Errorf("the user is told %+v", cards)
 		}
-		eventually(t, "a wait", func() bool { st, _ := mgr.Get(context.Background(), b.ID); return !st.GoesOn.IsZero() })
+		eventually(t, "a wait", func() bool {
+			st, _ := mgr.Get(context.Background(), b.ID)
+			return !st.GoesOn.IsZero() && st.SignIn == c.signIn
+		})
 		free.Store(true)
-		if err := mgr.GoOnAt(b.ID, time.Now().Add(50*time.Millisecond)); err != nil {
+		if err := mgr.GoOnAt(b.ID, time.Now().Add(50*time.Millisecond), ""); err != nil {
 			t.Fatal(err)
 		}
 		eventually(t, "a good end", func() bool { return eng.List()[0].Status == StatusPassed })

@@ -744,7 +744,7 @@ func (m *Manager) runWorkerLoop(w *managedWorker) {
 		w.state.CurrentStep = "thinking"
 		w.state.CurrentTool = ""
 		w.state.LastUserInput = clipText(next.prompt, 200)
-		w.state.LastError, w.state.Instead, w.state.GoesOn = "", "", time.Time{}
+		w.state.LastError, w.state.Instead, w.state.GoesOn, w.state.SignIn = "", "", time.Time{}, ""
 		w.state.UpdatedAt = time.Now()
 		agentID, handle, runner := w.state.ID, w.handle, w.state.Runner
 		ctx, cancel := context.WithCancel(w.ctx)
@@ -842,9 +842,12 @@ func (m *Manager) runWorkerLoop(w *managedWorker) {
 			w.state.Status = StatusError
 			w.state.LastError, w.state.Instead = err.Error(), instead
 			w.state.GoesOn = limitEnds(err.Error(), time.Now())
-			goesOn := w.state.GoesOn
+			if errors.Is(err, ErrSignedOut) && stSnap.Runner != "" {
+				w.state.GoesOn, w.state.SignIn = time.Now().Round(0).Add(signInAgain), stSnap.Runner
+			}
+			goesOn, signIn := w.state.GoesOn, w.state.SignIn
 			if len(w.queue) > 0 {
-				goesOn, w.state.GoesOn = time.Time{}, time.Time{} // it has more to do now
+				goesOn, w.state.GoesOn, w.state.SignIn = time.Time{}, time.Time{}, "" // it has more to do now
 			}
 			if !next.round {
 				w.state.Note = fmt.Sprintf("[This could not be finished: %s. See what is there already before you go on with it.]\n%s\n\n[The user now says:]\n",
@@ -853,7 +856,7 @@ func (m *Manager) runWorkerLoop(w *managedWorker) {
 			w.mu.Unlock()
 			m.emit(FleetEvent{Kind: EventAgentError, AgentID: agentID, Summary: clipText(err.Error(), 200)})
 			if !goesOn.IsZero() && stSnap.For == "" { // whoever has work checked waits for the check
-				_ = m.GoOnAt(agentID, goesOn)
+				_ = m.GoOnAt(agentID, goesOn, signIn)
 			}
 			if !next.round && stSnap.For == "" {
 				m.tellFailed(w, err)

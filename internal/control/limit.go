@@ -2,6 +2,7 @@ package control
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -22,7 +23,18 @@ const (
 	// A limit this short is waited out without a word, but not again and again.
 	limitShort = 90 * time.Second
 	limitTimes = 3
+	// Work for a worker that is signed out is tried, and told, again after this
+	// long. Whether the user signed in is looked at from signInFirst on, ever
+	// less often until signInMost: asking a signed-out worker costs nothing.
+	signInAgain = 3 * 24 * time.Hour
+	signInMost  = 2 * time.Minute
 )
+
+var signInFirst = 10 * time.Second // tests don't wait that long
+
+// ErrSignedOut marks what only the user can put right, by signing in to the
+// worker on its computer.
+var ErrSignedOut = errors.New("is signed out on this computer")
 
 var (
 	limitWord  = regexp.MustCompile(`(?i)limit|quota`)
@@ -119,10 +131,16 @@ func clockTime(g []string, now time.Time) time.Time {
 }
 
 // Waits says why an agent rests and when it goes on by itself. It is "" for one
-// that does not wait for its limit to end.
+// that does not wait for its limit to end, or for the user to sign in.
 func (st AgentState) Waits(files string) string {
 	if st.GoesOn.IsZero() || st.Runner == "" {
 		return ""
+	}
+	if st.SignIn != "" {
+		if files != "" {
+			files = "It stopped" + files + ": "
+		}
+		return files + st.LastError + ". It goes on by itself once you have."
 	}
 	return fmt.Sprintf("%s reached its limit%s. It goes on by itself %s.", called(st.Runner), files, moment(st.GoesOn, time.Now()))
 }
@@ -152,14 +170,14 @@ func moment(at, now time.Time) string {
 }
 
 // GoOnAt has an agent go on with its last work at a time, unless something
-// happens with it before that.
-func (m *Manager) GoOnAt(agentID string, at time.Time) error {
+// happens with it before that, or as soon as the user signed in to a runner.
+func (m *Manager) GoOnAt(agentID string, at time.Time, signIn string) error {
 	w, err := m.resolve(agentID)
 	if err != nil {
 		return err
 	}
 	w.mu.Lock()
-	w.state.GoesOn = at.Round(0)
+	w.state.GoesOn, w.state.SignIn = at.Round(0), signIn
 	w.waits++
 	nth := w.waits
 	w.mu.Unlock()
@@ -184,7 +202,7 @@ func (m *Manager) WaitForLimits() {
 }
 
 func (m *Manager) awaitLimit(w *managedWorker, nth int) {
-	for {
+	for look := signInFirst; ; look = min(look*3/2, signInMost) {
 		w.mu.Lock()
 		st, over := w.state, w.stopped || w.waits != nth || w.state.GoesOn.IsZero()
 		w.mu.Unlock()
@@ -198,12 +216,41 @@ func (m *Manager) awaitLimit(w *managedWorker, nth int) {
 			}
 			return
 		}
+		pause := limitLook
+		if st.SignIn != "" {
+			pause = look
+		}
 		select {
 		case <-w.done:
 			return
-		case <-time.After(min(limitLook, time.Until(st.GoesOn))):
+		case <-time.After(min(pause, time.Until(st.GoesOn))):
+		}
+		if st.SignIn != "" && m.signedIn(st) {
+			w.mu.Lock()
+			if w.waits == nth && !w.state.GoesOn.IsZero() {
+				w.state.GoesOn = time.Now().Round(0)
+			}
+			w.mu.Unlock()
 		}
 	}
+}
+
+// signedIn is whether the runner that an agent waits for can be used again.
+// Only a real answer says so: a sign-in that ran out still looks like one.
+func (m *Manager) signedIn(st AgentState) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	h, err := m.factory(ctx, SpawnSpec{Name: st.Name, Runner: st.SignIn, Cwd: st.Cwd, Look: true}.Normalize(),
+		fmt.Sprintf("worker-%d-%d", time.Now().UnixNano(), m.seq.Add(1)))
+	if err != nil {
+		return false
+	}
+	defer func() { _ = h.Close() }()
+	if l, ok := h.(Looker); ok {
+		l.Look(true)
+	}
+	_, err = h.Step(ctx, "Answer with the word ok and do nothing else.", func(string) {})
+	return ctx.Err() == nil && !errors.Is(err, ErrSignedOut)
 }
 
 // leaveIt has a failed agent wait for nothing any more.
@@ -213,7 +260,7 @@ func (m *Manager) leaveIt(agentID string) {
 		return
 	}
 	w.mu.Lock()
-	w.state.GoesOn, w.state.Instead = time.Time{}, ""
+	w.state.GoesOn, w.state.SignIn, w.state.Instead = time.Time{}, "", ""
 	w.waits++
 	w.mu.Unlock()
 	m.persist()
