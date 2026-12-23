@@ -25,7 +25,7 @@ func Kill(cmd *exec.Cmd) {
 	if pid > 0 {
 		_ = syscall.Kill(-pid, syscall.SIGTERM)
 		time.AfterFunc(250*time.Millisecond, func() {
-			_ = syscall.Kill(-pid, syscall.SIGKILL)
+			finish(pid)
 		})
 	}
 	_ = cmd.Process.Kill()
@@ -39,5 +39,18 @@ func end(pid int) bool {
 			return true
 		}
 	}
-	return syscall.Kill(-pid, syscall.SIGKILL) == nil
+	return finish(pid)
+}
+
+// finish kills the group pid leads until nobody is left in it: a program that
+// is only just being started can miss a signal. It says if anyone was there.
+func finish(pid int) bool {
+	there := false
+	for until := time.Now().Add(leftBehind); time.Now().Before(until); time.Sleep(20 * time.Millisecond) {
+		if syscall.Kill(-pid, syscall.SIGKILL) != nil {
+			break
+		}
+		there = true
+	}
+	return there
 }

@@ -90,11 +90,14 @@ func endsWholeTree(t *testing.T, as string) {
 	if d := time.Since(begun); d > 10*time.Second {
 		t.Errorf("waiting took %s", d)
 	}
-	time.Sleep(300 * time.Millisecond) // the grace a Unix group gets
-	was := size(beat)
-	time.Sleep(200 * time.Millisecond)
-	if was == 0 || size(beat) != was {
-		t.Errorf("what it started still runs (%d, %d)", was, size(beat))
+	// A Unix group gets a moment's grace, and a busy machine may need another.
+	was, now := int64(-1), size(beat)
+	for until := time.Now().Add(2 * time.Second); was != now && time.Now().Before(until); {
+		time.Sleep(300 * time.Millisecond)
+		was, now = now, size(beat)
+	}
+	if now == 0 || was != now {
+		t.Errorf("what it started still runs (%d, %d)", was, now)
 	}
 }
 

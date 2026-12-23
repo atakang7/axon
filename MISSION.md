@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- On a Mac test machine, stopping work that was busy starting programs left one of them running. The likely reason, not proven: a program only just being started can miss the one signal it gets. Now everything it started is told to end again and again until nobody is left, for up to a second.
+
 - Correcting a message in the chat did nothing: Axon never heard of it and went on with the typo. Now the corrected words reach it as a correction, or go to the agent whose result they were about. An edit that changed no words is left alone.
 
 - The Mac and Windows tests found a hole in the fix below: if the network came back while Axon was trying to say "could you send it again?", that was said, though the file could be had by then. Now the question gets one try, right after a failed fetch; if it can't be said, the file is fetched again. A Windows test of the voice looked before the talk had begun; it waits for it now.
