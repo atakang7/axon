@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf16"
 
 	"github.com/atakang7/axon/v2/internal/phone"
 )
@@ -218,21 +219,45 @@ func (b bot) poll(ctx context.Context, after int64, wait time.Duration) ([]updat
 	return out, err
 }
 
+// Say goes on in another message where one is full.
 func (c chat) Say(ctx context.Context, text, replyTo string, ask bool) (string, error) {
-	in := map[string]any{"chat_id": c.id, "text": clip(text, 4096), "link_preview_options": map[string]any{"is_disabled": true}}
+	now, rest := split(text, mostText)
+	in := map[string]any{"chat_id": c.id, "text": now, "link_preview_options": map[string]any{"is_disabled": true}}
 	if to, err := strconv.ParseInt(replyTo, 10, 64); err == nil {
 		in["reply_parameters"] = map[string]any{"message_id": to, "allow_sending_without_reply": true}
 	}
-	if ask {
+	if ask && rest == "" {
 		in["reply_markup"] = map[string]any{"force_reply": true}
 	}
 	var m message
-	err := c.call(ctx, "sendMessage", in, &m)
-	return strconv.FormatInt(m.ID, 10), err
+	if err := c.call(ctx, "sendMessage", in, &m); err != nil {
+		return "", err
+	}
+	return c.goOn(ctx, strconv.FormatInt(m.ID, 10), rest, ask)
 }
 
 func (c chat) Show(ctx context.Context, picture []byte, caption string) (string, error) {
-	return c.upload(ctx, "sendPhoto", "photo", "result.png", picture, caption)
+	now, rest := split(caption, mostCaption)
+	id, err := c.upload(ctx, "sendPhoto", "photo", "result.png", picture, now)
+	if err != nil {
+		return "", err
+	}
+	return c.goOn(ctx, id, rest, false)
+}
+
+// goOn says the rest of what is already half said. It keeps trying by itself:
+// an error would make the caller say the first half again.
+func (c chat) goOn(ctx context.Context, id, rest string, ask bool) (string, error) {
+	for rest != "" {
+		next, err := c.Say(ctx, rest, "", ask)
+		if err == nil {
+			return next, nil
+		}
+		if errors.Is(err, phone.ErrRefused) || !sleep(ctx, pause) {
+			return id, err
+		}
+	}
+	return id, nil
 }
 
 func (c chat) Give(ctx context.Context, name string, data []byte) (string, error) {
@@ -244,7 +269,7 @@ func (c chat) upload(ctx context.Context, method, field, name string, data []byt
 	mw := multipart.NewWriter(&body)
 	mw.WriteField("chat_id", strconv.FormatInt(c.id, 10))
 	if caption != "" {
-		mw.WriteField("caption", clip(caption, 1024))
+		mw.WriteField("caption", caption)
 	}
 	f, _ := mw.CreateFormFile(field, name)
 	f.Write(data)
@@ -365,9 +390,30 @@ func sleep(ctx context.Context, d time.Duration) bool {
 	}
 }
 
-func clip(s string, n int) string {
-	if r := []rune(s); len(r) > n {
-		return string(r[:n-1]) + "…"
+// Telegram's limits, in its own count: an emoji is two or more.
+const mostText, mostCaption = 4096, 1024
+
+// split cuts off what fits, after a line or a word where it can.
+func split(s string, most int) (now, rest string) {
+	n, end, word, line := 0, len(s), 0, 0
+	for i, r := range s {
+		if n += max(1, utf16.RuneLen(r)); n > most {
+			end = i
+			break
+		}
+		if r == '\n' {
+			line = i
+		} else if r == ' ' {
+			word = i
+		}
 	}
-	return s
+	if end == len(s) {
+		return s, ""
+	}
+	if line > end/2 {
+		end = line
+	} else if word > end/2 {
+		end = word
+	}
+	return s[:end], strings.TrimSpace(s[end:])
 }

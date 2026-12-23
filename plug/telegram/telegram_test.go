@@ -12,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/atakang7/axon/v2/internal/phone"
 )
@@ -137,7 +139,7 @@ func TestWhatIsSentToTelegram(t *testing.T) {
 	if id, err := c.Say(ctx, "What should change?", "5", true); id != "101" || err != nil {
 		t.Fatal(id, err)
 	}
-	_, _ = c.Show(ctx, []byte("PNG!"), strings.Repeat("é", 2000))
+	_, _ = c.Show(ctx, []byte("PNG!"), "The cart is blue")
 	_, _ = c.Give(ctx, "plan.pdf", []byte("PDF!"))
 	_ = c.Nod(ctx, "5")
 	c.Typing(ctx)
@@ -146,7 +148,7 @@ func TestWhatIsSentToTelegram(t *testing.T) {
 	}
 	for i, parts := range [][]string{
 		{"sendMessage", `"chat_id":7`, `"message_id":5`, `"force_reply":true`},
-		{"sendPhoto", "PNG!", strings.Repeat("é", 1023) + "…"},
+		{"sendPhoto", "PNG!", "The cart is blue"},
 		{"sendDocument", "PDF!", `filename="plan.pdf"`},
 		{"setMessageReaction", `"message_id":5`, "👌"},
 		{"sendChatAction", "typing"},
@@ -192,5 +194,49 @@ func TestOnlyTheOneWhoOpensTheLinkIsPaired(t *testing.T) {
 	})
 	if address != "7" || after != 3 || err != nil {
 		t.Fatal(address, after, err)
+	}
+}
+
+// Nothing of a long answer is lost, whatever it is made of.
+func TestALongMessageGoesOnInTheNext(t *testing.T) {
+	g := start(t)
+	c, ctx := Kind(g.URL).Open("T", "7"), context.Background()
+	long := strings.TrimSpace(strings.Repeat("the cart is blue 🙂 now\n", 400))
+	if _, err := c.Say(ctx, long, "5", true); err != nil {
+		t.Fatal(err)
+	}
+	var said []string
+	for i, call := range g.calls {
+		var in struct {
+			Text  string
+			About any `json:"reply_parameters"`
+			Ask   any `json:"reply_markup"`
+		}
+		if err := json.Unmarshal([]byte(strings.TrimPrefix(call, "sendMessage ")), &in); err != nil {
+			t.Fatal(err)
+		}
+		if n := len(utf16.Encode([]rune(in.Text))); n > 4096 {
+			t.Errorf("message %d has %d, Telegram refuses it", i, n)
+		}
+		if first, last := i == 0, i == len(g.calls)-1; (in.About != nil) != first || (in.Ask != nil) != last {
+			t.Errorf("message %d of %d: about %v, asks %v", i, len(g.calls), in.About, in.Ask)
+		}
+		said = append(said, in.Text)
+	}
+	if got := strings.Join(said, "\n"); got != long || len(said) < 2 {
+		t.Fatalf("%d messages say something else", len(said))
+	}
+	for _, s := range []string{strings.Repeat("🙂", 3000), strings.Repeat("é", 5000)} { // no place to cut
+		now, rest := split(s, mostText)
+		if now+rest != s || !utf8.ValidString(now) || rest == "" {
+			t.Error("cut wrong")
+		}
+	}
+	g.calls = nil
+	if _, err := c.Show(ctx, []byte("PNG!"), strings.Repeat("a word ", 200)+"end"); err != nil {
+		t.Fatal(err)
+	}
+	if len(g.calls) != 2 || !strings.Contains(g.calls[1], `word end"`) {
+		t.Fatal("the rest of a picture's words is lost")
 	}
 }

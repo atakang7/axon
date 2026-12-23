@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- A long answer on the phone was cut off with "…", and one with many emoji never came: Telegram counts an emoji double, refused the message as too long, and a refused message counted as told. Now what doesn't fit goes on in the next message, cut after a line or a word, also under a picture. If the network drops between two parts, only the missing part is said again.
+
 - A busy computer was taken for one that is off when a project was looked for: it got a second and a half to list its projects. "Fix the shop" then didn't start; it was put aside until that computer "came back", up to half a minute later, or refused as unknown. Now a project nobody has named yet gets four seconds of looking, and one that is found is started without waiting for the silent ones. What is on this machine starts at once, where it used to wait for every other machine first. (Tried and thrown away: handing waiting work over again while connected. The daemon does that every 30 seconds already.)
 
 - Two tests were red on the Mac, both the tests' own fault. One let a pretend computer really install a search program with Homebrew, which wrote into a folder that was being cleaned up; pretend computers no longer install anything. The other blamed a slow page for the time a busy Mac took to open Chrome; it now judges the page's own time.
