@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- When the OpenRouter credit ran out, Axon said so and forgot the wish, and those it was already holding too: after paying, everything had to be said again. Now it holds on to them as it does when the network is away, says why, and does them once there is credit. After three hours without any it says what it never got to, and why.
+
 - On a Mac test machine, stopping work that was busy starting programs left one of them running. The likely reason, not proven: a program only just being started can miss the one signal it gets. Now everything it started is told to end again and again until nobody is left, for up to a second.
 
 - Correcting a message in the chat did nothing: Axon never heard of it and went on with the typo. Now the corrected words reach it as a correction, or go to the agent whose result they were about. An edit that changed no words is left alone.

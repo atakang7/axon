@@ -269,7 +269,7 @@ func (c *voiceCtl) unanswered(err error) {
 	c.held = nil
 	if passes(err) && c.p.keep != nil && c.p.keep(said) == nil {
 		c.recText, c.recWav, c.failed, c.failedText = "", nil, nil, ""
-		c.fail(holdingLine)
+		c.fail(holding(err))
 		return
 	}
 	if c.recText != "" {

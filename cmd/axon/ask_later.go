@@ -36,7 +36,8 @@ type patient struct {
 
 	mu       sync.Mutex
 	kept     heldWords
-	thinking int // how many of the held words are being answered
+	why      error // the last retry found no answer
+	thinking int   // how many of the held words are being answered
 }
 
 type heldWords struct {
@@ -56,6 +57,7 @@ type heldWord struct {
 const (
 	holdFor     = 3 * time.Hour // later than this, a wish is mostly no longer one
 	holdingLine = "I can't think right now, so I'm holding on to that. You'll hear from me as soon as I can."
+	brokeLine   = "Your OpenRouter credit has run out, so I can't think. I'm holding on to that, and do it once there is credit again."
 )
 
 var askAgain = 15 * time.Second // doubled each time, up to askAgainMost
@@ -112,7 +114,7 @@ func (p *patient) Ask(ctx context.Context, text string) (string, error) {
 		return "", errors.New(whyNot(err))
 	}
 	p.nudge()
-	return holdingLine, nil
+	return holding(err), nil
 }
 
 // found lets go of the first held words, and keeps their answer until it is told.
@@ -191,7 +193,7 @@ func (p *patient) KeepNote(ogg []byte, about string, why error) string {
 		return whyNot(why)
 	}
 	p.nudge()
-	return holdingLine
+	return holding(why)
 }
 
 // ServeHTTP is for the voice, which talks to the user in a process of its own.
@@ -335,10 +337,15 @@ func (p *patient) retry() time.Duration {
 		return 0
 	}
 	if time.Since(held[0].At) > holdFor {
-		p.giveUp(held, "my model couldn't be reached")
+		why := "my model couldn't be reached"
+		if broke(p.why) {
+			why = "there was no OpenRouter credit"
+		}
+		p.giveUp(held, why)
 		return 0
 	}
 	answer, err := p.answer(p.end, held)
+	p.why = err
 	var he *httpStatusErr
 	var half *halfDone
 	switch {
@@ -437,7 +444,8 @@ func inOne(said []heldWord) string {
 	return b.String()
 }
 
-// passes is whether the reason there is no answer goes away by itself.
+// passes is whether the reason there is no answer goes away without the user
+// having to come back to Axon.
 func passes(err error) bool {
 	var half *halfDone
 	if errors.As(err, &half) {
@@ -445,9 +453,23 @@ func passes(err error) bool {
 	}
 	var he *httpStatusErr
 	if errors.As(err, &he) && he.code >= 400 && he.code < 500 {
-		return he.code == http.StatusTooManyRequests || he.code == http.StatusRequestTimeout
+		return broke(err) || he.code == http.StatusTooManyRequests || he.code == http.StatusRequestTimeout
 	}
 	return true
+}
+
+// broke is whether there is no credit left to think with.
+func broke(err error) bool {
+	var he *httpStatusErr
+	return errors.As(err, &he) && he.code == http.StatusPaymentRequired
+}
+
+// holding tells the user that they need not say it again.
+func holding(err error) string {
+	if broke(err) {
+		return brokeLine
+	}
+	return holdingLine
 }
 
 // halfDone is a turn that was cut off after it had begun to do things.

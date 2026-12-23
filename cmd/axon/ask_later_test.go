@@ -169,7 +169,6 @@ func TestOnlyWhatPassesIsHeld(t *testing.T) {
 		want string
 	}{
 		{&httpStatusErr{code: 401}, "new one on your computer"},
-		{&httpStatusErr{code: 402}, "credit has run out"},
 		{&halfDone{noLine}, "partway"},
 	} {
 		m.set(c.err)
@@ -180,6 +179,31 @@ func TestOnlyWhatPassesIsHeld(t *testing.T) {
 	if len(p.said()) != 0 {
 		t.Error("held for nothing")
 	}
+}
+
+// Paying for more credit is enough: nobody says it all again after that.
+func TestWhatIsSaidWithoutCreditIsDoneOnceThereIsSome(t *testing.T) {
+	m, start, _ := newSlowMind(t, 10*time.Millisecond)
+	m.set(&httpStatusErr{code: 402})
+	p := start()
+	if got, err := p.Ask(t.Context(), "make it blue"); err != nil || !strings.Contains(got, "credit has run out") || !strings.Contains(got, "holding on") {
+		t.Fatalf("%q, %v", got, err)
+	}
+	time.Sleep(100 * time.Millisecond) // tried again meanwhile, and still held
+	if len(p.said()) != 1 {
+		t.Fatal("let go of")
+	}
+	m.set(nil)
+	m.hears(t, "done")
+
+	m.set(&httpStatusErr{code: 402})
+	_, _ = p.Ask(t.Context(), "make it red")
+	time.Sleep(100 * time.Millisecond)
+	_ = p.change(func(k *heldWords) {
+		k.Said = []heldWord{{Text: "make it red", At: time.Now().Add(-4 * time.Hour)}, {Text: "now", At: time.Now()}}
+	})
+	p.nudge()
+	m.hears(t, "no OpenRouter credit")
 }
 
 func TestHeldForTooLongIsSaid(t *testing.T) {
