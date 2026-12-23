@@ -262,7 +262,7 @@ func newCLIEnv(t *testing.T) *cliEnv {
 		"AXON_DATA_DIR": filepath.Join(root, "data"), "LOCALAPPDATA": filepath.Join(root, "cache"),
 		"XDG_CACHE_HOME": filepath.Join(root, "cache"), "AXON_MEMORY": filepath.Join(root, "memory.db"),
 		"PATH": e.bin, "ProgramFiles": filepath.Join(root, "none"), "ProgramFiles(x86)": filepath.Join(root, "none"),
-		"AXON_NO_AUTO_UPDATE": "1", "AXON_ENV_INSTALL": "off", "AXON_AUTO_UPDATE_DEV": "", "AXON_MENTOR": "", "AXON_MODE": "",
+		"AXON_NO_AUTO_UPDATE": "1", "AXON_ENV_INSTALL": "off", "AXON_NO_RG_INSTALL": "1", "AXON_AUTO_UPDATE_DEV": "", "AXON_MENTOR": "", "AXON_MODE": "",
 		"LLM_PROVIDER": "", "LLM_MODEL": "", "AXON_CONFIG": "", "AXON_ENV": "", "AXON_NO_EXPLORER": "",
 		"AXON_BRIDGE_SCRIPT": "", "AXON_RELEASE_API": "", "AXON_MAX_ITERATIONS": "",
 	}

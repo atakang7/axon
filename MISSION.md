@@ -172,6 +172,10 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- A busy computer was taken for one that is off when a project was looked for: it got a second and a half to list its projects. "Fix the shop" then didn't start; it was put aside until that computer "came back", up to half a minute later, or refused as unknown. Now a project nobody has named yet gets four seconds of looking, and one that is found is started without waiting for the silent ones. What is on this machine starts at once, where it used to wait for every other machine first. (Tried and thrown away: handing waiting work over again while connected. The daemon does that every 30 seconds already.)
+
+- Two tests were red on the Mac, both the tests' own fault. One let a pretend computer really install a search program with Homebrew, which wrote into a folder that was being cleaned up; pretend computers no longer install anything. The other blamed a slow page for the time a busy Mac took to open Chrome; it now judges the page's own time.
+
 - One busy computer no longer hides the others from an agent that starts. At its start an agent is told where things run, and has 0.6 seconds to find out. It waited for every computer to answer before going on, so a single busy one used all of it and the agent was told of no other computer at all. Now the first answer is enough to go on, and when somebody was too slow the agent is told so, and to look again before it says a computer is off.
 
 - A blocked chat no longer swallows results. When the user had blocked Axon's chat on the phone, every result sent there was refused and still counted as told, so no computer said it either. Now a refusal that means "this chat is shut" is told apart from one that means "not these words": the result is news again, the computer can tell it, and the phone claims nothing more until the user opens the chat again, which sends what is still untold. Tried with a pretend chat, not with a real blocked one.

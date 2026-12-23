@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/atakang7/axon/v2/internal/control"
@@ -49,19 +49,49 @@ func (c *Coordinator) place(ctx context.Context, machine, project string, isNew 
 		}
 		return name
 	}
-	var wg sync.WaitGroup
+	has := func(f found) bool {
+		return slices.ContainsFunc(f.list, func(p control.Project) bool { return control.SameName(p.Name, project) })
+	}
+	type answer struct {
+		i int
+		found
+	}
+	answers := make(chan answer, len(all))
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	mine := false // whether this machine still has to answer
 	for i := range all {
-		wg.Go(func() {
-			wait := 1500 * time.Millisecond
-			if all[i].machine == self { // it is there, however slow
-				wait = time.Minute
-			}
+		f, wait := all[i], 4*time.Second
+		if f.machine == self { // it is there, however slow
+			mine, wait = true, time.Minute
+		}
+		all[i].err = context.DeadlineExceeded // until it answers
+		go func() {
 			ctx, cancel := context.WithTimeout(ctx, wait)
 			defer cancel()
-			all[i].list, all[i].err = d.Projects(ctx, via(all[i].machine))
-		})
+			f.list, f.err = d.Projects(ctx, via(f.machine))
+			answers <- answer{i, f}
+		}()
 	}
-	wg.Wait()
+	// A machine that is off is not waited for once the project is found. While
+	// it is not, a silent machine may only be busy.
+	soon, there := time.After(1500*time.Millisecond), false
+	for left := len(all); left > 0 && (mine || soon != nil || !there); {
+		select {
+		case <-soon:
+			soon = nil
+		case a := <-answers:
+			left--
+			all[a.i] = a.found
+			there = there || has(a.found)
+			if a.machine == self {
+				mine = false
+				if has(a.found) {
+					left = 0 // this machine's copy goes first
+				}
+			}
+		}
+	}
 
 	var known, silent []string
 	answered := false

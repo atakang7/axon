@@ -211,6 +211,27 @@ func TestWorkWaitsForItsFolderToBeFound(t *testing.T) {
 	}
 }
 
+// A busy computer is not off: its project is found, and the work starts now.
+func TestWorkOnABusyComputerStartsAtOnce(t *testing.T) {
+	s := newShopIsAway(t)
+	s.lab.slow.Store(true)
+	out, line := s.say(t, `{"action":"spawn","project":"my-shop","prompt":"fix it"}`)
+	if a := agents(t, s.lab); len(a) != 1 || a[0].Cwd != "/there/my-shop" {
+		t.Fatal(line, out, a)
+	}
+}
+
+// What is here does not wait for the others to answer.
+func TestWorkHereDoesNotWaitForABusyComputer(t *testing.T) {
+	s := newShopIsAway(t)
+	s.lab.slow.Store(true)
+	began := time.Now()
+	out, line := s.say(t, `{"action":"spawn","project":"blog","prompt":"fix it"}`)
+	if a := agents(t, s.pc); len(a) != 1 || time.Since(began) > 1400*time.Millisecond {
+		t.Fatal(line, out, a, time.Since(began))
+	}
+}
+
 func TestAnUnknownProjectDoesNotWait(t *testing.T) {
 	s := newShopIsAway(t)
 	s.lab.off.Store(true)
