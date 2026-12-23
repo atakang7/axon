@@ -126,6 +126,7 @@ const (
 	evGenDone
 	evPlayed
 	evQuit
+	evRenew // a newer axon is in place: make room for it once nobody needs this one
 )
 
 type vevent struct {
@@ -170,6 +171,10 @@ type voiceCtl struct {
 	errUntil   time.Time
 	explaining atomic.Bool // the computer's own voice is speaking
 	talks      atomic.Int64
+	restSince  time.Time
+	rests      time.Duration // voiceRests
+	looks      time.Duration // newerEvery
+	newer      chan struct{} // closed once this voice made room for a newer one
 
 	cacheMu sync.Mutex
 	cache   map[[32]byte][]byte
@@ -177,7 +182,7 @@ type voiceCtl struct {
 }
 
 func newVoiceCtl(p voicePorts) *voiceCtl {
-	c := &voiceCtl{p: p, ev: make(chan vevent, 256), cache: map[[32]byte][]byte{}}
+	c := &voiceCtl{p: p, ev: make(chan vevent, 256), newer: make(chan struct{}), rests: voiceRests, looks: newerEvery, cache: map[[32]byte][]byte{}}
 	return c
 }
 
@@ -187,6 +192,7 @@ func (c *voiceCtl) set(s vstate) {
 	if s == vIdle || s == vError || s == vRecording {
 		c.p.said.hold() // answered, handed on or let go of
 	}
+	c.restSince = time.Now()
 	c.state.Store(int32(s))
 	c.p.show(s)
 }
@@ -213,6 +219,13 @@ func (c *voiceCtl) run() {
 					c.rec.finish()
 				}
 				return
+			}
+			if e.kind == evRenew {
+				if c.get() == vIdle && len(c.queue) == 0 && time.Since(c.restSince) >= c.rests {
+					close(c.newer)
+					return
+				}
+				continue
 			}
 			c.handle(e)
 		case <-look:

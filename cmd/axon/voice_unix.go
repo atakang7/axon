@@ -381,10 +381,20 @@ func runVoice(j *voiceHub, foreground bool) error {
 	go handOver(context.Background(), left)
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
-	go func() { <-stop; _ = l.Close() }()
+	go func() {
+		select {
+		case <-stop:
+		case <-c.newer:
+		}
+		_ = l.Close()
+	}()
+	go c.watchForNewer()
 	fmt.Println("Axon Voice is on. " + how)
 	serveVoiceSignals(l, c.post)
 	_ = l.Close()
+	if c.renewed() {
+		return errNewerVoice
+	}
 	c.post(vevent{kind: evQuit})
 	time.Sleep(50 * time.Millisecond)
 	return nil

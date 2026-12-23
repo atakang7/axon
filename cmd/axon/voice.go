@@ -530,7 +530,11 @@ func voiceCmd(args []string) error {
 	netx.ComesBack(axon.LocalEnvAddr())
 	go j.tellNews(context.Background(), localFeedback(), userDesktop{})
 	go watchWorking(context.Background(), localControlClient(), func(n int) { hudWorking(n) })
-	return runVoice(j, len(args) > 0 && args[0] == "-fg")
+	err := runVoice(j, len(args) > 0 && args[0] == "-fg")
+	if errors.Is(err, errNewerVoice) {
+		return becomeNewerVoice(j)
+	}
+	return err
 }
 
 // voiceDemo walks the HUD through every look so it can be judged.

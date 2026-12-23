@@ -172,6 +172,13 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- A running voice takes a new version by itself. The daemon put new releases in place, but the voice kept
+  running the old one until the computer restarted, so what was fixed stayed broken for whoever talks to
+  Axon. Now it looks at its own program file twice a minute; when another one stands there, starts, and
+  nobody has needed the voice for five minutes, it makes room and the new one takes over. A word being
+  said, an answer being spoken and "again" are never cut off, and a program that does not start is left
+  alone. Seen on Linux with two real builds and a pretend microphone; not yet on a real Windows PC or Mac.
+
 - A worker whose model was overloaded for longer than the few minutes it tries by itself left the work dead, and the user read "API Error: 529" and had to come back and say it again. Nothing was wrong with the work, and nothing was theirs to do. If Axon chose the worker, another one took over already; if the user chose it, or nobody else is there, they are now told once that its model isn't answering, and the work goes on by itself once it does, also after a restart. It is the wait for a sign-in, used for one more thing. The words that workers say it with are a list, so words not on it still end the work.
 
 - Axon's own agent ran out of credit, or its key was refused, in the middle of its work: the user read "API error 402" and the work was dead. Now they are told what to do, and the work goes on once they did it, like work whose Claude or Codex was signed out. An agent keeps the key it was opened with, so it is opened again, with the same conversation, before it goes on. Tried with a real daemon and a pretend model site only.

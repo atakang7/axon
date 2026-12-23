@@ -23,33 +23,34 @@ import (
 )
 
 var (
-	user32    = windows.NewLazySystemDLL("user32.dll")
-	winmm     = windows.NewLazySystemDLL("winmm.dll")
-	hookEx    = user32.NewProc("SetWindowsHookExW")
-	nextHk    = user32.NewProc("CallNextHookEx")
-	getMsg    = user32.NewProc("GetMessageW")
-	keybd     = user32.NewProc("keybd_event")
-	keyState  = user32.NewProc("GetAsyncKeyState")
-	inOpen    = winmm.NewProc("waveInOpen")
-	inCount   = winmm.NewProc("waveInGetNumDevs")
-	inMsg     = winmm.NewProc("waveInMessage")
-	inPrep    = winmm.NewProc("waveInPrepareHeader")
-	inUnpr    = winmm.NewProc("waveInUnprepareHeader")
-	inAdd     = winmm.NewProc("waveInAddBuffer")
-	inStart   = winmm.NewProc("waveInStart")
-	inStop    = winmm.NewProc("waveInStop")
-	inReset   = winmm.NewProc("waveInReset")
-	inClose   = winmm.NewProc("waveInClose")
-	outOpen   = winmm.NewProc("waveOutOpen")
-	outPrep   = winmm.NewProc("waveOutPrepareHeader")
-	outUnpr   = winmm.NewProc("waveOutUnprepareHeader")
-	outWrite  = winmm.NewProc("waveOutWrite")
-	outPause  = winmm.NewProc("waveOutPause")
-	outResume = winmm.NewProc("waveOutRestart")
-	outReset  = winmm.NewProc("waveOutReset")
-	outClose  = winmm.NewProc("waveOutClose")
-	outPos    = winmm.NewProc("waveOutGetPosition")
-	playSnd   = winmm.NewProc("PlaySoundW")
+	user32     = windows.NewLazySystemDLL("user32.dll")
+	winmm      = windows.NewLazySystemDLL("winmm.dll")
+	hookEx     = user32.NewProc("SetWindowsHookExW")
+	nextHk     = user32.NewProc("CallNextHookEx")
+	getMsg     = user32.NewProc("GetMessageW")
+	postThread = user32.NewProc("PostThreadMessageW")
+	keybd      = user32.NewProc("keybd_event")
+	keyState   = user32.NewProc("GetAsyncKeyState")
+	inOpen     = winmm.NewProc("waveInOpen")
+	inCount    = winmm.NewProc("waveInGetNumDevs")
+	inMsg      = winmm.NewProc("waveInMessage")
+	inPrep     = winmm.NewProc("waveInPrepareHeader")
+	inUnpr     = winmm.NewProc("waveInUnprepareHeader")
+	inAdd      = winmm.NewProc("waveInAddBuffer")
+	inStart    = winmm.NewProc("waveInStart")
+	inStop     = winmm.NewProc("waveInStop")
+	inReset    = winmm.NewProc("waveInReset")
+	inClose    = winmm.NewProc("waveInClose")
+	outOpen    = winmm.NewProc("waveOutOpen")
+	outPrep    = winmm.NewProc("waveOutPrepareHeader")
+	outUnpr    = winmm.NewProc("waveOutUnprepareHeader")
+	outWrite   = winmm.NewProc("waveOutWrite")
+	outPause   = winmm.NewProc("waveOutPause")
+	outResume  = winmm.NewProc("waveOutRestart")
+	outReset   = winmm.NewProc("waveOutReset")
+	outClose   = winmm.NewProc("waveOutClose")
+	outPos     = winmm.NewProc("waveOutGetPosition")
+	playSnd    = winmm.NewProc("PlaySoundW")
 )
 
 const (
@@ -58,6 +59,7 @@ const (
 	vkPlay    = 0xB3 // media play/pause, also headphone buttons
 	vkStop    = 0xB2
 	whKeyLL   = 13
+	wmQuit    = 0x12
 	wmKeyDown = 0x100
 	wmKeyUp   = 0x101
 	wmSysDown = 0x104
@@ -400,7 +402,11 @@ func runVoice(j *voiceHub, foreground bool) error {
 		return nil
 	}
 	name, _ := windows.UTF16PtrFromString("Local\\AxonVoice")
-	if _, err := windows.CreateMutex(nil, false, name); err == windows.ERROR_ALREADY_EXISTS {
+	only, err := windows.CreateMutex(nil, false, name)
+	if only != 0 {
+		defer windows.CloseHandle(only) // a newer voice takes over from here
+	}
+	if err == windows.ERROR_ALREADY_EXISTS {
 		return fmt.Errorf("axon voice is already running")
 	}
 	left := j.said.left()
@@ -414,6 +420,12 @@ func runVoice(j *voiceHub, foreground bool) error {
 
 	runtime.LockOSThread()
 	w := newHUD(c)
+	thread := windows.GetCurrentThreadId()
+	go func() {
+		<-c.newer
+		postThread.Call(uintptr(thread), wmQuit, 0, 0)
+	}()
+	go c.watchForNewer()
 	held, chord, f23Held := false, false, false
 	var lastDown time.Time
 	send := func(kind int) {
@@ -489,6 +501,9 @@ func runVoice(j *voiceHub, foreground bool) error {
 	for {
 		if rc, _, _ := getMsg.Call(uintptr(unsafe.Pointer(&msg[0])), 0, 0, 0); int32(rc) <= 0 {
 			w.trayRemove()
+			if c.renewed() {
+				return errNewerVoice
+			}
 			c.post(vevent{kind: evQuit})
 			time.Sleep(50 * time.Millisecond)
 			return nil
