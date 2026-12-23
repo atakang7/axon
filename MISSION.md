@@ -172,6 +172,12 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- Merging is shipping. A release needed the one computer with the script on it, so while it was off nothing
+  reached the user's machines, however finished it was. Now whatever lands on `main` and passes CI ships by
+  itself as the next patch, and every Axon that is on takes it: one tap on a phone is enough. A commit that is
+  already released, lacks something the last release has, or changed only words ships nothing. The version
+  choice is tested; the first real run comes with the first merge.
+
 - A running voice takes a new version by itself. The daemon put new releases in place, but the voice kept
   running the old one until the computer restarted, so what was fixed stayed broken for whoever talks to
   Axon. Now it looks at its own program file twice a minute; when another one stands there, starts, and

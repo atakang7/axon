@@ -1,9 +1,18 @@
 name: Release Axon Binaries
 
-# Releases ship from a machine with scripts/ship.sh in seconds. This workflow
-# is the manual fallback: run it on a tag that has no release yet.
+# Whatever lands on main and passes CI ships by itself as the next patch, so a
+# merge from anywhere (a phone too) reaches every installed axon. A commit that
+# scripts/ship.sh already released from a machine is left alone.
+# By hand: run it on a tag that has no release yet.
 on:
   workflow_dispatch:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+concurrency:
+  group: release # one at a time, so two never take the same number
 
 permissions:
   contents: write
@@ -11,15 +20,36 @@ permissions:
 
 jobs:
   release:
+    # Only what was pushed to this repository's main: a pull request's CI, even
+    # one from a branch called main, never gets here.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
+    env:
+      SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SHA }}
+          fetch-depth: 0
+
+      - name: Choose the version
+        id: v
+        env:
+          PICKED: ${{ github.event_name == 'workflow_dispatch' && github.ref_name || '' }}
+        run: bash scripts/next_version.sh "$SHA" "$PICKED" >> "$GITHUB_OUTPUT"
+
       - uses: actions/setup-go@v5
+        if: steps.v.outputs.tag
         with:
           go-version-file: go.mod
 
       # CI already tested this exact commit on push; test again only if it did not pass.
       - name: Run tests (skipped when CI passed for this commit)
+        if: steps.v.outputs.tag && github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -27,9 +57,10 @@ jobs:
           if [ "${ok:-0}" -gt 0 ]; then echo "CI passed for $GITHUB_SHA"; else go test ./...; fi
 
       - name: Build cross-platform binaries
+        if: steps.v.outputs.tag
         env:
-          VERSION: ${{ github.ref_name }}
-          COMMIT: ${{ github.sha }}
+          VERSION: ${{ steps.v.outputs.tag }}
+          COMMIT: ${{ env.SHA }}
         run: |
           mkdir -p dist
           DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
@@ -46,18 +77,25 @@ jobs:
           cp axon.example.yaml dist/
 
       - uses: actions/setup-node@v4
+        if: steps.v.outputs.tag
         with:
           node-version: 22
 
       - name: Package axon UI (version = tag)
+        if: steps.v.outputs.tag
+        env:
+          VERSION: ${{ steps.v.outputs.tag }}
         working-directory: extension
         run: |
           npx --yes pnpm@11.25.0 install --frozen-lockfile
-          npm pkg set version="${GITHUB_REF_NAME#v}"
+          npm pkg set version="${VERSION#v}"
           npx --yes @vscode/vsce package --no-dependencies --out ../dist/axon-ui.vsix
 
       - name: Publish GitHub Release
+        if: steps.v.outputs.tag
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ steps.v.outputs.tag }}
+          target_commitish: ${{ env.SHA }}
           files: dist/*
           generate_release_notes: true
