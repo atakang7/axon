@@ -77,6 +77,9 @@ func newPhone(ctx context.Context, mgr *control.Manager, router *feedback.Router
 		Known:    knownChat(),
 		Pictures: filepath.Join(axon.EnvStateDir(), "phone"),
 		Kinds:    phoneKinds(),
+		Shut: func() int64 {
+			return router.Remind("Nothing I write reaches your phone chat any more. Unblock it and write me one word there, or connect it again. Until then I keep what I have for it", time.Now(), nil).ID
+		},
 		// With nothing at the computer to tell the news, waiting for the
 		// computer to go first would only make it late.
 		Away: user.away,

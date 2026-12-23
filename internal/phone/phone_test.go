@@ -319,11 +319,19 @@ func TestNewsWaitsWhileTheChatIsBlocked(t *testing.T) {
 		t.Fatal(err)
 	}
 	g.fail["Say"] = fmt.Errorf("blocked: %w", errors.Join(ErrShut, ErrRefused))
-	start(t, &Phone{Feedback: f, Kinds: g.kinds(), Known: known, Away: func() bool { return true }})
+	var shut atomic.Int64
+	start(t, &Phone{Feedback: f, Kinds: g.kinds(), Known: known, Away: func() bool { return true }, Shut: func() int64 {
+		id := 200 + shut.Add(1)
+		f.news <- feedback.News{ID: id, Line: "It is blocked."}
+		return id
+	}})
 	f.news <- feedback.News{ID: 1, Line: f.line}
 	g.quiet(t)
 	if _, taken := f.claimed.Load(int64(101)); taken || f.next.Load() != 1 {
 		t.Fatalf("the computer can't tell it: taken %v, came back %d times", taken, f.next.Load())
+	}
+	if n := shut.Load(); n != 1 {
+		t.Errorf("the user is told %d times at the computer that the chat is blocked", n)
 	}
 	g.ups <- Event{Mark: 1} // they opened the chat again
 	g.want(t, "Say The shop is ready.")

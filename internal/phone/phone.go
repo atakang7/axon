@@ -43,6 +43,9 @@ type Phone struct {
 	// Keep holds on to a note that could not be heard because of why, and
 	// returns what to tell the user. about says what the note answers. Optional.
 	Keep func(ogg []byte, about string, why error) string
+	// Shut tells the user elsewhere that nothing gets through to the chat, and
+	// returns the news it made of that. Optional.
+	Shut func() int64
 	// Away reports whether the user left the computer.
 	Away func() bool
 	// Link is the address of a result as seen from the phone, or "".
@@ -61,11 +64,12 @@ type Phone struct {
 
 	serving atomic.Bool
 
-	mu    sync.Mutex
-	wrote map[string]Event  // the user's last messages, by ID
-	notes map[string]string // what the voice notes heard so far say
-	busy  chan struct{}     // closed once the message being answered is answered
-	shut  chan struct{}     // while the user has the chat blocked; closed once they are back
+	mu     sync.Mutex
+	wrote  map[string]Event  // the user's last messages, by ID
+	notes  map[string]string // what the voice notes heard so far say
+	busy   chan struct{}     // closed once the message being answered is answered
+	shut   chan struct{}     // while the user has the chat blocked; closed once they are back
+	notice int64             // the news that says so
 	// sending is read-held from a message leaving until what it is about is
 	// kept: the user can answer before we hear that it arrived.
 	sending sync.RWMutex
@@ -215,6 +219,9 @@ func (p *Phone) shutNow() {
 	defer p.mu.Unlock()
 	if p.shut == nil {
 		p.shut = make(chan struct{})
+		if p.Shut != nil {
+			p.notice = p.Shut()
+		}
 	}
 }
 
@@ -247,7 +254,10 @@ func (p *Phone) tell(ctx, turn context.Context, chat Chat, n feedback.News) {
 		sleep(turn, grace/30)
 	}
 	p.untilOpen(turn) // unclaimed, so the computer can tell it meanwhile
-	if turn.Err() != nil || !p.Feedback.Claim(ctx, n.ID) {
+	p.mu.Lock()
+	over := n.ID == p.notice // in the chat, it would be read once it is no longer so
+	p.mu.Unlock()
+	if turn.Err() != nil || over || !p.Feedback.Claim(ctx, n.ID) {
 		return
 	}
 	text := n.Line

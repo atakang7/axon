@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- When the user blocked the phone chat, or its key was taken back, results waited for it and nobody said so: Axon just seemed silent. It is now told once wherever else the user can be reached, by voice or on the phone page, with what to do about it. The chat itself never gets that line, because it would arrive when it is no longer true. Still open: with no other way to reach the user, they only learn it when they look.
+
 - When Claude or Codex was signed out, Axon said how to sign in, and that was all: whoever signed in had to remember what had stopped and ask for it again. Signing in is now all there is to do. The work waits as it does for a limit, and goes on once the worker answers again. That is asked for with one word at first after ten seconds, later every two minutes, because a sign-in that ran out still looks like one from outside; asking a signed-out worker costs nothing. It holds for checked work, for a checker that is signed out and over a restart. Still open: this was tried with stand-ins, not with a real account.
 
 - When OpenRouter no longer accepted Axon's key, there was no way out: the wish was forgotten, `axon setup` saw that there was a key and did not ask for a new one, and a new one put there by hand only counted after a restart. Now the wish is held, Axon says to run `axon setup`, that signs in again when the key is dead (and not when merely the network is), and the running Axon does the wish with the new key. The key is read where a request leaves, no longer handed through a dozen functions.
