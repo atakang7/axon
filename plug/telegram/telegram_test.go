@@ -97,6 +97,9 @@ func TestWhatTheUserDoesInTelegram(t *testing.T) {
 	g.add(7, `"message":{"message_id":9,"chat":{"id":7},"caption":"this","photo":[{"file_id":"small"},{"file_id":"big"}]}`)
 	g.add(8, `"message":{"message_id":10,"chat":{"id":7},"document":{"file_id":"d","file_name":"a.pdf"}}`)
 	g.add(9, `"message":{"message_id":11,"chat":{"id":7},"text":"/start"}`)
+	g.add(10, `"edited_message":{"message_id":5,"chat":{"id":7},"text":"lighter"}`)
+	g.add(11, `"edited_message":{"message_id":7,"chat":{"id":8},"text":"stop it"}`) // a stranger
+	g.add(12, `"edited_message":{"message_id":12,"chat":{"id":7},"location":{}}`)
 	want := []phone.Event{
 		{Mark: 1, ID: "5", Text: "darker", ReplyTo: "101", Was: "The cart"},
 		{Mark: 2},
@@ -107,6 +110,9 @@ func TestWhatTheUserDoesInTelegram(t *testing.T) {
 		{Mark: 7, ID: "9", Text: "this", Files: []phone.File{{Ref: "big"}}},
 		{Mark: 8, ID: "10", Files: []phone.File{{Ref: "d", Name: "a.pdf"}}},
 		{Mark: 9},
+		{Mark: 10, ID: "5", Text: "lighter", Edited: true},
+		{Mark: 11},
+		{Mark: 12},
 	}
 	if got := g.next(t, 0); fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("got  %v\nwant %v", got, want)

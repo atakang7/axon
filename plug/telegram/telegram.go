@@ -110,10 +110,14 @@ func (c chat) event(u update) phone.Event {
 		e.ID = strconv.FormatInt(r.MessageID, 10)
 	}
 	m := u.Message
+	if m == nil && u.Edited != nil && u.Edited.Text+u.Edited.Caption != "" { // without words it is a place on the move
+		m = u.Edited
+	}
 	if m == nil || m.Chat.ID != c.id || strings.HasPrefix(m.Text, "/start") {
 		return e
 	}
 	e.ID, e.Text = strconv.FormatInt(m.ID, 10), m.Text+m.Caption
+	e.Edited = m == u.Edited
 	if m.ReplyTo != nil {
 		e.ReplyTo, e.Was = strconv.FormatInt(m.ReplyTo.ID, 10), m.ReplyTo.Text+m.ReplyTo.Caption
 	}
@@ -172,6 +176,7 @@ func (b bot) join(ctx context.Context, key string, show func(string) error) (str
 type update struct {
 	ID       int64     `json:"update_id"`
 	Message  *message  `json:"message"`
+	Edited   *message  `json:"edited_message"`
 	Reaction *reaction `json:"message_reaction"`
 }
 
@@ -214,7 +219,7 @@ func (b bot) poll(ctx context.Context, after int64, wait time.Duration) ([]updat
 	defer cancel()
 	var out []update
 	err := b.call(ctx, "getUpdates", map[string]any{
-		"offset": after + 1, "timeout": int(wait.Seconds()), "allowed_updates": []string{"message", "message_reaction"},
+		"offset": after + 1, "timeout": int(wait.Seconds()), "allowed_updates": []string{"message", "edited_message", "message_reaction"},
 	}, &out)
 	return out, err
 }

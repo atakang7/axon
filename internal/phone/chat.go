@@ -46,7 +46,8 @@ type Event struct {
 	Was     string
 	Voice   string
 	Files   []File
-	Feel    int // above zero they liked the message, below zero not
+	Edited  bool // a message they had sent before now says this
+	Feel    int  // above zero they liked the message, below zero not
 }
 
 // File is something the user sent, to be fetched by its Ref.

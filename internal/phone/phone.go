@@ -62,6 +62,7 @@ type Phone struct {
 	serving atomic.Bool
 
 	mu    sync.Mutex
+	wrote map[string]Event  // the user's last messages, by ID
 	notes map[string]string // what the voice notes heard so far say
 	busy  chan struct{}     // closed once the message being answered is answered
 	shut  chan struct{}     // while the user has the chat blocked; closed once they are back
@@ -297,6 +298,13 @@ func (p *Phone) heard(ctx context.Context, chat Chat, m Event, handle func() boo
 	p.busy = busy
 	p.mu.Unlock()
 	text := strings.TrimSpace(m.Text)
+	if !p.changed(m) {
+		handle()
+		return
+	}
+	if m.Edited {
+		text = "I corrected a message I sent you before. It now says: " + text
+	}
 	say := func(line, to string) bool {
 		// An answer took work to get: a short loss of the network must not eat it.
 		err := insist(ctx, func() error {
@@ -428,6 +436,22 @@ func (p *Phone) heard(ctx context.Context, chat Chat, m Event, handle func() boo
 	}
 	_ = chat.Nod(ctx, m.ID)
 	return
+}
+
+// changed is false for an edit that left the words as they were: a chat may
+// report those too.
+func (p *Phone) changed(m Event) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	was, ok := p.wrote[m.ID]
+	if m.Edited && ok && was.Mark != m.Mark && was.Text == m.Text {
+		return false
+	}
+	if p.wrote == nil || len(p.wrote) > 50 {
+		p.wrote = map[string]Event{}
+	}
+	p.wrote[m.ID] = m
+	return true
 }
 
 // answers is what a message is an answer to, for someone who sees only that

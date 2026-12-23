@@ -208,3 +208,18 @@ func TestWhatWentWrongIsNotLost(t *testing.T) {
 		t.Fatal("lost")
 	}
 }
+
+// Whoever sees a typo corrects the message instead of writing another.
+func TestACorrectedMessageCounts(t *testing.T) {
+	g, heard := newPlace(), make(chan string, 9)
+	start(t, paired(t, g, heard))
+	g.ups <- Event{Mark: 1, ID: "a", Text: "make the shop read"}
+	if got := <-heard; got != "make the shop read" {
+		t.Fatal(got)
+	}
+	g.ups <- Event{Mark: 2, ID: "a", Text: "make the shop read", Edited: true} // nothing the user did
+	g.ups <- Event{Mark: 3, ID: "a", Text: "make the shop red", Edited: true}
+	if got := <-heard; !strings.Contains(got, "corrected") || !strings.HasSuffix(got, "make the shop red") {
+		t.Fatal(got)
+	}
+}

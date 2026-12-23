@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- Correcting a message in the chat did nothing: Axon never heard of it and went on with the typo. Now the corrected words reach it as a correction, or go to the agent whose result they were about. An edit that changed no words is left alone.
+
 - The Mac and Windows tests found a hole in the fix below: if the network came back while Axon was trying to say "could you send it again?", that was said, though the file could be had by then. Now the question gets one try, right after a failed fetch; if it can't be said, the file is fetched again. A Windows test of the voice looked before the talk had begun; it waits for it now.
 
 - A file the user asked for on the phone was sent with a single try, so a short network drop meant asking again. Now it is tried for a minute, like everything else. And "that didn't work" was dropped when the network stayed away longer than that: an answer was kept until told, a failure was not. Now both are.
