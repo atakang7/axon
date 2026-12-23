@@ -23,9 +23,10 @@ const (
 	// A limit this short is waited out without a word, but not again and again.
 	limitShort = 90 * time.Second
 	limitTimes = 3
-	// Work for a worker that is signed out is tried, and told, again after this
-	// long. Whether the user signed in is looked at from signInFirst on, ever
-	// less often until signInMost: asking a signed-out worker costs nothing.
+	// Work for a worker that is signed out, or whose model does not answer, is
+	// tried, and told, again after this long. Whether it can work is looked at
+	// from signInFirst on, ever less often until signInMost: asking one that
+	// cannot costs nothing.
 	signInAgain = 3 * 24 * time.Hour
 	signInFirst = 10 * time.Second
 	signInMost  = 2 * time.Minute
@@ -34,6 +35,10 @@ const (
 // ErrSignedOut marks what only the user can put right, by signing in to the
 // worker on its computer.
 var ErrSignedOut = errors.New("is signed out on this computer")
+
+// swamped is how workers say that their model's servers are overloaded or
+// broken, after they tried for minutes: nothing is wrong with the work.
+var swamped = regexp.MustCompile(`(?i)\bapi error:?\s*\(?(429|5\d\d)\b|\blast status:?\s*(429|5\d\d)\b|\brepeated 5\d\d\b|overloaded_error|\b529 overloaded|servers? (is|are) (currently )?overloaded|(currently )?experiencing high demand|model is at capacity`)
 
 var (
 	limitWord  = regexp.MustCompile(`(?i)limit|quota`)
@@ -139,6 +144,9 @@ func (st AgentState) Waits(files string) string {
 		if files != "" {
 			files = "It stopped" + files + ": "
 		}
+		if swamped.MatchString(st.LastError) {
+			return files + called(st.Runner) + "'s model isn't answering right now. It goes on by itself once it does."
+		}
 		return files + st.LastError + ". It goes on by itself once you have."
 	}
 	return fmt.Sprintf("%s reached its limit%s. It goes on by itself %s.", called(st.Runner), files, moment(st.GoesOn, time.Now()))
@@ -234,7 +242,8 @@ func (m *Manager) awaitLimit(w *managedWorker, nth int) {
 	}
 }
 
-// signedIn is whether the runner that an agent waits for can be used again.
+// signedIn is whether the runner that an agent waits for can be used again:
+// the user signed in, or its model answers.
 // Only a real answer says so: a sign-in that ran out still looks like one.
 func (m *Manager) signedIn(st AgentState) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
@@ -249,7 +258,7 @@ func (m *Manager) signedIn(st AgentState) bool {
 		l.Look(true)
 	}
 	_, err = h.Step(ctx, "Answer with the word ok and do nothing else.", func(string) {})
-	return ctx.Err() == nil && !errors.Is(err, ErrSignedOut)
+	return ctx.Err() == nil && !errors.Is(err, ErrSignedOut) && (err == nil || !swamped.MatchString(err.Error()))
 }
 
 // leaveIt has a failed agent wait for nothing any more.

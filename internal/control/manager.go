@@ -844,7 +844,7 @@ func (m *Manager) runWorkerLoop(w *managedWorker) {
 			w.state.Status = StatusError
 			w.state.LastError, w.state.Instead = err.Error(), instead
 			w.state.GoesOn = limitEnds(err.Error(), time.Now())
-			if errors.Is(err, ErrSignedOut) && stSnap.Runner != "" {
+			if (errors.Is(err, ErrSignedOut) || w.state.GoesOn.IsZero() && swamped.MatchString(err.Error())) && stSnap.Runner != "" {
 				w.state.GoesOn, w.state.SignIn = time.Now().Round(0).Add(signInAgain), stSnap.Runner
 			}
 			goesOn, signIn := w.state.GoesOn, w.state.SignIn

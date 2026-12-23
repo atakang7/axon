@@ -224,6 +224,35 @@ func TestAWorkerRestsUntilItsLimitEnds(t *testing.T) {
 
 // Signing in is all the user has to do: the work that waited for it goes on.
 func TestWorkGoesOnOnceTheUserSignedIn(t *testing.T) {
+	goesOnOnceItWorks(t, fmt.Errorf("Claude %w. Sign in there", ErrSignedOut),
+		"Claude is signed out on this computer. Sign in there. It goes on by itself once you have.")
+}
+
+// A model that is overloaded for an hour costs the user nothing but the hour.
+func TestWorkGoesOnOnceTheModelAnswers(t *testing.T) {
+	goesOnOnceItWorks(t, errors.New(`claude: API Error: 529 {"type":"error","error":{"type":"overloaded_error"}}`),
+		"Claude's model isn't answering right now. It goes on by itself once it does.")
+}
+
+func TestOnlyTroubleWithTheModelIsWaitedFor(t *testing.T) {
+	for why, want := range map[string]bool{
+		"claude: API Error: Repeated 529 Overloaded errors":                        true,
+		"API error 503: provider stream error: no provider":                        true,
+		"API error 429: slow down":                                                 true,
+		"codex: exceeded retry limit, last status: 503 Service Unavailable":        true,
+		"codex: We're currently experiencing high demand, which may cause errors.": true,
+		"API error 400: the prompt is too long":                                    false,
+		"claude: the shop's API answers 500 and I could not find out why":          false,
+		"claude: the overloaded function add takes 529 forms":                      false,
+	} {
+		if swamped.MatchString(why) != want {
+			t.Errorf("%q: %v", why, !want)
+		}
+	}
+}
+
+func goesOnOnceItWorks(t *testing.T, cause error, told string) {
+	t.Helper()
 	for _, restart := range []bool{false, true} {
 		dir, in := t.TempDir(), &atomic.Bool{}
 		var tries, opened atomic.Int32
@@ -233,11 +262,11 @@ func TestWorkGoesOnOnceTheUserSignedIn(t *testing.T) {
 			m := NewManager("pc", func(_ context.Context, spec SpawnSpec, _ string) (WorkerHandle, error) {
 				return sayer(func(p string) (string, error) {
 					if nth != opened.Load() { // from before the restart
-						return "", ErrSignedOut
+						return "", cause
 					}
 					if !in.Load() && spec.Runner == "claude" {
 						tries.Add(1)
-						return "", fmt.Errorf("Claude %w. Sign in there", ErrSignedOut)
+						return "", cause
 					}
 					saw <- spec.Runner + ": " + p
 					return "done", nil
@@ -257,7 +286,7 @@ func TestWorkGoesOnOnceTheUserSignedIn(t *testing.T) {
 		m := open()
 		st := rest(t, m, picked(t, m, SpawnSpec{Name: "a", Runner: "claude", InitialPrompt: "open the shop"}).ID)
 		c := onlyCard(t, m)
-		if c.Headline != "Claude is signed out on this computer. Sign in there. It goes on by itself once you have." || c.Question != "Shall Axon carry on instead?" {
+		if c.Headline != told || c.Question != "Shall Axon carry on instead?" {
 			t.Errorf("the user is told %+v", c)
 		}
 		if restart {
@@ -268,7 +297,7 @@ func TestWorkGoesOnOnceTheUserSignedIn(t *testing.T) {
 			time.Sleep(5 * time.Millisecond)
 		}
 		if cards, _ := m.ListCards(context.Background(), true); len(cards) != 1 {
-			t.Errorf("looking whether they signed in told the user %d things", len(cards))
+			t.Errorf("looking whether it works again told the user %d things", len(cards))
 		}
 		in.Store(true)
 		for work := ""; !strings.Contains(work, "open the shop"); {

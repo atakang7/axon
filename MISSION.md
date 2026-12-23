@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- A worker whose model was overloaded for longer than the few minutes it tries by itself left the work dead, and the user read "API Error: 529" and had to come back and say it again. Nothing was wrong with the work, and nothing was theirs to do. If Axon chose the worker, another one took over already; if the user chose it, or nobody else is there, they are now told once that its model isn't answering, and the work goes on by itself once it does, also after a restart. It is the wait for a sign-in, used for one more thing. The words that workers say it with are a list, so words not on it still end the work.
+
 - Axon's own agent ran out of credit, or its key was refused, in the middle of its work: the user read "API error 402" and the work was dead. Now they are told what to do, and the work goes on once they did it, like work whose Claude or Codex was signed out. An agent keeps the key it was opened with, so it is opened again, with the same conversation, before it goes on. Tried with a real daemon and a pretend model site only.
 
 - When the user blocked the phone chat, or its key was taken back, results waited for it and nobody said so: Axon just seemed silent. It is now told once wherever else the user can be reached, by voice or on the phone page, with what to do about it. The chat itself never gets that line, because it would arrive when it is no longer true. Still open: with no other way to reach the user, they only learn it when they look.
