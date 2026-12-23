@@ -300,20 +300,12 @@ func (p *Phone) heard(ctx context.Context, chat Chat, m Event, handle func() boo
 	shut := false
 	say := func(line, to string) bool {
 		// An answer took work to get: a short loss of the network must not eat it.
-		for range 20 {
+		err := insist(ctx, func() error {
 			_, err := chat.Say(ctx, line, to, false)
-			if errors.Is(err, ErrShut) {
-				shut = true
-				return false
-			}
-			if err == nil || refused(err) {
-				return true
-			}
-			if sleep(ctx, pause); ctx.Err() != nil {
-				break
-			}
-		}
-		return false
+			return err
+		})
+		shut = errors.Is(err, ErrShut)
+		return err == nil || refused(err)
 	}
 	steady := patient{chat}
 	// again is whether to start over: the user could not even be told that it
@@ -425,7 +417,8 @@ func (p *Phone) heard(ctx context.Context, chat Chat, m Event, handle func() boo
 		return
 	}
 	if err != nil {
-		say(err.Error(), m.ID)
+		answer = err.Error() // that it didn't work must not get lost either
+		got(say(answer, m.ID))
 		return
 	}
 	if answer != "" {
@@ -538,16 +531,24 @@ func (p *Phone) felt(ctx context.Context, chat Chat, e Event) {
 type patient struct{ Chat }
 
 func (c patient) Fetch(ctx context.Context, ref string) (data []byte, err error) {
-	for range 20 {
+	err = insist(ctx, func() error {
 		data, err = c.Chat.Fetch(ctx, ref)
-		if err == nil || refused(err) || errors.Is(err, ErrShut) {
+		return err
+	})
+	return data, err
+}
+
+// insist tries for a minute, unless the chat itself says no.
+func insist(ctx context.Context, try func() error) (err error) {
+	for range 20 {
+		if err = try(); err == nil || refused(err) || errors.Is(err, ErrShut) {
 			break
 		}
 		if sleep(ctx, pause); ctx.Err() != nil {
 			break
 		}
 	}
-	return data, err
+	return err
 }
 
 // keep stores a file the user sent, under its own name if it has one.
@@ -615,12 +616,12 @@ func (p *Phone) Send(ctx context.Context, path string) error {
 	}
 	switch strings.ToLower(filepath.Ext(path)) {
 	case ".png", ".jpg", ".jpeg", ".webp":
-		if _, err = chat.Show(ctx, data, ""); err == nil || !refused(err) {
+		err = insist(ctx, func() error { _, err := chat.Show(ctx, data, ""); return err })
+		if !refused(err) {
 			return err
 		} // too large or too long for a picture
 	}
-	_, err = chat.Give(ctx, filepath.Base(path), data)
-	return err
+	return insist(ctx, func() error { _, err := chat.Give(ctx, filepath.Base(path), data); return err })
 }
 
 // sendAbout sends a message and keeps what it is about.

@@ -167,3 +167,43 @@ func TestWhatWasSentOutlivesALostNetwork(t *testing.T) {
 		}
 	}
 }
+
+// A file the user asked for comes, also when the network drops at that moment.
+func TestAFileIsSentAgainAfterALostNetwork(t *testing.T) {
+	g := newPlace()
+	p := paired(t, g, nil)
+	for name, how := range map[string]string{"a.pdf": "Give", "a.png": "Show"} {
+		at := filepath.Join(t.TempDir(), name)
+		if err := os.WriteFile(at, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		g.fail[how] = errAway
+		if err := p.Send(t.Context(), at); err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		g.want(t, how)
+	}
+}
+
+// That something didn't work is news too: if it can't be said now, it is kept.
+func TestWhatWentWrongIsNotLost(t *testing.T) {
+	g := newPlace()
+	p := paired(t, g, nil)
+	p.Ask = func(context.Context, string) (string, error) { return "", errors.New("the shop is gone") }
+	kept := make(chan string, 1)
+	p.Got = func(line string, told bool) {
+		if !told {
+			kept <- line
+		}
+	}
+	p.heard(t.Context(), offline{g, time.Now().Add(time.Hour)}, Event{Mark: 1, ID: "a", Text: "do it"}, func() bool { return true })
+	select {
+	case got := <-kept:
+		if got != "the shop is gone" {
+			t.Fatalf("kept %q", got)
+		}
+	default:
+		t.Fatal("lost")
+	}
+}
