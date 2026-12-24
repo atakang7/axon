@@ -170,7 +170,7 @@ func (r *Router) claim(id int64) bool {
 				if r.heard(k) {
 					return false
 				}
-				_ = r.known.SayUntil(k, true, time.Now().Add(keepTold))
+				_ = r.known.SayUntil(k, gist(n.card), time.Now().Add(keepTold))
 			}
 			if !n.Asked {
 				r.show(n.card)

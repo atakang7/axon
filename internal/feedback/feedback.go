@@ -18,6 +18,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -389,7 +390,14 @@ func (r *Router) heardOf(w Words) []control.WorkCard {
 			hits = append(hits, c)
 		}
 	}
-	return hits
+	var before []control.WorkCard // what was told before a restart, or by another machine
+	for _, c := range r.told() {
+		if c.ID != "" && about(c, w) {
+			before = append(before, c)
+		}
+	}
+	slices.SortFunc(before, func(a, b control.WorkCard) int { return b.CreatedAt.Compare(a.CreatedAt) })
+	return append(hits, before...)
 }
 
 // itKey remembers the last result the user heard, saw or answered: what "it"

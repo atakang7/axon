@@ -133,7 +133,9 @@ func TestUndoBothTakesBackBoth(t *testing.T) {
 func TestUndoBothWhileOneComputerIsOff(t *testing.T) {
 	work, _ := shopAndBlog(t)
 	work.cards[0].AgentID, work.cards[1].AgentID = "a", "b"
+	known := stream.New()
 	r := New(work)
+	r.Keep(known, filepath.Join(t.TempDir(), "waiting.json"))
 	work.cards[1].CreatedAt = time.Now()
 	work.cards[0].CreatedAt = time.Now().Add(time.Second)
 	for _, c := range []control.WorkCard{work.cards[1], work.cards[0]} {
@@ -141,7 +143,12 @@ func TestUndoBothWhileOneComputerIsOff(t *testing.T) {
 			t.Fatal("it cannot be told")
 		}
 	}
-	work.cards = work.cards[1:] // the lab went off: only the news knows of its result
+	work.cards = work.cards[1:] // the lab went off, and Axon restarted
+	r = New(work)
+	r.Keep(known, filepath.Join(t.TempDir(), "waiting.json"))
+	if c, err := r.Subject(context.Background(), Words{Project: "blog"}); err != nil || c.ID != "card-2" {
+		t.Fatalf("the blog is %+v, %v", c, err)
+	}
 	got, err := r.Say(context.Background(), Words{Text: "undo both", Key: "k"})
 	if err != nil || len(work.to) != 2 || work.to[0] != "lab/card-2" || work.to[1] != "pc/card-1" {
 		t.Fatalf("%+v, %v; went to %v", got, err, work.to)

@@ -153,19 +153,21 @@ func (r *Router) several(ctx context.Context, w Words, action string, n int) (Re
 // lastTold are the last n results the user heard of that changed something,
 // newest first.
 func (r *Router) lastTold(ctx context.Context, w Words, n int) []control.WorkCard {
-	cards := r.work.Cards(ctx)
-	r.mu.Lock()
-	for _, t := range r.news { // the machine of these may be away
-		if t.card.ID != "" && r.claimed[t.ID] && !slices.ContainsFunc(cards, func(c control.WorkCard) bool {
-			return c.ID == t.card.ID && strings.EqualFold(c.Machine, t.card.Machine)
-		}) {
-			cards = append(slices.Clone(cards), t.card)
+	told := r.told()
+	var cards []control.WorkCard
+	for _, c := range r.work.Cards(ctx) {
+		if _, ok := told[placeOf(c)]; ok {
+			cards = append(cards, c)
+			delete(told, placeOf(c))
 		}
 	}
-	r.mu.Unlock()
-	cards = slices.DeleteFunc(slices.Clone(cards), func(c control.WorkCard) bool {
-		idle := c.Look || (c.Before != "" && c.Before == c.After) || (c.Before == "" && c.AgentID == "")
-		return idle || !about(c, w) || !r.heard(News{card: c, CardID: c.ID, Machine: c.Machine, Line: line(c)}.key())
+	for _, c := range told { // the machine of these is away
+		if c.ID != "" {
+			cards = append(cards, c)
+		}
+	}
+	cards = slices.DeleteFunc(cards, func(c control.WorkCard) bool {
+		return c.Look || (c.Before != "" && c.Before == c.After) || (c.Before == "" && c.AgentID == "") || !about(c, w)
 	})
 	slices.SortStableFunc(cards, func(a, b control.WorkCard) int { return b.CreatedAt.Compare(a.CreatedAt) })
 	return cards[:min(n, len(cards))]

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/atakang7/axon/v2/internal/control"
 	"github.com/atakang7/axon/v2/internal/stream"
 )
 
@@ -47,6 +48,27 @@ func (r *Router) heard(key string) bool {
 	_, ok := r.known.Signal(key)
 	return ok
 }
+
+// gist is what has to be known of a result to answer it later, when the machine
+// that has it may be off.
+func gist(c control.WorkCard) control.WorkCard {
+	return control.WorkCard{ID: c.ID, AgentID: c.AgentID, Machine: c.Machine, Project: c.Project, Cwd: c.Cwd, Kind: c.Kind, Headline: c.Headline,
+		LiveURL: c.LiveURL, Before: c.Before, After: c.After, Undone: c.Undone, Look: c.Look, CreatedAt: c.CreatedAt}
+}
+
+// told are the results the user was told of, on any of their machines, by
+// place. An older Axon left only the place.
+func (r *Router) told() map[string]control.WorkCard {
+	all := map[string]control.WorkCard{}
+	for _, s := range r.known.All("told/") {
+		var c control.WorkCard
+		_ = s.Read(&c)
+		all[s.Key[:strings.LastIndex(s.Key, "/")]] = c
+	}
+	return all
+}
+
+func placeOf(c control.WorkCard) string { return toldOf(c.Machine) + c.ID }
 
 // StillNews is how old a result can be and still be told: from Friday evening
 // to Monday morning.

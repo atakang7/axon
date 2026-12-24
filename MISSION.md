@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- After a restart, a result on a computer that is off was unknown: "undo both" could take back an older one instead, and words about that result found nothing. The one memory only held that a result was told, not which. It now holds the result's name, place and copies along with that, for 30 days and on all of the user's machines, so words about it find it and wait for its computer. Results told by an older Axon stay unknown there. Tried with pretend machines only.
+
 - "Undo both" went as ordinary words to the one worker that finished last, so the other result silently stayed. Now "undo both", "undo the last two" (up to nine) and "bring them both back" take back or bring back exactly the last results the user heard of, on whichever machines, newest first, and the answer names each one. A result that can't be undone, because the user changed those files since, stays and is named too, and "undo it anyway" is then about that one. "Undo them" asks how many. Saying it twice takes nothing more back. Tried with pretend workers only.
 
 - "Undo that" while a changed result was still being built or checked by a second worker answered "say stop first". Now it stops both workers and takes back everything since you asked for the change, along with the result itself. If you asked for something else in the meantime, or the check has just come out, nothing is taken back and Axon says so. After a restart in the middle it still asks for "stop" first. Tried with pretend workers only.
