@@ -35,6 +35,11 @@ type UndoError struct{ Text string }
 
 func (e *UndoError) Error() string { return e.Text }
 
+// BusyError is an UndoError that ends by itself: the agent is at other work.
+type BusyError struct{ UndoError }
+
+func (e *BusyError) Unwrap() error { return &e.UndoError }
+
 // KeepCopies makes the manager keep a copy of the folder around each turn, so
 // that its work can be shown and taken back. dir says where an agent works.
 func (m *Manager) KeepCopies(s *undo.Store, dir func(AgentState) string) {
@@ -471,7 +476,7 @@ func (m *Manager) turnBack(ctx context.Context, card WorkCard, from, to string, 
 		busy := checked || w.state.Status == StatusWorking || w.state.Status == StatusInterrupting || len(w.queue) > 0
 		w.mu.Unlock()
 		if busy {
-			return nil, "", "", &UndoError{fmt.Sprintf("It is being worked on right now. Say \"stop\" first, then \"%s\".", say)}
+			return nil, "", "", &BusyError{UndoError{fmt.Sprintf("It is being worked on right now. Say \"stop\" first, then \"%s\".", say)}}
 		}
 	}
 	s, dir := m.keeper(AgentState{Cwd: card.Cwd, Project: card.Project})

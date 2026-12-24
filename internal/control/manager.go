@@ -725,6 +725,7 @@ func (m *Manager) runWorkerLoop(w *managedWorker) {
 			return
 		}
 		if len(w.queue) == 0 {
+			id, was := w.state.ID, w.state.Status
 			if w.state.Status != StatusIdle && w.state.Status != StatusError {
 				w.state.Status = StatusIdle
 				w.state.CurrentStep = ""
@@ -734,6 +735,9 @@ func (m *Manager) runWorkerLoop(w *managedWorker) {
 			w.mu.Unlock()
 			rest()
 			m.persist()
+			if was != StatusIdle {
+				m.emit(FleetEvent{Kind: EventAgentFree, AgentID: id})
+			}
 			select {
 			case <-w.ctx.Done():
 				return

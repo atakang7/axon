@@ -646,7 +646,7 @@ func (c *Coordinator) execCodeSessions(ctx context.Context, rawArgs string) (str
 
 func passedOn(got feedback.Receipt) string {
 	if got.Waiting {
-		return fmt.Sprintf("%s is off; the user's words about %q wait for it", got.Card.Machine, got.Card.Headline)
+		return fmt.Sprintf("the user's words about %q wait. Tell them: %s", got.Card.Headline, got.Line)
 	}
 	return fmt.Sprintf("passed on the user's words about %q", got.Card.Headline)
 }

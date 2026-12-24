@@ -159,7 +159,10 @@ func (m Mesh) followOne(ctx context.Context, r *Router, cp control.ControlPlane,
 			sweep()
 			look()
 			gone = 0
-			go r.passOn(ctx, machine)
+			go func() {
+				r.passOn(ctx, machine)
+				r.whenFree(ctx, machine)
+			}()
 			go m.back(ctx, r, cp, machine)
 			for ev := range events {
 				switch ev.Kind {
@@ -169,6 +172,10 @@ func (m Mesh) followOne(ctx context.Context, r *Router, cp control.ControlPlane,
 				switch ev.Kind {
 				case control.EventTurnStarted, control.EventTurnDone, control.EventAgentError, control.EventAgentStopped:
 					look()
+				}
+				switch ev.Kind {
+				case control.EventAgentFree, control.EventAgentStopped, control.EventCardPublished:
+					go r.whenFree(ctx, machine)
 				}
 			}
 			tried = time.Now()

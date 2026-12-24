@@ -10,6 +10,7 @@
 package feedback
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -174,7 +175,25 @@ func (r *Router) Say(ctx context.Context, w Words) (Receipt, error) {
 	if _, behind := r.nextFor(card.Machine); behind && card.Machine != "" {
 		r.passOn(ctx, card.Machine) // what was said before comes first
 	}
+	willBe, kept := r.willBeUndone(card), false
+	if turns(w.Action) || willBe && (w.Action == "" || strings.EqualFold(w.Action, "revise")) {
+		kept = r.neverMind(card) && willBe != strings.HasPrefix(strings.ToLower(w.Action), "undo")
+		if kept && turns(w.Action) && willBe != card.Undone { // it was never done, so there is nothing to turn
+			line := "All right, I'll leave it as it is."
+			if !w.Heard {
+				r.remember("User", fmt.Sprintf("About %q: %s", card.Headline, cmp.Or(w.Text, w.Action)))
+				r.remember("Axon Voice", line)
+			}
+			r.show(card)
+			return Receipt{Card: card, Line: line, Tell: true}, nil
+		}
+	}
 	got, err := r.work.Reply(ctx, card.Machine, card.ID, reply)
+	var busy *control.BusyError
+	free := false // it is done once the agent is free
+	if errors.As(err, &busy) && canWait(w.Action) && r.wait(waiting{Card: card, Reply: reply, At: time.Now(), Busy: true}) == nil {
+		got, err, free = card, nil, true
+	}
 	var away *AwayError
 	later := false
 	if errors.As(err, &away) {
@@ -213,9 +232,18 @@ func (r *Router) Say(ctx context.Context, w Words) (Receipt, error) {
 	case "stop":
 		line = "Stopped."
 	default:
-		if !later && turns(w.Action) {
+		if !later && !free && turns(w.Action) {
 			line = r.turnedLine(w.Action, got)
 		}
+	}
+	if free {
+		line = "The agent there is in the middle of something else. I'll undo it as soon as that's done."
+		if strings.EqualFold(w.Action, "redo") {
+			line = strings.Replace(line, "undo it", "bring it back", 1)
+		}
+	}
+	if kept && willBe && !later {
+		line += " Then I won't undo it."
 	}
 	if later {
 		line = "I can't reach " + card.Machine + " right now. I'll pass it on when it's back."
@@ -231,7 +259,7 @@ func (r *Router) Say(ctx context.Context, w Words) (Receipt, error) {
 		r.remember("User", fmt.Sprintf("About %q: %s", card.Headline, said))
 		r.remember("Axon Voice", line)
 	}
-	return Receipt{Card: got, Line: line, Waiting: later, Tell: later || turns(w.Action)}, nil
+	return Receipt{Card: got, Line: line, Waiting: later || free, Tell: later || turns(w.Action)}, nil
 }
 
 func (r *Router) remember(speaker, text string) {

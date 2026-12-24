@@ -206,6 +206,7 @@ const (
 	EventAgentError   EventKind = "agent_error"
 	EventConfigured   EventKind = "configured"
 	EventAgentStopped EventKind = "agent_stopped"
+	EventAgentFree    EventKind = "agent_free" // it has nothing left to do
 )
 
 // FleetEvent is pushed to subscribers in real time (zero file polling).

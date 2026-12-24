@@ -31,6 +31,9 @@ type waiting struct {
 	Card  control.WorkCard  `json:"card"`
 	Reply control.CardReply `json:"reply"`
 	At    time.Time         `json:"at"`
+	// Busy means the machine is there, but the agent is at other work. It waits
+	// for that alone and holds up nothing else.
+	Busy bool `json:"busy,omitempty"`
 }
 
 // canWait is whether an answer still means the same later. Stopping is about
@@ -96,22 +99,62 @@ func (r *Router) nextFor(machine string) (waiting, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, w := range r.waits {
-		if machine == "" || strings.EqualFold(w.Card.Machine, machine) {
+		if !w.Busy && (machine == "" || strings.EqualFold(w.Card.Machine, machine)) {
 			return w, true
 		}
 	}
 	return waiting{}, false
 }
 
-func (r *Router) dropFirst(machine string) {
+func (r *Router) drop(this func(waiting) bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	for i, w := range r.waits {
-		if strings.EqualFold(w.Card.Machine, machine) {
-			r.waits = append(r.waits[:i:i], r.waits[i+1:]...)
+	if n := len(r.waits); n > 0 {
+		if r.waits = slices.DeleteFunc(r.waits, this); len(r.waits) < n {
 			_ = r.saveWaitingLocked()
+		}
+	}
+}
+
+// same is whether o is w, as it was given to wait.
+func (w waiting) same(o waiting) bool { return w.Reply.Key == o.Reply.Key && w.At.Equal(o.At) }
+
+// neverMind forgets an undo that waits for the agent to be free: the user has
+// said something newer about that result.
+func (r *Router) neverMind(c control.WorkCard) (dropped bool) {
+	r.drop(func(w waiting) bool {
+		it := w.Busy && w.Card.ID == c.ID && strings.EqualFold(w.Card.Machine, c.Machine)
+		dropped = dropped || it
+		return it
+	})
+	return dropped
+}
+
+// whenFree does the undos whose agents have finished what they were at, in the
+// order they were said. In one folder none overtakes another.
+func (r *Router) whenFree(ctx context.Context, machine string) {
+	r.passing.Lock()
+	defer r.passing.Unlock()
+	r.mu.Lock()
+	waits := slices.Clone(r.waits)
+	r.mu.Unlock()
+	still := map[string]bool{}
+	for _, w := range waits {
+		if !w.Busy || !strings.EqualFold(w.Card.Machine, machine) || still[w.Card.Cwd] {
+			continue
+		}
+		got, err := r.work.Reply(ctx, w.Card.Machine, w.Card.ID, w.Reply)
+		var away *AwayError
+		var busy *control.BusyError
+		if errors.As(err, &away) || err != nil && ctx.Err() != nil {
 			return
 		}
+		if errors.As(err, &busy) {
+			still[w.Card.Cwd] = true
+			continue
+		}
+		r.drop(w.same)
+		r.arrived(w, got, err, "The other work is done")
 	}
 }
 
@@ -135,23 +178,35 @@ func (r *Router) passOn(ctx context.Context, machine string) {
 		if err != nil && ctx.Err() != nil {
 			return
 		}
-		r.dropFirst(machine)
-		var no *control.UndoError
-		if errors.As(err, &no) {
-			r.turnedLater(w.Card, no.Text)
-		} else if err == nil && turns(w.Reply.Action) {
-			got.Machine = cmp.Or(got.Machine, w.Card.Machine)
-			r.turnedLater(got, r.turnedLine(w.Reply.Action, got))
-		} else if err != nil {
-			r.notTaken(w.Card.Machine, w.Card.Machine+" is back", "what you said about "+nameOf(w.Card)+" didn't get through", w.Reply.Text)
+		r.drop(w.same)
+		var busy *control.BusyError
+		if errors.As(err, &busy) {
+			w.Busy = true
+			if r.wait(w) == nil {
+				continue
+			}
 		}
+		r.arrived(w, got, err, w.Card.Machine+" is back")
+	}
+}
+
+// arrived tells what became of words that had to wait.
+func (r *Router) arrived(w waiting, got control.WorkCard, err error, now string) {
+	var no *control.UndoError
+	if errors.As(err, &no) {
+		r.turnedLater(w.Card, now, no.Text)
+	} else if err == nil && turns(w.Reply.Action) {
+		got.Machine = cmp.Or(got.Machine, w.Card.Machine)
+		r.turnedLater(got, now, r.turnedLine(w.Reply.Action, got))
+	} else if err != nil {
+		r.notTaken(w.Card.Machine, now, "what you said about "+nameOf(w.Card)+" didn't get through", w.Reply.Text)
 	}
 }
 
 // turnedLater tells how an undo went that had to wait. What the user says next
 // is about that result.
-func (r *Router) turnedLater(c control.WorkCard, how string) {
-	r.publish(News{Line: c.Machine + " is back. About " + nameOf(c) + ": " + how, At: time.Now(), Asked: true,
+func (r *Router) turnedLater(c control.WorkCard, now, how string) {
+	r.publish(News{Line: now + ". About " + nameOf(c) + ": " + how, At: time.Now(), Asked: true,
 		Machine: c.Machine, CardID: c.ID, Project: c.Project, told: func() { r.show(c) }})
 }
 
@@ -200,5 +255,6 @@ func (r *Router) passOnAll(ctx context.Context) {
 	r.mu.Unlock()
 	for name := range names {
 		r.passOn(ctx, name)
+		r.whenFree(ctx, name)
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -382,4 +383,115 @@ func TestAnUndoForAComputerThatIsOffWaitsForIt(t *testing.T) {
 		t.Fatalf("%+v, %v", got, err)
 	}
 	is("")
+}
+
+// atWork is a painter whose agent can be kept at its work.
+type atWork struct {
+	painter
+	go_ chan struct{}
+}
+
+func (a atWork) Step(ctx context.Context, said string, note func(string)) (string, error) {
+	if strings.Contains(said, "long") {
+		select {
+		case <-a.go_:
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+		word := said[strings.LastIndex(said, " ")+1:]
+		return "Wrote " + word, os.WriteFile(filepath.Join(a.dir, word+".txt"), []byte(word), 0o600)
+	}
+	return a.painter.Step(ctx, said, note)
+}
+
+func TestAnUndoWaitsUntilTheAgentIsFree(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	for _, where := range []string{"here", "on another computer"} {
+		t.Run(where, func(t *testing.T) {
+			ctx, stop := context.WithCancel(context.Background())
+			dir, done := t.TempDir(), make(chan struct{})
+			m := control.NewManager("pc", func(context.Context, control.SpawnSpec, string) (control.WorkerHandle, error) {
+				return atWork{painter{dir}, done}, nil
+			})
+			m.KeepCopies(&undo.Store{Dir: t.TempDir()}, nil)
+			m.SetProofHook(func(_ context.Context, _ control.AgentState, turn control.Turn) *control.WorkCard {
+				return &control.WorkCard{Headline: turn.Reply}
+			})
+			mesh := Mesh{Manager: m}
+			if where != "here" {
+				_, mesh = awayFrom(t, m)
+			}
+			file := filepath.Join(t.TempDir(), "waiting.json")
+			r := New(mesh)
+			r.Keep(stream.New(), file)
+			followed := make(chan struct{})
+			go func() { defer close(followed); mesh.Follow(ctx, r) }()
+			t.Cleanup(func() { stop(); <-followed; _ = m.Stop(context.Background(), "all") })
+			until := func(what string, ok func() bool) {
+				t.Helper()
+				for end := time.Now().Add(15 * time.Second); !ok(); time.Sleep(10 * time.Millisecond) {
+					if time.Now().After(end) {
+						t.Fatal("never: " + what)
+					}
+				}
+			}
+			is := func(name, want string) bool {
+				b, _ := os.ReadFile(filepath.Join(dir, name))
+				return string(b) == want
+			}
+			told := func(part string) func() bool {
+				return func() bool {
+					r.mu.Lock()
+					defer r.mu.Unlock()
+					return slices.ContainsFunc(r.news, func(n News) bool { return strings.Contains(n.Line, part) })
+				}
+			}
+			a, err := m.Spawn(ctx, control.SpawnSpec{Cwd: dir, InitialPrompt: "write blue"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			until("the first result", told("Wrote blue"))
+			until("free", func() bool { st, _ := m.Get(ctx, a.ID); return st.Status == control.StatusIdle })
+			cards, _ := m.ListCards(ctx, false)
+			blue := cards[0]
+			busy := func(words string) {
+				t.Helper()
+				if _, err := m.Send(ctx, a.ID, control.SendRequest{Prompt: words}); err != nil {
+					t.Fatal(err)
+				}
+				until("at work", func() bool { st, _ := m.Get(ctx, a.ID); return st.Status == control.StatusWorking })
+			}
+			say := func(text, want string) {
+				t.Helper()
+				got, err := r.Say(ctx, Words{Text: text, CardID: blue.ID, Machine: "pc"})
+				if err != nil || !strings.Contains(got.Line, want) {
+					t.Fatalf("%q: %+v, %v, want %q", text, got, err, want)
+				}
+			}
+
+			busy("a long one: red")
+			say("undo that", "I'll undo it as soon as that's done.")
+			say("bring it back", "I'll leave it as it is.")
+			say("undo that", "I'll undo it as soon as that's done.")
+			if !is("a.txt", "blue") {
+				t.Fatal("it was undone under the agent's hands")
+			}
+			if _, behind := r.nextFor("pc"); behind {
+				t.Fatal("it holds up what is said to that computer")
+			}
+			again := New(mesh)
+			again.Keep(stream.New(), file)
+			if !again.willBeUndone(blue) {
+				t.Fatal("a restart forgets it")
+			}
+			done <- struct{}{}
+			until("the undo", func() bool { return is("a.txt", "") })
+			until("the news of it", told("The other work is done. About"))
+			if !is("red.txt", "red") {
+				t.Fatal("the other work was touched")
+			}
+		})
+	}
 }

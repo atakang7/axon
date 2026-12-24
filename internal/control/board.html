@@ -263,7 +263,7 @@ function inspect(a){
 }
 $('agent').onclose = () => open = null;
 function eventText(e){
-  const what = {agent_started:'Started', turn_started:'New turn', tool_started:'Using', tool_finished:'Finished', turn_done:'Turn done', agent_error:'Failed', configured:'Settings changed', agent_stopped:'Stopped', card_published:'Card ready', card_resolved:'Card answered'}[e.kind] || e.kind;
+  const what = {agent_started:'Started', turn_started:'New turn', tool_started:'Using', tool_finished:'Finished', turn_done:'Turn done', agent_error:'Failed', configured:'Settings changed', agent_stopped:'Stopped', agent_free:'Free', card_published:'Card ready', card_resolved:'Card answered'}[e.kind] || e.kind;
   return e.summary ? what + (e.kind === 'tool_started' || e.kind === 'tool_finished' ? ' ' : ': ') + e.summary : what;
 }
 

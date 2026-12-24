@@ -236,10 +236,15 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
+const busyHeader = "X-Axon-Busy"
+
 func writeErr(w http.ResponseWriter, err error) {
 	var no *UndoError
 	switch {
 	case errors.As(err, &no):
+		if busy := (*BusyError)(nil); errors.As(err, &busy) {
+			w.Header().Set(busyHeader, "1") // an older Axon reads the words alone
+		}
 		http.Error(w, no.Text, http.StatusUnprocessableEntity)
 	case errors.Is(err, ErrNotFound), errors.Is(err, ErrCardNotFound):
 		http.Error(w, err.Error(), http.StatusNotFound)
@@ -309,7 +314,11 @@ func (c *HTTPClient) do(ctx context.Context, method, path string, in, out any) e
 			return fmt.Errorf("%w: %s", errAway, strings.TrimSpace(string(msg)))
 		}
 		if resp.StatusCode == http.StatusUnprocessableEntity {
-			return &UndoError{strings.TrimSpace(string(msg))}
+			no := UndoError{strings.TrimSpace(string(msg))}
+			if resp.Header.Get(busyHeader) != "" {
+				return &BusyError{no}
+			}
+			return &no
 		}
 		return fmt.Errorf("control %s %s: %d %s", method, path, resp.StatusCode, strings.TrimSpace(string(msg)))
 	}
