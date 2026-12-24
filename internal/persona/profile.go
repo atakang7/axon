@@ -61,6 +61,13 @@ type UserDossier struct{ known *stream.Stream }
 const (
 	factPrefix = "fact/"
 	nameKey    = factPrefix + "name"
+
+	// TalkFacts is where the conversation keeps, by its small letters, each
+	// line it picked up about the user. TalkForgotten is the lines they asked
+	// to forget, for as long as what was said may bring them back.
+	TalkFacts     = "talk/fact/"
+	TalkForgotten = "talk/forgotten/"
+	forgottenFor  = 30 * 24 * time.Hour
 )
 
 // LoadDossier is the dossier on known. dir is where an Axon before the stream
@@ -121,11 +128,19 @@ func (d *UserDossier) Upsert(category, key, value string) error {
 	return d.known.Say(factPrefix+normalizeCategory(category)+"/"+key, value)
 }
 
-// Remove deletes a keyed entry (for example, an active_arc once completed).
+// Remove deletes a keyed entry (for example, an active_arc once completed), or
+// the line the conversation picked up that key spells out.
 func (d *UserDossier) Remove(category, key string) error {
 	at := factPrefix + normalizeCategory(category) + "/" + normalizeKey(key)
 	if _, ok := d.known.Signal(at); !ok {
-		return fmt.Errorf("nothing is kept under %s/%s", category, key)
+		line := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(key), "- "))
+		at = TalkFacts + strings.ToLower(line)
+		if _, ok := d.known.Signal(at); !ok || line == "" {
+			return fmt.Errorf("nothing is kept under %s/%s; to forget a line of core memory, give the whole line as the key", category, key)
+		}
+		if err := d.known.SayUntil(TalkForgotten+strings.ToLower(line), line, time.Now().Add(forgottenFor).UTC().Round(0)); err != nil {
+			return err
+		}
 	}
 	return d.known.Forget(at, time.Time{})
 }

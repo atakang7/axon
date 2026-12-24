@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/atakang7/axon/v2/internal/persona"
 	"github.com/atakang7/axon/v2/internal/stream"
 )
 
@@ -51,7 +52,7 @@ type CompanionMemory struct {
 
 const (
 	saidKey   = "said/"
-	factKey   = "talk/fact/"
+	factKey   = persona.TalkFacts
 	digestKey = "talk/digest"
 	moodKey   = "talk/mood"
 	sinceKey  = "talk/since"
@@ -328,6 +329,16 @@ func (m *CompanionMemory) FoldPrompt() (string, bool) {
 		}
 		b.WriteByte('\n')
 	}
+	if gone := m.known.All(persona.TalkForgotten); len(gone) > 0 {
+		b.WriteString("The user asked to forget this. Leave it out of the digest and the facts, however it is worded:\n")
+		for _, s := range gone {
+			var f string
+			if s.Read(&f) == nil {
+				b.WriteString("- " + f + "\n")
+			}
+		}
+		b.WriteByte('\n')
+	}
 	b.WriteString("Overflow turns to fold:\n")
 	for _, t := range pending {
 		fmt.Fprintf(&b, "%s %s: %s\n", t.At.Format("15:04"), t.Speaker, t.Text)
@@ -356,7 +367,9 @@ func (m *CompanionMemory) ApplyFold(digest string, newFacts []string) {
 	_ = m.known.Say(digestKey, d)
 	for _, f := range newFacts {
 		key := factKey + plain(f)
-		if _, had := m.known.Signal(key); !had && key != factKey {
+		_, had := m.known.Signal(key)
+		_, forgotten := m.known.Signal(persona.TalkForgotten + plain(f))
+		if !had && !forgotten && key != factKey {
 			_ = m.known.Say(key, strings.TrimSpace(f))
 		}
 	}

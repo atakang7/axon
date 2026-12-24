@@ -19,7 +19,7 @@ var Learn = tool.Def{
 			"category": map[string]any{"type": "string", "enum": []string{CatIdentity, CatPeople, CatDevices, CatPreferences, CatCare, CatActiveArcs}},
 			"key":      map[string]any{"type": "string", "description": "Short snake_case key (e.g. 'chill_music', 'tv_setup', 'final_exam')"},
 			"value":    map[string]any{"type": "string", "description": "Clear, concise fact or preference (empty with remove=true to delete)"},
-			"remove":   map[string]any{"type": "boolean", "description": "Set true to delete a completed active_arc or outdated key"},
+			"remove":   map[string]any{"type": "boolean", "description": "Set true to delete a completed active_arc, an outdated key, or what the user asks you to forget. For a line of core memory, give the whole line as the key"},
 		},
 		"required": []string{"category", "key"},
 	},
