@@ -162,6 +162,7 @@ type SendRequest struct {
 	// Key names these words: said again because the answer was lost, they are
 	// heard once.
 	Key string `json:"key,omitempty"`
+	on  string // the result these words are about
 	// Continues says that this goes on with the last piece of work, such as
 	// the next round of a cycle: both are shown, and undone, as one.
 	Continues bool `json:"continues,omitempty"`

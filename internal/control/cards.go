@@ -350,6 +350,7 @@ func (m *Manager) deliver(ctx context.Context, card WorkCard, reply CardReply) (
 	req := SendRequest{
 		Prompt: fmt.Sprintf("[User feedback on your result %q]: %s", card.Headline, text),
 		Mode:   reply.Mode,
+		on:     card.ID,
 	}
 	if m.heard(card.AgentID, reply.Key) {
 		return card.AgentID, nil

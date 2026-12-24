@@ -406,3 +406,76 @@ func TestWordsNotBegunBeginAfterARestart(t *testing.T) {
 	second.TellCutOff(nil)
 	hears(t, w.heard, "add a cart")
 }
+
+func TestUndoWhileTheResultIsBeingChangedFurther(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	ctx, dir := context.Background(), t.TempDir()
+	w := &writer{dir: dir, heard: make(chan string, 9)}
+	m := NewManager("pc", func(context.Context, SpawnSpec, string) (WorkerHandle, error) { return w, nil })
+	m.KeepCopies(&undo.Store{Dir: t.TempDir()}, nil)
+	m.SetProofHook(func(_ context.Context, _ AgentState, turn Turn) *WorkCard { return &WorkCard{Headline: turn.Reply} })
+	defer m.Stop(ctx, "all")
+	is := func(want string) {
+		t.Helper()
+		if b, _ := os.ReadFile(filepath.Join(dir, "a.txt")); string(b) != want {
+			t.Fatalf("the file says %q, want %q", b, want)
+		}
+	}
+	first := func() WorkCard {
+		t.Helper()
+		for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+			if list, _ := m.ListCards(ctx, true); len(list) == 1 {
+				if a, _ := m.Get(ctx, list[0].AgentID); a.Status == StatusIdle {
+					return list[0]
+				}
+			}
+		}
+		t.Fatal("no result")
+		return WorkCard{}
+	}
+	a, err := m.Spawn(ctx, SpawnSpec{Cwd: dir, InitialPrompt: "write blue"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	blue := first()
+	<-w.heard
+	begin := func() {
+		t.Helper()
+		if _, err := m.ReplyCard(ctx, blue.ID, CardReply{Text: "no, make it hang"}); err != nil {
+			t.Fatal(err)
+		}
+		<-w.heard
+		is("hang")
+	}
+
+	begin()
+	if got, err := m.ReplyCard(ctx, blue.ID, CardReply{Action: "undo"}); err != nil || !got.Undone {
+		t.Fatalf("%+v, %v", got, err)
+	}
+	is("")
+	if _, err := m.ReplyCard(ctx, blue.ID, CardReply{Action: "redo"}); err != nil {
+		t.Fatal(err)
+	}
+	is("blue")
+	if list, _ := m.ListCards(ctx, false); len(list) != 1 {
+		t.Errorf("the user is told of the stop as well: %+v", list)
+	}
+
+	// Another wish in the same agent is not what they want gone.
+	if _, err := m.Send(ctx, a.ID, SendRequest{Prompt: "something else, hang"}); err != nil {
+		t.Fatal(err)
+	}
+	<-w.heard
+	var no *UndoError
+	if _, err := m.ReplyCard(ctx, blue.ID, CardReply{Action: "undo"}); !errors.As(err, &no) || !strings.Contains(no.Text, "being worked on") {
+		t.Errorf("%v", err)
+	}
+	// Nor is it once words about the result came on top of it.
+	begin()
+	if _, err := m.ReplyCard(ctx, blue.ID, CardReply{Action: "undo"}); !errors.As(err, &no) {
+		t.Errorf("%v", err)
+	}
+	is("hang")
+}

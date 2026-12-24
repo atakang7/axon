@@ -270,13 +270,79 @@ func (m *Manager) undoCard(ctx context.Context, card WorkCard, anyway bool) (Wor
 	if card.Before == card.After {
 		return card, &UndoError{"That changed no files, so there is nothing to undo."}
 	}
+	begun, err := m.takeBackBegun(ctx, card)
+	if err != nil {
+		return card, err
+	}
 	files, was, left, err := m.turnBack(ctx, card, card.Before, card.After, anyway, "undo it")
 	if err != nil {
+		var no *UndoError
+		if begun && errors.As(err, &no) {
+			return card, &UndoError{"I stopped, and took back what I had begun. " + strings.Replace(no.Text, "Nothing is", "Nothing else is", 1)}
+		}
 		return card, err
 	}
 	card.Undone, card.UndoneFiles, card.Was, card.Left = true, len(files), was, left
 	m.noteFor(card.AgentID, fmt.Sprintf("[The user took back your result %q. Its files are again as they were before it. Do not bring it back unless asked.]\n\n", card.Headline))
 	return card, nil
+}
+
+// letGo is how long an agent has to end its turn.
+const letGo = 10 * time.Second
+
+// takeBackBegun stops an agent that is changing the result further, as the
+// user no longer wants the result at all, and takes back what it had begun.
+// Work on anything else is left alone.
+func (m *Manager) takeBackBegun(ctx context.Context, card WorkCard) (bool, error) {
+	w, err := m.resolve(card.AgentID)
+	if err != nil {
+		return false, nil
+	}
+	w.mu.Lock()
+	working := w.state.Status == StatusWorking || w.state.Status == StatusInterrupting
+	other := slices.ContainsFunc(w.queue, func(q queuedPrompt) bool { return q.on != card.ID })
+	if other || w.stopped || working && w.on != card.ID || !working && len(w.queue) == 0 {
+		w.mu.Unlock()
+		return false, nil
+	}
+	w.queue, w.state.Halted, w.back = nil, true, true
+	if working {
+		w.state.Status = StatusInterrupting
+		w.endTurn()
+	}
+	w.mu.Unlock()
+	var st AgentState
+	for end := time.Now().Add(letGo); ; time.Sleep(10 * time.Millisecond) {
+		w.mu.Lock()
+		st = w.state
+		working = st.Status == StatusWorking || st.Status == StatusInterrupting
+		if !working || time.Now().After(end) || ctx.Err() != nil {
+			w.back = false
+			w.mu.Unlock()
+			break
+		}
+		w.mu.Unlock()
+	}
+	if working {
+		return false, &UndoError{"I'm stopping it, but it hasn't let go yet. Say \"undo it\" again in a moment."}
+	}
+	s, dir := m.keeper(st)
+	if s == nil || st.Before == "" { // it had not begun, or finished just now
+		return true, nil
+	}
+	now, err := s.Save(ctx, dir)
+	if err == nil && now != st.Before {
+		_, err = s.Undo(ctx, dir, st.Before, now, false)
+	}
+	if err != nil {
+		log.Printf("undo what was begun after %s: %v", card.ID, err)
+		m.tellHalfway(w)
+		return false, &UndoError{"I stopped it, but couldn't take back what it had begun. The disk may be full, or another program may be using the files."}
+	}
+	w.mu.Lock()
+	w.state.Before = ""
+	w.mu.Unlock()
+	return true, nil
 }
 
 // redoCard brings back what undoCard took, exactly as it was.

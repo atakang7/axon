@@ -81,6 +81,7 @@ type queuedPrompt struct {
 	look      bool     // only a question
 	tried     []string // who could not go on with it
 	handed    bool     // it says so already
+	on        string   // the result it is about
 }
 
 // queuedOnDisk is a queuedPrompt as it outlives a restart. Who failed at it
@@ -109,6 +110,8 @@ type managedWorker struct {
 	done    chan struct{}
 	queue   []queuedPrompt
 	stopped bool
+	on      string             // the one result all unfinished work is about
+	back    bool               // the turn is ended to take it back, so its end is no news
 	endTurn context.CancelFunc // ends the running turn, if one runs
 	known   string             // what this handle was told about the user
 	waits   int                // counts the waits for a limit to end: only the last one is still on
@@ -736,6 +739,11 @@ func (m *Manager) runWorkerLoop(w *managedWorker) {
 		w.queue = w.queue[1:]
 		said := w.state.Note + next.prompt
 		w.state.Note, w.state.Unfinished = "", said
+		if w.state.Before != "" && w.on != next.on {
+			w.on = "" // on top of other work that is not finished
+		} else {
+			w.on = next.on
+		}
 		if next.continues && !next.look && w.state.Before == "" {
 			w.state.Before = w.state.LastBefore
 		}
@@ -826,9 +834,9 @@ func (m *Manager) runWorkerLoop(w *managedWorker) {
 			if errors.Is(err, context.Canceled) {
 				// Interrupted cleanly (either by Interrupt or by a steer Send).
 				w.state.Status = StatusIdle
-				goesOn := len(w.queue) > 0
+				silent := len(w.queue) > 0 || w.back
 				w.mu.Unlock()
-				if !goesOn && !looks {
+				if !silent && !looks {
 					m.tellHalfway(w)
 				}
 				continue
@@ -1092,7 +1100,7 @@ func (m *Manager) send(ctx context.Context, agentID string, req SendRequest) (Se
 		w.mu.Unlock()
 		return SendResult{}, ErrAlreadyEnded
 	}
-	said := queuedPrompt{prompt: prompt, continues: req.Continues, about: req.About, round: req.Round, look: req.Look}
+	said := queuedPrompt{prompt: prompt, continues: req.Continues, about: req.About, round: req.Round, look: req.Look, on: req.on}
 	interrupted := false
 	if mode == ModeSteer {
 		// Replace any stale queued work and interrupt an active turn immediately.

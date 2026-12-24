@@ -420,3 +420,18 @@ func TestWorkOnAMachineThatWentDarkIsNews(t *testing.T) {
 		})
 	}
 }
+
+func TestAnUndoInManyWords(t *testing.T) {
+	for said, want := range map[string]string{
+		"Can you undo that, please?": "undo", "no, undo it": "undo", "Actually, revert that.": "undo", "Undo your last change": "undo",
+		"Bunu geri alır mısın?": "undo", "Lütfen geri al": "undo", "could you undo it anyway": "undo_anyway",
+		"don't undo that": "", "undo the blue part": "", "can you": "", "no": "", "revert the header": "", "undo that and make it red": "",
+	} {
+		if got := undoWords(said, false); got != want {
+			t.Errorf("%q is %q, want %q", said, got, want)
+		}
+	}
+	if got := undoWords("ok, could you bring it back please", true); got != "redo" {
+		t.Errorf("got %q", got)
+	}
+}

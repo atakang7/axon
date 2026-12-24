@@ -265,7 +265,16 @@ func turns(action string) bool {
 // the agent.
 func undoWords(s string, undone bool) string {
 	s = strings.ToLower(strings.Join(strings.FieldsFunc(s, func(r rune) bool { return !unicode.IsLetter(r) }), " "))
-	s = strings.TrimSuffix(strings.TrimPrefix(s, "please "), " please")
+	for was := ""; was != s; {
+		was = s
+		for _, p := range []string{"please ", "can you ", "could you ", "would you ", "will you ", "no ", "ok ", "okay ", "hey ", "axon ", "wait ",
+			"actually ", "just ", "hayır ", "lütfen "} {
+			s = strings.TrimPrefix(s, p)
+		}
+		for _, p := range []string{" please", " now", " for me", " thanks", " thank you", " lütfen", " mısın"} {
+			s = strings.TrimSuffix(s, p)
+		}
+	}
 	if undone {
 		plain := strings.TrimPrefix(strings.TrimSuffix(s, " anyway"), "yine de ")
 		switch plain {
@@ -278,7 +287,10 @@ func undoWords(s string, undone bool) string {
 		}
 	}
 	switch s {
-	case "undo", "undo that", "undo it", "undo this", "take that back", "take it back", "put it back", "geri al", "bunu geri al", "onu geri al":
+	case "undo", "undo that", "undo it", "undo this", "take that back", "take it back", "put it back",
+		"revert", "revert that", "revert it", "revert this", "roll it back", "roll that back", "undo the change", "undo that change",
+		"undo your change", "undo the changes", "undo your changes", "undo the last change", "undo your last change", "undo what you did",
+		"geri al", "bunu geri al", "onu geri al", "geri alır", "bunu geri alır", "onu geri alır":
 		return "undo"
 	case "undo anyway", "undo it anyway", "undo that anyway", "yine de geri al":
 		return "undo_anyway"

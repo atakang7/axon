@@ -172,6 +172,11 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- "Make it darker", then "undo that" while the agent was at it: the user had to say "stop" and then "undo" again. Now
+  Axon stops, takes back what was begun, and takes back the result, in one go. "Bring it back" gives the result as it
+  was before "darker". If the agent is at something else, that is left alone and Axon says so. "Can you undo that,
+  please?", "revert that" and "geri alır mısın" are now undone exactly too, not handed to the agent.
+
 - "Undo that" for a computer that is off was refused, so the user had to remember to say it again. Now it waits like
   any other words, and Axon says how it went once the computer is back. Nothing that was changed since is lost: then
   Axon asks first. "Undo it anyway" still doesn't wait.
