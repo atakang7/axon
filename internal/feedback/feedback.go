@@ -191,7 +191,7 @@ func (r *Router) Say(ctx context.Context, w Words) (Receipt, error) {
 	got, err := r.work.Reply(ctx, card.Machine, card.ID, reply)
 	var busy *control.BusyError
 	free := false // it is done once the agent is free
-	if errors.As(err, &busy) && canWait(w.Action) && r.wait(waiting{Card: card, Reply: reply, At: time.Now(), Busy: true}) == nil {
+	if errors.As(err, &busy) && canWait(w.Action) && r.waitWith(card, reply, true) == nil {
 		got, err, free = card, nil, true
 	}
 	var away *AwayError
@@ -201,7 +201,7 @@ func (r *Router) Say(ctx context.Context, w Words) (Receipt, error) {
 			r.show(card)
 			return Receipt{}, away
 		}
-		if r.wait(waiting{Card: card, Reply: reply, At: time.Now()}) == nil {
+		if r.waitWith(card, reply, false) == nil {
 			got, err, later = card, nil, true
 		}
 	}
@@ -238,7 +238,7 @@ func (r *Router) Say(ctx context.Context, w Words) (Receipt, error) {
 	}
 	if free {
 		line = "The agent there is in the middle of something else. I'll undo it as soon as that's done."
-		if strings.EqualFold(w.Action, "redo") {
+		if strings.HasPrefix(strings.ToLower(w.Action), "redo") {
 			line = strings.Replace(line, "undo it", "bring it back", 1)
 		}
 	}

@@ -313,7 +313,7 @@ func TestAnUndoThatFailsSaysSoInPlainWords(t *testing.T) {
 	m := NewManager("pc", nil)
 	m.KeepCopies(&undo.Store{Dir: t.TempDir()}, nil)
 	// Copies that are gone: git has a long and ugly answer to that.
-	_, err := m.undoCard(context.Background(), WorkCard{Cwd: dir, Before: strings.Repeat("a", 40), After: strings.Repeat("b", 40)}, false)
+	_, err := m.undoCard(context.Background(), WorkCard{Cwd: dir, Before: strings.Repeat("a", 40), After: strings.Repeat("b", 40)}, false, time.Time{})
 	if err == nil || strings.Contains(err.Error(), "git") || !strings.Contains(err.Error(), "left your files as they are") {
 		t.Errorf("the user hears: %v", err)
 	}

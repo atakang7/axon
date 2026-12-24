@@ -37,14 +37,20 @@ type waiting struct {
 }
 
 // canWait is whether an answer still means the same later. Stopping is about
-// this moment, and "anyway" about the changes the user was just told of. A
-// plain undo can wait: it touches nothing that was changed since.
-func canWait(action string) bool {
-	switch strings.ToLower(action) {
-	case "stop", "undo_anyway", "redo_anyway":
-		return false
+// this moment. An undo touches nothing that was changed since, and an "anyway"
+// nothing that was changed after it was said.
+func canWait(action string) bool { return !strings.EqualFold(action, "stop") }
+
+// waitWith keeps a reply until its machine is back, or its agent free.
+func (r *Router) waitWith(c control.WorkCard, reply control.CardReply, busy bool) error {
+	now := time.Now()
+	if plain, anyway := strings.CutSuffix(strings.ToLower(reply.Action), "_anyway"); anyway {
+		reply.Said = now
+		r.drop(func(w waiting) bool { // this one says it all
+			return w.Card.ID == c.ID && strings.EqualFold(w.Card.Machine, c.Machine) && strings.EqualFold(w.Reply.Action, plain)
+		})
 	}
-	return true
+	return r.wait(waiting{Card: c, Reply: reply, At: now, Busy: busy})
 }
 
 // willBeUndone is whether the result is undone once its machine has heard what
@@ -55,7 +61,7 @@ func (r *Router) willBeUndone(c control.WorkCard) bool {
 	undone := c.Undone
 	for _, w := range r.waits {
 		if w.Card.ID == c.ID && strings.EqualFold(w.Card.Machine, c.Machine) && turns(w.Reply.Action) {
-			undone = strings.EqualFold(w.Reply.Action, "undo")
+			undone = strings.HasPrefix(strings.ToLower(w.Reply.Action), "undo")
 		}
 	}
 	return undone

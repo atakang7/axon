@@ -93,7 +93,7 @@ func TestWordsForAComputerThatIsOffWaitForIt(t *testing.T) {
 			t.Fatalf("%+v, %v", got, err)
 		}
 	}
-	_, err := r.Say(ctx, Words{Text: "undo it anyway", CardID: card.ID, Machine: "pc"})
+	_, err := r.Say(ctx, Words{Text: "stop", Action: "stop", CardID: card.ID, Machine: "pc"})
 	var away *AwayError
 	if !errors.As(err, &away) {
 		t.Fatalf("that is about this moment only, got %v", err)
@@ -492,6 +492,33 @@ func TestAnUndoWaitsUntilTheAgentIsFree(t *testing.T) {
 			if !is("red.txt", "red") {
 				t.Fatal("the other work was touched")
 			}
+
+			// "Anyway" waits too, but gives up only what was there when it was said.
+			say("bring it back", "It's back")
+			write := func(what string) {
+				t.Helper()
+				time.Sleep(20 * time.Millisecond) // file times are coarse
+				if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte(what), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+			write("mine")
+			busy("a long one: green")
+			say("undo it anyway", "I'll undo it as soon as that's done.")
+			write("newer")
+			done <- struct{}{}
+			until("the question", told("This would lose that."))
+			if !is("a.txt", "newer") {
+				t.Fatal("it lost what came after the user's words")
+			}
+			busy("a long one: brown")
+			say("undo it anyway", "I'll undo it as soon as that's done.")
+			done <- struct{}{}
+			until("the undo of what was there", func() bool {
+				cards, _ := m.ListCards(ctx, false)
+				return is("a.txt", "") && slices.ContainsFunc(cards, func(c control.WorkCard) bool { return c.ID == blue.ID && c.Undone })
+			})
 		})
 	}
 }

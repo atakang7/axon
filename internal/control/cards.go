@@ -86,6 +86,9 @@ type CardReply struct {
 	Mode   SendMode `json:"mode,omitempty"`   // defaults to ModeSteer
 	Wrong  bool     `json:"wrong,omitempty"`  // the result is not what it was said to be
 	Key    string   `json:"key,omitempty"`    // see NewKey: the same words said again count once
+	// Said is when the user said an "anyway" that had to wait. It covers what
+	// was changed by then, and nothing newer.
+	Said time.Time `json:"said,omitzero"`
 }
 
 // Additional FleetEvent kinds for WorkCards.
@@ -215,13 +218,13 @@ func (m *Manager) ReplyCard(ctx context.Context, cardID string, reply CardReply)
 	var err error
 	switch action := strings.ToLower(strings.TrimSpace(reply.Action)); action {
 	case "undo", "undo_anyway":
-		back, err := m.undoCard(ctx, card, action == "undo_anyway")
+		back, err := m.undoCard(ctx, card, action == "undo_anyway", reply.Said)
 		if err != nil {
 			return WorkCard{}, err
 		}
 		turned, text = &back, "undo"
 	case "redo", "redo_anyway":
-		again, err := m.redoCard(ctx, card, action == "redo_anyway")
+		again, err := m.redoCard(ctx, card, action == "redo_anyway", reply.Said)
 		if err != nil {
 			return WorkCard{}, err
 		}

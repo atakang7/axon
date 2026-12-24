@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -262,7 +263,7 @@ func (m *Manager) leftBehind(w *managedWorker, kind CardKind, say func(files str
 }
 
 // undoCard takes back what a result changed and leaves everything else.
-func (m *Manager) undoCard(ctx context.Context, card WorkCard, anyway bool) (WorkCard, error) {
+func (m *Manager) undoCard(ctx context.Context, card WorkCard, anyway bool, said time.Time) (WorkCard, error) {
 	if card.Undone {
 		return card, &UndoError{"That is undone already. Say \"bring it back\" to have it again."}
 	}
@@ -279,7 +280,7 @@ func (m *Manager) undoCard(ctx context.Context, card WorkCard, anyway bool) (Wor
 	if err != nil {
 		return card, err
 	}
-	files, was, left, err := m.turnBack(ctx, card, card.Before, card.After, anyway, "undo it")
+	files, was, left, err := m.turnBack(ctx, card, card.Before, card.After, anyway, said, "undo it")
 	if err != nil {
 		var no *UndoError
 		if begun && errors.As(err, &no) {
@@ -442,14 +443,14 @@ func (m *Manager) beingChecked(w *managedWorker) bool {
 }
 
 // redoCard brings back what undoCard took, exactly as it was.
-func (m *Manager) redoCard(ctx context.Context, card WorkCard, anyway bool) (WorkCard, error) {
+func (m *Manager) redoCard(ctx context.Context, card WorkCard, anyway bool, said time.Time) (WorkCard, error) {
 	if !card.Undone {
 		return card, &UndoError{"That is there already. It isn't undone."}
 	}
 	if card.Was == "" || card.Left == "" {
 		card.Was, card.Left = card.After, card.Before
 	}
-	if _, _, _, err := m.turnBack(ctx, card, card.Was, card.Left, anyway, "bring it back"); err != nil {
+	if _, _, _, err := m.turnBack(ctx, card, card.Was, card.Left, anyway, said, "bring it back"); err != nil {
 		return card, err
 	}
 	card.Undone, card.UndoneFiles, card.Was, card.Left = false, 0, "", ""
@@ -466,10 +467,27 @@ func (m *Manager) noteFor(agentID, note string) {
 	}
 }
 
+// changedAfter is whether one of the files may have been changed after then. Of
+// a file that is gone, its folder tells.
+func changedAfter(dir string, files []string, then time.Time) bool {
+	for _, f := range files {
+		at := filepath.Join(dir, filepath.FromSlash(f))
+		st, err := os.Lstat(at)
+		if err != nil {
+			st, err = os.Lstat(filepath.Dir(at))
+		}
+		if err != nil || st.ModTime().After(then) {
+			return true
+		}
+	}
+	return false
+}
+
 // turnBack makes what changed between two copies of a result's folder what it
 // was in the first. was and left are the folder just before and after that, if
-// they could be kept. say is what the user says to have it.
-func (m *Manager) turnBack(ctx context.Context, card WorkCard, from, to string, anyway bool, say string) (files []string, was, left string, err error) {
+// they could be kept. say is what the user says to have it, and said when they
+// said "anyway", if that was not now.
+func (m *Manager) turnBack(ctx context.Context, card WorkCard, from, to string, anyway bool, said time.Time, say string) (files []string, was, left string, err error) {
 	if w, err := m.resolve(card.AgentID); err == nil {
 		checked := m.beingChecked(w)
 		w.mu.Lock()
@@ -484,8 +502,11 @@ func (m *Manager) turnBack(ctx context.Context, card WorkCard, from, to string, 
 		return nil, "", "", &UndoError{"I can't undo on this machine."}
 	}
 	was, _ = s.Save(ctx, dir)
-	files, err = s.Undo(ctx, dir, from, to, anyway)
+	files, err = s.Undo(ctx, dir, from, to, anyway && said.IsZero())
 	var since *undo.ChangedSinceError
+	if anyway && errors.As(err, &since) && !changedAfter(dir, since.Files, said) {
+		files, err = s.Undo(ctx, dir, from, to, true)
+	}
 	var half *undo.HalfwayError
 	switch {
 	case errors.As(err, &since):
