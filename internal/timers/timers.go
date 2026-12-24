@@ -7,7 +7,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -20,7 +22,7 @@ type Timer struct {
 	ID      string    `json:"id"`
 	Label   string    `json:"label"`
 	FiresAt time.Time `json:"fires_at"`
-	Every   string    `json:"every,omitempty"` // one of Everies: it comes back
+	Every   string    `json:"every,omitempty"` // it comes back this Often
 	On      string    `json:"on,omitempty"`    // the machine that rings it, while it is on
 }
 
@@ -51,37 +53,114 @@ type Store struct {
 
 const prefix = "timer/"
 
-// Everies is how often something can come back.
-var Everies = []string{"hour", "day", "weekday", "week"}
+// Often says how something can come back, for whoever asks for it.
+const Often = "minute, hour, day, weekday (Monday to Friday), week, month or year, or several of them: 20 minutes, 2 weeks, 3 months"
+
+// often is what can be read as that. The day is for a month or year that began
+// on a day not every month has: the 31st is the last day where there is none.
+var often = regexp.MustCompile(`^(?:([1-9]\d{0,2}) )?(minute|hour|day|weekday|week|month|year)s?(?: on day (29|30|31))?$`)
+
+func read(every string) (n int, unit string, day int, ok bool) {
+	p := often.FindStringSubmatch(strings.ToLower(strings.TrimSpace(every)))
+	if p == nil {
+		return 0, "", 0, false
+	}
+	n, _ = strconv.Atoi(p[1])
+	n = max(n, 1)
+	day, _ = strconv.Atoi(p[3])
+	unit = p[2]
+	return n, unit, day, (n == 1 || unit != "weekday") && (day == 0 || unit == "month" || unit == "year")
+}
 
 // Known says whether something can come back this often; "" is once.
-func Known(every string) bool { return every == "" || slices.Contains(Everies, every) }
+func Known(every string) bool {
+	_, _, _, ok := read(every)
+	return every == "" || ok
+}
+
+// Settle is how something comes back which is due at the given time first, in
+// the one way it is written.
+func Settle(every string, first time.Time) string {
+	n, unit, day, ok := read(every)
+	if !ok {
+		return every
+	}
+	out := unit
+	if n > 1 {
+		out = fmt.Sprintf("%d %ss", n, unit)
+	}
+	if unit != "month" && unit != "year" {
+		return out
+	}
+	first = first.Local()
+	if day == 0 || onDay(first, 0, day).Day() != first.Day() {
+		day = first.Day()
+	}
+	if day > 28 {
+		out += fmt.Sprintf(" on day %d", day)
+	}
+	return out
+}
+
+// onDay is t so many months later, on that day or the month's last.
+func onDay(t time.Time, months, day int) time.Time {
+	last := time.Date(t.Year(), t.Month()+time.Month(months)+1, 0, 0, 0, 0, 0, time.Local).Day()
+	return time.Date(t.Year(), t.Month()+time.Month(months), min(day, last), t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), time.Local)
+}
+
+// apart is the time between two of what comes back by the clock, not the
+// calendar; 0 for the rest.
+func apart(n int, unit string) time.Duration {
+	switch unit {
+	case "minute":
+		return time.Duration(n) * time.Minute
+	case "hour":
+		return time.Duration(n) * time.Hour
+	}
+	return 0
+}
 
 // Next is the first time after now that something comes back which was due at
 // the given time. A day later is the same time on the wall, also when the
 // clocks change.
 func Next(due, now time.Time, every string) time.Time {
-	for t := due.Local(); ; {
-		switch every {
-		case "hour":
-			t = t.Add(time.Hour)
+	n, unit, day, ok := read(every)
+	if !ok {
+		n, unit = 1, "day"
+	}
+	due = due.Local()
+	if d := apart(n, unit); d > 0 {
+		return due.Add(d * (max(now.Sub(due), 0)/d + 1))
+	}
+	if day == 0 {
+		day = due.Day()
+	}
+	for i := n; ; i += n {
+		var t time.Time
+		switch unit {
 		case "week":
-			t = t.AddDate(0, 0, 7)
+			t = due.AddDate(0, 0, 7*i)
+		case "month":
+			t = onDay(due, i, day)
+		case "year":
+			t = onDay(due, 12*i, day)
 		default:
-			t = t.AddDate(0, 0, 1)
+			t = due.AddDate(0, 0, i)
 		}
-		weekend := t.Weekday() == time.Saturday || t.Weekday() == time.Sunday
-		if t.After(now) && (every != "weekday" || !weekend) {
+		if t.After(now) && (unit != "weekday" || !weekend(t)) {
 			return t
 		}
 	}
 }
+
+func weekend(t time.Time) bool { return t.Weekday() == time.Saturday || t.Weekday() == time.Sunday }
 
 // Until is how many seconds from now it is at what a clock says: "21:00" is the
 // next time it is nine, "2026-12-24 21:00" that day. Nobody has to count.
 func Until(at string, now time.Time, every string) (int, error) {
 	at = strings.TrimSpace(at)
 	now = now.Local()
+	_, unit, _, _ := read(every)
 	when, err := time.ParseInLocation("2006-01-02 15:04", strings.Replace(at, "T", " ", 1), time.Local)
 	if err != nil {
 		clock, cerr := time.Parse("15:04", at)
@@ -91,8 +170,7 @@ func Until(at string, now time.Time, every string) (int, error) {
 		day := now
 		for {
 			when = time.Date(day.Year(), day.Month(), day.Day(), clock.Hour(), clock.Minute(), 0, 0, time.Local)
-			weekend := when.Weekday() == time.Saturday || when.Weekday() == time.Sunday
-			if when.After(now) && (every != "weekday" || !weekend) {
+			if when.After(now) && (unit != "weekday" || !weekend(when)) {
 				break
 			}
 			day = day.AddDate(0, 0, 1)
@@ -132,7 +210,7 @@ func (s *Store) Set(ctx context.Context, d time.Duration, label string) (Timer, 
 // SetEvery starts a timer that comes back.
 func (s *Store) SetEvery(_ context.Context, d time.Duration, label, every string) (Timer, error) {
 	if !Known(every) {
-		return Timer{}, fmt.Errorf("nothing comes back every %q, only every %s", every, strings.Join(Everies, ", "))
+		return Timer{}, fmt.Errorf("nothing comes back every %q, only every %s", every, Often)
 	}
 	if d <= 0 || d > longest {
 		return Timer{}, errors.New("a timer needs a time between one second and one year")
@@ -143,7 +221,7 @@ func (s *Store) SetEvery(_ context.Context, d time.Duration, label, every string
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now().Round(0)
-	t := Timer{Label: label, FiresAt: now.Add(d), On: s.Self, Every: every}
+	t := Timer{Label: label, FiresAt: now.Add(d), On: s.Self, Every: Settle(every, now.Add(d))}
 	for n := now.UnixMilli(); ; n++ {
 		t.ID = fmt.Sprintf("timer-%d", n)
 		if _, taken := s.in.Signal(prefix + t.ID); !taken {
@@ -188,8 +266,8 @@ func (s *Store) all() []Timer {
 		}
 		if t.Every != "" && s.now().Sub(t.FiresAt) > stale {
 			still := stale // a time this long ago is still told
-			if t.Every == "hour" {
-				still = time.Hour
+			if n, unit, _, _ := read(t.Every); apart(n, unit) > 0 {
+				still = min(still, apart(n, unit))
 			}
 			t.FiresAt = Next(t.FiresAt, s.now().Add(-still), t.Every)
 		}
@@ -241,6 +319,7 @@ func (s *Store) Move(ctx context.Context, id string, d time.Duration) (Timer, bo
 		return t, false, fmt.Errorf("a timer can't be %v long", d)
 	}
 	t.FiresAt = s.now().Add(d)
+	t.Every = Settle(t.Every, t.FiresAt)
 	return t, true, s.keep(t)
 }
 

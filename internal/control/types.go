@@ -86,7 +86,7 @@ type SpawnSpec struct {
 	NewProject    bool     `json:"new_project,omitempty"` // KindLater: Project does not exist yet
 	Tell          SendMode `json:"tell,omitempty"`        // KindLater: InitialPrompt is for who works on Project there, sent this way
 	End           string   `json:"end,omitempty"`         // KindLater: EndStop or EndTurn who works on Project there, or on anything
-	Every         string   `json:"every,omitempty"`       // with Seconds: it comes back this often (timers.Everies)
+	Every         string   `json:"every,omitempty"`       // with Seconds: it comes back this often (timers.Often)
 	Seconds       int      `json:"seconds,omitempty"`     // how long the timer runs, or (KindLater) until the work starts
 	Name          string   `json:"name,omitempty"`
 	Runner        string   `json:"runner,omitempty"` // "" leaves it to the record

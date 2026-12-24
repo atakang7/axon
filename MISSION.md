@@ -172,6 +172,12 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- "Remind me of the rent every month" could not be kept: only an hour, a day, a weekday or a week came back.
+  Now minutes, months and years do too, and several of them (every 20 minutes, every two weeks); the 31st is
+  the last day of a shorter month and the 31st again after it. And daily work for a computer that was off at its
+  hour moved for good to the hour it was switched on: now it is done once when the computer is back, and then
+  at its own hour again.
+
 - Merging is shipping. A release needed the one computer with the script on it, so while it was off nothing
   reached the user's machines, however finished it was. Now whatever lands on `main` and passes CI ships by
   itself as the next patch, and every Axon that is on takes it: one tap on a phone is enough. A commit that is

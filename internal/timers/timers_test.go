@@ -189,9 +189,41 @@ func TestNextIsTheSameTimeOnTheWall(t *testing.T) {
 	for every, want := range map[string]time.Time{
 		"hour": friday.Add(time.Hour), "day": friday.AddDate(0, 0, 1),
 		"weekday": friday.AddDate(0, 0, 3), "week": friday.AddDate(0, 0, 7),
+		"20 minutes": friday.Add(20 * time.Minute), "2 weeks": friday.AddDate(0, 0, 14),
+		"month": friday.AddDate(0, 1, 0), "3 Months": friday.AddDate(0, 3, 0), "year": friday.AddDate(1, 0, 0),
 	} {
 		if got := Next(friday, friday, every); !got.Equal(want) {
 			t.Errorf("every %s: %v", every, got)
+		}
+	}
+}
+
+// Rent on the 31st is the last day of a shorter month, and the 31st again after.
+func TestTheEndOfTheMonthStaysTheEndOfTheMonth(t *testing.T) {
+	due := time.Date(2027, 1, 31, 9, 0, 0, 0, time.Local)
+	every := Settle("months", due)
+	for _, want := range []string{"2027-02-28", "2027-03-31", "2027-04-30", "2027-05-31"} {
+		if due = Next(due, due, every); due.Format("2006-01-02 15:04") != want+" 09:00" {
+			t.Fatalf("%s, want %s", due, want)
+		}
+		if every = Settle(every, due); every != "month on day 31" { // handed to another computer
+			t.Fatal(every)
+		}
+	}
+	if got := Settle(every, due.AddDate(0, 0, 5)); got != "month" { // moved to the 5th
+		t.Error(got)
+	}
+	leap := time.Date(2028, 2, 29, 9, 0, 0, 0, time.Local)
+	if got := Next(leap, leap.AddDate(3, 0, 5), Settle("year", leap)); !got.Equal(leap.AddDate(4, 0, 0)) {
+		t.Error(got)
+	}
+	// Off for months: the next one, not all of them.
+	if got := Next(leap, leap.Add(1000*time.Hour+time.Minute), "20 minutes"); !got.Equal(leap.Add(1000*time.Hour + 20*time.Minute)) {
+		t.Error(got)
+	}
+	for _, no := range []string{"2 weekdays", "0 days", "blue moon", "week on day 31", "minutes and a half", "1000 days"} {
+		if Known(no) {
+			t.Errorf("every %s", no)
 		}
 	}
 }

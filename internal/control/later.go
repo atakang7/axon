@@ -111,12 +111,13 @@ func (m *Manager) startLater(spec SpawnSpec) (AgentState, error) {
 		return AgentState{}, ErrEmptyPrompt
 	}
 	if !timers.Known(spec.Every) || spec.Every != "" && spec.Seconds <= 0 {
-		return AgentState{}, fmt.Errorf("control: work can't come back every %q", spec.Every)
+		return AgentState{}, fmt.Errorf("control: work can't come back every %q, only every %s, from a first time on", spec.Every, timers.Often)
 	}
 	now := time.Now()
 	w := laterWork{Spec: spec, At: now}
 	if spec.Seconds > 0 {
 		w.Due = now.Add(time.Duration(min(spec.Seconds, 1<<30)) * time.Second)
+		w.Spec.Every = timers.Settle(spec.Every, w.Due)
 	}
 	if spec.Key != "" { // asked again, its answer was lost
 		if st, ok := m.started(spec.Key); ok {
@@ -461,11 +462,20 @@ func (m *Manager) startThere(ctx context.Context, there *HTTPClient, w laterWork
 	spec.NewProject, spec.Tell = false, ""
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	if left := time.Until(w.Due); left > 0 || w.Spec.Every != "" { // it waits there from now on
+	left := time.Until(w.Due)
+	if left <= 0 && spec.Every != "" { // missed while it was off: once now, then at its own time again
+		once := spec
+		once.Every, once.Key = "", spec.Key+"-now"
+		if _, err := there.Spawn(ctx, once); err != nil {
+			return err
+		}
+		left = time.Until(timers.Next(w.Due, time.Now(), spec.Every))
+	}
+	if left > 0 { // it waits there from now on
 		spec.Kind, spec.Seconds = KindLater, int(max(left, 0)/time.Second)+1
 	}
 	st, err := there.Spawn(ctx, spec)
-	if err == nil && spec.Kind != "" && (st.Kind != spec.Kind || st.Every != spec.Every) {
+	if err == nil && spec.Kind != "" && (st.Kind != spec.Kind || (st.Every == "") != (spec.Every == "")) {
 		_ = there.Stop(ctx, st.ID)
 		err = errors.New("the Axon there is an older one, it can't start work at a set time")
 	}
@@ -528,6 +538,7 @@ func (m *Manager) move(ctx context.Context, id string, in time.Duration) (AgentS
 				w = &all[len(all)-1]
 			}
 			w.Due = time.Now().Add(in)
+			w.Spec.Every = timers.Settle(w.Spec.Every, w.Due)
 			got := *w
 			moved = &got
 			break

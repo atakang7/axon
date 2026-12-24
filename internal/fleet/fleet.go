@@ -84,7 +84,7 @@ func (c *Coordinator) Definitions() []tool.Def {
 					"name":         map[string]any{"type": "string", "description": "Short worker name on spawn (e.g. 'vlog', 'dad-music'), or what remind is for (e.g. 'pasta')"},
 					"seconds":      map[string]any{"type": "integer", "description": "For remind and move: how long from now (600 for 10 minutes). For spawn only if they want it done later (in an hour): how long until it starts. When they name a time or a day, give at instead"},
 					"at":           map[string]any{"type": "string", "description": "Instead of seconds, when they name a time (at 9, tonight, tomorrow morning): the user's clock as 24-hour HH:MM for the next time it is that late, or YYYY-MM-DD HH:MM for another day. Don't count it out yourself"},
-					"every":        map[string]any{"type": "string", "enum": timers.Everies, "description": "With seconds or at, on remind and spawn, only if they want it again and again (every morning, every Monday): seconds or at is then the first time"},
+					"every":        map[string]any{"type": "string", "description": "With seconds or at, on remind and spawn, only if they want it again and again: " + timers.Often + ". Every morning is day, every Monday is week, the first of the month is month; seconds or at is then the first time. Several days or times (Monday and Thursday, 9 and 21) are one call each"},
 					"runner":       map[string]any{"type": "string", "description": "Which coding agent, by the name the user gave it. Only if the user named one. Otherwise leave it out: Axon picks by what each has done so far"},
 					"want":         map[string]any{"type": "string", "enum": []string{"fast", "cheap"}, "description": "On spawn, only if the user said they want it quick or cheap"},
 					"machine":      map[string]any{"type": "string", "description": "Target machine name (e.g. 'zperson', 'lab'; only if the user named one, or what they mean is on it)"},
@@ -241,7 +241,7 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 			return `{"error":"Axon is not running in the background on this computer"}`, "remind FAILED: no daemon"
 		}
 		t, err := c.Local.Spawn(ctx, control.SpawnSpec{Kind: control.KindTimer, Name: in.Name, Seconds: in.Seconds, Every: in.Every})
-		if err == nil && (t.Kind != control.KindTimer || t.Every != in.Every) {
+		if err == nil && (t.Kind != control.KindTimer || (t.Every == "") != (in.Every == "")) {
 			_ = c.Local.Stop(ctx, t.ID)
 			err = errors.New("no timer was set: the Axon running in the background is an older one")
 		}

@@ -548,6 +548,40 @@ func TestNowIsNotTonight(t *testing.T) {
 	}
 }
 
+// A computer that was off at its hour does it once when it is back, and then at
+// its hour again, not at the hour somebody switched it on.
+func TestWhatWasMissedKeepsItsHour(t *testing.T) {
+	s := newShopIsAway(t)
+	if err := s.lab.KeepLater(filepath.Join(t.TempDir(), "later.json")); err != nil {
+		t.Fatal(err)
+	}
+	s.lab.off.Store(true)
+	daily := strings.Replace(fixIt, `"spawn"`, `"spawn","seconds":1,"every":"day"`, 1)
+	if out, line := s.say(t, daily); strings.Contains(line, "FAILED") {
+		t.Fatal(out)
+	}
+	at := agents(t, s.pc)[0].FiresAt
+	time.Sleep(3500 * time.Millisecond) // it is off for a while longer
+	s.lab.off.Store(false)
+	if no := s.back(t); len(no) != 0 {
+		t.Fatalf("%+v", no)
+	}
+	runs, comes := 0, 0
+	for _, a := range agents(t, s.lab) {
+		if a.Kind != control.KindLater {
+			runs++
+			continue
+		}
+		comes++
+		if off := a.FiresAt.Sub(at.AddDate(0, 0, 1)); off < -time.Second || off > 1500*time.Millisecond {
+			t.Errorf("due at %s, comes back at %s", at, a.FiresAt)
+		}
+	}
+	if runs != 1 || comes != 1 || len(agents(t, s.pc)) != 0 {
+		t.Errorf("runs %d, comes back %d, still here %+v", runs, comes, agents(t, s.pc))
+	}
+}
+
 // "Make it nine", "do it now after all": what waits for its time moves.
 func TestWhatWaitsCanBeMoved(t *testing.T) {
 	s := newShopIsAway(t)
