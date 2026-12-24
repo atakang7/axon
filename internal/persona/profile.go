@@ -63,11 +63,10 @@ const (
 	nameKey    = factPrefix + "name"
 
 	// TalkFacts is where the conversation keeps, by its small letters, each
-	// line it picked up about the user. TalkForgotten is the lines they asked
-	// to forget, for as long as what was said may bring them back.
+	// line it picked up about the user. talkForgotten is what they asked to
+	// forget: what was said before must not bring it back.
 	TalkFacts     = "talk/fact/"
-	TalkForgotten = "talk/forgotten/"
-	forgottenFor  = 30 * 24 * time.Hour
+	talkForgotten = "talk/forgotten/"
 )
 
 // LoadDossier is the dossier on known. dir is where an Axon before the stream
@@ -125,6 +124,7 @@ func (d *UserDossier) Upsert(category, key, value string) error {
 	if key == "" || value == "" {
 		return errors.New("key and value are both needed; nothing was kept")
 	}
+	_ = d.known.Forget(talkForgotten+strings.ToLower(value), time.Time{}) // they told it again
 	return d.known.Say(factPrefix+normalizeCategory(category)+"/"+key, value)
 }
 
@@ -132,17 +132,34 @@ func (d *UserDossier) Upsert(category, key, value string) error {
 // the line the conversation picked up that key spells out.
 func (d *UserDossier) Remove(category, key string) error {
 	at := factPrefix + normalizeCategory(category) + "/" + normalizeKey(key)
-	if _, ok := d.known.Signal(at); !ok {
-		line := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(key), "- "))
+	var line string
+	if d.known.Get(at, &line); line == "" {
+		line = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(key), "- "))
 		at = TalkFacts + strings.ToLower(line)
 		if _, ok := d.known.Signal(at); !ok || line == "" {
 			return fmt.Errorf("nothing is kept under %s/%s; to forget a line of core memory, give the whole line as the key", category, key)
 		}
-		if err := d.known.SayUntil(TalkForgotten+strings.ToLower(line), line, time.Now().Add(forgottenFor).UTC().Round(0)); err != nil {
+	} else if normalizeCategory(category) == CatActiveArcs {
+		line = "" // it is done, which is no reason not to speak of it
+	}
+	if line != "" {
+		if err := d.known.Say(talkForgotten+strings.ToLower(line), line); err != nil {
 			return err
 		}
 	}
 	return d.known.Forget(at, time.Time{})
+}
+
+// Forgotten is what the user asked to forget after since, and has not told
+// again, on known.
+func Forgotten(known *stream.Stream, since time.Time) (lines []string) {
+	for _, s := range known.All(talkForgotten) {
+		var line string
+		if s.At.After(since) && s.Read(&line) == nil {
+			lines = append(lines, line)
+		}
+	}
+	return lines
 }
 
 // FormatPrompt renders the evergreen personal dossier into a clean, compact block.

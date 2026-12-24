@@ -289,6 +289,11 @@ func (m *CompanionMemory) FormatContext(now time.Time) string {
 	// 3. Tier 2 — Recent Digest
 	if digest.Text != "" {
 		b.WriteString("Earlier context: " + digest.Text + "\n\n")
+		// The next digest leaves it out.
+		written, _ := m.known.Signal(digestKey)
+		if gone := persona.Forgotten(m.known, written.At); len(gone) > 0 {
+			b.WriteString("They asked you to forget this since. Never bring it up:\n- " + strings.Join(gone, "\n- ") + "\n\n")
+		}
 	}
 
 	// 4. Tier 1 — Hot Window
@@ -329,15 +334,9 @@ func (m *CompanionMemory) FoldPrompt() (string, bool) {
 		}
 		b.WriteByte('\n')
 	}
-	if gone := m.known.All(persona.TalkForgotten); len(gone) > 0 {
-		b.WriteString("The user asked to forget this. Leave it out of the digest and the facts, however it is worded:\n")
-		for _, s := range gone {
-			var f string
-			if s.Read(&f) == nil {
-				b.WriteString("- " + f + "\n")
-			}
-		}
-		b.WriteByte('\n')
+	gone := persona.Forgotten(m.known, time.Time{})
+	if len(gone) > 0 {
+		b.WriteString("The user asked to forget this. Leave it out of the digest and the facts, however it is worded:\n- " + strings.Join(gone, "\n- ") + "\n\n")
 	}
 	b.WriteString("Overflow turns to fold:\n")
 	for _, t := range pending {
@@ -365,10 +364,11 @@ func (m *CompanionMemory) ApplyFold(digest string, newFacts []string) {
 		d.To = m.foldTo.UTC().Round(0)
 	}
 	_ = m.known.Say(digestKey, d)
+	gone := persona.Forgotten(m.known, time.Time{})
 	for _, f := range newFacts {
 		key := factKey + plain(f)
 		_, had := m.known.Signal(key)
-		_, forgotten := m.known.Signal(persona.TalkForgotten + plain(f))
+		forgotten := slices.ContainsFunc(gone, func(g string) bool { return plain(g) == plain(f) })
 		if !had && !forgotten && key != factKey {
 			_ = m.known.Say(key, strings.TrimSpace(f))
 		}

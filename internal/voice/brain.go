@@ -420,8 +420,12 @@ func (b *Brain) execTool(ctx context.Context, name, rawArgs string) (string, str
 		resp := map[string]any{}
 		count := 0
 		if b.Persona != nil && b.Persona.Journal != nil {
-			hits := b.Persona.Journal.Search(in.Query, 6)
+			hits, forgotten := b.Persona.Recall(in.Query, 6)
 			resp["episodes"] = hits
+			if len(forgotten) > 0 {
+				resp["forgotten"] = forgotten
+				resp["note"] = "They asked you to forget what is under forgotten. Never bring it up, however an episode words it."
+			}
 			count = len(hits)
 		}
 		if in.IncludeProjects && b.Persona != nil && b.Persona.Projects != nil {

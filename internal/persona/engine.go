@@ -44,6 +44,26 @@ func (e *Engine) RecordFold(digest string, facts []string) {
 	})
 }
 
+// Recall is what the journal has about query, without what the user asked to
+// forget. A summary may still mention that, so it comes along too.
+func (e *Engine) Recall(query string, limit int) (hits []JournalEntry, forgotten []string) {
+	if e == nil || e.Journal == nil {
+		return nil, nil
+	}
+	if e.Dossier != nil {
+		forgotten = Forgotten(e.Dossier.known, time.Time{})
+	}
+	for _, h := range e.Journal.Search(query, limit) {
+		h.Facts = slices.DeleteFunc(slices.Clone(h.Facts), func(f string) bool {
+			return slices.ContainsFunc(forgotten, func(g string) bool { return strings.EqualFold(strings.TrimSpace(f), g) })
+		})
+		if h.Summary != "" || len(h.Facts) > 0 {
+			hits = append(hits, h)
+		}
+	}
+	return hits, forgotten
+}
+
 // FormatKnowledgeBlock returns the evergreen dossier + compact local project map
 // ready to combine with Tier 1 CompanionMemory context.
 func (e *Engine) FormatKnowledgeBlock() string {
