@@ -172,6 +172,10 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- There was no way back from "undo that". "Put it back" was answered with "that is undone already", and "bring it
+  back" had an agent do the work again and maybe differently, while Axon had the exact copy. Now "bring it back"
+  brings it back just as it was, also what was changed by hand before an "undo it anyway".
+
 - "Remind me of the rent every month" could not be kept: only an hour, a day, a weekday or a week came back.
   Now minutes, months and years do too, and several of them (every 20 minutes, every two weeks); the 31st is
   the last day of a shorter month and the 31st again after it. And daily work for a computer that was off at its

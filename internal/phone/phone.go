@@ -389,7 +389,7 @@ func (p *Phone) heard(ctx context.Context, chat Chat, m Event, handle func() boo
 			say(err.Error(), m.ID)
 			return
 		}
-		if got.Card.Undone || got.Waiting { // a thumb would say too little
+		if got.Tell { // a thumb would say too little
 			say(got.Line, m.ID)
 			return
 		}

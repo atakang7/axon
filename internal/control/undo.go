@@ -259,7 +259,7 @@ func (m *Manager) leftBehind(w *managedWorker, kind CardKind, say func(files str
 // undoCard takes back what a result changed and leaves everything else.
 func (m *Manager) undoCard(ctx context.Context, card WorkCard, anyway bool) (WorkCard, error) {
 	if card.Undone {
-		return card, &UndoError{"That is undone already."}
+		return card, &UndoError{"That is undone already. Say \"bring it back\" to have it again."}
 	}
 	if card.Look {
 		return card, &UndoError{"That was only an answer. It changed nothing."}
@@ -270,36 +270,70 @@ func (m *Manager) undoCard(ctx context.Context, card WorkCard, anyway bool) (Wor
 	if card.Before == card.After {
 		return card, &UndoError{"That changed no files, so there is nothing to undo."}
 	}
+	files, was, left, err := m.turnBack(ctx, card, card.Before, card.After, anyway, "undo it")
+	if err != nil {
+		return card, err
+	}
+	card.Undone, card.UndoneFiles, card.Was, card.Left = true, len(files), was, left
+	m.noteFor(card.AgentID, fmt.Sprintf("[The user took back your result %q. Its files are again as they were before it. Do not bring it back unless asked.]\n\n", card.Headline))
+	return card, nil
+}
+
+// redoCard brings back what undoCard took, exactly as it was.
+func (m *Manager) redoCard(ctx context.Context, card WorkCard, anyway bool) (WorkCard, error) {
+	if !card.Undone {
+		return card, &UndoError{"That is there already. It isn't undone."}
+	}
+	if card.Was == "" || card.Left == "" {
+		card.Was, card.Left = card.After, card.Before
+	}
+	if _, _, _, err := m.turnBack(ctx, card, card.Was, card.Left, anyway, "bring it back"); err != nil {
+		return card, err
+	}
+	card.Undone, card.UndoneFiles, card.Was, card.Left = false, 0, "", ""
+	m.noteFor(card.AgentID, fmt.Sprintf("[The user took back your result %q and then brought it back. Its files are again as you left them.]\n\n", card.Headline))
+	return card, nil
+}
+
+// noteFor is what an agent is told before the next words it gets.
+func (m *Manager) noteFor(agentID, note string) {
+	if w, err := m.resolve(agentID); err == nil {
+		w.mu.Lock()
+		w.state.Note = note
+		w.mu.Unlock()
+	}
+}
+
+// turnBack makes what changed between two copies of a result's folder what it
+// was in the first. was and left are the folder just before and after that, if
+// they could be kept. say is what the user says to have it.
+func (m *Manager) turnBack(ctx context.Context, card WorkCard, from, to string, anyway bool, say string) (files []string, was, left string, err error) {
 	if w, err := m.resolve(card.AgentID); err == nil {
 		w.mu.Lock()
 		busy := w.state.Status == StatusWorking || w.state.Status == StatusInterrupting || len(w.queue) > 0
 		w.mu.Unlock()
 		if busy {
-			return card, &UndoError{"It is being worked on right now. Say stop first, then undo."}
+			return nil, "", "", &UndoError{fmt.Sprintf("It is being worked on right now. Say \"stop\" first, then \"%s\".", say)}
 		}
 	}
 	s, dir := m.keeper(AgentState{Cwd: card.Cwd, Project: card.Project})
 	if s == nil {
-		return card, &UndoError{"I can't undo on this machine."}
+		return nil, "", "", &UndoError{"I can't undo on this machine."}
 	}
-	files, err := s.Undo(ctx, dir, card.Before, card.After, anyway)
+	was, _ = s.Save(ctx, dir)
+	files, err = s.Undo(ctx, dir, from, to, anyway)
 	var since *undo.ChangedSinceError
 	var half *undo.HalfwayError
 	switch {
 	case errors.As(err, &since):
-		return card, &UndoError{fmt.Sprintf("Nothing is undone yet: %s. Undoing would lose that too. Say \"undo it anyway\" if that's fine.", since)}
+		return nil, "", "", &UndoError{fmt.Sprintf("Nothing is changed yet: %s. This would lose that. Say \"%s anyway\" if that's fine.", since, say)}
 	case errors.As(err, &half):
 		log.Printf("undo %s: %v", card.ID, err)
-		return card, &UndoError{fmt.Sprintf("That went wrong halfway, so some of these %d files may be mixed up. I still have both versions. Make room on the disk, close what uses the files, and say \"undo it anyway\".", len(half.Files))}
+		return nil, "", "", &UndoError{fmt.Sprintf("That went wrong halfway, so some of these %d files may be mixed up. I still have both versions. Make room on the disk, close what uses the files, and say \"%s anyway\".", len(half.Files), say)}
 	case err != nil:
 		log.Printf("undo %s: %v", card.ID, err)
-		return card, &UndoError{"I couldn't undo that, so I left your files as they are. The disk may be full, or another program may be using them."}
+		return nil, "", "", &UndoError{"I couldn't do that, so I left your files as they are. The disk may be full, or another program may be using them."}
 	}
-	card.Undone, card.UndoneFiles = true, len(files)
-	if w, err := m.resolve(card.AgentID); err == nil {
-		w.mu.Lock()
-		w.state.Note = fmt.Sprintf("[The user took back your result %q. Its files are again as they were before it. Do not bring it back unless asked.]\n\n", card.Headline)
-		w.mu.Unlock()
-	}
-	return card, nil
+	left, _ = s.Save(context.WithoutCancel(ctx), dir)
+	return files, was, left, nil
 }

@@ -65,6 +65,8 @@ type WorkCard struct {
 	After        string     `json:"after,omitempty"`         // for taking it back
 	Undone       bool       `json:"undone,omitempty"`
 	UndoneFiles  int        `json:"undone_files,omitempty"`
+	Was          string     `json:"was,omitempty"`  // copies of the folder around taking it
+	Left         string     `json:"left,omitempty"` // back, for bringing it back
 	Artifacts    []Artifact `json:"artifacts,omitempty"`
 	Question     string     `json:"question,omitempty"`
 	With         []string   `json:"with,omitempty"` // other agents a plain yes to the question is meant for
@@ -80,7 +82,7 @@ type WorkCard struct {
 // CardReply is a human response to a WorkCard from any surface (Voice or UI).
 type CardReply struct {
 	Text   string   `json:"text,omitempty"`
-	Action string   `json:"action,omitempty"` // "approve", "revise", "stop", "undo", "undo_anyway", or ""
+	Action string   `json:"action,omitempty"` // "approve", "revise", "stop", "undo", "undo_anyway", "redo", "redo_anyway", or ""
 	Mode   SendMode `json:"mode,omitempty"`   // defaults to ModeSteer
 	Wrong  bool     `json:"wrong,omitempty"`  // the result is not what it was said to be
 	Key    string   `json:"key,omitempty"`    // see NewKey: the same words said again count once
@@ -208,7 +210,8 @@ func (m *Manager) ReplyCard(ctx context.Context, cardID string, reply CardReply)
 	if text == "" {
 		text = strings.TrimSpace(reply.Action)
 	}
-	maker, undone := card.AgentID, 0
+	maker := card.AgentID
+	var turned *WorkCard // taken back, or brought back
 	var err error
 	switch action := strings.ToLower(strings.TrimSpace(reply.Action)); action {
 	case "undo", "undo_anyway":
@@ -216,7 +219,13 @@ func (m *Manager) ReplyCard(ctx context.Context, cardID string, reply CardReply)
 		if err != nil {
 			return WorkCard{}, err
 		}
-		undone, text = back.UndoneFiles, "undo"
+		turned, text = &back, "undo"
+	case "redo", "redo_anyway":
+		again, err := m.redoCard(ctx, card, action == "redo_anyway")
+		if err != nil {
+			return WorkCard{}, err
+		}
+		turned, text = &again, "bring it back"
 	default:
 		if maker, err = m.deliver(ctx, card, reply); err != nil {
 			return WorkCard{}, fmt.Errorf("control: the reply did not reach the agent: %w", err)
@@ -231,7 +240,9 @@ func (m *Manager) ReplyCard(ctx context.Context, cardID string, reply CardReply)
 	}
 
 	switch {
-	case reply.Wrong || undone > 0:
+	case turned != nil:
+		m.record.judge(card.AgentID, card.CreatedAt, !turned.Undone)
+	case reply.Wrong:
 		m.record.judge(card.AgentID, card.CreatedAt, false)
 	case strings.EqualFold(strings.TrimSpace(reply.Action), "approve"):
 		m.record.judge(card.AgentID, card.CreatedAt, true)
@@ -241,8 +252,8 @@ func (m *Manager) ReplyCard(ctx context.Context, cardID string, reply CardReply)
 	m.mu.Lock()
 	card = m.cards[cardID]
 	card.AgentID, card.With = maker, nil // a second yes is not for everyone again
-	if undone > 0 {
-		card.Undone, card.UndoneFiles = true, undone
+	if turned != nil {
+		card.Undone, card.UndoneFiles, card.Was, card.Left = turned.Undone, turned.UndoneFiles, turned.Was, turned.Left
 	}
 	card.Status = CardResolved
 	card.ResolvedAt = &now

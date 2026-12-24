@@ -318,7 +318,13 @@ func TestSayItGetItCorrectItFromThePhone(t *testing.T) {
 
 	// What was made before the crash can still be taken back, step by step.
 	tg.say("undo", second.ID)
-	tg.reads(t, "Nothing is undone yet")
+	tg.reads(t, "Nothing is changed yet")
+	made("blue")
+	tg.say("undo that", blue.ID)
+	tg.reads(t, "Undone.")
+	made("bigger")
+	tg.say("bring it back", blue.ID)
+	tg.reads(t, "It's back, just as it was.")
 	made("blue")
 	tg.say("undo that", blue.ID)
 	tg.reads(t, "Undone.")

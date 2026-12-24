@@ -101,6 +101,39 @@ func TestUndoTakesBackAResult(t *testing.T) {
 	}
 	is("blue")
 
+	// Taken back too soon: it comes back as it was, and can be undone again.
+	if got, err = m.ReplyCard(ctx, red.ID, CardReply{Action: "redo"}); err != nil || got.Undone {
+		t.Fatalf("%+v %v", got, err)
+	}
+	is("red")
+	if _, err := m.ReplyCard(ctx, red.ID, CardReply{Action: "redo"}); !errors.As(err, &no) {
+		t.Errorf("brought back twice: %v", err)
+	}
+	mine := func(s string) {
+		if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte(s), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mine("my own") // what was changed by hand since comes back too
+	if _, err := m.ReplyCard(ctx, red.ID, CardReply{Action: "undo_anyway"}); err != nil {
+		t.Fatal(err)
+	}
+	is("blue")
+	if _, err := m.ReplyCard(ctx, red.ID, CardReply{Action: "redo"}); err != nil {
+		t.Error(err)
+	}
+	is("my own")
+	mine("red")
+	if _, err := m.ReplyCard(ctx, red.ID, CardReply{Action: "undo"}); err != nil {
+		t.Fatal(err)
+	}
+	mine("newer")
+	if _, err := m.ReplyCard(ctx, red.ID, CardReply{Action: "redo"}); !errors.As(err, &no) || !strings.Contains(no.Text, "bring it back anyway") {
+		t.Errorf("bringing it back over newer work: %v", err)
+	}
+	is("newer")
+	mine("blue")
+
 	// Two rounds of one piece of work go together.
 	_, _ = m.Send(ctx, a.ID, SendRequest{Prompt: "write round1"})
 	card("Wrote round1")

@@ -36,11 +36,7 @@ type waiting struct {
 // canWait is whether an answer still means the same later. Taking something
 // back or stopping it is about this moment.
 func canWait(action string) bool {
-	switch strings.ToLower(action) {
-	case "stop", "undo", "undo_anyway":
-		return false
-	}
-	return true
+	return !strings.EqualFold(action, "stop") && !turns(action)
 }
 
 func (r *Router) loadWaiting() {

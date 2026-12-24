@@ -42,7 +42,7 @@ type Work interface {
 // needed. The rest is what the plugin happens to know about where it was said.
 type Words struct {
 	Text    string `json:"text"`
-	Action  string `json:"action,omitempty"` // "approve", "stop", "undo", "undo_anyway" or empty
+	Action  string `json:"action,omitempty"` // "approve", "stop", "undo", "undo_anyway", "redo", "redo_anyway" or empty
 	CardID  string `json:"card_id,omitempty"`
 	Machine string `json:"machine,omitempty"`
 	Project string `json:"project,omitempty"`
@@ -65,6 +65,8 @@ type Receipt struct {
 	Line string           `json:"line"` // what to tell the user
 	// Waiting means the machine is away and gets the words when it is back.
 	Waiting bool `json:"waiting,omitempty"`
+	// Tell means a nod would say too little: the user needs the line.
+	Tell bool `json:"tell,omitempty"`
 }
 
 // UnclearError means the words could be about more than one result, or none.
@@ -142,14 +144,14 @@ func (r *Router) Say(ctx context.Context, w Words) (Receipt, error) {
 	if w.Text == "" && w.Action == "" {
 		return Receipt{}, errNoWords
 	}
-	if w.Action == "" || strings.EqualFold(w.Action, "revise") {
-		if a := undoWords(w.Text); a != "" {
-			w.Action = a
-		}
-	}
 	card, err := r.Subject(ctx, w)
 	if err != nil {
 		return Receipt{}, err
+	}
+	if w.Action == "" || strings.EqualFold(w.Action, "revise") {
+		if a := undoWords(w.Text, card.Undone); a != "" {
+			w.Action = a
+		}
 	}
 	text := w.Text
 	if about := strings.TrimSpace(w.About); about != "" && text != "" {
@@ -181,7 +183,7 @@ func (r *Router) Say(ctx context.Context, w Words) (Receipt, error) {
 	}
 	var no *control.UndoError
 	if errors.As(err, &no) {
-		r.show(card) // "undo it anyway" is about this one
+		r.show(card) // "anyway" is about this one
 		return Receipt{}, no
 	}
 	if err != nil {
@@ -211,6 +213,11 @@ func (r *Router) Say(ctx context.Context, w Words) (Receipt, error) {
 		if n := got.UndoneFiles; n != 1 {
 			line = fmt.Sprintf("Undone. %d files are as they were before.", n)
 		}
+	case "redo", "redo_anyway":
+		if !got.Undone { // an older Axon there has the agent do it
+			r.Tally.change(func(s *Trust) { s.Undone = max(s.Undone-1, 0) })
+			line = "It's back, just as it was."
+		}
 	}
 	if later {
 		line = "I can't reach " + card.Machine + " right now. I'll pass it on when it's back."
@@ -226,7 +233,7 @@ func (r *Router) Say(ctx context.Context, w Words) (Receipt, error) {
 		r.remember("User", fmt.Sprintf("About %q: %s", card.Headline, said))
 		r.remember("Axon Voice", line)
 	}
-	return Receipt{Card: got, Line: line, Waiting: later}, nil
+	return Receipt{Card: got, Line: line, Waiting: later, Tell: later || turns(w.Action)}, nil
 }
 
 func (r *Router) remember(speaker, text string) {
@@ -235,11 +242,32 @@ func (r *Router) remember(speaker, text string) {
 	}
 }
 
-// undoWords recognises the plain wish to take a result back. Anything with more
-// in it ("undo the blue part") is for the agent.
-func undoWords(s string) string {
+// turns is whether the action takes a result back or brings it back.
+func turns(action string) bool {
+	switch strings.ToLower(action) {
+	case "undo", "undo_anyway", "redo", "redo_anyway":
+		return true
+	}
+	return false
+}
+
+// undoWords recognises the plain wish to take a result back, or to have one
+// again that is undone. Anything with more in it ("undo the blue part") is for
+// the agent.
+func undoWords(s string, undone bool) string {
 	s = strings.ToLower(strings.Join(strings.FieldsFunc(s, func(r rune) bool { return !unicode.IsLetter(r) }), " "))
 	s = strings.TrimSuffix(strings.TrimPrefix(s, "please "), " please")
+	if undone {
+		plain := strings.TrimPrefix(strings.TrimSuffix(s, " anyway"), "yine de ")
+		switch plain {
+		case "bring it back", "bring that back", "bring this back", "put it back", "put that back", "redo", "redo it", "redo that",
+			"undo the undo", "undo the undoing", "restore it", "geri getir", "onu geri getir", "bunu geri getir", "geri koy":
+			if plain != s {
+				return "redo_anyway"
+			}
+			return "redo"
+		}
+	}
 	switch s {
 	case "undo", "undo that", "undo it", "undo this", "take that back", "take it back", "put it back", "geri al", "bunu geri al", "onu geri al":
 		return "undo"
