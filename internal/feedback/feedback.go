@@ -313,7 +313,7 @@ func undoWords(s string, undone bool) string {
 	case "undo", "undo that", "undo it", "undo this", "take that back", "take it back", "put it back",
 		"revert", "revert that", "revert it", "revert this", "roll it back", "roll that back", "undo the change", "undo that change",
 		"undo your change", "undo the changes", "undo your changes", "undo the last change", "undo your last change", "undo what you did",
-		"geri al", "bunu geri al", "onu geri al", "geri alır", "bunu geri alır", "onu geri alır":
+		"geri al", "bunu geri al", "onu geri al", "geri alir", "bunu geri alir", "onu geri alir":
 		return "undo"
 	case "undo anyway", "undo it anyway", "undo that anyway", "yine de geri al":
 		return "undo_anyway"

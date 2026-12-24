@@ -61,7 +61,7 @@ func TestAMomentIsSaidLikeAPersonWould(t *testing.T) {
 }
 
 func TestOnlyAPlainNoDeclines(t *testing.T) {
-	for _, s := range []string{"no", "No, thanks.", "not now", "leave it", "don't", "hayır", "Never mind"} {
+	for _, s := range []string{"no", "No, thanks.", "not now", "leave it", "don't", "hayır", "HAYIR", "BIRAK", "Never mind"} {
 		if !plainNo(s) {
 			t.Errorf("%q does not decline", s)
 		}

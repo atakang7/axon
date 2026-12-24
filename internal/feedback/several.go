@@ -13,15 +13,15 @@ import (
 
 // plain is what was said without capitals, punctuation and politeness.
 func plain(s string) string {
-	s = strings.ToLower(strings.ReplaceAll(s, "İ", "i"))
+	s = control.Lower(s)
 	s = strings.Join(strings.FieldsFunc(s, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }), " ")
 	for was := ""; was != s; {
 		was = s
 		for _, p := range []string{"please ", "can you ", "could you ", "would you ", "will you ", "no ", "ok ", "okay ", "hey ", "axon ", "wait ",
-			"actually ", "just ", "hayır ", "lütfen "} {
+			"actually ", "just ", "hayir ", "lütfen "} {
 			s = strings.TrimPrefix(s, p)
 		}
-		for _, p := range []string{" please", " now", " for me", " thanks", " thank you", " lütfen", " mısın"} {
+		for _, p := range []string{" please", " now", " for me", " thanks", " thank you", " lütfen", " misin"} {
 			s = strings.TrimSuffix(s, p)
 		}
 	}
@@ -37,7 +37,7 @@ var (
 		regexp.MustCompile(`^(undo|revert|take back|roll back|redo|bring back|restore) ` + which + `$`),
 		regexp.MustCompile(`^(take|roll|bring) ` + which + ` back$`),
 	}
-	severalTurkish = regexp.MustCompile(`^(?:(?:her )?ikisini(?: de)?|son (iki|üç|dört|beş|[2-9])(?:sini|ünü|dünü|şini| değişikliği| işi)) geri (al|getir)(?:ır|ir)?$`)
+	severalTurkish = regexp.MustCompile(`^(?:(?:her )?ikisini(?: de)?|son (iki|üç|dört|beş|[2-9])(?:sini|ünü|dünü|şini| değişikliği| işi)) geri (al|getir)(?:ir)?$`)
 )
 
 // severalWords recognises the wish to take back or bring back more than one

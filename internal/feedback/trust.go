@@ -97,11 +97,12 @@ func (t *Tally) wrong(c control.WorkCard, words string) {
 
 func saidDone(c control.WorkCard) bool { return c.VerifyStatus == "pass" }
 
-var brokenRe = regexp.MustCompile(`(?i)\b(?:(?:doesn|didn|isn|don|won|can|couldn)['’]?t (?:even )?(?:work|open|load|start|run|show|change|respond|play|click|scroll|fixed)|does not (?:work|open|load|start|run|show)|is not (?:working|fixed|there)|not working|(?:is|are|it['’]?s|still|completely) broken|still (?:wrong|the same|not|fails?|failing|crash(?:es|ing)?|there)|crash(?:es|ed|ing)|nothing (?:changed|happens|happened)|(?:gives|get|getting|shows|throws) an? (?:\w+ )?error)\b|çalışmıyor|açılmıyor|bozuk|bozulmuş|olmamış|düzelmemiş|değişmemiş|hâlâ aynı|hala aynı|hata veriyor`)
+// The words are compared in the letters of control.Lower: every i has its dot.
+var brokenRe = regexp.MustCompile(`(?i)\b(?:(?:doesn|didn|isn|don|won|can|couldn)['’]?t (?:even )?(?:work|open|load|start|run|show|change|respond|play|click|scroll|fixed)|does not (?:work|open|load|start|run|show)|is not (?:working|fixed|there)|not working|(?:is|are|it['’]?s|still|completely) broken|still (?:wrong|the same|not|fails?|failing|crash(?:es|ing)?|there)|crash(?:es|ed|ing)|nothing (?:changed|happens|happened)|(?:gives|get|getting|shows|throws) an? (?:\w+ )?error)\b|çalişmiyor|açilmiyor|bozuk|bozulmuş|olmamiş|düzelmemiş|değişmemiş|hâlâ ayni|hala ayni|hata veriyor`)
 
 // soundsBroken reports words that say a result does not do what was said, and
 // not merely that the user would like it different.
-func soundsBroken(words string) bool { return brokenRe.MatchString(words) }
+func soundsBroken(words string) bool { return brokenRe.MatchString(control.Lower(words)) }
 
 // proveIt goes with such words to whoever made it: what the checks missed once
 // must not get past them again.

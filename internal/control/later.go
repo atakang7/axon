@@ -657,10 +657,10 @@ func About(said, project, cwd string) bool {
 func spoken(s string) string {
 	return strings.Map(func(r rune) rune {
 		if unicode.IsLetter(r) || unicode.IsDigit(r) {
-			return unicode.ToLower(r)
+			return r
 		}
 		return -1
-	}, s)
+	}, Lower(s))
 }
 
 // FolderName is the folder a project gets that was named out loud.

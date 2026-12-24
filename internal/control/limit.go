@@ -276,7 +276,7 @@ func (m *Manager) leaveIt(agentID string) {
 
 // plainNo is whether the words only decline.
 func plainNo(s string) bool {
-	s = strings.NewReplacer(",", " ", ".", " ", "!", " ", "'", "", "’", "").Replace(strings.ToLower(s))
+	s = strings.NewReplacer(",", " ", ".", " ", "!", " ", "'", "", "’", "").Replace(Lower(s))
 	words := strings.Fields(strings.ReplaceAll(s, "not now", "no"))
 	for _, w := range words {
 		if !noWords[w] && !noMore[w] {
@@ -289,7 +289,7 @@ func plainNo(s string) bool {
 var (
 	noWords = map[string]bool{
 		"no": true, "nope": true, "dont": true, "leave": true, "stop": true, "forget": true, "cancel": true, "never": true,
-		"hayır": true, "bırak": true, "dur": true, "kalsın": true, "istemiyorum": true, "vazgeç": true, "iptal": true,
+		"hayir": true, "birak": true, "dur": true, "kalsin": true, "istemiyorum": true, "vazgeç": true, "iptal": true,
 	}
 	noMore = map[string]bool{"it": true, "that": true, "thanks": true, "thank": true, "you": true, "mind": true}
 )

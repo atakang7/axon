@@ -21,6 +21,7 @@ import (
 
 	"github.com/atakang7/axon/v2/internal/stream"
 
+	"github.com/atakang7/axon/v2/internal/control"
 	"github.com/atakang7/axon/v2/internal/feedback"
 )
 
@@ -538,8 +539,7 @@ var ErrStopped = errors.New("the user said stop")
 
 // IsStop is whether the user says to stop, and nothing else.
 func IsStop(text string) bool {
-	text = strings.NewReplacer("İ", "i", "I", "i", "ı", "i").Replace(text)
-	switch strings.ToLower(strings.Trim(text, " \t\n.,!?…")) {
+	switch strings.Trim(control.Lower(text), " \t\n.,!?…") {
 	case "stop", "stop it", "stop that", "cancel", "cancel that", "never mind", "nevermind", "forget it", "dur", "iptal", "iptal et", "vazgeç", "boşver", "boş ver", "birak":
 		return true
 	}
