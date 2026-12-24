@@ -21,7 +21,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode"
 
 	"github.com/atakang7/axon/v2/internal/control"
 	"github.com/atakang7/axon/v2/internal/stream"
@@ -144,6 +143,11 @@ func (r *Router) Say(ctx context.Context, w Words) (Receipt, error) {
 	if w.Text == "" && w.Action == "" {
 		return Receipt{}, errNoWords
 	}
+	if w.CardID == "" && w.Asked == "" && (w.Action == "" || strings.EqualFold(w.Action, "revise") || turns(w.Action)) {
+		if action, n := severalWords(w.Text); action != "" {
+			return r.several(ctx, w, action, n)
+		}
+	}
 	card, err := r.Subject(ctx, w)
 	if err != nil {
 		return Receipt{}, err
@@ -264,23 +268,13 @@ func turns(action string) bool {
 // again that is undone. Anything with more in it ("undo the blue part") is for
 // the agent.
 func undoWords(s string, undone bool) string {
-	s = strings.ToLower(strings.Join(strings.FieldsFunc(s, func(r rune) bool { return !unicode.IsLetter(r) }), " "))
-	for was := ""; was != s; {
-		was = s
-		for _, p := range []string{"please ", "can you ", "could you ", "would you ", "will you ", "no ", "ok ", "okay ", "hey ", "axon ", "wait ",
-			"actually ", "just ", "hayır ", "lütfen "} {
-			s = strings.TrimPrefix(s, p)
-		}
-		for _, p := range []string{" please", " now", " for me", " thanks", " thank you", " lütfen", " mısın"} {
-			s = strings.TrimSuffix(s, p)
-		}
-	}
+	s = plain(s)
 	if undone {
-		plain := strings.TrimPrefix(strings.TrimSuffix(s, " anyway"), "yine de ")
-		switch plain {
+		bare := strings.TrimPrefix(strings.TrimSuffix(s, " anyway"), "yine de ")
+		switch bare {
 		case "bring it back", "bring that back", "bring this back", "put it back", "put that back", "redo", "redo it", "redo that",
 			"undo the undo", "undo the undoing", "restore it", "geri getir", "onu geri getir", "bunu geri getir", "geri koy":
-			if plain != s {
+			if bare != s {
 				return "redo_anyway"
 			}
 			return "redo"
