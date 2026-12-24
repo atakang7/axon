@@ -479,3 +479,55 @@ func TestUndoWhileTheResultIsBeingChangedFurther(t *testing.T) {
 	}
 	is("hang")
 }
+
+// The next result is told a moment before its agent is free again. It is no
+// work that was stopped, and saying so would be a lie.
+func TestUndoJustAsTheNextResultArrives(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	ctx, dir := context.Background(), t.TempDir()
+	w := &writer{dir: dir, heard: make(chan string, 9)}
+	m := NewManager("pc", func(context.Context, SpawnSpec, string) (WorkerHandle, error) { return w, nil })
+	m.KeepCopies(&undo.Store{Dir: t.TempDir()}, nil)
+	told, free := make(chan struct{}), make(chan struct{})
+	m.SetProofHook(func(_ context.Context, _ AgentState, turn Turn) *WorkCard {
+		if turn.Reply == "Wrote red" {
+			told <- struct{}{}
+			<-free
+		}
+		return &WorkCard{Headline: turn.Reply}
+	})
+	defer m.Stop(ctx, "all")
+	a, err := m.Spawn(ctx, SpawnSpec{Cwd: dir, InitialPrompt: "write blue"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	blue := ""
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		if st, _ := m.Get(ctx, a.ID); st.Status == StatusIdle {
+			if list, _ := m.ListCards(ctx, true); len(list) == 1 {
+				blue = list[0].ID
+				break
+			}
+		}
+		if time.Now().After(end) {
+			t.Fatal("it never got free")
+		}
+	}
+	if _, err := m.ReplyCard(ctx, blue, CardReply{Text: "write red"}); err != nil {
+		t.Fatal(err)
+	}
+	<-told
+	time.AfterFunc(100*time.Millisecond, func() { close(free) })
+	var no *UndoError
+	if _, err := m.ReplyCard(ctx, blue, CardReply{Action: "undo"}); !errors.As(err, &no) || !strings.HasPrefix(no.Text, "Nothing is changed yet") {
+		t.Errorf("%v", err)
+	}
+	if st, _ := m.Get(ctx, a.ID); st.Halted {
+		t.Error("finished work counts as broken off")
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "a.txt")); string(b) != "red" {
+		t.Errorf("the file says %q", b)
+	}
+}

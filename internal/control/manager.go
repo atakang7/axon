@@ -174,6 +174,9 @@ func (m *Manager) SetProofHook(fn ProofHook) {
 	m.mu.Unlock()
 }
 
+// packing is the step of an agent whose work is done, but not told completely.
+const packing = "packaging proof"
+
 // SetChecked registers who runs work that is to be checked (SpawnSpec.Check).
 // goOn hands the user's words to an agent whose checked work ended, so that what
 // it changes then is checked too, and reports whether there was any. No words
@@ -877,7 +880,7 @@ func (m *Manager) runWorkerLoop(w *managedWorker) {
 		w.state.LastReply = clipReply(reply)
 		// Stay working until the proof is packaged: idle tells a waiting Cycle
 		// that this turn's WorkCard is there to read.
-		w.state.CurrentStep = "packaging proof"
+		w.state.CurrentStep = packing
 		stSnap := w.state
 		if looks {
 			stSnap.Before = "" // its last work can still go on, or be taken back

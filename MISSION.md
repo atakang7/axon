@@ -172,6 +172,10 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- "Undo" said just as the next result arrived got "I stopped, and took back what I had begun", though nothing was
+  stopped or taken back. GitHub's slower machine showed it. An agent that is done and only packing up is now let
+  finish, and the answer says what is true: nothing is changed yet, as this would lose the newer result.
+
 - "Make it darker", then "undo that" while the agent was at it: the user had to say "stop" and then "undo" again. Now
   Axon stops, takes back what was begun, and takes back the result, in one go. "Bring it back" gives the result as it
   was before "darker". If the agent is at something else, that is left alone and Axon says so. "Can you undo that,

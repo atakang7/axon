@@ -305,8 +305,14 @@ func (m *Manager) takeBackBegun(ctx context.Context, card WorkCard) (bool, error
 		w.mu.Unlock()
 		return false, nil
 	}
-	w.queue, w.state.Halted, w.back = nil, true, true
-	if working {
+	// Work that is done already cannot be stopped: it is a result of its own.
+	done := working && w.state.CurrentStep == packing
+	w.queue, w.back = nil, true
+	if !done {
+		w.state.Halted = true
+	}
+	stopped := !working
+	if working && !done {
 		w.state.Status = StatusInterrupting
 		w.endTurn()
 	}
@@ -323,12 +329,15 @@ func (m *Manager) takeBackBegun(ctx context.Context, card WorkCard) (bool, error
 		}
 		w.mu.Unlock()
 	}
+	if working && done {
+		return false, &UndoError{"It has just finished changing that further, and is still looking it over. Say \"undo it\" again in a moment."}
+	}
 	if working {
 		return false, &UndoError{"I'm stopping it, but it hasn't let go yet. Say \"undo it\" again in a moment."}
 	}
 	s, dir := m.keeper(st)
 	if s == nil || st.Before == "" { // it had not begun, or finished just now
-		return true, nil
+		return stopped, nil
 	}
 	now, err := s.Save(ctx, dir)
 	if err == nil && now != st.Before {
