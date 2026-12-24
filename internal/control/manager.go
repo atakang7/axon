@@ -111,6 +111,9 @@ type managedWorker struct {
 	queue   []queuedPrompt
 	stopped bool
 	on      string             // the one result all unfinished work is about
+	check   string             // the result that checked work goes on from
+	from    string             // the copy of the folder from when it did
+	since   time.Time          // when it did
 	back    bool               // the turn is ended to take it back, so its end is no news
 	endTurn context.CancelFunc // ends the running turn, if one runs
 	known   string             // what this handle was told about the user
@@ -1049,6 +1052,7 @@ func (m *Manager) Send(ctx context.Context, agentID string, req SendRequest) (Se
 				}
 			}
 		}
+		m.goesOnFrom(ctx, agentID, "")
 		if took, err := goOn(ctx, agentID, words); took || err != nil {
 			return SendResult{AgentID: agentID, Mode: ModeSteer}, err
 		}

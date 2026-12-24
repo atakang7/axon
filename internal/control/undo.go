@@ -298,15 +298,21 @@ func (m *Manager) takeBackBegun(ctx context.Context, card WorkCard) (bool, error
 	if err != nil {
 		return false, nil
 	}
+	checked := m.beingChecked(w)
 	w.mu.Lock()
 	working := w.state.Status == StatusWorking || w.state.Status == StatusInterrupting
-	other := slices.ContainsFunc(w.queue, func(q queuedPrompt) bool { return q.on != card.ID })
-	if other || w.stopped || working && w.on != card.ID || !working && len(w.queue) == 0 {
+	other := slices.ContainsFunc(w.queue, func(q queuedPrompt) bool { return q.on != card.ID && !(checked && q.round) })
+	if checked {
+		other = other || w.check != card.ID || w.from == ""
+	} else {
+		other = other || working && w.on != card.ID || !working && len(w.queue) == 0
+	}
+	if other || w.stopped {
 		w.mu.Unlock()
 		return false, nil
 	}
 	// Work that is done already cannot be stopped: it is a result of its own.
-	done := working && w.state.CurrentStep == packing
+	done := working && w.state.CurrentStep == packing && !checked
 	w.queue, w.back = nil, true
 	if !done {
 		w.state.Halted = true
@@ -317,8 +323,19 @@ func (m *Manager) takeBackBegun(ctx context.Context, card WorkCard) (bool, error
 		w.endTurn()
 	}
 	w.mu.Unlock()
-	var st AgentState
+	st := AgentState{ID: card.AgentID}
 	for end := time.Now().Add(letGo); ; time.Sleep(10 * time.Millisecond) {
+		if checked && m.beingChecked(w) {
+			_ = m.Interrupt(ctx, st.ID) // a round may have begun just now
+			if time.Now().Before(end) && ctx.Err() == nil {
+				continue
+			}
+			working = true
+			w.mu.Lock()
+			w.back = false
+			w.mu.Unlock()
+			break
+		}
 		w.mu.Lock()
 		st = w.state
 		working = st.Status == StatusWorking || st.Status == StatusInterrupting
@@ -336,12 +353,25 @@ func (m *Manager) takeBackBegun(ctx context.Context, card WorkCard) (bool, error
 		return false, &UndoError{"I'm stopping it, but it hasn't let go yet. Say \"undo it\" again in a moment."}
 	}
 	s, dir := m.keeper(st)
-	if s == nil || st.Before == "" { // it had not begun, or finished just now
+	from := st.Before
+	if checked {
+		w.mu.Lock()
+		since := w.since
+		from = w.from
+		w.mu.Unlock()
+		if m.outcomeSince(st.ID, since) {
+			w.mu.Lock()
+			w.state.Halted = false
+			w.mu.Unlock()
+			return false, nil // it was done just before the stop: a result of its own
+		}
+	}
+	if s == nil || from == "" { // it had not begun, or finished just now
 		return stopped, nil
 	}
 	now, err := s.Save(ctx, dir)
-	if err == nil && now != st.Before {
-		_, err = s.Undo(ctx, dir, st.Before, now, false)
+	if err == nil && now != from {
+		_, err = s.Undo(ctx, dir, from, now, false)
 	}
 	if err != nil {
 		log.Printf("undo what was begun after %s: %v", card.ID, err)
@@ -352,6 +382,58 @@ func (m *Manager) takeBackBegun(ctx context.Context, card WorkCard) (bool, error
 	w.state.Before = ""
 	w.mu.Unlock()
 	return true, nil
+}
+
+// goesOnFrom notes which result the user's words are about, before checked work
+// goes on with them. Words about anything else make it more than that result.
+func (m *Manager) goesOnFrom(ctx context.Context, agentID, cardID string) {
+	w, err := m.resolve(agentID)
+	if err != nil {
+		return
+	}
+	m.mu.RLock()
+	checked := m.cards[cardID].CycleID != ""
+	m.mu.RUnlock()
+	w.mu.Lock()
+	st, same := w.state, w.check == cardID
+	w.mu.Unlock()
+	from := ""
+	if m.beingChecked(w) {
+		if same {
+			return
+		}
+		cardID = ""
+	} else if s, dir := m.keeper(st); s != nil && checked {
+		from, _ = s.Save(ctx, dir)
+	}
+	w.mu.Lock()
+	w.check, w.from, w.since = cardID, from, time.Now()
+	w.mu.Unlock()
+}
+
+// outcomeSince is whether checked work of the agent has come to an end that the
+// user was told of.
+func (m *Manager) outcomeSince(agentID string, since time.Time) bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for _, c := range m.cards {
+		if c.AgentID == agentID && c.CycleID != "" && c.CreatedAt.After(since) {
+			return true
+		}
+	}
+	return false
+}
+
+// beingChecked is whether the agent is in the middle of checked work. It may
+// be idle then, while another looks at what it made.
+func (m *Manager) beingChecked(w *managedWorker) bool {
+	m.mu.RLock()
+	working := m.working
+	m.mu.RUnlock()
+	w.mu.Lock()
+	id := w.state.ID
+	w.mu.Unlock()
+	return working != nil && working(id)
 }
 
 // redoCard brings back what undoCard took, exactly as it was.
@@ -384,8 +466,9 @@ func (m *Manager) noteFor(agentID, note string) {
 // they could be kept. say is what the user says to have it.
 func (m *Manager) turnBack(ctx context.Context, card WorkCard, from, to string, anyway bool, say string) (files []string, was, left string, err error) {
 	if w, err := m.resolve(card.AgentID); err == nil {
+		checked := m.beingChecked(w)
 		w.mu.Lock()
-		busy := w.state.Status == StatusWorking || w.state.Status == StatusInterrupting || len(w.queue) > 0
+		busy := checked || w.state.Status == StatusWorking || w.state.Status == StatusInterrupting || len(w.queue) > 0
 		w.mu.Unlock()
 		if busy {
 			return nil, "", "", &UndoError{fmt.Sprintf("It is being worked on right now. Say \"stop\" first, then \"%s\".", say)}

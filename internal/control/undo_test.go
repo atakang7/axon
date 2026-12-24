@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -520,6 +521,61 @@ func TestUndoJustAsTheNextResultArrives(t *testing.T) {
 	}
 	<-told
 	time.AfterFunc(100*time.Millisecond, func() { close(free) })
+	var no *UndoError
+	if _, err := m.ReplyCard(ctx, blue, CardReply{Action: "undo"}); !errors.As(err, &no) || !strings.HasPrefix(no.Text, "Nothing is changed yet") {
+		t.Errorf("%v", err)
+	}
+	if st, _ := m.Get(ctx, a.ID); st.Halted {
+		t.Error("finished work counts as broken off")
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "a.txt")); string(b) != "red" {
+		t.Errorf("the file says %q", b)
+	}
+}
+
+// "Undo that" just as the check of the next result comes out well: that result
+// is told and stays, so the answer must not claim that anything was taken back.
+func TestUndoJustAsTheCheckComesOut(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	ctx, dir := context.Background(), t.TempDir()
+	w := &writer{dir: dir, heard: make(chan string, 9)}
+	m := NewManager("pc", func(context.Context, SpawnSpec, string) (WorkerHandle, error) { return w, nil })
+	m.KeepCopies(&undo.Store{Dir: t.TempDir()}, nil)
+	m.SetProofHook(func(_ context.Context, _ AgentState, turn Turn) *WorkCard {
+		return &WorkCard{Headline: turn.Reply, CycleID: "c"}
+	})
+	defer m.Stop(ctx, "all")
+	idle := func(id string, cards int) (last string) {
+		t.Helper()
+		for end := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+			if st, _ := m.Get(ctx, id); st.Status == StatusIdle {
+				if list, _ := m.ListCards(ctx, false); len(list) == cards {
+					return list[0].ID
+				}
+			}
+			if time.Now().After(end) {
+				t.Fatal("it never got free")
+			}
+		}
+	}
+	a, err := m.Spawn(ctx, SpawnSpec{Cwd: dir, InitialPrompt: "write blue"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	blue := idle(a.ID, 1)
+	var checking atomic.Bool
+	m.SetChecked(nil, func(ctx context.Context, id, _ string) (bool, error) {
+		checking.Store(true)
+		_, err := m.Send(ctx, id, SendRequest{Prompt: "write red", Round: true, Continues: true})
+		return true, err
+	}, func(string) bool { return checking.Load() })
+	if _, err := m.ReplyCard(ctx, blue, CardReply{Text: "write red"}); err != nil {
+		t.Fatal(err)
+	}
+	idle(a.ID, 2)
+	time.AfterFunc(50*time.Millisecond, func() { checking.Store(false) })
 	var no *UndoError
 	if _, err := m.ReplyCard(ctx, blue, CardReply{Action: "undo"}); !errors.As(err, &no) || !strings.HasPrefix(no.Text, "Nothing is changed yet") {
 		t.Errorf("%v", err)

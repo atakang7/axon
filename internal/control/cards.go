@@ -279,6 +279,7 @@ func (m *Manager) ReplyCard(ctx context.Context, cardID string, reply CardReply)
 // answer gives an agent the user's answer. Work that was to be checked is still
 // to be checked. No words are a plain yes.
 func (m *Manager) answer(ctx context.Context, agentID, words string, req SendRequest) error {
+	m.goesOnFrom(ctx, agentID, req.on)
 	m.mu.RLock()
 	goOn := m.goOn
 	m.mu.RUnlock()

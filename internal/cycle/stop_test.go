@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -552,5 +553,90 @@ func TestWhoeverIsFreeChecks(t *testing.T) {
 	}
 	if cards, _ := mgr.ListCards(context.Background(), true); len(cards) != 1 || cards[0].Kind == control.CardError {
 		t.Errorf("the user is told %+v", cards)
+	}
+}
+
+// "Darker", then "undo that" while it is built or checked: both are gone, and
+// nobody goes on with it.
+func TestUndoWhileCheckedWorkGoesOn(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	for _, during := range []string{"building", "verifying"} {
+		t.Run(during, func(t *testing.T) {
+			ctx, dir := context.Background(), t.TempDir()
+			file, busy := filepath.Join(dir, "a.txt"), make(chan string, 9)
+			var again atomic.Bool
+			mgr := control.NewManager("m", func(_ context.Context, s control.SpawnSpec, _ string) (control.WorkerHandle, error) {
+				check := s.Role == RoleVerifier
+				return ctxWorker(func(ctx context.Context, p string) (string, error) {
+					if !check {
+						text := "blue"
+						if again.Load() {
+							text = "dark"
+						}
+						_ = os.WriteFile(file, []byte(text), 0o600)
+					}
+					if again.Load() && check == (during == "verifying") {
+						busy <- "busy"
+						<-ctx.Done()
+						return "", ctx.Err()
+					}
+					return "built\nVERDICT: PASS", nil
+				}), nil
+			})
+			defer mgr.Stop(ctx, "all")
+			mgr.KeepCopies(&undo.Store{Dir: t.TempDir()}, nil)
+			mgr.SetProofHook(func(_ context.Context, _ control.AgentState, turn control.Turn) *control.WorkCard {
+				return &control.WorkCard{Headline: turn.Reply, DiffStat: turn.DiffStat}
+			})
+			eng := NewEngine(mgr, nil, &slowDisk{})
+			eng.pollDur = time.Millisecond
+			mgr.SetChecked(eng.Start, eng.GoOn, eng.Working)
+			is := func(want string) {
+				t.Helper()
+				if b, _ := os.ReadFile(file); string(b) != want {
+					t.Fatalf("the file says %q, want %q", b, want)
+				}
+			}
+			b, err := eng.Start(ctx, control.SpawnSpec{InitialPrompt: "g", Cwd: dir, Runner: "claude", Check: &control.Check{Runner: "claude"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			eventually(t, "an end", func() bool { return eng.Running() == 0 })
+			blue := eng.List()[0].FinalCardID
+			again.Store(true)
+			darker := func() {
+				t.Helper()
+				if _, err := mgr.ReplyCard(ctx, blue, control.CardReply{Text: "darker"}); err != nil {
+					t.Fatal(err)
+				}
+				<-busy
+				is("dark")
+			}
+			darker()
+			if c, err := mgr.ReplyCard(ctx, blue, control.CardReply{Action: "undo"}); err != nil || !c.Undone {
+				t.Fatalf("%+v, %v", c, err)
+			}
+			is("")
+			if n := eng.Running(); n != 0 {
+				t.Error("it is still worked on")
+			}
+			if _, err := mgr.ReplyCard(ctx, blue, control.CardReply{Action: "redo"}); err != nil {
+				t.Fatal(err)
+			}
+			is("blue")
+
+			// With another wish in it, it is more than that result.
+			darker()
+			if _, err := mgr.Send(ctx, b.ID, control.SendRequest{Prompt: "and add a shop"}); err != nil {
+				t.Fatal(err)
+			}
+			var no *control.UndoError
+			if _, err := mgr.ReplyCard(ctx, blue, control.CardReply{Action: "undo"}); !errors.As(err, &no) || !strings.Contains(no.Text, "being worked on") {
+				t.Errorf("%v", err)
+			}
+			is("dark")
+		})
 	}
 }

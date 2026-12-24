@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- "Undo that" while a changed result was still being built or checked by a second worker answered "say stop first". Now it stops both workers and takes back everything since you asked for the change, along with the result itself. If you asked for something else in the meantime, or the check has just come out, nothing is taken back and Axon says so. After a restart in the middle it still asks for "stop" first. Tried with pretend workers only.
+
 - "Undo" said just as the next result arrived got "I stopped, and took back what I had begun", though nothing was
   stopped or taken back. GitHub's slower machine showed it. An agent that is done and only packing up is now let
   finish, and the answer says what is true: nothing is changed yet, as this would lose the newer result.
