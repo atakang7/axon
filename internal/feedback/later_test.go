@@ -5,6 +5,8 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -13,6 +15,7 @@ import (
 
 	"github.com/atakang7/axon/v2/internal/control"
 	"github.com/atakang7/axon/v2/internal/stream"
+	"github.com/atakang7/axon/v2/internal/undo"
 )
 
 // farMachine is a real other machine that can go dark, and one that can go
@@ -89,10 +92,10 @@ func TestWordsForAComputerThatIsOffWaitForIt(t *testing.T) {
 			t.Fatalf("%+v, %v", got, err)
 		}
 	}
-	_, err := r.Say(ctx, Words{Text: "undo that", CardID: card.ID, Machine: "pc"})
+	_, err := r.Say(ctx, Words{Text: "undo it anyway", CardID: card.ID, Machine: "pc"})
 	var away *AwayError
 	if !errors.As(err, &away) {
-		t.Fatalf("an undo cannot wait, got %v", err)
+		t.Fatalf("that is about this moment only, got %v", err)
 	}
 
 	r = New(mesh) // restarted
@@ -278,4 +281,105 @@ func TestComingBackPassesTheWordsOn(t *testing.T) {
 			t.Fatal("the words never arrived")
 		}
 	}
+}
+
+// painter writes the last word it is told into a.txt.
+type painter struct{ dir string }
+
+func (painter) PID() int { return 1 }
+func (p painter) Step(_ context.Context, said string, _ func(string)) (string, error) {
+	word := said[strings.LastIndex(said, " ")+1:]
+	return "Wrote " + word, os.WriteFile(filepath.Join(p.dir, "a.txt"), []byte(word), 0o600)
+}
+func (painter) Configure(control.ConfigPatch) error { return nil }
+func (painter) Close() error                        { return nil }
+
+func TestAnUndoForAComputerThatIsOffWaitsForIt(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	ctx, dir := context.Background(), t.TempDir()
+	m := control.NewManager("pc", func(context.Context, control.SpawnSpec, string) (control.WorkerHandle, error) {
+		return painter{dir}, nil
+	})
+	m.KeepCopies(&undo.Store{Dir: t.TempDir()}, nil)
+	m.SetProofHook(func(_ context.Context, _ control.AgentState, turn control.Turn) *control.WorkCard {
+		return &control.WorkCard{Headline: turn.Reply}
+	})
+	t.Cleanup(func() { _ = m.Stop(ctx, "all") })
+	is := func(want string) {
+		t.Helper()
+		if b, _ := os.ReadFile(filepath.Join(dir, "a.txt")); string(b) != want {
+			t.Fatalf("the file says %q, want %q", b, want)
+		}
+	}
+	a, err := m.Spawn(ctx, control.SpawnSpec{Cwd: dir, InitialPrompt: "write blue"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var card control.WorkCard
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		cards, _ := m.ListCards(ctx, false)
+		if st, _ := m.Get(ctx, a.ID); len(cards) == 1 && st.Status == control.StatusIdle {
+			card = cards[0]
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("it never finished")
+		}
+	}
+	card.Machine = "pc"
+
+	far, mesh := awayFrom(t, m)
+	r := New(mesh)
+	r.Keep(stream.New(), filepath.Join(t.TempDir(), "waiting.json"))
+	r.Tell(card)
+	say := func(text string) {
+		t.Helper()
+		got, err := r.Say(ctx, Words{Text: text, CardID: card.ID, Machine: "pc"})
+		if err != nil || !got.Waiting {
+			t.Fatalf("%q: %+v, %v", text, got, err)
+		}
+	}
+	back := func(want string) {
+		t.Helper()
+		far.off.Store(false)
+		r.passOnAll(ctx)
+		n := r.news[len(r.news)-1]
+		if !strings.HasPrefix(n.Line, "pc is back.") || !strings.Contains(n.Line, want) || n.CardID != card.ID {
+			t.Fatalf("the user is told %+v, want %q", n, want)
+		}
+		if !r.Claim(n.ID) {
+			t.Fatal("it cannot be told")
+		}
+		far.off.Store(true)
+	}
+
+	far.off.Store(true)
+	say("undo that")
+	is("blue")
+	back("Undone. One file")
+	is("")
+
+	// Said while it is off, the second is about what the first will have done.
+	card.Undone = true
+	r.show(card)
+	say("bring it back")
+	say("undo that")
+	say("put it back")
+	back("It's back")
+	is("blue")
+
+	// What was changed since is not lost, and "anyway" is about that result.
+	say("undo that")
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("mine"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	back("undo it anyway")
+	is("mine")
+	far.off.Store(false)
+	if got, err := r.Say(ctx, Words{Text: "undo it anyway"}); err != nil || !strings.HasPrefix(got.Line, "Undone.") {
+		t.Fatalf("%+v, %v", got, err)
+	}
+	is("")
 }

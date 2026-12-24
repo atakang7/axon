@@ -33,10 +33,29 @@ type waiting struct {
 	At    time.Time         `json:"at"`
 }
 
-// canWait is whether an answer still means the same later. Taking something
-// back or stopping it is about this moment.
+// canWait is whether an answer still means the same later. Stopping is about
+// this moment, and "anyway" about the changes the user was just told of. A
+// plain undo can wait: it touches nothing that was changed since.
 func canWait(action string) bool {
-	return !strings.EqualFold(action, "stop") && !turns(action)
+	switch strings.ToLower(action) {
+	case "stop", "undo_anyway", "redo_anyway":
+		return false
+	}
+	return true
+}
+
+// willBeUndone is whether the result is undone once its machine has heard what
+// waits for it.
+func (r *Router) willBeUndone(c control.WorkCard) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	undone := c.Undone
+	for _, w := range r.waits {
+		if w.Card.ID == c.ID && strings.EqualFold(w.Card.Machine, c.Machine) && turns(w.Reply.Action) {
+			undone = strings.EqualFold(w.Reply.Action, "undo")
+		}
+	}
+	return undone
 }
 
 func (r *Router) loadWaiting() {
@@ -97,8 +116,9 @@ func (r *Router) dropFirst(machine string) {
 }
 
 // passOn gives a machine what was said to it while it was away, in the order it
-// was said. What arrives is not announced: the result will be. What the maker
-// does not take is, because the user counts on it.
+// was said. Words that arrive are not announced: the result will be. An undo is,
+// as nothing else tells of it, and so is what the maker does not take, because
+// the user counts on it.
 func (r *Router) passOn(ctx context.Context, machine string) {
 	r.passing.Lock()
 	defer r.passing.Unlock()
@@ -107,7 +127,7 @@ func (r *Router) passOn(ctx context.Context, machine string) {
 		if !ok {
 			return
 		}
-		_, err := r.work.Reply(ctx, w.Card.Machine, w.Card.ID, w.Reply)
+		got, err := r.work.Reply(ctx, w.Card.Machine, w.Card.ID, w.Reply)
 		var away *AwayError
 		if errors.As(err, &away) {
 			return
@@ -116,10 +136,23 @@ func (r *Router) passOn(ctx context.Context, machine string) {
 			return
 		}
 		r.dropFirst(machine)
-		if err != nil {
+		var no *control.UndoError
+		if errors.As(err, &no) {
+			r.turnedLater(w.Card, no.Text)
+		} else if err == nil && turns(w.Reply.Action) {
+			got.Machine = cmp.Or(got.Machine, w.Card.Machine)
+			r.turnedLater(got, r.turnedLine(w.Reply.Action, got))
+		} else if err != nil {
 			r.notTaken(w.Card.Machine, w.Card.Machine+" is back", "what you said about "+nameOf(w.Card)+" didn't get through", w.Reply.Text)
 		}
 	}
+}
+
+// turnedLater tells how an undo went that had to wait. What the user says next
+// is about that result.
+func (r *Router) turnedLater(c control.WorkCard, how string) {
+	r.publish(News{Line: c.Machine + " is back. About " + nameOf(c) + ": " + how, At: time.Now(), Asked: true,
+		Machine: c.Machine, CardID: c.ID, Project: c.Project, told: func() { r.show(c) }})
 }
 
 // notTaken says that a machine refused what waited until now.

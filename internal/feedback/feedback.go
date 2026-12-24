@@ -149,7 +149,7 @@ func (r *Router) Say(ctx context.Context, w Words) (Receipt, error) {
 		return Receipt{}, err
 	}
 	if w.Action == "" || strings.EqualFold(w.Action, "revise") {
-		if a := undoWords(w.Text, card.Undone); a != "" {
+		if a := undoWords(w.Text, r.willBeUndone(card)); a != "" {
 			w.Action = a
 		}
 	}
@@ -207,16 +207,9 @@ func (r *Router) Say(ctx context.Context, w Words) (Receipt, error) {
 		line = "Good."
 	case "stop":
 		line = "Stopped."
-	case "undo", "undo_anyway":
-		r.Tally.change(func(s *Trust) { s.Undone++ })
-		line = "Undone. One file is as it was before."
-		if n := got.UndoneFiles; n != 1 {
-			line = fmt.Sprintf("Undone. %d files are as they were before.", n)
-		}
-	case "redo", "redo_anyway":
-		if !got.Undone { // an older Axon there has the agent do it
-			r.Tally.change(func(s *Trust) { s.Undone = max(s.Undone-1, 0) })
-			line = "It's back, just as it was."
+	default:
+		if !later && turns(w.Action) {
+			line = r.turnedLine(w.Action, got)
 		}
 	}
 	if later {
@@ -240,6 +233,22 @@ func (r *Router) remember(speaker, text string) {
 	if r.Remember != nil {
 		r.Remember(speaker, text)
 	}
+}
+
+// turnedLine is what to say once a result was taken back or brought back.
+func (r *Router) turnedLine(action string, got control.WorkCard) string {
+	if strings.HasPrefix(strings.ToLower(action), "undo") {
+		r.Tally.change(func(s *Trust) { s.Undone++ })
+		if n := got.UndoneFiles; n != 1 {
+			return fmt.Sprintf("Undone. %d files are as they were before.", n)
+		}
+		return "Undone. One file is as it was before."
+	}
+	if got.Undone { // an older Axon there has the agent do it
+		return "On it."
+	}
+	r.Tally.change(func(s *Trust) { s.Undone = max(s.Undone-1, 0) })
+	return "It's back, just as it was."
 }
 
 // turns is whether the action takes a result back or brings it back.
