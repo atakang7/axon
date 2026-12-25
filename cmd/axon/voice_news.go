@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -67,7 +68,7 @@ func (userDesktop) Open(url string) { _ = desk.NewPlatformDesktop().OpenTarget(u
 // tellNews speaks each piece of news once the user is there, and opens a
 // result's page the first time it can be seen.
 func (j *voiceHub) tellNews(ctx context.Context, src newsSource, d newsDesk) {
-	opened := map[string]bool{}
+	var opened sync.Map
 	src.Listen(ctx, func(n feedback.News) {
 		if j.ctl == nil {
 			return
@@ -86,22 +87,31 @@ func (j *voiceHub) tellNews(ctx context.Context, src newsSource, d newsDesk) {
 		if n.Asked && age > longAfter && !strings.Contains(n.Line, n.At.Local().Format("15:04")) {
 			n.Line += " That was " + timers.When(n.At, time.Now()) + "."
 		}
-		show := n.URL != "" && !opened[n.URL]
-		opened[n.URL] = true
+		page := func(open bool) bool {
+			if _, seen := opened.Load(n.URL); seen || n.URL == "" {
+				return false
+			}
+			if open {
+				opened.Store(n.URL, true)
+				d.Open(n.URL)
+			}
+			return true
+		}
+		done := n.Project
+		if n.Question || n.Trouble || n.Asked || n.Answer {
+			done = ""
+		}
 		var held atomic.Bool
 		told := func(reached bool) {
 			if held.CompareAndSwap(true, false) {
 				src.Told(n.ID, reached)
 			}
 		}
-		j.ctl.post(vevent{kind: evSpeak, text: n.Line, shown: show, told: told, claim: func() bool {
+		j.ctl.post(vevent{kind: evSpeak, text: n.Line, page: page, done: done, told: told, claim: func() bool {
 			if !src.Hold(ctx, n.ID) {
 				return false
 			}
 			held.Store(true)
-			if show {
-				d.Open(n.URL)
-			}
 			return true
 		}})
 	})

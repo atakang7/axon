@@ -24,6 +24,8 @@ type News struct {
 	// Asked marks something the user asked to be told, such as a timer. It is
 	// told even while news is muted, and to a plugin that starts later.
 	Asked bool `json:"asked,omitempty"`
+	// Answer marks what they wanted to know: the line itself is the result.
+	Answer bool `json:"answer,omitempty"`
 
 	card control.WorkCard
 	told func()
@@ -37,7 +39,7 @@ const keepNews = 50
 func (r *Router) Tell(c control.WorkCard) News {
 	n := News{
 		Line: line(c), Question: c.Question != "", Trouble: c.Kind == control.CardError || c.VerifyStatus == "fail",
-		Machine: c.Machine, CardID: c.ID, Project: c.Project, URL: c.LiveURL, At: time.Now(), card: c,
+		Answer: c.Look, Machine: c.Machine, CardID: c.ID, Project: c.Project, URL: c.LiveURL, At: time.Now(), card: c,
 	}
 	for _, a := range c.Artifacts {
 		if a.Type == "image" {

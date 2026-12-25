@@ -3,6 +3,9 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -247,3 +250,61 @@ type oldNews struct{ n feedback.News }
 func (o oldNews) Listen(_ context.Context, each func(feedback.News)) { each(o.n) }
 func (oldNews) Hold(context.Context, int64) bool                     { return true }
 func (oldNews) Told(int64, bool)                                     {}
+
+// After a meeting the user hears how much is done and where, in one breath, and
+// in full only what they have to act on or wanted to know.
+func TestMuchThatFinishedIsToldInOneSentence(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	_, c := newWorld(t)
+	var mu sync.Mutex
+	var said []string
+	tts, busy := c.p.tts, make(chan struct{})
+	c.p.tts = func(ctx context.Context, text string, out func([]byte)) error {
+		mu.Lock()
+		said = append(said, text)
+		mu.Unlock()
+		<-busy // all of it has come before the first is over
+		return tts(ctx, text, out)
+	}
+	r := feedback.New(noWork{})
+	var ids []int64
+	tell := func(card control.WorkCard) int64 {
+		card.ID = fmt.Sprint("card-", len(ids))
+		ids = append(ids, r.Tell(card).ID)
+		return ids[len(ids)-1]
+	}
+	tell(control.WorkCard{Headline: "The blog has tags", Project: "blog"})
+	tell(control.WorkCard{Headline: "The cart is blue", Project: "shop", LiveURL: "http://localhost:1"})
+	tell(control.WorkCard{Headline: "Which logo", Project: "shop", Question: "The old or the new one?"})
+	tell(control.WorkCard{Headline: "The cart is fast", Project: "shop", LiveURL: "http://localhost:2"})
+	r.Claim(tell(control.WorkCard{Headline: "The phone told this", Project: "wiki"}))
+	tell(control.WorkCard{Headline: "Looked", Summary: "The docs have 12 pages", Project: "docs", Look: true})
+	tell(control.WorkCard{Headline: "The docs are shorter", Project: "docs"})
+	tell(control.WorkCard{Headline: "The blog is dark", Project: "blog"})
+
+	d := &fakeDesk{}
+	d.here.Store(true)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { (&voiceHub{ctl: c}).tellNews(ctx, routerSource{r}, d); close(done) }()
+	defer func() { cancel(); <-done }()
+	eventually(t, func() bool { return c.queued.Load() == int32(len(ids)-1) })
+	close(busy)
+	heard := func() []string { mu.Lock(); defer mu.Unlock(); return slices.Clone(said) }
+	eventually(t, func() bool { return len(heard()) >= 4 && c.get() == vIdle && c.queued.Load() == 0 })
+	got := heard()
+	if len(got) != 4 || !strings.Contains(got[0], "tags") || got[1] != "4 things are done in shop, docs and blog." ||
+		!strings.Contains(got[2], "old or the new") || !strings.Contains(got[3], "12 pages") {
+		t.Errorf("said %q", got)
+	}
+	for _, id := range ids {
+		if r.Claim(id) {
+			t.Errorf("%d would be told again", id)
+		}
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if len(d.opened) != 0 {
+		t.Errorf("pages opened in their face: %v", d.opened)
+	}
+}

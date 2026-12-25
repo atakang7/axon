@@ -130,6 +130,7 @@ const (
 	evGenDone
 	evPlayed
 	evQuit
+	evTell  // the news is ours to tell: say it (text)
 	evRenew // a newer axon is in place: make room for it once nobody needs this one
 )
 
@@ -138,11 +139,14 @@ type vevent struct {
 	op    uint64
 	text  string
 	err   error
-	told  func(reached bool) // ends a claim
-	claim func() bool        // news: asked right before it is spoken; false means the user has it
-	shown bool               // claiming it also shows it, so it reaches them without a speaker
+	told  func(reached bool)   // ends a claim
+	claim func() bool          // news: asked right before it is spoken; false means the user has it
+	page  func(open bool) bool // news: whether it has a page they have not seen yet, which reaches them without a speaker
+	done  string               // news that something is done there: enough to say when there is much of it
+	alone bool                 // news not to be told together with other news
 	pcm   []byte
 	pl    voicePlayer
+	ctx   context.Context
 	held  []heldWord // taken back, to be answered with text
 }
 
@@ -437,6 +441,12 @@ func (c *voiceCtl) handle(e vevent) {
 		c.queued.Store(int32(len(c.queue)))
 		if s == vIdle {
 			c.next()
+		}
+
+	case evTell:
+		if e.op == c.op && s == vGenerating {
+			c.line = vevent{text: e.text}
+			go c.generate(e.ctx, e.op, e.text)
 		}
 
 	case evAudio:
@@ -737,9 +747,25 @@ func (c *voiceCtl) next() {
 	}
 	e := c.queue[0]
 	c.queue = c.queue[1:]
+	news := []vevent{e}
+	if e.isDone() {
+		var rest []vevent
+		for _, q := range c.queue {
+			if q.isDone() {
+				news = append(news, q)
+			} else {
+				rest = append(rest, q)
+			}
+		}
+		if len(news) >= manyNews {
+			c.queue = rest
+		} else {
+			news = news[:1]
+		}
+	}
 	c.queued.Store(int32(len(c.queue)))
 	if e.claim != nil {
-		c.speakNews(e)
+		c.speakNews(news)
 		return
 	}
 	c.speak(e.text)
@@ -749,29 +775,75 @@ func (c *voiceCtl) next() {
 // muted one.
 var speakerEvery = 20 * time.Second
 
-// speakNews speaks a line unless the user got it elsewhere meanwhile.
+// manyNews is from how many finished things on they are told in one sentence.
+const manyNews = 3
+
+func (e vevent) isDone() bool { return e.claim != nil && e.done != "" && !e.alone }
+
+// oneBreath is what finished, in one sentence: how much and where. The rest is
+// known to whoever they ask.
+func oneBreath(news []vevent) string {
+	if len(news) == 1 {
+		return news[0].text
+	}
+	var where []string
+	for _, e := range news {
+		if !slices.Contains(where, e.done) {
+			where = append(where, e.done)
+		}
+	}
+	if n := len(where) - 1; n > 0 {
+		where = []string{strings.Join(where[:n], ", "), where[n]}
+	}
+	return fmt.Sprintf("%d things are done in %s.", len(news), strings.Join(where, " and "))
+}
+
+// speakNews speaks news unless the user got it elsewhere meanwhile.
 // Without a speaker, or with a muted one, it is not taken from a place that can reach them, and said
 // here once there is one.
-func (c *voiceCtl) speakNews(e vevent) {
-	c.telling = e.told
-	c.say(e.text, func(ctx context.Context, op uint64) {
+func (c *voiceCtl) speakNews(news []vevent) {
+	told := func(reached bool) {
+		for _, e := range news {
+			e.told(reached)
+		}
+	}
+	c.telling = told
+	c.say(oneBreath(news), func(ctx context.Context, op uint64) {
 		pl, err := c.p.newPlayer(voiceSpeakRate)
 		if err == nil {
 			pl.stop()
 		}
-		if !e.shown && (err != nil || c.p.muted != nil && c.p.muted()) {
-			time.AfterFunc(speakerEvery, func() { c.post(e) })
+		one := len(news) == 1
+		if silent := err != nil || c.p.muted != nil && c.p.muted(); silent && !(one && news[0].hasPage()) {
+			for _, e := range news {
+				if e.alone = e.hasPage(); e.alone { // seen, then
+					c.post(e)
+				} else {
+					time.AfterFunc(speakerEvery, func() { c.post(e) })
+				}
+			}
 			c.post(vevent{kind: evGenDone, op: op})
 			return
 		}
-		if !e.claim() || ctx.Err() != nil {
-			e.told(false)
+		var ours []vevent
+		for _, e := range news {
+			if e.claim() {
+				ours = append(ours, e)
+			}
+		}
+		if len(ours) == 0 || ctx.Err() != nil {
+			told(false)
 			c.post(vevent{kind: evGenDone, op: op})
 			return
 		}
-		c.generate(ctx, op, e.text)
+		if one && news[0].hasPage() { // many at once would bury the screen
+			news[0].page(true)
+		}
+		c.post(vevent{kind: evTell, op: op, ctx: ctx, text: oneBreath(ours)})
 	})
 }
+
+func (e vevent) hasPage() bool { return e.page != nil && e.page(false) }
 
 func (c *voiceCtl) speak(text string) {
 	c.say(text, func(ctx context.Context, op uint64) { c.generate(ctx, op, text) })
