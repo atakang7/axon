@@ -27,7 +27,7 @@ type News struct {
 
 	card control.WorkCard
 	told func()
-	late bool // from before a restart, it did not reach the user, or nobody was there to tell them
+	late bool // from before a restart, it did not reach the user, or nobody was there or allowed to tell them
 }
 
 // keepNews is how much a listener that was away can catch up on.
@@ -196,7 +196,8 @@ func (r *Router) Latest() int64 {
 }
 
 // Listen calls each for all news after the given ID, in order, until ctx ends
-// or each fails, except what the user wants no news of. A slow listener misses nothing that is still kept, and a new
+// or each fails. What came while the user wanted quiet comes once they no
+// longer do. A slow listener misses nothing that is still kept, and a new
 // one also gets what the user asked to be told, or what was held up by a restart
 // or came while nobody listened, and has not heard.
 func (r *Router) Listen(ctx context.Context, after int64, each func(News) error) error {
@@ -209,30 +210,74 @@ func (r *Router) Listen(ctx context.Context, after int64, each func(News) error)
 		delete(r.subs, wake)
 		r.mu.Unlock()
 	}()
+	held := map[int64]bool{} // until the quiet ends
 	for first := true; ; first = false {
 		r.mu.Lock()
 		var fresh []News
 		for _, n := range r.news {
-			if n.ID > after || (first && (n.Asked || n.late) && !r.claimed[n.ID]) {
+			if n.ID > after || (held[n.ID] || first && (n.Asked || n.late)) && !r.claimed[n.ID] {
 				fresh = append(fresh, n)
 			}
 		}
 		r.mu.Unlock()
 		quiet := len(fresh) > 0 && r.Quiet != nil && r.Quiet()
+		if !quiet && len(held) > 0 {
+			fresh = r.stillNews(ctx, fresh, held)
+			clear(held)
+		}
 		for _, n := range fresh {
-			if n.Asked || !quiet {
-				if err := each(n); err != nil {
-					return err
-				}
+			if quiet && !n.Asked {
+				held[n.ID] = true
+			} else if err := each(n); err != nil {
+				return err
 			}
 			after = max(after, n.ID)
 		}
+		var look <-chan time.Time
+		if len(held) > 0 {
+			r.holdBack(held)
+			look = time.After(quietEvery)
+		}
 		select {
+		case <-look:
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-wake:
 		}
 	}
+}
+
+// quietEvery is how often a listener with news held back looks whether the user
+// still wants quiet. They may have ended it on any of their machines.
+const quietEvery = 2 * time.Second
+
+// holdBack keeps news for whoever listens next, should this listener end first.
+func (r *Router) holdBack(held map[int64]bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for i := range r.news {
+		if held[r.news[i].ID] {
+			r.news[i].late = true
+		}
+	}
+}
+
+// stillNews leaves out what was held back until it was too old, or until the
+// user had answered it.
+func (r *Router) stillNews(ctx context.Context, all []News, held map[int64]bool) []News {
+	answered := map[string]bool{}
+	for _, c := range r.work.Cards(ctx) {
+		answered[placeOf(c)] = c.Status != "" && c.Status != control.CardOpen
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.DeleteFunc(all, func(n News) bool {
+		over := held[n.ID] && (time.Since(n.At) > StillNews || n.CardID != "" && answered[placeOf(n.card)])
+		if over {
+			r.claimed[n.ID] = true
+		}
+		return over
+	})
 }
 
 // line says a result the way a person would: what it is about, what is true

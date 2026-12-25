@@ -104,8 +104,9 @@ type Router struct {
 	// Page gives a result's page the address the user should open. Optional;
 	// set it before use.
 	Page func(machine, live string) string
-	// Quiet is true while the user wants to hear only what they asked for. It
-	// holds for every plugin. Optional; set it before use.
+	// Quiet is true while the user wants to hear only what they asked for. The
+	// rest waits until they no longer do. It holds for every plugin. Optional;
+	// set it before use.
 	Quiet func() bool
 	// Tally counts how often "done" was true. Optional; set it before use.
 	Tally *Tally

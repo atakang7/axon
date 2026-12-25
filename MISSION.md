@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- "Be quiet" no longer throws results away. What finished while you wanted quiet was skipped for good, so after a meeting you never heard that the shop was done, or that a worker had been waiting for your answer all along. It now waits, and comes by itself within seconds of you ending the quiet, on whichever machine or phone you end it. What you already answered meanwhile, or what is older than three days, is left out. Timers still ring at once.
+
 - A result is no longer lost because you began to talk in the same instant. Axon starts "The shop is..." just as you press the talk key: that counted as told, so nobody ever heard how the shop went. Less than a second of it now counts as not heard, and it is told again once you are done.
 
 - Talking again no longer costs you what you said first. "Make it blue", and two seconds later "and run the tests": if the first was still being written down, it was thrown away without a word. Now both are heard as one, and if Axon was already thinking about the first, it is told that nothing of it was done yet. A shortcut on the talk key, a cough or a dead microphone lets the first wish go on, and if it was partly done already you are told so instead of it being done twice.
