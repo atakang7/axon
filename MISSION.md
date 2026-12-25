@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- Work asked for once also waits for its project. A computer that came back before its disk was in used to refuse it, and the user had to say it all again. Now they hear once that the project isn't found and that the work starts by itself once it is there; the list of what waits says so too, and it can be stopped like any other. A project that never comes back keeps the work waiting until the user stops it.
+
 - "Every morning" also survives a project that can't be found that day, on a disk that isn't plugged in, say. The routine stays on the computer that heard it, the user is told once and hears when it is tried again, and it goes over as soon as the project is there. A project that is gone for good is told about at each of its hours until the user stops the routine.
 
 - What is said last is now always the newest in the shared memory. Windows' clock stands still for moments; when the same thing was written twice in one of them, the second got a time slightly ahead, and what came next looked older than it. That is why something just forgotten could still be brought up, and why the first repair of it (counting equal times) was not enough: Windows failed the same test again.

@@ -197,13 +197,40 @@ func TestWaitingWorkCanBeStoppedAndRefused(t *testing.T) {
 	}
 	s.say(t, fixIt)
 	s.lab.off.Store(false)
-	s.lab.empty.Store(true)
+	s.lab.refuses.Store(true)
 	no := s.back(t)
-	if len(no) != 1 || no[0].Machine != "lab" || no[0].Prompt != "fix the cart" || len(agents(t, s.pc)) != 0 {
+	if len(no) != 1 || no[0].Waits || no[0].Machine != "lab" || no[0].Prompt != "fix the cart" || len(agents(t, s.pc)) != 0 {
 		t.Fatalf("%+v", no)
 	}
 	if n := len(agents(t, s.lab)); n != 0 {
-		t.Fatal("it was started without its project")
+		t.Fatal("it was started all the same")
+	}
+}
+
+// A computer that wakes before its disk is in does not lose what was asked for.
+func TestWorkWaitsForItsProjectToBeThere(t *testing.T) {
+	for _, what := range []string{fixIt, strings.Replace(fixIt, `"spawn"`, `"spawn","seconds":1`, 1)} {
+		s := newShopIsAway(t)
+		s.lab.off.Store(true)
+		s.say(t, what)
+		time.Sleep(1200 * time.Millisecond)
+		s.lab.off.Store(false)
+		s.lab.empty.Store(true)
+		no := s.back(t)
+		kept := agents(t, s.pc)
+		if len(no) != 1 || !no[0].Waits || !strings.Contains(no[0].Err.Error(), "my shop") || len(kept) != 1 || len(agents(t, s.lab)) != 0 {
+			t.Fatalf("%s: told %+v, kept %+v", what, no, kept)
+		}
+		if !strings.Contains(kept[0].CurrentStep, "finds the project") {
+			t.Errorf("it says it waits for something else: %s", kept[0].CurrentStep)
+		}
+		if again := s.back(t); len(again) != 0 {
+			t.Errorf("told again: %+v", again)
+		}
+		s.lab.empty.Store(false)
+		if no := s.back(t); len(no) != 0 || len(agents(t, s.lab)) != 1 || len(agents(t, s.pc)) != 0 {
+			t.Errorf("%s: the project is back, but the work did not start: %+v", what, no)
+		}
 	}
 }
 

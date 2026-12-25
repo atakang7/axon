@@ -50,3 +50,24 @@ func TestWorkStartsByItselfAtItsTime(t *testing.T) {
 		t.Errorf("for tomorrow: %+v", left)
 	}
 }
+
+// Whoever hears that work couldn't start also hears whether they have to do
+// anything about it.
+func TestWhatHappensNextIsSaid(t *testing.T) {
+	for then, w := range map[string]control.NotTaken{
+		"It starts by itself once the project is there.": {Waits: true},
+		"It tries again ":                {Waits: true, Next: time.Now().Add(time.Hour)},
+		"Say it again as something new.": {},
+	} {
+		w.Machine, w.Name, w.Prompt, w.Err = "lab", "my shop", "fix the cart", errors.New("no disk")
+		work, _ := shopAndBlog(t)
+		r, heard := New(work), ""
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		r.notStarted("lab is back", w)
+		_ = r.Listen(ctx, 0, func(n News) error { heard = n.Line; cancel(); return nil })
+		cancel()
+		if !strings.Contains(heard, `my shop couldn't start (no disk): "fix the cart". `+then) {
+			t.Errorf("want %q, heard %q", then, heard)
+		}
+	}
+}

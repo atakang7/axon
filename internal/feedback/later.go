@@ -230,7 +230,10 @@ func (r *Router) notStarted(now string, w control.NotTaken) {
 		what += " (" + firstLine(why, 120) + ")"
 	}
 	then := "Say it again as something new."
-	if !w.Next.IsZero() {
+	if w.Waits {
+		then = "It starts by itself once the project is there."
+	}
+	if w.Next.After(time.Now()) {
 		then = "It tries again " + w.Next.Local().Format("Monday at 15:04") + "."
 	}
 	r.notDone(w.Machine, what, w.Prompt, then)

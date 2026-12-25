@@ -193,6 +193,9 @@ func (m *Manager) laterState(w laterWork) AgentState {
 		name = w.Spec.Project
 	}
 	when := "when " + w.Spec.Machine + " is back"
+	if w.Told {
+		when = "when " + w.Spec.Machine + " finds the project"
+	}
 	if w.Due.After(time.Now()) {
 		at := "at " + clock(w.Due)
 		if m.isHere(w.Spec.Machine) {
@@ -281,7 +284,14 @@ type NotTaken struct {
 	Machine, Name, Prompt string
 	Err                   error
 	Next                  time.Time // when it is tried again by itself, if ever
+	Waits                 bool      // it starts by itself once its project is there
 }
+
+// noProject says that a machine doesn't have the project now: its disk isn't in
+// yet, or the folder moved.
+type noProject string
+
+func (p noProject) Error() string { return fmt.Sprintf("it doesn't find the project %q", string(p)) }
 
 // Back is called while a machine answers. It learns what is on it, and hands
 // over what waited for it. Work handed over twice starts once, by its key, so an
@@ -348,11 +358,11 @@ func (m *Manager) Back(ctx context.Context, machine string, there *HTTPClient) (
 		if Unanswered(err) {
 			return refused // away again
 		}
-		if errors.Is(err, ErrNotFound) && w.Spec.Every != "" {
-			// A disk that isn't in today, a folder that moved: it is no reason
-			// to end what comes back every day.
+		if errors.As(err, new(noProject)) {
+			// No reason to let go of what the user asked for. They hear it once,
+			// and again when a day is missed.
 			stays[w.ID] = true
-			if missed := !w.Due.After(time.Now()); missed || !w.Told {
+			if missed := w.Spec.Every != "" && !w.Due.After(time.Now()); missed || !w.Told {
 				if next = w.Due; missed {
 					next = timers.Next(w.Due, time.Now(), w.Spec.Every)
 				}
@@ -364,7 +374,7 @@ func (m *Manager) Back(ctx context.Context, machine string, there *HTTPClient) (
 					}
 					return all
 				})
-				refused = append(refused, NotTaken{machine, m.laterState(w).Name, m.laterState(w).LastUserInput, err, next})
+				refused = append(refused, NotTaken{machine, m.laterState(w).Name, m.laterState(w).LastUserInput, err, next, true})
 			}
 			continue
 		}
@@ -372,7 +382,7 @@ func (m *Manager) Back(ctx context.Context, machine string, there *HTTPClient) (
 			return slices.DeleteFunc(all, func(o laterWork) bool { return o.ID == w.ID })
 		})
 		if err != nil {
-			refused = append(refused, NotTaken{machine, m.laterState(w).Name, m.laterState(w).LastUserInput, err, next})
+			refused = append(refused, NotTaken{machine, m.laterState(w).Name, m.laterState(w).LastUserInput, err, next, false})
 		}
 	}
 	return refused
@@ -482,7 +492,7 @@ func (m *Manager) startThere(ctx context.Context, there *HTTPClient, w laterWork
 			}
 			spec.Cwd = p.Path
 		default:
-			return next, fmt.Errorf("%w: project %q", ErrNotFound, spec.Project)
+			return next, noProject(spec.Project)
 		}
 	}
 	spec.NewProject, spec.Tell = false, ""
@@ -651,7 +661,7 @@ func (m *Manager) StartDue(ctx context.Context) (refused []NotTaken) {
 			return all
 		})
 		if err != nil {
-			refused = append(refused, NotTaken{m.machine, m.laterState(w).Name, w.Spec.InitialPrompt, err, next})
+			refused = append(refused, NotTaken{m.machine, m.laterState(w).Name, w.Spec.InitialPrompt, err, next, false})
 		}
 	}
 	return refused
