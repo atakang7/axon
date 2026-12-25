@@ -341,8 +341,18 @@ func (r *repo) changed(ctx context.Context, from, to string) ([]string, error) {
 }
 
 // put makes the given files what they are in a copy, and removes those that
-// are not in it.
+// are not in it. On Windows a file that another program reads (an editor, a
+// virus scan) can't be changed for a moment, so it tries for two seconds.
 func (r *repo) put(ctx context.Context, tree string, files []string) error {
+	err := r.putOnce(ctx, tree, files)
+	for end := time.Now().Add(2 * time.Second); err != nil && ctx.Err() == nil && time.Now().Before(end); {
+		time.Sleep(50 * time.Millisecond)
+		err = r.putOnce(ctx, tree, files)
+	}
+	return err
+}
+
+func (r *repo) putOnce(ctx context.Context, tree string, files []string) error {
 	out, err := r.git(ctx, nil, "ls-tree", "-r", "-z", "--name-only", tree)
 	if err != nil {
 		return err

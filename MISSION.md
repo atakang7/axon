@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- An undo no longer gives up because a file is in use for a moment. On GitHub's Windows machine "undo that" failed once: another program was just reading the file, and Windows doesn't let such a file be removed. On a PC with an editor and a virus scan that is everyday. Undo and redo now try for two seconds before they say it can't be done.
+
 - What Axon holds on to, it no longer lets go of after three hours. "Your credit has run out, I'm holding on to that, and do it once there is credit again" was not true over night: after three hours the wish was dropped and had to be said again. Now it is held until the model answers or the user says stop. The model already hears how old each wish is and leaves out what makes no sense any more; it now also hears the day and hour, so "tonight" means that night. A rule and its wording are gone.
 
 - Work that can't start at its time keeps trying. "Tonight at three, update the shop" met a Claude that was signed out or just being updated, was thrown away, and in the morning the user read "say it again as something new". Until now only a missing folder let work wait; every other reason ended it, and a test said so on purpose. Now it stays in the list, here and when it waited for another machine, the user hears once why and that it goes on by itself, and it is tried again at the next two looks, then ever more rarely, down to once an hour. "Stop" lets it go, "start it now" tries at once. Work that comes back every day still has its next time instead, and an Axon too old for set times is still a reason to stop.

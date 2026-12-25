@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 type folder struct {
@@ -217,5 +218,42 @@ func TestWhatIsNotAProjectIsNotCopied(t *testing.T) {
 	}
 	if _, err := s.Save(context.Background(), big.dir); !errors.Is(err, ErrTooBig) {
 		t.Errorf("big: %v", err)
+	}
+}
+
+// Another program holds the files for a moment, which on Windows is enough to
+// keep them from being changed.
+func TestAFileInUseForAMomentIsStillTakenBack(t *testing.T) {
+	ctx := context.Background()
+	s, f, save := setup(t)
+	f.put("a.txt", "one")
+	before := save()
+	f.put("a.txt", "two")
+	f.put("new.txt", "new")
+	after := save()
+	for _, name := range []string{"a.txt", "new.txt"} {
+		held, err := os.Open(filepath.Join(f.dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		time.AfterFunc(time.Second, func() { _ = held.Close() })
+	}
+	if _, err := s.Undo(ctx, f.dir, before, after, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.all(); len(got) != 1 || got["a.txt"] != "one" {
+		t.Errorf("%v", got)
+	}
+
+	// The same where only a folder with something in it can't be removed.
+	f.put("new.txt/in it", "")
+	time.AfterFunc(300*time.Millisecond, func() { _ = os.Remove(filepath.Join(f.dir, "new.txt", "in it")) })
+	r, err := s.open(ctx, f.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.lock.Unlock()
+	if err := r.put(ctx, before, []string{"new.txt"}); err != nil {
+		t.Error(err)
 	}
 }
