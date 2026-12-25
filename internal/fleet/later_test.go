@@ -30,6 +30,7 @@ type onOff struct {
 	empty     atomic.Bool
 	slow      atomic.Bool
 	refuses   atomic.Bool // no worker can start
+	noDisk    atomic.Bool // the folder isn't there
 }
 
 func startsNow(t *testing.T, m *onOff) []control.AgentState {
@@ -44,6 +45,9 @@ func newOnOff(t *testing.T, name, project string, peers func() []control.PeerNod
 	t.Helper()
 	m := &onOff{}
 	m.Manager = control.NewManager(name, func(context.Context, control.SpawnSpec, string) (control.WorkerHandle, error) {
+		if m.noDisk.Load() {
+			return nil, fmt.Errorf("%w: /there/my-shop", control.ErrNoFolder)
+		}
 		if m.refuses.Load() {
 			return nil, errors.New("codex is signed out")
 		}
@@ -231,6 +235,43 @@ func TestWorkWaitsForItsProjectToBeThere(t *testing.T) {
 		if no := s.back(t); len(no) != 0 || len(agents(t, s.lab)) != 1 || len(agents(t, s.pc)) != 0 {
 			t.Errorf("%s: the project is back, but the work did not start: %+v", what, no)
 		}
+	}
+}
+
+// The time has come, but the disk with the folder isn't in yet.
+func TestWorkAtItsTimeWaitsForItsFolder(t *testing.T) {
+	s := newShopIsAway(t)
+	if err := s.lab.KeepLater(filepath.Join(t.TempDir(), "later.json")); err != nil {
+		t.Fatal(err)
+	}
+	s.say(t, inASecond)
+	s.lab.noDisk.Store(true)
+	time.Sleep(1100 * time.Millisecond)
+	no := s.lab.StartDue(t.Context())
+	kept := agents(t, s.lab)
+	if len(no) != 1 || !no[0].Waits || len(kept) != 1 || !strings.Contains(kept[0].CurrentStep, "finds the project") {
+		t.Fatalf("told %+v, kept %+v", no, kept)
+	}
+	startsNow(t, s.lab) // told once
+	s.lab.noDisk.Store(false)
+	if a := startsNow(t, s.lab); len(a) != 1 || a[0].Kind != "" {
+		t.Errorf("the disk is in, but the work did not start: %+v", a)
+	}
+}
+
+// The other computer knows the project, but not yet its folder.
+func TestHandedOverWorkWaitsForItsFolder(t *testing.T) {
+	s := newShopIsAway(t)
+	s.lab.off.Store(true)
+	s.say(t, fixIt)
+	s.lab.off.Store(false)
+	s.lab.noDisk.Store(true)
+	if no := s.back(t); len(no) != 1 || !no[0].Waits || len(agents(t, s.pc)) != 1 {
+		t.Fatalf("told %+v", no)
+	}
+	s.lab.noDisk.Store(false)
+	if no := s.back(t); len(no) != 0 || len(agents(t, s.lab)) != 1 || len(agents(t, s.pc)) != 0 {
+		t.Errorf("the disk is in, but the work did not start: %+v", no)
 	}
 }
 

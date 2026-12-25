@@ -51,7 +51,7 @@ type laterWork struct {
 	Spec SpawnSpec `json:"spec"`
 	At   time.Time `json:"at"`
 	Due  time.Time `json:"due,omitzero"`   // not before this
-	Told bool      `json:"told,omitempty"` // the user knows that its project isn't there
+	Told bool      `json:"told,omitempty"` // the user knows that its folder isn't there
 }
 
 // KeepLater lets work wait for machines that are away, across restarts.
@@ -203,7 +203,7 @@ func (m *Manager) laterState(w laterWork) AgentState {
 		} else {
 			when = at + ", if " + w.Spec.Machine + " is back by then"
 		}
-	} else if m.isHere(w.Spec.Machine) {
+	} else if m.isHere(w.Spec.Machine) && !w.Told {
 		when = "now"
 	}
 	when += timers.Then(w.Spec.Every)
@@ -287,12 +287,6 @@ type NotTaken struct {
 	Waits                 bool      // it starts by itself once its project is there
 }
 
-// noProject says that a machine doesn't have the project now: its disk isn't in
-// yet, or the folder moved.
-type noProject string
-
-func (p noProject) Error() string { return fmt.Sprintf("it doesn't find the project %q", string(p)) }
-
 // Back is called while a machine answers. It learns what is on it, and hands
 // over what waited for it. Work handed over twice starts once, by its key, so an
 // answer lost on the way costs nothing.
@@ -358,7 +352,7 @@ func (m *Manager) Back(ctx context.Context, machine string, there *HTTPClient) (
 		if Unanswered(err) {
 			return refused // away again
 		}
-		if errors.As(err, new(noProject)) {
+		if errors.Is(err, ErrNoFolder) && next.IsZero() { // its disk isn't in yet, or it moved
 			// No reason to let go of what the user asked for. They hear it once,
 			// and again when a day is missed.
 			stays[w.ID] = true
@@ -492,7 +486,7 @@ func (m *Manager) startThere(ctx context.Context, there *HTTPClient, w laterWork
 			}
 			spec.Cwd = p.Path
 		default:
-			return next, noProject(spec.Project)
+			return next, fmt.Errorf("it doesn't find the project %q: %w", spec.Project, ErrNoFolder)
 		}
 	}
 	spec.NewProject, spec.Tell = false, ""
@@ -578,7 +572,7 @@ func (m *Manager) move(ctx context.Context, id string, in time.Duration) (AgentS
 				all = append(all, once)
 				w = &all[len(all)-1]
 			}
-			w.Due = time.Now().Add(in)
+			w.Due, w.Told = time.Now().Add(in), false
 			w.Spec.Every = timers.Settle(w.Spec.Every, w.Due)
 			got := *w
 			moved = &got
@@ -649,10 +643,17 @@ func (m *Manager) StartDue(ctx context.Context) (refused []NotTaken) {
 		if ctx.Err() != nil {
 			return refused
 		}
+		// Its disk may only not be in yet: asked for once, it waits for its folder.
+		waits := errors.Is(err, ErrNoFolder) && w.Spec.Every == ""
+		if waits && w.Told {
+			continue
+		}
 		var next time.Time
 		_ = l.change(func(all []laterWork) []laterWork {
 			i := slices.IndexFunc(all, func(o laterWork) bool { return o.ID == w.ID })
-			if i >= 0 && w.Spec.Every != "" {
+			if i >= 0 && waits {
+				all[i].Told = true
+			} else if i >= 0 && w.Spec.Every != "" {
 				next = timers.Next(w.Due, now, w.Spec.Every)
 				all[i].Due, all[i].Spec.Key = next, NewKey()
 			} else if i >= 0 {
@@ -661,7 +662,7 @@ func (m *Manager) StartDue(ctx context.Context) (refused []NotTaken) {
 			return all
 		})
 		if err != nil {
-			refused = append(refused, NotTaken{m.machine, m.laterState(w).Name, w.Spec.InitialPrompt, err, next, false})
+			refused = append(refused, NotTaken{m.machine, m.laterState(w).Name, w.Spec.InitialPrompt, err, next, waits})
 		}
 	}
 	return refused

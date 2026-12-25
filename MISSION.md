@@ -172,6 +172,10 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- Work whose time had come was dropped when its folder wasn't there yet: a disk still locked or not plugged in was enough to lose "do it tonight". It now stays, the user hears it once, and it starts within half a minute of the folder being there. The same holds for work handed to another computer that knows the project but not yet its folder. A project that isn't found and a folder that isn't there are now one kind of trouble in the code, not two.
+
+- The Linux tests failed once because two pretend computers in a test were given the same port, so the second took the first for itself and stayed quiet. Only the test was wrong; no two machines of a test share a port now.
+
 - Work asked for once also waits for its project. A computer that came back before its disk was in used to refuse it, and the user had to say it all again. Now they hear once that the project isn't found and that the work starts by itself once it is there; the list of what waits says so too, and it can be stopped like any other. A project that never comes back keeps the work waiting until the user stops it.
 
 - "Every morning" also survives a project that can't be found that day, on a disk that isn't plugged in, say. The routine stays on the computer that heard it, the user is told once and hears when it is tried again, and it goes over as soon as the project is there. A project that is gone for good is told about at each of its hours until the user stops the routine.

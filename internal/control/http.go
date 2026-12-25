@@ -320,6 +320,9 @@ func (c *HTTPClient) do(ctx context.Context, method, path string, in, out any) e
 			}
 			return &no
 		}
+		if _, where, no := strings.Cut(string(msg), ErrNoFolder.Error()); no {
+			return fmt.Errorf("%w%s", ErrNoFolder, strings.TrimSpace(where))
+		}
 		return fmt.Errorf("control %s %s: %d %s", method, path, resp.StatusCode, strings.TrimSpace(string(msg)))
 	}
 	if out != nil && resp.StatusCode != http.StatusNoContent {
