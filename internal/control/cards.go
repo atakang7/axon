@@ -1,6 +1,7 @@
 package control
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -49,6 +50,7 @@ type WorkCard struct {
 
 	ID           string     `json:"id"`
 	AgentID      string     `json:"agent_id,omitempty"`
+	Name         string     `json:"name,omitempty"` // what the agent was called, for when it is gone
 	Runner       string     `json:"runner,omitempty"`
 	Project      string     `json:"project,omitempty"`
 	Cwd          string     `json:"cwd,omitempty"`
@@ -79,6 +81,12 @@ type WorkCard struct {
 	CycleID      string     `json:"cycle_id,omitempty"`
 	CreatedAt    time.Time  `json:"created_at"`
 	ResolvedAt   *time.Time `json:"resolved_at,omitempty"`
+}
+
+// Of says whether the user can mean this result by whoever made it or what it
+// is about.
+func (c WorkCard) Of(said string) bool {
+	return c.AgentID == said || SameName(c.Name, said) || About(said, c.Project, c.Cwd)
 }
 
 // CardReply is a human response to a WorkCard from any surface (Voice or UI).
@@ -117,10 +125,11 @@ func (m *Manager) PublishCard(_ context.Context, card WorkCard) (WorkCard, error
 		card.Machine = m.machine
 	}
 	card.Status = CardOpen
-	if w, err := m.resolve(card.AgentID); err == nil && card.AgentID != "" && card.CycleID == "" {
+	if w, err := m.resolve(card.AgentID); err == nil && card.AgentID != "" {
 		w.mu.Lock()
+		card.Name = cmp.Or(card.Name, w.state.Name)
 		// Interrupting, too: something new was said just as the step ended.
-		if s := w.state.Status; w.state.Round && (s == StatusWorking || s == StatusInterrupting) {
+		if s := w.state.Status; card.CycleID == "" && w.state.Round && (s == StatusWorking || s == StatusInterrupting) {
 			card.Status = CardRound
 		}
 		w.mu.Unlock()
@@ -383,7 +392,7 @@ func (m *Manager) deliver(ctx context.Context, card WorkCard, reply CardReply) (
 		return "", err
 	}
 	next, err := m.Spawn(ctx, SpawnSpec{
-		Name:          card.Project,
+		Name:          cmp.Or(card.Name, card.Project),
 		Runner:        card.Runner,
 		Project:       card.Project,
 		Cwd:           card.Cwd,

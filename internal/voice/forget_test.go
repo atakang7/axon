@@ -60,7 +60,8 @@ func TestWhatTheUserAsksToForgetStaysForgotten(t *testing.T) {
 // "Do you remember" does not dig up what the user asked to forget, until they
 // tell it again. What is only done is no secret.
 func TestRememberingLeavesOutWhatWasForgotten(t *testing.T) {
-	e := persona.Open(stream.New(), t.TempDir(), "", nil)
+	known := stream.New()
+	e := persona.Open(known, t.TempDir(), "", nil)
 	b := &Brain{Persona: e}
 	e.RecordFold("They had coffee with Ada.", []string{"Likes Ada", "Drinks coffee"})
 	e.RecordFold("", []string{"likes ada"})
@@ -85,6 +86,10 @@ func TestRememberingLeavesOutWhatWasForgotten(t *testing.T) {
 	got := recall()
 	if len(got.Episodes) != 1 || fmt.Sprint(got.Episodes[0].Facts) != "[Drinks coffee]" || fmt.Sprint(got.Forgotten) != "[Likes Ada]" {
 		t.Errorf("remembers %+v", got)
+	}
+	// A slow clock gives a summary and what is forgotten right after it one time.
+	if s := known.All("talk/forgotten/"); len(s) != 1 || len(persona.Forgotten(known, s[0].At)) != 1 {
+		t.Errorf("forgotten at the same moment is missed: %+v", s)
 	}
 	if err := e.Dossier.Upsert("people", "crush", "likes Ada"); err != nil {
 		t.Fatal(err)

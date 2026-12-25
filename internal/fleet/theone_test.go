@@ -55,9 +55,14 @@ func TestAComputerByItsSpokenName(t *testing.T) {
 }
 
 // "Make it green too", after whoever made it is gone, goes on from what they
-// made: the new worker knows the result the user is talking about.
+// made: the new worker knows the result the user is talking about, whether they
+// name the work or whoever did it.
 func TestAddingToAResultGoesOnFromIt(t *testing.T) {
-	for _, off := range []bool{false, true} {
+	for i, said := range []string{"my shop", "my shop", "Cart Fixer", "Cart Fixer"} {
+		off, on, byName := i%2 == 1, "", i > 1
+		if byName {
+			on = "lab" // a name alone doesn't say which computer is off
+		}
 		s := newShopIsAway(t)
 		r := feedback.New(feedback.Mesh{Manager: s.pc.Manager})
 		s.Feedback = r
@@ -75,7 +80,7 @@ func TestAddingToAResultGoesOnFromIt(t *testing.T) {
 			// Nobody can ask that computer what it made: it waits as new work.
 			s.lab.off.Store(true)
 		}
-		out, line := s.say(t, `{"action":"steer","agent_id":"my shop","prompt":"make it green too"}`)
+		out, line := s.say(t, `{"action":"steer","machine":"`+on+`","agent_id":"`+said+`","prompt":"make it green too"}`)
 		if strings.Contains(line, "FAILED") {
 			t.Fatal(off, out, line)
 		}
@@ -85,10 +90,10 @@ func TestAddingToAResultGoesOnFromIt(t *testing.T) {
 		}
 		a := agents(t, s.lab)
 		knows := "The cart has a button"
-		if off {
+		if off && !byName {
 			knows = "green"
 		}
-		if len(a) != 1 || !strings.Contains(a[0].LastUserInput, knows) {
+		if len(a) != 1 || !strings.Contains(a[0].LastUserInput, knows) || byName && a[0].Name != "cart fixer" {
 			t.Fatalf("off=%v: it was not told %q: %s %+v", off, knows, line, a)
 		}
 		if here := agents(t, s.pc); len(here) != 0 {

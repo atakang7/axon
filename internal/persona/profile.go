@@ -150,12 +150,12 @@ func (d *UserDossier) Remove(category, key string) error {
 	return d.known.Forget(at, time.Time{})
 }
 
-// Forgotten is what the user asked to forget after since, and has not told
+// Forgotten is what the user asked to forget since then, and has not told
 // again, on known.
 func Forgotten(known *stream.Stream, since time.Time) (lines []string) {
 	for _, s := range known.All(talkForgotten) {
 		var line string
-		if s.At.After(since) && s.Read(&line) == nil {
+		if !s.At.Before(since) && s.Read(&line) == nil {
 			lines = append(lines, line)
 		}
 	}

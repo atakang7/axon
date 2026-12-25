@@ -422,7 +422,7 @@ func afterThem(ctx context.Context, there *HTTPClient, w laterWork) laterWork {
 	var last WorkCard
 	for _, c := range all {
 		said := w.Spec.Project
-		if c.AgentID == "" || c.Cwd == "" || said != "" && c.AgentID != said && !About(said, c.Project, c.Cwd) {
+		if c.AgentID == "" || c.Cwd == "" || said != "" && !c.Of(said) {
 			continue
 		}
 		if last.Cwd != "" && last.Cwd != c.Cwd {
@@ -433,7 +433,7 @@ func afterThem(ctx context.Context, there *HTTPClient, w laterWork) laterWork {
 		}
 	}
 	if last.Cwd != "" {
-		w.Spec.Name, w.Spec.Project, w.Spec.Cwd = last.Project, last.Project, last.Cwd
+		w.Spec.Name, w.Spec.Project, w.Spec.Cwd = cmp.Or(last.Name, last.Project), last.Project, last.Cwd
 		w.Spec.Runner = cmp.Or(w.Spec.Runner, last.Runner)
 		w.Spec.InitialPrompt = takeover(last, w.Spec.InitialPrompt)
 	}

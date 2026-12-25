@@ -154,7 +154,7 @@ func (c *Coordinator) lastOf(ctx context.Context, machine, said string) (last co
 		return last, false
 	}
 	for _, d := range all.Cards {
-		if d.AgentID == "" || d.AgentID != said && !control.About(said, d.Project, d.Cwd) {
+		if d.AgentID == "" || !d.Of(said) {
 			continue
 		}
 		if machine != "" && !strings.EqualFold(machine, "local") && !strings.EqualFold(machine, d.Machine) {

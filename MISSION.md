@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- "Tell the cart fixer to make it green too" works after the cart fixer is gone. A result now remembers the name of whoever made it, so the words reach the work they are about, and whoever takes over is told what is there and goes by the same name; also when that computer was off as the user said it. Before, only the project's name found it, and a worker's own name got "nobody is called that" or, on a computer that was off, was lost when it came back. Results made before this version don't know the name. Also fixed: on Windows, whose clock ticks more slowly, something forgotten at the very moment a summary was written could still be brought up.
+
 - A timer is now found by its name in Turkish capitals too: "ÇAYI" is "çayı", "IŞIK" is "ışık". Timers compared names their own way; reading what was typed on any keyboard now lives in one small piece (`internal/letters`) that timers, answers, projects and the phone share.
 
 - What the user asked to forget no longer comes up another way. "Do you remember" leaves the forgotten line out of what it finds and says what must not be brought up, and until the running summary is written anew, Axon is told the same about that. This holds for good (not only 30 days), for what was filed under a name too, and ends when the user tells it again; something that is only done, like an exam, may still be spoken of. Known limits: an older summary may word it its own way, so there Axon depends on the model keeping to what it is told; the old lines stay in the journal file on the disk.
