@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- A result is no longer lost because you began to talk in the same instant. Axon starts "The shop is..." just as you press the talk key: that counted as told, so nobody ever heard how the shop went. Less than a second of it now counts as not heard, and it is told again once you are done.
+
 - Talking again no longer costs you what you said first. "Make it blue", and two seconds later "and run the tests": if the first was still being written down, it was thrown away without a word. Now both are heard as one, and if Axon was already thinking about the first, it is told that nothing of it was done yet. A shortcut on the talk key, a cough or a dead microphone lets the first wish go on, and if it was partly done already you are told so instead of it being done twice.
 
 - A stop for a computer that is off can be taken back. "Stop the shop. No, let it go on": the stop waited where nobody could see it, so the work was ended all the same once that computer was back. Now what waits to be ended is listed with everything else under way, and stopping that entry takes it back. It is still nobody to talk to, and "stop everything" doesn't undo it. New words for the same worker don't take a stop back either: "stop it, do this instead" must not let the old work go on. Tried with pretend computers only.

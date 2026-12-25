@@ -55,6 +55,10 @@ const (
 	sndErr
 )
 
+// glimpse is too short to have understood news. Whoever begins to talk that
+// soon was about to anyway, and did not mean to answer it.
+const glimpse = time.Second
+
 // Limits from the contract; variables so tests can shrink them.
 var (
 	recMax       = 10 * time.Minute
@@ -338,6 +342,10 @@ func (c *voiceCtl) handle(e vevent) {
 			c.cut = &cutWish{wav: c.recWav}
 		case vRouting:
 			c.cut = &cutWish{turn: c.turn}
+		case vPlaying:
+			if time.Since(c.playAt) < glimpse {
+				c.heard(false)
+			}
 		}
 		c.abort()
 		c.op++

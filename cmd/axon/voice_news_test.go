@@ -136,13 +136,15 @@ func TestNewsIsToldOnceItWasHeard(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	for name, x := range map[string]struct {
 		silent bool // the first sound never comes
-		then   int  // what the user or the computer does meanwhile
+		after  time.Duration
+		then   int // what the user or the computer does meanwhile
 		again  bool
 	}{
 		"to the end":                      {then: -1},
 		"stopped by the user":             {then: evStop},
 		"paused by the user":              {then: evPlayPause},
-		"answered by the user":            {then: evKeyDown},
+		"answered by the user":            {after: glimpse, then: evKeyDown},
+		"talked over as it began":         {then: evKeyDown, again: true},
 		"the voice ends":                  {then: evQuit, again: true},
 		"talked over before it was heard": {silent: true, then: evKeyDown, again: true},
 	} {
@@ -175,6 +177,7 @@ func TestNewsIsToldOnceItWasHeard(t *testing.T) {
 				if !x.silent {
 					waitState(t, c, vPlaying)
 				}
+				time.Sleep(x.after)
 				c.post(vevent{kind: x.then})
 			} else {
 				eventually(t, func() bool { return w.ttsCalls.Load() == 1 && c.get() == vIdle })
