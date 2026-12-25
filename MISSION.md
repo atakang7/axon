@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- What waits for the user is not pushed out by what merely finished. Axon kept the last 50 pieces of news. After a weekend with more results than that, the oldest were gone unheard, also a question a worker still waited on, an answer the user had asked for and a reminder. Now only finished results and what was already told count towards the 50. A question or an answer stays for three days, a reminder until its time to be told is over or it is taken back.
+
 - A reminder that came due while nobody was there can still be taken back or put off. "Pay the rent" rang in an empty room; the user, out with the phone, said "never mind, I paid it" and Axon found no such timer, because one that is due was no longer listed, and told them anyway once they were back. Now it stays in the list, marked as due and not heard yet, until somebody hears it. Cancelled or moved on any machine, it is not told; moved while it is being said, it still rings at the new time, where the end of that sentence used to be able to delete it.
 
 - Much that finished is told in one breath. After a meeting or a night, the voice said every result in its own sentence and opened every result's page. Now, once three or more finished things wait, it says "4 things are done in shop, docs and blog." and opens none of the pages; what each one was stays known to whoever is asked. Questions, trouble, reminders and answers to something the user wanted to know are still told one by one, in full. If the user talks over that sentence, all of it is news again. The phone still gets one message for each, because there each one is answered by replying to it.

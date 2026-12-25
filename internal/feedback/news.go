@@ -34,8 +34,23 @@ type News struct {
 	late  bool // from before a restart, it did not reach the user, or nobody was there or allowed to tell them
 }
 
-// keepNews is how much a listener that was away can catch up on.
+// keepNews is how much a listener that was away can catch up on, besides what
+// the user has to hear.
 const keepNews = 50
+
+// must says whether the user still has to hear this, however much came after
+// it: they asked for it, or somebody waits for their answer.
+func (r *Router) must(n News) bool {
+	switch {
+	case r.held[n.ID] != nil: // it is being told
+		return true
+	case r.claimed[n.ID]:
+		return false
+	case n.Asked:
+		return time.Since(n.At) < keepTold && (n.still == nil || n.still())
+	}
+	return (n.Question || n.Answer) && time.Since(n.At) < StillNews
+}
 
 // Tell turns a result into news for every listener.
 func (r *Router) Tell(c control.WorkCard) News {
@@ -78,8 +93,18 @@ func (r *Router) publish(n News) News {
 	n.late = n.late || len(r.subs) == 0
 	r.news = append(r.news, n)
 	if len(r.news) > keepNews {
-		delete(r.claimed, r.news[0].ID)
-		r.news = append([]News(nil), r.news[1:]...)
+		first, rest := -1, 0
+		for i, n := range r.news {
+			if !r.must(n) {
+				if rest++; first < 0 {
+					first = i
+				}
+			}
+		}
+		if rest > keepNews {
+			delete(r.claimed, r.news[first].ID)
+			r.news = slices.Delete(slices.Clone(r.news), first, first+1)
+		}
 	}
 	for ch := range r.subs {
 		select {

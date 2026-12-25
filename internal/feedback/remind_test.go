@@ -2,7 +2,10 @@ package feedback
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
@@ -60,5 +63,41 @@ func TestAReminderTakenBackIsNotTold(t *testing.T) {
 	wanted = false
 	if r.Hold(n.ID) || r.Claim(n.ID) {
 		t.Error("it was given to somebody")
+	}
+}
+
+// However much finished while the user was away, a question, an answer and a
+// reminder that came before it still reach them.
+func TestManyResultsDoNotPushOutWhatWaitsForTheUser(t *testing.T) {
+	r := New(&fakeWork{})
+	reminded, wanted := false, true
+	told := r.Tell(control.WorkCard{ID: "told", Headline: "Which font", Question: "Serif?"})
+	r.Claim(told.ID)
+	r.Remind("Time's up: tea.", time.Now(), nil, func() bool { return wanted })
+	want := []int64{
+		r.Tell(control.WorkCard{ID: "asks", Headline: "Which logo", Question: "The old one?"}).ID,
+		r.Tell(control.WorkCard{ID: "looked", Headline: "Looked", Summary: "12 pages", Look: true}).ID,
+		r.Remind("Time's up: pay the rent.", time.Now(), func() { reminded = true }, nil).ID,
+	}
+	wanted = false
+	for i := range 3 * keepNews {
+		r.Tell(control.WorkCard{ID: fmt.Sprint("done-", i), Headline: "Done"})
+	}
+	var got []int64
+	stop := errors.New("all heard")
+	err := r.Listen(t.Context(), 0, func(n News) error {
+		if got = append(got, n.ID); !r.Claim(n.ID) {
+			t.Errorf("%q could not be told", n.Line)
+		}
+		if n.ID == r.Latest() {
+			return stop
+		}
+		return nil
+	})
+	if err != stop || len(got) != len(want)+keepNews || !slices.Equal(got[:len(want)], want) || !reminded {
+		t.Errorf("heard %d, first %v, want %v and the last %d; reminded: %v", len(got), got[:min(3, len(got))], want, keepNews, reminded)
+	}
+	if n := len(r.claimed); n > keepNews+len(want)+1 {
+		t.Errorf("%d are remembered as told", n)
 	}
 }
