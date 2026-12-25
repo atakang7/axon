@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -28,6 +29,7 @@ type onOff struct {
 	off, mute atomic.Bool
 	empty     atomic.Bool
 	slow      atomic.Bool
+	refuses   atomic.Bool // no worker can start
 }
 
 func startsNow(t *testing.T, m *onOff) []control.AgentState {
@@ -40,9 +42,13 @@ func startsNow(t *testing.T, m *onOff) []control.AgentState {
 
 func newOnOff(t *testing.T, name, project string, peers func() []control.PeerNode) *onOff {
 	t.Helper()
-	m := &onOff{Manager: control.NewManager(name, func(context.Context, control.SpawnSpec, string) (control.WorkerHandle, error) {
+	m := &onOff{}
+	m.Manager = control.NewManager(name, func(context.Context, control.SpawnSpec, string) (control.WorkerHandle, error) {
+		if m.refuses.Load() {
+			return nil, errors.New("codex is signed out")
+		}
 		return &busyWorker{}, nil
-	})}
+	})
 	m.SetPeerDiscovery(func(context.Context) []control.PeerNode { return peers() })
 	h := control.Handler(m.Manager)
 	m.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -579,6 +585,33 @@ func TestWhatWasMissedKeepsItsHour(t *testing.T) {
 	}
 	if runs != 1 || comes != 1 || len(agents(t, s.pc)) != 0 {
 		t.Errorf("runs %d, comes back %d, still here %+v", runs, comes, agents(t, s.pc))
+	}
+}
+
+// One time that can't start does not end what comes back every day.
+func TestOneRefusalDoesNotEndWhatComesBack(t *testing.T) {
+	s := newShopIsAway(t)
+	if err := s.lab.KeepLater(filepath.Join(t.TempDir(), "later.json")); err != nil {
+		t.Fatal(err)
+	}
+	s.lab.off.Store(true)
+	s.say(t, strings.Replace(fixIt, `"spawn"`, `"spawn","seconds":1,"every":"day"`, 1))
+	time.Sleep(1200 * time.Millisecond)
+	s.lab.off.Store(false)
+	s.lab.refuses.Store(true)
+	no := s.back(t)
+	if len(no) != 1 || !strings.Contains(no[0].Err.Error(), "signed out") {
+		t.Fatalf("the user does not hear why: %+v", no)
+	}
+	there := agents(t, s.lab)
+	if len(there) != 1 || there[0].Kind != control.KindLater || there[0].Every == "" {
+		t.Fatalf("it never comes back: %+v", there)
+	}
+	if d := no[0].Next.Sub(there[0].FiresAt).Abs(); d > 2*time.Second {
+		t.Errorf("the user hears %s, it comes back at %s", no[0].Next, there[0].FiresAt)
+	}
+	if again := s.back(t); len(again) != 0 || len(agents(t, s.lab)) != 1 || len(agents(t, s.pc)) != 0 {
+		t.Errorf("handed over twice: %+v", again)
 	}
 }
 

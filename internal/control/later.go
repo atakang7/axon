@@ -334,13 +334,14 @@ func (m *Manager) Back(ctx context.Context, machine string, there *HTTPClient) (
 		}
 		var err error
 		var heard bool
+		var next time.Time
 		if w.Spec.End != "" {
 			err = endThere(ctx, there, w)
 		} else if w.Spec.Tell != "" {
 			heard, err = tellThere(ctx, there, w)
 		}
 		if err == nil && !heard && w.Spec.End == "" {
-			err = m.startThere(ctx, there, afterThem(ctx, there, w), projects)
+			next, err = m.startThere(ctx, there, afterThem(ctx, there, w), projects)
 		}
 		if Unanswered(err) {
 			return refused // away again
@@ -349,7 +350,7 @@ func (m *Manager) Back(ctx context.Context, machine string, there *HTTPClient) (
 			return slices.DeleteFunc(all, func(o laterWork) bool { return o.ID == w.ID })
 		})
 		if err != nil {
-			refused = append(refused, NotTaken{machine, m.laterState(w).Name, m.laterState(w).LastUserInput, err, time.Time{}})
+			refused = append(refused, NotTaken{machine, m.laterState(w).Name, m.laterState(w).LastUserInput, err, next})
 		}
 	}
 	return refused
@@ -440,10 +441,12 @@ func afterThem(ctx context.Context, there *HTTPClient, w laterWork) laterWork {
 	return w
 }
 
-func (m *Manager) startThere(ctx context.Context, there *HTTPClient, w laterWork, projects []Project) error {
+// startThere hands work over to the machine it is for. What comes back every day
+// is not lost by one time that could not start: next says when it is tried again.
+func (m *Manager) startThere(ctx context.Context, there *HTTPClient, w laterWork, projects []Project) (next time.Time, err error) {
 	spec := w.Spec
 	if spec.Cwd == "" && spec.Project == "" && spec.Tell != "" {
-		return errors.New("nobody works there any more")
+		return next, errors.New("nobody works there any more")
 	}
 	if spec.Cwd == "" && spec.Project != "" {
 		i := slices.IndexFunc(projects, func(p Project) bool { return SameName(p.Name, spec.Project) })
@@ -453,24 +456,26 @@ func (m *Manager) startThere(ctx context.Context, there *HTTPClient, w laterWork
 		case spec.NewProject:
 			p, err := there.NewProject(ctx, "", FolderName(spec.Project))
 			if err != nil {
-				return err
+				return next, err
 			}
 			spec.Cwd = p.Path
 		default:
-			return fmt.Errorf("%w: project %q", ErrNotFound, spec.Project)
+			return next, fmt.Errorf("%w: project %q", ErrNotFound, spec.Project)
 		}
 	}
 	spec.NewProject, spec.Tell = false, ""
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	left := time.Until(w.Due)
+	var missed error
 	if left <= 0 && spec.Every != "" { // missed while it was off: once now, then at its own time again
 		once := spec
 		once.Every, once.Key = "", spec.Key+"-now"
-		if _, err := there.Spawn(ctx, once); err != nil {
-			return err
+		if _, missed = there.Spawn(ctx, once); Unanswered(missed) {
+			return next, missed
 		}
-		left = time.Until(timers.Next(w.Due, time.Now(), spec.Every))
+		next = timers.Next(w.Due, time.Now(), spec.Every)
+		left = time.Until(next)
 	}
 	if left > 0 { // it waits there from now on
 		spec.Kind, spec.Seconds = KindLater, int(max(left, 0)/time.Second)+1
@@ -480,7 +485,10 @@ func (m *Manager) startThere(ctx context.Context, there *HTTPClient, w laterWork
 		_ = there.Stop(ctx, st.ID)
 		err = errors.New("the Axon there is an older one, it can't start work at a set time")
 	}
-	return err
+	if err != nil {
+		return time.Time{}, err
+	}
+	return next, missed
 }
 
 // lookEvery is how long a computer that slept can take to see that work is due.
