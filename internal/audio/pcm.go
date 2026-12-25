@@ -10,6 +10,7 @@ import (
 // WAVBytes wraps raw 16-bit little-endian mono PCM in a standard RIFF/WAVE header.
 func WAVBytes(pcm []byte, sampleRate int) []byte {
 	var b bytes.Buffer
+	b.Grow(44 + len(pcm))
 	w := func(v any) { _ = binary.Write(&b, binary.LittleEndian, v) }
 	b.WriteString("RIFF")
 	w(uint32(36 + len(pcm)))

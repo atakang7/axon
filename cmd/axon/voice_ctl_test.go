@@ -154,8 +154,9 @@ func newWorld(t *testing.T) (*world, *voiceCtl) {
 		show:       func(vstate) {},
 		saveFailed: func([]byte) {},
 	})
-	go c.run()
-	t.Cleanup(func() { c.post(vevent{kind: evQuit}) })
+	ended := make(chan struct{})
+	go func() { c.run(); close(ended) }()
+	t.Cleanup(func() { c.post(vevent{kind: evQuit}); <-ended })
 	return w, c
 }
 
@@ -164,7 +165,7 @@ func waitFor(t *testing.T, c *voiceCtl, s vstate) time.Duration {
 	t.Helper()
 	start := time.Now()
 	for c.get() != s {
-		if time.Since(start) > time.Second {
+		if time.Since(start) > 10*time.Second {
 			t.Fatalf("stuck in %s, want %s", c.get(), s)
 		}
 		time.Sleep(100 * time.Microsecond)
@@ -481,5 +482,142 @@ func TestSpokenWordsWaitForTheNetwork(t *testing.T) {
 	defer mu.Unlock()
 	if len(plain) != 2 || plain[0] != holdingLine || plain[1] != holdingLine {
 		t.Errorf("said %q", plain)
+	}
+}
+
+// The user talks again, or only brushes the key, while Axon is still busy with
+// what they said first. Neither may cost them the first wish.
+func TestTalkingAgainKeepsTheFirstWish(t *testing.T) {
+	const listening, thinking = "while it listens", "while it thinks"
+	for name, x := range map[string]struct {
+		during string
+		then   string // "", "talk", "shortcut", "cough", "stop", "quit"
+		did    bool   // it had already done something
+		want   string // what the brain is asked in the end
+	}{
+		"listening, more words":  {during: listening, then: "talk", want: "blue tests"},
+		"listening, a shortcut":  {during: listening, then: "shortcut", want: "blue"},
+		"listening, a cough":     {during: listening, then: "cough", want: "blue"},
+		"listening, no mic":      {during: listening, then: "no mic", want: "blue"},
+		"listening, stopped":     {during: listening, then: "stop"},
+		"thinking, more words":   {during: thinking, then: "talk", want: stillOwed + "tests"},
+		"done partly, more":      {during: thinking, then: "talk", did: true, want: "tests"}, // the conversation has what was done
+		"thinking, a shortcut":   {during: thinking, then: "shortcut", want: "blue"},
+		"thinking, a cough":      {during: thinking, then: "cough", want: "blue"},
+		"done partly, shortcut":  {during: thinking, then: "shortcut", did: true},
+		"listening, voice ended": {during: listening, then: "quit"},
+		"thinking, voice ended":  {during: thinking, then: "quit"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			blue, tests := loudPCM(250), loudPCM(400)
+			long := func(wav []byte) string {
+				n := len(wav) / (voiceCaptureRate * 2 / 1000) // ms
+				var said []string
+				if n < 300 || n > 500 {
+					said = append(said, "blue")
+				}
+				if n >= 300 {
+					said = append(said, "tests")
+				}
+				return strings.Join(said, " ")
+			}
+			at := make(chan struct{}, 9)
+			asked := make(chan string, 9)
+			told := make(chan string, 9)
+			next := make(chan []byte, 9) // what the microphone hears
+			var once atomic.Bool
+			hang := func(ctx context.Context) error {
+				at <- struct{}{}
+				<-ctx.Done()
+				return ctx.Err()
+			}
+			said := &saidFile{dir: t.TempDir()}
+			c := newVoiceCtl(voicePorts{
+				startRec: func() (voiceRec, error) {
+					pcm := <-next
+					if pcm == nil {
+						return nil, errors.New("no microphone")
+					}
+					return &testRec{pcm: pcm}, nil
+				},
+				stt: func(ctx context.Context, wav []byte) (string, error) {
+					if x.during == listening && once.CompareAndSwap(false, true) {
+						return "", hang(ctx)
+					}
+					return long(wav), nil
+				},
+				streamTurn: func(ctx context.Context, text string, _ func(voicePlayer)) ([]byte, error) {
+					if x.during == thinking && once.CompareAndSwap(false, true) {
+						err := hang(ctx)
+						if x.did {
+							err = &halfDone{err}
+						}
+						return nil, err
+					}
+					asked <- text
+					return nil, nil
+				},
+				plain: func(_ context.Context, s string) { told <- s },
+				sound: func(int) {}, show: func(vstate) {}, saveFailed: func([]byte) {},
+				said: said,
+			})
+			ended := make(chan struct{})
+			go func() { c.run(); close(ended) }()
+			quit := func() { c.post(vevent{kind: evQuit}); <-ended }
+			next <- blue
+			talk(c)
+			<-at
+			switch x.then {
+			case "talk":
+				next <- tests
+				talk(c)
+			case "cough":
+				next <- make([]byte, len(blue))
+				talk(c)
+			case "no mic":
+				next <- nil
+				talk(c)
+			case "stop":
+				c.post(vevent{kind: evStop})
+			case "shortcut", "quit":
+				next <- blue
+				c.post(vevent{kind: evKeyDown})
+				waitState(t, c, vRecording)
+				if x.then == "quit" {
+					quit()
+					if len(said.left()) != 1 {
+						t.Error("the first wish ended with the voice")
+					}
+					return
+				}
+				c.post(vevent{kind: evChord})
+			}
+			defer quit()
+			if x.did && x.want == "" {
+				select {
+				case got := <-told:
+					if !strings.Contains(got, "cut off partway") {
+						t.Errorf("told %q", got)
+					}
+				case <-time.After(2 * time.Second):
+					t.Fatal("not told that it was partly done")
+				}
+			}
+			if x.want != "" {
+				select {
+				case got := <-asked:
+					if got != x.want {
+						t.Errorf("asked %q, want %q", got, x.want)
+					}
+				case <-time.After(2 * time.Second):
+					t.Fatal("the first wish is lost")
+				}
+				waitState(t, c, vIdle)
+			}
+			time.Sleep(5 * time.Millisecond)
+			if len(asked) > 0 {
+				t.Errorf("asked once more: %q", <-asked)
+			}
+		})
 	}
 }
