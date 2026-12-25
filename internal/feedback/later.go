@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
 	"slices"
 	"strings"
 	"time"
@@ -68,9 +67,8 @@ func (r *Router) willBeUndone(c control.WorkCard) bool {
 }
 
 func (r *Router) loadWaiting() {
-	if b, err := os.ReadFile(r.waitingFile); err == nil {
-		_ = json.Unmarshal(b, &r.waits)
-	}
+	waits, _ := atomicfile.Load[[]waiting](r.waitingFile)
+	r.waits = *waits
 }
 
 func (r *Router) saveWaitingLocked() error {

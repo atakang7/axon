@@ -77,14 +77,15 @@ func (s *saidFile) left() []string {
 // handOver gives those to the daemon, however long that takes to be there.
 func handOver(ctx context.Context, files []string) {
 	for wait := askAgain; len(files) > 0; {
-		var words []heldWord
-		b, err := os.ReadFile(files[0])
-		if err != nil || json.Unmarshal(b, &words) != nil || len(words) == 0 {
-			_ = os.Remove(files[0])
+		words, err := atomicfile.Load[[]heldWord](files[0])
+		if err != nil { // it stays for the next voice
 			files = files[1:]
 			continue
 		}
-		if _, err := heldThere(ctx, http.MethodPost, words); err == nil {
+		if len(*words) > 0 {
+			_, err = heldThere(ctx, http.MethodPost, *words)
+		}
+		if err == nil {
 			_ = os.Remove(files[0])
 			files = files[1:]
 			continue

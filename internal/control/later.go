@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -88,14 +87,11 @@ type laterWork struct {
 
 // KeepLater lets work wait for machines that are away, across restarts.
 func (m *Manager) KeepLater(file string) error {
-	l := &later{file: file, asked: map[string]time.Time{}, wake: make(chan struct{}, 1)}
-	b, err := os.ReadFile(file)
-	if err == nil {
-		err = json.Unmarshal(b, l)
-	}
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+	l, err := atomicfile.Load[later](file)
+	if err != nil {
 		return err
 	}
+	l.file, l.asked, l.wake = file, map[string]time.Time{}, make(chan struct{}, 1)
 	if l.Places == nil {
 		l.Places = map[string][]string{}
 	}

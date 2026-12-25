@@ -3,7 +3,9 @@
 package atomicfile
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"math/rand/v2"
 	"os"
@@ -35,6 +37,29 @@ func Read(path string) ([]byte, error) {
 		data, err = os.ReadFile(path)
 	}
 	return data, err
+}
+
+// Load reads what Save keeps. No file is an empty T. One that is damaged, or
+// can't be read, is set aside and not deleted, so that Axon goes on and the
+// next save doesn't destroy what may still be in it. An error means that it is
+// still there.
+func Load[T any](path string) (*T, error) {
+	data, err := Read(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return new(T), nil
+	}
+	if err == nil {
+		kept := new(T)
+		if err = json.Unmarshal(data, kept); err == nil {
+			return kept, nil
+		}
+	}
+	aside := path + ".damaged"
+	if merr := Replace(path, aside); merr != nil {
+		return new(T), errors.Join(err, merr)
+	}
+	fmt.Fprintf(os.Stderr, "axon: %s could not be read (%v), so this starts fresh; the old file is %s\n", path, err, aside)
+	return new(T), nil
 }
 
 // writeTemp writes data to a new file next to path and returns its name.

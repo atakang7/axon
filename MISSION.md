@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- What Axon keeps for you is no longer lost to one bad read. When a file with kept words, waiting work, waiting answers, trust or the record of the workers could not be read for a moment (Windows does that while a virus scan or a backup has it), Axon took it for empty and later wrote over it; words the voice left for the daemon were even deleted. And one damaged file ended "do it tonight" on that computer at every start. Now all of them are read by the same few lines: it tries for two seconds, and what is really damaged is set aside, not deleted, and Axon goes on.
+
 - One file that can't be read no longer costs the undo of everything. Before work Axon keeps a copy of the folder. If one thing in it could not be read (a database another program has open, a new git folder without a commit), there was no copy at all, and "undo that" met "I have no copy from before that". Now the rest is copied, what could not be read is never touched, and if that may have changed too the user hears it: "Undone. 3 files are as they were before. I couldn't look into shop.db, so I left that as it is now."
 
 - An undo no longer gives up because a file is in use for a moment. On GitHub's Windows machine "undo that" failed once: another program was just reading the file, and Windows doesn't let such a file be removed. On a PC with an editor and a virus scan that is everyday. Undo and redo now try for two seconds before they say it can't be done.

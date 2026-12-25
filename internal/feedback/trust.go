@@ -2,7 +2,6 @@ package feedback
 
 import (
 	"encoding/json"
-	"os"
 	"regexp"
 	"sync"
 	"time"
@@ -49,11 +48,9 @@ func (t *Tally) Read() Trust {
 	return t.readLocked()
 }
 
-func (t *Tally) readLocked() (s Trust) {
-	if b, err := os.ReadFile(t.File); err == nil {
-		_ = json.Unmarshal(b, &s)
-	}
-	return s
+func (t *Tally) readLocked() Trust {
+	s, _ := atomicfile.Load[Trust](t.File)
+	return *s
 }
 
 func (t *Tally) change(f func(*Trust)) {

@@ -2,7 +2,6 @@ package proctree
 
 import (
 	"encoding/json"
-	"os"
 	"sync"
 
 	"github.com/atakang7/axon/v2/internal/atomicfile"
@@ -18,12 +17,9 @@ type List struct {
 
 // Reopen ends what the last life left running, and starts a new list.
 func Reopen(file string) *List {
-	left := map[int]string{}
-	if b, err := os.ReadFile(file); err == nil {
-		_ = json.Unmarshal(b, &left)
-	}
+	left, _ := atomicfile.Load[map[int]string](file)
 	var all sync.WaitGroup
-	for pid, when := range left {
+	for pid, when := range *left {
 		if pid > 1 && when != "" && born(pid) == when {
 			all.Go(func() { end(pid) })
 		}

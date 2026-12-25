@@ -635,6 +635,24 @@ func TestWorkForLaterStartsAtItsTime(t *testing.T) {
 	}
 }
 
+// A damaged file must not end "do it tonight" for good.
+func TestWorkCanWaitAgainAfterItsFileWasDamaged(t *testing.T) {
+	s := newShopIsAway(t)
+	file := filepath.Join(t.TempDir(), "later.json")
+	if err := os.WriteFile(file, []byte(`{"work":[{"id":"later`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.lab.KeepLater(file); err != nil {
+		t.Fatal(err)
+	}
+	if out, line := s.say(t, inASecond); !strings.Contains(line, "nothing runs yet") {
+		t.Fatal(out, line)
+	}
+	if b, _ := os.ReadFile(file + ".damaged"); len(b) == 0 {
+		t.Error("the damaged file is gone")
+	}
+}
+
 func TestWorkForLaterCanBeStoppedAndAddedTo(t *testing.T) {
 	s := newShopIsAway(t)
 	if err := s.lab.KeepLater(filepath.Join(t.TempDir(), "later.json")); err != nil {

@@ -3,10 +3,13 @@ package main
 import (
 	"context"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/atakang7/axon/v2/internal/atomicfile"
 	"github.com/atakang7/axon/v2/internal/feedback"
 )
 
@@ -107,4 +110,23 @@ func TestAnAnsweredTurnLeavesNothing(t *testing.T) {
 	talk(c)
 	w.waitRouted(t, 1) // before that nothing is there either
 	eventually(t, func() bool { return c.get() == vIdle && len(said.left()) == 0 })
+}
+
+// The file with the words can't be read for a moment, as while a virus scan
+// has it. They were thrown away then.
+func TestWordsInAFileInUseStillReachTheDaemon(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "1.json")
+	if err := os.Symlink(file, file); err != nil {
+		t.Skip("no links here: ", err)
+	}
+	m, start, _ := newSlowMind(t, 10*time.Millisecond)
+	srv := httptest.NewServer(&feedback.Router{Held: start()})
+	defer srv.Close()
+	t.Setenv("AXON_ENV_LISTEN", strings.TrimPrefix(srv.URL, "http://"))
+	go func() {
+		time.Sleep(100 * time.Millisecond)
+		_ = atomicfile.Write(file, []byte(`[{"text":"make it blue"}]`), 0o600)
+	}()
+	handOver(t.Context(), []string{file})
+	m.hears(t, "done")
 }

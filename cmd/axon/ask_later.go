@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -65,9 +64,8 @@ const askAgainMost = 5 * time.Minute
 
 func newPatient(ctx context.Context, file string, think func(context.Context, string) (string, error), hear func(context.Context, []byte) (string, error), tell func(string, func())) *patient {
 	p := &patient{think: think, hear: hear, tell: tell, file: file, end: ctx, one: make(chan struct{}, 1), wake: make(chan struct{}, 1), gone: make(chan struct{})}
-	if b, err := os.ReadFile(file); err == nil {
-		_ = json.Unmarshal(b, &p.kept)
-	}
+	kept, _ := atomicfile.Load[heldWords](file)
+	p.kept = *kept
 	go p.run(len(p.kept.Said) > 0, slices.Clone(p.kept.Answer))
 	return p
 }

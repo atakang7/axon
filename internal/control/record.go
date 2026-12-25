@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
-	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -76,9 +75,8 @@ func (m *Manager) KeepRecord(file string) {
 	m.record.mu.Lock()
 	defer m.record.mu.Unlock()
 	m.record.file = file
-	if b, err := os.ReadFile(file); err == nil {
-		_ = json.Unmarshal(b, &m.record.jobs)
-	}
+	jobs, _ := atomicfile.Load[[]Job](file)
+	m.record.jobs = *jobs
 }
 
 // SetRunners tells who can work here, the usual one first.
