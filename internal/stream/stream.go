@@ -62,7 +62,9 @@ type Stream struct {
 	mark  []byte      // how it starts
 	read  int64       // up to here
 	hear  []listener
-	told  []Signal // for the listeners
+	told  []Signal         // for the listeners
+	clock func() time.Time // nil is the computer's
+	last  time.Time        // when something was last said here
 }
 
 type listener struct {
@@ -114,6 +116,22 @@ func (s *Stream) Forget(key string, until time.Time) error {
 	return s.say(Signal{Key: key, Gone: true, Until: until})
 }
 
+// tick is now, but later than what was said before: a slow clock shows several
+// things one time, and what was said last has to be seen to be last. A clock
+// that was set back is believed.
+func (s *Stream) tick() time.Time {
+	now := time.Now()
+	if s.clock != nil {
+		now = s.clock()
+	}
+	now = now.UTC().Round(0)
+	if !now.After(s.last) && s.last.Sub(now) < time.Second {
+		now = s.last.Add(time.Nanosecond)
+	}
+	s.last = now
+	return now
+}
+
 func (s *Stream) say(n Signal) error {
 	defer s.tell()
 	s.mu.Lock()
@@ -126,7 +144,7 @@ func (s *Stream) say(n Signal) error {
 	if ok && was.Gone == n.Gone && bytes.Equal(was.Value, n.Value) && was.Until.Equal(n.Until) || !ok && n.Gone {
 		return nil
 	}
-	if n.At = time.Now().UTC().Round(0); !n.At.After(was.At) { // the clock went back
+	if n.At = s.tick(); !n.At.After(was.At) { // the clock went back
 		n.At = was.At.Add(time.Millisecond)
 	}
 	return s.add(n)

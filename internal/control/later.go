@@ -50,7 +50,8 @@ type laterWork struct {
 	ID   string    `json:"id"`
 	Spec SpawnSpec `json:"spec"`
 	At   time.Time `json:"at"`
-	Due  time.Time `json:"due,omitzero"` // not before this
+	Due  time.Time `json:"due,omitzero"`   // not before this
+	Told bool      `json:"told,omitempty"` // the user knows that its project isn't there
 }
 
 // KeepLater lets work wait for machines that are away, across restarts.
@@ -292,10 +293,11 @@ func (m *Manager) Back(ctx context.Context, machine string, there *HTTPClient) (
 	}
 	l.turn.Lock()
 	defer l.turn.Unlock()
+	stays := map[string]bool{} // what is looked at again another time
 	next := func() (laterWork, bool) {
 		l.mu.Lock()
 		defer l.mu.Unlock()
-		i := slices.IndexFunc(l.Work, func(w laterWork) bool { return strings.EqualFold(w.Spec.Machine, machine) })
+		i := slices.IndexFunc(l.Work, func(w laterWork) bool { return strings.EqualFold(w.Spec.Machine, machine) && !stays[w.ID] })
 		if i < 0 {
 			return laterWork{}, false
 		}
@@ -345,6 +347,26 @@ func (m *Manager) Back(ctx context.Context, machine string, there *HTTPClient) (
 		}
 		if Unanswered(err) {
 			return refused // away again
+		}
+		if errors.Is(err, ErrNotFound) && w.Spec.Every != "" {
+			// A disk that isn't in today, a folder that moved: it is no reason
+			// to end what comes back every day.
+			stays[w.ID] = true
+			if missed := !w.Due.After(time.Now()); missed || !w.Told {
+				if next = w.Due; missed {
+					next = timers.Next(w.Due, time.Now(), w.Spec.Every)
+				}
+				_ = l.change(func(all []laterWork) []laterWork {
+					for i := range all {
+						if all[i].ID == w.ID {
+							all[i].Due, all[i].Told = next, true
+						}
+					}
+					return all
+				})
+				refused = append(refused, NotTaken{machine, m.laterState(w).Name, m.laterState(w).LastUserInput, err, next})
+			}
+			continue
 		}
 		_ = l.change(func(all []laterWork) []laterWork {
 			return slices.DeleteFunc(all, func(o laterWork) bool { return o.ID == w.ID })

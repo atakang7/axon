@@ -172,7 +172,11 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
-- One bad morning no longer ends "every morning". When a computer was off at the set time and, back on, couldn't start the missed run (a worker that is signed out, say), the whole routine was thrown away and the user had to say it again. Now only that one run is missed: the user hears why and when it is tried again, and it comes back at its own hour. Not covered: when the project itself can't be found on that computer, or its Axon is too old for set times, the routine still ends, and the user is told.
+- "Every morning" also survives a project that can't be found that day, on a disk that isn't plugged in, say. The routine stays on the computer that heard it, the user is told once and hears when it is tried again, and it goes over as soon as the project is there. A project that is gone for good is told about at each of its hours until the user stops the routine.
+
+- What is said last is now always the newest in the shared memory. Windows' clock stands still for moments; when the same thing was written twice in one of them, the second got a time slightly ahead, and what came next looked older than it. That is why something just forgotten could still be brought up, and why the first repair of it (counting equal times) was not enough: Windows failed the same test again.
+
+- One bad morning no longer ends "every morning". When a computer was off at the set time and, back on, couldn't start the missed run (a worker that is signed out, say), the whole routine was thrown away and the user had to say it again. Now only that one run is missed: the user hears why and when it is tried again, and it comes back at its own hour. Not covered: when its Axon is too old for set times, the routine still ends, and the user is told.
 
 - "Tell the cart fixer to make it green too" works after the cart fixer is gone. A result now remembers the name of whoever made it, so the words reach the work they are about, and whoever takes over is told what is there and goes by the same name; also when that computer was off as the user said it. Before, only the project's name found it, and a worker's own name got "nobody is called that" or, on a computer that was off, was lost when it came back. Results made before this version don't know the name. Also fixed: on Windows, whose clock ticks more slowly, something forgotten at the very moment a summary was written could still be brought up.
 

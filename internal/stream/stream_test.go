@@ -187,3 +187,26 @@ func TestTheFileStaysShort(t *testing.T) {
 		t.Fatal(info.Size(), err)
 	}
 }
+
+// What was said last is the newest, also on a computer whose clock stands still
+// for a while, as Windows' does.
+func TestWhatIsSaidLastIsNewest(t *testing.T) {
+	s, at := New(), time.Now()
+	s.clock = func() time.Time { return at }
+	var last time.Time
+	for _, w := range [][2]string{{"a", "1"}, {"a", "2"}, {"b", "1"}, {"a", "3"}, {"c", "1"}} {
+		if err := s.Say(w[0], w[1]); err != nil {
+			t.Fatal(err)
+		}
+		got, _ := s.Signal(w[0])
+		if !got.At.After(last) {
+			t.Errorf("%v is not newer than what was said before it: %s, %s", w, got.At, last)
+		}
+		last = got.At
+	}
+	at = at.Add(-time.Hour) // set back by its user
+	_ = s.Say("d", "1")
+	if got, _ := s.Signal("d"); got.At.After(at.Add(time.Second)) {
+		t.Errorf("the clock is not believed: %s", got.At)
+	}
+}

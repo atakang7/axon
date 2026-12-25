@@ -615,6 +615,36 @@ func TestOneRefusalDoesNotEndWhatComesBack(t *testing.T) {
 	}
 }
 
+// A project that can't be found today, on a disk that isn't in, does not end
+// what comes back every day. The user hears it once, not at every look.
+func TestAMissingProjectDoesNotEndWhatComesBack(t *testing.T) {
+	s := newShopIsAway(t)
+	if err := s.lab.KeepLater(filepath.Join(t.TempDir(), "later.json")); err != nil {
+		t.Fatal(err)
+	}
+	s.lab.off.Store(true)
+	s.say(t, strings.Replace(fixIt, `"spawn"`, `"spawn","seconds":1,"every":"day"`, 1))
+	time.Sleep(1200 * time.Millisecond)
+	s.lab.off.Store(false)
+	s.lab.empty.Store(true)
+	no := s.back(t)
+	kept := agents(t, s.pc)
+	if len(no) != 1 || len(kept) != 1 || !kept[0].FiresAt.Equal(no[0].Next) || time.Until(no[0].Next) < 23*time.Hour {
+		t.Fatalf("told %+v, kept %+v", no, kept)
+	}
+	if again := s.back(t); len(again) != 0 {
+		t.Errorf("told again: %+v", again)
+	}
+	s.lab.empty.Store(false)
+	if no := s.back(t); len(no) != 0 {
+		t.Errorf("%+v", no)
+	}
+	there := agents(t, s.lab)
+	if len(there) != 1 || there[0].Every == "" || there[0].FiresAt.Sub(kept[0].FiresAt).Abs() > 2*time.Second || len(agents(t, s.pc)) != 0 {
+		t.Errorf("the project is back, but not the work: %+v", there)
+	}
+}
+
 // "Make it nine", "do it now after all": what waits for its time moves.
 func TestWhatWaitsCanBeMoved(t *testing.T) {
 	s := newShopIsAway(t)
