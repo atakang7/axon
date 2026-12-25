@@ -69,8 +69,9 @@ type WorkCard struct {
 	After        string     `json:"after,omitempty"`         // for taking it back
 	Undone       bool       `json:"undone,omitempty"`
 	UndoneFiles  int        `json:"undone_files,omitempty"`
-	Was          string     `json:"was,omitempty"`  // copies of the folder around taking it
-	Left         string     `json:"left,omitempty"` // back, for bringing it back
+	UndoneBut    string     `json:"undone_but,omitempty"` // what may have changed too, but could not be read
+	Was          string     `json:"was,omitempty"`        // copies of the folder around taking it
+	Left         string     `json:"left,omitempty"`       // back, for bringing it back
 	Artifacts    []Artifact `json:"artifacts,omitempty"`
 	Question     string     `json:"question,omitempty"`
 	With         []string   `json:"with,omitempty"` // other agents a plain yes to the question is meant for
@@ -267,7 +268,7 @@ func (m *Manager) ReplyCard(ctx context.Context, cardID string, reply CardReply)
 	card = m.cards[cardID]
 	card.AgentID, card.With = maker, nil // a second yes is not for everyone again
 	if turned != nil {
-		card.Undone, card.UndoneFiles, card.Was, card.Left = turned.Undone, turned.UndoneFiles, turned.Was, turned.Left
+		card.Undone, card.UndoneFiles, card.UndoneBut, card.Was, card.Left = turned.Undone, turned.UndoneFiles, turned.UndoneBut, turned.Was, turned.Left
 	}
 	card.Status = CardResolved
 	card.ResolvedAt = &now

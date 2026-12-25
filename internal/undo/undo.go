@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -77,7 +78,8 @@ __pycache__/
 `
 
 // Save copies the folder as it is now and returns the copy's name. The same
-// content has the same name.
+// content has the same name. What can't be read (a database in use, a new git
+// folder without a commit) is left out: undo then never touches it.
 func (s *Store) Save(ctx context.Context, dir string) (string, error) {
 	r, err := s.open(ctx, dir)
 	if err != nil {
@@ -106,10 +108,14 @@ func (s *Store) Diff(ctx context.Context, dir, from, to string) (stat, patch str
 		return "", "", err
 	}
 	defer r.lock.Unlock()
-	if stat, err = r.git(ctx, nil, "diff", "--no-renames", "--stat", from, to); err != nil {
+	of := []string{treeOf(from), treeOf(to), "--", "."}
+	for _, f := range append(r.unread(from), r.unread(to)...) {
+		of = append(of, ":(exclude,literal)"+strings.TrimSuffix(f, "/"))
+	}
+	if stat, err = r.git(ctx, nil, append([]string{"diff", "--no-renames", "--stat"}, of...)...); err != nil {
 		return "", "", err
 	}
-	patch, err = r.git(ctx, nil, "diff", "--no-renames", "--no-ext-diff", from, to)
+	patch, err = r.git(ctx, nil, append([]string{"diff", "--no-renames", "--no-ext-diff"}, of...)...)
 	return strings.TrimSpace(stat), strings.TrimSpace(patch), err
 }
 
@@ -130,6 +136,11 @@ func (s *Store) Undo(ctx context.Context, dir, from, to string, anyway bool) ([]
 	now, err := r.save(ctx)
 	if err != nil {
 		return nil, err
+	}
+	for _, f := range files { // it may have been changed since, and there is no copy of that
+		if within(f, r.unread(now)) {
+			return nil, fmt.Errorf("%s can't be read right now", f)
+		}
 	}
 	later, err := r.changed(ctx, to, now)
 	if err != nil {
@@ -269,11 +280,80 @@ func (r *repo) save(ctx context.Context) (string, error) {
 	}
 	_ = os.Remove(filepath.Join(r.store, "index.lock")) // left by a crash: we hold the lock
 	r.tidy(ctx)
-	if _, err := r.git(ctx, nil, "add", "-A", "--", "."); err != nil {
-		return "", err
+	_, bad := r.git(ctx, nil, "add", "-A", "--ignore-errors", "--", ".")
+	for range 3 { // mostly somebody is just reading it
+		if bad == nil || ctx.Err() != nil {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+		_, bad = r.git(ctx, nil, "add", "-A", "--ignore-errors", "--", ".")
+	}
+	left := ""
+	if bad != nil {
+		var err error
+		if left, err = r.git(ctx, nil, "ls-files", "-z", "-o", "-m", "--exclude-standard"); err != nil || left == "" {
+			return "", errors.Join(bad, err)
+		}
 	}
 	tree, err := r.git(ctx, nil, "write-tree")
-	return strings.TrimSpace(tree), err
+	tree = strings.TrimSpace(tree)
+	if err != nil || left == "" {
+		return tree, err
+	}
+	sum := sha256.Sum256([]byte(left))
+	list := hex.EncodeToString(sum[:8])
+	return tree + "+" + list, os.WriteFile(filepath.Join(r.store, "unread-"+list), []byte(left), 0o600)
+}
+
+// treeOf is git's name for a copy. After a "+" comes the list of what could
+// not be read when it was made.
+func treeOf(copied string) string {
+	tree, _, _ := strings.Cut(copied, "+")
+	return tree
+}
+
+func (r *repo) unread(copied string) []string {
+	_, list, some := strings.Cut(copied, "+")
+	if !some {
+		return nil
+	}
+	b, err := os.ReadFile(filepath.Join(r.store, "unread-"+filepath.Base(list)))
+	if err != nil {
+		return []string{""} // unknown, so it may be anything
+	}
+	return strings.Split(strings.TrimSuffix(string(b), "\x00"), "\x00")
+}
+
+// within is whether a file is one of these, or in a folder that is.
+func within(file string, these []string) bool {
+	return slices.ContainsFunc(these, func(t string) bool {
+		t = strings.TrimSuffix(t, "/")
+		return t == "" || file == t || strings.HasPrefix(file, t+"/")
+	})
+}
+
+// Unseen lists what could be read around only one of two copies, or not at all
+// after it appeared: whether it changed in between isn't known.
+func (s *Store) Unseen(ctx context.Context, dir, from, to string) []string {
+	r, err := s.open(ctx, dir)
+	if err != nil {
+		return nil
+	}
+	defer r.lock.Unlock()
+	was, is := r.unread(from), r.unread(to)
+	var out []string
+	for _, f := range is {
+		if f != "" && !within(f, was) {
+			out = append(out, strings.TrimSuffix(f, "/"))
+		}
+	}
+	for _, f := range was {
+		if f != "" && !within(f, is) {
+			out = append(out, strings.TrimSuffix(f, "/"))
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 // tidy lets go, once a day, of copies older than keepFor. What the folder
@@ -290,6 +370,12 @@ func (r *repo) tidy(ctx context.Context) {
 	for _, o := range others { // folders nobody works in any more
 		if fi, err := os.Stat(filepath.Join(o, "ready")); err == nil && now.Sub(fi.ModTime()) > keepFor {
 			_ = os.RemoveAll(o)
+		}
+	}
+	lists, _ := filepath.Glob(filepath.Join(r.store, "unread-*"))
+	for _, l := range lists {
+		if fi, err := os.Stat(l); err == nil && now.Sub(fi.ModTime()) > keepFor {
+			_ = os.Remove(l)
 		}
 	}
 }
@@ -326,13 +412,14 @@ func (r *repo) changed(ctx context.Context, from, to string) ([]string, error) {
 	if from == to {
 		return nil, nil
 	}
-	out, err := r.git(ctx, nil, "diff-tree", "-r", "-z", "--no-renames", "--name-only", from, to)
+	out, err := r.git(ctx, nil, "diff-tree", "-r", "-z", "--no-renames", "--name-only", treeOf(from), treeOf(to))
 	if err != nil {
 		return nil, err
 	}
+	unread := append(r.unread(from), r.unread(to)...)
 	var files []string
 	for _, f := range strings.Split(out, "\x00") {
-		if f != "" {
+		if f != "" && !within(f, unread) {
 			files = append(files, f)
 		}
 	}
@@ -353,6 +440,7 @@ func (r *repo) put(ctx context.Context, tree string, files []string) error {
 }
 
 func (r *repo) putOnce(ctx context.Context, tree string, files []string) error {
+	tree = treeOf(tree)
 	out, err := r.git(ctx, nil, "ls-tree", "-r", "-z", "--name-only", tree)
 	if err != nil {
 		return err

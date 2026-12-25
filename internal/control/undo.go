@@ -100,7 +100,7 @@ func (m *Manager) seeChanges(ctx context.Context, st AgentState, t *Turn) (after
 	if t.Files, err = s.Changed(ctx, dir, st.Before, after); err != nil {
 		return ""
 	}
-	t.Known = true
+	t.Known = len(t.Files) > 0 || len(s.Unseen(ctx, dir, st.Before, after)) == 0
 	if len(t.Files) > 0 {
 		t.DiffStat, t.DiffText, _ = s.Diff(ctx, dir, st.Before, after)
 		if len(t.DiffText) > maxDiff {
@@ -287,6 +287,12 @@ func (m *Manager) undoCard(ctx context.Context, card WorkCard, anyway bool, said
 			return card, &UndoError{"I stopped, and took back what I had begun. " + strings.Replace(no.Text, "Nothing is", "Nothing else is", 1)}
 		}
 		return card, err
+	}
+	if s, dir := m.keeper(AgentState{Cwd: card.Cwd, Project: card.Project}); s != nil {
+		card.UndoneBut = strings.Join(s.Unseen(ctx, dir, card.Before, card.After), ", ")
+	}
+	if len(files) == 0 && card.UndoneBut != "" {
+		return card, &UndoError{fmt.Sprintf("I couldn't look into %s then, so I have no copy to go back to. Tell me what it should be and I'll change it.", clipText(card.UndoneBut, 80))}
 	}
 	card.Undone, card.UndoneFiles, card.Was, card.Left = true, len(files), was, left
 	m.noteFor(card.AgentID, fmt.Sprintf("[The user took back your result %q. Its files are again as they were before it. Do not bring it back unless asked.]\n\n", card.Headline))

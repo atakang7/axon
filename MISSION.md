@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- One file that can't be read no longer costs the undo of everything. Before work Axon keeps a copy of the folder. If one thing in it could not be read (a database another program has open, a new git folder without a commit), there was no copy at all, and "undo that" met "I have no copy from before that". Now the rest is copied, what could not be read is never touched, and if that may have changed too the user hears it: "Undone. 3 files are as they were before. I couldn't look into shop.db, so I left that as it is now."
+
 - An undo no longer gives up because a file is in use for a moment. On GitHub's Windows machine "undo that" failed once: another program was just reading the file, and Windows doesn't let such a file be removed. On a PC with an editor and a virus scan that is everyday. Undo and redo now try for two seconds before they say it can't be done.
 
 - What Axon holds on to, it no longer lets go of after three hours. "Your credit has run out, I'm holding on to that, and do it once there is credit again" was not true over night: after three hours the wish was dropped and had to be said again. Now it is held until the model answers or the user says stop. The model already hears how old each wish is and leaves out what makes no sense any more; it now also hears the day and hour, so "tonight" means that night. A rule and its wording are gone.

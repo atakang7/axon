@@ -257,3 +257,73 @@ func TestAFileInUseForAMomentIsStillTakenBack(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// One thing that can't be read must not cost the undo of everything else, and
+// is never touched. A new git folder without a commit is such a thing on every
+// system.
+func TestWhatCannotBeReadDoesNotCostTheRest(t *testing.T) {
+	ctx := context.Background()
+	s, f, save := setup(t)
+	repo := func(name string) {
+		if out, err := exec.Command("git", "init", "-q", filepath.Join(f.dir, name)).CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		f.put(name+"/its.txt", "the user's")
+	}
+	f.put("a.txt", "one")
+	repo("old")
+	before := save()
+	f.put("a.txt", "two")
+	repo("made now")
+	f.rm("old/.git") // now it can be read, but it isn't new
+	after := save()
+
+	if files, err := s.Changed(ctx, f.dir, before, after); err != nil || !reflect.DeepEqual(files, []string{"a.txt"}) {
+		t.Fatalf("%v, %v", files, err)
+	}
+	if stat, patch, err := s.Diff(ctx, f.dir, before, after); err != nil || strings.Contains(stat+patch, "its.txt") || !strings.Contains(patch, "+two") {
+		t.Errorf("%v\n%s\n%s", err, stat, patch)
+	}
+	if got := s.Unseen(ctx, f.dir, before, after); !reflect.DeepEqual(got, []string{"made now", "old"}) {
+		t.Errorf("unseen: %q", got)
+	}
+	if got := s.Unseen(ctx, f.dir, after, save()); len(got) != 0 {
+		t.Errorf("unseen without a change: %q", got)
+	}
+	if files, err := s.Undo(ctx, f.dir, before, after, false); err != nil || len(files) != 1 {
+		t.Fatalf("%v, %v", files, err)
+	}
+	got := f.all()
+	if got["a.txt"] != "one" || got["old/its.txt"] != "the user's" || got["made now/its.txt"] != "the user's" {
+		t.Errorf("%v", got)
+	}
+}
+
+// What is to be taken back can't be read just now, so it may hold newer work.
+func TestNewerWorkIsNotThrownAwayUnseen(t *testing.T) {
+	ctx := context.Background()
+	s, f, save := setup(t)
+	f.put("a.txt", "one")
+	f.put("locked.db", "always in use")
+	free := unreadable(t, filepath.Join(f.dir, "locked.db"))
+	before := save()
+	f.put("a.txt", "two")
+	after := save()
+	f.put("a.txt", "newer")
+	letGo := unreadable(t, filepath.Join(f.dir, "a.txt"))
+	if _, err := s.Undo(ctx, f.dir, before, after, true); err == nil {
+		t.Error("newer work was thrown away unseen")
+	}
+	letGo()
+	if got := f.all()["a.txt"]; got != "newer" {
+		t.Errorf("%q", got)
+	}
+	f.put("a.txt", "two")
+	if _, err := s.Undo(ctx, f.dir, before, after, false); err != nil {
+		t.Error(err)
+	}
+	free()
+	if got := f.all(); got["a.txt"] != "one" || got["locked.db"] != "always in use" {
+		t.Errorf("%v", got)
+	}
+}

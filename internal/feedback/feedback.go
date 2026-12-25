@@ -273,10 +273,14 @@ func (r *Router) remember(speaker, text string) {
 func (r *Router) turnedLine(action string, got control.WorkCard) string {
 	if strings.HasPrefix(strings.ToLower(action), "undo") {
 		r.Tally.change(func(s *Trust) { s.Undone++ })
-		if n := got.UndoneFiles; n != 1 {
-			return fmt.Sprintf("Undone. %d files are as they were before.", n)
+		but := ""
+		if got.UndoneBut != "" {
+			but = " I couldn't look into " + got.UndoneBut + ", so I left that as it is now."
 		}
-		return "Undone. One file is as it was before."
+		if n := got.UndoneFiles; n != 1 {
+			return fmt.Sprintf("Undone. %d files are as they were before.%s", n, but)
+		}
+		return "Undone. One file is as it was before." + but
 	}
 	if got.Undone { // an older Axon there has the agent do it
 		return "On it."

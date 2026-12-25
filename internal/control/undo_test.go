@@ -587,3 +587,52 @@ func TestUndoJustAsTheCheckComesOut(t *testing.T) {
 		t.Errorf("the file says %q", b)
 	}
 }
+
+// The agent also began a git folder, which can't be copied: the rest is still
+// taken back, and the user hears what is not.
+func TestUndoSaysWhatItCouldNotLookInto(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	ctx, dir := context.Background(), t.TempDir()
+	s := &undo.Store{Dir: t.TempDir()}
+	m := NewManager("pc", nil)
+	m.KeepCopies(s, nil)
+	save := func() string {
+		t.Helper()
+		name, err := s.Save(ctx, dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return name
+	}
+	begin := func(name string) {
+		if out, err := exec.Command("git", "init", "-q", filepath.Join(dir, name)).CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+	}
+	first := save()
+	_ = os.WriteFile(filepath.Join(dir, "a.txt"), []byte("blue"), 0o600)
+	begin("shop")
+	second := save()
+	got, err := m.undoCard(ctx, WorkCard{Cwd: dir, Before: first, After: second}, false, time.Time{})
+	if err != nil || !got.Undone || got.UndoneFiles != 1 || got.UndoneBut != "shop" {
+		t.Fatalf("%+v, %v", got, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "a.txt")); err == nil {
+		t.Error("the file is still there")
+	}
+	third := save()
+	begin("blog")
+	fourth := save()
+	if _, err := m.undoCard(ctx, WorkCard{Cwd: dir, Before: third, After: fourth}, false, time.Time{}); err == nil || !strings.Contains(err.Error(), "couldn't look into blog") {
+		t.Errorf("the user hears: %v", err)
+	}
+	// Nor may Axon say that nothing changed.
+	var turn Turn
+	m.workDir = nil
+	m.seeChanges(ctx, AgentState{Cwd: dir, Before: third}, &turn)
+	if turn.Known {
+		t.Error("it claims to know what changed")
+	}
+}
