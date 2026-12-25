@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -256,6 +257,30 @@ func TestWorkAtItsTimeWaitsForItsFolder(t *testing.T) {
 	s.lab.noDisk.Store(false)
 	if a := startsNow(t, s.lab); len(a) != 1 || a[0].Kind != "" {
 		t.Errorf("the disk is in, but the work did not start: %+v", a)
+	}
+}
+
+// The disk comes in after nine: what is done every day at nine is done today
+// too, once, and tomorrow at nine again.
+func TestADayIsNotLostToALateDisk(t *testing.T) {
+	s := newShopIsAway(t)
+	if err := s.lab.KeepLater(filepath.Join(t.TempDir(), "later.json")); err != nil {
+		t.Fatal(err)
+	}
+	s.say(t, strings.Replace(inASecond, `"seconds":1`, `"seconds":1,"every":"day"`, 1))
+	at := agents(t, s.lab)[0].FiresAt
+	s.lab.noDisk.Store(true)
+	time.Sleep(1100 * time.Millisecond)
+	if no := s.lab.StartDue(t.Context()); len(no) != 1 || !no[0].Waits {
+		t.Fatalf("told %+v", no)
+	}
+	startsNow(t, s.lab) // told once
+	s.lab.noDisk.Store(false)
+	startsNow(t, s.lab)
+	a := startsNow(t, s.lab)
+	slices.SortFunc(a, func(a, b control.AgentState) int { return strings.Compare(a.Kind, b.Kind) })
+	if len(a) != 2 || a[0].Kind != "" || !a[1].FiresAt.Equal(at.AddDate(0, 0, 1)) || strings.Contains(a[1].CurrentStep, "finds") {
+		t.Errorf("%+v", a)
 	}
 }
 
@@ -697,7 +722,7 @@ func TestAMissingProjectDoesNotEndWhatComesBack(t *testing.T) {
 	s.lab.empty.Store(true)
 	no := s.back(t)
 	kept := agents(t, s.pc)
-	if len(no) != 1 || len(kept) != 1 || !kept[0].FiresAt.Equal(no[0].Next) || time.Until(no[0].Next) < 23*time.Hour {
+	if len(no) != 1 || !no[0].Waits || len(kept) != 1 {
 		t.Fatalf("told %+v, kept %+v", no, kept)
 	}
 	if again := s.back(t); len(again) != 0 {
@@ -707,8 +732,9 @@ func TestAMissingProjectDoesNotEndWhatComesBack(t *testing.T) {
 	if no := s.back(t); len(no) != 0 {
 		t.Errorf("%+v", no)
 	}
-	there := agents(t, s.lab)
-	if len(there) != 1 || there[0].Every == "" || there[0].FiresAt.Sub(kept[0].FiresAt).Abs() > 2*time.Second || len(agents(t, s.pc)) != 0 {
+	there := agents(t, s.lab) // today's, and the one that comes back
+	slices.SortFunc(there, func(a, b control.AgentState) int { return strings.Compare(a.Kind, b.Kind) })
+	if len(there) != 2 || there[0].Kind != "" || there[1].Every == "" || time.Until(there[1].FiresAt) < 23*time.Hour || len(agents(t, s.pc)) != 0 {
 		t.Errorf("the project is back, but not the work: %+v", there)
 	}
 }

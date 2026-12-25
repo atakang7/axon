@@ -353,17 +353,13 @@ func (m *Manager) Back(ctx context.Context, machine string, there *HTTPClient) (
 			return refused // away again
 		}
 		if errors.Is(err, ErrNoFolder) && next.IsZero() { // its disk isn't in yet, or it moved
-			// No reason to let go of what the user asked for. They hear it once,
-			// and again when a day is missed.
+			// No reason to let go of what the user asked for. They hear it once.
 			stays[w.ID] = true
-			if missed := w.Spec.Every != "" && !w.Due.After(time.Now()); missed || !w.Told {
-				if next = w.Due; missed {
-					next = timers.Next(w.Due, time.Now(), w.Spec.Every)
-				}
+			if !w.Told {
 				_ = l.change(func(all []laterWork) []laterWork {
 					for i := range all {
 						if all[i].ID == w.ID {
-							all[i].Due, all[i].Told = next, true
+							all[i].Told = true
 						}
 					}
 					return all
@@ -643,8 +639,8 @@ func (m *Manager) StartDue(ctx context.Context) (refused []NotTaken) {
 		if ctx.Err() != nil {
 			return refused
 		}
-		// Its disk may only not be in yet: asked for once, it waits for its folder.
-		waits := errors.Is(err, ErrNoFolder) && w.Spec.Every == ""
+		// Its disk may only not be in yet: it stays due, and waits for its folder.
+		waits := errors.Is(err, ErrNoFolder)
 		if waits && w.Told {
 			continue
 		}
@@ -655,7 +651,7 @@ func (m *Manager) StartDue(ctx context.Context) (refused []NotTaken) {
 				all[i].Told = true
 			} else if i >= 0 && w.Spec.Every != "" {
 				next = timers.Next(w.Due, now, w.Spec.Every)
-				all[i].Due, all[i].Spec.Key = next, NewKey()
+				all[i].Due, all[i].Spec.Key, all[i].Told = next, NewKey(), false
 			} else if i >= 0 {
 				all = slices.Delete(all, i, i+1)
 			}
