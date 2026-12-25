@@ -78,7 +78,7 @@ func TestAMutedVoiceStillRingsATimer(t *testing.T) {
 
 	r.Tell(control.WorkCard{ID: "card-1", Headline: "The cart is blue"})
 	told := make(chan struct{})
-	r.Remind("Time's up: tea.", time.Now(), func() { close(told) })
+	r.Remind("Time's up: tea.", time.Now(), func() { close(told) }, nil)
 	select {
 	case <-told:
 	case <-time.After(5 * time.Second):

@@ -57,6 +57,8 @@ func (m *Manager) timerState(t timers.Timer) AgentState {
 	when := "rings in " + time.Until(t.FiresAt).Round(time.Second).String()
 	if time.Until(t.FiresAt) > time.Hour {
 		when = "rings at " + clock(t.FiresAt)
+	} else if now := time.Now(); !t.FiresAt.After(now) {
+		when = "was due " + timers.When(t.FiresAt, now) + ", the user has not heard it yet"
 	}
 	return AgentState{Kind: KindTimer, ID: t.ID, Name: t.Label, Machine: m.machine, Status: StatusWaiting,
 		FiresAt: t.FiresAt, Every: t.Every, CurrentStep: when + timers.Then(t.Every)}

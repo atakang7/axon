@@ -264,16 +264,23 @@ func grace(t Timer) time.Duration {
 
 // told is a timer somebody heard: it is over, or waits for its next time.
 func (s *Store) told(t Timer) {
+	if !s.Still(t) {
+		return
+	}
 	if t.Every == "" {
 		_ = s.over(t)
 		return
 	}
-	var is Timer
-	if n, ok := s.in.Signal(prefix + t.ID); !ok || n.Read(&is) != nil || is.FiresAt.After(t.FiresAt) {
-		return // cancelled, or told by another machine
-	}
 	t.FiresAt = Next(t.FiresAt, s.now(), t.Every)
 	_ = s.keep(t)
+}
+
+// Still says whether this ringing is to be told: the timer was not cancelled or
+// moved since, nor told by another machine.
+func (s *Store) Still(t Timer) bool {
+	var is Timer
+	n, ok := s.in.Signal(prefix + t.ID)
+	return ok && n.Read(&is) == nil && !is.FiresAt.After(t.FiresAt)
 }
 
 // all is every timer that was not told or cancelled, the next to finish first.
@@ -296,7 +303,7 @@ func (s *Store) all() []Timer {
 	return out
 }
 
-// List is every running timer, the next to finish first.
+// List is every timer that runs or that nobody heard yet, the next to finish first.
 func (s *Store) List(context.Context) ([]Timer, error) {
 	now := s.now()
 	all := s.all()
@@ -305,10 +312,10 @@ func (s *Store) List(context.Context) ([]Timer, error) {
 			all[i].FiresAt = Next(t.FiresAt, now, t.Every)
 		}
 	}
-	return append([]Timer{}, slices.DeleteFunc(all, func(t Timer) bool { return !t.FiresAt.After(now) })...), s.in.Err()
+	return append([]Timer{}, all...), s.in.Err()
 }
 
-// Cancel stops the running timers meant: by ID, by what they are for ("the
+// Cancel stops the listed timers meant: by ID, by what they are for ("the
 // pasta timer"), or all of them ("all" or nothing).
 func (s *Store) Cancel(ctx context.Context, which string) (int, error) {
 	all := strings.TrimSpace(which) == "" || strings.EqualFold(strings.TrimSpace(which), "all")
@@ -324,7 +331,7 @@ func (s *Store) Cancel(ctx context.Context, which string) (int, error) {
 	return n, err
 }
 
-// Move has the running timer with this ID ring after d from now instead.
+// Move has the listed timer with this ID ring after d from now instead.
 func (s *Store) Move(ctx context.Context, id string, d time.Duration) (Timer, bool, error) {
 	running, err := s.List(ctx)
 	i := slices.IndexFunc(running, func(t Timer) bool { return t.ID == id })

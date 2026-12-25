@@ -102,7 +102,9 @@ func runEnv(args []string) error {
 		kept.Mine = func(on string) bool { return group.Mine(jobTimers, on) }
 	}
 	mgr.SetTimers(kept)
-	go kept.Run(ctx, func(t timers.Timer, line string, told func()) { router.Remind(line, t.FiresAt, told) })
+	go kept.Run(ctx, func(t timers.Timer, line string, told func()) {
+		router.Remind(line, t.FiresAt, told, func() bool { return kept.Still(t) })
+	})
 	if err := mgr.KeepLater(filepath.Join(axon.EnvStateDir(), "later.json")); err != nil {
 		fmt.Fprintf(os.Stderr, "axon env: work cannot wait for a computer that is off: %v\n", err)
 	}

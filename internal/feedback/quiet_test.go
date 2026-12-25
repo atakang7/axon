@@ -50,7 +50,7 @@ func TestQuietPutsNewsOffAndLosesNone(t *testing.T) {
 			shop := r.Tell(card("1", "The shop is done"))
 			r.Tell(card("2", "The blog is done"))
 			app := r.Tell(card("3", "The app is done"))
-			r.Remind("Tea.", time.Now(), nil)
+			r.Remind("Tea.", time.Now(), nil, nil)
 			if line := next(); line != "Tea." {
 				t.Fatalf("during the quiet: %q", line)
 			}

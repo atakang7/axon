@@ -13,7 +13,7 @@ func TestAReminderWaitsForAListenerAndIsNotWhatItMeans(t *testing.T) {
 	r := New(nil)
 	r.Claim(r.Tell(control.WorkCard{ID: "shop", Headline: "The shop is ready"}).ID)
 	told := 0
-	n := r.Remind("Time's up: tea.", time.Now().Add(-time.Hour), func() { told++ })
+	n := r.Remind("Time's up: tea.", time.Now().Add(-time.Hour), func() { told++ }, nil)
 	later := r.Tell(control.WorkCard{ID: "blog", Headline: "The blog is ready"})
 
 	// The voice starts only now: it hears what nobody was there to tell.
@@ -49,5 +49,16 @@ func TestAReminderWaitsForAListenerAndIsNotWhatItMeans(t *testing.T) {
 	fresh := r.Tell(control.WorkCard{ID: "docs", Headline: "The docs are ready"})
 	if g := next(); g.ID != fresh.ID || g.ID <= later.ID {
 		t.Fatalf("an old result came again: %+v", g)
+	}
+}
+
+// A reminder taken back before anybody heard it stays silent.
+func TestAReminderTakenBackIsNotTold(t *testing.T) {
+	wanted := true
+	r := New(&fakeWork{})
+	n := r.Remind("Time's up: pay the rent.", time.Now(), func() { t.Error("told") }, func() bool { return wanted })
+	wanted = false
+	if r.Hold(n.ID) || r.Claim(n.ID) {
+		t.Error("it was given to somebody")
 	}
 }

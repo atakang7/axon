@@ -302,3 +302,40 @@ func TestAReminderOutlastsAWeekend(t *testing.T) {
 		})
 	}
 }
+
+// What rang while nobody was there can still be taken back or put off.
+func TestAReminderNobodyHeardCanStillBeTakenBack(t *testing.T) {
+	for _, every := range []string{"", "day"} {
+		c := &clock{at: time.Now()}
+		s := open(t, filepath.Join(t.TempDir(), "stream"), c)
+		var rang Timer
+		ring := func() (n int) {
+			s.ringDue(func(t Timer, _ string, _ func()) { rang = t; n++ })
+			return n
+		}
+		set := func() {
+			t.Helper()
+			if _, err := s.SetEvery(ctx, time.Minute, "pay the rent", every); err != nil {
+				t.Fatal(err)
+			}
+			c.pass(time.Hour)
+			if n := ring(); n != 1 || !s.Still(rang) {
+				t.Fatalf("every %q: rang %d times", every, n)
+			}
+		}
+		set()
+		if n, err := s.Cancel(ctx, "pay the rent"); n != 1 || err != nil || s.Still(rang) {
+			t.Errorf("every %q: %d cancelled, %v, still told: %v", every, n, err, s.Still(rang))
+		}
+		set()
+		old := rang
+		if _, ok, err := s.Move(ctx, rang.ID, 10*time.Minute); !ok || err != nil || s.Still(rang) {
+			t.Errorf("every %q: moved %v, %v, still told: %v", every, ok, err, s.Still(rang))
+		}
+		s.told(old) // it was being said while they put it off
+		c.pass(11 * time.Minute)
+		if n := ring(); n != 1 {
+			t.Errorf("every %q: put off, it rang %d times", every, n)
+		}
+	}
+}

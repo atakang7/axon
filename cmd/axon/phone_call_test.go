@@ -75,7 +75,7 @@ func TestAClosedPhoneIsCalled(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 
-	router.Remind("The login works.", time.Now(), nil)
+	router.Remind("The login works.", time.Now(), nil, nil)
 	select {
 	case <-calls:
 	case <-time.After(5 * time.Second):
@@ -87,7 +87,7 @@ func TestAClosedPhoneIsCalled(t *testing.T) {
 	for end := time.Now().Add(5 * time.Second); caller.serving.Load() && time.Now().Before(end); {
 		time.Sleep(time.Millisecond)
 	}
-	if n := router.Remind("Tea.", time.Now(), nil); !router.Claim(n.ID) || caller.serving.Load() {
+	if n := router.Remind("Tea.", time.Now(), nil, nil); !router.Claim(n.ID) || caller.serving.Load() {
 		t.Error("took news out of turn")
 	}
 	elsewhere.Store(false)
@@ -101,7 +101,7 @@ func TestAClosedPhoneIsCalled(t *testing.T) {
 	for end := time.Now().Add(5 * time.Second); router.Listeners() < 2 && time.Now().Before(end); {
 		time.Sleep(time.Millisecond)
 	}
-	router.Remind("The page is blue.", time.Now(), nil)
+	router.Remind("The page is blue.", time.Now(), nil, nil)
 	select {
 	case <-calls:
 		t.Error("told twice")
@@ -114,7 +114,7 @@ func TestAClosedPhoneIsCalled(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	gone.Store(true)
-	router.Remind("The shop is open.", time.Now(), nil)
+	router.Remind("The shop is open.", time.Now(), nil, nil)
 	for end := time.Now().Add(5 * time.Second); places.Load() > 0 && time.Now().Before(end); {
 		time.Sleep(time.Millisecond)
 	}

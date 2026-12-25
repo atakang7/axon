@@ -29,7 +29,9 @@ type News struct {
 
 	card control.WorkCard
 	told func()
-	late bool // from before a restart, it did not reach the user, or nobody was there or allowed to tell them
+	// still says whether it is to be told at all; nil is yes.
+	still func() bool
+	late  bool // from before a restart, it did not reach the user, or nobody was there or allowed to tell them
 }
 
 // keepNews is how much a listener that was away can catch up on.
@@ -60,10 +62,11 @@ func (r *Router) Tell(c control.WorkCard) News {
 }
 
 // Remind tells the user something they asked to be told, due at the given
-// time. told is called once a plugin has given it to them. It is not a result:
-// what "it" means stays as it was.
-func (r *Router) Remind(line string, due time.Time, told func()) News {
-	return r.publish(News{Line: line, At: due, Asked: true, told: told})
+// time. told is called once a plugin has given it to them. still, if given, says
+// whether they still want it by then. It is not a result: what "it" means stays
+// as it was.
+func (r *Router) Remind(line string, due time.Time, told func(), still func() bool) News {
+	return r.publish(News{Line: line, At: due, Asked: true, told: told, still: still})
 }
 
 func (r *Router) publish(n News) News {
@@ -168,6 +171,9 @@ func (r *Router) claim(id int64) bool {
 	for _, n := range r.news {
 		if n.ID == id {
 			r.claimed[id] = true
+			if n.still != nil && !n.still() {
+				return false
+			}
 			if k := n.key(); k != "" {
 				if r.heard(k) {
 					return false
