@@ -57,6 +57,7 @@ type AgentState struct {
 	Status        AgentStatus `json:"status"`
 	CurrentStep   string      `json:"current_step,omitempty"`
 	Tell          bool        `json:"tell,omitempty"` // KindLater: words that wait for somebody
+	Ends          bool        `json:"ends,omitempty"` // KindLater: a stop that waits; stopping it takes it back
 	CurrentTool   string      `json:"current_tool,omitempty"`
 	QueueDepth    int         `json:"queue_depth,omitempty"`
 	Turn          int         `json:"turn,omitempty"`

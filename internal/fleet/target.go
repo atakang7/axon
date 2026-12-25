@@ -110,7 +110,7 @@ func (c *Coordinator) agent(ctx context.Context, machine, said string, talk bool
 	var there []control.AgentState
 	var names []string
 	for _, a := range all.Agents {
-		if a.Kind == control.KindTimer || a.Tell && !talk && a.ID != said {
+		if a.Kind == control.KindTimer || a.Tell && !talk && a.ID != said || a.Ends && (talk || a.ID != said) {
 			continue
 		}
 		if machine != "" && !strings.EqualFold(machine, "local") && !strings.EqualFold(machineOf(a), machine) {

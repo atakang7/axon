@@ -190,7 +190,7 @@ func (m *Manager) laterState(w laterWork) AgentState {
 	}
 	name := w.Spec.Name
 	if name == "" {
-		name = w.Spec.Project
+		name = cmp.Or(w.Spec.Project, w.Spec.Machine)
 	}
 	when := "when " + w.Spec.Machine + " is back"
 	if w.Told {
@@ -207,7 +207,7 @@ func (m *Manager) laterState(w laterWork) AgentState {
 		when = "now"
 	}
 	when += timers.Then(w.Spec.Every)
-	return AgentState{Kind: KindLater, ID: w.ID, Name: name, Project: w.Spec.Project, Runner: w.Spec.Runner, Machine: m.machine, Tell: w.Spec.Tell != "",
+	return AgentState{Kind: KindLater, ID: w.ID, Name: name, Project: w.Spec.Project, Runner: w.Spec.Runner, Machine: m.machine, Tell: w.Spec.Tell != "", Ends: w.Spec.End != "",
 		Status: StatusWaiting, LastUserInput: told, FiresAt: w.Due, Every: w.Spec.Every, StartedAt: w.At, UpdatedAt: w.At, CurrentStep: what + " " + when}
 }
 
@@ -228,9 +228,7 @@ func (m *Manager) laterStates() []AgentState {
 	defer l.mu.Unlock()
 	var out []AgentState
 	for _, w := range l.Work {
-		if w.Spec.End == "" { // nobody to talk to
-			out = append(out, m.laterState(w))
-		}
+		out = append(out, m.laterState(w))
 	}
 	return out
 }
@@ -261,7 +259,7 @@ func (m *Manager) addLater(id, prompt string) (bool, error) {
 		return false, nil
 	}
 	l.mu.Lock()
-	i := slices.IndexFunc(l.Work, func(w laterWork) bool { return w.ID == id })
+	i := slices.IndexFunc(l.Work, func(w laterWork) bool { return w.ID == id && w.Spec.End == "" })
 	l.mu.Unlock()
 	if i < 0 {
 		return false, nil
@@ -389,7 +387,7 @@ func endThere(ctx context.Context, there *HTTPClient, w laterWork) error {
 	}
 	for _, a := range all {
 		said := w.Spec.Project
-		if a.Kind == KindTimer || a.StartedAt.After(w.At) || said != "" && a.ID != said && !About(said, a.Project, a.Cwd) && !SameName(said, a.Name) {
+		if a.Kind == KindTimer || a.Ends || a.StartedAt.After(w.At) || said != "" && a.ID != said && !About(said, a.Project, a.Cwd) && !SameName(said, a.Name) {
 			continue
 		}
 		if w.Spec.End == EndTurn {
@@ -415,7 +413,7 @@ func tellThere(ctx context.Context, there *HTTPClient, w laterWork) (heard bool,
 	if err != nil {
 		return false, err
 	}
-	all = slices.DeleteFunc(all, func(a AgentState) bool { return a.Kind == KindTimer })
+	all = slices.DeleteFunc(all, func(a AgentState) bool { return a.Kind == KindTimer || a.Ends })
 	hits := Meant(all, w.Spec.Project, false)
 	if len(hits) > 1 {
 		return false, fmt.Errorf("%d there could be meant", len(hits))

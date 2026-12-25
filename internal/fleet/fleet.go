@@ -80,7 +80,7 @@ func (c *Coordinator) Definitions() []tool.Def {
 				"type": "object",
 				"properties": map[string]any{
 					"action":       map[string]any{"type": "string", "enum": []string{"list", "machines", "remind", "spawn", "move", "steer", "queue", "interrupt", "configure", "stop"}},
-					"agent_id":     map[string]any{"type": "string", "description": "Worker name, project or ID as listed. Leave out when the user names none: the one that is working is meant. For stop also a timer's name or ID, or 'timers' for all of them. 'all' for stop only if they said everything: it stops the workers on every machine, unless one is named, and leaves timers"},
+					"agent_id":     map[string]any{"type": "string", "description": "Worker name, project or ID as listed. Leave out when the user names none: the one that is working is meant. For stop also a timer's name or ID, or 'timers' for all of them. A stop or interrupt that waits for a computer that is off is listed too: stop its ID if they want the work to go on after all. 'all' for stop only if they said everything: it stops the workers on every machine, unless one is named, and leaves timers"},
 					"name":         map[string]any{"type": "string", "description": "Short worker name on spawn (e.g. 'vlog', 'dad-music'), or what remind is for (e.g. 'pasta')"},
 					"seconds":      map[string]any{"type": "integer", "description": "For remind and move: how long from now (600 for 10 minutes). For spawn only if they want it done later (in an hour): how long until it starts. When they name a time or a day, give at instead"},
 					"at":           map[string]any{"type": "string", "description": "Instead of seconds, when they name a time (at 9, tonight, tomorrow morning): the user's clock as 24-hour HH:MM for the next time it is that late, or YYYY-MM-DD HH:MM for another day. Don't count it out yourself"},
@@ -414,7 +414,7 @@ func (c *Coordinator) endLater(ctx context.Context, how, machine, said string) (
 	if !ok {
 		return "", "", false
 	}
-	b, _ := json.Marshal(map[string]any{"ok": true, "nothing_ended_yet": kept.CurrentStep})
+	b, _ := json.Marshal(map[string]any{"ok": true, "nothing_ended_yet": kept.CurrentStep, "to_take_it_back": "stop " + kept.ID})
 	return string(b), fmt.Sprintf("kept: %s", kept.CurrentStep), true
 }
 

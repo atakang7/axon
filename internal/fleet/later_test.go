@@ -467,8 +467,8 @@ func TestStopHoldsForAComputerThatIsOff(t *testing.T) {
 					t.Fatal("it says it is done:", out)
 				}
 				s.say(t, c.say) // said twice is one wish
-				if a := agents(t, s.pc); len(a) != 0 {
-					t.Fatalf("nobody to talk to: %+v", a)
+				if a := agents(t, s.pc); len(a) != 0 && !(len(a) == 1 && a[0].Ends) {
+					t.Fatalf("one wish: %+v", a)
 				}
 				s.lab.off.Store(false)
 				newer, err := s.lab.Spawn(t.Context(), control.SpawnSpec{Cwd: "/there/newer", InitialPrompt: "go"})
@@ -492,6 +492,40 @@ func TestStopHoldsForAComputerThatIsOff(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// "Stop the shop. No, let it go on", while its computer is off: it goes on.
+func TestAStopThatWaitsCanBeTakenBack(t *testing.T) {
+	for _, stop := range []string{
+		`{"action":"stop","agent_id":"my shop"}`,
+		`{"action":"interrupt","agent_id":"my shop"}`,
+		`{"action":"stop","agent_id":"all","machine":"lab"}`,
+	} {
+		t.Run(stop, func(t *testing.T) {
+			s := newShopIsAway(t)
+			st, err := s.lab.Spawn(t.Context(), control.SpawnSpec{Cwd: "/there/my-shop", InitialPrompt: "go"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.lab.off.Store(true)
+			s.say(t, stop)
+			list, _ := s.say(t, `{"action":"list"}`)
+			a := agents(t, s.pc)
+			if len(a) != 1 || a[0].Name == "" || !strings.Contains(list, a[0].ID) || !strings.Contains(list, "when lab is back") {
+				t.Fatalf("the user can't see it: %s", list)
+			}
+			if out, line := s.say(t, `{"action":"stop","agent_id":"`+a[0].ID+`"}`); strings.Contains(line, "FAILED") {
+				t.Fatal(out, line)
+			}
+			s.lab.off.Store(false)
+			if no := s.back(t); len(no) != 0 {
+				t.Fatal(no)
+			}
+			if a := agents(t, s.lab); len(a) != 1 || a[0].ID != st.ID || a[0].Halted {
+				t.Errorf("it was ended all the same: %+v", a)
+			}
+		})
 	}
 }
 
