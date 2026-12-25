@@ -564,7 +564,10 @@ func TestWorkForLaterStartsAtItsTime(t *testing.T) {
 		s.lab.off.Store(off)
 		at := time.Now().Add(time.Second)
 		out, line := s.say(t, inASecond)
-		if !strings.Contains(out, "starts at ") || !strings.Contains(line, "nothing runs yet") {
+		// Finding out that the lab is off can take longer than that second. Its
+		// time has come by then, and only the lab is missing.
+		missing := off && !time.Now().Before(at) && strings.Contains(out, "starts when lab is back")
+		if !missing && !strings.Contains(out, "starts at ") || !strings.Contains(line, "nothing runs yet") {
 			t.Fatal(out, line)
 		}
 		if off {
