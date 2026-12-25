@@ -204,11 +204,52 @@ func TestWaitingWorkCanBeStoppedAndRefused(t *testing.T) {
 	s.lab.off.Store(false)
 	s.lab.refuses.Store(true)
 	no := s.back(t)
-	if len(no) != 1 || no[0].Waits || no[0].Machine != "lab" || no[0].Prompt != "fix the cart" || len(agents(t, s.pc)) != 0 {
-		t.Fatalf("%+v", no)
+	kept := agents(t, s.pc)
+	if len(no) != 1 || !no[0].Waits || no[0].Machine != "lab" || no[0].Prompt != "fix the cart" || len(kept) != 1 || !strings.Contains(kept[0].CurrentStep, "as soon as it can") {
+		t.Fatalf("told %+v, kept %+v", no, kept)
 	}
 	if n := len(agents(t, s.lab)); n != 0 {
 		t.Fatal("it was started all the same")
+	}
+	if again := s.back(t); len(again) != 0 {
+		t.Errorf("told again: %+v", again)
+	}
+	s.lab.refuses.Store(false)
+	if no := s.back(t); len(no) != 0 || len(agents(t, s.lab)) != 1 || len(agents(t, s.pc)) != 0 {
+		t.Errorf("it could start now, but did not: %+v", no)
+	}
+}
+
+// The time has come, but its worker can't start just then. What the user wanted
+// done in the night is not gone in the morning, and isn't tried without end.
+func TestWorkAtItsTimeKeepsTrying(t *testing.T) {
+	s := newShopIsAway(t)
+	if err := s.lab.KeepLater(filepath.Join(t.TempDir(), "later.json")); err != nil {
+		t.Fatal(err)
+	}
+	s.say(t, inASecond)
+	s.lab.refuses.Store(true)
+	time.Sleep(1100 * time.Millisecond)
+	no := s.lab.StartDue(t.Context())
+	kept := agents(t, s.lab)
+	if len(no) != 1 || !no[0].Waits || len(kept) != 1 || !strings.Contains(kept[0].CurrentStep, "as soon as it can") {
+		t.Fatalf("told %+v, kept %+v", no, kept)
+	}
+	startsNow(t, s.lab) // told once
+	s.lab.refuses.Store(false)
+	if a := startsNow(t, s.lab); len(a) != 1 || a[0].Kind != "" {
+		t.Errorf("it could start now, but did not: %+v", a)
+	}
+
+	s.say(t, inASecond)
+	s.lab.refuses.Store(true)
+	time.Sleep(1100 * time.Millisecond)
+	for range 3 {
+		s.lab.StartDue(t.Context())
+	}
+	s.lab.refuses.Store(false)
+	if a := startsNow(t, s.lab); !slices.ContainsFunc(a, func(a control.AgentState) bool { return a.Kind == control.KindLater }) {
+		t.Errorf("tried at every look: %+v", a)
 	}
 }
 

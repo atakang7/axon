@@ -231,7 +231,10 @@ func (r *Router) notStarted(now string, w control.NotTaken) {
 	}
 	then := "Say it again as something new."
 	if w.Waits {
-		then = "It starts by itself once the project is there."
+		then = "I keep trying, it starts by itself once it can."
+		if errors.Is(w.Err, control.ErrNoFolder) {
+			then = "It starts by itself once the project is there."
+		}
 	}
 	if w.Next.After(time.Now()) {
 		then = "It tries again " + w.Next.Local().Format("Monday at 15:04") + "."

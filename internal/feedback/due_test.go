@@ -3,6 +3,7 @@ package feedback
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -55,18 +56,22 @@ func TestWorkStartsByItselfAtItsTime(t *testing.T) {
 // anything about it.
 func TestWhatHappensNextIsSaid(t *testing.T) {
 	for then, w := range map[string]control.NotTaken{
-		"It starts by itself once the project is there.": {Waits: true},
+		"It starts by itself once the project is there.":  {Waits: true, Err: fmt.Errorf("no disk%w", control.ErrNoFolder)},
+		"I keep trying, it starts by itself once it can.": {Waits: true},
 		"It tries again ":                {Waits: true, Next: time.Now().Add(time.Hour)},
 		"Say it again as something new.": {},
 	} {
-		w.Machine, w.Name, w.Prompt, w.Err = "lab", "my shop", "fix the cart", errors.New("no disk")
+		w.Machine, w.Name, w.Prompt = "lab", "my shop", "fix the cart"
+		if w.Err == nil {
+			w.Err = errors.New("no disk")
+		}
 		work, _ := shopAndBlog(t)
 		r, heard := New(work), ""
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 		r.notStarted("lab is back", w)
 		_ = r.Listen(ctx, 0, func(n News) error { heard = n.Line; cancel(); return nil })
 		cancel()
-		if !strings.Contains(heard, `my shop couldn't start (no disk): "fix the cart". `+then) {
+		if !strings.Contains(heard, `"fix the cart". `+then) || !strings.Contains(heard, "my shop couldn't start (no disk") {
 			t.Errorf("want %q, heard %q", then, heard)
 		}
 	}

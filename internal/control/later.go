@@ -43,7 +43,38 @@ type later struct {
 	Places map[string][]string `json:"places,omitempty"` // by machine
 	Work   []laterWork         `json:"work,omitempty"`
 	asked  map[string]time.Time
-	wake   chan struct{} // something may be due
+	tries  map[string]try // by work that could not start
+	wake   chan struct{}  // something may be due
+}
+
+// try is how often work could not start, and until when it is let be.
+type try struct {
+	n     int
+	until time.Time
+}
+
+// errFinal is why work cannot start later either.
+var errFinal = errors.New("")
+
+// failed counts a start that did not work. The next looks try again at once:
+// most of it is over by then. After that ever more rarely, up to once an hour.
+func (l *later) failed(id string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.tries == nil {
+		l.tries = map[string]try{}
+	}
+	t := l.tries[id]
+	if t.n++; t.n > 2 {
+		t.until = time.Now().Add(min(lookEvery<<min(t.n-3, 10), time.Hour))
+	}
+	l.tries[id] = t
+}
+
+func (l *later) letBe(id string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return time.Now().Before(l.tries[id].until)
 }
 
 type laterWork struct {
@@ -51,7 +82,8 @@ type laterWork struct {
 	Spec SpawnSpec `json:"spec"`
 	At   time.Time `json:"at"`
 	Due  time.Time `json:"due,omitzero"`   // not before this
-	Told bool      `json:"told,omitempty"` // the user knows that its folder isn't there
+	Told bool      `json:"told,omitempty"` // the user knows that it can't start yet
+	Cant bool      `json:"cant,omitempty"` // for another reason than its folder
 }
 
 // KeepLater lets work wait for machines that are away, across restarts.
@@ -195,6 +227,9 @@ func (m *Manager) laterState(w laterWork) AgentState {
 	when := "when " + w.Spec.Machine + " is back"
 	if w.Told {
 		when = "when " + w.Spec.Machine + " finds the project"
+		if w.Cant {
+			when = "as soon as it can, " + w.Spec.Machine + " could not start it yet"
+		}
 	}
 	if w.Due.After(time.Now()) {
 		at := "at " + clock(w.Due)
@@ -336,6 +371,10 @@ func (m *Manager) Back(ctx context.Context, machine string, there *HTTPClient) (
 		if !ok {
 			return refused
 		}
+		if l.letBe(w.ID) {
+			stays[w.ID] = true
+			continue
+		}
 		var err error
 		var heard bool
 		var next time.Time
@@ -350,14 +389,18 @@ func (m *Manager) Back(ctx context.Context, machine string, there *HTTPClient) (
 		if Unanswered(err) {
 			return refused // away again
 		}
-		if errors.Is(err, ErrNoFolder) && next.IsZero() { // its disk isn't in yet, or it moved
+		noFolder := errors.Is(err, ErrNoFolder) // its disk isn't in yet, or it moved
+		if next.IsZero() && (noFolder || err != nil && w.Spec.End == "" && w.Spec.Tell == "" && !errors.Is(err, errFinal)) {
+			if !noFolder {
+				l.failed(w.ID)
+			}
 			// No reason to let go of what the user asked for. They hear it once.
 			stays[w.ID] = true
 			if !w.Told {
 				_ = l.change(func(all []laterWork) []laterWork {
 					for i := range all {
 						if all[i].ID == w.ID {
-							all[i].Told = true
+							all[i].Told, all[i].Cant = true, !noFolder
 						}
 					}
 					return all
@@ -503,7 +546,7 @@ func (m *Manager) startThere(ctx context.Context, there *HTTPClient, w laterWork
 	st, err := there.Spawn(ctx, spec)
 	if err == nil && spec.Kind != "" && (st.Kind != spec.Kind || (st.Every == "") != (spec.Every == "")) {
 		_ = there.Stop(ctx, st.ID)
-		err = errors.New("the Axon there is an older one, it can't start work at a set time")
+		err = fmt.Errorf("the Axon there is an older one, it can't start work at a set time%w", errFinal)
 	}
 	if err != nil {
 		return time.Time{}, err
@@ -566,7 +609,8 @@ func (m *Manager) move(ctx context.Context, id string, in time.Duration) (AgentS
 				all = append(all, once)
 				w = &all[len(all)-1]
 			}
-			w.Due, w.Told = time.Now().Add(in), false
+			w.Due, w.Told, w.Cant = time.Now().Add(in), false, false
+			delete(l.tries, w.ID)
 			w.Spec.Every = timers.Settle(w.Spec.Every, w.Due)
 			got := *w
 			moved = &got
@@ -628,7 +672,7 @@ func (m *Manager) StartDue(ctx context.Context) (refused []NotTaken) {
 	l.mu.Unlock()
 	now := time.Now()
 	for _, w := range all {
-		if !m.isHere(w.Spec.Machine) || w.Due.After(now) {
+		if !m.isHere(w.Spec.Machine) || w.Due.After(now) || l.letBe(w.ID) {
 			continue
 		}
 		once := w.Spec
@@ -637,8 +681,13 @@ func (m *Manager) StartDue(ctx context.Context) (refused []NotTaken) {
 		if ctx.Err() != nil {
 			return refused
 		}
-		// Its disk may only not be in yet: it stays due, and waits for its folder.
-		waits := errors.Is(err, ErrNoFolder)
+		// Its disk may only not be in yet, or its worker be just updating: it stays
+		// due. What comes back every day has its next time anyway.
+		noFolder := errors.Is(err, ErrNoFolder)
+		waits := noFolder || err != nil && w.Spec.Every == ""
+		if waits && !noFolder {
+			l.failed(w.ID)
+		}
 		if waits && w.Told {
 			continue
 		}
@@ -646,10 +695,10 @@ func (m *Manager) StartDue(ctx context.Context) (refused []NotTaken) {
 		_ = l.change(func(all []laterWork) []laterWork {
 			i := slices.IndexFunc(all, func(o laterWork) bool { return o.ID == w.ID })
 			if i >= 0 && waits {
-				all[i].Told = true
+				all[i].Told, all[i].Cant = true, !noFolder
 			} else if i >= 0 && w.Spec.Every != "" {
 				next = timers.Next(w.Due, now, w.Spec.Every)
-				all[i].Due, all[i].Spec.Key, all[i].Told = next, NewKey(), false
+				all[i].Due, all[i].Spec.Key, all[i].Told, all[i].Cant = next, NewKey(), false, false
 			} else if i >= 0 {
 				all = slices.Delete(all, i, i+1)
 			}
