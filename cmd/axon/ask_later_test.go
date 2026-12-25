@@ -195,26 +195,24 @@ func TestWhatIsSaidWithoutCreditIsDoneOnceThereIsSome(t *testing.T) {
 	}
 	m.set(nil)
 	m.hears(t, "done")
-
-	m.set(&httpStatusErr{code: 402})
-	_, _ = p.Ask(t.Context(), "make it red")
-	time.Sleep(100 * time.Millisecond)
-	_ = p.change(func(k *heldWords) {
-		k.Said = []heldWord{{Text: "make it red", At: time.Now().Add(-4 * time.Hour)}, {Text: "now", At: time.Now()}}
-	})
-	p.nudge()
-	m.hears(t, "no OpenRouter credit")
 }
 
-func TestHeldForTooLongIsSaid(t *testing.T) {
+// Credit that runs out in the evening is paid for in the morning. What was said
+// is still done then, and the model knows which evening "tonight" was.
+func TestWhatIsHeldOverNightIsStillDone(t *testing.T) {
 	m, start, _ := newSlowMind(t, 10*time.Millisecond)
-	m.set(noLine)
-	p := start()
-	_ = p.change(func(k *heldWords) { k.Said = []heldWord{{Text: "make it blue", At: time.Now().Add(-4 * time.Hour)}} })
+	m.set(&httpStatusErr{code: 402})
+	p, at := start(), time.Now().Add(-10*time.Hour)
+	_ = p.change(func(k *heldWords) { k.Said = []heldWord{{Text: "make it blue", At: at}} })
 	p.nudge()
-	m.hears(t, "make it blue")
-	if len(p.said()) != 0 {
-		t.Error("still held")
+	time.Sleep(100 * time.Millisecond)
+	if len(p.said()) != 1 || len(m.told) != 0 {
+		t.Fatalf("held %v, told %d", p.said(), len(m.told))
+	}
+	m.set(nil)
+	m.hears(t, "done")
+	if len(m.asked) != 1 || !strings.Contains(m.asked[0], at.Format("Monday 2 January 15:04")+", 10 hours ago: make it blue") {
+		t.Errorf("asked %q", m.asked)
 	}
 }
 

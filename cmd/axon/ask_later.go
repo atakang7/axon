@@ -36,8 +36,7 @@ type patient struct {
 
 	mu       sync.Mutex
 	kept     heldWords
-	why      error // the last retry found no answer
-	thinking int   // how many of the held words are being answered
+	thinking int // how many of the held words are being answered
 }
 
 type heldWords struct {
@@ -55,7 +54,6 @@ type heldWord struct {
 }
 
 const (
-	holdFor     = 3 * time.Hour // later than this, a wish is mostly no longer one
 	holdingLine = "I can't think right now, so I'm holding on to that. You'll hear from me as soon as I can."
 	brokeLine   = "Your OpenRouter credit has run out, so I can't think. I'm holding on to that, and do it once there is credit again."
 	keyLine     = "OpenRouter doesn't accept my key any more, so I can't think. Run axon setup on your computer to give me a new one. I'm holding on to that, and do it then."
@@ -337,19 +335,7 @@ func (p *patient) retry() time.Duration {
 	if len(held) == 0 {
 		return 0
 	}
-	if time.Since(held[0].At) > holdFor {
-		why := "my model couldn't be reached"
-		switch refusal(p.why) {
-		case http.StatusPaymentRequired:
-			why = "there was no OpenRouter credit"
-		case http.StatusUnauthorized:
-			why = "OpenRouter didn't accept my key"
-		}
-		p.giveUp(held, why)
-		return 0
-	}
 	answer, err := p.answer(p.end, held)
-	p.why = err
 	var he *httpStatusErr
 	var half *halfDone
 	switch {
@@ -364,7 +350,8 @@ func (p *patient) retry() time.Duration {
 		p.begun(len(held))
 		p.open()
 	case !passes(err):
-		p.giveUp(held, "")
+		p.drop(0, len(held))
+		p.tell("I never got to what you asked: "+quoted(held)+". Nothing was done.", nil)
 		p.tell(whyNot(err), nil)
 	case errors.As(err, &he):
 		return he.after
@@ -374,15 +361,6 @@ func (p *patient) retry() time.Duration {
 
 func (p *patient) give(answer string) {
 	p.tell(answer, func() { p.told(answer) })
-}
-
-func (p *patient) giveUp(held []heldWord, why string) {
-	p.drop(0, len(held))
-	line := "I never got to what you asked: " + quoted(held)
-	if why != "" {
-		line += ". For hours " + why
-	}
-	p.tell(line+". Nothing was done.", nil)
 }
 
 // quoted is what was said, short enough to hear.
@@ -442,6 +420,9 @@ func inOne(said []heldWord) string {
 		when := "just now"
 		if m := int(time.Since(s.At).Minutes()); m > 0 {
 			when = fmt.Sprintf("%d min ago", m)
+			if m >= 60 { // "tonight" meant that night
+				when = fmt.Sprintf("%s, %d hours ago", s.At.Local().Format("Monday 2 January 15:04"), m/60)
+			}
 		}
 		fmt.Fprintf(&b, "\n%s: %s", when, s.Text)
 	}
