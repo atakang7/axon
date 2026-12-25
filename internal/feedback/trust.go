@@ -9,6 +9,7 @@ import (
 
 	"github.com/atakang7/axon/v2/internal/atomicfile"
 	"github.com/atakang7/axon/v2/internal/control"
+	"github.com/atakang7/axon/v2/internal/letters"
 )
 
 // Trust counts how often "done" was true. A result the user was told is done,
@@ -97,12 +98,12 @@ func (t *Tally) wrong(c control.WorkCard, words string) {
 
 func saidDone(c control.WorkCard) bool { return c.VerifyStatus == "pass" }
 
-// The words are compared in the letters of control.Lower: every i has its dot.
+// The words are compared in the letters of letters.Lower: every i has its dot.
 var brokenRe = regexp.MustCompile(`(?i)\b(?:(?:doesn|didn|isn|don|won|can|couldn)['’]?t (?:even )?(?:work|open|load|start|run|show|change|respond|play|click|scroll|fixed)|does not (?:work|open|load|start|run|show)|is not (?:working|fixed|there)|not working|(?:is|are|it['’]?s|still|completely) broken|still (?:wrong|the same|not|fails?|failing|crash(?:es|ing)?|there)|crash(?:es|ed|ing)|nothing (?:changed|happens|happened)|(?:gives|get|getting|shows|throws) an? (?:\w+ )?error)\b|çalişmiyor|açilmiyor|bozuk|bozulmuş|olmamiş|düzelmemiş|değişmemiş|hâlâ ayni|hala ayni|hata veriyor`)
 
 // soundsBroken reports words that say a result does not do what was said, and
 // not merely that the user would like it different.
-func soundsBroken(words string) bool { return brokenRe.MatchString(control.Lower(words)) }
+func soundsBroken(words string) bool { return brokenRe.MatchString(letters.Lower(words)) }
 
 // proveIt goes with such words to whoever made it: what the checks missed once
 // must not get past them again.

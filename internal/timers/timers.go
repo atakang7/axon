@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/atakang7/axon/v2/internal/letters"
 	"github.com/atakang7/axon/v2/internal/stream"
 )
 
@@ -393,6 +394,6 @@ func Means(said, id, label string) bool {
 
 // name is a label without the words people add when they speak.
 func name(s string) string {
-	s = strings.ToLower(strings.TrimSpace(s))
+	s = letters.Lower(strings.TrimSpace(s))
 	return strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(s, "the "), " timer"))
 }

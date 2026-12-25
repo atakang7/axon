@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/atakang7/axon/v2/internal/letters"
 )
 
 var ErrCardNotFound = errors.New("control: work card not found")
@@ -305,7 +307,7 @@ func (m *Manager) answer(ctx context.Context, agentID, words string, req SendReq
 // PlainYes is whether the words only agree. Anything with more in them is
 // about the one thing that was asked last.
 func PlainYes(s string) bool {
-	s = strings.ReplaceAll(Lower(s), "keep going", "go on") // but "keep it" leaves it as it is
+	s = strings.ReplaceAll(letters.Lower(s), "keep going", "go on") // but "keep it" leaves it as it is
 	words := strings.FieldsFunc(s, func(r rune) bool { return !unicode.IsLetter(r) })
 	for _, w := range words {
 		if !yesWords[w] {
@@ -314,13 +316,6 @@ func PlainYes(s string) bool {
 	}
 	return len(words) > 0
 }
-
-// Lower is what the user typed in small letters, with one i for all four of
-// them. A Turkish keyboard makes "DO İT" of "do it", and an English one "HAYIR"
-// of "hayır". What it is compared with has to be written with that i.
-func Lower(s string) string { return strings.ToLower(oneI.Replace(s)) }
-
-var oneI = strings.NewReplacer("İ", "i", "I", "i", "ı", "i", "i\u0307", "i")
 
 var yesWords = map[string]bool{
 	"yes": true, "yeah": true, "yep": true, "sure": true, "ok": true, "okay": true, "please": true, "approve": true,

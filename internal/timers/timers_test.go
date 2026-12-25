@@ -251,3 +251,17 @@ func TestAxonCountsTheTimeItself(t *testing.T) {
 		}
 	}
 }
+
+// A name in capitals is the same name, whatever keyboard it was typed on.
+func TestATimerIsFoundInTurkishCapitals(t *testing.T) {
+	for said, label := range map[string]string{
+		"ÇAYI": "çayı", "IŞIK": "ışık", "PİZZA": "pizza", "THE PİLAV TİMER": "pilav", "fırın": "FIRIN",
+	} {
+		if !Means(said, "t1", label) {
+			t.Errorf("%q is not %q", said, label)
+		}
+	}
+	if Means("çay", "t1", "kahve") {
+		t.Error("tea is coffee")
+	}
+}

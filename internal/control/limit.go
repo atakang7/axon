@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/letters"
 )
 
 // A worker that used up what its plan allows usually says when that is over.
@@ -276,7 +278,7 @@ func (m *Manager) leaveIt(agentID string) {
 
 // plainNo is whether the words only decline.
 func plainNo(s string) bool {
-	s = strings.NewReplacer(",", " ", ".", " ", "!", " ", "'", "", "’", "").Replace(Lower(s))
+	s = strings.NewReplacer(",", " ", ".", " ", "!", " ", "'", "", "’", "").Replace(letters.Lower(s))
 	words := strings.Fields(strings.ReplaceAll(s, "not now", "no"))
 	for _, w := range words {
 		if !noWords[w] && !noMore[w] {

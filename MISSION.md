@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- A timer is now found by its name in Turkish capitals too: "ÇAYI" is "çayı", "IŞIK" is "ışık". Timers compared names their own way; reading what was typed on any keyboard now lives in one small piece (`internal/letters`) that timers, answers, projects and the phone share.
+
 - What the user asked to forget no longer comes up another way. "Do you remember" leaves the forgotten line out of what it finds and says what must not be brought up, and until the running summary is written anew, Axon is told the same about that. This holds for good (not only 30 days), for what was filed under a name too, and ends when the user tells it again; something that is only done, like an exam, may still be spoken of. Known limits: an older summary may word it its own way, so there Axon depends on the model keeping to what it is told; the old lines stay in the journal file on the disk.
 
 - "Forget that" now works for what Axon only picked up while you talked. Until now it could forget what it had filed under a name, but the lines of its core memory had none, so asking to forget one failed and it stayed in view of every later talk. Now the line itself is the name, it goes on all machines, and for 30 days the summary of older talk is told to leave it out, so that what was said before does not bring it back. Known limit: the running summary may still mention it until the next one is written, and the long-term journal that "do you remember" searches is not rewritten.

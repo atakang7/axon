@@ -9,11 +9,12 @@ import (
 	"unicode"
 
 	"github.com/atakang7/axon/v2/internal/control"
+	"github.com/atakang7/axon/v2/internal/letters"
 )
 
 // plain is what was said without capitals, punctuation and politeness.
 func plain(s string) string {
-	s = control.Lower(s)
+	s = letters.Lower(s)
 	s = strings.Join(strings.FieldsFunc(s, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }), " ")
 	for was := ""; was != s; {
 		was = s

@@ -15,6 +15,7 @@ import (
 	"unicode"
 
 	"github.com/atakang7/axon/v2/internal/atomicfile"
+	"github.com/atakang7/axon/v2/internal/letters"
 	"github.com/atakang7/axon/v2/internal/timers"
 )
 
@@ -660,7 +661,7 @@ func spoken(s string) string {
 			return r
 		}
 		return -1
-	}, Lower(s))
+	}, letters.Lower(s))
 }
 
 // FolderName is the folder a project gets that was named out loud.
