@@ -265,3 +265,40 @@ func TestATimerIsFoundInTurkishCapitals(t *testing.T) {
 		t.Error("tea is coffee")
 	}
 }
+
+// A computer that was off over the weekend still tells what it was asked to, and
+// says which day that was. It is told once.
+func TestAReminderOutlastsAWeekend(t *testing.T) {
+	// To come, because the stream forgets by the real clock.
+	friday := time.Date(2099, 3, 6, 16, 0, 0, 0, time.Local)
+	for name, x := range map[string]struct {
+		label, every string
+		off          time.Duration
+		want         string
+	}{
+		"once":               {"pay the rent", "", 65 * time.Hour, "Time's up: pay the rent. It was due on Friday at 17:00."},
+		"the next morning":   {"pay the rent", "", 16 * time.Hour, "Time's up: pay the rent. It was due yesterday at 17:00."},
+		"after a holiday":    {"pay the rent", "", 14 * 24 * time.Hour, "Time's up: pay the rent. It was due on 6 March at 17:00."},
+		"far too late":       {"pay the rent", "", 40 * 24 * time.Hour, ""},
+		"every month":        {"pay the rent", "month", 65 * time.Hour, "Time's up: pay the rent. It was due on Friday at 17:00."},
+		"every week":         {"the bins", "week", 65 * time.Hour, "Time's up: the bins. It was due on Friday at 17:00."},
+		"a week, much later": {"the bins", "week", 5 * 24 * time.Hour, ""},
+		"every day":          {"pills", "day", 65 * time.Hour, ""},
+		"for nothing":        {"", "", 65 * time.Hour, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			file := filepath.Join(t.TempDir(), "stream")
+			c := &clock{at: friday}
+			if _, err := open(t, file, c).SetEvery(ctx, time.Hour, x.label, x.every); err != nil {
+				t.Fatal(err)
+			}
+			c.pass(x.off)
+			if got := rings(open(t, file, c), true); got != x.want {
+				t.Errorf("heard %q, want %q", got, x.want)
+			}
+			if got := rings(open(t, file, c), true); got != "" {
+				t.Errorf("told again: %q", got)
+			}
+		})
+	}
+}

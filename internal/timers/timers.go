@@ -29,7 +29,7 @@ type Timer struct {
 
 const (
 	longest = 366 * 24 * time.Hour
-	stale   = 6 * time.Hour // ran out this long ago: telling it now helps nobody
+	stale   = 6 * time.Hour // see grace
 	late    = time.Minute   // from here on the user hears when it was due
 )
 
@@ -52,7 +52,10 @@ type Store struct {
 	rung map[string]bool // announced by this process
 }
 
-const prefix = "timer/"
+const (
+	prefix = "timer/"
+	bare   = "timer" // the label of one that is for nothing in particular
+)
 
 // Often says how something can come back, for whoever asks for it.
 const Often = "minute, hour, day, weekday (Monday to Friday), week, month or year, or several of them: 20 minutes, 2 weeks, 3 months"
@@ -217,7 +220,7 @@ func (s *Store) SetEvery(_ context.Context, d time.Duration, label, every string
 		return Timer{}, errors.New("a timer needs a time between one second and one year")
 	}
 	if label = strings.Join(strings.Fields(label), " "); label == "" {
-		label = "timer"
+		label = bare
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -236,11 +239,27 @@ func (s *Store) SetEvery(_ context.Context, d time.Duration, label, every string
 }
 
 func (s *Store) keep(t Timer) error {
-	until := t.FiresAt.Add(stale)
+	until := t.FiresAt.Add(grace(t))
 	if t.Every != "" {
 		until = t.FiresAt.Add(10 * longest) // until it is cancelled
 	}
 	return s.in.SayUntil(prefix+t.ID, t, until)
+}
+
+// grace is how long after its time a timer is still told, when no machine was on
+// or nobody was there. What it was for is still to be done days later. A bare
+// timer helps nobody by then, nor does what comes back soon anyway.
+func grace(t Timer) time.Duration {
+	n, unit, _, _ := read(t.Every)
+	switch d := apart(n, unit); {
+	case d > 0:
+		return min(stale, d)
+	case unit == "day" || unit == "weekday" || t.Every == "" && t.Label == bare:
+		return stale
+	case unit == "week":
+		return 3 * 24 * time.Hour
+	}
+	return 28 * 24 * time.Hour
 }
 
 // told is a timer somebody heard: it is over, or waits for its next time.
@@ -265,14 +284,11 @@ func (s *Store) all() []Timer {
 		if n.Read(&t) != nil {
 			continue
 		}
-		if t.Every != "" && s.now().Sub(t.FiresAt) > stale {
-			still := stale // a time this long ago is still told
-			if n, unit, _, _ := read(t.Every); apart(n, unit) > 0 {
-				still = min(still, apart(n, unit))
-			}
+		still := grace(t)
+		if t.Every != "" && s.now().Sub(t.FiresAt) > max(still, stale) {
 			t.FiresAt = Next(t.FiresAt, s.now().Add(-still), t.Every)
 		}
-		if s.now().Sub(t.FiresAt) <= stale {
+		if s.now().Sub(t.FiresAt) <= max(still, stale) {
 			out = append(out, t)
 		}
 	}
@@ -326,7 +342,7 @@ func (s *Store) Move(ctx context.Context, id string, d time.Duration) (Timer, bo
 
 // over ends a timer, on every machine that may still ring it.
 func (s *Store) over(t Timer) error {
-	until := t.FiresAt.Add(stale)
+	until := t.FiresAt.Add(grace(t))
 	if t.Every != "" {
 		until = t.FiresAt.Add(longest) // a machine that was off that long may still have it
 	}
@@ -378,13 +394,27 @@ func (s *Store) ringDue(ring func(Timer, string, func())) (more bool) {
 // Line is what a finished timer says.
 func Line(t Timer, now time.Time) string {
 	line := "Time's up: " + strings.TrimRight(t.Label, ".") + "."
-	if t.Label == "" || strings.EqualFold(t.Label, "timer") {
+	if t.Label == "" || strings.EqualFold(t.Label, bare) {
 		line = "Your timer is done."
 	}
 	if now.Sub(t.FiresAt) >= late {
-		line += " It was due at " + t.FiresAt.Local().Format("15:04") + "."
+		line += " It was due " + When(t.FiresAt, now) + "."
 	}
 	return line
+}
+
+// When says a time that has passed, with the day once it is not today.
+func When(at, now time.Time) string {
+	at, now = at.Local(), now.Local()
+	switch day := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local); {
+	case !at.Before(day):
+		return at.Format("at 15:04")
+	case !at.Before(day.AddDate(0, 0, -1)):
+		return at.Format("yesterday at 15:04")
+	case !at.Before(day.AddDate(0, 0, -6)):
+		return at.Format("on Monday at 15:04")
+	}
+	return at.Format("on 2 January at 15:04")
 }
 
 // Means says whether the user's words name this timer: "the pasta timer".

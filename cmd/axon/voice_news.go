@@ -11,6 +11,7 @@ import (
 	"github.com/atakang7/axon/v2/internal/desk"
 	"github.com/atakang7/axon/v2/internal/feedback"
 	"github.com/atakang7/axon/v2/internal/netx"
+	"github.com/atakang7/axon/v2/internal/timers"
 )
 
 // This file is the voice plugin of internal/feedback: it speaks news while the
@@ -79,11 +80,11 @@ func (j *voiceHub) tellNews(ctx context.Context, src newsSource, d newsDesk) {
 			}
 		}
 		age := time.Since(n.At)
-		if age > feedback.StillNews {
+		if age > feedback.StillNews && !n.Asked {
 			return
 		}
-		if at := n.At.Local().Format("15:04"); n.Asked && age > longAfter && !strings.Contains(n.Line, at) {
-			n.Line += " That was at " + at + "."
+		if n.Asked && age > longAfter && !strings.Contains(n.Line, n.At.Local().Format("15:04")) {
+			n.Line += " That was " + timers.When(n.At, time.Now()) + "."
 		}
 		show := n.URL != "" && !opened[n.URL]
 		opened[n.URL] = true

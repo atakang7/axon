@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- A reminder no longer vanishes over a weekend. "Tomorrow at nine, pay the rent" was thrown away without a word when every machine was off for more than six hours past nine, and one that rang while you were away for over three days was never said either. Now it is told when you are back, with the day it was due, up to four weeks later; one that comes back every month or year too, and one that comes back every week up to three days later. A bare timer with nothing to remember, and a reminder that comes back daily or sooner, still lapse after six hours at most.
+
 - "Be quiet" no longer throws results away. What finished while you wanted quiet was skipped for good, so after a meeting you never heard that the shop was done, or that a worker had been waiting for your answer all along. It now waits, and comes by itself within seconds of you ending the quiet, on whichever machine or phone you end it. What you already answered meanwhile, or what is older than three days, is left out. Timers still ring at once.
 
 - A result is no longer lost because you began to talk in the same instant. Axon starts "The shop is..." just as you press the talk key: that counted as told, so nobody ever heard how the shop went. Less than a second of it now counts as not heard, and it is told again once you are done.

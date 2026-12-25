@@ -10,6 +10,7 @@ import (
 
 	"github.com/atakang7/axon/v2/internal/control"
 	"github.com/atakang7/axon/v2/internal/feedback"
+	"github.com/atakang7/axon/v2/internal/timers"
 )
 
 type noWork struct{ feedback.Work }
@@ -210,9 +211,10 @@ func TestTheMorningTellsWhatTheNightDid(t *testing.T) {
 		n    feedback.News
 		said string
 	}{
-		"a result":      {feedback.News{ID: 1, Line: "The blog has tags.", At: night}, "The blog has tags."},
-		"a reminder":    {feedback.News{ID: 1, Line: "Call mom.", At: night, Asked: true}, "Call mom. That was at " + night.Local().Format("15:04") + "."},
-		"an old result": {feedback.News{ID: 1, Line: "The blog has tags.", At: night.Add(-feedback.StillNews)}, ""},
+		"a result":            {feedback.News{ID: 1, Line: "The blog has tags.", At: night}, "The blog has tags."},
+		"a reminder":          {feedback.News{ID: 1, Line: "Call mom.", At: night, Asked: true}, "Call mom. That was " + timers.When(night, time.Now()) + "."},
+		"asked for, days ago": {feedback.News{ID: 1, Line: "Time's up: rent.", At: night.Add(-9 * 24 * time.Hour), Asked: true}, "Time's up: rent. That was " + night.Add(-9*24*time.Hour).Format("on 2 January at 15:04") + "."},
+		"an old result":       {feedback.News{ID: 1, Line: "The blog has tags.", At: night.Add(-feedback.StillNews)}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, c := newWorld(t)
