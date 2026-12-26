@@ -9,11 +9,11 @@ import (
 )
 
 func TestThemePalettesAndApply(t *testing.T) {
-	t.Cleanup(func() { ApplyTheme("signal") })
+	t.Cleanup(func() { ApplyTheme("tokyo") })
 
 	themes := Themes()
-	if len(themes) != 5 {
-		t.Fatalf("len(Themes()) = %d, want 5", len(themes))
+	if len(themes) != 8 {
+		t.Fatalf("len(Themes()) = %d, want 8", len(themes))
 	}
 	for _, th := range themes {
 		got := ApplyTheme(th.Name)
@@ -21,13 +21,16 @@ func TestThemePalettesAndApply(t *testing.T) {
 			t.Fatalf("ApplyTheme(%q) = %q (active=%q)", th.Name, got, ActiveTheme())
 		}
 	}
-	if got := NormalizeTheme("unknown-palette"); got != "signal" {
-		t.Fatalf("NormalizeTheme(unknown) = %q, want signal", got)
+	if got := NormalizeTheme("unknown-palette"); got != "tokyo" {
+		t.Fatalf("NormalizeTheme(unknown) = %q, want tokyo", got)
+	}
+	if showcase := RenderThemeShowcase(); !strings.Contains(showcase, "tokyo") || !strings.Contains(showcase, "cyber") || !strings.Contains(showcase, "catppuccin") {
+		t.Fatalf("RenderThemeShowcase missing themes: %s", showcase)
 	}
 }
 
 func TestAxonUIParityCommands(t *testing.T) {
-	t.Cleanup(func() { ApplyTheme("signal") })
+	t.Cleanup(func() { ApplyTheme("tokyo") })
 
 	agent, _ := newTestAgent(t, &scriptedModel{}, nil)
 
@@ -102,9 +105,9 @@ func TestAxonUIParityCommands(t *testing.T) {
 		m = updated.(Model)
 	}
 
-	run("/theme cobalt")
-	if savedTheme != "cobalt" || ActiveTheme() != "cobalt" {
-		t.Fatalf("theme = %q/%q, want cobalt", savedTheme, ActiveTheme())
+	run("/theme cyber")
+	if savedTheme != "cyber" || ActiveTheme() != "cyber" {
+		t.Fatalf("theme = %q/%q, want cyber", savedTheme, ActiveTheme())
 	}
 
 	run("/think high")

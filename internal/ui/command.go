@@ -312,8 +312,8 @@ var commands = map[string]command{
 
 	"/theme": {
 		Name: "/theme",
-		Arg:  "[signal|cobalt|emerald|amber|rose]",
-		Help: "switch the TUI eye-tracking color palette",
+		Arg:  "[tokyo|cyber|catppuccin|gruvbox|dracula|sunset|nord|matrix|list]",
+		Help: "switch TUI theme (pass 'list' to preview all 8 themes)",
 		Run: func(_ *axon.Agent, arg string) commandResult {
 			return commandResult{Action: "theme", ActionArg: arg}
 		},

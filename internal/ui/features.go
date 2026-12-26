@@ -197,7 +197,7 @@ func themePickerItems(current string) []list.Item {
 	themes := Themes()
 	items := make([]list.Item, 0, len(themes))
 	for _, t := range themes {
-		title := t.Name
+		title := t.Name + " — " + t.Tagline
 		if t.Name == current {
 			title = "● " + title
 		}
@@ -674,9 +674,12 @@ func (m Model) applyAction(action, arg string) (Model, tea.Cmd) {
 	case "theme":
 		if arg == "" {
 			m.picker.SetItems(themePickerItems(ActiveTheme()))
-			m.picker.Title = "Select TUI Color Palette"
+			m.picker.Title = "Select TUI Theme (8 palettes)"
 			m.activePicker = pickerTheme
 			return m, nil
+		}
+		if strings.EqualFold(arg, "list") || strings.EqualFold(arg, "preview") || strings.EqualFold(arg, "show") {
+			return m, tea.Println(RenderThemeShowcase())
 		}
 		return m.selectTheme(arg)
 
@@ -916,7 +919,13 @@ func (m Model) selectTheme(name string) (Model, tea.Cmd) {
 			return m, tea.Println(renderError(err.Error(), m.width))
 		}
 	}
-	return m, tea.Println(renderNotice("theme: "+resolved, m.width))
+	banner := indent + styleBanner.Render("THEME: "+strings.ToUpper(resolved)) + " " +
+		styleBadgeInfo.Render("accent") + " " +
+		styleBadgeOn.Render("ok") + " " +
+		styleBadgeWarn.Render("warn") + " " +
+		styleBadgePruner.Render("brother") + " " +
+		styleStatus.Render("(/theme list to compare all 8)")
+	return m, tea.Println(banner)
 }
 
 func (m Model) selectRoute(route string) (Model, tea.Cmd) {

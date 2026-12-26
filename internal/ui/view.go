@@ -187,7 +187,7 @@ func (m Model) statusLine() string {
 		if m.state.Maximizer {
 			b += "+council"
 		}
-		facts = append(facts, stylePruner.Render(b))
+		facts = append(facts, styleBadgePruner.Render(b))
 	}
 	if m.state.Browser {
 		facts = append(facts, styleBadgeInfo.Render("chrome"))
@@ -281,26 +281,32 @@ func elapsed(since time.Time) string {
 // Banner
 // ---------------------------------------------------------------------------
 
-// banner is printed once at startup. It states what is connected and where,
-// because those are the two things a user checks before trusting the agent
-// with a repository.
+// banner is printed once at startup. It renders a crisp themed badge strip
+// showing the agent, model, active theme, and working directory.
 func (m Model) banner() string {
 	var b strings.Builder
 
 	b.WriteString("\n")
-	b.WriteString(styleBanner.Render(m.agentName))
+	b.WriteString(indent)
+	b.WriteString(styleBanner.Render(strings.ToUpper(orDefault(m.agentName, "axon"))))
 	if m.version != "" && m.version != "dev" {
-		b.WriteString(styleStatus.Render(" " + m.version))
+		b.WriteString(" ")
+		b.WriteString(styleStatus.Render(m.version))
 	}
-	b.WriteString(styleStatus.Render("  " + m.modelName))
+	b.WriteString(" ")
+	b.WriteString(styleBannerSub.Render(m.modelName))
+	b.WriteString(" ")
+	b.WriteString(styleStatusRoute.Render("theme:" + ActiveTheme()))
 
-	if title := m.agent.Session().Title; title != "" {
-		b.WriteString(styleStatus.Render("  · " + title))
-	}
-
-	if cwd := m.agent.Session().Cwd; cwd != "" {
-		b.WriteString("\n")
-		b.WriteString(styleStatus.Render(cwd))
+	if m.agent != nil && m.agent.Session() != nil {
+		if title := m.agent.Session().Title; title != "" {
+			b.WriteString(styleStatus.Render("  · " + title))
+		}
+		if cwd := m.agent.Session().Cwd; cwd != "" {
+			b.WriteString("\n")
+			b.WriteString(indent)
+			b.WriteString(styleStatus.Render(cwd))
+		}
 	}
 
 	return b.String()
