@@ -1132,16 +1132,34 @@
     }
   }
 
+  let optimisticCount = 0, optimisticUntil = 0;
+
   function send() {
     const text = els.prompt.value.trim();
     if ((!text && !pendingAttachments.length) || state.busy || hasBlockedImages()) return;
     const images = pendingAttachments.filter((a) => a.kind === "image").map((a) => a.path);
     const files = pendingAttachments.filter((a) => a.kind !== "image").map((a) => a.path);
+    const optimisticAttachments = pendingAttachments.map((a) => ({ path: a.path, name: a.name, kind: a.kind, preview: a.preview || "" }));
     post("ask", { prompt: text, images, files });
     els.prompt.value = "";
     pendingAttachments = [];
     onPromptInput();
     forceBottom = true;
+    // Optimistically render user turn at 0ms for normal prompts (not slash commands).
+    if (!text.startsWith("/")) {
+      const now = Date.now();
+      const iso = new Date(now).toISOString();
+      state.messages.push(
+        { id: "opt-user-" + now, role: "user", content: text, ...(optimisticAttachments.length ? { attachments: optimisticAttachments } : {}), createdAt: iso },
+        { id: "opt-asst-" + now, role: "assistant", content: "", events: [], status: "running", createdAt: iso },
+      );
+      state.busy = true;
+      state.meta.status = "Thinking";
+      ui.busySince = now;
+      optimisticCount = state.messages.length;
+      optimisticUntil = now + 4000;
+      renderNow();
+    }
   }
 
   function onPromptInput() {
@@ -2192,6 +2210,12 @@
         hydrated = true;
         const next = Object.assign({ messages: [], busy: false, meta: {}, events: [] }, msg.state || {});
         next.meta = next.meta || {};
+        const deduped = withoutDuplicates(next.messages);
+        // Ignore a stale poll snapshot that raced ahead of our optimistic send.
+        if (optimisticUntil > Date.now() && !next.busy && deduped.length < optimisticCount && next.meta.sessionPath === state.meta.sessionPath) {
+          break;
+        }
+        if (deduped.length >= optimisticCount || next.busy) optimisticUntil = 0;
         if (next.meta.sessionPath !== state.meta.sessionPath || next.meta.cwd !== state.meta.cwd) {
           nodes.clear();
           disclosure.clear();
@@ -2201,8 +2225,9 @@
           lastDirKey = "";
           lastPlanKey = "";
           forceBottom = true;
+          optimisticUntil = 0;
         }
-        state = Object.assign(next, { messages: withoutDuplicates(next.messages) });
+        state = Object.assign(next, { messages: deduped });
         render();
         break;
       }
@@ -2218,6 +2243,11 @@
         break;
       }
       case "message":
+        if (msg.message && msg.message.role) {
+          const optPrefix = msg.message.role === "user" ? "opt-user-" : "opt-asst-";
+          state.messages = state.messages.filter((x) => !x || !String(x.id || "").startsWith(optPrefix));
+        }
+        optimisticUntil = 0;
         upsertMessage(msg.message);
         renderThread(msg.message && msg.message.role === "user");
         break;
