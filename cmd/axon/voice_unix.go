@@ -395,7 +395,6 @@ func runVoice(j *voiceHub, foreground bool) error {
 	if c.renewed() {
 		return errNewerVoice
 	}
-	c.post(vevent{kind: evQuit})
-	time.Sleep(50 * time.Millisecond)
+	c.quit()
 	return nil
 }

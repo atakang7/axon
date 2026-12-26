@@ -185,6 +185,7 @@ type voiceCtl struct {
 	rests      time.Duration // voiceRests
 	looks      time.Duration // newerEvery
 	newer      chan struct{} // closed once this voice made room for a newer one
+	ended      chan struct{} // closed once run is over
 
 	cacheMu sync.Mutex
 	cache   map[[32]byte][]byte
@@ -192,7 +193,7 @@ type voiceCtl struct {
 }
 
 func newVoiceCtl(p voicePorts) *voiceCtl {
-	c := &voiceCtl{p: p, ev: make(chan vevent, 256), newer: make(chan struct{}), rests: voiceRests, looks: newerEvery, cache: map[[32]byte][]byte{}}
+	c := &voiceCtl{p: p, ev: make(chan vevent, 256), newer: make(chan struct{}), ended: make(chan struct{}), rests: voiceRests, looks: newerEvery, cache: map[[32]byte][]byte{}}
 	return c
 }
 
@@ -213,7 +214,18 @@ func (c *voiceCtl) speakLevel() float64 {
 	return 0
 }
 
+// quit ends run and waits until what was being said is kept. A sound device
+// that hangs doesn't keep the program from ending.
+func (c *voiceCtl) quit() {
+	c.post(vevent{kind: evQuit})
+	select {
+	case <-c.ended:
+	case <-time.After(2 * time.Second):
+	}
+}
+
 func (c *voiceCtl) run() {
+	defer close(c.ended)
 	for {
 		// Nothing to watch, nothing to wake for: at rest only an event counts.
 		var look <-chan time.Time

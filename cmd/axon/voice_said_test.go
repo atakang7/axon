@@ -99,6 +99,11 @@ func TestWhatIsSaidOutlivesTheVoiceThatHeardIt(t *testing.T) {
 	}
 }
 
+// slowRec is a microphone that takes its time to stop, as real ones do.
+type slowRec struct{ *testRec }
+
+func (r slowRec) finish() []byte { time.Sleep(150 * time.Millisecond); return r.testRec.finish() }
+
 // The voice ends while the user is still talking. The daemon has what was heard
 // so far, after what they were owed already, and knows that the end is missing.
 func TestWhatWasStillBeingSaidIsKept(t *testing.T) {
@@ -120,7 +125,7 @@ func TestWhatWasStillBeingSaidIsKept(t *testing.T) {
 			}
 			thinks := make(chan struct{}, 1)
 			c := newVoiceCtl(voicePorts{
-				startRec: func() (voiceRec, error) { r := &testRec{pcm: pcm}; pcm = x.pcm; return r, nil },
+				startRec: func() (voiceRec, error) { r := slowRec{&testRec{pcm: pcm}}; pcm = x.pcm; return r, nil },
 				stt:      func(context.Context, []byte) (string, error) { return "make it blue", nil },
 				streamTurn: func(ctx context.Context, _ string, _ func(voicePlayer)) ([]byte, error) {
 					thinks <- struct{}{}
@@ -130,8 +135,7 @@ func TestWhatWasStillBeingSaidIsKept(t *testing.T) {
 				sound: func(int) {}, show: func(vstate) {}, saveFailed: func([]byte) {},
 				said: said,
 			})
-			ended := make(chan struct{})
-			go func() { c.run(); close(ended) }()
+			go c.run()
 			c.post(vevent{kind: evKeyDown})
 			waitState(t, c, vRecording)
 			if x.before {
@@ -140,8 +144,7 @@ func TestWhatWasStillBeingSaidIsKept(t *testing.T) {
 				c.post(vevent{kind: evKeyDown})
 				waitState(t, c, vRecording)
 			}
-			c.post(vevent{kind: evQuit})
-			<-ended
+			c.quit()
 
 			var got []string
 			for _, file := range said.left() {
