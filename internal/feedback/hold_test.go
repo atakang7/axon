@@ -11,9 +11,6 @@ import (
 // Another process that dies while it tells the user something does not take the
 // news with it.
 func TestHeldNewsComesBackWhenItsTellerIsGone(t *testing.T) {
-	was := holdMost
-	holdMost = 40 * time.Millisecond
-	defer func() { holdMost = was }()
 	r := New(nil)
 	srv := httptest.NewServer(r)
 	defer srv.Close()
@@ -25,8 +22,11 @@ func TestHeldNewsComesBackWhenItsTellerIsGone(t *testing.T) {
 	}
 	c.Told(heard.ID, true)
 	c.Told(heard.ID, false) // too late to change that
-	time.Sleep(3 * holdMost)
-	if r.Latest() != heard.ID {
+	r.mu.Lock()
+	still := len(r.held)
+	r.holdMost = 40 * time.Millisecond // for the next one
+	r.mu.Unlock()
+	if still != 0 || r.Latest() != heard.ID {
 		t.Fatal("it is told twice")
 	}
 

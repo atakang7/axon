@@ -128,7 +128,7 @@ func (r *Router) Claim(id int64) bool {
 
 // holdMost is how long another process may take to tell what it holds. Longer
 // than that, it has ended.
-var holdMost = 2 * time.Minute
+const holdMost = 2 * time.Minute
 
 // Hold is Claim by another process, for news that takes a while to give. It
 // ends with Let.
@@ -141,7 +141,7 @@ func (r *Router) Hold(id int64) bool {
 	if r.held == nil {
 		r.held = map[int64]*time.Timer{}
 	}
-	r.held[id] = time.AfterFunc(holdMost, func() { r.Let(id, false) })
+	r.held[id] = time.AfterFunc(r.holdMost, func() { r.Let(id, false) })
 	return true
 }
 

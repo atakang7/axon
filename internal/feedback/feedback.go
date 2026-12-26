@@ -136,13 +136,14 @@ type Router struct {
 	subs     map[chan struct{}]struct{}
 	asks     map[string]*asking
 	comeBack time.Duration // how long an answer waits for the page that asked
+	holdMost time.Duration // see holdMost
 	waits    []waiting     // said to machines that were away, oldest first; see passOn
 
 	passing sync.Mutex // held while passing words on, so that none goes twice
 }
 
 func New(work Work) *Router {
-	return &Router{work: work, known: stream.New(), comeBack: comeBack, born: time.Now(), claimed: map[int64]bool{}, subs: map[chan struct{}]struct{}{}}
+	return &Router{work: work, known: stream.New(), comeBack: comeBack, holdMost: holdMost, born: time.Now(), claimed: map[int64]bool{}, subs: map[chan struct{}]struct{}{}}
 }
 
 // Say delivers the user's words to the maker of the result they are about.
