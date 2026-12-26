@@ -1103,78 +1103,154 @@ body.simple .route-chip,
 body.simple .meter,
 body.simple .telemetry-btn { display: none; }
 
-/* ---------- Artistic showcase palettes (dark + light pairs) ---------- */
-body.vscode-dark[data-palette="cobalt"] {
-  --bg: #080c16; --sidebar-bg: #0b1120; --surface-1: #10182b; --surface-2: #152038; --surface-3: #1b2947;
-  --user-box-bg: #111a2e; --composer-bg: #0e1628; --composer-border: #2c3f66; --pop: #10182b;
-  --line: #1b2740; --line-strong: #2c3f66; --hover: #152038; --code-bg: #0c1322; --inline-code-bg: #152038;
-  --fg: #edf2ff; --fg-2: #becbe6; --muted: #8295bc; --faint: #5c6f96;
-  --accent: #4f8cff; --accent-dim: rgba(79, 140, 255, 0.14); --focus: #4f8cff; --send-bg: #4f8cff; --send-fg: #071022;
+/* ---------- Joyful, distinct studio themes (dark + light pairs) ---------- */
+
+/* 1. Tokyo Night */
+body.vscode-dark[data-palette="tokyo"] {
+  --bg: #1a1b26; --sidebar-bg: #16161e; --surface-1: #24283b; --surface-2: #292e42; --surface-3: #343b58;
+  --user-box-bg: #22263a; --composer-bg: #1f2335; --composer-border: #414868; --pop: #24283b;
+  --line: #292e42; --line-strong: #414868; --hover: #292e42; --code-bg: #161722; --inline-code-bg: #24283b;
+  --fg: #c0caf5; --fg-2: #a9b1d6; --muted: #787c99; --faint: #565f89;
+  --accent: #7aa2f7; --accent-dim: rgba(122, 162, 247, 0.18); --focus: #7aa2f7; --send-bg: #7aa2f7; --send-fg: #15161e;
+  --ok: #9ece6a; --warn: #e0af68; --err: #f7768e; --add: #9ece6a; --del: #f7768e;
 }
-body.vscode-light[data-palette="cobalt"] {
-  --bg: #f8faff; --sidebar-bg: #f0f4fc; --surface-1: #ffffff; --surface-2: #e6eefb; --surface-3: #dbe6fa;
-  --user-box-bg: #eef3fc; --composer-bg: #ffffff; --composer-border: #b4c6e7; --pop: #ffffff;
-  --line: #d6e0f2; --line-strong: #b4c6e7; --hover: #e6eefb; --code-bg: #f2f6fd; --inline-code-bg: #e6eefb;
-  --fg: #0f172a; --fg-2: #2b3a55; --muted: #526585; --faint: #788bab;
-  --accent: #2563eb; --accent-dim: rgba(37, 99, 235, 0.1); --focus: #2563eb; --send-bg: #2563eb; --send-fg: #ffffff;
+body.vscode-light[data-palette="tokyo"] {
+  --bg: #e6e7ed; --sidebar-bg: #dcdfe8; --surface-1: #f4f5f9; --surface-2: #cfd4e2; --surface-3: #c2c9dc;
+  --user-box-bg: #eceef5; --composer-bg: #f4f5f9; --composer-border: #9aa3bd; --pop: #f4f5f9;
+  --line: #c6cbd9; --line-strong: #9aa3bd; --hover: #cfd4e2; --code-bg: #dfe2ec; --inline-code-bg: #d5dae7;
+  --fg: #1a1b26; --fg-2: #343b58; --muted: #565f89; --faint: #787c99;
+  --accent: #34548a; --accent-dim: rgba(52, 84, 138, 0.12); --focus: #34548a; --send-bg: #34548a; --send-fg: #ffffff;
+  --ok: #33635c; --warn: #8f5e15; --err: #8c4351; --add: #33635c; --del: #8c4351;
 }
 
-body.vscode-dark[data-palette="amber"] {
-  --bg: #100d0a; --sidebar-bg: #15110d; --surface-1: #1b1611; --surface-2: #241d16; --surface-3: #2e251c;
-  --user-box-bg: #1a1510; --composer-bg: #18130e; --composer-border: #403326; --pop: #1b1611;
-  --line: #282018; --line-strong: #403326; --hover: #241d16; --code-bg: #14100c; --inline-code-bg: #241d16;
-  --fg: #f5efe6; --fg-2: #d2c5b4; --muted: #9c8d7a; --faint: #736555;
-  --accent: #f59e0b; --accent-dim: rgba(245, 158, 11, 0.14); --focus: #f59e0b; --send-bg: #f59e0b; --send-fg: #140d04;
+/* 2. Cyberpunk — sharp angular neon */
+body.vscode-dark[data-palette="cyber"] {
+  --bg: #0d0618; --sidebar-bg: #130922; --surface-1: #1c0f30; --surface-2: #271542; --surface-3: #351c59;
+  --user-box-bg: #1a0d2e; --composer-bg: #150a26; --composer-border: #ff2a85; --pop: #1c0f30;
+  --line: #341957; --line-strong: #ff2a85; --hover: #271542; --code-bg: #0a0412; --inline-code-bg: #24123d;
+  --fg: #f8f5ff; --fg-2: #d8ccf2; --muted: #a38ec9; --faint: #745c9e;
+  --accent: #fcee0a; --accent-dim: rgba(252, 238, 10, 0.16); --focus: #00f0ff; --send-bg: #fcee0a; --send-fg: #090410;
+  --ok: #39ff14; --warn: #fcee0a; --err: #ff2a85; --add: #39ff14; --del: #ff2a85;
+  --r-xs: 0px; --r-sm: 1px; --r-md: 2px;
 }
-body.vscode-light[data-palette="amber"] {
-  --bg: #fcf9f3; --sidebar-bg: #f5efe4; --surface-1: #ffffff; --surface-2: #ede4d4; --surface-3: #e4d7c1;
-  --user-box-bg: #f4ece0; --composer-bg: #ffffff; --composer-border: #cbbba2; --pop: #ffffff;
-  --line: #e4d9c8; --line-strong: #cbbba2; --hover: #ede4d4; --code-bg: #f7f1e7; --inline-code-bg: #ede4d4;
-  --fg: #1c150e; --fg-2: #423426; --muted: #6e5c4a; --faint: #94826f;
-  --accent: #b45309; --accent-dim: rgba(180, 83, 9, 0.1); --focus: #b45309; --send-bg: #b45309; --send-fg: #ffffff;
-}
-
-body.vscode-dark[data-palette="emerald"] {
-  --bg: #07100d; --sidebar-bg: #0b1612; --surface-1: #0f1e18; --surface-2: #152921; --surface-3: #1c362c;
-  --user-box-bg: #10201a; --composer-bg: #0d1a15; --composer-border: #284a3c; --pop: #0f1e18;
-  --line: #182e25; --line-strong: #284a3c; --hover: #152921; --code-bg: #0b1712; --inline-code-bg: #152921;
-  --fg: #ebf7f2; --fg-2: #b9d7ca; --muted: #7da695; --faint: #567d6d;
-  --accent: #10b981; --accent-dim: rgba(16, 185, 129, 0.14); --focus: #10b981; --send-bg: #10b981; --send-fg: #041710;
-}
-body.vscode-light[data-palette="emerald"] {
-  --bg: #f6fbf8; --sidebar-bg: #edf6f1; --surface-1: #ffffff; --surface-2: #e1f0e8; --surface-3: #d3e8dd;
-  --user-box-bg: #eaf5ef; --composer-bg: #ffffff; --composer-border: #aacbb9; --pop: #ffffff;
-  --line: #cfe4d9; --line-strong: #aacbb9; --hover: #e1f0e8; --code-bg: #eff8f3; --inline-code-bg: #e1f0e8;
-  --fg: #0c1f17; --fg-2: #244537; --muted: #4b6e5e; --faint: #719484;
-  --accent: #047857; --accent-dim: rgba(4, 120, 87, 0.1); --focus: #047857; --send-bg: #047857; --send-fg: #ffffff;
+body.vscode-light[data-palette="cyber"] {
+  --bg: #faf5ff; --sidebar-bg: #f3e8ff; --surface-1: #ffffff; --surface-2: #ead5ff; --surface-3: #dfc0ff;
+  --user-box-bg: #f5ecff; --composer-bg: #ffffff; --composer-border: #db2777; --pop: #ffffff;
+  --line: #d8b4fe; --line-strong: #db2777; --hover: #ead5ff; --code-bg: #f1e6fe; --inline-code-bg: #ead5ff;
+  --fg: #1a092e; --fg-2: #3b1764; --muted: #6b21a8; --faint: #9333ea;
+  --accent: #db2777; --accent-dim: rgba(219, 39, 119, 0.12); --focus: #db2777; --send-bg: #db2777; --send-fg: #ffffff;
+  --ok: #15803d; --warn: #ca8a04; --err: #e11d48; --add: #15803d; --del: #e11d48;
+  --r-xs: 0px; --r-sm: 1px; --r-md: 2px;
 }
 
-body.vscode-dark[data-palette="rose"] {
-  --bg: #120a0e; --sidebar-bg: #170e13; --surface-1: #1e1319; --surface-2: #291a22; --surface-3: #34212b;
-  --user-box-bg: #1d1218; --composer-bg: #1a1015; --composer-border: #472e3b; --pop: #1e1319;
-  --line: #2e1d26; --line-strong: #472e3b; --hover: #291a22; --code-bg: #160d12; --inline-code-bg: #291a22;
-  --fg: #faf0f4; --fg-2: #d9bec9; --muted: #a68594; --faint: #7d5f6d;
-  --accent: #fb7185; --accent-dim: rgba(251, 113, 133, 0.14); --focus: #fb7185; --send-bg: #fb7185; --send-fg: #1c070c;
+/* 3. Catppuccin Mocha / Latte — cozy velvet pastel */
+body.vscode-dark[data-palette="catppuccin"] {
+  --bg: #1e1e2e; --sidebar-bg: #181825; --surface-1: #313244; --surface-2: #3b3d52; --surface-3: #45475a;
+  --user-box-bg: #28283d; --composer-bg: #252538; --composer-border: #585b70; --pop: #313244;
+  --line: #313244; --line-strong: #585b70; --hover: #3b3d52; --code-bg: #181825; --inline-code-bg: #313244;
+  --fg: #cdd6f4; --fg-2: #bac2de; --muted: #a6adc8; --faint: #7f849c;
+  --accent: #cba6f7; --accent-dim: rgba(203, 166, 247, 0.18); --focus: #cba6f7; --send-bg: #cba6f7; --send-fg: #11111b;
+  --ok: #a6e3a1; --warn: #f9e2af; --err: #f38ba8; --add: #a6e3a1; --del: #f38ba8;
+  --r-xs: 4px; --r-sm: 6px; --r-md: 8px;
 }
-body.vscode-light[data-palette="rose"] {
-  --bg: #fdf7fa; --sidebar-bg: #f7edf2; --surface-1: #ffffff; --surface-2: #f1e1e9; --surface-3: #e8d2dd;
-  --user-box-bg: #f6eaf0; --composer-bg: #ffffff; --composer-border: #d1b0c1; --pop: #ffffff;
-  --line: #e8d3de; --line-strong: #d1b0c1; --hover: #f1e1e9; --code-bg: #f9eff4; --inline-code-bg: #f1e1e9;
-  --fg: #210e17; --fg-2: #4a2737; --muted: #784f62; --faint: #9e7588;
-  --accent: #e11d48; --accent-dim: rgba(225, 29, 72, 0.1); --focus: #e11d48; --send-bg: #e11d48; --send-fg: #ffffff;
+body.vscode-light[data-palette="catppuccin"] {
+  --bg: #eff1f5; --sidebar-bg: #e6e9ef; --surface-1: #ffffff; --surface-2: #dce0e8; --surface-3: #ccd0da;
+  --user-box-bg: #e6e9ef; --composer-bg: #ffffff; --composer-border: #9ca0b0; --pop: #ffffff;
+  --line: #ccd0da; --line-strong: #9ca0b0; --hover: #dce0e8; --code-bg: #e6e9ef; --inline-code-bg: #dce0e8;
+  --fg: #4c4f69; --fg-2: #5c5f77; --muted: #6c6f85; --faint: #8c8fa1;
+  --accent: #8839ef; --accent-dim: rgba(136, 57, 239, 0.12); --focus: #8839ef; --send-bg: #8839ef; --send-fg: #ffffff;
+  --ok: #40a02b; --warn: #df8e1d; --err: #d20f39; --add: #40a02b; --del: #d20f39;
+  --r-xs: 4px; --r-sm: 6px; --r-md: 8px;
 }
 
-body.vscode-dark[data-palette="violet"] {
-  --bg: #0c0a15; --sidebar-bg: #110e1d; --surface-1: #171328; --surface-2: #201a36; --surface-3: #2a2247;
-  --user-box-bg: #161226; --composer-bg: #141022; --composer-border: #39305c; --pop: #171328;
-  --line: #241e3b; --line-strong: #39305c; --hover: #201a36; --code-bg: #100d1c; --inline-code-bg: #201a36;
-  --fg: #f2f0ff; --fg-2: #c9c2e6; --muted: #9187b8; --faint: #6b618f;
-  --accent: #a78bfa; --accent-dim: rgba(167, 139, 250, 0.14); --focus: #a78bfa; --send-bg: #a78bfa; --send-fg: #110824;
+/* 4. Gruvbox — warm roasted espresso & burnt orange */
+body.vscode-dark[data-palette="gruvbox"] {
+  --bg: #282828; --sidebar-bg: #1d2021; --surface-1: #3c3836; --surface-2: #46413e; --surface-3: #504945;
+  --user-box-bg: #32302f; --composer-bg: #32302f; --composer-border: #665c54; --pop: #3c3836;
+  --line: #3c3836; --line-strong: #665c54; --hover: #46413e; --code-bg: #1d2021; --inline-code-bg: #3c3836;
+  --fg: #ebdbb2; --fg-2: #d5c4a1; --muted: #a89984; --faint: #7c6f64;
+  --accent: #fe8019; --accent-dim: rgba(254, 128, 25, 0.18); --focus: #fabd2f; --send-bg: #fe8019; --send-fg: #1d2021;
+  --ok: #b8bb26; --warn: #fabd2f; --err: #fb4934; --add: #b8bb26; --del: #fb4934;
 }
-body.vscode-light[data-palette="violet"] {
-  --bg: #f9f8ff; --sidebar-bg: #f1effc; --surface-1: #ffffff; --surface-2: #e7e3fa; --surface-3: #dbd5f7;
-  --user-box-bg: #efecfc; --composer-bg: #ffffff; --composer-border: #beb4e8; --pop: #ffffff;
-  --line: #dcd6f5; --line-strong: #beb4e8; --hover: #e7e3fa; --code-bg: #f4f2fd; --inline-code-bg: #e7e3fa;
-  --fg: #16102b; --fg-2: #362a59; --muted: #605287; --faint: #8679ab;
-  --accent: #7c3aed; --accent-dim: rgba(124, 58, 237, 0.1); --focus: #7c3aed; --send-bg: #7c3aed; --send-fg: #ffffff;
+body.vscode-light[data-palette="gruvbox"] {
+  --bg: #fbf1c7; --sidebar-bg: #f2e5bc; --surface-1: #fff9e2; --surface-2: #ebdbb2; --surface-3: #d5c4a1;
+  --user-box-bg: #f2e5bc; --composer-bg: #fff9e2; --composer-border: #a89984; --pop: #fff9e2;
+  --line: #d5c4a1; --line-strong: #a89984; --hover: #ebdbb2; --code-bg: #f2e5bc; --inline-code-bg: #ebdbb2;
+  --fg: #282828; --fg-2: #3c3836; --muted: #665c54; --faint: #7c6f64;
+  --accent: #af3a03; --accent-dim: rgba(175, 58, 3, 0.12); --focus: #af3a03; --send-bg: #af3a03; --send-fg: #fbf1c7;
+  --ok: #79740e; --warn: #b57614; --err: #9d0006; --add: #79740e; --del: #9d0006;
+}
+
+/* 5. Dracula — vampire slate, orchid & pink */
+body.vscode-dark[data-palette="dracula"] {
+  --bg: #282a36; --sidebar-bg: #21222c; --surface-1: #343746; --surface-2: #3e4154; --surface-3: #44475a;
+  --user-box-bg: #313442; --composer-bg: #2f3240; --composer-border: #6272a4; --pop: #343746;
+  --line: #3b3e52; --line-strong: #6272a4; --hover: #3e4154; --code-bg: #21222c; --inline-code-bg: #343746;
+  --fg: #f8f8f2; --fg-2: #e2e4f0; --muted: #98a2c7; --faint: #6272a4;
+  --accent: #bd93f9; --accent-dim: rgba(189, 147, 249, 0.18); --focus: #ff79c6; --send-bg: #bd93f9; --send-fg: #1e1f29;
+  --ok: #50fa7b; --warn: #ffb86c; --err: #ff5555; --add: #50fa7b; --del: #ff5555;
+}
+body.vscode-light[data-palette="dracula"] {
+  --bg: #f8f7fc; --sidebar-bg: #efedf8; --surface-1: #ffffff; --surface-2: #e5e1f5; --surface-3: #d9d3f0;
+  --user-box-bg: #f0edf9; --composer-bg: #ffffff; --composer-border: #a799d4; --pop: #ffffff;
+  --line: #dad4ee; --line-strong: #a799d4; --hover: #e5e1f5; --code-bg: #f1eef9; --inline-code-bg: #e5e1f5;
+  --fg: #1f1d2e; --fg-2: #3e3a59; --muted: #625d82; --faint: #8882a6;
+  --accent: #7c3aed; --accent-dim: rgba(124, 58, 237, 0.12); --focus: #7c3aed; --send-bg: #7c3aed; --send-fg: #ffffff;
+  --ok: #15803d; --warn: #b45309; --err: #dc2626; --add: #15803d; --del: #dc2626;
+}
+
+/* 6. Outrun Sunset — twilight plum & molten gold */
+body.vscode-dark[data-palette="sunset"] {
+  --bg: #1a0f28; --sidebar-bg: #130a1e; --surface-1: #28173d; --surface-2: #331e4d; --surface-3: #402660;
+  --user-box-bg: #241438; --composer-bg: #221335; --composer-border: #ff4d8d; --pop: #28173d;
+  --line: #3a2257; --line-strong: #ff4d8d; --hover: #331e4d; --code-bg: #140b20; --inline-code-bg: #28173d;
+  --fg: #fff4ec; --fg-2: #e8d3e3; --muted: #b694bd; --faint: #856391;
+  --accent: #ff6b35; --accent-dim: rgba(255, 107, 53, 0.18); --focus: #ffd166; --send-bg: #ff6b35; --send-fg: #140804;
+  --ok: #06d6a0; --warn: #ffd166; --err: #ff4d6d; --add: #06d6a0; --del: #ff4d6d;
+}
+body.vscode-light[data-palette="sunset"] {
+  --bg: #fff8f3; --sidebar-bg: #ffefe5; --surface-1: #ffffff; --surface-2: #ffe3d1; --surface-3: #ffd4ba;
+  --user-box-bg: #fff1e8; --composer-bg: #ffffff; --composer-border: #e8a47e; --pop: #ffffff;
+  --line: #f5d5c1; --line-strong: #e8a47e; --hover: #ffe3d1; --code-bg: #fef0e6; --inline-code-bg: #ffe3d1;
+  --fg: #26121b; --fg-2: #52293b; --muted: #824d63; --faint: #a8758a;
+  --accent: #ea580c; --accent-dim: rgba(234, 88, 12, 0.12); --focus: #ea580c; --send-bg: #ea580c; --send-fg: #ffffff;
+  --ok: #059669; --warn: #d97706; --err: #e11d48; --add: #059669; --del: #e11d48;
+}
+
+/* 7. Nordic Aurora — polar slate & aurora ice */
+body.vscode-dark[data-palette="nord"] {
+  --bg: #2e3440; --sidebar-bg: #272c36; --surface-1: #3b4252; --surface-2: #434c5e; --surface-3: #4c566a;
+  --user-box-bg: #353c4a; --composer-bg: #353c4a; --composer-border: #5e6a82; --pop: #3b4252;
+  --line: #3f4758; --line-strong: #5e6a82; --hover: #434c5e; --code-bg: #272c36; --inline-code-bg: #3b4252;
+  --fg: #eceff4; --fg-2: #d8dee9; --muted: #9aa7bd; --faint: #74829c;
+  --accent: #88c0d0; --accent-dim: rgba(136, 192, 208, 0.18); --focus: #88c0d0; --send-bg: #88c0d0; --send-fg: #1e232b;
+  --ok: #a3be8c; --warn: #ebcb8b; --err: #bf616a; --add: #a3be8c; --del: #bf616a;
+}
+body.vscode-light[data-palette="nord"] {
+  --bg: #eceff4; --sidebar-bg: #e5e9f0; --surface-1: #ffffff; --surface-2: #d8dee9; --surface-3: #cbd3e1;
+  --user-box-bg: #e5e9f0; --composer-bg: #ffffff; --composer-border: #9aa7bd; --pop: #ffffff;
+  --line: #cfd6e3; --line-strong: #9aa7bd; --hover: #d8dee9; --code-bg: #e5e9f0; --inline-code-bg: #d8dee9;
+  --fg: #2e3440; --fg-2: #3b4252; --muted: #4c566a; --faint: #74829c;
+  --accent: #5e81ac; --accent-dim: rgba(94, 129, 172, 0.12); --focus: #5e81ac; --send-bg: #5e81ac; --send-fg: #ffffff;
+  --ok: #4d7c58; --warn: #b45309; --err: #bf616a; --add: #4d7c58; --del: #bf616a;
+}
+
+/* 8. Matrix CRT — phosphor green & sharp CRT */
+body.vscode-dark[data-palette="matrix"] {
+  --bg: #040d07; --sidebar-bg: #06140b; --surface-1: #0a2112; --surface-2: #0f2e1a; --surface-3: #153d23;
+  --user-box-bg: #091d10; --composer-bg: #07190d; --composer-border: #1e6b3a; --pop: #0a2112;
+  --line: #123820; --line-strong: #1e6b3a; --hover: #0f2e1a; --code-bg: #030a05; --inline-code-bg: #0a2112;
+  --fg: #d6ffe3; --fg-2: #9bf2b9; --muted: #55a872; --faint: #35754b;
+  --accent: #00ff66; --accent-dim: rgba(0, 255, 102, 0.16); --focus: #ccff00; --send-bg: #00ff66; --send-fg: #021208;
+  --ok: #00ff66; --warn: #ccff00; --err: #ff4d4d; --add: #00ff66; --del: #ff4d4d;
+  --r-xs: 1px; --r-sm: 2px; --r-md: 3px;
+}
+body.vscode-light[data-palette="matrix"] {
+  --bg: #f2fdf5; --sidebar-bg: #e4f8ea; --surface-1: #ffffff; --surface-2: #d3f2dd; --surface-3: #bfeacc;
+  --user-box-bg: #e5f9eb; --composer-bg: #ffffff; --composer-border: #72c48e; --pop: #ffffff;
+  --line: #bce3c8; --line-strong: #72c48e; --hover: #d3f2dd; --code-bg: #eaf9ee; --inline-code-bg: #d3f2dd;
+  --fg: #052e16; --fg-2: #14532d; --muted: #2f7a4b; --faint: #559c6f;
+  --accent: #15803d; --accent-dim: rgba(21, 128, 61, 0.12); --focus: #15803d; --send-bg: #15803d; --send-fg: #ffffff;
+  --ok: #15803d; --warn: #ca8a04; --err: #dc2626; --add: #15803d; --del: #dc2626;
+  --r-xs: 1px; --r-sm: 2px; --r-md: 3px;
 }
