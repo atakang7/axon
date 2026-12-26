@@ -306,7 +306,7 @@ func TestAFailureWhileDisconnectedIsStillToldOnce(t *testing.T) {
 	r := New(Mesh{})
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	go func() { Mesh{}.followOne(ctx, r, p, "laptop"); close(done) }()
+	go func() { Mesh{}.followOne(ctx, r, p, "laptop", new(sync.WaitGroup)); close(done) }()
 	defer func() { cancel(); <-done }()
 
 	p.looked(t, 1)
@@ -356,7 +356,7 @@ func TestResultsOfTheSameMomentAreAllTold(t *testing.T) {
 	r := New(Mesh{Manager: control.NewManager("me", nil)})
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	go Mesh{}.followOne(ctx, r, p, "pc")
+	go Mesh{}.followOne(ctx, r, p, "pc", new(sync.WaitGroup))
 	p.cards <- []control.WorkCard{card("old")}
 	for _, list := range [][]control.WorkCard{{card("a"), card("old")}, {card("b"), card("a"), card("old")}} {
 		p.events <- control.FleetEvent{Kind: control.EventCardPublished}
@@ -395,7 +395,7 @@ func TestWorkOnAMachineThatWentDarkIsNews(t *testing.T) {
 			r := New(Mesh{})
 			ctx, cancel := context.WithCancel(context.Background())
 			done := make(chan struct{})
-			go func() { Mesh{}.followOne(ctx, r, p, "pc"); close(done) }()
+			go func() { Mesh{}.followOne(ctx, r, p, "pc", new(sync.WaitGroup)); close(done) }()
 			defer func() { cancel(); <-done }()
 			for up := false; !up; time.Sleep(time.Millisecond) {
 				p.mu.Lock()

@@ -69,23 +69,17 @@ var (
 
 // Follow tells the router about every result on every machine until ctx ends.
 func (m Mesh) Follow(ctx context.Context, r *Router) {
-	var wg sync.WaitGroup
+	var wg sync.WaitGroup // all of it has ended when Follow returns
 	follow := func(cp control.ControlPlane, machine string) {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			m.followOne(ctx, r, cp, machine)
-		}()
+		wg.Go(func() { m.followOne(ctx, r, cp, machine, &wg) })
 	}
 	follow(m.Manager, m.Manager.Machine())
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		m.Manager.RunDue(ctx, func(w control.NotTaken) { r.notStarted("It is time", w) })
-	}()
+	})
 	known := map[string]bool{}
 	for {
-		go r.passOnAll(ctx) // a short absence can go unseen
+		wg.Go(func() { r.passOnAll(ctx) }) // a short absence can go unseen
 		for _, p := range m.Manager.Peers(ctx) {
 			key := strings.ToLower(p.Name)
 			if p.Local || p.BaseURL == "" {
@@ -93,7 +87,7 @@ func (m Mesh) Follow(ctx context.Context, r *Router) {
 			}
 			cp := &control.HTTPClient{BaseURL: p.BaseURL, Token: p.Token}
 			if known[key] {
-				go m.back(ctx, r, cp, p.Name)
+				wg.Go(func() { m.back(ctx, r, cp, p.Name) })
 				continue
 			}
 			known[key] = true
@@ -110,7 +104,7 @@ func (m Mesh) Follow(ctx context.Context, r *Router) {
 
 // followOne reads a machine's results. An event only says that there is
 // something to read, so one lost on the way costs nothing.
-func (m Mesh) followOne(ctx context.Context, r *Router, cp control.ControlPlane, machine string) {
+func (m Mesh) followOne(ctx context.Context, r *Router, cp control.ControlPlane, machine string, wg *sync.WaitGroup) {
 	since := r.since(machine) // by that machine's clock
 	if since.IsZero() && cp == control.ControlPlane(m.Manager) {
 		since = m.Manager.Born() // what happened here before anybody listened is still news
@@ -159,11 +153,11 @@ func (m Mesh) followOne(ctx context.Context, r *Router, cp control.ControlPlane,
 			sweep()
 			look()
 			gone = 0
-			go func() {
+			wg.Go(func() {
 				r.passOn(ctx, machine)
 				r.whenFree(ctx, machine)
-			}()
-			go m.back(ctx, r, cp, machine)
+			})
+			wg.Go(func() { m.back(ctx, r, cp, machine) })
 			for ev := range events {
 				switch ev.Kind {
 				case control.EventCardPublished:
@@ -175,7 +169,7 @@ func (m Mesh) followOne(ctx context.Context, r *Router, cp control.ControlPlane,
 				}
 				switch ev.Kind {
 				case control.EventAgentFree, control.EventAgentStopped, control.EventCardPublished:
-					go r.whenFree(ctx, machine)
+					wg.Go(func() { r.whenFree(ctx, machine) })
 				}
 			}
 			tried = time.Now()
