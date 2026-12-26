@@ -1494,27 +1494,33 @@
       }));
   }
 
-  const TABS = [["model", "Model"], ["context", "Context"], ["session", "Session"], ["workspace", "Workspace"], ["version", "Version"], ["help", "Help"]];
+  const TABS = [["model", "Model"], ["inference", "Inference"], ["context", "Context"], ["workspace", "Workspace"], ["session", "Session"], ["version", "Version"], ["help", "Help"]];
   function settingsPanel() {
     const tabList = TABS.filter(([k]) => k !== "version" || state.meta.update);
-    const tabs = h("div", { class: "tabs", role: "tablist", "aria-label": "Controls" }, tabList.map(([k, label]) => h("button", {
+    const tabs = h("div", { class: "tabs", role: "tablist", "aria-label": "Controls", "aria-orientation": "vertical" }, tabList.map(([k, label]) => h("button", {
       class: "tab", role: "tab", "aria-selected": String(ui.tab === k), tabIndex: ui.tab === k ? 0 : -1, text: label,
       onclick: () => { ui.tab = k; renderPanel(); },
       onkeydown: (e) => {
-        if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
-        const i = tabList.findIndex(([x]) => x === ui.tab), n = (i + (e.key === "ArrowRight" ? 1 : tabList.length - 1)) % tabList.length;
+        if (!["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp"].includes(e.key)) return;
+        e.preventDefault();
+        const fwd = e.key === "ArrowRight" || e.key === "ArrowDown";
+        const i = tabList.findIndex(([x]) => x === ui.tab), n = (i + (fwd ? 1 : tabList.length - 1)) % tabList.length;
         ui.tab = tabList[n][0]; renderPanel(); els.overlay.querySelector('.tab[aria-selected="true"]').focus();
       },
     })));
     const body = h("div", { class: "panel-body", role: "tabpanel", "aria-label": (TABS.find(([k]) => k === ui.tab) || TABS[0])[1] });
     if (ui.tab === "model") body.append(modelTab());
+    else if (ui.tab === "inference") body.append(inferenceTab());
     else if (ui.tab === "context") body.append(contextTab());
     else if (ui.tab === "session") body.append(sessionTab());
     else if (ui.tab === "workspace") body.append(workspaceTab());
     else if (ui.tab === "version" && state.meta.update) body.append(versionTab());
     else body.append(helpTab());
-    const simple = h("label", { class: "simple-toggle" }, h("input", { type: "checkbox", checked: ui.simple, onchange: (e) => { ui.simple = e.target.checked; document.body.classList.toggle("simple", ui.simple); persist(); } }), h("span", { text: "Simple view: only the answer, files and what is running" }));
-    return panelFrame("Axon controls", simple, tabs, body);
+    const simple = h("label", { class: "simple-toggle", title: "Simple view: only the answer, files and what is running" },
+      h("input", { type: "checkbox", checked: ui.simple, onchange: (e) => { ui.simple = e.target.checked; document.body.classList.toggle("simple", ui.simple); persist(); } }),
+      h("span", { text: "Simple view" }));
+    const nav = h("nav", { class: "settings-nav", "aria-label": "Settings sections" }, tabs, simple);
+    return panelFrame("Axon controls", h("div", { class: "settings-shell" }, nav, body));
   }
 
   function askModels() {
@@ -1567,17 +1573,24 @@
       routes.asked = "";
       renderPanel();
     };
-    const search = h("input", { type: "search", class: "search model-search", placeholder: "Search OpenRouter models", "aria-label": "Search OpenRouter models", value: models.query,
+    const search = h("input", { type: "search", class: "search model-search", placeholder: "Search OpenRouter models…", "aria-label": "Search OpenRouter models", value: models.query,
       oninput: (e) => { models.query = e.target.value; clearTimeout(models.timer); models.timer = setTimeout(() => { models.asked = ""; askModels(); }, 250); } });
     const filters = h("div", { class: "segments", role: "group", "aria-label": "Model filter" }, [["all", "All"], ["free", "Free"], ["vision", "Vision"]].map(([k, label]) =>
       h("button", { text: label, "aria-pressed": String(models.filter === k), onclick: () => { models.filter = k; models.asked = ""; askModels(); renderPanel(); } })));
-    const REASONING_EFFORTS = [["", "Default"], ["none", "Off"], ["minimal", "Min"], ["low", "Low"], ["medium", "Med"], ["high", "High"], ["xhigh", "XHigh"], ["max", "Max"]];
+    return h("div", null,
+      h("div", { class: "inline", style: "margin-bottom:8px" },
+        h("div", { style: "min-width:130px" }, providerSelect),
+        h("div", { class: "current", style: "flex:1;margin:0" }, m.model ? [h("strong", { text: shortModel(m.model) }), m.route ? " · " + m.route : "", h("span", { class: "cap-badge" + (m.vision ? "" : " muted"), text: m.vision ? "Vision" : "Text" })] : "No model")),
+      openrouter && (d.favorites || []).length ? [h("div", { class: "section-title", text: "Favorites" }), modelList(d.favorites, provider)] : null,
+      openrouter ? h("div", { class: "inline", style: "margin-top:8px" }, search, filters) : null,
+      h("div", { class: "field-help", style: "margin:4px 0" }, (d.models || []).length + ((d.models || []).length === 1 ? " model" : " models")),
+      h("div", { class: "model-scroll" }, modelList(d.models || [], provider)));
+  }
+
+  function inferenceTab() {
+    const m = state.meta, openrouter = Boolean(m.openrouter);
+    const REASONING_EFFORTS = [["", "Default"], ["none", "Off"], ["minimal", "Min"], ["low", "Low"], ["medium", "Med"], ["high", "High"], ["xhigh", "XHi"], ["max", "Max"]];
     const currentEffort = m.reasoningEffort || "";
-    const reasoningControl = h("div", { class: "section" },
-      h("div", { class: "section-title", text: "Thinking effort" }),
-      h("div", { class: "segments wrap", role: "group", "aria-label": "Thinking effort" }, REASONING_EFFORTS.map(([k, label]) =>
-        h("button", { text: label, "aria-pressed": String(currentEffort === k), disabled: state.busy, onclick: () => { state.meta.reasoningEffort = k; renderPanel(); renderInspector(); post("setReasoningEffort", { effort: k }); } }))),
-      h("div", { class: "field-help", text: "OpenRouter reasoning.effort for thinking models. Default leaves it to the model or config." }));
     const setOR = (patch) => {
       if ("webSearch" in patch) state.meta.webSearch = patch.webSearch;
       if ("excludeReasoning" in patch) state.meta.excludeReasoning = patch.excludeReasoning;
@@ -1602,32 +1615,28 @@
         else { const v = Number(raw); if (Number.isFinite(v)) setOR({ temperature: v }); }
       },
     });
-    const orControl = openrouter ? h("div", { class: "section" },
-      h("div", { class: "section-title", text: "OpenRouter inference" }),
-      h("div", { class: "actions" },
-        h("button", { class: "btn" + (m.webSearch ? " primary" : ""), "aria-pressed": String(Boolean(m.webSearch)), disabled: state.busy, onclick: () => setOR({ webSearch: !m.webSearch }), text: m.webSearch ? "Web search: ON" : "Web search: OFF" }),
-        h("button", { class: "btn" + (m.excludeReasoning ? " primary" : ""), "aria-pressed": String(Boolean(m.excludeReasoning)), disabled: state.busy, onclick: () => setOR({ excludeReasoning: !m.excludeReasoning }), text: m.excludeReasoning ? "Hide thoughts: ON" : "Hide thoughts: OFF" }),
-        h("button", { class: "btn" + (m.providerZdr ? " primary" : ""), "aria-pressed": String(Boolean(m.providerZdr)), disabled: state.busy, onclick: () => setOR({ providerZdr: !m.providerZdr }), text: m.providerZdr ? "ZDR: ON" : "ZDR: OFF" }),
-        h("button", { class: "btn" + (m.middleOut ? " primary" : ""), "aria-pressed": String(Boolean(m.middleOut)), disabled: state.busy, onclick: () => setOR({ middleOut: !m.middleOut }), text: m.middleOut ? "Middle-out: ON" : "Middle-out: OFF" })),
-      h("div", { class: "section-title", text: "Verbosity" }),
-      h("div", { class: "segments", role: "group", "aria-label": "Verbosity" }, [["", "Auto"], ["low", "Low"], ["medium", "Med"], ["high", "High"], ["max", "Max"]].map(([k, label]) =>
-        h("button", { text: label, "aria-pressed": String((m.verbosity || "") === k), disabled: state.busy, onclick: () => setOR({ verbosity: k }) }))),
-      h("div", { class: "section-title", text: "Provider sort" }),
-      h("div", { class: "segments", role: "group", "aria-label": "Provider sort" }, [["", "Default"], ["price", "Price"], ["throughput", "Speed"], ["latency", "Latency"]].map(([k, label]) =>
-        h("button", { text: label, "aria-pressed": String((m.providerSort || "") === k), disabled: state.busy, onclick: () => setOR({ providerSort: k }) }))),
-      h("label", { class: "field" }, h("span", { class: "field-label", text: "Temperature (0–2, blank = provider default)" }), tempInput)) : null;
     return h("div", null,
-      h("label", { class: "field" }, h("span", { class: "field-label", text: "Provider" }), providerSelect,
-        h("span", { class: "field-help", text: "The configured inference provider. OpenRouter routes are selected separately below." })),
-      h("div", { class: "current" }, m.model ? ["Using ", h("strong", { text: m.provider + "/" + m.model }), m.route ? " via " + m.route : "", h("span", { class: "cap-badge" + (m.vision ? "" : " muted"), text: m.vision ? "Vision" : "Text-only" })] : "No model selected"),
-      reasoningControl,
-      orControl,
-      openrouter && (d.favorites || []).length ? [h("div", { class: "section-title", text: "Favorites" }), modelList(d.favorites, provider)] : null,
-      h("div", { class: "section-title", text: "All models" }),
-      openrouter ? h("div", { class: "inline" }, search, filters) : null,
-      h("div", { class: "field-help", text: (d.models || []).length + ((d.models || []).length === 1 ? " model" : " models") }),
-      modelList(d.models || [], provider),
-      provider === m.provider && m.openrouter ? routeSection(provider) : null);
+      h("div", { class: "section-title", style: "margin-top:0", text: "Thinking effort" }),
+      h("div", { class: "segments wrap", role: "group", "aria-label": "Thinking effort" }, REASONING_EFFORTS.map(([k, label]) =>
+        h("button", { text: label, "aria-pressed": String(currentEffort === k), disabled: state.busy, onclick: () => { state.meta.reasoningEffort = k; renderPanel(); renderInspector(); post("setReasoningEffort", { effort: k }); } }))),
+      openrouter ? h("div", { class: "section" },
+        h("div", { class: "section-title", text: "OpenRouter toggles" }),
+        h("div", { class: "opt-grid" },
+          h("button", { class: "btn" + (m.webSearch ? " primary" : ""), "aria-pressed": String(Boolean(m.webSearch)), disabled: state.busy, onclick: () => setOR({ webSearch: !m.webSearch }), text: m.webSearch ? "Web search: ON" : "Web search: OFF" }),
+          h("button", { class: "btn" + (m.excludeReasoning ? " primary" : ""), "aria-pressed": String(Boolean(m.excludeReasoning)), disabled: state.busy, onclick: () => setOR({ excludeReasoning: !m.excludeReasoning }), text: m.excludeReasoning ? "Hide thoughts: ON" : "Hide thoughts: OFF" }),
+          h("button", { class: "btn" + (m.providerZdr ? " primary" : ""), "aria-pressed": String(Boolean(m.providerZdr)), disabled: state.busy, onclick: () => setOR({ providerZdr: !m.providerZdr }), text: m.providerZdr ? "ZDR: ON" : "ZDR: OFF" }),
+          h("button", { class: "btn" + (m.middleOut ? " primary" : ""), "aria-pressed": String(Boolean(m.middleOut)), disabled: state.busy, onclick: () => setOR({ middleOut: !m.middleOut }), text: m.middleOut ? "Middle-out: ON" : "Middle-out: OFF" })),
+        h("div", { class: "opt-grid" },
+          h("div", null,
+            h("div", { class: "section-title", style: "margin-top:2px", text: "Verbosity" }),
+            h("div", { class: "segments", role: "group", "aria-label": "Verbosity" }, [["", "Auto"], ["low", "Low"], ["medium", "Med"], ["high", "Hi"], ["max", "Max"]].map(([k, label]) =>
+              h("button", { text: label, "aria-pressed": String((m.verbosity || "") === k), disabled: state.busy, onclick: () => setOR({ verbosity: k }) })))),
+          h("div", null,
+            h("div", { class: "section-title", style: "margin-top:2px", text: "Provider sort" }),
+            h("div", { class: "segments", role: "group", "aria-label": "Provider sort" }, [["", "Auto"], ["price", "Price"], ["throughput", "Speed"], ["latency", "Fast"]].map(([k, label]) =>
+              h("button", { text: label, "aria-pressed": String((m.providerSort || "") === k), disabled: state.busy, onclick: () => setOR({ providerSort: k }) }))))),
+        h("label", { class: "field", style: "max-width:180px" }, h("span", { class: "field-label", text: "Temperature (0–2)" }), tempInput)) : null,
+      openrouter ? routeSection(m.provider) : null);
   }
   function routeSection(provider) {
     const m = state.meta, s = h("div", { class: "section" }, h("div", { class: "section-title", text: "OpenRouter route" }));
@@ -2015,7 +2024,7 @@
     const envRows = h("div", { class: "ins-section" },
       h("div", { class: "ins-head" },
         h("span", { text: "Controls" }),
-        h("button", { class: "ins-link", text: "All ▸", "aria-label": "Inspector: open all controls", onclick: () => openPanel("settings", "model") })),
+        h("button", { class: "ins-link", text: "All ▸", "aria-label": "Inspector: open all controls", onclick: () => openPanel("settings", "inference") })),
       h("button", { class: "ins-env-btn", "aria-label": "Inspector: choose model", onclick: () => openPanel("settings", "model") },
         icon("cpu"),
         h("span", { class: "ins-env-strong", text: shortModel(m.model) || "No model" }),
@@ -2193,7 +2202,7 @@
     announce(m.error ? "Unavailable" : m.undoing ? "Undoing edit" : state.busy ? (m.status || "Working") : (m.status || "Ready"));
   }
 
-  const SECTIONS = { model: "model", setup: "model", pruner: "context", explorer: "context", context: "context", session: "session", workspace: "workspace", commands: "help", help: "help" };
+  const SECTIONS = { model: "model", setup: "model", inference: "inference", route: "inference", pruner: "context", explorer: "context", context: "context", session: "session", workspace: "workspace", commands: "help", help: "help" };
   let hydrated = false;
   function report(e) { try { post("webviewError", { message: String((e && (e.stack || e.message)) || e).slice(0, 2000) }); } catch {} }
   window.addEventListener("error", (e) => report(e.error || e.message));
