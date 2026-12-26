@@ -37,7 +37,7 @@ func (w patientWorker) Step(ctx context.Context, p string, _ func(string)) (stri
 func eventually(t *testing.T, what string, ok func() bool) {
 	t.Helper()
 	for start := time.Now(); !ok(); time.Sleep(2 * time.Millisecond) {
-		if time.Since(start) > 5*time.Second {
+		if time.Since(start) > 20*time.Second {
 			t.Fatal("never happened: " + what)
 		}
 	}

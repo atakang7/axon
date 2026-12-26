@@ -36,10 +36,18 @@ func (w *writer) Step(ctx context.Context, p string, _ func(string)) (string, er
 func (w *writer) Configure(ConfigPatch) error { return nil }
 func (w *writer) Close() error                { return nil }
 
-func TestUndoTakesBackAResult(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("no git")
-	}
+// bothWays runs a test as it is here and on a computer without git.
+func bothWays(t *testing.T, test func(*testing.T)) {
+	t.Run("as here", test)
+	t.Run("without git", func(t *testing.T) {
+		t.Setenv("PATH", t.TempDir())
+		test(t)
+	})
+}
+
+func TestUndoTakesBackAResult(t *testing.T) { bothWays(t, testUndoTakesBackAResult) }
+
+func testUndoTakesBackAResult(t *testing.T) {
 	ctx, dir := context.Background(), t.TempDir()
 	w := &writer{dir: dir, heard: make(chan string, 9)}
 	m := NewManager("pc", func(context.Context, SpawnSpec, string) (WorkerHandle, error) { return w, nil })
@@ -188,10 +196,9 @@ func TestUndoTakesBackAResult(t *testing.T) {
 	}
 }
 
-func TestWorkCutOffByARestartIsToldAndGoesOn(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("no git")
-	}
+func TestWorkCutOffByARestartIsToldAndGoesOn(t *testing.T) { bothWays(t, testWorkCutOffByARestartIsToldAndGoesOn) }
+
+func testWorkCutOffByARestartIsToldAndGoesOn(t *testing.T) {
 	ctx, dir, copies := context.Background(), t.TempDir(), t.TempDir()
 	saved := t.TempDir()
 	// start is Axon starting, on the same computer each time.
@@ -302,10 +309,9 @@ func TestOneYesGoesOnWithEverythingCutOff(t *testing.T) {
 	}
 }
 
-func TestAnUndoThatFailsSaysSoInPlainWords(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("no git")
-	}
+func TestAnUndoThatFailsSaysSoInPlainWords(t *testing.T) { bothWays(t, testAnUndoThatFailsSaysSoInPlainWords) }
+
+func testAnUndoThatFailsSaysSoInPlainWords(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("blue"), 0o600); err != nil {
 		t.Fatal(err)
@@ -408,10 +414,9 @@ func TestWordsNotBegunBeginAfterARestart(t *testing.T) {
 	hears(t, w.heard, "add a cart")
 }
 
-func TestUndoWhileTheResultIsBeingChangedFurther(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("no git")
-	}
+func TestUndoWhileTheResultIsBeingChangedFurther(t *testing.T) { bothWays(t, testUndoWhileTheResultIsBeingChangedFurther) }
+
+func testUndoWhileTheResultIsBeingChangedFurther(t *testing.T) {
 	ctx, dir := context.Background(), t.TempDir()
 	w := &writer{dir: dir, heard: make(chan string, 9)}
 	m := NewManager("pc", func(context.Context, SpawnSpec, string) (WorkerHandle, error) { return w, nil })
@@ -483,10 +488,9 @@ func TestUndoWhileTheResultIsBeingChangedFurther(t *testing.T) {
 
 // The next result is told a moment before its agent is free again. It is no
 // work that was stopped, and saying so would be a lie.
-func TestUndoJustAsTheNextResultArrives(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("no git")
-	}
+func TestUndoJustAsTheNextResultArrives(t *testing.T) { bothWays(t, testUndoJustAsTheNextResultArrives) }
+
+func testUndoJustAsTheNextResultArrives(t *testing.T) {
 	ctx, dir := context.Background(), t.TempDir()
 	w := &writer{dir: dir, heard: make(chan string, 9)}
 	m := NewManager("pc", func(context.Context, SpawnSpec, string) (WorkerHandle, error) { return w, nil })
@@ -535,10 +539,9 @@ func TestUndoJustAsTheNextResultArrives(t *testing.T) {
 
 // "Undo that" just as the check of the next result comes out well: that result
 // is told and stays, so the answer must not claim that anything was taken back.
-func TestUndoJustAsTheCheckComesOut(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("no git")
-	}
+func TestUndoJustAsTheCheckComesOut(t *testing.T) { bothWays(t, testUndoJustAsTheCheckComesOut) }
+
+func testUndoJustAsTheCheckComesOut(t *testing.T) {
 	ctx, dir := context.Background(), t.TempDir()
 	w := &writer{dir: dir, heard: make(chan string, 9)}
 	m := NewManager("pc", func(context.Context, SpawnSpec, string) (WorkerHandle, error) { return w, nil })

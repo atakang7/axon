@@ -55,9 +55,22 @@ func (f folder) all() map[string]string {
 	return out
 }
 
+// bothWays runs a test with git and as on a computer without it.
+func bothWays(t *testing.T, test func(*testing.T)) {
+	was := hasGit
+	defer func() { hasGit = was }()
+	for name, there := range map[string]bool{"git": true, "without git": false} {
+		hasGit = func() bool { return there }
+		t.Run(name, test)
+	}
+}
+
 func setup(t *testing.T) (*Store, folder, func() string) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("no git")
+	t.Helper()
+	if hasGit() {
+		if _, err := exec.LookPath("git"); err != nil {
+			t.Skip("no git")
+		}
 	}
 	s, f := &Store{Dir: t.TempDir()}, folder{t, t.TempDir()}
 	return s, f, func() string {
@@ -70,7 +83,9 @@ func setup(t *testing.T) (*Store, folder, func() string) {
 	}
 }
 
-func TestUndoBringsBackExactlyWhatWasThere(t *testing.T) {
+func TestUndoBringsBackExactlyWhatWasThere(t *testing.T) { bothWays(t, testUndoBringsBackExactlyWhatWasThere) }
+
+func testUndoBringsBackExactlyWhatWasThere(t *testing.T) {
 	ctx := context.Background()
 	s, f, save := setup(t)
 	f.put("a.txt", "one\r\ntwo\n") // line ends stay as they are
@@ -119,7 +134,9 @@ func TestUndoBringsBackExactlyWhatWasThere(t *testing.T) {
 	}
 }
 
-func TestLaterWorkOnTheSameFileIsNotLost(t *testing.T) {
+func TestLaterWorkOnTheSameFileIsNotLost(t *testing.T) { bothWays(t, testLaterWorkOnTheSameFileIsNotLost) }
+
+func testLaterWorkOnTheSameFileIsNotLost(t *testing.T) {
 	ctx := context.Background()
 	s, f, save := setup(t)
 	f.put("a", "1")
@@ -145,7 +162,9 @@ func TestLaterWorkOnTheSameFileIsNotLost(t *testing.T) {
 	}
 }
 
-func TestTheUsersRepositoryIsLeftAlone(t *testing.T) {
+func TestTheUsersRepositoryIsLeftAlone(t *testing.T) { bothWays(t, testTheUsersRepositoryIsLeftAlone) }
+
+func testTheUsersRepositoryIsLeftAlone(t *testing.T) {
 	ctx := context.Background()
 	s, f, save := setup(t)
 	git := func(args ...string) string {
@@ -191,7 +210,9 @@ func TestTheUsersRepositoryIsLeftAlone(t *testing.T) {
 	}
 }
 
-func TestWhatIsNotAProjectIsNotCopied(t *testing.T) {
+func TestWhatIsNotAProjectIsNotCopied(t *testing.T) { bothWays(t, testWhatIsNotAProjectIsNotCopied) }
+
+func testWhatIsNotAProjectIsNotCopied(t *testing.T) {
 	s, f, _ := setup(t)
 	s.Not = []string{filepath.Join(f.dir, "projects")}
 	f.put("projects/x/a", "1")
@@ -223,7 +244,9 @@ func TestWhatIsNotAProjectIsNotCopied(t *testing.T) {
 
 // Another program holds the files for a moment, which on Windows is enough to
 // keep them from being changed.
-func TestAFileInUseForAMomentIsStillTakenBack(t *testing.T) {
+func TestAFileInUseForAMomentIsStillTakenBack(t *testing.T) { bothWays(t, testAFileInUseForAMomentIsStillTakenBack) }
+
+func testAFileInUseForAMomentIsStillTakenBack(t *testing.T) {
 	ctx := context.Background()
 	s, f, save := setup(t)
 	f.put("a.txt", "one")
@@ -248,7 +271,7 @@ func TestAFileInUseForAMomentIsStillTakenBack(t *testing.T) {
 	// The same where only a folder with something in it can't be removed.
 	f.put("new.txt/in it", "")
 	time.AfterFunc(300*time.Millisecond, func() { _ = os.Remove(filepath.Join(f.dir, "new.txt", "in it")) })
-	r, err := s.open(ctx, f.dir)
+	r, err := s.open(ctx, f.dir, before)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -261,7 +284,9 @@ func TestAFileInUseForAMomentIsStillTakenBack(t *testing.T) {
 // One thing that can't be read must not cost the undo of everything else, and
 // is never touched. A new git folder without a commit is such a thing on every
 // system.
-func TestWhatCannotBeReadDoesNotCostTheRest(t *testing.T) {
+func TestWhatCannotBeReadDoesNotCostTheRest(t *testing.T) { bothWays(t, testWhatCannotBeReadDoesNotCostTheRest) }
+
+func testWhatCannotBeReadDoesNotCostTheRest(t *testing.T) {
 	ctx := context.Background()
 	s, f, save := setup(t)
 	repo := func(name string) {
@@ -300,7 +325,9 @@ func TestWhatCannotBeReadDoesNotCostTheRest(t *testing.T) {
 }
 
 // What is to be taken back can't be read just now, so it may hold newer work.
-func TestNewerWorkIsNotThrownAwayUnseen(t *testing.T) {
+func TestNewerWorkIsNotThrownAwayUnseen(t *testing.T) { bothWays(t, testNewerWorkIsNotThrownAwayUnseen) }
+
+func testNewerWorkIsNotThrownAwayUnseen(t *testing.T) {
 	ctx := context.Background()
 	s, f, save := setup(t)
 	f.put("a.txt", "one")
