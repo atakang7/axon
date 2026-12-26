@@ -225,9 +225,10 @@ type nopModel struct{}
 
 func (nopModel) Complete(context.Context, axon.Request) (*axon.Msg, error) { return nil, nil }
 
-// sessionPullEvery is how often an editor bridge takes the sessions other
-// axons left in the sink, so every axon has the same sessions locally.
-var sessionPullEvery = 30 * time.Second
+// sessionPullEvery is how often an editor bridge checks the sink for new
+// sessions from other machines. PullSessions uses a shared watermark file so
+// multiple Axon processes never hammer ClickHouse.
+var sessionPullEvery = 2 * time.Minute
 
 // pullSessions keeps dir up to date with the sink until stop is called.
 func pullSessions(sink axon.Sink, dir string, current func() string) (stop func()) {

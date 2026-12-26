@@ -2147,9 +2147,29 @@
         hydrated = true;
         const next = Object.assign({ messages: [], busy: false, meta: {}, events: [] }, msg.state || {});
         next.meta = next.meta || {};
-        if (next.meta.sessionPath !== state.meta.sessionPath) { nodes.clear(); disclosure.clear(); forceBottom = true; }
+        if (next.meta.sessionPath !== state.meta.sessionPath || next.meta.cwd !== state.meta.cwd) {
+          nodes.clear();
+          disclosure.clear();
+          ctx.data = null;
+          ctx.loading = false;
+          lastGoalKey = "";
+          lastDirKey = "";
+          lastPlanKey = "";
+          forceBottom = true;
+        }
         state = Object.assign(next, { messages: withoutDuplicates(next.messages) });
         render();
+        break;
+      }
+      case "switchContext": {
+        const s = (msg.savedState && typeof msg.savedState === "object") ? msg.savedState : {};
+        els.prompt.value = s.draft || "";
+        pendingAttachments = Array.isArray(s.attachments) ? s.attachments : [];
+        ui.view = ["activity", "context"].includes(s.view) ? s.view : "chat";
+        if (ui.panel) closePanel();
+        closeMore();
+        autoGrow();
+        renderComposer();
         break;
       }
       case "message":

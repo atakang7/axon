@@ -177,3 +177,42 @@ func TestAPulledSessionIsPrivate(t *testing.T) {
 		t.Fatalf("mode %v", fi.Mode().Perm())
 	}
 }
+
+func TestPullSessionsUsesWatermarkAndCooldown(t *testing.T) {
+	var queries []string
+	s := clickHouse(t, func(q string, w http.ResponseWriter) {
+		queries = append(queries, q)
+		if strings.HasPrefix(q, "SELECT splitByChar") {
+			if !strings.Contains(q, "collected_at >") {
+				_, _ = io.WriteString(w, "abc\t1766000000000\t0\tabc\n")
+			}
+		} else {
+			_, _ = io.WriteString(w, `{"messages":[]}`)
+		}
+	})
+	dir := t.TempDir()
+	// First pull downloads abc and writes watermark.
+	if n, err := PullSessions(context.Background(), s, dir, ""); n != 1 || err != nil {
+		t.Fatalf("first pull = %d, %v", n, err)
+	}
+	if len(queries) != 2 {
+		t.Fatalf("first pull queries = %d, want 2", len(queries))
+	}
+	// Immediate second pull within cooldown makes 0 ClickHouse queries.
+	if n, err := PullSessions(context.Background(), s, dir, ""); n != 0 || err != nil {
+		t.Fatalf("cooldown pull = %d, %v", n, err)
+	}
+	if len(queries) != 2 {
+		t.Fatalf("cooldown pull should not query ClickHouse, got %d", len(queries))
+	}
+	// After cooldown expires, query uses incremental collected_at > watermark.
+	old := pullCooldown
+	pullCooldown = 0
+	defer func() { pullCooldown = old }()
+	if n, err := PullSessions(context.Background(), s, dir, ""); n != 0 || err != nil {
+		t.Fatalf("incremental pull = %d, %v", n, err)
+	}
+	if len(queries) != 3 || !strings.Contains(queries[2], "collected_at >") {
+		t.Fatalf("expected incremental watermark query, got %v", queries)
+	}
+}

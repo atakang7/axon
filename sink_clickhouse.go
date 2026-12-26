@@ -332,22 +332,56 @@ const sessionSource = "axon"
 // PullSessions is the other half of the sync: every session in the sink that
 // is missing from dir or newer there is written into dir, with its pictures
 // under dir/../images. The open session (skip) is left alone.
+//
+// A local watermark file (.pull_watermark) records the newest collected_at
+// already synced into dir, so subsequent pulls query only rows newer than the
+// watermark instead of scanning existing data in ClickHouse. If another Axon
+// process sharing dir already pulled within pullCooldown, this call is a no-op.
+var pullCooldown = 60 * time.Second
+
+func readPullWatermark(dir string) (sinceMs int64, lastPull time.Time) {
+	p := filepath.Join(dir, ".pull_watermark")
+	fi, err := os.Stat(p)
+	if err != nil {
+		return 0, time.Time{}
+	}
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		return 0, fi.ModTime()
+	}
+	ms, _ := strconv.ParseInt(strings.TrimSpace(string(raw)), 10, 64)
+	return ms, fi.ModTime()
+}
+
+func writePullWatermark(dir string, ms int64) {
+	p := filepath.Join(dir, ".pull_watermark")
+	_ = atomicfile.Write(p, []byte(strconv.FormatInt(ms, 10)), 0o600)
+}
+
 func PullSessions(ctx context.Context, s Sink, dir, skip string) (int, error) {
 	ch, ok := findClickHouse(s)
 	if !ok {
 		return 0, nil
 	}
-	out, err := ch.query(ctx, // Sessions pushed before v2.17.132 carry a machine prefix ("zperson/x"):
-		// the file name is the last part, the newest copy wins.
-		"SELECT splitByChar('/', id)[-1] AS name, toUnixTimestamp64Milli(max(collected_at)), 0, argMax(id, collected_at) FROM ailog.raw WHERE source = {s:String} GROUP BY name FORMAT TabSeparatedRaw",
-		map[string]string{"s": sessionSource}, nil)
-	if err != nil {
-		return 0, err
-	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return 0, err
 	}
+	sinceMs, lastPull := readPullWatermark(dir)
+	if pullCooldown > 0 && !lastPull.IsZero() && time.Since(lastPull) < pullCooldown {
+		return 0, nil
+	}
+	q := "SELECT splitByChar('/', id)[-1] AS name, toUnixTimestamp64Milli(max(collected_at)), 0, argMax(id, collected_at) FROM ailog.raw WHERE source = {s:String} GROUP BY name FORMAT TabSeparatedRaw"
+	params := map[string]string{"s": sessionSource}
+	if sinceMs > 0 {
+		q = "SELECT splitByChar('/', id)[-1] AS name, toUnixTimestamp64Milli(max(collected_at)), 0, argMax(id, collected_at) FROM ailog.raw WHERE source = {s:String} AND collected_at > fromUnixTimestamp64Milli({since:Int64}) GROUP BY name FORMAT TabSeparatedRaw"
+		params["since"] = strconv.FormatInt(sinceMs, 10)
+	}
+	out, err := ch.query(ctx, q, params, nil)
+	if err != nil {
+		return 0, err
+	}
 	n := 0
+	maxMs := sinceMs
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
 		f := strings.Split(line, "\t")
 		if len(f) != 4 || f[0] == "" || strings.ContainsAny(f[0], `/\:`) {
@@ -355,12 +389,15 @@ func PullSessions(ctx context.Context, s Sink, dir, skip string) (int, error) {
 		}
 		ms, _ := strconv.ParseInt(f[1], 10, 64)
 		size, _ := strconv.ParseInt(f[2], 10, 64)
+		if ms > maxMs {
+			maxMs = ms
+		}
 		stamp := time.UnixMilli(ms)
 		local := filepath.Join(dir, f[0]+".json")
 		if samePath(local, skip) {
 			continue
 		}
-		if fi, err := os.Stat(local); err == nil && (fi.Size() == size || !stamp.After(fi.ModTime())) {
+		if fi, err := os.Stat(local); err == nil && ((size > 0 && fi.Size() == size) || !stamp.After(fi.ModTime().Add(time.Second))) {
 			continue
 		}
 		body, err := ch.query(ctx, "SELECT body FROM ailog.raw FINAL WHERE source = {s:String} AND id = {i:String} LIMIT 1 FORMAT RawBLOB",
@@ -380,6 +417,10 @@ func PullSessions(ctx context.Context, s Sink, dir, skip string) (int, error) {
 		}
 		n++
 	}
+	if maxMs == 0 {
+		maxMs = time.Now().UnixMilli()
+	}
+	writePullWatermark(dir, maxMs)
 	return n, nil
 }
 
