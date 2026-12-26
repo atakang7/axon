@@ -35,10 +35,11 @@ func renderAssistant(text string, width int) string {
 	return block(styleAssistant, indent, indent, text, width)
 }
 
-// renderReasoning lays out the model's thinking. Kept visually quiet: it is
-// context for a user who wants it, not content competing with the answer.
+// renderReasoning lays out the model's thinking. Kept visually quiet with a
+// subtle dotted rail so it never competes with the assistant's answer.
 func renderReasoning(text string, width int) string {
-	return block(styleReasoning, indent, indent, text, width)
+	rail := indent + styleToolRail.Render(glyphReason) + " "
+	return block(styleReasoning, rail, rail, text, width)
 }
 
 // renderNotice lays out runtime chatter — retries, prune reports, the output

@@ -66,6 +66,8 @@ type modelPrefs struct {
 	MiddleOut        bool     `json:"middle_out,omitempty"`
 	// Mode preserves the user's saved mode ("default" or "agile") across prefs saves.
 	Mode string `json:"mode,omitempty"`
+	// Theme remembers the user's chosen TUI color palette ("signal", "cobalt", etc.).
+	Theme string `json:"theme,omitempty"`
 }
 
 // routeFor is the provider tag remembered for model, or "" when none was

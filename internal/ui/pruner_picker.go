@@ -21,11 +21,12 @@ func modelPickerItems(s axon.Settings, noneLabel string) []list.Item {
 }
 
 func (m Model) picking() bool {
-	return m.pickingModel || m.pickingPruner || m.pickingExplorer || m.pickingSession
+	return m.pickingModel || m.pickingPruner || m.pickingExplorer || m.pickingSession || m.activePicker != pickerNone
 }
 
 func (m *Model) stopPicking() {
 	m.pickingModel, m.pickingPruner, m.pickingExplorer, m.pickingSession = false, false, false, false
+	m.activePicker = pickerNone
 }
 
 // selectPruner applies a /pruner choice and returns the notice for it.

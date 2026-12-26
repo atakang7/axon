@@ -140,7 +140,12 @@ func translate(e axon.Event) tea.Msg {
 		if e.Usage == nil {
 			return nil
 		}
-		return usageMsg{PromptTokens: e.Usage.PromptTokens, CompletionTokens: e.Usage.CompletionTokens, Cost: e.Usage.Cost}
+		return usageMsg{
+			PromptTokens:     e.Usage.PromptTokens,
+			CompletionTokens: e.Usage.CompletionTokens,
+			CachedTokens:     e.Usage.CachedTokens,
+			Cost:             e.Usage.Cost,
+		}
 	}
 
 	return nil
@@ -161,6 +166,7 @@ type tokenMsg string
 type usageMsg struct {
 	PromptTokens     int
 	CompletionTokens int
+	CachedTokens     int
 	Cost             float64
 }
 
