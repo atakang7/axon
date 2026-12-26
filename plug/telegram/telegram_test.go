@@ -29,9 +29,9 @@ type server struct {
 }
 
 func start(t *testing.T) *server {
-	wait, p := albumWait, pause
-	albumWait, pause = 60*time.Millisecond, 5*time.Millisecond
-	t.Cleanup(func() { albumWait, pause = wait, p })
+	wait, fwd, p := albumWait, forwardWait, pause
+	albumWait, forwardWait, pause = 60*time.Millisecond, 60*time.Millisecond, 5*time.Millisecond
+	t.Cleanup(func() { albumWait, forwardWait, pause = wait, fwd, p })
 	g := &server{fail: map[string]string{}}
 	g.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)

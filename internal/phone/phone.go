@@ -355,12 +355,17 @@ func (p *Phone) heard(ctx context.Context, chat Chat, m Event, handle func() boo
 				return
 			}
 		}
-		if text = strings.TrimSpace(said); err != nil || text == "" {
+		said = strings.TrimSpace(said)
+		if err != nil || said == "" {
 			if again("I couldn't make that out. Could you say it again?") {
 				return p.heard(ctx, chat, m, handle)
 			}
 			return
 		}
+		if text != "" { // written with it, or whose note it is
+			said = text + "\n\nThe voice note says: " + said
+		}
+		text = said
 	}
 	if len(m.Files) > 0 {
 		var kept []string
@@ -477,10 +482,13 @@ func (p *Phone) changed(m Event) bool {
 // answers is what a message is an answer to, for someone who sees only that
 // message. Empty if it is no answer.
 func (p *Phone) answers(m Event) string {
-	if m.ReplyTo == "" {
-		return ""
-	}
 	var parts []string
+	if m.Voice != "" && m.Text != "" {
+		parts = append(parts, fmt.Sprintf("what came with it: %q", m.Text))
+	}
+	if m.ReplyTo == "" {
+		return strings.Join(parts, ", ")
+	}
 	if a, ok := p.about(m.ReplyTo); ok && a.Card != "" {
 		parts = append(parts, fmt.Sprintf("result %s on %s", a.Card, a.Machine))
 	}
@@ -526,7 +534,7 @@ func (p *Phone) stopWord(ctx context.Context, chat Chat, after int64) int64 {
 				continue
 			}
 			said := e.Text
-			if e.Voice != "" && p.Hear != nil && !tried[e.Voice] {
+			if e.Voice != "" && e.Text == "" && p.Hear != nil && !tried[e.Voice] {
 				tried[e.Voice] = true
 				said, _ = p.words(ctx, chat, e.Voice)
 			}

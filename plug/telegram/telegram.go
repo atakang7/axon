@@ -4,6 +4,7 @@ package telegram
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -52,8 +53,9 @@ type chat struct {
 }
 
 var (
-	albumWait = time.Second     // how far apart the pictures of an album can arrive
-	pause     = 3 * time.Second // after a failed call
+	albumWait   = time.Second            // how far apart the pictures of an album can arrive
+	forwardWait = 400 * time.Millisecond // how long after its words something forwarded can arrive
+	pause       = 3 * time.Second        // after a failed call
 )
 
 func (chat) Limits() phone.Limits { return phone.Limits{Name: "Telegram", Takes: 20, Gives: 50} }
@@ -62,8 +64,9 @@ func (chat) Limits() phone.Limits { return phone.Limits{Name: "Telegram", Takes:
 // nothing, not even an answer.
 func (c chat) Next(ctx context.Context, after int64, wait time.Duration) ([]phone.Event, error) {
 	ups, err := c.poll(ctx, after, wait)
-	for err == nil && len(ups) > 0 && album(ups[len(ups)-1]) != "" { // more of it may be on its way
-		if !sleep(ctx, albumWait) {
+	for err == nil && len(ups) > 0 {
+		soon := c.more(ups[len(ups)-1])
+		if soon == 0 || !sleep(ctx, soon) {
 			break
 		}
 		more, err := c.poll(ctx, after, 0)
@@ -73,28 +76,82 @@ func (c chat) Next(ctx context.Context, after int64, wait time.Duration) ([]phon
 		ups = more
 	}
 	var out []phone.Event
-	last := ""
+	var last *message
 	for _, u := range ups {
-		e := c.event(u)
-		if a := album(u); a != "" && a == last && e.ID != "" { // sent together: one wish
-			was := &out[len(out)-1]
-			was.Mark, was.Files = e.Mark, append(was.Files, e.Files...)
-			was.Text = strings.TrimSpace(was.Text + " " + e.Text)
+		e, m := c.event(u), u.Message
+		if e.ID == "" || m == nil {
+			out, last = append(out, e), nil
 			continue
 		}
-		if last = album(u); e.ID == "" {
-			last = ""
+		from := ""
+		if m.Forward != nil && (e.Text != "" || e.Voice != "" || len(e.Files) > 0) {
+			from = "The user forwarded this from " + m.Forward.name() + ":\n"
 		}
-		out = append(out, e)
+		if last == nil || !together(last, m) || e.Voice != "" && out[len(out)-1].Voice != "" {
+			e.Text = from + e.Text
+			out, last = append(out, e), m
+			continue
+		}
+		was := &out[len(out)-1] // one wish
+		if last.Forward != nil && m.Forward != nil && last.Forward.name() == m.Forward.name() {
+			from = ""
+		}
+		was.Mark, was.Files, was.Voice = e.Mark, append(was.Files, e.Files...), was.Voice+e.Voice
+		was.Text = strings.TrimSpace(was.Text + "\n" + from + e.Text)
+		last = m
 	}
 	return out, err
 }
 
-func album(u update) string {
-	if u.Message == nil {
-		return ""
+// more is how long to wait for what may belong to a message. Telegram sends
+// each picture of an album by itself, the words written while forwarding before
+// what is forwarded, and a long text in pieces.
+func (c chat) more(u update) time.Duration {
+	m := u.Message
+	switch {
+	case m == nil || m.Chat.ID != c.id || m.Forward == nil && phone.IsStop(m.Text):
+		return 0
+	case m.Album != "" || m.Forward != nil || m.long():
+		return albumWait
+	case m.Text != "":
+		return forwardWait
 	}
-	return u.Message.Album
+	return 0
+}
+
+// together is whether two messages in a row were sent as one.
+func together(a, b *message) bool {
+	if a.Album != "" && a.Album == b.Album {
+		return true
+	}
+	if b.Date-a.Date > 1 { // in seconds: nobody writes the next one that fast
+		return false
+	}
+	return b.Forward != nil && (a.Forward != nil || a.Text != "") ||
+		a.long() && a.Forward == nil && b.Text != "" && b.ReplyTo == nil
+}
+
+// long is whether a text may have been cut for being too long.
+func (m *message) long() bool { return len(utf16.Encode([]rune(m.Text))) > mostText-100 }
+
+// origin is who wrote what the user forwards.
+type origin struct {
+	User struct {
+		First string `json:"first_name"`
+		Last  string `json:"last_name"`
+	} `json:"sender_user"`
+	Hidden string `json:"sender_user_name"`
+	Group  struct {
+		Title string `json:"title"`
+	} `json:"sender_chat"`
+	Channel struct {
+		Title string `json:"title"`
+	} `json:"chat"`
+}
+
+func (o *origin) name() string {
+	name := strings.TrimSpace(o.User.First + " " + o.User.Last)
+	return cmp.Or(name, o.Hidden, o.Group.Title, o.Channel.Title, "someone")
 }
 
 func (c chat) event(u update) phone.Event {
@@ -196,6 +253,8 @@ type message struct {
 	Audio   *fileRef  `json:"audio"`
 	Video   *fileRef  `json:"video"`
 	Note    *fileRef  `json:"video_note"`
+	Date    int64     `json:"date"`
+	Forward *origin   `json:"forward_origin"`
 	Album   string    `json:"media_group_id"` // sent together: one message each
 }
 

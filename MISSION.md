@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- **What you forward stays with what you say about it.** Forwarding a customer's message with "fix this" reaches Axon as two messages, the words first. It began on "fix this" without knowing what, and then took the customer's words for the user's own order. Now they are one wish, and it says who wrote the forwarded part. The same goes for a long pasted text, which Telegram cuts in pieces, and for words that come with a voice note, which were dropped. The price: a typed message waits 0.4 seconds longer before Axon starts, except "stop". Tried with a pretend Telegram, not on a real phone.
+
 - Names with a Turkish ı could not be said in capitals, or typed on a keyboard without ı. "TOPLANTI" found neither the window "Toplantı notları" nor what was once said about a toplantı, a worker named kapı could not be reached or stopped as "KAPI", and the project ışık was not seen in the title "IŞIK". Timers, yes, no and undo already read all four kinds of i as one letter; now windows, workers' names, the project in front of you and the memory of past talks do too.
 
 - Publishing by itself waits for every test, and GitHub gives a test up after 15 minutes when it has no free Mac, three times in a row today. After a merge nothing would have reached the user's machines until somebody noticed and pressed a button. Now such a test is run again by itself, for up to about six hours; a test that really failed is never run again. Like the publishing itself, it first runs for real after the merge.
