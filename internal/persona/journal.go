@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/letters"
 )
 
 // JournalEntry is one durable episodic memory archived to journal.jsonl whenever
@@ -118,7 +120,7 @@ func (j *EpisodicJournal) Search(query string, limit int) []JournalEntry {
 	var hits []scored
 	n := len(snap)
 	for i, e := range snap {
-		blob := strings.ToLower(e.Summary + " " + strings.Join(e.Facts, " ") + " " + strings.Join(e.Tags, " "))
+		blob := letters.Lower(e.Summary + " " + strings.Join(e.Facts, " ") + " " + strings.Join(e.Tags, " "))
 		matches := 0
 		for _, t := range terms {
 			if strings.Contains(blob, t) {
@@ -153,7 +155,7 @@ func tokenizeQuery(q string) []string {
 			out = append(out, w)
 		}
 	}
-	for _, r := range strings.ToLower(q) {
+	for _, r := range letters.Lower(q) {
 		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r > 127 {
 			cur.WriteRune(r)
 		} else {

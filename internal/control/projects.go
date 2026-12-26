@@ -8,6 +8,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/atakang7/axon/v2/internal/letters"
 )
 
 // Project is a folder an agent can work in, on the machine that was asked.
@@ -43,7 +45,7 @@ func ProjectIn(title string, list []Project) (Project, bool) {
 }
 
 func holdsName(title, name string) bool {
-	title, name = strings.ToLower(title), strings.ToLower(name)
+	title, name = letters.Lower(title), letters.Lower(name)
 	in := func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '-' || r == '_' }
 	for from := 0; ; {
 		i := strings.Index(title[from:], name)

@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/atakang7/axon/v2/internal/letters"
 	"github.com/atakang7/axon/v2/internal/state"
 	"github.com/atakang7/axon/v2/internal/timers"
 	"github.com/atakang7/axon/v2/internal/undo"
@@ -532,13 +533,13 @@ func (m *Manager) resolve(agentID string) (*managedWorker, error) {
 	if w, ok := m.workers[id]; ok {
 		return w, nil
 	}
-	lower := strings.ToLower(id)
+	said := letters.Lower(id)
 	for _, w := range m.workers {
 		w.mu.Lock()
-		name := strings.ToLower(w.state.Name)
+		name := letters.Lower(w.state.Name)
 		pidStr := fmt.Sprintf("%d", w.state.PID)
 		w.mu.Unlock()
-		if name == lower || (pidStr != "0" && pidStr == id) {
+		if name == said || (pidStr != "0" && pidStr == id) {
 			return w, nil
 		}
 	}
@@ -1231,10 +1232,10 @@ func (m *Manager) Stop(ctx context.Context, agentID string) error {
 		w, ok := m.workers[id]
 		if !ok {
 			// Also allow stopping by name or PID.
-			lower := strings.ToLower(id)
+			said := letters.Lower(id)
 			for k, cand := range m.workers {
 				cand.mu.Lock()
-				match := strings.ToLower(cand.state.Name) == lower || (cand.state.PID > 0 && fmt.Sprintf("%d", cand.state.PID) == id)
+				match := letters.Lower(cand.state.Name) == said || (cand.state.PID > 0 && fmt.Sprintf("%d", cand.state.PID) == id)
 				cand.mu.Unlock()
 				if match {
 					w, ok = cand, true

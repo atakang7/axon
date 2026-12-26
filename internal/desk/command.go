@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/letters"
 )
 
 // The macOS and Linux drivers run the system's own programs. Running them and
@@ -52,7 +54,7 @@ func firstInstalled(what string, names ...string) (string, error) {
 }
 
 func findWindow(list []WindowInfo, query string) (WindowInfo, error) {
-	q := strings.ToLower(strings.TrimSpace(query))
+	q := letters.Lower(strings.TrimSpace(query))
 	if q == "" {
 		return WindowInfo{}, errors.New("window title query is required")
 	}
@@ -70,9 +72,9 @@ func windowToClose(list []WindowInfo, query string) (WindowInfo, error) {
 	if err != nil {
 		return w, err
 	}
-	q := strings.ToLower(strings.TrimSpace(query))
+	q := letters.Lower(strings.TrimSpace(query))
 	found := matching(list, q)
-	if len(found) == 1 || strings.ToLower(strings.TrimSpace(w.Title)) == q && !sameTitle(found[0], found[1]) {
+	if len(found) == 1 || letters.Lower(strings.TrimSpace(w.Title)) == q && !sameTitle(found[0], found[1]) {
 		return w, nil
 	}
 	var titles []string
@@ -83,14 +85,14 @@ func windowToClose(list []WindowInfo, query string) (WindowInfo, error) {
 }
 
 func sameTitle(a, b WindowInfo) bool {
-	return strings.EqualFold(strings.TrimSpace(a.Title), strings.TrimSpace(b.Title))
+	return letters.Lower(strings.TrimSpace(a.Title)) == letters.Lower(strings.TrimSpace(b.Title))
 }
 
 // matching lists the windows with q in the title, those called exactly q first.
 func matching(list []WindowInfo, q string) []WindowInfo {
 	var exact, rest []WindowInfo
 	for _, w := range list {
-		switch title := strings.ToLower(strings.TrimSpace(w.Title)); {
+		switch title := letters.Lower(strings.TrimSpace(w.Title)); {
 		case title == q:
 			exact = append(exact, w)
 		case strings.Contains(title, q):

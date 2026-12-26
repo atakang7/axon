@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- Names with a Turkish ı could not be said in capitals, or typed on a keyboard without ı. "TOPLANTI" found neither the window "Toplantı notları" nor what was once said about a toplantı, a worker named kapı could not be reached or stopped as "KAPI", and the project ışık was not seen in the title "IŞIK". Timers, yes, no and undo already read all four kinds of i as one letter; now windows, workers' names, the project in front of you and the memory of past talks do too.
+
 - Publishing by itself waits for every test, and GitHub gives a test up after 15 minutes when it has no free Mac, three times in a row today. After a merge nothing would have reached the user's machines until somebody noticed and pressed a button. Now such a test is run again by itself, for up to about six hours; a test that really failed is never run again. Like the publishing itself, it first runs for real after the merge.
 
 - Every recording that never got through stayed on the disk for ever, in the user's own voice, and nothing ever read it again: a retry uses memory, and a restart its own file. Now the voice removes those older than a week, when it starts and when a new one is kept. Only files Axon makes there are touched.
