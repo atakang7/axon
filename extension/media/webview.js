@@ -159,7 +159,15 @@
   els.thread.addEventListener("wheel", (e) => { if (e.deltaY < 0) unpin(); }, { passive: true });
   els.thread.addEventListener("touchmove", unpin, { passive: true });
   els.thread.addEventListener("keydown", (e) => { if (["ArrowUp", "PageUp", "Home"].includes(e.key)) unpin(); });
-  els.thread.addEventListener("scroll", () => { const top = els.thread.scrollTop; if (els.thread.scrollTop + els.thread.clientHeight >= els.thread.scrollHeight - 4) pinned = true; lastTop = top; if (els.thread.scrollTop < 300) growWindow(); els.jump.classList.toggle("hidden", pinned); }, { passive: true });
+  els.thread.addEventListener("scroll", () => {
+    const top = els.thread.scrollTop;
+    const atBottom = top + els.thread.clientHeight >= els.thread.scrollHeight - 4;
+    if (top < lastTop && !atBottom) pinned = false;
+    else if (atBottom) pinned = true;
+    lastTop = top;
+    if (top < 300) growWindow();
+    els.jump.classList.toggle("hidden", pinned);
+  }, { passive: true });
   els.thread.addEventListener("toggle", (e) => { const k = e.target && e.target.dataset && e.target.dataset.key; if (k) disclosure.set(k, e.target.open); }, true);
   els.jump = h("button", { class: "jump hidden", text: "↓ Latest", onclick: () => { scrollToBottom(); els.jump.classList.add("hidden"); } });
 

@@ -261,7 +261,7 @@ body.host-sidebar-closed .topbar { padding-left: 48px; }
 .main { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .thread {
   flex: 1; overflow-y: auto; padding: 24px 28px 16px; scroll-behavior: auto;
-  contain: strict;
+  overscroll-behavior: contain;
 }
 .thread:focus { outline: none; }
 .thread > * { max-width: 720px; margin-left: auto; margin-right: auto; }
@@ -396,7 +396,7 @@ body.host-sidebar-closed .topbar { padding-left: 48px; }
 .suggestion span { display: block; color: var(--muted); font-size: var(--fs-sm); font-weight: 400; }
 
 /* ---------- Compact Claude Code Conversation Turns ---------- */
-.turn { margin: 0 auto 28px; content-visibility: auto; contain-intrinsic-size: auto 120px; }
+.turn { margin: 0 auto 28px; }
 .turn.user { display: flex; justify-content: flex-end; margin-bottom: 8px; }
 .user-wrap { display: flex; flex-direction: column; align-items: flex-end; max-width: 82%; min-width: 0; }
 .user-box {
