@@ -89,3 +89,39 @@ func TestCompanionMemoryTiersMoodAndTime(t *testing.T) {
 		}
 	}
 }
+
+// A file that is in use at the first start after an update is taken over at a
+// later one, whatever was said in between.
+func TestAnOlderMemoryInUseIsNotForgotten(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "memory.json")
+	if err := os.Mkdir(file, 0o700); err != nil { // nobody can read it now
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 12, 20, 14, 5, 0, 0, time.UTC)
+	memoryIn(dir).Record(at, "User", "good morning")
+	write := func(text string, when time.Time) {
+		t.Helper()
+		_ = os.Remove(file)
+		if err := os.WriteFile(file, []byte(`{"facts":["likes jazz"],"digest":"`+text+`"}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(file, when, when); err != nil {
+			t.Fatal(err)
+		}
+	}
+	holds := func(want ...string) {
+		t.Helper()
+		s := memoryIn(dir).FormatContext(at.Add(time.Minute))
+		for _, w := range want {
+			if !strings.Contains(s, w) {
+				t.Errorf("forgot %q:\n%s", w, s)
+			}
+		}
+	}
+	write("They talked about Izmir.", at)
+	holds("good morning", "Izmir", "jazz")
+	// The older Axon was still running, and wrote once more.
+	write("They talked about Ankara.", at.Add(time.Second))
+	holds("good morning", "Ankara", "jazz")
+}

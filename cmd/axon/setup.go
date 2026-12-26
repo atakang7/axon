@@ -143,7 +143,7 @@ func keyFor(ctx context.Context, base, code, verifier string) (string, error) {
 
 // saveKey puts the key in the credentials file and leaves the rest of it alone.
 func saveKey(path, key string) error {
-	old, err := os.ReadFile(path)
+	old, err := atomicfile.Read(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}

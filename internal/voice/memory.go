@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -77,17 +76,11 @@ type talkMood struct {
 // before the stream kept it.
 func LoadCompanionMemory(known *stream.Stream, dir string) *CompanionMemory {
 	m := &CompanionMemory{known: known}
-	if len(known.All("talk/")) == 0 {
-		m.importOld(filepath.Join(dir, "memory.json"))
-	}
+	known.BringOld(filepath.Join(dir, "memory.json"), m.old)
 	return m
 }
 
-func (m *CompanionMemory) importOld(file string) {
-	info, err := os.Stat(file)
-	if err != nil {
-		return
-	}
+func (m *CompanionMemory) old(data []byte, at time.Time) (all []stream.Signal) {
 	var old struct {
 		talkMood
 		Turns        []TurnEntry `json:"turns"`
@@ -98,11 +91,9 @@ func (m *CompanionMemory) importOld(file string) {
 		SessionStart time.Time   `json:"session_start"`
 		FoldedTo     time.Time   `json:"folded_to"`
 	}
-	data, err := os.ReadFile(file)
-	if err != nil || json.Unmarshal(data, &old) != nil {
-		return
+	if json.Unmarshal(data, &old) != nil {
+		return nil
 	}
-	var all []stream.Signal
 	bring := func(key string, at time.Time, v any) {
 		raw, _ := json.Marshal(v)
 		all = append(all, stream.Signal{Key: key, At: at.UTC().Round(0), Value: raw})
@@ -110,16 +101,22 @@ func (m *CompanionMemory) importOld(file string) {
 	for _, t := range append(old.PendingFold, old.Turns...) {
 		bring(turnKey(t.At, t.Speaker), t.At, t.Text)
 	}
-	at := info.ModTime()
+	gone := persona.Forgotten(m.known, time.Time{})
 	for i, f := range old.Facts {
+		if slices.ContainsFunc(gone, func(g string) bool { return plain(g) == plain(f) }) {
+			continue
+		}
 		bring(factKey+plain(f), at.Add(time.Duration(i-len(old.Facts))*time.Millisecond), f)
 	}
-	bring(digestKey, at, talkDigest{old.Digest, old.FoldedTo})
+	var since talkDigest
+	if m.known.Get(digestKey, &since); since.To.IsZero() { // what was summed up here is newer
+		bring(digestKey, at, talkDigest{old.Digest, old.FoldedTo})
+	}
 	bring(sinceKey, at, old.SessionStart)
 	if old.talkMood.At = old.MoodAt; old.Mood != "" {
 		bring(moodKey, at, old.talkMood)
 	}
-	_ = m.known.Bring(all...)
+	return all
 }
 
 func plain(s string) string { return strings.ToLower(strings.TrimSpace(s)) }

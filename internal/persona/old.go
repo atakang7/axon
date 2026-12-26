@@ -3,6 +3,7 @@ package persona
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/atakang7/axon/v2/internal/atomicfile"
 	"os"
 	"path/filepath"
 	"sort"
@@ -32,7 +33,7 @@ func importOld(known *stream.Stream, dir string) {
 		if err != nil {
 			return time.Time{}
 		}
-		if data, err := os.ReadFile(file); err != nil || json.Unmarshal(data, v) != nil {
+		if data, err := atomicfile.Read(file); err != nil || json.Unmarshal(data, v) != nil {
 			return time.Time{}
 		}
 		return info.ModTime()

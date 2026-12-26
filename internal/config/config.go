@@ -16,6 +16,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"github.com/atakang7/axon/v2/internal/atomicfile"
 	"os"
 	"path/filepath"
 	"sort"
@@ -225,7 +226,7 @@ func userConfigDir() string {
 // readFile parses one YAML file. A missing file surfaces as os.ErrNotExist so
 // the cascade can skip it while an explicit path can refuse it.
 func readFile(path string) (file, error) {
-	data, err := os.ReadFile(path)
+	data, err := atomicfile.Read(path)
 	if err != nil {
 		return file{}, err
 	}
@@ -491,7 +492,7 @@ func editUserConfig(edit func(root *yaml.Node)) error {
 	}
 
 	var root yaml.Node
-	if data, err := os.ReadFile(path); err == nil {
+	if data, err := atomicfile.Read(path); err == nil {
 		if err := yaml.Unmarshal(data, &root); err != nil {
 			return fmt.Errorf("config: parse %s: %w", path, err)
 		}
@@ -510,7 +511,15 @@ func editUserConfig(edit func(root *yaml.Node)) error {
 		return fmt.Errorf("config: mkdir %s: %w", filepath.Dir(path), err)
 	}
 
-	return os.WriteFile(path, out, 0o644)
+	// The file may be a link into the user's own collection of settings.
+	perm := os.FileMode(0o644)
+	if to, err := filepath.EvalSymlinks(path); err == nil {
+		path = to
+		if info, err := os.Stat(to); err == nil {
+			perm = info.Mode().Perm()
+		}
+	}
+	return atomicfile.Write(path, out, perm)
 }
 
 // userConfigPath returns the user config, the same file the runtime reads:

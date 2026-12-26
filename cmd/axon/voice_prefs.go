@@ -2,8 +2,8 @@ package main
 
 import (
 	"encoding/json"
-	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/atakang7/axon/v2/internal/stream"
 )
@@ -26,10 +26,8 @@ const (
 
 func loadVoicePrefs() (p voicePrefs) {
 	k := known()
-	if !k.Get(quietKey, &p.NotificationsMuted) {
-		importPrefs(k)
-		k.Get(quietKey, &p.NotificationsMuted)
-	}
+	k.BringOld(filepath.Join(voiceDir(), "prefs.json"), oldPrefs)
+	k.Get(quietKey, &p.NotificationsMuted)
 	k.Get(styleKey, &p.Style)
 	return p
 }
@@ -42,20 +40,13 @@ func saveVoicePrefs(p voicePrefs) {
 // quiet is true when the user wants to hear only what they asked to be told.
 func quiet() bool { return loadVoicePrefs().NotificationsMuted }
 
-// importPrefs brings in the file an Axon before the stream kept.
-func importPrefs(k *stream.Stream) {
-	file := filepath.Join(voiceDir(), "prefs.json")
-	info, err := os.Stat(file)
-	if err != nil {
-		return
-	}
+// oldPrefs reads the file an Axon before the stream kept.
+func oldPrefs(data []byte, at time.Time) []stream.Signal {
 	var p voicePrefs
-	data, err := os.ReadFile(file)
-	if err != nil || json.Unmarshal(data, &p) != nil {
-		return
+	if json.Unmarshal(data, &p) != nil {
+		return nil
 	}
-	at := info.ModTime().UTC()
 	muted, _ := json.Marshal(p.NotificationsMuted)
 	style, _ := json.Marshal(p.Style)
-	_ = k.Bring(stream.Signal{Key: quietKey, At: at, Value: muted}, stream.Signal{Key: styleKey, At: at, Value: style})
+	return []stream.Signal{{Key: quietKey, At: at, Value: muted}, {Key: styleKey, At: at, Value: style}}
 }

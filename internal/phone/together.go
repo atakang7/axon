@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"github.com/atakang7/axon/v2/internal/atomicfile"
 	"os"
 	"time"
 
@@ -79,7 +80,7 @@ func Bring(known *stream.Stream, file string) {
 	if err != nil {
 		return
 	}
-	data, err := os.ReadFile(file)
+	data, err := atomicfile.Read(file)
 	var old struct {
 		Pairing
 		After int64             `json:"after"`
