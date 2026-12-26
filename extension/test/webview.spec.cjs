@@ -696,12 +696,17 @@ test('direction checkpoints, comparison steering, and Ideal Maximizer controls p
   await page.getByRole('button', { name: 'Steer direction: Persistent Web Bridge' }).click();
   expect((await sent(page, 'ask'))[0].prompt).toContain('Direction choice: Persistent Web Bridge');
 
-  // Inspector Frontier Council controls wire Strict toggle and Council tabs.
+  // Minimal right inspector exposes Brother LLM selector; advanced Council controls live in Workspace tab.
   await openMore(page);
   await page.getByRole('button', { name: 'Toggle inspector', exact: true }).click();
-  await page.getByRole('switch', { name: 'Inspector: toggle Strict Council' }).click();
-  expect((await sent(page, 'setMentor'))[0]).toMatchObject({ on: true, maximizer: false });
-  await page.getByRole('button', { name: 'Inspector: open Mentor Chrome login' }).click();
+  await page.getByRole('combobox', { name: 'Inspector: brother LLM' }).selectOption('claude');
+  expect((await sent(page, 'setMentor'))[0]).toMatchObject({ on: true, provider: 'claude' });
+  await openMore(page);
+  await page.getByRole('button', { name: 'Axon controls' }).click();
+  await page.getByRole('tab', { name: 'Workspace' }).click();
+  await page.getByRole('button', { name: /Strict Always-Check/ }).click();
+  expect((await sent(page, 'setMentor'))[1]).toMatchObject({ on: true, maximizer: false });
+  await page.getByRole('button', { name: /Council tabs|Connect Ext/ }).click();
   expect((await sent(page, 'openMentorLogin')).length).toBe(1);
 });
 

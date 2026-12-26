@@ -1578,11 +1578,50 @@
       h("div", { class: "segments wrap", role: "group", "aria-label": "Thinking effort" }, REASONING_EFFORTS.map(([k, label]) =>
         h("button", { text: label, "aria-pressed": String(currentEffort === k), disabled: state.busy, onclick: () => { state.meta.reasoningEffort = k; renderPanel(); renderInspector(); post("setReasoningEffort", { effort: k }); } }))),
       h("div", { class: "field-help", text: "OpenRouter reasoning.effort for thinking models. Default leaves it to the model or config." }));
+    const setOR = (patch) => {
+      if ("webSearch" in patch) state.meta.webSearch = patch.webSearch;
+      if ("excludeReasoning" in patch) state.meta.excludeReasoning = patch.excludeReasoning;
+      if ("verbosity" in patch) state.meta.verbosity = patch.verbosity;
+      if ("clearTemperature" in patch) state.meta.temperature = null;
+      if ("temperature" in patch) state.meta.temperature = patch.temperature;
+      if ("providerSort" in patch) state.meta.providerSort = patch.providerSort;
+      if ("providerZdr" in patch) state.meta.providerZdr = patch.providerZdr;
+      if ("middleOut" in patch) state.meta.middleOut = patch.middleOut;
+      renderPanel();
+      renderInspector();
+      post("setOpenRouterOpts", patch);
+    };
+    const tempInput = h("input", {
+      type: "number", step: "0.1", min: "0", max: "2", placeholder: "default",
+      value: typeof m.temperature === "number" ? String(m.temperature) : "",
+      "aria-label": "Sampling temperature",
+      disabled: state.busy,
+      onchange: () => {
+        const raw = tempInput.value.trim();
+        if (!raw) setOR({ clearTemperature: true });
+        else { const v = Number(raw); if (Number.isFinite(v)) setOR({ temperature: v }); }
+      },
+    });
+    const orControl = openrouter ? h("div", { class: "section" },
+      h("div", { class: "section-title", text: "OpenRouter inference" }),
+      h("div", { class: "actions" },
+        h("button", { class: "btn" + (m.webSearch ? " primary" : ""), "aria-pressed": String(Boolean(m.webSearch)), disabled: state.busy, onclick: () => setOR({ webSearch: !m.webSearch }), text: m.webSearch ? "Web search: ON" : "Web search: OFF" }),
+        h("button", { class: "btn" + (m.excludeReasoning ? " primary" : ""), "aria-pressed": String(Boolean(m.excludeReasoning)), disabled: state.busy, onclick: () => setOR({ excludeReasoning: !m.excludeReasoning }), text: m.excludeReasoning ? "Hide thoughts: ON" : "Hide thoughts: OFF" }),
+        h("button", { class: "btn" + (m.providerZdr ? " primary" : ""), "aria-pressed": String(Boolean(m.providerZdr)), disabled: state.busy, onclick: () => setOR({ providerZdr: !m.providerZdr }), text: m.providerZdr ? "ZDR: ON" : "ZDR: OFF" }),
+        h("button", { class: "btn" + (m.middleOut ? " primary" : ""), "aria-pressed": String(Boolean(m.middleOut)), disabled: state.busy, onclick: () => setOR({ middleOut: !m.middleOut }), text: m.middleOut ? "Middle-out: ON" : "Middle-out: OFF" })),
+      h("div", { class: "section-title", text: "Verbosity" }),
+      h("div", { class: "segments", role: "group", "aria-label": "Verbosity" }, [["", "Auto"], ["low", "Low"], ["medium", "Med"], ["high", "High"], ["max", "Max"]].map(([k, label]) =>
+        h("button", { text: label, "aria-pressed": String((m.verbosity || "") === k), disabled: state.busy, onclick: () => setOR({ verbosity: k }) }))),
+      h("div", { class: "section-title", text: "Provider sort" }),
+      h("div", { class: "segments", role: "group", "aria-label": "Provider sort" }, [["", "Default"], ["price", "Price"], ["throughput", "Speed"], ["latency", "Latency"]].map(([k, label]) =>
+        h("button", { text: label, "aria-pressed": String((m.providerSort || "") === k), disabled: state.busy, onclick: () => setOR({ providerSort: k }) }))),
+      h("label", { class: "field" }, h("span", { class: "field-label", text: "Temperature (0–2, blank = provider default)" }), tempInput)) : null;
     return h("div", null,
       h("label", { class: "field" }, h("span", { class: "field-label", text: "Provider" }), providerSelect,
         h("span", { class: "field-help", text: "The configured inference provider. OpenRouter routes are selected separately below." })),
       h("div", { class: "current" }, m.model ? ["Using ", h("strong", { text: m.provider + "/" + m.model }), m.route ? " via " + m.route : "", h("span", { class: "cap-badge" + (m.vision ? "" : " muted"), text: m.vision ? "Vision" : "Text-only" })] : "No model selected"),
       reasoningControl,
+      orControl,
       openrouter && (d.favorites || []).length ? [h("div", { class: "section-title", text: "Favorites" }), modelList(d.favorites, provider)] : null,
       h("div", { class: "section-title", text: "All models" }),
       openrouter ? h("div", { class: "inline" }, search, filters) : null,
@@ -1727,6 +1766,7 @@
         post("setStreamCadence", { mode: ui.streamCadence, ms: cadenceMs(ui.streamCadence) });
       },
     }, STREAM_CADENCES.map((opt) => h("option", { value: opt.id, text: opt.label, selected: ui.streamCadence === opt.id })));
+    const brotherSite = m.mentorSite || "chatgpt";
     return h("div", null,
       h("label", { class: "field" }, h("span", { class: "field-label", text: "Working directory" }),
         h("div", { class: "inline" }, input, h("button", { class: "btn primary", text: "Apply", disabled: state.busy, onclick: apply }))),
@@ -1734,6 +1774,22 @@
         h("span", { class: "field-label", text: "Token streaming" }),
         streamSelect,
         h("span", { class: "field-help", text: "Regulates how often streaming tokens repaint the UI to avoid lag." })),
+      h("div", { class: "section-title", text: "Brother & Frontier Council" }),
+      h("div", { class: "segments", role: "group", "aria-label": "Brother LLM" }, [["chatgpt", "ChatGPT"], ["claude", "Claude"], ["gemini", "Gemini"]].map(([k, label]) =>
+        h("button", {
+          text: label,
+          "aria-pressed": String(Boolean(m.mentor) && brotherSite === k),
+          disabled: state.busy || m.mentorAvailable === false,
+          onclick: () => { state.meta.mentor = true; state.meta.mentorSite = k; renderPanel(); renderInspector(); post("setMentor", { on: true, provider: k }); },
+        }))),
+      h("div", { class: "actions" },
+        h("button", { class: "btn" + (m.mentor ? " primary" : ""), disabled: state.busy || m.mentorAvailable === false, onclick: () => post("setMentor", { on: !m.mentor }), text: m.mentor ? "Brother / Council: ON" : "Brother / Council: OFF" }),
+        h("button", { class: "btn" + (m.maximizer ? " primary" : ""), disabled: state.busy || m.mentorAvailable === false, onclick: () => post("setMentor", { on: true, maximizer: !m.maximizer }), text: m.maximizer ? "Strict Always-Check: ON" : "Strict Always-Check: OFF" }),
+        h("button", { class: "btn", disabled: m.mentorAvailable === false, onclick: () => post("openMentorLogin"), text: m.chromeExtensionConnected ? "Council tabs" : "Connect Ext" })),
+      h("div", { class: "section-title", text: "Browser & Environment" }),
+      h("div", { class: "actions" },
+        h("button", { class: "btn" + (m.browser ? " primary" : ""), disabled: state.busy || m.browserAvailable === false, onclick: () => post("setBrowser", { on: !m.browser }), text: m.browser ? "Chrome Tab Groups: ON" : "Chrome Tab Groups: OFF" }),
+        !m.chromeExtensionConnected ? h("button", { class: "btn", onclick: () => post("setupChromeExtension"), text: "Connect Chrome Ext" }) : null),
       h("div", { class: "section-title", text: "Runtime" }),
       h("div", { class: "actions" },
         h("button", { class: "btn", text: "Open configuration", onclick: () => post("openConfig") }),
@@ -1955,49 +2011,28 @@
     els.moreButton.classList.toggle("has-active", hasActiveTool);
     if (!isOpen) return;
 
-    const proj = fileName(m.cwd) || "Workspace";
+    // Focused, minimal right sidebar: only high-signal controls + compact context & cost.
     const envRows = h("div", { class: "ins-section" },
-      h("div", { class: "ins-head" }, h("span", { text: "Environment" }),
-        h("button", { class: "ins-link", text: "Config", "aria-label": "Inspector: open config", onclick: () => post("openConfig") })),
-      h("div", { class: "ins-env-row" }, icon("desktop"),
-        h("span", { class: "ins-env-text", text: m.error ? "Disconnected" : state.busy ? (m.status || "Running") : "Local runtime · Ready" })),
-      h("button", { class: "ins-env-btn", "aria-label": "Inspector: change workspace", title: m.cwd || "", onclick: () => openPanel("settings", "workspace") },
-        icon("folder"), h("span", { class: "ins-env-strong", text: proj }), m.cwd ? h("span", { class: "ins-env-dim", text: " · " + shortPath(m.cwd) }) : null),
-      m.envOffer ? h("div", { class: "ins-env-row", title: "Lets " + m.envOffer.names.join(", ") + " run commands on this machine, in " + m.envOffer.folder },
-        icon("desktop"), h("span", { class: "ins-env-dim", text: "axon env on " + m.envOffer.names.join(", ") + ", not here" }),
-        h("button", { class: "ins-link", text: "Install here", "aria-label": "Inspector: install axon env on this machine", onclick: () => post("envInstall") }),
-        h("button", { class: "ins-link", text: "No", "aria-label": "Inspector: never offer axon env here", onclick: () => post("envDecline") })) : null,
-      m.envNote ? h("div", { class: "ins-env-row" }, h("span", { class: "ins-env-dim", text: m.envNote })) : null,
+      h("div", { class: "ins-head" },
+        h("span", { text: "Controls" }),
+        h("button", { class: "ins-link", text: "All ▸", "aria-label": "Inspector: open all controls", onclick: () => openPanel("settings", "model") })),
       h("button", { class: "ins-env-btn", "aria-label": "Inspector: choose model", onclick: () => openPanel("settings", "model") },
-        icon("cpu"), h("span", { class: "ins-env-strong", text: shortModel(m.model) || "No model" }),
-        h("span", { class: "ins-env-dim", text: " · " + (m.vision ? "vision" : "text") + " · " + (m.route ? m.route : m.provider || "default") })),
-      (m.explorer || m.pruner) ? h("button", { class: "ins-env-btn", "aria-label": "Inspector: role models", onclick: () => openPanel("settings", "context") },
-        icon("layers"), h("span", { class: "ins-env-dim", text: [m.explorer ? "exp: " + shortModel(m.explorer) : "", m.pruner ? "chk: " + shortModel(m.pruner) : ""].filter(Boolean).join(" · ") })) : null,
-      h("div", { class: "ins-env-row ins-switch-row" },
-        icon("globe"),
-        h("span", { class: "ins-env-text", text: "Chrome · Tab Groups" }),
-        h("button", {
-          class: "ins-switch" + (m.browser ? " on" : ""),
-          role: "switch",
-          "aria-checked": String(Boolean(m.browser)),
-          "aria-label": "Inspector: toggle isolated Chrome browser",
-          disabled: state.busy || m.browserAvailable === false,
-          title: m.browserAvailable === false ? "Chrome not found" : "Uses your existing Chrome and creates isolated Tab Groups — zero test browser, zero debugging, zero personal tab access",
-          onclick: () => post("setBrowser", { on: !m.browser }),
-        }, h("span", { class: "ins-knob" }))),
+        icon("cpu"),
+        h("span", { class: "ins-env-strong", text: shortModel(m.model) || "No model" }),
+        h("span", { class: "ins-env-dim", text: " · " + (m.route ? m.route : m.provider || "default") })),
       (() => {
         const currentEffort = m.reasoningEffort || "";
         const sel = h("select", {
           class: "ins-select",
           "aria-label": "Inspector: thinking effort",
           disabled: state.busy,
-          title: "OpenRouter reasoning.effort level for thinking models",
+          title: "OpenRouter reasoning.effort for thinking models",
           onchange: (e) => {
             const v = e.target.value;
             state.meta.reasoningEffort = v;
             post("setReasoningEffort", { effort: v });
           },
-        }, [["", "Default"], ["none", "Off"], ["minimal", "Minimal"], ["low", "Low"], ["medium", "Medium"], ["high", "High"], ["xhigh", "XHigh"], ["max", "Max"]].map(([k, label]) =>
+        }, [["", "Default"], ["none", "Off"], ["minimal", "Min"], ["low", "Low"], ["medium", "Med"], ["high", "High"], ["xhigh", "XHi"], ["max", "Max"]].map(([k, label]) =>
           h("option", { value: k, text: label, selected: currentEffort === k })));
         sel.value = currentEffort;
         return h("div", { class: "ins-env-row ins-switch-row" },
@@ -2005,127 +2040,89 @@
           h("span", { class: "ins-env-text", text: "Thinking" }),
           sel);
       })(),
+      m.openrouter ? h("div", { class: "ins-env-row ins-switch-row" },
+        icon("globe"),
+        h("span", { class: "ins-env-text", text: "Web search" }),
+        h("button", {
+          class: "ins-switch" + (m.webSearch ? " on" : ""),
+          role: "switch",
+          "aria-checked": String(Boolean(m.webSearch)),
+          "aria-label": "Inspector: toggle OpenRouter web search",
+          disabled: state.busy,
+          title: "Enable OpenRouter live web search (:online plugin)",
+          onclick: () => {
+            const next = !m.webSearch;
+            state.meta.webSearch = next;
+            renderInspector();
+            post("setOpenRouterOpts", { webSearch: next });
+          },
+        }, h("span", { class: "ins-knob" }))) : null,
+      (() => {
+        const brotherVal = m.mentor ? (m.mentorSite || "chatgpt") : "off";
+        const sel = h("select", {
+          class: "ins-select",
+          "aria-label": "Inspector: brother LLM",
+          disabled: state.busy || m.mentorAvailable === false,
+          title: "Choose which frontier LLM acts as Axon's Brother (or Off)",
+          onchange: (e) => {
+            const v = e.target.value;
+            if (v === "off") {
+              state.meta.mentor = false;
+              post("setMentor", { on: false });
+            } else {
+              state.meta.mentor = true;
+              state.meta.mentorSite = v;
+              post("setMentor", { on: true, provider: v });
+            }
+          },
+        }, [["off", "Off"], ["chatgpt", "ChatGPT"], ["claude", "Claude"], ["gemini", "Gemini"]].map(([k, label]) =>
+          h("option", { value: k, text: label, selected: brotherVal === k })));
+        sel.value = brotherVal;
+        return h("div", { class: "ins-env-row ins-switch-row" },
+          icon("layers"),
+          h("span", { class: "ins-env-text", text: "Brother" }),
+          sel);
+      })(),
       h("div", { class: "ins-env-row ins-switch-row" },
         icon("bolt"),
-        h("span", { class: "ins-env-text", text: "Agile mode" }),
+        h("span", { class: "ins-env-text", text: "Agile" }),
         h("button", {
           class: "ins-switch" + (m.agile ? " on" : ""),
           role: "switch",
           "aria-checked": String(Boolean(m.agile)),
           "aria-label": "Inspector: toggle agile mode",
           disabled: state.busy,
-          title: "Fast actions, short structured thinking (GOAL / KNOW / NEXT / CHECK), low reasoning effort. Same as /agile.",
+          title: "Fast actions, short structured thinking. Same as /agile.",
           onclick: () => post("toggleAgile"),
         }, h("span", { class: "ins-knob" }))),
-      m.chromeExtensionConnected
-        ? h("div", { class: "ins-env-row" },
-            h("span", { class: "state-dot", "aria-hidden": "true" }),
-            h("span", { class: "ins-env-dim", text: "Extension connected · Tab Groups" }))
-        : h("button", {
-            class: "ins-env-btn",
-            "aria-label": "Inspector: connect Chrome extension",
-            title: "Copy extension folder path to load unpacked once in your existing Chrome (no debugging required)",
-            onclick: () => post("setupChromeExtension"),
-          }, icon("plus"), h("span", { class: "ins-env-strong", text: "Connect Chrome Ext" }), h("span", { class: "ins-env-dim", text: " · 1-time" })));
+      m.envOffer ? h("div", { class: "ins-env-row", title: "Lets " + m.envOffer.names.join(", ") + " run commands on this machine, in " + m.envOffer.folder },
+        icon("desktop"), h("span", { class: "ins-env-dim", text: "axon env on " + m.envOffer.names.join(", ") }),
+        h("button", { class: "ins-link", text: "Install", "aria-label": "Inspector: install axon env on this machine", onclick: () => post("envInstall") }),
+        h("button", { class: "ins-link", text: "No", "aria-label": "Inspector: never offer axon env here", onclick: () => post("envDecline") })) : null);
 
-    const mentorSection = h("div", { class: "ins-section" },
-      h("div", { class: "ins-head" },
-        h("span", { text: "Frontier Council" }),
-        h("button", {
-          class: "ins-link",
-          text: m.chromeExtensionConnected ? "Council tabs" : "Connect Ext",
-          "aria-label": "Inspector: open Mentor Chrome login",
-          disabled: m.mentorAvailable === false,
-          title: "Open ChatGPT, Claude & Gemini Web inside the 'Axon · Council' Tab Group in your existing Chrome",
-          onclick: () => post("openMentorLogin"),
-        })),
-      h("div", { class: "ins-env-row ins-switch-row" },
-        icon("spark"),
-        h("span", { class: "ins-env-text", text: "3-Judge Council" }),
-        h("button", {
-          class: "ins-switch" + (m.mentor ? " on" : ""),
-          role: "switch",
-          "aria-checked": String(Boolean(m.mentor)),
-          "aria-label": "Inspector: toggle Frontier Council",
-          disabled: state.busy || m.mentorAvailable === false,
-          title: "Consults ChatGPT + Claude + Gemini in parallel (~8s, $0) whenever optionality or complexity is non-trivial",
-          onclick: () => post("setMentor", { on: !m.mentor }),
-        }, h("span", { class: "ins-knob" }))),
-      h("div", { class: "ins-env-row ins-switch-row" },
-        icon("layers"),
-        h("span", { class: "ins-env-text", text: "Strict Always-Check" }),
-        h("button", {
-          class: "ins-switch" + (m.maximizer ? " on max" : ""),
-          role: "switch",
-          "aria-checked": String(Boolean(m.maximizer)),
-          "aria-label": "Inspector: toggle Strict Council",
-          disabled: state.busy || m.mentorAvailable === false,
-          title: "Require post-edit 3-judge sanity check on every file-changing turn",
-          onclick: () => post("setMentor", { on: true, maximizer: !m.maximizer }),
-        }, h("span", { class: "ins-knob" }))));
-
-    // Context breakdown (live from ctx.data if loaded, otherwise from meta.usage)
+    // Compact context gauge (full block breakdown lives in Context view & Controls -> Context)
     const ceiling = (d && d.limit) || (typeof m.contextLimit === "number" && m.contextLimit > 0 ? m.contextLimit : 0) || (d && d.trigger) || m.checkpointTokens || 200000;
-    const trigger = (d && d.trigger) || m.checkpointTokens || 0;
     const used = d ? (d.tokens || 0) : (u.lastPrompt || 0);
     const pctUsed = ceiling ? Math.min(100, Math.round((used / ceiling) * 100)) : 0;
-    const pctStr = (n) => (ceiling > 0 ? ((n / ceiling) * 100).toFixed(1) + "%" : "—");
-
-    let items = [];
-    if (d && Array.isArray(d.blocks)) {
-      const sums = {};
-      for (const b of d.blocks) sums[b.state] = (sums[b.state] || 0) + (b.tokens || 0);
-      items = [
-        ["ins-c-blue", "System tools", d.tools || 0],
-        ["ins-c-orange", "Messages (full)", sums.full || 0],
-        ["ins-c-amber", "System prompt", sums.system || 0],
-        ["ins-c-teal", "Runtime state", sums.state || 0],
-        ["ins-c-purple", "Summary / folded", (sums.history || 0) + (sums.folded || 0)],
-        ["ins-c-muted", "Trimmed results", sums.trimmed || 0],
-      ].filter(([, , v]) => v > 0);
-    } else {
-      const uncached = Math.max(0, used - Math.min(used, u.cached || 0));
-      const cachedIn = Math.min(used, u.cached || 0);
-      items = [
-        ["ins-c-blue", "Active context", uncached],
-        ["ins-c-teal", "Cached context", cachedIn],
-        ["ins-c-orange", "Last output", u.lastCompletion || 0],
-        ["ins-c-purple", "Explorer", u.explorer || 0],
-      ].filter(([, , v]) => v > 0);
-      if (!items.length) items.push(["ins-c-blue", "Active context", 0]);
-    }
-
-    const free = Math.max(0, ceiling - used);
-    const buffer = trigger && trigger < ceiling ? Math.max(0, ceiling - trigger) : 0;
-
-    const barSegs = items.filter(([, , v]) => v > 0).map(([cls, label, v]) =>
+    const cachedIn = Math.min(used, u.cached || 0);
+    const uncached = Math.max(0, used - cachedIn);
+    const barSegs = [
+      ["ins-c-blue", "Active", uncached],
+      ["ins-c-teal", "Cached", cachedIn],
+    ].filter(([, , v]) => v > 0).map(([cls, label, v]) =>
       h("span", { class: "ins-seg " + cls, style: "width:" + Math.min(100, Math.max(1.2, (v / Math.max(1, ceiling)) * 100)) + "%", title: label + ": " + kTokens(v) }));
-
-    const row = (cls, label, tokens, pct) => h("div", { class: "ins-kv" },
-      h("span", { class: "ins-swatch " + cls, "aria-hidden": "true" }),
-      h("span", { class: "ins-k", text: label }),
-      h("span", { class: "ins-v", text: kTokens(tokens) }),
-      h("span", { class: "ins-p", text: pct }));
 
     const ctxSection = h("div", { class: "ins-section" },
       h("div", { class: "ins-head" },
         h("span", { text: "Context" }),
-        h("button", { class: "ins-link", text: ctx.loading ? "…" : (d ? "Blocks ▸" : "Sync"), "aria-label": "Inspector: sync context blocks",
+        h("button", { class: "ins-link", text: ctx.loading ? "…" : "Blocks ▸", "aria-label": "Inspector: sync context blocks",
           disabled: ctx.loading || state.busy, onclick: () => (d ? setView(ui.view === "context" ? "chat" : "context") : loadContext()) })),
       h("div", { class: "ins-ctx-top" },
         h("strong", { text: pctUsed + "% used" }),
         h("span", { class: "ins-ctx-cap", text: kTokens(used) + " / " + kTokens(ceiling) })),
-      h("div", { class: "ins-bar", "aria-hidden": "true" }, barSegs),
-      h("div", { class: "ins-list" }, items.map(([cls, label, v]) => row(cls, label, v, pctStr(v)))),
-      h("div", { class: "ins-sep" }),
-      h("div", { class: "ins-list" },
-        trigger ? row("ins-c-dim", "Checkpoint at", trigger, pctStr(trigger)) : null,
-        buffer ? row("ins-c-dim", "Autocompact buffer", buffer, pctStr(buffer)) : null,
-        row("ins-c-free", "Free space", free, pctStr(free))),
-      d && (d.outside || []).length ? h("button", { class: "ins-more", "aria-label": "Inspector: view out of context blocks", onclick: () => setView("context") },
-        "▸ Out of context", h("span", { text: String(d.outside.length) })) : null);
+      h("div", { class: "ins-bar", "aria-hidden": "true" }, barSegs));
 
-    // Session & Cost breakdown
+    // Compact cost & edits summary (turns/requests/checkpoints live in Controls -> Session)
     const hit = u.prompt && u.cached ? Math.round((u.cached / u.prompt) * 100) : 0;
     const edits = m.edits || [];
     const metaRow = (k, v, strong) => h("div", { class: "ins-stat-row" },
@@ -2134,17 +2131,15 @@
 
     const costSection = h("div", { class: "ins-section" },
       h("div", { class: "ins-head" },
-        h("span", { text: "Cost & Session" }),
+        h("span", { text: "Session" }),
         edits.length ? h("button", { class: "ins-link", text: "Undo (" + edits.length + ")", disabled: state.busy || Boolean(m.undoing), "aria-label": "Inspector: undo last edit", onclick: () => post("undo") })
-          : h("button", { class: "ins-link", text: "Details", "aria-label": "Inspector: session details", onclick: () => openPanel("settings", "session") })),
+          : h("button", { class: "ins-link", text: "Details ▸", "aria-label": "Inspector: session details", onclick: () => openPanel("settings", "session") })),
       h("div", { class: "ins-list" },
-        metaRow("Session cost", money(u.cost || 0), true),
-        metaRow("Tokens in / out", kTokens(u.prompt || 0) + " / " + kTokens(u.completion || 0)),
-        metaRow("Cache hit rate", hit + "%"),
-        metaRow("Turns / Requests", (m.turn || 0) + " / " + (u.requests || 0)),
-        metaRow("Checkpoints", String(m.checkpoints || 0))));
+        metaRow("Cost", money(u.cost || 0), true),
+        metaRow("Tokens", kTokens(u.prompt || 0) + " in · " + kTokens(u.completion || 0) + " out"),
+        hit > 0 ? metaRow("Cache", hit + "% hit") : null));
 
-    els.inspector.replaceChildren(envRows, mentorSection, ctxSection, costSection);
+    els.inspector.replaceChildren(envRows, ctxSection, costSection);
   }
 
   let renderFrame = 0, renderTimer = 0;

@@ -192,6 +192,27 @@ func run() error {
 	if prefs.ReasoningEffort != "" {
 		settings.Model.ReasoningEffort = prefs.ReasoningEffort
 	}
+	if prefs.ExcludeReasoning {
+		settings.Model.ExcludeReasoning = true
+	}
+	if prefs.WebSearch {
+		settings.Model.WebSearch = true
+	}
+	if prefs.Verbosity != "" {
+		settings.Model.Verbosity = prefs.Verbosity
+	}
+	if prefs.Temperature != nil {
+		settings.Model.Temperature = prefs.Temperature
+	}
+	if prefs.ProviderSort != "" {
+		settings.Model.ProviderSort = prefs.ProviderSort
+	}
+	if prefs.ProviderZDR {
+		settings.Model.ProviderZDR = true
+	}
+	if prefs.MiddleOut {
+		settings.Model.MiddleOut = true
+	}
 	if *noReasoning {
 		settings.Model.ExcludeReasoning = true
 		settings.Model.ReasoningEffort = "none"
