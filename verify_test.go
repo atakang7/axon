@@ -114,3 +114,124 @@ func TestSessionVerificationLifecycle(t *testing.T) {
 		t.Fatalf("stateBlock should mention passed: %q", sb)
 	}
 }
+
+func TestSessionVerificationBackgroundedCheck(t *testing.T) {
+	s := newTestSession(t)
+	s.Append(Msg{Role: "user", Content: "implement feature"})
+
+	// Write file -> unverified
+	s.Append(Msg{
+		Role: "assistant",
+		ToolCalls: []ToolCall{{
+			ID: "w1",
+			Function: struct {
+				Name      string `json:"name"`
+				Arguments string `json:"arguments"`
+			}{Name: toolWrite, Arguments: `{"path":"a.go"}`},
+		}},
+	})
+	s.Append(Msg{Role: "tool", ToolCallID: "w1", ToolName: toolWrite, Content: "ok"})
+
+	// Check command auto-backgrounded after 10s -> must NOT be marked failed
+	s.Append(Msg{
+		Role: "assistant",
+		ToolCalls: []ToolCall{{
+			ID: "e1",
+			Function: struct {
+				Name      string `json:"name"`
+				Arguments string `json:"arguments"`
+			}{Name: toolExec, Arguments: `{"command":"go test ./..."}`},
+		}},
+	})
+	s.Append(Msg{
+		Role:       "tool",
+		ToolCallID: "e1",
+		ToolName:   toolExec,
+		Content:    "$ go test ./...\n[moved to background after 10 s: still running as bash_7]\nnext: call bash_output(bash_7)",
+	})
+	if v := s.verification(); v.state != "unverified" {
+		t.Fatalf("running background check should stay unverified, got %+v", v)
+	}
+
+	// Polling while still running -> stays unverified
+	s.Append(Msg{
+		Role: "assistant",
+		ToolCalls: []ToolCall{{
+			ID: "o1",
+			Function: struct {
+				Name      string `json:"name"`
+				Arguments string `json:"arguments"`
+			}{Name: toolBashOutput, Arguments: `{"shell_id":"bash_7"}`},
+		}},
+	})
+	s.Append(Msg{
+		Role:       "tool",
+		ToolCallID: "o1",
+		ToolName:   toolBashOutput,
+		Content:    "shell_id: bash_7\nstatus: running\n(no new output)",
+	})
+	if v := s.verification(); v.state != "unverified" {
+		t.Fatalf("still-running bash_output should stay unverified, got %+v", v)
+	}
+
+	// Final bash_output with exit 0 -> verified!
+	s.Append(Msg{
+		Role: "assistant",
+		ToolCalls: []ToolCall{{
+			ID: "o2",
+			Function: struct {
+				Name      string `json:"name"`
+				Arguments string `json:"arguments"`
+			}{Name: toolBashOutput, Arguments: `{"shell_id":"bash_7"}`},
+		}},
+	})
+	s.Append(Msg{
+		Role:       "tool",
+		ToolCallID: "o2",
+		ToolName:   toolBashOutput,
+		Content:    "shell_id: bash_7\nstatus: exited (exit 0)\n---\nok\twalsse/internal/broker\t4.1s",
+	})
+	if v := s.verification(); v.state != "verified" || v.command != "go test ./..." {
+		t.Fatalf("background check exited 0 should verify, got %+v", v)
+	}
+	if sb := s.stateBlock(); !strings.Contains(sb, "passed") {
+		t.Fatalf("stateBlock should report passed after background exit 0: %q", sb)
+	}
+
+	// Background check that exits non-zero -> failed
+	s.Append(Msg{
+		Role: "assistant",
+		ToolCalls: []ToolCall{{
+			ID: "e2",
+			Function: struct {
+				Name      string `json:"name"`
+				Arguments string `json:"arguments"`
+			}{Name: toolExec, Arguments: `{"command":"go test ./pkg"}`},
+		}},
+	})
+	s.Append(Msg{
+		Role:       "tool",
+		ToolCallID: "e2",
+		ToolName:   toolExec,
+		Content:    "$ go test ./pkg\n[moved to background after 10 s: still running as bash_8]",
+	})
+	s.Append(Msg{
+		Role: "assistant",
+		ToolCalls: []ToolCall{{
+			ID: "o3",
+			Function: struct {
+				Name      string `json:"name"`
+				Arguments string `json:"arguments"`
+			}{Name: toolBashOutput, Arguments: `{"shell_id":"bash_8"}`},
+		}},
+	})
+	s.Append(Msg{
+		Role:       "tool",
+		ToolCallID: "o3",
+		ToolName:   toolBashOutput,
+		Content:    "shell_id: bash_8\nstatus: exited (exit 1)\n---\nFAIL",
+	})
+	if v := s.verification(); v.state != "failed" {
+		t.Fatalf("background check exited 1 should fail, got %+v", v)
+	}
+}
