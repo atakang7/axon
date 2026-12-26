@@ -175,7 +175,7 @@ body.host-sidebar-closed .topbar { padding-left: 48px; }
 .title-version { flex: none; margin-left: 4px; font-size: var(--fs-sm); opacity: 0.45; font-variant-numeric: tabular-nums; }
 .title-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 14px; color: var(--fg); }
 .title-chevron { color: var(--fg-2); flex: none; display: inline-grid; }
-.title-chevron svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round; }
+.title-chevron svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
 .state-dot { width: 8px; height: 8px; border-radius: 0; background: var(--ok); flex: none; }
 .state-dot.busy { background: var(--ring-amber); }
 .state-dot.error { background: var(--err); }
@@ -191,7 +191,7 @@ body.host-sidebar-closed .topbar { padding-left: 48px; }
   content: ""; position: absolute; top: 5px; right: 5px; width: 6px; height: 6px;
   border-radius: 0; background: var(--ok);
 }
-.icon-button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.icon-button svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 
 .more-wrap { position: relative; flex: none; }
 .more-menu {
@@ -211,7 +211,7 @@ body.host-sidebar-closed .topbar { padding-left: 48px; }
 .more-item[aria-pressed="true"]::after {
   content: ""; width: 6px; height: 6px; border-radius: 0; background: var(--ok); margin-left: auto;
 }
-.more-item svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.95; stroke-linecap: round; stroke-linejoin: round; color: var(--fg-2); }
+.more-item svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; color: var(--fg-2); }
 .more-sep { height: 1px; background: var(--line); margin: 4px 6px; }
 
 .new-chat-btn {
@@ -220,7 +220,7 @@ body.host-sidebar-closed .topbar { padding-left: 48px; }
   color: var(--fg); font-size: var(--fs-sm); font-weight: 500; margin: 0 2px;
 }
 .new-chat-btn:hover:not(:disabled) { background: var(--surface-2); border-color: var(--fg); color: var(--fg); }
-.new-chat-btn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+.new-chat-btn svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; }
 @media (max-width: 420px) {
   .new-chat-btn { padding: 0; width: 28px; height: 28px; justify-content: center; border-color: transparent; color: var(--muted); margin: 0; }
   .new-chat-label { display: none; }
@@ -501,10 +501,10 @@ body.host-sidebar-closed .topbar { padding-left: 48px; }
 .step-icon { grid-column: 1; display: grid; color: var(--muted); }
 .step-icon > span { display: grid !important; }
 .step-icon svg, .step-chevron svg { fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
-.step-icon svg { width: 17px; height: 17px; stroke-width: 1.75; }
+.step-icon svg { width: 16px; height: 16px; stroke-width: 1.45; }
 .step-chevron { grid-column: 5; display: grid; color: var(--muted); transform: rotate(-90deg); }
 .step-chevron > span { display: grid !important; }
-.step-chevron svg { width: 14px; height: 14px; stroke-width: 2; }
+.step-chevron svg { width: 13px; height: 13px; stroke-width: 1.6; }
 details[open] > summary > .step-chevron { transform: none; }
 summary:hover > .step-chevron { color: var(--fg); }
 .step.running .step-icon, .thinking.live .step-icon, .note-row.running .step-icon { color: var(--ring-amber); }
@@ -798,7 +798,7 @@ button.substep:hover, button.substep:focus-visible { color: var(--fg); text-deco
 }
 .send:hover:not(:disabled) { opacity: 0.9; }
 .send:disabled { opacity: 0.22; background: var(--send-bg); color: var(--send-fg); }
-.send svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2.35; stroke-linecap: round; stroke-linejoin: round; }
+.send svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 .send.stop { opacity: 1; background: var(--send-bg); color: var(--send-fg); }
 .send.stop svg { fill: currentColor; stroke: none; width: 11px; height: 11px; }
 
@@ -820,7 +820,7 @@ button.substep:hover, button.substep:focus-visible { color: var(--fg); text-deco
 .maximizer-chip { font-weight: 500; white-space: nowrap; flex: none; }
 .chip:hover:not(:disabled) { background: var(--hover); color: var(--fg); }
 .chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chip svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.95; color: var(--fg-2); }
+.chip svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; color: var(--fg-2); }
 
 .spacer { flex: 1; }
 
