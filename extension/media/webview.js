@@ -14,6 +14,14 @@
   const vscode = acquireVsCodeApi();
   const saved = (vscode.getState && vscode.getState()) || {};
 
+  const STREAM_CADENCES = [
+    { id: "realtime", label: "Real-time (instant)", ms: 0 },
+    { id: "balanced", label: "Balanced (120ms)", ms: 120 },
+    { id: "calm", label: "Calm (300ms)", ms: 300 },
+    { id: "low", label: "Low CPU (1s)", ms: 1000 },
+  ];
+  const cadenceMs = (id) => (STREAM_CADENCES.find((x) => x.id === id) || STREAM_CADENCES[1]).ms;
+
   let state = { messages: [], busy: false, meta: {}, events: [] };
   const ui = {
     view: ["activity", "context"].includes(saved.view) ? saved.view : "chat",
@@ -27,6 +35,7 @@
     busySince: 0,
     spin: 0,
     simple: Boolean(saved.simple),
+    streamCadence: STREAM_CADENCES.some((x) => x.id === saved.streamCadence) ? saved.streamCadence : "balanced",
   };
   document.body.classList.toggle("simple", ui.simple);
   const disclosure = new Map();
@@ -843,7 +852,7 @@
   // Unchanged messages keep their DOM node while a response streams, so
   // selection, focus and open rows survive.
   const nodes = new Map();
-  let threadFrame = 0, threadTimer = 0, forceBottom = false;
+  let threadFrame = 0, threadTimer = 0, forceBottom = false, lastStreamPaint = 0;
   const WINDOW_STEP = 20;
   const STEP_CAP = 40;
   const expandedSteps = new Set();
@@ -864,8 +873,16 @@
       if (!threadFrame) return;
       threadFrame = 0;
       if (threadTimer) { clearTimeout(threadTimer); threadTimer = 0; }
+      lastStreamPaint = Date.now();
       try { paintThread(); } catch (e) { report(e); }
     };
+    const gap = state.busy && !forceBottom ? cadenceMs(ui.streamCadence) : 0;
+    const wait = gap ? Math.max(0, gap - (Date.now() - lastStreamPaint)) : 0;
+    if (wait > 0) {
+      threadFrame = 1;
+      threadTimer = setTimeout(paint, wait);
+      return;
+    }
     threadFrame = requestAnimationFrame(paint) || 1;
     threadTimer = setTimeout(paint, 100);
   }
@@ -1083,7 +1100,7 @@
   function persist() {
     if (vscode.setState) {
       const slim = pendingAttachments.map((a) => ({ path: a.path, name: a.name, kind: a.kind, isImageFile: a.isImageFile, size: a.size, preview: (a.preview || "").length <= 120000 ? a.preview : "" }));
-      vscode.setState({ simple: ui.simple, view: ui.view, draft: els.prompt.value, inspector: ui.inspector, attachments: slim });
+      vscode.setState({ simple: ui.simple, view: ui.view, draft: els.prompt.value, inspector: ui.inspector, streamCadence: ui.streamCadence, attachments: slim });
     }
   }
 
@@ -1684,9 +1701,21 @@
     const m = state.meta;
     const apply = () => { if (!state.busy) post("changeCwd", { path: input.value }); };
     const input = h("input", { value: m.cwd || "", "aria-label": "Working directory path", onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); apply(); } } });
+    const streamSelect = h("select", {
+      "aria-label": "Token streaming rate",
+      onchange: () => {
+        ui.streamCadence = streamSelect.value;
+        persist();
+        post("setStreamCadence", { mode: ui.streamCadence, ms: cadenceMs(ui.streamCadence) });
+      },
+    }, STREAM_CADENCES.map((opt) => h("option", { value: opt.id, text: opt.label, selected: ui.streamCadence === opt.id })));
     return h("div", null,
       h("label", { class: "field" }, h("span", { class: "field-label", text: "Working directory" }),
         h("div", { class: "inline" }, input, h("button", { class: "btn primary", text: "Apply", disabled: state.busy, onclick: apply }))),
+      h("label", { class: "field" },
+        h("span", { class: "field-label", text: "Token streaming" }),
+        streamSelect,
+        h("span", { class: "field-help", text: "Regulates how often streaming tokens repaint the UI to avoid lag." })),
       h("div", { class: "section-title", text: "Runtime" }),
       h("div", { class: "actions" },
         h("button", { class: "btn", text: "Open configuration", onclick: () => post("openConfig") }),
@@ -2107,8 +2136,16 @@
       if (!renderFrame) return;
       renderFrame = 0;
       if (renderTimer) { clearTimeout(renderTimer); renderTimer = 0; }
+      lastStreamPaint = Date.now();
       try { renderNow(); } catch (e) { report(e); }
     };
+    const gap = state.busy && !forceBottom ? cadenceMs(ui.streamCadence) : 0;
+    const wait = gap ? Math.max(0, gap - (Date.now() - lastStreamPaint)) : 0;
+    if (wait > 0) {
+      renderFrame = 1;
+      renderTimer = setTimeout(paint, wait);
+      return;
+    }
     renderFrame = requestAnimationFrame(paint) || 1;
     renderTimer = setTimeout(paint, 100);
   }

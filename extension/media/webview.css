@@ -161,7 +161,7 @@ button:disabled { cursor: default; opacity: .4; }
 .topbar {
   position: relative; z-index: 20;
   display: flex; align-items: center; gap: 6px;
-  height: 44px; min-height: 44px; padding: 0 18px;
+  height: 48px; min-height: 48px; padding: 0 18px;
   border-bottom: 1px solid var(--line);
   background: var(--bg);
 }
