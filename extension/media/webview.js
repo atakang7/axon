@@ -94,6 +94,7 @@
     fold: '<svg viewBox="0 0 16 16"><path d="M8 1.500v4M5.800 3.800 8 6l2.200-2.200M8 14.500v-4M5.800 12.200 8 10l2.200 2.200M2 8h12"/></svg>',
     alert: '<svg viewBox="0 0 16 16"><path d="M8 2 14.500 13.500h-13z"/><path d="M8 6.500v3.500M8 12h.01"/></svg>',
     info: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 7.500V11M8 5.200h.01"/></svg>',
+    more: '<svg viewBox="0 0 16 16"><circle cx="3.5" cy="8" r="1.15" fill="currentColor" stroke="none"/><circle cx="8" cy="8" r="1.15" fill="currentColor" stroke="none"/><circle cx="12.5" cy="8" r="1.15" fill="currentColor" stroke="none"/></svg>',
   };
   const icon = (name) => h("span", { html: ICONS[name], "aria-hidden": "true", style: "display:inline-grid" });
   const iconButton = (name, label, onclick, extra) => h("button", Object.assign({ class: "icon-button", "aria-label": label, title: label, onclick }, extra || {}), icon(name));
@@ -104,26 +105,46 @@
 
   const els = {};
   els.titleText = h("span", { class: "title-text", text: "Axon" });
-  els.version = h("span", { class: "title-version" });
+  els.version = h("span", { class: "title-version hidden" });
   els.stateDot = h("span", { class: "state-dot", "aria-hidden": "true" });
   els.titleButton = h("button", { class: "title-button", "aria-label": "Past conversations", "aria-haspopup": "dialog", "aria-expanded": "false", onclick: () => openPanel("history") },
     els.stateDot, els.titleText, els.version, h("span", { class: "title-chevron" }, icon("chevron")));
-  els.activityButton = iconButton("pulse", "Activity", () => setView(ui.view === "activity" ? "chat" : "activity"), { "aria-pressed": "false" });
-  els.contextButton = iconButton("layers", "Context", () => setView(ui.view === "context" ? "chat" : "context"), { "aria-pressed": "false" });
-  els.tuiButton = iconButton("terminal", "Terminal TUI", () => post("openTerminal"));
-  els.browserButton = iconButton("globe", "Isolated Chrome browser", () => { if (!state.busy) post("setBrowser", { on: !state.meta.browser }); }, { "aria-pressed": "false" });
+  const menuItem = (name, label, onclick, extra) => h("button", Object.assign({ class: "more-item", "aria-label": label, title: label, onclick: (e) => { closeMore(); onclick(e); } }, extra || {}), icon(name), h("span", { class: "more-label", text: label }));
+  els.activityButton = menuItem("pulse", "Activity", () => setView(ui.view === "activity" ? "chat" : "activity"), { "aria-pressed": "false" });
+  els.contextButton = menuItem("layers", "Context", () => setView(ui.view === "context" ? "chat" : "context"), { "aria-pressed": "false" });
+  els.tuiButton = menuItem("terminal", "Terminal TUI", () => post("openTerminal"));
+  els.browserButton = menuItem("globe", "Isolated Chrome browser", () => { if (!state.busy) post("setBrowser", { on: !state.meta.browser }); }, { "aria-pressed": "false" });
   els.newButton = h("button", { class: "new-chat-btn", "aria-label": "New chat", title: "New chat", onclick: newChat }, icon("plus"), h("span", { class: "new-chat-label", text: "New" }));
   els.settingsButton = iconButton("gear", "Axon controls", () => openPanel("settings"), { "aria-haspopup": "dialog" });
-  ui.inspector = saved.inspector !== undefined ? saved.inspector : "auto"; // "auto", "open", "closed"
-  els.inspectorButton = iconButton("sidebar", "Toggle inspector", () => {
-    const wide = window.innerWidth >= 560;
-    const currentlyShown = ui.inspector === "open" || (ui.inspector === "auto" && wide);
+  ui.inspector = saved.inspector !== undefined ? saved.inspector : "closed"; // "open" or "closed" (hidden by default)
+  els.inspectorButton = menuItem("sidebar", "Toggle inspector", () => {
+    const currentlyShown = ui.inspector === "open";
     ui.inspector = currentlyShown ? "closed" : "open";
     if (!currentlyShown && !ctx.data && !state.busy) loadContext();
     persist();
     render();
-  }, { "aria-pressed": "true" });
-  const topbar = h("header", { class: "topbar" }, els.titleButton, els.tuiButton, els.browserButton, els.contextButton, els.activityButton, els.newButton, els.settingsButton, els.inspectorButton);
+  }, { "aria-pressed": "false" });
+  let moreOpen = false;
+  function closeMore() {
+    if (!moreOpen) return;
+    moreOpen = false;
+    els.moreMenu.classList.add("hidden");
+    els.moreButton.setAttribute("aria-expanded", "false");
+  }
+  els.moreButton = iconButton("more", "More tools", (e) => {
+    e.stopPropagation();
+    moreOpen = !moreOpen;
+    els.moreMenu.classList.toggle("hidden", !moreOpen);
+    els.moreButton.setAttribute("aria-expanded", String(moreOpen));
+  }, { "aria-haspopup": "menu", "aria-expanded": "false" });
+  els.moreMenu = h("div", { class: "more-menu hidden", role: "menu", "aria-label": "Workspace tools" },
+    els.inspectorButton, els.contextButton, els.activityButton,
+    h("div", { class: "more-sep", role: "separator" }),
+    els.browserButton, els.tuiButton);
+  const moreWrap = h("div", { class: "more-wrap" }, els.moreButton, els.moreMenu);
+  document.addEventListener("mousedown", (e) => { if (moreOpen && !moreWrap.contains(e.target)) closeMore(); });
+  document.addEventListener("keydown", (e) => { if (moreOpen && e.key === "Escape") { e.stopPropagation(); closeMore(); els.moreButton.focus(); } });
+  const topbar = h("header", { class: "topbar" }, els.titleButton, els.newButton, moreWrap, els.settingsButton);
 
   els.bannerText = h("p");
   els.banner = h("section", { class: "banner hidden", role: "alert" }, els.bannerText,
@@ -180,15 +201,18 @@
   els.mic = iconButton("mic", "Dictate", () => post(dictation.on ? "dictationStop" : "dictationStart"), { "aria-pressed": "false" });
   els.mic.classList.add("mic");
   els.send = h("button", { class: "send", "aria-label": "Send message", title: "Send (Enter)", onclick: () => (state.busy ? post("cancel") : send()) }, icon("send"));
-  const composer = h("div", { class: "composer" }, els.menu, els.attachTray, els.attachWarn,
-    h("div", { class: "composer-row" }, els.attachButton, els.slashButton, els.prompt, els.mic, els.send));
   const composerHelp = h("span", { id: "composerHelp", class: "sr-only", text: "Enter to send · Shift+Enter for a new line · / for commands" });
   els.footCost = h("span", { class: "telemetry-cost" });
   els.footTokens = h("span", { class: "telemetry-tokens" });
   els.footRight = h("button", { class: "telemetry-btn", "aria-label": "Token usage and session cost", onclick: () => openPanel("settings", "session") }, els.footCost, els.footTokens);
-  els.maximizerChip = h("button", { class: "chip maximizer-chip", "aria-label": "Toggle Ideal Maximizer (3 Frontier Judges)", onclick: () => { if (!state.busy) post("setMentor", { on: true, maximizer: !state.meta.maximizer }); } });
+  els.maximizerChip = h("button", { class: "chip maximizer-chip hidden", "aria-label": "Toggle Ideal Maximizer (3 Frontier Judges)", onclick: () => { if (!state.busy) post("setMentor", { on: true, maximizer: !state.meta.maximizer }); } });
   els.routeBadge = h("button", { class: "chip route-chip", "aria-label": "Provider route", onclick: () => openPanel("settings", "model") });
-  const underBar = h("div", { class: "composer-meta" }, els.cwdChip, els.footRight, h("span", { class: "spacer" }), els.maximizerChip, els.modelChip, els.routeBadge, els.meter);
+  const composer = h("div", { class: "composer" }, els.menu, els.attachTray, els.attachWarn,
+    h("div", { class: "composer-input-row" }, els.prompt),
+    h("div", { class: "composer-bar" },
+      h("div", { class: "composer-left" }, els.attachButton, els.slashButton, els.mic, els.footRight),
+      h("div", { class: "composer-right" }, els.modelChip, els.routeBadge, els.send)));
+  const underBar = h("div", { class: "composer-meta hidden" }, els.cwdChip, els.maximizerChip, els.meter);
   els.composerWrap = h("div", { id: "composerWrap", class: "composer-wrap" }, composer, composerHelp, underBar);
 
   els.inspector = h("aside", { id: "inspector", class: "inspector", "aria-label": "Environment and context inspector" });
@@ -942,15 +966,25 @@
     const g = state.meta.goal;
     if (!g || ui.view !== "chat") { els.goal.classList.add("hidden"); els.goal.replaceChildren(); return; }
     const label = { met: "✓", failed: "✗", stale: "↻", open: "·", unverifiable: "?" };
-    const items = [h("span", { class: "goal-intent", text: "Goal: " + g.intent, title: g.intent })];
-    if (g.unchecked) items.push(h("span", { class: "goal-crit unchecked", text: "no check recorded", title: "Files changed but no criteria were recorded" }));
-    for (const k of g.criteria || []) {
-      items.push(h("span", {
+    const crits = g.criteria || [];
+    const metCount = crits.filter((k) => k.state === "met").length;
+    const anyFailed = crits.some((k) => k.state === "failed") || Boolean(g.unchecked);
+    const badgeText = g.unchecked ? "unchecked" : crits.length ? `${metCount}/${crits.length} ${metCount === crits.length ? "✓" : "·"}` : "";
+    const badgeClass = anyFailed ? "goal-badge err" : (crits.length && metCount === crits.length) ? "goal-badge ok" : "goal-badge";
+    const box = details("goal", "goal-pill", false);
+    const summary = h("summary", { class: "goal-summary" },
+      h("span", { class: "goal-intent", text: "Goal: " + g.intent, title: g.intent }),
+      badgeText ? h("span", { class: badgeClass, text: badgeText }) : null);
+    const bodyItems = [];
+    if (g.unchecked) bodyItems.push(h("span", { class: "goal-crit unchecked", text: "no check recorded", title: "Files changed but no criteria were recorded" }));
+    for (const k of crits) {
+      bodyItems.push(h("span", {
         class: "goal-crit " + k.state, text: k.id + " " + (label[k.state] || k.state), "aria-label": k.id + " " + k.state + ": " + k.text,
         title: k.text + " — " + k.state + (k.evidence ? " (#" + k.evidence + ")" : "") + (k.oracle ? " · oracle: " + k.oracle : "") + (k.note ? " · " + k.note : ""),
       }));
     }
-    els.goal.replaceChildren(...items);
+    box.replaceChildren(summary, h("div", { class: "goal-body" }, h("div", { class: "goal-full", text: g.intent }), bodyItems.length ? h("div", { class: "goal-crits" }, ...bodyItems) : null));
+    els.goal.replaceChildren(box);
     els.goal.classList.remove("hidden");
   }
 
@@ -1818,10 +1852,12 @@
 
   function renderInspector() {
     const m = state.meta, u = m.usage || {}, d = ctx.data;
-    els.inspector.classList.toggle("force-open", ui.inspector === "open");
-    els.inspector.classList.toggle("force-closed", ui.inspector === "closed");
-    const wide = window.innerWidth >= 560;
-    els.inspectorButton.setAttribute("aria-pressed", String(ui.inspector === "open" || (ui.inspector === "auto" && wide)));
+    const isOpen = ui.inspector === "open";
+    els.inspector.classList.toggle("force-open", isOpen);
+    els.inspector.classList.toggle("force-closed", !isOpen);
+    els.inspectorButton.setAttribute("aria-pressed", String(isOpen));
+    const hasActiveTool = isOpen || ui.view !== "chat" || Boolean(m.browser);
+    els.moreButton.classList.toggle("has-active", hasActiveTool);
 
     const proj = fileName(m.cwd) || "Workspace";
     const envRows = h("div", { class: "ins-section" },
@@ -2149,6 +2185,9 @@
       case "dictationPartial": dictWrite(msg.text, false); break;
       case "dictationFinal": dictWrite(msg.text, true); break;
       case "dictationError": setMic(false, false); break;
+      case "hostChrome":
+        document.body.classList.toggle("host-sidebar-closed", msg.sidebarOpen === false);
+        break;
     }
   });
 

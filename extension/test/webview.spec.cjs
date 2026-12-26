@@ -20,6 +20,9 @@ async function openControls(page, tab) {
   await page.getByRole('button', { name: 'Axon controls', exact: true }).click();
   if (tab) await page.getByRole('tab', { name: tab, exact: true }).click();
 }
+async function openMore(page) {
+  await page.getByRole('button', { name: 'More tools', exact: true }).click();
+}
 
 test('past conversations open from the title, filter, and switch the session', async ({ page }) => {
   await mount(page);
@@ -90,6 +93,7 @@ test('completed messages keep their DOM identity while a response streams', asyn
 
 test('a session restored while Activity is open returns to the conversation', async ({ page }) => {
   await mount(page);
+  await openMore(page);
   await page.getByRole('button', { name: /^Activity/ }).click();
   await expect(page.locator('#activity')).toBeVisible();
   await emit(page, { type: 'sessionHistory', messages: [{ id: 'restored', role: 'assistant', content: 'Restored conversation', status: 'done', events: [] }] });
@@ -141,6 +145,7 @@ test('markdown, tool rows and runtime events are readable and inspectable', asyn
   await steps.nth(0).locator('summary').click();
   await expect(steps.nth(0).locator('.io').first()).toContainText('Command');
   await expect(steps.nth(0).locator('.io').last()).toContainText('ok');
+  await openMore(page);
   await page.getByRole('button', { name: /^Activity/ }).click();
   await expect(page.getByText('future kind', { exact: true })).toBeVisible();
   await page.getByText('future kind', { exact: true }).click();
@@ -280,6 +285,7 @@ test('conversation, activity and controls have no serious accessibility violatio
   await page.evaluate(fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8'));
   const audit = () => page.evaluate(() => axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21aa'] } })).then(r => r.violations.map(v => ({ id: v.id, nodes: v.nodes.map(n => n.target) })));
   expect(await audit()).toEqual([]);
+  await openMore(page);
   await page.getByRole('button', { name: /^Activity/ }).click();
   expect(await audit()).toEqual([]);
   await page.keyboard.press('Alt+1');
@@ -355,9 +361,7 @@ test('context controls: checkpoint model, explorer, size and live numbers', asyn
   Object.assign(state.meta, { provider: 'openrouter', model: 'paid/main', pruner: '', explorer: '', pruneMode: 'moderate', checkpointTokens: 32000, checkpoints: 2,
     usage: { prompt: 90000, completion: 3000, cached: 45000, cost: 0.0123, explorer: 4100, lastPrompt: 28000 }, providers: { openrouter: ['paid/main', 'cheap/one'] } });
   await mount(page, state);
-  await expect(page.getByRole('button', { name: /^Context usage 88%/ })).toBeVisible();
-  await expect(page.locator('.meter')).toContainText('28K');
-  await page.getByRole('button', { name: /^Context usage/ }).click();
+  await openControls(page, 'Context');
   await expect(page.getByRole('tab', { name: 'Context', exact: true })).toHaveAttribute('aria-selected', 'true');
   for (const text of ['28K', '32K', '50%', '4.1K', '$0.01']) await expect(page.locator('.stats')).toContainText(text);
   const pruner = page.getByRole('combobox', { name: 'Checkpoint model' });
@@ -480,6 +484,7 @@ const contextData = () => ({
 
 test('the context view shows the next request block by block and why', async ({ page }) => {
   await mount(page);
+  await openMore(page);
   await page.getByRole('button', { name: 'Context', exact: true }).click();
   expect((await sent(page, 'loadContext')).length).toBe(1);
   await expect(page.locator('#contextView')).toBeVisible();
@@ -567,6 +572,8 @@ test('thinking effort dropdown reflects meta.reasoningEffort and posts setReason
   const s = fixture();
   s.meta.reasoningEffort = 'low';
   await mount(page, s);
+  await openMore(page);
+  await page.getByRole('button', { name: 'Toggle inspector', exact: true }).click();
   const sel = page.getByRole('combobox', { name: 'Inspector: thinking effort' });
   await expect(sel).toHaveValue('low');
   await sel.selectOption('high');
@@ -626,6 +633,7 @@ test('isolated Chrome browser toggle and browser tool steps render cleanly', asy
     ] },
   ];
   await mount(page, state);
+  await openMore(page);
   await expect(page.getByRole('button', { name: 'Isolated Chrome browser' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.step-name').nth(0)).toHaveText('Open tab');
   await expect(page.locator('.step-arg').nth(0)).toHaveText('https://example.com');
@@ -689,6 +697,8 @@ test('direction checkpoints, comparison steering, and Ideal Maximizer controls p
   expect((await sent(page, 'ask'))[0].prompt).toContain('Direction choice: Persistent Web Bridge');
 
   // Inspector Frontier Council controls wire Strict toggle and Council tabs.
+  await openMore(page);
+  await page.getByRole('button', { name: 'Toggle inspector', exact: true }).click();
   await page.getByRole('switch', { name: 'Inspector: toggle Strict Council' }).click();
   expect((await sent(page, 'setMentor'))[0]).toMatchObject({ on: true, maximizer: false });
   await page.getByRole('button', { name: 'Inspector: open Mentor Chrome login' }).click();
