@@ -3,6 +3,7 @@
 // told here when nothing else has told the user yet.
 const DAEMON = "http://127.0.0.1:19336";
 const GRACE = 10000; // the voice goes first
+const SHOWN = 200;
 const RETRY = 5000;
 
 class Feedback {
@@ -29,6 +30,20 @@ class Feedback {
 
   async claim(id) {
     try { return (await this.post("/v1/feedback/claim", { id })).ok; } catch { return false; }
+  }
+
+  // Like claim, for news that can still fail to show: told ends it. A daemon
+  // from before there was a hold only knows the claim.
+  async hold(id) {
+    try {
+      const res = await this.post("/v1/feedback/hold", { id });
+      return res.status === 404 ? await this.claim(id) : res.ok;
+    } catch { return false; }
+  }
+
+  // Without this the daemon takes the news back by itself after a while.
+  async told(id, reached) {
+    try { await this.post("/v1/feedback/told", { id, reached }); } catch { /* see above */ }
   }
 
   // Calls each for all news from now on, and catches up after a cut.
@@ -88,10 +103,19 @@ function plug(vscode, context, feedback, grace = GRACE) {
   const stop = new AbortController();
   context.subscriptions.push({ dispose: () => stop.abort() });
   const tell = async (news) => {
-    if (stop.signal.aborted || !vscode.window.state.focused || !await feedback.claim(news.id)) return;
+    if (stop.signal.aborted || !vscode.window.state.focused || !await feedback.hold(news.id)) return;
+    // They may have left while the daemon was asked.
+    if (stop.signal.aborted || !vscode.window.state.focused) return feedback.told(news.id, false);
     const answer = news.question ? "Answer" : "Change";
     const show = news.trouble ? vscode.window.showWarningMessage : vscode.window.showInformationMessage;
-    const pick = await show(news.line, ...(news.url ? ["Open"] : []), answer);
+    let picked;
+    try {
+      picked = Promise.resolve(show(news.line, ...(news.url ? ["Open"] : []), answer));
+      // It ends when they pick something, and at once when it cannot be shown.
+      await Promise.race([picked, new Promise((r) => setTimeout(r, SHOWN))]);
+    } catch { return feedback.told(news.id, false); }
+    feedback.told(news.id, true);
+    const pick = await picked;
     if (pick === "Open") await vscode.env.openExternal(vscode.Uri.parse(news.url));
     if (pick === answer) await ask({ card_id: news.card_id, machine: news.machine }, news.question ? news.line : undefined);
   };

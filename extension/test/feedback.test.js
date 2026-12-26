@@ -6,7 +6,7 @@ const { Feedback, plug, pointedAt } = require("../feedback");
 const until = async (ok) => { for (let i = 0; i < 200 && !ok(); i++) await new Promise((r) => setTimeout(r, 10)); assert.ok(ok()); };
 
 async function daemon(t, news = []) {
-  const got = { said: [], claimed: [], asked: [] };
+  const got = { said: [], claimed: [], told: [], asked: [] };
   const server = http.createServer(async (req, res) => {
     let body = ""; for await (const c of req) body += c;
     if (req.url === "/v1/feedback") {
@@ -14,7 +14,10 @@ async function daemon(t, news = []) {
       if (got.said.length === 1 && got.refuse) { res.statusCode = 409; return res.end("Which project is it?\n"); }
       return res.end(JSON.stringify({ line: "On it." }));
     }
-    if (req.url === "/v1/feedback/claim") {
+    if (req.url === "/v1/feedback/told") { got.told.push(JSON.parse(body)); res.statusCode = 204; return res.end(); }
+    if (req.url === "/v1/feedback/hold" && got.old) { res.statusCode = 404; return res.end(); }
+    if (req.url === "/v1/feedback/claim" || req.url === "/v1/feedback/hold") {
+      got.onHold?.();
       const { id } = JSON.parse(body); got.claimed.push(id);
       res.statusCode = id === 1 ? 409 : 204; return res.end();
     }
@@ -75,6 +78,46 @@ test("news shows once, only if nothing else told it, and survives a cut", async 
   assert.deepEqual(seen.notes, [["The cart is ready.", "Open", "Change"]]);
   assert.deepEqual(got.said[0], { card_id: "card-1", machine: "pc", text: "bigger" });
   assert.equal(got.asked[1], "/v1/feedback/news?after=2");
+  assert.deepEqual(got.told, [{ id: 2, reached: true }]);
+});
+
+const cart = { id: 2, line: "The cart is ready." };
+
+test("news counts as told while it stands there, before anybody picks something", async (t) => {
+  const { got, feedback } = await daemon(t, [cart]);
+  const { context, vscode } = editorHost(t, []);
+  vscode.window.showInformationMessage = () => new Promise(() => {});
+  plug(vscode, context, feedback, 0);
+  await until(() => got.told.length === 1);
+  assert.deepEqual(got.told, [{ id: 2, reached: true }]);
+});
+
+test("news that could not be shown goes back, for whoever reaches the user", async (t) => {
+  for (const show of [async () => { throw new Error("no window"); }, () => { throw new Error("no window"); }]) {
+    const { got, feedback } = await daemon(t, [cart]);
+    const { context, vscode } = editorHost(t, []);
+    vscode.window.showInformationMessage = show;
+    plug(vscode, context, feedback, 0);
+    await until(() => got.told.length === 1);
+    assert.deepEqual(got.told, [{ id: 2, reached: false }]);
+  }
+});
+
+test("news goes back when they leave the editor just then", async (t) => {
+  const { got, feedback } = await daemon(t, [cart]);
+  const { seen, context, vscode } = editorHost(t, []);
+  got.onHold = () => { vscode.window.state.focused = false; };
+  plug(vscode, context, feedback, 0);
+  await until(() => got.told.length === 1);
+  assert.deepEqual([got.told, seen.notes], [[{ id: 2, reached: false }], []]);
+});
+
+test("a daemon from before still gets its claim", async (t) => {
+  const { got, feedback } = await daemon(t, [cart]); got.old = true;
+  const { seen, context, vscode } = editorHost(t, []);
+  plug(vscode, context, feedback, 0);
+  await until(() => seen.notes.length === 1);
+  assert.deepEqual(got.claimed, [2]);
 });
 
 test("the daemon's address is a setting", async (t) => {
