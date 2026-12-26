@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- **What you point at in the chat arrives.** Picking one line of a long answer and replying "change this" reached Axon without the line. Replying to a photo, a file or a voice note reached it without that thing, unless it was a result Axon knows. And a link hidden behind a word was lost, so "do it like here" pointed nowhere. All three come along now. Tried with a pretend Telegram, not on a real phone.
+
 - **What you forward stays with what you say about it.** Forwarding a customer's message with "fix this" reaches Axon as two messages, the words first. It began on "fix this" without knowing what, and then took the customer's words for the user's own order. Now they are one wish, and it says who wrote the forwarded part. The same goes for a long pasted text, which Telegram cuts in pieces, and for words that come with a voice note, which were dropped. The price: a typed message waits 0.4 seconds longer before Axon starts, except "stop". Tried with a pretend Telegram, not on a real phone.
 
 - Names with a Turkish ı could not be said in capitals, or typed on a keyboard without ı. "TOPLANTI" found neither the window "Toplantı notları" nor what was once said about a toplantı, a worker named kapı could not be reached or stopped as "KAPI", and the project ışık was not seen in the title "IŞIK". Timers, yes, no and undo already read all four kinds of i as one letter; now windows, workers' names, the project in front of you and the memory of past talks do too.

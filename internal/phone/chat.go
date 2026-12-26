@@ -41,15 +41,18 @@ type Limits struct {
 
 // Event is one thing the user did. Without an ID it only moves the mark.
 type Event struct {
-	Mark    int64  // counts up, and is the same on each of the user's machines
-	ID      string // the message, or the one a feeling is about
-	Text    string
-	ReplyTo string // the message it answers, and what that said
-	Was     string
-	Voice   string
-	Files   []File
-	Edited  bool // a message they had sent before now says this
-	Feel    int  // above zero they liked the message, below zero not
+	Mark     int64  // counts up, and is the same on each of the user's machines
+	ID       string // the message, or the one a feeling is about
+	Text     string
+	ReplyTo  string // the message it answers, and what that said
+	Was      string
+	Quote    string // the part of it they picked
+	WasVoice string
+	WasFiles []File
+	Voice    string
+	Files    []File
+	Edited   bool // a message they had sent before now says this
+	Feel     int  // above zero they liked the message, below zero not
 }
 
 // File is something the user sent, to be fetched by its Ref.

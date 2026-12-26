@@ -395,7 +395,7 @@ func (p *Phone) heard(ctx context.Context, chat Chat, m Event, handle func() boo
 	// it again.
 	if (ok && about.Card != "") || p.Ask == nil {
 		// Words about a result have a key: passed on again they count once.
-		got, err := p.Feedback.Say(ctx, feedback.Words{Text: text, CardID: about.Card, Machine: about.Machine,
+		got, err := p.Feedback.Say(ctx, feedback.Words{Text: text, CardID: about.Card, Machine: about.Machine, About: strings.TrimSpace(m.Quote),
 			Key: fmt.Sprintf("%s-%d", chat.Limits().Name, m.Mark)})
 		if ctx.Err() != nil || !handle() {
 			return
@@ -411,14 +411,28 @@ func (p *Phone) heard(ctx context.Context, chat Chat, m Event, handle func() boo
 		_ = chat.Nod(ctx, m.ID)
 		return
 	}
-	if !handle() {
-		return
-	}
 	if m.ReplyTo != "" {
 		// Too old to be linked to its result: the words still say what it is about.
-		if was := strings.TrimSpace(m.Was); was != "" {
+		was := strings.TrimSpace(m.Was)
+		if m.WasVoice != "" && p.Hear != nil {
+			if said, err := p.words(ctx, steady, m.WasVoice); err == nil {
+				was = strings.TrimSpace(was + "\n" + said)
+			}
+		}
+		for _, f := range m.WasFiles {
+			if at, err := p.keep(ctx, steady, f); err == nil {
+				was = strings.TrimSpace(was + "\n" + at)
+			}
+		}
+		if was != "" {
 			text += "\n\nThe user was answering this message: " + was
 		}
+		if q := strings.TrimSpace(m.Quote); q != "" {
+			text += "\n\nThe user picked this part of it: " + q
+		}
+	}
+	if ctx.Err() != nil || !handle() {
+		return
 	}
 	thinking, stop := context.WithCancelCause(ctx)
 	chat.Typing(thinking)

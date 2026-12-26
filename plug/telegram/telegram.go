@@ -15,6 +15,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -174,23 +175,50 @@ func (c chat) event(u update) phone.Event {
 	if m == nil || m.Chat.ID != c.id || strings.HasPrefix(m.Text, "/start") {
 		return e
 	}
-	e.ID, e.Text = strconv.FormatInt(m.ID, 10), m.Text+m.Caption
+	e.ID, e.Text = strconv.FormatInt(m.ID, 10), m.words()
 	e.Edited = m == u.Edited
 	if m.ReplyTo != nil {
-		e.ReplyTo, e.Was = strconv.FormatInt(m.ReplyTo.ID, 10), m.ReplyTo.Text+m.ReplyTo.Caption
+		e.ReplyTo, e.Was = strconv.FormatInt(m.ReplyTo.ID, 10), m.ReplyTo.words()
+		e.WasFiles, e.Quote = m.ReplyTo.files(), m.Quote.Text
+		if m.ReplyTo.Voice != nil {
+			e.WasVoice = m.ReplyTo.Voice.ID
+		}
 	}
 	if m.Voice != nil {
 		e.Voice = m.Voice.ID
 	}
+	e.Files = m.files()
+	return e
+}
+
+func (m *message) files() (out []phone.File) {
 	if n := len(m.Photo); n > 0 {
-		e.Files = append(e.Files, phone.File{Ref: m.Photo[n-1].ID})
+		out = append(out, phone.File{Ref: m.Photo[n-1].ID})
 	}
 	for _, f := range []*fileRef{m.File, m.Audio, m.Video, m.Note} {
 		if f != nil {
-			e.Files = append(e.Files, phone.File{Ref: f.ID, Name: f.Name})
+			out = append(out, phone.File{Ref: f.ID, Name: f.Name})
 		}
 	}
-	return e
+	return out
+}
+
+// words is what the message says, with the addresses hidden behind its words.
+func (m *message) words() string {
+	said, marks := utf16.Encode([]rune(m.Text+m.Caption)), slices.Concat(m.Marks, m.CaptionMarks)
+	for _, l := range slices.Backward(marks) { // from the end: the places stay right
+		if end := l.At + l.Len; l.URL != "" && l.At >= 0 && l.Len >= 0 && end <= len(said) {
+			said = slices.Insert(said, end, utf16.Encode([]rune(" ("+l.URL+")"))...)
+		}
+	}
+	return string(utf16.Decode(said))
+}
+
+// mark is something about a part of the words. URL is set for a hidden link.
+type mark struct {
+	At  int    `json:"offset"`
+	Len int    `json:"length"`
+	URL string `json:"url"`
 }
 
 // join waits for the first who presses Start behind a link nobody can guess.
@@ -244,18 +272,23 @@ type message struct {
 		ID   int64  `json:"id"`
 		Type string `json:"type"`
 	} `json:"chat"`
-	Text    string    `json:"text"`
-	Caption string    `json:"caption"`
-	ReplyTo *message  `json:"reply_to_message"`
-	Voice   *fileRef  `json:"voice"`
-	Photo   []fileRef `json:"photo"` // the same picture, smallest first
-	File    *fileRef  `json:"document"`
-	Audio   *fileRef  `json:"audio"`
-	Video   *fileRef  `json:"video"`
-	Note    *fileRef  `json:"video_note"`
-	Date    int64     `json:"date"`
-	Forward *origin   `json:"forward_origin"`
-	Album   string    `json:"media_group_id"` // sent together: one message each
+	Text    string   `json:"text"`
+	Caption string   `json:"caption"`
+	ReplyTo *message `json:"reply_to_message"`
+	Quote   struct {
+		Text string `json:"text"`
+	} `json:"quote"` // the part of it they picked
+	Marks        []mark    `json:"entities"`
+	CaptionMarks []mark    `json:"caption_entities"`
+	Voice        *fileRef  `json:"voice"`
+	Photo        []fileRef `json:"photo"` // the same picture, smallest first
+	File         *fileRef  `json:"document"`
+	Audio        *fileRef  `json:"audio"`
+	Video        *fileRef  `json:"video"`
+	Note         *fileRef  `json:"video_note"`
+	Date         int64     `json:"date"`
+	Forward      *origin   `json:"forward_origin"`
+	Album        string    `json:"media_group_id"` // sent together: one message each
 }
 
 type fileRef struct {
