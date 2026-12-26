@@ -370,8 +370,8 @@ test('context controls: checkpoint model, explorer, size and live numbers', asyn
   await expect(explorer.locator('option:checked')).toHaveText('Off');
   await explorer.selectOption({ label: 'cheap/one' });
   expect((await sent(page, 'selectExplorer'))[0]).toMatchObject({ provider: 'openrouter', model: 'cheap/one' });
-  await expect(page.getByRole('button', { name: '32K', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await page.getByRole('button', { name: '20K', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Balanced · 32K', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Aggressive · 20K', exact: true }).click();
   expect((await sent(page, 'setPruneMode'))[0].mode).toBe('extreme');
   await page.screenshot({ path: 'test-results/context.png' });
 });

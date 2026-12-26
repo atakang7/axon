@@ -1714,13 +1714,15 @@
     });
     return best;
   }
-  // The checkpoint trigger as a share of the context limit, in tenths of a
-  // percent. At the 1M default these are exactly the sizes axon has always
-  // used; the point of the share is that they move with the limit.
-  const TRIGGER_MODES = [["extreme", 20], ["moderate", 32], ["low", 48]];
-  function triggerLabel(m, share) {
+  // Auto-compact trigger modes: human-readable cadence + live token threshold.
+  const TRIGGER_MODES = [
+    ["extreme", 20, "Aggressive", "Compacts often to keep context lean and cheap"],
+    ["moderate", 32, "Balanced", "Default balance of memory retention and cost"],
+    ["low", 48, "Relaxed", "Keeps more history before compacting"],
+  ];
+  function triggerLabel(m, share, name) {
     const limit = typeof m.contextLimit === "number" ? m.contextLimit : 1000000;
-    return limit ? kTokens(Math.round((limit * share) / 1000)) : "Off";
+    return limit ? name + " · " + kTokens(Math.round((limit * share) / 1000)) : name;
   }
 
   function contextLimitRow(m) {
@@ -1742,18 +1744,30 @@
     askModels();
     const m = state.meta, u = m.usage || {};
     const hit = u.prompt ? Math.round(((u.cached || 0) / u.prompt) * 100) : 0;
+    const unlimited = typeof m.contextLimit === "number" && m.contextLimit === 0;
     return h("div", null,
       h("div", { class: "stats" },
-        stat("Context now", kTokens(u.lastPrompt || 0)), stat("Checkpoint at", kTokens(m.checkpointTokens || 0)),
+        stat("Context now", kTokens(u.lastPrompt || 0)), stat("Auto-compact at", unlimited ? "Off" : kTokens(m.checkpointTokens || 0)),
         stat("Checkpoints", String(m.checkpoints || 0)), stat("Cache hits", hit + "%"),
         stat("Explorer tokens", kTokens(u.explorer || 0)), stat("Session cost", money(u.cost || 0))),
       h("div", { class: "section-title", text: "Context limit" }),
       contextLimitRow(m),
-      h("div", { class: "field-help", text: "The most estimated tokens one request may send. Past it, old tool results are cleared and finished runs folded. 0 means no limit at all." }),
-      h("div", { class: "section-title", text: "Checkpoint size" }),
-      h("div", { class: "segments", role: "group", "aria-label": "Checkpoint size" }, TRIGGER_MODES.map(([mode, share]) =>
-        h("button", { text: triggerLabel(m, share), title: mode, "aria-pressed": String(mode === (m.pruneMode || "moderate")), disabled: state.busy, onclick: () => post("setPruneMode", { mode }) }))),
-      h("div", { class: "field-help", text: "This share of the context limit: when the context reaches it, the deciding model chooses what stays. Dropped results stay recallable." }),
+      h("div", { class: "field-help", text: "Max estimated tokens per request. Past it, old tool results are cleared and finished runs folded. Unlimited disables the cap." }),
+      h("div", { class: "section-title", text: "Auto-compact frequency" }),
+      h("div", { class: "segments", role: "group", "aria-label": "Auto-compact frequency" }, TRIGGER_MODES.map(([mode, share, name, desc]) =>
+        h("button", {
+          text: triggerLabel(m, share, name),
+          title: unlimited ? "Set a Context limit above to enable auto-compaction" : desc,
+          "aria-pressed": String(!unlimited && mode === (m.pruneMode || "moderate")),
+          disabled: state.busy || unlimited,
+          onclick: () => post("setPruneMode", { mode }),
+        }))),
+      h("div", {
+        class: "field-help",
+        text: unlimited
+          ? "Auto-compaction is off while Context limit is Unlimited. Pick a Context limit above to enable."
+          : "Compacts old tool outputs once context hits the selected threshold. Dropped results stay recallable.",
+      }),
       h("div", { class: "section-title", text: "Models" }),
       roleField("Checkpoint model", "Main model (default)", m.prunerProvider, m.pruner, "selectPruner", "Decides which older tool results stay in context. The main model is the default and usually the cheapest: its prompt is already cached."),
       roleField("Explorer (read-only)", "Off", m.explorerProvider, m.explorer, "selectExplorer", "A cheaper model the agent can ask where things are. It only reads and searches; every quote it reports is checked against the files."),
