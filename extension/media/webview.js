@@ -692,12 +692,25 @@
   const PICTURE_RETRY_MS = 900;
   const MAX_PICTURES = 80;
   const pictures = new Map(); // key -> { data, tries, error, timer }
+  function clearPictures() {
+    for (const p of pictures.values()) if (p && p.timer) clearTimeout(p.timer);
+    pictures.clear();
+  }
+  function trimPictures() {
+    while (pictures.size > 32) {
+      const oldest = pictures.keys().next().value;
+      if (!oldest) break;
+      const p = pictures.get(oldest);
+      if (p && p.timer) clearTimeout(p.timer);
+      pictures.delete(oldest);
+    }
+  }
   const pictureFor = (key) => {
     let entry = pictures.get(key);
     if (!entry) {
       entry = { data: "", tries: 0, error: false, timer: 0 };
       pictures.set(key, entry);
-      if (pictures.size > MAX_PICTURES) pictures.delete(pictures.keys().next().value);
+      if (pictures.size > MAX_PICTURES) trimPictures();
     }
     return entry;
   };
@@ -2223,6 +2236,8 @@
         if (next.meta.sessionPath !== state.meta.sessionPath || next.meta.cwd !== state.meta.cwd) {
           nodes.clear();
           disclosure.clear();
+          expandedSteps.clear();
+          clearPictures();
           ctx.data = null;
           ctx.loading = false;
           lastGoalKey = "";
@@ -2281,6 +2296,8 @@
         // keyed by them, and no context snapshot, may carry over.
         nodes.clear();
         disclosure.clear();
+        expandedSteps.clear();
+        clearPictures();
         ctx.data = null;
         ctx.loading = false;
         ui.view = "chat";
