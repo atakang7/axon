@@ -48,7 +48,7 @@
   --c-dim: color-mix(in srgb, var(--fg) 24%, transparent);
   --c-free: color-mix(in srgb, var(--fg) 10%, transparent);
 
-  --sans: "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --sans: "Space Grotesk", "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
   --mono: "JetBrains Mono", var(--vscode-editor-font-family, "Cascadia Code"), Consolas, ui-monospace, monospace;
 
   --r-xs: 0px;
@@ -141,10 +141,9 @@ body {
   --fs-lg: 14.5px;
   --fs-sm: 12px;
   font-size: var(--fs);
+  font-weight: 500;
   line-height: 1.5;
-  letter-spacing: -0.006em;
-  font-optical-sizing: auto;
-  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  letter-spacing: -0.005em;
   overflow: hidden;
   text-rendering: optimizeLegibility;
 }
