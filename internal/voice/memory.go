@@ -223,6 +223,22 @@ func (m *CompanionMemory) UpdateMood(now time.Time, mood, energy string, intensi
 	_ = m.known.Say(moodKey, is)
 }
 
+// CoolMood steps the depth down on a practical or neutral turn, so a deep
+// conversation never drags into everyday commands.
+func (m *CompanionMemory) CoolMood(now time.Time) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var is talkMood
+	if !m.known.Get(moodKey, &is) || is.Mood == "" || now.Sub(is.At) > moodDecayMax {
+		return // already at rest
+	}
+	if is.Intensity--; is.Intensity <= 1 {
+		is = talkMood{} // back to what the time of day suggests
+	}
+	is.At = now.UTC().Round(0)
+	_ = m.known.Say(moodKey, is)
+}
+
 // EffectiveMood returns the current mood, energy, and intensity, gently decaying
 // back to a natural time-of-day baseline after idle hours.
 func (m *CompanionMemory) EffectiveMood(now time.Time) (mood, energy string, intensity int) {
@@ -272,7 +288,7 @@ func (m *CompanionMemory) FormatContext(now time.Time) string {
 			fmt.Fprintf(&b, " · Session: %d min", mins)
 		}
 	}
-	fmt.Fprintf(&b, "\nEmotional wave right now: mood=%s, energy=%s, depth=%d/5 (linger in it and let it build naturally; don't rush out)\n\n", mood, energy, intensity)
+	fmt.Fprintf(&b, "\nRecent tone: mood=%s, energy=%s, depth=%d/5 (follow the user's current energy first; snap straight to crisp normal tone for tasks, greetings, or topic shifts)\n\n", mood, energy, intensity)
 
 	// 2. Tier 3 — Core Memory
 	if len(facts) > 0 {

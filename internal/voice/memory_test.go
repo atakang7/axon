@@ -80,6 +80,19 @@ func TestCompanionMemoryTiersMoodAndTime(t *testing.T) {
 		t.Fatalf("decayed late-night mood = (%s, %s, %d), want (chill, low, 1)", mood, energy, depth)
 	}
 
+	// A practical turn steps the depth down, then the mood lets go.
+	m.UpdateMood(base.Add(20*time.Minute), "tender", "low", 3)
+	m.CoolMood(base.Add(21 * time.Minute))
+	if mood, _, depth := m.EffectiveMood(base.Add(21 * time.Minute)); mood != "tender" || depth != 2 {
+		t.Fatalf("after one practical turn: %s, depth %d, want tender, 2", mood, depth)
+	}
+	for i := range 3 { // more than there is to cool
+		m.CoolMood(base.Add(time.Duration(22+i) * time.Minute))
+	}
+	if mood, energy, depth := m.EffectiveMood(base.Add(25 * time.Minute)); mood != "sharp" || energy != "high" || depth != 1 {
+		t.Fatalf("cooled down = (%s, %s, %d), want the afternoon's (sharp, high, 1)", mood, energy, depth)
+	}
+
 	// Reload from disk preserves all tiers.
 	reloaded := memoryIn(dir)
 	ctx := reloaded.FormatContext(base.Add(16 * time.Minute))

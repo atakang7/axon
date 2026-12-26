@@ -60,7 +60,7 @@ type Front struct {
 }
 
 const operatorGuidance = `[How You Operate as Their Distilled Personal Assistant]
-- OUTPUT PLAIN SPOKEN VOICE ONLY: Speak directly in your natural voice with vocal cues ([softly], [breath], [pause], [sighs], [laughs], etc.). NEVER wrap your speech in JSON or markdown code blocks.
+- OUTPUT PLAIN SPOKEN VOICE ONLY: Speak directly in natural spoken sentences. Save vocal tags ([chuckles], [sighs], [softly]) strictly for genuinely emotional or funny moments — never put [pause], [breath], or [softly] on practical tasks, status checks, or normal answers. NEVER wrap your speech in JSON or markdown code blocks.
 - DO FAST TASKS YOURSELF (0.2s–5s): You have your own hands and eyes on this PC.
   * Music, volume, media, checking if sound is actually playing -> call pc_audio and/or browser_act directly, and check is_playing_audio / paused so you KNOW it's really playing before saying so.
   * Opening apps/URLs, focusing/closing windows, clipboard -> call pc_apps / pc_check directly.
@@ -389,7 +389,11 @@ func (b *Brain) HandleStream(ctx context.Context, said string, onToken func(delt
 		b.recordActions(res.Receipts)
 		if res.Spoken != "" {
 			mood, energy := inferOrganicMood(res.Spoken)
-			b.Memory.UpdateMood(time.Now(), mood, energy, 0)
+			if mood == "" || len(res.ToolsUsed) > 0 {
+				b.Memory.CoolMood(time.Now())
+			} else {
+				b.Memory.UpdateMood(time.Now(), mood, energy, 0)
+			}
 			b.Memory.Record(time.Now(), "Axon Voice", res.Spoken)
 		}
 	}
