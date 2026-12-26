@@ -835,7 +835,7 @@
   // Unchanged messages keep their DOM node while a response streams, so
   // selection, focus and open rows survive.
   const nodes = new Map();
-  let threadFrame = 0, forceBottom = false;
+  let threadFrame = 0, threadTimer = 0, forceBottom = false;
   const WINDOW_STEP = 20;
   const STEP_CAP = 40;
   const expandedSteps = new Set();
@@ -852,9 +852,14 @@
   function renderThread(bottom) {
     forceBottom = forceBottom || Boolean(bottom);
     if (threadFrame) return;
-    const paint = () => { if (!threadFrame) return; try { paintThread(); } catch (e) { threadFrame = 0; report(e); } };
+    const paint = () => {
+      if (!threadFrame) return;
+      threadFrame = 0;
+      if (threadTimer) { clearTimeout(threadTimer); threadTimer = 0; }
+      try { paintThread(); } catch (e) { report(e); }
+    };
     threadFrame = requestAnimationFrame(paint) || 1;
-    setTimeout(paint, 100);
+    threadTimer = setTimeout(paint, 100);
   }
   // A message's serialized form, kept per object: messages are replaced, not
   // changed, except a streaming reply, which drops its entry on each delta. So
@@ -915,13 +920,20 @@
   // Dock: goal, plan, status line
   // ---------------------------------------------------------------------------
 
+  let lastDirKey = "";
   function renderDirection() {
     const d = state.meta.direction;
     if (!d || (!d.intent && !(d.checkpoints || []).length) || ui.view !== "chat") {
-      els.direction.classList.add("hidden");
-      els.direction.replaceChildren();
+      if (lastDirKey !== "") {
+        lastDirKey = "";
+        els.direction.classList.add("hidden");
+        els.direction.replaceChildren();
+      }
       return;
     }
+    const key = JSON.stringify(d);
+    if (key === lastDirKey) return;
+    lastDirKey = key;
     const laneLabel = d.lane === "maximizer" ? "✦ 3-Judge Maximizer" : (d.reviewerTier || (d.lane === "fast" ? "Fast Lane" : "Frontier Gate"));
     const head = h("div", { class: "dir-head" },
       h("span", { class: "dir-glyph", "aria-hidden": "true", text: "✦" }),
@@ -962,9 +974,20 @@
     els.direction.classList.remove("hidden");
   }
 
+  let lastGoalKey = "";
   function renderGoal() {
     const g = state.meta.goal;
-    if (!g || ui.view !== "chat") { els.goal.classList.add("hidden"); els.goal.replaceChildren(); return; }
+    if (!g || ui.view !== "chat") {
+      if (lastGoalKey !== "") {
+        lastGoalKey = "";
+        els.goal.classList.add("hidden");
+        els.goal.replaceChildren();
+      }
+      return;
+    }
+    const key = JSON.stringify(g);
+    if (key === lastGoalKey) return;
+    lastGoalKey = key;
     const label = { met: "✓", failed: "✗", stale: "↻", open: "·", unverifiable: "?" };
     const crits = g.criteria || [];
     const metCount = crits.filter((k) => k.state === "met").length;
@@ -988,9 +1011,16 @@
     els.goal.classList.remove("hidden");
   }
 
+  let lastPlanKey = "";
   function renderPlan() {
     const t = state.meta.task;
-    if (!t || !(t.steps || []).length || ui.view !== "chat") { els.plan.classList.add("hidden"); return; }
+    if (!t || !(t.steps || []).length || ui.view !== "chat") {
+      if (lastPlanKey !== "") { lastPlanKey = ""; els.plan.classList.add("hidden"); }
+      return;
+    }
+    const key = JSON.stringify(t);
+    if (key === lastPlanKey) return;
+    lastPlanKey = key;
     const done = t.steps.filter((s) => s.done).length;
     els.plan.open = disclosure.has("plan") ? disclosure.get("plan") : false;
     els.plan.replaceChildren(h("summary", { text: "☰ Plan · " + done + "/" + t.steps.length + (t.goal ? " · " + t.goal : "") }),
@@ -998,7 +1028,6 @@
     els.plan.classList.remove("hidden");
   }
 
-  const SPIN = ["·", "✢", "✳", "✶", "✻", "✽", "✻", "✶", "✳", "✢"];
   function statusVerb() {
     const s = String(state.meta.status || "");
     const tool = s.match(/^Running (\w+)/);
@@ -1008,18 +1037,25 @@
     if (/undo/i.test(s)) return "Undoing";
     return "Thinking";
   }
+  const statusVerbEl = h("span", { class: "status-verb" });
+  const statusSecsEl = h("span");
+  els.statusLine.append(
+    h("span", { class: "spinner", text: "■" }),
+    statusVerbEl,
+    statusSecsEl,
+    h("span", { class: "status-hint", text: "esc to interrupt" }),
+  );
   function renderStatusLine() {
     const busy = state.busy || state.meta.undoing;
     els.statusLine.classList.toggle("hidden", !busy || ui.view !== "chat");
     if (!busy) return;
     const secs = Math.max(0, Math.round((Date.now() - ui.busySince) / 1000));
-    els.statusLine.replaceChildren(
-      h("span", { class: "spinner", text: SPIN[ui.spin % SPIN.length] }),
-      h("span", { class: "status-verb", text: statusVerb() + "…" }),
-      h("span", { text: "(" + secs + "s)" }),
-      h("span", { class: "status-hint", text: "esc to interrupt" }));
+    const verb = statusVerb() + "…";
+    if (statusVerbEl.textContent !== verb) statusVerbEl.textContent = verb;
+    const secText = "(" + secs + "s)";
+    if (statusSecsEl.textContent !== secText) statusSecsEl.textContent = secText;
   }
-  setInterval(() => { if (state.busy || state.meta.undoing) { ui.spin++; renderStatusLine(); } }, 150);
+  setInterval(() => { if (state.busy || state.meta.undoing) renderStatusLine(); }, 1000);
 
   // ---------------------------------------------------------------------------
   // Composer
@@ -1205,13 +1241,17 @@
     }
   }
 
+  let lastSendBusy = null;
   function renderComposer() {
     const m = state.meta;
     const busy = state.busy;
     renderAttachments();
-    els.send.classList.toggle("stop", busy);
-    els.send.replaceChildren(icon(busy ? "stop" : "send"));
-    els.send.setAttribute("aria-label", busy ? "Stop current turn" : "Send message");
+    if (lastSendBusy !== busy) {
+      lastSendBusy = busy;
+      els.send.classList.toggle("stop", busy);
+      els.send.replaceChildren(icon(busy ? "stop" : "send"));
+      els.send.setAttribute("aria-label", busy ? "Stop current turn" : "Send message");
+    }
     els.send.title = busy ? "Stop (Esc)" : hasBlockedImages() ? "Current model does not support images" : "Send (Enter)";
     const hasInput = Boolean(els.prompt.value.trim()) || pendingAttachments.length > 0;
     els.send.disabled = !busy && (!hasInput || Boolean(m.undoing) || hasBlockedImages());
@@ -1858,6 +1898,7 @@
     els.inspectorButton.setAttribute("aria-pressed", String(isOpen));
     const hasActiveTool = isOpen || ui.view !== "chat" || Boolean(m.browser);
     els.moreButton.classList.toggle("has-active", hasActiveTool);
+    if (!isOpen) return;
 
     const proj = fileName(m.cwd) || "Workspace";
     const envRows = h("div", { class: "ins-section" },
@@ -2051,12 +2092,17 @@
     els.inspector.replaceChildren(envRows, mentorSection, ctxSection, costSection);
   }
 
-  let renderFrame = 0;
+  let renderFrame = 0, renderTimer = 0;
   function render() {
     if (renderFrame) return;
-    const paint = () => { if (!renderFrame) return; renderFrame = 0; try { renderNow(); } catch (e) { report(e); } };
+    const paint = () => {
+      if (!renderFrame) return;
+      renderFrame = 0;
+      if (renderTimer) { clearTimeout(renderTimer); renderTimer = 0; }
+      try { renderNow(); } catch (e) { report(e); }
+    };
     renderFrame = requestAnimationFrame(paint) || 1;
-    setTimeout(paint, 100);
+    renderTimer = setTimeout(paint, 100);
   }
   function renderNow() {
     const m = state.meta;
@@ -2084,7 +2130,7 @@
     els.context.classList.toggle("hidden", ui.view !== "context");
     els.composerWrap.classList.toggle("hidden", !chat);
     renderDirection(); renderGoal(); renderPlan(); renderStatusLine(); renderComposer(); renderMenu(); renderInspector();
-    if (chat) renderThread(); else if (ui.view === "activity") renderActivity(); else renderContext();
+    if (chat) paintThread(); else if (ui.view === "activity") renderActivity(); else renderContext();
     if (ui.panel) renderPanel();
     announce(m.error ? "Unavailable" : m.undoing ? "Undoing edit" : state.busy ? (m.status || "Working") : (m.status || "Ready"));
   }
