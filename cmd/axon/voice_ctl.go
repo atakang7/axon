@@ -226,7 +226,7 @@ func (c *voiceCtl) run() {
 				c.heard(false)
 				c.abort()
 				if c.rec != nil {
-					c.rec.finish()
+					c.keepHalfSaid(c.rec.finish())
 				}
 				return
 			}
@@ -699,6 +699,18 @@ func (c *voiceCtl) watch() {
 			c.release()
 			c.idle()
 		}
+	}
+}
+
+// keepHalfSaid keeps what the user was still saying when the voice ends, after
+// what they were owed already.
+func (c *voiceCtl) keepHalfSaid(pcm []byte) {
+	c.rec = nil
+	if len(pcm) > trimLead {
+		pcm = pcm[trimLead:]
+	}
+	if audio.Voiced(pcm, voiceCaptureRate) {
+		c.p.said.add(heldWord{Note: audio.WAVBytes(audio.NormalizeGain(pcm), voiceCaptureRate), At: c.recAt, Cut: true})
 	}
 }
 

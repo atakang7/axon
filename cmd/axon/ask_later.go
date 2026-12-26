@@ -41,6 +41,7 @@ type patient struct {
 type heldWords struct {
 	Said   []heldWord `json:"said,omitempty"`
 	Answer []string   `json:"answers,omitempty"` // found, and not told yet
+	From   []string   `json:"from,omitempty"`    // what was handed over last, by name
 }
 
 type heldWord struct {
@@ -48,6 +49,8 @@ type heldWord struct {
 	Note []byte    `json:"note,omitempty"` // a voice note nobody has heard yet
 	For  string    `json:"for,omitempty"`  // what the note answers
 	At   time.Time `json:"at"`
+	// Cut means Axon ended while they were still talking.
+	Cut bool `json:"cut,omitempty"`
 	// Begun means something was being done about it.
 	Begun bool `json:"begun,omitempty"`
 }
@@ -59,6 +62,9 @@ const (
 )
 
 var askAgain = 15 * time.Second // doubled each time, up to askAgainMost
+
+// fromMost is how many names of what was handed over are remembered.
+const fromMost = 100
 
 const askAgainMost = 5 * time.Minute
 
@@ -194,7 +200,8 @@ func (p *patient) KeepNote(ogg []byte, about string, why error) string {
 }
 
 // ServeHTTP is for the voice, which talks to the user in a process of its own.
-// POST holds what it got no answer to. DELETE gives everything held back to it,
+// POST holds what it got no answer to; with ?from=NAME it may be sent again, and
+// is held once. DELETE gives everything held back to it,
 // to answer together with what the user says now.
 func (p *patient) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
@@ -204,7 +211,16 @@ func (p *patient) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, `expected [{"text": "...", "at": "..."}]`, http.StatusBadRequest)
 			return
 		}
-		if err := p.change(func(k *heldWords) { k.Said = append(k.Said, said...) }); err != nil {
+		from := r.URL.Query().Get("from")
+		if err := p.change(func(k *heldWords) {
+			if from != "" {
+				if slices.Contains(k.From, from) {
+					return
+				}
+				k.From = append(slices.Clone(k.From[max(0, len(k.From)-fromMost+1):]), from)
+			}
+			k.Said = append(k.Said, said...)
+		}); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
@@ -227,14 +243,14 @@ func (p *patient) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // heldThere reaches the daemon's patient from another process.
-func heldThere(ctx context.Context, method string, say []heldWord) ([]heldWord, error) {
+func heldThere(ctx context.Context, method, query string, say []heldWord) ([]heldWord, error) {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	body, err := json.Marshal(say)
 	if err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, method, localControlClient().BaseURL+"/v1/feedback/held", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, method, localControlClient().BaseURL+"/v1/feedback/held"+query, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
@@ -271,6 +287,10 @@ func (p *patient) answer(ctx context.Context, held []heldWord) (string, error) {
 	return p.think(ctx, inOne(held))
 }
 
+// halfSaid goes after words whose end nobody heard: half a wish can mean the
+// opposite of the whole one.
+const halfSaid = " [They were cut off here, in the middle of talking: the end is missing. Change nothing because of this one. Tell them how far you heard them, and ask how it goes on.]"
+
 // hearAll writes out what is still sound. After an error held is as it was.
 func hearAll(ctx context.Context, held []heldWord, hear func(context.Context, []byte) (string, error)) error {
 	texts := make([]string, len(held))
@@ -287,6 +307,9 @@ func hearAll(ctx context.Context, held []heldWord, hear func(context.Context, []
 		}
 		if s.For != "" {
 			texts[i] += " (this answers " + s.For + ")"
+		}
+		if s.Cut {
+			texts[i] += halfSaid
 		}
 	}
 	for i, text := range texts {

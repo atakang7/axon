@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -44,6 +46,17 @@ func (s *saidFile) hold(words ...heldWord) {
 	s.save()
 }
 
+// add puts one more thing the user said after what is being answered.
+func (s *saidFile) add(w heldWord) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	words := append(slices.Clone(s.words), w)
+	s.mu.Unlock()
+	s.hold(words...)
+}
+
 // begin is called before the first thing is done about it, so that it is not
 // done again from the start.
 func (s *saidFile) begin() {
@@ -74,7 +87,9 @@ func (s *saidFile) left() []string {
 	return files
 }
 
-// handOver gives those to the daemon, however long that takes to be there.
+// handOver gives those to the daemon, however long that takes to be there. Each
+// goes with its name, so that one that is sent twice, because the answer got
+// lost or the power went before the file did, is done once.
 func handOver(ctx context.Context, files []string) {
 	for wait := askAgain; len(files) > 0; {
 		words, err := atomicfile.Load[[]heldWord](files[0])
@@ -83,7 +98,7 @@ func handOver(ctx context.Context, files []string) {
 			continue
 		}
 		if len(*words) > 0 {
-			_, err = heldThere(ctx, http.MethodPost, *words)
+			_, err = heldThere(ctx, http.MethodPost, "?from="+url.QueryEscape(filepath.Base(files[0])), *words)
 		}
 		if err == nil {
 			_ = os.Remove(files[0])
