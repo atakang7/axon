@@ -1103,154 +1103,130 @@ body.simple .route-chip,
 body.simple .meter,
 body.simple .telemetry-btn { display: none; }
 
-/* ---------- Joyful, distinct studio themes (dark + light pairs) ---------- */
+/* ---------- Serious characteristic themes — tactile light + deep dark pairs ---------- */
 
-/* 1. Tokyo Night */
-body.vscode-dark[data-palette="tokyo"] {
-  --bg: #1a1b26; --sidebar-bg: #16161e; --surface-1: #24283b; --surface-2: #292e42; --surface-3: #343b58;
-  --user-box-bg: #22263a; --composer-bg: #1f2335; --composer-border: #414868; --pop: #24283b;
-  --line: #292e42; --line-strong: #414868; --hover: #292e42; --code-bg: #161722; --inline-code-bg: #24283b;
-  --fg: #c0caf5; --fg-2: #a9b1d6; --muted: #787c99; --faint: #565f89;
-  --accent: #7aa2f7; --accent-dim: rgba(122, 162, 247, 0.18); --focus: #7aa2f7; --send-bg: #7aa2f7; --send-fg: #15161e;
-  --ok: #9ece6a; --warn: #e0af68; --err: #f7768e; --add: #9ece6a; --del: #f7768e;
+/* 1. Bordeaux — Fine wine, oxblood & warm vintage cream */
+body.vscode-light[data-palette="bordeaux"] {
+  --bg: #f7f1ea; --sidebar-bg: #eee4d8; --surface-1: #fcf8f3; --surface-2: #e5d7c8; --surface-3: #dbc8b6;
+  --user-box-bg: #efe5da; --composer-bg: #fcf8f3; --composer-border: #bfa397; --pop: #fcf8f3;
+  --line: #dccbc0; --line-strong: #bfa397; --hover: #e5d7c8; --code-bg: #efe6dc; --inline-code-bg: #e7dbd0;
+  --fg: #261217; --fg-2: #4a2630; --muted: #754a54; --faint: #9a707a;
+  --accent: #721c2c; --accent-dim: rgba(114, 28, 44, 0.11); --focus: #721c2c; --send-bg: #721c2c; --send-fg: #fcf8f3;
+  --ok: #2d5e40; --warn: #9a6520; --err: #9e1b32; --add: #2d5e40; --del: #9e1b32;
 }
-body.vscode-light[data-palette="tokyo"] {
-  --bg: #e6e7ed; --sidebar-bg: #dcdfe8; --surface-1: #f4f5f9; --surface-2: #cfd4e2; --surface-3: #c2c9dc;
-  --user-box-bg: #eceef5; --composer-bg: #f4f5f9; --composer-border: #9aa3bd; --pop: #f4f5f9;
-  --line: #c6cbd9; --line-strong: #9aa3bd; --hover: #cfd4e2; --code-bg: #dfe2ec; --inline-code-bg: #d5dae7;
-  --fg: #1a1b26; --fg-2: #343b58; --muted: #565f89; --faint: #787c99;
-  --accent: #34548a; --accent-dim: rgba(52, 84, 138, 0.12); --focus: #34548a; --send-bg: #34548a; --send-fg: #ffffff;
-  --ok: #33635c; --warn: #8f5e15; --err: #8c4351; --add: #33635c; --del: #8c4351;
-}
-
-/* 2. Cyberpunk — sharp angular neon */
-body.vscode-dark[data-palette="cyber"] {
-  --bg: #0d0618; --sidebar-bg: #130922; --surface-1: #1c0f30; --surface-2: #271542; --surface-3: #351c59;
-  --user-box-bg: #1a0d2e; --composer-bg: #150a26; --composer-border: #ff2a85; --pop: #1c0f30;
-  --line: #341957; --line-strong: #ff2a85; --hover: #271542; --code-bg: #0a0412; --inline-code-bg: #24123d;
-  --fg: #f8f5ff; --fg-2: #d8ccf2; --muted: #a38ec9; --faint: #745c9e;
-  --accent: #fcee0a; --accent-dim: rgba(252, 238, 10, 0.16); --focus: #00f0ff; --send-bg: #fcee0a; --send-fg: #090410;
-  --ok: #39ff14; --warn: #fcee0a; --err: #ff2a85; --add: #39ff14; --del: #ff2a85;
-  --r-xs: 0px; --r-sm: 1px; --r-md: 2px;
-}
-body.vscode-light[data-palette="cyber"] {
-  --bg: #faf5ff; --sidebar-bg: #f3e8ff; --surface-1: #ffffff; --surface-2: #ead5ff; --surface-3: #dfc0ff;
-  --user-box-bg: #f5ecff; --composer-bg: #ffffff; --composer-border: #db2777; --pop: #ffffff;
-  --line: #d8b4fe; --line-strong: #db2777; --hover: #ead5ff; --code-bg: #f1e6fe; --inline-code-bg: #ead5ff;
-  --fg: #1a092e; --fg-2: #3b1764; --muted: #6b21a8; --faint: #9333ea;
-  --accent: #db2777; --accent-dim: rgba(219, 39, 119, 0.12); --focus: #db2777; --send-bg: #db2777; --send-fg: #ffffff;
-  --ok: #15803d; --warn: #ca8a04; --err: #e11d48; --add: #15803d; --del: #e11d48;
-  --r-xs: 0px; --r-sm: 1px; --r-md: 2px;
+body.vscode-dark[data-palette="bordeaux"] {
+  --bg: #160b0f; --sidebar-bg: #1e0f14; --surface-1: #27141b; --surface-2: #321a23; --surface-3: #3e212c;
+  --user-box-bg: #231218; --composer-bg: #201016; --composer-border: #572e3c; --pop: #27141b;
+  --line: #361c25; --line-strong: #572e3c; --hover: #321a23; --code-bg: #12080c; --inline-code-bg: #29151c;
+  --fg: #f3e8e2; --fg-2: #d6c0b8; --muted: #a38288; --faint: #785960;
+  --accent: #c94a5f; --accent-dim: rgba(201, 74, 95, 0.18); --focus: #c94a5f; --send-bg: #c94a5f; --send-fg: #18070b;
+  --ok: #6ca87d; --warn: #d4a373; --err: #e05a6d; --add: #6ca87d; --del: #e05a6d;
 }
 
-/* 3. Catppuccin Mocha / Latte — cozy velvet pastel */
-body.vscode-dark[data-palette="catppuccin"] {
-  --bg: #1e1e2e; --sidebar-bg: #181825; --surface-1: #313244; --surface-2: #3b3d52; --surface-3: #45475a;
-  --user-box-bg: #28283d; --composer-bg: #252538; --composer-border: #585b70; --pop: #313244;
-  --line: #313244; --line-strong: #585b70; --hover: #3b3d52; --code-bg: #181825; --inline-code-bg: #313244;
-  --fg: #cdd6f4; --fg-2: #bac2de; --muted: #a6adc8; --faint: #7f849c;
-  --accent: #cba6f7; --accent-dim: rgba(203, 166, 247, 0.18); --focus: #cba6f7; --send-bg: #cba6f7; --send-fg: #11111b;
-  --ok: #a6e3a1; --warn: #f9e2af; --err: #f38ba8; --add: #a6e3a1; --del: #f38ba8;
-  --r-xs: 4px; --r-sm: 6px; --r-md: 8px;
+/* 2. Matcha — Kyoto ceremonial forest green & natural washi paper */
+body.vscode-light[data-palette="matcha"] {
+  --bg: #f2f2e8; --sidebar-bg: #e6e8da; --surface-1: #f8f8f0; --surface-2: #dce0ce; --surface-3: #cfd5be;
+  --user-box-bg: #e8ebde; --composer-bg: #f8f8f0; --composer-border: #a7b497; --pop: #f8f8f0;
+  --line: #cfd6c2; --line-strong: #a7b497; --hover: #dce0ce; --code-bg: #e7eadc; --inline-code-bg: #dfe3d2;
+  --fg: #16231b; --fg-2: #2d4234; --muted: #526959; --faint: #778e7e;
+  --accent: #2b593f; --accent-dim: rgba(43, 89, 63, 0.11); --focus: #2b593f; --send-bg: #2b593f; --send-fg: #f8f8f0;
+  --ok: #2b593f; --warn: #8c6d3f; --err: #a3342c; --add: #2b593f; --del: #a3342c;
 }
-body.vscode-light[data-palette="catppuccin"] {
-  --bg: #eff1f5; --sidebar-bg: #e6e9ef; --surface-1: #ffffff; --surface-2: #dce0e8; --surface-3: #ccd0da;
-  --user-box-bg: #e6e9ef; --composer-bg: #ffffff; --composer-border: #9ca0b0; --pop: #ffffff;
-  --line: #ccd0da; --line-strong: #9ca0b0; --hover: #dce0e8; --code-bg: #e6e9ef; --inline-code-bg: #dce0e8;
-  --fg: #4c4f69; --fg-2: #5c5f77; --muted: #6c6f85; --faint: #8c8fa1;
-  --accent: #8839ef; --accent-dim: rgba(136, 57, 239, 0.12); --focus: #8839ef; --send-bg: #8839ef; --send-fg: #ffffff;
-  --ok: #40a02b; --warn: #df8e1d; --err: #d20f39; --add: #40a02b; --del: #d20f39;
-  --r-xs: 4px; --r-sm: 6px; --r-md: 8px;
+body.vscode-dark[data-palette="matcha"] {
+  --bg: #0e1511; --sidebar-bg: #131d17; --surface-1: #1a2720; --surface-2: #22332a; --surface-3: #2b4035;
+  --user-box-bg: #17231c; --composer-bg: #141f19; --composer-border: #395445; --pop: #1a2720;
+  --line: #23352b; --line-strong: #395445; --hover: #22332a; --code-bg: #0a100d; --inline-code-bg: #1b2921;
+  --fg: #e7ede6; --fg-2: #c0cfc2; --muted: #869c8b; --faint: #5d7362;
+  --accent: #6ca87d; --accent-dim: rgba(108, 168, 125, 0.17); --focus: #6ca87d; --send-bg: #6ca87d; --send-fg: #0a140e;
+  --ok: #6ca87d; --warn: #c8a96e; --err: #d96b62; --add: #6ca87d; --del: #d96b62;
 }
 
-/* 4. Gruvbox — warm roasted espresso & burnt orange */
-body.vscode-dark[data-palette="gruvbox"] {
-  --bg: #282828; --sidebar-bg: #1d2021; --surface-1: #3c3836; --surface-2: #46413e; --surface-3: #504945;
-  --user-box-bg: #32302f; --composer-bg: #32302f; --composer-border: #665c54; --pop: #3c3836;
-  --line: #3c3836; --line-strong: #665c54; --hover: #46413e; --code-bg: #1d2021; --inline-code-bg: #3c3836;
-  --fg: #ebdbb2; --fg-2: #d5c4a1; --muted: #a89984; --faint: #7c6f64;
-  --accent: #fe8019; --accent-dim: rgba(254, 128, 25, 0.18); --focus: #fabd2f; --send-bg: #fe8019; --send-fg: #1d2021;
-  --ok: #b8bb26; --warn: #fabd2f; --err: #fb4934; --add: #b8bb26; --del: #fb4934;
+/* 3. Prussian — Maritime navy ink, antique brass & heavy cotton paper */
+body.vscode-light[data-palette="prussian"] {
+  --bg: #f1f3f6; --sidebar-bg: #e4e8ef; --surface-1: #f8f9fb; --surface-2: #d8dfe9; --surface-3: #cbd4e2;
+  --user-box-bg: #e6ebf2; --composer-bg: #f8f9fb; --composer-border: #a2b0c6; --pop: #f8f9fb;
+  --line: #cdd5e0; --line-strong: #a2b0c6; --hover: #d8dfe9; --code-bg: #e6eaf1; --inline-code-bg: #dce2ec;
+  --fg: #101b2d; --fg-2: #273954; --muted: #4e6280; --faint: #7487a4;
+  --accent: #1b3b6f; --accent-dim: rgba(27, 59, 111, 0.11); --focus: #1b3b6f; --send-bg: #1b3b6f; --send-fg: #f8f9fb;
+  --ok: #256348; --warn: #9a7438; --err: #9e2a2b; --add: #256348; --del: #9e2a2b;
 }
-body.vscode-light[data-palette="gruvbox"] {
-  --bg: #fbf1c7; --sidebar-bg: #f2e5bc; --surface-1: #fff9e2; --surface-2: #ebdbb2; --surface-3: #d5c4a1;
-  --user-box-bg: #f2e5bc; --composer-bg: #fff9e2; --composer-border: #a89984; --pop: #fff9e2;
-  --line: #d5c4a1; --line-strong: #a89984; --hover: #ebdbb2; --code-bg: #f2e5bc; --inline-code-bg: #ebdbb2;
-  --fg: #282828; --fg-2: #3c3836; --muted: #665c54; --faint: #7c6f64;
-  --accent: #af3a03; --accent-dim: rgba(175, 58, 3, 0.12); --focus: #af3a03; --send-bg: #af3a03; --send-fg: #fbf1c7;
-  --ok: #79740e; --warn: #b57614; --err: #9d0006; --add: #79740e; --del: #9d0006;
-}
-
-/* 5. Dracula — vampire slate, orchid & pink */
-body.vscode-dark[data-palette="dracula"] {
-  --bg: #282a36; --sidebar-bg: #21222c; --surface-1: #343746; --surface-2: #3e4154; --surface-3: #44475a;
-  --user-box-bg: #313442; --composer-bg: #2f3240; --composer-border: #6272a4; --pop: #343746;
-  --line: #3b3e52; --line-strong: #6272a4; --hover: #3e4154; --code-bg: #21222c; --inline-code-bg: #343746;
-  --fg: #f8f8f2; --fg-2: #e2e4f0; --muted: #98a2c7; --faint: #6272a4;
-  --accent: #bd93f9; --accent-dim: rgba(189, 147, 249, 0.18); --focus: #ff79c6; --send-bg: #bd93f9; --send-fg: #1e1f29;
-  --ok: #50fa7b; --warn: #ffb86c; --err: #ff5555; --add: #50fa7b; --del: #ff5555;
-}
-body.vscode-light[data-palette="dracula"] {
-  --bg: #f8f7fc; --sidebar-bg: #efedf8; --surface-1: #ffffff; --surface-2: #e5e1f5; --surface-3: #d9d3f0;
-  --user-box-bg: #f0edf9; --composer-bg: #ffffff; --composer-border: #a799d4; --pop: #ffffff;
-  --line: #dad4ee; --line-strong: #a799d4; --hover: #e5e1f5; --code-bg: #f1eef9; --inline-code-bg: #e5e1f5;
-  --fg: #1f1d2e; --fg-2: #3e3a59; --muted: #625d82; --faint: #8882a6;
-  --accent: #7c3aed; --accent-dim: rgba(124, 58, 237, 0.12); --focus: #7c3aed; --send-bg: #7c3aed; --send-fg: #ffffff;
-  --ok: #15803d; --warn: #b45309; --err: #dc2626; --add: #15803d; --del: #dc2626;
+body.vscode-dark[data-palette="prussian"] {
+  --bg: #0d1421; --sidebar-bg: #121b2d; --surface-1: #18243b; --surface-2: #20304d; --surface-3: #293d61;
+  --user-box-bg: #162136; --composer-bg: #131e31; --composer-border: #374f78; --pop: #18243b;
+  --line: #22324f; --line-strong: #374f78; --hover: #20304d; --code-bg: #090f1a; --inline-code-bg: #1a2740;
+  --fg: #e7edf6; --fg-2: #bfd0e6; --muted: #8298b8; --faint: #5a7091;
+  --accent: #6899dc; --accent-dim: rgba(104, 153, 220, 0.18); --focus: #6899dc; --send-bg: #6899dc; --send-fg: #091221;
+  --ok: #64ad89; --warn: #d4a95a; --err: #dc6868; --add: #64ad89; --del: #dc6868;
 }
 
-/* 6. Outrun Sunset — twilight plum & molten gold */
-body.vscode-dark[data-palette="sunset"] {
-  --bg: #1a0f28; --sidebar-bg: #130a1e; --surface-1: #28173d; --surface-2: #331e4d; --surface-3: #402660;
-  --user-box-bg: #241438; --composer-bg: #221335; --composer-border: #ff4d8d; --pop: #28173d;
-  --line: #3a2257; --line-strong: #ff4d8d; --hover: #331e4d; --code-bg: #140b20; --inline-code-bg: #28173d;
-  --fg: #fff4ec; --fg-2: #e8d3e3; --muted: #b694bd; --faint: #856391;
-  --accent: #ff6b35; --accent-dim: rgba(255, 107, 53, 0.18); --focus: #ffd166; --send-bg: #ff6b35; --send-fg: #140804;
-  --ok: #06d6a0; --warn: #ffd166; --err: #ff4d6d; --add: #06d6a0; --del: #ff4d6d;
+/* 4. Terracotta — Tuscan sienna clay, warm limestone & espresso */
+body.vscode-light[data-palette="terracotta"] {
+  --bg: #f6efe8; --sidebar-bg: #ebe0d4; --surface-1: #fbf6f1; --surface-2: #e2d3c3; --surface-3: #d7c4b0;
+  --user-box-bg: #ede2d6; --composer-bg: #fbf6f1; --composer-border: #baa18b; --pop: #fbf6f1;
+  --line: #dac9b8; --line-strong: #baa18b; --hover: #e2d3c3; --code-bg: #ede3d8; --inline-code-bg: #e5d7c8;
+  --fg: #291b14; --fg-2: #4c3327; --muted: #785848; --faint: #9c7d6d;
+  --accent: #a64226; --accent-dim: rgba(166, 66, 38, 0.11); --focus: #a64226; --send-bg: #a64226; --send-fg: #fbf6f1;
+  --ok: #3c6644; --warn: #996528; --err: #9c2b23; --add: #3c6644; --del: #9c2b23;
 }
-body.vscode-light[data-palette="sunset"] {
-  --bg: #fff8f3; --sidebar-bg: #ffefe5; --surface-1: #ffffff; --surface-2: #ffe3d1; --surface-3: #ffd4ba;
-  --user-box-bg: #fff1e8; --composer-bg: #ffffff; --composer-border: #e8a47e; --pop: #ffffff;
-  --line: #f5d5c1; --line-strong: #e8a47e; --hover: #ffe3d1; --code-bg: #fef0e6; --inline-code-bg: #ffe3d1;
-  --fg: #26121b; --fg-2: #52293b; --muted: #824d63; --faint: #a8758a;
-  --accent: #ea580c; --accent-dim: rgba(234, 88, 12, 0.12); --focus: #ea580c; --send-bg: #ea580c; --send-fg: #ffffff;
-  --ok: #059669; --warn: #d97706; --err: #e11d48; --add: #059669; --del: #e11d48;
-}
-
-/* 7. Nordic Aurora — polar slate & aurora ice */
-body.vscode-dark[data-palette="nord"] {
-  --bg: #2e3440; --sidebar-bg: #272c36; --surface-1: #3b4252; --surface-2: #434c5e; --surface-3: #4c566a;
-  --user-box-bg: #353c4a; --composer-bg: #353c4a; --composer-border: #5e6a82; --pop: #3b4252;
-  --line: #3f4758; --line-strong: #5e6a82; --hover: #434c5e; --code-bg: #272c36; --inline-code-bg: #3b4252;
-  --fg: #eceff4; --fg-2: #d8dee9; --muted: #9aa7bd; --faint: #74829c;
-  --accent: #88c0d0; --accent-dim: rgba(136, 192, 208, 0.18); --focus: #88c0d0; --send-bg: #88c0d0; --send-fg: #1e232b;
-  --ok: #a3be8c; --warn: #ebcb8b; --err: #bf616a; --add: #a3be8c; --del: #bf616a;
-}
-body.vscode-light[data-palette="nord"] {
-  --bg: #eceff4; --sidebar-bg: #e5e9f0; --surface-1: #ffffff; --surface-2: #d8dee9; --surface-3: #cbd3e1;
-  --user-box-bg: #e5e9f0; --composer-bg: #ffffff; --composer-border: #9aa7bd; --pop: #ffffff;
-  --line: #cfd6e3; --line-strong: #9aa7bd; --hover: #d8dee9; --code-bg: #e5e9f0; --inline-code-bg: #d8dee9;
-  --fg: #2e3440; --fg-2: #3b4252; --muted: #4c566a; --faint: #74829c;
-  --accent: #5e81ac; --accent-dim: rgba(94, 129, 172, 0.12); --focus: #5e81ac; --send-bg: #5e81ac; --send-fg: #ffffff;
-  --ok: #4d7c58; --warn: #b45309; --err: #bf616a; --add: #4d7c58; --del: #bf616a;
+body.vscode-dark[data-palette="terracotta"] {
+  --bg: #17110e; --sidebar-bg: #201713; --surface-1: #2a1e19; --surface-2: #362720; --surface-3: #443128;
+  --user-box-bg: #261b16; --composer-bg: #221814; --composer-border: #594034; --pop: #2a1e19;
+  --line: #382820; --line-strong: #594034; --hover: #362720; --code-bg: #120d0a; --inline-code-bg: #2d201a;
+  --fg: #f3e9e0; --fg-2: #d4c0b0; --muted: #a18878; --faint: #766052;
+  --accent: #db6e4c; --accent-dim: rgba(219, 110, 76, 0.18); --focus: #db6e4c; --send-bg: #db6e4c; --send-fg: #1a0b06;
+  --ok: #78a878; --warn: #c9a67d; --err: #e05c4f; --add: #78a878; --del: #e05c4f;
 }
 
-/* 8. Matrix CRT — phosphor green & sharp CRT */
-body.vscode-dark[data-palette="matrix"] {
-  --bg: #040d07; --sidebar-bg: #06140b; --surface-1: #0a2112; --surface-2: #0f2e1a; --surface-3: #153d23;
-  --user-box-bg: #091d10; --composer-bg: #07190d; --composer-border: #1e6b3a; --pop: #0a2112;
-  --line: #123820; --line-strong: #1e6b3a; --hover: #0f2e1a; --code-bg: #030a05; --inline-code-bg: #0a2112;
-  --fg: #d6ffe3; --fg-2: #9bf2b9; --muted: #55a872; --faint: #35754b;
-  --accent: #00ff66; --accent-dim: rgba(0, 255, 102, 0.16); --focus: #ccff00; --send-bg: #00ff66; --send-fg: #021208;
-  --ok: #00ff66; --warn: #ccff00; --err: #ff4d4d; --add: #00ff66; --del: #ff4d4d;
-  --r-xs: 1px; --r-sm: 2px; --r-md: 3px;
+/* 5. Espresso — Aged cognac leather, dark walnut & warm parchment */
+body.vscode-light[data-palette="espresso"] {
+  --bg: #f4ede2; --sidebar-bg: #e8dccb; --surface-1: #faf5ec; --surface-2: #dfd0ba; --surface-3: #d4c1a7;
+  --user-box-bg: #ebe0cf; --composer-bg: #faf5ec; --composer-border: #b59e80; --pop: #faf5ec;
+  --line: #d6c5ad; --line-strong: #b59e80; --hover: #dfd0ba; --code-bg: #ebe0d0; --inline-code-bg: #e3d5c0;
+  --fg: #231810; --fg-2: #463222; --muted: #705742; --faint: #967c66;
+  --accent: #8a4b16; --accent-dim: rgba(138, 75, 22, 0.12); --focus: #8a4b16; --send-bg: #8a4b16; --send-fg: #faf5ec;
+  --ok: #3a6642; --warn: #9a6520; --err: #9c2f24; --add: #3a6642; --del: #9c2f24;
 }
-body.vscode-light[data-palette="matrix"] {
-  --bg: #f2fdf5; --sidebar-bg: #e4f8ea; --surface-1: #ffffff; --surface-2: #d3f2dd; --surface-3: #bfeacc;
-  --user-box-bg: #e5f9eb; --composer-bg: #ffffff; --composer-border: #72c48e; --pop: #ffffff;
-  --line: #bce3c8; --line-strong: #72c48e; --hover: #d3f2dd; --code-bg: #eaf9ee; --inline-code-bg: #d3f2dd;
-  --fg: #052e16; --fg-2: #14532d; --muted: #2f7a4b; --faint: #559c6f;
-  --accent: #15803d; --accent-dim: rgba(21, 128, 61, 0.12); --focus: #15803d; --send-bg: #15803d; --send-fg: #ffffff;
-  --ok: #15803d; --warn: #ca8a04; --err: #dc2626; --add: #15803d; --del: #dc2626;
-  --r-xs: 1px; --r-sm: 2px; --r-md: 3px;
+body.vscode-dark[data-palette="espresso"] {
+  --bg: #140f0b; --sidebar-bg: #1c1510; --surface-1: #261d16; --surface-2: #31251c; --surface-3: #3d2f24;
+  --user-box-bg: #221a14; --composer-bg: #1f1712; --composer-border: #544030; --pop: #261d16;
+  --line: #33271d; --line-strong: #544030; --hover: #31251c; --code-bg: #100c08; --inline-code-bg: #291f17;
+  --fg: #f0e6d8; --fg-2: #cfbeaa; --muted: #9c8873; --faint: #73614e;
+  --accent: #d48842; --accent-dim: rgba(212, 136, 66, 0.18); --focus: #d48842; --send-bg: #d48842; --send-fg: #170d05;
+  --ok: #7eab7b; --warn: #c4a273; --err: #de6456; --add: #7eab7b; --del: #de6456;
+}
+
+/* 6. Aubergine — Imperial fig, smoked plum & cool alabaster */
+body.vscode-light[data-palette="aubergine"] {
+  --bg: #f5f2f7; --sidebar-bg: #eae4ef; --surface-1: #fbf9fc; --surface-2: #dfd6e7; --surface-3: #d3c6de;
+  --user-box-bg: #ece5f2; --composer-bg: #fbf9fc; --composer-border: #b4a1c4; --pop: #fbf9fc;
+  --line: #d6cbe0; --line-strong: #b4a1c4; --hover: #dfd6e7; --code-bg: #ebe5f0; --inline-code-bg: #e2d9ea;
+  --fg: #1f1428; --fg-2: #3f2b4f; --muted: #68517a; --faint: #8d769e;
+  --accent: #5c2d6e; --accent-dim: rgba(92, 45, 110, 0.11); --focus: #5c2d6e; --send-bg: #5c2d6e; --send-fg: #fbf9fc;
+  --ok: #2f664b; --warn: #8c6528; --err: #a32645; --add: #2f664b; --del: #a32645;
+}
+body.vscode-dark[data-palette="aubergine"] {
+  --bg: #140e1a; --sidebar-bg: #1b1324; --surface-1: #241a30; --surface-2: #2f223e; --surface-3: #3b2b4e;
+  --user-box-bg: #21172c; --composer-bg: #1e1528; --composer-border: #513b69; --pop: #241a30;
+  --line: #322442; --line-strong: #513b69; --hover: #2f223e; --code-bg: #100a15; --inline-code-bg: #271c34;
+  --fg: #efe9f5; --fg-2: #cdc0db; --muted: #9986ad; --faint: #6e5c82;
+  --accent: #b37fd1; --accent-dim: rgba(179, 127, 209, 0.18); --focus: #b37fd1; --send-bg: #b37fd1; --send-fg: #160a1f;
+  --ok: #6cad8c; --warn: #c7a978; --err: #e05c7a; --add: #6cad8c; --del: #e05c7a;
+}
+
+/* 7. Verdigris — Architectural petrol teal, burnished copper & mineral mist */
+body.vscode-light[data-palette="slate"] {
+  --bg: #eef4f4; --sidebar-bg: #e0eaeb; --surface-1: #f7fafa; --surface-2: #d3e1e3; --surface-3: #c5d6d9;
+  --user-box-bg: #e3eded; --composer-bg: #f7fafa; --composer-border: #9bb5b8; --pop: #f7fafa;
+  --line: #c7d8da; --line-strong: #9bb5b8; --hover: #d3e1e3; --code-bg: #e2ecec; --inline-code-bg: #d7e4e5;
+  --fg: #112326; --fg-2: #264348; --muted: #4b6b70; --faint: #719196;
+  --accent: #1b5e63; --accent-dim: rgba(27, 94, 99, 0.11); --focus: #1b5e63; --send-bg: #1b5e63; --send-fg: #f7fafa;
+  --ok: #25664b; --warn: #9c5a3c; --err: #a3332d; --add: #25664b; --del: #a3332d;
+}
+body.vscode-dark[data-palette="slate"] {
+  --bg: #0d1618; --sidebar-bg: #121f22; --surface-1: #18292d; --surface-2: #20363b; --surface-3: #28444a;
+  --user-box-bg: #16262a; --composer-bg: #142226; --composer-border: #385961; --pop: #18292d;
+  --line: #22383d; --line-strong: #385961; --hover: #20363b; --code-bg: #091113; --inline-code-bg: #1b2e33;
+  --fg: #e5f0f1; --fg-2: #bcd1d4; --muted: #809fa3; --faint: #58767a;
+  --accent: #4fa8ad; --accent-dim: rgba(79, 168, 173, 0.18); --focus: #4fa8ad; --send-bg: #4fa8ad; --send-fg: #081517;
+  --ok: #62ad89; --warn: #d48b66; --err: #de665b; --add: #62ad89; --del: #de665b;
 }

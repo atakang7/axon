@@ -14,33 +14,31 @@ type ThemeInfo struct {
 	Description string
 }
 
-// palette defines a complete visual identity for the TUI — not just text hues,
-// but solid badge surfaces, border geometry, and signature glyphs so each theme
-// feels like a genuinely different, joyful studio environment.
+// palette defines a serious, characteristic visual identity for both light
+// and dark terminals — fine wine, washi matcha, Prussian ink, Tuscan sienna,
+// aged cognac, imperial aubergine, petrol verdigris, and gallery graphite.
 type palette struct {
 	info ThemeInfo
 
-	// Surface & pill colors
-	surface   lipgloss.AdaptiveColor // subtle dark/light pill background
-	pillFg    lipgloss.AdaptiveColor // high-contrast text on solid accent pills
-	brand     lipgloss.AdaptiveColor // signature accent (banner pill, user mark, busy border)
-	accent2   lipgloss.AdaptiveColor // secondary vivid accent (thinking/info pills, routes)
-	user      lipgloss.AdaptiveColor // user prompt text
-	assistant lipgloss.AdaptiveColor // assistant prose (high legibility)
-	reasoning lipgloss.AdaptiveColor // recessed thinking prose
-	tool      lipgloss.AdaptiveColor // tool name
-	toolRail  lipgloss.AdaptiveColor // tool card vertical rail
-	toolArgs  lipgloss.AdaptiveColor // tool args & output preview
-	ok        lipgloss.AdaptiveColor // success, cache hit, completed plan
-	warn      lipgloss.AdaptiveColor // warnings, elevated context, ZDR
-	bad       lipgloss.AdaptiveColor // errors, critical context
-	pruner    lipgloss.AdaptiveColor // checkpoint / brother voice
-	plan      lipgloss.AdaptiveColor // active plan step
-	cost      lipgloss.AdaptiveColor // cost readout
-	muted     lipgloss.AdaptiveColor // secondary labels
-	faint     lipgloss.AdaptiveColor // idle borders, separators
+	surface   lipgloss.AdaptiveColor
+	pillFg    lipgloss.AdaptiveColor
+	brand     lipgloss.AdaptiveColor
+	accent2   lipgloss.AdaptiveColor
+	user      lipgloss.AdaptiveColor
+	assistant lipgloss.AdaptiveColor
+	reasoning lipgloss.AdaptiveColor
+	tool      lipgloss.AdaptiveColor
+	toolRail  lipgloss.AdaptiveColor
+	toolArgs  lipgloss.AdaptiveColor
+	ok        lipgloss.AdaptiveColor
+	warn      lipgloss.AdaptiveColor
+	bad       lipgloss.AdaptiveColor
+	pruner    lipgloss.AdaptiveColor
+	plan      lipgloss.AdaptiveColor
+	cost      lipgloss.AdaptiveColor
+	muted     lipgloss.AdaptiveColor
+	faint     lipgloss.AdaptiveColor
 
-	// Geometry & glyphs
 	border       lipgloss.Border
 	promptGlyph  string
 	toolHead     string
@@ -51,28 +49,28 @@ type palette struct {
 var themePalettes = []palette{
 	{
 		info: ThemeInfo{
-			Name:        "tokyo",
-			Tagline:     "Tokyo Night Neon",
-			Description: "Midnight indigo pills, neon violet, electric cyan & sakura highlights",
+			Name:        "bordeaux",
+			Tagline:     "Bordeaux & Cream",
+			Description: "Fine oxblood wine, vintage cream & antique champagne",
 		},
-		surface:      lipgloss.AdaptiveColor{Light: "#E2E8F0", Dark: "#1F2335"},
-		pillFg:       lipgloss.AdaptiveColor{Light: "#FFFFFF", Dark: "#15161E"},
-		brand:        lipgloss.AdaptiveColor{Light: "#34548A", Dark: "#7AA2F7"},
-		accent2:      lipgloss.AdaptiveColor{Light: "#5A4A78", Dark: "#BB9AF7"},
-		user:         lipgloss.AdaptiveColor{Light: "#8C4351", Dark: "#FF9E64"},
-		assistant:    lipgloss.AdaptiveColor{Light: "#1A1B26", Dark: "#D5DDF5"},
-		reasoning:    lipgloss.AdaptiveColor{Light: "#6C7086", Dark: "#737AA2"},
-		tool:         lipgloss.AdaptiveColor{Light: "#0F4B6E", Dark: "#7DCFFF"},
-		toolRail:     lipgloss.AdaptiveColor{Light: "#2AC3DE", Dark: "#2AC3DE"},
-		toolArgs:     lipgloss.AdaptiveColor{Light: "#343B58", Dark: "#A9B1D6"},
-		ok:           lipgloss.AdaptiveColor{Light: "#33635C", Dark: "#9ECE6A"},
-		warn:         lipgloss.AdaptiveColor{Light: "#8F5E15", Dark: "#E0AF68"},
-		bad:          lipgloss.AdaptiveColor{Light: "#8C4351", Dark: "#F7768E"},
-		pruner:       lipgloss.AdaptiveColor{Light: "#5A4A78", Dark: "#BB9AF7"},
-		plan:         lipgloss.AdaptiveColor{Light: "#0F766E", Dark: "#73DACA"},
-		cost:         lipgloss.AdaptiveColor{Light: "#33635C", Dark: "#9ECE6A"},
-		muted:        lipgloss.AdaptiveColor{Light: "#565A6E", Dark: "#787C99"},
-		faint:        lipgloss.AdaptiveColor{Light: "#9699A3", Dark: "#3B4261"},
+		surface:      lipgloss.AdaptiveColor{Light: "#EEE4D8", Dark: "#27141B"},
+		pillFg:       lipgloss.AdaptiveColor{Light: "#FCF8F3", Dark: "#18070B"},
+		brand:        lipgloss.AdaptiveColor{Light: "#721C2C", Dark: "#C94A5F"},
+		accent2:      lipgloss.AdaptiveColor{Light: "#9E5260", Dark: "#D4A373"},
+		user:         lipgloss.AdaptiveColor{Light: "#721C2C", Dark: "#F5C6CE"},
+		assistant:    lipgloss.AdaptiveColor{Light: "#261217", Dark: "#F3E8E2"},
+		reasoning:    lipgloss.AdaptiveColor{Light: "#754A54", Dark: "#A38288"},
+		tool:         lipgloss.AdaptiveColor{Light: "#5B3A42", Dark: "#D4A373"},
+		toolRail:     lipgloss.AdaptiveColor{Light: "#9E5260", Dark: "#8F3849"},
+		toolArgs:     lipgloss.AdaptiveColor{Light: "#4A2630", Dark: "#D6C0B8"},
+		ok:           lipgloss.AdaptiveColor{Light: "#2D5E40", Dark: "#6CA87D"},
+		warn:         lipgloss.AdaptiveColor{Light: "#9A6520", Dark: "#D4A373"},
+		bad:          lipgloss.AdaptiveColor{Light: "#9E1B32", Dark: "#E05A6D"},
+		pruner:       lipgloss.AdaptiveColor{Light: "#6B2D5C", Dark: "#C284B5"},
+		plan:         lipgloss.AdaptiveColor{Light: "#2D5E40", Dark: "#7DB892"},
+		cost:         lipgloss.AdaptiveColor{Light: "#2D5E40", Dark: "#8BC49B"},
+		muted:        lipgloss.AdaptiveColor{Light: "#754A54", Dark: "#A38288"},
+		faint:        lipgloss.AdaptiveColor{Light: "#BFA397", Dark: "#572E3C"},
 		border:       lipgloss.RoundedBorder(),
 		promptGlyph:  "❯",
 		toolHead:     "▐",
@@ -81,58 +79,28 @@ var themePalettes = []palette{
 	},
 	{
 		info: ThemeInfo{
-			Name:        "cyber",
-			Tagline:     "Cyberpunk High-Voltage",
-			Description: "Laser yellow, neon magenta, electric cyan & sharp angular frames",
+			Name:        "matcha",
+			Tagline:     "Kyoto Matcha & Washi",
+			Description: "Ceremonial forest green, natural washi & bamboo gold",
 		},
-		surface:      lipgloss.AdaptiveColor{Light: "#F1F5F9", Dark: "#181024"},
-		pillFg:       lipgloss.AdaptiveColor{Light: "#FFFFFF", Dark: "#09060E"},
-		brand:        lipgloss.AdaptiveColor{Light: "#C026D3", Dark: "#FCEE0A"},
-		accent2:      lipgloss.AdaptiveColor{Light: "#DB2777", Dark: "#FF2A85"},
-		user:         lipgloss.AdaptiveColor{Light: "#BE185D", Dark: "#FF2A85"},
-		assistant:    lipgloss.AdaptiveColor{Light: "#0F172A", Dark: "#F8FAFC"},
-		reasoning:    lipgloss.AdaptiveColor{Light: "#6B21A8", Dark: "#A78BFA"},
-		tool:         lipgloss.AdaptiveColor{Light: "#0284C7", Dark: "#00F0FF"},
-		toolRail:     lipgloss.AdaptiveColor{Light: "#E11D48", Dark: "#FF2A85"},
-		toolArgs:     lipgloss.AdaptiveColor{Light: "#334155", Dark: "#D8E8F8"},
-		ok:           lipgloss.AdaptiveColor{Light: "#15803D", Dark: "#39FF14"},
-		warn:         lipgloss.AdaptiveColor{Light: "#CA8A04", Dark: "#FCEE0A"},
-		bad:          lipgloss.AdaptiveColor{Light: "#DC2626", Dark: "#FF3366"},
-		pruner:       lipgloss.AdaptiveColor{Light: "#9333EA", Dark: "#E879F9"},
-		plan:         lipgloss.AdaptiveColor{Light: "#0284C7", Dark: "#00F0FF"},
-		cost:         lipgloss.AdaptiveColor{Light: "#15803D", Dark: "#39FF14"},
-		muted:        lipgloss.AdaptiveColor{Light: "#475569", Dark: "#9D8EC4"},
-		faint:        lipgloss.AdaptiveColor{Light: "#94A3B8", Dark: "#4A2C6B"},
-		border:       lipgloss.ThickBorder(),
-		promptGlyph:  "▸",
-		toolHead:     "█",
-		toolRailChar: "┃",
-		toolTail:     "┗",
-	},
-	{
-		info: ThemeInfo{
-			Name:        "catppuccin",
-			Tagline:     "Catppuccin Mocha",
-			Description: "Cozy velvet mauve, peach, sky, mint & rosewater pastel joy",
-		},
-		surface:      lipgloss.AdaptiveColor{Light: "#E6E9EF", Dark: "#313244"},
-		pillFg:       lipgloss.AdaptiveColor{Light: "#FFFFFF", Dark: "#1E1E2E"},
-		brand:        lipgloss.AdaptiveColor{Light: "#8839EF", Dark: "#CBA6F7"},
-		accent2:      lipgloss.AdaptiveColor{Light: "#FE640B", Dark: "#FAB387"},
-		user:         lipgloss.AdaptiveColor{Light: "#D20F39", Dark: "#F5C2E7"},
-		assistant:    lipgloss.AdaptiveColor{Light: "#4C4F69", Dark: "#CDD6F4"},
-		reasoning:    lipgloss.AdaptiveColor{Light: "#7C7F93", Dark: "#9399B2"},
-		tool:         lipgloss.AdaptiveColor{Light: "#04A5E5", Dark: "#89DCEB"},
-		toolRail:     lipgloss.AdaptiveColor{Light: "#179299", Dark: "#94E2D5"},
-		toolArgs:     lipgloss.AdaptiveColor{Light: "#5C5F77", Dark: "#BAC2DE"},
-		ok:           lipgloss.AdaptiveColor{Light: "#40A02B", Dark: "#A6E3A1"},
-		warn:         lipgloss.AdaptiveColor{Light: "#DF8E1D", Dark: "#F9E2AF"},
-		bad:          lipgloss.AdaptiveColor{Light: "#D20F39", Dark: "#F38BA8"},
-		pruner:       lipgloss.AdaptiveColor{Light: "#EA76CB", Dark: "#F5C2E7"},
-		plan:         lipgloss.AdaptiveColor{Light: "#179299", Dark: "#94E2D5"},
-		cost:         lipgloss.AdaptiveColor{Light: "#40A02B", Dark: "#A6E3A1"},
-		muted:        lipgloss.AdaptiveColor{Light: "#6C6F85", Dark: "#A6ADC8"},
-		faint:        lipgloss.AdaptiveColor{Light: "#9CA0B0", Dark: "#585B70"},
+		surface:      lipgloss.AdaptiveColor{Light: "#E6E8DA", Dark: "#1A2720"},
+		pillFg:       lipgloss.AdaptiveColor{Light: "#F8F8F0", Dark: "#0A140E"},
+		brand:        lipgloss.AdaptiveColor{Light: "#2B593F", Dark: "#6CA87D"},
+		accent2:      lipgloss.AdaptiveColor{Light: "#8C6D3F", Dark: "#C8A96E"},
+		user:         lipgloss.AdaptiveColor{Light: "#1F4430", Dark: "#CBE8D2"},
+		assistant:    lipgloss.AdaptiveColor{Light: "#16231B", Dark: "#E7EDE6"},
+		reasoning:    lipgloss.AdaptiveColor{Light: "#526959", Dark: "#869C8B"},
+		tool:         lipgloss.AdaptiveColor{Light: "#6E542E", Dark: "#C8A96E"},
+		toolRail:     lipgloss.AdaptiveColor{Light: "#2B593F", Dark: "#487A58"},
+		toolArgs:     lipgloss.AdaptiveColor{Light: "#2D4234", Dark: "#C0CFC2"},
+		ok:           lipgloss.AdaptiveColor{Light: "#2B593F", Dark: "#6CA87D"},
+		warn:         lipgloss.AdaptiveColor{Light: "#8C6D3F", Dark: "#C8A96E"},
+		bad:          lipgloss.AdaptiveColor{Light: "#A3342C", Dark: "#D96B62"},
+		pruner:       lipgloss.AdaptiveColor{Light: "#5C4768", Dark: "#B192C2"},
+		plan:         lipgloss.AdaptiveColor{Light: "#2B593F", Dark: "#7DC291"},
+		cost:         lipgloss.AdaptiveColor{Light: "#2B593F", Dark: "#8BC49B"},
+		muted:        lipgloss.AdaptiveColor{Light: "#526959", Dark: "#869C8B"},
+		faint:        lipgloss.AdaptiveColor{Light: "#A7B497", Dark: "#395445"},
 		border:       lipgloss.RoundedBorder(),
 		promptGlyph:  "❯",
 		toolHead:     "▐",
@@ -141,28 +109,88 @@ var themePalettes = []palette{
 	},
 	{
 		info: ThemeInfo{
-			Name:        "gruvbox",
-			Tagline:     "Gruvbox Retro Craft",
-			Description: "Warm roasted coffee, burnt orange, mustard gold & double-line frames",
+			Name:        "prussian",
+			Tagline:     "Prussian Ink & Brass",
+			Description: "Maritime navy ink, antique brass & heavy cotton paper",
 		},
-		surface:      lipgloss.AdaptiveColor{Light: "#EBDBB2", Dark: "#3C3836"},
-		pillFg:       lipgloss.AdaptiveColor{Light: "#FBF1C7", Dark: "#1D2021"},
-		brand:        lipgloss.AdaptiveColor{Light: "#AF3A03", Dark: "#FE8019"},
-		accent2:      lipgloss.AdaptiveColor{Light: "#B57614", Dark: "#FABD2F"},
-		user:         lipgloss.AdaptiveColor{Light: "#9D0006", Dark: "#FABD2F"},
-		assistant:    lipgloss.AdaptiveColor{Light: "#282828", Dark: "#EBDBB2"},
-		reasoning:    lipgloss.AdaptiveColor{Light: "#7C6F64", Dark: "#A89984"},
-		tool:         lipgloss.AdaptiveColor{Light: "#076678", Dark: "#83A598"},
-		toolRail:     lipgloss.AdaptiveColor{Light: "#427B58", Dark: "#8EC07C"},
-		toolArgs:     lipgloss.AdaptiveColor{Light: "#504945", Dark: "#D5C4A1"},
-		ok:           lipgloss.AdaptiveColor{Light: "#79740E", Dark: "#B8BB26"},
-		warn:         lipgloss.AdaptiveColor{Light: "#B57614", Dark: "#FABD2F"},
-		bad:          lipgloss.AdaptiveColor{Light: "#9D0006", Dark: "#FB4934"},
-		pruner:       lipgloss.AdaptiveColor{Light: "#8F3F71", Dark: "#D3869B"},
-		plan:         lipgloss.AdaptiveColor{Light: "#427B58", Dark: "#8EC07C"},
-		cost:         lipgloss.AdaptiveColor{Light: "#79740E", Dark: "#B8BB26"},
-		muted:        lipgloss.AdaptiveColor{Light: "#665C54", Dark: "#A89984"},
-		faint:        lipgloss.AdaptiveColor{Light: "#A89984", Dark: "#665C54"},
+		surface:      lipgloss.AdaptiveColor{Light: "#E4E8EF", Dark: "#18243B"},
+		pillFg:       lipgloss.AdaptiveColor{Light: "#F8F9FB", Dark: "#091221"},
+		brand:        lipgloss.AdaptiveColor{Light: "#1B3B6F", Dark: "#6899DC"},
+		accent2:      lipgloss.AdaptiveColor{Light: "#9A7438", Dark: "#D4A95A"},
+		user:         lipgloss.AdaptiveColor{Light: "#1B3B6F", Dark: "#D4A95A"},
+		assistant:    lipgloss.AdaptiveColor{Light: "#101B2D", Dark: "#E7EDF6"},
+		reasoning:    lipgloss.AdaptiveColor{Light: "#4E6280", Dark: "#8298B8"},
+		tool:         lipgloss.AdaptiveColor{Light: "#7A5B28", Dark: "#D4A95A"},
+		toolRail:     lipgloss.AdaptiveColor{Light: "#1B3B6F", Dark: "#426CA8"},
+		toolArgs:     lipgloss.AdaptiveColor{Light: "#273954", Dark: "#BFD0E6"},
+		ok:           lipgloss.AdaptiveColor{Light: "#256348", Dark: "#64AD89"},
+		warn:         lipgloss.AdaptiveColor{Light: "#9A7438", Dark: "#D4A95A"},
+		bad:          lipgloss.AdaptiveColor{Light: "#9E2A2B", Dark: "#DC6868"},
+		pruner:       lipgloss.AdaptiveColor{Light: "#5A3D6E", Dark: "#AE8AC7"},
+		plan:         lipgloss.AdaptiveColor{Light: "#1B3B6F", Dark: "#7EB0F0"},
+		cost:         lipgloss.AdaptiveColor{Light: "#256348", Dark: "#78C29D"},
+		muted:        lipgloss.AdaptiveColor{Light: "#4E6280", Dark: "#8298B8"},
+		faint:        lipgloss.AdaptiveColor{Light: "#A2B0C6", Dark: "#374F78"},
+		border:       lipgloss.NormalBorder(),
+		promptGlyph:  "❯",
+		toolHead:     "▐",
+		toolRailChar: "│",
+		toolTail:     "└",
+	},
+	{
+		info: ThemeInfo{
+			Name:        "terracotta",
+			Tagline:     "Sienna & Limestone",
+			Description: "Tuscan terracotta clay, travertine stone & olive",
+		},
+		surface:      lipgloss.AdaptiveColor{Light: "#EBE0D4", Dark: "#2A1E19"},
+		pillFg:       lipgloss.AdaptiveColor{Light: "#FBF6F1", Dark: "#1A0B06"},
+		brand:        lipgloss.AdaptiveColor{Light: "#A64226", Dark: "#DB6E4C"},
+		accent2:      lipgloss.AdaptiveColor{Light: "#5F6B4E", Dark: "#C9A67D"},
+		user:         lipgloss.AdaptiveColor{Light: "#8F361D", Dark: "#F5C2AF"},
+		assistant:    lipgloss.AdaptiveColor{Light: "#291B14", Dark: "#F3E9E0"},
+		reasoning:    lipgloss.AdaptiveColor{Light: "#785848", Dark: "#A18878"},
+		tool:         lipgloss.AdaptiveColor{Light: "#4E5C3E", Dark: "#A6B88D"},
+		toolRail:     lipgloss.AdaptiveColor{Light: "#A64226", Dark: "#9C4E35"},
+		toolArgs:     lipgloss.AdaptiveColor{Light: "#4C3327", Dark: "#D4C0B0"},
+		ok:           lipgloss.AdaptiveColor{Light: "#3C6644", Dark: "#78A878"},
+		warn:         lipgloss.AdaptiveColor{Light: "#996528", Dark: "#C9A67D"},
+		bad:          lipgloss.AdaptiveColor{Light: "#9C2B23", Dark: "#E05C4F"},
+		pruner:       lipgloss.AdaptiveColor{Light: "#703B52", Dark: "#C488A2"},
+		plan:         lipgloss.AdaptiveColor{Light: "#3C6644", Dark: "#8FBF8F"},
+		cost:         lipgloss.AdaptiveColor{Light: "#3C6644", Dark: "#8FBF8F"},
+		muted:        lipgloss.AdaptiveColor{Light: "#785848", Dark: "#A18878"},
+		faint:        lipgloss.AdaptiveColor{Light: "#BAA18B", Dark: "#594034"},
+		border:       lipgloss.RoundedBorder(),
+		promptGlyph:  "❯",
+		toolHead:     "▐",
+		toolRailChar: "│",
+		toolTail:     "└",
+	},
+	{
+		info: ThemeInfo{
+			Name:        "espresso",
+			Tagline:     "Espresso & Cognac",
+			Description: "Aged saddle leather, dark walnut & warm parchment",
+		},
+		surface:      lipgloss.AdaptiveColor{Light: "#E8DCCB", Dark: "#261D16"},
+		pillFg:       lipgloss.AdaptiveColor{Light: "#FAF5EC", Dark: "#170D05"},
+		brand:        lipgloss.AdaptiveColor{Light: "#8A4B16", Dark: "#D48842"},
+		accent2:      lipgloss.AdaptiveColor{Light: "#6D5643", Dark: "#C4A273"},
+		user:         lipgloss.AdaptiveColor{Light: "#753E10", Dark: "#F0CCA4"},
+		assistant:    lipgloss.AdaptiveColor{Light: "#231810", Dark: "#F0E6D8"},
+		reasoning:    lipgloss.AdaptiveColor{Light: "#705742", Dark: "#9C8873"},
+		tool:         lipgloss.AdaptiveColor{Light: "#5E4836", Dark: "#C4A273"},
+		toolRail:     lipgloss.AdaptiveColor{Light: "#8A4B16", Dark: "#946030"},
+		toolArgs:     lipgloss.AdaptiveColor{Light: "#463222", Dark: "#CFBEAA"},
+		ok:           lipgloss.AdaptiveColor{Light: "#3A6642", Dark: "#7EAB7B"},
+		warn:         lipgloss.AdaptiveColor{Light: "#9A6520", Dark: "#D4A359"},
+		bad:          lipgloss.AdaptiveColor{Light: "#9C2F24", Dark: "#DE6456"},
+		pruner:       lipgloss.AdaptiveColor{Light: "#6B3F52", Dark: "#BA8A9E"},
+		plan:         lipgloss.AdaptiveColor{Light: "#3A6642", Dark: "#92BF8F"},
+		cost:         lipgloss.AdaptiveColor{Light: "#3A6642", Dark: "#92BF8F"},
+		muted:        lipgloss.AdaptiveColor{Light: "#705742", Dark: "#9C8873"},
+		faint:        lipgloss.AdaptiveColor{Light: "#B59E80", Dark: "#544030"},
 		border:       lipgloss.DoubleBorder(),
 		promptGlyph:  "»",
 		toolHead:     "║",
@@ -171,88 +199,28 @@ var themePalettes = []palette{
 	},
 	{
 		info: ThemeInfo{
-			Name:        "dracula",
-			Tagline:     "Dracula Velvet",
-			Description: "Vivid orchid purple, electric pink, vampire green & crisp white",
+			Name:        "aubergine",
+			Tagline:     "Aubergine & Alabaster",
+			Description: "Imperial fig, smoked plum & cool alabaster",
 		},
-		surface:      lipgloss.AdaptiveColor{Light: "#EDE9FE", Dark: "#343746"},
-		pillFg:       lipgloss.AdaptiveColor{Light: "#FFFFFF", Dark: "#1E1F29"},
-		brand:        lipgloss.AdaptiveColor{Light: "#7C3AED", Dark: "#BD93F9"},
-		accent2:      lipgloss.AdaptiveColor{Light: "#DB2777", Dark: "#FF79C6"},
-		user:         lipgloss.AdaptiveColor{Light: "#BE185D", Dark: "#FF79C6"},
-		assistant:    lipgloss.AdaptiveColor{Light: "#1E1B4B", Dark: "#F8F8F2"},
-		reasoning:    lipgloss.AdaptiveColor{Light: "#64748B", Dark: "#94A3D8"},
-		tool:         lipgloss.AdaptiveColor{Light: "#0284C7", Dark: "#8BE9FD"},
-		toolRail:     lipgloss.AdaptiveColor{Light: "#7C3AED", Dark: "#BD93F9"},
-		toolArgs:     lipgloss.AdaptiveColor{Light: "#334155", Dark: "#E2E8F0"},
-		ok:           lipgloss.AdaptiveColor{Light: "#15803D", Dark: "#50FA7B"},
-		warn:         lipgloss.AdaptiveColor{Light: "#B45309", Dark: "#FFB86C"},
-		bad:          lipgloss.AdaptiveColor{Light: "#DC2626", Dark: "#FF5555"},
-		pruner:       lipgloss.AdaptiveColor{Light: "#9333EA", Dark: "#FF79C6"},
-		plan:         lipgloss.AdaptiveColor{Light: "#0891B2", Dark: "#8BE9FD"},
-		cost:         lipgloss.AdaptiveColor{Light: "#15803D", Dark: "#50FA7B"},
-		muted:        lipgloss.AdaptiveColor{Light: "#475569", Dark: "#95A2C9"},
-		faint:        lipgloss.AdaptiveColor{Light: "#94A3B8", Dark: "#44475A"},
-		border:       lipgloss.RoundedBorder(),
-		promptGlyph:  "❯",
-		toolHead:     "▐",
-		toolRailChar: "│",
-		toolTail:     "└",
-	},
-	{
-		info: ThemeInfo{
-			Name:        "sunset",
-			Tagline:     "Outrun Sunset",
-			Description: "Blazing tangerine, molten gold, coral rose & turquoise waves",
-		},
-		surface:      lipgloss.AdaptiveColor{Light: "#FFF1E6", Dark: "#261433"},
-		pillFg:       lipgloss.AdaptiveColor{Light: "#FFFFFF", Dark: "#160B21"},
-		brand:        lipgloss.AdaptiveColor{Light: "#EA580C", Dark: "#FF6B35"},
-		accent2:      lipgloss.AdaptiveColor{Light: "#D97706", Dark: "#FFD166"},
-		user:         lipgloss.AdaptiveColor{Light: "#C2410C", Dark: "#FFD166"},
-		assistant:    lipgloss.AdaptiveColor{Light: "#1C1917", Dark: "#FFF8F0"},
-		reasoning:    lipgloss.AdaptiveColor{Light: "#78716C", Dark: "#B899C8"},
-		tool:         lipgloss.AdaptiveColor{Light: "#0D9488", Dark: "#06D6A0"},
-		toolRail:     lipgloss.AdaptiveColor{Light: "#E11D48", Dark: "#FF4D8D"},
-		toolArgs:     lipgloss.AdaptiveColor{Light: "#44403C", Dark: "#EADCE8"},
-		ok:           lipgloss.AdaptiveColor{Light: "#059669", Dark: "#06D6A0"},
-		warn:         lipgloss.AdaptiveColor{Light: "#D97706", Dark: "#FFD166"},
-		bad:          lipgloss.AdaptiveColor{Light: "#DC2626", Dark: "#FF4D6D"},
-		pruner:       lipgloss.AdaptiveColor{Light: "#DB2777", Dark: "#FF4D8D"},
-		plan:         lipgloss.AdaptiveColor{Light: "#0284C7", Dark: "#4CC9F0"},
-		cost:         lipgloss.AdaptiveColor{Light: "#059669", Dark: "#06D6A0"},
-		muted:        lipgloss.AdaptiveColor{Light: "#57534E", Dark: "#B89CC6"},
-		faint:        lipgloss.AdaptiveColor{Light: "#A8A29E", Dark: "#522D6D"},
-		border:       lipgloss.ThickBorder(),
-		promptGlyph:  "❯",
-		toolHead:     "▐",
-		toolRailChar: "┃",
-		toolTail:     "┗",
-	},
-	{
-		info: ThemeInfo{
-			Name:        "nord",
-			Tagline:     "Nordic Aurora",
-			Description: "Frosty polar ice, glacier blue, aurora mint & calm snow prose",
-		},
-		surface:      lipgloss.AdaptiveColor{Light: "#E5E9F0", Dark: "#3B4252"},
-		pillFg:       lipgloss.AdaptiveColor{Light: "#FFFFFF", Dark: "#2E3440"},
-		brand:        lipgloss.AdaptiveColor{Light: "#2E5A88", Dark: "#88C0D0"},
-		accent2:      lipgloss.AdaptiveColor{Light: "#4C566A", Dark: "#81A1C1"},
-		user:         lipgloss.AdaptiveColor{Light: "#1D4ED8", Dark: "#EBCB8B"},
-		assistant:    lipgloss.AdaptiveColor{Light: "#2E3440", Dark: "#ECEFF4"},
-		reasoning:    lipgloss.AdaptiveColor{Light: "#64748B", Dark: "#8F9BB3"},
-		tool:         lipgloss.AdaptiveColor{Light: "#0284C7", Dark: "#8FBCBB"},
-		toolRail:     lipgloss.AdaptiveColor{Light: "#5E81AC", Dark: "#81A1C1"},
-		toolArgs:     lipgloss.AdaptiveColor{Light: "#434C5E", Dark: "#D8DEE9"},
-		ok:           lipgloss.AdaptiveColor{Light: "#3B7A57", Dark: "#A3BE8C"},
-		warn:         lipgloss.AdaptiveColor{Light: "#B45309", Dark: "#EBCB8B"},
-		bad:          lipgloss.AdaptiveColor{Light: "#B91C1C", Dark: "#BF616A"},
-		pruner:       lipgloss.AdaptiveColor{Light: "#7E22CE", Dark: "#B48EAD"},
-		plan:         lipgloss.AdaptiveColor{Light: "#0F766E", Dark: "#88C0D0"},
-		cost:         lipgloss.AdaptiveColor{Light: "#3B7A57", Dark: "#A3BE8C"},
-		muted:        lipgloss.AdaptiveColor{Light: "#4C566A", Dark: "#9AA5BE"},
-		faint:        lipgloss.AdaptiveColor{Light: "#94A3B8", Dark: "#4C566A"},
+		surface:      lipgloss.AdaptiveColor{Light: "#EAE4EF", Dark: "#241A30"},
+		pillFg:       lipgloss.AdaptiveColor{Light: "#FBF9FC", Dark: "#160A1F"},
+		brand:        lipgloss.AdaptiveColor{Light: "#5C2D6E", Dark: "#B37FD1"},
+		accent2:      lipgloss.AdaptiveColor{Light: "#7E648C", Dark: "#C7A978"},
+		user:         lipgloss.AdaptiveColor{Light: "#5C2D6E", Dark: "#DFC2F2"},
+		assistant:    lipgloss.AdaptiveColor{Light: "#1F1428", Dark: "#EFE9F5"},
+		reasoning:    lipgloss.AdaptiveColor{Light: "#68517A", Dark: "#9986AD"},
+		tool:         lipgloss.AdaptiveColor{Light: "#4D3D6B", Dark: "#9FB4DB"},
+		toolRail:     lipgloss.AdaptiveColor{Light: "#5C2D6E", Dark: "#7B5394"},
+		toolArgs:     lipgloss.AdaptiveColor{Light: "#3F2B4F", Dark: "#CDC0DB"},
+		ok:           lipgloss.AdaptiveColor{Light: "#2F664B", Dark: "#6CAD8C"},
+		warn:         lipgloss.AdaptiveColor{Light: "#8C6528", Dark: "#C7A978"},
+		bad:          lipgloss.AdaptiveColor{Light: "#A32645", Dark: "#E05C7A"},
+		pruner:       lipgloss.AdaptiveColor{Light: "#5C2D6E", Dark: "#B37FD1"},
+		plan:         lipgloss.AdaptiveColor{Light: "#2F664B", Dark: "#7DC2A0"},
+		cost:         lipgloss.AdaptiveColor{Light: "#2F664B", Dark: "#7DC2A0"},
+		muted:        lipgloss.AdaptiveColor{Light: "#68517A", Dark: "#9986AD"},
+		faint:        lipgloss.AdaptiveColor{Light: "#B4A1C4", Dark: "#513B69"},
 		border:       lipgloss.RoundedBorder(),
 		promptGlyph:  "❯",
 		toolHead:     "▐",
@@ -261,38 +229,68 @@ var themePalettes = []palette{
 	},
 	{
 		info: ThemeInfo{
-			Name:        "matrix",
-			Tagline:     "Phosphor CRT",
-			Description: "Electric phosphor green, neon mint, acid lime & sharp CRT frames",
+			Name:        "slate",
+			Tagline:     "Verdigris & Copper",
+			Description: "Architectural petrol teal, burnished copper & mineral mist",
 		},
-		surface:      lipgloss.AdaptiveColor{Light: "#DCFCE7", Dark: "#092112"},
-		pillFg:       lipgloss.AdaptiveColor{Light: "#FFFFFF", Dark: "#031208"},
-		brand:        lipgloss.AdaptiveColor{Light: "#15803D", Dark: "#00FF66"},
-		accent2:      lipgloss.AdaptiveColor{Light: "#65A30D", Dark: "#CCFF00"},
-		user:         lipgloss.AdaptiveColor{Light: "#166534", Dark: "#CCFF00"},
-		assistant:    lipgloss.AdaptiveColor{Light: "#052E16", Dark: "#D1FFE0"},
-		reasoning:    lipgloss.AdaptiveColor{Light: "#4D7C0F", Dark: "#4ADE80"},
-		tool:         lipgloss.AdaptiveColor{Light: "#047857", Dark: "#00FFAA"},
-		toolRail:     lipgloss.AdaptiveColor{Light: "#16A34A", Dark: "#00CC52"},
-		toolArgs:     lipgloss.AdaptiveColor{Light: "#14532D", Dark: "#A7F3D0"},
-		ok:           lipgloss.AdaptiveColor{Light: "#15803D", Dark: "#00FF66"},
-		warn:         lipgloss.AdaptiveColor{Light: "#CA8A04", Dark: "#CCFF00"},
-		bad:          lipgloss.AdaptiveColor{Light: "#DC2626", Dark: "#FF4D4D"},
-		pruner:       lipgloss.AdaptiveColor{Light: "#0D9488", Dark: "#2DD4BF"},
-		plan:         lipgloss.AdaptiveColor{Light: "#15803D", Dark: "#00FFAA"},
-		cost:         lipgloss.AdaptiveColor{Light: "#15803D", Dark: "#CCFF00"},
-		muted:        lipgloss.AdaptiveColor{Light: "#3F6212", Dark: "#4D9A6A"},
-		faint:        lipgloss.AdaptiveColor{Light: "#86EFAC", Dark: "#14532D"},
+		surface:      lipgloss.AdaptiveColor{Light: "#E0EAEB", Dark: "#18292D"},
+		pillFg:       lipgloss.AdaptiveColor{Light: "#F7FAFA", Dark: "#081517"},
+		brand:        lipgloss.AdaptiveColor{Light: "#1B5E63", Dark: "#4FA8AD"},
+		accent2:      lipgloss.AdaptiveColor{Light: "#9C5A3C", Dark: "#D48B66"},
+		user:         lipgloss.AdaptiveColor{Light: "#164D52", Dark: "#D48B66"},
+		assistant:    lipgloss.AdaptiveColor{Light: "#112326", Dark: "#E5F0F1"},
+		reasoning:    lipgloss.AdaptiveColor{Light: "#4B6B70", Dark: "#809FA3"},
+		tool:         lipgloss.AdaptiveColor{Light: "#8A4D32", Dark: "#D48B66"},
+		toolRail:     lipgloss.AdaptiveColor{Light: "#1B5E63", Dark: "#3B7A7E"},
+		toolArgs:     lipgloss.AdaptiveColor{Light: "#264348", Dark: "#BCD1D4"},
+		ok:           lipgloss.AdaptiveColor{Light: "#25664B", Dark: "#62AD89"},
+		warn:         lipgloss.AdaptiveColor{Light: "#9C5A3C", Dark: "#D48B66"},
+		bad:          lipgloss.AdaptiveColor{Light: "#A3332D", Dark: "#DE665B"},
+		pruner:       lipgloss.AdaptiveColor{Light: "#5B436E", Dark: "#A88AC2"},
+		plan:         lipgloss.AdaptiveColor{Light: "#1B5E63", Dark: "#67BEC2"},
+		cost:         lipgloss.AdaptiveColor{Light: "#25664B", Dark: "#78C29D"},
+		muted:        lipgloss.AdaptiveColor{Light: "#4B6B70", Dark: "#809FA3"},
+		faint:        lipgloss.AdaptiveColor{Light: "#9BB5B8", Dark: "#385961"},
+		border:       lipgloss.RoundedBorder(),
+		promptGlyph:  "❯",
+		toolHead:     "▐",
+		toolRailChar: "│",
+		toolTail:     "└",
+	},
+	{
+		info: ThemeInfo{
+			Name:        "obsidian",
+			Tagline:     "Graphite & Chalk",
+			Description: "Minimalist architectural monochrome — gallery chalk & carbon",
+		},
+		surface:      lipgloss.AdaptiveColor{Light: "#EFEFE9", Dark: "#171A22"},
+		pillFg:       lipgloss.AdaptiveColor{Light: "#FFFFFF", Dark: "#0C0D10"},
+		brand:        lipgloss.AdaptiveColor{Light: "#141413", Dark: "#EEF0F4"},
+		accent2:      lipgloss.AdaptiveColor{Light: "#5A6373", Dark: "#9AA1B2"},
+		user:         lipgloss.AdaptiveColor{Light: "#141413", Dark: "#FFFFFF"},
+		assistant:    lipgloss.AdaptiveColor{Light: "#1C1E24", Dark: "#DCE0E8"},
+		reasoning:    lipgloss.AdaptiveColor{Light: "#6B7280", Dark: "#788091"},
+		tool:         lipgloss.AdaptiveColor{Light: "#323842", Dark: "#B8C0D0"},
+		toolRail:     lipgloss.AdaptiveColor{Light: "#9CA3AF", Dark: "#474E5E"},
+		toolArgs:     lipgloss.AdaptiveColor{Light: "#4B5563", Dark: "#A6AEBF"},
+		ok:           lipgloss.AdaptiveColor{Light: "#15803D", Dark: "#4ADE80"},
+		warn:         lipgloss.AdaptiveColor{Light: "#B45309", Dark: "#FBBF24"},
+		bad:          lipgloss.AdaptiveColor{Light: "#B91C1C", Dark: "#F87171"},
+		pruner:       lipgloss.AdaptiveColor{Light: "#52525B", Dark: "#A1A1AA"},
+		plan:         lipgloss.AdaptiveColor{Light: "#141413", Dark: "#EEF0F4"},
+		cost:         lipgloss.AdaptiveColor{Light: "#15803D", Dark: "#86EFAC"},
+		muted:        lipgloss.AdaptiveColor{Light: "#5A6373", Dark: "#8B93A4"},
+		faint:        lipgloss.AdaptiveColor{Light: "#C2C7D2", Dark: "#2F3544"},
 		border:       lipgloss.NormalBorder(),
-		promptGlyph:  ">",
-		toolHead:     "█",
+		promptGlyph:  "❯",
+		toolHead:     "▐",
 		toolRailChar: "│",
 		toolTail:     "└",
 	},
 }
 
 // activeThemeName records the currently applied palette name.
-var activeThemeName = "tokyo"
+var activeThemeName = "bordeaux"
 
 // Themes returns all available TUI themes in display order.
 func Themes() []ThemeInfo {
@@ -308,18 +306,33 @@ func ActiveTheme() string {
 	return activeThemeName
 }
 
-// NormalizeTheme resolves a theme name (case-insensitive) or returns "tokyo".
+// NormalizeTheme resolves a theme name (case-insensitive) or returns "bordeaux".
 func NormalizeTheme(name string) string {
 	clean := strings.ToLower(strings.TrimSpace(name))
-	if clean == "signal" || clean == "default" {
-		return "tokyo"
+	switch clean {
+	case "", "default", "wine", "rose", "cyber":
+		return "bordeaux"
+	case "cobalt", "tokyo":
+		return "prussian"
+	case "amber", "gruvbox":
+		return "espresso"
+	case "emerald", "matrix":
+		return "matcha"
+	case "sunset":
+		return "terracotta"
+	case "violet", "dracula", "catppuccin":
+		return "aubergine"
+	case "nord", "verdigris":
+		return "slate"
+	case "graphite":
+		return "obsidian"
 	}
 	for _, p := range themePalettes {
 		if p.info.Name == clean {
 			return p.info.Name
 		}
 	}
-	return "tokyo"
+	return "bordeaux"
 }
 
 var (
@@ -402,7 +415,7 @@ const (
 )
 
 // ApplyTheme activates a named theme and refreshes all TUI styles, pills,
-// borders, and glyphs. Unknown names fall back to "tokyo".
+// borders, and glyphs. Unknown names fall back to "bordeaux".
 func ApplyTheme(name string) string {
 	resolved := NormalizeTheme(name)
 	var p palette
@@ -438,7 +451,6 @@ func ApplyTheme(name string) string {
 	glyphToolRail = p.toolRailChar
 	glyphToolTail = p.toolTail
 
-	// Conversation lanes: bold brand mark + vivid user text, crisp assistant prose.
 	styleUserMark = lipgloss.NewStyle().Foreground(colorBrand).Bold(true)
 	styleUserText = lipgloss.NewStyle().Foreground(colorUser).Bold(true)
 	styleAssistant = lipgloss.NewStyle().Foreground(colorAssistant)
@@ -446,21 +458,18 @@ func ApplyTheme(name string) string {
 	stylePruner = lipgloss.NewStyle().Foreground(colorPruner).Bold(true)
 	stylePlan = lipgloss.NewStyle().Foreground(colorPlan).Bold(true)
 
-	// Tool cards: distinct name, colored rail, readable args, vivid outcome.
 	styleToolName = lipgloss.NewStyle().Foreground(colorTool).Bold(true)
 	styleToolArgs = lipgloss.NewStyle().Foreground(colorToolArgs)
 	styleToolRail = lipgloss.NewStyle().Foreground(colorToolRail)
 	styleToolOK = lipgloss.NewStyle().Foreground(colorOK).Bold(true)
 	styleToolBad = lipgloss.NewStyle().Foreground(colorBad).Bold(true)
 
-	// Composer box uses the theme's own border geometry!
 	styleInputFrame = lipgloss.NewStyle().
 		Border(p.border).
 		BorderForeground(colorFaint).
 		Padding(0, 1)
 	styleInputFrameBusy = styleInputFrame.BorderForeground(colorBrand)
 
-	// Status bar: true color-coded pills with distinct surface & accent fills!
 	styleStatus = lipgloss.NewStyle().Foreground(colorMuted)
 	styleStatusKey = lipgloss.NewStyle().Foreground(colorAssistant).Background(colorSurface).Padding(0, 1).Bold(true)
 	styleStatusModel = lipgloss.NewStyle().Foreground(colorPillFg).Background(colorBrand).Padding(0, 1).Bold(true)
@@ -474,7 +483,6 @@ func ApplyTheme(name string) string {
 	styleBadgeInfo = lipgloss.NewStyle().Foreground(colorPillFg).Background(colorAccent2).Padding(0, 1).Bold(true)
 	styleBadgePruner = lipgloss.NewStyle().Foreground(colorPillFg).Background(colorPruner).Padding(0, 1).Bold(true)
 
-	// Dashboard & Banner
 	styleHeading = lipgloss.NewStyle().Foreground(colorPillFg).Background(colorBrand).Padding(0, 1).Bold(true)
 	styleKey = lipgloss.NewStyle().Foreground(colorMuted)
 	styleVal = lipgloss.NewStyle().Foreground(colorAssistant).Bold(true)
@@ -499,18 +507,17 @@ func RenderThemeShowcase() string {
 			mark = styleToolOK.Render("● ")
 		}
 		pill := lipgloss.NewStyle().Foreground(p.pillFg).Background(p.brand).Padding(0, 1).Bold(true).Render(fmt.Sprintf("%-10s", p.info.Name))
-		sw1 := lipgloss.NewStyle().Background(p.brand).Render("  ")
-		sw2 := lipgloss.NewStyle().Background(p.accent2).Render("  ")
-		sw3 := lipgloss.NewStyle().Background(p.tool).Render("  ")
+		sw1 := lipgloss.NewStyle().Background(p.surface).Render("  ")
+		sw2 := lipgloss.NewStyle().Background(p.brand).Render("  ")
+		sw3 := lipgloss.NewStyle().Background(p.accent2).Render("  ")
 		sw4 := lipgloss.NewStyle().Background(p.ok).Render("  ")
-		sw5 := lipgloss.NewStyle().Background(p.warn).Render("  ")
-		sw6 := lipgloss.NewStyle().Background(p.bad).Render("  ")
+		sw5 := lipgloss.NewStyle().Background(p.bad).Render("  ")
 		tag := lipgloss.NewStyle().Foreground(p.brand).Bold(true).Render(p.info.Tagline)
-		lines = append(lines, fmt.Sprintf("%s%s%s %s%s%s%s%s%s  %s", indent, mark, pill, sw1, sw2, sw3, sw4, sw5, sw6, tag))
+		lines = append(lines, fmt.Sprintf("%s%s%s %s%s%s%s%s  %s", indent, mark, pill, sw1, sw2, sw3, sw4, sw5, tag))
 	}
 	return strings.Join(lines, "\n")
 }
 
 func init() {
-	ApplyTheme("tokyo")
+	ApplyTheme("bordeaux")
 }
