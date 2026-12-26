@@ -196,7 +196,9 @@ func testUndoTakesBackAResult(t *testing.T) {
 	}
 }
 
-func TestWorkCutOffByARestartIsToldAndGoesOn(t *testing.T) { bothWays(t, testWorkCutOffByARestartIsToldAndGoesOn) }
+func TestWorkCutOffByARestartIsToldAndGoesOn(t *testing.T) {
+	bothWays(t, testWorkCutOffByARestartIsToldAndGoesOn)
+}
 
 func testWorkCutOffByARestartIsToldAndGoesOn(t *testing.T) {
 	ctx, dir, copies := context.Background(), t.TempDir(), t.TempDir()
@@ -309,7 +311,9 @@ func TestOneYesGoesOnWithEverythingCutOff(t *testing.T) {
 	}
 }
 
-func TestAnUndoThatFailsSaysSoInPlainWords(t *testing.T) { bothWays(t, testAnUndoThatFailsSaysSoInPlainWords) }
+func TestAnUndoThatFailsSaysSoInPlainWords(t *testing.T) {
+	bothWays(t, testAnUndoThatFailsSaysSoInPlainWords)
+}
 
 func testAnUndoThatFailsSaysSoInPlainWords(t *testing.T) {
 	dir := t.TempDir()
@@ -414,7 +418,9 @@ func TestWordsNotBegunBeginAfterARestart(t *testing.T) {
 	hears(t, w.heard, "add a cart")
 }
 
-func TestUndoWhileTheResultIsBeingChangedFurther(t *testing.T) { bothWays(t, testUndoWhileTheResultIsBeingChangedFurther) }
+func TestUndoWhileTheResultIsBeingChangedFurther(t *testing.T) {
+	bothWays(t, testUndoWhileTheResultIsBeingChangedFurther)
+}
 
 func testUndoWhileTheResultIsBeingChangedFurther(t *testing.T) {
 	ctx, dir := context.Background(), t.TempDir()
@@ -488,7 +494,9 @@ func testUndoWhileTheResultIsBeingChangedFurther(t *testing.T) {
 
 // The next result is told a moment before its agent is free again. It is no
 // work that was stopped, and saying so would be a lie.
-func TestUndoJustAsTheNextResultArrives(t *testing.T) { bothWays(t, testUndoJustAsTheNextResultArrives) }
+func TestUndoJustAsTheNextResultArrives(t *testing.T) {
+	bothWays(t, testUndoJustAsTheNextResultArrives)
+}
 
 func testUndoJustAsTheNextResultArrives(t *testing.T) {
 	ctx, dir := context.Background(), t.TempDir()

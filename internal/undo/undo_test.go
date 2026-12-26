@@ -83,7 +83,9 @@ func setup(t *testing.T) (*Store, folder, func() string) {
 	}
 }
 
-func TestUndoBringsBackExactlyWhatWasThere(t *testing.T) { bothWays(t, testUndoBringsBackExactlyWhatWasThere) }
+func TestUndoBringsBackExactlyWhatWasThere(t *testing.T) {
+	bothWays(t, testUndoBringsBackExactlyWhatWasThere)
+}
 
 func testUndoBringsBackExactlyWhatWasThere(t *testing.T) {
 	ctx := context.Background()
@@ -134,7 +136,9 @@ func testUndoBringsBackExactlyWhatWasThere(t *testing.T) {
 	}
 }
 
-func TestLaterWorkOnTheSameFileIsNotLost(t *testing.T) { bothWays(t, testLaterWorkOnTheSameFileIsNotLost) }
+func TestLaterWorkOnTheSameFileIsNotLost(t *testing.T) {
+	bothWays(t, testLaterWorkOnTheSameFileIsNotLost)
+}
 
 func testLaterWorkOnTheSameFileIsNotLost(t *testing.T) {
 	ctx := context.Background()
@@ -244,7 +248,9 @@ func testWhatIsNotAProjectIsNotCopied(t *testing.T) {
 
 // Another program holds the files for a moment, which on Windows is enough to
 // keep them from being changed.
-func TestAFileInUseForAMomentIsStillTakenBack(t *testing.T) { bothWays(t, testAFileInUseForAMomentIsStillTakenBack) }
+func TestAFileInUseForAMomentIsStillTakenBack(t *testing.T) {
+	bothWays(t, testAFileInUseForAMomentIsStillTakenBack)
+}
 
 func testAFileInUseForAMomentIsStillTakenBack(t *testing.T) {
 	ctx := context.Background()
@@ -284,7 +290,9 @@ func testAFileInUseForAMomentIsStillTakenBack(t *testing.T) {
 // One thing that can't be read must not cost the undo of everything else, and
 // is never touched. A new git folder without a commit is such a thing on every
 // system.
-func TestWhatCannotBeReadDoesNotCostTheRest(t *testing.T) { bothWays(t, testWhatCannotBeReadDoesNotCostTheRest) }
+func TestWhatCannotBeReadDoesNotCostTheRest(t *testing.T) {
+	bothWays(t, testWhatCannotBeReadDoesNotCostTheRest)
+}
 
 func testWhatCannotBeReadDoesNotCostTheRest(t *testing.T) {
 	ctx := context.Background()
@@ -325,7 +333,9 @@ func testWhatCannotBeReadDoesNotCostTheRest(t *testing.T) {
 }
 
 // What is to be taken back can't be read just now, so it may hold newer work.
-func TestNewerWorkIsNotThrownAwayUnseen(t *testing.T) { bothWays(t, testNewerWorkIsNotThrownAwayUnseen) }
+func TestNewerWorkIsNotThrownAwayUnseen(t *testing.T) {
+	bothWays(t, testNewerWorkIsNotThrownAwayUnseen)
+}
 
 func testNewerWorkIsNotThrownAwayUnseen(t *testing.T) {
 	ctx := context.Background()
