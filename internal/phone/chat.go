@@ -23,6 +23,8 @@ type Chat interface {
 	Give(ctx context.Context, name string, data []byte) (string, error)
 	// Nod shows that a message was understood, without adding a line.
 	Nod(ctx context.Context, msg string) error
+	// Hushed is the same chat, where what is sent arrives without a sound.
+	Hushed() Chat
 	// Typing shows for a few seconds that an answer is coming.
 	Typing(ctx context.Context)
 	// Fetch loads a voice note or a file the user sent.

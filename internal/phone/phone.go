@@ -64,6 +64,7 @@ type Phone struct {
 	Mine func(home string) bool
 
 	serving atomic.Bool
+	ring    feedback.Ring
 
 	mu     sync.Mutex
 	wrote  map[string]Event  // the user's last messages, by ID
@@ -267,8 +268,16 @@ func (p *Phone) tell(ctx, turn context.Context, chat Chat, n feedback.News) {
 			text += "\n" + u
 		}
 	}
-	reached := false
-	defer func() { p.Feedback.Told(n.ID, reached) }()
+	sounds, reached := p.ring.Sounds(n, time.Now()), false
+	if !sounds {
+		chat = chat.Hushed()
+	}
+	defer func() {
+		if sounds && !reached {
+			p.ring.Missed()
+		}
+		p.Feedback.Told(n.ID, reached)
+	}()
 	var png []byte
 	if p.Picture != nil && n.Picture != "" {
 		png = p.Picture(ctx, n)

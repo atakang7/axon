@@ -101,12 +101,19 @@ func (g *place) Give(_ context.Context, name string, data []byte) (string, error
 	return g.call("Give", name+" "+string(data))
 }
 func (g *place) Nod(_ context.Context, msg string) error { _, err := g.call("Nod", msg); return err }
+func (g *place) Hushed() Chat                            { return hushed{g} }
 func (g *place) Typing(context.Context)                  { _, _ = g.call("Typing", "") }
 func (g *place) Fetch(_ context.Context, ref string) ([]byte, error) {
 	_, err := g.call("Fetch", ref)
 	return []byte("bytes of " + ref), err
 }
 func (g *place) Limits() Limits { return Limits{Name: "Smoke", Takes: 2, Gives: 5} }
+
+type hushed struct{ *place }
+
+func (h hushed) Say(ctx context.Context, text, to string, ask bool) (string, error) {
+	return h.place.Say(ctx, "(hushed) "+text, to, ask)
+}
 
 func (g *place) want(t *testing.T, parts ...string) string {
 	t.Helper()
@@ -293,6 +300,29 @@ func TestNewsGoesToThePhoneOnlyWhenTheComputerDidNotTellIt(t *testing.T) {
 	got := g.want(t, "Say") + g.want(t, "Say")
 	if !strings.Contains(got, "Nobody said this.") || !strings.Contains(got, "With a picture.") {
 		t.Fatalf("sent %q", got)
+	}
+	g.quiet(t)
+}
+
+// Three pieces of work end while the user is out: the phone buzzes once, and
+// again only for what needs them. Each can still be answered by itself.
+func TestResultsThatComeTogetherBuzzOnce(t *testing.T) {
+	fast(t)
+	g, f := newPlace(), &fakeFeedback{news: make(chan feedback.News), said: make(chan feedback.Words, 9)}
+	known := stream.New()
+	if err := known.Say(chatKey, pairing); err != nil {
+		t.Fatal(err)
+	}
+	start(t, &Phone{Feedback: f, Kinds: g.kinds(), Known: known, Away: func() bool { return true }})
+	f.news <- feedback.News{ID: 1, Line: "The shop is ready."}
+	if c := g.want(t, "The shop is ready."); strings.Contains(c, "hushed") {
+		t.Fatalf("the first result makes no sound: %q", c)
+	}
+	f.news <- feedback.News{ID: 2, Line: "The blog is ready.", CardID: "blog"}
+	g.want(t, "Say (hushed) The blog is ready.")
+	f.news <- feedback.News{ID: 3, Line: "Which color?", Question: true}
+	if c := g.want(t, "Which color?"); strings.Contains(c, "hushed") {
+		t.Fatalf("a question makes no sound: %q", c)
 	}
 	g.quiet(t)
 }

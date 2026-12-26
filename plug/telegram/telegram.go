@@ -35,7 +35,7 @@ func Kind(base string) phone.Kind {
 		Last: "press Start",
 		Open: func(key, address string) phone.Chat {
 			id, _ := strconv.ParseInt(address, 10, 64)
-			return chat{bot{key, base}, id}
+			return chat{bot: bot{key, base}, id: id}
 		},
 		Join: bot{base: base}.join,
 	}
@@ -47,7 +47,8 @@ type bot struct{ token, base string }
 // chat is a bot's private chat with the user.
 type chat struct {
 	bot
-	id int64
+	id     int64
+	hushed bool
 }
 
 var (
@@ -231,6 +232,9 @@ func (c chat) Say(ctx context.Context, text, replyTo string, ask bool) (string, 
 	if to, err := strconv.ParseInt(replyTo, 10, 64); err == nil {
 		in["reply_parameters"] = map[string]any{"message_id": to, "allow_sending_without_reply": true}
 	}
+	if c.hushed {
+		in["disable_notification"] = true
+	}
 	if ask && rest == "" {
 		in["reply_markup"] = map[string]any{"force_reply": true}
 	}
@@ -254,7 +258,7 @@ func (c chat) Show(ctx context.Context, picture []byte, caption string) (string,
 // an error would make the caller say the first half again.
 func (c chat) goOn(ctx context.Context, id, rest string, ask bool) (string, error) {
 	for rest != "" {
-		next, err := c.Say(ctx, rest, "", ask)
+		next, err := c.Hushed().Say(ctx, rest, "", ask)
 		if err == nil {
 			return next, nil
 		}
@@ -273,6 +277,9 @@ func (c chat) upload(ctx context.Context, method, field, name string, data []byt
 	var body bytes.Buffer
 	mw := multipart.NewWriter(&body)
 	mw.WriteField("chat_id", strconv.FormatInt(c.id, 10))
+	if c.hushed {
+		mw.WriteField("disable_notification", "true")
+	}
 	if caption != "" {
 		mw.WriteField("caption", caption)
 	}
@@ -292,6 +299,11 @@ func (c chat) Nod(ctx context.Context, msg string) error {
 	return c.call(ctx, "setMessageReaction", map[string]any{
 		"chat_id": c.id, "message_id": id, "reaction": []map[string]string{{"type": "emoji", "emoji": "👌"}},
 	}, nil)
+}
+
+func (c chat) Hushed() phone.Chat {
+	c.hushed = true
+	return c
 }
 
 func (c chat) Typing(ctx context.Context) {

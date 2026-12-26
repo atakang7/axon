@@ -152,6 +152,13 @@ func TestWhatIsSentToTelegram(t *testing.T) {
 	if b, err := c.Fetch(ctx, "v"); string(b) != "the bytes" || err != nil {
 		t.Fatalf("%q %v", b, err)
 	}
+	for _, call := range g.calls {
+		if strings.Contains(call, "disable_notification") {
+			t.Errorf("%q makes no sound", call)
+		}
+	}
+	_, _ = c.Hushed().Say(ctx, "The blog is ready", "", false)
+	_, _ = c.Hushed().Show(ctx, []byte("PNG!"), "The blog is ready")
 	for i, parts := range [][]string{
 		{"sendMessage", `"chat_id":7`, `"message_id":5`, `"force_reply":true`},
 		{"sendPhoto", "PNG!", "The cart is blue"},
@@ -159,6 +166,8 @@ func TestWhatIsSentToTelegram(t *testing.T) {
 		{"setMessageReaction", `"message_id":5`, "👌"},
 		{"sendChatAction", "typing"},
 		{"getFile", `"v"`},
+		{"sendMessage", "The blog is ready", `"disable_notification":true`},
+		{"sendPhoto", "The blog is ready", "disable_notification"},
 	} {
 		for _, p := range parts {
 			if !strings.Contains(g.calls[i], p) {

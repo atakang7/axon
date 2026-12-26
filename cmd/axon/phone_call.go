@@ -41,6 +41,7 @@ type phoneCaller struct {
 	// at is this machine's address for the user's phone, "" when it has none.
 	at      func(context.Context) string
 	serving atomic.Bool
+	ring    feedback.Ring
 }
 
 func (c *phoneCaller) turn() bool {
@@ -95,7 +96,8 @@ func (c *phoneCaller) tell(ctx, turn context.Context, n feedback.News) {
 	if n.Project != "" {
 		title = n.Project
 	}
-	m := push.Message{Title: title, Body: n.Line, Open: "/board"}
+	sounds := c.ring.Sounds(n, time.Now())
+	m := push.Message{Title: title, Body: n.Line, Open: "/board", Silent: !sounds}
 	if c.at != nil {
 		if at := c.at(ctx); at != "" {
 			m.Caller = at + "/board"
@@ -103,6 +105,9 @@ func (c *phoneCaller) tell(ctx, turn context.Context, n feedback.News) {
 	}
 	reached := c.phones.Send(ctx, m)
 	if !reached {
+		if sounds {
+			c.ring.Missed()
+		}
 		select {
 		case <-ctx.Done():
 		case <-time.After(callTurn):

@@ -2,7 +2,7 @@
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('push', e => {
   let m = {}; try { m = e.data.json() } catch {}
-  e.waitUntil(self.registration.showNotification(m.title || 'Axon', {body: m.body || '', icon: '/phone/icon.png', data: {open: m.open || '/board', caller: m.caller}}));
+  e.waitUntil(self.registration.showNotification(m.title || 'Axon', {body: m.body || '', silent: !!m.silent, icon: '/phone/icon.png', data: {open: m.open || '/board', caller: m.caller}}));
 });
 self.addEventListener('notificationclick', e => {
   e.notification.close();

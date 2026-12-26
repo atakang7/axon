@@ -47,6 +47,8 @@ type Message struct {
 	Title string `json:"title"`
 	Body  string `json:"body"`
 	Open  string `json:"open,omitempty"` // the page a tap opens
+	// Silent shows it without a sound.
+	Silent bool `json:"silent,omitempty"`
 	// Caller is the same page on the machine that calls, for when the one the
 	// phone knows is off.
 	Caller string `json:"caller,omitempty"`
