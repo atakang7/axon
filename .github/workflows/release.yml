@@ -11,15 +11,39 @@ on:
     types: [completed]
     branches: [main]
 
-concurrency:
-  group: release # one at a time, so two never take the same number
-
 permissions:
   contents: write
   actions: read
 
 jobs:
+  # GitHub gives a test up after 15 minutes without a free machine (often a
+  # Mac). Nothing is wrong with the commit then, so the test gets another go.
+  again:
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.run_attempt < 24
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN: repos/${{ github.repository }}/actions/runs/${{ github.event.workflow_run.id }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: no_machine
+        run: |
+          gh api "$RUN/jobs?per_page=100" > "$RUNNER_TEMP/jobs.json"
+          bash scripts/no_machine.sh < "$RUNNER_TEMP/jobs.json" >> "$GITHUB_OUTPUT"
+      - if: steps.no_machine.outputs.again == 'true'
+        run: gh api -X POST "$RUN/rerun-failed-jobs"
+
   release:
+    concurrency:
+      group: release # one at a time, so two never take the same number
     # Only what was pushed to this repository's main: a pull request's CI, even
     # one from a branch called main, never gets here.
     if: >-

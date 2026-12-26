@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- Publishing by itself waits for every test, and GitHub gives a test up after 15 minutes when it has no free Mac, three times in a row today. After a merge nothing would have reached the user's machines until somebody noticed and pressed a button. Now such a test is run again by itself, for up to about six hours; a test that really failed is never run again. Like the publishing itself, it first runs for real after the merge.
+
 - Every recording that never got through stayed on the disk for ever, in the user's own voice, and nothing ever read it again: a retry uses memory, and a restart its own file. Now the voice removes those older than a week, when it starts and when a new one is kept. Only files Axon makes there are touched.
 
 - Several results that came together made the phone buzz once each. Now only the first makes a sound; the others arrive silently for two minutes, each still its own message, so a reply is still about that one result. Questions, trouble, reminders and answers always sound. A sound that never reached the phone doesn't count. One small piece, `feedback.Ring`, decides it for the chat and for the closed phone page. Not tried on a real phone.
