@@ -64,8 +64,8 @@ func (r *repo) list(tree string) string {
 
 func (r *repo) plainReady() error {
 	mark := filepath.Join(r.store, "ready")
-	if _, err := os.Stat(mark); err == nil {
-		return nil
+	if _, err := os.Stat(mark); !errors.Is(err, fs.ErrNotExist) {
+		return err // held for a moment is no reason to throw the copies away
 	}
 	_ = os.RemoveAll(r.store)
 	if err := os.MkdirAll(filepath.Join(r.store, "trees"), 0o700); err != nil {
@@ -93,7 +93,7 @@ func (r *repo) plainSave(ctx context.Context) (string, error) {
 	defer root.Close()
 
 	now := plainIndex{At: time.Now().UnixNano(), Files: map[string]seen{}}
-	files, unread, err := r.walk(ctx, was)
+	files, unread, out, err := r.walk(ctx, was)
 	if err != nil {
 		return "", err
 	}
@@ -178,6 +178,9 @@ func (r *repo) plainSave(ctx context.Context) (string, error) {
 		tree[f] = is.entry
 	}
 	name, err := r.keepList(tree)
+	if err == nil {
+		err = r.leaveOut(name, out)
+	}
 	if err != nil {
 		return "", err
 	}
@@ -345,8 +348,9 @@ func (r *repo) content(e entry, w io.Writer) error {
 const halfway = ".axon-undo-"
 
 // walk lists the folder's files, without what is never copied and what the
-// project's .gitignore files leave out, unless it was copied before.
-func (r *repo) walk(ctx context.Context, was *plainIndex) (map[string]fs.FileInfo, []string, error) {
+// project's .gitignore files leave out, unless it was copied before. The last
+// list is what those left out.
+func (r *repo) walk(ctx context.Context, was *plainIndex) (map[string]fs.FileInfo, []string, []string, error) {
 	kept := map[string]bool{} // folders with something in them that was copied before
 	for f := range was.Files {
 		for d := path.Dir(f); d != "." && !kept[d]; d = path.Dir(d) {
@@ -357,7 +361,8 @@ func (r *repo) walk(ctx context.Context, was *plainIndex) (map[string]fs.FileInf
 	for _, n := range strings.Fields(never) {
 		skip[strings.TrimSuffix(n, "/")] = true
 	}
-	files, unread, size := map[string]fs.FileInfo{}, []string(nil), int64(0)
+	files, size := map[string]fs.FileInfo{}, int64(0)
+	var unread, left []string
 	var into func(dir string, rules ignores, ignored bool) error
 	into = func(dir string, rules ignores, ignored bool) error {
 		if ctx.Err() != nil {
@@ -395,10 +400,13 @@ func (r *repo) walk(ctx context.Context, was *plainIndex) (map[string]fs.FileInf
 					if err := into(f, rules, out); err != nil {
 						return err
 					}
+				} else {
+					left = append(left, f+"/")
 				}
 				continue
 			}
 			if _, had := was.Files[f]; out && !had {
+				left = append(left, f)
 				continue
 			}
 			info, err := d.Info()
@@ -413,7 +421,7 @@ func (r *repo) walk(ctx context.Context, was *plainIndex) (map[string]fs.FileInf
 		return nil
 	}
 	err := into("", nil, false)
-	return files, unread, err
+	return files, unread, left, err
 }
 
 func (r *repo) plainChanged(from, to string) ([]string, error) {

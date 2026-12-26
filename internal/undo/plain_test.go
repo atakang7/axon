@@ -48,7 +48,7 @@ func TestTheSameFilesAreLeftOutAsByGit(t *testing.T) {
 	}
 	git("init", "-q")
 	want := strings.Split(strings.TrimSuffix(git("ls-files", "-z", "-o", "--exclude-standard"), "\x00"), "\x00")
-	files, _, err := (&repo{dir: f.dir}).walk(context.Background(), &plainIndex{})
+	files, _, _, err := (&repo{dir: f.dir}).walk(context.Background(), &plainIndex{})
 	if err != nil {
 		t.Fatal(err)
 	}

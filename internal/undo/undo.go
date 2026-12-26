@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -24,6 +25,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/atakang7/axon/v2/internal/atomicfile"
 	"github.com/atakang7/axon/v2/internal/proctree"
 )
 
@@ -324,10 +326,54 @@ func (r *repo) save(ctx context.Context) (string, error) {
 	}
 	tree, err := r.git(ctx, nil, "write-tree")
 	tree = strings.TrimSpace(tree)
-	if err != nil || left == "" {
+	if err != nil {
+		return "", err
+	}
+	// "matching": a folder is named only when it is itself left out, not when
+	// all that is in it happens to be.
+	is, err := r.git(ctx, nil, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=normal", "--ignored=matching", "--", ".")
+	if err != nil {
+		return "", err
+	}
+	var out []string
+	for _, l := range strings.Split(is, "\x00") {
+		if f, ok := strings.CutPrefix(l, "!! "); ok {
+			out = append(out, f)
+		}
+	}
+	if err := r.leaveOut(tree, out); err != nil || left == "" {
 		return tree, err
 	}
 	return r.withUnread(tree, left)
+}
+
+// leaveOut notes what was there but is not in a copy, because the project's
+// .gitignore says so. Once that line is gone such a file looks new, and undo
+// would delete what the user had all along.
+func (r *repo) leaveOut(tree string, files []string) error {
+	all := map[string]bool{}
+	for _, f := range append(files, r.leftOut(tree)...) { // the same copy may have been made before
+		if f != "" {
+			all[f] = true
+		}
+	}
+	if len(all) == 0 {
+		return nil
+	}
+	return atomicfile.Save(r.outList(tree), []byte(strings.Join(slices.Sorted(maps.Keys(all)), "\x00")))
+}
+
+func (r *repo) outList(tree string) string { return filepath.Join(r.store, "out-"+filepath.Base(tree)) }
+
+func (r *repo) leftOut(tree string) []string {
+	b, err := os.ReadFile(r.outList(tree))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return []string{""} // unknown, so it may be anything
+	}
+	return strings.Split(string(b), "\x00")
 }
 
 // withUnread names a copy that some files could not be read for.
@@ -414,6 +460,8 @@ func (r *repo) daily() bool {
 		}
 	}
 	lists, _ := filepath.Glob(filepath.Join(r.store, "unread-*"))
+	outs, _ := filepath.Glob(filepath.Join(r.store, "out-*"))
+	lists = append(lists, outs...)
 	for _, l := range lists {
 		if fi, err := os.Stat(l); err == nil && now.Sub(fi.ModTime()) > keepFor {
 			_ = os.Remove(l)
@@ -466,7 +514,7 @@ func (r *repo) changed(ctx context.Context, from, to string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	unread := append(r.unread(from), r.unread(to)...)
+	unread := slices.Concat(r.unread(from), r.unread(to), r.leftOut(treeOf(from)), r.leftOut(treeOf(to)))
 	var files []string
 	for _, f := range differ {
 		if f != "" && !within(f, unread) {

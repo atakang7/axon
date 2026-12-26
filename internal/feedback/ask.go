@@ -9,7 +9,7 @@ import (
 
 // comeBack is how long an answer waits for the page that asked. After that it
 // goes to the user wherever they are.
-var comeBack = 20 * time.Second
+const comeBack = 20 * time.Second
 
 // keepAsked is how long the same wish, sent again, counts once.
 const keepAsked = 24 * time.Hour
@@ -44,7 +44,7 @@ func (r *Router) ask(ctx context.Context, key, text string) (string, error) {
 			// A phone that locks or loses its line has still said it.
 			a.answer, a.err = r.Ask(context.WithoutCancel(ctx), text)
 			close(a.done)
-			time.AfterFunc(comeBack, func() { r.settle(a, false) })
+			time.AfterFunc(r.comeBack, func() { r.settle(a, false) })
 			time.AfterFunc(keepAsked, func() {
 				r.mu.Lock()
 				defer r.mu.Unlock()

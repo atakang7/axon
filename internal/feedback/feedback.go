@@ -128,20 +128,21 @@ type Router struct {
 	known       *stream.Stream // which results the user heard of, on any machine
 	waitingFile string         // see Keep
 
-	mu      sync.Mutex
-	news    []News
-	claimed map[int64]bool
-	held    map[int64]*time.Timer // claimed by another process that is still telling it
-	lastID  int64
-	subs    map[chan struct{}]struct{}
-	asks    map[string]*asking
-	waits   []waiting // said to machines that were away, oldest first; see passOn
+	mu       sync.Mutex
+	news     []News
+	claimed  map[int64]bool
+	held     map[int64]*time.Timer // claimed by another process that is still telling it
+	lastID   int64
+	subs     map[chan struct{}]struct{}
+	asks     map[string]*asking
+	comeBack time.Duration // how long an answer waits for the page that asked
+	waits    []waiting     // said to machines that were away, oldest first; see passOn
 
 	passing sync.Mutex // held while passing words on, so that none goes twice
 }
 
 func New(work Work) *Router {
-	return &Router{work: work, known: stream.New(), born: time.Now(), claimed: map[int64]bool{}, subs: map[chan struct{}]struct{}{}}
+	return &Router{work: work, known: stream.New(), comeBack: comeBack, born: time.Now(), claimed: map[int64]bool{}, subs: map[chan struct{}]struct{}{}}
 }
 
 // Say delivers the user's words to the maker of the result they are about.

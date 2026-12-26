@@ -15,14 +15,12 @@ import (
 // A wish sent from a phone that is then locked is done once, and its answer
 // arrives: on the page if that comes back, and otherwise wherever the user is.
 func TestAPageThatLosesItsLineStillGetsItsAnswer(t *testing.T) {
-	was := comeBack
-	comeBack = 300 * time.Millisecond
 	asked, let := make(chan string, 9), make(chan error, 9)
 	told := make(chan bool, 9)
 	known := stream.New()
 	start := func() *Router {
 		r := New(&fakeWork{})
-		r.known = known
+		r.known, r.comeBack = known, time.Second
 		r.Ask = func(_ context.Context, text string) (string, error) { asked <- text; return "Done.", <-let }
 		r.Got = func(answer string, reached bool) { told <- reached }
 		return r
@@ -85,5 +83,4 @@ func TestAPageThatLosesItsLineStillGetsItsAnswer(t *testing.T) {
 	if len(asked) != 0 || len(told) != 0 {
 		t.Errorf("done %d times more, told %d times more", len(asked), len(told))
 	}
-	comeBack = was
 }
