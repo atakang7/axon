@@ -33,12 +33,12 @@ func TestTheSameFilesAreLeftOutAsByGit(t *testing.T) {
 	for _, n := range []string{
 		"a.log", "keep.log", "top", "sub/top", "build/x", "sub/build/y", "src/build", "docs/x.txt", "docs/a/b/x.txt",
 		"sp ace", "ab.c", "cb.c", "az.d", "zz.d", "#odd", "foo/no", "foo/ok", "deep/a/b", "q/any/where", "any/where", "!bang",
-		"übel.t", "x.tmp", "sub/x.tmp", "sub/a.log", "sub/b.log", "sub/only", "sub/in/only", "sub/in/x.tmp", "README",
+		"übel.t", "x.tmp", "sub/x.tmp", "sub/a.log", "sub/b.log", "sub/only", "sub/in/only", "sub/in/x.tmp", "README", "LOUD.LOG",
 	} {
 		f.put(n, n)
 	}
 	git := func(args ...string) string {
-		cmd := exec.Command("git", append([]string{"-c", "core.excludesFile=", "-c", "core.ignoreCase=false"}, args...)...)
+		cmd := exec.Command("git", append([]string{"-c", "core.excludesFile="}, args...)...)
 		cmd.Dir = f.dir
 		out, err := cmd.Output()
 		if err != nil {

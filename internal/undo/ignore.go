@@ -2,6 +2,7 @@ package undo
 
 import (
 	"regexp"
+	"runtime"
 	"strings"
 )
 
@@ -14,6 +15,9 @@ type ignore struct {
 	back    bool // "!": not left out after all
 	folders bool // only folders
 }
+
+// flags: where names differ in more than case, so do git's.
+var flags = map[bool]string{true: "(?is)", false: "(?s)"}[runtime.GOOS == "windows" || runtime.GOOS == "darwin"]
 
 // and adds the .gitignore of a folder.
 func (all ignores) and(dir, text string) ignores {
@@ -43,7 +47,7 @@ func (all ignores) and(dir, text string) ignores {
 		if !strings.Contains(line, "/") {
 			start += "(?:.*/)?" // without a slash it fits at any depth
 		}
-		re, err := regexp.Compile("(?s)" + start + globRe(strings.TrimPrefix(line, "/")) + "$")
+		re, err := regexp.Compile(flags + start + globRe(strings.TrimPrefix(line, "/")) + "$")
 		if err != nil {
 			continue
 		}
