@@ -128,6 +128,7 @@ const base = m => isSelf(m) ? '/v1/' : '/v1/peer/' + encodeURIComponent(m) + '/'
 async function api(machine, path, method, body){
   const r = await fetch(base(machine) + path, {method: method||'GET', headers: body ? {'Content-Type':'application/json'} : {}, body: body && JSON.stringify(body)});
   const t = await r.text();
+  if (r.status === 502 && !t) throw new TypeError('Axon is not there'); // what stands before it says so
   if (!r.ok) { let m = t; try { m = JSON.parse(t).error || t } catch {} throw new Error(m.trim() || r.statusText); }
   return t ? JSON.parse(t) : null;
 }
@@ -401,18 +402,42 @@ $('say').onsubmit = async e => {
   $('words').value = '';
   const c = small.matches && cardOf(page);
   if (c && c.status === 'open') {
-    try { toast((await api('', 'feedback', 'POST', {card_id:c.id, machine:c.machine||'', action:'', text})).line); }
+    if (sent.text !== text || sent.id !== c.id) sent = {text, id: c.id, key: newKey()};
+    try { toast((await api('', 'feedback', 'POST', {card_id:c.id, machine:c.machine||'', action:'', text, key: sent.key})).line); sent = {}; }
     catch (err) { $('words').value = text; toast(err.message); }
     return load();
   }
+  ask({text, key: newKey(), at: Date.now()});
+};
+let sent = {}; // words on their way to a result: said again after a cut, they count once
+const newKey = () => [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
+// Wishes without an answer yet. A phone that locks or reloads asks for it again.
+const wishes = () => { try { return JSON.parse(localStorage.wishes || '[]') } catch { return [] } };
+const keepWishes = w => { try { localStorage.wishes = JSON.stringify(w) } catch {} };
+const seen = () => new Promise(ok => { const look = () => { if (document.hidden) return; document.removeEventListener('visibilitychange', look); ok(); }; document.addEventListener('visibilitychange', look); look(); });
+async function ask(wish){
+  const {text, key} = wish;
+  keepWishes([...wishes().filter(w => w.key !== key), wish]);
   const answer = h('p', {className:'muted'}, 'Working on it');
   $('talk').append(h('p', {className:'me'}, text), answer);
   while ($('talk').children.length > 8) $('talk').firstChild.remove();
   const low = () => { if (small.matches) answer.scrollIntoView({block:'end'}); }; low();
-  try { answer.textContent = (await api('', 'feedback/ask', 'POST', {text})).answer; answer.className = ''; }
-  catch (err) { answer.textContent = err instanceof TypeError ? 'The line was cut before the answer came. Whatever it started shows up below.' : err.message; }
+  for (;;) {
+    try { answer.textContent = (await api('', 'feedback/ask', 'POST', {text, key})).answer || 'Done.'; answer.className = ''; break; }
+    catch (err) {
+      if (!(err instanceof TypeError)) { answer.textContent = err.message; break; }
+      answer.textContent = 'The line is gone. I go on as soon as it is back';
+      await new Promise(ok => setTimeout(ok, 2000));
+      await seen();
+    }
+  }
   low(); load();
-};
+  await seen(); // until then it also reaches a closed phone
+  keepWishes(wishes().filter(w => w.key !== key));
+  api('', 'feedback/ask', 'POST', {key, got: true}).catch(() => {});
+}
+for (const w of wishes()) if (Date.now() - w.at < 864e5) ask(w);
+keepWishes(wishes().filter(w => Date.now() - w.at < 864e5));
 // Being told while this page is closed. A browser allows that only over https,
 // and an iPhone only once the page is on the home screen.
 async function calls(){

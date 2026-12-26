@@ -116,6 +116,9 @@ type Router struct {
 	// Ask answers anything the user says that is not about one result.
 	// Optional; set it before use.
 	Ask func(ctx context.Context, text string) (string, error)
+	// Got hears whether an answer of Ask reached the user where they asked. One
+	// that did not is for it to pass on. Optional; set it before use.
+	Got func(answer string, reached bool)
 	// Held serves /v1/feedback/held, what the user said that nobody could
 	// answer yet. Optional; set it before use.
 	Held http.Handler
@@ -131,6 +134,7 @@ type Router struct {
 	held    map[int64]*time.Timer // claimed by another process that is still telling it
 	lastID  int64
 	subs    map[chan struct{}]struct{}
+	asks    map[string]*asking
 	waits   []waiting // said to machines that were away, oldest first; see passOn
 
 	passing sync.Mutex // held while passing words on, so that none goes twice

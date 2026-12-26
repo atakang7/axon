@@ -115,7 +115,7 @@ func runEnv(args []string) error {
 		return desk.NewDefaultToolset(openRouterVisionChecker())
 	})}
 	ph := newPhone(ctx, mgr, router, group, &places, user, there)
-	router.Ask, d.Hand, d.Reach = ph.Ask, user, there
+	router.Ask, router.Got, d.Hand, d.Reach = ph.Ask, ph.Got, user, there
 	calls := &phoneCaller{phones: page.phones, added: page.added, news: remoteNews{feedback.Local{Router: router}, &places}, away: user.away, at: func(ctx context.Context) string { return addressOnNetwork(ctx, ownNetwork, opts.listen) }}
 	if group != nil {
 		calls.mine = func(home string) bool { return group.Mine(jobCalls, home) }

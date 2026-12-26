@@ -1,7 +1,6 @@
 package feedback
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,6 +17,8 @@ import (
 //	GET  /v1/feedback/news   News as it happens (SSE); ?after=ID catches up.
 //	GET  /v1/feedback/trust  how often "done" was true.
 //	POST /v1/feedback/ask    {"text": ...}: anything the user wants. {"answer": ...} back.
+//	                         With a "key" it may be sent again after a cut, and is
+//	                         done once. {"key": ..., "got": true}: the user sees it.
 //	POST /v1/feedback/claim  {"id": ID}: may I tell the user this? 204 or 409.
 //	POST /v1/feedback/hold   the same, for news that takes a while to give, ended by
 //	POST /v1/feedback/told   {"id": ID, "reached": bool}
@@ -69,8 +70,10 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	case "POST /v1/feedback/ask":
 		var in struct {
 			Text string `json:"text"`
+			Key  string `json:"key"`
+			Got  bool   `json:"got"`
 		}
-		if json.NewDecoder(http.MaxBytesReader(w, req.Body, 1<<20)).Decode(&in) != nil || strings.TrimSpace(in.Text) == "" {
+		if json.NewDecoder(http.MaxBytesReader(w, req.Body, 1<<20)).Decode(&in) != nil || strings.TrimSpace(in.Text) == "" && !in.Got {
 			http.Error(w, `expected {"text": "..."}`, http.StatusBadRequest)
 			return
 		}
@@ -78,8 +81,20 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			http.Error(w, "nobody can answer here", http.StatusNotImplemented)
 			return
 		}
-		// A phone that locks or loses its line has still said it.
-		answer, err := r.Ask(context.WithoutCancel(req.Context()), in.Text)
+		if in.Got {
+			r.got(in.Key)
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		if in.Key == "" { // sent once: all there is to know is whether the line held
+			in.Key = control.NewKey()
+			defer func() {
+				if req.Context().Err() == nil {
+					r.got(in.Key)
+				}
+			}()
+		}
+		answer, err := r.ask(req.Context(), in.Key, in.Text)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadGateway)
 			return
