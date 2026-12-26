@@ -5,6 +5,7 @@ package main
 import (
 	"math"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unsafe"
 
@@ -34,6 +35,8 @@ var (
 	createWin   = user32.NewProc("CreateWindowExW")
 	defProc     = user32.NewProc("DefWindowProcW")
 	setTimer    = user32.NewProc("SetTimer")
+	killTimer   = user32.NewProc("KillTimer")
+	postMsg     = user32.NewProc("PostMessageW")
 	updLayered  = user32.NewProc("UpdateLayeredWindow")
 	sysMetrics  = user32.NewProc("GetSystemMetrics")
 	dpiAware    = user32.NewProc("SetProcessDPIAware")
@@ -67,7 +70,16 @@ type hudState struct {
 	heard     time.Time // last frame with any signal
 }
 
-var hud = &hudState{}
+var (
+	hud         = &hudState{}
+	hudWakeHwnd atomic.Uintptr
+)
+
+func wakeHUD() {
+	if h := hudWakeHwnd.Load(); h != 0 {
+		postMsg.Call(h, wmWakeHUD, 0, 0)
+	}
+}
 
 // hudSpeakLevel is the loudness of what the speaker plays right now.
 var hudSpeakLevel = func() float64 { return 0 }
@@ -82,29 +94,38 @@ func (h *hudState) rest() int {
 
 func (h *hudState) set(state int, hold time.Duration) {
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	if state == hudIdle {
 		if h.until.After(time.Now()) {
+			h.mu.Unlock()
 			return // let the passing state (the jet) finish, idle follows it
 		}
 		state = h.rest()
 	}
-	if state != h.state {
+	changed := state != h.state
+	if changed {
 		h.since = time.Now()
 	}
 	h.state, h.until = state, time.Time{}
 	if hold > 0 {
 		h.until = time.Now().Add(hold)
 	}
+	h.mu.Unlock()
+	if changed || hold > 0 {
+		wakeHUD()
+	}
 }
 
 // setWorking shows how many agents work; one more starting sends the droplet.
 func (h *hudState) setWorking(n int) {
 	h.mu.Lock()
-	defer h.mu.Unlock()
+	if n == h.pending {
+		h.mu.Unlock()
+		return
+	}
 	more := n > h.pending
 	h.pending = n
 	if h.state != hudWork && h.state != hudIdle {
+		h.mu.Unlock()
 		return
 	}
 	h.state = h.rest()
@@ -112,6 +133,8 @@ func (h *hudState) setWorking(n int) {
 		h.state, h.since = hudSent, time.Now()
 		h.until = h.since.Add(1200 * time.Millisecond)
 	}
+	h.mu.Unlock()
+	wakeHUD()
 }
 
 func (h *hudState) setMic(rms, peak float64, bands [6]float64) {
@@ -207,7 +230,7 @@ type hudWindow struct {
 	clock      float64 // animation time; stands still while paused
 	cur        look
 	ctl        *voiceCtl
-	skip       int
+	timerMS    uint32
 	mic        [8]float64 // smoothed rms, peak, bands
 	voice      []float64  // smoothed speaker loudness per frame
 	vis        float64    // drawn visibility, eases toward the state's
@@ -251,7 +274,10 @@ type bitmapInfo struct {
 	Colors        [4]byte
 }
 
-const wmTray = 0x8000 + 1
+const (
+	wmTray    = 0x8000 + 1
+	wmWakeHUD = 0x8000 + 2
+)
 
 // newHUD creates the overlay window and tray icon on the calling (locked) thread.
 func newHUD(c *voiceCtl) *hudWindow {
@@ -288,8 +314,21 @@ func newHUD(c *voiceCtl) *hudWindow {
 	notifyIcon.Call(0, uintptr(unsafe.Pointer(&nid))) // NIM_ADD
 	w.trayRemove = func() { notifyIcon.Call(2, uintptr(unsafe.Pointer(&nid))) }
 
-	setTimer.Call(w.hwnd, 1, 16, 0)
+	hudWakeHwnd.Store(w.hwnd)
+	w.setRate(16)
 	return w
+}
+
+func (w *hudWindow) setRate(ms uint32) {
+	if w.hwnd == 0 || w.timerMS == ms {
+		return
+	}
+	w.timerMS = ms
+	if ms == 0 {
+		killTimer.Call(w.hwnd, 1)
+		return
+	}
+	setTimer.Call(w.hwnd, 1, uintptr(ms), 0)
 }
 
 func (w *hudWindow) proc(hwnd, msg, wparam, lparam uintptr) uintptr {
@@ -297,6 +336,15 @@ func (w *hudWindow) proc(hwnd, msg, wparam, lparam uintptr) uintptr {
 	case 0x0113: // WM_TIMER
 		w.frame()
 		return 0
+	case wmWakeHUD:
+		if w.timerMS == 0 {
+			w.last = time.Now().Add(-16 * time.Millisecond)
+		}
+		w.setRate(16)
+		w.frame()
+		return 0
+	case 0x0002: // WM_DESTROY
+		hudWakeHwnd.CompareAndSwap(hwnd, 0)
 	case wmTray:
 		if lparam == 0x0205 || lparam == 0x0202 { // right or left button up
 			var pt [2]int32
@@ -359,12 +407,6 @@ func (w *hudWindow) frame() {
 	if st == hudIdle {
 		target = 0.4
 	}
-	if st == hudIdle && math.Abs(w.vis-target) < 0.004 {
-		if w.skip++; w.skip < 6 {
-			return
-		}
-	}
-	w.skip = 0
 	dt := math.Min(0.1, now.Sub(w.last).Seconds())
 	w.last = now
 	ease := func(cur, to float64) float64 {
@@ -410,6 +452,23 @@ func (w *hudWindow) frame() {
 	copy(sig.bands[:], w.mic[2:])
 	w.paint(w.clock, st, age, sig)
 	w.push(w.vis)
+
+	wantLook := lookOf(st)
+	settled := math.Abs(w.vis-target) < 0.004 &&
+		math.Abs(w.cur.size-wantLook.size) < 0.005 &&
+		math.Abs(w.cur.col[0]-wantLook.col[0]) < 0.005 &&
+		math.Abs(w.cur.col[1]-wantLook.col[1]) < 0.005 &&
+		math.Abs(w.cur.col[2]-wantLook.col[2]) < 0.005 &&
+		w.strain < 0.005 &&
+		w.mic[0] < 0.005
+	switch {
+	case (st == hudIdle || st == hudPaused) && settled && pending == 0:
+		w.setRate(0) // sleep completely while idle: 0 timers, 0 DWM locks, 0% CPU
+	case st == hudWork && settled:
+		w.setRate(100) // gentle 10 FPS orbit while background agents work
+	default:
+		w.setRate(16) // 60 FPS while active or easing
+	}
 }
 
 // paint draws the dot cloud: layers of dots flowing around the shape, the

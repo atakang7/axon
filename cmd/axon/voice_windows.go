@@ -60,6 +60,7 @@ const (
 	vkStop    = 0xB2
 	whKeyLL   = 13
 	wmQuit    = 0x12
+	wmTimer   = 0x113
 	wmKeyDown = 0x100
 	wmKeyUp   = 0x101
 	wmSysDown = 0x104
@@ -368,8 +369,6 @@ func (p *wavePlayer) watch() {
 	}
 }
 
-func talkKeyHeld() bool { return rctrlHeld.Load() }
-
 func sendVoiceSignal(string) error {
 	return errors.New("on Windows, hold Right Ctrl to talk; the media keys pause and stop")
 }
@@ -418,6 +417,17 @@ func runVoice(j *voiceHub, foreground bool) error {
 	go keepBenching(j)
 	go handOver(context.Background(), left)
 
+	deaf, err := listenToKeys(c.get, func(event int) {
+		select {
+		case c.ev <- vevent{kind: event}:
+		default:
+		}
+	})
+	if err != nil {
+		return err
+	}
+	defer deaf()
+
 	runtime.LockOSThread()
 	w := newHUD(c)
 	thread := windows.GetCurrentThreadId()
@@ -426,76 +436,6 @@ func runVoice(j *voiceHub, foreground bool) error {
 		postThread.Call(uintptr(thread), wmQuit, 0, 0)
 	}()
 	go c.watchForNewer()
-	held, chord, f23Held := false, false, false
-	var lastDown time.Time
-	send := func(kind int) {
-		select {
-		case c.ev <- vevent{kind: kind}:
-		default:
-		}
-	}
-	cb := windows.NewCallback(func(code int, wparam uintptr, k *kbdHook) uintptr {
-		if code != 0 || k.Flags&0x10 != 0 { // injected keys are not the user
-			rc, _, _ := nextHk.Call(0, uintptr(code), wparam, uintptr(unsafe.Pointer(k)))
-			return rc
-		}
-		down := wparam == wmKeyDown || wparam == wmSysDown
-		up := wparam == wmKeyUp || wparam == wmSysUp
-		switch {
-		case k.VK == vkRCtrl && down:
-			rctrlHeld.Store(true)
-			if !held && time.Since(lastDown) >= 150*time.Millisecond {
-				held, chord = true, false
-				lastDown = time.Now()
-				send(evKeyDown)
-			}
-			return 1
-		case k.VK == vkRCtrl && up:
-			rctrlHeld.Store(false)
-			if held && !chord {
-				send(evKeyUp)
-			}
-			held = false
-			return 1
-		case k.VK == vkF23 && down:
-			if !f23Held && time.Since(lastDown) >= 150*time.Millisecond {
-				f23Held = true
-				lastDown = time.Now()
-				// A stray Win release would open Start: tap an unassigned key first.
-				keybd.Call(0xE8, 0, 0, 0)
-				keybd.Call(0xE8, 0, 2, 0)
-				send(evToggle)
-			}
-			return 1
-		case k.VK == vkF23 && up:
-			f23Held = false
-			return 1
-		case k.VK == vkPlay:
-			switch c.get() {
-			case vPlaying, vPaused, vRecording:
-				if down {
-					send(evPlayPause)
-				}
-				return 1
-			}
-		case k.VK == vkStop:
-			switch c.get() {
-			case vTranscribing, vRouting, vGenerating, vPlaying, vPaused:
-				if down {
-					send(evStop)
-				}
-				return 1
-			}
-		case held && down && !chord:
-			chord = true // Right Ctrl + key: a shortcut, not talk
-			send(evChord)
-		}
-		rc, _, _ := nextHk.Call(0, uintptr(code), wparam, uintptr(unsafe.Pointer(k)))
-		return rc
-	})
-	if h, _, err := hookEx.Call(whKeyLL, cb, 0, 0); h == 0 {
-		return fmt.Errorf("keyboard hook: %v", err)
-	}
 	fmt.Println("Axon Voice is on. Hold Right Ctrl to talk, release to send.")
 	var msg [48]byte
 	for {

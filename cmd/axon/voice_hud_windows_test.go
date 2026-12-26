@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"testing"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -25,6 +26,9 @@ func testHUD(t testing.TB) *hudWindow {
 		hud = old
 		w.trayRemove()
 		user32.NewProc("DestroyWindow").Call(w.hwnd)
+		// Else the next test's window would still answer to this one.
+		name, _ := windows.UTF16PtrFromString("AxonAxon VoiceHUD")
+		user32.NewProc("UnregisterClassW").Call(uintptr(unsafe.Pointer(name)), 0)
 		runtime.UnlockOSThread()
 	})
 	return w
@@ -86,5 +90,50 @@ func BenchmarkOverlayFrame(b *testing.B) {
 	hud.set(hudSpeak, time.Hour)
 	for b.Loop() {
 		w.frame()
+	}
+}
+
+// At rest the overlay costs nothing, and the first sign of life wakes it.
+func TestTheOverlaySleepsAtRestAndWakes(t *testing.T) {
+	w := testHUD(t)
+	settle := func() {
+		for range 120 {
+			w.last = time.Now().Add(-50 * time.Millisecond)
+			w.frame()
+		}
+	}
+	deliver := func() { // what the message loop does
+		var msg [48]byte
+		at := uintptr(unsafe.Pointer(&msg[0]))
+		for {
+			if got, _, _ := peekMsg.Call(at, w.hwnd, wmWakeHUD, wmWakeHUD, 1); got == 0 {
+				return
+			}
+			dispatchMsg.Call(at)
+		}
+	}
+	for name, wake := range map[string]func(){
+		"talking":           func() { hud.set(hudListen, 0) },
+		"an agent starting": func() { hud.setWorking(1) },
+		"a passing error":   func() { hud.set(hudError, 10*time.Millisecond) },
+	} {
+		hud = &hudState{}
+		settle()
+		deliver()
+		settle()
+		if w.timerMS != 0 {
+			t.Fatalf("before %s: awake at rest, every %d ms", name, w.timerMS)
+		}
+		wake()
+		deliver()
+		if w.timerMS != 16 {
+			t.Errorf("%s did not wake it: %d ms", name, w.timerMS)
+		}
+	}
+	hud.setWorking(1)
+	hud.set(hudWork, 0)
+	settle()
+	if w.timerMS != 100 {
+		t.Errorf("while agents work: every %d ms, want 100", w.timerMS)
 	}
 }
