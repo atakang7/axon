@@ -172,6 +172,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- Every recording that never got through stayed on the disk for ever, in the user's own voice, and nothing ever read it again: a retry uses memory, and a restart its own file. Now the voice removes those older than a week, when it starts and when a new one is kept. Only files Axon makes there are touched.
+
 - Several results that came together made the phone buzz once each. Now only the first makes a sound; the others arrive silently for two minutes, each still its own message, so a reply is still about that one result. Questions, trouble, reminders and answers always sound. A sound that never reached the phone doesn't count. One small piece, `feedback.Ring`, decides it for the chat and for the closed phone page. Not tried on a real phone.
 
 - An update could make Axon forget the whole earlier conversation: the old file was read once, and if it was in use at that moment and anything new was said, it was never looked at again. The same happened to what an older voice, still running after the daemon had updated, went on to write. Now `Stream.BringOld` takes an old file over whenever it has changed since the last time, and what was forgotten since stays forgotten. The voice settings come over the same way. Saving a setting also replaces the config file whole, so a crash or a full disk can't leave half of it, and a link to it stays a link. Tested with files here, not on a real PC during a real update.

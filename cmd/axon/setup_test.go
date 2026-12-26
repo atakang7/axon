@@ -60,6 +60,7 @@ func freshHome(t *testing.T) string {
 	t.Setenv("HOME", dir)
 	t.Setenv("USERPROFILE", dir)
 	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("AppData", dir)
 	for _, k := range []string{"AXON_ENV", "AXON_CONFIG", "OPENROUTER_API_KEY", "LLM_PROVIDER", "LLM_MODEL"} {
 		t.Setenv(k, "")
 	}

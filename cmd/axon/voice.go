@@ -435,23 +435,36 @@ func (j *voiceHub) maybeFoldAsync() {
 	}()
 }
 
-// saveFailed keeps a recording that never got through, for retry.
-func saveFailed(wav []byte) {
-	dir := filepath.Join(voiceDir(), "failed")
-	_ = os.MkdirAll(dir, 0o700)
-	_ = os.WriteFile(filepath.Join(dir, time.Now().Format("20060102-150405.000")+".wav"), wav, 0o600)
+// failedFor is how long what never got through stays on the disk. It is what
+// the user said, in their own voice, so it doesn't stay for ever.
+const failedFor = 7 * 24 * time.Hour
+
+func saveFailed(wav []byte) { keepFailed(".wav", wav) }
+
+func saveFailedTranscript(text string, cause error) {
+	if cause != nil {
+		text = fmt.Sprintf("# error: %v\n\n%s\n", cause, text)
+	}
+	keepFailed(".txt", []byte(text))
 }
 
-// saveFailedTranscript preserves the transcribed text of a failed turn so a
-// multi-minute spoken explanation is never lost even if routing errors.
-func saveFailedTranscript(text string, cause error) {
+func keepFailed(kind string, data []byte) {
 	dir := filepath.Join(voiceDir(), "failed")
 	_ = os.MkdirAll(dir, 0o700)
-	body := text
-	if cause != nil {
-		body = fmt.Sprintf("# error: %v\n\n%s\n", cause, text)
+	_ = os.WriteFile(filepath.Join(dir, time.Now().Format("20060102-150405.000")+kind), data, 0o600)
+	dropFailed()
+}
+
+// dropFailed removes what is older than failedFor.
+func dropFailed() {
+	dir := filepath.Join(voiceDir(), "failed")
+	files, _ := os.ReadDir(dir)
+	for _, f := range files {
+		kind := filepath.Ext(f.Name())
+		if info, err := f.Info(); err == nil && info.Mode().IsRegular() && (kind == ".wav" || kind == ".txt") && time.Since(info.ModTime()) > failedFor {
+			_ = os.Remove(filepath.Join(dir, f.Name()))
+		}
 	}
-	_ = os.WriteFile(filepath.Join(dir, time.Now().Format("20060102-150405.000")+".txt"), []byte(body), 0o600)
 }
 
 // HUD looks; the platform HUD draws them, elsewhere they go nowhere.
@@ -515,6 +528,7 @@ func voiceCmd(args []string) error {
 	if openRouterKey() == "" {
 		return errors.New("Axon isn't set up yet. Run: axon setup")
 	}
+	dropFailed()
 	j := &voiceHub{said: &saidFile{dir: filepath.Join(voiceDir(), "unsaid")}}
 	switch {
 	case len(args) == 2 && args[0] == "-file": // test: route a recorded clip, speak, exit
