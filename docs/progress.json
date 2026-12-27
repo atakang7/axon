@@ -253,6 +253,48 @@
       "prompt_tokens": null,
       "cost_usd": 0.775,
       "change": "41 unseen non-infra tasks single-pass (high reasoning, 100K ctx vs DeepSeek Harness 90.6% at 1M ctx; 17/19=89.5% slice 1, 14/22=63.6% slice 2; 3 env pull timeouts excluded)"
+    },
+    {
+      "date": "2026-12-27",
+      "version": "v2.17.186",
+      "model": "deepseek-v4.1-flash-1214",
+      "task": "terminal-bench-2.0-ab-timeouts-5-medium",
+      "result": "PASS",
+      "score": "1/5",
+      "wall_s": 2580,
+      "steps": null,
+      "tool_calls": null,
+      "prompt_tokens": null,
+      "cost_usd": 0.1283,
+      "change": "A/B on 5 high-reasoning timeouts at medium effort: write-compressor flipped TIMEOUT->PASS (2.6x cheaper), raman-fitting finished cleanly; proved 100K ctx was never hit (max 51K)"
+    },
+    {
+      "date": "2026-12-27",
+      "version": "v2.17.187",
+      "model": "deepseek-v4.1-flash-1214",
+      "task": "terminal-bench-2.0-baseline-20-medium-minimal",
+      "result": "PASS",
+      "score": "15/20",
+      "wall_s": 4915,
+      "steps": null,
+      "tool_calls": null,
+      "prompt_tokens": null,
+      "cost_usd": 0.1307,
+      "change": "Stripped 135-word checklist to minimal prompt + ephemeral tool-loop reflection, removed solo probe counter (36% cheaper than v185 low; flipped break-filter-js-from-html & cobol-modernization; ablation proved state-protection needed for db-wal-recovery)"
+    },
+    {
+      "date": "2026-12-27",
+      "version": "v2.17.187",
+      "model": "deepseek-v4.1-flash-1214",
+      "task": "terminal-bench-2.0-holdout-20-medium-minimal",
+      "result": "PASS",
+      "score": "13/20",
+      "wall_s": 6109,
+      "steps": null,
+      "tool_calls": null,
+      "prompt_tokens": null,
+      "cost_usd": 0.2466,
+      "change": "44-word minimal prompt (with Protect state before mutating) + ephemeral tool-loop reflection at medium effort vs v186 low 12/20: 0 regressions, fix-ocaml-gc flipped FAIL->PASS, ~33% cheaper"
     }
   ],
   "decisions": [
@@ -363,6 +405,12 @@
       "version": "v2.17.186",
       "decision": "Report targeted A/B re-runs on prior misses separately from clean single-pass unseen holdouts on Terminal-Bench 2.0.",
       "reason": "Targeted A/B validates each harness change quickly while only unseen single-pass holdouts measure true generalization without benchmark overfitting."
+    },
+    {
+      "date": "2026-12-27",
+      "version": "v2.17.187",
+      "decision": "Strip the system prompt back to a 44-word minimal core, remove the solo probe counter, and inject a quiet ephemeral reflection only after tool results land.",
+      "reason": "Tactical checklists and nagging counters made the model anxious and distracted, whereas the minimal core plus ephemeral tool reflection beat v2.17.186 on the 20-task holdout (13/20 vs 12/20, zero regressions) at ~33% lower cost."
     }
   ]
 }

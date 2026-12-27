@@ -209,7 +209,7 @@ func (a *Agent) chat(ctx context.Context, tools []Tool) (*Msg, error) {
 		return nil, err
 	}
 	a.turnStep++
-	note := joinNotes(a.liveNote(), a.absentNote(), a.idealNote(), a.clockNote(), a.turnNote)
+	note := joinNotes(a.liveNote(), a.absentNote(), a.idealNote(), a.clockNote(), a.subconsciousNote(), a.turnNote)
 	a.emit(ctx, Event{Kind: KindAPICall})
 	return a.complete(ctx, a.model, Request{
 		Messages: withTurnNote(withNudge(a.session.ContextMessages(a.settings.Pruner.ContextWindow()), a.nudge), note),
@@ -234,6 +234,20 @@ func (a *Agent) chat(ctx context.Context, tools []Tool) (*Msg, error) {
 			},
 		},
 	}, a.recordUsage(ctx), false)
+}
+
+// subconsciousNote returns a minimal ephemeral reflection right after tool
+// results land (never persisted to history, so prefix caching stays intact and
+// direct Q&A without tool calls is untouched). It never dictates — it simply
+// sharpens signal extraction and the next move.
+func (a *Agent) subconsciousNote() string {
+	if a.settings.Goals.DisableNudges || a.session == nil || len(a.session.Messages) == 0 {
+		return ""
+	}
+	if a.session.Messages[len(a.session.Messages)-1].Role != "tool" {
+		return ""
+	}
+	return "[what did this just prove, and what's the sharpest next move?]"
 }
 
 // recordUsage returns the Stream hooks that add one request's usage to the
@@ -568,15 +582,8 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 		}
 
 		if !a.hasBrother() && !a.hasCouncil() {
-			// Solo mode: stay out of the model's way except when it is visibly
-			// stuck in a long shell-probe loop without updating deliverables.
+			// Solo mode: no dictations or probe counters — let the model decide.
 			shotNote = ""
-			if tc.Function.Name == toolExec && !a.settings.Goals.DisableNudges {
-				n := a.consecutiveBashProbeCount() + 1
-				if (n >= 6 && !a.session.verification().wrote && n%3 == 0) || (n >= 10 && n%5 == 0) {
-					shotNote = fmt.Sprintf("\n[runtime note: %d consecutive shell commands without updating workspace files. Stop probing — build/write the deliverable now and verify it end-to-end.]", n)
-				}
-			}
 		}
 		return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: out + shotNote + a.watch.liveNote() + a.brotherAnswer(ctx, false) + timeNote() + a.resultNote, Images: images}, nil
 	}
