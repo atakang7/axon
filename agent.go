@@ -317,6 +317,9 @@ func (a *Agent) completeWith(ctx context.Context, m Model, req Request, usage St
 					reason = "the model spent its whole reply thinking and gave no answer or tool call"
 					req.Messages = withTurnNote(baseMsgs, onlyThoughtNote)
 					req.MaxTokens = min(2*max(req.MaxTokens, a.settings.Model.MaxTokens, DefaultSettings().Model.MaxTokens), maxRetryTokens)
+					if req.ReasoningEffort == "" || req.ReasoningEffort == "high" || req.ReasoningEffort == "medium" {
+						req.ReasoningEffort = "low"
+					}
 					limit = maxThinkingRetries
 				}
 				lastErr = errors.New(reason)
@@ -349,7 +352,7 @@ const maxThinkingRetries = 3
 
 // maxRetryTokens caps the output budget a retry after a thinking-only reply
 // may grow to.
-const maxRetryTokens = 64000
+const maxRetryTokens = 32768
 
 // onlyThoughtNote follows a reply that was all thinking. It is not saved.
 const onlyThoughtNote = "[runtime note: your last reply was cut off while you were still thinking: it produced no answer and no tool call. Think briefly now, then act: call the tools for the next step, or answer. Do not draft code or file contents in your thinking: write them to files with a tool call.]"
@@ -561,7 +564,15 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 		}
 
 		if !a.hasBrother() && !a.hasCouncil() {
-			shotNote = "" // solo: the agent owns its loop, no nudges
+			// Solo mode: stay out of the model's way except when it is visibly
+			// stuck in a long shell-probe loop without updating deliverables.
+			shotNote = ""
+			if tc.Function.Name == toolExec && !a.settings.Goals.DisableNudges {
+				n := a.consecutiveBashProbeCount() + 1
+				if (n >= 6 && !a.session.verification().wrote && n%3 == 0) || (n >= 10 && n%5 == 0) {
+					shotNote = fmt.Sprintf("\n[runtime note: %d consecutive shell commands without updating workspace files. Stop probing — build/write the deliverable now and verify it end-to-end.]", n)
+				}
+			}
 		}
 		return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: out + shotNote + a.watch.liveNote() + a.brotherAnswer(ctx, false) + timeNote() + a.resultNote, Images: images}, nil
 	}
