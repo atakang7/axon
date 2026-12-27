@@ -109,6 +109,9 @@ func runEnv(args []string) error {
 		fmt.Fprintf(os.Stderr, "axon env: work cannot wait for a computer that is off: %v\n", err)
 	}
 	go work.Follow(ctx, router)
+	if settings, err := axon.Load(); err == nil {
+		go sendWaiting(ctx, runSink(settings))
+	}
 	go localSessions().NotBegun(ctx, 5*time.Second, func(line string, told func()) {
 		router.Remind(line, time.Now(), told, nil)
 	})

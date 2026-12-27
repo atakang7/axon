@@ -36,7 +36,7 @@ func TestRecordsDefaultToClickHouse(t *testing.T) {
 
 func TestFallbackSinkWritesLocallyWhenRemoteFails(t *testing.T) {
 	local := FSSink{Root: t.TempDir()}
-	s := fallbackSink{failSink{}, local}
+	s := fallbackSink{remote: failSink{}, local: local}
 	if err := s.Put(context.Background(), "a/b.json", []byte("1")); err != nil {
 		t.Fatal(err)
 	}

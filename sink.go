@@ -2,6 +2,9 @@ package axon
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -39,9 +42,9 @@ func (c SinkConfig) NewSink() Sink {
 	switch {
 	case c.ClickHouse != "":
 		ch := ClickHouseSink{URL: c.ClickHouse, User: strings.TrimSpace(os.Getenv("AXON_CLICKHOUSE_USER")), Password: clickHousePassword()}
-		s = fallbackSink{ch, FSSink{Root: filepath.Join(defaultDataDir(), "records")}}
+		s = newFallbackSink(ch, c.ClickHouse)
 	case c.Git != "":
-		s = fallbackSink{GitSink{URL: c.Git}, FSSink{Root: filepath.Join(defaultDataDir(), "records")}}
+		s = newFallbackSink(GitSink{URL: c.Git}, c.Git)
 	case c.Dir != "":
 		s = FSSink{Root: c.Dir}
 	default:
@@ -54,16 +57,24 @@ func (c SinkConfig) NewSink() Sink {
 }
 
 // fallbackSink writes to the local folder when the remote cannot be reached,
-// so a run without access to the repo still keeps its records.
+// so a run without access to the repo still keeps its records. What it kept
+// is sent on once the remote is back (SendWaiting).
 type fallbackSink struct {
 	remote, local Sink
+	waiting       string // folder naming what is still to be sent; "" keeps no such list
+}
+
+func newFallbackSink(remote Sink, address string) fallbackSink {
+	to := sha256.Sum256([]byte(address))
+	return fallbackSink{
+		remote:  remote,
+		local:   FSSink{Root: filepath.Join(defaultDataDir(), "records")},
+		waiting: filepath.Join(defaultDataDir(), "records-waiting", hex.EncodeToString(to[:6])),
+	}
 }
 
 func (f fallbackSink) Put(ctx context.Context, name string, data []byte) error {
-	if err := f.remote.Put(ctx, name, data); err != nil {
-		return f.local.Put(ctx, name, data)
-	}
-	return nil
+	return f.PutAll(ctx, map[string][]byte{name: data})
 }
 func (f fallbackSink) Get(ctx context.Context, name string) ([]byte, error) {
 	if b, err := f.remote.Get(ctx, name); err == nil {
@@ -96,7 +107,18 @@ func PutAll(ctx context.Context, s Sink, files map[string][]byte) error {
 
 func (f fallbackSink) PutAll(ctx context.Context, files map[string][]byte) error {
 	if err := PutAll(ctx, f.remote, files); err != nil {
-		return PutAll(ctx, f.local, files)
+		// Not sent is not lost, but the other machines do not have it yet.
+		err := PutAll(ctx, f.local, files)
+		for name := range files {
+			err = errors.Join(err, f.wait(name))
+		}
+		return err
+	}
+	if f.waiting != "" {
+		for name := range files {
+			_ = os.Remove(f.waitsAt(name)) // an older copy of what just arrived
+		}
+		_ = f.sendWaiting(ctx) // the remote is there: whatever fails keeps waiting
 	}
 	return nil
 }

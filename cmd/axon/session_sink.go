@@ -230,6 +230,27 @@ func (nopModel) Complete(context.Context, axon.Request) (*axon.Msg, error) { ret
 // multiple Axon processes never hammer ClickHouse.
 var sessionPullEvery = 2 * time.Minute
 
+// sendWaitingEvery is how often the daemon looks for records that could not be
+// sent when they were made. Nothing waiting costs one look at a folder.
+var sendWaitingEvery = time.Minute
+
+// sendWaiting sends them once the sink is back, with no session open here.
+func sendWaiting(ctx context.Context, sink axon.Sink) {
+	if sink == nil {
+		return
+	}
+	t := time.NewTicker(sendWaitingEvery)
+	defer t.Stop()
+	for {
+		_ = axon.SendWaiting(ctx, sink) // what fails waits for the next look
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
 // pullSessions keeps dir up to date with the sink until stop is called.
 func pullSessions(sink axon.Sink, dir string, current func() string) (stop func()) {
 	if sink == nil {
@@ -240,6 +261,7 @@ func pullSessions(sink axon.Sink, dir string, current func() string) (stop func(
 		t := time.NewTicker(sessionPullEvery)
 		defer t.Stop()
 		for {
+			_ = axon.SendWaiting(ctx, sink) // unreachable is said by the pull below
 			if _, err := axon.PullSessions(ctx, sink, dir, current()); err != nil && ctx.Err() == nil {
 				fmt.Fprintf(os.Stderr, "axon: sessions not pulled: %v\n", err)
 			}

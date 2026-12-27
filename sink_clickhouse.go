@@ -87,9 +87,38 @@ func (s ClickHouseSink) query(ctx context.Context, q string, params map[string]s
 		return nil, fmt.Errorf("clickhouse read body: %w", readErr)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("clickhouse %d: %s", resp.StatusCode, strings.TrimSpace(string(out)))
+		return nil, refusedError{resp.StatusCode, strings.TrimSpace(string(out))}
 	}
 	return out, nil
+}
+
+// refusedError is the database's own no, unlike one that was not reached.
+type refusedError struct {
+	code int
+	text string
+}
+
+func (e refusedError) Error() string { return fmt.Sprintf("clickhouse %d: %s", e.code, e.text) }
+
+// aboutTheFile is true when the file sent is the trouble, not the database.
+func (e refusedError) aboutTheFile() bool {
+	return e.code == http.StatusBadRequest || e.code == http.StatusRequestEntityTooLarge
+}
+
+// savedAt is when the database last got this chat; zero when it has none.
+// Nothing but chats is written by more than one machine.
+func (s ClickHouseSink) savedAt(ctx context.Context, name string) (time.Time, error) {
+	if !isChat(name) {
+		return time.Time{}, nil
+	}
+	source, id := chRow(name)
+	out, err := s.query(ctx, "SELECT toUnixTimestamp64Milli(max(collected_at)) FROM ailog.raw WHERE source = {s:String} AND id = {i:String} FORMAT TabSeparatedRaw",
+		map[string]string{"s": source, "i": id}, nil)
+	if err != nil {
+		return time.Time{}, err
+	}
+	ms, _ := strconv.ParseInt(strings.TrimSpace(string(out)), 10, 64)
+	return time.UnixMilli(ms), nil
 }
 
 // isChat is true for a chat session; only chats go to ailog.raw.
