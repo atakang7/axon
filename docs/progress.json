@@ -183,6 +183,76 @@
       "prompt_tokens": 173337,
       "cost_usd": 0.0062,
       "change": "verify backgrounded checks, batch tool calls, and stop once proven"
+    },
+    {
+      "date": "2026-12-27",
+      "version": "v2.17.185",
+      "model": "deepseek-v4.1-flash-1214",
+      "task": "terminal-bench-2.0-baseline-20-low",
+      "result": "PASS",
+      "score": "15/20",
+      "wall_s": 4320,
+      "steps": null,
+      "tool_calls": null,
+      "prompt_tokens": null,
+      "cost_usd": 0.2037,
+      "change": "Terminal-Bench 2.0 baseline (20 tasks, low reasoning, 100K ctx)"
+    },
+    {
+      "date": "2026-12-27",
+      "version": "v2.17.186",
+      "model": "deepseek-v4.1-flash-1214",
+      "task": "terminal-bench-2.0-ab-misses-5-low",
+      "result": "PASS",
+      "score": "1/5",
+      "wall_s": 1620,
+      "steps": null,
+      "tool_calls": null,
+      "prompt_tokens": null,
+      "cost_usd": 0.0911,
+      "change": "A/B on 5 baseline misses: backup fragile artifacts, build early, cap thinking retries (db-wal-recovery FAIL->PASS 8x cheaper; 20-task slice 15/20->16/20)"
+    },
+    {
+      "date": "2026-12-27",
+      "version": "v2.17.186",
+      "model": "deepseek-v4.1-flash-1214",
+      "task": "terminal-bench-2.0-unseen-24-low",
+      "result": "PASS",
+      "score": "15/24",
+      "wall_s": 5400,
+      "steps": null,
+      "tool_calls": null,
+      "prompt_tokens": null,
+      "cost_usd": 0.4444,
+      "change": "24 unseen non-infra tasks single-pass (low reasoning, 100K ctx; 1 env pull timeout excluded)"
+    },
+    {
+      "date": "2026-12-27",
+      "version": "v2.17.186",
+      "model": "deepseek-v4.1-flash-1214",
+      "task": "terminal-bench-2.0-ab-misses-6-low",
+      "result": "PASS",
+      "score": "2/6",
+      "wall_s": 2239,
+      "steps": null,
+      "tool_calls": null,
+      "prompt_tokens": null,
+      "cost_usd": 0.1248,
+      "change": "A/B on 6 prior misses: solo probe-loop nudge, elapsed-time pacing, -j cap, final spec check (cobol-modernization + large-scale-text-editing flipped to PASS)"
+    },
+    {
+      "date": "2026-12-27",
+      "version": "v2.17.186",
+      "model": "deepseek-v4.1-flash-1214",
+      "task": "terminal-bench-2.0-unseen-41-high",
+      "result": "PASS",
+      "score": "31/41",
+      "wall_s": 17100,
+      "steps": null,
+      "tool_calls": null,
+      "prompt_tokens": null,
+      "cost_usd": 0.775,
+      "change": "41 unseen non-infra tasks single-pass (high reasoning, 100K ctx vs DeepSeek Harness 90.6% at 1M ctx; 17/19=89.5% slice 1, 14/22=63.6% slice 2; 3 env pull timeouts excluded)"
     }
   ],
   "decisions": [
@@ -275,6 +345,24 @@
       "version": "v2.17.185",
       "decision": "Track backgrounded check commands through bash_output, raise foreground auto-background to 25s, and stop once tests pass.",
       "reason": "Marking still-running background tests as failed and prompting extra smoke runs doubled LLM calls and tripled prompt tokens."
+    },
+    {
+      "date": "2026-12-27",
+      "version": "v2.17.186",
+      "decision": "Back up fragile or corrupt artifacts before mutating in place, start building early, and cap thinking-only retries at 32K tokens with low-effort fallback.",
+      "reason": "In-place mutation destroyed recovery state and 64K thinking-only retries stalled runs, whereas backing up first flipped db-wal-recovery from FAIL to PASS at 8x lower cost."
+    },
+    {
+      "date": "2026-12-27",
+      "version": "v2.17.186",
+      "decision": "Re-enable solo probe-loop nudges, add elapsed-time convergence pacing, cap parallel build jobs to container limits, and re-verify every explicit requirement before stopping.",
+      "reason": "Timeouts and one-detail spec slips caused 77% of misses across 44 tasks, and these general nudges flipped cobol-modernization and large-scale-text-editing from miss to PASS."
+    },
+    {
+      "date": "2026-12-27",
+      "version": "v2.17.186",
+      "decision": "Report targeted A/B re-runs on prior misses separately from clean single-pass unseen holdouts on Terminal-Bench 2.0.",
+      "reason": "Targeted A/B validates each harness change quickly while only unseen single-pass holdouts measure true generalization without benchmark overfitting."
     }
   ]
 }
