@@ -901,6 +901,21 @@ test('an empty picture answer is asked again', async ({ page }) => {
   expect((await sent(page, 'loadImage'))[1]).toMatchObject({ path: 'C:\\t\\x.png', key });
 });
 
+test('one jump to the top brings older messages, also after a repaint at the bottom', async ({ page }) => {
+  await mount(page);
+  const messages = [];
+  for (let i = 0; i < 180; i++) messages.push({ id: 'm' + i, role: 'user', content: 'line ' + i, events: [], status: 'done' });
+  const state = { busy: false, meta: {}, messages };
+  await emit(page, { type: 'hydrate', state });
+  await page.waitForTimeout(300);
+  // Already at the bottom: scrolling there again moves nothing.
+  await emit(page, { type: 'hydrate', state: { ...state, messages: messages.map(m => ({ ...m })) } });
+  await page.waitForTimeout(300);
+  const drawn = await page.locator('.turn.user').count();
+  await page.locator('#thread').evaluate(t => { t.scrollTop = 0; });
+  await expect.poll(() => page.locator('.turn.user').count()).toBeGreaterThan(drawn);
+});
+
 test('a long lab history shows its first message', async ({ page }) => {
   await mount(page);
   const messages = [];
@@ -908,7 +923,10 @@ test('a long lab history shows its first message', async ({ page }) => {
   messages.push({ id: 'history-180', role: 'assistant', content: 'last', events: [], status: 'done' });
   await emit(page, { type: 'hydrate', state: { busy: false, meta: {}, messages } });
   // Only the latest messages are drawn; each scroll to the top draws more.
-  await page.locator('#thread').evaluate(t => { for (let i = 0; i < 20; i++) { t.scrollTop = 0; t.dispatchEvent(new Event('scroll')); } t.scrollTop = 0; });
-  await expect(page.getByText('user 0')).toBeInViewport();
+  // Growing waits for a frame, so scroll as a person does: again and again.
+  await expect(async () => {
+    await page.locator('#thread').evaluate(t => { t.scrollTop = 0; });
+    await expect(page.getByText('user 0')).toBeInViewport({ timeout: 50 });
+  }).toPass({ timeout: 10000 });
   await expect(page.locator('.turn.user')).toHaveCount(3);
 });

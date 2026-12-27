@@ -164,9 +164,9 @@
   // streaming frame never forces a layout just to ask.
   let pinned = true;
   let lastTop = 0;
-  let programmaticScroll = false;
   let growingWindow = false;
   const BOTTOM_SLOP = 24;
+  const GROW_NEAR_TOP = 240;
   const unpin = () => { pinned = false; els.jump.classList.remove("hidden"); };
   els.thread.addEventListener("wheel", (e) => { if (e.deltaY < 0) unpin(); }, { passive: true });
   els.thread.addEventListener("touchmove", unpin, { passive: true });
@@ -177,16 +177,11 @@
   els.thread.addEventListener("keydown", (e) => { if (["ArrowUp", "PageUp", "Home"].includes(e.key)) unpin(); });
   els.thread.addEventListener("scroll", () => {
     const top = els.thread.scrollTop;
-    if (programmaticScroll) {
-      programmaticScroll = false;
-      lastTop = top;
-      return;
-    }
     const atBottom = els.thread.scrollHeight - top - els.thread.clientHeight <= BOTTOM_SLOP;
     if (top < lastTop - 2 && !atBottom) pinned = false;
     else if (atBottom) pinned = true;
     lastTop = top;
-    if (top < 240 && !growingWindow && windowSize < state.messages.length) scheduleGrowWindow();
+    growNearTop();
     els.jump.classList.toggle("hidden", pinned);
   }, { passive: true });
   els.thread.addEventListener("toggle", (e) => { const k = e.target && e.target.dataset && e.target.dataset.key; if (k) disclosure.set(k, e.target.open); }, true);
@@ -923,20 +918,24 @@
     growingWindow = true;
     requestAnimationFrame(() => {
       try { growWindow(); } finally { growingWindow = false; }
+      growNearTop();
     });
+  }
+  // Near the top older messages are drawn, also when the ones there are too
+  // short to scroll and no scroll will ever ask. A hidden thread has no height.
+  function growNearTop() {
+    if (windowSize < state.messages.length && els.thread.scrollTop < GROW_NEAR_TOP && els.thread.clientHeight) scheduleGrowWindow();
   }
   function growWindow() {
     if (windowSize >= state.messages.length) return;
     const fromBottom = els.thread.scrollHeight - els.thread.scrollTop;
     windowSize += WINDOW_STEP;
     paintThread();
-    programmaticScroll = true;
     els.thread.scrollTop = Math.max(0, els.thread.scrollHeight - fromBottom);
     lastTop = els.thread.scrollTop;
   }
   function nearBottom() { return els.thread.scrollHeight - els.thread.scrollTop - els.thread.clientHeight <= 80; }
   function scrollToBottom() {
-    programmaticScroll = true;
     els.thread.scrollTop = els.thread.scrollHeight;
     lastTop = els.thread.scrollTop;
   }
@@ -1023,6 +1022,7 @@
     while (cur) { const next = cur.nextElementSibling; cur.remove(); cur = next; }
     if (follow) { pinned = true; scrollToBottom(); }
     els.jump.classList.toggle("hidden", ui.view !== "chat" || pinned);
+    growNearTop();
   }
 
   // ---------------------------------------------------------------------------
