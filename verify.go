@@ -2,8 +2,40 @@ package axon
 
 import (
 	"fmt"
+	"regexp"
+	"strconv"
 	"strings"
 )
+
+var (
+	bgMovedShellRE  = regexp.MustCompile(`still running as (bash_\d+)`)
+	bgShellIDLineRE = regexp.MustCompile(`(?m)^shell_id:\s*(bash_\d+)`)
+	bgExitStatusRE  = regexp.MustCompile(`(?m)^status:\s*[a-zA-Z ]+\(exit\s+(-?\d+)\)`)
+)
+
+func bgCheckShellID(content string) string {
+	if m := bgMovedShellRE.FindStringSubmatch(content); m != nil {
+		return m[1]
+	}
+	if strings.Contains(content, "status: running") {
+		if m := bgShellIDLineRE.FindStringSubmatch(content); m != nil {
+			return m[1]
+		}
+	}
+	return ""
+}
+
+func bgOutputExitCode(content string) (int, bool) {
+	m := bgExitStatusRE.FindStringSubmatch(content)
+	if m == nil {
+		return -1, false
+	}
+	n, err := strconv.Atoi(m[1])
+	if err != nil {
+		return -1, false
+	}
+	return n, true
+}
 
 // Verification is the one behaviour the loop itself enforces: a turn that
 // changed files ends only after something checked them, or after one note
@@ -66,6 +98,7 @@ func (s *Session) verification() verification {
 		return verification{}
 	}
 	v := verification{wrote: true, state: "unverified"}
+	bgChecks := map[string]string{}
 	for i := last + 1; i < len(s.Messages); i++ {
 		m := s.Messages[i]
 		u := uses[m.ToolCallID]
@@ -81,6 +114,35 @@ func (s *Session) verification() verification {
 			}
 			continue
 		}
+		if u.name == toolBashOutput {
+			sid := argString(u.args, "shell_id")
+			if sid == "" {
+				if sm := bgShellIDLineRE.FindStringSubmatch(m.Content); sm != nil {
+					sid = sm[1]
+				}
+			}
+			if cmd, ok := bgChecks[sid]; ok {
+				if code, exited := bgOutputExitCode(m.Content); exited {
+					v.evidence, v.command = m.ID, cmd
+					if !m.ToolFailed && code == 0 {
+						v.state = "verified"
+					} else {
+						v.state = "failed"
+					}
+					delete(bgChecks, sid)
+				}
+			}
+			continue
+		}
+		if u.name == toolKillShell {
+			sid := argString(u.args, "shell_id")
+			if cmd, ok := bgChecks[sid]; ok {
+				v.evidence, v.command = m.ID, cmd
+				v.state = "failed"
+				delete(bgChecks, sid)
+			}
+			continue
+		}
 		// A refused command never ran, so it says nothing about the change.
 		if u.name != toolExec || strings.HasPrefix(stripBlockID(m.Content), "refused:") {
 			continue
@@ -88,6 +150,13 @@ func (s *Session) verification() verification {
 		cmd := argString(u.args, "command")
 		if !isCheckCommand(cmd) {
 			continue
+		}
+		// A check moved to (or started in) the background is still running, not failed.
+		if !m.ToolFailed && execExitCode(m.Content) == -1 {
+			if sid := bgCheckShellID(m.Content); sid != "" {
+				bgChecks[sid] = cmd
+				continue
+			}
 		}
 		v.evidence, v.command = m.ID, cmd
 		if !m.ToolFailed && execExitCode(m.Content) == 0 {

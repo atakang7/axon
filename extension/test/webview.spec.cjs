@@ -329,18 +329,19 @@ test('models: favorites, search, and providers with the remembered choice', asyn
     { tag: 'baidu/fp8', prompt: 1.9e-7, completion: 5.9e-7, cache_read: 3.5e-8, cost_per_request: 0.0038, eligible: true, uptime: 100 },
     { tag: 'tiny', prompt: 1e-8, completion: 1e-8, cache_read: 0, cost_per_request: 0.0001, eligible: false, uptime: -1 }] } });
   await expect(page.getByRole('button', { name: 'Remove from favorites: z-ai/glm-5.2' })).toBeVisible();
-  // The remembered provider is pressed, and nothing offers to pick one for you.
-  await expect(page.getByRole('button', { name: /^baidu\/fp8 / })).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByRole('button', { name: /^Auto:/ })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /^tiny / })).toBeDisabled();
   await page.getByRole('button', { name: 'Use openrouter/qwen/qwen3-coder' }).click();
   expect((await sent(page, 'selectModel')).some(m => m.provider === 'openrouter' && m.model === 'qwen/qwen3-coder')).toBe(true);
-  await page.getByRole('button', { name: /^wafer\/us / }).click();
-  expect((await sent(page, 'selectRoute')).some(m => m.route === 'wafer/us')).toBe(true);
   const search = page.getByRole('searchbox', { name: 'Search OpenRouter models' });
   await search.fill('qwen');
   await expect.poll(() => page.evaluate(() => window.sent.filter(m => m.type === 'modelsSearch').pop()?.query)).toBe('qwen');
   await page.screenshot({ path: 'test-results/models.png' });
+  // The remembered provider is pressed, and nothing offers to pick one for you.
+  await page.getByRole('tab', { name: 'Inference', exact: true }).click();
+  await expect(page.getByRole('button', { name: /^baidu\/fp8 / })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: /^Auto:/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^tiny / })).toBeDisabled();
+  await page.getByRole('button', { name: /^wafer\/us / }).click();
+  expect((await sent(page, 'selectRoute')).some(m => m.route === 'wafer/us')).toBe(true);
 });
 
 test('model provider is distinct from an OpenRouter route', async ({ page }) => {
@@ -370,8 +371,8 @@ test('context controls: checkpoint model, explorer, size and live numbers', asyn
   await expect(explorer.locator('option:checked')).toHaveText('Off');
   await explorer.selectOption({ label: 'cheap/one' });
   expect((await sent(page, 'selectExplorer'))[0]).toMatchObject({ provider: 'openrouter', model: 'cheap/one' });
-  await expect(page.getByRole('button', { name: '32K', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await page.getByRole('button', { name: '20K', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Balanced · 32K', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Aggressive · 20K', exact: true }).click();
   expect((await sent(page, 'setPruneMode'))[0].mode).toBe('extreme');
   await page.screenshot({ path: 'test-results/context.png' });
 });
@@ -696,12 +697,17 @@ test('direction checkpoints, comparison steering, and Ideal Maximizer controls p
   await page.getByRole('button', { name: 'Steer direction: Persistent Web Bridge' }).click();
   expect((await sent(page, 'ask'))[0].prompt).toContain('Direction choice: Persistent Web Bridge');
 
-  // Inspector Frontier Council controls wire Strict toggle and Council tabs.
+  // Minimal right inspector exposes Brother LLM selector; advanced Council controls live in Workspace tab.
   await openMore(page);
   await page.getByRole('button', { name: 'Toggle inspector', exact: true }).click();
-  await page.getByRole('switch', { name: 'Inspector: toggle Strict Council' }).click();
-  expect((await sent(page, 'setMentor'))[0]).toMatchObject({ on: true, maximizer: false });
-  await page.getByRole('button', { name: 'Inspector: open Mentor Chrome login' }).click();
+  await page.getByRole('combobox', { name: 'Inspector: brother LLM' }).selectOption('claude');
+  expect((await sent(page, 'setMentor'))[0]).toMatchObject({ on: true, provider: 'claude' });
+  await openMore(page);
+  await page.getByRole('button', { name: 'Axon controls' }).click();
+  await page.getByRole('tab', { name: 'Workspace' }).click();
+  await page.getByRole('button', { name: /Strict Always-Check/ }).click();
+  expect((await sent(page, 'setMentor'))[1]).toMatchObject({ on: true, maximizer: false });
+  await page.getByRole('button', { name: /Council tabs|Connect Ext/ }).click();
   expect((await sent(page, 'openMentorLogin')).length).toBe(1);
 });
 

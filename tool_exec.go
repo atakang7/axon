@@ -22,7 +22,7 @@ import (
 // EXEC
 // ---------------------------------------------------------------------------
 
-const execDescription = `Run a shell command in the workspace; cwd and exported variables carry over between calls. Output is the tail (plus error lines). Long commands turn into a background job (shell_id); set run_in_background=true for servers and slow jobs, then keep working. Stdin is empty: use non-interactive flags.`
+const execDescription = `Run a shell command in the workspace; cwd and exported variables carry over between calls. Output is the tail (plus error lines). Run builds and tests in the foreground; set run_in_background=true only for servers/watchers that stay open. Stdin is empty: use non-interactive flags.`
 
 type execInput struct {
 	Command         string `json:"command"`
@@ -164,7 +164,7 @@ func runForegroundProcess(ctx context.Context, p *execInput, resolvedDir string,
 
 // autoBackground is how long a command runs in the foreground before it moves
 // to the background and the agent gets its turn back.
-var autoBackground = 10 * time.Second
+var autoBackground = 25 * time.Second
 
 func runForeground(ctx context.Context, p *execInput, resolvedDir string, outputBytes int, killGrace time.Duration, shells *BackgroundShells, display string) (string, error) {
 	if killGrace <= 0 {

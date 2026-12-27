@@ -56,9 +56,18 @@ type modelPrefs struct {
 	Maximizer  bool   `json:"maximizer,omitempty"`   // 3-judge parallel Ideal Maximizer mode
 	// ReasoningEffort is the OpenRouter reasoning.effort override ("", "none",
 	// "minimal", "low", "medium", "high", "xhigh", "max"). Empty uses config/model default.
-	ReasoningEffort string `json:"reasoning_effort,omitempty"`
+	ReasoningEffort  string   `json:"reasoning_effort,omitempty"`
+	ExcludeReasoning bool     `json:"exclude_reasoning,omitempty"`
+	WebSearch        bool     `json:"web_search,omitempty"`
+	Verbosity        string   `json:"verbosity,omitempty"`
+	Temperature      *float64 `json:"temperature,omitempty"`
+	ProviderSort     string   `json:"provider_sort,omitempty"`
+	ProviderZDR      bool     `json:"provider_zdr,omitempty"`
+	MiddleOut        bool     `json:"middle_out,omitempty"`
 	// Mode preserves the user's saved mode ("default" or "agile") across prefs saves.
 	Mode string `json:"mode,omitempty"`
+	// Theme remembers the user's chosen TUI color palette ("signal", "cobalt", etc.).
+	Theme string `json:"theme,omitempty"`
 }
 
 // routeFor is the provider tag remembered for model, or "" when none was

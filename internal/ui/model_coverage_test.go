@@ -155,7 +155,7 @@ func TestTranslateCoversEveryKind(t *testing.T) {
 		{axon.Event{Kind: axon.KindInfo, Text: "i"}, noticeMsg("i")},
 		{axon.Event{Kind: axon.KindError, Err: err, Text: "x"}, runtimeErrorMsg{err, "x"}},
 		{axon.Event{Kind: axon.KindUsage}, nil},
-		{axon.Event{Kind: axon.KindUsage, Usage: &axon.UsageInfo{PromptTokens: 1, CompletionTokens: 2, Cost: 3}}, usageMsg{1, 2, 3}},
+		{axon.Event{Kind: axon.KindUsage, Usage: &axon.UsageInfo{PromptTokens: 1, CompletionTokens: 2, CachedTokens: 1, Cost: 3}}, usageMsg{PromptTokens: 1, CompletionTokens: 2, CachedTokens: 1, Cost: 3}},
 		{axon.Event{Kind: axon.Kind(9999)}, nil},
 	}
 	for i, c := range cases {

@@ -51,6 +51,15 @@ type commandResult struct {
 
 	// SelectSession tells the UI to open the session switcher list.
 	SelectSession bool
+
+	// ModelQuery optionally filters /model (e.g. "free" or a search term).
+	ModelQuery string
+
+	// Action + ActionArg dispatch rich UI controls handled by Model (route,
+	// think, web, brother, browser, limit, compact, context, plan, status,
+	// theme, fav, and OpenRouter inference options).
+	Action    string
+	ActionArg string
 }
 
 // command is one slash command.
@@ -144,9 +153,169 @@ var commands = map[string]command{
 
 	"/model": {
 		Name: "/model",
-		Help: "select a different model for this session",
-		Run: func(*axon.Agent, string) commandResult {
-			return commandResult{SelectModel: true}
+		Arg:  "[query|free]",
+		Help: "select a model (configured + OpenRouter catalog; 'free' for free only)",
+		Run: func(_ *axon.Agent, arg string) commandResult {
+			return commandResult{SelectModel: true, ModelQuery: arg}
+		},
+	},
+
+	"/fav": {
+		Name: "/fav",
+		Arg:  "[model]",
+		Help: "star or unstar a favorite model (default: current model)",
+		Run: func(_ *axon.Agent, arg string) commandResult {
+			return commandResult{Action: "fav", ActionArg: arg}
+		},
+	},
+
+	"/route": {
+		Name: "/route",
+		Arg:  "[provider|auto]",
+		Help: "choose the OpenRouter provider route for the current model",
+		Run: func(_ *axon.Agent, arg string) commandResult {
+			return commandResult{Action: "route", ActionArg: arg}
+		},
+	},
+
+	"/think": {
+		Name: "/think",
+		Arg:  "[level]",
+		Help: "set reasoning effort (default, none, minimal, low, medium, high, xhigh, max)",
+		Run: func(_ *axon.Agent, arg string) commandResult {
+			return commandResult{Action: "think", ActionArg: arg}
+		},
+	},
+
+	"/web": {
+		Name: "/web",
+		Arg:  "[on|off]",
+		Help: "toggle OpenRouter web search plugin",
+		Run: func(_ *axon.Agent, arg string) commandResult {
+			return commandResult{Action: "web", ActionArg: arg}
+		},
+	},
+
+	"/hide-thinking": {
+		Name: "/hide-thinking",
+		Arg:  "[on|off]",
+		Help: "toggle excluding reasoning tokens from responses",
+		Run: func(_ *axon.Agent, arg string) commandResult {
+			return commandResult{Action: "hide-thinking", ActionArg: arg}
+		},
+	},
+
+	"/verbosity": {
+		Name: "/verbosity",
+		Arg:  "[default|low|medium|high|max]",
+		Help: "set OpenRouter response verbosity",
+		Run: func(_ *axon.Agent, arg string) commandResult {
+			return commandResult{Action: "verbosity", ActionArg: arg}
+		},
+	},
+
+	"/temp": {
+		Name: "/temp",
+		Arg:  "[0.0-2.0|default]",
+		Help: "set sampling temperature or reset to default",
+		Run: func(_ *axon.Agent, arg string) commandResult {
+			return commandResult{Action: "temp", ActionArg: arg}
+		},
+	},
+
+	"/sort": {
+		Name: "/sort",
+		Arg:  "[default|price|throughput|latency]",
+		Help: "set OpenRouter provider routing sort",
+		Run: func(_ *axon.Agent, arg string) commandResult {
+			return commandResult{Action: "sort", ActionArg: arg}
+		},
+	},
+
+	"/zdr": {
+		Name: "/zdr",
+		Arg:  "[on|off]",
+		Help: "toggle OpenRouter Zero Data Retention routing",
+		Run: func(_ *axon.Agent, arg string) commandResult {
+			return commandResult{Action: "zdr", ActionArg: arg}
+		},
+	},
+
+	"/middleout": {
+		Name: "/middleout",
+		Arg:  "[on|off]",
+		Help: "toggle OpenRouter middle-out prompt compression",
+		Run: func(_ *axon.Agent, arg string) commandResult {
+			return commandResult{Action: "middleout", ActionArg: arg}
+		},
+	},
+
+	"/brother": {
+		Name: "/brother",
+		Arg:  "[off|chatgpt|claude|gemini|strict]",
+		Help: "select Brother / Mentor LLM or toggle Strict Council",
+		Run: func(_ *axon.Agent, arg string) commandResult {
+			return commandResult{Action: "brother", ActionArg: arg}
+		},
+	},
+
+	"/browser": {
+		Name: "/browser",
+		Arg:  "[on|off]",
+		Help: "toggle Chrome DevTools MCP browser tools",
+		Run: func(_ *axon.Agent, arg string) commandResult {
+			return commandResult{Action: "browser", ActionArg: arg}
+		},
+	},
+
+	"/limit": {
+		Name: "/limit",
+		Arg:  "[tokens|unlimited]",
+		Help: "set context token ceiling (e.g. 128k, 200k, unlimited)",
+		Run: func(_ *axon.Agent, arg string) commandResult {
+			return commandResult{Action: "limit", ActionArg: arg}
+		},
+	},
+
+	"/compact": {
+		Name: "/compact",
+		Arg:  "[aggressive|balanced|relaxed]",
+		Help: "set auto-compact checkpoint frequency (20K / 32K / 48K)",
+		Run: func(_ *axon.Agent, arg string) commandResult {
+			return commandResult{Action: "compact", ActionArg: arg}
+		},
+	},
+
+	"/context": {
+		Name: "/context",
+		Help: "inspect exact blocks and token budget in the next request",
+		Run: func(_ *axon.Agent, _ string) commandResult {
+			return commandResult{Action: "context"}
+		},
+	},
+
+	"/plan": {
+		Name: "/plan",
+		Help: "show the active goal, verification criteria, and todo plan",
+		Run: func(_ *axon.Agent, _ string) commandResult {
+			return commandResult{Action: "plan"}
+		},
+	},
+
+	"/status": {
+		Name: "/status",
+		Help: "show all active Axon controls, OpenRouter options, and telemetry",
+		Run: func(_ *axon.Agent, _ string) commandResult {
+			return commandResult{Action: "status"}
+		},
+	},
+
+	"/theme": {
+		Name: "/theme",
+		Arg:  "[bordeaux|matcha|prussian|terracotta|espresso|aubergine|slate|obsidian|list]",
+		Help: "switch TUI theme (pass 'list' to preview all 8 themes)",
+		Run: func(_ *axon.Agent, arg string) commandResult {
+			return commandResult{Action: "theme", ActionArg: arg}
 		},
 	},
 
@@ -216,10 +385,19 @@ func init() {
 // aliases are alternate spellings. They are kept out of the table above so
 // help output lists each command exactly once.
 var aliases = map[string]string{
-	"/exit": "/quit",
-	"/q":    "/quit",
-	"/?":    "/help",
-	"/h":    "/help",
+	"/exit":      "/quit",
+	"/q":         "/quit",
+	"/?":         "/help",
+	"/h":         "/help",
+	"/reasoning": "/think",
+	"/mentor":    "/brother",
+	"/council":   "/brother",
+	"/prune":     "/compact",
+	"/todos":     "/plan",
+	"/goal":      "/plan",
+	"/settings":  "/status",
+	"/opts":      "/status",
+	"/colors":    "/theme",
 }
 
 // isCommand reports whether a line should be handled locally rather than sent

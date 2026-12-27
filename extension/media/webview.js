@@ -14,6 +14,14 @@
   const vscode = acquireVsCodeApi();
   const saved = (vscode.getState && vscode.getState()) || {};
 
+  const STREAM_CADENCES = [
+    { id: "realtime", label: "Real-time (instant)", ms: 0 },
+    { id: "balanced", label: "Balanced (120ms)", ms: 120 },
+    { id: "calm", label: "Calm (300ms)", ms: 300 },
+    { id: "low", label: "Low CPU (1s)", ms: 1000 },
+  ];
+  const cadenceMs = (id) => (STREAM_CADENCES.find((x) => x.id === id) || STREAM_CADENCES[1]).ms;
+
   let state = { messages: [], busy: false, meta: {}, events: [] };
   const ui = {
     view: ["activity", "context"].includes(saved.view) ? saved.view : "chat",
@@ -27,6 +35,7 @@
     busySince: 0,
     spin: 0,
     simple: Boolean(saved.simple),
+    streamCadence: STREAM_CADENCES.some((x) => x.id === saved.streamCadence) ? saved.streamCadence : "balanced",
   };
   document.body.classList.toggle("simple", ui.simple);
   const disclosure = new Map();
@@ -159,7 +168,15 @@
   els.thread.addEventListener("wheel", (e) => { if (e.deltaY < 0) unpin(); }, { passive: true });
   els.thread.addEventListener("touchmove", unpin, { passive: true });
   els.thread.addEventListener("keydown", (e) => { if (["ArrowUp", "PageUp", "Home"].includes(e.key)) unpin(); });
-  els.thread.addEventListener("scroll", () => { const top = els.thread.scrollTop; if (els.thread.scrollTop + els.thread.clientHeight >= els.thread.scrollHeight - 4) pinned = true; lastTop = top; if (els.thread.scrollTop < 300) growWindow(); els.jump.classList.toggle("hidden", pinned); }, { passive: true });
+  els.thread.addEventListener("scroll", () => {
+    const top = els.thread.scrollTop;
+    const atBottom = top + els.thread.clientHeight >= els.thread.scrollHeight - 4;
+    if (top < lastTop && !atBottom) pinned = false;
+    else if (atBottom) pinned = true;
+    lastTop = top;
+    if (top < 300) growWindow();
+    els.jump.classList.toggle("hidden", pinned);
+  }, { passive: true });
   els.thread.addEventListener("toggle", (e) => { const k = e.target && e.target.dataset && e.target.dataset.key; if (k) disclosure.set(k, e.target.open); }, true);
   els.jump = h("button", { class: "jump hidden", text: "↓ Latest", onclick: () => { scrollToBottom(); els.jump.classList.add("hidden"); } });
 
@@ -675,12 +692,25 @@
   const PICTURE_RETRY_MS = 900;
   const MAX_PICTURES = 80;
   const pictures = new Map(); // key -> { data, tries, error, timer }
+  function clearPictures() {
+    for (const p of pictures.values()) if (p && p.timer) clearTimeout(p.timer);
+    pictures.clear();
+  }
+  function trimPictures() {
+    while (pictures.size > 32) {
+      const oldest = pictures.keys().next().value;
+      if (!oldest) break;
+      const p = pictures.get(oldest);
+      if (p && p.timer) clearTimeout(p.timer);
+      pictures.delete(oldest);
+    }
+  }
   const pictureFor = (key) => {
     let entry = pictures.get(key);
     if (!entry) {
       entry = { data: "", tries: 0, error: false, timer: 0 };
       pictures.set(key, entry);
-      if (pictures.size > MAX_PICTURES) pictures.delete(pictures.keys().next().value);
+      if (pictures.size > MAX_PICTURES) trimPictures();
     }
     return entry;
   };
@@ -835,7 +865,7 @@
   // Unchanged messages keep their DOM node while a response streams, so
   // selection, focus and open rows survive.
   const nodes = new Map();
-  let threadFrame = 0, forceBottom = false;
+  let threadFrame = 0, threadTimer = 0, forceBottom = false, lastStreamPaint = 0;
   const WINDOW_STEP = 20;
   const STEP_CAP = 40;
   const expandedSteps = new Set();
@@ -852,9 +882,22 @@
   function renderThread(bottom) {
     forceBottom = forceBottom || Boolean(bottom);
     if (threadFrame) return;
-    const paint = () => { if (!threadFrame) return; try { paintThread(); } catch (e) { threadFrame = 0; report(e); } };
+    const paint = () => {
+      if (!threadFrame) return;
+      threadFrame = 0;
+      if (threadTimer) { clearTimeout(threadTimer); threadTimer = 0; }
+      lastStreamPaint = Date.now();
+      try { paintThread(); } catch (e) { report(e); }
+    };
+    const gap = state.busy && !forceBottom ? cadenceMs(ui.streamCadence) : 0;
+    const wait = gap ? Math.max(0, gap - (Date.now() - lastStreamPaint)) : 0;
+    if (wait > 0) {
+      threadFrame = 1;
+      threadTimer = setTimeout(paint, wait);
+      return;
+    }
     threadFrame = requestAnimationFrame(paint) || 1;
-    setTimeout(paint, 100);
+    threadTimer = setTimeout(paint, 100);
   }
   // A message's serialized form, kept per object: messages are replaced, not
   // changed, except a streaming reply, which drops its entry on each delta. So
@@ -915,13 +958,20 @@
   // Dock: goal, plan, status line
   // ---------------------------------------------------------------------------
 
+  let lastDirKey = "";
   function renderDirection() {
     const d = state.meta.direction;
     if (!d || (!d.intent && !(d.checkpoints || []).length) || ui.view !== "chat") {
-      els.direction.classList.add("hidden");
-      els.direction.replaceChildren();
+      if (lastDirKey !== "") {
+        lastDirKey = "";
+        els.direction.classList.add("hidden");
+        els.direction.replaceChildren();
+      }
       return;
     }
+    const key = JSON.stringify(d);
+    if (key === lastDirKey) return;
+    lastDirKey = key;
     const laneLabel = d.lane === "maximizer" ? "✦ 3-Judge Maximizer" : (d.reviewerTier || (d.lane === "fast" ? "Fast Lane" : "Frontier Gate"));
     const head = h("div", { class: "dir-head" },
       h("span", { class: "dir-glyph", "aria-hidden": "true", text: "✦" }),
@@ -962,9 +1012,20 @@
     els.direction.classList.remove("hidden");
   }
 
+  let lastGoalKey = "";
   function renderGoal() {
     const g = state.meta.goal;
-    if (!g || ui.view !== "chat") { els.goal.classList.add("hidden"); els.goal.replaceChildren(); return; }
+    if (!g || ui.view !== "chat") {
+      if (lastGoalKey !== "") {
+        lastGoalKey = "";
+        els.goal.classList.add("hidden");
+        els.goal.replaceChildren();
+      }
+      return;
+    }
+    const key = JSON.stringify(g);
+    if (key === lastGoalKey) return;
+    lastGoalKey = key;
     const label = { met: "✓", failed: "✗", stale: "↻", open: "·", unverifiable: "?" };
     const crits = g.criteria || [];
     const metCount = crits.filter((k) => k.state === "met").length;
@@ -988,9 +1049,16 @@
     els.goal.classList.remove("hidden");
   }
 
+  let lastPlanKey = "";
   function renderPlan() {
     const t = state.meta.task;
-    if (!t || !(t.steps || []).length || ui.view !== "chat") { els.plan.classList.add("hidden"); return; }
+    if (!t || !(t.steps || []).length || ui.view !== "chat") {
+      if (lastPlanKey !== "") { lastPlanKey = ""; els.plan.classList.add("hidden"); }
+      return;
+    }
+    const key = JSON.stringify(t);
+    if (key === lastPlanKey) return;
+    lastPlanKey = key;
     const done = t.steps.filter((s) => s.done).length;
     els.plan.open = disclosure.has("plan") ? disclosure.get("plan") : false;
     els.plan.replaceChildren(h("summary", { text: "☰ Plan · " + done + "/" + t.steps.length + (t.goal ? " · " + t.goal : "") }),
@@ -998,7 +1066,6 @@
     els.plan.classList.remove("hidden");
   }
 
-  const SPIN = ["·", "✢", "✳", "✶", "✻", "✽", "✻", "✶", "✳", "✢"];
   function statusVerb() {
     const s = String(state.meta.status || "");
     const tool = s.match(/^Running (\w+)/);
@@ -1008,18 +1075,25 @@
     if (/undo/i.test(s)) return "Undoing";
     return "Thinking";
   }
+  const statusVerbEl = h("span", { class: "status-verb" });
+  const statusSecsEl = h("span");
+  els.statusLine.append(
+    h("span", { class: "spinner", text: "■" }),
+    statusVerbEl,
+    statusSecsEl,
+    h("span", { class: "status-hint", text: "esc to interrupt" }),
+  );
   function renderStatusLine() {
     const busy = state.busy || state.meta.undoing;
     els.statusLine.classList.toggle("hidden", !busy || ui.view !== "chat");
     if (!busy) return;
     const secs = Math.max(0, Math.round((Date.now() - ui.busySince) / 1000));
-    els.statusLine.replaceChildren(
-      h("span", { class: "spinner", text: SPIN[ui.spin % SPIN.length] }),
-      h("span", { class: "status-verb", text: statusVerb() + "…" }),
-      h("span", { text: "(" + secs + "s)" }),
-      h("span", { class: "status-hint", text: "esc to interrupt" }));
+    const verb = statusVerb() + "…";
+    if (statusVerbEl.textContent !== verb) statusVerbEl.textContent = verb;
+    const secText = "(" + secs + "s)";
+    if (statusSecsEl.textContent !== secText) statusSecsEl.textContent = secText;
   }
-  setInterval(() => { if (state.busy || state.meta.undoing) { ui.spin++; renderStatusLine(); } }, 150);
+  setInterval(() => { if (state.busy || state.meta.undoing) renderStatusLine(); }, 1000);
 
   // ---------------------------------------------------------------------------
   // Composer
@@ -1039,7 +1113,7 @@
   function persist() {
     if (vscode.setState) {
       const slim = pendingAttachments.map((a) => ({ path: a.path, name: a.name, kind: a.kind, isImageFile: a.isImageFile, size: a.size, preview: (a.preview || "").length <= 120000 ? a.preview : "" }));
-      vscode.setState({ simple: ui.simple, view: ui.view, draft: els.prompt.value, inspector: ui.inspector, attachments: slim });
+      vscode.setState({ simple: ui.simple, view: ui.view, draft: els.prompt.value, inspector: ui.inspector, streamCadence: ui.streamCadence, attachments: slim });
     }
   }
 
@@ -1071,16 +1145,34 @@
     }
   }
 
+  let optimisticCount = 0, optimisticUntil = 0;
+
   function send() {
     const text = els.prompt.value.trim();
     if ((!text && !pendingAttachments.length) || state.busy || hasBlockedImages()) return;
     const images = pendingAttachments.filter((a) => a.kind === "image").map((a) => a.path);
     const files = pendingAttachments.filter((a) => a.kind !== "image").map((a) => a.path);
+    const optimisticAttachments = pendingAttachments.map((a) => ({ path: a.path, name: a.name, kind: a.kind, preview: a.preview || "" }));
     post("ask", { prompt: text, images, files });
     els.prompt.value = "";
     pendingAttachments = [];
     onPromptInput();
     forceBottom = true;
+    // Optimistically render user turn at 0ms for normal prompts (not slash commands).
+    if (!text.startsWith("/")) {
+      const now = Date.now();
+      const iso = new Date(now).toISOString();
+      state.messages.push(
+        { id: "opt-user-" + now, role: "user", content: text, ...(optimisticAttachments.length ? { attachments: optimisticAttachments } : {}), createdAt: iso },
+        { id: "opt-asst-" + now, role: "assistant", content: "", events: [], status: "running", createdAt: iso },
+      );
+      state.busy = true;
+      state.meta.status = "Thinking";
+      ui.busySince = now;
+      optimisticCount = state.messages.length;
+      optimisticUntil = now + 4000;
+      renderNow();
+    }
   }
 
   function onPromptInput() {
@@ -1205,13 +1297,17 @@
     }
   }
 
+  let lastSendBusy = null;
   function renderComposer() {
     const m = state.meta;
     const busy = state.busy;
     renderAttachments();
-    els.send.classList.toggle("stop", busy);
-    els.send.replaceChildren(icon(busy ? "stop" : "send"));
-    els.send.setAttribute("aria-label", busy ? "Stop current turn" : "Send message");
+    if (lastSendBusy !== busy) {
+      lastSendBusy = busy;
+      els.send.classList.toggle("stop", busy);
+      els.send.replaceChildren(icon(busy ? "stop" : "send"));
+      els.send.setAttribute("aria-label", busy ? "Stop current turn" : "Send message");
+    }
     els.send.title = busy ? "Stop (Esc)" : hasBlockedImages() ? "Current model does not support images" : "Send (Enter)";
     const hasInput = Boolean(els.prompt.value.trim()) || pendingAttachments.length > 0;
     els.send.disabled = !busy && (!hasInput || Boolean(m.undoing) || hasBlockedImages());
@@ -1411,27 +1507,33 @@
       }));
   }
 
-  const TABS = [["model", "Model"], ["context", "Context"], ["session", "Session"], ["workspace", "Workspace"], ["version", "Version"], ["help", "Help"]];
+  const TABS = [["model", "Model"], ["inference", "Inference"], ["context", "Context"], ["workspace", "Workspace"], ["session", "Session"], ["version", "Version"], ["help", "Help"]];
   function settingsPanel() {
     const tabList = TABS.filter(([k]) => k !== "version" || state.meta.update);
-    const tabs = h("div", { class: "tabs", role: "tablist", "aria-label": "Controls" }, tabList.map(([k, label]) => h("button", {
+    const tabs = h("div", { class: "tabs", role: "tablist", "aria-label": "Controls", "aria-orientation": "vertical" }, tabList.map(([k, label]) => h("button", {
       class: "tab", role: "tab", "aria-selected": String(ui.tab === k), tabIndex: ui.tab === k ? 0 : -1, text: label,
       onclick: () => { ui.tab = k; renderPanel(); },
       onkeydown: (e) => {
-        if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
-        const i = tabList.findIndex(([x]) => x === ui.tab), n = (i + (e.key === "ArrowRight" ? 1 : tabList.length - 1)) % tabList.length;
+        if (!["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp"].includes(e.key)) return;
+        e.preventDefault();
+        const fwd = e.key === "ArrowRight" || e.key === "ArrowDown";
+        const i = tabList.findIndex(([x]) => x === ui.tab), n = (i + (fwd ? 1 : tabList.length - 1)) % tabList.length;
         ui.tab = tabList[n][0]; renderPanel(); els.overlay.querySelector('.tab[aria-selected="true"]').focus();
       },
     })));
     const body = h("div", { class: "panel-body", role: "tabpanel", "aria-label": (TABS.find(([k]) => k === ui.tab) || TABS[0])[1] });
     if (ui.tab === "model") body.append(modelTab());
+    else if (ui.tab === "inference") body.append(inferenceTab());
     else if (ui.tab === "context") body.append(contextTab());
     else if (ui.tab === "session") body.append(sessionTab());
     else if (ui.tab === "workspace") body.append(workspaceTab());
     else if (ui.tab === "version" && state.meta.update) body.append(versionTab());
     else body.append(helpTab());
-    const simple = h("label", { class: "simple-toggle" }, h("input", { type: "checkbox", checked: ui.simple, onchange: (e) => { ui.simple = e.target.checked; document.body.classList.toggle("simple", ui.simple); persist(); } }), h("span", { text: "Simple view: only the answer, files and what is running" }));
-    return panelFrame("Axon controls", simple, tabs, body);
+    const simple = h("label", { class: "simple-toggle", title: "Simple view: only the answer, files and what is running" },
+      h("input", { type: "checkbox", checked: ui.simple, onchange: (e) => { ui.simple = e.target.checked; document.body.classList.toggle("simple", ui.simple); persist(); } }),
+      h("span", { text: "Simple view" }));
+    const nav = h("nav", { class: "settings-nav", "aria-label": "Settings sections" }, tabs, simple);
+    return panelFrame("Axon controls", h("div", { class: "settings-shell" }, nav, body));
   }
 
   function askModels() {
@@ -1484,28 +1586,70 @@
       routes.asked = "";
       renderPanel();
     };
-    const search = h("input", { type: "search", class: "search model-search", placeholder: "Search OpenRouter models", "aria-label": "Search OpenRouter models", value: models.query,
+    const search = h("input", { type: "search", class: "search model-search", placeholder: "Search OpenRouter models…", "aria-label": "Search OpenRouter models", value: models.query,
       oninput: (e) => { models.query = e.target.value; clearTimeout(models.timer); models.timer = setTimeout(() => { models.asked = ""; askModels(); }, 250); } });
     const filters = h("div", { class: "segments", role: "group", "aria-label": "Model filter" }, [["all", "All"], ["free", "Free"], ["vision", "Vision"]].map(([k, label]) =>
       h("button", { text: label, "aria-pressed": String(models.filter === k), onclick: () => { models.filter = k; models.asked = ""; askModels(); renderPanel(); } })));
-    const REASONING_EFFORTS = [["", "Default"], ["none", "Off"], ["minimal", "Min"], ["low", "Low"], ["medium", "Med"], ["high", "High"], ["xhigh", "XHigh"], ["max", "Max"]];
+    return h("div", null,
+      h("div", { class: "inline", style: "margin-bottom:8px" },
+        h("div", { style: "min-width:130px" }, providerSelect),
+        h("div", { class: "current", style: "flex:1;margin:0" }, m.model ? [h("strong", { text: shortModel(m.model) }), m.route ? " · " + m.route : "", h("span", { class: "cap-badge" + (m.vision ? "" : " muted"), text: m.vision ? "Vision" : "Text" })] : "No model")),
+      openrouter && (d.favorites || []).length ? [h("div", { class: "section-title", text: "Favorites" }), modelList(d.favorites, provider)] : null,
+      openrouter ? h("div", { class: "inline", style: "margin-top:8px" }, search, filters) : null,
+      h("div", { class: "field-help", style: "margin:4px 0" }, (d.models || []).length + ((d.models || []).length === 1 ? " model" : " models")),
+      h("div", { class: "model-scroll" }, modelList(d.models || [], provider)));
+  }
+
+  function inferenceTab() {
+    const m = state.meta, openrouter = Boolean(m.openrouter);
+    const REASONING_EFFORTS = [["", "Default"], ["none", "Off"], ["minimal", "Min"], ["low", "Low"], ["medium", "Med"], ["high", "High"], ["xhigh", "XHi"], ["max", "Max"]];
     const currentEffort = m.reasoningEffort || "";
-    const reasoningControl = h("div", { class: "section" },
-      h("div", { class: "section-title", text: "Thinking effort" }),
+    const setOR = (patch) => {
+      if ("webSearch" in patch) state.meta.webSearch = patch.webSearch;
+      if ("excludeReasoning" in patch) state.meta.excludeReasoning = patch.excludeReasoning;
+      if ("verbosity" in patch) state.meta.verbosity = patch.verbosity;
+      if ("clearTemperature" in patch) state.meta.temperature = null;
+      if ("temperature" in patch) state.meta.temperature = patch.temperature;
+      if ("providerSort" in patch) state.meta.providerSort = patch.providerSort;
+      if ("providerZdr" in patch) state.meta.providerZdr = patch.providerZdr;
+      if ("middleOut" in patch) state.meta.middleOut = patch.middleOut;
+      renderPanel();
+      renderInspector();
+      post("setOpenRouterOpts", patch);
+    };
+    const tempInput = h("input", {
+      type: "number", step: "0.1", min: "0", max: "2", placeholder: "default",
+      value: typeof m.temperature === "number" ? String(m.temperature) : "",
+      "aria-label": "Sampling temperature",
+      disabled: state.busy,
+      onchange: () => {
+        const raw = tempInput.value.trim();
+        if (!raw) setOR({ clearTemperature: true });
+        else { const v = Number(raw); if (Number.isFinite(v)) setOR({ temperature: v }); }
+      },
+    });
+    return h("div", null,
+      h("div", { class: "section-title", style: "margin-top:0", text: "Thinking effort" }),
       h("div", { class: "segments wrap", role: "group", "aria-label": "Thinking effort" }, REASONING_EFFORTS.map(([k, label]) =>
         h("button", { text: label, "aria-pressed": String(currentEffort === k), disabled: state.busy, onclick: () => { state.meta.reasoningEffort = k; renderPanel(); renderInspector(); post("setReasoningEffort", { effort: k }); } }))),
-      h("div", { class: "field-help", text: "OpenRouter reasoning.effort for thinking models. Default leaves it to the model or config." }));
-    return h("div", null,
-      h("label", { class: "field" }, h("span", { class: "field-label", text: "Provider" }), providerSelect,
-        h("span", { class: "field-help", text: "The configured inference provider. OpenRouter routes are selected separately below." })),
-      h("div", { class: "current" }, m.model ? ["Using ", h("strong", { text: m.provider + "/" + m.model }), m.route ? " via " + m.route : "", h("span", { class: "cap-badge" + (m.vision ? "" : " muted"), text: m.vision ? "Vision" : "Text-only" })] : "No model selected"),
-      reasoningControl,
-      openrouter && (d.favorites || []).length ? [h("div", { class: "section-title", text: "Favorites" }), modelList(d.favorites, provider)] : null,
-      h("div", { class: "section-title", text: "All models" }),
-      openrouter ? h("div", { class: "inline" }, search, filters) : null,
-      h("div", { class: "field-help", text: (d.models || []).length + ((d.models || []).length === 1 ? " model" : " models") }),
-      modelList(d.models || [], provider),
-      provider === m.provider && m.openrouter ? routeSection(provider) : null);
+      openrouter ? h("div", { class: "section" },
+        h("div", { class: "section-title", text: "OpenRouter toggles" }),
+        h("div", { class: "opt-grid" },
+          h("button", { class: "btn" + (m.webSearch ? " primary" : ""), "aria-pressed": String(Boolean(m.webSearch)), disabled: state.busy, onclick: () => setOR({ webSearch: !m.webSearch }), text: m.webSearch ? "Web search: ON" : "Web search: OFF" }),
+          h("button", { class: "btn" + (m.excludeReasoning ? " primary" : ""), "aria-pressed": String(Boolean(m.excludeReasoning)), disabled: state.busy, onclick: () => setOR({ excludeReasoning: !m.excludeReasoning }), text: m.excludeReasoning ? "Hide thoughts: ON" : "Hide thoughts: OFF" }),
+          h("button", { class: "btn" + (m.providerZdr ? " primary" : ""), "aria-pressed": String(Boolean(m.providerZdr)), disabled: state.busy, onclick: () => setOR({ providerZdr: !m.providerZdr }), text: m.providerZdr ? "ZDR: ON" : "ZDR: OFF" }),
+          h("button", { class: "btn" + (m.middleOut ? " primary" : ""), "aria-pressed": String(Boolean(m.middleOut)), disabled: state.busy, onclick: () => setOR({ middleOut: !m.middleOut }), text: m.middleOut ? "Middle-out: ON" : "Middle-out: OFF" })),
+        h("div", { class: "opt-grid" },
+          h("div", null,
+            h("div", { class: "section-title", style: "margin-top:2px", text: "Verbosity" }),
+            h("div", { class: "segments", role: "group", "aria-label": "Verbosity" }, [["", "Auto"], ["low", "Low"], ["medium", "Med"], ["high", "Hi"], ["max", "Max"]].map(([k, label]) =>
+              h("button", { text: label, "aria-pressed": String((m.verbosity || "") === k), disabled: state.busy, onclick: () => setOR({ verbosity: k }) })))),
+          h("div", null,
+            h("div", { class: "section-title", style: "margin-top:2px", text: "Provider sort" }),
+            h("div", { class: "segments", role: "group", "aria-label": "Provider sort" }, [["", "Auto"], ["price", "Price"], ["throughput", "Speed"], ["latency", "Fast"]].map(([k, label]) =>
+              h("button", { text: label, "aria-pressed": String((m.providerSort || "") === k), disabled: state.busy, onclick: () => setOR({ providerSort: k }) }))))),
+        h("label", { class: "field", style: "max-width:180px" }, h("span", { class: "field-label", text: "Temperature (0–2)" }), tempInput)) : null,
+      openrouter ? routeSection(m.provider) : null);
   }
   function routeSection(provider) {
     const m = state.meta, s = h("div", { class: "section" }, h("div", { class: "section-title", text: "OpenRouter route" }));
@@ -1570,13 +1714,15 @@
     });
     return best;
   }
-  // The checkpoint trigger as a share of the context limit, in tenths of a
-  // percent. At the 1M default these are exactly the sizes axon has always
-  // used; the point of the share is that they move with the limit.
-  const TRIGGER_MODES = [["extreme", 20], ["moderate", 32], ["low", 48]];
-  function triggerLabel(m, share) {
+  // Auto-compact trigger modes: human-readable cadence + live token threshold.
+  const TRIGGER_MODES = [
+    ["extreme", 20, "Aggressive", "Compacts often to keep context lean and cheap"],
+    ["moderate", 32, "Balanced", "Default balance of memory retention and cost"],
+    ["low", 48, "Relaxed", "Keeps more history before compacting"],
+  ];
+  function triggerLabel(m, share, name) {
     const limit = typeof m.contextLimit === "number" ? m.contextLimit : 1000000;
-    return limit ? kTokens(Math.round((limit * share) / 1000)) : "Off";
+    return limit ? name + " · " + kTokens(Math.round((limit * share) / 1000)) : name;
   }
 
   function contextLimitRow(m) {
@@ -1598,18 +1744,30 @@
     askModels();
     const m = state.meta, u = m.usage || {};
     const hit = u.prompt ? Math.round(((u.cached || 0) / u.prompt) * 100) : 0;
+    const unlimited = typeof m.contextLimit === "number" && m.contextLimit === 0;
     return h("div", null,
       h("div", { class: "stats" },
-        stat("Context now", kTokens(u.lastPrompt || 0)), stat("Checkpoint at", kTokens(m.checkpointTokens || 0)),
+        stat("Context now", kTokens(u.lastPrompt || 0)), stat("Auto-compact at", unlimited ? "Off" : kTokens(m.checkpointTokens || 0)),
         stat("Checkpoints", String(m.checkpoints || 0)), stat("Cache hits", hit + "%"),
         stat("Explorer tokens", kTokens(u.explorer || 0)), stat("Session cost", money(u.cost || 0))),
       h("div", { class: "section-title", text: "Context limit" }),
       contextLimitRow(m),
-      h("div", { class: "field-help", text: "The most estimated tokens one request may send. Past it, old tool results are cleared and finished runs folded. 0 means no limit at all." }),
-      h("div", { class: "section-title", text: "Checkpoint size" }),
-      h("div", { class: "segments", role: "group", "aria-label": "Checkpoint size" }, TRIGGER_MODES.map(([mode, share]) =>
-        h("button", { text: triggerLabel(m, share), title: mode, "aria-pressed": String(mode === (m.pruneMode || "moderate")), disabled: state.busy, onclick: () => post("setPruneMode", { mode }) }))),
-      h("div", { class: "field-help", text: "This share of the context limit: when the context reaches it, the deciding model chooses what stays. Dropped results stay recallable." }),
+      h("div", { class: "field-help", text: "Max estimated tokens per request. Past it, old tool results are cleared and finished runs folded. Unlimited disables the cap." }),
+      h("div", { class: "section-title", text: "Auto-compact frequency" }),
+      h("div", { class: "segments", role: "group", "aria-label": "Auto-compact frequency" }, TRIGGER_MODES.map(([mode, share, name, desc]) =>
+        h("button", {
+          text: triggerLabel(m, share, name),
+          title: unlimited ? "Set a Context limit above to enable auto-compaction" : desc,
+          "aria-pressed": String(!unlimited && mode === (m.pruneMode || "moderate")),
+          disabled: state.busy || unlimited,
+          onclick: () => post("setPruneMode", { mode }),
+        }))),
+      h("div", {
+        class: "field-help",
+        text: unlimited
+          ? "Auto-compaction is off while Context limit is Unlimited. Pick a Context limit above to enable."
+          : "Compacts old tool outputs once context hits the selected threshold. Dropped results stay recallable.",
+      }),
       h("div", { class: "section-title", text: "Models" }),
       roleField("Checkpoint model", "Main model (default)", m.prunerProvider, m.pruner, "selectPruner", "Decides which older tool results stay in context. The main model is the default and usually the cheapest: its prompt is already cached."),
       roleField("Explorer (read-only)", "Off", m.explorerProvider, m.explorer, "selectExplorer", "A cheaper model the agent can ask where things are. It only reads and searches; every quote it reports is checked against the files."),
@@ -1636,9 +1794,38 @@
     const m = state.meta;
     const apply = () => { if (!state.busy) post("changeCwd", { path: input.value }); };
     const input = h("input", { value: m.cwd || "", "aria-label": "Working directory path", onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); apply(); } } });
+    const streamSelect = h("select", {
+      "aria-label": "Token streaming rate",
+      onchange: () => {
+        ui.streamCadence = streamSelect.value;
+        persist();
+        post("setStreamCadence", { mode: ui.streamCadence, ms: cadenceMs(ui.streamCadence) });
+      },
+    }, STREAM_CADENCES.map((opt) => h("option", { value: opt.id, text: opt.label, selected: ui.streamCadence === opt.id })));
+    const brotherSite = m.mentorSite || "chatgpt";
     return h("div", null,
       h("label", { class: "field" }, h("span", { class: "field-label", text: "Working directory" }),
         h("div", { class: "inline" }, input, h("button", { class: "btn primary", text: "Apply", disabled: state.busy, onclick: apply }))),
+      h("label", { class: "field" },
+        h("span", { class: "field-label", text: "Token streaming" }),
+        streamSelect,
+        h("span", { class: "field-help", text: "Regulates how often streaming tokens repaint the UI to avoid lag." })),
+      h("div", { class: "section-title", text: "Brother & Frontier Council" }),
+      h("div", { class: "segments", role: "group", "aria-label": "Brother LLM" }, [["chatgpt", "ChatGPT"], ["claude", "Claude"], ["gemini", "Gemini"]].map(([k, label]) =>
+        h("button", {
+          text: label,
+          "aria-pressed": String(Boolean(m.mentor) && brotherSite === k),
+          disabled: state.busy || m.mentorAvailable === false,
+          onclick: () => { state.meta.mentor = true; state.meta.mentorSite = k; renderPanel(); renderInspector(); post("setMentor", { on: true, provider: k }); },
+        }))),
+      h("div", { class: "actions" },
+        h("button", { class: "btn" + (m.mentor ? " primary" : ""), disabled: state.busy || m.mentorAvailable === false, onclick: () => post("setMentor", { on: !m.mentor }), text: m.mentor ? "Brother / Council: ON" : "Brother / Council: OFF" }),
+        h("button", { class: "btn" + (m.maximizer ? " primary" : ""), disabled: state.busy || m.mentorAvailable === false, onclick: () => post("setMentor", { on: true, maximizer: !m.maximizer }), text: m.maximizer ? "Strict Always-Check: ON" : "Strict Always-Check: OFF" }),
+        h("button", { class: "btn", disabled: m.mentorAvailable === false, onclick: () => post("openMentorLogin"), text: m.chromeExtensionConnected ? "Council tabs" : "Connect Ext" })),
+      h("div", { class: "section-title", text: "Browser & Environment" }),
+      h("div", { class: "actions" },
+        h("button", { class: "btn" + (m.browser ? " primary" : ""), disabled: state.busy || m.browserAvailable === false, onclick: () => post("setBrowser", { on: !m.browser }), text: m.browser ? "Chrome Tab Groups: ON" : "Chrome Tab Groups: OFF" }),
+        !m.chromeExtensionConnected ? h("button", { class: "btn", onclick: () => post("setupChromeExtension"), text: "Connect Chrome Ext" }) : null),
       h("div", { class: "section-title", text: "Runtime" }),
       h("div", { class: "actions" },
         h("button", { class: "btn", text: "Open configuration", onclick: () => post("openConfig") }),
@@ -1858,50 +2045,30 @@
     els.inspectorButton.setAttribute("aria-pressed", String(isOpen));
     const hasActiveTool = isOpen || ui.view !== "chat" || Boolean(m.browser);
     els.moreButton.classList.toggle("has-active", hasActiveTool);
+    if (!isOpen) return;
 
-    const proj = fileName(m.cwd) || "Workspace";
+    // Focused, minimal right sidebar: only high-signal controls + compact context & cost.
     const envRows = h("div", { class: "ins-section" },
-      h("div", { class: "ins-head" }, h("span", { text: "Environment" }),
-        h("button", { class: "ins-link", text: "Config", "aria-label": "Inspector: open config", onclick: () => post("openConfig") })),
-      h("div", { class: "ins-env-row" }, icon("desktop"),
-        h("span", { class: "ins-env-text", text: m.error ? "Disconnected" : state.busy ? (m.status || "Running") : "Local runtime · Ready" })),
-      h("button", { class: "ins-env-btn", "aria-label": "Inspector: change workspace", title: m.cwd || "", onclick: () => openPanel("settings", "workspace") },
-        icon("folder"), h("span", { class: "ins-env-strong", text: proj }), m.cwd ? h("span", { class: "ins-env-dim", text: " · " + shortPath(m.cwd) }) : null),
-      m.envOffer ? h("div", { class: "ins-env-row", title: "Lets " + m.envOffer.names.join(", ") + " run commands on this machine, in " + m.envOffer.folder },
-        icon("desktop"), h("span", { class: "ins-env-dim", text: "axon env on " + m.envOffer.names.join(", ") + ", not here" }),
-        h("button", { class: "ins-link", text: "Install here", "aria-label": "Inspector: install axon env on this machine", onclick: () => post("envInstall") }),
-        h("button", { class: "ins-link", text: "No", "aria-label": "Inspector: never offer axon env here", onclick: () => post("envDecline") })) : null,
-      m.envNote ? h("div", { class: "ins-env-row" }, h("span", { class: "ins-env-dim", text: m.envNote })) : null,
+      h("div", { class: "ins-head" },
+        h("span", { text: "Controls" }),
+        h("button", { class: "ins-link", text: "All ▸", "aria-label": "Inspector: open all controls", onclick: () => openPanel("settings", "inference") })),
       h("button", { class: "ins-env-btn", "aria-label": "Inspector: choose model", onclick: () => openPanel("settings", "model") },
-        icon("cpu"), h("span", { class: "ins-env-strong", text: shortModel(m.model) || "No model" }),
-        h("span", { class: "ins-env-dim", text: " · " + (m.vision ? "vision" : "text") + " · " + (m.route ? m.route : m.provider || "default") })),
-      (m.explorer || m.pruner) ? h("button", { class: "ins-env-btn", "aria-label": "Inspector: role models", onclick: () => openPanel("settings", "context") },
-        icon("layers"), h("span", { class: "ins-env-dim", text: [m.explorer ? "exp: " + shortModel(m.explorer) : "", m.pruner ? "chk: " + shortModel(m.pruner) : ""].filter(Boolean).join(" · ") })) : null,
-      h("div", { class: "ins-env-row ins-switch-row" },
-        icon("globe"),
-        h("span", { class: "ins-env-text", text: "Chrome · Tab Groups" }),
-        h("button", {
-          class: "ins-switch" + (m.browser ? " on" : ""),
-          role: "switch",
-          "aria-checked": String(Boolean(m.browser)),
-          "aria-label": "Inspector: toggle isolated Chrome browser",
-          disabled: state.busy || m.browserAvailable === false,
-          title: m.browserAvailable === false ? "Chrome not found" : "Uses your existing Chrome and creates isolated Tab Groups — zero test browser, zero debugging, zero personal tab access",
-          onclick: () => post("setBrowser", { on: !m.browser }),
-        }, h("span", { class: "ins-knob" }))),
+        icon("cpu"),
+        h("span", { class: "ins-env-strong", text: shortModel(m.model) || "No model" }),
+        h("span", { class: "ins-env-dim", text: " · " + (m.route ? m.route : m.provider || "default") })),
       (() => {
         const currentEffort = m.reasoningEffort || "";
         const sel = h("select", {
           class: "ins-select",
           "aria-label": "Inspector: thinking effort",
           disabled: state.busy,
-          title: "OpenRouter reasoning.effort level for thinking models",
+          title: "OpenRouter reasoning.effort for thinking models",
           onchange: (e) => {
             const v = e.target.value;
             state.meta.reasoningEffort = v;
             post("setReasoningEffort", { effort: v });
           },
-        }, [["", "Default"], ["none", "Off"], ["minimal", "Minimal"], ["low", "Low"], ["medium", "Medium"], ["high", "High"], ["xhigh", "XHigh"], ["max", "Max"]].map(([k, label]) =>
+        }, [["", "Default"], ["none", "Off"], ["minimal", "Min"], ["low", "Low"], ["medium", "Med"], ["high", "High"], ["xhigh", "XHi"], ["max", "Max"]].map(([k, label]) =>
           h("option", { value: k, text: label, selected: currentEffort === k })));
         sel.value = currentEffort;
         return h("div", { class: "ins-env-row ins-switch-row" },
@@ -1909,127 +2076,89 @@
           h("span", { class: "ins-env-text", text: "Thinking" }),
           sel);
       })(),
+      m.openrouter ? h("div", { class: "ins-env-row ins-switch-row" },
+        icon("globe"),
+        h("span", { class: "ins-env-text", text: "Web search" }),
+        h("button", {
+          class: "ins-switch" + (m.webSearch ? " on" : ""),
+          role: "switch",
+          "aria-checked": String(Boolean(m.webSearch)),
+          "aria-label": "Inspector: toggle OpenRouter web search",
+          disabled: state.busy,
+          title: "Enable OpenRouter live web search (:online plugin)",
+          onclick: () => {
+            const next = !m.webSearch;
+            state.meta.webSearch = next;
+            renderInspector();
+            post("setOpenRouterOpts", { webSearch: next });
+          },
+        }, h("span", { class: "ins-knob" }))) : null,
+      (() => {
+        const brotherVal = m.mentor ? (m.mentorSite || "chatgpt") : "off";
+        const sel = h("select", {
+          class: "ins-select",
+          "aria-label": "Inspector: brother LLM",
+          disabled: state.busy || m.mentorAvailable === false,
+          title: "Choose which frontier LLM acts as Axon's Brother (or Off)",
+          onchange: (e) => {
+            const v = e.target.value;
+            if (v === "off") {
+              state.meta.mentor = false;
+              post("setMentor", { on: false });
+            } else {
+              state.meta.mentor = true;
+              state.meta.mentorSite = v;
+              post("setMentor", { on: true, provider: v });
+            }
+          },
+        }, [["off", "Off"], ["chatgpt", "ChatGPT"], ["claude", "Claude"], ["gemini", "Gemini"]].map(([k, label]) =>
+          h("option", { value: k, text: label, selected: brotherVal === k })));
+        sel.value = brotherVal;
+        return h("div", { class: "ins-env-row ins-switch-row" },
+          icon("layers"),
+          h("span", { class: "ins-env-text", text: "Brother" }),
+          sel);
+      })(),
       h("div", { class: "ins-env-row ins-switch-row" },
         icon("bolt"),
-        h("span", { class: "ins-env-text", text: "Agile mode" }),
+        h("span", { class: "ins-env-text", text: "Agile" }),
         h("button", {
           class: "ins-switch" + (m.agile ? " on" : ""),
           role: "switch",
           "aria-checked": String(Boolean(m.agile)),
           "aria-label": "Inspector: toggle agile mode",
           disabled: state.busy,
-          title: "Fast actions, short structured thinking (GOAL / KNOW / NEXT / CHECK), low reasoning effort. Same as /agile.",
+          title: "Fast actions, short structured thinking. Same as /agile.",
           onclick: () => post("toggleAgile"),
         }, h("span", { class: "ins-knob" }))),
-      m.chromeExtensionConnected
-        ? h("div", { class: "ins-env-row" },
-            h("span", { class: "state-dot", "aria-hidden": "true" }),
-            h("span", { class: "ins-env-dim", text: "Extension connected · Tab Groups" }))
-        : h("button", {
-            class: "ins-env-btn",
-            "aria-label": "Inspector: connect Chrome extension",
-            title: "Copy extension folder path to load unpacked once in your existing Chrome (no debugging required)",
-            onclick: () => post("setupChromeExtension"),
-          }, icon("plus"), h("span", { class: "ins-env-strong", text: "Connect Chrome Ext" }), h("span", { class: "ins-env-dim", text: " · 1-time" })));
+      m.envOffer ? h("div", { class: "ins-env-row", title: "Lets " + m.envOffer.names.join(", ") + " run commands on this machine, in " + m.envOffer.folder },
+        icon("desktop"), h("span", { class: "ins-env-dim", text: "axon env on " + m.envOffer.names.join(", ") }),
+        h("button", { class: "ins-link", text: "Install", "aria-label": "Inspector: install axon env on this machine", onclick: () => post("envInstall") }),
+        h("button", { class: "ins-link", text: "No", "aria-label": "Inspector: never offer axon env here", onclick: () => post("envDecline") })) : null);
 
-    const mentorSection = h("div", { class: "ins-section" },
-      h("div", { class: "ins-head" },
-        h("span", { text: "Frontier Council" }),
-        h("button", {
-          class: "ins-link",
-          text: m.chromeExtensionConnected ? "Council tabs" : "Connect Ext",
-          "aria-label": "Inspector: open Mentor Chrome login",
-          disabled: m.mentorAvailable === false,
-          title: "Open ChatGPT, Claude & Gemini Web inside the 'Axon · Council' Tab Group in your existing Chrome",
-          onclick: () => post("openMentorLogin"),
-        })),
-      h("div", { class: "ins-env-row ins-switch-row" },
-        icon("spark"),
-        h("span", { class: "ins-env-text", text: "3-Judge Council" }),
-        h("button", {
-          class: "ins-switch" + (m.mentor ? " on" : ""),
-          role: "switch",
-          "aria-checked": String(Boolean(m.mentor)),
-          "aria-label": "Inspector: toggle Frontier Council",
-          disabled: state.busy || m.mentorAvailable === false,
-          title: "Consults ChatGPT + Claude + Gemini in parallel (~8s, $0) whenever optionality or complexity is non-trivial",
-          onclick: () => post("setMentor", { on: !m.mentor }),
-        }, h("span", { class: "ins-knob" }))),
-      h("div", { class: "ins-env-row ins-switch-row" },
-        icon("layers"),
-        h("span", { class: "ins-env-text", text: "Strict Always-Check" }),
-        h("button", {
-          class: "ins-switch" + (m.maximizer ? " on max" : ""),
-          role: "switch",
-          "aria-checked": String(Boolean(m.maximizer)),
-          "aria-label": "Inspector: toggle Strict Council",
-          disabled: state.busy || m.mentorAvailable === false,
-          title: "Require post-edit 3-judge sanity check on every file-changing turn",
-          onclick: () => post("setMentor", { on: true, maximizer: !m.maximizer }),
-        }, h("span", { class: "ins-knob" }))));
-
-    // Context breakdown (live from ctx.data if loaded, otherwise from meta.usage)
+    // Compact context gauge (full block breakdown lives in Context view & Controls -> Context)
     const ceiling = (d && d.limit) || (typeof m.contextLimit === "number" && m.contextLimit > 0 ? m.contextLimit : 0) || (d && d.trigger) || m.checkpointTokens || 200000;
-    const trigger = (d && d.trigger) || m.checkpointTokens || 0;
     const used = d ? (d.tokens || 0) : (u.lastPrompt || 0);
     const pctUsed = ceiling ? Math.min(100, Math.round((used / ceiling) * 100)) : 0;
-    const pctStr = (n) => (ceiling > 0 ? ((n / ceiling) * 100).toFixed(1) + "%" : "—");
-
-    let items = [];
-    if (d && Array.isArray(d.blocks)) {
-      const sums = {};
-      for (const b of d.blocks) sums[b.state] = (sums[b.state] || 0) + (b.tokens || 0);
-      items = [
-        ["ins-c-blue", "System tools", d.tools || 0],
-        ["ins-c-orange", "Messages (full)", sums.full || 0],
-        ["ins-c-amber", "System prompt", sums.system || 0],
-        ["ins-c-teal", "Runtime state", sums.state || 0],
-        ["ins-c-purple", "Summary / folded", (sums.history || 0) + (sums.folded || 0)],
-        ["ins-c-muted", "Trimmed results", sums.trimmed || 0],
-      ].filter(([, , v]) => v > 0);
-    } else {
-      const uncached = Math.max(0, used - Math.min(used, u.cached || 0));
-      const cachedIn = Math.min(used, u.cached || 0);
-      items = [
-        ["ins-c-blue", "Active context", uncached],
-        ["ins-c-teal", "Cached context", cachedIn],
-        ["ins-c-orange", "Last output", u.lastCompletion || 0],
-        ["ins-c-purple", "Explorer", u.explorer || 0],
-      ].filter(([, , v]) => v > 0);
-      if (!items.length) items.push(["ins-c-blue", "Active context", 0]);
-    }
-
-    const free = Math.max(0, ceiling - used);
-    const buffer = trigger && trigger < ceiling ? Math.max(0, ceiling - trigger) : 0;
-
-    const barSegs = items.filter(([, , v]) => v > 0).map(([cls, label, v]) =>
+    const cachedIn = Math.min(used, u.cached || 0);
+    const uncached = Math.max(0, used - cachedIn);
+    const barSegs = [
+      ["ins-c-blue", "Active", uncached],
+      ["ins-c-teal", "Cached", cachedIn],
+    ].filter(([, , v]) => v > 0).map(([cls, label, v]) =>
       h("span", { class: "ins-seg " + cls, style: "width:" + Math.min(100, Math.max(1.2, (v / Math.max(1, ceiling)) * 100)) + "%", title: label + ": " + kTokens(v) }));
-
-    const row = (cls, label, tokens, pct) => h("div", { class: "ins-kv" },
-      h("span", { class: "ins-swatch " + cls, "aria-hidden": "true" }),
-      h("span", { class: "ins-k", text: label }),
-      h("span", { class: "ins-v", text: kTokens(tokens) }),
-      h("span", { class: "ins-p", text: pct }));
 
     const ctxSection = h("div", { class: "ins-section" },
       h("div", { class: "ins-head" },
         h("span", { text: "Context" }),
-        h("button", { class: "ins-link", text: ctx.loading ? "…" : (d ? "Blocks ▸" : "Sync"), "aria-label": "Inspector: sync context blocks",
+        h("button", { class: "ins-link", text: ctx.loading ? "…" : "Blocks ▸", "aria-label": "Inspector: sync context blocks",
           disabled: ctx.loading || state.busy, onclick: () => (d ? setView(ui.view === "context" ? "chat" : "context") : loadContext()) })),
       h("div", { class: "ins-ctx-top" },
         h("strong", { text: pctUsed + "% used" }),
         h("span", { class: "ins-ctx-cap", text: kTokens(used) + " / " + kTokens(ceiling) })),
-      h("div", { class: "ins-bar", "aria-hidden": "true" }, barSegs),
-      h("div", { class: "ins-list" }, items.map(([cls, label, v]) => row(cls, label, v, pctStr(v)))),
-      h("div", { class: "ins-sep" }),
-      h("div", { class: "ins-list" },
-        trigger ? row("ins-c-dim", "Checkpoint at", trigger, pctStr(trigger)) : null,
-        buffer ? row("ins-c-dim", "Autocompact buffer", buffer, pctStr(buffer)) : null,
-        row("ins-c-free", "Free space", free, pctStr(free))),
-      d && (d.outside || []).length ? h("button", { class: "ins-more", "aria-label": "Inspector: view out of context blocks", onclick: () => setView("context") },
-        "▸ Out of context", h("span", { text: String(d.outside.length) })) : null);
+      h("div", { class: "ins-bar", "aria-hidden": "true" }, barSegs));
 
-    // Session & Cost breakdown
+    // Compact cost & edits summary (turns/requests/checkpoints live in Controls -> Session)
     const hit = u.prompt && u.cached ? Math.round((u.cached / u.prompt) * 100) : 0;
     const edits = m.edits || [];
     const metaRow = (k, v, strong) => h("div", { class: "ins-stat-row" },
@@ -2038,25 +2167,36 @@
 
     const costSection = h("div", { class: "ins-section" },
       h("div", { class: "ins-head" },
-        h("span", { text: "Cost & Session" }),
+        h("span", { text: "Session" }),
         edits.length ? h("button", { class: "ins-link", text: "Undo (" + edits.length + ")", disabled: state.busy || Boolean(m.undoing), "aria-label": "Inspector: undo last edit", onclick: () => post("undo") })
-          : h("button", { class: "ins-link", text: "Details", "aria-label": "Inspector: session details", onclick: () => openPanel("settings", "session") })),
+          : h("button", { class: "ins-link", text: "Details ▸", "aria-label": "Inspector: session details", onclick: () => openPanel("settings", "session") })),
       h("div", { class: "ins-list" },
-        metaRow("Session cost", money(u.cost || 0), true),
-        metaRow("Tokens in / out", kTokens(u.prompt || 0) + " / " + kTokens(u.completion || 0)),
-        metaRow("Cache hit rate", hit + "%"),
-        metaRow("Turns / Requests", (m.turn || 0) + " / " + (u.requests || 0)),
-        metaRow("Checkpoints", String(m.checkpoints || 0))));
+        metaRow("Cost", money(u.cost || 0), true),
+        metaRow("Tokens", kTokens(u.prompt || 0) + " in · " + kTokens(u.completion || 0) + " out"),
+        hit > 0 ? metaRow("Cache", hit + "% hit") : null));
 
-    els.inspector.replaceChildren(envRows, mentorSection, ctxSection, costSection);
+    els.inspector.replaceChildren(envRows, ctxSection, costSection);
   }
 
-  let renderFrame = 0;
+  let renderFrame = 0, renderTimer = 0;
   function render() {
     if (renderFrame) return;
-    const paint = () => { if (!renderFrame) return; renderFrame = 0; try { renderNow(); } catch (e) { report(e); } };
+    const paint = () => {
+      if (!renderFrame) return;
+      renderFrame = 0;
+      if (renderTimer) { clearTimeout(renderTimer); renderTimer = 0; }
+      lastStreamPaint = Date.now();
+      try { renderNow(); } catch (e) { report(e); }
+    };
+    const gap = state.busy && !forceBottom ? cadenceMs(ui.streamCadence) : 0;
+    const wait = gap ? Math.max(0, gap - (Date.now() - lastStreamPaint)) : 0;
+    if (wait > 0) {
+      renderFrame = 1;
+      renderTimer = setTimeout(paint, wait);
+      return;
+    }
     renderFrame = requestAnimationFrame(paint) || 1;
-    setTimeout(paint, 100);
+    renderTimer = setTimeout(paint, 100);
   }
   function renderNow() {
     const m = state.meta;
@@ -2084,12 +2224,12 @@
     els.context.classList.toggle("hidden", ui.view !== "context");
     els.composerWrap.classList.toggle("hidden", !chat);
     renderDirection(); renderGoal(); renderPlan(); renderStatusLine(); renderComposer(); renderMenu(); renderInspector();
-    if (chat) renderThread(); else if (ui.view === "activity") renderActivity(); else renderContext();
+    if (chat) paintThread(); else if (ui.view === "activity") renderActivity(); else renderContext();
     if (ui.panel) renderPanel();
     announce(m.error ? "Unavailable" : m.undoing ? "Undoing edit" : state.busy ? (m.status || "Working") : (m.status || "Ready"));
   }
 
-  const SECTIONS = { model: "model", setup: "model", pruner: "context", explorer: "context", context: "context", session: "session", workspace: "workspace", commands: "help", help: "help" };
+  const SECTIONS = { model: "model", setup: "model", inference: "inference", route: "inference", pruner: "context", explorer: "context", context: "context", session: "session", workspace: "workspace", commands: "help", help: "help" };
   let hydrated = false;
   function report(e) { try { post("webviewError", { message: String((e && (e.stack || e.message)) || e).slice(0, 2000) }); } catch {} }
   window.addEventListener("error", (e) => report(e.error || e.message));
@@ -2101,12 +2241,46 @@
         hydrated = true;
         const next = Object.assign({ messages: [], busy: false, meta: {}, events: [] }, msg.state || {});
         next.meta = next.meta || {};
-        if (next.meta.sessionPath !== state.meta.sessionPath) { nodes.clear(); disclosure.clear(); forceBottom = true; }
-        state = Object.assign(next, { messages: withoutDuplicates(next.messages) });
+        const deduped = withoutDuplicates(next.messages);
+        // Ignore a stale poll snapshot that raced ahead of our optimistic send.
+        if (optimisticUntil > Date.now() && !next.busy && deduped.length < optimisticCount && next.meta.sessionPath === state.meta.sessionPath) {
+          break;
+        }
+        if (deduped.length >= optimisticCount || next.busy) optimisticUntil = 0;
+        if (next.meta.sessionPath !== state.meta.sessionPath || next.meta.cwd !== state.meta.cwd) {
+          nodes.clear();
+          disclosure.clear();
+          expandedSteps.clear();
+          clearPictures();
+          ctx.data = null;
+          ctx.loading = false;
+          lastGoalKey = "";
+          lastDirKey = "";
+          lastPlanKey = "";
+          forceBottom = true;
+          optimisticUntil = 0;
+        }
+        state = Object.assign(next, { messages: deduped });
         render();
         break;
       }
+      case "switchContext": {
+        const s = (msg.savedState && typeof msg.savedState === "object") ? msg.savedState : {};
+        els.prompt.value = s.draft || "";
+        pendingAttachments = Array.isArray(s.attachments) ? s.attachments : [];
+        ui.view = ["activity", "context"].includes(s.view) ? s.view : "chat";
+        if (ui.panel) closePanel();
+        closeMore();
+        autoGrow();
+        renderComposer();
+        break;
+      }
       case "message":
+        if (msg.message && msg.message.role) {
+          const optPrefix = msg.message.role === "user" ? "opt-user-" : "opt-asst-";
+          state.messages = state.messages.filter((x) => !x || !String(x.id || "").startsWith(optPrefix));
+        }
+        optimisticUntil = 0;
         upsertMessage(msg.message);
         renderThread(msg.message && msg.message.role === "user");
         break;
@@ -2136,6 +2310,8 @@
         // keyed by them, and no context snapshot, may carry over.
         nodes.clear();
         disclosure.clear();
+        expandedSteps.clear();
+        clearPictures();
         ctx.data = null;
         ctx.loading = false;
         ui.view = "chat";

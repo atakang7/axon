@@ -189,6 +189,27 @@ func run() error {
 	if prefs.ReasoningEffort != "" {
 		settings.Model.ReasoningEffort = prefs.ReasoningEffort
 	}
+	if prefs.ExcludeReasoning {
+		settings.Model.ExcludeReasoning = true
+	}
+	if prefs.WebSearch {
+		settings.Model.WebSearch = true
+	}
+	if prefs.Verbosity != "" {
+		settings.Model.Verbosity = prefs.Verbosity
+	}
+	if prefs.Temperature != nil {
+		settings.Model.Temperature = prefs.Temperature
+	}
+	if prefs.ProviderSort != "" {
+		settings.Model.ProviderSort = prefs.ProviderSort
+	}
+	if prefs.ProviderZDR {
+		settings.Model.ProviderZDR = true
+	}
+	if prefs.MiddleOut {
+		settings.Model.MiddleOut = true
+	}
 	if *noReasoning {
 		settings.Model.ExcludeReasoning = true
 		settings.Model.ReasoningEffort = "none"
@@ -328,6 +349,27 @@ func runInteractive(cfg config.Config, settings axon.Settings, model axon.Model,
 		go watchReleases(ctx, ticker.C, bridge.Notice, installUpdate)
 	}
 
+	prefs := loadModelPrefs()
+	curRoute := ""
+	if e, ok := settings.Providers[cfg.Provider]; ok {
+		curRoute = e.Models[cfg.ModelName].Route
+	}
+	curCfg := cfg
+	curSettings := settings
+
+	rebuildModel := func(s axon.Settings, provider, modelName string) (axon.Settings, error) {
+		p := loadModelPrefs()
+		route := resolveRoute(s, provider, modelName, p)
+		nextSettings := s.WithRoute(provider, modelName, route)
+		client, err := nextSettings.NewFreeFirstClient(provider, modelName)
+		if err != nil {
+			return s, err
+		}
+		agent.SetModel(trace.Wiretap("main", client))
+		curSettings = nextSettings
+		return nextSettings, nil
+	}
+
 	return runUI(ctx, bridge, ui.Options{
 		Update:       func() { go func() { bridge.Notice(installUpdate()) }() },
 		Env:          func(arg string) { go func() { bridge.Notice(envCommand(arg)) }() },
@@ -340,6 +382,105 @@ func runInteractive(cfg config.Config, settings axon.Settings, model axon.Model,
 		AgentName:    cfg.Name,
 		Version:      version,
 		Settings:     settings,
+		State: ui.UIState{
+			Provider:         cfg.Provider,
+			Route:            curRoute,
+			OpenRouter:       isOpenRouterEndpoint(settings, cfg.Provider),
+			ReasoningEffort:  settings.Model.ReasoningEffort,
+			ExcludeReasoning: settings.Model.ExcludeReasoning,
+			WebSearch:        settings.Model.WebSearch,
+			Verbosity:        settings.Model.Verbosity,
+			Temperature:      settings.Model.Temperature,
+			ProviderSort:     settings.Model.ProviderSort,
+			ProviderZDR:      settings.Model.ProviderZDR,
+			MiddleOut:        settings.Model.MiddleOut,
+			Browser:          hasConfiguredBrowserMCP(cfg.MCPServers) || browserEnabled(prefs),
+			BrowserAvailable: hasConfiguredBrowserMCP(cfg.MCPServers) || pickBrowserServer() != nil,
+			Mentor:           mentorEnabled(prefs),
+			MentorSite:       orProvider(prefs.MentorSite, "chatgpt"),
+			Maximizer:        prefs.Maximizer,
+			MentorAvailable:  discoverMentorServer("") != nil,
+			Theme:            prefs.Theme,
+			Favorites:        append([]string{}, prefs.Favorites...),
+		},
+		FetchModels: func(fctx context.Context, query string, freeOnly bool) ([]ui.CatalogItem, error) {
+			p := loadModelPrefs()
+			fav := map[string]bool{}
+			for _, f := range p.Favorites {
+				fav[f] = true
+			}
+			var out []ui.CatalogItem
+			seen := map[string]bool{}
+			orProviderName := ""
+			for name, prov := range curSettings.Providers {
+				if isOpenRouterEndpoint(curSettings, name) && orProviderName == "" {
+					orProviderName = name
+				}
+				if freeOnly {
+					continue
+				}
+				for _, mName := range prov.ModelNames() {
+					if query != "" && !strings.Contains(strings.ToLower(name+"/"+mName), strings.ToLower(query)) {
+						continue
+					}
+					key := name + "/" + mName
+					if seen[key] {
+						continue
+					}
+					seen[key] = true
+					out = append(out, ui.CatalogItem{
+						Provider: name,
+						ID:       mName,
+						Name:     mName,
+						Favorite: fav[mName],
+					})
+				}
+			}
+			if orProviderName != "" {
+				if models, err := loadCatalog(fctx); err == nil {
+					matched := searchCatalog(models, query, p.Favorites, 300, freeOnly)
+					for _, cm := range matched {
+						key := orProviderName + "/" + cm.ID
+						if seen[key] {
+							continue
+						}
+						seen[key] = true
+						out = append(out, ui.CatalogItem{
+							Provider:        orProviderName,
+							ID:              cm.ID,
+							Name:            cm.Name,
+							Context:         cm.Context,
+							PromptPrice:     cm.Prompt,
+							CompletionPrice: cm.Completion,
+							Tools:           cm.Tools,
+							Vision:          cm.Vision,
+							Favorite:        fav[cm.ID],
+							Free:            isFree(cm),
+						})
+					}
+				}
+			}
+			return out, nil
+		},
+		FetchEndpoints: func(fctx context.Context, modelName string) ([]ui.RouteOption, error) {
+			eps, err := fetchEndpoints(fctx, modelName)
+			if err != nil {
+				return nil, err
+			}
+			rankEndpoints(eps, profileOf(agent.Session()))
+			out := make([]ui.RouteOption, 0, len(eps))
+			for _, ep := range eps {
+				out = append(out, ui.RouteOption{
+					Tag:             ep.Tag,
+					ProviderName:    ep.Provider,
+					Context:         ep.Context,
+					PromptPrice:     ep.Prompt,
+					CompletionPrice: ep.Completion,
+					Throughput:      ep.Speed,
+				})
+			}
+			return out, nil
+		},
 		OnPrunerChanged: func(provider, model string) {
 			if err := config.SavePruner(provider, model); err != nil {
 				fmt.Fprintf(os.Stderr, "axon: could not save pruner: %v\n", err)
@@ -351,9 +492,104 @@ func runInteractive(cfg config.Config, settings axon.Settings, model axon.Model,
 			}
 		},
 		OnModelChanged: func(provider, model string) {
-			if err := config.SaveModel(provider, model); err != nil {
+			curCfg.Provider = orProvider(provider, curCfg.Provider)
+			curCfg.ModelName = model
+			if err := config.SaveModel(curCfg.Provider, model); err != nil {
 				fmt.Fprintf(os.Stderr, "axon: could not save model: %v\n", err)
 			}
+			p := loadModelPrefs()
+			p.Provider = curCfg.Provider
+			p.useRouteFor(model)
+			_ = saveModelPrefs(p)
+		},
+		OnFavoriteChanged: func(model string, on bool) error {
+			p := loadModelPrefs()
+			p.setFavorite(model, on)
+			return saveModelPrefs(p)
+		},
+		OnRouteChanged: func(route string) (axon.Settings, error) {
+			p := loadModelPrefs()
+			p.Provider = curCfg.Provider
+			p.setRoute(curCfg.ModelName, route)
+			if err := saveModelPrefs(p); err != nil {
+				return curSettings, err
+			}
+			return rebuildModel(curSettings, curCfg.Provider, curCfg.ModelName)
+		},
+		OnOpenRouterOptsChanged: func(opts ui.OpenRouterOpts) (axon.Settings, error) {
+			p := loadModelPrefs()
+			next := curSettings
+			if opts.ReasoningEffort != nil {
+				p.ReasoningEffort = *opts.ReasoningEffort
+				next.Model.ReasoningEffort = *opts.ReasoningEffort
+			}
+			if opts.ExcludeReasoning != nil {
+				p.ExcludeReasoning = *opts.ExcludeReasoning
+				next.Model.ExcludeReasoning = *opts.ExcludeReasoning
+			}
+			if opts.WebSearch != nil {
+				p.WebSearch = *opts.WebSearch
+				next.Model.WebSearch = *opts.WebSearch
+			}
+			if opts.Verbosity != nil {
+				p.Verbosity = *opts.Verbosity
+				next.Model.Verbosity = *opts.Verbosity
+			}
+			if opts.ClearTemp {
+				p.Temperature = nil
+				next.Model.Temperature = nil
+			} else if opts.Temperature != nil {
+				v := *opts.Temperature
+				p.Temperature = &v
+				next.Model.Temperature = &v
+			}
+			if opts.ProviderSort != nil {
+				p.ProviderSort = *opts.ProviderSort
+				next.Model.ProviderSort = *opts.ProviderSort
+			}
+			if opts.ProviderZDR != nil {
+				p.ProviderZDR = *opts.ProviderZDR
+				next.Model.ProviderZDR = *opts.ProviderZDR
+			}
+			if opts.MiddleOut != nil {
+				p.MiddleOut = *opts.MiddleOut
+				next.Model.MiddleOut = *opts.MiddleOut
+			}
+			if err := saveModelPrefs(p); err != nil {
+				return curSettings, err
+			}
+			return rebuildModel(next, curCfg.Provider, curCfg.ModelName)
+		},
+		OnMentorChanged: func(on bool, site string, maximizer *bool) error {
+			p := loadModelPrefs()
+			v := on
+			p.Mentor = &v
+			if site != "" {
+				p.MentorSite = site
+			}
+			if maximizer != nil {
+				p.Maximizer = *maximizer
+			}
+			return saveModelPrefs(p)
+		},
+		OnBrowserChanged: func(on bool) error {
+			p := loadModelPrefs()
+			v := on
+			p.Browser = &v
+			return saveModelPrefs(p)
+		},
+		OnContextLimitChanged: func(tokens int) error {
+			if err := config.SaveContextLimit(tokens); err != nil {
+				return err
+			}
+			lim := tokens
+			curSettings.Model.ContextLimit = &lim
+			return nil
+		},
+		OnThemeChanged: func(theme string) error {
+			p := loadModelPrefs()
+			p.Theme = theme
+			return saveModelPrefs(p)
 		},
 	})
 }

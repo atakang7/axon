@@ -53,6 +53,24 @@ type ClientConfig struct {
 	// ExcludeReasoning asks the provider to omit reasoning tokens entirely.
 	ExcludeReasoning bool
 
+	// WebSearch enables OpenRouter's web search plugin.
+	WebSearch bool
+
+	// Verbosity forwards OpenRouter's verbosity control.
+	Verbosity string
+
+	// Temperature overrides sampling temperature when non-nil.
+	Temperature *float64
+
+	// ProviderSort prioritizes OpenRouter endpoints ("price", "throughput", "latency").
+	ProviderSort string
+
+	// ProviderZDR restricts OpenRouter routing to Zero Data Retention endpoints.
+	ProviderZDR bool
+
+	// MiddleOut enables OpenRouter's middle-out transform.
+	MiddleOut bool
+
 	// RequestTimeout bounds one whole streamed response.
 	RequestTimeout time.Duration
 
@@ -386,6 +404,40 @@ func (c *Client) requestBody(req Request) ([]byte, error) {
 		body["provider"] = c.cfg.Provider.Extra
 	} else if len(req.provider) > 0 {
 		body["provider"] = req.provider
+	}
+
+	isOR := strings.Contains(strings.ToLower(c.cfg.Provider.BaseURL), "openrouter.ai")
+	if c.cfg.Temperature != nil {
+		body["temperature"] = *c.cfg.Temperature
+	}
+	if isOR {
+		if c.cfg.WebSearch {
+			body["plugins"] = []map[string]any{{"id": "web"}}
+		}
+		if c.cfg.Verbosity != "" {
+			body["verbosity"] = c.cfg.Verbosity
+		}
+		if c.cfg.MiddleOut {
+			body["transforms"] = []string{"middle-out"}
+		}
+		if c.cfg.ProviderSort != "" || c.cfg.ProviderZDR {
+			prov := map[string]any{}
+			switch existing := body["provider"].(type) {
+			case map[string]any:
+				for k, v := range existing {
+					prov[k] = v
+				}
+			case json.RawMessage:
+				_ = json.Unmarshal(existing, &prov)
+			}
+			if c.cfg.ProviderSort != "" {
+				prov["sort"] = c.cfg.ProviderSort
+			}
+			if c.cfg.ProviderZDR {
+				prov["zdr"] = true
+			}
+			body["provider"] = prov
+		}
 	}
 
 	if req.CacheKey != "" {

@@ -94,6 +94,10 @@ func (m Model) View() string {
 func (m Model) liveWork() string {
 	var blocks []string
 
+	if step := m.activePlanLine(); step != "" {
+		blocks = append(blocks, step)
+	}
+
 	for _, card := range m.cards {
 		blocks = append(blocks, card.render(m.width))
 	}
@@ -111,6 +115,32 @@ func (m Model) liveWork() string {
 	}
 
 	return strings.Join(blocks, "\n")
+}
+
+// activePlanLine shows a 1-line highlight of the current in-progress plan step
+// so the user always sees what phase the agent is working on.
+func (m Model) activePlanLine() string {
+	if m.agent == nil || m.agent.Session() == nil {
+		return ""
+	}
+	todos := m.agent.Session().Todos
+	if len(todos) == 0 {
+		return ""
+	}
+	done := 0
+	var current string
+	for _, t := range todos {
+		if t.Status == "completed" {
+			done++
+		} else if t.Status == "in_progress" && current == "" {
+			current = t.Content
+		}
+	}
+	if current == "" {
+		return ""
+	}
+	label := fmt.Sprintf("%s %s (%d/%d)", glyphPlanNow, truncate(current, textWidth(m.width, 16)), done+1, len(todos))
+	return indent + stylePlan.Render(label)
 }
 
 // waiting is what the user sees between submitting and the first output.
@@ -133,10 +163,35 @@ func (m Model) inputBox() string {
 // Status line
 // ---------------------------------------------------------------------------
 
-// statusLine is the one persistent readout: where you are, what you are
-// talking to, and which key does the thing you most likely want next.
+// statusLine is the one persistent readout: color-coded so model, active
+// OpenRouter/Brother flags, context fill, cost, and cache hit rate are
+// scannable at a glance.
 func (m Model) statusLine() string {
-	facts := []string{styleStatus.Render(m.modelName)}
+	modelLabel := styleStatusModel.Render(m.modelName)
+	if m.state.Route != "" {
+		modelLabel += styleStatusRoute.Render(" @" + m.state.Route)
+	}
+	facts := []string{modelLabel}
+
+	if m.state.ReasoningEffort != "" && m.state.ReasoningEffort != "none" {
+		facts = append(facts, styleBadgeInfo.Render("think:"+m.state.ReasoningEffort))
+	}
+	if m.state.WebSearch {
+		facts = append(facts, styleBadgeOn.Render("web"))
+	}
+	if m.state.ProviderZDR {
+		facts = append(facts, styleBadgeWarn.Render("zdr"))
+	}
+	if m.state.Mentor {
+		b := "brother:" + orDefault(m.state.MentorSite, "chatgpt")
+		if m.state.Maximizer {
+			b += "+council"
+		}
+		facts = append(facts, styleBadgePruner.Render(b))
+	}
+	if m.state.Browser {
+		facts = append(facts, styleBadgeInfo.Render("chrome"))
+	}
 
 	if m.prunerName != "" {
 		facts = append(facts, stylePruner.Render("checkpoint: "+m.prunerName))
@@ -145,29 +200,48 @@ func (m Model) statusLine() string {
 		facts = append(facts, stylePruner.Render("explorer: "+m.explorerName))
 	}
 
-	if cwd := cwdLabel(m.agent.Session().Cwd); cwd != "" {
-		facts = append(facts, styleStatus.Render(cwd))
-	}
-
-	if turn := m.agent.Session().Turn; turn > 0 {
-		facts = append(facts, styleStatus.Render(fmt.Sprintf("turn %d", turn)))
+	if m.agent != nil && m.agent.Session() != nil {
+		if cwd := cwdLabel(m.agent.Session().Cwd); cwd != "" {
+			facts = append(facts, styleStatus.Render(cwd))
+		}
+		if turn := m.agent.Session().Turn; turn > 0 {
+			facts = append(facts, styleStatus.Render(fmt.Sprintf("turn %d", turn)))
+		}
 	}
 
 	if m.usage.lastPrompt > 0 {
-		facts = append(facts, styleStatus.Render(
-			fmt.Sprintf("ctx %d", m.usage.lastPrompt)))
+		lim := m.settings.Model.Limit()
+		ctxStr := fmt.Sprintf("ctx %d", m.usage.lastPrompt)
+		ctxStyle := styleStatus
+		if !lim.Unlimited && lim.Resolved() > 0 {
+			pct := (m.usage.lastPrompt * 100) / lim.Resolved()
+			ctxStr = fmt.Sprintf("ctx %d (%d%%)", m.usage.lastPrompt, pct)
+			switch {
+			case pct >= 85:
+				ctxStyle = styleBadgeBad
+			case pct >= 60:
+				ctxStyle = styleBadgeWarn
+			default:
+				ctxStyle = styleBadgeOn
+			}
+		}
+		facts = append(facts, ctxStyle.Render(ctxStr))
 	}
 
 	if m.usage.prompt > 0 || m.usage.completion > 0 {
 		tokens := fmt.Sprintf("tokens %d↑ %d↓", m.usage.prompt, m.usage.completion)
-		if m.usage.cost > 0 {
-			tokens += fmt.Sprintf(" · $%.4f", m.usage.cost)
-		}
 		facts = append(facts, styleStatus.Render(tokens))
+		if m.usage.prompt > 0 && m.usage.cached > 0 {
+			pct := (m.usage.cached * 100) / m.usage.prompt
+			facts = append(facts, styleStatusCache.Render(fmt.Sprintf("%d%% cache", pct)))
+		}
+		if m.usage.cost > 0 {
+			facts = append(facts, styleStatusCost.Render(fmt.Sprintf("$%.4f", m.usage.cost)))
+		}
 	}
 
 	if m.busy {
-		facts = append(facts, styleStatus.Render(elapsed(m.turnStart)))
+		facts = append(facts, styleBadgeWarn.Render(elapsed(m.turnStart)))
 	}
 
 	line := indent + strings.Join(facts, styleStatus.Render(" · "))
@@ -207,26 +281,32 @@ func elapsed(since time.Time) string {
 // Banner
 // ---------------------------------------------------------------------------
 
-// banner is printed once at startup. It states what is connected and where,
-// because those are the two things a user checks before trusting the agent
-// with a repository.
+// banner is printed once at startup. It renders a crisp themed badge strip
+// showing the agent, model, active theme, and working directory.
 func (m Model) banner() string {
 	var b strings.Builder
 
 	b.WriteString("\n")
-	b.WriteString(styleBanner.Render(m.agentName))
+	b.WriteString(indent)
+	b.WriteString(styleBanner.Render(strings.ToUpper(orDefault(m.agentName, "axon"))))
 	if m.version != "" && m.version != "dev" {
-		b.WriteString(styleStatus.Render(" " + m.version))
+		b.WriteString(" ")
+		b.WriteString(styleStatus.Render(m.version))
 	}
-	b.WriteString(styleStatus.Render("  " + m.modelName))
+	b.WriteString(" ")
+	b.WriteString(styleBannerSub.Render(m.modelName))
+	b.WriteString(" ")
+	b.WriteString(styleStatusRoute.Render("theme:" + ActiveTheme()))
 
-	if title := m.agent.Session().Title; title != "" {
-		b.WriteString(styleStatus.Render("  · " + title))
-	}
-
-	if cwd := m.agent.Session().Cwd; cwd != "" {
-		b.WriteString("\n")
-		b.WriteString(styleStatus.Render(cwd))
+	if m.agent != nil && m.agent.Session() != nil {
+		if title := m.agent.Session().Title; title != "" {
+			b.WriteString(styleStatus.Render("  · " + title))
+		}
+		if cwd := m.agent.Session().Cwd; cwd != "" {
+			b.WriteString("\n")
+			b.WriteString(indent)
+			b.WriteString(styleStatus.Render(cwd))
+		}
 	}
 
 	return b.String()

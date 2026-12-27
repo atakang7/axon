@@ -263,6 +263,24 @@ type ModelConfig struct {
 
 	// ExcludeReasoning asks the provider not to return reasoning tokens.
 	ExcludeReasoning bool `yaml:"exclude_reasoning"`
+
+	// WebSearch enables OpenRouter's native web search plugin (plugins: [{id: "web"}]).
+	WebSearch bool `yaml:"web_search"`
+
+	// Verbosity forwards OpenRouter's verbosity tier ("low", "medium", "high", "max").
+	Verbosity string `yaml:"verbosity"`
+
+	// Temperature overrides sampling temperature when non-nil.
+	Temperature *float64 `yaml:"temperature"`
+
+	// ProviderSort prioritizes OpenRouter providers by "price", "throughput", or "latency".
+	ProviderSort string `yaml:"provider_sort"`
+
+	// ProviderZDR restricts OpenRouter routing to Zero Data Retention endpoints.
+	ProviderZDR bool `yaml:"provider_zdr"`
+
+	// MiddleOut enables OpenRouter's middle-out context compression transform.
+	MiddleOut bool `yaml:"middle_out"`
 }
 
 // RetryConfig bounds how hard axon tries.
@@ -869,6 +887,12 @@ func (r Settings) newClient(endpoint, model string) (*Client, error) {
 		Unlimited:        limit.Unlimited,
 		ReasoningEffort:  settings.Model.ReasoningEffort,
 		ExcludeReasoning: settings.Model.ExcludeReasoning,
+		WebSearch:        settings.Model.WebSearch,
+		Verbosity:        settings.Model.Verbosity,
+		Temperature:      settings.Model.Temperature,
+		ProviderSort:     settings.Model.ProviderSort,
+		ProviderZDR:      settings.Model.ProviderZDR,
+		MiddleOut:        settings.Model.MiddleOut,
 		RequestTimeout:   settings.Model.RequestTimeout.Std(),
 		IdleTimeout:      settings.Model.IdleTimeout.Std(),
 	})

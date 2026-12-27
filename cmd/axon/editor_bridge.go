@@ -45,13 +45,21 @@ type editorRequest struct {
 	Mode     string `json:"mode"`
 	// Tokens is the context limit a set_context_limit asks for: 0 means no
 	// ceiling, a positive count is the ceiling.
-	Tokens          int    `json:"tokens"`
-	Query           string `json:"query"`
-	On              bool   `json:"on"`
-	Route           string `json:"route"`
-	Filter          string `json:"filter"`
-	ReasoningEffort string `json:"reasoning_effort"`
-	Maximizer       *bool  `json:"maximizer,omitempty"`
+	Tokens           int      `json:"tokens"`
+	Query            string   `json:"query"`
+	On               bool     `json:"on"`
+	Route            string   `json:"route"`
+	Filter           string   `json:"filter"`
+	ReasoningEffort  string   `json:"reasoning_effort"`
+	Maximizer        *bool    `json:"maximizer,omitempty"`
+	WebSearch        *bool    `json:"web_search,omitempty"`
+	ExcludeReasoning *bool    `json:"exclude_reasoning,omitempty"`
+	Verbosity        *string  `json:"verbosity,omitempty"`
+	Temperature      *float64 `json:"temperature,omitempty"`
+	ClearTemp        bool     `json:"clear_temperature,omitempty"`
+	ProviderSort     *string  `json:"provider_sort,omitempty"`
+	ProviderZDR      *bool    `json:"provider_zdr,omitempty"`
+	MiddleOut        *bool    `json:"middle_out,omitempty"`
 	// Images and Files are attachments to a step: images go to the model as
 	// image parts, files as paths it can read.
 	Images []string `json:"images"`
@@ -106,6 +114,13 @@ func (b *editorBridge) state() map[string]any {
 		"providers":     providers, "session": session, "session_items": sessions, "busy": b.busy, "usage": map[string]any{"prompt": s.PromptTokens, "completion": s.CompletionTokens, "cost": s.Cost, "cached": s.CachedTokens, "requests": s.Requests, "explorer": s.ExplorerTokens}, "goal": s.ActiveGoalView(), "todos": todosOf(s),
 		"favorites": b.prefs.Favorites, "route": b.route, "route_chosen": b.prefs.routeFor(b.cfg.ModelName) != "", "openrouter": isOpenRouterEndpoint(b.settings, b.cfg.Provider),
 		"reasoning_effort":  b.settings.Model.ReasoningEffort,
+		"exclude_reasoning": b.settings.Model.ExcludeReasoning,
+		"web_search":        b.settings.Model.WebSearch,
+		"verbosity":         b.settings.Model.Verbosity,
+		"temperature":       b.settings.Model.Temperature,
+		"provider_sort":     b.settings.Model.ProviderSort,
+		"provider_zdr":      b.settings.Model.ProviderZDR,
+		"middle_out":        b.settings.Model.MiddleOut,
 		"vision":            modelSupportsVision(b.settings, b.cfg.Provider, b.cfg.ModelName),
 		"browser":           hasConfiguredBrowserMCP(b.cfg.MCPServers) || browserEnabled(b.prefs),
 		"browser_available": hasConfiguredBrowserMCP(b.cfg.MCPServers) || pickBrowserServer() != nil,
@@ -392,6 +407,57 @@ func (b *editorBridge) command(r editorRequest) error {
 		if err := b.useModel(b.cfg.Provider, b.cfg.ModelName); err != nil {
 			b.prefs.ReasoningEffort = prevEffort
 			b.settings.Model.ReasoningEffort = prevSetting
+			return err
+		}
+		return saveModelPrefs(b.prefs)
+	case "set_openrouter_opts":
+		prevPrefs := b.prefs
+		prevModel := b.settings.Model
+		if r.WebSearch != nil {
+			b.prefs.WebSearch = *r.WebSearch
+			b.settings.Model.WebSearch = *r.WebSearch
+		}
+		if r.ExcludeReasoning != nil {
+			b.prefs.ExcludeReasoning = *r.ExcludeReasoning
+			b.settings.Model.ExcludeReasoning = *r.ExcludeReasoning
+		}
+		if r.Verbosity != nil {
+			switch *r.Verbosity {
+			case "", "low", "medium", "high", "max":
+				b.prefs.Verbosity = *r.Verbosity
+				b.settings.Model.Verbosity = *r.Verbosity
+			default:
+				return fmt.Errorf("Invalid verbosity %q", *r.Verbosity)
+			}
+		}
+		if r.ClearTemp {
+			b.prefs.Temperature = nil
+			b.settings.Model.Temperature = nil
+		} else if r.Temperature != nil {
+			v := *r.Temperature
+			b.prefs.Temperature = &v
+			b.settings.Model.Temperature = &v
+		}
+		if r.ProviderSort != nil {
+			switch *r.ProviderSort {
+			case "", "price", "throughput", "latency":
+				b.prefs.ProviderSort = *r.ProviderSort
+				b.settings.Model.ProviderSort = *r.ProviderSort
+			default:
+				return fmt.Errorf("Invalid provider sort %q", *r.ProviderSort)
+			}
+		}
+		if r.ProviderZDR != nil {
+			b.prefs.ProviderZDR = *r.ProviderZDR
+			b.settings.Model.ProviderZDR = *r.ProviderZDR
+		}
+		if r.MiddleOut != nil {
+			b.prefs.MiddleOut = *r.MiddleOut
+			b.settings.Model.MiddleOut = *r.MiddleOut
+		}
+		if err := b.useModel(b.cfg.Provider, b.cfg.ModelName); err != nil {
+			b.prefs = prevPrefs
+			b.settings.Model = prevModel
 			return err
 		}
 		return saveModelPrefs(b.prefs)

@@ -23,17 +23,33 @@ type modelItem struct {
 	model    string
 	// label replaces the title of a row that is not a model, such as "use
 	// the main model"; its model is empty.
-	label string
+	label    string
+	desc     string
+	favorite bool
 }
 
 func (i modelItem) Title() string {
 	if i.label != "" {
 		return i.label
 	}
+	if i.favorite {
+		return glyphStar + " " + i.model
+	}
 	return i.model
 }
-func (i modelItem) Description() string { return i.provider }
-func (i modelItem) FilterValue() string { return i.provider + "/" + i.model + i.label }
+func (i modelItem) Description() string {
+	if i.desc != "" {
+		return i.desc
+	}
+	return i.provider
+}
+func (i modelItem) FilterValue() string {
+	s := i.provider + "/" + i.model + i.label
+	if i.desc != "" {
+		s += " " + i.desc
+	}
+	return s
+}
 
 // sessionItem is one row in the session switcher list.
 type sessionItem struct {
@@ -156,6 +172,26 @@ type Options struct {
 	// OnBusy is told when a turn starts and ends, from the turn's own
 	// goroutine. May be nil.
 	OnBusy func(busy bool)
+
+	// State seeds the live Axon UI preferences (route, OpenRouter controls,
+	// Brother/Mentor LLM, Browser MCP, theme, favorites).
+	State UIState
+
+	// FetchModels optionally loads the OpenRouter + configured model catalog
+	// for /model. When nil, /model lists only Settings.Providers.
+	FetchModels func(ctx context.Context, query string, freeOnly bool) ([]CatalogItem, error)
+
+	// FetchEndpoints optionally fetches OpenRouter provider routes for /route.
+	FetchEndpoints func(ctx context.Context, model string) ([]RouteOption, error)
+
+	// Persistence & runtime-sync callbacks for Axon UI parity controls.
+	OnFavoriteChanged       func(model string, on bool) error
+	OnRouteChanged          func(route string) (axon.Settings, error)
+	OnOpenRouterOptsChanged func(opts OpenRouterOpts) (axon.Settings, error)
+	OnMentorChanged         func(on bool, site string, maximizer *bool) error
+	OnBrowserChanged        func(on bool) error
+	OnContextLimitChanged   func(tokens int) error
+	OnThemeChanged          func(theme string) error
 }
 
 // Model is the Bubble Tea model. It is passed by value, so every field must
@@ -176,11 +212,13 @@ type Model struct {
 	width   int
 
 	settings        axon.Settings
+	state           UIState
 	picker          list.Model
 	pickingModel    bool
 	pickingPruner   bool
 	pickingExplorer bool
 	pickingSession  bool
+	activePicker    pickerKind
 
 	// onModelChanged persists a /model selection so it survives restarts.
 	// nil when the caller does not care.
@@ -190,6 +228,16 @@ type Model struct {
 	// selections. nil when the caller does not care.
 	onPrunerChanged   func(provider, model string)
 	onExplorerChanged func(provider, model string)
+
+	fetchModels             func(ctx context.Context, query string, freeOnly bool) ([]CatalogItem, error)
+	fetchEndpoints          func(ctx context.Context, model string) ([]RouteOption, error)
+	onFavoriteChanged       func(model string, on bool) error
+	onRouteChanged          func(route string) (axon.Settings, error)
+	onOpenRouterOptsChanged func(opts OpenRouterOpts) (axon.Settings, error)
+	onMentorChanged         func(on bool, site string, maximizer *bool) error
+	onBrowserChanged        func(on bool) error
+	onContextLimitChanged   func(tokens int) error
+	onThemeChanged          func(theme string) error
 
 	// update starts installing the latest release.
 	update func()
@@ -236,6 +284,7 @@ type Model struct {
 type usage struct {
 	prompt         int     // cumulative prompt tokens across all calls
 	completion     int     // cumulative completion tokens across all calls
+	cached         int     // cumulative cached prompt tokens across all calls
 	cost           float64 // cumulative USD cost across all calls
 	lastPrompt     int     // prompt tokens from the most recent call (active context)
 	lastCompletion int     // completion tokens from the most recent call
@@ -244,23 +293,36 @@ type usage struct {
 // New builds the model. The program is not running yet, so this only
 // constructs — the first frame is produced by Init.
 func New(opts Options) Model {
+	if opts.State.Theme != "" {
+		ApplyTheme(opts.State.Theme)
+	}
 	m := Model{
-		agent:             opts.Agent,
-		turnCtx:           opts.Context,
-		modelName:         opts.ModelName,
-		prunerName:        opts.PrunerName,
-		explorerName:      opts.ExplorerName,
-		agentName:         opts.AgentName,
-		version:           opts.Version,
-		input:             newInput(),
-		spinner:           newSpinner(),
-		settings:          opts.Settings,
-		onModelChanged:    opts.OnModelChanged,
-		onPrunerChanged:   opts.OnPrunerChanged,
-		onExplorerChanged: opts.OnExplorerChanged,
-		update:            opts.Update,
-		env:               opts.Env,
-		onBusy:            opts.OnBusy,
+		agent:                   opts.Agent,
+		turnCtx:                 opts.Context,
+		modelName:               opts.ModelName,
+		prunerName:              opts.PrunerName,
+		explorerName:            opts.ExplorerName,
+		agentName:               opts.AgentName,
+		version:                 opts.Version,
+		input:                   newInput(),
+		spinner:                 newSpinner(),
+		settings:                opts.Settings,
+		state:                   opts.State,
+		onModelChanged:          opts.OnModelChanged,
+		onPrunerChanged:         opts.OnPrunerChanged,
+		onExplorerChanged:       opts.OnExplorerChanged,
+		fetchModels:             opts.FetchModels,
+		fetchEndpoints:          opts.FetchEndpoints,
+		onFavoriteChanged:       opts.OnFavoriteChanged,
+		onRouteChanged:          opts.OnRouteChanged,
+		onOpenRouterOptsChanged: opts.OnOpenRouterOptsChanged,
+		onMentorChanged:         opts.OnMentorChanged,
+		onBrowserChanged:        opts.OnBrowserChanged,
+		onContextLimitChanged:   opts.OnContextLimitChanged,
+		onThemeChanged:          opts.OnThemeChanged,
+		update:                  opts.Update,
+		env:                     opts.Env,
+		onBusy:                  opts.OnBusy,
 	}
 
 	// Seed usage from the session's persisted totals so the status line
@@ -269,6 +331,7 @@ func New(opts Options) Model {
 	if s := opts.Agent.Session(); s != nil {
 		m.usage.prompt = s.PromptTokens
 		m.usage.completion = s.CompletionTokens
+		m.usage.cached = s.CachedTokens
 		m.usage.cost = s.Cost
 	}
 
@@ -418,6 +481,7 @@ func (m Model) react(msg tea.Msg) (tea.Model, tea.Cmd) {
 							if s := m.agent.Session(); s != nil {
 								m.usage.prompt = s.PromptTokens
 								m.usage.completion = s.CompletionTokens
+								m.usage.cached = s.CachedTokens
 								m.usage.cost = s.Cost
 								m.usage.lastPrompt = 0
 								m.usage.lastCompletion = 0
@@ -427,17 +491,25 @@ func (m Model) react(msg tea.Msg) (tea.Model, tea.Cmd) {
 							notice = "already on this session"
 						}
 					}
+				case m.activePicker != pickerNone:
+					if c, ok := m.picker.SelectedItem().(choiceItem); ok {
+						notice = m.applyPickerChoice(m.activePicker, c)
+					}
 				default: // pickingModel
 					if i, ok := m.picker.SelectedItem().(modelItem); ok {
-						newModel, err := m.settings.NewFreeFirstClient(i.provider, i.model)
+						provider := orDefault(i.provider, m.state.Provider)
+						newModel, err := m.settings.NewFreeFirstClient(provider, i.model)
 						if err != nil {
 							notice = "model not changed: " + err.Error()
 						} else {
 							m.agent.SetModel(newModel)
 							m.modelName = i.model
+							if provider != "" {
+								m.state.Provider = provider
+							}
 							notice = "model changed to " + i.model
 							if m.onModelChanged != nil {
-								m.onModelChanged(i.provider, i.model)
+								m.onModelChanged(provider, i.model)
 							}
 						}
 					}
@@ -526,6 +598,7 @@ func (m Model) react(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case usageMsg:
 		m.usage.prompt += msg.PromptTokens
 		m.usage.completion += msg.CompletionTokens
+		m.usage.cached += msg.CachedTokens
 		m.usage.cost += msg.Cost
 		m.usage.lastPrompt = msg.PromptTokens
 		m.usage.lastCompletion = msg.CompletionTokens
@@ -750,10 +823,34 @@ func (m Model) applyCommand(res commandResult) (tea.Model, tea.Cmd) {
 	}
 
 	if res.SelectModel {
-		m.picker.SetItems(modelPickerItems(m.settings, ""))
+		query := strings.TrimSpace(res.ModelQuery)
+		freeOnly := strings.EqualFold(query, "free")
+		if freeOnly {
+			query = ""
+		}
+		var items []list.Item
+		if m.fetchModels != nil {
+			if catalog, err := m.fetchModels(m.turnCtx, query, freeOnly); err == nil && len(catalog) > 0 {
+				items = catalogToPickerItems(catalog, m.settings, freeOnly)
+			}
+		}
+		if len(items) == 0 {
+			items = modelPickerItems(m.settings, "")
+		}
+		m.picker.SetItems(items)
 		m.pickingModel = true
-		m.picker.Title = "Select Model"
+		if freeOnly {
+			m.picker.Title = "Select Free Model"
+		} else if query != "" {
+			m.picker.Title = "Select Model (" + query + ")"
+		} else {
+			m.picker.Title = "Select Model"
+		}
 		return m, nil
+	}
+
+	if res.Action != "" {
+		return m.applyAction(res.Action, res.ActionArg)
 	}
 
 	if res.SelectPruner {

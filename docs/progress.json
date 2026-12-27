@@ -141,6 +141,48 @@
       "prompt_tokens": 4721059,
       "cost_usd": 0.0645,
       "change": "reasoning effort high"
+    },
+    {
+      "date": "2026-12-26",
+      "version": "v2.17.184",
+      "model": "deepseek-v4.1-flash-1214",
+      "task": "go-wal-sse",
+      "result": "PASS",
+      "score": "10/10",
+      "wall_s": 575,
+      "steps": 43,
+      "tool_calls": 46,
+      "prompt_tokens": 1161703,
+      "cost_usd": 0.0149,
+      "change": "baseline on unseen durable WAL + SSE broker"
+    },
+    {
+      "date": "2026-12-26",
+      "version": "v2.17.185",
+      "model": "deepseek-v4.1-flash-1214",
+      "task": "go-wal-sse",
+      "result": "PASS",
+      "score": "10/10",
+      "wall_s": 437,
+      "steps": 20,
+      "tool_calls": 29,
+      "prompt_tokens": 387414,
+      "cost_usd": 0.0138,
+      "change": "verify backgrounded checks, batch tool calls, and stop once proven"
+    },
+    {
+      "date": "2026-12-26",
+      "version": "v2.17.185",
+      "model": "deepseek-v4.1-flash-1214",
+      "task": "go-tasks-api",
+      "result": "PASS",
+      "score": "7/7",
+      "wall_s": 111,
+      "steps": 14,
+      "tool_calls": 23,
+      "prompt_tokens": 173337,
+      "cost_usd": 0.0062,
+      "change": "verify backgrounded checks, batch tool calls, and stop once proven"
     }
   ],
   "decisions": [
@@ -227,6 +269,12 @@
       "version": "v2.17.172",
       "decision": "Every eval run logs itself to this page with its release version and change.",
       "reason": "A progress page that waits for someone to type numbers in goes stale."
+    },
+    {
+      "date": "2026-12-26",
+      "version": "v2.17.185",
+      "decision": "Track backgrounded check commands through bash_output, raise foreground auto-background to 25s, and stop once tests pass.",
+      "reason": "Marking still-running background tests as failed and prompting extra smoke runs doubled LLM calls and tripled prompt tokens."
     }
   ]
 }
