@@ -566,7 +566,15 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 		}
 
 		if !a.hasBrother() && !a.hasCouncil() {
-			shotNote = "" // solo: the agent owns its loop, no nudges
+			// Solo mode: stay out of the model's way except when it is visibly
+			// stuck in a long shell-probe loop without updating deliverables.
+			shotNote = ""
+			if tc.Function.Name == toolExec && !a.settings.Goals.DisableNudges {
+				n := a.consecutiveBashProbeCount() + 1
+				if (n >= 6 && !a.session.verification().wrote && n%3 == 0) || (n >= 10 && n%5 == 0) {
+					shotNote = fmt.Sprintf("\n[runtime note: %d consecutive shell commands without updating workspace files. Stop probing — build/write the deliverable now and verify it end-to-end.]", n)
+				}
+			}
 		}
 		return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: out + shotNote + a.watch.liveNote() + a.brotherAnswer(ctx, false) + timeNote() + a.resultNote, Images: images}, nil
 	}

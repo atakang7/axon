@@ -67,5 +67,12 @@ func clockNoteAt(elapsed time.Duration, step int, b time.Duration) string {
 			return fmt.Sprintf("[clock: %ds / %ds | step %d]", sec, bsec, step)
 		}
 	}
-	return fmt.Sprintf("[clock: %ds elapsed | step %d]", sec, step)
+	switch {
+	case elapsed >= 12*time.Minute || step >= 45:
+		return fmt.Sprintf("[clock: %ds elapsed | step %d — long run: write/finalize the deliverable now, verify every explicit requirement, and report]", sec, step)
+	case elapsed >= 8*time.Minute || step >= 25:
+		return fmt.Sprintf("[clock: %ds elapsed | step %d — converge: move from exploration to implementation and end-to-end verification]", sec, step)
+	default:
+		return fmt.Sprintf("[clock: %ds elapsed | step %d]", sec, step)
+	}
 }
