@@ -86,7 +86,7 @@ type Agent struct {
 	limits Limits
 
 	// MCP clients managed by this agent.
-	mcpClients []*mcpClient
+	mcpClients []*mcpHelper
 	// Optional servers that did not start, each with why; absentTold once the
 	// user has been told.
 	absent     []string

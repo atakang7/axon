@@ -59,6 +59,10 @@ func TestHelperMCPServer(t *testing.T) {
 							"inputSchema": map[string]any{"type": "object"},
 						},
 						{
+							"name":        "die_tool",
+							"description": "exits without an answer",
+						},
+						{
 							"name":        "fail_tool",
 							"description": "returns isError=true",
 							"inputSchema": map[string]any{"type": "object"},
@@ -105,6 +109,8 @@ func TestHelperMCPServer(t *testing.T) {
 						"content": []map[string]any{{"type": "text", "text": "boom"}},
 					},
 				})
+			case "die_tool":
+				os.Exit(3)
 			case "slow_tool":
 				time.Sleep(10 * time.Second)
 			}

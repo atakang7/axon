@@ -53,7 +53,7 @@ axon                           MCP subprocess
   ├─── [process killed] ──────────►│  (on agent.Close())
 ```
 
-Communication is JSON-RPC 2.0 over stdin/stdout. The subprocess's stderr is not captured.
+Communication is JSON-RPC 2.0 over stdin/stdout. The end of the subprocess's stderr is kept for error messages.
 
 ## Multiple servers
 
@@ -70,4 +70,4 @@ Each server is its own subprocess. Tool names must not collide across servers or
 
 - Handshake failure (`initialize` or `tools/list` fails) → `axon.New()` returns an error. Already-started servers are cleaned up. A server marked `Optional: true` costs only its own tools, and a tool of it whose name is taken is left out: the agent starts, and both the user and the model are told what is missing and why. The `axon` command marks all its servers so.
 - Tool call failure → error is returned as the tool result and fed back to the model.
-- Subprocess death during a session → tool calls to that server's tools will fail.
+- Subprocess death during a session → the call it died over fails and is not repeated, because it may have been carried out; the error says so. The next call to that server starts it again, and its result says that whatever the server had open is gone.

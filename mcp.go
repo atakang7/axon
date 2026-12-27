@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -78,8 +79,75 @@ type mcpError struct {
 	Message string `json:"message"`
 }
 
-// startMCP spawns the server, completes the handshake, and returns the discovered tools.
-func startMCP(cfg MCPServer) (*mcpClient, []Tool, error) {
+// mcpHelper keeps one server at hand: a process that died is started again by
+// the next call that needs it.
+type mcpHelper struct {
+	cfg    MCPServer
+	ctx    context.Context // ends with Close
+	cancel context.CancelFunc
+	mu     sync.Mutex
+	client *mcpClient
+}
+
+// errNotSent marks a request that never reached the server whole, so it is
+// safe to send again.
+var errNotSent = errors.New("the request could not be handed over")
+
+// alive returns a running client. fresh says it was started just now.
+func (h *mcpHelper) alive(ctx context.Context) (c *mcpClient, fresh bool, err error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.ctx.Err() != nil {
+		return nil, false, fmt.Errorf("mcp server %q is closed", h.cfg.label())
+	}
+	select {
+	case <-h.client.done:
+	default:
+		return h.client, false, nil
+	}
+	h.client.Close()
+	ctx, cancel := context.WithTimeout(ctx, mcpStartLimit)
+	defer cancel()
+	defer context.AfterFunc(h.ctx, cancel)()
+	c, err = openMCP(ctx, h.cfg)
+	if err != nil {
+		return nil, false, fmt.Errorf("mcp server %q had stopped and does not start again: %w", h.cfg.label(), err)
+	}
+	h.client = c
+	return c, true, nil
+}
+
+// call asks the server, started again if it had died. A request it died over
+// is not repeated: it may have been carried out.
+func (h *mcpHelper) call(ctx context.Context, method string, params any) (res json.RawMessage, fresh bool, err error) {
+	for range 2 {
+		var c *mcpClient
+		var now bool
+		if c, now, err = h.alive(ctx); err != nil {
+			return nil, fresh, err
+		}
+		fresh = fresh || now
+		if res, err = c.callCtx(ctx, method, params); !errors.Is(err, errNotSent) {
+			return res, fresh, err
+		}
+		c.Close()
+	}
+	return res, fresh, err
+}
+
+// Close stops the server for good. Idempotent.
+func (h *mcpHelper) Close() error {
+	h.cancel()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.client.Close()
+}
+
+// mcpStartLimit is how long a server may take to answer the handshake.
+const mcpStartLimit = 15 * time.Second
+
+// openMCP spawns the server and completes the handshake.
+func openMCP(ctx context.Context, cfg MCPServer) (*mcpClient, error) {
 	cmd := exec.Command(cfg.Command, cfg.Args...)
 	if cfg.IsolateEnv {
 		cmd.Env = append(cleanSystemEnv(), cfg.Env...)
@@ -89,11 +157,11 @@ func startMCP(cfg MCPServer) (*mcpClient, []Tool, error) {
 
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
-		return nil, nil, fmt.Errorf("mcp stdin: %w", err)
+		return nil, fmt.Errorf("mcp stdin: %w", err)
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		return nil, nil, fmt.Errorf("mcp stdout: %w", err)
+		return nil, fmt.Errorf("mcp stdout: %w", err)
 	}
 
 	stderrBuf := node.NewBoundedBuffer(8 << 10)
@@ -101,7 +169,7 @@ func startMCP(cfg MCPServer) (*mcpClient, []Tool, error) {
 
 	group, err := startManagedProcess(cmd)
 	if err != nil {
-		return nil, nil, fmt.Errorf("mcp start %q: %w", cfg.Command, err)
+		return nil, fmt.Errorf("mcp start %q: %w", cfg.Command, err)
 	}
 
 	client := &mcpClient{
@@ -140,8 +208,6 @@ func startMCP(cfg MCPServer) (*mcpClient, []Tool, error) {
 	}()
 
 	// 1. Initialize Handshake
-	initCtx, initCancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer initCancel()
 	initParams := map[string]any{
 		"protocolVersion": "2024-11-05",
 		"capabilities":    map[string]any{},
@@ -150,18 +216,30 @@ func startMCP(cfg MCPServer) (*mcpClient, []Tool, error) {
 			"version": "1.0.0",
 		},
 	}
-	if _, err := client.callCtx(initCtx, "initialize", initParams); err != nil {
+	if _, err := client.callCtx(ctx, "initialize", initParams); err != nil {
 		client.Close()
-		return nil, nil, fmt.Errorf("mcp initialize: %w", err)
+		return nil, fmt.Errorf("mcp initialize: %w", err)
 	}
 
 	// 2. Initialized Notification
 	client.notify("notifications/initialized", nil)
+	return client, nil
+}
 
-	// 3. List Tools
-	rawTools, err := client.callCtx(initCtx, "tools/list", nil)
+// startMCP starts the server and returns it with the tools it offers.
+func startMCP(cfg MCPServer) (*mcpHelper, []Tool, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), mcpStartLimit)
+	defer cancel()
+	client, err := openMCP(ctx, cfg)
 	if err != nil {
-		client.Close()
+		return nil, nil, err
+	}
+	helper := &mcpHelper{cfg: cfg, client: client}
+	helper.ctx, helper.cancel = context.WithCancel(context.Background())
+
+	rawTools, err := client.callCtx(ctx, "tools/list", nil)
+	if err != nil {
+		helper.Close()
 		return nil, nil, fmt.Errorf("mcp tools/list: %w", err)
 	}
 
@@ -173,11 +251,11 @@ func startMCP(cfg MCPServer) (*mcpClient, []Tool, error) {
 		} `json:"tools"`
 	}
 	if err := json.Unmarshal(rawTools, &toolsResp); err != nil {
-		client.Close()
+		helper.Close()
 		return nil, nil, fmt.Errorf("mcp parse tools/list: %w", err)
 	}
 
-	// 4. Map to Axon Tools
+	// Map to Axon Tools
 	var axonTools []Tool
 	for _, mt := range toolsResp.Tools {
 		// Capture by value for closure
@@ -208,7 +286,7 @@ func startMCP(cfg MCPServer) (*mcpClient, []Tool, error) {
 					"arguments": argMap,
 				}
 
-				resRaw, err := client.callCtx(ctx, "tools/call", callParams)
+				resRaw, fresh, err := helper.call(ctx, "tools/call", callParams)
 				if err != nil {
 					return "", err
 				}
@@ -227,6 +305,9 @@ func startMCP(cfg MCPServer) (*mcpClient, []Tool, error) {
 				}
 
 				var b strings.Builder
+				if fresh {
+					b.WriteString("[" + cfg.label() + " had stopped and was started again: whatever it had open is gone]")
+				}
 				for _, c := range callResp.Content {
 					if c.Type == "text" {
 						if b.Len() > 0 {
@@ -266,7 +347,7 @@ func startMCP(cfg MCPServer) (*mcpClient, []Tool, error) {
 		})
 	}
 
-	return client, axonTools, nil
+	return helper, axonTools, nil
 }
 
 // callCtx sends a JSON-RPC request and waits for the response, returning
@@ -284,7 +365,7 @@ func (m *mcpClient) callCtx(ctx context.Context, method string, params any) (jso
 		m.pendMu.Lock()
 		delete(m.pending, id)
 		m.pendMu.Unlock()
-		return nil, err
+		return nil, fmt.Errorf("mcp server %q: %w: %w", m.name, errNotSent, err)
 	}
 
 	var respBytes []byte
@@ -296,10 +377,10 @@ func (m *mcpClient) callCtx(ctx context.Context, method string, params any) (jso
 		m.pendMu.Unlock()
 		if m.stderr != nil {
 			if msg := strings.TrimSpace(m.stderr.String()); msg != "" {
-				return nil, fmt.Errorf("mcp server %q exited before responding to %s (stderr: %s)", m.name, method, msg)
+				return nil, fmt.Errorf("mcp server %q exited before responding to %s (stderr: %s)%s", m.name, method, msg, unsure(method))
 			}
 		}
-		return nil, fmt.Errorf("mcp server %q exited before responding to %s", m.name, method)
+		return nil, fmt.Errorf("mcp server %q exited before responding to %s%s", m.name, method, unsure(method))
 	case <-ctx.Done():
 		m.pendMu.Lock()
 		delete(m.pending, id)
@@ -316,6 +397,14 @@ func (m *mcpClient) callCtx(ctx context.Context, method string, params any) (jso
 		return nil, fmt.Errorf("%s (code: %d)", resp.Error.Message, resp.Error.Code)
 	}
 	return resp.Result, nil
+}
+
+// unsure tells what a server's death leaves open.
+func unsure(method string) string {
+	if method != "tools/call" {
+		return ""
+	}
+	return "; this may or may not have been done, so check before doing it again. The next call starts the server again"
 }
 
 // notify sends a JSON-RPC notification (no response expected).
