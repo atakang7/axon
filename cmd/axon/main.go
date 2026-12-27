@@ -338,7 +338,13 @@ func runInteractive(cfg config.Config, settings axon.Settings, model axon.Model,
 			case <-voiceCtx.Done():
 				return
 			case req := <-fromVoice:
-				bridge.Say(req.Text)
+				for !bridge.Say(req.Text, req.begun) { // the screen is not up yet
+					select {
+					case <-voiceCtx.Done():
+						return
+					case <-time.After(50 * time.Millisecond):
+					}
+				}
 			}
 		}
 	}()

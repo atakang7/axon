@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -15,7 +16,9 @@ import (
 
 // Axon Voice inbox: every axon UI bridge announces itself in voiceDir() as
 // <pid>.json (folder, topic) and takes requests that `axon voice` drops as
-// <pid>.in.json. One that comes during a turn waits for it to end.
+// <pid>.in.json. One that comes during a turn waits for it to end, on disk as
+// <pid>.said-<time>.json: what is left there when the window closes was never
+// begun, and the service tells the user so.
 
 type voicePresence struct {
 	PID   int    `json:"pid"`
@@ -25,7 +28,8 @@ type voicePresence struct {
 }
 
 type voiceRequest struct {
-	Text string `json:"text"`
+	Text  string `json:"text"`
+	begun func() // its turn started: it need not be kept any more
 }
 
 func voiceDir() string { return filepath.Join(filepath.Dir(axon.EnvPath()), "voice") }
@@ -55,10 +59,10 @@ func voiceInbox(ctx context.Context, presence func() voicePresence, out chan<- v
 	pid := os.Getpid()
 	me, in := voicePath(pid, ".json"), voicePath(pid, ".in.json")
 	defer os.Remove(me)
-	defer os.Remove(in)
 	t := time.NewTicker(300 * time.Millisecond)
 	defer t.Stop()
 	var last []byte
+	var waiting []voiceRequest
 	for {
 		p := presence()
 		if data, _ := json.Marshal(p); string(data) != string(last) {
@@ -66,19 +70,28 @@ func voiceInbox(ctx context.Context, presence func() voicePresence, out chan<- v
 				last = data
 			}
 		}
-		if data, err := os.ReadFile(in); err == nil && os.Remove(in) == nil { // a file still held is read next time
+		// Moved, so that the next one has room. A file still held is taken next time.
+		kept := voicePath(pid, fmt.Sprintf(".said-%d.json", time.Now().UnixNano()))
+		if os.Rename(in, kept) == nil {
 			var r voiceRequest
-			if json.Unmarshal(data, &r) == nil && r.Text != "" {
-				select {
-				case out <- r:
-				case <-ctx.Done():
-					return
-				}
+			data, err := atomicfile.Read(kept)
+			if err == nil && (json.Unmarshal(data, &r) != nil || r.Text == "") {
+				os.Remove(kept)
+			} else if err == nil {
+				r.begun = func() { os.Remove(kept) }
+				waiting = append(waiting, r)
 			}
+		}
+		var next voiceRequest
+		var give chan<- voiceRequest
+		if len(waiting) > 0 {
+			next, give = waiting[0], out
 		}
 		select {
 		case <-ctx.Done():
 			return
+		case give <- next:
+			waiting = waiting[1:]
 		case <-t.C:
 		}
 	}

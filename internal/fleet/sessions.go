@@ -309,7 +309,13 @@ func (sb *SessionBridge) Message(ctx context.Context, target, prompt string) (st
 	if sb.Alive != nil && !sb.Alive(pid) {
 		return "", errors.New("that terminal is closed, so nobody got the message")
 	}
-	payload, _ := json.Marshal(map[string]string{"text": prompt})
+	var there struct {
+		Cwd string `json:"cwd"`
+	}
+	if b, err := os.ReadFile(filepath.Join(sb.VoiceDir, strconv.Itoa(pid)+".json")); err == nil {
+		_ = json.Unmarshal(b, &there)
+	}
+	payload, _ := json.Marshal(map[string]string{"text": prompt, "cwd": there.Cwd})
 	if err := os.MkdirAll(sb.VoiceDir, 0o700); err != nil {
 		return "", err
 	}

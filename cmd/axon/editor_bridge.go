@@ -214,6 +214,7 @@ func runEditorBridgeWithIO(in io.Reader, out io.Writer, cfg config.Config, setti
 				continue
 			}
 		case req := <-voice:
+			req.begun()
 			r = editorRequest{Type: "step", Text: req.Text}
 			b.write(map[string]any{"type": "notice", "text": "Axon Voice: " + req.Text})
 		}

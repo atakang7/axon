@@ -252,7 +252,7 @@ type Model struct {
 	onBusy    func(bool)
 
 	// spoken are requests from Axon Voice waiting for their turn.
-	spoken []string
+	spoken []spokenMsg
 
 	// interrupted records that the user asked to cancel this turn, so the
 	// ErrInterrupted that comes back is reported as a choice, not a failure.
@@ -426,7 +426,7 @@ func (m Model) Init() tea.Cmd {
 // message came from: the terminal, the runtime, or the turn command.
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if said, ok := msg.(spokenMsg); ok {
-		m.spoken = append(m.spoken, string(said))
+		m.spoken = append(m.spoken, said)
 		return m.takeSpoken(nil)
 	}
 	next, cmd := m.react(msg)
@@ -441,9 +441,10 @@ func (m Model) takeSpoken(before tea.Cmd) (tea.Model, tea.Cmd) {
 	if len(m.spoken) == 0 || m.busy || picking || m.turnCtx.Err() != nil {
 		return m, before
 	}
-	line := m.spoken[0]
+	said := m.spoken[0]
 	m.spoken = m.spoken[1:]
-	next, cmd := m.startTurn(line)
+	said.begun()
+	next, cmd := m.startTurn(said.text)
 	return next, tea.Sequence(before, cmd)
 }
 

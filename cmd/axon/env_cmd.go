@@ -109,6 +109,9 @@ func runEnv(args []string) error {
 		fmt.Fprintf(os.Stderr, "axon env: work cannot wait for a computer that is off: %v\n", err)
 	}
 	go work.Follow(ctx, router)
+	go localSessions().NotBegun(ctx, 5*time.Second, func(line string, told func()) {
+		router.Remind(line, time.Now(), told, nil)
+	})
 	// Places away from the computer listen too, but nobody hears them there.
 	user := hands{desk.NewPlatformDesktop(), group, func() bool { return router.Listeners() > int(places.Load()) }}
 	there := reach{opts.name, group, sync.OnceValue(func() *desk.Toolset {

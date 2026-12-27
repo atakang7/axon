@@ -60,14 +60,21 @@ func (b *Bridge) Notice(text string) {
 }
 
 // spokenMsg is a request that came from Axon Voice instead of the keyboard.
-type spokenMsg string
+type spokenMsg struct {
+	text  string
+	begun func() // its turn started
+}
 
 // Say puts a request in as if it was typed; one that comes during a turn waits
-// for it to end. Safe from any goroutine.
-func (b *Bridge) Say(text string) {
-	if program := b.program.Load(); program != nil {
-		program.Send(spokenMsg(text))
+// for it to end. begun is called when its turn starts. It reports false while
+// there is no screen yet to take it. Safe from any goroutine.
+func (b *Bridge) Say(text string, begun func()) bool {
+	program := b.program.Load()
+	if program == nil {
+		return false
 	}
+	program.Send(spokenMsg{text, begun})
+	return true
 }
 
 // translate maps a runtime event to its UI message, or nil for events the UI
