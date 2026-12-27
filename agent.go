@@ -319,6 +319,9 @@ func (a *Agent) completeWith(ctx context.Context, m Model, req Request, usage St
 					reason = "the model spent its whole reply thinking and gave no answer or tool call"
 					req.Messages = withTurnNote(baseMsgs, onlyThoughtNote)
 					req.MaxTokens = min(2*max(req.MaxTokens, a.settings.Model.MaxTokens, DefaultSettings().Model.MaxTokens), maxRetryTokens)
+					if req.ReasoningEffort == "" || req.ReasoningEffort == "high" || req.ReasoningEffort == "medium" {
+						req.ReasoningEffort = "low"
+					}
 					limit = maxThinkingRetries
 				}
 				lastErr = errors.New(reason)
@@ -351,7 +354,7 @@ const maxThinkingRetries = 3
 
 // maxRetryTokens caps the output budget a retry after a thinking-only reply
 // may grow to.
-const maxRetryTokens = 64000
+const maxRetryTokens = 32768
 
 // onlyThoughtNote follows a reply that was all thinking. It is not saved.
 const onlyThoughtNote = "[runtime note: your last reply was cut off while you were still thinking: it produced no answer and no tool call. Think briefly now, then act: call the tools for the next step, or answer. Do not draft code or file contents in your thinking: write them to files with a tool call.]"
