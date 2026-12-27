@@ -87,6 +87,10 @@ type Agent struct {
 
 	// MCP clients managed by this agent.
 	mcpClients []*mcpClient
+	// Optional servers that did not start, each with why; absentTold once the
+	// user has been told.
+	absent     []string
+	absentTold bool
 
 	// Settings this agent was constructed with, already defaulted.
 	settings Settings
@@ -205,7 +209,7 @@ func (a *Agent) chat(ctx context.Context, tools []Tool) (*Msg, error) {
 		return nil, err
 	}
 	a.turnStep++
-	note := joinNotes(a.liveNote(), a.idealNote(), a.clockNote(), a.turnNote)
+	note := joinNotes(a.liveNote(), a.absentNote(), a.idealNote(), a.clockNote(), a.turnNote)
 	a.emit(ctx, Event{Kind: KindAPICall})
 	return a.complete(ctx, a.model, Request{
 		Messages: withTurnNote(withNudge(a.session.ContextMessages(a.settings.Pruner.ContextWindow()), a.nudge), note),
@@ -869,6 +873,16 @@ func (a *Agent) liveNote() string {
 		return ""
 	}
 	return a.note()
+}
+
+// absentNote keeps the model from promising, or looking for, tools of a server
+// that did not start.
+func (a *Agent) absentNote() string {
+	if len(a.absent) == 0 {
+		return ""
+	}
+	return "[runtime note: these tool servers or tools could not be started, so they are missing in this session even if your instructions mention them: " +
+		strings.Join(a.absent, "; ") + ". Do the task without them; if a part cannot be done without them, say so plainly.]"
 }
 
 // joinNotes joins the non-empty notes with a blank line.

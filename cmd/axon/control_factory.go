@@ -269,11 +269,11 @@ func openControlAgent(baseFolder string, spec control.SpawnSpec, sessionID strin
 	agentEnv := "AXON_AGENT_ID=" + newAgentTag()
 	servers := make([]axon.MCPServer, 0, len(cfg.MCPServers)+1)
 	for _, s := range cfg.MCPServers {
-		servers = append(servers, axon.MCPServer{Command: s.Command, Args: s.Args, Env: s.Env, IsolateEnv: s.IsolateEnv})
+		servers = append(servers, axon.MCPServer{Command: s.Command, Args: s.Args, Env: s.Env, IsolateEnv: s.IsolateEnv, Optional: true})
 	}
 	if !hasConfiguredBrowserMCP(cfg.MCPServers) && browserEnabled(prefs) {
 		if srv := pickBrowserServer(); srv != nil {
-			servers = append(servers, axon.MCPServer{Command: srv.Command, Args: srv.Args, Env: append(srv.Env, agentEnv), IsolateEnv: srv.IsolateEnv})
+			servers = append(servers, axon.MCPServer{Command: srv.Command, Args: srv.Args, Env: append(srv.Env, agentEnv), IsolateEnv: srv.IsolateEnv, Optional: true})
 			cfg.SystemPrompt += browserHint()
 		}
 	} else if hasConfiguredBrowserMCP(cfg.MCPServers) {

@@ -68,6 +68,6 @@ Each server is its own subprocess. Tool names must not collide across servers or
 
 ## Error handling
 
-- Handshake failure (`initialize` or `tools/list` fails) → `axon.New()` returns an error. Already-started servers are cleaned up.
+- Handshake failure (`initialize` or `tools/list` fails) → `axon.New()` returns an error. Already-started servers are cleaned up. A server marked `Optional: true` costs only its own tools, and a tool of it whose name is taken is left out: the agent starts, and both the user and the model are told what is missing and why. The `axon` command marks all its servers so.
 - Tool call failure → error is returned as the tool result and fed back to the model.
 - Subprocess death during a session → tool calls to that server's tools will fail.

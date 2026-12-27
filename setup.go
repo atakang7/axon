@@ -61,12 +61,26 @@ func New(cfg Config) (*Agent, error) {
 	wg.Wait()
 	var mcpClients []*mcpClient
 	var startErr error
+	var absent []string
+	type spare struct {
+		Tool
+		from string
+	}
+	var spares []spare // tools of optional servers: they give way to every other
 	for i, st := range starts {
-		if st.err != nil && startErr == nil {
+		if st.err != nil && cfg.MCPServers[i].Optional {
+			absent = append(absent, cfg.MCPServers[i].label()+" ("+oneLine(st.err.Error(), 200)+")")
+		} else if st.err != nil && startErr == nil {
 			startErr = fmt.Errorf("agent: mcp start %q: %w", cfg.MCPServers[i].Command, st.err)
 		}
 		if st.client != nil {
 			mcpClients = append(mcpClients, st.client)
+		}
+		if cfg.MCPServers[i].Optional {
+			for _, t := range st.tools {
+				spares = append(spares, spare{t, cfg.MCPServers[i].label()})
+			}
+			continue
 		}
 		cfg.Tools = append(cfg.Tools, st.tools...)
 	}
@@ -92,6 +106,7 @@ func New(cfg Config) (*Agent, error) {
 		systemPrompt:    cfg.SystemPrompt,
 		excludeBuiltins: cfg.ExcludeBuiltins,
 		mcpClients:      mcpClients,
+		absent:          absent,
 		settings:        settings,
 		titleModel:      cfg.TitleModel,
 		maxIterations:   cfg.MaxIterations,
@@ -120,6 +135,15 @@ func New(cfg Config) (*Agent, error) {
 		}
 		seen[t.Name] = true
 		toolset = append(toolset, t)
+	}
+	for _, t := range spares {
+		if seen[t.Name] {
+			a.absent = append(a.absent, fmt.Sprintf("%q of %s (another tool has that name)", t.Name, t.from))
+			continue
+		}
+		seen[t.Name] = true
+		cfg.Tools = append(cfg.Tools, t.Tool)
+		toolset = append(toolset, t.Tool)
 	}
 	a.customTools = cfg.Tools
 	a.tools = a.withDelegate(toolset)

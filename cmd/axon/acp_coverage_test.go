@@ -12,7 +12,6 @@ import (
 	"testing/iotest"
 
 	"github.com/atakang7/axon/v2"
-	"github.com/atakang7/axon/v2/internal/config"
 )
 
 func newTestACPServer(t *testing.T, e *cliEnv, out *bytes.Buffer) *acpServer {
@@ -115,7 +114,7 @@ func TestACPHandleErrors(t *testing.T) {
 		t.Errorf("bad prompt params = %d", c)
 	}
 
-	s.cfg.MCPServers = []config.MCPServer{{Command: filepath.Join(e.root, "nope")}}
+	s.model = nil
 	if c := code("session/new", `null`); c != -32603 {
 		t.Errorf("agent start failure = %d", c)
 	}

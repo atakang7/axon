@@ -67,6 +67,10 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 	}
 
 	a.emit(ctx, Event{Kind: KindUserInput, Text: userInput})
+	if len(a.absent) > 0 && !a.absentTold {
+		a.absentTold = true
+		a.emit(ctx, Event{Kind: KindInfo, Text: "going on without " + strings.Join(a.absent, "; ")})
+	}
 
 	var calls []ToolCall
 	var assistantText string

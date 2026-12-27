@@ -397,9 +397,7 @@ func TestEditorBridgeReportsFailedTurnsAndCatalogErrors(t *testing.T) {
 func TestEditorBridgeAgentStartFailure(t *testing.T) {
 	e := newCLIEnv(t)
 	cfg, settings := bridgeSettings(t, e)
-	cfg.MCPServers = []config.MCPServer{{Command: filepath.Join(e.root, "nope")}}
-	model, _ := settings.NewClient("fake", "m1")
-	if err := runEditorBridgeWithIO(strings.NewReader(""), io.Discard, cfg, settings, model, sideModels{}, nil); err == nil {
+	if err := runEditorBridgeWithIO(strings.NewReader(""), io.Discard, cfg, settings, nil, sideModels{}, nil); err == nil {
 		t.Error("an agent that cannot start must fail the bridge")
 	}
 }

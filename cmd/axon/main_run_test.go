@@ -314,11 +314,6 @@ func TestNewAgentAttachesDiscoveredAndConfiguredBridges(t *testing.T) {
 	if _, stderr, err := runArgs(t, "-prompt", "hi"); err != nil {
 		t.Fatalf("configured bridges: %v\n%s", err, stderr)
 	}
-
-	e.writeAgent(t, "provider: fake\nmodel: m1\nmcp_servers:\n  x: {command: '"+filepath.Join(e.root, "nope")+"'}\n")
-	if _, _, err := runArgs(t, "-prompt", "hi"); err == nil {
-		t.Error("an MCP server that cannot start must fail")
-	}
 }
 
 func TestMainExitsNonZeroOnError(t *testing.T) {

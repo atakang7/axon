@@ -711,12 +711,12 @@ func newAgent(cfg config.Config, settings axon.Settings, model axon.Model, side 
 	agentEnv := "AXON_AGENT_ID=" + newAgentTag()
 	servers := make([]axon.MCPServer, 0, len(cfg.MCPServers)+1)
 	for _, s := range cfg.MCPServers {
-		servers = append(servers, axon.MCPServer{Command: s.Command, Args: s.Args, Env: s.Env, IsolateEnv: s.IsolateEnv})
+		servers = append(servers, axon.MCPServer{Command: s.Command, Args: s.Args, Env: s.Env, IsolateEnv: s.IsolateEnv, Optional: true})
 	}
 	prefs := loadModelPrefs()
 	if !hasConfiguredBrowserMCP(cfg.MCPServers) && browserEnabled(prefs) {
 		if srv := pickBrowserServer(); srv != nil {
-			servers = append(servers, axon.MCPServer{Command: srv.Command, Args: srv.Args, Env: append(srv.Env, agentEnv), IsolateEnv: srv.IsolateEnv})
+			servers = append(servers, axon.MCPServer{Command: srv.Command, Args: srv.Args, Env: append(srv.Env, agentEnv), IsolateEnv: srv.IsolateEnv, Optional: true})
 			cfg.SystemPrompt += browserHint()
 		}
 	} else if hasConfiguredBrowserMCP(cfg.MCPServers) {
@@ -736,7 +736,7 @@ func newAgent(cfg config.Config, settings axon.Settings, model axon.Model, side 
 				env = append(env, "AXON_COUNCIL=0")
 				cfg.SystemPrompt += brotherOnlyHint
 			}
-			servers = append(servers, axon.MCPServer{Command: mSrv.Command, Args: mSrv.Args, Env: env, IsolateEnv: mSrv.IsolateEnv})
+			servers = append(servers, axon.MCPServer{Command: mSrv.Command, Args: mSrv.Args, Env: env, IsolateEnv: mSrv.IsolateEnv, Optional: true})
 		}
 	} else if hasConfiguredMentorMCP(cfg.MCPServers) {
 		cfg.SystemPrompt += "\n\n" + config.TeamRules + mentorSystemHint(prefs)

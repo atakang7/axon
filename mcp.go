@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -25,6 +26,22 @@ type MCPServer struct {
 	Args       []string
 	Env        []string // Optional KEY=VALUE environment variables
 	IsolateEnv bool     // Strip API keys, tokens and secrets from subprocess environment
+	Optional   bool     // A failed start or a tool name already taken costs only that, not the agent
+}
+
+// label names the server without its other arguments, which may hold keys.
+func (s MCPServer) label() string {
+	name := filepath.Base(s.Command)
+	for _, arg := range s.Args {
+		if arg == "-y" || arg == "--yes" {
+			continue
+		}
+		if !strings.HasPrefix(arg, "-") {
+			name += " " + filepath.Base(arg)
+		}
+		break
+	}
+	return name
 }
 
 // mcpClient manages a single MCP subprocess and its JSON-RPC lifecycle.

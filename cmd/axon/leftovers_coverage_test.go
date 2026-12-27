@@ -14,7 +14,6 @@ import (
 
 	"github.com/atakang7/axon/v2"
 	"github.com/atakang7/axon/v2/internal/config"
-	"github.com/atakang7/axon/v2/internal/ui"
 )
 
 func TestEditorBridgeRollsBackAFailedModelSwitch(t *testing.T) {
@@ -328,13 +327,11 @@ func TestMigrateMemoryWriteError(t *testing.T) {
 	}
 }
 
-func TestInteractiveAgentStartFailure(t *testing.T) {
+func TestABrokenHelperIsNamedAndTheWorkIsDone(t *testing.T) {
 	e := newCLIEnv(t)
 	e.writeAgent(t, "provider: fake\nmodel: m1\nmcp_servers:\n  x: {command: '"+filepath.Join(e.root, "nope")+"'}\n")
-	old := runUI
-	runUI = func(context.Context, *ui.Bridge, ui.Options) error { t.Error("UI started"); return nil }
-	defer func() { runUI = old }()
-	if _, _, err := runArgs(t); err == nil {
-		t.Error("agent start failure must surface")
+	out, errs, err := runArgs(t, "-prompt", "x")
+	if err != nil || !strings.Contains(out+errs, "ok") || !strings.Contains(out+errs, "going on without nope") {
+		t.Errorf("a broken helper should be named and the work still done: %v\n%s\n%s", err, out, errs)
 	}
 }
