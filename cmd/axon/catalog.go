@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2"
+	"github.com/atakang7/axon/v2/internal/atomicfile"
 	"github.com/atakang7/axon/v2/internal/config"
 )
 
@@ -111,13 +112,14 @@ func prefsPath() string {
 }
 
 func loadModelPrefs() modelPrefs {
-	var p modelPrefs
-	if path := prefsPath(); path != "" {
-		if data, err := os.ReadFile(path); err == nil {
-			_ = json.Unmarshal(data, &p)
-		}
+	path := prefsPath()
+	if path == "" {
+		return modelPrefs{}
 	}
-	return p
+	// Every change saves the whole file again, so one that can't be read must
+	// not pass for an empty one. Load says so and keeps it.
+	p, _ := atomicfile.Load[modelPrefs](path)
+	return *p
 }
 
 func saveModelPrefs(p modelPrefs) error {

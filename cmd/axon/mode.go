@@ -1,10 +1,8 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/atakang7/axon/v2"
@@ -31,21 +29,7 @@ func resolveMode(flagValue string) string {
 	return modeDefault
 }
 
-func prefsMode() string {
-	dir := config.UserDir()
-	if dir == "" {
-		return ""
-	}
-	data, err := os.ReadFile(filepath.Join(dir, "models.json"))
-	if err != nil {
-		return ""
-	}
-	var p struct {
-		Mode string `json:"mode"`
-	}
-	_ = json.Unmarshal(data, &p)
-	return p.Mode
-}
+func prefsMode() string { return loadModelPrefs().Mode }
 
 // applyMode adjusts the prompt and runtime settings for mode. A custom system
 // prompt from the config is kept; agile mode then only adds its thinking

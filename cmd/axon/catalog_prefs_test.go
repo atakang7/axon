@@ -83,3 +83,30 @@ func TestApplyModeResetsResultNote(t *testing.T) {
 		t.Fatalf("modeDefault must reset modeResultNote, got %q", modeResultNote)
 	}
 }
+
+// One slip in a hand edit used to pass for "no choices yet", and the next
+// change then wrote over every favourite and provider the user had chosen.
+func TestAChangeKeepsChoicesThatCantBeRead(t *testing.T) {
+	newCLIEnv(t)
+	path := prefsPath()
+	mine := `{"favorites":["a/b","c/d"],"routes":{"a/b":"fast"},}`
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(mine), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	p := loadModelPrefs()
+	p.setFavorite("e/f", true)
+	if err := saveModelPrefs(p); err != nil {
+		t.Fatal(err)
+	}
+
+	if kept, err := os.ReadFile(path + ".damaged"); err != nil || string(kept) != mine {
+		t.Fatalf("the old choices: %q, %v", kept, err)
+	}
+	if now := loadModelPrefs().Favorites; len(now) != 1 || now[0] != "e/f" {
+		t.Fatalf("the new choice: %v", now)
+	}
+}
