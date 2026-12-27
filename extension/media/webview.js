@@ -164,21 +164,33 @@
   // streaming frame never forces a layout just to ask.
   let pinned = true;
   let lastTop = 0;
+  let programmaticScroll = false;
+  let growingWindow = false;
+  const BOTTOM_SLOP = 24;
   const unpin = () => { pinned = false; els.jump.classList.remove("hidden"); };
   els.thread.addEventListener("wheel", (e) => { if (e.deltaY < 0) unpin(); }, { passive: true });
   els.thread.addEventListener("touchmove", unpin, { passive: true });
+  els.thread.addEventListener("pointerdown", (e) => {
+    // Clicking/dragging the scrollbar track immediately unpins so auto-scroll never fights the user.
+    if (e.offsetX >= els.thread.clientWidth - 2) unpin();
+  }, { passive: true });
   els.thread.addEventListener("keydown", (e) => { if (["ArrowUp", "PageUp", "Home"].includes(e.key)) unpin(); });
   els.thread.addEventListener("scroll", () => {
     const top = els.thread.scrollTop;
-    const atBottom = top + els.thread.clientHeight >= els.thread.scrollHeight - 4;
-    if (top < lastTop && !atBottom) pinned = false;
+    if (programmaticScroll) {
+      programmaticScroll = false;
+      lastTop = top;
+      return;
+    }
+    const atBottom = els.thread.scrollHeight - top - els.thread.clientHeight <= BOTTOM_SLOP;
+    if (top < lastTop - 2 && !atBottom) pinned = false;
     else if (atBottom) pinned = true;
     lastTop = top;
-    if (top < 300) growWindow();
+    if (top < 240 && !growingWindow && windowSize < state.messages.length) scheduleGrowWindow();
     els.jump.classList.toggle("hidden", pinned);
   }, { passive: true });
   els.thread.addEventListener("toggle", (e) => { const k = e.target && e.target.dataset && e.target.dataset.key; if (k) disclosure.set(k, e.target.open); }, true);
-  els.jump = h("button", { class: "jump hidden", text: "↓ Latest", onclick: () => { scrollToBottom(); els.jump.classList.add("hidden"); } });
+  els.jump = h("button", { class: "jump hidden", text: "↓ Latest", onclick: () => { pinned = true; scrollToBottom(); els.jump.classList.add("hidden"); } });
 
   els.activity = h("section", { id: "activity", class: "activity hidden", "aria-label": "Runtime activity", tabIndex: 0 });
   els.context = h("section", { id: "contextView", class: "activity context-view hidden", "aria-label": "Model context", tabIndex: 0 });
@@ -687,7 +699,7 @@
   // Pictures the agent takes or looks at. Rows are rebuilt while a turn
   // streams, so the pixels are kept here by key and asked for only once.
   // A picture that has not decoded yet sits behind a placeholder and is
-  // fetched again; after three failed tries its card shows an error.
+  // fetched again; clicking a failed card retries immediately.
   const MAX_PICTURE_TRIES = 3;
   const PICTURE_RETRY_MS = 900;
   const MAX_PICTURES = 80;
@@ -716,11 +728,38 @@
   };
   function shotCard(image) {
     const entry = pictureFor(image.key);
-    const img = h("img", { alt: image.name, "data-shot": image.key });
+    const img = h("img", { alt: image.name, "data-shot": image.key, decoding: "async" });
+    img.hidden = !entry.data;
     const slot = h("span", { class: "shot-rect", "aria-hidden": "true" });
-    const card = h("button", { class: "browser-shot", title: image.path, "data-path": image.path, "aria-label": "Open image " + image.name, onclick: () => post("openAttachment", { path: image.path }) }, slot, img);
-    img.addEventListener("load", () => { card.classList.remove("loading", "failed"); card.removeAttribute("aria-busy"); img.hidden = false; slot.hidden = true; });
-    img.addEventListener("error", () => { img.removeAttribute("src"); showPicture(card, image, entry); });
+    const card = h("button", {
+      class: "browser-shot",
+      title: image.path,
+      "data-path": image.path,
+      "aria-label": "Open image " + image.name,
+      onclick: () => {
+        if (entry.error) {
+          entry.error = false;
+          entry.tries = 0;
+          entry.data = "";
+          showPicture(card, image, entry);
+          return;
+        }
+        post("openAttachment", { path: image.path });
+      },
+    }, slot, img);
+    img.addEventListener("load", () => {
+      card.classList.remove("loading", "failed");
+      card.removeAttribute("aria-busy");
+      img.hidden = false;
+      slot.hidden = true;
+    });
+    img.addEventListener("error", () => {
+      if (!img.getAttribute("src")) return;
+      img.removeAttribute("src");
+      img.hidden = true;
+      entry.data = "";
+      retryPicture(image.key);
+    });
     showPicture(card, image, entry);
     return card;
   }
@@ -734,21 +773,30 @@
       card.title = image.path;
       entry.error = false;
       if (img.getAttribute("src") !== entry.data) img.src = entry.data;
+      if (img.complete && img.naturalWidth > 0) {
+        img.hidden = false;
+        if (slot) slot.hidden = true;
+      } else {
+        img.hidden = false;
+        if (slot) slot.hidden = true;
+      }
       return;
     }
     if (entry.error) {
       card.classList.remove("loading");
       card.classList.add("failed");
       card.removeAttribute("aria-busy");
+      img.hidden = true;
       if (slot) { slot.hidden = false; slot.textContent = "Image failed to load"; }
-      card.title = "Could not load " + image.name + " after " + MAX_PICTURE_TRIES + " tries";
+      card.title = "Could not load " + image.name + " (click to retry)";
       return;
     }
     card.classList.remove("failed");
     card.classList.add("loading");
     card.setAttribute("aria-busy", "true");
     card.title = "Loading image " + image.name + (entry.tries ? " (try " + Math.min(entry.tries + 1, MAX_PICTURE_TRIES) + " of " + MAX_PICTURE_TRIES + ")" : "");
-    if (slot) slot.hidden = false;
+    img.hidden = true;
+    if (slot) { slot.hidden = false; slot.textContent = "Loading…"; }
     requestPicture(image.key, image.path, entry);
   }
   function requestPicture(key, path, entry) {
@@ -870,15 +918,28 @@
   const STEP_CAP = 40;
   const expandedSteps = new Set();
   let windowSize = WINDOW_STEP, windowChat;
+  function scheduleGrowWindow() {
+    if (growingWindow || windowSize >= state.messages.length) return;
+    growingWindow = true;
+    requestAnimationFrame(() => {
+      try { growWindow(); } finally { growingWindow = false; }
+    });
+  }
   function growWindow() {
     if (windowSize >= state.messages.length) return;
     const fromBottom = els.thread.scrollHeight - els.thread.scrollTop;
     windowSize += WINDOW_STEP;
     paintThread();
-    els.thread.scrollTop = els.thread.scrollHeight - fromBottom;
+    programmaticScroll = true;
+    els.thread.scrollTop = Math.max(0, els.thread.scrollHeight - fromBottom);
+    lastTop = els.thread.scrollTop;
   }
-  function nearBottom() { return els.thread.scrollTop + els.thread.clientHeight >= els.thread.scrollHeight - 80; }
-  function scrollToBottom() { els.thread.scrollTop = els.thread.scrollHeight; lastTop = els.thread.scrollTop; }
+  function nearBottom() { return els.thread.scrollHeight - els.thread.scrollTop - els.thread.clientHeight <= 80; }
+  function scrollToBottom() {
+    programmaticScroll = true;
+    els.thread.scrollTop = els.thread.scrollHeight;
+    lastTop = els.thread.scrollTop;
+  }
   function renderThread(bottom) {
     forceBottom = forceBottom || Boolean(bottom);
     if (threadFrame) return;
@@ -899,13 +960,23 @@
     threadFrame = requestAnimationFrame(paint) || 1;
     threadTimer = setTimeout(paint, 100);
   }
-  // A message's serialized form, kept per object: messages are replaced, not
-  // changed, except a streaming reply, which drops its entry on each delta. So
-  // a frame serializes only what changed, not the whole history.
+  // Fast structural fingerprint for messages so cloned objects arriving from
+  // hydrate polls never trigger expensive JSON.stringify across all messages.
   const signatures = new WeakMap();
-  function signatureOf(m) {
+  function signatureOf(m, isLive) {
     let s = signatures.get(m);
-    if (s === undefined) { s = JSON.stringify(m); signatures.set(m, s); }
+    if (s !== undefined) return s;
+    if (isLive) {
+      s = JSON.stringify(m);
+    } else {
+      const content = typeof m.content === "string" ? m.content : "";
+      const evs = Array.isArray(m.events) ? m.events : [];
+      const lastEv = evs.length ? evs[evs.length - 1] : null;
+      const evTail = lastEv ? `${lastEv.id || ""}:${lastEv.status || ""}:${(lastEv.output || lastEv.text || "").length}:${(lastEv.images || []).length}:${(lastEv.files || []).length}` : "";
+      const atts = Array.isArray(m.attachments) ? m.attachments.map((a) => `${a.path || ""}:${a.preview ? a.preview.length : 0}`).join(",") : "";
+      s = `${m.id || ""}|${m.role || ""}|${m.status || ""}|${content.length}:${content.slice(0, 32)}:${content.slice(-32)}|${evs.length}:${evTail}|${atts}|${m.notice || ""}|${m.error || ""}`;
+    }
+    signatures.set(m, s);
     return s;
   }
   // A turn is pushed live ("message") and arrives again inside the whole
@@ -939,9 +1010,9 @@
       if (i < first) return;
       const id = m.id || "history-" + i;
       seen.add(id);
-      // The same cached string compares by reference; only a changed message
-      // pays for a full compare.
-      const signature = signatureOf(m), flags = i === state.messages.length - 1 ? (state.busy ? "1" : "0") + (state.meta.undoing ? "1" : "0") : "";
+      const isLast = i === state.messages.length - 1;
+      const isLive = isLast && (state.busy || m.status === "running");
+      const signature = signatureOf(m, isLive), flags = isLast ? (state.busy ? "1" : "0") + (state.meta.undoing ? "1" : "0") : "";
       let entry = nodes.get(id);
       if (!entry || entry.flags !== flags || entry.signature !== signature) { entry = { signature, flags, node: messageNode(m) }; nodes.set(id, entry); }
       desired.push(entry.node);
@@ -2204,7 +2275,8 @@
     if (busy && !ui.busySince) ui.busySince = Date.now();
     if (!busy) ui.busySince = 0;
     els.titleText.textContent = m.sessionTitle || "Axon";
-    els.version.textContent = m.axonVersion || "";
+    els.version.textContent = m.axonVersion ? "axon " + m.axonVersion : "";
+    els.version.classList.toggle("hidden", !m.axonVersion);
     els.stateDot.className = "state-dot" + (m.error ? " error" : busy ? " busy" : "");
     // New chat stays clickable while a turn runs: it opens in the idle chat.
     els.newButton.disabled = false;
