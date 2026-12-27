@@ -337,7 +337,15 @@ const sessionSource = "axon"
 // already synced into dir, so subsequent pulls query only rows newer than the
 // watermark instead of scanning existing data in ClickHouse. If another Axon
 // process sharing dir already pulled within pullCooldown, this call is a no-op.
+//
+// The watermark is always the sink's own clock, never this machine's, and
+// never moves past a newer copy that was not taken.
 var pullCooldown = 60 * time.Second
+
+// pullOverlap is how far behind the watermark a pull looks again: a big
+// session gets its time when its upload starts and can be seen only after a
+// small one that came later.
+const pullOverlap = time.Minute
 
 func readPullWatermark(dir string) (sinceMs int64, lastPull time.Time) {
 	p := filepath.Join(dir, ".pull_watermark")
@@ -374,14 +382,14 @@ func PullSessions(ctx context.Context, s Sink, dir, skip string) (int, error) {
 	params := map[string]string{"s": sessionSource}
 	if sinceMs > 0 {
 		q = "SELECT splitByChar('/', id)[-1] AS name, toUnixTimestamp64Milli(max(collected_at)), 0, argMax(id, collected_at) FROM ailog.raw WHERE source = {s:String} AND collected_at > fromUnixTimestamp64Milli({since:Int64}) GROUP BY name FORMAT TabSeparatedRaw"
-		params["since"] = strconv.FormatInt(sinceMs, 10)
+		params["since"] = strconv.FormatInt(sinceMs-pullOverlap.Milliseconds(), 10)
 	}
 	out, err := ch.query(ctx, q, params, nil)
 	if err != nil {
 		return 0, err
 	}
 	n := 0
-	maxMs := sinceMs
+	maxMs, heldMs := sinceMs, int64(0)
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
 		f := strings.Split(line, "\t")
 		if len(f) != 4 || f[0] == "" || strings.ContainsAny(f[0], `/\:`) {
@@ -394,10 +402,12 @@ func PullSessions(ctx context.Context, s Sink, dir, skip string) (int, error) {
 		}
 		stamp := time.UnixMilli(ms)
 		local := filepath.Join(dir, f[0]+".json")
-		if samePath(local, skip) {
+		if fi, err := os.Stat(local); err == nil && ((size > 0 && fi.Size() == size) || !stamp.After(fi.ModTime().Add(time.Second))) {
 			continue
 		}
-		if fi, err := os.Stat(local); err == nil && ((size > 0 && fi.Size() == size) || !stamp.After(fi.ModTime().Add(time.Second))) {
+		if samePath(local, skip) {
+			// Open here and newer elsewhere: it comes once it is closed here.
+			heldMs = ms
 			continue
 		}
 		body, err := ch.query(ctx, "SELECT body FROM ailog.raw FINAL WHERE source = {s:String} AND id = {i:String} LIMIT 1 FORMAT RawBLOB",
@@ -417,8 +427,8 @@ func PullSessions(ctx context.Context, s Sink, dir, skip string) (int, error) {
 		}
 		n++
 	}
-	if maxMs == 0 {
-		maxMs = time.Now().UnixMilli()
+	if heldMs > 0 && heldMs <= maxMs {
+		maxMs = heldMs - 1
 	}
 	writePullWatermark(dir, maxMs)
 	return n, nil

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/png"
 	"io"
@@ -11,9 +12,12 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestClickHouseSinkStoresSessionsAndImages(t *testing.T) {
@@ -117,9 +121,15 @@ func TestClickHouseSinkStoresSessionsAndImages(t *testing.T) {
 // clickHouse answers queries with reply and counts the pictures it kept.
 func clickHouse(t *testing.T, reply func(q string, w http.ResponseWriter)) ClickHouseSink {
 	t.Helper()
+	return clickHouseAt(t, func(q, _ string, w http.ResponseWriter) { reply(q, w) })
+}
+
+// clickHouseAt also hands reply the whole query string, parameters included.
+func clickHouseAt(t *testing.T, reply func(q, asked string, w http.ResponseWriter)) ClickHouseSink {
+	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.Copy(io.Discard, r.Body)
-		reply(r.URL.Query().Get("query"), w)
+		reply(r.URL.Query().Get("query"), r.URL.RawQuery, w)
 	}))
 	t.Cleanup(srv.Close)
 	return ClickHouseSink{URL: srv.URL + "/"}
@@ -214,5 +224,82 @@ func TestPullSessionsUsesWatermarkAndCooldown(t *testing.T) {
 	}
 	if len(queries) != 3 || !strings.Contains(queries[2], "collected_at >") {
 		t.Fatalf("expected incremental watermark query, got %v", queries)
+	}
+}
+
+// pullSite is a sink that holds sessions by name and answers "newer than" as
+// the real one does.
+func pullSite(t *testing.T, at map[string]int64) Sink {
+	since := regexp.MustCompile(`param_since=(-?\d+)`)
+	return clickHouseAt(t, func(q, asked string, w http.ResponseWriter) {
+		if !strings.HasPrefix(q, "SELECT splitByChar") {
+			_, _ = io.WriteString(w, `{"messages":[]}`)
+			return
+		}
+		after := int64(0)
+		if m := since.FindStringSubmatch(asked); m != nil {
+			after, _ = strconv.ParseInt(m[1], 10, 64)
+		}
+		for name, ms := range at {
+			if ms > after {
+				_, _ = fmt.Fprintf(w, "%s\t%d\t0\t%s\n", name, ms, name)
+			}
+		}
+	})
+}
+
+// A talk open here that went on at the other computer comes once it is
+// closed here, however much else came in between.
+func TestATalkOpenHereComesOnceItIsClosed(t *testing.T) {
+	old := pullCooldown
+	pullCooldown = 0
+	defer func() { pullCooldown = old }()
+	const day = int64(24 * 3600 * 1000)
+	at := map[string]int64{"open": 1766000000000, "other": 1766000000000 + day}
+	s, dir := pullSite(t, at), t.TempDir()
+	open := filepath.Join(dir, "open.json")
+	if err := os.WriteFile(open, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	was := time.UnixMilli(at["open"] - day)
+	if err := os.Chtimes(open, was, was); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := PullSessions(context.Background(), s, dir, open); n != 1 || err != nil {
+		t.Fatalf("while open: %d, %v", n, err)
+	}
+	if b, _ := os.ReadFile(open); string(b) != "old" {
+		t.Fatalf("the open talk was replaced: %s", b)
+	}
+	if n, err := PullSessions(context.Background(), s, dir, ""); n != 1 || err != nil {
+		t.Fatalf("once closed: %d, %v", n, err)
+	}
+	if b, _ := os.ReadFile(open); string(b) == "old" {
+		t.Fatal("the talk that went on elsewhere never came")
+	}
+	// Nothing is held any more, so nothing comes twice.
+	if n, err := PullSessions(context.Background(), s, dir, ""); n != 0 || err != nil {
+		t.Fatalf("again: %d, %v", n, err)
+	}
+}
+
+// The first talk ever comes, though this computer's clock runs ahead of the
+// sink's, and so does a big one stored just after a small later one.
+func TestATalkComesWhateverTheClockSays(t *testing.T) {
+	old := pullCooldown
+	pullCooldown = 0
+	defer func() { pullCooldown = old }()
+	at := map[string]int64{}
+	s, dir := pullSite(t, at), t.TempDir()
+	if n, err := PullSessions(context.Background(), s, dir, ""); n != 0 || err != nil {
+		t.Fatalf("empty: %d, %v", n, err)
+	}
+	at["first"] = time.Now().Add(-time.Hour).UnixMilli()
+	if n, err := PullSessions(context.Background(), s, dir, ""); n != 1 || err != nil {
+		t.Fatalf("the first: %d, %v", n, err)
+	}
+	at["big"] = at["first"] - 5000
+	if n, err := PullSessions(context.Background(), s, dir, ""); n != 1 || err != nil {
+		t.Fatalf("the big one: %d, %v", n, err)
 	}
 }
