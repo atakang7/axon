@@ -47,7 +47,7 @@ func rings(s *Store, heard bool) string {
 func TestATimerSurvivesRestartsAndSleep(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "sub", "stream")
 	c := &clock{at: time.Now()}
-	due := c.at.Add(10 * time.Minute).Format("15:04")
+	due := c.at.Add(10 * time.Minute)
 	s := open(t, file, c)
 	if _, err := s.Set(ctx, 10*time.Minute, "  pasta "); err != nil {
 		t.Fatal(err)
@@ -58,7 +58,7 @@ func TestATimerSurvivesRestartsAndSleep(t *testing.T) {
 	}
 	s = open(t, file, c) // restarted, and the computer slept through it
 	c.pass(31 * time.Minute)
-	if got := rings(s, false); got != "Time's up: pasta. It was due at "+due+"." {
+	if got := rings(s, false); got != "Time's up: pasta. It was due "+When(due, c.at)+"." /* "yesterday" around midnight */ {
 		t.Fatalf("after sleep: %q", got)
 	}
 	if got := rings(s, false); got != "" {

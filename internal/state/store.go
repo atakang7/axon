@@ -5,11 +5,9 @@
 package state
 
 import (
-	"bufio"
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
@@ -88,16 +86,7 @@ func (s *Store) AppendEvent(ev any) error {
 		s.events = append([]json.RawMessage(nil), s.events[len(s.events)-s.maxEvents:]...)
 		return s.rewriteEventsLocked()
 	}
-	f, err := os.OpenFile(s.eventPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
-	if err != nil {
-		return err
-	}
-	_, werr := f.Write(append(raw, '\n'))
-	cerr := f.Close()
-	if werr != nil {
-		return werr
-	}
-	return cerr
+	return atomicfile.Append(s.eventPath, raw, 0o600)
 }
 
 // RecentEvents returns up to limit recent raw JSON events (oldest first).
@@ -112,16 +101,9 @@ func (s *Store) RecentEvents(limit int) []json.RawMessage {
 }
 
 func (s *Store) loadEvents() {
-	f, err := os.Open(s.eventPath)
-	if err != nil {
-		return
-	}
-	defer f.Close()
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 0, 64*1024), 512*1024)
-	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
-		if line != "" {
+	lines, _ := atomicfile.Lines(s.eventPath)
+	for _, line := range lines {
+		if json.Valid(line) {
 			s.events = append(s.events, json.RawMessage(line))
 		}
 	}

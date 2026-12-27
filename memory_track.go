@@ -1,7 +1,6 @@
 package axon
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -15,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/atakang7/axon/v2/internal/atomicfile"
 	"github.com/atakang7/axon/v2/internal/netx"
 )
 
@@ -79,24 +79,18 @@ func DefaultMemoryPath() string {
 // OpenMemory loads the store at path; a missing file is an empty store.
 func OpenMemory(path string, embed *Embedder) (*MemoryStore, error) {
 	s := &MemoryStore{path: path, recs: map[string]*MemoryRecord{}, embed: embed}
-	f, err := os.Open(path)
-	if os.IsNotExist(err) {
-		return s, nil
-	}
+	lines, err := atomicfile.Lines(path)
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 1<<20), 1<<24)
-	for sc.Scan() {
+	for _, line := range lines {
 		var r MemoryRecord
-		if json.Unmarshal(sc.Bytes(), &r) != nil || r.ID == "" {
+		if json.Unmarshal(line, &r) != nil || r.ID == "" {
 			continue
 		}
 		s.put(&r)
 	}
-	return s, sc.Err()
+	return s, nil
 }
 
 func (s *MemoryStore) put(r *MemoryRecord) {
@@ -110,16 +104,8 @@ func (s *MemoryStore) appendLine(r *MemoryRecord) error {
 	if err := os.MkdirAll(filepath.Dir(s.path), 0o755); err != nil {
 		return err
 	}
-	f, err := os.OpenFile(s.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
 	b, _ := json.Marshal(r)
-	if _, err := f.Write(append(b, '\n')); err != nil {
-		return err
-	}
-	return f.Sync()
+	return atomicfile.Append(s.path, b, 0o644)
 }
 
 // Len counts active records.

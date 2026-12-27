@@ -28,15 +28,26 @@ func Write(path string, data []byte, perm os.FileMode) error {
 // Read reads a file that others replace. On Windows that fails for a moment
 // while it is being replaced, which must not pass for "there is nothing".
 func Read(path string) ([]byte, error) {
-	data, err := os.ReadFile(path)
+	var data []byte
+	err := patiently(path, func() (err error) {
+		data, err = os.ReadFile(path)
+		return err
+	})
+	return data, err
+}
+
+// patiently tries for two seconds to open the file at path, which another
+// program may hold for a moment.
+func patiently(path string, open func() error) error {
+	err := open()
 	for end := time.Now().Add(2 * time.Second); err != nil && !errors.Is(err, fs.ErrNotExist) && time.Now().Before(end); {
 		if st, serr := os.Stat(path); serr == nil && st.IsDir() {
-			return nil, err
+			return err
 		}
 		time.Sleep(time.Duration(2+rand.IntN(10)) * time.Millisecond)
-		data, err = os.ReadFile(path)
+		err = open()
 	}
-	return data, err
+	return err
 }
 
 // Load reads what Save keeps. No file is an empty T. One that is damaged, or

@@ -1,7 +1,6 @@
 package persona
 
 import (
-	"bufio"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -10,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/atakang7/axon/v2/internal/atomicfile"
 	"github.com/atakang7/axon/v2/internal/letters"
 )
 
@@ -37,20 +37,10 @@ func LoadJournal(dir string) *EpisodicJournal {
 		return j
 	}
 	j.path = filepath.Join(dir, "journal.jsonl")
-	f, err := os.Open(j.path)
-	if err != nil {
-		return j
-	}
-	defer f.Close()
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 0, 64*1024), 512*1024)
-	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
-		if line == "" {
-			continue
-		}
+	lines, _ := atomicfile.Lines(j.path)
+	for _, line := range lines {
 		var e JournalEntry
-		if json.Unmarshal([]byte(line), &e) == nil && (e.Summary != "" || len(e.Facts) > 0) {
+		if json.Unmarshal(line, &e) == nil && (e.Summary != "" || len(e.Facts) > 0) {
 			j.entries = append(j.entries, e)
 		}
 	}
@@ -75,17 +65,11 @@ func (j *EpisodicJournal) Append(entry JournalEntry) error {
 	if err := os.MkdirAll(filepath.Dir(j.path), 0o700); err != nil {
 		return err
 	}
-	f, err := os.OpenFile(j.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
 	b, err := json.Marshal(entry)
 	if err != nil {
 		return err
 	}
-	_, err = f.Write(append(b, '\n'))
-	return err
+	return atomicfile.Append(j.path, b, 0o600)
 }
 
 // Search ranks past journal episodes by query token overlap + recency.
