@@ -128,7 +128,7 @@ func cachedHeader(full string, info os.FileInfo) (sessionHeader, bool) {
 
 // errSessionLoad is returned by SwitchSession when a target session file could
 // not be loaded. It is wrapped so callers can distinguish it with errors.Is.
-var errSessionLoad = errors.New("agent: could not load session")
+var errSessionLoad = errors.New("this talk could not be opened now")
 
 // SwitchSession replaces the agent's current session with the one stored at
 // path, rebinding the built-in tools to the new session and rebuilding the
@@ -136,17 +136,17 @@ var errSessionLoad = errors.New("agent: could not load session")
 // they belong to the session being left.
 //
 // A path that does not exist or cannot be parsed starts a fresh session at that
-// path instead; this matches LoadOrCreateSessionAt's contract, so a switch to
-// a not-yet-existing file is treated as "begin a new session there" rather than
-// an error.
+// path instead, so a switch to a not-yet-existing file is treated as "begin a
+// new session there" rather than an error. One that is there but cannot be
+// read now is an error: the agent stays in its session, and trying again helps.
 func (a *Agent) SwitchSession(path string) error {
 	if path == "" {
 		return errors.New("agent: SwitchSession requires a path")
 	}
 
-	sess := LoadOrCreateSessionAt(path)
-	if sess == nil {
-		return errSessionLoad
+	sess, err := loadOrCreateSession(path)
+	if err != nil {
+		return err
 	}
 
 	a.endCommands()

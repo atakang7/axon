@@ -3,7 +3,9 @@ package axon
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -215,30 +217,49 @@ func LoadOrCreateSession() *Session {
 
 // LoadOrCreateSessionAt loads the session stored at path, or starts a fresh
 // one. A file that exists but does not parse is moved aside rather than
-// deleted: a corrupt session is still the only record of what happened.
+// deleted: a corrupt session is still the only record of what happened. One
+// that cannot be read or moved now stays where it is, and the fresh session
+// gets a file of its own beside it.
 func LoadOrCreateSessionAt(p string) *Session {
 	if p == "" {
 		p = SessionPath()
 	}
+	s, err := loadOrCreateSession(p)
+	if err != nil {
+		s = freshSession(p)
+		s.path = filepath.Join(filepath.Dir(p), s.ID+".json")
+		fmt.Fprintf(os.Stderr, "%v; a new session starts in %s\n", err, s.path)
+	}
+	return s
+}
 
-	if data, err := atomicfile.Read(p); err == nil {
+// loadOrCreateSession fails when p holds something that a new session there
+// would overwrite.
+func loadOrCreateSession(p string) (*Session, error) {
+	data, err := atomicfile.Read(p)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("%w: %w", errSessionLoad, err)
+	}
+	if err == nil {
 		var s Session
 
 		if json.Unmarshal(data, &s) == nil {
 			s.path = p
 			s.ensure()
 			s.assignIDs()
-			return &s
+			return &s, nil
 		}
 
 		backup := fmt.Sprintf("%s.corrupt.%d", p, time.Now().Unix())
-		if renameErr := os.Rename(p, backup); renameErr == nil {
-			fmt.Fprintf(os.Stderr, "session file corrupt; moved to %s\n", backup)
-		} else {
-			fmt.Fprintf(os.Stderr, "session file corrupt; could not back up: %v\n", renameErr)
+		if err := atomicfile.Replace(p, backup); err != nil {
+			return nil, fmt.Errorf("%w: it is damaged and cannot be moved aside: %w", errSessionLoad, err)
 		}
+		fmt.Fprintf(os.Stderr, "session file corrupt; moved to %s\n", backup)
 	}
+	return freshSession(p), nil
+}
 
+func freshSession(p string) *Session {
 	s := &Session{ID: fmt.Sprintf("%d", time.Now().UnixNano()), StartedAt: time.Now(), path: p}
 	s.ensure()
 

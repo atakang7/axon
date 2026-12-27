@@ -665,12 +665,7 @@ func TestInterruptWithNoTurnInFlight(t *testing.T) {
 // there is nothing safe to build on top of an unpersisted user message.
 func TestSaveFailureOnInitialAppendAbortsStep(t *testing.T) {
 	dir := t.TempDir()
-	// A directory at the session path: os.WriteFile onto it always fails,
-	// so every Save() fails, starting with the very first one.
 	sessionPath := filepath.Join(dir, "session.json")
-	if err := os.MkdirAll(sessionPath, 0755); err != nil {
-		t.Fatalf("seed unwritable session path: %v", err)
-	}
 	t.Setenv("AXON_SESSION_PATH", sessionPath)
 
 	cfg := Config{Model: scriptedModel{}, SystemPrompt: "you are a test agent", ExcludeBuiltins: allBuiltins}
@@ -679,6 +674,15 @@ func TestSaveFailureOnInitialAppendAbortsStep(t *testing.T) {
 		t.Fatalf("New: %v", err)
 	}
 	defer a.Close()
+
+	// A directory at the session path: writing onto it always fails, so every
+	// Save() from here on fails. Made after New, which would step aside for it.
+	if err := os.RemoveAll(sessionPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(sessionPath, 0755); err != nil {
+		t.Fatalf("seed unwritable session path: %v", err)
+	}
 
 	if _, err := a.Step(context.Background(), "hi"); err == nil {
 		t.Fatal("Step succeeded despite the session being unwritable")
