@@ -7,13 +7,13 @@ import (
 	"testing"
 	"time"
 
-	axon "github.com/atakang7/axon/v2"
+	"github.com/atakang7/axon/v2/internal/daemon"
 )
 
 // One machine that is busy must not hide the others from an agent that starts.
 func TestABusyMachineDoesNotHideTheOthers(t *testing.T) {
 	at := func(name string, busy time.Duration) string {
-		h := (&axon.EnvDaemon{Name: name}).Handler()
+		h := (&daemon.Daemon{Name: name}).Handler()
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			select {
 			case <-time.After(busy):

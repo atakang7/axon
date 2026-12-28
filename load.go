@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/atakang7/axon/v2/internal/home"
 	"gopkg.in/yaml.v3"
 )
 
@@ -55,7 +56,7 @@ func ConfigPath() string {
 		return path
 	}
 
-	return filepath.Join(configHome(), "axon", "axon.yaml")
+	return filepath.Join(home.Config(), "axon", "axon.yaml")
 }
 
 // EnvPath returns the credentials file: $AXON_ENV, else beside the config.
@@ -67,15 +68,7 @@ func EnvPath() string {
 		return path
 	}
 
-	return filepath.Join(configHome(), "axon", ".env")
-}
-
-func configHome() string {
-	if dir := String("XDG_CONFIG_HOME"); dir != "" {
-		return dir
-	}
-
-	return filepath.Join(homeDir(), ".config")
+	return filepath.Join(home.Config(), "axon", ".env")
 }
 
 // ---------------------------------------------------------------------------

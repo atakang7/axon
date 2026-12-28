@@ -16,6 +16,8 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"github.com/atakang7/axon/v2/internal/proctree"
 )
 
 // ---------------------------------------------------------------------------
@@ -191,14 +193,14 @@ func runForeground(ctx context.Context, p *execInput, resolvedDir string, output
 	cmd.Stdout = buf
 	cmd.Stderr = buf
 
-	group, err := startManagedProcess(cmd)
+	group, err := proctree.Start(cmd)
 	if err != nil {
 		return "", err
 	}
 	adopted := false
 	defer func() {
 		if !adopted {
-			group.close()
+			group.Close()
 		}
 	}()
 	done := make(chan error, 1)
@@ -223,7 +225,7 @@ func runForeground(ctx context.Context, p *execInput, resolvedDir string, output
 		runErr = <-done
 	case runErr = <-done:
 	case <-runCtx.Done():
-		_ = group.terminate(true)
+		_ = group.Terminate(true)
 		// Do not wait on Wait indefinitely. Because Stdout is an io.Writer
 		// rather than a file, os/exec pipes the output through a copier
 		// goroutine, and Wait blocks until that copier sees EOF. A grandchild

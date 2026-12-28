@@ -10,16 +10,18 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/daemon"
 )
 
 // A slow remote command hands back a job instead of blocking the agent, and
 // env_output collects it.
 func TestEnvExecSlowCommandBecomesAJob(t *testing.T) {
 	t.Setenv("AXON_ENVS", "off")
-	d := &EnvDaemon{Name: "box", Folder: t.TempDir()}
+	d := &daemon.Daemon{Name: "box", Folder: t.TempDir()}
 	srv := httptest.NewServer(d.Handler())
 	defer srv.Close()
-	e := &Envs{Addrs: []string{strings.TrimPrefix(srv.URL, "http://")}}
+	e := &daemon.Envs{Addrs: []string{strings.TrimPrefix(srv.URL, "http://")}}
 	old := envExecWait
 	envExecWait = 50 * time.Millisecond
 	defer func() { envExecWait = old }()
@@ -33,20 +35,20 @@ func TestEnvExecSlowCommandBecomesAJob(t *testing.T) {
 		return out
 	}
 	slow := `python -c "import time; time.sleep(0.4); print('done')"`
-	out := call(e.execTool(), map[string]any{"env": "box", "command": slow})
+	out := call(envExecTool(e), map[string]any{"env": "box", "command": slow})
 	if !strings.Contains(out, "env_1 still running on box") {
 		t.Fatalf("want a job, got %q", out)
 	}
-	out = call(e.outputTool(), map[string]any{"job": "env_1", "wait_seconds": 60})
+	out = call(envOutputTool(e), map[string]any{"job": "env_1", "wait_seconds": 60})
 	if !strings.Contains(out, "[box exit 0]") || !strings.Contains(out, "done") {
 		t.Fatalf("want the result, got %q", out)
 	}
 
-	call(e.execTool(), map[string]any{"env": "box", "command": slow})
-	if out := call(e.outputTool(), map[string]any{"job": "env_2", "stop": true}); !strings.Contains(out, "env_2 stopped") {
+	call(envExecTool(e), map[string]any{"env": "box", "command": slow})
+	if out := call(envOutputTool(e), map[string]any{"job": "env_2", "stop": true}); !strings.Contains(out, "env_2 stopped") {
 		t.Fatalf("want stopped, got %q", out)
 	}
-	if out := call(e.execTool(), map[string]any{"env": "box", "command": "echo quick"}); !strings.Contains(out, "quick") {
+	if out := call(envExecTool(e), map[string]any{"env": "box", "command": "echo quick"}); !strings.Contains(out, "quick") {
 		t.Fatalf("a quick command answers directly, got %q", out)
 	}
 }
@@ -56,10 +58,10 @@ func TestEnvExecSlowCommandBecomesAJob(t *testing.T) {
 func TestAnInterruptedEnvExecEndsItsCommand(t *testing.T) {
 	t.Setenv("AXON_ENVS", "off")
 	dir := t.TempDir()
-	d := &EnvDaemon{Name: "box", Folder: dir}
+	d := &daemon.Daemon{Name: "box", Folder: dir}
 	srv := httptest.NewServer(d.Handler())
 	defer srv.Close()
-	e := &Envs{Addrs: []string{strings.TrimPrefix(srv.URL, "http://")}}
+	e := &daemon.Envs{Addrs: []string{strings.TrimPrefix(srv.URL, "http://")}}
 	begun, late := filepath.Join(dir, "begun"), filepath.Join(dir, "late")
 	raw, _ := json.Marshal(map[string]any{"env": "box", "command": fmt.Sprintf(
 		`python -c "import time; open(r'%s','w'); time.sleep(1.5); open(r'%s','w')"`, begun, late)})
@@ -73,7 +75,7 @@ func TestAnInterruptedEnvExecEndsItsCommand(t *testing.T) {
 		}
 		cancel()
 	}()
-	if _, err := e.execTool().Fn(ctx, raw); err == nil {
+	if _, err := envExecTool(e).Fn(ctx, raw); err == nil {
 		t.Fatal("the interrupted call reported a result")
 	}
 	if _, err := os.Stat(begun); err != nil {
@@ -83,8 +85,8 @@ func TestAnInterruptedEnvExecEndsItsCommand(t *testing.T) {
 	if _, err := os.Stat(late); err == nil {
 		t.Fatal("the command kept running")
 	}
-	if n := len(e.jobs.jobs); n != 0 {
-		t.Fatalf("%d jobs left behind", n)
+	if out, err := e.Wait(context.Background(), "env_1", 0); err == nil {
+		t.Fatalf("a job was left behind: %s", out)
 	}
 }
 
@@ -96,7 +98,7 @@ func TestCommandsElsewhereEndWithTheirAgent(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
-			srv := httptest.NewServer((&EnvDaemon{Name: "box", Folder: dir}).Handler())
+			srv := httptest.NewServer((&daemon.Daemon{Name: "box", Folder: dir}).Handler())
 			defer srv.Close()
 			t.Setenv("AXON_ENVS", strings.TrimPrefix(srv.URL, "http://"))
 			t.Setenv("AXON_ENV_NEIGHBOURS", "off")
@@ -116,7 +118,7 @@ func TestCommandsElsewhereEndWithTheirAgent(t *testing.T) {
 			begun, late := filepath.Join(dir, "begun"), filepath.Join(dir, "late")
 			raw, _ := json.Marshal(map[string]any{"env": "box", "command": fmt.Sprintf(
 				`python -c "import time; open(r'%s','w'); time.sleep(1.5); open(r'%s','w')"`, begun, late)})
-			if out, err := a.envs.execTool().Fn(context.Background(), raw); err != nil || !strings.Contains(out, "still running") {
+			if out, err := envExecTool(a.envs).Fn(context.Background(), raw); err != nil || !strings.Contains(out, "still running") {
 				t.Fatal(out, err)
 			}
 			for i := 0; ; i++ {

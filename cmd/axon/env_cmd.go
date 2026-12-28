@@ -16,6 +16,7 @@ import (
 
 	"github.com/atakang7/axon/v2"
 	"github.com/atakang7/axon/v2/internal/config"
+	"github.com/atakang7/axon/v2/internal/daemon"
 	"github.com/atakang7/axon/v2/internal/desk"
 	"github.com/atakang7/axon/v2/internal/feedback"
 	"github.com/atakang7/axon/v2/internal/persona"
@@ -66,30 +67,31 @@ func runEnv(args []string) error {
 	startAutoUpdate()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	ln, err := axon.ListenEnv(opts.listen)
+	ln, err := daemon.Listen(opts.listen)
 	if err != nil {
 		return err
 	}
 	defer ln.Close()
-	mgr, cycles := newEnvControl(opts, newControlWorkerFactory(opts.folder), axon.EnvStateDir())
+	mgr, cycles := newEnvControl(opts, newControlWorkerFactory(opts.folder), daemon.StateDir())
 	work := feedback.Mesh{Manager: mgr}
 	router := feedback.New(work)
 	router.Quiet = quiet
-	router.Tally = &feedback.Tally{File: filepath.Join(axon.EnvStateDir(), "trust.json")}
-	router.Keep(known(), filepath.Join(axon.EnvStateDir(), "waiting.json"))
+	router.Tally = &feedback.Tally{File: filepath.Join(daemon.StateDir(), "trust.json")}
+	router.Keep(known(), filepath.Join(daemon.StateDir(), "waiting.json"))
 	memory := voice.LoadCompanionMemory(known(), voiceDir())
 	router.Remember = func(speaker, text string) { memory.Record(time.Now(), speaker, text) }
 	var places atomic.Int32
-	page := newPhonePage(ownNetwork, private.Net.Secure, opts.name, filepath.Join(axon.EnvStateDir(), "push.json"), known())
-	d := &axon.EnvDaemon{
-		Name:     opts.name,
-		Folder:   opts.folder,
-		MountDir: opts.mountDir,
-		Token:    axon.String("AXON_ENVD_TOKEN"),
-		Control:  mgr,
-		Feedback: router,
-		Phone:    page,
-		Dossier:  persona.LoadDossier(known(), voiceDir()),
+	page := newPhonePage(ownNetwork, private.Net.Secure, opts.name, filepath.Join(daemon.StateDir(), "push.json"), known())
+	d := &daemon.Daemon{
+		ProjectAt: axon.ProjectAt,
+		Name:      opts.name,
+		Folder:    opts.folder,
+		MountDir:  opts.mountDir,
+		Token:     axon.String("AXON_ENVD_TOKEN"),
+		Control:   mgr,
+		Feedback:  router,
+		Phone:     page,
+		Dossier:   persona.LoadDossier(known(), voiceDir()),
 	}
 	mgr.SetKnown(d.Dossier.ForWork)
 	sites := previewSites(d, mgr, router, opts.listen)
@@ -105,7 +107,7 @@ func runEnv(args []string) error {
 	go kept.Run(ctx, func(t timers.Timer, line string, told func()) {
 		router.Remind(line, t.FiresAt, told, func() bool { return kept.Still(t) })
 	})
-	if err := mgr.KeepLater(filepath.Join(axon.EnvStateDir(), "later.json")); err != nil {
+	if err := mgr.KeepLater(filepath.Join(daemon.StateDir(), "later.json")); err != nil {
 		fmt.Fprintf(os.Stderr, "axon env: work cannot wait for a computer that is off: %v\n", err)
 	}
 	go work.Follow(ctx, router)
@@ -243,7 +245,7 @@ func parseEnvFlags(args []string) (envFlags, error) {
 	return o, nil
 }
 
-func defaultEnvListen() string { return fmt.Sprintf("0.0.0.0:%d", axon.EnvPort) }
+func defaultEnvListen() string { return fmt.Sprintf("0.0.0.0:%d", daemon.Port) }
 
 func installEnv(args []string) error {
 	opts, err := parseEnvFlags(args)
@@ -277,8 +279,8 @@ func installEnvHere(opts envFlags) (string, error) {
 // other machines, and the folder an install here would offer. Empty when
 // there is nothing to offer.
 type envOffer struct {
-	Others []axon.EnvStatus `json:"others,omitempty"`
-	Folder string           `json:"folder,omitempty"`
+	Others []daemon.Status `json:"others,omitempty"`
+	Folder string          `json:"folder,omitempty"`
 }
 
 // findEnvOffer is the offer for this machine, or an empty one when the user
@@ -287,7 +289,7 @@ func findEnvOffer(ctx context.Context) envOffer {
 	if _, err := os.Stat(envDeclinedPath()); err == nil {
 		return envOffer{}
 	}
-	others := axon.EnvOffer(ctx)
+	others := daemon.Offer(ctx)
 	if len(others) == 0 {
 		return envOffer{}
 	}
@@ -370,7 +372,7 @@ func envCommand(arg string) string {
 
 // listEnvs is one line per daemon axon can reach.
 func listEnvs(ctx context.Context) string {
-	found := (&axon.Envs{Token: axon.String("AXON_ENVD_TOKEN")}).Discover(ctx)
+	found := (&daemon.Envs{Token: axon.String("AXON_ENVD_TOKEN")}).Discover(ctx)
 	if len(found) == 0 {
 		return "no axon env daemon answers here or on the network; /env install starts one on this machine."
 	}

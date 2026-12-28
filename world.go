@@ -18,6 +18,9 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/atakang7/axon/v2/internal/control"
+	"github.com/atakang7/axon/v2/internal/home"
 )
 
 // WorldSettings says where the world index looks.
@@ -79,7 +82,7 @@ type Episode struct {
 func BuildWorld(ws WorldSettings, dataDir string) (*World, error) {
 	roots := ws.Roots
 	if len(roots) == 0 {
-		roots = []string{filepath.Join(homeDir(), "projects")}
+		roots = []string{filepath.Join(home.Dir(), "projects")}
 	}
 	w := &World{BuiltAt: time.Now()}
 	seen := map[string]bool{}
@@ -774,6 +777,19 @@ func clip(s string, n int) string {
 	}
 	r := []rune(s)
 	return string(r[:n-1]) + "…"
+}
+
+// ProjectAt is what the project in a folder looks like from outside.
+func ProjectAt(at string) control.Project {
+	p := control.Project{Name: filepath.Base(at), Path: at, Updated: latestMtime(at)}
+	if known := scanProject(at); known != nil {
+		p.Branch, p.Stack, p.Updated = known.Branch, known.Stack, known.Active
+		// What was staged is newer than the last commit.
+		if t := latestMtime(filepath.Join(resolveGitDir(at), "index")); known.Branch != "" && t.After(p.Updated) {
+			p.Updated = t
+		}
+	}
+	return p
 }
 
 // DataDir is axon's data directory for these settings (sessions live under it).

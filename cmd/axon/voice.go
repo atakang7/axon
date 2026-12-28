@@ -23,6 +23,7 @@ import (
 	axon "github.com/atakang7/axon/v2"
 	"github.com/atakang7/axon/v2/internal/audio"
 	"github.com/atakang7/axon/v2/internal/control"
+	"github.com/atakang7/axon/v2/internal/daemon"
 	"github.com/atakang7/axon/v2/internal/desk"
 	"github.com/atakang7/axon/v2/internal/fleet"
 	"github.com/atakang7/axon/v2/internal/netx"
@@ -60,7 +61,7 @@ func openRouterKey() string {
 }
 
 func localControlClient() *control.HTTPClient {
-	return &control.HTTPClient{BaseURL: "http://" + axon.LocalEnvAddr()}
+	return &control.HTTPClient{BaseURL: "http://" + daemon.LocalAddr()}
 }
 
 var projectsSeen struct {
@@ -544,7 +545,7 @@ func voiceCmd(args []string) error {
 		go voiceDemo()
 		return runVoice(j, true)
 	}
-	netx.ComesBack(axon.LocalEnvAddr())
+	netx.ComesBack(daemon.LocalAddr())
 	go j.tellNews(context.Background(), localFeedback(), userDesktop{})
 	go watchWorking(context.Background(), localControlClient(), func(n int) { hudWorking(n) })
 	err := runVoice(j, len(args) > 0 && args[0] == "-fg")

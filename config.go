@@ -29,27 +29,16 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/home"
 )
 
 // String returns the trimmed value of an environment variable. Trimming
 // matters: a trailing newline from a shell export would otherwise become part
 // of a path.
 func String(key string) string {
-	return strings.TrimSpace(os.Getenv(key))
-}
-
-func homeDir() string {
-	if home, _ := os.UserHomeDir(); home != "" {
-		return home
-	}
-
-	if wd, err := os.Getwd(); err == nil {
-		return wd
-	}
-
-	return "."
+	return home.Env(key)
 }
 
 // ---------------------------------------------------------------------------
@@ -64,7 +53,7 @@ func defaultDataDir() string {
 		return filepath.Join(dir, "agent")
 	}
 
-	return filepath.Join(homeDir(), ".local", "share", "agent")
+	return filepath.Join(home.Dir(), ".local", "share", "agent")
 }
 
 // SessionFile returns the session file for the current working directory

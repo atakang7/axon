@@ -27,6 +27,7 @@ import (
 	"github.com/atakang7/axon/v2"
 
 	"github.com/atakang7/axon/v2/internal/config"
+	"github.com/atakang7/axon/v2/internal/daemon"
 	"github.com/atakang7/axon/v2/internal/persona"
 	"github.com/atakang7/axon/v2/internal/ui"
 )
@@ -772,11 +773,11 @@ func whereHint() string {
 	wd, _ := os.Getwd()
 	ctx, cancel := context.WithTimeout(context.Background(), 600*time.Millisecond)
 	defer cancel()
-	var others []axon.EnvStatus
+	var others []daemon.Status
 	missing := false
-	if e := axon.FindEnvs(ctx, wd); e != nil {
+	if e := daemon.Find(ctx, wd); e != nil {
 		for _, st := range e.Discover(ctx) {
-			if st.Addr == axon.LocalEnvAddr() {
+			if st.Addr == daemon.LocalAddr() {
 				host = st.Name
 			} else if st.Known() {
 				others = append(others, st)

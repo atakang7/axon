@@ -42,13 +42,15 @@ jobs:
         with:
           go-version-file: go.mod
       - name: burn
-        shell: bash
+        # One shell on every system: Git's bash on Windows hands its programs
+        # rights that no user's Axon has.
+        shell: pwsh
         env:
           TIMES: ${{ inputs.times || (github.event_name == 'push' && '8' || '30') }}
         run: |
-          n=$(( TIMES / ${{ matrix.what.part }} ))
-          go test -race -shuffle=on -count="$n" -timeout 110m ${{ matrix.what.packages }} 2>&1 | tee burn.txt | grep -vE '^ok|no test files' | tail -300
-          exit "${PIPESTATUS[0]}"
+          $n = [math]::Max(1, [math]::Floor([int]$env:TIMES / ${{ matrix.what.part }}))
+          go test -race -shuffle=on "-count=$n" -timeout 110m ${{ matrix.what.packages }} 2>&1 | Tee-Object burn.txt | Where-Object { $_ -notmatch '^ok|no test files' } | Select-Object -Last 300
+          exit $LASTEXITCODE
       - if: always()
         uses: actions/upload-artifact@v4
         with:

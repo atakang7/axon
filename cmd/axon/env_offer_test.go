@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/atakang7/axon/v2"
+	"github.com/atakang7/axon/v2/internal/daemon"
 )
 
 func TestEnvFolderIsTheProjectsRoot(t *testing.T) {
@@ -40,7 +40,7 @@ func TestEnvDeclineIsRemembered(t *testing.T) {
 }
 
 func TestEnvOfferAsksOneQuestion(t *testing.T) {
-	o := envOffer{Others: []axon.EnvStatus{{Name: "lab"}, {Name: "box"}}, Folder: "/p"}
+	o := envOffer{Others: []daemon.Status{{Name: "lab"}, {Name: "box"}}, Folder: "/p"}
 	s := o.String()
 	for _, want := range []string{"lab, box", "/p", "axon env install", "axon env decline", "/env no"} {
 		if !strings.Contains(s, want) {

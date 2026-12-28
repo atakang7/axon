@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/internal/control"
+	"github.com/atakang7/axon/v2/internal/daemon"
 	"github.com/atakang7/axon/v2/internal/netx"
 )
 
@@ -159,7 +160,7 @@ func TestE2E_RealAxonAgentThroughControlPlaneAndEnvDaemon(t *testing.T) {
 	})
 	defer mgr.Stop(context.Background(), "all")
 
-	daemon := &EnvDaemon{Name: "zperson", Folder: wsDir, Control: mgr}
+	daemon := &daemon.Daemon{Name: "zperson", Folder: wsDir, Control: mgr}
 	cp := &control.HTTPClient{
 		BaseURL: "http://127.0.0.1:19336",
 		HTTP:    netx.NewClient(netx.Options{Transport: envHandlerRT{daemon.Handler()}}),

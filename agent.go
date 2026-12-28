@@ -13,6 +13,8 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/daemon"
 )
 
 type Agent struct {
@@ -80,7 +82,7 @@ type Agent struct {
 
 	// Background-process registry; per-agent so Close/Reset don't affect others.
 	shells *BackgroundShells
-	envs   *Envs // the user's other machines; nil when there are none
+	envs   *daemon.Envs // the user's other machines; nil when there are none
 
 	// Tool limits resolved at construction; let Reset rebind built-ins without re-reading env.
 	limits Limits

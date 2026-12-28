@@ -6,13 +6,14 @@ import (
 	"os/exec"
 
 	"fmt"
-	"github.com/atakang7/axon/v2/internal/config"
-	"github.com/atakang7/axon/v2/internal/records"
 	"os"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/config"
+	"github.com/atakang7/axon/v2/internal/records"
 
 	axon "github.com/atakang7/axon/v2"
 )

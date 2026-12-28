@@ -156,8 +156,8 @@ Remove before adding.
 `internal/parts/parts.txt` is the list: every part, what it is for and the only
 other parts it may know. A test fails when code and list differ, on any system.
 
-Two lumps are left (lines of code, December 2026): `axon` with 22,700, which is
-the agent but also the daemon, settings, tools, memory and model client, and
+Two lumps are left (lines of code before the first cut, December 2026): `axon`
+with 22,700, which is the agent but also settings, tools, memory and model client, and
 `cmd/axon` with 12,900, which is the program but also the voice, the updater
 and the editor's bridge. They come apart in this order, easiest first. Each cut
 is one commit that moves code, deletes the old place, and leaves every test
@@ -166,7 +166,7 @@ passing.
 | Part | Owns | Contract: what others see | Its own tests | Its stress |
 |---|---|---|---|---|
 | `records` (done) | what Axon did, sent to the place the user picked | `Sink`: Put, Get, List; `Config.NewSink` | one promise test run on every kind of place | 40 at once; place away; any answer from a database |
-| `daemon` | the server on port 19336, and the calls to it | `Daemon.Handler`, `Envs`: Discover, Exec, Put, Fetch | a real server and client in one test; old and new versions talking | killed mid-command; cut lines; broken archives; 100 calls at once |
+| `daemon` (done) | the server on port 19336, and the calls to it | `Daemon.Handler`, `Envs`: Discover, Exec, Put, Fetch | a real server and client in one test; old and new versions talking | killed mid-command; cut lines; broken archives; 100 calls at once |
 | `helpers` | the MCP helper programs | start, list tools, call, close | a pretend helper that is slow, silent, wrong or crashes | 50 helpers; killed mid-answer; any line as an answer |
 | `model` | talking to a model service | one request in, one streamed answer out | recorded answers of each service | cut mid-answer; 429 and 500; any bytes in the stream |
 | `tools` | files, commands, search | `tool.Tool` | each tool alone, on all three systems | huge files; blocked files; commands that never end |
@@ -176,7 +176,8 @@ passing.
 | from `cmd/axon`: `updater`, `bridge`, `talk` (voice) | replacing the program; the editor; hearing and speaking | one `Run` each | each alone with a pretend outside | update cut off at every step; editor closed mid-turn |
 
 The tools' shared small things (what a tool is, starting and ending processes,
-reading the environment) move down into leaves first, when a cut needs them.
+reading the environment) move down into leaves first, when a cut needs them:
+`proctree.Start` starts and ends processes, `home` says where things are kept.
 
 The parts already apart with the least tested come next to these: `desk`,
 `atomicfile`, `tailscale`, `audio`, `proof`, `control`, and `axon-node`, which
@@ -211,6 +212,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 ## Log
 
 Newest first: what was tried, what broke, what changed.
+
+- **2026-12-28, the daemon is a part of its own, and its tests found lost work.** The server on port 19336 and the calls to it moved from the lump into `internal/daemon` (a program that used `axon.EnvDaemon` as a library no longer finds it there). Its first contract tests failed on faults the old code had too, so released versions have them: two commands at once in one project's copy on another computer wiped out each other's files (of 40 at once, about half the results were lost); a line cut while a file was copied left half a file in place of the good one; a change of the same size within the same second was never copied; and what an interrupted command left could be read in place of the user's newer file. Now a file takes its place only when all of it has arrived, and the daemon remembers what the project gave it, so it can tell a command's work from an old copy. Both computers need the new version for the commands at once; with one old side it works as before. The first Burn run also called silent success a failure, because `grep` with nothing to print fails; that is fixed. Three tests about locked files failed there on Windows only when started from Git's bash with the race detector, which is not explained yet: Burn now starts them from PowerShell, as CI does, and that run will tell.
 
 - **2026-12-28, the parts get a list, and the first one leaves the lump.** The
   user asked for the parts to be separated, each with its own tests, and for

@@ -17,6 +17,7 @@ import (
 
 	"github.com/atakang7/axon/v2/internal/netx"
 	"github.com/atakang7/axon/v2/internal/node"
+	"github.com/atakang7/axon/v2/internal/proctree"
 )
 
 // MCPServer configures an out-of-process Model Context Protocol server.
@@ -48,7 +49,7 @@ func (s MCPServer) label() string {
 // mcpClient manages a single MCP subprocess and its JSON-RPC lifecycle.
 type mcpClient struct {
 	cmd       *exec.Cmd
-	group     *processGroup
+	group     *proctree.Group
 	stderr    *node.BoundedBuffer
 	name      string
 	stdin     io.WriteCloser
@@ -167,7 +168,7 @@ func openMCP(ctx context.Context, cfg MCPServer) (*mcpClient, error) {
 	stderrBuf := node.NewBoundedBuffer(8 << 10)
 	cmd.Stderr = stderrBuf
 
-	group, err := startManagedProcess(cmd)
+	group, err := proctree.Start(cmd)
 	if err != nil {
 		return nil, fmt.Errorf("mcp start %q: %w", cfg.Command, err)
 	}
@@ -433,8 +434,8 @@ func (m *mcpClient) Close() error {
 			m.mu.Unlock()
 		}
 		if m.group != nil {
-			_ = m.group.terminate(true)
-			m.group.close()
+			_ = m.group.Terminate(true)
+			m.group.Close()
 		} else if m.cmd != nil && m.cmd.Process != nil {
 			_ = m.cmd.Process.Kill()
 		}

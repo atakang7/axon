@@ -1,4 +1,4 @@
-package axon
+package daemon
 
 // env.go: environments. One daemon per machine (axon env) runs commands and
 // hands out local files; the workspace itself is one folder that axon's
@@ -19,6 +19,7 @@ package axon
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -41,20 +42,22 @@ import (
 	"github.com/atakang7/axon/v2/internal/control"
 	"github.com/atakang7/axon/v2/internal/desk"
 	"github.com/atakang7/axon/v2/internal/feedback"
+	"github.com/atakang7/axon/v2/internal/home"
 	"github.com/atakang7/axon/v2/internal/node"
 	"github.com/atakang7/axon/v2/internal/persona"
 	"github.com/atakang7/axon/v2/internal/private"
+	"github.com/atakang7/axon/v2/internal/proctree"
 )
 
-// EnvPort is the daemon's default port, next to the browser hub's 19335.
-const EnvPort = 19336
+// Port is the daemon's default port, next to the browser hub's 19335.
+const Port = 19336
 
-// LocalEnvAddr is where this machine's daemon answers: AXON_ENV_LISTEN, the
+// LocalAddr is where this machine's daemon answers: AXON_ENV_LISTEN, the
 // address the daemon was told to listen on, or the default port.
-func LocalEnvAddr() string {
-	host, port, err := net.SplitHostPort(String("AXON_ENV_LISTEN"))
+func LocalAddr() string {
+	host, port, err := net.SplitHostPort(home.Env("AXON_ENV_LISTEN"))
 	if err != nil || port == "" {
-		return net.JoinHostPort("127.0.0.1", strconv.Itoa(EnvPort))
+		return net.JoinHostPort("127.0.0.1", strconv.Itoa(Port))
 	}
 	if ip := net.ParseIP(host); host == "" || (ip != nil && ip.IsUnspecified()) {
 		host = "127.0.0.1"
@@ -62,8 +65,8 @@ func LocalEnvAddr() string {
 	return net.JoinHostPort(host, port)
 }
 
-// EnvStatus is what a daemon says about itself.
-type EnvStatus struct {
+// Status is what a daemon says about itself.
+type Status struct {
 	Name   string   `json:"name"`
 	OS     string   `json:"os"`
 	Arch   string   `json:"arch"`
@@ -96,12 +99,14 @@ const envCheckInEvery = 3 * time.Minute
 // Daemon
 // ---------------------------------------------------------------------------
 
-// EnvDaemon serves one machine to axon.
-type EnvDaemon struct {
+// Daemon serves one machine to axon.
+type Daemon struct {
 	Name     string
 	Token    string // lets callers outside this machine and the private network in
 	Folder   string // the folder this machine offers; commands run here by default
 	MountDir string // where other machines' shares are mounted; default ~/axon-share
+	// ProjectAt looks into a project's folder; without it only its name is known.
+	ProjectAt func(folder string) control.Project
 	// Control exposes the native stateful /v1/agents and /v1/events control plane
 	// when non-nil.
 	Control control.ControlPlane
@@ -127,6 +132,8 @@ type EnvDaemon struct {
 	// Authenticator overrides the default auth chain (loopback + private network + bearer token).
 	Authenticator node.Authenticator
 
+	copies sync.Map // the folder of a project's copy to its *workCopy
+
 	mu    sync.Mutex
 	mount string
 	share string
@@ -136,11 +143,11 @@ type EnvDaemon struct {
 }
 
 // Busy reports how many commands are running, so a restart can wait them out.
-func (d *EnvDaemon) Busy() int64 { return d.running.Load() }
+func (d *Daemon) Busy() int64 { return d.running.Load() }
 
 var envProbes = []string{"git", "go", "node", "python", "python3", "docker", "nvidia-smi", "rg"}
 
-func (d *EnvDaemon) status() EnvStatus {
+func (d *Daemon) status() Status {
 	var has []string
 	for _, p := range envProbes {
 		if _, err := exec.LookPath(p); err == nil {
@@ -161,13 +168,13 @@ func (d *EnvDaemon) status() EnvStatus {
 		}
 	}
 	sort.Strings(seen)
-	return EnvStatus{Name: d.Name, OS: runtime.GOOS, Arch: runtime.GOARCH, Has: has, Folder: d.Folder, Mount: d.mount, Share: d.share, Seen: seen}
+	return Status{Name: d.Name, OS: runtime.GOOS, Arch: runtime.GOARCH, Has: has, Folder: d.Folder, Mount: d.mount, Share: d.share, Seen: seen}
 }
 
 // noteCheckIn remembers a daemon that called /status with its port, so
 // machines that cannot see it themselves learn of it from here. Loopback
 // callers are left out: they are this machine.
-func (d *EnvDaemon) noteCheckIn(r *http.Request) {
+func (d *Daemon) noteCheckIn(r *http.Request) {
 	port, err := strconv.Atoi(r.Header.Get(envCheckInHeader))
 	if err != nil || port <= 0 || port > 65535 {
 		return
@@ -187,7 +194,7 @@ func (d *EnvDaemon) noteCheckIn(r *http.Request) {
 // checkIn calls every daemon this machine can find, now and every few
 // minutes, saying which port it listens on: they list it under seen, so a
 // machine that cannot find this one (a pod sees no LAN neighbours) still can.
-func (d *EnvDaemon) checkIn(ctx context.Context, port int) {
+func (d *Daemon) checkIn(ctx context.Context, port int) {
 	e := &Envs{Token: d.Token, checkInPort: port, checkInName: d.Name}
 	for {
 		e.Discover(ctx)
@@ -200,7 +207,7 @@ func (d *EnvDaemon) checkIn(ctx context.Context, port int) {
 }
 
 // Handler is the daemon's HTTP API.
-func (d *EnvDaemon) Handler() http.Handler {
+func (d *Daemon) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /status", func(w http.ResponseWriter, r *http.Request) {
 		d.noteCheckIn(r)
@@ -215,6 +222,7 @@ func (d *EnvDaemon) Handler() http.Handler {
 	mux.HandleFunc("POST /mirror/manifest", d.auth(d.handleMirrorManifest))
 	mux.HandleFunc("POST /mirror/in", d.auth(d.handleMirrorIn))
 	mux.HandleFunc("POST /mirror/out", d.auth(d.handleMirrorOut))
+	mux.HandleFunc("POST /mirror/done", d.auth(d.handleMirrorDone))
 	cp := d.Control
 	if cp == nil {
 		cp = control.NewManager(d.Name, nil)
@@ -258,7 +266,7 @@ func (d *EnvDaemon) Handler() http.Handler {
 	return mux
 }
 
-func (d *EnvDaemon) authenticator() node.Authenticator {
+func (d *Daemon) authenticator() node.Authenticator {
 	if d.Authenticator != nil {
 		return d.Authenticator
 	}
@@ -270,12 +278,12 @@ func (d *EnvDaemon) authenticator() node.Authenticator {
 
 // Trusted reports whether a request comes from this machine, the user's private
 // network or a holder of the token, and not from another website.
-func (d *EnvDaemon) Trusted(r *http.Request) bool {
+func (d *Daemon) Trusted(r *http.Request) bool {
 	_, err := d.authenticator().Authenticate(r)
 	return err == nil && sameSite(r)
 }
 
-func (d *EnvDaemon) auth(h http.HandlerFunc) http.HandlerFunc {
+func (d *Daemon) auth(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if _, err := d.authenticator().Authenticate(r); err == nil {
 			if !sameSite(r) {
@@ -311,16 +319,20 @@ type envExecReq struct {
 	Timeout int    `json:"timeout,omitempty"`
 	// Workspace runs the command in that project's copy on this machine.
 	Workspace string `json:"workspace,omitempty"`
+	// Work names this command to that copy; its caller says /mirror/done once
+	// it has what the command made.
+	Work string `json:"work,omitempty"`
 }
 
 type envExecResp struct {
 	Output string `json:"output"`
 	Exit   int    `json:"exit"`
+	Made   *made  `json:"made,omitempty"` // in the project's copy
 }
 
 const envOutputCap = 64 << 10
 
-func (d *EnvDaemon) handleExec(w http.ResponseWriter, r *http.Request) {
+func (d *Daemon) handleExec(w http.ResponseWriter, r *http.Request) {
 	d.running.Add(1)
 	defer d.running.Add(-1)
 	var req envExecReq
@@ -329,6 +341,7 @@ func (d *EnvDaemon) handleExec(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	dir := d.workFolder()
+	var in *workCopy
 	if req.Workspace != "" {
 		root, err := mirrorRoot(req.Workspace)
 		if err != nil {
@@ -337,6 +350,12 @@ func (d *EnvDaemon) handleExec(w http.ResponseWriter, r *http.Request) {
 		}
 		os.MkdirAll(root, 0o755)
 		dir = root
+		if req.Work != "" {
+			in = d.copyAt(root)
+			in.begin(req.Work)
+			// Nobody fetches what it made once its caller left.
+			defer context.AfterFunc(r.Context(), func() { in.done(req.Work, made{}) })()
+		}
 	}
 	if req.Dir != "" {
 		if filepath.IsAbs(req.Dir) || dir == "" {
@@ -361,12 +380,12 @@ func (d *EnvDaemon) handleExec(w http.ResponseWriter, r *http.Request) {
 	// programs it started too (a render left behind keeps the GPU busy).
 	cmd.Cancel = func() error { return nil }
 	cmd.WaitDelay = 0
-	group, err := startManagedProcess(cmd)
+	group, err := proctree.Start(cmd)
 	if err == nil {
-		stop := context.AfterFunc(ctx, func() { group.terminate(true) })
+		stop := context.AfterFunc(ctx, func() { group.Terminate(true) })
 		err = cmd.Wait()
 		stop()
-		group.close()
+		group.Close()
 	}
 	code := 0
 	var ee *exec.ExitError
@@ -381,7 +400,11 @@ func (d *EnvDaemon) handleExec(w http.ResponseWriter, r *http.Request) {
 	if out.Truncated() {
 		text = "[…cut]\n" + text
 	}
-	writeJSON(w, envExecResp{Output: text, Exit: code})
+	resp := envExecResp{Output: text, Exit: code}
+	if in != nil {
+		resp.Made = in.ended(req.Work)
+	}
+	writeJSON(w, resp)
 }
 
 func shellCommand(ctx context.Context, command string) *exec.Cmd {
@@ -395,7 +418,7 @@ func shellCommand(ctx context.Context, command string) *exec.Cmd {
 const envPutMaxBytes = 256 << 20
 
 // workFolder is where commands run and short paths start.
-func (d *EnvDaemon) workFolder() string {
+func (d *Daemon) workFolder() string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.mount != "" {
@@ -405,7 +428,7 @@ func (d *EnvDaemon) workFolder() string {
 }
 
 // resolve turns a path from a caller into one on this machine's disk.
-func (d *EnvDaemon) resolve(p string) string {
+func (d *Daemon) resolve(p string) string {
 	if strings.HasPrefix(p, "~") {
 		home, _ := os.UserHomeDir()
 		return filepath.Join(home, p[1:])
@@ -418,7 +441,7 @@ func (d *EnvDaemon) resolve(p string) string {
 
 // handlePut writes the request body to ?path on this machine. A relative
 // path lands in the folder commands run in, so a command finds it there.
-func (d *EnvDaemon) handlePut(w http.ResponseWriter, r *http.Request) {
+func (d *Daemon) handlePut(w http.ResponseWriter, r *http.Request) {
 	p := r.URL.Query().Get("path")
 	if p == "" {
 		http.Error(w, "need path", http.StatusBadRequest)
@@ -429,16 +452,7 @@ func (d *EnvDaemon) handlePut(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	f, err := os.Create(p)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	body := http.MaxBytesReader(w, r.Body, envPutMaxBytes)
-	n, err := io.Copy(f, body)
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
+	n, err := receive(p, http.MaxBytesReader(w, r.Body, envPutMaxBytes), 0o666, time.Time{}, nil)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -446,7 +460,7 @@ func (d *EnvDaemon) handlePut(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"path": p, "bytes": n})
 }
 
-func (d *EnvDaemon) handleFetch(w http.ResponseWriter, r *http.Request) {
+func (d *Daemon) handleFetch(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Path string `json:"path"`
 	}
@@ -469,7 +483,7 @@ func (d *EnvDaemon) handleFetch(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleMount mounts an SMB share (//host/name) with the OS's own client.
-func (d *EnvDaemon) handleMount(w http.ResponseWriter, r *http.Request) {
+func (d *Daemon) handleMount(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Share string `json:"share"`
 		User  string `json:"user,omitempty"`
@@ -495,7 +509,7 @@ func (d *EnvDaemon) handleMount(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, d.status())
 }
 
-func (d *EnvDaemon) mountShare(ctx context.Context, share, user, pass string) (string, error) {
+func (d *Daemon) mountShare(ctx context.Context, share, user, pass string) (string, error) {
 	unix := strings.ReplaceAll(share, `\`, "/")
 	if runtime.GOOS == "windows" {
 		// Windows opens \\host\name directly: no mount, the UNC path is the folder.
@@ -541,7 +555,7 @@ func (d *EnvDaemon) mountShare(ctx context.Context, share, user, pass string) (s
 
 // installDevTools installs the common dev tools this machine is missing
 // (git, node, python, go, rg) with its package manager, once, on start.
-func (d *EnvDaemon) installDevTools(ctx context.Context) {
+func (d *Daemon) installDevTools(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Minute)
 	defer cancel()
 	for _, t := range [][4]string{ // bin, winget, apt, brew
@@ -598,9 +612,9 @@ func haveTool(bin string) bool {
 	return false
 }
 
-// ListenEnv takes the daemon's address. Whoever holds it is the one daemon
+// Listen takes the daemon's address. Whoever holds it is the one daemon
 // here, so take it before touching anything a running one has saved.
-func ListenEnv(listen string) (net.Listener, error) {
+func Listen(listen string) (net.Listener, error) {
 	ln, err := net.Listen("tcp", listen)
 	if err != nil {
 		if isAddrInUse(err) {
@@ -611,9 +625,9 @@ func ListenEnv(listen string) (net.Listener, error) {
 	return ln, nil
 }
 
-// ServeEnv takes the address and runs the daemon there until ctx ends.
-func ServeEnv(ctx context.Context, d *EnvDaemon, listen string) error {
-	ln, err := ListenEnv(listen)
+// Serve takes the address and runs the daemon there until ctx ends.
+func Serve(ctx context.Context, d *Daemon, listen string) error {
+	ln, err := Listen(listen)
 	if err != nil {
 		return err
 	}
@@ -622,7 +636,7 @@ func ServeEnv(ctx context.Context, d *EnvDaemon, listen string) error {
 
 // Serve runs the daemon on ln until ctx ends. Exec is the whole machine, so
 // every request but /status passes auth.
-func (d *EnvDaemon) Serve(ctx context.Context, ln net.Listener) error {
+func (d *Daemon) Serve(ctx context.Context, ln net.Listener) error {
 	defer ln.Close()
 	if d.Name == "" {
 		return errors.New("axon env: no name; pass -name or set AXON_ENV_NAME")
@@ -670,33 +684,29 @@ type Envs struct {
 
 	checkInPort int    // set by a daemon: sent with /status so the one called lists it under seen
 	checkInName string // and its name, so it is not listed by itself
-	http        *http.Client
-	jobs        envJobs
+	jobs        jobs
 
 	foundMu sync.Mutex
-	found   []EnvStatus // last Discover, reused by find for envFoundFor
+	found   []Status // last Discover, reused by find for envFoundFor
 	foundAt time.Time
 }
 
 func (e *Envs) client() *http.Client {
-	if e.http == nil {
-		e.http = &http.Client{} // a long command may run for hours
-	}
-	return e.http
+	return &http.Client{} // a long command may run for hours
 }
 
 // Discover returns every daemon that answers: this machine's first, then the
-// configured ones, then the network neighbours on EnvPort. A machine reached
+// configured ones, then the network neighbours on Port. A machine reached
 // at several addresses is listed once, under the earliest.
 //
 // Daemons list the daemons that checked in with them under seen; those are
 // probed too, one hop, so a machine that cannot see another on its own
 // network (a pod) still finds it through a daemon that can.
-func (e *Envs) Discover(ctx context.Context) []EnvStatus {
-	addrs := []string{LocalEnvAddr()}
+func (e *Envs) Discover(ctx context.Context) []Status {
+	addrs := []string{LocalAddr()}
 	addrs = append(addrs, e.Addrs...)
 	for _, ip := range neighbourIPs(ctx) {
-		addrs = append(addrs, net.JoinHostPort(ip, fmt.Sprint(EnvPort)))
+		addrs = append(addrs, net.JoinHostPort(ip, fmt.Sprint(Port)))
 	}
 	found := e.probe(ctx, addrs)
 	asked := map[string]bool{}
@@ -720,15 +730,15 @@ func (e *Envs) Discover(ctx context.Context) []EnvStatus {
 
 // probe asks each address for /status once, in parallel, and keeps the
 // daemons that answer, in address order.
-func (e *Envs) probe(ctx context.Context, addrs []string) []EnvStatus {
+func (e *Envs) probe(ctx context.Context, addrs []string) []Status {
 	return e.probeWithin(ctx, 700*time.Millisecond, addrs)
 }
 
 // probeWithin is probe with its own time for an address to accept.
-func (e *Envs) probeWithin(ctx context.Context, accept time.Duration, addrs []string) []EnvStatus {
+func (e *Envs) probeWithin(ctx context.Context, accept time.Duration, addrs []string) []Status {
 	var (
 		mu    sync.Mutex
-		found = map[string]EnvStatus{}
+		found = map[string]Status{}
 		order = map[string]int{}
 		wg    sync.WaitGroup
 	)
@@ -754,7 +764,7 @@ func (e *Envs) probeWithin(ctx context.Context, accept time.Duration, addrs []st
 				return
 			}
 			defer resp.Body.Close()
-			var st EnvStatus
+			var st Status
 			if resp.StatusCode != http.StatusOK || json.NewDecoder(resp.Body).Decode(&st) != nil || st.Name == "" {
 				return
 			}
@@ -771,7 +781,7 @@ func (e *Envs) probeWithin(ctx context.Context, accept time.Duration, addrs []st
 	}
 	wg.Wait()
 
-	out := make([]EnvStatus, 0, len(found))
+	out := make([]Status, 0, len(found))
 	for _, st := range found {
 		out = append(out, st)
 	}
@@ -783,7 +793,7 @@ func (e *Envs) probeWithin(ctx context.Context, accept time.Duration, addrs []st
 // network costs most of a second; doing it on every command adds up.
 const envFoundFor = time.Minute
 
-func (e *Envs) find(ctx context.Context, name string) (EnvStatus, error) {
+func (e *Envs) find(ctx context.Context, name string) (Status, error) {
 	e.foundMu.Lock()
 	recent, at := e.found, e.foundAt
 	e.foundMu.Unlock()
@@ -803,14 +813,14 @@ func (e *Envs) find(ctx context.Context, name string) (EnvStatus, error) {
 			return st, nil
 		}
 		if st.Name == name {
-			return EnvStatus{}, fmt.Errorf("environment %q at %s did not show that it is yours: set the same AXON_ENVD_TOKEN on both machines (and update axon there), or name %s in AXON_ENVS", name, st.Addr, st.Addr)
+			return Status{}, fmt.Errorf("environment %q at %s did not show that it is yours: set the same AXON_ENVD_TOKEN on both machines (and update axon there), or name %s in AXON_ENVS", name, st.Addr, st.Addr)
 		}
 	}
 	names := make([]string, len(all))
 	for i, st := range all {
 		names[i] = st.Name
 	}
-	return EnvStatus{}, fmt.Errorf("no environment %q (found: %s)", name, strings.Join(names, ", "))
+	return Status{}, fmt.Errorf("no environment %q (found: %s)", name, strings.Join(names, ", "))
 }
 
 func (e *Envs) post(ctx context.Context, addr, path string, body any) (*http.Response, error) {
@@ -848,10 +858,10 @@ func (e *Envs) Exec(ctx context.Context, name, command, dir string, timeout int)
 		resp.Body.Close()
 	}
 	// No share: the project folder is copied there and back around the command.
-	ws := ""
+	ws, work := "", ""
 	var before map[string]mirrorFile
 	if e.Share == "" && e.Local != "" {
-		ws = workspaceID(e.Local)
+		ws, work = workspaceID(e.Local), rand.Text()
 		pctx, cancel := context.WithTimeout(ctx, mirrorTimeout)
 		before, err = e.pushMirror(pctx, st.Addr, ws)
 		cancel()
@@ -859,8 +869,15 @@ func (e *Envs) Exec(ctx context.Context, name, command, dir string, timeout int)
 			return "", 0, fmt.Errorf("copying the project to %s: %w", name, err)
 		}
 	}
-	resp, err := e.post(ctx, st.Addr, "/exec", envExecReq{Command: command, Dir: dir, Timeout: timeout, Workspace: ws})
+	resp, err := e.post(ctx, st.Addr, "/exec", envExecReq{Command: command, Dir: dir, Timeout: timeout, Workspace: ws, Work: work})
 	if err != nil {
+		if ws != "" { // the next command must not wait for the daemon to notice
+			dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+			if resp, err := e.post(dctx, st.Addr, "/mirror/done", mirrorDone{WS: ws, Work: work}); err == nil {
+				resp.Body.Close()
+			}
+			cancel()
+		}
 		return "", 0, err
 	}
 	defer resp.Body.Close()
@@ -870,7 +887,11 @@ func (e *Envs) Exec(ctx context.Context, name, command, dir string, timeout int)
 	}
 	if ws != "" {
 		pctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), mirrorTimeout)
-		err := e.pullMirror(pctx, st.Addr, ws, before)
+		if r.Made != nil {
+			err = e.pullMade(pctx, st.Addr, ws, work, *r.Made)
+		} else {
+			err = e.pullMirror(pctx, st.Addr, ws, before)
+		}
 		cancel()
 		if err != nil {
 			r.Output += "\n[axon: copying results back failed: " + err.Error() + "]"
@@ -935,99 +956,13 @@ func (e *Envs) Fetch(ctx context.Context, name, path, dest string) (int64, error
 	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 		return 0, err
 	}
-	f, err := os.Create(dest)
-	if err != nil {
-		return 0, err
-	}
-	n, err := io.Copy(f, resp.Body)
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	return n, err
-}
-
-// Tools are the agent's handles on the environments.
-func (e *Envs) Tools() []Tool {
-	return []Tool{
-		{
-			Name:        "env_list",
-			Description: "env_list() → other machines' daemons: name, OS, tools, command folder, shared mount",
-			Schema:      map[string]any{"type": "object"},
-			Fn: func(ctx context.Context, _ json.RawMessage) (string, error) {
-				all := e.Discover(ctx)
-				if len(all) == 0 {
-					return "no environments found (run `axon env` on a machine)", nil
-				}
-				var b strings.Builder
-				for _, st := range all {
-					if !st.known {
-						continue
-					}
-					fmt.Fprintf(&b, "%s  %s/%s  has: %s\n", st.Name, st.OS, st.Arch, strings.Join(st.Has, ","))
-				}
-				if b.Len() == 0 {
-					return "machines answer on the network, but none showed that it is the user's: AXON_ENVD_TOKEN has to be the same on both", nil
-				}
-				return b.String(), nil
-			},
-		},
-		e.execTool(),
-		e.outputTool(),
-		{
-			Name:        "env_put",
-			Description: "env_put(env, src, path) → copies a file to that machine, outside the shared workspace only (env_exec already sees the project files)",
-			Schema: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"env":  map[string]any{"type": "string"},
-					"src":  map[string]any{"type": "string", "description": "file in this workspace"},
-					"path": map[string]any{"type": "string", "description": "where to put it on that machine; relative = its command folder, ~ = its home"},
-				},
-				"required": []string{"env", "src", "path"},
-			},
-			Fn: func(ctx context.Context, args json.RawMessage) (string, error) {
-				var a struct{ Env, Src, Path string }
-				if err := json.Unmarshal(args, &a); err != nil {
-					return "", err
-				}
-				full, n, err := e.Put(ctx, a.Env, a.Src, a.Path)
-				if err != nil {
-					return "", err
-				}
-				return fmt.Sprintf("copied %d bytes to %s:%s", n, a.Env, full), nil
-			},
-		},
-		{
-			Name:        "env_fetch",
-			Description: "env_fetch(env, path, dest) → copies a file from outside that machine's shared workspace into this one (files env_exec writes in the project are already here)",
-			Schema: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"env":  map[string]any{"type": "string"},
-					"path": map[string]any{"type": "string", "description": "path on that machine; ~ is its home"},
-					"dest": map[string]any{"type": "string", "description": "where to put it in the workspace"},
-				},
-				"required": []string{"env", "path", "dest"},
-			},
-			Fn: func(ctx context.Context, args json.RawMessage) (string, error) {
-				var a struct{ Env, Path, Dest string }
-				if err := json.Unmarshal(args, &a); err != nil {
-					return "", err
-				}
-				n, err := e.Fetch(ctx, a.Env, a.Path, a.Dest)
-				if err != nil {
-					return "", err
-				}
-				return fmt.Sprintf("copied %d bytes from %s:%s to %s", n, a.Env, a.Path, a.Dest), nil
-			},
-		},
-	}
+	return receive(dest, resp.Body, 0o666, time.Time{}, nil)
 }
 
 // neighbourIPs lists the IPv4 addresses this machine has recently talked to,
 // from the OS neighbour table. Nothing is scanned.
 func neighbourIPs(ctx context.Context) []string {
-	if strings.EqualFold(String("AXON_ENV_NEIGHBOURS"), "off") {
+	if strings.EqualFold(home.Env("AXON_ENV_NEIGHBOURS"), "off") {
 		return nil
 	}
 	var out []byte
@@ -1068,7 +1003,7 @@ func dedupe(in []string) []string {
 // agent that misses it here never sees the other machines.
 const startupAccept = 400 * time.Millisecond
 
-// FindEnvs returns the environments' handle when a daemon answers on this
+// Find returns the environments' handle when a daemon answers on this
 // machine or at an AXON_ENVS address, and nil when none does: then axon runs
 // its tools locally, as if environments did not exist. It never starts a
 // daemon; the environment does that. The probe is short, so an axon with no
@@ -1080,13 +1015,13 @@ const startupAccept = 400 * time.Millisecond
 //	AXON_ENV_SHARE       this workspace's SMB share (//host/name), mounted by daemons that run commands
 //	AXON_ENV_SHARE_USER  credentials for it, when it needs them
 //	AXON_ENV_SHARE_PASS
-func FindEnvs(ctx context.Context, workdir string) *Envs {
+func Find(ctx context.Context, workdir string) *Envs {
 	addrs, ok := envAddrs()
 	if !ok {
 		return nil
 	}
-	e := &Envs{Addrs: addrs[1:], Token: String("AXON_ENVD_TOKEN"), Share: String("AXON_ENV_SHARE"),
-		User: String("AXON_ENV_SHARE_USER"), Pass: String("AXON_ENV_SHARE_PASS"), Local: workdir}
+	e := &Envs{Addrs: addrs[1:], Token: home.Env("AXON_ENVD_TOKEN"), Share: home.Env("AXON_ENV_SHARE"),
+		User: home.Env("AXON_ENV_SHARE_USER"), Pass: home.Env("AXON_ENV_SHARE_PASS"), Local: workdir}
 
 	if !e.anyone(ctx, addrs) && !daemonLivesHere() {
 		return nil
@@ -1114,25 +1049,25 @@ func (e *Envs) anyone(ctx context.Context, addrs []string) bool {
 // daemonLivesHere is whether this machine has had a daemon. One that doesn't
 // answer is then only starting again, after an update or with the computer.
 func daemonLivesHere() bool {
-	_, err := os.Stat(EnvStateDir())
+	_, err := os.Stat(StateDir())
 	return err == nil
 }
 
-// EnvStateDir is where this machine's daemon keeps its own things. Only the
+// StateDir is where this machine's daemon keeps its own things. Only the
 // daemon makes it.
-func EnvStateDir() string { return filepath.Join(configHome(), "axon", "env-state") }
+func StateDir() string { return filepath.Join(home.Config(), "axon", "env-state") }
 
-// EnvOffer finds daemons on other machines when this machine runs none: the
+// Offer finds daemons on other machines when this machine runs none: the
 // cue to offer installing one here, so the others can run commands on it.
 // Nil when this machine already has one, nobody else is around, or AXON_ENVS
 // is off. It reads the network neighbours, so it takes up to a second: call it
 // off the startup path.
-func EnvOffer(ctx context.Context) []EnvStatus {
+func Offer(ctx context.Context) []Status {
 	addrs, ok := envAddrs()
 	if !ok {
 		return nil
 	}
-	e := &Envs{Addrs: addrs[1:], Token: String("AXON_ENVD_TOKEN")}
+	e := &Envs{Addrs: addrs[1:], Token: home.Env("AXON_ENVD_TOKEN")}
 	if len(e.probeWithin(ctx, startupAccept, addrs[:1])) > 0 {
 		return nil
 	}
@@ -1142,15 +1077,15 @@ func EnvOffer(ctx context.Context) []EnvStatus {
 // envAddrs is localhost's daemon first, then AXON_ENVS (host[:port], comma
 // separated). ok is false when AXON_ENVS is "off".
 func envAddrs() (addrs []string, ok bool) {
-	list := String("AXON_ENVS")
+	list := home.Env("AXON_ENVS")
 	if strings.EqualFold(list, "off") {
 		return nil, false
 	}
-	addrs = []string{LocalEnvAddr()}
+	addrs = []string{LocalAddr()}
 	for _, a := range strings.Split(list, ",") {
 		if a = strings.TrimSpace(a); a != "" {
 			if _, _, err := net.SplitHostPort(a); err != nil {
-				a = net.JoinHostPort(a, fmt.Sprint(EnvPort))
+				a = net.JoinHostPort(a, fmt.Sprint(Port))
 			}
 			addrs = append(addrs, a)
 		}

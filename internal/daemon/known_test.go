@@ -1,4 +1,4 @@
-package axon
+package daemon
 
 import (
 	"context"
@@ -39,7 +39,7 @@ func serveLAN(t *testing.T, h http.Handler) string {
 
 func TestAStrangerOnTheNetworkGetsNothing(t *testing.T) {
 	ctx := context.Background()
-	real := serveLAN(t, (&EnvDaemon{Name: "lab", Token: "t0k"}).Handler())
+	real := serveLAN(t, (&Daemon{Name: "lab", Token: "t0k"}).Handler())
 	var leaked, asked atomic.Int64
 	// It answers with whatever the real daemon says, to look like it.
 	stranger := serveLAN(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

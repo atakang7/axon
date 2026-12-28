@@ -1,4 +1,4 @@
-package axon
+package daemon
 
 import (
 	"context"
@@ -16,7 +16,7 @@ func TestEnvExecSharesProjectFolder(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	d := &EnvDaemon{Name: "box"}
+	d := &Daemon{Name: "box"}
 	srv := httptest.NewServer(d.Handler())
 	defer srv.Close()
 	local := t.TempDir()

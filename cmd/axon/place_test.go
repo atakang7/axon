@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	axon "github.com/atakang7/axon/v2"
 	"github.com/atakang7/axon/v2/internal/control"
+	"github.com/atakang7/axon/v2/internal/daemon"
 	"github.com/atakang7/axon/v2/internal/fleet"
 )
 
@@ -34,7 +34,7 @@ func TestAProjectIsFoundWhereverItIs(t *testing.T) {
 		m := control.NewManager(name, func(context.Context, control.SpawnSpec, string) (control.WorkerHandle, error) {
 			return idleWorker{}, nil
 		})
-		srv := httptest.NewServer((&axon.EnvDaemon{Name: name, Folder: folder, Control: m}).Handler())
+		srv := httptest.NewServer((&daemon.Daemon{Name: name, Folder: folder, Control: m}).Handler())
 		t.Cleanup(func() { _ = m.Stop(ctx, "all"); srv.Close() })
 		return m, srv, folder
 	}

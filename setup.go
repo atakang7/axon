@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/internal/atomicfile"
+	"github.com/atakang7/axon/v2/internal/daemon"
 )
 
 // New constructs an Agent. Built-in tools are always present; cfg.Tools
@@ -53,7 +54,7 @@ func New(cfg Config) (*Agent, error) {
 		err    error
 	}
 	starts := make([]started, len(cfg.MCPServers))
-	var envs *Envs
+	var envs *daemon.Envs
 	var wg sync.WaitGroup
 	for i, mc := range cfg.MCPServers {
 		wg.Add(1)
@@ -64,7 +65,7 @@ func New(cfg Config) (*Agent, error) {
 		}()
 	}
 	wg.Add(1)
-	go func() { defer wg.Done(); envs = FindEnvs(context.Background(), sess.Cwd) }()
+	go func() { defer wg.Done(); envs = daemon.Find(context.Background(), sess.Cwd) }()
 	wg.Wait()
 	var mcpClients []*mcpHelper
 	var startErr error
@@ -99,7 +100,7 @@ func New(cfg Config) (*Agent, error) {
 	}
 
 	if envs != nil {
-		cfg.Tools = append(cfg.Tools, envs.Tools()...)
+		cfg.Tools = append(cfg.Tools, envTools(envs)...)
 	}
 
 	a := &Agent{
@@ -389,7 +390,7 @@ func (a *Agent) saveOwed() {
 func (a *Agent) endCommands() {
 	a.shells.KillAll()
 	if a.envs != nil {
-		a.envs.jobs.stopAll()
+		a.envs.StopAll()
 	}
 }
 

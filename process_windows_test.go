@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/atakang7/axon/v2/internal/proctree"
 	"golang.org/x/sys/windows"
 )
 
@@ -48,11 +49,11 @@ func TestWindowsJobTerminatesProcessTree(t *testing.T) {
 			cmd := exec.Command(os.Args[0], "-test.run=^TestWindowsProcessHelper$", "--", mode)
 			cmd.Env = append(os.Environ(), "AXON_WINDOWS_PROCESS_HELPER=1")
 			cmd.Stdout = log
-			group, err := startManagedProcess(cmd)
+			group, err := proctree.Start(cmd)
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer group.close()
+			defer group.Close()
 			pid := 0
 			deadline := time.Now().Add(5 * time.Second)
 			for time.Now().Before(deadline) {
@@ -72,7 +73,7 @@ func TestWindowsJobTerminatesProcessTree(t *testing.T) {
 			}
 			defer windows.CloseHandle(child)
 			if mode == "parent-wait" {
-				if err := group.terminate(true); err != nil {
+				if err := group.Terminate(true); err != nil {
 					t.Fatal(err)
 				}
 				_ = cmd.Wait()
@@ -80,7 +81,7 @@ func TestWindowsJobTerminatesProcessTree(t *testing.T) {
 				if err := cmd.Wait(); err != nil {
 					t.Fatal(err)
 				}
-				group.close()
+				group.Close()
 			}
 			status, err := windows.WaitForSingleObject(child, 5000)
 			if err != nil || status != windows.WAIT_OBJECT_0 {

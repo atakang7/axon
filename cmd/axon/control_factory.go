@@ -12,11 +12,12 @@ import (
 	"github.com/atakang7/axon/v2"
 	"github.com/atakang7/axon/v2/internal/config"
 	"github.com/atakang7/axon/v2/internal/control"
+	"github.com/atakang7/axon/v2/internal/daemon"
 	"github.com/atakang7/axon/v2/internal/runner"
 )
 
 // controlAgentHandle adapts a live in-process *axon.Agent to control.WorkerHandle
-// so EnvDaemon's ControlPlane (/v1/agents, /board, SSE) owns the full lifecycle,
+// so the daemon's ControlPlane (/v1/agents, /board, SSE) owns the full lifecycle,
 // real-time tool progress, instant steering/interrupts, and clean shutdown.
 type controlAgentHandle struct {
 	base, session string
@@ -174,7 +175,7 @@ func (h *controlAgentHandle) handleEvent(_ context.Context, e axon.Event) {
 }
 
 // newControlWorkerFactory returns a control.WorkerFactory that spawns real,
-// full-tool *axon.Agent workers inside EnvDaemon with isolated per-worker
+// full-tool *axon.Agent workers inside the daemon with isolated per-worker
 // session storage so multiple agents in the same folder never collide.
 func newControlWorkerFactory(baseFolder string) control.WorkerFactory {
 	return func(_ context.Context, spec control.SpawnSpec, sessionID string) (control.WorkerHandle, error) {
@@ -263,7 +264,7 @@ func openControlAgent(baseFolder string, spec control.SpawnSpec, sessionID strin
 
 	cfg.SystemPrompt += whereHint() + fmt.Sprintf(
 		"\n\n[WorkCard Protocol] When you finish a milestone, have a screenshot/preview URL to show, or need a decision from the user, POST a WorkCard to http://%s/v1/cards as JSON: {\"agent_id\":%q,\"project\":%q,\"kind\":\"review|decision|done|error\",\"headline\":\"...\",\"summary\":\"...\",\"artifacts\":[{\"type\":\"image|url|file\",\"path\":\"...\",\"href\":\"...\",\"caption\":\"...\"}],\"question\":\"...\"}. It immediately appears on the user's live /board and notifies Voice.",
-		axon.LocalEnvAddr(), spec.Name, spec.Project,
+		daemon.LocalAddr(), spec.Name, spec.Project,
 	)
 
 	agentEnv := "AXON_AGENT_ID=" + newAgentTag()

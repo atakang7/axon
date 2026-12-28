@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/atakang7/axon/v2"
+	"github.com/atakang7/axon/v2/internal/daemon"
 	"github.com/atakang7/axon/v2/internal/desk"
 	"github.com/atakang7/axon/v2/internal/phone"
 	"github.com/atakang7/axon/v2/plug/telegram"
@@ -67,7 +67,7 @@ func (j *voiceHub) connectPhone(messages, again bool) (string, error) {
 	if messages {
 		return j.connectChat(again)
 	}
-	page := "http://" + axon.LocalEnvAddr() + "/phone"
+	page := "http://" + daemon.LocalAddr() + "/phone"
 	if d := j.deskTools.Desktop; d == nil || d.OpenTarget(page) != nil {
 		return "Open " + page + " on this computer. It shows what to do.", nil
 	}

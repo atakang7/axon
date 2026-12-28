@@ -1,4 +1,4 @@
-package axon
+package daemon
 
 import (
 	"crypto/hmac"
@@ -51,7 +51,7 @@ func envProof(token, ask, at string) string {
 }
 
 // prove answers a caller that asks whether this daemon knows the token.
-func (d *EnvDaemon) prove(r *http.Request) string {
+func (d *Daemon) prove(r *http.Request) string {
 	at, _ := r.Context().Value(http.LocalAddrContextKey).(net.Addr)
 	if at == nil {
 		return ""
@@ -75,9 +75,9 @@ func (e *Envs) ask(addr string) string {
 
 // Known reports whether the daemon is one the user's machines can trust, and
 // not just something on the network that answers like one.
-func (st EnvStatus) Known() bool { return st.known }
+func (st Status) Known() bool { return st.known }
 
-func (st *EnvStatus) check(e *Envs, ask string) {
+func (st *Status) check(e *Envs, ask string) {
 	st.known = e.vouched(st.Addr)
 	if !st.known && ask != "" && st.Proof != "" {
 		st.known = hmac.Equal([]byte(st.Proof), []byte(envProof(e.Token, ask, st.Addr)))

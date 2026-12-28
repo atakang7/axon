@@ -1,4 +1,4 @@
-package axon
+package daemon
 
 import (
 	"encoding/json"
@@ -41,12 +41,10 @@ func sameSite(r *http.Request) bool {
 		!strings.Contains(host, ".") || strings.HasSuffix(host, ".ts.net")
 }
 
-type envProject = control.Project
-
 // projects lists the folders an agent can be started in: those in
 // <folder>/projects, or in the folder itself when it has no projects folder.
-func (d *EnvDaemon) projects() []envProject {
-	out := []envProject{}
+func (d *Daemon) projects() []control.Project {
+	out := []control.Project{}
 	if d.Folder == "" {
 		return out
 	}
@@ -55,14 +53,9 @@ func (d *EnvDaemon) projects() []envProject {
 	for _, e := range entries {
 		if e.IsDir() && !strings.HasPrefix(e.Name(), ".") && !strings.HasPrefix(e.Name(), "_") {
 			at := filepath.Join(root, e.Name())
-			p := envProject{Name: e.Name(), Path: at, Updated: latestMtime(at)}
-			if known := scanProject(at); known != nil {
-				p.Branch, p.Stack = known.Branch, known.Stack
-				p.Updated = known.Active
-				// What was staged is newer than the last commit.
-				if t := latestMtime(filepath.Join(resolveGitDir(at), "index")); known.Branch != "" && t.After(p.Updated) {
-					p.Updated = t
-				}
+			p := control.Project{Name: e.Name(), Path: at}
+			if d.ProjectAt != nil {
+				p = d.ProjectAt(at)
 			}
 			out = append(out, p)
 		}
@@ -70,11 +63,11 @@ func (d *EnvDaemon) projects() []envProject {
 	return out
 }
 
-func (d *EnvDaemon) handleProjects(w http.ResponseWriter, _ *http.Request) {
+func (d *Daemon) handleProjects(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, d.projects())
 }
 
-func (d *EnvDaemon) projectRoot() string {
+func (d *Daemon) projectRoot() string {
 	root := filepath.Join(d.Folder, "projects")
 	if info, err := os.Stat(root); err != nil || !info.IsDir() {
 		return d.Folder
@@ -84,13 +77,13 @@ func (d *EnvDaemon) projectRoot() string {
 
 // handleProjectNew makes the folder of a new project, so that its agent does
 // not work in the folder all the others are in.
-func (d *EnvDaemon) handleProjectNew(w http.ResponseWriter, r *http.Request) {
+func (d *Daemon) handleProjectNew(w http.ResponseWriter, r *http.Request) {
 	var in struct{ Name string }
 	if json.NewDecoder(r.Body).Decode(&in) != nil || !control.PlainName(in.Name) || d.Folder == "" {
 		http.Error(w, "need a plain name", http.StatusBadRequest)
 		return
 	}
-	p := envProject{Name: in.Name, Path: filepath.Join(d.projectRoot(), in.Name)}
+	p := control.Project{Name: in.Name, Path: filepath.Join(d.projectRoot(), in.Name)}
 	if err := os.MkdirAll(p.Path, 0o755); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -98,12 +91,12 @@ func (d *EnvDaemon) handleProjectNew(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, p)
 }
 
-func (d *EnvDaemon) handleDossier(w http.ResponseWriter, _ *http.Request) {
+func (d *Daemon) handleDossier(w http.ResponseWriter, _ *http.Request) {
 	name, sections := d.Dossier.List()
 	writeJSON(w, map[string]any{"user_name": name, "sections": sections})
 }
 
-func (d *EnvDaemon) handleDossierPut(w http.ResponseWriter, r *http.Request) {
+func (d *Daemon) handleDossierPut(w http.ResponseWriter, r *http.Request) {
 	var in struct{ Category, Key, Value string }
 	if json.NewDecoder(r.Body).Decode(&in) != nil || strings.TrimSpace(in.Key) == "" || strings.TrimSpace(in.Value) == "" {
 		http.Error(w, "need category, key and value", http.StatusBadRequest)
@@ -116,7 +109,7 @@ func (d *EnvDaemon) handleDossierPut(w http.ResponseWriter, r *http.Request) {
 	d.handleDossier(w, r)
 }
 
-func (d *EnvDaemon) handleDossierDelete(w http.ResponseWriter, r *http.Request) {
+func (d *Daemon) handleDossierDelete(w http.ResponseWriter, r *http.Request) {
 	if err := d.Dossier.Remove(r.URL.Query().Get("category"), r.URL.Query().Get("key")); err != nil {
 		http.Error(w, err.Error(), http.StatusNotFound)
 		return

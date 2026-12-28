@@ -12,6 +12,7 @@ import (
 
 	axon "github.com/atakang7/axon/v2"
 	"github.com/atakang7/axon/v2/internal/control"
+	"github.com/atakang7/axon/v2/internal/daemon"
 	"github.com/atakang7/axon/v2/internal/private"
 	"github.com/atakang7/axon/v2/internal/together"
 )
@@ -60,7 +61,7 @@ func newTogether(mgr *control.Manager) *together.Group {
 			return out
 		},
 		Allow:  func(r *http.Request) bool { return own.has(r.Context(), r.RemoteAddr) },
-		Steady: (&together.Awake{File: filepath.Join(axon.EnvStateDir(), "awake.json")}).Level,
+		Steady: (&together.Awake{File: filepath.Join(daemon.StateDir(), "awake.json")}).Level,
 	}
 }
 

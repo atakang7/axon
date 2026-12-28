@@ -19,6 +19,7 @@ import (
 
 	axon "github.com/atakang7/axon/v2"
 	"github.com/atakang7/axon/v2/internal/control"
+	"github.com/atakang7/axon/v2/internal/daemon"
 	"github.com/atakang7/axon/v2/internal/desk"
 	"github.com/atakang7/axon/v2/internal/feedback"
 	"github.com/atakang7/axon/v2/internal/phone"
@@ -33,7 +34,7 @@ import (
 
 // previewSites reaches a preview on another machine through that machine's own
 // daemon, because dev servers mostly listen to their own machine only.
-func previewSites(d *axon.EnvDaemon, mgr *control.Manager, router *feedback.Router, listen string) *site.Sites {
+func previewSites(d *daemon.Daemon, mgr *control.Manager, router *feedback.Router, listen string) *site.Sites {
 	host, _, _ := net.SplitHostPort(listen) // reachable from where the daemon is
 	if host == "" {
 		host = "0.0.0.0"
@@ -59,7 +60,7 @@ func previewSites(d *axon.EnvDaemon, mgr *control.Manager, router *feedback.Rout
 // connected to.
 func knownChat() *stream.Stream {
 	k := known()
-	phone.Bring(k, filepath.Join(axon.EnvStateDir(), "phone.json"))
+	phone.Bring(k, filepath.Join(daemon.StateDir(), "phone.json"))
 	return k
 }
 
@@ -75,7 +76,7 @@ func newPhone(ctx context.Context, mgr *control.Manager, router *feedback.Router
 		Feedback: remoteNews{feedback.Local{Router: router}, places},
 		Name:     mgr.Machine(),
 		Known:    knownChat(),
-		Pictures: filepath.Join(axon.EnvStateDir(), "phone"),
+		Pictures: filepath.Join(daemon.StateDir(), "phone"),
 		Kinds:    phoneKinds(),
 		Shut: func() int64 {
 			return router.Remind("Nothing I write reaches your phone chat any more. Unblock it and write me one word there, or connect it again. Until then I keep what I have for it", time.Now(), nil, nil).ID
@@ -126,7 +127,7 @@ func newPhone(ctx context.Context, mgr *control.Manager, router *feedback.Router
 		defer cancel()
 		return transcribe(ctx, ogg)
 	}
-	held = newPatient(ctx, filepath.Join(axon.EnvStateDir(), "asked.json"), think, p.Hear, func(line string, told func()) {
+	held = newPatient(ctx, filepath.Join(daemon.StateDir(), "asked.json"), think, p.Hear, func(line string, told func()) {
 		router.Remind(line, time.Now(), told, nil)
 	})
 	p.Got, p.Keep, router.Held = held.Got, held.KeepNote, held

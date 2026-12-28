@@ -7,26 +7,6 @@ import (
 	"syscall"
 )
 
-type processGroup struct{ pid int }
-
-func startManagedProcess(cmd *exec.Cmd) (*processGroup, error) {
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	if err := cmd.Start(); err != nil {
-		return nil, err
-	}
-	return &processGroup{pid: cmd.Process.Pid}, nil
-}
-
-func (g *processGroup) terminate(force bool) error {
-	signal := syscall.SIGTERM
-	if force {
-		signal = syscall.SIGKILL
-	}
-	return syscall.Kill(-g.pid, signal)
-}
-
-func (g *processGroup) close() {}
-
 func processExitNote(err *exec.ExitError) string {
 	if status, ok := err.Sys().(syscall.WaitStatus); ok && status.Signaled() {
 		return "signaled: " + status.Signal().String()

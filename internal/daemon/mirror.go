@@ -1,4 +1,4 @@
-package axon
+package daemon
 
 // env_mirror.go: the shared project folder, with nothing to set up. Before a
 // command runs on another machine, axon copies the project's changed files
@@ -46,6 +46,32 @@ var mirrorSkipDirs = map[string]bool{
 type mirrorFile struct {
 	Size int64 `json:"size"`
 	Mod  int64 `json:"mod"` // unix seconds
+	// Micro is the microsecond within that second, counted from one; an older
+	// axon doesn't tell it.
+	Micro int `json:"micro,omitempty"`
+}
+
+// same reports whether nothing speaks for two files being different.
+func (f mirrorFile) same(g mirrorFile) bool {
+	return f.Size == g.Size && f.Mod == g.Mod && (f.Micro == g.Micro || f.Micro == 0 || g.Micro == 0)
+}
+
+// aFile describes a file that is copied; others are left where they are.
+func aFile(info fs.FileInfo) (mirrorFile, bool) {
+	at := info.ModTime()
+	return mirrorFile{Size: info.Size(), Mod: at.Unix(), Micro: at.Nanosecond()/1000 + 1},
+		info.Mode().IsRegular() && info.Size() <= mirrorMaxFile
+}
+
+func fileAt(path string) (mirrorFile, bool) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return mirrorFile{}, false
+	}
+	if f, ok := aFile(info); ok {
+		return f, true
+	}
+	return mirrorFile{}, false
 }
 
 // scanTree lists the regular files under root by slash path.
@@ -64,18 +90,22 @@ func scanTree(root string) (map[string]mirrorFile, error) {
 			}
 			return nil
 		}
-		if !d.Type().IsRegular() || d.Name() == mirrorDeletions {
+		if !d.Type().IsRegular() || d.Name() == mirrorDeletions || isArriving(d.Name()) {
 			return nil
 		}
 		info, err := d.Info()
-		if err != nil || info.Size() > mirrorMaxFile {
+		if err != nil {
+			return nil
+		}
+		f, ok := aFile(info)
+		if !ok {
 			return nil
 		}
 		rel, err := filepath.Rel(root, p)
 		if err != nil {
 			return nil
 		}
-		out[filepath.ToSlash(rel)] = mirrorFile{Size: info.Size(), Mod: info.ModTime().Unix()}
+		out[filepath.ToSlash(rel)] = f
 		return nil
 	})
 	if errors.Is(err, fs.ErrNotExist) {
@@ -87,7 +117,7 @@ func scanTree(root string) (map[string]mirrorFile, error) {
 // safeJoin resolves a slash path from the other side inside root, or fails.
 func safeJoin(root, rel string) (string, error) {
 	clean := path.Clean("/" + rel)[1:]
-	if clean == "" || clean != rel || strings.Contains(rel, "\\") || strings.HasPrefix(rel, "../") {
+	if clean == "" || clean != rel || strings.Contains(rel, "\\") || !filepath.IsLocal(filepath.FromSlash(rel)) {
 		return "", fmt.Errorf("bad path %q", rel)
 	}
 	return filepath.Join(root, filepath.FromSlash(clean)), nil
@@ -134,14 +164,25 @@ func writeTar(w io.Writer, root string, files []string, deletions []string) erro
 }
 
 // readTar writes a tar stream's files under root, keeping their times, and
-// applies its deletions.
-func readTar(r io.Reader, root string) (int, error) {
+// applies its deletions. place, when not nil, decides about each change. One
+// file that can't be written doesn't keep the others from arriving.
+func readTar(r io.Reader, root string, place func(rel string, change func() error) error) (int, error) {
+	if place == nil {
+		place = func(_ string, change func() error) error { return change() }
+	}
+	// Whatever links the folder holds, nothing is changed outside it.
+	inside, err := os.OpenRoot(root)
+	if err != nil {
+		return 0, err
+	}
+	defer inside.Close()
 	tr := tar.NewReader(r)
 	n := 0
+	var bad error
 	for {
 		hdr, err := tr.Next()
 		if err == io.EOF {
-			return n, nil
+			return n, bad
 		}
 		if err != nil {
 			return n, err
@@ -152,8 +193,8 @@ func readTar(r io.Reader, root string) (int, error) {
 				return n, err
 			}
 			for _, rel := range strings.Split(string(body), "\n") {
-				if full, err := safeJoin(root, rel); err == nil {
-					os.Remove(full)
+				if _, err := safeJoin(root, rel); err == nil {
+					_ = place(rel, func() error { return inside.Remove(filepath.FromSlash(rel)) })
 				}
 			}
 			continue
@@ -162,25 +203,19 @@ func readTar(r io.Reader, root string) (int, error) {
 			continue
 		}
 		full, err := safeJoin(root, hdr.Name)
-		if err != nil {
-			return n, err
+		if err == nil {
+			err = inside.MkdirAll(filepath.Dir(filepath.FromSlash(hdr.Name)), 0o755)
 		}
-		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-			return n, err
-		}
-		mode := os.FileMode(hdr.Mode).Perm() | 0o600
-		f, err := os.OpenFile(full, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode)
-		if err != nil {
-			return n, err
-		}
-		_, err = io.Copy(f, tr)
-		if cerr := f.Close(); err == nil {
-			err = cerr
+		if err == nil {
+			_, err = receive(full, tr, os.FileMode(hdr.Mode).Perm()|0o600, hdr.ModTime,
+				func(change func() error) error { return place(hdr.Name, change) })
 		}
 		if err != nil {
-			return n, err
+			if bad == nil {
+				bad = err
+			}
+			continue
 		}
-		os.Chtimes(full, hdr.ModTime, hdr.ModTime)
 		n++
 	}
 }
@@ -203,13 +238,17 @@ func mirrorRoot(ws string) (string, error) {
 	return filepath.Join(home, ".axon", "mirror", ws), nil
 }
 
-func (d *EnvDaemon) handleMirrorManifest(w http.ResponseWriter, r *http.Request) {
+func (d *Daemon) handleMirrorManifest(w http.ResponseWriter, r *http.Request) {
 	root, err := mirrorRoot(r.URL.Query().Get("ws"))
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	files, err := scanTree(root)
+	list := func() (map[string]mirrorFile, error) { return scanTree(root) }
+	if r.URL.Query().Has("given") {
+		list = d.copyAt(root).holds
+	}
+	files, err := list()
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -217,7 +256,7 @@ func (d *EnvDaemon) handleMirrorManifest(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, files)
 }
 
-func (d *EnvDaemon) handleMirrorIn(w http.ResponseWriter, r *http.Request) {
+func (d *Daemon) handleMirrorIn(w http.ResponseWriter, r *http.Request) {
 	root, err := mirrorRoot(r.URL.Query().Get("ws"))
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -227,7 +266,7 @@ func (d *EnvDaemon) handleMirrorIn(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	n, err := readTar(r.Body, root)
+	n, err := readTar(r.Body, root, d.copyAt(root).place)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -235,7 +274,7 @@ func (d *EnvDaemon) handleMirrorIn(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]int{"files": n})
 }
 
-func (d *EnvDaemon) handleMirrorOut(w http.ResponseWriter, r *http.Request) {
+func (d *Daemon) handleMirrorOut(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		WS    string   `json:"ws"`
 		Files []string `json:"files"`
@@ -270,8 +309,8 @@ func workspaceID(local string) string {
 	return name + "-" + hex.EncodeToString(sum[:])[:12]
 }
 
-func (e *Envs) mirrorManifest(ctx context.Context, addr, ws string) (map[string]mirrorFile, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+addr+"/mirror/manifest?ws="+ws, nil)
+func (e *Envs) mirrorManifest(ctx context.Context, addr, ws, more string) (map[string]mirrorFile, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+addr+"/mirror/manifest?ws="+ws+more, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -301,17 +340,19 @@ func (e *Envs) do(req *http.Request) (*http.Response, error) {
 // pushMirror makes the other machine's copy match this project folder and
 // returns what both now hold.
 func (e *Envs) pushMirror(ctx context.Context, addr, ws string) (map[string]mirrorFile, error) {
-	local, err := scanTree(e.Local)
+	// First there, then here: what it holds by then has arrived here, so a
+	// file missing here was removed here.
+	remote, err := e.mirrorManifest(ctx, addr, ws, "&given")
 	if err != nil {
 		return nil, err
 	}
-	remote, err := e.mirrorManifest(ctx, addr, ws)
+	local, err := scanTree(e.Local)
 	if err != nil {
 		return nil, err
 	}
 	var send, gone []string
 	for p, f := range local {
-		if remote[p] != f {
+		if g, ok := remote[p]; !ok || !g.same(f) {
 			send = append(send, p)
 		}
 	}
@@ -339,16 +380,43 @@ func (e *Envs) pushMirror(ctx context.Context, addr, ws string) (map[string]mirr
 	return local, nil
 }
 
-// pullMirror brings back what a command changed in the other machine's copy:
+// pullMade brings back what commands made in the other machine's copy, and
+// tells it that it arrived.
+func (e *Envs) pullMade(ctx context.Context, addr, ws, work string, m made) error {
+	for p, was := range m.Gone {
+		full, err := safeJoin(e.Local, p)
+		if err != nil {
+			continue
+		}
+		// One that was changed here in the meantime is not the one removed there.
+		if now, ok := fileAt(full); ok && now.same(was) {
+			os.Remove(full)
+		}
+	}
+	var want []string
+	for p := range m.Files {
+		want = append(want, p)
+	}
+	if err := e.fetchMirror(ctx, addr, ws, want); err != nil {
+		return err
+	}
+	resp, err := e.post(ctx, addr, "/mirror/done", mirrorDone{WS: ws, Work: work, Made: m})
+	if err != nil {
+		return err
+	}
+	return resp.Body.Close()
+}
+
+// pullMirror asks an axon too old to tell what a command made; it brings back what a command changed in the other machine's copy:
 // new and changed files, and files it removed.
 func (e *Envs) pullMirror(ctx context.Context, addr, ws string, before map[string]mirrorFile) error {
-	remote, err := e.mirrorManifest(ctx, addr, ws)
+	remote, err := e.mirrorManifest(ctx, addr, ws, "")
 	if err != nil {
 		return err
 	}
 	var want []string
 	for p, f := range remote {
-		if before[p] != f {
+		if b, ok := before[p]; !ok || !b.same(f) {
 			want = append(want, p)
 		}
 	}
@@ -359,6 +427,11 @@ func (e *Envs) pullMirror(ctx context.Context, addr, ws string, before map[strin
 			}
 		}
 	}
+	return e.fetchMirror(ctx, addr, ws, want)
+}
+
+// fetchMirror copies files of the other machine's copy into this project.
+func (e *Envs) fetchMirror(ctx context.Context, addr, ws string, want []string) error {
 	if len(want) == 0 {
 		return nil
 	}
@@ -373,7 +446,7 @@ func (e *Envs) pullMirror(ctx context.Context, addr, ws string, before map[strin
 		return err
 	}
 	defer resp.Body.Close()
-	_, err = readTar(resp.Body, e.Local)
+	_, err = readTar(resp.Body, e.Local, nil)
 	return err
 }
 

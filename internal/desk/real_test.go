@@ -78,6 +78,16 @@ func TestRealDesktop(t *testing.T) {
 			}
 			return
 		}
+		// A busy machine takes a while to open it.
+		for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
+			list, err := d.ListWindows()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := findWindow(list, title); err == nil {
+				break
+			}
+		}
 		if w, err := d.FocusWindow(title); err != nil || !w.Active {
 			t.Fatalf("focus: %+v %v", w, err)
 		}

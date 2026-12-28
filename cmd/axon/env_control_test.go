@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/atakang7/axon/v2"
 	"github.com/atakang7/axon/v2/internal/control"
 	"github.com/atakang7/axon/v2/internal/cycle"
+	"github.com/atakang7/axon/v2/internal/daemon"
 	"github.com/atakang7/axon/v2/internal/fleet"
 )
 
@@ -46,7 +46,7 @@ func startEnvServer(t *testing.T, stateDir string, workers control.WorkerFactory
 	t.Helper()
 	opts := envFlags{name: "here", folder: t.TempDir()}
 	mgr, cycles := newEnvControl(opts, workers, stateDir)
-	srv := httptest.NewServer((&axon.EnvDaemon{Name: opts.name, Folder: opts.folder, Control: mgr}).Handler())
+	srv := httptest.NewServer((&daemon.Daemon{Name: opts.name, Folder: opts.folder, Control: mgr}).Handler())
 	t.Cleanup(func() { srv.Close(); _ = mgr.Stop(context.Background(), "all") })
 	return srv, cycles
 }

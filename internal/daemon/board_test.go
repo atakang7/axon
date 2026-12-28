@@ -1,4 +1,4 @@
-package axon
+package daemon
 
 import (
 	"net/http/httptest"
@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/atakang7/axon/v2/internal/control"
 	"github.com/atakang7/axon/v2/internal/persona"
 	"github.com/atakang7/axon/v2/internal/stream"
 )
@@ -14,7 +15,7 @@ import (
 // A website open in the user's browser shares the machine's trusted address;
 // it must still not be able to run anything.
 func TestEnvRefusesOtherWebsites(t *testing.T) {
-	d := &EnvDaemon{Name: "box"}
+	d := &Daemon{Name: "box"}
 	for _, c := range []struct {
 		host, origin, from string
 		want               int
@@ -48,7 +49,7 @@ func TestEnvProjectsAndDossier(t *testing.T) {
 		os.MkdirAll(filepath.Join(home, p), 0o755)
 	}
 	dir := t.TempDir()
-	d := &EnvDaemon{Name: "box", Folder: home, Dossier: persona.LoadDossier(stream.Open(filepath.Join(dir, "stream")), dir)}
+	d := &Daemon{Name: "box", Folder: home, Dossier: persona.LoadDossier(stream.Open(filepath.Join(dir, "stream")), dir)}
 	call := func(method, path, body string) (int, string) {
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
 		req.Host, req.RemoteAddr = "localhost:19336", "127.0.0.1:5"
@@ -60,11 +61,8 @@ func TestEnvProjectsAndDossier(t *testing.T) {
 		t.Errorf("projects: %s", body)
 	}
 	// What the companion says about a project comes from here too.
-	web := filepath.Join(home, "projects", "web")
-	os.MkdirAll(filepath.Join(web, ".git"), 0o755)
-	os.WriteFile(filepath.Join(web, ".git", "HEAD"), []byte("ref: refs/heads/dark\n"), 0o644)
-	os.WriteFile(filepath.Join(web, "go.mod"), []byte("module web\n"), 0o644)
-	if p := d.projects(); len(p) != 1 || p[0].Branch != "dark" || len(p[0].Stack) != 1 || p[0].Stack[0] != "go" || p[0].Updated.IsZero() {
+	d.ProjectAt = func(at string) control.Project { return control.Project{Name: filepath.Base(at), Branch: "dark"} }
+	if p := d.projects(); len(p) != 1 || p[0].Name != "web" || p[0].Branch != "dark" {
 		t.Errorf("projects: %+v", p)
 	}
 

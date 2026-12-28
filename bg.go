@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/proctree"
 )
 
 type bgShell struct {
@@ -24,7 +26,7 @@ type bgShell struct {
 	LogPath   string
 
 	cmd     *exec.Cmd
-	group   *processGroup
+	group   *proctree.Group
 	logFile *os.File
 	doneCh  chan struct{}
 
@@ -107,7 +109,7 @@ func (r *BackgroundShells) start(command, workdir string) (*bgShell, error) {
 
 	// New process group so we can SIGTERM the whole tree (servers often
 	// spawn children — killing only the shell leaves them orphaned).
-	group, err := startManagedProcess(cmd)
+	group, err := proctree.Start(cmd)
 	if err != nil {
 		if dn != nil {
 			_ = dn.Close()
@@ -148,7 +150,7 @@ func (r *BackgroundShells) start(command, workdir string) (*bgShell, error) {
 func (s *bgShell) wait() { s.finish(s.cmd.Wait()) }
 
 func (s *bgShell) finish(err error) {
-	s.group.close()
+	s.group.Close()
 	if errors.Is(err, exec.ErrWaitDelay) {
 		err = nil
 	}
@@ -351,14 +353,14 @@ func (s *bgShell) kill(grace time.Duration) error {
 	}
 
 	s.mu.Unlock()
-	_ = s.group.terminate(false)
+	_ = s.group.Terminate(false)
 
 	select {
 	case <-s.doneCh:
 		return nil
 
 	case <-time.After(grace):
-		_ = s.group.terminate(true)
+		_ = s.group.Terminate(true)
 		select {
 		case <-s.doneCh:
 			return nil
@@ -370,7 +372,7 @@ func (s *bgShell) kill(grace time.Duration) error {
 
 // adopt moves a running foreground command into the background: its output so
 // far is returned and written to the log, and later output goes to the log.
-func (r *BackgroundShells) adopt(command, workdir string, cmd *exec.Cmd, group *processGroup, done <-chan error, buf *tailBuf) (*bgShell, string, error) {
+func (r *BackgroundShells) adopt(command, workdir string, cmd *exec.Cmd, group *proctree.Group, done <-chan error, buf *tailBuf) (*bgShell, string, error) {
 	r.mu.Lock()
 	r.next++
 	id := fmt.Sprintf("bash_%d", r.next)
