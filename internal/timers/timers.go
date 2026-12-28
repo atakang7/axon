@@ -238,12 +238,14 @@ func (s *Store) SetEvery(_ context.Context, d time.Duration, label, every string
 	return t, nil
 }
 
-func (s *Store) keep(t Timer) error {
-	until := t.FiresAt.Add(grace(t))
+func (s *Store) keep(t Timer) error { return s.in.SayUntil(prefix+t.ID, t, kept(t)) }
+
+// kept is when nobody needs to know of a timer any more.
+func kept(t Timer) time.Time {
 	if t.Every != "" {
-		until = t.FiresAt.Add(10 * longest) // until it is cancelled
+		return t.FiresAt.Add(10 * longest) // until it is cancelled
 	}
-	return s.in.SayUntil(prefix+t.ID, t, until)
+	return t.FiresAt.Add(grace(t))
 }
 
 // grace is how long after its time a timer is still told, when no machine was on
@@ -262,17 +264,18 @@ func grace(t Timer) time.Duration {
 	return 28 * 24 * time.Hour
 }
 
-// told is a timer somebody heard: it is over, or waits for its next time.
+// told is a timer somebody heard: it is over, or waits for its next time. That
+// is so also while it can't be written down, or it would never ring again.
 func (s *Store) told(t Timer) {
 	if !s.Still(t) {
 		return
 	}
 	if t.Every == "" {
-		_ = s.over(t)
+		s.in.Drop(prefix+t.ID, gone(t))
 		return
 	}
 	t.FiresAt = Next(t.FiresAt, s.now(), t.Every)
-	_ = s.keep(t)
+	s.in.KeepUntil(prefix+t.ID, t, kept(t))
 }
 
 // Still says whether this ringing is to be told: the timer was not cancelled or
@@ -348,12 +351,14 @@ func (s *Store) Move(ctx context.Context, id string, d time.Duration) (Timer, bo
 }
 
 // over ends a timer, on every machine that may still ring it.
-func (s *Store) over(t Timer) error {
-	until := t.FiresAt.Add(grace(t))
+func (s *Store) over(t Timer) error { return s.in.Forget(prefix+t.ID, gone(t)) }
+
+// gone is when no machine can still ring a timer that is over.
+func gone(t Timer) time.Time {
 	if t.Every != "" {
-		until = t.FiresAt.Add(longest) // a machine that was off that long may still have it
+		return t.FiresAt.Add(longest) // a machine that was off that long may still have it
 	}
-	return s.in.Forget(prefix+t.ID, until)
+	return t.FiresAt.Add(grace(t))
 }
 
 // Run calls ring once for each timer that runs out, until ctx ends. The timer

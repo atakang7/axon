@@ -159,7 +159,7 @@ type bridgeFakeModel struct {
 }
 
 func (m *bridgeFakeModel) Complete(ctx context.Context, req Request) (*axon.Msg, error) {
-	if m.blockNext.Swap(false) {
+	if len(req.Tools) > 0 && m.blockNext.Swap(false) { // the turn, not the naming of the session beside it
 		if m.started != nil {
 			close(m.started)
 		}

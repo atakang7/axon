@@ -149,12 +149,21 @@ func (s *Stream) KeepUntil(key string, value any, until time.Time) {
 	if err != nil {
 		return
 	}
+	s.keep(Signal{Key: key, Value: raw, Until: until})
+}
+
+// Drop is Forget the way Keep is Say: it is gone here at once, also while the
+// file can't be written.
+func (s *Stream) Drop(key string, until time.Time) {
+	s.keep(Signal{Key: key, Gone: true, Until: until})
+}
+
+func (s *Stream) keep(n Signal) {
 	defer s.tell()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	n := Signal{Key: key, Value: raw, Until: until}
 	if s.write(n) != nil {
-		n.At = s.after(s.known[key])
+		n.At = s.after(s.known[n.Key])
 		s.know(n)
 		s.owe(n)
 	}

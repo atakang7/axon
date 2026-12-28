@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -46,4 +47,18 @@ func TestTheNewestWishAboutQuietHolds(t *testing.T) {
 	saveVoicePrefs(voicePrefs{Style: "dry"})
 	meet()
 	is(voicePrefs{Style: "dry"})
+}
+
+// Axon says "I'll be quiet", so it is, also while that can't be written.
+func TestQuietHoldsWhileNothingCanBeWritten(t *testing.T) {
+	freshHome(t)
+	saveVoicePrefs(voicePrefs{Style: "dry"})
+	file := filepath.Join(filepath.Dir(voiceDir()), "stream")
+	if err := errors.Join(os.Rename(file, file+".aside"), os.Mkdir(file, 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	saveVoicePrefs(voicePrefs{NotificationsMuted: true, Style: "dry"})
+	if got := loadVoicePrefs(); got != (voicePrefs{true, "dry"}) {
+		t.Fatalf("it holds %+v", got)
+	}
 }

@@ -181,7 +181,7 @@ func (r *Router) Told(id int64, reached bool) {
 		return
 	}
 	if k := n.key(); k != "" {
-		_ = r.known.Forget(k, time.Now().Add(keepTold))
+		r.known.Drop(k, time.Now().Add(keepTold))
 	}
 	n.late = true
 	r.publish(n)

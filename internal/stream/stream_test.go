@@ -225,6 +225,9 @@ func TestWhatCannotBeWrittenIsKeptInMindAndWrittenLater(t *testing.T) {
 	if err := s.Say("a", "one"); err != nil {
 		t.Fatal(err)
 	}
+	if err := s.Say("e", "five"); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Rename(file, file+".aside"); err != nil {
 		t.Fatal(err)
 	}
@@ -234,19 +237,24 @@ func TestWhatCannotBeWrittenIsKeptInMindAndWrittenLater(t *testing.T) {
 	s.Keep("b", "first")
 	s.Keep("b", "two")
 	s.Keep("c", "three")
+	s.Drop("e", time.Time{})
 	if s.Say("d", "four") == nil {
 		t.Error("Say said it was written")
 	}
-	if text(s, "a") != "one" || text(s, "b") != "two" || text(s, "c") != "three" || text(s, "d") != "" {
+	if text(s, "a") != "one" || text(s, "b") != "two" || text(s, "c") != "three" || text(s, "d") != "" || text(s, "e") != "" {
 		t.Fatalf("while it can't write, it knows %q %q %q %q", text(s, "a"), text(s, "b"), text(s, "c"), text(s, "d"))
 	}
 	time.Sleep(3 * owedEvery) // it tries in vain
-	if err := errors.Join(os.Remove(file), os.Rename(file+".aside", file)); err != nil {
+	s.mu.Lock()               // or it writes a new file in between, and the old one replaces that
+	err := errors.Join(os.Remove(file), os.Rename(file+".aside", file))
+	s.mu.Unlock()
+	if err != nil {
 		t.Fatal(err)
 	}
 	for end := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
-		again := Open(file)
-		if text(again, "a") == "one" && text(again, "b") == "two" && text(again, "c") == "three" {
+		again := New() // as another process reads it
+		again.file = file
+		if text(again, "a") == "one" && text(again, "b") == "two" && text(again, "c") == "three" && text(again, "e") == "" {
 			break
 		}
 		if time.Now().After(end) {

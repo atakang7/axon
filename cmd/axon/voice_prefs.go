@@ -33,8 +33,8 @@ func loadVoicePrefs() (p voicePrefs) {
 }
 
 func saveVoicePrefs(p voicePrefs) {
-	_ = known().Say(quietKey, p.NotificationsMuted)
-	_ = known().Say(styleKey, p.Style)
+	known().Keep(quietKey, p.NotificationsMuted)
+	known().Keep(styleKey, p.Style)
 }
 
 // quiet is true when the user wants to hear only what they asked to be told.
