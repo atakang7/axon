@@ -26,6 +26,7 @@ import (
 
 	"github.com/atakang7/axon/v2"
 
+	"github.com/atakang7/axon/v2/internal/bridge"
 	"github.com/atakang7/axon/v2/internal/config"
 	"github.com/atakang7/axon/v2/internal/daemon"
 	"github.com/atakang7/axon/v2/internal/persona"
@@ -272,6 +273,11 @@ func run() error {
 		Cwd:              cwd,
 	})
 
+	if *stdioMode || *acpMode {
+		// An editor that is gone is a failed write, not the end of the program:
+		// the talk is still to be put away. Programs we start are not affected.
+		signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
+	}
 	if *stdioMode {
 		return runEditorBridge(cfg, settings, model, side, trace)
 	}
@@ -297,12 +303,12 @@ func runInteractive(cfg config.Config, settings axon.Settings, model axon.Model,
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 
-	bridge := &ui.Bridge{}
+	screen := &ui.Bridge{}
 
 	// Unbounded: a human is watching, and Ctrl-C ends a turn that has lost
 	// its way. See maxIterationsOnce for why -prompt is not given the same
 	// freedom.
-	agent, err := newAgent(cfg, settings, model, side, fanOut(bridge.Emit, trace.Emit), 0)
+	agent, err := newAgent(cfg, settings, model, side, fanOut(screen.Emit, trace.Emit), 0)
 	if err != nil {
 		return err
 	}
@@ -318,14 +324,14 @@ func runInteractive(cfg config.Config, settings axon.Settings, model axon.Model,
 
 	go func() {
 		if o := findEnvOffer(ctx); len(o.Others) > 0 {
-			bridge.Notice(o.String())
+			screen.Notice(o.String())
 		}
 	}()
 
 	voiceCtx, stopVoice := context.WithCancel(ctx)
 	defer stopVoice()
 	var voiceBusy atomic.Bool
-	fromVoice := make(chan voiceRequest)
+	fromVoice := make(chan bridge.Spoken)
 	stopInbox := watchVoiceInbox(voiceCtx, func() voicePresence {
 		cwd, _ := os.Getwd()
 		return voicePresence{
@@ -342,7 +348,7 @@ func runInteractive(cfg config.Config, settings axon.Settings, model axon.Model,
 			case <-voiceCtx.Done():
 				return
 			case req := <-fromVoice:
-				for !bridge.Say(req.Text, req.begun) { // the screen is not up yet
+				for !screen.Say(req.Text, req.Begun) { // the screen is not up yet
 					select {
 					case <-voiceCtx.Done():
 						return
@@ -356,7 +362,7 @@ func runInteractive(cfg config.Config, settings axon.Settings, model axon.Model,
 	if os.Getenv("AXON_NO_AUTO_UPDATE") != "1" && version != "dev" {
 		ticker := time.NewTicker(releaseCheckEvery)
 		defer ticker.Stop()
-		go watchReleases(ctx, ticker.C, bridge.Notice, installUpdate)
+		go watchReleases(ctx, ticker.C, screen.Notice, installUpdate)
 	}
 
 	prefs := loadModelPrefs()
@@ -380,9 +386,9 @@ func runInteractive(cfg config.Config, settings axon.Settings, model axon.Model,
 		return nextSettings, nil
 	}
 
-	return runUI(ctx, bridge, ui.Options{
-		Update:       func() { go func() { bridge.Notice(installUpdate()) }() },
-		Env:          func(arg string) { go func() { bridge.Notice(envCommand(arg)) }() },
+	return runUI(ctx, screen, ui.Options{
+		Update:       func() { go func() { screen.Notice(installUpdate()) }() },
+		Env:          func(arg string) { go func() { screen.Notice(envCommand(arg)) }() },
 		OnBusy:       voiceBusy.Store,
 		Agent:        agent,
 		Context:      ctx,

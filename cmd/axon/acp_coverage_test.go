@@ -174,9 +174,8 @@ func TestACPServeLoopEdges(t *testing.T) {
 func TestACPWriteDefaultsToStdout(t *testing.T) {
 	stdout, _ := captureStdout(t, func() {
 		_ = (&acpServer{}).write(map[string]int{"a": 1})
-		(&editorBridge{}).write(map[string]int{"b": 2})
 	})
-	if !strings.Contains(stdout, `"a":1`) || !strings.Contains(stdout, `"b":2`) {
+	if !strings.Contains(stdout, `"a":1`) {
 		t.Errorf("stdout = %q", stdout)
 	}
 }

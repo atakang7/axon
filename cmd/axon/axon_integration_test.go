@@ -122,7 +122,7 @@ func TestEditorHistoryNilSafeAndTruncation(t *testing.T) {
 	}
 }
 
-func TestFavoriteModelsAndStepInput(t *testing.T) {
+func TestFavoriteModels(t *testing.T) {
 	catalog := []catalogModel{
 		{ID: "a/1", Name: "Model A"},
 		{ID: "b/2", Name: "Model B"},
@@ -130,26 +130,6 @@ func TestFavoriteModelsAndStepInput(t *testing.T) {
 	favs := favoriteModels(catalog, []string{"b/2", "missing/3"})
 	if len(favs) != 2 || favs[0].Name != "Model B" || favs[1].Name != "missing/3" {
 		t.Fatalf("unexpected favoriteModels: %+v", favs)
-	}
-
-	dir := t.TempDir()
-	img := filepath.Join(dir, "pic.png")
-	txt := filepath.Join(dir, "note.txt")
-	_ = os.WriteFile(img, []byte("png"), 0o644)
-	_ = os.WriteFile(txt, []byte("hi"), 0o644)
-
-	text, images, err := stepInput(editorRequest{Images: []string{img}})
-	if err != nil || text != "Inspect the attached image." || len(images) != 1 {
-		t.Fatalf("image-only stepInput = (%q, %v, %v)", text, images, err)
-	}
-
-	text, _, err = stepInput(editorRequest{Text: "check", Files: []string{txt}})
-	if err != nil || !strings.Contains(text, "Attached files:") || !strings.Contains(text, "note.txt") {
-		t.Fatalf("file stepInput = (%q, %v)", text, err)
-	}
-
-	if _, _, err := stepInput(editorRequest{Images: []string{dir}}); err == nil {
-		t.Fatal("expected error when image path is a directory")
 	}
 }
 

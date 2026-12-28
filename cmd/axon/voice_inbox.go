@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/internal/atomicfile"
+	"github.com/atakang7/axon/v2/internal/bridge"
 
 	axon "github.com/atakang7/axon/v2"
 )
@@ -27,11 +28,6 @@ type voicePresence struct {
 	Busy  bool   `json:"busy"`
 }
 
-type voiceRequest struct {
-	Text  string `json:"text"`
-	begun func() // its turn started: it need not be kept any more
-}
-
 func voiceDir() string { return filepath.Join(filepath.Dir(axon.EnvPath()), "voice") }
 
 func voicePath(pid int, suffix string) string {
@@ -41,7 +37,7 @@ func voicePath(pid int, suffix string) string {
 // watchVoiceInbox keeps this process's presence current and sends each
 // request it finds to out while idle() holds. The returned stop ends it and
 // comes back once its files are gone.
-func watchVoiceInbox(ctx context.Context, presence func() voicePresence, out chan<- voiceRequest) (stop func()) {
+func watchVoiceInbox(ctx context.Context, presence func() voicePresence, out chan<- bridge.Spoken) (stop func()) {
 	ctx, cancel := context.WithCancel(ctx)
 	gone := make(chan struct{})
 	go func() {
@@ -54,7 +50,7 @@ func watchVoiceInbox(ctx context.Context, presence func() voicePresence, out cha
 	}
 }
 
-func voiceInbox(ctx context.Context, presence func() voicePresence, out chan<- voiceRequest) {
+func voiceInbox(ctx context.Context, presence func() voicePresence, out chan<- bridge.Spoken) {
 	_ = os.MkdirAll(voiceDir(), 0o700)
 	pid := os.Getpid()
 	me, in := voicePath(pid, ".json"), voicePath(pid, ".in.json")
@@ -62,7 +58,7 @@ func voiceInbox(ctx context.Context, presence func() voicePresence, out chan<- v
 	t := time.NewTicker(300 * time.Millisecond)
 	defer t.Stop()
 	var last []byte
-	var waiting []voiceRequest
+	var waiting []bridge.Spoken
 	for {
 		p := presence()
 		if data, _ := json.Marshal(p); string(data) != string(last) {
@@ -73,17 +69,17 @@ func voiceInbox(ctx context.Context, presence func() voicePresence, out chan<- v
 		// Moved, so that the next one has room. A file still held is taken next time.
 		kept := voicePath(pid, fmt.Sprintf(".said-%d.json", time.Now().UnixNano()))
 		if os.Rename(in, kept) == nil {
-			var r voiceRequest
+			var r bridge.Spoken
 			data, err := atomicfile.Read(kept)
 			if err == nil && (json.Unmarshal(data, &r) != nil || r.Text == "") {
 				os.Remove(kept)
 			} else if err == nil {
-				r.begun = func() { os.Remove(kept) }
+				r.Begun = func() { os.Remove(kept) }
 				waiting = append(waiting, r)
 			}
 		}
-		var next voiceRequest
-		var give chan<- voiceRequest
+		var next bridge.Spoken
+		var give chan<- bridge.Spoken
 		if len(waiting) > 0 {
 			next, give = waiting[0], out
 		}

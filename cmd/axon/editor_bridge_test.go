@@ -1,43 +1,12 @@
 package main
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/atakang7/axon/v2"
 )
-
-// A step's images reach the agent as absolute paths and its files are listed
-// after the prompt; an unreadable attachment fails the step instead of being
-// dropped.
-func TestStepInputAttachments(t *testing.T) {
-	dir := t.TempDir()
-	img := filepath.Join(dir, "a.png")
-	doc := filepath.Join(dir, "notes.txt")
-	for _, p := range []string{img, doc} {
-		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	text, images, err := stepInput(editorRequest{Text: "look", Images: []string{img}, Files: []string{doc}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(images) != 1 || images[0] != img {
-		t.Fatalf("images = %v", images)
-	}
-	if !strings.HasPrefix(text, "look\n\nAttached files:\n- ") || !strings.Contains(text, doc) {
-		t.Fatalf("text = %q", text)
-	}
-	if _, _, err := stepInput(editorRequest{Text: "x", Images: []string{filepath.Join(dir, "gone.png")}}); err == nil {
-		t.Fatal("a missing image was accepted")
-	}
-	if _, _, err := stepInput(editorRequest{Text: "x", Files: []string{filepath.Join(dir, "gone.txt")}}); err == nil {
-		t.Fatal("a missing file was accepted")
-	}
-}
 
 // history carries the conversation, attachments and plan, not the system
 // prompt, and cuts long tool results.

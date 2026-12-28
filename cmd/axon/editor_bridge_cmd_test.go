@@ -64,7 +64,7 @@ func TestEditorBridgeCommandRollbackOnFailure(t *testing.T) {
 	}
 
 	// select_model with unknown provider must fail AND leave prefs unchanged
-	err := b.command(editorRequest{Type: "select_model", Provider: "no-such-provider", Model: "bad"})
+	_, err := b.command(editorRequest{Type: "select_model", Provider: "no-such-provider", Model: "bad"})
 	if err == nil {
 		t.Fatalf("expected error for unknown provider")
 	}
@@ -73,7 +73,7 @@ func TestEditorBridgeCommandRollbackOnFailure(t *testing.T) {
 	}
 
 	// Invalid reasoning effort must fail without mutating prefs or settings
-	err = b.command(editorRequest{Type: "set_reasoning_effort", ReasoningEffort: "invalid-level"})
+	_, err = b.command(editorRequest{Type: "set_reasoning_effort", ReasoningEffort: "invalid-level"})
 	if err == nil {
 		t.Fatalf("expected error for invalid reasoning effort")
 	}

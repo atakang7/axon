@@ -2,43 +2,36 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
-	"sync"
 
 	"github.com/atakang7/axon/v2"
+	"github.com/atakang7/axon/v2/internal/bridge"
 	"github.com/atakang7/axon/v2/internal/config"
-	"github.com/atakang7/axon/v2/internal/netx"
 	"github.com/atakang7/axon/v2/internal/ui"
 )
 
-// editorBridge implements the NDJSON contract used by extension-v2.js.
-// Agent/session mutations are serialized; cancel remains available during Step.
+// editorBridge is what stands behind an editor's window: the agent and the
+// user's choices for it. The line itself is internal/bridge's.
 type editorBridge struct {
-	mu       sync.Mutex
-	out      sync.Mutex
-	outW     io.Writer
-	wg       sync.WaitGroup
+	conn     *bridge.Conn
 	agent    *axon.Agent
 	cfg      config.Config
 	settings axon.Settings
 	trace    *ui.TraceLog
-	busy     bool
-	cancel   context.CancelFunc
 	// prefs are the editor's model choices; route is the provider tag the
 	// current model is routed to ("" lets OpenRouter route).
-	prefs modelPrefs
-	route string
-	// reply is a command's payload, sent with its response.
-	reply any
+	prefs  modelPrefs
+	route  string
+	client axon.Model // the main model as it is now
 }
+
+// editorRequest is what a request can hold beside what every one has.
 type editorRequest struct {
-	ID       string `json:"id"`
 	Type     string `json:"type"`
-	Text     string `json:"text"`
 	Path     string `json:"path"`
 	Provider string `json:"provider"`
 	Model    string `json:"model"`
@@ -60,21 +53,8 @@ type editorRequest struct {
 	ProviderSort     *string  `json:"provider_sort,omitempty"`
 	ProviderZDR      *bool    `json:"provider_zdr,omitempty"`
 	MiddleOut        *bool    `json:"middle_out,omitempty"`
-	// Images and Files are attachments to a step: images go to the model as
-	// image parts, files as paths it can read.
-	Images []string `json:"images"`
-	Files  []string `json:"files"`
 }
 
-func (b *editorBridge) write(v any) {
-	b.out.Lock()
-	defer b.out.Unlock()
-	w := b.outW
-	if w == nil {
-		w = os.Stdout
-	}
-	_ = json.NewEncoder(w).Encode(v)
-}
 func (b *editorBridge) emit(ctx context.Context, e axon.Event) {
 	ev := map[string]any{"kind": e.Kind.String(), "turn": e.Turn, "time": e.Time, "text": e.Text, "tool": e.Tool, "prune": e.Prune, "usage": e.Usage, "session": e.Session}
 	if e.Err != nil {
@@ -85,11 +65,10 @@ func (b *editorBridge) emit(ctx context.Context, e axon.Event) {
 	if e.Kind == axon.KindToolResult && e.Tool != nil && e.Tool.Name == "todo_write" && b.agent != nil && b.agent.Session() != nil {
 		ev["todos"] = append([]axon.Todo{}, b.agent.Session().Todos...)
 	}
-	b.write(map[string]any{"type": "event", "event": ev})
+	b.conn.Send(map[string]any{"type": "event", "event": ev})
 }
 
-// Called with mu held and only while Step is idle.
-func (b *editorBridge) state() map[string]any {
+func (b *editorBridge) state() any {
 	s := b.agent.Session()
 	session := map[string]any{"id": s.ID, "path": s.Path(), "cwd": s.Cwd, "title": s.Title, "turn": s.Turn, "messages": len(s.Messages), "edits": s.Edits, "task": s.CurrentTask}
 	providers := map[string][]string{}
@@ -111,7 +90,7 @@ func (b *editorBridge) state() map[string]any {
 	return map[string]any{"provider": b.cfg.Provider, "model": b.cfg.ModelName, "pruner_provider": b.cfg.Pruner.Provider, "pruner_model": b.cfg.Pruner.Model, "explorer_provider": b.cfg.Explorer.Provider, "explorer_model": b.cfg.Explorer.Model, "explorer_models": b.cfg.Explorer.Models,
 		"prune_mode": b.settings.Pruner.Mode, "checkpoint_tokens": b.settings.Pruner.Trigger(b.settings.Model.Limit()), "checkpoints": len(s.Checkpoints),
 		"context_limit": b.settings.Model.Limit().Resolved(),
-		"providers":     providers, "session": session, "session_items": sessions, "busy": b.busy, "usage": map[string]any{"prompt": s.PromptTokens, "completion": s.CompletionTokens, "cost": s.Cost, "cached": s.CachedTokens, "requests": s.Requests, "explorer": s.ExplorerTokens}, "goal": s.ActiveGoalView(), "todos": todosOf(s),
+		"providers":     providers, "session": session, "session_items": sessions, "busy": false, "usage": map[string]any{"prompt": s.PromptTokens, "completion": s.CompletionTokens, "cost": s.Cost, "cached": s.CachedTokens, "requests": s.Requests, "explorer": s.ExplorerTokens}, "goal": s.ActiveGoalView(), "todos": todosOf(s),
 		"favorites": b.prefs.Favorites, "route": b.route, "route_chosen": b.prefs.routeFor(b.cfg.ModelName) != "", "openrouter": isOpenRouterEndpoint(b.settings, b.cfg.Provider),
 		"reasoning_effort":  b.settings.Model.ReasoningEffort,
 		"exclude_reasoning": b.settings.Model.ExcludeReasoning,
@@ -129,26 +108,12 @@ func (b *editorBridge) state() map[string]any {
 		"maximizer":         b.prefs.Maximizer,
 		"mentor_available":  discoverMentorServer("") != nil}
 }
-func (b *editorBridge) respond(r editorRequest, err error) {
-	v := map[string]any{"type": "response", "id": r.ID, "ok": err == nil}
-	if err != nil {
-		v["error"] = err.Error()
-	}
-	if b.reply != nil {
-		v["data"] = b.reply
-		b.reply = nil
-	}
-	if !b.busy {
-		v["state"] = b.state()
-	}
-	b.write(v)
-}
 func runEditorBridge(cfg config.Config, settings axon.Settings, model axon.Model, side sideModels, trace *ui.TraceLog) error {
 	return runEditorBridgeWithIO(os.Stdin, os.Stdout, cfg, settings, model, side, trace)
 }
 
 func runEditorBridgeWithIO(in io.Reader, out io.Writer, cfg config.Config, settings axon.Settings, model axon.Model, side sideModels, trace *ui.TraceLog) error {
-	b := &editorBridge{outW: out, cfg: cfg, settings: settings, trace: trace, prefs: loadModelPrefs()}
+	b := &editorBridge{conn: bridge.New(in, out), cfg: cfg, settings: settings, trace: trace, prefs: loadModelPrefs(), client: trace.Wiretap("main", model)}
 	if e, ok := settings.Providers[cfg.Provider]; ok {
 		b.route = e.Models[cfg.ModelName].Route // applied at startup by run
 	}
@@ -171,189 +136,116 @@ func runEditorBridgeWithIO(in io.Reader, out io.Writer, cfg config.Config, setti
 		stopLive(final)
 		syncer.close(final)
 	}()
-	b.write(map[string]any{"type": "ready", "state": b.state()})
+	b.conn.Send(map[string]any{"type": "ready", "state": b.state()})
 	for _, w := range cfg.Warnings {
-		b.write(map[string]any{"type": "notice", "text": w})
+		b.conn.Notice(w)
 	}
-	scanner := netx.Lines(in)
-	lines := make(chan []byte)
-	go func() {
-		defer close(lines)
-		for scanner.Scan() {
-			lines <- append([]byte(nil), scanner.Bytes()...)
-		}
-	}()
-	fromVoice := make(chan voiceRequest)
+	spoken := make(chan bridge.Spoken)
 	stopVoice := watchVoiceInbox(context.Background(), func() voicePresence {
-		b.mu.Lock()
-		busy := b.busy
-		b.mu.Unlock()
 		cwd, _ := os.Getwd()
-		return voicePresence{PID: os.Getpid(), Cwd: cwd, Topic: sessionTopic(b.agent.SessionPath(), cwd), Busy: busy}
-	}, fromVoice)
+		return voicePresence{PID: os.Getpid(), Cwd: cwd, Topic: sessionTopic(b.agent.SessionPath(), cwd), Busy: b.conn.Busy()}
+	}, spoken)
 	defer stopVoice()
-	free := make(chan struct{}, 1) // a turn ended
-	for {
-		var r editorRequest
-		b.mu.Lock()
-		voice := fromVoice
-		if b.busy {
-			voice = nil // a spoken request waits for the turn to end
-		}
-		b.mu.Unlock()
-		select {
-		case <-free:
-			continue
-		case line, ok := <-lines:
-			if !ok {
-				goto done
+	return b.conn.Serve(bridge.Host{
+		State:  b.state,
+		Spoken: spoken,
+		After:  func() { syncer.turnDone(b.agent.SessionPath()) },
+		Do: func(q bridge.Request) (any, error) {
+			var r editorRequest
+			if err := q.Into(&r); err != nil {
+				return nil, err
 			}
-			if err := json.Unmarshal(line, &r); err != nil {
-				b.write(map[string]any{"type": "notice", "text": "Invalid JSON request"})
-				continue
+			return b.command(r)
+		},
+		Step: func(ctx context.Context, t bridge.Turn) error {
+			_, err := b.agent.StepWithImages(ctx, t.Text, t.Images)
+			if errors.Is(err, axon.ErrInterrupted) {
+				return context.Canceled
 			}
-		case req := <-voice:
-			req.begun()
-			r = editorRequest{Type: "step", Text: req.Text}
-			b.write(map[string]any{"type": "notice", "text": "Axon Voice: " + req.Text})
-		}
-		b.mu.Lock()
-		if r.Type == "cancel" {
-			if b.cancel != nil {
-				b.cancel()
-			}
-			b.respond(r, nil)
-			b.mu.Unlock()
-			continue
-		}
-		if b.busy {
-			b.respond(r, errors.New("Stop the active turn before changing the session"))
-			b.mu.Unlock()
-			continue
-		}
-		if r.Type == "step" {
-			if r.Text == "" && len(r.Images) == 0 && len(r.Files) == 0 {
-				b.respond(r, errors.New("A prompt is required"))
-				b.mu.Unlock()
-				continue
-			}
-			text, images, err := stepInput(r)
-			if err != nil {
-				b.respond(r, err)
-				b.mu.Unlock()
-				continue
-			}
-			ctx, cancel := context.WithCancel(context.Background())
-			b.cancel = cancel
-			b.busy = true
-			b.respond(r, nil)
-			b.wg.Add(1)
-			go func() {
-				defer b.wg.Done()
-				defer cancel()
-				_, err := b.agent.StepWithImages(ctx, text, images)
-				b.mu.Lock()
-				defer b.mu.Unlock()
-				b.busy = false
-				b.cancel = nil
-				select {
-				case free <- struct{}{}:
-				default:
-				}
-				interrupted := errors.Is(err, axon.ErrInterrupted) || errors.Is(err, context.Canceled)
-				result := map[string]any{"type": "turn_complete", "ok": err == nil, "interrupted": interrupted, "state": b.state()}
-				if err != nil && !interrupted {
-					result["error"] = err.Error()
-				}
-				b.write(result)
-				syncer.turnDone(b.agent.SessionPath())
-			}()
-			b.mu.Unlock()
-			continue
-		}
-		err := b.command(r)
-		b.respond(r, err)
-		b.mu.Unlock()
-	}
-done:
-	b.mu.Lock()
-	if b.cancel != nil {
-		b.cancel()
-	}
-	b.mu.Unlock()
-	b.wg.Wait()
-	return scanner.Err()
+			return err
+		},
+	})
 }
-func (b *editorBridge) command(r editorRequest) error {
+
+// command does what the editor asks between turns. One that is refused leaves
+// the user's choices as they were.
+func (b *editorBridge) command(r editorRequest) (reply any, err error) {
 	// Another process (the CLI, a hand edit) may have changed models.json since
 	// this bridge started; every setter saves the whole file, so start from disk.
 	b.prefs = loadModelPrefs()
+	was := *b
+	defer func() {
+		if err == nil {
+			return
+		}
+		if b.client != was.client {
+			b.agent.SetModel(was.client)
+		}
+		*b = was
+	}()
 	switch r.Type {
 	case "context":
 		// The next request as the model will see it, block by block. Commands
 		// only run between turns, so the session is not being written to.
-		b.reply = b.agent.ContextSnapshot()
-		return nil
+		return b.agent.ContextSnapshot(), nil
 	case "get_state":
-		return nil
+		return nil, nil
 	case "history":
 		// The current session's log as recorded, for an editor that did not
 		// watch it happen.
-		b.reply = historyOf(b.agent.Session())
-		return nil
+		return historyOf(b.agent.Session()), nil
 	case "reset":
 		b.agent.Reset()
 		_ = b.agent.Session().Save() // the next message saves it too
-		return nil
+		return nil, nil
 	case "switch_session":
 		if err := b.agent.SwitchSession(r.Path); err != nil {
-			return err
+			return nil, err
 		}
 		_ = b.agent.Session().Save()
-		return nil
+		return nil, nil
 	case "change_cwd":
 		_, err := b.agent.Cd(r.Path)
-		return err
+		return nil, err
 	case "undo":
 		if _, ok := b.agent.Undo(); !ok {
-			return errors.New("No edit could be restored")
+			return nil, errors.New("No edit could be restored")
 		}
-		return nil
+		return nil, nil
 	case "set_prune_mode":
 		mode := axon.PruneMode(r.Mode)
 		if !mode.Valid() {
-			return errors.New("Invalid prune mode")
+			return nil, errors.New("Invalid prune mode")
 		}
 		b.agent.SetPruneMode(mode)
 		b.settings.Pruner.Mode = mode
-		return nil
+		return nil, nil
 	case "set_context_limit":
 		// The governor reads this every request, so the next one obeys it.
 		// Zero is a real choice — no ceiling — and is saved as 0, not removed.
 		if r.Tokens < 0 {
-			return errors.New("Context limit must be 0 (no limit) or a token count")
+			return nil, errors.New("Context limit must be 0 (no limit) or a token count")
 		}
 		if err := config.SaveContextLimit(r.Tokens); err != nil {
-			return err
+			return nil, err
 		}
 		b.agent.SetContextLimit(r.Tokens)
 		limit := r.Tokens
 		b.settings.Model.ContextLimit = &limit
-		return nil
+		return nil, nil
 	case "models":
 		models, err := loadCatalog(context.Background())
 		if err != nil {
-			return err
+			return nil, err
 		}
-		b.reply = map[string]any{"models": searchCatalog(models, r.Query, b.prefs.Favorites, 1000, r.Filter == "free"), "favorites": favoriteModels(models, b.prefs.Favorites), "free": freeModels(models)}
-		return nil
+		return map[string]any{"models": searchCatalog(models, r.Query, b.prefs.Favorites, 1000, r.Filter == "free"), "favorites": favoriteModels(models, b.prefs.Favorites), "free": freeModels(models)}, nil
 	case "favorite":
 		b.prefs.setFavorite(r.Model, r.On)
-		return saveModelPrefs(b.prefs)
+		return nil, saveModelPrefs(b.prefs)
 	case "set_browser":
 		on := r.On
 		b.prefs.Browser = &on
-		return saveModelPrefs(b.prefs)
+		return nil, saveModelPrefs(b.prefs)
 	case "set_mentor":
 		on := r.On
 		b.prefs.Mentor = &on
@@ -363,7 +255,7 @@ func (b *editorBridge) command(r editorRequest) error {
 		if r.Maximizer != nil {
 			b.prefs.Maximizer = *r.Maximizer
 		}
-		return saveModelPrefs(b.prefs)
+		return nil, saveModelPrefs(b.prefs)
 	case "endpoints":
 		model := r.Model
 		if model == "" {
@@ -371,50 +263,35 @@ func (b *editorBridge) command(r editorRequest) error {
 		}
 		eps, err := fetchEndpoints(context.Background(), model)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		u := profileOf(b.agent.Session())
 		// Ranking fills each endpoint's cost and eligibility for display only.
 		// It never picks one: the provider is the user's remembered choice.
 		rankEndpoints(eps, u)
-		b.reply = map[string]any{"model": model, "endpoints": eps, "route": b.route,
-			"profile": map[string]float64{"input": u.Input, "output": u.Output, "hit_rate": u.HitRate}}
-		return nil
+		return map[string]any{"model": model, "endpoints": eps, "route": b.route,
+			"profile": map[string]float64{"input": u.Input, "output": u.Output, "hit_rate": u.HitRate}}, nil
 	case "select_route":
-		prev := b.prefs
-		if b.prefs.Routes != nil {
-			cp := make(map[string]string, len(b.prefs.Routes))
-			for k, v := range b.prefs.Routes {
-				cp[k] = v
-			}
-			prev.Routes = cp
-		}
+		b.prefs.Routes = maps.Clone(b.prefs.Routes)
 		b.prefs.Provider = b.cfg.Provider
 		b.prefs.setRoute(b.cfg.ModelName, r.Route)
 		if err := b.useModel(b.cfg.Provider, b.cfg.ModelName); err != nil {
-			b.prefs = prev
-			return err
+			return nil, err
 		}
-		return saveModelPrefs(b.prefs)
+		return nil, saveModelPrefs(b.prefs)
 	case "set_reasoning_effort":
 		switch r.ReasoningEffort {
 		case "", "none", "minimal", "low", "medium", "high", "xhigh", "max":
 		default:
-			return fmt.Errorf("Invalid reasoning effort %q", r.ReasoningEffort)
+			return nil, fmt.Errorf("Invalid reasoning effort %q", r.ReasoningEffort)
 		}
-		prevEffort := b.prefs.ReasoningEffort
-		prevSetting := b.settings.Model.ReasoningEffort
 		b.prefs.ReasoningEffort = r.ReasoningEffort
 		b.settings.Model.ReasoningEffort = r.ReasoningEffort
 		if err := b.useModel(b.cfg.Provider, b.cfg.ModelName); err != nil {
-			b.prefs.ReasoningEffort = prevEffort
-			b.settings.Model.ReasoningEffort = prevSetting
-			return err
+			return nil, err
 		}
-		return saveModelPrefs(b.prefs)
+		return nil, saveModelPrefs(b.prefs)
 	case "set_openrouter_opts":
-		prevPrefs := b.prefs
-		prevModel := b.settings.Model
 		if r.WebSearch != nil {
 			b.prefs.WebSearch = *r.WebSearch
 			b.settings.Model.WebSearch = *r.WebSearch
@@ -429,7 +306,7 @@ func (b *editorBridge) command(r editorRequest) error {
 				b.prefs.Verbosity = *r.Verbosity
 				b.settings.Model.Verbosity = *r.Verbosity
 			default:
-				return fmt.Errorf("Invalid verbosity %q", *r.Verbosity)
+				return nil, fmt.Errorf("Invalid verbosity %q", *r.Verbosity)
 			}
 		}
 		if r.ClearTemp {
@@ -446,7 +323,7 @@ func (b *editorBridge) command(r editorRequest) error {
 				b.prefs.ProviderSort = *r.ProviderSort
 				b.settings.Model.ProviderSort = *r.ProviderSort
 			default:
-				return fmt.Errorf("Invalid provider sort %q", *r.ProviderSort)
+				return nil, fmt.Errorf("Invalid provider sort %q", *r.ProviderSort)
 			}
 		}
 		if r.ProviderZDR != nil {
@@ -458,33 +335,29 @@ func (b *editorBridge) command(r editorRequest) error {
 			b.settings.Model.MiddleOut = *r.MiddleOut
 		}
 		if err := b.useModel(b.cfg.Provider, b.cfg.ModelName); err != nil {
-			b.prefs = prevPrefs
-			b.settings.Model = prevModel
-			return err
+			return nil, err
 		}
-		return saveModelPrefs(b.prefs)
+		return nil, saveModelPrefs(b.prefs)
 	case "select_model":
 		// Switching models restores the provider remembered for that model.
-		prev := b.prefs
 		b.prefs.Provider = r.Provider
 		b.prefs.useRouteFor(r.Model)
 		if err := b.useModel(r.Provider, r.Model); err != nil {
-			b.prefs = prev
-			return err
+			return nil, err
 		}
-		return saveModelPrefs(b.prefs)
+		return nil, saveModelPrefs(b.prefs)
 	case "select_pruner":
 		// An empty model hands checkpoints back to the main model.
 		model, err := b.sideModel("pruner", r)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if err := config.SavePruner(r.Provider, r.Model); err != nil {
-			return err
+			return nil, err
 		}
 		b.agent.SetPrunerModel(model)
 		b.cfg.Pruner = config.PrunerRef{Provider: r.Provider, Model: r.Model}
-		return nil
+		return nil, nil
 	case "select_explorer":
 		// The chosen model leads the pool; the configured pool follows it.
 		// An empty model turns the explore tool off.
@@ -497,7 +370,7 @@ func (b *editorBridge) command(r editorRequest) error {
 				}
 				m, err := b.sideModel("explorer", editorRequest{Provider: r.Provider, Model: id})
 				if err != nil {
-					return err
+					return nil, err
 				}
 				pool = append(pool, m)
 				if id != r.Model {
@@ -506,13 +379,13 @@ func (b *editorBridge) command(r editorRequest) error {
 			}
 		}
 		if err := config.SaveExplorer(r.Provider, r.Model); err != nil {
-			return err
+			return nil, err
 		}
 		b.agent.SetExplorerModels(pool...)
 		b.cfg.Explorer = ref
-		return nil
+		return nil, nil
 	default:
-		return fmt.Errorf("Unknown editor command %q", r.Type)
+		return nil, fmt.Errorf("Unknown editor command %q", r.Type)
 	}
 }
 
@@ -545,7 +418,8 @@ func (b *editorBridge) useModel(provider, model string) error {
 	if err != nil {
 		return err
 	}
-	b.agent.SetModel(b.trace.Wiretap("main", client))
+	b.client = b.trace.Wiretap("main", client)
+	b.agent.SetModel(b.client)
 	b.settings, b.route = settings, route
 	b.cfg.Provider, b.cfg.ModelName = provider, model
 	return nil

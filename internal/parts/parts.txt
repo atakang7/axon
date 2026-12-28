@@ -58,7 +58,8 @@ private: node plug/tailscale  # picks the line between the user's computers
 
 # The two lumps still being cut up, and what puts them together.
 axon: atomicfile daemon helpers letters model records session settings tool tools  # the agent: its loop, and who it asks
+bridge: netx  # one talk with an editor, line by line
 config: atomicfile  # which model, role and helpers to start with
 ui: axon  # the agent in a terminal
-cmd/axon: atomicfile audio axon config control costmap cycle daemon desk feedback fleet netx node persona phone plug/openrouter plug/telegram private proof push qr recall records runner site state stream timemap timers together tool ui undo update voice  # the program: puts the parts together
+cmd/axon: atomicfile audio axon bridge config control costmap cycle daemon desk feedback fleet netx node persona phone plug/openrouter plug/telegram private proof push qr recall records runner site state stream timemap timers together tool ui undo update voice  # the program: puts the parts together
 cmd/axon-node: config daemon node private recall  # the small program for a computer that only works

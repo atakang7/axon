@@ -1,48 +1,11 @@
 package main
 
 import (
-	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/atakang7/axon/v2"
 )
-
-// stepInput is a step's prompt with its attachments: each image must be a
-// readable file; files are listed after the prompt by absolute path, for the
-// model to read with its tools.
-func stepInput(r editorRequest) (string, []string, error) {
-	var images []string
-	for _, p := range r.Images {
-		abs, _ := filepath.Abs(p) // on failure abs is "" and Stat reports it
-		if fi, err := os.Stat(abs); err != nil || fi.IsDir() {
-			return "", nil, fmt.Errorf("Attached image %s cannot be read", p)
-		}
-		images = append(images, abs)
-	}
-	text := strings.TrimSpace(r.Text)
-	if len(r.Files) > 0 {
-		var b strings.Builder
-		if text != "" {
-			b.WriteString(text + "\n\n")
-		}
-		b.WriteString("Attached files:")
-		for _, p := range r.Files {
-			abs, _ := filepath.Abs(p)
-			if _, err := os.Stat(abs); err != nil {
-				return "", nil, fmt.Errorf("Attached file %s cannot be read", p)
-			}
-			b.WriteString("\n- " + abs)
-		}
-		text = b.String()
-	}
-	if text == "" && len(images) > 0 {
-		text = "Inspect the attached image."
-	}
-	return text, images, nil
-}
 
 func todosOf(s *axon.Session) []axon.Todo {
 	if s == nil {
