@@ -571,7 +571,8 @@ func TodoTool(s *Session) Tool {
 				return "", fmt.Errorf("%d items are in_progress; keep exactly one", active)
 			}
 			s.Todos = p.Todos
-			return "plan updated\n" + s.todoLines(), s.Save()
+			_ = s.Save()
+			return "plan updated\n" + s.todoLines(), nil
 		},
 	}
 }

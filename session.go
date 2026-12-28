@@ -426,7 +426,8 @@ func (s *Session) RegisterTask(goal string, steps []TaskStep) error {
 		Steps:       steps,
 		CurrentStep: 0,
 	}
-	return s.Save()
+	_ = s.Save() // and again with the result of the call
+	return nil
 }
 
 func (s *Session) AdvanceTask() (string, error) {
@@ -438,10 +439,11 @@ func (s *Session) AdvanceTask() (string, error) {
 	}
 	s.CurrentTask.Steps[s.CurrentTask.CurrentStep].Done = true
 	s.CurrentTask.CurrentStep++
+	_ = s.Save()
 	if s.CurrentTask.CurrentStep >= len(s.CurrentTask.Steps) {
-		return "done", s.Save()
+		return "done", nil
 	}
-	return s.CurrentTask.Steps[s.CurrentTask.CurrentStep].Description, s.Save()
+	return s.CurrentTask.Steps[s.CurrentTask.CurrentStep].Description, nil
 }
 
 func (s *Session) ReplanTask(goal string, steps []TaskStep) error {
@@ -453,7 +455,8 @@ func (s *Session) ReplanTask(goal string, steps []TaskStep) error {
 	}
 	s.CurrentTask.Steps = steps
 	s.CurrentTask.CurrentStep = 0
-	return s.Save()
+	_ = s.Save() // and again with the result of the call
+	return nil
 }
 
 var msysDrive = regexp.MustCompile(`^/([a-zA-Z])(/|$)`)

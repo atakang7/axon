@@ -210,9 +210,7 @@ func runBytes(s *Session, r run) int {
 }
 
 func (a *Agent) persistContext(ctx context.Context, before, after int) {
-	if err := saveSessionAtomic(a.session); err != nil {
-		a.emit(ctx, Event{Kind: KindError, Err: err, Text: "session not persisted"})
-	}
+	a.save(ctx)
 	a.emit(ctx, Event{Kind: KindPruneEnd, Prune: &PruneInfo{Before: before, After: after}})
 }
 

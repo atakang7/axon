@@ -661,34 +661,6 @@ func TestInterruptWithNoTurnInFlight(t *testing.T) {
 // L14: save failures
 // ---------------------------------------------------------------------------
 
-// A save failure on the *initial* user-message append must abort the turn:
-// there is nothing safe to build on top of an unpersisted user message.
-func TestSaveFailureOnInitialAppendAbortsStep(t *testing.T) {
-	dir := t.TempDir()
-	sessionPath := filepath.Join(dir, "session.json")
-	t.Setenv("AXON_SESSION_PATH", sessionPath)
-
-	cfg := Config{Model: scriptedModel{}, SystemPrompt: "you are a test agent", ExcludeBuiltins: allBuiltins}
-	a, err := New(cfg)
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
-	defer a.Close()
-
-	// A directory at the session path: writing onto it always fails, so every
-	// Save() from here on fails. Made after New, which would step aside for it.
-	if err := os.RemoveAll(sessionPath); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(sessionPath, 0755); err != nil {
-		t.Fatalf("seed unwritable session path: %v", err)
-	}
-
-	if _, err := a.Step(context.Background(), "hi"); err == nil {
-		t.Fatal("Step succeeded despite the session being unwritable")
-	}
-}
-
 // A save failure *after* the initial append (e.g. mid-turn, once a tool has
 // run) must not abort the turn — it is reported via KindError and the model
 // still gets its final answer. Losing durability is bad; losing the turn on
@@ -733,14 +705,67 @@ func TestSaveFailureMidTurnContinues(t *testing.T) {
 		t.Fatalf("turn did not complete: %+v", res)
 	}
 
-	sawSaveError := false
+	if n := unsavedTold(&log); n != 1 {
+		t.Fatalf("told %d times that the talk can't be saved", n)
+	}
+}
+
+func unsavedTold(log *eventLog) (n int) {
 	for _, e := range log.all() {
-		if e.Kind == KindError && strings.Contains(e.Text, "session not persisted") {
-			sawSaveError = true
+		if e.Kind == KindError && e.Text == "session not persisted" {
+			n++
 		}
 	}
-	if !sawSaveError {
-		t.Fatal("no KindError 'session not persisted' event emitted for the mid-turn save failure")
+	return n
+}
+
+// "Free some space" is asked for exactly when nothing can be saved.
+func TestAWishIsDoneWhileTheTalkCannotBeSaved(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "sessions")
+	path := filepath.Join(dir, "session.json")
+	t.Setenv("AXON_SESSION_PATH", path)
+	var log eventLog
+	a, err := New(Config{
+		Model: newQueueModel(
+			scriptedReply{msg: toolCallMsg("c1", "look", "{}")},
+			scriptedReply{msg: finalMsg("first")}, scriptedReply{msg: finalMsg("second")}),
+		SystemPrompt:    "you are a test agent",
+		ExcludeBuiltins: allBuiltins,
+		Tools: []Tool{fnTool("look", func(context.Context, json.RawMessage) (string, error) {
+			return "", nil
+		})},
+		OnEvent: log.record,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dir, []byte("in the way"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := a.Session()
+	if err := s.RegisterTask("make room", []TaskStep{{Description: "look"}, {Description: "delete"}}); err != nil {
+		t.Fatal(err)
+	}
+	if next, err := s.AdvanceTask(); err != nil || next != "delete" {
+		t.Fatalf("the next step is %q, %v", next, err)
+	}
+	for _, want := range []string{"first", "second"} {
+		if res, err := a.Step(context.Background(), "free some space"); err != nil || res.Assistant != want {
+			t.Fatalf("answered %q, %v", res.Assistant, err)
+		}
+	}
+	if n := unsavedTold(&log); n != 1 {
+		t.Fatalf("told %d times that the talk can't be saved", n)
+	}
+	if err := os.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	_ = a.Close()
+	if b, err := os.ReadFile(path); err != nil || !strings.Contains(string(b), "second") {
+		t.Fatalf("saved after there was room: %s, %v", b, err)
 	}
 }
 

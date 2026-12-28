@@ -92,6 +92,9 @@ type Agent struct {
 	absent     []string
 	absentTold bool
 
+	// The talk could not be saved last time, and the user knows.
+	unsaved atomic.Bool
+
 	// Settings this agent was constructed with, already defaulted.
 	settings Settings
 

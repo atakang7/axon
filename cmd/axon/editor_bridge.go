@@ -303,12 +303,14 @@ func (b *editorBridge) command(r editorRequest) error {
 		return nil
 	case "reset":
 		b.agent.Reset()
-		return b.agent.Session().Save()
+		_ = b.agent.Session().Save() // the next message saves it too
+		return nil
 	case "switch_session":
 		if err := b.agent.SwitchSession(r.Path); err != nil {
 			return err
 		}
-		return b.agent.Session().Save()
+		_ = b.agent.Session().Save()
+		return nil
 	case "change_cwd":
 		_, err := b.agent.Cd(r.Path)
 		return err

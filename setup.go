@@ -2,7 +2,9 @@ package axon
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"slices"
 	"strings"
@@ -313,7 +315,7 @@ func (a *Agent) Undo() (string, bool) {
 
 	a.session.Append(Msg{Role: "system", Content: note})
 
-	_ = a.session.Save()
+	a.save(context.Background())
 
 	return e.Path, true
 }
@@ -325,7 +327,7 @@ func (a *Agent) Cd(target string) (string, error) {
 		return "", err
 	}
 
-	_ = a.session.Save()
+	a.save(context.Background())
 
 	return a.session.Cwd, nil
 }
@@ -340,12 +342,31 @@ func (a *Agent) Close() error {
 		PrunerOn: true,
 	}})
 
+	if a.unsaved.Load() && a.turnCancel.Load() == nil { // there may be room by now
+		_ = a.session.Save()
+	}
 	a.endCommands()
 	for _, c := range a.mcpClients {
 		c.Close()
 	}
 
 	return nil
+}
+
+// save keeps the talk on disk. When that fails the work goes on, for the user
+// may be asking for the very thing that makes room, and they hear of it once.
+// Every later save writes the whole talk, so nothing is missing from then on.
+func (a *Agent) save(ctx context.Context) {
+	err := a.session.Save()
+	if told := a.unsaved.Swap(err != nil); err == nil || told {
+		return
+	}
+	var file *fs.PathError
+	if errors.As(err, &file) {
+		err = file.Err
+	}
+	a.emit(ctx, Event{Kind: KindError, Text: "session not persisted",
+		Err: fmt.Errorf("I can't save this talk: %w. The work goes on, but closing Axon now would lose what was said since", err)})
 }
 
 // endCommands stops what the session's commands left running, on this machine

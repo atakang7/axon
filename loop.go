@@ -55,16 +55,14 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 			a.titleCh = nil
 			if t != "" && t != a.session.Title {
 				a.session.Title = t
-				_ = a.session.Save()
+				a.save(ctx)
 			}
 		default:
 		}
 	}()
 	images = append(images, namedImages(userInput, images)...)
 	a.session.Append(Msg{Role: "user", Content: userInput, Images: images})
-	if err := a.session.Save(); err != nil {
-		return StepResult{}, fmt.Errorf("agent: save session: %w", err)
-	}
+	a.save(ctx)
 
 	a.emit(ctx, Event{Kind: KindUserInput, Text: userInput})
 	if len(a.absent) > 0 && !a.absentTold {
@@ -124,9 +122,7 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 		}
 
 		a.session.Append(*msg)
-		if err := a.session.Save(); err != nil {
-			a.emit(ctx, Event{Kind: KindError, Err: err, Text: "session not persisted"})
-		}
+		a.save(ctx)
 
 		// A reply that copies a runtime card is neither an answer nor an
 		// action: the model took the card for a way to work. Ask once more
@@ -287,9 +283,7 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 					last.Content = "[#" + last.ID + "]\n" + results[i].Content
 				}
 			}
-			if err := a.session.Save(); err != nil {
-				a.emit(ctx, Event{Kind: KindError, Err: err, Text: "session not persisted"})
-			}
+			a.save(ctx)
 			for i, result := range results {
 				tc, blockID := group[i], blockIDs[i]
 				a.emit(ctx, Event{Kind: KindToolResult, Tool: &ToolEvent{
@@ -395,9 +389,7 @@ func (a *Agent) reportAtLimit(ctx context.Context, calls []ToolCall) (StepResult
 		}
 	}
 	a.session.Append(Msg{Role: "assistant", Content: text})
-	if err := a.session.Save(); err != nil {
-		a.emit(ctx, Event{Kind: KindError, Err: err, Text: "session not persisted"})
-	}
+	a.save(ctx)
 	a.emit(ctx, Event{Kind: KindAssistantEnd, Text: text})
 	a.emit(ctx, Event{Kind: KindTurnEnd})
 	return StepResult{Assistant: text, ToolCalls: calls, Turn: a.session.Turn}, nil
