@@ -29,16 +29,16 @@ func Write(path string, data []byte, perm os.FileMode) error {
 // while it is being replaced, which must not pass for "there is nothing".
 func Read(path string) ([]byte, error) {
 	var data []byte
-	err := patiently(path, func() (err error) {
+	err := Patiently(path, func() (err error) {
 		data, err = os.ReadFile(path)
 		return err
 	})
 	return data, err
 }
 
-// patiently tries for two seconds to open the file at path, which another
+// Patiently tries for two seconds to open the file at path, which another
 // program may hold for a moment.
-func patiently(path string, open func() error) error {
+func Patiently(path string, open func() error) error {
 	err := open()
 	for end := time.Now().Add(2 * time.Second); err != nil && !errors.Is(err, fs.ErrNotExist) && time.Now().Before(end); {
 		if st, serr := os.Stat(path); serr == nil && st.IsDir() {

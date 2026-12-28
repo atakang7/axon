@@ -56,15 +56,16 @@ func (s Signal) after(o Signal) bool {
 type Stream struct {
 	file string // "" is none
 
-	mu    sync.Mutex
-	known map[string]Signal
-	info  os.FileInfo // the file that was read
-	mark  []byte      // how it starts
-	read  int64       // up to here
-	hear  []listener
-	told  []Signal         // for the listeners
-	clock func() time.Time // nil is the computer's
-	last  time.Time        // when something was last said here
+	mu     sync.Mutex
+	known  map[string]Signal
+	info   os.FileInfo     // the file that was read
+	mark   []byte          // how it starts
+	read   int64           // up to here
+	closed map[string]bool // files that could not be opened, however long it waited
+	hear   []listener
+	told   []Signal         // for the listeners
+	clock  func() time.Time // nil is the computer's
+	last   time.Time        // when something was last said here
 }
 
 type listener struct {
@@ -283,8 +284,28 @@ func (s *Stream) add(more ...Signal) error {
 	return nil
 }
 
+// open waits a moment for a file that another program holds, such as a virus
+// scan or a backup: what is said meanwhile would be lost. It waits once, not
+// each time, for a file that stays closed.
+func (s *Stream) open(path string, how int) (f *os.File, err error) {
+	open := func() error {
+		f, err = os.OpenFile(path, how, 0o600)
+		return err
+	}
+	if s.closed[path] {
+		err = open()
+	} else {
+		err = atomicfile.Patiently(path, open)
+	}
+	if s.closed == nil {
+		s.closed = map[string]bool{}
+	}
+	s.closed[path] = err != nil && !errors.Is(err, fs.ErrNotExist)
+	return f, err
+}
+
 func (s *Stream) write(lines []byte) error {
-	f, err := os.OpenFile(s.file, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	f, err := s.open(s.file, os.O_APPEND|os.O_CREATE|os.O_WRONLY)
 	if err != nil {
 		return err
 	}
@@ -299,7 +320,7 @@ func (s *Stream) alone() func() {
 		return func() {}
 	}
 	_ = os.MkdirAll(filepath.Dir(s.file), 0o700)
-	f, err := os.OpenFile(s.file+".lock", os.O_CREATE|os.O_RDWR, 0o600)
+	f, err := s.open(s.file+".lock", os.O_CREATE|os.O_RDWR)
 	if err != nil {
 		return func() {} // then the file cannot be written either
 	}
@@ -340,7 +361,7 @@ func (s *Stream) readNew() error {
 	if s.file == "" || s.same() {
 		return nil
 	}
-	f, err := os.Open(s.file)
+	f, err := s.open(s.file, os.O_RDONLY)
 	if errors.Is(err, fs.ErrNotExist) {
 		s.info, s.read = nil, 0
 		return nil

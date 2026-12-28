@@ -9,11 +9,11 @@ import (
 )
 
 // Append adds one line to the end of the file at path. Its folder must
-// exist. A line that a power cut left unfinished is
-// ended first, so that it doesn't take the new one with it.
+// exist. A line that a power cut left unfinished is ended first, so that it
+// doesn't take the new one with it.
 func Append(path string, line []byte, perm fs.FileMode) error {
 	var f *os.File
-	err := patiently(path, func() (err error) {
+	err := Patiently(path, func() (err error) {
 		f, err = os.OpenFile(path, os.O_CREATE|os.O_RDWR|os.O_APPEND, perm)
 		return err
 	})
