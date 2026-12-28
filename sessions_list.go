@@ -144,12 +144,25 @@ func (a *Agent) SwitchSession(path string) error {
 		return errors.New("agent: SwitchSession requires a path")
 	}
 
-	sess, err := loadOrCreateSession(path)
-	if err != nil {
-		return err
+	// A talk that can't be saved now is only here: keep it until it can be.
+	if a.unsaved.Load() && a.session.Save() != nil {
+		if a.owed == nil {
+			a.owed = map[string]*Session{}
+		}
+		a.owed[a.session.Path()] = a.session
 	}
+	sess, held := a.owed[path]
+	if !held {
+		var err error
+		if sess, err = loadOrCreateSession(path); err != nil {
+			return err
+		}
+	}
+	delete(a.owed, path)
+	a.unsaved.Store(held)
 
 	a.endCommands()
+	a.titleCh = nil // that name is for the talk being left
 
 	a.session = sess
 	a.initSessionMessages()

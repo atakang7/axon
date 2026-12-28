@@ -94,6 +94,8 @@ type Agent struct {
 
 	// The talk could not be saved last time, and the user knows.
 	unsaved atomic.Bool
+	// owed holds the talks the user left before they could be saved, by path.
+	owed map[string]*Session
 
 	// Settings this agent was constructed with, already defaulted.
 	settings Settings

@@ -5,10 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
+
+	"github.com/atakang7/axon/v2/internal/atomicfile"
 )
 
 // New constructs an Agent. Built-in tools are always present; cfg.Tools
@@ -342,8 +347,11 @@ func (a *Agent) Close() error {
 		PrunerOn: true,
 	}})
 
-	if a.unsaved.Load() && a.turnCancel.Load() == nil { // there may be room by now
-		_ = a.session.Save()
+	if a.turnCancel.Load() == nil { // there may be room by now
+		if a.unsaved.Load() {
+			_ = a.session.Save()
+		}
+		a.saveOwed()
 	}
 	a.endCommands()
 	for _, c := range a.mcpClients {
@@ -358,6 +366,9 @@ func (a *Agent) Close() error {
 // Every later save writes the whole talk, so nothing is missing from then on.
 func (a *Agent) save(ctx context.Context) {
 	err := a.session.Save()
+	if err == nil {
+		a.saveOwed()
+	}
 	if told := a.unsaved.Swap(err != nil); err == nil || told {
 		return
 	}
@@ -367,6 +378,10 @@ func (a *Agent) save(ctx context.Context) {
 	}
 	a.emit(ctx, Event{Kind: KindError, Text: "session not persisted",
 		Err: fmt.Errorf("I can't save this talk: %w. The work goes on, but closing Axon now would lose what was said since", err)})
+}
+
+func (a *Agent) saveOwed() {
+	maps.DeleteFunc(a.owed, func(_ string, s *Session) bool { return s.Save() == nil })
 }
 
 // endCommands stops what the session's commands left running, on this machine
@@ -385,9 +400,10 @@ func (a *Agent) endCommands() {
 func (a *Agent) StartFresh() {
 	if a.session.Turn > 0 || len(a.session.Messages) > 1 {
 		path := a.SessionPath()
-		keep := strings.TrimSuffix(path, ".json") + "-" + a.session.ID + ".json"
-		if _, err := os.Stat(path); err == nil {
-			_ = os.Rename(path, keep)
+		beside := func(id string) string { return strings.TrimSuffix(path, ".json") + "-" + id + ".json" }
+		if err := atomicfile.Replace(path, beside(a.session.ID)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			// Something holds the old talk where it is, so the new one goes beside it.
+			a.session.path = beside(strconv.FormatInt(time.Now().UnixNano(), 10))
 		}
 	}
 	a.Reset()
