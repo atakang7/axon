@@ -3,40 +3,40 @@
 
 :root {
   color-scheme: light dark;
-  --bg: #0c0d10;
-  --sidebar-bg: #0f1115;
-  --fg: #eef0f4;
-  --fg-2: #c2c8d4;
-  --muted: #8b93a4;
-  --faint: #646c7d;
+  --bg: #131314;
+  --sidebar-bg: #18191b;
+  --fg: #e3e3e3;
+  --fg-2: #c4c7c5;
+  --muted: #8e918f;
+  --faint: #666a6d;
 
-  --surface-1: #12151b;
-  --surface-2: #181c24;
-  --surface-3: #222732;
-  --user-box-bg: #14171d;
+  --surface-1: #1e1f22;
+  --surface-2: #26282c;
+  --surface-3: #303237;
+  --user-box-bg: #1e1f22;
 
-  --line: #1e222b;
-  --line-strong: #2f3544;
-  --hover: #171a22;
+  --line: rgba(255, 255, 255, 0.08);
+  --line-strong: rgba(255, 255, 255, 0.15);
+  --hover: rgba(255, 255, 255, 0.055);
 
-  --composer-bg: #11141a;
-  --composer-border: #2c3240;
+  --composer-bg: #1e1f22;
+  --composer-border: rgba(255, 255, 255, 0.12);
 
-  --focus: #eef0f4;
-  --code-bg: #101218;
-  --inline-code-bg: #181c26;
+  --focus: #8ab4f8;
+  --code-bg: rgba(255, 255, 255, 0.04);
+  --inline-code-bg: rgba(255, 255, 255, 0.065);
 
-  --accent: #eef0f4;
-  --accent-dim: #171a22;
-  --ring-amber: #f5b942;
-  --send-bg: #eef0f4;
-  --send-fg: #0c0d10;
+  --accent: #8ab4f8;
+  --accent-dim: rgba(138, 180, 248, 0.14);
+  --ring-amber: #fdd663;
+  --send-bg: #e3e3e3;
+  --send-fg: #131314;
 
-  --ok: #22c55e;
-  --err: #ef4444;
-  --warn: #f5b942;
-  --add: #22c55e;
-  --del: #ef4444;
+  --ok: #81c995;
+  --err: #f28b82;
+  --warn: #fdd663;
+  --add: #81c995;
+  --del: #f28b82;
 
   /* Context Inspector palette */
   --c-blue: #3b82f6;
@@ -62,40 +62,40 @@
 }
 
 body.vscode-light, body.vscode-high-contrast-light {
-  --bg: #ffffff;
-  --sidebar-bg: #f7f8fa;
-  --fg: #111318;
-  --fg-2: #323842;
-  --muted: #5a6373;
-  --faint: #7d8696;
+  --bg: #f8f9fa;
+  --sidebar-bg: #f1f3f4;
+  --fg: #1f1f1f;
+  --fg-2: #444746;
+  --muted: #5f6368;
+  --faint: #80868b;
 
-  --surface-1: #f4f5f8;
-  --surface-2: #eaecf0;
-  --surface-3: #dfe2e8;
-  --user-box-bg: #f3f4f7;
+  --surface-1: #ffffff;
+  --surface-2: #f1f3f4;
+  --surface-3: #e8eaed;
+  --user-box-bg: #ffffff;
 
-  --line: #e2e5eb;
-  --line-strong: #c2c7d2;
-  --hover: #eff1f5;
+  --line: rgba(20, 22, 26, 0.08);
+  --line-strong: rgba(20, 22, 26, 0.14);
+  --hover: rgba(20, 22, 26, 0.05);
 
   --composer-bg: #ffffff;
-  --composer-border: #c2c7d2;
+  --composer-border: rgba(20, 22, 26, 0.12);
 
-  --focus: #111318;
-  --code-bg: #f6f7f9;
-  --inline-code-bg: #eceef2;
+  --focus: #1a73e8;
+  --code-bg: rgba(20, 22, 26, 0.04);
+  --inline-code-bg: rgba(20, 22, 26, 0.055);
 
-  --accent: #111318;
-  --accent-dim: #eff1f5;
-  --ring-amber: #b4690e;
-  --send-bg: #111318;
+  --accent: #1a73e8;
+  --accent-dim: rgba(26, 115, 232, 0.1);
+  --ring-amber: #b06000;
+  --send-bg: #1f1f1f;
   --send-fg: #ffffff;
 
-  --ok: #15803d;
-  --err: #dc2626;
-  --warn: #b4690e;
-  --add: #15803d;
-  --del: #dc2626;
+  --ok: #188038;
+  --err: #d93025;
+  --warn: #b06000;
+  --add: #188038;
+  --del: #d93025;
 
   --c-blue: #2563eb;
   --c-orange: #ea580c;
@@ -1421,13 +1421,13 @@ body.vscode-light .user-box {
 }
 .goal-badge { border-radius: 999px; }
 
-/* Floating sculpted hardware composer dock */
+/* Floating Antigravity-style sculpted rounded composer card */
 .composer {
   border: 1px solid var(--hairline-strong);
-  border-radius: 16px;
-  background: color-mix(in srgb, var(--composer-bg) 90%, transparent);
+  border-radius: 20px;
+  background: var(--composer-bg);
   backdrop-filter: blur(20px);
-  padding: 13px 15px 10px 17px;
+  padding: 14px 16px 11px 18px;
   box-shadow: var(--dock-shadow);
 }
 .composer:focus-within {
