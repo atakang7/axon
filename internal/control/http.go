@@ -224,7 +224,7 @@ func writeErr(w http.ResponseWriter, err error) {
 		http.Error(w, err.Error(), http.StatusNotFound)
 	case errors.Is(err, ErrEmptyPrompt), errors.Is(err, ErrNoHeadline):
 		http.Error(w, err.Error(), http.StatusBadRequest)
-	case errors.Is(err, ErrAlreadyEnded):
+	case errors.Is(err, ErrAlreadyEnded), errors.Is(err, ErrLimit):
 		http.Error(w, err.Error(), http.StatusConflict)
 	default:
 		http.Error(w, err.Error(), http.StatusInternalServerError)

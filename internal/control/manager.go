@@ -40,6 +40,11 @@ type Manager struct {
 	focusedAt     time.Time // zero after a restart
 	cyclesRaw     json.RawMessage
 	history       []FleetEvent
+	lost          []AgentState            // cut off by a restart, not yet reported
+	lastSeen      map[string][]AgentState // agents of other machines when they last answered
+	place         func(SpawnSpec) (SpawnSpec, error)
+
+	teamMu sync.Mutex // one helper starts at a time, so limits hold
 
 	// persistMu keeps snapshots in order: a slower, older one must never land
 	// on disk after a newer one.
@@ -52,6 +57,7 @@ type Manager struct {
 
 type queuedPrompt struct {
 	prompt string
+	report bool
 }
 
 type managedWorker struct {
@@ -125,6 +131,13 @@ func (m *Manager) SetPeerDiscovery(fn func(ctx context.Context) []PeerNode) {
 	m.mu.Unlock()
 }
 
+// SetPlace registers what finds the folder of a project named in a spec.
+func (m *Manager) SetPlace(fn func(SpawnSpec) (SpawnSpec, error)) {
+	m.mu.Lock()
+	m.place = fn
+	m.mu.Unlock()
+}
+
 // Machine returns this manager's node name.
 func (m *Manager) Machine() string { return m.machine }
 
@@ -163,7 +176,10 @@ func (m *Manager) EnablePersistence(st *state.Store) error {
 				if a.Status == StatusStopped {
 					continue
 				}
-				if a.Status == StatusWorking || a.Status == StatusStarting || a.Status == StatusInterrupting {
+				if busy(a.Status) {
+					if len(a.StartedBy) > 0 {
+						m.lost = append(m.lost, a)
+					}
 					a.Status = StatusIdle
 				}
 				a.CurrentStep = ""
@@ -401,6 +417,22 @@ func (m *Manager) Spawn(ctx context.Context, spec SpawnSpec) (AgentState, error)
 		return AgentState{}, errors.New("control: no worker factory configured")
 	}
 	spec = spec.Normalize()
+	if len(spec.StartedBy) > 0 {
+		m.teamMu.Lock()
+		defer m.teamMu.Unlock()
+	}
+	if err := m.mayStart(ctx, spec.StartedBy); err != nil {
+		return AgentState{}, err
+	}
+	m.mu.RLock()
+	place := m.place
+	m.mu.RUnlock()
+	if place != nil {
+		var err error
+		if spec, err = place(spec); err != nil {
+			return AgentState{}, err
+		}
+	}
 	n := m.seq.Add(1)
 	now := time.Now()
 	sessionID := strings.TrimSpace(spec.SessionID)
@@ -408,6 +440,7 @@ func (m *Manager) Spawn(ctx context.Context, spec SpawnSpec) (AgentState, error)
 		sessionID = fmt.Sprintf("worker-%d-%d", now.UnixNano(), n)
 	}
 	agentID := fmt.Sprintf("%s:w%d", m.machine, n)
+	spec.ID = agentID
 
 	wctx, cancel := context.WithCancel(context.Background())
 	handle, err := m.factory(ctx, spec, sessionID)
@@ -446,6 +479,7 @@ func (m *Manager) Spawn(ctx context.Context, spec SpawnSpec) (AgentState, error)
 		NoReasoning:  spec.NoReasoning,
 		ContextLimit: spec.ContextLimit,
 		Status:       StatusIdle,
+		StartedBy:    spec.StartedBy,
 		StartedAt:    now,
 		UpdatedAt:    now,
 	}
@@ -506,6 +540,13 @@ func (m *Manager) runWorkerLoop(w *managedWorker) {
 				w.state.CurrentStep = ""
 				w.state.CurrentTool = ""
 				w.state.UpdatedAt = time.Now()
+				w.mu.Unlock()
+				m.persist()
+				w.mu.Lock()
+				if len(w.queue) > 0 || w.stopped {
+					w.mu.Unlock()
+					continue
+				}
 			}
 			w.mu.Unlock()
 			select {
@@ -526,6 +567,7 @@ func (m *Manager) runWorkerLoop(w *managedWorker) {
 		w.state.UpdatedAt = time.Now()
 		agentID := w.state.ID
 		w.mu.Unlock()
+		m.persist() // so a restart knows it was working
 
 		turnStartedAt := time.Now()
 		m.emit(FleetEvent{
@@ -569,14 +611,24 @@ func (m *Manager) runWorkerLoop(w *managedWorker) {
 		if err != nil {
 			if errors.Is(err, context.Canceled) {
 				// Interrupted cleanly (either by Interrupt or by a steer Send).
+				st := w.state
+				w.mu.Unlock()
+				m.report(w, st, "It was interrupted before it finished.", nil)
+				w.mu.Lock()
 				w.state.Status = StatusIdle
 				w.mu.Unlock()
+				m.persist()
 				continue
 			}
+			st := w.state
+			w.mu.Unlock()
+			m.report(w, st, "It failed: "+err.Error(), nil)
+			w.mu.Lock()
 			w.state.Status = StatusError
 			w.state.LastError = err.Error()
 			w.mu.Unlock()
-			m.emit(FleetEvent{Kind: EventAgentError, AgentID: agentID, Summary: clipText(err.Error(), 200)})
+			m.persist()
+			m.emit(FleetEvent{Kind: EventAgentError, AgentID: agentID, Helper: len(st.StartedBy) > 0, Summary: clipText(err.Error(), 200)})
 			continue
 		}
 		w.state.LastSummary = clipText(reply, 240)
@@ -597,23 +649,24 @@ func (m *Manager) runWorkerLoop(w *managedWorker) {
 
 		// If the runner didn't publish a WorkCard manually during this turn, let
 		// the platform ProofHook package a verified WorkBlock automatically.
-		m.maybeCollectProof(wctx, stSnap, next.prompt, reply, turnStartedAt)
+		card := m.maybeCollectProof(wctx, stSnap, next.prompt, reply, turnStartedAt)
+		m.report(w, stSnap, clipReply(reply), card)
 	}
 }
 
-func (m *Manager) maybeCollectProof(ctx context.Context, st AgentState, prompt, reply string, since time.Time) {
+func (m *Manager) maybeCollectProof(ctx context.Context, st AgentState, prompt, reply string, since time.Time) *WorkCard {
 	m.mu.RLock()
 	hook := m.proofHook
-	alreadyPublished := false
+	var published *WorkCard
 	for _, c := range m.cards {
 		if !c.CreatedAt.Before(since) && (strings.EqualFold(c.AgentID, st.ID) || (st.Name != "" && strings.EqualFold(c.AgentID, st.Name))) {
-			alreadyPublished = true
+			published = &c
 			break
 		}
 	}
 	m.mu.RUnlock()
-	if hook == nil || alreadyPublished {
-		return
+	if hook == nil || published != nil {
+		return published
 	}
 	if card := hook(ctx, st, prompt, reply); card != nil && strings.TrimSpace(card.Headline) != "" {
 		if card.AgentID == "" {
@@ -632,7 +685,9 @@ func (m *Manager) maybeCollectProof(ctx context.Context, st AgentState, prompt, 
 			card.Machine = st.Machine
 		}
 		_, _ = m.PublishCard(ctx, *card)
+		return card
 	}
+	return nil
 }
 
 func (m *Manager) ensureHydrated(ctx context.Context, w *managedWorker) error {
@@ -659,6 +714,8 @@ func (m *Manager) ensureHydrated(ctx context.Context, w *managedWorker) error {
 		Mode:         st.Mode,
 		NoReasoning:  st.NoReasoning,
 		ContextLimit: st.ContextLimit,
+		StartedBy:    st.StartedBy,
+		ID:           st.ID,
 	}.Normalize()
 
 	handle, err := m.factory(ctx, spec, st.SessionID)
@@ -712,13 +769,20 @@ func (m *Manager) Send(ctx context.Context, agentID string, req SendRequest) (Se
 	interrupted := false
 	if mode == ModeSteer {
 		// Replace any stale queued work and interrupt an active turn immediately.
-		w.queue = []queuedPrompt{{prompt: prompt}}
+		// Reports stay: nobody sends them twice.
+		queue := []queuedPrompt{{prompt: prompt, report: req.Report}}
+		for _, q := range w.queue {
+			if q.report {
+				queue = append(queue, q)
+			}
+		}
+		w.queue = queue
 		if w.state.Status == StatusWorking {
 			w.state.Status = StatusInterrupting
 			interrupted = true
 		}
 	} else {
-		w.queue = append(w.queue, queuedPrompt{prompt: prompt})
+		w.queue = append(w.queue, queuedPrompt{prompt: prompt, report: req.Report})
 	}
 	depth := len(w.queue)
 	id := w.state.ID
@@ -806,7 +870,35 @@ func (m *Manager) Configure(_ context.Context, agentID string, patch ConfigPatch
 
 // Stop shuts down one worker or all workers (when agentID is "" or "all"),
 // closes their handles/process groups, and removes them atomically.
-func (m *Manager) Stop(_ context.Context, agentID string) error {
+// Stopping an agent also stops everyone it started.
+func (m *Manager) Stop(ctx context.Context, agentID string) error {
+	id := strings.TrimSpace(agentID)
+	if id == "" || strings.EqualFold(id, "all") {
+		return m.stopOne(id)
+	}
+	w, err := m.resolve(id)
+	if err != nil {
+		return err
+	}
+	w.mu.Lock()
+	id = w.state.ID
+	wasBusy, st := busy(w.state.Status), w.state
+	w.mu.Unlock()
+	if err := m.stopOne(id); err != nil {
+		return err
+	}
+	m.stopHelpers(ctx, id)
+	if n := len(st.StartedBy); wasBusy && n > 0 {
+		// Only the one that waits for it: nobody above needs to know.
+		if cp, err := m.planeOf(ctx, st.StartedBy[n-1]); err == nil {
+			_, _ = cp.Send(ctx, st.StartedBy[n-1], SendRequest{Mode: ModeQueue, Report: true,
+				Prompt: fmt.Sprintf("[Report from %s (%s), which you started]\nIt was stopped before it finished.", st.Name, st.ID)})
+		}
+	}
+	return nil
+}
+
+func (m *Manager) stopOne(agentID string) error {
 	id := strings.TrimSpace(agentID)
 	var targets []*managedWorker
 

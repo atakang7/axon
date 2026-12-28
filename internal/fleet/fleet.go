@@ -184,6 +184,19 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 	if machine == "" && strings.Contains(in.AgentID, ":w") {
 		machine, _, _ = strings.Cut(in.AgentID, ":")
 	}
+	if local, ok := c.Local.(Local); ok && machine == "" {
+		switch {
+		case strings.EqualFold(strings.TrimSpace(in.Action), "list"):
+			if list, err := local.House(ctx); err == nil {
+				b, _ := json.Marshal(list)
+				return string(b), fmt.Sprintf("listed %d fleet agent(s)", len(list))
+			}
+		case in.AgentID != "" && !strings.EqualFold(in.AgentID, "all"):
+			if a, err := (Fleet{local}).Find(ctx, in.AgentID); err == nil {
+				machine = a.Machine
+			}
+		}
+	}
 	cp, mName := c.planeFor(machine)
 	if cp == nil {
 		return `{"error":"control plane unavailable"}`, "fleet_agents failed: no control plane"

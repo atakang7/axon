@@ -15,6 +15,8 @@ import (
 
 	"github.com/atakang7/axon/v2"
 	"github.com/atakang7/axon/v2/internal/config"
+	"github.com/atakang7/axon/v2/internal/control"
+	"github.com/atakang7/axon/v2/internal/cycle"
 	"github.com/atakang7/axon/v2/internal/feedback"
 	"github.com/atakang7/axon/v2/internal/persona"
 )
@@ -64,7 +66,15 @@ func runEnv(args []string) error {
 	startAutoUpdate()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	mgr, cycles := newEnvControl(opts, newControlWorkerFactory(opts.folder), envStateDir())
+	var ( // agents start only once these are there
+		mgr    *control.Manager
+		cycles *cycle.Engine
+	)
+	mgr, cycles = newEnvControl(opts, newControlWorkerFactory(opts.folder, func(self control.SpawnSpec) []axon.Tool {
+		return fleetTools(mgr, self)
+	}), envStateDir())
+	house := newHouse(opts.name)
+	mgr.SetPlace(projectPlace(opts.folder, house.Project))
 	work := feedback.Mesh{Manager: mgr, Quiet: cycles.Owns}
 	router := feedback.New(work)
 	d := &axon.EnvDaemon{
@@ -77,12 +87,13 @@ func runEnv(args []string) error {
 		Feedback: router,
 		Dossier:  persona.LoadDossier(voiceDir()),
 		PIDAlive: pidAlive,
-		House:    newHouse(opts.name),
+		House:    house,
 	}
 	sites := previewSites(d, mgr, router, opts.listen)
 	defer sites.Close()
 	d.Preview, router.Page = sites, sites.Open
 	go work.Follow(ctx, router)
+	go mgr.ReportLost(ctx)
 	go newPhone(mgr, router).Run(ctx)
 	ctx, swapped := envKeepUpdated(ctx, func() int64 {
 		return d.Busy() + d.House.Busy() + int64(workingAgents(mgr)+cycles.Running())

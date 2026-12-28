@@ -61,8 +61,12 @@ type WorkCard struct {
 	Status       CardStatus `json:"status"`
 	Reply        string     `json:"reply,omitempty"`
 	CycleID      string     `json:"cycle_id,omitempty"`
-	CreatedAt    time.Time  `json:"created_at"`
-	ResolvedAt   *time.Time `json:"resolved_at,omitempty"`
+	// Helper marks a result that goes to the agent that started this one. It
+	// can be looked at, but the user is not told.
+	Helper     bool       `json:"helper,omitempty"`
+	orphan     bool       // a helper's, with nobody left above it
+	CreatedAt  time.Time  `json:"created_at"`
+	ResolvedAt *time.Time `json:"resolved_at,omitempty"`
 }
 
 // CardReply is a human response to a WorkCard from any surface (Voice or UI).
@@ -83,6 +87,11 @@ const (
 func (m *Manager) PublishCard(_ context.Context, card WorkCard) (WorkCard, error) {
 	if strings.TrimSpace(card.Headline) == "" {
 		return WorkCard{}, ErrNoHeadline
+	}
+	if w, err := m.resolve(card.AgentID); err == nil && !card.orphan && card.Kind != CardDecision {
+		w.mu.Lock()
+		card.Helper = len(w.state.StartedBy) > 0
+		w.mu.Unlock()
 	}
 	now := time.Now()
 	n := m.seq.Add(1)

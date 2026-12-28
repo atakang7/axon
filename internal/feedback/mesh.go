@@ -85,7 +85,7 @@ func (m Mesh) followOne(ctx context.Context, r *Router, cp control.ControlPlane,
 				continue
 			}
 			last = c.CreatedAt
-			if !started || (m.Quiet != nil && c.CycleID == "" && m.Quiet(c.AgentID)) {
+			if !started || c.Helper || (m.Quiet != nil && c.CycleID == "" && m.Quiet(c.AgentID)) {
 				continue
 			}
 			c.Machine = machine // the name it is reached by
@@ -102,7 +102,7 @@ func (m Mesh) followOne(ctx context.Context, r *Router, cp control.ControlPlane,
 				case control.EventCardPublished:
 					sweep()
 				case control.EventAgentError:
-					if m.Quiet == nil || !m.Quiet(ev.AgentID) {
+					if !ev.Helper && (m.Quiet == nil || !m.Quiet(ev.AgentID)) {
 						r.Tell(trouble(ctx, cp, machine, ev))
 					}
 				}

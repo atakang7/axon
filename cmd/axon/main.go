@@ -80,6 +80,9 @@ func run() error {
 	if len(os.Args) > 1 && os.Args[1] == "env" {
 		return runEnv(os.Args[2:])
 	}
+	if len(os.Args) > 1 && os.Args[1] == "fleet" { // for where only axon is installed
+		return fleetCommand(os.Args[2:])
+	}
 	if len(os.Args) > 1 && os.Args[1] == "voice" {
 		return voiceCmd(os.Args[2:])
 	}

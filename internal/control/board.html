@@ -179,7 +179,7 @@ function focusCard(c){
 addEventListener('pagehide', () => { if (focused) navigator.sendBeacon('/v1/focus', '{"card_id":""}'); focused = ''; });
 
 // ---- agents and cycles
-const STATUS = {starting:'Starting', idle:'Idle', working:'Working', interrupting:'Pausing', stopped:'Stopped', error:'Failed'};
+const STATUS = {starting:'Starting', idle:'Idle', working:'Working', interrupting:'Pausing', stopped:'Stopped', error:'Failed', offline:'Machine is off'};
 function drawAgent(a){
   const b = h('button', {type:'button', className:'item'}, h('b', {}, a.name || a.id),
     h('span', {className:'small muted'}, [runner(a.runner), a.project, !isSelf(a.machine) && a.machine].filter(Boolean).join(' · ')),

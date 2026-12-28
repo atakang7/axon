@@ -63,6 +63,7 @@ func (m *Manager) MeshOverview(ctx context.Context, openCardsOnly bool) MeshOver
 	self := m.machine
 	m.mu.RUnlock()
 
+	answered := map[string][]AgentState{}
 	var mu sync.Mutex
 	allAgents := append([]AgentState(nil), localAgents...)
 	allCards := append([]WorkCard(nil), localCards...)
@@ -90,6 +91,9 @@ func (m *Manager) MeshOverview(ctx context.Context, openCardsOnly bool) MeshOver
 			defer mu.Unlock()
 			if aerr == nil || cerr == nil {
 				peers[idx].Online = true
+				if aerr == nil {
+					answered[p.Name] = ag
+				}
 				allAgents = append(allAgents, ag...)
 				allCards = append(allCards, cd...)
 			}
@@ -104,13 +108,15 @@ func (m *Manager) MeshOverview(ctx context.Context, openCardsOnly bool) MeshOver
 	if allCards == nil {
 		allCards = []WorkCard{}
 	}
-	return MeshOverview{
+	o := MeshOverview{
 		Self:          self,
 		FocusedCardID: focused,
 		Peers:         peers,
 		Agents:        allAgents,
 		Cards:         allCards,
 	}
+	m.rememberHouse(&o, answered)
+	return o
 }
 
 // ResolvePeerClient returns an HTTPClient targeting machine if it refers to a

@@ -84,8 +84,9 @@ func (h *controlAgentHandle) handleEvent(_ context.Context, e axon.Event) {
 
 // newControlWorkerFactory returns a control.WorkerFactory that spawns real,
 // full-tool *axon.Agent workers inside EnvDaemon with isolated per-worker
-// session storage so multiple agents in the same folder never collide.
-func newControlWorkerFactory(baseFolder string) control.WorkerFactory {
+// session storage so multiple agents in the same folder never collide. tools
+// gives each one what it can do besides coding.
+func newControlWorkerFactory(baseFolder string, tools func(control.SpawnSpec) []axon.Tool) control.WorkerFactory {
 	return func(_ context.Context, spec control.SpawnSpec, sessionID string) (control.WorkerHandle, error) {
 		cfg, err := config.Load("")
 		if err != nil {
@@ -174,6 +175,7 @@ func newControlWorkerFactory(baseFolder string) control.WorkerFactory {
 			ResultNote:    modeResultNote,
 			Cwd:           dir,
 			MCPServers:    servers,
+			Tools:         tools(spec),
 			OnEvent:       h.handleEvent,
 			Settings:      settings,
 			Pruner:        side.pruner,

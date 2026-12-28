@@ -29,6 +29,8 @@ const (
 	StatusInterrupting AgentStatus = "interrupting"
 	StatusStopped      AgentStatus = "stopped"
 	StatusError        AgentStatus = "error"
+	// StatusOffline is an agent whose machine does not answer.
+	StatusOffline AgentStatus = "offline"
 )
 
 // AgentState is the live WHO/WHAT/HOW/WHY snapshot of one managed agent.
@@ -55,6 +57,7 @@ type AgentState struct {
 	LastSummary   string      `json:"last_summary,omitempty"`
 	LastReply     string      `json:"last_reply,omitempty"` // the last turn's answer, up to maxReply
 	LastError     string      `json:"last_error,omitempty"`
+	StartedBy     []string    `json:"started_by,omitempty"`
 	StartedAt     time.Time   `json:"started_at"`
 	UpdatedAt     time.Time   `json:"updated_at"`
 }
@@ -74,6 +77,10 @@ type SpawnSpec struct {
 	NoReasoning   bool   `json:"no_reasoning,omitempty"`
 	ContextLimit  int    `json:"context_limit,omitempty"`
 	InitialPrompt string `json:"initial_prompt,omitempty"`
+	// StartedBy is the agents above this one, the nearest last. Empty: the user.
+	StartedBy []string `json:"started_by,omitempty"`
+	// ID is the agent's own, filled in for the WorkerFactory.
+	ID string `json:"-"`
 }
 
 // Normalize sanitizes placeholder values ("default", "auto", "none") so
@@ -116,6 +123,8 @@ const (
 type SendRequest struct {
 	Prompt string   `json:"prompt"`
 	Mode   SendMode `json:"mode,omitempty"` // defaults to ModeSteer
+	// Report marks what a helper reports; a new order does not push it out.
+	Report bool `json:"report,omitempty"`
 }
 
 // SendResult reports how a SendRequest was accepted.
@@ -155,6 +164,7 @@ type FleetEvent struct {
 	Machine string    `json:"machine,omitempty"`
 	Summary string    `json:"summary,omitempty"`
 	Detail  string    `json:"detail,omitempty"`
+	Helper  bool      `json:"helper,omitempty"` // its starter is told, not the user
 	At      time.Time `json:"at"`
 }
 
