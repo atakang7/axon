@@ -23,6 +23,7 @@ import (
 //
 //	axon env [-name pc] [-folder DIR] [-listen 0.0.0.0:19336]   run it
 //	axon env install [-name pc] [-folder DIR]                    start it at every login
+//	axon env share FOLDER                                        keep the shared project folder here
 //	axon env uninstall                                           stop doing that
 //	axon env offer [-json]                                       daemons elsewhere and none here? say so
 //	axon env decline                                             never offer again on this machine
@@ -34,6 +35,8 @@ func runEnv(args []string) error {
 		switch args[0] {
 		case "install":
 			return installEnv(args[1:])
+		case "share":
+			return shareEnv(args[1:])
 		case "uninstall":
 			return uninstallEnv()
 		case "offer":
@@ -80,6 +83,7 @@ func runEnv(args []string) error {
 	d.Preview, router.Page = sites, sites.Open
 	go work.Follow(ctx, router)
 	go newPhone(mgr, router).Run(ctx)
+	go serveHouse(ctx, opts.name)
 	ctx, swapped := envKeepUpdated(ctx, func() int64 {
 		return d.Busy() + int64(workingAgents(mgr)+cycles.Running())
 	})
@@ -159,7 +163,7 @@ func parseEnvFlags(args []string) (envFlags, error) {
 		return o, err
 	}
 	if fs.NArg() > 0 {
-		return o, fmt.Errorf("axon env: unexpected %q; subcommands are install, uninstall, phone, offer and decline", fs.Arg(0))
+		return o, fmt.Errorf("axon env: unexpected %q; subcommands are install, share, uninstall, phone, offer and decline", fs.Arg(0))
 	}
 	return o, nil
 }

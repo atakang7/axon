@@ -65,11 +65,18 @@ C:\Users\you\projects, so they can run commands on it?
 ```
 axon env [-name pc] [-folder DIR]    run the daemon here (in the foreground)
 axon env install                     start it at every login, and now
+axon env share FOLDER                keep the shared project folder on this machine (Linux)
 axon env uninstall                   stop starting it at login
 axon env offer [-json]               daemons elsewhere and none here? ask
 axon env decline                     never ask on this machine again
 /env                                 in a session: list the daemons axon reaches
 ```
+
+`axon env share` is run once, on the machine that keeps your projects. It sets up
+Samba, the network folder server of Linux, and may ask for your password. Your other
+machines find it through Tailscale and open it by themselves: as `~/axon-share` on
+Linux and macOS, as a drive letter on Windows. On Linux, opening it needs administrator
+rights. Only devices signed in to Tailscale as you get in. Commands do not run in it yet.
 
 The default folder is the one that holds your projects. Inside a git checkout,
 that's its parent directory. Otherwise it's the current directory.

@@ -298,12 +298,12 @@ joins Tailscale, Axon is installed
 | The runtime knows no job | It holds the brother and judge instructions, build checks and screenshot review |
 | The runtime has no machines in it | The top folder also contains the whole daemon |
 | A program outlives its caller | A command is stopped when its caller disconnects, and its output comes only at the end |
-| The shared folder is set up for you | A daemon can connect to one you made by hand. Otherwise files are copied for each command |
+| The shared folder is set up for you | Built in `env/`: `axon env share`. Commands do not use it yet, files are still copied for each one |
 | The daemon does not know agents | It contains the agent manager, feedback, previews and work cycles |
 | Two commands | One, `axon`, does everything |
 | Storage is found on the network | The LAB's public address is written in the code |
-| Machines come from Tailscale | The finder in `plug/tailscale` is not connected. The local network is searched |
-| Callers are identified | Any device on the tailnet is trusted |
+| Machines come from Tailscale | Built in `env/`. The old daemon searches the local network |
+| Callers are identified | Built in `env/`. The old daemon, which still runs commands, trusts any device on the tailnet |
 | Workers | Built: all four run behind one interface |
 | Models | Built: `axon.Model` |
 
