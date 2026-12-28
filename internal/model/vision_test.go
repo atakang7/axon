@@ -1,34 +1,29 @@
-package axon
+package model
 
 import (
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/atakang7/axon/v2/plug/openrouter"
 )
 
-func TestAcceptsImagesAndSelfCard(t *testing.T) {
+func TestAcceptsImages(t *testing.T) {
 	vTrue, vFalse := true, false
 
 	cTrue := &Client{cfg: ClientConfig{Provider: Provider{Model: "m", Vision: &vTrue}}, baseURL: "https://example.com/v1"}
-	if !cTrue.acceptsImages() {
+	if !cTrue.AcceptsImages() {
 		t.Fatalf("explicit Vision=true should accept images")
-	}
-	if card := cTrue.selfCard(); !strings.Contains(card, "You can see images") {
-		t.Fatalf("selfCard(vision=true) = %q", card)
 	}
 
 	cFalse := &Client{cfg: ClientConfig{Provider: Provider{Model: "m", Vision: &vFalse}}, baseURL: "https://openrouter.ai/api/v1"}
-	if cFalse.acceptsImages() {
+	if cFalse.AcceptsImages() {
 		t.Fatalf("explicit Vision=false should not accept images")
-	}
-	if card := cFalse.selfCard(); !strings.Contains(card, "You cannot see images") {
-		t.Fatalf("selfCard(vision=false) = %q", card)
 	}
 
 	cOther := &Client{cfg: ClientConfig{Provider: Provider{Model: "m"}}, baseURL: "https://api.openai.com/v1"}
-	if cOther.acceptsImages() {
+	if cOther.AcceptsImages() {
 		t.Fatalf("unknown non-OpenRouter model should default to text-only")
 	}
 }
@@ -49,17 +44,18 @@ func TestOpenRouterVisionCachingAndRetryOnError(t *testing.T) {
 	}))
 	defer srv.Close()
 
+	var cache openrouter.VisionCache
 	// First call fails -> nil, NOT cached
-	if got := openRouterVision(srv.URL); got != nil {
+	if got := cache.Catalog(t.Context(), srv.URL); got != nil {
 		t.Fatalf("first failed fetch returned %v, want nil", got)
 	}
 	// Second call succeeds -> cached
-	got := openRouterVision(srv.URL)
+	got := cache.Catalog(t.Context(), srv.URL)
 	if !got["openai/gpt-4o"] || got["deepseek/deepseek-r1"] {
 		t.Fatalf("unexpected vision map: %+v", got)
 	}
 	// Third call hits cache -> no additional HTTP request
-	_ = openRouterVision(srv.URL)
+	_ = cache.Catalog(t.Context(), srv.URL)
 	if hits.Load() != 2 {
 		t.Fatalf("expected 2 HTTP hits (1 fail + 1 cached), got %d", hits.Load())
 	}

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/internal/atomicfile"
+	"github.com/atakang7/axon/v2/internal/model"
 	"github.com/atakang7/axon/v2/internal/netx"
 )
 
@@ -397,7 +398,7 @@ func (e *Embedder) One(ctx context.Context, text string) ([]float32, error) {
 		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+e.APIKey)
-	setAttribution(req.Header)
+	model.SetAttribution(req.Header)
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := e.httpClient().Do(req)
 	if err != nil {

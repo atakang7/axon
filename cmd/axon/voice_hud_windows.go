@@ -279,6 +279,25 @@ const (
 	wmWakeHUD = 0x8000 + 2
 )
 
+// hudClass is the kind of window an overlay is, known to Windows once; the
+// overlay that answers is found by its window.
+var (
+	hudClass = sync.OnceValue(func() *uint16 {
+		name, _ := windows.UTF16PtrFromString("AxonAxon VoiceHUD")
+		wc := wndClassEx{ClassName: name, Proc: windows.NewCallback(func(hwnd, msg, wparam, lparam uintptr) uintptr {
+			if w, ok := hudAt.Load(hwnd); ok {
+				return w.(*hudWindow).proc(hwnd, msg, wparam, lparam)
+			}
+			r, _, _ := defProc.Call(hwnd, msg, wparam, lparam)
+			return r
+		})}
+		wc.Size = uint32(unsafe.Sizeof(wc))
+		regClass.Call(uintptr(unsafe.Pointer(&wc)))
+		return name
+	})
+	hudAt sync.Map // window -> *hudWindow
+)
+
 // newHUD creates the overlay window and tray icon on the calling (locked) thread.
 func newHUD(c *voiceCtl) *hudWindow {
 	dpiAware.Call()
@@ -292,14 +311,12 @@ func newHUD(c *voiceCtl) *hudWindow {
 	sh, _, _ := sysMetrics.Call(1)
 	w.x, w.y = int32((int(sw)-w.w)/2), int32(int(sh)-w.h-int(40*scale))
 
-	name, _ := windows.UTF16PtrFromString("AxonAxon VoiceHUD")
-	wc := wndClassEx{Proc: windows.NewCallback(w.proc), ClassName: name}
-	wc.Size = uint32(unsafe.Sizeof(wc))
-	regClass.Call(uintptr(unsafe.Pointer(&wc)))
+	name := hudClass()
 	// layered | topmost | toolwindow (no taskbar) | transparent (clicks pass) | noactivate
 	exStyle := uintptr(0x80000 | 0x8 | 0x80 | 0x20 | 0x08000000)
 	w.hwnd, _, _ = createWin.Call(exStyle, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(name)),
 		0x80000000|0x10000000, uintptr(w.x), uintptr(w.y), uintptr(w.w), uintptr(w.h), 0, 0, 0, 0) // popup | visible
+	hudAt.Store(w.hwnd, w)
 
 	w.mem, _, _ = compatDC.Call(0) // 0: like the screen
 	bi := bitmapInfo{Size: 40, Width: int32(w.w), Height: -int32(w.h), Planes: 1, Bits: 32}
@@ -345,6 +362,7 @@ func (w *hudWindow) proc(hwnd, msg, wparam, lparam uintptr) uintptr {
 		return 0
 	case 0x0002: // WM_DESTROY
 		hudWakeHwnd.CompareAndSwap(hwnd, 0)
+		hudAt.Delete(hwnd)
 	case wmTray:
 		if lparam == 0x0205 || lparam == 0x0202 { // right or left button up
 			var pt [2]int32

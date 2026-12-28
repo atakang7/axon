@@ -1,4 +1,4 @@
-package axon
+package model
 
 import (
 	"context"
@@ -127,7 +127,7 @@ func TestRequestBodyMaxTokensPrecedence(t *testing.T) {
 	}{
 		{"request wins over client config", 5000, 100, 100},
 		{"client config wins when request unset", 5000, 0, 5000},
-		{"library default when neither set", 0, 0, float64(DefaultSettings().Model.MaxTokens)},
+		{"library default when neither set", 0, 0, float64(DefaultMaxTokens)},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -282,7 +282,7 @@ func TestReadStreamAccumulatesContentAndFiresToken(t *testing.T) {
 	)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	msg, err := readStream(ctx, body, stream, cancel, DefaultSettings().Model.IdleTimeout.Std())
+	msg, err := readStream(ctx, body, stream, cancel, DefaultIdleTimeout)
 	if err != nil {
 		t.Fatalf("readStream: %v", err)
 	}
@@ -308,7 +308,7 @@ func TestReadStreamSeparatesReasoningFromContent(t *testing.T) {
 	)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	msg, err := readStream(ctx, body, stream, cancel, DefaultSettings().Model.IdleTimeout.Std())
+	msg, err := readStream(ctx, body, stream, cancel, DefaultIdleTimeout)
 	if err != nil {
 		t.Fatalf("readStream: %v", err)
 	}
@@ -343,7 +343,7 @@ func TestReadStreamAssemblesToolCallArguments(t *testing.T) {
 	)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	msg, err := readStream(ctx, body, stream, cancel, DefaultSettings().Model.IdleTimeout.Std())
+	msg, err := readStream(ctx, body, stream, cancel, DefaultIdleTimeout)
 	if err != nil {
 		t.Fatalf("readStream: %v", err)
 	}
@@ -380,7 +380,7 @@ func TestReadStreamOrdersToolCallsByIndexNotArrivalOrder(t *testing.T) {
 	)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	msg, err := readStream(ctx, body, Stream{}, cancel, DefaultSettings().Model.IdleTimeout.Std())
+	msg, err := readStream(ctx, body, Stream{}, cancel, DefaultIdleTimeout)
 	if err != nil {
 		t.Fatalf("readStream: %v", err)
 	}
@@ -406,7 +406,7 @@ func TestReadStreamEmptyToolArgumentsBecomeEmptyObject(t *testing.T) {
 	)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	msg, err := readStream(ctx, body, Stream{}, cancel, DefaultSettings().Model.IdleTimeout.Std())
+	msg, err := readStream(ctx, body, Stream{}, cancel, DefaultIdleTimeout)
 	if err != nil {
 		t.Fatalf("readStream: %v", err)
 	}
@@ -432,7 +432,7 @@ func TestReadStreamSkipsNoiseWithoutAborting(t *testing.T) {
 	)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	msg, err := readStream(ctx, body, Stream{}, cancel, DefaultSettings().Model.IdleTimeout.Std())
+	msg, err := readStream(ctx, body, Stream{}, cancel, DefaultIdleTimeout)
 	if err != nil {
 		t.Fatalf("readStream: %v", err)
 	}
@@ -451,7 +451,7 @@ func TestReadStreamIgnoresChunkWithNoChoices(t *testing.T) {
 	)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	msg, err := readStream(ctx, body, Stream{}, cancel, DefaultSettings().Model.IdleTimeout.Std())
+	msg, err := readStream(ctx, body, Stream{}, cancel, DefaultIdleTimeout)
 	if err != nil {
 		t.Fatalf("readStream: %v", err)
 	}
@@ -467,7 +467,7 @@ func TestReadStreamNoToolCallsYieldsNilSlice(t *testing.T) {
 	body := sseLines(chunk(chunkDelta{Content: "plain answer"}), "data: [DONE]")
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	msg, err := readStream(ctx, body, Stream{}, cancel, DefaultSettings().Model.IdleTimeout.Std())
+	msg, err := readStream(ctx, body, Stream{}, cancel, DefaultIdleTimeout)
 	if err != nil {
 		t.Fatalf("readStream: %v", err)
 	}
@@ -499,7 +499,7 @@ func TestReadStreamCallerCancellationSurfacesContextError(t *testing.T) {
 		pw.Close()
 	}()
 
-	_, err := readStream(ctx, pr, Stream{}, func() { pw.Close() }, DefaultSettings().Model.IdleTimeout.Std())
+	_, err := readStream(ctx, pr, Stream{}, func() { pw.Close() }, DefaultIdleTimeout)
 	if err == nil {
 		t.Fatal("readStream returned nil error after caller cancellation")
 	}
@@ -619,5 +619,53 @@ func TestReadStreamKeepalivesAfterDataStillStall(t *testing.T) {
 	}
 	if d := time.Since(start); d > 400*time.Millisecond {
 		t.Fatalf("stall noticed after %s; keepalives reset the timer", d)
+	}
+}
+
+func TestReplyConsumeSplitToolCallMetadata(t *testing.T) {
+	r := &reply{
+		toolArgs: map[int]*strings.Builder{},
+		toolMeta: map[int]ToolCall{},
+	}
+	var streamedNames []string
+	var streamedDeltas []string
+	stream := Stream{
+		ToolArgs: func(name, delta string) {
+			streamedNames = append(streamedNames, name)
+			streamedDeltas = append(streamedDeltas, delta)
+		},
+	}
+
+	// Tool index 1 arrives before index 0; index 0 splits id/type and function.name across chunks.
+	lines := []string{
+		`data: {"choices":[{"delta":{"tool_calls":[{"index":1,"id":"call_b","type":"function","function":{"name":"no_args"}}]}}]}`,
+		`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_a","type":"function"}]}}]}`,
+		`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"read_file","arguments":"{\"path\":"}}]}}]}`,
+		// Repeated name on a later chunk must not duplicate the tool name.
+		`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"read_file","arguments":"\"a.go\"}"}}]}}]}`,
+		`data: [DONE]`,
+	}
+	for _, l := range lines {
+		r.consume(l, stream)
+	}
+
+	msg := r.message()
+	if len(msg.ToolCalls) != 2 {
+		t.Fatalf("expected 2 tool calls, got %d", len(msg.ToolCalls))
+	}
+	if msg.ToolCalls[0].ID != "call_a" || msg.ToolCalls[0].Type != "function" || msg.ToolCalls[0].Function.Name != "read_file" {
+		t.Fatalf("unexpected tool call 0: %+v", msg.ToolCalls[0])
+	}
+	if msg.ToolCalls[0].Function.Arguments != `{"path":"a.go"}` {
+		t.Fatalf("unexpected tool call 0 args: %q", msg.ToolCalls[0].Function.Arguments)
+	}
+	if msg.ToolCalls[1].ID != "call_b" || msg.ToolCalls[1].Function.Name != "no_args" || msg.ToolCalls[1].Function.Arguments != "{}" {
+		t.Fatalf("unexpected tool call 1: %+v", msg.ToolCalls[1])
+	}
+	if len(streamedNames) != 2 || streamedNames[0] != "read_file" || streamedNames[1] != "read_file" {
+		t.Fatalf("unexpected streamed tool names: %v", streamedNames)
+	}
+	if strings.Join(streamedDeltas, "") != `{"path":"a.go"}` {
+		t.Fatalf("unexpected streamed deltas: %v", streamedDeltas)
 	}
 }

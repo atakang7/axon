@@ -1,4 +1,4 @@
-package axon
+package model
 
 import (
 	"context"
@@ -13,23 +13,16 @@ import (
 	"time"
 )
 
-// NewFreeFirstClient checks the live OpenRouter catalog for the exact model's
-// :free sibling before Complete calls; the catalog is fetched at most once
-// per catalogTTL (per failureTTL after a failed fetch). Explicit free models and other hosts
-// are unchanged. This is opt-in; NewClient and free-only pruners stay unchanged.
-func (s Settings) NewFreeFirstClient(endpoint, model string) (Model, error) {
-	paid, err := s.newClient(endpoint, model)
-	if err != nil {
-		return nil, err
-	}
-	if s.Policy.Active() { // a :free sibling is another model; the policy decides models
-		return s.Meter.Wrap(paid), nil
-	}
+// FreeFirst asks the live OpenRouter catalog for the exact model's :free
+// sibling before each call and tries that one first. The catalog is fetched at
+// most once per catalogTTL (per failureTTL after a failed fetch). A model that
+// is already free, or lives elsewhere, is returned as it is.
+func FreeFirst(paid *Client) Model {
 	u, err := url.Parse(paid.baseURL)
-	if err != nil || u.Scheme != "https" || u.Host != "openrouter.ai" || strings.Contains(model, ":") {
-		return s.Meter.Wrap(paid), nil
+	if err != nil || u.Scheme != "https" || u.Host != "openrouter.ai" || strings.Contains(paid.Model(), ":") {
+		return paid
 	}
-	return s.Meter.Wrap(&freeFirstClient{paid: paid, catalogURL: paid.baseURL + "/models", catalogHTTP: &http.Client{Timeout: 3 * time.Second}, firstOutputTimeout: 8 * time.Second}), nil
+	return &freeFirstClient{paid: paid, catalogURL: paid.baseURL + "/models", catalogHTTP: &http.Client{Timeout: 3 * time.Second}, firstOutputTimeout: 8 * time.Second}
 }
 
 type freeFirstClient struct {
@@ -148,7 +141,7 @@ func (f *freeFirstClient) Complete(ctx context.Context, req Request) (*Msg, erro
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	if err != nil || unusableReply(msg) != "" {
+	if err != nil || Unusable(msg) != "" {
 		return f.paidComplete(ctx, req, "free variant unavailable, limited, or unusable")
 	}
 	// Buffer the free attempt so a partial response cannot be spliced into a

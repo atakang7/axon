@@ -1,4 +1,4 @@
-package axon
+package model
 
 import (
 	"encoding/base64"
@@ -9,9 +9,14 @@ import (
 	"strings"
 )
 
-// maxImageBytes bounds one attached image; a larger file is named in the
+// liveImages is how many of the newest viewed images are sent as pixels;
+// older ones become a one-line note, so a long session does not resend every
+// photo on every request.
+const liveImages = 2
+
+// MaxImageBytes bounds one attached image; a larger file is named in the
 // request instead of sent, so one photo cannot exhaust the request size.
-const maxImageBytes = 8 << 20
+const MaxImageBytes = 8 << 20
 
 // withImageParts turns the user messages that carry images into the
 // OpenAI-style content parts providers read: the text, then one image_url
@@ -73,7 +78,7 @@ func imagePart(path string) map[string]any {
 	switch {
 	case err != nil:
 		return map[string]any{"type": "text", "text": "[attached image " + path + " could not be read]"}
-	case len(data) > maxImageBytes:
+	case len(data) > MaxImageBytes:
 		return map[string]any{"type": "text", "text": "[attached image " + path + " is too large to send]"}
 	}
 	return map[string]any{"type": "image_url", "image_url": map[string]any{
@@ -101,7 +106,7 @@ func imageMIME(path string, data []byte) string {
 // withToolImages moves the images of tool results (view_image, screenshot) into
 // one user message after each run of tool results: tool messages carry text only
 // for most providers, and a user message may not sit between the results of one
-// assistant turn. The newest liveToolImages images stay attached as pixels on
+// assistant turn. The newest liveImages images stay attached as pixels on
 // every turn, seen or not: dropping an image the model is working from makes it
 // view it again and redo its analysis. Older ones are named, not re-sent.
 func withToolImages(msgs []map[string]any) []map[string]any {
@@ -152,7 +157,7 @@ func withToolImages(msgs []map[string]any) []map[string]any {
 			delete(m, "images")
 			for _, p := range l {
 				unseenSeen++
-				if unseenTotal-unseenSeen < liveToolImages {
+				if unseenTotal-unseenSeen < liveImages {
 					pending = append(pending, p)
 					continue
 				}
@@ -164,36 +169,5 @@ func withToolImages(msgs []map[string]any) []map[string]any {
 		out = append(out, m)
 	}
 	flush()
-	return out
-}
-
-// namedImages returns the image files a prompt names by path, so they ride on
-// the prompt's own message: a task's target stays in view for the whole task
-// instead of being viewed once and cleared with the tool results.
-func namedImages(text string, have []string) []string {
-	seen := map[string]bool{}
-	for _, p := range have {
-		seen[filepath.Clean(p)] = true
-	}
-	var out []string
-	for _, f := range strings.FieldsFunc(text, func(r rune) bool {
-		return r == ' ' || r == '\n' || r == '\t' || r == '"' || r == '\'' || r == '`' || r == '(' || r == ')' || r == ',' || r == '='
-	}) {
-		f = strings.TrimRight(f, ".:;")
-		switch strings.ToLower(filepath.Ext(f)) {
-		case ".png", ".jpg", ".jpeg", ".webp", ".gif":
-		default:
-			continue
-		}
-		p := filepath.Clean(f)
-		if seen[p] {
-			continue
-		}
-		if st, err := os.Stat(p); err != nil || st.IsDir() || st.Size() > maxImageBytes {
-			continue
-		}
-		seen[p] = true
-		out = append(out, p)
-	}
 	return out
 }

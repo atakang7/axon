@@ -28,11 +28,6 @@ func testHUD(t testing.TB) *hudWindow {
 		if ok, _, err := user32.NewProc("DestroyWindow").Call(w.hwnd); ok == 0 {
 			t.Errorf("the overlay's window stays: %v", err)
 		}
-		// Else the next test's window would still answer to this one.
-		name, _ := windows.UTF16PtrFromString("AxonAxon VoiceHUD")
-		if ok, _, err := user32.NewProc("UnregisterClassW").Call(uintptr(unsafe.Pointer(name)), 0); ok == 0 {
-			t.Errorf("the overlay's window class stays: %v", err)
-		}
 		runtime.UnlockOSThread()
 	})
 	return w
@@ -109,13 +104,12 @@ func TestTheOverlaySleepsAtRestAndWakes(t *testing.T) {
 	came := 0
 	deliver := func() { // what the message loop does
 		var msg [48]byte
-		at := uintptr(unsafe.Pointer(&msg[0]))
 		for {
-			if got, _, _ := peekMsg.Call(at, w.hwnd, wmWakeHUD, wmWakeHUD, 1); got == 0 {
+			if got, _, _ := peekMsg.Call(uintptr(unsafe.Pointer(&msg[0])), w.hwnd, wmWakeHUD, wmWakeHUD, 1); got == 0 {
 				return
 			}
 			came++
-			dispatchMsg.Call(at)
+			dispatchMsg.Call(uintptr(unsafe.Pointer(&msg[0])))
 		}
 	}
 	for name, wake := range map[string]func(){

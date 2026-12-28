@@ -1,4 +1,4 @@
-package axon
+package model
 
 import (
 	"bufio"
@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -18,11 +17,11 @@ import (
 // arrived after hedgeDelay, a second identical request is sent; the first to
 // produce a token streams the reply and the other is cancelled.
 
-// hedgeDelay is AXON_HEDGE_MS (0 disables), default 7s.
 // firstTokenLimit bounds the wait for a reply's first token across both
 // hedged attempts; the median is seconds, so a minute is a stuck request.
 const firstTokenLimit = 60 * time.Second
 
+// hedgeDelay is AXON_HEDGE_MS (0 disables), default 7s.
 func hedgeDelay() time.Duration {
 	if v, ok := os.LookupEnv("AXON_HEDGE_MS"); ok {
 		if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
@@ -40,10 +39,6 @@ func hedgeDelay() time.Duration {
 var throttled atomic.Int64
 
 const throttleQuiet = 2 * time.Minute
-
-// tokenLine is an SSE data line that carries model output, not a keep-alive
-// or an empty role chunk.
-var tokenLine = regexp.MustCompile(`"tool_calls"|"(content|reasoning|reasoning_content)":"[^"]`)
 
 type attempt struct {
 	body   io.ReadCloser
@@ -64,15 +59,21 @@ func firstToken(ctx context.Context, open func(context.Context) (io.ReadCloser, 
 	}
 	br := bufio.NewReaderSize(rc, 64<<10)
 	var seen strings.Builder
+	said := newReply()
 	for {
 		line, err := br.ReadString('\n')
 		seen.WriteString(line)
-		if strings.HasPrefix(line, "data:") && (tokenLine.MatchString(line) || strings.Contains(line, "[DONE]") || strings.Contains(line, `"error"`)) {
+		said.consume(strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r"), Stream{})
+		if said.began() {
 			return attempt{body: rc, r: io.MultiReader(strings.NewReader(seen.String()), br), ctx: actx, cancel: cancel}
 		}
 		if err != nil {
-			// Ended before a token: hand over what came, the reader reports it.
-			return attempt{body: rc, r: strings.NewReader(seen.String()), ctx: actx, cancel: cancel}
+			// Cut before a word: the other request may still answer.
+			rc.Close()
+			if err == io.EOF {
+				err = fmt.Errorf("the answer never began: %w", io.ErrUnexpectedEOF)
+			}
+			return attempt{cancel: cancel, err: err}
 		}
 	}
 }
@@ -89,6 +90,22 @@ func hedged(ctx context.Context, delay time.Duration, open func(context.Context)
 	}
 	run()
 	failed := 0
+	// leave stops every request but the kept one and closes what still opens.
+	leave := func(keep, coming int) {
+		for i, c := range cancels {
+			if i != keep {
+				c()
+			}
+		}
+		go func() {
+			for range coming {
+				if l := <-results; l.err == nil {
+					l.cancel()
+					l.body.Close()
+				}
+			}
+		}()
+	}
 	var firstErr attempt
 	timer := time.NewTimer(delay)
 	defer timer.Stop()
@@ -99,9 +116,7 @@ func hedged(ctx context.Context, delay time.Duration, open func(context.Context)
 	for {
 		select {
 		case <-giveUp.C:
-			for _, c := range cancels {
-				c()
-			}
+			leave(-1, len(cancels)-failed)
 			return attempt{cancel: func() {}, err: fmt.Errorf("%w: no first token in %s", ErrStreamStalled, firstTokenLimit)}
 		case <-timer.C:
 			if len(cancels) == 1 {
@@ -121,28 +136,13 @@ func hedged(ctx context.Context, delay time.Duration, open func(context.Context)
 				continue
 			}
 			// The winner keeps its own context; the others stop now.
-			for i, c := range cancels {
-				if i != a.idx {
-					c()
-				}
-			}
+			leave(a.idx, len(cancels)-failed-1)
 			win := cancels[a.idx]
 			inner := a.cancel
 			a.cancel = func() { inner(); win() }
-			if pending := len(cancels) - failed - 1; pending > 0 {
-				go func() {
-					for i := 0; i < pending; i++ {
-						if l := <-results; l.body != nil {
-							l.body.Close()
-						}
-					}
-				}()
-			}
 			return a
 		case <-ctx.Done():
-			for _, c := range cancels {
-				c()
-			}
+			leave(-1, len(cancels)-failed)
 			return attempt{cancel: func() {}, err: ctx.Err()}
 		}
 	}

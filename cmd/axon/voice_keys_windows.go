@@ -144,8 +144,8 @@ func listenToKeys(state func() vstate, tell func(event int)) (stop func(), err e
 		threadWeight.Call(self, 2) // highest
 		thread = windows.GetCurrentThreadId()
 		var msg [48]byte
-		at := uintptr(unsafe.Pointer(&msg[0]))
-		peekMsg.Call(at, 0, 0, 0, 0) // from here on the thread can be sent messages
+		// Its address is taken anew each time: Go may move it in between.
+		peekMsg.Call(uintptr(unsafe.Pointer(&msg[0])), 0, 0, 0, 0) // from here on the thread can be sent messages
 
 		var keys talkKeys
 		cb := windows.NewCallback(func(code int, wparam uintptr, k *kbdHook) uintptr {
@@ -181,7 +181,7 @@ func listenToKeys(state func() vstate, tell func(event int)) (stop func(), err e
 		setTimer.Call(0, 0, uintptr(hookAgain.Milliseconds()), 0)
 		ready <- nil
 		for {
-			if rc, _, _ := getMsg.Call(at, 0, 0, 0); int32(rc) <= 0 {
+			if rc, _, _ := getMsg.Call(uintptr(unsafe.Pointer(&msg[0])), 0, 0, 0); int32(rc) <= 0 {
 				unhookEx.Call(hook)
 				rctrlHeld.Store(false)
 				return

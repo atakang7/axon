@@ -50,7 +50,7 @@ func TestBuildSystemPromptKeepsRoleTextFirst(t *testing.T) {
 // The rule below is the one thing the tools field cannot express: some
 // providers hand a model's native tool-call syntax back as ordinary content
 // instead of parsing it, and a turn that receives one reads as "the model is
-// done". unusableReply catches that; this instruction makes it rarer.
+// done". model.Unusable catches that; this instruction makes it rarer.
 func TestBuildSystemPromptStatesTheToolCallingRule(t *testing.T) {
 	got := buildSystemPrompt("role", promptFixtureTools())
 

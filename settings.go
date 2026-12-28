@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/atakang7/axon/v2/internal/model"
 	"github.com/atakang7/axon/v2/internal/records"
 )
 
@@ -446,7 +447,7 @@ func (s PrunerSettings) ContextWindow() int {
 
 // DefaultContextLimit is the request budget a config that sets nothing gets:
 // the historical hard limit, so an existing setup behaves as it always did.
-const DefaultContextLimit = 1000000
+const DefaultContextLimit = model.DefaultContextLimit
 
 // Limit resolves ContextLimit into the number the runtime uses. Unset is
 // DefaultContextLimit and zero is unlimited, which is why the field is a
@@ -598,10 +599,10 @@ func DefaultSettings() Settings {
 		Records: records.Default(String("AXON_RECORDS")),
 
 		Model: ModelConfig{
-			MaxTokens:      20000,
+			MaxTokens:      model.DefaultMaxTokens,
 			ContextLimit:   ptr(DefaultContextLimit),
-			RequestTimeout: Duration(30 * time.Minute),
-			IdleTimeout:    Duration(20 * time.Second),
+			RequestTimeout: Duration(model.DefaultRequestTimeout),
+			IdleTimeout:    Duration(model.DefaultIdleTimeout),
 		},
 
 		Retry: RetryConfig{
@@ -863,6 +864,20 @@ func (r Settings) NewClient(endpoint, model string) (Model, error) {
 	return r.Meter.Wrap(c), nil
 }
 
+// NewFreeFirstClient is NewClient that tries the exact model's :free sibling
+// first; see model.FreeFirst. This is opt-in; NewClient and free-only pruners
+// stay unchanged.
+func (s Settings) NewFreeFirstClient(endpoint, model string) (Model, error) {
+	paid, err := s.newClient(endpoint, model)
+	if err != nil {
+		return nil, err
+	}
+	if s.Policy.Active() { // a :free sibling is another model; the policy decides models
+		return s.Meter.Wrap(paid), nil
+	}
+	return s.Meter.Wrap(freeFirst(paid)), nil
+}
+
 // RoutingConfig steers which provider serves an OpenRouter model.
 type RoutingConfig struct {
 	// MaxCallUSD is the price a call is expected to stay under. The router
@@ -899,7 +914,7 @@ func (r Settings) newClient(endpoint, model string) (*Client, error) {
 		IdleTimeout:      settings.Model.IdleTimeout.Std(),
 	})
 	if err == nil && !settings.Routing.Off && !settings.Policy.Active() {
-		c.router = newCostRouter(p.BaseURL, p.APIKey, p.Model, settings.Routing.MaxCallUSD)
+		c.RouteByCost(settings.Routing.MaxCallUSD)
 	}
 	return c, err
 }

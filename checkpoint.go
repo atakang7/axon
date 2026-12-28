@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/atakang7/axon/v2/internal/model"
 )
 
 // Checkpoints: the deciding model chooses, in one tool call, which older tool
@@ -174,7 +176,7 @@ func (a *Agent) checkpointTrigger() int {
 
 // viewTokens estimates the next request with the agent's current tools.
 func (a *Agent) viewTokens() int {
-	n, err := requestInputTokens(Request{Messages: a.session.ContextMessages(a.settings.Pruner.ContextWindow()), Tools: toolSpecs(a.tools)}, modelName(a.model))
+	n, err := requestInputTokens(Request{Messages: a.session.ContextMessages(a.settings.Pruner.ContextWindow()), Tools: toolSpecs(a.tools)}, model.NameOf(a.model))
 	if err != nil {
 		return 0
 	}

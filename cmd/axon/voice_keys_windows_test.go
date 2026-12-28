@@ -110,7 +110,14 @@ func TestRealKeysAreHeardOnceEach(t *testing.T) {
 		held := rctrlHeld.Load()
 		keybd.Call(vkRCtrl, 0, 3, 0)
 		if got := []int{down, next()}; !slices.Equal(got, []int{evKeyDown, evKeyUp}) || !held {
-			t.Fatalf("press %d: heard %v, held %v", i+1, got, held)
+			// Down now: the key went past the listener. Up: it never came.
+			state, _, _ := user32.NewProc("GetAsyncKeyState").Call(vkRCtrl)
+			time.Sleep(160 * time.Millisecond)
+			keybd.Call(vkRCtrl, 0, 1, 0)
+			again := []int{next()}
+			keybd.Call(vkRCtrl, 0, 3, 0)
+			again = append(again, next())
+			t.Fatalf("press %d: heard %v, held %v; the key's state %#x; one more press: %v", i+1, got, held, state, again)
 		}
 		time.Sleep(160 * time.Millisecond) // past the bounce guard
 	}

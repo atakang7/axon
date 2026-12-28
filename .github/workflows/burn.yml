@@ -52,6 +52,9 @@ jobs:
           go test -race -shuffle=on "-count=$n" -timeout 110m ${{ matrix.what.packages }} 2>&1 | Tee-Object burn.txt | Where-Object { $_ -notmatch '^ok|no test files' } | Select-Object -Last 300
           Select-String -Path burn.txt -Pattern 'test.shuffle' | ForEach-Object Line # the order, to repeat it
           exit $LASTEXITCODE
+      - name: the real keyboard and overlay, many times
+        if: always() && runner.os == 'Windows' && matrix.what.name == 'program'
+        run: go test -race -run 'TestRealKeys|TestTheOverlay' -count=40 -timeout 30m ./cmd/axon
       - if: always()
         uses: actions/upload-artifact@v4
         with:

@@ -1,4 +1,4 @@
-package axon
+package model
 
 import (
 	"net/http"
@@ -30,7 +30,7 @@ func AppName() string {
 // AXON_REFERER is not set.
 const DefaultReferer = openrouter.DefaultReferer
 
-// setAttribution adds OpenRouter's app-attribution headers (HTTP-Referer + X-Title).
-func setAttribution(h http.Header) {
+// SetAttribution adds OpenRouter's app-attribution headers (HTTP-Referer + X-Title).
+func SetAttribution(h http.Header) {
 	openrouter.SetAttribution(h, AppName(), strings.TrimSpace(os.Getenv("AXON_REFERER")))
 }

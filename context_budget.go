@@ -3,11 +3,13 @@ package axon
 import (
 	"context"
 	"fmt"
+
+	"github.com/atakang7/axon/v2/internal/model"
 )
 
 // HardContextLimit is the main agent's default input budget in estimated
 // tokens, including tool schemas. Estimates come from the calibrated meter in
-// token_meter.go, not from a fixed bytes-per-token guess.
+// internal/model, not from a fixed bytes-per-token guess.
 //
 // It is only the default: model.context_limit sets the real one, and 0 there
 // removes the ceiling entirely. See ModelConfig.Limit.
@@ -42,12 +44,12 @@ const minClearBytes = 400
 // must see all of it to choose.
 const PrunerInputLimit = DefaultContextLimit * 6 / 5
 
-func requestInputTokens(req Request, model string) (int, error) {
-	n, err := requestPayloadBytes(req)
+func requestInputTokens(req Request, name string) (int, error) {
+	n, err := model.PayloadBytes(req)
 	if err != nil {
 		return 0, err
 	}
-	return meter.tokens(model, n), nil
+	return model.Meter.Tokens(name, n), nil
 }
 
 // minFoldBatch folds finished runs two at a time under the keep-runs policy,
@@ -66,9 +68,9 @@ func (a *Agent) ensureContextBudget(ctx context.Context, tools []Tool) error {
 	if hard == 0 {
 		return nil
 	}
-	model := modelName(a.model)
+	name := model.NameOf(a.model)
 	estimate := func() (int, error) {
-		return requestInputTokens(Request{Messages: a.session.ContextMessages(a.settings.Pruner.ContextWindow()), Tools: toolSpecs(tools)}, model)
+		return requestInputTokens(Request{Messages: a.session.ContextMessages(a.settings.Pruner.ContextWindow()), Tools: toolSpecs(tools)}, name)
 	}
 	n, err := estimate()
 	if err != nil {

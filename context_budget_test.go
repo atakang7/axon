@@ -7,35 +7,6 @@ import (
 	"testing"
 )
 
-func resetMeter(t *testing.T) {
-	old := meter
-	meter = &tokenMeter{}
-	t.Cleanup(func() { meter = old })
-}
-
-func TestTokenMeterCalibratesPerModelFromProviderUsage(t *testing.T) {
-	resetMeter(t)
-	if got := meter.tokens("m", 30000); got < 10000 {
-		t.Fatalf("uncalibrated estimate must be conservative, got %d", got)
-	}
-	// Provider reports 4 bytes/token for m: estimates for m drop accordingly.
-	for range 20 {
-		meter.observe("m:free", 40000, 10000)
-	}
-	if got := meter.tokens("m", 40000); got < 10000 || got > 11500 {
-		t.Fatalf("calibrated estimate %d, want ~10000 plus safety margin", got)
-	}
-	// An unobserved model never gets a laxer ratio than the default.
-	if got := meter.tokens("other", 30000); got < 10000 {
-		t.Fatalf("unknown model estimate %d is not conservative", got)
-	}
-	// Tiny payloads are template-dominated noise and do not calibrate.
-	meter.observe("tiny", 100, 90)
-	if got := meter.bytesPerToken("tiny"); got != defaultBytesPerToken {
-		t.Fatalf("tiny request calibrated the meter: ratio=%v", got)
-	}
-}
-
 // model.context_limit is the user's number: 0 removes the ceiling, unset is
 // the default, and a negative typo falls back rather than inventing a third
 // kind of budget.

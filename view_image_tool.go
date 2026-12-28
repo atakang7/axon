@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/atakang7/axon/v2/internal/helpers"
+	"github.com/atakang7/axon/v2/internal/model"
 )
 
 // imageResultPrefix marks a tool result that carries an image. execTool
@@ -18,11 +19,6 @@ const imageResultPrefix = "\x00image:"
 
 // screenshotSavedPrefix marks a browser screenshot the MCP client saved.
 const screenshotSavedPrefix = helpers.PictureSaved
-
-// liveToolImages is how many of the newest viewed images are sent as pixels;
-// older ones become a one-line note, so a long session does not resend every
-// photo on every request.
-const liveToolImages = 2
 
 // ViewImageTool lets the model look at a local image file itself. The model
 // reads images natively; this tool only gets the pixels into the request.
@@ -48,8 +44,8 @@ func ViewImageTool(ws Workspace) Tool {
 		if st.IsDir() {
 			return "", fmt.Errorf("view_image: %s is a folder", p)
 		}
-		if st.Size() > maxImageBytes {
-			return "", fmt.Errorf("view_image: %s is %d bytes, over the %d byte limit", p, st.Size(), maxImageBytes)
+		if st.Size() > model.MaxImageBytes {
+			return "", fmt.Errorf("view_image: %s is %d bytes, over the %d byte limit", p, st.Size(), model.MaxImageBytes)
 		}
 		// A file that is not really an image would make the provider reject
 		// the whole request, so only known image signatures pass.

@@ -1,4 +1,4 @@
-package axon
+package model
 
 import (
 	"bytes"
@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/internal/netx"
+	"github.com/atakang7/axon/v2/plug/openrouter"
 )
 
 // ---------------------------------------------------------------------------
@@ -25,9 +26,17 @@ import (
 // provider's JSON error, short of an HTML error page from a proxy.
 const errorBodyLimit = 4096
 
+// What a client does when its config does not say.
+const (
+	DefaultMaxTokens      = 20000
+	DefaultContextLimit   = 1000000
+	DefaultRequestTimeout = 30 * time.Minute
+	DefaultIdleTimeout    = 20 * time.Second
+)
+
 // ClientConfig configures the shipped Model implementation.
 //
-// Every zero value falls back to DefaultSettings, so a client constructed with
+// Every zero value falls back to the defaults below, so a client constructed with
 // only a Provider behaves exactly as the documented defaults say.
 type ClientConfig struct {
 	// Provider is the endpoint, model name and credentials. Required.
@@ -121,7 +130,7 @@ type Client struct {
 	http                  *http.Client
 	baseURL               string
 	cfg                   ClientConfig
-	router                *costRouter // nil: OpenRouter's own routing
+	router                *openrouter.CostRouter // nil: OpenRouter's own routing
 }
 
 // ---------------------------------------------------------------------------
@@ -139,19 +148,17 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 		url += "/v1"
 	}
 
-	defaults := DefaultSettings().Model
-
 	if cfg.MaxTokens <= 0 {
-		cfg.MaxTokens = defaults.MaxTokens
+		cfg.MaxTokens = DefaultMaxTokens
 	}
 	if cfg.ContextLimit <= 0 {
 		cfg.ContextLimit = DefaultContextLimit
 	}
 	if cfg.RequestTimeout <= 0 {
-		cfg.RequestTimeout = defaults.RequestTimeout.Std()
+		cfg.RequestTimeout = DefaultRequestTimeout
 	}
 	if cfg.IdleTimeout <= 0 {
-		cfg.IdleTimeout = defaults.IdleTimeout.Std()
+		cfg.IdleTimeout = DefaultIdleTimeout
 	}
 
 	return &Client{
@@ -166,6 +173,13 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 	}, nil
 }
 
+// RouteByCost lets the client pick the cheapest provider for each call to an
+// OpenRouter model, expected to stay under maxUSD. Elsewhere it does nothing.
+func (c *Client) RouteByCost(maxUSD float64) {
+	p := c.cfg.Provider
+	c.router = openrouter.NewCostRouter(p.BaseURL, p.APIKey, p.Model, maxUSD, nil)
+}
+
 // Model reports which model this client talks to.
 func (c *Client) Model() string {
 	return c.cfg.Provider.Model
@@ -174,11 +188,11 @@ func (c *Client) Model() string {
 // Complete sends one request and assembles the reply, invoking req.Stream as output arrives.
 func (c *Client) Complete(ctx context.Context, req Request) (*Msg, error) {
 	// Every reply's prompt_tokens calibrates the meter for this model.
-	payload, sizeErr := requestPayloadBytes(req)
+	payload, sizeErr := PayloadBytes(req)
 	if sizeErr == nil {
 		report := req.Stream.Usage
 		req.Stream.Usage = func(prompt, completion int, cost float64) {
-			meter.observe(c.Model(), payload, prompt)
+			Meter.Observe(c.Model(), payload, prompt)
 			if report != nil {
 				report(prompt, completion, cost)
 			}
@@ -187,7 +201,7 @@ func (c *Client) Complete(ctx context.Context, req Request) (*Msg, error) {
 	if c.router != nil && len(c.cfg.Provider.Extra) == 0 {
 		if sizeErr == nil {
 			var note string
-			req.provider, note = c.router.route(ctx, meter.tokens(c.Model(), payload), len(req.Tools) > 0)
+			req.provider, note = c.router.Route(ctx, Meter.Tokens(c.Model(), payload), len(req.Tools) > 0)
 			if note != "" && req.Stream.Route != nil {
 				req.Stream.Route(c.Model(), note)
 			}
@@ -201,7 +215,7 @@ func (c *Client) Complete(ctx context.Context, req Request) (*Msg, error) {
 			}
 		}
 		req.Stream.Usage = func(prompt, completion int, cost float64) {
-			c.router.observe(prompt, cached, completion)
+			c.router.Observe(prompt, cached, completion)
 			if report != nil {
 				report(prompt, completion, cost)
 			}
@@ -252,7 +266,7 @@ func (c *Client) open(ctx context.Context, body []byte) (io.ReadCloser, error) {
 	if key := c.cfg.Provider.APIKey; key != "" {
 		httpReq.Header.Set("Authorization", "Bearer "+key)
 	}
-	setAttribution(httpReq.Header)
+	SetAttribution(httpReq.Header)
 
 	resp, err := c.http.Do(httpReq)
 	if err != nil {
@@ -262,6 +276,7 @@ func (c *Client) open(ctx context.Context, body []byte) (io.ReadCloser, error) {
 	if resp.StatusCode >= 300 {
 		defer resp.Body.Close()
 		detail, _ := io.ReadAll(io.LimitReader(resp.Body, errorBodyLimit))
+		detail = bytes.ToValidUTF8(detail, nil) // the limit can cut a letter
 		if resp.StatusCode == http.StatusTooManyRequests {
 			throttled.Store(time.Now().Add(throttleQuiet).UnixNano())
 		}
@@ -368,7 +383,7 @@ func (c *Client) requestBody(req Request) ([]byte, error) {
 
 	body := map[string]any{
 		"model":          c.cfg.Provider.Model,
-		"messages":       withImageParts(cacheMarked(wireMessages(req.Messages), c.cfg.Provider.Model), c.acceptsImages()),
+		"messages":       withImageParts(cacheMarked(wireMessages(req.Messages), c.cfg.Provider.Model), c.AcceptsImages()),
 		"stream":         true,
 		"stream_options": map[string]any{"include_usage": true},
 		"max_tokens":     maxTokens,
@@ -465,6 +480,16 @@ type reply struct {
 	usage            usage
 }
 
+func newReply() *reply {
+	return &reply{toolArgs: map[int]*strings.Builder{}, toolMeta: map[int]ToolCall{}}
+}
+
+// began reports whether the model said anything yet, or that it won't: a sign
+// of life or an empty first piece is not a beginning.
+func (r *reply) began() bool {
+	return r.content.Len() > 0 || r.reasoningContent.Len() > 0 || len(r.toolMeta) > 0 || r.complete || r.streamErr != nil
+}
+
 // usage is the token accounting carried by a stream's final chunk, when the
 // provider includes it. Providers disagree on field names, so this is the
 // normalized shape; parsing normalizes into it. Cost is the USD charge for
@@ -493,10 +518,7 @@ var ErrStreamStalled = errors.New("stream stalled")
 // readStream consumes the SSE body until the server closes it, applying an
 // idle timeout so a silent provider fails fast instead of hanging the turn.
 func readStream(ctx context.Context, body io.Reader, stream Stream, cancel context.CancelFunc, idleTimeout time.Duration, requireComplete ...bool) (*Msg, error) {
-	out := &reply{
-		toolArgs: map[int]*strings.Builder{},
-		toolMeta: map[int]ToolCall{},
-	}
+	out := newReply()
 
 	sc := netx.Lines(body)
 
@@ -538,7 +560,12 @@ func readStream(ctx context.Context, body io.Reader, stream Stream, cancel conte
 	if out.streamErr != nil {
 		return nil, out.streamErr
 	}
-	if len(requireComplete) > 0 && requireComplete[0] && (!out.complete || out.truncated) {
+	// Without a word on why it stopped, the line was cut: half a sentence is
+	// not an answer and half an argument must not run a tool.
+	if !out.complete {
+		return nil, fmt.Errorf("the answer stopped in the middle: %w", io.ErrUnexpectedEOF)
+	}
+	if len(requireComplete) > 0 && requireComplete[0] && out.truncated {
 		return nil, fmt.Errorf("incomplete provider response")
 	}
 	return out.message(), nil
@@ -603,7 +630,7 @@ func (r *reply) consume(text string, stream Stream) {
 	if len(chunk.Error) > 0 && string(chunk.Error) != "null" {
 		detail := string(chunk.Error)
 		if len(detail) > errorBodyLimit {
-			detail = detail[:errorBodyLimit]
+			detail = strings.ToValidUTF8(detail[:errorBodyLimit], "")
 		}
 		r.streamErr = fmt.Errorf("provider stream error: %s", detail)
 		// An error inside a 200 stream carries its real status in "code"

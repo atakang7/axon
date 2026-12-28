@@ -9,24 +9,26 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/model"
 )
 
 func TestUnusableReplyAndToolMarkup(t *testing.T) {
-	if r := unusableReply(nil); r == "" {
+	if r := model.Unusable(nil); r == "" {
 		t.Errorf("nil msg should be unusable")
 	}
-	if r := unusableReply(&Msg{Role: "assistant", Content: "   "}); r == "" {
+	if r := model.Unusable(&Msg{Role: "assistant", Content: "   "}); r == "" {
 		t.Errorf("blank msg should be unusable")
 	}
-	if r := unusableReply(&Msg{Role: "assistant", Content: "<tool_call><invoke></tool_call>"}); !strings.Contains(r, "markup") {
+	if r := model.Unusable(&Msg{Role: "assistant", Content: "<tool_call><invoke></tool_call>"}); !strings.Contains(r, "markup") {
 		t.Errorf("pure tool markup should be rejected, got %q", r)
 	}
 	// Prose mentioning tool_calls is valid
-	if r := unusableReply(&Msg{Role: "assistant", Content: "The API returned tool_calls in JSON."}); r != "" {
+	if r := model.Unusable(&Msg{Role: "assistant", Content: "The API returned tool_calls in JSON."}); r != "" {
 		t.Errorf("prose mentioning tool_calls should be accepted, got %q", r)
 	}
 	// ToolCalls present is always usable
-	if r := unusableReply(&Msg{Role: "assistant", ToolCalls: []ToolCall{{ID: "1"}}}); r != "" {
+	if r := model.Unusable(&Msg{Role: "assistant", ToolCalls: []ToolCall{{ID: "1"}}}); r != "" {
 		t.Errorf("msg with ToolCalls should be usable, got %q", r)
 	}
 }

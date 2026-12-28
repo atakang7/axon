@@ -1,4 +1,4 @@
-package axon
+package model
 
 import "testing"
 

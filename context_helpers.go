@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/atakang7/axon/v2/internal/model"
 )
 
 // Helpers shared by the context view, checkpoints and the goal contract.
@@ -14,7 +16,7 @@ import (
 // contextTokens converts a size in bytes with the ratio the meter holds now.
 // A soft policy unit: no safety margin, unlike the hard input budget.
 func contextTokens(n int) int {
-	return int(float64(n) / meter.bytesPerToken(""))
+	return int(float64(n) / model.Meter.BytesPerToken(""))
 }
 
 // callGist names what a tool call did, from its own arguments: "read

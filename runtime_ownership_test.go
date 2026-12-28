@@ -12,55 +12,9 @@ import (
 	"testing"
 	"time"
 	"unicode/utf8"
+
+	"github.com/atakang7/axon/v2/internal/model"
 )
-
-func TestReplyConsumeSplitToolCallMetadata(t *testing.T) {
-	r := &reply{
-		toolArgs: map[int]*strings.Builder{},
-		toolMeta: map[int]ToolCall{},
-	}
-	var streamedNames []string
-	var streamedDeltas []string
-	stream := Stream{
-		ToolArgs: func(name, delta string) {
-			streamedNames = append(streamedNames, name)
-			streamedDeltas = append(streamedDeltas, delta)
-		},
-	}
-
-	// Tool index 1 arrives before index 0; index 0 splits id/type and function.name across chunks.
-	lines := []string{
-		`data: {"choices":[{"delta":{"tool_calls":[{"index":1,"id":"call_b","type":"function","function":{"name":"no_args"}}]}}]}`,
-		`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_a","type":"function"}]}}]}`,
-		`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"read_file","arguments":"{\"path\":"}}]}}]}`,
-		// Repeated name on a later chunk must not duplicate the tool name.
-		`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"read_file","arguments":"\"a.go\"}"}}]}}]}`,
-		`data: [DONE]`,
-	}
-	for _, l := range lines {
-		r.consume(l, stream)
-	}
-
-	msg := r.message()
-	if len(msg.ToolCalls) != 2 {
-		t.Fatalf("expected 2 tool calls, got %d", len(msg.ToolCalls))
-	}
-	if msg.ToolCalls[0].ID != "call_a" || msg.ToolCalls[0].Type != "function" || msg.ToolCalls[0].Function.Name != "read_file" {
-		t.Fatalf("unexpected tool call 0: %+v", msg.ToolCalls[0])
-	}
-	if msg.ToolCalls[0].Function.Arguments != `{"path":"a.go"}` {
-		t.Fatalf("unexpected tool call 0 args: %q", msg.ToolCalls[0].Function.Arguments)
-	}
-	if msg.ToolCalls[1].ID != "call_b" || msg.ToolCalls[1].Function.Name != "no_args" || msg.ToolCalls[1].Function.Arguments != "{}" {
-		t.Fatalf("unexpected tool call 1: %+v", msg.ToolCalls[1])
-	}
-	if len(streamedNames) != 2 || streamedNames[0] != "read_file" || streamedNames[1] != "read_file" {
-		t.Fatalf("unexpected streamed tool names: %v", streamedNames)
-	}
-	if strings.Join(streamedDeltas, "") != `{"path":"a.go"}` {
-		t.Fatalf("unexpected streamed deltas: %v", streamedDeltas)
-	}
-}
 
 func TestReadSliceUTF8TruncationAndZeroLimits(t *testing.T) {
 	dir := t.TempDir()
@@ -156,19 +110,19 @@ func TestLooksLikeDanglingIntentAndUnusableReply(t *testing.T) {
 		t.Fatal("code fence should not be dangling intent")
 	}
 
-	if unusableReply(nil) == "" {
+	if model.Unusable(nil) == "" {
 		t.Fatal("nil msg should be unusable")
 	}
-	if unusableReply(&Msg{Content: "   "}) == "" {
+	if model.Unusable(&Msg{Content: "   "}) == "" {
 		t.Fatal("blank msg should be unusable")
 	}
-	if unusableReply(&Msg{Content: "<tool_call></tool_call>"}) == "" {
+	if model.Unusable(&Msg{Content: "<tool_call></tool_call>"}) == "" {
 		t.Fatal("pure tool markup should be unusable")
 	}
-	if unusableReply(&Msg{Content: "The tool_call tag is handled by the parser."}) != "" {
+	if model.Unusable(&Msg{Content: "The tool_call tag is handled by the parser."}) != "" {
 		t.Fatal("prose mentioning tool_call should be usable")
 	}
-	if unusableReply(&Msg{ToolCalls: []ToolCall{{ID: "1"}}}) != "" {
+	if model.Unusable(&Msg{ToolCalls: []ToolCall{{ID: "1"}}}) != "" {
 		t.Fatal("msg with tool calls should be usable")
 	}
 	if got := joinNotes("", "a", "", "b"); got != "a\n\nb" {

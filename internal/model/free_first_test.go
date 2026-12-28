@@ -1,4 +1,4 @@
-package axon
+package model
 
 import (
 	"context"
@@ -185,13 +185,11 @@ func TestFreeFirstCancellationDoesNotStartPaidRequest(t *testing.T) {
 
 func TestFreeFirstExplicitFreeAndOtherProvidersAreUnchanged(t *testing.T) {
 	for _, pair := range [][2]string{{"https://openrouter.ai/api/v1", "vendor/model:free"}, {"https://example.com/v1", "vendor/model"}, {"https://openrouter.ai/api/v1", "vendor/model:nitro"}} {
-		s := DefaultSettings()
-		s.Providers = map[string]Endpoint{"p": {BaseURL: pair[0], Models: map[string]ModelOptions{pair[1]: {}}}}
-		m, err := s.NewFreeFirstClient("p", pair[1])
+		c, err := NewClient(ClientConfig{Provider: Provider{BaseURL: pair[0], Model: pair[1], APIKey: "k"}})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, ok := m.(*Client); !ok {
+		if _, ok := FreeFirst(c).(*Client); !ok {
 			t.Fatal("unexpected wrapper")
 		}
 	}

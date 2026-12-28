@@ -21,7 +21,7 @@ import (
 // The instruction below stays, because it is the one thing the tools field
 // genuinely cannot say. Some providers hand back a model's native tool-call
 // syntax as ordinary content instead of parsing it into tool_calls, and a
-// turn that receives one reads as "the model is done" — see unusableReply,
+// turn that receives one reads as "the model is done" — see model.Unusable,
 // which exists to catch exactly that. Telling the model to use the real API
 // makes the leak rarer; catching it makes the leak survivable.
 func buildSystemPrompt(rolePromptText string, _ []Tool) string {
