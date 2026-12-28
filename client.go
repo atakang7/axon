@@ -1,7 +1,6 @@
 package axon
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -499,8 +498,7 @@ func readStream(ctx context.Context, body io.Reader, stream Stream, cancel conte
 		toolMeta: map[int]ToolCall{},
 	}
 
-	sc := bufio.NewScanner(body)
-	sc.Buffer(make([]byte, 1<<20), 1<<20)
+	sc := netx.Lines(body)
 
 	var stalled atomic.Bool
 	idle := time.AfterFunc(idleTimeout, func() {

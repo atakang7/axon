@@ -1,7 +1,6 @@
 package axon
 
 import (
-	"bufio"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -16,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/atakang7/axon/v2/internal/netx"
 	"github.com/atakang7/axon/v2/internal/node"
 )
 
@@ -185,9 +185,7 @@ func openMCP(ctx context.Context, cfg MCPServer) (*mcpClient, error) {
 	// Read loop
 	go func() {
 		defer close(client.done)
-		sc := bufio.NewScanner(stdout)
-		// MCP payloads can be large (e.g. schemas). Expand buffer up to 10MB.
-		sc.Buffer(make([]byte, 64*1024), 10*1024*1024)
+		sc := netx.Lines(stdout)
 		for sc.Scan() {
 			var resp mcpResponse
 			line := sc.Bytes()

@@ -2,6 +2,9 @@ package feedback
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -66,5 +69,21 @@ func TestClientCatchesUpAfterACut(t *testing.T) {
 	}
 	if _, err := c.Say(ctx, Words{Text: "x", URL: "http://localhost:9999/"}); err == nil {
 		t.Fatal("an unknown page must be asked about")
+	}
+}
+
+// One very long result must not make the listener deaf to it and to the next.
+func TestAVeryLongResultIsHeard(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		for id, line := range []string{strings.Repeat("long ", 1<<19), "and the next"} {
+			data, _ := json.Marshal(News{ID: int64(id + 1), Line: line})
+			_, _ = fmt.Fprintf(w, "id: %d\ndata: %s\n\n", id+1, data)
+		}
+	}))
+	defer srv.Close()
+	var heard []int
+	Client{BaseURL: srv.URL}.stream(context.Background(), new(int64), func(n News) { heard = append(heard, len(n.Line)) })
+	if len(heard) != 2 || heard[0] != 5<<19 {
+		t.Fatalf("heard results of %v letters", heard)
 	}
 }

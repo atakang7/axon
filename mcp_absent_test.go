@@ -108,6 +108,11 @@ func TestAHelperThatDiesIsStartedAgain(t *testing.T) {
 		}
 	}
 
+	// A big answer, such as a picture of a large page, arrives whole.
+	if out, err := call("big_tool"); err != nil || len(out) != 12<<20 {
+		t.Fatalf("of a big answer came %d bytes, %v", len(out), err)
+	}
+
 	// Its pipe is gone, but nobody has noticed the death yet.
 	h.client.mu.Lock()
 	h.client.stdin.Close()

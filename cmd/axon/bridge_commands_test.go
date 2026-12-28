@@ -401,3 +401,12 @@ func TestEditorBridgeAgentStartFailure(t *testing.T) {
 		t.Error("an agent that cannot start must fail the bridge")
 	}
 }
+
+// Large pictures pasted into one message must not end the whole chat.
+func TestBridgeTakesAVeryLongMessage(t *testing.T) {
+	e := newCLIEnv(t)
+	cfg, settings := bridgeSettings(t, e)
+	b := startBridge(t, cfg, settings, sideModels{}, nil)
+	b.fails(map[string]any{"type": "no such thing", "text": strings.Repeat("x", 17<<20)}, "Unknown editor command")
+	b.fails(map[string]any{"type": "still here"}, "Unknown editor command")
+}

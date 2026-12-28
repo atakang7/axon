@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,6 +11,7 @@ import (
 
 	"github.com/atakang7/axon/v2"
 	"github.com/atakang7/axon/v2/internal/config"
+	"github.com/atakang7/axon/v2/internal/netx"
 	"github.com/atakang7/axon/v2/internal/ui"
 )
 
@@ -175,8 +175,7 @@ func runEditorBridgeWithIO(in io.Reader, out io.Writer, cfg config.Config, setti
 	for _, w := range cfg.Warnings {
 		b.write(map[string]any{"type": "notice", "text": w})
 	}
-	scanner := bufio.NewScanner(in)
-	scanner.Buffer(make([]byte, 65536), 16*1024*1024)
+	scanner := netx.Lines(in)
 	lines := make(chan []byte)
 	go func() {
 		defer close(lines)

@@ -1,7 +1,6 @@
 package feedback
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -124,8 +123,7 @@ func (c Client) stream(ctx context.Context, after *int64, each func(News)) {
 		return
 	}
 	defer res.Body.Close()
-	lines := bufio.NewScanner(res.Body)
-	lines.Buffer(nil, 1<<20)
+	lines := netx.Lines(res.Body)
 	for lines.Scan() {
 		if id, ok := strings.CutPrefix(lines.Text(), "id: "); ok {
 			_, _ = fmt.Sscan(id, after)

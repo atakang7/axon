@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -15,6 +14,7 @@ import (
 	"syscall"
 
 	"github.com/atakang7/axon/v2"
+	"github.com/atakang7/axon/v2/internal/netx"
 
 	"github.com/atakang7/axon/v2/internal/config"
 	"github.com/atakang7/axon/v2/internal/ui"
@@ -95,8 +95,7 @@ func runACPWithIO(ctx context.Context, in io.Reader, out io.Writer, cfg config.C
 	}
 	defer s.close()
 
-	scanner := bufio.NewScanner(in)
-	scanner.Buffer(make([]byte, 64*1024), 16*1024*1024)
+	scanner := netx.Lines(in)
 
 	var prompts sync.WaitGroup
 	for scanner.Scan() {

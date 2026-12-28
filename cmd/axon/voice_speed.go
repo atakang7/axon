@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -16,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/netx"
 )
 
 // Axon Voice talks to one text model, served by many providers on OpenRouter.
@@ -285,8 +286,7 @@ func chatStreamMsgs(ctx context.Context, messages []map[string]string, asJSON bo
 	var text strings.Builder
 	var first time.Time
 	tokens := 0
-	sc := bufio.NewScanner(resp.Body)
-	sc.Buffer(make([]byte, 64<<10), 1<<20)
+	sc := netx.Lines(resp.Body)
 	for sc.Scan() {
 		line, ok := bytes.CutPrefix(sc.Bytes(), []byte("data: "))
 		if !ok || bytes.Equal(line, []byte("[DONE]")) {

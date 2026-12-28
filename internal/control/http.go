@@ -1,7 +1,6 @@
 package control
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -478,8 +477,7 @@ func (c *HTTPClient) Subscribe(ctx context.Context) (<-chan FleetEvent, error) {
 		defer close(ch)
 		defer cancel()
 		defer resp.Body.Close()
-		sc := bufio.NewScanner(resp.Body)
-		sc.Buffer(make([]byte, 4096), 1<<20)
+		sc := netx.Lines(resp.Body)
 		for sc.Scan() {
 			line := sc.Text()
 			if !strings.HasPrefix(line, "data: ") {

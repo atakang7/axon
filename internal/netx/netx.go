@@ -6,9 +6,11 @@
 package netx
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"strings"
@@ -144,4 +146,17 @@ func IsLoopbackHost(host string) bool {
 		return ip.IsLoopback()
 	}
 	return false
+}
+
+// longestLine is far more than any message holds. It only stops a program gone
+// mad from filling the memory.
+const longestLine = 256 << 20
+
+// Lines reads the messages another program sends, one on each line. A message
+// with a picture in it is one very long line, and a reader that gives up on it
+// hears nothing after it either.
+func Lines(r io.Reader) *bufio.Scanner {
+	s := bufio.NewScanner(r)
+	s.Buffer(nil, longestLine)
+	return s
 }

@@ -63,6 +63,10 @@ func TestHelperMCPServer(t *testing.T) {
 							"description": "exits without an answer",
 						},
 						{
+							"name":        "big_tool",
+							"description": "answers with more than 12 MB",
+						},
+						{
 							"name":        "fail_tool",
 							"description": "returns isError=true",
 							"inputSchema": map[string]any{"type": "object"},
@@ -108,6 +112,12 @@ func TestHelperMCPServer(t *testing.T) {
 						"isError": true,
 						"content": []map[string]any{{"type": "text", "text": "boom"}},
 					},
+				})
+			case "big_tool":
+				_ = enc.Encode(map[string]any{
+					"jsonrpc": "2.0",
+					"id":      req.ID,
+					"result":  map[string]any{"content": []map[string]any{{"type": "text", "text": strings.Repeat("x", 12<<20)}}},
 				})
 			case "die_tool":
 				os.Exit(3)

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/base64"
@@ -17,6 +16,7 @@ import (
 	"github.com/atakang7/axon/v2/internal/control"
 	"github.com/atakang7/axon/v2/internal/desk"
 	"github.com/atakang7/axon/v2/internal/fleet"
+	"github.com/atakang7/axon/v2/internal/netx"
 	"github.com/atakang7/axon/v2/internal/persona"
 	"github.com/atakang7/axon/v2/internal/tool"
 	"github.com/atakang7/axon/v2/internal/voice"
@@ -151,8 +151,7 @@ func streamToolCallOnce(
 	var first time.Time
 	tokens := 0
 
-	sc := bufio.NewScanner(resp.Body)
-	sc.Buffer(make([]byte, 64<<10), 1<<20)
+	sc := netx.Lines(resp.Body)
 	for sc.Scan() {
 		line, ok := bytes.CutPrefix(sc.Bytes(), []byte("data: "))
 		if !ok || bytes.Equal(line, []byte("[DONE]")) {
