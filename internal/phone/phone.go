@@ -184,9 +184,7 @@ func (p *Phone) serve(ctx context.Context, chat Chat, pair Pairing) {
 			case e.ID == "":
 				handle()
 			case e.Feel != 0:
-				if handle() {
-					p.felt(ctx, chat, e)
-				}
+				p.felt(ctx, chat, e, handle)
 			default:
 				after = max(after, p.heard(ctx, chat, e, handle))
 				if ctx.Err() == nil && p.after(pair) < after {
@@ -577,19 +575,41 @@ func IsStop(text string) bool {
 	return false
 }
 
-func (p *Phone) felt(ctx context.Context, chat Chat, e Event) {
+// felt passes a thumb on: up is a yes, down asks what should change.
+func (p *Phone) felt(ctx context.Context, chat Chat, e Event, handle func() bool) {
 	about, ok := p.about(e.ID)
 	if !ok || about.Card == "" {
+		handle()
 		return
 	}
 	if e.Feel < 0 {
-		_ = p.sendAbout(about, func() (string, error) {
-			return chat.Say(ctx, "What should change?", e.ID, true)
-		})
+		if handle() {
+			_ = insist(ctx, func() error {
+				return p.sendAbout(about, func() (string, error) {
+					return chat.Say(ctx, "What should change?", e.ID, true)
+				})
+			})
+		}
 		return
 	}
-	if _, err := p.Feedback.Say(ctx, feedback.Words{Action: "approve", CardID: about.Card, Machine: about.Machine}); err != nil {
-		_, _ = chat.Say(ctx, err.Error(), e.ID, false)
+	// As with words: if Axon ends meanwhile the next one says it again, and the
+	// key makes it count once.
+	got, err := p.Feedback.Say(ctx, feedback.Words{Action: "approve", CardID: about.Card, Machine: about.Machine,
+		Key: fmt.Sprintf("%s-%d", chat.Limits().Name, e.Mark)})
+	if ctx.Err() != nil || !handle() {
+		return
+	}
+	line := ""
+	if err != nil {
+		line = err.Error()
+	} else if got.Tell {
+		line = got.Line
+	}
+	if line != "" {
+		_ = insist(ctx, func() error {
+			_, err := chat.Say(ctx, line, e.ID, false)
+			return err
+		})
 	}
 }
 
