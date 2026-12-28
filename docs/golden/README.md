@@ -37,9 +37,11 @@ Five concerns, each in its own folder:
 7. **Never fail quietly.** Any refusal or problem is shown in plain words.
 8. **Every agent leaves a trace.** The runtime writes the log, so it does not depend on
    who started the agent.
-9. **Isolation is checked by a test, not by discipline.** A test reads what every folder
+9. **The daemon delivers, it never decides.** It reaches an agent or a machine, and helps
+   set up the shared folder. Nothing else.
+10. **Isolation is checked by a test, not by discipline.** A test reads what every folder
    imports and fails when an arrow is missing from drawing 6.
-10. **Tailscale is a choice, not a plug.** Axon is built on it and says so. It is still
+11. **Tailscale is a choice, not a plug.** Axon is built on it and says so. It is still
    used in `env/` only. ClickHouse is the default, but behind the storage interface.
 
 ## 1. The whole system
@@ -181,7 +183,7 @@ type Storage interface {
 ```
 /              runtime     stays on top, so projects that import Axon keep working
 coding/        instructions, coding tools, checks
-env/           machines, the daemon, Tailscale
+env/           the daemon, Tailscale, the shared folder
 storage/       the interface, clickhouse/ and local/
 fleet/         the list, limits, reports
 workers/       axon, claude, codex, antigravity
@@ -191,25 +193,6 @@ cmd/fleet      puts together: fleet, workers, faces, env, storage
 ```
 
 Only the two commands put parts together. Everywhere else a part sees an interface.
-
-```go
-type Environment interface {
-    List(ctx context.Context) ([]Machine, error)
-    Who(ctx context.Context, caller string) (Identity, error)
-    Run(ctx context.Context, machine string, p Program) (Job, error)
-}
-
-// Job is a running program. The daemon keeps it when the caller disconnects.
-type Job interface {
-    Send(ctx context.Context, input string) error
-    Output(ctx context.Context) (<-chan []byte, error)
-    Stop(ctx context.Context) error
-}
-```
-
-**The daemon belongs to the machine.** `axon` starts it when it is missing, and it makes
-the machine known. So a second agent, on any machine in the network, can use the first
-machine at once. No Fleet is needed for that.
 
 ### Which one do I use?
 
@@ -224,6 +207,53 @@ machine at once. No Fleet is needed for that.
 Started with `axon` and now want it on your phone? `fleet add` takes in that session and
 continues it. The terminal lets go of it, so there is always one conversation, never two.
 
+## 7. The daemon
+
+![The daemon](7-daemon.png)
+
+```go
+type Daemon interface {
+    Machines(ctx context.Context) ([]Machine, error)
+
+    // the machine
+    Run(ctx context.Context, name string, p Program) error
+    Put(ctx context.Context, path string, r io.Reader) error
+    Get(ctx context.Context, path string) (io.ReadCloser, error)
+
+    // whatever runs under a name, for example an agent
+    Send(ctx context.Context, name, text string) error
+    Output(ctx context.Context, name string) (io.ReadCloser, error)
+    Stop(ctx context.Context, name string) error
+}
+```
+
+- **It reaches an agent the way it reaches any program: by name.** It passes the text on
+  without reading it, so it needs no code about agents.
+- **A program outlives its caller.** The caller can disconnect, come back and read on.
+- **The only thing it refuses is a stranger**: a caller that is not the owner's own device.
+- **It belongs to the machine.** `axon` starts it when it is missing. After that any agent
+  in the network can use the machine, with or without a Fleet.
+- **What it never does:** pick a machine, restart a failed agent, keep a list of jobs to
+  do, count money, show pages, or know what the text means.
+
+### The shared folder
+
+Sessions and memory are in storage. **Project files are in the shared folder**, so an agent
+finds the same project on every machine.
+
+```
+LAB      its daemon shares one folder on the network, for the owner's devices only
+others   their daemon connects to it, and connects again when it drops
+both     it uses SMB, the network folder Windows, macOS and Linux already have
+```
+
+- The daemon only sets it up. After that the operating system does the work, and an agent
+  sees a normal folder.
+- Sharing (LAB) and connecting (Linux) can need administrator rights once. The daemon asks
+  for them once, and says so when they are missing.
+- Folders with thousands of throwaway files, such as `node_modules`, stay on each machine.
+- When the folder is not connected, a Fleet agent does not start there, and says why.
+
 ## A new machine
 
 ```
@@ -233,6 +263,7 @@ joins Tailscale, Axon is installed
        no   refused, and said so
        yes  it can be used, and can use the others
   -> one machine answers "I hold the storage": settings and memory come from there
+  -> the shared folder is connected
 ```
 
 ## When something breaks
@@ -260,6 +291,8 @@ joins Tailscale, Axon is installed
 | Shared memory | Built (`memory_track.go`, `memory_v2.go`), one file per machine, and switched off in `setup.go`. Voice has its own |
 | The runtime knows no job | It holds the brother and judge instructions, build checks and screenshot review |
 | The runtime has no machines in it | The top folder also contains the whole daemon |
+| A program outlives its caller | A command is stopped when its caller disconnects, and its output comes only at the end |
+| The shared folder is set up for you | A daemon can connect to one you made by hand. Otherwise files are copied for each command |
 | The daemon does not know agents | It contains the agent manager, feedback, previews and work cycles |
 | Two commands | One, `axon`, does everything |
 | Storage is found on the network | The LAB's public address is written in the code |
@@ -270,8 +303,6 @@ joins Tailscale, Axon is installed
 
 ## Still open
 
-1. How do project files reach another machine after a `Move`? Today they are copied for
-   each command.
-2. Must some orders always ask you first, such as a deploy, a payment or a delete?
-3. The limits: how much may one job spend, how many levels, how many agents at once?
-4. Is the phone Android or iPhone? An iPhone can show and talk, but not run agents.
+1. Must some orders always ask you first, such as a deploy, a payment or a delete?
+2. The limits: how much may one job spend, how many levels, how many agents at once?
+3. Is the phone Android or iPhone? An iPhone can show and talk, but not run agents.
