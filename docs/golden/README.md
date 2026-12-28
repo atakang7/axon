@@ -11,14 +11,15 @@ The drawings can be edited: open `golden.excalidraw` in Excalidraw.
 **One place holds every agent in the house, and anyone may use it: you, your voice,
 or another agent.** That is enough to build a single helper or a whole company of them.
 
-Four objects, each with one job:
+Five concerns, each in its own folder:
 
-| Object | Its one job | It must not know |
+| Concern | Its one job | It must never know |
 |---|---|---|
 | **Runtime** | Run one agent | What the job is |
+| **Coding** | Make that agent good at software | Machines, the Fleet |
+| **Environment** | Know the machines and run programs on them | What an agent is |
 | **Storage** | Remember | What the words mean |
-| **Daemon** | Run agents on one machine | Who gave the order |
-| **Fleet** | Hold every agent in the house, pass orders on | How to think |
+| **Fleet** | Hold many agents, pass orders on | How to think, how Tailscale works |
 
 ## The laws
 
@@ -27,16 +28,19 @@ Four objects, each with one job:
 2. **Whoever starts an agent gets its report.** This one rule makes teams.
 3. **The Fleet does not think.** It is plain code. Understanding a sentence is the job
    of the model that calls it.
-4. **The app belongs to the house, the library belongs to nobody.** Every agent the
-   `axon` app starts is in the Fleet. A project that builds on Axon as a library connects
-   to nothing it did not ask for.
+4. **Two commands, no switches.** `axon` is one agent. `fleet` is many. What you type is
+   the decision, so nothing has to be marked private or shared.
 5. **The runtime knows no job.** If a cooking agent could not use a line unchanged, the
    line does not belong there.
 6. **Nothing to remember.** No required environment variables. Settings and keys live
    once, in the house's storage.
 7. **Never fail quietly.** Any refusal or problem is shown in plain words.
 8. **Every agent leaves a trace.** The runtime writes the log, so it does not depend on
-   who started the agent or who may use it.
+   who started the agent.
+9. **Isolation is checked by a test, not by discipline.** A test reads what every folder
+   imports and fails when an arrow is missing from drawing 6.
+10. **Tailscale is a choice, not a plug.** Axon is built on it and says so. It is still
+   used in `env/` only. ClickHouse is the default, but behind the storage interface.
 
 ## 1. The whole system
 
@@ -49,7 +53,7 @@ type Fleet interface {
     Send(ctx context.Context, name, message string) error
     Stop(ctx context.Context, name string) error
     Move(ctx context.Context, name, machine string) error
-    Share(ctx context.Context, name string, on bool) error // may other agents use it?
+    Add(ctx context.Context, session string) error // take in an agent you opened with axon
     Watch(ctx context.Context) (<-chan Event, error)
 }
 
@@ -68,8 +72,8 @@ started it, from the caller. Nobody types it.
 
 - **The list outlives the machines.** It is kept in storage, so agents on a machine that
   is off show as "offline" instead of vanishing.
-- **You can always see and control every agent here.** Who else may is section 6.
-- **Daemons do the running.** If the Fleet stops, running jobs continue.
+- **The Fleet starts an agent by asking a machine to run a program.** The daemon does not
+  know that the program is an agent. If the Fleet stops, running jobs continue.
 - **Claude Code, Codex and Antigravity are workers, not models.** They are complete
   agents that get a job and give a result. An Axon agent always thinks with a plain model.
 
@@ -111,7 +115,7 @@ default set, the coding one, so every agent can work in a project without setup.
 
 ![No special agents](3-no-special-agents.png)
 
-Every agent in the house gets the Fleet's functions as tools. So this just works:
+Every agent the Fleet starts gets the Fleet's functions as tools. So this just works:
 
 > "You are my orchestrator. Get the shop finished, use whoever you need."
 
@@ -137,7 +141,8 @@ the shop" starts it through the Fleet. It is still the same kind of agent.
 A report carries the answer and its proof: changed files, a screenshot, a preview address.
 If an agent needs an answer from you, its report is a question, and it sleeps until you reply.
 
-What a daemon asks of any worker:
+What the Fleet asks of any worker. It is opened with a `Run` function, so it works the
+same on every machine:
 
 ```go
 type Worker interface {
@@ -169,38 +174,65 @@ type Storage interface {
 - The facts that matter for a job are added before it starts. The agent does not have to
   remember to look.
 
-## 6. Where an agent belongs
+## 6. One concern, one folder
 
-![Where an agent belongs](6-where-an-agent-belongs.png)
+![One concern, one folder](6-one-folder-each.png)
 
-| | Only mine | Shared | Another project |
+```
+/              runtime     stays on top, so projects that import Axon keep working
+coding/        instructions, coding tools, checks
+env/           machines, the daemon, Tailscale
+storage/       the interface, clickhouse/ and local/
+fleet/         the list, limits, reports
+workers/       axon, claude, codex, antigravity
+faces/         voice, dashboard
+cmd/axon       puts together: runtime, coding, env, storage
+cmd/fleet      puts together: fleet, workers, faces, env, storage
+```
+
+Only the two commands put parts together. Everywhere else a part sees an interface.
+
+```go
+type Environment interface {
+    List(ctx context.Context) ([]Machine, error)
+    Who(ctx context.Context, caller string) (Identity, error)
+    Run(ctx context.Context, machine string, p Program) (Job, error)
+}
+
+// Job is a running program. The daemon keeps it when the caller disconnects.
+type Job interface {
+    Send(ctx context.Context, input string) error
+    Output(ctx context.Context) (<-chan []byte, error)
+    Stop(ctx context.Context) error
+}
+```
+
+**The daemon belongs to the machine.** `axon` starts it when it is missing, and it makes
+the machine known. So a second agent, on any machine in the network, can use the first
+machine at once. No Fleet is needed for that.
+
+### Which one do I use?
+
+| | `axon` | `fleet` | Axon in another project's code |
 |---|---|---|---|
-| How it starts | You open `axon` | Through the Fleet | That project's own code |
-| You see and control it, from any device | Yes | Yes | No |
+| What you get | One agent, here | Agents you command from anywhere | The bare runtime |
+| Can work on your other machines | Yes | Yes | Only if the project adds `env/` |
+| On the dashboard, by voice, from the phone | No | Yes | No |
 | Other agents can use it | No | Yes | No |
-| Reads the house's memory | Yes | Yes | No |
-| Its lessons reach other agents | No | Yes | No |
-| Where the log goes | The LAB | The LAB | Where that project says |
-| The LAB is off | Runs, log is sent later | Does not start | Not affected |
+| Remembers in | The house's storage, or local files when it is not there | The house's storage, or it does not start | What the project picks |
 
-- **Nobody has to choose.** How it starts sets the default. `Share` changes it at any time.
-- **Nothing can drift.** Shared is one mark on the agent. Its session, memory and code
-  stay the same, so there are never two versions of it.
-- **One conversation.** Your terminal is one more face on the agent. A message from the
-  phone and one from the terminal join the same line, in order.
-- A project that runs the `axon` command instead of the library passes `--alone`, once,
-  in its own code, and gets the same as the library.
-- Claude Code or Codex opened by you, outside Axon, is not in the Fleet. Its log can only
-  be collected from the files it writes.
+Started with `axon` and now want it on your phone? `fleet add` takes in that session and
+continues it. The terminal lets go of it, so there is always one conversation, never two.
 
 ## A new machine
 
 ```
 joins Tailscale, Axon is installed
-  -> its daemon starts and finds the LAB by asking Tailscale
-  -> the LAB checks: is this one of the owner's own machines?
-       no   refused, and shown on the dashboard
-       yes  gets settings, joins the Fleet, can run agents
+  -> its daemon starts and asks Tailscale which machines are here
+  -> every daemon checks a caller: is this one of the owner's own machines?
+       no   refused, and said so
+       yes  it can be used, and can use the others
+  -> one machine answers "I hold the storage": settings and memory come from there
 ```
 
 ## When something breaks
@@ -210,8 +242,8 @@ joins Tailscale, Axon is installed
 | A machine goes off | Its agents show as offline and continue when it is back |
 | You do not want to wait | `Move` an Axon agent: its session is in the house's storage |
 | It was Claude Code, Codex or Antigravity | It waits for its machine, because the history is kept there |
-| The old machine returns after a `Move` | Its daemon asks the Fleet first, and drops the agent |
-| The LAB is off | The Fleet starts nothing. Running jobs finish and are saved when it is back. What you open yourself still works |
+| The old machine returns after a `Move` | The Fleet stops the old copy there before anything else |
+| The LAB is off | The Fleet starts nothing. Running jobs finish and are saved when it is back. `axon` still works |
 | An agent fails | That is its report. Whoever started it decides what to do |
 | The one that started it is gone | The report goes one level up, in the end to you |
 
@@ -220,15 +252,17 @@ joins Tailscale, Axon is installed
 | Ideal | Today |
 |---|---|
 | One Fleet for the house | Every daemon has its own list (`internal/control`). The dashboard collects them, and a machine that is off disappears |
-| The library connects to nothing | `axon.New` reports to the machine's daemon, searches for other machines and adds the tools that run commands on them |
+| The runtime connects to nothing | `axon.New` reports to the machine's daemon, searches for other machines and adds the tools that run commands on them |
 | Logs wait and are sent later | A log that falls back to the local folder stays there |
 | Every agent can use the Fleet | Only voice has the tool (`internal/fleet`) |
 | Reports go to whoever started it | Not recorded. You read results on the dashboard |
-| One list per daemon | Two: agents started by hand, and agents it started |
 | One Storage | Sessions go to ClickHouse or a local folder (`sink.go`). Agents started by a daemon are not sent |
 | Shared memory | Built (`memory_track.go`, `memory_v2.go`), one file per machine, and switched off in `setup.go`. Voice has its own |
 | The runtime knows no job | It holds the brother and judge instructions, build checks and screenshot review |
-| The runtime has no machines in it | The module root also contains the whole daemon |
+| The runtime has no machines in it | The top folder also contains the whole daemon |
+| The daemon does not know agents | It contains the agent manager, feedback, previews and work cycles |
+| Two commands | One, `axon`, does everything |
+| Storage is found on the network | The LAB's public address is written in the code |
 | Machines come from Tailscale | The finder in `plug/tailscale` is not connected. The local network is searched |
 | Callers are identified | Any device on the tailnet is trusted |
 | Workers | Built: all four run behind one interface |
