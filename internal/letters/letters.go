@@ -1,4 +1,5 @@
-// Package letters reads what the user typed whatever keyboard they typed it on.
+// Package letters reads what the user typed whatever keyboard they typed it on,
+// and shortens text without breaking a letter.
 package letters
 
 import "strings"
@@ -9,3 +10,12 @@ import "strings"
 func Lower(s string) string { return strings.ToLower(oneI.Replace(s)) }
 
 var oneI = strings.NewReplacer("İ", "i", "I", "i", "ı", "i", "i\u0307", "i")
+
+// Short is s with at most max letters, and a "…" where the rest was.
+func Short(s string, max int) string {
+	r := []rune(strings.TrimSpace(s))
+	if len(r) <= max {
+		return string(r)
+	}
+	return string(r[:max]) + "…"
+}

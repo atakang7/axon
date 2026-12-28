@@ -14,25 +14,6 @@ import (
 	"github.com/atakang7/axon/v2/internal/model"
 )
 
-func TestExecZeroLimitsFallback(t *testing.T) {
-	dir := t.TempDir()
-	sess := LoadOrCreateSessionAt(filepath.Join(dir, "s.json"))
-	if err := sess.SetCwd(dir); err != nil {
-		t.Fatal(err)
-	}
-
-	p, _, err := parseAndValidateExecInput(json.RawMessage(`{"command":"echo hi"}`), sess, Limits{})
-	if err != nil {
-		t.Fatalf("parseAndValidateExecInput failed: %v", err)
-	}
-	if p.TailLines <= 0 {
-		t.Fatalf("expected positive TailLines fallback, got %d", p.TailLines)
-	}
-	if p.TimeoutSeconds <= 0 {
-		t.Fatalf("expected positive TimeoutSeconds fallback, got %d", p.TimeoutSeconds)
-	}
-}
-
 func TestBackoffForAndRetryAfterHint(t *testing.T) {
 	if got := backoffFor(1, time.Minute); got != 5*time.Second {
 		t.Fatalf("attempt 1 = %v, want 5s", got)

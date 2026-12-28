@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/tools"
 )
 
 // delegate_file: brother writes a hard file whole and the runtime saves it.
@@ -91,12 +93,12 @@ func (a *Agent) delegateTool(brother, write Tool) Tool {
 	return Tool{
 		Name:        toolDelegate,
 		Description: delegateDescription,
-		Schema: obj("object", props{
-			"path":          strSchema("Primary file brother writes. Replaced whole. On visual/3D tasks, pass the hero visual/3D scene module (write small state/math helpers solo)."),
-			"extra_paths":   arr(strSchema("Optional (code-only tasks): at most 1 additional tightly-coupled core file. Do NOT use extra_paths for 3D/visual hero modules — keep 1 focused file per call so brother finishes in ~90-130s without hitting the 165s timeout.")),
-			"test_path":     strSchema("The project's test file for it, new or existing. Brother writes it too, existing tests kept. Give it whenever the project has tests or the request wants them."),
-			"context_files": arr(strSchema("Paths of existing files brother must see (callers, tests, sibling modules, or reference images like reference.png). Text files are embedded automatically; image paths are attached visually as artifacts.")),
-			"notes":         strSchema("Only verified repo facts (callers, interfaces, exact failing output). Never invent or override spec/domain rules — brother sees the verbatim request."),
+		Schema: tools.ObjectSchema("object", tools.Props{
+			"path":          tools.StringSchema("Primary file brother writes. Replaced whole. On visual/3D tasks, pass the hero visual/3D scene module (write small state/math helpers solo)."),
+			"extra_paths":   tools.ArraySchema(tools.StringSchema("Optional (code-only tasks): at most 1 additional tightly-coupled core file. Do NOT use extra_paths for 3D/visual hero modules — keep 1 focused file per call so brother finishes in ~90-130s without hitting the 165s timeout.")),
+			"test_path":     tools.StringSchema("The project's test file for it, new or existing. Brother writes it too, existing tests kept. Give it whenever the project has tests or the request wants them."),
+			"context_files": tools.ArraySchema(tools.StringSchema("Paths of existing files brother must see (callers, tests, sibling modules, or reference images like reference.png). Text files are embedded automatically; image paths are attached visually as artifacts.")),
+			"notes":         tools.StringSchema("Only verified repo facts (callers, interfaces, exact failing output). Never invent or override spec/domain rules — brother sees the verbatim request."),
 		}, []string{"path"}),
 		Fn: func(ctx context.Context, raw json.RawMessage) (string, error) {
 			var p struct {
@@ -245,7 +247,7 @@ func (a *Agent) landDelegate(ctx context.Context, write Tool, timedOut map[strin
 			}
 			blocks, rest := codeBlocks(reply)
 			targets := append([]string{p.Path}, extras...)
-			wctx := withAllowShrink(ctx)
+			wctx := tools.WithAllowShrink(ctx)
 			if len(extras) > 0 {
 				if len(blocks) < len(targets) {
 					return "", fmt.Errorf("brother sent %d code block(s) for %d requested files (%s); write remaining files yourself. Reply: %s", len(blocks), len(targets), strings.Join(targets, ", "), short(reply, 600))
@@ -255,7 +257,7 @@ func (a *Agent) landDelegate(ctx context.Context, write Tool, timedOut map[strin
 					in, _ := json.Marshal(map[string]string{"path": tp, "content": blocks[i]})
 					ictx := wctx
 					if i < len(targets)-1 || (p.Test != "" && len(blocks) > len(targets)) {
-						ictx = withDeferCheck(wctx)
+						ictx = tools.WithDeferCheck(wctx)
 					}
 					res, err := write.Fn(ictx, in)
 					if err != nil {
@@ -435,8 +437,6 @@ func (a *Agent) delegatePrompt(path string, extra []string, test string, files [
 		label := "File"
 		if i < len(allTargets) {
 			label = "Current"
-			// Brother sees the file as it is now, so his version may replace it.
-			ledgerOf(a.session).saw(abs)
 		}
 		text := string(data)
 		if len(text) > left {

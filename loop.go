@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/tools"
 )
 
 // Step submits one user message and drives the loop until the
@@ -270,7 +272,7 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 
 			gctx := turnCtx
 			if gi < lastWriteGroup {
-				gctx = withDeferCheck(turnCtx)
+				gctx = tools.WithDeferCheck(turnCtx)
 			}
 			// Results that arrive together are saved together, before any is shown.
 			results := a.runToolGroup(gctx, group)

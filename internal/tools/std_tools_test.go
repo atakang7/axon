@@ -1,0 +1,70 @@
+package tools
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func stdSession(t *testing.T) (*fakeWorkspace, string) {
+	t.Helper()
+	dir := t.TempDir()
+	return newFakeWorkspace(dir), dir
+}
+
+func TestEditWithoutARead(t *testing.T) {
+	s, dir := stdSession(t)
+	os.WriteFile(filepath.Join(dir, "a.txt"), []byte("one\ntwo\n"), 0644)
+	edit := EditTool(s)
+	if out, err := edit.Fn(context.Background(), mustJSON(t, map[string]any{"path": "a.txt", "old_string": "one", "new_string": "1"})); err != nil || !strings.Contains(out, "edited a.txt") {
+		t.Fatalf("edit without a read: %q %v", out, err)
+	}
+}
+
+func TestEditReplaceAllAndUniqueness(t *testing.T) {
+	s, dir := stdSession(t)
+	os.WriteFile(filepath.Join(dir, "b.txt"), []byte("x\nx\n"), 0644)
+	ReadFileTool(s, testLimits()).Fn(context.Background(), mustJSON(t, map[string]any{"path": "b.txt"}))
+	edit := EditTool(s)
+	if _, err := edit.Fn(context.Background(), mustJSON(t, map[string]any{"path": "b.txt", "old_string": "x", "new_string": "y"})); err == nil || !strings.Contains(err.Error(), "appears 2 times") {
+		t.Fatalf("ambiguous edit: %v", err)
+	}
+	if _, err := edit.Fn(context.Background(), mustJSON(t, map[string]any{"path": "b.txt", "old_string": "x", "new_string": "y", "replace_all": true})); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(dir, "b.txt")); string(got) != "y\ny\n" {
+		t.Fatalf("b.txt = %q", got)
+	}
+}
+
+func TestWriteFileCreatesAndReplacesFreely(t *testing.T) {
+	s, dir := stdSession(t)
+	w := WriteFileTool(s)
+	if _, err := w.Fn(context.Background(), mustJSON(t, map[string]any{"path": "new.txt", "content": "hi\n"})); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	os.WriteFile(filepath.Join(dir, "old.txt"), []byte("keep\n"), 0644)
+	if _, err := w.Fn(context.Background(), mustJSON(t, map[string]any{"path": "old.txt", "content": "new\n"})); err != nil {
+		t.Fatalf("replace without a read: %v", err)
+	}
+}
+
+func TestGlobMatchesDoubleStarAndBaseNames(t *testing.T) {
+	s, dir := stdSession(t)
+	os.MkdirAll(filepath.Join(dir, "src", "api"), 0755)
+	os.MkdirAll(filepath.Join(dir, "node_modules", "x"), 0755)
+	for _, f := range []string{"main.go", "src/api/h.go", "src/api/h_test.go", "src/readme.md", "node_modules/x/i.go"} {
+		os.WriteFile(filepath.Join(dir, f), []byte("x"), 0644)
+	}
+	g := GlobTool(s)
+	out, _ := g.Fn(context.Background(), mustJSON(t, map[string]any{"pattern": "**/*.go"}))
+	if out != "main.go\nsrc/api/h.go\nsrc/api/h_test.go" {
+		t.Fatalf("**/*.go:\n%s", out)
+	}
+	out, _ = g.Fn(context.Background(), mustJSON(t, map[string]any{"pattern": "*_test.go"}))
+	if out != "src/api/h_test.go" {
+		t.Fatalf("*_test.go:\n%s", out)
+	}
+}

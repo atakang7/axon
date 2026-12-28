@@ -17,3 +17,7 @@ func (d Def) MarshalJSON() ([]byte, error) {
 		"name": d.Name, "description": d.Description, "parameters": d.Parameters,
 	}})
 }
+
+// PictureSaved comes before the file name of a picture a tool answered with; a
+// "]" comes after it.
+const PictureSaved = "[screenshot saved to "

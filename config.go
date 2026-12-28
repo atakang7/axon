@@ -29,9 +29,9 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"time"
 
 	"github.com/atakang7/axon/v2/internal/home"
+	"github.com/atakang7/axon/v2/internal/tools"
 )
 
 // String returns the trimmed value of an environment variable. Trimming
@@ -129,58 +129,8 @@ func SessionPath() string {
 // Limits
 // ---------------------------------------------------------------------------
 
-// Limits is the flat set of caps a tool obeys, projected from ToolsConfig by
-// ToolsConfig.limits.
-//
-// It stays a separate, flatter type from the config for one reason: a tool
-// must not be able to reach the provider credentials. Handing a tool the whole
-// Settings would give every one of them a path to the API key, enforced by
-// nothing but everyone's good intentions. Handing it Limits makes that
-// impossible to write.
-//
-// It is resolved once, when an agent is constructed, and passed down. Reading
-// settings at call depth would make every tool's behaviour depend on ambient
-// state, so that two agents in one process could not be tuned differently —
-// which is the exact problem this file used to have.
-type Limits struct {
-	// ReadLines is the default number of lines a slice read returns.
-	ReadLines int
-
-	// ReadMaxBytes caps a full read.
-	ReadMaxBytes int
-
-	// ExecTimeout is the default foreground exec timeout.
-	ExecTimeout time.Duration
-
-	// ExecMaxTimeout caps any timeout the model asks for.
-	ExecMaxTimeout time.Duration
-
-	// ExecOutputBytes caps the output of a single foreground exec.
-	ExecOutputBytes int
-
-	// ExecTailLines is the default number of trailing lines kept from a
-	// command whose output exceeded the cap.
-	ExecTailLines int
-
-	// ExecMaxTailLines caps the tail size the model may request.
-	ExecMaxTailLines int
-
-	// ExecKillGrace bounds how long a killed command's output copier is
-	// waited on before it is abandoned.
-	ExecKillGrace time.Duration
-
-	// BashOutputMaxBytes caps one background-shell poll.
-	BashOutputMaxBytes int
-
-	// SearchTimeout bounds a single ripgrep invocation.
-	SearchTimeout time.Duration
-
-	// SearchMaxMatches caps how many matches one search returns.
-	SearchMaxMatches int
-
-	// SearchOutputBytes caps the total byte size of a search result.
-	SearchOutputBytes int
-}
+// Limits are the caps the built-in tools obey.
+type Limits = tools.Limits
 
 // DefaultLimits returns the caps an agent uses when no configuration is
 // supplied. It is the tool section of DefaultSettings, projected.

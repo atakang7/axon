@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"github.com/atakang7/axon/v2/internal/letters"
 )
 
 // Working context: see WORKING_CONTEXT.md. Everything here derives a smaller
@@ -282,7 +284,7 @@ func stubCallArgs(tc ToolCall) ToolCall {
 		return tc
 	}
 	if cmd := argString(args, "command"); len(cmd) > 400 {
-		args["command"] = truncateRunes(cmd, 300) + fmt.Sprintf(" … [%d characters]", len([]rune(cmd)))
+		args["command"] = letters.Short(cmd, 300) + fmt.Sprintf(" … [%d characters]", len([]rune(cmd)))
 	}
 	b, _ := json.Marshal(args)
 	tc.Function.Arguments = string(b)
@@ -496,15 +498,7 @@ func stepsNote(s *Session, steps []step, uses map[string]toolUse) string {
 
 func oneLine(s string, max int) string {
 	s = strings.Join(strings.Fields(s), " ")
-	return truncateRunes(s, max)
-}
-
-func truncateRunes(s string, max int) string {
-	r := []rune(strings.TrimSpace(s))
-	if len(r) <= max {
-		return string(r)
-	}
-	return string(r[:max]) + "…"
+	return letters.Short(s, max)
 }
 
 // ---------------------------------------------------------------------------

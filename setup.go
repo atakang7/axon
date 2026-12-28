@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"github.com/atakang7/axon/v2/internal/atomicfile"
 	"github.com/atakang7/axon/v2/internal/daemon"
 	"github.com/atakang7/axon/v2/internal/helpers"
+	"github.com/atakang7/axon/v2/internal/tools"
 )
 
 // New constructs an Agent. Built-in tools are always present; cfg.Tools
@@ -44,7 +46,7 @@ func New(cfg Config) (*Agent, error) {
 		}
 	}
 
-	shells := NewBackgroundShellsAt(settings.Session.BackgroundLogDir(os.Getpid()))
+	shells := tools.NewBackgroundShellsAt(settings.Session.BackgroundLogDir(os.Getpid()))
 	limits := settings.Tools.limits()
 
 	// MCP servers and env discovery start together: each is a process or a
@@ -214,21 +216,21 @@ func closeMCP(clients []*helpers.Helper) {
 // tool receives only what it needs: a Workspace for the filesystem tools, the
 // shell registry for the process tools, and the caps it must obey. None of them gets the Session itself, and none of them reads
 // the environment — this is the single place those decisions are made.
-func builtinTools(ws *Session, shells *BackgroundShells, lim Limits, exclude []string) []Tool {
+func builtinTools(ws *Session, shells *tools.BackgroundShells, lim Limits, exclude []string) []Tool {
 	// The standard vocabulary (std_tools.go). The goal and checkpoint tools
 	// are gone from the model's view: verification is computed by the loop
 	// (verify.go) and the context is kept by the runtime.
 	all := []Tool{
-		ReadFileTool(ws, lim),
-		EditTool(ws),
-		WriteFileTool(ws),
-		BashTool(ws, shells, lim),
-		ScreenshotTool(ws),
+		tools.ReadFileTool(ws, lim),
+		tools.EditTool(ws),
+		tools.WriteFileTool(ws),
+		tools.BashTool(ws, shells, lim),
+		tools.ScreenshotTool(ws, filepath.Join(SessionConfig{}.dataDir(), "axon-shots")), // kept with the sessions, not in temp: the chat shows them later
 		ViewImageTool(ws),
-		BashOutputTool(shells, lim),
-		KillShellTool(shells, lim),
-		GrepTool(ws, lim),
-		GlobTool(ws),
+		tools.BashOutputTool(shells, lim),
+		tools.KillShellTool(shells, lim),
+		tools.GrepTool(ws, lim),
+		tools.GlobTool(ws),
 		GitCheckpointTool(ws),
 	}
 	return withoutExcluded(all, exclude)
@@ -321,7 +323,7 @@ func (a *Agent) Undo() (string, bool) {
 			return "", false
 		}
 		note = fmt.Sprintf("[the file %s was created by an edit that was reverted; it no longer exists]", e.Path)
-	} else if err := WriteFileAtomic(e.Path, []byte(e.Before)); err != nil {
+	} else if err := tools.WriteFileAtomic(e.Path, []byte(e.Before)); err != nil {
 		return "", false
 	}
 

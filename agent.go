@@ -17,6 +17,7 @@ import (
 	"github.com/atakang7/axon/v2/internal/daemon"
 	"github.com/atakang7/axon/v2/internal/helpers"
 	"github.com/atakang7/axon/v2/internal/model"
+	"github.com/atakang7/axon/v2/internal/tools"
 )
 
 type Agent struct {
@@ -83,7 +84,7 @@ type Agent struct {
 	lookOnly        bool // only the tools that change nothing: see LookOnly
 
 	// Background-process registry; per-agent so Close/Reset don't affect others.
-	shells *BackgroundShells
+	shells *tools.BackgroundShells
 	envs   *daemon.Envs // the user's other machines; nil when there are none
 
 	// Tool limits resolved at construction; let Reset rebind built-ins without re-reading env.

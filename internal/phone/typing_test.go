@@ -3,10 +3,11 @@ package phone
 import (
 	"context"
 	"errors"
-	"github.com/atakang7/axon/v2/internal/stream"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/stream"
 )
 
 // "Typing" shows for a few seconds only. A long answer must not

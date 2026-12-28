@@ -3,12 +3,13 @@ package persona
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/atakang7/axon/v2/internal/atomicfile"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/atomicfile"
 
 	"github.com/atakang7/axon/v2/internal/stream"
 )

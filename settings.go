@@ -924,9 +924,6 @@ func (r Settings) newClient(endpoint, model string) (*Client, error) {
 // provider credentials.
 func (t ToolsConfig) limits() Limits {
 	return Limits{
-		ReadLines:    t.Read.Lines,
-		ReadMaxBytes: t.Read.MaxBytes.Int(),
-
 		ExecTimeout:      t.Exec.Timeout.Std(),
 		ExecMaxTimeout:   t.Exec.MaxTimeout.Std(),
 		ExecOutputBytes:  t.Exec.OutputBytes.Int(),

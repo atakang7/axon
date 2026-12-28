@@ -3,6 +3,8 @@ package axon
 import (
 	"fmt"
 	"strings"
+
+	"github.com/atakang7/axon/v2/internal/letters"
 )
 
 // -----------------------------------------------------------------------------
@@ -174,7 +176,7 @@ func (s *Session) view(windowBlocks int) ([]Msg, viewInfo) {
 		if r, ok := folded[i]; ok {
 			add(Msg{Role: "user", Content: m.Content, ID: m.ID}, viewFolded)
 			if w := summarizeWork(s, r.start+1, r.end, uses); w.answer != "" {
-				add(Msg{Role: "assistant", Content: truncateRunes(w.answer, 700)}, viewFolded)
+				add(Msg{Role: "assistant", Content: letters.Short(w.answer, 700)}, viewFolded)
 			}
 			if i == lastFolded {
 				add(Msg{Role: "user", Content: historyNote(s, foldedRuns, uses)}, viewHistory)

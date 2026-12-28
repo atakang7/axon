@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/tools"
 )
 
 // TestToolBench runs every default tool 10 times on a heavy workspace
@@ -49,7 +51,7 @@ func TestToolBench(t *testing.T) {
 		f.Close()
 	}
 
-	shells := NewBackgroundShellsAt(filepath.Join(t.TempDir(), "bg"))
+	shells := tools.NewBackgroundShellsAt(filepath.Join(t.TempDir(), "bg"))
 	tools := map[string]Tool{}
 	for _, tl := range builtinTools(sess, shells, DefaultLimits(), nil) {
 		tools[tl.Name] = tl

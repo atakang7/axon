@@ -18,33 +18,13 @@
 package axon
 
 import (
-	"context"
-	"encoding/json"
-
 	"github.com/atakang7/axon/v2/internal/helpers"
+	"github.com/atakang7/axon/v2/internal/tools"
 )
 
-type Tool struct {
-	// Name is what the model calls. Required. It must not collide with a
-	// built-in the agent still has (read, write, exec, search, task,
-	// bash_output, kill_shell) — a built-in removed via Config.ExcludeBuiltins
-	// frees its name.
-	Name string
-
-	// Description tells the model when to reach for this tool. Optional, but a
-	// tool the model cannot tell apart from the others will not get called.
-	Description string
-
-	// Schema is the JSON Schema for Fn's arguments. Required; use
-	// map[string]any{"type": "object"} for a tool that takes none. It is not
-	// optional because providers disagree about what a null parameter schema
-	// means, and the disagreement surfaces as a rejected request.
-	Schema map[string]any
-
-	// Fn runs the tool. The context is turn-scoped: it is cancelled when the
-	// turn is interrupted, so long-running work should honour it.
-	Fn func(ctx context.Context, args json.RawMessage) (string, error)
-}
+// Tool is something the agent can do: a name and a description the model
+// reads, and the function that runs when it asks.
+type Tool = tools.Tool
 
 // MCPServer says how a helper is started: a program that gives the agent more
 // tools over the Model Context Protocol. It ends with the agent.

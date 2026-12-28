@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/atakang7/axon/v2/internal/atomicfile"
 	"github.com/atakang7/axon/v2/internal/control"
 	"github.com/atakang7/axon/v2/internal/proctree"
 )
@@ -421,12 +422,12 @@ func NodeShotScreenshotter(shotScript []byte) Screenshotter {
 		}
 		scriptPath := filepath.Join(os.TempDir(), "axon-proof-shot.cjs")
 		if have, err := os.ReadFile(scriptPath); err != nil || !bytes.Equal(have, shotScript) {
-			if werr := os.WriteFile(scriptPath, shotScript, 0o644); werr != nil {
+			if werr := atomicfile.Write(scriptPath, shotScript, 0o644); werr != nil {
 				return nil, werr
 			}
 		}
 		cmd := proctree.Command(ctx, "node", scriptPath, targetURL, outDir, "1200", "desktop:1280x800", "phone:390x844:mobile")
-		_, _ = cmd.CombinedOutput()
+		said, _ := cmd.CombinedOutput()
 
 		var out []ShotResult
 		for _, pair := range []struct{ file, label string }{
@@ -439,7 +440,7 @@ func NodeShotScreenshotter(shotScript []byte) Screenshotter {
 			}
 		}
 		if len(out) == 0 {
-			return nil, fmt.Errorf("no screenshots produced for %s", targetURL)
+			return nil, fmt.Errorf("no screenshots produced for %s: %s", targetURL, clipClean(strings.TrimSpace(string(said)), 300))
 		}
 		return out, nil
 	}

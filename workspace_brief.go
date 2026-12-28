@@ -10,6 +10,8 @@ import (
 	"sort"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/atakang7/axon/v2/internal/tools"
 )
 
 // The workspace brief is what a developer knows the moment they open a
@@ -47,14 +49,14 @@ func workspaceBrief(dir string) string {
 	for _, e := range entries {
 		name := e.Name()
 		if e.IsDir() {
-			if skipDirs[name] || strings.HasPrefix(name, ".") {
+			if tools.SkipDirs[name] || strings.HasPrefix(name, ".") {
 				continue
 			}
 			sub, _ := os.ReadDir(filepath.Join(dir, name))
 			var subNames []string
 			for _, se := range sub {
 				sn := se.Name()
-				if se.IsDir() && (skipDirs[sn] || strings.HasPrefix(sn, ".")) {
+				if se.IsDir() && (tools.SkipDirs[sn] || strings.HasPrefix(sn, ".")) {
 					continue
 				}
 				if se.IsDir() {
@@ -134,7 +136,7 @@ func compactRepoFiles(root string, limit int) []string {
 		}
 		for _, e := range entries {
 			name := e.Name()
-			if strings.HasPrefix(name, ".") || (e.IsDir() && skipDirs[name]) {
+			if strings.HasPrefix(name, ".") || (e.IsDir() && tools.SkipDirs[name]) {
 				continue
 			}
 			child := name
@@ -168,7 +170,7 @@ func summarizeFiles(files []string, max int) []string {
 	var named []string
 	byExt := map[string]int{}
 	for _, f := range files {
-		if declPattern(f) != nil && !strings.HasSuffix(strings.ToLower(f), ".md") {
+		if tools.DeclPattern(f) != nil && !strings.HasSuffix(strings.ToLower(f), ".md") {
 			byExt[strings.ToLower(filepath.Ext(f))]++
 			continue
 		}
@@ -251,7 +253,7 @@ func projectCommands(dir string) []string {
 	if has("Cargo.toml") {
 		out = append(out, "rust: cargo build ; cargo test")
 	}
-	if py := pythonCommand(); py != "" {
+	if py := tools.PythonCommand(); py != "" {
 		// The interpreter that runs here, by name: an oracle written with
 		// "python" on a machine that only has python3 could never run.
 		switch {

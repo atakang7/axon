@@ -8,8 +8,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/atakang7/axon/v2/internal/helpers"
 	"github.com/atakang7/axon/v2/internal/model"
+	"github.com/atakang7/axon/v2/internal/tool"
+	"github.com/atakang7/axon/v2/internal/tools"
 )
 
 // imageResultPrefix marks a tool result that carries an image. execTool
@@ -17,14 +18,11 @@ import (
 // sends the pixels right after the tool results (withImageParts).
 const imageResultPrefix = "\x00image:"
 
-// screenshotSavedPrefix marks a browser screenshot the MCP client saved.
-const screenshotSavedPrefix = helpers.PictureSaved
-
 // ViewImageTool lets the model look at a local image file itself. The model
 // reads images natively; this tool only gets the pixels into the request.
-func ViewImageTool(ws Workspace) Tool {
-	return Tool{Name: "view_image", Description: "view_image(path) → you see the image", Schema: obj("object", props{
-		"path": strSchema("Image file path, absolute or relative to the workspace"),
+func ViewImageTool(ws tools.Workspace) Tool {
+	return Tool{Name: "view_image", Description: "view_image(path) → you see the image", Schema: tools.ObjectSchema("object", tools.Props{
+		"path": tools.StringSchema("Image file path, absolute or relative to the workspace"),
 	}, []string{"path"}), Fn: func(ctx context.Context, raw json.RawMessage) (string, error) {
 		var a struct{ Path string }
 		if err := json.Unmarshal(raw, &a); err != nil {
@@ -81,11 +79,11 @@ func splitImageResult(out string) (string, []string) {
 		var shots []string
 		rest := out
 		for {
-			i := strings.Index(rest, screenshotSavedPrefix)
+			i := strings.Index(rest, tool.PictureSaved)
 			if i < 0 {
 				break
 			}
-			rest = rest[i+len(screenshotSavedPrefix):]
+			rest = rest[i+len(tool.PictureSaved):]
 			end := strings.IndexByte(rest, ']')
 			if end <= 0 {
 				break

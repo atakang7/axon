@@ -54,10 +54,6 @@ type Tool struct {
 	Call func(ctx context.Context, args json.RawMessage) (string, error)
 }
 
-// PictureSaved comes before the file name of a picture a tool answered with; a
-// "]" comes after it.
-const PictureSaved = "[screenshot saved to "
-
 // startLimit is how long a server may take to say what it can do.
 const startLimit = 15 * time.Second
 
@@ -219,7 +215,7 @@ func savePicture(data, kind string) string {
 		_ = os.Remove(f.Name())
 		return "[a picture came but could not be saved: " + err.Error() + "]"
 	}
-	return PictureSaved + f.Name() + "]"
+	return tool.PictureSaved + f.Name() + "]"
 }
 
 // errNotSent marks a request that never reached the server whole, so it is

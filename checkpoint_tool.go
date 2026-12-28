@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/tools"
 )
 
 type gitSnap struct {
@@ -29,15 +31,15 @@ const gitCheckpointDesc = `git_checkpoint(action: save|list|restore, label?) →
 
 // GitCheckpointTool creates and restores zero-pollution git tree snapshots of
 // the working directory so multi-file edits can be undone in one step.
-func GitCheckpointTool(ws Workspace) Tool {
+func GitCheckpointTool(ws tools.Workspace) Tool {
 	store := &gitCheckpointStore{}
 	return Tool{
 		Name:        "git_checkpoint",
 		Description: gitCheckpointDesc,
-		Schema: obj("object", props{
-			"action": enumSchema("save | restore | list", "save", "restore", "list"),
-			"label":  strSchema("Optional short label when action=save (e.g. 'before parser refactor')."),
-			"id":     strSchema("Optional checkpoint ID when action=restore (defaults to most recent)."),
+		Schema: tools.ObjectSchema("object", tools.Props{
+			"action": tools.EnumSchema("save | restore | list", "save", "restore", "list"),
+			"label":  tools.StringSchema("Optional short label when action=save (e.g. 'before parser refactor')."),
+			"id":     tools.StringSchema("Optional checkpoint ID when action=restore (defaults to most recent)."),
 		}, []string{"action"}),
 		Fn: func(ctx context.Context, raw json.RawMessage) (string, error) {
 			var p struct {

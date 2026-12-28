@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/tools"
 )
 
 // Every default tool, one micro call each, real implementations, timed.
@@ -16,7 +18,7 @@ func TestEveryDefaultToolWorksFast(t *testing.T) {
 	sess := newTestSession(t)
 	dir := t.TempDir()
 	sess.Cwd = dir
-	shells := NewBackgroundShellsAt(filepath.Join(t.TempDir(), "bg"))
+	shells := tools.NewBackgroundShellsAt(filepath.Join(t.TempDir(), "bg"))
 	tools := map[string]Tool{}
 	for _, tl := range builtinTools(sess, shells, DefaultLimits(), nil) {
 		tools[tl.Name] = tl
@@ -69,5 +71,6 @@ func TestEveryDefaultToolWorksFast(t *testing.T) {
 		t.Errorf("bash_output: want %q in %q", "started", bgOut)
 	}
 	call("kill_shell", `{"shell_id":"`+id+`"}`, "", 3*sec)
+	call("screenshot", `{"target":"a.html","wait_ms":100}`, "desktop.png", 60*sec) // the first Chrome of a machine
 	call("screenshot", `{"target":"a.html","wait_ms":100}`, "desktop.png", 10*sec)
 }

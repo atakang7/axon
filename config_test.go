@@ -155,8 +155,6 @@ func TestToolsConfigProjectsEveryCap(t *testing.T) {
 	}
 
 	want := Limits{
-		ReadLines:          11,
-		ReadMaxBytes:       12,
 		ExecTimeout:        13 * time.Second,
 		ExecMaxTimeout:     14 * time.Second,
 		ExecOutputBytes:    15,
@@ -181,8 +179,6 @@ func TestDefaultLimitsAreAllSet(t *testing.T) {
 	l := DefaultLimits()
 
 	checks := map[string]int{
-		"ReadLines":          l.ReadLines,
-		"ReadMaxBytes":       l.ReadMaxBytes,
 		"ExecOutputBytes":    l.ExecOutputBytes,
 		"ExecTailLines":      l.ExecTailLines,
 		"ExecMaxTailLines":   l.ExecMaxTailLines,

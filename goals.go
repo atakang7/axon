@@ -4,6 +4,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/atakang7/axon/v2/internal/letters"
 )
 
 // Goals are the conversation's contract: what each user message asked for,
@@ -215,7 +217,7 @@ func (s *Session) ActiveGoalView() *GoalView {
 		return nil
 	}
 	uses := toolUses(s)
-	v := &GoalView{Goal: goal, Intent: truncateRunes(s.messageText(goal), 240)}
+	v := &GoalView{Goal: goal, Intent: letters.Short(s.messageText(goal), 240)}
 	if g := s.Goals[goal]; g != nil {
 		for _, c := range g.Criteria {
 			st := s.criterionStatus(c, uses)

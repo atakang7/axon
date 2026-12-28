@@ -3,12 +3,14 @@ package axon
 import (
 	"encoding/json"
 	"testing"
+
+	"github.com/atakang7/axon/v2/internal/tools"
 )
 
 func TestCoerceArgsDecodesArraysSentAsStrings(t *testing.T) {
-	schema := obj("object", props{
-		"path":  strSchema("p"),
-		"edits": arr(obj("object", props{"old_str": strSchema("o")}, nil)),
+	schema := tools.ObjectSchema("object", tools.Props{
+		"path":  tools.StringSchema("p"),
+		"edits": tools.ArraySchema(tools.ObjectSchema("object", tools.Props{"old_str": tools.StringSchema("o")}, nil)),
 	}, nil)
 	got := coerceArgs(schema, json.RawMessage(`{"path":"a.go","edits":"[{\"old_str\":\"x\",\"content\":\"y\"}]"}`))
 	var args struct {

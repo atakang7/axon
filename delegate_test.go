@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/atakang7/axon/v2/internal/tools"
 )
 
 func TestDelegateFileSavesBrothersCode(t *testing.T) {
@@ -24,16 +26,16 @@ func TestDelegateFileSavesBrothersCode(t *testing.T) {
 		asked = string(in)
 		return reply, nil
 	}}
-	tools := a.withDelegate([]Tool{WriteFileTool(s), brother})
-	if len(tools) != 3 || tools[2].Name != toolDelegate {
+	got := a.withDelegate([]Tool{tools.WriteFileTool(s), brother})
+	if len(got) != 3 || got[2].Name != toolDelegate {
 		t.Fatal("delegate_file is not offered")
 	}
-	out, err := landNow(a, tools[2], `{"path":"cron.py","notes":"test_x failed"}`)
+	out, err := landNow(a, got[2], `{"path":"cron.py","notes":"test_x failed"}`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := os.ReadFile(path); string(got) != "new = 2\n" {
-		t.Fatalf("file = %q", got)
+	if b, _ := os.ReadFile(path); string(b) != "new = 2\n" {
+		t.Fatalf("file = %q", b)
 	}
 	for _, want := range []string{"build a cron parser", "old = 1", "test_x failed"} {
 		if !strings.Contains(asked, want) {
@@ -44,20 +46,20 @@ func TestDelegateFileSavesBrothersCode(t *testing.T) {
 		t.Errorf("notes lost: %q", out)
 	}
 	reply = "```\nnew = 3\n```\n```\nassert new == 3\n```"
-	if _, err := landNow(a, tools[2], `{"path":"cron.py","test_path":"test_cron.py"}`); err != nil {
+	if _, err := landNow(a, got[2], `{"path":"cron.py","test_path":"test_cron.py"}`); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := os.ReadFile(filepath.Join(dir, "test_cron.py")); string(got) != "assert new == 3\n" {
 		t.Fatalf("test file = %q", got)
 	}
 	reply = "I cannot do that."
-	if out, _ := landNow(a, tools[2], `{"path":"cron.py"}`); !strings.Contains(out, "sent no code") {
+	if out, _ := landNow(a, got[2], `{"path":"cron.py"}`); !strings.Contains(out, "sent no code") {
 		t.Error("a reply without code must be an error")
 	}
-	if got, _ := os.ReadFile(path); string(got) != "new = 3\n" {
+	if b, _ := os.ReadFile(path); string(b) != "new = 3\n" {
 		t.Error("a reply without code must not touch the file")
 	}
-	if n := len(a.withDelegate([]Tool{WriteFileTool(s)})); n != 1 {
+	if n := len(a.withDelegate([]Tool{tools.WriteFileTool(s)})); n != 1 {
 		t.Error("no brother, no delegate_file")
 	}
 }

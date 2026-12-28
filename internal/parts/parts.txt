@@ -28,7 +28,7 @@ timers: letters stream  # rings at the right time
 control: atomicfile letters netx state timers undo  # who works on what
 runner: control proctree  # the workers: Axon, Claude, Codex, others
 cycle: control  # a second worker checks the first
-proof: control proctree  # shows that the work is really done
+proof: atomicfile control proctree  # shows that the work is really done
 fleet: atomicfile control feedback timers tool  # work across computers
 
 # Reaching the user.
@@ -41,6 +41,7 @@ desk: letters tool  # the screen, the windows, the keys
 voice: control desk fleet persona stream tool  # the brain that hears and answers
 
 # Between computers.
+tools: atomicfile letters proctree tool  # files, commands, search, pictures of a page
 helpers: netx node proctree tool  # programs that give the agent more tools (MCP)
 daemon: atomicfile control desk feedback home node persona private proctree  # the server on port 19336, and the calls to it
 
@@ -52,7 +53,7 @@ plug/telegram: phone  # the phone over Telegram
 private: node plug/tailscale  # picks the line between the user's computers
 
 # The two lumps still being cut up, and what puts them together.
-axon: atomicfile control daemon helpers home model netx proctree records  # the agent, and still the settings, tools and memory
+axon: atomicfile control daemon helpers home letters model netx records tool tools  # the agent, and still the settings and memory
 config: atomicfile  # which model, role and helpers to start with
 ui: axon  # the agent in a terminal
 cmd/axon: atomicfile audio axon config control costmap cycle daemon desk feedback fleet netx node persona phone plug/openrouter plug/telegram private proof push qr records runner site state stream timemap timers together tool ui undo voice  # the program: puts the parts together

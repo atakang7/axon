@@ -15,6 +15,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/tool"
 )
 
 // TestHelperMCPServer acts as a real stdio MCP JSON-RPC subprocess when invoked
@@ -180,8 +182,8 @@ func TestMCPIntegration(t *testing.T) {
 	// Extract both saved screenshot paths and verify they are distinct & exist
 	var savedPaths []string
 	for _, line := range strings.Split(out, "\n") {
-		if strings.HasPrefix(line, PictureSaved) && strings.HasSuffix(line, "]") {
-			p := strings.TrimSuffix(strings.TrimPrefix(line, PictureSaved), "]")
+		if strings.HasPrefix(line, tool.PictureSaved) && strings.HasSuffix(line, "]") {
+			p := strings.TrimSuffix(strings.TrimPrefix(line, tool.PictureSaved), "]")
 			savedPaths = append(savedPaths, p)
 			defer os.Remove(p)
 		}

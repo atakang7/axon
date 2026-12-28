@@ -4,12 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/atakang7/axon/v2/internal/stream"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/stream"
 )
 
 func paired(t *testing.T, g *place, heard chan string) *Phone {

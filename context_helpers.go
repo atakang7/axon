@@ -8,7 +8,9 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/atakang7/axon/v2/internal/letters"
 	"github.com/atakang7/axon/v2/internal/model"
+	"github.com/atakang7/axon/v2/internal/tools"
 )
 
 // Helpers shared by the context view, checkpoints and the goal contract.
@@ -34,15 +36,15 @@ func callGist(u toolUse, m Msg) string {
 				g += fmt.Sprintf(" lines %d-%d", int(off)+1, int(off+lim))
 			}
 		}
-		return truncateRunes(g, 160)
+		return letters.Short(g, 160)
 	case toolSearch:
-		return truncateRunes("searched "+oneLine(argString(u.args, "pattern"), 80)+" in "+orDot(argString(u.args, "path")), 160)
+		return letters.Short("searched "+oneLine(argString(u.args, "pattern"), 80)+" in "+orDot(argString(u.args, "path")), 160)
 	case toolExec:
 		g := "ran " + oneLine(argString(u.args, "command"), 100)
 		if code := exitCode(m.Content); code != "" {
 			g += " → exit " + code
 		}
-		return truncateRunes(g, 160)
+		return letters.Short(g, 160)
 	}
 	return ""
 }
@@ -136,5 +138,5 @@ func saveSessionAtomic(s *Session) error {
 		return err
 	}
 	// sessions hold conversation content: private to the user
-	return writeFileAtomicMode(s.path, data, 0o600)
+	return tools.WriteFileMode(s.path, data, 0o600)
 }

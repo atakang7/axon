@@ -16,12 +16,13 @@ package config
 import (
 	"errors"
 	"fmt"
-	"github.com/atakang7/axon/v2/internal/atomicfile"
 	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/atakang7/axon/v2/internal/atomicfile"
 
 	"gopkg.in/yaml.v3"
 )
