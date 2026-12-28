@@ -33,12 +33,12 @@ func TestCallGist(t *testing.T) {
 
 func TestSaveSessionAtomicErrors(t *testing.T) {
 	dir := t.TempDir()
-	if err := saveSessionAtomic(&Session{path: filepath.Join(dir, "s.json"), Cost: math.NaN()}); err == nil {
+	if err := (&Session{path: filepath.Join(dir, "s.json"), Cost: math.NaN()}).Save(); err == nil {
 		t.Error("unmarshalable session")
 	}
 	blocker := filepath.Join(dir, "file")
 	os.WriteFile(blocker, nil, 0o644)
-	if err := saveSessionAtomic(&Session{path: filepath.Join(blocker, "x", "s.json")}); err == nil {
+	if err := (&Session{path: filepath.Join(blocker, "x", "s.json")}).Save(); err == nil {
 		t.Error("parent is a file")
 	}
 	if err := WriteFileAtomic(filepath.Join(dir, "missing", "f"), nil); err == nil {

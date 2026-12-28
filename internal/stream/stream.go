@@ -391,9 +391,9 @@ func (s *Stream) alone() func() {
 	if err != nil {
 		return func() {} // then the file cannot be written either
 	}
-	_ = lock(f) // a disk without locks is better than no memory
+	_ = atomicfile.Lock(f) // a disk without locks is better than no memory
 	return func() {
-		unlock(f)
+		atomicfile.Unlock(f)
 		_ = f.Close()
 	}
 }

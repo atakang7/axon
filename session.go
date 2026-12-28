@@ -1,6 +1,7 @@
 package axon
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,11 +11,14 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/atakang7/axon/v2/internal/atomicfile"
+	"github.com/atakang7/axon/v2/internal/tools"
 )
 
 // Edit is one recorded file mutation: path and pre-edit content for undo.
@@ -159,6 +163,7 @@ type Session struct {
 	ExplorerTokens int `json:"explorer_tokens,omitempty"`
 
 	path    string
+	onDisk  fs.FileInfo // the file as this window last read or wrote it
 	editsMu sync.Mutex
 	uses    map[string]toolUse // the last toolUses
 	usesMu  sync.Mutex
@@ -226,6 +231,7 @@ func LoadOrCreateSessionAt(p string) *Session {
 // loadOrCreateSession fails when p holds something that a new session there
 // would overwrite.
 func loadOrCreateSession(p string) (*Session, error) {
+	onDisk := diskState(p) // before the read: a change in between is then seen
 	data, err := atomicfile.Read(p)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, fmt.Errorf("%w: %w", errSessionLoad, err)
@@ -234,13 +240,13 @@ func loadOrCreateSession(p string) (*Session, error) {
 		var s Session
 
 		if json.Unmarshal(data, &s) == nil {
-			s.path = p
+			s.path, s.onDisk = p, onDisk
 			s.ensure()
 			s.assignIDs()
 			return &s, nil
 		}
 
-		backup := fmt.Sprintf("%s.corrupt.%d", p, time.Now().Unix())
+		backup := fmt.Sprintf("%s.corrupt.%s", p, newID())
 		if err := atomicfile.Replace(p, backup); err != nil {
 			return nil, fmt.Errorf("%w: it is damaged and cannot be moved aside: %w", errSessionLoad, err)
 		}
@@ -250,7 +256,7 @@ func loadOrCreateSession(p string) (*Session, error) {
 }
 
 func freshSession(p string) *Session {
-	s := &Session{ID: fmt.Sprintf("%d", time.Now().UnixNano()), StartedAt: time.Now(), path: p}
+	s := &Session{ID: newID(), StartedAt: time.Now(), path: p}
 	s.ensure()
 
 	return s
@@ -266,21 +272,105 @@ func (s *Session) Reset() {
 		path = SessionPath()
 	}
 
-	*s = Session{ID: fmt.Sprintf("%d", time.Now().UnixNano()), StartedAt: time.Now(), path: path}
+	*s = Session{ID: newID(), StartedAt: time.Now(), path: path, onDisk: s.onDisk}
 	s.ensure()
 }
 
+// Save puts the whole talk on disk. When another window has said something in
+// the same file since, neither may overwrite the other: this talk goes on in a
+// file of its own beside it, under an id of its own.
 func (s *Session) Save() error {
 	s.ensure()
-
-	if err := os.MkdirAll(filepath.Dir(s.path), 0755); err != nil {
+	dir := filepath.Dir(s.path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
+	// One window at a time looks and writes. A disk without locks still saves.
+	if f, err := os.OpenFile(filepath.Join(dir, "saving.lock"), os.O_CREATE|os.O_RDWR, 0o600); err == nil {
+		defer func() { _ = f.Close() }()
+		if atomicfile.Lock(f) == nil {
+			defer atomicfile.Unlock(f)
+		}
+	}
+	if s.othersWords() {
+		s.ID = newID()
+		s.path = strings.TrimSuffix(s.path, ".json") + "-" + s.ID + ".json"
+	}
+	data, err := json.Marshal(s)
+	if err != nil {
+		return err
+	}
+	// Talks hold what people said: private to the user.
+	if err := tools.WriteFileMode(s.path, data, 0o600); err != nil {
+		return err
+	}
+	s.onDisk = diskState(s.path)
+	return nil
+}
 
-	return saveSessionAtomic(s)
+// othersWords reports whether saving now would lose something that another
+// window put in the file. One that only opened and saved the talk said nothing.
+func (s *Session) othersWords() bool {
+	now := diskState(s.path)
+	if now == nil || s.onDisk != nil && os.SameFile(now, s.onDisk) &&
+		now.Size() == s.onDisk.Size() && now.ModTime().Equal(s.onDisk.ModTime()) {
+		return false
+	}
+	data, err := atomicfile.Read(s.path)
+	if err != nil {
+		return !errors.Is(err, fs.ErrNotExist)
+	}
+	var other Session
+	if json.Unmarshal(data, &other) != nil {
+		return true
+	}
+	said := func(all []Msg) (out []Msg) {
+		for _, m := range all {
+			if m.Role != "system" {
+				out = append(out, m)
+			}
+		}
+		return out
+	}
+	theirs, ours := said(other.Messages), said(s.Messages)
+	if len(theirs) == 0 {
+		return false
+	}
+	if other.ID != s.ID || len(theirs) > len(ours) {
+		return true
+	}
+	a, _ := json.Marshal(theirs)
+	b, _ := json.Marshal(ours[:len(theirs)])
+	return !bytes.Equal(a, b)
+}
+
+// diskState is what p is now, nil when it is not there.
+func diskState(p string) fs.FileInfo {
+	info, err := os.Stat(p)
+	if err != nil {
+		return nil
+	}
+	os.SameFile(info, info) // Windows reads which file it is only when asked
+	return info
+}
+
+var newestID atomic.Int64
+
+// newID is the time, and later than every id given before.
+func newID() string {
+	for {
+		last := newestID.Load()
+		id := max(time.Now().UnixNano(), last+1)
+		if newestID.CompareAndSwap(last, id) {
+			return strconv.FormatInt(id, 10)
+		}
+	}
 }
 
 func (s *Session) ensure() {
+	if s.ID == "" {
+		s.ID = newID()
+	}
 	if s.Cwd == "" {
 		if wd, err := os.Getwd(); err == nil {
 			s.Cwd = wd
@@ -290,12 +380,18 @@ func (s *Session) ensure() {
 
 func (s *Session) assignIDs() {
 	max := s.NextBlockID
+	used := map[string]bool{}
 
 	for i := range s.Messages {
 		m := &s.Messages[i]
-		if m.Role == "system" || m.Content == "" || m.ID == "" {
+		if m.Role == "system" || m.ID == "" {
 			continue
 		}
+		if used[m.ID] { // two blocks under one id: folding one would fold both
+			m.ID = ""
+			continue
+		}
+		used[m.ID] = true
 		var n int
 		if _, err := fmt.Sscanf(m.ID, "m%d", &n); err == nil && n > max {
 			max = n
@@ -304,7 +400,7 @@ func (s *Session) assignIDs() {
 
 	for i := range s.Messages {
 		m := &s.Messages[i]
-		if m.Role == "system" || m.Content == "" || m.ID != "" {
+		if m.Role == "system" || !saysSomething(*m) || m.ID != "" {
 			continue
 		}
 		max++
@@ -314,10 +410,13 @@ func (s *Session) assignIDs() {
 	s.NextBlockID = max
 }
 
+// saysSomething: words, or only a picture.
+func saysSomething(m Msg) bool { return m.Content != "" || len(m.Images) > 0 }
+
 func (s *Session) Append(m Msg) {
 	s.ensure()
 
-	if m.Role != "system" && m.Content != "" && m.ID == "" {
+	if m.Role != "system" && saysSomething(m) && m.ID == "" {
 		s.NextBlockID++
 		m.ID = fmt.Sprintf("m%d", s.NextBlockID)
 	}

@@ -174,7 +174,7 @@ func (s *Session) view(windowBlocks int) ([]Msg, viewInfo) {
 	for i := 0; i < n; i++ {
 		m := s.Messages[i]
 		if r, ok := folded[i]; ok {
-			add(Msg{Role: "user", Content: m.Content, ID: m.ID}, viewFolded)
+			add(Msg{Role: "user", Content: requestText(m), ID: m.ID}, viewFolded)
 			if w := summarizeWork(s, r.start+1, r.end, uses); w.answer != "" {
 				add(Msg{Role: "assistant", Content: letters.Short(w.answer, 700)}, viewFolded)
 			}
@@ -350,4 +350,13 @@ func (s *Session) Park(id, summary, reason string) error {
 	}
 
 	return fmt.Errorf("block %s not found", id)
+}
+
+// requestText is what the user asked in a folded run. Its pictures are not sent
+// again, but named, so that they can be looked at again.
+func requestText(m Msg) string {
+	if len(m.Images) == 0 {
+		return m.Content
+	}
+	return strings.TrimSpace(m.Content + "\n[pictures sent with this, not shown now: " + strings.Join(m.Images, ", ") + "]")
 }

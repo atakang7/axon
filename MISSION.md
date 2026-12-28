@@ -214,6 +214,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 
 Newest first: what was tried, what broke, what changed.
 
+- **2026-12-28, two windows on one talk no longer lose each other's words.** Before cutting the talk out of the agent, its promises were written as tests, and all five failed. Two windows open on the same talk each saved the whole of what they knew, so whoever saved last erased what the other had heard; the lock that should prevent it is ignored by the terminal and never asked for when switching talks. Now a save looks first, one window at a time: if someone else has said something since, this talk goes on in a file of its own beside the other. Several damaged talks in the same second overwrote each other's rescued copy; now each is kept. A talk file without a name, two messages with the same number, and a picture sent without words (which got no number) are repaired on loading, and a picture in an older request is named so that it can be looked at again. Tried with eight windows talking at once, with a program killed in the middle of a save, and 90 seconds of made-up files.
+
 - **2026-12-28, what Axon remembers is its own part.** What Axon remembers of
   projects and people moved out of the agent into `internal/recall`; the agent no
   longer knows the control room, the network or where things are kept. Five

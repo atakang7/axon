@@ -65,8 +65,8 @@ func TestSaveSessionAtomic(t *testing.T) {
 	s.Append(Msg{Role: "user", Content: "second"})
 	s.Append(Msg{Role: "assistant", Content: "reply2"})
 
-	if err := saveSessionAtomic(s); err != nil {
-		t.Fatalf("saveSessionAtomic: %v", err)
+	if err := s.Save(); err != nil {
+		t.Fatalf("Save: %v", err)
 	}
 	if _, err := os.Stat(path); err != nil {
 		t.Fatalf("saved session missing: %v", err)

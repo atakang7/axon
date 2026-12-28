@@ -1,15 +1,11 @@
 package axon
 
 import (
-	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/atakang7/axon/v2/internal/letters"
 	"github.com/atakang7/axon/v2/internal/model"
-	"github.com/atakang7/axon/v2/internal/tools"
 )
 
 // Helpers shared by the context view, checkpoints and the goal contract.
@@ -106,18 +102,4 @@ func unresolvedToolFailures(s *Session) map[string]bool {
 		}
 	}
 	return protected
-}
-
-// saveSessionAtomic writes the session through a temporary file and a rename,
-// so a crash mid-write cannot leave a half-written session behind.
-func saveSessionAtomic(s *Session) error {
-	data, err := json.Marshal(s)
-	if err != nil {
-		return err
-	}
-	if err = os.MkdirAll(filepath.Dir(s.path), 0755); err != nil {
-		return err
-	}
-	// sessions hold conversation content: private to the user
-	return tools.WriteFileMode(s.path, data, 0o600)
 }
