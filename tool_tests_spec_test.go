@@ -268,31 +268,6 @@ func TestToolTestsSpec(t *testing.T) {
 		}
 	})
 
-	t.Run("todo_write", func(t *testing.T) {
-		s, _ := stdSession(t)
-		todo := TodoTool(s)
-
-		// two in_progress -> refused
-		if _, err := todo.Fn(context.Background(), mustJSON(t, map[string]any{
-			"todos": []map[string]string{
-				{"content": "one", "status": "in_progress"},
-				{"content": "two", "status": "in_progress"},
-			},
-		})); err == nil {
-			t.Fatal("expected refusal for two in_progress")
-		}
-
-		// empty content -> refused with item number
-		if _, err := todo.Fn(context.Background(), mustJSON(t, map[string]any{
-			"todos": []map[string]string{
-				{"content": "one", "status": "pending"},
-				{"content": "   ", "status": "pending"},
-			},
-		})); err == nil || !strings.Contains(err.Error(), "2") {
-			t.Fatalf("expected refusal naming item 2, got %v", err)
-		}
-	})
-
 	t.Run("view_image", func(t *testing.T) {
 		s, dir := stdSession(t)
 		vi := ViewImageTool(s)

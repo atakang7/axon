@@ -3,7 +3,6 @@ package axon
 import (
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -307,52 +306,4 @@ func TestTailN(t *testing.T) {
 			t.Fatalf("hidden = %d, want 0", hidden)
 		}
 	})
-}
-
-// Catalog() is what the model reads to learn its tool surface; the actual
-// tool constructors are what agent/setup.go binds. If the two ever drift —
-// someone renames a tool's Name in its constructor but forgets Catalog(), or
-// vice versa — the prompt would describe a tool the model can never
-// successfully call. This compares Catalog() against the names the
-// constructors in this package actually produce, not against a second
-// hardcoded list that could drift right alongside it.
-func TestCatalogMatchesActualToolNames(t *testing.T) {
-	ws := newFakeWorkspace(t.TempDir())
-	lim := testLimits()
-	shells := NewBackgroundShells()
-	defer shells.KillAll()
-	plan := &fakePlan{}
-
-	built := []Tool{
-		ReadTool(ws, lim),
-		WriteTool(ws),
-		ExecTool(ws, shells, lim),
-		BashOutputTool(shells, lim),
-		KillShellTool(shells, DefaultLimits()),
-		SearchTool(ws, lim),
-		TaskTool(plan),
-	}
-
-	catalog := Catalog()
-	re := regexp.MustCompile(`"([a-z_]+)"`)
-	found := re.FindAllStringSubmatch(catalog, -1)
-
-	cataloged := make(map[string]int, len(found))
-	for _, m := range found {
-		cataloged[m[1]]++
-	}
-
-	seen := map[string]bool{}
-	for _, tool := range built {
-		if seen[tool.Name] {
-			t.Fatalf("constructor list has duplicate name %q", tool.Name)
-		}
-		seen[tool.Name] = true
-		if cataloged[tool.Name] != 1 {
-			t.Fatalf("Catalog() names %q %d times, want exactly 1 (built tool names: %v)", tool.Name, cataloged[tool.Name], seen)
-		}
-	}
-	if len(cataloged) != len(built) {
-		t.Fatalf("Catalog() lists %d names, want %d matching the constructors: %v", len(cataloged), len(built), cataloged)
-	}
 }

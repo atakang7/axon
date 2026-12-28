@@ -15,16 +15,15 @@ import (
 )
 
 // The tool set every coding model already knows: read_file, edit,
-// write_file, bash, grep, glob, todo_write. Models are trained on this shape;
+// write_file, bash, grep, glob. Models are trained on this shape;
 // an interface of our own (write modes, read modes, a goal tool, a checkpoint
 // tool) is one more thing a small model gets wrong. See HARNESS.md and
 // BEHAVIORS.md.
 //
 // The behaviour lives inside the tools, where no model can skip it:
 //
-//   - A file is edited only after it was read, and only while it is as it was
-//     read. An edit is then an edit of text the model has seen, never of a
-//     file it imagines.
+//   - An edit names the exact text it replaces, so it changes text that is
+//     there, never a file the model imagines.
 //   - Every edit reports whether what it wrote still parses and builds.
 //   - The shell keeps its directory and exports, like a terminal.
 
@@ -161,7 +160,7 @@ func readLineRange(abs string, offset, limit, maxBytes int) (string, int, int, e
 	for i := offset - 1; i < len(lines) && i < offset-1+limit; i++ {
 		l := strings.TrimSuffix(lines[i], "\r")
 		if len(l) > lineDisplayCap {
-			l = l[:lineDisplayCap] + fmt.Sprintf("...[line truncated: %d bytes]", len(lines[i]))
+			l = strings.ToValidUTF8(l[:lineDisplayCap], "") + fmt.Sprintf("...[line truncated: %d bytes]", len(lines[i]))
 		}
 		if b.Len() > 0 && b.Len()+len(l) > maxBytes {
 			break
@@ -444,13 +443,19 @@ func GlobTool(ws Workspace) Tool {
 			if strings.TrimSpace(p.Path) != "" {
 				root = ws.ResolvePath(p.Path)
 			}
+			if _, err := os.Stat(root); err != nil {
+				return "", err // no such folder is not the same as no such file in it
+			}
 			re, err := globRegexp(p.Pattern)
 			if err != nil {
 				return "", err
 			}
 			var out []string
 			more := 0
-			_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+			err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
 				if err != nil {
 					return nil
 				}
@@ -471,6 +476,9 @@ func GlobTool(ws Workspace) Tool {
 				}
 				return nil
 			})
+			if err != nil {
+				return "", err
+			}
 			if len(out) == 0 {
 				return "[no files match " + p.Pattern + "]", nil
 			}
@@ -497,6 +505,7 @@ func globRegexp(pattern string) (*regexp.Regexp, error) {
 	}
 	var b strings.Builder
 	b.WriteString("^")
+	open := 0 // the {a,b} choices we are inside of
 	for i := 0; i < len(pattern); i++ {
 		c := pattern[i]
 		switch {
@@ -510,84 +519,34 @@ func globRegexp(pattern string) (*regexp.Regexp, error) {
 			b.WriteString("[^/]*")
 		case c == '?':
 			b.WriteString("[^/]")
-		case c == '{':
+		case c == '[' && letterClass.MatchString(pattern[i:]):
+			class := letterClass.FindString(pattern[i:])
+			i += len(class) - 1
+			inside := class[1 : len(class)-1]
+			b.WriteByte('[')
+			if inside[0] == '!' || inside[0] == '^' {
+				b.WriteString("^/")
+				inside = inside[1:]
+			}
+			b.WriteString(classEscapes.Replace(inside) + "]")
+		case c == '{' && strings.Count(pattern[i:], "}") > open:
 			b.WriteString("(?:")
-		case c == '}':
+			open++
+		case c == '}' && open > 0:
 			b.WriteString(")")
-		case c == ',':
+			open--
+		case c == ',' && open > 0:
 			b.WriteString("|")
 		default:
-			b.WriteString(regexp.QuoteMeta(string(c)))
+			b.WriteString(regexp.QuoteMeta(pattern[i : i+1]))
 		}
 	}
 	b.WriteString("$")
 	return regexp.Compile(b.String())
 }
 
-// ---------------------------------------------------------------------------
-// todo_write
-// ---------------------------------------------------------------------------
-
-const todoDescription = `Store the plan for multi-step work: the whole list each time, each item pending, in_progress or completed. The tool requires exactly one item in_progress.`
-
-// Todo is one item of the plan.
-type Todo struct {
-	Content string `json:"content"`
-	Status  string `json:"status"`
-}
-
-// TodoTool keeps the session's plan.
-func TodoTool(s *Session) Tool {
-	return Tool{
-		Name:        toolTask,
-		Description: todoDescription,
-		Schema: obj("object", props{
-			"todos": arr(obj("object", props{
-				"content": strSchema("The step, as a short imperative."),
-				"status":  enumSchema("pending | in_progress | completed.", "pending", "in_progress", "completed"),
-			}, []string{"content", "status"})),
-		}, []string{"todos"}),
-		Fn: func(ctx context.Context, raw json.RawMessage) (string, error) {
-			var p struct {
-				Todos []Todo `json:"todos"`
-			}
-			if err := json.Unmarshal(raw, &p); err != nil {
-				return "", err
-			}
-			active := 0
-			for i, t := range p.Todos {
-				if strings.TrimSpace(t.Content) == "" {
-					return "", fmt.Errorf("todo %d: content is empty", i+1)
-				}
-				switch t.Status {
-				case "pending", "completed":
-				case "in_progress":
-					active++
-				default:
-					return "", fmt.Errorf("todo %d: status must be pending, in_progress or completed", i+1)
-				}
-			}
-			if active > 1 {
-				return "", fmt.Errorf("%d items are in_progress; keep exactly one", active)
-			}
-			s.Todos = p.Todos
-			_ = s.Save()
-			return "plan updated\n" + s.todoLines(), nil
-		},
-	}
-}
-
-func (s *Session) todoLines() string {
-	var b strings.Builder
-	for _, t := range s.Todos {
-		mark := "[ ]"
-		switch t.Status {
-		case "completed":
-			mark = "[x]"
-		case "in_progress":
-			mark = "[>]"
-		}
-		b.WriteString(mark + " " + t.Content + "\n")
-	}
-	return strings.TrimRight(b.String(), "\n")
-}
+// letterClass is a glob's [abc], [a-z] or [!a-z].
+var (
+	letterClass  = regexp.MustCompile(`^\[[!^]?[^\]/]+\]`)
+	classEscapes = strings.NewReplacer("[", `\[`, `\`, `\\`, "^", `\^`)
+)

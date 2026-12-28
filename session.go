@@ -474,3 +474,24 @@ func msysPath(p, goos string) string {
 	}
 	return strings.ToUpper(g[1]) + `:\` + strings.ReplaceAll(strings.TrimPrefix(p[len(g[0]):], "/"), "/", `\`)
 }
+
+// Todo is one item of the plan.
+type Todo struct {
+	Content string `json:"content"`
+	Status  string `json:"status"`
+}
+
+func (s *Session) todoLines() string {
+	var b strings.Builder
+	for _, t := range s.Todos {
+		mark := "[ ]"
+		switch t.Status {
+		case "completed":
+			mark = "[x]"
+		case "in_progress":
+			mark = "[>]"
+		}
+		b.WriteString(mark + " " + t.Content + "\n")
+	}
+	return strings.TrimRight(b.String(), "\n")
+}

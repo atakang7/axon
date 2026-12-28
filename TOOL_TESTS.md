@@ -37,10 +37,7 @@ grep
 
 glob
 - no match → says so; never lists .git
-
-todo_write
-- two in_progress → refused
-- empty content → refused with item number
+- a folder that doesn't exist → says so
 
 view_image
 - non-image renamed .png → refused, session keeps working

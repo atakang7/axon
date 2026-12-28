@@ -133,7 +133,7 @@ func TestBashOutputAndKillEdges(t *testing.T) {
 
 func TestForegroundAbandonedAfterTimeout(t *testing.T) {
 	p := &execInput{Command: "sleep 10", TimeoutSeconds: 1, TailLines: 10}
-	out, err := runForegroundProcess(context.Background(), p, t.TempDir(), 1<<10, time.Nanosecond)
+	out, err := runForeground(context.Background(), p, t.TempDir(), 1<<10, time.Nanosecond, nil, "")
 	if err != nil || !strings.Contains(out, "escaped child") {
 		t.Errorf("%s %v", out, err)
 	}

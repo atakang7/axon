@@ -8,7 +8,7 @@ import (
 
 // api.go — public library API for embedding axon in Go programs.
 // Monolithic engine: no configuration of its own, embedder provides model and system prompt.
-// Built-in tools: read_file, edit, write_file, bash, bash_output, kill_shell, grep, glob, todo_write, screenshot, view_image (exclude via Config.ExcludeBuiltins).
+// Built-in tools: read_file, edit, write_file, bash, bash_output, kill_shell, grep, glob, screenshot, view_image (exclude via Config.ExcludeBuiltins).
 // Concurrency: Step/Run/Reset must not be called concurrently; Interrupt is goroutine-safe.
 
 // OpenAI builds a Model for any OpenAI-compatible endpoint.

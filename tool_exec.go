@@ -157,13 +157,6 @@ func ExecTool(ws Workspace, shells *BackgroundShells, lim Limits) Tool {
 	}
 }
 
-// runForegroundProcess runs one command to completion. killGrace bounds how
-// long a killed command's output copier is waited on before it is abandoned
-// and whatever was captured is returned.
-func runForegroundProcess(ctx context.Context, p *execInput, resolvedDir string, outputBytes int, killGrace time.Duration) (string, error) {
-	return runForeground(ctx, p, resolvedDir, outputBytes, killGrace, nil, "")
-}
-
 // autoBackground is how long a command runs in the foreground before it moves
 // to the background and the agent gets its turn back.
 var autoBackground = 25 * time.Second

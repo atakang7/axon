@@ -12,7 +12,7 @@ func TestLongCommandMovesToBackground(t *testing.T) {
 	old := autoBackground
 	autoBackground = 300 * time.Millisecond
 	defer func() { autoBackground = old }()
-	shells := NewBackgroundShells()
+	shells := NewBackgroundShellsAt(t.TempDir())
 	defer shells.KillAll()
 	ws := t.TempDir()
 	bash := BashTool(newFakeWorkspace(ws), shells, testLimits())

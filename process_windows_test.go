@@ -95,7 +95,7 @@ func TestWindowsForegroundCommandUsesNativeShell(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	command := "echo windows_native_sentinel"
-	result, err := runForegroundProcess(ctx, &execInput{Command: command, TailLines: 5, TimeoutSeconds: 5}, t.TempDir(), 4096, time.Second)
+	result, err := runForeground(ctx, &execInput{Command: command, TailLines: 5, TimeoutSeconds: 5}, t.TempDir(), 4096, time.Second, nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}

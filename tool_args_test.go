@@ -13,7 +13,9 @@ func TestCoerceArgsDecodesArraysSentAsStrings(t *testing.T) {
 	got := coerceArgs(schema, json.RawMessage(`{"path":"a.go","edits":"[{\"old_str\":\"x\",\"content\":\"y\"}]"}`))
 	var args struct {
 		Path  string
-		Edits []writeEdit
+		Edits []struct {
+			OldStr string `json:"old_str"`
+		}
 	}
 	if err := json.Unmarshal(got, &args); err != nil || len(args.Edits) != 1 || args.Edits[0].OldStr != "x" || args.Path != "a.go" {
 		t.Fatalf("coerced %s (%v)", got, err)

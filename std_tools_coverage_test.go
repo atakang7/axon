@@ -9,7 +9,6 @@ import (
 	"runtime"
 	"strings"
 	"testing"
-	"time"
 )
 
 type plainWS struct{ dir string }
@@ -184,7 +183,7 @@ func TestBashAndGrepToolsTranslate(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "a.go"), []byte("Needle here\n"), 0o644)
 	ws := &Session{Cwd: dir}
-	bash := BashTool(ws, NewBackgroundShells(), DefaultLimits())
+	bash := BashTool(ws, NewBackgroundShellsAt(t.TempDir()), DefaultLimits())
 	if _, err := runTool(t, bash, `{`); err == nil {
 		t.Error("bad json")
 	}
@@ -231,24 +230,9 @@ func TestGlobToolEdges(t *testing.T) {
 	if out, _ := runTool(t, tool, map[string]any{"pattern": "*.go"}); strings.Contains(out, "node_modules") {
 		t.Error("skip dirs")
 	}
-	if _, err := runTool(t, tool, map[string]any{"pattern": "*", "path": filepath.Join(dir, "missing")}); err != nil {
-		t.Error(err)
+	if _, err := runTool(t, tool, map[string]any{"pattern": "*", "path": filepath.Join(dir, "missing")}); err == nil {
+		t.Error("a folder that isn't there read as an empty one")
 	}
-}
-
-func TestTodoToolEdges(t *testing.T) {
-	s := newTestSession(t)
-	tool := TodoTool(s)
-	for _, raw := range []string{`{`, `{"todos":[{"content":" ","status":"pending"}]}`, `{"todos":[{"content":"a","status":"later"}]}`, `{"todos":[{"content":"a","status":"in_progress"},{"content":"b","status":"in_progress"}]}`} {
-		if _, err := runTool(t, tool, raw); err == nil {
-			t.Errorf("%s: want error", raw)
-		}
-	}
-	out, err := runTool(t, tool, `{"todos":[{"content":"a","status":"completed"},{"content":"b","status":"in_progress"},{"content":"c","status":"pending"}]}`)
-	if err != nil || out != "plan updated\n[x] a\n[>] b\n[ ] c" {
-		t.Errorf("%q %v", out, err)
-	}
-	_ = time.Now
 }
 
 func TestStdToolsIOFailures(t *testing.T) {

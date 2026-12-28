@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -113,6 +114,11 @@ func onlyCard(t *testing.T, m *Manager) WorkCard {
 func TestWorkGoesOnByItselfWhenTheLimitEnds(t *testing.T) {
 	for _, restart := range []bool{false, true} {
 		dir, free, saw := t.TempDir(), &atomic.Bool{}, make(chan string, 9)
+		t.Cleanup(func() { // the manager from before the restart may still be writing
+			for end := time.Now().Add(5 * time.Second); os.RemoveAll(dir) != nil && time.Now().Before(end); {
+				time.Sleep(10 * time.Millisecond)
+			}
+		})
 		open := func() *Manager {
 			m := limited(t, free, saw, "claude")
 			st, err := state.Open(filepath.Join(dir, "s"))

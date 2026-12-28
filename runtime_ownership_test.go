@@ -7,49 +7,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
-	"unicode/utf8"
 
 	"github.com/atakang7/axon/v2/internal/model"
 )
-
-func TestReadSliceUTF8TruncationAndZeroLimits(t *testing.T) {
-	dir := t.TempDir()
-	// Build a single line > 8192 bytes whose boundary lands inside a 3-byte UTF-8 rune ("€" = 3 bytes).
-	longLine := strings.Repeat("a", 8191) + "€€€tail"
-	p := filepath.Join(dir, "utf8.txt")
-	if err := os.WriteFile(p, []byte(longLine+"\nsecond\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	sess := LoadOrCreateSessionAt(filepath.Join(dir, "s.json"))
-	if err := sess.SetCwd(dir); err != nil {
-		t.Fatal(err)
-	}
-	tool := ReadTool(sess, Limits{}) // zero limits must fall back to defaults
-
-	out, err := tool.Fn(context.Background(), json.RawMessage(`{"path":"utf8.txt","mode":"slice","offset":1,"limit":2}`))
-	if err != nil {
-		t.Fatalf("slice read failed: %v", err)
-	}
-	if !utf8.ValidString(out) {
-		t.Fatalf("truncated line produced invalid UTF-8")
-	}
-	if !strings.Contains(out, "...[line truncated]") || !strings.Contains(out, "2\tsecond") {
-		t.Fatalf("unexpected slice output: %q", out)
-	}
-
-	fullOut, err := tool.Fn(context.Background(), json.RawMessage(`{"path":"utf8.txt","mode":"full"}`))
-	if err != nil {
-		t.Fatalf("full read failed: %v", err)
-	}
-	if strings.Contains(fullOut, "full read refused") || !strings.Contains(fullOut, "second") {
-		t.Fatalf("zero-limit full read should use default cap, got: %q", fullOut)
-	}
-}
 
 func TestExecZeroLimitsFallback(t *testing.T) {
 	dir := t.TempDir()

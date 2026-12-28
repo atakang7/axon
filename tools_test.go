@@ -10,8 +10,10 @@ package axon
 // in the boundary, not just a missing test helper.
 
 import (
+	"encoding/json"
 	"path/filepath"
 	"sync"
+	"testing"
 	"time"
 )
 
@@ -56,51 +58,6 @@ func (w *fakeWorkspace) editsSnapshot() []recordedEdit {
 	return out
 }
 
-// fakePlan is the four-line Plan fake. It exists so the task tool's write-only
-// contract (J9) can be asserted directly: this fake never returns anything a
-// caller could query — it only records what was written and returns
-// caller-configured advance results.
-type fakePlan struct {
-	mu sync.Mutex
-
-	registerCalls int
-	lastGoal      string
-	lastSteps     []TaskStep
-	registerErr   error
-
-	advanceResult string
-	advanceErr    error
-	advanceCalls  int
-
-	replanCalls int
-	replanErr   error
-}
-
-func (p *fakePlan) RegisterTask(goal string, steps []TaskStep) error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.registerCalls++
-	p.lastGoal = goal
-	p.lastSteps = steps
-	return p.registerErr
-}
-
-func (p *fakePlan) AdvanceTask() (string, error) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.advanceCalls++
-	return p.advanceResult, p.advanceErr
-}
-
-func (p *fakePlan) ReplanTask(goal string, steps []TaskStep) error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.replanCalls++
-	p.lastGoal = goal
-	p.lastSteps = steps
-	return p.replanErr
-}
-
 // testLimits returns a Limits with every timeout cut to sub-second so
 // the suite never waits on the production defaults (30s exec, 30s search).
 // Individual tests override only the fields their behaviour depends on.
@@ -121,4 +78,19 @@ func testLimits() Limits {
 		SearchMaxMatches:  100,
 		SearchOutputBytes: 12000,
 	}
+}
+
+func mustJSON(t *testing.T, v any) json.RawMessage {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func newTestSession(t *testing.T) *Session {
+	t.Helper()
+	t.Setenv("AXON_SESSION_PATH", filepath.Join(t.TempDir(), "session.json"))
+	return LoadOrCreateSession()
 }

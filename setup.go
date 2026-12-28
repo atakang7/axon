@@ -212,8 +212,7 @@ func closeMCP(clients []*helpers.Helper) {
 
 // builtinTools binds the built-in tool set to this agent's capabilities. Each
 // tool receives only what it needs: a Workspace for the filesystem tools, the
-// shell registry for the process tools, a Plan for the task tool, and the caps
-// it must obey. None of them gets the Session itself, and none of them reads
+// shell registry for the process tools, and the caps it must obey. None of them gets the Session itself, and none of them reads
 // the environment — this is the single place those decisions are made.
 func builtinTools(ws *Session, shells *BackgroundShells, lim Limits, exclude []string) []Tool {
 	// The standard vocabulary (std_tools.go). The goal and checkpoint tools

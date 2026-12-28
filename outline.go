@@ -1,7 +1,6 @@
 package axon
 
 import (
-	"bufio"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -58,104 +57,7 @@ func declPattern(path string) *regexp.Regexp {
 	return declPatterns[ext]
 }
 
-const (
-	outlineFileLines = 60  // declarations shown per file
-	outlineTotal     = 600 // lines one outline call returns
-	outlineFiles     = 400 // files one directory outline visits
-	treeEntries      = 300 // entries a directory listing shows
-)
-
-// fileOutline returns path's declarations as "line: text", or nil when the
-// language has no pattern, and how many more there were past max.
-func fileOutline(path string, max int) ([]string, int) {
-	re := declPattern(path)
-	if re == nil {
-		return nil, 0
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, 0
-	}
-	defer f.Close()
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 64*1024), 1<<20)
-	out := []string{}
-	more, n := 0, 0
-	for sc.Scan() {
-		n++
-		line := sc.Text()
-		if !re.MatchString(line) {
-			continue
-		}
-		if len(out) >= max {
-			more++
-			continue
-		}
-		// Indentation stays: it is what tells a method from a function.
-		text := strings.TrimRight(line, " \t{")
-		if r := []rune(text); len(r) > 160 {
-			text = string(r[:160]) + "…"
-		}
-		out = append(out, fmt.Sprintf("%d: %s", n, text))
-	}
-	return out, more
-}
-
-// outline renders the declarations of a file, or of every source file under a
-// directory.
-func outline(abs string) (string, error) {
-	info, err := os.Stat(abs)
-	if err != nil {
-		return "", err
-	}
-	if !info.IsDir() {
-		decls, more := fileOutline(abs, outlineTotal)
-		if decls == nil {
-			return fmt.Sprintf("[no outline for %s: unknown language; read it, or search it]", abs), nil
-		}
-		out := fmt.Sprintf("[outline: %s — %d declarations]\n%s", abs, len(decls)+more, strings.Join(decls, "\n"))
-		if more > 0 {
-			out += fmt.Sprintf("\n[%d more]", more)
-		}
-		return out, nil
-	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "[outline: %s — declarations by file, \"line: text\"]\n", abs)
-	total, files, cut := 0, 0, false
-	_ = filepath.WalkDir(abs, func(p string, d os.DirEntry, err error) error {
-		if err != nil {
-			return nil
-		}
-		if d.IsDir() {
-			if p != abs && (skipDirs[d.Name()] || strings.HasPrefix(d.Name(), ".")) {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if declPattern(p) == nil {
-			return nil
-		}
-		if files++; files > outlineFiles || total >= outlineTotal {
-			cut = true
-			return filepath.SkipAll
-		}
-		decls, more := fileOutline(p, outlineFileLines)
-		rel, _ := filepath.Rel(abs, p)
-		fmt.Fprintf(&b, "\n%s\n", filepath.ToSlash(rel))
-		for _, d := range decls {
-			b.WriteString("  " + d + "\n")
-		}
-		if more > 0 {
-			fmt.Fprintf(&b, "  [%d more]\n", more)
-		}
-		total += len(decls) + 1
-		return nil
-	})
-	if cut {
-		b.WriteString("\n[outline cut short; outline a subdirectory for the rest]")
-	}
-	return strings.TrimRight(b.String(), "\n"), nil
-}
+const treeEntries = 300 // entries a directory listing shows
 
 // dirTree lists a directory two levels deep, generated and tool directories
 // left out, so one call shows a project's layout instead of one call per

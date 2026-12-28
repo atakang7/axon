@@ -18,9 +18,9 @@ import (
 func TestNewBackgroundShellsAllocatesOwnLogDir(t *testing.T) {
 	t.Setenv("AXON_DATA_DIR", t.TempDir())
 
-	a := NewBackgroundShells()
+	a := NewBackgroundShellsAt(t.TempDir())
 	defer a.KillAll()
-	b := NewBackgroundShells()
+	b := NewBackgroundShellsAt(t.TempDir())
 	defer b.KillAll()
 
 	if a.LogDir() == b.LogDir() {
@@ -36,7 +36,7 @@ func TestNewBackgroundShellsAllocatesOwnLogDir(t *testing.T) {
 // shared again, so both halves of the contract are pinned here.
 func TestBackgroundShellIDsPerRegistry(t *testing.T) {
 	t.Setenv("AXON_DATA_DIR", t.TempDir())
-	shells := NewBackgroundShells()
+	shells := NewBackgroundShellsAt(t.TempDir())
 	defer shells.KillAll()
 
 	sh1, err := shells.start("true", "")
@@ -51,7 +51,7 @@ func TestBackgroundShellIDsPerRegistry(t *testing.T) {
 		t.Fatalf("IDs = %s, %s, want bash_1, bash_2", sh1.ID, sh2.ID)
 	}
 
-	fresh := NewBackgroundShells()
+	fresh := NewBackgroundShellsAt(t.TempDir())
 	defer fresh.KillAll()
 	sh3, err := fresh.start("true", "")
 	if err != nil {
@@ -67,7 +67,7 @@ func TestBackgroundShellIDsPerRegistry(t *testing.T) {
 // needed to follow up (which shell to read/kill, where it's running).
 func TestFormatBgStart(t *testing.T) {
 	t.Setenv("AXON_DATA_DIR", t.TempDir())
-	shells := NewBackgroundShells()
+	shells := NewBackgroundShellsAt(t.TempDir())
 	defer shells.KillAll()
 
 	dir := t.TempDir()
@@ -88,7 +88,7 @@ func TestFormatBgStart(t *testing.T) {
 // after a KillAll) behind a silent empty result.
 func TestBashOutputUnknownShellIDErrors(t *testing.T) {
 	t.Setenv("AXON_DATA_DIR", t.TempDir())
-	shells := NewBackgroundShells()
+	shells := NewBackgroundShellsAt(t.TempDir())
 	defer shells.KillAll()
 	tool := BashOutputTool(shells, testLimits())
 
@@ -104,7 +104,7 @@ func TestBashOutputUnknownShellIDErrors(t *testing.T) {
 // an error.
 func TestBashOutputDeltaNeverRepeats(t *testing.T) {
 	t.Setenv("AXON_DATA_DIR", t.TempDir())
-	shells := NewBackgroundShells()
+	shells := NewBackgroundShellsAt(t.TempDir())
 	defer shells.KillAll()
 	tool := BashOutputTool(shells, testLimits())
 
@@ -162,7 +162,7 @@ func TestBashOutputDeltaNeverRepeats(t *testing.T) {
 // actually done without having to guess from output content.
 func TestBashOutputStatusTransitionsOnExit(t *testing.T) {
 	t.Setenv("AXON_DATA_DIR", t.TempDir())
-	shells := NewBackgroundShells()
+	shells := NewBackgroundShellsAt(t.TempDir())
 	defer shells.KillAll()
 	tool := BashOutputTool(shells, testLimits())
 
@@ -203,7 +203,7 @@ func TestBashOutputStatusSignaled(t *testing.T) {
 		t.Skip("Windows job termination has no POSIX signal status; covered by native job tests")
 	}
 	t.Setenv("AXON_DATA_DIR", t.TempDir())
-	shells := NewBackgroundShells()
+	shells := NewBackgroundShellsAt(t.TempDir())
 	defer shells.KillAll()
 
 	sh, err := shells.start("echo ready; sleep 30", "")
@@ -226,7 +226,7 @@ func TestBashOutputStatusSignaled(t *testing.T) {
 // re-reading a stale backlog forever.
 func TestBashOutputMaxBytesKeepsTailAndAdvancesOffset(t *testing.T) {
 	t.Setenv("AXON_DATA_DIR", t.TempDir())
-	shells := NewBackgroundShells()
+	shells := NewBackgroundShellsAt(t.TempDir())
 	defer shells.KillAll()
 	tool := BashOutputTool(shells, testLimits())
 
@@ -266,7 +266,7 @@ func TestBashOutputMaxBytesKeepsTailAndAdvancesOffset(t *testing.T) {
 // loop would otherwise dump megabytes into context on one call.
 func TestBashOutputMaxBytesDefaultsToLimit(t *testing.T) {
 	t.Setenv("AXON_DATA_DIR", t.TempDir())
-	shells := NewBackgroundShells()
+	shells := NewBackgroundShellsAt(t.TempDir())
 	defer shells.KillAll()
 
 	lim := testLimits()
@@ -293,7 +293,7 @@ func TestBashOutputMaxBytesDefaultsToLimit(t *testing.T) {
 // problems (byte budget vs. "just show me the recent lines of a log").
 func TestBashOutputTailLinesTrimsDelta(t *testing.T) {
 	t.Setenv("AXON_DATA_DIR", t.TempDir())
-	shells := NewBackgroundShells()
+	shells := NewBackgroundShellsAt(t.TempDir())
 	defer shells.KillAll()
 	tool := BashOutputTool(shells, testLimits())
 
@@ -323,7 +323,7 @@ func TestBashOutputTailLinesTrimsDelta(t *testing.T) {
 // content instead of erroring or seeking past EOF.
 func TestBashOutputHandlesTruncatedLog(t *testing.T) {
 	t.Setenv("AXON_DATA_DIR", t.TempDir())
-	shells := NewBackgroundShells()
+	shells := NewBackgroundShellsAt(t.TempDir())
 	defer shells.KillAll()
 
 	sh, err := shells.start("printf '0123456789'", "")
@@ -355,7 +355,7 @@ func TestBashOutputHandlesTruncatedLog(t *testing.T) {
 // callers so no byte is ever delivered twice.
 func TestBashOutputReadNewConcurrentNoDoubleDelivery(t *testing.T) {
 	t.Setenv("AXON_DATA_DIR", t.TempDir())
-	shells := NewBackgroundShells()
+	shells := NewBackgroundShellsAt(t.TempDir())
 	defer shells.KillAll()
 
 	sh, err := shells.start("for i in $(seq 1 200); do printf 'x'; done", "")
@@ -396,7 +396,7 @@ func TestBashOutputReadNewConcurrentNoDoubleDelivery(t *testing.T) {
 // the process group and return the final status the model can trust.
 func TestKillShellUnknownAndLive(t *testing.T) {
 	t.Setenv("AXON_DATA_DIR", t.TempDir())
-	shells := NewBackgroundShells()
+	shells := NewBackgroundShellsAt(t.TempDir())
 	defer shells.KillAll()
 	tool := KillShellTool(shells, DefaultLimits())
 
@@ -426,7 +426,7 @@ func TestKillShellUnknownAndLive(t *testing.T) {
 // kill_shell defensively on things it is not sure are still running.
 func TestKillAlreadyFinishedShellIsNoop(t *testing.T) {
 	t.Setenv("AXON_DATA_DIR", t.TempDir())
-	shells := NewBackgroundShells()
+	shells := NewBackgroundShellsAt(t.TempDir())
 	defer shells.KillAll()
 
 	sh, err := shells.start("true", "")
@@ -448,7 +448,7 @@ func TestKillSIGKILLsAfterGracePeriod(t *testing.T) {
 		t.Skip("Windows jobs terminate immediately; covered by native job tests")
 	}
 	t.Setenv("AXON_DATA_DIR", t.TempDir())
-	shells := NewBackgroundShells()
+	shells := NewBackgroundShellsAt(t.TempDir())
 	defer shells.KillAll()
 
 	// Do not signal until the shell has actually installed the TERM trap.
@@ -480,10 +480,10 @@ func TestKillSIGKILLsAfterGracePeriod(t *testing.T) {
 func TestKillAllTerminatesConcurrentlyAndIsSafeWhenEmpty(t *testing.T) {
 	t.Setenv("AXON_DATA_DIR", t.TempDir())
 
-	empty := NewBackgroundShells()
+	empty := NewBackgroundShellsAt(t.TempDir())
 	empty.KillAll() // must not panic or block
 
-	shells := NewBackgroundShells()
+	shells := NewBackgroundShellsAt(t.TempDir())
 	for i := 0; i < 3; i++ {
 		sh, err := shells.start(`trap '' TERM; echo ready; sleep 30`, "")
 		if err != nil {
@@ -515,7 +515,7 @@ func TestKillAllTerminatesConcurrentlyAndIsSafeWhenEmpty(t *testing.T) {
 // backgrounds its own child (`sleep 100 &`) would survive kill_shell and leak.
 func TestKillReapsGrandchildren(t *testing.T) {
 	t.Setenv("AXON_DATA_DIR", t.TempDir())
-	shells := NewBackgroundShells()
+	shells := NewBackgroundShellsAt(t.TempDir())
 	defer shells.KillAll()
 
 	sh, err := shells.start(`sleep 100 & echo "child_pid=$!"; wait`, "")
@@ -546,9 +546,9 @@ func TestKillReapsGrandchildren(t *testing.T) {
 func TestBackgroundShellRegistriesIsolateLogContents(t *testing.T) {
 	t.Setenv("AXON_DATA_DIR", t.TempDir())
 
-	a := NewBackgroundShells()
+	a := NewBackgroundShellsAt(t.TempDir())
 	defer a.KillAll()
-	b := NewBackgroundShells()
+	b := NewBackgroundShellsAt(t.TempDir())
 	defer b.KillAll()
 
 	sha, err := a.start("printf 'registry-A'", "")
@@ -589,7 +589,7 @@ func TestBackgroundShellRegistriesIsolateLogContents(t *testing.T) {
 // so a background process cannot block waiting for agent input forever.
 func TestBackgroundShellStartExecutionContract(t *testing.T) {
 	t.Setenv("AXON_DATA_DIR", t.TempDir())
-	shells := NewBackgroundShells()
+	shells := NewBackgroundShellsAt(t.TempDir())
 	defer shells.KillAll()
 
 	workdir := t.TempDir()
@@ -622,7 +622,7 @@ func TestBackgroundShellStartExecutionContract(t *testing.T) {
 // successful process and must not lose any registry entries.
 func TestBackgroundShellConcurrentStartsHaveUniqueIDs(t *testing.T) {
 	t.Setenv("AXON_DATA_DIR", t.TempDir())
-	shells := NewBackgroundShells()
+	shells := NewBackgroundShellsAt(t.TempDir())
 	defer shells.KillAll()
 
 	const n = 50
@@ -668,7 +668,7 @@ func TestBackgroundShellConcurrentStartsHaveUniqueIDs(t *testing.T) {
 // that simply stopped running.
 func TestBackgroundShellReportsNonZeroExitCode(t *testing.T) {
 	t.Setenv("AXON_DATA_DIR", t.TempDir())
-	shells := NewBackgroundShells()
+	shells := NewBackgroundShellsAt(t.TempDir())
 	defer shells.KillAll()
 
 	sh, err := shells.start("exit 7", "")
@@ -686,7 +686,7 @@ func TestBackgroundShellReportsNonZeroExitCode(t *testing.T) {
 // phantom shell in the registry that bash_output/kill_shell can later find.
 func TestBackgroundShellStartFailureDoesNotRegisterShell(t *testing.T) {
 	t.Setenv("AXON_DATA_DIR", t.TempDir())
-	shells := NewBackgroundShells()
+	shells := NewBackgroundShellsAt(t.TempDir())
 	defer shells.KillAll()
 
 	missingDir := filepath.Join(t.TempDir(), "does-not-exist")
@@ -703,7 +703,7 @@ func TestBackgroundShellStartFailureDoesNotRegisterShell(t *testing.T) {
 // size alone cannot distinguish "old file appended" from "new file replaced".
 func TestBashOutputHandlesReplacedLargerLog(t *testing.T) {
 	t.Setenv("AXON_DATA_DIR", t.TempDir())
-	shells := NewBackgroundShells()
+	shells := NewBackgroundShellsAt(t.TempDir())
 	defer shells.KillAll()
 
 	sh, err := shells.start("printf '0123456789'", "")

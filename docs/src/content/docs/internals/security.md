@@ -25,10 +25,8 @@ Tools execute code and modify state on behalf of the LLM. To limit blast radius,
 │  ┌────────────────────┐              │                           │
 │  │     Limits          │◄─────────────┘                          │
 │  │  (flat caps only,   │                                         │
-│  │   no credentials)   │  Plan interface (task tool)             │
-│  └────────────────────┘    RegisterTask()                        │
-│                            AdvanceTask()                         │
-│                            ReplanTask()                          │
+│  │   no credentials)   │                                         │
+│  └────────────────────┘                                          │
 └──────────────────────────────────────────────────────────────────┘
 ```
 
@@ -47,7 +45,6 @@ Tools are constructed by `setup.go` before being passed to the agent. During con
 
 1. **Limits:** A flat struct containing caps (e.g., `ReadMaxBytes`, `ExecTimeout`). No credentials.
 2. **Workspace:** An interface for resolving paths safely and recording edits for `agent.Undo()`.
-3. **Plan:** An interface specifically for the `task` tool to interact with the current plan.
 4. **BackgroundShells:** A registry for the `exec`, `bash_output`, and `kill_shell` tools to manage long-running processes.
 
 Custom tools follow the same rule: you provide the closure, and the tool can only access what you explicitly capture in that closure.

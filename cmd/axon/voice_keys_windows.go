@@ -25,6 +25,7 @@ var (
 // talkKeys turns what the keyboard does into what the voice should do. It
 // takes no time and touches nothing else: every key on the computer waits for it.
 type talkKeys struct {
+	taken         map[uint32]bool // the keys that went down for the voice alone
 	talk, copilot heldKey
 	chord         bool
 	pressed       uint32 // when a talk key last went down
@@ -60,8 +61,23 @@ func (k *talkKeys) bounces(ms uint32) bool {
 const noEvent = -1
 
 // see handles one key at ms, on the keyboard's own clock. mine: nobody else
-// gets it. event is what to tell the voice, or noEvent.
+// gets it. event is what to tell the voice, or noEvent. Whoever got a key going
+// down also gets it coming up, or the key would stay held down for them.
 func (k *talkKeys) see(vk, ms uint32, down bool, state vstate) (mine bool, event int) {
+	mine, event = k.means(vk, ms, down, state)
+	if k.taken == nil {
+		k.taken = map[uint32]bool{}
+	}
+	if !down {
+		mine = k.taken[vk]
+		delete(k.taken, vk)
+	} else if mine {
+		k.taken[vk] = true
+	}
+	return mine, event
+}
+
+func (k *talkKeys) means(vk, ms uint32, down bool, state vstate) (mine bool, event int) {
 	switch {
 	case vk == vkRCtrl && down:
 		if k.talk.goesDown(ms) {
@@ -173,6 +189,7 @@ func listenToKeys(state func() vstate, tell func(event int)) (stop func(), err e
 			rc, _, _ := nextHk.Call(0, uintptr(code), wparam, uintptr(unsafe.Pointer(k)))
 			return rc
 		})
+		var last uintptr // the listener before this one
 		hook, _, err := hookEx.Call(whKeyLL, cb, 0, 0)
 		if hook == 0 {
 			ready <- fmt.Errorf("keyboard hook: %v", err)
@@ -183,13 +200,16 @@ func listenToKeys(state func() vstate, tell func(event int)) (stop func(), err e
 		for {
 			if rc, _, _ := getMsg.Call(uintptr(unsafe.Pointer(&msg[0])), 0, 0, 0); int32(rc) <= 0 {
 				unhookEx.Call(hook)
+				unhookEx.Call(last)
 				rctrlHeld.Store(false)
 				return
 			}
 			if *(*uint32)(unsafe.Pointer(&msg[8])) == wmTimer {
+				// The one before stays until the next time: a key on its way to
+				// a listener that ends just then would be heard by nobody.
 				if newer, _, _ := hookEx.Call(whKeyLL, cb, 0, 0); newer != 0 {
-					unhookEx.Call(hook)
-					hook = newer
+					unhookEx.Call(last)
+					last, hook = hook, newer
 				}
 			}
 		}

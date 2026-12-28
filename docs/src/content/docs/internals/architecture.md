@@ -33,7 +33,7 @@ axon/
 ├── bg.go                ← BackgroundShells registry
 ├── mcp.go               ← MCP JSON-RPC subprocess client
 │
-├── tools.go             ← Workspace/Plan interfaces, tool names, schema helpers
+├── tools.go             ← Workspace interface, tool names, schema helpers
 ├── tools_helpers.go     ← WriteFileAtomic, binary detection, limitBuf
 ├── tool_read.go         ← read tool
 ├── tool_write.go        ← write tool

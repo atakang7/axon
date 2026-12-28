@@ -46,6 +46,12 @@ func TestWhatEachKeyMeans(t *testing.T) {
 			{vkRCtrl, 61000, true, idle, true, evKeyDown},
 			{vkRCtrl, 62000, false, vRecording, true, evKeyUp},
 		},
+		"a press nobody heard is let go for whoever got it": {
+			{vkRCtrl, 1000, false, idle, false, noEvent},
+			{vkF23, 1100, false, idle, false, noEvent},
+			{vkPlay, 1200, true, idle, false, noEvent},
+			{vkPlay, 1300, false, vPlaying, false, noEvent},
+		},
 		"the first press after the computer starts": {
 			{vkRCtrl, 20, true, idle, true, evKeyDown},
 		},

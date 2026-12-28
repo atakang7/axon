@@ -27,7 +27,7 @@ func SearchTool(ws Workspace, lim Limits) Tool {
 			"path":           strSchema("Optional search root. Default '.'."),
 			"globs":          arr(strSchema("Optional rg glob filters, e.g. '*.go'.")),
 			"case_sensitive": boolSchema("Match case. Default false (rg --ignore-case)."),
-			"max_matches":    intSchema("Cap total matches. Defaults to AXON_SEARCH_LIMIT."),
+			"max_matches":    intSchema("Cap the matches shown per file."),
 		}, []string{"query"}),
 		Fn: func(ctx context.Context, raw json.RawMessage) (string, error) {
 			var p searchInput

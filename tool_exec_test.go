@@ -13,7 +13,7 @@ func TestExecForegroundUsesPipefailWhenAvailable(t *testing.T) {
 	}
 
 	ws := newFakeWorkspace(t.TempDir())
-	tool := ExecTool(ws, NewBackgroundShells(), DefaultLimits())
+	tool := ExecTool(ws, NewBackgroundShellsAt(t.TempDir()), DefaultLimits())
 
 	out, err := tool.Fn(context.Background(), mustJSON(t, map[string]any{
 		"command":    "false | true",
@@ -36,7 +36,7 @@ func TestExecTimeoutIncludesDiagnosticHint(t *testing.T) {
 	}
 
 	ws := newFakeWorkspace(t.TempDir())
-	tool := ExecTool(ws, NewBackgroundShells(), DefaultLimits())
+	tool := ExecTool(ws, NewBackgroundShellsAt(t.TempDir()), DefaultLimits())
 
 	out, err := tool.Fn(context.Background(), mustJSON(t, map[string]any{
 		"command":         "sleep 5",
@@ -60,7 +60,7 @@ func TestExecUnwrapsTrailingTailPipeSoPartialOutputSurvivesTimeout(t *testing.T)
 	}
 
 	ws := newFakeWorkspace(t.TempDir())
-	tool := ExecTool(ws, NewBackgroundShells(), DefaultLimits())
+	tool := ExecTool(ws, NewBackgroundShellsAt(t.TempDir()), DefaultLimits())
 
 	// Without unwrapping "| tail -5", tail buffers stdout until EOF and a timed-out
 	// command loses all partial output. With unwrapping, "PARTIAL_LINE" survives.

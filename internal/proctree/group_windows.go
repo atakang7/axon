@@ -17,16 +17,22 @@ type Group struct {
 	job windows.Handle
 }
 
+// endTogether is what every job is told: end what is left when the job is
+// closed. It stands outside Start because a value on Start's stack can be moved
+// between taking its address and Windows reading it, and the command then does
+// not start.
+var endTogether = windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{
+	BasicLimitInformation: windows.JOBOBJECT_BASIC_LIMIT_INFORMATION{LimitFlags: windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE},
+}
+
 // Start starts a command as a group of its own.
 func Start(cmd *exec.Cmd) (*Group, error) {
 	job, err := windows.CreateJobObject(nil, nil)
 	if err != nil {
 		return nil, fmt.Errorf("create process job: %w", err)
 	}
-	info := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{}
-	info.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
 	if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation,
-		uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info))); err != nil {
+		uintptr(unsafe.Pointer(&endTogether)), uint32(unsafe.Sizeof(endTogether))); err != nil {
 		windows.CloseHandle(job)
 		return nil, fmt.Errorf("configure process job: %w", err)
 	}

@@ -42,6 +42,9 @@ func searchFallback(parent context.Context, ws Workspace, lim Limits, p searchIn
 	}
 	include, exclude := splitGlobs(p.Globs)
 	root := ws.ResolvePath(p.Path)
+	if _, err := os.Stat(root); err != nil {
+		return "", err
+	}
 	base := ws.Dir()
 	if base == "" {
 		base = root
@@ -49,7 +52,7 @@ func searchFallback(parent context.Context, ws Workspace, lim Limits, p searchIn
 
 	var out strings.Builder
 	truncated := false
-	files := 0
+	files, large := 0, 0
 	write := func(line string) bool {
 		if lim.SearchOutputBytes > 0 && out.Len()+len(line)+1 > lim.SearchOutputBytes {
 			truncated = true
@@ -89,7 +92,10 @@ func searchFallback(parent context.Context, ws Workspace, lim Limits, p searchIn
 			truncated = true
 			return fs.SkipAll
 		}
-		if info, err := d.Info(); err != nil || info.Size() > fallbackMaxFileSize {
+		if info, err := d.Info(); err != nil {
+			return nil
+		} else if info.Size() > fallbackMaxFileSize {
+			large++
 			return nil
 		}
 		data, err := os.ReadFile(path)
@@ -145,6 +151,9 @@ func searchFallback(parent context.Context, ws Workspace, lim Limits, p searchIn
 	} else {
 		b.WriteString(strings.TrimRight(out.String(), "\n"))
 	}
+	if large > 0 {
+		fmt.Fprintf(&b, "\n[%d files over %d MB were not searched]", large, fallbackMaxFileSize>>20)
+	}
 	if truncated {
 		b.WriteString("\n[output truncated]")
 	}
@@ -187,20 +196,12 @@ func splitGlobs(globs []string) (include, exclude []string) {
 	return include, exclude
 }
 
-// globsAllow applies globs the way rg does for the common cases: a pattern
-// without a slash matches the file name, one with a slash matches the path,
-// and a leading "**/" matches at any depth.
+// globsAllow applies globs the way rg and the glob tool do: a pattern without
+// a slash matches the file name, one with a slash matches the path.
 func globsAllow(rel string, include, exclude []string) bool {
 	matches := func(g string) bool {
-		g = strings.TrimPrefix(g, "**/")
-		if strings.Contains(g, "/") {
-			if ok, _ := filepath.Match(g, rel); ok {
-				return true
-			}
-			return strings.HasPrefix(rel, strings.TrimSuffix(strings.TrimSuffix(g, "**"), "/")+"/") && strings.HasSuffix(g, "**")
-		}
-		ok, _ := filepath.Match(g, filepath.Base(rel))
-		return ok
+		re, err := globRegexp(strings.TrimPrefix(g, "/"))
+		return err == nil && re.MatchString(rel)
 	}
 	for _, g := range exclude {
 		if matches(g) {

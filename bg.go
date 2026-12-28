@@ -49,13 +49,6 @@ type BackgroundShells struct {
 	state  *shellState
 }
 
-// NewBackgroundShells creates an empty registry under the default log
-// location. Agents constructed through New use NewBackgroundShellsAt with the
-// configured location instead.
-func NewBackgroundShells() *BackgroundShells {
-	return NewBackgroundShellsAt(SessionConfig{}.BackgroundLogDir(os.Getpid()))
-}
-
 // NewBackgroundShellsAt creates an empty registry rooted at the given
 // directory, falling back to the system temp directory when it cannot be
 // created — a registry that cannot log is still more useful than a failed

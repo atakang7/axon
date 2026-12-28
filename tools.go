@@ -1,10 +1,5 @@
 package axon
 
-import (
-	"fmt"
-	"strings"
-)
-
 // ---------------------------------------------------------------------------
 // Capabilities
 // ---------------------------------------------------------------------------
@@ -40,19 +35,6 @@ func recordWrite(ws Workspace, abs, before string, existed bool) {
 	ws.RecordEdit(abs, before)
 }
 
-// Plan is the task-tracking surface the task tool drives.
-//
-// The tool mutates the plan and is told what to do next; it cannot enumerate
-// or re-read the plan. AdvanceTask returns the next step precisely so the tool
-// can tell the model where it now is without gaining a reader for the whole
-// structure. Rendering the plan into the prompt stays the runtime's job, so
-// there is exactly one place that decides how a plan is presented.
-type Plan interface {
-	RegisterTask(goal string, steps []TaskStep) error
-	AdvanceTask() (string, error)
-	ReplanTask(goal string, steps []TaskStep) error
-}
-
 // ---------------------------------------------------------------------------
 // Tool surface — public types and constants
 // ---------------------------------------------------------------------------
@@ -75,46 +57,10 @@ func isWriteTool(name string) bool {
 	return name == toolWrite || name == toolEdit || name == toolDelegate
 }
 
-// Mode constants. Required on write; optional with a default on read and
-// search. One door per call.
 const (
-	readSlice   = "slice"
-	readFull    = "full"
-	readOutline = "outline"
-
-	writeSave       = "save"
-	writeReplaceStr = "replace_string"
-	writeReplaceLn  = "replace_lines"
-	writeInsertAt   = "insert_at_line"
-
 	searchLiteral = "literal"
 	searchRegex   = "regex"
 )
-
-// Catalog lists the built-in tools for the system prompt. Terse on purpose:
-// the full per-mode documentation lives in each tool's Description, which the
-// provider already sees through the tool schema, so repeating it here would
-// pay for the same tokens twice on every single call.
-//
-// It lives in this package, rather than in the prompt builder, so that the
-// names and the blurbs cannot drift apart from the tools they describe.
-func Catalog() string {
-	rows := []struct{ name, blurb string }{
-		{toolRead, "Read files (slice / full) and list directories."},
-		{toolWrite, "Write files (create / overwrite / replace / insert)."},
-		{toolExec, "Execute commands (set run_in_background=true for servers and watchers)."},
-		{toolBashOutput, "Read new output from a background shell (delta only)."},
-		{toolKillShell, "Stop a background shell. Always clean up servers you started."},
-		{toolSearch, "Search file contents (literal / regex)."},
-		{toolTask, "Register a task objective."},
-	}
-	var b strings.Builder
-	b.WriteString("# BUILT-IN TOOLS\n")
-	for _, r := range rows {
-		fmt.Fprintf(&b, "\n%q — %s", r.name, r.blurb)
-	}
-	return b.String()
-}
 
 // ---------------------------------------------------------------------------
 // Schema helpers
