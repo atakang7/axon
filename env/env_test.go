@@ -310,3 +310,22 @@ func TestOwnFilesAreNotCovered(t *testing.T) {
 		t.Fatalf("got %v after %q", err, got)
 	}
 }
+
+func TestPlaceStaysInTheSharedFolder(t *testing.T) {
+	dir, folder := keep(t, "one")
+	if err := os.MkdirAll(filepath.Join(folder, "shop", "web"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	d := &Daemon{Dir: dir, Net: netOf(house)}
+	if err := d.Open(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := d.Place("one", "shop/web"); err != nil || p != filepath.Join(folder, "shop", "web") {
+		t.Fatal(p, err)
+	}
+	for _, bad := range [][2]string{{"two", "shop"}, {"one", "../x"}, {"one", "/etc"}, {"one", "none"}, {"one", ""}} {
+		if p, err := d.Place(bad[0], bad[1]); err == nil {
+			t.Errorf("%v gave %s", bad, p)
+		}
+	}
+}

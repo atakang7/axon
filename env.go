@@ -38,6 +38,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/atakang7/axon/v2/env"
 	"github.com/atakang7/axon/v2/internal/control"
 	"github.com/atakang7/axon/v2/internal/cycle"
 	"github.com/atakang7/axon/v2/internal/desk"
@@ -75,6 +76,10 @@ type EnvStatus struct {
 	Share  string   `json:"share,omitempty"`  // which share is mounted there
 	Addr   string   `json:"addr,omitempty"`   // filled by the client: where it answered
 	Seen   []string `json:"seen,omitempty"`   // other daemons that checked in lately, host:port
+
+	Shared        string `json:"shared,omitempty"`         // id of the house's shared folder, when it is open here
+	SharedAt      string `json:"shared_at,omitempty"`      // where it is on this machine
+	SharedProblem string `json:"shared_problem,omitempty"` // why it is not open
 }
 
 // envCheckInHeader marks a /status call from another daemon; its value is the
@@ -119,6 +124,8 @@ type EnvDaemon struct {
 	// Dossier serves /v1/dossier, what axon voice knows about the user, when
 	// non-nil.
 	Dossier *persona.UserDossier
+	// House knows where the shared folder is on this machine, when non-nil.
+	House *env.Daemon
 	// Authenticator overrides the default auth chain (loopback + tailscale + bearer token).
 	Authenticator node.Authenticator
 
@@ -146,6 +153,10 @@ func (d *EnvDaemon) status() EnvStatus {
 	if desk.HasDesktop() {
 		has = append(has, "desktop")
 	}
+	var house env.Status
+	if d.House != nil {
+		house = d.House.Status()
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	var seen []string
@@ -157,7 +168,8 @@ func (d *EnvDaemon) status() EnvStatus {
 		}
 	}
 	sort.Strings(seen)
-	return EnvStatus{Name: d.Name, OS: runtime.GOOS, Arch: runtime.GOARCH, Has: has, Folder: d.Folder, Mount: d.mount, Share: d.share, Seen: seen}
+	return EnvStatus{Name: d.Name, OS: runtime.GOOS, Arch: runtime.GOARCH, Has: has, Folder: d.Folder, Mount: d.mount, Share: d.share, Seen: seen,
+		Shared: house.Share, SharedAt: house.Folder, SharedProblem: house.Problem}
 }
 
 // noteCheckIn remembers a daemon that called /status with its port, so
@@ -301,6 +313,8 @@ type envExecReq struct {
 	Timeout int    `json:"timeout,omitempty"`
 	// Workspace runs the command in that project's copy on this machine.
 	Workspace string `json:"workspace,omitempty"`
+	// Shared runs it in that place of the shared folder.
+	Shared *envPlace `json:"shared,omitempty"`
 }
 
 type envExecResp struct {
@@ -327,6 +341,18 @@ func (d *EnvDaemon) handleExec(w http.ResponseWriter, r *http.Request) {
 		}
 		os.MkdirAll(root, 0o755)
 		dir = root
+	}
+	if req.Shared != nil {
+		if d.House == nil {
+			http.Error(w, "the shared folder is not used here", http.StatusConflict)
+			return
+		}
+		at, err := d.House.Place(req.Shared.ID, req.Shared.Path)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		dir = at
 	}
 	if req.Dir != "" {
 		if filepath.IsAbs(req.Dir) || dir == "" {
@@ -650,6 +676,7 @@ type Envs struct {
 	foundMu sync.Mutex
 	found   []EnvStatus // last Discover, reused by find for envFoundFor
 	foundAt time.Time
+	shared  EnvStatus // this machine, when it last said where the shared folder is
 }
 
 func (e *Envs) client() *http.Client {
@@ -806,10 +833,19 @@ func (e *Envs) Exec(ctx context.Context, name, command, dir string, timeout int)
 		}
 		resp.Body.Close()
 	}
-	// No share: the project folder is copied there and back around the command.
+	dir = e.relativeDir(dir)
+	var at *envPlace
+	if e.Share == "" {
+		if at = e.place(ctx); at != nil {
+			if st, err = e.sees(ctx, st, at); err != nil {
+				return "", 0, err
+			}
+		}
+	}
+	// Not in a shared folder: the project is copied there and back around the command.
 	ws := ""
 	var before map[string]mirrorFile
-	if e.Share == "" && e.Local != "" {
+	if e.Share == "" && at == nil && e.Local != "" {
 		ws = workspaceID(e.Local)
 		pctx, cancel := context.WithTimeout(ctx, mirrorTimeout)
 		before, err = e.pushMirror(pctx, st.Addr, ws)
@@ -818,7 +854,7 @@ func (e *Envs) Exec(ctx context.Context, name, command, dir string, timeout int)
 			return "", 0, fmt.Errorf("copying the project to %s: %w", name, err)
 		}
 	}
-	resp, err := e.post(ctx, st.Addr, "/exec", envExecReq{Command: command, Dir: dir, Timeout: timeout, Workspace: ws})
+	resp, err := e.post(ctx, st.Addr, "/exec", envExecReq{Command: command, Dir: dir, Timeout: timeout, Workspace: ws, Shared: at})
 	if err != nil {
 		return "", 0, err
 	}

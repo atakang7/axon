@@ -14,12 +14,16 @@ import (
 // The new daemon (package env) runs beside the old one until it can do all
 // of its work. See docs/golden/README.md.
 
+func newHouse(name string) *env.Daemon {
+	return &env.Daemon{Name: name, Dir: envStateDir(), Net: &env.Tailnet{}, Log: sayHouse}
+}
+
+func sayHouse(line string) { fmt.Fprintln(os.Stderr, "axon env: "+line) }
+
 // serveHouse runs the new daemon. Its failure must not stop the old one.
-func serveHouse(ctx context.Context, name string) {
-	say := func(line string) { fmt.Fprintln(os.Stderr, "axon env: "+line) }
-	d := &env.Daemon{Name: name, Dir: envStateDir(), Net: &env.Tailnet{}, Log: say}
+func serveHouse(ctx context.Context, d *env.Daemon) {
 	if err := d.Serve(ctx); err != nil {
-		say("the shared folder is off: " + err.Error())
+		sayHouse("the shared folder is off: " + err.Error())
 	}
 }
 

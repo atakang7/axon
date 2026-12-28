@@ -77,13 +77,14 @@ func runEnv(args []string) error {
 		Feedback: router,
 		Dossier:  persona.LoadDossier(voiceDir()),
 		PIDAlive: pidAlive,
+		House:    newHouse(opts.name),
 	}
 	sites := previewSites(d, mgr, router, opts.listen)
 	defer sites.Close()
 	d.Preview, router.Page = sites, sites.Open
 	go work.Follow(ctx, router)
 	go newPhone(mgr, router).Run(ctx)
-	go serveHouse(ctx, opts.name)
+	go serveHouse(ctx, d.House)
 	ctx, swapped := envKeepUpdated(ctx, func() int64 {
 		return d.Busy() + int64(workingAgents(mgr)+cycles.Running())
 	})

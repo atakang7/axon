@@ -21,7 +21,8 @@ const Port = 19337
 type Status struct {
 	Name    string `json:"name"`
 	OS      string `json:"os"`
-	Folder  string `json:"folder,omitempty"`  // where the shared folder is here
+	Share   string `json:"share,omitempty"`   // which shared folder is open here
+	Folder  string `json:"folder,omitempty"`  // where it is here
 	Offers  bool   `json:"offers,omitempty"`  // it is kept on this machine
 	Problem string `json:"problem,omitempty"` // why it is not here
 }
@@ -105,12 +106,34 @@ func writeJSON(w http.ResponseWriter, v any) {
 func (d *Daemon) Status() Status {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return Status{Name: d.Name, OS: runtime.GOOS, Folder: d.folder, Offers: d.offers, Problem: d.problem}
+	return Status{Name: d.Name, OS: runtime.GOOS, Share: d.id, Folder: d.folder, Offers: d.offers, Problem: d.problem}
 }
 
-// Project is where a project is on this machine. It fails when the shared
-// folder is not here now: work must never start on a copy or an empty folder.
+// Place is where a folder of the shared folder id is on this machine. rel is
+// inside it, with slashes. It fails when the shared folder is not here now:
+// work must never start on a copy or an empty folder.
+func (d *Daemon) Place(id, rel string) (string, error) {
+	folder, open, err := d.open()
+	if err != nil {
+		return "", err
+	}
+	if id != open {
+		return "", errors.New("another shared folder is open here")
+	}
+	return folderIn(folder, rel)
+}
+
+// Project is Place for a project by name.
 func (d *Daemon) Project(name string) (string, error) {
+	folder, _, err := d.open()
+	if err != nil {
+		return "", err
+	}
+	return projectIn(folder, name)
+}
+
+// open is the shared folder, if it answers right now.
+func (d *Daemon) open() (string, string, error) {
 	d.mu.Lock()
 	folder, id, problem := d.folder, d.id, d.problem
 	d.mu.Unlock()
@@ -118,12 +141,12 @@ func (d *Daemon) Project(name string) (string, error) {
 		if problem == "" {
 			problem = "not opened yet"
 		}
-		return "", fmt.Errorf("the shared folder is not here: %s", problem)
+		return "", "", fmt.Errorf("the shared folder is not here: %s", problem)
 	}
 	if !marked(folder, id) {
-		return "", errors.New("the shared folder is not here: its machine does not answer")
+		return "", "", errors.New("the shared folder is not here: its machine does not answer")
 	}
-	return projectIn(folder, name)
+	return folder, id, nil
 }
 
 const folderEvery = 30 * time.Second

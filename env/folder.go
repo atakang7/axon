@@ -166,3 +166,16 @@ func projectIn(shared, name string) (string, error) {
 	}
 	return p, nil
 }
+
+// folderIn is a folder anywhere in the shared folder, never out of it.
+func folderIn(shared, rel string) (string, error) {
+	local := filepath.FromSlash(rel)
+	if !filepath.IsLocal(local) || strings.Contains(rel, `\`) {
+		return "", fmt.Errorf("%q is not in the shared folder", rel)
+	}
+	p := filepath.Join(shared, local)
+	if st, err := os.Stat(p); err != nil || !st.IsDir() {
+		return "", fmt.Errorf("no folder %q in the shared folder %s", rel, shared)
+	}
+	return p, nil
+}
