@@ -242,7 +242,7 @@ func TestManyCommandsAtOnce(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			out, code, err := e.Exec(context.Background(), "box", fmt.Sprintf("echo %d > made-%d", i, i), "", 120)
+			out, code, err := e.Exec(context.Background(), "box", fmt.Sprintf(either("echo %d > made-%d", "Set-Content -Value %d made-%d"), i, i), "", 120)
 			if err != nil || code != 0 || strings.TrimSpace(out) != "" {
 				t.Errorf("command %d: %q %d %v", i, out, code, err)
 			}

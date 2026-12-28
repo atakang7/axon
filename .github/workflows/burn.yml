@@ -42,8 +42,8 @@ jobs:
         with:
           go-version-file: go.mod
       - name: burn
-        # One shell on every system: Git's bash on Windows hands its programs
-        # rights that no user's Axon has.
+        # One shell on every system: under Git's bash on Windows, programs
+        # read files that others have locked.
         shell: pwsh
         env:
           TIMES: ${{ inputs.times || (github.event_name == 'push' && '8' || '30') }}
