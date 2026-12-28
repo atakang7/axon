@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/records"
 )
 
 func policySettings(p Policy, route string, only bool) Settings {
@@ -48,7 +50,7 @@ func TestPolicyDisablesFreeFirst(t *testing.T) {
 }
 
 func TestRecordToFSSink(t *testing.T) {
-	s := SinkConfig{Dir: t.TempDir()}.NewSink()
+	s := records.Config{Dir: t.TempDir()}.NewSink(t.TempDir())
 	r := Record{Agent: "a", Host: "h", Model: "m1", Start: time.Unix(0, 0)}
 	if err := r.Write(context.Background(), s); err != nil {
 		t.Fatal(err)
@@ -57,7 +59,7 @@ func TestRecordToFSSink(t *testing.T) {
 	if err != nil || len(names) != 1 || names[0] != r.Name() {
 		t.Fatalf("list = %v, %v", names, err)
 	}
-	if (SinkConfig{}).NewSink() != nil || (Record{}).Write(context.Background(), nil) != nil {
+	if (records.Config{}).NewSink(t.TempDir()) != nil || (Record{}).Write(context.Background(), nil) != nil {
 		t.Fatal("empty sink config must be a no-op")
 	}
 }

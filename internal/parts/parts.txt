@@ -1,0 +1,53 @@
+# Every part of Axon: what it may know, and what it is for.
+# TestEveryPartKnowsOnlyWhatItMay fails when the code and this list differ.
+# A longer line is a step back; a shorter one is a step forward.
+
+# Leaves: they know no other part.
+atomicfile:  # files are replaced whole, never half
+letters:  # reads words typed on any keyboard
+llm:  # guards and counters around calls to a model
+netx:  # the one way out to the network, and the one line reader
+node:  # what a computer that runs work looks like
+tool:  # what one tool looks like to a model
+qr:  # draws a link as a picture to point the phone at
+costmap:  # where the money and the minutes of a run went
+
+# What Axon keeps.
+state: atomicfile  # what an axon must still know after a crash
+stream: atomicfile  # what Axon knows, as one stream of signals
+records: atomicfile  # what Axon did, kept where the user picked
+together: atomicfile stream  # makes the user's machines share one stream
+timemap: atomicfile  # where the time and tokens of a run went
+undo: atomicfile proctree  # takes finished work back
+persona: atomicfile control letters stream tool  # what Axon knows of the user
+
+# Doing the work.
+proctree: atomicfile  # runs commands that end when told to
+timers: letters stream  # rings at the right time
+control: atomicfile letters netx state timers undo  # who works on what
+runner: control proctree  # the workers: Axon, Claude, Codex, others
+cycle: control  # a second worker checks the first
+proof: control proctree  # shows that the work is really done
+fleet: atomicfile control feedback timers tool  # work across computers
+
+# Reaching the user.
+feedback: atomicfile control letters netx stream  # results out, words back in
+phone: atomicfile feedback letters stream  # the phone, over any chat
+push: atomicfile stream  # calls the phone while its page is closed
+site: feedback  # feedback on the changed page itself
+audio: proctree  # microphone and speaker
+desk: letters tool  # the screen, the windows, the keys
+voice: control desk fleet persona stream tool  # the brain that hears and answers
+
+# Outside services, each only a plug.
+plug/openrouter: netx  # models over OpenRouter
+plug/tailscale: node proctree  # the user's own computers over Tailscale
+plug/telegram: phone  # the phone over Telegram
+private: node plug/tailscale  # picks the line between the user's computers
+
+# The two lumps still being cut up, and what puts them together.
+axon: atomicfile control desk feedback llm netx node persona plug/openrouter private proctree records  # the agent, and still the daemon, settings, tools and memory
+config: atomicfile  # which model, role and helpers to start with
+ui: axon  # the agent in a terminal
+cmd/axon: atomicfile audio axon config control costmap cycle desk feedback fleet netx node persona phone plug/openrouter plug/telegram private proof push qr records runner site state stream timemap timers together tool ui undo voice  # the program: puts the parts together
+cmd/axon-node: axon config node private  # the small program for a computer that only works

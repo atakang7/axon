@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/records"
 )
 
 // settings.go is the whole of axon's configuration: one struct tree that maps
@@ -74,7 +76,7 @@ type Settings struct {
 	Policy Policy `yaml:"policy"`
 
 	// Records is where each run's Record goes. See sink.go and record.go.
-	Records SinkConfig `yaml:"records"`
+	Records records.Config `yaml:"records"`
 
 	// Routing picks the cheapest provider for the model. See cost_route.go.
 	Routing RoutingConfig `yaml:"routing"`
@@ -593,7 +595,7 @@ func DefaultSettings() Settings {
 		// another sink, or AXON_RECORDS does. A push that fails lands in the local
 		// records folder.
 		Routing: RoutingConfig{MaxCallUSD: 0.002},
-		Records: defaultRecords(),
+		Records: records.Default(String("AXON_RECORDS")),
 
 		Model: ModelConfig{
 			MaxTokens:      20000,

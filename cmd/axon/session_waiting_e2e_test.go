@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2"
+	"github.com/atakang7/axon/v2/internal/records"
 )
 
 // The lab was off when a talk ended, and the window is closed since: the
@@ -46,7 +47,7 @@ func TestTheDaemonSendsOnATalkThatEndedOffline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := axon.PutAll(t.Context(), runSink(settings), map[string][]byte{"sessions/axon/a.json": []byte(`{"say":"offline talk"}`)}); err != nil {
+	if err := records.PutAll(t.Context(), runSink(settings), map[string][]byte{"sessions/axon/a.json": []byte(`{"say":"offline talk"}`)}); err != nil {
 		t.Fatal(err)
 	}
 	on.Store(true)

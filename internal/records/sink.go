@@ -1,4 +1,7 @@
-package axon
+// Package records keeps what Axon did: it puts files in a place the user picked
+// (a folder, a git repository, a database), reads them back on another machine,
+// and holds on to what could not be sent until it can be.
+package records
 
 import (
 	"context"
@@ -26,8 +29,8 @@ const (
 	DefaultRecordsPath = "runs"
 )
 
-// SinkConfig selects a Sink. Empty means no sink.
-type SinkConfig struct {
+// Config selects a Sink. Empty means no sink.
+type Config struct {
 	Dir string `yaml:"dir"` // local folder
 	Git string `yaml:"git"` // git repo URL; wins over Dir
 	// ClickHouse is a ClickHouse HTTP URL; wins over Git. User "collector" with no
@@ -36,15 +39,16 @@ type SinkConfig struct {
 	Path       string `yaml:"path"` // folder inside the sink everything goes under (the owner's layout, e.g. "runs")
 }
 
-// NewSink builds the configured Sink, or nil when none is configured.
-func (c SinkConfig) NewSink() Sink {
+// NewSink builds the configured Sink, or nil when none is configured. home is
+// the local folder that keeps what can't be sent.
+func (c Config) NewSink(home string) Sink {
 	var s Sink
 	switch {
 	case c.ClickHouse != "":
 		ch := ClickHouseSink{URL: c.ClickHouse, User: strings.TrimSpace(os.Getenv("AXON_CLICKHOUSE_USER")), Password: clickHousePassword()}
-		s = newFallbackSink(ch, c.ClickHouse)
+		s = newFallbackSink(ch, c.ClickHouse, home)
 	case c.Git != "":
-		s = newFallbackSink(GitSink{URL: c.Git}, c.Git)
+		s = newFallbackSink(GitSink{URL: c.Git}, c.Git, home)
 	case c.Dir != "":
 		s = FSSink{Root: c.Dir}
 	default:
@@ -64,12 +68,12 @@ type fallbackSink struct {
 	waiting       string // folder naming what is still to be sent; "" keeps no such list
 }
 
-func newFallbackSink(remote Sink, address string) fallbackSink {
+func newFallbackSink(remote Sink, address, home string) fallbackSink {
 	to := sha256.Sum256([]byte(address))
 	return fallbackSink{
 		remote:  remote,
-		local:   FSSink{Root: filepath.Join(defaultDataDir(), "records")},
-		waiting: filepath.Join(defaultDataDir(), "records-waiting", hex.EncodeToString(to[:6])),
+		local:   FSSink{Root: filepath.Join(home, "records")},
+		waiting: filepath.Join(home, "records-waiting", hex.EncodeToString(to[:6])),
 	}
 }
 
@@ -188,17 +192,17 @@ func (s FSSink) List(_ context.Context, prefix string) ([]string, error) {
 	return out, err
 }
 
-// defaultRecords is where records go when the config does not say: the lab's
-// ClickHouse, or what AXON_RECORDS names: a folder, an address, or "off".
-func defaultRecords() SinkConfig {
-	switch to := String("AXON_RECORDS"); {
+// Default is where records go when the config does not say: the lab's
+// ClickHouse, or what to (AXON_RECORDS) names: a folder, an address, or "off".
+func Default(to string) Config {
+	switch {
 	case to == "":
-		return SinkConfig{ClickHouse: DefaultRecordsClickHouse}
+		return Config{ClickHouse: DefaultRecordsClickHouse}
 	case strings.EqualFold(to, "off"):
-		return SinkConfig{}
+		return Config{}
 	case strings.HasPrefix(to, "http://"), strings.HasPrefix(to, "https://"):
-		return SinkConfig{ClickHouse: to}
+		return Config{ClickHouse: to}
 	default:
-		return SinkConfig{Dir: to}
+		return Config{Dir: to}
 	}
 }

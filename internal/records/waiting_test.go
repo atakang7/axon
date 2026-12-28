@@ -1,4 +1,4 @@
-package axon
+package records
 
 import (
 	"context"
@@ -55,11 +55,10 @@ func (d *farDatabase) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func far(t *testing.T) (*farDatabase, Sink) {
 	t.Helper()
-	t.Setenv("AXON_DATA_DIR", t.TempDir())
 	d := &farDatabase{away: true}
 	srv := httptest.NewServer(d)
 	t.Cleanup(srv.Close)
-	return d, SinkConfig{ClickHouse: srv.URL}.NewSink()
+	return d, Config{ClickHouse: srv.URL}.NewSink(t.TempDir())
 }
 
 func put(t *testing.T, s Sink, name, data string) {

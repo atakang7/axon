@@ -7,6 +7,7 @@ import (
 
 	"fmt"
 	"github.com/atakang7/axon/v2/internal/config"
+	"github.com/atakang7/axon/v2/internal/records"
 	"os"
 	"strings"
 	"sync"
@@ -18,15 +19,15 @@ import (
 
 // runSink is the deployer's sink: settings.records, or a git repo named by
 // AXON_SESSIONS_REPO for deployments that inject it through the environment.
-func runSink(settings axon.Settings) axon.Sink {
+func runSink(settings axon.Settings) records.Sink {
 	if testing.Testing() && settings.Records == axon.DefaultSettings().Records {
 		return nil // tests never push to the default AILog
 	}
 	c := settings.Records
 	if env := strings.TrimSpace(os.Getenv("AXON_SESSIONS_REPO")); env != "" && c == axon.DefaultSettings().Records {
-		c = axon.SinkConfig{Git: env}
+		c = records.Config{Git: env}
 	}
-	return c.NewSink()
+	return c.NewSink(axon.DefaultSettings().Session.DataDir)
 }
 
 // sessionSyncDelay batches the turns of a long-lived process into one push:
@@ -38,7 +39,7 @@ var sessionSyncDelay = 20 * time.Second
 // mark the session dirty; a timer pushes the latest copy, and close pushes
 // whatever is left.
 type sessionSyncer struct {
-	sink  axon.Sink
+	sink  records.Sink
 	mu    sync.Mutex
 	dirty map[string][]byte
 	timer *time.Timer
@@ -76,7 +77,7 @@ func (s *sessionSyncer) take() map[string][]byte {
 	s.dirty, s.timer = nil, nil
 	files := map[string][]byte{}
 	for path, data := range dirty {
-		files[axon.SessionSinkName(path)] = data
+		files[records.SessionSinkName(path)] = data
 	}
 	return files
 }
@@ -85,7 +86,7 @@ func (s *sessionSyncer) flush() {
 	s.put.Lock()
 	defer s.put.Unlock()
 	if files := s.take(); len(files) > 0 {
-		if err := axon.PutAll(context.Background(), s.sink, files); err != nil {
+		if err := records.PutAll(context.Background(), s.sink, files); err != nil {
 			fmt.Fprintf(os.Stderr, "axon: session not synced: %v\n", err)
 		}
 	}
@@ -131,7 +132,7 @@ func finishRun(cfg config.Config, settings axon.Settings, session string, start 
 	}
 	files[r.Name()] = rec
 	if data, err := os.ReadFile(session); err == nil && session != "" {
-		files[axon.SessionSinkName(session)] = data
+		files[records.SessionSinkName(session)] = data
 	}
 	handOff(sink, files)
 }
@@ -139,7 +140,7 @@ func finishRun(cfg config.Config, settings axon.Settings, session string, start 
 // handOff leaves files in the sink without waiting: the write is a git push
 // that takes seconds, so a detached child does it and the caller exits at
 // once. Inline only when the child cannot start.
-func handOff(sink axon.Sink, files map[string][]byte) {
+func handOff(sink records.Sink, files map[string][]byte) {
 	if spool, err := os.CreateTemp("", "axon-put-*.json"); err == nil {
 		werr := json.NewEncoder(spool).Encode(files)
 		spool.Close()
@@ -148,7 +149,7 @@ func handOff(sink axon.Sink, files map[string][]byte) {
 		}
 		os.Remove(spool.Name())
 	}
-	if err := axon.PutAll(context.Background(), sink, files); err != nil {
+	if err := records.PutAll(context.Background(), sink, files); err != nil {
 		fmt.Fprintf(os.Stderr, "axon: not synced: %v\n", err)
 	}
 }
@@ -190,7 +191,7 @@ func runSinkPut(args []string) error {
 	if sink == nil {
 		return nil
 	}
-	return axon.PutAll(context.Background(), sink, files)
+	return records.PutAll(context.Background(), sink, files)
 }
 
 // startMeter applies the policy's daily cap for this agent. Today's spend so
@@ -235,14 +236,14 @@ var sessionPullEvery = 2 * time.Minute
 var sendWaitingEvery = time.Minute
 
 // sendWaiting sends them once the sink is back, with no session open here.
-func sendWaiting(ctx context.Context, sink axon.Sink) {
+func sendWaiting(ctx context.Context, sink records.Sink) {
 	if sink == nil {
 		return
 	}
 	t := time.NewTicker(sendWaitingEvery)
 	defer t.Stop()
 	for {
-		_ = axon.SendWaiting(ctx, sink) // what fails waits for the next look
+		_ = records.SendWaiting(ctx, sink) // what fails waits for the next look
 		select {
 		case <-ctx.Done():
 			return
@@ -252,7 +253,7 @@ func sendWaiting(ctx context.Context, sink axon.Sink) {
 }
 
 // pullSessions keeps dir up to date with the sink until stop is called.
-func pullSessions(sink axon.Sink, dir string, current func() string) (stop func()) {
+func pullSessions(sink records.Sink, dir string, current func() string) (stop func()) {
 	if sink == nil {
 		return func() {}
 	}
@@ -261,8 +262,8 @@ func pullSessions(sink axon.Sink, dir string, current func() string) (stop func(
 		t := time.NewTicker(sessionPullEvery)
 		defer t.Stop()
 		for {
-			_ = axon.SendWaiting(ctx, sink) // unreachable is said by the pull below
-			if _, err := axon.PullSessions(ctx, sink, dir, current()); err != nil && ctx.Err() == nil {
+			_ = records.SendWaiting(ctx, sink) // unreachable is said by the pull below
+			if _, err := records.PullSessions(ctx, sink, dir, current()); err != nil && ctx.Err() == nil {
 				fmt.Fprintf(os.Stderr, "axon: sessions not pulled: %v\n", err)
 			}
 			select {

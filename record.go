@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/records"
 )
 
 // Record is the one shape every run leaves behind: who ran, on what, and
@@ -30,7 +32,7 @@ func (r Record) Name() string {
 }
 
 // Write puts r into s. A nil sink is a no-op.
-func (r Record) Write(ctx context.Context, s Sink) error {
+func (r Record) Write(ctx context.Context, s records.Sink) error {
 	if s == nil {
 		return nil
 	}

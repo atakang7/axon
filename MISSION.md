@@ -151,6 +151,46 @@ Modular, clean, loosely coupled. A part knows the interface it needs and
 nothing else, and can be tested alone. Prefer what the platform already has.
 Remove before adding.
 
+### The parts, and how they are pulled apart
+
+`internal/parts/parts.txt` is the list: every part, what it is for and the only
+other parts it may know. A test fails when code and list differ, on any system.
+
+Two lumps are left (lines of code, December 2026): `axon` with 22,700, which is
+the agent but also the daemon, settings, tools, memory and model client, and
+`cmd/axon` with 12,900, which is the program but also the voice, the updater
+and the editor's bridge. They come apart in this order, easiest first. Each cut
+is one commit that moves code, deletes the old place, and leaves every test
+passing.
+
+| Part | Owns | Contract: what others see | Its own tests | Its stress |
+|---|---|---|---|---|
+| `records` (done) | what Axon did, sent to the place the user picked | `Sink`: Put, Get, List; `Config.NewSink` | one promise test run on every kind of place | 40 at once; place away; any answer from a database |
+| `daemon` | the server on port 19336, and the calls to it | `Daemon.Handler`, `Envs`: Discover, Exec, Put, Fetch | a real server and client in one test; old and new versions talking | killed mid-command; cut lines; broken archives; 100 calls at once |
+| `helpers` | the MCP helper programs | start, list tools, call, close | a pretend helper that is slow, silent, wrong or crashes | 50 helpers; killed mid-answer; any line as an answer |
+| `model` | talking to a model service | one request in, one streamed answer out | recorded answers of each service | cut mid-answer; 429 and 500; any bytes in the stream |
+| `tools` | files, commands, search | `tool.Tool` | each tool alone, on all three systems | huge files; blocked files; commands that never end |
+| `settings` | what the user chose, roles included | `Settings`, read only for others | old files still load; a broken file is said, not lost | any bytes as a settings file |
+| `memory` | the talk, and folding it when it grows | load, add, fold, save | nothing the user said is lost by folding | killed during a save; two windows on one talk |
+| `axon` | only the agent's loop | `New`, `Run`, events | whole talks with a scripted model | long talks; everything it uses failing in turn |
+| from `cmd/axon`: `updater`, `bridge`, `talk` (voice) | replacing the program; the editor; hearing and speaking | one `Run` each | each alone with a pretend outside | update cut off at every step; editor closed mid-turn |
+
+The tools' shared small things (what a tool is, starting and ending processes,
+reading the environment) move down into leaves first, when a cut needs them.
+
+The parts already apart with the least tested come next to these: `desk`,
+`atomicfile`, `tailscale`, `audio`, `proof`, `control`, and `axon-node`, which
+has no test of its own.
+
+**Burning.** `.github/workflows/burn.yml` runs every part's tests again and
+again in random order with the race detector, and feeds the readers made-up
+input, on GitHub's throwaway machines: Linux and Windows on each push to a work
+branch, Macs too at night. No model is called and nothing is released. A test
+that fails once in a hundred is a fault to find, never one to run again.
+
+**Before anything that can't be undone** (a merge to `main`, which releases, or
+a change to the user's files or data) the user is asked first.
+
 ## Efficiency
 
 Measure CPU and time, then fix the largest cost first. Keep the numbers from
@@ -165,12 +205,21 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 - Do not stop to ask. Keep testing until the usage limit is reached.
 - Leave the user's running daemon, data and other programs alone. Test on a
   separate port and config folder.
-- Commit and push every change. Release when CI is green.
+- Commit and push every change to the work branch. Ask before a release.
 - Report what failed and what stayed unproven as plainly as what works.
 
 ## Log
 
 Newest first: what was tried, what broke, what changed.
+
+- **2026-12-28, the parts get a list, and the first one leaves the lump.** The
+  user asked for the parts to be separated, each with its own tests, and for
+  test machines to be burned. The plan stands under "The parts" above. Keeping
+  records (folder, repository, database, and waiting while they are away) moved
+  out of `axon` into `internal/records`. One test now holds all of them to the
+  same promises, a list says which part may know which, and the readers of the
+  stream, of helper messages and of database answers were fed made-up input for
+  half a minute each: nothing broke.
 
 - **2026-12-28, a thumb counts as much as words.** On the phone a thumb up is a yes and a thumb down means "change this", but Axon cared less for them than for a typed answer. A yes was lost when Axon ended (an update, a restart) while passing it on; a thumb down got no "What should change?" when the network was gone for that one second; and when the machine that did the work was off, nobody said that the yes was still waiting. Now a thumb goes the same way as words: said again by the next Axon and counted once, tried again for a minute, and answered when it has to wait. Tried with a pretend chat, not with a real phone.
 

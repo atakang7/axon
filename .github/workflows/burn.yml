@@ -1,0 +1,72 @@
+# Runs every part's tests over and over, in random order, with the race
+# detector, on machines that are thrown away afterwards. CI says that a change
+# is right; this says that it stays right. It releases nothing.
+name: Burn
+
+on:
+  push:
+    branches: ["main-*"]
+    paths: ["**.go", "go.*", "scripts/fuzz.sh", ".github/workflows/burn.yml"]
+  schedule:
+    - cron: "17 1 * * *"
+  workflow_dispatch:
+    inputs:
+      times:
+        description: How many times each test runs
+        default: "30"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: burn-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  parts:
+    name: ${{ matrix.what.name }} on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Macs are few and CI needs them, so they burn at night only.
+        os: ${{ fromJSON(github.event_name == 'push' && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest","windows-latest","macos-latest"]') }}
+        what:
+          - { name: parts, packages: "./internal/... ./plug/...", part: 1 }
+          - { name: agent, packages: ".", part: 2 }
+          - { name: program, packages: "./cmd/...", part: 4 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: burn
+        shell: bash
+        env:
+          TIMES: ${{ inputs.times || (github.event_name == 'push' && '8' || '30') }}
+        run: |
+          n=$(( TIMES / ${{ matrix.what.part }} ))
+          go test -race -shuffle=on -count="$n" -timeout 110m ${{ matrix.what.packages }} 2>&1 | tee burn.txt | grep -vE '^ok|no test files' | tail -300
+          exit "${PIPESTATUS[0]}"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: burn-${{ matrix.what.name }}-${{ matrix.os }}
+          path: burn.txt
+
+  readers:
+    name: made-up input
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: scripts/fuzz.sh ${{ github.event_name == 'push' && '3m' || '15m' }}
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: what-broke-a-reader
+          path: "**/testdata/fuzz/**"

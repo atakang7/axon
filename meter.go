@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/records"
 )
 
 // ErrBudget is returned when an agent's spend reached its cap.
@@ -92,7 +94,7 @@ func (w *metered) Complete(ctx context.Context, req Request) (*Msg, error) {
 }
 
 // SpentToday sums the cost of agent's records in s for day's UTC date.
-func SpentToday(ctx context.Context, s Sink, agent string, day time.Time) (float64, error) {
+func SpentToday(ctx context.Context, s records.Sink, agent string, day time.Time) (float64, error) {
 	names, err := s.List(ctx, "records/"+agent+"/")
 	if err != nil {
 		return 0, err

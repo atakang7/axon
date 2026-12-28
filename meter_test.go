@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/records"
 )
 
 type costModel float64
@@ -18,7 +20,7 @@ func (c costModel) Complete(_ context.Context, req Request) (*Msg, error) {
 
 func TestMeterCapsAcrossRuns(t *testing.T) {
 	ctx := context.Background()
-	sink := FSSink{Root: t.TempDir()}
+	sink := records.FSSink{Root: t.TempDir()}
 	day := time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)
 	// earlier runs today ($0.30) and yesterday ($5, must not count), another agent ($5, must not count)
 	for _, r := range []Record{
@@ -59,12 +61,12 @@ func TestMeterCapsAcrossRuns(t *testing.T) {
 
 func TestSinkPath(t *testing.T) {
 	ctx, root := context.Background(), t.TempDir()
-	s := SinkConfig{Dir: root, Path: "runs"}.NewSink()
+	s := records.Config{Dir: root, Path: "runs"}.NewSink(t.TempDir())
 	r := Record{Agent: "a", Host: "h", Start: time.Now(), Cost: 0.1}
 	if err := r.Write(ctx, s); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := (FSSink{Root: root}).Get(ctx, "runs/"+r.Name()); err != nil {
+	if _, err := (records.FSSink{Root: root}).Get(ctx, "runs/"+r.Name()); err != nil {
 		t.Fatalf("not under runs/: %v", err)
 	}
 	if got, _ := SpentToday(ctx, s, "a", time.Now()); got != 0.1 {
