@@ -187,12 +187,12 @@ func (m *CompanionMemory) Record(now time.Time, speaker, text string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if _, hot := m.turns(); len(hot) == 0 || now.Sub(hot[len(hot)-1].At) > sessionGapMax {
-		_ = m.known.Say(sinceKey, now.UTC().Round(0))
+		m.known.Keep(sinceKey, now.UTC().Round(0))
 	}
 	for len(m.known.All(turnKey(now, ""))) > 0 { // a clock that stood still
 		now = now.Add(1)
 	}
-	_ = m.known.Say(turnKey(now, speaker), text)
+	m.known.Keep(turnKey(now, speaker), text)
 	m.tidy()
 }
 
@@ -220,7 +220,7 @@ func (m *CompanionMemory) UpdateMood(now time.Time, mood, energy string, intensi
 	}
 	is.Intensity = min(max(is.Intensity, 1), 5)
 	is.At = now.UTC().Round(0)
-	_ = m.known.Say(moodKey, is)
+	m.known.Keep(moodKey, is)
 }
 
 // CoolMood steps the depth down on a practical or neutral turn, so a deep
@@ -236,7 +236,7 @@ func (m *CompanionMemory) CoolMood(now time.Time) {
 		is = talkMood{} // back to what the time of day suggests
 	}
 	is.At = now.UTC().Round(0)
-	_ = m.known.Say(moodKey, is)
+	m.known.Keep(moodKey, is)
 }
 
 // EffectiveMood returns the current mood, energy, and intensity, gently decaying
@@ -376,14 +376,14 @@ func (m *CompanionMemory) ApplyFold(digest string, newFacts []string) {
 	if m.foldTo.After(d.To) {
 		d.To = m.foldTo.UTC().Round(0)
 	}
-	_ = m.known.Say(digestKey, d)
+	m.known.Keep(digestKey, d)
 	gone := persona.Forgotten(m.known, time.Time{})
 	for _, f := range newFacts {
 		key := factKey + plain(f)
 		_, had := m.known.Signal(key)
 		forgotten := slices.ContainsFunc(gone, func(g string) bool { return plain(g) == plain(f) })
 		if !had && !forgotten && key != factKey {
-			_ = m.known.Say(key, strings.TrimSpace(f))
+			m.known.Keep(key, strings.TrimSpace(f))
 		}
 	}
 	m.tidy()

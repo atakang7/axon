@@ -34,7 +34,7 @@ func (r *Router) ask(ctx context.Context, key, text string) (string, error) {
 			r.mu.Unlock()
 			return "", errAskedBefore
 		}
-		_ = r.known.SayUntil("ask/"+key, true, time.Now().Add(keepAsked))
+		r.known.KeepUntil("ask/"+key, true, time.Now().Add(keepAsked))
 		a = &asking{done: make(chan struct{})}
 		if r.asks == nil {
 			r.asks = map[string]*asking{}

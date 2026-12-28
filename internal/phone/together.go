@@ -60,7 +60,7 @@ func (p *Phone) after(c Pairing) (last int64) {
 	return last
 }
 
-func (p *Phone) handled(c Pairing, mark int64) { _ = p.Known.Say(c.on("after/"+p.Name), mark) }
+func (p *Phone) handled(c Pairing, mark int64) { p.Known.Keep(c.on("after/"+p.Name), mark) }
 
 // Disconnect ends the connection on all of the user's machines.
 func Disconnect(known *stream.Stream) error { return known.Forget(chatKey, time.Time{}) }

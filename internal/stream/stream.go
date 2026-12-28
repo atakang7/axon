@@ -61,6 +61,8 @@ type Stream struct {
 	info   os.FileInfo     // the file that was read
 	mark   []byte          // how it starts
 	read   int64           // up to here
+	owed   []Signal        // known, but not in the file yet
+	trying bool            // to write what is owed
 	closed map[string]bool // files that could not be opened, however long it waited
 	hear   []listener
 	told   []Signal         // for the listeners
@@ -77,6 +79,9 @@ const (
 	slack   = 256 << 10 // bytes of old words before the file is written anew
 	markLen = 32        // bytes that tell one file from another
 )
+
+// owedEvery is how long to wait before what could not be written is tried again.
+var owedEvery = 5 * time.Second
 
 var (
 	openMu sync.Mutex
@@ -133,10 +138,58 @@ func (s *Stream) tick() time.Time {
 	return now
 }
 
+// Keep is Say for what nobody can be told is not written down, such as what the
+// user just said. While the file can't be written, it is so in this process, and
+// goes into the file as soon as that works again.
+func (s *Stream) Keep(key string, value any) { s.KeepUntil(key, value, time.Time{}) }
+
+// KeepUntil is Keep for what nobody needs to know after a time.
+func (s *Stream) KeepUntil(key string, value any, until time.Time) {
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return
+	}
+	defer s.tell()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := Signal{Key: key, Value: raw, Until: until}
+	if s.write(n) != nil {
+		n.At = s.after(s.known[key])
+		s.know(n)
+		s.owe(n)
+	}
+}
+
+// owe remembers what is known but could not be written, and tries again.
+func (s *Stream) owe(more ...Signal) {
+	s.owed = append(s.owed, more...)
+	if s.trying {
+		return
+	}
+	s.trying = true
+	time.AfterFunc(owedEvery, func() {
+		defer s.tell()
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		defer s.alone()()
+		s.trying = false
+		owed := s.owed
+		s.owed = nil
+		if s.readNew() != nil || s.append(owed...) != nil {
+			s.owe(owed...)
+		}
+	})
+}
+
 func (s *Stream) say(n Signal) error {
 	defer s.tell()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.write(n)
+}
+
+// write says n now, unless it is so already.
+func (s *Stream) write(n Signal) error {
 	defer s.alone()()
 	if err := s.readNew(); err != nil {
 		return err
@@ -145,10 +198,17 @@ func (s *Stream) say(n Signal) error {
 	if ok && was.Gone == n.Gone && bytes.Equal(was.Value, n.Value) && was.Until.Equal(n.Until) || !ok && n.Gone {
 		return nil
 	}
-	if n.At = s.tick(); !n.At.After(was.At) { // the clock went back
-		n.At = was.At.Add(time.Millisecond)
-	}
+	n.At = s.after(was)
 	return s.add(n)
+}
+
+// after is now, and later than was even if the clock went back.
+func (s *Stream) after(was Signal) time.Time {
+	now := s.tick()
+	if !now.After(was.At) {
+		now = was.At.Add(time.Millisecond)
+	}
+	return now
 }
 
 // Get reads what is so about key.
@@ -253,30 +313,15 @@ func (s *Stream) Bring(more ...Signal) error {
 // add writes down what is new, and then knows it.
 func (s *Stream) add(more ...Signal) error {
 	now := time.Now()
-	var lines bytes.Buffer
 	var fresh []Signal
 	for _, n := range more {
 		if was, ok := s.known[n.Key]; n.Key == "" || n.over(now) || ok && !n.after(was) {
 			continue
 		}
-		line, err := json.Marshal(n)
-		if err != nil {
-			return err
-		}
-		if lines.Len() == 0 {
-			lines.WriteByte('\n') // whoever wrote last may have been cut off
-		}
-		lines.Write(line)
-		lines.WriteByte('\n')
 		fresh = append(fresh, n)
 	}
-	if len(fresh) == 0 {
-		return nil
-	}
-	if s.file != "" {
-		if err := s.write(lines.Bytes()); err != nil {
-			return err
-		}
+	if err := s.append(fresh...); err != nil {
+		return err
 	}
 	for _, n := range fresh {
 		s.know(n)
@@ -304,12 +349,25 @@ func (s *Stream) open(path string, how int) (f *os.File, err error) {
 	return f, err
 }
 
-func (s *Stream) write(lines []byte) error {
+// append adds lines to the file.
+func (s *Stream) append(more ...Signal) error {
+	if len(more) == 0 || s.file == "" {
+		return nil
+	}
+	lines := bytes.NewBufferString("\n") // whoever wrote last may have been cut off
+	for _, n := range more {
+		line, err := json.Marshal(n)
+		if err != nil {
+			return err
+		}
+		lines.Write(line)
+		lines.WriteByte('\n')
+	}
 	f, err := s.open(s.file, os.O_APPEND|os.O_CREATE|os.O_WRONLY)
 	if err != nil {
 		return err
 	}
-	_, err = f.Write(lines)
+	_, err = f.Write(lines.Bytes())
 	return errors.Join(err, f.Close())
 }
 
@@ -405,15 +463,12 @@ func (s *Stream) readNew() error {
 	if anew { // by somebody who may not know all that is known here
 		var lost []Signal
 		for k, n := range s.known {
-			if was, ok := in[k]; !ok || n.after(was) {
+			if was, ok := in[k]; (!ok || n.after(was)) && !n.over(time.Now()) {
 				lost = append(lost, n)
 			}
 		}
-		for _, n := range lost {
-			delete(s.known, n.Key)
-		}
-		if err := s.add(lost...); err != nil {
-			return err
+		if s.append(lost...) != nil {
+			s.owe(lost...)
 		}
 	}
 	_ = f.Close() // Windows replaces no file that is open

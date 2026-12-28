@@ -717,7 +717,7 @@ func (p *Phone) kept(msg string) (r result, ok bool) {
 
 func (p *Phone) remember(msg string, r result) {
 	pair, _ := p.paired()
-	_ = p.Known.SayUntil(pair.on("sent/"+msg), r, time.Now().Add(keepSent))
+	p.Known.KeepUntil(pair.on("sent/"+msg), r, time.Now().Add(keepSent))
 }
 
 // Connect connects the first who opens the link shown to them.

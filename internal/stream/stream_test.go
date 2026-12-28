@@ -1,6 +1,7 @@
 package stream
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -208,5 +209,48 @@ func TestWhatIsSaidLastIsNewest(t *testing.T) {
 	_ = s.Say("d", "1")
 	if got, _ := s.Signal("d"); got.At.After(at.Add(time.Second)) {
 		t.Errorf("the clock is not believed: %s", got.At)
+	}
+}
+
+func TestWhatCannotBeWrittenIsKeptInMindAndWrittenLater(t *testing.T) {
+	was := owedEvery
+	owedEvery = 20 * time.Millisecond
+	file := filepath.Join(t.TempDir(), "stream")
+	s := Open(file)
+	t.Cleanup(func() { // nothing tries again while the time is put back
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		owedEvery = was
+	})
+	if err := s.Say("a", "one"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(file, file+".aside"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(file, 0o700); err != nil { // nobody can write into a folder
+		t.Fatal(err)
+	}
+	s.Keep("b", "first")
+	s.Keep("b", "two")
+	s.Keep("c", "three")
+	if s.Say("d", "four") == nil {
+		t.Error("Say said it was written")
+	}
+	if text(s, "a") != "one" || text(s, "b") != "two" || text(s, "c") != "three" || text(s, "d") != "" {
+		t.Fatalf("while it can't write, it knows %q %q %q %q", text(s, "a"), text(s, "b"), text(s, "c"), text(s, "d"))
+	}
+	time.Sleep(3 * owedEvery) // it tries in vain
+	if err := errors.Join(os.Remove(file), os.Rename(file+".aside", file)); err != nil {
+		t.Fatal(err)
+	}
+	for end := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		again := Open(file)
+		if text(again, "a") == "one" && text(again, "b") == "two" && text(again, "c") == "three" {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatalf("after a restart it knows %q %q %q", text(again, "a"), text(again, "b"), text(again, "c"))
+		}
 	}
 }

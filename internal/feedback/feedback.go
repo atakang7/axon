@@ -445,7 +445,7 @@ const itKey = "it"
 
 func (r *Router) show(c control.WorkCard) {
 	c.Artifacts = nil
-	_ = r.known.SayUntil(itKey, c, time.Now().Add(keepTold))
+	r.known.KeepUntil(itKey, c, time.Now().Add(keepTold))
 }
 
 func (r *Router) it() (c control.WorkCard, at time.Time) {

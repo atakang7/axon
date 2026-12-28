@@ -138,3 +138,15 @@ func TestAnOlderMemoryInUseIsNotForgotten(t *testing.T) {
 	write("They talked about Ankara.", at.Add(time.Second))
 	holds("good morning", "Ankara", "jazz")
 }
+
+func TestTheTalkGoesOnWhenItCannotBeWrittenDown(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "stream"), 0o700); err != nil { // nobody can write into a folder
+		t.Fatal(err)
+	}
+	m := memoryIn(dir)
+	m.Record(time.Now(), "User", "make it blue")
+	if _, hot := m.turns(); len(hot) != 1 || hot[0].Text != "make it blue" {
+		t.Fatalf("it remembers %v", hot)
+	}
+}
