@@ -11,6 +11,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/update"
 )
 
 // realAxons builds the program twice, as two releases would.
@@ -57,7 +59,7 @@ func TestTheRealProgramUpdatesItselfAndCarriesOn(t *testing.T) {
 		t.Fatal(err)
 	}
 	sum := sha256.Sum256(rs.bin)
-	rs.tag, rs.sums = "v2.0.0", hex.EncodeToString(sum[:])+"  "+expectedAssetName(runtime.GOOS, runtime.GOARCH)+"\n"
+	rs.tag, rs.sums = "v2.0.0", hex.EncodeToString(sum[:])+"  "+update.Asset(runtime.GOOS, runtime.GOARCH)+"\n"
 	t.Setenv("AXON_NO_AUTO_UPDATE", "")
 
 	install := func(t *testing.T) string {

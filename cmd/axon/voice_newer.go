@@ -6,6 +6,8 @@ import (
 	"os"
 	"syscall"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/update"
 )
 
 // The daemon puts a new release in place while the voice runs. The voice makes
@@ -59,7 +61,7 @@ func (c *voiceCtl) watchForNewer() {
 			continue
 		}
 		if !same(now, tried) {
-			tried, runs = now, runCandidateSmokeTest(context.Background(), exe) == nil
+			tried, runs = now, update.Runs(context.Background(), exe) == nil
 		}
 		if runs {
 			c.post(vevent{kind: evRenew})

@@ -7,6 +7,8 @@ import (
 	"runtime"
 	"testing"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/update"
 )
 
 // newerVoice runs a voice whose program file a test may replace. ended gets
@@ -49,7 +51,7 @@ func put(t *testing.T, exe, program string) {
 		err = os.WriteFile(exe+".new", b, 0o755)
 	}
 	if err == nil {
-		err = atomicSwapBinary(exe, exe+".new")
+		err = update.Swap(exe, exe+".new")
 	}
 	if err != nil {
 		t.Fatal(err)

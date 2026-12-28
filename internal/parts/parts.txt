@@ -19,6 +19,7 @@ stream: atomicfile  # what Axon knows, as one stream of signals
 records: atomicfile  # what Axon did, kept where the user picked
 together: atomicfile stream  # makes the user's machines share one stream
 timemap: atomicfile  # where the time and tokens of a run went
+update: atomicfile  # puts a newer Axon in place, and goes back from a bad one
 undo: atomicfile proctree  # takes finished work back
 persona: atomicfile control letters stream tool  # what Axon knows of the user
 
@@ -59,5 +60,5 @@ private: node plug/tailscale  # picks the line between the user's computers
 axon: atomicfile daemon helpers letters model records session settings tool tools  # the agent: its loop, and who it asks
 config: atomicfile  # which model, role and helpers to start with
 ui: axon  # the agent in a terminal
-cmd/axon: atomicfile audio axon config control costmap cycle daemon desk feedback fleet netx node persona phone plug/openrouter plug/telegram private proof push qr recall records runner site state stream timemap timers together tool ui undo voice  # the program: puts the parts together
+cmd/axon: atomicfile audio axon config control costmap cycle daemon desk feedback fleet netx node persona phone plug/openrouter plug/telegram private proof push qr recall records runner site state stream timemap timers together tool ui undo update voice  # the program: puts the parts together
 cmd/axon-node: config daemon node private recall  # the small program for a computer that only works

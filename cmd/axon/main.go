@@ -30,6 +30,7 @@ import (
 	"github.com/atakang7/axon/v2/internal/daemon"
 	"github.com/atakang7/axon/v2/internal/persona"
 	"github.com/atakang7/axon/v2/internal/ui"
+	"github.com/atakang7/axon/v2/internal/update"
 )
 
 func main() {
@@ -59,7 +60,9 @@ axon <command>  context, costmap, env, help, memory, setup, sink-put,
                 stats, timemap, update, version, voice, who, world`
 
 func run() error {
-	cleanupOldBinary()
+	if exe, err := executable(); err == nil {
+		update.Clean(exe)
+	}
 	if len(os.Args) > 1 && os.Args[1] == "context" {
 		return contextCmd(os.Args[2:])
 	}

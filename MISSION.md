@@ -174,7 +174,8 @@ passing.
 | `recall` (done) | what Axon remembers of projects and people | open, add, search; what a message means | the power cut at every byte; private to the user | 8 programs remembering at once; any bytes as the memory file; any words looked up |
 | `session` (done) | one talk, and folding it when it grows | open, append, fold, save | nothing the user said is lost by folding | killed during a save; two windows on one talk |
 | `axon` (done) | only the agent's loop | `New`, `Run`, events | whole talks with a scripted model | long talks; everything it uses failing in turn |
-| from `cmd/axon`: `updater`, `bridge`, `talk` (voice) | replacing the program; the editor; hearing and speaking | one `Run` each | each alone with a pretend outside | update cut off at every step; editor closed mid-turn |
+| `update` (done) | putting a newer Axon in place | `Run`, `Back`, `Mend` | the server breaking at every step; a version the user picked stays | killed 40 times at any moment; 8 updating at once; a release that crashes |
+| from `cmd/axon`: `bridge`, `talk` (voice) | the editor; hearing and speaking | one `Run` each | each alone with a pretend outside | editor closed mid-turn |
 
 The tools' shared small things (what a tool is, starting and ending processes,
 reading the environment) move down into leaves first, when a cut needs them:
@@ -213,6 +214,8 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 ## Log
 
 Newest first: what was tried, what broke, what changed.
+
+- **2026-12-28, the updater is its own part, and a bad release no longer sticks.** Four faults, each seen failing on the old code and so in every released version: one damaged download made a computer skip that release for good; an update on its way replaced a version the user had just picked; an older release could replace a newer one; and a release that says its version but crashes as a daemon was started again and again forever. Now a damaged download is tried again, a picked or newer version stays, and after five crashes within their first minute the daemon goes back to the Axon before it and leaves that release alone. Also: a release without checksums is refused (it used to be trusted), one update runs at a time, and a slow line gets the release as long as something keeps coming. An update killed at 40 random moments always left a whole program. Not yet so: the supervisor already running on a computer is the old one until that computer restarts, and on Windows there is an instant without a program between two renames, which only the daemon's supervisor mends.
 
 - **2026-12-28, one broken thing no longer ends the work.** The agent's loop
   has its contract: whatever the model or a tool does, the program stays up,

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/internal/recall"
+	"github.com/atakang7/axon/v2/internal/update"
 
 	"github.com/atakang7/axon/v2"
 	"github.com/atakang7/axon/v2/internal/config"
@@ -67,6 +68,9 @@ func runEnv(args []string) error {
 	// A daemon runs for days: it takes releases on start, like every axon,
 	// and again every few hours, restarting into the new one.
 	startAutoUpdate()
+	if exe, err := executable(); err == nil {
+		defer time.AfterFunc(envProvenAfter, update.Begin(exe).Passed).Stop()
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	ln, err := daemon.Listen(opts.listen)
@@ -199,15 +203,14 @@ func envKeepUpdated(parent context.Context, busy func() int64) (context.Context,
 			if err != nil || path == "" || held() {
 				continue
 			}
-			uctx, ucancel := context.WithTimeout(ctx, 2*time.Minute)
-			msg, err := performUpdate(uctx, updateOptions{APIURL: releaseAPIURL(), CurrentVer: version, ExePath: path,
-				StatePath: defaultUpdateStatePath()})
+			uctx, ucancel := context.WithTimeout(ctx, updateWait)
+			res, err := update.Run(uctx, updateOf(path))
 			ucancel()
 			if err != nil && err.Error() != lastErr {
 				fmt.Fprintln(os.Stderr, "axon env:", err)
 				lastErr = err.Error()
 			}
-			if strings.HasPrefix(msg, updatedPrefix) {
+			if res.Swapped {
 				exe.Store(path)
 				// Restart only once no command is running: a render keeps going.
 				for busy() > 0 {

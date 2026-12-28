@@ -12,13 +12,15 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/atakang7/axon/v2/internal/update"
 )
 
 // The installers and the updater must ask for the files a release has: once
 // they did not, and nobody could install.
 func TestTheInstallerInstallsWhatAReleaseHas(t *testing.T) {
 	v1, v2 := realAxons(t)
-	asset := expectedAssetName(runtime.GOOS, runtime.GOARCH)
+	asset := update.Asset(runtime.GOOS, runtime.GOARCH)
 	var mu sync.Mutex
 	serve, damaged := v1, false
 	now := func(file string, broken bool) { mu.Lock(); defer mu.Unlock(); serve, damaged = file, broken }

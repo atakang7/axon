@@ -5,6 +5,8 @@ import (
 	"os"
 	"testing"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/update"
 )
 
 // A version the user picked stays, however long axon runs: neither a session
@@ -50,7 +52,7 @@ func TestAPickedVersionIsNotUpdatedAway(t *testing.T) {
 	if b, _ := os.ReadFile(exe); string(b) != "old-binary" {
 		t.Error("the binary was replaced")
 	}
-	if heldAt(exe) == "" {
+	if update.Held(exe) == "" {
 		t.Error("the user's choice was forgotten")
 	}
 }
