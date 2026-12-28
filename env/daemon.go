@@ -27,8 +27,8 @@ type Status struct {
 	Problem string `json:"problem,omitempty"` // why it is not here
 }
 
-// Daemon is one machine's door: it refuses strangers, and keeps the shared
-// folder open.
+// Daemon is one machine's door: it refuses strangers, runs programs by name,
+// and keeps the shared folder open.
 type Daemon struct {
 	Name string
 	Dir  string // where axon keeps its settings on this machine
@@ -47,6 +47,8 @@ type Daemon struct {
 	offers  bool
 	problem string
 	keeper  string // the machine that last offered the folder
+
+	programs programs
 }
 
 // Serve answers on every address of this machine until ctx ends.
@@ -62,6 +64,7 @@ func (d *Daemon) serve(ctx context.Context, ln net.Listener) error {
 	srv := &http.Server{Handler: d.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	stop := context.AfterFunc(ctx, func() { srv.Close() })
 	defer stop()
+	defer d.stopAll()
 	go d.keepFolder(ctx)
 	if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
 		return err
@@ -74,6 +77,7 @@ func (d *Daemon) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /status", d.guard(func(w http.ResponseWriter, r *http.Request) { writeJSON(w, d.Status()) }))
 	mux.HandleFunc("GET /share", d.guard(d.serveShare))
+	d.programRoutes(mux)
 	return mux
 }
 

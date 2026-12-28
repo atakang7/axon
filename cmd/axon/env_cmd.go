@@ -84,12 +84,16 @@ func runEnv(args []string) error {
 	d.Preview, router.Page = sites, sites.Open
 	go work.Follow(ctx, router)
 	go newPhone(mgr, router).Run(ctx)
-	go serveHouse(ctx, d.House)
 	ctx, swapped := envKeepUpdated(ctx, func() int64 {
-		return d.Busy() + int64(workingAgents(mgr)+cycles.Running())
+		return d.Busy() + d.House.Busy() + int64(workingAgents(mgr)+cycles.Running())
 	})
+	housed := make(chan struct{})
+	go func() { defer close(housed); serveHouse(ctx, d.House) }()
 	fmt.Fprintf(os.Stderr, "axon env %q %s on %s, folder %s\n", d.Name, version, opts.listen, d.Folder)
-	if err := axon.ServeEnv(ctx, d, opts.listen); err != nil {
+	err = axon.ServeEnv(ctx, d, opts.listen)
+	stop() // the other daemon ends its programs before this process goes
+	<-housed
+	if err != nil {
 		return err
 	}
 	if exe := swapped(); exe != "" {

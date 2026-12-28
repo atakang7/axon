@@ -676,7 +676,9 @@ type Envs struct {
 	foundMu sync.Mutex
 	found   []EnvStatus // last Discover, reused by find for envFoundFor
 	foundAt time.Time
-	shared  EnvStatus // this machine, when it last said where the shared folder is
+	house   *env.Client
+	readTo  map[string]int64 // how far each named program was read
+	shared  EnvStatus        // this machine, when it last said where the shared folder is
 }
 
 func (e *Envs) client() *http.Client {
@@ -946,7 +948,7 @@ func (e *Envs) Tools() []Tool {
 	return []Tool{
 		{
 			Name:        "env_list",
-			Description: "env_list() → other machines' daemons: name, OS, tools, command folder, shared mount",
+			Description: "env_list() → other machines' daemons: name, OS, tools, command folder, and the named jobs on them",
 			Schema:      map[string]any{"type": "object"},
 			Fn: func(ctx context.Context, _ json.RawMessage) (string, error) {
 				all := e.Discover(ctx)
@@ -957,6 +959,7 @@ func (e *Envs) Tools() []Tool {
 				for _, st := range all {
 					fmt.Fprintf(&b, "%s  %s/%s  has: %s\n", st.Name, st.OS, st.Arch, strings.Join(st.Has, ","))
 				}
+				b.WriteString(e.namedPrograms(ctx))
 				return b.String(), nil
 			},
 		},

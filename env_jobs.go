@@ -3,6 +3,7 @@ package axon
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -99,7 +100,7 @@ func (j *envJobs) forget(id string) {
 func (e *Envs) execTool() Tool {
 	return Tool{
 		Name:        "env_exec",
-		Description: "env_exec(env, command) → runs on that machine in this same project (shared: no copying needed) → output (or job id)",
+		Description: "env_exec(env, command) → runs on that machine in this same project (shared: no copying needed) → output (or job id). With name it keeps running after you end, for servers and long work",
 		Schema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -107,16 +108,23 @@ func (e *Envs) execTool() Tool {
 				"command": map[string]any{"type": "string"},
 				"dir":     map[string]any{"type": "string", "description": "subfolder of the workspace (optional)"},
 				"timeout": map[string]any{"type": "integer", "description": "seconds before the command is killed; default none, it runs until it ends"},
+				"name":    map[string]any{"type": "string", "description": "optional: run it as a job of that machine under this name"},
 			},
 			"required": []string{"env", "command"},
 		},
 		Fn: func(ctx context.Context, args json.RawMessage) (string, error) {
 			var a struct {
-				Env, Command, Dir string
-				Timeout           int
+				Env, Command, Dir, Name string
+				Timeout                 int
 			}
 			if err := json.Unmarshal(args, &a); err != nil {
 				return "", err
+			}
+			if a.Name != "" {
+				if a.Timeout > 0 {
+					return "", errors.New("a named job has no timeout; stop it with env_output")
+				}
+				return e.startNamed(ctx, a.Env, a.Name, a.Command, a.Dir)
 			}
 			id, _ := e.jobs.start(e, a.Env, a.Command, a.Dir, a.Timeout)
 			out, err := e.jobs.wait(ctx, id, envExecWait)
@@ -131,11 +139,13 @@ func (e *Envs) execTool() Tool {
 func (e *Envs) outputTool() Tool {
 	return Tool{
 		Name:        "env_output",
-		Description: "env_output(job, stop?) → output",
+		Description: "env_output(job, env?, send?, stop?) → output. env is needed for a named job; send types a line into it",
 		Schema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"job":          map[string]any{"type": "string", "description": "id env_exec returned, e.g. env_1"},
+				"job":          map[string]any{"type": "string", "description": "id env_exec returned, e.g. env_1, or the name of a named job"},
+				"env":          map[string]any{"type": "string", "description": "for a named job: the machine it runs on"},
+				"send":         map[string]any{"type": "string", "description": "for a named job: a line to type into it"},
 				"wait_seconds": map[string]any{"type": "integer", "description": "how long to wait, default 20, at most 300"},
 				"stop":         map[string]any{"type": "boolean", "description": "stop the job instead"},
 			},
@@ -144,14 +154,12 @@ func (e *Envs) outputTool() Tool {
 		Fn: func(ctx context.Context, args json.RawMessage) (string, error) {
 			var a struct {
 				Job         string
+				Env, Send   string
 				WaitSeconds int `json:"wait_seconds"`
 				Stop        bool
 			}
 			if err := json.Unmarshal(args, &a); err != nil {
 				return "", err
-			}
-			if a.Stop {
-				return e.jobs.stop(a.Job)
 			}
 			w := a.WaitSeconds
 			if w <= 0 {
@@ -159,6 +167,15 @@ func (e *Envs) outputTool() Tool {
 			}
 			if w > 300 {
 				w = 300
+			}
+			if a.Env != "" {
+				return e.namedOutput(ctx, a.Env, a.Job, a.Send, a.Stop, time.Duration(w)*time.Second)
+			}
+			if a.Send != "" {
+				return "", errors.New("only a named job can be sent text; give env too")
+			}
+			if a.Stop {
+				return e.jobs.stop(a.Job)
 			}
 			return e.jobs.wait(ctx, a.Job, time.Duration(w)*time.Second)
 		},
