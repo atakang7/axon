@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/atakang7/axon/v2/internal/session"
 	"github.com/atakang7/axon/v2/internal/tools"
 )
 
@@ -27,7 +28,7 @@ func TestDelegateFileSavesBrothersCode(t *testing.T) {
 		return reply, nil
 	}}
 	got := a.withDelegate([]Tool{tools.WriteFileTool(s), brother})
-	if len(got) != 3 || got[2].Name != toolDelegate {
+	if len(got) != 3 || got[2].Name != session.ToolDelegate {
 		t.Fatal("delegate_file is not offered")
 	}
 	out, err := landNow(a, got[2], `{"path":"cron.py","notes":"test_x failed"}`)
@@ -101,7 +102,7 @@ func TestCodeBlocks(t *testing.T) {
 
 func TestDelegateDueAfterTwoFailedFixes(t *testing.T) {
 	s := &Session{Messages: []Msg{{Role: "user", Content: "fix it"}}}
-	a := &Agent{session: s, tools: []Tool{{Name: toolDelegate}}}
+	a := &Agent{session: s, tools: []Tool{{Name: session.ToolDelegate}}}
 	a.watch.reset()
 	add := func(name, out string) {
 		s.Messages = append(s.Messages, Msg{Role: "tool", ToolName: name, Content: out})
@@ -120,7 +121,7 @@ func TestDelegateDueAfterTwoFailedFixes(t *testing.T) {
 	if a.delegateDue("exit_code: 0") || !a.delegateDue(bad) {
 		t.Fatal("the second failed fix must hand over")
 	}
-	add(toolDelegate, "brother wrote it")
+	add(session.ToolDelegate, "brother wrote it")
 	add(toolEdit, "edited")
 	if a.delegateDue(bad) {
 		t.Fatal("one failed edit after brother is not yet a pattern")
@@ -134,7 +135,7 @@ func TestDelegateDueAfterTwoFailedFixes(t *testing.T) {
 
 func TestDelegateDueIgnoresTestEdits(t *testing.T) {
 	b := newRunBuilder(t)
-	a := &Agent{session: b.s, tools: []Tool{{Name: toolDelegate}}}
+	a := &Agent{session: b.s, tools: []Tool{{Name: session.ToolDelegate}}}
 	a.watch.reset()
 	b.user("add a limiter")
 	for i := 0; i < 3; i++ {
@@ -149,7 +150,7 @@ func TestDelegateDueIgnoresTestEdits(t *testing.T) {
 
 func TestRouteDueOnlyBetweenReadingAndWriting(t *testing.T) {
 	b := newRunBuilder(t)
-	a := &Agent{session: b.s, tools: []Tool{{Name: toolDelegate}}}
+	a := &Agent{session: b.s, tools: []Tool{{Name: session.ToolDelegate}}}
 	b.user("say hi")
 	if a.routeDue() {
 		t.Fatal("plain talk needs no route")

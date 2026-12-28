@@ -88,30 +88,6 @@ func TestRuntimeEndToEndHTTPSSEStepAndReload(t *testing.T) {
 	}
 }
 
-// TestSessionAssignIDsNoDuplicates verifies two-pass ID assignment when an
-// unassigned message precedes an existing "m1" message.
-func TestSessionAssignIDsNoDuplicates(t *testing.T) {
-	s := &Session{
-		Messages: []Msg{
-			{Role: "user", Content: "unassigned first"},
-			{Role: "assistant", Content: "already tagged", ID: "m1"},
-			{Role: "user", Content: "unassigned second"},
-		},
-	}
-	s.assignIDs()
-
-	seen := map[string]bool{}
-	for _, m := range s.Messages {
-		if m.ID == "" {
-			t.Fatalf("message still missing ID: %+v", m)
-		}
-		if seen[m.ID] {
-			t.Fatalf("duplicate block ID %q in %+v", m.ID, s.Messages)
-		}
-		seen[m.ID] = true
-	}
-}
-
 // TestAgentRunStopsOnCancelledContext verifies Agent.Run exits instead of
 // infinite-looping when the parent context is cancelled.
 func TestAgentRunStopsOnCancelledContext(t *testing.T) {

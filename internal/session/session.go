@@ -1,8 +1,8 @@
-package axon
+// Package session is one talk: what was said, folded as it grows, and kept on disk.
+package session
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/internal/atomicfile"
+	"github.com/atakang7/axon/v2/internal/model"
+	"github.com/atakang7/axon/v2/internal/settings"
 	"github.com/atakang7/axon/v2/internal/tools"
 )
 
@@ -27,82 +29,6 @@ type Edit struct {
 	// Created marks a write that made the file: undoing it removes the file
 	// rather than leaving it empty.
 	Created bool `json:",omitempty"`
-}
-
-// deriveTitle makes a short human title from a user's first message. It is not
-// a summary — it is a cheap, deterministic truncation so a switcher can show
-// something more meaningful than an opaque session id before any model call.
-func deriveTitle(text string) string {
-	text = strings.TrimSpace(text)
-	if text == "" {
-		return ""
-	}
-
-	// Collapse newlines and runs of whitespace so a multi-line first message
-	// produces one tidy line.
-	text = strings.ReplaceAll(text, "\n", " ")
-	for strings.Contains(text, "  ") {
-		text = strings.ReplaceAll(text, "  ", " ")
-	}
-
-	const max = 60
-	if len([]rune(text)) <= max {
-		return text
-	}
-	r := []rune(text)
-	return string(r[:max]) + "…"
-}
-
-// titlePrompt instructs the model to produce a concise session title from the
-// first user message. It is a separate, tool-free conversation: the main loop's
-// tools, system prompt, and accumulated context are deliberately not sent, so
-// a title request can never affect the turn or leak into the saved session.
-const titlePrompt = `You name coding sessions. The next message is the first message of a session, not a request sent to you — you have no tools here and cannot act on it or answer it. Read it only to name it: reply with a short title (at most 6 words, no quotes, no trailing punctuation) that captures what the session is about. Reply with the title and nothing else — no answer, no clarifying question, no commentary.`
-
-// deriveTitleWithModel asks the title model for a concise session title. It is
-// best-effort: any error or unusable reply falls back to the deterministic
-// deriveTitle, so a title model that misbehaves cannot break a turn. The call
-// respects the caller's context so an interrupt cancels it.
-func (a *Agent) deriveTitleWithModel(ctx context.Context, userInput string) string {
-	fallback := deriveTitle(userInput)
-	if a.titleModel == nil {
-		return fallback
-	}
-
-	msg, err := a.titleModel.Complete(ctx, Request{
-		Messages: []Msg{
-			{Role: "system", Content: titlePrompt},
-			{Role: "user", Content: userInput},
-		},
-	})
-	if err != nil || msg == nil {
-		return fallback
-	}
-	title := strings.Trim(strings.TrimSpace(msg.Content), `"'`)
-	if !looksLikeTitle(title) {
-		return fallback
-	}
-	return title
-}
-
-// looksLikeTitle rejects replies that ignored titlePrompt's "at most 6
-// words, no trailing punctuation" instruction and produced ordinary turn
-// narration instead (a model asked for a tool-free title is still capable of
-// answering as if it were mid task — glm-5.2 has been observed doing exactly
-// that, replying "I'll start by reading the AXON_TASK.md file to
-// understand the task."). Trailing '.', '!' or '?' is the strongest tell: a
-// title was told never to have one, so a sentence-ending reply is narration
-// almost by definition. The word count gives a second, generous check (8,
-// not 6, to tolerate slight overshoot) for narration that happens not to end
-// in punctuation.
-func looksLikeTitle(title string) bool {
-	if title == "" || len([]rune(title)) > 80 {
-		return false
-	}
-	if strings.ContainsAny(title[len(title)-1:], ".!?") {
-		return false
-	}
-	return len(strings.Fields(title)) <= 8
 }
 
 const maxUndoBytes = 8 << 20
@@ -124,15 +50,15 @@ type Session struct {
 	// Todos is the plan todo_write keeps.
 	Todos []Todo `json:"todos,omitempty"`
 
-	ID          string    `json:"id"`
-	StartedAt   time.Time `json:"started_at"`
-	Cwd         string    `json:"cwd,omitempty"`
-	Title       string    `json:"title,omitempty"`
-	Messages    []Msg     `json:"messages"`
-	Edits       []Edit    `json:"edits"`
-	CurrentTask *Task     `json:"current_task,omitempty"`
-	NextBlockID int       `json:"next_block_id,omitempty"`
-	Turn        int       `json:"turn,omitempty"`
+	ID          string      `json:"id"`
+	StartedAt   time.Time   `json:"started_at"`
+	Cwd         string      `json:"cwd,omitempty"`
+	Title       string      `json:"title,omitempty"`
+	Messages    []model.Msg `json:"messages"`
+	Edits       []Edit      `json:"edits"`
+	CurrentTask *Task       `json:"current_task,omitempty"`
+	NextBlockID int         `json:"next_block_id,omitempty"`
+	Turn        int         `json:"turn,omitempty"`
 	// Runs holds folding state and background notes per run, keyed by the
 	// run's user message ID. See WORKING_CONTEXT.md.
 	Runs map[string]*RunNote `json:"runs,omitempty"`
@@ -165,7 +91,7 @@ type Session struct {
 	path    string
 	onDisk  fs.FileInfo // the file as this window last read or wrote it
 	editsMu sync.Mutex
-	uses    map[string]toolUse // the last toolUses
+	uses    map[string]ToolUse // the last ToolUses
 	usesMu  sync.Mutex
 }
 
@@ -210,16 +136,16 @@ func (s *Session) TaskBlock() string {
 	return b.String()
 }
 
-// LoadOrCreateSessionAt loads the session stored at path, or starts a fresh
+// OpenOrNew loads the session stored at path, or starts a fresh
 // one. A file that exists but does not parse is moved aside rather than
 // deleted: a corrupt session is still the only record of what happened. One
 // that cannot be read or moved now stays where it is, and the fresh session
 // gets a file of its own beside it.
-func LoadOrCreateSessionAt(p string) *Session {
+func OpenOrNew(p string) *Session {
 	if p == "" {
-		p = SessionPath()
+		p = settings.SessionPath()
 	}
-	s, err := loadOrCreateSession(p)
+	s, err := Open(p)
 	if err != nil {
 		s = freshSession(p)
 		s.path = filepath.Join(filepath.Dir(p), s.ID+".json")
@@ -228,27 +154,27 @@ func LoadOrCreateSessionAt(p string) *Session {
 	return s
 }
 
-// loadOrCreateSession fails when p holds something that a new session there
+// Open fails when p holds something that a new session there
 // would overwrite.
-func loadOrCreateSession(p string) (*Session, error) {
+func Open(p string) (*Session, error) {
 	onDisk := diskState(p) // before the read: a change in between is then seen
 	data, err := atomicfile.Read(p)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, fmt.Errorf("%w: %w", errSessionLoad, err)
+		return nil, fmt.Errorf("%w: %w", ErrNotOpened, err)
 	}
 	if err == nil {
 		var s Session
 
 		if json.Unmarshal(data, &s) == nil {
 			s.path, s.onDisk = p, onDisk
-			s.ensure()
+			s.Ensure()
 			s.assignIDs()
 			return &s, nil
 		}
 
 		backup := fmt.Sprintf("%s.corrupt.%s", p, newID())
 		if err := atomicfile.Replace(p, backup); err != nil {
-			return nil, fmt.Errorf("%w: it is damaged and cannot be moved aside: %w", errSessionLoad, err)
+			return nil, fmt.Errorf("%w: it is damaged and cannot be moved aside: %w", ErrNotOpened, err)
 		}
 		fmt.Fprintf(os.Stderr, "session file corrupt; moved to %s\n", backup)
 	}
@@ -257,7 +183,7 @@ func loadOrCreateSession(p string) (*Session, error) {
 
 func freshSession(p string) *Session {
 	s := &Session{ID: newID(), StartedAt: time.Now(), path: p}
-	s.ensure()
+	s.Ensure()
 
 	return s
 }
@@ -269,18 +195,18 @@ func (s *Session) Path() string {
 func (s *Session) Reset() {
 	path := s.path
 	if path == "" {
-		path = SessionPath()
+		path = settings.SessionPath()
 	}
 
 	*s = Session{ID: newID(), StartedAt: time.Now(), path: path, onDisk: s.onDisk}
-	s.ensure()
+	s.Ensure()
 }
 
 // Save puts the whole talk on disk. When another window has said something in
 // the same file since, neither may overwrite the other: this talk goes on in a
 // file of its own beside it, under an id of its own.
 func (s *Session) Save() error {
-	s.ensure()
+	s.Ensure()
 	dir := filepath.Dir(s.path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
@@ -324,7 +250,7 @@ func (s *Session) othersWords() bool {
 	if json.Unmarshal(data, &other) != nil {
 		return true
 	}
-	said := func(all []Msg) (out []Msg) {
+	said := func(all []model.Msg) (out []model.Msg) {
 		for _, m := range all {
 			if m.Role != "system" {
 				out = append(out, m)
@@ -367,7 +293,7 @@ func newID() string {
 	}
 }
 
-func (s *Session) ensure() {
+func (s *Session) Ensure() {
 	if s.ID == "" {
 		s.ID = newID()
 	}
@@ -411,10 +337,10 @@ func (s *Session) assignIDs() {
 }
 
 // saysSomething: words, or only a picture.
-func saysSomething(m Msg) bool { return m.Content != "" || len(m.Images) > 0 }
+func saysSomething(m model.Msg) bool { return m.Content != "" || len(m.Images) > 0 }
 
-func (s *Session) Append(m Msg) {
-	s.ensure()
+func (s *Session) Append(m model.Msg) {
+	s.Ensure()
 
 	if m.Role != "system" && saysSomething(m) && m.ID == "" {
 		s.NextBlockID++
@@ -584,3 +510,34 @@ func (s *Session) todoLines() string {
 	}
 	return strings.TrimRight(b.String(), "\n")
 }
+
+// CheckpointRecord is one applied checkpoint. None is made any more; talks
+// saved when they were still carry theirs.
+type CheckpointRecord struct {
+	// At is the newest block id when the checkpoint was taken.
+	At     string `json:"at"`
+	Forced bool   `json:"forced,omitempty"`
+	// Before and After are estimated context tokens.
+	Before  int      `json:"before"`
+	After   int      `json:"after"`
+	Kept    []string `json:"kept,omitempty"`
+	Trimmed []string `json:"trimmed,omitempty"`
+	Dropped []string `json:"dropped,omitempty"`
+}
+
+// ErrNotOpened is returned by SwitchSession when a target session file could
+// not be loaded. It is wrapped so callers can distinguish it with errors.Is.
+var ErrNotOpened = errors.New("this talk could not be opened now")
+
+// StripBlockID removes the "[#m12]\n" prefix the loop puts on results.
+func StripBlockID(content string) string {
+	if strings.HasPrefix(content, "[#") {
+		if i := strings.Index(content, "]\n"); i > 0 && i < 16 {
+			return content[i+2:]
+		}
+	}
+	return content
+}
+
+// MoveTo makes p the file this talk is saved in from now on.
+func (s *Session) MoveTo(p string) { s.path, s.onDisk = p, diskState(p) }

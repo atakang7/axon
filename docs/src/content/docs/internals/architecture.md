@@ -15,9 +15,8 @@ axon/
 ├── loop.go              ← Step(), Run() — the turn loop
 ├── agent.go             ← Agent struct, chat() retries, tool dispatch
 │
-├── session.go           ← Session: persist, append, edit tracking, tasks
-├── sessions_list.go     ← ListSessions(), SwitchSession()
-├── memory.go            ← ContextMessages() — what the model sees
+├── internal/session/    ← Session: persist, append, edit tracking, tasks
+├── switch.go            ← SwitchSession()
 │
 ├── pruner.go            ← context curator: park stale blocks
 ├── prompt.go            ← system prompt builder

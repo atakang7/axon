@@ -14,6 +14,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/session"
 )
 
 // ---------------------------------------------------------------------------
@@ -746,7 +748,7 @@ func TestAWishIsDoneWhileTheTalkCannotBeSaved(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := a.Session()
-	if err := s.RegisterTask("make room", []TaskStep{{Description: "look"}, {Description: "delete"}}); err != nil {
+	if err := s.RegisterTask("make room", []session.TaskStep{{Description: "look"}, {Description: "delete"}}); err != nil {
 		t.Fatal(err)
 	}
 	if next, err := s.AdvanceTask(); err != nil || next != "delete" {

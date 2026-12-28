@@ -6,6 +6,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/session"
 )
 
 // Brother's first answer of a run (the bar: criteria, traps, done-check)
@@ -99,7 +101,7 @@ func (a *Agent) asyncBrother(name, id string) bool {
 	if !isBrotherTool(name) || strings.HasPrefix(id, "memory-") || strings.HasPrefix(id, "ideal-") {
 		return false
 	}
-	if a.session != nil && a.session.verification().wrote {
+	if a.session != nil && a.session.Verification().Wrote {
 		return false
 	}
 	a.brotherMu.Lock()
@@ -227,5 +229,5 @@ func (a *Agent) delegateResult(ctx context.Context, wait bool) string {
 	p.delivered = true
 	out, failed := p.out, p.failed
 	p.mu.Unlock()
-	return delegateLandedNote + "\n" + p.finish(ctx, out, failed)
+	return session.DelegateLandedNote + "\n" + p.finish(ctx, out, failed)
 }

@@ -1,6 +1,10 @@
 package axon
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/atakang7/axon/v2/internal/session"
+)
 
 // ContextSnapshot is the next request as the model will receive it, block by
 // block, with why each block looks the way it does, and what is left out. It
@@ -23,7 +27,7 @@ type ContextSnapshot struct {
 	Limit     int  `json:"limit"`
 	Unlimited bool `json:"unlimited,omitempty"`
 	// Checkpoints are every checkpoint applied in this session, oldest first.
-	Checkpoints []CheckpointRecord `json:"checkpoints"`
+	Checkpoints []session.CheckpointRecord `json:"checkpoints"`
 }
 
 // ContextBlock is one message of the next request, or one result left out.
@@ -58,7 +62,7 @@ type ContextBlock struct {
 // every other Agent method it must not be called while Step is running.
 func (a *Agent) ContextSnapshot() ContextSnapshot {
 	s := a.session
-	view, info := s.view(a.settings.Pruner.ContextWindow())
+	view, info := s.View(a.settings.Pruner.ContextWindow())
 	limit := a.limit()
 	snap := ContextSnapshot{
 		Blocks:      []ContextBlock{},
@@ -66,7 +70,7 @@ func (a *Agent) ContextSnapshot() ContextSnapshot {
 		Trigger:     a.checkpointTrigger(),
 		Limit:       limit.Resolved(),
 		Unlimited:   limit.Unlimited,
-		Checkpoints: append([]CheckpointRecord{}, s.Checkpoints...),
+		Checkpoints: append([]session.CheckpointRecord{}, s.Checkpoints...),
 	}
 	sum := 0
 	for i, v := range view {
@@ -79,27 +83,27 @@ func (a *Agent) ContextSnapshot() ContextSnapshot {
 		if b.Tool == "" && len(calls) > 0 {
 			b.Tool = strings.Join(calls, ", ")
 		}
-		switch kind := info.kinds[i]; {
-		case kind == viewFolded:
+		switch kind := info.Kinds[i]; {
+		case kind == session.ViewFolded:
 			b.State = "folded"
-		case kind == viewHistory:
+		case kind == session.ViewHistory:
 			b.State = "history"
-		case kind == viewState:
+		case kind == session.ViewState:
 			b.State = "state"
 		case v.Role == "system":
 			b.State = "system"
 		case v.ID != "" && s.Trims[v.ID] != nil:
 			b.State = "trimmed"
 		}
-		b.Tokens = contextTokens(len(b.Text))
+		b.Tokens = session.ContextTokens(len(b.Text))
 		sum += b.Tokens
 		snap.Blocks = append(snap.Blocks, b)
 	}
-	for _, o := range info.outside {
+	for _, o := range info.Outside {
 		snap.Outside = append(snap.Outside, ContextBlock{
-			ID: o.msg.ID, Role: o.msg.Role, Tool: o.msg.ToolName, State: o.why,
-			Note: o.line, Reason: o.msg.ParkReason, Text: blockText(o.msg),
-			Tokens: contextTokens(len(o.msg.Content)),
+			ID: o.Msg.ID, Role: o.Msg.Role, Tool: o.Msg.ToolName, State: o.Why,
+			Note: o.Line, Reason: o.Msg.ParkReason, Text: session.BlockText(o.Msg),
+			Tokens: session.ContextTokens(len(o.Msg.Content)),
 		})
 	}
 	snap.Tokens = a.viewTokens()

@@ -2,6 +2,8 @@ package axon
 
 import (
 	"strings"
+
+	"github.com/atakang7/axon/v2/internal/session"
 )
 
 // Team gate: the prompt says the agent executes while brother plans and
@@ -42,25 +44,25 @@ func (a *Agent) unreviewedShotPath() string {
 	if a.session == nil {
 		return ""
 	}
-	runs := sessionRuns(a.session)
+	runs := session.Runs(a.session)
 	if len(runs) == 0 {
 		return ""
 	}
-	uses := toolUses(a.session)
+	uses := session.ToolUses(a.session)
 	lastShot, forwarded := -1, false
 	lastPath := ""
-	for i := runs[len(runs)-1].start + 1; i < len(a.session.Messages); i++ {
+	for i := runs[len(runs)-1].Start + 1; i < len(a.session.Messages); i++ {
 		m := a.session.Messages[i]
 		if m.Role != "tool" || m.ToolFailed {
 			continue
 		}
 		u := uses[m.ToolCallID]
 		switch {
-		case (isBrotherTool(u.name) || isCouncilTool(u.name)) && !councilUnanswered(m):
-			if lastShot >= 0 && sentImage(u.args) {
+		case (isBrotherTool(u.Name) || isCouncilTool(u.Name)) && !councilUnanswered(m):
+			if lastShot >= 0 && sentImage(u.Args) {
 				forwarded = true
 			}
-		case isShotTool(u.name):
+		case isShotTool(u.Name):
 			if strings.Contains(m.Content, `"problems":`) && !strings.Contains(m.Content, `"problems":[]`) {
 				continue
 			}

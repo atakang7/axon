@@ -3,13 +3,15 @@ package axon
 import (
 	"strings"
 	"testing"
+
+	"github.com/atakang7/axon/v2/internal/session"
 )
 
 func TestDedupReadAndStripBlockID(t *testing.T) {
-	if got := stripBlockID("[#m12]\nhello"); got != "hello" {
+	if got := session.StripBlockID("[#m12]\nhello"); got != "hello" {
 		t.Fatalf("stripBlockID = %q, want hello", got)
 	}
-	if got := stripBlockID("plain text"); got != "plain text" {
+	if got := session.StripBlockID("plain text"); got != "plain text" {
 		t.Fatalf("stripBlockID plain = %q", got)
 	}
 

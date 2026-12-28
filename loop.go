@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/internal/letters"
+	"github.com/atakang7/axon/v2/internal/session"
 	"github.com/atakang7/axon/v2/internal/tools"
 )
 
@@ -128,7 +129,7 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 		// A reply that copies a runtime card is neither an answer nor an
 		// action: the model took the card for a way to work. Ask once more
 		// with a note; a second copy ends the turn as it is.
-		if len(msg.ToolCalls) == 0 && looksLikeCardEcho(msg.Content) && echoNotes == 0 {
+		if len(msg.ToolCalls) == 0 && session.LooksLikeCardEcho(msg.Content) && echoNotes == 0 {
 			echoNotes++
 			a.turnNote = cardEchoNote
 			a.turnCancel.Store(nil)
@@ -167,7 +168,7 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 			// Work that passed its checks does not wait for a late answer unless
 			// this is a visual/contract run (where passing a non-visual helper
 			// test before brother locks the contract is only pre-brother prep).
-			wait := a.session.verification().state != "verified" || a.session.reviewState().changed || a.visualRun() || strings.TrimSpace(a.settings.Review.Contract) != ""
+			wait := a.session.Verification().State != "verified" || reviewOf(a.session).changed || a.visualRun() || strings.TrimSpace(a.settings.Review.Contract) != ""
 			if a.delegatePending() {
 				if res := a.delegateResult(ctx, true); res != "" {
 					a.session.Append(Msg{Role: "user", Content: res})
@@ -183,7 +184,7 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 				// brother never replied).
 				a.session.Append(Msg{
 					Role:    "user",
-					Content: brotherArrivedNote + "; proceed using it (do not wait again):" + ans,
+					Content: session.BrotherArrivedNote + "; proceed using it (do not wait again):" + ans,
 				})
 				a.turnCancel.Store(nil)
 				cancel()
@@ -193,16 +194,16 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 			// A turn that changed files ends after something checked them,
 			// or after one note asking for that. Once per turn, so a change
 			// that cannot be checked here cannot trap the turn.
-			v := a.session.verification()
-			if note := v.note(); note != "" && verifyNotes == 0 && !a.settings.Goals.DisableNudges {
+			v := a.session.Verification()
+			if note := v.Note(); note != "" && verifyNotes == 0 && !a.settings.Goals.DisableNudges {
 				verifyNotes++
 				a.turnNote = note
 				a.turnCancel.Store(nil)
 				cancel()
-				a.emit(ctx, Event{Kind: KindInfo, Text: "change not checked yet (" + v.state + "); asking for a check"})
+				a.emit(ctx, Event{Kind: KindInfo, Text: "change not checked yet (" + v.State + "); asking for a check"})
 				continue
 			}
-			if st, hasBrother := a.session.reviewState(), a.brotherTool() != ""; a.hasCouncil() && !a.settings.Goals.DisableNudges {
+			if st, hasBrother := reviewOf(a.session), a.brotherTool() != ""; a.hasCouncil() && !a.settings.Goals.DisableNudges {
 				if a.councilCount() >= a.councilBudget() {
 					// Council budget is spent (agent.go refuses further council
 					// calls); don't bounce the model for a council call it cannot make.
@@ -222,13 +223,13 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 					a.emit(ctx, Event{Kind: KindInfo, Text: outcome})
 				}
 			}
-			if changed, reviewed := a.session.visualChange(a.settings.Review.Contract); changed && !reviewed && a.settings.Review.Required {
+			if changed, reviewed := visualChange(a.session, a.settings.Review.Contract); changed && !reviewed && a.settings.Review.Required {
 				a.turnCancel.Store(nil)
 				cancel()
 				return StepResult{Assistant: assistantText, Turn: a.session.Turn}, errUnreviewed
 			}
-			if v.wrote && v.state != "verified" {
-				a.emit(ctx, Event{Kind: KindInfo, Text: "turn ended with the change " + v.state})
+			if v.Wrote && v.State != "verified" {
+				a.emit(ctx, Event{Kind: KindInfo, Text: "turn ended with the change " + v.State})
 			}
 			a.turnCancel.Store(nil)
 			cancel()
@@ -385,7 +386,7 @@ func (a *Agent) reportAtLimit(ctx context.Context, calls []ToolCall) (StepResult
 	}
 	if strings.TrimSpace(text) == "" {
 		text = fmt.Sprintf("Stopped at the step limit (%d model calls) before the work was finished.", a.maxIterations)
-		if st := a.session.stateBlock(); st != "" {
+		if st := a.session.StateBlock(); st != "" {
 			text += "\n\n" + st
 		}
 	}

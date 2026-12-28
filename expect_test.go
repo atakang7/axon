@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/session"
 )
 
 func TestRunWatchMisses(t *testing.T) {
@@ -48,7 +50,7 @@ func TestRunWatchBrotherDown(t *testing.T) {
 	if w.brotherDown() {
 		t.Fatal("reset must clear it")
 	}
-	w.observe(toolDelegate, json.RawMessage(`{"path":"a.go"}`), "brother did not answer (HARD FAIL)", true, time.Second)
+	w.observe(session.ToolDelegate, json.RawMessage(`{"path":"a.go"}`), "brother did not answer (HARD FAIL)", true, time.Second)
 	if !w.brotherDown() {
 		t.Fatal("failed delegate_file must mark brother down")
 	}

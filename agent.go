@@ -17,6 +17,7 @@ import (
 	"github.com/atakang7/axon/v2/internal/daemon"
 	"github.com/atakang7/axon/v2/internal/helpers"
 	"github.com/atakang7/axon/v2/internal/model"
+	"github.com/atakang7/axon/v2/internal/session"
 	"github.com/atakang7/axon/v2/internal/tools"
 )
 
@@ -184,7 +185,7 @@ func (a *Agent) Interrupt() bool {
 }
 
 func (a *Agent) initSessionMessages() {
-	a.session.ensure()
+	a.session.Ensure()
 	sys := Msg{Role: "system", Content: buildSystemPrompt(a.systemPrompt, a.tools)}
 	if c, ok := a.model.(*Client); ok {
 		sys.Content += "\n\n" + selfCard(c)
@@ -476,7 +477,7 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 				shotNote = "\n[runtime note: your own edits have failed the check twice, so this logic is past your limit. Call delegate_file now for the file that holds it (or brother if the bug spans multiple files), with this failing output in notes. Do not try a third fix first.]"
 			} else if a.hasCouncil() && strings.Contains(out, "exit_code:") && !strings.Contains(out, "exit_code: 0") && a.consecutiveBashFailCount()+1 >= 3 && a.councilCount() < a.councilBudget() {
 				shotNote = "\n[runtime note: 3 consecutive test/command failures without consulting council. Stop guessing locally — call council RIGHT NOW with the exact failing error and the relevant source file in artifacts so frontier reasoners diagnose the root cause immediately.]"
-			} else if n := a.consecutiveBashProbeCount() + 1; (n >= 3 && !a.session.verification().wrote) || (n >= 5 && n%3 == 2) {
+			} else if n := a.consecutiveBashProbeCount() + 1; (n >= 3 && !a.session.Verification().Wrote) || (n >= 5 && n%3 == 2) {
 				if a.hasCouncil() {
 					shotNote = fmt.Sprintf("\n[runtime note: %d shell probes without advancing deliverables (no write_file/screenshot/council/brother). Stop probing — ask council for the exact fix if stuck, or call brother for research/spec and write the real deliverables now.]", n)
 				} else {
@@ -485,7 +486,7 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 			} else if isShellFileRead(input) {
 				shotNote = "\n[tip: use read_file(path, offset, limit) or grep/glob instead of bash for reading/searching files — instant and parallel, no cd needed.]"
 			}
-		} else if isWriteTool(tc.Function.Name) && tc.Function.Name != toolDelegate {
+		} else if session.IsWriteTool(tc.Function.Name) && tc.Function.Name != session.ToolDelegate {
 			if a.writeFailDue(out) {
 				shotNote = "\n[runtime note: 2 consecutive edits failed syntax/build checks. Stop piecemeal guessing — either fix all mismatched symbols in one clean edit after reading the exact error, or call delegate_file (single file) / brother (multi-file) with the exact error.]"
 			}
@@ -498,8 +499,8 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 			if isBrotherTool(tc.Function.Name) && brotherStopRe.MatchString(out) && !strings.Contains(out, "NOT YET") {
 				shotNote += "\n[runtime: " + brotherStopNote + "]"
 			} else if (strings.Contains(out, "NOT YET") || strings.Contains(out, "FAIL")) &&
-				a.hasTool(toolDelegate) && !a.watch.brotherDown() &&
-				a.judgeCount(func(n string) bool { return n == toolDelegate }) < delegateBudget {
+				a.hasTool(session.ToolDelegate) && !a.watch.brotherDown() &&
+				a.judgeCount(func(n string) bool { return n == session.ToolDelegate }) < delegateBudget {
 				shotNote += "\n[quality nudge: if the 3D geometry is already built and this rejection is CSS/HUD overlap, camera angle/framing, lighting/shadows, tabletop texture, or material roughness/color -> fix ALL of them in ONE batched edit reply (~10s) and re-screenshot (do NOT rewrite a >300-line file whole via delegate_file or it may time out); ONLY call delegate_file if the rejection cites fundamentally broken or missing 3D geometry.]"
 			}
 		}
@@ -521,7 +522,7 @@ func isShellFileRead(input json.RawMessage) bool {
 	if json.Unmarshal(input, &args) != nil {
 		return false
 	}
-	cmd := strings.TrimSpace(argString(args, "command"))
+	cmd := strings.TrimSpace(session.ArgString(args, "command"))
 	if strings.Contains(cmd, "go test") || strings.Contains(cmd, "npm test") || strings.Contains(cmd, "pytest") {
 		return false
 	}
@@ -538,12 +539,12 @@ func (a *Agent) consecutiveBashFailCount() int {
 	if a.session == nil {
 		return 0
 	}
-	runs := sessionRuns(a.session)
+	runs := session.Runs(a.session)
 	if len(runs) == 0 {
 		return 0
 	}
 	n := 0
-	for i := len(a.session.Messages) - 1; i > runs[len(runs)-1].start; i-- {
+	for i := len(a.session.Messages) - 1; i > runs[len(runs)-1].Start; i-- {
 		m := a.session.Messages[i]
 		if m.Role != "tool" {
 			continue
@@ -570,17 +571,17 @@ func (a *Agent) consecutiveBashProbeCount() int {
 	if a.session == nil {
 		return 0
 	}
-	runs := sessionRuns(a.session)
+	runs := session.Runs(a.session)
 	if len(runs) == 0 {
 		return 0
 	}
 	n := 0
-	for i := len(a.session.Messages) - 1; i > runs[len(runs)-1].start; i-- {
+	for i := len(a.session.Messages) - 1; i > runs[len(runs)-1].Start; i-- {
 		m := a.session.Messages[i]
 		if m.Role != "tool" {
 			continue
 		}
-		if isWriteTool(m.ToolName) || m.ToolName == "screenshot" || isCouncilTool(m.ToolName) || isBrotherTool(m.ToolName) {
+		if session.IsWriteTool(m.ToolName) || m.ToolName == "screenshot" || isCouncilTool(m.ToolName) || isBrotherTool(m.ToolName) {
 			break
 		}
 		if m.ToolName == toolExec {
@@ -596,12 +597,12 @@ func (a *Agent) consecutiveBrokenShotCount() int {
 	if a.session == nil {
 		return 0
 	}
-	runs := sessionRuns(a.session)
+	runs := session.Runs(a.session)
 	if len(runs) == 0 {
 		return 0
 	}
 	n := 0
-	for i := len(a.session.Messages) - 1; i > runs[len(runs)-1].start; i-- {
+	for i := len(a.session.Messages) - 1; i > runs[len(runs)-1].Start; i-- {
 		m := a.session.Messages[i]
 		if m.Role != "tool" {
 			continue
@@ -629,7 +630,7 @@ func (a *Agent) visualRun() bool {
 	if a.session == nil {
 		return false
 	}
-	changed, _ := a.session.visualChange(a.settings.Review.Contract)
+	changed, _ := visualChange(a.session, a.settings.Review.Contract)
 	return changed
 }
 
@@ -652,15 +653,15 @@ func (a *Agent) judgeCount(is func(string) bool) int {
 	if a.session == nil {
 		return 0
 	}
-	runs := sessionRuns(a.session)
+	runs := session.Runs(a.session)
 	if len(runs) == 0 {
 		return 0
 	}
-	uses := toolUses(a.session)
+	uses := session.ToolUses(a.session)
 	n := 0
-	for i := runs[len(runs)-1].start + 1; i < len(a.session.Messages); i++ {
+	for i := runs[len(runs)-1].Start + 1; i < len(a.session.Messages); i++ {
 		m := a.session.Messages[i]
-		if m.Role == "tool" && !m.ToolFailed && is(uses[m.ToolCallID].name) && !councilUnanswered(m) {
+		if m.Role == "tool" && !m.ToolFailed && is(uses[m.ToolCallID].Name) && !councilUnanswered(m) {
 			n++
 		}
 	}
@@ -672,18 +673,18 @@ func (a *Agent) councilCount() int {
 	if a.session == nil {
 		return 0
 	}
-	runs := sessionRuns(a.session)
+	runs := session.Runs(a.session)
 	if len(runs) == 0 {
 		return 0
 	}
-	uses := toolUses(a.session)
+	uses := session.ToolUses(a.session)
 	n := 0
-	for i := runs[len(runs)-1].start + 1; i < len(a.session.Messages); i++ {
+	for i := runs[len(runs)-1].Start + 1; i < len(a.session.Messages); i++ {
 		m := a.session.Messages[i]
 		if m.Role != "tool" || m.ToolFailed {
 			continue
 		}
-		if u := uses[m.ToolCallID]; isCouncilTool(u.name) && !councilUnanswered(m) {
+		if u := uses[m.ToolCallID]; isCouncilTool(u.Name) && !councilUnanswered(m) {
 			n++
 		}
 	}

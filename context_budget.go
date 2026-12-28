@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/atakang7/axon/v2/internal/model"
+	"github.com/atakang7/axon/v2/internal/session"
 )
 
 // HardContextLimit is the main agent's default input budget in estimated
@@ -81,13 +82,13 @@ func (a *Agent) ensureContextBudget(ctx context.Context, tools []Tool) error {
 	// measure once: measuring renders the whole view.
 	for target := contextTarget(hard); n > target; {
 		gap, folded := n-target, false
-		for _, r := range closedRuns(a.session) {
+		for _, r := range session.ClosedRuns(a.session) {
 			if gap <= 0 {
 				break
 			}
-			if a.session.foldRun(r) {
+			if a.session.FoldRun(r) {
 				folded = true
-				gap -= contextTokens(runBytes(a.session, r))
+				gap -= session.ContextTokens(runBytes(a.session, r))
 			}
 		}
 		if !folded && !a.foldOldestStep() {
@@ -132,22 +133,22 @@ func (a *Agent) clearance() int {
 // clearOldResults clears tool results until the context is about lowWater:
 // copies made stale by a later read or edit of the same file first, then the
 // oldest. A cleared write also loses its body in the call (the file on disk
-// has it), which is most of what writing a new file costs. The newest tailKeep
+// has it), which is most of what writing a new file costs. The newest session.TailKeep
 // messages, small results and unresolved failures stay. It returns how many it
 // cleared.
 func (a *Agent) clearOldResults(tokens, lowWater int) int {
 	s := a.session
-	uses := toolUses(s)
+	uses := session.ToolUses(s)
 	callBytes := map[string]int{} // what clearing takes out of each call
 	for _, m := range s.Messages {
 		for _, tc := range m.ToolCalls {
-			callBytes[tc.ID] = len(tc.Function.Arguments) - len(stubCallArgs(tc).Function.Arguments)
+			callBytes[tc.ID] = len(tc.Function.Arguments) - len(session.StubCallArgs(tc).Function.Arguments)
 		}
 	}
-	stale := staleResults(s) // already one line in the view: clearing gains nothing
+	stale := session.StaleResults(s) // already one line in the view: clearing gains nothing
 	weight := func(m Msg) int { return len(m.Content) + callBytes[m.ToolCallID] }
-	failures := unresolvedToolFailures(s)
-	end := len(s.Messages) - tailKeep
+	failures := session.UnresolvedToolFailures(s)
+	end := len(s.Messages) - session.TailKeep
 	superseded := map[int]bool{}
 	last := map[string]int{} // path -> index of the newest read of it
 	for i, m := range s.Messages {
@@ -155,12 +156,12 @@ func (a *Agent) clearOldResults(tokens, lowWater int) int {
 			continue
 		}
 		u := uses[m.ToolCallID]
-		for _, p := range writePaths(u) {
+		for _, p := range session.WritePaths(u) {
 			if j, ok := last[p]; ok {
 				superseded[j] = true
 			}
 		}
-		for _, p := range readPaths(u) {
+		for _, p := range session.ReadPaths(u) {
 			if j, ok := last[p]; ok {
 				superseded[j] = true
 			}
@@ -185,15 +186,15 @@ func (a *Agent) clearOldResults(tokens, lowWater int) int {
 		m := s.Messages[i]
 		if s.Park(m.ID, "", "cleared: context over the input budget") == nil {
 			cleared++
-			tokens -= contextTokens(weight(m))
+			tokens -= session.ContextTokens(weight(m))
 		}
 	}
 	return cleared
 }
 
-func runBytes(s *Session, r run) int {
+func runBytes(s *Session, r session.Run) int {
 	n := 0
-	for _, m := range s.Messages[r.start:r.end] {
+	for _, m := range s.Messages[r.Start:r.End] {
 		n += len(m.Content)
 		for _, tc := range m.ToolCalls {
 			n += len(tc.Function.Arguments)
@@ -210,8 +211,8 @@ func (a *Agent) persistContext(ctx context.Context, before, after int) {
 // foldOldestStep folds the oldest finished step of the open run, the newest
 // finished one included; used only under budget pressure.
 func (a *Agent) foldOldestStep() bool {
-	for _, st := range openRunSteps(a.session, toolUses(a.session)) {
-		if a.session.foldStep(st) {
+	for _, st := range session.OpenRunSteps(a.session, session.ToolUses(a.session)) {
+		if a.session.FoldStep(st) {
 			return true
 		}
 	}

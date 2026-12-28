@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/atakang7/axon/v2/internal/letters"
+	"github.com/atakang7/axon/v2/internal/session"
 )
 
 // Roles: who decides what. The goal is the user's satisfaction, reached as
@@ -112,7 +113,7 @@ func (a *Agent) frontierContext(includeReq, includeContract, includeFiles bool) 
 	var b strings.Builder
 	if includeReq {
 		for i := len(a.session.Messages) - 1; i >= 0; i-- {
-			if a.session.Messages[i].Role == "user" && !harnessNote(a.session.Messages[i].Content) {
+			if a.session.Messages[i].Role == "user" && !session.HarnessNote(a.session.Messages[i].Content) {
 				req := strings.TrimSpace(a.session.Messages[i].Content)
 				if req != "" {
 					if len(req) > 1800 {
@@ -199,7 +200,7 @@ func (a *Agent) routeBrother(name string, input json.RawMessage) json.RawMessage
 		return input
 	}
 	pendingShot := a.unreviewedShotPath()
-	hasBuilt := pendingShot != "" || (a.session != nil && a.session.verification().wrote)
+	hasBuilt := pendingShot != "" || (a.session != nil && a.session.Verification().Wrote)
 	if sentImage(args) && hasBuilt {
 		ensureRealImageArtifact(args, pendingShot)
 		// Brother runs in a persistent ChatGPT Web thread whose multi-file
@@ -305,20 +306,20 @@ func judgesPass(said string) bool {
 	return !judgeFail.MatchString(noFail.ReplaceAllString(said, "")) && judgePassW.MatchString(said)
 }
 
-func (s *Session) reviewState() reviewState {
+func reviewOf(s *Session) reviewState {
 	var st reviewState
-	runs := sessionRuns(s)
+	runs := session.Runs(s)
 	if len(runs) == 0 {
 		return st
 	}
 	r := runs[len(runs)-1]
-	uses := toolUses(s)
+	uses := session.ToolUses(s)
 	last := -1
-	for i := r.start + 1; i < len(s.Messages); i++ {
+	for i := r.Start + 1; i < len(s.Messages); i++ {
 		m := s.Messages[i]
 		u := uses[m.ToolCallID]
-		if m.Role == "tool" && !m.ToolFailed && isWriteTool(u.name) {
-			for _, p := range writtenPaths(json.RawMessage(u.raw)) {
+		if m.Role == "tool" && !m.ToolFailed && session.IsWriteTool(u.Name) {
+			for _, p := range writtenPaths(json.RawMessage(u.Raw)) {
 				if isVisualPath(p) {
 					last = i
 				}
@@ -335,7 +336,7 @@ func (s *Session) reviewState() reviewState {
 		if m.Role != "tool" || m.ToolFailed {
 			continue
 		}
-		if isShotTool(u.name) {
+		if isShotTool(u.Name) {
 			for _, p := range shotPath.FindAllString(m.Content, -1) {
 				p = strings.ReplaceAll(p, `\\`, `\`)
 				if fileExists(p) {
@@ -344,15 +345,15 @@ func (s *Session) reviewState() reviewState {
 				}
 			}
 		}
-		if councilUnanswered(m) || !sentImage(u.args) {
+		if councilUnanswered(m) || !sentImage(u.Args) {
 			continue
 		}
 		switch {
-		case isBrotherTool(u.name):
+		case isBrotherTool(u.Name):
 			st.tasted = true
 			st.tasteSaid = m.Content
 			st.tasteYes = tasteGood.MatchString(m.Content) && !notYet.MatchString(m.Content)
-		case isCouncilTool(u.name):
+		case isCouncilTool(u.Name):
 			st.judged = true
 			st.judgeSaid = m.Content
 			st.judgePass = judgesPass(m.Content)
@@ -429,14 +430,14 @@ const driftEvery = 16
 var shotPath = regexp.MustCompile(`(?i)(?:[A-Z]:[\\/]|/)[^\s"'<>|*?]+\.(?:png|jpe?g|webp)`)
 
 // latestShots finds the newest screenshot paths the run produced or sent.
-func (s *Session) latestShots(n int) []string {
-	runs := sessionRuns(s)
+func latestShots(s *Session, n int) []string {
+	runs := session.Runs(s)
 	if len(runs) == 0 {
 		return nil
 	}
 	r := runs[len(runs)-1]
 	var out []string
-	for i := len(s.Messages) - 1; i > r.start && len(out) < n; i-- {
+	for i := len(s.Messages) - 1; i > r.Start && len(out) < n; i-- {
 		m := s.Messages[i]
 		if m.Role != "tool" || m.ToolFailed {
 			continue
@@ -453,21 +454,21 @@ func (s *Session) latestShots(n int) []string {
 
 // runWrites lists the paths the open run wrote, in order, and how many
 // successful write calls it made.
-func (s *Session) runWrites() ([]string, int) {
-	runs := sessionRuns(s)
+func runWrites(s *Session) ([]string, int) {
+	runs := session.Runs(s)
 	if len(runs) == 0 {
 		return nil, 0
 	}
 	r := runs[len(runs)-1]
-	uses := toolUses(s)
+	uses := session.ToolUses(s)
 	var paths []string
 	n := 0
-	for i := r.start + 1; i < len(s.Messages); i++ {
+	for i := r.Start + 1; i < len(s.Messages); i++ {
 		m := s.Messages[i]
 		u := uses[m.ToolCallID]
-		if m.Role == "tool" && !m.ToolFailed && isWriteTool(u.name) {
+		if m.Role == "tool" && !m.ToolFailed && session.IsWriteTool(u.Name) {
 			n++
-			for _, p := range writtenPaths(json.RawMessage(u.raw)) {
+			for _, p := range writtenPaths(json.RawMessage(u.Raw)) {
 				if !slices.Contains(paths, p) {
 					paths = append(paths, p)
 				}
@@ -479,23 +480,23 @@ func (s *Session) runWrites() ([]string, int) {
 
 // writesSinceBrother returns how many successful file writes happened after
 // the last answered brother call in the open run (or a large number if none).
-func (s *Session) writesSinceBrother() int {
-	runs := sessionRuns(s)
+func writesSinceBrother(s *Session) int {
+	runs := session.Runs(s)
 	if len(runs) == 0 {
 		return 1 << 20
 	}
-	uses := toolUses(s)
+	uses := session.ToolUses(s)
 	writes := 0
-	for i := len(s.Messages) - 1; i > runs[len(runs)-1].start; i-- {
+	for i := len(s.Messages) - 1; i > runs[len(runs)-1].Start; i-- {
 		m := s.Messages[i]
 		if m.Role != "tool" || m.ToolFailed {
 			continue
 		}
 		u := uses[m.ToolCallID]
-		if isBrotherTool(u.name) && !councilUnanswered(m) {
+		if isBrotherTool(u.Name) && !councilUnanswered(m) {
 			return writes
 		}
-		if isWriteTool(u.name) {
+		if session.IsWriteTool(u.Name) {
 			writes++
 		}
 	}
@@ -512,29 +513,29 @@ func (a *Agent) driftCheck(ctx context.Context, lastAt *int) string {
 	brother := a.brotherTool()
 	// Only work people look at drifts in taste; plain code has its tests, and
 	// the question there only widens the task and holds brother's chat.
-	if brother == "" || a.session == nil || !a.session.reviewState().changed {
+	if brother == "" || a.session == nil || !reviewOf(a.session).changed {
 		return ""
 	}
-	paths, n := a.session.runWrites()
+	paths, n := runWrites(a.session)
 	if n-*lastAt < driftEvery {
 		return ""
 	}
 	// If brother already gave feedback within the last 2 writes (e.g. just
 	// reviewed a screenshot), skip redundant driftCheck and advance lastAt.
-	if a.session.writesSinceBrother() <= 2 {
+	if writesSinceBrother(a.session) <= 2 {
 		*lastAt = n
 		return ""
 	}
 	*lastAt = n
-	runs := sessionRuns(a.session)
+	runs := session.Runs(a.session)
 	ask := ""
 	if len(runs) > 0 {
-		ask = a.session.Messages[runs[len(runs)-1].start].Content
+		ask = a.session.Messages[runs[len(runs)-1].Start].Content
 	}
 	if len(paths) > 15 {
 		paths = paths[len(paths)-15:]
 	}
-	artifacts := a.session.latestShots(2)
+	artifacts := latestShots(a.session, 2)
 	prompt := "Hey, quick pause, this isn't a review. Here's what I asked for:\n" + letters.Line(ask, 1500) +
 		"\n\nWhere we are: we've touched " + strings.Join(paths, ", ") + ", and the newest screenshots are attached." +
 		"\nTake a breath and think about it as me at my best. Forget what's already built and what's easy: what's the one thing this should be driving toward right now, the thing that would make it genuinely brilliant? Just give me that in one sentence."

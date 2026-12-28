@@ -2,7 +2,8 @@ package axon
 
 import (
 	"fmt"
-	"strings"
+
+	"github.com/atakang7/axon/v2/internal/session"
 )
 
 // A model that does not trust its context reads the same text again: a traced
@@ -18,24 +19,14 @@ func (a *Agent) dedupRead(m Msg) Msg {
 	if m.Role != "tool" || m.ToolName != toolRead || m.ToolFailed || len(m.Content) < minDedupBytes {
 		return m
 	}
-	for _, v := range a.session.contextView(a.settings.Pruner.ContextWindow()) {
+	for _, v := range a.session.ContextView(a.settings.Pruner.ContextWindow()) {
 		if v.Role != "tool" || v.ToolName != toolRead || v.ID == "" {
 			continue
 		}
-		if stripBlockID(v.Content) == m.Content {
+		if session.StripBlockID(v.Content) == m.Content {
 			m.Content = fmt.Sprintf("[unchanged: the same text is block #%s, still in your context in full. Use it from there; nothing was added.]", v.ID)
 			return m
 		}
 	}
 	return m
-}
-
-// stripBlockID removes the "[#m12]\n" prefix the loop puts on results.
-func stripBlockID(content string) string {
-	if strings.HasPrefix(content, "[#") {
-		if i := strings.Index(content, "]\n"); i > 0 && i < 16 {
-			return content[i+2:]
-		}
-	}
-	return content
 }

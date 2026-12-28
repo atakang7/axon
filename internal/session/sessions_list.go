@@ -1,13 +1,14 @@
-package axon
+package session
 
 import (
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"sort"
 	"sync"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/settings"
 )
 
 // sessions_list.go — enumerating saved sessions so an embedder can offer a
@@ -15,9 +16,9 @@ import (
 // fields needed to present a choice, so a directory with hundreds of large
 // sessions stays cheap to scan.
 
-// SessionMeta is the lightweight description of one saved session, enough to
+// Meta is the lightweight description of one saved session, enough to
 // list and pick without paying to unmarshal the whole transcript.
-type SessionMeta struct {
+type Meta struct {
 	ID        string    `json:"id"`
 	Cwd       string    `json:"cwd,omitempty"`
 	StartedAt time.Time `json:"started_at"`
@@ -38,7 +39,7 @@ type sessionHeader struct {
 	Turn      int       `json:"turn,omitempty"`
 }
 
-// ListSessions scans dir for session files and returns their metadata, newest
+// List scans dir for session files and returns their metadata, newest
 // first. dir should be the sessions directory (the parent of the *.json
 // files); an empty dir resolves to the default location.
 //
@@ -46,9 +47,9 @@ type sessionHeader struct {
 // whole call: one corrupt session should not hide the rest. The current
 // session, when currentPath is non-empty, is still listed but flagged Current
 // so a switcher can render it distinctly.
-func ListSessions(dir, currentPath string) []SessionMeta {
+func List(dir, currentPath string) []Meta {
 	if dir == "" {
-		dir = filepath.Join(SessionConfig{}.Root(), "sessions")
+		dir = filepath.Join(settings.SessionConfig{}.Root(), "sessions")
 	}
 
 	entries, err := os.ReadDir(dir)
@@ -56,7 +57,7 @@ func ListSessions(dir, currentPath string) []SessionMeta {
 		return nil
 	}
 
-	var metas []SessionMeta
+	var metas []Meta
 	for _, e := range entries {
 		if e.IsDir() {
 			continue
@@ -77,7 +78,7 @@ func ListSessions(dir, currentPath string) []SessionMeta {
 			continue
 		}
 
-		m := SessionMeta{
+		m := Meta{
 			ID:        h.ID,
 			Cwd:       h.Cwd,
 			StartedAt: h.StartedAt,
@@ -124,50 +125,4 @@ func cachedHeader(full string, info os.FileInfo) (sessionHeader, bool) {
 		headerCache.Store(full, headerEntry{info.ModTime(), info.Size(), h, ok})
 	}
 	return h, ok
-}
-
-// errSessionLoad is returned by SwitchSession when a target session file could
-// not be loaded. It is wrapped so callers can distinguish it with errors.Is.
-var errSessionLoad = errors.New("this talk could not be opened now")
-
-// SwitchSession replaces the agent's current session with the one stored at
-// path, rebinding the built-in tools to the new session and rebuilding the
-// system prompt from the agent's role text. Background shells are killed, since
-// they belong to the session being left.
-//
-// A path that does not exist or cannot be parsed starts a fresh session at that
-// path instead, so a switch to a not-yet-existing file is treated as "begin a
-// new session there" rather than an error. One that is there but cannot be
-// read now is an error: the agent stays in its session, and trying again helps.
-func (a *Agent) SwitchSession(path string) error {
-	if path == "" {
-		return errors.New("agent: SwitchSession requires a path")
-	}
-
-	// A talk that can't be saved now is only here: keep it until it can be.
-	if a.unsaved.Load() && a.session.Save() != nil {
-		if a.owed == nil {
-			a.owed = map[string]*Session{}
-		}
-		a.owed[a.session.Path()] = a.session
-	}
-	sess, held := a.owed[path]
-	if !held {
-		var err error
-		if sess, err = loadOrCreateSession(path); err != nil {
-			return err
-		}
-	}
-	delete(a.owed, path)
-	a.unsaved.Store(held)
-
-	a.endCommands()
-	a.titleCh = nil // that name is for the talk being left
-
-	a.session = sess
-	a.initSessionMessages()
-
-	a.rebindTools()
-
-	return nil
 }

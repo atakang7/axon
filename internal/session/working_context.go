@@ -1,4 +1,4 @@
-package axon
+package session
 
 import (
 	"encoding/json"
@@ -7,14 +7,16 @@ import (
 	"strings"
 
 	"github.com/atakang7/axon/v2/internal/letters"
+	"github.com/atakang7/axon/v2/internal/model"
+	"github.com/atakang7/axon/v2/internal/tools"
 )
 
 // Working context: see WORKING_CONTEXT.md. Everything here derives a smaller
 // view of an immutable log; nothing rewrites Session.Messages.
 
-// tailKeep is how many of the newest messages are always shown as they are.
+// TailKeep is how many of the newest messages are always shown as they are.
 // The model is answering from them right now.
-const tailKeep = 6
+const TailKeep = 6
 
 // RunNote is the persisted state of one run, keyed by its user message ID.
 type RunNote struct {
@@ -25,64 +27,64 @@ type RunNote struct {
 	Summary string `json:"summary,omitempty"`
 }
 
-// run is one user message and the agent work that answered it, as the
+// Run is one user message and the agent work that answered it, as the
 // half-open index range [start, end) of Session.Messages.
-type run struct{ start, end int }
+type Run struct{ Start, End int }
 
 // Harness messages the loop adds as user turns mid-run (a late brother answer,
 // a background delegate_file landing). They are not the user's request: they
 // neither start a run nor stand in for the request.
 const (
-	brotherArrivedNote = "Brother's answer just arrived"
-	delegateLandedNote = "[delegate_file finished in the background]"
+	BrotherArrivedNote = "Brother's answer just arrived"
+	DelegateLandedNote = "[delegate_file finished in the background]"
 )
 
-func harnessNote(content string) bool {
-	return strings.HasPrefix(content, brotherArrivedNote) || strings.HasPrefix(content, delegateLandedNote)
+func HarnessNote(content string) bool {
+	return strings.HasPrefix(content, BrotherArrivedNote) || strings.HasPrefix(content, DelegateLandedNote)
 }
 
-func sessionRuns(s *Session) []run {
-	var runs []run
+func Runs(s *Session) []Run {
+	var runs []Run
 	for i, m := range s.Messages {
-		if m.Role != "user" || harnessNote(m.Content) {
+		if m.Role != "user" || HarnessNote(m.Content) {
 			continue
 		}
 		if n := len(runs); n > 0 {
-			runs[n-1].end = i
+			runs[n-1].End = i
 		}
-		runs = append(runs, run{start: i, end: len(s.Messages)})
+		runs = append(runs, Run{Start: i, End: len(s.Messages)})
 	}
 	return runs
 }
 
-// closedRuns are the runs a later user message has finished. They never
+// ClosedRuns are the runs a later user message has finished. They never
 // change again, which is what makes folding and noting them safe at any time.
-func closedRuns(s *Session) []run {
-	runs := sessionRuns(s)
+func ClosedRuns(s *Session) []Run {
+	runs := Runs(s)
 	if len(runs) == 0 {
 		return nil
 	}
 	return runs[:len(runs)-1]
 }
 
-func (s *Session) runNote(r run) *RunNote {
-	id := s.Messages[r.start].ID
+func (s *Session) runNote(r Run) *RunNote {
+	id := s.Messages[r.Start].ID
 	if id == "" || s.Runs == nil {
 		return nil
 	}
 	return s.Runs[id]
 }
 
-func (s *Session) runFolded(r run) bool {
+func (s *Session) runFolded(r Run) bool {
 	n := s.runNote(r)
 	return n != nil && n.Folded
 }
 
 // foldRun marks a closed run as folded. Folding is monotonic: nothing unfolds
 // a run, so the provider's cached prompt prefix stays stable.
-func (s *Session) foldRun(r run) bool {
-	id := s.Messages[r.start].ID
-	if id == "" || r.end >= len(s.Messages) || s.runFolded(r) {
+func (s *Session) FoldRun(r Run) bool {
+	id := s.Messages[r.Start].ID
+	if id == "" || r.End >= len(s.Messages) || s.runFolded(r) {
 		return false
 	}
 	if s.Runs == nil {
@@ -99,27 +101,27 @@ func (s *Session) foldRun(r run) bool {
 // Stale cache entries
 // ---------------------------------------------------------------------------
 
-type toolUse struct {
-	name string
-	args map[string]any
-	raw  string
+type ToolUse struct {
+	Name string
+	Args map[string]any
+	Raw  string
 }
 
-// toolUses maps each call's id to what it asked for; callers only read it.
+// ToolUses maps each call's id to what it asked for; callers only read it.
 // A call is parsed once: every request asks for the whole session several
 // times.
-func toolUses(s *Session) map[string]toolUse {
+func ToolUses(s *Session) map[string]ToolUse {
 	s.usesMu.Lock()
 	defer s.usesMu.Unlock()
-	uses := make(map[string]toolUse, len(s.uses)+1)
+	uses := make(map[string]ToolUse, len(s.uses)+1)
 	for _, m := range s.Messages {
 		for _, tc := range m.ToolCalls {
 			u, ok := s.uses[tc.ID]
-			if !ok || u.raw != tc.Function.Arguments {
-				u = toolUse{raw: tc.Function.Arguments}
-				_ = json.Unmarshal([]byte(u.raw), &u.args)
+			if !ok || u.Raw != tc.Function.Arguments {
+				u = ToolUse{Raw: tc.Function.Arguments}
+				_ = json.Unmarshal([]byte(u.Raw), &u.Args)
 			}
-			u.name = tc.Function.Name
+			u.Name = tc.Function.Name
 			uses[tc.ID] = u
 		}
 	}
@@ -127,21 +129,21 @@ func toolUses(s *Session) map[string]toolUse {
 	return uses
 }
 
-func argString(args map[string]any, key string) string {
+func ArgString(args map[string]any, key string) string {
 	v, _ := args[key].(string)
 	return v
 }
 
-// readPaths lists the files one read call covered.
-func readPaths(u toolUse) []string {
-	if p := argString(u.args, "path"); p != "" {
+// ReadPaths lists the files one read call covered.
+func ReadPaths(u ToolUse) []string {
+	if p := ArgString(u.Args, "path"); p != "" {
 		return []string{p}
 	}
-	files, _ := u.args["files"].([]any)
+	files, _ := u.Args["files"].([]any)
 	var out []string
 	for _, f := range files {
 		if obj, ok := f.(map[string]any); ok {
-			if p := argString(obj, "path"); p != "" {
+			if p := ArgString(obj, "path"); p != "" {
 				out = append(out, p)
 			}
 		}
@@ -149,11 +151,11 @@ func readPaths(u toolUse) []string {
 	return out
 }
 
-// writePaths lists the files one write call changed: its path, and the path
+// WritePaths lists the files one write call changed: its path, and the path
 // of each of its edits (an edit without one changes the call's path).
-func writePaths(u toolUse) []string {
-	top := argString(u.args, "path")
-	edits, _ := u.args["edits"].([]any)
+func WritePaths(u ToolUse) []string {
+	top := ArgString(u.Args, "path")
+	edits, _ := u.Args["edits"].([]any)
 	if len(edits) == 0 {
 		return []string{top}
 	}
@@ -161,8 +163,8 @@ func writePaths(u toolUse) []string {
 	seen := map[string]bool{}
 	for _, e := range edits {
 		p := top
-		if obj, ok := e.(map[string]any); ok && argString(obj, "path") != "" {
-			p = argString(obj, "path")
+		if obj, ok := e.(map[string]any); ok && ArgString(obj, "path") != "" {
+			p = ArgString(obj, "path")
 		}
 		if p != "" && !seen[p] {
 			seen[p] = true
@@ -175,20 +177,20 @@ func writePaths(u toolUse) []string {
 // repeatKey identifies a call whose newer repetition makes an older result
 // redundant: the same single-file read with the same range, or the same
 // command or search run again.
-func repeatKey(u toolUse) string {
-	switch u.name {
-	case toolRead:
-		if argString(u.args, "path") == "" {
+func repeatKey(u ToolUse) string {
+	switch u.Name {
+	case tools.Read:
+		if ArgString(u.Args, "path") == "" {
 			return ""
 		}
-		return "read\x00" + canonicalJSON(u.args)
-	case toolExec:
-		if b, _ := u.args["run_in_background"].(bool); b {
+		return "read\x00" + canonicalJSON(u.Args)
+	case tools.Exec:
+		if b, _ := u.Args["run_in_background"].(bool); b {
 			return ""
 		}
-		return "exec\x00" + argString(u.args, "command") + "\x00" + argString(u.args, "dir")
-	case toolSearch:
-		return "search\x00" + canonicalJSON(u.args)
+		return "exec\x00" + ArgString(u.Args, "command") + "\x00" + ArgString(u.Args, "dir")
+	case tools.Search:
+		return "search\x00" + canonicalJSON(u.Args)
 	}
 	return ""
 }
@@ -198,7 +200,7 @@ func canonicalJSON(v map[string]any) string {
 	return string(b)
 }
 
-// staleResults maps message index to the stub that replaces a tool result
+// StaleResults maps message index to the stub that replaces a tool result
 // whose content a newer message has made redundant. Only the result is
 // replaced; its call stays, so call/result pairing is untouched.
 //
@@ -212,12 +214,12 @@ func canonicalJSON(v map[string]any) string {
 // request after it paid the whole context again. Budget pressure in the open
 // run is the checkpoint's job, which rewrites once, not on every request.
 // The tail, unresolved failures and parked blocks are left alone.
-func staleResults(s *Session) map[int]string {
-	uses := toolUses(s)
-	failures := unresolvedToolFailures(s)
+func StaleResults(s *Session) map[int]string {
+	uses := ToolUses(s)
+	failures := UnresolvedToolFailures(s)
 	openStart := len(s.Messages)
-	if runs := sessionRuns(s); len(runs) > 0 {
-		openStart = runs[len(runs)-1].start
+	if runs := Runs(s); len(runs) > 0 {
+		openStart = runs[len(runs)-1].Start
 	}
 	stale := map[int]string{}
 	newer := map[string]string{}   // repeatKey -> id of the newest result
@@ -231,11 +233,11 @@ func staleResults(s *Session) map[int]string {
 		if !ok {
 			continue
 		}
-		eligible := i < openStart && i < len(s.Messages)-tailKeep && m.ID != "" && !m.Parked && !failures[m.ID] && !m.ToolFailed
+		eligible := i < openStart && i < len(s.Messages)-TailKeep && m.ID != "" && !m.Parked && !failures[m.ID] && !m.ToolFailed
 		if key := repeatKey(u); key != "" {
 			if id, seen := newer[key]; seen {
 				if eligible {
-					stale[i] = fmt.Sprintf("[#%s superseded by #%s, the same %s run again]", m.ID, id, u.name)
+					stale[i] = fmt.Sprintf("[#%s superseded by #%s, the same %s run again]", m.ID, id, u.Name)
 					continue
 				}
 			} else if !m.ToolFailed && m.ID != "" {
@@ -243,17 +245,17 @@ func staleResults(s *Session) map[int]string {
 			}
 		}
 		switch {
-		case isWriteTool(u.name):
+		case IsWriteTool(u.Name):
 			if !m.ToolFailed {
-				for _, p := range writePaths(u) {
+				for _, p := range WritePaths(u) {
 					written[p] = m.ID
 				}
 			}
-		case u.name == toolRead:
+		case u.Name == tools.Read:
 			if !eligible || i >= openStart {
 				continue
 			}
-			paths := readPaths(u)
+			paths := ReadPaths(u)
 			var by []string
 			for _, p := range paths {
 				if id, ok := written[p]; ok {
@@ -272,18 +274,18 @@ func staleResults(s *Session) map[int]string {
 // stubWriteArgs drops the full file body from a write call in a closed run.
 // The file on disk is the record; keeping its body in every later request is
 // paying for the same bytes twice.
-// stubCallArgs is a call whose result is cleared, shown without its bulk:
+// StubCallArgs is a call whose result is cleared, shown without its bulk:
 // a write's body, or the tail of a long command (a heredoc that wrote a
 // script, say).
-func stubCallArgs(tc ToolCall) ToolCall {
-	if tc.Function.Name != toolExec || len(tc.Function.Arguments) < 600 {
+func StubCallArgs(tc model.ToolCall) model.ToolCall {
+	if tc.Function.Name != tools.Exec || len(tc.Function.Arguments) < 600 {
 		return stubWriteArgs(tc)
 	}
 	var args map[string]any
 	if json.Unmarshal([]byte(tc.Function.Arguments), &args) != nil {
 		return tc
 	}
-	if cmd := argString(args, "command"); len(cmd) > 400 {
+	if cmd := ArgString(args, "command"); len(cmd) > 400 {
 		args["command"] = letters.Short(cmd, 300) + fmt.Sprintf(" … [%d characters]", len([]rune(cmd)))
 	}
 	b, _ := json.Marshal(args)
@@ -291,8 +293,8 @@ func stubCallArgs(tc ToolCall) ToolCall {
 	return tc
 }
 
-func stubWriteArgs(tc ToolCall) ToolCall {
-	if !isWriteTool(tc.Function.Name) || len(tc.Function.Arguments) < 600 {
+func stubWriteArgs(tc model.ToolCall) model.ToolCall {
+	if !IsWriteTool(tc.Function.Name) || len(tc.Function.Arguments) < 600 {
 		return tc
 	}
 	var args map[string]any
@@ -303,7 +305,7 @@ func stubWriteArgs(tc ToolCall) ToolCall {
 		for _, e := range edits {
 			if m, ok := e.(map[string]any); ok {
 				for _, key := range []string{"content", "old_str"} {
-					if v := argString(m, key); len(v) > 200 {
+					if v := ArgString(m, key); len(v) > 200 {
 						m[key] = fmt.Sprintf("[%d characters]", len([]rune(v)))
 					}
 				}
@@ -311,11 +313,11 @@ func stubWriteArgs(tc ToolCall) ToolCall {
 		}
 	}
 	if _, ok := args["content"]; ok {
-		content := argString(args, "content")
-		args["content"] = fmt.Sprintf("[%d characters written to %s; the file on disk is the source of truth]", len([]rune(content)), argString(args, "path"))
+		content := ArgString(args, "content")
+		args["content"] = fmt.Sprintf("[%d characters written to %s; the file on disk is the source of truth]", len([]rune(content)), ArgString(args, "path"))
 	}
 	for _, key := range []string{"old_str", "old_string", "new_string"} {
-		if v := argString(args, key); len(v) > 200 {
+		if v := ArgString(args, key); len(v) > 200 {
 			args[key] = fmt.Sprintf("[%d characters]", len([]rune(v)))
 		}
 	}
@@ -341,9 +343,9 @@ func stubWriteArgs(tc ToolCall) ToolCall {
 // request share one note. A cleared result is one line in its own tool
 // message, never an assistant turn, so it is not a reply the model can copy.
 
-// looksLikeCardEcho reports whether an assistant reply copies a runtime note
+// LooksLikeCardEcho reports whether an assistant reply copies a runtime note
 // instead of saying or doing anything.
-func looksLikeCardEcho(text string) bool {
+func LooksLikeCardEcho(text string) bool {
 	t := strings.TrimSpace(text)
 	return strings.HasPrefix(t, "[finished ") || strings.HasPrefix(t, "[runtime note") ||
 		strings.Contains(t, "folded; recall any id for the original text]") ||
@@ -361,7 +363,7 @@ type work struct {
 }
 
 // summarizeWork reads the messages in [from, to).
-func summarizeWork(s *Session, from, to int, uses map[string]toolUse) work {
+func summarizeWork(s *Session, from, to int, uses map[string]ToolUse) work {
 	var w work
 	seen := map[string]bool{}
 	add := func(list *[]string, key, v string) {
@@ -383,7 +385,7 @@ func summarizeWork(s *Session, from, to int, uses map[string]toolUse) work {
 		}
 		switch m.Role {
 		case "assistant":
-			if len(m.ToolCalls) == 0 && strings.TrimSpace(m.Content) != "" && !looksLikeCardEcho(m.Content) {
+			if len(m.ToolCalls) == 0 && strings.TrimSpace(m.Content) != "" && !LooksLikeCardEcho(m.Content) {
 				w.answer = m.Content
 			}
 		case "system":
@@ -392,19 +394,19 @@ func summarizeWork(s *Session, from, to int, uses map[string]toolUse) work {
 			}
 		case "tool":
 			u := uses[m.ToolCallID]
-			switch u.name {
-			case toolRead:
-				for _, p := range readPaths(u) {
+			switch u.Name {
+			case tools.Read:
+				for _, p := range ReadPaths(u) {
 					add(&w.read, "r", p)
 				}
-			case toolWrite, toolEdit, toolDelegate:
+			case tools.Write, tools.Edit, ToolDelegate:
 				if !m.ToolFailed {
-					for _, p := range writePaths(u) {
+					for _, p := range WritePaths(u) {
 						add(&w.wrote, "w", p)
 					}
 				}
-			case toolExec:
-				cmd := letters.Line(argString(u.args, "command"), 80)
+			case tools.Exec:
+				cmd := letters.Line(ArgString(u.Args, "command"), 80)
 				if m.ToolFailed {
 					failed[cmd] = m.ID
 				} else {
@@ -465,12 +467,12 @@ func (w work) span() string {
 // historyNote is the one note for every folded request, in order. Each line
 // names the request by its id; the request itself and the final answer stay
 // in the conversation above it.
-func historyNote(s *Session, runs []run, uses map[string]toolUse) string {
+func historyNote(s *Session, runs []Run, uses map[string]ToolUse) string {
 	var b strings.Builder
 	b.WriteString("[runtime note: work done on the requests above, folded. Files on disk are current: read them again if you need them.]")
 	for _, r := range runs {
-		w := summarizeWork(s, r.start+1, r.end, uses)
-		fmt.Fprintf(&b, "\n#%s %s: %s", s.Messages[r.start].ID, w.span(), w.line())
+		w := summarizeWork(s, r.Start+1, r.End, uses)
+		fmt.Fprintf(&b, "\n#%s %s: %s", s.Messages[r.Start].ID, w.span(), w.line())
 		if n := s.runNote(r); n != nil && n.Summary != "" {
 			b.WriteString("; summary: " + letters.Line(n.Summary, 300))
 		}
@@ -478,15 +480,15 @@ func historyNote(s *Session, runs []run, uses map[string]toolUse) string {
 	return b.String()
 }
 
-// stepsNote is the one note for the folded steps of a request.
-func stepsNote(s *Session, steps []step, uses map[string]toolUse) string {
+// StepsNote is the one note for the folded steps of a request.
+func StepsNote(s *Session, steps []Step, uses map[string]ToolUse) string {
 	var b strings.Builder
 	b.WriteString("[runtime note: earlier steps of this request, folded. Files on disk are current: read them again if you need them.]")
 	for _, st := range steps {
-		w := summarizeWork(s, st.start, st.end, uses)
+		w := summarizeWork(s, st.Start, st.End, uses)
 		title := "step"
-		if st.title != "" {
-			title = "step \"" + letters.Line(st.title, 80) + "\""
+		if st.Title != "" {
+			title = "step \"" + letters.Line(st.Title, 80) + "\""
 		}
 		fmt.Fprintf(&b, "\n%s %s: %s", title, w.span(), w.line())
 		if w.answer != "" {
@@ -500,60 +502,60 @@ func stepsNote(s *Session, steps []step, uses map[string]toolUse) string {
 // Steps: the goal tree below a run
 // ---------------------------------------------------------------------------
 
-// step is the stretch of a run between milestones: successful task advance or
+// Step is the stretch of a run between milestones: successful task advance or
 // replan results, and compact checkpoints. closer is the ID of the result that
 // closed it; the active step has none.
-type step struct {
-	start, end int
+type Step struct {
+	Start, End int
 	closer     string
-	title      string
+	Title      string
 }
 
 // runSteps derives a run's steps from the log. The step titles come from the
 // task register/replan arguments, so nothing new has to be stored.
-func runSteps(s *Session, r run, uses map[string]toolUse) []step {
-	var steps []step
+func runSteps(s *Session, r Run, uses map[string]ToolUse) []Step {
+	var steps []Step
 	var plan []string
-	k, segStart := 0, r.start+1
-	for i := r.start + 1; i < r.end; i++ {
+	k, segStart := 0, r.Start+1
+	for i := r.Start + 1; i < r.End; i++ {
 		m := s.Messages[i]
 		if m.Role != "tool" || m.ToolFailed || m.ID == "" {
 			continue
 		}
 		u := uses[m.ToolCallID]
-		action := argString(u.args, "action")
+		action := ArgString(u.Args, "action")
 		title := ""
 		if k < len(plan) {
 			title = plan[k]
 		}
 		closes := false
 		switch {
-		case u.name == toolTask && action == "register":
-			plan, k = stringList(u.args["steps"]), 0
-		case u.name == toolTask && action == "advance":
+		case u.Name == ToolTask && action == "register":
+			plan, k = stringList(u.Args["steps"]), 0
+		case u.Name == ToolTask && action == "advance":
 			closes = true
 			k++
-		case u.name == toolTask && action == "replan":
+		case u.Name == ToolTask && action == "replan":
 			closes = true
-			plan, k = stringList(u.args["steps"]), 0
-		case u.name == "compact":
-			closes, title = true, "checkpoint: "+letters.Line(argString(u.args, "state"), 80)
+			plan, k = stringList(u.Args["steps"]), 0
+		case u.Name == "compact":
+			closes, title = true, "checkpoint: "+letters.Line(ArgString(u.Args, "state"), 80)
 		}
 		if !closes {
 			continue
 		}
 		end := i + 1
-		for end < r.end && s.Messages[end].Role == "tool" {
+		for end < r.End && s.Messages[end].Role == "tool" {
 			end++ // the rest of the same tool round belongs to the closed step
 		}
-		steps = append(steps, step{start: segStart, end: end, closer: m.ID, title: title})
+		steps = append(steps, Step{Start: segStart, End: end, closer: m.ID, Title: title})
 		segStart, i = end, end-1
 	}
 	title := ""
 	if k < len(plan) {
 		title = plan[k]
 	}
-	return append(steps, step{start: segStart, end: r.end, title: title})
+	return append(steps, Step{Start: segStart, End: r.End, Title: title})
 }
 
 func stringList(v any) []string {
@@ -567,12 +569,12 @@ func stringList(v any) []string {
 	return out
 }
 
-func (s *Session) stepFolded(st step) bool {
+func (s *Session) stepFolded(st Step) bool {
 	return st.closer != "" && s.Steps[st.closer]
 }
 
 // foldStep marks a finished step as folded; monotonic like run folding.
-func (s *Session) foldStep(st step) bool {
+func (s *Session) FoldStep(st Step) bool {
 	if st.closer == "" || s.Steps[st.closer] {
 		return false
 	}
@@ -583,9 +585,9 @@ func (s *Session) foldStep(st step) bool {
 	return true
 }
 
-// openRunSteps are the steps of the run the agent is working on now.
-func openRunSteps(s *Session, uses map[string]toolUse) []step {
-	runs := sessionRuns(s)
+// OpenRunSteps are the steps of the run the agent is working on now.
+func OpenRunSteps(s *Session, uses map[string]ToolUse) []Step {
+	runs := Runs(s)
 	if len(runs) == 0 {
 		return nil
 	}
@@ -605,16 +607,16 @@ type Trim struct {
 	Kept  bool     `json:"kept,omitempty"`
 }
 
-// blockText is a tool result without the "[#mN]" label the loop prepends.
-func blockText(m Msg) string {
+// BlockText is a tool result without the "[#mN]" label the loop prepends.
+func BlockText(m model.Msg) string {
 	return strings.TrimPrefix(m.Content, "[#"+m.ID+"]\n")
 }
 
-func blockLines(m Msg) []string {
-	return strings.Split(blockText(m), "\n")
+func blockLines(m model.Msg) []string {
+	return strings.Split(BlockText(m), "\n")
 }
 
-func renderTrim(m Msg, t *Trim) string {
+func renderTrim(m model.Msg, t *Trim) string {
 	switch {
 	case t == nil || t.Kept:
 		return m.Content

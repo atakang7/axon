@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/atakang7/axon/v2/internal/session"
 )
 
 // model.context_limit is the user's number: 0 removes the ceiling, unset is
@@ -81,12 +83,12 @@ func TestClearingTakesStaleCopiesFirstThenTheOldestAndKeepsTheTail(t *testing.T)
 	oldB := b.s.Messages[len(b.s.Messages)-1].ID
 	b.call(toolRead, map[string]any{"path": "a.go"}, "a v2 "+big, false)
 	newA := b.s.Messages[len(b.s.Messages)-1].ID
-	for i := 0; i < tailKeep; i++ {
+	for i := 0; i < session.TailKeep; i++ {
 		b.call(toolExec, map[string]any{"command": fmt.Sprintf("echo %d", i)}, "ok "+big, false)
 	}
 	a := &Agent{session: b.s}
 	// Clearing one big result brings this total to the low-water mark.
-	if n := a.clearOldResults(contextLowWater(HardContextLimit)+contextTokens(30000), contextLowWater(HardContextLimit)); n != 1 {
+	if n := a.clearOldResults(contextLowWater(HardContextLimit)+session.ContextTokens(30000), contextLowWater(HardContextLimit)); n != 1 {
 		t.Fatalf("cleared %d results, want 1", n)
 	}
 	if !msgByID(b.s, oldA).Parked || msgByID(b.s, oldB).Parked || msgByID(b.s, newA).Parked {
@@ -96,9 +98,9 @@ func TestClearingTakesStaleCopiesFirstThenTheOldestAndKeepsTheTail(t *testing.T)
 	if !msgByID(b.s, oldB).Parked || !msgByID(b.s, newA).Parked {
 		t.Fatal("past the stale copies, the oldest results go")
 	}
-	for _, m := range b.s.Messages[len(b.s.Messages)-tailKeep:] {
+	for _, m := range b.s.Messages[len(b.s.Messages)-session.TailKeep:] {
 		if m.Parked {
-			t.Fatalf("a result in the newest %d messages was cleared", tailKeep)
+			t.Fatalf("a result in the newest %d messages was cleared", session.TailKeep)
 		}
 	}
 }

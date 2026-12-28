@@ -3,9 +3,9 @@ package axon
 import (
 	"strings"
 	"testing"
-)
 
-func lastID(s *Session) string { return s.Messages[len(s.Messages)-1].ID }
+	"github.com/atakang7/axon/v2/internal/session"
+)
 
 func msgByID(s *Session, id string) Msg {
 	for _, m := range s.Messages {
@@ -31,14 +31,14 @@ func TestDefaultToolsAreTheStandardSetAndExcludable(t *testing.T) {
 		t.Fatalf("default tools: %s", got)
 	}
 	cfg = baseConfig(t)
-	cfg.ExcludeBuiltins = []string{toolTask}
+	cfg.ExcludeBuiltins = []string{session.ToolTask}
 	b, err := New(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer b.Close()
 	for _, tool := range b.tools {
-		if tool.Name == toolTask {
+		if tool.Name == session.ToolTask {
 			t.Fatal("todo_write could not be excluded")
 		}
 	}

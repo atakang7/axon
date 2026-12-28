@@ -13,14 +13,7 @@ const (
 	toolKillShell  = tools.KillShell
 	toolSearch     = tools.Search
 	toolGlob       = tools.Glob
-	toolGoal       = "goal"
-	toolTask       = "todo_write"
 )
-
-// isWriteTool reports whether a tool changes files.
-func isWriteTool(name string) bool {
-	return name == toolWrite || name == toolEdit || name == toolDelegate
-}
 
 // ShellName is the shell the agent's commands run in here.
 func ShellName() string { return tools.ShellName() }

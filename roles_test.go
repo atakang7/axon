@@ -38,15 +38,15 @@ func TestDoneNeedsJudgesPassAndBrotherYes(t *testing.T) {
 	b.user("build the page")
 	b.call(toolWrite, map[string]any{"path": "index.html"}, "saved", false)
 	shot := map[string]any{"prompt": "x", "artifacts": []any{"s.png"}}
-	if st := b.s.reviewState(); !st.changed || st.done(true) {
+	if st := reviewOf(b.s); !st.changed || st.done(true) {
 		t.Fatal("unreviewed page counted as done")
 	}
 	b.call("mentor__council", shot, "Claude: button overlaps title. FAIL\nGemini: PASS", false)
-	if st := b.s.reviewState(); !st.judged || st.judgePass {
+	if st := reviewOf(b.s); !st.judged || st.judgePass {
 		t.Fatal("one FAIL must fail the judges")
 	}
 	b.call("mentor__council", shot, "Claude: PASS\nGemini: PASS", false)
-	st := b.s.reviewState()
+	st := reviewOf(b.s)
 	if !st.judgePass || st.done(true) {
 		t.Fatal("judges pass but brother has not seen it: not done")
 	}
@@ -54,18 +54,18 @@ func TestDoneNeedsJudgesPassAndBrotherYes(t *testing.T) {
 		t.Fatal("without a brother tool, judges pass is done")
 	}
 	b.call("mentor__brother", shot, "NOT YET: too busy, I want calm", false)
-	if st := b.s.reviewState(); !st.tasted || st.tasteYes || st.done(true) {
+	if st := reviewOf(b.s); !st.tasted || st.tasteYes || st.done(true) {
 		t.Fatal("NOT YET counted as taste approval")
 	}
-	if n := b.s.reviewState().nextReviewNote("", true); !strings.Contains(n, "I want calm") {
+	if n := reviewOf(b.s).nextReviewNote("", true); !strings.Contains(n, "I want calm") {
 		t.Fatalf("note does not pass on the brother's words: %s", n)
 	}
 	b.call("mentor__brother", shot, "YES, this is what I want", false)
-	if !b.s.reviewState().done(true) {
+	if !reviewOf(b.s).done(true) {
 		t.Fatal("judges PASS + brother YES is done")
 	}
 	b.call(toolEdit, map[string]any{"path": "style.css"}, "edited", false)
-	if b.s.reviewState().done(true) {
+	if reviewOf(b.s).done(true) {
 		t.Fatal("a change after both reviews needs new reviews")
 	}
 }
@@ -90,7 +90,7 @@ func TestNextReviewNoteUsesFreshShotInsteadOfLoopingScreenshots(t *testing.T) {
 	b.call("screenshot", map[string]any{"target": "index.html"}, "[screenshot saved to "+png+"]", false)
 	b.call("mentor__council", map[string]any{"artifacts": []any{png}}, "Claude: PASS\nGemini: PASS", false)
 
-	st := b.s.reviewState()
+	st := reviewOf(b.s)
 	if st.freshShot != png || !st.judgePass || st.tasted {
 		t.Fatalf("unexpected reviewState: %+v", st)
 	}

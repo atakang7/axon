@@ -1,4 +1,4 @@
-package axon
+package session
 
 import (
 	"encoding/json"
@@ -10,6 +10,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/model"
 )
 
 func talkSays(s *Session, words string) bool {
@@ -24,14 +26,14 @@ func talkSays(s *Session, words string) bool {
 // Two windows on one talk: what was said in either is still there.
 func TestTwoWindowsOnOneTalkKeepBothWords(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "talk.json")
-	first := LoadOrCreateSessionAt(p)
-	first.Append(Msg{Role: "user", Content: "how it began"})
+	first := OpenOrNew(p)
+	first.Append(model.Msg{Role: "user", Content: "how it began"})
 	if err := first.Save(); err != nil {
 		t.Fatal(err)
 	}
-	second := LoadOrCreateSessionAt(p)
-	first.Append(Msg{Role: "user", Content: "said in the first window"})
-	second.Append(Msg{Role: "user", Content: "said in the second window"})
+	second := OpenOrNew(p)
+	first.Append(model.Msg{Role: "user", Content: "said in the first window"})
+	second.Append(model.Msg{Role: "user", Content: "said in the second window"})
 	for _, s := range []*Session{first, second, first} {
 		if err := s.Save(); err != nil {
 			t.Fatal(err)
@@ -41,7 +43,7 @@ func TestTwoWindowsOnOneTalkKeepBothWords(t *testing.T) {
 	for _, words := range []string{"how it began", "said in the first window", "said in the second window"} {
 		found := false
 		for _, f := range files {
-			found = found || talkSays(LoadOrCreateSessionAt(f), words)
+			found = found || talkSays(OpenOrNew(f), words)
 		}
 		if !found {
 			t.Errorf("%q is lost", words)
@@ -57,7 +59,7 @@ func TestEveryDamagedTalkIsKept(t *testing.T) {
 		if err := os.WriteFile(p, fmt.Appendf(nil, `{"messages":[{"content":"damaged %d`, i), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		LoadOrCreateSessionAt(p)
+		OpenOrNew(p)
 	}
 	files, _ := filepath.Glob(p + ".corrupt.*")
 	if len(files) != 5 {
@@ -72,7 +74,7 @@ func TestATalkAlwaysHasAName(t *testing.T) {
 		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if s := LoadOrCreateSessionAt(p); s.ID == "" {
+		if s := OpenOrNew(p); s.ID == "" {
 			t.Errorf("%s: the talk has no id", body)
 		}
 	}
@@ -80,15 +82,15 @@ func TestATalkAlwaysHasAName(t *testing.T) {
 
 // A picture sent without words is a request like any other.
 func TestAPictureWithoutWordsIsARequest(t *testing.T) {
-	s := LoadOrCreateSessionAt(filepath.Join(t.TempDir(), "talk.json"))
-	s.Append(Msg{Role: "user", Content: "", Images: []string{"/pics/cat.png"}})
-	s.Append(Msg{Role: "assistant", Content: "a cat"})
-	s.Append(Msg{Role: "user", Content: "and its colour?"})
+	s := OpenOrNew(filepath.Join(t.TempDir(), "talk.json"))
+	s.Append(model.Msg{Role: "user", Content: "", Images: []string{"/pics/cat.png"}})
+	s.Append(model.Msg{Role: "assistant", Content: "a cat"})
+	s.Append(model.Msg{Role: "user", Content: "and its colour?"})
 	if s.Messages[0].ID == "" {
 		t.Error("the picture has no id")
 	}
-	for _, r := range closedRuns(s) {
-		s.foldRun(r)
+	for _, r := range ClosedRuns(s) {
+		s.FoldRun(r)
 	}
 	seen := false
 	for _, m := range s.ContextMessages(-1) {
@@ -107,7 +109,7 @@ func TestNoTwoMessagesShareAnID(t *testing.T) {
 		t.Fatal(err)
 	}
 	seen := map[string]bool{}
-	for _, m := range LoadOrCreateSessionAt(p).Messages {
+	for _, m := range OpenOrNew(p).Messages {
 		if seen[m.ID] {
 			t.Errorf("%s is used twice", m.ID)
 		}
@@ -119,20 +121,20 @@ func TestNoTwoMessagesShareAnID(t *testing.T) {
 func TestManyWindowsSavingAtOnceKeepEveryWord(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "talk.json")
-	first := LoadOrCreateSessionAt(p)
-	first.Append(Msg{Role: "user", Content: "start"})
+	first := OpenOrNew(p)
+	first.Append(model.Msg{Role: "user", Content: "start"})
 	if err := first.Save(); err != nil {
 		t.Fatal(err)
 	}
 	var windows []*Session
 	for range 8 {
-		windows = append(windows, LoadOrCreateSessionAt(p))
+		windows = append(windows, OpenOrNew(p))
 	}
 	var wg sync.WaitGroup
 	for w, s := range windows {
 		wg.Go(func() {
 			for i := range 20 {
-				s.Append(Msg{Role: "user", Content: fmt.Sprintf("word-%d-%d.", w, i)})
+				s.Append(model.Msg{Role: "user", Content: fmt.Sprintf("word-%d-%d.", w, i)})
 				if err := s.Save(); err != nil {
 					t.Error(err)
 				}
@@ -161,16 +163,16 @@ func TestManyWindowsSavingAtOnceKeepEveryWord(t *testing.T) {
 // A window that only opened the talk does not split it.
 func TestAWindowThatOnlyLookedDoesNotSplitTheTalk(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "talk.json")
-	a := LoadOrCreateSessionAt(p)
-	a.Append(Msg{Role: "user", Content: "start"})
+	a := OpenOrNew(p)
+	a.Append(model.Msg{Role: "user", Content: "start"})
 	if err := a.Save(); err != nil {
 		t.Fatal(err)
 	}
-	b := LoadOrCreateSessionAt(p)
+	b := OpenOrNew(p)
 	if err := b.Save(); err != nil {
 		t.Fatal(err)
 	}
-	a.Append(Msg{Role: "user", Content: "more"})
+	a.Append(model.Msg{Role: "user", Content: "more"})
 	if err := a.Save(); err != nil || a.Path() != p {
 		t.Errorf("err %v, the talk went to %s", err, a.Path())
 	}
@@ -179,9 +181,9 @@ func TestAWindowThatOnlyLookedDoesNotSplitTheTalk(t *testing.T) {
 // Killed at any moment of a save, the file is the old talk or the new one.
 func TestATalkCutOffWhileSavingIsWhole(t *testing.T) {
 	if p := os.Getenv("AXON_TEST_TALK"); p != "" {
-		s := LoadOrCreateSessionAt(p)
+		s := OpenOrNew(p)
 		for i := 0; ; i++ {
-			s.Append(Msg{Role: "user", Content: strings.Repeat("x", 20000)})
+			s.Append(model.Msg{Role: "user", Content: strings.Repeat("x", 20000)})
 			if len(s.Messages) > 60 {
 				s.Reset()
 			}
@@ -219,13 +221,13 @@ func TestATalkCutOffWhileSavingIsWhole(t *testing.T) {
 
 // Whatever is folded, every word the user said is still shown to the model.
 func TestFoldingKeepsEveryWordOfTheUser(t *testing.T) {
-	s := LoadOrCreateSessionAt(filepath.Join(t.TempDir(), "talk.json"))
+	s := OpenOrNew(filepath.Join(t.TempDir(), "talk.json"))
 	for i := range 40 {
-		s.Append(Msg{Role: "user", Content: fmt.Sprintf("wish-%d. %s", i, strings.Repeat("because ", i*40))})
-		s.Append(Msg{Role: "assistant", Content: strings.Repeat("done ", 300)})
+		s.Append(model.Msg{Role: "user", Content: fmt.Sprintf("wish-%d. %s", i, strings.Repeat("because ", i*40))})
+		s.Append(model.Msg{Role: "assistant", Content: strings.Repeat("done ", 300)})
 	}
-	for _, r := range closedRuns(s) {
-		s.foldRun(r)
+	for _, r := range ClosedRuns(s) {
+		s.FoldRun(r)
 	}
 	var shown strings.Builder
 	for _, m := range s.ContextMessages(-1) {
@@ -251,18 +253,18 @@ func FuzzAnyTalkFileOpens(f *testing.F) {
 		if err := os.WriteFile(p, body, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		s := LoadOrCreateSessionAt(p)
+		s := OpenOrNew(p)
 		before := len(s.Messages)
-		s.Append(Msg{Role: "user", Content: "one more"})
-		for _, r := range closedRuns(s) {
-			s.foldRun(r)
+		s.Append(model.Msg{Role: "user", Content: "one more"})
+		for _, r := range ClosedRuns(s) {
+			s.FoldRun(r)
 		}
 		_ = s.ContextMessages(2)
 		_, _ = s.todoLines(), s.TaskBlock()
 		if err := s.Save(); err != nil {
 			t.Fatal(err)
 		}
-		if again := LoadOrCreateSessionAt(p); len(again.Messages) != before+1 {
+		if again := OpenOrNew(p); len(again.Messages) != before+1 {
 			t.Fatalf("%d messages came back of %d", len(again.Messages), before+1)
 		}
 		if !json.Valid(body) {

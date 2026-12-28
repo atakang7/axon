@@ -172,7 +172,7 @@ passing.
 | `tools` (done) | files, commands, search | `tool.Tool` | each tool alone, on all three systems | huge files; blocked files; commands that never end |
 | `settings` (done) | what the user chose, and the keys | `Settings`, read only for others | old files still load; a broken file is said, not lost | any bytes as a settings file |
 | `recall` (done) | what Axon remembers of projects and people | open, add, search; what a message means | the power cut at every byte; private to the user | 8 programs remembering at once; any bytes as the memory file; any words looked up |
-| `memory` | the talk, and folding it when it grows | load, add, fold, save | nothing the user said is lost by folding | killed during a save; two windows on one talk |
+| `session` (done) | one talk, and folding it when it grows | open, append, fold, save | nothing the user said is lost by folding | killed during a save; two windows on one talk |
 | `axon` | only the agent's loop | `New`, `Run`, events | whole talks with a scripted model | long talks; everything it uses failing in turn |
 | from `cmd/axon`: `updater`, `bridge`, `talk` (voice) | replacing the program; the editor; hearing and speaking | one `Run` each | each alone with a pretend outside | update cut off at every step; editor closed mid-turn |
 
@@ -213,6 +213,12 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 ## Log
 
 Newest first: what was tried, what broke, what changed.
+
+- **2026-12-28, the talk is its own part.** What was said, folding it when it
+  grows, its goals and whether a change was checked moved out of the agent into
+  `internal/session`, with the tests that need no agent. The agent keeps only
+  its loop, the choice of helpers and the naming of a talk. This cut only moves
+  code; the losses it uncovered were mended just before, in the entry below.
 
 - **2026-12-28, two windows on one talk no longer lose each other's words.** Before cutting the talk out of the agent, its promises were written as tests, and all five failed. Two windows open on the same talk each saved the whole of what they knew, so whoever saved last erased what the other had heard; the lock that should prevent it is ignored by the terminal and never asked for when switching talks. Now a save looks first, one window at a time: if someone else has said something since, this talk goes on in a file of its own beside the other. Several damaged talks in the same second overwrote each other's rescued copy; now each is kept. A talk file without a name, two messages with the same number, and a picture sent without words (which got no number) are repaired on loading, and a picture in an older request is named so that it can be looked at again. Tried with eight windows talking at once, with a program killed in the middle of a save, and 90 seconds of made-up files.
 

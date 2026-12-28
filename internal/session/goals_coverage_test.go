@@ -1,6 +1,10 @@
-package axon
+package session
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/atakang7/axon/v2/internal/tools"
+)
 
 func TestActiveGoalViewComputesCriteriaFromTheLog(t *testing.T) {
 	b := newRunBuilder(t)
@@ -10,11 +14,11 @@ func TestActiveGoalViewComputesCriteriaFromTheLog(t *testing.T) {
 	}
 	b.user("make the tests pass")
 	u1 := lastID(s)
-	b.call(toolExec, map[string]any{"command": "go test ./..."}, "exit_code: 0\nok all", false)
-	b.call(toolExec, map[string]any{"command": "make lint"}, "exit_code: 2\nbad", false)
-	b.call(toolExec, map[string]any{"command": "make  lint"}, "crashed", true)
-	b.call(toolWrite, map[string]any{"path": "a.go"}, "wrote", false)
-	b.call(toolExec, map[string]any{"command": "go vet"}, "exit_code: 0", false)
+	b.call(tools.Exec, map[string]any{"command": "go test ./..."}, "exit_code: 0\nok all", false)
+	b.call(tools.Exec, map[string]any{"command": "make lint"}, "exit_code: 2\nbad", false)
+	b.call(tools.Exec, map[string]any{"command": "make  lint"}, "crashed", true)
+	b.call(tools.Write, map[string]any{"path": "a.go"}, "wrote", false)
+	b.call(tools.Exec, map[string]any{"command": "go vet"}, "exit_code: 0", false)
 	vet := lastID(s)
 	b.user("also keep it fast")
 	u2 := lastID(s)
@@ -49,7 +53,7 @@ func TestActiveGoalViewComputesCriteriaFromTheLog(t *testing.T) {
 	if got := s.goalOf(u2); got != u2 {
 		t.Errorf("cycle = %q", got)
 	}
-	if execExitCode("no code") != -1 {
+	if ExecExitCode("no code") != -1 {
 		t.Error("no exit code")
 	}
 }
@@ -70,9 +74,9 @@ func TestActiveGoalViewFallsBackToTheVerification(t *testing.T) {
 		if b.s.ActiveGoalView() != nil {
 			t.Fatal("nothing changed, nothing to show")
 		}
-		b.call(toolWrite, map[string]any{"path": "a.go"}, "wrote", false)
+		b.call(tools.Write, map[string]any{"path": "a.go"}, "wrote", false)
 		if tc.check != "" {
-			b.call(toolExec, map[string]any{"command": "go test ./..."}, tc.check, tc.failed)
+			b.call(tools.Exec, map[string]any{"command": "go test ./..."}, tc.check, tc.failed)
 		}
 		v := b.s.ActiveGoalView()
 		if v == nil || len(v.Criteria) != 1 || v.Criteria[0].State != tc.state {

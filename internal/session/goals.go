@@ -1,4 +1,4 @@
-package axon
+package session
 
 import (
 	"regexp"
@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/atakang7/axon/v2/internal/letters"
+	"github.com/atakang7/axon/v2/internal/tools"
 )
 
 // Goals are the conversation's contract: what each user message asked for,
@@ -60,7 +61,7 @@ type critStatus struct {
 
 var exitCodeLine = regexp.MustCompile(`(?m)^exit_code: (-?\d+)`)
 
-func execExitCode(content string) int {
+func ExecExitCode(content string) int {
 	g := exitCodeLine.FindStringSubmatch(content)
 	if g == nil {
 		return -1
@@ -114,11 +115,11 @@ func (s *Session) goalOf(userID string) string {
 
 // activeGoal is the goal of the open run, or "" before any user message.
 func (s *Session) activeGoal() string {
-	runs := sessionRuns(s)
+	runs := Runs(s)
 	if len(runs) == 0 {
 		return ""
 	}
-	return s.goalOf(s.Messages[runs[len(runs)-1].start].ID)
+	return s.goalOf(s.Messages[runs[len(runs)-1].Start].ID)
 }
 
 func (s *Session) messageIndex(id string) int {
@@ -132,11 +133,11 @@ func (s *Session) messageIndex(id string) int {
 
 // lastWriteAfter is the index of the last successful write after index from,
 // or -1.
-func lastWriteAfter(s *Session, uses map[string]toolUse, from int) int {
+func lastWriteAfter(s *Session, uses map[string]ToolUse, from int) int {
 	last := -1
 	for i := max(from, 0); i < len(s.Messages); i++ {
 		m := s.Messages[i]
-		if m.Role == "tool" && !m.ToolFailed && isWriteTool(uses[m.ToolCallID].name) {
+		if m.Role == "tool" && !m.ToolFailed && IsWriteTool(uses[m.ToolCallID].Name) {
 			last = i
 		}
 	}
@@ -144,7 +145,7 @@ func lastWriteAfter(s *Session, uses map[string]toolUse, from int) int {
 }
 
 // criterionStatus decides a criterion from the log alone.
-func (s *Session) criterionStatus(c *Criterion, uses map[string]toolUse) critStatus {
+func (s *Session) criterionStatus(c *Criterion, uses map[string]ToolUse) critStatus {
 	if c.Unverifiable != "" {
 		return critStatus{state: critUnverifiable}
 	}
@@ -160,11 +161,11 @@ func (s *Session) criterionStatus(c *Criterion, uses map[string]toolUse) critSta
 				continue
 			}
 			u := uses[m.ToolCallID]
-			if u.name != toolExec || !oracleMatches(normalizeCommand(argString(u.args, "command")), oracle) {
+			if u.Name != tools.Exec || !oracleMatches(normalizeCommand(ArgString(u.Args, "command")), oracle) {
 				continue
 			}
 			idx, id = i, m.ID
-			if execExitCode(m.Content) == 0 && (c.Expect == "" || outputHas(m.Content, c.Expect)) {
+			if ExecExitCode(m.Content) == 0 && (c.Expect == "" || outputHas(m.Content, c.Expect)) {
 				state = critMet
 			} else {
 				state = critFailed
@@ -214,7 +215,7 @@ func (s *Session) ActiveGoalView() *GoalView {
 	if goal == "" {
 		return nil
 	}
-	uses := toolUses(s)
+	uses := ToolUses(s)
 	v := &GoalView{Goal: goal, Intent: letters.Short(s.messageText(goal), 240)}
 	if g := s.Goals[goal]; g != nil {
 		for _, c := range g.Criteria {
@@ -225,11 +226,11 @@ func (s *Session) ActiveGoalView() *GoalView {
 	if len(v.Criteria) == 0 {
 		// The goal tool is no longer offered: the view is the verification
 		// the loop computes (verify.go), shown as one criterion.
-		ver := s.verification()
-		if !ver.wrote {
+		ver := s.Verification()
+		if !ver.Wrote {
 			return nil
 		}
-		state := map[string]string{"verified": critMet, "failed": critFailed}[ver.state]
+		state := map[string]string{"verified": critMet, "failed": critFailed}[ver.State]
 		if state == "" {
 			state = critOpen
 		}

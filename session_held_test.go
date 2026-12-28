@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/atakang7/axon/v2/internal/session"
 )
 
 // Another program holds the file of a talk: opening it must not cost the talk.
@@ -24,7 +26,7 @@ func TestATalkThatCannotBeReadIsNotOverwritten(t *testing.T) {
 	release := holdFile(t, p)
 
 	open := a.SessionPath()
-	if err := a.SwitchSession(p); !errors.Is(err, errSessionLoad) {
+	if err := a.SwitchSession(p); !errors.Is(err, session.ErrNotOpened) {
 		t.Errorf("switching said %v", err)
 	}
 	if a.SessionPath() != open {

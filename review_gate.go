@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/atakang7/axon/v2/internal/letters"
+	"github.com/atakang7/axon/v2/internal/session"
 )
 
 // Review gate: a change people look at (a page, a game, a UI) is not done
@@ -34,18 +35,18 @@ func isCouncilTool(name string) bool {
 
 // visualChange reports whether the open run wrote a visual file (or a script
 // next to an index.html) and whether council saw screenshots after that.
-func (s *Session) visualChange(contract string) (changed, reviewed bool) {
-	runs := sessionRuns(s)
+func visualChange(s *Session, contract string) (changed, reviewed bool) {
+	runs := session.Runs(s)
 	if len(runs) == 0 {
 		return false, false
 	}
 	r := runs[len(runs)-1]
-	uses := toolUses(s)
+	uses := session.ToolUses(s)
 	last := -1
-	for i := r.start + 1; i < len(s.Messages); i++ {
+	for i := r.Start + 1; i < len(s.Messages); i++ {
 		m := s.Messages[i]
 		u := uses[m.ToolCallID]
-		if m.Role == "tool" && !m.ToolFailed && isWriteTool(u.name) && isVisualPath(argString(u.args, "path")) {
+		if m.Role == "tool" && !m.ToolFailed && session.IsWriteTool(u.Name) && isVisualPath(session.ArgString(u.Args, "path")) {
 			last = i
 		}
 	}
@@ -55,7 +56,7 @@ func (s *Session) visualChange(contract string) (changed, reviewed bool) {
 	for i := last + 1; i < len(s.Messages); i++ {
 		m := s.Messages[i]
 		u := uses[m.ToolCallID]
-		if m.Role == "tool" && !m.ToolFailed && isCouncilTool(u.name) && sentImage(u.args) {
+		if m.Role == "tool" && !m.ToolFailed && isCouncilTool(u.Name) && sentImage(u.Args) {
 			return true, true
 		}
 	}
@@ -185,7 +186,7 @@ func sentFile(args map[string]any, contract string) bool {
 func writtenPaths(input json.RawMessage) []string {
 	var args map[string]any
 	_ = json.Unmarshal(input, &args)
-	top := argString(args, "path")
+	top := session.ArgString(args, "path")
 	var out []string
 	if top != "" {
 		out = append(out, top)
@@ -193,7 +194,7 @@ func writtenPaths(input json.RawMessage) []string {
 	edits, _ := args["edits"].([]any)
 	for _, e := range edits {
 		if obj, ok := e.(map[string]any); ok {
-			if p := argString(obj, "path"); p != "" {
+			if p := session.ArgString(obj, "path"); p != "" {
 				out = append(out, p)
 			}
 		}

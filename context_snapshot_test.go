@@ -3,13 +3,15 @@ package axon
 import (
 	"strings"
 	"testing"
+
+	"github.com/atakang7/axon/v2/internal/session"
 )
 
 func TestContextSnapshotMarksFoldedWorkAndTheGoal(t *testing.T) {
 	resetMeter(t)
 	b := bigHistory(t, 4)
 	a := &Agent{session: b.s, settings: Settings{}.WithDefaults()}
-	b.s.foldRun(closedRuns(b.s)[0])
+	b.s.FoldRun(session.ClosedRuns(b.s)[0])
 	b.s.Todos = []Todo{{Content: "finish", Status: "in_progress"}}
 	snap := a.ContextSnapshot()
 	folded, history, state := 0, 0, 0

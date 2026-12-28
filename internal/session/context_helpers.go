@@ -1,4 +1,4 @@
-package axon
+package session
 
 import (
 	"fmt"
@@ -6,36 +6,37 @@ import (
 
 	"github.com/atakang7/axon/v2/internal/letters"
 	"github.com/atakang7/axon/v2/internal/model"
+	"github.com/atakang7/axon/v2/internal/tools"
 )
 
 // Helpers shared by the context view, checkpoints and the goal contract.
 
-// contextTokens converts a size in bytes with the ratio the meter holds now.
+// ContextTokens converts a size in bytes with the ratio the meter holds now.
 // A soft policy unit: no safety margin, unlike the hard input budget.
-func contextTokens(n int) int {
+func ContextTokens(n int) int {
 	return int(float64(n) / model.Meter.BytesPerToken(""))
 }
 
 // callGist names what a tool call did, from its own arguments: "read
 // auth/token.go 1-200", "exec go test ./... → exit 1".
-func callGist(u toolUse, m Msg) string {
-	switch u.name {
-	case toolRead:
-		paths := readPaths(u)
+func callGist(u ToolUse, m model.Msg) string {
+	switch u.Name {
+	case tools.Read:
+		paths := ReadPaths(u)
 		if len(paths) == 0 {
 			return ""
 		}
 		g := "read " + strings.Join(paths, ", ")
-		if off, ok := u.args["offset"].(float64); ok && len(paths) == 1 {
-			if lim, ok := u.args["limit"].(float64); ok {
+		if off, ok := u.Args["offset"].(float64); ok && len(paths) == 1 {
+			if lim, ok := u.Args["limit"].(float64); ok {
 				g += fmt.Sprintf(" lines %d-%d", int(off)+1, int(off+lim))
 			}
 		}
 		return letters.Short(g, 160)
-	case toolSearch:
-		return letters.Short("searched "+letters.Line(argString(u.args, "pattern"), 80)+" in "+orDot(argString(u.args, "path")), 160)
-	case toolExec:
-		g := "ran " + letters.Line(argString(u.args, "command"), 100)
+	case tools.Search:
+		return letters.Short("searched "+letters.Line(ArgString(u.Args, "pattern"), 80)+" in "+orDot(ArgString(u.Args, "path")), 160)
+	case tools.Exec:
+		g := "ran " + letters.Line(ArgString(u.Args, "command"), 100)
 		if code := exitCode(m.Content); code != "" {
 			g += " → exit " + code
 		}
@@ -61,10 +62,10 @@ func exitCode(content string) string {
 	return ""
 }
 
-// unresolvedToolFailures are failed results whose exact call has not
+// UnresolvedToolFailures are failed results whose exact call has not
 // succeeded since. An unrelated successful command is not resolution, so they
 // stay in context until it is.
-func unresolvedToolFailures(s *Session) map[string]bool {
+func UnresolvedToolFailures(s *Session) map[string]bool {
 	signatures := map[string]string{}
 	for _, m := range s.Messages {
 		for _, tc := range m.ToolCalls {
@@ -83,7 +84,7 @@ func unresolvedToolFailures(s *Session) map[string]bool {
 		key := signatures[m.ToolCallID]
 		failed := m.ToolFailed
 		knownSuccess := !failed
-		if m.ToolName == toolExec || m.ToolName == toolBashOutput {
+		if m.ToolName == tools.Exec || m.ToolName == tools.BashOutput {
 			knownSuccess = false
 			for _, line := range strings.SplitN(m.Content, "\n", 10) {
 				var code int

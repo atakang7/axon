@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"github.com/atakang7/axon/v2/internal/session"
 )
 
 // The reply a free model gave every turn on 2026-10-26 once several folded
@@ -36,7 +38,7 @@ func TestACopiedCardIsAskedAgainOnceInsteadOfEndingTheTurn(t *testing.T) {
 		t.Fatalf("the second request carries no note: %+v", note)
 	}
 	for _, e := range events {
-		if e.Kind == KindAssistantEnd && looksLikeCardEcho(e.Text) {
+		if e.Kind == KindAssistantEnd && session.LooksLikeCardEcho(e.Text) {
 			t.Fatal("the copied card was reported as an answer")
 		}
 	}
@@ -46,26 +48,5 @@ func TestACopiedCardIsAskedAgainOnceInsteadOfEndingTheTurn(t *testing.T) {
 	a.SetModel(model)
 	if _, err := a.Step(context.Background(), "again"); err != nil || len(model.requests) != 2 {
 		t.Fatalf("err %v after %d requests", err, len(model.requests))
-	}
-}
-
-func TestFoldedRunsNeverOfferACopiedCardAsTheAnswer(t *testing.T) {
-	b := newRunBuilder(t)
-	b.user("check the diff")
-	b.call(toolExec, map[string]any{"command": "git diff --stat"}, "exit_code: 0\n"+strings.Repeat("x", 2000), false)
-	b.assistant("The diff is clean.")
-	b.assistant(echoedCard)
-	b.openRunTail()
-	b.assistant(echoedCard) // recorded in the open run, which does not fold
-	b.s.foldRun(closedRuns(b.s)[0])
-	for _, m := range b.s.ContextMessages(-1) {
-		if m.Role == "assistant" && looksLikeCardEcho(m.Content) {
-			t.Fatalf("a card reached the context as an assistant turn: %.80s", m.Content)
-		}
-	}
-	r := closedRuns(b.s)[0]
-	w := summarizeWork(b.s, r.start+1, r.end, toolUses(b.s))
-	if w.answer != "The diff is clean." || !strings.Contains(historyNote(b.s, []run{r}, toolUses(b.s)), "ran git diff --stat") {
-		t.Fatalf("answer %q history %q", w.answer, historyNote(b.s, []run{r}, toolUses(b.s)))
 	}
 }

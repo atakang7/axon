@@ -412,7 +412,7 @@ func (a *Agent) StartFresh() {
 		beside := func(id string) string { return strings.TrimSuffix(path, ".json") + "-" + id + ".json" }
 		if err := atomicfile.Replace(path, beside(a.session.ID)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			// Something holds the old talk where it is, so the new one goes beside it.
-			a.session.path = beside(strconv.FormatInt(time.Now().UnixNano(), 10))
+			a.session.MoveTo(beside(strconv.FormatInt(time.Now().UnixNano(), 10)))
 		}
 	}
 	a.Reset()

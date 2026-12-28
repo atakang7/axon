@@ -6,6 +6,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/session"
 )
 
 // Expectations the runtime holds itself to on every run. A miss is shown as
@@ -72,13 +74,13 @@ func (w *runWatch) observe(name string, input json.RawMessage, out string, faile
 	}
 	// Only mark brother down when delegate_file actually failed to reach brother,
 	// not on local input/guard refusals or a single slow-generation timeout.
-	if name == toolDelegate && (strings.Contains(out, "HARD FAIL") || (strings.Contains(out, "brother did not answer") && !strings.Contains(out, "context deadline exceeded"))) {
+	if name == session.ToolDelegate && (strings.Contains(out, "HARD FAIL") || (strings.Contains(out, "brother did not answer") && !strings.Contains(out, "context deadline exceeded"))) {
 		w.brotherOff = true
 	}
 	limit := expectToolMax
 	if name == toolExec {
 		var a map[string]any
-		if json.Unmarshal(input, &a) == nil && isCheckCommand(argString(a, "command")) {
+		if json.Unmarshal(input, &a) == nil && session.IsCheckCommand(session.ArgString(a, "command")) {
 			limit = expectCheckMax
 		}
 	}
@@ -88,7 +90,7 @@ func (w *runWatch) observe(name string, input json.RawMessage, out string, faile
 	if w.passed {
 		w.afterPass++
 	}
-	if isWriteTool(name) {
+	if session.IsWriteTool(name) {
 		w.edited, w.lastPass = true, map[string]bool{}
 		w.passed, w.afterPass, w.warned = false, 0, false
 		return
@@ -98,14 +100,14 @@ func (w *runWatch) observe(name string, input json.RawMessage, out string, faile
 	}
 	var args map[string]any
 	_ = json.Unmarshal(input, &args)
-	cmd := strings.TrimSpace(argString(args, "command"))
-	if !isCheckCommand(cmd) {
+	cmd := strings.TrimSpace(session.ArgString(args, "command"))
+	if !session.IsCheckCommand(cmd) {
 		return
 	}
 	if w.lastPass[cmd] {
 		w.rechecks++
 	}
-	if !failed && execExitCode(out) == 0 {
+	if !failed && session.ExecExitCode(out) == 0 {
 		w.lastPass[cmd] = true
 		if w.edited && !w.passed {
 			w.passed, w.afterPass = true, 0
@@ -147,7 +149,7 @@ func callLabel(input json.RawMessage) string {
 	var args map[string]any
 	_ = json.Unmarshal(input, &args)
 	for _, k := range []string{"command", "path", "url", "pattern"} {
-		if s := argString(args, k); s != "" {
+		if s := session.ArgString(args, k); s != "" {
 			return strings.Join(strings.Fields(s), " ")
 		}
 	}

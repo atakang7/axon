@@ -2,20 +2,6 @@ package axon
 
 import "github.com/atakang7/axon/v2/internal/model"
 
-// CheckpointRecord is one applied checkpoint. None is made any more; talks
-// saved when they were still carry theirs.
-type CheckpointRecord struct {
-	// At is the newest block id when the checkpoint was taken.
-	At     string `json:"at"`
-	Forced bool   `json:"forced,omitempty"`
-	// Before and After are estimated context tokens.
-	Before  int      `json:"before"`
-	After   int      `json:"after"`
-	Kept    []string `json:"kept,omitempty"`
-	Trimmed []string `json:"trimmed,omitempty"`
-	Dropped []string `json:"dropped,omitempty"`
-}
-
 // checkpointTrigger is the context size that forces a checkpoint now: an
 // explicit trigger_tokens if the session set one, otherwise the usual share of
 // model.context_limit. When no ceiling is configured at all (0, no budget) the

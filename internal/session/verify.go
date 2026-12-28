@@ -1,4 +1,4 @@
-package axon
+package session
 
 import (
 	"fmt"
@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/atakang7/axon/v2/internal/letters"
+	"github.com/atakang7/axon/v2/internal/tools"
 )
 
 var (
@@ -54,9 +55,9 @@ var trivialCommands = map[string]bool{
 	"rm": true, "rmdir": true, "mkdir": true, "mv": true, "cp": true, "touch": true, "kill": true,
 }
 
-// isCheckCommand reports whether command does more than look: it builds,
+// IsCheckCommand reports whether command does more than look: it builds,
 // tests or runs something.
-func isCheckCommand(command string) bool {
+func IsCheckCommand(command string) bool {
 	for _, seg := range strings.FieldsFunc(command, func(r rune) bool { return r == '&' || r == ';' || r == '|' || r == '\n' }) {
 		f := strings.Fields(seg)
 		if len(f) == 0 {
@@ -74,32 +75,32 @@ func isCheckCommand(command string) bool {
 }
 
 type verification struct {
-	wrote    bool   // the open run changed files
-	state    string // "verified", "failed" or "unverified"
+	Wrote    bool   // the open run changed files
+	State    string // "verified", "failed" or "unverified"
 	evidence string // block id of the deciding check
 	command  string
 }
 
 // verification looks at the open run: its last file change and the last
 // check that ran after it.
-func (s *Session) verification() verification {
-	runs := sessionRuns(s)
+func (s *Session) Verification() verification {
+	runs := Runs(s)
 	if len(runs) == 0 {
 		return verification{}
 	}
 	r := runs[len(runs)-1]
-	uses := toolUses(s)
+	uses := ToolUses(s)
 	last := -1
-	for i := r.start + 1; i < len(s.Messages); i++ {
+	for i := r.Start + 1; i < len(s.Messages); i++ {
 		m := s.Messages[i]
-		if m.Role == "tool" && !m.ToolFailed && isWriteTool(uses[m.ToolCallID].name) {
+		if m.Role == "tool" && !m.ToolFailed && IsWriteTool(uses[m.ToolCallID].Name) {
 			last = i
 		}
 	}
 	if last < 0 {
 		return verification{}
 	}
-	v := verification{wrote: true, state: "unverified"}
+	v := verification{Wrote: true, State: "unverified"}
 	bgChecks := map[string]string{}
 	for i := last + 1; i < len(s.Messages); i++ {
 		m := s.Messages[i]
@@ -107,17 +108,17 @@ func (s *Session) verification() verification {
 		if m.Role != "tool" {
 			continue
 		}
-		if u.name == "screenshot" {
-			v.evidence, v.command = m.ID, "screenshot "+argString(u.args, "target")
+		if u.Name == "screenshot" {
+			v.evidence, v.command = m.ID, "screenshot "+ArgString(u.Args, "target")
 			if !m.ToolFailed && strings.Contains(m.Content, `"problems":[]`) {
-				v.state = "verified"
+				v.State = "verified"
 			} else {
-				v.state = "failed"
+				v.State = "failed"
 			}
 			continue
 		}
-		if u.name == toolBashOutput {
-			sid := argString(u.args, "shell_id")
+		if u.Name == tools.BashOutput {
+			sid := ArgString(u.Args, "shell_id")
 			if sid == "" {
 				if sm := bgShellIDLineRE.FindStringSubmatch(m.Content); sm != nil {
 					sid = sm[1]
@@ -127,44 +128,44 @@ func (s *Session) verification() verification {
 				if code, exited := bgOutputExitCode(m.Content); exited {
 					v.evidence, v.command = m.ID, cmd
 					if !m.ToolFailed && code == 0 {
-						v.state = "verified"
+						v.State = "verified"
 					} else {
-						v.state = "failed"
+						v.State = "failed"
 					}
 					delete(bgChecks, sid)
 				}
 			}
 			continue
 		}
-		if u.name == toolKillShell {
-			sid := argString(u.args, "shell_id")
+		if u.Name == tools.KillShell {
+			sid := ArgString(u.Args, "shell_id")
 			if cmd, ok := bgChecks[sid]; ok {
 				v.evidence, v.command = m.ID, cmd
-				v.state = "failed"
+				v.State = "failed"
 				delete(bgChecks, sid)
 			}
 			continue
 		}
 		// A refused command never ran, so it says nothing about the change.
-		if u.name != toolExec || strings.HasPrefix(stripBlockID(m.Content), "refused:") {
+		if u.Name != tools.Exec || strings.HasPrefix(StripBlockID(m.Content), "refused:") {
 			continue
 		}
-		cmd := argString(u.args, "command")
-		if !isCheckCommand(cmd) {
+		cmd := ArgString(u.Args, "command")
+		if !IsCheckCommand(cmd) {
 			continue
 		}
 		// A check moved to (or started in) the background is still running, not failed.
-		if !m.ToolFailed && execExitCode(m.Content) == -1 {
+		if !m.ToolFailed && ExecExitCode(m.Content) == -1 {
 			if sid := bgCheckShellID(m.Content); sid != "" {
 				bgChecks[sid] = cmd
 				continue
 			}
 		}
 		v.evidence, v.command = m.ID, cmd
-		if !m.ToolFailed && execExitCode(m.Content) == 0 {
-			v.state = "verified"
+		if !m.ToolFailed && ExecExitCode(m.Content) == 0 {
+			v.State = "verified"
 		} else {
-			v.state = "failed"
+			v.State = "failed"
 		}
 	}
 	return v
@@ -172,11 +173,11 @@ func (s *Session) verification() verification {
 
 // verifyNote is the note for a turn about to end with its change unchecked,
 // or "" when there is nothing to say.
-func (v verification) note() string {
+func (v verification) Note() string {
 	switch {
-	case !v.wrote || v.state == "verified":
+	case !v.Wrote || v.State == "verified":
 		return ""
-	case v.state == "failed":
+	case v.State == "failed":
 		return fmt.Sprintf("[runtime note: the last check after your change failed (#%s, `%s`). still failing.]", v.evidence, letters.Line(v.command, 120))
 	default:
 		return "[runtime note: files changed since the last check ran.]"
@@ -185,14 +186,14 @@ func (v verification) note() string {
 
 // stateBlock is sent at the end of every request: the plan and whether the
 // current change is checked. Empty when there is neither.
-func (s *Session) stateBlock() string {
+func (s *Session) StateBlock() string {
 	var parts []string
 	if len(s.Todos) > 0 {
 		parts = append(parts, "[plan]\n"+s.todoLines())
 	}
-	if v := s.verification(); v.wrote {
+	if v := s.Verification(); v.Wrote {
 		line := "[change] files changed in this request; "
-		switch v.state {
+		switch v.State {
 		case "verified":
 			line += fmt.Sprintf("checked after the last change by `%s` (#%s): passed", letters.Line(v.command, 80), v.evidence)
 		case "failed":

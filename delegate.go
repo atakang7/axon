@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/atakang7/axon/v2/internal/session"
 	"github.com/atakang7/axon/v2/internal/tools"
 )
 
@@ -21,7 +22,6 @@ import (
 // punycode 117 s alone, 43 s from brother, both 7/7.
 
 const (
-	toolDelegate         = "delegate_file"
 	delegateTimeout      = 300 * time.Second // a full hero module from a web chat often takes 3-4 min; 190 s cut them off
 	delegateBudget       = 6                 // coding runs (generous safety valve; never artificially blocks frontier help)
 	visualDelegateBudget = 10                // multi-stage visual/creative runs (hero assets + cinematography/lighting + polish)
@@ -47,18 +47,18 @@ func (a *Agent) routeNoteText() string {
 // the moment to choose who writes. Trigger only after read_file (not bash ls/find)
 // so the note lands once the model has actually seen the code.
 func (a *Agent) routeDue() bool {
-	if a.session == nil || !a.hasTool(toolDelegate) {
+	if a.session == nil || !a.hasTool(session.ToolDelegate) {
 		return false
 	}
-	runs := sessionRuns(a.session)
+	runs := session.Runs(a.session)
 	if len(runs) == 0 {
 		return false
 	}
 	read := false
-	for _, m := range a.session.Messages[runs[len(runs)-1].start+1:] {
+	for _, m := range a.session.Messages[runs[len(runs)-1].Start+1:] {
 		switch {
 		case m.Role != "tool" || m.ToolFailed:
-		case isWriteTool(m.ToolName):
+		case session.IsWriteTool(m.ToolName):
 			return false
 		case m.ToolName == toolRead:
 			read = true
@@ -77,7 +77,7 @@ func (a *Agent) withDelegate(tools []Tool) []Tool {
 			brother = &tools[i]
 		case tools[i].Name == toolWrite:
 			write = &tools[i]
-		case tools[i].Name == toolDelegate:
+		case tools[i].Name == session.ToolDelegate:
 			return tools
 		}
 	}
@@ -91,7 +91,7 @@ func (a *Agent) delegateTool(brother, write Tool) Tool {
 	timedOut := map[string]bool{}
 	var inFlight atomic.Bool
 	return Tool{
-		Name:        toolDelegate,
+		Name:        session.ToolDelegate,
 		Description: delegateDescription,
 		Schema: tools.ObjectSchema("object", tools.Props{
 			"path":          tools.StringSchema("Primary file brother writes. Replaced whole. On visual/3D tasks, pass the hero visual/3D scene module (write small state/math helpers solo)."),
@@ -149,7 +149,7 @@ func (a *Agent) delegateTool(brother, write Tool) Tool {
 			if a.visualRun() || a.settings.Review.Contract != "" {
 				budget = visualDelegateBudget
 			}
-			if a.judgeCount(func(n string) bool { return n == toolDelegate }) >= budget {
+			if a.judgeCount(func(n string) bool { return n == session.ToolDelegate }) >= budget {
 				return "", fmt.Errorf("brother already wrote %d files this run; make the remaining change yourself with edit", budget)
 			}
 			// On visual/3D runs, pure unit-testable state/math helpers
@@ -317,25 +317,25 @@ func (a *Agent) landDelegate(ctx context.Context, write Tool, timedOut map[strin
 // test says nothing about the logic, so test files do not count. A failing test before the first edit is just the
 // test being written first.
 func (a *Agent) delegateDue(out string) bool {
-	if !failedCheck(out) || a.session == nil || !a.hasTool(toolDelegate) || a.watch.brotherDown() || a.visualRun() || a.settings.Review.Contract != "" {
+	if !failedCheck(out) || a.session == nil || !a.hasTool(session.ToolDelegate) || a.watch.brotherDown() || a.visualRun() || a.settings.Review.Contract != "" {
 		return false
 	}
-	if a.judgeCount(func(n string) bool { return n == toolDelegate }) >= delegateBudget {
+	if a.judgeCount(func(n string) bool { return n == session.ToolDelegate }) >= delegateBudget {
 		return false
 	}
-	runs := sessionRuns(a.session)
+	runs := session.Runs(a.session)
 	if len(runs) == 0 {
 		return false
 	}
-	uses := toolUses(a.session)
+	uses := session.ToolUses(a.session)
 	fails, edited := 0, false
-	for _, m := range a.session.Messages[runs[len(runs)-1].start+1:] {
+	for _, m := range a.session.Messages[runs[len(runs)-1].Start+1:] {
 		switch {
 		case m.Role != "tool":
-		case m.ToolName == toolDelegate || isBrotherTool(m.ToolName):
+		case m.ToolName == session.ToolDelegate || isBrotherTool(m.ToolName):
 			fails, edited = 0, false
-		case isWriteTool(m.ToolName):
-			if !m.ToolFailed && !testName.MatchString(filepath.Base(argString(uses[m.ToolCallID].args, "path"))) {
+		case session.IsWriteTool(m.ToolName):
+			if !m.ToolFailed && !testName.MatchString(filepath.Base(session.ArgString(uses[m.ToolCallID].Args, "path"))) {
 				edited = true
 			}
 		case m.ToolName == toolExec && edited && failedCheck(m.Content):
@@ -350,27 +350,27 @@ var realTestCmd = regexp.MustCompile(`(?i)\b(go\s+test|pytest|unittest|npm\s+tes
 // writeFailDue reports that the model has hit 2+ consecutive build/syntax
 // check: FAILED results on non-test edits without delegating.
 func (a *Agent) writeFailDue(out string) bool {
-	if !strings.Contains(out, "check: FAILED") || a.session == nil || !a.hasTool(toolDelegate) || a.watch.brotherDown() {
+	if !strings.Contains(out, "check: FAILED") || a.session == nil || !a.hasTool(session.ToolDelegate) || a.watch.brotherDown() {
 		return false
 	}
-	runs := sessionRuns(a.session)
+	runs := session.Runs(a.session)
 	if len(runs) == 0 {
 		return false
 	}
-	uses := toolUses(a.session)
+	uses := session.ToolUses(a.session)
 	streak := 1 // current call failed
-	for i := len(a.session.Messages) - 1; i > runs[len(runs)-1].start; i-- {
+	for i := len(a.session.Messages) - 1; i > runs[len(runs)-1].Start; i-- {
 		m := a.session.Messages[i]
 		if m.Role != "tool" {
 			continue
 		}
-		if m.ToolName == toolDelegate || isBrotherTool(m.ToolName) {
+		if m.ToolName == session.ToolDelegate || isBrotherTool(m.ToolName) {
 			break
 		}
-		if !isWriteTool(m.ToolName) {
+		if !session.IsWriteTool(m.ToolName) {
 			continue
 		}
-		if testName.MatchString(filepath.Base(argString(uses[m.ToolCallID].args, "path"))) {
+		if testName.MatchString(filepath.Base(session.ArgString(uses[m.ToolCallID].Args, "path"))) {
 			continue
 		}
 		if strings.Contains(m.Content, "check: FAILED") {
@@ -478,17 +478,17 @@ func (a *Agent) brotherSawImage() bool {
 	if a.session == nil {
 		return false
 	}
-	runs := sessionRuns(a.session)
+	runs := session.Runs(a.session)
 	if len(runs) == 0 {
 		return false
 	}
-	uses := toolUses(a.session)
-	for _, m := range a.session.Messages[runs[len(runs)-1].start+1:] {
+	uses := session.ToolUses(a.session)
+	for _, m := range a.session.Messages[runs[len(runs)-1].Start+1:] {
 		if m.Role != "tool" || m.ToolFailed {
 			continue
 		}
 		u := uses[m.ToolCallID]
-		if isBrotherTool(u.name) && sentImage(u.args) {
+		if isBrotherTool(u.Name) && sentImage(u.Args) {
 			return true
 		}
 	}
@@ -570,7 +570,7 @@ func unfencedCodeBlocks(reply string) (blocks []string, rest string) {
 		if !inBlock {
 			return
 		}
-		// Trim trailing blank lines and any trailing prose/traps section.
+		// session.Trim trailing blank lines and any trailing prose/traps section.
 		for len(cur) > 0 && strings.TrimSpace(cur[len(cur)-1]) == "" {
 			cur = cur[:len(cur)-1]
 		}

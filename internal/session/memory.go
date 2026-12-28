@@ -1,10 +1,11 @@
-package axon
+package session
 
 import (
 	"fmt"
 	"strings"
 
 	"github.com/atakang7/axon/v2/internal/letters"
+	"github.com/atakang7/axon/v2/internal/model"
 )
 
 // -----------------------------------------------------------------------------
@@ -33,8 +34,8 @@ import (
 //
 // Internal bookkeeping (ID, park metadata) is stripped — the provider sees
 // only role + content + tool-call fields.
-func (s *Session) ContextMessages(windowBlocks int) []Msg {
-	view := s.contextView(windowBlocks)
+func (s *Session) ContextMessages(windowBlocks int) []model.Msg {
+	view := s.ContextView(windowBlocks)
 	for i := range view {
 		view[i].ID = ""
 	}
@@ -44,24 +45,24 @@ func (s *Session) ContextMessages(windowBlocks int) []Msg {
 // contextView is ContextMessages with block IDs kept, for callers that must
 // name blocks. windowBlocks < 0 also applies the working context layers. See
 // WORKING_CONTEXT.md.
-func (s *Session) contextView(windowBlocks int) []Msg {
-	out, _ := s.view(windowBlocks)
+func (s *Session) ContextView(windowBlocks int) []model.Msg {
+	out, _ := s.View(windowBlocks)
 	return out
 }
 
 // View kinds: what the runtime composed a message as, for ContextSnapshot.
 const (
 	viewRecorded = ""        // a logged message, as recorded or trimmed
-	viewFolded   = "folded"  // a folded request or its final answer
-	viewHistory  = "history" // the note for folded requests or steps
-	viewState    = "state"   // the goal block and the index of what is out
+	ViewFolded   = "folded"  // a folded request or its final answer
+	ViewHistory  = "history" // the note for folded requests or steps
+	ViewState    = "state"   // the goal block and the index of what is out
 )
 
-// outsideBlock is a result the working view leaves out, with its index line.
-type outsideBlock struct {
-	msg  Msg
-	why  string // "dropped" or "stale"
-	line string
+// OutsideBlock is a result the working view leaves out, with its index line.
+type OutsideBlock struct {
+	Msg  model.Msg
+	Why  string // "dropped" or "stale"
+	Line string
 }
 
 // view builds the next request and says what each message is.
@@ -76,35 +77,35 @@ type outsideBlock struct {
 //     the state block, lists each by id. It is at the end because it changes
 //     most often, so the cached prefix before it survives.
 //   - Replies that only copied a runtime note are left out.
-func (s *Session) view(windowBlocks int) ([]Msg, viewInfo) {
-	s.ensure()
-	var info viewInfo
+func (s *Session) View(windowBlocks int) ([]model.Msg, ViewInfo) {
+	s.Ensure()
+	var info ViewInfo
 
 	working := windowBlocks < 0
 	n := len(s.Messages)
 
-	var uses map[string]toolUse
-	folded := map[int]run{} // start index -> folded run
-	var foldedRuns []run
+	var uses map[string]ToolUse
+	folded := map[int]Run{} // start index -> folded run
+	var foldedRuns []Run
 	closedEnd := 0
 	if working || len(s.Runs) > 0 {
-		uses = toolUses(s)
-		for _, r := range closedRuns(s) {
-			closedEnd = r.end
+		uses = ToolUses(s)
+		for _, r := range ClosedRuns(s) {
+			closedEnd = r.End
 			if s.runFolded(r) {
-				folded[r.start] = r
+				folded[r.Start] = r
 				foldedRuns = append(foldedRuns, r)
 			}
 		}
 	}
 	lastFolded := -1
 	if len(foldedRuns) > 0 {
-		lastFolded = foldedRuns[len(foldedRuns)-1].start
+		lastFolded = foldedRuns[len(foldedRuns)-1].Start
 	}
 
 	hidden := make([]bool, n) // inside a folded run or step
 	for _, r := range foldedRuns {
-		for i := r.start + 1; i < r.end; i++ {
+		for i := r.Start + 1; i < r.End; i++ {
 			hidden[i] = true
 		}
 	}
@@ -112,24 +113,24 @@ func (s *Session) view(windowBlocks int) ([]Msg, viewInfo) {
 	stepNotes := map[int]string{} // where a request's folded steps begin -> their note
 	if len(s.Steps) > 0 {
 		if uses == nil {
-			uses = toolUses(s)
+			uses = ToolUses(s)
 		}
-		for _, r := range sessionRuns(s) {
+		for _, r := range Runs(s) {
 			if s.runFolded(r) {
 				continue
 			}
-			var group []step
+			var group []Step
 			for _, st := range runSteps(s, r, uses) {
 				if s.stepFolded(st) {
 					group = append(group, st)
-					stepSkip[st.start] = st.end
-					for i := st.start; i < st.end; i++ {
+					stepSkip[st.Start] = st.End
+					for i := st.Start; i < st.End; i++ {
 						hidden[i] = true
 					}
 				}
 			}
 			if len(group) > 0 {
-				stepNotes[group[0].start] = stepsNote(s, group, uses)
+				stepNotes[group[0].Start] = StepsNote(s, group, uses)
 			}
 		}
 	}
@@ -140,7 +141,7 @@ func (s *Session) view(windowBlocks int) ([]Msg, viewInfo) {
 	stubs := map[int]string{}
 	stubbedCalls := map[string]bool{} // calls whose result is one line: a write's body goes too
 	if working {
-		stale := staleResults(s)
+		stale := StaleResults(s)
 		for i, m := range s.Messages {
 			if m.Role != "tool" || hidden[i] || m.ToolCallID == "" || !(m.Parked || stale[i] != "") {
 				continue
@@ -149,7 +150,7 @@ func (s *Session) view(windowBlocks int) ([]Msg, viewInfo) {
 			if !m.Parked {
 				why = "stale"
 			}
-			info.outside = append(info.outside, outsideBlock{msg: m, why: why, line: indexLine(s, m, uses, stale[i])})
+			info.Outside = append(info.Outside, OutsideBlock{Msg: m, Why: why, Line: indexLine(s, m, uses, stale[i])})
 			stubs[i] = clearedStub(m, uses, stale[i])
 			stubbedCalls[m.ToolCallID] = true
 		}
@@ -166,27 +167,27 @@ func (s *Session) view(windowBlocks int) ([]Msg, viewInfo) {
 		}
 	}
 
-	out := make([]Msg, 0, n)
-	add := func(m Msg, kind string) {
+	out := make([]model.Msg, 0, n)
+	add := func(m model.Msg, kind string) {
 		out = append(out, m)
-		info.kinds = append(info.kinds, kind)
+		info.Kinds = append(info.Kinds, kind)
 	}
 	for i := 0; i < n; i++ {
 		m := s.Messages[i]
 		if r, ok := folded[i]; ok {
-			add(Msg{Role: "user", Content: requestText(m), ID: m.ID}, viewFolded)
-			if w := summarizeWork(s, r.start+1, r.end, uses); w.answer != "" {
-				add(Msg{Role: "assistant", Content: letters.Short(w.answer, 700)}, viewFolded)
+			add(model.Msg{Role: "user", Content: requestText(m), ID: m.ID}, ViewFolded)
+			if w := summarizeWork(s, r.Start+1, r.End, uses); w.answer != "" {
+				add(model.Msg{Role: "assistant", Content: letters.Short(w.answer, 700)}, ViewFolded)
 			}
 			if i == lastFolded {
-				add(Msg{Role: "user", Content: historyNote(s, foldedRuns, uses)}, viewHistory)
+				add(model.Msg{Role: "user", Content: historyNote(s, foldedRuns, uses)}, ViewHistory)
 			}
-			i = r.end - 1
+			i = r.End - 1
 			continue
 		}
 		if end, ok := stepSkip[i]; ok {
 			if note, ok := stepNotes[i]; ok {
-				add(Msg{Role: "user", Content: note}, viewHistory)
+				add(model.Msg{Role: "user", Content: note}, ViewHistory)
 			}
 			i = end - 1
 			continue
@@ -196,7 +197,7 @@ func (s *Session) view(windowBlocks int) ([]Msg, viewInfo) {
 		}
 		// A recorded reply that only copied a runtime note did nothing and
 		// teaches the model to do it again. It stays in the log.
-		if m.Role == "assistant" && len(m.ToolCalls) == 0 && looksLikeCardEcho(m.Content) {
+		if m.Role == "assistant" && len(m.ToolCalls) == 0 && LooksLikeCardEcho(m.Content) {
 			continue
 		}
 
@@ -204,10 +205,10 @@ func (s *Session) view(windowBlocks int) ([]Msg, viewInfo) {
 		toolCalls := m.ToolCalls
 		images := m.Images
 		if len(stubbedCalls) > 0 && len(toolCalls) > 0 {
-			stubbed := make([]ToolCall, len(toolCalls))
+			stubbed := make([]model.ToolCall, len(toolCalls))
 			for j, tc := range toolCalls {
 				if stubbedCalls[tc.ID] {
-					tc = stubCallArgs(tc)
+					tc = StubCallArgs(tc)
 				}
 				stubbed[j] = tc
 			}
@@ -222,14 +223,14 @@ func (s *Session) view(windowBlocks int) ([]Msg, viewInfo) {
 		case m.Role == "tool" && s.Trims[m.ID] != nil:
 			content = renderTrim(m, s.Trims[m.ID])
 		case working && i < closedEnd && len(toolCalls) > 0:
-			stubbed := make([]ToolCall, len(toolCalls))
+			stubbed := make([]model.ToolCall, len(toolCalls))
 			for j, tc := range toolCalls {
 				stubbed[j] = stubWriteArgs(tc)
 			}
 			toolCalls = stubbed
 		}
 
-		add(Msg{
+		add(model.Msg{
 			Role:       m.Role,
 			Content:    content,
 			Images:     images,
@@ -241,25 +242,25 @@ func (s *Session) view(windowBlocks int) ([]Msg, viewInfo) {
 	}
 
 	var state []string
-	if tb := s.stateBlock(); tb != "" {
+	if tb := s.StateBlock(); tb != "" {
 		state = append(state, tb)
 	}
 	if len(state) > 0 {
-		add(Msg{Role: "system", Content: strings.Join(state, "\n\n")}, viewState)
+		add(model.Msg{Role: "system", Content: strings.Join(state, "\n\n")}, ViewState)
 	}
 	return out, info
 }
 
-// viewInfo says what view composed: one kind per message, and the results
+// ViewInfo says what view composed: one kind per message, and the results
 // it left out.
-type viewInfo struct {
-	kinds   []string
-	outside []outsideBlock
+type ViewInfo struct {
+	Kinds   []string
+	Outside []OutsideBlock
 }
 
 // clearedStub is what a cleared or stale result shows in place of its
 // content: what the call was, its size and why the content is gone.
-func clearedStub(m Msg, uses map[string]toolUse, stale string) string {
+func clearedStub(m model.Msg, uses map[string]ToolUse, stale string) string {
 	what := m.ToolName
 	if u, ok := uses[m.ToolCallID]; ok {
 		if g := callGist(u, m); g != "" {
@@ -283,7 +284,7 @@ func clearedStub(m Msg, uses map[string]toolUse, stale string) string {
 
 // indexLine is one result's line in the index: its id, what the call was,
 // and why it is out.
-func indexLine(s *Session, m Msg, uses map[string]toolUse, stale string) string {
+func indexLine(s *Session, m model.Msg, uses map[string]ToolUse, stale string) string {
 	what := ""
 	if u, ok := uses[m.ToolCallID]; ok {
 		what = callGist(u, m)
@@ -319,7 +320,7 @@ func breadcrumb(id, summary string) string {
 // -----------------------------------------------------------------------------
 
 func (s *Session) Park(id, summary, reason string) error {
-	s.ensure()
+	s.Ensure()
 
 	summary = strings.TrimSpace(summary)
 	reason = strings.TrimSpace(reason)
@@ -354,7 +355,7 @@ func (s *Session) Park(id, summary, reason string) error {
 
 // requestText is what the user asked in a folded run. Its pictures are not sent
 // again, but named, so that they can be looked at again.
-func requestText(m Msg) string {
+func requestText(m model.Msg) string {
 	if len(m.Images) == 0 {
 		return m.Content
 	}

@@ -1,8 +1,10 @@
-package axon
+package session
 
 import (
 	"strings"
 	"testing"
+
+	"github.com/atakang7/axon/v2/internal/model"
 )
 
 // The task block is appended at the tail, never woven into the middle of the
@@ -12,8 +14,8 @@ import (
 // empty trailing message.
 func TestContextMessagesTaskBlockIsTrailingAndCacheStable(t *testing.T) {
 	s := newAt(t, "s.json")
-	s.Append(Msg{Role: "user", Content: "hello"})
-	s.Append(Msg{Role: "assistant", Content: "hi"})
+	s.Append(model.Msg{Role: "user", Content: "hello"})
+	s.Append(model.Msg{Role: "assistant", Content: "hi"})
 
 	noTask := s.ContextMessages(0)
 	if len(noTask) != 2 {
@@ -48,7 +50,7 @@ func TestContextMessagesTaskBlockIsTrailingAndCacheStable(t *testing.T) {
 
 // sameMsg compares the fields that matter for prompt-cache stability. Msg
 // carries a slice field, so it is not comparable with ==.
-func sameMsg(a, b Msg) bool {
+func sameMsg(a, b model.Msg) bool {
 	return a.Role == b.Role && a.Content == b.Content &&
 		a.ToolCallID == b.ToolCallID && a.ToolName == b.ToolName &&
 		len(a.ToolCalls) == len(b.ToolCalls)
@@ -59,8 +61,8 @@ func sameMsg(a, b Msg) bool {
 // are internal state the provider has no schema for and must never see.
 func TestContextMessagesStripsInternalFields(t *testing.T) {
 	s := newAt(t, "s.json")
-	s.Append(Msg{Role: "user", Content: "hello"})
-	s.Append(Msg{Role: "assistant", Content: "a long answer"})
+	s.Append(model.Msg{Role: "user", Content: "hello"})
+	s.Append(model.Msg{Role: "assistant", Content: "a long answer"})
 	id := s.Messages[1].ID
 	if err := s.Park(id, "gist", "pruner: reason"); err != nil {
 		t.Fatal(err)
@@ -81,7 +83,7 @@ func TestContextMessagesStripsInternalFields(t *testing.T) {
 
 func TestContextMessagesKeepsParkReasonOutOfBreadcrumb(t *testing.T) {
 	s := newAt(t, "s.json")
-	s.Append(Msg{Role: "assistant", Content: "a long answer"})
+	s.Append(model.Msg{Role: "assistant", Content: "a long answer"})
 
 	id := s.Messages[0].ID
 	if err := s.Park(id, "answer gist", "pruner: not needed to continue"); err != nil {
@@ -104,11 +106,11 @@ func TestContextMessagesKeepsParkReasonOutOfBreadcrumb(t *testing.T) {
 // Park is a projection change, not an edit.
 func TestParkedAssistantMessageLosesToolCallsOnlyInProjection(t *testing.T) {
 	s := newAt(t, "s.json")
-	s.Append(Msg{Role: "user", Content: "write the file"})
-	call := ToolCall{ID: "call_1"}
+	s.Append(model.Msg{Role: "user", Content: "write the file"})
+	call := model.ToolCall{ID: "call_1"}
 	call.Function.Name = "write"
 	call.Function.Arguments = `{"path":"big.go","content":"..."}`
-	s.Append(Msg{Role: "assistant", Content: "writing", ToolCalls: []ToolCall{call}})
+	s.Append(model.Msg{Role: "assistant", Content: "writing", ToolCalls: []model.ToolCall{call}})
 
 	id := s.Messages[1].ID
 	if err := s.Park(id, "wrote big.go", "pruner: large"); err != nil {
@@ -139,7 +141,7 @@ func TestParkUnknownIDAndReParkAlreadyParked(t *testing.T) {
 		t.Fatalf("Park on an unknown ID = %v, want an error naming \"not found\"", err)
 	}
 
-	s.Append(Msg{Role: "assistant", Content: "answer"})
+	s.Append(model.Msg{Role: "assistant", Content: "answer"})
 	id := s.Messages[0].ID
 	if err := s.Park(id, "first gist", "reason one"); err != nil {
 		t.Fatalf("first Park: %v", err)
