@@ -324,7 +324,7 @@ func (a *Agent) completeWith(ctx context.Context, m Model, req Request, usage St
 			}
 		}
 
-		msg, err := m.Complete(ctx, req)
+		msg, err := answer(ctx, m, req)
 
 		if err == nil {
 			if reason := model.Unusable(msg); reason != "" {
@@ -450,6 +450,10 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 			return msg, nil
 		}
 		began := time.Now()
+		if raw, bad := session.Unreadable(tc.Function.Arguments); bad {
+			err := fmt.Errorf("%s was not run: its arguments were not a JSON object (%d characters came, ending in %q). Send the whole call again", t.Name, len(raw), raw[max(0, len(raw)-40):])
+			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: err.Error(), ToolFailed: true}, err
+		}
 		out, err := t.Fn(a.toolContext(ctx, tc), input)
 		a.noteEnvResult(tc.Function.Name, err)
 		obsOut := out

@@ -168,6 +168,7 @@ func Open(p string) (*Session, error) {
 		if json.Unmarshal(data, &s) == nil {
 			s.path, s.onDisk = p, onDisk
 			s.Ensure()
+			s.Messages = mendCalls(s.Messages)
 			s.assignIDs()
 			return &s, nil
 		}
@@ -339,8 +340,18 @@ func (s *Session) assignIDs() {
 // saysSomething: words, or only a picture.
 func saysSomething(m model.Msg) bool { return m.Content != "" || len(m.Images) > 0 }
 
+// Append adds m to the talk. What m would make unacceptable to a model
+// service is mended first; see calls.go.
 func (s *Session) Append(m model.Msg) {
 	s.Ensure()
+	if m.Role != "tool" {
+		for _, c := range openCalls(s.Messages) {
+			s.Append(unanswered(c))
+		}
+	}
+	if len(m.ToolCalls) > 0 {
+		tidyCalls(m.ToolCalls, callIDs(s.Messages))
+	}
 
 	if m.Role != "system" && saysSomething(m) && m.ID == "" {
 		s.NextBlockID++

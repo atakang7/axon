@@ -240,6 +240,75 @@ func TestFoldingKeepsEveryWordOfTheUser(t *testing.T) {
 	}
 }
 
+// refused says why a model service would refuse the calls of a talk.
+func refused(ms []model.Msg) string {
+	open, used := map[string]bool{}, map[string]bool{}
+	for i, m := range ms {
+		if m.Role == "tool" {
+			if !open[m.ToolCallID] {
+				return fmt.Sprintf("message %d is a result nobody asked for", i)
+			}
+			delete(open, m.ToolCallID)
+			continue
+		}
+		if len(open) > 0 {
+			return fmt.Sprintf("message %d comes before the results of %v", i, open)
+		}
+		for _, c := range m.ToolCalls {
+			var args map[string]any
+			if c.ID == "" || used[c.ID] || json.Unmarshal([]byte(c.Function.Arguments), &args) != nil || args == nil {
+				return fmt.Sprintf("message %d has a call no service accepts: %+v", i, c)
+			}
+			open[c.ID], used[c.ID] = true, true
+		}
+	}
+	return ""
+}
+
+// Talks that were cut off or oddly written by an older Axon go on, and each
+// result stays with the call it answers.
+func TestATalkLeftHalfWrittenGoesOn(t *testing.T) {
+	call := func(id, name, args string) string {
+		return fmt.Sprintf(`{"id":%q,"type":"function","function":{"name":%q,"arguments":%q}}`, id, name, args)
+	}
+	asked := func(calls ...string) string {
+		return `{"role":"assistant","tool_calls":[` + strings.Join(calls, ",") + `]}`
+	}
+	result := func(id, text string) string {
+		return fmt.Sprintf(`{"role":"tool","tool_call_id":%q,"content":%q}`, id, text)
+	}
+	said := func(text string) string { return fmt.Sprintf(`{"role":"user","content":%q}`, text) }
+	for name, ms := range map[string][]string{
+		"killed in a tool":      {said("go"), asked(call("a", "read", "{}"), call("b", "read", "{}")), result("a", "text of a")},
+		"stopped, then went on": {said("go"), asked(call("a", "read", "{}"), call("b", "read", "{}")), result("b", "text of b"), said("next")},
+		"calls without ids":     {said("go"), asked(call("", "a", "{}"), call("", "b", "{}")), result("", "text of a"), result("", "text of b")},
+		"one id used twice":     {said("go"), asked(call("x", "a", "{}")), result("x", "text of a"), asked(call("x", "b", "{}")), result("x", "text of b")},
+		"half arguments":        {said("go"), asked(call("x", "a", `{"path":"/tm`)), result("x", "text of a")},
+		"a result alone":        {said("go"), result("x", "lost"), said("next")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := filepath.Join(t.TempDir(), "talk.json")
+			if err := os.WriteFile(p, []byte(`{"id":"1","messages":[`+strings.Join(ms, ",")+`]}`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			s := OpenOrNew(p)
+			s.Append(model.Msg{Role: "user", Content: "one more"})
+			if bad := refused(s.Messages); bad != "" {
+				t.Fatal(bad)
+			}
+			names := map[string]string{}
+			for _, m := range s.Messages {
+				for _, c := range m.ToolCalls {
+					names[c.ID] = c.Function.Name
+				}
+				if of, ok := strings.CutPrefix(m.Content, "text of "); ok && names[m.ToolCallID] != "read" && names[m.ToolCallID] != of {
+					t.Errorf("the result of %s went to %s", of, names[m.ToolCallID])
+				}
+			}
+		})
+	}
+}
+
 // Any bytes as a talk: it opens, can be gone on with, saved and opened again,
 // and what was in the file is still somewhere.
 func FuzzAnyTalkFileOpens(f *testing.F) {
@@ -254,7 +323,7 @@ func FuzzAnyTalkFileOpens(f *testing.F) {
 			t.Fatal(err)
 		}
 		s := OpenOrNew(p)
-		before := len(s.Messages)
+		before := len(s.Messages) + len(openCalls(s.Messages)) // a call left open is closed
 		s.Append(model.Msg{Role: "user", Content: "one more"})
 		for _, r := range ClosedRuns(s) {
 			s.FoldRun(r)
@@ -266,6 +335,8 @@ func FuzzAnyTalkFileOpens(f *testing.F) {
 		}
 		if again := OpenOrNew(p); len(again.Messages) != before+1 {
 			t.Fatalf("%d messages came back of %d", len(again.Messages), before+1)
+		} else if bad := refused(again.Messages); bad != "" {
+			t.Fatal(bad)
 		}
 		if !json.Valid(body) {
 			if kept, _ := filepath.Glob(filepath.Join(dir, "*.corrupt.*")); len(kept) != 1 {

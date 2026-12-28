@@ -173,7 +173,7 @@ passing.
 | `settings` (done) | what the user chose, and the keys | `Settings`, read only for others | old files still load; a broken file is said, not lost | any bytes as a settings file |
 | `recall` (done) | what Axon remembers of projects and people | open, add, search; what a message means | the power cut at every byte; private to the user | 8 programs remembering at once; any bytes as the memory file; any words looked up |
 | `session` (done) | one talk, and folding it when it grows | open, append, fold, save | nothing the user said is lost by folding | killed during a save; two windows on one talk |
-| `axon` | only the agent's loop | `New`, `Run`, events | whole talks with a scripted model | long talks; everything it uses failing in turn |
+| `axon` (done) | only the agent's loop | `New`, `Run`, events | whole talks with a scripted model | long talks; everything it uses failing in turn |
 | from `cmd/axon`: `updater`, `bridge`, `talk` (voice) | replacing the program; the editor; hearing and speaking | one `Run` each | each alone with a pretend outside | update cut off at every step; editor closed mid-turn |
 
 The tools' shared small things (what a tool is, starting and ending processes,
@@ -213,6 +213,18 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 ## Log
 
 Newest first: what was tried, what broke, what changed.
+
+- **2026-12-28, one broken thing no longer ends the work.** The agent's loop
+  has its contract: whatever the model or a tool does, the program stays up,
+  nothing said is lost and the next request goes out whole. Three faults were
+  found, all in released versions. A tool or model connection that broke down
+  took the whole of Axon with it; now that one call fails and the model is told
+  where. A stop between tools, or a crash in one, left calls without results in
+  the talk; model services refuse such a talk, so it could be dead from then on.
+  And calls a small model wrote badly (no id, one id twice, half arguments)
+  went out again with every later request. All are mended as they come in, and
+  talks already damaged are mended when opened. Not covered: a breakdown in a
+  background task a tool started itself still ends the program.
 
 - **2026-12-28, the talk is its own part.** What was said, folding it when it
   grows, its goals and whether a change was checked moved out of the agent into

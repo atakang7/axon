@@ -84,7 +84,7 @@ func (a *Agent) withDelegate(tools []Tool) []Tool {
 	if brother == nil || write == nil {
 		return tools
 	}
-	return append(tools, a.delegateTool(*brother, *write))
+	return append(tools, held(a.delegateTool(*brother, *write)))
 }
 
 func (a *Agent) delegateTool(brother, write Tool) Tool {
