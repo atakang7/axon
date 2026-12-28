@@ -16,7 +16,7 @@ import (
 
 // saidFile keeps what the user is saying to the voice on disk until it is
 // answered. What a voice that ended leaves there goes to the daemon, which
-// answers it wherever the user is. A nil one keeps nothing.
+// answers it wherever the user is. One without a folder only remembers.
 type saidFile struct {
 	dir string
 
@@ -27,17 +27,24 @@ type saidFile struct {
 
 // hold replaces what is being answered. Nothing means it is settled.
 func (s *saidFile) hold(words ...heldWord) {
+	s.change(func([]heldWord) []heldWord { return words })
+}
+
+func (s *saidFile) change(to func([]heldWord) []heldWord) {
 	if s == nil {
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.words = words
-	if len(words) == 0 {
+	s.words = to(slices.Clone(s.words))
+	if len(s.words) == 0 {
 		if s.file != "" {
 			_ = os.Remove(s.file)
 			s.file = ""
 		}
+		return
+	}
+	if s.dir == "" {
 		return
 	}
 	if s.file == "" {
@@ -46,15 +53,33 @@ func (s *saidFile) hold(words ...heldWord) {
 	s.save()
 }
 
-// add puts one more thing the user said after what is being answered.
-func (s *saidFile) add(w heldWord) {
-	if s == nil {
-		return
-	}
+// all is what is being answered, oldest first.
+func (s *saidFile) all() []heldWord {
 	s.mu.Lock()
-	words := append(slices.Clone(s.words), w)
-	s.mu.Unlock()
-	s.hold(words...)
+	defer s.mu.Unlock()
+	return slices.Clone(s.words)
+}
+
+// add puts one more thing the user said after what is being answered.
+func (s *saidFile) add(w heldWord) { s.change(func(l []heldWord) []heldWord { return append(l, w) }) }
+
+// swap puts words in the place of the last thing they said.
+func (s *saidFile) swap(words ...heldWord) {
+	s.change(func(l []heldWord) []heldWord { return append(l[:max(0, len(l)-1)], words...) })
+}
+
+// settle ends what they said up to and with last: done, or partly done.
+func (s *saidFile) settle(last heldWord, done bool) {
+	s.change(func(l []heldWord) []heldWord {
+		n := 1 + slices.IndexFunc(l, func(w heldWord) bool { return w.Text == last.Text && w.At.Equal(last.At) })
+		if done {
+			return l[n:]
+		}
+		for i := range l[:n] {
+			l[i].Begun = true
+		}
+		return l
+	})
 }
 
 // begin is called before the first thing is done about it, so that it is not

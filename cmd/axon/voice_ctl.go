@@ -163,14 +163,15 @@ type voiceCtl struct {
 	rec        voiceRec
 	recAt      time.Time
 	recToggle  bool
-	held       []heldWord // said before and unanswered, part of this turn
 	released   int
 	recWav     []byte // the recording in flight, until its text is delivered
 	recText    string // transcript of recWav once STT completes
 	turn       *voiceTurn
-	cut        *cutWish // what the user was still owed when they began to talk again
-	failed     []byte   // last recording that never got through, for retry
-	failedText string   // transcript of failed recording (skips re-STT on retry)
+	cut        *cutWish   // what the user was still owed when they began to talk again
+	failed     []byte     // last recording that never got through, for retry
+	failedText string     // what the brain was asked in vain (skips re-STT on retry)
+	failedOwed []heldWord // said before the failed recording, and as unanswered
+	owed       []heldWord // the same, while that recording is tried again
 	player     voicePlayer
 	playAt     time.Time
 	last       []byte             // last spoken audio, for replay
@@ -193,6 +194,10 @@ type voiceCtl struct {
 }
 
 func newVoiceCtl(p voicePorts) *voiceCtl {
+	p = p.guarded()
+	if p.said == nil {
+		p.said = &saidFile{}
+	}
 	c := &voiceCtl{p: p, ev: make(chan vevent, 256), newer: make(chan struct{}), ended: make(chan struct{}), rests: voiceRests, looks: newerEvery, cache: map[[32]byte][]byte{}}
 	return c
 }
@@ -296,19 +301,16 @@ func (c *voiceCtl) idle() {
 // unanswered is for words that got no answer. If the reason passes by itself
 // they are handed on, and the answer reaches the user wherever they are then.
 func (c *voiceCtl) unanswered(err error) {
-	now := heldWord{Text: c.recText, At: time.Now()}
-	if now.Text == "" {
-		now.Note = c.recWav
-	}
-	said := append(c.held, now)
-	c.held = nil
+	said := c.p.said.all()
 	if passes(err) && c.p.keep != nil && c.p.keep(said) == nil {
-		c.recText, c.recWav, c.failed, c.failedText = "", nil, nil, ""
+		c.recText, c.recWav, c.failed, c.failedText, c.failedOwed = "", nil, nil, "", nil
 		c.fail(holding(err))
 		return
 	}
 	if c.recText != "" {
-		c.recText = inOne(said)
+		c.recText = c.turn.text
+	} else if n := len(said) - 1; n > 0 {
+		c.failedOwed = slices.DeleteFunc(said[:n], func(w heldWord) bool { return w.Begun })
 	}
 	c.keepFailed() // for when the user asks for it again
 	c.fail(whyNot(err))
@@ -352,16 +354,18 @@ func (c *voiceCtl) handle(e vevent) {
 			}
 			return // auto-repeat
 		}
-		c.cut = nil
 		switch s {
 		case vTranscribing:
-			c.cut = &cutWish{wav: c.recWav}
+			c.cut = &cutWish{wav: c.recWav, turn: c.cutTurn()}
 		case vRouting:
 			c.cut = &cutWish{turn: c.turn}
 		case vPlaying:
 			if time.Since(c.playAt) < glimpse {
 				c.heard(false)
 			}
+			c.cut = nil
+		default:
+			c.cut = nil
 		}
 		c.abort()
 		c.op++
@@ -372,6 +376,9 @@ func (c *voiceCtl) handle(e vevent) {
 				c.fail(noMic)
 			}
 			return
+		}
+		if c.cut == nil {
+			c.owed = nil
 		}
 		c.rec, c.recAt, c.recToggle, c.released = r, time.Now(), e.kind == evToggle, 0
 		c.p.sound(sndStart)
@@ -396,6 +403,8 @@ func (c *voiceCtl) handle(e vevent) {
 
 	case evFile:
 		if s == vIdle || s == vError {
+			c.owed = nil
+			c.p.said.hold(heldWord{Note: e.pcm, At: time.Now()})
 			c.transcribe(e.pcm)
 		}
 
@@ -406,12 +415,16 @@ func (c *voiceCtl) handle(e vevent) {
 		if c.failedText != "" {
 			txt := c.failedText
 			c.failedText = ""
-			c.failed, c.held, c.recText = nil, nil, txt
+			c.failed, c.failedOwed, c.recText = nil, nil, txt
 			c.op++
-			c.startRouting(heldWord{Text: txt, At: time.Now()})
+			w := heldWord{Text: txt, At: time.Now()}
+			c.p.said.hold(w)
+			c.route([]heldWord{w}, nil, false)
 		} else if c.failed != nil {
 			wav := c.failed
-			c.failed = nil
+			c.owed = c.failedOwed
+			c.failed, c.failedOwed = nil, nil
+			c.p.said.hold(append(slices.Clone(c.owed), heldWord{Note: wav, At: time.Now()})...)
 			c.transcribe(wav)
 		} else if c.lineFail != nil {
 			l := *c.lineFail
@@ -426,27 +439,30 @@ func (c *voiceCtl) handle(e vevent) {
 		c.release()
 		if e.err != nil {
 			fmt.Printf("stt error: %v\n", e.err)
-			c.cut = nil
+			c.cut, c.owed = nil, nil
 			c.unanswered(e.err)
 			return
 		}
 		if strings.TrimSpace(e.text) == "" {
 			c.recWav = nil
 			c.recText = ""
+			c.p.said.swap()
 			if !c.goOn() {
 				c.idle()
 			}
 			return
 		}
-		cutOff := c.cut != nil
-		c.cut = nil
+		cutOff, owed := c.cut != nil, c.owed
+		c.cut, c.owed = nil, nil
 		if len(e.held) > 0 && phone.IsStop(e.text) {
 			c.recWav = nil
 			c.idle()
 			return
 		}
-		c.recText, c.held = e.text, e.held
-		c.route(append(slices.Clone(e.held), heldWord{Text: e.text, At: time.Now()}), nil, cutOff)
+		c.recText = e.text
+		words := append(slices.Clone(e.held), heldWord{Text: e.text, At: time.Now()})
+		c.p.said.swap(words...)
+		c.route(append(owed, words...), nil, cutOff)
 
 	case evSpeak:
 		c.queue = append(c.queue, e)
@@ -562,13 +578,75 @@ func (c *voiceCtl) handle(e vevent) {
 // voiceTurn is one time the brain was asked for something.
 type voiceTurn struct {
 	words []heldWord
+	owes  bool          // it began while the one before it was cut off
 	ended chan struct{} // closed once the rest is known
+	text  string        // what the brain is asked
+	asked bool          // the brain has it, so the conversation does
 	pcm   []byte
 	err   error
+
+	mu     sync.Mutex
+	behind *voiceTurn // the one before, while what came of it isn't known
 }
 
-// cutWish is a wish the user broke off by talking again: still being written
-// down, or already being thought about.
+// state is what came of a turn that has ended.
+func (t *voiceTurn) state() (done, partly bool) {
+	var half *halfDone
+	var unspoken *unspokenError
+	return t.err == nil || errors.As(t.err, &unspoken), errors.As(t.err, &half)
+}
+
+// settle waits until it is known what came of t, a turn before, and takes that
+// from what the user is owed. One that doesn't end in time may have done
+// something.
+func (c *voiceCtl) settle(ctx context.Context, t *voiceTurn) error {
+	last := t.words[len(t.words)-1]
+	select {
+	case <-t.ended:
+	default:
+		select {
+		case <-t.ended:
+		case <-ctx.Done():
+			if ctx.Err() == context.DeadlineExceeded {
+				c.p.said.settle(last, false)
+			}
+			return ctx.Err()
+		}
+	}
+	if err := c.follow(ctx, t); err != nil { // it was cut off while it waited itself
+		return err
+	}
+	if done, partly := t.state(); done || partly {
+		c.p.said.settle(last, done)
+	}
+	return nil
+}
+
+// follow makes what t asks tell of the wish before it, if that is still owed.
+func (c *voiceCtl) follow(ctx context.Context, t *voiceTurn) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	before := t.behind
+	if before == nil {
+		return nil
+	}
+	if err := c.settle(ctx, before); err != nil {
+		return err
+	}
+	t.behind = nil
+	if done, partly := before.state(); !t.owes || done || partly {
+		return nil
+	}
+	if before.asked {
+		t.text = stillOwed + t.text
+	} else {
+		t.text = before.text + "\n" + t.text
+	}
+	return nil
+}
+
+// cutWish is what the user broke off by talking again: a wish still being
+// written down, one already being thought about, or first this and then that.
 type cutWish struct {
 	wav  []byte
 	turn *voiceTurn
@@ -578,30 +656,53 @@ type cutWish struct {
 // after all: a shortcut, a cough, a dead microphone.
 func (c *voiceCtl) goOn() bool {
 	cut := c.cut
-	c.cut = nil
 	switch {
 	case cut == nil:
 		return false
-	case cut.turn == nil:
+	case cut.wav != nil:
+		c.cut = cut.before()
 		c.transcribe(cut.wav)
 	default:
-		words := cut.turn.words
+		c.cut = nil
 		c.op++
-		c.held, c.recText = words[:len(words)-1], words[len(words)-1].Text
-		c.route(words, cut.turn, false)
+		c.recText = cut.turn.words[len(cut.turn.words)-1].Text
+		c.route(cut.turn.words, cut.turn, cut.turn.owes)
 	}
 	return true
+}
+
+// before is what was cut off before the wish still being written down.
+func (w *cutWish) before() *cutWish {
+	if w.turn == nil {
+		return nil
+	}
+	return &cutWish{turn: w.turn}
+}
+
+func (c *voiceCtl) cutTurn() *voiceTurn {
+	if c.cut == nil {
+		return nil
+	}
+	return c.cut.turn
 }
 
 // recorded is the clip to write down. A wish that was cut off before it was
 // written down comes first, so both are heard as one.
 func (c *voiceCtl) recorded(pcm []byte) []byte {
-	if c.cut != nil && c.cut.turn == nil {
+	joined := c.cut != nil && c.cut.wav != nil
+	if joined {
 		first := c.cut.wav[min(wavHeader, len(c.cut.wav)):]
 		pcm = slices.Concat(first, make([]byte, voiceCaptureRate), pcm) // half a second between
-		c.cut = nil
+		c.cut = c.cut.before()
 	}
-	return audio.WAVBytes(pcm, voiceCaptureRate)
+	wav := audio.WAVBytes(pcm, voiceCaptureRate)
+	note := heldWord{Note: wav, At: time.Now()}
+	if joined {
+		c.p.said.swap(note)
+	} else {
+		c.p.said.add(note)
+	}
+	return wav
 }
 
 const wavHeader = 44
@@ -610,44 +711,46 @@ const wavHeader = 44
 // still being thought about. The conversation has those.
 const stillOwed = "[They said this while you were still thinking about what they said just before. You were cut off and nothing of that was done. Do it as well, unless these words change it or take it back.]\n"
 
-func (c *voiceCtl) startRouting(words ...heldWord) { c.route(words, nil, false) }
-
 // route asks the brain. again is the same turn, cut off: it is done anew only
 // if nothing came of it.
 func (c *voiceCtl) route(words []heldWord, again *voiceTurn, cutOff bool) {
-	c.p.said.hold(words...)
-	said := inOne(words)
 	ctx, cancel := context.WithTimeout(context.Background(), routeLimit)
 	c.cancel = cancel
 	c.set(vRouting)
 	op, before := c.op, c.turn
-	t := &voiceTurn{words: words, ended: make(chan struct{})}
+	t := &voiceTurn{words: words, owes: cutOff, text: inOne(words), ended: make(chan struct{})}
+	if again == nil {
+		t.behind = before
+	}
 	c.turn = t
 	go func() {
 		defer func() {
 			close(t.ended)
 			c.post(vevent{kind: evGenDone, op: op, pcm: t.pcm, err: t.err})
 		}()
-		if before != nil {
-			<-before.ended // so that the conversation is in order
-		}
-		if again != nil {
-			var half *halfDone
+		if again == nil {
+			t.err = c.follow(ctx, t) // so that the conversation is in order
+		} else if t.err = c.settle(ctx, again); t.err == nil {
+			done, partly := again.state()
 			var unspoken *unspokenError
 			switch {
-			case again.err == nil || errors.As(again.err, &half):
-				t.pcm, t.err = again.pcm, again.err
-				return
 			case errors.As(again.err, &unspoken):
 				c.post(vevent{kind: evSpeak, text: unspoken.text})
 				return
+			case done || partly:
+				t.pcm, t.err = again.pcm, again.err
+				return
 			}
+			t.text = again.text
 		}
-		var half *halfDone
-		if cutOff && before != nil && before.err != nil && !errors.As(before.err, &half) {
-			said = stillOwed + said
+		if t.err != nil {
+			return
 		}
-		t.pcm, t.err = c.p.streamTurn(ctx, said, func(pl voicePlayer) {
+		if t.err = ctx.Err(); t.err != nil {
+			return
+		}
+		t.asked = true
+		t.pcm, t.err = c.p.streamTurn(ctx, t.text, func(pl voicePlayer) {
 			c.post(vevent{kind: evAudio, op: op, pl: pl})
 		})
 	}()
@@ -684,10 +787,15 @@ func (c *voiceCtl) watch() {
 			pcm := c.rec.finish()
 			c.rec = nil
 			if audio.Voiced(pcm, voiceCaptureRate) {
-				c.failed = c.recorded(pcm)
-				c.cut = nil
+				// Half a sentence can mean the opposite: it is kept, not done.
+				c.failed, c.failedText, c.failedOwed = audio.WAVBytes(pcm, voiceCaptureRate), "", nil
 				c.p.saveFailed(c.failed)
-				c.fail(micGone)
+				if c.goOn() {
+					c.queue = append(c.queue, vevent{kind: evSpeak, text: micGone})
+					c.queued.Store(int32(len(c.queue)))
+				} else {
+					c.fail(micGone)
+				}
 				return
 			}
 			if !c.goOn() {
@@ -752,14 +860,19 @@ func (c *voiceCtl) transcribe(wav []byte) {
 		limit = sttLongLimit
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
-	c.cancel, c.recWav, c.recText, c.held = cancel, wav, "", nil
+	c.cancel, c.recWav, c.recText = cancel, wav, ""
 	c.set(vTranscribing)
-	c.p.said.hold(heldWord{Note: wav, At: time.Now()})
+	cut := c.cutTurn()
 	go func() {
 		text, err := c.p.stt(ctx, wav)
 		var held []heldWord
 		if err == nil && strings.TrimSpace(text) != "" && c.p.held != nil {
 			held = c.p.held(ctx)
+		}
+		if err != nil && cut != nil && ctx.Err() != context.Canceled { // it is handed on together with what is still owed
+			wait, done := context.WithTimeout(context.Background(), sttLimit)
+			_ = c.settle(wait, cut)
+			done()
 		}
 		c.post(vevent{kind: evHeard, op: op, text: text, err: err, held: held})
 	}()
@@ -880,7 +993,16 @@ func (c *voiceCtl) say(text string, run func(ctx context.Context, op uint64)) {
 	ctx, cancel := context.WithCancel(context.Background())
 	c.cancel = cancel
 	c.set(vGenerating)
-	go run(ctx, op)
+	go func() {
+		var err error
+		defer func() {
+			if err != nil {
+				c.post(vevent{kind: evGenDone, op: op, err: err})
+			}
+		}()
+		defer broke("telling", &err)
+		run(ctx, op)
+	}()
 }
 
 // generate streams the line to the speaker, starting as soon as playLead bytes are in.

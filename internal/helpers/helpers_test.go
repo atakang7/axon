@@ -120,6 +120,7 @@ func TestHelperMCPServer(t *testing.T) {
 				_ = enc.Encode(message{ID: req.ID, Result: json.RawMessage(
 					fmt.Sprintf(`{"content":[{"type":"text","text":"%v"}]}`, p.Arguments["n"]))})
 			case "deaf_tool":
+				fmt.Fprintln(os.Stderr, "deaf now")
 				time.Sleep(time.Hour)
 			case "child_tool": // leaves something behind that holds the output open
 				child := exec.Command("sleep", "60")
@@ -406,10 +407,12 @@ func TestFiftyHelpersKilledInTheMiddle(t *testing.T) {
 			room <- struct{}{}
 			defer func() { <-room }()
 			h, use := begin(t)
-			first := h.client.group
-			go func() {
-				time.Sleep(50 * time.Millisecond)
-				_ = first.Terminate(true)
+			first := h.client
+			go func() { // not before the call is there, or the next helper gets it
+				for !strings.Contains(first.stderr.String(), "deaf now") {
+					time.Sleep(5 * time.Millisecond)
+				}
+				_ = first.group.Terminate(true)
 			}()
 			if _, err := use(t.Context(), "deaf_tool", ""); err == nil || !strings.Contains(err.Error(), "may or may not have been done") {
 				t.Errorf("the cut call said %v", err)
