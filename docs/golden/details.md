@@ -2,9 +2,8 @@
 
 The one page to understand Axon is [README.md](README.md). This is for building it.
 
-**Status: draft, waiting for the owner's approval.** This describes the ideal, not
-today's code. Nothing is refactored because of it yet. The last sections say where
-the code differs and what is still open.
+**Status: being built.** This describes the ideal, not today's code. The last sections
+say where the code differs and what is still open.
 
 The drawings can be edited: open `details.excalidraw` in Excalidraw.
 
@@ -288,19 +287,21 @@ joins Tailscale, Axon is installed
 
 | Ideal | Today |
 |---|---|
-| One Fleet for the house | Every daemon has its own list (`internal/control`). The dashboard collects them, and a machine that is off disappears |
+| One Fleet for the house | Every daemon has its own list (`internal/control`), and each can show and command all. Agents of a machine that is off show as offline, until the daemon you ask restarts |
 | The runtime connects to nothing | `axon.New` reports to the machine's daemon, searches for other machines and adds the tools that run commands on them |
 | Logs wait and are sent later | A log that falls back to the local folder stays there |
-| Every agent can use the Fleet | Only voice has the tool (`internal/fleet`) |
-| Reports go to whoever started it | Not recorded. You read results on the dashboard |
+| Every agent can use the Fleet | Built for Axon agents that a daemon holds. Claude Code, Codex and Antigravity can be started, but cannot start others |
+| Reports go to whoever started it | Built (`internal/control/team.go`) |
+| Limits | Built: 3 levels, 8 helpers of one job at once. No budget yet, it needs a number from the owner |
+| `Move`, `Add`, saved descriptions | Not built. They need sessions in one storage |
 | One Storage | Sessions go to ClickHouse or a local folder (`sink.go`). Agents started by a daemon are not sent |
 | Shared memory | Built (`memory_track.go`, `memory_v2.go`), one file per machine, and switched off in `setup.go`. Voice has its own |
 | The runtime knows no job | It holds the brother and judge instructions, build checks and screenshot review |
 | The runtime has no machines in it | The top folder also contains the whole daemon |
-| A program outlives its caller | A command is stopped when its caller disconnects, and its output comes only at the end |
-| The shared folder is set up for you | Built in `env/`: `axon env share`. Commands do not use it yet, files are still copied for each one |
+| A program outlives its caller | Built in `env/`: `env_exec` with a name. It ends with the daemon. A command without a name still ends with its caller |
+| The shared folder is set up for you | Built in `env/`: `axon env share`. Commands run in it without copying. A project outside it is still copied |
 | The daemon does not know agents | It contains the agent manager, feedback, previews and work cycles |
-| Two commands | One, `axon`, does everything |
+| Two commands | `cmd/fleet` exists, also as `axon fleet`. `axon` still contains everything |
 | Storage is found on the network | The LAB's public address is written in the code |
 | Machines come from Tailscale | Built in `env/`. The old daemon searches the local network |
 | Callers are identified | Built in `env/`. The old daemon, which still runs commands, trusts any device on the tailnet |

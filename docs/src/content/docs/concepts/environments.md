@@ -76,7 +76,30 @@ axon env decline                     never ask on this machine again
 Samba, the network folder server of Linux, and may ask for your password. Your other
 machines find it through Tailscale and open it by themselves: as `~/axon-share` on
 Linux and macOS, as a drive letter on Windows. On Linux, opening it needs administrator
-rights. Only devices signed in to Tailscale as you get in. Commands do not run in it yet.
+rights. Only devices signed in to Tailscale as you get in.
+
+When your project is in this folder, `env_exec` runs in it on the other machine and
+copies nothing. If the folder is not open there, the command is refused and says why.
+A project outside the folder is copied, as described above.
+
+`env_exec` with a `name` starts a job that belongs to the machine: it goes on when the
+agent ends, and any agent can read on, type into it or stop it with `env_output`. It ends
+when the daemon on that machine ends.
+
+## Agents on all your machines
+
+```
+fleet                                  who is there, on every machine
+fleet start -name shop finish the shop start an agent in this folder
+fleet start -on pc -with claude ...    on another machine, with another worker
+fleet send shop use the blue logo      tell it something
+fleet show shop                        its last answer
+fleet stop shop                        stop it and everyone it started
+fleet watch                            what happens, as it happens
+```
+
+`axon fleet` is the same command. An Axon agent started this way can start others itself,
+and gets their reports. Helpers may be 3 levels deep, and 8 of one job can work at once.
 
 The default folder is the one that holds your projects. Inside a git checkout,
 that's its parent directory. Otherwise it's the current directory.
