@@ -15,6 +15,7 @@ import (
 
 	"github.com/atakang7/axon/v2/internal/atomicfile"
 	"github.com/atakang7/axon/v2/internal/daemon"
+	"github.com/atakang7/axon/v2/internal/helpers"
 )
 
 // New constructs an Agent. Built-in tools are always present; cfg.Tools
@@ -49,8 +50,8 @@ func New(cfg Config) (*Agent, error) {
 	// MCP servers and env discovery start together: each is a process or a
 	// network probe, and in a row they cost their sum.
 	type started struct {
-		client *mcpHelper
-		tools  []Tool
+		client *helpers.Helper
+		tools  []helpers.Tool
 		err    error
 	}
 	starts := make([]started, len(cfg.MCPServers))
@@ -60,14 +61,14 @@ func New(cfg Config) (*Agent, error) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			c, t, err := startMCP(mc)
+			c, t, err := helpers.Start(mc)
 			starts[i] = started{c, t, err}
 		}()
 	}
 	wg.Add(1)
 	go func() { defer wg.Done(); envs = daemon.Find(context.Background(), sess.Cwd) }()
 	wg.Wait()
-	var mcpClients []*mcpHelper
+	var mcpClients []*helpers.Helper
 	var startErr error
 	var absent []string
 	type spare struct {
@@ -77,7 +78,7 @@ func New(cfg Config) (*Agent, error) {
 	var spares []spare // tools of optional servers: they give way to every other
 	for i, st := range starts {
 		if st.err != nil && cfg.MCPServers[i].Optional {
-			absent = append(absent, cfg.MCPServers[i].label()+" ("+oneLine(st.err.Error(), 200)+")")
+			absent = append(absent, cfg.MCPServers[i].Label()+" ("+oneLine(st.err.Error(), 200)+")")
 		} else if st.err != nil && startErr == nil {
 			startErr = fmt.Errorf("agent: mcp start %q: %w", cfg.MCPServers[i].Command, st.err)
 		}
@@ -86,11 +87,13 @@ func New(cfg Config) (*Agent, error) {
 		}
 		if cfg.MCPServers[i].Optional {
 			for _, t := range st.tools {
-				spares = append(spares, spare{t, cfg.MCPServers[i].label()})
+				spares = append(spares, spare{helperTool(t), cfg.MCPServers[i].Label()})
 			}
 			continue
 		}
-		cfg.Tools = append(cfg.Tools, st.tools...)
+		for _, t := range st.tools {
+			cfg.Tools = append(cfg.Tools, helperTool(t))
+		}
 	}
 	if startErr != nil {
 		for _, c := range mcpClients {
@@ -197,7 +200,11 @@ func missingToolFields(t Tool) string {
 	return ""
 }
 
-func closeMCP(clients []*mcpHelper) {
+func helperTool(t helpers.Tool) Tool {
+	return Tool{Name: t.Name, Description: t.Description, Schema: t.Parameters, Fn: t.Call}
+}
+
+func closeMCP(clients []*helpers.Helper) {
 	for _, c := range clients {
 		c.Close()
 	}

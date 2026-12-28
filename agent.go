@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/internal/daemon"
+	"github.com/atakang7/axon/v2/internal/helpers"
 )
 
 type Agent struct {
@@ -88,7 +89,7 @@ type Agent struct {
 	limits Limits
 
 	// MCP clients managed by this agent.
-	mcpClients []*mcpHelper
+	mcpClients []*helpers.Helper
 	// Optional servers that did not start, each with why; absentTold once the
 	// user has been told.
 	absent     []string

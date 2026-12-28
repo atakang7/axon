@@ -109,12 +109,25 @@ func TestACutLineNeverHalvesTheProject(t *testing.T) {
 	here := filepath.Join(e.Local, "here")
 	put(t, here, "good")
 	out, _, err := e.Exec(context.Background(), "box", either(
-		"head -c 300000 /dev/zero > here", "Set-Content -NoNewline -Path here -Value ('0' * 300000)"), "", 30)
+		"head -c 300000 /dev/zero > here", "Set-Content -NoNewline -Path here -Value ('0' * 300000)"), "", 0)
 	if err != nil || !strings.Contains(out, "copying results back failed") {
 		t.Errorf("a cut copy was not told: %q %v", out, err)
 	}
 	holds(t, here, "good")
 	onlyHolds(t, e.Local, "here")
+}
+
+// A command that ran out of time says so: an exit code alone reads as its own
+// failure.
+func TestACommandOutOfTimeSaysSo(t *testing.T) {
+	e := box(t, nil)
+	out, code, err := e.Exec(context.Background(), "box", either("echo begun; sleep 60", "echo begun; Start-Sleep 60"), "", 1)
+	if err != nil || code == 0 || !strings.Contains(out, "time limit of 1 s") {
+		t.Errorf("%q, exit %d, %v", out, code, err)
+	}
+	if out, _, err := e.Exec(context.Background(), "box", "exit 3", "", 60); err != nil || strings.Contains(out, "time limit") {
+		t.Errorf("an ordinary failure: %q, %v", out, err)
+	}
 }
 
 func TestACutLineNeverHalvesASentFile(t *testing.T) {

@@ -400,6 +400,10 @@ func (d *Daemon) handleExec(w http.ResponseWriter, r *http.Request) {
 	if out.Truncated() {
 		text = "[…cut]\n" + text
 	}
+	// Else a command cut short looks like one that failed by itself.
+	if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		text = strings.TrimSuffix(text, "\n") + fmt.Sprintf("\n[axon: stopped after its time limit of %d s, before it was done]", req.Timeout)
+	}
 	resp := envExecResp{Output: text, Exit: code}
 	if in != nil {
 		resp.Made = in.ended(req.Work)

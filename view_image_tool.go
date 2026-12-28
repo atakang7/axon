@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/atakang7/axon/v2/internal/helpers"
 )
 
 // imageResultPrefix marks a tool result that carries an image. execTool
@@ -15,7 +17,7 @@ import (
 const imageResultPrefix = "\x00image:"
 
 // screenshotSavedPrefix marks a browser screenshot the MCP client saved.
-const screenshotSavedPrefix = "[screenshot saved to "
+const screenshotSavedPrefix = helpers.PictureSaved
 
 // liveToolImages is how many of the newest viewed images are sent as pixels;
 // older ones become a one-line note, so a long session does not resend every

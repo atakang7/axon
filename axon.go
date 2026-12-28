@@ -20,6 +20,8 @@ package axon
 import (
 	"context"
 	"encoding/json"
+
+	"github.com/atakang7/axon/v2/internal/helpers"
 )
 
 // ---------------------------------------------------------------------------
@@ -205,6 +207,10 @@ type Tool struct {
 	// turn is interrupted, so long-running work should honour it.
 	Fn func(ctx context.Context, args json.RawMessage) (string, error)
 }
+
+// MCPServer says how a helper is started: a program that gives the agent more
+// tools over the Model Context Protocol. It ends with the agent.
+type MCPServer = helpers.Server
 
 // ToolSpec is a tool as the model sees it: name, description, schema, and
 // deliberately no implementation.
