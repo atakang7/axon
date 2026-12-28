@@ -1,49 +1,73 @@
 # Axon golden document
 
 **Status: draft, waiting for the owner's approval.** This describes the ideal, not
-today's code. Nothing is refactored because of it yet. When code and this document
-disagree, the last section says where, and later changes move the code towards it.
+today's code. Nothing is refactored because of it yet. The last sections say where
+the code differs and what is still open.
 
 The drawings can be edited: open `golden.excalidraw` in Excalidraw.
 
 ## The idea
 
-**The house is one computer.** The LAB is its disk, Tailscale its wiring, every
-machine a processor, every agent a program, and voice and the dashboard its screen.
+**One place holds every agent in the house, and anyone may use it: you, your voice,
+or another agent.** That is enough to build a single helper or a whole company of them.
+
+Four objects, each with one job:
+
+| Object | Its one job | It must not know |
+|---|---|---|
+| **Runtime** | Run one agent | What the job is |
+| **Storage** | Remember | What the words mean |
+| **Daemon** | Run agents on one machine | Who gave the order |
+| **Fleet** | Hold every home agent, pass orders on | How to think |
 
 ## The laws
 
-1. **An agent is a folder on the LAB disk.** Moving, resuming, commanding and
-   watching an agent all mean reading or writing that folder.
-2. **No LAB disk, no agent.** An agent refuses to start and says why. A person running
-   `axon` by hand is not an agent: it uses whatever that machine has.
-3. **The runtime knows no job.** If a cooking agent could not use a line unchanged,
-   the line does not belong in the runtime.
-4. **Parts meet only at contracts.** No part knows what is behind another.
-5. **Everything is a message.** An order, a result and a notification to you are the
-   same thing: a file in someone's inbox.
-6. **One writer per file.** No two machines ever edit the same file.
-7. **Nothing to remember.** No required environment variables. Settings and keys live
-   once, on the LAB.
-8. **Never fail quietly.** Any fallback or refusal is shown on the dashboard in plain words.
+1. **No special agents.** There is no orchestrator type, no coder type, no role in the
+   code. A name is a word you chose, and what an agent does is what it was told.
+2. **Whoever starts an agent gets its report.** This one rule makes teams.
+3. **The Fleet does not think.** It is plain code. Understanding a sentence is the job
+   of the model that calls it.
+4. **A home agent uses the house's storage, or does not start** and says why. When you
+   run `axon` yourself, it uses whatever that machine has.
+5. **The runtime knows no job.** If a cooking agent could not use a line unchanged, the
+   line does not belong there.
+6. **Nothing to remember.** No required environment variables. Settings and keys live
+   once, in the house's storage.
+7. **Never fail quietly.** Any refusal or problem is shown in plain words.
 
 ## 1. The whole system
 
 ![The whole system](1-whole-system.png)
 
-| Part | Its one job | It must not know |
-|---|---|---|
-| Faces | Send your words, show your inbox | Which machine or worker does the job |
-| Agent store | Keep agents, messages and results | What the messages mean |
-| Daemon | Run waiting agents on its machine | What the job is |
-| Worker | Do one job and answer | Who asked, or where the disk is |
-| Agent kind | Say who the agent is | How the loop runs |
-| Runtime | Run the loop | Everything above |
-| Machines | Find machines, check callers, run commands | Agents |
+```go
+type Fleet interface {
+    List(ctx context.Context) ([]Agent, error)
+    Start(ctx context.Context, a NewAgent) (Agent, error)
+    Send(ctx context.Context, name, message string) error
+    Stop(ctx context.Context, name string) error
+    Move(ctx context.Context, name, machine string) error
+    Watch(ctx context.Context) (<-chan Event, error)
+}
 
-**Workers and models are different things.** Claude Code, Codex and Antigravity are
-complete agents, so they are *workers*: Axon gives them a job and reads the result.
-They are never the mind of an Axon agent. That is always a plain *model*.
+type NewAgent struct {
+    Name    string // any word you like
+    Job     string // what you want, in plain words
+    Worker  string // axon, claude, codex, antigravity. Empty: axon
+    Machine string // empty: any machine that can do it
+    Project string // the folder to work in
+}
+```
+
+`Agent` also records its machine, its state and who started it. The Fleet fills in who
+started it, from the caller. Nobody types it.
+
+- **The list outlives the machines.** It is kept in storage, so agents on a machine that
+  is off show as "offline" instead of vanishing.
+- **Home agents** are the ones the Fleet started, plus any you add. An agent you run by
+  hand stays yours.
+- **Daemons do the running.** If the Fleet stops, running jobs continue.
+- **Claude Code, Codex and Antigravity are workers, not models.** They are complete
+  agents that get a job and give a result. An Axon agent always thinks with a plain model.
 
 ## 2. The runtime
 
@@ -51,206 +75,135 @@ They are never the mind of an Axon agent. That is always a plain *model*.
 
 ```go
 agent, err := axon.New(axon.Config{
-    Instructions: text,     // who it is
-    Model:        model,    // what thinks
-    Tools:        tools,    // what it can do
-    Checks:       checks,   // what "done" means
-    Sessions:     store,    // where history is kept
-    Limits:       limits,   // when to stop
-    OnEvent:      watch,    // who is watching
+    Instructions: text,    // what it was told
+    Model:        model,   // what thinks
+    Tools:        tools,   // what it can do
+    Checks:       checks,  // what "done" means
+    Storage:      storage, // where it remembers
+    Limits:       limits,  // when to stop
+    OnEvent:      watch,   // who is watching
 })
 result, err := agent.Step(ctx, "make the login page darker")
 ```
 
-What it plugs into:
-
-```go
-type Model interface {
-    Complete(ctx context.Context, req Request) (*Msg, error)
-}
-
-type Tool struct {
-    Name, Description string
-    Schema            map[string]any
-    Fn                func(ctx context.Context, args json.RawMessage) (string, error)
-}
-
-type SessionStore interface {
-    Load(ctx context.Context, id string) (*Session, error)
-    Save(ctx context.Context, s *Session) error
-}
-
-// Check is how a kind of agent adds its own standards without touching the loop.
-type Check interface {
-    BeforeTurn(ctx context.Context, t *Turn) (note string)
-    AfterTool(ctx context.Context, t *Turn, call ToolCall, result string) (note string)
-    BeforeDone(ctx context.Context, t *Turn) Verdict // ok, or not yet and why
-}
-```
-
-How one `Step` works:
-
 ```
 Step(input):
-    add input to history, with every note from BeforeTurn
+    add input to history
     repeat until a limit is reached:
-        request = history, fitted to the model's limit
-        answer  = Model.Complete(request)          retry when it fails
+        answer = Model.Complete(history, fitted to the model's limit)   retry if it fails
         if answer wants tools:
-            run them, add results and AfterTool notes, save, go again
-        if every BeforeDone says ok:
+            run them, add results, save, go again
+        if every check says done:
             save, return answer
         otherwise add the reasons and go again
-    save, return "stopped at a limit"               never pretend it is done
+    save, return "stopped at a limit"          never pretend it is done
 ```
 
-The runtime has no built-in tools. Files, shell, search, screenshots and MCP are a
-separate toolbox that any kind of agent may pick from.
+The runtime brings no tools, instructions or checks of its own. Axon ships one good
+default set, the coding one, so every agent can work in a project without setup. Today's
+"brother" and judges belong in that set.
 
-## 3. Kinds of agent
+## 3. No special agents
 
-![Kinds of agent](3-kinds-of-agent.png)
+![No special agents](3-no-special-agents.png)
 
-A kind is only four choices: instructions, tools, checks and a model.
+Every home agent gets the Fleet's functions as tools. So this just works:
 
-- **Coding agent.** Its checks: the code still builds, the goal is proven, the
-  screenshot looks right. "Brother" and the judges live here, as tools and checks.
-- **Orchestrator.** Its tools are the agent store, seen from a model's side:
+> "You are my orchestrator. Get the shop finished, use whoever you need."
 
-| Tool | What it calls |
-|---|---|
-| `list_agents` | `List()` |
-| `start_agent` | `Create(agent)`, then `Send(job)` |
-| `send_message` | `Send(message)` |
-| `stop_agent` | `Send(stop)` |
-| `tell_user` | `Send(message)` to your inbox |
+It starts the agents it needs, their reports come back to it, and it reports to you.
+A team lead for a small group is the same thing one level down.
 
-The orchestrator has no hidden power. Take its folder away and you can still command
-every agent from the dashboard.
+Freedom needs two limits, kept by the Fleet in code because a model can ignore instructions:
+
+- **A budget that is shared downwards.** An agent's helpers spend from its budget, so a
+  team can never cost more than you allowed.
+- **A limit on levels and on agents running at once**, so nothing multiplies by accident.
+
+`Stop` on an agent also stops everyone it started.
 
 ## 4. Giving a job away
 
 ![Leave it to Claude Code](4-leave-it-to-claude-code.png)
 
-```go
-type Message struct {
-    ID, From, To string
-    ReplyTo      string    // the message this answers
-    Kind         string    // order, result, question, stop
-    Text         string
-    Proof        []string  // files: changes, screenshots, a preview address
-    At           time.Time
-}
+A report carries the answer and its proof: changed files, a screenshot, a preview address.
+If an agent needs an answer from you, its report is a question, and it sleeps until you reply.
 
-// Worker is anything that can do a job.
+What a daemon asks of any worker:
+
+```go
 type Worker interface {
-    Step(ctx context.Context, prompt string) (reply string, err error)
+    Step(ctx context.Context, job string) (reply string, err error)
     Interrupt() bool
     Close() error
 }
 ```
 
-- The result goes to whoever sent the order (`From`), so nobody has to wait or poll.
-- The orchestrator decides what reaches you. Your inbox is shown by every face, and
-  the first one to tell you marks the message as told, so you hear it once.
-- If a worker needs an answer, it sends a `question` and sleeps. It does not block a machine.
+## 5. What is remembered
 
-## 5. The agent folder and its life
-
-![The life of an agent](5-life-of-an-agent.png)
+![What is remembered](5-storage.png)
 
 ```go
-type AgentStore interface {
-    Create(ctx context.Context, a Agent) error
-    List(ctx context.Context) ([]Agent, error)
-    Get(ctx context.Context, name string) (Agent, error)
+type Storage interface {
+    SaveSession(ctx context.Context, s Session) error
+    LoadSession(ctx context.Context, id string) (Session, error)
 
-    Send(ctx context.Context, m Message) error
-    Watch(ctx context.Context, name string) (<-chan Message, error)
+    Remember(ctx context.Context, f Fact) error
+    Search(ctx context.Context, words string) ([]Fact, error)
 
-    Claim(ctx context.Context, name, machine string) (Claim, error)
-}
-
-// Claim is the permission to run one agent. Only its holder may save.
-type Claim interface {
-    Renew(ctx context.Context) error // fails when the claim was lost: stop working
-    Save(ctx context.Context, s State) error
-    Release(ctx context.Context) error
+    Settings(ctx context.Context) (Settings, error)
 }
 ```
 
-What every daemon does, all day:
+- **A session is the diary**: everything that happened in one agent.
+- **Memory is the few lines worth keeping**, shared by every agent and by voice.
+- What you said is trusted at once. What an agent concluded needs two separate cases.
+- The facts that matter for a job are added before it starts. The agent does not have to
+  remember to look.
 
-```
-for each agent with a message waiting:
-    can this machine run it?                 kind of worker, tools it needs
-    claim = Claim(agent, this machine)       someone else has it? skip
-    worker = open the worker named in agent.yaml
-    reply  = worker.Step(message)            renewing the claim meanwhile
-    claim.Save(history, results)
-    Send(result) to whoever asked
-    claim.Release()
-```
-
-- **The LAB's daemon alone decides who gets a claim**, using its own clock, so two
-  machines can never both win.
-- **Agents that work on other machines** use `Machines.Run(machine, command)`.
-  The agent itself does not move for that.
-- **Throwaway build files** such as `node_modules` stay on the machine that builds.
-
-```go
-type Machines interface {
-    List(ctx context.Context) ([]Machine, error)
-    Who(ctx context.Context, caller string) (Identity, error)
-    Run(ctx context.Context, machine, command string) (Output, error)
-}
-```
-
-### A new machine
+## A new machine
 
 ```
 joins Tailscale, Axon is installed
-  -> its daemon starts and asks Machines.List() for the LAB
-  -> the LAB asks Machines.Who(): is this one of the owner's own machines?
-       no   refused, shown on the dashboard
-       yes  the shared disk is connected
-  -> it can claim agents
+  -> its daemon starts and finds the LAB by asking Tailscale
+  -> the LAB checks: is this one of the owner's own machines?
+       no   refused, and shown on the dashboard
+       yes  gets settings, joins the Fleet, can run agents
 ```
 
-### When something breaks
+## When something breaks
 
 | What happens | What the system does |
 |---|---|
-| A machine dies while working | Its claim runs out. Another machine continues from the last save |
-| It comes back and tries to save | Refused: it no longer holds the claim |
-| It was running Claude Code, Codex or Antigravity | The job waits for that machine, because the history is theirs. You are told |
-| The LAB is off | No agent runs. Running by hand still works |
-| The model fails | The runtime retries, then the agent reports it as its result |
-| The orchestrator fails | Agents continue. You command them from the dashboard |
-
-A machine can die after acting but before saving, so the last step may run twice.
-Steps that cannot be undone, such as a deploy or a payment, must check first whether
-they already happened.
+| A machine goes off | Its agents show as offline and continue when it is back |
+| You do not want to wait | `Move` an Axon agent: its session is in the house's storage |
+| It was Claude Code, Codex or Antigravity | It waits for its machine, because the history is kept there |
+| The old machine returns after a `Move` | Its daemon asks the Fleet first, and drops the agent |
+| The LAB is off | No home agent starts. Running jobs finish and are saved when it is back |
+| An agent fails | That is its report. Whoever started it decides what to do |
+| The one that started it is gone | The report goes one level up, in the end to you |
 
 ## Where today's code differs
 
 | Ideal | Today |
 |---|---|
+| One Fleet for the house | Every daemon has its own list (`internal/control`). The dashboard collects them, and a machine that is off disappears |
+| Every agent can use the Fleet | Only voice has the tool (`internal/fleet`) |
+| Reports go to whoever started it | Not recorded. You read results on the dashboard |
+| One list per daemon | Two: agents started by hand, and agents it started |
+| One Storage | Sessions go to ClickHouse or a local folder (`sink.go`). Agents started by a daemon are not sent |
+| Shared memory | Built (`memory_track.go`, `memory_v2.go`), one file per machine, and switched off in `setup.go`. Voice has its own |
 | The runtime knows no job | It holds the brother and judge instructions, build checks and screenshot review |
 | The runtime has no machines in it | The module root also contains the whole daemon |
-| Checks are plugged in | They are wired into the loop |
-| One agent store | Spread over `internal/roster`, `internal/state` and `session.go`, private to each machine |
-| One list of agents | Two in every daemon: agents started by hand, and agents it started itself |
-| Shared LAB disk | Daemons can connect to a share. Nothing creates one |
 | Machines come from Tailscale | The finder in `plug/tailscale` is not connected. The local network is searched |
 | Callers are identified | Any device on the tailnet is trusted |
-| Orchestrator | Not built. Voice has the tool for controlling agents |
-| Workers | Built: Axon, Claude Code, Codex and Antigravity already run behind one interface |
+| Workers | Built: all four run behind one interface |
 | Models | Built: `axon.Model` |
 
 ## Still open
 
-1. Is the phone Android or iPhone? An iPhone can show and talk, but not run agents.
-2. Is the LAB always on, and where is its disk backed up?
-3. How long may a silent machine keep its claim? Proposed: one minute.
-4. Must some orders always ask you first, such as a deploy, a payment or a delete?
+1. How do project files reach another machine after a `Move`? Today they are copied for
+   each command.
+2. Must some orders always ask you first, such as a deploy, a payment or a delete?
+3. The limits: how much may one job spend, how many levels, how many agents at once?
+4. Is the phone Android or iPhone? An iPhone can show and talk, but not run agents.
