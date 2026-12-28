@@ -17,6 +17,7 @@ import (
 	"github.com/atakang7/axon/v2/internal/atomicfile"
 	"github.com/atakang7/axon/v2/internal/daemon"
 	"github.com/atakang7/axon/v2/internal/helpers"
+	"github.com/atakang7/axon/v2/internal/letters"
 	"github.com/atakang7/axon/v2/internal/tools"
 )
 
@@ -80,7 +81,7 @@ func New(cfg Config) (*Agent, error) {
 	var spares []spare // tools of optional servers: they give way to every other
 	for i, st := range starts {
 		if st.err != nil && cfg.MCPServers[i].Optional {
-			absent = append(absent, cfg.MCPServers[i].Label()+" ("+oneLine(st.err.Error(), 200)+")")
+			absent = append(absent, cfg.MCPServers[i].Label()+" ("+letters.Line(st.err.Error(), 200)+")")
 		} else if st.err != nil && startErr == nil {
 			startErr = fmt.Errorf("agent: mcp start %q: %w", cfg.MCPServers[i].Command, st.err)
 		}

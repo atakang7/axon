@@ -1,4 +1,4 @@
-package axon
+package recall
 
 import (
 	"context"
@@ -10,7 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
+
+	"github.com/atakang7/axon/v2/internal/settings"
 )
 
 func TestDefaultMemoryPath(t *testing.T) {
@@ -105,18 +106,15 @@ func TestMemoryPrepareAndReconcile(t *testing.T) {
 }
 
 func TestMemoryIDsDoNotCollide(t *testing.T) {
-	s, _ := OpenMemory(filepath.Join(t.TempDir(), "m.jsonl"), nil)
-	now := time.Now().UnixNano() / 1e6
-	for ms := now; ms < now+5000; ms++ {
-		id := "M" + itoa64(ms)
-		s.recs[id] = &MemoryRecord{ID: id}
-	}
-	if id := s.newID(); s.recs[id] != nil || !strings.HasSuffix(id, "x") {
-		t.Errorf("newID = %s", id)
+	s, given := &MemoryStore{}, map[string]bool{}
+	for range 5000 { // many within each millisecond
+		id := s.newID()
+		if given[id] {
+			t.Fatalf("%s was given twice", id)
+		}
+		given[id] = true
 	}
 }
-
-func itoa64(n int64) string { b, _ := json.Marshal(n); return string(b) }
 
 func embeddingServer(t *testing.T, h http.HandlerFunc) *Embedder {
 	srv := httptest.NewServer(h)
@@ -125,14 +123,14 @@ func embeddingServer(t *testing.T, h http.HandlerFunc) *Embedder {
 }
 
 func TestEmbedder(t *testing.T) {
-	if NewEmbedder(Settings{}) != nil {
+	if NewEmbedder(settings.Settings{}) != nil {
 		t.Error("no provider")
 	}
-	e := NewEmbedder(Settings{Providers: map[string]Endpoint{"openrouter": {APIKey: "k"}}})
+	e := NewEmbedder(settings.Settings{Providers: map[string]settings.Endpoint{"openrouter": {APIKey: "k"}}})
 	if e == nil || e.BaseURL != "https://openrouter.ai/api/v1" {
 		t.Fatalf("%+v", e)
 	}
-	if e := NewEmbedder(Settings{Providers: map[string]Endpoint{"openrouter": {APIKey: "k", BaseURL: "http://h/v1/"}}}); e.BaseURL != "http://h/v1" {
+	if e := NewEmbedder(settings.Settings{Providers: map[string]settings.Endpoint{"openrouter": {APIKey: "k", BaseURL: "http://h/v1/"}}}); e.BaseURL != "http://h/v1" {
 		t.Errorf("%s", e.BaseURL)
 	}
 	ctx := context.Background()

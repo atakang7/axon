@@ -14,6 +14,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/atakang7/axon/v2/internal/recall"
+
 	"github.com/atakang7/axon/v2"
 	"github.com/atakang7/axon/v2/internal/config"
 	"github.com/atakang7/axon/v2/internal/daemon"
@@ -83,7 +85,7 @@ func runEnv(args []string) error {
 	var places atomic.Int32
 	page := newPhonePage(ownNetwork, private.Net.Secure, opts.name, filepath.Join(daemon.StateDir(), "push.json"), known())
 	d := &daemon.Daemon{
-		ProjectAt: axon.ProjectAt,
+		ProjectAt: recall.ProjectAt,
 		Name:      opts.name,
 		Folder:    opts.folder,
 		MountDir:  opts.mountDir,

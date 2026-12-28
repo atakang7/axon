@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/atakang7/axon/v2/internal/letters"
 	"github.com/atakang7/axon/v2/internal/tools"
 )
 
@@ -308,7 +309,7 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 		if turnCtx.Err() == nil {
 			if note := a.driftCheck(turnCtx, &driftAt); note != "" {
 				a.turnNote = note
-				a.emit(ctx, Event{Kind: KindInfo, Text: oneLine(note, 300)})
+				a.emit(ctx, Event{Kind: KindInfo, Text: letters.Line(note, 300)})
 			}
 		}
 

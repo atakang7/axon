@@ -8,11 +8,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/atakang7/axon/v2/internal/recall"
+
 	"github.com/atakang7/axon/v2"
 )
 
-// buildWorld is axon.BuildWorld; a variable so tests can make it fail.
-var buildWorld = axon.BuildWorld
+// buildWorld is recall.BuildWorld; a variable so tests can make it fail.
+var buildWorld = recall.BuildWorld
 
 // worldCmd is `axon world [--json] [--episodes N] [query]`: the derived index
 // of the user's projects and sessions. With a query it prints the cards of

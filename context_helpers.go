@@ -37,9 +37,9 @@ func callGist(u toolUse, m Msg) string {
 		}
 		return letters.Short(g, 160)
 	case toolSearch:
-		return letters.Short("searched "+oneLine(argString(u.args, "pattern"), 80)+" in "+orDot(argString(u.args, "path")), 160)
+		return letters.Short("searched "+letters.Line(argString(u.args, "pattern"), 80)+" in "+orDot(argString(u.args, "path")), 160)
 	case toolExec:
-		g := "ran " + oneLine(argString(u.args, "command"), 100)
+		g := "ran " + letters.Line(argString(u.args, "command"), 100)
 		if code := exitCode(m.Content); code != "" {
 			g += " → exit " + code
 		}

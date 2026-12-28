@@ -1,4 +1,4 @@
-package axon
+package recall
 
 // Memory v2: records say what they are about and when they apply, so context
 // assembly can load them without the model asking; they are written with
@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -123,7 +124,7 @@ func mergeRecords(old, n MemoryRecord) MemoryRecord {
 func union(a, b []string) []string {
 	out := append([]string(nil), a...)
 	for _, x := range b {
-		if !hasString(out, x) {
+		if !slices.Contains(out, x) {
 			out = append(out, x)
 		}
 	}
@@ -290,8 +291,8 @@ func RewriteMemory(path string, recs []MemoryRecord) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	bak := path + ".bak-" + time.Now().Format("20060102-150405")
-	if err := os.WriteFile(bak, old, 0o644); err != nil {
+	bak := path + ".bak-" + time.Now().Format("20060102-150405.000000000")
+	if err := atomicfile.Write(bak, old, 0o600); err != nil {
 		return "", err
 	}
 	var b strings.Builder
@@ -303,7 +304,7 @@ func RewriteMemory(path string, recs []MemoryRecord) (string, error) {
 		b.Write(line)
 		b.WriteByte('\n')
 	}
-	return bak, atomicfile.Write(path, []byte(b.String()), 0o644)
+	return bak, atomicfile.Write(path, []byte(b.String()), 0o600)
 }
 
 // sameName reports two name records for the same entity sharing a form.

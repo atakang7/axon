@@ -10,7 +10,8 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/atakang7/axon/v2"
+	"github.com/atakang7/axon/v2/internal/recall"
+
 	"github.com/atakang7/axon/v2/internal/config"
 	"github.com/atakang7/axon/v2/internal/daemon"
 	"github.com/atakang7/axon/v2/internal/node"
@@ -46,7 +47,7 @@ func run() error {
 	}
 
 	d := &daemon.Daemon{
-		ProjectAt:     axon.ProjectAt,
+		ProjectAt:     recall.ProjectAt,
 		Name:          *name,
 		Token:         env.EnvToken,
 		Folder:        *folder,

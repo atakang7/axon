@@ -404,7 +404,7 @@ func summarizeWork(s *Session, from, to int, uses map[string]toolUse) work {
 					}
 				}
 			case toolExec:
-				cmd := oneLine(argString(u.args, "command"), 80)
+				cmd := letters.Line(argString(u.args, "command"), 80)
 				if m.ToolFailed {
 					failed[cmd] = m.ID
 				} else {
@@ -472,7 +472,7 @@ func historyNote(s *Session, runs []run, uses map[string]toolUse) string {
 		w := summarizeWork(s, r.start+1, r.end, uses)
 		fmt.Fprintf(&b, "\n#%s %s: %s", s.Messages[r.start].ID, w.span(), w.line())
 		if n := s.runNote(r); n != nil && n.Summary != "" {
-			b.WriteString("; summary: " + oneLine(n.Summary, 300))
+			b.WriteString("; summary: " + letters.Line(n.Summary, 300))
 		}
 	}
 	return b.String()
@@ -486,19 +486,14 @@ func stepsNote(s *Session, steps []step, uses map[string]toolUse) string {
 		w := summarizeWork(s, st.start, st.end, uses)
 		title := "step"
 		if st.title != "" {
-			title = "step \"" + oneLine(st.title, 80) + "\""
+			title = "step \"" + letters.Line(st.title, 80) + "\""
 		}
 		fmt.Fprintf(&b, "\n%s %s: %s", title, w.span(), w.line())
 		if w.answer != "" {
-			b.WriteString("; you said: " + oneLine(w.answer, 200))
+			b.WriteString("; you said: " + letters.Line(w.answer, 200))
 		}
 	}
 	return b.String()
-}
-
-func oneLine(s string, max int) string {
-	s = strings.Join(strings.Fields(s), " ")
-	return letters.Short(s, max)
 }
 
 // ---------------------------------------------------------------------------
@@ -542,7 +537,7 @@ func runSteps(s *Session, r run, uses map[string]toolUse) []step {
 			closes = true
 			plan, k = stringList(u.args["steps"]), 0
 		case u.name == "compact":
-			closes, title = true, "checkpoint: "+oneLine(argString(u.args, "state"), 80)
+			closes, title = true, "checkpoint: "+letters.Line(argString(u.args, "state"), 80)
 		}
 		if !closes {
 			continue

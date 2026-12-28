@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/atakang7/axon/v2/internal/recall"
+
 	"github.com/atakang7/axon/v2"
 )
 
@@ -23,9 +25,9 @@ func memoryCmd(args []string) error {
 	}
 	path := settings.Memory.Path
 	if path == "" {
-		path = axon.DefaultMemoryPath()
+		path = recall.DefaultMemoryPath()
 	}
-	m, err := axon.OpenMemory(path, axon.NewEmbedder(settings))
+	m, err := recall.OpenMemory(path, recall.NewEmbedder(settings))
 	if err != nil {
 		return err
 	}
@@ -48,7 +50,7 @@ func memoryCmd(args []string) error {
 		if *scope == "global" && *about != "" {
 			*scope = "" // derive from --about
 		}
-		r, err := m.Add(ctx, axon.MemoryRecord{Kind: *kind, Key: *key, Scope: *scope, Source: *source, Evidence: *evidence,
+		r, err := m.Add(ctx, recall.MemoryRecord{Kind: *kind, Key: *key, Scope: *scope, Source: *source, Evidence: *evidence,
 			About: splitList(*about), Forms: splitList(*forms), AppliesWhen: *applies, Quote: *quote, Text: strings.Join(fs.Args(), " ")})
 		if err != nil {
 			return err
@@ -96,18 +98,18 @@ func memoryCmd(args []string) error {
 }
 
 // mdMemory reads one frontmatter memory file into a record.
-func mdMemory(path string) (axon.MemoryRecord, bool) {
+func mdMemory(path string) (recall.MemoryRecord, bool) {
 	data, err := os.ReadFile(path)
 	if err != nil || filepath.Base(path) == "MEMORY.md" || strings.Contains(path, "job-form") { // personal form answers stay out
-		return axon.MemoryRecord{}, false
+		return recall.MemoryRecord{}, false
 	}
 	s := strings.ReplaceAll(string(data), "\r\n", "\n")
 	if !strings.HasPrefix(s, "---\n") {
-		return axon.MemoryRecord{}, false
+		return recall.MemoryRecord{}, false
 	}
 	end := strings.Index(s[4:], "\n---")
 	if end < 0 {
-		return axon.MemoryRecord{}, false
+		return recall.MemoryRecord{}, false
 	}
 	front, body := s[4:4+end], strings.TrimSpace(s[4+end+4:])
 	field := func(k string) string {
@@ -121,7 +123,7 @@ func mdMemory(path string) (axon.MemoryRecord, bool) {
 	}
 	kind := map[string]string{"feedback": "rule", "user": "taste", "project": "state"}[field("type")]
 	if kind == "" {
-		return axon.MemoryRecord{}, false // references are pointers, not judgment
+		return recall.MemoryRecord{}, false // references are pointers, not judgment
 	}
 	text := field("description")
 	if w := strings.Fields(body); len(w) > 0 {
@@ -135,7 +137,7 @@ func mdMemory(path string) (axon.MemoryRecord, bool) {
 		}
 	}
 	info, _ := os.Stat(path)
-	r := axon.MemoryRecord{Key: field("name"), Kind: kind, Scope: "project:" + filepath.Base(filepath.Dir(filepath.Dir(path))), Source: "user", Evidence: filepath.Base(path), Text: text}
+	r := recall.MemoryRecord{Key: field("name"), Kind: kind, Scope: "project:" + filepath.Base(filepath.Dir(filepath.Dir(path))), Source: "user", Evidence: filepath.Base(path), Text: text}
 	if info != nil {
 		r.CreatedAt = info.ModTime().Unix()
 	}
@@ -168,18 +170,18 @@ func oneLineText(s string, n int) string {
 
 // migrateMemory brings the store up to the v2 rules (memory_v2.go). Project
 // scopes are checked against the world index.
-func migrateMemory(m *axon.MemoryStore, path string, settings axon.Settings, dry bool) error {
+func migrateMemory(m *recall.MemoryStore, path string, settings axon.Settings, dry bool) error {
 	w, err := buildWorld(settings.World, axon.DataDir(settings))
 	if err != nil {
 		return err
 	}
 	known := func(p string) bool { return w.Project("project:"+strings.ToLower(p)) != nil }
 	before := m.Records()
-	after, changes := axon.MigrateMemory(before, known)
+	after, changes := recall.MigrateMemory(before, known)
 	for _, c := range changes {
 		fmt.Printf("%-15s %s\n", c.ID, c.What)
 	}
-	count := func(rs []axon.MemoryRecord) map[string]int {
+	count := func(rs []recall.MemoryRecord) map[string]int {
 		n := map[string]int{}
 		for _, r := range rs {
 			n[r.Status]++
@@ -191,7 +193,7 @@ func migrateMemory(m *axon.MemoryStore, path string, settings axon.Settings, dry
 		fmt.Println("dry run: nothing written")
 		return nil
 	}
-	bak, err := axon.RewriteMemory(path, after)
+	bak, err := recall.RewriteMemory(path, after)
 	if err != nil {
 		return err
 	}

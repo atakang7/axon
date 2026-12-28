@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/atakang7/axon/v2/internal/letters"
 )
 
 // Review gate: a change people look at (a page, a game, a UI) is not done
@@ -148,7 +150,7 @@ func (a *Agent) reviewerReady(ctx context.Context) error {
 	var tc ToolCall
 	tc.ID, tc.Function.Name, tc.Function.Arguments = "review-probe", r.Probe, "{}"
 	if res := a.runTool(ctx, tc); councilUnanswered(res) {
-		return errReviewerDown(r.Probe + ": " + oneLine(res.Content, 160))
+		return errReviewerDown(r.Probe + ": " + letters.Line(res.Content, 160))
 	}
 	return nil
 }

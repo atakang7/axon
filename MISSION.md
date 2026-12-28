@@ -171,6 +171,7 @@ passing.
 | `model` (done) | talking to a model service | one request in, one streamed answer out | recorded answers of each service | cut mid-answer; 429 and 500; any bytes in the stream |
 | `tools` (done) | files, commands, search | `tool.Tool` | each tool alone, on all three systems | huge files; blocked files; commands that never end |
 | `settings` (done) | what the user chose, and the keys | `Settings`, read only for others | old files still load; a broken file is said, not lost | any bytes as a settings file |
+| `recall` (done) | what Axon remembers of projects and people | open, add, search; what a message means | the power cut at every byte; private to the user | 8 programs remembering at once; any bytes as the memory file; any words looked up |
 | `memory` | the talk, and folding it when it grows | load, add, fold, save | nothing the user said is lost by folding | killed during a save; two windows on one talk |
 | `axon` | only the agent's loop | `New`, `Run`, events | whole talks with a scripted model | long talks; everything it uses failing in turn |
 | from `cmd/axon`: `updater`, `bridge`, `talk` (voice) | replacing the program; the editor; hearing and speaking | one `Run` each | each alone with a pretend outside | update cut off at every step; editor closed mid-turn |
@@ -212,6 +213,17 @@ before and after. A use case that works but wastes time or tokens is unfinished.
 ## Log
 
 Newest first: what was tried, what broke, what changed.
+
+- **2026-12-28, what Axon remembers is its own part.** What Axon remembers of
+  projects and people moved out of the agent into `internal/recall`; the agent no
+  longer knows the control room, the network or where things are kept. Five
+  promises were written as tests first, and the old code broke all five. Eight
+  programs remembering 40 things each at the same time kept 66 of 320, because
+  the ids came from the clock alone. A power cut while a newer memory took the
+  place of an older one could lose both. The files could be read by every user of
+  the computer. Two clean-ups in one second overwrote the older copy. A talk that
+  was busy once was never looked at again. All five hold now. 626,000 made-up
+  memory files and sentences found nothing else.
 
 - **2026-12-28, before moving the talk out, what nothing used went.** About 2,000 lines: a memory writer that was never connected to anything, a guard against repeating the same call that counted but never refused, and what was left of a tool taken out long ago. The setting `pruner.growth_tokens` did nothing already; a file that names it still loads. Nothing a person could notice changed.
 

@@ -19,3 +19,6 @@ func Short(s string, max int) string {
 	}
 	return string(r[:max]) + "…"
 }
+
+// Line is s on one line, with at most max letters.
+func Line(s string, max int) string { return Short(strings.Join(strings.Fields(s), " "), max) }

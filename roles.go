@@ -7,7 +7,10 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
+
+	"github.com/atakang7/axon/v2/internal/letters"
 )
 
 // Roles: who decides what. The goal is the user's satisfaction, reached as
@@ -392,14 +395,14 @@ func (st reviewState) nextReviewNote(contract string, hasBrother bool) string {
 	case !st.judged:
 		b.WriteString(" Send them to council (Claude and Gemini judge whether it works; they answer PASS or FAIL).")
 	case !st.judgePass:
-		b.WriteString(" The judges said it does not work yet; fix exactly what they named:\n" + oneLine(st.judgeSaid, 1200) + "\nthen send new screenshots to council.")
+		b.WriteString(" The judges said it does not work yet; fix exactly what they named:\n" + letters.Line(st.judgeSaid, 1200) + "\nthen send new screenshots to council.")
 	}
 	if hasBrother {
 		switch {
 		case !st.tasted:
 			b.WriteString(" Send the screenshots to brother and ask, like you would a friend, whether this is honestly what they want and what they would change (YES or NOT YET first).")
 		case !st.tasteYes:
-			b.WriteString(" Your brother (the user's taste) said it is not what the user wants yet:\n" + oneLine(st.tasteSaid, 1200) + "\nchange that, then show brother new screenshots.")
+			b.WriteString(" Your brother (the user's taste) said it is not what the user wants yet:\n" + letters.Line(st.tasteSaid, 1200) + "\nchange that, then show brother new screenshots.")
 		}
 	}
 	if contract != "" {
@@ -440,21 +443,12 @@ func (s *Session) latestShots(n int) []string {
 		}
 		for _, p := range shotPath.FindAllString(m.Content, -1) {
 			p = strings.ReplaceAll(p, `\\`, `\`)
-			if len(out) < n && fileExists(p) && !hasString(out, p) {
+			if len(out) < n && fileExists(p) && !slices.Contains(out, p) {
 				out = append(out, p)
 			}
 		}
 	}
 	return out
-}
-
-func hasString(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
-	}
-	return false
 }
 
 // runWrites lists the paths the open run wrote, in order, and how many
@@ -474,7 +468,7 @@ func (s *Session) runWrites() ([]string, int) {
 		if m.Role == "tool" && !m.ToolFailed && isWriteTool(u.name) {
 			n++
 			for _, p := range writtenPaths(json.RawMessage(u.raw)) {
-				if !hasString(paths, p) {
+				if !slices.Contains(paths, p) {
 					paths = append(paths, p)
 				}
 			}
@@ -541,7 +535,7 @@ func (a *Agent) driftCheck(ctx context.Context, lastAt *int) string {
 		paths = paths[len(paths)-15:]
 	}
 	artifacts := a.session.latestShots(2)
-	prompt := "Hey, quick pause, this isn't a review. Here's what I asked for:\n" + oneLine(ask, 1500) +
+	prompt := "Hey, quick pause, this isn't a review. Here's what I asked for:\n" + letters.Line(ask, 1500) +
 		"\n\nWhere we are: we've touched " + strings.Join(paths, ", ") + ", and the newest screenshots are attached." +
 		"\nTake a breath and think about it as me at my best. Forget what's already built and what's easy: what's the one thing this should be driving toward right now, the thing that would make it genuinely brilliant? Just give me that in one sentence."
 	raw, _ := json.Marshal(map[string]any{"prompt": prompt, "artifacts": artifacts})
@@ -570,7 +564,7 @@ func brotherSentence(content string) string {
 		}
 		keep = append(keep, t)
 	}
-	return oneLine(strings.Join(keep, " "), 600)
+	return letters.Line(strings.Join(keep, " "), 600)
 }
 
 // idealNote is the pinned ideal, shown on every request of the run.

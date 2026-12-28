@@ -11,6 +11,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/atakang7/axon/v2/internal/letters"
 	"github.com/atakang7/axon/v2/internal/tools"
 )
 
@@ -242,7 +243,7 @@ func projectCommands(dir string) []string {
 					parts = append(parts, "…")
 					break
 				}
-				parts = append(parts, fmt.Sprintf("%s %s (%s)", runner, n, oneLine(pkg.Scripts[n], 60)))
+				parts = append(parts, fmt.Sprintf("%s %s (%s)", runner, n, letters.Line(pkg.Scripts[n], 60)))
 			}
 			out = append(out, "node: "+strings.Join(parts, "; "))
 		}

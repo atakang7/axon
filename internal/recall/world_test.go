@@ -1,4 +1,4 @@
-package axon
+package recall
 
 import (
 	"encoding/json"
@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/settings"
 )
 
 func writeFiles(t *testing.T, root string, files map[string]string) {
@@ -22,7 +24,7 @@ func writeFiles(t *testing.T, root string, files map[string]string) {
 	}
 }
 
-func worldFixture(t *testing.T) (WorldSettings, string, string) {
+func worldFixture(t *testing.T) (settings.WorldSettings, string, string) {
 	t.Helper()
 	root := t.TempDir()
 	data := t.TempDir()
@@ -73,7 +75,7 @@ func worldFixture(t *testing.T) (WorldSettings, string, string) {
 		".standard-ui/axon/sessions/abc-main.json": `{"cwd":` + jsonString(ui) + `,"title":"from the ui","turn":1,"messages":[]}`,
 		".standard-ui/axon/sessions/abc.meta.json": `{"cwd":` + jsonString(ui) + `}`,
 	})
-	return WorldSettings{Roots: []string{root}}, data, root
+	return settings.WorldSettings{Roots: []string{root}}, data, root
 }
 
 func jsonString(s string) string { b, _ := json.Marshal(s); return string(b) }

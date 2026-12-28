@@ -1,4 +1,4 @@
-package axon
+package recall
 
 // The world index: what exists on the user's machine, derived from the files
 // themselves rather than remembered. Projects come from the project roots
@@ -14,13 +14,16 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"github.com/atakang7/axon/v2/internal/atomicfile"
 	"github.com/atakang7/axon/v2/internal/control"
 	"github.com/atakang7/axon/v2/internal/home"
+	"github.com/atakang7/axon/v2/internal/settings"
 )
 
 // World is the derived index.
@@ -68,7 +71,7 @@ type Episode struct {
 
 // BuildWorld scans the roots and session directories. dataDir is axon's data
 // directory (sessions live under it).
-func BuildWorld(ws WorldSettings, dataDir string) (*World, error) {
+func BuildWorld(ws settings.WorldSettings, dataDir string) (*World, error) {
 	roots := ws.Roots
 	if len(roots) == 0 {
 		roots = []string{filepath.Join(home.Dir(), "projects")}
@@ -194,7 +197,7 @@ func scanProject(dir string) *Project {
 		}
 	}
 	for file, tech := range map[string]string{"Cargo.toml": "rust", "pyproject.toml": "python", "requirements.txt": "python", "Dockerfile": "docker", "pom.xml": "java", "build.gradle": "java"} {
-		if fileExists(filepath.Join(dir, file)) && !hasString(p.Stack, tech) {
+		if fileExists(filepath.Join(dir, file)) && !slices.Contains(p.Stack, tech) {
 			p.Stack = append(p.Stack, tech)
 		}
 	}
@@ -276,7 +279,7 @@ func (p *Project) addName(form, source string) {
 	}
 	for i, n := range p.Names {
 		if strings.EqualFold(n.Form, form) {
-			if !hasString(strings.Split(n.Source, ","), source) {
+			if !slices.Contains(strings.Split(n.Source, ","), source) {
 				p.Names[i].Source += "," + source
 			}
 			return
@@ -292,7 +295,7 @@ func (p *Project) addDomain(u string) {
 	if i := strings.IndexAny(u, "/?#"); i >= 0 {
 		u = u[:i]
 	}
-	if u == "" || !strings.Contains(u, ".") || strings.Contains(u, " ") || strings.HasPrefix(u, "localhost") || hasString(p.Domains, u) {
+	if u == "" || !strings.Contains(u, ".") || strings.Contains(u, " ") || strings.HasPrefix(u, "localhost") || slices.Contains(p.Domains, u) {
 		return
 	}
 	p.Domains = append(p.Domains, strings.ToLower(u))
@@ -477,7 +480,11 @@ func loadEpisodes(dirs []string, cachePath string) ([]*Episode, error) {
 			}
 			c, ok := cache.Files[key]
 			if !ok || c.Size != st.Size() || !c.ModTime.Equal(st.ModTime()) {
-				c = cachedEpisode{Size: st.Size(), ModTime: st.ModTime(), Episode: readEpisode(f, st.ModTime())}
+				e, err := readEpisode(f, st.ModTime())
+				if err != nil {
+					continue // busy now; read the next time
+				}
+				c = cachedEpisode{Size: st.Size(), ModTime: st.ModTime(), Episode: e}
 			}
 			next[key] = c
 			if c.Episode != nil {
@@ -487,17 +494,18 @@ func loadEpisodes(dirs []string, cachePath string) ([]*Episode, error) {
 	}
 	if b, err := json.Marshal(episodeCache{Files: next}); err == nil {
 		_ = os.MkdirAll(filepath.Dir(cachePath), 0o755)
-		_ = os.WriteFile(cachePath, b, 0o644)
+		_ = atomicfile.Write(cachePath, b, 0o600)
 	}
 	return out, nil
 }
 
-func readEpisode(path string, mtime time.Time) *Episode {
-	f, err := os.Open(path)
+// readEpisode is the talk in path, nil when it holds none. It fails when the
+// file could not be read.
+func readEpisode(path string, mtime time.Time) (*Episode, error) {
+	data, err := atomicfile.Read(path)
 	if err != nil {
-		return nil
+		return nil, err
 	}
-	defer f.Close()
 	var s struct {
 		Cwd       string    `json:"cwd"`
 		Title     string    `json:"title"`
@@ -511,8 +519,8 @@ func readEpisode(path string, mtime time.Time) *Episode {
 			Path string `json:"path"`
 		} `json:"edits"`
 	}
-	if json.NewDecoder(bufio.NewReaderSize(f, 1<<16)).Decode(&s) != nil || s.Cwd == "" {
-		return nil
+	if json.Unmarshal(data, &s) != nil || s.Cwd == "" {
+		return nil, nil
 	}
 	e := &Episode{File: path, Cwd: s.Cwd, Title: strings.ToValidUTF8(s.Title, ""), Started: s.StartedAt, Ended: mtime, Turns: s.Turn}
 	for _, m := range s.Messages {
@@ -529,11 +537,11 @@ func readEpisode(path string, mtime time.Time) *Episode {
 		if r, err := filepath.Rel(s.Cwd, ed.Path); err == nil && !strings.HasPrefix(r, "..") {
 			rel = filepath.ToSlash(r)
 		}
-		if !hasString(e.Edited, rel) {
+		if !slices.Contains(e.Edited, rel) {
 			e.Edited = append(e.Edited, rel)
 		}
 	}
-	return e
+	return e, nil
 }
 
 // injectedBlock matches context axon puts into user messages (<AXON_MEMORY>,
@@ -781,5 +789,7 @@ func ProjectAt(at string) control.Project {
 	return p
 }
 
-// DataDir is axon's data directory for these settings (sessions live under it).
-func DataDir(s Settings) string { return s.Session.Root() }
+func fileExists(p string) bool {
+	_, err := os.Stat(p)
+	return err == nil
+}

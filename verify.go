@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/atakang7/axon/v2/internal/letters"
 )
 
 var (
@@ -175,7 +177,7 @@ func (v verification) note() string {
 	case !v.wrote || v.state == "verified":
 		return ""
 	case v.state == "failed":
-		return fmt.Sprintf("[runtime note: the last check after your change failed (#%s, `%s`). still failing.]", v.evidence, oneLine(v.command, 120))
+		return fmt.Sprintf("[runtime note: the last check after your change failed (#%s, `%s`). still failing.]", v.evidence, letters.Line(v.command, 120))
 	default:
 		return "[runtime note: files changed since the last check ran.]"
 	}
@@ -192,9 +194,9 @@ func (s *Session) stateBlock() string {
 		line := "[change] files changed in this request; "
 		switch v.state {
 		case "verified":
-			line += fmt.Sprintf("checked after the last change by `%s` (#%s): passed", oneLine(v.command, 80), v.evidence)
+			line += fmt.Sprintf("checked after the last change by `%s` (#%s): passed", letters.Line(v.command, 80), v.evidence)
 		case "failed":
-			line += fmt.Sprintf("the last check `%s` (#%s) failed", oneLine(v.command, 80), v.evidence)
+			line += fmt.Sprintf("the last check `%s` (#%s) failed", letters.Line(v.command, 80), v.evidence)
 		default:
 			line += "not checked since the last change"
 		}

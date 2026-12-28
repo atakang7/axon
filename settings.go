@@ -98,3 +98,6 @@ func String(key string) string { return settings.String(key) }
 
 // NewMeter starts a meter with what was already spent today.
 func NewMeter(limit, prior float64) *Meter { return model.NewSpend(limit, prior) }
+
+// DataDir is axon's data directory for these settings (sessions live under it).
+func DataDir(s Settings) string { return s.Session.Root() }

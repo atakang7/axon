@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/atakang7/axon/v2/internal/recall"
+
 	"github.com/atakang7/axon/v2"
 	"github.com/atakang7/axon/v2/internal/config"
 )
@@ -313,7 +315,7 @@ func TestMemoryImportAndMigrateErrors(t *testing.T) {
 func TestMigrateMemoryWriteError(t *testing.T) {
 	e := newCLIEnv(t)
 	path := filepath.Join(e.root, "m.jsonl")
-	m, err := axon.OpenMemory(path, nil)
+	m, err := recall.OpenMemory(path, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

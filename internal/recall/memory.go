@@ -1,8 +1,9 @@
-package axon
+package recall
 
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -17,6 +18,7 @@ import (
 	"github.com/atakang7/axon/v2/internal/atomicfile"
 	"github.com/atakang7/axon/v2/internal/model"
 	"github.com/atakang7/axon/v2/internal/netx"
+	"github.com/atakang7/axon/v2/internal/settings"
 )
 
 // Memory track: what changes the next decision, kept across tasks and years.
@@ -106,7 +108,8 @@ func (s *MemoryStore) appendLine(r *MemoryRecord) error {
 		return err
 	}
 	b, _ := json.Marshal(r)
-	return atomicfile.Append(s.path, b, 0o644)
+	_ = os.Chmod(s.path, 0o600) // older files were open to everyone here
+	return atomicfile.Append(s.path, b, 0o600)
 }
 
 // Len counts active records.
@@ -136,7 +139,7 @@ func (s *MemoryStore) Add(ctx context.Context, r MemoryRecord) (MemoryRecord, er
 	if r.ID == "" {
 		r.ID = s.newID()
 	}
-	var writes []*MemoryRecord
+	writes := []*MemoryRecord{&r} // the new one first: cut off between two lines, nothing is lost
 	for _, id := range s.order {
 		old := s.recs[id]
 		if old.ID == r.ID || (old.Status != "active" && old.Status != "candidate") || old.Scope != r.Scope {
@@ -167,7 +170,6 @@ func (s *MemoryStore) Add(ctx context.Context, r MemoryRecord) (MemoryRecord, er
 			r.Status = "disputed"
 		}
 	}
-	writes = append(writes, &r)
 	for _, w := range writes {
 		if err := s.appendLine(w); err != nil {
 			return r, err
@@ -177,13 +179,10 @@ func (s *MemoryStore) Add(ctx context.Context, r MemoryRecord) (MemoryRecord, er
 	return r, nil
 }
 
-// newID is a fresh record id; the caller holds s.mu.
+// newID is a fresh record id. The time alone is not enough: another program
+// may remember something in the same instant.
 func (s *MemoryStore) newID() string {
-	id := fmt.Sprintf("M%d", time.Now().UnixNano()/1e6)
-	for s.recs[id] != nil {
-		id += "x"
-	}
-	return id
+	return fmt.Sprintf("M%d-%s", time.Now().UnixMilli(), rand.Text()[:8])
 }
 
 // prepare checks a new record and fills its defaults: text, scope, source,
@@ -348,7 +347,7 @@ func (e *Embedder) httpClient() *http.Client {
 
 // NewEmbedder uses the openrouter provider from settings, or nil when there
 // is none (search then falls back to keywords).
-func NewEmbedder(st Settings) *Embedder {
+func NewEmbedder(st settings.Settings) *Embedder {
 	ep, ok := st.Providers["openrouter"]
 	if !ok || ep.APIKey == "" {
 		return nil

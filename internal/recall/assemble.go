@@ -1,4 +1,4 @@
-package axon
+package recall
 
 // Context assembly: the read path of ORCHESTRATOR.md rule 2. Before the model
 // sees a message, code resolves what it refers to (projects, by name, URL,
@@ -13,11 +13,14 @@ import (
 	"math"
 	"os/exec"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 	"unicode"
+
+	"github.com/atakang7/axon/v2/internal/letters"
 )
 
 // Assembler holds what the read path reads: the world index and memory.
@@ -316,7 +319,7 @@ func (a *Assembler) Assemble(ctx context.Context, t Turn) Assembly {
 				}
 			}
 			s := h.score * (0.8 + 0.2*rec)
-			if hasString(t.Focus, e) {
+			if slices.Contains(t.Focus, e) {
 				s = math.Min(1, s+0.1)
 			}
 			cands = append(cands, Candidate{Entity: e, Score: s, By: h.by})
@@ -526,7 +529,7 @@ func (a *Assembler) render(x Assembly) string {
 			if n := len(r.Episodes); n > 1 {
 				src += fmt.Sprintf(", %d episodes", n)
 			}
-			if !put(fmt.Sprintf("  %s: %s (%s, %s)\n", r.Key, oneLine(r.Text, 220), src, r.ID)) {
+			if !put(fmt.Sprintf("  %s: %s (%s, %s)\n", r.Key, letters.Line(r.Text, 220), src, r.ID)) {
 				break
 			}
 		}

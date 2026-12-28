@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/atakang7/axon/v2/internal/recall"
+
 	"github.com/atakang7/axon/v2"
 )
 
@@ -29,9 +31,9 @@ func contextCmd(args []string) error {
 	}
 	path := settings.Memory.Path
 	if path == "" {
-		path = axon.DefaultMemoryPath()
+		path = recall.DefaultMemoryPath()
 	}
-	mem, _ := axon.OpenMemory(path, nil)
+	mem, _ := recall.OpenMemory(path, nil)
 	var f []string
 	for _, x := range splitList(*focus) {
 		if !strings.HasPrefix(x, "project:") {
@@ -39,8 +41,8 @@ func contextCmd(args []string) error {
 		}
 		f = append(f, x)
 	}
-	a := &axon.Assembler{World: w, Mem: mem, Git: *git}
-	x := a.Assemble(context.Background(), axon.Turn{Message: strings.Join(fs.Args(), " "), Focus: f})
+	a := &recall.Assembler{World: w, Mem: mem, Git: *git}
+	x := a.Assemble(context.Background(), recall.Turn{Message: strings.Join(fs.Args(), " "), Focus: f})
 	if *verbose {
 		for _, r := range x.Refs {
 			fmt.Printf("%q confident=%v\n", r.Mention, r.Confident())

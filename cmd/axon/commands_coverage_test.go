@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/atakang7/axon/v2/internal/recall"
+
 	"github.com/atakang7/axon/v2"
 )
 
@@ -43,7 +45,7 @@ func breakSettings(t *testing.T, e *cliEnv) {
 func failWorld(t *testing.T) {
 	t.Helper()
 	old := buildWorld
-	buildWorld = func(axon.WorldSettings, string) (*axon.World, error) { return nil, errors.New("world down") }
+	buildWorld = func(axon.WorldSettings, string) (*recall.World, error) { return nil, errors.New("world down") }
 	t.Cleanup(func() { buildWorld = old })
 }
 

@@ -1,4 +1,4 @@
-package axon
+package recall
 
 import (
 	"context"
@@ -17,7 +17,6 @@ func TestMain(m *testing.M) {
 	dir, _ := os.MkdirTemp("", "axon-mem")
 	os.Setenv("AXON_MEMORY", filepath.Join(dir, "none.jsonl"))
 	os.Setenv("AXON_RECORDS", filepath.Join(dir, "records")) // not the lab's real database
-	retryWaitScale = 1000                                    // retries wait ms, not seconds
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)

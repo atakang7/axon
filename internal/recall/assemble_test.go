@@ -1,4 +1,4 @@
-package axon
+package recall
 
 import (
 	"bufio"
@@ -7,10 +7,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/settings"
 )
 
 // realMemoryPath is the user's store (TestMain points AXON_MEMORY elsewhere).
@@ -114,14 +117,14 @@ func TestContextEval(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(home, "projects", "axon")); err != nil {
 		t.Skip("no projects folder")
 	}
-	w, err := BuildWorld(WorldSettings{}, DataDir(Settings{}))
+	w, err := BuildWorld(settings.WorldSettings{}, settings.Settings{}.Session.Root())
 	if err != nil {
 		t.Fatal(err)
 	}
 	mem, _ := OpenMemory(realMemoryPath(), nil)
 	a := &Assembler{World: w, Mem: mem}
 
-	f, err := os.Open("testdata/context_eval.jsonl")
+	f, err := os.Open("../../testdata/context_eval.jsonl")
 	if os.IsNotExist(err) {
 		t.Skip("testdata/context_eval.jsonl is local only")
 	}
@@ -164,7 +167,7 @@ func TestContextEval(t *testing.T) {
 						if cd.Entity == id(alt) && (i == 0 || c.AmbiguousOK) && (r.Confident() || c.AmbiguousOK) {
 							hit = true
 						}
-						if i == 0 && hasString(cd.Copies, id(alt)) {
+						if i == 0 && slices.Contains(cd.Copies, id(alt)) {
 							hit = true
 						}
 					}
@@ -197,7 +200,7 @@ func TestContextEval(t *testing.T) {
 		}
 		for _, k := range c.Task {
 			taskNeed++
-			if hasString(x.Task, k) {
+			if slices.Contains(x.Task, k) {
 				taskFound++
 			} else {
 				problems = append(problems, "task lacks "+k)

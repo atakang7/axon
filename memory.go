@@ -276,7 +276,7 @@ func clearedStub(m Msg, uses map[string]toolUse, stale string) string {
 		why = "the file was edited after this; read it again for its current content"
 	}
 	if m.Parked && m.ParkSummary != "" && m.ParkSummary != what {
-		why = oneLine(m.ParkSummary, 300) + "; " + why
+		why = letters.Line(m.ParkSummary, 300) + "; " + why
 	}
 	return fmt.Sprintf("[#%s %s: %s, %s]", m.ID, what, size, why)
 }
@@ -294,7 +294,7 @@ func indexLine(s *Session, m Msg, uses map[string]toolUse, stale string) string 
 	line := "#" + m.ID + " " + what
 	switch {
 	case m.Parked && m.ParkSummary != "" && m.ParkSummary != what:
-		line += " — " + oneLine(m.ParkSummary, 300)
+		line += " — " + letters.Line(m.ParkSummary, 300)
 	case !m.Parked && strings.Contains(stale, "superseded by #"):
 		newer := stale[strings.Index(stale, "superseded by #")+len("superseded by "):]
 		if j := strings.IndexAny(newer, ", ]"); j > 0 {
