@@ -31,18 +31,6 @@ func TestCallGist(t *testing.T) {
 	}
 }
 
-func TestQuoteIndex(t *testing.T) {
-	if got := quoteIndex("a b\tc", "b\tc"); got[0] != 2 {
-		t.Error(got)
-	}
-	if got := quoteIndex("a b\t\tc", "b c"); got == nil || got[1] != 6 {
-		t.Error(got)
-	}
-	if quoteIndex("abc", " ") != nil || quoteIndex("abc", "") != nil {
-		t.Error("blank quote")
-	}
-}
-
 func TestSaveSessionAtomicErrors(t *testing.T) {
 	dir := t.TempDir()
 	if err := saveSessionAtomic(&Session{path: filepath.Join(dir, "s.json"), Cost: math.NaN()}); err == nil {

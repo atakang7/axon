@@ -239,7 +239,7 @@ func TestLoadOrCreateSessionCreatesFreshWhenMissing(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "does-not-exist", "session.json")
 	t.Setenv("AXON_SESSION_PATH", path)
 
-	s := LoadOrCreateSession()
+	s := LoadOrCreateSessionAt("")
 	if s.ID == "" {
 		t.Fatal("fresh session has no ID")
 	}
@@ -258,7 +258,7 @@ func TestLoadOrCreateSessionRoundTrips(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "session.json")
 	t.Setenv("AXON_SESSION_PATH", path)
 
-	orig := LoadOrCreateSession()
+	orig := LoadOrCreateSessionAt("")
 	orig.Append(Msg{Role: "user", Content: "hello"})
 	orig.Append(Msg{Role: "assistant", Content: "hi there"})
 	orig.RecordEdit("/tmp/f.go", "old contents")
@@ -269,7 +269,7 @@ func TestLoadOrCreateSessionRoundTrips(t *testing.T) {
 		t.Fatalf("Save: %v", err)
 	}
 
-	loaded := LoadOrCreateSession()
+	loaded := LoadOrCreateSessionAt("")
 	if len(loaded.Messages) != 2 {
 		t.Fatalf("loaded %d messages, want 2", len(loaded.Messages))
 	}
@@ -302,7 +302,7 @@ func TestLoadOrCreateSessionRecoversFromCorruptFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	s := LoadOrCreateSession()
+	s := LoadOrCreateSessionAt("")
 	if len(s.Messages) != 0 {
 		t.Fatalf("recovered session is not fresh: %d messages", len(s.Messages))
 	}

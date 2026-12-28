@@ -346,7 +346,6 @@ func (a *Agent) delegateDue(out string) bool {
 }
 
 var realTestCmd = regexp.MustCompile(`(?i)\b(go\s+test|pytest|unittest|npm\s+test|pnpm\s+test|yarn\s+test|bun\s+test|cargo\s+test|jest|vitest|mvn\s+.*test|gradle.*test|rspec)\b`)
-var zeroTestOut = regexp.MustCompile(`(?i)(\bRan 0 tests\b|\bcollected 0 items\b|\bno test files\b|\b0 passed\b|\b0 tests?\s+ran\b)`)
 
 // writeFailDue reports that the model has hit 2+ consecutive build/syntax
 // check: FAILED results on non-test edits without delegating.

@@ -167,7 +167,6 @@ func (a *Agent) SwitchSession(path string) error {
 	a.session = sess
 	a.initSessionMessages()
 
-	a.keptTokens = 0
 	a.rebindTools()
 
 	return nil

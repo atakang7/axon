@@ -299,7 +299,6 @@ func (a *Agent) Reset() {
 	a.titleCh = nil
 
 	a.session.Reset()
-	a.keptTokens = 0
 
 	a.initSessionMessages()
 

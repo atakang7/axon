@@ -28,8 +28,6 @@ type Agent struct {
 
 	// titleCh delivers the model title computed off the critical path.
 	titleCh chan string
-	// repeats refuses a call that keeps returning the same result; see repeat.go.
-	repeats repeatGuard
 	// envFails counts env_* calls that failed in a row; see tool_guards.go.
 	envFails atomic.Int32
 	note     func() string // Config.Note
@@ -52,11 +50,6 @@ type Agent struct {
 	// nothing steers the deciding model back to explore.
 	exploreFailed atomic.Bool
 	progressMu    sync.Mutex
-
-	// keptTokens is what the last checkpoint of the current run kept. The
-	// next forced checkpoint waits for growth beyond it; a new user message
-	// resets it. See WORKING_CONTEXT.md.
-	keptTokens int
 
 	// lastRoute is the model route last announced, so a route that holds is
 	// not announced again before every request.
@@ -464,15 +457,7 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 		}
 		a.watch.observe(tc.Function.Name, input, obsOut, err != nil, time.Since(began))
 		if err != nil {
-			a.repeats.record(tc.Function.Name, tc.Function.Arguments, "error: "+err.Error())
 			return Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: err.Error() + a.brotherAnswer(ctx, false) + timeNote() + a.resultNote, ToolFailed: true}, err
-		}
-		if isWriteTool(tc.Function.Name) {
-			// A file edit changes workspace state, so re-running tests or reads
-			// after an edit must never be blocked as an identical repeat.
-			a.repeats.reset()
-		} else {
-			a.repeats.record(tc.Function.Name, tc.Function.Arguments, out)
 		}
 		out, images := splitImageResult(out)
 		shotNote := ""

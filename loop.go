@@ -24,9 +24,7 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 	}
 	// A new user message moves the focus: the working set a checkpoint kept
 	// for the previous request no longer raises the trigger.
-	a.keptTokens = 0
 	a.exploreFailed.Store(false)
-	a.repeats.reset()
 
 	if err := a.reviewerReady(ctx); err != nil {
 		return StepResult{}, err

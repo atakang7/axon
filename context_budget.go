@@ -39,11 +39,6 @@ func contextLowWater(hard int) int { return hard * budgetLowWaterFraction / 2 }
 // about 150 bytes.
 const minClearBytes = 400
 
-// PrunerInputLimit bounds a checkpoint request. It is above the default limit
-// because a checkpoint is asked for precisely when the context is large: it
-// must see all of it to choose.
-const PrunerInputLimit = DefaultContextLimit * 6 / 5
-
 func requestInputTokens(req Request, name string) (int, error) {
 	n, err := model.PayloadBytes(req)
 	if err != nil {
@@ -51,10 +46,6 @@ func requestInputTokens(req Request, name string) (int, error) {
 	}
 	return model.Meter.Tokens(name, n), nil
 }
-
-// minFoldBatch folds finished runs two at a time under the keep-runs policy,
-// so the provider's cached prefix changes every other run, not every run.
-const minFoldBatch = 2
 
 // ensureContextBudget keeps the next request under the size this session is
 // held to (see clearance). Below it nothing changes, so the cached prefix grows

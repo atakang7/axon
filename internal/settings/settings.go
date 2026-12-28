@@ -428,9 +428,8 @@ type PrunerSettings struct {
 	// which a checkpoint is forced before the next request.
 	TriggerTokens int `yaml:"trigger_tokens"`
 
-	// GrowthTokens is how far the context must grow beyond what the last
-	// checkpoint kept before another one is forced in the same run. It is
-	// what lets a large working set stay without a checkpoint every request.
+	// GrowthTokens has no effect any more; it is read so that a settings file
+	// that still names it goes on loading.
 	GrowthTokens int `yaml:"growth_tokens"`
 
 	// MaxTokens caps the checkpoint reply. It covers reasoning as well as the

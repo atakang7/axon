@@ -41,7 +41,4 @@ func TestMemoryTrackRanksMergesAndSupersedes(t *testing.T) {
 	if len(hits) != 1 || hits[0].Rec.Text != "Answers in one line" {
 		t.Fatalf("newest user record should win: %+v", hits)
 	}
-	if b := MemoryBlock(m2.Search(ctx, "game screenshots", "", 5), 2000); !strings.Contains(b, "<AXON_MEMORY>") || !strings.Contains(b, "hand rendered") {
-		t.Fatalf("block = %q", b)
-	}
 }

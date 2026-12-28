@@ -1,28 +1,9 @@
 package axon
 
-import (
-	"encoding/json"
-	"fmt"
-	"regexp"
-	"sort"
-	"strings"
+import "github.com/atakang7/axon/v2/internal/model"
 
-	"github.com/atakang7/axon/v2/internal/model"
-)
-
-// Checkpoints: the deciding model chooses, in one tool call, which older tool
-// results stay in context. See WORKING_CONTEXT.md.
-
-const toolCheckpoint = "checkpoint"
-
-// minCheckpointBytes is the smallest result worth deciding about: below it,
-// the stub that would replace a block is about as long as the block.
-const minCheckpointBytes = 400
-
-// maxCheckpointNote caps one note; a note is a line, not a summary.
-const maxCheckpointNote = 300
-
-// CheckpointRecord is one applied checkpoint, kept for audit and display.
+// CheckpointRecord is one applied checkpoint. None is made any more; talks
+// saved when they were still carry theirs.
 type CheckpointRecord struct {
 	// At is the newest block id when the checkpoint was taken.
 	At     string `json:"at"`
@@ -33,122 +14,6 @@ type CheckpointRecord struct {
 	Kept    []string `json:"kept,omitempty"`
 	Trimmed []string `json:"trimmed,omitempty"`
 	Dropped []string `json:"dropped,omitempty"`
-}
-
-const checkpointDescription = `Trim your context: keep chosen tool results (whole, or just some lines), stub the rest with a one-line note; recall <id> brings any back. Use it to stay sharp on long tasks.`
-
-type checkpointArgs struct {
-	Keep  []keepEntry `json:"keep"`
-	Notes []noteEntry `json:"notes"`
-}
-
-type keepEntry struct {
-	ID    string `json:"id"`
-	Lines string `json:"lines"`
-	Path  string `json:"path"`
-}
-
-type noteEntry struct {
-	ID   string `json:"id"`
-	Note string `json:"note"`
-}
-
-// The checkpoint call is made by whichever model decides, and models write
-// the same intent several ways. A shape that cannot be read as intended fails
-// the whole call, so these accept what models were seen to send: {"id":"m12"},
-// "m12", "m12: 40-85" for keep; {"id":"m12","note":"x"}, "m12: x" for notes;
-// and notes as a {"m12":"x"} object. Ids and lines are still validated
-// against the candidates by applyCheckpoint.
-
-var entryPrefix = regexp.MustCompile(`^\s*#?(m\d+)\s*(?:[:\-–—=,]\s*|\s+)?(.*)$`)
-
-func (k *keepEntry) UnmarshalJSON(b []byte) error {
-	var s string
-	if json.Unmarshal(b, &s) == nil {
-		g := entryPrefix.FindStringSubmatch(s)
-		if g == nil {
-			return fmt.Errorf("keep entry %q does not start with a block id", s)
-		}
-		k.ID, k.Lines = g[1], strings.TrimSpace(g[2])
-		return nil
-	}
-	type plain keepEntry
-	var p plain
-	if err := json.Unmarshal(b, &p); err != nil {
-		return err
-	}
-	*k = keepEntry(p)
-	return nil
-}
-
-func (n *noteEntry) UnmarshalJSON(b []byte) error {
-	var s string
-	if json.Unmarshal(b, &s) == nil {
-		g := entryPrefix.FindStringSubmatch(s)
-		if g == nil {
-			return fmt.Errorf("note %q does not start with a block id", s)
-		}
-		n.ID, n.Note = g[1], strings.TrimSpace(g[2])
-		return nil
-	}
-	type plain noteEntry
-	var p plain
-	if err := json.Unmarshal(b, &p); err != nil {
-		return err
-	}
-	*n = noteEntry(p)
-	return nil
-}
-
-func (a *checkpointArgs) UnmarshalJSON(b []byte) error {
-	var raw struct {
-		Keep  json.RawMessage `json:"keep"`
-		Notes json.RawMessage `json:"notes"`
-	}
-	if err := json.Unmarshal(b, &raw); err != nil {
-		return err
-	}
-	*a = checkpointArgs{}
-	if len(raw.Keep) > 0 && string(raw.Keep) != "null" {
-		var one keepEntry
-		if err := json.Unmarshal(raw.Keep, &a.Keep); err != nil {
-			if json.Unmarshal(raw.Keep, &one) != nil {
-				return fmt.Errorf("keep: %w", err)
-			}
-			a.Keep = []keepEntry{one}
-		}
-	}
-	// Notes are optional: a shape that cannot be read loses the notes, never
-	// the checkpoint.
-	if len(raw.Notes) > 0 && string(raw.Notes) != "null" {
-		if err := json.Unmarshal(raw.Notes, &a.Notes); err != nil {
-			a.Notes = nil
-			var one noteEntry
-			if json.Unmarshal(raw.Notes, &one) == nil && one.ID != "" {
-				a.Notes = []noteEntry{one}
-				return nil
-			}
-			var byID map[string]string
-			if json.Unmarshal(raw.Notes, &byID) != nil {
-				return nil
-			}
-			ids := make([]string, 0, len(byID))
-			for id := range byID {
-				ids = append(ids, id)
-			}
-			sort.Strings(ids)
-			for _, id := range ids {
-				a.Notes = append(a.Notes, noteEntry{ID: id, Note: byID[id]})
-			}
-		}
-	}
-	return nil
-}
-
-// checkpointOutcome is what applyCheckpoint did, in block ids.
-type checkpointOutcome struct {
-	kept, trimmed, dropped []string
-	ignored                []string
 }
 
 // checkpointTrigger is the context size that forces a checkpoint now: an
@@ -165,12 +30,6 @@ func (a *Agent) checkpointTrigger() int {
 		// of the size a config that says nothing would have been held to.
 		trigger = a.settings.Pruner.SafeTrigger(ResolveContextLimit(DefaultContextLimit))
 	}
-	if trigger == 0 {
-		return 0
-	}
-	if grown := a.keptTokens + a.settings.Pruner.GrowthTokens; a.keptTokens > 0 && grown > trigger {
-		return grown
-	}
 	return trigger
 }
 
@@ -182,22 +41,3 @@ func (a *Agent) viewTokens() int {
 	}
 	return n
 }
-
-func hasTool(tools []Tool, name string) bool {
-	for _, t := range tools {
-		if t.Name == name {
-			return true
-		}
-	}
-	return false
-}
-
-// ---------------------------------------------------------------------------
-// Line selection
-// ---------------------------------------------------------------------------
-
-var (
-	gutterLine  = regexp.MustCompile(`^(\d+)\t`)
-	sectionLine = regexp.MustCompile(`^=== (.+?)(?: \(from line \d+\))? ===$`)
-	rangeSpec   = regexp.MustCompile(`^(\d+)(?:\s*-\s*(\d+))?$`)
-)

@@ -131,7 +131,6 @@ tools:
 pruner:
   mode: moderate            # checkpoint at low 48K, moderate 32K, extreme 20K tokens
   # trigger_tokens: 32000   # overrides mode
-  growth_tokens: 12000      # a kept working set may grow this much before the next one
   max_tokens: 16000         # the checkpoint reply, reasoning included
   timeout: 5m
 

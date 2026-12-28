@@ -1,7 +1,6 @@
 package axon
 
 import (
-	"regexp"
 	"strings"
 )
 
@@ -18,10 +17,6 @@ import (
 //     is plainly broken; brother is called for direction and the final YES
 //     (ab3 2026-12-18: forcing a review after every screenshot cost 9 rounds,
 //     some for a single number).
-
-// bashWrites catches shell commands that change files, so the gate cannot be
-// walked around through bash.
-var bashWrites = regexp.MustCompile(`\.write\(|write_text\(|writeFile(Sync)?\(|sed -i|cat\s*>|tee\s|>\s*["']?[\w./\\-]+\.(js|mjs|ts|tsx|jsx|html|css|py|go|json|svg)\b|Set-Content|Out-File`)
 
 func isShotTool(name string) bool {
 	for _, s := range []string{"screenshot", "view_image", "take_screenshot"} {
@@ -40,8 +35,6 @@ func (a *Agent) hasBrother() bool {
 	}
 	return false
 }
-
-var visualInCommand = regexp.MustCompile(`(?i)\.(html?|css|scss|less|svg|tsx|jsx|vue|svelte|astro)\b`)
 
 // unreviewedShotPath returns the path of the latest clean screenshot in the
 // current run that has not yet been sent to council or brother, or "".

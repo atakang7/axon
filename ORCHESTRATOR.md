@@ -176,7 +176,8 @@ expected records out, duplicates counted.
    status; migrate and clean the 23 existing records.
 3. **Context assembler** + its eval from real transcripts. Iterate here until
    it is right; everything else depends on it.
-4. **Consolidator** + its eval.
+4. **Consolidator** + its eval. (Written, never connected to anything, taken
+   out again on 2026-12-28; git has it.)
 5. **Orchestrator profile and session** over ACP; `delegate` to worker sessions.
 6. **Skills** loader + `schedule-workflow`.
 7. **standard-ui**: Stan view on ACP, memory panel; remove the uncommitted

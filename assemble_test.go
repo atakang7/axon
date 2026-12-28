@@ -223,7 +223,7 @@ func TestContextEval(t *testing.T) {
 		if len(problems) > 0 {
 			mark = "FAIL"
 		}
-		fmt.Fprintf(&report, "%s %-60.60q %s %s\n", mark, c.Msg, x.Resolved(), strings.Join(problems, "; "))
+		fmt.Fprintf(&report, "%s %-60.60q %s\n", mark, c.Msg, strings.Join(problems, "; "))
 	}
 	sort.Slice(took, func(i, j int) bool { return took[i] < took[j] })
 	p := func(q float64) time.Duration { return took[int(q*float64(len(took)-1))] }

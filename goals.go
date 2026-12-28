@@ -188,8 +188,6 @@ func (s *Session) messageText(id string) string {
 	return ""
 }
 
-var lineGutter = regexp.MustCompile(`(?m)^\s*\d+\t`)
-
 // GoalView is the active goal as an editor shows it.
 type GoalView struct {
 	Goal     string          `json:"goal"`

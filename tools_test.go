@@ -15,7 +15,7 @@ import (
 func newTestSession(t *testing.T) *Session {
 	t.Helper()
 	t.Setenv("AXON_SESSION_PATH", filepath.Join(t.TempDir(), "session.json"))
-	return LoadOrCreateSession()
+	return LoadOrCreateSessionAt("")
 }
 
 func mustJSON(t *testing.T, v any) json.RawMessage {

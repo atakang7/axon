@@ -170,7 +170,7 @@ func TestNewAppliesValidCwd(t *testing.T) {
 // silently stops working.
 func TestConfigSessionReusedAsIs(t *testing.T) {
 	t.Setenv("AXON_SESSION_PATH", filepath.Join(t.TempDir(), "unused.json"))
-	sess := LoadOrCreateSession()
+	sess := LoadOrCreateSessionAt("")
 
 	cfg := Config{Model: scriptedModel{}, SystemPrompt: "you are a test agent", Session: sess}
 	a, err := New(cfg)
@@ -227,7 +227,7 @@ func TestNewSeedsSystemPromptOnlyOnce(t *testing.T) {
 
 	t.Run("existing session is not re-seeded", func(t *testing.T) {
 		t.Setenv("AXON_SESSION_PATH", filepath.Join(t.TempDir(), "session.json"))
-		sess := LoadOrCreateSession()
+		sess := LoadOrCreateSessionAt("")
 		sess.Append(Msg{Role: "user", Content: "hi"})
 
 		cfg := Config{Model: scriptedModel{}, SystemPrompt: "you are a test agent", Session: sess}

@@ -61,14 +61,6 @@ func TestMemoryStoreFileErrors(t *testing.T) {
 			return err
 		}(),
 		"add": func() error { _, err := s.Add(ctx, MemoryRecord{Kind: "rule", Text: "Brand new."}); return err }(),
-		"merge": func() error {
-			_, err := s.Merge(ctx, "M1", MemoryRecord{Kind: "rule", Text: "Kept rule again."})
-			return err
-		}(),
-		"supersede": func() error {
-			_, err := s.Supersede(ctx, "M1", MemoryRecord{Kind: "rule", Text: "Kept rule, new."})
-			return err
-		}(),
 	} {
 		if err == nil {
 			t.Errorf("%s: want a write error", name)
@@ -85,12 +77,6 @@ func TestMemoryPrepareAndReconcile(t *testing.T) {
 	if _, err := s.Add(ctx, MemoryRecord{Text: "<AXON_MEMORY> x"}); err == nil {
 		t.Error("injected text")
 	}
-	if _, err := s.Merge(ctx, "M1", MemoryRecord{}); err == nil {
-		t.Error("merge: empty text")
-	}
-	if _, err := s.Supersede(ctx, "M1", MemoryRecord{}); err == nil {
-		t.Error("supersede: empty text")
-	}
 	n, err := s.Add(ctx, MemoryRecord{Kind: "name", Forms: []string{"leb"}, About: []string{"project:leblebi"}, Source: "test"})
 	if err != nil || n.Text != `"leb" means project:leblebi` {
 		t.Fatalf("%v %q", err, n.Text)
@@ -102,25 +88,6 @@ func TestMemoryPrepareAndReconcile(t *testing.T) {
 	}
 	if sameName(n, MemoryRecord{About: []string{"project:x"}, Forms: []string{"leb"}}) || sameName(n, MemoryRecord{About: []string{"project:leblebi"}, Forms: []string{"zz"}}) {
 		t.Error("sameName")
-	}
-
-	inf, _ := s.Add(ctx, MemoryRecord{Kind: "rule", Key: "k", Text: "Prefer tabs over spaces here.", Source: "consolidator", Evidence: "a#1"})
-	if _, err := s.Merge(ctx, "M404", MemoryRecord{Kind: "rule", Text: "x y z"}); err == nil {
-		t.Error("merge into nothing")
-	}
-	got, err := s.Merge(ctx, inf.ID, MemoryRecord{Kind: "rule", Text: "Tabs, not spaces, always.", Source: "user", Quote: "TABS", Confidence: 1, AppliesWhen: "code", Evidence: "b#2"})
-	if err != nil || got.Text != "Tabs, not spaces, always." || got.Quote != "TABS" || got.Evidence != "a#1; b#2" || got.AppliesWhen != "code" {
-		t.Errorf("stronger source wins the wording: %+v %v", got, err)
-	}
-	if _, err := s.Supersede(ctx, inf.ID, MemoryRecord{Kind: "rule", Text: "Spaces after all.", Source: "consolidator"}); err == nil {
-		t.Error("an inference replaced the user's words")
-	}
-	if _, err := s.Supersede(ctx, "M404", MemoryRecord{Kind: "rule", Text: "x y z"}); err == nil {
-		t.Error("supersede nothing")
-	}
-	sup, err := s.Supersede(ctx, inf.ID, MemoryRecord{Kind: "rule", Text: "Spaces after all, two of them.", Source: "user"})
-	if err != nil || sup.Key != "k" || sup.Supersedes != inf.ID {
-		t.Errorf("%+v %v", sup, err)
 	}
 
 	// same key from a weaker source is disputed

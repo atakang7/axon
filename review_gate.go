@@ -90,8 +90,6 @@ func sentImage(args map[string]any) bool {
 	return false
 }
 
-const reviewNote = "[runtime note: you changed what people see, and no reviewer has seen it since. You cannot see pixels: your own checks pass a black screen. Call the screenshot tool on it (real Chrome, desktop and phone; no debug hooks, no manual render calls), add viewports or wait_ms for every state that matters, and call council with those screenshots as artifacts. Ask what is broken or ugly and what a top studio would change; fix what they name and send new screenshots. Do not answer before council has seen the current version. Do not repeat your previous answer.]"
-
 func (a *Agent) hasCouncil() bool {
 	for _, t := range a.tools {
 		if isCouncilTool(t.Name) {

@@ -1,8 +1,6 @@
 package axon
 
 import (
-	"encoding/json"
-	"fmt"
 	"strings"
 	"testing"
 )
@@ -39,31 +37,9 @@ func TestDefaultToolsAreTheStandardSetAndExcludable(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer b.Close()
-	if hasTool(b.tools, toolTask) {
-		t.Fatal("todo_write could not be excluded")
-	}
-}
-
-// The deciding model may be a weaker one; the shapes models were seen to send
-// must all read as intended, and the live run that failed on "notes": ["..."]
-// must not happen again.
-func TestCheckpointArgumentsAcceptTheShapesModelsSend(t *testing.T) {
-	for _, tc := range []struct{ raw, want string }{
-		{`{"keep":[{"id":"m12","lines":"40-85"}],"notes":[{"id":"m14","note":"tests pass"}]}`, `[{m12 40-85 }] [{m14 tests pass}]`},
-		{`{"keep":["m12","#m13: 40-85, 90"],"notes":["m14: tests pass","m15 - build ok"]}`, `[{m12  } {m13 40-85, 90 }] [{m14 tests pass} {m15 build ok}]`},
-		{`{"keep":{"id":"m12"},"notes":{"m15":"b","m14":"a"}}`, `[{m12  }] [{m14 a} {m15 b}]`},
-		{`{}`, `[] []`},
-	} {
-		var a checkpointArgs
-		if err := json.Unmarshal([]byte(tc.raw), &a); err != nil {
-			t.Fatalf("%s: %v", tc.raw, err)
+	for _, tool := range b.tools {
+		if tool.Name == toolTask {
+			t.Fatal("todo_write could not be excluded")
 		}
-		if got := fmt.Sprint(a.Keep, a.Notes); got != tc.want {
-			t.Fatalf("%s:\n got %s\nwant %s", tc.raw, got, tc.want)
-		}
-	}
-	var a checkpointArgs
-	if err := json.Unmarshal([]byte(`{"keep":["no id here"]}`), &a); err == nil {
-		t.Fatal("a keep entry without a block id was accepted")
 	}
 }

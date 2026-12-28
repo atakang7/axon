@@ -114,17 +114,6 @@ type Assembly struct {
 	Took      time.Duration
 }
 
-// Resolved returns the best entity of each mention.
-func (a Assembly) Resolved() []string {
-	var out []string
-	for _, r := range a.Refs {
-		if len(r.Candidates) > 0 {
-			out = append(out, r.Candidates[0].Entity)
-		}
-	}
-	return out
-}
-
 var (
 	urlRe    = regexp.MustCompile(`(?i)(?:https?://)?((?:[a-z0-9-]+\.)+[a-z]{2,})(/[^\s)"'>]*)?`)
 	pathRe   = regexp.MustCompile(`(?i)[a-z]:[\\/][^\s"'<>|*?]+`)

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"github.com/atakang7/axon/v2/internal/letters"
@@ -64,24 +63,6 @@ func exitCode(content string) string {
 		}
 	}
 	return ""
-}
-
-// quoteIndex is groundQuote's match position, or nil.
-func quoteIndex(content, quote string) []int {
-	if quote != "" {
-		if i := strings.Index(content, quote); i >= 0 {
-			return []int{i, i + len(quote)}
-		}
-	}
-	words := strings.Fields(quote)
-	if len(words) == 0 {
-		return nil
-	}
-	for i, w := range words {
-		words[i] = regexp.QuoteMeta(w)
-	}
-	// every word is quoted, so the pattern always compiles
-	return regexp.MustCompile(strings.Join(words, `\s+`)).FindStringIndex(content)
 }
 
 // unresolvedToolFailures are failed results whose exact call has not
