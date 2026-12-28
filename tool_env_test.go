@@ -56,6 +56,8 @@ func TestEnvExecSlowCommandBecomesAJob(t *testing.T) {
 // Nobody knows the id of a job whose env_exec was interrupted, so it must not
 // be left running on the other machine.
 func TestAnInterruptedEnvExecEndsItsCommand(t *testing.T) {
+	defer func(d time.Duration) { envExecWait = d }(envExecWait)
+	envExecWait = time.Minute
 	t.Setenv("AXON_ENVS", "off")
 	dir := t.TempDir()
 	d := &daemon.Daemon{Name: "box", Folder: dir}
@@ -67,7 +69,7 @@ func TestAnInterruptedEnvExecEndsItsCommand(t *testing.T) {
 		`python -c "import time; open(r'%s','w'); time.sleep(1.5); open(r'%s','w')"`, begun, late)})
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() {
-		for i := 0; i < 500; i++ {
+		for i := 0; i < 3000; i++ { // a busy computer starts Python slowly
 			if _, err := os.Stat(begun); err == nil {
 				break
 			}

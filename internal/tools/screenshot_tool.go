@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/atakang7/axon/v2/internal/atomicfile"
@@ -189,10 +190,15 @@ func shotBudget(waitMs int) time.Duration {
 
 var viewportSpec = regexp.MustCompile(`^[A-Za-z0-9_-]+:(\d+)x(\d+)(:mobile)?$`)
 
+var scriptPlace sync.Mutex
+
 // putScript keeps the script in dir and returns its place. It is only written
 // when it is not there or differs, and whole at once: another call may be
-// starting it right now.
+// starting it right now. One call at a time, because Windows can't open a file
+// in the instant it is replaced.
 func putScript(dir string) (string, error) {
+	scriptPlace.Lock()
+	defer scriptPlace.Unlock()
 	path := filepath.Join(dir, "axon-shot.cjs")
 	if have, err := os.ReadFile(path); err == nil && bytes.Equal(have, shotScript) {
 		return path, nil

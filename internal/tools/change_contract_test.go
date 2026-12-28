@@ -92,6 +92,9 @@ func TestAVeryLargeFile(t *testing.T) {
 	} {
 		out, err := c.tool.Fn(ctx, json.RawMessage(c.args))
 		if err != nil || !strings.Contains(out, c.want) || len(out) > 200_000 {
+			if c.want == "big.txt" && strings.Contains(out, "1 files over 2 MB were not searched") {
+				continue // without rg it is not searched, and that is said
+			}
 			t.Errorf("%s: %d bytes, %.200q %v", c.tool.Name, len(out), out, err)
 		}
 	}
