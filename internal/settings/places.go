@@ -21,7 +21,7 @@
 //
 // BOUNDARY RULE: nothing here reads a setting. If a value needs deciding, it
 // is decided in settings.go and passed in.
-package axon
+package settings
 
 import (
 	"crypto/sha256"
@@ -71,7 +71,7 @@ func (s SessionConfig) SessionFile() string {
 		return s.Path
 	}
 
-	return filepath.Join(s.dataDir(), "sessions", sessionKeyForCwd()+".json")
+	return filepath.Join(s.Root(), "sessions", sessionKeyForCwd()+".json")
 }
 
 // BackgroundLogDir returns the per-process directory under which each shell
@@ -82,10 +82,11 @@ func (s SessionConfig) SessionFile() string {
 // write directly here either — shell IDs restart from one in every registry,
 // so two registries sharing this directory would overwrite each other's logs.
 func (s SessionConfig) BackgroundLogDir(pid int) string {
-	return filepath.Join(s.dataDir(), "bg", strconv.Itoa(pid))
+	return filepath.Join(s.Root(), "bg", strconv.Itoa(pid))
 }
 
-func (s SessionConfig) dataDir() string {
+// Root is the folder all of it is kept under.
+func (s SessionConfig) Root() string {
 	if dir := String("AXON_DATA_DIR"); dir != "" {
 		return dir
 	}
@@ -129,11 +130,8 @@ func SessionPath() string {
 // Limits
 // ---------------------------------------------------------------------------
 
-// Limits are the caps the built-in tools obey.
-type Limits = tools.Limits
-
 // DefaultLimits returns the caps an agent uses when no configuration is
 // supplied. It is the tool section of DefaultSettings, projected.
-func DefaultLimits() Limits {
-	return DefaultSettings().Tools.limits()
+func DefaultLimits() tools.Limits {
+	return DefaultSettings().Tools.Limits()
 }

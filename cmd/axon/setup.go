@@ -141,26 +141,6 @@ func keyFor(ctx context.Context, base, code, verifier string) (string, error) {
 	return got.Key, nil
 }
 
-// saveKey puts the key in the credentials file and leaves the rest of it alone.
-func saveKey(path, key string) error {
-	old, err := atomicfile.Read(path)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	var lines []string
-	for _, line := range strings.Split(strings.TrimRight(string(old), "\r\n"), "\n") {
-		name, _, _ := strings.Cut(strings.TrimPrefix(strings.TrimSpace(line), "export "), "=")
-		if strings.TrimSpace(name) != keyName && (line != "" || len(lines) > 0) {
-			lines = append(lines, line)
-		}
-	}
-	lines = append(lines, keyName+"="+key)
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	return atomicfile.Write(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600)
-}
-
 // makeReady fills in what is missing for Axon to work, and touches nothing
 // that is there. It asks for a sign-in only when there is no key that works.
 func makeReady(ctx context.Context, base string, open func(string) error, typed io.Reader, say func(string)) error {
@@ -173,7 +153,7 @@ func makeReady(ctx context.Context, base string, open func(string) error, typed 
 		err = os.ErrNotExist
 	}
 	if err != nil {
-		if err := saveKey(axon.EnvPath(), key); err != nil {
+		if err := axon.SaveSecret(axon.EnvPath(), keyName, key); err != nil {
 			return err
 		}
 	}

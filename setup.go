@@ -47,7 +47,7 @@ func New(cfg Config) (*Agent, error) {
 	}
 
 	shells := tools.NewBackgroundShellsAt(settings.Session.BackgroundLogDir(os.Getpid()))
-	limits := settings.Tools.limits()
+	limits := settings.Tools.Limits()
 
 	// MCP servers and env discovery start together: each is a process or a
 	// network probe, and in a row they cost their sum.
@@ -225,7 +225,7 @@ func builtinTools(ws *Session, shells *tools.BackgroundShells, lim Limits, exclu
 		tools.EditTool(ws),
 		tools.WriteFileTool(ws),
 		tools.BashTool(ws, shells, lim),
-		tools.ScreenshotTool(ws, filepath.Join(SessionConfig{}.dataDir(), "axon-shots")), // kept with the sessions, not in temp: the chat shows them later
+		tools.ScreenshotTool(ws, filepath.Join(SessionConfig{}.Root(), "axon-shots")), // kept with the sessions, not in temp: the chat shows them later
 		ViewImageTool(ws),
 		tools.BashOutputTool(shells, lim),
 		tools.KillShellTool(shells, lim),

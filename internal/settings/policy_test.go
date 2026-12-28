@@ -1,12 +1,10 @@
-package axon
+package settings
 
 import (
-	"context"
 	"errors"
 	"testing"
-	"time"
 
-	"github.com/atakang7/axon/v2/internal/records"
+	"github.com/atakang7/axon/v2/internal/model"
 )
 
 func policySettings(p Policy, route string, only bool) Settings {
@@ -44,22 +42,7 @@ func TestPolicyDisablesFreeFirst(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := m.(*Client); !ok {
+	if _, ok := m.(*model.Client); !ok {
 		t.Fatalf("got %T, want the plain client", m)
-	}
-}
-
-func TestRecordToFSSink(t *testing.T) {
-	s := records.Config{Dir: t.TempDir()}.NewSink(t.TempDir())
-	r := Record{Agent: "a", Host: "h", Model: "m1", Start: time.Unix(0, 0)}
-	if err := r.Write(context.Background(), s); err != nil {
-		t.Fatal(err)
-	}
-	names, err := s.List(context.Background(), "records/a/")
-	if err != nil || len(names) != 1 || names[0] != r.Name() {
-		t.Fatalf("list = %v, %v", names, err)
-	}
-	if (records.Config{}).NewSink(t.TempDir()) != nil || (Record{}).Write(context.Background(), nil) != nil {
-		t.Fatal("empty sink config must be a no-op")
 	}
 }

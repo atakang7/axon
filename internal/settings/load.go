@@ -1,13 +1,14 @@
-package axon
+package settings
 
 import (
-	"bufio"
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/atakang7/axon/v2/internal/atomicfile"
 	"github.com/atakang7/axon/v2/internal/home"
 	"gopkg.in/yaml.v3"
 )
@@ -91,7 +92,7 @@ func LoadFrom(configPath, envPath string) (Settings, error) {
 		return Settings{}, err
 	}
 
-	data, err := os.ReadFile(configPath)
+	data, err := atomicfile.Read(configPath)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return Settings{}, fmt.Errorf("%w at %s\n\nWrite one, or copy the example from %s",
@@ -106,14 +107,14 @@ func LoadFrom(configPath, envPath string) (Settings, error) {
 	// KnownFields turns a typo into an error instead of a setting that
 	// silently does nothing — the single most common way a config file lies
 	// to the person who wrote it.
-	decoder := yaml.NewDecoder(strings.NewReader(string(data)))
+	decoder := yaml.NewDecoder(bytes.NewReader(data))
 	decoder.KnownFields(true)
 
 	if err := decoder.Decode(&settings); err != nil {
 		return Settings{}, fmt.Errorf("%w: %s: %w\n\nSee %s", ErrInvalidConfig, configPath, err, DocsURL)
 	}
 
-	if err := settings.resolveSecrets(secrets, configPath); err != nil {
+	if err := settings.resolveSecrets(secrets, configPath, envPath); err != nil {
 		return Settings{}, err
 	}
 
@@ -176,12 +177,12 @@ func joinModes() string {
 // Only the provider fields are expanded. A config is mostly numbers and
 // durations, and expanding everything would mean a stray "$" in some future
 // string field became a confusing failure.
-func (r Settings) resolveSecrets(secrets map[string]string, configPath string) error {
+func (r Settings) resolveSecrets(secrets map[string]string, configPath, envPath string) error {
 	for name, e := range r.Providers {
 		key, err := expand(e.APIKey, secrets)
 		if err != nil {
 			return fmt.Errorf("%w: provider %q: %w (%s)\n\nAdd it to %s or see %s",
-				ErrInvalidConfig, name, err, configPath, EnvPath(), DocsURL)
+				ErrInvalidConfig, name, err, configPath, envPath, DocsURL)
 		}
 		e.APIKey = key
 
@@ -229,15 +230,7 @@ func expand(value string, secrets map[string]string) (string, error) {
 		}
 		i += width
 
-		if v, ok := secrets[name]; ok {
-			out.WriteString(v)
-
-			continue
-		}
-
-		// Fall back to the process environment, so a CI runner that injects
-		// secrets as real variables works without writing a file.
-		if v, ok := os.LookupEnv(name); ok && strings.TrimSpace(v) != "" {
+		if v, ok := lookup(secrets, name); ok {
 			out.WriteString(v)
 
 			continue
@@ -283,104 +276,4 @@ func readVarName(rest []rune) (string, int) {
 	}
 
 	return string(rest[:end]), end
-}
-
-// ---------------------------------------------------------------------------
-// The credentials file
-// ---------------------------------------------------------------------------
-
-// readEnvFile parses a .env file into a map.
-//
-// The format is the conventional one: KEY=VALUE per line, # comments, blank
-// lines ignored, an optional `export ` prefix, and optional quotes around the
-// value. It is deliberately not a shell — no command substitution, no
-// interpolation between entries — because a credentials file that can execute
-// is a credentials file that can be weaponised.
-func readEnvFile(path string) (map[string]string, error) {
-	file, err := os.Open(path)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, fmt.Errorf("%w at %s\n\nCreate it with your API key, e.g.\n\n    OPENROUTER_API_KEY=sk-or-...\n\nSee %s",
-				ErrMissingEnv, path, DocsURL)
-		}
-
-		return nil, fmt.Errorf("axon: read %s: %w", path, err)
-	}
-	defer file.Close()
-
-	secrets := map[string]string{}
-
-	scanner := bufio.NewScanner(file)
-	for line := 1; scanner.Scan(); line++ {
-		key, value, ok := parseEnvLine(scanner.Text())
-		if !ok {
-			continue
-		}
-
-		if key == "" {
-			return nil, fmt.Errorf("%w: %s:%d has a value with no name", ErrInvalidConfig, path, line)
-		}
-
-		secrets[key] = value
-	}
-
-	if err := scanner.Err(); err != nil {
-		return nil, fmt.Errorf("axon: read %s: %w", path, err)
-	}
-
-	return secrets, nil
-}
-
-// parseEnvLine splits one line, reporting false for blanks and comments.
-func parseEnvLine(line string) (key, value string, ok bool) {
-	line = strings.TrimSpace(line)
-	if line == "" || strings.HasPrefix(line, "#") {
-		return "", "", false
-	}
-
-	line = strings.TrimPrefix(line, "export ")
-
-	key, value, found := strings.Cut(line, "=")
-	if !found {
-		return "", "", false
-	}
-
-	return strings.TrimSpace(key), unquote(strings.TrimSpace(value)), true
-}
-
-// unquote strips one matching pair of surrounding quotes, so a value with
-// trailing spaces can be written explicitly.
-func unquote(v string) string {
-	if len(v) < 2 {
-		return v
-	}
-
-	if (v[0] == '"' && v[len(v)-1] == '"') || (v[0] == '\'' && v[len(v)-1] == '\'') {
-		return v[1 : len(v)-1]
-	}
-
-	return v
-}
-
-// quoteJSON renders a string as a JSON string literal, escaping the two
-// characters that can appear in a provider name and break the encoding.
-func quoteJSON(s string) string {
-	var b strings.Builder
-
-	b.WriteByte('"')
-	for _, r := range s {
-		switch r {
-		case '"':
-			b.WriteString(`\"`)
-
-		case '\\':
-			b.WriteString(`\\`)
-
-		default:
-			b.WriteRune(r)
-		}
-	}
-	b.WriteByte('"')
-
-	return b.String()
 }

@@ -23,17 +23,6 @@ import (
 	"github.com/atakang7/axon/v2/internal/home"
 )
 
-// WorldSettings says where the world index looks.
-type WorldSettings struct {
-	// Roots are directories whose children are projects. Default ~/projects.
-	Roots []string `yaml:"roots"`
-	// Sessions are extra session directories. The data dir's sessions and
-	// each project's .standard-ui/axon/sessions are always read.
-	Sessions []string `yaml:"sessions"`
-	// Cache is the episode cache file. Default <data dir>/world-cache.json.
-	Cache string `yaml:"cache"`
-}
-
 // World is the derived index.
 type World struct {
 	BuiltAt  time.Time  `json:"built_at"`
@@ -793,4 +782,4 @@ func ProjectAt(at string) control.Project {
 }
 
 // DataDir is axon's data directory for these settings (sessions live under it).
-func DataDir(s Settings) string { return s.Session.dataDir() }
+func DataDir(s Settings) string { return s.Session.Root() }

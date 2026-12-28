@@ -1,4 +1,4 @@
-package axon
+package settings
 
 import (
 	"os"
@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/tools"
 )
 
 // config.go no longer resolves settings — axon.yaml does — so what is left to
@@ -136,7 +138,7 @@ func TestDefaultDataDirFollowsXDG(t *testing.T) {
 // which is exactly why it is worth a test: a field wired to the wrong source
 // compiles, runs, and quietly applies the wrong limit.
 func TestToolsConfigProjectsEveryCap(t *testing.T) {
-	tools := ToolsConfig{
+	chosen := ToolsConfig{
 		Read: ReadConfig{Lines: 11, MaxBytes: 12},
 		Exec: ExecConfig{
 			Timeout:      Duration(13 * time.Second),
@@ -154,7 +156,7 @@ func TestToolsConfigProjectsEveryCap(t *testing.T) {
 		},
 	}
 
-	want := Limits{
+	want := tools.Limits{
 		ExecTimeout:        13 * time.Second,
 		ExecMaxTimeout:     14 * time.Second,
 		ExecOutputBytes:    15,
@@ -167,7 +169,7 @@ func TestToolsConfigProjectsEveryCap(t *testing.T) {
 		SearchOutputBytes:  22,
 	}
 
-	if got := tools.limits(); got != want {
+	if got := chosen.Limits(); got != want {
 		t.Fatalf("limits() = %+v, want %+v", got, want)
 	}
 }

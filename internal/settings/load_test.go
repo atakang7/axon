@@ -1,4 +1,4 @@
-package axon
+package settings
 
 import (
 	"errors"
@@ -498,7 +498,7 @@ func TestWithDefaultsIsIdempotent(t *testing.T) {
 	once := Settings{}.WithDefaults()
 	twice := once.WithDefaults()
 
-	if once.Tools.limits() != twice.Tools.limits() {
+	if once.Tools.Limits() != twice.Tools.Limits() {
 		t.Error("applying defaults twice changed the result")
 	}
 	if !reflect.DeepEqual(once.Model, twice.Model) || !reflect.DeepEqual(once.Pruner, twice.Pruner) {

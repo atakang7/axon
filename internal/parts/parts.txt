@@ -48,12 +48,13 @@ daemon: atomicfile control desk feedback home node persona private proctree  # t
 # Outside services, each only a plug.
 plug/openrouter: netx  # models over OpenRouter
 model: llm netx plug/openrouter  # one request to a model service, one answer back
+settings: atomicfile home model records tools  # what the user chose, and the keys
 plug/tailscale: node proctree  # the user's own computers over Tailscale
 plug/telegram: phone  # the phone over Telegram
 private: node plug/tailscale  # picks the line between the user's computers
 
 # The two lumps still being cut up, and what puts them together.
-axon: atomicfile control daemon helpers home letters model netx records tool tools  # the agent, and still the settings and memory
+axon: atomicfile control daemon helpers home letters model netx records settings tool tools  # the agent, and still the memory
 config: atomicfile  # which model, role and helpers to start with
 ui: axon  # the agent in a terminal
 cmd/axon: atomicfile audio axon config control costmap cycle daemon desk feedback fleet netx node persona phone plug/openrouter plug/telegram private proof push qr records runner site state stream timemap timers together tool ui undo voice  # the program: puts the parts together

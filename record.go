@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/atakang7/axon/v2/internal/records"
@@ -41,4 +42,28 @@ func (r Record) Write(ctx context.Context, s records.Sink) error {
 		return err
 	}
 	return s.Put(ctx, r.Name(), data)
+}
+
+// SpentToday sums the cost of agent's records in s for day's UTC date.
+func SpentToday(ctx context.Context, s records.Sink, agent string, day time.Time) (float64, error) {
+	names, err := s.List(ctx, "records/"+agent+"/")
+	if err != nil {
+		return 0, err
+	}
+	stamp := day.UTC().Format("20060102")
+	var sum float64
+	for _, n := range names {
+		if !strings.HasPrefix(n[strings.LastIndex(n, "/")+1:], stamp) {
+			continue
+		}
+		data, err := s.Get(ctx, n)
+		if err != nil {
+			return 0, err
+		}
+		var r Record
+		if json.Unmarshal(data, &r) == nil && r.Agent == agent {
+			sum += r.Cost
+		}
+	}
+	return sum, nil
 }

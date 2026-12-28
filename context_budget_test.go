@@ -18,10 +18,10 @@ func TestContextLimitIsConfigurableFromZeroToUnlimited(t *testing.T) {
 		unlimited bool
 	}{
 		{name: "unset is the default", want: DefaultContextLimit},
-		{name: "zero is unlimited", set: ptr(0), unlimited: true},
-		{name: "a small ceiling is obeyed", set: ptr(2000), want: 2000},
-		{name: "a large ceiling is obeyed", set: ptr(5_000_000), want: 5_000_000},
-		{name: "a negative falls back", set: ptr(-1), want: DefaultContextLimit},
+		{name: "zero is unlimited", set: new(0), unlimited: true},
+		{name: "a small ceiling is obeyed", set: new(2000), want: 2000},
+		{name: "a large ceiling is obeyed", set: new(5_000_000), want: 5_000_000},
+		{name: "a negative falls back", set: new(-1), want: DefaultContextLimit},
 	} {
 		got := Settings{Model: ModelConfig{ContextLimit: tc.set}}.WithDefaults().Model.Limit()
 		if got.Unlimited != tc.unlimited || got.Resolved() != tc.want {
@@ -129,7 +129,7 @@ func TestCheckpointTriggerFollowsTheContextLimit(t *testing.T) {
 // No ceiling means nothing forces a checkpoint: an unlimited context asks for
 // the whole thing to be kept, even though the governor returns early.
 func TestUnlimitedContextHasNoCheckpointTrigger(t *testing.T) {
-	unlimited := ptr(0)
+	unlimited := new(0)
 	b := bigHistory(t, 2)
 	// An explicit trigger_tokens still wins: it is the user being specific.
 	a := &Agent{session: b.s, settings: Settings{Model: ModelConfig{ContextLimit: unlimited}, Pruner: PrunerSettings{Mode: PruneModerate, TriggerTokens: 50000}}.WithDefaults()}
@@ -154,11 +154,11 @@ func TestBudgetOffKeepsTheCheckpointSize(t *testing.T) {
 		clearance  int
 		checkpoint int
 	}{
-		{name: "the budget is off", set: ptr(0), clearance: 32000, checkpoint: 32000},
+		{name: "the budget is off", set: new(0), clearance: 32000, checkpoint: 32000},
 		{name: "nothing is configured", clearance: DefaultContextLimit, checkpoint: 32000},
-		{name: "a tight ceiling wins", set: ptr(100000), clearance: 100000, checkpoint: 3200},
-		{name: "a wide ceiling leaves the trigger", set: ptr(5000000), clearance: 5000000, checkpoint: 160000},
-		{name: "an explicit trigger under no budget", set: ptr(0), trigger: 50000, clearance: 50000, checkpoint: 50000},
+		{name: "a tight ceiling wins", set: new(100000), clearance: 100000, checkpoint: 3200},
+		{name: "a wide ceiling leaves the trigger", set: new(5000000), clearance: 5000000, checkpoint: 160000},
+		{name: "an explicit trigger under no budget", set: new(0), trigger: 50000, clearance: 50000, checkpoint: 50000},
 	} {
 		a := &Agent{session: b.s, settings: Settings{Model: ModelConfig{ContextLimit: tc.set}, Pruner: PrunerSettings{TriggerTokens: tc.trigger}}.WithDefaults()}
 		if got := a.clearance(); got != tc.clearance {

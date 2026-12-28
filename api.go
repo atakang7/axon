@@ -125,5 +125,5 @@ func (a *Agent) SessionPath() string {
 // Intended for embedders that list sessions for a switcher alongside
 // ListSessions.
 func (a *Agent) SessionsDir() string {
-	return filepath.Join(a.settings.Session.dataDir(), "sessions")
+	return filepath.Join(a.settings.Session.Root(), "sessions")
 }

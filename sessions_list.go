@@ -48,7 +48,7 @@ type sessionHeader struct {
 // so a switcher can render it distinctly.
 func ListSessions(dir, currentPath string) []SessionMeta {
 	if dir == "" {
-		dir = filepath.Join(SessionConfig{}.dataDir(), "sessions")
+		dir = filepath.Join(SessionConfig{}.Root(), "sessions")
 	}
 
 	entries, err := os.ReadDir(dir)

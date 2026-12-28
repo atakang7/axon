@@ -132,7 +132,7 @@ func TestSigningInWithoutABrowserHere(t *testing.T) {
 func TestAKeyThatNoLongerWorksIsReplaced(t *testing.T) {
 	freshHome(t)
 	base, visit := signInSite(t)
-	if err := saveKey(axon.EnvPath(), "sk-or-gone"); err != nil {
+	if err := axon.SaveSecret(axon.EnvPath(), keyName, "sk-or-gone"); err != nil {
 		t.Fatal(err)
 	}
 	none := func(string) error { return errors.New("no desktop") }
@@ -174,7 +174,7 @@ func TestTheUsersOwnFilesStay(t *testing.T) {
 		if err := os.WriteFile(at, []byte(before), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if err := saveKey(at, "new"); err != nil {
+		if err := axon.SaveSecret(at, keyName, "new"); err != nil {
 			t.Fatal(err)
 		}
 		if got, _ := os.ReadFile(at); string(got) != after {

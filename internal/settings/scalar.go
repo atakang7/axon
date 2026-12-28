@@ -1,4 +1,4 @@
-package axon
+package settings
 
 import (
 	"fmt"
@@ -56,7 +56,10 @@ func (d *Duration) UnmarshalYAML(node *yaml.Node) error {
 		if n < 0 {
 			return fmt.Errorf("line %d: duration %q must not be negative", node.Line, raw)
 		}
-		*d = Duration(time.Duration(n * float64(time.Second)))
+		if n *= float64(time.Second); n >= math.MaxInt64 {
+			return fmt.Errorf("line %d: duration %q is too long", node.Line, raw)
+		}
+		*d = Duration(n)
 
 		return nil
 	}
@@ -144,7 +147,10 @@ func (b *Bytes) UnmarshalYAML(node *yaml.Node) error {
 			return fmt.Errorf("line %d: size %q must not be negative", node.Line, raw)
 		}
 
-		*b = Bytes(int64(n * float64(unit.scale)))
+		if n *= float64(unit.scale); n >= math.MaxInt64 {
+			return fmt.Errorf("line %d: size %q is too big", node.Line, raw)
+		}
+		*b = Bytes(n)
 
 		return nil
 	}

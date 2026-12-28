@@ -1,4 +1,4 @@
-package axon
+package settings
 
 import (
 	"errors"
@@ -58,8 +58,8 @@ func TestLoadFromRejects(t *testing.T) {
 	}
 	long := filepath.Join(dir, "long.env")
 	os.WriteFile(long, []byte("A="+strings.Repeat("x", 70000)+"\n"), 0o600)
-	if _, err := readEnvFile(long); err == nil {
-		t.Error("a line over the scanner limit")
+	if got, err := readEnvFile(long); err != nil || len(got["A"]) != 70000 {
+		t.Errorf("a long line: %d kept, %v", len(got["A"]), err)
 	}
 }
 
@@ -76,15 +76,10 @@ func TestExpandAndReadVarName(t *testing.T) {
 			t.Errorf("%q: %q %v", in, got, err)
 		}
 	}
-	if quoteJSON(`a"b\c`) != `"a\"b\\c"` {
-		t.Error(quoteJSON(`a"b\c`))
-	}
 }
 
 func TestReadEnvFileOpenError(t *testing.T) {
-	_, env := workspace(t, "", "A=1\n")
-	lockExclusive(t, env)
-	if _, err := readEnvFile(env); err == nil || errors.Is(err, ErrMissingEnv) {
-		t.Errorf("locked: %v", err)
+	if _, err := readEnvFile(t.TempDir()); err == nil || errors.Is(err, ErrMissingEnv) {
+		t.Errorf("a folder in its place: %v", err)
 	}
 }

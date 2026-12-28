@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -46,19 +45,7 @@ const (
 	voiceCaptureRate = 16000
 )
 
-func openRouterKey() string {
-	if f, err := os.Open(axon.EnvPath()); err == nil {
-		defer f.Close()
-		s := bufio.NewScanner(f)
-		for s.Scan() {
-			k, v, ok := strings.Cut(strings.TrimPrefix(strings.TrimSpace(s.Text()), "export "), "=")
-			if ok && strings.TrimSpace(k) == keyName {
-				return strings.Trim(strings.TrimSpace(v), `"'`)
-			}
-		}
-	}
-	return axon.String(keyName)
-}
+func openRouterKey() string { return axon.Secret(keyName) }
 
 func localControlClient() *control.HTTPClient {
 	return &control.HTTPClient{BaseURL: "http://" + daemon.LocalAddr()}
