@@ -295,6 +295,76 @@
       "prompt_tokens": null,
       "cost_usd": 0.2466,
       "change": "44-word minimal prompt (with Protect state before mutating) + ephemeral tool-loop reflection at medium effort vs v186 low 12/20: 0 regressions, fix-ocaml-gc flipped FAIL->PASS, ~33% cheaper"
+    },
+    {
+      "date": "2026-12-28",
+      "version": "v2.17.188",
+      "model": "deepseek-v4.1-flash-1214",
+      "task": "terminal-bench-2.0-baseline-19-max",
+      "result": "PASS",
+      "score": "13/19",
+      "wall_s": 7262,
+      "steps": 660,
+      "tool_calls": 861,
+      "prompt_tokens": 19602644,
+      "cost_usd": 0.3203,
+      "change": "Removed synthetic per-turn nudges, fixed interleaved reasoning replay, raised idle/exec gates, installed Loop prompt (max reasoning, Cloudflare; 8/10 slice A + 5/9 slice B, 1 docker-prune infra error excluded)"
+    },
+    {
+      "date": "2026-12-28",
+      "version": "v2.17.188",
+      "model": "deepseek-v4.1-flash-1214",
+      "task": "terminal-bench-2.0-ab-fixes-4-high",
+      "result": "PASS",
+      "score": "1/4",
+      "wall_s": 1599,
+      "steps": 124,
+      "tool_calls": 146,
+      "prompt_tokens": 2743799,
+      "cost_usd": 0.0665,
+      "change": "A/B on 4 prior timeouts/unrun: MaxTokens 24576 + TailLines 250 + read-only-whats-needed (custom-memory-heap-crash PASS; adaptive-rejection-sampler and db-wal-recovery finished cleanly without timeout)"
+    },
+    {
+      "date": "2026-12-28",
+      "version": "v2.17.188",
+      "model": "deepseek-v4.1-flash-1214",
+      "task": "terminal-bench-2.0-ab-wal-1-high",
+      "result": "PASS",
+      "score": "1/1",
+      "wall_s": 110,
+      "steps": 9,
+      "tool_calls": 8,
+      "prompt_tokens": 41167,
+      "cost_usd": 0.0014,
+      "change": "A/B on db-wal-recovery: added backup-irreplaceable-files-before-mutating rule (TIMEOUT/FAIL -> 1m50s PASS)"
+    },
+    {
+      "date": "2026-12-28",
+      "version": "v2.17.188",
+      "model": "deepseek-v4.1-flash-1214",
+      "task": "terminal-bench-2.0-unseen-10-high",
+      "result": "PASS",
+      "score": "5/10",
+      "wall_s": 4747,
+      "steps": 488,
+      "tool_calls": 545,
+      "prompt_tokens": 11829061,
+      "cost_usd": 0.2139,
+      "change": "10 unseen tasks (#21-#30) single-pass at high reasoning on Cloudflare (5/7=71.4% non-timeout; 3 timeouts exposed 1-by-1 view_image, 154K reasoning bloat, and serial OCR)"
+    },
+    {
+      "date": "2026-12-28",
+      "version": "v2.17.188",
+      "model": "deepseek-v4.1-flash-1214",
+      "task": "terminal-bench-2.0-ab-fireworks-4-high",
+      "result": "PASS",
+      "score": "1/4",
+      "wall_s": 3149,
+      "steps": 288,
+      "tool_calls": 307,
+      "prompt_tokens": 7071917,
+      "cost_usd": 0.1552,
+      "change": "A/B on 4 prior timeouts switching OpenRouter route Cloudflare (73.7 tok/s) -> Fireworks (136.1 tok/s): crack-7z-hash flipped 2x TIMEOUT -> 7m PASS ($0.0042); remaining 3 confirmed harness/behavioral bottlenecks"
     }
   ],
   "decisions": [
@@ -411,6 +481,24 @@
       "version": "v2.17.187",
       "decision": "Strip the system prompt back to a 44-word minimal core, remove the solo probe counter, and inject a quiet ephemeral reflection only after tool results land.",
       "reason": "Tactical checklists and nagging counters made the model anxious and distracted, whereas the minimal core plus ephemeral tool reflection beat v2.17.186 on the 20-task holdout (13/20 vs 12/20, zero regressions) at ~33% lower cost."
+    },
+    {
+      "date": "2026-12-28",
+      "version": "v2.17.188",
+      "decision": "Remove all per-turn synthetic context additions (clockNote, subconsciousNote), fix interleaved reasoning_content replay, and switch to the structured Loop prompt.",
+      "reason": "Synthetic per-turn nudges hijacked model attention and broke interleaved reasoning replay, whereas the clean Loop prompt reached 13/19 (8/10 slice A) at max reasoning."
+    },
+    {
+      "date": "2026-12-28",
+      "version": "v2.17.188",
+      "decision": "Raise Tools.Exec.TailLines (80->250), OutputBytes (12KB->32KB), Model.IdleTimeout (20s->90s), Tools.Exec.MaxTimeout (10m->30m), and default MaxTokens to 24576 (65536 retry/max floor).",
+      "reason": "Short bash tails caused 6x-10x re-read loops and tight hard gates killed healthy runs, while uncapped 65K output on high triggered single-turn runaway reasoning."
+    },
+    {
+      "date": "2026-12-28",
+      "version": "v2.17.188",
+      "decision": "Add backup-before-mutate and no-post-check-mutation rules to the Loop prompt and route OpenRouter traffic via Fireworks (136.1 tok/s) instead of Cloudflare (73.7 tok/s).",
+      "reason": "Backing up fragile inputs flipped db-wal-recovery to a 1m50s pass and switching to Fireworks flipped crack-7z-hash from 2x timeout to a 7m pass at 7x lower cost."
     }
   ]
 }

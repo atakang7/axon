@@ -207,7 +207,7 @@ func (a *Agent) chat(ctx context.Context, tools []Tool) (*Msg, error) {
 		return nil, err
 	}
 	a.turnStep++
-	note := joinNotes(a.idealNote(), a.clockNote(), a.subconsciousNote(), a.turnNote)
+	note := joinNotes(a.idealNote(), a.turnNote)
 	a.emit(ctx, Event{Kind: KindAPICall})
 	return a.complete(ctx, a.model, Request{
 		Messages: withTurnNote(withNudge(a.session.ContextMessages(a.settings.Pruner.ContextWindow()), a.nudge), note),
@@ -232,20 +232,6 @@ func (a *Agent) chat(ctx context.Context, tools []Tool) (*Msg, error) {
 			},
 		},
 	}, a.recordUsage(ctx), false)
-}
-
-// subconsciousNote returns a minimal ephemeral reflection right after tool
-// results land (never persisted to history, so prefix caching stays intact and
-// direct Q&A without tool calls is untouched). It never dictates — it simply
-// sharpens signal extraction and the next move.
-func (a *Agent) subconsciousNote() string {
-	if a.settings.Goals.DisableNudges || a.session == nil || len(a.session.Messages) == 0 {
-		return ""
-	}
-	if a.session.Messages[len(a.session.Messages)-1].Role != "tool" {
-		return ""
-	}
-	return "[what did this just prove, and what's the sharpest next move?]"
 }
 
 // recordUsage returns the Stream hooks that add one request's usage to the
@@ -292,6 +278,16 @@ func (a *Agent) completeWith(ctx context.Context, m Model, req Request, usage St
 	var lastErr error
 	unusable := 0
 	baseMsgs := req.Messages
+	if req.MaxTokens == 0 {
+		effort := req.ReasoningEffort
+		if effort == "" {
+			effort = a.settings.Model.ReasoningEffort
+		}
+		switch effort {
+		case "xhigh", "max":
+			req.MaxTokens = max(a.settings.Model.MaxTokens, maxRetryTokens)
+		}
+	}
 
 	for attempt := range policy.MaxAttempts {
 		if attempt > 0 {
@@ -333,7 +329,8 @@ func (a *Agent) completeWith(ctx context.Context, m Model, req Request, usage St
 					reason = "the model spent its whole reply thinking and gave no answer or tool call"
 					req.Messages = withTurnNote(baseMsgs, onlyThoughtNote)
 					req.MaxTokens = min(2*max(req.MaxTokens, a.settings.Model.MaxTokens, DefaultSettings().Model.MaxTokens), maxRetryTokens)
-					if req.ReasoningEffort == "" || req.ReasoningEffort == "high" || req.ReasoningEffort == "medium" {
+					switch req.ReasoningEffort {
+					case "", "medium", "high", "xhigh", "max":
 						req.ReasoningEffort = "low"
 					}
 					limit = maxThinkingRetries
@@ -367,8 +364,8 @@ func (a *Agent) completeWith(ctx context.Context, m Model, req Request, usage St
 const maxThinkingRetries = 3
 
 // maxRetryTokens caps the output budget a retry after a thinking-only reply
-// may grow to.
-const maxRetryTokens = 32768
+// may grow to, and serves as the floor for high/xhigh/max reasoning effort.
+const maxRetryTokens = 65536
 
 // onlyThoughtNote follows a reply that was all thinking. It is not saved.
 const onlyThoughtNote = "[runtime note: your last reply was cut off while you were still thinking: it produced no answer and no tool call. Think briefly now, then act: call the tools for the next step, or answer. Do not draft code or file contents in your thinking: write them to files with a tool call.]"

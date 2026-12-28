@@ -59,6 +59,35 @@ func TestThinkingOnlyReplyIsRetriedWithMoreBudget(t *testing.T) {
 	}
 }
 
+func TestHighReasoningGetsFullOutputBudgetAndDowngradesMaxOnRetry(t *testing.T) {
+	cfg := noToolsConfig(t)
+	cfg.Settings.Model.ReasoningEffort = "max"
+	model := newQueueModel(
+		scriptedReply{msg: &Msg{Role: "assistant", Reasoning: "deep thought..."}},
+		scriptedReply{msg: &Msg{Role: "assistant", Content: "done"}},
+	)
+	cfg.Model = model
+	a, err := New(cfg)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	defer a.Close()
+	msg, err := a.chat(t.Context(), nil)
+	if err != nil || msg.Content != "done" {
+		t.Fatalf("chat = %+v, %v", msg, err)
+	}
+	reqs := model.reqs()
+	if len(reqs) != 2 {
+		t.Fatalf("%d requests, want 2", len(reqs))
+	}
+	if reqs[0].MaxTokens < maxRetryTokens {
+		t.Fatalf("max reasoning initial MaxTokens = %d, want >= %d", reqs[0].MaxTokens, maxRetryTokens)
+	}
+	if reqs[1].ReasoningEffort != "low" {
+		t.Fatalf("retry ReasoningEffort = %q, want low", reqs[1].ReasoningEffort)
+	}
+}
+
 // An error inside a 200 stream is a provider failure with a status, and goes
 // through the retry policy like any HTTP failure.
 func TestStreamErrorWithStatusIsRetryable(t *testing.T) {

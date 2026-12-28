@@ -82,11 +82,23 @@ func withNudge(messages []Msg, note string) []Msg {
 	return out
 }
 
-// withTurnNote appends a one-shot runtime note as a user message. It is never
-// saved, so the session records only what the agent and user actually said.
+// withTurnNote attaches a one-shot runtime note without mutating or saving
+// session history. When the turn is mid-tool-loop (last message is a tool
+// result), the note is appended to that trailing tool message rather than
+// adding a synthetic user message — otherwise wireMessages would treat it as a
+// new user turn and strip the current turn's interleaved reasoning_content.
 func withTurnNote(messages []Msg, note string) []Msg {
 	if note == "" {
 		return messages
+	}
+	if n := len(messages); n > 0 && messages[n-1].Role == "tool" {
+		out := append([]Msg(nil), messages...)
+		if out[n-1].Content != "" {
+			out[n-1].Content += "\n\n" + note
+		} else {
+			out[n-1].Content = note
+		}
+		return out
 	}
 	return append(append([]Msg(nil), messages...), Msg{Role: "user", Content: note})
 }

@@ -597,10 +597,10 @@ func DefaultSettings() Settings {
 		},
 
 		Model: ModelConfig{
-			MaxTokens:      20000,
+			MaxTokens:      24576,
 			ContextLimit:   ptr(DefaultContextLimit),
 			RequestTimeout: Duration(30 * time.Minute),
-			IdleTimeout:    Duration(20 * time.Second),
+			IdleTimeout:    Duration(90 * time.Second),
 		},
 
 		Retry: RetryConfig{
@@ -617,10 +617,10 @@ func DefaultSettings() Settings {
 			},
 			Exec: ExecConfig{
 				Timeout:      Duration(2 * time.Minute),
-				MaxTimeout:   Duration(10 * time.Minute),
-				OutputBytes:  12000,
-				TailLines:    80,
-				MaxTailLines: 500,
+				MaxTimeout:   Duration(30 * time.Minute),
+				OutputBytes:  32768,
+				TailLines:    250,
+				MaxTailLines: 1000,
 				KillGrace:    Duration(2 * time.Second),
 			},
 			BashOutput: BashOutputConfig{
