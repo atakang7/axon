@@ -186,12 +186,16 @@ func (a *Agent) Interrupt() bool {
 
 func (a *Agent) initSessionMessages() {
 	a.session.ensure()
-	sys := Msg{Role: "system", Content: buildSystemPrompt(a.systemPrompt, a.tools)}
+	role, trailing := splitTrailingSection(a.systemPrompt, "\n# Reasoning discipline")
+	sys := Msg{Role: "system", Content: buildSystemPrompt(role, a.tools)}
 	if c, ok := a.model.(*Client); ok {
 		sys.Content += "\n\n" + c.selfCard()
 	}
 	if brief := workspaceBrief(a.session.Dir()); brief != "" {
 		sys.Content += "\n\n" + brief
+	}
+	if trailing != "" {
+		sys.Content += "\n\n" + trailing
 	}
 
 	// SwitchSession loads the full conversation from disk before calling
@@ -927,6 +931,18 @@ func (a *Agent) retryable(err error) bool {
 	}
 
 	return false
+}
+
+// splitTrailingSection detaches a final section (e.g. Reasoning discipline)
+// from a role prompt so initSessionMessages can pin it at the very end of the
+// system message after selfCard and workspaceBrief, where recency attention is
+// strongest.
+func splitTrailingSection(prompt, header string) (string, string) {
+	idx := strings.Index(prompt, header)
+	if idx < 0 {
+		return prompt, ""
+	}
+	return strings.TrimRight(prompt[:idx], "\n"), strings.TrimSpace(prompt[idx:])
 }
 
 // joinNotes joins the non-empty notes with a blank line.
