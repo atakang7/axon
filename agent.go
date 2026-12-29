@@ -328,14 +328,7 @@ func (a *Agent) completeWith(ctx context.Context, m Model, req Request, usage St
 		origReasoning := req.Stream.Reasoning
 		origToken := req.Stream.Token
 		origToolArgs := req.Stream.ToolArgs
-		guardMax := maxTurnReasoningChars
-		switch {
-		case unusable >= maxThinkingRetries:
-			guardMax = maxFinalTurnReasoningChars
-		case unusable == 2:
-			guardMax = maxTurnReasoningChars * 2
-		}
-		guard := newReasoningGuard(guardMax, func(string) { cancelAttempt() })
+		guard := newReasoningGuard(func(string) { cancelAttempt() })
 		attemptReq.Stream.Reasoning = func(t string) {
 			guard.Add(t)
 			if origReasoning != nil {
@@ -369,11 +362,7 @@ func (a *Agent) completeWith(ctx context.Context, m Model, req Request, usage St
 					emit(Event{Kind: KindInfo, Text: "reasoning guard: 2 trips in session — stepping down to medium effort"})
 				}
 			}
-			if unusable >= 2 {
-				req.Messages = withTurnNote(baseMsgs, reasoningGuardFinalNote)
-			} else {
-				req.Messages = withTurnNote(baseMsgs, reasoningGuardNote)
-			}
+			req.Messages = withTurnNote(baseMsgs, reasoningGuardNote)
 			if unusable == 1 {
 				req.ReasoningEffort = "medium"
 			} else {

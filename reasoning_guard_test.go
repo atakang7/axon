@@ -8,7 +8,7 @@ import (
 
 func TestReasoningGuardDetectsLoop(t *testing.T) {
 	var tripped string
-	g := newReasoningGuard(48000, func(r string) { tripped = r })
+	g := newReasoningGuard(func(r string) { tripped = r })
 	chunk := "Wait, let me re-check the index calculation again. If i starts at 0 then offset is i*4+2, wait no maybe i*4+3, let me re-check. "
 	for range 20 {
 		g.Add(chunk)
@@ -18,22 +18,25 @@ func TestReasoningGuardDetectsLoop(t *testing.T) {
 	}
 }
 
-func TestReasoningGuardDetectsRunaway(t *testing.T) {
+func TestReasoningGuardAllowsLongDistinctThinking(t *testing.T) {
 	var tripped string
-	g := newReasoningGuard(1000, func(r string) { tripped = r })
-	for i := range 50 {
-		g.Add("distinct step " + string(rune('a'+i%26)) + " analyzing unique details of the problem carefully. ")
+	g := newReasoningGuard(func(r string) { tripped = r })
+	for i := range 400 {
+		g.Add("distinct step " + strings.Repeat("x", i%17) + " " + string(rune('a'+i%26)) + string(rune('0'+i%10)) + " analyzing unique details of the problem carefully. ")
 	}
-	if tripped == "" || !strings.Contains(tripped, "exceeded") {
-		t.Fatalf("expected runaway trip, got %q", tripped)
+	if tripped != "" {
+		t.Fatalf("expected no trip on distinct reasoning, got %q", tripped)
 	}
 }
 
 func TestReasoningGuardDisarmsOnAction(t *testing.T) {
 	var tripped string
-	g := newReasoningGuard(100, func(r string) { tripped = r })
+	g := newReasoningGuard(func(r string) { tripped = r })
 	g.MarkActed()
-	g.Add(strings.Repeat("x", 500))
+	chunk := "Wait, let me re-check the index calculation again. If i starts at 0 then offset is i*4+2, wait no maybe i*4+3, let me re-check. "
+	for range 20 {
+		g.Add(chunk)
+	}
 	if tripped != "" {
 		t.Fatalf("guard should not trip after MarkActed, got %q", tripped)
 	}

@@ -1,56 +1,35 @@
 package axon
 
 import (
-	"fmt"
 	"strings"
 	"sync"
 )
 
-// maxTurnReasoningChars caps how much uninterrupted reasoning a single turn
-// may stream before emitting any text or tool call. At ~3-4 chars/token,
-// 24,000 chars is ~6K-7K reasoning tokens in one turn — enough for genuine
-// algorithm design without burning credits on runaway monologues.
-const maxTurnReasoningChars = 24000
-
-// maxFinalTurnReasoningChars is the hard ceiling on the final fallback retry
-// so a legitimately hard turn gets extra room without ever hanging a 15-30m
-// task in an unbounded monologue.
-const maxFinalTurnReasoningChars = 64000
-
 const (
-	reasoningLoopWindow    = 120
-	reasoningLoopMinChars  = 1536
-	reasoningLoopCheckStep = 512
+	reasoningLoopWindow     = 120
+	reasoningLoopMinChars   = 1536
+	reasoningLoopCheckStep  = 512
 	reasoningLoopMinRepeats = 3
 )
 
-// reasoningGuardNote replaces the stalled reasoning attempt on retry. It is
+// reasoningGuardNote replaces a looped reasoning attempt on retry. It is
 // ephemeral (never saved in session history).
-const reasoningGuardNote = "[runtime note: your last reasoning stalled in a loop or ran too long without acting. Reason briefly now and take the next concrete tool call or answer—do not re-derive or draft full files in thought.]"
-
-// reasoningGuardFinalNote is used after repeated reasoning trips on the same
-// turn to force immediate incremental action instead of full-file planning.
-const reasoningGuardFinalNote = "[runtime note: STOP planning in thought. Emit ONE small concrete tool call right now (e.g., write a partial file/skeleton or run a quick check) and iterate.]"
+const reasoningGuardNote = "[runtime note: your last reasoning entered a repetition loop without acting. Stop repeating, reason briefly, and emit the next concrete tool call or answer.]"
 
 // reasoningGuard watches a single model attempt's streaming reasoning and
-// raises a red flag when the model loops in thought or reasons excessively
+// raises a red flag only when the model enters a genuine repetition loop
 // without emitting any text or tool call.
 type reasoningGuard struct {
-	mu          sync.Mutex
-	maxChars    int
-	buf         strings.Builder
-	nextCheck   int
-	acted       bool
-	tripped     string
-	onTrip      func(reason string)
+	mu        sync.Mutex
+	buf       strings.Builder
+	nextCheck int
+	acted     bool
+	tripped   string
+	onTrip    func(reason string)
 }
 
-func newReasoningGuard(maxChars int, onTrip func(reason string)) *reasoningGuard {
-	if maxChars == 0 {
-		maxChars = maxTurnReasoningChars
-	}
+func newReasoningGuard(onTrip func(reason string)) *reasoningGuard {
 	return &reasoningGuard{
-		maxChars:  maxChars,
 		nextCheck: reasoningLoopMinChars,
 		onTrip:    onTrip,
 	}
@@ -78,9 +57,7 @@ func (g *reasoningGuard) Add(chunk string) {
 	}
 	g.buf.WriteString(chunk)
 	n := g.buf.Len()
-	if g.maxChars > 0 && n >= g.maxChars {
-		trip = fmt.Sprintf("single-turn reasoning exceeded %d chars without acting", g.maxChars)
-	} else if n >= g.nextCheck {
+	if n >= g.nextCheck {
 		g.nextCheck = n + reasoningLoopCheckStep
 		if hasReasoningLoop(g.buf.String()) {
 			trip = "reasoning entered a repetition loop without acting"
