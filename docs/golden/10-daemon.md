@@ -11,11 +11,12 @@ running jobs do not notice.
 - answers the functions of [the Fleet](09-fleet.md), over the web and from mailboxes
 - once a minute: jobs without a result, silent jobs, time used up, disk space
 - passes project versions to your other machines, with git's own web service
+- sends diaries to [ClickHouse](08-jobs.md#the-history-of-everything)
 
 ## What it never does
 
 - think, or talk to a model
-- open anything an agent wrote, except mailbox files and parcels, as plain text and data
+- open anything an agent wrote, except mailbox files, diaries and parcels, as plain text and data
 - keep a list in its head
 
 **Why so strict?** Whoever controls Docker controls the whole machine. This is the most

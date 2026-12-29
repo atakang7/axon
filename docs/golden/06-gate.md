@@ -21,7 +21,7 @@ What a job may do, and who enforces it:
 | Permit | If nobody says otherwise | Enforced by |
 |---|---|---|
 | Money | $5, a proposal, see [Still open](24-still-open.md) | OpenRouter |
-| Time | 2 hours | Daemon, by stopping it |
+| Time | 2 hours, waiting for you or for helpers not counted | Daemon, by stopping it |
 | Memory, processor, processes | 4 GB, 2 cores, 500 | Docker |
 | Internet | Package sites of the project's languages | Squid |
 | Machines, projects | This one | Daemon |

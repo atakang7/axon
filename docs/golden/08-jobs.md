@@ -70,7 +70,8 @@ order that starts by itself three days later is a surprise, not a service.
 ## Silence
 
 Docker checks every minute whether anything in the job's folder has changed in the last 15.
-If not, it marks the job "unhealthy", and the starter is told. It is not killed: someone
+If not, it marks the job "unhealthy", and the starter is told, unless the job is waiting for an
+answer or a helper. It is not killed: someone
 decides. A program that works long without a word can say so with `axon say`.
 
 ## Limitations

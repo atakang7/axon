@@ -17,7 +17,7 @@
 | Machine is destroyed | Its running jobs | You | The second copy becomes the home |
 | Disk is full | Nothing finished | Daemon, once a minute | Cleans up, starts no new jobs, tells you. A box can be faster than that |
 | Tailscale is down | Nothing | Daemon | Each machine works alone |
-| Internet or model provider is down | Nothing | Runtime | Waits, or takes the next model. The time limit goes on |
+| Internet or model provider is down | Nothing | Runtime | Waits, or takes the next model, until the time limit |
 | Two jobs change the same lines | Nothing | git | The starter decides |
 | Two homes for one project | Nothing | git, when they meet | Both have only added versions. You are asked which one stays |
 | Same order sent twice | Nothing | The file system | The folder exists already |
