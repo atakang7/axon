@@ -20,47 +20,79 @@ const screenshotSavedPrefix = "[screenshot saved to "
 // liveToolImages is how many of the newest viewed images are sent as pixels;
 // older ones become a one-line note, so a long session does not resend every
 // photo on every request.
-const liveToolImages = 2
+const liveToolImages = 8
 
-// ViewImageTool lets the model look at a local image file itself. The model
+// ViewImageTool lets the model look at local image file(s) itself. The model
 // reads images natively; this tool only gets the pixels into the request.
 func ViewImageTool(ws Workspace) Tool {
-	return Tool{Name: "view_image", Description: "view_image(path) → you see the image", Schema: obj("object", props{
-		"path": strSchema("Image file path, absolute or relative to the workspace"),
-	}, []string{"path"}), Fn: func(ctx context.Context, raw json.RawMessage) (string, error) {
-		var a struct{ Path string }
+	return Tool{Name: "view_image", Description: "view_image(path | paths) → you see up to 8 images in one call", Schema: obj("object", props{
+		"path":  strSchema("Single image file path, absolute or relative to the workspace"),
+		"paths": map[string]any{"type": "array", "items": strSchema("Image file path"), "description": "Multiple image file paths to view together in one turn (up to 8)"},
+	}, nil), Fn: func(ctx context.Context, raw json.RawMessage) (string, error) {
+		var a struct {
+			Path  string   `json:"path"`
+			Paths []string `json:"paths"`
+		}
 		if err := json.Unmarshal(raw, &a); err != nil {
 			return "", err
 		}
-		p := a.Path
-		if strings.TrimSpace(p) == "" {
-			return "", fmt.Errorf("view_image: path is required")
+		var list []string
+		if strings.TrimSpace(a.Path) != "" {
+			list = append(list, a.Path)
 		}
-		if !filepath.IsAbs(p) {
-			p = filepath.Join(ws.Dir(), p)
+		for _, p := range a.Paths {
+			if strings.TrimSpace(p) != "" {
+				list = append(list, p)
+			}
 		}
-		st, err := os.Stat(p)
-		if err != nil {
-			return "", fmt.Errorf("view_image: %s does not exist", p)
+		if len(list) == 0 {
+			return "", fmt.Errorf("view_image: path or paths is required")
 		}
-		if st.IsDir() {
-			return "", fmt.Errorf("view_image: %s is a folder", p)
+		if len(list) > liveToolImages {
+			return "", fmt.Errorf("view_image: at most %d images per call (got %d)", liveToolImages, len(list))
 		}
-		if st.Size() > maxImageBytes {
-			return "", fmt.Errorf("view_image: %s is %d bytes, over the %d byte limit", p, st.Size(), maxImageBytes)
+		var resolved []string
+		var names []string
+		for _, p := range list {
+			if !filepath.IsAbs(p) {
+				p = filepath.Join(ws.Dir(), p)
+			}
+			st, err := os.Stat(p)
+			if err != nil {
+				return "", fmt.Errorf("view_image: %s does not exist", p)
+			}
+			if st.IsDir() {
+				return "", fmt.Errorf("view_image: %s is a folder", p)
+			}
+			if st.Size() > maxImageBytes {
+				return "", fmt.Errorf("view_image: %s is %d bytes, over the %d byte limit", p, st.Size(), maxImageBytes)
+			}
+			// A file that is not really an image would make the provider reject
+			// the whole request, so only known image signatures pass.
+			head := make([]byte, 16)
+			if f, err := os.Open(p); err == nil {
+				n, _ := f.Read(head)
+				head = head[:n]
+				f.Close()
+			}
+			if !isImageData(head) {
+				return "", fmt.Errorf("view_image: %s is not a png, jpg, webp or gif image (by its content)", p)
+			}
+			resolved = append(resolved, p)
+			names = append(names, filepath.Base(p))
 		}
-		// A file that is not really an image would make the provider reject
-		// the whole request, so only known image signatures pass.
-		head := make([]byte, 16)
-		if f, err := os.Open(p); err == nil {
-			n, _ := f.Read(head)
-			head = head[:n]
-			f.Close()
+		var b strings.Builder
+		for _, p := range resolved {
+			b.WriteString(imageResultPrefix)
+			b.WriteString(p)
+			b.WriteByte('\n')
 		}
-		if !isImageData(head) {
-			return "", fmt.Errorf("view_image: %s is not a png, jpg, webp or gif image (by its content)", p)
+		if len(names) == 1 {
+			b.WriteString("Image " + names[0] + " is shown to you in the next message.")
+		} else {
+			b.WriteString("Images " + strings.Join(names, ", ") + " are shown to you in the next message.")
 		}
-		return imageResultPrefix + p + "\nImage " + filepath.Base(p) + " is shown to you in the next message.", nil
+		return b.String(), nil
 	}}
 }
 
@@ -96,7 +128,13 @@ func splitImageResult(out string) (string, []string) {
 		}
 		return out, shots
 	}
-	rest := strings.TrimPrefix(out, imageResultPrefix)
-	path, text, _ := strings.Cut(rest, "\n")
-	return text, []string{path}
+	var paths []string
+	rest := out
+	for strings.HasPrefix(rest, imageResultPrefix) {
+		rest = strings.TrimPrefix(rest, imageResultPrefix)
+		path, next, _ := strings.Cut(rest, "\n")
+		paths = append(paths, path)
+		rest = next
+	}
+	return rest, paths
 }

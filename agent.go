@@ -93,6 +93,12 @@ type Agent struct {
 	// Settings this agent was constructed with, already defaulted.
 	settings Settings
 
+	// guardTrips tracks reasoningGuard trips in this session; after 2 trips,
+	// adaptiveEffort steps down to "medium" to stop burning credits on repeated
+	// cancelled runaway turns.
+	guardTrips     int
+	adaptiveEffort string
+
 	// Optional model used to name the session from the first user message.
 	// nil means deriveTitle's truncation is used instead.
 	titleModel Model
@@ -210,9 +216,10 @@ func (a *Agent) chat(ctx context.Context, tools []Tool) (*Msg, error) {
 	note := joinNotes(a.idealNote(), a.turnNote)
 	a.emit(ctx, Event{Kind: KindAPICall})
 	return a.complete(ctx, a.model, Request{
-		Messages: withTurnNote(withNudge(a.session.ContextMessages(a.settings.Pruner.ContextWindow()), a.nudge), note),
-		Tools:    toolSpecs(tools),
-		CacheKey: a.session.ID,
+		Messages:        withTurnNote(withNudge(a.session.ContextMessages(a.settings.Pruner.ContextWindow()), a.nudge), note),
+		Tools:           toolSpecs(tools),
+		CacheKey:        a.session.ID,
+		ReasoningEffort: a.adaptiveEffort,
 		Stream: Stream{
 			Route: func(model, reason string) {
 				// Said once while it holds, not before every request.
@@ -289,8 +296,9 @@ func (a *Agent) completeWith(ctx context.Context, m Model, req Request, usage St
 		}
 	}
 
+	skipBackoff := false
 	for attempt := range policy.MaxAttempts {
-		if attempt > 0 {
+		if attempt > 0 && !skipBackoff {
 			backoff := backoffFor(attempt, policy.BackoffCap.Std())
 
 			// A 429 with a Retry-After hint carries the server's own
@@ -314,7 +322,71 @@ func (a *Agent) completeWith(ctx context.Context, m Model, req Request, usage St
 			}
 		}
 
-		msg, err := m.Complete(ctx, req)
+		skipBackoff = false
+		attemptCtx, cancelAttempt := context.WithCancel(ctx)
+		attemptReq := req
+		origReasoning := req.Stream.Reasoning
+		origToken := req.Stream.Token
+		origToolArgs := req.Stream.ToolArgs
+		guardMax := maxTurnReasoningChars
+		switch {
+		case unusable >= maxThinkingRetries:
+			guardMax = maxFinalTurnReasoningChars
+		case unusable == 2:
+			guardMax = maxTurnReasoningChars * 2
+		}
+		guard := newReasoningGuard(guardMax, func(string) { cancelAttempt() })
+		attemptReq.Stream.Reasoning = func(t string) {
+			guard.Add(t)
+			if origReasoning != nil {
+				origReasoning(t)
+			}
+		}
+		attemptReq.Stream.Token = func(t string) {
+			guard.MarkActed()
+			if origToken != nil {
+				origToken(t)
+			}
+		}
+		attemptReq.Stream.ToolArgs = func(name, delta string) {
+			guard.MarkActed()
+			if origToolArgs != nil {
+				origToolArgs(name, delta)
+			}
+		}
+
+		msg, err := m.Complete(attemptCtx, attemptReq)
+		cancelAttempt()
+
+		if reason := guard.Reason(); reason != "" && ctx.Err() == nil {
+			unusable++
+			a.guardTrips++
+			emit(Event{Kind: KindInfo, Text: "reasoning guard: " + reason + " — retrying concisely"})
+			if a.guardTrips >= 2 && a.adaptiveEffort == "" {
+				switch a.settings.Model.ReasoningEffort {
+				case "max", "xhigh", "high":
+					a.adaptiveEffort = "medium"
+					emit(Event{Kind: KindInfo, Text: "reasoning guard: 2 trips in session — stepping down to medium effort"})
+				}
+			}
+			if unusable >= 2 {
+				req.Messages = withTurnNote(baseMsgs, reasoningGuardFinalNote)
+			} else {
+				req.Messages = withTurnNote(baseMsgs, reasoningGuardNote)
+			}
+			if unusable == 1 {
+				req.ReasoningEffort = "medium"
+			} else {
+				req.ReasoningEffort = "low"
+			}
+			lastErr = errors.New("reasoning guard: " + reason)
+			if unusable > maxThinkingRetries {
+				emit(Event{Kind: KindError, Err: lastErr})
+				return nil, lastErr
+			}
+			skipBackoff = true
+			continue
+		}
 
 		if err == nil {
 			if reason := unusableReply(msg); reason != "" {

@@ -255,6 +255,8 @@ func (a *Agent) Reset() {
 
 	a.session.Reset()
 	a.keptTokens = 0
+	a.guardTrips = 0
+	a.adaptiveEffort = ""
 
 	a.initSessionMessages()
 
