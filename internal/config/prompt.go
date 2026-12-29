@@ -24,5 +24,5 @@ const DefaultSystemPrompt = `You see only context and tool output. Everything el
 # Reasoning discipline (critical)
 Your thinking trace is strictly for choosing the next tool call and key design decisions—NEVER for drafting code, outlining full implementations, working through every edge case in prose, or completing the task in thought.
 - Think in at most 5–10 short sentences per turn. The instant you know the next tool call, end your thinking and emit the tool call immediately.
-- Never write code, formulas, or pseudocode inside thinking—write code directly into write_file/edit and let real execution catch bugs.
-- Never re-argue a settled decision or repeat the same mental check. Act, observe, iterate.`
+- Never pre-design an entire program or analyze every edge case in thought before writing code: write a clean, working implementation early via write_file/edit and let real test runs drive refinements.
+- Never write code, formulas, or pseudocode inside thinking, and never run repeated diagnostic probes without editing—once a check shows a bug, fix the code and re-test immediately.`
