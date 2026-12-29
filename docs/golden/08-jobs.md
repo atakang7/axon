@@ -78,4 +78,4 @@ decides. A program that works long without a word can say so with `axon say`.
 - A plain script without a diary starts from the beginning after a crash.
 - If a machine dies in the middle of a command, nobody can know whether it finished. Axon says
   "unknown" and does not guess.
-- The history in ClickHouse can be some minutes behind while the LAB is off.
+- While the LAB is off, the shared history is incomplete. It catches up afterwards.
