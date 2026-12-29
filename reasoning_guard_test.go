@@ -104,6 +104,52 @@ func TestCompleteWithReasoningGuardRetriesAndRecovers(t *testing.T) {
 	}
 }
 
+type alwaysLoopFakeModel struct {
+	calls   int
+	efforts []string
+}
+
+func (m *alwaysLoopFakeModel) Complete(ctx context.Context, req Request) (*Msg, error) {
+	m.calls++
+	m.efforts = append(m.efforts, req.ReasoningEffort)
+	chunk := "Wait, let me double check this exact same hypothesis over and over again because I am not sure yet whether it is right or wrong. "
+	for range 30 {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if req.Stream.Reasoning != nil {
+			req.Stream.Reasoning(chunk)
+		}
+	}
+	return &Msg{Role: "assistant", Content: "finished without halt"}, nil
+}
+
+func TestCompleteWithReasoningGuardNeverHalts(t *testing.T) {
+	m := &alwaysLoopFakeModel{}
+	s := DefaultSettings()
+	s.Model.ReasoningEffort = "max"
+	a, err := New(Config{Model: m, Settings: s, SystemPrompt: "test"})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	msg, err := a.complete(context.Background(), m, Request{
+		Messages:        []Msg{{Role: "user", Content: "solve"}},
+		ReasoningEffort: "max",
+	}, Stream{}, true)
+	if err != nil {
+		t.Fatalf("guard must never halt the agent, got err: %v", err)
+	}
+	if msg.Content != "finished without halt" {
+		t.Fatalf("unexpected content %q", msg.Content)
+	}
+	if m.calls != 3 {
+		t.Fatalf("expected 3 calls (max -> medium -> low disarmed), got %d", m.calls)
+	}
+	if m.efforts[0] != "max" || m.efforts[1] != "medium" || m.efforts[2] != "low" {
+		t.Fatalf("unexpected effort progression: %v", m.efforts)
+	}
+}
+
 func TestSplitImageResultMulti(t *testing.T) {
 	out := imageResultPrefix + "/tmp/a.png\n" + imageResultPrefix + "/tmp/b.png\nImages a.png, b.png are shown to you in the next message."
 	text, paths := splitImageResult(out)

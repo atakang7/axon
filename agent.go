@@ -284,6 +284,7 @@ func (a *Agent) completeWith(ctx context.Context, m Model, req Request, usage St
 
 	var lastErr error
 	unusable := 0
+	guardRetries := 0
 	baseMsgs := req.Messages
 	if req.MaxTokens == 0 {
 		effort := req.ReasoningEffort
@@ -328,53 +329,55 @@ func (a *Agent) completeWith(ctx context.Context, m Model, req Request, usage St
 		origReasoning := req.Stream.Reasoning
 		origToken := req.Stream.Token
 		origToolArgs := req.Stream.ToolArgs
-		guard := newReasoningGuard(func(string) { cancelAttempt() })
-		attemptReq.Stream.Reasoning = func(t string) {
-			guard.Add(t)
-			if origReasoning != nil {
-				origReasoning(t)
+		// Soft loop protection: cancel at most twice per turn while stepping
+		// reasoning effort down, then disarm so the guard never halts the agent.
+		var guard *reasoningGuard
+		if guardRetries < 2 {
+			guard = newReasoningGuard(func(string) { cancelAttempt() })
+			attemptReq.Stream.Reasoning = func(t string) {
+				guard.Add(t)
+				if origReasoning != nil {
+					origReasoning(t)
+				}
 			}
-		}
-		attemptReq.Stream.Token = func(t string) {
-			guard.MarkActed()
-			if origToken != nil {
-				origToken(t)
+			attemptReq.Stream.Token = func(t string) {
+				guard.MarkActed()
+				if origToken != nil {
+					origToken(t)
+				}
 			}
-		}
-		attemptReq.Stream.ToolArgs = func(name, delta string) {
-			guard.MarkActed()
-			if origToolArgs != nil {
-				origToolArgs(name, delta)
+			attemptReq.Stream.ToolArgs = func(name, delta string) {
+				guard.MarkActed()
+				if origToolArgs != nil {
+					origToolArgs(name, delta)
+				}
 			}
 		}
 
 		msg, err := m.Complete(attemptCtx, attemptReq)
 		cancelAttempt()
 
-		if reason := guard.Reason(); reason != "" && ctx.Err() == nil {
-			unusable++
-			a.guardTrips++
-			emit(Event{Kind: KindInfo, Text: "reasoning guard: " + reason + " — retrying concisely"})
-			if a.guardTrips >= 2 && a.adaptiveEffort == "" {
-				switch a.settings.Model.ReasoningEffort {
-				case "max", "xhigh", "high":
-					a.adaptiveEffort = "medium"
-					emit(Event{Kind: KindInfo, Text: "reasoning guard: 2 trips in session — stepping down to medium effort"})
+		if guard != nil {
+			if reason := guard.Reason(); reason != "" && ctx.Err() == nil {
+				guardRetries++
+				a.guardTrips++
+				emit(Event{Kind: KindInfo, Text: "reasoning guard: " + reason + " — retrying concisely"})
+				if a.guardTrips >= 2 && a.adaptiveEffort == "" {
+					switch a.settings.Model.ReasoningEffort {
+					case "max", "xhigh", "high":
+						a.adaptiveEffort = "medium"
+						emit(Event{Kind: KindInfo, Text: "reasoning guard: 2 trips in session — stepping down to medium effort"})
+					}
 				}
+				req.Messages = withTurnNote(baseMsgs, reasoningGuardNote)
+				if guardRetries == 1 {
+					req.ReasoningEffort = "medium"
+				} else {
+					req.ReasoningEffort = "low"
+				}
+				skipBackoff = true
+				continue
 			}
-			req.Messages = withTurnNote(baseMsgs, reasoningGuardNote)
-			if unusable == 1 {
-				req.ReasoningEffort = "medium"
-			} else {
-				req.ReasoningEffort = "low"
-			}
-			lastErr = errors.New("reasoning guard: " + reason)
-			if unusable > maxThinkingRetries {
-				emit(Event{Kind: KindError, Err: lastErr})
-				return nil, lastErr
-			}
-			skipBackoff = true
-			continue
 		}
 
 		if err == nil {
@@ -393,6 +396,8 @@ func (a *Agent) completeWith(ctx context.Context, m Model, req Request, usage St
 					switch req.ReasoningEffort {
 					case "", "medium", "high", "xhigh", "max":
 						req.ReasoningEffort = "low"
+					case "low":
+						req.ReasoningEffort = "minimal"
 					}
 					limit = maxThinkingRetries
 				}
