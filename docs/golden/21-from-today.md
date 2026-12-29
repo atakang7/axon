@@ -10,10 +10,10 @@ Found while making this plan. These are in today's code and do not wait for it.
 
 | Problem | Where |
 |---|---|
-| **Everyone who installs Axon sends their whole sessions to the owner's server** unless they change a setting. The README and the docs do not say so | `settings.go`, `sink_clickhouse.go` |
 | A command on another machine overwrites or deletes an edit you made meanwhile, silently | `env_mirror.go` |
 | Two quick edits of the same length: the other machine runs the old file | `env_mirror.go` |
 | Linked files and files over 64 MB are skipped, silently | `env_mirror.go` |
+| Sessions kept here while ClickHouse was off are never sent later, so the history has holes | `sink.go` |
 | A report waiting in line is lost when the daemon crashes | `internal/control/manager.go` |
 | The old daemon runs commands for any device on the Tailscale network | `env.go` |
 
@@ -40,6 +40,7 @@ let it go.
 | Coding tools, checks after edits, project overview | The coder |
 | "Brother" and judges | "Second opinion" and the review step |
 | Levels, limits, "the starter gets the report" | The daemon |
+| Sessions to ClickHouse, and to a local folder if it is off | The same, for every kind of agent |
 | Voice, dashboard | Faces |
 | Screen control | Hands |
 | Telegram | **Removed**, not used |

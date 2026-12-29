@@ -42,6 +42,20 @@ everything back, and the diary was as before.
 looks before it repeats something. Inside a box repeating is harmless, because it only touches
 the box's own copy. For the outside world there is [a stricter rule](06-gate.md#what-cannot-be-undone).
 
+## The history of everything
+
+Every diary is also sent to **ClickHouse on the LAB**, as sessions are today. There you can search
+and compare all jobs of all machines, for years.
+
+The folder comes first, ClickHouse second:
+
+1. The diary is always written into the job's folder.
+2. A copy goes to ClickHouse.
+3. If ClickHouse does not answer, nothing stops and nothing is lost. The folder has it.
+4. When ClickHouse is back, what is missing there is sent.
+
+Steps 1 to 3 work today. Step 4 is missing, see [Fix first](21-from-today.md#fix-first).
+
 ## Reports
 
 A report stays in the job's folder until its starter has taken it. If the starter is on another
@@ -64,5 +78,4 @@ decides. A program that works long without a word can say so with `axon say`.
 - A plain script without a diary starts from the beginning after a crash.
 - If a machine dies in the middle of a command, nobody can know whether it finished. Axon says
   "unknown" and does not guess.
-- Searching thousands of old jobs is slow with folders. ClickHouse can read them for charts.
-  Nothing depends on it.
+- The history in ClickHouse can be some minutes behind while the LAB is off.

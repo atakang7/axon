@@ -26,7 +26,7 @@ a house that changes overnight is hard to trust.
 | What | Where else |
 |---|---|
 | Projects, memory, settings, saved agents | A second machine, with every change |
-| Running jobs | Nowhere. Their finished versions are safe, their diary is not |
+| Running jobs | Their finished versions on a second machine, their diary in ClickHouse |
 | Keys | The machines you chose. Keep them in your password manager as well |
 
 Two machines in one house can burn together. A third address for git, such as a private GitHub

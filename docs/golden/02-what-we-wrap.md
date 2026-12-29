@@ -20,6 +20,7 @@ own, the feature is wrong or we have not looked hard enough.**
 | A second copy on another machine | git: one push, two addresses | Two settings |
 | Nobody can erase history | git: refuse deletes and rewrites | Two settings |
 | Messages between agent and house | Files in a folder | A small script |
+| All sessions of all machines in one place | ClickHouse on the LAB, as today | Send the diary there. If it does not answer, keep it here and send it later |
 | Memory | Text files, and `grep` to search them | A folder |
 | Machines find each other, private connection | Tailscale | Its ready-made container |
 | Who is calling, and a safe web address for the phone | Tailscale Serve | Read one line of each request |

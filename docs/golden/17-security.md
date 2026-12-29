@@ -53,6 +53,6 @@ and lie in its report. The fresh check and your look at the change are for that.
 
 ## Privacy
 
-**The house sends nothing about you to anyone unless you switch it on.** No sessions, no
-statistics, no crash reports. This matters because Axon is public and others install it. Today's
-code breaks this rule, see [From today](21-from-today.md#fix-first).
+Axon is made for one owner. The code is public, the house is not. Sessions go to the owner's own
+ClickHouse on the LAB, which answers only inside the owner's Tailscale. Everything else that
+leaves the house goes through [the gate](06-gate.md).

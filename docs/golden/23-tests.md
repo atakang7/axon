@@ -52,6 +52,8 @@ together by hand.
 |---|---|
 | Edit a file while another machine changes it | **Edit gone, no word** |
 | Two edits within a second, same length, 20 times | Old file used 19 times |
+| ClickHouse is off, or does not answer | Saved in the local folder. Nothing lost |
+| ClickHouse comes back | **What was saved locally is not sent** |
 | Daemon crashes with a report in line | **Report gone** |
 
 ## Read, not tried
