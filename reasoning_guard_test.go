@@ -90,17 +90,8 @@ func TestCompleteWithReasoningGuardRetriesAndRecovers(t *testing.T) {
 	if m.efforts[0] != "max" || m.efforts[1] != "medium" {
 		t.Fatalf("expected effort downgrade max -> medium, got %v", m.efforts)
 	}
-	// A second guard trip in the same session steps down adaptiveEffort to medium.
-	m2 := &guardFakeModel{}
-	msg, err = a.complete(context.Background(), m2, Request{
-		Messages:        []Msg{{Role: "user", Content: "solve 2"}},
-		ReasoningEffort: "max",
-	}, Stream{}, true)
-	if err != nil || msg.Content != "done" {
-		t.Fatalf("second recovery failed: err=%v msg=%+v", err, msg)
-	}
-	if a.adaptiveEffort != "medium" {
-		t.Fatalf("expected adaptiveEffort=medium after 2 guard trips, got %q", a.adaptiveEffort)
+	if a.adaptiveEffort != "" {
+		t.Fatalf("session effort must not be permanently downgraded, got %q", a.adaptiveEffort)
 	}
 }
 

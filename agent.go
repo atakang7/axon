@@ -362,13 +362,6 @@ func (a *Agent) completeWith(ctx context.Context, m Model, req Request, usage St
 				guardRetries++
 				a.guardTrips++
 				emit(Event{Kind: KindInfo, Text: "reasoning guard: " + reason + " — retrying concisely"})
-				if a.guardTrips >= 2 && a.adaptiveEffort == "" {
-					switch a.settings.Model.ReasoningEffort {
-					case "max", "xhigh", "high":
-						a.adaptiveEffort = "medium"
-						emit(Event{Kind: KindInfo, Text: "reasoning guard: 2 trips in session — stepping down to medium effort"})
-					}
-				}
 				req.Messages = withTurnNote(baseMsgs, reasoningGuardNote)
 				if guardRetries == 1 {
 					req.ReasoningEffort = "medium"
@@ -391,14 +384,6 @@ func (a *Agent) completeWith(ctx context.Context, m Model, req Request, usage St
 				limit := 1
 				if msg != nil && strings.TrimSpace(msg.Reasoning) != "" {
 					reason = "the model spent its whole reply thinking and gave no answer or tool call"
-					a.guardTrips++
-					if a.adaptiveEffort == "" {
-						switch a.settings.Model.ReasoningEffort {
-						case "max", "xhigh", "high":
-							a.adaptiveEffort = "medium"
-							emit(Event{Kind: KindInfo, Text: "thinking budget exhausted without acting — stepping down session effort to medium"})
-						}
-					}
 					req.Messages = withTurnNote(baseMsgs, onlyThoughtNote)
 					req.MaxTokens = min(2*max(req.MaxTokens, a.settings.Model.MaxTokens, DefaultSettings().Model.MaxTokens), maxRetryTokens)
 					switch req.ReasoningEffort {
