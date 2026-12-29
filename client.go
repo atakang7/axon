@@ -349,6 +349,59 @@ func needsCacheMarks(model string) bool {
 		strings.HasPrefix(m, "google/") || strings.HasPrefix(m, "gemini")
 }
 
+// withWireReasoning attaches the wire field providers actually read when
+// replaying current-turn reasoning across tool calls:
+//   - OpenRouter requires `reasoning_details: [{"type":"reasoning.text","text":...}]`
+//     (it ignores both `reasoning` and `reasoning_content` on inbound messages).
+//   - Direct OpenAI-compatible providers (e.g. DeepSeek API) read `reasoning_content`.
+func withWireReasoning(messages any, isOpenRouter bool) any {
+	switch m := messages.(type) {
+	case []Msg:
+		has := false
+		for i := range m {
+			if m[i].Role == "assistant" && m[i].Reasoning != "" {
+				has = true
+				break
+			}
+		}
+		if !has {
+			return messages
+		}
+		raw, err := json.Marshal(m)
+		if err != nil {
+			return messages
+		}
+		var out []map[string]any
+		if json.Unmarshal(raw, &out) != nil {
+			return messages
+		}
+		applyWireReasoning(out, isOpenRouter)
+		return out
+	case []map[string]any:
+		applyWireReasoning(m, isOpenRouter)
+		return m
+	default:
+		return messages
+	}
+}
+
+func applyWireReasoning(msgs []map[string]any, isOpenRouter bool) {
+	for _, m := range msgs {
+		if m["role"] != "assistant" {
+			continue
+		}
+		text, ok := m["reasoning"].(string)
+		if !ok || text == "" {
+			continue
+		}
+		if isOpenRouter {
+			m["reasoning_details"] = []map[string]any{{"type": "reasoning.text", "text": text}}
+		} else {
+			m["reasoning_content"] = text
+		}
+	}
+}
+
 func (c *Client) requestBody(req Request) ([]byte, error) {
 	tools := make([]map[string]any, len(req.Tools))
 	for i, t := range req.Tools {
@@ -367,9 +420,11 @@ func (c *Client) requestBody(req Request) ([]byte, error) {
 		maxTokens = c.cfg.MaxTokens
 	}
 
+	isOR := strings.Contains(strings.ToLower(c.cfg.Provider.BaseURL), "openrouter.ai")
+
 	body := map[string]any{
 		"model":          c.cfg.Provider.Model,
-		"messages":       withImageParts(cacheMarked(wireMessages(req.Messages), c.cfg.Provider.Model), c.acceptsImages()),
+		"messages":       withWireReasoning(withImageParts(cacheMarked(wireMessages(req.Messages), c.cfg.Provider.Model), c.acceptsImages()), isOR),
 		"stream":         true,
 		"stream_options": map[string]any{"include_usage": true},
 		"max_tokens":     maxTokens,
@@ -406,7 +461,6 @@ func (c *Client) requestBody(req Request) ([]byte, error) {
 		body["provider"] = req.provider
 	}
 
-	isOR := strings.Contains(strings.ToLower(c.cfg.Provider.BaseURL), "openrouter.ai")
 	if c.cfg.Temperature != nil {
 		body["temperature"] = *c.cfg.Temperature
 	}
