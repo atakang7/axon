@@ -107,3 +107,40 @@ func TestRequestBodyEncodesDirectReasoningContent(t *testing.T) {
 		t.Fatalf("expected reasoning_content on direct provider, got %+v", body.Messages[1])
 	}
 }
+
+// End-to-end: Session.ContextMessages -> Client.requestBody must preserve
+// current-turn reasoning all the way to OpenRouter's reasoning_details field.
+func TestSessionContextMessagesToOpenRouterRequestPreservesReasoning(t *testing.T) {
+	s := &Session{
+		Messages: []Msg{
+			{Role: "user", Content: "solve"},
+			{Role: "assistant", Reasoning: "interleaved plan", ToolCalls: []ToolCall{{ID: "c1", Type: "function"}}},
+			{Role: "tool", ToolCallID: "c1", ToolName: "bash", Content: "ok"},
+		},
+	}
+
+	c, err := NewClient(ClientConfig{
+		Provider: Provider{BaseURL: "https://openrouter.ai/api/v1", Model: "deepseek/deepseek-v4.1-flash-1214"},
+	})
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	raw, err := c.requestBody(Request{Messages: s.ContextMessages(0)})
+	if err != nil {
+		t.Fatalf("requestBody: %v", err)
+	}
+	var body struct {
+		Messages []map[string]any `json:"messages"`
+	}
+	if err := json.Unmarshal(raw, &body); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	details, ok := body.Messages[1]["reasoning_details"].([]any)
+	if !ok || len(details) != 1 {
+		t.Fatalf("expected reasoning_details from Session.ContextMessages, got %+v", body.Messages[1])
+	}
+	entry := details[0].(map[string]any)
+	if entry["text"] != "interleaved plan" {
+		t.Fatalf("unexpected reasoning_details text: %+v", entry)
+	}
+}

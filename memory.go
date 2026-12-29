@@ -231,6 +231,7 @@ func (s *Session) view(windowBlocks int) ([]Msg, viewInfo) {
 			Role:       m.Role,
 			Content:    content,
 			Images:     images,
+			Reasoning:  m.Reasoning,
 			ToolCalls:  toolCalls,
 			ToolCallID: m.ToolCallID,
 			ToolName:   m.ToolName,
