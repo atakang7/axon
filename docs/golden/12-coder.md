@@ -1,6 +1,6 @@
-# 13. The coder
+# 12. The coder
 
-[Contents](README.md) · Before: [The runtime](12-runtime.md) · Next: [Build your own agent](14-build-an-agent.md)
+[Contents](README.md) · Before: [The runtime](11-runtime.md) · Next: [Build your own agent](13-build-an-agent.md)
 
 **The coder is the runtime plus what makes it good at software: instructions, tools and
 checks.** It uses only what the runtime offers to everyone. If the coder needed a secret way in,
@@ -14,7 +14,7 @@ the runtime would be wrong.
 | Change | Edit part of a file, write a file. Undo is `git` |
 | Run | The shell |
 | See | A normal browser, controlled by Playwright: open the page, click, take a picture |
-| House | The [`axon` commands](05-mailbox.md#two-ways-to-be-a-plugin) |
+| House | The [`axon` commands](04-box.md#asking-the-house-for-something) |
 | Second opinion | One question to a different model. Today's "brother" becomes this |
 
 Few and well known. Models are trained on tools of this shape and use them best.
@@ -41,26 +41,33 @@ Small jobs skip steps 2 and 5. Changing a word should not need a committee.
 
 ## Proof
 
-**The agent's word is not enough.** When it says done, the daemon starts one more box with the
-exact version it handed back and runs the project's own test command there. The report shows
-those results, not the agent's.
+**The agent's word is not enough.** When it says done, the LAB starts one more box with the exact
+version it handed back and runs the checks there. The report shows those results, not the agent's.
+
+**Which checks?** Not the ones the agent may have changed:
+
+1. **The command is yours.** It is stored on the LAB when you add a project, such as `npm test`.
+2. **The old tests run too.** The test files from before the change are run against the new code. So a
+   test the agent weakened or removed still counts.
+3. **What could cheat is shown first:** changes to tests, build files, package lists and scripts.
 
 | In every report | From |
 |---|---|
 | What changed | git |
-| Which checks ran, and their results | The fresh box |
-| Pictures, and a link to try it | The fresh box |
+| Your checks, with the old tests and the new ones | The fresh box |
+| Pictures | The fresh box |
 | What was not tested, and why | The agent |
 | Cost | OpenRouter |
 
 This also catches "works on my machine": what was only installed in the agent's own box is
 missing in the fresh one.
 
-**One trick remains:** an agent can make tests pass by weakening them. So the report shows
-changes to tests **separately and first**.
+**This is strong evidence, not proof.** The new code itself runs in that box, and code that wants to can
+recognise a test and behave. For that there is only one remedy: someone reads the change.
 
 ## Limitations
 
+- Sometimes an old test must fail, because you wanted the change. The report says which, and you decide.
 - Without tests, proof is only "it builds, and here is a picture". The report says so.
 - Taste cannot be checked by code. You look at the picture.
 - Very large projects do not fit in any model's view. The coder searches well, but can miss

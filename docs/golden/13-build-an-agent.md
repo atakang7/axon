@@ -1,6 +1,6 @@
-# 14. Build your own agent
+# 13. Build your own agent
 
-[Contents](README.md) · Before: [The coder](13-coder.md) · Next: [Faces](15-faces.md)
+[Contents](README.md) · Before: [The coder](12-coder.md) · Next: [Faces](14-faces.md)
 
 **There are four steps on this stair. Take the lowest one that does the job.**
 
@@ -22,7 +22,7 @@ This makes `agents/security/AGENT.md`:
 name: security
 description: Finds security problems in a project. Changes nothing.
 model: strong
-files: read
+work: read
 money: 1
 ---
 You look for security problems. For each one say where it is, how it could be
@@ -33,7 +33,8 @@ A few settings on top and plain text below is how other agent tools save theirs 
 there is nothing new to learn. From then on: "start security on the shop".
 
 `strong` is a name from your settings, not a brand. When a better model appears, you change one
-line for all agents. The numbers are a **ceiling**: a job can get less, never more. When you
+line for all agents. `work: read` is held by Docker, which connects the
+project so that it cannot be written. The numbers are a **ceiling**: a job can get less, never more. When you
 install an agent made by someone else, this is what you are shown first.
 
 ## Step 2: a folder
@@ -41,26 +42,26 @@ install an agent made by someone else, this is what you are shown first.
 ```
 security/
   AGENT.md
-  Dockerfile        if it needs special programs
+  setup.sh          if it needs special programs, see chapter 6
   tools/            programs it may use
   checks/           programs that decide whether it is done
   cases/            examples to try it on
 ```
 
-- **A tool is any program.** It gets its input as text and prints its answer. The first line of
-  its `--help` tells the model when to use it. A shell script is enough. MCP tools work too.
+- **A tool is any program.** The agent runs it in the shell like any other. A short text beside it says
+  what it is for. Tools that follow MCP, the common standard, work too.
 - **A check is any program.** Exit code 0 means good. Otherwise its text tells the agent why not.
 
 ## Step 3: your own program
 
-Any Docker image with any program in it. See
-[the two ways to be a plugin](05-mailbox.md#two-ways-to-be-a-plugin). The box, the keys, the
-money limit, files and reports come for free. A price watcher and a video renderer are "agents"
+Any image you approve, with any program in it. See
+[how a program talks](04-box.md#how-a-program-talks-text-in-text-out). The box, the keys, the money
+limit, files and reports come for free. A price watcher and a video renderer are "agents"
 to the house as well. They do not need a model.
 
 ## Step 4: on the runtime
 
-Use [the runtime](12-runtime.md) as a library in your own product. No house needed.
+Use [the runtime](11-runtime.md) as a library in your own product. No house needed.
 
 ## Trying it out
 

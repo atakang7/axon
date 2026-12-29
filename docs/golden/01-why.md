@@ -14,23 +14,22 @@ An agent reads text and acts on it. Some of that text was written by strangers: 
 packages, issues, mails. A model cannot reliably tell an order from you apart from an order
 hidden in a page. It also makes mistakes, and programs crash.
 
-So Axon does not try to build an agent that never fails. **It builds a house in which a
-failing agent cannot do much harm.**
+So Axon does not try to build an agent that never fails. **It builds a house in which a failing
+agent cannot do much harm.**
 
-## The ten rules
+## The rules
 
 | | Rule | Because |
 |---|---|---|
 | 1 | **Use what exists. Write only the glue.** | Docker and git are tested by millions. Our own version would be tested by you |
-| 2 | **Axon remembers nothing itself.** Docker, git and plain folders do | What has no memory cannot lose it, and can restart at any time |
-| 3 | **Every program runs in a box.** | A wall works even when the model is fooled. An instruction does not |
-| 4 | **Whatever matters is held outside the box.** | What an agent never had, it cannot leak or destroy |
-| 5 | **Everything has one owner.** | Two writers without a rule lose work |
+| 2 | **One place decides.** The LAB | Two places that decide will one day disagree |
+| 3 | **Write the intention down first, then act, then compare.** | After a crash you know what was meant and what is there |
+| 4 | **Every program runs in a box.** | A wall works even when the model is fooled. An instruction does not |
+| 5 | **Code from a job never runs where there is internet or a key.** | Then there is nothing to steal, and no way to carry it out |
 | 6 | **Work names an exact version, never "the latest".** | "Latest" means something else on every machine |
-| 7 | **Any part may die alone.** | A crash or an update must not take the others with it |
-| 8 | **Rights only shrink on the way down.** | A helper can never do more than the one that started it |
-| 9 | **A result is checked by someone other than its maker.** | An agent that says "tests pass" is only a claim |
-| 10 | **Nothing fails quietly.** | You cannot fix what you are not told |
+| 7 | **Rights only shrink on the way down.** | A helper can never do more than the one that started it |
+| 8 | **A result is checked by someone other than its maker.** | An agent that says "tests pass" is only a claim |
+| 9 | **Nothing fails quietly.** "Unknown" is an honest answer | You cannot fix what you are not told |
 
-There are also no special agents. "Orchestrator", "coder" and "tester" are names you give.
-What an agent is, is only what it was told and what it may do.
+There are also no special agents. "Orchestrator", "coder" and "tester" are names you give. What
+an agent is, is only what it was told and what it may do.

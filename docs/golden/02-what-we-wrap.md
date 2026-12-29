@@ -2,51 +2,51 @@
 
 [Contents](README.md) · Before: [Why](01-why.md) · Next: [One order](03-one-order.md)
 
-**Every feature is an existing tool plus a little glue. If a feature needs a big program of our
-own, the feature is wrong or we have not looked hard enough.**
+**Every feature is an existing tool plus a little glue.** If a feature needs a big program of our
+own, we drop the feature.
 
 | You want | Already does it | Our glue |
 |---|---|---|
-| A closed place for each program | Docker | One Compose file per job. That is a text file listing what Docker should run |
-| Limits on memory, processor, processes | Docker | Three lines in that file |
-| A database beside the job | Docker Compose | A few lines in that file |
-| Start again after a crash | Docker, `restart: on-failure:3` | One line |
-| Notice a silent agent | Docker health check | One line: did anything in its folder change? |
-| List, stop, pause, read output | `docker ps`, `stop`, `pause`, `logs` | Nicer names |
-| Allow only some internet addresses | Squid, a proxy used since 1996 | A list of names |
-| Keep keys away from the agent | NGINX, a common web server | Four lines that add the key |
+| A closed place for each program, with limits | Docker | One fixed text file (Compose) with a few blanks to fill |
+| Agents on other machines | Docker, controlled over SSH | The name of the machine |
+| A private way to those machines, from anywhere | Tailscale | Its ready-made container |
+| Never lose or double an order | SQLite, a database in one file | One table, one row per job |
+| Hide the key, allow only model questions | NGINX, a common web server | 20 lines of settings |
 | A hard money limit per job | OpenRouter: a key with a limit in dollars | Make a key, delete it afterwards |
-| Same files on every machine, undo, no lost edits | git | A few commands in the right order |
-| A second copy on another machine | git: one push, two addresses | Two settings |
-| Nobody can erase history | git: refuse deletes and rewrites | Two settings |
-| Messages between agent and house | Files in a folder | A small script |
-| All sessions of all machines in one place | ClickHouse on the LAB, as today | Send the diary there. If it does not answer, keep it here and send it later |
-| Memory | Text files, and `grep` to search them | A folder |
-| Machines find each other, private connection | Tailscale | Its ready-made container |
-| Who is calling, and a safe web address for the phone | Tailscale Serve | Read one line of each request |
-| Microphone on every device | The browser | A page |
-| Windows and Mac programs | SSH, part of both systems | Permission per job |
+| Package downloads from allowed sites only | Squid, a common proxy | A list of names |
+| Ready tools in every box, the same each time | Docker images | One command: `docker commit` |
+| No lost edits, undo, exact versions | git | A few commands in the right order |
+| Agents talking to the house | Text output and text files | A script of 5 lines |
+| Memory and settings | Text files in git, searched with `grep` | A folder |
+| History of everything | ClickHouse, as today | Send the lines there |
+| Backup | restic, a common backup tool | One command after each change |
+| Who is calling, and a safe address for the phone | Tailscale Serve | Read one line of each request |
+| Microphone and speaker on every device | The browser | A page |
 
 ## What we do write
 
-| Part | Size | Exists today? |
-|---|---|---|
-| **Daemon:** turns "start a tester on the PC" into the commands above | Goal: under 1,500 lines | Its forerunners have 8,361 |
-| **Runtime and coder** | | Yes, needs sorting |
-| **Wrappers** for Claude Code, Codex, Antigravity | A script each | In another form |
-| **Dashboard and voice** | | Yes |
+| Part | Exists today? |
+|---|---|
+| **`axon` on the LAB:** the small program that decides and gives commands | Must be written, about 2,000 lines |
+| **Runtime and coder** | Yes, needs sorting |
+| **Wrappers** for Claude Code, Codex, Antigravity: a script each | In another form |
+| **Dashboard and voice** | Yes |
 
-**The size of the daemon is a rule, not a hope.** A test fails when it grows past its limit.
-Then something must go, or someone must explain why no existing tool can do it.
+2,000 lines is an estimate, not a promise. For comparison: what it replaces has 8,361. What
+keeps it small is not a line limit but this list of its duties. **A new duty needs an old one to
+go, or your yes:**
 
-## How a tool may enter this list
+> keep the book · make and remove boxes · bring versions in and out · make and delete keys ·
+> answer requests from boxes · answer the faces · send history and backup
 
-1. It is widely used, free, and still maintained.
-2. It is used in **one place** of our code, so it can be replaced.
-3. We use it as it is. No changed copies.
+## What we decided not to have
 
-## What this costs
+A plan is also what it leaves out. Each of these was in an earlier version:
 
-- We live with how these tools behave. Example: Docker's disk limit does not work everywhere.
-  We tell you instead of building our own.
-- Starting a job starts three small containers, not one. Together that took 1.4 seconds.
+| Left out | What you lose |
+|---|---|
+| A brain on every machine | When the LAB is off, no new orders. Running jobs finish |
+| Moving a running job | You start it again elsewhere from its last version |
+| Project files that describe their own box | You approve each project's tools once |
+| Open web for agents that see your project | A separate web agent reads for them |
+| Screen and mouse control, building Windows and Mac programs | Not in this plan. Can come later as its own project |

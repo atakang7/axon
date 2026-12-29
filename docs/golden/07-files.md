@@ -1,75 +1,58 @@
 # 7. Files
 
-[Contents](README.md) · Before: [The gate](06-gate.md) · Next: [Jobs](08-jobs.md)
+[Contents](README.md) · Before: [Tools and packages](06-tools.md) · Next: [The LAB](08-lab.md)
 
-**Files never travel as "the folder". They travel as an exact version, and every worker has its
-own copy.** That is what git is for. You do not need to know git to use Axon.
+**Files never travel as "the folder". They travel as an exact version, and every worker has its own
+copy.** That is what git is for. You do not need to know git to use Axon.
 
 ![Files travel as exact versions](2-files.png)
 
-## Why not one shared folder
-
-It was our plan, and it does not hold:
-
-| Way | Where it breaks |
-|---|---|
-| Network folder | The machine that holds it is off, and all work stops. Needs administrator rights. Slow with many small files |
-| Folders that sync themselves | Two agents change one file, and one change is gone. A wrong delete spreads everywhere |
-| Copy before and after each command (today) | We tested it: an edit made meanwhile is overwritten without a word |
-| **Versions** | Both changes exist. If they touch the same lines, someone is asked |
-
-The wish behind the shared folder stays true: **an agent never moves files.** It says
-`axon start check --on pc -- make test`, and the PC tests exactly what the agent sees.
-
 ## The home of a project
 
-Each project has one home: an ordinary git repository on one machine, normally the LAB.
+Each project has one home: an ordinary git repository on the LAB. **Only `axon` writes there.** No
+box and no other machine can reach it. So an agent that deletes everything has only emptied its
+own copy.
 
-- Two git settings make it refuse deletes and rewrites. So **an agent that deletes everything
-  has only made a new version where everything is gone.**
-- Each job has its own branch, a side line of versions. The main line moves only when work is
-  accepted.
-- **Every push goes to a second machine as well.** That is also only a git setting.
-- If the home is off, jobs start from the second copy. If it stays off, one command makes the
-  copy the new home. Both sides only add versions, so they can be joined later.
+## Out and back
 
-## How work comes back
+1. **Out:** the LAB packs one exact version and sends it into the box's volume, through Docker. That
+   works the same for a box on the LAB and on the PC.
+2. The box changes files in `/work` as it likes.
+3. **Back:** a throwaway box without network compares `/work` with the version it started from and
+   packs the difference as one new version (`git bundle`).
+4. The LAB takes it only if it is not too big, starts from the right version and has the right job
+   number. It goes on a side line named after the job.
+5. Whoever started the job looks at it and accepts it, or not. Accepting joins it with the main
+   line, one at a time. If two jobs changed the same lines, both are shown and someone decides. Then
+   the checks run again.
 
-1. The box changes files in `/work` as it likes.
-2. A **second throwaway box** packs the changes into one parcel (`git bundle`).
-3. The home checks the parcel and stores it as a new version.
-4. The starter looks at it and accepts it, or not.
-5. Accepting joins it with the main line, one job at a time. If two jobs changed the same
-   lines, the starter gets both and decides. Then the checks run again.
-
-**Why the second box?** A git folder can contain settings that start a program as soon as
-someone looks at it. We tried it, and it worked against us. So nothing trusted ever opens a
-folder an agent could write to. Only the parcel comes out, and that is plain data.
+**Why a throwaway box in step 3?** A folder can contain git settings that start a program as soon as
+someone looks at it. We set such a trap, and it worked. So the box's own git settings are never
+used, and nothing trusted opens the folder.
 
 ## Your own folder
 
-Your folder stays an ordinary folder that belongs to you. Axon never changes a file in it.
+Your folder stays an ordinary folder that belongs to you.
 
-- **Going in:** when you give an order, a version is made of how your folder is right now,
-  unsaved work included, without touching your folder or your history. With 744 files this took
-  a tenth of a second.
-- **Coming out:** finished work is a branch. You take it with `axon take shop`, or `git merge`.
-- If you order by phone and the PC is off, the agent starts from the last known version and
-  **says which one**.
+- **Going in:** with an order you give from a folder, a version is made of how it is right now,
+  unsaved work included, without touching it. With 744 files that took a tenth of a second. The
+  [`axon` command](14-faces.md#terminal) on that computer does it and sends it to the LAB.
+- **Coming out:** `axon take shop` brings the finished work as a separate line. If you have unsaved
+  changes, it does not mix them. It puts the result in a folder next to yours and says so.
+- If you order by phone, the agent starts from the last version the LAB knows and **says which
+  one**.
 
-`axon` typed in your own terminal may work directly in your folder, because you are sitting
-there. That is the one exception, and it still sees only this folder.
+## Things that go wrong on the first day
 
-## What does not travel
-
-- **Files the project ignores**, such as `.env` and `node_modules`. Secrets go the way of
-  [keys](06-gate.md#keys). Packages are installed in the box and kept in `/cache`.
-- **Big files.** Git is poor with files over about 50 MB. Git LFS, its own extension, handles
-  them. If a file is left out, you are told.
+| | |
+|---|---|
+| **Test settings such as `.env`** are not in git, so tests fail in the box | You give the box its own test settings once per project. Never real keys |
+| **Windows ends lines differently** | Set once when a project is added, with git's own file for it |
+| **A huge file** by accident | Over 50 MB is refused before it gets in, and you are told |
 
 ## Limitations
 
-- If a machine is destroyed in the moments before its new version was copied, that work is gone.
-- Joining is about lines, not meaning. Two changes can fit as text and still break the program.
-  That is why the checks run again.
-- History grows. Branches of finished jobs are removed after 30 days, the main line never.
+- Joining is about lines, not meaning. Two changes can fit as text and still break the program. That
+  is why the checks run again.
+- The newest work on a machine that is off is out of reach until it returns.
+- Git is made for text. Large videos and data sets do not belong in it.

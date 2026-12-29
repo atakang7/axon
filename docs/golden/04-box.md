@@ -1,19 +1,22 @@
 # 4. The box
 
-[Contents](README.md) · Before: [One order](03-one-order.md) · Next: [The mailbox](05-mailbox.md)
+[Contents](README.md) · Before: [One order](03-one-order.md) · Next: [The gate](05-gate.md)
 
 **A box is a small closed computer, made for one job and thrown away after it.** It is a normal
 Docker container with almost everything taken out.
 
-![Inside one job](1-box.png)
+![Text in, text out](1-box.png)
 
 ## The whole box is one text file
 
+It is always the same file. Only the blanks in `< >` are filled in, and only by `axon`:
+
 ```yaml
-name: shop-boss
+name: job-<number>
 services:
   box:
-    image: axon-coder
+    image: <tool image, by its exact fingerprint>
+    command: ["timeout", "-s", "KILL", "<seconds left>", "<program>"]
     user: "1000"                              # not an administrator
     read_only: true                           # the system cannot be changed
     cap_drop: [ALL]
@@ -21,63 +24,81 @@ services:
     mem_limit: 4g
     cpus: 2
     pids_limit: 500
-    restart: on-failure:3
     networks: [inside]                        # only the gate is there
-    volumes: [work:/work, cache:/cache, ./in:/axon/in:ro, ./out:/axon/out, memory:/axon/memory:ro]
+    tmpfs: [/tmp]
+    volumes: [work:/work, home:/home/axon, mail:/axon]
+  gate:
+    image: nginx
+    networks: [inside, outside]
+    configs: [gate]                           # see chapter 5
 networks:
   inside:                                     # no internet, no way to the machine
     internal: true
     driver_opts: {com.docker.network.bridge.gateway_mode_ipv4: isolated}
+  outside: {}
 ```
 
-Anyone who knows Docker can read it, change it and run it without Axon.
-**This file is also the permit:** what the job may do is written here, and the box cannot
-reach it.
+**Neither a project nor an agent can add a line to it.** Anyone who knows Docker can read it.
 
-## What is inside
+- No folder of the machine is connected, only Docker's own volumes. That is why the same file
+  works on Linux, Windows and Mac, and on a machine in another room.
+- `isolated` matters. On Docker's normal internal network a box could still reach programs on the
+  machine. We tried it.
+- Docker does not restart anything by itself. [Only the LAB decides that.](08-lab.md)
 
-| Folder | What it is | Can the box write? | After the job |
-|---|---|---|---|
-| `/work` | Its own copy of the project | Yes | Handed back as a version, then deleted |
-| `/axon/in` | The order, messages, answers | No | Kept with the job |
-| `/axon/out` | Its diary, requests, report, pictures | Yes | Kept with the job |
-| `/axon/memory` | What the house knows | No | |
-| `/cache` | Downloaded packages of **this project only** | Yes | Kept for the next job |
+## How a program talks: text in, text out
 
-**Not inside:** keys, Docker, your home folder, other projects, other boxes, administrator
-rights.
+**This is the whole agreement with a plugin, and it is how Unix programs have always worked.**
 
-## Why the last line matters
+| | |
+|---|---|
+| **In** | The order, in `/axon/in/order.txt` and as text input. The project in `/work` |
+| **Out** | Lines of text. Docker keeps them, in order, even when nobody listens |
+| **Result** | The changed files in `/work`, anything for you in `/axon/out`. Exit code 0 means done |
 
-Docker's normal "internal" network has no internet, but a box on it **could still reach
-programs on the machine itself**. We tried it. With `isolated` the machine has no address there
-at all, and the box found nothing but its gate.
+A one-line script is a full member. Agents also need nothing new: Claude Code, Codex and Axon's
+runtime can all print each step as a line of text. **So the output is also the diary.**
 
-## Which tools are inside
+## Asking the house for something
 
-1. If the project says how its box looks (a `.devcontainer` file, a common standard, or a
-   Dockerfile), that is used.
-2. Otherwise the Axon image: git, shell, search, a browser for pictures, common languages.
+Every box contains a tiny command, `axon`. It prints one line and waits for the answer file:
 
-A project's recipe is a stranger's program, so it is built without keys and without access to
-your network. Images are used by their exact fingerprint, so tomorrow's box has today's tools.
+| Command | Meaning |
+|---|---|
+| `axon ask "Blue or green?"` | Ask whoever gave the order |
+| `axon next` | Wait for the next message |
+| `axon start NAME "job"` | Start a helper. Options: worker, machine, money |
+| `axon start NAME --on pc -- make test` | Run a plain command elsewhere, on exactly this version |
+| `axon send NAME "..."` · `axon stop NAME` · `axon list` | Lead one's own helpers |
+| `axon get NAME` | Bring a helper's version into `/work` |
+| `axon tools` | Ask for [packages](06-tools.md) after changing the list |
+| `axon remember "..."` | Suggest a [fact](10-memory.md) |
 
-## A database beside it
+Because it is a command, Claude Code can use it as well as our own agent.
 
-It is one more entry in the file, sharing the box's `localhost`. The tests find it where they
-expect it. Axon accepts only name, image and settings for it, because other Compose options
-could open the wall.
+**Can a web page fake such a line?** The line must contain a secret word that this box got at its
+start. Text that is only passed on does not know it. And even a tricked agent that does know it
+gets no more than [its permit](09-teams.md#the-permit) allows.
+
+`axon` reads these lines only as text: a known word, simple names, short values. It never uses
+them as a file path, a Docker option or a command on the LAB. Files from `/axon/out` come as a
+packed stream. Only normal files are taken from it. Links are skipped.
+
+## The workers we ship
+
+Claude Code, Codex and Antigravity each get an image with a small script that starts them with
+the order and has them print steps as lines. That script is all the code Axon has about them.
 
 ## Limitations
 
-- **Disk space.** Docker has a limit for it, but where we tried it, it was silently ignored: a
-  box limited to 50 MB wrote 300 MB. So the daemon looks at the sizes once a minute, stops a box
-  that is far over, and starts nothing when less than 10% is free. In between, a box can fill
-  gigabytes. On the LAB, give Docker its own partition.
 - **A container is a strong wall, not a perfect one.** On Linux all boxes share the machine's
-  core, and a flaw there could be used to break out. Windows and Mac have an extra wall, because
-  Docker runs in a virtual machine there. For code you really distrust, a Linux machine can use
-  gVisor, a stronger and slower wall that Docker supports.
-- **It is always Linux inside.** See [what Docker cannot do](10-daemon.md#what-docker-cannot-do).
-- **Two networks per job.** Docker has room for about 30 by default, so for about 15 jobs at
-  once on one machine. One Docker setting raises it.
+  core. Windows and Mac have an extra wall, because Docker runs in a virtual machine there. For
+  more, the LAB can use gVisor, or Docker without administrator rights. Both are part of Docker's
+  world, neither is tried yet.
+- **Disk space.** Docker's own limit was silently ignored where we tried it. So sizes are checked
+  once a minute, and nothing starts when less than 10% is free. A box can fill a lot within a minute. Give Docker its own partition.
+- **Output fills the disk too.** A box that prints more than 100 MB is stopped.
+- **It is always Linux inside.**
+- **The time limit needs the usual Linux `timeout`.** The one in very small images can be blocked
+  by the program. We found that by trying. Such images are stopped only by the LAB.
+- Docker has room for about 30 networks, so about 15 jobs per machine. One setting raises it.

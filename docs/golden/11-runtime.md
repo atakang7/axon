@@ -1,6 +1,6 @@
-# 12. The runtime
+# 11. The runtime
 
-[Contents](README.md) · Before: [Memory](11-memory.md) · Next: [The coder](13-coder.md)
+[Contents](README.md) · Before: [Memory and history](10-memory.md) · Next: [The coder](12-coder.md)
 
 **The runtime is the engine of an Axon agent: ask the model, do what it wants, repeat, until it
 is done or a limit is reached.** It knows no job, no house, no Docker and no Tailscale.
@@ -18,7 +18,7 @@ It is a Go library and mostly exists. Another project can use it alone, without 
 | Models | What thinks? | One, and others as a reserve |
 | Tools | What can it do? | Read a file, run a command |
 | Checks | When is it really done? | "The tests pass" |
-| Diary | Where does it write its steps? | A file |
+| Diary | Where does it write its steps? | A file, and lines of text |
 | Limits | When must it stop? | Steps, time, money |
 | Watcher | Who wants to know? | A screen |
 
@@ -28,7 +28,7 @@ agent, err := axon.New(axon.Config{
     Models:       []axon.Model{first, reserve},
     Tools:        tools,
     Checks:       checks,
-    Diary:        "/axon/out/diary",
+    Diary:        "/home/axon/diary",
     Limits:       limits,
     OnEvent:      watch,
 })
@@ -55,7 +55,7 @@ repeat:
 ```
 
 **Everything is written before the next thing happens.** The diary is a text file with one step
-per line, only ever added to. So the agent can be cut off at any line and go on from there.
+per line, only ever added to. The same lines are printed, so the house sees them. So the agent can be cut off at any line and go on from there.
 
 ## What the model sees
 
@@ -64,7 +64,8 @@ fit:
 
 1. **The fixed beginning:** instructions, tools, facts. It never changes during a job, because
    providers charge much less for a beginning they have seen before.
-2. **Every order you gave**, word for word, and what is still open. Never shortened.
+2. **Every order you gave**, word for word, and what is still open. Shortened last. If the orders
+   alone no longer fit, it stops and says so.
 3. **Notes** the agent made for itself: decisions, dead ends, what it changed.
 4. **The latest steps**, complete.
 5. **Older steps, shortened.** A long result becomes one line that says where to read it again.
@@ -106,4 +107,5 @@ handover), **asking**, **stopped by you**. It never says done when a check faile
 
 - The runtime makes a weak model more reliable, not clever.
 - Shortening can hide something that mattered. The agent can look it up, but must think of it.
-- Checks are only as good as whoever wrote them.
+- Checks are only as good as whoever wrote them, and they run inside the box. The one that counts
+  runs [outside](12-coder.md#proof).
