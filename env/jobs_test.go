@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/atakang7/axon/v2"
+	axon "github.com/atakang7/axon/v2/runtime"
 )
 
 func envTool(t *testing.T, e *axon.Envs, name string) axon.Tool {

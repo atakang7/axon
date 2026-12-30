@@ -9,10 +9,13 @@ import (
 	"testing"
 )
 
-// TestRuntimeImportBoundaries ensures the core runtime library (package axon)
-// never pulls in higher-level product packages (voice, coding UI, env daemon,
+// TestRuntimeImportBoundaries ensures the core runtime library (runtime/, package axon)
+// never pulls in higher-level product packages (voice, coding, env daemon,
 // or tailscale). Keep dependencies one-way.
 func TestRuntimeImportBoundaries(t *testing.T) {
+	forbiddenExact := []string{
+		"github.com/atakang7/axon/v2/env",
+	}
 	forbidden := []string{
 		"github.com/atakang7/axon/v2/voice",
 		"github.com/atakang7/axon/v2/coding",
@@ -39,6 +42,11 @@ func TestRuntimeImportBoundaries(t *testing.T) {
 		}
 		for _, imp := range f.Imports {
 			path := strings.Trim(imp.Path.Value, `"`)
+			for _, bad := range forbiddenExact {
+				if path == bad {
+					t.Errorf("%s imports forbidden package %q; keep runtime decoupled from higher-level components", name, path)
+				}
+			}
 			for _, bad := range forbidden {
 				if path == bad || strings.HasPrefix(path, bad+"/") {
 					t.Errorf("%s imports forbidden package %q; keep runtime decoupled from higher-level components", name, path)

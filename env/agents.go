@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/atakang7/axon/v2"
 	"github.com/atakang7/axon/v2/env/roster"
+	axon "github.com/atakang7/axon/v2/runtime"
 )
 
 const agentTelemetryTTL = 60 * time.Second

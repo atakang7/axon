@@ -7,7 +7,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/atakang7/axon/v2"
+	axon "github.com/atakang7/axon/v2/runtime"
 )
 
 // event.go is the seam between the two concurrency models in this program.

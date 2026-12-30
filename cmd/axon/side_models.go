@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/atakang7/axon/v2"
 	"github.com/atakang7/axon/v2/coding/config"
 	"github.com/atakang7/axon/v2/coding/ui"
+	axon "github.com/atakang7/axon/v2/runtime"
 )
 
 // sideModels are the models besides the main one. Both are optional:

@@ -11,7 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/atakang7/axon/v2"
+	axon "github.com/atakang7/axon/v2/runtime"
 )
 
 type TraceLog struct {

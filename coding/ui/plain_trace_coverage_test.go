@@ -14,7 +14,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/atakang7/axon/v2"
+	axon "github.com/atakang7/axon/v2/runtime"
 )
 
 func TestPlainRendersEveryKind(t *testing.T) {

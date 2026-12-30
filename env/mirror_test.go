@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/atakang7/axon/v2"
 	"github.com/atakang7/axon/v2/env/mirror"
+	axon "github.com/atakang7/axon/v2/runtime"
 )
 
 // A command on another machine sees the project's files, and what it writes

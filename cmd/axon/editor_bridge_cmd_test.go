@@ -5,8 +5,8 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/atakang7/axon/v2"
 	"github.com/atakang7/axon/v2/coding/config"
+	axon "github.com/atakang7/axon/v2/runtime"
 )
 
 func TestHistoryOfUTF8SafeTruncation(t *testing.T) {

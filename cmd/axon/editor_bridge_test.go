@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/atakang7/axon/v2"
+	axon "github.com/atakang7/axon/v2/runtime"
 )
 
 // A step's images reach the agent as absolute paths and its files are listed

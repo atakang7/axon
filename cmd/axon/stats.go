@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/atakang7/axon/v2"
+	axon "github.com/atakang7/axon/v2/runtime"
 )
 
 // statsCmd is `axon stats [-json] [trace.jsonl]`: the terminal answer to "how

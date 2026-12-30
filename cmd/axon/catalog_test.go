@@ -5,7 +5,7 @@ import (
 	"math"
 	"testing"
 
-	"github.com/atakang7/axon/v2"
+	axon "github.com/atakang7/axon/v2/runtime"
 )
 
 func TestCheapestEndpointAccountsForCacheHits(t *testing.T) {

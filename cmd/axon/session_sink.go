@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	axon "github.com/atakang7/axon/v2"
 	"github.com/atakang7/axon/v2/internal/proctree"
+	axon "github.com/atakang7/axon/v2/runtime"
 )
 
 // runSink is the deployer's sink: settings.records, or a git repo named by

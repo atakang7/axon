@@ -14,7 +14,7 @@ import (
 	"sync/atomic"
 	"syscall"
 
-	"github.com/atakang7/axon/v2"
+	axon "github.com/atakang7/axon/v2/runtime"
 
 	"github.com/atakang7/axon/v2/coding/config"
 	"github.com/atakang7/axon/v2/coding/ui"

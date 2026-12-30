@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/atakang7/axon/v2"
 	"github.com/atakang7/axon/v2/env/control"
 	"github.com/atakang7/axon/v2/internal/netx"
+	axon "github.com/atakang7/axon/v2/runtime"
 )
 
 // realAgentHandle adapts a real *axon.Agent to control.WorkerHandle so the

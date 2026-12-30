@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/atakang7/axon/v2"
+	axon "github.com/atakang7/axon/v2/runtime"
 )
 
 // writeTrace writes a JSONL trace file the way ui.TraceLog does, in dir, and

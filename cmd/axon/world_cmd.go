@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/atakang7/axon/v2"
+	axon "github.com/atakang7/axon/v2/runtime"
 )
 
 // buildWorld is axon.BuildWorld; a variable so tests can make it fail.

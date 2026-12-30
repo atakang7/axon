@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/atakang7/axon/v2"
+	axon "github.com/atakang7/axon/v2/runtime"
 )
 
 // worldEnv is a CLI env whose world root holds alpha (go module with a

@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/atakang7/axon/v2"
+	axon "github.com/atakang7/axon/v2/runtime"
 )
 
 func TestEnvDaemonExecFetchAndAuth(t *testing.T) {

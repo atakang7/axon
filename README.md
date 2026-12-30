@@ -26,30 +26,30 @@
  └──────────────────────────┬────────────────────────────────┘
                             │ built on
  ┌──────────────────────────▼────────────────────────────────┐
- │ axon runtime                    *.go (module root)        │
+ │ axon runtime                    runtime/                  │
  │ turns · built-in tools · sessions · context · MCP · events│
  └──────────────────────────┬────────────────────────────────┘
                             │ runs tools on other machines, when they have one
  ┌──────────────────────────▼────────────────────────────────┐
- │ axon env, the environment daemon   env.go  cmd/axon env   │
+ │ axon env, the environment daemon   env/  cmd/axon env     │
  │ one per machine · owned by the machine · exec · fetch     │
  │ agents · build-and-check cycles · voice · phone · feedback│
  └───────────────────────────────────────────────────────────┘
 ```
 
-- **Runtime** (`github.com/atakang7/axon/v2`): a Go library with built-in
+- **Runtime** (`github.com/atakang7/axon/v2/runtime`): a Go library with built-in
   tools (shell, files, search, web, background processes, MCP). Any agent can
   be written on it: give it a model, a prompt and tools.
-- **Coding agent** (`cmd/axon`): the agent axon is mainly made for, built on
+- **Coding agent** (`cmd/axon`, `coding/`): the agent axon is mainly made for, built on
   the runtime. `extension/` is axon UI, its chat window; `chrome-extension/` lets it drive Chrome.
-- **Environment daemon** (`axon env`): one per machine, started by the machine
+- **Environment daemon** (`axon env`, `env/`): one per machine, started by the machine
   (login item, pod container), shared by every axon there. Axon never starts
   one: it uses the daemons it finds and runs its tools locally when there are
   none. See [Environments](https://atakang7.github.io/axon/concepts/environments/).
 
 ```
 axon/
-├── *.go               runtime library (github.com/atakang7/axon/v2)
+├── runtime/           core agent runtime library (github.com/atakang7/axon/v2/runtime)
 ├── coding/            coding agent packages (ui, config, browser, costmap, timemap)
 ├── env/               environment daemon, CLI, control plane, cycles, fleet, feedback, mesh
 ├── voice/             voice assistant, brain, audio, desktop control, persona, phone
@@ -60,7 +60,8 @@ axon/
 ├── internal/          shared leaf primitives (atomicfile, autostart, llm, netx, proctree)
 ├── plug/              external integrations (openrouter, tailscale)
 ├── scripts/           install, ship, eval
-└── docs/              docs site + docs/design/ notes
+├── docs/              docs site + docs/design/ notes
+└── assets/            README media
 ```
 
 Install the coding agent:
@@ -95,7 +96,7 @@ import (
     "log"
     "os"
 
-    "github.com/atakang7/axon/v2"
+    axon "github.com/atakang7/axon/v2/runtime"
 )
 
 func main() {

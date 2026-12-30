@@ -18,7 +18,7 @@ import (
 	"os/signal"
 	"time"
 
-	"github.com/atakang7/axon/v2"
+	axon "github.com/atakang7/axon/v2/runtime"
 )
 
 const (

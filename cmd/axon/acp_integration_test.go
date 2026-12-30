@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/atakang7/axon/v2"
 	"github.com/atakang7/axon/v2/coding/config"
+	axon "github.com/atakang7/axon/v2/runtime"
 )
 
 type acpTestModel struct {

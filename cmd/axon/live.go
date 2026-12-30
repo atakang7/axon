@@ -14,8 +14,8 @@ import (
 	"text/tabwriter"
 	"time"
 
-	axon "github.com/atakang7/axon/v2"
 	"github.com/atakang7/axon/v2/internal/proctree"
+	axon "github.com/atakang7/axon/v2/runtime"
 )
 
 // Live presence: each running axon holds a lock beside its session file, so

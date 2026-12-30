@@ -10,11 +10,11 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/atakang7/axon/v2"
 	"github.com/atakang7/axon/v2/coding/config"
 	"github.com/atakang7/axon/v2/env"
 	"github.com/atakang7/axon/v2/env/node"
 	"github.com/atakang7/axon/v2/plug/tailscale"
+	axon "github.com/atakang7/axon/v2/runtime"
 )
 
 func main() {
