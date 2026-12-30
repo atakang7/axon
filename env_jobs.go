@@ -12,8 +12,8 @@ import (
 // waits a short while and then hands back a job id, so the agent keeps
 // working; env_output collects the result or stops it.
 
-// envExecWait is how long env_exec waits before a command becomes a job.
-var envExecWait = 15 * time.Second
+// EnvExecWait is how long env_exec waits before a command becomes a job.
+var EnvExecWait = 15 * time.Second
 
 type envJob struct {
 	env, command string
@@ -96,6 +96,13 @@ func (j *envJobs) forget(id string) {
 	j.mu.Unlock()
 }
 
+// ActiveJobs reports the number of in-flight async env_exec jobs.
+func (e *Envs) ActiveJobs() int {
+	e.jobs.mu.Lock()
+	defer e.jobs.mu.Unlock()
+	return len(e.jobs.jobs)
+}
+
 func (e *Envs) execTool() Tool {
 	return Tool{
 		Name:        "env_exec",
@@ -119,7 +126,7 @@ func (e *Envs) execTool() Tool {
 				return "", err
 			}
 			id, _ := e.jobs.start(e, a.Env, a.Command, a.Dir, a.Timeout)
-			out, err := e.jobs.wait(ctx, id, envExecWait)
+			out, err := e.jobs.wait(ctx, id, EnvExecWait)
 			if ctx.Err() != nil {
 				_, _ = e.jobs.stop(id) // the caller never learned its id
 			}

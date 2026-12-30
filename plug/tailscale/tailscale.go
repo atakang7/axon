@@ -13,7 +13,7 @@ import (
 	"os/exec"
 	"strconv"
 
-	"github.com/atakang7/axon/v2/internal/node"
+	"github.com/atakang7/axon/v2/env/node"
 )
 
 var (

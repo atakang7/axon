@@ -15,6 +15,9 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	envcli "github.com/atakang7/axon/v2/env/cli"
+	"github.com/atakang7/axon/v2/voice"
 )
 
 // profileFor writes to out where the CPU goes, one file per stretch of time.
@@ -39,11 +42,11 @@ func profileFor(out string, each time.Duration) {
 // that folder.
 func TestMain(m *testing.M) {
 	if dir := os.Getenv("AXON_TEST_PIDS"); dir != "" {
-		_ = os.WriteFile(filepath.Join(dir, fmt.Sprint(os.Getpid())), []byte(os.Getenv(envChildEnv)), 0o600)
+		_ = os.WriteFile(filepath.Join(dir, fmt.Sprint(os.Getpid())), []byte(os.Getenv(envcli.ChildEnv)), 0o600)
 		if os.Getenv("AXON_TEST_NO_CALL_LIMIT") != "" {
-			maxPerMinute, maxPerDay = 1<<30, 1<<30
+			voice.DisableCallLimits()
 		}
-		if out := os.Getenv("AXON_TEST_PROFILE"); out != "" && os.Getenv(envChildEnv) == "1" {
+		if out := os.Getenv("AXON_TEST_PROFILE"); out != "" && os.Getenv(envcli.ChildEnv) == "1" {
 			go profileFor(out, 25*time.Second)
 		}
 		main()
@@ -69,7 +72,7 @@ func TestMain(m *testing.M) {
 	}
 	_ = os.Setenv("XDG_CONFIG_HOME", own)
 	_ = os.Unsetenv("AXON_ENV")
-	board = loadBoard()
+	voice.ResetBoard()
 	code := m.Run()
 	_ = os.RemoveAll(own)
 	os.Exit(code)

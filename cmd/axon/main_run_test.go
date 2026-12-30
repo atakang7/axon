@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/atakang7/axon/v2/internal/ui"
+	"github.com/atakang7/axon/v2/coding/ui"
 )
 
 // runArgs runs the CLI in-process with args as the command line.

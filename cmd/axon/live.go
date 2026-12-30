@@ -15,6 +15,7 @@ import (
 	"time"
 
 	axon "github.com/atakang7/axon/v2"
+	"github.com/atakang7/axon/v2/internal/proctree"
 )
 
 // Live presence: each running axon holds a lock beside its session file, so
@@ -60,7 +61,7 @@ func deadOwner(owner string) bool {
 		return false
 	}
 	pid, err := strconv.Atoi(p)
-	return err == nil && !pidAlive(pid)
+	return err == nil && !proctree.PIDAlive(pid)
 }
 
 // lockSession claims sessionPath for this process. A lock held by another

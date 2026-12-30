@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/atakang7/axon/v2/env/roster"
 	"github.com/atakang7/axon/v2/internal/netx"
-	"github.com/atakang7/axon/v2/internal/roster"
 )
 
 // agentTelemetry owns live WHO/WHAT/HOW/WHY self-reporting for one Agent.

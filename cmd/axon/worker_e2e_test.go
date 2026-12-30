@@ -14,7 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/atakang7/axon/v2/internal/roster"
+	"github.com/atakang7/axon/v2/env/roster"
+	"github.com/atakang7/axon/v2/voice"
 )
 
 // A worker started by the daemon takes messages while it works: each new one
@@ -60,7 +61,7 @@ func TestAWorkerTakesOneTurnAtATime(t *testing.T) {
 			_ = p.Kill()
 		}
 	})
-	here := voicePath(card.PID, ".json")
+	here := voice.Path(card.PID, ".json")
 	for end := time.Now().Add(20 * time.Second); ; time.Sleep(50 * time.Millisecond) {
 		if b, err := os.ReadFile(here); err == nil && strings.Contains(string(b), `"busy":false`) {
 			break // it finished what it was started with
@@ -70,7 +71,7 @@ func TestAWorkerTakesOneTurnAtATime(t *testing.T) {
 		}
 	}
 
-	store := roster.LocalStore{Dir: voiceDir()}
+	store := roster.LocalStore{Dir: voice.Dir()}
 	for i, text := range texts {
 		if _, err := store.Send(context.Background(), card, roster.VoiceCommand{Text: text, Reply: replies[i]}); err != nil {
 			t.Fatal(err)

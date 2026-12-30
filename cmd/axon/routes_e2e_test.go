@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/atakang7/axon/v2/internal/control"
+	"github.com/atakang7/axon/v2/env/control"
 )
 
 // call makes one request to the daemon and returns the status and the body.

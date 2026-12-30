@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	"github.com/atakang7/axon/v2"
-	"github.com/atakang7/axon/v2/internal/config"
+	"github.com/atakang7/axon/v2/coding/config"
 )
 
 func TestOrProvider(t *testing.T) {

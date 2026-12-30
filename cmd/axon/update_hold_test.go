@@ -5,6 +5,8 @@ import (
 	"os"
 	"testing"
 	"time"
+
+	envcli "github.com/atakang7/axon/v2/env/cli"
 )
 
 // A version the user picked stays, however long axon runs: neither a session
@@ -16,9 +18,9 @@ func TestAPickedVersionIsNotUpdatedAway(t *testing.T) {
 	if err := os.WriteFile(exe+".hold", []byte("v1.0.0\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	oldVersion, oldEvery := version, envUpdateEvery
-	version, envUpdateEvery = "v1.0.0", 5*time.Millisecond
-	defer func() { version, envUpdateEvery = oldVersion, oldEvery }()
+	oldVersion, oldEvery := version, envcli.UpdateEvery
+	version, envcli.UpdateEvery = "v1.0.0", 5*time.Millisecond
+	defer func() { version, envcli.UpdateEvery = oldVersion, oldEvery }()
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -31,7 +33,7 @@ func TestAPickedVersionIsNotUpdatedAway(t *testing.T) {
 	tick <- time.Time{}
 	tick <- time.Time{} // the first check is over once the second tick is taken
 
-	daemon, _ := envKeepUpdated(ctx, func() int64 { return 0 })
+	daemon, _ := envcli.KeepUpdated(ctx, version, checkDaemonUpdate, func() int64 { return 0 })
 	select {
 	case <-daemon.Done():
 		t.Error("the daemon left for another version")

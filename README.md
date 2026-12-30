@@ -49,13 +49,18 @@
 
 ```
 axon/
-├── *.go               runtime (env.go: environment daemon + client)
-├── cmd/axon/          coding agent
-├── internal/          coding agent config + terminal UI
-├── extension/         axon UI
-├── chrome-extension/  browser bridge
+├── *.go               runtime library (github.com/atakang7/axon/v2)
+├── coding/            coding agent packages (ui, config, browser, costmap, timemap)
+├── env/               environment daemon, CLI, control plane, cycles, fleet, feedback, mesh
+├── voice/             voice assistant, brain, audio, desktop control, persona, phone
+├── cmd/axon/          thin CLI & editor/ACP entrypoint
+├── cmd/axon-node/     standalone compute node binary
+├── extension/         axon UI (VS Code extension + single embedded mentor-bridge.cjs)
+├── chrome-extension/  Chrome browser bridge
+├── internal/          shared leaf primitives (atomicfile, autostart, llm, netx, proctree)
+├── plug/              external integrations (openrouter, tailscale)
 ├── scripts/           install, ship, eval
-└── docs/              docs site
+└── docs/              docs site + docs/design/ notes
 ```
 
 Install the coding agent:

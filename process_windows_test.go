@@ -52,7 +52,7 @@ func TestWindowsJobTerminatesProcessTree(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer group.close()
+			defer group.Close()
 			pid := 0
 			deadline := time.Now().Add(5 * time.Second)
 			for time.Now().Before(deadline) {
@@ -72,7 +72,7 @@ func TestWindowsJobTerminatesProcessTree(t *testing.T) {
 			}
 			defer windows.CloseHandle(child)
 			if mode == "parent-wait" {
-				if err := group.terminate(true); err != nil {
+				if err := group.Terminate(true); err != nil {
 					t.Fatal(err)
 				}
 				_ = cmd.Wait()
@@ -80,7 +80,7 @@ func TestWindowsJobTerminatesProcessTree(t *testing.T) {
 				if err := cmd.Wait(); err != nil {
 					t.Fatal(err)
 				}
-				group.close()
+				group.Close()
 			}
 			status, err := windows.WaitForSingleObject(child, 5000)
 			if err != nil || status != windows.WAIT_OBJECT_0 {

@@ -18,3 +18,4 @@ AGENTS.md
 pnpm-workspace.yaml
 .gitignore
 .gitattributes
+*.go

@@ -6,7 +6,7 @@ import (
 	"os/exec"
 
 	"fmt"
-	"github.com/atakang7/axon/v2/internal/config"
+	"github.com/atakang7/axon/v2/coding/config"
 	"os"
 	"strings"
 	"sync"
@@ -14,6 +14,7 @@ import (
 	"time"
 
 	axon "github.com/atakang7/axon/v2"
+	"github.com/atakang7/axon/v2/internal/proctree"
 )
 
 // runSink is the deployer's sink: settings.records, or a git repo named by
@@ -158,7 +159,7 @@ func startSinkPut(spool string) error {
 	if err != nil {
 		return err
 	}
-	for _, d := range []func(*exec.Cmd){detach, detachNoBreakaway} {
+	for _, d := range []func(*exec.Cmd){proctree.Detach, proctree.DetachNoBreakaway} {
 		c := exec.Command(exe, "sink-put", spool)
 		d(c)
 		if err = c.Start(); err == nil {

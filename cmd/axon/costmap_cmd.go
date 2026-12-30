@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/atakang7/axon/v2/internal/costmap"
+	"github.com/atakang7/axon/v2/coding/costmap"
 )
 
 // costmapCmd is `axon costmap [trace]`: the saved-data answer to "where did

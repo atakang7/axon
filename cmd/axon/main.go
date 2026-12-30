@@ -27,8 +27,11 @@ import (
 
 	"github.com/atakang7/axon/v2"
 
-	"github.com/atakang7/axon/v2/internal/config"
-	"github.com/atakang7/axon/v2/internal/ui"
+	"github.com/atakang7/axon/v2/coding/browser"
+	"github.com/atakang7/axon/v2/coding/config"
+	"github.com/atakang7/axon/v2/coding/ui"
+	envcli "github.com/atakang7/axon/v2/env/cli"
+	"github.com/atakang7/axon/v2/voice"
 )
 
 func main() {
@@ -78,10 +81,15 @@ func run() error {
 		return statsCmd(os.Args[2:])
 	}
 	if len(os.Args) > 1 && os.Args[1] == "env" {
-		return runEnv(os.Args[2:])
+		return envcli.Run(os.Args[2:], envcli.Hooks{
+			Version:         version,
+			StartAutoUpdate: startAutoUpdate,
+			CheckUpdate:     checkDaemonUpdate,
+			WorkerFactory:   newControlWorkerFactory,
+		})
 	}
 	if len(os.Args) > 1 && os.Args[1] == "voice" {
-		return voiceCmd(os.Args[2:])
+		return voice.Run(os.Args[2:])
 	}
 	if len(os.Args) > 1 && os.Args[1] == "who" {
 		settings, err := axon.Load()
@@ -319,7 +327,7 @@ func runInteractive(cfg config.Config, settings axon.Settings, model axon.Model,
 	}()
 
 	go func() {
-		if o := findEnvOffer(ctx); len(o.Others) > 0 {
+		if o := envcli.FindOffer(ctx); len(o.Others) > 0 {
 			bridge.Notice(o.String())
 		}
 	}()
@@ -327,10 +335,10 @@ func runInteractive(cfg config.Config, settings axon.Settings, model axon.Model,
 	voiceCtx, stopVoice := context.WithCancel(ctx)
 	defer stopVoice()
 	var voiceBusy atomic.Bool
-	fromVoice := make(chan voiceRequest)
-	go watchVoiceInbox(voiceCtx, func() voicePresence {
+	fromVoice := make(chan voice.Request)
+	go voice.WatchInbox(voiceCtx, func() voice.Presence {
 		cwd, _ := os.Getwd()
-		return voicePresence{
+		return voice.Presence{
 			PID:   os.Getpid(),
 			Cwd:   cwd,
 			Topic: sessionTopic(agent.SessionPath(), cwd),
@@ -387,7 +395,7 @@ func runInteractive(cfg config.Config, settings axon.Settings, model axon.Model,
 
 	return runUI(ctx, bridge, ui.Options{
 		Update:       func() { go func() { bridge.Notice(installUpdate()) }() },
-		Env:          func(arg string) { go func() { bridge.Notice(envCommand(arg)) }() },
+		Env:          func(arg string) { go func() { bridge.Notice(envcli.Command(arg)) }() },
 		Agent:        agent,
 		Context:      ctx,
 		ModelName:    cfg.ModelName,
@@ -408,12 +416,12 @@ func runInteractive(cfg config.Config, settings axon.Settings, model axon.Model,
 			ProviderSort:     settings.Model.ProviderSort,
 			ProviderZDR:      settings.Model.ProviderZDR,
 			MiddleOut:        settings.Model.MiddleOut,
-			Browser:          hasConfiguredBrowserMCP(cfg.MCPServers) || browserEnabled(prefs),
-			BrowserAvailable: hasConfiguredBrowserMCP(cfg.MCPServers) || pickBrowserServer() != nil,
+			Browser:          browser.HasConfiguredBrowserMCP(cfg.MCPServers) || browser.Enabled(prefs.Browser),
+			BrowserAvailable: browser.HasConfiguredBrowserMCP(cfg.MCPServers) || browser.PickServer() != nil,
 			Mentor:           mentorEnabled(prefs),
 			MentorSite:       orProvider(prefs.MentorSite, "chatgpt"),
 			Maximizer:        prefs.Maximizer,
-			MentorAvailable:  discoverMentorServer("") != nil,
+			MentorAvailable:  browser.DiscoverMentorServer("") != nil,
 			Theme:            prefs.Theme,
 			Favorites:        append([]string{}, prefs.Favorites...),
 		},
@@ -634,10 +642,10 @@ func runWorker(cfg config.Config, settings axon.Settings, model axon.Model, side
 	}()
 
 	var busy atomic.Bool
-	fromVoice := make(chan voiceRequest, 4)
-	go watchVoiceInbox(ctx, func() voicePresence {
+	fromVoice := make(chan voice.Request, 4)
+	go voice.WatchInbox(ctx, func() voice.Presence {
 		cwd, _ := os.Getwd()
-		return voicePresence{
+		return voice.Presence{
 			PID:   os.Getpid(),
 			Cwd:   cwd,
 			Topic: sessionTopic(agent.SessionPath(), cwd),
@@ -811,38 +819,38 @@ func newAgent(cfg config.Config, settings axon.Settings, model axon.Model, side 
 	cfg.SystemPrompt += whereHint()
 	// One id per agent: its Chrome tabs are owned and labelled by it, so two
 	// agents in one folder never share brother, council or browser tabs.
-	agentEnv := "AXON_AGENT_ID=" + newAgentTag()
+	agentEnv := "AXON_AGENT_ID=" + browser.NewAgentTag()
 	servers := make([]axon.MCPServer, 0, len(cfg.MCPServers)+1)
 	for _, s := range cfg.MCPServers {
 		servers = append(servers, axon.MCPServer{Command: s.Command, Args: s.Args, Env: s.Env, IsolateEnv: s.IsolateEnv})
 	}
 	prefs := loadModelPrefs()
-	if !hasConfiguredBrowserMCP(cfg.MCPServers) && browserEnabled(prefs) {
-		if srv := pickBrowserServer(); srv != nil {
+	if !browser.HasConfiguredBrowserMCP(cfg.MCPServers) && browser.Enabled(prefs.Browser) {
+		if srv := browser.PickServer(); srv != nil {
 			servers = append(servers, axon.MCPServer{Command: srv.Command, Args: srv.Args, Env: append(srv.Env, agentEnv), IsolateEnv: srv.IsolateEnv})
-			cfg.SystemPrompt += browserHint()
+			cfg.SystemPrompt += browser.Hint()
 		}
-	} else if hasConfiguredBrowserMCP(cfg.MCPServers) {
-		cfg.SystemPrompt += browserSystemHint
+	} else if browser.HasConfiguredBrowserMCP(cfg.MCPServers) {
+		cfg.SystemPrompt += browser.SystemHint
 	}
 	// Brother is off unless AXON_BROTHER=1: the agent works alone and its
 	// prompt never mentions brother; the bridge is a hook to plug back in.
-	if !hasConfiguredMentorMCP(cfg.MCPServers) && os.Getenv("AXON_BROTHER") == "1" {
+	if !browser.HasConfiguredMentorMCP(cfg.MCPServers) && os.Getenv("AXON_BROTHER") == "1" {
 		// Brother is attached whenever it is reachable; the council switch
 		// only decides whether council comes with it.
 		cwd, _ := os.Getwd()
-		if mSrv := discoverMentorServer(cwd); mSrv != nil {
+		if mSrv := browser.DiscoverMentorServer(cwd); mSrv != nil {
 			env := append(mSrv.Env, agentEnv)
 			if mentorEnabled(prefs) {
-				cfg.SystemPrompt += "\n\n" + config.TeamRules + mentorSystemHint(prefs)
+				cfg.SystemPrompt += "\n\n" + config.TeamRules + browser.MentorSystemHint(prefs.Maximizer)
 			} else {
 				env = append(env, "AXON_COUNCIL=0")
-				cfg.SystemPrompt += brotherOnlyHint
+				cfg.SystemPrompt += browser.BrotherOnlyHint
 			}
 			servers = append(servers, axon.MCPServer{Command: mSrv.Command, Args: mSrv.Args, Env: env, IsolateEnv: mSrv.IsolateEnv})
 		}
-	} else if hasConfiguredMentorMCP(cfg.MCPServers) {
-		cfg.SystemPrompt += "\n\n" + config.TeamRules + mentorSystemHint(prefs)
+	} else if browser.HasConfiguredMentorMCP(cfg.MCPServers) {
+		cfg.SystemPrompt += "\n\n" + config.TeamRules + browser.MentorSystemHint(prefs.Maximizer)
 	}
 
 	return axon.New(axon.Config{
@@ -923,6 +931,23 @@ func whereHint() string {
 	if len(others) > 0 {
 		b.WriteString("\n- The workspace is shared: env_exec runs in the same project files there, and what it writes is here when it returns. Never copy project files between machines; env_put and env_fetch are only for files outside the workspace.")
 	}
-	b.WriteString(chromeLines(ctx, host))
+	b.WriteString(browser.ChromeLines(ctx, host))
 	return b.String()
 }
+
+func checkDaemonUpdate(ctx context.Context) (string, bool) {
+	path, err := executable()
+	if err != nil || path == "" || held() {
+		return "", false
+	}
+	msg, _ := performUpdate(ctx, updateOptions{
+		APIURL:        releaseAPIURL(),
+		CurrentVer:    version,
+		ExePath:       path,
+		StatePath:     defaultUpdateStatePath(),
+		SkipModelTest: true,
+	})
+	return path, strings.HasPrefix(msg, updatedPrefix)
+}
+
+func mentorEnabled(prefs modelPrefs) bool { return browser.MentorEnabled(prefs.Mentor) }

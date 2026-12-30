@@ -148,7 +148,7 @@ func (r *BackgroundShells) start(command, workdir string) (*bgShell, error) {
 func (s *bgShell) wait() { s.finish(s.cmd.Wait()) }
 
 func (s *bgShell) finish(err error) {
-	s.group.close()
+	s.group.Close()
 	if errors.Is(err, exec.ErrWaitDelay) {
 		err = nil
 	}
@@ -351,14 +351,14 @@ func (s *bgShell) kill(grace time.Duration) error {
 	}
 
 	s.mu.Unlock()
-	_ = s.group.terminate(false)
+	_ = s.group.Terminate(false)
 
 	select {
 	case <-s.doneCh:
 		return nil
 
 	case <-time.After(grace):
-		_ = s.group.terminate(true)
+		_ = s.group.Terminate(true)
 		select {
 		case <-s.doneCh:
 			return nil

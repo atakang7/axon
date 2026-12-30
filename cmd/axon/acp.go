@@ -16,8 +16,8 @@ import (
 
 	"github.com/atakang7/axon/v2"
 
-	"github.com/atakang7/axon/v2/internal/config"
-	"github.com/atakang7/axon/v2/internal/ui"
+	"github.com/atakang7/axon/v2/coding/config"
+	"github.com/atakang7/axon/v2/coding/ui"
 )
 
 // Axon speaks the stable ACP v1 subset Setpoint and editors need directly

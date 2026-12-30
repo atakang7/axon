@@ -13,8 +13,10 @@ import (
 	"github.com/atakang7/axon/v2/internal/atomicfile"
 
 	"github.com/atakang7/axon/v2"
-	"github.com/atakang7/axon/v2/internal/config"
-	"github.com/atakang7/axon/v2/internal/ui"
+	"github.com/atakang7/axon/v2/coding/browser"
+	"github.com/atakang7/axon/v2/coding/config"
+	"github.com/atakang7/axon/v2/coding/ui"
+	"github.com/atakang7/axon/v2/voice"
 )
 
 // editorBridge implements the NDJSON contract used by extension-v2.js.
@@ -47,21 +49,21 @@ type editorRequest struct {
 	Mode     string `json:"mode"`
 	// Tokens is the context limit a set_context_limit asks for: 0 means no
 	// ceiling, a positive count is the ceiling.
-	Tokens          int    `json:"tokens"`
-	Query           string `json:"query"`
-	On              bool   `json:"on"`
-	Route           string `json:"route"`
-	Filter          string   `json:"filter"`
-	ReasoningEffort string   `json:"reasoning_effort"`
-	Maximizer       *bool    `json:"maximizer,omitempty"`
-	WebSearch       *bool    `json:"web_search,omitempty"`
-	ExcludeReasoning *bool   `json:"exclude_reasoning,omitempty"`
-	Verbosity       *string  `json:"verbosity,omitempty"`
-	Temperature     *float64 `json:"temperature,omitempty"`
-	ClearTemp       bool     `json:"clear_temperature,omitempty"`
-	ProviderSort    *string  `json:"provider_sort,omitempty"`
-	ProviderZDR     *bool    `json:"provider_zdr,omitempty"`
-	MiddleOut       *bool    `json:"middle_out,omitempty"`
+	Tokens           int      `json:"tokens"`
+	Query            string   `json:"query"`
+	On               bool     `json:"on"`
+	Route            string   `json:"route"`
+	Filter           string   `json:"filter"`
+	ReasoningEffort  string   `json:"reasoning_effort"`
+	Maximizer        *bool    `json:"maximizer,omitempty"`
+	WebSearch        *bool    `json:"web_search,omitempty"`
+	ExcludeReasoning *bool    `json:"exclude_reasoning,omitempty"`
+	Verbosity        *string  `json:"verbosity,omitempty"`
+	Temperature      *float64 `json:"temperature,omitempty"`
+	ClearTemp        bool     `json:"clear_temperature,omitempty"`
+	ProviderSort     *string  `json:"provider_sort,omitempty"`
+	ProviderZDR      *bool    `json:"provider_zdr,omitempty"`
+	MiddleOut        *bool    `json:"middle_out,omitempty"`
 	// Images and Files are attachments to a step: images go to the model as
 	// image parts, files as paths it can read.
 	Images []string `json:"images"`
@@ -124,12 +126,12 @@ func (b *editorBridge) state() map[string]any {
 		"provider_zdr":      b.settings.Model.ProviderZDR,
 		"middle_out":        b.settings.Model.MiddleOut,
 		"vision":            modelSupportsVision(b.settings, b.cfg.Provider, b.cfg.ModelName),
-		"browser":           hasConfiguredBrowserMCP(b.cfg.MCPServers) || browserEnabled(b.prefs),
-		"browser_available": hasConfiguredBrowserMCP(b.cfg.MCPServers) || pickBrowserServer() != nil,
+		"browser":           browser.HasConfiguredBrowserMCP(b.cfg.MCPServers) || browser.Enabled(b.prefs.Browser),
+		"browser_available": browser.HasConfiguredBrowserMCP(b.cfg.MCPServers) || browser.PickServer() != nil,
 		"mentor":            mentorEnabled(b.prefs),
 		"mentor_site":       orProvider(b.prefs.MentorSite, "chatgpt"),
 		"maximizer":         b.prefs.Maximizer,
-		"mentor_available":  discoverMentorServer("") != nil}
+		"mentor_available":  browser.DiscoverMentorServer("") != nil}
 }
 func (b *editorBridge) respond(r editorRequest, err error) {
 	v := map[string]any{"type": "response", "id": r.ID, "ok": err == nil}
@@ -188,13 +190,13 @@ func runEditorBridgeWithIO(in io.Reader, out io.Writer, cfg config.Config, setti
 	}()
 	voiceCtx, stopVoice := context.WithCancel(context.Background())
 	defer stopVoice()
-	fromVoice := make(chan voiceRequest)
-	go watchVoiceInbox(voiceCtx, func() voicePresence {
+	fromVoice := make(chan voice.Request)
+	go voice.WatchInbox(voiceCtx, func() voice.Presence {
 		b.mu.Lock()
 		busy := b.busy
 		b.mu.Unlock()
 		cwd, _ := os.Getwd()
-		return voicePresence{PID: os.Getpid(), Cwd: cwd, Topic: sessionTopic(b.agent.SessionPath(), cwd), Busy: busy}
+		return voice.Presence{PID: os.Getpid(), Cwd: cwd, Topic: sessionTopic(b.agent.SessionPath(), cwd), Busy: busy}
 	}, fromVoice)
 	for {
 		var r editorRequest

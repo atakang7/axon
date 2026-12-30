@@ -13,8 +13,9 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2"
-	"github.com/atakang7/axon/v2/internal/config"
-	"github.com/atakang7/axon/v2/internal/ui"
+	"github.com/atakang7/axon/v2/coding/browser"
+	"github.com/atakang7/axon/v2/coding/config"
+	"github.com/atakang7/axon/v2/coding/ui"
 )
 
 func TestEditorBridgeRollsBackAFailedModelSwitch(t *testing.T) {
@@ -86,27 +87,27 @@ func TestFindBridgeScriptFallbacks(t *testing.T) {
 
 	// No user dir: the embedded script is synced to the temp dir.
 	clearUserDir(t)
-	if got := findBridgeScript(); filepath.Dir(got) != tmp {
+	if got := browser.FindBridgeScript(); filepath.Dir(got) != tmp {
 		t.Errorf("no user dir = %q", got)
 	}
 
-	old := embeddedMentorBridge
-	embeddedMentorBridge = nil
-	t.Cleanup(func() { embeddedMentorBridge = old })
+	old := browser.EmbeddedMentorBridge
+	browser.EmbeddedMentorBridge = nil
+	t.Cleanup(func() { browser.EmbeddedMentorBridge = old })
 	exeDir := filepath.Join(e.root, "bin2")
 	fakeExeAt(t, filepath.Join(exeDir, "axon"))
-	if findBridgeScript() != "" {
+	if browser.FindBridgeScript() != "" {
 		t.Error("nothing installed must find nothing")
 	}
 	e.writeFile(t, filepath.Join(exeDir, "mentor-bridge.cjs"), "//")
-	if got := findBridgeScript(); got != filepath.Join(exeDir, "mentor-bridge.cjs") {
+	if got := browser.FindBridgeScript(); got != filepath.Join(exeDir, "mentor-bridge.cjs") {
 		t.Errorf("next to the binary = %q", got)
 	}
 
 	e2 := newCLIEnv(t)
-	embeddedMentorBridge = nil
+	browser.EmbeddedMentorBridge = nil
 	e2.writeFile(t, filepath.Join(e2.userDir, "mentor-bridge.cjs"), "//")
-	if got := findBridgeScript(); got != filepath.Join(e2.userDir, "mentor-bridge.cjs") {
+	if got := browser.FindBridgeScript(); got != filepath.Join(e2.userDir, "mentor-bridge.cjs") {
 		t.Errorf("user dir = %q", got)
 	}
 
@@ -114,7 +115,7 @@ func TestFindBridgeScriptFallbacks(t *testing.T) {
 	e2.installFakeBrowser(t)
 	_ = os.Remove(filepath.Join(e2.userDir, "mentor-bridge.cjs"))
 	_ = os.Remove(filepath.Join(exeDir, "mentor-bridge.cjs"))
-	if discoverBrowserServer() != nil || discoverMentorServer("k") != nil {
+	if browser.DiscoverServer() != nil || browser.DiscoverMentorServer("k") != nil {
 		t.Error("no script means no bridge")
 	}
 }
@@ -132,8 +133,10 @@ func clearUserDir(t *testing.T) {
 func fakeExeAt(t *testing.T, path string) {
 	t.Helper()
 	old := executable
+	oldB := browser.Executable
 	executable = func() (string, error) { return path, nil }
-	t.Cleanup(func() { executable = old })
+	browser.Executable = func() (string, error) { return path, nil }
+	t.Cleanup(func() { executable = old; browser.Executable = oldB })
 }
 
 func TestMentorAndBrowserDiscoveryEdges(t *testing.T) {
@@ -150,28 +153,28 @@ func TestMentorAndBrowserDiscoveryEdges(t *testing.T) {
 	e.writeFile(t, filepath.Join(pf, "Google", "Chrome", "Application", "chrome.exe"), "")
 	t.Setenv("ProgramFiles", pf)
 	t.Setenv("PATH", filepath.Join(e.root, "empty"))
-	if discoverBrowserServer() != nil || discoverMentorServer("") != nil {
+	if browser.DiscoverServer() != nil || browser.DiscoverMentorServer("") != nil {
 		t.Error("no node means no bridge")
 	}
 	t.Setenv("ProgramFiles", "")
 	t.Setenv("ProgramFiles(x86)", "")
 	t.Setenv("LOCALAPPDATA", "")
-	if findChromeFor("windows") != "" {
+	if browser.FindChromeFor("windows") != "" {
 		t.Error("no install dirs means no Chrome")
 	}
 	mac := filepath.Join(e.root, "Chrome")
 	_ = os.WriteFile(mac, nil, 0o755)
-	old := macChromePath
-	macChromePath = mac
-	defer func() { macChromePath = old }()
-	if findChromeFor("darwin") != mac {
+	old := browser.MacChromePath
+	browser.MacChromePath = mac
+	defer func() { browser.MacChromePath = old }()
+	if browser.FindChromeFor("darwin") != mac {
 		t.Error("mac Chrome not found")
 	}
 	many := []catalogModel{{ID: "a", Name: "a", Tools: true}, {ID: "b", Name: "b", Tools: true}}
 	if got := searchCatalog(many, "", nil, 1); len(got) != 1 {
 		t.Errorf("limit = %d", len(got))
 	}
-	if len(newAgentTag()) != 6 {
+	if len(browser.NewAgentTag()) != 6 {
 		t.Error("agent tag")
 	}
 }

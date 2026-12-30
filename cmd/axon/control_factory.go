@@ -9,9 +9,10 @@ import (
 	"sync"
 
 	"github.com/atakang7/axon/v2"
-	"github.com/atakang7/axon/v2/internal/config"
-	"github.com/atakang7/axon/v2/internal/control"
-	"github.com/atakang7/axon/v2/internal/runner"
+	"github.com/atakang7/axon/v2/coding/browser"
+	"github.com/atakang7/axon/v2/coding/config"
+	"github.com/atakang7/axon/v2/env/control"
+	"github.com/atakang7/axon/v2/env/runner"
 )
 
 // controlAgentHandle adapts a live in-process *axon.Agent to control.WorkerHandle
@@ -154,18 +155,18 @@ func newControlWorkerFactory(baseFolder string) control.WorkerFactory {
 			axon.LocalEnvAddr(), spec.Name, spec.Project,
 		)
 
-		agentEnv := "AXON_AGENT_ID=" + newAgentTag()
+		agentEnv := "AXON_AGENT_ID=" + browser.NewAgentTag()
 		servers := make([]axon.MCPServer, 0, len(cfg.MCPServers)+1)
 		for _, s := range cfg.MCPServers {
 			servers = append(servers, axon.MCPServer{Command: s.Command, Args: s.Args, Env: s.Env, IsolateEnv: s.IsolateEnv})
 		}
-		if !hasConfiguredBrowserMCP(cfg.MCPServers) && browserEnabled(prefs) {
-			if srv := pickBrowserServer(); srv != nil {
+		if !browser.HasConfiguredBrowserMCP(cfg.MCPServers) && browser.Enabled(prefs.Browser) {
+			if srv := browser.PickServer(); srv != nil {
 				servers = append(servers, axon.MCPServer{Command: srv.Command, Args: srv.Args, Env: append(srv.Env, agentEnv), IsolateEnv: srv.IsolateEnv})
-				cfg.SystemPrompt += browserHint()
+				cfg.SystemPrompt += browser.Hint()
 			}
-		} else if hasConfiguredBrowserMCP(cfg.MCPServers) {
-			cfg.SystemPrompt += browserSystemHint
+		} else if browser.HasConfiguredBrowserMCP(cfg.MCPServers) {
+			cfg.SystemPrompt += browser.SystemHint
 		}
 
 		ag, err := axon.New(axon.Config{

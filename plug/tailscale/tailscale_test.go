@@ -8,7 +8,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/atakang7/axon/v2/internal/node"
+	"github.com/atakang7/axon/v2/env/node"
 )
 
 func TestIsTailnetIP(t *testing.T) {

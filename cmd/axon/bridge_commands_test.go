@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2"
-	"github.com/atakang7/axon/v2/internal/config"
-	"github.com/atakang7/axon/v2/internal/ui"
+	"github.com/atakang7/axon/v2/coding/config"
+	"github.com/atakang7/axon/v2/coding/ui"
 )
 
 // fakeOpenRouter serves the model catalog and per-model endpoints; any model

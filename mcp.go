@@ -14,7 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/atakang7/axon/v2/internal/node"
+	"github.com/atakang7/axon/v2/env/node"
 )
 
 // MCPServer configures an out-of-process Model Context Protocol server.
@@ -329,8 +329,8 @@ func (m *mcpClient) Close() error {
 			m.mu.Unlock()
 		}
 		if m.group != nil {
-			_ = m.group.terminate(true)
-			m.group.close()
+			_ = m.group.Terminate(true)
+			m.group.Close()
 		} else if m.cmd != nil && m.cmd.Process != nil {
 			_ = m.cmd.Process.Kill()
 		}

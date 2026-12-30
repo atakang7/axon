@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/atakang7/axon/v2/voice"
 )
 
 var (
@@ -32,7 +34,7 @@ func soakPeople(root string) func(int, map[string]any) []string {
 		if len(orders) == 0 {
 			orders = soakOrder.FindAllStringSubmatch(all, -1)
 		}
-		if body["model"] == voiceRouteModel {
+		if body["model"] == voice.RouteModel {
 			msgs, _ := body["messages"].([]any)
 			last, _ := msgs[len(msgs)-1].(map[string]any)
 			if last["role"] == "tool" {

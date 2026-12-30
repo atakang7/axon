@@ -11,8 +11,9 @@ import (
 	"syscall"
 
 	"github.com/atakang7/axon/v2"
-	"github.com/atakang7/axon/v2/internal/config"
-	"github.com/atakang7/axon/v2/internal/node"
+	"github.com/atakang7/axon/v2/coding/config"
+	"github.com/atakang7/axon/v2/env"
+	"github.com/atakang7/axon/v2/env/node"
 	"github.com/atakang7/axon/v2/plug/tailscale"
 )
 
@@ -24,7 +25,7 @@ func main() {
 }
 
 func run() error {
-	env := config.LoadEnv()
+	envCfg := config.LoadEnv()
 	host, _ := os.Hostname()
 	cwd, _ := os.Getwd()
 
@@ -38,15 +39,15 @@ func run() error {
 	flag.Parse()
 
 	auth := node.ChainAuth{
-		node.TokenAuth{Token: env.EnvToken, AllowLoopback: true},
+		node.TokenAuth{Token: envCfg.EnvToken, AllowLoopback: true},
 	}
 	if *useTailscale {
 		auth = append(auth, tailscale.Auth{AllowTailnetIP: true})
 	}
 
-	d := &axon.EnvDaemon{
+	d := &env.Daemon{
 		Name:          *name,
-		Token:         env.EnvToken,
+		Token:         envCfg.EnvToken,
 		Folder:        *folder,
 		MountDir:      *mountDir,
 		Authenticator: auth,
@@ -56,5 +57,5 @@ func run() error {
 	defer stop()
 
 	fmt.Fprintf(os.Stderr, "axon-node %q listening on %s (folder %s, tailscale=%v)\n", d.Name, *listen, d.Folder, *useTailscale)
-	return axon.ServeEnv(ctx, d, *listen)
+	return env.Serve(ctx, d, *listen)
 }

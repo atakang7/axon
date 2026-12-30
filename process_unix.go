@@ -5,27 +5,15 @@ package axon
 import (
 	"os/exec"
 	"syscall"
+
+	"github.com/atakang7/axon/v2/internal/proctree"
 )
 
-type processGroup struct{ pid int }
+type processGroup = proctree.Group
 
 func startManagedProcess(cmd *exec.Cmd) (*processGroup, error) {
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	if err := cmd.Start(); err != nil {
-		return nil, err
-	}
-	return &processGroup{pid: cmd.Process.Pid}, nil
+	return proctree.StartManaged(cmd)
 }
-
-func (g *processGroup) terminate(force bool) error {
-	signal := syscall.SIGTERM
-	if force {
-		signal = syscall.SIGKILL
-	}
-	return syscall.Kill(-g.pid, signal)
-}
-
-func (g *processGroup) close() {}
 
 func processExitNote(err *exec.ExitError) string {
 	if status, ok := err.Sys().(syscall.WaitStatus); ok && status.Signaled() {

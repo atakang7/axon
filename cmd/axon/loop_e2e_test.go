@@ -16,7 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/atakang7/axon/v2/internal/control"
+	envcli "github.com/atakang7/axon/v2/env/cli"
+	"github.com/atakang7/axon/v2/env/control"
+	"github.com/atakang7/axon/v2/voice"
 )
 
 // phoneChat stands in for Telegram, with the user's phone on the other side.
@@ -103,7 +105,7 @@ func scriptedPeople(dir string) func(int, map[string]any) []string {
 		all := string(raw)
 		msgs, _ := body["messages"].([]any)
 		last, _ := msgs[len(msgs)-1].(map[string]any)
-		if body["model"] == voiceRouteModel {
+		if body["model"] == voice.RouteModel {
 			if last["role"] == "tool" {
 				return []string{textChunk("I'm building it."), usageChunk(5, 5)}
 			}
@@ -192,7 +194,7 @@ func (p *axonEnvProcess) wait(t *testing.T) {
 	// Tries inside the limit, too: a PC that slept meanwhile used up only the clock.
 	for end, tries := time.Now().Add(20*time.Second), 0; tries < 40 || time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
 		tries++
-		if envAnswers(p.url + "/status") {
+		if envcli.Answers(p.url + "/status") {
 			return
 		}
 	}

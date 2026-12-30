@@ -1,0 +1,170 @@
+# Mission
+
+The working brief for making Axon a finished ecosystem. Work from this file. It
+states what must be true, not a list of steps: when everything known works,
+look for what does not. Add what you find to the log at the end.
+
+## The goal
+
+Say "I want this" by voice, from the PC or the phone, without looking at a
+screen. It happens. Only the results that matter come back, and giving feedback
+is as easy as asking.
+
+Feedback happens where the user already is. Axon says the result in a sentence;
+"make it darker" or "ship it" reaches the right agent, from the PC or the
+phone. The board is only for looking at a screenshot or a diff when wanted. It
+is never a required stop.
+
+That goes for everything in this repo, not only the newest parts.
+
+## The design standard
+
+There is no app, page or agent to think about. There is the user and the thing
+they asked for.
+
+- **Say it once.** Axon picks the machine, project and agent. It asks only when
+  a wrong guess would be costly.
+- **Quiet while working.** It speaks when the work is done or it truly needs
+  the user. Never about cards, boards, IDs or its own parts.
+- **The result comes to the user.** The changed site opens on the PC they are
+  at. If they are out, a picture of it lands on the phone.
+- **"It" just works.** "A bit darker", "ship it" and "undo that" mean the last
+  thing shown or said, and reach whoever made it.
+- **Feedback is built into the paths the user already takes.** One small shared
+  piece takes the words and finds who made the thing. Voice, the phone, the
+  editor and the changed site are thin plugins on it. Each can be added or
+  removed without touching the rest.
+- **Replace what does not fit.** An existing piece is not a reason to keep a
+  step the user has to think about.
+
+## What "working" means
+
+**Hardware layer.** Axon does not care which OS it is on. Windows, macOS and
+Linux each build, pass the tests, and drive their own desktop, audio,
+processes, login start and voice. What no real machine has confirmed is listed
+as unproven.
+
+**Software layer.** Every feature Axon declares does what it says: commands,
+tools, API routes, the board, voice, memory, cycles, the mesh, the extensions.
+A declared feature with no test is a gap.
+
+**User layer.** Real use cases, start to finish, work as designed and without
+waste. This layer runs long and repeats: a use case that passed once is not
+proven. Cover the unhappy paths too: a restart in the middle, a lost machine, a
+failed login, two edits at once, speech that is unclear.
+
+## Shape
+
+Modular, clean, loosely coupled. A part knows the interface it needs and
+nothing else, and can be tested alone. Prefer what the platform already has.
+Remove before adding.
+
+## Efficiency
+
+Measure CPU and time, then fix the largest cost first. Keep the numbers from
+before and after. A use case that works but wastes time or tokens is unfinished.
+
+## Limits
+
+- Default models only. Never switch models.
+- No paid APIs. Hard cap of 0.30 cents ($0.003) in any hour; at the cap, wait
+  for the next hour. Tests use scripted models that run on this machine.
+- Pace long runs so the usage limit lasts its full window.
+- Do not stop to ask. Keep testing until the usage limit is reached.
+- Leave the user's running daemon, data and other programs alone. Test on a
+  separate port and config folder.
+- Commit and push every change. Release when CI is green.
+- Report what failed and what stayed unproven as plainly as what works.
+
+## Log
+
+Newest first: what was tried, what broke, what changed.
+
+- Timers now live in the daemon (`env-state/timers.json`, `internal/desk/timers.go`), watch the wall clock (stripping Go's monotonic reading so laptop sleep never delays them), survive Voice or daemon restarts, and announce once through `feedback.Router.Announce` without clobbering `"it"` — reaching the user by Voice at the computer or by Phone when away, whether set from Voice or Phone.
+- The voice overlay took a screen handle from Windows for every frame and never gave it back. Windows ends a program's drawing at 10,000 handles, about 3 minutes of activity. Fixed, with a test on the real overlay that also checks each state can be told apart. A dot now costs a sixth of the time to draw (8.0 to 1.3 microseconds) and the picture is the same to the last bit.
+- Updating is tested with the real program: two releases are built, the old one is started, and an order, a failing order and the daemon each end up in the new release, answered once and with nothing started twice. No fault found. Reading the version updates too, as the release policy says.
+- **Screenshots start sooner.** Chrome opened with a blank tab nobody used while each shot started a new one. The first
+  shot now takes it: median 4.7 s against 5.4 s on this PC under limits. A shot slower than 8 s now says where its time
+  went, because a page that never finishes loading took 10.5 s on GitHub's Windows machine and nothing said why. Tried and
+  dropped: giving up after 3 s of network silence (Chrome reports nothing while a slow script arrives, so a living page
+  lost its script) and driving Chrome over a pipe (no measurable gain). Also: the test for a program an agent leaves
+  running took one that had not started yet for a dead one; it now waits for a sign of life.
+
+- Desktop control guesses less. Closing a window asks which one when several
+  match; a page Chrome was slow to confirm is not opened a second time; a volume
+  order without a number, or an unknown sound order, changes nothing.
+- A version the user picked in the UI was updated away within minutes by any
+  running session or daemon, and the choice was deleted. Both now leave a picked
+  version alone.
+- The page path is tested with the real daemon: a result's page opens through
+  it, words left on the page reach the agent that made it, and another website
+  cannot speak for the user.
+- Pulling the headphones out: on Windows the voice waited forever for a sentence that could no longer play, and stayed "speaking". On macOS and Linux "stop" could not get through to a stuck sound program. Now the first gives up after 2 seconds and the second stops at once.
+- The hands on Windows: listing the open windows leaked until, after about 2000 times, the voice crashed. "Bring it to the front" said yes when Windows had refused. Store apps that were not open were listed as open, the clipboard gave up at once when another program held it, `localhost:3000` opened as https, and pictures of the screen stayed in the temp folder for good. All fixed, and CI now drives the real Windows desktop as it already did on macOS and Linux.
+- The voice's calls to its models, against a stand-in: when the free voice broke off mid-sentence the paid one said the whole sentence again; an error that came with a 200 was taken for silence (the recording was dropped) or played as sound. All fixed. Tests of the command can no longer touch the user's own settings: one had written to the voice's call counter.
+- What the voice does by itself, tested for the first time: a web page with a header lost its text up to the next script; a refused search sounded like "nothing found", and descriptions could sit on the wrong result; "cancel the pasta timer" cancelled nothing; and `format c:`, `rm -fr`, `git push --force` and a dozen more ran without asking. All fixed.
+- Reading and testing the memory and session-store code found five bugs, all fixed: a review saying "0 failed" counted as a failure; one old review was scored again after every later turn, so good memories drifted to retired; a picture whose upload failed was never sent again, nor was a new screenshot at the same path; sessions pulled from the store were readable by other users of the machine. Results that arrive together are now saved once instead of once each.
+- Orders slow from about 135 to 180 ms over 300 orders in one conversation. That is the conversation itself growing (it is sent and saved whole), and is small next to a real model's seconds.
+- Tests for the parts nothing covered found five bugs, all fixed: the preview proxy handed the daemon's access token to the page it showed; it also broke page addresses holding an encoded slash; a machine without an address was shown as online; an interrupted `env_exec` left its command running on the other machine; and autostart on Linux broke on paths holding `%`, `$` or a backslash.
+- A screenshot now answers as soon as it is taken and tidies up afterwards, and no longer leaves its browser profile in the temp folder. On a quiet PC a page takes 3 to 4 s and one that never finishes loading 6.7 s. The same code took up to 9.9 s while the PC was busy, so compare timings only side by side.
+- The 10-minute crash run passed: 8 projects, 2,863 orders, 41 daemon crashes, nothing forgotten,
+  54 MB. The middle order went from 229 ms in the first half to 441 ms in the second.
+- Screenshots, proof shots, file checks and one-shot Claude/Codex questions could outlive their time
+  limit, because what they had started held their output, and a timed-out screenshot left its browser
+  running. All go through `internal/proctree` now, which ends a command with everything it started.
+- A Claude or Codex agent could stay "working" forever: when one line it printed passed 2 MB (a
+  picture in a tool result), when it left a server running, or when it was cancelled while a program
+  it started lived on. Both now share one way to run a turn (`internal/runner/cli.go`).
+- The engine imported the whole voice assistant for one small type. Agent cards and inboxes are now
+  their own package, `internal/roster`. A request is measured once in the client, not twice.
+- Two long soaks failed because the PC went to sleep in them. The test's waits now count tries, not
+  only the clock.
+- An agent's orders slowed as it aged. Axon parsed every old tool call again several times per request
+  and saved every result ever made on every change: calls are now parsed once, the newest 500 results
+  are kept, history is saved compactly (283 to 254 ms for an agent 300 orders old). Most of the rest
+  was the test's own model rereading the history. Forcing history to disk stays: a power cut must not
+  empty it.
+- The soak grew extra agents: an answer sent before Telegram had confirmed the message it was about
+  became a new wish. The answer now waits for the link. CI's Mac had been failing on the same race.
+  A session file that could not be read for a moment (Windows, during a replace) counted as an empty
+  history; reads now try again.
+- Soak test (`AXON_SOAK=10m go test ./cmd/axon -run TestSoak`): random wishes, corrections and daemon crashes from the phone. It found that the seventh wish in a minute was thrown away by the spending limit; a full minute now delays a wish instead.
+- Ran a real worker and two linked daemons end to end. Fixed what broke: messages sent through the daemon landed in a folder no worker reads and were lost; a second message could replace an unread one; turns could overlap; ended workers were never collected; crashed agents stayed listed.
+- One agent used every tool it is offered except the browser screenshot, against a second daemon. `axon version` and mistyped commands used to open the interactive screen; now `version` and `help` work and an unknown word is an error. Tests could find this computer's own daemon and its neighbours; they no longer look (`AXON_ENV_NEIGHBOURS=off`).
+
+- Every daemon route is now called in the real program (`routes_e2e_test.go`).
+  It found that fetching a short path looked in the wrong folder and that an
+  empty card was a server error.
+- A phone message could be lost on Windows: its file was being replaced while
+  another part read it, which looked like "unpaired". Ten copies of "save a
+  file safely" are now `internal/atomicfile`, which waits for a busy file.
+- One voice brain: the older router, its spawner and its inbox sender were unreachable and are gone. The working-agents indicator had been dead since; it now follows the daemon's events. A finished timer no longer costs a model call. The sound maths lives only in `internal/audio`.
+- The whole promise is now one test with the real program (`loop_e2e_test.go`):
+  ask on the phone, get the result there, correct it, crash the daemon, correct
+  it again. The phone and the models in it are fakes. It takes 2 seconds, and it
+  found the next three.
+- After a crash, an answer could not reach an agent started by project name: its
+  folder was kept as a relative path. All workers now share one folder rule.
+- A daemon on another port had agents, voice and phone that talked to the
+  default port. There is now one place that knows the address
+  (`AXON_ENV_LISTEN`), and the login entry keeps `-listen` and `-mount-dir`.
+- With nothing listening at the computer, the phone still got the news a minute
+  late. It now comes at once. An answer to a very old message carries its words.
+- A slow, busy machine was taken for one without Python or a browser.
+- macOS and Linux have desktop control and voice; CI drives real desktops on
+  both, and all jobs passed at `4987352`. No Mac, phone or microphone was at hand.
+- Feedback is one small piece (`internal/feedback`) with three calls: say, listen,
+  claim. Voice, phone (`internal/phone`, Telegram), the changed page itself
+  (`internal/site`) and the editor (`extension/feedback.js`) are plugins on it;
+  removing one changes nothing else. Whoever tells the news first claims it, so
+  it is told once. The page plugin was tried in a browser; the phone only
+  against a fake Telegram, the editor only against a fake VS Code.
+- Voice and phone now share one conversation. Before, two programs writing
+  `memory.json` would have erased each other's turns.
+- A quick command that ran out of time was reported as a normal failure with
+  exit code 1. It now says it was stopped. Found by the Windows CI machine.
+- Feedback on a script's result said "On it." with nobody on it. Now "Noted."
+- Spent on paid APIs so far: $0.
+- The API trusted this machine by address, so any website open in the browser
+  could have run commands through it. It now refuses requests from other sites.
+- Long titles could end in half a character. Fixed for cards, summaries and diffs.

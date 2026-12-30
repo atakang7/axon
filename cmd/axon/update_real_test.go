@@ -11,6 +11,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	envcli "github.com/atakang7/axon/v2/env/cli"
 )
 
 // realAxons builds the program twice, as two releases would.
@@ -61,10 +63,17 @@ func TestTheRealProgramUpdatesItselfAndCarriesOn(t *testing.T) {
 	t.Setenv("AXON_NO_AUTO_UPDATE", "")
 
 	install := func(t *testing.T) string {
-		exe := filepath.Join(t.TempDir(), filepath.Base(v1))
+		dir := t.TempDir()
+		exe := filepath.Join(dir, filepath.Base(v1))
 		if err := os.WriteFile(exe, old, 0o755); err != nil {
 			t.Fatal(err)
 		}
+		t.Cleanup(func() {
+			// On Windows an updated binary's handle can linger briefly after exit.
+			for end := time.Now().Add(3 * time.Second); os.RemoveAll(dir) != nil && time.Now().Before(end); {
+				time.Sleep(40 * time.Millisecond)
+			}
+		})
 		return exe
 	}
 	versionOf := func(t *testing.T, exe string) string {
@@ -122,7 +131,7 @@ func TestTheRealProgramUpdatesItselfAndCarriesOn(t *testing.T) {
 		})
 		said := func() string { b, _ := os.ReadFile(log); return string(b) }
 		for end := time.Now().Add(30 * time.Second); ; time.Sleep(50 * time.Millisecond) {
-			if strings.Contains(said(), "v2.0.0 on "+addr) && envAnswers("http://"+addr+"/status") {
+			if strings.Contains(said(), "v2.0.0 on "+addr) && envcli.Answers("http://"+addr+"/status") {
 				break
 			}
 			if time.Now().After(end) {
