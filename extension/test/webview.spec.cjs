@@ -329,18 +329,19 @@ test('models: favorites, search, and providers with the remembered choice', asyn
     { tag: 'baidu/fp8', prompt: 1.9e-7, completion: 5.9e-7, cache_read: 3.5e-8, cost_per_request: 0.0038, eligible: true, uptime: 100 },
     { tag: 'tiny', prompt: 1e-8, completion: 1e-8, cache_read: 0, cost_per_request: 0.0001, eligible: false, uptime: -1 }] } });
   await expect(page.getByRole('button', { name: 'Remove from favorites: z-ai/glm-5.2' })).toBeVisible();
-  // The remembered provider is pressed, and nothing offers to pick one for you.
-  await expect(page.getByRole('button', { name: /^baidu\/fp8 / })).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByRole('button', { name: /^Auto:/ })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /^tiny / })).toBeDisabled();
   await page.getByRole('button', { name: 'Use openrouter/qwen/qwen3-coder' }).click();
   expect((await sent(page, 'selectModel')).some(m => m.provider === 'openrouter' && m.model === 'qwen/qwen3-coder')).toBe(true);
-  await page.getByRole('button', { name: /^wafer\/us / }).click();
-  expect((await sent(page, 'selectRoute')).some(m => m.route === 'wafer/us')).toBe(true);
   const search = page.getByRole('searchbox', { name: 'Search OpenRouter models' });
   await search.fill('qwen');
   await expect.poll(() => page.evaluate(() => window.sent.filter(m => m.type === 'modelsSearch').pop()?.query)).toBe('qwen');
   await page.screenshot({ path: 'test-results/models.png' });
+  // OpenRouter routes live in the Inference tab: the remembered provider is pressed, and nothing offers to pick one for you.
+  await page.getByRole('tab', { name: 'Inference', exact: true }).click();
+  await expect(page.getByRole('button', { name: /^baidu\/fp8 / })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: /^Auto:/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^tiny / })).toBeDisabled();
+  await page.getByRole('button', { name: /^wafer\/us / }).click();
+  expect((await sent(page, 'selectRoute')).some(m => m.route === 'wafer/us')).toBe(true);
 });
 
 test('model provider is distinct from an OpenRouter route', async ({ page }) => {
@@ -907,7 +908,14 @@ test('a long lab history shows its first message', async ({ page }) => {
   messages.push({ id: 'history-180', role: 'assistant', content: 'last', events: [], status: 'done' });
   await emit(page, { type: 'hydrate', state: { busy: false, meta: {}, messages } });
   // Only the latest messages are drawn; each scroll to the top draws more.
-  await page.locator('#thread').evaluate(t => { for (let i = 0; i < 20; i++) { t.scrollTop = 0; t.dispatchEvent(new Event('scroll')); } t.scrollTop = 0; });
+  await page.locator('#thread').evaluate(async (t) => {
+    for (let i = 0; i < 20; i++) {
+      t.scrollTop = 0;
+      t.dispatchEvent(new Event('scroll'));
+      await new Promise((r) => requestAnimationFrame(r));
+    }
+    t.scrollTop = 0;
+  });
   await expect(page.getByText('user 0')).toBeInViewport();
   await expect(page.locator('.turn.user')).toHaveCount(3);
 });

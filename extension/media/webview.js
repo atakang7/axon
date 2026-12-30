@@ -918,11 +918,18 @@
   const STEP_CAP = 40;
   const expandedSteps = new Set();
   let windowSize = WINDOW_STEP, windowChat;
+  function setThreadScrollTop(target) {
+    const before = els.thread.scrollTop;
+    els.thread.scrollTop = target;
+    if (els.thread.scrollTop !== before) programmaticScroll = true;
+    lastTop = els.thread.scrollTop;
+  }
   function scheduleGrowWindow() {
     if (growingWindow || windowSize >= state.messages.length) return;
     growingWindow = true;
     requestAnimationFrame(() => {
       try { growWindow(); } finally { growingWindow = false; }
+      if (els.thread.scrollTop < 240 && windowSize < state.messages.length) scheduleGrowWindow();
     });
   }
   function growWindow() {
@@ -930,15 +937,11 @@
     const fromBottom = els.thread.scrollHeight - els.thread.scrollTop;
     windowSize += WINDOW_STEP;
     paintThread();
-    programmaticScroll = true;
-    els.thread.scrollTop = Math.max(0, els.thread.scrollHeight - fromBottom);
-    lastTop = els.thread.scrollTop;
+    setThreadScrollTop(Math.max(0, els.thread.scrollHeight - fromBottom));
   }
   function nearBottom() { return els.thread.scrollHeight - els.thread.scrollTop - els.thread.clientHeight <= 80; }
   function scrollToBottom() {
-    programmaticScroll = true;
-    els.thread.scrollTop = els.thread.scrollHeight;
-    lastTop = els.thread.scrollTop;
+    setThreadScrollTop(els.thread.scrollHeight);
   }
   function renderThread(bottom) {
     forceBottom = forceBottom || Boolean(bottom);
