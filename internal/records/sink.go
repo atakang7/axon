@@ -1,4 +1,4 @@
-package axon
+package records
 
 import (
 	"context"
@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/atakang7/axon/v2/internal/atomicfile"
+	"github.com/atakang7/axon/v2/internal/datadir"
 )
 
 // Sink is where axon leaves its records. axon does not know which backend it
@@ -39,9 +40,9 @@ func (c SinkConfig) NewSink() Sink {
 	switch {
 	case c.ClickHouse != "":
 		ch := ClickHouseSink{URL: c.ClickHouse, User: strings.TrimSpace(os.Getenv("AXON_CLICKHOUSE_USER")), Password: clickHousePassword()}
-		s = fallbackSink{ch, FSSink{Root: filepath.Join(defaultDataDir(), "records")}}
+		s = fallbackSink{ch, FSSink{Root: filepath.Join(datadir.Default(), "records")}}
 	case c.Git != "":
-		s = fallbackSink{GitSink{URL: c.Git}, FSSink{Root: filepath.Join(defaultDataDir(), "records")}}
+		s = fallbackSink{GitSink{URL: c.Git}, FSSink{Root: filepath.Join(datadir.Default(), "records")}}
 	case c.Dir != "":
 		s = FSSink{Root: c.Dir}
 	default:

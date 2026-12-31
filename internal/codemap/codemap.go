@@ -1,4 +1,9 @@
-package axon
+// Package codemap is a deterministic map of a source tree: the directory tree and each file's declarations,
+// with line numbers, found by pattern and not by a model. Locating code is
+// the bulk of a coding agent's requests (a traced run on 2026-10-24 spent its
+// first 60 requests reading directories and paging through files one at a
+// time); a map answers "where is X" in one call, for free, in milliseconds.
+package codemap
 
 import (
 	"bufio"
@@ -10,14 +15,8 @@ import (
 	"strings"
 )
 
-// Deterministic code map: the directory tree and each file's declarations,
-// with line numbers, found by pattern and not by a model. Locating code is
-// the bulk of a coding agent's requests (a traced run on 2026-10-24 spent its
-// first 60 requests reading directories and paging through files one at a
-// time); a map answers "where is X" in one call, for free, in milliseconds.
-
-// skipDirs are never listed or walked: generated, vendored or tool state.
-var skipDirs = map[string]bool{
+// SkipDirs are never listed or walked: generated, vendored or tool state.
+var SkipDirs = map[string]bool{
 	".git": true, "node_modules": true, "vendor": true, "dist": true, "build": true,
 	"target": true, "out": true, ".gradle": true, ".idea": true, ".vscode": true,
 	"__pycache__": true, ".venv": true, "venv": true, ".next": true, ".cache": true,
@@ -65,6 +64,9 @@ const (
 	treeEntries      = 300 // entries a directory listing shows
 )
 
+// HasDeclarations reports whether path is in a language the map can outline.
+func HasDeclarations(path string) bool { return declPattern(path) != nil }
+
 // fileOutline returns path's declarations as "line: text", or nil when the
 // language has no pattern, and how many more there were past max.
 func fileOutline(path string, max int) ([]string, int) {
@@ -101,9 +103,9 @@ func fileOutline(path string, max int) ([]string, int) {
 	return out, more
 }
 
-// outline renders the declarations of a file, or of every source file under a
+// Outline renders the declarations of a file, or of every source file under a
 // directory.
-func outline(abs string) (string, error) {
+func Outline(abs string) (string, error) {
 	info, err := os.Stat(abs)
 	if err != nil {
 		return "", err
@@ -127,7 +129,7 @@ func outline(abs string) (string, error) {
 			return nil
 		}
 		if d.IsDir() {
-			if p != abs && (skipDirs[d.Name()] || strings.HasPrefix(d.Name(), ".")) {
+			if p != abs && (SkipDirs[d.Name()] || strings.HasPrefix(d.Name(), ".")) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -157,10 +159,10 @@ func outline(abs string) (string, error) {
 	return strings.TrimRight(b.String(), "\n"), nil
 }
 
-// dirTree lists a directory two levels deep, generated and tool directories
+// Tree lists a directory two levels deep, generated and tool directories
 // left out, so one call shows a project's layout instead of one call per
 // directory.
-func dirTree(abs string) (string, error) {
+func Tree(abs string) (string, error) {
 	entries, err := os.ReadDir(abs)
 	if err != nil {
 		return "", err
@@ -189,7 +191,7 @@ func dirTree(abs string) (string, error) {
 				fmt.Fprintf(&b, "%s%s\n", indent, name)
 				continue
 			}
-			if skipDirs[name] || (depth > 0 && strings.HasPrefix(name, ".")) {
+			if SkipDirs[name] || (depth > 0 && strings.HasPrefix(name, ".")) {
 				continue
 			}
 			shown++

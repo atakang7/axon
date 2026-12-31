@@ -1,4 +1,13 @@
-package axon
+// Package writecheck checks files right after they are written: every write result says whether the files it touched
+// still parse and build, so a broken edit is seen in the same result that
+// made it, not one or two requests later when a build happens to run. This is
+// the cheapest verification there is: no model call, no decision to check.
+//
+// The checks are fast and local to what was written: Go files are gofmt'ed
+// and their package is built (vetted, for a _test.go file); JSON is parsed;
+// Python is compiled; JavaScript is syntax-checked by node. A language with
+// no check gets none. A tool that is not installed is skipped.
+package writecheck
 
 import (
 	"bytes"
@@ -19,25 +28,15 @@ import (
 	"github.com/atakang7/axon/v2/internal/proctree"
 )
 
-// After-write checks: every write result says whether the files it touched
-// still parse and build, so a broken edit is seen in the same result that
-// made it, not one or two requests later when a build happens to run. This is
-// the cheapest verification there is: no model call, no decision to check.
-//
-// The checks are fast and local to what was written: Go files are gofmt'ed
-// and their package is built (vetted, for a _test.go file); JSON is parsed;
-// Python is compiled; JavaScript is syntax-checked by node. A language with
-// no check gets none. A tool that is not installed is skipped.
-
 // checkTimeout bounds one check; a slow build must not stall the write.
 const checkTimeout = 45 * time.Second
 
 // checkOutputLines bounds what a failed check reports.
 const checkOutputLines = 20
 
-// afterWrite formats and checks the files a write touched and returns the
+// Run formats and checks the files a write touched and returns the
 // line to append to its result, or "" when nothing applies.
-func afterWrite(ctx context.Context, paths []string) string {
+func Run(ctx context.Context, paths []string) string {
 	var lines []string
 	ran := map[string]bool{}        // checks that ran, named in an ok result
 	goDirs := map[string][]string{} // package dir -> files written there
@@ -56,7 +55,7 @@ func afterWrite(ctx context.Context, paths []string) string {
 				lines = append(lines, msg)
 			}
 		case ".py":
-			if py := pythonCommand(); py != "" {
+			if py := Python(); py != "" {
 				ran["py_compile"] = true
 				if msg := runCheck(ctx, filepath.Dir(p), py, "-m", "py_compile", p); msg != "" {
 					lines = append(lines, "python: "+msg)
@@ -193,10 +192,10 @@ func jsonSyntax(path string) string {
 	return ""
 }
 
-// pythonCommand is the first Python that actually runs. On Windows
+// Python is the first Python that actually runs. On Windows
 // "python3" is often the Microsoft Store stub, which exists on PATH and only
 // prints an install hint; a check run with it reported that hint as a failure.
-func pythonCommand() string {
+func Python() string {
 	pythonOnce.Do(func() {
 		for _, name := range []string{"python3", "python"} {
 			if _, err := exec.LookPath(name); err != nil {

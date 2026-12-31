@@ -676,6 +676,6 @@ func TestWriteDeferCheckSkipsIntermediateAfterWrite(t *testing.T) {
 		t.Fatalf("deferred write failed: %v", err)
 	}
 	if strings.Contains(out, "check: FAILED") {
-		t.Fatalf("expected deferred write to skip afterWrite check, got: %q", out)
+		t.Fatalf("expected deferred write to skip writecheck.Run check, got: %q", out)
 	}
 }

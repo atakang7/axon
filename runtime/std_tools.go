@@ -12,6 +12,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/codemap"
+	"github.com/atakang7/axon/v2/internal/writecheck"
 )
 
 // The tool set every coding model already knows: read_file, edit,
@@ -108,7 +111,7 @@ func ReadFileTool(ws Workspace, lim Limits) Tool {
 				return "", err
 			}
 			if info.IsDir() {
-				return dirTree(abs)
+				return codemap.Tree(abs)
 			}
 			if msg, binary := binaryFileRefusal(abs); binary {
 				return msg, nil
@@ -244,7 +247,7 @@ func EditTool(ws Workspace) Tool {
 				}
 				out := fmt.Sprintf("edited %s (%d replaced, line %d)", p.Path, count, line)
 				if ctx.Value(deferCheckKey{}) != true {
-					if check := afterWrite(ctx, []string{abs}); check != "" {
+					if check := writecheck.Run(ctx, []string{abs}); check != "" {
 						out += "\n" + check
 					}
 				}
@@ -334,7 +337,7 @@ func WriteFileTool(ws Workspace) Tool {
 				createdMu.Unlock()
 			}
 			if ctx.Value(deferCheckKey{}) != true {
-				if check := afterWrite(ctx, []string{abs}); check != "" {
+				if check := writecheck.Run(ctx, []string{abs}); check != "" {
 					out += "\n" + check
 				}
 			}
@@ -455,7 +458,7 @@ func GlobTool(ws Workspace) Tool {
 					return nil
 				}
 				if d.IsDir() {
-					if path != root && (skipDirs[d.Name()] || d.Name() == ".git") {
+					if path != root && (codemap.SkipDirs[d.Name()] || d.Name() == ".git") {
 						return filepath.SkipDir
 					}
 					return nil

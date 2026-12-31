@@ -1,4 +1,4 @@
-package axon
+package writecheck
 
 import (
 	"context"
@@ -54,26 +54,42 @@ func TestInGoModuleRelativeDir(t *testing.T) {
 	}
 }
 
-func TestAfterWriteJSONAndUnknownExt(t *testing.T) {
+func TestRunJSONAndUnknownExt(t *testing.T) {
 	dir := t.TempDir()
 	good := filepath.Join(dir, "ok.json")
 	_ = os.WriteFile(good, []byte(`{"ok":true}`), 0o644)
 
-	out := afterWrite(context.Background(), []string{good})
+	out := Run(context.Background(), []string{good})
 	if !strings.Contains(out, "check: ok (json)") {
-		t.Fatalf("afterWrite good json = %q", out)
+		t.Fatalf("Run good json = %q", out)
 	}
 
 	bad := filepath.Join(dir, "bad.json")
 	_ = os.WriteFile(bad, []byte(`{"bad":`), 0o644)
-	out = afterWrite(context.Background(), []string{bad})
+	out = Run(context.Background(), []string{bad})
 	if !strings.Contains(out, "check: FAILED") {
-		t.Fatalf("afterWrite bad json = %q", out)
+		t.Fatalf("Run bad json = %q", out)
 	}
 
 	txt := filepath.Join(dir, "notes.txt")
 	_ = os.WriteFile(txt, []byte("hello"), 0o644)
-	if out := afterWrite(context.Background(), []string{txt}); out != "" {
+	if out := Run(context.Background(), []string{txt}); out != "" {
 		t.Fatalf("unknown extension should produce empty check, got %q", out)
+	}
+}
+
+// A page's inline module script is syntax-checked like a .js file, and a
+// passing write says which checks ran so the model does not repeat them.
+func TestRunChecksInlineScripts(t *testing.T) {
+	dir := t.TempDir()
+	bad := filepath.Join(dir, "bad.html")
+	_ = os.WriteFile(bad, []byte(`<script type="module">import * as T from 'x'; const a = ;</script>`), 0o644)
+	if got := Run(context.Background(), []string{bad}); !strings.Contains(got, "FAILED") || !strings.Contains(got, "inline <script> #1") {
+		t.Fatalf("broken inline script passed: %q", got)
+	}
+	good := filepath.Join(dir, "good.html")
+	_ = os.WriteFile(good, []byte(`<script type="module">import * as T from 'x'; const a = 1;</script><script src="a.js"></script>`), 0o644)
+	if got := Run(context.Background(), []string{good}); !strings.Contains(got, "check: ok (node --check of inline scripts)") {
+		t.Fatalf("good page: %q", got)
 	}
 }

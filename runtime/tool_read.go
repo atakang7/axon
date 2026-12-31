@@ -9,6 +9,8 @@ import (
 	"os"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/atakang7/axon/v2/internal/codemap"
 )
 
 // ---------------------------------------------------------------------------
@@ -60,10 +62,10 @@ func ReadTool(ws Workspace, lim Limits) Tool {
 	}
 	one := func(p readInput, abs string) (string, error) {
 		if p.Mode == readOutline {
-			return outline(abs)
+			return codemap.Outline(abs)
 		}
 		if info, err := os.Stat(abs); err == nil && info.IsDir() {
-			return dirTree(abs)
+			return codemap.Tree(abs)
 		}
 		if msg, binary := binaryFileRefusal(abs); binary {
 			return msg, nil

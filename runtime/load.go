@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/atakang7/axon/v2/internal/datadir"
 )
 
 // load.go reads the two files axon runs on.
@@ -75,7 +77,7 @@ func configHome() string {
 		return dir
 	}
 
-	return filepath.Join(homeDir(), ".config")
+	return filepath.Join(datadir.Home(), ".config")
 }
 
 // ---------------------------------------------------------------------------

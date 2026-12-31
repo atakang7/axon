@@ -31,6 +31,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/datadir"
 )
 
 // String returns the trimmed value of an environment variable. Trimming
@@ -40,32 +42,9 @@ func String(key string) string {
 	return strings.TrimSpace(os.Getenv(key))
 }
 
-func homeDir() string {
-	if home, _ := os.UserHomeDir(); home != "" {
-		return home
-	}
-
-	if wd, err := os.Getwd(); err == nil {
-		return wd
-	}
-
-	return "."
-}
-
 // ---------------------------------------------------------------------------
 // Locations
 // ---------------------------------------------------------------------------
-
-// defaultDataDir is where state goes when the config does not say. It follows
-// the XDG convention so it lands somewhere a user's tooling already knows to
-// back up or ignore.
-func defaultDataDir() string {
-	if dir := String("XDG_DATA_HOME"); dir != "" {
-		return filepath.Join(dir, "agent")
-	}
-
-	return filepath.Join(homeDir(), ".local", "share", "agent")
-}
 
 // SessionFile returns the session file for the current working directory
 // under the configured data directory.
@@ -105,7 +84,7 @@ func (s SessionConfig) dataDir() string {
 		return s.DataDir
 	}
 
-	return defaultDataDir()
+	return datadir.Default()
 }
 
 // sessionKeyForCwd derives a stable per-directory key. The basename makes the

@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/datadir"
 )
 
 // settings.go is the whole of axon's configuration: one struct tree that maps
@@ -73,7 +75,7 @@ type Settings struct {
 	// Policy is what the deployer allows (models, providers). See policy.go.
 	Policy Policy `yaml:"policy"`
 
-	// Records is where each run's Record goes. See sink.go and record.go.
+	// Records is where each run's Record goes. See internal/records.
 	Records SinkConfig `yaml:"records"`
 
 	// Routing picks the cheapest provider for the model. See cost_route.go.
@@ -586,7 +588,7 @@ type ExplorerSettings struct {
 func DefaultSettings() Settings {
 	return Settings{
 		Session: SessionConfig{
-			DataDir: defaultDataDir(),
+			DataDir: datadir.Default(),
 		},
 
 		// Sessions and run records go to the lab ClickHouse unless the config names

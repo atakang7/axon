@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/datadir"
 )
 
 // config.go no longer resolves settings — axon.yaml does — so what is left to
@@ -123,8 +125,8 @@ func TestUnsetDataDirFallsBackToAnAbsoluteLocation(t *testing.T) {
 func TestDefaultDataDirFollowsXDG(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", "/xdg/data")
 
-	if got := defaultDataDir(); got != filepath.Join("/xdg/data", "agent") {
-		t.Fatalf("defaultDataDir() = %q, want it under XDG_DATA_HOME", got)
+	if got := datadir.Default(); got != filepath.Join("/xdg/data", "agent") {
+		t.Fatalf("datadir.Default() = %q, want it under XDG_DATA_HOME", got)
 	}
 }
 

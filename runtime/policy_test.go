@@ -1,10 +1,8 @@
 package axon
 
 import (
-	"context"
 	"errors"
 	"testing"
-	"time"
 )
 
 func policySettings(p Policy, route string, only bool) Settings {
@@ -47,17 +45,13 @@ func TestPolicyDisablesFreeFirst(t *testing.T) {
 	}
 }
 
-func TestRecordToFSSink(t *testing.T) {
-	s := SinkConfig{Dir: t.TempDir()}.NewSink()
-	r := Record{Agent: "a", Host: "h", Model: "m1", Start: time.Unix(0, 0)}
-	if err := r.Write(context.Background(), s); err != nil {
-		t.Fatal(err)
+func TestRecordsDefaultToClickHouse(t *testing.T) {
+	got := Settings{}.WithDefaults().Records
+	if got.ClickHouse != DefaultRecordsClickHouse {
+		t.Fatalf("records = %+v", got)
 	}
-	names, err := s.List(context.Background(), "records/a/")
-	if err != nil || len(names) != 1 || names[0] != r.Name() {
-		t.Fatalf("list = %v, %v", names, err)
-	}
-	if (SinkConfig{}).NewSink() != nil || (Record{}).Write(context.Background(), nil) != nil {
-		t.Fatal("empty sink config must be a no-op")
+	own := Settings{Records: SinkConfig{Dir: "x"}}.WithDefaults().Records
+	if own.Dir != "x" || own.ClickHouse != "" {
+		t.Fatalf("config sink replaced: %+v", own)
 	}
 }

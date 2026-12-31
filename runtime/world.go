@@ -18,6 +18,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/atakang7/axon/v2/internal/datadir"
 )
 
 // WorldSettings says where the world index looks.
@@ -79,7 +81,7 @@ type Episode struct {
 func BuildWorld(ws WorldSettings, dataDir string) (*World, error) {
 	roots := ws.Roots
 	if len(roots) == 0 {
-		roots = []string{filepath.Join(homeDir(), "projects")}
+		roots = []string{filepath.Join(datadir.Home(), "projects")}
 	}
 	w := &World{BuiltAt: time.Now()}
 	seen := map[string]bool{}

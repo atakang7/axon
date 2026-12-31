@@ -1,4 +1,4 @@
-// trace_summary.go answers "what did that trace actually cost and do" from
+// Package tracestat answers "what did that trace actually cost and do" from
 // the JSONL lines ui.TraceLog writes: usage lines carry the token and cost
 // accounting, tool_call and tool_result/tool_error lines carry the work,
 // session and run lines carry the identity of the run.
@@ -9,11 +9,12 @@
 // the result's. Unfinished calls (a crash mid-tool) count as calls but have
 // no duration; every failed call id counts as an error exactly once, even
 // when its open line was lost to a torn log.
-package axon
+package tracestat
 
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -93,157 +94,165 @@ const slowestKept = 3
 // malformed lines are skipped — a torn line must not cost the whole session's
 // answer — but zero valid events is an error, as is an I/O failure.
 func SummarizeTrace(r io.Reader) (*TraceSummary, error) {
-	s := &TraceSummary{Tools: map[string]ToolStat{}}
+	t := tally{
+		sum:    &TraceSummary{Tools: map[string]ToolStat{}},
+		open:   map[string]openCall{},
+		closed: map[string]bool{},
+	}
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 0, 64*1024), 64*1024*1024)
-
-	valid := 0
-	var first, last time.Time
-	var opens = map[string]summaryToolOpen{}
-	closed := map[string]bool{}
-	// usageSeen tracks usage lines: providers that record usage without
-	// api_call events still get an honest call count.
-	usageSeen := 0
-	apiSeen := 0
-
 	for scanner.Scan() {
-		line := bytes.TrimSpace(scanner.Bytes())
-		if len(line) == 0 {
-			continue
-		}
-		if !bytes.Contains(line, []byte(`"kind"`)) {
-			continue
-		}
-		var t summaryLine
-		if err := json.Unmarshal(line, &t); err != nil {
-			continue
-		}
-		if !summaryKinds[t.Kind] {
-			// Not a trace event: "kind":null or an unknown kind is skipped
-			// rather than counted, so zero-real-events traces still error.
-			continue
-		}
-		valid++
-		if !t.Time.IsZero() {
-			if first.IsZero() || t.Time.Before(first) {
-				first = t.Time
-			}
-			if t.Time.After(last) {
-				last = t.Time
-			}
-		}
-
-		switch t.Kind {
-		case "run":
-			if t.Run != nil {
-				if t.Run.Model != "" {
-					s.Model = t.Run.Model
-				}
-				if t.Run.Cwd != "" {
-					s.CWD = t.Run.Cwd
-				}
-			}
-		case "session_start", "session_end":
-			if t.Session != nil {
-				if s.SessionID == "" && t.Session.ID != "" {
-					s.SessionID = t.Session.ID
-				}
-				if s.Model == "" && t.Session.Model != "" {
-					s.Model = t.Session.Model
-				}
-				if s.CWD == "" && t.Session.Cwd != "" {
-					s.CWD = t.Session.Cwd
-				}
-			}
-		case "api_call":
-			apiSeen++
-		case "usage":
-			if t.Usage != nil {
-				usageSeen++
-				s.PromptTokens += t.Usage.PromptTokens
-				s.CompletionTokens += t.Usage.CompletionTokens
-				s.CachedTokens += t.Usage.CachedTokens
-				s.TotalCost += t.Usage.Cost
-			}
-		case "tool_call":
-			if t.Tool == nil || t.Tool.ID == "" {
-				continue
-			}
-			if _, already := opens[t.Tool.ID]; already || closed[t.Tool.ID] {
-				// A repeated open for one id — whether it is still open or
-				// has already closed — is a replayed or torn log line, not
-				// two calls: it must not raise Count twice.
-				continue
-			}
-			// A call counts the moment it is opened: a crash mid-tool is
-			// still work attempted.
-			s.Tools[t.Tool.Name] = openedToolStat(s.Tools[t.Tool.Name])
-			opens[t.Tool.ID] = summaryToolOpen{name: t.Tool.Name, at: t.Time}
-		case "tool_result", "tool_error":
-			err := t.Kind == "tool_error"
-			if t.Tool == nil || t.Tool.ID == "" {
-				// A failure that lost its tool object, or its id, still
-				// counts as one — even though nothing can be paired.
-				if err {
-					s.ErrorCount++
-				}
-				continue
-			}
-			o, open := opens[t.Tool.ID]
-			if closed[t.Tool.ID] {
-				// Duplicate close: the id already had its one close. Adding
-				// nothing keeps one failure one error, and one call one call.
-				continue
-			}
-			if !open {
-				// Orphan close: the call line was lost to a torn log. Nothing
-				// can be paired — no count, no duration, no ranking. But an
-				// orphan failure is still a failure.
-				closed[t.Tool.ID] = true
-				if err {
-					s.ErrorCount++
-				}
-				continue
-			}
-			delete(opens, t.Tool.ID)
-			closed[t.Tool.ID] = true
-			dur := time.Duration(0)
-			timed := !o.at.IsZero() && !t.Time.IsZero() && !t.Time.Before(o.at)
-			if timed {
-				dur = t.Time.Sub(o.at)
-			}
-			s.Tools[o.name] = closedToolStat(s.Tools[o.name], dur, timed, err)
-			if err {
-				s.ErrorCount++
-			}
-			if timed {
-				s.noteSlow(o.name, dur, err)
-			}
-		case "error":
-			s.ErrorCount++
+		if l, ok := parseLine(scanner.Bytes()); ok {
+			t.add(l)
 		}
 	}
 	if err := scanner.Err(); err != nil {
 		return nil, fmt.Errorf("reading trace: %w", err)
 	}
-	if valid == 0 {
+	if t.events == 0 {
 		return nil, fmt.Errorf("no valid trace events found")
 	}
-	s.APICalls = apiSeen
-	if apiSeen == 0 && usageSeen > 0 {
-		s.APICalls = usageSeen
-	}
-	// Unfinished calls were already counted at tool_call time; nothing is
-	// invented here for the ones that never closed.
-	if !first.IsZero() && !last.IsZero() && last.After(first) {
-		s.WallTime = last.Sub(first)
-	}
-	return s, nil
+	return t.summary(), nil
 }
 
-type summaryToolOpen struct {
+// parseLine decodes one trace line; ok is false for anything that is not a
+// trace event.
+func parseLine(raw []byte) (l summaryLine, ok bool) {
+	raw = bytes.TrimSpace(raw)
+	if !bytes.Contains(raw, []byte(`"kind"`)) || json.Unmarshal(raw, &l) != nil {
+		return l, false
+	}
+	return l, summaryKinds[l.Kind]
+}
+
+// tally accumulates a summary line by line.
+type tally struct {
+	sum         *TraceSummary
+	first, last time.Time
+	events      int
+	apiCalls    int
+	usageLines  int
+	open        map[string]openCall // tool calls not closed yet, by id
+	closed      map[string]bool
+}
+
+type openCall struct {
 	name string
 	at   time.Time
+}
+
+func (t *tally) add(l summaryLine) {
+	t.events++
+	t.span(l.Time)
+	switch l.Kind {
+	case "run", "session_start", "session_end":
+		t.identify(l)
+	case "api_call":
+		t.apiCalls++
+	case "usage":
+		t.use(l)
+	case "tool_call":
+		t.openTool(l)
+	case "tool_result":
+		t.closeTool(l, false)
+	case "tool_error":
+		t.closeTool(l, true)
+	case "error":
+		t.sum.ErrorCount++
+	}
+}
+
+func (t *tally) span(at time.Time) {
+	if at.IsZero() {
+		return
+	}
+	if t.first.IsZero() || at.Before(t.first) {
+		t.first = at
+	}
+	if at.After(t.last) {
+		t.last = at
+	}
+}
+
+// identify records who ran where. A run line is authoritative; a session line
+// only fills what is still unknown.
+func (t *tally) identify(l summaryLine) {
+	if l.Kind == "run" {
+		if l.Run != nil {
+			t.sum.Model = cmp.Or(l.Run.Model, t.sum.Model)
+			t.sum.CWD = cmp.Or(l.Run.Cwd, t.sum.CWD)
+		}
+		return
+	}
+	if l.Session != nil {
+		t.sum.SessionID = cmp.Or(t.sum.SessionID, l.Session.ID)
+		t.sum.Model = cmp.Or(t.sum.Model, l.Session.Model)
+		t.sum.CWD = cmp.Or(t.sum.CWD, l.Session.Cwd)
+	}
+}
+
+func (t *tally) use(l summaryLine) {
+	if l.Usage == nil {
+		return
+	}
+	t.usageLines++
+	t.sum.PromptTokens += l.Usage.PromptTokens
+	t.sum.CompletionTokens += l.Usage.CompletionTokens
+	t.sum.CachedTokens += l.Usage.CachedTokens
+	t.sum.TotalCost += l.Usage.Cost
+}
+
+// openTool counts a call the moment it is opened: a crash mid-tool is still
+// work attempted. A repeated open for one id, whether still open or already
+// closed, is a replayed or torn log line and not a second call.
+func (t *tally) openTool(l summaryLine) {
+	if l.Tool == nil || l.Tool.ID == "" || t.closed[l.Tool.ID] {
+		return
+	}
+	if _, already := t.open[l.Tool.ID]; already {
+		return
+	}
+	t.sum.Tools[l.Tool.Name] = openedToolStat(t.sum.Tools[l.Tool.Name])
+	t.open[l.Tool.ID] = openCall{name: l.Tool.Name, at: l.Time}
+}
+
+func (t *tally) closeTool(l summaryLine, failed bool) {
+	hasID := l.Tool != nil && l.Tool.ID != ""
+	if hasID && t.closed[l.Tool.ID] {
+		return // a duplicate close: one failure stays one error
+	}
+	if failed {
+		// Counted even when the tool object or the call line was lost to a
+		// torn log and nothing can be paired: it is still a failure.
+		t.sum.ErrorCount++
+	}
+	if !hasID {
+		return
+	}
+	t.closed[l.Tool.ID] = true
+	call, ok := t.open[l.Tool.ID]
+	if !ok {
+		return // no count, no duration, no ranking
+	}
+	delete(t.open, l.Tool.ID)
+	var took time.Duration
+	timed := !call.at.IsZero() && !l.Time.IsZero() && !l.Time.Before(call.at)
+	if timed {
+		took = l.Time.Sub(call.at)
+		t.sum.noteSlow(call.name, took, failed)
+	}
+	t.sum.Tools[call.name] = closedToolStat(t.sum.Tools[call.name], took, timed, failed)
+}
+
+func (t *tally) summary() *TraceSummary {
+	t.sum.APICalls = t.apiCalls
+	if t.apiCalls == 0 {
+		// Providers that record usage without api_call events still get an
+		// honest call count.
+		t.sum.APICalls = t.usageLines
+	}
+	t.sum.WallTime = t.last.Sub(t.first)
+	return t.sum
 }
 
 // summaryKinds is the set of kinds a trace line may legitimately carry, the

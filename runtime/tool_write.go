@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/atakang7/axon/v2/internal/writecheck"
 )
 
 // ---------------------------------------------------------------------------
@@ -144,7 +146,7 @@ func WriteTool(ws Workspace) Tool {
 				return out, err
 			}
 			if ctx.Value(deferCheckKey{}) != true {
-				if check := afterWrite(ctx, paths); check != "" {
+				if check := writecheck.Run(ctx, paths); check != "" {
 					out += "\n" + check
 				}
 			}
@@ -235,7 +237,7 @@ func withAllowShrink(ctx context.Context) context.Context {
 
 type deferCheckKey struct{}
 
-// withDeferCheck tells edit/write_file to skip intermediate afterWrite checks
+// withDeferCheck tells edit/write_file to skip intermediate writecheck.Run checks
 // when more write calls follow in the same assistant reply, preventing false
 // compile errors on multi-file batches and avoiding N-1 redundant builds.
 func withDeferCheck(ctx context.Context) context.Context {
