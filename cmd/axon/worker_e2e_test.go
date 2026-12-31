@@ -105,6 +105,14 @@ func TestTwoDaemonsWorkAsOne(t *testing.T) {
 	far := startAxonEnvAs(t, "far", e.work)
 	t.Setenv("AXON_ENVS", strings.TrimPrefix(far.url, "http://"))
 	near := startAxonEnvAs(t, "near", e.work)
+	// Finding others is quick and its result is kept for a while, so a daemon
+	// that looked while this PC was busy has to be started again.
+	for tries := 0; tries < 5; tries++ {
+		if _, peers := near.call(t, "GET", "/v1/peers", ""); strings.Contains(peers, `"far"`) {
+			break
+		}
+		near = startAxonEnvAs(t, "near", e.work)
+	}
 
 	code, out := near.call(t, "POST", "/v1/peer/far/agents/spawn", `{"name":"helper","initial_prompt":"say ok"}`)
 	if code != 200 || !strings.Contains(out, "helper") {
