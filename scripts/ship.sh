@@ -34,7 +34,6 @@ pids+=($!)
 for p in "${pids[@]}"; do wait "$p" || { echo "ship: build failed" >&2; exit 1; }; done
 wait "$push" || { echo "ship: push failed" >&2; exit 1; }
 (cd "$dist" && sha256sum axon_* > checksums.txt)
-cp axon.example.yaml "$dist/"
 lap build
 
 # A draft first, every file uploaded at once, then published: one upload at a

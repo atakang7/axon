@@ -43,7 +43,6 @@ jobs:
           done
           fail=0; for j in $(jobs -p); do wait "$j" || fail=1; done; [ $fail = 0 ]
           (cd dist && sha256sum axon_* > checksums.txt)
-          cp axon.example.yaml dist/
 
       - uses: actions/setup-node@v4
         with:
