@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -10,6 +11,11 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/atakang7/axon/v2/coding/config"
+	envtools "github.com/atakang7/axon/v2/env/tools"
+	axon "github.com/atakang7/axon/v2/runtime"
 )
 
 // TestAnAgentUsesEveryTool runs one agent in the real program through every
@@ -115,5 +121,184 @@ func TestAnAgentUsesEveryTool(t *testing.T) {
 	delete(offered, "screenshot")
 	if len(offered) > 0 {
 		t.Errorf("never used: %v", offered)
+	}
+}
+
+type scriptedModel struct {
+	step   int
+	tools  []string
+	system string
+	calls  []struct {
+		name string
+		args map[string]any
+		want string
+	}
+	t *testing.T
+}
+
+func (m *scriptedModel) Complete(_ context.Context, req axon.Request) (*axon.Msg, error) {
+	if len(req.Tools) == 0 {
+		if req.Stream.Token != nil {
+			req.Stream.Token("title")
+		}
+		return &axon.Msg{Role: "assistant", Content: "title"}, nil
+	}
+	if len(m.tools) == 0 {
+		for _, msg := range req.Messages {
+			if msg.Role == "system" {
+				m.system += msg.Content + "\n"
+			}
+		}
+		for _, tool := range req.Tools {
+			m.tools = append(m.tools, tool.Name)
+		}
+	}
+	if m.step > 0 {
+		var last string
+		for _, msg := range req.Messages {
+			if msg.Role == "tool" {
+				last = msg.Content
+			}
+		}
+		prev := m.calls[m.step-1]
+		if !strings.Contains(last, prev.want) {
+			m.t.Errorf("%s %v -> %q, want %q", prev.name, prev.args, last, prev.want)
+		}
+	}
+	if m.step >= len(m.calls) {
+		if req.Stream.Token != nil {
+			req.Stream.Token("done")
+		}
+		return &axon.Msg{Role: "assistant", Content: "done"}, nil
+	}
+	c := m.calls[m.step]
+	m.step++
+	raw, _ := json.Marshal(c.args)
+	tc := axon.ToolCall{ID: fmt.Sprintf("c%d", m.step), Type: "function"}
+	tc.Function.Name = c.name
+	tc.Function.Arguments = string(raw)
+	return &axon.Msg{
+		Role:      "assistant",
+		ToolCalls: []axon.ToolCall{tc},
+	}, nil
+}
+
+// TestCoderRunsCommandCopyAndBackgroundJobOnSecondDevice verifies that Coder's
+// newAgent wires device tools from outside the runtime and runs a real command,
+// file copy, and background job against a real second daemon.
+func TestCoderRunsCommandCopyAndBackgroundJobOnSecondDevice(t *testing.T) {
+	if _, err := exec.LookPath("python"); err != nil {
+		t.Skip("python not installed")
+	}
+	origWD, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	work := t.TempDir()
+	other := t.TempDir()
+	if err := os.Chdir(work); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(origWD) })
+
+	if err := os.WriteFile(filepath.Join(work, "local.txt"), []byte("payload-from-coder\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	d := startAxonEnvAs(t, "lab", other)
+	t.Setenv("AXON_ENVS", strings.TrimPrefix(d.url, "http://"))
+	t.Setenv("AXON_BROWSER", "0")
+	t.Setenv("AXON_BROTHER", "0")
+
+	oldWait := envtools.ExecWait
+	envtools.ExecWait = 150 * time.Millisecond
+	t.Cleanup(func() { envtools.ExecWait = oldWait })
+
+	model := &scriptedModel{
+		t: t,
+		calls: []struct {
+			name string
+			args map[string]any
+			want string
+		}{
+			{"env_list", map[string]any{}, "lab"},
+			{"env_exec", map[string]any{"env": "lab", "command": "echo quick-from-lab"}, "quick-from-lab"},
+			{"env_put", map[string]any{"env": "lab", "src": "local.txt", "path": "copied/local.txt"}, "copied"},
+			{"env_fetch", map[string]any{"env": "lab", "path": "copied/local.txt", "dest": "fetched.txt"}, "copied"},
+			{"env_exec", map[string]any{"env": "lab", "command": `python -c "import time; time.sleep(0.5); print('bg-finished')"`}, "still running on lab"},
+			{"env_output", map[string]any{"job": "env_2", "wait_seconds": 30}, "bg-finished"},
+		},
+	}
+
+	settings := axon.DefaultSettings()
+	settings.Session.DataDir = filepath.Join(work, ".axon-data")
+	ag, err := newAgent(launch{
+		cfg:      config.Config{SystemPrompt: "You are Coder."},
+		settings: settings,
+		model:    model,
+	}, nil, 20)
+	if err != nil {
+		t.Fatalf("newAgent: %v", err)
+	}
+	defer ag.Close()
+
+	res, err := ag.Step(context.Background(), "run command, copy file, and run background job on lab")
+	if err != nil {
+		t.Fatalf("Step: %v", err)
+	}
+	if res.Assistant != "done" {
+		t.Fatalf("assistant = %q, want done", res.Assistant)
+	}
+	got, err := os.ReadFile(filepath.Join(work, "fetched.txt"))
+	if err != nil || string(got) != "payload-from-coder\n" {
+		t.Fatalf("fetched.txt = %q, err=%v", got, err)
+	}
+	remoteGot, err := os.ReadFile(filepath.Join(other, "copied", "local.txt"))
+	if err != nil || string(remoteGot) != "payload-from-coder\n" {
+		t.Fatalf("remote copied/local.txt = %q, err=%v", remoteGot, err)
+	}
+}
+
+// TestCoderWithoutDevicesHasNoDeviceToolsOrPrompt confirms that when no remote
+// daemon is attached, Coder gets zero env_* tools and zero env_* prompt lines.
+func TestCoderWithoutDevicesHasNoDeviceToolsOrPrompt(t *testing.T) {
+	origWD, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	work := t.TempDir()
+	if err := os.Chdir(work); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(origWD) })
+
+	t.Setenv("AXON_ENVS", "off")
+	t.Setenv("AXON_BROWSER", "0")
+	t.Setenv("AXON_BROTHER", "0")
+
+	model := &scriptedModel{t: t}
+	settings := axon.DefaultSettings()
+	settings.Session.DataDir = filepath.Join(work, ".axon-data")
+	ag, err := newAgent(launch{
+		cfg:      config.Config{SystemPrompt: "You are Coder."},
+		settings: settings,
+		model:    model,
+	}, nil, 5)
+	if err != nil {
+		t.Fatalf("newAgent: %v", err)
+	}
+	defer ag.Close()
+
+	if _, err := ag.Step(context.Background(), "hello"); err != nil {
+		t.Fatalf("Step: %v", err)
+	}
+	for _, name := range model.tools {
+		if strings.HasPrefix(name, "env_") {
+			t.Errorf("unexpected device tool %q when AXON_ENVS=off", name)
+		}
+	}
+	for _, tok := range []string{"env_exec", "env_list", "env_put", "env_fetch", "env_output"} {
+		if strings.Contains(model.system, tok) {
+			t.Errorf("unexpected %q in system prompt when AXON_ENVS=off", tok)
+		}
 	}
 }

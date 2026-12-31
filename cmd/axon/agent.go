@@ -12,6 +12,7 @@ import (
 	"github.com/atakang7/axon/v2/coding/config"
 	"github.com/atakang7/axon/v2/env/client"
 	"github.com/atakang7/axon/v2/env/presence"
+	envtools "github.com/atakang7/axon/v2/env/tools"
 	"github.com/atakang7/axon/v2/plug/tailscale"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
@@ -23,7 +24,9 @@ var announce = presence.Announce
 // drift into configuring the agent differently; what legitimately differs
 // between them is passed in.
 func newAgent(l launch, onEvent func(context.Context, axon.Event), maxIterations int) (*axon.Agent, error) {
-	prompt := l.cfg.SystemPrompt + whereHint()
+	wd, _ := os.Getwd()
+	envs := discoverEnvs(wd)
+	prompt := l.cfg.SystemPrompt + whereHint(wd, envs)
 	servers, hints := toolServers(l.cfg.MCPServers)
 	prompt += hints
 
@@ -31,8 +34,8 @@ func newAgent(l launch, onEvent func(context.Context, axon.Event), maxIterations
 		Model:         l.model,
 		SystemPrompt:  prompt,
 		ResultNote:    modeResultNote,
+		Tools:         envtools.Tools(envs),
 		MCPServers:    servers,
-		TrustPeer:     tailscale.IsPeer,
 		OnEvent:       onEvent,
 		OnActivity:    announce(),
 		Settings:      l.settings,
@@ -45,6 +48,18 @@ func newAgent(l launch, onEvent func(context.Context, axon.Event), maxIterations
 		// the deterministic truncation, so this can never break a turn.
 		TitleModel: l.model,
 	})
+}
+
+// discoverEnvs finds reachable remote-machine daemons for wd, returning nil
+// when none answer (or AXON_ENVS=off).
+func discoverEnvs(wd string) *client.Envs {
+	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
+	defer cancel()
+	e := client.Find(ctx, wd)
+	if e != nil {
+		e.TrustPeer = tailscale.IsPeer
+	}
+	return e
 }
 
 // toolServers are the MCP servers an agent gets — the configured ones, plus
@@ -100,19 +115,20 @@ func mentorEnabled(prefs modelPrefs) bool { return browser.MentorEnabled(prefs.M
 
 // whereHint tells the model where each tool runs. Every machine and Chrome is
 // named by what it advertises itself: daemons by /status, Chromes by their hub.
-func whereHint() string {
+func whereHint(wd string, envs *client.Envs) string {
 	host, _ := os.Hostname()
-	wd, _ := os.Getwd()
+	if wd == "" {
+		wd, _ = os.Getwd()
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 600*time.Millisecond)
 	defer cancel()
 	var self client.Status
 	var others []client.Status
-	if e := client.Find(ctx, wd); e != nil {
-		e.TrustPeer = tailscale.IsPeer
-		if st, ok := e.Self(ctx); ok {
+	if envs != nil {
+		if st, ok := envs.Self(ctx); ok {
 			self, host = st, st.Name
 		}
-		for _, st := range e.Discover(ctx) {
+		for _, st := range envs.Discover(ctx) {
 			if st.Name != self.Name {
 				others = append(others, st)
 			}

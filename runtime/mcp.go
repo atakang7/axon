@@ -15,9 +15,33 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-
-	"github.com/atakang7/axon/v2/env/node"
 )
+
+// boundedBuffer keeps the trailing bytes written to an MCP server's stderr
+// without growing unbounded.
+type boundedBuffer struct {
+	mu  sync.Mutex
+	max int
+	buf []byte
+}
+
+func newBoundedBuffer(max int) *boundedBuffer { return &boundedBuffer{max: max} }
+
+func (b *boundedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.buf = append(b.buf, p...)
+	if len(b.buf) > b.max {
+		b.buf = append([]byte(nil), b.buf[len(b.buf)-b.max:]...)
+	}
+	return len(p), nil
+}
+
+func (b *boundedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return string(b.buf)
+}
 
 // MCPServer configures an out-of-process Model Context Protocol server.
 // The runtime will spawn it, perform the handshake, discover its tools,
@@ -33,7 +57,7 @@ type MCPServer struct {
 type mcpClient struct {
 	cmd       *exec.Cmd
 	group     *processGroup
-	stderr    *node.BoundedBuffer
+	stderr    *boundedBuffer
 	name      string
 	stdin     io.WriteCloser
 	seq       int64
@@ -102,7 +126,7 @@ func spawnMCP(cfg MCPServer) (*mcpClient, error) {
 	if err != nil {
 		return nil, fmt.Errorf("mcp stdout: %w", err)
 	}
-	stderr := node.NewBoundedBuffer(8 << 10)
+	stderr := newBoundedBuffer(8 << 10)
 	cmd.Stderr = stderr
 	group, err := startManagedProcess(cmd)
 	if err != nil {

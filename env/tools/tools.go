@@ -1,4 +1,6 @@
-package axon
+// Package envtools wraps env/client as axon.Tool values so any embedder can
+// hand remote-machine tools to an agent from outside the runtime.
+package envtools
 
 import (
 	"context"
@@ -6,15 +8,29 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/atakang7/axon/v2/env/client"
+	axon "github.com/atakang7/axon/v2/runtime"
 )
 
-// EnvTools are the agent's handles on the environments.
-func EnvTools(e *client.Envs) []Tool {
+// ExecWait is how long env_exec waits before a command becomes a background job.
+var ExecWait = 15 * time.Second
+
+// failCap is how many env_* calls may fail in a row before the next one is
+// refused: an unreachable machine does not come back by being asked again.
+const failCap = 3
+
+// Tools builds the agent's handles on remote machines, guarded by a shared
+// consecutive-failure circuit breaker. Returns nil when e is nil.
+func Tools(e *client.Envs) []axon.Tool {
+	if e == nil {
+		return nil
+	}
 	jobs := &envJobs{envs: e}
-	return []Tool{
+	var fails atomic.Int32
+	raw := []axon.Tool{
 		{
 			Name:        "env_list",
 			Description: "env_list() → other machines' daemons: name, OS, tools, command folder, shared mount",
@@ -82,14 +98,24 @@ func EnvTools(e *client.Envs) []Tool {
 			},
 		},
 	}
+	for i := range raw {
+		fn := raw[i].Fn
+		raw[i].Fn = func(ctx context.Context, args json.RawMessage) (string, error) {
+			if fails.Load() >= failCap {
+				fails.Add(-1) // let one probe through next time
+				return "", fmt.Errorf("not run: env calls failed %d times in a row. Stop retrying; work in the local workspace or tell the user the env is down.", failCap)
+			}
+			out, err := fn(ctx, args)
+			if err != nil {
+				fails.Add(1)
+			} else {
+				fails.Store(0)
+			}
+			return out, err
+		}
+	}
+	return raw
 }
-
-// A command on another machine can run for minutes. Like bash, env_exec
-// waits a short while and then hands back a job id, so the agent keeps
-// working; env_output collects the result or stops it.
-
-// EnvExecWait is how long env_exec waits before a command becomes a job.
-var EnvExecWait = 15 * time.Second
 
 type envJob struct {
 	env, command string
@@ -108,8 +134,6 @@ type envJobs struct {
 	jobs map[string]*envJob
 }
 
-// start runs the command detached from the tool call, so it outlives it.
-// Stopping the job drops the request, and the daemon kills the command.
 func (j *envJobs) start(env, command, dir string, timeout int) (string, *envJob) {
 	ctx, cancel := context.WithCancel(context.Background())
 	job := &envJob{env: env, command: command, started: time.Now(), cancel: cancel, done: make(chan struct{})}
@@ -134,8 +158,6 @@ func (j *envJobs) start(env, command, dir string, timeout int) (string, *envJob)
 	return id, job
 }
 
-// wait returns the job's result if it ends within d, otherwise a note that
-// it is still running. A finished job is forgotten once its result is read.
 func (j *envJobs) wait(ctx context.Context, id string, d time.Duration) (string, error) {
 	j.mu.Lock()
 	job := j.jobs[id]
@@ -174,8 +196,8 @@ func (j *envJobs) forget(id string) {
 	j.mu.Unlock()
 }
 
-func (j *envJobs) execTool() Tool {
-	return Tool{
+func (j *envJobs) execTool() axon.Tool {
+	return axon.Tool{
 		Name:        "env_exec",
 		Description: "env_exec(env, command) → runs on that machine in this same project (shared: no copying needed) → output (or job id)",
 		Schema: map[string]any{
@@ -197,7 +219,7 @@ func (j *envJobs) execTool() Tool {
 				return "", err
 			}
 			id, _ := j.start(a.Env, a.Command, a.Dir, a.Timeout)
-			out, err := j.wait(ctx, id, EnvExecWait)
+			out, err := j.wait(ctx, id, ExecWait)
 			if ctx.Err() != nil {
 				_, _ = j.stop(id) // the caller never learned its id
 			}
@@ -206,8 +228,8 @@ func (j *envJobs) execTool() Tool {
 	}
 }
 
-func (j *envJobs) outputTool() Tool {
-	return Tool{
+func (j *envJobs) outputTool() axon.Tool {
+	return axon.Tool{
 		Name:        "env_output",
 		Description: "env_output(job, stop?) → output",
 		Schema: map[string]any{

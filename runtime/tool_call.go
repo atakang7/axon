@@ -44,7 +44,6 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 
 	began := time.Now()
 	out, err := t.Fn(a.toolContext(ctx, tc), input)
-	a.noteEnvResult(name, err)
 	obsOut := out
 	if err != nil && obsOut == "" {
 		obsOut = err.Error()

@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/env/client"
-	axon "github.com/atakang7/axon/v2/runtime"
+	envtools "github.com/atakang7/axon/v2/env/tools"
 )
 
 func TestEnvDaemonExecFetchAndAuth(t *testing.T) {
@@ -44,7 +44,7 @@ func TestEnvDaemonExecFetchAndAuth(t *testing.T) {
 	if got, _ := os.ReadFile(filepath.Join(local, "docs", "spec.txt")); err != nil || n != 5 || string(got) != "hello" {
 		t.Fatalf("fetch: %d %v %q", n, err, got)
 	}
-	tool := axon.EnvTools(e)[1]
+	tool := envtools.Tools(e)[1]
 	args, _ := json.Marshal(map[string]any{"env": "box", "command": "echo tool", "dir": t.TempDir()})
 	if res, err := tool.Fn(ctx, args); err != nil || !strings.Contains(res, "[box exit 0]") {
 		t.Fatalf("tool: %q %v", res, err)

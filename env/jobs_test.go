@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/env/client"
+	envtools "github.com/atakang7/axon/v2/env/tools"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
 
@@ -33,10 +34,10 @@ func TestEnvExecSlowCommandBecomesAJob(t *testing.T) {
 	d := &Daemon{Name: "box", Folder: t.TempDir()}
 	srv := httptest.NewServer(d.Handler())
 	defer srv.Close()
-	tools := axon.EnvTools(&client.Envs{Addrs: []string{strings.TrimPrefix(srv.URL, "http://")}})
-	old := axon.EnvExecWait
-	axon.EnvExecWait = 50 * time.Millisecond
-	defer func() { axon.EnvExecWait = old }()
+	tools := envtools.Tools(&client.Envs{Addrs: []string{strings.TrimPrefix(srv.URL, "http://")}})
+	old := envtools.ExecWait
+	envtools.ExecWait = 50 * time.Millisecond
+	defer func() { envtools.ExecWait = old }()
 
 	call := func(tool axon.Tool, args map[string]any) string {
 		raw, _ := json.Marshal(args)
@@ -73,7 +74,7 @@ func TestAnInterruptedEnvExecEndsItsCommand(t *testing.T) {
 	d := &Daemon{Name: "box", Folder: dir}
 	srv := httptest.NewServer(d.Handler())
 	defer srv.Close()
-	tools := axon.EnvTools(&client.Envs{Addrs: []string{strings.TrimPrefix(srv.URL, "http://")}})
+	tools := envtools.Tools(&client.Envs{Addrs: []string{strings.TrimPrefix(srv.URL, "http://")}})
 	begun, late := filepath.Join(dir, "begun"), filepath.Join(dir, "late")
 	raw, _ := json.Marshal(map[string]any{"env": "box", "command": fmt.Sprintf(
 		`python -c "import time; open(r'%s','w'); time.sleep(1.5); open(r'%s','w')"`, begun, late)})

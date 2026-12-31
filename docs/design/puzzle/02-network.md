@@ -38,3 +38,7 @@ a file copy and a background job on a second device.
 ## Leave alone
 
 What the daemon does, and how machines find each other. Those are later pieces.
+
+## Learned
+
+`runtime/mcp.go` was also quietly importing `env/node` just for `BoundedBuffer`, so moving device tools out to `env/tools` (`package envtools`) and replacing that helper locally cut the last `env/*` dependency out of `runtime`. Keeping the `env_*` consecutive-failure breaker inside `env/tools` instead of the runtime loop also keeps `env/client` free of any `runtime` import (satisfying `env/boundaries_test.go`).

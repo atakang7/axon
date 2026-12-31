@@ -13,7 +13,7 @@ import (
 	"github.com/atakang7/axon/v2/env/client"
 	"github.com/atakang7/axon/v2/env/control"
 	"github.com/atakang7/axon/v2/env/runner"
-	"github.com/atakang7/axon/v2/plug/tailscale"
+	envtools "github.com/atakang7/axon/v2/env/tools"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
 
@@ -105,8 +105,9 @@ func newControlWorkerFactory(baseFolder string) control.WorkerFactory {
 
 		dir := runner.WorkDir(baseFolder, spec)
 		h := &controlAgentHandle{}
+		envs := discoverEnvs(dir)
 
-		cfg.SystemPrompt += whereHint() + fmt.Sprintf(
+		cfg.SystemPrompt += whereHint(dir, envs) + fmt.Sprintf(
 			"\n\n[WorkCard Protocol] When you finish a milestone, have a screenshot/preview URL to show, or need a decision from the user, POST a WorkCard to http://%s/v1/cards as JSON: {\"agent_id\":%q,\"project\":%q,\"kind\":\"review|decision|done|error\",\"headline\":\"...\",\"summary\":\"...\",\"artifacts\":[{\"type\":\"image|url|file\",\"path\":\"...\",\"href\":\"...\",\"caption\":\"...\"}],\"question\":\"...\"}. It reaches the user at once, through Voice and their editor.",
 			client.LocalAddr(), spec.Name, spec.Project,
 		)
@@ -119,8 +120,8 @@ func newControlWorkerFactory(baseFolder string) control.WorkerFactory {
 			SystemPrompt:  cfg.SystemPrompt,
 			ResultNote:    modeResultNote,
 			Cwd:           dir,
+			Tools:         envtools.Tools(envs),
 			MCPServers:    servers,
-			TrustPeer:     tailscale.IsPeer,
 			OnEvent:       h.handleEvent,
 			OnActivity:    announce(),
 			Settings:      settings,

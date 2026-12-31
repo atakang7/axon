@@ -9,10 +9,6 @@ import (
 	"sync"
 )
 
-// envFailCap is how many env_* calls may fail in a row before the next one is
-// refused: an unreachable env does not come back by being asked again.
-const envFailCap = 3
-
 // placeholderContent matches the summary history shows in place of a written
 // file's content; a model that copies it would write the summary to disk.
 var placeholderContent = regexp.MustCompile(`^\s*\[\d+ characters( written|\])`)
@@ -30,22 +26,7 @@ func (a *Agent) guardCall(tc ToolCall, input json.RawMessage) (Msg, bool) {
 			}
 		}
 	}
-	if strings.HasPrefix(tc.Function.Name, "env_") && a.envFails.Load() >= envFailCap {
-		a.envFails.Add(-1) // let one probe through next time
-		return fail(fmt.Sprintf("not run: env calls failed %d times in a row. Stop retrying; work in the local workspace or tell the user the env is down.", envFailCap))
-	}
 	return Msg{}, false
-}
-
-func (a *Agent) noteEnvResult(name string, err error) {
-	if !strings.HasPrefix(name, "env_") {
-		return
-	}
-	if err != nil {
-		a.envFails.Add(1)
-	} else {
-		a.envFails.Store(0)
-	}
 }
 
 // repeatLimit is how many identical calls in a row may return the same

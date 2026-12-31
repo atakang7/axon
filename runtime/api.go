@@ -81,10 +81,6 @@ type Config struct {
 
 	MCPServers []MCPServer
 
-	// TrustPeer reports whether the private network vouches for a machine that
-	// env_exec only discovered. See client.Envs.TrustPeer.
-	TrustPeer func(ctx context.Context, addr string) bool
-
 	Settings Settings
 
 	// MaxIterations bounds how many model calls one Step may make before the

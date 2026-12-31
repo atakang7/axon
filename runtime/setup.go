@@ -7,8 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-
-	"github.com/atakang7/axon/v2/env/client"
 )
 
 // New constructs an Agent. Built-in tools are always present; cfg.Tools
@@ -40,7 +38,7 @@ func New(cfg Config) (*Agent, error) {
 	shells := NewBackgroundShellsAt(settings.Session.BackgroundLogDir(os.Getpid()))
 	limits := settings.Tools.limits()
 
-	mcpClients, found, err := startToolSources(cfg.MCPServers, sess.Cwd, cfg.TrustPeer)
+	mcpClients, found, err := startToolSources(cfg.MCPServers)
 	if err != nil {
 		return nil, err
 	}
@@ -99,17 +97,15 @@ func New(cfg Config) (*Agent, error) {
 	return a, nil
 }
 
-// startToolSources starts the MCP servers and looks for envs, together: each is
-// a process or a network probe, and in a row they cost their sum. It returns
+// startToolSources starts the configured MCP servers in parallel and returns
 // the tools they offer. When a server fails, those that started are closed.
-func startToolSources(servers []MCPServer, cwd string, trustPeer func(context.Context, string) bool) ([]*mcpClient, []Tool, error) {
+func startToolSources(servers []MCPServer) ([]*mcpClient, []Tool, error) {
 	type started struct {
 		client *mcpClient
 		tools  []Tool
 		err    error
 	}
 	starts := make([]started, len(servers))
-	var envs *client.Envs
 	var wg sync.WaitGroup
 	for i, server := range servers {
 		wg.Go(func() {
@@ -117,7 +113,6 @@ func startToolSources(servers []MCPServer, cwd string, trustPeer func(context.Co
 			starts[i] = started{c, t, err}
 		})
 	}
-	wg.Go(func() { envs = client.Find(context.Background(), cwd) })
 	wg.Wait()
 
 	var clients []*mcpClient
@@ -136,10 +131,6 @@ func startToolSources(servers []MCPServer, cwd string, trustPeer func(context.Co
 	if failed != nil {
 		closeMCP(clients)
 		return nil, nil, failed
-	}
-	if envs != nil {
-		envs.TrustPeer = trustPeer
-		tools = append(tools, EnvTools(envs)...)
 	}
 	return clients, tools, nil
 }

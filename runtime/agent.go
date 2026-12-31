@@ -21,8 +21,6 @@ type Agent struct {
 	// activity is what onActivity is told; see activity.go.
 	activity   activityState
 	onActivity func(Activity)
-	// envFails counts env_* calls that failed in a row; see tool_guards.go.
-	envFails atomic.Int32
 	// resultNote is appended to every tool result (Config.ResultNote).
 	resultNote string
 	tools      []Tool
