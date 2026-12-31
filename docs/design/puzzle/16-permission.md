@@ -1,0 +1,60 @@
+# 16 Free, ask or never
+
+## Why
+
+A key says who you are. It doesn't say what you may do here. Those are two questions
+and they need two answers.
+
+The agent's manifest says what it would like. The machine's manifest says what this
+machine lets anybody do. Both have to agree, and **the machine being used has the last
+word**, because it is the one that gets hurt.
+
+A machine has only three answers:
+
+- **free**: do it.
+- **ask**: the question comes to you.
+- **never**: no, and nobody is bothered.
+
+Anything not written counts as *ask*. So a new kind of danger that nobody thought of
+ends up as a question, and not as an open door.
+
+An agent that works on another machine carries a **pass**: who it is, for which job,
+what it may do, where, for ten minutes, signed by its machine. If a pass is stolen it
+is soon worthless, and it never opened more than that one job.
+
+One mix is dangerous even when each part is harmless: reading strangers' text, seeing
+private data and acting on the outside world. An agent that has all three has to ask
+you, as in Meta's
+[Rule of Two](https://ai.meta.com/blog/practical-ai-agent-security/). Your real Chrome is
+all three in one, because you are signed in there. That is why it asks.
+
+## What we turned down
+
+- **A role system.** Two short manifests and three words cover everything we need.
+- **Handing on a yes.** A yes you gave one agent doesn't travel to another agent it
+  calls. That is how a harmless helper becomes a way around you.
+- **Asking about everything.** People stop reading. We ask about what would hurt.
+
+## True when it's done
+
+- The daemon of the machine being used makes the decision, whatever the caller says
+  about itself.
+- A yes is *once*, and lives on the pass, or *always*, and becomes a new signed
+  version of the manifest. There is no third kind.
+- The question says in plain words who wants to do what, and where. It reaches a
+  window that may approve. If there is none, it shows on the machine itself.
+- No answer means no.
+- An agent can neither answer its own question nor another agent's.
+- Each decision is in the trace.
+
+## Prove it
+
+- Use a pass after its ten minutes, on another machine and for another job. All three
+  are refused.
+- Let a helper with few rights ask a stronger agent to do something. You are asked,
+  and the question names both.
+- Do something that no manifest mentions. It asks.
+
+## Leave alone
+
+What is free by default. The internet is, and that was decided on purpose.

@@ -19,6 +19,9 @@ Run `go test -race ./...`. Tests run against real files and real processes in `t
 
 ## Philosophy
 
+Before changing how the parts fit together, read [the Axon puzzle](docs/design/puzzle/README.md):
+where Axon is going, why, and which piece is next.
+
 **Minimalism is paramount.** axon is intentionally small and focused. Before adding anything, ask:
 - Is this truly essential to the core experience?
 - Could this be done by the user (or the agent) instead of being built‑in?
