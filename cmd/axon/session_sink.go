@@ -3,16 +3,15 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"os/exec"
-
 	"fmt"
-	"github.com/atakang7/axon/v2/coding/config"
 	"os"
+	"os/exec"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/atakang7/axon/v2/coding/config"
 	"github.com/atakang7/axon/v2/internal/proctree"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
@@ -105,6 +104,18 @@ func (s *sessionSyncer) close(extra map[string][]byte) {
 	if len(files) > 0 {
 		handOff(s.sink, files)
 	}
+}
+
+// closeRun ends an agent's run: its tools stop, the session is released, and
+// the record is left in the sink. stopLive is nil when the session was never
+// locked.
+func closeRun(l launch, agent *axon.Agent, stopLive func(map[string][]byte), start time.Time, runErr error) {
+	agent.Close()
+	final := map[string][]byte{}
+	if stopLive != nil {
+		stopLive(final)
+	}
+	finishRun(l.cfg, l.settings, agent.SessionPath(), start, runErr, final)
 }
 
 // finishRun leaves the run's Record and its session file in the configured

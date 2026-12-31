@@ -573,3 +573,20 @@ func atomicSwapBinary(exePath, candidatePath string) error {
 	_ = os.Remove(backup) // best-effort; on Windows may stay until next startup cleanupOldBinary()
 	return nil
 }
+
+// checkDaemonUpdate installs a newer release for the env daemon, and reports
+// the binary to restart into and whether it changed.
+func checkDaemonUpdate(ctx context.Context) (string, bool) {
+	path, err := executable()
+	if err != nil || path == "" || held() {
+		return "", false
+	}
+	msg, _ := performUpdate(ctx, updateOptions{
+		APIURL:        releaseAPIURL(),
+		CurrentVer:    version,
+		ExePath:       path,
+		StatePath:     defaultUpdateStatePath(),
+		SkipModelTest: true,
+	})
+	return path, strings.HasPrefix(msg, updatedPrefix)
+}

@@ -78,7 +78,7 @@ func TestACPIntegrationLifecycleAndCancel(t *testing.T) {
 	go func() {
 		defer wg.Done()
 		defer outW.Close()
-		serverErr = runACPWithIO(ctx, inR, outW, cfg, settings, model, sideModels{}, nil)
+		serverErr = runACPWithIO(ctx, inR, outW, launch{cfg: cfg, settings: settings, model: model})
 	}()
 
 	// Collect all JSON lines emitted by ACP server

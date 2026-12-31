@@ -1,0 +1,168 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"runtime"
+	"strings"
+	"time"
+
+	"github.com/atakang7/axon/v2/coding/browser"
+	"github.com/atakang7/axon/v2/coding/config"
+	axon "github.com/atakang7/axon/v2/runtime"
+)
+
+// newAgent constructs the runtime. Every mode goes through here so they cannot
+// drift into configuring the agent differently; what legitimately differs
+// between them is passed in.
+func newAgent(l launch, onEvent func(context.Context, axon.Event), maxIterations int) (*axon.Agent, error) {
+	prompt := l.cfg.SystemPrompt + whereHint()
+	servers, hints := toolServers(l.cfg.MCPServers)
+	prompt += hints
+
+	return axon.New(axon.Config{
+		Model:         l.model,
+		SystemPrompt:  prompt,
+		ResultNote:    modeResultNote,
+		MCPServers:    servers,
+		OnEvent:       onEvent,
+		Settings:      l.settings,
+		Pruner:        l.side.pruner,
+		Explorers:     l.side.explorers,
+		MaxIterations: maxIterations,
+		// The same model that answers turns also names them. A title request
+		// is one cheap, tool-free call on turn 1; a dedicated model is not
+		// worth a second config knob. If the call fails, axon falls back to
+		// the deterministic truncation, so this can never break a turn.
+		TitleModel: l.model,
+	})
+}
+
+// toolServers are the MCP servers an agent gets — the configured ones, plus
+// browser and brother when they are on and not configured by hand — and what
+// its prompt has to say about them.
+func toolServers(configured []config.MCPServer) (servers []axon.MCPServer, hints string) {
+	for _, s := range configured {
+		servers = append(servers, axon.MCPServer{Command: s.Command, Args: s.Args, Env: s.Env, IsolateEnv: s.IsolateEnv})
+	}
+	// One id per agent: its Chrome tabs are owned and labelled by it, so two
+	// agents in one folder never share brother, council or browser tabs.
+	agentEnv := "AXON_AGENT_ID=" + browser.NewAgentTag()
+	attach := func(s *config.MCPServer, env ...string) {
+		servers = append(servers, axon.MCPServer{Command: s.Command, Args: s.Args, Env: append(s.Env, env...), IsolateEnv: s.IsolateEnv})
+	}
+	prefs := loadModelPrefs()
+
+	if browser.HasConfiguredBrowserMCP(configured) {
+		hints += browser.SystemHint
+	} else if browser.Enabled(prefs.Browser) {
+		if srv := browser.PickServer(); srv != nil {
+			attach(srv, agentEnv)
+			hints += browser.Hint()
+		}
+	}
+
+	council := "\n\n" + config.TeamRules + browser.MentorSystemHint(prefs.Maximizer)
+	if browser.HasConfiguredMentorMCP(configured) {
+		return servers, hints + council
+	}
+	// Brother is off unless AXON_BROTHER=1: the agent works alone and its
+	// prompt never mentions brother; the bridge is a hook to plug back in.
+	if os.Getenv("AXON_BROTHER") != "1" {
+		return servers, hints
+	}
+	// Brother is attached whenever it is reachable; the council switch
+	// only decides whether council comes with it.
+	cwd, _ := os.Getwd()
+	srv := browser.DiscoverMentorServer(cwd)
+	switch {
+	case srv == nil:
+	case mentorEnabled(prefs):
+		attach(srv, agentEnv)
+		hints += council
+	default:
+		attach(srv, agentEnv, "AXON_COUNCIL=0")
+		hints += browser.BrotherOnlyHint
+	}
+	return servers, hints
+}
+
+func mentorEnabled(prefs modelPrefs) bool { return browser.MentorEnabled(prefs.Mentor) }
+
+// whereHint tells the model where each tool runs. Every machine and Chrome is
+// named by what it advertises itself: daemons by /status, Chromes by their hub.
+func whereHint() string {
+	host, _ := os.Hostname()
+	wd, _ := os.Getwd()
+	ctx, cancel := context.WithTimeout(context.Background(), 600*time.Millisecond)
+	defer cancel()
+	var self axon.EnvStatus
+	var others []axon.EnvStatus
+	if e := axon.FindEnvs(ctx, wd); e != nil {
+		if st, ok := e.Self(ctx); ok {
+			self, host = st, st.Name
+		}
+		for _, st := range e.Discover(ctx) {
+			if st.Name != self.Name {
+				others = append(others, st)
+			}
+		}
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "\n\nWhere things run:\n- You are on %s (%s). Your folder is %s.\n- bash, file tools and screenshot run here. screenshot can open this machine's localhost.", host, runtime.GOOS, wd)
+	if runtime.GOOS == "windows" {
+		// The exec tool prefers Git Bash and falls back to PowerShell; telling
+		// the model the wrong one made it write oracles that could not run.
+		fmt.Fprintf(&b, "\n- Shell: %s. Use python, not python3.", axon.ShellName())
+	}
+	for _, st := range others {
+		fmt.Fprintf(&b, "\n- Machine %q (%s) has %s. Its folder is %s. Run commands there with env_exec env=%q.", st.Name, st.OS, strings.Join(st.Has, ", "), st.Folder, st.Name)
+		if st.Mount != "" {
+			fmt.Fprintf(&b, " It sees this workspace at %s.", st.Mount)
+		}
+	}
+	if len(others) > 0 {
+		b.WriteString("\n- The workspace is shared: env_exec runs in the same project files there, and what it writes is here when it returns. Never copy project files between machines; env_put and env_fetch are only for files outside the workspace.")
+	}
+	b.WriteString(browser.ChromeLines(ctx, host))
+	return b.String()
+}
+
+// fanOut combines event sinks into the single func axon.Config.OnEvent
+// accepts. Every sink sees every event, in order, on the same goroutine —
+// that goroutine is always the turn's own, so none of them may block.
+func fanOut(sinks ...func(context.Context, axon.Event)) func(context.Context, axon.Event) {
+	return func(ctx context.Context, e axon.Event) {
+		for _, sink := range sinks {
+			sink(ctx, e)
+		}
+	}
+}
+
+// maxIterationsOnce bounds how many model calls a single non-interactive run
+// may make.
+//
+// Interactive sessions are deliberately unbounded: a human is watching and
+// Ctrl-C ends a turn that has lost its way. -prompt has neither. Without a
+// bound, a model that keeps calling tools and never answers spends the user's
+// budget until something else kills the process, which is the failure mode
+// axon.Config.MaxIterations exists to prevent and which every unattended
+// embedder is told to guard against.
+//
+// The number is chosen to be far above any real task — traced runs of a
+// multi-file feature settle around a dozen calls — so reaching it means the
+// loop is stuck, not that the work was large. Counted browser goals ("apply
+// to 20") legitimately need ~8 calls per item, so the default leaves room for
+// them; AXON_MAX_ITERATIONS overrides it.
+var maxIterationsOnce = maxIterationsFromEnv()
+
+func maxIterationsFromEnv() int {
+	for _, k := range []string{"AXON_MAX_ITERATIONS"} {
+		var n int
+		if _, err := fmt.Sscanf(os.Getenv(k), "%d", &n); err == nil && n > 0 {
+			return n
+		}
+	}
+	return 400
+}

@@ -15,9 +15,6 @@ import (
 	"syscall"
 
 	axon "github.com/atakang7/axon/v2/runtime"
-
-	"github.com/atakang7/axon/v2/coding/config"
-	"github.com/atakang7/axon/v2/coding/ui"
 )
 
 // Axon speaks the stable ACP v1 subset Setpoint and editors need directly
@@ -64,12 +61,8 @@ type acpSession struct {
 }
 
 type acpServer struct {
-	cfg      config.Config
-	settings axon.Settings
-	model    axon.Model
-	side     sideModels
-	trace    *ui.TraceLog
-	out      io.Writer
+	launch
+	out io.Writer
 
 	writeMu   sync.Mutex
 	sessionMu sync.Mutex
@@ -77,19 +70,15 @@ type acpServer struct {
 	nextID    atomic.Uint64
 }
 
-func runACP(cfg config.Config, settings axon.Settings, model axon.Model, side sideModels, trace *ui.TraceLog) error {
+func runACP(l launch) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
-	return runACPWithIO(ctx, os.Stdin, os.Stdout, cfg, settings, model, side, trace)
+	return runACPWithIO(ctx, os.Stdin, os.Stdout, l)
 }
 
-func runACPWithIO(ctx context.Context, in io.Reader, out io.Writer, cfg config.Config, settings axon.Settings, model axon.Model, side sideModels, trace *ui.TraceLog) error {
+func runACPWithIO(ctx context.Context, in io.Reader, out io.Writer, l launch) error {
 	s := &acpServer{
-		cfg:      cfg,
-		settings: settings,
-		model:    model,
-		side:     side,
-		trace:    trace,
+		launch:   l,
 		out:      out,
 		sessions: make(map[string]*acpSession),
 	}
@@ -174,7 +163,7 @@ func (s *acpServer) handle(ctx context.Context, req acpRequest) (any, *acpRPCErr
 		sid := fmt.Sprintf("axon-%d", s.nextID.Add(1))
 		sess := &acpSession{}
 		emit := fanOut(s.eventSink(sid, sess), s.trace.Emit)
-		agent, err := newAgent(s.cfg, s.settings, s.model, s.side, emit, maxIterationsOnce)
+		agent, err := newAgent(s.launch, emit, maxIterationsOnce)
 		if err != nil {
 			return nil, internalError(err)
 		}

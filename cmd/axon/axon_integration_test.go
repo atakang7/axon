@@ -208,7 +208,7 @@ func TestEditorBridgeEndToEndNDJSON(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		done <- runEditorBridgeWithIO(inR, outW, cfg, settings, model, sideModels{}, nil)
+		done <- runEditorBridgeWithIO(inR, outW, launch{cfg: cfg, settings: settings, model: model})
 		_ = outW.Close()
 	}()
 	t.Cleanup(func() {

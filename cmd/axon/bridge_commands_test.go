@@ -67,7 +67,7 @@ func startBridge(t *testing.T, cfg config.Config, settings axon.Settings, side s
 	outR, outW := io.Pipe()
 	b := &bridgeTest{t: t, in: inW, msgs: make(chan map[string]any, 1024), done: make(chan error, 1)}
 	go func() {
-		b.done <- runEditorBridgeWithIO(inR, outW, cfg, settings, model, side, trace)
+		b.done <- runEditorBridgeWithIO(inR, outW, launch{cfg: cfg, settings: settings, model: model, side: side, trace: trace})
 		_ = outW.Close()
 	}()
 	go func() {
@@ -337,7 +337,7 @@ func TestEditorBridgeAgentStartFailure(t *testing.T) {
 	cfg, settings := bridgeSettings(t, e)
 	cfg.MCPServers = []config.MCPServer{{Command: filepath.Join(e.root, "nope")}}
 	model, _ := settings.NewClient("fake", "m1")
-	if err := runEditorBridgeWithIO(strings.NewReader(""), io.Discard, cfg, settings, model, sideModels{}, nil); err == nil {
+	if err := runEditorBridgeWithIO(strings.NewReader(""), io.Discard, launch{cfg: cfg, settings: settings, model: model}); err == nil {
 		t.Error("an agent that cannot start must fail the bridge")
 	}
 }

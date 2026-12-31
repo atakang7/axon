@@ -22,7 +22,7 @@ func newTestACPServer(t *testing.T, e *cliEnv, out *bytes.Buffer) *acpServer {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &acpServer{cfg: cfg, settings: settings, model: model, sessions: map[string]*acpSession{}}
+	s := &acpServer{launch: launch{cfg: cfg, settings: settings, model: model}, sessions: map[string]*acpSession{}}
 	if out != nil {
 		s.out = out
 	}
@@ -152,19 +152,19 @@ func TestACPServeLoopEdges(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	var out bytes.Buffer
-	if err := runACPWithIO(ctx, strings.NewReader("{}\n"), &out, cfg, settings, model, sideModels{}, nil); err != nil {
+	if err := runACPWithIO(ctx, strings.NewReader("{}\n"), &out, launch{cfg: cfg, settings: settings, model: model}); err != nil {
 		t.Errorf("cancelled loop = %v", err)
 	}
 
 	// A read error is reported.
-	if err := runACPWithIO(context.Background(), iotest.ErrReader(errors.New("pipe")), &out, cfg, settings, model, sideModels{}, nil); err == nil || !strings.Contains(err.Error(), "acp stdin") {
+	if err := runACPWithIO(context.Background(), iotest.ErrReader(errors.New("pipe")), &out, launch{cfg: cfg, settings: settings, model: model}); err == nil || !strings.Contains(err.Error(), "acp stdin") {
 		t.Errorf("read error = %v", err)
 	}
 
 	// Sessions still open at EOF are closed.
 	in := `{"jsonrpc":"2.0","id":1,"method":"session/new","params":{}}` + "\n"
 	out.Reset()
-	if err := runACPWithIO(context.Background(), strings.NewReader(in), &out, cfg, settings, model, sideModels{}, nil); err != nil {
+	if err := runACPWithIO(context.Background(), strings.NewReader(in), &out, launch{cfg: cfg, settings: settings, model: model}); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out.String(), "sessionId") {
