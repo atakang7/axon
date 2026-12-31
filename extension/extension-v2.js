@@ -1,13 +1,18 @@
 const childProcess = require("child_process");
 const crypto = require("crypto");
-const { IMAGE_EXTENSIONS, MAX_IMAGE_BYTES, MAX_TOOL_IMAGES, NOT_VISUAL, SAVED_IMAGE, WRITE_TOOLS, addToolImages, appendReplyText, argImages, attachWriteEdits, buildMessageAttachments, changeForEvent, editPath, extractDirectionCheckpoint, inspectAttachmentPath, isImageExtension, isWriteTool, lineDelta, localPath, mimeForImage, parseArgs, readSessionHistory, resultImages, savedImages, sessionContent, splitAttachedFiles, toolFilePath, uid } = require("./media/session-history.js");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const vscode = require("vscode");
 
+const { MAX_IMAGE_BYTES, addToolImages, appendReplyText, argImages, buildMessageAttachments, editPath, extractDirectionCheckpoint, inspectAttachmentPath, isImageExtension, isWriteTool, mimeForImage, parseArgs, readSessionHistory, resultImages, savedImages, toolFilePath, uid } = require("./media/session-history.js");
 const { EventLedger } = require("./event-ledger");
-const micCapture = require("./mic-capture");
+const { configArgs, expandHome, onPath, resolveExecutable, shellQuote } = require("./axon-cli");
+const { cleanBrowserEnv, syncMentorBridgeScript } = require("./browser-bridge");
+const { Dictation } = require("./dictation");
+const { MAX_TOOL_STEPS, attachToolSteps, normalizeTool, normalizeUsage, pruneDetail, toolLabel } = require("./runtime-events");
+const { openTimemap } = require("./timemap");
+const { ANY_PATH, BROWSER_ACTIONS, IMAGE_PATH, OUTPUT_PATH, OUTPUT_TYPES, PARTIAL_DOWNLOAD, SAFE_TO_OPEN, addToolFiles, findPaths, mentionedPaths, readToolImage, sanitizeAttachmentName } = require("./tool-files");
 const { discoverClaudeToken } = require("./claude-token");
 const { Updater } = require("./updater");
 const feedback = require("./feedback");
@@ -175,7 +180,7 @@ function activate(context) {
     vscode.commands.registerCommand("axon.openSession", () => target()?.openSession()),
     vscode.commands.registerCommand("axon.openConfig", () => target()?.openConfig()),
     vscode.commands.registerCommand("axon.openTerminal", () => target()?.openTerminal()),
-    vscode.commands.registerCommand("axon.openTimemap", () => openTimemap(output))
+    vscode.commands.registerCommand("axon.openTimemap", () => openTimemap(vscode, output))
   );
 }
 
@@ -212,8 +217,12 @@ class AxonController {
     this.sessionPath = context.workspaceState.get(sessionKey(chatId), "");
     this.tracePath = context.workspaceState.get(traceKey(chatId), "");
     this.bridgeState = {};
-    this.dictationWs = undefined;
-    this.dictationMic = undefined;
+    this.dictation = new Dictation({
+      config: () => vscode.workspace.getConfiguration("axon"),
+      post: (message) => this.post(message),
+      log: (line) => this.output.appendLine(line),
+      showError: (message) => vscode.window.showErrorMessage(message)
+    });
     this.ledger = undefined;
     this.ledgerKey = "";
     this.eventTimer = undefined;
@@ -936,7 +945,7 @@ class AxonController {
       if (command === "/pruner" || command === "/explorer") return this.post({ type: "showControls", section: "context" });
       if (command === "/switch") return this.post({ type: "showChats" });
       if (command === "/trace") return await this.openTrace();
-      if (command === "/timemap") return await openTimemap(this.output);
+      if (command === "/timemap") return await openTimemap(vscode, this.output);
       if (command === "/config") return await this.openConfig();
       if (command === "/tui") return this.openTerminal();
       if (command === "/browser" || command === "/chrome") return await this.setupChromeExtension();
@@ -1381,105 +1390,6 @@ class AxonController {
     this.hydrate();
   }
 
-  // Dictation: reuse the Android Remote Workstation gateway's speech service.
-  // The gateway already owns the Claude voice token, the WebSocket relay and
-  // the PCM framing; Axon just opens a WS to it and pipes base64 16 kHz PCM
-  // chunks, the same protocol the phone app uses. Webviews are denied the
-  // mic, so where the host can record (Windows) it captures itself; elsewhere
-  // the webview captures and forwards chunks via dictationChunk messages.
-  gatewayUrl() {
-    const cfg = vscode.workspace.getConfiguration("axon");
-    return cfg.get("dictationGatewayUrl", "ws://127.0.0.1:8765");
-  }
-
-  gatewayToken() {
-    const cfg = vscode.workspace.getConfiguration("axon");
-    const explicit = cfg.get("dictationToken", "").trim();
-    if (explicit) return explicit;
-    try {
-      const fsLocal = require("fs");
-      const home = require("os").homedir();
-      const tokenFile = require("path").join(home, ".android-remote-workstation", "token");
-      return fsLocal.readFileSync(tokenFile, "utf8").trim();
-    } catch { return ""; }
-  }
-
-  async startDictation() {
-    // The gateway keeps the socket open after speech_final, so each dictation
-    // starts on a fresh connection rather than silently reusing a spent one.
-    if (this.dictationWs) { const old = this.dictationWs; this.dictationWs = undefined; try { old.close(); } catch {} }
-    this.stopHostMic();
-    const token = this.gatewayToken();
-    if (!token) { vscode.window.showErrorMessage("Axon: dictation gateway token not found. Configure axon.dictationToken or pair the Android Remote Workstation gateway."); this.post({ type: "dictationError", message: "no-token" }); return; }
-    this.post({ type: "dictationState", recording: false, disabled: true });
-    const WebSocketCtor = this.WebSocket || global.WebSocket || require("ws");
-    const ws = new WebSocketCtor(this.gatewayUrl());
-    this.dictationWs = ws;
-    ws.onopen = () => {
-      ws.send(JSON.stringify({ type: "auth", token }));
-      ws.send(JSON.stringify({ type: "speech_start", language: "en" }));
-    };
-    ws.onmessage = (event) => {
-      let d;
-      try { d = JSON.parse(typeof event.data === "string" ? event.data : event.data.toString()); } catch { return; }
-      if (d.type === "speech_ready") this.startHostMic(ws);
-      else if (d.type === "speech_partial") this.post({ type: "dictationPartial", text: d.text || "" });
-      else if (d.type === "speech_final") { this.post({ type: "dictationFinal", text: d.text || "" }); if (this.dictationWs === ws) this.dictationWs = undefined; try { ws.close(); } catch {} }
-      else if (d.type === "speech_error") this.dictationFailed(d.message || "speech error");
-    };
-    let failed = false;
-    ws.onerror = () => { failed = true; this.dictationFailed(`speech gateway unreachable at ${this.gatewayUrl()}`); };
-    ws.onclose = (event) => {
-      if (this.dictationWs !== ws && this.dictationWs) return; // superseded by a newer dictation
-      this.stopHostMic();
-      this.dictationWs = undefined;
-      if (!failed && event && event.code === 1008) this.dictationFailed(`gateway rejected the pairing token (${event.reason || "1008"})`);
-      else this.post({ type: "dictationState", recording: false, disabled: false });
-    };
-  }
-
-  startHostMic(ws) {
-    if (!micCapture.supported()) { this.post({ type: "dictationState", recording: true, disabled: false }); return; }
-    this.stopHostMic();
-    this.dictationMic = micCapture.startCapture({
-      spawn: childProcess.spawn,
-      onChunk: (b64) => { if (this.dictationWs === ws) this.forwardAudioChunk(b64); },
-      onReady: () => this.post({ type: "dictationState", recording: true, disabled: false, host: true }),
-      onError: (message) => { this.dictationMic = undefined; this.dictationFailed(`microphone: ${message}`); if (ws.readyState === 1) ws.send(JSON.stringify({ type: "speech_abort" })); },
-    });
-  }
-
-  stopHostMic() {
-    if (this.dictationMic) { this.dictationMic.stop(); this.dictationMic = undefined; }
-  }
-
-  dictationFailed(message) {
-    this.stopHostMic();
-    this.output.appendLine(`[dictation] ${message}`);
-    vscode.window.showErrorMessage(`Axon dictation: ${message}`);
-    this.post({ type: "dictationError", message });
-    this.post({ type: "dictationState", recording: false, disabled: false });
-  }
-
-  forwardAudioChunk(b64) {
-    if (!this.dictationWs || this.dictationWs.readyState !== 1) return;
-    this.dictationWs.send(JSON.stringify({ type: "speech_chunk", data: b64 }));
-  }
-
-  async stopDictation() {
-    const ws = this.dictationWs;
-    this.stopHostMic();
-    if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "speech_stop" }));
-    this.post({ type: "dictationState", recording: false, disabled: false });
-  }
-
-  async abortDictation() {
-    const ws = this.dictationWs;
-    this.stopHostMic();
-    if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "speech_abort" }));
-    this.post({ type: "dictationState", recording: false, disabled: false });
-  }
-
   async openToolPath(tool) {
     const args = parseArgs(tool.args);
     const candidate = args.path || args.file;
@@ -1638,10 +1548,10 @@ function bindWebview(controller, webview) {
         case "stopRuntime": return controller.stopRuntime();
         case "openToolPath": return await controller.openToolPath(message.tool || {});
         case "openDiff": return await controller.openDiff(message.path);
-        case "dictationStart": return await controller.startDictation();
-        case "dictationStop": return await controller.stopDictation();
-        case "dictationAbort": return await controller.abortDictation();
-        case "dictationChunk": return controller.forwardAudioChunk(message.data || "");
+        case "dictationStart": return await controller.dictation.start();
+        case "dictationStop": return await controller.dictation.stop();
+        case "dictationAbort": return await controller.dictation.abort();
+        case "dictationChunk": return controller.dictation.forward(message.data || "");
         case "checkReleases": return void updater?.check();
         case "installRelease": return void updater?.install(String(message.tag || ""));
         case "skipRelease": return void updater?.skip();
@@ -1680,39 +1590,6 @@ ${js}
 </html>`;
 }
 
-const MAX_TOOL_STEPS = 200;
-
-function toolLabel(name) {
-  return name ? name.charAt(0).toUpperCase() + name.slice(1) : "Tool";
-}
-
-// The session log keeps calls and results, not the steps inside a call; the
-// event journal has them. Re-attach them so an Explore row still lists what
-// the explorer did after the turn ends or the chat is reopened.
-function attachToolSteps(messages, rows) {
-  const steps = new Map();
-  for (const row of rows) {
-    if (row.kind !== "tool_progress" || !row.text) continue;
-    const id = row.tool?.ID || row.tool?.id;
-    if (!id) continue;
-    if (!steps.has(id)) steps.set(id, []);
-    steps.get(id).push(row.text);
-  }
-  if (!steps.size) return;
-  for (const message of messages) {
-    for (const event of message.events || []) {
-      if (event.kind !== "tool" || !steps.has(event.id)) continue;
-      const rows = steps.get(event.id);
-      const texts = rows.filter((text) => !savedImages(text).length && !SAVED_FILE.test(text));
-      if (texts.length) event.steps = texts.slice(-MAX_TOOL_STEPS);
-      addToolImages(event, rows.flatMap(savedImages));
-      addToolFiles(event, rows.map((text) => SAVED_FILE.exec(text)?.[1]).filter(Boolean));
-    }
-  }
-}
-
-
-
 function lastEdit(edits) {
   return Array.isArray(edits) && edits.length ? edits[edits.length - 1] : undefined;
 }
@@ -1727,114 +1604,6 @@ function lastSessionEdit(sessionPath) {
   }
 }
 
-
-
-
-
-
-
-function normalizeTool(tool) {
-  return { id: tool.ID || tool.id || "", name: tool.Name || tool.name || "", args: tool.Args || tool.args || "", result: tool.Result || tool.result || "" };
-}
-
-function normalizeUsage(usage = {}) {
-  return {
-    prompt: usage.PromptTokens || usage.prompt_tokens || 0,
-    completion: usage.CompletionTokens || usage.completion_tokens || 0,
-    cost: usage.Cost || usage.cost || 0,
-    cached: usage.CachedTokens || usage.cached_tokens || 0
-  };
-}
-
-function pruneDetail(prune = {}) {
-  const before = prune.Before || prune.before || 0;
-  const after = prune.After || prune.after || 0;
-  const rejected = (prune.Rejected || prune.rejected || []).length;
-  const text = after ? `${before} to ${after} tokens` : before ? `${before} tokens` : "";
-  return rejected ? `${text}, ${rejected} rejected` : text;
-}
-
-
-
-function configArgs(config) {
-  const args = [];
-  const configPath = expandHome(config.get("configPath", ""));
-  if (configPath) args.push("-config", configPath);
-  // -1 means "not set here", so the flag is left off and axon falls back to
-  // axon.yaml, then to axon's model.context_limit. 0 is a real request for
-  // no ceiling at all and must be passed through.
-  const limit = Number(config.get("contextLimit", -1));
-  if (Number.isFinite(limit) && limit >= 0) args.push("-context-limit", String(Math.floor(limit)));
-  const mode = String(config.get("mode", "default") || "default");
-  if (mode !== "default") args.push("-mode", mode);
-  return args;
-}
-
-// resolveExecutable turns axon.executablePath into something spawnable. A
-// configured path that does not exist falls back to the usual install places
-// and PATH instead of failing every start with ENOENT; warn says so.
-function resolveExecutable(value, warn = () => {}) {
-  let expanded = expandHome(value || "axon");
-  if (process.platform === "win32" && !path.extname(expanded)) expanded += ".exe";
-  const hasDir = expanded.includes(path.sep) || expanded.includes("/");
-  if (hasDir && fs.existsSync(expanded)) return expanded;
-  const name = path.basename(expanded);
-  const realHome = process.env.SNAP_REAL_HOME || os.homedir();
-  const candidates = [path.join(realHome, ".local", "bin", name), path.join(realHome, "go", "bin", name)];
-  // The CLI was called axon before it moved into the axon repository; an
-  // existing axon install is used when no axon binary is found.
-  const legacy = name.replace(/^axon/, "axon");
-  const found = candidates.find(fs.existsSync) || onPath(name) ||
-    (legacy !== name ? [path.join(realHome, ".local", "bin", legacy), path.join(realHome, "go", "bin", legacy)].find(fs.existsSync) || onPath(legacy) : "");
-  if (hasDir) warn(found ? `axon.executablePath ${expanded} does not exist; using ${found}.` : `axon.executablePath ${expanded} does not exist and ${name} was not found on PATH.`);
-  return found || (hasDir ? expanded : name);
-}
-
-function onPath(name) {
-  for (const dir of (process.env.PATH || "").split(path.delimiter)) {
-    if (dir && fs.existsSync(path.join(dir, name))) return path.join(dir, name);
-  }
-  return "";
-}
-
-function expandHome(value, home = process.env.SNAP_REAL_HOME || os.homedir()) {
-  if (!value) return "";
-  return value === "~" ? home : value.startsWith("~/") ? path.join(home, value.slice(2)) : value;
-}
-
-// The timemap panel shows where active time and tokens went across every
-// trace. `axon timemap` builds a self-contained page; the panel shows it as is,
-// and running the command again rebuilds it from the latest traces.
-let timemapPanel;
-async function openTimemap(output) {
-  const config = vscode.workspace.getConfiguration("axon");
-  const executable = resolveExecutable(config.get("executablePath", "axon"), (message) => output?.appendLine(message));
-  const file = path.join(os.tmpdir(), "axon-timemap.html");
-  if (timemapPanel) timemapPanel.reveal();
-  else {
-    timemapPanel = vscode.window.createWebviewPanel("axon.timemap", "Axon Timemap", vscode.ViewColumn.Active, {
-      enableScripts: true, retainContextWhenHidden: true
-    });
-    timemapPanel.onDidDispose(() => { timemapPanel = undefined; });
-  }
-  const notice = (text) => `<!DOCTYPE html><html><body style="background:#0f1115;color:#c9d1d9;font:13px system-ui;padding:24px"><pre style="white-space:pre-wrap">${String(text).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c])}</pre></body></html>`;
-  timemapPanel.webview.html = notice("Reading traces…");
-  try {
-    await new Promise((resolve, reject) => {
-      childProcess.execFile(executable, ["timemap", "-days", "30", "-no-open", "-o", file], { windowsHide: true, timeout: 120000 },
-        (error, stdout, stderr) => error ? reject(new Error(String(stderr || error.message).trim())) : resolve());
-    });
-    if (timemapPanel) timemapPanel.webview.html = fs.readFileSync(file, "utf8");
-  } catch (error) {
-    output?.appendLine(`timemap: ${error.message}`);
-    if (timemapPanel) timemapPanel.webview.html = notice(`axon timemap failed (${executable}):
-
-${error.message}
-
-An axon binary older than the timemap command cannot build it; reinstall axon.`);
-  }
-}
-
 async function openPath(filePath, message) {
   if (!filePath || !fs.existsSync(filePath)) {
     vscode.window.showInformationMessage(message);
@@ -1844,144 +1613,11 @@ async function openPath(filePath, message) {
   await vscode.window.showTextDocument(doc, { preview: true });
 }
 
-function shellQuote(value) { if (process.platform === "win32") return "'" + String(value).replace(/'/g, "''") + "'"; return `'${String(value).replace(/'/g, `'"'"'`)}'`; }
 function languageForPath(filePath) {
   const extension = path.extname(filePath).slice(1).toLowerCase();
   return ({ js: "javascript", jsx: "javascriptreact", ts: "typescript", tsx: "typescriptreact", py: "python", go: "go", rs: "rust", json: "json", yaml: "yaml", yml: "yaml", md: "markdown", html: "html", css: "css", sh: "shellscript" })[extension] || "plaintext";
 }
 function errorMessage(error) { return error instanceof Error ? error.message : String(error); }
-
-
-
-
-function sanitizeAttachmentName(name, mime) {
-  const clean = path.basename(String(name || "")).replace(/[^a-zA-Z0-9._-]/g, "_");
-  if (clean && path.extname(clean)) return clean;
-  const ext = ({ "image/jpeg": ".jpg", "image/webp": ".webp", "image/gif": ".gif", "image/png": ".png" })[String(mime || "").toLowerCase()] || ".png";
-  return (clean || "pasted-image") + (String(mime || "").startsWith("image/") ? ext : "");
-}
-
-
-
-
-const IMAGE_PATH = /(?:(?<![A-Za-z])[A-Za-z]:[\\/]|\.{0,2}\/)?[^\s"'`<>|*?:()\[\]]+\.(?:png|jpe?g|webp|gif)\b/gi;
-
-// Files the agent produced or downloaded, shown as cards under its answer.
-const MAX_TOOL_FILES = 20;
-const SAVED_FILE = /^\[file saved to (.+)\]$/;
-const OUTPUT_EXT = "pdf|docx?|xlsx?|pptx?|odt|ods|odp|rtf|csv|tsv|parquet|sqlite|html?|md|epub|ics|svg|psd|zip|rar|7z|tar|gz|tgz|iso|exe|msi|apk|aab|dmg|deb|rpm|jar|whl|vsix|mp3|wav|m4a|flac|ogg|mp4|webm|mov|mkv|avi|ttf|otf|ipynb";
-const PATH_START = "(?:(?<![A-Za-z])[A-Za-z]:[\\\\/]|\\.{0,2}\\/|~\\/)?";
-const OUTPUT_TYPES = new RegExp(`\\.(?:${OUTPUT_EXT})$`, "i");
-const OUTPUT_PATH = new RegExp(`${PATH_START}[^\\s"'\`<>|*?:()\\[\\]]+\\.(?:${OUTPUT_EXT})\\b`, "gi");
-const ANY_PATH = new RegExp(`${PATH_START}[^\\s"'\`<>|*?:()\\[\\]]+\\.[A-Za-z0-9]{1,8}\\b`, "g");
-const SAFE_TO_OPEN = /\.(?:pdf|docx|xlsx|pptx|odt|ods|odp|rtf|csv|tsv|html?|md|txt|json|epub|ics|zip|rar|7z|tar|gz|tgz|mp3|wav|m4a|flac|ogg|mp4|webm|mov|mkv|avi|png|jpe?g|gif|webp)$/i;
-const PARTIAL_DOWNLOAD = /\.(?:crdownload|tmp|part|partial|download)$/i;
-const BROWSER_ACTIONS = new Set(["click", "batch", "new_page", "navigate_page", "press_key", "fill_form", "form_autopilot", "evaluate_script"]);
-
-// addToolFiles is addToolImages for any other file.
-function addToolFiles(event, paths, cwd, newerThan = 0, createdOnly = false) {
-  const added = [];
-  for (const raw of paths) {
-    if ((event.files || []).length >= MAX_TOOL_FILES) break;
-    const file = localPath(raw, cwd);
-    if (!file || /[\\/](?:node_modules|\.git)[\\/]/.test(file) || (event.files || []).some((known) => known.path === file)) continue;
-    try {
-      const stat = fs.statSync(file);
-      if (!stat.isFile() || !stat.size) continue;
-      // An unpacked or copied file keeps its old write time.
-      if ((createdOnly ? stat.birthtimeMs : Math.max(stat.mtimeMs, stat.birthtimeMs)) < newerThan) continue;
-      const item = { path: file, name: path.basename(file), size: stat.size, openable: SAFE_TO_OPEN.test(file) };
-      event.files = [...(event.files || []), item];
-      added.push(item);
-    } catch { /* not on disk */ }
-  }
-  return added;
-}
-
-
-// findPaths lists the local paths a text names, tried from each folder. Quoted
-// ones may hold spaces, and a URL stands for the file it would be saved as.
-function findPaths(text, pattern, folders) {
-  const found = new Set();
-  const quoted = [...text.matchAll(/(["'`])([^"'`\n]{1,400}\.[A-Za-z0-9]{1,8})\1/g)].map((match) => match[2])
-    .filter((value) => /\s/.test(value) && !value.includes("://") && new RegExp(pattern.source + "$", "i").test(value));
-  for (const raw of [...(text.match(pattern) || []).slice(0, 200), ...quoted]) {
-    const name = raw.startsWith("//") ? path.posix.basename(raw) : raw;
-    for (const folder of folders) { const file = localPath(name, folder); if (file) found.add(file); }
-  }
-  return [...found];
-}
-
-
-
-
-
-// Any file of a kind a call names, such as one a script in bash wrote. Only
-// worth showing when the call made it, so callers pass its start time.
-function mentionedPaths(event, cwd, pattern) {
-  if (NOT_VISUAL.has(event.name)) return [];
-  const command = String(parseArgs(event.args).command || "").slice(0, 20000);
-  const folders = [cwd || "."];
-  for (const match of command.matchAll(/(?:^|[;&|(\n])\s*(?:cd|Set-Location)\s+(?:"([^"]+)"|'([^']+)'|([^\s;&|)]+))/g)) {
-    const folder = localPath(match[1] || match[2] || match[3], folders[folders.length - 1]);
-    if (folder && folders.length < 5) folders.push(folder);
-  }
-  return findPaths(String(event.result || "").slice(0, 20000) + "\n" + command, pattern, folders);
-}
-
-function readToolImage(file) {
-  return isImageExtension(file) ? inspectAttachmentPath(file, true)?.preview || "" : "";
-}
-
-
-function syncMentorBridgeScript() {
-  const bundled = path.join(__dirname, "mentor-bridge.cjs");
-  const bundledExt = path.join(__dirname, "chrome-extension");
-  const realHome = process.env.SNAP_REAL_HOME || os.homedir();
-  const destDir = path.join(realHome, ".config", "axon");
-  const dest = path.join(destDir, "mentor-bridge.cjs");
-  const destExt = path.join(destDir, "chrome-extension");
-  try {
-    // Never downgrade: a newer copy installed by scripts/sync.ps1 wins over this bundle.
-    const ver = (dir) => { try { return JSON.parse(fs.readFileSync(path.join(dir, "manifest.json"), "utf8")).version.split(".").map(Number); } catch { return [0]; } };
-    const older = (a, b) => { for (let i = 0; i < Math.max(a.length, b.length); i++) { if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) < (b[i] || 0); } return false; };
-    if (fs.existsSync(bundledExt) && !older(ver(bundledExt), ver(destExt))) {
-      fs.mkdirSync(destExt, { recursive: true });
-      for (const file of fs.readdirSync(bundledExt)) {
-        const s = path.join(bundledExt, file);
-        const d = path.join(destExt, file);
-        if (fs.statSync(s).isFile()) {
-          const buf = fs.readFileSync(s);
-          if (!fs.existsSync(d) || !fs.readFileSync(d).equals(buf)) fs.writeFileSync(d, buf);
-        }
-      }
-    }
-    if (fs.existsSync(bundled)) {
-      fs.mkdirSync(destDir, { recursive: true });
-      const srcBuf = fs.readFileSync(bundled);
-      if (!fs.existsSync(dest) || (!fs.readFileSync(dest).equals(srcBuf) && fs.statSync(bundled).mtimeMs >= fs.statSync(dest).mtimeMs)) {
-        fs.writeFileSync(dest, srcBuf);
-      }
-      return dest;
-    }
-  } catch { /* fallback to bundled */ }
-  return bundled;
-}
-
-function cleanBrowserEnv() {
-  const ALLOWED = new Set([
-    "PATH", "PATHEXT", "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH",
-    "APPDATA", "LOCALAPPDATA", "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMDATA",
-    "SYSTEMROOT", "WINDIR", "COMSPEC", "TEMP", "TMP", "TMPDIR",
-    "DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_CACHE_HOME",
-    "DBUS_SESSION_BUS_ADDRESS", "LANG", "LC_ALL", "TERM", "USER", "LOGNAME", "OS"
-  ]);
-  const out = {};
-  for (const [k, v] of Object.entries(process.env)) {
-    if (ALLOWED.has(k.toUpperCase()) && v !== undefined) out[k] = v;
-  }
-  return out;
-}
 
 function inferModelVision(model) {
   const base = String(model || "").trim().toLowerCase().split(":")[0];

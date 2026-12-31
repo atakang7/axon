@@ -3,6 +3,7 @@ const assert=require('node:assert/strict');
 const { EventEmitter }=require('node:events');
 const { PassThrough }=require('node:stream');
 const { load }=require('./harness.cjs');
+const { Dictation }=require('../dictation');
 function controller(overrides={}) {
   const vscode={workspace:{workspaceFolders:[],getConfiguration:()=>({get:(key,fallback)=>fallback})}};
   const { AxonController }=load(vscode,overrides);
@@ -122,17 +123,16 @@ test('model catalog and endpoint requests retain the selected provider',async()=
   c.dispose();
 });
 test('each dictation opens a fresh gateway connection, even after a final result',async()=>{
-  const c=controller();const posts=[];c.post=m=>posts.push(m);c.gatewayToken=()=>'token';c.startHostMic=()=>{};
-  const sockets=[];c.WebSocket=class{constructor(){this.sent=[];this.readyState=1;sockets.push(this);}send(m){this.sent.push(JSON.parse(m));}close(){this.readyState=3;this.onclose?.({code:1000});}};
-  await c.startDictation();const first=sockets[0];first.onopen();
+    const posts=[];const sockets=[];class FakeSocket{constructor(){this.sent=[];this.readyState=1;sockets.push(this);}send(m){this.sent.push(JSON.parse(m));}close(){this.readyState=3;this.onclose?.({code:1000});}}
+  const d=new Dictation({config:()=>({get:(k,f)=>k==='dictationToken'?'token':f}),post:m=>posts.push(m),log(){},showError(){},WebSocket:FakeSocket});d.startHostMic=()=>{};
+  await d.start();const first=sockets[0];first.onopen();
   assert.deepEqual(first.sent.map(m=>m.type),['auth','speech_start']);
   first.onmessage({data:JSON.stringify({type:'speech_ready'})});
-  await c.stopDictation();assert.equal(first.sent.at(-1).type,'speech_stop');
+  await d.stop();assert.equal(first.sent.at(-1).type,'speech_stop');
   first.onmessage({data:JSON.stringify({type:'speech_final',text:'hello'})});
   assert.equal(first.readyState,3);assert.ok(posts.some(m=>m.type==='dictationFinal'&&m.text==='hello'));
-  await c.startDictation();assert.equal(sockets.length,2);assert.equal(c.dictationWs,sockets[1]);
-  await c.startDictation();assert.equal(sockets.length,3);assert.equal(sockets[1].readyState,3);assert.equal(c.dictationWs,sockets[2]);
-  c.dispose();
+  await d.start();assert.equal(sockets.length,2);assert.equal(d.ws,sockets[1]);
+  await d.start();assert.equal(sockets.length,3);assert.equal(sockets[1].readyState,3);assert.equal(d.ws,sockets[2]);
 });
 test('context is asked of the runtime between turns and deferred during one',async()=>{
   const c=controller();const posted=[];c.post=m=>posted.push(m);

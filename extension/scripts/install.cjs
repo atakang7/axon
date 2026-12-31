@@ -4,6 +4,7 @@ const path = require('node:path');
 const os = require('node:os');
 const cp = require('node:child_process');
 const { root, snapshot, verifyTarget, record } = require('./install-state.cjs');
+const { lint } = require('./lint.cjs');
 function run(command, args, options = {}) {
   const result = cp.spawnSync(command, args, { cwd: root, encoding: 'utf8', windowsHide: true, timeout: 180000, ...options });
   if (result.error) throw result.error;
@@ -63,7 +64,7 @@ function argsFrom(argv) {
 function install(options) {
   const expected = snapshot();
   console.log(`Checking and packaging Axon ${expected.version}…`);
-  for (const file of ['extension-v2.js', 'media/webview.js', 'event-ledger.js', 'updater.js', 'mic-capture.js', 'scripts/install.cjs', 'scripts/install-state.cjs']) run(process.execPath, ['--check', file]);
+  lint();
   const tests = fs.readdirSync(path.join(root, 'test')).filter(x => x.endsWith('.test.js')).map(x => path.join('test', x));
   console.log(run(process.execPath, ['--test', ...tests]));
   fs.mkdirSync(path.join(root, 'dist'), { recursive: true });
