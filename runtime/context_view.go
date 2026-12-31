@@ -32,11 +32,41 @@ import (
 // Internal bookkeeping (ID, park metadata) is stripped — the provider sees
 // only role + content + tool-call fields.
 func (s *Session) ContextMessages(windowBlocks int) []Msg {
-	view := s.contextView(windowBlocks)
+	view := answerCalls(s.contextView(windowBlocks))
 	for i := range view {
 		view[i].ID = ""
 	}
 	return view
+}
+
+// callNotRun answers a tool call the log has no result for: the user
+// interrupted, or axon stopped, before it ran or finished.
+const callNotRun = "interrupted: this call has no result and may not have run"
+
+// answerCalls gives every tool call an answer. Providers refuse a request with
+// one missing, which would leave an interrupted session unusable. The log stays
+// as it is: it says what ran.
+func answerCalls(view []Msg) []Msg {
+	out := make([]Msg, 0, len(view))
+	for i := 0; i < len(view); i++ {
+		out = append(out, view[i])
+		calls := view[i].ToolCalls
+		if len(calls) == 0 {
+			continue
+		}
+		answered := map[string]bool{}
+		for i+1 < len(view) && view[i+1].Role == "tool" {
+			i++
+			answered[view[i].ToolCallID] = true
+			out = append(out, view[i])
+		}
+		for _, tc := range calls {
+			if !answered[tc.ID] {
+				out = append(out, Msg{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Function.Name, Content: callNotRun})
+			}
+		}
+	}
+	return out
 }
 
 // contextView is ContextMessages with block IDs kept, for callers that must
