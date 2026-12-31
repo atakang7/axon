@@ -4,38 +4,55 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 
+const configDir = () => path.join(process.env.SNAP_REAL_HOME || os.homedir(), ".config", "axon");
+
+const filesIn = (dir) => fs.readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => entry.name);
+
+function copyChanged(from, to) {
+  const content = fs.readFileSync(from);
+  if (fs.existsSync(to) && fs.readFileSync(to).equals(content)) return;
+  fs.mkdirSync(path.dirname(to), { recursive: true });
+  fs.writeFileSync(to, content);
+}
+
+function manifestVersion(dir) {
+  try { return JSON.parse(fs.readFileSync(path.join(dir, "manifest.json"), "utf8")).version.split(".").map(Number); }
+  catch { return [0]; }
+}
+
+function isOlder(a, b) {
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) < (b[i] || 0);
+  }
+  return false;
+}
+
+// Never downgrade: a newer copy installed by scripts/sync.ps1 wins over this bundle.
+function syncChromeExtension() {
+  const from = path.join(__dirname, "chrome-extension");
+  const to = path.join(configDir(), "chrome-extension");
+  if (!fs.existsSync(from) || isOlder(manifestVersion(from), manifestVersion(to))) return;
+  for (const file of filesIn(from)) copyChanged(path.join(from, file), path.join(to, file));
+}
+
+// The bridge is its entry script and the modules beside it: they are copied as
+// one set, the entry last, so a copy never mixes two versions.
+function syncBridge(entry) {
+  const files = [...filesIn(path.join(__dirname, "mentor-bridge")).map((file) => path.join("mentor-bridge", file)), entry];
+  const newest = (root) => Math.max(0, ...files.map((file) => path.join(root, file)).filter((file) => fs.existsSync(file)).map((file) => fs.statSync(file).mtimeMs));
+  const missing = files.some((file) => !fs.existsSync(path.join(configDir(), file)));
+  if (!missing && newest(__dirname) < newest(configDir())) return;
+  for (const file of files) copyChanged(path.join(__dirname, file), path.join(configDir(), file));
+}
+
+// Returns the script to run: the installed copy, or the bundled one if it can't be installed.
 function syncMentorBridgeScript() {
-  const bundled = path.join(__dirname, "mentor-bridge.cjs");
-  const bundledExt = path.join(__dirname, "chrome-extension");
-  const realHome = process.env.SNAP_REAL_HOME || os.homedir();
-  const destDir = path.join(realHome, ".config", "axon");
-  const dest = path.join(destDir, "mentor-bridge.cjs");
-  const destExt = path.join(destDir, "chrome-extension");
+  const entry = "mentor-bridge.cjs";
   try {
-    // Never downgrade: a newer copy installed by scripts/sync.ps1 wins over this bundle.
-    const ver = (dir) => { try { return JSON.parse(fs.readFileSync(path.join(dir, "manifest.json"), "utf8")).version.split(".").map(Number); } catch { return [0]; } };
-    const older = (a, b) => { for (let i = 0; i < Math.max(a.length, b.length); i++) { if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) < (b[i] || 0); } return false; };
-    if (fs.existsSync(bundledExt) && !older(ver(bundledExt), ver(destExt))) {
-      fs.mkdirSync(destExt, { recursive: true });
-      for (const file of fs.readdirSync(bundledExt)) {
-        const s = path.join(bundledExt, file);
-        const d = path.join(destExt, file);
-        if (fs.statSync(s).isFile()) {
-          const buf = fs.readFileSync(s);
-          if (!fs.existsSync(d) || !fs.readFileSync(d).equals(buf)) fs.writeFileSync(d, buf);
-        }
-      }
-    }
-    if (fs.existsSync(bundled)) {
-      fs.mkdirSync(destDir, { recursive: true });
-      const srcBuf = fs.readFileSync(bundled);
-      if (!fs.existsSync(dest) || (!fs.readFileSync(dest).equals(srcBuf) && fs.statSync(bundled).mtimeMs >= fs.statSync(dest).mtimeMs)) {
-        fs.writeFileSync(dest, srcBuf);
-      }
-      return dest;
-    }
-  } catch { /* fallback to bundled */ }
-  return bundled;
+    syncChromeExtension();
+    syncBridge(entry);
+    return path.join(configDir(), entry);
+  } catch { return path.join(__dirname, entry); }
 }
 
 function cleanBrowserEnv() {

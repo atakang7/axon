@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"os"
 	"os/exec"
@@ -18,7 +19,12 @@ import (
 	"github.com/atakang7/axon/v2/extension"
 )
 
-var EmbeddedMentorBridge = extension.MentorBridge
+// EmbeddedMentorBridge holds the bridge script and its modules (nil in tests
+// that need none).
+var EmbeddedMentorBridge fs.FS = extension.MentorBridge
+
+// bridgeEntry is the script node runs; its modules sit in mentor-bridge/ beside it.
+const bridgeEntry = "mentor-bridge.cjs"
 
 // Executable resolves the running binary path (overridden in tests).
 var Executable = os.Executable
@@ -108,36 +114,61 @@ func findBridgeScript() string {
 			return custom
 		}
 	}
-	// Axon embeds mentor-bridge.cjs directly so brother/council work standalone
-	// without depending on VS Code, and auto-syncs whenever the binary updates.
-	if len(EmbeddedMentorBridge) > 0 {
-		dstDir := config.UserDir()
-		if dstDir == "" {
-			dstDir = os.TempDir()
-		}
-		dst := filepath.Join(dstDir, "mentor-bridge.cjs")
-		if existing, err := os.ReadFile(dst); err == nil && bytes.Equal(existing, EmbeddedMentorBridge) {
-			return dst
-		}
-		if err := os.MkdirAll(dstDir, 0o755); err == nil {
-			if err := os.WriteFile(dst, EmbeddedMentorBridge, 0o644); err == nil {
-				return dst
-			}
-		}
+	if installed := installBridge(); installed != "" {
+		return installed
 	}
 	if dir := config.UserDir(); dir != "" {
-		p := filepath.Join(dir, "mentor-bridge.cjs")
+		p := filepath.Join(dir, bridgeEntry)
 		if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
 			return p
 		}
 	}
 	if exe, err := Executable(); err == nil {
-		p := filepath.Join(filepath.Dir(exe), "mentor-bridge.cjs")
+		p := filepath.Join(filepath.Dir(exe), bridgeEntry)
 		if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
 			return p
 		}
 	}
 	return ""
+}
+
+// installBridge writes the embedded bridge to the user dir, so brother and
+// council work without VS Code and follow the binary when it updates. It
+// returns the entry script, or "" when there is nothing to install or nowhere
+// to write. The entry goes last: until then the old one keeps working.
+func installBridge() string {
+	if EmbeddedMentorBridge == nil {
+		return ""
+	}
+	dir := config.UserDir()
+	if dir == "" {
+		dir = os.TempDir()
+	}
+	modules, err := fs.Glob(EmbeddedMentorBridge, "mentor-bridge/*.cjs")
+	if err != nil {
+		return ""
+	}
+	for _, name := range append(modules, bridgeEntry) {
+		if err := installFile(dir, name); err != nil {
+			return ""
+		}
+	}
+	return filepath.Join(dir, bridgeEntry)
+}
+
+func installFile(dir, name string) error {
+	content, err := fs.ReadFile(EmbeddedMentorBridge, name)
+	if err != nil {
+		return err
+	}
+	dst := filepath.Join(dir, filepath.FromSlash(name))
+	if existing, err := os.ReadFile(dst); err == nil && bytes.Equal(existing, content) {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(dst, content, 0o644)
 }
 
 func MentorEnabled(pref *bool) bool {

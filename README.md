@@ -55,7 +55,7 @@ axon/
 ├── voice/             voice assistant, brain, audio, desktop control, persona, phone
 ├── cmd/axon/          thin CLI & editor/ACP entrypoint
 ├── cmd/axon-node/     standalone compute node binary
-├── extension/         axon UI (VS Code extension + single embedded mentor-bridge.cjs)
+├── extension/         axon UI (VS Code extension + the embedded Chrome bridge)
 ├── chrome-extension/  Chrome browser bridge
 ├── internal/          shared packages (codemap, writecheck, records, tracestat, proctree, llm, netx, ...)
 ├── plug/              external integrations (openrouter, tailscale)

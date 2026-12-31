@@ -19,8 +19,7 @@ function snapshot(directory = root) {
       if (item.isDirectory()) walk(child); else if (item.isFile()) files.push(child);
     }
   }
-  if (fs.existsSync(path.join(directory, 'media'))) walk('media');
-  if (fs.existsSync(path.join(directory, 'chrome-extension'))) walk('chrome-extension');
+  for (const folder of ['media', 'mentor-bridge', 'chrome-extension']) if (fs.existsSync(path.join(directory, folder))) walk(folder);
   const hashes = Object.fromEntries([...new Set(files)].sort().map(file => [file, contentHash(file, fs.readFileSync(path.join(directory, file)))]));
   return { identifier: `${pkg.publisher}.${pkg.name}`, version: pkg.version, files: hashes,
     fingerprint: crypto.createHash('sha256').update(JSON.stringify(hashes)).digest('hex') };

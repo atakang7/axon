@@ -8,7 +8,8 @@ const root = path.resolve(__dirname, "..");
 // The files vsce actually ships. Anything they require at load time must be in
 // that list too, or activation throws before a single webview is registered and
 // the view looks like it "does not open".
-const SHIPPED = fs.readdirSync(root).filter((file) => /\.c?js$/.test(file) && !file.startsWith("playwright"));
+const scriptsIn = (dir) => fs.readdirSync(path.join(root, dir)).filter((file) => /\.c?js$/.test(file)).map((file) => path.posix.join(dir, file));
+const SHIPPED = [...scriptsIn(".").filter((file) => !file.startsWith("playwright")), ...scriptsIn("mentor-bridge")];
 
 function ignorePatterns() {
   return fs
@@ -33,7 +34,7 @@ test("every module the shipped extension requires is packaged", () => {
     const source = fs.readFileSync(path.join(root, file), "utf8");
     for (const match of source.matchAll(/require\("(\.[^"]+)"\)/g)) {
       const joined = path.posix.join(path.posix.dirname(file), match[1]);
-      const target = joined.endsWith(".js") ? joined : `${joined}.js`;
+      const target = /\.c?js$/.test(joined) ? joined : `${joined}.js`;
       assert.ok(fs.existsSync(path.join(root, target)), `${file} requires ${match[1]}, which does not exist`);
       assert.ok(
         !isStripped(target),

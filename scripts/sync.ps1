@@ -69,9 +69,12 @@ if (-not $NoBuild) {
 
 # 4. mentor bridge: the runtime loads it from the user config dir
 Step 'mentor bridge'
-$bridge = Join-Path $repo 'extension\mentor-bridge.cjs'
-foreach ($d in (Join-Path $HOME '.config\axon'), (Join-Path $HOME '.config\axon')) {
-    if (Test-Path $d) { Copy-Item -Force $bridge (Join-Path $d 'mentor-bridge.cjs'); Write-Host "bridge -> $d" }
+$d = Join-Path $HOME '.config\axon'
+if (Test-Path $d) {
+    New-Item -ItemType Directory -Force (Join-Path $d 'mentor-bridge') | Out-Null
+    Copy-Item -Force (Join-Path $repo 'extension\mentor-bridge\*.cjs') (Join-Path $d 'mentor-bridge')
+    Copy-Item -Force (Join-Path $repo 'extension\mentor-bridge.cjs') $d
+    Write-Host "bridge -> $d"
 }
 
 # 4b. Chrome extension: Chrome loads it unpacked from the axon config dir; the hub reloads it

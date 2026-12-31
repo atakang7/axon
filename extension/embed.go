@@ -1,9 +1,9 @@
 package extension
 
-import _ "embed"
+import "embed"
 
-// MentorBridge is the single source of truth for mentor-bridge.cjs,
-// embedded directly by the Go binary without keeping a duplicate copy.
+// MentorBridge holds mentor-bridge.cjs and the modules it loads, embedded
+// directly by the Go binary without keeping a duplicate copy.
 //
-//go:embed mentor-bridge.cjs
-var MentorBridge []byte
+//go:embed mentor-bridge.cjs mentor-bridge/*.cjs
+var MentorBridge embed.FS
