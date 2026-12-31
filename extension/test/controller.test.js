@@ -4,58 +4,59 @@ const { EventEmitter }=require('node:events');
 const { PassThrough }=require('node:stream');
 const { load }=require('./harness.cjs');
 const { Dictation }=require('../dictation');
+const { applyRuntimeEvent }=require('../chat/runtime-events');
 function controller(overrides={}) {
   const vscode={workspace:{workspaceFolders:[],getConfiguration:()=>({get:(key,fallback)=>fallback})}};
-  const { AxonController }=load(vscode,overrides);
-  return new AxonController({workspaceState:{get:(k,d)=>d,update:async()=>{}}},{append(){},appendLine(){}});
+  const { Chat }=load(vscode,overrides);
+  return new Chat({workspaceState:{get:(k,d)=>d,update:async()=>{}}},{append(){},appendLine(){}});
 }
 test('session or model changes cannot interrupt an active turn',async()=>{
   const c=controller();c.busy=true;
-  for(const action of [()=>c.newChat(),()=>c.selectSession('another'),()=>c.selectModel('provider','model'),()=>c.changeCwd('new'),()=>c.resetSession()]) await assert.rejects(action,/Stop the active turn/);
+  for(const action of [()=>c.sessions.startNew(),()=>c.sessions.select('another'),()=>c.settings.selectModel('provider','model'),()=>c.sessions.changeCwd('new'),()=>c.sessions.reset()]) await assert.rejects(action,/Stop the active turn/);
   c.dispose();
 });
 test('failed session switch preserves the selected session',async()=>{
-  const c=controller();c.sessionPath='original';c.meta.sessionPath='original';c.command=async()=>{throw Error('switch rejected');};
-  await assert.rejects(()=>c.selectSession('replacement'),/switch rejected/);
+  const c=controller();c.sessions.current='original';c.meta.sessionPath='original';c.command=async()=>{throw Error('switch rejected');};
+  await assert.rejects(()=>c.sessions.select('replacement'),/switch rejected/);
   assert.equal(c.sessionPath,'original');assert.equal(c.meta.sessionPath,'original');c.dispose();
 });
 test('stdout decodes fragmented UTF-8 before parsing protocol records',async()=>{
   const child=new EventEmitter();child.stdout=new PassThrough();child.stderr=new PassThrough();child.kill=()=>{};
-  const c=controller({child_process:{spawn:()=>child}});const received=[];
-  c.handleProtocol=message=>{received.push(message);c.ready=true;clearTimeout(c.startTimer);c.resolveStart();};
-  const started=c.startRuntime();
+  const received=[];const { RuntimeProcess }=load({},{child_process:{spawn:()=>child}});
+  const c=new RuntimeProcess({message:m=>received.push(m)});
+  const started=c.start('axon',[],{});
   const bytes=Buffer.from(JSON.stringify({type:'ready',text:'Türkçe: ğüşiöç ✓'})+'\n');
   for(let i=0;i<bytes.length;i++)child.stdout.write(bytes.subarray(i,i+1));
-  await started;assert.equal(received.length,1);assert.equal(received[0].text,'Türkçe: ğüşiöç ✓');c.dispose();
+  await started;assert.equal(received.length,1);assert.equal(received[0].text,'Türkçe: ğüşiöç ✓');c.kill();
 });
 function turnController(){
-  const c=controller();c.post=()=>{};c.hydrate=()=>{};c.activeAssistantId='a1';
-  c.messages=[{id:'a1',role:'assistant',content:'',events:[],status:'running'}];
+  const c=controller();c.post=()=>{};c.hydrate=()=>{};c.transcript.activeId='a1';
+  c.transcript.messages=[{id:'a1',role:'assistant',content:'',events:[],status:'running'}];
   return c;
 }
-const prunes=c=>c.messages[0].events.filter(e=>e.kind==='prune');
+const prunes=c=>c.transcript.messages[0].events.filter(e=>e.kind==='prune');
 test('a checkpoint shows as one activity with its result',()=>{
   const c=turnController();
-  c.handleRuntimeEvent({kind:'prune_start',prune:{Before:41000}});
+  applyRuntimeEvent(c,{kind:'prune_start',prune:{Before:41000}});
   assert.equal(prunes(c)[0].name,'Checkpoint');assert.equal(prunes(c)[0].status,'running');assert.equal(c.meta.status,'Checkpoint');
-  c.handleRuntimeEvent({kind:'prune_end',prune:{Before:41000,After:12000}});
+  applyRuntimeEvent(c,{kind:'prune_end',prune:{Before:41000,After:12000}});
   assert.equal(prunes(c).length,1);assert.equal(prunes(c)[0].status,'done');assert.equal(prunes(c)[0].detail,'41000 to 12000 tokens');
   c.dispose();
 });
 test('a failed checkpoint closes as an error and other notices are listed',()=>{
   const c=turnController();
-  c.handleRuntimeEvent({kind:'prune_start',prune:{Before:41000}});
-  c.handleRuntimeEvent({kind:'info',text:'prune skipped: checkpoint failed (the model did not call the checkpoint tool); folding by rule instead'});
-  assert.equal(prunes(c)[0].status,'error');assert.match(prunes(c)[0].detail,/did not call the checkpoint tool/);assert.equal(c.activePruneId,'');
-  c.handleRuntimeEvent({kind:'info',text:'context gathered one item per round; asking the model to plan and batch its next lookups'});
-  const info=c.messages[0].events.filter(e=>e.kind==='info');
+  applyRuntimeEvent(c,{kind:'prune_start',prune:{Before:41000}});
+  applyRuntimeEvent(c,{kind:'info',text:'prune skipped: checkpoint failed (the model did not call the checkpoint tool); folding by rule instead'});
+  assert.equal(prunes(c)[0].status,'error');assert.match(prunes(c)[0].detail,/did not call the checkpoint tool/);assert.equal(c.transcript.pruneId,'');
+  applyRuntimeEvent(c,{kind:'info',text:'context gathered one item per round; asking the model to plan and batch its next lookups'});
+  const info=c.transcript.messages[0].events.filter(e=>e.kind==='info');
   assert.equal(info.length,1);assert.equal(info[0].status,'done');c.dispose();
 });
 test('a checkpoint cut off by the end of the turn is marked skipped',()=>{
-  const c=turnController();c.loadCanonicalHistory=()=>{};
-  c.handleRuntimeEvent({kind:'prune_start',prune:{Before:5000}});
-  c.handleProtocol({type:'turn_complete',ok:true});
-  assert.equal(prunes(c)[0].status,'skipped');assert.equal(c.activePruneId,'');c.dispose();
+  const c=turnController();c.sessions.loadHistory=()=>{};
+  applyRuntimeEvent(c,{kind:'prune_start',prune:{Before:5000}});
+  c.receive({type:'turn_complete',ok:true});
+  assert.equal(prunes(c)[0].status,'skipped');assert.equal(c.transcript.pruneId,'');c.dispose();
 });
 test('bridge state carries the checkpoint model, the explorer and the trigger',()=>{
   const c=controller();c.hydrate=()=>{};
@@ -65,29 +66,29 @@ test('bridge state carries the checkpoint model, the explorer and the trigger',(
 });
 test('choosing an explorer sends select_explorer, an empty choice turns it off',async()=>{
   const c=controller();const sent=[];c.command=async(type,payload)=>{sent.push([type,payload]);};
-  await c.selectExplorer('openrouter','cheap/one');await c.selectExplorer('','');await c.selectPruner('','');
+  await c.settings.selectExplorer('openrouter','cheap/one');await c.settings.selectExplorer('','');await c.settings.selectPruner('','');
   assert.deepEqual(JSON.parse(JSON.stringify(sent)),[['select_explorer',{provider:'openrouter',model:'cheap/one'}],['select_explorer',{provider:'',model:''}],['select_pruner',{provider:'',model:''}]]);
   c.dispose();
 });
 test('prune_end without a start still records the pass',()=>{
   const c=turnController();
-  c.handleRuntimeEvent({kind:'prune_end',prune:{Before:90000,After:40000,Rejected:['b1']}});
+  applyRuntimeEvent(c,{kind:'prune_end',prune:{Before:90000,After:40000,Rejected:['b1']}});
   assert.equal(prunes(c)[0].status,'done');assert.equal(prunes(c)[0].detail,'90000 to 40000 tokens, 1 rejected');c.dispose();
 });
 test('folding finished runs shows as one pruning activity with its result',()=>{
   const c=turnController();
-  c.handleRuntimeEvent({kind:'info',text:'context folded: 2 finished runs to run cards; originals via recall'});
+  applyRuntimeEvent(c,{kind:'info',text:'context folded: 2 finished runs to run cards; originals via recall'});
   assert.equal(prunes(c)[0].name,'Folding finished work');assert.equal(prunes(c)[0].detail,'2 finished runs to run cards');
-  c.handleRuntimeEvent({kind:'prune_end',prune:{Before:218000,After:14000}});
+  applyRuntimeEvent(c,{kind:'prune_end',prune:{Before:218000,After:14000}});
   assert.equal(prunes(c).length,1);assert.equal(prunes(c)[0].status,'done');assert.equal(prunes(c)[0].detail,'218000 to 14000 tokens');c.dispose();
 });
 test('the bridge goal reaches the view and an unproven ending is flagged',()=>{
   const c=turnController();
   c.applyState({goal:{goal:'m1',intent:'send the apk',criteria:[{id:'K1',text:'phone has it',state:'failed',evidence:'m4'}]}});
   assert.equal(c.meta.goal.criteria[0].state,'failed');
-  c.activeAssistantId='a1';
-  c.handleRuntimeEvent({kind:'info',text:'turn ended with the goal unproven: K1 failed'});
-  const flagged=c.messages[0].events.find(e=>e.kind==='error');
+  c.transcript.activeId='a1';
+  applyRuntimeEvent(c,{kind:'info',text:'turn ended with the goal unproven: K1 failed'});
+  const flagged=c.transcript.messages[0].events.find(e=>e.kind==='error');
   assert.equal(flagged.name,'Goal not proven: K1 failed');c.dispose();
 });
 test('a configured executable that does not exist falls back to the installed one',()=>{
@@ -114,8 +115,8 @@ test('model choice state from the bridge reaches the view',()=>{
 test('model catalog and endpoint requests retain the selected provider',async()=>{
   const c=controller();const sent=[];c.post=()=>{};
   c.command=async(type,payload)=>{sent.push([type,payload]);return {data:{}};};
-  await c.searchModels('sonnet','all','anthropic');
-  await c.loadEndpoints('z-ai/glm-5.2','openrouter');
+  await c.models.search('sonnet','all','anthropic');
+  await c.models.loadEndpoints('z-ai/glm-5.2','openrouter');
   assert.deepEqual(JSON.parse(JSON.stringify(sent)),[
     ['models',{provider:'anthropic',query:'sonnet',filter:''}],
     ['endpoints',{provider:'openrouter',model:'z-ai/glm-5.2'}]
@@ -149,10 +150,10 @@ test('bridge state carries the explorer pool',()=>{
 });
 test('a new chat starts the view clean',async()=>{
   const c=controller();const posted=[];c.post=m=>posted.push(m);c.command=async()=>({});
-  c.messages=[{id:'m1',role:'user',content:'old'}];c.activeAssistantId='a1';
+  c.transcript.messages=[{id:'m1',role:'user',content:'old'}];c.transcript.activeId='a1';
   c.meta.usage={prompt:500,lastPrompt:9000,lastCompletion:300};c.meta.notice='old notice';c.meta.error='old error';
-  await c.newChat();
-  assert.equal(c.messages.length,0);assert.equal(c.activeAssistantId,'');
+  await c.sessions.startNew();
+  assert.equal(c.transcript.messages.length,0);assert.equal(c.transcript.activeId,'');
   assert.equal(c.meta.usage.lastPrompt,0);assert.equal(c.meta.usage.lastCompletion,0);
   assert.equal(c.meta.notice,'');assert.equal(c.meta.error,'');
   const history=posted.find(m=>m.type==='sessionHistory');assert.ok(history,'the view was not told to drop the old thread');assert.equal(history.messages.length,0);
@@ -160,40 +161,40 @@ test('a new chat starts the view clean',async()=>{
 });
 test('a new chat reuses the empty chat instead of adding another',async()=>{
   const c=controller();const sent=[];c.post=()=>{};c.command=async(type,p)=>{sent.push(p.path);return {};};
-  c.sessionPath='/s/empty.json';await c.newChat();
+  c.sessions.current='/s/empty.json';await c.sessions.startNew();
   assert.equal(sent.length,0,'an empty chat was left for another one');assert.equal(c.sessionPath,'/s/empty.json');
-  c.sessionPath='/s/old.json';c.messages=[{id:'m1',role:'user',content:'old'}];
+  c.sessions.current='/s/old.json';c.transcript.messages=[{id:'m1',role:'user',content:'old'}];
   c.meta.sessions=[{path:'/s/old.json',cwd:c.cwd(),turn:3},{path:'/s/other.json',cwd:'/elsewhere',turn:0},{path:'/s/empty.json',cwd:c.cwd(),turn:0}];
-  await c.newChat();
+  await c.sessions.startNew();
   assert.deepEqual(sent,['/s/empty.json']);c.dispose();
 });
 test('explorer steps land on their explore row and survive a history reload',()=>{
   const c=turnController();
-  c.messages[0].events.push({id:'scout-1',kind:'tool',name:'explore',status:'running'});
-  c.handleRuntimeEvent({kind:'tool_progress',tool:{ID:'scout-1',Name:'explore'},text:'free/a is exploring'});
-  c.handleRuntimeEvent({kind:'tool_progress',tool:{ID:'scout-1',Name:'explore'},text:'Read README.md'});
-  c.handleRuntimeEvent({kind:'tool_progress',tool:{ID:'other',Name:'explore'},text:'ignored'});
-  assert.deepEqual([...c.messages[0].events[0].steps],['free/a is exploring','Read README.md']);
+  c.transcript.messages[0].events.push({id:'scout-1',kind:'tool',name:'explore',status:'running'});
+  applyRuntimeEvent(c,{kind:'tool_progress',tool:{ID:'scout-1',Name:'explore'},text:'free/a is exploring'});
+  applyRuntimeEvent(c,{kind:'tool_progress',tool:{ID:'scout-1',Name:'explore'},text:'Read README.md'});
+  applyRuntimeEvent(c,{kind:'tool_progress',tool:{ID:'other',Name:'explore'},text:'ignored'});
+  assert.deepEqual([...c.transcript.messages[0].events[0].steps],['free/a is exploring','Read README.md']);
   assert.equal(c.meta.status,'Explore: Read README.md');
   const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
   const file=path.join(fs.mkdtempSync(path.join(os.tmpdir(),'cx-')),'s.json');
   fs.writeFileSync(file,JSON.stringify({messages:[{id:'m1',role:'user',content:'q'},{id:'m2',role:'assistant',tool_calls:[{id:'scout-1',function:{name:'explore',arguments:'{}'}}]},{id:'m3',role:'tool',tool_call_id:'scout-1',content:'facts'}]}));
   c.ledger={rows:[{kind:'tool_progress',tool:{ID:'scout-1'},text:'Read README.md'},{kind:'tool_progress',tool:{ID:'scout-1'},text:'Reported 2 facts'}]};
-  c.loadCanonicalHistory(file);
-  const row=c.messages.flatMap(m=>m.events||[]).find(e=>e.id==='scout-1');
+  c.sessions.loadHistory(file);
+  const row=c.transcript.messages.flatMap(m=>m.events||[]).find(e=>e.id==='scout-1');
   assert.deepEqual([...row.steps],['Read README.md','Reported 2 facts']);
   c.ledger=undefined;c.dispose();
 });
 
 test('each model reply keeps its own thinking, text and calls, in order',()=>{
   const c=turnController();
-  const ev=(e)=>c.handleRuntimeEvent(e);
+  const ev=(e)=>applyRuntimeEvent(c,e);
   ev({kind:'api_call'});ev({kind:'reasoning',text:'look first'});
   ev({kind:'tool_call',tool:{ID:'a',Name:'read_file',Args:'{}'}});ev({kind:'tool_call',tool:{ID:'b',Name:'grep',Args:'{}'}});
   ev({kind:'api_call'});ev({kind:'reasoning',text:'now edit'});ev({kind:'token',text:'Editing.'});
   ev({kind:'tool_call',tool:{ID:'c',Name:'edit',Args:'{}'}});
   ev({kind:'api_call'});ev({kind:'reasoning',text:'done'});ev({kind:'token',text:'Fixed.'});
-  const m=c.messages.find((x)=>x.id===c.activeAssistantId);
+  const m=c.transcript.messages.find((x)=>x.id===c.transcript.activeId);
   assert.deepEqual(m.events.map((e)=>[e.kind,e.reply,e.text||e.name]),[
     ['thinking',1,'look first'],['tool',1,'read_file'],['tool',1,'grep'],
     ['thinking',2,'now edit'],['text',2,'Editing.'],['tool',2,'edit'],['thinking',3,'done']]);
@@ -221,11 +222,11 @@ test('the context limit becomes a -context-limit flag, and -1 leaves it to the c
 test('each chat owns its own axon process and session file',()=>{
   const spawned=[];
   const spawn=(exe,args,opts)=>{const c=new EventEmitter();c.stdout=new PassThrough();c.stderr=new PassThrough();c.kill=()=>{};spawned.push({exe,args,env:opts.env});return c;};
-  const { AxonController }=load({workspace:{workspaceFolders:[],getConfiguration:()=>({get:(k,f)=>f})}},{child_process:{spawn}});
-  const mk=(id)=>new AxonController({workspaceState:{get:(k,d)=>d,update:async()=>{}}},{append(){},appendLine(){}},id);
+  const { Chat }=load({workspace:{workspaceFolders:[],getConfiguration:()=>({get:(k,f)=>f})}},{child_process:{spawn}});
+  const mk=(id)=>new Chat({workspaceState:{get:(k,d)=>d,update:async()=>{}}},{append(){},appendLine(){}},id);
   const first=mk('axon.chatView'), second=mk('axon.secondaryChatView');
-  first.startRuntime(first.initialSessionPath());
-  second.startRuntime(second.initialSessionPath());
+  first.sessions.pin();first.restart();
+  second.sessions.pin();second.restart();
 
   assert.equal(spawned.length,2,'each chat starts one process');
   const a=spawned[0].env.AXON_SESSION_PATH, b=spawned[1].env.AXON_SESSION_PATH;
@@ -239,9 +240,9 @@ test('each chat owns its own axon process and session file',()=>{
 test('a chat starts its runtime once, on first show',async()=>{
   let starts=0;
   const child=new EventEmitter();child.stdout=new PassThrough();child.stderr=new PassThrough();child.kill=()=>{};
-  const { AxonController }=load({workspace:{workspaceFolders:[],getConfiguration:()=>({get:(k,f)=>f})}},{child_process:{spawn:()=>{starts++;return child;}}});
-  const c=new AxonController({workspaceState:{get:(k,d)=>d,update:async()=>{}}},{append(){},appendLine(){}});
-  c.startRuntime=async()=>{starts++;};
+  const { Chat }=load({workspace:{workspaceFolders:[],getConfiguration:()=>({get:(k,f)=>f})}},{child_process:{spawn:()=>{starts++;return child;}}});
+  const c=new Chat({workspaceState:{get:(k,d)=>d,update:async()=>{}}},{append(){},appendLine(){}});
+  c.restart=async()=>{starts++;};
   await c.initialize();await c.initialize();await c.initialize();
   assert.equal(starts,1,'showing the chat again must not restart its runtime');
   c.dispose();
@@ -262,11 +263,10 @@ test('a busy chat still refuses to switch session underneath a running turn',asy
   let switched=false;
   c.busy=true;
   c.command=async()=>{switched=true;};
-  c.clearChatView=()=>{};
   c.context={workspaceState:{get:(k,d)=>d,update:async()=>{}}};
   // Routing sends the new chat to an idle chat; on a busy one the switch is
   // still refused, because swapping the session mid-turn would corrupt it.
-  await assert.rejects(()=>c.newChat(),/Stop the active turn/);
+  await assert.rejects(()=>c.sessions.startNew(),/Stop the active turn/);
   assert.equal(switched,false,'a busy chat must not switch sessions mid-turn');
 });
 
@@ -277,14 +277,14 @@ test('image attachments require a vision-capable model while file attachments wo
     c.command=async(type,payload)=>{calls.push({type,payload});return {ok:true};};
     c.applyState({provider:'openrouter',model:'deepseek/deepseek-v3',vision:false,session:{cwd:'C:\\p'}});
     assert.equal(c.meta.vision,false);
-    await assert.rejects(()=>c.run('check screenshot',{images:['C:\\p\\shot.png'],files:[]}),/does not support image input/);
+    await assert.rejects(()=>c.ask('check screenshot',{images:['C:\\p\\shot.png'],files:[]}),/does not support image input/);
     assert.equal(calls.length,0);
-    await c.run('check log',{images:[],files:['C:\\p\\app.log']});
+    await c.ask('check log',{images:[],files:['C:\\p\\app.log']});
     assert.deepEqual(JSON.parse(JSON.stringify(calls[0])),{type:'step',payload:{text:'check log',files:['C:\\p\\app.log']}});
     c.busy=false;
     c.applyState({provider:'anthropic',model:'claude-sonnet-4.5',vision:true,session:{cwd:'C:\\p'}});
     assert.equal(c.meta.vision,true);
-    await c.run('compare UI',{images:['C:\\p\\ui.png'],files:['C:\\p\\spec.md']});
+    await c.ask('compare UI',{images:['C:\\p\\ui.png'],files:['C:\\p\\spec.md']});
     assert.deepEqual(JSON.parse(JSON.stringify(calls[1])),{type:'step',payload:{text:'compare UI',images:['C:\\p\\ui.png'],files:['C:\\p\\spec.md']}});
   } finally {
     c.dispose();
@@ -298,15 +298,15 @@ test('every image a call takes or looks at shows on its row, live and after a re
   const c=turnController();c.meta.cwd=dir;
   const journal=[];c.recordEvent=e=>journal.push(e);
   const posts=[];c.post=m=>posts.push(m);
-  const names=id=>(c.messages.flatMap(m=>m.events||[]).find(e=>e.id===id).images||[]).map(i=>i.name).join(' ');
-  const call=(id,name,args)=>c.handleRuntimeEvent({kind:'tool_call',tool:{ID:id,Name:name,Args:JSON.stringify(args)}});
-  const done=(id,name,result)=>c.handleRuntimeEvent({kind:'tool_result',tool:{ID:id,Name:name,Result:result}});
+  const names=id=>(c.transcript.messages.flatMap(m=>m.events||[]).find(e=>e.id===id).images||[]).map(i=>i.name).join(' ');
+  const call=(id,name,args)=>applyRuntimeEvent(c,{kind:'tool_call',tool:{ID:id,Name:name,Args:JSON.stringify(args)}});
+  const done=(id,name,result)=>applyRuntimeEvent(c,{kind:'tool_result',tool:{ID:id,Name:name,Result:result}});
 
   call('s','screenshot',{target:'index.html'});
   const desktop=png('desktop.png');
-  c.handleRuntimeEvent({kind:'tool_progress',tool:{ID:'s',Name:'screenshot'},text:`[screenshot saved to ${desktop}]`});
+  applyRuntimeEvent(c,{kind:'tool_progress',tool:{ID:'s',Name:'screenshot'},text:`[screenshot saved to ${desktop}]`});
   assert.equal(names('s'),'desktop.png','not shown while the call still runs');
-  assert.equal(c.messages[0].events[0].steps,undefined);
+  assert.equal(c.transcript.messages[0].events[0].steps,undefined);
   assert.ok(!JSON.stringify(posts).includes('base64'),'pixels must not ride on message updates');
   const phone=png('phone.png');
   const shot=JSON.stringify({results:[{file:desktop},{file:phone}]})+`\n[screenshot saved to ${desktop}]`;
@@ -326,7 +326,7 @@ test('every image a call takes or looks at shows on its row, live and after a re
   const tool=(id,name,args,content)=>[{id:'a'+id,role:'assistant',tool_calls:[{id,function:{name,arguments:JSON.stringify(args)}}]},{id:'r'+id,role:'tool',tool_call_id:id,content}];
   fs.writeFileSync(file,JSON.stringify({cwd:dir,messages:[{id:'u',role:'user',content:'q'},...tool('s','screenshot',{},shot),...tool('v','view_image',{path:'phone.png'},'shown'),...tool('x','bash',{command:'node render.js'},'wrote made.png')]}));
   c.ledger={rows:journal.filter(e=>e.kind==='tool_progress'&&e.tool.ID==='x')};
-  c.loadCanonicalHistory(file);
+  c.sessions.loadHistory(file);
   assert.equal(names('s'),'desktop.png phone.png');assert.equal(names('v'),'phone.png');assert.equal(names('x'),'made.png');
   c.ledger=undefined;c.dispose();
 });
@@ -336,12 +336,12 @@ test('files a turn makes or downloads get a card, live and after a reload',async
   fs.mkdirSync(downloads);fs.mkdirSync(sub);
   const put=(folder,name,data='data')=>{const f=path.join(folder,name);fs.writeFileSync(f,data);return f;};
   put(downloads,'mine.pdf');
-  const c=turnController();c.meta.cwd=dir;c.downloadsDir=downloads;c.busy=true;
-  c.messages[0].createdAt=new Date().toISOString();
+  const c=turnController();c.meta.cwd=dir;c.downloads.dir=downloads;c.busy=true;
+  c.transcript.messages[0].createdAt=new Date().toISOString();
   const journal=[];c.recordEvent=e=>journal.push(e);
-  const names=id=>(c.messages.flatMap(m=>m.events||[]).find(e=>e.id===id).files||[]).map(f=>f.name).sort().join(', ');
-  const call=(id,name,args)=>c.handleRuntimeEvent({kind:'tool_call',tool:{ID:id,Name:name,Args:JSON.stringify(args)}});
-  const done=(id,name,result)=>c.handleRuntimeEvent({kind:'tool_result',tool:{ID:id,Name:name,Result:result}});
+  const names=id=>(c.transcript.messages.flatMap(m=>m.events||[]).find(e=>e.id===id).files||[]).map(f=>f.name).sort().join(', ');
+  const call=(id,name,args)=>applyRuntimeEvent(c,{kind:'tool_call',tool:{ID:id,Name:name,Args:JSON.stringify(args)}});
+  const done=(id,name,result)=>applyRuntimeEvent(c,{kind:'tool_result',tool:{ID:id,Name:name,Result:result}});
 
   const old=put(dir,'old.pdf');
   const stat=fs.statSync;fs.statSync=(f,...r)=>{assert.ok(!/^[\\/]{2}/.test(String(f)),'touched a network path: '+f);const s=stat(f,...r);if(f===old)s.mtimeMs=s.birthtimeMs=1;return s;};
@@ -351,24 +351,24 @@ test('files a turn makes or downloads get a card, live and after a reload',async
     done('x','bash','old.pdf main.go\nsaved "my report.pdf"');
     assert.equal(names('x'),'data.zip, my report.pdf');
 
-    c.watchDownloads();
+    c.downloads.watch();
     call('k','click',{uid:'1'});
     put(downloads,'Unconfirmed 1.crdownload');put(downloads,'empty.pdf','');
-    c.scanDownloads();assert.equal(names('k'),'');assert.equal(c.downloads.pending,true);
+    c.downloads.scan();assert.equal(names('k'),'');assert.equal(c.downloads.watching.pending,true);
     fs.renameSync(path.join(downloads,'Unconfirmed 1.crdownload'),path.join(downloads,'invoice [1].pdf'));
     for(let i=0;i<40&&!names('k');i++)await new Promise(r=>setTimeout(r,25));
     assert.equal(names('k'),'invoice [1].pdf','the folder watcher did not show the download');
 
-    put(dir,'out.json');c.messages[0].content='Done: `out.json`, see also old.pdf';
-    c.loadCanonicalHistory=()=>{};
-    c.handleProtocol({type:'turn_complete',ok:true});
-    assert.equal(names('k'),'invoice [1].pdf, out.json');assert.equal(c.downloads,undefined);
+    put(dir,'out.json');c.transcript.messages[0].content='Done: `out.json`, see also old.pdf';
+    c.sessions.loadHistory=()=>{};
+    c.receive({type:'turn_complete',ok:true});
+    assert.equal(names('k'),'invoice [1].pdf, out.json');assert.equal(c.downloads.watching,undefined);
 
-    delete c.loadCanonicalHistory;
+    delete c.sessions.loadHistory;
     const file=put(dir,'s.json',JSON.stringify({cwd:dir,messages:[{id:'u',role:'user',content:'q'},{id:'a',role:'assistant',tool_calls:[{id:'k',function:{name:'click',arguments:'{}'}}]},{id:'r',role:'tool',tool_call_id:'k',content:'ok'}]}));
     c.ledger={rows:journal.filter(e=>e.kind==='tool_progress'),close(){}};
-    c.loadCanonicalHistory(file);
-    assert.equal(names('k'),'invoice [1].pdf, out.json');assert.equal(c.messages[1].events[0].steps,undefined);
+    c.sessions.loadHistory(file);
+    assert.equal(names('k'),'invoice [1].pdf, out.json');assert.equal(c.transcript.messages[1].events[0].steps,undefined);
   }finally{fs.statSync=stat;c.ledger=undefined;c.dispose();}
 });
 test('a program is only shown in its folder, never started',async()=>{
@@ -376,15 +376,14 @@ test('a program is only shown in its folder, never started',async()=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'cx-open-')),did=[];
   const vscode={workspace:{workspaceFolders:[],getConfiguration:()=>({get:(k,f)=>f})},Uri:{file:f=>f},
     env:{openExternal:async f=>did.push('open '+path.basename(f))},commands:{executeCommand:async(n,f)=>did.push(n+' '+path.basename(f))}};
-  const { AxonController }=load(vscode);
-  const c=new AxonController({workspaceState:{get:(k,d)=>d,update:async()=>{}}},{append(){},appendLine(){}});
-  for(const name of ['a.pdf','setup.exe','run.bat']){fs.writeFileSync(path.join(dir,name),'x');await c.openFile(path.join(dir,name));}
-  assert.deepEqual(did,['open a.pdf','revealFileInOS setup.exe','revealFileInOS run.bat']);c.dispose();
+  const { openFile }=load(vscode);
+  for(const name of ['a.pdf','setup.exe','run.bat']){fs.writeFileSync(path.join(dir,name),'x');await openFile(path.join(dir,name));}
+  assert.deepEqual(did,['open a.pdf','revealFileInOS setup.exe','revealFileInOS run.bat']);
 });
 
 test('after an axon switch an idle chat restarts at once and a working one when its turn ends',async()=>{
-  const { AxonController }=load({workspace:{workspaceFolders:[],getConfiguration:()=>({get:(k,f)=>f})}});
-  const make=()=>{const c=new AxonController({workspaceState:{get:(k,d)=>d,update:async()=>{}}},{append(){},appendLine(){}});c.restarts=0;c.startRuntime=async()=>{c.restarts++;};return c;};
+  const { Chat }=load({workspace:{workspaceFolders:[],getConfiguration:()=>({get:(k,f)=>f})}});
+  const make=()=>{const c=new Chat({workspaceState:{get:(k,d)=>d,update:async()=>{}}},{append(){},appendLine(){}});c.restarts=0;c.restart=async()=>{c.restarts++;};return c;};
   const idle=make(),working=make(),unopened=make();
   idle.started=working.started=true;working.busy=true;
   for(const c of [idle,working,unopened]) c.restartWhenIdle();

@@ -19,7 +19,7 @@ import (
 	"github.com/atakang7/axon/v2/voice"
 )
 
-// editorBridge implements the NDJSON contract used by extension-v2.js.
+// editorBridge implements the NDJSON contract used by extension/chat/runtime-process.js.
 // Agent/session mutations are serialized; cancel remains available during Step.
 type editorBridge struct {
 	mu       sync.Mutex

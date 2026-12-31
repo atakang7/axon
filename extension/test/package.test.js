@@ -9,7 +9,7 @@ const root = path.resolve(__dirname, "..");
 // that list too, or activation throws before a single webview is registered and
 // the view looks like it "does not open".
 const scriptsIn = (dir) => fs.readdirSync(path.join(root, dir)).filter((file) => /\.c?js$/.test(file)).map((file) => path.posix.join(dir, file));
-const SHIPPED = [...scriptsIn(".").filter((file) => !file.startsWith("playwright")), ...scriptsIn("mentor-bridge")];
+const SHIPPED = [...scriptsIn(".").filter((file) => !file.startsWith("playwright")), ...scriptsIn("chat"), ...scriptsIn("mentor-bridge")];
 
 function ignorePatterns() {
   return fs

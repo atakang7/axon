@@ -2,7 +2,7 @@
 // under the call that made them.
 const fs = require("fs");
 const path = require("path");
-const { NOT_VISUAL, inspectAttachmentPath, isImageExtension, localPath, parseArgs } = require("./media/session-history.js");
+const { NOT_VISUAL, inspectAttachmentPath, isImageExtension, localPath, parseArgs } = require("./session-history");
 
 const IMAGE_PATH = /(?:(?<![A-Za-z])[A-Za-z]:[\\/]|\.{0,2}\/)?[^\s"'`<>|*?:()\[\]]+\.(?:png|jpe?g|webp|gif)\b/gi;
 

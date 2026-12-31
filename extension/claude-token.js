@@ -306,7 +306,19 @@ function discoverClaudeToken(opts = {}) {
   };
 }
 
+// The token on this machine, or null. Kept for a moment so that a burst of
+// spawns reads the disk once; the token itself lives long.
+const CACHE_MS = 30000;
+let cached = { token: null, at: 0 };
+
+function claudeToken() {
+  const now = Date.now();
+  if (!cached.token || now - cached.at >= CACHE_MS) cached = { token: discoverClaudeToken().token, at: now };
+  return cached.token;
+}
+
 module.exports = {
+  claudeToken,
   discoverClaudeToken,
   preferredKeyPath,
   // exported for testing

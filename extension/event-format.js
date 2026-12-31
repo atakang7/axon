@@ -1,6 +1,6 @@
 // Reads the runtime's events: the Go field names, labels and the steps a tool
 // call reported.
-const { addToolImages, savedImages } = require("./media/session-history.js");
+const { addToolImages, savedImages } = require("./session-history");
 const { SAVED_FILE, addToolFiles } = require("./tool-files");
 
 const MAX_TOOL_STEPS = 200;
