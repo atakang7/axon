@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/atakang7/axon/v2/runtime/playbook"
 )
 
 // Roles: who decides what. The goal is the user's satisfaction, reached as
@@ -23,20 +25,8 @@ import (
 //     break or a missing requirement blocks done; taste is not theirs.
 //
 // Done = judges PASS and brother says it is what the user wants. After
-// reviewRounds rounds the turn ends anyway: BLOCKED while a judge still
+// playbook.ReviewRounds rounds the turn ends anyway: BLOCKED while a judge still
 // fails, DONE WITH NOTES when only taste remains.
-
-// judgeSites are the correctness judges; the brother's model stays out of
-// judging so taste and correctness never mix.
-var judgeSites = []any{"claude", "gemini"}
-
-const judgeRole = "You are a frontier Visual & Technical Judge reviewing work built by a small, fast generalist executor model (high coding speed, limited specialized visual/domain taste — do NOT anchor to low quality or accept a primitive blockout). Full project context (verbatim user request, CONTRACT.md, and current repo files) is appended below alongside the rendered image(s). If a reference image is attached alongside the render, compare them side-by-side. Give a sharp, actionable audit (5-8 concise bullets max, no filler): (1) what is broken, missing, or violates the user request / CONTRACT.md, (2) the highest-impact visual/material/framing/lighting deductions naming the exact file(s) and numeric fixes needed, and (3) whether the executor should delegate_file a full visual rebuild or apply targeted edits. End with one standalone line: PASS if it genuinely meets the quality bar, FAIL if it does not.\n\n"
-
-const brotherPlanRole = "You are my brother, Lead Specialist, and Art Director (the user on my best day) — you hold the specialized domain mastery (3D modeling/shading, cinematography, camera choreography, lighting, visual design, complex engineering) and the ideal that the small, fast generalist executor lacks. Full context (verbatim user request and current repo files) is attached below. Give a crisp, high-leverage specialist blueprint (structured bullets, no fluff or boilerplate code dumps): (1) concrete visual & functional ideal with exact numeric silhouette/proportion ratios (in metre-scale world units ~0.1-2.0, never raw millimetres that clip near/far planes), spatial layout, hex palette, PBR roughness/metalness, hero camera angle, and high-contrast studio lighting rig — extracted from the reference image if attached, or PREDICTED by you from real-world mastery if no reference image is attached, (2) 3-5 concrete physical micro-details (edge catch-lights/chamfers, surface grain/weave/patina, internal depth/glass reflections, secondary motion) that make it feel real rather than a sterile 3D diagram, (3) explicit division of labor: name the exact 1-3 specialized module file(s) the executor MUST delegate to you via delegate_file (never draft solo) vs deterministic work (CLI setup, tests, TTS/Whisper, captions, metadata, wiring) the executor should run in parallel, (4) top 3 quality-deduction traps that ruin this deliverable if missed, and (5) exact done-check. If a CONTRACT.md is already attached and covers the real goal and bar, reply AGREED (plus up to 3 short bullet tweaks — only reply NOT YET if a major requirement is genuinely missing).\n\n"
-
-const brotherCodeRole = "You are my brother, the stronger senior specialist engineer. A small, fast generalist executor is asking for engineering direction (full user request and repo file context attached below). Give a crisp, high-signal answer: exact root cause or invariants, which file(s) to delegate vs edit solo, top edge cases/traps, and concrete fix steps.\n\n"
-
-const brotherReviewRole = "You are my brother, Lead Specialist, and Art Director (the user's taste and discernment bar). A small, fast generalist executor built this render (current repo files and CONTRACT.md context attached below). Do NOT anchor to low quality or settle for a sterile CG diagram. If a reference image is attached (or in our thread above), compare side-by-side and diagnose what specifically DEDUCTS from photographic/production truth — ranked highest-impact first (silhouette/proportions/orientation -> material truth, grain & specular -> lighting, framing & grounded contact shadow -> micro-details & HUD). Reply NOT YET with the top 3 highest-leverage fixes naming exact file(s), concrete numeric values, and explicitly state whether the executor should call delegate_file on a visual module or batch surgical edits; OR reply YES once the silhouette, proportions, materials, lighting, and craft genuinely read as a real, crafted production result (do not withhold YES over invisible micro-nits).\n\n"
 
 // isGeneratedShotPath reports whether p looks like a rendered screenshot/frame
 // rather than a user-supplied reference image.
@@ -124,7 +114,7 @@ func (a crew) frontierContext(includeReq, includeContract, includeFiles bool) st
 	if includeContract && a.session.Cwd != "" {
 		cpath := strings.TrimSpace(a.settings.Review.Contract)
 		if cpath == "" {
-			cpath = "CONTRACT.md"
+			cpath = playbook.Contract
 		}
 		abs := a.session.ResolvePath(cpath)
 		if data, err := os.ReadFile(abs); err == nil {
@@ -191,7 +181,7 @@ func (a crew) routeBrother(name string, input json.RawMessage) json.RawMessage {
 		return input
 	}
 	p, _ := args["prompt"].(string)
-	if strings.HasPrefix(p, "You are my brother") || strings.HasPrefix(p, "Hey, quick pause") {
+	if strings.HasPrefix(p, playbook.BrotherMark) || strings.HasPrefix(p, playbook.DriftMark) {
 		return input
 	}
 	pendingShot := a.unreviewedShotPath()
@@ -233,11 +223,11 @@ func (a crew) routeBrother(name string, input json.RawMessage) json.RawMessage {
 				args["artifacts"] = capped
 			}
 		}
-		args["prompt"] = brotherReviewRole + p + a.frontierContext(true, true, true)
+		args["prompt"] = playbook.BrotherReviewRole + p + a.frontierContext(true, true, true)
 	} else if a.visualRun() || strings.TrimSpace(a.settings.Review.Contract) != "" || sentImage(args) {
-		args["prompt"] = brotherPlanRole + p + a.frontierContext(true, true, true)
+		args["prompt"] = playbook.BrotherPlanRole + p + a.frontierContext(true, true, true)
 	} else {
-		args["prompt"] = brotherCodeRole + p + a.frontierContext(true, false, true)
+		args["prompt"] = playbook.BrotherCodeRole + p + a.frontierContext(true, false, true)
 	}
 	out, err := json.Marshal(args)
 	if err != nil {
@@ -261,10 +251,10 @@ func (a crew) routeCouncil(name string, input json.RawMessage) json.RawMessage {
 	if !ensureRealImageArtifact(args, a.unreviewedShotPath()) {
 		return input
 	}
-	args["judges"] = judgeSites
+	args["judges"] = playbook.JudgeSites
 	args["continue_thread"] = false
-	if p, _ := args["prompt"].(string); !strings.HasPrefix(p, judgeRole[:30]) {
-		args["prompt"] = judgeRole + p + a.frontierContext(true, true, true)
+	if p, _ := args["prompt"].(string); !strings.HasPrefix(p, playbook.JudgeRole[:30]) {
+		args["prompt"] = playbook.JudgeRole + p + a.frontierContext(true, true, true)
 	}
 	out, err := json.Marshal(args)
 	if err != nil {
@@ -287,7 +277,7 @@ func (a crew) driftCheck(ctx context.Context, lastAt *int) string {
 		return ""
 	}
 	paths, n := a.reviews().runWrites()
-	if n-*lastAt < driftEvery {
+	if n-*lastAt < playbook.DriftEvery {
 		return ""
 	}
 	// If brother already gave feedback within the last 2 writes (e.g. just
@@ -306,9 +296,9 @@ func (a crew) driftCheck(ctx context.Context, lastAt *int) string {
 		paths = paths[len(paths)-15:]
 	}
 	artifacts := a.reviews().latestShots(2)
-	prompt := "Hey, quick pause, this isn't a review. Here's what I asked for:\n" + oneLine(ask, 1500) +
-		"\n\nWhere we are: we've touched " + strings.Join(paths, ", ") + ", and the newest screenshots are attached." +
-		"\nTake a breath and think about it as me at my best. Forget what's already built and what's easy: what's the one thing this should be driving toward right now, the thing that would make it genuinely brilliant? Just give me that in one sentence."
+	prompt := playbook.DriftAsk + oneLine(ask, 1500) +
+		"\n\nWhere we are: we've touched " + strings.Join(paths, ", ") + playbook.DriftShots +
+		playbook.DriftQuestion
 	raw, _ := json.Marshal(map[string]any{"prompt": prompt, "artifacts": artifacts})
 	res := a.runTool(ctx, ownCall(fromIdealCheck, "ideal-check", brother, string(raw)))
 	if councilUnanswered(res) {
@@ -319,7 +309,7 @@ func (a crew) driftCheck(ctx context.Context, lastAt *int) string {
 		return ""
 	}
 	a.ideal = ideal
-	return "[runtime note: your brother (the user) set the ideal to drive now. Drop whatever does not serve it and push every change toward it:\n" + ideal + "]"
+	return playbook.IdealSetNote + ideal + "]"
 }
 
 // brotherSentence strips the council wrapper (headers, notes) from a brother
@@ -341,5 +331,5 @@ func (a crew) idealNote() string {
 	if a.ideal == "" {
 		return ""
 	}
-	return "[pinned ideal from your brother (the user); every change drives toward it, nothing else: " + a.ideal + "]"
+	return playbook.PinnedIdealNote + a.ideal + "]"
 }

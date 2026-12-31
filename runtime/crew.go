@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/atakang7/axon/v2/runtime/playbook"
 )
 
 // crew is the workflow around the turn loop: the brother who sets the
@@ -67,7 +69,7 @@ func (a crew) prepareCall(t Tool, input json.RawMessage) json.RawMessage {
 // down, busy, or already answering in the background.
 func (a crew) settleCall(ctx context.Context, t Tool, tc ToolCall, input json.RawMessage) (Msg, bool) {
 	if isCouncilTool(t.Name) && a.councilCount() >= a.councilBudget() {
-		return toolFailure(tc, fmt.Sprintf("council budget reached (%d reviews this run). Decide from what they already said, run the tests, and finish.", a.councilBudget())), true
+		return toolFailure(tc, fmt.Sprintf(playbook.CouncilSpent, a.councilBudget())), true
 	}
 	if isBrotherTool(t.Name) {
 		return a.settleBrother(ctx, t, tc, input)
@@ -161,7 +163,7 @@ func (a crew) reviewBeforeDone() (note, outcome string) {
 	if st.done(hasBrother) {
 		return "", ""
 	}
-	if a.reviewNotes < max(a.reviewLimit(), reviewRounds) {
+	if a.reviewNotes < max(a.reviewLimit(), playbook.ReviewRounds) {
 		a.reviewNotes++
 		return st.nextReviewNote(a.settings.Review.Contract, hasBrother), ""
 	}

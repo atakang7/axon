@@ -8,14 +8,14 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/atakang7/axon/v2/runtime/playbook"
 )
 
 // Write side of the memory track: when a turn that changed files ends, the
 // brother (the frontier chat that agreed the contract and watched the run)
 // distills at most five lessons that should change how a future task is
 // done. Only lessons go in; the run's own details stay with the run.
-
-const learnPrompt = "The run is over. From this run only, write at most 5 durable lessons that should change how a FUTURE, different task is done (a mistake to avoid, a rule that worked, a quality bar that mattered). No details of this task, no praise. One per line, exactly: kind | key | lesson\nkind is rule or lesson; key is 2-4 kebab-case words; lesson is one sentence under 40 words. If nothing is worth keeping, answer NONE."
 
 func (a crew) brotherTool() string {
 	for _, t := range a.tools {
@@ -57,7 +57,7 @@ func (a crew) learn(ctx context.Context) int {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
-	prompt := learnPrompt
+	prompt := playbook.LearnPrompt
 	if len(a.misses) > 0 {
 		prompt += "\n\nThe runtime measured these misses in this run. Turn each into a rule that prevents it next time:\n- " + strings.Join(a.misses, "\n- ")
 	}

@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/atakang7/axon/v2/runtime/playbook"
 )
 
 func TestScreenshotReviewGoesToClaudeAndGeminiOnly(t *testing.T) {
@@ -18,13 +20,13 @@ func TestScreenshotReviewGoesToClaudeAndGeminiOnly(t *testing.T) {
 	if string(j) != `["claude","gemini"]` || args["continue_thread"] != false {
 		t.Fatalf("judges=%s continue=%v", j, args["continue_thread"])
 	}
-	if p, _ := args["prompt"].(string); !strings.HasPrefix(p, judgeRole) || !strings.Contains(p, "ok?") {
+	if p, _ := args["prompt"].(string); !strings.HasPrefix(p, playbook.JudgeRole) || !strings.Contains(p, "ok?") {
 		t.Fatalf("judge role missing: %q", p)
 	}
 	twice := a.crew().routeCouncil("mentor__council", out)
 	var again map[string]any
 	json.Unmarshal(twice, &again)
-	if strings.Count(again["prompt"].(string), judgeRole[:30]) != 1 {
+	if strings.Count(again["prompt"].(string), playbook.JudgeRole[:30]) != 1 {
 		t.Fatal("judge role added twice")
 	}
 	text := `{"prompt":"which lib?"}`
@@ -109,12 +111,12 @@ func TestRouteBrotherInjectsQualityBarAndAntiAnchoring(t *testing.T) {
 	if p, _ := planArgs["prompt"].(string); !strings.HasPrefix(p, "You are my brother") || !strings.Contains(p, "exact root cause or invariants") {
 		t.Fatalf("plan framing missing: %q", p)
 	}
-	// Turn 1 planning call WITH a user-supplied reference image (no files written yet): routes to brotherPlanRole, NOT review!
+	// Turn 1 planning call WITH a user-supplied reference image (no files written yet): routes to playbook.BrotherPlanRole, NOT review!
 	refOut := a.crew().routeBrother("mentor__brother", json.RawMessage(`{"prompt":"Lock CONTRACT.md from reference","artifacts":["reference.png"]}`))
 	var refArgs map[string]any
 	json.Unmarshal(refOut, &refArgs)
 	if p, _ := refArgs["prompt"].(string); !strings.Contains(p, "exact numeric silhouette/proportion ratios") || strings.Contains(p, "Do NOT anchor") {
-		t.Fatalf("pre-write reference image should use brotherPlanRole, got: %q", p)
+		t.Fatalf("pre-write reference image should use playbook.BrotherPlanRole, got: %q", p)
 	}
 	// Visual review call (with image AFTER a file was written): injects anti-anchoring review framing + frontier context
 	b := newRunBuilder(t)
@@ -167,11 +169,11 @@ func TestDriftCheckAsksBrotherEveryTenWrites(t *testing.T) {
 	b.user("make a calm landing page")
 	b.call("screenshot", map[string]any{"target": "index.html"}, "saved "+png, false)
 	at := 0
-	for i := 0; i < driftEvery-1; i++ {
+	for i := 0; i < playbook.DriftEvery-1; i++ {
 		b.call(toolWrite, map[string]any{"path": "f.html"}, "saved", false)
 	}
 	if note := a.crew().driftCheck(context.Background(), &at); note != "" || len(asked) != 0 {
-		t.Fatal("drift check before driftEvery writes")
+		t.Fatal("drift check before playbook.DriftEvery writes")
 	}
 	b.call(toolWrite, map[string]any{"path": "g.html"}, "saved", false)
 	if note := a.crew().driftCheck(context.Background(), &at); !strings.Contains(note, "Make the stride feel heavy.") || !strings.Contains(a.crew().idealNote(), "Make the stride feel heavy.") {
@@ -184,7 +186,7 @@ func TestDriftCheckAsksBrotherEveryTenWrites(t *testing.T) {
 		t.Fatal("asked again with no new writes")
 	}
 	reply = "Drop the carousel, one hero image."
-	for i := 0; i < driftEvery; i++ {
+	for i := 0; i < playbook.DriftEvery; i++ {
 		b.call(toolWrite, map[string]any{"path": "f.html"}, "saved", false)
 	}
 	if note := a.crew().driftCheck(context.Background(), &at); !strings.Contains(note, "one hero image") || strings.Contains(a.crew().idealNote(), "stride") {

@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/atakang7/axon/v2/runtime/playbook"
 )
 
 // Brother's first answer of a run (the bar: criteria, traps, done-check)
@@ -15,8 +17,6 @@ import (
 // model reads code and writes the failing test meanwhile, and the answer is
 // added to the first tool result after it arrives. A run cannot finish before
 // the answer is in and checked against.
-
-const brotherPendingMsg = "brother is setting the bar in the background (~30-60s). Do ONLY independent pre-brother prep (reads, env/benchmark check, non-visual scaffolding) — do NOT start post-brother work (like delegate_file) or run bash sleep loops. Once pre-brother prep is done, simply stop calling tools (1 short line) and the harness will wait cleanly and wake you the instant brother answers."
 
 type pendingBrother struct {
 	mu               sync.Mutex
@@ -83,7 +83,7 @@ func (a crew) startBrother(ctx context.Context, t Tool, tc ToolCall, input json.
 		p.mu.Unlock()
 		close(p.done)
 	}()
-	return brotherPendingMsg
+	return playbook.BrotherPending
 }
 
 // newChatCall reports whether a brother call asked for a fresh chat of its own.
@@ -182,13 +182,13 @@ func (a crew) brotherAnswer(ctx context.Context, wait bool) string {
 	}
 	p.delivered = true
 	if p.failed || a.watch.brotherDown() {
-		return "\n\n[brother failed and is down for this run: write the acceptance criteria yourself from the request and memory, test each one, and finish.]"
+		return playbook.BrotherFailed
 	}
 	extra := ""
 	if p.delegateDeferred {
-		extra = "\n\n[delegate_file is now unblocked — call delegate_file now for the single hardest core file (plus at most 1 small tightly-coupled file via extra_paths, <=400 lines total) so brother writes it cleanly in ~60-110s without timing out.]"
+		extra = playbook.DelegateUnblocked
 	}
-	return "\n\n[brother answered your first call (it arrived after your last tool call):]\n" + p.out + extra
+	return playbook.BrotherAnswered + p.out + extra
 }
 
 func (a crew) resetBrother() {
@@ -263,7 +263,7 @@ func (a crew) runLedger() string {
 	delegates := a.judgeCount(func(n string) bool { return n == toolDelegate })
 	councils := a.judgeCount(isCouncilTool)
 	brothers := a.judgeCount(isBrotherTool)
-	return fmt.Sprintf("[run ledger] %s elapsed, %d model steps, %dk tokens, $%.2f; %d file writes, %d delegate_file, %d council and %d brother answers (budget %d). You own the quality direction for this job; the executor is a small model that follows you. Name exactly what to build or fix next and what to delegate to you. When quality per minute has flattened against the ideal, say STOP and what to ship.\n\n",
+	return fmt.Sprintf(playbook.RunLedger,
 		time.Since(a.run.at).Round(time.Second), iters, tokens/1000, cost, writes, delegates, councils, brothers, a.brotherBudget())
 }
 
@@ -271,12 +271,10 @@ func (a crew) runLedger() string {
 // STOP — ship it"). A NOT YET that ends "then STOP and ship" is still a fix.
 var brotherStopRe = regexp.MustCompile(`(?is)\bYES\b[^a-z]{0,6}STOP\b`)
 
-const brotherStopNote = "brother, who owns the quality direction, said YES and STOP: the job is done. Make no more edits, screenshots or reviews (a later council FAIL does not reopen it). Write your final report now."
-
 func (a crew) settleBrother(ctx context.Context, t Tool, tc ToolCall, input json.RawMessage) (Msg, bool) {
 	learning := tc.origin == fromMemory
 	if !learning && a.watch.brotherDown() {
-		return toolFailure(tc, "brother is down this run (it failed after its own retries)."), true
+		return toolFailure(tc, playbook.BrotherDown), true
 	}
 	// new_chat: one independent job in a chat of its own (a workflow's item,
 	// batch or session). It is neither the run's bar nor a follow-up, so it
@@ -284,10 +282,10 @@ func (a crew) settleBrother(ctx context.Context, t Tool, tc ToolCall, input json
 	// not counted against the coding budget.
 	freshChat := newChatCall(input)
 	if !freshChat && !learning && a.judgeCount(isBrotherTool) >= a.brotherBudget() {
-		return toolFailure(tc, fmt.Sprintf("brother budget reached (%d answers this run). You already have the user's bar: apply it yourself, let the tests be the done-check, and finish.", a.brotherBudget())), true
+		return toolFailure(tc, fmt.Sprintf(playbook.BrotherSpent, a.brotherBudget())), true
 	}
 	if a.delegatePending() {
-		return toolFailure(tc, "not sent: brother is busy writing your delegate_file in the background (one brother tab). Write the independent files now; ask brother after the delegate result lands."+a.resultNote), true
+		return toolFailure(tc, playbook.BrotherBusy+a.resultNote), true
 	}
 	if freshChat {
 		return Msg{}, false

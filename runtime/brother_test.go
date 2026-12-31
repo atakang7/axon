@@ -7,6 +7,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/atakang7/axon/v2/runtime/playbook"
 )
 
 func TestBrotherSpecRunsInBackground(t *testing.T) {
@@ -25,7 +27,7 @@ func TestBrotherSpecRunsInBackground(t *testing.T) {
 		t.Fatal("memory calls stay synchronous")
 	}
 	began := time.Now()
-	if got := a.crew().startBrother(context.Background(), slow, tc, json.RawMessage(`{}`)); got != brotherPendingMsg || time.Since(began) > 50*time.Millisecond {
+	if got := a.crew().startBrother(context.Background(), slow, tc, json.RawMessage(`{}`)); got != playbook.BrotherPending || time.Since(began) > 50*time.Millisecond {
 		t.Fatalf("start blocked or wrong placeholder: %q", got)
 	}
 	if a.crew().asyncBrother(tc.Function.Name, fromModel) {

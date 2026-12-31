@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/atakang7/axon/v2/runtime/playbook"
 )
 
 // Review gate: a change people look at (a page, a game, a UI) is not done
@@ -89,8 +91,6 @@ func sentImage(args map[string]any) bool {
 // by the model or by the runtime on its behalf. The call in the log is what
 // the model asked for, so what the runtime attached is noted on the result.
 func showedImage(m Msg, u toolUse) bool { return m.SentImage || sentImage(u.args) }
-
-const reviewNote = "[runtime note: you changed what people see, and no reviewer has seen it since. You cannot see pixels: your own checks pass a black screen. Call the screenshot tool on it (real Chrome, desktop and phone; no debug hooks, no manual render calls), add viewports or wait_ms for every state that matters, and call council with those screenshots as artifacts. Ask what is broken or ugly and what a top studio would change; fix what they name and send new screenshots. Do not answer before council has seen the current version. Do not repeat your previous answer.]"
 
 func (a crew) hasCouncil() bool {
 	for _, t := range a.tools {
@@ -208,7 +208,7 @@ func (a crew) attachContract(name string, input json.RawMessage) json.RawMessage
 	c := a.settings.Review.Contract
 	configured := c != ""
 	if !configured {
-		c = "CONTRACT.md"
+		c = playbook.Contract
 	}
 	var args map[string]any
 	if json.Unmarshal(input, &args) != nil || args == nil || sentFile(args, c) {

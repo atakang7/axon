@@ -1,5 +1,7 @@
 package axon
 
+import "github.com/atakang7/axon/v2/runtime/playbook"
+
 // Judge budgets. Baseline 2026-12-09 (scripts/eval, 17 runs): brother and
 // council took 57% of active time at 100-200s a call, and extra rounds after
 // the bar was locked rarely changed the outcome. Visual work keeps the old
@@ -14,16 +16,16 @@ func (a crew) visualRun() bool {
 
 func (a crew) councilBudget() int {
 	if a.visualRun() {
-		return 16
+		return playbook.VisualCouncilBudget
 	}
-	return 10
+	return playbook.CouncilBudget
 }
 
 func (a crew) brotherBudget() int {
 	if a.visualRun() || a.settings.Review.Contract != "" {
-		return 20
+		return playbook.VisualBrotherBudget
 	}
-	return 10
+	return playbook.BrotherBudget
 }
 
 // judgeCount counts answered calls to a judge tool in this run.

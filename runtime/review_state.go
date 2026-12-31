@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/atakang7/axon/v2/runtime/playbook"
 )
 
 // reviewLog reads the reviewers' side of a run out of the session's log:
@@ -99,20 +101,17 @@ func (st reviewState) done(hasBrother bool) bool {
 	return st.judged && st.judgePass && (!hasBrother || (st.tasted && st.tasteYes))
 }
 
-// reviewRounds bounds how often a turn is sent back to satisfy the reviewers.
-const reviewRounds = 3
-
 // nextReviewNote is the runtime note for what is still missing.
 func (st reviewState) nextReviewNote(contract string, hasBrother bool) string {
 	var b strings.Builder
 	needsFix := (st.judged && !st.judgePass) || (hasBrother && st.tasted && !st.tasteYes)
 	if st.freshShot != "" && !needsFix {
-		b.WriteString("[runtime note: NOT DONE YET — do NOT take another screenshot or reply to the user yet. A fresh screenshot already exists at " + st.freshShot + ".")
+		b.WriteString(playbook.ShotWaitingNote + st.freshShot + ".")
 		if !st.judged {
-			b.WriteString(" Call council RIGHT NOW with artifacts: [" + fmt.Sprintf("%q", st.freshShot) + "] (Claude and Gemini judge whether it works: PASS or FAIL).")
+			b.WriteString(playbook.CallCouncil + fmt.Sprintf("%q", st.freshShot) + playbook.CallCouncilAsk)
 		}
 		if hasBrother && !st.tasted {
-			b.WriteString(" Call brother RIGHT NOW with artifacts: [" + fmt.Sprintf("%q", st.freshShot) + "] and ask whether this is honestly what they want (YES or NOT YET first).")
+			b.WriteString(playbook.CallBrother + fmt.Sprintf("%q", st.freshShot) + playbook.CallBrotherAsk)
 		}
 		if contract != "" {
 			b.WriteString(" Attach " + contract + " too.")
@@ -120,41 +119,35 @@ func (st reviewState) nextReviewNote(contract string, hasBrother bool) string {
 		b.WriteString("]")
 		return b.String()
 	}
-	b.WriteString("[runtime note: what people see changed and it is not done yet. Take fresh screenshots of every state that matters with the screenshot tool.")
+	b.WriteString(playbook.NotDoneNote)
 	switch {
 	case !st.judged:
-		b.WriteString(" Send them to council (Claude and Gemini judge whether it works; they answer PASS or FAIL).")
+		b.WriteString(playbook.SendToCouncil)
 	case !st.judgePass:
-		b.WriteString(" The judges said it does not work yet; fix exactly what they named:\n" + oneLine(st.judgeSaid, 1200) + "\nthen send new screenshots to council.")
+		b.WriteString(playbook.JudgesRejected + oneLine(st.judgeSaid, 1200) + playbook.ThenCouncil)
 	}
 	if hasBrother {
 		switch {
 		case !st.tasted:
-			b.WriteString(" Send the screenshots to brother and ask, like you would a friend, whether this is honestly what they want and what they would change (YES or NOT YET first).")
+			b.WriteString(playbook.SendToBrother)
 		case !st.tasteYes:
-			b.WriteString(" Your brother (the user's taste) said it is not what the user wants yet:\n" + oneLine(st.tasteSaid, 1200) + "\nchange that, then show brother new screenshots.")
+			b.WriteString(playbook.BrotherRejected + oneLine(st.tasteSaid, 1200) + playbook.ThenBrother)
 		}
 	}
 	if contract != "" {
 		b.WriteString(" Attach " + contract + " to both.")
 	}
-	b.WriteString(" Code quality does not matter; what the user sees does.]")
+	b.WriteString(playbook.OnlyWhatIsSeen)
 	return b.String()
 }
 
 // reviewOutcome labels a turn that ran out of review rounds.
 func (st reviewState) reviewOutcome() string {
 	if !st.judged || !st.judgePass {
-		return "BLOCKED: the judges still find it broken after " + fmt.Sprint(reviewRounds) + " rounds"
+		return playbook.JudgesBlocked + fmt.Sprint(playbook.ReviewRounds) + " rounds"
 	}
-	return "DONE WITH NOTES: it works; your brother still has taste notes"
+	return playbook.TasteNotes
 }
-
-// Drift check: every driftEvery file writes in a run, the runtime itself asks
-// the brother, with the latest screenshots, whether the work still heads
-// where the user wants. The model does not choose whether to ask.
-
-const driftEvery = 16
 
 var shotPath = regexp.MustCompile(`(?i)(?:[A-Z]:[\\/]|/)[^\s"'<>|*?]+\.(?:png|jpe?g|webp)`)
 

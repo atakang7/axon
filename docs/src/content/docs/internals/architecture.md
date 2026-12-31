@@ -22,7 +22,8 @@ runtime/
 ├── memory_*.go transcript.go consolidate*.go   what is remembered
 ├── world*.go workspace_brief.go      what exists on this machine
 ├── goals.go verify.go review_*.go expect.go roles.go   when a run is done
-├── brother.go delegate.go code_blocks.go   the second model
+├── crew.go brother.go delegate.go code_blocks.go   the reviewers, behind the loop's hooks
+├── playbook/                         their prompts, budgets and notes
 │
 ├── tools.go std_tools.go tool_*.go output_tail.go   built-in tools
 ├── bg.go shell_state.go process_*.go shells and process groups
