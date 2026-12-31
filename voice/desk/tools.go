@@ -137,275 +137,292 @@ func (ts *Toolset) CanHandle(toolName string) bool {
 func (ts *Toolset) Execute(ctx context.Context, toolName, rawArgs string) (string, string) {
 	switch toolName {
 	case "pc_audio":
-		var in struct {
-			Action        string `json:"action"`
-			VolumePercent *int   `json:"volume_percent"`
-		}
-		if err := json.Unmarshal([]byte(rawArgs), &in); err != nil {
-			return errJSON(err), "pc_audio bad args"
-		}
-		if ts.Audio == nil {
-			return errJSON(fmt.Errorf("audio controller unavailable")), "pc_audio unavailable"
-		}
-		act := strings.ToLower(strings.TrimSpace(in.Action))
-		switch act {
-		case "set_volume":
-			if in.VolumePercent == nil {
-				return `{"error":"set_volume needs volume_percent; nothing was changed"}`, "set_volume without a number"
-			}
-			if err := ts.Audio.SetVolume(*in.VolumePercent); err != nil {
-				return errJSON(err), "set_volume failed: " + err.Error()
-			}
-		case "mute":
-			if err := ts.Audio.SetMuted(true); err != nil {
-				return errJSON(err), "mute failed: " + err.Error()
-			}
-		case "unmute":
-			if err := ts.Audio.SetMuted(false); err != nil {
-				return errJSON(err), "unmute failed: " + err.Error()
-			}
-		case "play_pause", "next", "prev", "stop":
-			if err := ts.Audio.MediaKey(act); err != nil {
-				return errJSON(err), "media key failed: " + err.Error()
-			}
-			time.Sleep(180 * time.Millisecond)
-		case "status":
-		default:
-			return `{"error":"unknown pc_audio action"}`, "unknown pc_audio action"
-		}
-		st, err := ts.Audio.Status()
-		if err != nil {
-			return errJSON(err), "audio status failed: " + err.Error()
-		}
-		b, _ := json.Marshal(st)
-		return string(b), fmt.Sprintf("pc_audio(%s): vol=%d%% muted=%v playing=%v peak=%.4f", act, st.VolumePercent, st.Muted, st.IsPlayingAudio, st.PeakLevel)
-
+		return ts.pcAudio(rawArgs)
 	case "pc_apps":
-		var in struct {
-			Action string `json:"action"`
-			Target string `json:"target"`
-		}
-		if err := json.Unmarshal([]byte(rawArgs), &in); err != nil {
-			return errJSON(err), "pc_apps bad args"
-		}
-		if ts.Desktop == nil {
-			return errJSON(fmt.Errorf("desktop controller unavailable")), "pc_apps unavailable"
-		}
-		switch strings.ToLower(strings.TrimSpace(in.Action)) {
-		case "list_windows":
-			wins, err := ts.Desktop.ListWindows()
-			if err != nil {
-				return errJSON(err), "list_windows failed"
-			}
-			b, _ := json.Marshal(wins)
-			return string(b), fmt.Sprintf("listed %d windows", len(wins))
-		case "focus_window":
-			w, err := ts.Desktop.FocusWindow(in.Target)
-			if err != nil {
-				return errJSON(err), "focus_window failed: " + err.Error()
-			}
-			b, _ := json.Marshal(w)
-			return string(b), fmt.Sprintf("focused window %q", w.Title)
-		case "close_window":
-			w, err := ts.Desktop.CloseWindow(in.Target)
-			if err != nil {
-				return errJSON(err), "close_window failed: " + err.Error()
-			}
-			b, _ := json.Marshal(w)
-			return string(b), fmt.Sprintf("closed window %q", w.Title)
-		case "open":
-			if err := ts.Desktop.OpenTarget(in.Target); err != nil {
-				return errJSON(err), "open failed: " + err.Error()
-			}
-			return fmt.Sprintf(`{"ok":true,"opened":%q}`, in.Target), fmt.Sprintf("opened %q", in.Target)
-		case "get_clipboard":
-			txt, err := ts.Desktop.GetClipboard()
-			if err != nil {
-				return errJSON(err), "get_clipboard failed"
-			}
-			b, _ := json.Marshal(map[string]string{"clipboard": clipOut(txt)})
-			return string(b), "read clipboard"
-		case "set_clipboard":
-			if err := ts.Desktop.SetClipboard(in.Target); err != nil {
-				return errJSON(err), "set_clipboard failed"
-			}
-			return `{"ok":true}`, "updated clipboard"
-		default:
-			return `{"error":"unknown pc_apps action"}`, "unknown pc_apps action"
-		}
-
+		return ts.pcApps(rawArgs)
 	case "browser_act":
-		var in struct {
-			Action        string `json:"action"`
-			URL           string `json:"url"`
-			TabID         int    `json:"tab_id"`
-			VolumePercent *int   `json:"volume_percent"`
-			JS            string `json:"js"`
-		}
-		if err := json.Unmarshal([]byte(rawArgs), &in); err != nil {
-			return errJSON(err), "browser_act bad args"
-		}
-		if ts.Browser == nil {
-			return errJSON(fmt.Errorf("browser bridge unavailable")), "browser_act unavailable"
-		}
-		act := strings.ToLower(strings.TrimSpace(in.Action))
-		vol := -1
-		if in.VolumePercent != nil {
-			vol = *in.VolumePercent
-		}
-		switch act {
-		case "list_tabs":
-			res, err := ts.Browser.Call(ctx, "list_pages", nil, 6000)
-			if err != nil {
-				return errJSON(err), "list_tabs failed: " + err.Error()
-			}
-			return string(res), "listed Chrome tabs"
-		case "open_url":
-			out, err := ts.Browser.OpenURL(ctx, in.URL)
-			if err != nil {
-				return errJSON(err), "open_url failed: " + err.Error()
-			}
-			return out, fmt.Sprintf("opened URL %q", in.URL)
-		case "focus_tab":
-			res, err := ts.Browser.Call(ctx, "focus_tab", map[string]any{"tabId": in.TabID, "pageIdx": in.TabID}, 5000)
-			if err != nil {
-				return errJSON(err), "focus_tab failed: " + err.Error()
-			}
-			return string(res), fmt.Sprintf("focused tab %d", in.TabID)
-		case "play", "pause", "toggle", "fullscreen", "max_quality", "media_status":
-			out, err := ts.Browser.MediaControl(ctx, act, vol, in.TabID)
-			if err != nil {
-				return errJSON(err), "browser media failed: " + err.Error()
-			}
-			return out, fmt.Sprintf("browser media %s", act)
-		case "eval_js":
-			params := map[string]any{"function": in.JS}
-			if in.TabID > 0 {
-				params["tabId"] = in.TabID
-			}
-			res, err := ts.Browser.Call(ctx, "evaluate_script", params, 7000)
-			if err != nil {
-				return errJSON(err), "eval_js failed: " + err.Error()
-			}
-			return string(res), "evaluated browser JS"
-		default:
-			return `{"error":"unknown browser_act action"}`, "unknown browser_act action"
-		}
-
+		return ts.browserAct(ctx, rawArgs)
 	case "inspect_visual":
-		var in struct {
-			Question string `json:"question"`
-		}
-		_ = json.Unmarshal([]byte(rawArgs), &in)
-		if ts.Desktop == nil {
-			return errJSON(fmt.Errorf("desktop capture unavailable")), "inspect_visual unavailable"
-		}
-		pngPath, err := ts.Desktop.CaptureScreenPNG("")
-		if err != nil {
-			return errJSON(err), "screen capture failed: " + err.Error()
-		}
-		q := strings.TrimSpace(in.Question)
-		if q == "" {
-			q = "Describe clearly what is currently visible on the user's screen, active windows, and any errors or media player state."
-		}
-		desc := ""
-		if ts.Vision != nil {
-			desc, err = ts.Vision(ctx, pngPath, q)
-			if err != nil {
-				return errJSON(err), "vision check failed: " + err.Error()
-			}
-		}
-		b, _ := json.Marshal(map[string]string{"screenshot_path": pngPath, "observation": desc})
-		return string(b), "captured & inspected live screen"
-
+		return ts.inspectVisual(ctx, rawArgs)
 	case "pc_check":
-		var in struct {
-			Action     string `json:"action"`
-			PortOrAddr string `json:"port_or_addr"`
-			Command    string `json:"command"`
-			Cwd        string `json:"cwd"`
-			Confirmed  bool   `json:"confirmed"`
-			Seconds    int    `json:"seconds"`
-			Label      string `json:"label"`
-		}
-		if err := json.Unmarshal([]byte(rawArgs), &in); err != nil {
-			return errJSON(err), "pc_check bad args"
-		}
-		switch strings.ToLower(strings.TrimSpace(in.Action)) {
-		case "check_port":
-			st := CheckPort(in.PortOrAddr, 1500*time.Millisecond)
-			b, _ := json.Marshal(st)
-			return string(b), fmt.Sprintf("checked %s (reachable=%v)", st.Address, st.Reachable)
-		case "quick_exec":
-			res, err := QuickExec(ctx, in.Command, in.Cwd, in.Confirmed)
-			if err != nil {
-				return errJSON(err), "quick_exec blocked/failed: " + err.Error()
-			}
-			b, _ := json.Marshal(res)
-			return string(b), fmt.Sprintf("quick_exec exit=%d (%s)", res.ExitCode, res.Duration)
-		case "set_timer":
-			if ts.Timers == nil {
-				return `{"error":"timers unavailable"}`, "set_timer unavailable"
-			}
-			info, err := ts.Timers.Set(time.Duration(in.Seconds)*time.Second, in.Label)
-			if err != nil {
-				return errJSON(err), "set_timer failed: " + err.Error()
-			}
-			b, _ := json.Marshal(info)
-			return string(b), fmt.Sprintf("set timer %q for %ds", info.Label, in.Seconds)
-		case "list_timers":
-			if ts.Timers == nil {
-				return `[]`, "listed 0 timers"
-			}
-			list := ts.Timers.List()
-			b, _ := json.Marshal(list)
-			return string(b), fmt.Sprintf("listed %d timer(s)", len(list))
-		case "cancel_timer":
-			if ts.Timers == nil {
-				return `{"cancelled":0}`, "cancelled 0 timers"
-			}
-			n := ts.Timers.Cancel(in.Label)
-			return fmt.Sprintf(`{"cancelled":%d}`, n), fmt.Sprintf("cancelled %d timer(s)", n)
-		default:
-			return `{"error":"unknown pc_check action"}`, "unknown pc_check action"
-		}
-
+		return ts.pcCheck(ctx, rawArgs)
 	case "web_lookup":
-		var in struct {
-			Action string `json:"action"`
-			Query  string `json:"query"`
-			URL    string `json:"url"`
-		}
-		if err := json.Unmarshal([]byte(rawArgs), &in); err != nil {
-			return errJSON(err), "web_lookup bad args"
-		}
-		w := ts.Web
-		if w == nil {
-			w = NewWebLookup()
-		}
-		switch strings.ToLower(strings.TrimSpace(in.Action)) {
-		case "search":
-			hits, err := w.Search(ctx, in.Query, 5)
-			if err != nil {
-				return errJSON(err), "web search failed: " + err.Error()
-			}
-			b, _ := json.Marshal(hits)
-			return string(b), fmt.Sprintf("searched web for %q (%d hits)", in.Query, len(hits))
-		case "read_url":
-			txt, err := w.ReadURL(ctx, in.URL, 6000)
-			if err != nil {
-				return errJSON(err), "read_url failed: " + err.Error()
-			}
-			b, _ := json.Marshal(map[string]string{"url": in.URL, "content": txt})
-			return string(b), fmt.Sprintf("read URL %q", in.URL)
-		default:
-			return `{"error":"unknown web_lookup action"}`, "unknown web_lookup action"
-		}
+		return ts.webLookup(ctx, rawArgs)
 	}
 	return `{"error":"unknown desk tool"}`, "unknown desk tool " + toolName
 }
 
+// pcAudio controls the speakers and media keys, then reads back what is playing.
+func (ts *Toolset) pcAudio(rawArgs string) (string, string) {
+	var in struct {
+		Action        string `json:"action"`
+		VolumePercent *int   `json:"volume_percent"`
+	}
+	if err := json.Unmarshal([]byte(rawArgs), &in); err != nil {
+		return errJSON(err), "pc_audio bad args"
+	}
+	if ts.Audio == nil {
+		return errJSON(fmt.Errorf("audio controller unavailable")), "pc_audio unavailable"
+	}
+	act := strings.ToLower(strings.TrimSpace(in.Action))
+	switch act {
+	case "set_volume":
+		if in.VolumePercent == nil {
+			return `{"error":"set_volume needs volume_percent; nothing was changed"}`, "set_volume without a number"
+		}
+		if err := ts.Audio.SetVolume(*in.VolumePercent); err != nil {
+			return errJSON(err), "set_volume failed: " + err.Error()
+		}
+	case "mute":
+		if err := ts.Audio.SetMuted(true); err != nil {
+			return errJSON(err), "mute failed: " + err.Error()
+		}
+	case "unmute":
+		if err := ts.Audio.SetMuted(false); err != nil {
+			return errJSON(err), "unmute failed: " + err.Error()
+		}
+	case "play_pause", "next", "prev", "stop":
+		if err := ts.Audio.MediaKey(act); err != nil {
+			return errJSON(err), "media key failed: " + err.Error()
+		}
+		time.Sleep(180 * time.Millisecond)
+	case "status":
+	default:
+		return `{"error":"unknown pc_audio action"}`, "unknown pc_audio action"
+	}
+	st, err := ts.Audio.Status()
+	if err != nil {
+		return errJSON(err), "audio status failed: " + err.Error()
+	}
+	return asJSON(st), fmt.Sprintf("pc_audio(%s): vol=%d%% muted=%v playing=%v peak=%.4f", act, st.VolumePercent, st.Muted, st.IsPlayingAudio, st.PeakLevel)
+}
+
+// pcApps works on windows, launches and the clipboard.
+func (ts *Toolset) pcApps(rawArgs string) (string, string) {
+	var in struct {
+		Action string `json:"action"`
+		Target string `json:"target"`
+	}
+	if err := json.Unmarshal([]byte(rawArgs), &in); err != nil {
+		return errJSON(err), "pc_apps bad args"
+	}
+	if ts.Desktop == nil {
+		return errJSON(fmt.Errorf("desktop controller unavailable")), "pc_apps unavailable"
+	}
+	switch strings.ToLower(strings.TrimSpace(in.Action)) {
+	case "list_windows":
+		wins, err := ts.Desktop.ListWindows()
+		if err != nil {
+			return errJSON(err), "list_windows failed"
+		}
+		return asJSON(wins), fmt.Sprintf("listed %d windows", len(wins))
+	case "focus_window":
+		w, err := ts.Desktop.FocusWindow(in.Target)
+		if err != nil {
+			return errJSON(err), "focus_window failed: " + err.Error()
+		}
+		return asJSON(w), fmt.Sprintf("focused window %q", w.Title)
+	case "close_window":
+		w, err := ts.Desktop.CloseWindow(in.Target)
+		if err != nil {
+			return errJSON(err), "close_window failed: " + err.Error()
+		}
+		return asJSON(w), fmt.Sprintf("closed window %q", w.Title)
+	case "open":
+		if err := ts.Desktop.OpenTarget(in.Target); err != nil {
+			return errJSON(err), "open failed: " + err.Error()
+		}
+		return fmt.Sprintf(`{"ok":true,"opened":%q}`, in.Target), fmt.Sprintf("opened %q", in.Target)
+	case "get_clipboard":
+		txt, err := ts.Desktop.GetClipboard()
+		if err != nil {
+			return errJSON(err), "get_clipboard failed"
+		}
+		return asJSON(map[string]string{"clipboard": clipOut(txt)}), "read clipboard"
+	case "set_clipboard":
+		if err := ts.Desktop.SetClipboard(in.Target); err != nil {
+			return errJSON(err), "set_clipboard failed"
+		}
+		return `{"ok":true}`, "updated clipboard"
+	default:
+		return `{"error":"unknown pc_apps action"}`, "unknown pc_apps action"
+	}
+}
+
+// browserAct controls Chrome tabs and their media players.
+func (ts *Toolset) browserAct(ctx context.Context, rawArgs string) (string, string) {
+	var in struct {
+		Action        string `json:"action"`
+		URL           string `json:"url"`
+		TabID         int    `json:"tab_id"`
+		VolumePercent *int   `json:"volume_percent"`
+		JS            string `json:"js"`
+	}
+	if err := json.Unmarshal([]byte(rawArgs), &in); err != nil {
+		return errJSON(err), "browser_act bad args"
+	}
+	if ts.Browser == nil {
+		return errJSON(fmt.Errorf("browser bridge unavailable")), "browser_act unavailable"
+	}
+	act := strings.ToLower(strings.TrimSpace(in.Action))
+	vol := -1
+	if in.VolumePercent != nil {
+		vol = *in.VolumePercent
+	}
+	switch act {
+	case "list_tabs":
+		res, err := ts.Browser.Call(ctx, "list_pages", nil, 6000)
+		if err != nil {
+			return errJSON(err), "list_tabs failed: " + err.Error()
+		}
+		return string(res), "listed Chrome tabs"
+	case "open_url":
+		out, err := ts.Browser.OpenURL(ctx, in.URL)
+		if err != nil {
+			return errJSON(err), "open_url failed: " + err.Error()
+		}
+		return out, fmt.Sprintf("opened URL %q", in.URL)
+	case "focus_tab":
+		res, err := ts.Browser.Call(ctx, "focus_tab", map[string]any{"tabId": in.TabID, "pageIdx": in.TabID}, 5000)
+		if err != nil {
+			return errJSON(err), "focus_tab failed: " + err.Error()
+		}
+		return string(res), fmt.Sprintf("focused tab %d", in.TabID)
+	case "play", "pause", "toggle", "fullscreen", "max_quality", "media_status":
+		out, err := ts.Browser.MediaControl(ctx, act, vol, in.TabID)
+		if err != nil {
+			return errJSON(err), "browser media failed: " + err.Error()
+		}
+		return out, fmt.Sprintf("browser media %s", act)
+	case "eval_js":
+		params := map[string]any{"function": in.JS}
+		if in.TabID > 0 {
+			params["tabId"] = in.TabID
+		}
+		res, err := ts.Browser.Call(ctx, "evaluate_script", params, 7000)
+		if err != nil {
+			return errJSON(err), "eval_js failed: " + err.Error()
+		}
+		return string(res), "evaluated browser JS"
+	default:
+		return `{"error":"unknown browser_act action"}`, "unknown browser_act action"
+	}
+}
+
+// inspectVisual takes a screenshot and asks the vision model about it.
+func (ts *Toolset) inspectVisual(ctx context.Context, rawArgs string) (string, string) {
+	var in struct {
+		Question string `json:"question"`
+	}
+	_ = json.Unmarshal([]byte(rawArgs), &in)
+	if ts.Desktop == nil {
+		return errJSON(fmt.Errorf("desktop capture unavailable")), "inspect_visual unavailable"
+	}
+	pngPath, err := ts.Desktop.CaptureScreenPNG("")
+	if err != nil {
+		return errJSON(err), "screen capture failed: " + err.Error()
+	}
+	q := strings.TrimSpace(in.Question)
+	if q == "" {
+		q = "Describe clearly what is currently visible on the user's screen, active windows, and any errors or media player state."
+	}
+	desc := ""
+	if ts.Vision != nil {
+		desc, err = ts.Vision(ctx, pngPath, q)
+		if err != nil {
+			return errJSON(err), "vision check failed: " + err.Error()
+		}
+	}
+	return asJSON(map[string]string{"screenshot_path": pngPath, "observation": desc}), "captured & inspected live screen"
+}
+
+// pcCheck checks ports, runs quick commands and keeps timers.
+func (ts *Toolset) pcCheck(ctx context.Context, rawArgs string) (string, string) {
+	var in struct {
+		Action     string `json:"action"`
+		PortOrAddr string `json:"port_or_addr"`
+		Command    string `json:"command"`
+		Cwd        string `json:"cwd"`
+		Confirmed  bool   `json:"confirmed"`
+		Seconds    int    `json:"seconds"`
+		Label      string `json:"label"`
+	}
+	if err := json.Unmarshal([]byte(rawArgs), &in); err != nil {
+		return errJSON(err), "pc_check bad args"
+	}
+	switch strings.ToLower(strings.TrimSpace(in.Action)) {
+	case "check_port":
+		st := CheckPort(in.PortOrAddr, 1500*time.Millisecond)
+		return asJSON(st), fmt.Sprintf("checked %s (reachable=%v)", st.Address, st.Reachable)
+	case "quick_exec":
+		res, err := QuickExec(ctx, in.Command, in.Cwd, in.Confirmed)
+		if err != nil {
+			return errJSON(err), "quick_exec blocked/failed: " + err.Error()
+		}
+		return asJSON(res), fmt.Sprintf("quick_exec exit=%d (%s)", res.ExitCode, res.Duration)
+	case "set_timer":
+		if ts.Timers == nil {
+			return `{"error":"timers unavailable"}`, "set_timer unavailable"
+		}
+		info, err := ts.Timers.Set(time.Duration(in.Seconds)*time.Second, in.Label)
+		if err != nil {
+			return errJSON(err), "set_timer failed: " + err.Error()
+		}
+		return asJSON(info), fmt.Sprintf("set timer %q for %ds", info.Label, in.Seconds)
+	case "list_timers":
+		if ts.Timers == nil {
+			return `[]`, "listed 0 timers"
+		}
+		list := ts.Timers.List()
+		return asJSON(list), fmt.Sprintf("listed %d timer(s)", len(list))
+	case "cancel_timer":
+		if ts.Timers == nil {
+			return `{"cancelled":0}`, "cancelled 0 timers"
+		}
+		n := ts.Timers.Cancel(in.Label)
+		return fmt.Sprintf(`{"cancelled":%d}`, n), fmt.Sprintf("cancelled %d timer(s)", n)
+	default:
+		return `{"error":"unknown pc_check action"}`, "unknown pc_check action"
+	}
+}
+
+// webLookup searches the web or reads one page.
+func (ts *Toolset) webLookup(ctx context.Context, rawArgs string) (string, string) {
+	var in struct {
+		Action string `json:"action"`
+		Query  string `json:"query"`
+		URL    string `json:"url"`
+	}
+	if err := json.Unmarshal([]byte(rawArgs), &in); err != nil {
+		return errJSON(err), "web_lookup bad args"
+	}
+	w := ts.Web
+	if w == nil {
+		w = NewWebLookup()
+	}
+	switch strings.ToLower(strings.TrimSpace(in.Action)) {
+	case "search":
+		hits, err := w.Search(ctx, in.Query, 5)
+		if err != nil {
+			return errJSON(err), "web search failed: " + err.Error()
+		}
+		return asJSON(hits), fmt.Sprintf("searched web for %q (%d hits)", in.Query, len(hits))
+	case "read_url":
+		txt, err := w.ReadURL(ctx, in.URL, 6000)
+		if err != nil {
+			return errJSON(err), "read_url failed: " + err.Error()
+		}
+		return asJSON(map[string]string{"url": in.URL, "content": txt}), fmt.Sprintf("read URL %q", in.URL)
+	default:
+		return `{"error":"unknown web_lookup action"}`, "unknown web_lookup action"
+	}
+}
+
 func errJSON(err error) string {
-	b, _ := json.Marshal(map[string]string{"error": err.Error()})
+	return asJSON(map[string]string{"error": err.Error()})
+}
+
+func asJSON(v any) string {
+	b, _ := json.Marshal(v)
 	return string(b)
 }

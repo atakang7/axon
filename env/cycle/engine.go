@@ -318,159 +318,175 @@ func (e *Engine) Stop(ctx context.Context, cycleID string) error {
 
 func (e *Engine) runLoop(ctx context.Context, mc *managedCycle) {
 	mc.mu.Lock()
-	specSnap := mc.state
+	spec := mc.state
 	mc.mu.Unlock()
 
-	bPlane := e.plane(ctx, specSnap.Builder.Machine)
-	vPlane := e.plane(ctx, specSnap.Verifier.Machine)
-	if bPlane == nil {
-		e.failCycle(mc, fmt.Errorf("builder machine %q is not reachable", specSnap.Builder.Machine))
+	r := &cycleRun{Engine: e, mc: mc, spec: spec}
+	if !r.spawnPair(ctx) {
 		return
 	}
-	if vPlane == nil {
-		e.failCycle(mc, fmt.Errorf("verifier machine %q is not reachable", specSnap.Verifier.Machine))
-		return
-	}
-
-	// 1. Spawn persistent Builder & Verifier sessions (idle initially so we track turns cleanly).
-	builderSt, err := bPlane.Spawn(ctx, control.SpawnSpec{
-		Name:        fmt.Sprintf("%s-builder", specSnap.ID),
-		Runner:      specSnap.Builder.Runner,
-		Machine:     specSnap.Builder.Machine,
-		Project:     specSnap.Project,
-		Cwd:         specSnap.Cwd,
-		Model:       specSnap.Builder.Model,
-		NoReasoning: true,
-	})
-	if err != nil {
-		e.failCycle(mc, fmt.Errorf("spawn builder (%s): %w", specSnap.Builder.Runner, err))
+	// Always retire the temporary verifier worker when the Cycle finishes.
+	defer func() { _ = r.verifiers.Stop(context.Background(), r.verifierID) }()
+	if !r.recordPair(ctx) {
 		return
 	}
 
-	verifierSt, err := vPlane.Spawn(ctx, control.SpawnSpec{
-		Name:        fmt.Sprintf("%s-verifier", specSnap.ID),
-		Role:        RoleVerifier,
-		Runner:      specSnap.Verifier.Runner,
-		Machine:     specSnap.Verifier.Machine,
-		Project:     specSnap.Project,
-		Cwd:         specSnap.Cwd,
-		Model:       specSnap.Verifier.Model,
-		NoReasoning: true,
-	})
-	if err != nil {
-		_ = bPlane.Stop(context.Background(), builderSt.ID)
-		e.failCycle(mc, fmt.Errorf("spawn verifier (%s): %w", specSnap.Verifier.Runner, err))
-		return
-	}
-	defer func() {
-		// Always retire the temporary verifier worker when the Cycle finishes.
-		_ = vPlane.Stop(context.Background(), verifierSt.ID)
-	}()
-
-	mc.mu.Lock()
-	if ctx.Err() != nil { // stopped while spawning: Stop could not see the builder yet
-		mc.mu.Unlock()
-		_ = bPlane.Stop(context.Background(), builderSt.ID)
-		return
-	}
-	mc.state.BuilderAgentID = builderSt.ID
-	mc.state.VerifierAgentID = verifierSt.ID
-	mc.state.UpdatedAt = time.Now()
-	mc.mu.Unlock()
-	e.save()
-
-	nextBuildPrompt := fmt.Sprintf(
+	prompt := fmt.Sprintf(
 		"[Cycle %s — Round 1/%d Builder]\nGoal: %s\n\nBuild and verify the requested changes cleanly in the workspace. Start or test any relevant preview/tests and summarize concretely what you built.",
-		specSnap.ID, specSnap.MaxRounds, specSnap.Goal,
+		spec.ID, spec.MaxRounds, spec.Goal,
 	)
-
-	var lastCard *control.WorkCard
-
-	for round := 1; round <= specSnap.MaxRounds; round++ {
-		if ctx.Err() != nil {
+	for round := 1; round <= spec.MaxRounds; round++ {
+		next, again := r.round(ctx, round, prompt)
+		if !again {
 			return
 		}
-		mc.mu.Lock()
-		mc.state.CurrentRound = round
-		mc.state.Phase = "building"
-		mc.state.UpdatedAt = time.Now()
-		mc.mu.Unlock()
-		e.save()
-
-		// Step A: Builder Turn
-		bState, err := e.runAndWaitTurn(ctx, bPlane, builderSt.ID, nextBuildPrompt)
-		if err != nil {
-			if ctx.Err() != nil {
-				return
-			}
-			e.failCycle(mc, fmt.Errorf("builder round %d: %w", round, err))
-			return
-		}
-
-		// Grab latest WorkCard emitted for Builder (from ProofHook or manual PublishCard).
-		lastCard = latestCardForAgent(ctx, bPlane, builderSt.ID)
-
-		mc.mu.Lock()
-		mc.state.Phase = "verifying"
-		mc.state.UpdatedAt = time.Now()
-		mc.mu.Unlock()
-		e.save()
-
-		// Step B: Verifier Turn (receives full Proof Handoff Packet!)
-		verifyPrompt := buildVerifierPrompt(specSnap.Goal, round, specSnap.MaxRounds, bState, lastCard)
-		vState, err := e.runAndWaitTurn(ctx, vPlane, verifierSt.ID, verifyPrompt)
-		if err != nil {
-			if ctx.Err() != nil {
-				return
-			}
-			e.failCycle(mc, fmt.Errorf("verifier round %d: %w", round, err))
-			return
-		}
-
-		if ctx.Err() != nil {
-			return // stopped as the verdict came in
-		}
-		passed := parseVerdictPass(fullReply(vState))
-		verdictStr := "REVISE"
-		if passed {
-			verdictStr = "PASS"
-		}
-		cardID := ""
-		if lastCard != nil {
-			cardID = lastCard.ID
-		}
-
-		rLog := RoundLog{
-			Round:           round,
-			BuilderSummary:  bState.LastSummary,
-			CardID:          cardID,
-			VerifierVerdict: verdictStr,
-			VerifierNotes:   vState.LastSummary,
-			CompletedAt:     time.Now(),
-		}
-		mc.mu.Lock()
-		mc.state.Rounds = append(mc.state.Rounds, rLog)
-		mc.state.UpdatedAt = time.Now()
-		mc.mu.Unlock()
-		e.save()
-
-		if passed {
-			finalCard := e.publishCycleOutcomeCard(bPlane, mc, builderSt.ID, lastCard, StatusPassed, round, vState.LastSummary)
-			e.finish(mc, StatusPassed, finalCard.ID)
-			return
-		}
-
-		if round < specSnap.MaxRounds {
-			nextBuildPrompt = fmt.Sprintf(
-				"[Cycle %s — Round %d/%d Revision Required]\nOriginal Goal: %s\n\nThe Verifier (%s) reviewed your Round %d output and requested these concrete fixes:\n%s\n\nApply every fix cleanly and verify.",
-				specSnap.ID, round+1, specSnap.MaxRounds, specSnap.Goal, specSnap.Verifier.Runner, round, fullReply(vState),
-			)
-		} else {
-			finalCard := e.publishCycleOutcomeCard(bPlane, mc, builderSt.ID, lastCard, StatusNeedsHuman, round, vState.LastSummary)
-			e.finish(mc, StatusNeedsHuman, finalCard.ID)
-			return
-		}
+		prompt = next
 	}
+}
+
+// cycleRun is one Cycle in progress: its Builder and Verifier sessions.
+type cycleRun struct {
+	*Engine
+	mc   *managedCycle
+	spec State // as it was when the run started
+
+	builders, verifiers   control.ControlPlane
+	builderID, verifierID string
+}
+
+// spawnPair starts the persistent Builder and Verifier sessions, idle so that
+// turns are tracked cleanly.
+func (r *cycleRun) spawnPair(ctx context.Context) bool {
+	b, v := r.spec.Builder, r.spec.Verifier
+	r.builders, r.verifiers = r.plane(ctx, b.Machine), r.plane(ctx, v.Machine)
+	if r.builders == nil {
+		r.failCycle(r.mc, fmt.Errorf("builder machine %q is not reachable", b.Machine))
+		return false
+	}
+	if r.verifiers == nil {
+		r.failCycle(r.mc, fmt.Errorf("verifier machine %q is not reachable", v.Machine))
+		return false
+	}
+
+	builder, err := r.builders.Spawn(ctx, control.SpawnSpec{
+		Name:        r.spec.ID + "-builder",
+		Runner:      b.Runner,
+		Machine:     b.Machine,
+		Project:     r.spec.Project,
+		Cwd:         r.spec.Cwd,
+		Model:       b.Model,
+		NoReasoning: true,
+	})
+	if err != nil {
+		r.failCycle(r.mc, fmt.Errorf("spawn builder (%s): %w", b.Runner, err))
+		return false
+	}
+	r.builderID = builder.ID
+
+	verifier, err := r.verifiers.Spawn(ctx, control.SpawnSpec{
+		Name:        r.spec.ID + "-verifier",
+		Role:        RoleVerifier,
+		Runner:      v.Runner,
+		Machine:     v.Machine,
+		Project:     r.spec.Project,
+		Cwd:         r.spec.Cwd,
+		Model:       v.Model,
+		NoReasoning: true,
+	})
+	if err != nil {
+		_ = r.builders.Stop(context.Background(), r.builderID)
+		r.failCycle(r.mc, fmt.Errorf("spawn verifier (%s): %w", v.Runner, err))
+		return false
+	}
+	r.verifierID = verifier.ID
+	return true
+}
+
+// recordPair saves who works on the Cycle. It reports false when the Cycle was
+// stopped while spawning: Stop could not see the builder yet, so retire it here.
+func (r *cycleRun) recordPair(ctx context.Context) bool {
+	r.mc.mu.Lock()
+	if ctx.Err() != nil {
+		r.mc.mu.Unlock()
+		_ = r.builders.Stop(context.Background(), r.builderID)
+		return false
+	}
+	r.mc.state.BuilderAgentID = r.builderID
+	r.mc.state.VerifierAgentID = r.verifierID
+	r.mc.state.UpdatedAt = time.Now()
+	r.mc.mu.Unlock()
+	r.save()
+	return true
+}
+
+// update changes the Cycle's state and saves it.
+func (r *cycleRun) update(change func(st *State)) {
+	r.mc.mu.Lock()
+	change(&r.mc.state)
+	r.mc.state.UpdatedAt = time.Now()
+	r.mc.mu.Unlock()
+	r.save()
+}
+
+// round runs one build and its review. It returns the next build prompt, and
+// whether there is a next round.
+func (r *cycleRun) round(ctx context.Context, round int, prompt string) (next string, again bool) {
+	if ctx.Err() != nil {
+		return "", false
+	}
+	r.update(func(st *State) { st.CurrentRound, st.Phase = round, "building" })
+	built, err := r.runAndWaitTurn(ctx, r.builders, r.builderID, prompt)
+	if err != nil {
+		if ctx.Err() == nil {
+			r.failCycle(r.mc, fmt.Errorf("builder round %d: %w", round, err))
+		}
+		return "", false
+	}
+
+	// The latest WorkCard for the Builder (from ProofHook or manual PublishCard)
+	// goes to the Verifier as proof.
+	card := latestCardForAgent(ctx, r.builders, r.builderID)
+	r.update(func(st *State) { st.Phase = "verifying" })
+	review, err := r.runAndWaitTurn(ctx, r.verifiers, r.verifierID, buildVerifierPrompt(r.spec.Goal, round, r.spec.MaxRounds, built, card))
+	if err != nil {
+		if ctx.Err() == nil {
+			r.failCycle(r.mc, fmt.Errorf("verifier round %d: %w", round, err))
+		}
+		return "", false
+	}
+	if ctx.Err() != nil {
+		return "", false // stopped as the verdict came in
+	}
+
+	log := RoundLog{
+		Round:           round,
+		BuilderSummary:  built.LastSummary,
+		VerifierVerdict: "REVISE",
+		VerifierNotes:   review.LastSummary,
+		CompletedAt:     time.Now(),
+	}
+	passed := parseVerdictPass(fullReply(review))
+	if passed {
+		log.VerifierVerdict = "PASS"
+	}
+	if card != nil {
+		log.CardID = card.ID
+	}
+	r.update(func(st *State) { st.Rounds = append(st.Rounds, log) })
+
+	if !passed && round < r.spec.MaxRounds {
+		return fmt.Sprintf(
+			"[Cycle %s — Round %d/%d Revision Required]\nOriginal Goal: %s\n\nThe Verifier (%s) reviewed your Round %d output and requested these concrete fixes:\n%s\n\nApply every fix cleanly and verify.",
+			r.spec.ID, round+1, r.spec.MaxRounds, r.spec.Goal, r.spec.Verifier.Runner, round, fullReply(review),
+		), true
+	}
+	outcome := StatusNeedsHuman
+	if passed {
+		outcome = StatusPassed
+	}
+	final := r.publishCycleOutcomeCard(r.builders, r.mc, r.builderID, card, outcome, round, review.LastSummary)
+	r.finish(r.mc, outcome, final.ID)
+	return "", false
 }
 
 func (e *Engine) runAndWaitTurn(ctx context.Context, cp control.ControlPlane, agentID, prompt string) (control.AgentState, error) {

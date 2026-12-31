@@ -136,12 +136,39 @@ func (b *Brain) HandleStream(ctx context.Context, said string, onToken func(delt
 		return TurnResult{}, nil
 	}
 
+	now := time.Now()
+	msgs := []ChatMessage{{Role: "system", Content: b.systemPrompt(ctx, now)}}
+	if b.Memory != nil {
+		msgs = append(msgs, b.recentMessages()...)
+		b.Memory.Record(now, "User", said)
+	}
+	msgs = append(msgs, ChatMessage{Role: "user", Content: said})
+
+	t := &spokenTurn{brain: b, msgs: msgs, onToken: onToken, onTool: onTool}
+	if err := t.run(ctx); err != nil {
+		return t.res, err
+	}
+	res := t.res
+	res.Spoken = strings.TrimSpace(t.spoken.String())
+
+	// Zero-lie safety net: if 0 tools ran, block unexecuted worker spawn hallucinations.
+	if len(res.ToolsUsed) == 0 && brainFakeClaimRe.MatchString(res.Spoken) {
+		res.Spoken = "Hold on — I didn't actually launch a worker yet. Tell me what you want it to build and I'll spin it up for real."
+	}
+	b.remember(res)
+	if b.OnFoldReady != nil {
+		b.OnFoldReady()
+	}
+	return res, nil
+}
+
+// systemPrompt joins the style, the operator rules and everything the brain
+// knows right now.
+func (b *Brain) systemPrompt(ctx context.Context, now time.Time) string {
 	prefs := VoicePrefs{}
 	if b.GetPrefs != nil {
 		prefs = b.GetPrefs()
 	}
-
-	now := time.Now()
 	var sys strings.Builder
 	if b.StylePrompt != nil {
 		sys.WriteString(b.StylePrompt(prefs))
@@ -167,170 +194,187 @@ func (b *Brain) HandleStream(ctx context.Context, said string, onToken func(delt
 				card.ID, card.Machine, card.Project, card.Headline)
 		}
 	}
+	return sys.String()
+}
 
-	msgs := []ChatMessage{{Role: "system", Content: sys.String()}}
-	if b.Memory != nil {
-		for _, t := range b.Memory.RecentTurns() {
-			// Never inject "[ACTION EXECUTED]" system receipts as assistant speech —
-			// doing so teaches the LLM by few-shot imitation to write "[ACTION EXECUTED]"
-			// in plain text instead of invoking real tool_calls!
-			if t.Speaker == "Axon" || strings.HasPrefix(strings.TrimSpace(t.Text), "[ACTION") {
-				continue
-			}
-			cleanText := stripActionTags(t.Text)
-			if cleanText == "" {
-				continue
-			}
-			role := "assistant"
-			if t.Speaker == "User" {
-				role = "user"
-			}
-			msgs = append(msgs, ChatMessage{Role: role, Content: cleanText})
+// recentMessages is the remembered conversation as chat messages. It leaves out
+// "[ACTION EXECUTED]" receipts: shown as assistant speech, they teach the model
+// to write them in plain text instead of making real tool calls.
+func (b *Brain) recentMessages() []ChatMessage {
+	var msgs []ChatMessage
+	for _, t := range b.Memory.RecentTurns() {
+		if t.Speaker == "Axon" || strings.HasPrefix(strings.TrimSpace(t.Text), "[ACTION") {
+			continue
 		}
-		b.Memory.Record(now, "User", said)
+		text := stripActionTags(t.Text)
+		if text == "" {
+			continue
+		}
+		role := "assistant"
+		if t.Speaker == "User" {
+			role = "user"
+		}
+		msgs = append(msgs, ChatMessage{Role: role, Content: text})
 	}
-	msgs = append(msgs, ChatMessage{Role: "user", Content: said})
+	return msgs
+}
 
-	tools := b.Tools()
-	var res TurnResult
-	var spokenBuf strings.Builder
-	repairedFakeAction := false
+// remember records what the turn did and said, and moves the mood with it.
+func (b *Brain) remember(res TurnResult) {
+	if b.Memory == nil {
+		return
+	}
+	if len(res.Receipts) > 0 {
+		b.Memory.Record(time.Now(), "Axon", "[ACTION EXECUTED] "+strings.Join(res.Receipts, "; "))
+	}
+	if res.Spoken == "" {
+		return
+	}
+	mood, energy := inferOrganicMood(res.Spoken)
+	if mood == "" || len(res.ToolsUsed) > 0 {
+		b.Memory.CoolMood(time.Now())
+	} else {
+		b.Memory.UpdateMood(time.Now(), mood, energy, 0)
+	}
+	b.Memory.Record(time.Now(), "Axon Voice", res.Spoken)
+}
 
-	const maxRounds = 6
-	for round := range maxRounds {
-		_ = round
-		var roundText strings.Builder
-		var gateBuf strings.Builder
-		gateOpen := false
-		suppressedFake := false
+// maxRounds caps the model calls in one spoken turn.
+const maxRounds = 6
 
-		flushDelta := func(d string) {
-			if d == "" || onToken == nil {
-				return
-			}
-			onToken(d)
-		}
+// spokenTurn is one utterance being answered: model rounds and the tools they call.
+type spokenTurn struct {
+	brain    *Brain
+	msgs     []ChatMessage
+	onToken  func(delta string)
+	onTool   func(toolName string)
+	res      TurnResult
+	spoken   strings.Builder
+	repaired bool // the one correction for a narrated action was used
+}
 
-		reply, err := b.Model.StreamComplete(ctx, msgs, tools, func(delta string) {
-			if delta == "" {
-				return
-			}
-			roundText.WriteString(delta)
-			if suppressedFake {
-				return
-			}
-			if gateOpen {
-				flushDelta(delta)
-				return
-			}
-			gateBuf.WriteString(delta)
-			cur := strings.TrimLeft(gateBuf.String(), " \t\r\n")
-			if strings.HasPrefix(strings.ToUpper(cur), "[ACTION") {
-				// Hold back fake "[ACTION EXECUTED]..." text from TTS so we can force a real tool call!
-				suppressedFake = true
-				return
-			}
-			if len(cur) >= 10 || (len(cur) > 0 && !strings.HasPrefix("[ACTION", strings.ToUpper(cur))) {
-				gateOpen = true
-				flushDelta(gateBuf.String())
-				gateBuf.Reset()
-			}
-		})
+func (t *spokenTurn) run(ctx context.Context) error {
+	tools := t.brain.Tools()
+	for range maxRounds {
+		gate := &speechGate{out: t.say}
+		reply, err := t.brain.Model.StreamComplete(ctx, t.msgs, tools, gate.write)
 		if err != nil {
-			return res, err
+			return err
 		}
-		if !gateOpen && !suppressedFake && gateBuf.Len() > 0 {
-			flushDelta(gateBuf.String())
+		gate.flush()
+		if reply.Content == "" {
+			reply.Content = gate.text.String()
 		}
-		if reply.Content == "" && roundText.Len() > 0 {
-			reply.Content = roundText.String()
-		}
-
-		// Self-heal if the model tried to narrate "[ACTION ...]" in text with 0 real tool calls.
-		if len(reply.ToolCalls) == 0 && !repairedFakeAction && inlineActionTagRe.MatchString(reply.Content) {
-			repairedFakeAction = true
-			msgs = append(msgs,
-				reply,
-				ChatMessage{
-					Role:    "user",
-					Content: "[SYSTEM CORRECTION: You wrote [ACTION ...] in text instead of invoking a real function tool. Nothing actually ran. Call the real tool function now, then answer naturally without writing [ACTION ...].]",
-				},
-			)
+		if t.repairFakeAction(reply) {
 			continue
 		}
 
 		reply.Content = stripActionTags(reply.Content)
-		msgs = append(msgs, reply)
+		t.msgs = append(t.msgs, reply)
+		spoken := strings.TrimSpace(reply.Content)
+		t.addSpoken(spoken)
 
 		if len(reply.ToolCalls) == 0 {
-			if roundText.Len() == 0 && strings.TrimSpace(reply.Content) != "" {
-				flushDelta(reply.Content)
-			} else if suppressedFake && strings.TrimSpace(reply.Content) != "" {
-				flushDelta(reply.Content)
+			if spoken != "" && (gate.text.Len() == 0 || gate.fake) {
+				t.say(reply.Content) // none of it was streamed out yet
 			}
-			if spokenBuf.Len() > 0 && strings.TrimSpace(reply.Content) != "" {
-				spokenBuf.WriteByte(' ')
-			}
-			spokenBuf.WriteString(strings.TrimSpace(reply.Content))
-			break
+			return nil
 		}
-
-		if strings.TrimSpace(reply.Content) != "" {
-			if spokenBuf.Len() > 0 {
-				spokenBuf.WriteByte(' ')
-			}
-			spokenBuf.WriteString(strings.TrimSpace(reply.Content))
-			if onToken != nil {
-				onToken(" ")
-			}
+		if spoken != "" {
+			t.say(" ")
 		}
-
-		for _, tc := range reply.ToolCalls {
-			res.ToolsUsed = append(res.ToolsUsed, tc.Function.Name)
-			if onTool != nil {
-				onTool(tc.Function.Name)
-			}
-			out, receipt := b.execTool(ctx, tc.Function.Name, tc.Function.Arguments)
-			if receipt != "" {
-				res.Receipts = append(res.Receipts, receipt)
-			}
-			msgs = append(msgs, ChatMessage{
-				Role:       "tool",
-				ToolCallID: tc.ID,
-				Content:    out,
-			})
-		}
-		if onTool != nil {
-			onTool("")
-		}
+		t.runTools(ctx, reply.ToolCalls)
 	}
+	return nil
+}
 
-	res.Spoken = strings.TrimSpace(spokenBuf.String())
-
-	// Zero-lie safety net: if 0 tools ran, block unexecuted worker spawn hallucinations.
-	if len(res.ToolsUsed) == 0 && brainFakeClaimRe.MatchString(res.Spoken) {
-		fallback := "Hold on — I didn't actually launch a worker yet. Tell me what you want it to build and I'll spin it up for real."
-		res.Spoken = fallback
+func (t *spokenTurn) say(delta string) {
+	if delta != "" && t.onToken != nil {
+		t.onToken(delta)
 	}
+}
 
-	if b.Memory != nil {
-		if len(res.Receipts) > 0 {
-			b.Memory.Record(time.Now(), "Axon", "[ACTION EXECUTED] "+strings.Join(res.Receipts, "; "))
+func (t *spokenTurn) addSpoken(s string) {
+	if s == "" {
+		return
+	}
+	if t.spoken.Len() > 0 {
+		t.spoken.WriteByte(' ')
+	}
+	t.spoken.WriteString(s)
+}
+
+// repairFakeAction asks once for a real tool call when the model only narrated
+// "[ACTION ...]" in text.
+func (t *spokenTurn) repairFakeAction(reply ChatMessage) bool {
+	if len(reply.ToolCalls) > 0 || t.repaired || !inlineActionTagRe.MatchString(reply.Content) {
+		return false
+	}
+	t.repaired = true
+	t.msgs = append(t.msgs, reply, ChatMessage{
+		Role:    "user",
+		Content: "[SYSTEM CORRECTION: You wrote [ACTION ...] in text instead of invoking a real function tool. Nothing actually ran. Call the real tool function now, then answer naturally without writing [ACTION ...].]",
+	})
+	return true
+}
+
+func (t *spokenTurn) runTools(ctx context.Context, calls []ToolCall) {
+	for _, tc := range calls {
+		t.res.ToolsUsed = append(t.res.ToolsUsed, tc.Function.Name)
+		if t.onTool != nil {
+			t.onTool(tc.Function.Name)
 		}
-		if res.Spoken != "" {
-			mood, energy := inferOrganicMood(res.Spoken)
-			if mood == "" || len(res.ToolsUsed) > 0 {
-				b.Memory.CoolMood(time.Now())
-			} else {
-				b.Memory.UpdateMood(time.Now(), mood, energy, 0)
-			}
-			b.Memory.Record(time.Now(), "Axon Voice", res.Spoken)
+		out, receipt := t.brain.execTool(ctx, tc.Function.Name, tc.Function.Arguments)
+		if receipt != "" {
+			t.res.Receipts = append(t.res.Receipts, receipt)
 		}
+		t.msgs = append(t.msgs, ChatMessage{Role: "tool", ToolCallID: tc.ID, Content: out})
 	}
-	if b.OnFoldReady != nil {
-		b.OnFoldReady()
+	if t.onTool != nil {
+		t.onTool("")
 	}
-	return res, nil
+}
+
+// speechGate passes one round's streamed text on to be spoken. It holds the
+// first characters back until they cannot be a fake "[ACTION ...]" receipt; a
+// fake one is never spoken.
+type speechGate struct {
+	out  func(delta string)
+	text strings.Builder // everything the model streamed
+	held strings.Builder
+	open bool
+	fake bool
+}
+
+func (g *speechGate) write(delta string) {
+	if delta == "" {
+		return
+	}
+	g.text.WriteString(delta)
+	if g.fake {
+		return
+	}
+	if g.open {
+		g.out(delta)
+		return
+	}
+	g.held.WriteString(delta)
+	start := strings.ToUpper(strings.TrimLeft(g.held.String(), " \t\r\n"))
+	if strings.HasPrefix(start, "[ACTION") {
+		g.fake = true
+		return
+	}
+	if len(start) >= 10 || (start != "" && !strings.HasPrefix("[ACTION", start)) {
+		g.open = true
+		g.out(g.held.String())
+	}
+}
+
+// flush lets out a reply too short to have opened the gate.
+func (g *speechGate) flush() {
+	if !g.open && !g.fake {
+		g.out(g.held.String())
+	}
 }
 
 func (b *Brain) execTool(ctx context.Context, name, rawArgs string) (string, string) {

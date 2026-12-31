@@ -379,7 +379,7 @@ func TestSubmitRunsATurnAndCommands(t *testing.T) {
 	m.busy = false
 	m.input.SetValue("/model")
 	m, _ = step(t, m, tea.KeyMsg{Type: tea.KeyEnter})
-	if !m.pickingModel {
+	if m.activePicker != pickerModel {
 		t.Fatal("/model must open the picker")
 	}
 }
@@ -398,10 +398,10 @@ func TestApplyCommandResults(t *testing.T) {
 	if _, cmd := m.applyCommand(commandResult{Notice: "ok"}); !strings.Contains(printed(cmd), "ok") {
 		t.Error("notice result must print")
 	}
-	if g, _ := m.applyCommand(commandResult{SelectPruner: true}); !g.(Model).pickingPruner || len(g.(Model).picker.Items()) != 3 {
+	if g, _ := m.applyCommand(commandResult{SelectPruner: true}); g.(Model).activePicker != pickerPruner || len(g.(Model).picker.Items()) != 3 {
 		t.Error("pruner picker should list none + 2 models")
 	}
-	if g, _ := m.applyCommand(commandResult{SelectExplorer: true}); !g.(Model).pickingExplorer {
+	if g, _ := m.applyCommand(commandResult{SelectExplorer: true}); g.(Model).activePicker != pickerExplorer {
 		t.Error("explorer picker")
 	}
 	if _, cmd := m.applyCommand(commandResult{SelectSession: true}); !strings.Contains(printed(cmd), "no saved sessions") {
@@ -492,7 +492,7 @@ func TestPickersReportClientErrors(t *testing.T) {
 
 	// The model picker must say why a pick failed rather than print nothing.
 	m.picker.SetItems([]list.Item{bad})
-	m.pickingModel = true
+	m.activePicker = pickerModel
 	_, cmd := step(t, m, tea.KeyMsg{Type: tea.KeyEnter})
 	if !strings.Contains(printed(cmd), "model not changed:") {
 		t.Errorf("model pick error printed %q", printed(cmd))
@@ -518,7 +518,7 @@ func TestSessionPickerSwitches(t *testing.T) {
 
 	g, _ := m.applyCommand(commandResult{SelectSession: true})
 	p := g.(Model)
-	if !p.pickingSession {
+	if p.activePicker != pickerSession {
 		t.Fatal("session picker should open")
 	}
 
@@ -548,10 +548,10 @@ func TestSessionPickerSwitches(t *testing.T) {
 
 	// A switch with no path fails and closes the picker with an error.
 	p.picker.SetItems([]list.Item{sessionItem{meta: axon.SessionMeta{ID: "bad"}}})
-	p.pickingSession = true
+	p.activePicker = pickerSession
 	p.picker.Select(0)
 	next, cmd := step(t, p, tea.KeyMsg{Type: tea.KeyEnter})
-	if next.pickingSession || !strings.Contains(printed(cmd), "requires a path") {
+	if next.picking() || !strings.Contains(printed(cmd), "requires a path") {
 		t.Errorf("bad switch printed %q", printed(cmd))
 	}
 }

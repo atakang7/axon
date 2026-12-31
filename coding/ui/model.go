@@ -18,105 +18,6 @@ import (
 	axon "github.com/atakang7/axon/v2/runtime"
 )
 
-type modelItem struct {
-	provider string
-	model    string
-	// label replaces the title of a row that is not a model, such as "use
-	// the main model"; its model is empty.
-	label    string
-	desc     string
-	favorite bool
-}
-
-func (i modelItem) Title() string {
-	if i.label != "" {
-		return i.label
-	}
-	if i.favorite {
-		return glyphStar + " " + i.model
-	}
-	return i.model
-}
-func (i modelItem) Description() string {
-	if i.desc != "" {
-		return i.desc
-	}
-	return i.provider
-}
-func (i modelItem) FilterValue() string {
-	s := i.provider + "/" + i.model + i.label
-	if i.desc != "" {
-		s += " " + i.desc
-	}
-	return s
-}
-
-// sessionItem is one row in the session switcher list.
-type sessionItem struct {
-	meta axon.SessionMeta
-}
-
-func (i sessionItem) Title() string {
-	label := i.meta.Title
-	if label == "" {
-		label = i.meta.ID
-	}
-	if i.meta.Current {
-		return "● " + label
-	}
-	return label
-}
-
-// Description shows the session id, working directory, turn count and age, so
-// a user can tell sessions apart even when their titles overlap.
-func (i sessionItem) Description() string {
-	dir := i.meta.Cwd
-	if dir == "" {
-		dir = "(no cwd)"
-	}
-
-	parts := []string{i.meta.ID, dir}
-	if i.meta.Turn > 0 {
-		parts = append(parts, fmt.Sprintf("turn %d", i.meta.Turn))
-	}
-	if !i.meta.StartedAt.IsZero() {
-		parts = append(parts, humanAge(i.meta.StartedAt))
-	}
-	if i.meta.Current {
-		parts = append(parts, "current")
-	}
-
-	return strings.Join(parts, " · ")
-}
-
-func (i sessionItem) FilterValue() string { return i.meta.ID + " " + i.meta.Cwd }
-
-// humanAge renders a coarse "x ago" label for a timestamp, in minutes or
-// hours — enough to sort a switcher mentally without a full date.
-func humanAge(t time.Time) string {
-	d := time.Since(t).Round(time.Minute)
-	switch {
-	case d <= 0:
-		return "now"
-	case d < time.Hour:
-		return fmt.Sprintf("%dm ago", int(d.Minutes()))
-	case d < 24*time.Hour:
-		return fmt.Sprintf("%dh ago", int(d.Hours()))
-	default:
-		return fmt.Sprintf("%dd ago", int(d.Hours()/24))
-	}
-}
-
-// model.go holds the UI's state and the rules for changing it. Everything the
-// user sees is derived from these fields; nothing here writes to the terminal
-// directly, and nothing here calls the model API. Update reacts, view.go
-// draws, and the turn itself runs in a command.
-//
-// The transcript is not kept in memory. A block is rendered once and handed
-// to the terminal's own scrollback with tea.Println, which is what lets a
-// long session scroll, copy and paste like ordinary command output. Only
-// work still in flight lives in this struct.
-
 // Options configures a Model. Every field is required.
 type Options struct {
 	// Agent is the runtime this UI drives.
@@ -207,14 +108,10 @@ type Model struct {
 	spinner spinner.Model
 	width   int
 
-	settings        axon.Settings
-	state           UIState
-	picker          list.Model
-	pickingModel    bool
-	pickingPruner   bool
-	pickingExplorer bool
-	pickingSession  bool
-	activePicker    pickerKind
+	settings     axon.Settings
+	state        UIState
+	picker       list.Model
+	activePicker pickerKind
 
 	// onModelChanged persists a /model selection so it survives restarts.
 	// nil when the caller does not care.
@@ -417,99 +314,18 @@ func (m Model) Init() tea.Cmd {
 // message came from: the terminal, the runtime, or the turn command.
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.picking() {
-		var cmd tea.Cmd
-		switch msg := msg.(type) {
-		case tea.KeyMsg:
-			if msg.Type == tea.KeyEsc {
-				m.stopPicking()
-				return m, nil
-			}
-			if msg.Type == tea.KeyEnter {
-				notice := ""
-				switch {
-				case m.pickingPruner:
-					if i, ok := m.picker.SelectedItem().(modelItem); ok {
-						notice = m.selectPruner(i)
-					}
-				case m.pickingExplorer:
-					if i, ok := m.picker.SelectedItem().(modelItem); ok {
-						notice = m.selectExplorer(i)
-					}
-				case m.pickingSession:
-					if i, ok := m.picker.SelectedItem().(sessionItem); ok {
-						if !i.meta.Current {
-							if err := m.agent.SwitchSession(i.meta.Path); err != nil {
-								m.pickingSession = false
-								return m, tea.Println(renderError(err.Error(), m.width))
-							}
-							// Re-seed usage from the switched-to session's
-							// persisted totals so the status line continues
-							// from that session's accumulated cost/tokens.
-							if s := m.agent.Session(); s != nil {
-								m.usage.prompt = s.PromptTokens
-								m.usage.completion = s.CompletionTokens
-								m.usage.cached = s.CachedTokens
-								m.usage.cost = s.Cost
-								m.usage.lastPrompt = 0
-								m.usage.lastCompletion = 0
-							}
-							notice = "switched to session " + i.meta.ID
-						} else {
-							notice = "already on this session"
-						}
-					}
-				case m.activePicker != pickerNone:
-					if c, ok := m.picker.SelectedItem().(choiceItem); ok {
-						notice = m.applyPickerChoice(m.activePicker, c)
-					}
-				default: // pickingModel
-					if i, ok := m.picker.SelectedItem().(modelItem); ok {
-						provider := orDefault(i.provider, m.state.Provider)
-						newModel, err := m.settings.NewFreeFirstClient(provider, i.model)
-						if err != nil {
-							notice = "model not changed: " + err.Error()
-						} else {
-							m.agent.SetModel(newModel)
-							m.modelName = i.model
-							if provider != "" {
-								m.state.Provider = provider
-							}
-							notice = "model changed to " + i.model
-							if m.onModelChanged != nil {
-								m.onModelChanged(provider, i.model)
-							}
-						}
-					}
-				}
-				m.stopPicking()
-				if notice == "" {
-					return m, nil
-				}
-				return m, tea.Println(renderNotice(notice, m.width))
-			}
-		case tea.WindowSizeMsg:
-			m = m.resize(msg.Width)
-			m.picker.SetWidth(msg.Width)
-			m.picker.SetHeight(msg.Height)
-		}
-		m.picker, cmd = m.picker.Update(msg)
-		return m, cmd
+		return m.updatePicker(msg)
 	}
 
 	switch msg := msg.(type) {
-
 	case tea.WindowSizeMsg:
 		return m.resize(msg.Width), nil
-
 	case tea.KeyMsg:
 		return m.handleKey(msg)
-
 	case spinner.TickMsg:
 		var cmd tea.Cmd
 		m.spinner, cmd = m.spinner.Update(msg)
-
 		return m, cmd
-
 	case elapsedTickMsg:
 		// The elapsed counter reads m.turnStart fresh on every render, so this
 		// message exists only to force one — no state to update. It stops
@@ -519,47 +335,32 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if !m.busy {
 			return m, nil
 		}
-
 		return m, tickElapsed()
 
-	// ----- session and turn boundaries --------------------------------------
+	case tokenMsg, reasoningMsg, assistantMsg, usageMsg:
+		return m.updateStream(msg)
+	case toolCallMsg, toolArgDeltaMsg, toolResultMsg, toolErrorMsg:
+		return m.updateTools(msg)
+	case turnDoneMsg:
+		return m.finishTurn(msg.Err)
+	}
+	return m, m.printEvent(msg)
+}
 
-	case sessionStartMsg:
-		text := fmt.Sprintf("session started · %s/%s", msg.Provider, msg.Model)
-		return m, tea.Println(renderNotice(text, m.width))
-
-	case sessionEndMsg:
-		return m, tea.Println(renderNotice("session ended", m.width))
-
-	case userInputMsg:
-		return m, tea.Println(renderNotice(fmt.Sprintf("input · %s", string(msg)), m.width))
-
-	case turnStartMsg:
-		return m, tea.Println(renderNotice(fmt.Sprintf("turn %d started", msg.Turn), m.width))
-
-	case turnEndMsg:
-		return m, tea.Println(renderNotice(fmt.Sprintf("turn %d ended", msg.Turn), m.width))
-
-	case apiCallMsg:
-		return m, tea.Println(renderNotice(fmt.Sprintf("turn %d · calling model...", msg.Turn), m.width))
-
-	// ----- streamed output -------------------------------------------------
-
+// updateStream follows the model's reply as it arrives.
+func (m Model) updateStream(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
 	case tokenMsg:
 		commit := m.commitReasoning()
 		m.stream += string(msg)
-
 		return m, commit
 
 	case reasoningMsg:
 		m.reasoning += string(msg)
 
-		return m, nil
-
 	case assistantMsg:
 		commit := m.commitReasoning()
 		m.stream = ""
-
 		return m, tea.Sequence(commit, tea.Println(renderAssistant(string(msg), m.width)))
 
 	case usageMsg:
@@ -569,10 +370,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.usage.cost += msg.Cost
 		m.usage.lastPrompt = msg.PromptTokens
 		m.usage.lastCompletion = msg.CompletionTokens
-		return m, nil
+	}
+	return m, nil
+}
 
-	// ----- tool calls ------------------------------------------------------
-
+// updateTools opens, fills and closes the tool cards.
+func (m Model) updateTools(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
 	case toolCallMsg:
 		commit := m.commitReasoning()
 		if index := m.findCard(msg.ID, msg.Name); index >= 0 {
@@ -580,7 +384,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else {
 			m.cards = append(m.cards, toolCard{ID: msg.ID, Name: msg.Name, Args: msg.Args})
 		}
-
 		return m, commit
 
 	case toolArgDeltaMsg:
@@ -594,55 +397,56 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.cards = append(m.cards, toolCard{ID: msg.ID, Name: msg.Name, Args: json.RawMessage(msg.Delta)})
 		}
 
-		return m, nil
-
 	case toolResultMsg:
-		return m.closeCard(msg.ID, msg.Name, func(c *toolCard) {
-			c.Result = msg.Result
-		})
+		return m.closeCard(msg.ID, msg.Name, func(c *toolCard) { c.Result = msg.Result })
 
 	case toolErrorMsg:
-		return m.closeCard(msg.ID, msg.Name, func(c *toolCard) {
-			c.Err = msg.Err
-		})
+		return m.closeCard(msg.ID, msg.Name, func(c *toolCard) { c.Err = msg.Err })
+	}
+	return m, nil
+}
 
-	// ----- runtime chatter -------------------------------------------------
+// printEvent prints the runtime events that only leave a line in the transcript.
+func (m Model) printEvent(msg tea.Msg) tea.Cmd {
+	notice := func(format string, args ...any) tea.Cmd {
+		return tea.Println(renderNotice(fmt.Sprintf(format, args...), m.width))
+	}
+	switch msg := msg.(type) {
+	case sessionStartMsg:
+		return notice("session started · %s/%s", msg.Provider, msg.Model)
+	case sessionEndMsg:
+		return notice("session ended")
+	case userInputMsg:
+		return notice("input · %s", string(msg))
+	case turnStartMsg:
+		return notice("turn %d started", msg.Turn)
+	case turnEndMsg:
+		return notice("turn %d ended", msg.Turn)
+	case apiCallMsg:
+		return notice("turn %d · calling model...", msg.Turn)
+	case noticeMsg:
+		return notice("%s", string(msg))
 
 	case pruneStartMsg:
-		return m, tea.Println(renderPruner(fmt.Sprintf("checkpoint: choosing what stays (%s tokens)...", compactCount(msg.Before)), m.width))
-
+		return tea.Println(renderPruner(fmt.Sprintf("checkpoint: choosing what stays (%s tokens)...", compactCount(msg.Before)), m.width))
 	case pruneEndMsg:
-		text := fmt.Sprintf("context %s → %s tokens",
-			compactCount(msg.Before), compactCount(msg.After))
+		text := fmt.Sprintf("context %s → %s tokens", compactCount(msg.Before), compactCount(msg.After))
 		// Entries the checkpoint could not apply are a note about its call,
 		// not a failed pass — the arrow above already says what it achieved.
 		if n := len(msg.Rejected); n > 0 {
-			text += fmt.Sprintf(" · %d entr(ies) ignored: %s",
-				n, strings.Join(msg.Rejected, "; "))
+			text += fmt.Sprintf(" · %d entr(ies) ignored: %s", n, strings.Join(msg.Rejected, "; "))
 		}
-		return m, tea.Println(renderPruner(text, m.width))
-
-	case noticeMsg:
-		return m, tea.Println(renderNotice(string(msg), m.width))
+		return tea.Println(renderPruner(text, m.width))
 
 	case runtimeErrorMsg:
 		if isPrunerErr(msg.Err) {
-			return m, tea.Println(renderPruner("pruning failed: "+strings.TrimPrefix(msg.Err.Error(), "pruner: "), m.width))
+			return tea.Println(renderPruner("pruning failed: "+strings.TrimPrefix(msg.Err.Error(), "pruner: "), m.width))
 		}
-
 		if text := errorText(msg.Err, msg.Text); text != "" {
-			return m, tea.Println(renderNotice(text, m.width))
+			return notice("%s", text)
 		}
-
-		return m, nil
-
-	// ----- the turn --------------------------------------------------------
-
-	case turnDoneMsg:
-		return m.finishTurn(msg.Err)
 	}
-
-	return m, nil
+	return nil
 }
 
 // ---------------------------------------------------------------------------
@@ -750,17 +554,6 @@ func (m Model) runTurn(input string) tea.Cmd {
 	}
 }
 
-// buildSessionItems lists saved sessions as picker rows, marking the one the
-// agent is currently running as Current so the switcher can show it distinctly.
-func buildSessionItems(agent *axon.Agent) []list.Item {
-	metas := axon.ListSessions(agent.SessionsDir(), agent.SessionPath())
-	items := make([]list.Item, 0, len(metas))
-	for _, meta := range metas {
-		items = append(items, sessionItem{meta: meta})
-	}
-	return items
-}
-
 // applyCommand turns a command's report into state changes and output. The
 // command decided what happened; this decides what the screen does about it.
 func (m Model) applyCommand(res commandResult) (tea.Model, tea.Cmd) {
@@ -770,90 +563,40 @@ func (m Model) applyCommand(res commandResult) (tea.Model, tea.Cmd) {
 		m.cards = nil
 	}
 
-	if res.Quit {
+	switch {
+	case res.Quit:
 		return m, tea.Quit
-	}
-
-	if res.Err != nil {
-		return m, tea.Println(renderError(res.Err.Error(), m.width))
-	}
-
-	if res.Notice != "" {
-		return m, tea.Println(renderNotice(res.Notice, m.width))
-	}
-
-	if res.SelectModel {
-		query := strings.TrimSpace(res.ModelQuery)
-		freeOnly := strings.EqualFold(query, "free")
-		if freeOnly {
-			query = ""
-		}
-		var items []list.Item
-		if m.fetchModels != nil {
-			if catalog, err := m.fetchModels(m.turnCtx, query, freeOnly); err == nil && len(catalog) > 0 {
-				items = catalogToPickerItems(catalog, m.settings, freeOnly)
-			}
-		}
-		if len(items) == 0 {
-			items = modelPickerItems(m.settings, "")
-		}
-		m.picker.SetItems(items)
-		m.pickingModel = true
-		if freeOnly {
-			m.picker.Title = "Select Free Model"
-		} else if query != "" {
-			m.picker.Title = "Select Model (" + query + ")"
-		} else {
-			m.picker.Title = "Select Model"
-		}
-		return m, nil
-	}
-
-	if res.Action != "" {
+	case res.Err != nil:
+		return m.showError(res.Err.Error())
+	case res.Notice != "":
+		return m.showNotice(res.Notice)
+	case res.SelectModel:
+		return m.openModelPicker(res.ModelQuery), nil
+	case res.Action != "":
 		return m.applyAction(res.Action, res.ActionArg)
-	}
-
-	if res.SelectPruner {
-		m.picker.SetItems(modelPickerItems(m.settings, "main model decides (default)"))
-		m.pickingPruner = true
-		m.picker.Title = "Select checkpoint model"
-		return m, nil
-	}
-
-	if res.Update {
+	case res.SelectPruner:
+		return m.openPicker(pickerPruner, "Select checkpoint model", modelPickerItems(m.settings, "main model decides (default)")), nil
+	case res.Update:
 		if m.update == nil {
-			return m, tea.Println(renderNotice("updates are not available here", m.width))
+			return m.showNotice("updates are not available here")
 		}
 		m.update()
-		return m, tea.Println(renderNotice("installing the latest axon…", m.width))
-	}
-
-	if res.EnvSet {
+		return m.showNotice("installing the latest axon…")
+	case res.EnvSet:
 		if m.env == nil {
-			return m, tea.Println(renderNotice("environments are not available here", m.width))
+			return m.showNotice("environments are not available here")
 		}
 		m.env(res.Env)
 		return m, nil
-	}
-
-	if res.SelectExplorer {
-		m.picker.SetItems(modelPickerItems(m.settings, "no explorer"))
-		m.pickingExplorer = true
-		m.picker.Title = "Select explorer model (read-only)"
-		return m, nil
-	}
-
-	if res.SelectSession {
+	case res.SelectExplorer:
+		return m.openPicker(pickerExplorer, "Select explorer model (read-only)", modelPickerItems(m.settings, "no explorer")), nil
+	case res.SelectSession:
 		items := buildSessionItems(m.agent)
 		if len(items) == 0 {
-			return m, tea.Println(renderNotice("no saved sessions", m.width))
+			return m.showNotice("no saved sessions")
 		}
-		m.picker.SetItems(items)
-		m.picker.Title = "Select Session"
-		m.pickingSession = true
-		return m, nil
+		return m.openPicker(pickerSession, "Select Session", items), nil
 	}
-
 	return m, nil
 }
 

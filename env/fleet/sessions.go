@@ -5,6 +5,7 @@
 package fleet
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -76,134 +77,164 @@ func NewSessionBridge(daemonURL, voiceDir string, projectRoots ...string) *Sessi
 // List discovers interactive Axon TUIs, recent Claude/Codex sessions, and active
 // git workspaces touched recently.
 func (sb *SessionBridge) List(ctx context.Context) []CodeSession {
-	var out []CodeSession
-	seen := map[string]bool{}
-	add := func(cs CodeSession) {
-		key := cs.Kind + ":" + cs.ID + ":" + cs.Cwd
-		if seen[key] {
-			return
-		}
-		seen[key] = true
-		out = append(out, cs)
-	}
+	l := sessionList{seen: map[string]bool{}}
+	sb.addLiveAgents(ctx, &l)
+	sb.addPresenceFiles(&l)
+	addClaudeSessions(&l)
+	sb.addWorktrees(&l)
 
-	// 1. Live interactive Axon TUI agents registered on GET /agents.
-	if sb.DaemonURL != "" {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, sb.DaemonURL+"/agents", nil)
-		if err == nil {
-			if resp, err := sb.client().Do(req); err == nil {
-				var cards []struct {
-					ID            string    `json:"id"`
-					PID           int       `json:"pid"`
-					Name          string    `json:"name"`
-					Cwd           string    `json:"cwd"`
-					State         string    `json:"state"`
-					Topic         string    `json:"topic"`
-					LastUserInput string    `json:"last_user_input"`
-					UpdatedAt     time.Time `json:"updated_at"`
-				}
-				_ = json.NewDecoder(resp.Body).Decode(&cards)
-				resp.Body.Close()
-				for _, c := range cards {
-					if strings.Contains(c.ID, ":w") {
-						continue // already shown in fleet_agents
-					}
-					id := c.ID
-					if id == "" && c.PID > 0 {
-						id = fmt.Sprintf("tui-%d", c.PID)
-					}
-					topic := c.Topic
-					if topic == "" {
-						topic = c.LastUserInput
-					}
-					name := c.Name
-					if name == "" && c.Cwd != "" {
-						name = filepath.Base(c.Cwd)
-					}
-					st := c.State
-					if st == "" {
-						st = "active"
-					}
-					add(CodeSession{
-						ID:        id,
-						Kind:      "axon_tui",
-						Name:      name,
-						PID:       c.PID,
-						Cwd:       c.Cwd,
-						Status:    st,
-						Topic:     topic,
-						UpdatedAt: c.UpdatedAt,
-					})
-				}
-			}
-		}
+	sort.Slice(l.items, func(i, j int) bool { return l.items[i].UpdatedAt.After(l.items[j].UpdatedAt) })
+	if len(l.items) > 20 {
+		l.items = l.items[:20]
 	}
+	return l.items
+}
 
-	// 2. Local voice presence files (<pid>.json) for standalone Axon TUIs.
-	if sb.VoiceDir != "" {
-		files, _ := filepath.Glob(filepath.Join(sb.VoiceDir, "*.json"))
-		for _, f := range files {
-			base := filepath.Base(f)
-			if strings.HasSuffix(base, ".in.json") || base == "memory.json" || base == "profile.json" || base == "prefs.json" || base == "providers.json" || base == "conversation.json" {
-				continue
-			}
-			b, err := os.ReadFile(f)
-			if err != nil {
-				continue
-			}
-			var p struct {
-				PID   int    `json:"pid"`
-				Cwd   string `json:"cwd"`
-				Topic string `json:"topic"`
-				Busy  bool   `json:"busy"`
-			}
-			if json.Unmarshal(b, &p) != nil || p.PID <= 0 {
-				continue
-			}
-			st := "idle"
-			if p.Busy {
-				st = "working"
-			}
-			fi, _ := os.Stat(f)
-			mt := time.Now()
-			if fi != nil {
-				mt = fi.ModTime()
-			}
-			add(CodeSession{
-				ID:        fmt.Sprintf("tui-%d", p.PID),
-				Kind:      "axon_tui",
-				Name:      filepath.Base(p.Cwd),
-				PID:       p.PID,
-				Cwd:       p.Cwd,
-				Status:    st,
-				Topic:     p.Topic,
-				UpdatedAt: mt,
-			})
-		}
+// sessionList collects sessions and keeps the first of any duplicates.
+type sessionList struct {
+	seen  map[string]bool
+	items []CodeSession
+}
+
+func (l *sessionList) add(cs CodeSession) {
+	key := cs.Kind + ":" + cs.ID + ":" + cs.Cwd
+	if l.seen[key] {
+		return
 	}
+	l.seen[key] = true
+	l.items = append(l.items, cs)
+}
 
-	// 3. Recent external agent sessions (~/.claude/projects & ~/.codex/sessions) + active git worktrees.
-	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		if entries, err := os.ReadDir(filepath.Join(home, ".claude", "projects")); err == nil {
-			for _, e := range entries {
-				if !e.IsDir() {
-					continue
-				}
-				info, _ := e.Info()
-				if info != nil && time.Since(info.ModTime()) < 48*time.Hour {
-					add(CodeSession{
-						ID:        "claude:" + e.Name(),
-						Kind:      "claude_code",
-						Name:      e.Name(),
-						Cwd:       filepath.Join(home, ".claude", "projects", e.Name()),
-						Status:    "recent",
-						UpdatedAt: info.ModTime(),
-					})
-				}
-			}
-		}
+// addLiveAgents adds the interactive Axon TUI agents registered on GET /agents.
+func (sb *SessionBridge) addLiveAgents(ctx context.Context, l *sessionList) {
+	if sb.DaemonURL == "" {
+		return
 	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, sb.DaemonURL+"/agents", nil)
+	if err != nil {
+		return
+	}
+	resp, err := sb.client().Do(req)
+	if err != nil {
+		return
+	}
+	defer resp.Body.Close()
+	var cards []struct {
+		ID            string    `json:"id"`
+		PID           int       `json:"pid"`
+		Name          string    `json:"name"`
+		Cwd           string    `json:"cwd"`
+		State         string    `json:"state"`
+		Topic         string    `json:"topic"`
+		LastUserInput string    `json:"last_user_input"`
+		UpdatedAt     time.Time `json:"updated_at"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&cards)
+	for _, c := range cards {
+		if strings.Contains(c.ID, ":w") {
+			continue // already shown in fleet_agents
+		}
+		if c.ID == "" && c.PID > 0 {
+			c.ID = fmt.Sprintf("tui-%d", c.PID)
+		}
+		if c.Name == "" && c.Cwd != "" {
+			c.Name = filepath.Base(c.Cwd)
+		}
+		l.add(CodeSession{
+			ID:        c.ID,
+			Kind:      "axon_tui",
+			Name:      c.Name,
+			PID:       c.PID,
+			Cwd:       c.Cwd,
+			Status:    cmp.Or(c.State, "active"),
+			Topic:     cmp.Or(c.Topic, c.LastUserInput),
+			UpdatedAt: c.UpdatedAt,
+		})
+	}
+}
 
+// voiceStateFiles sit beside the <pid>.json presence files and are not sessions.
+var voiceStateFiles = map[string]bool{
+	"memory.json": true, "profile.json": true, "prefs.json": true, "providers.json": true, "conversation.json": true,
+}
+
+// addPresenceFiles adds standalone Axon TUIs from their <pid>.json voice presence files.
+func (sb *SessionBridge) addPresenceFiles(l *sessionList) {
+	if sb.VoiceDir == "" {
+		return
+	}
+	files, _ := filepath.Glob(filepath.Join(sb.VoiceDir, "*.json"))
+	for _, f := range files {
+		if base := filepath.Base(f); strings.HasSuffix(base, ".in.json") || voiceStateFiles[base] {
+			continue
+		}
+		b, err := os.ReadFile(f)
+		if err != nil {
+			continue
+		}
+		var p struct {
+			PID   int    `json:"pid"`
+			Cwd   string `json:"cwd"`
+			Topic string `json:"topic"`
+			Busy  bool   `json:"busy"`
+		}
+		if json.Unmarshal(b, &p) != nil || p.PID <= 0 {
+			continue
+		}
+		status := "idle"
+		if p.Busy {
+			status = "working"
+		}
+		updated := time.Now()
+		if fi, err := os.Stat(f); err == nil {
+			updated = fi.ModTime()
+		}
+		l.add(CodeSession{
+			ID:        fmt.Sprintf("tui-%d", p.PID),
+			Kind:      "axon_tui",
+			Name:      filepath.Base(p.Cwd),
+			PID:       p.PID,
+			Cwd:       p.Cwd,
+			Status:    status,
+			Topic:     p.Topic,
+			UpdatedAt: updated,
+		})
+	}
+}
+
+// addClaudeSessions adds the Claude Code projects used in the last 48 hours.
+func addClaudeSessions(l *sessionList) {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return
+	}
+	dir := filepath.Join(home, ".claude", "projects")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil || time.Since(info.ModTime()) >= 48*time.Hour {
+			continue
+		}
+		l.add(CodeSession{
+			ID:        "claude:" + e.Name(),
+			Kind:      "claude_code",
+			Name:      e.Name(),
+			Cwd:       filepath.Join(dir, e.Name()),
+			Status:    "recent",
+			UpdatedAt: info.ModTime(),
+		})
+	}
+}
+
+// addWorktrees adds the git repos under the project roots. Repos untouched for
+// 72 hours only fill the list up to 10.
+func (sb *SessionBridge) addWorktrees(l *sessionList) {
 	for _, root := range sb.ProjectRoots {
 		entries, err := os.ReadDir(root)
 		if err != nil {
@@ -215,36 +246,28 @@ func (sb *SessionBridge) List(ctx context.Context) []CodeSession {
 			}
 			dir := filepath.Join(root, e.Name())
 			headPath := filepath.Join(dir, ".git", "HEAD")
-			hst, err := os.Stat(headPath)
+			head, err := os.Stat(headPath)
 			if err != nil {
 				continue
 			}
-			mt := hst.ModTime()
-			if ist, err := os.Stat(filepath.Join(dir, ".git", "index")); err == nil && ist.ModTime().After(mt) {
-				mt = ist.ModTime()
+			updated := head.ModTime()
+			if index, err := os.Stat(filepath.Join(dir, ".git", "index")); err == nil && index.ModTime().After(updated) {
+				updated = index.ModTime()
 			}
-			// Include repos touched in the last 72 hours (up to 12).
-			if time.Since(mt) > 72*time.Hour && len(out) >= 10 {
+			if time.Since(updated) > 72*time.Hour && len(l.items) >= 10 {
 				continue
 			}
-			branch := readBranch(headPath)
-			add(CodeSession{
+			l.add(CodeSession{
 				ID:        "repo:" + e.Name(),
 				Kind:      "git_worktree",
 				Name:      e.Name(),
 				Cwd:       dir,
-				Branch:    branch,
+				Branch:    readBranch(headPath),
 				Status:    "active",
-				UpdatedAt: mt,
+				UpdatedAt: updated,
 			})
 		}
 	}
-
-	sort.Slice(out, func(i, j int) bool { return out[i].UpdatedAt.After(out[j].UpdatedAt) })
-	if len(out) > 20 {
-		out = out[:20]
-	}
-	return out
 }
 
 // Inspect checks git branch, dirty files, diff stat, and recent commits for a

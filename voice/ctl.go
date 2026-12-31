@@ -248,125 +248,46 @@ func (c *voiceCtl) handle(e vevent) {
 	s := c.get()
 	switch e.kind {
 	case evKeyDown, evToggle:
-		if s == vRecording {
-			if e.kind == evToggle && c.recToggle {
-				c.finishRec()
-			}
-			return // auto-repeat
-		}
-		c.abort()
-		c.op++
-		r, err := c.p.startRec()
-		if err != nil {
-			c.fail()
-			return
-		}
-		c.rec, c.recAt, c.recToggle, c.released = r, time.Now(), e.kind == evToggle, 0
-		c.p.sound(sndStart)
-		c.set(vRecording)
-		if c.p.warm != nil {
-			go c.p.warm()
-		}
-
+		c.onRecord(s, e.kind == evToggle)
 	case evKeyUp:
 		if s == vRecording && !c.recToggle {
 			c.finishRec()
 		}
-
 	case evChord:
 		if s == vRecording && !c.recToggle {
 			c.rec.finish()
 			c.rec = nil
 			c.idle()
 		}
-
 	case evFile:
 		if s == vIdle || s == vError {
 			c.transcribe(e.pcm)
 		}
-
-	case evRetry: // fast-retry saved transcript first, else raw WAV, else failed TTS line
-		if s != vIdle && s != vError {
-			return
+	case evRetry:
+		if s == vIdle || s == vError {
+			c.retry()
 		}
-		if c.failedText != "" {
-			txt := c.failedText
-			c.failedText = ""
-			c.failed = nil
-			c.op++
-			c.startRouting(txt)
-		} else if c.failed != nil {
-			wav := c.failed
-			c.failed = nil
-			c.transcribe(wav)
-		} else if c.lineFail != nil {
-			l := *c.lineFail
-			c.lineFail = nil
-			c.speak(l.text)
-		}
-
 	case evHeard:
-		if e.op != c.op || s != vTranscribing {
-			return
+		if e.op == c.op && s == vTranscribing {
+			c.onHeard(e)
 		}
-		c.release()
-		if e.err != nil {
-			fmt.Printf("stt error: %v\n", e.err)
-			c.keepFailed()
-			c.fail()
-			return
-		}
-		if strings.TrimSpace(e.text) == "" {
-			c.recWav = nil
-			c.recText = ""
-			c.idle()
-			return
-		}
-		c.recText = e.text
-		c.startRouting(e.text)
-
 	case evSpeak:
 		c.queue = append(c.queue, e)
 		c.queued.Store(int32(len(c.queue)))
 		if s == vIdle {
 			c.next()
 		}
-
 	case evAudio:
 		if e.op != c.op || (s != vGenerating && s != vRouting) {
 			e.pl.stop()
 			return
 		}
-		c.recWav = nil
-		c.recText = ""
+		c.recWav, c.recText = nil, ""
 		c.startPlayer(e.pl)
-
 	case evGenDone:
-		if e.op != c.op {
-			return
+		if e.op == c.op {
+			c.onGenerated(s, e)
 		}
-		if e.pcm != nil {
-			c.last = e.pcm
-		}
-		if e.err != nil && (s == vGenerating || s == vRouting || s == vPlaying) {
-			fmt.Printf("turn/audio error: %v\n", e.err)
-			if s == vRouting {
-				c.keepFailed()
-			} else {
-				l := c.line
-				c.lineFail = &l
-			}
-			c.abort()
-			c.fail()
-			return
-		}
-		c.recWav = nil
-		c.recText = ""
-		if s == vGenerating || s == vRouting { // nothing worth saying or ultra-short clip
-			c.release()
-			c.idle()
-		}
-
 	case evPlayed:
 		if e.op == c.op && (s == vPlaying || s == vPaused) {
 			c.player = nil
@@ -374,7 +295,6 @@ func (c *voiceCtl) handle(e vevent) {
 			c.release()
 			c.idle()
 		}
-
 	case evPlayPause:
 		switch s {
 		case vPlaying:
@@ -384,31 +304,120 @@ func (c *voiceCtl) handle(e vevent) {
 			c.player.resume()
 			c.set(vPlaying)
 		}
-
 	case evStop:
 		if s == vGenerating || s == vPlaying || s == vPaused {
 			c.abort()
 			c.idle()
 		}
-
 	case evReplay:
-		if c.last == nil || s == vRecording || s == vTranscribing || s == vRouting {
-			return
+		c.replay(s)
+	}
+}
+
+// onRecord starts a recording, or ends the one a toggle started.
+func (c *voiceCtl) onRecord(s vstate, toggle bool) {
+	if s == vRecording {
+		if toggle && c.recToggle {
+			c.finishRec()
 		}
-		if (s == vPlaying || s == vPaused) && time.Since(c.playAt) < 400*time.Millisecond {
-			return // a double click
+		return // auto-repeat
+	}
+	c.abort()
+	c.op++
+	r, err := c.p.startRec()
+	if err != nil {
+		c.fail()
+		return
+	}
+	c.rec, c.recAt, c.recToggle, c.released = r, time.Now(), toggle, 0
+	c.p.sound(sndStart)
+	c.set(vRecording)
+	if c.p.warm != nil {
+		go c.p.warm()
+	}
+}
+
+// retry redoes the last failure: the saved transcript first, else the raw
+// recording, else the line that was not spoken.
+func (c *voiceCtl) retry() {
+	switch {
+	case c.failedText != "":
+		txt := c.failedText
+		c.failedText = ""
+		c.failed = nil
+		c.op++
+		c.startRouting(txt)
+	case c.failed != nil:
+		wav := c.failed
+		c.failed = nil
+		c.transcribe(wav)
+	case c.lineFail != nil:
+		l := *c.lineFail
+		c.lineFail = nil
+		c.speak(l.text)
+	}
+}
+
+// onHeard routes a finished transcript.
+func (c *voiceCtl) onHeard(e vevent) {
+	c.release()
+	if e.err != nil {
+		fmt.Printf("stt error: %v\n", e.err)
+		c.keepFailed()
+		c.fail()
+		return
+	}
+	if strings.TrimSpace(e.text) == "" {
+		c.recWav, c.recText = nil, ""
+		c.idle()
+		return
+	}
+	c.recText = e.text
+	c.startRouting(e.text)
+}
+
+// onGenerated ends the answer's generation; its audio may still be playing.
+func (c *voiceCtl) onGenerated(s vstate, e vevent) {
+	if e.pcm != nil {
+		c.last = e.pcm
+	}
+	if e.err != nil && (s == vGenerating || s == vRouting || s == vPlaying) {
+		fmt.Printf("turn/audio error: %v\n", e.err)
+		if s == vRouting {
+			c.keepFailed()
+		} else {
+			l := c.line
+			c.lineFail = &l
 		}
 		c.abort()
-		c.op++
-		pl, err := c.p.newPlayer(voiceSpeakRate)
-		if err != nil {
-			c.fail()
-			return
-		}
-		pl.write(c.last)
-		pl.end()
-		c.startPlayer(pl)
+		c.fail()
+		return
 	}
+	c.recWav, c.recText = nil, ""
+	if s == vGenerating || s == vRouting { // nothing worth saying or ultra-short clip
+		c.release()
+		c.idle()
+	}
+}
+
+// replay plays the last answer again.
+func (c *voiceCtl) replay(s vstate) {
+	if c.last == nil || s == vRecording || s == vTranscribing || s == vRouting {
+		return
+	}
+	if (s == vPlaying || s == vPaused) && time.Since(c.playAt) < 400*time.Millisecond {
+		return // a double click
+	}
+	c.abort()
+	c.op++
+	pl, err := c.p.newPlayer(voiceSpeakRate)
+	if err != nil {
+		c.fail()
+		return
+	}
+	pl.write(c.last)
+	pl.end()
+	c.startPlayer(pl)
 }
 
 func (c *voiceCtl) startRouting(said string) {

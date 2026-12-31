@@ -8,8 +8,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"maps"
 	"os"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -103,31 +105,40 @@ func streamToolCallOnce(
 	provider map[string]any,
 	onTextDelta func(string),
 ) (brain.ChatMessage, streamStat, error) {
-	var st streamStat
 	if err := board.admit(ctx, false); err != nil {
-		return brain.ChatMessage{}, st, err
+		return brain.ChatMessage{}, streamStat{}, err
 	}
 
-	wireMsgs := make([]map[string]any, 0, len(messages))
-	for _, msg := range messages {
-		wm := map[string]any{"role": msg.Role}
-		if msg.Content != "" || (msg.Role != "assistant" || len(msg.ToolCalls) == 0) {
-			wm["content"] = msg.Content
-		}
-		if len(msg.ToolCalls) > 0 {
-			wm["tool_calls"] = msg.ToolCalls
-		}
-		if msg.ToolCallID != "" {
-			wm["tool_call_id"] = msg.ToolCallID
-		}
-		wireMsgs = append(wireMsgs, wm)
+	data, _ := json.Marshal(toolCallRequest(messages, tools, provider))
+	start := time.Now()
+	resp, err := openRouter(ctx, key, "chat/completions", "application/json", data)
+	if err != nil {
+		return brain.ChatMessage{}, streamStat{}, err
 	}
+	defer resp.Body.Close()
 
+	s := toolCallStream{calls: map[int]*streamedToolAccum{}, onText: onTextDelta}
+	if err := s.read(resp.Body); err != nil {
+		return brain.ChatMessage{}, s.stat, err
+	}
+	if s.first.IsZero() {
+		return brain.ChatMessage{}, s.stat, errors.New("empty response from " + voiceRouteModel)
+	}
+	s.stat.ttft = s.first.Sub(start).Seconds()
+	if gen := time.Since(s.first).Seconds(); s.tokens > 1 && gen > 0.01 {
+		s.stat.tps = float64(s.tokens-1) / gen
+	} else {
+		s.stat.tps = 1000
+	}
+	return s.message(), s.stat, nil
+}
+
+func toolCallRequest(messages []brain.ChatMessage, tools []brain.ToolSpec, provider map[string]any) map[string]any {
 	req := map[string]any{
 		"model":             voiceRouteModel,
 		"stream":            true,
 		"max_tokens":        maxOutTokens,
-		"messages":          wireMsgs,
+		"messages":          wireMessages(messages),
 		"temperature":       0.92,
 		"presence_penalty":  0.35,
 		"frequency_penalty": 0.25,
@@ -139,135 +150,133 @@ func streamToolCallOnce(
 		req["tools"] = tools
 		req["tool_choice"] = "auto"
 	}
+	return req
+}
 
-	data, _ := json.Marshal(req)
-	start := time.Now()
-	resp, err := openRouter(ctx, key, "chat/completions", "application/json", data)
-	if err != nil {
-		return brain.ChatMessage{}, st, err
+func wireMessages(messages []brain.ChatMessage) []map[string]any {
+	wire := make([]map[string]any, 0, len(messages))
+	for _, msg := range messages {
+		wm := map[string]any{"role": msg.Role}
+		if msg.Content != "" || msg.Role != "assistant" || len(msg.ToolCalls) == 0 {
+			wm["content"] = msg.Content
+		}
+		if len(msg.ToolCalls) > 0 {
+			wm["tool_calls"] = msg.ToolCalls
+		}
+		if msg.ToolCallID != "" {
+			wm["tool_call_id"] = msg.ToolCallID
+		}
+		wire = append(wire, wm)
 	}
-	defer resp.Body.Close()
+	return wire
+}
 
-	var content strings.Builder
-	tcMap := map[int]*streamedToolAccum{}
-	var first time.Time
-	tokens := 0
+// toolCallEvent is one server-sent event of a streamed completion.
+type toolCallEvent struct {
+	Provider string `json:"provider"`
+	Choices  []struct {
+		Delta struct {
+			Content   string          `json:"content"`
+			ToolCalls []toolCallDelta `json:"tool_calls"`
+		} `json:"delta"`
+	} `json:"choices"`
+	Usage *struct {
+		Prompt     int     `json:"prompt_tokens"`
+		Completion int     `json:"completion_tokens"`
+		Cost       float64 `json:"cost"`
+	} `json:"usage"`
+	Error *struct {
+		Message string `json:"message"`
+	} `json:"error"`
+}
 
-	sc := bufio.NewScanner(resp.Body)
+type toolCallDelta struct {
+	Index    int    `json:"index"`
+	ID       string `json:"id"`
+	Function struct {
+		Name      string `json:"name"`
+		Arguments string `json:"arguments"`
+	} `json:"function"`
+}
+
+// toolCallStream gathers the events of one completion into a message.
+type toolCallStream struct {
+	content strings.Builder
+	calls   map[int]*streamedToolAccum
+	first   time.Time // when the first text or tool call arrived
+	tokens  int
+	stat    streamStat
+	onText  func(string)
+}
+
+func (s *toolCallStream) read(body io.Reader) error {
+	sc := bufio.NewScanner(body)
 	sc.Buffer(make([]byte, 64<<10), 1<<20)
 	for sc.Scan() {
 		line, ok := bytes.CutPrefix(sc.Bytes(), []byte("data: "))
 		if !ok || bytes.Equal(line, []byte("[DONE]")) {
 			continue
 		}
-		var ev struct {
-			Provider string `json:"provider"`
-			Choices  []struct {
-				Delta struct {
-					Content   string `json:"content"`
-					ToolCalls []struct {
-						Index    int    `json:"index"`
-						ID       string `json:"id"`
-						Type     string `json:"type"`
-						Function struct {
-							Name      string `json:"name"`
-							Arguments string `json:"arguments"`
-						} `json:"function"`
-					} `json:"tool_calls"`
-				} `json:"delta"`
-			} `json:"choices"`
-			Usage *struct {
-				Prompt     int     `json:"prompt_tokens"`
-				Completion int     `json:"completion_tokens"`
-				Cost       float64 `json:"cost"`
-			} `json:"usage"`
-			Error *struct {
-				Message string `json:"message"`
-			} `json:"error"`
-		}
+		var ev toolCallEvent
 		if json.Unmarshal(line, &ev) != nil {
 			continue
 		}
 		if ev.Error != nil {
-			return brain.ChatMessage{}, st, errors.New(ev.Error.Message)
+			return errors.New(ev.Error.Message)
 		}
-		if ev.Provider != "" {
-			st.provider = ev.Provider
-		}
-		if len(ev.Choices) > 0 {
-			d := ev.Choices[0].Delta
-			if d.Content != "" {
-				if first.IsZero() {
-					first = time.Now()
-				}
-				content.WriteString(d.Content)
-				if onTextDelta != nil {
-					onTextDelta(d.Content)
-				}
-			}
-			for _, tc := range d.ToolCalls {
-				if first.IsZero() {
-					first = time.Now()
-				}
-				acc, exists := tcMap[tc.Index]
-				if !exists {
-					acc = &streamedToolAccum{Index: tc.Index}
-					tcMap[tc.Index] = acc
-				}
-				if tc.ID != "" {
-					acc.ID = tc.ID
-				}
-				if tc.Function.Name != "" {
-					acc.Name += tc.Function.Name
-				}
-				if tc.Function.Arguments != "" {
-					acc.Args.WriteString(tc.Function.Arguments)
-				}
-			}
-		}
-		if ev.Usage != nil {
-			tokens, st.cost, st.prompt = ev.Usage.Completion, ev.Usage.Cost, ev.Usage.Prompt
-		}
+		s.add(ev)
 	}
-	board.cost(st.cost)
-	if err := sc.Err(); err != nil {
-		return brain.ChatMessage{}, st, err
-	}
-	if first.IsZero() {
-		return brain.ChatMessage{}, st, errors.New("empty response from " + voiceRouteModel)
-	}
-	st.ttft = first.Sub(start).Seconds()
-	if gen := time.Since(first).Seconds(); tokens > 1 && gen > 0.01 {
-		st.tps = float64(tokens-1) / gen
-	} else {
-		st.tps = 1000
-	}
+	board.cost(s.stat.cost)
+	return sc.Err()
+}
 
-	out := brain.ChatMessage{
-		Role:    "assistant",
-		Content: content.String(),
+func (s *toolCallStream) add(ev toolCallEvent) {
+	if ev.Provider != "" {
+		s.stat.provider = ev.Provider
 	}
-	if len(tcMap) > 0 {
-		indices := make([]int, 0, len(tcMap))
-		for idx := range tcMap {
-			indices = append(indices, idx)
-		}
-		sort.Ints(indices)
-		for _, idx := range indices {
-			acc := tcMap[idx]
-			id := acc.ID
-			if id == "" {
-				id = fmt.Sprintf("call_%d", idx)
-			}
-			var tc brain.ToolCall
-			tc.ID = id
-			tc.Type = "function"
-			tc.Function.Name = acc.Name
-			tc.Function.Arguments = acc.Args.String()
-			out.ToolCalls = append(out.ToolCalls, tc)
+	if ev.Usage != nil {
+		s.tokens, s.stat.cost, s.stat.prompt = ev.Usage.Completion, ev.Usage.Cost, ev.Usage.Prompt
+	}
+	if len(ev.Choices) == 0 {
+		return
+	}
+	d := ev.Choices[0].Delta
+	if s.first.IsZero() && (d.Content != "" || len(d.ToolCalls) > 0) {
+		s.first = time.Now()
+	}
+	if d.Content != "" {
+		s.content.WriteString(d.Content)
+		if s.onText != nil {
+			s.onText(d.Content)
 		}
 	}
-	return out, st, nil
+	for _, tc := range d.ToolCalls {
+		acc, exists := s.calls[tc.Index]
+		if !exists {
+			acc = &streamedToolAccum{Index: tc.Index}
+			s.calls[tc.Index] = acc
+		}
+		if tc.ID != "" {
+			acc.ID = tc.ID
+		}
+		acc.Name += tc.Function.Name
+		acc.Args.WriteString(tc.Function.Arguments)
+	}
+}
+
+func (s *toolCallStream) message() brain.ChatMessage {
+	out := brain.ChatMessage{Role: "assistant", Content: s.content.String()}
+	for _, idx := range slices.Sorted(maps.Keys(s.calls)) {
+		acc := s.calls[idx]
+		tc := brain.ToolCall{ID: acc.ID, Type: "function"}
+		if tc.ID == "" {
+			tc.ID = fmt.Sprintf("call_%d", idx)
+		}
+		tc.Function.Name = acc.Name
+		tc.Function.Arguments = acc.Args.String()
+		out.ToolCalls = append(out.ToolCalls, tc)
+	}
+	return out
 }
 
 // openRouterVisionChecker lets Voice inspect captured desktop screenshots using
