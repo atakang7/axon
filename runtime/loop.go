@@ -120,13 +120,12 @@ func (a *Agent) interruptible(ctx context.Context) (context.Context, func()) {
 }
 
 // turn is one user request in progress: what it has done so far, and how
-// often each kind of note already sent the model back to work.
+// often each configured nudge rule has already fired in this turn.
 type turn struct {
-	a     *Agent
-	calls []ToolCall
-	text  string // the last thing the assistant said
-
-	echoNotes, textCallNotes, danglingNotes, verifyNotes int
+	a         *Agent
+	calls     []ToolCall
+	text      string // the last thing the assistant said
+	nudgeHits map[int]int
 }
 
 func (t *turn) result() StepResult {
@@ -139,11 +138,12 @@ func (t *turn) noteBeforeCall(iteration int) {
 	// The model knows its budget before it runs out, so it can leave the work
 	// in a state worth handing over.
 	if left := a.maxIterations - iteration + 1; a.maxIterations > 0 && left <= budgetWarnCalls {
-		note := fmt.Sprintf(budgetNote, left)
-		if a.turnNote != "" {
-			note = a.turnNote + "\n\n" + note
+		if note := a.sayFor(MomentBudgetLow, map[string]string{"left": fmtInt(left)}); note != "" {
+			if a.turnNote != "" {
+				note = a.turnNote + "\n\n" + note
+			}
+			a.turnNote = note
 		}
-		a.turnNote = note
 	}
 	a.turnNote = joinNotes(a.turnNote, a.crew().noteBeforeCall())
 }
@@ -179,7 +179,7 @@ func (t *turn) iterate(ctx context.Context) (res StepResult, done bool, err erro
 		return t.act(ctx, callCtx, msg.ToolCalls)
 	}
 
-	if a.crew().resumeWithHelp(ctx) || t.askForCheck(ctx) || t.askForReview(ctx) {
+	if a.crew().resumeWithHelp(ctx) || t.askForCheck(ctx) || t.askForReview(ctx) || t.nudgeBeforeFinish(ctx) {
 		return StepResult{}, false, nil
 	}
 	end()
@@ -193,43 +193,55 @@ func (t *turn) sendBack(ctx context.Context, note, why string) {
 	t.a.emit(ctx, Event{Kind: KindInfo, Text: why})
 }
 
-// rejectNonAnswer sends back a reply without tool calls that is no answer
-// either. Each kind is bounded, so a model that insists ends the turn as it is.
+// rejectNonAnswer notices non-answer moments and fires any matching nudge
+// configured on the agent. An agent without nudges accepts the reply as-is.
 func (t *turn) rejectNonAnswer(ctx context.Context, content string) bool {
 	switch {
-	case t.echoNotes == 0 && looksLikeCardEcho(content):
-		// The model took a runtime card for a way to work.
-		t.echoNotes++
-		t.sendBack(ctx, cardEchoNote, "the model copied a runtime note instead of acting; asking it to use the tools")
-	case t.textCallNotes < 2 && looksLikeTextToolCall(content):
-		// A tool call written as text ran nothing.
-		t.textCallNotes++
-		t.sendBack(ctx, textCallNote, "the model wrote a tool call as text instead of calling it; asking it to use the tools")
-	case t.danglingNotes == 0 && looksLikeDanglingIntent(content):
-		// A short lead-in ending with ":" (e.g. "Fixing both:") meant to act
-		// next but dropped the tool call.
-		t.danglingNotes++
-		t.sendBack(ctx, danglingIntentNote, "the model ended with a dangling ':' without calling a tool; nudging it to act or finish")
-	default:
-		return false
+	case looksLikeCardEcho(content):
+		if note := t.sayFor(MomentCopiedRuntimeNote, nil); note != "" {
+			t.sendBack(ctx, note, "the model copied a runtime note instead of acting; asking it to use the tools")
+			return true
+		}
+	case looksLikeTextToolCall(content):
+		if note := t.sayFor(MomentTextToolCall, nil); note != "" {
+			t.sendBack(ctx, note, "the model wrote a tool call as text instead of calling it; asking it to use the tools")
+			return true
+		}
+	case looksLikeDanglingIntent(content):
+		if note := t.sayFor(MomentDanglingColon, nil); note != "" {
+			t.sendBack(ctx, note, "the model ended with a dangling ':' without calling a tool; nudging it to act or finish")
+			return true
+		}
 	}
-	return true
+	return false
 }
 
-// askForCheck sends back a turn that changed files nothing has checked. Once
-// per turn, so a change that cannot be checked here cannot trap the turn.
+// askForCheck sends back a turn that changed files nothing has checked, when
+// the agent has a nudge configured for that moment.
 func (t *turn) askForCheck(ctx context.Context) bool {
-	if t.verifyNotes > 0 || t.a.settings.Goals.DisableNudges {
+	if t.a.settings.Goals.DisableNudges {
 		return false
 	}
 	v := t.a.session.verification()
-	note := v.note()
+	moment, vars := v.moment()
+	if moment == "" {
+		return false
+	}
+	note := t.sayFor(moment, vars)
 	if note == "" {
 		return false
 	}
-	t.verifyNotes++
 	t.sendBack(ctx, note, "change not checked yet ("+v.state+"); asking for a check")
 	return true
+}
+
+// nudgeBeforeFinish fires any agent-configured nudge for "about to finish".
+func (t *turn) nudgeBeforeFinish(ctx context.Context) bool {
+	if note := t.sayFor(MomentAboutToFinish, nil); note != "" {
+		t.sendBack(ctx, note, "about to finish nudge fired")
+		return true
+	}
+	return false
 }
 
 // askForReview sends the turn back while its result still needs a review. A
@@ -377,12 +389,9 @@ func (a *Agent) Run(ctx context.Context, input InputFunc) error {
 	}
 }
 
-// budgetWarnCalls is how many model calls before the limit the model is told.
+// budgetWarnCalls is how many model calls before the limit the budget-low
+// moment fires.
 const budgetWarnCalls = 10
-
-const budgetNote = "[runtime note: %d model calls left in this request.]"
-
-const limitNote = "[runtime note: this request has reached its step limit; tools are off until the next request.]"
 
 // reportAtLimit ends a request that reached its step limit with a report,
 // not an error: one more call, told not to use tools. Calls it makes anyway
@@ -391,7 +400,7 @@ const limitNote = "[runtime note: this request has reached its step limit; tools
 func (a *Agent) reportAtLimit(ctx context.Context, calls []ToolCall) (StepResult, error) {
 	a.emit(ctx, Event{Kind: KindInfo, Text: fmt.Sprintf("step limit reached (%d model calls); asking for a report", a.maxIterations)})
 	callCtx, end := a.interruptible(ctx)
-	a.turnNote = limitNote
+	a.turnNote = a.sayFor(MomentStepLimitReached, nil)
 	msg, err := a.chat(callCtx, a.tools)
 	a.turnNote = ""
 	end()
@@ -414,11 +423,6 @@ func (a *Agent) reportAtLimit(ctx context.Context, calls []ToolCall) (StepResult
 	a.emit(ctx, Event{Kind: KindTurnEnd})
 	return StepResult{Assistant: text, ToolCalls: calls, Turn: a.session.Turn}, nil
 }
-
-// cardEchoNote answers a reply that copied a runtime card instead of acting.
-const cardEchoNote = "[runtime note: your last reply copied a runtime summary instead of acting. Runtime notes describe work that already happened; writing one does nothing. To read, run or change anything, call the tools through the tool-calling API. If the request is already answered, answer in your own words.]"
-
-const danglingIntentNote = "[runtime note: your last reply ended with ':' as if about to call a tool, but emitted no tool calls. Either emit the tool call(s) now or write your complete final summary.]"
 
 func looksLikeDanglingIntent(s string) bool {
 	t := strings.TrimSpace(s)

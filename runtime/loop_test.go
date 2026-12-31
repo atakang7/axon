@@ -1184,6 +1184,11 @@ func TestACopiedCardIsAskedAgainOnceInsteadOfEndingTheTurn(t *testing.T) {
 	)
 	cfg := noToolsConfig(t)
 	cfg.Model = model
+	cfg.Nudges = []Nudge{{
+		When: MomentCopiedRuntimeNote,
+		Max:  1,
+		Say:  "[runtime note: your last reply copied a runtime summary instead of acting.]",
+	}}
 	var events []Event
 	cfg.OnEvent = func(_ context.Context, e Event) { events = append(events, e) }
 	a, err := New(cfg)

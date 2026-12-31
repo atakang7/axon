@@ -80,6 +80,3 @@ func looksLikeTextToolCall(content string) bool {
 	}
 	return false
 }
-
-// textCallNote answers a reply that wrote a tool call instead of making it.
-const textCallNote = "[runtime note: your last reply wrote a tool call as text in a code block. Text is not executed: nothing ran. Make the call through the tool-calling API now.]"

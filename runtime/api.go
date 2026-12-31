@@ -50,6 +50,10 @@ type Config struct {
 	// bash, bash_output, kill_shell).
 	Builtins []string
 
+	// Nudges are the agent's declarative "when this moment happens, say that"
+	// rules (usually loaded from axon.yaml). Empty means no nudges.
+	Nudges []Nudge
+
 	// Pruner decides checkpoints: which older tool results stay in context.
 	// nil means the main model decides, which is the default and usually the
 	// cheapest, since its prompt prefix is already cached. Set it only to a

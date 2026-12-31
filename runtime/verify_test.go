@@ -107,8 +107,8 @@ func TestSessionVerificationLifecycle(t *testing.T) {
 	if v.state != "verified" || v.evidence == "" {
 		t.Fatalf("passing check: got %+v, want verified with evidence", v)
 	}
-	if note := v.note(); note != "" {
-		t.Fatalf("verified note should be empty, got %q", note)
+	if m, _ := v.moment(); m != "" {
+		t.Fatalf("verified moment should be empty, got %q", m)
 	}
 	if sb := s.stateBlock(); !strings.Contains(sb, "passed") {
 		t.Fatalf("stateBlock should mention passed: %q", sb)

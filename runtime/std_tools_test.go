@@ -81,20 +81,26 @@ func TestVerificationNeedsACheckAfterTheLastChange(t *testing.T) {
 	b := newRunBuilder(t)
 	b.user("fix it")
 	b.call(toolEdit, map[string]any{"path": "a.go"}, "edited a.go", false)
-	if v := b.s.verification(); !v.wrote || v.state != "unverified" || v.note() == "" {
+	if v := b.s.verification(); !v.wrote || v.state != "unverified" {
 		t.Fatalf("after an edit: %+v", v)
+	} else if m, _ := v.moment(); m != MomentAboutToFinishUnchecked {
+		t.Fatalf("after edit moment = %q", m)
 	}
 	b.call(toolExec, map[string]any{"command": "ls && cat a.go"}, "exit_code: 0\na.go", false)
 	if v := b.s.verification(); v.state != "unverified" {
 		t.Fatalf("looking is not checking: %+v", v)
 	}
 	b.call(toolExec, map[string]any{"command": "go test ./..."}, "exit_code: 1\nFAIL", false)
-	if v := b.s.verification(); v.state != "failed" || !strings.Contains(v.note(), "failed") {
+	if v := b.s.verification(); v.state != "failed" {
 		t.Fatalf("a failing check: %+v", v)
+	} else if m, vars := v.moment(); m != MomentAboutToFinishFailingCheck || vars["command"] != "go test ./..." {
+		t.Fatalf("failing check moment = %q vars=%v", m, vars)
 	}
 	b.call(toolExec, map[string]any{"command": "cd pkg && go test ./..."}, "exit_code: 0\nok", false)
-	if v := b.s.verification(); v.state != "verified" || v.note() != "" {
+	if v := b.s.verification(); v.state != "verified" {
 		t.Fatalf("a passing check: %+v", v)
+	} else if m, _ := v.moment(); m != "" {
+		t.Fatalf("verified moment should be empty, got %q", m)
 	}
 	if !strings.Contains(b.s.stateBlock(), "passed") {
 		t.Fatalf("state block: %s", b.s.stateBlock())

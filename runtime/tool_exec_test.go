@@ -373,6 +373,13 @@ func (h *toolHarness) expect(m Msg, want string) {
 
 func TestExecToolNotesWithCouncil(t *testing.T) {
 	h := newToolHarness(t, "screenshot", toolExec, "council")
+	h.a.nudges = []Nudge{
+		{When: MomentCommandsFailedThree, Say: "[runtime note: 3 consecutive test/command failures without consulting council.]"},
+		{When: MomentShellProbingWithCouncil, Say: "[runtime note: {count} shell probes — ask council for the exact fix.]"},
+		{When: MomentScreenshotBrokenWithReview, Say: "[runtime note: screenshot reported runtime/console problems — fix those errors first.]"},
+		{When: MomentScreenshotsBrokenTwice, Say: "[runtime note: 2+ consecutive screenshots reported runtime/WebGL errors.]"},
+		{When: MomentCleanScreenshotWithReview, Say: "[runtime note: screenshot saved with 0 runtime problems. Check it yourself first.]"},
+	}
 	h.out[toolExec] = "exit_code: 1\nFAIL"
 	h.call(toolExec, `{"command":"go test ./a"}`)
 	h.call(toolExec, `{"command":"go test ./b"}`)
@@ -409,6 +416,9 @@ func TestExecToolNotesWithCouncil(t *testing.T) {
 
 func TestExecToolVisualRunWidensTheCouncilBudget(t *testing.T) {
 	h := newToolHarness(t, "council", toolWrite)
+	h.a.nudges = []Nudge{
+		{When: MomentCouncilReviewedTwice, Say: "[runtime note: council review #{count} — batch ALL remaining fixes.]"},
+	}
 	h.out[toolWrite], h.out["council"] = "written", "PASS"
 	h.call(toolWrite, `{"path":"index.html","content":"<h1>x</h1>"}`)
 	if h.a.crew().councilBudget() != 16 || h.a.crew().brotherBudget() != 20 {

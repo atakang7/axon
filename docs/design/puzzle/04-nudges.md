@@ -38,3 +38,7 @@ see it arrive.
 ## Leave alone
 
 The words themselves, and how often each one may repeat.
+
+## Learned
+
+Separating solo-safe moments (e.g. `edit failed twice`, `shell probing`, `clean screenshot`) from review-context moments (e.g. `edit failed twice with brother`, `shell probing with council`, `clean screenshot with review`) keeps Coder's solo runs silent about absent reviewer tools while allowing any custom `axon.yaml` to attach nudges to those exact moments without Go changes. All moments live in one table (`runtime/moments.go`) ready for Piece 05's `when`-triggered tools to share.

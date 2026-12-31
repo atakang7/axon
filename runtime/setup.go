@@ -55,6 +55,7 @@ func New(cfg Config) (*Agent, error) {
 		onActivity:    cfg.OnActivity,
 		systemPrompt:  cfg.SystemPrompt,
 		builtins:      append([]string(nil), cfg.Builtins...),
+		nudges:        append([]Nudge(nil), cfg.Nudges...),
 		mcpClients:    mcpClients,
 		settings:      settings,
 		titleModel:    cfg.TitleModel,

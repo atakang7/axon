@@ -2,7 +2,7 @@ package axon
 
 import (
 	"encoding/json"
-	"fmt"
+	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -116,10 +116,46 @@ func (a crew) consecutiveBrokenShotCount() int {
 	return n
 }
 
-// resultNudge is the runtime's advice on a result: which judge or tool fits
-// now that this one has come back. Solo runs get none; the model decides.
+// consecutiveEditFailCount counts consecutive failing syntax/build check writes
+// in the current run (independent of brother/council, so solo agents can also
+// attach a nudge to "edit failed twice").
+func (a crew) consecutiveEditFailCount(out string) int {
+	if !strings.Contains(out, "check: FAILED") || a.session == nil {
+		return 0
+	}
+	runs := sessionRuns(a.session)
+	if len(runs) == 0 {
+		return 0
+	}
+	uses := toolUses(a.session)
+	streak := 1
+	for i := len(a.session.Messages) - 1; i > runs[len(runs)-1].start; i-- {
+		m := a.session.Messages[i]
+		if m.Role != "tool" {
+			continue
+		}
+		if m.ToolName == toolDelegate || isBrotherTool(m.ToolName) {
+			break
+		}
+		if !isWriteTool(m.ToolName) {
+			continue
+		}
+		if testName.MatchString(filepath.Base(argString(uses[m.ToolCallID].args, "path"))) {
+			continue
+		}
+		if !strings.Contains(m.Content, "check: FAILED") {
+			break
+		}
+		streak++
+	}
+	return streak
+}
+
+// resultNudge notices which moment(s) just happened on a tool result and asks
+// the agent's manifest-configured nudges what (if anything) to say. An agent
+// without nudges gets nothing.
 func (a crew) resultNudge(name string, input json.RawMessage, out string) string {
-	if !a.hasBrother() && !a.hasCouncil() {
+	if len(a.nudges) == 0 {
 		return ""
 	}
 	switch {
@@ -128,9 +164,15 @@ func (a crew) resultNudge(name string, input json.RawMessage, out string) string
 	case name == toolExec:
 		return a.shellNudge(input, out)
 	case isWriteTool(name) && name != toolDelegate:
+		var note string
 		if a.writeFailDue(out) {
-			return playbook.EditsFailing
+			note += a.sayForResult(MomentEditFailedTwiceWithBrother, nil)
 		}
+		if a.consecutiveEditFailCount(out) >= 2 {
+			note += a.sayForResult(MomentEditFailedTwice, nil)
+		}
+		note += a.sayForResult(MomentAfterFileWrite, nil)
+		return note
 	case isCouncilTool(name) || isBrotherTool(name):
 		return a.reviewNudge(name, out)
 	}
@@ -138,32 +180,56 @@ func (a crew) resultNudge(name string, input json.RawMessage, out string) string
 }
 
 func (a crew) screenshotNudge(out string) string {
+	hasReview := a.hasBrother() || a.hasCouncil()
 	switch {
 	case strings.Contains(out, `"problems":[]`):
-		return playbook.CleanShot
+		var note string
+		if hasReview {
+			note += a.sayForResult(MomentCleanScreenshotWithReview, nil)
+		}
+		note += a.sayForResult(MomentCleanScreenshot, nil)
+		return note
 	case a.hasCouncil() && a.consecutiveBrokenShotCount()+1 >= 2:
-		return playbook.ShotsBroken
+		return a.sayForResult(MomentScreenshotsBrokenTwice, nil)
 	default:
-		return playbook.ShotBroken
+		var note string
+		if hasReview {
+			note += a.sayForResult(MomentScreenshotBrokenWithReview, nil)
+		}
+		note += a.sayForResult(MomentScreenshotBroken, nil)
+		return note
 	}
 }
 
 func (a crew) shellNudge(input json.RawMessage, out string) string {
 	if a.delegateDue(out) {
-		return playbook.DelegateNow
+		if s := a.sayForResult(MomentEditsFailedCheckTwice, nil); s != "" {
+			return s
+		}
 	}
 	failed := strings.Contains(out, "exit_code:") && !strings.Contains(out, "exit_code: 0")
 	if a.hasCouncil() && failed && a.consecutiveBashFailCount()+1 >= 3 && a.councilCount() < a.councilBudget() {
-		return playbook.CommandsFailing
+		if s := a.sayForResult(MomentCommandsFailedThree, nil); s != "" {
+			return s
+		}
 	}
 	if n := a.consecutiveBashProbeCount() + 1; (n >= 3 && !a.session.verification().wrote) || (n >= 5 && n%3 == 2) {
+		vars := map[string]string{"count": fmtInt(n)}
 		if a.hasCouncil() {
-			return fmt.Sprintf(playbook.ProbingAskCouncil, n)
+			if s := a.sayForResult(MomentShellProbingWithCouncil, vars); s != "" {
+				return s
+			}
+		} else if a.hasBrother() {
+			if s := a.sayForResult(MomentShellProbingWithBrother, vars); s != "" {
+				return s
+			}
 		}
-		return fmt.Sprintf(playbook.Probing, n)
+		if s := a.sayForResult(MomentShellProbing, vars); s != "" {
+			return s
+		}
 	}
 	if isShellFileRead(input) {
-		return playbook.ReadToolTip
+		return a.sayForResult(MomentShellUsedForReading, nil)
 	}
 	return ""
 }
@@ -172,17 +238,20 @@ func (a crew) reviewNudge(name, out string) string {
 	note := ""
 	if isCouncilTool(name) {
 		if n := a.councilCount() + 1; n >= 2 {
-			note = fmt.Sprintf(playbook.BatchFixes, n)
+			note = a.sayForResult(MomentCouncilReviewedTwice, map[string]string{"count": fmtInt(n)})
 		}
 	}
 	rejected := strings.Contains(out, "NOT YET")
 	if isBrotherTool(name) && brotherStopRe.MatchString(out) && !rejected {
-		return note + "\n[runtime: " + playbook.BrotherStop + "]"
+		if s := a.sayForResult(MomentBrotherSaidStop, nil); s != "" {
+			return note + s
+		}
+		return note
 	}
 	if (rejected || strings.Contains(out, "FAIL")) &&
 		a.hasTool(toolDelegate) && !a.watch.brotherDown() &&
 		a.judgeCount(func(n string) bool { return n == toolDelegate }) < playbook.DelegateBudget {
-		note += playbook.QualityNudge
+		note += a.sayForResult(MomentReviewRejected, nil)
 	}
 	return note
 }

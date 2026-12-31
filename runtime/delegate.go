@@ -26,9 +26,9 @@ const (
 
 func (a crew) routeNoteText() string {
 	if a.settings.Review.Contract != "" || a.visualRun() {
-		return playbook.VisualRouteNote
+		return a.sayFor(MomentVisualFilesReadBeforeWrite, nil)
 	}
-	return playbook.RouteNote
+	return a.sayFor(MomentFilesReadBeforeWrite, nil)
 }
 
 // routeDue reports that the open run has read a file and written none yet:

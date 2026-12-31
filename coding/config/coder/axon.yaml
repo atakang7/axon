@@ -15,6 +15,55 @@ tools:
   git_checkpoint:
   devices:
 
+nudges:
+  - when: edit failed twice with brother
+    say: "[runtime note: 2 consecutive edits failed syntax/build checks. Stop piecemeal guessing — either fix all mismatched symbols in one clean edit after reading the exact error, or call delegate_file (single file) / brother (multi-file) with the exact error.]"
+  - when: clean screenshot with review
+    say: "[runtime note: screenshot saved with 0 runtime problems. Check it yourself first: did the fixes you were given land, and is anything plainly broken (blank or loading canvas, overlap, cut-off text, wrong framing)? Fix those yourself. Call brother (and council) with this PNG only when you believe it meets CONTRACT.md, or when you are stuck on a taste or direction call.]"
+  - when: screenshots broken twice
+    say: "[runtime note: 2+ consecutive screenshots reported runtime/WebGL errors without consulting council. Stop probing via headless Chrome — call council RIGHT NOW with the exact error and the relevant source file in artifacts so frontier reasoners diagnose the root cause immediately.]"
+  - when: screenshot broken with review
+    say: "[runtime note: screenshot reported runtime/console problems — fix those errors first, then take a clean screenshot to send to council and brother.]"
+  - when: edits failed check twice
+    say: "[runtime note: your own edits have failed the check twice, so this logic is past your limit. Call delegate_file now for the file that holds it (or brother if the bug spans multiple files), with this failing output in notes. Do not try a third fix first.]"
+  - when: commands failed three times
+    say: "[runtime note: 3 consecutive test/command failures without consulting council. Stop guessing locally — call council RIGHT NOW with the exact failing error and the relevant source file in artifacts so frontier reasoners diagnose the root cause immediately.]"
+  - when: shell probing with council
+    say: "[runtime note: {count} shell probes without advancing deliverables (no write_file/screenshot/council/brother). Stop probing — ask council for the exact fix if stuck, or call brother for research/spec and write the real deliverables now.]"
+  - when: shell probing with brother
+    say: "[runtime note: {count} shell probes without advancing deliverables (no write_file/screenshot). Stop probing and build/verify the remaining deliverables now.]"
+  - when: shell used for reading
+    say: "[tip: use read_file(path, offset, limit) or grep/glob instead of bash for reading/searching files — instant and parallel, no cd needed.]"
+  - when: council reviewed twice
+    say: "[runtime note: council review #{count} — batch ALL remaining high-impact fixes into ONE final edit round, take ONE verification screenshot, get final sign-off, and finish cleanly.]"
+  - when: brother said stop
+    say: "[runtime: brother, who owns the quality direction, said YES and STOP: the job is done. Make no more edits, screenshots or reviews (a later council FAIL does not reopen it). Write your final report now.]"
+  - when: review rejected
+    say: "[quality nudge: if the 3D geometry is already built and this rejection is CSS/HUD overlap, camera angle/framing, lighting/shadows, tabletop texture, or material roughness/color -> fix ALL of them in ONE batched edit reply (~10s) and re-screenshot (do NOT rewrite a >300-line file whole via delegate_file or it may time out); ONLY call delegate_file if the rejection cites fundamentally broken or missing 3D geometry.]"
+  - when: visual files read before write
+    say: "[runtime note: visual contract task — after brother locks CONTRACT.md, do NOT call brother again for extra specs. Write pure math/state helpers and DOM/HUD/input wiring solo in 10-20s, and reserve delegate_file for ONE unified hero visual module (geometry + materials + studio lighting/environment/shadows + camera presets together — NEVER put lighting/PMREM/camera in solo main.js), <=300 lines, NO extra_paths.]"
+  - when: files read before write
+    say: "[runtime note: ONLY use delegate_file if this asks for single-file dense algorithmic logic (a parser/evaluator, scheduler, calendar/time math, rate limiter/concurrency core, diff/merge, codec, RFC/spec, non-trivial algorithm) OR an intricate procedural 3D geometry/shader builder (Blender/Three.js hero model). If a single file holds that dense core, delegate THAT file as-is instead of splitting it into new files yourself. Do NOT use delegate_file for ordinary CRUD, HTTP endpoints/filtering/pagination, CLI flags, renames, plain HTML/CSS, or multi-file wiring — edit those yourself in one batched reply.]"
+  - when: about to finish with failing check
+    max: 1
+    say: "[runtime note: the last check after your change failed (#{evidence}, `{command}`). still failing.]"
+  - when: about to finish unchecked
+    max: 1
+    say: "[runtime note: files changed since the last check ran.]"
+  - when: copied runtime note
+    max: 1
+    say: "[runtime note: your last reply copied a runtime summary instead of acting. Runtime notes describe work that already happened; writing one does nothing. To read, run or change anything, call the tools through the tool-calling API. If the request is already answered, answer in your own words.]"
+  - when: text tool call
+    max: 2
+    say: "[runtime note: your last reply wrote a tool call as text in a code block. Text is not executed: nothing ran. Make the call through the tool-calling API now.]"
+  - when: dangling colon
+    max: 1
+    say: "[runtime note: your last reply ended with ':' as if about to call a tool, but emitted no tool calls. Either emit the tool call(s) now or write your complete final summary.]"
+  - when: budget low
+    say: "[runtime note: {left} model calls left in this request.]"
+  - when: step limit reached
+    say: "[runtime note: this request has reached its step limit; tools are off until the next request.]"
+
 storage:
   sessions:
     use: file

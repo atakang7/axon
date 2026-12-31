@@ -68,6 +68,9 @@ type Agent struct {
 	// Config.Builtins, kept so Reset rebinds the same allowed tool set.
 	builtins []string
 
+	// Config.Nudges: declarative when/say rules for this agent.
+	nudges []Nudge
+
 	// Background-process registry; per-agent so Close/Reset don't affect others.
 	shells *BackgroundShells
 

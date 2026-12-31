@@ -168,16 +168,19 @@ func (s *Session) verification() verification {
 	return v
 }
 
-// verifyNote is the note for a turn about to end with its change unchecked,
-// or "" when there is nothing to say.
-func (v verification) note() string {
+// moment reports which verification moment applies when a turn is about to
+// end with unchecked or failing changes, plus its template variables.
+func (v verification) moment() (Moment, map[string]string) {
 	switch {
 	case !v.wrote || v.state == "verified":
-		return ""
+		return "", nil
 	case v.state == "failed":
-		return fmt.Sprintf("[runtime note: the last check after your change failed (#%s, `%s`). still failing.]", v.evidence, oneLine(v.command, 120))
+		return MomentAboutToFinishFailingCheck, map[string]string{
+			"evidence": v.evidence,
+			"command":  oneLine(v.command, 120),
+		}
 	default:
-		return "[runtime note: files changed since the last check ran.]"
+		return MomentAboutToFinishUnchecked, nil
 	}
 }
 

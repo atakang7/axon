@@ -4,8 +4,6 @@ package playbook
 
 const BrotherPending = "brother is setting the bar in the background (~30-60s). Do ONLY independent pre-brother prep (reads, env/benchmark check, non-visual scaffolding) — do NOT start post-brother work (like delegate_file) or run bash sleep loops. Once pre-brother prep is done, simply stop calling tools (1 short line) and the harness will wait cleanly and wake you the instant brother answers."
 
-const BrotherStop = "brother, who owns the quality direction, said YES and STOP: the job is done. Make no more edits, screenshots or reviews (a later council FAIL does not reopen it). Write your final report now."
-
 const BrotherFailed = "\n\n[brother failed and is down for this run: write the acceptance criteria yourself from the request and memory, test each one, and finish.]"
 
 const DelegateUnblocked = "\n\n[delegate_file is now unblocked — call delegate_file now for the single hardest core file (plus at most 1 small tightly-coupled file via extra_paths, <=400 lines total) so brother writes it cleanly in ~60-110s without timing out.]"

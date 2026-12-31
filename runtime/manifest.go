@@ -27,6 +27,7 @@ type Manifest struct {
 	Instructions string
 	Model        ManifestModel
 	Tools        []ManifestTool
+	Nudges       []Nudge
 	MCPServers   []MCPServer
 	Storage      ManifestStorage
 	Pruner       *ManifestPruner
@@ -128,6 +129,8 @@ type ManifestOptions struct {
 	// ExtraTools are appended unconditionally by the host (e.g. dynamic MCP or
 	// embedder-injected tools).
 	ExtraTools []Tool
+	// ExtraNudges are appended after the manifest's nudges when supplied by host.
+	ExtraNudges []Nudge
 }
 
 // HasTool reports whether tool name is explicitly listed and enabled in m.
@@ -284,6 +287,12 @@ func ParseManifest(data []byte, source string, fsys fs.FS, baseDir string) (*Man
 				return nil, err
 			}
 			m.Tools = tools
+		case "nudges":
+			nudges, err := parseManifestNudges(source, v)
+			if err != nil {
+				return nil, err
+			}
+			m.Nudges = nudges
 		case "mcp_servers":
 			servers, err := parseManifestMCPServers(source, v)
 			if err != nil {
@@ -467,10 +476,14 @@ func NewFromManifest(m *Manifest, opts ManifestOptions) (*Agent, error) {
 		maxIter = m.Limits.MaxIterations
 	}
 
+	nudges := append([]Nudge(nil), m.Nudges...)
+	nudges = append(nudges, opts.ExtraNudges...)
+
 	return New(Config{
 		Model:         model,
 		SystemPrompt:  m.Instructions,
 		Builtins:      builtins,
+		Nudges:        nudges,
 		Tools:         tools,
 		MCPServers:    mcpServers,
 		Pruner:        opts.Pruner,
@@ -921,6 +934,68 @@ func parseManifestTools(source string, n *yaml.Node) ([]ManifestTool, error) {
 			return nil, manifestErr(source, v.Line, "tool %q: expected on, off, or mapping", mt.Name)
 		}
 		out = append(out, mt)
+	}
+	return out, nil
+}
+
+func parseManifestNudges(source string, n *yaml.Node) ([]Nudge, error) {
+	if n.Kind == yaml.ScalarNode && n.Tag == "!!null" {
+		return nil, nil
+	}
+	if n.Kind != yaml.SequenceNode {
+		return nil, manifestErr(source, n.Line, "nudges must be a list of {when, say} entries")
+	}
+	var out []Nudge
+	for _, item := range n.Content {
+		if item.Kind != yaml.MappingNode {
+			return nil, manifestErr(source, item.Line, "nudge entry must be a mapping with when and say")
+		}
+		var nd Nudge
+		nd.Line = item.Line
+		var whenLine, sayLine int
+		for i := 0; i+1 < len(item.Content); i += 2 {
+			k, v := item.Content[i], item.Content[i+1]
+			switch k.Value {
+			case "when":
+				s, err := decodeStringNode(source, "nudges.when", v)
+				if err != nil {
+					return nil, err
+				}
+				nd.When = Moment(strings.TrimSpace(s))
+				whenLine = v.Line
+			case "say":
+				s, err := decodeStringNode(source, "nudges.say", v)
+				if err != nil {
+					return nil, err
+				}
+				nd.Say = strings.TrimRight(strings.ReplaceAll(s, "\r\n", "\n"), "\n")
+				sayLine = v.Line
+			case "max":
+				val, err := decodeIntNode(source, "nudges.max", v)
+				if err != nil {
+					return nil, err
+				}
+				if val < 0 {
+					return nil, manifestErr(source, v.Line, "nudges.max must be >= 0, got %d", val)
+				}
+				nd.Max = val
+			default:
+				return nil, manifestErr(source, k.Line, "unknown nudge field %q", k.Value)
+			}
+		}
+		if nd.When == "" {
+			return nil, manifestErr(source, item.Line, "nudge missing required field \"when\"")
+		}
+		if !IsKnownMoment(string(nd.When)) {
+			return nil, manifestErr(source, whenLine, "unknown moment %q", nd.When)
+		}
+		if strings.TrimSpace(nd.Say) == "" {
+			if sayLine == 0 {
+				sayLine = item.Line
+			}
+			return nil, manifestErr(source, sayLine, "nudge missing required field \"say\"")
+		}
+		out = append(out, nd)
 	}
 	return out, nil
 }

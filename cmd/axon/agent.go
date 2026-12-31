@@ -75,7 +75,7 @@ func newAgent(l launch, onEvent func(context.Context, axon.Event), maxIterations
 // discoverEnvs finds reachable remote-machine daemons for wd, returning nil
 // when none answer (or AXON_ENVS=off).
 func discoverEnvs(wd string) *client.Envs {
-	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	e := client.Find(ctx, wd)
 	if e != nil {
