@@ -667,9 +667,8 @@ func TestSaveFailureOnInitialAppendAbortsStep(t *testing.T) {
 	if err := os.MkdirAll(sessionPath, 0755); err != nil {
 		t.Fatalf("seed unwritable session path: %v", err)
 	}
-	t.Setenv("AXON_SESSION_PATH", sessionPath)
 
-	cfg := Config{Model: scriptedModel{}, SystemPrompt: "you are a test agent"}
+	cfg := Config{Model: scriptedModel{}, SystemPrompt: "you are a test agent", Session: newSession(testFiles{}, sessionPath)}
 	a, err := New(cfg)
 	if err != nil {
 		t.Fatalf("New: %v", err)
@@ -689,7 +688,6 @@ func TestSaveFailureMidTurnContinues(t *testing.T) {
 	dir := t.TempDir()
 	sessDir := filepath.Join(dir, "sessdir")
 	sessionPath := filepath.Join(sessDir, "session.json")
-	t.Setenv("AXON_SESSION_PATH", sessionPath)
 
 	breaker := fnTool("breaker", func(context.Context, json.RawMessage) (string, error) {
 		// Replace the parent directory with a file: deterministic on Windows
@@ -705,6 +703,7 @@ func TestSaveFailureMidTurnContinues(t *testing.T) {
 	cfg := Config{
 		Model:        newQueueModel(scriptedReply{msg: toolCallMsg("c1", "breaker", "{}")}, scriptedReply{msg: finalMsg("final answer")}),
 		SystemPrompt: "you are a test agent",
+		Session:      sessionAt(sessionPath),
 		Tools:        []Tool{breaker},
 	}
 	var log eventLog

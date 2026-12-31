@@ -5,15 +5,18 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/muesli/termenv"
 
+	"github.com/atakang7/axon/v2/plug/files"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
 
@@ -80,8 +83,13 @@ func newTestAgent(t *testing.T, model axon.Model, onEvent func(context.Context, 
 	t.Setenv("AXON_DATA_DIR", t.TempDir())
 
 	workDir := t.TempDir()
+	sess, err := axon.OpenSession(files.New(axon.Settings{}), files.Path(axon.Settings{}))
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	agent, err := axon.New(axon.Config{
+		Session:      sess,
 		Model:        model,
 		SystemPrompt: "You are a test agent.",
 		Builtins:     axon.AllBuiltins(),
@@ -475,4 +483,41 @@ func TestRenderingSurvivesANarrowTerminal(t *testing.T) {
 	if m.View() == "" {
 		t.Error("want something rendered even at ten columns")
 	}
+}
+
+// What the session store finds out while the agent opens is said before there
+// is a screen; it must be on the screen once there is one.
+func TestEarlyNoticeWaitsForTheScreen(t *testing.T) {
+	var b Bridge
+	b.Emit(context.Background(), axon.Event{Kind: axon.KindInfo, Text: "kept apart"})
+	b.Notice("a newer axon")
+
+	got := make(chan string, 2)
+	p := tea.NewProgram(noticeProbe{got}, tea.WithInput(nil), tea.WithOutput(io.Discard), tea.WithoutSignalHandler())
+	b.Attach(p)
+	done := make(chan struct{})
+	go func() { defer close(done); _, _ = p.Run() }()
+	for _, want := range []string{"kept apart", "a newer axon"} {
+		select {
+		case text := <-got:
+			if text != want {
+				t.Fatalf("notice = %q, want %q", text, want)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%q never reached the screen", want)
+		}
+	}
+	p.Quit()
+	<-done
+}
+
+type noticeProbe struct{ got chan string }
+
+func (noticeProbe) Init() tea.Cmd { return nil }
+func (noticeProbe) View() string  { return "" }
+func (m noticeProbe) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if n, ok := msg.(noticeMsg); ok {
+		m.got <- string(n)
+	}
+	return m, nil
 }

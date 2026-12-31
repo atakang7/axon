@@ -59,17 +59,17 @@ func TestUnresolvedToolFailures(t *testing.T) {
 	}
 }
 
-func TestSaveSessionAtomic(t *testing.T) {
+func TestSessionSave(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "sess.json")
-	s := &Session{ID: "s1", path: path, Cwd: dir}
+	s := &Session{ID: "s1", store: testFiles{}, name: path, Cwd: dir}
 	s.Append(Msg{Role: "user", Content: "first"})
 	s.Append(Msg{Role: "assistant", Content: "reply1"})
 	s.Append(Msg{Role: "user", Content: "second"})
 	s.Append(Msg{Role: "assistant", Content: "reply2"})
 
-	if err := saveSessionAtomic(s); err != nil {
-		t.Fatalf("saveSessionAtomic: %v", err)
+	if err := s.Save(); err != nil {
+		t.Fatalf("Save: %v", err)
 	}
 	if _, err := os.Stat(path); err != nil {
 		t.Fatalf("saved session missing: %v", err)
@@ -110,14 +110,15 @@ func TestQuoteIndex(t *testing.T) {
 	}
 }
 
-func TestSaveSessionAtomicErrors(t *testing.T) {
+func TestSaveErrors(t *testing.T) {
 	dir := t.TempDir()
-	if err := saveSessionAtomic(&Session{path: filepath.Join(dir, "s.json"), Cost: math.NaN()}); err == nil {
+	save := func(s *Session) error { return s.Save() }
+	if err := save(&Session{store: testFiles{}, name: filepath.Join(dir, "s.json"), Cost: math.NaN()}); err == nil {
 		t.Error("unmarshalable session")
 	}
 	blocker := filepath.Join(dir, "file")
 	os.WriteFile(blocker, nil, 0o644)
-	if err := saveSessionAtomic(&Session{path: filepath.Join(blocker, "x", "s.json")}); err == nil {
+	if err := save(&Session{store: testFiles{}, name: filepath.Join(blocker, "x", "s.json")}); err == nil {
 		t.Error("parent is a file")
 	}
 	if err := WriteFileAtomic(filepath.Join(dir, "missing", "f"), nil); err == nil {

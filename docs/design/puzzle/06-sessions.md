@@ -51,3 +51,12 @@ will fight it.
 ## Leave alone
 
 What a session contains, and how the context is pruned.
+
+## Learned
+
+The local file is what the agent works from; the database gets each new version
+added behind it and never holds the agent up. The local note of which version was
+last seen in the database is what tells "older here" from "changed on both sides".
+A run that ends while the database is behind hands the rest to a small process of
+its own (`axon sessions-put`). The bug that hid all this in tests: your own
+`records: clickhouse:` address was quietly replaced by the default one.

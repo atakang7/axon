@@ -32,14 +32,6 @@ func PutAll(ctx context.Context, s Sink, files map[string][]byte) error {
 	return records.PutAll(ctx, s, files)
 }
 
-// SessionSinkName is the name a session file has in the sink.
-func SessionSinkName(path string) string { return records.SessionSinkName(path) }
-
-// PullSessions copies sessions newer than the last pull from s into dir.
-func PullSessions(ctx context.Context, s Sink, dir, skip string) (int, error) {
-	return records.PullSessions(ctx, s, dir, skip)
-}
-
 // What a trace cost and did. See internal/tracestat.
 type (
 	TraceSummary = tracestat.TraceSummary

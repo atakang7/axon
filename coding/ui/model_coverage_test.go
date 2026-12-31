@@ -504,7 +504,7 @@ func TestPickersReportClientErrors(t *testing.T) {
 
 func TestSessionPickerSwitches(t *testing.T) {
 	m := newPickerModel(t)
-	dir := m.agent.SessionsDir()
+	dir := filepath.Dir(m.agent.SessionPath())
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}

@@ -70,4 +70,4 @@ nudges:
 
 storage:
   sessions:
-    use: file
+    use: clickhouse # a file here and a copy there; the address is the records setting

@@ -134,7 +134,7 @@ func newControlWorkerFactory(baseFolder string) control.WorkerFactory {
 			MCPServers:    servers,
 			OnEvent:       h.handleEvent,
 			OnActivity:    announce(),
-			Settings:      settings,
+			Settings:      withRecords(settings),
 			Pruner:        side.pruner,
 			Explorers:     side.explorers,
 			MaxIterations: maxIterationsOnce,

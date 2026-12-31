@@ -1,10 +1,7 @@
 package axon
 
 import (
-	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 )
@@ -121,18 +118,4 @@ func unresolvedToolFailures(s *Session) map[string]bool {
 		}
 	}
 	return protected
-}
-
-// saveSessionAtomic writes the session through a temporary file and a rename,
-// so a crash mid-write cannot leave a half-written session behind.
-func saveSessionAtomic(s *Session) error {
-	data, err := json.Marshal(s)
-	if err != nil {
-		return err
-	}
-	if err = os.MkdirAll(filepath.Dir(s.path), 0755); err != nil {
-		return err
-	}
-	// sessions hold conversation content: private to the user
-	return writeFileAtomicMode(s.path, data, 0o600)
 }

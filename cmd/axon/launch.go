@@ -9,6 +9,8 @@ import (
 
 	"github.com/atakang7/axon/v2/coding/config"
 	"github.com/atakang7/axon/v2/coding/ui"
+	_ "github.com/atakang7/axon/v2/plug/clickhouse"
+	_ "github.com/atakang7/axon/v2/plug/files"
 	_ "github.com/atakang7/axon/v2/plug/openrouter"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
@@ -87,6 +89,7 @@ type launch struct {
 	model    axon.Model
 	side     sideModels
 	trace    *ui.TraceLog
+	fresh    bool // the run starts a new session
 }
 
 // prepare resolves configuration, saved choices and the command line into a

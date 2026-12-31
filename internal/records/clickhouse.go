@@ -17,12 +17,9 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/atakang7/axon/v2/internal/atomicfile"
 )
 
 // DefaultRecordsClickHouse is the lab's ClickHouse HTTP API: sessions land in
@@ -57,7 +54,7 @@ var chEscape = strings.NewReplacer(`\`, `\\`, "\t", `\t`, "\n", `\n`)
 
 var chClient = &http.Client{Timeout: 60 * time.Second}
 
-func (s ClickHouseSink) query(ctx context.Context, q string, params map[string]string, body []byte) ([]byte, error) {
+func (s ClickHouseSink) Query(ctx context.Context, q string, params map[string]string, body []byte) ([]byte, error) {
 	v := url.Values{"query": {q}}
 	for k, p := range params {
 		// Parameter values are read in ClickHouse's escaped format: a Windows
@@ -148,14 +145,14 @@ func (s ClickHouseSink) PutAll(ctx context.Context, files map[string][]byte) err
 		}
 	}
 	if state.Len() > 0 {
-		if _, err := s.query(ctx, "INSERT INTO ailog.files (path, body) FORMAT JSONEachRow", nil, state.Bytes()); err != nil {
+		if _, err := s.Query(ctx, "INSERT INTO ailog.files (path, body) FORMAT JSONEachRow", nil, state.Bytes()); err != nil {
 			return err
 		}
 	}
 	if rows.Len() == 0 {
 		return nil
 	}
-	if _, err := s.query(ctx, "INSERT INTO ailog.raw (source, id, started, body) FORMAT JSONEachRow", nil, rows.Bytes()); err != nil {
+	if _, err := s.Query(ctx, "INSERT INTO ailog.raw (source, id, started, body) FORMAT JSONEachRow", nil, rows.Bytes()); err != nil {
 		return err
 	}
 	if len(imgs) > 0 {
@@ -170,10 +167,10 @@ func (s ClickHouseSink) Get(ctx context.Context, name string) ([]byte, error) {
 	var err error
 	if isChat(name) {
 		source, id := chRow(name)
-		out, err = s.query(ctx, "SELECT body FROM ailog.raw FINAL WHERE source = {s:String} AND id = {i:String} LIMIT 1 FORMAT RawBLOB",
+		out, err = s.Query(ctx, "SELECT body FROM ailog.raw FINAL WHERE source = {s:String} AND id = {i:String} LIMIT 1 FORMAT RawBLOB",
 			map[string]string{"s": source, "i": id}, nil)
 	} else {
-		out, err = s.query(ctx, "SELECT body FROM ailog.files FINAL WHERE path = {p:String} LIMIT 1 FORMAT RawBLOB",
+		out, err = s.Query(ctx, "SELECT body FROM ailog.files FINAL WHERE path = {p:String} LIMIT 1 FORMAT RawBLOB",
 			map[string]string{"p": strings.Trim(name, "/")}, nil)
 	}
 	if err != nil {
@@ -189,9 +186,9 @@ func (s ClickHouseSink) List(ctx context.Context, prefix string) ([]string, erro
 	var out []byte
 	var err error
 	if isChat(prefix) {
-		out, err = s.query(ctx, "SELECT DISTINCT id FROM ailog.raw WHERE source = 'axon' FORMAT TabSeparatedRaw", nil, nil)
+		out, err = s.Query(ctx, "SELECT DISTINCT id FROM ailog.raw WHERE source = 'axon' FORMAT TabSeparatedRaw", nil, nil)
 	} else {
-		out, err = s.query(ctx, "SELECT DISTINCT path FROM ailog.files WHERE startsWith(path, {p:String}) FORMAT TabSeparatedRaw",
+		out, err = s.Query(ctx, "SELECT DISTINCT path FROM ailog.files WHERE startsWith(path, {p:String}) FORMAT TabSeparatedRaw",
 			map[string]string{"p": strings.TrimLeft(prefix, "/")}, nil)
 	}
 	if err != nil {
@@ -310,7 +307,7 @@ func (s ClickHouseSink) putImages(ctx context.Context, imgs []chImage) error {
 	if rows.Len() == 0 {
 		return nil
 	}
-	_, err := s.query(ctx, "INSERT INTO ailog.images (sha, source, session, path, mime, body) FORMAT RowBinary", nil, rows.Bytes())
+	_, err := s.Query(ctx, "INSERT INTO ailog.images (sha, source, session, path, mime, body) FORMAT RowBinary", nil, rows.Bytes())
 	if err == nil {
 		for path, version := range sending {
 			sentImages.Store(path, version)
@@ -322,111 +319,16 @@ func (s ClickHouseSink) putImages(ctx context.Context, imgs []chImage) error {
 // SessionSinkName is a session file's name in the sink: the same name on every
 // machine, so any axon can continue any session.
 func SessionSinkName(path string) string {
-	return "sessions/" + sessionSource + "/" + filepath.Base(path)
+	return "sessions/" + SessionSource + "/" + filepath.Base(path)
 }
 
-// sessionSource is the one ailog.raw source every axon's sessions share,
+// SessionSource is the one ailog.raw source every axon's sessions share,
 // whatever the process is called (a lab pod names itself after its namespace).
-const sessionSource = "axon"
+const SessionSource = "axon"
 
-// PullSessions is the other half of the sync: every session in the sink that
-// is missing from dir or newer there is written into dir, with its pictures
-// under dir/../images. The open session (skip) is left alone.
-//
-// A local watermark file (.pull_watermark) records the newest collected_at
-// already synced into dir, so subsequent pulls query only rows newer than the
-// watermark instead of scanning existing data in ClickHouse. If another Axon
-// process sharing dir already pulled within pullCooldown, this call is a no-op.
-var pullCooldown = 60 * time.Second
-
-func readPullWatermark(dir string) (sinceMs int64, lastPull time.Time) {
-	p := filepath.Join(dir, ".pull_watermark")
-	fi, err := os.Stat(p)
-	if err != nil {
-		return 0, time.Time{}
-	}
-	raw, err := os.ReadFile(p)
-	if err != nil {
-		return 0, fi.ModTime()
-	}
-	ms, _ := strconv.ParseInt(strings.TrimSpace(string(raw)), 10, 64)
-	return ms, fi.ModTime()
-}
-
-func writePullWatermark(dir string, ms int64) {
-	p := filepath.Join(dir, ".pull_watermark")
-	_ = atomicfile.Write(p, []byte(strconv.FormatInt(ms, 10)), 0o600)
-}
-
-func PullSessions(ctx context.Context, s Sink, dir, skip string) (int, error) {
-	ch, ok := findClickHouse(s)
-	if !ok {
-		return 0, nil
-	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return 0, err
-	}
-	sinceMs, lastPull := readPullWatermark(dir)
-	if pullCooldown > 0 && !lastPull.IsZero() && time.Since(lastPull) < pullCooldown {
-		return 0, nil
-	}
-	q := "SELECT splitByChar('/', id)[-1] AS name, toUnixTimestamp64Milli(max(collected_at)), 0, argMax(id, collected_at) FROM ailog.raw WHERE source = {s:String} GROUP BY name FORMAT TabSeparatedRaw"
-	params := map[string]string{"s": sessionSource}
-	if sinceMs > 0 {
-		q = "SELECT splitByChar('/', id)[-1] AS name, toUnixTimestamp64Milli(max(collected_at)), 0, argMax(id, collected_at) FROM ailog.raw WHERE source = {s:String} AND collected_at > fromUnixTimestamp64Milli({since:Int64}) GROUP BY name FORMAT TabSeparatedRaw"
-		params["since"] = strconv.FormatInt(sinceMs, 10)
-	}
-	out, err := ch.query(ctx, q, params, nil)
-	if err != nil {
-		return 0, err
-	}
-	n := 0
-	maxMs := sinceMs
-	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		f := strings.Split(line, "\t")
-		if len(f) != 4 || f[0] == "" || strings.ContainsAny(f[0], `/\:`) {
-			continue
-		}
-		ms, _ := strconv.ParseInt(f[1], 10, 64)
-		size, _ := strconv.ParseInt(f[2], 10, 64)
-		if ms > maxMs {
-			maxMs = ms
-		}
-		stamp := time.UnixMilli(ms)
-		local := filepath.Join(dir, f[0]+".json")
-		if samePath(local, skip) {
-			continue
-		}
-		if fi, err := os.Stat(local); err == nil && ((size > 0 && fi.Size() == size) || !stamp.After(fi.ModTime().Add(time.Second))) {
-			continue
-		}
-		body, err := ch.query(ctx, "SELECT body FROM ailog.raw FINAL WHERE source = {s:String} AND id = {i:String} LIMIT 1 FORMAT RawBLOB",
-			map[string]string{"s": sessionSource, "i": f[3]}, nil)
-		if err != nil {
-			return n, err
-		}
-		body = ch.localImages(ctx, body, filepath.Join(filepath.Dir(dir), "images"))
-		tmp := local + ".pull"
-		if err := os.WriteFile(tmp, body, 0o600); err != nil {
-			return n, err
-		}
-		_ = os.Chtimes(tmp, stamp, stamp)
-		if err := atomicfile.Replace(tmp, local); err != nil {
-			os.Remove(tmp)
-			return n, err
-		}
-		n++
-	}
-	if maxMs == 0 {
-		maxMs = time.Now().UnixMilli()
-	}
-	writePullWatermark(dir, maxMs)
-	return n, nil
-}
-
-// localImages points every picture a pulled session shows that this machine
+// LocalImages points every picture a pulled session shows that this machine
 // lacks at a local copy taken from ailog.images.
-func (s ClickHouseSink) localImages(ctx context.Context, body []byte, dir string) []byte {
+func (s ClickHouseSink) LocalImages(ctx context.Context, body []byte, dir string) []byte {
 	var sess map[string]any
 	if json.Unmarshal(body, &sess) != nil {
 		return body
@@ -468,7 +370,7 @@ func (s ClickHouseSink) localImages(ctx context.Context, body []byte, dir string
 }
 
 func (s ClickHouseSink) fetchImage(ctx context.Context, path, dir string) string {
-	out, err := s.query(ctx, "SELECT sha, body FROM ailog.images WHERE path = {p:String} ORDER BY collected_at DESC LIMIT 1 FORMAT RowBinary",
+	out, err := s.Query(ctx, "SELECT sha, body FROM ailog.images WHERE path = {p:String} ORDER BY collected_at DESC LIMIT 1 FORMAT RowBinary",
 		map[string]string{"p": path}, nil)
 	if err != nil {
 		return ""
@@ -508,24 +410,15 @@ func readRowBinaryString(b []byte) (string, []byte, bool) {
 	return string(b[k : k+int(n)]), b[k+int(n):], true
 }
 
-func samePath(a, b string) bool {
-	if b == "" {
-		return false
-	}
-	x, err1 := filepath.Abs(a)
-	y, err2 := filepath.Abs(b)
-	return err1 == nil && err2 == nil && strings.EqualFold(x, y)
-}
-
-// findClickHouse looks through the wrappers NewSink adds.
-func findClickHouse(s Sink) (ClickHouseSink, bool) {
+// FindClickHouse looks through the wrappers NewSink adds.
+func FindClickHouse(s Sink) (ClickHouseSink, bool) {
 	switch v := s.(type) {
 	case ClickHouseSink:
 		return v, true
 	case fallbackSink:
-		return findClickHouse(v.remote)
+		return FindClickHouse(v.remote)
 	case prefixSink:
-		return findClickHouse(v.in)
+		return FindClickHouse(v.in)
 	}
 	return ClickHouseSink{}, false
 }

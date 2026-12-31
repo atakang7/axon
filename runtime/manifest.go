@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -111,12 +112,14 @@ type ManifestLimits struct {
 // ManifestOptions supplies host runtime dependencies when starting an agent
 // from a Manifest.
 type ManifestOptions struct {
-	Settings      Settings
-	Model         Model
-	Pruner        Model
-	Explorers     []Model
-	TitleModel    Model
-	Session       *Session
+	Settings   Settings
+	Model      Model
+	Pruner     Model
+	Explorers  []Model
+	TitleModel Model
+	Session    *Session
+	// Fresh says the saved session will not be gone on with.
+	Fresh         bool
 	Cwd           string
 	OnEvent       func(ctx context.Context, e Event)
 	OnActivity    func(Activity)
@@ -361,10 +364,10 @@ func ValidateManifest(m *Manifest, opts ManifestOptions) error {
 	}
 
 	// Validate storage plugs.
-	switch m.Storage.Sessions.Use {
-	case "", "ram", "file":
-	default:
-		return manifestErr(src, m.Storage.Sessions.UseLine, "unknown sessions plug %q (expected ram or file)", m.Storage.Sessions.Use)
+	if use := m.Storage.Sessions.Use; use != "" && use != "ram" {
+		if _, ok := sessionPlug(use); !ok {
+			return manifestErr(src, m.Storage.Sessions.UseLine, "unknown sessions plug %q (expected one of: %s)", use, sessionPlugNames())
+		}
 	}
 
 	// Validate every listed tool (including tools marked off, so typos never hide).
@@ -445,12 +448,19 @@ func NewFromManifest(m *Manifest, opts ManifestOptions) (*Agent, error) {
 
 	sess := opts.Session
 	if sess == nil {
-		switch m.Storage.Sessions.Use {
-		case "", "ram":
-			sess = NewMemorySession()
-		case "file":
-			s := settings.WithDefaults()
-			sess = LoadOrCreateSessionAt(s.Session.SessionFile())
+		sess = NewMemorySession()
+		if open, ok := sessionPlug(m.Storage.Sessions.Use); ok {
+			store, name, err := open(SessionOpen{Settings: settings.WithDefaults(), Fresh: opts.Fresh, Tell: func(text string) {
+				if opts.OnEvent != nil {
+					opts.OnEvent(context.Background(), Event{Kind: KindInfo, Time: time.Now(), Text: text})
+				}
+			}})
+			if err != nil {
+				return nil, err
+			}
+			if sess, err = OpenSession(store, name); err != nil {
+				return nil, err
+			}
 		}
 	}
 

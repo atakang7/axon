@@ -30,7 +30,6 @@ type editorBridge struct {
 	cfg      config.Config
 	settings axon.Settings
 	trace    *ui.TraceLog
-	syncer   *sessionSyncer
 	busy     bool
 	cancel   context.CancelFunc
 	// prefs are the editor's model choices; route is the provider tag the
@@ -101,12 +100,8 @@ func (b *editorBridge) state() map[string]any {
 		}
 	}
 	sessions := []map[string]any{}
-	for _, s := range axon.ListSessions(b.agent.SessionsDir(), b.agent.SessionPath()) {
-		item := map[string]any{"id": s.ID, "path": s.Path, "cwd": s.Cwd, "title": s.Title, "turn": s.Turn, "started_at": s.StartedAt, "current": s.Current}
-		if fi, err := os.Stat(s.Path); err == nil {
-			item["updated_at"] = fi.ModTime()
-		}
-		sessions = append(sessions, item)
+	for _, s := range b.agent.Sessions() {
+		sessions = append(sessions, map[string]any{"id": s.ID, "path": s.Path, "cwd": s.Cwd, "title": s.Title, "turn": s.Turn, "started_at": s.StartedAt, "updated_at": s.UpdatedAt, "current": s.Current})
 	}
 	// An empty pruner_model means the main model decides checkpoints; an
 	// empty explorer_model means no explore tool.
@@ -160,14 +155,13 @@ func runEditorBridgeWithIO(in io.Reader, out io.Writer, l launch) error {
 		b.agent.Close()
 		return err
 	}
-	b.syncer = &sessionSyncer{sink: runSink(l.settings)}
-	stopPull := pullSessions(b.syncer.sink, b.agent.SessionsDir(), b.agent.SessionPath)
-	defer stopPull()
 	defer func() {
 		b.agent.Close()
 		final := map[string][]byte{}
 		stopLive(final)
-		b.syncer.close(final)
+		if sink := runSink(l.settings); sink != nil && len(final) > 0 {
+			handOff(sink, final)
+		}
 	}()
 	b.write(map[string]any{"type": "ready", "state": b.state()})
 	for _, w := range l.cfg.Warnings {
@@ -284,7 +278,6 @@ func (b *editorBridge) finishStep(err error) {
 		result["error"] = err.Error()
 	}
 	b.write(result)
-	b.syncer.turnDone(b.agent.SessionPath())
 }
 
 // stop cancels the running turn, if any, and waits for it to end.

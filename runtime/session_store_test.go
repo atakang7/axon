@@ -18,10 +18,9 @@ func TestSwitchSessionPreservesMessages(t *testing.T) {
 	other := filepath.Join(dir, "other.json")
 
 	// First agent: run one turn so the session file on disk holds a real
-	// user/assistant exchange, then close it. baseConfig pins its own temp
-	// path, so override the env afterwards to point at primary.
+	// user/assistant exchange, then close it.
 	cfg := baseConfig(t)
-	t.Setenv("AXON_SESSION_PATH", primary)
+	cfg.Session = sessionAt(primary)
 	a, err := New(cfg)
 	if err != nil {
 		t.Fatalf("New: %v", err)
@@ -34,7 +33,7 @@ func TestSwitchSessionPreservesMessages(t *testing.T) {
 	// Second agent pointed at a different file, then switch onto primary.
 	// The switch must load the saved conversation, not start fresh.
 	cfg2 := baseConfig(t)
-	t.Setenv("AXON_SESSION_PATH", other)
+	cfg2.Session = sessionAt(other)
 	b, err := New(cfg2)
 	if err != nil {
 		t.Fatalf("New: %v", err)

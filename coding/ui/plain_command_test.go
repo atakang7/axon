@@ -81,7 +81,7 @@ func TestSlashCommandsAndAliases(t *testing.T) {
 	if err := os.MkdirAll(sub, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	sess := axon.LoadOrCreateSessionAt(filepath.Join(dir, "s.json"))
+	sess := axon.NewMemorySession()
 	if err := sess.SetCwd(dir); err != nil {
 		t.Fatal(err)
 	}

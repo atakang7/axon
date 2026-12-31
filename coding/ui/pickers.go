@@ -342,7 +342,7 @@ func humanAge(t time.Time) string {
 // buildSessionItems lists saved sessions as picker rows, marking the one the
 // agent is currently running as Current so the switcher can show it distinctly.
 func buildSessionItems(agent *axon.Agent) []list.Item {
-	metas := axon.ListSessions(agent.SessionsDir(), agent.SessionPath())
+	metas := agent.Sessions()
 	items := make([]list.Item, 0, len(metas))
 	for _, meta := range metas {
 		items = append(items, sessionItem{meta: meta})

@@ -42,7 +42,7 @@ func TestStepInputAttachments(t *testing.T) {
 // history carries the conversation, attachments and plan, not the system
 // prompt, and cuts long tool results.
 func TestHistoryOf(t *testing.T) {
-	s := axon.LoadOrCreateSessionAt(filepath.Join(t.TempDir(), "s.json"))
+	s := axon.NewMemorySession()
 	s.Messages = []axon.Msg{
 		{Role: "system", Content: "you are an agent"},
 		{Role: "user", Content: "hi", Images: []string{"/x.png"}},

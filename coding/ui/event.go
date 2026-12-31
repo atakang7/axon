@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"encoding/json"
+	"sync"
 	"sync/atomic"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -26,15 +27,29 @@ import (
 // The program does not exist when the agent is constructed — the agent needs
 // an OnEvent handler, and the program needs the agent — so the pointer is
 // filled in by Attach once both halves exist. Events emitted before Attach
-// are dropped, which is correct: there is no screen to draw them on yet.
+// are dropped, which is correct: there is no screen to draw them on yet. Only
+// notices wait for it.
 type Bridge struct {
 	program atomic.Pointer[tea.Program]
+	mu      sync.Mutex
+	early   []string
 }
 
 // Attach binds the bridge to the running program. Safe to call once, before
 // the program starts.
 func (b *Bridge) Attach(p *tea.Program) {
+	b.mu.Lock()
+	early := b.early
+	b.early = nil
 	b.program.Store(p)
+	b.mu.Unlock()
+	if p != nil && len(early) > 0 {
+		go func() { // Send waits until the program runs
+			for _, text := range early {
+				p.Send(noticeMsg(text))
+			}
+		}()
+	}
 }
 
 // Emit satisfies axon's Config.OnEvent signature.
@@ -42,6 +57,9 @@ func (b *Bridge) Attach(p *tea.Program) {
 // It runs on the turn goroutine and must stay cheap: translate, send, return.
 // Every decision about how an event looks belongs in the view, not here.
 func (b *Bridge) Emit(_ context.Context, e axon.Event) {
+	if e.Kind == axon.KindInfo && b.wait(e.Text) {
+		return
+	}
 	program := b.program.Load()
 	if program == nil {
 		return
@@ -52,10 +70,21 @@ func (b *Bridge) Emit(_ context.Context, e axon.Event) {
 	}
 }
 
+// wait holds a notice that comes before there is a screen to show it on.
+func (b *Bridge) wait(text string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.program.Load() != nil {
+		return false
+	}
+	b.early = append(b.early, text)
+	return true
+}
+
 // Notice shows a quiet line in the transcript. Safe from any goroutine.
 func (b *Bridge) Notice(text string) {
-	if program := b.program.Load(); program != nil {
-		program.Send(noticeMsg(text))
+	if !b.wait(text) {
+		b.program.Load().Send(noticeMsg(text))
 	}
 }
 

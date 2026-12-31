@@ -17,6 +17,7 @@ import (
 	"time"
 
 	envcli "github.com/atakang7/axon/v2/env/cli"
+	"github.com/atakang7/axon/v2/plug/clickhouse"
 	axon "github.com/atakang7/axon/v2/runtime"
 	"github.com/atakang7/axon/v2/voice"
 )
@@ -51,6 +52,10 @@ func TestMain(m *testing.M) {
 		}
 		if out := os.Getenv("AXON_TEST_PROFILE"); out != "" && os.Getenv(envcli.ChildEnv) == "1" {
 			go profileFor(out, 25*time.Second)
+		}
+		clickhouse.Delay = 100 * time.Millisecond
+		if d, err := time.ParseDuration(os.Getenv("AXON_TEST_COPY_DELAY")); err == nil {
+			clickhouse.Delay = d
 		}
 		main()
 		os.Exit(0)

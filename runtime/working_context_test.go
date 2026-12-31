@@ -203,7 +203,7 @@ func TestGovernorBringsAStuckSessionUnderBudgetWithoutAModelCall(t *testing.T) {
 		t.Fatal("no prune_end reported the reduction")
 	}
 	// Persisted: a reload sees the same folded view.
-	reloaded := LoadOrCreateSessionAt(b.s.Path())
+	reloaded := sessionAt(b.s.Path())
 	if again, _ := requestInputTokens(Request{Messages: reloaded.ContextMessages(-1)}, ""); again != after {
 		t.Fatalf("folding was not persisted: %d vs %d", again, after)
 	}

@@ -146,7 +146,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
 
 	axon "github.com/atakang7/axon/v2/runtime"
 )
@@ -178,7 +177,6 @@ func main() {
 		Model:        m,
 		SystemPrompt: "You are a minimal agent.",
 		Cwd:          work,
-		Session:      axon.LoadOrCreateSessionAt(filepath.Join(work, "session.json")),
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

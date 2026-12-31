@@ -1,7 +1,6 @@
 package axon
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -19,82 +18,6 @@ import (
 // Where state lands
 // ---------------------------------------------------------------------------
 
-// A pinned path wins outright. An operator who names a session file means it.
-func TestSessionFileHonoursAPinnedPath(t *testing.T) {
-	cfg := SessionConfig{DataDir: "/data", Path: "/tmp/pinned.json"}
-
-	if got := cfg.SessionFile(); got != "/tmp/pinned.json" {
-		t.Fatalf("SessionFile() = %q, want the pinned path", got)
-	}
-}
-
-// Without a pin, each working directory gets its own file under the data
-// directory. That is what lets one agent hold a separate conversation per
-// project.
-func TestSessionFileIsPerWorkingDirectory(t *testing.T) {
-	root := t.TempDir()
-	cfg := SessionConfig{DataDir: root}
-
-	dirA := filepath.Join(root, "project-a")
-	dirB := filepath.Join(root, "project-b")
-	for _, d := range []string{dirA, dirB} {
-		if err := os.MkdirAll(d, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	t.Chdir(dirA)
-	a := cfg.SessionFile()
-
-	t.Chdir(dirB)
-	b := cfg.SessionFile()
-
-	if a == b {
-		t.Fatalf("two directories share a session file: %q", a)
-	}
-
-	for _, path := range []string{a, b} {
-		if !strings.HasPrefix(path, filepath.Join(root, "sessions")) {
-			t.Errorf("session %q is not under the configured data dir", path)
-		}
-		if filepath.Ext(path) != ".json" {
-			t.Errorf("session %q does not end in .json", path)
-		}
-	}
-}
-
-// The same directory must resolve to the same file across runs, or a session
-// is lost every time the agent restarts.
-func TestSessionFileIsStableForOneDirectory(t *testing.T) {
-	cfg := SessionConfig{DataDir: t.TempDir()}
-	t.Chdir(t.TempDir())
-
-	if first, second := cfg.SessionFile(), cfg.SessionFile(); first != second {
-		t.Fatalf("session file is not stable: %q then %q", first, second)
-	}
-}
-
-// Two same-named directories in different places must not collide — the hash
-// suffix is the only thing keeping them apart.
-func TestSessionFileDistinguishesSameNamedDirectories(t *testing.T) {
-	cfg := SessionConfig{DataDir: t.TempDir()}
-
-	var paths []string
-	for _, parent := range []string{t.TempDir(), t.TempDir()} {
-		dir := filepath.Join(parent, "api")
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-
-		t.Chdir(dir)
-		paths = append(paths, cfg.SessionFile())
-	}
-
-	if paths[0] == paths[1] {
-		t.Fatalf("two directories named \"api\" share a session file: %q", paths[0])
-	}
-}
-
 // Background logs are keyed by PID because shells never outlive the process
 // that spawned them; a fresh run must not adopt a previous run's log files.
 func TestBackgroundLogDirIsPIDScoped(t *testing.T) {
@@ -108,17 +31,6 @@ func TestBackgroundLogDirIsPIDScoped(t *testing.T) {
 	}
 	if !strings.HasSuffix(a, "111") {
 		t.Fatalf("BackgroundLogDir(111) = %q, want a path ending in 111", a)
-	}
-}
-
-// An unset data_dir must still produce a usable absolute location rather than
-// writing into the working directory.
-func TestUnsetDataDirFallsBackToAnAbsoluteLocation(t *testing.T) {
-	t.Chdir(t.TempDir())
-
-	path := SessionConfig{}.SessionFile()
-	if !filepath.IsAbs(path) {
-		t.Fatalf("SessionFile() = %q, want an absolute path", path)
 	}
 }
 

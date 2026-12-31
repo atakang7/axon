@@ -14,7 +14,7 @@ import (
 func newTestSession(t *testing.T) *Session {
 	t.Helper()
 	t.Setenv("AXON_SESSION_PATH", filepath.Join(t.TempDir(), "session.json"))
-	return LoadOrCreateSession()
+	return sessionFromEnv()
 }
 
 // A missing or unknown action has no sensible default — register, advance and

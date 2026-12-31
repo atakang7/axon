@@ -2,7 +2,6 @@ package axon
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,8 +10,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/atakang7/axon/v2/internal/atomicfile"
 )
 
 // Edit is one recorded file mutation: path and pre-edit content for undo.
@@ -159,11 +156,12 @@ type Session struct {
 	// describe the deciding model's own context.
 	ExplorerTokens int `json:"explorer_tokens,omitempty"`
 
-	path       string
-	memoryOnly bool
-	editsMu    sync.Mutex
-	uses       map[string]toolUse // the last toolUses
-	usesMu     sync.Mutex
+	store   SessionStore
+	name    string // what the store calls this session
+	notice  string // to be told once an agent opens this session
+	editsMu sync.Mutex
+	uses    map[string]toolUse // the last toolUses
+	usesMu  sync.Mutex
 
 	// changeHidden leaves the state of the current change out of requests: the
 	// agent has no goal tool.
@@ -209,89 +207,6 @@ func (s *Session) TaskBlock() string {
 	}
 
 	return b.String()
-}
-
-// LoadOrCreateSession loads the session for the current working directory
-// from the default location. Agents constructed through New use
-// LoadOrCreateSessionAt with the configured location instead.
-func LoadOrCreateSession() *Session {
-	return LoadOrCreateSessionAt(SessionPath())
-}
-
-// LoadOrCreateSessionAt loads the session stored at path, or starts a fresh
-// one. A file that exists but does not parse is moved aside rather than
-// deleted: a corrupt session is still the only record of what happened.
-func LoadOrCreateSessionAt(p string) *Session {
-	if p == "" {
-		p = SessionPath()
-	}
-
-	if data, err := atomicfile.Read(p); err == nil {
-		var s Session
-
-		if json.Unmarshal(data, &s) == nil {
-			s.path = p
-			s.ensure()
-			s.assignIDs()
-			return &s
-		}
-
-		backup := fmt.Sprintf("%s.corrupt.%d", p, time.Now().Unix())
-		if renameErr := os.Rename(p, backup); renameErr == nil {
-			fmt.Fprintf(os.Stderr, "session file corrupt; moved to %s\n", backup)
-		} else {
-			fmt.Fprintf(os.Stderr, "session file corrupt; could not back up: %v\n", renameErr)
-		}
-	}
-
-	s := &Session{ID: fmt.Sprintf("%d", time.Now().UnixNano()), StartedAt: time.Now(), path: p}
-	s.ensure()
-
-	return s
-}
-
-// NewMemorySession creates an in-RAM session that never reads or writes disk.
-func NewMemorySession() *Session {
-	s := &Session{
-		ID:         fmt.Sprintf("%d", time.Now().UnixNano()),
-		StartedAt:  time.Now(),
-		memoryOnly: true,
-	}
-	s.ensure()
-	return s
-}
-
-func (s *Session) Path() string {
-	return s.path
-}
-
-func (s *Session) Reset() {
-	if s.memoryOnly {
-		cwd := s.Cwd
-		*s = Session{ID: fmt.Sprintf("%d", time.Now().UnixNano()), StartedAt: time.Now(), Cwd: cwd, memoryOnly: true}
-		s.ensure()
-		return
-	}
-	path := s.path
-	if path == "" {
-		path = SessionPath()
-	}
-
-	*s = Session{ID: fmt.Sprintf("%d", time.Now().UnixNano()), StartedAt: time.Now(), path: path}
-	s.ensure()
-}
-
-func (s *Session) Save() error {
-	s.ensure()
-	if s.memoryOnly {
-		return nil
-	}
-
-	if err := os.MkdirAll(filepath.Dir(s.path), 0755); err != nil {
-		return err
-	}
-
-	return saveSessionAtomic(s)
 }
 
 func (s *Session) ensure() {

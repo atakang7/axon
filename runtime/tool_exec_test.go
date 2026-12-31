@@ -333,7 +333,7 @@ func newToolHarness(t *testing.T, names ...string) *toolHarness {
 		Model:        funcModel{fn: func(context.Context, Request) (*Msg, error) { return &Msg{Role: "assistant", Content: "ok"}, nil }},
 		SystemPrompt: "test",
 		Cwd:          dir,
-		Session:      LoadOrCreateSessionAt(filepath.Join(dir, "s.json")),
+		Session:      sessionAt(filepath.Join(dir, "s.json")),
 	})
 	if err != nil {
 		t.Fatal(err)

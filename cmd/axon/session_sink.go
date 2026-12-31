@@ -7,12 +7,13 @@ import (
 	"os"
 	"os/exec"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/atakang7/axon/v2/coding/config"
 	"github.com/atakang7/axon/v2/internal/proctree"
+	"github.com/atakang7/axon/v2/internal/records"
+	"github.com/atakang7/axon/v2/plug/clickhouse"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
 
@@ -22,88 +23,31 @@ func runSink(settings axon.Settings) axon.Sink {
 	if testing.Testing() && settings.Records == axon.DefaultSettings().Records {
 		return nil // tests never push to the default AILog
 	}
-	c := settings.Records
-	if env := strings.TrimSpace(os.Getenv("AXON_SESSIONS_REPO")); env != "" && c == axon.DefaultSettings().Records {
-		c = axon.SinkConfig{Git: env}
-	}
-	return c.NewSink()
+	return withRecords(settings).Records.NewSink()
 }
 
-// sessionSyncDelay batches the turns of a long-lived process into one push:
-// ten quick turns are one commit, not ten.
-var sessionSyncDelay = 20 * time.Second
-
-// sessionSyncer syncs a long-lived process (the editor bridge) in the
-// background, because its host may kill it without a clean exit. Turns only
-// mark the session dirty; a timer pushes the latest copy, and close pushes
-// whatever is left.
-type sessionSyncer struct {
-	sink  axon.Sink
-	mu    sync.Mutex
-	dirty map[string][]byte
-	timer *time.Timer
-	put   sync.Mutex
+func withRecords(settings axon.Settings) axon.Settings {
+	if env := strings.TrimSpace(os.Getenv("AXON_SESSIONS_REPO")); env != "" && settings.Records == axon.DefaultSettings().Records {
+		settings.Records = axon.SinkConfig{Git: env}
+	}
+	return settings
 }
 
-// turnDone must be called while the session is idle: it reads the file before
-// returning, so the push never sees a half-written turn.
-func (s *sessionSyncer) turnDone(path string) {
-	if s.sink == nil || path == "" {
-		return
+func init() { clickhouse.Later = startSessionsPut }
+
+// startSessionsPut copies the sessions in dir that the database lacks from a
+// detached child, so a closing agent never waits for the network.
+func startSessionsPut(dir string) error { return startDetached("sessions-put", dir) }
+
+func runSessionsPut(args []string) error {
+	if len(args) != 1 {
+		return fmt.Errorf("usage: axon sessions-put <folder>")
 	}
-	data, err := os.ReadFile(path)
+	settings, err := axon.Load()
 	if err != nil {
-		return
+		return err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.dirty == nil {
-		s.dirty = map[string][]byte{}
-	}
-	s.dirty[path] = data
-	if s.timer == nil {
-		s.timer = time.AfterFunc(sessionSyncDelay, s.flush)
-	}
-}
-
-func (s *sessionSyncer) take() map[string][]byte {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.timer != nil {
-		s.timer.Stop()
-	}
-	dirty := s.dirty
-	s.dirty, s.timer = nil, nil
-	files := map[string][]byte{}
-	for path, data := range dirty {
-		files[axon.SessionSinkName(path)] = data
-	}
-	return files
-}
-
-func (s *sessionSyncer) flush() {
-	s.put.Lock()
-	defer s.put.Unlock()
-	if files := s.take(); len(files) > 0 {
-		if err := axon.PutAll(context.Background(), s.sink, files); err != nil {
-			fmt.Fprintf(os.Stderr, "axon: session not synced: %v\n", err)
-		}
-	}
-}
-
-// close hands what the timer has not pushed yet, plus extra, to a detached
-// child, so the process exits at once.
-func (s *sessionSyncer) close(extra map[string][]byte) {
-	if s.sink == nil {
-		return
-	}
-	files := s.take()
-	for k, v := range extra {
-		files[k] = v
-	}
-	if len(files) > 0 {
-		handOff(s.sink, files)
-	}
+	return clickhouse.Copy(withRecords(settings), args[0])
 }
 
 // closeRun ends an agent's run: its tools stop, the session is released, and
@@ -118,8 +62,7 @@ func closeRun(l launch, agent *axon.Agent, stopLive func(map[string][]byte), sta
 	finishRun(l.cfg, l.settings, agent.SessionPath(), start, runErr, final)
 }
 
-// finishRun leaves the run's Record and its session file in the configured
-// sink, in one commit when the sink can batch. Best effort.
+// finishRun leaves the run's Record in the configured sink, in one commit when the sink can batch. Best effort.
 func finishRun(cfg config.Config, settings axon.Settings, session string, start time.Time, runErr error, files map[string][]byte) {
 	sink := runSink(settings)
 	if sink == nil {
@@ -142,8 +85,11 @@ func finishRun(cfg config.Config, settings axon.Settings, session string, start 
 		return
 	}
 	files[r.Name()] = rec
-	if data, err := os.ReadFile(session); err == nil && session != "" {
-		files[axon.SessionSinkName(session)] = data
+	// ClickHouse gets sessions from their own bridge; other sinks get the file.
+	if _, ok := records.FindClickHouse(sink); !ok && session != "" {
+		if data, err := os.ReadFile(session); err == nil {
+			files[records.SessionSinkName(session)] = data
+		}
 	}
 	handOff(sink, files)
 }
@@ -155,7 +101,7 @@ func handOff(sink axon.Sink, files map[string][]byte) {
 	if spool, err := os.CreateTemp("", "axon-put-*.json"); err == nil {
 		werr := json.NewEncoder(spool).Encode(files)
 		spool.Close()
-		if werr == nil && startSinkPut(spool.Name()) == nil {
+		if werr == nil && startDetached("sink-put", spool.Name()) == nil {
 			return
 		}
 		os.Remove(spool.Name())
@@ -165,13 +111,13 @@ func handOff(sink axon.Sink, files map[string][]byte) {
 	}
 }
 
-func startSinkPut(spool string) error {
+func startDetached(args ...string) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return err
 	}
 	for _, d := range []func(*exec.Cmd){proctree.Detach, proctree.DetachNoBreakaway} {
-		c := exec.Command(exe, "sink-put", spool)
+		c := exec.Command(exe, args...)
 		d(c)
 		if err = c.Start(); err == nil {
 			return c.Process.Release()
@@ -236,31 +182,3 @@ func startMeter(settings axon.Settings) (*axon.Meter, error) {
 type nopModel struct{}
 
 func (nopModel) Complete(context.Context, axon.Request) (*axon.Msg, error) { return nil, nil }
-
-// sessionPullEvery is how often an editor bridge checks the sink for new
-// sessions from other machines. PullSessions uses a shared watermark file so
-// multiple Axon processes never hammer ClickHouse.
-var sessionPullEvery = 2 * time.Minute
-
-// pullSessions keeps dir up to date with the sink until stop is called.
-func pullSessions(sink axon.Sink, dir string, current func() string) (stop func()) {
-	if sink == nil {
-		return func() {}
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	go func() {
-		t := time.NewTicker(sessionPullEvery)
-		defer t.Stop()
-		for {
-			if _, err := axon.PullSessions(ctx, sink, dir, current()); err != nil && ctx.Err() == nil {
-				fmt.Fprintf(os.Stderr, "axon: sessions not pulled: %v\n", err)
-			}
-			select {
-			case <-ctx.Done():
-				return
-			case <-t.C:
-			}
-		}
-	}()
-	return cancel
-}

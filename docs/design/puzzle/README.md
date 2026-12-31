@@ -186,7 +186,7 @@ windows speak one language, then the room, then trust between machines.
 
 **The bridges**
 
-- [ ] [06 The sessions bridge](06-sessions.md)
+- [x] [06 The sessions bridge](06-sessions.md)
 - [ ] [07 The memory bridge](07-memory.md)
 - [ ] [08 The traces bridge](08-traces.md)
 - [ ] [09 The programs keep a small log](09-log.md)

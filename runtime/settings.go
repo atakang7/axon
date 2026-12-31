@@ -494,7 +494,7 @@ func (r Settings) WithDefaults() Settings {
 	d := DefaultSettings()
 
 	fillString(&r.Session.DataDir, d.Session.DataDir)
-	if r.Records.Git == "" && r.Records.Dir == "" {
+	if r.Records.ClickHouse == "" && r.Records.Git == "" && r.Records.Dir == "" {
 		r.Records = d.Records
 	}
 

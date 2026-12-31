@@ -3,7 +3,6 @@ package axon
 import (
 	"context"
 	"errors"
-	"path/filepath"
 )
 
 // api.go — public library API for embedding axon in Go programs.
@@ -120,18 +119,11 @@ type StepResult struct {
 // Session returns the agent's current Session.
 func (a *Agent) Session() *Session { return a.session }
 
-// SessionPath returns the on-disk path of the current session file.
+// SessionPath returns the name the session store gave the current session (a
+// path, in a file store), "" when it lives in memory.
 func (a *Agent) SessionPath() string {
 	if a.session == nil {
 		return ""
 	}
 	return a.session.Path()
-}
-
-// SessionsDir returns the directory holding this agent's session files, or
-// the default location when the agent was constructed without an explicit one.
-// Intended for embedders that list sessions for a switcher alongside
-// ListSessions.
-func (a *Agent) SessionsDir() string {
-	return filepath.Join(a.settings.Session.dataDir(), "sessions")
 }

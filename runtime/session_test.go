@@ -17,7 +17,7 @@ import (
 // what production does.
 func newAt(t *testing.T, name string) *Session {
 	t.Helper()
-	s := &Session{path: filepath.Join(t.TempDir(), name)}
+	s := &Session{store: testFiles{}, name: filepath.Join(t.TempDir(), name)}
 	s.ensure()
 	return s
 }
@@ -232,14 +232,14 @@ func TestParkRefusesReasonlessAndSystem(t *testing.T) {
 	}
 }
 
-// With no session file on disk, LoadOrCreateSession must hand back a usable
+// With no session file on disk, OpenSession must hand back a usable
 // fresh session rather than an error — first run of the agent in a new
 // directory is the common case, not an exceptional one.
-func TestLoadOrCreateSessionCreatesFreshWhenMissing(t *testing.T) {
+func TestOpenSessionCreatesFreshWhenMissing(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "does-not-exist", "session.json")
 	t.Setenv("AXON_SESSION_PATH", path)
 
-	s := LoadOrCreateSession()
+	s := sessionFromEnv()
 	if s.ID == "" {
 		t.Fatal("fresh session has no ID")
 	}
@@ -254,11 +254,11 @@ func TestLoadOrCreateSessionCreatesFreshWhenMissing(t *testing.T) {
 // A session saved to disk must come back with everything an embedder relies
 // on across a restart: the message log, the undo ledger, the task, and the
 // counters that keep new IDs from colliding with old ones.
-func TestLoadOrCreateSessionRoundTrips(t *testing.T) {
+func TestOpenSessionRoundTrips(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "session.json")
 	t.Setenv("AXON_SESSION_PATH", path)
 
-	orig := LoadOrCreateSession()
+	orig := sessionFromEnv()
 	orig.Append(Msg{Role: "user", Content: "hello"})
 	orig.Append(Msg{Role: "assistant", Content: "hi there"})
 	orig.RecordEdit("/tmp/f.go", "old contents")
@@ -269,7 +269,7 @@ func TestLoadOrCreateSessionRoundTrips(t *testing.T) {
 		t.Fatalf("Save: %v", err)
 	}
 
-	loaded := LoadOrCreateSession()
+	loaded := sessionFromEnv()
 	if len(loaded.Messages) != 2 {
 		t.Fatalf("loaded %d messages, want 2", len(loaded.Messages))
 	}
@@ -291,9 +291,9 @@ func TestLoadOrCreateSessionRoundTrips(t *testing.T) {
 }
 
 // A corrupt session file must never lose data or block startup: the bad
-// bytes are preserved under a .corrupt.<unix> name for forensics, and the
+// bytes are preserved under a .unreadable-<unix> name for forensics, and the
 // caller gets a working fresh session instead of an error or a crash.
-func TestLoadOrCreateSessionRecoversFromCorruptFile(t *testing.T) {
+func TestOpenSessionRecoversFromCorruptFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "session.json")
 	t.Setenv("AXON_SESSION_PATH", path)
 
@@ -302,7 +302,7 @@ func TestLoadOrCreateSessionRecoversFromCorruptFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	s := LoadOrCreateSession()
+	s := sessionFromEnv()
 	if len(s.Messages) != 0 {
 		t.Fatalf("recovered session is not fresh: %d messages", len(s.Messages))
 	}
@@ -313,12 +313,12 @@ func TestLoadOrCreateSessionRecoversFromCorruptFile(t *testing.T) {
 	}
 	var backup string
 	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), "session.json.corrupt.") {
+		if strings.HasPrefix(e.Name(), "session.json.unreadable-") {
 			backup = filepath.Join(filepath.Dir(path), e.Name())
 		}
 	}
 	if backup == "" {
-		t.Fatalf("no *.corrupt.<unix> backup found among %v", entries)
+		t.Fatalf("no *.unreadable-<unix> backup found among %v", entries)
 	}
 	got, err := os.ReadFile(backup)
 	if err != nil {
@@ -334,7 +334,7 @@ func TestLoadOrCreateSessionRecoversFromCorruptFile(t *testing.T) {
 // tool output that should not be world- or group-readable.
 func TestSaveCreatesDirsWithPrivateMode(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "nested", "deeper", "session.json")
-	s := &Session{path: path}
+	s := &Session{store: testFiles{}, name: path}
 	s.ensure()
 
 	if err := s.Save(); err != nil {

@@ -5,7 +5,16 @@ description: Persistence, listing, switching, and undo.
 
 ## Persistence
 
-Sessions auto-save after each message append. One session per working directory by default.
+An agent's file says where its sessions live:
+
+```yaml
+storage:
+  sessions:
+    use: clickhouse   # or file
+```
+
+- `file` keeps each session in one file on this machine, one per working directory.
+- `clickhouse` works from the same local file and keeps a copy in ClickHouse, so a session started on one machine goes on on another. The address is the `records` setting in `axon.yaml`. When the database is away the agent keeps working, and the copy catches up later.
 
 ```
 ~/.local/share/agent/sessions/
@@ -14,7 +23,16 @@ Sessions auto-save after each message append. One session per working directory 
 └── ...
 ```
 
-Each session file contains: messages, edits (for undo), current task, turn counter, title.
+A session is saved after your message, after each answer and after each group of tool calls, so a killed agent goes on from its last finished step. One that can't be read is kept beside the new one as `*.unreadable-<time>` and you are told. When two machines worked on the same session, both versions are kept and you are told.
+
+From Go, a session given no store lives in memory and is never written:
+
+```go
+sess, err := axon.OpenSession(files.New(settings), files.Path(settings)) // plug/files
+agent, err := axon.New(axon.Config{Session: sess /* ... */})
+```
+
+Another place for sessions is a type with the four methods of `axon.SessionStore`, registered with `axon.RegisterSessions`.
 
 ## Session struct
 
@@ -34,7 +52,7 @@ type Session struct {
 ## Listing sessions
 
 ```go
-metas := axon.ListSessions(agent.SessionsDir(), agent.SessionPath())
+metas := agent.Sessions()
 for _, m := range metas {
     fmt.Printf("%s  %s  (turn %d)%s\n",
         m.ID, m.Title, m.Turn,
@@ -42,7 +60,7 @@ for _, m := range metas {
 }
 ```
 
-`ListSessions` scans the sessions directory and returns lightweight metadata — it does not load full transcripts. Sorted newest first.
+`Sessions` lists what is saved in the same place as the agent's own session, newest first, without loading transcripts.
 
 ```go
 type SessionMeta struct {
@@ -51,7 +69,8 @@ type SessionMeta struct {
     StartedAt time.Time
     Title     string
     Turn      int
-    Path      string
+    Path      string    // the name it is saved under
+    UpdatedAt time.Time
     Current   bool
 }
 ```

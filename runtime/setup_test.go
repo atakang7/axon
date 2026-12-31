@@ -25,7 +25,7 @@ func baseConfig(t *testing.T) Config {
 	t.Helper()
 	t.Setenv("AXON_SESSION_PATH", filepath.Join(t.TempDir(), "session.json"))
 	t.Setenv("AXON_ENVS", "off") // a daemon running on the test machine must not add tools
-	return Config{Model: scriptedModel{}, SystemPrompt: "you are a test agent", Builtins: AllBuiltins()}
+	return Config{Model: scriptedModel{}, SystemPrompt: "you are a test agent", Builtins: AllBuiltins(), Session: sessionFromEnv()}
 }
 
 func okFn(context.Context, json.RawMessage) (string, error) { return "", nil }
@@ -170,7 +170,7 @@ func TestNewAppliesValidCwd(t *testing.T) {
 // silently stops working.
 func TestConfigSessionReusedAsIs(t *testing.T) {
 	t.Setenv("AXON_SESSION_PATH", filepath.Join(t.TempDir(), "unused.json"))
-	sess := LoadOrCreateSession()
+	sess := sessionFromEnv()
 
 	cfg := Config{Model: scriptedModel{}, SystemPrompt: "you are a test agent", Session: sess}
 	a, err := New(cfg)
@@ -184,22 +184,19 @@ func TestConfigSessionReusedAsIs(t *testing.T) {
 	}
 }
 
-// With no Config.Session, the default per-cwd session is loaded — this is
-// what makes AXON_SESSION_PATH the one knob a test needs to stay off the
-// developer's real session file.
-func TestConfigNilSessionLoadsDefault(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "default.json")
-	t.Setenv("AXON_SESSION_PATH", path)
-
-	cfg := Config{Model: scriptedModel{}, SystemPrompt: "you are a test agent"}
-	a, err := New(cfg)
+// With no Config.Session, the conversation lives in memory: the loop alone
+// never writes to the disk.
+func TestConfigNilSessionLivesInMemory(t *testing.T) {
+	a, err := New(Config{Model: scriptedModel{}, SystemPrompt: "you are a test agent"})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
 	defer a.Close()
-
-	if a.SessionPath() != path {
-		t.Fatalf("SessionPath() = %q, want %q", a.SessionPath(), path)
+	if _, err := a.Step(context.Background(), "hi"); err != nil {
+		t.Fatal(err)
+	}
+	if a.SessionPath() != "" || len(a.Sessions()) != 0 {
+		t.Fatalf("path %q, sessions %v", a.SessionPath(), a.Sessions())
 	}
 }
 
@@ -227,7 +224,7 @@ func TestNewSeedsSystemPromptOnlyOnce(t *testing.T) {
 
 	t.Run("existing session is not re-seeded", func(t *testing.T) {
 		t.Setenv("AXON_SESSION_PATH", filepath.Join(t.TempDir(), "session.json"))
-		sess := LoadOrCreateSession()
+		sess := sessionFromEnv()
 		sess.Append(Msg{Role: "user", Content: "hi"})
 
 		cfg := Config{Model: scriptedModel{}, SystemPrompt: "you are a test agent", Session: sess}

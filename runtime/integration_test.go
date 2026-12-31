@@ -60,7 +60,7 @@ func TestRuntimeEndToEndHTTPSSEStepAndReload(t *testing.T) {
 	}
 
 	sessPath := filepath.Join(dir, "session.json")
-	sess := LoadOrCreateSessionAt(sessPath)
+	sess := sessionAt(sessPath)
 	sess.Cwd = dir
 
 	agent, err := New(Config{
@@ -87,7 +87,7 @@ func TestRuntimeEndToEndHTTPSSEStepAndReload(t *testing.T) {
 	}
 
 	// Reload from disk and verify messages survived atomic save
-	reloaded := LoadOrCreateSessionAt(sessPath)
+	reloaded := sessionAt(sessPath)
 	if len(reloaded.Messages) < 4 {
 		t.Fatalf("reloaded messages = %d, want >= 4", len(reloaded.Messages))
 	}
@@ -131,7 +131,7 @@ func TestAgentRunStopsOnCancelledContext(t *testing.T) {
 		return nil, c.Err()
 	}}
 
-	sess := LoadOrCreateSessionAt(filepath.Join(dir, "s.json"))
+	sess := sessionAt(filepath.Join(dir, "s.json"))
 	agent, err := New(Config{
 		Model:        model,
 		SystemPrompt: "test",
@@ -218,7 +218,7 @@ func TestReadSliceUTF8TruncationAndZeroLimits(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	sess := LoadOrCreateSessionAt(filepath.Join(dir, "s.json"))
+	sess := sessionAt(filepath.Join(dir, "s.json"))
 	if err := sess.SetCwd(dir); err != nil {
 		t.Fatal(err)
 	}
@@ -246,7 +246,7 @@ func TestReadSliceUTF8TruncationAndZeroLimits(t *testing.T) {
 
 func TestExecZeroLimitsFallback(t *testing.T) {
 	dir := t.TempDir()
-	sess := LoadOrCreateSessionAt(filepath.Join(dir, "s.json"))
+	sess := sessionAt(filepath.Join(dir, "s.json"))
 	if err := sess.SetCwd(dir); err != nil {
 		t.Fatal(err)
 	}
@@ -345,7 +345,7 @@ func (m *blockingLimitModel) Complete(ctx context.Context, req Request) (*Msg, e
 func TestReportAtLimitInterruptible(t *testing.T) {
 	dir := t.TempDir()
 	m := &blockingLimitModel{reportCalled: make(chan struct{})}
-	sess := LoadOrCreateSessionAt(filepath.Join(dir, "session.json"))
+	sess := sessionAt(filepath.Join(dir, "session.json"))
 	if err := sess.SetCwd(dir); err != nil {
 		t.Fatal(err)
 	}
@@ -384,7 +384,7 @@ func TestReportAtLimitInterruptible(t *testing.T) {
 func TestAgentFullLifecycleWriteReadUndoSessionPersist(t *testing.T) {
 	dir := t.TempDir()
 	sessPath := filepath.Join(dir, "session.json")
-	sess := LoadOrCreateSessionAt(sessPath)
+	sess := sessionAt(sessPath)
 	if err := sess.SetCwd(dir); err != nil {
 		t.Fatal(err)
 	}
@@ -442,7 +442,7 @@ func TestAgentFullLifecycleWriteReadUndoSessionPersist(t *testing.T) {
 	}
 
 	// Reload from disk and verify persistence.
-	reloaded := LoadOrCreateSessionAt(sessPath)
+	reloaded := sessionAt(sessPath)
 	if reloaded.Turn != 1 || len(reloaded.Edits) != 1 || len(reloaded.Messages) < 5 {
 		t.Fatalf("reloaded session incomplete: turn=%d edits=%d msgs=%d", reloaded.Turn, len(reloaded.Edits), len(reloaded.Messages))
 	}

@@ -3,6 +3,7 @@ package axon
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,7 +28,7 @@ func New(cfg Config) (*Agent, error) {
 
 	sess := cfg.Session
 	if sess == nil {
-		sess = LoadOrCreateSessionAt(settings.Session.SessionFile())
+		sess = NewMemorySession()
 	}
 	if cfg.Cwd != "" {
 		if err := sess.SetCwd(cfg.Cwd); err != nil {
@@ -101,6 +102,7 @@ func New(cfg Config) (*Agent, error) {
 		Path:     sess.Path(),
 		PrunerOn: true,
 	}})
+	a.tellSessionNotice()
 
 	a.noteActivity()
 
@@ -371,7 +373,9 @@ func (a *Agent) Close() error {
 	for _, c := range a.mcpClients {
 		c.Close()
 	}
-
+	if store, ok := a.session.store.(io.Closer); ok {
+		return store.Close()
+	}
 	return nil
 }
 
@@ -381,10 +385,8 @@ func (a *Agent) Close() error {
 // its old approach, and an over-budget start clears the new task's own work.
 func (a *Agent) StartFresh() {
 	if a.session.Turn > 0 || len(a.session.Messages) > 1 {
-		path := a.SessionPath()
-		keep := strings.TrimSuffix(path, ".json") + "-" + a.session.ID + ".json"
-		if _, err := os.Stat(path); err == nil {
-			_ = os.Rename(path, keep)
+		if a.session.store != nil {
+			_, _ = a.session.store.SetAside(a.session.name, a.session.ID)
 		}
 	}
 	a.Reset()

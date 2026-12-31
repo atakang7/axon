@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/internal/proctree"
+	"github.com/atakang7/axon/v2/plug/files"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
 
@@ -176,10 +177,8 @@ func goLive(settings axon.Settings, sessionPath string) (stop func(final map[str
 
 // sessionTopic is the session's title, or the working folder's name.
 func sessionTopic(sessionPath, cwd string) string {
-	for _, s := range axon.ListSessions(filepath.Dir(sessionPath), sessionPath) {
-		if s.Current && s.Title != "" {
-			return s.Title
-		}
+	if s, ok := files.Meta(sessionPath); ok && s.Title != "" {
+		return s.Title
 	}
 	return filepath.Base(cwd)
 }

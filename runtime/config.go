@@ -11,7 +11,7 @@
 //	AXON_CONFIG        path to axon.yaml          (load.go)
 //	AXON_ENV           path to the .env           (load.go)
 //	AXON_DATA_DIR      where state is written
-//	AXON_SESSION_PATH  pins one session file
+//	AXON_SESSION_PATH  pins one session file      (plug/files)
 //
 // The last two override the config rather than defaulting under it, because
 // their whole purpose is to redirect state without editing a file — a
@@ -24,8 +24,6 @@
 package axon
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -45,24 +43,6 @@ func String(key string) string {
 // ---------------------------------------------------------------------------
 // Locations
 // ---------------------------------------------------------------------------
-
-// SessionFile returns the session file for the current working directory
-// under the configured data directory.
-//
-// A pinned session.path in the config wins outright; otherwise each working
-// directory gets its own file, which is what lets one agent hold a separate
-// conversation per project.
-func (s SessionConfig) SessionFile() string {
-	if path := String("AXON_SESSION_PATH"); path != "" {
-		return path
-	}
-
-	if s.Path != "" {
-		return s.Path
-	}
-
-	return filepath.Join(s.dataDir(), "sessions", sessionKeyForCwd()+".json")
-}
 
 // BackgroundLogDir returns the per-process directory under which each shell
 // registry gets its own subdirectory.
@@ -85,34 +65,6 @@ func (s SessionConfig) dataDir() string {
 	}
 
 	return datadir.Default()
-}
-
-// sessionKeyForCwd derives a stable per-directory key. The basename makes the
-// file recognisable by eye; the hash suffix keeps two same-named directories
-// apart. Falls back to "default" when the working directory is unavailable.
-func sessionKeyForCwd() string {
-	wd, err := os.Getwd()
-	if err != nil || wd == "" {
-		return "default"
-	}
-
-	if abs, err := filepath.Abs(wd); err == nil {
-		wd = abs
-	}
-
-	sum := sha256.Sum256([]byte(wd))
-
-	return filepath.Base(wd) + "-" + hex.EncodeToString(sum[:6])
-}
-
-// SessionPath returns the default session file for the current working
-// directory, using the default data location.
-//
-// It exists for callers that have no Settings in hand — Session.Reset, and any
-// embedder inspecting where state would land. Anything constructed through
-// New uses the configured location instead.
-func SessionPath() string {
-	return SessionConfig{}.SessionFile()
 }
 
 // ---------------------------------------------------------------------------
