@@ -18,7 +18,7 @@ func (a *Agent) chat(ctx context.Context, tools []Tool) (*Msg, error) {
 		return nil, err
 	}
 	a.turnStep++
-	note := joinNotes(a.idealNote(), a.turnNote)
+	note := joinNotes(a.crew().idealNote(), a.turnNote)
 	a.emit(ctx, Event{Kind: KindAPICall})
 	return a.complete(ctx, a.model, Request{
 		Messages:        withTurnNote(withNudge(a.session.ContextMessages(a.settings.Pruner.ContextWindow()), a.nudge), note),

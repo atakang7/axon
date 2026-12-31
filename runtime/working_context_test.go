@@ -487,7 +487,7 @@ func TestHarnessNotesDoNotStartRuns(t *testing.T) {
 		t.Fatalf("runs = %d, want 1", n)
 	}
 	a := &Agent{session: b.s}
-	if ctx := a.frontierContext(true, false, false); !strings.Contains(ctx, "build the Orbit turntable page") {
+	if ctx := a.crew().frontierContext(true, false, false); !strings.Contains(ctx, "build the Orbit turntable page") {
 		t.Fatalf("reviewers got the wrong request: %q", ctx)
 	}
 }

@@ -35,7 +35,7 @@ const routeNote = "[runtime note: ONLY use delegate_file if this asks for single
 
 const visualRouteNote = "[runtime note: visual contract task — after brother locks CONTRACT.md, do NOT call brother again for extra specs. Write pure math/state helpers and DOM/HUD/input wiring solo in 10-20s, and reserve delegate_file for ONE unified hero visual module (geometry + materials + studio lighting/environment/shadows + camera presets together — NEVER put lighting/PMREM/camera in solo main.js), <=300 lines, NO extra_paths.]"
 
-func (a *Agent) routeNoteText() string {
+func (a crew) routeNoteText() string {
 	if a.settings.Review.Contract != "" || a.visualRun() {
 		return visualRouteNote
 	}
@@ -45,7 +45,7 @@ func (a *Agent) routeNoteText() string {
 // routeDue reports that the open run has read a file and written none yet:
 // the moment to choose who writes. Trigger only after read_file (not bash ls/find)
 // so the note lands once the model has actually seen the code.
-func (a *Agent) routeDue() bool {
+func (a crew) routeDue() bool {
 	if a.session == nil || !a.hasTool(toolDelegate) {
 		return false
 	}
@@ -68,7 +68,7 @@ func (a *Agent) routeDue() bool {
 
 // withDelegate adds delegate_file when there is a brother to write and a
 // write_file to save with.
-func (a *Agent) withDelegate(tools []Tool) []Tool {
+func (a crew) withDelegate(tools []Tool) []Tool {
 	var brother, write *Tool
 	for i := range tools {
 		switch {
@@ -89,7 +89,7 @@ func (a *Agent) withDelegate(tools []Tool) []Tool {
 // delegator is the delegate_file tool: it asks brother for a file in the
 // background and saves the answer.
 type delegator struct {
-	a        *Agent
+	a        crew
 	brother  Tool
 	write    Tool
 	timedOut map[string]bool // files brother did not finish in time
@@ -110,7 +110,7 @@ func (r delegateRequest) targets() []string {
 	return append([]string{r.Path}, r.ExtraPaths...)
 }
 
-func (a *Agent) delegateTool(brother, write Tool) Tool {
+func (a crew) delegateTool(brother, write Tool) Tool {
 	d := &delegator{a: a, brother: brother, write: write, timedOut: map[string]bool{}}
 	return Tool{
 		Name:        toolDelegate,
@@ -382,7 +382,7 @@ func (d *delegator) landOne(ctx context.Context, req delegateRequest, blocks []s
 // brother has not written anything yet. Correcting a wrong expectation in a
 // test says nothing about the logic, so test files do not count. A failing test before the first edit is just the
 // test being written first.
-func (a *Agent) delegateDue(out string) bool {
+func (a crew) delegateDue(out string) bool {
 	if !failedCheck(out) || a.session == nil || !a.hasTool(toolDelegate) || a.watch.brotherDown() || a.visualRun() || a.settings.Review.Contract != "" {
 		return false
 	}
@@ -416,7 +416,7 @@ var zeroTestOut = regexp.MustCompile(`(?i)(\bRan 0 tests\b|\bcollected 0 items\b
 
 // writeFailDue reports that the model has hit 2+ consecutive build/syntax
 // check: FAILED results on non-test edits without delegating.
-func (a *Agent) writeFailDue(out string) bool {
+func (a crew) writeFailDue(out string) bool {
 	if !strings.Contains(out, "check: FAILED") || a.session == nil || !a.hasTool(toolDelegate) || a.watch.brotherDown() {
 		return false
 	}
@@ -456,7 +456,7 @@ func failedCheck(out string) bool {
 	return strings.Contains(out, "exit_code:") && !strings.Contains(out, "exit_code: 0")
 }
 
-func (a *Agent) delegatePrompt(path string, extra []string, test string, files []string, notes string) string {
+func (a crew) delegatePrompt(path string, extra []string, test string, files []string, notes string) string {
 	request := ""
 	for i := len(a.session.Messages) - 1; i >= 0; i-- {
 		if a.session.Messages[i].Role == "user" {
@@ -543,7 +543,7 @@ func exportSummary(code string) string {
 
 // brotherSawImage reports whether brother already received an image artifact in
 // the current run (its persistent web chat thread retains earlier attachments).
-func (a *Agent) brotherSawImage() bool {
+func (a crew) brotherSawImage() bool {
 	if a.session == nil {
 		return false
 	}
@@ -557,7 +557,7 @@ func (a *Agent) brotherSawImage() bool {
 			continue
 		}
 		u := uses[m.ToolCallID]
-		if isBrotherTool(u.name) && sentImage(u.args) {
+		if isBrotherTool(u.name) && showedImage(m, u) {
 			return true
 		}
 	}

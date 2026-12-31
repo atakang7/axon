@@ -25,20 +25,15 @@ var visualExt = map[string]bool{
 
 var imageExt = map[string]bool{".png": true, ".jpg": true, ".jpeg": true, ".webp": true}
 
-// isCouncilTool matches the council tool however its MCP server prefixes it.
-func isCouncilTool(name string) bool {
-	return name == "council" || strings.HasSuffix(name, "__council") || strings.HasSuffix(name, ".council")
-}
-
 // visualChange reports whether the open run wrote a visual file (or a script
 // next to an index.html) and whether council saw screenshots after that.
-func (s *Session) visualChange(contract string) (changed, reviewed bool) {
-	runs := sessionRuns(s)
+func (s reviewLog) visualChange(contract string) (changed, reviewed bool) {
+	runs := sessionRuns(s.Session)
 	if len(runs) == 0 {
 		return false, false
 	}
 	r := runs[len(runs)-1]
-	uses := toolUses(s)
+	uses := toolUses(s.Session)
 	last := -1
 	for i := r.start + 1; i < len(s.Messages); i++ {
 		m := s.Messages[i]
@@ -53,7 +48,7 @@ func (s *Session) visualChange(contract string) (changed, reviewed bool) {
 	for i := last + 1; i < len(s.Messages); i++ {
 		m := s.Messages[i]
 		u := uses[m.ToolCallID]
-		if m.Role == "tool" && !m.ToolFailed && isCouncilTool(u.name) && sentImage(u.args) {
+		if m.Role == "tool" && !m.ToolFailed && isCouncilTool(u.name) && showedImage(m, u) {
 			return true, true
 		}
 	}
@@ -90,9 +85,14 @@ func sentImage(args map[string]any) bool {
 	return false
 }
 
+// showedImage reports whether the reviewer behind a result was sent an image,
+// by the model or by the runtime on its behalf. The call in the log is what
+// the model asked for, so what the runtime attached is noted on the result.
+func showedImage(m Msg, u toolUse) bool { return m.SentImage || sentImage(u.args) }
+
 const reviewNote = "[runtime note: you changed what people see, and no reviewer has seen it since. You cannot see pixels: your own checks pass a black screen. Call the screenshot tool on it (real Chrome, desktop and phone; no debug hooks, no manual render calls), add viewports or wait_ms for every state that matters, and call council with those screenshots as artifacts. Ask what is broken or ugly and what a top studio would change; fix what they name and send new screenshots. Do not answer before council has seen the current version. Do not repeat your previous answer.]"
 
-func (a *Agent) hasCouncil() bool {
+func (a crew) hasCouncil() bool {
 	for _, t := range a.tools {
 		if isCouncilTool(t.Name) {
 			return true
@@ -108,7 +108,7 @@ func fileExists(p string) bool {
 
 // reviewLimit is how many times a turn is sent back for review: twice when
 // review is advice, until it happens (bounded) when review is required.
-func (a *Agent) reviewLimit() int {
+func (a crew) reviewLimit() int {
 	if a.settings.Review.Required {
 		return 8
 	}
@@ -136,7 +136,7 @@ func councilUnanswered(m Msg) bool {
 
 // reviewerReady checks, when review is required, that a council tool exists
 // and that the configured probe reaches it.
-func (a *Agent) reviewerReady(ctx context.Context) error {
+func (a crew) reviewerReady(ctx context.Context) error {
 	r := a.settings.Review
 	if !r.Required {
 		return nil
@@ -147,9 +147,7 @@ func (a *Agent) reviewerReady(ctx context.Context) error {
 	if r.Probe == "" || !a.hasTool(r.Probe) {
 		return nil
 	}
-	var tc ToolCall
-	tc.ID, tc.Function.Name, tc.Function.Arguments = "review-probe", r.Probe, "{}"
-	if res := a.runTool(ctx, tc); councilUnanswered(res) {
+	if res := a.runTool(ctx, ownCall(fromReviewProbe, "review-probe", r.Probe, "{}")); councilUnanswered(res) {
 		return errReviewerDown(r.Probe + ": " + oneLine(res.Content, 160))
 	}
 	return nil
@@ -161,11 +159,6 @@ func (a *Agent) reviewerReady(ctx context.Context) error {
 // screenshot can prove. One brother (a single frontier chat that stays with
 // the run) agrees to it before any other file is written; the judges check
 // the end result against it.
-
-// isBrotherTool matches the brother tool however its MCP server prefixes it.
-func isBrotherTool(name string) bool {
-	return name == "brother" || strings.HasSuffix(name, "__brother") || strings.HasSuffix(name, ".brother")
-}
 
 func sameFile(p, contract string) bool {
 	return p != "" && strings.EqualFold(filepath.Base(p), filepath.Base(contract))
@@ -205,7 +198,7 @@ func writtenPaths(input json.RawMessage) []string {
 // and brother call, screenshot reviews included, so judges know what we are
 // after and only push back when the work drifts from it. Without a configured
 // review.contract, a CONTRACT.md on disk is used.
-func (a *Agent) attachContract(name string, input json.RawMessage) json.RawMessage {
+func (a crew) attachContract(name string, input json.RawMessage) json.RawMessage {
 	if !isCouncilTool(name) && !isBrotherTool(name) {
 		return input
 	}
@@ -238,7 +231,7 @@ func (a *Agent) attachContract(name string, input json.RawMessage) json.RawMessa
 }
 
 // attachLedger puts the run ledger at the top of a brother prompt.
-func (a *Agent) attachLedger(input json.RawMessage) json.RawMessage {
+func (a crew) attachLedger(input json.RawMessage) json.RawMessage {
 	ledger := a.runLedger()
 	var args map[string]any
 	if ledger == "" || json.Unmarshal(input, &args) != nil || args == nil {
@@ -274,16 +267,7 @@ func (a *Agent) attachLedger(input json.RawMessage) json.RawMessage {
 // walked around through bash.
 var bashWrites = regexp.MustCompile(`\.write\(|write_text\(|writeFile(Sync)?\(|sed -i|cat\s*>|tee\s|>\s*["']?[\w./\\-]+\.(js|mjs|ts|tsx|jsx|html|css|py|go|json|svg)\b|Set-Content|Out-File`)
 
-func isShotTool(name string) bool {
-	for _, s := range []string{"screenshot", "view_image", "take_screenshot"} {
-		if name == s || strings.HasSuffix(name, "__"+s) || strings.HasSuffix(name, "."+s) {
-			return true
-		}
-	}
-	return false
-}
-
-func (a *Agent) hasBrother() bool {
+func (a crew) hasBrother() bool {
 	for _, t := range a.tools {
 		if isBrotherTool(t.Name) {
 			return true
@@ -296,7 +280,7 @@ var visualInCommand = regexp.MustCompile(`(?i)\.(html?|css|scss|less|svg|tsx|jsx
 
 // unreviewedShotPath returns the path of the latest clean screenshot in the
 // current run that has not yet been sent to council or brother, or "".
-func (a *Agent) unreviewedShotPath() string {
+func (a crew) unreviewedShotPath() string {
 	if a.session == nil {
 		return ""
 	}
@@ -315,7 +299,7 @@ func (a *Agent) unreviewedShotPath() string {
 		u := uses[m.ToolCallID]
 		switch {
 		case (isBrotherTool(u.name) || isCouncilTool(u.name)) && !councilUnanswered(m):
-			if lastShot >= 0 && sentImage(u.args) {
+			if lastShot >= 0 && showedImage(m, u) {
 				forwarded = true
 			}
 		case isShotTool(u.name):

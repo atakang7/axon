@@ -123,7 +123,7 @@ func TestConsecutiveBashProbeCountResetsOnEdit(t *testing.T) {
 	s.Append(Msg{Role: "tool", ToolName: toolExec, Content: "exit_code: 0"})
 
 	a := &Agent{session: s}
-	if got := a.consecutiveBashProbeCount(); got != 1 {
+	if got := a.crew().consecutiveBashProbeCount(); got != 1 {
 		t.Fatalf("consecutiveBashProbeCount = %d, want 1 (edit should reset streak)", got)
 	}
 }

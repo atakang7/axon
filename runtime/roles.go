@@ -101,7 +101,7 @@ func isImagePath(p string) bool {
 // frontierContext builds a compact, high-signal project context pack (verbatim
 // user request, CONTRACT.md, and current repo file inventory) so frontier
 // models (brother and stateless council judges) never review or plan blind.
-func (a *Agent) frontierContext(includeReq, includeContract, includeFiles bool) string {
+func (a crew) frontierContext(includeReq, includeContract, includeFiles bool) string {
 	if a.session == nil {
 		return ""
 	}
@@ -181,7 +181,7 @@ func (a *Agent) frontierContext(includeReq, includeContract, includeFiles bool) 
 // routeBrother injects the Two-Door framing into brother calls:
 // - Turn 1 / planning (no files written yet, even if a reference image is attached): fast, high-signal quality-bar lock.
 // - Visual review (image artifacts after files were written or a screenshot was captured): anti-anchoring taste judgment against the locked quality bar.
-func (a *Agent) routeBrother(name string, input json.RawMessage) json.RawMessage {
+func (a crew) routeBrother(name string, input json.RawMessage) json.RawMessage {
 	// A new_chat job is self-contained: its prompt goes as written.
 	if !isBrotherTool(name) || newChatCall(input) {
 		return input
@@ -250,7 +250,7 @@ func (a *Agent) routeBrother(name string, input json.RawMessage) json.RawMessage
 // correctness judges only, with the judge role, in fresh chats. If a clean
 // screenshot is pending review and the caller forgot to attach it (or passed a
 // non-existent image path), attach the real saved PNG automatically.
-func (a *Agent) routeCouncil(name string, input json.RawMessage) json.RawMessage {
+func (a crew) routeCouncil(name string, input json.RawMessage) json.RawMessage {
 	if !isCouncilTool(name) {
 		return input
 	}
@@ -279,20 +279,20 @@ func (a *Agent) routeCouncil(name string, input json.RawMessage) json.RawMessage
 // Its single sentence becomes the pinned ideal shown on every request until
 // the next check replaces it. Returns the note to show the model ("" when
 // not due or not reachable). lastAt is the write count at the previous check.
-func (a *Agent) driftCheck(ctx context.Context, lastAt *int) string {
+func (a crew) driftCheck(ctx context.Context, lastAt *int) string {
 	brother := a.brotherTool()
 	// Only work people look at drifts in taste; plain code has its tests, and
 	// the question there only widens the task and holds brother's chat.
-	if brother == "" || a.session == nil || !a.session.reviewState().changed {
+	if brother == "" || a.session == nil || !a.reviews().reviewState().changed {
 		return ""
 	}
-	paths, n := a.session.runWrites()
+	paths, n := a.reviews().runWrites()
 	if n-*lastAt < driftEvery {
 		return ""
 	}
 	// If brother already gave feedback within the last 2 writes (e.g. just
 	// reviewed a screenshot), skip redundant driftCheck and advance lastAt.
-	if a.session.writesSinceBrother() <= 2 {
+	if a.reviews().writesSinceBrother() <= 2 {
 		*lastAt = n
 		return ""
 	}
@@ -305,14 +305,12 @@ func (a *Agent) driftCheck(ctx context.Context, lastAt *int) string {
 	if len(paths) > 15 {
 		paths = paths[len(paths)-15:]
 	}
-	artifacts := a.session.latestShots(2)
+	artifacts := a.reviews().latestShots(2)
 	prompt := "Hey, quick pause, this isn't a review. Here's what I asked for:\n" + oneLine(ask, 1500) +
 		"\n\nWhere we are: we've touched " + strings.Join(paths, ", ") + ", and the newest screenshots are attached." +
 		"\nTake a breath and think about it as me at my best. Forget what's already built and what's easy: what's the one thing this should be driving toward right now, the thing that would make it genuinely brilliant? Just give me that in one sentence."
 	raw, _ := json.Marshal(map[string]any{"prompt": prompt, "artifacts": artifacts})
-	var tc ToolCall
-	tc.ID, tc.Function.Name, tc.Function.Arguments = "ideal-check", brother, string(raw)
-	res := a.runTool(ctx, tc)
+	res := a.runTool(ctx, ownCall(fromIdealCheck, "ideal-check", brother, string(raw)))
 	if councilUnanswered(res) {
 		return ""
 	}
@@ -339,7 +337,7 @@ func brotherSentence(content string) string {
 }
 
 // idealNote is the pinned ideal, shown on every request of the run.
-func (a *Agent) idealNote() string {
+func (a crew) idealNote() string {
 	if a.ideal == "" {
 		return ""
 	}

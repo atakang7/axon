@@ -33,7 +33,7 @@ type pendingBrother struct {
 // startDelegate runs delegate_file's brother call in the background so the
 // model writes the independent files (page, styles, wiring) while brother
 // writes the hard one. finish runs when the answer is delivered.
-func (a *Agent) startDelegate(ask func() (string, error), finish func(ctx context.Context, out string, failed bool) string) {
+func (a crew) startDelegate(ask func() (string, error), finish func(ctx context.Context, out string, failed bool) string) {
 	p := &pendingBrother{done: make(chan struct{}), finish: finish}
 	a.brotherMu.Lock()
 	a.brother = p
@@ -52,7 +52,7 @@ func (a *Agent) startDelegate(ask func() (string, error), finish func(ctx contex
 
 // delegatePending reports whether the in-flight background call is a
 // delegate_file whose result has not been delivered yet.
-func (a *Agent) delegatePending() bool {
+func (a crew) delegatePending() bool {
 	a.brotherMu.Lock()
 	p := a.brother
 	a.brotherMu.Unlock()
@@ -66,7 +66,7 @@ func (a *Agent) delegatePending() bool {
 
 // startBrother runs a brother call in the background and returns the
 // placeholder result.
-func (a *Agent) startBrother(ctx context.Context, t Tool, tc ToolCall, input json.RawMessage) string {
+func (a crew) startBrother(ctx context.Context, t Tool, tc ToolCall, input json.RawMessage) string {
 	p := &pendingBrother{done: make(chan struct{})}
 	a.brotherMu.Lock()
 	a.brother = p
@@ -97,8 +97,8 @@ func newChatCall(input json.RawMessage) bool {
 // asyncBrother: only a pre-write first brother call (the upfront bar/spec)
 // runs in the background; once files have been written, a brother call is
 // debugging/review whose answer the model needs synchronously now.
-func (a *Agent) asyncBrother(name, id string) bool {
-	if !isBrotherTool(name) || strings.HasPrefix(id, "memory-") || strings.HasPrefix(id, "ideal-") {
+func (a crew) asyncBrother(name string, from callOrigin) bool {
+	if !isBrotherTool(name) || from == fromMemory || from == fromIdealCheck {
 		return false
 	}
 	if a.session != nil && a.session.verification().wrote {
@@ -117,7 +117,7 @@ func (a *Agent) asyncBrother(name, id string) bool {
 // If markDeferred is true and brother is in flight, it records that a
 // delegate_file call was deferred so brotherAnswer reminds the model once
 // brother's guidance arrives.
-func (a *Agent) brotherInFlight(markDeferred bool) bool {
+func (a crew) brotherInFlight(markDeferred bool) bool {
 	a.brotherMu.Lock()
 	p := a.brother
 	a.brotherMu.Unlock()
@@ -137,7 +137,7 @@ func (a *Agent) brotherInFlight(markDeferred bool) bool {
 	}
 }
 
-func (a *Agent) waitBrotherPending(ctx context.Context) {
+func (a crew) waitBrotherPending(ctx context.Context) {
 	a.brotherMu.Lock()
 	p := a.brother
 	a.brotherMu.Unlock()
@@ -152,7 +152,7 @@ func (a *Agent) waitBrotherPending(ctx context.Context) {
 
 // brotherAnswer returns the answer once, as soon as it is in; wait blocks
 // until it is (or ctx ends). Empty when there is nothing new.
-func (a *Agent) brotherAnswer(ctx context.Context, wait bool) string {
+func (a crew) brotherAnswer(ctx context.Context, wait bool) string {
 	a.brotherMu.Lock()
 	p := a.brother
 	a.brotherMu.Unlock()
@@ -191,7 +191,7 @@ func (a *Agent) brotherAnswer(ctx context.Context, wait bool) string {
 	return "\n\n[brother answered your first call (it arrived after your last tool call):]\n" + p.out + extra
 }
 
-func (a *Agent) resetBrother() {
+func (a crew) resetBrother() {
 	a.brotherMu.Lock()
 	a.brother = nil
 	a.brotherMu.Unlock()
@@ -201,7 +201,7 @@ func (a *Agent) resetBrother() {
 // brother's files and returns the result text, once. wait blocks until
 // brother answers. It runs on the loop goroutine, between replies, so the
 // writes never race the model's own tool calls.
-func (a *Agent) delegateResult(ctx context.Context, wait bool) string {
+func (a crew) delegateResult(ctx context.Context, wait bool) string {
 	a.brotherMu.Lock()
 	p := a.brother
 	a.brotherMu.Unlock()
@@ -241,7 +241,7 @@ type runSpend struct {
 	requests int
 }
 
-func (a *Agent) markRunStart() {
+func (a crew) markRunStart() {
 	a.usageMu.Lock()
 	defer a.usageMu.Unlock()
 	a.run = runSpend{at: time.Now(), tokens: a.session.PromptTokens + a.session.CompletionTokens, cost: a.session.Cost, requests: a.session.Requests}
@@ -250,7 +250,7 @@ func (a *Agent) markRunStart() {
 // runLedger is what this job has spent so far. Brother owns the quality
 // direction, and it can only steer what it can see: time, tokens, money,
 // iterations, and what was built and checked.
-func (a *Agent) runLedger() string {
+func (a crew) runLedger() string {
 	if a.session == nil || a.run.at.IsZero() {
 		return ""
 	}
@@ -272,3 +272,33 @@ func (a *Agent) runLedger() string {
 var brotherStopRe = regexp.MustCompile(`(?is)\bYES\b[^a-z]{0,6}STOP\b`)
 
 const brotherStopNote = "brother, who owns the quality direction, said YES and STOP: the job is done. Make no more edits, screenshots or reviews (a later council FAIL does not reopen it). Write your final report now."
+
+func (a crew) settleBrother(ctx context.Context, t Tool, tc ToolCall, input json.RawMessage) (Msg, bool) {
+	learning := tc.origin == fromMemory
+	if !learning && a.watch.brotherDown() {
+		return toolFailure(tc, "brother is down this run (it failed after its own retries)."), true
+	}
+	// new_chat: one independent job in a chat of its own (a workflow's item,
+	// batch or session). It is neither the run's bar nor a follow-up, so it
+	// is not backgrounded, never answered with another call's reply, and
+	// not counted against the coding budget.
+	freshChat := newChatCall(input)
+	if !freshChat && !learning && a.judgeCount(isBrotherTool) >= a.brotherBudget() {
+		return toolFailure(tc, fmt.Sprintf("brother budget reached (%d answers this run). You already have the user's bar: apply it yourself, let the tests be the done-check, and finish.", a.brotherBudget())), true
+	}
+	if a.delegatePending() {
+		return toolFailure(tc, "not sent: brother is busy writing your delegate_file in the background (one brother tab). Write the independent files now; ask brother after the delegate result lands."+a.resultNote), true
+	}
+	if freshChat {
+		return Msg{}, false
+	}
+	if a.asyncBrother(t.Name, tc.origin) {
+		return toolReply(tc, a.startBrother(ctx, t, tc, input)+a.resultNote), true
+	}
+	if !learning && tc.origin != fromIdealCheck {
+		if ans := a.brotherAnswer(ctx, true); ans != "" {
+			return toolReply(tc, strings.TrimSpace(ans)+a.resultNote), true
+		}
+	}
+	return Msg{}, false
+}

@@ -7,6 +7,14 @@ import (
 	"strings"
 )
 
+// reviewLog reads the reviewers' side of a run out of the session's log:
+// what changed, who saw it and what they said. It only reads.
+type reviewLog struct{ *Session }
+
+func reviewsOf(s *Session) reviewLog { return reviewLog{s} }
+
+func (a crew) reviews() reviewLog { return reviewsOf(a.session) }
+
 // reviewState is what the reviewers said about the open run's last visual
 // change.
 type reviewState struct {
@@ -27,14 +35,14 @@ var (
 	tasteGood  = regexp.MustCompile(`\bYES\b|(?i:\bthis is what I want\b)|\bAPPROVED\b`)
 )
 
-func (s *Session) reviewState() reviewState {
+func (s reviewLog) reviewState() reviewState {
 	var st reviewState
-	runs := sessionRuns(s)
+	runs := sessionRuns(s.Session)
 	if len(runs) == 0 {
 		return st
 	}
 	r := runs[len(runs)-1]
-	uses := toolUses(s)
+	uses := toolUses(s.Session)
 	last := -1
 	for i := r.start + 1; i < len(s.Messages); i++ {
 		m := s.Messages[i]
@@ -66,7 +74,7 @@ func (s *Session) reviewState() reviewState {
 				}
 			}
 		}
-		if councilUnanswered(m) || !sentImage(u.args) {
+		if councilUnanswered(m) || !showedImage(m, u) {
 			continue
 		}
 		switch {
@@ -151,8 +159,8 @@ const driftEvery = 16
 var shotPath = regexp.MustCompile(`(?i)(?:[A-Z]:[\\/]|/)[^\s"'<>|*?]+\.(?:png|jpe?g|webp)`)
 
 // latestShots finds the newest screenshot paths the run produced or sent.
-func (s *Session) latestShots(n int) []string {
-	runs := sessionRuns(s)
+func (s reviewLog) latestShots(n int) []string {
+	runs := sessionRuns(s.Session)
 	if len(runs) == 0 {
 		return nil
 	}
@@ -184,13 +192,13 @@ func hasString(list []string, s string) bool {
 
 // runWrites lists the paths the open run wrote, in order, and how many
 // successful write calls it made.
-func (s *Session) runWrites() ([]string, int) {
-	runs := sessionRuns(s)
+func (s reviewLog) runWrites() ([]string, int) {
+	runs := sessionRuns(s.Session)
 	if len(runs) == 0 {
 		return nil, 0
 	}
 	r := runs[len(runs)-1]
-	uses := toolUses(s)
+	uses := toolUses(s.Session)
 	var paths []string
 	n := 0
 	for i := r.start + 1; i < len(s.Messages); i++ {
@@ -210,12 +218,12 @@ func (s *Session) runWrites() ([]string, int) {
 
 // writesSinceBrother returns how many successful file writes happened after
 // the last answered brother call in the open run (or a large number if none).
-func (s *Session) writesSinceBrother() int {
-	runs := sessionRuns(s)
+func (s reviewLog) writesSinceBrother() int {
+	runs := sessionRuns(s.Session)
 	if len(runs) == 0 {
 		return 1 << 20
 	}
-	uses := toolUses(s)
+	uses := toolUses(s.Session)
 	writes := 0
 	for i := len(s.Messages) - 1; i > runs[len(runs)-1].start; i-- {
 		m := s.Messages[i]

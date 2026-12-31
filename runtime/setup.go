@@ -71,7 +71,7 @@ func New(cfg Config) (*Agent, error) {
 		return nil, err
 	}
 	a.customTools = cfg.Tools
-	a.tools = a.withDelegate(toolset)
+	a.tools = a.crew().withDelegate(toolset)
 
 	if len(sess.Messages) == 0 {
 		// The system prompt plus the workspace brief (root, files, build
@@ -243,7 +243,7 @@ func (a *Agent) ownTools() []Tool {
 // rebindTools rebuilds the tool list after the session or the explorer
 // changed. Custom tools were validated by New and are appended as they are.
 func (a *Agent) rebindTools() {
-	a.tools = a.withDelegate(append(a.ownTools(), a.customTools...))
+	a.tools = a.crew().withDelegate(append(a.ownTools(), a.customTools...))
 }
 
 // Reset wipes the session and rebuilds the system prompt and tool set.

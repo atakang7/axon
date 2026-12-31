@@ -161,6 +161,10 @@ type Msg struct {
 	// ToolFailed is historical metadata, stripped from provider projections.
 	ToolFailed bool `json:"tool_failed,omitempty"`
 
+	// SentImage notes, on a reviewer's result, that the reviewer was shown an
+	// image the runtime may have attached itself. Stripped like ToolFailed.
+	SentImage bool `json:"sent_image,omitempty"`
+
 	ID string `json:"id,omitempty"`
 
 	Parked bool `json:"parked,omitempty"`
@@ -182,6 +186,8 @@ type ToolCall struct {
 
 		Arguments string `json:"arguments"`
 	} `json:"function"`
+
+	origin callOrigin // who asked; never stored, see tool_role.go
 }
 
 type Tool struct {

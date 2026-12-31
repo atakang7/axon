@@ -380,8 +380,12 @@ func TestExecToolNotesWithCouncil(t *testing.T) {
 
 	h.out["council"] = "PASS looks right"
 	h.call("council", `{"prompt":"review","artifacts":["shot.png"]}`)
-	if args := h.a.session.Messages[len(h.a.session.Messages)-2].ToolCalls[0].Function.Arguments; !strings.Contains(args, "judges") {
-		t.Errorf("routed council args were not persisted on the call: %s", args)
+	last := h.a.session.Messages[len(h.a.session.Messages)-2:]
+	if args := last[0].ToolCalls[0].Function.Arguments; args != `{"prompt":"review","artifacts":["shot.png"]}` {
+		t.Errorf("the model's own council call was rewritten in the log: %s", args)
+	}
+	if !last[1].SentImage {
+		t.Error("the council result does not note that an image was sent")
 	}
 
 	h.out[toolExec] = "exit_code: 0\nok"
@@ -407,8 +411,8 @@ func TestExecToolVisualRunWidensTheCouncilBudget(t *testing.T) {
 	h := newToolHarness(t, "council", toolWrite)
 	h.out[toolWrite], h.out["council"] = "written", "PASS"
 	h.call(toolWrite, `{"path":"index.html","content":"<h1>x</h1>"}`)
-	if h.a.councilBudget() != 16 || h.a.brotherBudget() != 20 {
-		t.Fatalf("visual budgets = %d/%d", h.a.councilBudget(), h.a.brotherBudget())
+	if h.a.crew().councilBudget() != 16 || h.a.crew().brotherBudget() != 20 {
+		t.Fatalf("visual budgets = %d/%d", h.a.crew().councilBudget(), h.a.crew().brotherBudget())
 	}
 	h.call("council", `{"prompt":"one"}`)
 	h.call("council", `{"prompt":"two"}`)
@@ -442,7 +446,7 @@ func TestAgentSettersAndCounters(t *testing.T) {
 		t.Error("explorer not removed")
 	}
 	for _, x := range []*Agent{{}, {session: &Session{}}} {
-		if x.consecutiveBashFailCount()+x.consecutiveBashProbeCount()+x.consecutiveBrokenShotCount()+x.councilCount()+x.judgeCount(isBrotherTool) != 0 || x.visualRun() {
+		if x.crew().consecutiveBashFailCount()+x.crew().consecutiveBashProbeCount()+x.crew().consecutiveBrokenShotCount()+x.crew().councilCount()+x.crew().judgeCount(isBrotherTool) != 0 || x.crew().visualRun() {
 			t.Error("no session or no run counts nothing")
 		}
 	}
@@ -454,12 +458,12 @@ func TestAgentSettersAndCounters(t *testing.T) {
 	h.a.session.Append(Msg{Role: "tool", ToolName: toolExec, Content: "exit_code: 1"})
 	h.a.session.Append(Msg{Role: "tool", ToolName: "screenshot", Content: `{"problems":["x"]}`})
 	h.call("council", `{"prompt":"p"}`)
-	if a.consecutiveBashFailCount() != 0 || a.consecutiveBrokenShotCount() != 0 {
+	if a.crew().consecutiveBashFailCount() != 0 || a.crew().consecutiveBrokenShotCount() != 0 {
 		t.Error("council should reset the streaks")
 	}
 	h.a.session.Append(Msg{Role: "tool", ToolName: toolExec, Content: "no code"})
 	h.a.session.Append(Msg{Role: "tool", ToolName: "screenshot", Content: "no problems field"})
-	if a.consecutiveBashFailCount() != 0 || a.consecutiveBrokenShotCount() != 0 {
+	if a.crew().consecutiveBashFailCount() != 0 || a.crew().consecutiveBrokenShotCount() != 0 {
 		t.Error("results without a verdict are not failures")
 	}
 }

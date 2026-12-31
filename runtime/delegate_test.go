@@ -17,14 +17,14 @@ func TestDelegateFileSavesBrothersCode(t *testing.T) {
 	}
 	s := &Session{Cwd: dir, Messages: []Msg{{Role: "user", Content: "build a cron parser"}}}
 	a := &Agent{session: s}
-	a.watch.reset()
+	a.crew().watch.reset()
 	var asked string
 	reply := "```\nnew = 2\n```\nTrap: leap years"
 	brother := Tool{Name: "mentor__brother", Fn: func(_ context.Context, in json.RawMessage) (string, error) {
 		asked = string(in)
 		return reply, nil
 	}}
-	tools := a.withDelegate([]Tool{WriteFileTool(s), brother})
+	tools := a.crew().withDelegate([]Tool{WriteFileTool(s), brother})
 	if len(tools) != 3 || tools[2].Name != toolDelegate {
 		t.Fatal("delegate_file is not offered")
 	}
@@ -57,7 +57,7 @@ func TestDelegateFileSavesBrothersCode(t *testing.T) {
 	if got, _ := os.ReadFile(path); string(got) != "new = 3\n" {
 		t.Error("a reply without code must not touch the file")
 	}
-	if n := len(a.withDelegate([]Tool{WriteFileTool(s)})); n != 1 {
+	if n := len(a.crew().withDelegate([]Tool{WriteFileTool(s)})); n != 1 {
 		t.Error("no brother, no delegate_file")
 	}
 }
@@ -69,7 +69,7 @@ func TestDelegatePromptCarriesContract(t *testing.T) {
 	}
 	s := &Session{Cwd: dir, Messages: []Msg{{Role: "user", Content: "build the page"}}}
 	a := &Agent{session: s}
-	got := a.delegatePrompt("model.js", nil, "", nil, "")
+	got := a.crew().delegatePrompt("model.js", nil, "", nil, "")
 	if !strings.Contains(got, "photographed not rendered") {
 		t.Fatalf("brother was not handed the contract:\n%s", got)
 	}
@@ -100,32 +100,32 @@ func TestCodeBlocks(t *testing.T) {
 func TestDelegateDueAfterTwoFailedFixes(t *testing.T) {
 	s := &Session{Messages: []Msg{{Role: "user", Content: "fix it"}}}
 	a := &Agent{session: s, tools: []Tool{{Name: toolDelegate}}}
-	a.watch.reset()
+	a.crew().watch.reset()
 	add := func(name, out string) {
 		s.Messages = append(s.Messages, Msg{Role: "tool", ToolName: name, Content: out})
 	}
 	const bad = "exit_code: 1"
 	add(toolExec, bad) // the test written first
 	add(toolEdit, "edited")
-	if a.delegateDue(bad) {
+	if a.crew().delegateDue(bad) {
 		t.Fatal("one failed fix is not a pattern")
 	}
 	add(toolExec, bad)
-	if a.delegateDue(bad) {
+	if a.crew().delegateDue(bad) {
 		t.Fatal("re-running without an edit is not a second fix")
 	}
 	add(toolEdit, "edited")
-	if a.delegateDue("exit_code: 0") || !a.delegateDue(bad) {
+	if a.crew().delegateDue("exit_code: 0") || !a.crew().delegateDue(bad) {
 		t.Fatal("the second failed fix must hand over")
 	}
 	add(toolDelegate, "brother wrote it")
 	add(toolEdit, "edited")
-	if a.delegateDue(bad) {
+	if a.crew().delegateDue(bad) {
 		t.Fatal("one failed edit after brother is not yet a pattern")
 	}
 	add(toolExec, bad)
 	add(toolEdit, "edited")
-	if !a.delegateDue(bad) {
+	if !a.crew().delegateDue(bad) {
 		t.Fatal("two failed edits even after an earlier delegate_file must hand back over")
 	}
 }
@@ -133,14 +133,14 @@ func TestDelegateDueAfterTwoFailedFixes(t *testing.T) {
 func TestDelegateDueIgnoresTestEdits(t *testing.T) {
 	b := newRunBuilder(t)
 	a := &Agent{session: b.s, tools: []Tool{{Name: toolDelegate}}}
-	a.watch.reset()
+	a.crew().watch.reset()
 	b.user("add a limiter")
 	for i := 0; i < 3; i++ {
 		b.call(toolEdit, map[string]any{"path": "tests/test_bucket.py"}, "edited", false)
 		b.call(toolExec, map[string]any{"command": "pytest"}, "exit_code: 1", false)
 	}
 	b.call(toolEdit, map[string]any{"path": "tests/test_bucket.py"}, "edited", false)
-	if a.delegateDue("exit_code: 1") {
+	if a.crew().delegateDue("exit_code: 1") {
 		t.Fatal("wrong expectations in a test are not hard logic")
 	}
 }
@@ -149,15 +149,15 @@ func TestRouteDueOnlyBetweenReadingAndWriting(t *testing.T) {
 	b := newRunBuilder(t)
 	a := &Agent{session: b.s, tools: []Tool{{Name: toolDelegate}}}
 	b.user("say hi")
-	if a.routeDue() {
+	if a.crew().routeDue() {
 		t.Fatal("plain talk needs no route")
 	}
 	b.call(toolRead, map[string]any{"path": "cron.py"}, "1 x", false)
-	if !a.routeDue() {
+	if !a.crew().routeDue() {
 		t.Fatal("files are read: time to choose")
 	}
 	b.call(toolEdit, map[string]any{"path": "cron.py"}, "edited", false)
-	if a.routeDue() {
+	if a.crew().routeDue() {
 		t.Fatal("already writing")
 	}
 }
@@ -205,7 +205,7 @@ func TestDelegateFileRefusesTestableHelperOnVisualRun(t *testing.T) {
 	b.call(toolWrite, map[string]any{"path": "index.html"}, "saved", false)
 	a := &Agent{session: b.s}
 	a.settings.Review.Contract = "CONTRACT.md"
-	dt := a.delegateTool(Tool{Name: "mentor__brother"}, Tool{Name: toolWrite})
+	dt := a.crew().delegateTool(Tool{Name: "mentor__brother"}, Tool{Name: toolWrite})
 	_, err := dt.Fn(context.Background(), json.RawMessage(`{"path":"horology.js","test_path":"test/horology.test.js"}`))
 	if err == nil || !strings.Contains(err.Error(), "reserve both delegate_file slots") {
 		t.Fatalf("expected refusal for testable helper on visual run, got: %v", err)
@@ -227,7 +227,7 @@ func TestDelegateFileRefusesTestableHelperOnVisualRun(t *testing.T) {
 			return "saved", nil
 		},
 	}
-	dt2 := a.delegateTool(brother, write)
+	dt2 := a.crew().delegateTool(brother, write)
 	if _, err := dt2.Fn(context.Background(), json.RawMessage(`{"path":"tools/hero.py","test_path":"tools/style_test.py"}`)); err != nil {
 		t.Fatalf("hero visual module with render test harness must be allowed, got: %v", err)
 	}
@@ -243,7 +243,7 @@ func TestDelegateFileRefusesOversizedExistingFile(t *testing.T) {
 	b.s.Cwd = dir
 	b.user("fix proxy auth bug in requests/models.py")
 	a := &Agent{session: b.s}
-	dt := a.delegateTool(Tool{Name: "mentor__brother"}, Tool{Name: toolWrite})
+	dt := a.crew().delegateTool(Tool{Name: "mentor__brother"}, Tool{Name: toolWrite})
 	_, err := dt.Fn(context.Background(), json.RawMessage(`{"path":"models.py"}`))
 	if err == nil || !strings.Contains(err.Error(), "already has") || !strings.Contains(err.Error(), "surgical diff") {
 		t.Fatalf("expected oversized existing-file refusal, got: %v", err)
@@ -272,7 +272,7 @@ func TestDelegateFileWritesExtraPathsInOneShot(t *testing.T) {
 			return "saved " + p.Path, nil
 		},
 	}
-	dt := a.delegateTool(brother, write)
+	dt := a.crew().delegateTool(brother, write)
 	out, err := landNow(a, dt, `{"path":"lexer.py","extra_paths":["parser.py"],"test_path":"test_all.py"}`)
 	if err != nil {
 		t.Fatalf("delegate_file failed: %v", err)
@@ -288,5 +288,5 @@ func landNow(a *Agent, dt Tool, raw string) (string, error) {
 	if _, err := dt.Fn(context.Background(), json.RawMessage(raw)); err != nil {
 		return "", err
 	}
-	return a.delegateResult(context.Background(), true), nil
+	return a.crew().delegateResult(context.Background(), true), nil
 }

@@ -77,11 +77,6 @@ const (
 	toolTask       = "todo_write"
 )
 
-// isWriteTool reports whether a tool changes files.
-func isWriteTool(name string) bool {
-	return name == toolWrite || name == toolEdit || name == toolDelegate
-}
-
 // Mode constants. Required on write; optional with a default on read and
 // search. One door per call.
 const (

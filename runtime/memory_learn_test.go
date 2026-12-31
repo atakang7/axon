@@ -16,11 +16,11 @@ func TestParseLessonsKeepsWellFormedLinesOnly(t *testing.T) {
 
 func TestRequiredReviewIsNotCappedAtTwo(t *testing.T) {
 	a := &Agent{}
-	if a.reviewLimit() != 2 {
+	if a.crew().reviewLimit() != 2 {
 		t.Fatal("advice review should nudge twice")
 	}
 	a.settings.Review.Required = true
-	if a.reviewLimit() <= 2 {
+	if a.crew().reviewLimit() <= 2 {
 		t.Fatal("required review gave up after two notes")
 	}
 }
@@ -50,7 +50,7 @@ func TestVerdictSkipsCouncilRepliesWithoutVerdict(t *testing.T) {
 	}
 	add("1", "# Frontier Council — 3/3 Brothers Responded\nPASS. All good.")
 	add("2", "# Frontier Council — 1/1 Brothers Responded\nI'm having a hard time fulfilling your request.")
-	if v, _ := s.lastVerdict(); v != 1 {
+	if v, _ := reviewsOf(s).lastVerdict(); v != 1 {
 		t.Fatalf("verdict %d, want the earlier PASS", v)
 	}
 }
@@ -71,7 +71,7 @@ func TestAVerdictThatCountsNoFailuresIsAPass(t *testing.T) {
 	} {
 		s := &Session{Messages: []Msg{{Role: "user", Content: "build it"}}}
 		councilSays(s, "1", "# Frontier Council — 1/1 Brothers Responded\n"+said)
-		if got, _ := s.lastVerdict(); got != want {
+		if got, _ := reviewsOf(s).lastVerdict(); got != want {
 			t.Errorf("%q: verdict %d, want %d", said, got, want)
 		}
 	}
@@ -81,7 +81,7 @@ func TestAVerdictBelongsToTheTurnItWasGivenIn(t *testing.T) {
 	s := &Session{Messages: []Msg{{Role: "user", Content: "build it"}}}
 	councilSays(s, "1", "# Frontier Council — 1/1 Brothers Responded\nFAIL")
 	s.Messages = append(s.Messages, Msg{Role: "assistant", Content: "sorry"}, Msg{Role: "user", Content: "what time is it"}, Msg{Role: "assistant", Content: "noon"})
-	if got, _ := s.lastVerdict(); got != 0 {
+	if got, _ := reviewsOf(s).lastVerdict(); got != 0 {
 		t.Fatalf("an old review judged a new turn: %d", got)
 	}
 }

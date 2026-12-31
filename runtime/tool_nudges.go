@@ -27,7 +27,7 @@ var shellFileSearch = regexp.MustCompile(`(?:^|[;&|]\s*)(?:grep\s+(?:-\w+\s+)*-\
 
 // consecutiveBashFailCount counts failing bash calls in the current run since
 // the last passing bash call or council/brother consultation.
-func (a *Agent) consecutiveBashFailCount() int {
+func (a crew) consecutiveBashFailCount() int {
 	if a.session == nil {
 		return 0
 	}
@@ -59,7 +59,7 @@ func (a *Agent) consecutiveBashFailCount() int {
 // consecutiveBashProbeCount counts bash calls since the last write_file,
 // screenshot, or council/brother consultation, catching infinite local
 // micro-tuning tunnels even when each probe exits 0.
-func (a *Agent) consecutiveBashProbeCount() int {
+func (a crew) consecutiveBashProbeCount() int {
 	if a.session == nil {
 		return 0
 	}
@@ -85,7 +85,7 @@ func (a *Agent) consecutiveBashProbeCount() int {
 
 // consecutiveBrokenShotCount counts failing screenshot calls (non-empty problems)
 // in the current run since the last clean screenshot or council/brother call.
-func (a *Agent) consecutiveBrokenShotCount() int {
+func (a crew) consecutiveBrokenShotCount() int {
 	if a.session == nil {
 		return 0
 	}
@@ -116,7 +116,7 @@ func (a *Agent) consecutiveBrokenShotCount() int {
 
 // resultNudge is the runtime's advice on a result: which judge or tool fits
 // now that this one has come back. Solo runs get none; the model decides.
-func (a *Agent) resultNudge(name string, input json.RawMessage, out string) string {
+func (a crew) resultNudge(name string, input json.RawMessage, out string) string {
 	if !a.hasBrother() && !a.hasCouncil() {
 		return ""
 	}
@@ -135,7 +135,7 @@ func (a *Agent) resultNudge(name string, input json.RawMessage, out string) stri
 	return ""
 }
 
-func (a *Agent) screenshotNudge(out string) string {
+func (a crew) screenshotNudge(out string) string {
 	switch {
 	case strings.Contains(out, `"problems":[]`):
 		return "\n[runtime note: screenshot saved with 0 runtime problems. Check it yourself first: did the fixes you were given land, and is anything plainly broken (blank or loading canvas, overlap, cut-off text, wrong framing)? Fix those yourself. Call brother (and council) with this PNG only when you believe it meets CONTRACT.md, or when you are stuck on a taste or direction call.]"
@@ -146,7 +146,7 @@ func (a *Agent) screenshotNudge(out string) string {
 	}
 }
 
-func (a *Agent) shellNudge(input json.RawMessage, out string) string {
+func (a crew) shellNudge(input json.RawMessage, out string) string {
 	if a.delegateDue(out) {
 		return "\n[runtime note: your own edits have failed the check twice, so this logic is past your limit. Call delegate_file now for the file that holds it (or brother if the bug spans multiple files), with this failing output in notes. Do not try a third fix first.]"
 	}
@@ -166,7 +166,7 @@ func (a *Agent) shellNudge(input json.RawMessage, out string) string {
 	return ""
 }
 
-func (a *Agent) reviewNudge(name, out string) string {
+func (a crew) reviewNudge(name, out string) string {
 	note := ""
 	if isCouncilTool(name) {
 		if n := a.councilCount() + 1; n >= 2 {

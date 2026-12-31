@@ -9,10 +9,7 @@ import (
 )
 
 type Agent struct {
-	watch     runWatch // expectations for the current run; see expect.go
-	brotherMu sync.Mutex
-	brother   *pendingBrother // the run's spec call, answered in the background
-	misses    []string
+	crewState crewState // the workflow's own; reach it through crew()
 
 	memory        *MemoryStore // long-term memory track; nil when off or empty
 	memoryProject string
@@ -57,7 +54,6 @@ type Agent struct {
 	// usageMu guards the session's usage totals, which concurrent explore
 	// calls add to.
 	usageMu sync.Mutex
-	run     runSpend // spend at the start of the current request; see brother.go
 
 	// Cancels the currently in-flight chat call; set by chat(), cleared after.
 	turnCancel atomic.Pointer[context.CancelFunc]
@@ -106,7 +102,6 @@ type Agent struct {
 	// One-shot note appended as a user message to the next request, for when
 	// the last message is the assistant's own answer; see goalTurnNote.
 	turnNote  string
-	ideal     string    // pinned ideal from brother's last ideal check, this run
 	turnStart time.Time // wall-clock start of the current Step
 	turnStep  int       // 1-based LLM call count in the current Step
 }

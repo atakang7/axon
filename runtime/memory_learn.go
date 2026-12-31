@@ -17,7 +17,7 @@ import (
 
 const learnPrompt = "The run is over. From this run only, write at most 5 durable lessons that should change how a FUTURE, different task is done (a mistake to avoid, a rule that worked, a quality bar that mattered). No details of this task, no praise. One per line, exactly: kind | key | lesson\nkind is rule or lesson; key is 2-4 kebab-case words; lesson is one sentence under 40 words. If nothing is worth keeping, answer NONE."
 
-func (a *Agent) brotherTool() string {
+func (a crew) brotherTool() string {
 	for _, t := range a.tools {
 		if isBrotherTool(t.Name) {
 			return t.Name
@@ -50,7 +50,7 @@ func parseLessons(reply string) []MemoryRecord {
 
 // learn asks the brother for the run's lessons and stores them. It returns
 // how many were stored.
-func (a *Agent) learn(ctx context.Context) int {
+func (a crew) learn(ctx context.Context) int {
 	name := a.brotherTool()
 	if a.memory == nil || name == "" || !a.session.verification().wrote {
 		return 0
@@ -62,9 +62,7 @@ func (a *Agent) learn(ctx context.Context) int {
 		prompt += "\n\nThe runtime measured these misses in this run. Turn each into a rule that prevents it next time:\n- " + strings.Join(a.misses, "\n- ")
 	}
 	args, _ := json.Marshal(map[string]any{"prompt": prompt})
-	var tc ToolCall
-	tc.ID, tc.Function.Name, tc.Function.Arguments = "memory-learn", name, string(args)
-	res := a.runTool(ctx, tc)
+	res := a.runTool(ctx, ownCall(fromMemory, "memory-learn", name, string(args)))
 	if councilUnanswered(res) {
 		return 0
 	}
@@ -132,10 +130,10 @@ var (
 
 // lastVerdict reads the last council result of the open run: +1 pass, -1
 // fail, 0 none. Any failed check fails the run.
-func (s *Session) lastVerdict() (int, string) {
-	uses := toolUses(s)
+func (s reviewLog) lastVerdict() (int, string) {
+	uses := toolUses(s.Session)
 	start := 0 // an earlier run was judged when it ended
-	if runs := sessionRuns(s); len(runs) > 0 {
+	if runs := sessionRuns(s.Session); len(runs) > 0 {
 		start = runs[len(runs)-1].start
 	}
 	for i := len(s.Messages) - 1; i >= start; i-- {
@@ -156,8 +154,8 @@ func (s *Session) lastVerdict() (int, string) {
 
 // judgeOutcome scores the applied memories by the verdict and saves the
 // run as an episode. It returns the verdict.
-func (a *Agent) judgeOutcome(ctx context.Context) int {
-	v, text := a.session.lastVerdict()
+func (a crew) judgeOutcome(ctx context.Context) int {
+	v, text := a.reviews().lastVerdict()
 	if a.memory == nil || v == 0 {
 		return v
 	}

@@ -21,7 +21,7 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 		return StepResult{}, fmt.Errorf("agent: empty input")
 	}
 	a.resetFocus()
-	if err := a.reviewerReady(ctx); err != nil {
+	if err := a.crew().reviewerReady(ctx); err != nil {
 		return StepResult{}, err
 	}
 
@@ -29,9 +29,7 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 	a.noteTelemetryStepStart(userInput)
 	defer func() { a.noteTelemetryStepEnd("") }()
 	a.emit(ctx, Event{Kind: KindTurnStart})
-	a.watch.reset()
-	a.resetBrother()
-	a.markRunStart()
+	a.crew().startRun()
 	a.nameSession(ctx, userInput)
 	defer a.adoptModelTitle()
 
@@ -45,7 +43,6 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 
 	a.nudge = ""
 	a.turnNote = ""
-	a.ideal = ""
 	a.turnStart = time.Now()
 	a.turnStep = 0
 
@@ -123,13 +120,11 @@ func (a *Agent) interruptible(ctx context.Context) (context.Context, func()) {
 // turn is one user request in progress: what it has done so far, and how
 // often each kind of note already sent the model back to work.
 type turn struct {
-	a       *Agent
-	calls   []ToolCall
-	text    string // the last thing the assistant said
-	routed  bool
-	driftAt int
+	a     *Agent
+	calls []ToolCall
+	text  string // the last thing the assistant said
 
-	echoNotes, textCallNotes, danglingNotes, verifyNotes, reviewNotes int
+	echoNotes, textCallNotes, danglingNotes, verifyNotes int
 }
 
 func (t *turn) result() StepResult {
@@ -148,13 +143,7 @@ func (t *turn) noteBeforeCall(iteration int) {
 		}
 		a.turnNote = note
 	}
-	// The route is chosen once the files are read, so that is when it is
-	// said: in the system prompt alone the model started drafting RFC code
-	// itself in half the runs, and beside the request it outranked it.
-	if !t.routed && a.routeDue() {
-		t.routed = true
-		a.turnNote = joinNotes(a.turnNote, a.routeNoteText())
-	}
+	a.turnNote = joinNotes(a.turnNote, a.crew().noteBeforeCall())
 }
 
 // iterate makes one model call and acts on the reply. done means the turn is
@@ -188,7 +177,7 @@ func (t *turn) iterate(ctx context.Context) (res StepResult, done bool, err erro
 		return t.act(ctx, callCtx, msg.ToolCalls)
 	}
 
-	if t.resumeWithHelp(ctx) || t.askForCheck(ctx) || t.askForReview(ctx) {
+	if a.crew().resumeWithHelp(ctx) || t.askForCheck(ctx) || t.askForReview(ctx) {
 		return StepResult{}, false, nil
 	}
 	end()
@@ -225,36 +214,6 @@ func (t *turn) rejectNonAnswer(ctx context.Context, content string) bool {
 	return true
 }
 
-// resumeWithHelp continues the turn when a delegate or brother it was waiting
-// for has answered. The answer goes into the session history, not into the
-// ephemeral turnNote, which vanishes after one tool call and leaves the model
-// thinking it never came.
-func (t *turn) resumeWithHelp(ctx context.Context) bool {
-	a := t.a
-	if a.delegatePending() {
-		if res := a.delegateResult(ctx, true); res != "" {
-			a.session.Append(Msg{Role: "user", Content: res})
-			a.emit(ctx, Event{Kind: KindInfo, Text: "delegate_file landed; resuming"})
-			return true
-		}
-	}
-	// Work that passed its checks does not wait for a late answer unless this
-	// is a visual/contract run (where passing a non-visual helper test before
-	// brother locks the contract is only pre-brother prep).
-	wait := a.session.verification().state != "verified" || a.session.reviewState().changed ||
-		a.visualRun() || strings.TrimSpace(a.settings.Review.Contract) != ""
-	ans := a.brotherAnswer(ctx, wait)
-	if ans == "" {
-		return false
-	}
-	a.session.Append(Msg{
-		Role:    "user",
-		Content: brotherArrivedNote + "; proceed using it (do not wait again):" + ans,
-	})
-	a.emit(ctx, Event{Kind: KindInfo, Text: "brother answered; resuming with brother's direction"})
-	return true
-}
-
 // askForCheck sends back a turn that changed files nothing has checked. Once
 // per turn, so a change that cannot be checked here cannot trap the turn.
 func (t *turn) askForCheck(ctx context.Context) bool {
@@ -271,63 +230,35 @@ func (t *turn) askForCheck(ctx context.Context) bool {
 	return true
 }
 
-// askForReview sends a visual change back until its reviewers passed it or
-// the rounds are spent; then the outcome is added to the answer.
+// askForReview sends the turn back while its result still needs a review. A
+// review that ended without a pass is added to the answer.
 func (t *turn) askForReview(ctx context.Context) bool {
-	a := t.a
-	if !a.hasCouncil() || a.settings.Goals.DisableNudges {
-		return false
-	}
-	st, hasBrother := a.session.reviewState(), a.brotherTool() != ""
-	if a.councilCount() >= a.councilBudget() {
-		// Council budget is spent (agent.go refuses further council calls);
-		// don't bounce the model for a council call it cannot make.
-		st.judged, st.judgePass = true, true
-	}
-	if st.done(hasBrother) {
-		return false
-	}
-	if t.reviewNotes < max(a.reviewLimit(), reviewRounds) {
-		t.reviewNotes++
-		t.sendBack(ctx, st.nextReviewNote(a.settings.Review.Contract, hasBrother),
-			"visual change not done yet (judges or taste); sending it back for review")
+	note, outcome := t.a.crew().reviewBeforeDone()
+	if note != "" {
+		t.sendBack(ctx, note, "visual change not done yet (judges or taste); sending it back for review")
 		return true
 	}
-	outcome := st.reviewOutcome()
-	t.text = strings.TrimSpace(t.text + "\n\n[" + outcome + "]")
-	a.emit(ctx, Event{Kind: KindInfo, Text: outcome})
+	if outcome != "" {
+		t.text = strings.TrimSpace(t.text + "\n\n[" + outcome + "]")
+		t.a.emit(ctx, Event{Kind: KindInfo, Text: outcome})
+	}
 	return false
 }
 
 // finish ends a turn whose last reply is the answer.
 func (t *turn) finish(ctx context.Context) (StepResult, bool, error) {
 	a := t.a
-	if changed, reviewed := a.session.visualChange(a.settings.Review.Contract); changed && !reviewed && a.settings.Review.Required {
-		return StepResult{Assistant: t.text, Turn: a.session.Turn}, true, errUnreviewed
+	if err := a.crew().mayFinish(); err != nil {
+		return StepResult{Assistant: t.text, Turn: a.session.Turn}, true, err
 	}
 	v := a.session.verification()
 	unverified := v.wrote && v.state != "verified"
 	if unverified {
 		a.emit(ctx, Event{Kind: KindInfo, Text: "turn ended with the change " + v.state})
 	}
-	a.misses = a.watch.misses()
-	if len(a.misses) > 0 {
-		a.emit(ctx, Event{Kind: KindInfo, Text: "expectations missed: " + strings.Join(a.misses, " | ")})
-	}
+	a.crew().endRun(ctx)
 	a.emit(ctx, Event{Kind: KindTurnEnd})
-	// Learn after the turn ends: it asks brother (about a minute in the
-	// 2026-12-09 baseline), and the user already has the answer. Learn from
-	// surprises only: a missed expectation, an unverified change, or a long
-	// run. A clean short run has nothing to teach.
-	if a.memory != nil {
-		a.judgeOutcome(ctx)
-		surprise := len(a.misses) > 0 || unverified || len(t.calls) >= 20
-		if surprise && !a.watch.brotherDown() {
-			if n := a.learn(ctx); n > 0 {
-				a.emit(ctx, Event{Kind: KindInfo, Text: fmt.Sprintf("memory: stored %d lessons from this run", n)})
-			}
-		}
-	}
+	a.crew().learnFromRun(ctx, len(t.calls), unverified)
 	return t.result(), true, nil
 }
 
@@ -356,13 +287,10 @@ func (t *turn) act(ctx, callCtx context.Context, calls []ToolCall) (StepResult, 
 	}
 
 	if callCtx.Err() == nil {
-		if res := a.delegateResult(callCtx, false); res != "" {
-			a.session.Append(Msg{Role: "user", Content: res})
-			a.emit(ctx, Event{Kind: KindInfo, Text: "delegate_file landed"})
-		}
+		a.crew().batchLanded(ctx, callCtx)
 	}
 	if callCtx.Err() == nil {
-		if note := a.driftCheck(callCtx, &t.driftAt); note != "" {
+		if note := a.crew().batchNote(callCtx); note != "" {
 			t.sendBack(ctx, note, oneLine(note, 300))
 		}
 	}
@@ -413,8 +341,8 @@ func (t *turn) runGroup(ctx, groupCtx context.Context, group []ToolCall) error {
 		a.emit(ctx, Event{Kind: KindToolResult, Tool: &ToolEvent{
 			ID: tc.ID, Name: tc.Function.Name, Result: result.Content, BlockID: blockIDs[i],
 		}})
-		if a.settings.Review.Required && isCouncilTool(tc.Function.Name) && councilUnanswered(result) {
-			return errReviewerDown("council answered nothing")
+		if err := a.crew().checkResult(tc.Function.Name, result); err != nil {
+			return err
 		}
 	}
 	return nil
