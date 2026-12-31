@@ -3,6 +3,7 @@ package axon
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -600,6 +601,49 @@ func readStream(ctx context.Context, body io.Reader, stream Stream, cancel conte
 	return out.message(), nil
 }
 
+// streamChunk is one SSE event of a chat completion stream.
+type streamChunk struct {
+	Error   json.RawMessage `json:"error"`
+	Choices []struct {
+		FinishReason string      `json:"finish_reason"`
+		Delta        streamDelta `json:"delta"`
+	} `json:"choices"`
+	Usage *streamUsage `json:"usage"`
+}
+
+type streamDelta struct {
+	Content          string `json:"content"`
+	ReasoningContent string `json:"reasoning_content"`
+	// OpenRouter streams a model's thinking as "reasoning";
+	// reasoning_content is the DeepSeek-native name.
+	Reasoning string           `json:"reasoning"`
+	ToolCalls []streamToolCall `json:"tool_calls"`
+}
+
+type streamToolCall struct {
+	Index    int    `json:"index"`
+	ID       string `json:"id"`
+	Type     string `json:"type"`
+	Function struct {
+		Name      string `json:"name"`
+		Arguments string `json:"arguments"`
+	} `json:"function"`
+}
+
+// streamUsage arrives on the stream's final chunk. Providers disagree on the
+// field names of cached tokens, so all of them are read.
+type streamUsage struct {
+	PromptTokens     int `json:"prompt_tokens"`
+	CompletionTokens int `json:"completion_tokens"`
+	// OpenRouter sends cost as a plain float, not an object.
+	Cost                 float64 `json:"cost"`
+	CacheReadInputTokens int     `json:"cache_read_input_tokens"`
+	PromptCacheHitTokens int     `json:"prompt_cache_hit_tokens"`
+	PromptTokensDetails  struct {
+		CachedTokens int `json:"cached_tokens"`
+	} `json:"prompt_tokens_details"`
+}
+
 // consume applies one SSE line. Anything unparseable is skipped: a malformed
 // keep-alive or comment must not abort an otherwise healthy stream.
 func (r *reply) consume(text string, stream Stream) {
@@ -611,150 +655,92 @@ func (r *reply) consume(text string, stream Stream) {
 		r.complete = true
 		return
 	}
-	if data == "" {
-		return
-	}
-
-	var chunk struct {
-		Error   json.RawMessage `json:"error"`
-		Choices []struct {
-			FinishReason string `json:"finish_reason"`
-			Delta        struct {
-				Content          string `json:"content"`
-				ReasoningContent string `json:"reasoning_content"`
-				// OpenRouter streams a model's thinking as "reasoning";
-				// reasoning_content is the DeepSeek-native name.
-				Reasoning string `json:"reasoning"`
-				ToolCalls []struct {
-					Index    int    `json:"index"`
-					ID       string `json:"id"`
-					Type     string `json:"type"`
-					Function struct {
-						Name      string `json:"name"`
-						Arguments string `json:"arguments"`
-					} `json:"function"`
-				} `json:"tool_calls"`
-			} `json:"delta"`
-		} `json:"choices"`
-
-		// usage arrives on the stream's final chunk, keyed separately from the
-		// per-choice delta. Providers disagree on the field names, so collect
-		// it verbatim and normalize below.
-		Usage *struct {
-			PromptTokens     int `json:"prompt_tokens"`
-			CompletionTokens int `json:"completion_tokens"`
-			// OpenRouter sends cost as a plain float, not an object.
-			Cost                 float64 `json:"cost"`
-			CacheReadInputTokens int     `json:"cache_read_input_tokens"`
-			PromptCacheHitTokens int     `json:"prompt_cache_hit_tokens"`
-			PromptTokensDetails  struct {
-				CachedTokens int `json:"cached_tokens"`
-			} `json:"prompt_tokens_details"`
-		} `json:"usage"`
-	}
-
-	if err := json.Unmarshal([]byte(data), &chunk); err != nil {
+	var chunk streamChunk
+	if data == "" || json.Unmarshal([]byte(data), &chunk) != nil {
 		return
 	}
 	if len(chunk.Error) > 0 && string(chunk.Error) != "null" {
-		detail := string(chunk.Error)
-		if len(detail) > errorBodyLimit {
-			detail = detail[:errorBodyLimit]
-		}
-		r.streamErr = fmt.Errorf("provider stream error: %s", detail)
-		// An error inside a 200 stream carries its real status in "code"
-		// (OpenRouter: 502 provider_unavailable). As an APIError it goes
-		// through the retry policy like any HTTP failure; as a plain error
-		// it ended the session on the first provider hiccup (twice in the
-		// eval of 2026-10-28).
-		var e struct {
-			Code json.Number `json:"code"`
-		}
-		if json.Unmarshal(chunk.Error, &e) == nil {
-			if code, err := e.Code.Int64(); err == nil && code >= 400 {
-				r.streamErr = &APIError{Status: int(code), Body: "provider stream error: " + detail}
-			}
-		}
+		r.streamErr = streamError(chunk.Error)
 		return
 	}
-
-	// usage arrives on the stream's final chunk, often with an empty choices
-	// array. Parse it before the choices-length guard below, or a usage-only
-	// chunk is dropped on the floor and the caller never sees token totals or
-	// cost.
+	// The usage chunk often has an empty choices array, so usage is read
+	// first: otherwise the caller never sees token totals or cost.
 	if chunk.Usage != nil {
-		if chunk.Usage.PromptTokens > 0 {
-			r.usage.PromptTokens = chunk.Usage.PromptTokens
-		}
-		if chunk.Usage.CompletionTokens > 0 {
-			r.usage.CompletionTokens = chunk.Usage.CompletionTokens
-		}
-		if chunk.Usage.Cost > 0 {
-			r.usage.Cost = chunk.Usage.Cost
-		}
-		cached := chunk.Usage.PromptTokensDetails.CachedTokens
-		if cached == 0 {
-			cached = chunk.Usage.CacheReadInputTokens
-		}
-		if cached == 0 {
-			cached = chunk.Usage.PromptCacheHitTokens
-		}
-		if cached > 0 {
-			r.usage.CachedTokens = cached
-		}
+		r.addUsage(*chunk.Usage)
 	}
-
 	if len(chunk.Choices) == 0 {
 		return
 	}
-	if reason := chunk.Choices[0].FinishReason; reason != "" {
+	choice := chunk.Choices[0]
+	if choice.FinishReason != "" {
 		r.complete = true
-		if reason == "length" || reason == "content_filter" {
+		if choice.FinishReason == "length" || choice.FinishReason == "content_filter" {
 			r.truncated = true
 		}
 	}
+	r.addDelta(choice.Delta, stream)
+}
 
-	delta := chunk.Choices[0].Delta
-
-	thinking := delta.ReasoningContent
-	if thinking == "" {
-		thinking = delta.Reasoning
+// streamError is an error sent inside a 200 stream. It carries its real status
+// in "code" (OpenRouter: 502 provider_unavailable). As an APIError it goes
+// through the retry policy like any HTTP failure; as a plain error it ended
+// the session on the first provider hiccup (twice in the eval of 2026-10-28).
+func streamError(raw json.RawMessage) error {
+	detail := string(raw)
+	if len(detail) > errorBodyLimit {
+		detail = detail[:errorBodyLimit]
 	}
-	if thinking != "" {
+	var e struct {
+		Code json.Number `json:"code"`
+	}
+	if json.Unmarshal(raw, &e) == nil {
+		if code, err := e.Code.Int64(); err == nil && code >= 400 {
+			return &APIError{Status: int(code), Body: "provider stream error: " + detail}
+		}
+	}
+	return fmt.Errorf("provider stream error: %s", detail)
+}
+
+func (r *reply) addUsage(u streamUsage) {
+	r.usage.PromptTokens = cmp.Or(max(u.PromptTokens, 0), r.usage.PromptTokens)
+	r.usage.CompletionTokens = cmp.Or(max(u.CompletionTokens, 0), r.usage.CompletionTokens)
+	r.usage.Cost = cmp.Or(max(u.Cost, 0), r.usage.Cost)
+	cached := cmp.Or(u.PromptTokensDetails.CachedTokens, u.CacheReadInputTokens, u.PromptCacheHitTokens)
+	r.usage.CachedTokens = cmp.Or(max(cached, 0), r.usage.CachedTokens)
+}
+
+func (r *reply) addDelta(d streamDelta, stream Stream) {
+	if thinking := cmp.Or(d.ReasoningContent, d.Reasoning); thinking != "" {
 		r.reasoningContent.WriteString(thinking)
 		if stream.Reasoning != nil {
 			stream.Reasoning(thinking)
 		}
 	}
-
-	if delta.Content != "" {
-		r.content.WriteString(delta.Content)
+	if d.Content != "" {
+		r.content.WriteString(d.Content)
 		if stream.Token != nil {
-			stream.Token(delta.Content)
+			stream.Token(d.Content)
 		}
 	}
+	for _, tc := range d.ToolCalls {
+		r.addToolCall(tc, stream)
+	}
+}
 
-	for _, tc := range delta.ToolCalls {
-		meta, seen := r.toolMeta[tc.Index]
-		if !seen {
-			r.toolArgs[tc.Index] = &strings.Builder{}
-		}
-		if tc.ID != "" && meta.ID == "" {
-			meta.ID = tc.ID
-		}
-		if tc.Type != "" && meta.Type == "" {
-			meta.Type = tc.Type
-		}
-		if tc.Function.Name != "" && meta.Function.Name == "" {
-			meta.Function.Name = tc.Function.Name
-		}
-		r.toolMeta[tc.Index] = meta
-
-		r.toolArgs[tc.Index].WriteString(tc.Function.Arguments)
-
-		if stream.ToolArgs != nil && tc.Function.Arguments != "" {
-			stream.ToolArgs(r.toolMeta[tc.Index].Function.Name, tc.Function.Arguments)
-		}
+// addToolCall adds a fragment of a tool call: the first one names it, the
+// rest append to its arguments.
+func (r *reply) addToolCall(tc streamToolCall, stream Stream) {
+	meta, seen := r.toolMeta[tc.Index]
+	if !seen {
+		r.toolArgs[tc.Index] = &strings.Builder{}
+	}
+	meta.ID = cmp.Or(meta.ID, tc.ID)
+	meta.Type = cmp.Or(meta.Type, tc.Type)
+	meta.Function.Name = cmp.Or(meta.Function.Name, tc.Function.Name)
+	r.toolMeta[tc.Index] = meta
+	r.toolArgs[tc.Index].WriteString(tc.Function.Arguments)
+	if stream.ToolArgs != nil && tc.Function.Arguments != "" {
+		stream.ToolArgs(meta.Function.Name, tc.Function.Arguments)
 	}
 }
 

@@ -94,3 +94,27 @@ func hasReasoningLoop(s string) bool {
 	prior := trimmed[:len(trimmed)-reasoningLoopWindow]
 	return strings.Count(prior, needle) >= reasoningLoopMinRepeats
 }
+
+// watch returns s with every delta also seen by the guard.
+func (g *reasoningGuard) watch(s Stream) Stream {
+	reasoning, token, toolArgs := s.Reasoning, s.Token, s.ToolArgs
+	s.Reasoning = func(t string) {
+		g.Add(t)
+		if reasoning != nil {
+			reasoning(t)
+		}
+	}
+	s.Token = func(t string) {
+		g.MarkActed()
+		if token != nil {
+			token(t)
+		}
+	}
+	s.ToolArgs = func(name, delta string) {
+		g.MarkActed()
+		if toolArgs != nil {
+			toolArgs(name, delta)
+		}
+	}
+	return s
+}

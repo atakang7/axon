@@ -1,6 +1,8 @@
 package axon
 
-import "testing"
+import (
+	"testing"
+)
 
 func TestThisMachinesDaemonIsFoundWhereItListens(t *testing.T) {
 	for listen, want := range map[string]string{

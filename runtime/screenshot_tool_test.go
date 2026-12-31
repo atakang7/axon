@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -105,5 +107,44 @@ func skipWithoutChrome(t *testing.T, out string, err error) {
 	}
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestScreenshotToolIsFastOnEveryPageShape(t *testing.T) {
+	hang := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/slow.js" {
+			select {
+			case <-time.After(60 * time.Second):
+			case <-r.Context().Done():
+			}
+			return
+		}
+		w.Write([]byte(`<html><body>hi<script src="/slow.js"></script></body></html>`))
+	}))
+	defer hang.Close()
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "ok.html"), []byte(`<h1>ok</h1>`), 0o644)
+	os.WriteFile(filepath.Join(dir, "bad.html"), []byte(`<img src="nope.png"><script>console.error("boom");undefinedFn()</script>`), 0o644)
+	cases := map[string]string{
+		"ok":          `{"target":"ok.html","wait_ms":100}`,
+		"errors":      `{"target":"bad.html","wait_ms":100}`,
+		"hanging":     `{"target":"` + hang.URL + `/","wait_ms":100}`,
+		"unreachable": `{"target":"http://127.0.0.1:1/","wait_ms":100}`,
+		"missing":     `{"target":"nope.html"}`,
+	}
+	for name, args := range cases {
+		s := time.Now()
+		out, err := ScreenshotTool(dirWS(dir)).Fn(context.Background(), json.RawMessage(args))
+		d := time.Since(s)
+		t.Logf("%-11s %5.1fs err=%v out=%.300s", name, d.Seconds(), err, out)
+		if d > 10*time.Second {
+			t.Errorf("%s took %v; a tool call must stay under 10s or it compounds: %s", name, d, out)
+		}
+		if name != "missing" && err != nil && strings.Contains(err.Error(), "Chrome did not start") {
+			t.Skip(err)
+		}
+		if name != "missing" && err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }

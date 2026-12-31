@@ -23,9 +23,9 @@ At every checkpoint, inspect **all 5 layers** systematically — root-cause the 
 | Layer | Primary Files | What to Audit |
 |---|---|---|
 | **1. Prompts** | `internal/config/prompt.go`, `roles.go`, `delegate.go` | Principled `IF -> THEN` clarity, Talking Contract conciseness, Open Ears to Brother, Ideal-Prediction Delegation, zero conflicting rules or bloat. |
-| **2. Tools & Guards** | `delegate.go`, `team_gate.go`, `tool_write.go`, `tool_exec.go`, `shot.cjs` | Tool batching (`calls_per_reply`), zero wasted turns, `delegate_file` slot reservation & `inFlight` lock, trailing-prose stripping, zero false deadlocks. |
+| **2. Tools & Guards** | `delegate.go`, `review_gate.go`, `tool_write.go`, `tool_exec.go`, `shot.cjs` | Tool batching (`calls_per_reply`), zero wasted turns, `delegate_file` slot reservation & `inFlight` lock, trailing-prose stripping, zero false deadlocks. |
 | **3. Reasoning** | Live trace (`<think>`, tool sequence) | Self-perception & capability awareness (knows when to delegate vs draft solo), zero repeat/crop/edit spirals, zero idle sleeps, low `dup_calls` & `loop_score`. |
-| **4. Brother / Council** | `roles.go`, `brother_async.go`, `loop.go`, `agent.go` | Two-Door framing (Turn-1 Plan/Ideal Lock vs Post-Build Anti-Anchoring Review), zero-token async yield while `brother` thinks, reliable image delivery (1 hero PNG on persistent `brother`; all viewports on fresh-tab `council`). |
+| **4. Brother / Council** | `roles.go`, `brother.go`, `loop.go`, `agent.go` | Two-Door framing (Turn-1 Plan/Ideal Lock vs Post-Build Anti-Anchoring Review), zero-token async yield while `brother` thinks, reliable image delivery (1 hero PNG on persistent `brother`; all viewports on fresh-tab `council`). |
 | **5. Quality & Discernment** | Rendered PNGs (`Pass 1..N`) + `brother`/`council` critiques | Living-object craft vs sterile CG blockout: silhouette accuracy, material response (PBR grain/patina/reflections), physical lighting (no black chrome, no blown-out whites), grounded contact shadows, clean non-overlapping HUD. |
 
 ---
@@ -80,8 +80,8 @@ These invariants were discovered through live failures and verified by A/B runs:
 4. **Single-Flight `delegate_file` Lock (`delegate.go`):** Enforce `atomic.Bool` `inFlight` guard so parallel `delegate_file` calls in one reply never collide on `brother`'s single ChatGPT Web tab.
 5. **Zero Trailing-Prose Leakage (`delegate.go`):** Instruct `brother` to put brief traps notes *before* the code block (nothing after), and strip trailing English prose sentences (including semicolons and inline identifiers) in `isTrailingProse`.
 6. **Persistent-Thread Single-PNG Upload Cap (`roles.go`):** Once `brother` has seen an image in its persistent ChatGPT Web thread (`brotherSawImage()`), send **at most 1 fresh desktop hero PNG** on Round 2+ so ChatGPT Web's multi-file uploader never drops new renders; `council` (fresh tabs) still receives all viewports.
-7. **Two-Door Brother Routing (`roles.go`):** Pre-write images (e.g., Turn-1 `reference.png`) route to `brotherPlanRole`; post-build screenshots route to `brotherReviewRole`. Reference images never trigger `team_gate.go` self-review deadlocks.
-8. **Zero-Token Async Brother Yield (`loop.go`, `brother_async.go`):** Visual/contract runs always wait cleanly for in-flight `brother` without burning LLM turns or bash sleeps.
+7. **Two-Door Brother Routing (`roles.go`):** Pre-write images (e.g., Turn-1 `reference.png`) route to `brotherPlanRole`; post-build screenshots route to `brotherReviewRole`. Reference images never trigger `review_gate.go` self-review deadlocks.
+8. **Zero-Token Async Brother Yield (`loop.go`, `brother.go`):** Visual/contract runs always wait cleanly for in-flight `brother` without burning LLM turns or bash sleeps.
 9. **Runtime `shot.cjs` Eval Wrapper (`shot.cjs`):** Wrap `eval` expressions with `typeof __v === "function" ? await __v() : await __v` so arrow functions, async functions, IIFEs, and plain expressions all return values cleanly.
 10. **Clean Test Output (`prompt.go`):** Never pipe test commands through `| grep` / `| head` / `| tail` or create throwaway probe test files.
 

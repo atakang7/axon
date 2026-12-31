@@ -2,9 +2,11 @@ package axon
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -61,195 +63,220 @@ type mcpError struct {
 	Message string `json:"message"`
 }
 
-// startMCP spawns the server, completes the handshake, and returns the discovered tools.
+// mcpStartTimeout bounds the handshake and the tool listing.
+const mcpStartTimeout = 15 * time.Second
+
+// startMCP spawns the server, completes the handshake, and returns the
+// discovered tools.
 func startMCP(cfg MCPServer) (*mcpClient, []Tool, error) {
+	client, err := spawnMCP(cfg)
+	if err != nil {
+		return nil, nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), mcpStartTimeout)
+	defer cancel()
+	if err := client.handshake(ctx); err != nil {
+		client.Close()
+		return nil, nil, err
+	}
+	tools, err := client.listTools(ctx)
+	if err != nil {
+		client.Close()
+		return nil, nil, err
+	}
+	return client, tools, nil
+}
+
+func spawnMCP(cfg MCPServer) (*mcpClient, error) {
 	cmd := exec.Command(cfg.Command, cfg.Args...)
 	if cfg.IsolateEnv {
 		cmd.Env = append(cleanSystemEnv(), cfg.Env...)
 	} else if len(cfg.Env) > 0 {
 		cmd.Env = append(cmd.Environ(), cfg.Env...)
 	}
-
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
-		return nil, nil, fmt.Errorf("mcp stdin: %w", err)
+		return nil, fmt.Errorf("mcp stdin: %w", err)
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		return nil, nil, fmt.Errorf("mcp stdout: %w", err)
+		return nil, fmt.Errorf("mcp stdout: %w", err)
 	}
-
-	stderrBuf := node.NewBoundedBuffer(8 << 10)
-	cmd.Stderr = stderrBuf
-
+	stderr := node.NewBoundedBuffer(8 << 10)
+	cmd.Stderr = stderr
 	group, err := startManagedProcess(cmd)
 	if err != nil {
-		return nil, nil, fmt.Errorf("mcp start %q: %w", cfg.Command, err)
+		return nil, fmt.Errorf("mcp start %q: %w", cfg.Command, err)
 	}
-
 	client := &mcpClient{
 		cmd:     cmd,
 		group:   group,
-		stderr:  stderrBuf,
+		stderr:  stderr,
 		name:    cfg.Command,
 		stdin:   stdin,
 		pending: make(map[int64]chan []byte),
 		done:    make(chan struct{}),
 	}
+	go client.readReplies(stdout)
+	return client, nil
+}
 
-	// Read loop
-	go func() {
-		defer close(client.done)
-		sc := bufio.NewScanner(stdout)
-		// MCP payloads can be large (e.g. schemas). Expand buffer up to 10MB.
-		sc.Buffer(make([]byte, 64*1024), 10*1024*1024)
-		for sc.Scan() {
-			var resp mcpResponse
-			line := sc.Bytes()
-			if json.Unmarshal(line, &resp) == nil && resp.ID != 0 {
-				client.pendMu.Lock()
-				ch, ok := client.pending[resp.ID]
-				if ok {
-					delete(client.pending, resp.ID)
-				}
-				client.pendMu.Unlock()
-				if ok {
-					msg := make([]byte, len(line))
-					copy(msg, line)
-					ch <- msg
-				}
-			}
+// readReplies hands each response to the call waiting for it, until the
+// server closes its output.
+func (m *mcpClient) readReplies(stdout io.Reader) {
+	defer close(m.done)
+	sc := bufio.NewScanner(stdout)
+	sc.Buffer(make([]byte, 64*1024), 10*1024*1024) // tool schemas can be large
+	for sc.Scan() {
+		var resp mcpResponse
+		if json.Unmarshal(sc.Bytes(), &resp) != nil || resp.ID == 0 {
+			continue
 		}
-	}()
+		if ch, ok := m.forget(resp.ID); ok {
+			ch <- bytes.Clone(sc.Bytes())
+		}
+	}
+}
 
-	// 1. Initialize Handshake
-	initCtx, initCancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer initCancel()
-	initParams := map[string]any{
+// forget stops waiting for a response and returns the channel it was
+// expected on.
+func (m *mcpClient) forget(id int64) (chan []byte, bool) {
+	m.pendMu.Lock()
+	defer m.pendMu.Unlock()
+	ch, ok := m.pending[id]
+	delete(m.pending, id)
+	return ch, ok
+}
+
+func (m *mcpClient) handshake(ctx context.Context) error {
+	params := map[string]any{
 		"protocolVersion": "2024-11-05",
 		"capabilities":    map[string]any{},
-		"clientInfo": map[string]any{
-			"name":    "axon",
-			"version": "1.0.0",
-		},
+		"clientInfo":      map[string]any{"name": "axon", "version": "1.0.0"},
 	}
-	if _, err := client.callCtx(initCtx, "initialize", initParams); err != nil {
-		client.Close()
-		return nil, nil, fmt.Errorf("mcp initialize: %w", err)
+	if _, err := m.callCtx(ctx, "initialize", params); err != nil {
+		return fmt.Errorf("mcp initialize: %w", err)
 	}
+	// A server that died here fails the next call with its stderr.
+	_ = m.notify("notifications/initialized", nil)
+	return nil
+}
 
-	// 2. Initialized Notification
-	client.notify("notifications/initialized", nil)
-
-	// 3. List Tools
-	rawTools, err := client.callCtx(initCtx, "tools/list", nil)
+// listTools maps the server's tools to axon tools.
+func (m *mcpClient) listTools(ctx context.Context) ([]Tool, error) {
+	raw, err := m.callCtx(ctx, "tools/list", nil)
 	if err != nil {
-		client.Close()
-		return nil, nil, fmt.Errorf("mcp tools/list: %w", err)
+		return nil, fmt.Errorf("mcp tools/list: %w", err)
 	}
-
-	var toolsResp struct {
+	var list struct {
 		Tools []struct {
 			Name        string         `json:"name"`
 			Description string         `json:"description"`
 			InputSchema map[string]any `json:"inputSchema"`
 		} `json:"tools"`
 	}
-	if err := json.Unmarshal(rawTools, &toolsResp); err != nil {
-		client.Close()
-		return nil, nil, fmt.Errorf("mcp parse tools/list: %w", err)
+	if err := json.Unmarshal(raw, &list); err != nil {
+		return nil, fmt.Errorf("mcp parse tools/list: %w", err)
 	}
-
-	// 4. Map to Axon Tools
-	var axonTools []Tool
-	for _, mt := range toolsResp.Tools {
-		// Capture by value for closure
-		toolName := mt.Name
-		schema := mt.InputSchema
+	var tools []Tool
+	for _, t := range list.Tools {
+		schema := t.InputSchema
 		if schema == nil {
 			schema = map[string]any{"type": "object"}
 		}
-		axonTools = append(axonTools, Tool{
-			Name:        toolName,
-			Description: mt.Description,
+		tools = append(tools, Tool{
+			Name:        t.Name,
+			Description: t.Description,
 			Schema:      schema,
 			Fn: func(ctx context.Context, args json.RawMessage) (string, error) {
-				// We must decode args into map[string]any because MCP tools/call
-				// expects the params.arguments object.
-				var argMap map[string]any
-				if len(args) > 0 {
-					if err := json.Unmarshal(args, &argMap); err != nil {
-						return "", fmt.Errorf("invalid json args: %w", err)
-					}
-				}
-				if argMap == nil {
-					argMap = map[string]any{}
-				}
-
-				callParams := map[string]any{
-					"name":      toolName,
-					"arguments": argMap,
-				}
-
-				resRaw, err := client.callCtx(ctx, "tools/call", callParams)
-				if err != nil {
-					return "", err
-				}
-
-				var callResp struct {
-					Content []struct {
-						Type     string `json:"type"`
-						Text     string `json:"text"`
-						Data     string `json:"data"`
-						MimeType string `json:"mimeType"`
-					} `json:"content"`
-					IsError bool `json:"isError"`
-				}
-				if err := json.Unmarshal(resRaw, &callResp); err != nil {
-					return "", fmt.Errorf("invalid mcp result: %w", err)
-				}
-
-				var b strings.Builder
-				for _, c := range callResp.Content {
-					if c.Type == "text" {
-						if b.Len() > 0 {
-							b.WriteString("\n")
-						}
-						b.WriteString(c.Text)
-					} else if c.Type == "image" && c.Data != "" {
-						if raw, err := base64.StdEncoding.DecodeString(c.Data); err == nil {
-							ext := ".png"
-							if strings.Contains(c.MimeType, "jpeg") {
-								ext = ".jpg"
-							} else if strings.Contains(c.MimeType, "webp") {
-								ext = ".webp"
-							}
-							if f, err := os.CreateTemp("", "axon-browser-*"+ext); err == nil {
-								outPath := f.Name()
-								_, werr := f.Write(raw)
-								cerr := f.Close()
-								if werr == nil && cerr == nil {
-									if b.Len() > 0 {
-										b.WriteString("\n")
-									}
-									b.WriteString(screenshotSavedPrefix + outPath + "]")
-								} else {
-									_ = os.Remove(outPath)
-								}
-							}
-						}
-					}
-				}
-
-				if callResp.IsError {
-					return "", fmt.Errorf("mcp tool error: %s", b.String())
-				}
-				return b.String(), nil
+				return m.callTool(ctx, t.Name, args)
 			},
 		})
 	}
+	return tools, nil
+}
 
-	return client, axonTools, nil
+// mcpContent is one part of a tool's result.
+type mcpContent struct {
+	Type     string `json:"type"`
+	Text     string `json:"text"`
+	Data     string `json:"data"`
+	MimeType string `json:"mimeType"`
+}
+
+func (m *mcpClient) callTool(ctx context.Context, name string, args json.RawMessage) (string, error) {
+	// tools/call expects its arguments as an object, never null.
+	arguments := map[string]any{}
+	if len(args) > 0 {
+		if err := json.Unmarshal(args, &arguments); err != nil {
+			return "", fmt.Errorf("invalid json args: %w", err)
+		}
+		if arguments == nil {
+			arguments = map[string]any{}
+		}
+	}
+	raw, err := m.callCtx(ctx, "tools/call", map[string]any{"name": name, "arguments": arguments})
+	if err != nil {
+		return "", err
+	}
+	var result struct {
+		Content []mcpContent `json:"content"`
+		IsError bool         `json:"isError"`
+	}
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return "", fmt.Errorf("invalid mcp result: %w", err)
+	}
+	text := mcpText(result.Content)
+	if result.IsError {
+		return "", fmt.Errorf("mcp tool error: %s", text)
+	}
+	return text, nil
+}
+
+// mcpText joins a result's parts. An image is saved to a temporary file
+// and named; one that cannot be saved is left out.
+func mcpText(content []mcpContent) string {
+	var b strings.Builder
+	line := func(s string) {
+		if b.Len() > 0 {
+			b.WriteString("\n")
+		}
+		b.WriteString(s)
+	}
+	for _, c := range content {
+		switch {
+		case c.Type == "text":
+			line(c.Text)
+		case c.Type == "image" && c.Data != "":
+			if path, err := saveMCPImage(c); err == nil {
+				line(screenshotSavedPrefix + path + "]")
+			}
+		}
+	}
+	return b.String()
+}
+
+func saveMCPImage(c mcpContent) (string, error) {
+	raw, err := base64.StdEncoding.DecodeString(c.Data)
+	if err != nil {
+		return "", err
+	}
+	ext := ".png"
+	if strings.Contains(c.MimeType, "jpeg") {
+		ext = ".jpg"
+	} else if strings.Contains(c.MimeType, "webp") {
+		ext = ".webp"
+	}
+	f, err := os.CreateTemp("", "axon-browser-*"+ext)
+	if err != nil {
+		return "", err
+	}
+	_, err = f.Write(raw)
+	if err := errors.Join(err, f.Close()); err != nil {
+		_ = os.Remove(f.Name())
+		return "", err
+	}
+	return f.Name(), nil
 }
 
 // callCtx sends a JSON-RPC request and waits for the response, returning
@@ -264,9 +291,7 @@ func (m *mcpClient) callCtx(ctx context.Context, method string, params any) (jso
 	m.pendMu.Unlock()
 
 	if err := m.send(req); err != nil {
-		m.pendMu.Lock()
-		delete(m.pending, id)
-		m.pendMu.Unlock()
+		m.forget(id)
 		return nil, err
 	}
 
@@ -274,9 +299,7 @@ func (m *mcpClient) callCtx(ctx context.Context, method string, params any) (jso
 	select {
 	case respBytes = <-ch:
 	case <-m.done:
-		m.pendMu.Lock()
-		delete(m.pending, id)
-		m.pendMu.Unlock()
+		m.forget(id)
 		if m.stderr != nil {
 			if msg := strings.TrimSpace(m.stderr.String()); msg != "" {
 				return nil, fmt.Errorf("mcp server %q exited before responding to %s (stderr: %s)", m.name, method, msg)
@@ -284,9 +307,7 @@ func (m *mcpClient) callCtx(ctx context.Context, method string, params any) (jso
 		}
 		return nil, fmt.Errorf("mcp server %q exited before responding to %s", m.name, method)
 	case <-ctx.Done():
-		m.pendMu.Lock()
-		delete(m.pending, id)
-		m.pendMu.Unlock()
+		m.forget(id)
 		return nil, fmt.Errorf("mcp %s cancelled: %w", method, ctx.Err())
 	}
 

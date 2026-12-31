@@ -2,6 +2,9 @@ package axon
 
 import (
 	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -64,6 +67,101 @@ func TestCouncilUnanswered(t *testing.T) {
 	} {
 		if got := councilUnanswered(c.m); got != c.want {
 			t.Errorf("%q: got %v", c.m.Content, got)
+		}
+	}
+}
+
+func gateAgent(msgs ...Msg) *Agent {
+	return &Agent{tools: []Tool{{Name: "brother"}, {Name: "council"}, {Name: "write_file"}, {Name: "bash"}},
+		session: &Session{Messages: msgs}}
+}
+
+func gcall(id, name, args string) Msg {
+	var tc ToolCall
+	tc.ID, tc.Function.Name, tc.Function.Arguments = id, name, args
+	return Msg{Role: "assistant", ToolCalls: []ToolCall{tc}}
+}
+
+func gresult(id, out string) Msg { return Msg{Role: "tool", ToolCallID: id, Content: out} }
+
+func TestRouteCouncilAutoAttachesPendingShot(t *testing.T) {
+	tmp := t.TempDir()
+	png := filepath.Join(tmp, "desktop.png")
+	if err := os.WriteFile(png, []byte("png"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	user := Msg{Role: "user", Content: "build ui"}
+	ag := gateAgent(
+		user,
+		gcall("b", "brother", `{}`), gresult("b", "plan"),
+		gcall("s", "screenshot", `{}`), gresult("s", "[screenshot saved to "+png+"]\n{\"problems\":[]}"),
+	)
+	out := ag.routeCouncil("council", json.RawMessage(`{"prompt":"check autopilot"}`))
+	if !strings.Contains(string(out), filepath.Base(png)) {
+		t.Fatalf("expected pending screenshot to be auto-attached, got %s", string(out))
+	}
+	var args map[string]any
+	if err := json.Unmarshal(out, &args); err != nil {
+		t.Fatal(err)
+	}
+	if !sentImage(args) {
+		t.Fatalf("expected sentImage(args) to be true after auto-attach: %s", string(out))
+	}
+	// Hallucinated/missing image path should be replaced with the real pending screenshot.
+	out2 := ag.routeCouncil("council", json.RawMessage(`{"prompt":"check","artifacts":["C:\\does-not-exist\\fake.png"]}`))
+	if strings.Contains(string(out2), "fake.png") || !strings.Contains(string(out2), filepath.Base(png)) {
+		t.Fatalf("expected missing image path to be replaced with real pending shot, got %s", string(out2))
+	}
+}
+
+func TestCouncilCallAlwaysCarriesContract(t *testing.T) {
+	a := &Agent{session: &Session{Cwd: "/w"}}
+	a.settings.Review.Contract = "CONTRACT.md"
+	out := string(a.attachContract("mentor__council", json.RawMessage(`{"prompt":"x","artifacts":["a.png"]}`)))
+	if !strings.Contains(out, "CONTRACT.md") || !strings.Contains(out, "a.png") {
+		t.Fatalf("contract not attached: %s", out)
+	}
+	same := `{"artifacts":["CONTRACT.md"]}`
+	if string(a.attachContract("mentor__council", json.RawMessage(same))) != same {
+		t.Fatal("contract attached twice")
+	}
+	if string(a.attachContract("write", json.RawMessage(same))) != same {
+		t.Fatal("non-council call changed")
+	}
+}
+
+func TestBrotherReviewCarriesContractWithoutConfig(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "CONTRACT.md"), []byte("ideal"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a := &Agent{session: &Session{Cwd: dir}}
+	out := string(a.attachContract("mentor__brother", json.RawMessage(`{"prompt":"review","artifacts":["shot.png"]}`)))
+	if !strings.Contains(out, "CONTRACT.md") || !strings.Contains(out, "shot.png") {
+		t.Fatalf("screenshot review lost the contract: %s", out)
+	}
+	none := `{"prompt":"x"}`
+	if string((&Agent{session: &Session{Cwd: t.TempDir()}}).attachContract("mentor__brother", json.RawMessage(none))) != none {
+		t.Fatal("attached a contract that does not exist")
+	}
+}
+
+func TestBrotherPromptCarriesRunLedger(t *testing.T) {
+	b := newRunBuilder(t)
+	b.user("build a page")
+	a := &Agent{session: b.s}
+	a.markRunStart()
+	a.session.Requests += 7
+	a.session.Cost += 0.42
+	out := a.attachLedger(json.RawMessage(`{"prompt":"review this"}`))
+	var args map[string]any
+	if err := json.Unmarshal(out, &args); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := args["prompt"].(string)
+	for _, want := range []string{"[run ledger]", "7 model steps", "$0.42", "STOP", "review this"} {
+		if !strings.Contains(p, want) {
+			t.Errorf("ledger prompt lacks %q: %s", want, p)
 		}
 	}
 }

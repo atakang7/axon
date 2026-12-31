@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -85,9 +86,32 @@ func (a *Agent) withDelegate(tools []Tool) []Tool {
 	return append(tools, a.delegateTool(*brother, *write))
 }
 
+// delegator is the delegate_file tool: it asks brother for a file in the
+// background and saves the answer.
+type delegator struct {
+	a        *Agent
+	brother  Tool
+	write    Tool
+	timedOut map[string]bool // files brother did not finish in time
+	inFlight atomic.Bool     // brother is writing, or his file has not landed
+}
+
+// delegateRequest is one call's arguments.
+type delegateRequest struct {
+	Path       string   `json:"path"`
+	ExtraPaths []string `json:"extra_paths"`
+	Test       string   `json:"test_path"`
+	Context    []string `json:"context_files"`
+	Notes      string   `json:"notes"`
+}
+
+// targets are the source files to write, in the order brother sends them.
+func (r delegateRequest) targets() []string {
+	return append([]string{r.Path}, r.ExtraPaths...)
+}
+
 func (a *Agent) delegateTool(brother, write Tool) Tool {
-	timedOut := map[string]bool{}
-	var inFlight atomic.Bool
+	d := &delegator{a: a, brother: brother, write: write, timedOut: map[string]bool{}}
 	return Tool{
 		Name:        toolDelegate,
 		Description: delegateDescription,
@@ -98,215 +122,259 @@ func (a *Agent) delegateTool(brother, write Tool) Tool {
 			"context_files": arr(strSchema("Paths of existing files brother must see (callers, tests, sibling modules, or reference images like reference.png). Text files are embedded automatically; image paths are attached visually as artifacts.")),
 			"notes":         strSchema("Only verified repo facts (callers, interfaces, exact failing output). Never invent or override spec/domain rules — brother sees the verbatim request."),
 		}, []string{"path"}),
-		Fn: func(ctx context.Context, raw json.RawMessage) (string, error) {
-			var p struct {
-				Path       string   `json:"path"`
-				ExtraPaths []string `json:"extra_paths"`
-				Test       string   `json:"test_path"`
-				Context    []string `json:"context_files"`
-				Notes      string   `json:"notes"`
-			}
-			if err := json.Unmarshal(raw, &p); err != nil {
-				return "", err
-			}
-			if strings.TrimSpace(p.Path) == "" {
-				return "", fmt.Errorf("path is required")
-			}
-			if testName.MatchString(filepath.Base(p.Path)) {
-				return "", fmt.Errorf("%s is a test file: write tests yourself, or name the file under test in path and this one in test_path", p.Path)
-			}
-			// Guard against asking brother to rewrite huge existing files (>400 lines)
-			// whole — ChatGPT Web hits output-token/time limits on 1,000+ line rewrites.
-			// For large existing files, ask brother for the exact root cause / minimal
-			// diff and apply it locally with edit.
-			const maxExistingDelegateLines = 450
-			for _, checkPath := range []string{p.Path, p.Test} {
-				if strings.TrimSpace(checkPath) == "" {
-					continue
-				}
-				if data, err := os.ReadFile(a.session.ResolvePath(checkPath)); err == nil {
-					if lines := strings.Count(string(data), "\n") + 1; lines > maxExistingDelegateLines {
-						return "", fmt.Errorf("refused: %s already has %d lines (max %d for full-file delegate_file rewrite on ChatGPT Web). Call brother for the exact root cause or minimal surgical diff, then apply the small change yourself with edit", checkPath, lines, maxExistingDelegateLines)
-					}
-				}
-			}
-			var extras []string
-			visualTarget := a.visualRun() || heroVisualName.MatchString(filepath.Base(p.Path))
-			if !visualTarget {
-				for _, ep := range p.ExtraPaths {
-					ep = strings.TrimSpace(ep)
-					if ep != "" && ep != p.Path && ep != p.Test && len(extras) < 1 {
-						extras = append(extras, ep)
-					}
-				}
-			}
-			if a.watch.brotherDown() {
-				return "", fmt.Errorf("brother is down this run; write %s yourself", p.Path)
-			}
-			budget := delegateBudget
-			if a.visualRun() || a.settings.Review.Contract != "" {
-				budget = visualDelegateBudget
-			}
-			if a.judgeCount(func(n string) bool { return n == toolDelegate }) >= budget {
-				return "", fmt.Errorf("brother already wrote %d files this run; make the remaining change yourself with edit", budget)
-			}
-			// On visual/3D runs, pure unit-testable state/math helpers
-			// (which pass a real unit-test test_path like *.test.js / test_*.py)
-			// must be written solo in ~15s so delegate_file stays focused on
-			// hero visual/3D modules. Never apply this guard to pure backend
-			// coding tasks just because CONTRACT.md is enabled.
-			if visualTarget && strings.TrimSpace(p.Test) != "" {
-				if testName.MatchString(filepath.Base(p.Test)) && !heroVisualName.MatchString(filepath.Base(p.Path)) {
-					return "", fmt.Errorf("refused: on visual/3D tasks, write pure testable state/math helpers (%s + %s) solo in ~15s and reserve both delegate_file slots for the hero visual/3D scene module (Pass 1 build + Pass 2 polish). If %s IS the hero visual/3D module, re-call delegate_file with test_path omitted", p.Path, p.Test, p.Path)
-				}
-				p.Test = ""
-			}
-			if timedOut[p.Path] {
-				return "", fmt.Errorf("delegate_file already timed out on %s; do NOT retry the same oversized file — split into a smaller module or write %s yourself and review with council + brother", p.Path, p.Path)
-			}
-			if inFlight.Load() || a.delegatePending() {
-				return "", fmt.Errorf("refused: brother is still writing the previous delegate_file in the background (one brother tab). Write the independent files now; its result is added after your next reply")
-			}
-			if a.brotherInFlight(true) {
-				return "", fmt.Errorf("brother is already answering your earlier question in the background; do independent prep work now (e.g. write CONTRACT.md or non-visual scaffolding) and call delegate_file once [brother answered] arrives so its guidance informs the code (batch up to 3 coupled core files via extra_paths)")
-			}
-			a.waitBrotherPending(ctx)
-			var textContext []string
-			var imgArtifacts []any
-			seenImg := map[string]bool{}
-			for _, cf := range p.Context {
-				if isImagePath(cf) {
-					abs := a.session.ResolvePath(cf)
-					if fileExists(abs) && !seenImg[abs] {
-						seenImg[abs] = true
-						imgArtifacts = append(imgArtifacts, abs)
-					}
-					continue
-				}
-				textContext = append(textContext, cf)
-			}
-			// Auto-attach a repo-root reference image ONLY if brother has not
-			// already seen an image in this persistent thread (avoids adding
-			// 15-25s of redundant image upload latency near the 165s timeout).
-			if len(imgArtifacts) == 0 && (a.visualRun() || a.settings.Review.Contract != "") && !a.brotherSawImage() {
-				for _, ref := range []string{"reference.png", "reference.jpg", "reference.jpeg", "reference.webp"} {
-					abs := a.session.ResolvePath(ref)
-					if fileExists(abs) {
-						imgArtifacts = append(imgArtifacts, abs)
-						break
-					}
-				}
-			}
-			askMap := map[string]any{"prompt": a.delegatePrompt(p.Path, extras, p.Test, textContext, p.Notes)}
-			if len(imgArtifacts) > 0 {
-				askMap["artifacts"] = imgArtifacts
-			}
-			ask, _ := json.Marshal(askMap)
-			// Brother takes minutes on a hero file. The call runs in the
-			// background and the model writes the independent files meanwhile;
-			// the files land and the result is added after its next reply.
-			spec := a.brotherAnswer(ctx, false) // deliver an answered spec before its slot is reused
-			bctx := context.WithoutCancel(ctx)
-			path, test := p.Path, p.Test
-			land := func(fctx context.Context, reply string, failed bool) (string, error) {
-				return a.landDelegate(fctx, write, timedOut, path, extras, test, reply, failed)
-			}
-			inFlight.Store(true)
-			a.startDelegate(func() (string, error) {
-				cctx, cancel := context.WithTimeout(bctx, delegateTimeout)
-				defer cancel()
-				return brother.Fn(cctx, ask)
-			}, func(fctx context.Context, reply string, failed bool) string {
-				defer inFlight.Store(false)
-				out, err := land(fctx, reply, failed)
-				if err != nil {
-					return err.Error()
-				}
-				return out
-			})
-			return fmt.Sprintf("brother is writing %s in the background (2-5 min). Do NOT write or edit %s yourself. Now write the other files the request needs that do not depend on its internals (page, styles, wiring, docs, small helpers) in one batched reply; its exports will match the names the request and CONTRACT.md give. When it lands, its result is added after your next reply.%s", strings.Join(append([]string{p.Path}, extras...), ", "), p.Path, spec), nil
-		},
+		Fn: d.run,
 	}
 }
 
-// landDelegate saves brother's delegate_file reply.
-func (a *Agent) landDelegate(ctx context.Context, write Tool, timedOut map[string]bool, path string, extras []string, test, reply string, failed bool) (string, error) {
-	p := struct {
-		Path string
-		Test string
-	}{path, test}
-	{
-		{
-			if failed {
-				if strings.Contains(reply, "context deadline exceeded") {
-					timedOut[p.Path] = true
-				}
-				return "", fmt.Errorf("brother did not answer (%s); write %s yourself", reply, p.Path)
-			}
-			blocks, rest := codeBlocks(reply)
-			targets := append([]string{p.Path}, extras...)
-			wctx := withAllowShrink(ctx)
-			if len(extras) > 0 {
-				if len(blocks) < len(targets) {
-					return "", fmt.Errorf("brother sent %d code block(s) for %d requested files (%s); write remaining files yourself. Reply: %s", len(blocks), len(targets), strings.Join(targets, ", "), short(reply, 600))
-				}
-				var outs []string
-				for i, tp := range targets {
-					in, _ := json.Marshal(map[string]string{"path": tp, "content": blocks[i]})
-					ictx := wctx
-					if i < len(targets)-1 || (p.Test != "" && len(blocks) > len(targets)) {
-						ictx = withDeferCheck(wctx)
-					}
-					res, err := write.Fn(ictx, in)
-					if err != nil {
-						return "", fmt.Errorf("writing %s: %w", tp, err)
-					}
-					outs = append(outs, fmt.Sprintf("brother wrote %s (%d lines).\n%s%s", tp, strings.Count(blocks[i], "\n"), res, exportSummary(blocks[i])))
-				}
-				left := "put one test per behaviour the request names into the project's test file, do whatever else the request asks (docs, callers), run the tests once, report."
-				if p.Test != "" && len(blocks) > len(targets) {
-					testCode := blocks[len(targets)]
-					in, _ := json.Marshal(map[string]string{"path": p.Test, "content": testCode})
-					tested, err := write.Fn(wctx, in)
-					if err != nil {
-						return "", fmt.Errorf("%s written, but tests %s failed: %w", strings.Join(targets, ", "), p.Test, err)
-					}
-					outs = append(outs, fmt.Sprintf("brother wrote its tests, %s (%d lines).\n%s", p.Test, strings.Count(testCode, "\n"), tested))
-					left = "run the tests ONCE; if they pass, do NOT read or edit brother's files — only wire any callers/exports or docs the request names, then report."
-				}
-				return fmt.Sprintf("%s\nBrother's notes: %s\nHe is stronger than you at this logic, so do not re-read, review, research or cross-check it, and do not ask council about it (if a later delegate_file needs its exports, pass its path in context_files — brother sees it automatically). Left to do: %s Fix a small miss with edit; for a deeper one call delegate_file again with the failing output in notes.", strings.Join(outs, "\n"), short(brotherSentence(rest), 600), left), nil
-			}
-			code, test := "", ""
-			if p.Test != "" && len(blocks) >= 2 {
-				code, test = blocks[0], blocks[1]
-			} else {
-				for _, b := range blocks { // a stray snippet is shorter than the file
-					if len(b) > len(code) {
-						code = b
-					}
-				}
-			}
-			if code == "" {
-				return "", fmt.Errorf("brother sent no code, so nothing was written. Write %s yourself. The reply: %s", p.Path, short(reply, 600))
-			}
-			in, _ := json.Marshal(map[string]string{"path": p.Path, "content": code})
-			out, err := write.Fn(wctx, in)
-			if err != nil {
-				return "", err
-			}
-			left := "put one test per behaviour the request names into the project's test file, do whatever else the request asks (docs, callers), run the tests once, report."
-			if test != "" {
-				in, _ := json.Marshal(map[string]string{"path": p.Test, "content": test})
-				tested, err := write.Fn(wctx, in)
-				if err != nil {
-					return "", fmt.Errorf("%s is written, but its tests are not: %w", p.Path, err)
-				}
-				out += fmt.Sprintf("\nbrother wrote its tests, %s (%d lines).\n%s", p.Test, strings.Count(test, "\n"), tested)
-				left = fmt.Sprintf("run the tests ONCE; if they pass, do NOT read or edit %s — only wire any callers/exports or docs the request names, then report.", p.Path)
-			}
-			return fmt.Sprintf("brother wrote %s (%d lines).\n%s%s\nBrother's notes: %s\nHe is stronger than you at this logic, so do not re-read, review, research or cross-check it, and do not ask council about it. Left to do: %s Fix a small miss with edit; for a deeper one call delegate_file again with the failing output in notes.", p.Path, strings.Count(code, "\n"), out, exportSummary(code), short(brotherSentence(rest), 600), left), nil
+func (d *delegator) run(ctx context.Context, raw json.RawMessage) (string, error) {
+	var req delegateRequest
+	if err := json.Unmarshal(raw, &req); err != nil {
+		return "", err
+	}
+	if err := d.checkFiles(req); err != nil {
+		return "", err
+	}
+	visual := d.a.visualRun() || heroVisualName.MatchString(filepath.Base(req.Path))
+	req.ExtraPaths = extraTargets(req, visual)
+	if err := d.checkBudget(req); err != nil {
+		return "", err
+	}
+	// On visual/3D runs, pure unit-testable state/math helpers (which pass a
+	// real unit-test test_path like *.test.js / test_*.py) must be written solo
+	// in ~15s so delegate_file stays focused on hero visual/3D modules. Never
+	// apply this guard to pure backend coding tasks just because CONTRACT.md is
+	// enabled.
+	if visual && strings.TrimSpace(req.Test) != "" {
+		if testName.MatchString(filepath.Base(req.Test)) && !heroVisualName.MatchString(filepath.Base(req.Path)) {
+			return "", fmt.Errorf("refused: on visual/3D tasks, write pure testable state/math helpers (%s + %s) solo in ~15s and reserve both delegate_file slots for the hero visual/3D scene module (Pass 1 build + Pass 2 polish). If %s IS the hero visual/3D module, re-call delegate_file with test_path omitted", req.Path, req.Test, req.Path)
+		}
+		req.Test = ""
+	}
+	if err := d.checkBrotherFree(req); err != nil {
+		return "", err
+	}
+	d.a.waitBrotherPending(ctx)
+	ask := d.question(req)
+	spec := d.a.brotherAnswer(ctx, false) // deliver an answered spec before its slot is reused
+	d.start(ctx, req, ask)
+	return fmt.Sprintf("brother is writing %s in the background (2-5 min). Do NOT write or edit %s yourself. Now write the other files the request needs that do not depend on its internals (page, styles, wiring, docs, small helpers) in one batched reply; its exports will match the names the request and CONTRACT.md give. When it lands, its result is added after your next reply.%s", strings.Join(req.targets(), ", "), req.Path, spec), nil
+}
+
+// maxExistingDelegateLines keeps brother from rewriting huge files whole:
+// ChatGPT Web hits output-token and time limits on 1,000+ line rewrites. For
+// those the model asks him for the root cause and applies a small edit itself.
+const maxExistingDelegateLines = 450
+
+// checkFiles refuses files brother should not write whole.
+func (d *delegator) checkFiles(req delegateRequest) error {
+	if strings.TrimSpace(req.Path) == "" {
+		return fmt.Errorf("path is required")
+	}
+	if testName.MatchString(filepath.Base(req.Path)) {
+		return fmt.Errorf("%s is a test file: write tests yourself, or name the file under test in path and this one in test_path", req.Path)
+	}
+	for _, path := range []string{req.Path, req.Test} {
+		if strings.TrimSpace(path) == "" {
+			continue
+		}
+		data, err := os.ReadFile(d.a.session.ResolvePath(path))
+		if err != nil {
+			continue // a new file
+		}
+		if lines := strings.Count(string(data), "\n") + 1; lines > maxExistingDelegateLines {
+			return fmt.Errorf("refused: %s already has %d lines (max %d for full-file delegate_file rewrite on ChatGPT Web). Call brother for the exact root cause or minimal surgical diff, then apply the small change yourself with edit", path, lines, maxExistingDelegateLines)
 		}
 	}
+	return nil
+}
+
+// extraTargets is the one extra file a call may add. A visual module is always
+// written alone, so brother finishes in time.
+func extraTargets(req delegateRequest, visual bool) []string {
+	if visual {
+		return nil
+	}
+	for _, path := range req.ExtraPaths {
+		path = strings.TrimSpace(path)
+		if path != "" && path != req.Path && path != req.Test {
+			return []string{path}
+		}
+	}
+	return nil
+}
+
+// checkBudget refuses when brother is down or has written enough this run.
+func (d *delegator) checkBudget(req delegateRequest) error {
+	if d.a.watch.brotherDown() {
+		return fmt.Errorf("brother is down this run; write %s yourself", req.Path)
+	}
+	budget := delegateBudget
+	if d.wantsPicture() {
+		budget = visualDelegateBudget
+	}
+	if d.a.judgeCount(func(n string) bool { return n == toolDelegate }) >= budget {
+		return fmt.Errorf("brother already wrote %d files this run; make the remaining change yourself with edit", budget)
+	}
+	return nil
+}
+
+// checkBrotherFree refuses while brother is busy: he has one chat tab.
+func (d *delegator) checkBrotherFree(req delegateRequest) error {
+	if d.timedOut[req.Path] {
+		return fmt.Errorf("delegate_file already timed out on %s; do NOT retry the same oversized file — split into a smaller module or write %s yourself and review with council + brother", req.Path, req.Path)
+	}
+	if d.inFlight.Load() || d.a.delegatePending() {
+		return fmt.Errorf("refused: brother is still writing the previous delegate_file in the background (one brother tab). Write the independent files now; its result is added after your next reply")
+	}
+	if d.a.brotherInFlight(true) {
+		return fmt.Errorf("brother is already answering your earlier question in the background; do independent prep work now (e.g. write CONTRACT.md or non-visual scaffolding) and call delegate_file once [brother answered] arrives so its guidance informs the code (batch up to 3 coupled core files via extra_paths)")
+	}
+	return nil
+}
+
+// wantsPicture reports a run judged by its look: a visual one, or one with a
+// contract.
+func (d *delegator) wantsPicture() bool {
+	return d.a.visualRun() || d.a.settings.Review.Contract != ""
+}
+
+// question is brother's prompt, with the text context embedded and the images
+// attached.
+func (d *delegator) question(req delegateRequest) json.RawMessage {
+	var text, images []string
+	for _, path := range req.Context {
+		if !isImagePath(path) {
+			text = append(text, path)
+			continue
+		}
+		abs := d.a.session.ResolvePath(path)
+		if fileExists(abs) && !slices.Contains(images, abs) {
+			images = append(images, abs)
+		}
+	}
+	// A reference image in the repo root goes along only if brother has not
+	// already seen an image in this thread: another upload costs 15-25 s.
+	if len(images) == 0 && d.wantsPicture() && !d.a.brotherSawImage() {
+		for _, name := range []string{"reference.png", "reference.jpg", "reference.jpeg", "reference.webp"} {
+			if abs := d.a.session.ResolvePath(name); fileExists(abs) {
+				images = append(images, abs)
+				break
+			}
+		}
+	}
+	args := map[string]any{"prompt": d.a.delegatePrompt(req.Path, req.ExtraPaths, req.Test, text, req.Notes)}
+	if len(images) > 0 {
+		args["artifacts"] = images
+	}
+	ask, _ := json.Marshal(args)
+	return ask
+}
+
+// start asks brother in the background: he takes minutes on a hero file. The
+// model writes the independent files meanwhile; his file lands and the result
+// is added after its next reply.
+func (d *delegator) start(ctx context.Context, req delegateRequest, ask json.RawMessage) {
+	background := context.WithoutCancel(ctx)
+	d.inFlight.Store(true)
+	d.a.startDelegate(func() (string, error) {
+		ctx, cancel := context.WithTimeout(background, delegateTimeout)
+		defer cancel()
+		return d.brother.Fn(ctx, ask)
+	}, func(ctx context.Context, reply string, failed bool) string {
+		defer d.inFlight.Store(false)
+		out, err := d.land(ctx, req, reply, failed)
+		if err != nil {
+			return err.Error()
+		}
+		return out
+	})
+}
+
+const (
+	leftToTest = "put one test per behaviour the request names into the project's test file, do whatever else the request asks (docs, callers), run the tests once, report."
+	leftToWire = "run the tests ONCE; if they pass, do NOT read or edit %s — only wire any callers/exports or docs the request names, then report."
+)
+
+// land saves brother's reply.
+func (d *delegator) land(ctx context.Context, req delegateRequest, reply string, failed bool) (string, error) {
+	if failed {
+		if strings.Contains(reply, "context deadline exceeded") {
+			d.timedOut[req.Path] = true
+		}
+		return "", fmt.Errorf("brother did not answer (%s); write %s yourself", reply, req.Path)
+	}
+	ctx = withAllowShrink(ctx)
+	blocks, rest := codeBlocks(reply)
+	if len(req.ExtraPaths) > 0 {
+		return d.landSeveral(ctx, req, blocks, rest, reply)
+	}
+	return d.landOne(ctx, req, blocks, rest, reply)
+}
+
+func (d *delegator) save(ctx context.Context, path, content string) (string, error) {
+	in, _ := json.Marshal(map[string]string{"path": path, "content": content})
+	return d.write.Fn(ctx, in)
+}
+
+func (d *delegator) landSeveral(ctx context.Context, req delegateRequest, blocks []string, rest, reply string) (string, error) {
+	targets := req.targets()
+	if len(blocks) < len(targets) {
+		return "", fmt.Errorf("brother sent %d code block(s) for %d requested files (%s); write remaining files yourself. Reply: %s", len(blocks), len(targets), strings.Join(targets, ", "), short(reply, 600))
+	}
+	hasTests := req.Test != "" && len(blocks) > len(targets)
+	var saved []string
+	for i, path := range targets {
+		saveCtx := ctx
+		if i < len(targets)-1 || hasTests { // the last file checks them all
+			saveCtx = withDeferCheck(ctx)
+		}
+		out, err := d.save(saveCtx, path, blocks[i])
+		if err != nil {
+			return "", fmt.Errorf("writing %s: %w", path, err)
+		}
+		saved = append(saved, fmt.Sprintf("brother wrote %s (%d lines).\n%s%s", path, strings.Count(blocks[i], "\n"), out, exportSummary(blocks[i])))
+	}
+	left := leftToTest
+	if hasTests {
+		tests := blocks[len(targets)]
+		out, err := d.save(ctx, req.Test, tests)
+		if err != nil {
+			return "", fmt.Errorf("%s written, but tests %s failed: %w", strings.Join(targets, ", "), req.Test, err)
+		}
+		saved = append(saved, fmt.Sprintf("brother wrote its tests, %s (%d lines).\n%s", req.Test, strings.Count(tests, "\n"), out))
+		left = fmt.Sprintf(leftToWire, "brother's files")
+	}
+	return fmt.Sprintf("%s\nBrother's notes: %s\nHe is stronger than you at this logic, so do not re-read, review, research or cross-check it, and do not ask council about it (if a later delegate_file needs its exports, pass its path in context_files — brother sees it automatically). Left to do: %s Fix a small miss with edit; for a deeper one call delegate_file again with the failing output in notes.", strings.Join(saved, "\n"), short(brotherSentence(rest), 600), left), nil
+}
+
+func (d *delegator) landOne(ctx context.Context, req delegateRequest, blocks []string, rest, reply string) (string, error) {
+	code, tests := "", ""
+	if req.Test != "" && len(blocks) >= 2 {
+		code, tests = blocks[0], blocks[1]
+	} else {
+		for _, b := range blocks { // a stray snippet is shorter than the file
+			if len(b) > len(code) {
+				code = b
+			}
+		}
+	}
+	if code == "" {
+		return "", fmt.Errorf("brother sent no code, so nothing was written. Write %s yourself. The reply: %s", req.Path, short(reply, 600))
+	}
+	out, err := d.save(ctx, req.Path, code)
+	if err != nil {
+		return "", err
+	}
+	left := leftToTest
+	if tests != "" {
+		tested, err := d.save(ctx, req.Test, tests)
+		if err != nil {
+			return "", fmt.Errorf("%s is written, but its tests are not: %w", req.Path, err)
+		}
+		out += fmt.Sprintf("\nbrother wrote its tests, %s (%d lines).\n%s", req.Test, strings.Count(tests, "\n"), tested)
+		left = fmt.Sprintf(leftToWire, req.Path)
+	}
+	return fmt.Sprintf("brother wrote %s (%d lines).\n%s%s\nBrother's notes: %s\nHe is stronger than you at this logic, so do not re-read, review, research or cross-check it, and do not ask council about it. Left to do: %s Fix a small miss with edit; for a deeper one call delegate_file again with the failing output in notes.", req.Path, strings.Count(code, "\n"), out, exportSummary(code), short(brotherSentence(rest), 600), left), nil
 }
 
 // delegateDue reports that the model is guessing: this failing check is the

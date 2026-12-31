@@ -1,6 +1,7 @@
 package axon
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -27,7 +28,7 @@ type Agent struct {
 
 	// titleCh delivers the model title computed off the critical path.
 	titleCh chan string
-	// repeats refuses a call that keeps returning the same result; see repeat.go.
+	// repeats refuses a call that keeps returning the same result; see tool_guards.go.
 	repeats repeatGuard
 	// telemetry advertises live WHO/WHAT/HOW/WHY state to the local daemon.
 	telemetry *agentTelemetry
@@ -64,7 +65,7 @@ type Agent struct {
 	// usageMu guards the session's usage totals, which concurrent explore
 	// calls add to.
 	usageMu sync.Mutex
-	run     runSpend // spend at the start of the current request; see ledger.go
+	run     runSpend // spend at the start of the current request; see brother.go
 
 	// Cancels the currently in-flight chat call; set by chat(), cleared after.
 	turnCancel atomic.Pointer[context.CancelFunc]
@@ -277,149 +278,151 @@ func (a *Agent) complete(ctx context.Context, m Model, req Request, usage Stream
 // completeWith is complete under its own retry policy.
 func (a *Agent) completeWith(ctx context.Context, m Model, req Request, usage Stream, quiet bool, policy RetryConfig) (*Msg, error) {
 	req.Stream.Cached, req.Stream.Usage = usage.Cached, usage.Usage
-	emit := func(e Event) {
-		if !quiet {
-			a.emit(ctx, e)
-		}
-	}
 	if policy.MaxAttempts < 1 {
 		policy = DefaultSettings().Retry
 	}
-
-	var lastErr error
-	unusable := 0
-	guardRetries := 0
-	baseMsgs := req.Messages
 	if req.MaxTokens == 0 {
-		effort := req.ReasoningEffort
-		if effort == "" {
-			effort = a.settings.Model.ReasoningEffort
-		}
-		switch effort {
+		switch cmp.Or(req.ReasoningEffort, a.settings.Model.ReasoningEffort) {
 		case "xhigh", "max":
 			req.MaxTokens = max(a.settings.Model.MaxTokens, maxRetryTokens)
 		}
 	}
 
-	skipBackoff := false
+	c := modelCall{a: a, req: req, messages: req.Messages, policy: policy, quiet: quiet}
 	for attempt := range policy.MaxAttempts {
-		if attempt > 0 && !skipBackoff {
-			backoff := backoffFor(attempt, policy.BackoffCap.Std())
-
-			// A 429 with a Retry-After hint carries the server's own
-			// estimate of how long the congestion will last. When that hint
-			// exceeds our computed backoff, trust it — it knows its queue
-			// better than we do. When it's shorter, our tripling policy is
-			// already waiting longer than the server asked, which is fine:
-			// the hint is a minimum, not a cap.
-			if server := retryAfterHint(lastErr); server > backoff {
-				backoff = server
-				if cap := policy.BackoffCap.Std(); cap > 0 && backoff > cap {
-					backoff = cap
-				}
-			}
-
-			emit(Event{Kind: KindInfo, Text: fmt.Sprintf("retry %d/%d in %s", attempt+1, policy.MaxAttempts, backoff)})
-			select {
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			case <-time.After(backoff / retryWaitScale):
+		if attempt > 0 && !c.retryNow {
+			if err := c.backOff(ctx, attempt); err != nil {
+				return nil, err
 			}
 		}
+		c.retryNow = false
 
-		skipBackoff = false
-		attemptCtx, cancelAttempt := context.WithCancel(ctx)
-		attemptReq := req
-		origReasoning := req.Stream.Reasoning
-		origToken := req.Stream.Token
-		origToolArgs := req.Stream.ToolArgs
-		// Soft loop protection: cancel at most twice per turn while stepping
-		// reasoning effort down, then disarm so the guard never halts the agent.
-		var guard *reasoningGuard
-		if guardRetries < 2 {
-			guard = newReasoningGuard(func(string) { cancelAttempt() })
-			attemptReq.Stream.Reasoning = func(t string) {
-				guard.Add(t)
-				if origReasoning != nil {
-					origReasoning(t)
-				}
-			}
-			attemptReq.Stream.Token = func(t string) {
-				guard.MarkActed()
-				if origToken != nil {
-					origToken(t)
-				}
-			}
-			attemptReq.Stream.ToolArgs = func(name, delta string) {
-				guard.MarkActed()
-				if origToolArgs != nil {
-					origToolArgs(name, delta)
-				}
-			}
+		msg, loop, err := c.try(ctx, m)
+		if loop != "" && ctx.Err() == nil {
+			c.retryConcisely(ctx, loop)
+			continue
 		}
-
-		msg, err := m.Complete(attemptCtx, attemptReq)
-		cancelAttempt()
-
-		if guard != nil {
-			if reason := guard.Reason(); reason != "" && ctx.Err() == nil {
-				guardRetries++
-				a.guardTrips++
-				emit(Event{Kind: KindInfo, Text: "reasoning guard: " + reason + " — retrying concisely"})
-				req.Messages = withTurnNote(baseMsgs, reasoningGuardNote)
-				if guardRetries == 1 {
-					req.ReasoningEffort = "medium"
-				} else {
-					req.ReasoningEffort = "low"
-				}
-				skipBackoff = true
-				continue
-			}
-		}
-
 		if err == nil {
-			if reason := unusableReply(msg); reason != "" {
-				unusable++
-				// A reply that is only thinking ran out of output budget
-				// before it answered: the same request fails the same way.
-				// The retry gets twice the budget and a note to act. Seen
-				// 2026-10-28 with MiMo: two identical retries, 860 s, and
-				// a 15-minute task lost.
-				limit := 1
-				if msg != nil && strings.TrimSpace(msg.Reasoning) != "" {
-					reason = "the model spent its whole reply thinking and gave no answer or tool call"
-					req.Messages = withTurnNote(baseMsgs, onlyThoughtNote)
-					req.MaxTokens = min(2*max(req.MaxTokens, a.settings.Model.MaxTokens, DefaultSettings().Model.MaxTokens), maxRetryTokens)
-					switch req.ReasoningEffort {
-					case "", "medium", "high", "xhigh", "max":
-						req.ReasoningEffort = "low"
-					case "low":
-						req.ReasoningEffort = "minimal"
-					}
-					limit = maxThinkingRetries
-					skipBackoff = true
-				}
-				lastErr = errors.New(reason)
-				emit(Event{Kind: KindError, Err: lastErr})
-				if unusable > limit {
-					return nil, lastErr
-				}
-				continue
+			reason := unusableReply(msg)
+			if reason == "" {
+				return msg, nil
 			}
-			return msg, nil
+			if !c.retryUnusable(ctx, msg, reason) {
+				return nil, c.lastErr
+			}
+			continue
 		}
-
 		if ctx.Err() != nil {
 			return nil, err
 		}
-		emit(Event{Kind: KindError, Err: err})
-		lastErr = err
+		c.emit(ctx, Event{Kind: KindError, Err: err})
+		c.lastErr = err
 		if !a.retryable(err) {
 			return nil, err
 		}
 	}
+	return nil, c.lastErr
+}
 
-	return nil, lastErr
+// modelCall is one model answer being fetched, over as many attempts as the
+// retry policy allows.
+type modelCall struct {
+	a        *Agent
+	req      Request
+	messages []Msg // the request's own messages, before any retry note
+	policy   RetryConfig
+	quiet    bool
+
+	lastErr      error
+	retryNow     bool // the next attempt differs from the last, so waiting gains nothing
+	unusable     int
+	guardRetries int
+}
+
+func (c *modelCall) emit(ctx context.Context, e Event) {
+	if !c.quiet {
+		c.a.emit(ctx, e)
+	}
+}
+
+// backOff waits before a repeated attempt.
+func (c *modelCall) backOff(ctx context.Context, attempt int) error {
+	limit := c.policy.BackoffCap.Std()
+	backoff := backoffFor(attempt, limit)
+	// A 429 with a Retry-After hint carries the server's own estimate of how
+	// long the congestion will last. When that hint exceeds our computed
+	// backoff, trust it: it knows its queue better than we do. A shorter hint
+	// is a minimum, which our own wait already meets.
+	if server := retryAfterHint(c.lastErr); server > backoff {
+		backoff = server
+		if limit > 0 {
+			backoff = min(backoff, limit)
+		}
+	}
+	c.emit(ctx, Event{Kind: KindInfo, Text: fmt.Sprintf("retry %d/%d in %s", attempt+1, c.policy.MaxAttempts, backoff)})
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(backoff / retryWaitScale):
+		return nil
+	}
+}
+
+// try makes one attempt. loop is why the reasoning guard cut it short, or "".
+// The guard cancels at most twice per answer while the effort steps down, then
+// disarms, so it never halts the agent.
+func (c *modelCall) try(ctx context.Context, m Model) (msg *Msg, loop string, err error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	if c.guardRetries >= 2 {
+		msg, err = m.Complete(ctx, c.req)
+		return msg, "", err
+	}
+	guard := newReasoningGuard(func(string) { cancel() })
+	req := c.req
+	req.Stream = guard.watch(req.Stream)
+	msg, err = m.Complete(ctx, req)
+	return msg, guard.Reason(), err
+}
+
+// retryConcisely sets up the attempt after a reasoning loop.
+func (c *modelCall) retryConcisely(ctx context.Context, reason string) {
+	c.guardRetries++
+	c.a.guardTrips++
+	c.emit(ctx, Event{Kind: KindInfo, Text: "reasoning guard: " + reason + " — retrying concisely"})
+	c.req.Messages = withTurnNote(c.messages, reasoningGuardNote)
+	c.req.ReasoningEffort = "medium"
+	if c.guardRetries > 1 {
+		c.req.ReasoningEffort = "low"
+	}
+	c.retryNow = true
+}
+
+// retryUnusable sets up the attempt after a reply that is no answer. It is
+// false once such replies used up their retries.
+func (c *modelCall) retryUnusable(ctx context.Context, msg *Msg, reason string) bool {
+	c.unusable++
+	limit := 1
+	// A reply that is only thinking ran out of output budget before it
+	// answered: the same request fails the same way. The retry gets twice the
+	// budget and a note to act. Seen 2026-10-28 with MiMo: two identical
+	// retries, 860 s, and a 15-minute task lost.
+	if msg != nil && strings.TrimSpace(msg.Reasoning) != "" {
+		reason = "the model spent its whole reply thinking and gave no answer or tool call"
+		c.req.Messages = withTurnNote(c.messages, onlyThoughtNote)
+		c.req.MaxTokens = min(2*max(c.req.MaxTokens, c.a.settings.Model.MaxTokens, DefaultSettings().Model.MaxTokens), maxRetryTokens)
+		switch c.req.ReasoningEffort {
+		case "", "medium", "high", "xhigh", "max":
+			c.req.ReasoningEffort = "low"
+		case "low":
+			c.req.ReasoningEffort = "minimal"
+		}
+		limit = maxThinkingRetries
+		c.retryNow = true
+	}
+	c.lastErr = errors.New(reason)
+	c.emit(ctx, Event{Kind: KindError, Err: c.lastErr})
+	return c.unusable <= limit
 }
 
 // maxThinkingRetries bounds retries of replies that were only thinking. An

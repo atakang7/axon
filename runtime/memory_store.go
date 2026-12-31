@@ -43,7 +43,7 @@ type MemoryRecord struct {
 	CreatedAt  int64     `json:"created_at"`
 	Vector     []float32 `json:"v,omitempty"`
 
-	// v2 (see memory_v2.go): what the record is about and when it applies,
+	// v2 (see memory_record.go): what the record is about and when it applies,
 	// which is what lets context assembly load it without being asked.
 	About       []string `json:"about,omitempty"`        // entity ids: project:<name>, user
 	Forms       []string `json:"forms,omitempty"`        // kind name: what the user calls About[0]

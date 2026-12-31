@@ -21,7 +21,7 @@ A rule that the model can miss belongs in a higher layer if it can go there.
 | Know the project | Start from the layout, build and test commands and the authors' instructions | Structure: the workspace brief in the system message (`workspace_brief.go`) |
 | Use what you know | Standard tools, the ones every model is trained on | Structure: `read_file`, `edit`, `write_file`, `bash`, `grep`, `glob`, `todo_write` (`std_tools.go`). No modes, no custom ceremonies |
 | Look before you change | Edit only what was read, as it is now | Structure: `edit`/`write_file` refuse a file not read in the session, or changed since it was read (`fileLedger`) |
-| Look efficiently | Lookups together; never the same text twice | Structure: read-only calls in one reply run in parallel; an identical read returns a pointer (`read_dedup.go`). Prompt: one sentence |
+| Look efficiently | Lookups together; never the same text twice | Structure: read-only calls in one reply run in parallel; an identical read returns a pointer (`tool_guards.go`). Prompt: one sentence |
 | Plan multi-step work | The plan is visible and current | Structure: `todo_write`; the plan is shown at the end of every request. Prompt: one sentence |
 | Change precisely | Smallest correct edit, several in one reply | Structure: exact-match `edit` with uniqueness; every edit reports `check: ok/FAILED` (gofmt + build, JSON, Python, JS) |
 | Prove the change | A check runs after the last change | Rule: a turn that changed files and ran no passing check since gets one note (`verify.go`); the state is shown at the end of every request |

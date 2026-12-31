@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/atakang7/axon/v2/internal/datadir"
 )
 
@@ -66,7 +68,7 @@ type Settings struct {
 	// Review makes the council reviewer a precondition. See review_gate.go.
 	Review ReviewSettings `yaml:"review"`
 
-	// Memory is the long-term memory track. See memory_track.go.
+	// Memory is the long-term memory track. See memory_store.go.
 	Memory MemorySettings `yaml:"memory"`
 
 	// World is the derived index of projects and episodes. See world.go.
@@ -78,7 +80,7 @@ type Settings struct {
 	// Records is where each run's Record goes. See internal/records.
 	Records SinkConfig `yaml:"records"`
 
-	// Routing picks the cheapest provider for the model. See cost_route.go.
+	// Routing picks the cheapest provider for the model. See openrouter.go.
 	Routing RoutingConfig `yaml:"routing"`
 
 	// Voice configures `axon voice` (STT, assistant router, TTS, and voice budget).
@@ -952,4 +954,27 @@ func join(names []string) string {
 	}
 
 	return out
+}
+
+// UnmarshalYAML accepts "model: <name>", the coding agent's short form, as
+// well as the full block.
+func (m *ModelConfig) UnmarshalYAML(node *yaml.Node) error {
+	if node.Kind == yaml.ScalarNode {
+		*m = ModelConfig{Name: strings.TrimSpace(node.Value)}
+		return nil
+	}
+	type plain ModelConfig
+	return decodeStrict(node, (*plain)(m))
+}
+
+// decodeStrict decodes node as the settings decoder would: an unknown key is
+// an error, not a setting that silently does nothing.
+func decodeStrict(node *yaml.Node, out any) error {
+	data, err := yaml.Marshal(node)
+	if err != nil {
+		return err
+	}
+	dec := yaml.NewDecoder(strings.NewReader(string(data)))
+	dec.KnownFields(true)
+	return dec.Decode(out)
 }

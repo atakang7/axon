@@ -38,65 +38,13 @@ func New(cfg Config) (*Agent, error) {
 	shells := NewBackgroundShellsAt(settings.Session.BackgroundLogDir(os.Getpid()))
 	limits := settings.Tools.limits()
 
-	// MCP servers and env discovery start together: each is a process or a
-	// network probe, and in a row they cost their sum.
-	type started struct {
-		client *mcpClient
-		tools  []Tool
-		err    error
+	mcpClients, found, err := startToolSources(cfg.MCPServers, sess.Cwd)
+	if err != nil {
+		return nil, err
 	}
-	starts := make([]started, len(cfg.MCPServers))
-	var envs *Envs
-	var wg sync.WaitGroup
-	for i, mc := range cfg.MCPServers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			c, t, err := startMCP(mc)
-			starts[i] = started{c, t, err}
-		}()
-	}
-	wg.Add(1)
-	go func() { defer wg.Done(); envs = FindEnvs(context.Background(), sess.Cwd) }()
-	wg.Wait()
-	var mcpClients []*mcpClient
-	var startErr error
-	for i, st := range starts {
-		if st.err != nil && startErr == nil {
-			startErr = fmt.Errorf("agent: mcp start %q: %w", cfg.MCPServers[i].Command, st.err)
-		}
-		if st.client != nil {
-			mcpClients = append(mcpClients, st.client)
-		}
-		cfg.Tools = append(cfg.Tools, st.tools...)
-	}
-	if startErr != nil {
-		for _, c := range mcpClients {
-			c.Close()
-		}
-		return nil, startErr
-	}
-
-	// The memory track: injected before the first request, searchable after.
-	var memory *MemoryStore
-	if !settings.Memory.Disable {
-		path := settings.Memory.Path
-		if path == "" {
-			path = DefaultMemoryPath()
-		}
-		if m, err := OpenMemory(path, NewEmbedder(settings)); err == nil {
-			memory = m
-		}
-		_ = memory // memory is off for now: no tool, no injection
-		memory = nil
-	}
-
-	if envs != nil {
-		cfg.Tools = append(cfg.Tools, envs.Tools()...)
-	}
+	cfg.Tools = append(cfg.Tools, found...)
 
 	a := &Agent{
-		memory:          memory,
 		memoryProject:   filepath.Base(sess.Cwd),
 		model:           cfg.Model,
 		session:         sess,
@@ -117,23 +65,10 @@ func New(cfg Config) (*Agent, error) {
 			a.explorers = append(a.explorers, m)
 		}
 	}
-	toolset := a.ownTools()
-	seen := map[string]bool{}
-	for _, t := range toolset {
-		seen[t.Name] = true
-	}
-
-	for _, t := range cfg.Tools {
-		if missing := missingToolFields(t); missing != "" {
-			closeMCP(mcpClients)
-			return nil, fmt.Errorf("%w: tool %q has no %s", ErrInvalidTool, t.Name, missing)
-		}
-		if seen[t.Name] {
-			closeMCP(mcpClients)
-			return nil, fmt.Errorf("%w: %q", ErrDuplicateTool, t.Name)
-		}
-		seen[t.Name] = true
-		toolset = append(toolset, t)
+	toolset, err := addTools(a.ownTools(), cfg.Tools)
+	if err != nil {
+		closeMCP(mcpClients)
+		return nil, err
 	}
 	a.customTools = cfg.Tools
 	a.tools = a.withDelegate(toolset)
@@ -159,6 +94,70 @@ func New(cfg Config) (*Agent, error) {
 	a.startTelemetry()
 
 	return a, nil
+}
+
+// startToolSources starts the MCP servers and looks for envs, together: each is
+// a process or a network probe, and in a row they cost their sum. It returns
+// the tools they offer. When a server fails, those that started are closed.
+func startToolSources(servers []MCPServer, cwd string) ([]*mcpClient, []Tool, error) {
+	type started struct {
+		client *mcpClient
+		tools  []Tool
+		err    error
+	}
+	starts := make([]started, len(servers))
+	var envs *Envs
+	var wg sync.WaitGroup
+	for i, server := range servers {
+		wg.Go(func() {
+			c, t, err := startMCP(server)
+			starts[i] = started{c, t, err}
+		})
+	}
+	wg.Go(func() { envs = FindEnvs(context.Background(), cwd) })
+	wg.Wait()
+
+	var clients []*mcpClient
+	var tools []Tool
+	var failed error
+	for i, st := range starts {
+		if st.err != nil {
+			if failed == nil {
+				failed = fmt.Errorf("agent: mcp start %q: %w", servers[i].Command, st.err)
+			}
+			continue
+		}
+		clients = append(clients, st.client)
+		tools = append(tools, st.tools...)
+	}
+	if failed != nil {
+		closeMCP(clients)
+		return nil, nil, failed
+	}
+	if envs != nil {
+		tools = append(tools, envs.Tools()...)
+	}
+	return clients, tools, nil
+}
+
+// addTools appends custom to own, refusing an incomplete tool or a name
+// already taken.
+func addTools(own, custom []Tool) ([]Tool, error) {
+	seen := map[string]bool{}
+	for _, t := range own {
+		seen[t.Name] = true
+	}
+	for _, t := range custom {
+		if missing := missingToolFields(t); missing != "" {
+			return nil, fmt.Errorf("%w: tool %q has no %s", ErrInvalidTool, t.Name, missing)
+		}
+		if seen[t.Name] {
+			return nil, fmt.Errorf("%w: %q", ErrDuplicateTool, t.Name)
+		}
+		seen[t.Name] = true
+		own = append(own, t)
+	}
+	return own, nil
 }
 
 // missingToolFields names the first required field a tool leaves unset, or ""
@@ -335,4 +334,33 @@ func (a *Agent) StartFresh() {
 		}
 	}
 	a.Reset()
+}
+
+// buildSystemPrompt composes the system message: the embedder's role text,
+// then the one rule about tools that the tool definitions themselves cannot
+// express.
+//
+// It deliberately does NOT restate the tool catalog. Every request already
+// carries the same tools in its "tools" field — name, description and full
+// JSON Schema — put there by toolSpecs at the call boundary. Writing them
+// into the system message as well bought nothing and was charged for twice:
+// on axon's seven built-ins the duplicate catalog was ~8.4KB against a
+// ~2.2KB role prompt, so roughly 2,100 tokens of every single request, on
+// every call of every turn, restated what the API field beneath it already
+// said. The model reads the native definitions structurally; it does not need
+// them again as prose.
+//
+// The instruction below stays, because it is the one thing the tools field
+// genuinely cannot say. Some providers hand back a model's native tool-call
+// syntax as ordinary content instead of parsing it into tool_calls, and a
+// turn that receives one reads as "the model is done" — see unusableReply,
+// which exists to catch exactly that. Telling the model to use the real API
+// makes the leak rarer; catching it makes the leak survivable.
+func buildSystemPrompt(rolePromptText string, _ []Tool) string {
+	var b strings.Builder
+
+	b.WriteString(strings.TrimRight(rolePromptText, "\n"))
+	b.WriteString("\n\nCall tools through the tool-calling API; a call written as text does not run.")
+
+	return strings.TrimRight(b.String(), "\n")
 }

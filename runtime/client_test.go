@@ -621,3 +621,319 @@ func TestReadStreamKeepalivesAfterDataStillStall(t *testing.T) {
 		t.Fatalf("stall noticed after %s; keepalives reset the timer", d)
 	}
 }
+
+func TestAnthropicRequestsCarryCacheBreakpoints(t *testing.T) {
+	msgs := []Msg{
+		{Role: "system", Content: "sys"},
+		{Role: "user", Content: "do it"},
+		{Role: "assistant", ToolCalls: []ToolCall{{ID: "c1", Type: "function"}}},
+		{Role: "tool", ToolCallID: "c1", Content: "result"},
+	}
+	raw, _ := json.Marshal(cacheMarked(msgs, "anthropic/claude-sonnet-5.5"))
+	if n := strings.Count(string(raw), `"cache_control"`); n != 3 {
+		t.Fatalf("want breakpoints on system and the last two texts, got %d: %s", n, raw)
+	}
+	if !strings.Contains(string(raw), `"tool_calls"`) || !strings.Contains(string(raw), `"tool_call_id":"c1"`) {
+		t.Fatalf("other fields must survive: %s", raw)
+	}
+	plain, _ := json.Marshal(cacheMarked(msgs, "xiaomi/mimo-v2.6-pro"))
+	if strings.Contains(string(plain), "cache_control") {
+		t.Fatalf("other models get no marks: %s", plain)
+	}
+}
+
+// A reply that is only thinking ran out of budget: the retry carries a note
+// and a larger budget instead of repeating the request that failed.
+func TestThinkingOnlyReplyIsRetriedWithMoreBudget(t *testing.T) {
+	cfg := noToolsConfig(t)
+	model := newQueueModel(
+		scriptedReply{msg: &Msg{Role: "assistant", Reasoning: "hmm, let me think about everything..."}},
+		scriptedReply{msg: &Msg{Role: "assistant", Content: "done"}},
+	)
+	cfg.Model = model
+	a, err := New(cfg)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	defer a.Close()
+	msg, err := a.chat(t.Context(), nil)
+	if err != nil || msg.Content != "done" {
+		t.Fatalf("chat = %+v, %v", msg, err)
+	}
+	reqs := model.reqs()
+	if len(reqs) != 2 {
+		t.Fatalf("%d requests, want 2", len(reqs))
+	}
+	last := reqs[1].Messages[len(reqs[1].Messages)-1]
+	if !strings.Contains(last.Content, "cut off while you were still thinking") {
+		t.Fatalf("retry carries no note: %+v", last)
+	}
+	if reqs[1].MaxTokens <= reqs[0].MaxTokens {
+		t.Fatalf("retry budget %d not above %d", reqs[1].MaxTokens, reqs[0].MaxTokens)
+	}
+}
+
+func TestHighReasoningGetsFullOutputBudgetAndDowngradesMaxOnRetry(t *testing.T) {
+	cfg := noToolsConfig(t)
+	cfg.Settings.Model.ReasoningEffort = "max"
+	model := newQueueModel(
+		scriptedReply{msg: &Msg{Role: "assistant", Reasoning: "deep thought..."}},
+		scriptedReply{msg: &Msg{Role: "assistant", Content: "done"}},
+	)
+	cfg.Model = model
+	a, err := New(cfg)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	defer a.Close()
+	msg, err := a.chat(t.Context(), nil)
+	if err != nil || msg.Content != "done" {
+		t.Fatalf("chat = %+v, %v", msg, err)
+	}
+	reqs := model.reqs()
+	if len(reqs) != 2 {
+		t.Fatalf("%d requests, want 2", len(reqs))
+	}
+	if reqs[0].MaxTokens < maxRetryTokens {
+		t.Fatalf("max reasoning initial MaxTokens = %d, want >= %d", reqs[0].MaxTokens, maxRetryTokens)
+	}
+	if reqs[1].ReasoningEffort != "low" {
+		t.Fatalf("retry ReasoningEffort = %q, want low", reqs[1].ReasoningEffort)
+	}
+}
+
+// An error inside a 200 stream is a provider failure with a status, and goes
+// through the retry policy like any HTTP failure.
+func TestStreamErrorWithStatusIsRetryable(t *testing.T) {
+	body := sseLines(`data: {"error":{"code":502,"message":"JSON error injected into SSE stream","metadata":{"error_type":"provider_unavailable"}}}`)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	_, err := readStream(ctx, body, Stream{}, cancel, DefaultSettings().Model.IdleTimeout.Std())
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || apiErr.Status != 502 {
+		t.Fatalf("err = %v, want an APIError 502", err)
+	}
+	if !(&Agent{settings: DefaultSettings()}).retryable(err) {
+		t.Fatal("a 502 inside the stream should be retried")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Provider tool-call markup leaking into content
+//
+// Observed against deepseek-v3.2 on OpenRouter's "Baidu Qianfan" route. The
+// model's native tool-call syntax is a DSML block; the provider is supposed to
+// parse it into the OpenAI tool_calls field and never show it to the client.
+// On this route it instead streamed the block's CLOSING tags as ordinary
+// content, with no tool_calls at all:
+//
+//	\n</｜DSML｜parameter>\n</｜DSML｜invoke>\n</｜DSML｜tool_calls>
+//
+// The turn loop ends a turn when an assistant message carries no tool calls,
+// so the agent stopped mid-task and printed the markup as its answer.
+//
+// These tests reuse the SSE stub from pruner_integration_test.go — it is a
+// plain OpenAI-compatible endpoint, not pruner-specific.
+// ---------------------------------------------------------------------------
+
+// dsmlCloserChunks is how the tokens actually arrived on the wire, split
+// mid-token across SSE frames exactly as the trace recorded them.
+var dsmlCloserChunks = []sseDelta{
+	{Content: "\n"},
+	{Content: "</｜DSML｜"},
+	{Content: "parameter>\n</｜DSML｜inv"},
+	{Content: "oke>\n</｜DSML｜tool_c"},
+	{Content: "alls>"},
+}
+
+// agentAgainst builds an Agent whose model is a real Client pointed at the
+// stub provider, with a session in a temp file.
+func agentAgainst(t *testing.T, p *fakeProvider) *Agent {
+	t.Helper()
+
+	client, err := NewClient(ClientConfig{Provider: Provider{
+		Name: "test", BaseURL: p.server.URL, Model: "deepseek-v3.2", APIKey: "k",
+	}})
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+
+	cfg := baseConfig(t)
+	cfg.Model = client
+	cfg.ExcludeBuiltins = allBuiltins
+
+	a, err := New(cfg)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	t.Cleanup(func() { a.Close() })
+	return a
+}
+
+// A leaked block must be retried, not accepted as an answer. The provider
+// dropped a tool call the model asked for; one more attempt is far more likely
+// to produce it than treating template tokens as the reply.
+func TestProviderToolMarkupLeakIsRetried(t *testing.T) {
+	provider := newFakeProviderFunc(t, func(call int) []sseDelta {
+		if call == 0 {
+			return dsmlCloserChunks
+		}
+		return []sseDelta{{Content: "here is the real answer"}}
+	})
+	a := agentAgainst(t, provider)
+
+	res, err := a.Step(context.Background(), "keep going")
+	if err != nil {
+		t.Fatalf("Step: %v", err)
+	}
+
+	if len(provider.requests) != 2 {
+		t.Fatalf("provider saw %d calls, want 2 — the leak was not retried",
+			len(provider.requests))
+	}
+	if res.Assistant != "here is the real answer" {
+		t.Fatalf("assistant = %q, want the retry's answer", res.Assistant)
+	}
+	if strings.Contains(res.Assistant, "DSML") {
+		t.Fatal("template tokens were shown to the user as the reply")
+	}
+}
+
+// A provider that leaks on every attempt must fail the turn with a named
+// cause. Stopping silently — the original symptom — is the one outcome that
+// tells nobody anything.
+func TestProviderToolMarkupLeakFailsLoudlyWhenPersistent(t *testing.T) {
+	provider := newFakeProvider(t, dsmlCloserChunks...)
+	a := agentAgainst(t, provider)
+
+	_, err := a.Step(context.Background(), "keep going")
+	if err == nil {
+		t.Fatal("a persistently leaking provider ended the turn as a success")
+	}
+	if !strings.Contains(err.Error(), "tool-call markup") {
+		t.Fatalf("error does not name the cause: %v", err)
+	}
+	t.Logf("failed loudly after %d attempts: %v", len(provider.requests), err)
+}
+
+// Prose that merely mentions tool calls is a real answer and must survive —
+// including the sentence this very changelog entry is written in.
+func TestProviderToolMarkupDoesNotSwallowRealAnswers(t *testing.T) {
+	for _, content := range []string{
+		"The provider leaked a tool_calls block instead of parsing it.",
+		"I could not emit a <tool_call> because the schema was rejected.",
+		"Done. See the DSML notes in the trace for why the earlier turn stopped.",
+	} {
+		t.Run(content[:20], func(t *testing.T) {
+			provider := newFakeProvider(t, sseDelta{Content: content})
+			a := agentAgainst(t, provider)
+
+			res, err := a.Step(context.Background(), "explain")
+			if err != nil {
+				t.Fatalf("a real answer was rejected: %v", err)
+			}
+			if res.Assistant != content {
+				t.Fatalf("assistant = %q, want %q", res.Assistant, content)
+			}
+			if len(provider.requests) != 1 {
+				t.Fatalf("a real answer was retried %d times", len(provider.requests))
+			}
+		})
+	}
+}
+
+// The same leak with tool_calls PRESENT is harmless: the loop runs the tool and
+// keeps going, and the stray text is just noise in one message. This isolates
+// what actually breaks — the empty tool_calls field, not the markup itself.
+func TestProviderToolMarkupWithToolCallsStillContinues(t *testing.T) {
+	calls := 0
+	provider := newFakeProviderFunc(t, func(call int) []sseDelta {
+		calls++
+		if call == 0 {
+			// Markup leaked alongside a real tool call.
+			return append(append([]sseDelta{}, dsmlCloserChunks...),
+				sseDelta{ToolCallID: "call_1", ToolName: "probe", ToolArgs: "{}"})
+		}
+		return []sseDelta{{Content: "done"}}
+	})
+
+	a := agentAgainst(t, provider)
+	var ran bool
+	a.tools = append(a.tools, Tool{
+		Name: "probe", Description: "test", Schema: okSchema,
+		Fn: func(context.Context, json.RawMessage) (string, error) { ran = true; return "ok", nil },
+	})
+
+	res, err := a.Step(context.Background(), "keep going")
+	if err != nil {
+		t.Fatalf("Step: %v", err)
+	}
+	if !ran {
+		t.Fatal("the tool was not executed despite tool_calls being present")
+	}
+	if res.Assistant != "done" {
+		t.Fatalf("assistant = %q, want the second turn's answer", res.Assistant)
+	}
+	t.Log("with tool_calls present the leak is cosmetic — the loop continues")
+}
+
+func TestBackoffDoublesFromFiveSecondsUpToTheCap(t *testing.T) {
+	var got []time.Duration
+	for attempt := 1; attempt <= 6; attempt++ {
+		got = append(got, backoffFor(attempt, time.Minute))
+	}
+	want := []time.Duration{5 * time.Second, 10 * time.Second, 20 * time.Second, 40 * time.Second, time.Minute, time.Minute}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("backoff %v, want %v", got, want)
+		}
+	}
+	if d := DefaultSettings().Retry; d.MaxAttempts != 11 {
+		t.Fatalf("default attempts %d, want one try and ten retries", d.MaxAttempts)
+	}
+}
+
+func TestRequestTimeoutsAreRetriedButACancelledTurnIsNot(t *testing.T) {
+	calls := 0
+	s := newTestSession(t)
+	s.Append(Msg{Role: "user", Content: "hi"})
+	a := &Agent{session: s, settings: Settings{Retry: RetryConfig{MaxAttempts: 4, BackoffCap: Duration(time.Millisecond), OnStatus: []int{429}}},
+		model: funcModel{fn: func(ctx context.Context, r Request) (*Msg, error) {
+			calls++
+			if calls < 3 {
+				return nil, context.DeadlineExceeded // the HTTP client's own timeout
+			}
+			return &Msg{Role: "assistant", Content: "ok"}, nil
+		}}}
+	if _, err := a.chat(context.Background(), nil); err != nil || calls != 3 {
+		t.Fatalf("err %v after %d calls; timeouts must be retried", err, calls)
+	}
+	calls = 0
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	a.model = funcModel{fn: func(context.Context, Request) (*Msg, error) { calls++; return nil, context.Canceled }}
+	if _, err := a.chat(ctx, nil); err == nil || calls != 1 {
+		t.Fatalf("a cancelled turn was retried: %d calls", calls)
+	}
+}
+
+func TestOpenRouterAcceptsAnyCatalogModelAndARoute(t *testing.T) {
+	s := Settings{Providers: map[string]Endpoint{
+		"openrouter": {BaseURL: "https://openrouter.ai/api/v1", Models: map[string]ModelOptions{"a/b": {}}},
+		"local":      {BaseURL: "http://localhost:8080/v1", Models: map[string]ModelOptions{"x": {}}},
+	}}
+	if _, err := s.Provider("openrouter", "z-ai/glm-5.2"); err != nil {
+		t.Fatalf("an unlisted OpenRouter model was rejected: %v", err)
+	}
+	if _, err := s.Provider("local", "y"); err == nil {
+		t.Fatal("an unlisted model on a non-OpenRouter endpoint was accepted")
+	}
+	routed := s.WithRoute("openrouter", "z-ai/glm-5.2", "wafer/us")
+	p, err := routed.Provider("openrouter", "z-ai/glm-5.2")
+	if err != nil || string(p.Extra) != `{"order":["wafer/us"],"allow_fallbacks":true}` {
+		t.Fatalf("route not applied: %v %s", err, p.Extra)
+	}
+	if _, ok := s.Providers["openrouter"].Models["z-ai/glm-5.2"]; ok {
+		t.Fatal("WithRoute modified the receiver")
+	}
+}
