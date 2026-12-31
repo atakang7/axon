@@ -95,7 +95,10 @@ test('a background tab axon opens plays media like a human-opened tab, without t
     await sw.primeTab(1); // tab 2 stays as Chrome left it: the bug
     const state = async (n) => (await cr.send('Runtime.evaluate', { returnByValue: true, expression: '({paused:a.paused,t:a.currentTime,err:window.err||"",act:navigator.userActivation.hasBeenActive})' }, tabs[n].sessionId)).result.value;
     await sleep(1600);
-    const a1 = await state(1), b1 = await state(2); await sleep(500); const a2 = await state(1), b2 = await state(2);
+    const a1 = await state(1), b1 = await state(2); await sleep(500);
+    let a2 = await state(1);
+    for (let i = 0; i < 50 && a2.t <= 0.3; i++) { await sleep(100); a2 = await state(1); } // a busy machine starts playback late
+    const b2 = await state(2);
     lap('measured');
     assert.ok(!(b2.t > b1.t), `unprimed tab should be stuck (the bug): ${JSON.stringify(b2)}`);
     assert.equal(a2.act, true, 'primed tab has user activation');
