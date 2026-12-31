@@ -42,7 +42,7 @@ func run() error {
 		node.TokenAuth{Token: envCfg.EnvToken, AllowLoopback: true},
 	}
 	if *useTailscale {
-		auth = append(auth, tailscale.Auth{AllowTailnetIP: true})
+		auth = append(auth, tailscale.Auth{WhoIs: tailscale.WhoIs})
 	}
 
 	d := &env.Daemon{

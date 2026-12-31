@@ -10,6 +10,7 @@ import (
 
 	"github.com/atakang7/axon/v2/coding/browser"
 	"github.com/atakang7/axon/v2/coding/config"
+	"github.com/atakang7/axon/v2/plug/tailscale"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
 
@@ -26,6 +27,7 @@ func newAgent(l launch, onEvent func(context.Context, axon.Event), maxIterations
 		SystemPrompt:  prompt,
 		ResultNote:    modeResultNote,
 		MCPServers:    servers,
+		TrustPeer:     tailscale.IsPeer,
 		OnEvent:       onEvent,
 		Settings:      l.settings,
 		Pruner:        l.side.pruner,
@@ -100,6 +102,7 @@ func whereHint() string {
 	var self axon.EnvStatus
 	var others []axon.EnvStatus
 	if e := axon.FindEnvs(ctx, wd); e != nil {
+		e.TrustPeer = tailscale.IsPeer
 		if st, ok := e.Self(ctx); ok {
 			self, host = st, st.Name
 		}

@@ -14,7 +14,7 @@ import (
 
 func TestEnvDaemonAgentsListAndCmd(t *testing.T) {
 	voiceDir := t.TempDir()
-	d := &Daemon{Name: "lab", VoiceDir: voiceDir}
+	d := &Daemon{Name: "lab", VoiceDir: voiceDir, Authenticator: onTailnet("")}
 	h := d.Handler()
 
 	// Seed a live local agent card.

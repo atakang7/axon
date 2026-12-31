@@ -108,6 +108,17 @@ func (d *Daemon) status() axon.EnvStatus {
 	return axon.EnvStatus{Name: d.Name, OS: runtime.GOOS, Arch: runtime.GOARCH, Has: has, Folder: d.Folder, Mount: d.mount, Share: d.share, Seen: seen}
 }
 
+// proveToken answers a caller that asks whether this daemon holds its token,
+// so it can tell this machine from a stranger before sending anything.
+func (d *Daemon) proveToken(w http.ResponseWriter, r *http.Request) {
+	challenge := r.Header.Get(axon.EnvChallengeHeader)
+	here, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr)
+	if d.Token == "" || challenge == "" || len(challenge) > 128 || !ok {
+		return
+	}
+	w.Header().Set(axon.EnvProofHeader, axon.EnvProof(d.Token, challenge, here.String()))
+}
+
 // noteCheckIn remembers a daemon that called /status with its port, so
 // machines that cannot see it themselves learn of it from here. Loopback
 // callers are left out: they are this machine.
@@ -148,6 +159,7 @@ func (d *Daemon) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /status", func(w http.ResponseWriter, r *http.Request) {
 		d.noteCheckIn(r)
+		d.proveToken(w, r)
 		writeJSON(w, d.status())
 	})
 	mux.HandleFunc("POST /exec", d.auth(d.handleExec))
@@ -205,7 +217,7 @@ func (d *Daemon) authenticator() node.Authenticator {
 	}
 	return node.ChainAuth{
 		node.TokenAuth{Token: d.Token, AllowLoopback: true},
-		tailscale.Auth{AllowTailnetIP: true},
+		tailscale.Auth{WhoIs: tailscale.WhoIs},
 	}
 }
 
@@ -235,15 +247,6 @@ func (d *Daemon) auth(h http.HandlerFunc) http.HandlerFunc {
 		}
 		http.Error(w, msg, http.StatusForbidden)
 	}
-}
-
-func trustedPeer(remoteAddr string) bool {
-	host, _, err := net.SplitHostPort(remoteAddr)
-	if err != nil {
-		return false
-	}
-	ip := net.ParseIP(host)
-	return ip != nil && (ip.IsLoopback() || tailscale.IsTailnetIP(ip))
 }
 
 const envOutputCap = 64 << 10

@@ -13,7 +13,7 @@ import (
 // A website open in the user's browser shares the machine's trusted address;
 // it must still not be able to run anything.
 func TestEnvRefusesOtherWebsites(t *testing.T) {
-	d := &Daemon{Name: "box"}
+	d := &Daemon{Name: "box", Authenticator: onTailnet("")}
 	for _, c := range []struct {
 		host, origin, from string
 		want               int

@@ -15,6 +15,7 @@ import (
 	"github.com/atakang7/axon/v2/env/proof"
 	"github.com/atakang7/axon/v2/env/runner"
 	"github.com/atakang7/axon/v2/env/state"
+	"github.com/atakang7/axon/v2/plug/tailscale"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
 
@@ -92,8 +93,9 @@ func envPeers(opts envFlags) func(context.Context) []control.PeerNode {
 		if last == nil || time.Since(at) > envPeersFor {
 			last = []control.PeerNode{{Name: opts.name, Folder: opts.folder, Local: true, Online: true}}
 			if envs := axon.FindEnvs(ctx, opts.folder); envs != nil {
+				envs.TrustPeer = tailscale.IsPeer
 				for _, e := range envs.Discover(ctx) {
-					if strings.EqualFold(e.Name, opts.name) {
+					if strings.EqualFold(e.Name, opts.name) || !e.Trusted() {
 						continue
 					}
 					last = append(last, control.PeerNode{Name: e.Name, BaseURL: "http://" + e.Addr, OS: e.OS,

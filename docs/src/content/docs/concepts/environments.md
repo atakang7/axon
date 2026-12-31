@@ -82,9 +82,15 @@ that's its parent directory. Otherwise it's the current directory.
 
 ## Trust
 
-The daemon serves only this machine and the tailnet (`100.64.0.0/10`). Any
-other caller is refused with a message that names `AXON_ENVD_TOKEN`: set it on
-both sides to let that caller in.
+The daemon serves only this machine and your tailnet. Each tailnet caller is
+checked with Tailscale on this machine; an address that merely looks like one is
+not enough. Any other caller is refused with a message that names
+`AXON_ENVD_TOKEN`: set the same long random value on both sides to let that
+caller in.
+
+It works the other way too. axon lists every daemon it finds, but sends the
+token, files and commands only to this machine, the ones in `AXON_ENVS`, tailnet
+peers, and machines that prove they hold the same token.
 
 ## Settings
 

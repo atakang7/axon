@@ -53,6 +53,8 @@ type EnvStatus struct {
 	Share  string   `json:"share,omitempty"`  // which share is mounted there
 	Addr   string   `json:"addr,omitempty"`   // filled by the client: where it answered
 	Seen   []string `json:"seen,omitempty"`   // other daemons that checked in lately, host:port
+
+	trusted bool // set by the client: see Trusted
 }
 
 // EnvCheckInHeader marks a /status call from another daemon; its value is the
@@ -86,6 +88,10 @@ type Envs struct {
 	Pass  string
 	Local string // this axon's workspace folder, where fetched files land
 
+	// TrustPeer reports whether the private network vouches for the machine at
+	// a host:port that was only discovered. Nil vouches for none.
+	TrustPeer func(ctx context.Context, addr string) bool
+
 	CheckInPort int    // set by a daemon: sent with /status so the one called lists it under seen
 	CheckInName string // and its name, so it is not listed by itself
 	http        *http.Client
@@ -105,7 +111,7 @@ func (e *Envs) client() *http.Client {
 
 // Discover returns every daemon that answers: this machine's first, then the
 // configured ones, then the network neighbours on EnvPort. A machine reached
-// at several addresses is listed once, under the earliest.
+// at several addresses is listed once, under the earliest it can be trusted at.
 //
 // Daemons list the daemons that checked in with them under seen; those are
 // probed too, one hop, so a machine that cannot see another on its own
@@ -158,6 +164,7 @@ func (e *Envs) probe(ctx context.Context, addrs []string) []EnvStatus {
 				req.Header.Set(EnvCheckInHeader, strconv.Itoa(e.CheckInPort))
 				req.Header.Set(EnvCheckInName, e.CheckInName)
 			}
+			req, proven := e.challenge(req)
 			resp, err := probe.Do(req)
 			if err != nil {
 				return
@@ -168,8 +175,12 @@ func (e *Envs) probe(ctx context.Context, addrs []string) []EnvStatus {
 				return
 			}
 			st.Addr = addr
+			st.trusted = e.trusts(ctx, addr, proven(resp))
 			mu.Lock()
-			if prev, ok := order[st.Name]; !ok || i < prev {
+			// Another machine using a name of yours must not hide yours.
+			prev, ok := order[st.Name]
+			better := st.trusted && !found[st.Name].trusted
+			if !ok || better || (i < prev && st.trusted == found[st.Name].trusted) {
 				found[st.Name], order[st.Name] = st, i
 			}
 			mu.Unlock()
@@ -195,7 +206,7 @@ func (e *Envs) find(ctx context.Context, name string) (EnvStatus, error) {
 	e.foundMu.Unlock()
 	if time.Since(at) < envFoundFor {
 		for _, st := range recent {
-			if st.Name == name {
+			if st.Name == name && st.trusted {
 				return st, nil
 			}
 		}
@@ -206,7 +217,7 @@ func (e *Envs) find(ctx context.Context, name string) (EnvStatus, error) {
 	e.foundMu.Unlock()
 	for _, st := range all {
 		if st.Name == name {
-			return st, nil
+			return st, st.mustTrust()
 		}
 	}
 	names := make([]string, len(all))
@@ -527,6 +538,22 @@ func envAddrs() (addrs []string, ok bool) {
 		}
 	}
 	return addrs, true
+}
+
+// Near returns this machine's daemon and the trusted ones that checked in with
+// it, without looking around the network. None when no daemon runs here.
+func (e *Envs) Near(ctx context.Context) []EnvStatus {
+	self, ok := e.Self(ctx)
+	if !ok {
+		return nil
+	}
+	var near []EnvStatus
+	for _, st := range e.probe(ctx, append([]string{self.Addr}, self.Seen...)) {
+		if st.Trusted() {
+			near = append(near, st)
+		}
+	}
+	return near
 }
 
 // Self is the daemon on this machine, if one runs.

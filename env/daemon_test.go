@@ -55,8 +55,10 @@ func TestEnvTrustsLoopbackAndTailnetOnly(t *testing.T) {
 		"127.0.0.1:5": true, "[::1]:5": true, "100.117.47.78:5": true,
 		"192.168.1.9:5": false, "8.8.8.8:5": false, "100.128.0.1:5": false, "junk": false,
 	} {
-		if got := trustedPeer(addr); got != want {
-			t.Errorf("trustedPeer(%s) = %v", addr, got)
+		req := httptest.NewRequest("POST", "/exec", nil)
+		req.RemoteAddr = addr
+		if _, err := onTailnet("").Authenticate(req); (err == nil) != want {
+			t.Errorf("caller %s: %v", addr, err)
 		}
 	}
 	d := &Daemon{Name: "box", Token: "t0k"}

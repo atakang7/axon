@@ -12,6 +12,7 @@ import (
 	"github.com/atakang7/axon/v2/coding/config"
 	"github.com/atakang7/axon/v2/env/control"
 	"github.com/atakang7/axon/v2/env/runner"
+	"github.com/atakang7/axon/v2/plug/tailscale"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
 
@@ -118,6 +119,7 @@ func newControlWorkerFactory(baseFolder string) control.WorkerFactory {
 			ResultNote:    modeResultNote,
 			Cwd:           dir,
 			MCPServers:    servers,
+			TrustPeer:     tailscale.IsPeer,
 			OnEvent:       h.handleEvent,
 			Settings:      settings,
 			Pruner:        side.pruner,

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -18,6 +17,7 @@ import (
 	"github.com/atakang7/axon/v2/env/fleet"
 	"github.com/atakang7/axon/v2/internal/atomicfile"
 	"github.com/atakang7/axon/v2/internal/autostart"
+	"github.com/atakang7/axon/v2/plug/tailscale"
 	axon "github.com/atakang7/axon/v2/runtime"
 	"github.com/atakang7/axon/v2/voice/audio"
 	"github.com/atakang7/axon/v2/voice/brain"
@@ -99,43 +99,10 @@ type voiceEnv struct {
 func liveEnvironments() []voiceEnv {
 	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
 	defer cancel()
-	localAddr := axon.LocalEnvAddr()
-	fetch := func(addr string) (*axon.EnvStatus, bool) {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+addr+"/status", nil)
-		if err != nil {
-			return nil, false
-		}
-		resp, err := voiceHTTP.Do(req)
-		if err != nil {
-			return nil, false
-		}
-		defer resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
-			return nil, false
-		}
-		var st axon.EnvStatus
-		if json.NewDecoder(resp.Body).Decode(&st) != nil || st.Name == "" {
-			return nil, false
-		}
-		st.Addr = addr
-		return &st, true
-	}
+	near := (&axon.Envs{Token: axon.String("AXON_ENVD_TOKEN"), TrustPeer: tailscale.IsPeer}).Near(ctx)
 	var out []voiceEnv
-	seen := map[string]bool{}
-	add := func(st *axon.EnvStatus) {
-		if st == nil || seen[st.Name] {
-			return
-		}
-		seen[st.Name] = true
+	for _, st := range near {
 		out = append(out, voiceEnv{Name: st.Name, Addr: st.Addr, OS: st.OS, Folder: st.Folder, Has: st.Has})
-	}
-	if local, ok := fetch(localAddr); ok {
-		add(local)
-		for _, peer := range local.Seen {
-			if st, ok := fetch(peer); ok {
-				add(st)
-			}
-		}
 	}
 	return out
 }

@@ -38,7 +38,7 @@ func New(cfg Config) (*Agent, error) {
 	shells := NewBackgroundShellsAt(settings.Session.BackgroundLogDir(os.Getpid()))
 	limits := settings.Tools.limits()
 
-	mcpClients, found, err := startToolSources(cfg.MCPServers, sess.Cwd)
+	mcpClients, found, err := startToolSources(cfg.MCPServers, sess.Cwd, cfg.TrustPeer)
 	if err != nil {
 		return nil, err
 	}
@@ -99,7 +99,7 @@ func New(cfg Config) (*Agent, error) {
 // startToolSources starts the MCP servers and looks for envs, together: each is
 // a process or a network probe, and in a row they cost their sum. It returns
 // the tools they offer. When a server fails, those that started are closed.
-func startToolSources(servers []MCPServer, cwd string) ([]*mcpClient, []Tool, error) {
+func startToolSources(servers []MCPServer, cwd string, trustPeer func(context.Context, string) bool) ([]*mcpClient, []Tool, error) {
 	type started struct {
 		client *mcpClient
 		tools  []Tool
@@ -135,6 +135,7 @@ func startToolSources(servers []MCPServer, cwd string) ([]*mcpClient, []Tool, er
 		return nil, nil, failed
 	}
 	if envs != nil {
+		envs.TrustPeer = trustPeer
 		tools = append(tools, envs.Tools()...)
 	}
 	return clients, tools, nil
