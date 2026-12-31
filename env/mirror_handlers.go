@@ -19,6 +19,10 @@ func (d *Daemon) handleMirrorManifest(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	// Older clients do not know held paths and would copy or delete them.
+	if r.URL.Query().Get("held") == "" {
+		mirror.Drop(files)
+	}
 	writeJSON(w, files)
 }
 
@@ -32,7 +36,7 @@ func (d *Daemon) handleMirrorIn(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	n, err := mirror.ReadTar(r.Body, root)
+	n, err := mirror.ReadTar(r.Body, root, nil)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return

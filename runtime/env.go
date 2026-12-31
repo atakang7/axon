@@ -252,7 +252,7 @@ func (e *Envs) Exec(ctx context.Context, name, command, dir string, timeout int)
 	}
 	// No share: the project folder is copied there and back around the command.
 	ws := ""
-	var before map[string]mirror.File
+	var before mirrored
 	if e.Share == "" && e.Local != "" {
 		ws = mirror.WorkspaceID(e.Local)
 		pctx, cancel := context.WithTimeout(ctx, mirrorTimeout)
@@ -273,8 +273,11 @@ func (e *Envs) Exec(ctx context.Context, name, command, dir string, timeout int)
 	}
 	if ws != "" {
 		pctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), mirrorTimeout)
-		err := e.pullMirror(pctx, st.Addr, ws, before)
+		note, err := e.pullMirror(pctx, st.Addr, ws, before)
 		cancel()
+		if note != "" {
+			r.Output += "\n[axon: " + note + "]"
+		}
 		if err != nil {
 			r.Output += "\n[axon: copying results back failed: " + err.Error() + "]"
 		}
