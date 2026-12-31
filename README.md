@@ -57,7 +57,7 @@ axon/
 ├── cmd/axon-node/     standalone compute node binary
 ├── extension/         axon UI (VS Code extension + single embedded mentor-bridge.cjs)
 ├── chrome-extension/  Chrome browser bridge
-├── internal/          shared leaf primitives (atomicfile, autostart, llm, netx, proctree)
+├── internal/          shared packages (codemap, writecheck, records, tracestat, proctree, llm, netx, ...)
 ├── plug/              external integrations (openrouter, tailscale)
 ├── scripts/           install, ship, eval
 ├── docs/              docs site + docs/design/ notes

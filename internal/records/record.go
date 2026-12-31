@@ -1,3 +1,4 @@
+// Package records leaves what each run did in a sink: files, a git repo or ClickHouse.
 package records
 
 import (

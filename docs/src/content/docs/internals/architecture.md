@@ -5,42 +5,47 @@ description: Internal design reference for contributors.
 
 ## Package layout
 
-Single flat package. No `internal/`, no sub-packages. Everything is `package axon`.
+Embedders import one package, `runtime/` (`package axon`). Its files are grouped by concern:
 
 ```
-axon/
-├── axon.go              ← types: Model, Request, Msg, Tool, Provider, Stream
-├── api.go               ← public surface: OpenAI(), Config, errors
-├── setup.go             ← New(), Close(), Reset(), Undo()
-├── loop.go              ← Step(), Run() — the turn loop
-├── agent.go             ← Agent struct, chat() retries, tool dispatch
+runtime/
+├── axon.go api.go exports.go         public types and surface
+├── setup.go loop.go agent.go         New/Close/Reset, the turn loop, model and tool dispatch
+├── handler.go agent_telemetry.go     events
+├── settings.go load.go config.go scalar.go      axon.yaml, .env, defaults, limits
+├── client.go openrouter.go hedge.go free_first.go   model HTTP and provider routing
+├── policy.go meter.go budget.go      what a run may use and spend
 │
-├── session.go           ← Session: persist, append, edit tracking, tasks
-├── sessions_list.go     ← ListSessions(), SwitchSession()
-├── memory.go            ← ContextMessages() — what the model sees
+├── session.go sessions_list.go       saved sessions, the edit log
+├── assemble.go context_*.go checkpoint*.go working_context.go   what the model sees
+├── memory_*.go consolidate.go world.go workspace_brief.go       what is remembered and indexed
+├── goals.go verify.go review_gate.go expect.go roles.go         when a run is done
+├── brother.go delegate.go            the second model
 │
-├── pruner.go            ← context curator: park stale blocks
-├── prompt.go            ← system prompt builder
-│
-├── client.go            ← OpenAI-compatible SSE streaming HTTP client
-│
-├── settings.go          ← Settings tree, defaults, provider resolution
-├── load.go              ← YAML + .env loading, secret expansion
-├── config.go            ← file locations, Limits
-├── scalar.go            ← Duration, Bytes YAML types
-│
-├── handler.go           ← Event, Kind, payload structs
-├── bg.go                ← BackgroundShells registry
-├── mcp.go               ← MCP JSON-RPC subprocess client
-│
-├── tools.go             ← Workspace/Plan interfaces, tool names, schema helpers
-├── tools_helpers.go     ← WriteFileAtomic, binary detection, limitBuf
-├── tool_read.go         ← read tool
-├── tool_write.go        ← write tool
-├── tool_exec.go         ← exec + bash_output + kill_shell tools
-├── tool_search.go       ← search tool (ripgrep)
-└── tool_task.go         ← task tool
+├── tools.go std_tools.go tool_*.go   built-in tools
+├── bg.go shell_state.go process_*.go shells and process groups
+├── screenshot_tool.go view_image_tool.go images.go   pictures
+├── mcp.go                            MCP subprocess client
+└── env*.go                           tools on other machines
 ```
+
+Code the runtime uses but embedders do not import lives in `internal/`:
+
+```
+internal/
+├── codemap       map of a source tree
+├── writecheck    checks files right after they are written
+├── records       leaves what each run did in files, git or ClickHouse
+├── tracestat     what a trace cost and did
+├── datadir       where state is kept
+├── atomicfile    whole-file replacement
+├── proctree      commands that end with their children
+├── llm  netx     model and HTTP primitives
+└── autostart     login items for the daemons
+```
+
+The rest of the repository is built on the runtime: `coding/` (terminal UI), `env/` (environment daemon),
+`voice/`, `cmd/`, and `extension/` (VS Code).
 
 ## Type relationships
 
