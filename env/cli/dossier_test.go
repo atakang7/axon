@@ -2,6 +2,8 @@ package cli
 
 import (
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -29,8 +31,18 @@ func TestDossierIsServedAndEdited(t *testing.T) {
 	if _, body := call("GET", "/v1/dossier", ""); !strings.Contains(body, "jazz") || !strings.Contains(body, "black") {
 		t.Errorf("an edit was lost: %s", body)
 	}
+	voice.FormatPrompt()
+	file := filepath.Join(dir, "profile.json")
+	wrote, err := os.Stat(file)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if code, body := call("DELETE", "/v1/dossier?category=preferences&key=music", ""); code != 200 || strings.Contains(body, "jazz") {
 		t.Errorf("delete: %d %s", code, body)
+	}
+	// Two writes can land in one clock tick and leave the file with the same time.
+	if err := os.Chtimes(file, wrote.ModTime(), wrote.ModTime()); err != nil {
+		t.Fatal(err)
 	}
 	if strings.Contains(voice.FormatPrompt(), "jazz") {
 		t.Error("voice still knows a deleted fact")

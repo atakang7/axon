@@ -8,6 +8,7 @@
 package persona
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -61,7 +62,7 @@ type DossierEntry struct {
 type UserDossier struct {
 	mu       sync.Mutex
 	path     string
-	seen     time.Time                 // the file version in memory
+	seen     []byte                    // the file as it was last read or written
 	UserName string                    `json:"user_name,omitempty"`
 	Sections map[string][]DossierEntry `json:"sections"`
 	Migrated bool                      `json:"migrated,omitempty"`
@@ -89,12 +90,9 @@ func (d *UserDossier) reloadLocked() {
 	if d.path == "" {
 		return
 	}
-	info, err := os.Stat(d.path)
-	if err != nil || info.ModTime().Equal(d.seen) {
-		return
-	}
+	// The file's time would not do: two writes can share one clock tick.
 	b, err := os.ReadFile(d.path)
-	if err != nil {
+	if err != nil || bytes.Equal(b, d.seen) {
 		return
 	}
 	var f struct {
@@ -108,7 +106,7 @@ func (d *UserDossier) reloadLocked() {
 	if f.Sections == nil {
 		f.Sections = map[string][]DossierEntry{}
 	}
-	d.UserName, d.Sections, d.Migrated, d.seen = f.UserName, f.Sections, f.Migrated, info.ModTime()
+	d.UserName, d.Sections, d.Migrated, d.seen = f.UserName, f.Sections, f.Migrated, b
 }
 
 // DossierSection is one category with its entries, for a person to read.
@@ -275,9 +273,7 @@ func (d *UserDossier) saveLocked() {
 	_ = os.MkdirAll(filepath.Dir(d.path), 0o700)
 	if b, err := json.MarshalIndent(d, "", "  "); err == nil {
 		if atomicfile.Write(d.path, b, 0o600) == nil {
-			if info, err := os.Stat(d.path); err == nil {
-				d.seen = info.ModTime()
-			}
+			d.seen = b
 		}
 	}
 }
