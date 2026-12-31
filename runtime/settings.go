@@ -62,7 +62,8 @@ type Settings struct {
 	Goals GoalSettings `yaml:"goals"`
 
 	// Review makes the council reviewer a precondition. See review_gate.go.
-	Review ReviewSettings `yaml:"review"`
+	Review  ReviewSettings  `yaml:"review"`
+	Brother BrotherSettings `yaml:"-"`
 
 	// Memory is the long-term memory track. See memory_store.go.
 	Memory MemorySettings `yaml:"memory"`
@@ -117,8 +118,19 @@ type RoleModel struct {
 
 // MemorySettings places or turns off the memory track.
 type MemorySettings struct {
-	Disable bool   `yaml:"disable"`
-	Path    string `yaml:"path"` // default %LOCALAPPDATA%/axon/memory.jsonl
+	Disable bool     `yaml:"disable"`
+	Path    string   `yaml:"path"` // default %LOCALAPPDATA%/axon/memory.jsonl
+	When    []Moment `yaml:"-"`    // when it is told; default: when a request starts
+}
+
+// BrotherSettings are the brother tool's own limits, set under tools.brother
+// in an agent's axon.yaml. Zero uses the playbook's default.
+type BrotherSettings struct {
+	Off              bool `yaml:"-"` // drops the tool, wherever it came from
+	MaxCalls         int  `yaml:"-"` // calls per request
+	VisualMaxCalls   int  `yaml:"-"` // the same, when the work is visual
+	DriftEvery       int  `yaml:"-"` // file writes between two looks at the ideal
+	DelegateMaxCalls int  `yaml:"-"` // files he writes per request
 }
 
 // VoiceSettings configures `axon voice` in axon.yaml.
@@ -153,6 +165,14 @@ type ReviewSettings struct {
 	// Probe names a cheap tool called with {} at turn start to prove the
 	// reviewer is reachable (for the mentor bridge: council_status).
 	Probe string `yaml:"probe"`
+
+	// Set under tools.judge in an agent's axon.yaml. Zero uses the
+	// playbook's default.
+	Off            bool     `yaml:"-"` // drops the judge, wherever it came from
+	When           []Moment `yaml:"-"` // when unreviewed work is sent back
+	MaxCalls       int      `yaml:"-"` // reviews per request
+	VisualMaxCalls int      `yaml:"-"` // the same, when the work is visual
+	MaxRounds      int      `yaml:"-"` // times one request is sent back
 }
 
 // GoalSettings controls the goal contract. Status and the goal block are
@@ -161,6 +181,8 @@ type GoalSettings struct {
 	// DisableNudges stops the one-time note sent when the agent is about to
 	// end a turn with the goal's criteria unproven.
 	DisableNudges bool `yaml:"disable_nudges"`
+	// When is when an unchecked change is noticed, set under tools.goal.
+	When []Moment `yaml:"-"`
 }
 
 // ---------------------------------------------------------------------------

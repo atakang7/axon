@@ -110,8 +110,8 @@ func TestSessionVerificationLifecycle(t *testing.T) {
 	if m, _ := v.moment(); m != "" {
 		t.Fatalf("verified moment should be empty, got %q", m)
 	}
-	if sb := s.stateBlock(); !strings.Contains(sb, "passed") {
-		t.Fatalf("stateBlock should mention passed: %q", sb)
+	if sb := s.progress(); !strings.Contains(sb, "passed") {
+		t.Fatalf("progress should mention passed: %q", sb)
 	}
 }
 
@@ -194,8 +194,8 @@ func TestSessionVerificationBackgroundedCheck(t *testing.T) {
 	if v := s.verification(); v.state != "verified" || v.command != "go test ./..." {
 		t.Fatalf("background check exited 0 should verify, got %+v", v)
 	}
-	if sb := s.stateBlock(); !strings.Contains(sb, "passed") {
-		t.Fatalf("stateBlock should report passed after background exit 0: %q", sb)
+	if sb := s.progress(); !strings.Contains(sb, "passed") {
+		t.Fatalf("progress should report passed after background exit 0: %q", sb)
 	}
 
 	// Background check that exits non-zero -> failed

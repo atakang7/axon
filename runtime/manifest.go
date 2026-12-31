@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -463,7 +464,13 @@ func NewFromManifest(m *Manifest, opts ManifestOptions) (*Agent, error) {
 			builtins = append(builtins, t.Name)
 		}
 		if bundle, ok := opts.ToolBundles[t.Name]; ok && len(bundle) > 0 {
-			tools = append(tools, bundle...)
+			when, _ := t.Options["when"].([]Moment)
+			for _, tool := range bundle {
+				if tool.OnMoment != nil && len(when) > 0 {
+					tool.When = when
+				}
+				tools = append(tools, tool)
+			}
 		}
 	}
 	tools = append(tools, opts.ExtraTools...)
@@ -583,11 +590,25 @@ func applyManifestToSettings(settings *Settings, m *Manifest) {
 		if !t.Enabled || len(t.Options) == 0 {
 			continue
 		}
-		applyToolOptions(&settings.Tools, t)
+		applyToolOptions(settings, t)
 	}
+	settings.Brother.Off = !m.HasTool("brother")
+	settings.Review.Off = !m.HasTool("judge")
 }
 
-func applyToolOptions(tc *ToolsConfig, t ManifestTool) {
+func applyToolOptions(settings *Settings, t ManifestTool) {
+	tc := &settings.Tools
+	setInt := func(dst *int, key string) {
+		if v, ok := t.Options[key].(int); ok {
+			*dst = v
+		}
+	}
+	setString := func(dst *string, key string) {
+		if v, ok := t.Options[key].(string); ok {
+			*dst = v
+		}
+	}
+	when, _ := t.Options["when"].([]Moment)
 	switch t.Name {
 	case "read", toolRead:
 		if v, ok := t.Options["lines"].(int); ok {
@@ -627,6 +648,28 @@ func applyToolOptions(tc *ToolsConfig, t ManifestTool) {
 		}
 		if v, ok := t.Options["output_bytes"].(Bytes); ok {
 			tc.Search.OutputBytes = v
+		}
+	case toolMemory:
+		settings.Memory.When = when
+		setString(&settings.Memory.Path, "path")
+	case toolGoal:
+		settings.Goals.When = when
+	case "brother":
+		b := &settings.Brother
+		setInt(&b.MaxCalls, "max_calls")
+		setInt(&b.VisualMaxCalls, "visual_max_calls")
+		setInt(&b.DriftEvery, "drift_every")
+		setInt(&b.DelegateMaxCalls, "delegate_max_calls")
+	case "judge":
+		r := &settings.Review
+		r.When = when
+		setInt(&r.MaxCalls, "max_calls")
+		setInt(&r.VisualMaxCalls, "visual_max_calls")
+		setInt(&r.MaxRounds, "max_rounds")
+		setString(&r.Contract, "contract")
+		setString(&r.Probe, "probe")
+		if v, ok := t.Options["required"].(bool); ok {
+			r.Required = v
 		}
 	}
 }
@@ -927,13 +970,41 @@ func parseManifestTools(source string, n *yaml.Node) ([]ManifestTool, error) {
 					mt.Enabled = b
 					continue
 				}
-				mt.Options[okKey.Value] = okVal
+				if okKey.Value == "when" {
+					when, err := decodeMoments(source, "tools."+mt.Name+".when", okVal)
+					if err != nil {
+						return nil, err
+					}
+					mt.Options["when"] = when
+				} else {
+					mt.Options[okKey.Value] = okVal
+				}
 				mt.OptionLines[okKey.Value] = okKey.Line
 			}
 		default:
 			return nil, manifestErr(source, v.Line, "tool %q: expected on, off, or mapping", mt.Name)
 		}
 		out = append(out, mt)
+	}
+	return out, nil
+}
+
+// decodeMoments reads one moment or a list of them.
+func decodeMoments(source, field string, n *yaml.Node) ([]Moment, error) {
+	items := []*yaml.Node{n}
+	if n.Kind == yaml.SequenceNode {
+		items = n.Content
+	}
+	var out []Moment
+	for _, item := range items {
+		s, err := decodeStringNode(source, field, item)
+		if err != nil {
+			return nil, err
+		}
+		if s = strings.TrimSpace(s); !IsKnownMoment(s) {
+			return nil, manifestErr(source, item.Line, "unknown moment %q", s)
+		}
+		out = append(out, Moment(s))
 	}
 	return out, nil
 }
@@ -1003,6 +1074,21 @@ func parseManifestNudges(source string, n *yaml.Node) ([]Nudge, error) {
 func validateManifestToolOptions(source string, t ManifestTool) error {
 	if len(t.Options) == 0 {
 		return nil
+	}
+	if when, ok := t.Options["when"].([]Moment); ok {
+		line := t.OptionLines["when"]
+		switch t.Name {
+		case toolMemory, "judge":
+		case toolGoal:
+			// These two are what goal itself says at its moment.
+			if slices.Contains(when, MomentAboutToFinishUnchecked) || slices.Contains(when, MomentAboutToFinishFailingCheck) {
+				return manifestErr(source, line, "goal can not wait for a moment it makes itself")
+			}
+		default:
+			if isBuiltinCapability(t.Name) {
+				return manifestErr(source, line, "unknown option %q for tool %q", "when", t.Name)
+			}
+		}
 	}
 	for _, k := range sortedKeys(t.Options) {
 		node, isNode := t.Options[k].(*yaml.Node)
@@ -1074,6 +1160,25 @@ func validateManifestToolOptions(source string, t ManifestTool) error {
 			default:
 				return manifestErr(source, line, "unknown option %q for tool %q", k, t.Name)
 			}
+		case toolMemory, "brother", "judge":
+			var v any
+			var err error
+			field := "tools." + t.Name + "." + k
+			switch t.Name + "." + k {
+			case "memory.path", "judge.contract", "judge.probe":
+				v, err = decodeStringNode(source, field, node)
+			case "brother.max_calls", "brother.visual_max_calls", "brother.drift_every", "brother.delegate_max_calls",
+				"judge.max_calls", "judge.visual_max_calls", "judge.max_rounds":
+				v, err = decodeIntNode(source, field, node)
+			case "judge.required":
+				v, err = decodeBoolWordNode(source, field, node)
+			default:
+				return manifestErr(source, line, "unknown option %q for tool %q", k, t.Name)
+			}
+			if err != nil {
+				return err
+			}
+			t.Options[k] = v
 		default:
 			if isBuiltinCapability(t.Name) {
 				return manifestErr(source, line, "unknown option %q for tool %q", k, t.Name)

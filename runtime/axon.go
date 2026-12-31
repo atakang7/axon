@@ -204,6 +204,13 @@ type Tool struct {
 	// Fn runs the tool. The context is turn-scoped: it is cancelled when the
 	// turn is interrupted, so long-running work should honour it.
 	Fn func(ctx context.Context, args json.RawMessage) (string, error)
+
+	// When lists the moments (the same names nudges use) at which OnMoment is
+	// called. A tool without it only runs when the model asks.
+	When     []Moment
+	OnMoment func(ctx context.Context, ev MomentEvent) (MomentOutcome, error)
+
+	gate *callGate // what the runtime does around this tool's calls
 }
 
 // ToolSpec is a tool as the model sees it: name, description, schema, and

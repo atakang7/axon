@@ -1,6 +1,7 @@
 package axon
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -277,7 +278,7 @@ func (a crew) driftCheck(ctx context.Context, lastAt *int) string {
 		return ""
 	}
 	paths, n := a.reviews().runWrites()
-	if n-*lastAt < playbook.DriftEvery {
+	if n-*lastAt < cmp.Or(a.settings.Brother.DriftEvery, playbook.DriftEvery) {
 		return ""
 	}
 	// If brother already gave feedback within the last 2 writes (e.g. just

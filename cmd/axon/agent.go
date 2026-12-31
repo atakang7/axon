@@ -49,7 +49,7 @@ func newAgent(l launch, onEvent func(context.Context, axon.Event), maxIterations
 	var servers []axon.MCPServer
 	if isCoder {
 		var hints string
-		servers, hints = toolServers(l.cfg.MCPServers)
+		servers, hints = toolServers(l.cfg.MCPServers, mCopy.HasTool("brother"), mCopy.HasTool("judge"))
 		mCopy.Instructions += hints
 	}
 
@@ -86,8 +86,9 @@ func discoverEnvs(wd string) *client.Envs {
 
 // toolServers are the MCP servers an agent gets — the configured ones, plus
 // browser and brother when they are on and not configured by hand — and what
-// its prompt has to say about them.
-func toolServers(configured []config.MCPServer) (servers []axon.MCPServer, hints string) {
+// its prompt has to say about them. brother and judge say whether the agent's
+// axon.yaml lists them; what it does not list is neither started nor mentioned.
+func toolServers(configured []config.MCPServer, brother, judge bool) (servers []axon.MCPServer, hints string) {
 	for _, s := range configured {
 		servers = append(servers, axon.MCPServer{Command: s.Command, Args: s.Args, Env: s.Env, IsolateEnv: s.IsolateEnv})
 	}
@@ -108,13 +109,19 @@ func toolServers(configured []config.MCPServer) (servers []axon.MCPServer, hints
 		}
 	}
 
-	council := "\n\n" + config.TeamRules + browser.MentorSystemHint(prefs.Maximizer)
+	team := ""
+	switch {
+	case brother && judge:
+		team = "\n\n" + config.TeamRules + browser.MentorSystemHint(prefs.Maximizer)
+	case brother:
+		team = browser.BrotherOnlyHint
+	}
 	if browser.HasConfiguredMentorMCP(configured) {
-		return servers, hints + council
+		return servers, hints + team
 	}
 	// Brother is off unless AXON_BROTHER=1: the agent works alone and its
 	// prompt never mentions brother; the bridge is a hook to plug back in.
-	if os.Getenv("AXON_BROTHER") != "1" {
+	if os.Getenv("AXON_BROTHER") != "1" || !brother {
 		return servers, hints
 	}
 	// Brother is attached whenever it is reachable; the council switch
@@ -123,9 +130,9 @@ func toolServers(configured []config.MCPServer) (servers []axon.MCPServer, hints
 	srv := browser.DiscoverMentorServer(cwd)
 	switch {
 	case srv == nil:
-	case mentorEnabled(prefs):
+	case judge && mentorEnabled(prefs):
 		attach(srv, agentEnv)
-		hints += council
+		hints += team
 	default:
 		attach(srv, agentEnv, "AXON_COUNCIL=0")
 		hints += browser.BrotherOnlyHint

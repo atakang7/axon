@@ -38,6 +38,15 @@ func harnessNote(content string) bool {
 	return strings.HasPrefix(content, brotherArrivedNote) || strings.HasPrefix(content, delegateLandedNote)
 }
 
+// lastRequest is what the user asked for in the current run.
+func (s *Session) lastRequest() string {
+	runs := sessionRuns(s)
+	if len(runs) == 0 {
+		return ""
+	}
+	return s.Messages[runs[len(runs)-1].start].Content
+}
+
 func sessionRuns(s *Session) []run {
 	var runs []run
 	for i, m := range s.Messages {

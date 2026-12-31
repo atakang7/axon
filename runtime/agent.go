@@ -73,6 +73,15 @@ type Agent struct {
 
 	// How often each nudge spoke in the current request; see sayFor.
 	nudgeHits map[int]int
+	nudgeMu   sync.Mutex
+
+	// Tools listening to moments, in the order they are told; see setTools.
+	hooks []hook
+	// The model call or tool batch in progress, for hooks fired inside it.
+	callCtx context.Context
+
+	watch  runWatch // expectations for the current run; see expect.go
+	misses []string // the ones the last run missed
 
 	// Background-process registry; per-agent so Close/Reset don't affect others.
 	shells *BackgroundShells

@@ -184,14 +184,15 @@ func (v verification) moment() (Moment, map[string]string) {
 	}
 }
 
-// stateBlock is sent at the end of every request: the plan and whether the
-// current change is checked. Empty when there is neither.
-func (s *Session) stateBlock() string {
+// progress is sent at the end of every request: the plan and whether the
+// current change is checked (when the agent has the goal tool). Empty when
+// there is neither.
+func (s *Session) progress() string {
 	var parts []string
 	if len(s.Todos) > 0 {
 		parts = append(parts, "[plan]\n"+s.todoLines())
 	}
-	if v := s.verification(); v.wrote {
+	if v := s.verification(); v.wrote && !s.changeHidden {
 		line := "[change] files changed in this request; "
 		switch v.state {
 		case "verified":

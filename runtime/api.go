@@ -46,8 +46,8 @@ type Config struct {
 	// Builtins names the runtime's built-in tools to enable (listed means
 	// allowed; empty gives the agent no built-in tools). Accepted capability
 	// names: read, edit, write, shell, screenshot, view_image, grep, glob,
-	// git_checkpoint, todo_write (or exact tool names read_file, write_file,
-	// bash, bash_output, kill_shell).
+	// git_checkpoint, todo_write, memory, goal (or exact tool
+	// names read_file, write_file, bash, bash_output, kill_shell).
 	Builtins []string
 
 	// Nudges are the agent's declarative "when this moment happens, say that"

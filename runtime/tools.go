@@ -74,6 +74,7 @@ const (
 	toolSearch     = "grep"
 	toolGlob       = "glob"
 	toolGoal       = "goal"
+	toolMemory     = "memory"
 	toolTask       = "todo_write"
 )
 

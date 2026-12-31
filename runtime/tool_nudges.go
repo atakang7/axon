@@ -5,8 +5,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-
-	"github.com/atakang7/axon/v2/runtime/playbook"
 )
 
 // isShellFileRead reports whether a bash call is just reading/searching files
@@ -155,7 +153,7 @@ func (a crew) consecutiveEditFailCount(out string) int {
 // the agent's manifest-configured nudges what (if anything) to say. An agent
 // without nudges gets nothing.
 func (a crew) resultNudge(name string, input json.RawMessage, out string) string {
-	if len(a.nudges) == 0 {
+	if a.silent() {
 		return ""
 	}
 	switch {
@@ -171,7 +169,7 @@ func (a crew) resultNudge(name string, input json.RawMessage, out string) string
 		if a.consecutiveEditFailCount(out) >= 2 {
 			note += a.sayForResult(MomentEditFailedTwice, nil)
 		}
-		note += a.sayForResult(MomentAfterFileWrite, nil)
+		note += onNewLine(a.sayAt(MomentEvent{Moment: MomentAfterFileWrite, Args: input}, nil))
 		return note
 	case isCouncilTool(name) || isBrotherTool(name):
 		return a.reviewNudge(name, out)
@@ -254,8 +252,14 @@ func (a crew) reviewNudge(name, out string) string {
 	}
 	if (rejected || strings.Contains(out, "FAIL")) &&
 		a.hasTool(toolDelegate) && !a.watch.brotherDown() &&
-		a.judgeCount(func(n string) bool { return n == toolDelegate }) < playbook.DelegateBudget {
+		a.judgeCount(func(n string) bool { return n == toolDelegate }) < a.delegateBudget() {
 		note += a.sayForResult(MomentReviewRejected, nil)
 	}
 	return note
+}
+
+// adviceAfter is what to add to a result: the next step it calls for, what was
+// expected of it, and what a listening tool has to say.
+func (a *Agent) adviceAfter(name string, input json.RawMessage, out string) string {
+	return a.crew().resultNudge(name, input, out) + a.watch.liveNote() + a.sayFor(MomentAfterToolCall, nil)
 }

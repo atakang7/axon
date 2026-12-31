@@ -21,7 +21,7 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 		return StepResult{}, fmt.Errorf("agent: empty input")
 	}
 	a.resetFocus()
-	if err := a.crew().reviewerReady(ctx); err != nil {
+	if _, err := a.fire(ctx, MomentEvent{Moment: momentRequestArrived, Input: userInput}); err != nil {
 		return StepResult{}, err
 	}
 
@@ -29,24 +29,26 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 	a.stepActivity(true, userInput)
 	defer a.stepActivity(false, userInput)
 	a.emit(ctx, Event{Kind: KindTurnStart})
-	a.crew().startRun()
+	a.watch.reset()
+	a.nudge, a.turnNote = "", ""
+	a.turnStart, a.turnStep = time.Now(), 0
+	a.nudgeHits = nil
 	a.nameSession(ctx, userInput)
 	a.noteActivity()
 	defer a.adoptModelTitle()
 
-	userInput = a.injectMemory(ctx, userInput)
+	started, _ := a.fire(ctx, MomentEvent{Moment: MomentTurnStarted, Input: userInput})
+	a.tell(ctx, started.Why)
+	a.turnNote = started.Note
+	if started.Input != "" {
+		userInput = started.Input
+	}
 	images = append(images, namedImages(userInput, images)...)
 	a.session.Append(Msg{Role: "user", Content: userInput, Images: images})
 	if err := a.session.Save(); err != nil {
 		return StepResult{}, fmt.Errorf("agent: save session: %w", err)
 	}
 	a.emit(ctx, Event{Kind: KindUserInput, Text: userInput})
-
-	a.nudge = ""
-	a.turnNote = ""
-	a.turnStart = time.Now()
-	a.turnStep = 0
-	a.nudgeHits = nil
 
 	t := turn{a: a}
 	for iteration := 1; ; iteration++ {
@@ -55,7 +57,7 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 		if a.maxIterations > 0 && iteration > a.maxIterations {
 			return a.reportAtLimit(ctx, t.calls)
 		}
-		t.noteBeforeCall(iteration)
+		t.noteBeforeCall(ctx, iteration)
 		if res, done, err := t.iterate(ctx); done {
 			return res, err
 		}
@@ -114,8 +116,10 @@ func (a *Agent) saveSession(ctx context.Context) {
 func (a *Agent) interruptible(ctx context.Context) (context.Context, func()) {
 	callCtx, cancel := context.WithCancel(ctx)
 	a.turnCancel.Store(&cancel)
+	a.callCtx = callCtx
 	return callCtx, func() {
 		a.turnCancel.Store(nil)
+		a.callCtx = nil
 		cancel()
 	}
 }
@@ -132,7 +136,7 @@ func (t *turn) result() StepResult {
 }
 
 // noteBeforeCall adds what the model should know before this model call.
-func (t *turn) noteBeforeCall(iteration int) {
+func (t *turn) noteBeforeCall(ctx context.Context, iteration int) {
 	a := t.a
 	// The model knows its budget before it runs out, so it can leave the work
 	// in a state worth handing over.
@@ -144,7 +148,9 @@ func (t *turn) noteBeforeCall(iteration int) {
 			a.turnNote = note
 		}
 	}
-	a.turnNote = joinNotes(a.turnNote, a.crew().noteBeforeCall())
+	out, _ := a.fire(ctx, MomentEvent{Moment: MomentBeforeModelCall})
+	a.tell(ctx, out.Why)
+	a.turnNote = joinNotes(out.Note, a.turnNote)
 }
 
 // iterate makes one model call and acts on the reply. done means the turn is
@@ -178,7 +184,13 @@ func (t *turn) iterate(ctx context.Context) (res StepResult, done bool, err erro
 		return t.act(ctx, callCtx, msg.ToolCalls)
 	}
 
-	if a.crew().resumeWithHelp(ctx) || t.askForCheck(ctx) || t.askForReview(ctx) || t.nudgeBeforeFinish(ctx) {
+	out, _ := a.fire(ctx, MomentEvent{Moment: MomentAboutToFinish})
+	a.tell(ctx, out.Why)
+	if out.Outcome != "" {
+		t.text = strings.TrimSpace(t.text + "\n\n[" + out.Outcome + "]")
+	}
+	if out.Note != "" || out.Again {
+		a.turnNote = out.Note
 		return StepResult{}, false, nil
 	}
 	end()
@@ -190,6 +202,13 @@ func (t *turn) iterate(ctx context.Context) (res StepResult, done bool, err erro
 func (t *turn) sendBack(ctx context.Context, note, why string) {
 	t.a.turnNote = note
 	t.a.emit(ctx, Event{Kind: KindInfo, Text: why})
+}
+
+// tell shows the user why a tool or nudge changed the course of the turn.
+func (a *Agent) tell(ctx context.Context, why []string) {
+	for _, text := range why {
+		a.emit(ctx, Event{Kind: KindInfo, Text: text})
+	}
 }
 
 // rejectNonAnswer notices non-answer moments and fires any matching nudge
@@ -215,63 +234,21 @@ func (t *turn) rejectNonAnswer(ctx context.Context, content string) bool {
 	return false
 }
 
-// askForCheck sends back a turn that changed files nothing has checked, when
-// the agent has a nudge configured for that moment.
-func (t *turn) askForCheck(ctx context.Context) bool {
-	if t.a.settings.Goals.DisableNudges {
-		return false
-	}
-	v := t.a.session.verification()
-	moment, vars := v.moment()
-	if moment == "" {
-		return false
-	}
-	note := t.a.sayFor(moment, vars)
-	if note == "" {
-		return false
-	}
-	t.sendBack(ctx, note, "change not checked yet ("+v.state+"); asking for a check")
-	return true
-}
-
-// nudgeBeforeFinish fires any agent-configured nudge for "about to finish".
-func (t *turn) nudgeBeforeFinish(ctx context.Context) bool {
-	if note := t.a.sayFor(MomentAboutToFinish, nil); note != "" {
-		t.sendBack(ctx, note, "about to finish nudge fired")
-		return true
-	}
-	return false
-}
-
-// askForReview sends the turn back while its result still needs a review. A
-// review that ended without a pass is added to the answer.
-func (t *turn) askForReview(ctx context.Context) bool {
-	note, outcome := t.a.crew().reviewBeforeDone()
-	if note != "" {
-		t.sendBack(ctx, note, "visual change not done yet (judges or taste); sending it back for review")
-		return true
-	}
-	if outcome != "" {
-		t.text = strings.TrimSpace(t.text + "\n\n[" + outcome + "]")
-		t.a.emit(ctx, Event{Kind: KindInfo, Text: outcome})
-	}
-	return false
-}
-
 // finish ends a turn whose last reply is the answer.
 func (t *turn) finish(ctx context.Context) (StepResult, bool, error) {
 	a := t.a
-	if err := a.crew().mayFinish(); err != nil {
+	out, err := a.fire(ctx, MomentEvent{Moment: momentTurnEnding})
+	if err != nil {
 		return StepResult{Assistant: t.text, Turn: a.session.Turn}, true, err
 	}
-	v := a.session.verification()
-	unverified := v.wrote && v.state != "verified"
-	if unverified {
-		a.emit(ctx, Event{Kind: KindInfo, Text: "turn ended with the change " + v.state})
+	a.tell(ctx, out.Why)
+	if a.misses = a.watch.misses(); len(a.misses) > 0 {
+		a.emit(ctx, Event{Kind: KindInfo, Text: "expectations missed: " + strings.Join(a.misses, " | ")})
 	}
-	a.crew().endRun(ctx)
 	a.emit(ctx, Event{Kind: KindTurnEnd})
-	a.crew().learnFromRun(ctx, len(t.calls), unverified)
+	// The user has the answer; what listens here may take its time.
+	ended, _ := a.fire(ctx, MomentEvent{Moment: momentTurnEnded, calls: len(t.calls)})
+	a.tell(ctx, ended.Why)
 	return t.result(), true, nil
 }
 
@@ -300,12 +277,9 @@ func (t *turn) act(ctx, callCtx context.Context, calls []ToolCall) (StepResult, 
 	}
 
 	if callCtx.Err() == nil {
-		a.crew().batchLanded(ctx, callCtx)
-	}
-	if callCtx.Err() == nil {
-		if note := a.crew().batchNote(callCtx); note != "" {
-			t.sendBack(ctx, note, oneLine(note, 300))
-		}
+		out, _ := a.fire(callCtx, MomentEvent{Moment: MomentAfterToolBatch})
+		a.tell(ctx, out.Why)
+		a.turnNote = joinNotes(a.turnNote, out.Note)
 	}
 	if callCtx.Err() != nil {
 		a.turnCancel.Store(nil)
@@ -328,8 +302,8 @@ func lastWriteGroup(groups [][]ToolCall) int {
 }
 
 // runGroup runs one group of tool calls. Results that arrive together are
-// saved together, before any is shown. It fails when a required reviewer
-// answered nothing.
+// saved together, before any is shown. It fails when a tool the request
+// cannot go on without answered nothing.
 func (t *turn) runGroup(ctx, groupCtx context.Context, group []ToolCall) error {
 	a := t.a
 	for _, tc := range group {
@@ -354,8 +328,10 @@ func (t *turn) runGroup(ctx, groupCtx context.Context, group []ToolCall) error {
 		a.emit(ctx, Event{Kind: KindToolResult, Tool: &ToolEvent{
 			ID: tc.ID, Name: tc.Function.Name, Result: result.Content, BlockID: blockIDs[i],
 		}})
-		if err := a.crew().checkResult(tc.Function.Name, result); err != nil {
-			return err
+		if tool, _ := a.tool(tc.Function.Name); tool.gate != nil && tool.gate.check != nil {
+			if err := tool.gate.check(result); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -399,7 +375,8 @@ const budgetWarnCalls = 10
 func (a *Agent) reportAtLimit(ctx context.Context, calls []ToolCall) (StepResult, error) {
 	a.emit(ctx, Event{Kind: KindInfo, Text: fmt.Sprintf("step limit reached (%d model calls); asking for a report", a.maxIterations)})
 	callCtx, end := a.interruptible(ctx)
-	a.turnNote = a.sayFor(MomentStepLimitReached, nil)
+	limit, _ := a.fire(callCtx, MomentEvent{Moment: MomentStepLimitReached})
+	a.turnNote = limit.Note
 	msg, err := a.chat(callCtx, a.tools)
 	a.turnNote = ""
 	end()
@@ -412,7 +389,7 @@ func (a *Agent) reportAtLimit(ctx context.Context, calls []ToolCall) (StepResult
 	}
 	if strings.TrimSpace(text) == "" {
 		text = fmt.Sprintf("Stopped at the step limit (%d model calls) before the work was finished.", a.maxIterations)
-		if st := a.session.stateBlock(); st != "" {
+		if st := a.session.progress(); st != "" {
 			text += "\n\n" + st
 		}
 	}

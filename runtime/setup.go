@@ -67,7 +67,11 @@ func New(cfg Config) (*Agent, error) {
 			a.explorers = append(a.explorers, m)
 		}
 	}
-	own, err := resolveBuiltins(a.session, a.shells, a.limits, a.builtins)
+	if err := a.openMemory(); err != nil {
+		closeMCP(mcpClients)
+		return nil, err
+	}
+	own, err := a.ownTools()
 	if err != nil {
 		closeMCP(mcpClients)
 		return nil, err
@@ -78,7 +82,7 @@ func New(cfg Config) (*Agent, error) {
 		return nil, err
 	}
 	a.customTools = cfg.Tools
-	a.tools = a.crew().withDelegate(toolset)
+	a.setTools(toolset)
 
 	if len(sess.Messages) == 0 {
 		// The system prompt plus the workspace brief (root, files, build
@@ -199,6 +203,7 @@ func AllBuiltins() []string {
 		"grep",
 		"glob",
 		"git_checkpoint",
+		toolGoal,
 	}
 }
 
@@ -215,7 +220,8 @@ func isBuiltinCapability(name string) bool {
 		toolSearch,
 		toolGlob,
 		"git_checkpoint",
-		toolTask:
+		toolTask,
+		toolMemory, toolGoal, "brother", "judge":
 		return true
 	default:
 		return false
@@ -267,6 +273,8 @@ func resolveBuiltins(ws *Session, shells *BackgroundShells, lim Limits, names []
 			add(GitCheckpointTool(ws))
 		case toolTask:
 			add(TodoTool(ws))
+		case toolMemory, toolGoal, "brother", "judge":
+			// They need the agent, not only the workspace; see just_tools.go.
 		default:
 			return nil, fmt.Errorf("%w: %q", ErrUnknownTool, name)
 		}
@@ -275,15 +283,19 @@ func resolveBuiltins(ws *Session, shells *BackgroundShells, lim Limits, names []
 }
 
 // ownTools builds the agent's allowed built-in tools.
-func (a *Agent) ownTools() []Tool {
-	own, _ := resolveBuiltins(a.session, a.shells, a.limits, a.builtins)
-	return own
+func (a *Agent) ownTools() ([]Tool, error) {
+	own, err := resolveBuiltins(a.session, a.shells, a.limits, a.builtins)
+	if err == nil && a.memory.store != nil {
+		own = append(own, MemoryTool(a.memory.store, a.memory.project))
+	}
+	return own, err
 }
 
 // rebindTools rebuilds the tool list after the session or the explorer
 // changed. Custom tools were validated by New and are appended as they are.
 func (a *Agent) rebindTools() {
-	a.tools = a.crew().withDelegate(append(a.ownTools(), a.customTools...))
+	own, _ := a.ownTools() // the names were accepted by New
+	a.setTools(append(own, a.customTools...))
 }
 
 // Reset wipes the session and rebuilds the system prompt and tool set.

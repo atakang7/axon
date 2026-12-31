@@ -42,3 +42,11 @@ from it. When it's on, it does what it does today. Then give Judge a different
 
 How Brother and Judge judge, and what memory decides is worth keeping. Where memory
 is stored is piece 07.
+
+## Learned
+
+"About to finish unchecked" and "with failing check" belong to Goal: it is the tool
+that knows a file changed and nothing ran, so nudges at those two moments need
+`goal:` in the list. Coder's file lists `memory: off`, because memory was already
+off. Brother and Judge still arrive over MCP; the file only says whether they may.
+Memory opens from its own `path` setting, which is where piece 07 plugs in.

@@ -335,7 +335,7 @@ func TestToolTestsSpec(t *testing.T) {
 		}
 	})
 
-	t.Run("memory_search", func(t *testing.T) {
+	t.Run("memory", func(t *testing.T) {
 		stop := make(chan struct{})
 		dead := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			select {
@@ -367,23 +367,23 @@ func TestToolTestsSpec(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		ms := MemorySearchTool(store, "axon")
+		ms := MemoryTool(store, "axon")
 
 		// empty query -> error
-		if _, err := ms.Fn(context.Background(), mustJSON(t, map[string]any{"query": "   "})); err == nil {
+		if _, err := ms.Fn(context.Background(), mustJSON(t, map[string]any{"action": "search", "query": "   "})); err == nil {
 			t.Fatal("expected error for empty query")
 		}
 
 		// embed endpoint dead -> keyword results within ~10s
 		t0 := time.Now()
-		out, err := ms.Fn(context.Background(), mustJSON(t, map[string]any{"query": "browser tools fast"}))
+		out, err := ms.Fn(context.Background(), mustJSON(t, map[string]any{"action": "search", "query": "browser tools fast"}))
 		d := time.Since(t0)
-		t.Logf("memory_search dead embed: %v out=%q", d, out)
+		t.Logf("memory dead embed: %v out=%q", d, out)
 		if err != nil {
-			t.Fatalf("memory_search dead embed: %v", err)
+			t.Fatalf("memory dead embed: %v", err)
 		}
 		if d > 12*time.Second {
-			t.Fatalf("memory_search dead embed took %v (>12s)", d)
+			t.Fatalf("memory dead embed took %v (>12s)", d)
 		}
 		if !strings.Contains(out, "blazingly fast") {
 			t.Fatalf("expected keyword fallback hit, got %q", out)

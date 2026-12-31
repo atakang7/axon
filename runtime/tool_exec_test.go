@@ -339,13 +339,14 @@ func newToolHarness(t *testing.T, names ...string) *toolHarness {
 		t.Fatal(err)
 	}
 	h := &toolHarness{t: t, a: a, out: map[string]string{}, err: map[string]error{}}
-	a.tools = nil
+	var tools []Tool
 	for _, name := range names {
 		name := name
-		a.tools = append(a.tools, Tool{Name: name, Schema: map[string]any{"type": "object"}, Fn: func(context.Context, json.RawMessage) (string, error) {
+		tools = append(tools, Tool{Name: name, Schema: map[string]any{"type": "object"}, Fn: func(context.Context, json.RawMessage) (string, error) {
 			return h.out[name], h.err[name]
 		}})
 	}
+	a.setTools(tools)
 	a.session.Append(Msg{Role: "user", Content: "do the work"})
 	return h
 }

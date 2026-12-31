@@ -126,7 +126,7 @@ func (s *Session) view(windowBlocks int) ([]Msg, viewInfo) {
 	for i := 0; i < len(s.Messages); {
 		i = b.compose(i)
 	}
-	if state := s.stateBlock(); state != "" {
+	if state := s.progress(); state != "" {
 		b.add(Msg{Role: "system", Content: state}, viewState)
 	}
 	return b.out, b.info

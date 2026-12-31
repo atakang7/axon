@@ -102,8 +102,8 @@ func TestVerificationNeedsACheckAfterTheLastChange(t *testing.T) {
 	} else if m, _ := v.moment(); m != "" {
 		t.Fatalf("verified moment should be empty, got %q", m)
 	}
-	if !strings.Contains(b.s.stateBlock(), "passed") {
-		t.Fatalf("state block: %s", b.s.stateBlock())
+	if !strings.Contains(b.s.progress(), "passed") {
+		t.Fatalf("state block: %s", b.s.progress())
 	}
 }
 

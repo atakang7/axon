@@ -88,6 +88,7 @@ model:
 tools:
   write:
   shell:
+  goal:
 nudges:
   - when: shell used for reading
     say: "[custom: please use read_file instead of cat]"

@@ -33,10 +33,12 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 	if !ok {
 		return toolFailure(tc, "tool not found"), nil
 	}
-	crew := a.crew()
-	input := crew.prepareCall(t, coerceArgs(t.Schema, json.RawMessage(tc.Function.Arguments)))
-	if msg, settled := crew.settleCall(ctx, t, tc, input); settled {
-		return msg, nil
+	input := coerceArgs(t.Schema, json.RawMessage(tc.Function.Arguments))
+	if t.gate != nil {
+		var settled *Msg
+		if input, settled = t.gate.before(ctx, tc, input); settled != nil {
+			return *settled, nil
+		}
 	}
 	if msg, settled := a.guardCall(tc, input); settled {
 		return msg, nil
@@ -48,10 +50,10 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 	if err != nil && obsOut == "" {
 		obsOut = err.Error()
 	}
-	crew.callDone(name, input, obsOut, err != nil, time.Since(began))
+	a.watch.observe(name, input, obsOut, err != nil, time.Since(began))
 	if err != nil {
 		a.repeats.record(name, tc.Function.Arguments, "error: "+err.Error())
-		return toolFailure(tc, err.Error()+crew.arrived(ctx)+timeNote()+a.resultNote), err
+		return toolFailure(tc, err.Error()+a.sayFor(MomentAfterToolCall, nil)+timeNote()+a.resultNote), err
 	}
 	if isWriteTool(name) {
 		// A file edit changes workspace state, so re-running tests or reads
@@ -61,9 +63,9 @@ func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
 		a.repeats.record(name, tc.Function.Arguments, out)
 	}
 	out, images := splitImageResult(out)
-	msg := toolReply(tc, out+crew.adviceAfter(ctx, name, input, out)+timeNote()+a.resultNote)
+	msg := toolReply(tc, out+a.adviceAfter(name, input, out)+timeNote()+a.resultNote)
 	msg.Images = images
-	msg.SentImage = crew.sentImage(name, input)
+	msg.SentImage = t.gate != nil && t.gate.showsImage != nil && t.gate.showsImage(input)
 	return msg, nil
 }
 

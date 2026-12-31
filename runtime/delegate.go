@@ -1,6 +1,7 @@
 package axon
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -192,9 +193,9 @@ func (d *delegator) checkBudget(req delegateRequest) error {
 	if d.a.watch.brotherDown() {
 		return fmt.Errorf(playbook.DelegateDown, req.Path)
 	}
-	budget := playbook.DelegateBudget
+	budget := d.a.delegateBudget()
 	if d.wantsPicture() {
-		budget = playbook.VisualDelegateBudget
+		budget = cmp.Or(d.a.settings.Brother.DelegateMaxCalls, playbook.VisualDelegateBudget)
 	}
 	if d.a.judgeCount(func(n string) bool { return n == toolDelegate }) >= budget {
 		return fmt.Errorf(playbook.DelegateSpent, budget)
@@ -365,7 +366,7 @@ func (a crew) delegateDue(out string) bool {
 	if !failedCheck(out) || a.session == nil || !a.hasTool(toolDelegate) || a.watch.brotherDown() || a.visualRun() || a.settings.Review.Contract != "" {
 		return false
 	}
-	if a.judgeCount(func(n string) bool { return n == toolDelegate }) >= playbook.DelegateBudget {
+	if a.judgeCount(func(n string) bool { return n == toolDelegate }) >= a.delegateBudget() {
 		return false
 	}
 	runs := sessionRuns(a.session)

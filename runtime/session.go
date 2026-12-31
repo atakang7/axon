@@ -164,6 +164,10 @@ type Session struct {
 	editsMu    sync.Mutex
 	uses       map[string]toolUse // the last toolUses
 	usesMu     sync.Mutex
+
+	// changeHidden leaves the state of the current change out of requests: the
+	// agent has no goal tool.
+	changeHidden bool
 }
 
 func (s *Session) TaskBlock() string {

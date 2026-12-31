@@ -2,20 +2,17 @@ package axon
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/atakang7/axon/v2/runtime/playbook"
 )
 
 // crew is the workflow around the turn loop: the brother who sets the
 // direction, the council that judges the result, the background writer behind
-// delegate_file, and what a finished run teaches. The loop and the tool
-// executor know only the hooks in this file, called in the order they appear
-// here; which reviewer exists and what it is asked stays behind them.
+// delegate_file, and what a finished run teaches. None of it is known to the
+// loop: it is reached through the tools that need it; see just_tools.go.
 type crew struct {
 	*Agent
 	*crewState
@@ -24,12 +21,10 @@ type crew struct {
 // crewState is what the workflow remembers between hooks. All of it belongs
 // to one run: startRun begins it afresh.
 type crewState struct {
-	watch     runWatch // expectations for the current run; see expect.go
 	brotherMu sync.Mutex
 	brother   *pendingBrother // the run's spec call, answered in the background
 	run       runSpend        // spend at the start of the run; see brother.go
-	misses    []string
-	ideal     string // pinned ideal from brother's last ideal check
+	ideal     string          // pinned ideal from brother's last ideal check
 
 	routed      bool // the delegate route was already suggested
 	driftAt     int  // writes at the last ideal check
@@ -40,11 +35,10 @@ func (a *Agent) crew() crew { return crew{Agent: a, crewState: &a.crewState} }
 
 // startRun forgets the previous request.
 func (a crew) startRun() {
-	a.watch.reset()
 	a.resetBrother()
 	a.markRunStart()
 	a.ideal = ""
-	a.routed, a.driftAt, a.reviewNotes = false, 0, 0
+	a.routed, a.driftAt = false, 0
 }
 
 // noteBeforeCall is what the model should hear before its next call, or "".
@@ -59,75 +53,16 @@ func (a crew) noteBeforeCall() string {
 	return a.routeNoteText()
 }
 
-// prepareCall adds to a call's arguments what its reviewer needs: the
-// contract, the fresh screenshots, the run so far.
-func (a crew) prepareCall(t Tool, input json.RawMessage) json.RawMessage {
-	return a.routeBrother(t.Name, a.routeCouncil(t.Name, a.attachContract(t.Name, input)))
-}
-
-// settleCall answers a reviewer call that must not run now: over budget,
-// down, busy, or already answering in the background.
-func (a crew) settleCall(ctx context.Context, t Tool, tc ToolCall, input json.RawMessage) (Msg, bool) {
-	if isCouncilTool(t.Name) && a.councilCount() >= a.councilBudget() {
-		return toolFailure(tc, fmt.Sprintf(playbook.CouncilSpent, a.councilBudget())), true
-	}
-	if isBrotherTool(t.Name) {
-		return a.settleBrother(ctx, t, tc, input)
-	}
-	return Msg{}, false
-}
-
-// sentImage reports whether a call's reviewer was shown an image.
-func (a crew) sentImage(name string, input json.RawMessage) bool {
-	var args map[string]any
-	return isCouncilTool(name) && json.Unmarshal(input, &args) == nil && sentImage(args)
-}
-
-// callDone measures a finished call against what was expected of it.
-func (a crew) callDone(name string, input json.RawMessage, out string, failed bool, took time.Duration) {
-	a.watch.observe(name, input, out, failed, took)
-}
-
-// adviceAfter is what to add to a result: the next step it calls for, and an
-// answer that arrived meanwhile.
-func (a crew) adviceAfter(ctx context.Context, name string, input json.RawMessage, out string) string {
-	return a.resultNudge(name, input, out) + a.watch.liveNote() + a.arrived(ctx)
-}
-
-// arrived is brother's background answer if it came in, without waiting.
-func (a crew) arrived(ctx context.Context) string { return a.brotherAnswer(ctx, false) }
-
-// checkResult fails the run when a reviewer it requires answered nothing.
-func (a crew) checkResult(name string, result Msg) error {
-	if a.settings.Review.Required && isCouncilTool(name) && councilUnanswered(result) {
-		return errReviewerDown("council answered nothing")
-	}
-	return nil
-}
-
-// batchLanded adds a background write that finished during the batch.
-func (a crew) batchLanded(ctx, callCtx context.Context) {
-	if res := a.delegateResult(callCtx, false); res != "" {
-		a.session.Append(Msg{Role: "user", Content: res})
-		a.emit(ctx, Event{Kind: KindInfo, Text: "delegate_file landed"})
-	}
-}
-
-// batchNote is the direction to follow after this batch, or "".
-func (a crew) batchNote(callCtx context.Context) string {
-	return a.driftCheck(callCtx, &a.driftAt)
-}
-
 // resumeWithHelp continues the turn when a delegate or brother it was waiting
 // for has answered. The answer goes into the session history, not into the
 // ephemeral turnNote, which vanishes after one tool call and leaves the model
-// thinking it never came.
-func (a crew) resumeWithHelp(ctx context.Context) bool {
+// thinking it never came. It returns what the user
+// is told, or "" when nothing came.
+func (a crew) resumeWithHelp(ctx context.Context) string {
 	if a.delegatePending() {
 		if res := a.delegateResult(ctx, true); res != "" {
 			a.session.Append(Msg{Role: "user", Content: res})
-			a.emit(ctx, Event{Kind: KindInfo, Text: "delegate_file landed; resuming"})
-			return true
+			return "delegate_file landed; resuming"
 		}
 	}
 	// Work that passed its checks does not wait for a late answer unless this
@@ -137,33 +72,40 @@ func (a crew) resumeWithHelp(ctx context.Context) bool {
 		a.visualRun() || strings.TrimSpace(a.settings.Review.Contract) != ""
 	ans := a.brotherAnswer(ctx, wait)
 	if ans == "" {
-		return false
+		return ""
 	}
 	a.session.Append(Msg{
 		Role:    "user",
 		Content: brotherArrivedNote + "; proceed using it (do not wait again):" + ans,
 	})
-	a.emit(ctx, Event{Kind: KindInfo, Text: "brother answered; resuming with brother's direction"})
-	return true
+	return "brother answered; resuming with brother's direction"
 }
 
 // reviewBeforeDone sends a visual change back (note) until its reviewers
 // passed it or the rounds are spent; then outcome says how the review ended.
-// Both are empty when nothing is left to review.
-func (a crew) reviewBeforeDone() (note, outcome string) {
+// Both are empty when nothing is left to review. justWrote says a visual file
+// was written in the call being answered, so nobody has seen it.
+func (a crew) reviewBeforeDone(justWrote bool) (note, outcome string) {
 	if !a.hasCouncil() || a.settings.Goals.DisableNudges {
 		return "", ""
 	}
 	st, hasBrother := a.reviews().reviewState(), a.brotherTool() != ""
+	if justWrote {
+		st = reviewState{changed: true}
+	}
 	if a.councilCount() >= a.councilBudget() {
-		// The council budget is spent, so settleCall refuses further council
-		// calls; don't bounce the model for a call it cannot make.
+		// The council budget is spent, so further council calls are refused;
+		// don't bounce the model for a call it cannot make.
 		st.judged, st.judgePass = true, true
 	}
 	if st.done(hasBrother) {
 		return "", ""
 	}
-	if a.reviewNotes < max(a.reviewLimit(), playbook.ReviewRounds) {
+	maxRounds := a.settings.Review.MaxRounds
+	if maxRounds <= 0 {
+		maxRounds = max(a.reviewLimit(), playbook.ReviewRounds)
+	}
+	if a.reviewNotes < maxRounds {
 		a.reviewNotes++
 		return st.nextReviewNote(a.settings.Review.Contract, hasBrother), ""
 	}
@@ -177,14 +119,6 @@ func (a crew) mayFinish() error {
 		return errUnreviewed
 	}
 	return nil
-}
-
-// endRun reports the expectations the run missed.
-func (a crew) endRun(ctx context.Context) {
-	a.misses = a.watch.misses()
-	if len(a.misses) > 0 {
-		a.emit(ctx, Event{Kind: KindInfo, Text: "expectations missed: " + strings.Join(a.misses, " | ")})
-	}
 }
 
 // learnFromRun runs after the turn ends: it asks brother (about a minute in
