@@ -60,6 +60,7 @@ type managedWorker struct {
 	handle  WorkerHandle
 	ctx     context.Context
 	cancel  context.CancelFunc
+	endTurn context.CancelFunc // stops the turn under way; nil between turns
 	wake    chan struct{}
 	done    chan struct{}
 	queue   []queuedPrompt
@@ -485,6 +486,20 @@ func (m *Manager) Spawn(ctx context.Context, spec SpawnSpec) (AgentState, error)
 	return snap, nil
 }
 
+// interrupt stops the turn under way. The handle may not have begun it yet and
+// so have nothing to stop; the turn's context covers that.
+func (w *managedWorker) interrupt() {
+	w.mu.Lock()
+	hdl, endTurn := w.handle, w.endTurn
+	w.mu.Unlock()
+	if hdl != nil { // nil: restored from disk and not woken yet
+		hdl.Interrupt()
+	}
+	if endTurn != nil {
+		endTurn()
+	}
+}
+
 func (w *managedWorker) signalWake() {
 	select {
 	case w.wake <- struct{}{}:
@@ -525,6 +540,8 @@ func (m *Manager) runWorkerLoop(w *managedWorker) {
 		w.state.LastError = ""
 		w.state.UpdatedAt = time.Now()
 		agentID := w.state.ID
+		turnCtx, endTurn := context.WithCancel(w.ctx)
+		w.endTurn = endTurn
 		w.mu.Unlock()
 
 		turnStartedAt := time.Now()
@@ -534,7 +551,7 @@ func (m *Manager) runWorkerLoop(w *managedWorker) {
 			Summary: clipText(next.prompt, 120),
 		})
 
-		reply, err := w.handle.Step(w.ctx, next.prompt, func(toolName string) {
+		reply, err := w.handle.Step(turnCtx, next.prompt, func(toolName string) {
 			w.mu.Lock()
 			w.state.CurrentTool = toolName
 			if toolName != "" {
@@ -551,7 +568,10 @@ func (m *Manager) runWorkerLoop(w *managedWorker) {
 			}
 		})
 
+		endTurn()
+
 		w.mu.Lock()
+		w.endTurn = nil
 		wasStopped := w.stopped || w.ctx.Err() != nil
 		if s, ok := w.handle.(SessionHandle); ok {
 			if id := s.RunnerSessionID(); id != "" {
@@ -725,7 +745,7 @@ func (m *Manager) Send(ctx context.Context, agentID string, req SendRequest) (Se
 	w.mu.Unlock()
 
 	if interrupted {
-		w.handle.Interrupt()
+		w.interrupt()
 	}
 	w.signalWake()
 
@@ -752,11 +772,8 @@ func (m *Manager) Interrupt(_ context.Context, agentID string) error {
 	if w.state.Status == StatusWorking {
 		w.state.Status = StatusInterrupting
 	}
-	hdl := w.handle
 	w.mu.Unlock()
-	if hdl != nil { // nil: restored from disk and not woken yet
-		hdl.Interrupt()
-	}
+	w.interrupt()
 	return nil
 }
 
