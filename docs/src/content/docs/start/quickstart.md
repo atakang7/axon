@@ -143,3 +143,9 @@ See [Events](/axon/concepts/events/) for the full kind reference.
 5. **Background all network commands** — if it *might* hang, set `run_in_background: true`.
 6. **Concurrency:** `Step`/`Run`/`Reset` are not concurrent-safe. `Interrupt()` is the only goroutine-safe method.
 7. **Tool schema is always required** — even for no-arg tools use `map[string]any{"type": "object"}`.
+
+## On Windows
+
+Shell tools use Git for Windows Bash when it is installed, and PowerShell
+otherwise. Stopping a command ends its whole process tree at once, because
+Windows has no SIGTERM. Linux and macOS use POSIX process groups.

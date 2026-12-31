@@ -1,0 +1,45 @@
+<!doctype html><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&display=block" rel="stylesheet">
+<style>
+body{margin:0;background:#0b0807;width:1280px;height:600px;overflow:hidden;position:relative;font-family:"Bricolage Grotesque"}
+canvas{position:absolute;inset:0;width:1280px;height:600px}
+h1{position:absolute;left:0;right:0;top:62px;margin:0;text-align:center;font-size:104px;line-height:1;font-weight:700;letter-spacing:-.018em;color:#fff1e2}
+p{position:absolute;left:0;right:0;top:194px;margin:0;text-align:center;font-size:25px;font-weight:500;color:#cfae99;letter-spacing:-.01em}
+</style>
+<canvas id="c" width="2560" height="1200"></canvas>
+<h1>Say it. It happens.</h1>
+<p>Axon builds what you ask for, on any of your machines, and brings you the result.</p>
+<script>
+// A voice as a mountain range: rows of one waveform, each hiding the rows behind it.
+// Every term turns a whole number of times over t = 0..1, so the loop has no seam.
+const c = document.getElementById('c'), g = c.getContext('2d'), W = 1280, H = 600, T = Math.PI * 2, ROWS = 46;
+const stops = [[92,28,48],[214,58,52],[255,122,56],[255,206,140]];
+const mix = p => { const x = p * (stops.length - 1), i = Math.min(stops.length - 2, x | 0), f = x - i; return stops[i].map((v, k) => v + (stops[i + 1][k] - v) * f); };
+function height(x, r, t) {
+  const u = (x - W / 2) / W, env = Math.exp(-Math.pow(u / .235, 2));
+  const n = r * .37;
+  const slow = Math.sin(u * 17 + n * 1.9 + T * t) + Math.sin(u * 29 - n * 2.7 - T * t * 2) * .8;
+  const fast = Math.sin(u * 71 + n * 5.1 + T * t * 3) * .5 + Math.sin(u * 113 - n * 3.3 - T * t * 2) * .34;
+  const breath = .78 + .22 * Math.sin(T * t * 2 - r * .16);
+  return env * breath * Math.pow(Math.abs(slow * .62 + fast * .75), 1.45) * 47 + Math.sin(u * 190 + r * 2 + T * t * 2) * .7;
+}
+window.draw = t => {
+  g.setTransform(2, 0, 0, 2, 0, 0); g.fillStyle = '#0b0807'; g.fillRect(0, 0, W, H);
+  const glow = g.createRadialGradient(W / 2, 470, 10, W / 2, 470, 520);
+  glow.addColorStop(0, 'rgba(255,98,48,.26)'); glow.addColorStop(1, 'rgba(255,98,48,0)');
+  g.fillStyle = glow; g.fillRect(0, 0, W, H);
+  for (let r = 0; r < ROWS; r++) {
+    const d = r / (ROWS - 1), y = 312 + Math.pow(d, 1.12) * 270, k = .7 + d * .75, rgb = mix(.12 + d * .88);
+    g.beginPath(); g.moveTo(-5, y);
+    for (let x = -5; x <= W + 5; x += 2.5) g.lineTo(x, y - height(x, r, t) * k);
+    g.lineTo(W + 5, H + 9); g.lineTo(-5, H + 9); g.closePath();
+    g.fillStyle = 'rgba(11,8,7,.9)'; g.fill();
+    g.beginPath();
+    for (let x = -5; x <= W + 5; x += 2.5) { const h = y - height(x, r, t) * k; x < 0 ? g.moveTo(x, h) : g.lineTo(x, h); }
+    const ink = g.createLinearGradient(0, 0, W, 0), col = a => `rgba(${rgb.map(Math.round)},${a})`;
+    ink.addColorStop(0, col(.05)); ink.addColorStop(.26, col(.55)); ink.addColorStop(.5, col(1)); ink.addColorStop(.74, col(.55)); ink.addColorStop(1, col(.05));
+    g.strokeStyle = ink; g.lineWidth = 1 + d * .8; g.stroke();
+  }
+};
+draw(.18);
+</script>

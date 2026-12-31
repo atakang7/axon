@@ -1,184 +1,100 @@
 <p align="center">
-  <img src="docs/public/axon-hero.svg" alt="Axon" width="880">
-</p>
-
-<h3 align="center">A Go runtime for tool-using LLM agents</h3>
-
-<p align="center">
-  Axon owns turns, tools, sessions, context pressure, retries, streaming, background processes, MCP, and events. Your application owns the product.
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="assets/hero.png">
+    <img src="assets/hero.webp" alt="Say it. It happens. Axon builds what you ask for, on any of your machines, and brings you the result." width="100%">
+  </picture>
 </p>
 
 <p align="center">
+  <a href="#get-axon"><b>Get Axon</b></a> ·
+  <a href="#where-it-is-going">Where it is going</a> ·
   <a href="https://atakang7.github.io/axon/">Docs</a> ·
-  <a href="#quickstart">Quickstart</a> ·
-  <a href="#example">Example</a> ·
-  <a href="LICENSE">MIT License</a>
+  <a href="https://github.com/atakang7/axon/releases/latest">Latest release</a>
 </p>
 
----
+Hold a key and say what you want. Axon picks up the work, stays quiet while it
+does it, and comes back when there is something worth seeing. If it isn't
+right, say so. The agent that made it fixes it.
 
-## Three parts
+<p align="center"><img src="assets/story.png" alt="You ask for a café page by voice. A picture of it arrives on your phone, you reply 'make it darker', and the darker page comes back." width="100%"></p>
 
-```
- ┌───────────────────────────────────────────────────────────┐
- │ axon, the coding agent          cmd/axon/  extension/     │
- │ CLI · TUI · ACP · axon UI · Chrome bridge · brother       │
- └──────────────────────────┬────────────────────────────────┘
-                            │ built on
- ┌──────────────────────────▼────────────────────────────────┐
- │ axon runtime                    runtime/                  │
- │ turns · built-in tools · sessions · context · MCP · events│
- └──────────────────────────┬────────────────────────────────┘
-                            │ runs tools on other machines, when they have one
- ┌──────────────────────────▼────────────────────────────────┐
- │ axon env, the environment daemon   env/  cmd/axon env     │
- │ one per machine · owned by the machine · exec · fetch     │
- │ agents · build-and-check cycles · voice · phone · feedback│
- └───────────────────────────────────────────────────────────┘
-```
+## What you get
 
-- **Runtime** (`github.com/atakang7/axon/v2/runtime`): a Go library with built-in
-  tools (shell, files, search, web, background processes, MCP). Any agent can
-  be written on it: give it a model, a prompt and tools.
-- **Coding agent** (`cmd/axon`, `coding/`): the agent axon is mainly made for, built on
-  the runtime. `extension/` is axon UI, its chat window; `chrome-extension/` lets it drive Chrome.
-- **Environment daemon** (`axon env`, `env/`): one per machine, started by the machine
-  (login item, pod container), shared by every axon there. Axon never starts
-  one: it uses the daemons it finds and runs its tools locally when there are
-  none. See [Environments](https://atakang7.github.io/axon/concepts/environments/).
+**A voice that gets things done.** Hold Right Ctrl and talk, from any app.
 
-```
-axon/
-├── runtime/           core agent runtime library (github.com/atakang7/axon/v2/runtime)
-├── coding/            coding agent packages (ui, config, browser, costmap, timemap)
-├── env/               environment daemon, CLI, control plane, cycles, fleet, feedback, mesh
-├── voice/             voice assistant, brain, audio, desktop control, persona, phone
-├── cmd/axon/          thin CLI & editor/ACP entrypoint
-├── cmd/axon-node/     standalone compute node binary
-├── extension/         axon UI (VS Code extension + the embedded Chrome bridge)
-├── chrome-extension/  Chrome browser bridge
-├── internal/          shared packages (codemap, writecheck, records, tracestat, proctree, llm, netx, ...)
-├── plug/              external integrations (openrouter, tailscale)
-├── scripts/           install, ship, eval
-├── docs/              docs site + docs/design/ notes
-└── assets/            README media
-```
+**Your phone as the remote.** Results arrive in Telegram as pictures. Reply with
+text or a voice note to change them, or a thumbs up to approve. There is no new
+app to install.
 
-Install the coding agent:
+**All your machines as one.** Work can run on your PC, a server or a GPU box, and
+you ask from wherever you are.
+
+**Proof, with pictures.** Axon opens the page it made, takes a screenshot and shows you.
+
+**A memory.** It remembers your projects and picks up where you left off.
+
+**Your choice of model.** Use OpenRouter, a local model through Ollama, or any
+OpenAI-compatible service.
+
+<p align="center"><img src="assets/editor.png" alt="Axon in the editor, showing an edit, a screenshot of the finished page, and an undo button." width="100%"></p>
+
+## Get Axon
+
+**1. Install it** on Linux or macOS:
 
 ```bash
-go install github.com/atakang7/axon/v2/cmd/axon@latest
+curl -fsSL https://raw.githubusercontent.com/atakang7/axon/main/scripts/install.sh | sh
 ```
 
-## Quickstart
+On Windows, download [axon_windows_amd64.exe](https://github.com/atakang7/axon/releases/latest/download/axon_windows_amd64.exe),
+rename it to `axon.exe` and put it in a folder on your `PATH`.
+
+<a id="configuration"></a>
+**2. Give it a model.** Get a key from [OpenRouter](https://openrouter.ai/keys), then create two files in `~/.config/axon/`:
+
+```yaml
+# axon.yaml
+provider: openrouter
+model: deepseek/deepseek-v3.2
+providers:
+  openrouter:
+    base_url: https://openrouter.ai/api
+    api_key: ${OPENROUTER_API_KEY}
+    models:
+      deepseek/deepseek-v3.2:
+```
 
 ```bash
-go get github.com/atakang7/axon/v2
+# .env
+OPENROUTER_API_KEY=sk-or-...
 ```
 
-Axon uses `gopkg.in/yaml.v3` for configuration and `golang.org/x/sys/windows`
-for native Windows process jobs.
+**3. Ask for something.**
 
-On Windows, shell tools use Git for Windows Bash when installed, with a
-PowerShell fallback. Background commands and foreground cancellation use
-Windows Job Objects to terminate the whole process tree. Windows does not
-provide POSIX SIGTERM, so job termination is immediate. Linux and macOS
-continue to use POSIX process groups.
+| To use it from | Run |
+|---|---|
+| a project folder | `axon` |
+| your voice | `axon voice`, or `axon voice install` to start it at every login |
+| your phone | `axon env install`, then `axon env phone` |
+| VS Code | install [axon-ui.vsix](https://github.com/atakang7/axon/releases/latest/download/axon-ui.vsix) with **Extensions: Install from VSIX** |
 
-Point it at any OpenAI-compatible endpoint and drive a turn:
+## Where it is going
 
-```go
-package main
+Voice, phone and editor all plug into the same Axon. Each new place to
+ask from, and each new machine to work on, joins the same way.
 
-import (
-    "context"
-    "fmt"
-    "log"
-    "os"
+<p align="center"><img src="assets/ecosystem.png" alt="Works today: your voice, phone, editor, browser, terminal and servers. Where it is going: chat apps, wearables, home devices, shared skills, teams and your own apps." width="100%"></p>
 
-    axon "github.com/atakang7/axon/v2/runtime"
-)
+The outer ring is direction, and it isn't built yet. If you want to bring one of
+those closer, [open an issue](https://github.com/atakang7/axon/issues) or read
+[how to contribute](CONTRIBUTING.md).
 
-func main() {
-    model, err := axon.OpenAI(axon.ClientConfig{
-        Provider: axon.Provider{
-            BaseURL: "https://openrouter.ai/api",
-            Model:   "deepseek/deepseek-v3.2",
-            APIKey:  os.Getenv("OPENROUTER_API_KEY"),
-        },
-    })
-    if err != nil {
-        log.Fatal(err)
-    }
+## Build on it
 
-    agent, err := axon.New(axon.Config{
-        Model:        model,
-        SystemPrompt: "You are a careful coding agent.",
-    })
-    if err != nil {
-        log.Fatal(err)
-    }
-    defer agent.Close() // kills background shells, closes MCP
+Axon runs on its own open agent runtime, a Go library you can put inside your
+product. Start with the [quickstart](https://atakang7.github.io/axon/start/quickstart/),
+then see [custom tools](https://atakang7.github.io/axon/tools/custom/),
+[environments](https://atakang7.github.io/axon/concepts/environments/) and
+the [architecture](https://atakang7.github.io/axon/internals/architecture/).
 
-    result, err := agent.Step(context.Background(), "List the files in this directory.")
-    if err != nil {
-        log.Fatal(err)
-    }
-    fmt.Println(result.Assistant)
-}
-```
-
-Set an API key and run:
-
-```bash
-export OPENROUTER_API_KEY=sk-...
-go run .
-```
-
-## Example
-
-The snippet above is the full agent loop — one client, one agent, one `Step`. Axon layers the rest on top when you need it:
-
-- **Tools** — file I/O, search, shell exec, background processes, all built in
-- **Sessions** — persistent, resumable; the deciding model checkpoints what stays in context, and an optional read-only explorer answers broad questions with verified quotes (see WORKING_CONTEXT.md)
-- **MCP** — connect external tool servers over stdio or HTTP
-- **Events** — a structured stream you can render into any UI
-
----
-
-## Documentation
-
-Full documentation lives at **[atakang7.github.io/axon](https://atakang7.github.io/axon/)**:
-
-**Getting Started**
-- [What is Axon?](https://atakang7.github.io/axon/start/overview/) — What Axon is and why it exists.
-- [Quickstart](https://atakang7.github.io/axon/start/quickstart/) — Get an agent running in under a minute.
-
-**Core Concepts**
-- [The Turn Loop](https://atakang7.github.io/axon/concepts/turn-loop/) — How `Step()` drives the agent through model calls and tool execution.
-- [Context Management](https://atakang7.github.io/axon/concepts/context/) — How Axon keeps the model's context window bounded.
-- [Sessions & Memory](https://atakang7.github.io/axon/concepts/sessions/) — Persistence, listing, switching, and undo.
-- [Events & UI](https://atakang7.github.io/axon/concepts/events/) — The structured event stream for building UIs.
-- [Environments](https://atakang7.github.io/axon/concepts/environments/) — Run commands on other machines through their daemons.
-
-**Tools**
-- [Built-in Tools](https://atakang7.github.io/axon/tools/builtins/) — The seven tools that ship with every agent.
-- [Custom Tools](https://atakang7.github.io/axon/tools/custom/) — How to add your own tools to an agent.
-- [MCP Servers](https://atakang7.github.io/axon/tools/mcp/) — Integrate Model Context Protocol tool servers.
-
-**Configuration**
-- [Agent Setup](https://atakang7.github.io/axon/configuration/setup/) — The two configuration surfaces and why they are separate.
-- [Runtime Policies](https://atakang7.github.io/axon/configuration/yaml/) — Every field in the configuration file.
-- [File Locations](https://atakang7.github.io/axon/configuration/locations/) — Where Axon reads and writes files.
-
-**Under the Hood**
-- [Architecture](https://atakang7.github.io/axon/internals/architecture/) — Internal design reference for contributors.
-- [Security Boundaries](https://atakang7.github.io/axon/internals/security/) — How Axon protects credentials and configuration from tools.
-- [Retry Logic](https://atakang7.github.io/axon/internals/retries/) — How Axon handles transient failures.
-
-
----
-
-## License
-
-[MIT](LICENSE)
+[MIT licensed](LICENSE).

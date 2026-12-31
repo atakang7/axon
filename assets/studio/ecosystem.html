@@ -1,0 +1,20 @@
+<!doctype html><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Figtree:wght@500;600&display=block" rel="stylesheet">
+<style>body{margin:0;background:#0b0807;width:1280px;height:760px;overflow:hidden}svg{display:block}text{font-family:Figtree;font-weight:600}</style>
+<svg id="s" width="1280" height="760" viewBox="0 0 1280 760"></svg>
+<script>
+// Rings around one voice: what works today is lit, what comes next is an outline.
+const cx=640,cy=392,out=[];
+const today=['Your voice','Your phone','Your editor','Your browser','Your terminal','Your servers'];
+const next=['Chat apps','Wearables','Home devices','Shared skills','Teams','Your own apps'];
+out.push(`<defs><radialGradient id="g"><stop offset="0" stop-color="#ff7a3c" stop-opacity=".5"/><stop offset="1" stop-color="#ff7a3c" stop-opacity="0"/></radialGradient><linearGradient id="l" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffce8c"/><stop offset="1" stop-color="#f0502c"/></linearGradient></defs><circle cx="${cx}" cy="${cy}" r="430" fill="url(#g)"/>`);
+const ring=(rx,ry,extra)=>out.push(`<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}" fill="none" ${extra}/>`);
+ring(330,196,'stroke="#ff8a4c" stroke-width="1.6" opacity=".75"');ring(520,310,'stroke="#b98468" stroke-width="1.4" stroke-dasharray="3 9" opacity=".8"');
+const N=150;for(let i=0;i<N;i++){const a=i/N*Math.PI*2,v=Math.pow(Math.abs(Math.sin(a*5)*.6+Math.sin(a*13+1)*.5+Math.sin(a*29)*.25),1.3),r0=84,r1=r0+5+v*42;out.push(`<line x1="${cx+Math.cos(a)*r0}" y1="${cy+Math.sin(a)*r0}" x2="${cx+Math.cos(a)*r1}" y2="${cy+Math.sin(a)*r1}" stroke="${a>Math.PI?'#ffce8c':'#ff7440'}" stroke-width="2" stroke-linecap="round"/>`)}
+out.push(`<text x="${cx}" y="${cy+13}" text-anchor="middle" style="font:700 44px 'Bricolage Grotesque';letter-spacing:-.03em" fill="#fff1e2">axon</text>`);
+const place=(names,rx,ry,off,lit)=>names.forEach((n,i)=>{const a=off+i/names.length*Math.PI*2,x=cx+Math.cos(a)*rx,y=cy+Math.sin(a)*ry,w=n.length*10.6+44;
+out.push(`<rect x="${x-w/2}" y="${y-24}" width="${w}" height="48" rx="24" fill="${lit?'url(#l)':'#0f0a08'}" ${lit?'':'stroke="#b98468" stroke-width="1.4" stroke-dasharray="4 6"'}/><text x="${x}" y="${y+7}" text-anchor="middle" font-size="20" fill="${lit?'#2a0f08':'#e2bda5'}">${n}</text>`)});
+place(today,330,196,-Math.PI/2,true);place(next,520,310,-Math.PI/3,false);
+out.push(`<g font-size="19" fill="#e2bda5"><circle cx="72" cy="58" r="8" fill="#ff7a3c"/><text x="92" y="65">Works today</text><circle cx="72" cy="94" r="7" fill="none" stroke="#b98468" stroke-width="1.6" stroke-dasharray="3 3"/><text x="92" y="101">Where it is going</text></g>`);
+s.innerHTML=out.join('');
+</script>
