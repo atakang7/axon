@@ -229,7 +229,11 @@ func (a crew) shellNudge(input json.RawMessage, out string) string {
 		}
 	}
 	if isShellFileRead(input) {
-		return a.sayForResult(MomentShellUsedForReading, nil)
+		var note string
+		if a.hasBrother() || a.hasCouncil() {
+			note += a.sayForResult(MomentShellUsedForReadingWithReview, nil)
+		}
+		return note + a.sayForResult(MomentShellUsedForReading, nil)
 	}
 	return ""
 }

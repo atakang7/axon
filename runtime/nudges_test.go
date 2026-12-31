@@ -3,6 +3,7 @@ package axon
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -207,6 +208,50 @@ nudges:
 	}
 }
 
+// A max is a promise per request, whatever kind of moment the nudge waits for.
+func TestNudgeMaxHoldsForToolResultMoments(t *testing.T) {
+	cfg := baseConfig(t)
+	cfg.Nudges = []Nudge{{When: MomentShellUsedForReading, Say: "USE_READ_FILE", Max: 1}}
+	reads := 0
+	cfg.Model = funcModel{fn: func(context.Context, Request) (*Msg, error) {
+		if reads++; reads%4 == 0 {
+			return &Msg{Role: "assistant", Content: "done"}, nil
+		}
+		return toolCallMsg(fmt.Sprintf("c%d", reads), toolExec, `{"command":"cat notes.txt"}`), nil
+	}}
+	a, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	for request := 1; request <= 2; request++ {
+		if _, err := a.Step(context.Background(), "read the notes"); err != nil {
+			t.Fatal(err)
+		}
+		said := 0
+		for _, m := range a.session.Messages {
+			said += strings.Count(m.Content, "USE_READ_FILE")
+		}
+		if said != request {
+			t.Fatalf("after %d requests the nudge was said %d times, want once per request", request, said)
+		}
+	}
+}
+
+// Coder used to say nothing extra to an agent working without reviewers.
+func TestShellReadingTipKnowsWhetherReviewersArePresent(t *testing.T) {
+	cfg := baseConfig(t)
+	cfg.Nudges = []Nudge{{When: MomentShellUsedForReadingWithReview, Say: "TIP"}}
+	a, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	if got := a.crew().resultNudge(toolExec, json.RawMessage(`{"command":"cat main.go"}`), "exit_code: 0\nhi"); got != "" {
+		t.Fatalf("a solo agent heard the reviewers' tip: %q", got)
+	}
+}
+
 func TestReplayEveryMomentFiresExpectedWords(t *testing.T) {
 	// Replay every failing situation against a single agent configured with
 	// explicit nudges (matching Coder's manifest), verifying exact moments & words.
@@ -219,7 +264,7 @@ func TestReplayEveryMomentFiresExpectedWords(t *testing.T) {
 		{When: MomentCommandsFailedThree, Say: "N_CMDS_FAIL"},
 		{When: MomentShellProbingWithCouncil, Say: "N_PROBE_COUNCIL:{count}"},
 		{When: MomentShellProbingWithBrother, Say: "N_PROBE_BRO:{count}"},
-		{When: MomentShellUsedForReading, Say: "N_READ_TIP"},
+		{When: MomentShellUsedForReadingWithReview, Say: "N_READ_TIP"},
 		{When: MomentCouncilReviewedTwice, Say: "N_BATCH_FIX:{count}"},
 		{When: MomentBrotherSaidStop, Say: "N_BRO_STOP"},
 		{When: MomentReviewRejected, Say: "N_QUALITY"},

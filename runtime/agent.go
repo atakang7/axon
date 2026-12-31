@@ -71,6 +71,9 @@ type Agent struct {
 	// Config.Nudges: declarative when/say rules for this agent.
 	nudges []Nudge
 
+	// How often each nudge spoke in the current request; see sayFor.
+	nudgeHits map[int]int
+
 	// Background-process registry; per-agent so Close/Reset don't affect others.
 	shells *BackgroundShells
 

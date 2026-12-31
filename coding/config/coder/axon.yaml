@@ -32,7 +32,7 @@ nudges:
     say: "[runtime note: {count} shell probes without advancing deliverables (no write_file/screenshot/council/brother). Stop probing — ask council for the exact fix if stuck, or call brother for research/spec and write the real deliverables now.]"
   - when: shell probing with brother
     say: "[runtime note: {count} shell probes without advancing deliverables (no write_file/screenshot). Stop probing and build/verify the remaining deliverables now.]"
-  - when: shell used for reading
+  - when: shell used for reading with review
     say: "[tip: use read_file(path, offset, limit) or grep/glob instead of bash for reading/searching files — instant and parallel, no cd needed.]"
   - when: council reviewed twice
     say: "[runtime note: council review #{count} — batch ALL remaining high-impact fixes into ONE final edit round, take ONE verification screenshot, get final sign-off, and finish cleanly.]"

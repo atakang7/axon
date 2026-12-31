@@ -46,6 +46,7 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 	a.turnNote = ""
 	a.turnStart = time.Now()
 	a.turnStep = 0
+	a.nudgeHits = nil
 
 	t := turn{a: a}
 	for iteration := 1; ; iteration++ {
@@ -119,13 +120,11 @@ func (a *Agent) interruptible(ctx context.Context) (context.Context, func()) {
 	}
 }
 
-// turn is one user request in progress: what it has done so far, and how
-// often each configured nudge rule has already fired in this turn.
+// turn is one user request in progress: what it has done so far.
 type turn struct {
-	a         *Agent
-	calls     []ToolCall
-	text      string // the last thing the assistant said
-	nudgeHits map[int]int
+	a     *Agent
+	calls []ToolCall
+	text  string // the last thing the assistant said
 }
 
 func (t *turn) result() StepResult {
@@ -198,17 +197,17 @@ func (t *turn) sendBack(ctx context.Context, note, why string) {
 func (t *turn) rejectNonAnswer(ctx context.Context, content string) bool {
 	switch {
 	case looksLikeCardEcho(content):
-		if note := t.sayFor(MomentCopiedRuntimeNote, nil); note != "" {
+		if note := t.a.sayFor(MomentCopiedRuntimeNote, nil); note != "" {
 			t.sendBack(ctx, note, "the model copied a runtime note instead of acting; asking it to use the tools")
 			return true
 		}
 	case looksLikeTextToolCall(content):
-		if note := t.sayFor(MomentTextToolCall, nil); note != "" {
+		if note := t.a.sayFor(MomentTextToolCall, nil); note != "" {
 			t.sendBack(ctx, note, "the model wrote a tool call as text instead of calling it; asking it to use the tools")
 			return true
 		}
 	case looksLikeDanglingIntent(content):
-		if note := t.sayFor(MomentDanglingColon, nil); note != "" {
+		if note := t.a.sayFor(MomentDanglingColon, nil); note != "" {
 			t.sendBack(ctx, note, "the model ended with a dangling ':' without calling a tool; nudging it to act or finish")
 			return true
 		}
@@ -227,7 +226,7 @@ func (t *turn) askForCheck(ctx context.Context) bool {
 	if moment == "" {
 		return false
 	}
-	note := t.sayFor(moment, vars)
+	note := t.a.sayFor(moment, vars)
 	if note == "" {
 		return false
 	}
@@ -237,7 +236,7 @@ func (t *turn) askForCheck(ctx context.Context) bool {
 
 // nudgeBeforeFinish fires any agent-configured nudge for "about to finish".
 func (t *turn) nudgeBeforeFinish(ctx context.Context) bool {
-	if note := t.sayFor(MomentAboutToFinish, nil); note != "" {
+	if note := t.a.sayFor(MomentAboutToFinish, nil); note != "" {
 		t.sendBack(ctx, note, "about to finish nudge fired")
 		return true
 	}
