@@ -54,7 +54,7 @@ Run `go test -race ./...`. Tests run against real files and real processes in `t
 
 ### Commit messages
 
-axon uses [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/). Every commit on `main` must follow the format — a CI job (`commitlint`) enforces this on pull requests, and the release pipeline derives the next semver from these prefixes. **There is no manual versioning step**; commits drive releases.
+axon uses [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/). Every commit on `main` must follow the format — a CI job (`commitlint`) enforces this on pull requests.
 
 **Format**
 
@@ -66,23 +66,23 @@ axon uses [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1
 <optional footer(s), including BREAKING CHANGE>
 ```
 
-**Allowed types and what they release**
+**Allowed types**
 
-| Type       | Purpose                                              | Release bump |
-| ---------- | ---------------------------------------------------- | ------------ |
-| `feat`     | New user-facing feature or public-API addition       | **minor**    |
-| `fix`      | Bug fix                                              | **patch**    |
-| `perf`     | Performance improvement with no behavior change      | **patch**    |
-| `refactor` | Internal restructure, no behavior change             | **patch**    |
-| `docs`     | Documentation only                                   | **patch**    |
-| `build`    | Build system, `go.mod`, release tooling              | **patch**    |
-| `test`     | Adding or fixing tests                               | none         |
-| `ci`       | CI configuration                                     | none         |
-| `chore`    | Maintenance not covered above                        | none         |
-| `style`    | Formatting, whitespace, no code change               | none         |
-| `revert`   | Reverts a previous commit                            | varies       |
+| Type       | Purpose                                              |
+| ---------- | ---------------------------------------------------- |
+| `feat`     | New user-facing feature or public-API addition       |
+| `fix`      | Bug fix                                              |
+| `perf`     | Performance improvement with no behavior change      |
+| `refactor` | Internal restructure, no behavior change             |
+| `docs`     | Documentation only                                   |
+| `build`    | Build system, `go.mod`, release tooling              |
+| `test`     | Adding or fixing tests                               |
+| `ci`       | CI configuration                                     |
+| `chore`    | Maintenance not covered above                        |
+| `style`    | Formatting, whitespace, no code change               |
+| `revert`   | Reverts a previous commit                            |
 
-**Breaking changes** force a **major** bump regardless of type. Mark them either with `!` after the type (`feat!: drop NewBare constructor`) or with a `BREAKING CHANGE:` footer:
+Mark **breaking changes** either with `!` after the type (`feat!: drop NewBare constructor`) or with a `BREAKING CHANGE:` footer:
 
 ```
 feat: collapse Handler interface into Config.OnEvent
@@ -100,7 +100,7 @@ perf(pruner): skip token count when last fire still fresh
 docs: align README minimum embed with required SystemPrompt
 refactor(memory): move Park/Forget out of tool surface
 ci: enforce conventional commits on PRs
-chore: bump goreleaser action to v6
+chore: bump setup-go action to v5
 ```
 
 Subjects are lowercase, imperative ("add", not "added" or "adds"), and ≤ 100 chars.
@@ -132,23 +132,7 @@ The architecture adheres strictly to Go minimalism:
 
 ## Releases
 
-Releases are fully automated. Every push to `main` runs [semantic-release](https://semantic-release.gitbook.io/) which:
-
-1. Reads the conventional-commit messages since the last tag.
-2. Computes the next semver (major / minor / patch / none) per the table above.
-3. Creates and pushes the `vX.Y.Z` tag.
-4. Publishes a GitHub Release pointing at the tag, with GitHub's own auto-generated notes (categorized PRs, contributors, compare link) filled in as the body. axon is a library-only repo; no binaries are shipped here. (Binaries for the terminal CLI live on [bouton's releases](https://github.com/atakang7/bouton/releases).)
-
-`main` is branch-protected: releases are the only thing that can push straight to it (as an admin action), everything else goes through a PR with the CI gate passing. There is no `CHANGELOG.md` — the Releases page is the single source of truth for what shipped.
-
-There is no manual `git tag` step. To ship a feature, merge a `feat:` commit to `main`; to ship a fix, merge a `fix:` commit. To skip a release entirely (e.g. internal CI tweaks), use `chore:`, `ci:`, `test:`, or `style:`.
-
-Configuration lives in:
-
-- `.releaserc.json` — semantic-release plugins and rules
-- `.goreleaser.yaml` — binary build matrix
-- `.commitlintrc.json` — accepted commit types
-- `.github/workflows/release.yml` — the release job
+`scripts/ship.sh` releases HEAD: it vets, takes the next patch tag, builds the binaries for every platform and the VS Code extension, and publishes one GitHub Release. `FULL_TESTS=1` runs the whole suite first. The manual `Release Axon Binaries` workflow does the same for a tag that has no release yet.
 
 ## Questions?
 

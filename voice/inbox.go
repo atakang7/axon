@@ -40,8 +40,7 @@ func Path(pid int, suffix string) string {
 	return filepath.Join(Dir(), strconv.Itoa(pid)+suffix)
 }
 
-func voiceDir() string                   { return Dir() }
-func voicePath(pid int, s string) string { return Path(pid, s) }
+func voiceDir() string { return Dir() }
 
 // WatchInbox keeps this process's presence current and sends each
 // request it finds to out while idle holds. It stops when ctx ends and
