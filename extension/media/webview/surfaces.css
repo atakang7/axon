@@ -1,0 +1,48 @@
+/* ---------- Sharp Render-style architectural surfaces ---------- */
+body { letter-spacing: -0.005em; }
+.topbar { height: 46px; min-height: 46px; }
+.title-text, .welcome-mark, .panel-head h2 { letter-spacing: -0.02em; }
+.ins-mentor-segs { gap: 0; padding: 0; background: none; }
+.ins-seg-btn[aria-pressed="true"], .segments button[aria-pressed="true"], .filter[aria-pressed="true"] {
+  background: var(--fg); color: var(--bg); border-color: var(--fg); font-weight: 500;
+}
+.tab { border-left-width: 2px; }
+.tab[aria-selected="true"] { border-left-color: var(--fg); }
+input[type="range"], input[type="checkbox"] { accent-color: var(--fg); }
+.ins-knob { background: var(--fg); border-radius: 2px; }
+.ins-bar, .ctx-bar { height: 4px; }
+.group-label, .section-title { text-transform: uppercase; letter-spacing: 0.08em; font-size: 10.5px; font-weight: 600; }
+.welcome-mark .spark { color: var(--fg); }
+.suggestion { margin-top: -1px; background: var(--surface-1); }
+.suggestion:hover { position: relative; border-color: var(--fg); }
+.user-box { border-color: var(--line); }
+.stats { gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: var(--r-sm); overflow: hidden; }
+.stat { border: 0; background: var(--bg); border-radius: 0; }
+.text a { text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
+.file-chip, .file-more summary { border-radius: var(--r-pill); }
+
+/* ---------- File chips: one compact row, never a wall of cards ---------- */
+.files { flex-direction: row; flex-wrap: wrap; gap: 4px; margin: 6px 0 8px; }
+.file-chip {
+  display: inline-flex; align-items: center; gap: 5px; max-width: 220px; padding: 2px 8px 2px 6px;
+  background: var(--surface-1); border: 1px solid var(--line); border-radius: var(--r-pill);
+  color: var(--fg); font-size: var(--fs-sm); cursor: pointer;
+}
+.file-chip:hover { border-color: var(--accent); }
+.file-chip svg { width: 13px; height: 13px; flex: none; fill: none; stroke: var(--accent); stroke-width: 1.4; }
+.file-chip .file-name { font-weight: 500; }
+.file-ver { flex: none; color: var(--muted); font-size: 0.9em; }
+.file-more { display: contents; }
+.file-more summary { display: inline-flex; align-items: center; padding: 2px 8px; color: var(--muted); font-size: var(--fs-sm); cursor: pointer; list-style: none; border-radius: var(--r-pill); }
+.file-more summary::-webkit-details-marker { display: none; }
+.file-more summary:hover { color: var(--fg); }
+.file-more[open] summary { display: none; }
+
+/* ---------- Simple view: the answer, its files, and what is running now ---------- */
+.simple-toggle { display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-bottom: 1px solid var(--line); font-size: var(--fs-sm); cursor: pointer; }
+body.simple .turn.assistant:not(:last-child) .steps,
+body.simple .steps > :not(:last-child),
+body.simple .changes,
+body.simple .route-chip,
+body.simple .meter,
+body.simple .telemetry-btn { display: none; }

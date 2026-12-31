@@ -16,6 +16,7 @@ const { ANY_PATH, BROWSER_ACTIONS, IMAGE_PATH, OUTPUT_PATH, OUTPUT_TYPES, PARTIA
 const { discoverClaudeToken } = require("./claude-token");
 const { Updater } = require("./updater");
 const feedback = require("./feedback");
+const { webviewHtml } = require("./webview-html");
 
 // Each chat view owns a runtime: its own axon process, session file, event
 // journal and chat state. Two chats therefore run at the same time without
@@ -1565,29 +1566,6 @@ function bindWebview(controller, webview) {
       if (message.type !== "ready") try { controller.hydrate(); } catch {}
     }
   });
-}
-
-function webviewHtml(webview) {
-  const nonce = crypto.randomBytes(16).toString("hex");
-  const css = fs.readFileSync(path.join(__dirname, "media", "webview.css"), "utf8");
-  const js = fs.readFileSync(path.join(__dirname, "media", "webview.js"), "utf8");
-  return `<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${webview.cspSource} data: blob:; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';">
-  <title>Axon</title>
-  <style>
-${css}
-  </style>
-</head>
-<body>
-  <script nonce="${nonce}">
-${js}
-  </script>
-</body>
-</html>`;
 }
 
 function lastEdit(edits) {

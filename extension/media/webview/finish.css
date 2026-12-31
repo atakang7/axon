@@ -1,0 +1,318 @@
+/* ==========================================================================
+   Silent Art Materiality, Optical Hierarchy & Touchable Hardware Layer
+   - Keeps every component in its exact place.
+   - Crowded text recedes optically (wakes cleanly on hover); key text pops.
+   - Tactile sculpted surfaces with specular top edges & physical press feel.
+   ========================================================================== */
+:root {
+  --spec-top: inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  --spec-top-strong: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  --press-inset: inset 0 1.5px 3px rgba(0, 0, 0, 0.36);
+  --dock-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 16px 38px rgba(0, 0, 0, 0.36);
+  --dock-focus: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent), 0 18px 42px rgba(0, 0, 0, 0.42);
+  --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 8px 24px rgba(0, 0, 0, 0.22);
+  --hairline: color-mix(in srgb, var(--fg) 7%, transparent);
+  --hairline-strong: color-mix(in srgb, var(--fg) 13%, transparent);
+}
+
+body.vscode-light, body.vscode-high-contrast-light {
+  --spec-top: inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  --spec-top-strong: inset 0 1px 0 rgba(255, 255, 255, 1);
+  --press-inset: inset 0 1.5px 3px rgba(15, 23, 42, 0.14);
+  --dock-shadow: 0 14px 40px -10px rgba(15, 23, 42, 0.13), 0 2px 6px rgba(15, 23, 42, 0.05);
+  --dock-focus: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent), 0 18px 46px -10px rgba(15, 23, 42, 0.16);
+  --card-shadow: 0 6px 24px -6px rgba(15, 23, 42, 0.07), 0 1px 3px rgba(15, 23, 42, 0.04);
+  --hairline: color-mix(in srgb, var(--fg) 9%, transparent);
+  --hairline-strong: color-mix(in srgb, var(--fg) 16%, transparent);
+}
+
+/* Antigravity atmospheric peripheral light wash */
+body {
+  --fs-lg: 15.5px;
+  background-image:
+    radial-gradient(ellipse 68% 38% at 54% -12%, color-mix(in srgb, var(--accent) 8%, transparent), transparent 72%),
+    radial-gradient(ellipse 42% 28% at 86% 2%, rgba(120, 155, 255, 0.055), transparent 70%);
+  background-attachment: fixed;
+  -webkit-font-smoothing: antialiased;
+}
+body.vscode-light {
+  background-image:
+    radial-gradient(ellipse 68% 36% at 54% -12%, rgba(99, 132, 255, 0.055), transparent 72%),
+    radial-gradient(ellipse 45% 30% at 88% 4%, rgba(168, 85, 247, 0.04), transparent 70%);
+}
+
+/* Whisper-quiet frosted topbar */
+.topbar {
+  height: 48px;
+  min-height: 48px;
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
+  backdrop-filter: blur(18px);
+  border-bottom: 1px solid var(--hairline);
+}
+.title-text {
+  font-size: 14.5px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.title-version {
+  opacity: 0.34;
+  font-family: var(--mono);
+  font-size: 11px;
+}
+.title-button:hover .title-version { opacity: 0.85; }
+.state-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  box-shadow: 0 0 8px color-mix(in srgb, var(--ok) 60%, transparent);
+}
+.state-dot.busy { box-shadow: 0 0 8px color-mix(in srgb, var(--ring-amber) 65%, transparent); }
+.state-dot.error { box-shadow: 0 0 8px color-mix(in srgb, var(--err) 65%, transparent); }
+
+/* Generous, eye-filling reading canvas */
+.thread { padding: 28px 34px 20px; }
+.thread > * { max-width: 820px; }
+.dock { max-width: 860px; padding: 0 24px; }
+.composer-wrap { max-width: 876px; padding: 8px 32px 18px; }
+.activity > * { max-width: 820px; }
+
+/* Optical hierarchy: 100% razor-readable primary ink in Light & Dark, calm secondary metadata */
+.assistant .text {
+  font-size: var(--fs-lg);
+  line-height: 1.72;
+  letter-spacing: -0.008em;
+  color: var(--fg);
+}
+.text p { margin: 0 0 15px; }
+.text strong {
+  color: var(--fg);
+  font-weight: 700;
+}
+.text h1, .text h2, .text h3 {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.028em;
+  color: var(--fg);
+  margin: 26px 0 11px;
+  line-height: 1.25;
+}
+.text h1 { font-size: 22px; }
+.text h3 { font-size: 17px; }
+
+.text code {
+  background: var(--inline-code-bg);
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+  padding: 1.5px 6px;
+  font-size: 0.85em;
+  font-weight: 500;
+  color: var(--fg);
+}
+.text pre {
+  background: var(--code-bg);
+  border: 1px solid var(--hairline-strong);
+  border-radius: 16px;
+  padding: 15px 18px;
+  box-shadow: var(--card-shadow);
+}
+
+/* Smooth elevated Antigravity tables */
+.text table {
+  width: 100%;
+  display: table;
+  border-collapse: separate;
+  border-spacing: 0;
+  margin: 14px 0 18px;
+  background: var(--surface-1);
+  border: 1px solid var(--hairline-strong);
+  border-radius: 16px;
+  box-shadow: var(--card-shadow);
+  overflow: hidden;
+  font-size: 14.5px;
+}
+.text th, .text td {
+  border-right: 0;
+  border-bottom: 1px solid var(--hairline);
+  padding: 11px 16px;
+  color: var(--fg);
+}
+.text th {
+  background: var(--sidebar-bg);
+  color: var(--fg-2);
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  opacity: 1;
+}
+.text td:first-child { color: var(--fg); font-weight: 600; }
+.text td:not(:first-child):not(:last-child) { color: var(--muted); }
+.text td strong { color: var(--fg); font-weight: 700; }
+
+/* Sculpted user turn pill */
+.user-box {
+  background: color-mix(in srgb, var(--user-box-bg) 88%, transparent);
+  border: 1px solid var(--hairline-strong);
+  border-radius: 14px;
+  padding: 11px 16px;
+  box-shadow: var(--spec-top), 0 4px 14px rgba(0, 0, 0, 0.14);
+}
+body.vscode-light .user-box {
+  box-shadow: var(--spec-top), 0 3px 12px rgba(15, 17, 21, 0.05);
+}
+
+/* Crowded metadata & step lists stay legible in Light mode, calmly subdued until hover */
+.message-actions { opacity: 0.65; }
+.turn.assistant:hover .message-actions,
+.message-actions:hover,
+.message-actions:focus-within { opacity: 1; }
+
+.steps { margin: 0 0 18px; }
+:is(.step, .step-wrap, .batch, .thinking, .note-row) + :is(.step, .step-wrap, .batch, .thinking, .note-row) {
+  border-top: 1px solid var(--hairline);
+}
+.step > summary, .thinking > summary, .note-row {
+  border-radius: 10px;
+  opacity: 0.78;
+}
+.step.running > summary, .thinking.live > summary, .step.error > summary, .note-row.error,
+.step > summary:hover, .thinking > summary:hover, .step[open] > summary, .thinking[open] > summary {
+  opacity: 1;
+}
+.arg-dir, .arg-tail, .step-meta { opacity: 0.8; }
+.step > summary:hover .arg-dir, .step > summary:hover .step-meta { opacity: 1; }
+
+.goal-bar { opacity: 1; }
+.goal-pill {
+  border: 1px solid var(--hairline-strong);
+  border-radius: 999px;
+  background: var(--surface-1);
+  box-shadow: var(--card-shadow);
+}
+.goal-summary { color: var(--fg-2); }
+.goal-badge { border-radius: 999px; color: var(--fg-2); }
+
+/* Floating Antigravity-style sculpted rounded composer card */
+.composer {
+  border: 1px solid var(--hairline-strong);
+  border-radius: 24px;
+  background: var(--composer-bg);
+  backdrop-filter: blur(20px);
+  padding: 15px 18px 12px 20px;
+  box-shadow: var(--dock-shadow);
+}
+.composer:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--hairline-strong));
+  box-shadow: var(--dock-focus);
+}
+.composer textarea {
+  font-size: 15.5px;
+  line-height: 1.58;
+}
+.composer textarea::placeholder { opacity: 0.65; }
+.composer-bar {
+  border-top: 1px solid var(--hairline);
+  padding-top: 9px;
+  margin-top: 6px;
+}
+.composer-bar .chip,
+.composer-bar .route-chip,
+.composer-bar .meter,
+.composer-bar .icon-button {
+  opacity: 0.84;
+}
+.composer-bar:hover .chip,
+.composer-bar:hover .route-chip,
+.composer-bar:hover .meter,
+.composer-bar:hover .icon-button,
+.composer-bar .chip:focus-visible,
+.composer-bar .route-chip:focus-visible {
+  opacity: 1;
+}
+.telemetry-btn { opacity: 0.9; }
+.telemetry-btn:hover { opacity: 1; }
+.telemetry-cost { color: var(--fg); font-weight: 700; }
+
+/* Right inspector: crisp layered surface */
+.inspector {
+  border-left: 1px solid var(--hairline);
+  background: var(--sidebar-bg);
+}
+.ins-section { border-bottom: 1px solid var(--hairline); }
+.ins-head { opacity: 0.85; letter-spacing: 0.02em; }
+
+/* Smooth Antigravity pill buttons & tactile press */
+.icon-button, .chip, .telemetry-btn, .btn, .ghost, .suggestion {
+  border-radius: 10px;
+}
+.new-chat-btn, .route-chip, .file-chip {
+  border-radius: 999px;
+}
+.new-chat-btn {
+  background: var(--send-bg);
+  color: var(--send-fg);
+  border-color: transparent;
+  font-weight: 600;
+  padding: 0 13px 0 11px;
+}
+.new-chat-btn:hover:not(:disabled) {
+  background: var(--send-bg);
+  color: var(--send-fg);
+  border-color: transparent;
+  opacity: 0.88;
+}
+.send {
+  border-radius: 999px;
+  width: 33px;
+  height: 33px;
+  box-shadow: var(--spec-top-strong), 0 3px 10px rgba(0, 0, 0, 0.25);
+}
+.new-chat-btn, .btn, .route-chip, .file-chip, .suggestion {
+  border-color: var(--hairline-strong);
+  box-shadow: var(--spec-top);
+}
+.icon-button:hover:not(:disabled),
+.new-chat-btn:hover:not(:disabled),
+.chip:hover:not(:disabled),
+.route-chip:hover:not(:disabled),
+.telemetry-btn:hover,
+.btn:hover:not(:disabled),
+.ghost:hover,
+.file-chip:hover,
+.suggestion:hover {
+  box-shadow: var(--spec-top-strong), 0 3px 10px rgba(0, 0, 0, 0.16);
+}
+body.vscode-light .icon-button:hover:not(:disabled),
+body.vscode-light .new-chat-btn:hover:not(:disabled),
+body.vscode-light .chip:hover:not(:disabled),
+body.vscode-light .route-chip:hover:not(:disabled),
+body.vscode-light .btn:hover:not(:disabled),
+body.vscode-light .suggestion:hover {
+  box-shadow: var(--spec-top-strong), 0 3px 10px rgba(15, 17, 21, 0.08);
+}
+
+/* Instant physical click-down feel (zero laggy transition) */
+.icon-button:active:not(:disabled),
+.new-chat-btn:active:not(:disabled),
+.chip:active:not(:disabled),
+.route-chip:active:not(:disabled),
+.telemetry-btn:active,
+.btn:active:not(:disabled),
+.ghost:active,
+.file-chip:active,
+.suggestion:active,
+.send:active:not(:disabled),
+.title-button:active,
+.goal-summary:active,
+.step > summary:active {
+  transform: translateY(1px) scale(0.985);
+  box-shadow: var(--press-inset);
+}
+
+/* Floating modals & menus: soft glass elevation */
+.panel, .more-menu, .menu {
+  border: 1px solid var(--hairline-strong);
+  border-radius: 14px;
+  box-shadow: var(--spec-top), var(--shadow-float);
+  backdrop-filter: blur(22px);
+}

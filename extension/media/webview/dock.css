@@ -1,0 +1,82 @@
+/* ---------- Dock: Direction Checkpoints, Status, Goal, Plan ---------- */
+.dock { padding: 0 20px; max-width: 760px; width: 100%; margin: 0 auto; }
+
+.direction-card {
+  margin: 2px 0 6px; padding: 6px 9px;
+  border: 1px solid var(--line-strong); border-radius: var(--r-md);
+  background: var(--surface-1); display: flex; flex-direction: column; gap: 5px;
+  max-height: 168px; overflow-y: auto;
+}
+.dir-head { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--fs); }
+.dir-glyph { color: var(--ring-amber); font-size: 0.95em; flex: none; }
+.dir-intent { font-weight: 600; color: var(--fg); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dir-badges { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.dir-tier, .dir-conf {
+  font-size: var(--fs-sm); padding: 0 6px; border-radius: var(--r-pill);
+  border: 1px solid var(--line-strong); background: var(--surface-2); color: var(--fg);
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.dir-tier.max { border-color: color-mix(in srgb, var(--ring-amber) 45%, var(--line-strong)); background: color-mix(in srgb, var(--ring-amber) 12%, var(--surface-2)); }
+.dir-steps { display: flex; flex-wrap: wrap; gap: 4px; }
+.dir-step {
+  display: inline-flex; align-items: center; gap: 4px; max-width: 100%;
+  padding: 1px 7px; border-radius: var(--r-pill); border: 1px solid var(--line);
+  background: var(--bg); color: var(--muted); font-size: var(--fs-sm);
+}
+.dir-step span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dir-step.done { color: var(--fg); border-color: color-mix(in srgb, var(--ok) 40%, var(--line)); }
+.dir-step.done .dir-step-mark { color: var(--ok); }
+.dir-step.active { color: var(--fg); font-weight: 500; border-color: color-mix(in srgb, var(--ring-amber) 45%, var(--line)); background: var(--surface-2); }
+.dir-step.active .dir-step-mark { color: var(--ring-amber); }
+.dir-step.redirected .dir-step-mark { color: var(--warn); }
+
+.dir-compare { border-top: 1px solid var(--line); padding-top: 5px; display: flex; flex-direction: column; gap: 4px; }
+.dir-compare-q { font-size: var(--fs-sm); color: var(--muted); font-weight: 500; }
+.dir-compare-opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 5px; }
+.dir-opt {
+  display: flex; flex-direction: column; gap: 2px; text-align: left;
+  padding: 5px 8px; border-radius: var(--r-sm); border: 1px solid var(--line-strong);
+  background: var(--bg); color: var(--fg); font-size: var(--fs-sm);
+}
+.dir-opt:hover { background: var(--hover); }
+.dir-opt.rec { border-color: color-mix(in srgb, var(--ok) 45%, var(--line-strong)); }
+.dir-opt-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.dir-rec-tag { font-size: var(--fs-sm); color: var(--fg); background: var(--surface-2); border: 1px solid var(--line-strong); border-radius: var(--r-xs); padding: 0 5px; }
+.dir-opt-sub { color: var(--muted); font-size: var(--fs); line-height: 1.32; }
+.status-line { display: flex; align-items: center; gap: 6px; padding: 3px 2px 5px; color: var(--muted); font-size: var(--fs); }
+.spinner { color: var(--ring-amber); width: 12px; text-align: center; font-size: 1em; }
+.status-verb { color: var(--ring-amber); font-weight: 500; }
+.status-hint { margin-left: auto; font-size: var(--fs-sm); color: var(--muted); }
+
+.goal-bar { padding: 0 0 6px; font-size: var(--fs-sm); }
+.goal-pill {
+  border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface-1);
+  overflow: hidden;
+}
+.goal-summary {
+  list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px;
+  padding: 5px 10px; color: var(--muted); font-size: var(--fs-sm);
+}
+.goal-summary::-webkit-details-marker { display: none; }
+.goal-summary:hover { background: var(--hover); color: var(--fg-2); }
+.goal-intent { color: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+.goal-badge {
+  flex: none; font-family: var(--mono); font-size: 11px; padding: 1px 7px; border-radius: var(--r-pill);
+  border: 1px solid var(--line); color: var(--muted);
+}
+.goal-badge.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 35%, transparent); background: color-mix(in srgb, var(--ok) 8%, transparent); }
+.goal-badge.err { color: var(--err); border-color: color-mix(in srgb, var(--err) 35%, transparent); background: color-mix(in srgb, var(--err) 8%, transparent); }
+.goal-body { padding: 6px 10px 8px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
+.goal-full { color: var(--fg-2); font-size: var(--fs-sm); line-height: 1.45; }
+.goal-crits { display: flex; flex-wrap: wrap; gap: 5px; }
+.goal-crit { border: 1px solid var(--line); border-radius: var(--r-pill); padding: 1px 8px; font-family: var(--mono); font-size: 11px; color: var(--muted); }
+.goal-crit.met { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, transparent); background: color-mix(in srgb, var(--ok) 8%, transparent); }
+.goal-crit.failed, .goal-crit.unchecked { color: var(--err); border-color: color-mix(in srgb, var(--err) 40%, transparent); background: color-mix(in srgb, var(--err) 8%, transparent); }
+.goal-crit.stale { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, transparent); }
+
+.plan { margin: 2px 0 5px; padding: 4px 8px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface-1); }
+.plan > summary { list-style: none; cursor: pointer; color: var(--muted); font-size: var(--fs-sm); font-weight: 500; }
+.plan > summary::-webkit-details-marker { display: none; }
+.plan-step { padding: 1px 0 0 11px; font-size: var(--fs-sm); color: var(--muted); }
+.plan-step.current { color: var(--fg); font-weight: 500; }
+.plan-step.done { text-decoration: line-through; opacity: 0.7; }

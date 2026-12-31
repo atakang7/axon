@@ -1,0 +1,64 @@
+/* ---------- Activity & Context Views ---------- */
+.activity { flex: 1; overflow-y: auto; padding: 10px 16px; }
+.activity > * { max-width: 720px; margin-left: auto; margin-right: auto; }
+.activity-tools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 6px; }
+.activity-tools .search { flex: 1; min-width: 140px; }
+.filters { display: flex; flex-wrap: wrap; gap: 4px; }
+.filter {
+  background: none; border: 1px solid var(--line); border-radius: var(--r-pill);
+  padding: 1px 9px; min-height: 22px; font-size: var(--fs-sm); color: var(--muted);
+}
+.filter:hover { background: var(--hover); color: var(--fg); }
+.filter[aria-pressed="true"] { border-color: var(--line-strong); background: var(--surface-2); color: var(--fg); font-weight: 500; }
+.activity-note { color: var(--muted); font-size: var(--fs-sm); margin-top: 2px; margin-bottom: 6px; }
+.event-list { list-style: none; padding: 0; }
+.event > summary {
+  list-style: none; display: flex; gap: 7px; align-items: baseline; cursor: pointer;
+  padding: 3px 5px; margin: 0 -5px; border-radius: var(--r-xs); font-size: var(--fs);
+}
+.event > summary::-webkit-details-marker { display: none; }
+.event > summary:hover { background: var(--hover); }
+.event .dot { color: var(--faint); }
+.event[data-error="true"] .dot, .event[data-error="true"] .event-name { color: var(--err); }
+.event-name { font-weight: 500; flex: none; }
+.event-desc { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+.event-time { color: var(--muted); font-size: var(--fs-sm); flex: none; font-family: var(--mono); }
+.event pre {
+  margin: 3px 0 6px 14px; padding: 6px 8px; background: var(--code-bg);
+  border: 1px solid var(--line); border-radius: var(--r-xs); max-height: 240px; overflow: auto;
+  font-family: var(--mono); font-size: var(--fs-sm); white-space: pre-wrap; word-break: break-word;
+}
+
+.ctx-title { font-weight: 600; }
+.ctx-bar { display: flex; height: 6px; border-radius: var(--r-pill); overflow: hidden; margin-top: 6px; margin-bottom: 6px; background: var(--surface-2); }
+.ctx-bar .seg { display: block; height: 100%; }
+.ctx-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: var(--fs-sm); color: var(--muted); }
+.legend { display: inline-flex; align-items: center; gap: 5px; }
+.legend i { width: 8px; height: 8px; display: inline-block; }
+.seg-tools { background: var(--c-blue); }
+.seg-system { background: var(--c-amber); }
+.seg-history { background: var(--c-purple); }
+.seg-state { background: var(--c-teal); }
+.seg-full { background: var(--c-orange); }
+.seg-trimmed { background: var(--c-muted); }
+.seg-dropped { background: color-mix(in srgb, var(--fg) 42%, transparent); }
+.seg-stale { background: color-mix(in srgb, var(--fg) 28%, transparent); }
+.seg-folded { background: var(--c-purple); opacity: 0.75; }
+
+.ctx-checkpoints { margin-top: 6px; margin-bottom: 8px; border: 1px solid var(--line); border-radius: var(--r-sm); padding: 3px 8px; background: var(--surface-1); }
+.ctx-checkpoints > summary { cursor: pointer; padding: 3px 0; font-weight: 500; font-size: var(--fs); }
+.ctx-cp { padding: 4px 0; border-top: 1px solid var(--line); font-size: var(--fs); }
+.ctx-cp .row-sub { white-space: normal; font-family: var(--mono); }
+.ctx-why { margin: 2px 0 0 14px; white-space: normal; }
+
+.badge {
+  flex: none; font-size: var(--fs-sm); font-weight: 500; border: 1px solid var(--line);
+  border-radius: var(--r-xs); padding: 0 6px; min-width: 54px; text-align: center; color: var(--muted);
+}
+.badge-full { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 35%, transparent); }
+.badge-trimmed { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 35%, transparent); }
+.badge-folded { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 35%, transparent); }
+.badge-system, .badge-state, .badge-history { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 30%, transparent); }
+.ctx-block[open] > summary .event-desc { white-space: normal; }
+
+*, *::before, *::after { animation: none !important; transition: none !important; }

@@ -1,0 +1,157 @@
+/* Axon webview: the lab look. Near-black or white, 1px lines, square corners, colour only for state.
+   Selected things are inverted (ink background). */
+
+:root {
+  color-scheme: light dark;
+  --bg: #0d0e11;
+  --sidebar-bg: #13151a;
+  --fg: #f4f5f7;
+  --fg-2: #d2d6df;
+  --muted: #9399a6;
+  --faint: #717786;
+
+  --surface-1: #181b21;
+  --surface-2: #20242c;
+  --surface-3: #2a2f3a;
+  --user-box-bg: #181b21;
+
+  --line: rgba(255, 255, 255, 0.085);
+  --line-strong: rgba(255, 255, 255, 0.16);
+  --hover: rgba(255, 255, 255, 0.06);
+
+  --composer-bg: #181b21;
+  --composer-border: rgba(255, 255, 255, 0.15);
+
+  --focus: #f4f5f7;
+  --code-bg: #15181e;
+  --inline-code-bg: rgba(255, 255, 255, 0.08);
+
+  --accent: #f4f5f7;
+  --accent-dim: rgba(255, 255, 255, 0.09);
+  --ring-amber: #fbbf24;
+  --send-bg: #f4f5f7;
+  --send-fg: #0d0e11;
+
+  --ok: #4ade80;
+  --err: #f87171;
+  --warn: #fbbf24;
+  --add: #4ade80;
+  --del: #f87171;
+
+  /* Context Inspector palette */
+  --c-blue: #3b82f6;
+  --c-orange: #ea580c;
+  --c-teal: #10b981;
+  --c-amber: #eab308;
+  --c-purple: #a855f7;
+  --c-muted: #737373;
+  --c-dim: color-mix(in srgb, var(--fg) 24%, transparent);
+  --c-free: color-mix(in srgb, var(--fg) 10%, transparent);
+
+  --sans: "Space Grotesk", "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --mono: "JetBrains Mono", var(--vscode-editor-font-family, "Cascadia Code"), Consolas, ui-monospace, monospace;
+
+  --r-xs: 3px;
+  --r-sm: 5px;
+  --r-md: 7px;
+  --r-lg: 9px;
+  --r-pill: 4px;
+
+  --pop: #12151b;
+  --shadow-float: 0 12px 32px rgba(0, 0, 0, 0.72);
+}
+
+body.vscode-light, body.vscode-high-contrast-light {
+  --bg: #ffffff;
+  --sidebar-bg: #f5f6f8;
+  --fg: #111214;
+  --fg-2: #2b2e35;
+  --muted: #4b505c;
+  --faint: #646a78;
+
+  --surface-1: #ffffff;
+  --surface-2: #f1f3f6;
+  --surface-3: #e5e8ee;
+  --user-box-bg: #f5f6f8;
+
+  --line: rgba(17, 18, 20, 0.09);
+  --line-strong: rgba(17, 18, 20, 0.16);
+  --hover: rgba(17, 18, 20, 0.05);
+
+  --composer-bg: #ffffff;
+  --composer-border: rgba(17, 18, 20, 0.15);
+
+  --focus: #111214;
+  --code-bg: #f3f4f6;
+  --inline-code-bg: #eef0f4;
+
+  --accent: #111214;
+  --accent-dim: rgba(17, 18, 20, 0.07);
+  --ring-amber: #b45309;
+  --send-bg: #111214;
+  --send-fg: #ffffff;
+
+  --ok: #137333;
+  --err: #c5221f;
+  --warn: #b45309;
+  --add: #137333;
+  --del: #c5221f;
+
+  --c-blue: #2563eb;
+  --c-orange: #ea580c;
+  --c-teal: #059669;
+  --c-amber: #ca8a04;
+  --c-purple: #9333ea;
+  --c-muted: #737373;
+
+  --pop: #ffffff;
+  --shadow-float: 0 12px 32px rgba(15, 17, 21, 0.14);
+}
+
+/* High-contrast themes keep the colours the reader picked in VS Code. */
+body.vscode-high-contrast, body.vscode-high-contrast-light {
+  --bg: var(--vscode-editor-background);
+  --sidebar-bg: var(--vscode-editor-background);
+  --composer-bg: var(--vscode-editor-background);
+  --pop: var(--vscode-editor-background);
+  --fg: var(--vscode-editor-foreground);
+  --fg-2: var(--vscode-editor-foreground);
+  --muted: var(--vscode-editor-foreground);
+  --faint: var(--vscode-editor-foreground);
+  --line: var(--vscode-contrastBorder, currentColor);
+  --line-strong: var(--vscode-contrastBorder, currentColor);
+  --composer-border: var(--vscode-contrastBorder, currentColor);
+  --focus: var(--vscode-focusBorder);
+}
+
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--fg) 15%, transparent); }
+::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--fg) 28%, transparent); }
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--sans);
+  /* Calibrated portrait optical scale: 14.5px prose, 13px UI rows, 12px metadata. */
+  --fs: 13px;
+  --fs-lg: 14.5px;
+  --fs-sm: 12px;
+  font-size: var(--fs);
+  font-weight: 500;
+  line-height: 1.5;
+  letter-spacing: -0.005em;
+  overflow: hidden;
+  text-rendering: optimizeLegibility;
+}
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: default; opacity: .4; }
+:focus-visible { outline: 1.5px solid var(--focus); outline-offset: 1px; }
+.hidden { display: none !important; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.skip-link { position: absolute; left: -9999px; }
+.skip-link:focus { left: 8px; top: 8px; z-index: 50; background: var(--surface-2); padding: 4px 10px; border-radius: var(--r-sm); border: 1px solid var(--line-strong); }

@@ -51,3 +51,9 @@ test("the entry point and every file it loads are packaged", () => {
   assert.ok(fs.existsSync(path.join(root, main)), `package.json main ${pkg.main} does not exist`);
   assert.ok(!isStripped(main), `package.json main ${main} is excluded by .vscodeignore`);
 });
+
+test("the chat page inlines every file in media/webview, once", () => {
+  const { SCRIPTS, STYLES } = require("../webview-html.js");
+  const listed = [...SCRIPTS.map((name) => `${name}.js`), ...STYLES.map((name) => `${name}.css`)];
+  assert.deepEqual(listed.sort(), fs.readdirSync(path.join(root, "media", "webview")).sort());
+});
