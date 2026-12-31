@@ -8,7 +8,7 @@ os=$(uname -s | tr '[:upper:]' '[:lower:]')
 case "$os" in
   linux|darwin) ;;
   *)
-    echo "axon: unsupported OS '$os'. On Windows, run this installer inside WSL2." >&2
+    echo "axon: unsupported OS '$os'. On Windows, download axon_windows_amd64.exe from https://github.com/${repo}/releases/latest." >&2
     exit 1
     ;;
 esac
@@ -23,17 +23,29 @@ case "$arch" in
     ;;
 esac
 
-asset="axon-${os}-${arch}.tar.gz"
-url="https://github.com/${repo}/releases/latest/download/${asset}"
+asset="axon_${os}_${arch}"
+url="https://github.com/${repo}/releases/latest/download"
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT HUP INT TERM
 
-mkdir -p "$install_dir"
 echo "axon: downloading latest ${os}/${arch} release..."
-curl -fL --retry 3 --retry-delay 1 "$url" -o "$tmp/axon.tar.gz"
-tar -xzf "$tmp/axon.tar.gz" -C "$tmp" axon
-install -m 0755 "$tmp/axon" "$install_dir/axon"
+curl -fL --retry 3 --retry-delay 1 "$url/$asset" -o "$tmp/$asset"
+curl -fsSL --retry 3 --retry-delay 1 "$url/checksums.txt" -o "$tmp/checksums.txt"
+
+want=$(awk -v name="$asset" '{ sub(/^\*/, "", $2) } $2 == name { print $1 }' "$tmp/checksums.txt")
+if command -v sha256sum >/dev/null 2>&1; then
+  got=$(sha256sum "$tmp/$asset" | cut -d' ' -f1)
+else
+  got=$(shasum -a 256 "$tmp/$asset" | cut -d' ' -f1)
+fi
+if [ -z "$want" ] || [ "$want" != "$got" ]; then
+  echo "axon: checksum mismatch for $asset; nothing was installed." >&2
+  exit 1
+fi
+
+mkdir -p "$install_dir"
+install -m 0755 "$tmp/$asset" "$install_dir/axon"
 
 echo "axon: installed to $install_dir/axon"
 
