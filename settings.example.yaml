@@ -1,7 +1,9 @@
-# axon.yaml — every setting axon has.
+# settings.yaml — user-level Axon settings (providers, retry, limits, voice).
 #
-# Copy to ~/.config/axon/axon.yaml and edit. There are no secrets in this file
-# (${VAR} is resolved from the .env beside it), so it is safe to commit.
+# Copy to ~/.config/axon/settings.yaml and edit. There are no secrets in this
+# file (${VAR} is resolved from the .env beside it), so it is safe to commit.
+# (Legacy ~/.config/axon/axon.yaml still loads automatically when settings.yaml
+# is absent; ./axon.yaml is an agent manifest.)
 #
 # Every field below is optional and shown at its default. Delete anything you
 # do not want to override — a config that sets three things is a better config

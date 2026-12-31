@@ -20,21 +20,43 @@ import (
 // announce makes one agent visible to the user's other machines.
 var announce = presence.Announce
 
-// newAgent constructs the runtime. Every mode goes through here so they cannot
-// drift into configuring the agent differently; what legitimately differs
-// between them is passed in.
+// newAgent constructs the runtime from the resolved manifest. Every mode goes
+// through here so they cannot drift into configuring the agent differently.
 func newAgent(l launch, onEvent func(context.Context, axon.Event), maxIterations int) (*axon.Agent, error) {
 	wd, _ := os.Getwd()
-	envs := discoverEnvs(wd)
-	prompt := l.cfg.SystemPrompt + whereHint(wd, envs)
-	servers, hints := toolServers(l.cfg.MCPServers)
-	prompt += hints
 
-	return axon.New(axon.Config{
+	m := l.manifest
+	isCoder := l.isCoder
+	if m == nil {
+		loaded, err := axon.LoadManifestFS(config.CoderFS, "coder/axon.yaml")
+		if err != nil {
+			return nil, err
+		}
+		m = loaded
+		isCoder = true
+		if l.cfg.SystemPrompt != "" {
+			m.Instructions = l.cfg.SystemPrompt
+		}
+	}
+	// Work on a shallow copy so prompt augmentation never mutates l.manifest.
+	mCopy := *m
+	var envs *client.Envs
+	if mCopy.HasTool("devices") {
+		envs = discoverEnvs(wd)
+	}
+	mCopy.Instructions = mCopy.Instructions + whereHint(wd, envs, &mCopy)
+
+	var servers []axon.MCPServer
+	if isCoder {
+		var hints string
+		servers, hints = toolServers(l.cfg.MCPServers)
+		mCopy.Instructions += hints
+	}
+
+	return axon.NewFromManifest(&mCopy, axon.ManifestOptions{
 		Model:         l.model,
-		SystemPrompt:  prompt,
 		ResultNote:    modeResultNote,
-		Tools:         envtools.Tools(envs),
+		ToolBundles:   map[string][]axon.Tool{"devices": envtools.Tools(envs)},
 		MCPServers:    servers,
 		OnEvent:       onEvent,
 		OnActivity:    announce(),
@@ -113,9 +135,19 @@ func toolServers(configured []config.MCPServer) (servers []axon.MCPServer, hints
 
 func mentorEnabled(prefs modelPrefs) bool { return browser.MentorEnabled(prefs.Mentor) }
 
-// whereHint tells the model where each tool runs. Every machine and Chrome is
-// named by what it advertises itself: daemons by /status, Chromes by their hub.
-func whereHint(wd string, envs *client.Envs) string {
+// whereHint tells the model where each enabled tool runs. It only mentions
+// capabilities the agent's manifest actually allows (e.g. removing `shell`
+// removes every mention of bash and Shell).
+func whereHint(wd string, envs *client.Envs, m *axon.Manifest) string {
+	hasShell := m == nil || m.HasTool("shell") || m.HasTool("bash")
+	hasFiles := m == nil || m.HasTool("read") || m.HasTool("read_file") || m.HasTool("edit") ||
+		m.HasTool("write") || m.HasTool("write_file") || m.HasTool("grep") || m.HasTool("glob")
+	hasShot := m == nil || m.HasTool("screenshot")
+	hasDevices := m == nil || m.HasTool("devices")
+	if !hasShell && !hasFiles && !hasShot && !hasDevices {
+		return ""
+	}
+
 	host, _ := os.Hostname()
 	if wd == "" {
 		wd, _ = os.Getwd()
@@ -124,7 +156,7 @@ func whereHint(wd string, envs *client.Envs) string {
 	defer cancel()
 	var self client.Status
 	var others []client.Status
-	if envs != nil {
+	if hasDevices && envs != nil {
 		if st, ok := envs.Self(ctx); ok {
 			self, host = st, st.Name
 		}
@@ -135,8 +167,33 @@ func whereHint(wd string, envs *client.Envs) string {
 		}
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "\n\nWhere things run:\n- You are on %s (%s). Your folder is %s.\n- bash, file tools and screenshot run here. screenshot can open this machine's localhost.", host, runtime.GOOS, wd)
-	if runtime.GOOS == "windows" {
+	fmt.Fprintf(&b, "\n\nWhere things run:\n- You are on %s (%s). Your folder is %s.", host, runtime.GOOS, wd)
+	var local []string
+	if hasShell {
+		local = append(local, "bash")
+	}
+	if hasFiles {
+		local = append(local, "file tools")
+	}
+	if hasShot {
+		local = append(local, "screenshot")
+	}
+	if len(local) > 0 {
+		var joined string
+		switch len(local) {
+		case 1:
+			joined = local[0]
+		case 2:
+			joined = local[0] + " and " + local[1]
+		default:
+			joined = strings.Join(local[:len(local)-1], ", ") + " and " + local[len(local)-1]
+		}
+		fmt.Fprintf(&b, "\n- %s run here.", joined)
+		if hasShot {
+			b.WriteString(" screenshot can open this machine's localhost.")
+		}
+	}
+	if hasShell && runtime.GOOS == "windows" {
 		// The exec tool prefers Git Bash and falls back to PowerShell; telling
 		// the model the wrong one made it write oracles that could not run.
 		fmt.Fprintf(&b, "\n- Shell: %s. Use python, not python3.", axon.ShellName())
@@ -150,7 +207,9 @@ func whereHint(wd string, envs *client.Envs) string {
 	if len(others) > 0 {
 		b.WriteString("\n- The workspace is shared: env_exec runs in the same project files there, and what it writes is here when it returns. Never copy project files between machines; env_put and env_fetch are only for files outside the workspace.")
 	}
-	b.WriteString(browser.ChromeLines(ctx, host))
+	if hasShot || hasShell {
+		b.WriteString(browser.ChromeLines(ctx, host))
+	}
 	return b.String()
 }
 

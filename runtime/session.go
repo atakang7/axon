@@ -159,10 +159,11 @@ type Session struct {
 	// describe the deciding model's own context.
 	ExplorerTokens int `json:"explorer_tokens,omitempty"`
 
-	path    string
-	editsMu sync.Mutex
-	uses    map[string]toolUse // the last toolUses
-	usesMu  sync.Mutex
+	path       string
+	memoryOnly bool
+	editsMu    sync.Mutex
+	uses       map[string]toolUse // the last toolUses
+	usesMu     sync.Mutex
 }
 
 func (s *Session) TaskBlock() string {
@@ -245,11 +246,28 @@ func LoadOrCreateSessionAt(p string) *Session {
 	return s
 }
 
+// NewMemorySession creates an in-RAM session that never reads or writes disk.
+func NewMemorySession() *Session {
+	s := &Session{
+		ID:         fmt.Sprintf("%d", time.Now().UnixNano()),
+		StartedAt:  time.Now(),
+		memoryOnly: true,
+	}
+	s.ensure()
+	return s
+}
+
 func (s *Session) Path() string {
 	return s.path
 }
 
 func (s *Session) Reset() {
+	if s.memoryOnly {
+		cwd := s.Cwd
+		*s = Session{ID: fmt.Sprintf("%d", time.Now().UnixNano()), StartedAt: time.Now(), Cwd: cwd, memoryOnly: true}
+		s.ensure()
+		return
+	}
 	path := s.path
 	if path == "" {
 		path = SessionPath()
@@ -261,6 +279,9 @@ func (s *Session) Reset() {
 
 func (s *Session) Save() error {
 	s.ensure()
+	if s.memoryOnly {
+		return nil
+	}
 
 	if err := os.MkdirAll(filepath.Dir(s.path), 0755); err != nil {
 		return err

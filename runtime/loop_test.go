@@ -124,16 +124,12 @@ func fnTool(name string, fn func(context.Context, json.RawMessage) (string, erro
 	return Tool{Name: name, Description: name, Schema: okSchema, Fn: fn}
 }
 
-// allBuiltins is every built-in name — excluding all of them isolates a
-// loop test from the filesystem/process side effects the real tools have.
-var allBuiltins = []string{"read", "write", "exec", "bash_output", "kill_shell", "search", "task"}
-
-// noToolsConfig is baseConfig with every built-in excluded, so a test's own
+// noToolsConfig is baseConfig with no built-ins enabled, so a test's own
 // cfg.Tools are the only tools the model can call.
 func noToolsConfig(t *testing.T) Config {
 	t.Helper()
 	cfg := baseConfig(t)
-	cfg.ExcludeBuiltins = allBuiltins
+	cfg.Builtins = nil
 	return cfg
 }
 
@@ -673,7 +669,7 @@ func TestSaveFailureOnInitialAppendAbortsStep(t *testing.T) {
 	}
 	t.Setenv("AXON_SESSION_PATH", sessionPath)
 
-	cfg := Config{Model: scriptedModel{}, SystemPrompt: "you are a test agent", ExcludeBuiltins: allBuiltins}
+	cfg := Config{Model: scriptedModel{}, SystemPrompt: "you are a test agent"}
 	a, err := New(cfg)
 	if err != nil {
 		t.Fatalf("New: %v", err)
@@ -707,10 +703,9 @@ func TestSaveFailureMidTurnContinues(t *testing.T) {
 		return "broke it", nil
 	})
 	cfg := Config{
-		Model:           newQueueModel(scriptedReply{msg: toolCallMsg("c1", "breaker", "{}")}, scriptedReply{msg: finalMsg("final answer")}),
-		SystemPrompt:    "you are a test agent",
-		ExcludeBuiltins: allBuiltins,
-		Tools:           []Tool{breaker},
+		Model:        newQueueModel(scriptedReply{msg: toolCallMsg("c1", "breaker", "{}")}, scriptedReply{msg: finalMsg("final answer")}),
+		SystemPrompt: "you are a test agent",
+		Tools:        []Tool{breaker},
 	}
 	var log eventLog
 	cfg.OnEvent = log.record

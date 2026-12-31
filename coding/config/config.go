@@ -144,18 +144,17 @@ type explorerFile struct {
 // Loading
 // ---------------------------------------------------------------------------
 
-// Load resolves the configuration.
+// Load resolves the user's coding settings.
 //
 // With an explicit path, that file is the only file consulted and a missing
 // one is an error — an operator who names a file means it.
 //
-// Otherwise two sources are layered, each overriding the last:
+// Otherwise the user's settings file is read (~/.config/axon/settings.yaml,
+// falling back to legacy ~/.config/axon/axon.yaml so existing settings keep
+// loading). ./axon.yaml in a workspace is an agent manifest, not a second
+// settings file, and is loaded separately via axon.LoadManifest.
 //
-//  1. the user config, ~/.config/axon/axon.yaml: the one file the runtime
-//     reads too (its providers, records, limits)
-//  2. the project config at ./axon.yaml
-//
-// The environment (LLM_PROVIDER, LLM_MODEL) overrides both, so a one-off
+// The environment (LLM_PROVIDER, LLM_MODEL) overrides the file, so a one-off
 // shell export can switch models without editing anything.
 //
 // Providers and credentials are not resolved here — they live in axon's
@@ -195,15 +194,14 @@ func Load(explicitPath string) (Config, error) {
 	return finalize(merged, strings.Join(sources, ", "))
 }
 
-// candidatePaths lists the config files to layer, least specific first.
+// candidatePaths lists the user settings file to load.
+// ./axon.yaml is an agent manifest (not a second settings file).
 func candidatePaths() []string {
 	var paths []string
 
 	if path := userConfigPath(); path != "" {
 		paths = append(paths, path)
 	}
-
-	paths = append(paths, projectConfigName())
 
 	return paths
 }
@@ -422,9 +420,8 @@ func looksLikePath(v string) bool {
 		strings.HasPrefix(v, `~\`)
 }
 
-// UserDir is axon's per-user directory (the one holding axon.yaml), or ""
-// when the platform has none. Model preferences and the catalog cache live
-// here so choosing a model never needs the config file.
+// UserDir is axon's per-user directory (holding settings.yaml, models.json,
+// and .env), or "" when the platform has none.
 func UserDir() string {
 	dir := userConfigDir()
 	if dir == "" {
@@ -432,6 +429,3 @@ func UserDir() string {
 	}
 	return filepath.Join(dir, "axon")
 }
-
-// projectConfigName is the per-project config file, ./axon.yaml.
-func projectConfigName() string { return "axon.yaml" }

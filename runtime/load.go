@@ -13,10 +13,12 @@ import (
 	"github.com/atakang7/axon/v2/internal/datadir"
 )
 
-// load.go reads the two files axon runs on.
+// load.go reads the user's settings and credentials files.
 //
-//	axon.yaml   every setting. No secrets, so it can be committed.
-//	.env        every secret, and nothing else.
+//	settings.yaml  user settings (providers, retry, limits, voice). Legacy
+//	               ~/.config/axon/axon.yaml still loads automatically when
+//	               settings.yaml does not exist. No secrets, safe to commit.
+//	.env           every secret, and nothing else.
 //
 // The split is the point. Settings and credentials have different lifecycles,
 // different rotation and different blast radius, and only one of them is ever
@@ -50,15 +52,31 @@ var (
 // Where the files live
 // ---------------------------------------------------------------------------
 
-// ConfigPath returns the settings file: $AXON_CONFIG, else
-// $XDG_CONFIG_HOME/axon/axon.yaml, else ~/.config/axon/axon.yaml.
-func ConfigPath() string {
+// SettingsPath returns the user's settings file:
+// $AXON_SETTINGS, else $AXON_CONFIG, else $XDG_CONFIG_HOME/axon/settings.yaml
+// (falling back to legacy ~/.config/axon/axon.yaml when settings.yaml does not
+// exist yet so an existing user's settings keep loading).
+func SettingsPath() string {
+	if path := String("AXON_SETTINGS"); path != "" {
+		return path
+	}
 	if path := String("AXON_CONFIG"); path != "" {
 		return path
 	}
 
-	return filepath.Join(datadir.Config(), "axon.yaml")
+	settings := filepath.Join(datadir.Config(), "settings.yaml")
+	if _, err := os.Stat(settings); err == nil {
+		return settings
+	}
+	legacy := filepath.Join(datadir.Config(), "axon.yaml")
+	if _, err := os.Stat(legacy); err == nil {
+		return legacy
+	}
+	return settings
 }
+
+// ConfigPath returns the user's settings file path; see SettingsPath.
+func ConfigPath() string { return SettingsPath() }
 
 // EnvPath returns the credentials file; see datadir.Credentials.
 func EnvPath() string { return datadir.Credentials() }

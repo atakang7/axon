@@ -490,7 +490,11 @@ func TestEveryDefaultToolWorksFast(t *testing.T) {
 	sess.Cwd = dir
 	shells := NewBackgroundShellsAt(filepath.Join(t.TempDir(), "bg"))
 	tools := map[string]Tool{}
-	for _, tl := range builtinTools(sess, shells, DefaultLimits(), nil) {
+	allTools, err := resolveBuiltins(sess, shells, DefaultLimits(), AllBuiltins())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tl := range allTools {
 		tools[tl.Name] = tl
 	}
 	call := func(name, args, want string, max time.Duration) string {
@@ -579,7 +583,11 @@ func TestToolBench(t *testing.T) {
 
 	shells := NewBackgroundShellsAt(filepath.Join(t.TempDir(), "bg"))
 	tools := map[string]Tool{}
-	for _, tl := range builtinTools(sess, shells, DefaultLimits(), nil) {
+	allTools, err := resolveBuiltins(sess, shells, DefaultLimits(), AllBuiltins())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tl := range allTools {
 		tools[tl.Name] = tl
 	}
 	times := map[string][]time.Duration{}

@@ -18,7 +18,7 @@ func msgByID(s *Session, id string) Msg {
 	return Msg{}
 }
 
-func TestDefaultToolsAreTheStandardSetAndExcludable(t *testing.T) {
+func TestListedBuiltinsAreTheExactToolSet(t *testing.T) {
 	cfg := baseConfig(t)
 	a, err := New(cfg)
 	if err != nil {
@@ -29,18 +29,18 @@ func TestDefaultToolsAreTheStandardSetAndExcludable(t *testing.T) {
 	for _, tool := range a.tools {
 		names = append(names, tool.Name)
 	}
-	if got := strings.Join(names, " "); got != "read_file edit write_file bash screenshot view_image bash_output kill_shell grep glob git_checkpoint" {
+	if got := strings.Join(names, " "); got != "read_file edit write_file bash bash_output kill_shell screenshot view_image grep glob git_checkpoint" {
 		t.Fatalf("default tools: %s", got)
 	}
 	cfg = baseConfig(t)
-	cfg.ExcludeBuiltins = []string{toolTask}
+	cfg.Builtins = []string{"read"}
 	b, err := New(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer b.Close()
-	if hasTool(b.tools, toolTask) {
-		t.Fatal("todo_write could not be excluded")
+	if len(b.tools) != 1 || b.tools[0].Name != toolRead {
+		t.Fatalf("listed-only tools: %+v", b.tools)
 	}
 }
 

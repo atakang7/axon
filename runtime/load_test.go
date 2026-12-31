@@ -532,6 +532,7 @@ func TestZeroSettingsAreUsable(t *testing.T) {
 
 func TestLoadUsesTheStandardPaths(t *testing.T) {
 	cfg, env := workspace(t, minimalConfig, "OPENROUTER_API_KEY=k\n")
+	t.Setenv("AXON_SETTINGS", "")
 	t.Setenv("AXON_CONFIG", cfg)
 	t.Setenv("AXON_ENV", env)
 	if _, err := Load(); err != nil {
@@ -539,13 +540,42 @@ func TestLoadUsesTheStandardPaths(t *testing.T) {
 	}
 	t.Setenv("AXON_CONFIG", "")
 	t.Setenv("AXON_ENV", "")
-	t.Setenv("XDG_CONFIG_HOME", "X")
-	if ConfigPath() != filepath.Join("X", "axon", "axon.yaml") || EnvPath() != filepath.Join("X", "axon", ".env") {
-		t.Error("xdg")
+	xdg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+	if SettingsPath() != filepath.Join(xdg, "axon", "settings.yaml") || EnvPath() != filepath.Join(xdg, "axon", ".env") {
+		t.Fatalf("fresh xdg: settings=%q env=%q", SettingsPath(), EnvPath())
+	}
+	// Legacy ~/.config/axon/axon.yaml still loads when settings.yaml is absent.
+	legacyDir := filepath.Join(xdg, "axon")
+	if err := os.MkdirAll(legacyDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	legacyCfg := filepath.Join(legacyDir, "axon.yaml")
+	if err := os.WriteFile(legacyCfg, []byte(minimalConfig), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(legacyDir, ".env"), []byte("OPENROUTER_API_KEY=k\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if SettingsPath() != legacyCfg {
+		t.Fatalf("legacy fallback: got %q, want %q", SettingsPath(), legacyCfg)
+	}
+	if _, err := Load(); err != nil {
+		t.Fatalf("legacy Load failed: %v", err)
+	}
+	// Once settings.yaml exists, it takes precedence over legacy axon.yaml.
+	newCfg := filepath.Join(legacyDir, "settings.yaml")
+	if err := os.WriteFile(newCfg, []byte(minimalConfig), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if SettingsPath() != newCfg {
+		t.Fatalf("settings.yaml should take precedence over legacy axon.yaml: got %q", SettingsPath())
 	}
 	t.Setenv("XDG_CONFIG_HOME", "")
-	if !strings.HasSuffix(ConfigPath(), filepath.Join(".config", "axon", "axon.yaml")) {
-		t.Error(ConfigPath())
+	got := SettingsPath()
+	if !strings.HasSuffix(got, filepath.Join(".config", "axon", "settings.yaml")) &&
+		!strings.HasSuffix(got, filepath.Join(".config", "axon", "axon.yaml")) {
+		t.Error(got)
 	}
 }
 

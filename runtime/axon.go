@@ -187,10 +187,8 @@ type ToolCall struct {
 }
 
 type Tool struct {
-	// Name is what the model calls. Required. It must not collide with a
-	// built-in the agent still has (read, write, exec, search, task,
-	// bash_output, kill_shell) — a built-in removed via Config.ExcludeBuiltins
-	// frees its name.
+	// Name is what the model calls. Required. It must not collide with any
+	// built-in tool enabled in Config.Builtins.
 	Name string
 
 	// Description tells the model when to reach for this tool. Optional, but a

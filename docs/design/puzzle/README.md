@@ -180,7 +180,7 @@ windows speak one language, then the room, then trust between machines.
 
 - [x] [01 The runtime doesn't know OpenRouter](01-openrouter.md)
 - [x] [02 The runtime doesn't know the network](02-network.md)
-- [ ] [03 One axon.yaml is the agent](03-axon-yaml.md)
+- [x] [03 One axon.yaml is the agent](03-axon-yaml.md)
 - [ ] [04 Nudges are written, not coded](04-nudges.md)
 - [ ] [05 Memory, Brother and Judge are just tools](05-just-tools.md)
 

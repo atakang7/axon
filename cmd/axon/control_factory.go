@@ -105,22 +105,32 @@ func newControlWorkerFactory(baseFolder string) control.WorkerFactory {
 
 		dir := runner.WorkDir(baseFolder, spec)
 		h := &controlAgentHandle{}
-		envs := discoverEnvs(dir)
 
-		cfg.SystemPrompt += whereHint(dir, envs) + fmt.Sprintf(
+		manifest, err := axon.LoadManifestFS(config.CoderFS, "coder/axon.yaml")
+		if err != nil {
+			return nil, err
+		}
+		if cfg.SystemPrompt != "" {
+			manifest.Instructions = cfg.SystemPrompt
+		}
+		var envs *client.Envs
+		if manifest.HasTool("devices") {
+			envs = discoverEnvs(dir)
+		}
+
+		manifest.Instructions += whereHint(dir, envs, manifest) + fmt.Sprintf(
 			"\n\n[WorkCard Protocol] When you finish a milestone, have a screenshot/preview URL to show, or need a decision from the user, POST a WorkCard to http://%s/v1/cards as JSON: {\"agent_id\":%q,\"project\":%q,\"kind\":\"review|decision|done|error\",\"headline\":\"...\",\"summary\":\"...\",\"artifacts\":[{\"type\":\"image|url|file\",\"path\":\"...\",\"href\":\"...\",\"caption\":\"...\"}],\"question\":\"...\"}. It reaches the user at once, through Voice and their editor.",
 			client.LocalAddr(), spec.Name, spec.Project,
 		)
 
 		servers, hint := controlWorkerServers(cfg, prefs)
-		cfg.SystemPrompt += hint
+		manifest.Instructions += hint
 
-		ag, err := axon.New(axon.Config{
+		ag, err := axon.NewFromManifest(manifest, axon.ManifestOptions{
 			Model:         model,
-			SystemPrompt:  cfg.SystemPrompt,
 			ResultNote:    modeResultNote,
 			Cwd:           dir,
-			Tools:         envtools.Tools(envs),
+			ToolBundles:   map[string][]axon.Tool{"devices": envtools.Tools(envs)},
 			MCPServers:    servers,
 			OnEvent:       h.handleEvent,
 			OnActivity:    announce(),

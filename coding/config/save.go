@@ -101,9 +101,15 @@ func editUserConfig(edit func(root *yaml.Node)) error {
 	return os.WriteFile(path, out, 0o644)
 }
 
-// userConfigPath returns the user config, the same file the runtime reads:
-// $AXON_CONFIG, else ~/.config/axon/axon.yaml. "" when there is no config dir.
+// userConfigPath returns the user settings file, the same file the runtime
+// reads: $AXON_SETTINGS, else $AXON_CONFIG, else ~/.config/axon/settings.yaml
+// (falling back to legacy ~/.config/axon/axon.yaml when settings.yaml does not
+// exist yet so an existing user's settings keep loading and saving).
+// Returns "" when there is no config dir.
 func userConfigPath() string {
+	if path := strings.TrimSpace(os.Getenv("AXON_SETTINGS")); path != "" {
+		return path
+	}
 	if path := strings.TrimSpace(os.Getenv("AXON_CONFIG")); path != "" {
 		return path
 	}
@@ -111,7 +117,15 @@ func userConfigPath() string {
 	if dir == "" {
 		return ""
 	}
-	return filepath.Join(dir, "axon.yaml")
+	settings := filepath.Join(dir, "settings.yaml")
+	if _, err := os.Stat(settings); err == nil {
+		return settings
+	}
+	legacy := filepath.Join(dir, "axon.yaml")
+	if _, err := os.Stat(legacy); err == nil {
+		return legacy
+	}
+	return settings
 }
 
 // flattenModel turns the runtime's model block into the agent's model name,

@@ -760,7 +760,7 @@ func agentAgainst(t *testing.T, p *fakeProvider) *Agent {
 
 	cfg := baseConfig(t)
 	cfg.Model = client
-	cfg.ExcludeBuiltins = allBuiltins
+	cfg.Builtins = nil
 
 	a, err := New(cfg)
 	if err != nil {

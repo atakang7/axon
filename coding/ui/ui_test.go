@@ -84,6 +84,7 @@ func newTestAgent(t *testing.T, model axon.Model, onEvent func(context.Context, 
 	agent, err := axon.New(axon.Config{
 		Model:        model,
 		SystemPrompt: "You are a test agent.",
+		Builtins:     axon.AllBuiltins(),
 		Cwd:          workDir,
 		OnEvent:      onEvent,
 	})

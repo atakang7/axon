@@ -65,8 +65,8 @@ type Agent struct {
 	// Caller-supplied tools, preserved by Reset across session wipes.
 	customTools []Tool
 
-	// Config.ExcludeBuiltins, kept so Reset rebinds the same tool set.
-	excludeBuiltins []string
+	// Config.Builtins, kept so Reset rebinds the same allowed tool set.
+	builtins []string
 
 	// Background-process registry; per-agent so Close/Reset don't affect others.
 	shells *BackgroundShells

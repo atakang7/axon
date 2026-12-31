@@ -11,28 +11,25 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-func TestLoadRejectsAnUnparseableCascadeFile(t *testing.T) {
-	_, work := workspace(t)
-	write(t, filepath.Join(work, "axon.yaml"), "model: [unclosed")
+func TestLoadRejectsAnUnparseableSettingsFile(t *testing.T) {
+	user, _ := workspace(t)
+	write(t, filepath.Join(user, "axon", "settings.yaml"), "model: [unclosed")
 	if _, err := Load(""); err == nil || !strings.Contains(err.Error(), "parse") {
 		t.Fatalf("Load = %v, want a parse error", err)
 	}
 }
 
 func TestOverlayMergesPrunerExplorerAndMCP(t *testing.T) {
-	user, work := workspace(t)
-	write(t, filepath.Join(user, "axon", "axon.yaml"), `
+	user, _ := workspace(t)
+	write(t, filepath.Join(user, "axon", "settings.yaml"), `
 provider: p
 model: m
-mcp_servers:
-  a: {command: one}
-  skip: {command: ""}
-`)
-	write(t, filepath.Join(work, "axon.yaml"), `
 pruner: {provider: pp, model: pm, models: [x]}
 explorer: {provider: ep, model: em, models: [em, " e2 ", e2, ""]}
 mcp_servers:
+  a: {command: one}
   b: {command: two, args: [--x], env: [K=V]}
+  skip: {command: ""}
 `)
 	cfg, err := Load("")
 	if err != nil {

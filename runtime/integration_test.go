@@ -66,6 +66,7 @@ func TestRuntimeEndToEndHTTPSSEStepAndReload(t *testing.T) {
 	agent, err := New(Config{
 		Model:        model,
 		SystemPrompt: "You are a test agent.",
+		Builtins:     []string{"read"},
 		Cwd:          dir,
 		Session:      sess,
 	})
@@ -418,6 +419,7 @@ func TestAgentFullLifecycleWriteReadUndoSessionPersist(t *testing.T) {
 	ag, err := New(Config{
 		Model:        model,
 		SystemPrompt: "test lifecycle",
+		Builtins:     []string{"read", "edit"},
 		Session:      sess,
 		Settings:     Settings{Goals: GoalSettings{DisableNudges: true}},
 	})

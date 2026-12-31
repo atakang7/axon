@@ -45,9 +45,11 @@ function mentor(chat, [choice = ""]) {
 
 async function openConfig(chat) {
   const configured = expandHome(vscode.workspace.getConfiguration("axon").get("configPath", ""));
+  const configDir = path.join(process.env.SNAP_REAL_HOME || os.homedir(), ".config", "axon");
   const usual = [
     path.join(chat.cwd(), "axon.yaml"),
-    process.env.AXON_CONFIG || path.join(process.env.SNAP_REAL_HOME || os.homedir(), ".config", "axon", "axon.yaml")
+    process.env.AXON_SETTINGS || process.env.AXON_CONFIG || path.join(configDir, "settings.yaml"),
+    path.join(configDir, "axon.yaml")
   ];
   await openPath(configured || usual.find((file) => fs.existsSync(file)), "No Axon config file was found.");
 }

@@ -58,3 +58,7 @@ because of that.
 
 What Coder says and does. This piece moves Coder into a file. It doesn't improve
 Coder.
+
+## Learned
+
+Parsing manifests via `yaml.Node` lets us catch both unknown fields/tools/plugs with exact line numbers and the YAML v3 bare `off`/`no` scalar trap in one place, while delegating plug-specific `model:` keys to `ModelPlug.Controls()`. Embedding Coder's `coding/config/coder/axon.yaml` and `coder.md` via `fs.FS` lets Coder start through the exact same `LoadManifestFS` + `NewFromManifest` path as any user-authored `axon.yaml`, and filtering `whereHint` by enabled manifest tools ensures removing `shell` removes every trace of bash/Shell from both tools and prompt.

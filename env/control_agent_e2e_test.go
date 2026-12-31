@@ -167,6 +167,7 @@ func TestE2E_RealAxonAgentThroughControlPlaneAndEnvDaemon(t *testing.T) {
 		ag, err := axon.New(axon.Config{
 			Model:        sm,
 			SystemPrompt: "You are a concise test agent.",
+			Builtins:     axon.AllBuiltins(),
 			Cwd:          spec.Cwd,
 			Settings:     st,
 		})

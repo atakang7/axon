@@ -1,0 +1,20 @@
+kind: agent
+name: coder
+version: 1
+instructions: coder.md
+
+tools:
+  read:
+  edit:
+  write:
+  shell:
+  screenshot:
+  view_image:
+  grep:
+  glob:
+  git_checkpoint:
+  devices:
+
+storage:
+  sessions:
+    use: file

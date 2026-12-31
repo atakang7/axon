@@ -25,7 +25,7 @@ func baseConfig(t *testing.T) Config {
 	t.Helper()
 	t.Setenv("AXON_SESSION_PATH", filepath.Join(t.TempDir(), "session.json"))
 	t.Setenv("AXON_ENVS", "off") // a daemon running on the test machine must not add tools
-	return Config{Model: scriptedModel{}, SystemPrompt: "you are a test agent"}
+	return Config{Model: scriptedModel{}, SystemPrompt: "you are a test agent", Builtins: AllBuiltins()}
 }
 
 func okFn(context.Context, json.RawMessage) (string, error) { return "", nil }
@@ -96,16 +96,16 @@ func TestNewRejectsDuplicateOfBuiltin(t *testing.T) {
 	}
 }
 
-// Excluding a built-in frees its name — that is what makes ExcludeBuiltins a
-// way to replace a built-in rather than only to remove one.
-func TestExcludedBuiltinFreesItsName(t *testing.T) {
+// Omitting a built-in from Builtins frees its name so a custom tool may
+// supply its own implementation.
+func TestOmittedBuiltinFreesItsName(t *testing.T) {
 	cfg := baseConfig(t)
-	cfg.ExcludeBuiltins = []string{"read_file"}
+	cfg.Builtins = []string{"write", "shell"}
 	cfg.Tools = []Tool{{Name: "read_file", Schema: okSchema, Fn: okFn}}
 
 	a, err := New(cfg)
 	if err != nil {
-		t.Fatalf("excluding a built-in did not free its name: %v", err)
+		t.Fatalf("omitting a built-in did not free its name: %v", err)
 	}
 	defer a.Close()
 
@@ -116,7 +116,7 @@ func TestExcludedBuiltinFreesItsName(t *testing.T) {
 		}
 	}
 	if reads != 1 {
-		t.Fatalf("found %d tools named read, want exactly the custom one", reads)
+		t.Fatalf("found %d tools named read_file, want exactly the custom one", reads)
 	}
 }
 
@@ -255,7 +255,7 @@ func TestTwoAgentsShareNoShellRegistry(t *testing.T) {
 	defer a.Close()
 
 	t.Setenv("AXON_SESSION_PATH", filepath.Join(t.TempDir(), "b.json"))
-	cfgB := Config{Model: scriptedModel{}, SystemPrompt: "you are a test agent"}
+	cfgB := Config{Model: scriptedModel{}, SystemPrompt: "you are a test agent", Builtins: []string{"shell"}}
 	b, err := New(cfgB)
 	if err != nil {
 		t.Fatalf("New b: %v", err)
@@ -308,7 +308,7 @@ func parseShellID(t *testing.T, out string) string {
 // wiped.
 func TestResetRebuildsSystemPromptToolsAndShells(t *testing.T) {
 	cfg := baseConfig(t)
-	cfg.ExcludeBuiltins = []string{"write_file"}
+	cfg.Builtins = []string{"read", "edit", "shell"}
 	cfg.Tools = []Tool{{Name: "deploy", Schema: okSchema, Fn: okFn}}
 
 	a, err := New(cfg)

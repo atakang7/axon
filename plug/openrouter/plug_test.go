@@ -275,3 +275,42 @@ func TestPlugEmbedderResolution(t *testing.T) {
 		t.Fatalf("embedder = %#v", e)
 	}
 }
+
+func TestManifestOpenRouterButtonsValidatedAndForwarded(t *testing.T) {
+	settings := axon.DefaultSettings()
+	settings.Providers = map[string]axon.Endpoint{
+		"openrouter": {
+			BaseURL: DefaultBaseURL,
+			APIKey:  "test-key",
+			Models:  map[string]axon.ModelOptions{"openai/gpt-4o": {}},
+		},
+	}
+
+	goodYAML := []byte("kind: agent\nname: web-helper\ninstructions: Answer briefly.\nmodel:\n  use: openrouter\n  model: openai/gpt-4o\n  web_search: on\n  provider_zdr: off\n  provider_sort: price\n")
+	m, err := axon.ParseManifest(goodYAML, "axon.yaml", nil, "")
+	if err != nil {
+		t.Fatalf("ParseManifest: %v", err)
+	}
+	if err := axon.ValidateManifest(m, axon.ManifestOptions{Settings: settings}); err != nil {
+		t.Fatalf("ValidateManifest: %v", err)
+	}
+	if m.Model.Options["web_search"] != true {
+		t.Fatalf("web_search = %#v, want true", m.Model.Options["web_search"])
+	}
+	if m.Model.Options["provider_zdr"] != false {
+		t.Fatalf("provider_zdr = %#v, want false", m.Model.Options["provider_zdr"])
+	}
+	if m.Model.Options["provider_sort"] != "price" {
+		t.Fatalf("provider_sort = %#v, want price", m.Model.Options["provider_sort"])
+	}
+
+	badYAML := []byte("kind: agent\nname: bad-or\ninstructions: Answer briefly.\nmodel:\n  use: openrouter\n  model: openai/gpt-4o\n  bogus_openrouter_flag: on\n")
+	badM, err := axon.ParseManifest(badYAML, "axon.yaml", nil, "")
+	if err != nil {
+		t.Fatalf("ParseManifest bad: %v", err)
+	}
+	err = axon.ValidateManifest(badM, axon.ManifestOptions{Settings: settings})
+	if err == nil || !strings.Contains(err.Error(), "line 7") || !strings.Contains(err.Error(), "bogus_openrouter_flag") {
+		t.Fatalf("expected line 7 error for bogus_openrouter_flag, got: %v", err)
+	}
+}

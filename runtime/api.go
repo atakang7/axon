@@ -7,8 +7,8 @@ import (
 )
 
 // api.go — public library API for embedding axon in Go programs.
-// Monolithic engine: no configuration of its own, embedder provides model and system prompt.
-// Built-in tools: read_file, edit, write_file, bash, bash_output, kill_shell, grep, glob, todo_write, screenshot, view_image (exclude via Config.ExcludeBuiltins).
+// Monolithic engine: no configuration of its own, embedder provides model, system prompt, and allowed tools.
+// Listed means allowed: Config.Builtins selects built-in tool capabilities; empty means no built-in tools.
 // Concurrency: Step/Run/Reset must not be called concurrently; Interrupt is goroutine-safe.
 
 // OpenAI builds a Model for any OpenAI-compatible endpoint.
@@ -28,6 +28,7 @@ var (
 	ErrNoModel        = errors.New("agent: Config.Model is required")
 	ErrNoSystemPrompt = errors.New("agent: Config.SystemPrompt is required")
 	ErrToolNotFound   = errors.New("agent: tool not found")
+	ErrUnknownTool    = errors.New("agent: unknown tool")
 	ErrDuplicateTool  = errors.New("agent: duplicate tool name")
 	ErrInvalidTool    = errors.New("agent: invalid tool")
 	ErrInterrupted    = errors.New("agent: turn interrupted")
@@ -42,8 +43,12 @@ type Config struct {
 
 	Tools []Tool
 
-	// ExcludeBuiltins removes built-in tools by name.
-	ExcludeBuiltins []string
+	// Builtins names the runtime's built-in tools to enable (listed means
+	// allowed; empty gives the agent no built-in tools). Accepted capability
+	// names: read, edit, write, shell, screenshot, view_image, grep, glob,
+	// git_checkpoint, todo_write (or exact tool names read_file, write_file,
+	// bash, bash_output, kill_shell).
+	Builtins []string
 
 	// Pruner decides checkpoints: which older tool results stay in context.
 	// nil means the main model decides, which is the default and usually the

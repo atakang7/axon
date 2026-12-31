@@ -9,8 +9,8 @@ import (
 	"sync"
 )
 
-// New constructs an Agent. Built-in tools are always present; cfg.Tools
-// are appended.
+// New constructs an Agent. Listed means allowed: only tools enabled via
+// cfg.Builtins and cfg.Tools (plus cfg.MCPServers) are exposed to the model.
 func New(cfg Config) (*Agent, error) {
 	if cfg.Model == nil {
 		return nil, ErrNoModel
@@ -45,28 +45,33 @@ func New(cfg Config) (*Agent, error) {
 	cfg.Tools = append(cfg.Tools, found...)
 
 	a := &Agent{
-		memory:          memoryTrack{project: filepath.Base(sess.Cwd)},
-		model:           cfg.Model,
-		session:         sess,
-		shells:          shells,
-		limits:          limits,
-		prunerModel:     cfg.Pruner,
-		onEvent:         cfg.OnEvent,
-		onActivity:      cfg.OnActivity,
-		systemPrompt:    cfg.SystemPrompt,
-		excludeBuiltins: cfg.ExcludeBuiltins,
-		mcpClients:      mcpClients,
-		settings:        settings,
-		titleModel:      cfg.TitleModel,
-		maxIterations:   cfg.MaxIterations,
-		resultNote:      cfg.ResultNote,
+		memory:        memoryTrack{project: filepath.Base(sess.Cwd)},
+		model:         cfg.Model,
+		session:       sess,
+		shells:        shells,
+		limits:        limits,
+		prunerModel:   cfg.Pruner,
+		onEvent:       cfg.OnEvent,
+		onActivity:    cfg.OnActivity,
+		systemPrompt:  cfg.SystemPrompt,
+		builtins:      append([]string(nil), cfg.Builtins...),
+		mcpClients:    mcpClients,
+		settings:      settings,
+		titleModel:    cfg.TitleModel,
+		maxIterations: cfg.MaxIterations,
+		resultNote:    cfg.ResultNote,
 	}
 	for _, m := range append([]Model{cfg.Explorer}, cfg.Explorers...) {
 		if m != nil {
 			a.explorers = append(a.explorers, m)
 		}
 	}
-	toolset, err := addTools(a.ownTools(), cfg.Tools)
+	own, err := resolveBuiltins(a.session, a.shells, a.limits, a.builtins)
+	if err != nil {
+		closeMCP(mcpClients)
+		return nil, err
+	}
+	toolset, err := addTools(own, cfg.Tools)
 	if err != nil {
 		closeMCP(mcpClients)
 		return nil, err
@@ -181,57 +186,97 @@ func closeMCP(clients []*mcpClient) {
 	}
 }
 
-// builtinTools binds the built-in tool set to this agent's capabilities. Each
-// tool receives only what it needs: a Workspace for the filesystem tools, the
-// shell registry for the process tools, a Plan for the task tool, and the caps
-// it must obey. None of them gets the Session itself, and none of them reads
-// the environment — this is the single place those decisions are made.
-func builtinTools(ws *Session, shells *BackgroundShells, lim Limits, exclude []string) []Tool {
-	// The standard vocabulary (std_tools.go). The goal and checkpoint tools
-	// are gone from the model's view: verification is computed by the loop
-	// (verify.go) and the context is kept by the runtime.
-	all := []Tool{
-		ReadFileTool(ws, lim),
-		EditTool(ws),
-		WriteFileTool(ws),
-		BashTool(ws, shells, lim),
-		ScreenshotTool(ws),
-		ViewImageTool(ws),
-		BashOutputTool(shells, lim),
-		KillShellTool(shells, lim),
-		GrepTool(ws, lim),
-		GlobTool(ws),
-		GitCheckpointTool(ws),
+// AllBuiltins returns the full standard coding built-in capability list.
+func AllBuiltins() []string {
+	return []string{
+		"read",
+		"edit",
+		"write",
+		"shell",
+		"screenshot",
+		"view_image",
+		"grep",
+		"glob",
+		"git_checkpoint",
 	}
-	return withoutExcluded(all, exclude)
 }
 
-func withoutExcluded(tools []Tool, exclude []string) []Tool {
-	if len(exclude) == 0 {
-		return tools
+// isBuiltinCapability reports whether name is a recognized built-in tool or
+// capability bundle.
+func isBuiltinCapability(name string) bool {
+	switch name {
+	case "read", toolRead,
+		"edit",
+		"write", toolWrite,
+		"shell", toolExec, toolBashOutput, toolKillShell,
+		"screenshot",
+		"view_image",
+		toolSearch,
+		toolGlob,
+		"git_checkpoint",
+		toolTask:
+		return true
+	default:
+		return false
 	}
+}
 
-	skip := make(map[string]bool, len(exclude))
-	for _, name := range exclude {
-		skip[name] = true
+// resolveBuiltins builds only the listed built-in tools, preserving their order
+// and rejecting unknown tool names. Listed means allowed: an empty list yields
+// no built-in tools.
+func resolveBuiltins(ws *Session, shells *BackgroundShells, lim Limits, names []string) ([]Tool, error) {
+	if len(names) == 0 {
+		return nil, nil
 	}
-
-	kept := tools[:0]
-	for _, t := range tools {
-		if !skip[t.Name] {
-			kept = append(kept, t)
+	var out []Tool
+	added := map[string]bool{}
+	add := func(t Tool) {
+		if !added[t.Name] {
+			added[t.Name] = true
+			out = append(out, t)
 		}
 	}
-
-	return kept
+	for _, name := range names {
+		switch name {
+		case "read", toolRead:
+			add(ReadFileTool(ws, lim))
+		case "edit":
+			add(EditTool(ws))
+		case "write", toolWrite:
+			add(WriteFileTool(ws))
+		case "shell":
+			add(BashTool(ws, shells, lim))
+			add(BashOutputTool(shells, lim))
+			add(KillShellTool(shells, lim))
+		case toolExec:
+			add(BashTool(ws, shells, lim))
+		case toolBashOutput:
+			add(BashOutputTool(shells, lim))
+		case toolKillShell:
+			add(KillShellTool(shells, lim))
+		case "screenshot":
+			add(ScreenshotTool(ws))
+		case "view_image":
+			add(ViewImageTool(ws))
+		case toolSearch:
+			add(GrepTool(ws, lim))
+		case toolGlob:
+			add(GlobTool(ws))
+		case "git_checkpoint":
+			add(GitCheckpointTool(ws))
+		case toolTask:
+			add(TodoTool(ws))
+		default:
+			return nil, fmt.Errorf("%w: %q", ErrUnknownTool, name)
+		}
+	}
+	return out, nil
 }
 
-// ownTools is every tool the runtime provides: the built-ins, plus checkpoint
-// and, when an explorer model is set, explore. Those two are bound to the
-// agent rather than the session, because they act on its context and models.
+// ownTools builds the agent's allowed built-in tools.
 func (a *Agent) ownTools() []Tool {
-	own := builtinTools(a.session, a.shells, a.limits, nil)
-	return withoutExcluded(own, a.excludeBuiltins)
+	own, _ := resolveBuiltins(a.session, a.shells, a.limits, a.builtins)
+	return own
 }
 
 // rebindTools rebuilds the tool list after the session or the explorer
