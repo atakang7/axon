@@ -50,115 +50,133 @@ func (w *managedWorker) signalWake() {
 func (m *Manager) runWorkerLoop(w *managedWorker) {
 	defer close(w.done)
 	for {
+		next, turnCtx, ok := w.nextTurn()
+		if !ok {
+			return
+		}
+		m.runTurn(w, turnCtx, next.prompt)
+	}
+}
+
+// nextTurn waits for a queued prompt and marks the worker working on it.
+// ok is false once the worker is stopped.
+func (w *managedWorker) nextTurn() (next queuedPrompt, turnCtx context.Context, ok bool) {
+	for {
 		w.mu.Lock()
 		if w.stopped {
 			w.mu.Unlock()
-			return
+			return next, nil, false
 		}
-		if len(w.queue) == 0 {
-			if w.state.Status != StatusIdle && w.state.Status != StatusError {
-				w.state.Status = StatusIdle
-				w.state.CurrentStep = ""
-				w.state.CurrentTool = ""
-				w.state.UpdatedAt = time.Now()
-			}
-			w.mu.Unlock()
-			select {
-			case <-w.ctx.Done():
-				return
-			case <-w.wake:
-				continue
-			}
+		if len(w.queue) > 0 {
+			break
 		}
-		next := w.queue[0]
-		w.queue = w.queue[1:]
-		w.state.Status = StatusWorking
-		w.state.Turn++
-		w.state.CurrentStep = "thinking"
-		w.state.CurrentTool = ""
-		w.state.LastUserInput = clipText(next.prompt, 200)
-		w.state.LastError = ""
-		w.state.UpdatedAt = time.Now()
-		agentID := w.state.ID
-		turnCtx, endTurn := context.WithCancel(w.ctx)
-		w.endTurn = endTurn
-		w.mu.Unlock()
-
-		turnStartedAt := time.Now()
-		m.emit(FleetEvent{
-			Kind:    EventTurnStarted,
-			AgentID: agentID,
-			Summary: clipText(next.prompt, 120),
-		})
-
-		reply, err := w.handle.Step(turnCtx, next.prompt, func(toolName string) {
-			w.mu.Lock()
-			w.state.CurrentTool = toolName
-			if toolName != "" {
-				w.state.CurrentStep = "running " + toolName
-			} else {
-				w.state.CurrentStep = "thinking"
-			}
+		if w.state.Status != StatusIdle && w.state.Status != StatusError {
+			w.state.Status = StatusIdle
+			w.state.CurrentStep = ""
+			w.state.CurrentTool = ""
 			w.state.UpdatedAt = time.Now()
-			w.mu.Unlock()
-			if toolName != "" {
-				m.emit(FleetEvent{Kind: EventToolStarted, AgentID: agentID, Summary: toolName})
-			} else {
-				m.emit(FleetEvent{Kind: EventToolFinished, AgentID: agentID})
-			}
-		})
-
-		endTurn()
-
-		w.mu.Lock()
-		w.endTurn = nil
-		wasStopped := w.stopped || w.ctx.Err() != nil
-		if s, ok := w.handle.(SessionHandle); ok {
-			if id := s.RunnerSessionID(); id != "" {
-				w.state.SessionID = id // what a resume after a restart must pass
-			}
 		}
-		w.state.CurrentTool = ""
-		w.state.CurrentStep = ""
-		w.state.UpdatedAt = time.Now()
-		if wasStopped {
-			w.state.Status = StatusStopped
-			w.mu.Unlock()
-			return
+		w.mu.Unlock()
+		select {
+		case <-w.ctx.Done():
+			return next, nil, false
+		case <-w.wake:
 		}
-		if err != nil {
-			if errors.Is(err, context.Canceled) {
-				// Interrupted cleanly (either by Interrupt or by a steer Send).
-				w.state.Status = StatusIdle
-				w.mu.Unlock()
-				continue
-			}
-			w.state.Status = StatusError
-			w.state.LastError = err.Error()
-			w.mu.Unlock()
+	}
+	defer w.mu.Unlock()
+	next = w.queue[0]
+	w.queue = w.queue[1:]
+	w.state.Status = StatusWorking
+	w.state.Turn++
+	w.state.CurrentStep = "thinking"
+	w.state.CurrentTool = ""
+	w.state.LastUserInput = clipText(next.prompt, 200)
+	w.state.LastError = ""
+	w.state.UpdatedAt = time.Now()
+	turnCtx, w.endTurn = context.WithCancel(w.ctx)
+	return next, turnCtx, true
+}
+
+func (m *Manager) runTurn(w *managedWorker, ctx context.Context, prompt string) {
+	agentID, workerCtx := w.identity()
+	startedAt := time.Now()
+	m.emit(FleetEvent{Kind: EventTurnStarted, AgentID: agentID, Summary: clipText(prompt, 120)})
+
+	reply, err := w.handle.Step(ctx, prompt, func(toolName string) { m.reportTool(w, agentID, toolName) })
+
+	state, done := w.endTurnWith(reply, err)
+	if !done {
+		if state.Status == StatusError {
 			m.emit(FleetEvent{Kind: EventAgentError, AgentID: agentID, Summary: clipText(err.Error(), 200)})
-			continue
 		}
+		return
+	}
+	m.persist()
+	m.emit(FleetEvent{Kind: EventTurnDone, AgentID: agentID, Summary: clipText(reply, 240)})
+
+	// If the runner didn't publish a WorkCard manually during this turn, let
+	// the platform ProofHook package a verified WorkBlock automatically.
+	m.maybeCollectProof(workerCtx, state, prompt, reply, startedAt)
+}
+
+func (w *managedWorker) identity() (agentID string, workerCtx context.Context) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.state.ID, w.ctx
+}
+
+// reportTool shows the tool a turn is running; an empty name means it finished.
+func (m *Manager) reportTool(w *managedWorker, agentID, toolName string) {
+	w.mu.Lock()
+	w.state.CurrentTool = toolName
+	if toolName != "" {
+		w.state.CurrentStep = "running " + toolName
+	} else {
+		w.state.CurrentStep = "thinking"
+	}
+	w.state.UpdatedAt = time.Now()
+	w.mu.Unlock()
+	if toolName != "" {
+		m.emit(FleetEvent{Kind: EventToolStarted, AgentID: agentID, Summary: toolName})
+	} else {
+		m.emit(FleetEvent{Kind: EventToolFinished, AgentID: agentID})
+	}
+}
+
+// endTurnWith records how the turn ended and returns a snapshot of the state.
+// done is true when it produced a reply; otherwise it was stopped,
+// interrupted, or failed.
+func (w *managedWorker) endTurnWith(reply string, err error) (state AgentState, done bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.endTurn()
+	w.endTurn = nil
+	if s, ok := w.handle.(SessionHandle); ok {
+		if id := s.RunnerSessionID(); id != "" {
+			w.state.SessionID = id // what a resume after a restart must pass
+		}
+	}
+	w.state.CurrentTool = ""
+	w.state.CurrentStep = ""
+	w.state.UpdatedAt = time.Now()
+	switch {
+	case w.stopped || w.ctx.Err() != nil:
+		w.state.Status = StatusStopped
+	case errors.Is(err, context.Canceled):
+		// Interrupted cleanly (either by Interrupt or by a steer Send).
+		w.state.Status = StatusIdle
+	case err != nil:
+		w.state.Status = StatusError
+		w.state.LastError = err.Error()
+	default:
 		w.state.LastSummary = clipText(reply, 240)
 		w.state.LastReply = clipReply(reply)
 		// Stay working until the proof is packaged: idle tells a waiting Cycle
 		// that this turn's WorkCard is there to read.
 		w.state.CurrentStep = "packaging proof"
-		stSnap := w.state
-		wctx := w.ctx
-		w.mu.Unlock()
-		m.persist()
-
-		m.emit(FleetEvent{
-			Kind:    EventTurnDone,
-			AgentID: agentID,
-			Summary: clipText(reply, 240),
-		})
-
-		// If the runner didn't publish a WorkCard manually during this turn, let
-		// the platform ProofHook package a verified WorkBlock automatically.
-		m.maybeCollectProof(wctx, stSnap, next.prompt, reply, turnStartedAt)
+		done = true
 	}
+	return w.state, done
 }
 
 func (m *Manager) maybeCollectProof(ctx context.Context, st AgentState, prompt, reply string, since time.Time) {

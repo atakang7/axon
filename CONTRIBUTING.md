@@ -121,13 +121,12 @@ axon is a library-only repository. The terminal coding agent lives in [bouton](h
 
 The runtime knows nothing about terminals, flags, YAML, or `os.Exit`. Library users build `Config` directly.
 
-The project is structured as a flat, single-package architecture (`package axon`) to maximize simplicity and minimize internal boundaries. All core logic (agent, tools, llm client, session) lives in the root directory.
+The runtime is one flat package, `runtime/` (`package axon`), so embedders import one thing. What it uses but does not expose is in `internal/`. See [Architecture](docs/src/content/docs/internals/architecture.md) for the file map.
 
 ### Architecture
 
-The architecture adheres strictly to Go minimalism:
-- **Flat structure**: No nested packages. This forces a cohesive API and prevents dependency cycles.
-- **Single responsibility**: Each file handles a specific domain (`agent.go`, `tools.go`, `client.go`, `session.go`).
+- **One concern per file**: `tool_call.go` runs a tool, `client_stream.go` reads the reply, `context_limits.go` decides how much fits. A file that needs "and" in its description is two files.
+- **Functions split by intent**: a long flat `switch` over event kinds is fine; a function that does four things in a row is four functions.
 - **No external dependencies**: The runtime relies entirely on the standard library.
 
 ## Releases

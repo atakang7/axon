@@ -157,20 +157,9 @@ func Parse(path string) (*Run, error) {
 	return read(path, f)
 }
 
-func read(name string, r io.Reader) (*Run, error) {
-	run := &Run{Trace: name}
-	turns := map[int]*Turn{}
-	var order []int
-
-	// Pending state between events: the tool results seen since the last
-	// api_call (they are the new content of the next prompt), the role and
-	// elapsed of the last wire_reply (usage lines follow their reply), and
-	// each open tool call waiting for its result.
-	var pending []rawCause
-	lastRole, lastElapsedMS := "main", int64(0)
-	opens := map[string]*traceLine{}
-
-	sc := bufio.NewScanner(r)
+func read(name string, src io.Reader) (*Run, error) {
+	r := &traceReader{run: &Run{Trace: name}, turns: map[int]*Turn{}, role: "main", opens: map[string]*traceLine{}}
+	sc := bufio.NewScanner(src)
 	sc.Buffer(make([]byte, 0, 64*1024), 64*1024*1024)
 	for sc.Scan() {
 		line := sc.Bytes()
@@ -181,86 +170,118 @@ func read(name string, r io.Reader) (*Run, error) {
 		if err := json.Unmarshal(line, &t); err != nil {
 			continue
 		}
-
-		switch t.Kind {
-		case "run":
-			if t.Run != nil {
-				run.Version, run.Provider, run.Model, run.Cwd = t.Run.Version, t.Run.Provider, t.Run.Model, t.Run.Cwd
-				run.StartedAt = t.Time
-			}
-		case "turn_start":
-			get(turns, &order, t.Turn).Start = t.Time
-		case "turn_end":
-			get(turns, &order, t.Turn).End = t.Time
-		case apiCallKind:
-			// Request counting and pending-cause attribution happen on "usage",
-			// which follows api_call -> wire_reply in real traces.
-			get(turns, &order, t.Turn)
-		case "tool_call":
-			if t.Tool != nil {
-				opens[t.Tool.ID] = &t
-			}
-		case "tool_result", "tool_error":
-			if t.Tool == nil {
-				continue
-			}
-			tr := get(turns, &order, t.Turn)
-			bytes_ := len(t.Tool.Result)
-			// Result came first, call second is not written; the call is
-			// what carries the name on a match, else the result line itself.
-			caller := opens[t.Tool.ID]
-			toolName := t.Tool.Name
-			var args json.RawMessage
-			if caller != nil {
-				toolName = caller.Tool.Name
-				args = caller.Tool.Args
-				delete(opens, t.Tool.ID)
-			}
-			tr.ToolMS += elapsedBetween(caller, t.Time)
-			key := clusterKey(toolName, args)
-			entry := rawCause{kind: t.Kind, tool: toolName, key: key, bytes: bytes_, result: t.Tool.Result, at: t.Time, ms: elapsedBetween(caller, t.Time)}
-			pending = append(pending, entry)
-			tr.toolAccum = append(tr.toolAccum, entry)
-		case "wire_reply":
-			if t.Wire != nil {
-				lastRole = orDefault(t.Wire.Role, "main")
-				lastElapsedMS = t.Wire.ElapsedMS
-			}
-		case "usage":
-			if t.Usage == nil {
-				continue
-			}
-			tr := get(turns, &order, t.Turn)
-			u := t.Usage
-			c := Call{Role: lastRole, At: t.Time, ElapsedMS: lastElapsedMS,
-				PromptTokens: u.PromptTokens, CompletionTokens: u.CompletionTokens, Cost: u.Cost}
-			c.NewBytes = sumBytes(pending)
-			c.Causes = topCauses(pending, 3)
-			tr.Cost += u.Cost
-			tr.PromptTokens += u.PromptTokens
-			tr.CompletionTokens += u.CompletionTokens
-			tr.Requests++
-			tr.ModelMS += lastElapsedMS
-			tr.Calls = append(tr.Calls, c)
-			// Role-specific side models (pruner, explorer) are their own
-			// requests; the main agent's own request count is unchanged.
-			if lastRole == "main" {
-				run.Totals.Requests++
-			}
-			run.Totals.Cost += u.Cost
-			run.Totals.PromptTokens += u.PromptTokens
-			run.Totals.CompletionTokens += u.CompletionTokens
-			pending = pending[:0]
-			lastElapsedMS = 0
-		}
+		r.event(&t)
 	}
 	if err := sc.Err(); err != nil {
 		return nil, err
 	}
+	r.total()
+	markHeavies(r.run)
+	return r.run, nil
+}
 
-	run.Turns = make([]Turn, 0, len(order))
-	for _, n := range order {
-		tr := turns[n]
+// traceReader folds trace events into a Run. Between events it holds the tool
+// results seen since the last api_call (they are the new content of the next
+// prompt), the role and elapsed of the last wire_reply (usage lines follow
+// their reply), and each open tool call waiting for its result.
+type traceReader struct {
+	run       *Run
+	turns     map[int]*Turn
+	order     []int
+	pending   []rawCause
+	role      string
+	elapsedMS int64
+	opens     map[string]*traceLine
+}
+
+func (r *traceReader) turn(n int) *Turn { return get(r.turns, &r.order, n) }
+
+func (r *traceReader) event(t *traceLine) {
+	switch t.Kind {
+	case "run":
+		if t.Run != nil {
+			r.run.Version, r.run.Provider, r.run.Model, r.run.Cwd = t.Run.Version, t.Run.Provider, t.Run.Model, t.Run.Cwd
+			r.run.StartedAt = t.Time
+		}
+	case "turn_start":
+		r.turn(t.Turn).Start = t.Time
+	case "turn_end":
+		r.turn(t.Turn).End = t.Time
+	case apiCallKind:
+		// Request counting and pending-cause attribution happen on "usage",
+		// which follows api_call -> wire_reply in real traces.
+		r.turn(t.Turn)
+	case "tool_call":
+		if t.Tool != nil {
+			r.opens[t.Tool.ID] = t
+		}
+	case "tool_result", "tool_error":
+		if t.Tool != nil {
+			r.toolDone(t)
+		}
+	case "wire_reply":
+		if t.Wire != nil {
+			r.role = orDefault(t.Wire.Role, "main")
+			r.elapsedMS = t.Wire.ElapsedMS
+		}
+	case "usage":
+		if t.Usage != nil {
+			r.usage(t)
+		}
+	}
+}
+
+func (r *traceReader) toolDone(t *traceLine) {
+	tr := r.turn(t.Turn)
+	bytes_ := len(t.Tool.Result)
+	// Result came first, call second is not written; the call is
+	// what carries the name on a match, else the result line itself.
+	caller := r.opens[t.Tool.ID]
+	toolName := t.Tool.Name
+	var args json.RawMessage
+	if caller != nil {
+		toolName = caller.Tool.Name
+		args = caller.Tool.Args
+		delete(r.opens, t.Tool.ID)
+	}
+	tr.ToolMS += elapsedBetween(caller, t.Time)
+	key := clusterKey(toolName, args)
+	entry := rawCause{kind: t.Kind, tool: toolName, key: key, bytes: bytes_, result: t.Tool.Result, at: t.Time, ms: elapsedBetween(caller, t.Time)}
+	r.pending = append(r.pending, entry)
+	tr.toolAccum = append(tr.toolAccum, entry)
+}
+
+func (r *traceReader) usage(t *traceLine) {
+	tr := r.turn(t.Turn)
+	u := t.Usage
+	c := Call{Role: r.role, At: t.Time, ElapsedMS: r.elapsedMS,
+		PromptTokens: u.PromptTokens, CompletionTokens: u.CompletionTokens, Cost: u.Cost}
+	c.NewBytes = sumBytes(r.pending)
+	c.Causes = topCauses(r.pending, 3)
+	tr.Cost += u.Cost
+	tr.PromptTokens += u.PromptTokens
+	tr.CompletionTokens += u.CompletionTokens
+	tr.Requests++
+	tr.ModelMS += r.elapsedMS
+	tr.Calls = append(tr.Calls, c)
+	// Role-specific side models (pruner, explorer) are their own
+	// requests; the main agent's own request count is unchanged.
+	if r.role == "main" {
+		r.run.Totals.Requests++
+	}
+	r.run.Totals.Cost += u.Cost
+	r.run.Totals.PromptTokens += u.PromptTokens
+	r.run.Totals.CompletionTokens += u.CompletionTokens
+	r.pending = r.pending[:0]
+	r.elapsedMS = 0
+}
+
+// total closes the turns in the order they ran and sums the run.
+func (r *traceReader) total() {
+	run := r.run
+	run.Turns = make([]Turn, 0, len(r.order))
+	for _, n := range r.order {
+		tr := r.turns[n]
 		if tr.End.IsZero() && len(tr.Calls) > 0 {
 			tr.End = tr.Calls[len(tr.Calls)-1].At
 		}
@@ -278,8 +299,6 @@ func read(name string, r io.Reader) (*Run, error) {
 			run.Totals.SpanMS = lastEnd.Sub(run.StartedAt).Milliseconds()
 		}
 	}
-	markHeavies(run)
-	return run, nil
 }
 
 func get(turns map[int]*Turn, order *[]int, n int) *Turn {

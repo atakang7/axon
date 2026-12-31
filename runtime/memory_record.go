@@ -188,15 +188,36 @@ func MigrateMemory(recs []MemoryRecord, known func(project string) bool) ([]Memo
 	out := make([]MemoryRecord, len(recs))
 	copy(out, recs)
 
-	// Episodes: v1 lessons did not say which run they came from, but one run
-	// writes its lessons within seconds; a gap of over two minutes is a new run.
+	// oldest first
 	idx := make([]int, len(out))
 	for i := range idx {
 		idx[i] = i
 	}
 	sort.SliceStable(idx, func(a, b int) bool { return out[idx[a]].CreatedAt < out[idx[b]].CreatedAt })
+
+	assignEpisodes(out, idx)
+	repairScopes(out, known, note)
+	mergeParaphrases(out, idx, note)
+
+	for i := range out {
+		r := &out[i]
+		if !live(*r) {
+			continue
+		}
+		if s := gateStatus(*r); s != r.Status {
+			note(r.ID, "%s → %s (%q, %d episode(s))", r.Status, s, r.Key, len(r.Episodes))
+			r.Status = s
+		}
+	}
+	return out, log
+}
+
+// assignEpisodes gives each record its run: v1 lessons did not say which run
+// they came from, but one run writes its lessons within seconds; a gap of over
+// two minutes is a new run. byAge lists the records oldest first.
+func assignEpisodes(out []MemoryRecord, byAge []int) {
 	run, last := "", int64(0)
-	for _, i := range idx {
+	for _, i := range byAge {
 		r := &out[i]
 		if r.CreatedAt-last > 120 || run == "" {
 			run = "run@" + time.Unix(r.CreatedAt, 0).UTC().Format("20060102-1504")
@@ -206,7 +227,11 @@ func MigrateMemory(recs []MemoryRecord, known func(project string) bool) ([]Memo
 			r.Episodes = []string{run}
 		}
 	}
+}
 
+// repairScopes rejects quotes of the injected memory block and fixes scopes
+// that name no real project or that belong to one judged run.
+func repairScopes(out []MemoryRecord, known func(project string) bool, note func(id, f string, a ...any)) {
 	for i := range out {
 		r := &out[i]
 		if r.Status != "active" && r.Status != "candidate" {
@@ -229,28 +254,16 @@ func MigrateMemory(recs []MemoryRecord, known func(project string) bool) ([]Memo
 			r.About = []string{r.Scope}
 		}
 	}
+}
 
-	// Paraphrase clusters: same kind and scope, each new member close to the
-	// seed and to every member already in.
+// mergeParaphrases folds each cluster of paraphrases into its newest wording.
+func mergeParaphrases(out []MemoryRecord, byAge []int, note func(id, f string, a ...any)) {
 	used := map[int]bool{}
-	for _, i := range idx {
+	for _, i := range byAge {
 		if used[i] || !live(out[i]) || out[i].Kind == "verdict" || out[i].Kind == "name" {
 			continue
 		}
-		cluster := []int{i}
-		for _, j := range idx {
-			if j == i || used[j] || !live(out[j]) || out[j].Kind != out[i].Kind || out[j].Scope != out[i].Scope {
-				continue
-			}
-			best, worst := 0.0, 1.0
-			for _, k := range cluster {
-				c := cosine(out[k].Vector, out[j].Vector)
-				best, worst = max(best, c), min(worst, c)
-			}
-			if best >= paraphraseCos && worst >= clusterFloor {
-				cluster = append(cluster, j)
-			}
-		}
+		cluster := paraphrases(out, byAge, used, i)
 		if len(cluster) == 1 {
 			continue
 		}
@@ -268,18 +281,26 @@ func MigrateMemory(recs []MemoryRecord, known func(project string) bool) ([]Memo
 		out[keep].Supersedes = out[cluster[0]].ID
 		note(out[keep].ID, "merged %d paraphrases into %q: %s", len(merged), out[keep].Key, strings.Join(merged, ", "))
 	}
+}
 
-	for i := range out {
-		r := &out[i]
-		if !live(*r) {
+// paraphrases is the cluster around seed: same kind and scope, each new member
+// close to the seed and to every member already in.
+func paraphrases(out []MemoryRecord, byAge []int, used map[int]bool, seed int) []int {
+	cluster := []int{seed}
+	for _, j := range byAge {
+		if j == seed || used[j] || !live(out[j]) || out[j].Kind != out[seed].Kind || out[j].Scope != out[seed].Scope {
 			continue
 		}
-		if s := gateStatus(*r); s != r.Status {
-			note(r.ID, "%s → %s (%q, %d episode(s))", r.Status, s, r.Key, len(r.Episodes))
-			r.Status = s
+		best, worst := 0.0, 1.0
+		for _, k := range cluster {
+			c := cosine(out[k].Vector, out[j].Vector)
+			best, worst = max(best, c), min(worst, c)
+		}
+		if best >= paraphraseCos && worst >= clusterFloor {
+			cluster = append(cluster, j)
 		}
 	}
-	return out, log
+	return cluster
 }
 
 func live(r MemoryRecord) bool { return r.Status == "active" || r.Status == "candidate" }

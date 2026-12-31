@@ -34,42 +34,62 @@ func scanProject(dir string) *Project {
 	p.addName(filepath.Base(dir), "dir")
 
 	if gitDir != "" {
-		p.Remote = gitRemote(gitDir)
-		p.Branch = gitBranch(gitDir)
-		p.Active = reflogTime(filepath.Join(gitDir, "logs", "HEAD"))
-		if p.Remote != "" {
-			p.addName(lastSegment(p.Remote), "remote")
-		}
+		p.readGit(gitDir)
 	}
 	if p.Active.IsZero() {
 		p.Active = latestMtime(dir)
 	}
 
-	if b, err := os.ReadFile(filepath.Join(dir, "package.json")); err == nil {
-		var pkg struct {
-			Name         string            `json:"name"`
-			Description  string            `json:"description"`
-			Homepage     string            `json:"homepage"`
-			Dependencies map[string]string `json:"dependencies"`
-			DevDeps      map[string]string `json:"devDependencies"`
-		}
-		if json.Unmarshal(b, &pkg) == nil {
-			if pkg.Name != "" {
-				p.addName(lastSegment(pkg.Name), "package")
-			}
-			p.Summary = pkg.Description
-			p.addDomain(pkg.Homepage)
-			p.Stack = append(p.Stack, "node")
-			for _, fw := range []string{"next", "astro", "react", "vue", "svelte", "electron", "express", "vite"} {
-				if _, ok := pkg.Dependencies[fw]; ok {
-					p.Stack = append(p.Stack, fw)
-				} else if _, ok := pkg.DevDeps[fw]; ok {
-					p.Stack = append(p.Stack, fw)
-				}
-			}
+	p.readPackageJSON()
+	p.readManifests()
+	p.readDomains()
+	p.readReadme()
+	p.Summary = clip(p.Summary, 200)
+	return p
+}
+
+func (p *Project) readGit(gitDir string) {
+	p.Remote = gitRemote(gitDir)
+	p.Branch = gitBranch(gitDir)
+	p.Active = reflogTime(filepath.Join(gitDir, "logs", "HEAD"))
+	if p.Remote != "" {
+		p.addName(lastSegment(p.Remote), "remote")
+	}
+}
+
+func (p *Project) readPackageJSON() {
+	b, err := os.ReadFile(filepath.Join(p.Path, "package.json"))
+	if err != nil {
+		return
+	}
+	var pkg struct {
+		Name         string            `json:"name"`
+		Description  string            `json:"description"`
+		Homepage     string            `json:"homepage"`
+		Dependencies map[string]string `json:"dependencies"`
+		DevDeps      map[string]string `json:"devDependencies"`
+	}
+	if json.Unmarshal(b, &pkg) != nil {
+		return
+	}
+	if pkg.Name != "" {
+		p.addName(lastSegment(pkg.Name), "package")
+	}
+	p.Summary = pkg.Description
+	p.addDomain(pkg.Homepage)
+	p.Stack = append(p.Stack, "node")
+	for _, fw := range []string{"next", "astro", "react", "vue", "svelte", "electron", "express", "vite"} {
+		if _, ok := pkg.Dependencies[fw]; ok {
+			p.Stack = append(p.Stack, fw)
+		} else if _, ok := pkg.DevDeps[fw]; ok {
+			p.Stack = append(p.Stack, fw)
 		}
 	}
-	if line := firstLineWith(filepath.Join(dir, "go.mod"), "module "); line != "" {
+}
+
+// readManifests takes names and stack from the manifests of other languages.
+func (p *Project) readManifests() {
+	if line := firstLineWith(filepath.Join(p.Path, "go.mod"), "module "); line != "" {
 		mod := strings.TrimSpace(strings.TrimPrefix(line, "module "))
 		if regexp.MustCompile(`/v\d+$`).MatchString(mod) {
 			mod = mod[:strings.LastIndex(mod, "/")]
@@ -78,30 +98,34 @@ func scanProject(dir string) *Project {
 		p.Stack = append(p.Stack, "go")
 	}
 	for _, f := range []string{"Cargo.toml", "pyproject.toml"} {
-		if m := tomlName.FindStringSubmatch(readHead(filepath.Join(dir, f), 4096)); m != nil {
+		if m := tomlName.FindStringSubmatch(readHead(filepath.Join(p.Path, f), 4096)); m != nil {
 			p.addName(m[1], "package")
 		}
 	}
 	for file, tech := range map[string]string{"Cargo.toml": "rust", "pyproject.toml": "python", "requirements.txt": "python", "Dockerfile": "docker", "pom.xml": "java", "build.gradle": "java"} {
-		if fileExists(filepath.Join(dir, file)) && !hasString(p.Stack, tech) {
+		if fileExists(filepath.Join(p.Path, file)) && !hasString(p.Stack, tech) {
 			p.Stack = append(p.Stack, tech)
 		}
 	}
+}
 
+func (p *Project) readDomains() {
 	for _, f := range []string{"CNAME", filepath.Join("public", "CNAME"), filepath.Join("static", "CNAME")} {
-		p.addDomain(strings.TrimSpace(readHead(filepath.Join(dir, f), 256)))
+		p.addDomain(strings.TrimSpace(readHead(filepath.Join(p.Path, f), 256)))
 	}
 	for _, f := range []string{"astro.config.mjs", "astro.config.ts", "astro.config.js", "docusaurus.config.js", "hugo.toml", "config.toml", "_config.yml"} {
-		if m := siteRe.FindStringSubmatch(readHead(filepath.Join(dir, f), 16384)); m != nil {
+		if m := siteRe.FindStringSubmatch(readHead(filepath.Join(p.Path, f), 16384)); m != nil {
 			p.addDomain(m[1])
 		}
 	}
 	for _, d := range p.Domains {
 		p.addName(d, "domain")
 	}
+}
 
+func (p *Project) readReadme() {
 	for _, f := range []string{"README.md", "readme.md", "Readme.md", "README"} {
-		if text := readHead(filepath.Join(dir, f), 8192); text != "" {
+		if text := readHead(filepath.Join(p.Path, f), 8192); text != "" {
 			title, para := readmeTitle(text)
 			if title != "" {
 				p.addName(title, "readme")
@@ -112,8 +136,6 @@ func scanProject(dir string) *Project {
 			break
 		}
 	}
-	p.Summary = clip(p.Summary, 200)
-	return p
 }
 
 var (

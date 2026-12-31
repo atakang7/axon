@@ -88,56 +88,10 @@ func (h *controlAgentHandle) handleEvent(_ context.Context, e axon.Event) {
 // session storage so multiple agents in the same folder never collide.
 func newControlWorkerFactory(baseFolder string) control.WorkerFactory {
 	return func(_ context.Context, spec control.SpawnSpec, sessionID string) (control.WorkerHandle, error) {
-		cfg, err := config.Load("")
+		cfg, settings, prefs, err := controlWorkerSettings(spec, sessionID)
 		if err != nil {
-			return nil, fmt.Errorf("load config: %w", err)
-		}
-		settings, err := axon.Load()
-		if err != nil {
-			return nil, fmt.Errorf("load settings: %w", err)
-		}
-
-		prefs := loadModelPrefs()
-		if prefs.Model != "" {
-			if prefs.Provider != "" {
-				cfg.Provider = prefs.Provider
-			}
-			cfg.ModelName = prefs.Model
-		}
-		if m := control.NormalizeModel(spec.Model); m != "" {
-			cfg.ModelName = m
-			prefs.Route = ""
-		}
-		if route := resolveRoute(settings, cfg.Provider, cfg.ModelName, prefs); route != "" {
-			settings = settings.WithRoute(cfg.Provider, cfg.ModelName, route)
-		}
-		if prefs.ReasoningEffort != "" {
-			settings.Model.ReasoningEffort = prefs.ReasoningEffort
-		}
-		if spec.NoReasoning {
-			settings.Model.ExcludeReasoning = true
-			settings.Model.ReasoningEffort = "none"
-		}
-		if spec.ContextLimit > 0 {
-			lim := spec.ContextLimit
-			settings.Model.ContextLimit = &lim
-		}
-		mode := resolveMode(spec.Mode)
-		if err := applyMode(&cfg, &settings, mode); err != nil {
 			return nil, err
 		}
-
-		// Isolate each worker's session files so parallel workers never collide.
-		baseData := settings.Session.DataDir
-		if baseData == "" {
-			if home, herr := os.UserHomeDir(); herr == nil {
-				baseData = filepath.Join(home, ".config", "axon")
-			}
-		}
-		if baseData != "" {
-			settings.Session.DataDir = filepath.Join(baseData, "workers", sessionID)
-		}
-
 		model, err := settings.NewFreeFirstClient(cfg.Provider, cfg.ModelName)
 		if err != nil {
 			return nil, err
@@ -155,19 +109,8 @@ func newControlWorkerFactory(baseFolder string) control.WorkerFactory {
 			axon.LocalEnvAddr(), spec.Name, spec.Project,
 		)
 
-		agentEnv := "AXON_AGENT_ID=" + browser.NewAgentTag()
-		servers := make([]axon.MCPServer, 0, len(cfg.MCPServers)+1)
-		for _, s := range cfg.MCPServers {
-			servers = append(servers, axon.MCPServer{Command: s.Command, Args: s.Args, Env: s.Env, IsolateEnv: s.IsolateEnv})
-		}
-		if !browser.HasConfiguredBrowserMCP(cfg.MCPServers) && browser.Enabled(prefs.Browser) {
-			if srv := browser.PickServer(); srv != nil {
-				servers = append(servers, axon.MCPServer{Command: srv.Command, Args: srv.Args, Env: append(srv.Env, agentEnv), IsolateEnv: srv.IsolateEnv})
-				cfg.SystemPrompt += browser.Hint()
-			}
-		} else if browser.HasConfiguredBrowserMCP(cfg.MCPServers) {
-			cfg.SystemPrompt += browser.SystemHint
-		}
+		servers, hint := controlWorkerServers(cfg, prefs)
+		cfg.SystemPrompt += hint
 
 		ag, err := axon.New(axon.Config{
 			Model:         model,
@@ -188,4 +131,78 @@ func newControlWorkerFactory(baseFolder string) control.WorkerFactory {
 		h.agent = ag
 		return h, nil
 	}
+}
+
+// controlWorkerSettings is the saved config and settings with the user's model
+// choice, then the spec's overrides, and a session folder of the worker's own.
+func controlWorkerSettings(spec control.SpawnSpec, sessionID string) (cfg config.Config, settings axon.Settings, prefs modelPrefs, err error) {
+	cfg, err = config.Load("")
+	if err != nil {
+		return cfg, settings, prefs, fmt.Errorf("load config: %w", err)
+	}
+	settings, err = axon.Load()
+	if err != nil {
+		return cfg, settings, prefs, fmt.Errorf("load settings: %w", err)
+	}
+
+	prefs = loadModelPrefs()
+	if prefs.Model != "" {
+		if prefs.Provider != "" {
+			cfg.Provider = prefs.Provider
+		}
+		cfg.ModelName = prefs.Model
+	}
+	if m := control.NormalizeModel(spec.Model); m != "" {
+		cfg.ModelName = m
+		prefs.Route = ""
+	}
+	if route := resolveRoute(settings, cfg.Provider, cfg.ModelName, prefs); route != "" {
+		settings = settings.WithRoute(cfg.Provider, cfg.ModelName, route)
+	}
+	if prefs.ReasoningEffort != "" {
+		settings.Model.ReasoningEffort = prefs.ReasoningEffort
+	}
+	if spec.NoReasoning {
+		settings.Model.ExcludeReasoning = true
+		settings.Model.ReasoningEffort = "none"
+	}
+	if spec.ContextLimit > 0 {
+		lim := spec.ContextLimit
+		settings.Model.ContextLimit = &lim
+	}
+	mode := resolveMode(spec.Mode)
+	if err := applyMode(&cfg, &settings, mode); err != nil {
+		return cfg, settings, prefs, err
+	}
+
+	// Isolate each worker's session files so parallel workers never collide.
+	baseData := settings.Session.DataDir
+	if baseData == "" {
+		if home, herr := os.UserHomeDir(); herr == nil {
+			baseData = filepath.Join(home, ".config", "axon")
+		}
+	}
+	if baseData != "" {
+		settings.Session.DataDir = filepath.Join(baseData, "workers", sessionID)
+	}
+	return cfg, settings, prefs, nil
+}
+
+// controlWorkerServers lists the MCP servers a worker gets, plus the prompt
+// hint for the browser when it has one.
+func controlWorkerServers(cfg config.Config, prefs modelPrefs) (servers []axon.MCPServer, hint string) {
+	agentEnv := "AXON_AGENT_ID=" + browser.NewAgentTag()
+	servers = make([]axon.MCPServer, 0, len(cfg.MCPServers)+1)
+	for _, s := range cfg.MCPServers {
+		servers = append(servers, axon.MCPServer{Command: s.Command, Args: s.Args, Env: s.Env, IsolateEnv: s.IsolateEnv})
+	}
+	if !browser.HasConfiguredBrowserMCP(cfg.MCPServers) && browser.Enabled(prefs.Browser) {
+		if srv := browser.PickServer(); srv != nil {
+			servers = append(servers, axon.MCPServer{Command: srv.Command, Args: srv.Args, Env: append(srv.Env, agentEnv), IsolateEnv: srv.IsolateEnv})
+			hint = browser.Hint()
+		}
+	} else if browser.HasConfiguredBrowserMCP(cfg.MCPServers) {
+		hint = browser.SystemHint
+	}
+	return servers, hint
 }

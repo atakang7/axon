@@ -10,19 +10,21 @@ Embedders import one package, `runtime/` (`package axon`). Its files are grouped
 ```
 runtime/
 ├── axon.go api.go exports.go         public types and surface
-├── setup.go loop.go agent.go         New/Close/Reset, the turn loop, model and tool dispatch
+├── setup.go loop.go agent.go         New/Close/Reset, the turn loop
+├── model_call.go client*.go openrouter.go hedge.go free_first.go   asking the model, over HTTP
+├── tool_call.go tool_guards.go tool_nudges.go judge_budget.go      running a tool, and when not to
 ├── handler.go agent_telemetry.go     events
-├── settings.go load.go config.go scalar.go      axon.yaml, .env, defaults, limits
-├── client.go openrouter.go hedge.go free_first.go   model HTTP and provider routing
+├── settings.go provider_routes.go context_limits.go load.go        axon.yaml, .env, defaults, limits
 ├── policy.go meter.go budget.go      what a run may use and spend
 │
 ├── session.go sessions_list.go       saved sessions, the edit log
-├── assemble.go context_*.go checkpoint*.go working_context.go   what the model sees
-├── memory_*.go consolidate.go world.go workspace_brief.go       what is remembered and indexed
-├── goals.go verify.go review_gate.go expect.go roles.go         when a run is done
-├── brother.go delegate.go            the second model
+├── assemble.go context_*.go checkpoint*.go working_context.go stale_results.go   what the model sees
+├── memory_*.go transcript.go consolidate*.go   what is remembered
+├── world*.go workspace_brief.go      what exists on this machine
+├── goals.go verify.go review_*.go expect.go roles.go   when a run is done
+├── brother.go delegate.go code_blocks.go   the second model
 │
-├── tools.go std_tools.go tool_*.go   built-in tools
+├── tools.go std_tools.go tool_*.go output_tail.go   built-in tools
 ├── bg.go shell_state.go process_*.go shells and process groups
 ├── screenshot_tool.go view_image_tool.go images.go   pictures
 ├── mcp.go                            MCP subprocess client

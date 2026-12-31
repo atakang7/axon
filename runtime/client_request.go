@@ -132,18 +132,6 @@ func applyWireReasoning(msgs []map[string]any, isOpenRouter bool) {
 }
 
 func (c *Client) requestBody(req Request) ([]byte, error) {
-	tools := make([]map[string]any, len(req.Tools))
-	for i, t := range req.Tools {
-		tools[i] = map[string]any{
-			"type": "function",
-			"function": map[string]any{
-				"name":        t.Name,
-				"description": t.Description,
-				"parameters":  t.Schema,
-			},
-		}
-	}
-
 	maxTokens := req.MaxTokens
 	if maxTokens == 0 {
 		maxTokens = c.cfg.MaxTokens
@@ -159,8 +147,8 @@ func (c *Client) requestBody(req Request) ([]byte, error) {
 		"max_tokens":     maxTokens,
 	}
 
-	if len(tools) > 0 {
-		body["tools"] = tools
+	if len(req.Tools) > 0 {
+		body["tools"] = wireTools(req.Tools)
 		body["parallel_tool_calls"] = true
 	}
 
@@ -168,6 +156,46 @@ func (c *Client) requestBody(req Request) ([]byte, error) {
 		body["response_format"] = req.ResponseFormat
 	}
 
+	c.addReasoning(body, req)
+
+	if len(c.cfg.Provider.Extra) > 0 {
+		body["provider"] = c.cfg.Provider.Extra
+	} else if len(req.provider) > 0 {
+		body["provider"] = req.provider
+	}
+
+	if c.cfg.Temperature != nil {
+		body["temperature"] = *c.cfg.Temperature
+	}
+	if isOR {
+		c.addOpenRouterOptions(body)
+	}
+
+	if req.CacheKey != "" {
+		if isOR || strings.Contains(strings.ToLower(c.cfg.Provider.BaseURL), "openai.com") {
+			body["prompt_cache_key"] = req.CacheKey
+		}
+	}
+
+	return json.Marshal(body)
+}
+
+func wireTools(defs []ToolSpec) []map[string]any {
+	tools := make([]map[string]any, len(defs))
+	for i, t := range defs {
+		tools[i] = map[string]any{
+			"type": "function",
+			"function": map[string]any{
+				"name":        t.Name,
+				"description": t.Description,
+				"parameters":  t.Schema,
+			},
+		}
+	}
+	return tools
+}
+
+func (c *Client) addReasoning(body map[string]any, req Request) {
 	effort := c.cfg.ReasoningEffort
 	if req.ReasoningEffort != "" {
 		effort = req.ReasoningEffort
@@ -183,52 +211,36 @@ func (c *Client) requestBody(req Request) ([]byte, error) {
 		}
 		body["reasoning"] = reasoning
 	}
+}
 
-	if len(c.cfg.Provider.Extra) > 0 {
-		body["provider"] = c.cfg.Provider.Extra
-	} else if len(req.provider) > 0 {
-		body["provider"] = req.provider
+// addOpenRouterOptions sets what only OpenRouter understands: plugins,
+// verbosity, transforms and the provider's sort and data policy.
+func (c *Client) addOpenRouterOptions(body map[string]any) {
+	if c.cfg.WebSearch {
+		body["plugins"] = []map[string]any{{"id": "web"}}
 	}
-
-	if c.cfg.Temperature != nil {
-		body["temperature"] = *c.cfg.Temperature
+	if c.cfg.Verbosity != "" {
+		body["verbosity"] = c.cfg.Verbosity
 	}
-	if isOR {
-		if c.cfg.WebSearch {
-			body["plugins"] = []map[string]any{{"id": "web"}}
-		}
-		if c.cfg.Verbosity != "" {
-			body["verbosity"] = c.cfg.Verbosity
-		}
-		if c.cfg.MiddleOut {
-			body["transforms"] = []string{"middle-out"}
-		}
-		if c.cfg.ProviderSort != "" || c.cfg.ProviderZDR {
-			prov := map[string]any{}
-			switch existing := body["provider"].(type) {
-			case map[string]any:
-				for k, v := range existing {
-					prov[k] = v
-				}
-			case json.RawMessage:
-				_ = json.Unmarshal(existing, &prov)
+	if c.cfg.MiddleOut {
+		body["transforms"] = []string{"middle-out"}
+	}
+	if c.cfg.ProviderSort != "" || c.cfg.ProviderZDR {
+		prov := map[string]any{}
+		switch existing := body["provider"].(type) {
+		case map[string]any:
+			for k, v := range existing {
+				prov[k] = v
 			}
-			if c.cfg.ProviderSort != "" {
-				prov["sort"] = c.cfg.ProviderSort
-			}
-			if c.cfg.ProviderZDR {
-				prov["zdr"] = true
-			}
-			body["provider"] = prov
+		case json.RawMessage:
+			_ = json.Unmarshal(existing, &prov)
 		}
-	}
-
-	if req.CacheKey != "" {
-		base := strings.ToLower(c.cfg.Provider.BaseURL)
-		if strings.Contains(base, "openrouter.ai") || strings.Contains(base, "openai.com") {
-			body["prompt_cache_key"] = req.CacheKey
+		if c.cfg.ProviderSort != "" {
+			prov["sort"] = c.cfg.ProviderSort
 		}
+		if c.cfg.ProviderZDR {
+			prov["zdr"] = true
+		}
+		body["provider"] = prov
 	}
-
-	return json.Marshal(body)
 }

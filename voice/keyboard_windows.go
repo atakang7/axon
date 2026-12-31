@@ -48,78 +48,11 @@ func startKeyboardHook(c *voiceCtl) (func(), error) {
 		var initMsg [48]byte
 		peekMsg.Call(uintptr(unsafe.Pointer(&initMsg[0])), 0, 0, 0, 0)
 
-		held, chord, f23Held := false, false, false
-		var lastDownMS uint32
-		hasLastDown := false
-		debounced := func(ms uint32) bool {
-			if !hasLastDown || ms-lastDownMS >= 150 {
-				lastDownMS, hasLastDown = ms, true
-				return true
-			}
-			return false
-		}
-		send := func(kind int) {
-			select {
-			case c.ev <- vevent{kind: kind}:
-			default:
-			}
-		}
+		keys := talkKeys{ctl: c}
 		cb := windows.NewCallback(func(code int, wparam uintptr, k *kbdHook) uintptr {
-			if code != 0 || k.Flags&0x10 != 0 { // injected keys are not the user
-				rc, _, _ := nextHk.Call(0, uintptr(code), wparam, uintptr(unsafe.Pointer(k)))
-				return rc
-			}
-			down := wparam == wmKeyDown || wparam == wmSysDown
-			up := wparam == wmKeyUp || wparam == wmSysUp
-			switch {
-			case k.VK == vkRCtrl && down:
-				rctrlHeld.Store(true)
-				if !held && debounced(k.Time) {
-					held, chord = true, false
-					send(evKeyDown)
-				}
+			injected := k.Flags&0x10 != 0 // not the user
+			if code == 0 && !injected && keys.handle(wparam, k) {
 				return 1
-			case k.VK == vkRCtrl && up:
-				rctrlHeld.Store(false)
-				if held && !chord {
-					send(evKeyUp)
-				}
-				held = false
-				return 1
-			case k.VK == vkF23 && down:
-				if !f23Held && debounced(k.Time) {
-					f23Held = true
-					// Tap an unassigned key off the hook callback so a stray Win
-					// release does not open Start without stalling WH_KEYBOARD_LL.
-					go func() {
-						keybd.Call(0xE8, 0, 0, 0)
-						keybd.Call(0xE8, 0, 2, 0)
-					}()
-					send(evToggle)
-				}
-				return 1
-			case k.VK == vkF23 && up:
-				f23Held = false
-				return 1
-			case k.VK == vkPlay:
-				switch c.get() {
-				case vPlaying, vPaused, vRecording:
-					if down {
-						send(evPlayPause)
-					}
-					return 1
-				}
-			case k.VK == vkStop:
-				switch c.get() {
-				case vGenerating, vPlaying, vPaused:
-					if down {
-						send(evStop)
-					}
-					return 1
-				}
-			case held && down && !chord:
-				chord = true // Right Ctrl + key: a shortcut, not talk
-				send(evChord)
 			}
 			rc, _, _ := nextHk.Call(0, uintptr(code), wparam, uintptr(unsafe.Pointer(k)))
 			return rc
@@ -152,4 +85,87 @@ func startKeyboardHook(c *voiceCtl) (func(), error) {
 			postThread.Call(uintptr(tid), 0x0012, 0, 0) // WM_QUIT
 		}
 	}, nil
+}
+
+// talkKeys turns key transitions into voice events. It is only touched from the
+// hook thread.
+type talkKeys struct {
+	ctl         *voiceCtl
+	held        bool // Right Ctrl is down
+	chord       bool // another key joined it: a shortcut, not talk
+	f23Held     bool
+	lastDownMS  uint32
+	hasLastDown bool
+}
+
+func (t *talkKeys) debounced(ms uint32) bool {
+	if !t.hasLastDown || ms-t.lastDownMS >= 150 {
+		t.lastDownMS, t.hasLastDown = ms, true
+		return true
+	}
+	return false
+}
+
+func (t *talkKeys) send(kind int) {
+	select {
+	case t.ctl.ev <- vevent{kind: kind}:
+	default:
+	}
+}
+
+// handle reports whether the key is ours and must not reach other programs.
+func (t *talkKeys) handle(wparam uintptr, k *kbdHook) bool {
+	down := wparam == wmKeyDown || wparam == wmSysDown
+	up := wparam == wmKeyUp || wparam == wmSysUp
+	switch {
+	case k.VK == vkRCtrl && down:
+		rctrlHeld.Store(true)
+		if !t.held && t.debounced(k.Time) {
+			t.held, t.chord = true, false
+			t.send(evKeyDown)
+		}
+		return true
+	case k.VK == vkRCtrl && up:
+		rctrlHeld.Store(false)
+		if t.held && !t.chord {
+			t.send(evKeyUp)
+		}
+		t.held = false
+		return true
+	case k.VK == vkF23 && down:
+		if !t.f23Held && t.debounced(k.Time) {
+			t.f23Held = true
+			// Tap an unassigned key off the hook callback so a stray Win
+			// release does not open Start without stalling WH_KEYBOARD_LL.
+			go func() {
+				keybd.Call(0xE8, 0, 0, 0)
+				keybd.Call(0xE8, 0, 2, 0)
+			}()
+			t.send(evToggle)
+		}
+		return true
+	case k.VK == vkF23 && up:
+		t.f23Held = false
+		return true
+	case k.VK == vkPlay:
+		switch t.ctl.get() {
+		case vPlaying, vPaused, vRecording:
+			if down {
+				t.send(evPlayPause)
+			}
+			return true
+		}
+	case k.VK == vkStop:
+		switch t.ctl.get() {
+		case vGenerating, vPlaying, vPaused:
+			if down {
+				t.send(evStop)
+			}
+			return true
+		}
+	case t.held && down && !t.chord:
+		t.chord = true // Right Ctrl + key: a shortcut, not talk
+		t.send(evChord)
+	}
+	return false
 }

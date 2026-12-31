@@ -85,22 +85,10 @@ func (c *Collector) Collect(ctx context.Context, st control.AgentState, prompt, 
 	liveURL := detectLiveURL(reply, dir, c.ProbePorts)
 	shotTarget := liveURL
 
-	// If no live server is listening, check for a static built HTML entrypoint
-	// so static sites STILL get automatic Desktop + Mobile visual proof!
-	var tempSrv *http.Server
-	if shotTarget == "" && dir != "" {
-		if htmlEntry := findStaticHTMLEntry(dir); htmlEntry != "" {
-			if ln, err := net.Listen("tcp", "127.0.0.1:0"); err == nil {
-				root := filepath.Dir(htmlEntry)
-				base := filepath.Base(htmlEntry)
-				tempSrv = &http.Server{Handler: http.FileServer(http.Dir(root))}
-				go tempSrv.Serve(ln)
-				shotTarget = "http://" + ln.Addr().String() + "/" + base
-			}
-		}
-	}
-	if tempSrv != nil {
-		defer tempSrv.Close()
+	if shotTarget == "" {
+		url, stop := serveStaticPreview(dir)
+		defer stop()
+		shotTarget = url
 	}
 
 	if liveURL != "" {
@@ -111,40 +99,8 @@ func (c *Collector) Collect(ctx context.Context, st control.AgentState, prompt, 
 		})
 	}
 
-	if shotTarget != "" && c.Capture != nil {
-		outDir := filepath.Join(c.ShotsDir, fmt.Sprintf("%s-%d", sanitizeID(st.ID), time.Now().UnixMilli()))
-		if err := os.MkdirAll(outDir, 0o755); err == nil {
-			sctx, cancel := context.WithTimeout(ctx, 18*time.Second)
-			shots, serr := c.Capture(sctx, shotTarget, outDir)
-			cancel()
-			if serr == nil {
-				for _, sh := range shots {
-					if fi, err := os.Stat(sh.PNGPath); err == nil && fi.Size() > 0 {
-						artifacts = append(artifacts, control.Artifact{
-							Type:    "image",
-							Path:    sh.PNGPath,
-							Caption: sh.Label,
-						})
-					}
-				}
-			}
-		}
-	}
-
-	for i, f := range changedFiles {
-		if i >= 4 {
-			break
-		}
-		full := f
-		if dir != "" && !filepath.IsAbs(f) {
-			full = filepath.Join(dir, f)
-		}
-		artifacts = append(artifacts, control.Artifact{
-			Type:    "file",
-			Path:    full,
-			Caption: f,
-		})
-	}
+	artifacts = append(artifacts, c.screenshots(ctx, st.ID, shotTarget)...)
+	artifacts = append(artifacts, fileArtifacts(dir, changedFiles)...)
 
 	kind := control.CardReview
 	if question != "" {
@@ -176,6 +132,70 @@ func (c *Collector) Collect(ctx context.Context, st control.AgentState, prompt, 
 		Artifacts:    artifacts,
 		Question:     question,
 	}
+}
+
+// serveStaticPreview serves a static built HTML entrypoint, so a static site
+// with no live server still gets automatic desktop and mobile visual proof.
+// The url is empty when there is none.
+func serveStaticPreview(dir string) (url string, stop func()) {
+	none := func() {}
+	if dir == "" {
+		return "", none
+	}
+	entry := findStaticHTMLEntry(dir)
+	if entry == "" {
+		return "", none
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return "", none
+	}
+	srv := &http.Server{Handler: http.FileServer(http.Dir(filepath.Dir(entry)))}
+	go srv.Serve(ln)
+	return "http://" + ln.Addr().String() + "/" + filepath.Base(entry), func() { srv.Close() }
+}
+
+// screenshots captures the page; a failure just leaves the card without them.
+func (c *Collector) screenshots(ctx context.Context, agentID, target string) []control.Artifact {
+	if target == "" || c.Capture == nil {
+		return nil
+	}
+	outDir := filepath.Join(c.ShotsDir, fmt.Sprintf("%s-%d", sanitizeID(agentID), time.Now().UnixMilli()))
+	if err := os.MkdirAll(outDir, 0o755); err != nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 18*time.Second)
+	defer cancel()
+	shots, err := c.Capture(ctx, target, outDir)
+	if err != nil {
+		return nil
+	}
+	var images []control.Artifact
+	for _, sh := range shots {
+		if fi, err := os.Stat(sh.PNGPath); err == nil && fi.Size() > 0 {
+			images = append(images, control.Artifact{Type: "image", Path: sh.PNGPath, Caption: sh.Label})
+		}
+	}
+	return images
+}
+
+func fileArtifacts(dir string, changed []string) []control.Artifact {
+	var files []control.Artifact
+	for i, f := range changed {
+		if i >= 4 {
+			break
+		}
+		full := f
+		if dir != "" && !filepath.IsAbs(f) {
+			full = filepath.Join(dir, f)
+		}
+		files = append(files, control.Artifact{
+			Type:    "file",
+			Path:    full,
+			Caption: f,
+		})
+	}
+	return files
 }
 
 // DistillDigest extracts a crisp 1-line headline, up to 3 core bullets, and any

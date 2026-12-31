@@ -47,19 +47,8 @@ func searchFallback(parent context.Context, ws Workspace, lim Limits, p searchIn
 		base = root
 	}
 
-	var out strings.Builder
-	truncated := false
+	found := searchHits{match: match, maxPerFile: p.MaxMatches, limit: lim.SearchOutputBytes}
 	files := 0
-	write := func(line string) bool {
-		if lim.SearchOutputBytes > 0 && out.Len()+len(line)+1 > lim.SearchOutputBytes {
-			truncated = true
-			return false
-		}
-		out.WriteString(line)
-		out.WriteByte('\n')
-		return true
-	}
-
 	walkErr := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil // unreadable entries are skipped, like rg does
@@ -86,7 +75,7 @@ func searchFallback(parent context.Context, ws Workspace, lim Limits, p searchIn
 		}
 		files++
 		if files > fallbackMaxFiles {
-			truncated = true
+			found.truncated = true
 			return fs.SkipAll
 		}
 		if info, err := d.Info(); err != nil || info.Size() > fallbackMaxFileSize {
@@ -96,32 +85,8 @@ func searchFallback(parent context.Context, ws Workspace, lim Limits, p searchIn
 		if err != nil || bytes.IndexByte(data[:min(len(data), 8192)], 0) >= 0 {
 			return nil
 		}
-		hits := 0
-		sc := bufio.NewScanner(bytes.NewReader(data))
-		sc.Buffer(make([]byte, 64*1024), fallbackMaxFileSize)
-		for n := 1; sc.Scan(); n++ {
-			text := strings.TrimRight(sc.Text(), "\r")
-			if !match(text) {
-				continue
-			}
-			if len(text) > fallbackLineCap {
-				text = text[:fallbackLineCap] + "…"
-			}
-			if !write(fmt.Sprintf("%s:%d:%s", rel, n, text)) {
-				return fs.SkipAll
-			}
-			hits++
-			if p.MaxMatches > 0 && hits >= p.MaxMatches {
-				for sc.Scan() {
-					if match(strings.TrimRight(sc.Text(), "\r")) {
-						if !write(fmt.Sprintf("%s: [more matches in this file not shown; narrow the pattern or read the file]", rel)) {
-							return fs.SkipAll
-						}
-						break
-					}
-				}
-				break
-			}
+		if !found.scan(rel, data) {
+			return fs.SkipAll
 		}
 		return nil
 	})
@@ -140,15 +105,67 @@ func searchFallback(parent context.Context, ws Workspace, lim Limits, p searchIn
 		note = "rg is not installed (installing it in the background)"
 	}
 	fmt.Fprintf(&b, "query: %s\npath: %s\n[built-in search: %s, so .gitignore is not applied; generated and vendored directories are skipped]\n", p.Query, p.Path, note)
-	if out.Len() == 0 {
+	if found.out.Len() == 0 {
 		b.WriteString("no matches")
 	} else {
-		b.WriteString(strings.TrimRight(out.String(), "\n"))
+		b.WriteString(strings.TrimRight(found.out.String(), "\n"))
 	}
-	if truncated {
+	if found.truncated {
 		b.WriteString("\n[output truncated]")
 	}
 	return b.String(), nil
+}
+
+// searchHits collects matching lines up to the output limit.
+type searchHits struct {
+	match      func(string) bool
+	maxPerFile int
+	limit      int
+	out        strings.Builder
+	truncated  bool
+}
+
+// write reports whether the line still fitted.
+func (h *searchHits) write(line string) bool {
+	if h.limit > 0 && h.out.Len()+len(line)+1 > h.limit {
+		h.truncated = true
+		return false
+	}
+	h.out.WriteString(line)
+	h.out.WriteByte('\n')
+	return true
+}
+
+// scan adds one file's matches; false means the output is full.
+func (h *searchHits) scan(rel string, data []byte) bool {
+	hits := 0
+	sc := bufio.NewScanner(bytes.NewReader(data))
+	sc.Buffer(make([]byte, 64*1024), fallbackMaxFileSize)
+	for n := 1; sc.Scan(); n++ {
+		text := strings.TrimRight(sc.Text(), "\r")
+		if !h.match(text) {
+			continue
+		}
+		if len(text) > fallbackLineCap {
+			text = text[:fallbackLineCap] + "…"
+		}
+		if !h.write(fmt.Sprintf("%s:%d:%s", rel, n, text)) {
+			return false
+		}
+		hits++
+		if h.maxPerFile > 0 && hits >= h.maxPerFile {
+			for sc.Scan() {
+				if h.match(strings.TrimRight(sc.Text(), "\r")) {
+					if !h.write(fmt.Sprintf("%s: [more matches in this file not shown; narrow the pattern or read the file]", rel)) {
+						return false
+					}
+					break
+				}
+			}
+			break
+		}
+	}
+	return true
 }
 
 // lineMatcher returns a predicate for one line: a substring for literal

@@ -50,105 +50,131 @@ func ScreenshotTool(ws Workspace) Tool {
 		if err := json.Unmarshal(raw, &a); err != nil {
 			return "", err
 		}
-		url := a.Target
-		if !strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://") {
-			p := url
-			if !filepath.IsAbs(p) {
-				p = filepath.Join(ws.Dir(), p)
-			}
-			st, err := os.Stat(p)
-			if err != nil {
-				return "", fmt.Errorf("screenshot: %v", err)
-			}
-			dir, page := p, ""
-			if !st.IsDir() {
-				dir, page = filepath.Dir(p), filepath.Base(p)
-			}
-			ln, err := net.Listen("tcp", "127.0.0.1:0")
-			if err != nil {
-				return "", err
-			}
-			srv := &http.Server{Handler: http.FileServer(http.Dir(dir))}
-			go srv.Serve(ln)
-			defer srv.Close()
-			url = "http://" + ln.Addr().String() + "/" + page
-		}
-		out := a.Out
-		if out == "" {
-			// A folder of its own per call: parallel calls in one second must not
-			// overwrite each other's desktop.png.
-			root := filepath.Join(SessionConfig{}.dataDir(), "axon-shots") // kept with the sessions, not in temp: the chat shows them later
-			if err := os.MkdirAll(root, 0o755); err != nil {
-				return "", err
-			}
-			dir, err := os.MkdirTemp(root, time.Now().Format("150405")+"-")
-			if err != nil {
-				return "", err
-			}
-			out = dir
-		} else if !filepath.IsAbs(out) {
-			out = filepath.Join(ws.Dir(), out)
-		}
-		script := filepath.Join(os.TempDir(), "axon-shot.cjs")
-		if err := os.WriteFile(script, shotScript, 0o644); err != nil {
+		url, stop, err := pageURL(ws, a.Target)
+		if err != nil {
 			return "", err
 		}
-		views := strings.Fields(a.Viewports)
-		if len(views) == 0 {
-			views = defaultViews
+		defer stop()
+		out, err := shotFolder(ws, a.Out)
+		if err != nil {
+			return "", err
 		}
-		for _, v := range views {
-			m := viewportSpec.FindStringSubmatch(v)
-			if m == nil {
-				return "", fmt.Errorf("screenshot: viewport %q must look like name:WxH or name:WxH:mobile, e.g. phone:390x844:mobile", v)
-			}
-			if w, _ := strconv.Atoi(m[1]); w < 100 || w > 4096 {
-				return "", fmt.Errorf("screenshot: viewport %q width must be 100..4096", v)
-			}
-			if h, _ := strconv.Atoi(m[2]); h < 100 || h > 8192 {
-				return "", fmt.Errorf("screenshot: viewport %q height must be 100..8192", v)
-			}
+		views, err := parseViewports(a.Viewports)
+		if err != nil {
+			return "", err
 		}
-		wait := a.WaitMs
-		if wait <= 0 {
-			wait = 1500
-		}
-		if wait > maxShotWait {
-			wait = maxShotWait
-		}
-		budget := shotBudget(wait)
-		cctx, cancel := context.WithTimeout(ctx, budget)
-		defer cancel()
-		cmd := proctree.Command(cctx, "node", append([]string{script, url, out, fmt.Sprint(wait)}, views...)...)
-		if a.Eval != "" {
-			cmd.Env = append(os.Environ(), "AXON_SHOT_EVAL="+a.Eval)
-		}
-		errOut := &shotProgress{report: func(file string) { reportProgress(ctx, screenshotSavedPrefix+file+"]") }}
-		cmd.Stderr = errOut
-		res, err := cmd.Output()
-		got := strings.TrimSpace(string(res))
-		switch {
-		case cctx.Err() == context.DeadlineExceeded && got == "":
-			return "", fmt.Errorf("screenshot: %s did not finish in %s (a script stuck in a loop, or a server that never answers)", url, budget)
-		case got == "":
-			detail := strings.TrimSpace(errOut.text.String())
-			if len(detail) > 600 {
-				detail = detail[len(detail)-600:]
-			}
-			return "", fmt.Errorf("screenshot: no result (%v) %s", err, detail)
-		case strings.HasPrefix(got, `{"error"`):
-			return "", fmt.Errorf("screenshot: %s", got)
-		}
-		var parsed struct {
-			Results []struct {
-				File string `json:"file"`
-			} `json:"results"`
-		}
-		if json.Unmarshal([]byte(got), &parsed) == nil && len(parsed.Results) > 0 && parsed.Results[0].File != "" {
-			got += "\n" + screenshotSavedPrefix + parsed.Results[0].File + "]\n[image attached above — do not call view_image on it]"
-		}
-		return got, nil
+		return takeShots(ctx, url, out, a.Eval, shotWait(a.WaitMs), views)
 	}}
+}
+
+// pageURL serves a local file or folder on a loopback port; a URL is used as it
+// is. stop ends the server.
+func pageURL(ws Workspace, target string) (url string, stop func(), err error) {
+	if strings.HasPrefix(target, "http://") || strings.HasPrefix(target, "https://") {
+		return target, func() {}, nil
+	}
+	p := target
+	if !filepath.IsAbs(p) {
+		p = filepath.Join(ws.Dir(), p)
+	}
+	st, err := os.Stat(p)
+	if err != nil {
+		return "", nil, fmt.Errorf("screenshot: %v", err)
+	}
+	dir, page := p, ""
+	if !st.IsDir() {
+		dir, page = filepath.Dir(p), filepath.Base(p)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return "", nil, err
+	}
+	srv := &http.Server{Handler: http.FileServer(http.Dir(dir))}
+	go srv.Serve(ln)
+	return "http://" + ln.Addr().String() + "/" + page, func() { srv.Close() }, nil
+}
+
+// shotFolder is where the PNGs go. Without one asked for, each call gets a
+// folder of its own: parallel calls in one second must not overwrite each
+// other's desktop.png.
+func shotFolder(ws Workspace, asked string) (string, error) {
+	if asked != "" {
+		if filepath.IsAbs(asked) {
+			return asked, nil
+		}
+		return filepath.Join(ws.Dir(), asked), nil
+	}
+	root := filepath.Join(SessionConfig{}.dataDir(), "axon-shots") // kept with the sessions, not in temp: the chat shows them later
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		return "", err
+	}
+	return os.MkdirTemp(root, time.Now().Format("150405")+"-")
+}
+
+func parseViewports(spec string) ([]string, error) {
+	views := strings.Fields(spec)
+	if len(views) == 0 {
+		views = defaultViews
+	}
+	for _, v := range views {
+		m := viewportSpec.FindStringSubmatch(v)
+		if m == nil {
+			return nil, fmt.Errorf("screenshot: viewport %q must look like name:WxH or name:WxH:mobile, e.g. phone:390x844:mobile", v)
+		}
+		if w, _ := strconv.Atoi(m[1]); w < 100 || w > 4096 {
+			return nil, fmt.Errorf("screenshot: viewport %q width must be 100..4096", v)
+		}
+		if h, _ := strconv.Atoi(m[2]); h < 100 || h > 8192 {
+			return nil, fmt.Errorf("screenshot: viewport %q height must be 100..8192", v)
+		}
+	}
+	return views, nil
+}
+
+func shotWait(ms int) int {
+	if ms <= 0 {
+		return 1500
+	}
+	return min(ms, maxShotWait)
+}
+
+func takeShots(ctx context.Context, url, out, eval string, wait int, views []string) (string, error) {
+	script := filepath.Join(os.TempDir(), "axon-shot.cjs")
+	if err := os.WriteFile(script, shotScript, 0o644); err != nil {
+		return "", err
+	}
+	budget := shotBudget(wait)
+	cctx, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
+	cmd := proctree.Command(cctx, "node", append([]string{script, url, out, fmt.Sprint(wait)}, views...)...)
+	if eval != "" {
+		cmd.Env = append(os.Environ(), "AXON_SHOT_EVAL="+eval)
+	}
+	errOut := &shotProgress{report: func(file string) { reportProgress(ctx, screenshotSavedPrefix+file+"]") }}
+	cmd.Stderr = errOut
+	res, err := cmd.Output()
+	got := strings.TrimSpace(string(res))
+	switch {
+	case cctx.Err() == context.DeadlineExceeded && got == "":
+		return "", fmt.Errorf("screenshot: %s did not finish in %s (a script stuck in a loop, or a server that never answers)", url, budget)
+	case got == "":
+		detail := strings.TrimSpace(errOut.text.String())
+		if len(detail) > 600 {
+			detail = detail[len(detail)-600:]
+		}
+		return "", fmt.Errorf("screenshot: no result (%v) %s", err, detail)
+	case strings.HasPrefix(got, `{"error"`):
+		return "", fmt.Errorf("screenshot: %s", got)
+	}
+	var parsed struct {
+		Results []struct {
+			File string `json:"file"`
+		} `json:"results"`
+	}
+	if json.Unmarshal([]byte(got), &parsed) == nil && len(parsed.Results) > 0 && parsed.Results[0].File != "" {
+		got += "\n" + screenshotSavedPrefix + parsed.Results[0].File + "]\n[image attached above — do not call view_image on it]"
+	}
+	return got, nil
 }
 
 // shotProgress reads the script's stderr: each "shot FILE" line is a finished

@@ -218,61 +218,80 @@ func runForeground(ctx context.Context, p *execInput, resolvedDir string, output
 		runErr = <-done
 	case runErr = <-done:
 	case <-runCtx.Done():
-		_ = group.Terminate(true)
-		// Do not wait on Wait indefinitely. Because Stdout is an io.Writer
-		// rather than a file, os/exec pipes the output through a copier
-		// goroutine, and Wait blocks until that copier sees EOF. A grandchild
-		// that escaped the process group (anything calling setsid, or a
-		// daemonising server) still holds the write end open, so EOF never
-		// arrives and Wait never returns. Blocking here would hang the turn
-		// forever with no way out but killing the agent.
-		select {
-		case runErr = <-done:
-		case <-time.After(killGrace):
-			abandoned = true
-			runErr = fmt.Errorf("killed, but a child process is still holding the output pipe open")
-		}
+		runErr, abandoned = killAndWait(group, done, killGrace)
 	}
 
 	bgChild := false
 	if errors.Is(runErr, exec.ErrWaitDelay) {
 		runErr, bgChild = nil, true
 	}
-	code := 0
-	note := ""
-	if runErr != nil {
-		switch {
-		// abandoned first: it follows a timeout or a cancel, and its note is
-		// the one that explains the missing output
-		case abandoned:
-			code = -1
-			note = "stopped; killed, but an escaped child still holds the output pipe — output may be incomplete (remove | tail/| head pipes and check for unclosed servers or sockets)"
-		case runCtx.Err() == context.DeadlineExceeded:
-			code = -1
-			note = "timed out — remove any | tail or | head pipe so partial output is visible, use a shorter timeout (e.g. timeout: 20), and check for unclosed HTTP/SSE servers, timers, or sockets keeping the process alive"
-		case ctx.Err() != nil:
-			code = -1
-			note = "cancelled"
-		default:
-			// an exit status, or (rarely) a failure reading the output,
-			// which is reported in the result rather than lost
-			code, note = -1, runErr.Error()
-			var exitErr *exec.ExitError
-			if errors.As(runErr, &exitErr) {
-				code, note = exitErr.ExitCode(), ""
-			}
-		}
+	code, note := exitStatus(ctx, runCtx, runErr, abandoned)
+	if code == 141 && note == "" {
+		note = "SIGPIPE: a reader such as head closed the pipe early; usually harmless"
 	}
+	tailed, hidden := visibleOutput(buf, p.TailLines)
+	if note == "" && bgChild {
+		note = "a background child still holds the output; its later output is not shown. Start servers with run_in_background"
+	}
+	if note == "" && looksLikeShellFilePatch(p.Command) {
+		note = "use edit/write_file instead of shell sed/heredoc/python patches — cleaner, faster, no quoting bugs"
+	}
+	return formatExec(p.Command, cmd.Dir, code, p.ExpectedOutcome, tailed, hidden, false, note), nil
+}
 
+// killAndWait stops the command's process group and gives it grace to exit.
+// abandoned reports that a child outlived the kill and still holds the output.
+func killAndWait(group *processGroup, done <-chan error, grace time.Duration) (err error, abandoned bool) {
+	_ = group.Terminate(true)
+	// Do not wait on Wait indefinitely. Because Stdout is an io.Writer
+	// rather than a file, os/exec pipes the output through a copier
+	// goroutine, and Wait blocks until that copier sees EOF. A grandchild
+	// that escaped the process group (anything calling setsid, or a
+	// daemonising server) still holds the write end open, so EOF never
+	// arrives and Wait never returns. Blocking here would hang the turn
+	// forever with no way out but killing the agent.
+	select {
+	case err := <-done:
+		return err, false
+	case <-time.After(grace):
+		return fmt.Errorf("killed, but a child process is still holding the output pipe open"), true
+	}
+}
+
+// exitStatus is the exit code the model sees, and a note when the command did
+// not simply exit.
+func exitStatus(ctx, runCtx context.Context, runErr error, abandoned bool) (code int, note string) {
+	switch {
+	case runErr == nil:
+		return 0, ""
+	// abandoned first: it follows a timeout or a cancel, and its note is
+	// the one that explains the missing output
+	case abandoned:
+		return -1, "stopped; killed, but an escaped child still holds the output pipe — output may be incomplete (remove | tail/| head pipes and check for unclosed servers or sockets)"
+	case runCtx.Err() == context.DeadlineExceeded:
+		return -1, "timed out — remove any | tail or | head pipe so partial output is visible, use a shorter timeout (e.g. timeout: 20), and check for unclosed HTTP/SSE servers, timers, or sockets keeping the process alive"
+	case ctx.Err() != nil:
+		return -1, "cancelled"
+	default:
+		// an exit status, or (rarely) a failure reading the output,
+		// which is reported in the result rather than lost
+		var exitErr *exec.ExitError
+		if errors.As(runErr, &exitErr) {
+			return exitErr.ExitCode(), ""
+		}
+		return -1, runErr.Error()
+	}
+}
+
+// visibleOutput is the captured tail the model sees, led by error lines rescued
+// from the part it does not. hidden counts the lines left out.
+func visibleOutput(buf *tailBuf, tailLines int) (text string, hidden int) {
 	captured, dropped, errs, moreErr := buf.snapshot()
 	captured = ansiEscape.ReplaceAllString(captured, "")
 	if looksBinary(captured) {
 		captured = fmt.Sprintf("[binary output, %d bytes, not shown: redirect it to a file or pipe it through xxd | head]", len(captured))
 	}
-	if code == 141 && note == "" {
-		note = "SIGPIPE: a reader such as head closed the pipe early; usually harmless"
-	}
-	tailed, hidden := tailN(captured, p.TailLines)
+	tailed, hidden := tailN(captured, tailLines)
 	errs = append(errs, numberedErrorLines(captured, hidden, dropped)...)
 	if len(errs) > maxRescuedLines {
 		errs, moreErr = errs[:maxRescuedLines], true
@@ -283,13 +302,7 @@ func runForeground(ctx context.Context, p *execInput, resolvedDir string, output
 	if len(errs) > 0 {
 		tailed = "[error lines from the hidden part]\n" + strings.Join(errs, "\n") + "\n[tail]\n" + tailed
 	}
-	if note == "" && bgChild {
-		note = "a background child still holds the output; its later output is not shown. Start servers with run_in_background"
-	}
-	if note == "" && looksLikeShellFilePatch(p.Command) {
-		note = "use edit/write_file instead of shell sed/heredoc/python patches — cleaner, faster, no quoting bugs"
-	}
-	return formatExec(p.Command, cmd.Dir, code, p.ExpectedOutcome, tailed, dropped+hidden, false, note), nil
+	return tailed, dropped + hidden
 }
 
 // shellFilePatchPattern matches common shell-based file editing/creation

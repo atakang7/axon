@@ -162,20 +162,22 @@ func (c *Coordinator) Execute(ctx context.Context, toolName, rawArgs string) (st
 	}
 }
 
+type fleetAgentsArgs struct {
+	Action      string  `json:"action"`
+	AgentID     string  `json:"agent_id"`
+	Name        string  `json:"name"`
+	Runner      string  `json:"runner"`
+	Machine     string  `json:"machine"`
+	Project     string  `json:"project"`
+	Cwd         string  `json:"cwd"`
+	Prompt      string  `json:"prompt"`
+	Model       *string `json:"model"`
+	Mode        *string `json:"mode"`
+	NoReasoning *bool   `json:"no_reasoning"`
+}
+
 func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (string, string) {
-	var in struct {
-		Action      string  `json:"action"`
-		AgentID     string  `json:"agent_id"`
-		Name        string  `json:"name"`
-		Runner      string  `json:"runner"`
-		Machine     string  `json:"machine"`
-		Project     string  `json:"project"`
-		Cwd         string  `json:"cwd"`
-		Prompt      string  `json:"prompt"`
-		Model       *string `json:"model"`
-		Mode        *string `json:"mode"`
-		NoReasoning *bool   `json:"no_reasoning"`
-	}
+	var in fleetAgentsArgs
 	if err := json.Unmarshal([]byte(rawArgs), &in); err != nil {
 		return errJSON(err), "fleet_agents bad args"
 	}
@@ -200,61 +202,10 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 		return string(b), fmt.Sprintf("listed %d fleet agent(s)", len(list))
 
 	case "spawn":
-		name := strings.TrimSpace(in.Name)
-		if name == "" {
-			name = strings.TrimSpace(in.Project)
-		}
-		modelStr := ""
-		if in.Model != nil {
-			modelStr = *in.Model
-		}
-		modeStr := ""
-		if in.Mode != nil {
-			modeStr = *in.Mode
-		}
-		noReason := true
-		if in.NoReasoning != nil {
-			noReason = *in.NoReasoning
-		}
-		st, err := cp.Spawn(ctx, control.SpawnSpec{
-			Name:          name,
-			Runner:        strings.TrimSpace(in.Runner),
-			Machine:       mName,
-			Cwd:           strings.TrimSpace(in.Cwd),
-			Project:       strings.TrimSpace(in.Project),
-			Model:         control.NormalizeModel(modelStr),
-			Mode:          modeStr,
-			Fresh:         true,
-			NoReasoning:   noReason,
-			InitialPrompt: strings.TrimSpace(in.Prompt),
-		})
-		if err != nil {
-			return errJSON(err), "spawn FAILED: " + err.Error()
-		}
-		b, _ := json.Marshal(st)
-		return string(b), fmt.Sprintf("spawned %s on %s (status=%s)", st.ID, mName, st.Status)
+		return spawnAgent(ctx, cp, mName, in)
 
 	case "steer", "queue":
-		target := strings.TrimSpace(in.AgentID)
-		if target == "" {
-			// Convenience: if exactly 1 agent is live, target it automatically.
-			if list, err := cp.List(ctx); err == nil && len(list) == 1 {
-				target = list[0].ID
-			}
-		}
-		mode := control.ModeSteer
-		if act == "queue" {
-			mode = control.ModeQueue
-		}
-		res, err := cp.Send(ctx, target, control.SendRequest{
-			Prompt: strings.TrimSpace(in.Prompt),
-			Mode:   mode,
-		})
-		if err != nil {
-			return errJSON(err), fmt.Sprintf("%s FAILED: %s", act, err.Error())
-		}
-		b, _ := json.Marshal(res)
-		return string(b), fmt.Sprintf("sent (%s) to %s", res.Mode, res.AgentID)
+		return sendToAgent(ctx, cp, act, in)
 
 	case "interrupt":
 		if err := cp.Interrupt(ctx, strings.TrimSpace(in.AgentID)); err != nil {
@@ -263,16 +214,7 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 		return `{"ok":true}`, "interrupted " + in.AgentID
 
 	case "configure":
-		st, err := cp.Configure(ctx, strings.TrimSpace(in.AgentID), control.ConfigPatch{
-			Model:       in.Model,
-			Mode:        in.Mode,
-			NoReasoning: in.NoReasoning,
-		})
-		if err != nil {
-			return errJSON(err), "configure FAILED: " + err.Error()
-		}
-		b, _ := json.Marshal(st)
-		return string(b), fmt.Sprintf("configured %s", st.ID)
+		return configureAgent(ctx, cp, in)
 
 	case "stop":
 		target := strings.TrimSpace(in.AgentID)
@@ -287,6 +229,75 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 	default:
 		return `{"error":"unknown fleet_agents action"}`, "unknown fleet_agents action"
 	}
+}
+
+func spawnAgent(ctx context.Context, cp control.ControlPlane, machine string, in fleetAgentsArgs) (string, string) {
+	name := strings.TrimSpace(in.Name)
+	if name == "" {
+		name = strings.TrimSpace(in.Project)
+	}
+	st, err := cp.Spawn(ctx, control.SpawnSpec{
+		Name:          name,
+		Runner:        strings.TrimSpace(in.Runner),
+		Machine:       machine,
+		Cwd:           strings.TrimSpace(in.Cwd),
+		Project:       strings.TrimSpace(in.Project),
+		Model:         control.NormalizeModel(valueOr(in.Model, "")),
+		Mode:          valueOr(in.Mode, ""),
+		Fresh:         true,
+		NoReasoning:   valueOr(in.NoReasoning, true),
+		InitialPrompt: strings.TrimSpace(in.Prompt),
+	})
+	if err != nil {
+		return errJSON(err), "spawn FAILED: " + err.Error()
+	}
+	b, _ := json.Marshal(st)
+	return string(b), fmt.Sprintf("spawned %s on %s (status=%s)", st.ID, machine, st.Status)
+}
+
+// sendToAgent delivers a prompt, either steering the turn under way or queued
+// behind it.
+func sendToAgent(ctx context.Context, cp control.ControlPlane, action string, in fleetAgentsArgs) (string, string) {
+	target := strings.TrimSpace(in.AgentID)
+	if target == "" {
+		// Convenience: if exactly 1 agent is live, target it automatically.
+		if list, err := cp.List(ctx); err == nil && len(list) == 1 {
+			target = list[0].ID
+		}
+	}
+	mode := control.ModeSteer
+	if action == "queue" {
+		mode = control.ModeQueue
+	}
+	res, err := cp.Send(ctx, target, control.SendRequest{
+		Prompt: strings.TrimSpace(in.Prompt),
+		Mode:   mode,
+	})
+	if err != nil {
+		return errJSON(err), fmt.Sprintf("%s FAILED: %s", action, err.Error())
+	}
+	b, _ := json.Marshal(res)
+	return string(b), fmt.Sprintf("sent (%s) to %s", res.Mode, res.AgentID)
+}
+
+func configureAgent(ctx context.Context, cp control.ControlPlane, in fleetAgentsArgs) (string, string) {
+	st, err := cp.Configure(ctx, strings.TrimSpace(in.AgentID), control.ConfigPatch{
+		Model:       in.Model,
+		Mode:        in.Mode,
+		NoReasoning: in.NoReasoning,
+	})
+	if err != nil {
+		return errJSON(err), "configure FAILED: " + err.Error()
+	}
+	b, _ := json.Marshal(st)
+	return string(b), fmt.Sprintf("configured %s", st.ID)
+}
+
+func valueOr[T any](p *T, def T) T {
+	if p == nil {
+		return def
+	}
+	return *p
 }
 
 func (c *Coordinator) execBoardCards(ctx context.Context, rawArgs string) (string, string) {

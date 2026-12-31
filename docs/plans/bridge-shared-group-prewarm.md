@@ -2,8 +2,8 @@
 
 Request (2026-12-09): make brother and council faster and keep Chrome tidy.
 
-Live code: `cmd/axon/mentor-bridge.cjs` (embedded in the binary; `extension/mentor-bridge.cjs` is a copy kept in sync)
-and `chrome-extension/service-worker.js` (installed copy: `~/.config/axon/chrome-extension`, reload with `reload_self`).
+Live code: `extension/mentor-bridge/` behind `extension/mentor-bridge.cjs` (embedded in the binary)
+and `chrome-extension/worker/` behind `service-worker.js` (installed copy: `~/.config/axon/chrome-extension`, reload with `reload_self`).
 
 Baseline (toolbench, 2026-12-08): brother avg 4.79 s / max 47.84 s, council avg 23.82 s / max 128.70 s.
 
