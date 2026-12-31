@@ -16,20 +16,16 @@ Hold a key and say what you want. Axon picks up the work, stays quiet while it
 does it, and comes back when there is something worth seeing. If it isn't
 right, say so. The agent that made it fixes it.
 
-<p align="center"><img src="assets/story.png" alt="You ask for a café page by voice. A picture of it arrives on your phone, you reply 'make it darker', and the darker page comes back." width="100%"></p>
+<p align="center"><img src="assets/story.png" alt="You ask for a café page by voice. You see it, say 'make it darker', and the page turns dark." width="100%"></p>
 
 ## What you get
 
 **A voice that gets things done.** Hold Right Ctrl and talk, from any app.
 
-**Your phone as the remote.** Results arrive in Telegram as pictures. Reply with
-text or a voice note to change them, or a thumbs up to approve. There is no new
-app to install.
-
 **All your machines as one.** Work can run on your PC, a server or a GPU box, and
 you ask from wherever you are.
 
-**Proof, with pictures.** Axon opens the page it made, takes a screenshot and shows you.
+**It looks at its own work.** Axon opens the page it made and takes screenshots to check it.
 
 **A memory.** It remembers your projects and picks up where you left off.
 
@@ -75,15 +71,14 @@ OPENROUTER_API_KEY=sk-or-...
 |---|---|
 | a project folder | `axon` |
 | your voice | `axon voice`, or `axon voice install` to start it at every login |
-| your phone | `axon env install`, then `axon env phone` |
 | VS Code | install [axon-ui.vsix](https://github.com/atakang7/axon/releases/latest/download/axon-ui.vsix) with **Extensions: Install from VSIX** |
 
 ## Where it is going
 
-Voice, phone and editor all plug into the same Axon. Each new place to
+Voice, terminal and editor all plug into the same Axon. Each new place to
 ask from, and each new machine to work on, joins the same way.
 
-<p align="center"><img src="assets/ecosystem.png" alt="Works today: your voice, phone, editor, browser, terminal and servers. Where it is going: chat apps, wearables, home devices, shared skills, teams and your own apps." width="100%"></p>
+<p align="center"><img src="assets/ecosystem.png" alt="Works today: your voice, editor, browser, terminal and servers. Where it is going: chat apps, wearables, home devices, shared skills, teams and your own apps." width="100%"></p>
 
 The outer ring is direction, and it isn't built yet. If you want to bring one of
 those closer, [open an issue](https://github.com/atakang7/axon/issues) or read

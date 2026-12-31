@@ -94,7 +94,7 @@ func (p *memPCMPlayer) Done() <-chan struct{} { return p.doneCh }
 //  1. Pure emotional chat (0 tools) -> tokens stream straight into clause TTS
 //  2. Direct music + WASAPI speaker peak verification + 10m chill timer (no worker spawned!)
 //  3. Evergreen personal dossier update + episodic journal recall
-//  4. Heavy coding build delegated to fleet_agents + /board WorkCard voice reply
+//  4. Heavy coding build delegated to fleet_agents + WorkCard voice reply
 func TestE2E_DistilledBrainAllDomainsAndStreamingAudio(t *testing.T) {
 	voiceDir := t.TempDir()
 	projRoot := t.TempDir()
@@ -208,7 +208,7 @@ func TestE2E_DistilledBrainAllDomainsAndStreamingAudio(t *testing.T) {
 				onDelta(line)
 				return ChatMessage{Role: "assistant", Content: line}
 
-			// Turn 4: Spawn fleet worker + reply to /board WorkCard
+			// Turn 4: Spawn fleet worker + reply to its WorkCard
 			case strings.Contains(userText, "build vlog") && last.Role == "user":
 				var tc ToolCall
 				tc.ID, tc.Type = "f1", "function"
@@ -306,13 +306,13 @@ func TestE2E_DistilledBrainAllDomainsAndStreamingAudio(t *testing.T) {
 		t.Fatalf("Turn 4 fleet spawn unexpected: %+v", r4)
 	}
 
-	_, err := cpMgr.PublishCard(context.Background(), control.WorkCard{
-		AgentID:  "vlog",
-		Kind:     control.CardReview,
-		Headline: "vlog preview ready",
-	})
-	if err != nil {
-		t.Fatal(err)
+	// The worker's finished turn puts its result up for the user.
+	var open []control.WorkCard
+	for end := time.Now().Add(2 * time.Second); len(open) == 0 && time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		open, _ = cpMgr.ListCards(context.Background(), true)
+	}
+	if len(open) != 1 {
+		t.Fatalf("cards after the build = %+v", open)
 	}
 	r5 := runTurnWithAudio("Awesome, approve the card and tell it to ship.")
 	if len(r5.ToolsUsed) != 1 || r5.ToolsUsed[0] != "board_cards" {

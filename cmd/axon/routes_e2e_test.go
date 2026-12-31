@@ -147,12 +147,6 @@ func TestEveryDaemonRoute(t *testing.T) {
 		want(t, "POST", "/v1/feedback", `nonsense`, 400, "invalid")
 	})
 
-	t.Run("cycles", func(t *testing.T) {
-		want(t, "GET", "/v1/cycles", "", 200, "[")
-		want(t, "POST", "/v1/cycles", `{}`, 400, "")
-		want(t, "DELETE", "/v1/cycles/nothing", "", 404, "")
-	})
-
 	t.Run("what it knows", func(t *testing.T) {
 		want(t, "GET", "/v1/projects", "", 200, "")
 		want(t, "PUT", "/v1/dossier", `{"category":"taste","key":"color","value":"blue"}`, 200, "blue")
@@ -162,7 +156,6 @@ func TestEveryDaemonRoute(t *testing.T) {
 		want(t, "GET", "/v1/peers", "", 200, "")
 		want(t, "GET", "/v1/mesh/overview", "", 200, "")
 		want(t, "GET", "/v1/peer/nowhere/agents", "", 404, "")
-		want(t, "GET", "/board", "", 200, "<html")
 		want(t, "GET", "/v1/nothing", "", 404, "")
 	})
 }

@@ -1,6 +1,6 @@
 // Package env implements Axon's environment daemon (`axon env` / `axon-node`):
 // one HTTP server per machine that executes commands, mirrors workspaces,
-// hosts the control plane, cycles, feedback router, dossier, and timers.
+// hosts the control plane, feedback router, dossier, and timers.
 package env
 
 import (
@@ -23,7 +23,6 @@ import (
 
 	"github.com/atakang7/axon/v2/env/client"
 	"github.com/atakang7/axon/v2/env/control"
-	"github.com/atakang7/axon/v2/env/cycle"
 	"github.com/atakang7/axon/v2/env/feedback"
 	"github.com/atakang7/axon/v2/env/mirror"
 	"github.com/atakang7/axon/v2/env/node"
@@ -53,14 +52,9 @@ type Daemon struct {
 	// Control exposes the native stateful /v1/agents and /v1/events control plane
 	// when non-nil.
 	Control control.ControlPlane
-	// Cycles serves /v1/cycles, builder and verifier loops over Control, when
-	// non-nil.
-	Cycles *cycle.Engine
 	// Feedback serves /v1/feedback, where results reach the user and the user's
 	// words reach whoever made them, when non-nil.
 	Feedback *feedback.Router
-	// Preview serves /v1/preview, which leads to a result's page, when non-nil.
-	Preview http.Handler
 	// Dossier serves /v1/dossier, what axon voice knows about the user, when
 	// non-nil.
 	Dossier http.Handler
@@ -180,18 +174,9 @@ func (d *Daemon) Handler() http.Handler {
 		d.Control = cp
 	}
 	cpHandler := control.Handler(cp)
-	if d.Cycles != nil {
-		cycles := http.NewServeMux()
-		d.Cycles.RegisterRoutes(cycles)
-		mux.HandleFunc("/v1/cycles", d.auth(cycles.ServeHTTP))
-		mux.HandleFunc("/v1/cycles/", d.auth(cycles.ServeHTTP))
-	}
 	if d.Feedback != nil {
 		mux.HandleFunc("/v1/feedback", d.auth(d.Feedback.ServeHTTP))
 		mux.HandleFunc("/v1/feedback/", d.auth(d.Feedback.ServeHTTP))
-	}
-	if d.Preview != nil {
-		mux.HandleFunc("GET /v1/preview", d.auth(d.Preview.ServeHTTP))
 	}
 	mux.HandleFunc("GET /v1/projects", d.auth(d.handleProjects))
 	if d.Dossier != nil {
@@ -205,9 +190,6 @@ func (d *Daemon) Handler() http.Handler {
 	mux.HandleFunc("/v1/", d.auth(func(w http.ResponseWriter, r *http.Request) {
 		cpHandler.ServeHTTP(w, r)
 	}))
-	mux.HandleFunc("GET /board", d.auth(func(w http.ResponseWriter, r *http.Request) {
-		cpHandler.ServeHTTP(w, r)
-	}))
 	return mux
 }
 
@@ -219,13 +201,6 @@ func (d *Daemon) authenticator() node.Authenticator {
 		node.TokenAuth{Token: d.Token, AllowLoopback: true},
 		tailscale.Auth{WhoIs: tailscale.WhoIs},
 	}
-}
-
-// Trusted reports whether a request comes from this machine, the user's private
-// network or a holder of the token, and not from another website.
-func (d *Daemon) Trusted(r *http.Request) bool {
-	_, err := d.authenticator().Authenticate(r)
-	return err == nil && sameSite(r)
 }
 
 func (d *Daemon) auth(h http.HandlerFunc) http.HandlerFunc {

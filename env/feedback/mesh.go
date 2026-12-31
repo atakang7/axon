@@ -12,9 +12,6 @@ import (
 // Mesh is Work across this machine and every other one it can reach.
 type Mesh struct {
 	Manager *control.Manager
-	// Quiet marks agents whose results are not for the user, such as the
-	// rounds inside a running cycle. Optional.
-	Quiet func(agentID string) bool
 }
 
 func (m Mesh) Cards(ctx context.Context) []control.WorkCard {
@@ -85,7 +82,7 @@ func (m Mesh) followOne(ctx context.Context, r *Router, cp control.ControlPlane,
 				continue
 			}
 			last = c.CreatedAt
-			if !started || (m.Quiet != nil && c.CycleID == "" && m.Quiet(c.AgentID)) {
+			if !started {
 				continue
 			}
 			c.Machine = machine // the name it is reached by
@@ -102,9 +99,7 @@ func (m Mesh) followOne(ctx context.Context, r *Router, cp control.ControlPlane,
 				case control.EventCardPublished:
 					sweep()
 				case control.EventAgentError:
-					if m.Quiet == nil || !m.Quiet(ev.AgentID) {
-						r.Tell(trouble(ctx, cp, machine, ev))
-					}
+					r.Tell(trouble(ctx, cp, machine, ev))
 				}
 			}
 		}

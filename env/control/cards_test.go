@@ -15,7 +15,7 @@ import (
 	"github.com/atakang7/axon/v2/internal/netx"
 )
 
-func TestE2E_WorkCardLifecycleBoardAndArtifacts(t *testing.T) {
+func TestE2E_WorkCardLifecycleAndArtifacts(t *testing.T) {
 	mgr := NewManager("zperson", func(_ context.Context, spec SpawnSpec, sessionID string) (WorkerHandle, error) {
 		return &fakeWorker{pid: 5100, sessionID: sessionID, cfg: spec, stepDelay: 10 * time.Millisecond}, nil
 	})
@@ -77,14 +77,7 @@ func TestE2E_WorkCardLifecycleBoardAndArtifacts(t *testing.T) {
 		t.Fatalf("ListCards(openOnly=true) = (%+v, %v)", openCards, err)
 	}
 
-	// 4. GET /board serves the live HTML board UI.
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/board", nil))
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Axon Control Center") {
-		t.Fatalf("GET /board status=%d len=%d", rec.Code, rec.Body.Len())
-	}
-
-	// 5. GET /v1/artifact?path=... serves the local artifact bytes.
+	// 4. GET /v1/artifact?path=... serves the local artifact bytes.
 	recArt := httptest.NewRecorder()
 	h.ServeHTTP(recArt, httptest.NewRequest(http.MethodGet, "/v1/artifact?path="+url.QueryEscape(imgPath), nil))
 	gotBytes, _ := io.ReadAll(recArt.Result().Body)
@@ -92,7 +85,7 @@ func TestE2E_WorkCardLifecycleBoardAndArtifacts(t *testing.T) {
 		t.Fatalf("GET /v1/artifact status=%d body=%q", recArt.Code, string(gotBytes))
 	}
 
-	// 6. ReplyCard resolves the card and steers the owning live agent with the reply text.
+	// 5. ReplyCard resolves the card and steers the owning live agent with the reply text.
 	resolved, err := client.ReplyCard(ctx, card.ID, CardReply{
 		Action: "revise",
 		Text:   "Make the headline 20% larger",
@@ -115,17 +108,18 @@ func TestE2E_WorkCardLifecycleBoardAndArtifacts(t *testing.T) {
 		t.Fatalf("agent did not receive WorkCard reply: %q", evDone.Summary)
 	}
 
-	// Open-only list is now empty; full list still retains history.
+	// Only the finished turn's own card is open; the full list keeps history.
+	next := waitForEvent(t, events, func(e FleetEvent) bool { return e.Kind == EventCardPublished }, 2*time.Second)
 	openAfter, err := client.ListCards(ctx, true)
-	if err != nil || len(openAfter) != 0 {
-		t.Fatalf("ListCards(openOnly=true) after reply = (%d, %v), want 0", len(openAfter), err)
+	if err != nil || len(openAfter) != 1 || openAfter[0].ID != next.Detail {
+		t.Fatalf("ListCards(openOnly=true) after reply = (%+v, %v), want the new card", openAfter, err)
 	}
 	allAfter, err := client.ListCards(ctx, false)
-	if err != nil || len(allAfter) != 1 || allAfter[0].Status != CardResolved {
+	if err != nil || len(allAfter) != 2 || allAfter[0].ID != next.Detail || allAfter[1].Status != CardResolved {
 		t.Fatalf("ListCards(openOnly=false) = (%+v, %v)", allAfter, err)
 	}
 
-	// 7. Replying with action="stop" stops the owning agent.
+	// 6. Replying with action="stop" stops the owning agent.
 	card2, err := client.PublishCard(ctx, WorkCard{
 		AgentID:  st.ID,
 		Kind:     CardDecision,
@@ -142,7 +136,7 @@ func TestE2E_WorkCardLifecycleBoardAndArtifacts(t *testing.T) {
 		t.Fatalf("List after card stop = (%d, %v), want 0", len(agents), err)
 	}
 
-	// 8. Replying to an unknown card ID returns an error.
+	// 7. Replying to an unknown card ID returns an error.
 	if _, err := client.ReplyCard(ctx, "card-missing", CardReply{Action: "approve"}); err == nil {
 		t.Fatal("expected error for missing card ID")
 	}

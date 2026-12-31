@@ -114,9 +114,7 @@ func (m *Manager) runTurn(w *managedWorker, ctx context.Context, prompt string) 
 	m.persist()
 	m.emit(FleetEvent{Kind: EventTurnDone, AgentID: agentID, Summary: clipText(reply, 240)})
 
-	// If the runner didn't publish a WorkCard manually during this turn, let
-	// the platform ProofHook package a verified WorkBlock automatically.
-	m.maybeCollectProof(workerCtx, state, prompt, reply, startedAt)
+	m.publishFinished(workerCtx, state, prompt, reply, startedAt)
 }
 
 func (w *managedWorker) identity() (agentID string, workerCtx context.Context) {
@@ -171,46 +169,12 @@ func (w *managedWorker) endTurnWith(reply string, err error) (state AgentState, 
 	default:
 		w.state.LastSummary = clipText(reply, 240)
 		w.state.LastReply = clipReply(reply)
-		// Stay working until the proof is packaged: idle tells a waiting Cycle
-		// that this turn's WorkCard is there to read.
-		w.state.CurrentStep = "packaging proof"
+		// Stay working until this turn's card is out: idle means it is there
+		// to read.
+		w.state.CurrentStep = "reporting"
 		done = true
 	}
 	return w.state, done
-}
-
-func (m *Manager) maybeCollectProof(ctx context.Context, st AgentState, prompt, reply string, since time.Time) {
-	m.mu.RLock()
-	hook := m.proofHook
-	alreadyPublished := false
-	for _, c := range m.cards {
-		if !c.CreatedAt.Before(since) && (strings.EqualFold(c.AgentID, st.ID) || (st.Name != "" && strings.EqualFold(c.AgentID, st.Name))) {
-			alreadyPublished = true
-			break
-		}
-	}
-	m.mu.RUnlock()
-	if hook == nil || alreadyPublished {
-		return
-	}
-	if card := hook(ctx, st, prompt, reply); card != nil && strings.TrimSpace(card.Headline) != "" {
-		if card.AgentID == "" {
-			card.AgentID = st.ID
-		}
-		if card.Runner == "" {
-			card.Runner = st.Runner
-		}
-		if card.Project == "" {
-			card.Project = st.Project
-		}
-		if card.Cwd == "" {
-			card.Cwd = st.Cwd
-		}
-		if card.Machine == "" {
-			card.Machine = st.Machine
-		}
-		_, _ = m.PublishCard(ctx, *card)
-	}
 }
 
 func (m *Manager) ensureHydrated(ctx context.Context, w *managedWorker) error {

@@ -9,9 +9,9 @@ import (
 	"unicode/utf8"
 )
 
-// Control Center is one page for every machine: it steers a remote card
-// through the daemon it is served by, and voice hears which card is open.
-func TestPeerCardsAreFocusedAndAnsweredFromOnePage(t *testing.T) {
+// One daemon is enough for every machine: a remote card is steered through the
+// local one, and voice hears which card is open.
+func TestPeerCardsAreFocusedAndAnsweredThroughOneDaemon(t *testing.T) {
 	ctx := context.Background()
 	factory := func(_ context.Context, spec SpawnSpec, _ string) (WorkerHandle, error) {
 		return &fakeWorker{pid: 1, cfg: spec}, nil

@@ -22,7 +22,6 @@ type Snapshot struct {
 	FocusedCardID string          `json:"focused_card_id,omitempty"`
 	Agents        json.RawMessage `json:"agents,omitempty"`
 	Cards         json.RawMessage `json:"cards,omitempty"`
-	Cycles        json.RawMessage `json:"cycles,omitempty"`
 	UpdatedAt     time.Time       `json:"updated_at"`
 }
 

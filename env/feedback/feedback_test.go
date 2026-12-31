@@ -149,17 +149,17 @@ func TestNewsStreamCatchesUp(t *testing.T) {
 	}
 }
 
-func TestFollowTellsNewResultsOnceAndSkipsQuietOnes(t *testing.T) {
+func TestFollowTellsNewResultsOnce(t *testing.T) {
 	m := control.NewManager("pc", nil)
 	_, _ = m.PublishCard(context.Background(), control.WorkCard{Headline: "Old"})
-	mesh := Mesh{Manager: m, Quiet: func(id string) bool { return id == "round" }}
+	mesh := Mesh{Manager: m}
 	r := New(mesh)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { mesh.Follow(ctx, r); close(done) }()
 	defer func() { cancel(); <-done }()
 	time.Sleep(100 * time.Millisecond) // the follower reads what is already there
-	for _, c := range []control.WorkCard{{Headline: "Round", AgentID: "round"}, {Headline: "New"}, {Headline: "Newer"}} {
+	for _, c := range []control.WorkCard{{Headline: "New"}, {Headline: "Newer"}} {
 		if _, err := m.PublishCard(ctx, c); err != nil {
 			t.Fatal(err)
 		}

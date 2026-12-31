@@ -12,18 +12,15 @@ import (
 	"github.com/atakang7/axon/v2/coding/config"
 	"github.com/atakang7/axon/v2/env/client"
 	"github.com/atakang7/axon/v2/env/control"
-	"github.com/atakang7/axon/v2/env/cycle"
-	"github.com/atakang7/axon/v2/env/proof"
 	"github.com/atakang7/axon/v2/env/runner"
 	"github.com/atakang7/axon/v2/env/state"
 	"github.com/atakang7/axon/v2/plug/tailscale"
-	axon "github.com/atakang7/axon/v2/runtime"
 )
 
 // newEnvControl assembles what `axon env` runs agents with: every runner
-// (axon, Claude Code, Codex, Antigravity), proof after each turn, the other
-// machines, state that survives a restart, and cycles on top.
-func newEnvControl(opts envFlags, axonWorkers control.WorkerFactory, stateDir string) (*control.Manager, *cycle.Engine) {
+// (axon, Claude Code, Codex, Antigravity), the other machines, and state that
+// survives a restart.
+func newEnvControl(opts envFlags, axonWorkers control.WorkerFactory, stateDir string) *control.Manager {
 	mgr := control.NewManager(opts.name, runner.NewStandardBus(axonWorkers, opts.folder).Factory())
 	if stateDir != "" {
 		st, err := state.Open(stateDir)
@@ -32,26 +29,20 @@ func newEnvControl(opts envFlags, axonWorkers control.WorkerFactory, stateDir st
 		}
 		if err != nil {
 			// Without saved state the daemon still works; the file is left as it is.
-			fmt.Fprintf(os.Stderr, "axon env: agents and cycles will not survive a restart: %v\n", err)
+			fmt.Fprintf(os.Stderr, "axon env: agents will not survive a restart: %v\n", err)
 		}
 	}
-	mgr.SetProofHook(envProofHook(opts.folder))
+	mgr.SetProjectDir(func(project string) string {
+		if dir := runner.WorkDir(opts.folder, control.SpawnSpec{Project: project}); dir != opts.folder {
+			return dir
+		}
+		return ""
+	})
 	mgr.SetPeerDiscovery(envPeers(opts))
-	resolve := func(ctx context.Context, machine string) control.ControlPlane {
-		m := strings.TrimSpace(machine)
-		if strings.EqualFold(m, "local") || strings.EqualFold(m, mgr.Machine()) {
-			return mgr
-		}
-		if cli, ok := mgr.ResolvePeerClient(ctx, m); ok {
-			return cli
-		}
-		return nil
-	}
-	// After EnablePersistence: the engine reads its saved cycles right here.
-	return mgr, cycle.NewEngine(mgr, resolve, mgr)
+	return mgr
 }
 
-// envStateDir is where the daemon keeps its agents, cards and cycles.
+// envStateDir is where the daemon keeps its agents and cards.
 func envStateDir() string {
 	dir := config.UserDir()
 	if dir == "" {
@@ -60,25 +51,8 @@ func envStateDir() string {
 	return filepath.Join(dir, "env-state")
 }
 
-// envProofHook packages each finished turn, except a cycle verifier's.
-func envProofHook(folder string) control.ProofHook {
-	collect := proof.NewCollector("", proof.NodeShotScreenshotter(axon.ShotScript())).Hook()
-	return func(ctx context.Context, st control.AgentState, prompt, reply string) *control.WorkCard {
-		if st.Role == cycle.RoleVerifier {
-			return nil
-		}
-		if st.Cwd == "" && st.Project != "" {
-			// Spawned by project name: look where the worker worked.
-			if dir := runner.WorkDir(folder, control.SpawnSpec{Project: st.Project}); dir != folder {
-				st.Cwd = dir
-			}
-		}
-		return collect(ctx, st, prompt, reply)
-	}
-}
-
 // envPeersFor is how long a peer list is reused: finding them probes the
-// network, and the preview proxy asks on every request.
+// network, and the proxy asks on every request.
 const envPeersFor = 30 * time.Second
 
 // envPeers lists this machine and every other daemon axon can reach.

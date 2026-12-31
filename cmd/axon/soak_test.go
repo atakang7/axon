@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/atakang7/axon/v2/voice"
+	"github.com/atakang7/axon/v2/env/feedback"
 )
 
 var (
@@ -23,9 +23,9 @@ var (
 	soakOrder = regexp.MustCompile(`(?:want|change) p(\d+)x(\d+)`)
 )
 
-// soakPeople plays the voice brain and every agent. An order is "want p3x7" or
+// soakAgents plays the model of every agent. An order is "want p3x7" or
 // "change p3x8": project 3, order number 7 or 8.
-func soakPeople(root string) func(int, map[string]any) []string {
+func soakAgents(root string) func(int, map[string]any) []string {
 	return func(_ int, body map[string]any) []string {
 		raw, _ := json.Marshal(body["messages"])
 		all := string(raw)
@@ -33,22 +33,6 @@ func soakPeople(root string) func(int, map[string]any) []string {
 		orders := soakOrder.FindAllStringSubmatch(all[max(0, len(all)-4000):], -1)
 		if len(orders) == 0 {
 			orders = soakOrder.FindAllStringSubmatch(all, -1)
-		}
-		if body["model"] == voice.RouteModel {
-			msgs, _ := body["messages"].([]any)
-			last, _ := msgs[len(msgs)-1].(map[string]any)
-			if last["role"] == "tool" {
-				return []string{textChunk("On it."), usageChunk(5, 5)}
-			}
-			said := fmt.Sprint(last["content"])
-			o := soakOrder.FindAllStringSubmatch(said, -1)
-			if len(o) == 0 {
-				return []string{textChunk("What do you want?"), usageChunk(5, 5)}
-			}
-			n := o[len(o)-1]
-			args, _ := json.Marshal(map[string]string{"action": "spawn", "name": "p" + n[1], "project": "p" + n[1],
-				"prompt": "want p" + n[1] + "x" + n[2]})
-			return []string{toolChunk("b"+n[2], "fleet_agents", string(args)), usageChunk(5, 5)}
 		}
 		if body["tools"] == nil || len(orders) == 0 {
 			return []string{textChunk("Page"), usageChunk(5, 5)}
@@ -105,15 +89,13 @@ func TestSoakALongDay(t *testing.T) {
 		t.Skip("set AXON_SOAK to run it")
 	}
 	e := newCLIEnv(t)
-	e.llm.reply = soakPeople(e.work)
-	tg := newChat(t)
+	e.llm.reply = soakAgents(e.work)
 	e.writeFile(t, filepath.Join(e.userDir, ".env"), "FAKE_KEY=k\nOPENROUTER_API_KEY=k\n")
-	e.writeFile(t, filepath.Join(e.userDir, "env-state", "phone.json"), `{"token":"T","chat":7,"after":0}`)
 	t.Setenv("AXON_ENVS", "off")
 	t.Setenv("AXON_TEST_NO_CALL_LIMIT", "1")
-	t.Setenv("AXON_TELEGRAM_URL", tg.URL)
 	t.Setenv("AXON_OPENROUTER_URL", e.llm.srv.URL)
 	d := startAxonEnv(t, e.work)
+	user := d.user(t)
 
 	projects, crashOnce := 8, 25 // AXON_SOAK_PROJECTS=1 ages one agent fast; AXON_SOAK_CRASH=0 never crashes
 	if n, err := strconv.Atoi(os.Getenv("AXON_SOAK_PROJECTS")); err == nil {
@@ -125,21 +107,11 @@ func TestSoakALongDay(t *testing.T) {
 	seed := uint64(time.Now().UnixNano())
 	t.Logf("seed %d", seed)
 	rnd := rand.New(rand.NewPCG(seed, 1))
-	results := map[int]chatLine{} // the last result of each project
+	results := map[int]feedback.News{} // the last result of each project
 	told := map[string]int{}
 	var seen []string
 	var took []time.Duration
 	order, crashes := 0, 0
-	linked := func(id int64) { // a crash in the same millisecond is not a day of use
-		for tries := 0; ; time.Sleep(5 * time.Millisecond) {
-			if b, _ := os.ReadFile(filepath.Join(e.userDir, "env-state", "phone.json")); strings.Contains(string(b), fmt.Sprintf(`"%d":`, id)) {
-				return
-			}
-			if tries++; tries > 1000 {
-				t.Fatalf("message %d was never linked to its result", id)
-			}
-		}
-	}
 	done := regexp.MustCompile(`Order (\d+) is (\w+)`)
 
 	for began := time.Now(); time.Since(began) < long; {
@@ -148,10 +120,10 @@ func TestSoakALongDay(t *testing.T) {
 		for _, p := range rnd.Perm(projects)[:1+rnd.IntN(min(3, projects))] {
 			order++
 			if r, ok := results[p]; ok {
-				tg.say(fmt.Sprintf("change p%dx%d", p, order), r.ID)
+				user.answers(t, r, fmt.Sprintf("change p%dx%d", p, order))
 			} else {
 				_ = os.MkdirAll(filepath.Join(e.work, fmt.Sprintf("p%d", p)), 0o755)
-				tg.say(fmt.Sprintf("want p%dx%d", p, order), 0)
+				user.asks(t, fmt.Sprintf("p%d", p), fmt.Sprintf("want p%dx%d", p, order))
 			}
 			waiting[strconv.Itoa(order)] = p
 		}
@@ -159,10 +131,14 @@ func TestSoakALongDay(t *testing.T) {
 		awake, silent := time.NewTicker(time.Second), 0
 		for len(waiting) > 0 {
 			select {
-			case l := <-tg.seen:
+			case l := <-user.seen:
+				n, ok := newsIn(l)
+				if !ok {
+					continue
+				}
 				silent = 0
-				seen = append(seen, l.Text)
-				m := done.FindStringSubmatch(l.Text)
+				seen = append(seen, n.Line)
+				m := done.FindStringSubmatch(n.Line)
 				if m == nil {
 					continue
 				}
@@ -179,14 +155,14 @@ func TestSoakALongDay(t *testing.T) {
 				if b, _ := os.ReadFile(filepath.Join(e.work, fmt.Sprintf("p%d", p), "out.txt")); string(b) != m[1] {
 					t.Errorf("order %s: the file says %q", m[1], b)
 				}
-				results[p] = l
+				results[p] = n
 				took = append(took, time.Since(start))
 				delete(waiting, m[1])
 			case <-awake.C:
 				if silent++; silent < 30 {
 					continue
 				}
-				t.Fatalf("after %d orders and %d crashes, never heard of %v; the phone last showed %q; agents %+v", order, crashes, waiting, seen[max(0, len(seen)-12):], d.agents(t))
+				t.Fatalf("after %d orders and %d crashes, never heard of %v; the user last heard %q; agents %+v", order, crashes, waiting, seen[max(0, len(seen)-12):], d.agents(t))
 			}
 		}
 		awake.Stop()
@@ -195,12 +171,10 @@ func TestSoakALongDay(t *testing.T) {
 		}
 		if crashOnce > 0 && rnd.IntN(crashOnce) == 0 {
 			crashes++
-			for _, l := range results {
-				linked(l.ID)
-			}
 			d.killDaemon()
 			time.Sleep(200 * time.Millisecond)
 			d.wait(t)
+			user = d.user(t)
 		}
 	}
 	if as := d.agents(t); len(as) > projects {

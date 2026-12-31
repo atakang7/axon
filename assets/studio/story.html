@@ -5,14 +5,10 @@
 .say{position:absolute;left:64px;top:56px;width:470px}.say h2{font:700 56px/1.02 "Bricolage Grotesque";letter-spacing:-.03em;margin:0 0 24px}
 .you{display:flex;gap:16px;align-items:center;background:#24130d;border-radius:28px;padding:18px 24px;font-size:22px;line-height:1.3;width:fit-content;white-space:nowrap;margin-bottom:14px}
 .bars{display:flex;gap:4px;align-items:center;flex:none}.bars i{width:4px;border-radius:9px;background:linear-gradient(#ffce8c,#ff6a35)}
-.pc{position:absolute;left:366px;top:294px;width:566px;border-radius:14px;overflow:hidden;box-shadow:0 50px 110px #000b}.bar{height:36px;background:#2c1a14;display:flex;align-items:center;gap:8px;padding:0 16px}.bar i{width:11px;height:11px;border-radius:9px;background:#6b483a}.bar span{margin:auto;font-size:14px;color:#c9a28c;transform:translateX(-28px)}.pc img{display:block;width:100%}
-.ph{position:absolute;left:952px;top:46px;width:284px;height:616px;border-radius:46px;background:#060404;padding:10px;box-shadow:0 50px 100px #000d,0 0 0 2px #5a3a2d}.sc{height:100%;border-radius:37px;background:#1a100d;overflow:hidden;padding:18px 13px;display:flex;flex-direction:column;gap:9px;font-size:15.5px;line-height:1.35}
-.top{display:flex;align-items:center;gap:10px;font-weight:600;font-size:17px;padding:4px 4px 8px}.top svg{width:32px}.m{background:#33201a;border-radius:17px 17px 17px 5px;padding:9px 12px;max-width:226px}.m img{width:100%;border-radius:10px;display:block;margin:-3px 0 8px}.me{align-self:flex-end;background:#f0602f;border-radius:17px 17px 5px 17px;color:#fff}
-.where{position:absolute;left:64px;top:470px;font-size:19px;line-height:1.5;color:#cfae99;width:262px}
+.pc{position:absolute;left:560px;width:656px;top:128px;border-radius:14px;overflow:hidden;box-shadow:0 50px 110px #000b}.bar{height:36px;background:#2c1a14;display:flex;align-items:center;gap:8px;padding:0 16px}.bar i{width:11px;height:11px;border-radius:9px;background:#6b483a}.bar span{margin:auto;font-size:14px;color:#c9a28c;transform:translateX(-28px)}.pc img{display:block;width:100%}
+.where{font-size:22px;line-height:1.5;color:#cfae99;margin:6px 0 20px 6px}
 </style>
-<div class="say"><h2>You ask.<br>Axon does it.</h2><div class="you"><div class="bars" id="b"></div><span>“Make a page for the café.”</span></div></div>
-<div class="where">The page opens where you are. If you have left, a picture of it lands on your phone.</div>
+<div class="say"><h2>You ask.<br>Axon does it.</h2><div class="you"><div class="bars"></div><span>“Make a page for the café.”</span></div><div class="where">The café page is ready.</div>
+<div class="you"><div class="bars"></div><span>“Love it. Make it darker.”</span></div><div class="where">Darker now.</div></div>
 <div class="pc"><div class="bar"><i></i><i></i><i></i><span>Dune</span></div><img src="cafe-dark.png"></div>
-<div class="ph"><div class="sc"><div class="top"><svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="16" fill="#f0602f"/><path d="M8 16h2M12 12v8M16 8v16M20 12v8M24 16h-2" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/></svg>Axon</div>
-<div class="m"><img src="cafe-light.png">The café page is ready.</div><div class="m me">Love it. Make it darker.</div><div class="m">On it.</div><div class="m"><img src="cafe-dark.png">Darker now.</div><div class="m me">Ship it 👍</div></div></div>
-<script>b.innerHTML=[10,20,34,24,40,28,16,30,12].map(h=>`<i style="height:${h}px"></i>`).join('')</script>
+<script>for(const b of document.querySelectorAll('.bars'))b.innerHTML=[10,20,34,24,40,28,16,30,12].map(h=>`<i style="height:${h}px"></i>`).join('')</script>

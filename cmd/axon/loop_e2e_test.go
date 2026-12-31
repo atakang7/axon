@@ -2,116 +2,80 @@ package main
 
 import (
 	"encoding/json"
-	"fmt"
-	"io"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	envcli "github.com/atakang7/axon/v2/env/cli"
 	"github.com/atakang7/axon/v2/env/control"
-	"github.com/atakang7/axon/v2/voice"
+	"github.com/atakang7/axon/v2/env/feedback"
 )
 
-// phoneChat stands in for Telegram, with the user's phone on the other side.
-type phoneChat struct {
-	*httptest.Server
-	typed chan string // updates on their way to axon
-	seen  chan chatLine
-
-	mu   sync.Mutex
-	next int64
+// userEnd is the user's side: it hears the news and answers it.
+type userEnd struct {
+	d    *axonEnvProcess
+	seen daemonStream
 }
 
-type chatLine struct {
-	ID   int64
-	Text string `json:"text"`
+func (p *axonEnvProcess) user(t *testing.T) userEnd {
+	t.Helper()
+	return userEnd{d: p, seen: p.listen(t, "/v1/feedback/news")}
 }
 
-func newChat(t *testing.T) *phoneChat {
-	c := &phoneChat{typed: make(chan string, 9), seen: make(chan chatLine, 99), next: 100}
-	c.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch filepath.Base(r.URL.Path) {
-		case "getUpdates":
-			select {
-			case u := <-c.typed:
-				fmt.Fprintf(w, `{"ok":true,"result":[%s]}`, u)
-			case <-time.After(100 * time.Millisecond):
-				io.WriteString(w, `{"ok":true,"result":[]}`)
-			case <-r.Context().Done():
-			}
-		case "sendMessage":
-			line := chatLine{ID: c.id()}
-			_ = json.NewDecoder(r.Body).Decode(&line)
-			c.seen <- line
-			fmt.Fprintf(w, `{"ok":true,"result":{"message_id":%d}}`, line.ID)
-		default:
-			io.WriteString(w, `{"ok":true,"result":true}`)
-		}
-	}))
-	t.Cleanup(c.Close)
-	return c
-}
-
-func (c *phoneChat) id() int64 {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.next++
-	return c.next
-}
-
-// say types a message on the phone, as an answer to another one if to is set.
-func (c *phoneChat) say(text string, to int64) {
-	id := c.id()
-	m := map[string]any{"message_id": id, "chat": map[string]any{"id": 7, "type": "private"}, "text": text}
-	if to != 0 {
-		m["reply_to_message"] = map[string]any{"message_id": to}
+// asks starts an agent on a project that is a folder beside the others.
+func (u userEnd) asks(t *testing.T, project, prompt string) {
+	t.Helper()
+	b, _ := json.Marshal(control.SpawnSpec{Name: project, Project: project, InitialPrompt: prompt})
+	if code, out := u.d.call(t, "POST", "/v1/agents/spawn", string(b)); code != http.StatusOK {
+		t.Fatalf("spawn: HTTP %d: %s", code, out)
 	}
-	b, _ := json.Marshal(map[string]any{"update_id": id, "message": m})
-	c.typed <- string(b)
 }
 
-// reads waits for a message on the phone that has the given words.
-func (c *phoneChat) reads(t *testing.T, words string) chatLine {
+// answers says something about the result in a piece of news.
+func (u userEnd) answers(t *testing.T, n feedback.News, text string) {
+	t.Helper()
+	b, _ := json.Marshal(feedback.Words{Text: text, CardID: n.CardID, Machine: n.Machine})
+	if code, out := u.d.call(t, "POST", "/v1/feedback", string(b)); code != http.StatusOK {
+		t.Fatalf("feedback: HTTP %d: %s", code, out)
+	}
+}
+
+// newsIn is the news a line of the stream carries, if any.
+func newsIn(line string) (n feedback.News, ok bool) {
+	data, ok := strings.CutPrefix(line, "data: ")
+	return n, ok && json.Unmarshal([]byte(data), &n) == nil
+}
+
+// hears waits for news with the given words.
+func (u userEnd) hears(t *testing.T, words string) feedback.News {
 	t.Helper()
 	timeout := time.After(40 * time.Second)
 	var got []string
 	for {
 		select {
-		case l := <-c.seen:
-			if strings.Contains(l.Text, words) {
-				return l
+		case l := <-u.seen:
+			n, ok := newsIn(l)
+			if ok && strings.Contains(n.Line, words) {
+				return n
 			}
-			got = append(got, l.Text)
+			got = append(got, l)
 		case <-timeout:
-			t.Fatalf("the phone never showed %q, only %q", words, got)
+			t.Fatalf("the user never heard %q, only %q", words, got)
 		}
 	}
 }
 
-// scriptedPeople answers as the voice brain and as the coding agent. The
-// agent's answers say whether it still knew what it was first asked.
-func scriptedPeople(dir string) func(int, map[string]any) []string {
+// scriptedAgent answers as the coding agent's model. Its answers say whether it still knew what it was first asked.
+func scriptedAgent(dir string) func(int, map[string]any) []string {
 	return func(_ int, body map[string]any) []string {
 		raw, _ := json.Marshal(body["messages"])
 		all := string(raw)
-		msgs, _ := body["messages"].([]any)
-		last, _ := msgs[len(msgs)-1].(map[string]any)
-		if body["model"] == voice.RouteModel {
-			if last["role"] == "tool" {
-				return []string{textChunk("I'm building it."), usageChunk(5, 5)}
-			}
-			args := `{"action":"spawn","name":"shop","project":"shop","prompt":"Build the shop page"}`
-			return []string{toolChunk("b1", "fleet_agents", args), usageChunk(5, 5)}
-		}
 		if body["tools"] == nil {
 			return []string{textChunk("Shop page"), usageChunk(5, 5)}
 		}
@@ -232,21 +196,18 @@ func (p *axonEnvProcess) agents(t *testing.T) []control.AgentState {
 	return out
 }
 
-// The whole promise, with the real program: the user says what they want on
-// the phone, the result comes to the phone, and an answer to it reaches the
-// one who made it, even when the daemon died in between.
-func TestSayItGetItCorrectItFromThePhone(t *testing.T) {
+// The whole promise, with the real program: the user asks for something, hears
+// about the result, and an answer to it reaches the one who made it, even when
+// the daemon died in between.
+func TestAskForItHearOfItCorrectIt(t *testing.T) {
 	e := newCLIEnv(t)
 	shop := filepath.Join(e.work, "shop")
 	if err := os.MkdirAll(shop, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	e.llm.reply = scriptedPeople(shop)
-	tg := newChat(t)
+	e.llm.reply = scriptedAgent(shop)
 	e.writeFile(t, filepath.Join(e.userDir, ".env"), "FAKE_KEY=k\nOPENROUTER_API_KEY=k\n")
-	e.writeFile(t, filepath.Join(e.userDir, "env-state", "phone.json"), `{"token":"T","chat":7,"after":0}`)
 	t.Setenv("AXON_ENVS", "off")
-	t.Setenv("AXON_TELEGRAM_URL", tg.URL)
 	t.Setenv("AXON_OPENROUTER_URL", e.llm.srv.URL)
 	made := func(want string) {
 		t.Helper()
@@ -255,30 +216,23 @@ func TestSayItGetItCorrectItFromThePhone(t *testing.T) {
 		}
 	}
 	axonEnv := startAxonEnv(t, e.work)
+	user := axonEnv.user(t)
 
-	tg.say("I want a shop page", 0)
-	first := tg.reads(t, "The shop page is ready.")
+	user.asks(t, "shop", "Build the shop page")
+	first := user.hears(t, "The shop page is ready.")
 	made("plain")
 
-	tg.say("make the title bigger", first.ID)
-	second := tg.reads(t, "The shop title is bigger now.")
+	user.answers(t, first, "make the title bigger")
+	second := user.hears(t, "The shop title is bigger now.")
 	made("bigger")
-	phoneFile := filepath.Join(e.userDir, "env-state", "phone.json")
-	for end := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		if b, _ := os.ReadFile(phoneFile); strings.Contains(string(b), fmt.Sprintf(`"%d":`, second.ID)) {
-			break // what the message is about is kept
-		}
-		if time.Now().After(end) {
-			t.Fatal("the message was never linked to its result")
-		}
-	}
 
 	axonEnv.killDaemon()
 	time.Sleep(200 * time.Millisecond)
 	axonEnv.wait(t)
 
-	tg.say("make it blue", second.ID)
-	tg.reads(t, "The shop page is blue now.")
+	user = axonEnv.user(t)
+	user.answers(t, second, "make it blue")
+	user.hears(t, "The shop page is blue now.")
 	made("blue")
 
 	if as := axonEnv.agents(t); len(as) != 1 || as[0].Name != "shop" {

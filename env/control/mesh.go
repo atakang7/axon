@@ -15,7 +15,7 @@ import (
 )
 
 // PeerNode describes one local or Tailscale-connected Axon node participating
-// in the unified Control Center mesh.
+// in the mesh.
 type PeerNode struct {
 	Name    string   `json:"name"`
 	BaseURL string   `json:"base_url"` // e.g. "http://100.64.0.2:19336"
@@ -28,7 +28,7 @@ type PeerNode struct {
 }
 
 // MeshOverview is the merged multi-machine snapshot returned by GET /v1/mesh/overview
-// so Control Center (/board v2) renders zperson + lab + any peer in one glass.
+// so a reader sees the agents and cards of every machine at once.
 type MeshOverview struct {
 	Self          string       `json:"self"`
 	FocusedCardID string       `json:"focused_card_id,omitempty"`
@@ -129,8 +129,8 @@ func (m *Manager) ResolvePeerClient(ctx context.Context, machine string) (*HTTPC
 }
 
 // servePeerAPI passes /v1/peer/{machine}/{rest...} on to that machine's own
-// /v1/{rest...}, so Control Center steers agents and answers cards anywhere
-// from the one page it is on.
+// /v1/{rest...}, so a client steers agents and answers cards anywhere
+// through the one daemon it talks to.
 func (m *Manager) servePeerAPI(w http.ResponseWriter, r *http.Request) {
 	machine := r.PathValue("machine")
 	cli, ok := m.ResolvePeerClient(r.Context(), machine)
@@ -159,8 +159,8 @@ func (m *Manager) servePeerAPI(w http.ResponseWriter, r *http.Request) {
 }
 
 // ServeRemotePortProxy reverse-proxies /v1/proxy/{machine}/{port}/{rest...} to
-// http://<peer-host>:<port>/{rest...} so clicking "Open Live" on a preview built
-// on a remote Tailscale node (like `lab`) works from Desktop or Phone seamlessly.
+// http://<peer-host>:<port>/{rest...} so a preview
+// built on another machine opens from this one.
 func (m *Manager) ServeRemotePortProxy(w http.ResponseWriter, r *http.Request, machine, portStr, rest string) {
 	port, err := strconv.Atoi(strings.TrimSpace(portStr))
 	if err != nil || port <= 0 || port > 65535 {

@@ -130,7 +130,7 @@ func (c *HTTPClient) ReplyCard(ctx context.Context, cardID string, reply CardRep
 	return out, err
 }
 
-// FocusedCard is the card open in Control Center right now, if any.
+// FocusedCard is the card the user has open right now, if any.
 func (c *HTTPClient) FocusedCard(ctx context.Context) (WorkCard, bool) {
 	var out struct {
 		OK   bool     `json:"ok"`

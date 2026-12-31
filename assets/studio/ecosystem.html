@@ -5,7 +5,7 @@
 <script>
 // Rings around one voice: what works today is lit, what comes next is an outline.
 const cx=640,cy=392,out=[];
-const today=['Your voice','Your phone','Your editor','Your browser','Your terminal','Your servers'];
+const today=['Your voice','Your editor','Your browser','Your terminal','Your servers'];
 const next=['Chat apps','Wearables','Home devices','Shared skills','Teams','Your own apps'];
 out.push(`<defs><radialGradient id="g"><stop offset="0" stop-color="#ff7a3c" stop-opacity=".5"/><stop offset="1" stop-color="#ff7a3c" stop-opacity="0"/></radialGradient><linearGradient id="l" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffce8c"/><stop offset="1" stop-color="#f0502c"/></linearGradient></defs><circle cx="${cx}" cy="${cy}" r="430" fill="url(#g)"/>`);
 const ring=(rx,ry,extra)=>out.push(`<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}" fill="none" ${extra}/>`);

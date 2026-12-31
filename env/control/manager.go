@@ -2,7 +2,6 @@ package control
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -16,21 +15,16 @@ import (
 	"github.com/atakang7/axon/v2/env/state"
 )
 
-// ProofHook automatically packages a post-turn WorkCard (git diff, live preview
-// URL, Desktop+Mobile screenshots, test badge) whenever a runner finishes a turn
-// without manually publishing a card.
-type ProofHook func(ctx context.Context, st AgentState, prompt, assistantReply string) *WorkCard
-
 // Manager is the stateful in-process implementation of ControlPlane.
 // It owns every managed worker's lifecycle, FIFO/steer queue, live reconfig,
 // atomic teardown, crash-safe persistence, and real-time event fan-out.
 type Manager struct {
-	machine   string
-	factory   WorkerFactory
-	store     *state.Store
-	proofHook ProofHook
-	peersFn   func(ctx context.Context) []PeerNode
-	seq       atomic.Uint64
+	machine    string
+	factory    WorkerFactory
+	store      *state.Store
+	projectDir func(project string) string // "" when it has no folder here
+	peersFn    func(ctx context.Context) []PeerNode
+	seq        atomic.Uint64
 
 	mu            sync.RWMutex
 	workers       map[string]*managedWorker
@@ -38,7 +32,6 @@ type Manager struct {
 	focusedCardID string
 	focusedPeer   *WorkCard // the focused card when another machine has it
 	focusedAt     time.Time // zero after a restart
-	cyclesRaw     json.RawMessage
 	history       []FleetEvent
 
 	// persistMu keeps snapshots in order: a slower, older one must never land
@@ -95,10 +88,10 @@ func (m *Manager) emit(ev FleetEvent) {
 	m.subMu.RUnlock()
 }
 
-// SetProofHook registers the automatic post-turn Proof Collector.
-func (m *Manager) SetProofHook(fn ProofHook) {
+// SetProjectDir registers where a project named without a folder lives here.
+func (m *Manager) SetProjectDir(fn func(project string) string) {
 	m.mu.Lock()
-	m.proofHook = fn
+	m.projectDir = fn
 	m.mu.Unlock()
 }
 

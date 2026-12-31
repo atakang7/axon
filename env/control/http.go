@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 )
@@ -19,10 +18,6 @@ func Handler(cp ControlPlane) http.Handler {
 	}
 	mux.HandleFunc("GET /v1/artifact", serveArtifact)
 	mux.HandleFunc("GET /v1/events", func(w http.ResponseWriter, r *http.Request) { streamEvents(w, r, cp) })
-	mux.HandleFunc("GET /board", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = io.WriteString(w, boardHTML)
-	})
 	return mux
 }
 

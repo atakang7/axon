@@ -1,6 +1,5 @@
 // Package runner implements Axon's OS-agnostic Universal Runner Bus ("USB-C for
-// Coding Agents"), allowing control.Manager, Cycles, Voice, and Control Center
-// to drive Axon, Claude Code, Codex, and Antigravity identically across
+// Coding Agents"), allowing control.Manager and Voice to drive Axon, Claude Code, Codex, and Antigravity identically across
 // Windows, macOS, and Linux.
 package runner
 

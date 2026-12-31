@@ -17,8 +17,7 @@ type News struct {
 	Machine  string    `json:"machine,omitempty"`
 	CardID   string    `json:"card_id,omitempty"`
 	Project  string    `json:"project,omitempty"`
-	URL      string    `json:"url,omitempty"`     // where the result can be seen
-	Picture  string    `json:"picture,omitempty"` // a file on Machine
+	URL      string    `json:"url,omitempty"` // where the result can be seen
 	At       time.Time `json:"at"`
 
 	card control.WorkCard
@@ -32,15 +31,6 @@ func (r *Router) Tell(c control.WorkCard) News {
 	n := News{
 		Line: line(c), Question: c.Question != "", Trouble: c.Kind == control.CardError || c.VerifyStatus == "fail",
 		Machine: c.Machine, CardID: c.ID, Project: c.Project, URL: c.LiveURL, At: time.Now(), card: c,
-	}
-	for _, a := range c.Artifacts {
-		if a.Type == "image" {
-			n.Picture = a.Path
-			break
-		}
-	}
-	if r.Page != nil && n.URL != "" {
-		n.URL = r.Page(c.Machine, n.URL)
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -112,13 +102,6 @@ func (r *Router) Claim(id int64) bool {
 	return false
 }
 
-// Listeners is how many plugins are waiting for news right now.
-func (r *Router) Listeners() int {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return len(r.subs)
-}
-
 // Latest is the ID of the newest news, where a new listener starts.
 func (r *Router) Latest() int64 {
 	r.mu.Lock()
@@ -168,7 +151,7 @@ func line(c control.WorkCard) string {
 	if c.Project != "" && !strings.Contains(strings.ToLower(head), strings.ToLower(c.Project)) {
 		head = c.Project + ": " + head
 	}
-	if c.VerifyStatus == "fail" && c.CycleID == "" {
+	if c.VerifyStatus == "fail" {
 		head += " Its checks are failing."
 	}
 	if q := strings.TrimSpace(c.Question); q != "" && !strings.Contains(head, q) {

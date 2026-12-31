@@ -24,7 +24,7 @@ func init() {
 	os.Exit(0)
 }
 
-// A failed turn must never pass for finished work: a Cycle would verify it.
+// A failed turn must never pass for finished work: the user would be told it is done.
 func TestFailedTurnIsAnError(t *testing.T) {
 	exe, err := os.Executable()
 	if err != nil {

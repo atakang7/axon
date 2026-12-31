@@ -56,8 +56,6 @@ func Run(args []string, h Hooks) error {
 			return uninstallEnv()
 		case "offer":
 			return offerEnv(args[1:])
-		case "phone":
-			return phoneCmd(args[1:])
 		case "decline":
 			return declineEnv()
 		}
@@ -85,8 +83,8 @@ func Run(args []string, h Hooks) error {
 	if h.WorkerFactory != nil {
 		workers = h.WorkerFactory(opts.folder)
 	}
-	mgr, cycles := newEnvControl(opts, workers, envStateDir())
-	work := feedback.Mesh{Manager: mgr, Quiet: cycles.Owns}
+	mgr := newEnvControl(opts, workers, envStateDir())
+	work := feedback.Mesh{Manager: mgr}
 	router := feedback.New(work)
 	var timerPath string
 	if dir := envStateDir(); dir != "" {
@@ -101,21 +99,16 @@ func Run(args []string, h Hooks) error {
 		MountDir: opts.mountDir,
 		Token:    axon.String("AXON_ENVD_TOKEN"),
 		Control:  mgr,
-		Cycles:   cycles,
 		Feedback: router,
 		Dossier:  dossierHandler(persona.LoadDossier(voice.Dir())),
 		Desktop:  desk.HasDesktop(),
 		Timers:   timers,
 		PIDAlive: proctree.PIDAlive,
 	}
-	sites := previewSites(d, mgr, router, opts.listen)
-	defer sites.Close()
-	d.Preview, router.Page = sites, sites.Open
 	go timers.Run(ctx)
 	go work.Follow(ctx, router)
-	go newPhone(mgr, router).Run(ctx)
 	ctx, swapped := KeepUpdated(ctx, h.Version, h.CheckUpdate, func() int64 {
-		return d.Busy() + int64(workingAgents(mgr)+cycles.Running())
+		return d.Busy() + int64(workingAgents(mgr))
 	})
 	fmt.Fprintf(os.Stderr, "axon env %q %s on %s, folder %s\n", d.Name, h.Version, opts.listen, d.Folder)
 	if err := env.Serve(ctx, d, opts.listen); err != nil {
@@ -188,7 +181,7 @@ func parseEnvFlags(args []string) (envFlags, error) {
 		return o, err
 	}
 	if fs.NArg() > 0 {
-		return o, fmt.Errorf("axon env: unexpected %q; subcommands are install, uninstall, phone, offer and decline", fs.Arg(0))
+		return o, fmt.Errorf("axon env: unexpected %q; subcommands are install, uninstall, offer and decline", fs.Arg(0))
 	}
 	return o, nil
 }

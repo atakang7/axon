@@ -38,8 +38,8 @@ type Artifact struct {
 }
 
 // WorkCard is the standardized output contract every Axon agent uses to report
-// milestones, screenshots, previews, or decisions to ANY surface (Voice, Web
-// Board, VS Code, mobile, Telegram/Discord).
+// milestones, screenshots, previews, or decisions to ANY surface (Voice,
+// VS Code).
 type WorkCard struct {
 	ID           string     `json:"id"`
 	AgentID      string     `json:"agent_id,omitempty"`
@@ -60,7 +60,6 @@ type WorkCard struct {
 	Question     string     `json:"question,omitempty"`
 	Status       CardStatus `json:"status"`
 	Reply        string     `json:"reply,omitempty"`
-	CycleID      string     `json:"cycle_id,omitempty"`
 	CreatedAt    time.Time  `json:"created_at"`
 	ResolvedAt   *time.Time `json:"resolved_at,omitempty"`
 }
@@ -79,7 +78,7 @@ const (
 )
 
 // PublishCard stores a WorkCard and broadcasts EventCardPublished over SSE so
-// every attached surface (Voice, /board, VS Code) sees it immediately.
+// every attached surface (Voice, VS Code) sees it immediately.
 func (m *Manager) PublishCard(_ context.Context, card WorkCard) (WorkCard, error) {
 	if strings.TrimSpace(card.Headline) == "" {
 		return WorkCard{}, ErrNoHeadline

@@ -9,7 +9,7 @@ import (
 // The daemon and its client know neither the agent nor axon voice: what they
 // need of either is handed in by the command that starts them.
 func TestTheDaemonDoesNotKnowTheAgentOrVoice(t *testing.T) {
-	for _, dir := range []string{".", "client", "mirror", "node", "roster", "control", "cycle", "feedback", "fleet"} {
+	for _, dir := range []string{".", "client", "mirror", "node", "roster", "control", "feedback", "fleet"} {
 		pkg, err := build.ImportDir(dir, 0)
 		if err != nil {
 			t.Fatal(err)

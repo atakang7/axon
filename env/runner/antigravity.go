@@ -18,7 +18,7 @@ import (
 
 // AntigravityDriver connects directly to the local Antigravity Language Server's
 // Connect HTTP+JSON ConversationService (`product.v1.ConversationService`),
-// allowing Axon Cycles, Voice, and Control Center to start and monitor local
+// allowing Axon Voice to start and monitor local
 // Antigravity agent conversations seamlessly.
 type AntigravityDriver struct {
 	Address      string // host:port (defaults to $ANTIGRAVITY_LS_ADDRESS)

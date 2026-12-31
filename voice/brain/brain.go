@@ -28,7 +28,7 @@ type StreamModel interface {
 //   - CompanionMemory + Persona (exact voice, tone, emotional wave, hot window)
 //   - persona.Engine            (evergreen UserDossier, EpisodicJournal, ProjectMap)
 //   - desk.Toolset              (direct PC audio/WASAPI peak, windows, Chrome media, vision, timers, web)
-//   - fleet.Coordinator         (multi-machine Axon workers, /board WorkCards, external code sessions)
+//   - fleet.Coordinator         (multi-machine Axon workers, WorkCards, external code sessions)
 type Brain struct {
 	Model   StreamModel
 	Memory  *CompanionMemory
@@ -105,7 +105,7 @@ func (b *Brain) Tools() []ToolSpec {
 		}
 	}
 
-	// 3. Fleet Workers, /board WorkCards & Code Sessions (internal/fleet)
+	// 3. Fleet Workers, WorkCards & Code Sessions (internal/fleet)
 	if b.Fleet != nil {
 		for _, f := range b.Fleet.Definitions() {
 			out = append(out, mk(f.Name, f.Description, f.Parameters))

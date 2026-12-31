@@ -23,7 +23,6 @@ func (m *Manager) EnablePersistence(st *state.Store) error {
 		m.seq.Store(snap.Seq)
 	}
 	m.focusedCardID = snap.FocusedCardID
-	m.cyclesRaw = snap.Cycles
 	if len(snap.Cards) > 0 {
 		var savedCards []WorkCard
 		if json.Unmarshal(snap.Cards, &savedCards) == nil {
@@ -88,7 +87,6 @@ func (m *Manager) persist() {
 		cards = append(cards, c)
 	}
 	focused := m.focusedCardID
-	cyclesRaw := append(json.RawMessage(nil), m.cyclesRaw...)
 	seq := m.seq.Load()
 	m.mu.RUnlock()
 
@@ -105,22 +103,6 @@ func (m *Manager) persist() {
 		FocusedCardID: focused,
 		Agents:        agentsJSON,
 		Cards:         cardsJSON,
-		Cycles:        cyclesRaw,
 		UpdatedAt:     time.Now(),
 	})
-}
-
-// SaveCyclesBlob persists external Cycle Engine state inside the same atomic snapshot.
-func (m *Manager) SaveCyclesBlob(raw json.RawMessage) {
-	m.mu.Lock()
-	m.cyclesRaw = append(json.RawMessage(nil), raw...)
-	m.mu.Unlock()
-	m.persist()
-}
-
-// LoadCyclesBlob returns any persisted Cycle Engine JSON snapshot.
-func (m *Manager) LoadCyclesBlob() json.RawMessage {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	return append(json.RawMessage(nil), m.cyclesRaw...)
 }

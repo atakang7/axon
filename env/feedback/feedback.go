@@ -5,7 +5,7 @@
 // finished piece of work. Words is what they say back, wherever they say it:
 // the Router works out which result is meant and passes the words on.
 //
-// Voice, the phone, the editor and the changed site are plugins on these two.
+// Voice and the editor are plugins on these two.
 // None of them knows about agents or cards, and the Router knows none of them.
 package feedback
 
@@ -83,10 +83,6 @@ var errNoWords = errors.New("nothing was said")
 
 // Router connects the user's words to the work, and the work's news to the user.
 type Router struct {
-	// Page gives a result's page the address the user should open. Optional;
-	// set it before use.
-	Page func(machine, live string) string
-
 	work Work
 
 	mu      sync.Mutex

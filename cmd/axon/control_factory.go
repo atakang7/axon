@@ -18,7 +18,7 @@ import (
 )
 
 // controlAgentHandle adapts a live in-process *axon.Agent to control.WorkerHandle
-// so EnvDaemon's ControlPlane (/v1/agents, /board, SSE) owns the full lifecycle,
+// so EnvDaemon's ControlPlane (/v1/agents, SSE) owns the full lifecycle,
 // real-time tool progress, instant steering/interrupts, and clean shutdown.
 type controlAgentHandle struct {
 	agent      *axon.Agent
@@ -107,7 +107,7 @@ func newControlWorkerFactory(baseFolder string) control.WorkerFactory {
 		h := &controlAgentHandle{}
 
 		cfg.SystemPrompt += whereHint() + fmt.Sprintf(
-			"\n\n[WorkCard Protocol] When you finish a milestone, have a screenshot/preview URL to show, or need a decision from the user, POST a WorkCard to http://%s/v1/cards as JSON: {\"agent_id\":%q,\"project\":%q,\"kind\":\"review|decision|done|error\",\"headline\":\"...\",\"summary\":\"...\",\"artifacts\":[{\"type\":\"image|url|file\",\"path\":\"...\",\"href\":\"...\",\"caption\":\"...\"}],\"question\":\"...\"}. It immediately appears on the user's live /board and notifies Voice.",
+			"\n\n[WorkCard Protocol] When you finish a milestone, have a screenshot/preview URL to show, or need a decision from the user, POST a WorkCard to http://%s/v1/cards as JSON: {\"agent_id\":%q,\"project\":%q,\"kind\":\"review|decision|done|error\",\"headline\":\"...\",\"summary\":\"...\",\"artifacts\":[{\"type\":\"image|url|file\",\"path\":\"...\",\"href\":\"...\",\"caption\":\"...\"}],\"question\":\"...\"}. It reaches the user at once, through Voice and their editor.",
 			client.LocalAddr(), spec.Name, spec.Project,
 		)
 

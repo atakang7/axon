@@ -32,21 +32,11 @@ func TestE2E_DurableStateCrashReloadAndSessionRehydration(t *testing.T) {
 	}
 	_ = prompts
 
-	// Boot 1: Spawn a Claude runner, automatically generate a ProofHook card, focus it, then simulate reboot.
+	// Boot 1: Spawn a Claude runner, get the card of its finished turn, focus it, then simulate reboot.
 	mgr1 := NewManager("zperson", factory)
 	if err := mgr1.EnablePersistence(st); err != nil {
 		t.Fatal(err)
 	}
-	mgr1.SetProofHook(func(_ context.Context, ag AgentState, _, reply string) *WorkCard {
-		return &WorkCard{
-			Kind:         CardReview,
-			Headline:     "Auto-packaged Proof Block for " + ag.Name,
-			Summary:      reply,
-			VerifyStatus: "pass",
-			LiveURL:      "http://127.0.0.1:4322",
-		}
-	})
-
 	ctx := context.Background()
 	evs1, _ := mgr1.Subscribe(ctx)
 	ag, err := mgr1.Spawn(ctx, SpawnSpec{
@@ -59,7 +49,7 @@ func TestE2E_DurableStateCrashReloadAndSessionRehydration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Wait for ProofHook card_published!
+	// Wait for the finished turn's card.
 	evCard := waitForEvent(t, evs1, func(e FleetEvent) bool { return e.Kind == EventCardPublished }, 2*time.Second)
 	mgr1.SetFocusedCard(evCard.Detail)
 
@@ -83,7 +73,7 @@ func TestE2E_DurableStateCrashReloadAndSessionRehydration(t *testing.T) {
 
 	// 1. Saved WorkCards, FocusedCard, Timeline, and dormant AgentState all survived reboot!
 	cards, _ := mgr2.ListCards(ctx, true)
-	if len(cards) != 1 || cards[0].Runner != "claude" || cards[0].LiveURL != "http://127.0.0.1:4322" {
+	if len(cards) != 1 || cards[0].Runner != "claude" || cards[0].Cwd != stateDir {
 		t.Fatalf("reloaded cards mismatch: %+v", cards)
 	}
 	fc, ok := mgr2.FocusedCard()

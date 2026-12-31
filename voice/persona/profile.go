@@ -82,7 +82,7 @@ func LoadDossier(dir string) *UserDossier {
 	return d
 }
 
-// reloadLocked takes in what another process saved: voice and Control Center
+// reloadLocked takes in what another process saved: voice and the daemon
 // both edit this file, and neither may undo the other. A file that does not
 // parse is left out, so what is in memory stays.
 func (d *UserDossier) reloadLocked() {

@@ -9,8 +9,7 @@ import (
 	"strings"
 )
 
-// What Control Center (/board) needs beyond agents, cards and cycles: the
-// projects on this machine and what axon voice knows about the user.
+// What the daemon tells beyond agents and cards: the projects on this machine and what axon voice knows about the user.
 
 // sameSite tells the user's own clients from a website open in their browser.
 // This machine and the tailnet are trusted by address, and a browser shares

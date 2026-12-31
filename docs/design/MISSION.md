@@ -45,7 +45,7 @@ processes, login start and voice. What no real machine has confirmed is listed
 as unproven.
 
 **Software layer.** Every feature Axon declares does what it says: commands,
-tools, API routes, the board, voice, memory, cycles, the mesh, the extensions.
+tools, API routes, voice, memory, the mesh, the extensions.
 A declared feature with no test is a gap.
 
 **User layer.** Real use cases, start to finish, work as designed and without
@@ -159,6 +159,7 @@ Newest first: what was tried, what broke, what changed.
   removing one changes nothing else. Whoever tells the news first claims it, so
   it is told once. The page plugin was tried in a browser; the phone only
   against a fake Telegram, the editor only against a fake VS Code.
+  (The phone, the page plugin, the /board page, cycles and proof were removed later.)
 - Voice and phone now share one conversation. Before, two programs writing
   `memory.json` would have erased each other's turns.
 - A quick command that ran out of time was reported as a normal failure with
