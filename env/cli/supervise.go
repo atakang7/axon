@@ -18,7 +18,7 @@ import (
 	"os/signal"
 	"time"
 
-	axon "github.com/atakang7/axon/v2/runtime"
+	"github.com/atakang7/axon/v2/env/client"
 )
 
 const (
@@ -33,7 +33,7 @@ func superviseEnv() error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	status := "http://" + axon.LocalEnvAddr() + "/status"
+	status := "http://" + client.LocalAddr() + "/status"
 	for ctx.Err() == nil {
 		// A daemon left over from an earlier supervisor still serves: leave
 		// it be, and take over once it dies.

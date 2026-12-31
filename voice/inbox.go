@@ -9,8 +9,7 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/internal/atomicfile"
-
-	axon "github.com/atakang7/axon/v2/runtime"
+	"github.com/atakang7/axon/v2/internal/datadir"
 )
 
 // Axon Voice inbox: every axon UI bridge announces itself in voiceDir() as
@@ -33,7 +32,7 @@ type Request struct {
 }
 
 // Dir returns the directory holding voice presence, inbox, memory, and logs.
-func Dir() string { return filepath.Join(filepath.Dir(axon.EnvPath()), "voice") }
+func Dir() string { return datadir.Voice() }
 
 // Path returns the path for a process-scoped file under Dir().
 func Path(pid int, suffix string) string {

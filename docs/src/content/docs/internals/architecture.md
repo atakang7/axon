@@ -13,7 +13,7 @@ runtime/
 ├── setup.go loop.go agent.go         New/Close/Reset, the turn loop
 ├── model_call.go client*.go openrouter.go hedge.go free_first.go   asking the model, over HTTP
 ├── tool_call.go tool_guards.go tool_nudges.go judge_budget.go      running a tool, and when not to
-├── handler.go agent_telemetry.go     events
+├── handler.go activity.go            events, and what the agent is doing
 ├── settings.go provider_routes.go context_limits.go load.go        axon.yaml, .env, defaults, limits
 ├── policy.go meter.go budget.go      what a run may use and spend
 │
@@ -28,7 +28,7 @@ runtime/
 ├── bg.go shell_state.go process_*.go shells and process groups
 ├── screenshot_tool.go view_image_tool.go images.go   pictures
 ├── mcp.go                            MCP subprocess client
-└── env*.go                           tools on other machines
+└── env_tools.go                      tools on other machines
 ```
 
 Code the runtime uses but embedders do not import lives in `internal/`:
@@ -47,7 +47,8 @@ internal/
 ```
 
 The rest of the repository is built on the runtime: `coding/` (terminal UI), `env/` (environment daemon),
-`voice/`, `cmd/`, and `extension/` (VS Code).
+`voice/`, `cmd/`, and `extension/` (VS Code). `env/client` finds the daemons and speaks their protocol; `env/presence`
+shows a running agent to them. Neither the daemon nor its client imports the runtime or `voice/`.
 
 ## Type relationships
 

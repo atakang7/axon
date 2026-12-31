@@ -1,6 +1,6 @@
-package axon
+package client
 
-// env_mirror.go: client-side workspace mirroring around remote env_exec calls.
+// mirror.go: client-side workspace mirroring around remote env_exec calls.
 
 import (
 	"bytes"

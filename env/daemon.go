@@ -21,6 +21,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/atakang7/axon/v2/env/client"
 	"github.com/atakang7/axon/v2/env/control"
 	"github.com/atakang7/axon/v2/env/cycle"
 	"github.com/atakang7/axon/v2/env/feedback"
@@ -29,9 +30,6 @@ import (
 	"github.com/atakang7/axon/v2/env/roster"
 	"github.com/atakang7/axon/v2/internal/proctree"
 	"github.com/atakang7/axon/v2/plug/tailscale"
-	axon "github.com/atakang7/axon/v2/runtime"
-	"github.com/atakang7/axon/v2/voice/desk"
-	"github.com/atakang7/axon/v2/voice/persona"
 )
 
 // envSeenFor is how long a daemon that checked in stays listed.
@@ -46,6 +44,8 @@ type Daemon struct {
 	Token    string // lets callers outside this machine and the tailnet in
 	Folder   string // the folder this machine offers; commands run here by default
 	MountDir string // where other machines' shares are mounted; default ~/axon-share
+	// Desktop says someone could be sitting at this machine.
+	Desktop bool
 	// VoiceDir overrides where local Axon agent presence/inbox files live.
 	VoiceDir string
 	// PIDAlive, if set, drops cards of agents that ended without saying so.
@@ -63,7 +63,7 @@ type Daemon struct {
 	Preview http.Handler
 	// Dossier serves /v1/dossier, what axon voice knows about the user, when
 	// non-nil.
-	Dossier *persona.UserDossier
+	Dossier http.Handler
 	// Timers serves /v1/timers, durable wall-clock timers kept by the daemon,
 	// when non-nil.
 	Timers http.Handler
@@ -84,14 +84,14 @@ func (d *Daemon) Busy() int64 { return d.running.Load() }
 
 var envProbes = []string{"git", "go", "node", "python", "python3", "docker", "nvidia-smi", "rg"}
 
-func (d *Daemon) status() axon.EnvStatus {
+func (d *Daemon) status() client.Status {
 	var has []string
 	for _, p := range envProbes {
 		if _, err := exec.LookPath(p); err == nil {
 			has = append(has, p)
 		}
 	}
-	if desk.HasDesktop() {
+	if d.Desktop {
 		has = append(has, "desktop")
 	}
 	d.mu.Lock()
@@ -105,30 +105,30 @@ func (d *Daemon) status() axon.EnvStatus {
 		}
 	}
 	sort.Strings(seen)
-	return axon.EnvStatus{Name: d.Name, OS: runtime.GOOS, Arch: runtime.GOARCH, Has: has, Folder: d.Folder, Mount: d.mount, Share: d.share, Seen: seen}
+	return client.Status{Name: d.Name, OS: runtime.GOOS, Arch: runtime.GOARCH, Has: has, Folder: d.Folder, Mount: d.mount, Share: d.share, Seen: seen}
 }
 
 // proveToken answers a caller that asks whether this daemon holds its token,
 // so it can tell this machine from a stranger before sending anything.
 func (d *Daemon) proveToken(w http.ResponseWriter, r *http.Request) {
-	challenge := r.Header.Get(axon.EnvChallengeHeader)
+	challenge := r.Header.Get(client.ChallengeHeader)
 	here, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr)
 	if d.Token == "" || challenge == "" || len(challenge) > 128 || !ok {
 		return
 	}
-	w.Header().Set(axon.EnvProofHeader, axon.EnvProof(d.Token, challenge, here.String()))
+	w.Header().Set(client.ProofHeader, client.Proof(d.Token, challenge, here.String()))
 }
 
 // noteCheckIn remembers a daemon that called /status with its port, so
 // machines that cannot see it themselves learn of it from here. Loopback
 // callers are left out: they are this machine.
 func (d *Daemon) noteCheckIn(r *http.Request) {
-	port, err := strconv.Atoi(r.Header.Get(axon.EnvCheckInHeader))
+	port, err := strconv.Atoi(r.Header.Get(client.CheckInHeader))
 	if err != nil || port <= 0 || port > 65535 {
 		return
 	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if ip := net.ParseIP(host); err != nil || ip == nil || ip.IsLoopback() || r.Header.Get(axon.EnvCheckInName) == d.Name {
+	if ip := net.ParseIP(host); err != nil || ip == nil || ip.IsLoopback() || r.Header.Get(client.CheckInNameHeader) == d.Name {
 		return
 	}
 	d.mu.Lock()
@@ -143,7 +143,7 @@ func (d *Daemon) noteCheckIn(r *http.Request) {
 // minutes, saying which port it listens on: they list it under seen, so a
 // machine that cannot find this one (a pod sees no LAN neighbours) still can.
 func (d *Daemon) checkIn(ctx context.Context, port int) {
-	e := &axon.Envs{Token: d.Token, CheckInPort: port, CheckInName: d.Name}
+	e := &client.Envs{Token: d.Token, CheckInPort: port, CheckInName: d.Name}
 	for {
 		e.Discover(ctx)
 		select {
@@ -195,9 +195,9 @@ func (d *Daemon) Handler() http.Handler {
 	}
 	mux.HandleFunc("GET /v1/projects", d.auth(d.handleProjects))
 	if d.Dossier != nil {
-		mux.HandleFunc("GET /v1/dossier", d.auth(d.handleDossier))
-		mux.HandleFunc("PUT /v1/dossier", d.auth(d.handleDossierPut))
-		mux.HandleFunc("DELETE /v1/dossier", d.auth(d.handleDossierDelete))
+		mux.HandleFunc("GET /v1/dossier", d.auth(d.Dossier.ServeHTTP))
+		mux.HandleFunc("PUT /v1/dossier", d.auth(d.Dossier.ServeHTTP))
+		mux.HandleFunc("DELETE /v1/dossier", d.auth(d.Dossier.ServeHTTP))
 	}
 	if d.Timers != nil {
 		mux.HandleFunc("/v1/timers", d.auth(d.Timers.ServeHTTP))
@@ -254,7 +254,7 @@ const envOutputCap = 64 << 10
 func (d *Daemon) handleExec(w http.ResponseWriter, r *http.Request) {
 	d.running.Add(1)
 	defer d.running.Add(-1)
-	var req axon.EnvExecReq
+	var req client.ExecReq
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.Command) == "" {
 		http.Error(w, "need command", http.StatusBadRequest)
 		return
@@ -312,7 +312,7 @@ func (d *Daemon) handleExec(w http.ResponseWriter, r *http.Request) {
 	if out.Truncated() {
 		text = "[…cut]\n" + text
 	}
-	writeJSON(w, axon.EnvExecResp{Output: text, Exit: code})
+	writeJSON(w, client.ExecResp{Output: text, Exit: code})
 }
 
 func shellCommand(ctx context.Context, command string) *exec.Cmd {

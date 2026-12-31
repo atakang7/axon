@@ -52,7 +52,7 @@ func parseLessons(reply string) []MemoryRecord {
 // how many were stored.
 func (a crew) learn(ctx context.Context) int {
 	name := a.brotherTool()
-	if a.memory == nil || name == "" || !a.session.verification().wrote {
+	if a.memory.store == nil || name == "" || !a.session.verification().wrote {
 		return 0
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
@@ -68,9 +68,9 @@ func (a crew) learn(ctx context.Context) int {
 	}
 	n := 0
 	for _, r := range parseLessons(res.Content) {
-		r.Scope, r.Source, r.Evidence = "project:"+a.memoryProject, "brother", "run lesson"
+		r.Scope, r.Source, r.Evidence = "project:"+a.memory.project, "brother", "run lesson"
 		r.Episodes = []string{"session:" + a.session.ID}
-		if _, err := a.memory.Add(ctx, r); err == nil {
+		if _, err := a.memory.store.Add(ctx, r); err == nil {
 			n++
 		}
 	}
@@ -156,7 +156,7 @@ func (s reviewLog) lastVerdict() (int, string) {
 // run as an episode. It returns the verdict.
 func (a crew) judgeOutcome(ctx context.Context) int {
 	v, text := a.reviews().lastVerdict()
-	if a.memory == nil || v == 0 {
+	if a.memory.store == nil || v == 0 {
 		return v
 	}
 	if c := a.settings.Review.Contract; c != "" {
@@ -165,7 +165,7 @@ func (a crew) judgeOutcome(ctx context.Context) int {
 			delta = -0.15
 		}
 		for _, id := range appliedMemory(filepath.Join(a.session.Cwd, c)) {
-			a.memory.Score(id, delta)
+			a.memory.store.Score(id, delta)
 		}
 	}
 	verdict := "PASSED"
@@ -179,9 +179,9 @@ func (a crew) judgeOutcome(ctx context.Context) int {
 			break
 		}
 	}
-	_, _ = a.memory.Add(ctx, MemoryRecord{
+	_, _ = a.memory.store.Add(ctx, MemoryRecord{
 		Kind: "verdict", Key: "run-" + time.Now().Format("20060102-1504"),
-		Scope: "project:" + a.memoryProject, Source: "judge", Evidence: "council verdict",
+		Scope: "project:" + a.memory.project, Source: "judge", Evidence: "council verdict",
 		Episodes: []string{"session:" + a.session.ID},
 		Text:     verdict + ": " + oneLine(task, 160) + " — judges: " + oneLine(text, 300),
 	})

@@ -57,28 +57,11 @@ func ConfigPath() string {
 		return path
 	}
 
-	return filepath.Join(configHome(), "axon", "axon.yaml")
+	return filepath.Join(datadir.Config(), "axon.yaml")
 }
 
-// EnvPath returns the credentials file: $AXON_ENV, else beside the config.
-//
-// It defaults next to axon.yaml rather than to the working directory so that
-// moving between projects cannot silently change which credentials are used.
-func EnvPath() string {
-	if path := String("AXON_ENV"); path != "" {
-		return path
-	}
-
-	return filepath.Join(configHome(), "axon", ".env")
-}
-
-func configHome() string {
-	if dir := String("XDG_CONFIG_HOME"); dir != "" {
-		return dir
-	}
-
-	return filepath.Join(datadir.Home(), ".config")
-}
+// EnvPath returns the credentials file; see datadir.Credentials.
+func EnvPath() string { return datadir.Credentials() }
 
 // ---------------------------------------------------------------------------
 // Loading

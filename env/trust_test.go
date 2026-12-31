@@ -10,9 +10,9 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/atakang7/axon/v2/env/client"
 	"github.com/atakang7/axon/v2/env/node"
 	"github.com/atakang7/axon/v2/plug/tailscale"
-	axon "github.com/atakang7/axon/v2/runtime"
 )
 
 // onTailnet is the daemon's own rule with a Tailscale that knows every address
@@ -63,7 +63,7 @@ func seenBy(t *testing.T, h http.Handler) (configured string) {
 	found.Start()
 	t.Cleanup(found.Close)
 	first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, axon.EnvStatus{Name: "first", Seen: []string{ln.Addr().String()}})
+		writeJSON(w, client.Status{Name: "first", Seen: []string{ln.Addr().String()}})
 	}))
 	t.Cleanup(first.Close)
 	return strings.TrimPrefix(first.URL, "http://")
@@ -77,10 +77,10 @@ func TestADiscoveredStrangerGetsNothing(t *testing.T) {
 		mu.Lock()
 		got = append(got, r.URL.Path+r.Header.Get("Authorization"))
 		mu.Unlock()
-		w.Header().Set(axon.EnvProofHeader, axon.EnvProof("wrong", r.Header.Get(axon.EnvChallengeHeader), "x"))
-		writeJSON(w, axon.EnvStatus{Name: "stranger"})
+		w.Header().Set(client.ProofHeader, client.Proof("wrong", r.Header.Get(client.ChallengeHeader), "x"))
+		writeJSON(w, client.Status{Name: "stranger"})
 	}))
-	e := &axon.Envs{Addrs: []string{addr}, Token: "t0k", Local: t.TempDir()}
+	e := &client.Envs{Addrs: []string{addr}, Token: "t0k", Local: t.TempDir()}
 	_, _, err := e.Exec(t.Context(), "stranger", "echo hi", "", 5)
 	if err == nil || !strings.Contains(err.Error(), "AXON_ENVD_TOKEN") || !strings.Contains(err.Error(), "AXON_ENVS") {
 		t.Fatalf("err = %v", err)
@@ -101,7 +101,7 @@ func TestADiscoveredStrangerGetsNothing(t *testing.T) {
 func TestADiscoveredDaemonWithTheTokenWorks(t *testing.T) {
 	t.Setenv("AXON_ENV_NEIGHBOURS", "off")
 	d := &Daemon{Name: "lab", Token: "t0k", Folder: t.TempDir(), Authenticator: onTailnet("t0k")}
-	e := &axon.Envs{Addrs: []string{seenBy(t, d.Handler())}, Token: "t0k"}
+	e := &client.Envs{Addrs: []string{seenBy(t, d.Handler())}, Token: "t0k"}
 	out, code, err := e.Exec(t.Context(), "lab", "echo hi", "", 20)
 	if err != nil || code != 0 || !strings.Contains(out, "hi") {
 		t.Fatalf("(%q, %d, %v)", out, code, err)
@@ -122,10 +122,10 @@ func TestARelayedProofIsNotAccepted(t *testing.T) {
 			return
 		}
 		resp.Body.Close()
-		w.Header().Set(axon.EnvProofHeader, resp.Header.Get(axon.EnvProofHeader))
-		writeJSON(w, axon.EnvStatus{Name: "relay"})
+		w.Header().Set(client.ProofHeader, resp.Header.Get(client.ProofHeader))
+		writeJSON(w, client.Status{Name: "relay"})
 	}))
-	for _, st := range (&axon.Envs{Addrs: []string{addr}, Token: "t0k"}).Discover(t.Context()) {
+	for _, st := range (&client.Envs{Addrs: []string{addr}, Token: "t0k"}).Discover(t.Context()) {
 		if st.Name == "relay" && st.Trusted() {
 			t.Fatal("a relayed proof was accepted")
 		}

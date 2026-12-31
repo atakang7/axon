@@ -10,9 +10,14 @@ import (
 
 	"github.com/atakang7/axon/v2/coding/browser"
 	"github.com/atakang7/axon/v2/coding/config"
+	"github.com/atakang7/axon/v2/env/client"
+	"github.com/atakang7/axon/v2/env/presence"
 	"github.com/atakang7/axon/v2/plug/tailscale"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
+
+// announce makes one agent visible to the user's other machines.
+var announce = presence.Announce
 
 // newAgent constructs the runtime. Every mode goes through here so they cannot
 // drift into configuring the agent differently; what legitimately differs
@@ -29,6 +34,7 @@ func newAgent(l launch, onEvent func(context.Context, axon.Event), maxIterations
 		MCPServers:    servers,
 		TrustPeer:     tailscale.IsPeer,
 		OnEvent:       onEvent,
+		OnActivity:    announce(),
 		Settings:      l.settings,
 		Pruner:        l.side.pruner,
 		Explorers:     l.side.explorers,
@@ -99,9 +105,9 @@ func whereHint() string {
 	wd, _ := os.Getwd()
 	ctx, cancel := context.WithTimeout(context.Background(), 600*time.Millisecond)
 	defer cancel()
-	var self axon.EnvStatus
-	var others []axon.EnvStatus
-	if e := axon.FindEnvs(ctx, wd); e != nil {
+	var self client.Status
+	var others []client.Status
+	if e := client.Find(ctx, wd); e != nil {
 		e.TrustPeer = tailscale.IsPeer
 		if st, ok := e.Self(ctx); ok {
 			self, host = st, st.Name

@@ -75,10 +75,14 @@ type Config struct {
 
 	OnEvent func(ctx context.Context, e Event)
 
+	// OnActivity, when set, hears what the agent is doing whenever that
+	// changes, for showing it outside this process. Calls never overlap.
+	OnActivity func(Activity)
+
 	MCPServers []MCPServer
 
 	// TrustPeer reports whether the private network vouches for a machine that
-	// env_exec only discovered. See Envs.TrustPeer.
+	// env_exec only discovered. See client.Envs.TrustPeer.
 	TrustPeer func(ctx context.Context, addr string) bool
 
 	Settings Settings

@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/env/roster"
-	axon "github.com/atakang7/axon/v2/runtime"
+	"github.com/atakang7/axon/v2/internal/datadir"
 )
 
 const agentTelemetryTTL = 60 * time.Second
@@ -20,7 +20,7 @@ const agentTelemetryTTL = 60 * time.Second
 func (d *Daemon) voiceStore() *roster.LocalStore {
 	dir := d.VoiceDir
 	if dir == "" {
-		dir = filepath.Join(filepath.Dir(axon.EnvPath()), "voice")
+		dir = datadir.Voice()
 	}
 	return &roster.LocalStore{
 		Dir:      dir,

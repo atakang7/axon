@@ -1,8 +1,7 @@
-package axon
-
-// env.go: lightweight HTTP client for environment daemons (`axon env`, implemented
-// in package github.com/atakang7/axon/v2/env). The runtime only discovers daemons
-// and exposes env_* tools when one answers; it never imports the daemon server.
+// Package client finds environment daemons (`axon env`, implemented in package
+// env) and talks to them. It also holds what both sides say on the wire, so
+// neither the daemon nor the agent has to import the other.
+package client
 
 import (
 	"bytes"
@@ -26,15 +25,15 @@ import (
 	"github.com/atakang7/axon/v2/env/mirror"
 )
 
-// EnvPort is the daemon's default port, next to the browser hub's 19335.
-const EnvPort = 19336
+// Port is the daemon's default port, next to the browser hub's 19335.
+const Port = 19336
 
-// LocalEnvAddr is where this machine's daemon answers: AXON_ENV_LISTEN, the
+// LocalAddr is where this machine's daemon answers: AXON_ENV_LISTEN, the
 // address the daemon was told to listen on, or the default port.
-func LocalEnvAddr() string {
-	host, port, err := net.SplitHostPort(String("AXON_ENV_LISTEN"))
+func LocalAddr() string {
+	host, port, err := net.SplitHostPort(setting("AXON_ENV_LISTEN"))
 	if err != nil || port == "" {
-		return net.JoinHostPort("127.0.0.1", strconv.Itoa(EnvPort))
+		return net.JoinHostPort("127.0.0.1", strconv.Itoa(Port))
 	}
 	if ip := net.ParseIP(host); host == "" || (ip != nil && ip.IsUnspecified()) {
 		host = "127.0.0.1"
@@ -42,8 +41,10 @@ func LocalEnvAddr() string {
 	return net.JoinHostPort(host, port)
 }
 
-// EnvStatus is what a daemon says about itself.
-type EnvStatus struct {
+func setting(key string) string { return strings.TrimSpace(os.Getenv(key)) }
+
+// Status is what a daemon says about itself.
+type Status struct {
 	Name   string   `json:"name"`
 	OS     string   `json:"os"`
 	Arch   string   `json:"arch"`
@@ -57,24 +58,24 @@ type EnvStatus struct {
 	trusted bool // set by the client: see Trusted
 }
 
-// EnvCheckInHeader marks a /status call from another daemon; its value is the
+// CheckInHeader marks a /status call from another daemon; its value is the
 // port that daemon listens on, so the one called can list it under seen.
-const EnvCheckInHeader = "X-Axon-Env-Port"
+const CheckInHeader = "X-Axon-Env-Port"
 
-// EnvCheckInName carries the caller's name, so a daemon reaching itself
+// CheckInNameHeader carries the caller's name, so a daemon reaching itself
 // through one of its own addresses does not list itself.
-const EnvCheckInName = "X-Axon-Env-Name"
+const CheckInNameHeader = "X-Axon-Env-Name"
 
-// EnvExecReq is the JSON request body for POST /exec on an environment daemon.
-type EnvExecReq struct {
+// ExecReq is the JSON request body for POST /exec on an environment daemon.
+type ExecReq struct {
 	Command   string `json:"command"`
 	Dir       string `json:"dir,omitempty"` // relative to the mounted share; absolute is used as is
 	Timeout   int    `json:"timeout,omitempty"`
 	Workspace string `json:"workspace,omitempty"` // runs the command in that project's copy on this machine
 }
 
-// EnvExecResp is the JSON response body for POST /exec on an environment daemon.
-type EnvExecResp struct {
+// ExecResp is the JSON response body for POST /exec on an environment daemon.
+type ExecResp struct {
 	Output string `json:"output"`
 	Exit   int    `json:"exit"`
 }
@@ -95,10 +96,9 @@ type Envs struct {
 	CheckInPort int    // set by a daemon: sent with /status so the one called lists it under seen
 	CheckInName string // and its name, so it is not listed by itself
 	http        *http.Client
-	jobs        envJobs
 
 	foundMu sync.Mutex
-	found   []EnvStatus // last Discover, reused by find for envFoundFor
+	found   []Status // last Discover, reused by find for foundFor
 	foundAt time.Time
 }
 
@@ -110,17 +110,17 @@ func (e *Envs) client() *http.Client {
 }
 
 // Discover returns every daemon that answers: this machine's first, then the
-// configured ones, then the network neighbours on EnvPort. A machine reached
+// configured ones, then the network neighbours on Port. A machine reached
 // at several addresses is listed once, under the earliest it can be trusted at.
 //
 // Daemons list the daemons that checked in with them under seen; those are
 // probed too, one hop, so a machine that cannot see another on its own
 // network (a pod) still finds it through a daemon that can.
-func (e *Envs) Discover(ctx context.Context) []EnvStatus {
-	addrs := []string{LocalEnvAddr()}
+func (e *Envs) Discover(ctx context.Context) []Status {
+	addrs := []string{LocalAddr()}
 	addrs = append(addrs, e.Addrs...)
 	for _, ip := range neighbourIPs(ctx) {
-		addrs = append(addrs, net.JoinHostPort(ip, fmt.Sprint(EnvPort)))
+		addrs = append(addrs, net.JoinHostPort(ip, fmt.Sprint(Port)))
 	}
 	found := e.probe(ctx, addrs)
 	asked := map[string]bool{}
@@ -144,10 +144,10 @@ func (e *Envs) Discover(ctx context.Context) []EnvStatus {
 
 // probe asks each address for /status once, in parallel, and keeps the
 // daemons that answer, in address order.
-func (e *Envs) probe(ctx context.Context, addrs []string) []EnvStatus {
+func (e *Envs) probe(ctx context.Context, addrs []string) []Status {
 	var (
 		mu    sync.Mutex
-		found = map[string]EnvStatus{}
+		found = map[string]Status{}
 		order = map[string]int{}
 		wg    sync.WaitGroup
 	)
@@ -161,8 +161,8 @@ func (e *Envs) probe(ctx context.Context, addrs []string) []EnvStatus {
 			defer wg.Done()
 			req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+addr+"/status", nil)
 			if e.CheckInPort > 0 {
-				req.Header.Set(EnvCheckInHeader, strconv.Itoa(e.CheckInPort))
-				req.Header.Set(EnvCheckInName, e.CheckInName)
+				req.Header.Set(CheckInHeader, strconv.Itoa(e.CheckInPort))
+				req.Header.Set(CheckInNameHeader, e.CheckInName)
 			}
 			req, proven := e.challenge(req)
 			resp, err := probe.Do(req)
@@ -170,7 +170,7 @@ func (e *Envs) probe(ctx context.Context, addrs []string) []EnvStatus {
 				return
 			}
 			defer resp.Body.Close()
-			var st EnvStatus
+			var st Status
 			if resp.StatusCode != http.StatusOK || json.NewDecoder(resp.Body).Decode(&st) != nil || st.Name == "" {
 				return
 			}
@@ -188,7 +188,7 @@ func (e *Envs) probe(ctx context.Context, addrs []string) []EnvStatus {
 	}
 	wg.Wait()
 
-	out := make([]EnvStatus, 0, len(found))
+	out := make([]Status, 0, len(found))
 	for _, st := range found {
 		out = append(out, st)
 	}
@@ -196,15 +196,15 @@ func (e *Envs) probe(ctx context.Context, addrs []string) []EnvStatus {
 	return out
 }
 
-// envFoundFor is how long find trusts the last Discover. Probing the
+// foundFor is how long find trusts the last Discover. Probing the
 // network costs most of a second; doing it on every command adds up.
-const envFoundFor = time.Minute
+const foundFor = time.Minute
 
-func (e *Envs) find(ctx context.Context, name string) (EnvStatus, error) {
+func (e *Envs) find(ctx context.Context, name string) (Status, error) {
 	e.foundMu.Lock()
 	recent, at := e.found, e.foundAt
 	e.foundMu.Unlock()
-	if time.Since(at) < envFoundFor {
+	if time.Since(at) < foundFor {
 		for _, st := range recent {
 			if st.Name == name && st.trusted {
 				return st, nil
@@ -224,7 +224,7 @@ func (e *Envs) find(ctx context.Context, name string) (EnvStatus, error) {
 	for i, st := range all {
 		names[i] = st.Name
 	}
-	return EnvStatus{}, fmt.Errorf("no environment %q (found: %s)", name, strings.Join(names, ", "))
+	return Status{}, fmt.Errorf("no environment %q (found: %s)", name, strings.Join(names, ", "))
 }
 
 func (e *Envs) post(ctx context.Context, addr, path string, body any) (*http.Response, error) {
@@ -273,12 +273,12 @@ func (e *Envs) Exec(ctx context.Context, name, command, dir string, timeout int)
 			return "", 0, fmt.Errorf("copying the project to %s: %w", name, err)
 		}
 	}
-	resp, err := e.post(ctx, st.Addr, "/exec", EnvExecReq{Command: command, Dir: dir, Timeout: timeout, Workspace: ws})
+	resp, err := e.post(ctx, st.Addr, "/exec", ExecReq{Command: command, Dir: dir, Timeout: timeout, Workspace: ws})
 	if err != nil {
 		return "", 0, err
 	}
 	defer resp.Body.Close()
-	var r EnvExecResp
+	var r ExecResp
 	if err := json.NewDecoder(resp.Body).Decode(&r); err != nil {
 		return "", 0, err
 	}
@@ -363,82 +363,10 @@ func (e *Envs) Fetch(ctx context.Context, name, path, dest string) (int64, error
 	return n, err
 }
 
-// Tools are the agent's handles on the environments.
-func (e *Envs) Tools() []Tool {
-	return []Tool{
-		{
-			Name:        "env_list",
-			Description: "env_list() → other machines' daemons: name, OS, tools, command folder, shared mount",
-			Schema:      map[string]any{"type": "object"},
-			Fn: func(ctx context.Context, _ json.RawMessage) (string, error) {
-				all := e.Discover(ctx)
-				if len(all) == 0 {
-					return "no environments found (run `axon env` on a machine)", nil
-				}
-				var b strings.Builder
-				for _, st := range all {
-					fmt.Fprintf(&b, "%s  %s/%s  has: %s\n", st.Name, st.OS, st.Arch, strings.Join(st.Has, ","))
-				}
-				return b.String(), nil
-			},
-		},
-		e.execTool(),
-		e.outputTool(),
-		{
-			Name:        "env_put",
-			Description: "env_put(env, src, path) → copies a file to that machine, outside the shared workspace only (env_exec already sees the project files)",
-			Schema: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"env":  map[string]any{"type": "string"},
-					"src":  map[string]any{"type": "string", "description": "file in this workspace"},
-					"path": map[string]any{"type": "string", "description": "where to put it on that machine; relative = its command folder, ~ = its home"},
-				},
-				"required": []string{"env", "src", "path"},
-			},
-			Fn: func(ctx context.Context, args json.RawMessage) (string, error) {
-				var a struct{ Env, Src, Path string }
-				if err := json.Unmarshal(args, &a); err != nil {
-					return "", err
-				}
-				full, n, err := e.Put(ctx, a.Env, a.Src, a.Path)
-				if err != nil {
-					return "", err
-				}
-				return fmt.Sprintf("copied %d bytes to %s:%s", n, a.Env, full), nil
-			},
-		},
-		{
-			Name:        "env_fetch",
-			Description: "env_fetch(env, path, dest) → copies a file from outside that machine's shared workspace into this one (files env_exec writes in the project are already here)",
-			Schema: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"env":  map[string]any{"type": "string"},
-					"path": map[string]any{"type": "string", "description": "path on that machine; ~ is its home"},
-					"dest": map[string]any{"type": "string", "description": "where to put it in the workspace"},
-				},
-				"required": []string{"env", "path", "dest"},
-			},
-			Fn: func(ctx context.Context, args json.RawMessage) (string, error) {
-				var a struct{ Env, Path, Dest string }
-				if err := json.Unmarshal(args, &a); err != nil {
-					return "", err
-				}
-				n, err := e.Fetch(ctx, a.Env, a.Path, a.Dest)
-				if err != nil {
-					return "", err
-				}
-				return fmt.Sprintf("copied %d bytes from %s:%s to %s", n, a.Env, a.Path, a.Dest), nil
-			},
-		},
-	}
-}
-
 // neighbourIPs lists the IPv4 addresses this machine has recently talked to,
 // from the OS neighbour table. Nothing is scanned.
 func neighbourIPs(ctx context.Context) []string {
-	if strings.EqualFold(String("AXON_ENV_NEIGHBOURS"), "off") {
+	if strings.EqualFold(setting("AXON_ENV_NEIGHBOURS"), "off") {
 		return nil
 	}
 	var out []byte
@@ -474,7 +402,7 @@ func dedupe(in []string) []string {
 	return out
 }
 
-// FindEnvs returns the environments' handle when a daemon answers on this
+// Find returns the environments' handle when a daemon answers on this
 // machine or at an AXON_ENVS address, and nil when none does: then axon runs
 // its tools locally, as if environments did not exist. It never starts a
 // daemon; the environment does that. The probe is short, so an axon with no
@@ -486,13 +414,13 @@ func dedupe(in []string) []string {
 //	AXON_ENV_SHARE       this workspace's SMB share (//host/name), mounted by daemons that run commands
 //	AXON_ENV_SHARE_USER  credentials for it, when it needs them
 //	AXON_ENV_SHARE_PASS
-func FindEnvs(ctx context.Context, workdir string) *Envs {
-	addrs, ok := envAddrs()
+func Find(ctx context.Context, workdir string) *Envs {
+	addrs, ok := addrsToTry()
 	if !ok {
 		return nil
 	}
-	e := &Envs{Addrs: addrs[1:], Token: String("AXON_ENVD_TOKEN"), Share: String("AXON_ENV_SHARE"),
-		User: String("AXON_ENV_SHARE_USER"), Pass: String("AXON_ENV_SHARE_PASS"), Local: workdir}
+	e := &Envs{Addrs: addrs[1:], Token: setting("AXON_ENVD_TOKEN"), Share: setting("AXON_ENV_SHARE"),
+		User: setting("AXON_ENV_SHARE_USER"), Pass: setting("AXON_ENV_SHARE_PASS"), Local: workdir}
 
 	ctx, cancel := context.WithTimeout(ctx, 400*time.Millisecond)
 	defer cancel()
@@ -502,17 +430,17 @@ func FindEnvs(ctx context.Context, workdir string) *Envs {
 	return e
 }
 
-// EnvOffer finds daemons on other machines when this machine runs none: the
+// Offer finds daemons on other machines when this machine runs none: the
 // cue to offer installing one here, so the others can run commands on it.
 // Nil when this machine already has one, nobody else is around, or AXON_ENVS
 // is off. It reads the network neighbours, so it takes up to a second: call it
 // off the startup path.
-func EnvOffer(ctx context.Context) []EnvStatus {
-	addrs, ok := envAddrs()
+func Offer(ctx context.Context) []Status {
+	addrs, ok := addrsToTry()
 	if !ok {
 		return nil
 	}
-	e := &Envs{Addrs: addrs[1:], Token: String("AXON_ENVD_TOKEN")}
+	e := &Envs{Addrs: addrs[1:], Token: setting("AXON_ENVD_TOKEN")}
 	local, cancel := context.WithTimeout(ctx, 400*time.Millisecond)
 	defer cancel()
 	if len(e.probe(local, addrs[:1])) > 0 {
@@ -521,18 +449,18 @@ func EnvOffer(ctx context.Context) []EnvStatus {
 	return e.Discover(ctx)
 }
 
-// envAddrs is localhost's daemon first, then AXON_ENVS (host[:port], comma
+// addrsToTry is localhost's daemon first, then AXON_ENVS (host[:port], comma
 // separated). ok is false when AXON_ENVS is "off".
-func envAddrs() (addrs []string, ok bool) {
-	list := String("AXON_ENVS")
+func addrsToTry() (addrs []string, ok bool) {
+	list := setting("AXON_ENVS")
 	if strings.EqualFold(list, "off") {
 		return nil, false
 	}
-	addrs = []string{LocalEnvAddr()}
+	addrs = []string{LocalAddr()}
 	for _, a := range strings.Split(list, ",") {
 		if a = strings.TrimSpace(a); a != "" {
 			if _, _, err := net.SplitHostPort(a); err != nil {
-				a = net.JoinHostPort(a, fmt.Sprint(EnvPort))
+				a = net.JoinHostPort(a, fmt.Sprint(Port))
 			}
 			addrs = append(addrs, a)
 		}
@@ -542,12 +470,12 @@ func envAddrs() (addrs []string, ok bool) {
 
 // Near returns this machine's daemon and the trusted ones that checked in with
 // it, without looking around the network. None when no daemon runs here.
-func (e *Envs) Near(ctx context.Context) []EnvStatus {
+func (e *Envs) Near(ctx context.Context) []Status {
 	self, ok := e.Self(ctx)
 	if !ok {
 		return nil
 	}
-	var near []EnvStatus
+	var near []Status
 	for _, st := range e.probe(ctx, append([]string{self.Addr}, self.Seen...)) {
 		if st.Trusted() {
 			near = append(near, st)
@@ -557,10 +485,10 @@ func (e *Envs) Near(ctx context.Context) []EnvStatus {
 }
 
 // Self is the daemon on this machine, if one runs.
-func (e *Envs) Self(ctx context.Context) (EnvStatus, bool) {
-	got := e.probe(ctx, []string{LocalEnvAddr()})
+func (e *Envs) Self(ctx context.Context) (Status, bool) {
+	got := e.probe(ctx, []string{LocalAddr()})
 	if len(got) == 0 {
-		return EnvStatus{}, false
+		return Status{}, false
 	}
 	return got[0], true
 }

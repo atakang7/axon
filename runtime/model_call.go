@@ -61,6 +61,7 @@ func (a *Agent) recordUsage(ctx context.Context) Stream {
 			a.session.Requests++
 			a.session.Cost += cost
 			a.usageMu.Unlock()
+			a.usageActivity()
 			a.emit(ctx, Event{Kind: KindUsage, Usage: &UsageInfo{PromptTokens: prompt, CompletionTokens: completion, CachedTokens: cached, Cost: cost}})
 		},
 	}

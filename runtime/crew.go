@@ -190,7 +190,7 @@ func (a crew) endRun(ctx context.Context) {
 // surprises only: a missed expectation, an unverified change, or a long run.
 // A clean short run has nothing to teach.
 func (a crew) learnFromRun(ctx context.Context, calls int, unverified bool) {
-	if a.memory == nil {
+	if a.memory.store == nil {
 		return
 	}
 	a.judgeOutcome(ctx)

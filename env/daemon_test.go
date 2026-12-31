@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/atakang7/axon/v2/env/client"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
 
@@ -25,11 +26,11 @@ func TestEnvDaemonExecFetchAndAuth(t *testing.T) {
 	addr := strings.TrimPrefix(srv.URL, "http://")
 
 	local := t.TempDir()
-	e := &axon.Envs{Addrs: []string{addr}, Local: local}
+	e := &client.Envs{Addrs: []string{addr}, Local: local}
 	ctx := context.Background()
 
 	all := e.Discover(ctx) // a real daemon on the test machine may answer too
-	if !slices.ContainsFunc(all, func(st axon.EnvStatus) bool { return st.Name == "box" }) {
+	if !slices.ContainsFunc(all, func(st client.Status) bool { return st.Name == "box" }) {
 		t.Fatalf("discover: %+v", all)
 	}
 	out, code, err := e.Exec(ctx, "box", "echo hi", t.TempDir(), 10)
@@ -43,7 +44,7 @@ func TestEnvDaemonExecFetchAndAuth(t *testing.T) {
 	if got, _ := os.ReadFile(filepath.Join(local, "docs", "spec.txt")); err != nil || n != 5 || string(got) != "hello" {
 		t.Fatalf("fetch: %d %v %q", n, err, got)
 	}
-	tool := e.Tools()[1]
+	tool := axon.EnvTools(e)[1]
 	args, _ := json.Marshal(map[string]any{"env": "box", "command": "echo tool", "dir": t.TempDir()})
 	if res, err := tool.Fn(ctx, args); err != nil || !strings.Contains(res, "[box exit 0]") {
 		t.Fatalf("tool: %q %v", res, err)
@@ -85,9 +86,9 @@ func TestServeEnvSaysWhenPortTaken(t *testing.T) {
 	}
 }
 
-func TestFindEnvsOffSkipsTheProbe(t *testing.T) {
+func TestFindOffSkipsTheProbe(t *testing.T) {
 	t.Setenv("AXON_ENVS", "off")
-	if axon.FindEnvs(context.Background(), t.TempDir()) != nil {
+	if client.Find(context.Background(), t.TempDir()) != nil {
 		t.Fatal("AXON_ENVS=off still turned environments on")
 	}
 }
@@ -107,7 +108,7 @@ func TestDaemonsFindEachOtherThroughCheckIns(t *testing.T) {
 	// so stand in a tailnet caller.
 	req := httptest.NewRequest(http.MethodGet, "/status", nil)
 	req.RemoteAddr = "100.98.12.102:5555"
-	req.Header.Set(axon.EnvCheckInHeader, pcPort)
+	req.Header.Set(client.CheckInHeader, pcPort)
 	lab.Handler().ServeHTTP(httptest.NewRecorder(), req)
 
 	if got := lab.status().Seen; len(got) != 1 || got[0] != "100.98.12.102:"+pcPort {
@@ -117,7 +118,7 @@ func TestDaemonsFindEachOtherThroughCheckIns(t *testing.T) {
 	// A loopback check-in, or one with no port, is not listed.
 	req = httptest.NewRequest(http.MethodGet, "/status", nil)
 	req.RemoteAddr = "127.0.0.1:1"
-	req.Header.Set(axon.EnvCheckInHeader, pcPort)
+	req.Header.Set(client.CheckInHeader, pcPort)
 	lab.Handler().ServeHTTP(httptest.NewRecorder(), req)
 	if got := lab.status().Seen; len(got) != 1 {
 		t.Fatalf("loopback check-in listed: %v", got)
@@ -127,8 +128,8 @@ func TestDaemonsFindEachOtherThroughCheckIns(t *testing.T) {
 	lab.mu.Lock()
 	lab.seen = map[string]time.Time{strings.TrimPrefix(pcSrv.URL, "http://"): time.Now()}
 	lab.mu.Unlock()
-	all := (&axon.Envs{Addrs: []string{labAddr}}).Discover(context.Background())
-	if !slices.ContainsFunc(all, func(st axon.EnvStatus) bool { return st.Name == "pc" }) {
+	all := (&client.Envs{Addrs: []string{labAddr}}).Discover(context.Background())
+	if !slices.ContainsFunc(all, func(st client.Status) bool { return st.Name == "pc" }) {
 		t.Fatalf("pc not found through the lab: %+v", all)
 	}
 }

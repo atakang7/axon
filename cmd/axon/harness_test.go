@@ -17,6 +17,7 @@ import (
 	"time"
 
 	envcli "github.com/atakang7/axon/v2/env/cli"
+	axon "github.com/atakang7/axon/v2/runtime"
 	"github.com/atakang7/axon/v2/voice"
 )
 
@@ -41,6 +42,8 @@ func profileFor(out string, each time.Duration) {
 // With AXON_TEST_PIDS set it is axon itself, and leaves its process number in
 // that folder.
 func TestMain(m *testing.M) {
+	// Agents made by a test are nobody's to see.
+	announce = func() func(axon.Activity) { return nil }
 	if dir := os.Getenv("AXON_TEST_PIDS"); dir != "" {
 		_ = os.WriteFile(filepath.Join(dir, fmt.Sprint(os.Getpid())), []byte(os.Getenv(envcli.ChildEnv)), 0o600)
 		if os.Getenv("AXON_TEST_NO_CALL_LIMIT") != "" {

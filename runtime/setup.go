@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"github.com/atakang7/axon/v2/env/client"
 )
 
 // New constructs an Agent. Built-in tools are always present; cfg.Tools
@@ -45,13 +47,14 @@ func New(cfg Config) (*Agent, error) {
 	cfg.Tools = append(cfg.Tools, found...)
 
 	a := &Agent{
-		memoryProject:   filepath.Base(sess.Cwd),
+		memory:          memoryTrack{project: filepath.Base(sess.Cwd)},
 		model:           cfg.Model,
 		session:         sess,
 		shells:          shells,
 		limits:          limits,
 		prunerModel:     cfg.Pruner,
 		onEvent:         cfg.OnEvent,
+		onActivity:      cfg.OnActivity,
 		systemPrompt:    cfg.SystemPrompt,
 		excludeBuiltins: cfg.ExcludeBuiltins,
 		mcpClients:      mcpClients,
@@ -91,7 +94,7 @@ func New(cfg Config) (*Agent, error) {
 		PrunerOn: true,
 	}})
 
-	a.startTelemetry()
+	a.noteActivity()
 
 	return a, nil
 }
@@ -106,7 +109,7 @@ func startToolSources(servers []MCPServer, cwd string, trustPeer func(context.Co
 		err    error
 	}
 	starts := make([]started, len(servers))
-	var envs *Envs
+	var envs *client.Envs
 	var wg sync.WaitGroup
 	for i, server := range servers {
 		wg.Go(func() {
@@ -114,7 +117,7 @@ func startToolSources(servers []MCPServer, cwd string, trustPeer func(context.Co
 			starts[i] = started{c, t, err}
 		})
 	}
-	wg.Go(func() { envs = FindEnvs(context.Background(), cwd) })
+	wg.Go(func() { envs = client.Find(context.Background(), cwd) })
 	wg.Wait()
 
 	var clients []*mcpClient
@@ -136,7 +139,7 @@ func startToolSources(servers []MCPServer, cwd string, trustPeer func(context.Co
 	}
 	if envs != nil {
 		envs.TrustPeer = trustPeer
-		tools = append(tools, envs.Tools()...)
+		tools = append(tools, EnvTools(envs)...)
 	}
 	return clients, tools, nil
 }
@@ -249,7 +252,7 @@ func (a *Agent) rebindTools() {
 // Reset wipes the session and rebuilds the system prompt and tool set.
 // Background shells are killed.
 func (a *Agent) Reset() {
-	a.stopTelemetry()
+	a.endActivity()
 	a.shells.KillAll()
 	a.titleCh = nil
 
@@ -299,6 +302,7 @@ func (a *Agent) Cd(target string) (string, error) {
 	}
 
 	_ = a.session.Save()
+	a.noteActivity()
 
 	return a.session.Cwd, nil
 }
@@ -313,7 +317,7 @@ func (a *Agent) Close() error {
 		PrunerOn: true,
 	}})
 
-	a.stopTelemetry()
+	a.endActivity()
 	a.shells.KillAll()
 	for _, c := range a.mcpClients {
 		c.Close()

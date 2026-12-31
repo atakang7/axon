@@ -26,11 +26,12 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 	}
 
 	a.session.Turn++
-	a.noteTelemetryStepStart(userInput)
-	defer func() { a.noteTelemetryStepEnd("") }()
+	a.stepActivity(true, userInput)
+	defer a.stepActivity(false, userInput)
 	a.emit(ctx, Event{Kind: KindTurnStart})
 	a.crew().startRun()
 	a.nameSession(ctx, userInput)
+	a.noteActivity()
 	defer a.adoptModelTitle()
 
 	userInput = a.injectMemory(ctx, userInput)
@@ -92,6 +93,7 @@ func (a *Agent) adoptModelTitle() {
 		a.titleCh = nil
 		if t != "" && t != a.session.Title {
 			a.session.Title = t
+			a.noteActivity()
 			_ = a.session.Save()
 		}
 	default:

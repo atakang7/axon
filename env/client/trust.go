@@ -1,4 +1,4 @@
-package axon
+package client
 
 import (
 	"context"
@@ -16,17 +16,17 @@ import (
 // the token or project files it must be this machine, one the user configured,
 // a peer the private network vouches for, or prove it holds the same token.
 
-// EnvChallengeHeader carries a random value on /status. A daemon with a token
-// answers it in EnvProofHeader with EnvProof.
+// ChallengeHeader carries a random value on /status. A daemon with a token
+// answers it in ProofHeader with Proof.
 const (
-	EnvChallengeHeader = "X-Axon-Env-Challenge"
-	EnvProofHeader     = "X-Axon-Env-Proof"
+	ChallengeHeader = "X-Axon-Env-Challenge"
+	ProofHeader     = "X-Axon-Env-Proof"
 )
 
-// EnvProof shows that whoever answers at addr (the ip:port of its end of the
+// Proof shows that whoever answers at addr (the ip:port of its end of the
 // connection) holds token, without revealing it. The address is part of the
 // proof, so a machine in between cannot pass on another daemon's answer.
-func EnvProof(token, challenge, addr string) string {
+func Proof(token, challenge, addr string) string {
 	mac := hmac.New(sha256.New, []byte(token))
 	fmt.Fprintf(mac, "axon-env\n%s\n%s", challenge, addr)
 	return hex.EncodeToString(mac.Sum(nil))
@@ -38,19 +38,19 @@ func (e *Envs) challenge(req *http.Request) (*http.Request, func(*http.Response)
 		return req, func(*http.Response) bool { return false }
 	}
 	nonce := rand.Text()
-	req.Header.Set(EnvChallengeHeader, nonce)
+	req.Header.Set(ChallengeHeader, nonce)
 	var reached string
 	req = req.WithContext(httptrace.WithClientTrace(req.Context(), &httptrace.ClientTrace{
 		GotConn: func(c httptrace.GotConnInfo) { reached = c.Conn.RemoteAddr().String() },
 	}))
 	return req, func(resp *http.Response) bool {
-		return hmac.Equal([]byte(resp.Header.Get(EnvProofHeader)), []byte(EnvProof(e.Token, nonce, reached)))
+		return hmac.Equal([]byte(resp.Header.Get(ProofHeader)), []byte(Proof(e.Token, nonce, reached)))
 	}
 }
 
 // named reports whether addr is this machine or one the user configured.
 func (e *Envs) named(addr string) bool {
-	if addr == LocalEnvAddr() {
+	if addr == LocalAddr() {
 		return true
 	}
 	for _, a := range e.Addrs {
@@ -69,9 +69,9 @@ func (e *Envs) trusts(ctx context.Context, addr string, proven bool) bool {
 
 // Trusted reports whether st, as Discover returned it, may be given the token,
 // files or work.
-func (st EnvStatus) Trusted() bool { return st.trusted }
+func (st Status) Trusted() bool { return st.trusted }
 
-func (st EnvStatus) mustTrust() error {
+func (st Status) mustTrust() error {
 	if st.trusted {
 		return nil
 	}

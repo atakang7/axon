@@ -15,6 +15,7 @@ import (
 
 	"github.com/atakang7/axon/v2/coding/config"
 	"github.com/atakang7/axon/v2/env"
+	"github.com/atakang7/axon/v2/env/client"
 	"github.com/atakang7/axon/v2/env/control"
 	"github.com/atakang7/axon/v2/env/feedback"
 	"github.com/atakang7/axon/v2/internal/autostart"
@@ -102,7 +103,8 @@ func Run(args []string, h Hooks) error {
 		Control:  mgr,
 		Cycles:   cycles,
 		Feedback: router,
-		Dossier:  persona.LoadDossier(voice.Dir()),
+		Dossier:  dossierHandler(persona.LoadDossier(voice.Dir())),
+		Desktop:  desk.HasDesktop(),
 		Timers:   timers,
 		PIDAlive: proctree.PIDAlive,
 	}
@@ -191,7 +193,7 @@ func parseEnvFlags(args []string) (envFlags, error) {
 	return o, nil
 }
 
-func defaultEnvListen() string { return fmt.Sprintf("0.0.0.0:%d", axon.EnvPort) }
+func defaultEnvListen() string { return fmt.Sprintf("0.0.0.0:%d", client.Port) }
 
 func installEnv(args []string) error {
 	opts, err := parseEnvFlags(args)
@@ -225,8 +227,8 @@ func installEnvHere(opts envFlags) (string, error) {
 // other machines, and the folder an install here would offer. Empty when
 // there is nothing to offer.
 type Offer struct {
-	Others []axon.EnvStatus `json:"others,omitempty"`
-	Folder string           `json:"folder,omitempty"`
+	Others []client.Status `json:"others,omitempty"`
+	Folder string          `json:"folder,omitempty"`
 }
 
 type envOffer = Offer
@@ -239,7 +241,7 @@ func findEnvOffer(ctx context.Context) envOffer {
 	if _, err := os.Stat(envDeclinedPath()); err == nil {
 		return envOffer{}
 	}
-	others := axon.EnvOffer(ctx)
+	others := client.Offer(ctx)
 	if len(others) == 0 {
 		return envOffer{}
 	}
@@ -324,7 +326,7 @@ func envCommand(arg string) string {
 
 // listEnvs is one line per daemon axon can reach.
 func listEnvs(ctx context.Context) string {
-	found := (&axon.Envs{Token: axon.String("AXON_ENVD_TOKEN")}).Discover(ctx)
+	found := (&client.Envs{Token: axon.String("AXON_ENVD_TOKEN")}).Discover(ctx)
 	if len(found) == 0 {
 		return "no axon env daemon answers here or on the network; /env install starts one on this machine."
 	}

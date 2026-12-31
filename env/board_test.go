@@ -6,8 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/atakang7/axon/v2/voice/persona"
 )
 
 // A website open in the user's browser shares the machine's trusted address;
@@ -41,13 +39,12 @@ func TestEnvRefusesOtherWebsites(t *testing.T) {
 	}
 }
 
-func TestEnvProjectsAndDossier(t *testing.T) {
+func TestEnvProjects(t *testing.T) {
 	home := t.TempDir()
 	for _, p := range []string{"projects/web", "projects/.git", "projects/_old", "other"} {
 		os.MkdirAll(filepath.Join(home, p), 0o755)
 	}
-	dir := t.TempDir()
-	d := &Daemon{Name: "box", Folder: home, Dossier: persona.LoadDossier(dir)}
+	d := &Daemon{Name: "box", Folder: home}
 	call := func(method, path, body string) (int, string) {
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
 		req.Host, req.RemoteAddr = "localhost:19336", "127.0.0.1:5"
@@ -57,21 +54,5 @@ func TestEnvProjectsAndDossier(t *testing.T) {
 	}
 	if _, body := call("GET", "/v1/projects", ""); !strings.Contains(body, `"web"`) || strings.Contains(body, "_old") || strings.Contains(body, ".git") || strings.Contains(body, "other") {
 		t.Errorf("projects: %s", body)
-	}
-
-	// Voice has the same file open: neither side may undo the other.
-	voice := persona.LoadDossier(dir)
-	if code, body := call("PUT", "/v1/dossier", `{"category":"preferences","key":"music","value":"jazz"}`); code != 200 || !strings.Contains(body, "jazz") {
-		t.Fatalf("put: %d %s", code, body)
-	}
-	voice.Upsert("preferences", "coffee", "black")
-	if _, body := call("GET", "/v1/dossier", ""); !strings.Contains(body, "jazz") || !strings.Contains(body, "black") {
-		t.Errorf("an edit was lost: %s", body)
-	}
-	if code, body := call("DELETE", "/v1/dossier?category=preferences&key=music", ""); code != 200 || strings.Contains(body, "jazz") {
-		t.Errorf("delete: %d %s", code, body)
-	}
-	if strings.Contains(voice.FormatPrompt(), "jazz") {
-		t.Error("voice still knows a deleted fact")
 	}
 }

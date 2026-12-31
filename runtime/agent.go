@@ -11,16 +11,16 @@ import (
 type Agent struct {
 	crewState crewState // the workflow's own; reach it through crew()
 
-	memory        *MemoryStore // long-term memory track; nil when off or empty
-	memoryProject string
-	model         Model
+	memory memoryTrack
+	model  Model
 
 	// titleCh delivers the model title computed off the critical path.
 	titleCh chan string
 	// repeats refuses a call that keeps returning the same result; see tool_guards.go.
 	repeats repeatGuard
-	// telemetry advertises live WHO/WHAT/HOW/WHY state to the local daemon.
-	telemetry *agentTelemetry
+	// activity is what onActivity is told; see activity.go.
+	activity   activityState
+	onActivity func(Activity)
 	// envFails counts env_* calls that failed in a row; see tool_guards.go.
 	envFails atomic.Int32
 	// resultNote is appended to every tool result (Config.ResultNote).
@@ -109,6 +109,7 @@ type Agent struct {
 // SetModel changes the model this agent talks to.
 func (a *Agent) SetModel(m Model) {
 	a.model = m
+	a.noteActivity()
 }
 
 // SetPrunerModel changes the model that decides checkpoints. nil hands the

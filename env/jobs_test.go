@@ -11,12 +11,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/atakang7/axon/v2/env/client"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
 
-func envTool(t *testing.T, e *axon.Envs, name string) axon.Tool {
+func envTool(t *testing.T, tools []axon.Tool, name string) axon.Tool {
 	t.Helper()
-	for _, tool := range e.Tools() {
+	for _, tool := range tools {
 		if tool.Name == name {
 			return tool
 		}
@@ -32,7 +33,7 @@ func TestEnvExecSlowCommandBecomesAJob(t *testing.T) {
 	d := &Daemon{Name: "box", Folder: t.TempDir()}
 	srv := httptest.NewServer(d.Handler())
 	defer srv.Close()
-	e := &axon.Envs{Addrs: []string{strings.TrimPrefix(srv.URL, "http://")}}
+	tools := axon.EnvTools(&client.Envs{Addrs: []string{strings.TrimPrefix(srv.URL, "http://")}})
 	old := axon.EnvExecWait
 	axon.EnvExecWait = 50 * time.Millisecond
 	defer func() { axon.EnvExecWait = old }()
@@ -46,20 +47,20 @@ func TestEnvExecSlowCommandBecomesAJob(t *testing.T) {
 		return out
 	}
 	slow := `python -c "import time; time.sleep(0.4); print('done')"`
-	out := call(envTool(t, e, "env_exec"), map[string]any{"env": "box", "command": slow})
+	out := call(envTool(t, tools, "env_exec"), map[string]any{"env": "box", "command": slow})
 	if !strings.Contains(out, "env_1 still running on box") {
 		t.Fatalf("want a job, got %q", out)
 	}
-	out = call(envTool(t, e, "env_output"), map[string]any{"job": "env_1", "wait_seconds": 60})
+	out = call(envTool(t, tools, "env_output"), map[string]any{"job": "env_1", "wait_seconds": 60})
 	if !strings.Contains(out, "[box exit 0]") || !strings.Contains(out, "done") {
 		t.Fatalf("want the result, got %q", out)
 	}
 
-	call(envTool(t, e, "env_exec"), map[string]any{"env": "box", "command": slow})
-	if out := call(envTool(t, e, "env_output"), map[string]any{"job": "env_2", "stop": true}); !strings.Contains(out, "env_2 stopped") {
+	call(envTool(t, tools, "env_exec"), map[string]any{"env": "box", "command": slow})
+	if out := call(envTool(t, tools, "env_output"), map[string]any{"job": "env_2", "stop": true}); !strings.Contains(out, "env_2 stopped") {
 		t.Fatalf("want stopped, got %q", out)
 	}
-	if out := call(envTool(t, e, "env_exec"), map[string]any{"env": "box", "command": "echo quick"}); !strings.Contains(out, "quick") {
+	if out := call(envTool(t, tools, "env_exec"), map[string]any{"env": "box", "command": "echo quick"}); !strings.Contains(out, "quick") {
 		t.Fatalf("a quick command answers directly, got %q", out)
 	}
 }
@@ -72,7 +73,7 @@ func TestAnInterruptedEnvExecEndsItsCommand(t *testing.T) {
 	d := &Daemon{Name: "box", Folder: dir}
 	srv := httptest.NewServer(d.Handler())
 	defer srv.Close()
-	e := &axon.Envs{Addrs: []string{strings.TrimPrefix(srv.URL, "http://")}}
+	tools := axon.EnvTools(&client.Envs{Addrs: []string{strings.TrimPrefix(srv.URL, "http://")}})
 	begun, late := filepath.Join(dir, "begun"), filepath.Join(dir, "late")
 	raw, _ := json.Marshal(map[string]any{"env": "box", "command": fmt.Sprintf(
 		`python -c "import time; open(r'%s','w'); time.sleep(1.5); open(r'%s','w')"`, begun, late)})
@@ -86,7 +87,7 @@ func TestAnInterruptedEnvExecEndsItsCommand(t *testing.T) {
 		}
 		cancel()
 	}()
-	if _, err := envTool(t, e, "env_exec").Fn(ctx, raw); err == nil {
+	if _, err := envTool(t, tools, "env_exec").Fn(ctx, raw); err == nil {
 		t.Fatal("the interrupted call reported a result")
 	}
 	if _, err := os.Stat(begun); err != nil {
@@ -96,7 +97,7 @@ func TestAnInterruptedEnvExecEndsItsCommand(t *testing.T) {
 	if _, err := os.Stat(late); err == nil {
 		t.Fatal("the command kept running")
 	}
-	if n := e.ActiveJobs(); n != 0 {
-		t.Fatalf("%d jobs left behind", n)
+	if _, err := envTool(t, tools, "env_output").Fn(context.Background(), json.RawMessage(`{"job":"env_1"}`)); err == nil || !strings.Contains(err.Error(), "no env job") {
+		t.Fatalf("a job was left behind: %v", err)
 	}
 }

@@ -1,7 +1,6 @@
 package env
 
 import (
-	"encoding/json"
 	"net"
 	"net/http"
 	"net/url"
@@ -66,27 +65,4 @@ func (d *Daemon) projects() []envProject {
 
 func (d *Daemon) handleProjects(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, d.projects())
-}
-
-func (d *Daemon) handleDossier(w http.ResponseWriter, _ *http.Request) {
-	name, sections := d.Dossier.List()
-	writeJSON(w, map[string]any{"user_name": name, "sections": sections})
-}
-
-func (d *Daemon) handleDossierPut(w http.ResponseWriter, r *http.Request) {
-	var in struct{ Category, Key, Value string }
-	if json.NewDecoder(r.Body).Decode(&in) != nil || strings.TrimSpace(in.Key) == "" || strings.TrimSpace(in.Value) == "" {
-		http.Error(w, "need category, key and value", http.StatusBadRequest)
-		return
-	}
-	d.Dossier.Upsert(in.Category, in.Key, in.Value)
-	d.handleDossier(w, r)
-}
-
-func (d *Daemon) handleDossierDelete(w http.ResponseWriter, r *http.Request) {
-	if !d.Dossier.Remove(r.URL.Query().Get("category"), r.URL.Query().Get("key")) {
-		http.Error(w, "no such entry", http.StatusNotFound)
-		return
-	}
-	d.handleDossier(w, r)
 }

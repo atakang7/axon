@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/coding/config"
+	"github.com/atakang7/axon/v2/env/client"
 	"github.com/atakang7/axon/v2/env/control"
 	"github.com/atakang7/axon/v2/env/cycle"
 	"github.com/atakang7/axon/v2/env/proof"
@@ -92,7 +93,7 @@ func envPeers(opts envFlags) func(context.Context) []control.PeerNode {
 		defer mu.Unlock()
 		if last == nil || time.Since(at) > envPeersFor {
 			last = []control.PeerNode{{Name: opts.name, Folder: opts.folder, Local: true, Online: true}}
-			if envs := axon.FindEnvs(ctx, opts.folder); envs != nil {
+			if envs := client.Find(ctx, opts.folder); envs != nil {
 				envs.TrustPeer = tailscale.IsPeer
 				for _, e := range envs.Discover(ctx) {
 					if strings.EqualFold(e.Name, opts.name) || !e.Trusted() {

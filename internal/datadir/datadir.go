@@ -30,3 +30,26 @@ func Default() string {
 
 	return filepath.Join(Home(), ".local", "share", "agent")
 }
+
+// Config is the folder of axon's configuration files, following XDG too.
+func Config() string {
+	dir := strings.TrimSpace(os.Getenv("XDG_CONFIG_HOME"))
+	if dir == "" {
+		dir = filepath.Join(Home(), ".config")
+	}
+	return filepath.Join(dir, "axon")
+}
+
+// Credentials is the credentials file: $AXON_ENV, else beside the config.
+//
+// It defaults next to axon.yaml rather than to the working directory so that
+// moving between projects cannot silently change which credentials are used.
+func Credentials() string {
+	if path := strings.TrimSpace(os.Getenv("AXON_ENV")); path != "" {
+		return path
+	}
+	return filepath.Join(Config(), ".env")
+}
+
+// Voice is the folder agents and `axon voice` find each other in.
+func Voice() string { return filepath.Join(filepath.Dir(Credentials()), "voice") }

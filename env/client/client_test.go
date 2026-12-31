@@ -1,4 +1,4 @@
-package axon
+package client
 
 import (
 	"testing"
@@ -13,7 +13,7 @@ func TestThisMachinesDaemonIsFoundWhereItListens(t *testing.T) {
 		"100.64.0.2:2000": "100.64.0.2:2000",
 	} {
 		t.Setenv("AXON_ENV_LISTEN", listen)
-		if got := LocalEnvAddr(); got != want {
+		if got := LocalAddr(); got != want {
 			t.Errorf("listening on %q: got %q, want %q", listen, got, want)
 		}
 	}

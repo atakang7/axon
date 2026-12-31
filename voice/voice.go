@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/atakang7/axon/v2/env/client"
 	"github.com/atakang7/axon/v2/env/control"
 	"github.com/atakang7/axon/v2/env/fleet"
 	"github.com/atakang7/axon/v2/internal/atomicfile"
@@ -31,7 +32,7 @@ import (
 // answer comes back spoken.
 
 func localControlClient() *control.HTTPClient {
-	return &control.HTTPClient{BaseURL: "http://" + axon.LocalEnvAddr()}
+	return &control.HTTPClient{BaseURL: "http://" + client.LocalAddr()}
 }
 
 func controlClientFor(envs []voiceEnv, machine string) (*control.HTTPClient, string) {
@@ -99,7 +100,7 @@ type voiceEnv struct {
 func liveEnvironments() []voiceEnv {
 	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
 	defer cancel()
-	near := (&axon.Envs{Token: axon.String("AXON_ENVD_TOKEN"), TrustPeer: tailscale.IsPeer}).Near(ctx)
+	near := (&client.Envs{Token: axon.String("AXON_ENVD_TOKEN"), TrustPeer: tailscale.IsPeer}).Near(ctx)
 	var out []voiceEnv
 	for _, st := range near {
 		out = append(out, voiceEnv{Name: st.Name, Addr: st.Addr, OS: st.OS, Folder: st.Folder, Has: st.Has})

@@ -156,6 +156,7 @@ func (a *Agent) SwitchSession(path string) error {
 
 	a.keptTokens = 0
 	a.rebindTools()
+	a.noteActivity()
 
 	return nil
 }

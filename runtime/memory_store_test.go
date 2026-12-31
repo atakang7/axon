@@ -283,7 +283,7 @@ func TestMemorySearchToolAndInjection(t *testing.T) {
 	if a.injectMemory(ctx, "hi") != "hi" {
 		t.Error("no memory")
 	}
-	a.memory = s
+	a.memory.store = s
 	a.session.Turn = 2
 	if a.injectMemory(ctx, "tabs file") != "tabs file" {
 		t.Error("only the first turn")

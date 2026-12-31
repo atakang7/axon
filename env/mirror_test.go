@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/atakang7/axon/v2/env/client"
 	"github.com/atakang7/axon/v2/env/mirror"
-	axon "github.com/atakang7/axon/v2/runtime"
 )
 
 // A command on another machine sees the project's files, and what it writes
@@ -28,7 +28,7 @@ func TestEnvExecSharesProjectFolder(t *testing.T) {
 	os.WriteFile(filepath.Join(local, "old.txt"), []byte("x"), 0o644)
 	os.MkdirAll(filepath.Join(local, "node_modules", "m"), 0o755)
 	os.WriteFile(filepath.Join(local, "node_modules", "m", "a.js"), []byte("skip"), 0o644)
-	e := &axon.Envs{Addrs: []string{strings.TrimPrefix(srv.URL, "http://")}, Local: local}
+	e := &client.Envs{Addrs: []string{strings.TrimPrefix(srv.URL, "http://")}, Local: local}
 
 	cmd := "cat in.txt && echo made > out.txt && rm old.txt"
 	if runtime.GOOS == "windows" {
@@ -70,7 +70,7 @@ func shell(unix, windows string) string {
 
 // mirrorBox is a machine that shares a new project folder with this one. hook,
 // when set, runs between the copy out and the command.
-func mirrorBox(t *testing.T, hook func(root string)) (e *axon.Envs, local string) {
+func mirrorBox(t *testing.T, hook func(root string)) (e *client.Envs, local string) {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -88,7 +88,7 @@ func mirrorBox(t *testing.T, hook func(root string)) (e *axon.Envs, local string
 		h.ServeHTTP(w, r)
 	}))
 	t.Cleanup(srv.Close)
-	return &axon.Envs{Addrs: []string{strings.TrimPrefix(srv.URL, "http://")}, Local: local}, local
+	return &client.Envs{Addrs: []string{strings.TrimPrefix(srv.URL, "http://")}, Local: local}, local
 }
 
 func put(t *testing.T, dir, name, body string) {

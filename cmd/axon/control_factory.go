@@ -10,6 +10,7 @@ import (
 
 	"github.com/atakang7/axon/v2/coding/browser"
 	"github.com/atakang7/axon/v2/coding/config"
+	"github.com/atakang7/axon/v2/env/client"
 	"github.com/atakang7/axon/v2/env/control"
 	"github.com/atakang7/axon/v2/env/runner"
 	"github.com/atakang7/axon/v2/plug/tailscale"
@@ -107,7 +108,7 @@ func newControlWorkerFactory(baseFolder string) control.WorkerFactory {
 
 		cfg.SystemPrompt += whereHint() + fmt.Sprintf(
 			"\n\n[WorkCard Protocol] When you finish a milestone, have a screenshot/preview URL to show, or need a decision from the user, POST a WorkCard to http://%s/v1/cards as JSON: {\"agent_id\":%q,\"project\":%q,\"kind\":\"review|decision|done|error\",\"headline\":\"...\",\"summary\":\"...\",\"artifacts\":[{\"type\":\"image|url|file\",\"path\":\"...\",\"href\":\"...\",\"caption\":\"...\"}],\"question\":\"...\"}. It immediately appears on the user's live /board and notifies Voice.",
-			axon.LocalEnvAddr(), spec.Name, spec.Project,
+			client.LocalAddr(), spec.Name, spec.Project,
 		)
 
 		servers, hint := controlWorkerServers(cfg, prefs)
@@ -121,6 +122,7 @@ func newControlWorkerFactory(baseFolder string) control.WorkerFactory {
 			MCPServers:    servers,
 			TrustPeer:     tailscale.IsPeer,
 			OnEvent:       h.handleEvent,
+			OnActivity:    announce(),
 			Settings:      settings,
 			Pruner:        side.pruner,
 			Explorers:     side.explorers,

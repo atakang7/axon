@@ -12,9 +12,10 @@ import (
 
 	"github.com/atakang7/axon/v2/coding/config"
 	"github.com/atakang7/axon/v2/env"
+	"github.com/atakang7/axon/v2/env/client"
 	"github.com/atakang7/axon/v2/env/node"
 	"github.com/atakang7/axon/v2/plug/tailscale"
-	axon "github.com/atakang7/axon/v2/runtime"
+	"github.com/atakang7/axon/v2/voice/desk"
 )
 
 func main() {
@@ -33,7 +34,7 @@ func run() error {
 		name         = flag.String("name", host, "node name announced to peers")
 		folder       = flag.String("folder", cwd, "default working folder for commands")
 		mountDir     = flag.String("mount-dir", "", "directory where remote shares are mounted")
-		listen       = flag.String("listen", fmt.Sprintf("0.0.0.0:%d", axon.EnvPort), "listen address")
+		listen       = flag.String("listen", fmt.Sprintf("0.0.0.0:%d", client.Port), "listen address")
 		useTailscale = flag.Bool("tailscale", true, "trust peers authenticated on the Tailscale mesh")
 	)
 	flag.Parse()
@@ -50,6 +51,7 @@ func run() error {
 		Token:         envCfg.EnvToken,
 		Folder:        *folder,
 		MountDir:      *mountDir,
+		Desktop:       desk.HasDesktop(),
 		Authenticator: auth,
 	}
 

@@ -472,15 +472,22 @@ func MemorySearchTool(m *MemoryStore, project string) Tool {
 	}}
 }
 
+// memoryTrack is an agent's long-term memory: the store, nil when memory is off
+// or empty, and the project its lessons are filed under.
+type memoryTrack struct {
+	store   *MemoryStore
+	project string
+}
+
 // injectMemory prefixes the first request of a session with the memory that
 // bears on it, so the contract and the work start from what was decided.
 func (a *Agent) injectMemory(ctx context.Context, input string) string {
-	if a.memory == nil || a.session.Turn != 1 {
+	if a.memory.store == nil || a.session.Turn != 1 {
 		return input
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	block := MemoryBlock(a.memory.Search(ctx, input, a.memoryProject, 24), 2000)
+	block := MemoryBlock(a.memory.store.Search(ctx, input, a.memory.project, 24), 2000)
 	if block == "" {
 		return input
 	}

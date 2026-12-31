@@ -24,6 +24,8 @@ func TestRuntimeImportBoundaries(t *testing.T) {
 		"github.com/atakang7/axon/v2/env/cycle",
 		"github.com/atakang7/axon/v2/env/feedback",
 		"github.com/atakang7/axon/v2/env/fleet",
+		"github.com/atakang7/axon/v2/env/roster",
+		"github.com/atakang7/axon/v2/env/presence",
 		"github.com/atakang7/axon/v2/plug/tailscale",
 	}
 	entries, err := os.ReadDir(".")

@@ -4,9 +4,85 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
+
+	"github.com/atakang7/axon/v2/env/client"
 )
+
+// EnvTools are the agent's handles on the environments.
+func EnvTools(e *client.Envs) []Tool {
+	jobs := &envJobs{envs: e}
+	return []Tool{
+		{
+			Name:        "env_list",
+			Description: "env_list() → other machines' daemons: name, OS, tools, command folder, shared mount",
+			Schema:      map[string]any{"type": "object"},
+			Fn: func(ctx context.Context, _ json.RawMessage) (string, error) {
+				all := e.Discover(ctx)
+				if len(all) == 0 {
+					return "no environments found (run `axon env` on a machine)", nil
+				}
+				var b strings.Builder
+				for _, st := range all {
+					fmt.Fprintf(&b, "%s  %s/%s  has: %s\n", st.Name, st.OS, st.Arch, strings.Join(st.Has, ","))
+				}
+				return b.String(), nil
+			},
+		},
+		jobs.execTool(),
+		jobs.outputTool(),
+		{
+			Name:        "env_put",
+			Description: "env_put(env, src, path) → copies a file to that machine, outside the shared workspace only (env_exec already sees the project files)",
+			Schema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"env":  map[string]any{"type": "string"},
+					"src":  map[string]any{"type": "string", "description": "file in this workspace"},
+					"path": map[string]any{"type": "string", "description": "where to put it on that machine; relative = its command folder, ~ = its home"},
+				},
+				"required": []string{"env", "src", "path"},
+			},
+			Fn: func(ctx context.Context, args json.RawMessage) (string, error) {
+				var a struct{ Env, Src, Path string }
+				if err := json.Unmarshal(args, &a); err != nil {
+					return "", err
+				}
+				full, n, err := e.Put(ctx, a.Env, a.Src, a.Path)
+				if err != nil {
+					return "", err
+				}
+				return fmt.Sprintf("copied %d bytes to %s:%s", n, a.Env, full), nil
+			},
+		},
+		{
+			Name:        "env_fetch",
+			Description: "env_fetch(env, path, dest) → copies a file from outside that machine's shared workspace into this one (files env_exec writes in the project are already here)",
+			Schema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"env":  map[string]any{"type": "string"},
+					"path": map[string]any{"type": "string", "description": "path on that machine; ~ is its home"},
+					"dest": map[string]any{"type": "string", "description": "where to put it in the workspace"},
+				},
+				"required": []string{"env", "path", "dest"},
+			},
+			Fn: func(ctx context.Context, args json.RawMessage) (string, error) {
+				var a struct{ Env, Path, Dest string }
+				if err := json.Unmarshal(args, &a); err != nil {
+					return "", err
+				}
+				n, err := e.Fetch(ctx, a.Env, a.Path, a.Dest)
+				if err != nil {
+					return "", err
+				}
+				return fmt.Sprintf("copied %d bytes from %s:%s to %s", n, a.Env, a.Path, a.Dest), nil
+			},
+		},
+	}
+}
 
 // A command on another machine can run for minutes. Like bash, env_exec
 // waits a short while and then hands back a job id, so the agent keeps
@@ -25,6 +101,8 @@ type envJob struct {
 }
 
 type envJobs struct {
+	envs *client.Envs
+
 	mu   sync.Mutex
 	next int
 	jobs map[string]*envJob
@@ -32,13 +110,13 @@ type envJobs struct {
 
 // start runs the command detached from the tool call, so it outlives it.
 // Stopping the job drops the request, and the daemon kills the command.
-func (j *envJobs) start(e *Envs, env, command, dir string, timeout int) (string, *envJob) {
+func (j *envJobs) start(env, command, dir string, timeout int) (string, *envJob) {
 	ctx, cancel := context.WithCancel(context.Background())
 	job := &envJob{env: env, command: command, started: time.Now(), cancel: cancel, done: make(chan struct{})}
 	go func() {
 		defer close(job.done)
 		defer cancel()
-		out, code, err := e.Exec(ctx, env, command, dir, timeout)
+		out, code, err := j.envs.Exec(ctx, env, command, dir, timeout)
 		if err != nil {
 			job.err = err
 			return
@@ -96,14 +174,7 @@ func (j *envJobs) forget(id string) {
 	j.mu.Unlock()
 }
 
-// ActiveJobs reports the number of in-flight async env_exec jobs.
-func (e *Envs) ActiveJobs() int {
-	e.jobs.mu.Lock()
-	defer e.jobs.mu.Unlock()
-	return len(e.jobs.jobs)
-}
-
-func (e *Envs) execTool() Tool {
+func (j *envJobs) execTool() Tool {
 	return Tool{
 		Name:        "env_exec",
 		Description: "env_exec(env, command) → runs on that machine in this same project (shared: no copying needed) → output (or job id)",
@@ -125,17 +196,17 @@ func (e *Envs) execTool() Tool {
 			if err := json.Unmarshal(args, &a); err != nil {
 				return "", err
 			}
-			id, _ := e.jobs.start(e, a.Env, a.Command, a.Dir, a.Timeout)
-			out, err := e.jobs.wait(ctx, id, EnvExecWait)
+			id, _ := j.start(a.Env, a.Command, a.Dir, a.Timeout)
+			out, err := j.wait(ctx, id, EnvExecWait)
 			if ctx.Err() != nil {
-				_, _ = e.jobs.stop(id) // the caller never learned its id
+				_, _ = j.stop(id) // the caller never learned its id
 			}
 			return out, err
 		},
 	}
 }
 
-func (e *Envs) outputTool() Tool {
+func (j *envJobs) outputTool() Tool {
 	return Tool{
 		Name:        "env_output",
 		Description: "env_output(job, stop?) → output",
@@ -158,7 +229,7 @@ func (e *Envs) outputTool() Tool {
 				return "", err
 			}
 			if a.Stop {
-				return e.jobs.stop(a.Job)
+				return j.stop(a.Job)
 			}
 			w := a.WaitSeconds
 			if w <= 0 {
@@ -167,7 +238,7 @@ func (e *Envs) outputTool() Tool {
 			if w > 300 {
 				w = 300
 			}
-			return e.jobs.wait(ctx, a.Job, time.Duration(w)*time.Second)
+			return j.wait(ctx, a.Job, time.Duration(w)*time.Second)
 		},
 	}
 }
