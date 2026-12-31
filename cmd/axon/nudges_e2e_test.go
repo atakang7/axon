@@ -2,6 +2,7 @@ package main
 
 import (
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -62,6 +63,9 @@ func TestCoderManifestCarriesAllLegacyNudgesVerbatim(t *testing.T) {
 func TestCustomNudgeInYAMLFileArrivesThroughCLI(t *testing.T) {
 	e := newCLIEnv(t)
 	t.Setenv("AXON_ENVS", "off")
+	if runtime.GOOS != "windows" {
+		t.Setenv("PATH", "/usr/bin:/bin") // the shell tool needs a real shell
+	}
 	e.writeFile(t, filepath.Join(e.work, "hello.txt"), "hi\n")
 
 	agentDir := filepath.Join(e.root, "custom-nudge-agent")
