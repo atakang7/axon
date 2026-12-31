@@ -9,7 +9,7 @@ const DIR = path.join(__dirname, '..', '..', 'chrome-extension');
 // A Chrome that loaded the extension unpacked keeps its old service worker until the
 // version changes. If this fails you changed the extension: raise "version" in
 // chrome-extension/manifest.json, then record the new pair here.
-const RECORDED = { version: '1.24.2', hash: 'd6c9bb3e136b2718' };
+const RECORDED = { version: '1.25.0', hash: '21207333b18e12ad' };
 
 function files(dir) {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {

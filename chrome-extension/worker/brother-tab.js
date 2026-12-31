@@ -131,7 +131,7 @@ async function brotherOpen(tabId, chatId) {
   // The sidebar could not do it (chat too old for the list, layout changed):
   // load the address, and let the same check prove it is the right chat.
   await chrome.tabs.update(tabId, { url: BROTHER_URL + (chatId ? "c/" + chatId : ""), active: false });
-  await waitForTabCompleteOld(tabId, 15000, true);
+  await waitForLoadEvent(tabId, 15000, true);
   await wakeBackgroundPage(tabId);
   const second = await run(true);
   return second.ok ? { ...second, via: "url", sidebar: first.reason } : { ok: false, reason: `${first.reason}, then ${second.reason}` };
@@ -205,7 +205,7 @@ async function handleBrotherCommand(cmd, params) {
       touchTab(tabId);
       return await withKeyLock("tab:" + tabId, async () => {
         await wakeBackgroundPage(tabId);
-        if (params.op === "open") { await waitForTabCompleteOld(tabId, 15000, false); return brotherOpen(tabId, chatId); }
+        if (params.op === "open") { await waitForLoadEvent(tabId, 15000, false); return brotherOpen(tabId, chatId); }
         if (params.op === "send") return brotherSend(tab, params, chatId);
         throw new Error("brother_step: unknown op " + params.op);
       });

@@ -6,7 +6,7 @@ const path = require("path");
 
 const configDir = () => path.join(process.env.SNAP_REAL_HOME || os.homedir(), ".config", "axon");
 
-const filesIn = (dir) => fs.readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => entry.name);
+const filesIn = (dir) => fs.readdirSync(dir, { withFileTypes: true, recursive: true }).filter((entry) => entry.isFile()).map((entry) => path.relative(dir, path.join(entry.parentPath, entry.name)));
 
 function copyChanged(from, to) {
   const content = fs.readFileSync(from);

@@ -9,7 +9,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const vm = require('node:vm');
+const { workerContext } = require('./worker-context.cjs');
 const { spawn } = require('node:child_process');
 
 const CHROME = ['C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/google-chrome', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find((p) => fs.existsSync(p));
@@ -66,13 +66,12 @@ function loadWorker(cr, tabs, activated) {
     windows: { update: async () => ({}) },
   };
   const chrome = stub();
-  const ctx = vm.createContext({
+  const ctx = workerContext({
     chrome: new Proxy({}, { get: (_, k) => real[k] || chrome[k] }),
-    importScripts() {}, setInterval() {}, clearInterval() {}, clearTimeout, console,
+    setInterval() {}, clearInterval() {}, clearTimeout, console,
     setTimeout: (f, ms, ...a) => { const h = setTimeout(f, ms, ...a); if (ms > 5000) h.unref(); return h; }, // the worker's long timers (screencast stop) must not hold the test open
     WebSocket: class { constructor() { this.readyState = 0; } send() {} close() {} },
   });
-  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', '..', 'chrome-extension', 'service-worker.js'), 'utf8'), ctx);
   return ctx;
 }
 
