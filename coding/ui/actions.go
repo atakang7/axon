@@ -10,34 +10,27 @@ import (
 	axon "github.com/atakang7/axon/v2/runtime"
 )
 
-// OpenRouterOpts carries partial updates to OpenRouter inference controls.
-// Nil pointer fields are left unchanged.
-type OpenRouterOpts struct {
-	ReasoningEffort  *string
-	ExcludeReasoning *bool
-	WebSearch        *bool
-	Verbosity        *string
-	Temperature      *float64
-	ClearTemp        bool
-	ProviderSort     *string
-	ProviderZDR      *bool
-	MiddleOut        *bool
+// ModelOpts carries partial updates to universal model controls (thinking
+// effort, temperature) plus opaque plug-defined options.
+// Nil pointer fields are left unchanged; nil map entries clear an option.
+type ModelOpts struct {
+	ReasoningEffort *string
+	Temperature     *float64
+	ClearTemp       bool
+	Options         map[string]any
 }
 
 // UIState holds the live Axon UI preferences mirrored in the TUI status line,
-// dashboard, and interactive controls.
+// dashboard, and interactive controls. Plug-specific controls arrive from the
+// active ModelPlug; the UI keeps no hardcoded list of them.
 type UIState struct {
 	Provider         string
 	Route            string
 	OpenRouter       bool
 	ReasoningEffort  string
-	ExcludeReasoning bool
-	WebSearch        bool
-	Verbosity        string
 	Temperature      *float64
-	ProviderSort     string
-	ProviderZDR      bool
-	MiddleOut        bool
+	ModelControls    []axon.ModelControl
+	ModelOptions     map[string]any
 	Browser          bool
 	BrowserAvailable bool
 	Mentor           bool
@@ -55,7 +48,7 @@ func setIf[T any](dst *T, v *T) {
 	}
 }
 
-func (o OpenRouterOpts) setTemperature(dst **float64) {
+func (o ModelOpts) setTemperature(dst **float64) {
 	if o.ClearTemp {
 		*dst = nil
 	} else if o.Temperature != nil {
@@ -64,11 +57,27 @@ func (o OpenRouterOpts) setTemperature(dst **float64) {
 	}
 }
 
-// applyOpenRouterOpts applies the changed options to the settings (through the
+func mergeModelOptions(dst *map[string]any, patch map[string]any) {
+	if len(patch) == 0 {
+		return
+	}
+	if *dst == nil {
+		*dst = map[string]any{}
+	}
+	for k, v := range patch {
+		if v == nil || v == "" || v == false {
+			delete(*dst, k)
+		} else {
+			(*dst)[k] = v
+		}
+	}
+}
+
+// applyModelOpts applies the changed options to the settings (through the
 // host when it saves them) and to the state on screen.
-func (m *Model) applyOpenRouterOpts(opts OpenRouterOpts) error {
-	if m.onOpenRouterOptsChanged != nil {
-		updated, err := m.onOpenRouterOptsChanged(opts)
+func (m *Model) applyModelOpts(opts ModelOpts) error {
+	if m.onModelOptsChanged != nil {
+		updated, err := m.onModelOptsChanged(opts)
 		if err != nil {
 			return err
 		}
@@ -77,29 +86,19 @@ func (m *Model) applyOpenRouterOpts(opts OpenRouterOpts) error {
 		m.applyOptsToSession(opts)
 	}
 	setIf(&m.state.ReasoningEffort, opts.ReasoningEffort)
-	setIf(&m.state.ExcludeReasoning, opts.ExcludeReasoning)
-	setIf(&m.state.WebSearch, opts.WebSearch)
-	setIf(&m.state.Verbosity, opts.Verbosity)
 	opts.setTemperature(&m.state.Temperature)
-	setIf(&m.state.ProviderSort, opts.ProviderSort)
-	setIf(&m.state.ProviderZDR, opts.ProviderZDR)
-	setIf(&m.state.MiddleOut, opts.MiddleOut)
+	mergeModelOptions(&m.state.ModelOptions, opts.Options)
 	return nil
 }
 
 // applyOptsToSession changes this session only: its settings and its model client.
-func (m *Model) applyOptsToSession(opts OpenRouterOpts) {
+func (m *Model) applyOptsToSession(opts ModelOpts) {
 	model := &m.settings.Model
 	setIf(&model.ReasoningEffort, opts.ReasoningEffort)
-	setIf(&model.ExcludeReasoning, opts.ExcludeReasoning)
-	setIf(&model.WebSearch, opts.WebSearch)
-	setIf(&model.Verbosity, opts.Verbosity)
 	opts.setTemperature(&model.Temperature)
-	setIf(&model.ProviderSort, opts.ProviderSort)
-	setIf(&model.ProviderZDR, opts.ProviderZDR)
-	setIf(&model.MiddleOut, opts.MiddleOut)
+	mergeModelOptions(&model.Options, opts.Options)
 	if m.agent != nil && m.state.Provider != "" && m.modelName != "" {
-		if client, err := m.settings.NewFreeFirstClient(m.state.Provider, m.modelName); err == nil {
+		if client, err := m.settings.NewModel(m.state.Provider, m.modelName, true); err == nil {
 			m.agent.SetModel(client)
 		}
 	}
@@ -153,59 +152,102 @@ func (m Model) applyAction(action, arg string) (Model, tea.Cmd) {
 		return m.choiceAction(arg, choiceOption{
 			name: "reasoning effort", label: "thinking effort",
 			choices: []string{"none", "minimal", "low", "medium", "high", "xhigh", "max"},
-			opts:    func(v *string) OpenRouterOpts { return OpenRouterOpts{ReasoningEffort: v} },
-		})
-	case "verbosity":
-		return m.choiceAction(arg, choiceOption{
-			name: "verbosity", label: "verbosity", command: "/verbosity", current: m.state.Verbosity,
-			choices: []string{"low", "medium", "high", "max"},
-			opts:    func(v *string) OpenRouterOpts { return OpenRouterOpts{Verbosity: v} },
-		})
-	case "sort":
-		return m.choiceAction(arg, choiceOption{
-			name: "provider sort", label: "provider sort", command: "/sort", current: m.state.ProviderSort,
-			choices: []string{"price", "throughput", "latency"},
-			opts:    func(v *string) OpenRouterOpts { return OpenRouterOpts{ProviderSort: v} },
+			opts:    func(v *string) ModelOpts { return ModelOpts{ReasoningEffort: v} },
 		})
 	case "temp":
 		return m.temperatureAction(arg)
-
-	case "web":
-		return m.toggleAction(arg, "/web", "OpenRouter web search", m.state.WebSearch,
-			func(v *bool) OpenRouterOpts { return OpenRouterOpts{WebSearch: v} })
-	case "hide-thinking":
-		return m.toggleAction(arg, "/hide-thinking", "exclude reasoning tokens", m.state.ExcludeReasoning,
-			func(v *bool) OpenRouterOpts { return OpenRouterOpts{ExcludeReasoning: v} })
-	case "zdr":
-		return m.toggleAction(arg, "/zdr", "Zero Data Retention (ZDR)", m.state.ProviderZDR,
-			func(v *bool) OpenRouterOpts { return OpenRouterOpts{ProviderZDR: v} })
-	case "middleout":
-		return m.toggleAction(arg, "/middleout", "OpenRouter middle-out compression", m.state.MiddleOut,
-			func(v *bool) OpenRouterOpts { return OpenRouterOpts{MiddleOut: v} })
+	}
+	if strings.HasPrefix(action, "control:") {
+		key := strings.TrimPrefix(action, "control:")
+		for _, ctrl := range m.state.ModelControls {
+			if ctrl.Key == key {
+				return m.controlAction(ctrl, arg)
+			}
+		}
 	}
 	return m, nil
 }
 
-// toggleAction sets an on/off OpenRouter option; no argument flips it.
-func (m Model) toggleAction(arg, command, label string, current bool, opts func(*bool) OpenRouterOpts) (Model, tea.Cmd) {
-	next, ok := parseOnOff(arg, current)
-	if !ok {
-		return m.showError(fmt.Sprintf("use %s on or %s off", command, command))
+func (m Model) controlAction(ctrl axon.ModelControl, arg string) (Model, tea.Cmd) {
+	cur := m.state.ModelOptions[ctrl.Key]
+	switch ctrl.Kind {
+	case axon.ControlBool:
+		curBool, _ := cur.(bool)
+		next, ok := parseOnOff(arg, curBool)
+		if !ok {
+			return m.showError(fmt.Sprintf("use %s on or %s off", ctrl.Command, ctrl.Command))
+		}
+		if err := m.applyModelOpts(ModelOpts{Options: map[string]any{ctrl.Key: next}}); err != nil {
+			return m.showError(err.Error())
+		}
+		return m.showNotice(ctrl.Label + ": " + onOff(next))
+
+	case axon.ControlChoice:
+		curStr, _ := cur.(string)
+		var choices []string
+		for _, ch := range ctrl.Choices {
+			if ch.Value != "" {
+				choices = append(choices, ch.Value)
+			}
+		}
+		return m.choiceAction(arg, choiceOption{
+			name: strings.ToLower(ctrl.Label), label: strings.ToLower(ctrl.Label),
+			command: ctrl.Command, current: curStr, choices: choices,
+			opts: func(v *string) ModelOpts { return ModelOpts{Options: map[string]any{ctrl.Key: *v}} },
+		})
+
+	case axon.ControlNumber:
+		s := strings.ToLower(strings.TrimSpace(arg))
+		switch s {
+		case "":
+			valStr := "default"
+			if cur != nil {
+				valStr = fmt.Sprintf("%v", cur)
+			}
+			return m.showNotice(ctrl.Label + ": " + valStr)
+		case "default", "clear", "off":
+			if err := m.applyModelOpts(ModelOpts{Options: map[string]any{ctrl.Key: nil}}); err != nil {
+				return m.showError(err.Error())
+			}
+			return m.showNotice(ctrl.Label + ": default")
+		}
+		var val float64
+		if _, err := fmt.Sscanf(s, "%f", &val); err != nil {
+			return m.showError(fmt.Sprintf("%s must be a number (or default)", ctrl.Label))
+		}
+		if (ctrl.Min != nil && val < *ctrl.Min) || (ctrl.Max != nil && val > *ctrl.Max) {
+			return m.showError(fmt.Sprintf("%s out of range", ctrl.Label))
+		}
+		if err := m.applyModelOpts(ModelOpts{Options: map[string]any{ctrl.Key: val}}); err != nil {
+			return m.showError(err.Error())
+		}
+		return m.showNotice(fmt.Sprintf("%s: %.2g", ctrl.Label, val))
+
+	case axon.ControlString:
+		s := strings.TrimSpace(arg)
+		if s == "" {
+			curStr, _ := cur.(string)
+			return m.showNotice(ctrl.Label + ": " + orDefault(curStr, "default"))
+		}
+		if strings.EqualFold(s, "default") || strings.EqualFold(s, "clear") {
+			s = ""
+		}
+		if err := m.applyModelOpts(ModelOpts{Options: map[string]any{ctrl.Key: s}}); err != nil {
+			return m.showError(err.Error())
+		}
+		return m.showNotice(ctrl.Label + ": " + orDefault(s, "default"))
 	}
-	if err := m.applyOpenRouterOpts(opts(&next)); err != nil {
-		return m.showError(err.Error())
-	}
-	return m.showNotice(label + ": " + onOff(next))
+	return m, nil
 }
 
-// choiceOption is an OpenRouter option with a fixed set of values besides
+// choiceOption is a model option with a fixed set of values besides
 // "default", which clears it.
 type choiceOption struct {
 	name, label string // in errors, in notices
 	command     string
 	current     string
 	choices     []string
-	opts        func(*string) OpenRouterOpts
+	opts        func(*string) ModelOpts
 }
 
 func (m Model) choiceAction(arg string, o choiceOption) (Model, tea.Cmd) {
@@ -219,7 +261,7 @@ func (m Model) choiceAction(arg string, o choiceOption) (Model, tea.Cmd) {
 	if v != "" && !slices.Contains(o.choices, v) {
 		return m.showError(fmt.Sprintf("invalid %s %s (use default, %s)", o.name, arg, strings.Join(o.choices, ", ")))
 	}
-	if err := m.applyOpenRouterOpts(o.opts(&v)); err != nil {
+	if err := m.applyModelOpts(o.opts(&v)); err != nil {
 		return m.showError(err.Error())
 	}
 	return m.showNotice(o.label + ": " + orDefault(v, "default"))
@@ -235,7 +277,7 @@ func (m Model) temperatureAction(arg string) (Model, tea.Cmd) {
 		}
 		return m.showNotice("temperature: " + cur + " (set with /temp 0.0-2.0 or /temp default)")
 	case "default", "clear", "off":
-		if err := m.applyOpenRouterOpts(OpenRouterOpts{ClearTemp: true}); err != nil {
+		if err := m.applyModelOpts(ModelOpts{ClearTemp: true}); err != nil {
 			return m.showError(err.Error())
 		}
 		return m.showNotice("temperature: default")
@@ -244,7 +286,7 @@ func (m Model) temperatureAction(arg string) (Model, tea.Cmd) {
 	if _, err := fmt.Sscanf(s, "%f", &val); err != nil || val < 0 || val > 2 {
 		return m.showError("temperature must be between 0.0 and 2.0 (or default)")
 	}
-	if err := m.applyOpenRouterOpts(OpenRouterOpts{Temperature: &val}); err != nil {
+	if err := m.applyModelOpts(ModelOpts{Temperature: &val}); err != nil {
 		return m.showError(err.Error())
 	}
 	return m.showNotice(fmt.Sprintf("temperature: %.2g", val))

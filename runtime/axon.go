@@ -46,18 +46,18 @@ type Request struct {
 
 	// MaxTokens caps this one reply. Zero means the model's own default.
 	//
-	// On providers that bill reasoning against this cap — OpenRouter does — a
-	// reasoning model can spend the whole budget thinking and be cut off
-	// before it emits a single content token. A cap sized for the answer
-	// alone is how a working model returns nothing.
+	// On providers that bill reasoning against this cap, a reasoning model
+	// can spend the whole budget thinking and be cut off before it emits a
+	// single content token. A cap sized for the answer alone is how a working
+	// model returns nothing.
 	MaxTokens int
 
 	// ReasoningEffort overrides the client's configured reasoning.effort for
 	// this single request when non-empty (e.g. "low" after a runaway spiral).
 	ReasoningEffort string
 
-	// CacheKey is a stable per-session identifier sent as prompt_cache_key on
-	// OpenAI/OpenRouter endpoints to keep consecutive turns routed to the same
+	// CacheKey is a stable per-session identifier sent as a prompt cache hint
+	// when supported by the model plug to keep consecutive turns on the same
 	// warm prefix-cache replica.
 	CacheKey string
 
@@ -77,9 +77,6 @@ type Request struct {
 
 	// Stream receives output as it arrives. The zero value discards it.
 	Stream Stream
-
-	// provider is the cost router's choice for this call. See openrouter.go.
-	provider json.RawMessage
 }
 
 type Stream struct {
@@ -93,14 +90,13 @@ type Stream struct {
 
 	// Usage reports the token totals from the stream's final chunk, if the
 	// provider includes them, plus the USD cost when the provider reports one
-	// (OpenRouter fills cost; most other providers leave it zero). It is
-	// called at most once per response, after the last chunk. A provider that
-	// omits usage never calls it.
+	// (zero otherwise). It is called at most once per response, after the last
+	// chunk. A provider that omits usage never calls it.
 	Usage func(prompt, completion int, cost float64)
 
 	// Cached receives how many of the prompt tokens the provider served from
-	// its prompt cache (OpenRouter's prompt_tokens_details.cached_tokens),
-	// just before Usage. Optional.
+	// its prompt cache (e.g. prompt_tokens_details.cached_tokens), just before
+	// Usage. Optional.
 	Cached func(tokens int)
 }
 
@@ -111,7 +107,7 @@ type Stream struct {
 // How you decide which provider to use — a config file, flags, an environment
 // cascade — is yours to choose. The runtime only wants the resolved answer.
 type Provider struct {
-	// Name labels the provider, e.g. "openai" or "openrouter".
+	// Name labels the provider, e.g. "primary" or "local".
 	Name string
 
 	// BaseURL is the API root. "/v1" is appended when absent. Required.
@@ -123,8 +119,8 @@ type Provider struct {
 	// APIKey is sent as a bearer token when set.
 	APIKey string
 
-	// Vision says whether the model accepts image input. Nil means look it
-	// up: OpenRouter's catalog for OpenRouter, text-only elsewhere.
+	// Vision says whether the model accepts image input. Nil leaves it to the
+	// model plug (or text-only when no plug says otherwise).
 	Vision *bool
 
 	// Extra is provider-specific routing JSON, passed through untouched.

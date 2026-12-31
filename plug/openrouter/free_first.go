@@ -1,4 +1,4 @@
-package axon
+package openrouter
 
 import (
 	"context"
@@ -6,34 +6,16 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
+
+	axon "github.com/atakang7/axon/v2/runtime"
 )
 
-// NewFreeFirstClient checks the live OpenRouter catalog for the exact model's
-// :free sibling before Complete calls; the catalog is fetched at most once
-// per catalogTTL (per failureTTL after a failed fetch). Explicit free models and other hosts
-// are unchanged. This is opt-in; NewClient and free-only pruners stay unchanged.
-func (s Settings) NewFreeFirstClient(endpoint, model string) (Model, error) {
-	paid, err := s.newClient(endpoint, model)
-	if err != nil {
-		return nil, err
-	}
-	if s.Policy.Active() { // a :free sibling is another model; the policy decides models
-		return s.Meter.Wrap(paid), nil
-	}
-	u, err := url.Parse(paid.baseURL)
-	if err != nil || u.Scheme != "https" || u.Host != "openrouter.ai" || strings.Contains(model, ":") {
-		return s.Meter.Wrap(paid), nil
-	}
-	return s.Meter.Wrap(&freeFirstClient{paid: paid, catalogURL: paid.baseURL + "/models", catalogHTTP: &http.Client{Timeout: 3 * time.Second}, firstOutputTimeout: 8 * time.Second}), nil
-}
-
 type freeFirstClient struct {
-	paid               *Client
+	paid               *axon.Client
+	paidModel          axon.Model // routedModel or paid
 	catalogURL         string
 	catalogHTTP        *http.Client
 	firstOutputTimeout time.Duration
@@ -44,8 +26,11 @@ type freeFirstClient struct {
 	fetchedAt time.Time
 }
 
-// The catalog is 770 KB and changes rarely; fetching it before every request
-// cost a download per model call.
+func (f *freeFirstClient) Model() string       { return f.paid.Model() }
+func (f *freeFirstClient) AcceptsImages() bool { return f.paid.AcceptsImages() }
+
+// The catalog is ~770 KB and changes rarely; fetching it before every request
+// would cost a download per model call.
 const (
 	catalogTTL = 10 * time.Minute
 	failureTTL = time.Minute
@@ -60,7 +45,6 @@ type catalogModel struct {
 	Pricing map[string]json.RawMessage `json:"pricing"`
 }
 
-// price is the pricing value for kind, and whether it is a number string.
 func (m *catalogModel) price(kind string) (float64, bool, bool) {
 	raw, ok := m.Pricing[kind]
 	if !ok {
@@ -74,7 +58,6 @@ func (m *catalogModel) price(kind string) (float64, bool, bool) {
 	return v, true, err == nil
 }
 
-// models returns the catalog, fetching it when the cached copy is too old.
 func (f *freeFirstClient) models(ctx context.Context) ([]catalogModel, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -115,7 +98,7 @@ func (f *freeFirstClient) fetchCatalog(ctx context.Context) ([]catalogModel, boo
 	return catalog.Data, true
 }
 
-func (f *freeFirstClient) Complete(ctx context.Context, req Request) (*Msg, error) {
+func (f *freeFirstClient) Complete(ctx context.Context, req axon.Request) (*axon.Msg, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -131,12 +114,10 @@ func (f *freeFirstClient) Complete(ctx context.Context, req Request) (*Msg, erro
 	}
 	freeCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	// Only first output has a short deadline. Once generation begins, keep
-	// the configured request/idle limits so long valid answers can finish.
 	timer := time.AfterFunc(f.firstOutputTimeout, cancel)
 	defer timer.Stop()
 	r := req
-	r.Stream = Stream{
+	r.Stream = axon.Stream{
 		Token:     func(string) { timer.Stop() },
 		Reasoning: func(string) { timer.Stop() },
 		ToolArgs:  func(string, string) { timer.Stop() },
@@ -148,11 +129,9 @@ func (f *freeFirstClient) Complete(ctx context.Context, req Request) (*Msg, erro
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	if err != nil || unusableReply(msg) != "" {
+	if err != nil || axon.UnusableReply(msg) != "" {
 		return f.paidComplete(ctx, req, "free variant unavailable, limited, or unusable")
 	}
-	// Buffer the free attempt so a partial response cannot be spliced into a
-	// paid continuation. Tools execute only after Complete returns a winner.
 	if req.Stream.Reasoning != nil && msg.Reasoning != "" {
 		req.Stream.Reasoning(msg.Reasoning)
 	}
@@ -167,17 +146,20 @@ func (f *freeFirstClient) Complete(ctx context.Context, req Request) (*Msg, erro
 	return msg, nil
 }
 
-func (f *freeFirstClient) paidComplete(ctx context.Context, req Request, reason string) (*Msg, error) {
+func (f *freeFirstClient) paidComplete(ctx context.Context, req axon.Request, reason string) (*axon.Msg, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	if req.Stream.Route != nil {
 		req.Stream.Route(f.paid.Model(), reason)
 	}
+	if f.paidModel != nil {
+		return f.paidModel.Complete(ctx, req)
+	}
 	return f.paid.Complete(ctx, req)
 }
 
-func (f *freeFirstClient) freeClient(ctx context.Context, req Request) (*Client, string) {
+func (f *freeFirstClient) freeClient(ctx context.Context, req axon.Request) (*axon.Client, string) {
 	data, ok := f.models(ctx)
 	if !ok {
 		return nil, "catalog unavailable"
@@ -216,7 +198,7 @@ func (f *freeFirstClient) freeClient(ctx context.Context, req Request) (*Client,
 	if len(req.ResponseFormat) > 0 && !supported["response_format"] {
 		return nil, "free variant lacks required response format"
 	}
-	cfg := f.paid.cfg
+	cfg := f.paid.Config()
 	cfg.Provider.Model = free.ID
 	options := map[string]any{}
 	if len(cfg.Provider.Extra) > 0 {
@@ -230,11 +212,11 @@ func (f *freeFirstClient) freeClient(ctx context.Context, req Request) (*Client,
 	options["max_price"] = map[string]float64{"prompt": 0, "completion": 0, "request": 0}
 	options["require_parameters"] = true
 	cfg.Provider.Extra, _ = json.Marshal(options)
-	client, err := NewClient(cfg)
+	cfg.HTTPClient = f.paid.HTTPClient()
+	cfg.RequireCompleteStream = true
+	client, err := axon.NewClient(cfg)
 	if err != nil {
 		return nil, fmt.Sprintf("free client unavailable: %v", err)
 	}
-	client.http = f.paid.http
-	client.requireCompleteStream = true
 	return client, ""
 }

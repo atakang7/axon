@@ -22,7 +22,7 @@ func TestRequestBodySendsImagesAsParts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, err := c.requestBody(Request{Messages: []Msg{
+	raw, err := c.requestBody(context.Background(), Request{Messages: []Msg{
 		{Role: "system", Content: "sys"},
 		{Role: "user", Content: "what is this?", Images: []string{path, filepath.Join(t.TempDir(), "gone.png")}},
 	}})

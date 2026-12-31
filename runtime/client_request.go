@@ -1,6 +1,7 @@
 package axon
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 )
@@ -33,14 +34,13 @@ func wireMessages(msgs []Msg) []Msg {
 }
 
 // cacheMarked adds prompt-cache breakpoints for models that cache only where
-// the request marks it (Anthropic's, directly or through OpenRouter); every
-// other model caches a repeated prefix by itself and gets msgs unchanged.
-// Without the marks every request paid the whole context at the full price:
-// the eval of 2026-10-28 measured a 0% cache hit for Claude against 74-84%
-// for MiMo. The breakpoints are the system message, which with the tools
-// before it is the stable prefix, and the last two messages with text, so
-// each request reads the previous one's prefix from the cache. Anthropic
-// allows four.
+// the request marks it; every other model caches a repeated prefix by itself
+// and gets msgs unchanged. Without the marks every request paid the whole
+// context at the full price: the eval of 2026-10-28 measured a 0% cache hit
+// for Claude against 74-84% for MiMo. The breakpoints are the system message,
+// which with the tools before it is the stable prefix, and the last two
+// messages with text, so each request reads the previous one's prefix from the
+// cache. Anthropic allows four.
 func cacheMarked(msgs []Msg, model string) any {
 	if !needsCacheMarks(model) || len(msgs) == 0 {
 		return msgs
@@ -78,12 +78,10 @@ func needsCacheMarks(model string) bool {
 		strings.HasPrefix(m, "google/") || strings.HasPrefix(m, "gemini")
 }
 
-// withWireReasoning attaches the wire field providers actually read when
-// replaying current-turn reasoning across tool calls:
-//   - OpenRouter requires `reasoning_details: [{"type":"reasoning.text","text":...}]`
-//     (it ignores both `reasoning` and `reasoning_content` on inbound messages).
-//   - Direct OpenAI-compatible providers (e.g. DeepSeek API) read `reasoning_content`.
-func withWireReasoning(messages any, isOpenRouter bool) any {
+// withWireReasoning attaches the standard reasoning_content wire field when
+// replaying current-turn reasoning across tool calls. A model plug that uses
+// a different wire shape can transform body["messages"] in TransformBody.
+func withWireReasoning(messages any) any {
 	switch m := messages.(type) {
 	case []Msg:
 		has := false
@@ -104,17 +102,17 @@ func withWireReasoning(messages any, isOpenRouter bool) any {
 		if json.Unmarshal(raw, &out) != nil {
 			return messages
 		}
-		applyWireReasoning(out, isOpenRouter)
+		applyWireReasoning(out)
 		return out
 	case []map[string]any:
-		applyWireReasoning(m, isOpenRouter)
+		applyWireReasoning(m)
 		return m
 	default:
 		return messages
 	}
 }
 
-func applyWireReasoning(msgs []map[string]any, isOpenRouter bool) {
+func applyWireReasoning(msgs []map[string]any) {
 	for _, m := range msgs {
 		if m["role"] != "assistant" {
 			continue
@@ -123,25 +121,19 @@ func applyWireReasoning(msgs []map[string]any, isOpenRouter bool) {
 		if !ok || text == "" {
 			continue
 		}
-		if isOpenRouter {
-			m["reasoning_details"] = []map[string]any{{"type": "reasoning.text", "text": text}}
-		} else {
-			m["reasoning_content"] = text
-		}
+		m["reasoning_content"] = text
 	}
 }
 
-func (c *Client) requestBody(req Request) ([]byte, error) {
+func (c *Client) requestBody(ctx context.Context, req Request) ([]byte, error) {
 	maxTokens := req.MaxTokens
 	if maxTokens == 0 {
 		maxTokens = c.cfg.MaxTokens
 	}
 
-	isOR := strings.Contains(strings.ToLower(c.cfg.Provider.BaseURL), "openrouter.ai")
-
 	body := map[string]any{
 		"model":          c.cfg.Provider.Model,
-		"messages":       withWireReasoning(withImageParts(cacheMarked(wireMessages(req.Messages), c.cfg.Provider.Model), c.acceptsImages()), isOR),
+		"messages":       withWireReasoning(withImageParts(cacheMarked(wireMessages(req.Messages), c.cfg.Provider.Model), c.AcceptsImages())),
 		"stream":         true,
 		"stream_options": map[string]any{"include_usage": true},
 		"max_tokens":     maxTokens,
@@ -160,21 +152,14 @@ func (c *Client) requestBody(req Request) ([]byte, error) {
 
 	if len(c.cfg.Provider.Extra) > 0 {
 		body["provider"] = c.cfg.Provider.Extra
-	} else if len(req.provider) > 0 {
-		body["provider"] = req.provider
 	}
 
 	if c.cfg.Temperature != nil {
 		body["temperature"] = *c.cfg.Temperature
 	}
-	if isOR {
-		c.addOpenRouterOptions(body)
-	}
 
-	if req.CacheKey != "" {
-		if isOR || strings.Contains(strings.ToLower(c.cfg.Provider.BaseURL), "openai.com") {
-			body["prompt_cache_key"] = req.CacheKey
-		}
+	if c.cfg.TransformBody != nil {
+		c.cfg.TransformBody(ctx, req, body)
 	}
 
 	return json.Marshal(body)
@@ -210,37 +195,5 @@ func (c *Client) addReasoning(body map[string]any, req Request) {
 			body["include_reasoning"] = false
 		}
 		body["reasoning"] = reasoning
-	}
-}
-
-// addOpenRouterOptions sets what only OpenRouter understands: plugins,
-// verbosity, transforms and the provider's sort and data policy.
-func (c *Client) addOpenRouterOptions(body map[string]any) {
-	if c.cfg.WebSearch {
-		body["plugins"] = []map[string]any{{"id": "web"}}
-	}
-	if c.cfg.Verbosity != "" {
-		body["verbosity"] = c.cfg.Verbosity
-	}
-	if c.cfg.MiddleOut {
-		body["transforms"] = []string{"middle-out"}
-	}
-	if c.cfg.ProviderSort != "" || c.cfg.ProviderZDR {
-		prov := map[string]any{}
-		switch existing := body["provider"].(type) {
-		case map[string]any:
-			for k, v := range existing {
-				prov[k] = v
-			}
-		case json.RawMessage:
-			_ = json.Unmarshal(existing, &prov)
-		}
-		if c.cfg.ProviderSort != "" {
-			prov["sort"] = c.cfg.ProviderSort
-		}
-		if c.cfg.ProviderZDR {
-			prov["zdr"] = true
-		}
-		body["provider"] = prov
 	}
 }

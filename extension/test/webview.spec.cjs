@@ -357,6 +357,28 @@ test('model provider is distinct from an OpenRouter route', async ({ page }) => 
   await expect(page.getByText('OpenRouter route', { exact: true })).toHaveCount(0);
 });
 
+test('plug-advertised model buttons render in Inference and Inspector without hardcoding', async ({ page }) => {
+  const state = fixture();
+  Object.assign(state.meta, {
+    provider: 'madeup',
+    model: 'm1',
+    modelControls: [
+      { key: 'magic_turbo', kind: 'bool', label: 'Magic turbo', help: 'toggle magic', quick: true },
+      { key: 'magic_tier', kind: 'choice', label: 'Magic tier', choices: [{ value: '', label: 'Auto' }, { value: 'ultra', label: 'Ultra' }] },
+    ],
+    modelOptions: {},
+  });
+  await mount(page, state);
+  await openControls(page, 'Inference');
+  const toggleBtn = page.getByRole('button', { name: 'Magic turbo: OFF' });
+  await expect(toggleBtn).toBeVisible();
+  await toggleBtn.click();
+  expect((await sent(page, 'setModelOpts')).at(-1)).toMatchObject({ options: { magic_turbo: true } });
+  await expect(page.getByRole('button', { name: 'Magic turbo: ON' })).toBeVisible();
+  await page.getByRole('group', { name: 'Magic tier' }).getByRole('button', { name: 'Ultra' }).click();
+  expect((await sent(page, 'setModelOpts')).at(-1)).toMatchObject({ options: { magic_tier: 'ultra' } });
+});
+
 test('context controls: checkpoint model, explorer, size and live numbers', async ({ page }) => {
   const state = fixture();
   Object.assign(state.meta, { provider: 'openrouter', model: 'paid/main', pruner: '', explorer: '', pruneMode: 'moderate', checkpointTokens: 32000, checkpoints: 2,

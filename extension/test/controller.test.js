@@ -109,8 +109,16 @@ test('a configured executable that does not exist falls back to the installed on
 });
 test('model choice state from the bridge reaches the view',()=>{
   const c=controller();c.hydrate=()=>{};
-  c.applyState({model:'z-ai/glm-5.2',favorites:['z-ai/glm-5.2'],route:'baidu/fp8',route_chosen:true,openrouter:true});
-  assert.deepEqual([...c.meta.favorites],['z-ai/glm-5.2']);assert.equal(c.meta.route,'baidu/fp8');assert.equal(c.meta.routeChosen,true);assert.equal(c.meta.openrouter,true);c.dispose();
+  c.applyState({model:'z-ai/glm-5.2',favorites:['z-ai/glm-5.2'],route:'baidu/fp8',route_chosen:true,openrouter:true,model_controls:[{key:'magic_turbo',kind:'bool',label:'Magic turbo',quick:true}],model_options:{magic_turbo:true}});
+  assert.deepEqual([...c.meta.favorites],['z-ai/glm-5.2']);assert.equal(c.meta.route,'baidu/fp8');assert.equal(c.meta.routeChosen,true);assert.equal(c.meta.openrouter,true);
+  assert.equal(c.meta.modelControls.length,1);assert.equal(c.meta.modelControls[0].key,'magic_turbo');assert.equal(c.meta.modelOptions.magic_turbo,true);c.dispose();
+});
+test('setModelOpts forwards plug options to set_model_opts',async()=>{
+  const c=controller();c.hydrate=()=>{};const sent=[];
+  c.command=async(type,payload)=>{sent.push([type,payload]);return {};};
+  await c.settings.setModelOpts({options:{magic_turbo:true}});
+  assert.deepEqual(JSON.parse(JSON.stringify(sent)),[['set_model_opts',{options:{magic_turbo:true}}]]);
+  c.dispose();
 });
 test('model catalog and endpoint requests retain the selected provider',async()=>{
   const c=controller();const sent=[];c.post=()=>{};

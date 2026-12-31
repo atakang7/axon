@@ -51,21 +51,16 @@ type editorRequest struct {
 	Mode     string `json:"mode"`
 	// Tokens is the context limit a set_context_limit asks for: 0 means no
 	// ceiling, a positive count is the ceiling.
-	Tokens           int      `json:"tokens"`
-	Query            string   `json:"query"`
-	On               bool     `json:"on"`
-	Route            string   `json:"route"`
-	Filter           string   `json:"filter"`
-	ReasoningEffort  string   `json:"reasoning_effort"`
-	Maximizer        *bool    `json:"maximizer,omitempty"`
-	WebSearch        *bool    `json:"web_search,omitempty"`
-	ExcludeReasoning *bool    `json:"exclude_reasoning,omitempty"`
-	Verbosity        *string  `json:"verbosity,omitempty"`
-	Temperature      *float64 `json:"temperature,omitempty"`
-	ClearTemp        bool     `json:"clear_temperature,omitempty"`
-	ProviderSort     *string  `json:"provider_sort,omitempty"`
-	ProviderZDR      *bool    `json:"provider_zdr,omitempty"`
-	MiddleOut        *bool    `json:"middle_out,omitempty"`
+	Tokens          int            `json:"tokens"`
+	Query           string         `json:"query"`
+	On              bool           `json:"on"`
+	Route           string         `json:"route"`
+	Filter          string         `json:"filter"`
+	ReasoningEffort string         `json:"reasoning_effort"`
+	Maximizer       *bool          `json:"maximizer,omitempty"`
+	Temperature     *float64       `json:"temperature,omitempty"`
+	ClearTemp       bool           `json:"clear_temperature,omitempty"`
+	Options         map[string]any `json:"options,omitempty"`
 	// Images and Files are attachments to a step: images go to the model as
 	// image parts, files as paths it can read.
 	Images []string `json:"images"`
@@ -121,13 +116,9 @@ func (b *editorBridge) state() map[string]any {
 		"providers":     providers, "session": session, "session_items": sessions, "busy": b.busy, "usage": map[string]any{"prompt": s.PromptTokens, "completion": s.CompletionTokens, "cost": s.Cost, "cached": s.CachedTokens, "requests": s.Requests, "explorer": s.ExplorerTokens}, "goal": s.ActiveGoalView(), "todos": todosOf(s),
 		"favorites": b.prefs.Favorites, "route": b.route, "route_chosen": b.prefs.routeFor(b.cfg.ModelName) != "", "openrouter": isOpenRouterEndpoint(b.settings, b.cfg.Provider),
 		"reasoning_effort":  b.settings.Model.ReasoningEffort,
-		"exclude_reasoning": b.settings.Model.ExcludeReasoning,
-		"web_search":        b.settings.Model.WebSearch,
-		"verbosity":         b.settings.Model.Verbosity,
 		"temperature":       b.settings.Model.Temperature,
-		"provider_sort":     b.settings.Model.ProviderSort,
-		"provider_zdr":      b.settings.Model.ProviderZDR,
-		"middle_out":        b.settings.Model.MiddleOut,
+		"model_controls":    b.settings.ModelControls(b.cfg.Provider),
+		"model_options":     effectiveModelOptions(b.settings.Model),
 		"vision":            modelSupportsVision(b.settings, b.cfg.Provider, b.cfg.ModelName),
 		"browser":           browser.HasConfiguredBrowserMCP(b.cfg.MCPServers) || browser.Enabled(b.prefs.Browser),
 		"browser_available": browser.HasConfiguredBrowserMCP(b.cfg.MCPServers) || browser.PickServer() != nil,

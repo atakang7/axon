@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -339,5 +340,78 @@ func TestEditorBridgeAgentStartFailure(t *testing.T) {
 	model, _ := settings.NewClient("fake", "m1")
 	if err := runEditorBridgeWithIO(strings.NewReader(""), io.Discard, launch{cfg: cfg, settings: settings, model: model}); err == nil {
 		t.Error("an agent that cannot start must fail the bridge")
+	}
+}
+
+type madeUpButtonPlug struct{}
+
+func (madeUpButtonPlug) Name() string                              { return "madeup" }
+func (madeUpButtonPlug) Matches(name string, _ axon.Endpoint) bool { return name == "madeup" }
+func (madeUpButtonPlug) AllowsUnlistedModels() bool                { return true }
+func (madeUpButtonPlug) Controls() []axon.ModelControl {
+	return []axon.ModelControl{
+		{Key: "magic_turbo", Kind: axon.ControlBool, Label: "Magic turbo", Command: "/magic-turbo", Quick: true},
+	}
+}
+func (p madeUpButtonPlug) ValidateOption(k string, v any) error {
+	return axon.ValidateControlValue(p.Controls(), k, v)
+}
+func (madeUpButtonPlug) NewModel(b axon.ModelBuild) (axon.Model, error) {
+	return axon.NewClient(axon.ClientConfig{
+		Provider: b.Provider,
+		TransformBody: func(_ context.Context, _ axon.Request, body map[string]any) {
+			if v, ok := b.Model.Options["magic_turbo"].(bool); ok && v {
+				body["magic_turbo"] = true
+			}
+		},
+	})
+}
+
+func TestEditorBridgePlugButtonReachesRequestAndLegacyPrefsLoad(t *testing.T) {
+	// Legacy models.json with top-level web_search/verbosity still loads into Options.
+	var legacy modelPrefs
+	if err := json.Unmarshal([]byte(`{"web_search":true,"verbosity":"high","provider_sort":"price","provider_zdr":true,"middle_out":true}`), &legacy); err != nil {
+		t.Fatalf("unmarshal legacy prefs: %v", err)
+	}
+	if legacy.Options["web_search"] != true || legacy.Options["verbosity"] != "high" || legacy.Options["provider_sort"] != "price" || legacy.Options["provider_zdr"] != true || legacy.Options["middle_out"] != true {
+		t.Fatalf("legacy prefs options = %+v", legacy.Options)
+	}
+
+	e := newCLIEnv(t)
+	s := axon.DefaultSettings()
+	s.Session.DataDir = filepath.Join(e.root, "data")
+	s.Memory.Disable = true
+	s.Retry.MaxAttempts = 1
+	s.ModelPlugs = []axon.ModelPlug{madeUpButtonPlug{}}
+	s.Providers = map[string]axon.Endpoint{
+		"madeup": {BaseURL: e.llm.srv.URL, Models: map[string]axon.ModelOptions{"m1": {}}},
+	}
+	cfg := config.Config{Name: "axon", Provider: "madeup", ModelName: "m1", SystemPrompt: "test"}
+
+	var sawMagic any
+	e.llm.reply = func(_ int, body map[string]any) []string {
+		if body["tools"] != nil {
+			sawMagic = body["magic_turbo"]
+		}
+		return []string{textChunk("ok"), usageChunk(5, 5)}
+	}
+
+	b := startBridge(t, cfg, s, sideModels{}, nil)
+	st := b.ok(map[string]any{"type": "get_state"})["state"].(map[string]any)
+	ctrls, _ := st["model_controls"].([]any)
+	if len(ctrls) != 1 || ctrls[0].(map[string]any)["key"] != "magic_turbo" {
+		t.Fatalf("model_controls = %#v, want magic_turbo", ctrls)
+	}
+	b.fails(map[string]any{"type": "set_model_opts", "options": map[string]any{"unknown_knob": true}}, "unknown model option")
+	b.ok(map[string]any{"type": "set_model_opts", "options": map[string]any{"magic_turbo": true}})
+	b.ok(map[string]any{"type": "step", "text": "check magic"})
+	if m := b.until("turn_complete"); m["ok"] != true {
+		t.Fatalf("turn failed: %v", m)
+	}
+	if err := b.close(); err != nil {
+		t.Fatal(err)
+	}
+	if sawMagic != true {
+		t.Fatalf("made-up plug button value did not reach request body: got %#v", sawMagic)
 	}
 }

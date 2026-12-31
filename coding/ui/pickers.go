@@ -449,13 +449,14 @@ func (m *Model) choose() (string, error) {
 // selectModel applies a /model choice and returns the notice for it.
 func (m *Model) selectModel(i modelItem) string {
 	provider := orDefault(i.provider, m.state.Provider)
-	client, err := m.settings.NewFreeFirstClient(provider, i.model)
+	client, err := m.settings.NewModel(provider, i.model, true)
 	if err != nil {
 		return "model not changed: " + err.Error()
 	}
 	m.agent.SetModel(client)
 	m.modelName = i.model
 	m.state.Provider = provider
+	m.state.ModelControls = m.settings.ModelControls(provider)
 	if m.onModelChanged != nil {
 		m.onModelChanged(provider, i.model)
 	}
@@ -498,7 +499,7 @@ func (m *Model) selectChoice(c choiceItem) string {
 		return m.routeNotice()
 
 	case pickerThink:
-		if err := m.applyOpenRouterOpts(OpenRouterOpts{ReasoningEffort: &c.value}); err != nil {
+		if err := m.applyModelOpts(ModelOpts{ReasoningEffort: &c.value}); err != nil {
 			return "thinking not changed: " + err.Error()
 		}
 		return "thinking effort: " + orDefault(c.value, "default")

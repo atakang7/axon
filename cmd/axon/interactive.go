@@ -109,12 +109,12 @@ func (s *uiSession) options(ctx context.Context, bridge *ui.Bridge) ui.Options {
 		FetchModels:    s.models,
 		FetchEndpoints: s.endpoints,
 
-		OnModelChanged:          s.modelChanged,
-		OnPrunerChanged:         reportSave("pruner", config.SavePruner),
-		OnExplorerChanged:       reportSave("explorer", config.SaveExplorer),
-		OnRouteChanged:          s.routeChanged,
-		OnOpenRouterOptsChanged: s.optsChanged,
-		OnContextLimitChanged:   s.contextLimitChanged,
+		OnModelChanged:        s.modelChanged,
+		OnPrunerChanged:       reportSave("pruner", config.SavePruner),
+		OnExplorerChanged:     reportSave("explorer", config.SaveExplorer),
+		OnRouteChanged:        s.routeChanged,
+		OnModelOptsChanged:    s.optsChanged,
+		OnContextLimitChanged: s.contextLimitChanged,
 		OnFavoriteChanged: func(model string, on bool) error {
 			return updatePrefs(func(p *modelPrefs) { p.setFavorite(model, on) })
 		},
@@ -139,13 +139,9 @@ func (s *uiSession) state() ui.UIState {
 		Route:            s.settings.Providers[s.cfg.Provider].Models[s.cfg.ModelName].Route,
 		OpenRouter:       isOpenRouterEndpoint(s.settings, s.cfg.Provider),
 		ReasoningEffort:  m.ReasoningEffort,
-		ExcludeReasoning: m.ExcludeReasoning,
-		WebSearch:        m.WebSearch,
-		Verbosity:        m.Verbosity,
 		Temperature:      m.Temperature,
-		ProviderSort:     m.ProviderSort,
-		ProviderZDR:      m.ProviderZDR,
-		MiddleOut:        m.MiddleOut,
+		ModelControls:    s.settings.ModelControls(s.cfg.Provider),
+		ModelOptions:     effectiveModelOptions(m),
 		Browser:          configured || browser.Enabled(prefs.Browser),
 		BrowserAvailable: configured || browser.PickServer() != nil,
 		Mentor:           mentorEnabled(prefs),
@@ -256,7 +252,7 @@ func (s *uiSession) routeChanged(route string) (axon.Settings, error) {
 	return s.rebuildModel(s.settings)
 }
 
-func (s *uiSession) optsChanged(opts ui.OpenRouterOpts) (axon.Settings, error) {
+func (s *uiSession) optsChanged(opts ui.ModelOpts) (axon.Settings, error) {
 	next := s.settings
 	if err := updatePrefs(func(p *modelPrefs) { p.applyOpts(&next.Model, opts) }); err != nil {
 		return s.settings, err
@@ -277,7 +273,7 @@ func (s *uiSession) contextLimitChanged(tokens int) error {
 func (s *uiSession) rebuildModel(next axon.Settings) (axon.Settings, error) {
 	provider, model := s.cfg.Provider, s.cfg.ModelName
 	routed := next.WithRoute(provider, model, resolveRoute(next, provider, model, loadModelPrefs()))
-	client, err := routed.NewFreeFirstClient(provider, model)
+	client, err := routed.NewModel(provider, model, true)
 	if err != nil {
 		return next, err
 	}

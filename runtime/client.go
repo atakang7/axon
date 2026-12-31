@@ -44,23 +44,8 @@ type ClientConfig struct {
 	// ExcludeReasoning asks the provider to omit reasoning tokens entirely.
 	ExcludeReasoning bool
 
-	// WebSearch enables OpenRouter's web search plugin.
-	WebSearch bool
-
-	// Verbosity forwards OpenRouter's verbosity control.
-	Verbosity string
-
 	// Temperature overrides sampling temperature when non-nil.
 	Temperature *float64
-
-	// ProviderSort prioritizes OpenRouter endpoints ("price", "throughput", "latency").
-	ProviderSort string
-
-	// ProviderZDR restricts OpenRouter routing to Zero Data Retention endpoints.
-	ProviderZDR bool
-
-	// MiddleOut enables OpenRouter's middle-out transform.
-	MiddleOut bool
 
 	// RequestTimeout bounds one whole streamed response.
 	RequestTimeout time.Duration
@@ -73,6 +58,25 @@ type ClientConfig struct {
 	// Transport overrides http.DefaultTransport when non-nil (mTLS, proxy,
 	// offline fakes).
 	Transport http.RoundTripper
+
+	// HTTPClient overrides the constructed http.Client when non-nil.
+	HTTPClient *http.Client
+
+	// Headers are optional extra HTTP headers added to every outgoing request
+	// (e.g. provider attribution headers supplied by a model plug).
+	Headers http.Header
+
+	// TransformBody optionally mutates the serialized Chat Completions body
+	// map before marshaling, letting a model plug inject its own switches.
+	TransformBody func(ctx context.Context, req Request, body map[string]any)
+
+	// AcceptsImages optionally reports whether this model accepts image parts
+	// when Provider.Vision is nil.
+	AcceptsImages func() bool
+
+	// RequireCompleteStream fails a reply whose stream closed without an
+	// explicit completion marker or was truncated.
+	RequireCompleteStream bool
 
 	// Offline rejects non-loopback outbound HTTP requests.
 	Offline bool
@@ -109,11 +113,9 @@ func (e *APIError) Error() string {
 
 // Client is an OpenAI-compatible streaming Model. Safe for concurrent use.
 type Client struct {
-	requireCompleteStream bool
-	http                  *http.Client
-	baseURL               string
-	cfg                   ClientConfig
-	router                *costRouter // nil: OpenRouter's own routing
+	http    *http.Client
+	baseURL string
+	cfg     ClientConfig
 }
 
 // NewClient builds a Model for any OpenAI-compatible endpoint.
@@ -142,13 +144,18 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 		cfg.IdleTimeout = defaults.IdleTimeout.Std()
 	}
 
-	return &Client{
-		http: netx.NewClient(netx.Options{
+	hc := cfg.HTTPClient
+	if hc == nil {
+		hc = netx.NewClient(netx.Options{
 			Timeout:       cfg.RequestTimeout,
 			Transport:     cfg.Transport,
 			Offline:       cfg.Offline,
 			AllowLoopback: true,
-		}),
+		})
+	}
+
+	return &Client{
+		http:    hc,
 		baseURL: url,
 		cfg:     cfg,
 	}, nil
@@ -157,6 +164,36 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 // Model reports which model this client talks to.
 func (c *Client) Model() string {
 	return c.cfg.Provider.Model
+}
+
+// BaseURL returns the normalized API root (including /v1).
+func (c *Client) BaseURL() string {
+	return c.baseURL
+}
+
+// Config returns a copy of this client's configuration.
+func (c *Client) Config() ClientConfig {
+	return c.cfg
+}
+
+// HTTPClient returns the underlying HTTP client used for requests.
+func (c *Client) HTTPClient() *http.Client {
+	return c.http
+}
+
+// AcceptsImages reports whether this client's model takes image parts.
+func (c *Client) AcceptsImages() bool {
+	if v := c.cfg.Provider.Vision; v != nil {
+		return *v
+	}
+	if c.cfg.AcceptsImages != nil {
+		return c.cfg.AcceptsImages()
+	}
+	return false
+}
+
+func (c *Client) selfCard() string {
+	return selfCard(c.cfg.Provider.Model, c.AcceptsImages())
 }
 
 // Complete sends one request and assembles the reply, invoking req.Stream as output arrives.
@@ -172,30 +209,7 @@ func (c *Client) Complete(ctx context.Context, req Request) (*Msg, error) {
 			}
 		}
 	}
-	if c.router != nil && len(c.cfg.Provider.Extra) == 0 {
-		if sizeErr == nil {
-			var note string
-			req.provider, note = c.router.route(ctx, meter.tokens(c.Model(), payload), len(req.Tools) > 0)
-			if note != "" && req.Stream.Route != nil {
-				req.Stream.Route(c.Model(), note)
-			}
-		}
-		var cached int
-		gotCached, report := req.Stream.Cached, req.Stream.Usage
-		req.Stream.Cached = func(n int) {
-			cached = n
-			if gotCached != nil {
-				gotCached(n)
-			}
-		}
-		req.Stream.Usage = func(prompt, completion int, cost float64) {
-			c.router.observe(prompt, cached, completion)
-			if report != nil {
-				report(prompt, completion, cost)
-			}
-		}
-	}
-	body, err := c.requestBody(req)
+	body, err := c.requestBody(ctx, req)
 	if err != nil {
 		return nil, err
 	}
@@ -208,7 +222,7 @@ func (c *Client) Complete(ctx context.Context, req Request) (*Msg, error) {
 			return nil, a.err
 		}
 		defer a.body.Close()
-		return readStream(a.ctx, a.r, req.Stream, a.cancel, c.cfg.IdleTimeout, c.requireCompleteStream)
+		return readStream(a.ctx, a.r, req.Stream, a.cancel, c.cfg.IdleTimeout, c.cfg.RequireCompleteStream)
 	}
 
 	ctx, cancel := context.WithCancel(ctx)
@@ -218,7 +232,7 @@ func (c *Client) Complete(ctx context.Context, req Request) (*Msg, error) {
 		return nil, err
 	}
 	defer rc.Close()
-	return readStream(ctx, rc, req.Stream, cancel, c.cfg.IdleTimeout, c.requireCompleteStream)
+	return readStream(ctx, rc, req.Stream, cancel, c.cfg.IdleTimeout, c.cfg.RequireCompleteStream)
 }
 
 // open sends one request and returns its body once the status is OK.
@@ -240,7 +254,11 @@ func (c *Client) open(ctx context.Context, body []byte) (io.ReadCloser, error) {
 	if key := c.cfg.Provider.APIKey; key != "" {
 		httpReq.Header.Set("Authorization", "Bearer "+key)
 	}
-	setAttribution(httpReq.Header)
+	for k, vals := range c.cfg.Headers {
+		for _, v := range vals {
+			httpReq.Header.Set(k, v)
+		}
+	}
 
 	resp, err := c.http.Do(httpReq)
 	if err != nil {

@@ -76,8 +76,9 @@ type Settings struct {
 	// Records is where each run's Record goes. See internal/records.
 	Records SinkConfig `yaml:"records"`
 
-	// Routing picks the cheapest provider for the model. See openrouter.go.
-	Routing RoutingConfig `yaml:"routing"`
+	// Routing holds opaque provider-routing settings forwarded to the active
+	// model plug. The runtime does not read its keys.
+	Routing map[string]any `yaml:"routing"`
 
 	// Voice configures `axon voice` (STT, assistant router, TTS, and voice budget).
 	Voice VoiceSettings `yaml:"voice"`
@@ -85,6 +86,10 @@ type Settings struct {
 	// Meter, when set by the embedder, counts and caps every client built
 	// from these settings. Not config: see meter.go.
 	Meter *Meter `yaml:"-"`
+
+	// ModelPlugs overrides or extends the globally registered model plugs for
+	// this Settings instance. Not config: see model_plug.go.
+	ModelPlugs []ModelPlug `yaml:"-"`
 
 	// AgentKeys are the coding agent's choices, kept in this same file so
 	// there is one config. The runtime does not act on them.
@@ -188,17 +193,16 @@ type Endpoint struct {
 
 // ModelOptions are per-model settings for one endpoint.
 type ModelOptions struct {
-	// Route is forwarded verbatim as the request's "provider" field. This is
-	// an OpenRouter routing hint and is ignored by endpoints that do not
-	// understand it — set it only where it means something.
+	// Route is forwarded as a provider routing hint when the endpoint supports
+	// it — set it only where it means something.
 	Route string `yaml:"route"`
 
-	// Only pins the request to Route: OpenRouter may not fall back to any
-	// other provider (the call fails instead).
+	// Only pins the request to Route so the upstream may not fall back to any
+	// other serving provider (the call fails instead).
 	Only bool `yaml:"only"`
 
-	// Vision declares whether the model accepts images. Leave it unset on
-	// OpenRouter, whose catalog says; set it for other endpoints.
+	// Vision declares whether the model accepts images. Leave it unset when
+	// the model plug knows from its catalog; set it for other endpoints.
 	Vision *bool `yaml:"vision"`
 }
 
@@ -264,23 +268,12 @@ type ModelConfig struct {
 	// ExcludeReasoning asks the provider not to return reasoning tokens.
 	ExcludeReasoning bool `yaml:"exclude_reasoning"`
 
-	// WebSearch enables OpenRouter's native web search plugin (plugins: [{id: "web"}]).
-	WebSearch bool `yaml:"web_search"`
-
-	// Verbosity forwards OpenRouter's verbosity tier ("low", "medium", "high", "max").
-	Verbosity string `yaml:"verbosity"`
-
 	// Temperature overrides sampling temperature when non-nil.
 	Temperature *float64 `yaml:"temperature"`
 
-	// ProviderSort prioritizes OpenRouter providers by "price", "throughput", or "latency".
-	ProviderSort string `yaml:"provider_sort"`
-
-	// ProviderZDR restricts OpenRouter routing to Zero Data Retention endpoints.
-	ProviderZDR bool `yaml:"provider_zdr"`
-
-	// MiddleOut enables OpenRouter's middle-out context compression transform.
-	MiddleOut bool `yaml:"middle_out"`
+	// Options holds plug-defined model settings passed through untouched.
+	// The runtime never reads or names keys inside Options.
+	Options map[string]any `yaml:",inline"`
 }
 
 // RetryConfig bounds how hard axon tries.
@@ -405,7 +398,6 @@ func DefaultSettings() Settings {
 
 		// Sessions and run records go to the lab ClickHouse unless the config names
 		// another sink. A push that fails lands in the local records folder.
-		Routing: RoutingConfig{MaxCallUSD: 0.002},
 		Records: SinkConfig{
 			ClickHouse: DefaultRecordsClickHouse,
 		},
@@ -480,9 +472,6 @@ func (r Settings) WithDefaults() Settings {
 	d := DefaultSettings()
 
 	fillString(&r.Session.DataDir, d.Session.DataDir)
-	if r.Routing.MaxCallUSD <= 0 {
-		r.Routing.MaxCallUSD = d.Routing.MaxCallUSD
-	}
 	if r.Records.Git == "" && r.Records.Dir == "" {
 		r.Records = d.Records
 	}

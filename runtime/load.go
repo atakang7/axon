@@ -292,7 +292,7 @@ func readEnvFile(path string) (map[string]string, error) {
 	file, err := os.Open(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return nil, fmt.Errorf("%w at %s\n\nCreate it with your API key, e.g.\n\n    OPENROUTER_API_KEY=sk-or-...\n\nSee %s",
+			return nil, fmt.Errorf("%w at %s\n\nCreate it with your API key, e.g.\n\n    API_KEY=sk-...\n\nSee %s",
 				ErrMissingEnv, path, DocsURL)
 		}
 

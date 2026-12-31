@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 
@@ -16,9 +17,8 @@ type modelPrefs struct {
 	Favorites []string `json:"favorites,omitempty"`
 	Provider  string   `json:"provider,omitempty"` // axon endpoint name, e.g. "openrouter"
 	Model     string   `json:"model,omitempty"`
-	// Route is the OpenRouter provider tag chosen for Model. It is never
-	// inferred: "" means no provider was chosen for this model, and OpenRouter's
-	// own default routes the request.
+	// Route is the provider tag chosen for Model. It is never inferred: ""
+	// means no provider was chosen for this model.
 	Route string `json:"route,omitempty"`
 	// Routes remembers the choice per model, so switching models and back
 	// restores each one's provider instead of asking again.
@@ -31,20 +31,55 @@ type modelPrefs struct {
 	Mentor     *bool  `json:"mentor,omitempty"`
 	MentorSite string `json:"mentor_site,omitempty"` // "chatgpt" (default), "claude", "gemini"
 	Maximizer  bool   `json:"maximizer,omitempty"`   // 3-judge parallel Ideal Maximizer mode
-	// ReasoningEffort is the OpenRouter reasoning.effort override ("", "none",
-	// "minimal", "low", "medium", "high", "xhigh", "max"). Empty uses config/model default.
-	ReasoningEffort  string   `json:"reasoning_effort,omitempty"`
-	ExcludeReasoning bool     `json:"exclude_reasoning,omitempty"`
-	WebSearch        bool     `json:"web_search,omitempty"`
-	Verbosity        string   `json:"verbosity,omitempty"`
-	Temperature      *float64 `json:"temperature,omitempty"`
-	ProviderSort     string   `json:"provider_sort,omitempty"`
-	ProviderZDR      bool     `json:"provider_zdr,omitempty"`
-	MiddleOut        bool     `json:"middle_out,omitempty"`
+	// ReasoningEffort is the universal thinking effort override.
+	ReasoningEffort string   `json:"reasoning_effort,omitempty"`
+	Temperature     *float64 `json:"temperature,omitempty"`
+	// Options holds opaque plug-defined model options (e.g. web_search,
+	// verbosity, provider_sort, provider_zdr, middle_out, exclude_reasoning).
+	Options map[string]any `json:"options,omitempty"`
 	// Mode preserves the user's saved mode ("default" or "agile") across prefs saves.
 	Mode string `json:"mode,omitempty"`
 	// Theme remembers the user's chosen TUI color palette ("signal", "cobalt", etc.).
 	Theme string `json:"theme,omitempty"`
+}
+
+// legacyOptionKeys are top-level fields older models.json files stored before
+// plug options moved under Options. Reading folds them into Options so
+// existing user preferences keep working unchanged.
+var legacyOptionKeys = []string{
+	"exclude_reasoning",
+	"web_search",
+	"verbosity",
+	"provider_sort",
+	"provider_zdr",
+	"middle_out",
+}
+
+// UnmarshalJSON loads both the current Options map and legacy top-level option
+// fields from older models.json files.
+func (p *modelPrefs) UnmarshalJSON(data []byte) error {
+	type alias modelPrefs
+	var decoded alias
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	*p = modelPrefs(decoded)
+	var raw map[string]any
+	if json.Unmarshal(data, &raw) == nil {
+		for _, k := range legacyOptionKeys {
+			v, ok := raw[k]
+			if !ok || v == nil || v == "" || v == false {
+				continue
+			}
+			if p.Options == nil {
+				p.Options = map[string]any{}
+			}
+			if _, exists := p.Options[k]; !exists {
+				p.Options[k] = v
+			}
+		}
+	}
+	return nil
 }
 
 // routeFor is the provider tag remembered for model, or "" when none was
@@ -148,41 +183,67 @@ func (p modelPrefs) overlay(m *axon.ModelConfig) {
 	if p.ReasoningEffort != "" {
 		m.ReasoningEffort = p.ReasoningEffort
 	}
-	if p.Verbosity != "" {
-		m.Verbosity = p.Verbosity
-	}
 	if p.Temperature != nil {
 		m.Temperature = p.Temperature
 	}
-	if p.ProviderSort != "" {
-		m.ProviderSort = p.ProviderSort
+	if len(p.Options) > 0 {
+		if m.Options == nil {
+			m.Options = map[string]any{}
+		}
+		for k, v := range p.Options {
+			if v == nil || v == "" || v == false {
+				continue
+			}
+			m.Options[k] = v
+		}
 	}
-	m.ExcludeReasoning = m.ExcludeReasoning || p.ExcludeReasoning
-	m.WebSearch = m.WebSearch || p.WebSearch
-	m.ProviderZDR = m.ProviderZDR || p.ProviderZDR
-	m.MiddleOut = m.MiddleOut || p.MiddleOut
 }
 
 // applyOpts makes the changes opts asks for, in the saved choices and in the
 // running model settings alike.
-func (p *modelPrefs) applyOpts(m *axon.ModelConfig, opts ui.OpenRouterOpts) {
-	setBoth(opts.ReasoningEffort, &p.ReasoningEffort, &m.ReasoningEffort)
-	setBoth(opts.ExcludeReasoning, &p.ExcludeReasoning, &m.ExcludeReasoning)
-	setBoth(opts.WebSearch, &p.WebSearch, &m.WebSearch)
-	setBoth(opts.Verbosity, &p.Verbosity, &m.Verbosity)
-	setBoth(opts.ProviderSort, &p.ProviderSort, &m.ProviderSort)
-	setBoth(opts.ProviderZDR, &p.ProviderZDR, &m.ProviderZDR)
-	setBoth(opts.MiddleOut, &p.MiddleOut, &m.MiddleOut)
+func (p *modelPrefs) applyOpts(m *axon.ModelConfig, opts ui.ModelOpts) {
+	if opts.ReasoningEffort != nil {
+		p.ReasoningEffort = *opts.ReasoningEffort
+		m.ReasoningEffort = *opts.ReasoningEffort
+	}
 	if opts.ClearTemp {
 		p.Temperature, m.Temperature = nil, nil
 	} else if opts.Temperature != nil {
 		saved, live := *opts.Temperature, *opts.Temperature
 		p.Temperature, m.Temperature = &saved, &live
 	}
+	if len(opts.Options) > 0 {
+		if p.Options == nil {
+			p.Options = map[string]any{}
+		}
+		if m.Options == nil {
+			m.Options = map[string]any{}
+		}
+		for k, v := range opts.Options {
+			if v == nil || v == "" || v == false {
+				delete(p.Options, k)
+				delete(m.Options, k)
+			} else {
+				p.Options[k] = v
+				m.Options[k] = v
+			}
+		}
+		// Keep legacy ExcludeReasoning flag synchronized when toggled via plug controls.
+		if v, ok := opts.Options["exclude_reasoning"]; ok {
+			b, _ := v.(bool)
+			m.ExcludeReasoning = b
+		}
+	}
 }
 
-func setBoth[T any](v, saved, live *T) {
-	if v != nil {
-		*saved, *live = *v, *v
+// effectiveModelOptions returns a fresh map of active plug options for m.
+func effectiveModelOptions(m axon.ModelConfig) map[string]any {
+	out := maps.Clone(m.Options)
+	if out == nil {
+		out = map[string]any{}
 	}
+	if m.ExcludeReasoning {
+		out["exclude_reasoning"] = true
+	}
+	return out
 }

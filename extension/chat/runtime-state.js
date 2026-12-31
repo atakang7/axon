@@ -43,6 +43,9 @@ function modelMeta(state, chat) {
     routeChosen: state.route_chosen === true,
     openrouter: Boolean(state.openrouter),
     reasoningEffort: state.reasoning_effort || "",
+    temperature: typeof state.temperature === "number" ? state.temperature : null,
+    modelControls: Array.isArray(state.model_controls) ? state.model_controls : [],
+    modelOptions: state.model_options && typeof state.model_options === "object" ? state.model_options : {},
     vision: chat.models.canSee(state.model || "", state.vision)
   };
 }

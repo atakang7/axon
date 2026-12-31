@@ -176,11 +176,36 @@ func (m Model) statusLine() string {
 	if m.state.ReasoningEffort != "" && m.state.ReasoningEffort != "none" {
 		facts = append(facts, styleBadgeInfo.Render("think:"+m.state.ReasoningEffort))
 	}
-	if m.state.WebSearch {
-		facts = append(facts, styleBadgeOn.Render("web"))
-	}
-	if m.state.ProviderZDR {
-		facts = append(facts, styleBadgeWarn.Render("zdr"))
+	for _, ctrl := range m.state.ModelControls {
+		if ctrl.Badge == "" {
+			continue
+		}
+		v := m.state.ModelOptions[ctrl.Key]
+		active := false
+		badge := ctrl.Badge
+		switch val := v.(type) {
+		case bool:
+			active = val
+		case string:
+			if val != "" {
+				active = true
+				badge = ctrl.Badge + ":" + val
+			}
+		case float64, int:
+			active = true
+			badge = fmt.Sprintf("%s:%v", ctrl.Badge, val)
+		}
+		if !active {
+			continue
+		}
+		style := styleBadgeOn
+		switch ctrl.BadgeStyle {
+		case "warn":
+			style = styleBadgeWarn
+		case "info":
+			style = styleBadgeInfo
+		}
+		facts = append(facts, style.Render(badge))
 	}
 	if m.state.Mentor {
 		b := "brother:" + orDefault(m.state.MentorSite, "chatgpt")

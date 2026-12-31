@@ -178,7 +178,7 @@ windows speak one language, then the room, then trust between machines.
 
 **The heart**
 
-- [ ] [01 The runtime doesn't know OpenRouter](01-openrouter.md)
+- [x] [01 The runtime doesn't know OpenRouter](01-openrouter.md)
 - [ ] [02 The runtime doesn't know the network](02-network.md)
 - [ ] [03 One axon.yaml is the agent](03-axon-yaml.md)
 - [ ] [04 Nudges are written, not coded](04-nudges.md)

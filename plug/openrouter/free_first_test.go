@@ -1,4 +1,4 @@
-package axon
+package openrouter
 
 import (
 	"context"
@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	axon "github.com/atakang7/axon/v2/runtime"
 )
 
 func freeCatalog(present bool) string {
@@ -24,7 +26,11 @@ func freeFirstHarness(t *testing.T, handler http.HandlerFunc) *freeFirstClient {
 	t.Helper()
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
-	paid, err := NewClient(ClientConfig{Provider: Provider{BaseURL: srv.URL + "/v1", Model: "vendor/model", Extra: json.RawMessage(`{"data_collection":"deny"}`)}, RequestTimeout: time.Second, IdleTimeout: time.Second})
+	paid, err := axon.NewClient(axon.ClientConfig{
+		Provider:       axon.Provider{BaseURL: srv.URL + "/v1", Model: "vendor/model", Extra: json.RawMessage(`{"data_collection":"deny"}`)},
+		RequestTimeout: time.Second,
+		IdleTimeout:    time.Second,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +79,7 @@ func TestFreeFirstRetriesFreeOnEveryRequestAfterRateLimit(t *testing.T) {
 		completion(w, "PAID")
 	})
 	for _, want := range []string{"PAID", "FREE"} {
-		m, err := f.Complete(context.Background(), Request{})
+		m, err := f.Complete(context.Background(), axon.Request{})
 		if err != nil || m.Content != want {
 			t.Fatalf("got %+v, %v; want %s", m, err, want)
 		}
@@ -98,11 +104,11 @@ func TestFreeFirstCatalogChangesAreObservedAfterTTL(t *testing.T) {
 		completion(w, body["model"].(string))
 	})
 	for _, want := range []string{"vendor/model", "vendor/model:free"} {
-		m, err := f.Complete(context.Background(), Request{})
+		m, err := f.Complete(context.Background(), axon.Request{})
 		if err != nil || m.Content != want {
 			t.Fatalf("%+v %v", m, err)
 		}
-		f.fetchedAt = f.fetchedAt.Add(-catalogTTL) // the cached catalog expires
+		f.fetchedAt = f.fetchedAt.Add(-catalogTTL)
 	}
 }
 
@@ -123,7 +129,7 @@ func TestFreeFirstNeverLeaksPartialFreeOutputIntoPaidAnswer(t *testing.T) {
 				completion(w, "PAID")
 			})
 			var shown strings.Builder
-			m, err := f.Complete(context.Background(), Request{Stream: Stream{Token: func(s string) { shown.WriteString(s) }}})
+			m, err := f.Complete(context.Background(), axon.Request{Stream: axon.Stream{Token: func(s string) { shown.WriteString(s) }}})
 			if err != nil || m.Content != "PAID" || shown.String() != "PAID" {
 				t.Fatalf("%+v %v shown=%s", m, err, shown.String())
 			}
@@ -150,7 +156,7 @@ func TestFreeFirstChecksIdentityPriceAndCapabilities(t *testing.T) {
 			}
 			completion(w, "PAID")
 		})
-		_, err := f.Complete(context.Background(), Request{Tools: []ToolSpec{{Name: "read"}}})
+		_, err := f.Complete(context.Background(), axon.Request{Tools: []axon.ToolSpec{{Name: "read"}}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -175,7 +181,7 @@ func TestFreeFirstCancellationDoesNotStartPaidRequest(t *testing.T) {
 		paidCalls++
 		completion(w, "PAID")
 	})
-	if _, err := f.Complete(ctx, Request{}); err != context.Canceled {
+	if _, err := f.Complete(ctx, axon.Request{}); err != context.Canceled {
 		t.Fatalf("cancel: %v", err)
 	}
 	if paidCalls != 0 {
@@ -184,16 +190,36 @@ func TestFreeFirstCancellationDoesNotStartPaidRequest(t *testing.T) {
 }
 
 func TestFreeFirstExplicitFreeAndOtherProvidersAreUnchanged(t *testing.T) {
-	for _, pair := range [][2]string{{"https://openrouter.ai/api/v1", "vendor/model:free"}, {"https://example.com/v1", "vendor/model"}, {"https://openrouter.ai/api/v1", "vendor/model:nitro"}} {
-		s := DefaultSettings()
-		s.Providers = map[string]Endpoint{"p": {BaseURL: pair[0], Models: map[string]ModelOptions{pair[1]: {}}}}
-		m, err := s.NewFreeFirstClient("p", pair[1])
+	for _, pair := range [][2]string{
+		{"https://openrouter.ai/api/v1", "vendor/model:free"},
+		{"https://example.com/v1", "vendor/model"},
+		{"https://openrouter.ai/api/v1", "vendor/model:nitro"},
+	} {
+		s := axon.DefaultSettings()
+		s.Routing = map[string]any{"off": true}
+		s.Providers = map[string]axon.Endpoint{"p": {BaseURL: pair[0], Models: map[string]axon.ModelOptions{pair[1]: {}}}}
+		m, err := s.NewModel("p", pair[1], true)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, ok := m.(*Client); !ok {
-			t.Fatal("unexpected wrapper")
+		if _, ok := m.(*axon.Client); !ok {
+			t.Fatalf("%v: got %T, want plain *axon.Client", pair, m)
 		}
+	}
+}
+
+func TestFreeFirstDisabledByPolicy(t *testing.T) {
+	s := axon.DefaultSettings()
+	s.Policy = axon.Policy{Models: []string{"m1"}}
+	s.Providers = map[string]axon.Endpoint{
+		"or": {BaseURL: "https://openrouter.ai/api/v1", Models: map[string]axon.ModelOptions{"m1": {}}},
+	}
+	m, err := s.NewModel("or", "m1", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := m.(*axon.Client); !ok {
+		t.Fatalf("got %T, want plain *axon.Client when policy is active", m)
 	}
 }
 

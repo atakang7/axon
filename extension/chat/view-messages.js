@@ -40,6 +40,7 @@ const handlers = {
   selectPruner: (m, { chat }) => chat.settings.selectPruner(m.provider, m.model),
   selectExplorer: (m, { chat }) => chat.settings.selectExplorer(m.provider, m.model),
   setReasoningEffort: (m, { chat }) => chat.settings.setReasoningEffort(m.effort),
+  setModelOpts: (m, { chat }) => chat.settings.setModelOpts(m),
   setPruneMode: (m, { chat }) => chat.settings.setPruneMode(m.mode),
   setContextLimit: (m, { chat }) => chat.settings.setContextLimit(m.tokens),
   setBrowser: (m, { chat }) => chat.settings.setBrowser(m.on),

@@ -9,6 +9,7 @@ import (
 
 	"github.com/atakang7/axon/v2/coding/config"
 	"github.com/atakang7/axon/v2/coding/ui"
+	_ "github.com/atakang7/axon/v2/plug/openrouter"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
 
@@ -93,7 +94,7 @@ func prepare(o options) (launch, error) {
 	if settings.Meter, err = startMeter(settings); err != nil {
 		return launch{}, err
 	}
-	model, err := settings.NewFreeFirstClient(cfg.Provider, cfg.ModelName)
+	model, err := settings.NewModel(cfg.Provider, cfg.ModelName, true)
 	if err != nil {
 		return launch{}, err
 	}

@@ -77,6 +77,20 @@ type metered struct {
 	inner Model
 }
 
+func (w *metered) Model() string {
+	if info, ok := w.inner.(ModelInfo); ok {
+		return info.Model()
+	}
+	return ""
+}
+
+func (w *metered) AcceptsImages() bool {
+	if info, ok := w.inner.(ModelInfo); ok {
+		return info.AcceptsImages()
+	}
+	return false
+}
+
 func (w *metered) Complete(ctx context.Context, req Request) (*Msg, error) {
 	if err := w.m.check(); err != nil {
 		return nil, err

@@ -13,7 +13,7 @@ var ErrPolicy = errors.New("axon: refused by policy")
 // empty list allows anything, a non-empty list allows only its entries.
 type Policy struct {
 	Models    []string `yaml:"models"`
-	Providers []string `yaml:"providers"` // routes (e.g. OpenRouter provider slugs)
+	Providers []string `yaml:"providers"` // allowed route slugs
 	Budget    Budget   `yaml:"budget"`    // daily spend caps per agent; see meter.go
 }
 

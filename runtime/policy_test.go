@@ -6,9 +6,13 @@ import (
 )
 
 func policySettings(p Policy, route string, only bool) Settings {
-	return Settings{Policy: p, Providers: map[string]Endpoint{
-		"or": {BaseURL: "https://openrouter.ai/api/v1", Models: map[string]ModelOptions{"m1": {Route: route, Only: only}}},
-	}}
+	return Settings{
+		ModelPlugs: []ModelPlug{testCatalogPlug{name: "or", host: "provider.example"}},
+		Policy:     p,
+		Providers: map[string]Endpoint{
+			"or": {BaseURL: "https://provider.example/api/v1", Models: map[string]ModelOptions{"m1": {Route: route, Only: only}}},
+		},
+	}
 }
 
 func TestPolicy(t *testing.T) {
@@ -35,13 +39,22 @@ func TestPolicy(t *testing.T) {
 	}
 }
 
-func TestPolicyDisablesFreeFirst(t *testing.T) {
-	m, err := policySettings(Policy{Models: []string{"m1"}}, "", false).NewFreeFirstClient("or", "m1")
-	if err != nil {
+func TestPolicyPassesPolicyActiveToModelPlug(t *testing.T) {
+	var sawPolicy bool
+	plug := testCatalogPlug{
+		name: "or",
+		host: "provider.example",
+		onBuild: func(b ModelBuild) {
+			sawPolicy = b.PolicyActive
+		},
+	}
+	s := policySettings(Policy{Models: []string{"m1"}}, "", false)
+	s.ModelPlugs = []ModelPlug{plug}
+	if _, err := s.NewModel("or", "m1", true); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := m.(*Client); !ok {
-		t.Fatalf("got %T, want the plain client", m)
+	if !sawPolicy {
+		t.Fatal("ModelPlug did not receive PolicyActive=true")
 	}
 }
 

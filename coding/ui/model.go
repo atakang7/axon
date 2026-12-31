@@ -82,13 +82,13 @@ type Options struct {
 	FetchEndpoints func(ctx context.Context, model string) ([]RouteOption, error)
 
 	// Persistence & runtime-sync callbacks for Axon UI parity controls.
-	OnFavoriteChanged       func(model string, on bool) error
-	OnRouteChanged          func(route string) (axon.Settings, error)
-	OnOpenRouterOptsChanged func(opts OpenRouterOpts) (axon.Settings, error)
-	OnMentorChanged         func(on bool, site string, maximizer *bool) error
-	OnBrowserChanged        func(on bool) error
-	OnContextLimitChanged   func(tokens int) error
-	OnThemeChanged          func(theme string) error
+	OnFavoriteChanged     func(model string, on bool) error
+	OnRouteChanged        func(route string) (axon.Settings, error)
+	OnModelOptsChanged    func(opts ModelOpts) (axon.Settings, error)
+	OnMentorChanged       func(on bool, site string, maximizer *bool) error
+	OnBrowserChanged      func(on bool) error
+	OnContextLimitChanged func(tokens int) error
+	OnThemeChanged        func(theme string) error
 }
 
 // Model is the Bubble Tea model. It is passed by value, so every field must
@@ -122,15 +122,15 @@ type Model struct {
 	onPrunerChanged   func(provider, model string)
 	onExplorerChanged func(provider, model string)
 
-	fetchModels             func(ctx context.Context, query string, freeOnly bool) ([]CatalogItem, error)
-	fetchEndpoints          func(ctx context.Context, model string) ([]RouteOption, error)
-	onFavoriteChanged       func(model string, on bool) error
-	onRouteChanged          func(route string) (axon.Settings, error)
-	onOpenRouterOptsChanged func(opts OpenRouterOpts) (axon.Settings, error)
-	onMentorChanged         func(on bool, site string, maximizer *bool) error
-	onBrowserChanged        func(on bool) error
-	onContextLimitChanged   func(tokens int) error
-	onThemeChanged          func(theme string) error
+	fetchModels           func(ctx context.Context, query string, freeOnly bool) ([]CatalogItem, error)
+	fetchEndpoints        func(ctx context.Context, model string) ([]RouteOption, error)
+	onFavoriteChanged     func(model string, on bool) error
+	onRouteChanged        func(route string) (axon.Settings, error)
+	onModelOptsChanged    func(opts ModelOpts) (axon.Settings, error)
+	onMentorChanged       func(on bool, site string, maximizer *bool) error
+	onBrowserChanged      func(on bool) error
+	onContextLimitChanged func(tokens int) error
+	onThemeChanged        func(theme string) error
 
 	// update starts installing the latest release.
 	update func()
@@ -186,31 +186,31 @@ func New(opts Options) Model {
 		ApplyTheme(opts.State.Theme)
 	}
 	m := Model{
-		agent:                   opts.Agent,
-		turnCtx:                 opts.Context,
-		modelName:               opts.ModelName,
-		prunerName:              opts.PrunerName,
-		explorerName:            opts.ExplorerName,
-		agentName:               opts.AgentName,
-		version:                 opts.Version,
-		input:                   newInput(),
-		spinner:                 newSpinner(),
-		settings:                opts.Settings,
-		state:                   opts.State,
-		onModelChanged:          opts.OnModelChanged,
-		onPrunerChanged:         opts.OnPrunerChanged,
-		onExplorerChanged:       opts.OnExplorerChanged,
-		fetchModels:             opts.FetchModels,
-		fetchEndpoints:          opts.FetchEndpoints,
-		onFavoriteChanged:       opts.OnFavoriteChanged,
-		onRouteChanged:          opts.OnRouteChanged,
-		onOpenRouterOptsChanged: opts.OnOpenRouterOptsChanged,
-		onMentorChanged:         opts.OnMentorChanged,
-		onBrowserChanged:        opts.OnBrowserChanged,
-		onContextLimitChanged:   opts.OnContextLimitChanged,
-		onThemeChanged:          opts.OnThemeChanged,
-		update:                  opts.Update,
-		env:                     opts.Env,
+		agent:                 opts.Agent,
+		turnCtx:               opts.Context,
+		modelName:             opts.ModelName,
+		prunerName:            opts.PrunerName,
+		explorerName:          opts.ExplorerName,
+		agentName:             opts.AgentName,
+		version:               opts.Version,
+		input:                 newInput(),
+		spinner:               newSpinner(),
+		settings:              opts.Settings,
+		state:                 opts.State,
+		onModelChanged:        opts.OnModelChanged,
+		onPrunerChanged:       opts.OnPrunerChanged,
+		onExplorerChanged:     opts.OnExplorerChanged,
+		fetchModels:           opts.FetchModels,
+		fetchEndpoints:        opts.FetchEndpoints,
+		onFavoriteChanged:     opts.OnFavoriteChanged,
+		onRouteChanged:        opts.OnRouteChanged,
+		onModelOptsChanged:    opts.OnModelOptsChanged,
+		onMentorChanged:       opts.OnMentorChanged,
+		onBrowserChanged:      opts.OnBrowserChanged,
+		onContextLimitChanged: opts.OnContextLimitChanged,
+		onThemeChanged:        opts.OnThemeChanged,
+		update:                opts.Update,
+		env:                   opts.Env,
 	}
 
 	// Seed usage from the session's persisted totals so the status line
@@ -529,7 +529,7 @@ func (m Model) submit() (tea.Model, tea.Cmd) {
 	echo := tea.Println(renderUser(line, m.width))
 
 	if isCommand(line) {
-		updated, cmd := m.applyCommand(runCommand(m.agent, line))
+		updated, cmd := m.applyCommand(runCommandWithControls(m.agent, m.state.ModelControls, line))
 
 		return updated, tea.Sequence(echo, cmd)
 	}

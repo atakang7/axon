@@ -39,23 +39,27 @@ function renderInspector() {
         h("span", { class: "ins-env-text", text: "Thinking" }),
         sel);
     })(),
-    m.openrouter ? h("div", { class: "ins-env-row ins-switch-row" },
-      icon("globe"),
-      h("span", { class: "ins-env-text", text: "Web search" }),
-      h("button", {
-        class: "ins-switch" + (m.webSearch ? " on" : ""),
-        role: "switch",
-        "aria-checked": String(Boolean(m.webSearch)),
-        "aria-label": "Inspector: toggle OpenRouter web search",
-        disabled: state.busy,
-        title: "Enable OpenRouter live web search (:online plugin)",
-        onclick: () => {
-          const next = !m.webSearch;
-          state.meta.webSearch = next;
-          renderInspector();
-          post("setOpenRouterOpts", { webSearch: next });
-        },
-      }, h("span", { class: "ins-knob" }))) : null,
+    ...((Array.isArray(m.modelControls) ? m.modelControls : []).filter((ctrl) => ctrl.quick && ctrl.kind === "bool").map((ctrl) => {
+      const opts = m.modelOptions && typeof m.modelOptions === "object" ? m.modelOptions : {};
+      const on = Boolean(opts[ctrl.key]);
+      return h("div", { class: "ins-env-row ins-switch-row" },
+        icon("globe"),
+        h("span", { class: "ins-env-text", text: ctrl.label }),
+        h("button", {
+          class: "ins-switch" + (on ? " on" : ""),
+          role: "switch",
+          "aria-checked": String(on),
+          "aria-label": "Inspector: toggle " + ctrl.label,
+          disabled: state.busy,
+          title: ctrl.help || ctrl.label,
+          onclick: () => {
+            const next = !on;
+            state.meta.modelOptions = Object.assign({}, opts, { [ctrl.key]: next });
+            renderInspector();
+            post("setModelOpts", { options: { [ctrl.key]: next } });
+          },
+        }, h("span", { class: "ins-knob" })));
+    })),
     (() => {
       const brotherVal = m.mentor ? (m.mentorSite || "chatgpt") : "off";
       const sel = h("select", {

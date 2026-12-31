@@ -34,37 +34,27 @@ func renderStatusDashboard(m Model) string {
 		return styleVal.Render(s)
 	}))
 
-	webStr := onOff(m.state.WebSearch)
-	lines = append(lines, kvLine("Web search", webStr, func(s string) string {
-		if m.state.WebSearch {
-			return styleBadgeOn.Render(s)
-		}
-		return styleKey.Render(s)
-	}))
-
-	var orExtras []string
-	if m.state.ExcludeReasoning {
-		orExtras = append(orExtras, "hide-thinking")
-	}
-	if m.state.Verbosity != "" {
-		orExtras = append(orExtras, "verbosity="+m.state.Verbosity)
-	}
+	var modelExtras []string
 	if m.state.Temperature != nil {
-		orExtras = append(orExtras, fmt.Sprintf("temp=%.2g", *m.state.Temperature))
+		modelExtras = append(modelExtras, fmt.Sprintf("temp=%.2g", *m.state.Temperature))
 	}
-	if m.state.ProviderSort != "" {
-		orExtras = append(orExtras, "sort="+m.state.ProviderSort)
+	for _, ctrl := range m.state.ModelControls {
+		v := m.state.ModelOptions[ctrl.Key]
+		switch ctrl.Kind {
+		case axon.ControlBool:
+			if b, ok := v.(bool); ok && b {
+				modelExtras = append(modelExtras, strings.ToLower(ctrl.Label))
+			}
+		default:
+			if v != nil && v != "" {
+				modelExtras = append(modelExtras, fmt.Sprintf("%s=%v", strings.ToLower(ctrl.Label), v))
+			}
+		}
 	}
-	if m.state.ProviderZDR {
-		orExtras = append(orExtras, "zdr")
+	if len(modelExtras) == 0 {
+		modelExtras = append(modelExtras, "defaults")
 	}
-	if m.state.MiddleOut {
-		orExtras = append(orExtras, "middle-out")
-	}
-	if len(orExtras) == 0 {
-		orExtras = append(orExtras, "defaults")
-	}
-	lines = append(lines, kvLine("OpenRouter opts", strings.Join(orExtras, " · "), func(s string) string { return styleVal.Render(s) }))
+	lines = append(lines, kvLine("Model opts", strings.Join(modelExtras, " · "), func(s string) string { return styleVal.Render(s) }))
 
 	brotherStr := "off"
 	if m.state.Mentor {

@@ -56,8 +56,8 @@ type commandResult struct {
 	ModelQuery string
 
 	// Action + ActionArg dispatch rich UI controls handled by Model (route,
-	// think, web, brother, browser, limit, compact, context, plan, status,
-	// theme, fav, and OpenRouter inference options).
+	// think, temp, brother, browser, limit, compact, context, plan, status,
+	// theme, fav, and plug-advertised model controls).
 	Action    string
 	ActionArg string
 }
@@ -187,66 +187,12 @@ var commands = map[string]command{
 		},
 	},
 
-	"/web": {
-		Name: "/web",
-		Arg:  "[on|off]",
-		Help: "toggle OpenRouter web search plugin",
-		Run: func(_ *axon.Agent, arg string) commandResult {
-			return commandResult{Action: "web", ActionArg: arg}
-		},
-	},
-
-	"/hide-thinking": {
-		Name: "/hide-thinking",
-		Arg:  "[on|off]",
-		Help: "toggle excluding reasoning tokens from responses",
-		Run: func(_ *axon.Agent, arg string) commandResult {
-			return commandResult{Action: "hide-thinking", ActionArg: arg}
-		},
-	},
-
-	"/verbosity": {
-		Name: "/verbosity",
-		Arg:  "[default|low|medium|high|max]",
-		Help: "set OpenRouter response verbosity",
-		Run: func(_ *axon.Agent, arg string) commandResult {
-			return commandResult{Action: "verbosity", ActionArg: arg}
-		},
-	},
-
 	"/temp": {
 		Name: "/temp",
 		Arg:  "[0.0-2.0|default]",
 		Help: "set sampling temperature or reset to default",
 		Run: func(_ *axon.Agent, arg string) commandResult {
 			return commandResult{Action: "temp", ActionArg: arg}
-		},
-	},
-
-	"/sort": {
-		Name: "/sort",
-		Arg:  "[default|price|throughput|latency]",
-		Help: "set OpenRouter provider routing sort",
-		Run: func(_ *axon.Agent, arg string) commandResult {
-			return commandResult{Action: "sort", ActionArg: arg}
-		},
-	},
-
-	"/zdr": {
-		Name: "/zdr",
-		Arg:  "[on|off]",
-		Help: "toggle OpenRouter Zero Data Retention routing",
-		Run: func(_ *axon.Agent, arg string) commandResult {
-			return commandResult{Action: "zdr", ActionArg: arg}
-		},
-	},
-
-	"/middleout": {
-		Name: "/middleout",
-		Arg:  "[on|off]",
-		Help: "toggle OpenRouter middle-out prompt compression",
-		Run: func(_ *axon.Agent, arg string) commandResult {
-			return commandResult{Action: "middleout", ActionArg: arg}
 		},
 	},
 
@@ -304,7 +250,7 @@ var commands = map[string]command{
 
 	"/status": {
 		Name: "/status",
-		Help: "show all active Axon controls, OpenRouter options, and telemetry",
+		Help: "show all active Axon controls, model plug options, and telemetry",
 		Run: func(_ *axon.Agent, _ string) commandResult {
 			return commandResult{Action: "status"}
 		},
@@ -408,44 +354,86 @@ func isCommand(line string) bool {
 
 // runCommand dispatches a line already known to be a command.
 func runCommand(agent *axon.Agent, line string) commandResult {
+	return runCommandWithControls(agent, nil, line)
+}
+
+// runCommandWithControls dispatches built-in commands and any slash commands
+// advertised by the active model plug's controls.
+func runCommandWithControls(agent *axon.Agent, controls []axon.ModelControl, line string) commandResult {
 	name, arg, _ := strings.Cut(strings.TrimSpace(line), " ")
 	name = strings.ToLower(name)
+	arg = strings.TrimSpace(arg)
 
 	if target, ok := aliases[name]; ok {
 		name = target
 	}
 
-	cmd, ok := commands[name]
-	if !ok {
-		return commandResult{Err: fmt.Errorf("unknown command %s — try /help", name)}
+	if name == "/help" {
+		return commandResult{Notice: helpText(controls...)}
 	}
 
-	return cmd.Run(agent, strings.TrimSpace(arg))
+	if cmd, ok := commands[name]; ok {
+		return cmd.Run(agent, arg)
+	}
+
+	for _, ctrl := range controls {
+		if ctrl.Command != "" && strings.EqualFold(ctrl.Command, name) {
+			return commandResult{Action: "control:" + ctrl.Key, ActionArg: arg}
+		}
+	}
+
+	return commandResult{Err: fmt.Errorf("unknown command %s — try /help", name)}
 }
 
-// helpText renders the command table, sorted so the list is stable between
-// runs rather than following Go's map iteration order.
-func helpText() string {
-	names := make([]string, 0, len(commands))
-	for name := range commands {
-		names = append(names, name)
+// helpText renders the command table (built-in commands plus any plug
+// controls), sorted so the list is stable between runs.
+func helpText(controls ...axon.ModelControl) string {
+	type entry struct {
+		name, arg, help string
 	}
-	sort.Strings(names)
+	entries := make([]entry, 0, len(commands)+len(controls))
+	for _, cmd := range commands {
+		entries = append(entries, entry{name: cmd.Name, arg: cmd.Arg, help: cmd.Help})
+	}
+	for _, ctrl := range controls {
+		if ctrl.Command == "" {
+			continue
+		}
+		entries = append(entries, entry{name: ctrl.Command, arg: controlArgHint(ctrl), help: ctrl.Help})
+	}
+	sort.Slice(entries, func(i, j int) bool { return entries[i].name < entries[j].name })
 
 	var b strings.Builder
-	for i, name := range names {
-		cmd := commands[name]
-
-		usage := cmd.Name
-		if cmd.Arg != "" {
-			usage += " " + cmd.Arg
+	for i, e := range entries {
+		usage := e.name
+		if e.arg != "" {
+			usage += " " + e.arg
 		}
-
 		if i > 0 {
 			b.WriteString("\n")
 		}
-		fmt.Fprintf(&b, "%-16s %s", usage, cmd.Help)
+		fmt.Fprintf(&b, "%-16s %s", usage, e.help)
 	}
 
 	return b.String()
+}
+
+func controlArgHint(ctrl axon.ModelControl) string {
+	switch ctrl.Kind {
+	case axon.ControlBool:
+		return "[on|off]"
+	case axon.ControlChoice:
+		vals := []string{"default"}
+		for _, ch := range ctrl.Choices {
+			if ch.Value != "" {
+				vals = append(vals, ch.Value)
+			}
+		}
+		return "[" + strings.Join(vals, "|") + "]"
+	case axon.ControlNumber:
+		return "[num|default]"
+	case axon.ControlString:
+		return "[value|default]"
+	}
+	return ""
 }

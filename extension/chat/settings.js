@@ -25,6 +25,16 @@ class Settings {
     this.chat.hydrate();
   }
 
+  async setModelOpts(patch = {}) {
+    const payload = {};
+    if (patch.options && typeof patch.options === "object") payload.options = patch.options;
+    if ("temperature" in patch) payload.temperature = patch.temperature;
+    if (patch.clearTemperature || patch.clear_temperature) payload.clear_temperature = true;
+    if (typeof patch.reasoningEffort === "string") payload.reasoning_effort = patch.reasoningEffort;
+    await this.set("set_model_opts", payload);
+    this.chat.hydrate();
+  }
+
   async setBrowser(on) {
     await this.set("set_browser", { on: Boolean(on) });
     await this.chat.restart();

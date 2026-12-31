@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/atakang7/axon/v2/plug/openrouter"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
 
@@ -44,7 +45,7 @@ func TestAxonUIParityCommands(t *testing.T) {
 		savedRoute  string
 		savedFav    string
 		savedFavOn  bool
-		lastOpts    OpenRouterOpts
+		lastOpts    ModelOpts
 	)
 
 	m := New(Options{
@@ -54,8 +55,9 @@ func TestAxonUIParityCommands(t *testing.T) {
 		AgentName: "axon",
 		Settings:  axon.Settings{},
 		State: UIState{
-			Provider:   "openrouter",
-			OpenRouter: true,
+			Provider:      "openrouter",
+			OpenRouter:    true,
+			ModelControls: openrouter.Default.Controls(),
 		},
 		FetchEndpoints: func(_ context.Context, _ string) ([]RouteOption, error) {
 			return []RouteOption{{Tag: "anthropic", ProviderName: "Anthropic", Context: 200000}}, nil
@@ -89,7 +91,7 @@ func TestAxonUIParityCommands(t *testing.T) {
 			savedFavOn = on
 			return nil
 		},
-		OnOpenRouterOptsChanged: func(opts OpenRouterOpts) (axon.Settings, error) {
+		OnModelOptsChanged: func(opts ModelOpts) (axon.Settings, error) {
 			lastOpts = opts
 			return axon.Settings{}, nil
 		},
@@ -97,7 +99,7 @@ func TestAxonUIParityCommands(t *testing.T) {
 
 	run := func(cmd string) {
 		t.Helper()
-		res := runCommand(agent, cmd)
+		res := runCommandWithControls(agent, m.state.ModelControls, cmd)
 		if res.Err != nil {
 			t.Fatalf("%s returned error: %v", cmd, res.Err)
 		}
@@ -116,18 +118,18 @@ func TestAxonUIParityCommands(t *testing.T) {
 	}
 
 	run("/web on")
-	if !m.state.WebSearch || lastOpts.WebSearch == nil || !*lastOpts.WebSearch {
-		t.Fatalf("web = %v, want true", m.state.WebSearch)
+	if m.state.ModelOptions["web_search"] != true || lastOpts.Options["web_search"] != true {
+		t.Fatalf("web = %v, want true", m.state.ModelOptions["web_search"])
 	}
 
 	run("/hide-thinking on")
-	if !m.state.ExcludeReasoning {
-		t.Fatalf("exclude_reasoning = false, want true")
+	if m.state.ModelOptions["exclude_reasoning"] != true {
+		t.Fatalf("exclude_reasoning = %v, want true", m.state.ModelOptions["exclude_reasoning"])
 	}
 
 	run("/verbosity high")
-	if m.state.Verbosity != "high" {
-		t.Fatalf("verbosity = %q, want high", m.state.Verbosity)
+	if m.state.ModelOptions["verbosity"] != "high" {
+		t.Fatalf("verbosity = %v, want high", m.state.ModelOptions["verbosity"])
 	}
 
 	run("/temp 0.4")
@@ -136,18 +138,18 @@ func TestAxonUIParityCommands(t *testing.T) {
 	}
 
 	run("/sort throughput")
-	if m.state.ProviderSort != "throughput" {
-		t.Fatalf("sort = %q, want throughput", m.state.ProviderSort)
+	if m.state.ModelOptions["provider_sort"] != "throughput" {
+		t.Fatalf("sort = %v, want throughput", m.state.ModelOptions["provider_sort"])
 	}
 
 	run("/zdr on")
-	if !m.state.ProviderZDR {
-		t.Fatalf("zdr = false, want true")
+	if m.state.ModelOptions["provider_zdr"] != true {
+		t.Fatalf("zdr = %v, want true", m.state.ModelOptions["provider_zdr"])
 	}
 
 	run("/middleout on")
-	if !m.state.MiddleOut {
-		t.Fatalf("middleout = false, want true")
+	if m.state.ModelOptions["middle_out"] != true {
+		t.Fatalf("middleout = %v, want true", m.state.ModelOptions["middle_out"])
 	}
 
 	run("/brother claude")
@@ -208,5 +210,55 @@ func TestAxonUIParityCommands(t *testing.T) {
 	planOut := renderPlan(nil, []axon.Todo{{Content: "step one", Status: "completed"}, {Content: "step two", Status: "in_progress"}}, 100)
 	if !strings.Contains(planOut, "step one") || !strings.Contains(planOut, "step two") {
 		t.Errorf("unexpected plan output: %s", planOut)
+	}
+}
+
+func TestCustomPlugControlWorksWithoutUIChanges(t *testing.T) {
+	agent, _ := newTestAgent(t, &scriptedModel{}, nil)
+	var gotOpts ModelOpts
+	m := New(Options{
+		Agent:     agent,
+		Context:   context.Background(),
+		ModelName: "custom/m1",
+		AgentName: "axon",
+		State: UIState{
+			Provider: "custom",
+			ModelControls: []axon.ModelControl{
+				{
+					Key:        "magic_turbo",
+					Kind:       axon.ControlBool,
+					Label:      "Magic turbo",
+					Help:       "enable made-up plug button",
+					Command:    "/magic-turbo",
+					Badge:      "turbo",
+					BadgeStyle: "on",
+				},
+			},
+		},
+		OnModelOptsChanged: func(opts ModelOpts) (axon.Settings, error) {
+			gotOpts = opts
+			return axon.Settings{}, nil
+		},
+	})
+
+	helpRes := runCommandWithControls(agent, m.state.ModelControls, "/help")
+	if !strings.Contains(helpRes.Notice, "/magic-turbo") {
+		t.Fatalf("/help missing plug command /magic-turbo:\n%s", helpRes.Notice)
+	}
+
+	res := runCommandWithControls(agent, m.state.ModelControls, "/magic-turbo on")
+	if res.Err != nil {
+		t.Fatalf("/magic-turbo on failed: %v", res.Err)
+	}
+	updated, _ := m.applyCommand(res)
+	m = updated.(Model)
+	if gotOpts.Options["magic_turbo"] != true {
+		t.Fatalf("OnModelOptsChanged did not receive magic_turbo=true: %+v", gotOpts)
+	}
+	if !strings.Contains(m.statusLine(), "turbo") {
+		t.Fatalf("statusLine missing plug badge turbo: %s", m.statusLine())
+	}
+	if !strings.Contains(renderStatusDashboard(m), "magic turbo") {
+		t.Fatalf("dashboard missing magic turbo: %s", renderStatusDashboard(m))
 	}
 }

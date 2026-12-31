@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"slices"
 
 	"github.com/atakang7/axon/v2/coding/config"
 	"github.com/atakang7/axon/v2/coding/ui"
@@ -37,7 +36,7 @@ var editorCommands = map[string]func(*editorBridge, editorRequest) error{
 	"set_prune_mode":       (*editorBridge).setPruneMode,
 	"set_context_limit":    (*editorBridge).setContextLimit,
 	"set_reasoning_effort": (*editorBridge).setReasoningEffort,
-	"set_openrouter_opts":  (*editorBridge).setOpenRouterOpts,
+	"set_model_opts":       (*editorBridge).setModelOpts,
 }
 
 func (b *editorBridge) command(r editorRequest) error {
@@ -143,29 +142,34 @@ func (b *editorBridge) setReasoningEffort(r editorRequest) error {
 	default:
 		return fmt.Errorf("Invalid reasoning effort %q", r.ReasoningEffort)
 	}
-	return b.changeOpts(ui.OpenRouterOpts{ReasoningEffort: &r.ReasoningEffort})
+	return b.changeOpts(ui.ModelOpts{ReasoningEffort: &r.ReasoningEffort})
 }
 
-func (b *editorBridge) setOpenRouterOpts(r editorRequest) error {
-	if v := r.Verbosity; v != nil && !slices.Contains([]string{"", "low", "medium", "high", "max"}, *v) {
-		return fmt.Errorf("Invalid verbosity %q", *v)
+func (b *editorBridge) setModelOpts(r editorRequest) error {
+	if len(r.Options) > 0 {
+		plug := b.settings.ModelPlug(b.cfg.Provider)
+		if plug == nil {
+			return fmt.Errorf("provider %q has no model plug options", b.cfg.Provider)
+		}
+		for k, v := range r.Options {
+			if err := plug.ValidateOption(k, v); err != nil {
+				return err
+			}
+		}
 	}
-	if v := r.ProviderSort; v != nil && !slices.Contains([]string{"", "price", "throughput", "latency"}, *v) {
-		return fmt.Errorf("Invalid provider sort %q", *v)
+	opts := ui.ModelOpts{
+		Temperature: r.Temperature,
+		ClearTemp:   r.ClearTemp,
+		Options:     r.Options,
 	}
-	return b.changeOpts(ui.OpenRouterOpts{
-		ExcludeReasoning: r.ExcludeReasoning,
-		WebSearch:        r.WebSearch,
-		Verbosity:        r.Verbosity,
-		Temperature:      r.Temperature,
-		ClearTemp:        r.ClearTemp,
-		ProviderSort:     r.ProviderSort,
-		ProviderZDR:      r.ProviderZDR,
-		MiddleOut:        r.MiddleOut,
-	})
+	if r.ReasoningEffort != "" {
+		effort := r.ReasoningEffort
+		opts.ReasoningEffort = &effort
+	}
+	return b.changeOpts(opts)
 }
 
-func (b *editorBridge) changeOpts(opts ui.OpenRouterOpts) error {
+func (b *editorBridge) changeOpts(opts ui.ModelOpts) error {
 	return b.switchMain(b.cfg.Provider, b.cfg.ModelName, func() {
 		b.prefs.applyOpts(&b.settings.Model, opts)
 	})
@@ -175,7 +179,9 @@ func (b *editorBridge) changeOpts(opts ui.OpenRouterOpts) error {
 // that fails the change is undone; otherwise it is saved.
 func (b *editorBridge) switchMain(provider, model string, change func()) error {
 	prefs, settings := b.prefs, b.settings.Model
-	prefs.Routes = maps.Clone(b.prefs.Routes) // setRoute writes to the map
+	prefs.Routes = maps.Clone(b.prefs.Routes)
+	prefs.Options = maps.Clone(b.prefs.Options)
+	settings.Options = maps.Clone(b.settings.Model.Options)
 	change()
 	if err := b.useModel(provider, model); err != nil {
 		b.prefs, b.settings.Model = prefs, settings
@@ -282,7 +288,7 @@ func (b *editorBridge) sideModel(role string, provider, model string) (axon.Mode
 // newMainClient builds the bridge's main model client; a variable so tests
 // can make a switch fail.
 var newMainClient = func(s axon.Settings, provider, model string) (axon.Model, error) {
-	return s.NewFreeFirstClient(provider, model)
+	return s.NewModel(provider, model, true)
 }
 
 // useModel switches the agent to provider/model, routed to the provider the

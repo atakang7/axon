@@ -121,8 +121,7 @@ type PruneInfo struct {
 }
 
 // UsageInfo carries token accounting for a single completed API call. Cost is
-// the USD charge for the call when the provider reports one (OpenRouter fills
-// it); zero when the provider does not.
+// the USD charge for the call when the provider reports one; zero otherwise.
 type UsageInfo struct {
 	PromptTokens     int
 	CompletionTokens int

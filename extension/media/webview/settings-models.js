@@ -95,21 +95,22 @@ function modelTab() {
 
 function inferenceTab() {
   const m = state.meta, openrouter = Boolean(m.openrouter);
+  const controls = Array.isArray(m.modelControls) ? m.modelControls : [];
+  const opts = m.modelOptions && typeof m.modelOptions === "object" ? m.modelOptions : {};
   const REASONING_EFFORTS = [["", "Default"], ["none", "Off"], ["minimal", "Min"], ["low", "Low"], ["medium", "Med"], ["high", "High"], ["xhigh", "XHi"], ["max", "Max"]];
   const currentEffort = m.reasoningEffort || "";
-  const setOR = (patch) => {
-    if ("webSearch" in patch) state.meta.webSearch = patch.webSearch;
-    if ("excludeReasoning" in patch) state.meta.excludeReasoning = patch.excludeReasoning;
-    if ("verbosity" in patch) state.meta.verbosity = patch.verbosity;
+  const setModelPatch = (patch) => {
     if ("clearTemperature" in patch) state.meta.temperature = null;
     if ("temperature" in patch) state.meta.temperature = patch.temperature;
-    if ("providerSort" in patch) state.meta.providerSort = patch.providerSort;
-    if ("providerZdr" in patch) state.meta.providerZdr = patch.providerZdr;
-    if ("middleOut" in patch) state.meta.middleOut = patch.middleOut;
+    if (patch.options) {
+      state.meta.modelOptions = Object.assign({}, state.meta.modelOptions || {}, patch.options);
+    }
     renderPanel();
     renderInspector();
-    post("setOpenRouterOpts", patch);
+    post("setModelOpts", patch);
   };
+  const setOpt = (key, value) => setModelPatch({ options: { [key]: value } });
+
   const tempInput = h("input", {
     type: "number", step: "0.1", min: "0", max: "2", placeholder: "default",
     value: typeof m.temperature === "number" ? String(m.temperature) : "",
@@ -117,31 +118,67 @@ function inferenceTab() {
     disabled: state.busy,
     onchange: () => {
       const raw = tempInput.value.trim();
-      if (!raw) setOR({ clearTemperature: true });
-      else { const v = Number(raw); if (Number.isFinite(v)) setOR({ temperature: v }); }
+      if (!raw) setModelPatch({ clearTemperature: true });
+      else { const v = Number(raw); if (Number.isFinite(v)) setModelPatch({ temperature: v }); }
     },
   });
+
+  const boolControls = controls.filter((c) => c.kind === "bool");
+  const choiceControls = controls.filter((c) => c.kind === "choice");
+  const inputControls = controls.filter((c) => c.kind === "number" || c.kind === "string");
+
+  const renderInputControl = (ctrl) => {
+    const val = opts[ctrl.key];
+    const attrs = {
+      type: ctrl.kind === "number" ? "number" : "text",
+      placeholder: ctrl.placeholder || "default",
+      value: val !== undefined && val !== null ? String(val) : "",
+      "aria-label": ctrl.label,
+      title: ctrl.help || ctrl.label,
+      disabled: state.busy,
+    };
+    if (ctrl.kind === "number") {
+      if (typeof ctrl.min === "number") attrs.min = String(ctrl.min);
+      if (typeof ctrl.max === "number") attrs.max = String(ctrl.max);
+      if (typeof ctrl.step === "number") attrs.step = String(ctrl.step);
+    }
+    const input = h("input", attrs);
+    input.onchange = () => {
+      const raw = input.value.trim();
+      if (!raw) setOpt(ctrl.key, null);
+      else if (ctrl.kind === "number") { const v = Number(raw); if (Number.isFinite(v)) setOpt(ctrl.key, v); }
+      else setOpt(ctrl.key, raw);
+    };
+    return h("label", { class: "field", style: "max-width:180px" }, h("span", { class: "field-label", text: ctrl.label }), input);
+  };
+
   return h("div", null,
     h("div", { class: "section-title", style: "margin-top:0", text: "Thinking effort" }),
     h("div", { class: "segments wrap", role: "group", "aria-label": "Thinking effort" }, REASONING_EFFORTS.map(([k, label]) =>
       h("button", { text: label, "aria-pressed": String(currentEffort === k), disabled: state.busy, onclick: () => { state.meta.reasoningEffort = k; renderPanel(); renderInspector(); post("setReasoningEffort", { effort: k }); } }))),
-    openrouter ? h("div", { class: "section" },
-      h("div", { class: "section-title", text: "OpenRouter toggles" }),
-      h("div", { class: "opt-grid" },
-        h("button", { class: "btn" + (m.webSearch ? " primary" : ""), "aria-pressed": String(Boolean(m.webSearch)), disabled: state.busy, onclick: () => setOR({ webSearch: !m.webSearch }), text: m.webSearch ? "Web search: ON" : "Web search: OFF" }),
-        h("button", { class: "btn" + (m.excludeReasoning ? " primary" : ""), "aria-pressed": String(Boolean(m.excludeReasoning)), disabled: state.busy, onclick: () => setOR({ excludeReasoning: !m.excludeReasoning }), text: m.excludeReasoning ? "Hide thoughts: ON" : "Hide thoughts: OFF" }),
-        h("button", { class: "btn" + (m.providerZdr ? " primary" : ""), "aria-pressed": String(Boolean(m.providerZdr)), disabled: state.busy, onclick: () => setOR({ providerZdr: !m.providerZdr }), text: m.providerZdr ? "ZDR: ON" : "ZDR: OFF" }),
-        h("button", { class: "btn" + (m.middleOut ? " primary" : ""), "aria-pressed": String(Boolean(m.middleOut)), disabled: state.busy, onclick: () => setOR({ middleOut: !m.middleOut }), text: m.middleOut ? "Middle-out: ON" : "Middle-out: OFF" })),
-      h("div", { class: "opt-grid" },
-        h("div", null,
-          h("div", { class: "section-title", style: "margin-top:2px", text: "Verbosity" }),
-          h("div", { class: "segments", role: "group", "aria-label": "Verbosity" }, [["", "Auto"], ["low", "Low"], ["medium", "Med"], ["high", "Hi"], ["max", "Max"]].map(([k, label]) =>
-            h("button", { text: label, "aria-pressed": String((m.verbosity || "") === k), disabled: state.busy, onclick: () => setOR({ verbosity: k }) })))),
-        h("div", null,
-          h("div", { class: "section-title", style: "margin-top:2px", text: "Provider sort" }),
-          h("div", { class: "segments", role: "group", "aria-label": "Provider sort" }, [["", "Auto"], ["price", "Price"], ["throughput", "Speed"], ["latency", "Fast"]].map(([k, label]) =>
-            h("button", { text: label, "aria-pressed": String((m.providerSort || "") === k), disabled: state.busy, onclick: () => setOR({ providerSort: k }) }))))),
-      h("label", { class: "field", style: "max-width:180px" }, h("span", { class: "field-label", text: "Temperature (0–2)" }), tempInput)) : null,
+    h("div", { class: "section" },
+      h("label", { class: "field", style: "max-width:180px" }, h("span", { class: "field-label", text: "Temperature (0–2)" }), tempInput)),
+    controls.length ? h("div", { class: "section" },
+      h("div", { class: "section-title", text: "Provider controls" }),
+      boolControls.length ? h("div", { class: "opt-grid" }, boolControls.map((ctrl) => {
+        const on = Boolean(opts[ctrl.key]);
+        return h("button", {
+          class: "btn" + (on ? " primary" : ""),
+          "aria-pressed": String(on),
+          title: ctrl.help || ctrl.label,
+          disabled: state.busy,
+          onclick: () => setOpt(ctrl.key, !on),
+          text: ctrl.label + (on ? ": ON" : ": OFF"),
+        });
+      })) : null,
+      choiceControls.length ? h("div", { class: "opt-grid" }, choiceControls.map((ctrl) => {
+        const cur = String(opts[ctrl.key] || "");
+        return h("div", null,
+          h("div", { class: "section-title", style: "margin-top:2px", text: ctrl.label }),
+          h("div", { class: "segments", role: "group", "aria-label": ctrl.label }, (ctrl.choices || []).map((ch) =>
+            h("button", { text: ch.label, "aria-pressed": String(cur === ch.value), disabled: state.busy, onclick: () => setOpt(ctrl.key, ch.value) }))));
+      })) : null,
+      inputControls.length ? h("div", { class: "opt-grid" }, inputControls.map(renderInputControl)) : null) : null,
     openrouter ? routeSection(m.provider) : null);
 }
 function routeSection(provider) {

@@ -60,7 +60,7 @@ type MemoryStore struct {
 	path  string
 	recs  map[string]*MemoryRecord
 	order []string
-	embed *Embedder
+	embed TextEmbedder
 }
 
 // DefaultMemoryPath is %LOCALAPPDATA%/axon/memory.jsonl (or the XDG data dir).
@@ -77,7 +77,10 @@ func DefaultMemoryPath() string {
 }
 
 // OpenMemory loads the store at path; a missing file is an empty store.
-func OpenMemory(path string, embed *Embedder) (*MemoryStore, error) {
+func OpenMemory(path string, embed TextEmbedder) (*MemoryStore, error) {
+	if e, ok := embed.(*Embedder); ok && e == nil {
+		embed = nil
+	}
 	s := &MemoryStore{path: path, recs: map[string]*MemoryRecord{}, embed: embed}
 	f, err := os.Open(path)
 	if os.IsNotExist(err) {
@@ -386,21 +389,22 @@ func (e *Embedder) httpClient() *http.Client {
 	return netx.NewClient(netx.Options{Timeout: 20 * time.Second})
 }
 
-// NewEmbedder uses the openrouter provider from settings, or nil when there
-// is none (search then falls back to keywords).
-func NewEmbedder(st Settings) *Embedder {
-	ep, ok := st.Providers["openrouter"]
-	if !ok || ep.APIKey == "" {
-		return nil
+// NewEmbedder asks the first matching model plug that supports embeddings for
+// a TextEmbedder, or returns nil when none is configured (search then falls
+// back to keyword overlap).
+func NewEmbedder(st Settings) TextEmbedder {
+	for _, name := range st.ProviderNames() {
+		plug := st.ModelPlug(name)
+		if plug == nil {
+			continue
+		}
+		if ep, ok := plug.(EmbedderPlug); ok {
+			if e := ep.NewEmbedder(st.Providers[name]); e != nil {
+				return e
+			}
+		}
 	}
-	base := strings.TrimRight(ep.BaseURL, "/")
-	if base == "" {
-		base = "https://openrouter.ai/api"
-	}
-	if !strings.HasSuffix(base, "/v1") {
-		base += "/v1"
-	}
-	return &Embedder{BaseURL: base, APIKey: ep.APIKey, Model: "openai/text-embedding-3-small", Dims: 512, http: netx.NewClient(netx.Options{Timeout: 20 * time.Second})}
+	return nil
 }
 
 // One embeds one text.
@@ -411,7 +415,6 @@ func (e *Embedder) One(ctx context.Context, text string) ([]float32, error) {
 		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+e.APIKey)
-	setAttribution(req.Header)
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := e.httpClient().Do(req)
 	if err != nil {

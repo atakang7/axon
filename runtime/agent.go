@@ -177,8 +177,8 @@ func (a *Agent) initSessionMessages() {
 	a.session.ensure()
 	role, trailing := splitTrailingSection(a.systemPrompt, "\n# Reasoning discipline")
 	sys := Msg{Role: "system", Content: buildSystemPrompt(role, a.tools)}
-	if c, ok := a.model.(*Client); ok {
-		sys.Content += "\n\n" + c.selfCard()
+	if info, ok := a.model.(ModelInfo); ok && info.Model() != "" {
+		sys.Content += "\n\n" + selfCard(info.Model(), info.AcceptsImages())
 	}
 	if brief := workspaceBrief(a.session.Dir()); brief != "" {
 		sys.Content += "\n\n" + brief

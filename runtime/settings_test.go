@@ -87,31 +87,11 @@ func TestSettingsWithRoutePreservesVisionAndImmutability(t *testing.T) {
 	}
 }
 
-func TestIsOpenRouterCaseAndPort(t *testing.T) {
-	for _, u := range []string{
-		"https://openrouter.ai/api/v1",
-		"https://OPENROUTER.AI/api/v1",
-		"https://openrouter.ai:443/api/v1",
-	} {
-		if !isOpenRouter(u) {
-			t.Errorf("isOpenRouter(%q) = false, want true", u)
-		}
-	}
-	for _, u := range []string{
-		"https://api.openai.com/v1",
-		"https://notopenrouter.ai/api/v1",
-		"://bad-url",
-	} {
-		if isOpenRouter(u) {
-			t.Errorf("isOpenRouter(%q) = true, want false", u)
-		}
-	}
-}
-
 func TestSettingsProviderResolution(t *testing.T) {
 	s := Settings{
+		ModelPlugs: []ModelPlug{testCatalogPlug{name: "catalog", host: "catalog.example"}},
 		Providers: map[string]Endpoint{
-			"openrouter": {BaseURL: "https://openrouter.ai/api/v1", APIKey: "sk-or"},
+			"catalog": {BaseURL: "https://catalog.example/api/v1", APIKey: "sk-or"},
 			"custom": {
 				BaseURL: "https://api.example.com/v1",
 				APIKey:  "sk-c",
@@ -119,12 +99,12 @@ func TestSettingsProviderResolution(t *testing.T) {
 			},
 		},
 	}
-	// OpenRouter allows unlisted models
-	p, err := s.Provider("openrouter", "deepseek/deepseek-v3")
+	// A catalog plug allows unlisted models
+	p, err := s.Provider("catalog", "deepseek/deepseek-v3")
 	if err != nil || p.Model != "deepseek/deepseek-v3" {
-		t.Fatalf("openrouter unlisted model failed: %+v, %v", p, err)
+		t.Fatalf("catalog unlisted model failed: %+v, %v", p, err)
 	}
-	// Non-OpenRouter rejects unlisted model when Models map is non-empty
+	// Plain endpoint rejects unlisted model
 	if _, err := s.Provider("custom", "unlisted"); err == nil {
 		t.Fatalf("expected error for unlisted model on custom endpoint")
 	}

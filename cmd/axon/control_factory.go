@@ -94,7 +94,7 @@ func newControlWorkerFactory(baseFolder string) control.WorkerFactory {
 		if err != nil {
 			return nil, err
 		}
-		model, err := settings.NewFreeFirstClient(cfg.Provider, cfg.ModelName)
+		model, err := settings.NewModel(cfg.Provider, cfg.ModelName, true)
 		if err != nil {
 			return nil, err
 		}

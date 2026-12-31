@@ -29,7 +29,7 @@ type reply struct {
 // usage is the token accounting carried by a stream's final chunk, when the
 // provider includes it. Providers disagree on field names, so this is the
 // normalized shape; parsing normalizes into it. Cost is the USD charge for
-// the call when the provider reports one (OpenRouter fills it), zero otherwise.
+// the call when the provider reports one, zero otherwise.
 type usage struct {
 	PromptTokens     int
 	CompletionTokens int
@@ -69,7 +69,7 @@ func readStream(ctx context.Context, body io.Reader, stream Stream, cancel conte
 	})
 	defer idle.Stop()
 
-	// Keepalive comments (": OPENROUTER PROCESSING") count as life only until
+	// Keepalive SSE comments (e.g. ": processing") count as life only until
 	// the first data line: once a reply streams, a provider that sends only
 	// keepalives has stalled mid-response (a 121 s stall on 2026-12-12).
 	started := false
@@ -119,8 +119,7 @@ type streamChunk struct {
 type streamDelta struct {
 	Content          string `json:"content"`
 	ReasoningContent string `json:"reasoning_content"`
-	// OpenRouter streams a model's thinking as "reasoning";
-	// reasoning_content is the DeepSeek-native name.
+	// Providers stream a model's thinking as either "reasoning" or "reasoning_content".
 	Reasoning string           `json:"reasoning"`
 	ToolCalls []streamToolCall `json:"tool_calls"`
 }
@@ -140,7 +139,7 @@ type streamToolCall struct {
 type streamUsage struct {
 	PromptTokens     int `json:"prompt_tokens"`
 	CompletionTokens int `json:"completion_tokens"`
-	// OpenRouter sends cost as a plain float, not an object.
+	// Providers that report cost send it as a plain float.
 	Cost                 float64 `json:"cost"`
 	CacheReadInputTokens int     `json:"cache_read_input_tokens"`
 	PromptCacheHitTokens int     `json:"prompt_cache_hit_tokens"`
@@ -187,7 +186,7 @@ func (r *reply) consume(text string, stream Stream) {
 }
 
 // streamError is an error sent inside a 200 stream. It carries its real status
-// in "code" (OpenRouter: 502 provider_unavailable). As an APIError it goes
+// in "code" (e.g. 502 provider_unavailable). As an APIError it goes
 // through the retry policy like any HTTP failure; as a plain error it ended
 // the session on the first provider hiccup (twice in the eval of 2026-10-28).
 func streamError(raw json.RawMessage) error {

@@ -44,3 +44,7 @@ the ones it sends afterwards.
 ## Leave alone
 
 How the loop thinks, how retries behave, and what the windows show.
+
+## Learned
+
+`ModelPlug` (`runtime/model_plug.go`) carries opaque `ModelConfig.Options` (`yaml:",inline"`), `Routing map[string]any`, and `ModelControl` descriptors so later plugs (sessions, memory, traces) can follow the same socket shape without leaking product keys into `runtime/`.

@@ -198,12 +198,12 @@ func TestEmbedder(t *testing.T) {
 	if NewEmbedder(Settings{}) != nil {
 		t.Error("no provider")
 	}
-	e := NewEmbedder(Settings{Providers: map[string]Endpoint{"openrouter": {APIKey: "k"}}})
-	if e == nil || e.BaseURL != "https://openrouter.ai/api/v1" {
-		t.Fatalf("%+v", e)
-	}
-	if e := NewEmbedder(Settings{Providers: map[string]Endpoint{"openrouter": {APIKey: "k", BaseURL: "http://h/v1/"}}}); e.BaseURL != "http://h/v1" {
-		t.Errorf("%s", e.BaseURL)
+	e := NewEmbedder(Settings{
+		ModelPlugs: []ModelPlug{testCatalogPlug{name: "emb", host: "emb.example"}},
+		Providers:  map[string]Endpoint{"emb": {BaseURL: "https://emb.example/v1", APIKey: "k"}},
+	})
+	if e == nil {
+		t.Fatal("expected embedder from EmbedderPlug")
 	}
 	ctx := context.Background()
 	for name, h := range map[string]http.HandlerFunc{

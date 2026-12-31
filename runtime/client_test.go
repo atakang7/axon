@@ -80,7 +80,7 @@ func TestRequestBodyShapesCoreFields(t *testing.T) {
 			{Name: "read", Description: "reads a file", Schema: map[string]any{"type": "object"}},
 		},
 	}
-	raw, err := c.requestBody(req)
+	raw, err := c.requestBody(context.Background(), req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +135,7 @@ func TestRequestBodyMaxTokensPrecedence(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			raw, err := c.requestBody(Request{MaxTokens: tc.reqMax})
+			raw, err := c.requestBody(context.Background(), Request{MaxTokens: tc.reqMax})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -155,7 +155,7 @@ func TestRequestBodyMaxTokensPrecedence(t *testing.T) {
 func TestRequestBodyReasoningFields(t *testing.T) {
 	t.Run("neither field set means no reasoning key at all", func(t *testing.T) {
 		c, _ := NewClient(ClientConfig{Provider: Provider{BaseURL: "https://x", Model: "m"}})
-		raw, _ := c.requestBody(Request{})
+		raw, _ := c.requestBody(context.Background(), Request{})
 		var body map[string]any
 		json.Unmarshal(raw, &body)
 		if _, ok := body["reasoning"]; ok {
@@ -164,7 +164,7 @@ func TestRequestBodyReasoningFields(t *testing.T) {
 	})
 	t.Run("ReasoningEffort sets reasoning.effort", func(t *testing.T) {
 		c, _ := NewClient(ClientConfig{Provider: Provider{BaseURL: "https://x", Model: "m"}, ReasoningEffort: "low"})
-		raw, _ := c.requestBody(Request{})
+		raw, _ := c.requestBody(context.Background(), Request{})
 		var body map[string]any
 		json.Unmarshal(raw, &body)
 		reasoning, ok := body["reasoning"].(map[string]any)
@@ -180,7 +180,7 @@ func TestRequestBodyReasoningFields(t *testing.T) {
 	})
 	t.Run("ExcludeReasoning sets exclude and include_reasoning", func(t *testing.T) {
 		c, _ := NewClient(ClientConfig{Provider: Provider{BaseURL: "https://x", Model: "m"}, ExcludeReasoning: true})
-		raw, _ := c.requestBody(Request{})
+		raw, _ := c.requestBody(context.Background(), Request{})
 		var body map[string]any
 		json.Unmarshal(raw, &body)
 		reasoning, ok := body["reasoning"].(map[string]any)
@@ -207,7 +207,7 @@ func TestRequestBodyForwardsProviderExtra(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, err := c.requestBody(Request{})
+	raw, err := c.requestBody(context.Background(), Request{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -917,23 +917,26 @@ func TestRequestTimeoutsAreRetriedButACancelledTurnIsNot(t *testing.T) {
 	}
 }
 
-func TestOpenRouterAcceptsAnyCatalogModelAndARoute(t *testing.T) {
-	s := Settings{Providers: map[string]Endpoint{
-		"openrouter": {BaseURL: "https://openrouter.ai/api/v1", Models: map[string]ModelOptions{"a/b": {}}},
-		"local":      {BaseURL: "http://localhost:8080/v1", Models: map[string]ModelOptions{"x": {}}},
-	}}
-	if _, err := s.Provider("openrouter", "z-ai/glm-5.2"); err != nil {
-		t.Fatalf("an unlisted OpenRouter model was rejected: %v", err)
+func TestCatalogPlugAcceptsAnyModelAndARoute(t *testing.T) {
+	s := Settings{
+		ModelPlugs: []ModelPlug{testCatalogPlug{name: "catalog", host: "catalog.example"}},
+		Providers: map[string]Endpoint{
+			"catalog": {BaseURL: "https://catalog.example/api/v1", Models: map[string]ModelOptions{"a/b": {}}},
+			"local":   {BaseURL: "http://localhost:8080/v1", Models: map[string]ModelOptions{"x": {}}},
+		},
+	}
+	if _, err := s.Provider("catalog", "z-ai/glm-5.2"); err != nil {
+		t.Fatalf("an unlisted catalog-plug model was rejected: %v", err)
 	}
 	if _, err := s.Provider("local", "y"); err == nil {
-		t.Fatal("an unlisted model on a non-OpenRouter endpoint was accepted")
+		t.Fatal("an unlisted model on a plain endpoint was accepted")
 	}
-	routed := s.WithRoute("openrouter", "z-ai/glm-5.2", "wafer/us")
-	p, err := routed.Provider("openrouter", "z-ai/glm-5.2")
+	routed := s.WithRoute("catalog", "z-ai/glm-5.2", "wafer/us")
+	p, err := routed.Provider("catalog", "z-ai/glm-5.2")
 	if err != nil || string(p.Extra) != `{"order":["wafer/us"],"allow_fallbacks":true}` {
 		t.Fatalf("route not applied: %v %s", err, p.Extra)
 	}
-	if _, ok := s.Providers["openrouter"].Models["z-ai/glm-5.2"]; ok {
+	if _, ok := s.Providers["catalog"].Models["z-ai/glm-5.2"]; ok {
 		t.Fatal("WithRoute modified the receiver")
 	}
 }

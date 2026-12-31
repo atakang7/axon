@@ -26,7 +26,7 @@ func TestRuntimeImportBoundaries(t *testing.T) {
 		"github.com/atakang7/axon/v2/env/fleet",
 		"github.com/atakang7/axon/v2/env/roster",
 		"github.com/atakang7/axon/v2/env/presence",
-		"github.com/atakang7/axon/v2/plug/tailscale",
+		"github.com/atakang7/axon/v2/plug",
 	}
 	entries, err := os.ReadDir(".")
 	if err != nil {
@@ -53,6 +53,55 @@ func TestRuntimeImportBoundaries(t *testing.T) {
 				if path == bad || strings.HasPrefix(path, bad+"/") {
 					t.Errorf("%s imports forbidden package %q; keep runtime decoupled from higher-level components", name, path)
 				}
+			}
+		}
+	}
+}
+
+// TestRuntimeNoOpenRouter ensures the runtime contains no OpenRouter name,
+// address, field, or product-specific switch. OpenRouter lives in plug/openrouter.
+func TestRuntimeNoOpenRouter(t *testing.T) {
+	forbidden := []string{
+		"openrouter",
+		"WebSearch",
+		"web_search",
+		"ProviderSort",
+		"provider_sort",
+		"ProviderZDR",
+		"provider_zdr",
+		"MiddleOut",
+		"middle_out",
+		"Verbosity",
+		"NewFreeFirstClient",
+		"freeFirstClient",
+		"costRouter",
+		"RoutingConfig",
+		"DefaultReferer",
+	}
+	entries, err := os.ReadDir(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(".", name))
+		if err != nil {
+			t.Fatalf("read %s: %v", name, err)
+		}
+		src := string(data)
+		lower := strings.ToLower(src)
+		for _, tok := range forbidden {
+			if tok == "openrouter" {
+				if strings.Contains(lower, tok) {
+					t.Errorf("%s mentions %q; runtime must stay provider-agnostic", name, tok)
+				}
+				continue
+			}
+			if strings.Contains(src, tok) {
+				t.Errorf("%s contains OpenRouter-specific identifier %q; move it to plug/openrouter", name, tok)
 			}
 		}
 	}
