@@ -35,6 +35,7 @@ require (
 	golang.org/x/net v0.35.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
+	mvdan.cc/sh/v3 v3.15.0 // indirect
 )
 
 replace github.com/atakang7/axon/v2 => ..

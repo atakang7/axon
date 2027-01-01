@@ -11,6 +11,11 @@ on:
 permissions:
   contents: read
 
+# A newer push takes the place of the one before it. A release is never cut short.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.workflow == 'CI' }}
+
 jobs:
   gate:
     name: build / vet / fmt / test
