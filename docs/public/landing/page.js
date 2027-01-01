@@ -1,12 +1,35 @@
-// On Windows, the Download button fetches the one Windows binary directly.
-// Mac and Linux visitors pick their CPU from the list under it.
-const download = document.querySelector('#download');
-const platform = navigator.userAgent;
-const mobile = /Android|iPhone|iPad|Mobile/.test(platform) ||
-  (/Macintosh/.test(platform) && navigator.maxTouchPoints > 1);
-if (!mobile && /Windows/.test(platform)) {
-  download.href = document.querySelector('.builds a[href$=".exe"]').href;
-  download.textContent = 'Download for Windows';
+// The visitor's own system comes first.
+const system = /Windows/.test(navigator.userAgent) ? 'windows' : 'unix';
+document.querySelector(`[data-system="${system}"]`).classList.add('here');
+
+// Pictures put themselves together when you reach them.
+document.documentElement.classList.add('js');
+const seen = new IntersectionObserver(entries => {
+  for (const entry of entries) {
+    if (!entry.isIntersecting) continue;
+    entry.target.classList.add('in');
+    seen.unobserve(entry.target);
+  }
+}, { threshold: 0.35 });
+document.querySelectorAll('.puzzle, .board').forEach(picture => seen.observe(picture));
+
+// Any app and any agent snap onto ACP, one after the other.
+const turns = [
+  ['#any-agent', ['Claude Code', 'Codex', 'Axon Coder', 'Your agent']],
+  ['#any-app', ['Desktop', 'Terminal', 'VS Code', 'Mobile', 'Voice']],
+];
+if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  let turn = 0;
+  setInterval(() => {
+    const [id, names] = turns[turn++ % turns.length];
+    const piece = document.querySelector(id);
+    piece.classList.add('out');
+    setTimeout(() => {
+      names.push(names.shift());
+      piece.querySelector('text').textContent = names[0];
+      piece.classList.remove('out');
+    }, 450);
+  }, 1600);
 }
 
 const menu = document.querySelector('#menu');

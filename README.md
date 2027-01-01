@@ -42,8 +42,13 @@ OpenAI-compatible service.
 curl -fsSL https://raw.githubusercontent.com/atakang7/axon/main/scripts/install.sh | sh
 ```
 
-On Windows, download [axon_windows_amd64.exe](https://github.com/atakang7/axon/releases/latest/download/axon_windows_amd64.exe),
-rename it to `axon.exe` and put it in a folder on your `PATH`.
+On Windows, in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/atakang7/axon/main/scripts/install.ps1 | iex
+```
+
+This one brings Axon Desktop too. On macOS and Linux, end the line with `sh -s desktop` to get it.
 
 <a id="configuration"></a>
 **2. Give it a model.** Get a key from [OpenRouter](https://openrouter.ai/keys), then create two files in `~/.config/axon/`:

@@ -1,4 +1,6 @@
 #!/bin/sh
+# Installs Axon, or updates it. With the word "desktop" it adds Axon Desktop:
+#   curl -fsSL https://raw.githubusercontent.com/atakang7/axon/main/scripts/install.sh | sh -s desktop
 set -eu
 
 repo="atakang7/axon"
@@ -8,7 +10,7 @@ os=$(uname -s | tr '[:upper:]' '[:lower:]')
 case "$os" in
   linux|darwin) ;;
   *)
-    echo "axon: unsupported OS '$os'. On Windows, download axon_windows_amd64.exe from https://github.com/${repo}/releases/latest." >&2
+    echo "axon: unsupported OS '$os'. On Windows, run in PowerShell: irm https://raw.githubusercontent.com/${repo}/main/scripts/install.ps1 | iex" >&2
     exit 1
     ;;
 esac
@@ -23,31 +25,41 @@ case "$arch" in
     ;;
 esac
 
-asset="axon_${os}_${arch}"
 url="https://github.com/${repo}/releases/latest/download"
+desktop=""
+if [ "${1:-}" = desktop ]; then
+  desktop="axon-desktop_${os}_${arch}"
+  case "$desktop" in
+    *_darwin_arm64|*_linux_amd64) ;;
+    *) echo "axon: Axon Desktop is not built for ${os}/${arch} yet; installing Axon without it." >&2; desktop="" ;;
+  esac
+fi
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT HUP INT TERM
 
-echo "axon: downloading latest ${os}/${arch} release..."
-curl -fL --retry 3 --retry-delay 1 "$url/$asset" -o "$tmp/$asset"
-curl -fsSL --retry 3 --retry-delay 1 "$url/checksums.txt" -o "$tmp/checksums.txt"
+# fetch <asset> <file with its checksum> <name to install it as>
+fetch() {
+  echo "axon: downloading $1..."
+  curl -fL --retry 3 --retry-delay 1 "$url/$1" -o "$tmp/$1"
+  curl -fsSL --retry 3 --retry-delay 1 "$url/$2" -o "$tmp/$2"
+  want=$(awk -v name="$1" '{ sub(/^\*/, "", $2) } $2 == name { print $1 }' "$tmp/$2")
+  if command -v sha256sum >/dev/null 2>&1; then
+    got=$(sha256sum "$tmp/$1" | cut -d' ' -f1)
+  else
+    got=$(shasum -a 256 "$tmp/$1" | cut -d' ' -f1)
+  fi
+  if [ -z "$want" ] || [ "$want" != "$got" ]; then
+    echo "axon: checksum mismatch for $1; it was not installed." >&2
+    exit 1
+  fi
+  mkdir -p "$install_dir"
+  install -m 0755 "$tmp/$1" "$install_dir/$3"
+  echo "axon: installed to $install_dir/$3"
+}
 
-want=$(awk -v name="$asset" '{ sub(/^\*/, "", $2) } $2 == name { print $1 }' "$tmp/checksums.txt")
-if command -v sha256sum >/dev/null 2>&1; then
-  got=$(sha256sum "$tmp/$asset" | cut -d' ' -f1)
-else
-  got=$(shasum -a 256 "$tmp/$asset" | cut -d' ' -f1)
-fi
-if [ -z "$want" ] || [ "$want" != "$got" ]; then
-  echo "axon: checksum mismatch for $asset; nothing was installed." >&2
-  exit 1
-fi
-
-mkdir -p "$install_dir"
-install -m 0755 "$tmp/$asset" "$install_dir/axon"
-
-echo "axon: installed to $install_dir/axon"
+fetch "axon_${os}_${arch}" checksums.txt axon
+[ -z "$desktop" ] || fetch "$desktop" "$desktop.sha256" axon-desktop
 
 case ":${PATH}:" in
   *":${install_dir}:"*) ;;

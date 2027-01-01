@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Axon — Managing all your agents, made simple</title>
+  <title>Axon: every agent, one puzzle</title>
   <meta name="description" content="Talk to every AI agent from any device, across all your machines. Small pieces, one contract: ACP. Free and open source.">
   <meta name="theme-color" content="#000000">
   <link rel="canonical" href="https://atakang7.github.io/axon/">
   <link rel="icon" href="/axon/favicon.svg">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Axon">
-  <meta property="og:title" content="Axon — Managing all your agents, made simple">
+  <meta property="og:title" content="Axon: every agent, one puzzle">
   <meta property="og:description" content="Talk to every AI agent from any device, across all your machines.">
   <meta property="og:url" content="https://atakang7.github.io/axon/">
   <meta property="og:image" content="https://atakang7.github.io/axon/landing/share.jpg">
@@ -19,8 +19,8 @@
   <meta property="og:image:alt" content="Axon — Run AI agents across your own machines.">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="preload" href="/axon/landing/geist.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/axon/landing/page.css?v=20270101-3">
-  <script src="/axon/landing/page.js?v=20270101-3" defer></script>
+  <link rel="stylesheet" href="/axon/landing/page.css?v=20270102-2">
+  <script src="/axon/landing/page.js?v=20270102-2" defer></script>
 </head>
 <body id="top">
 <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
@@ -33,6 +33,7 @@
   <symbol id="i-voice" viewBox="0 0 24 24"><path stroke-width="2.3" d="M2 10v4M6 6v12M10 2v20M14 7v10M18 5v14M22 10v4"/></symbol>
   <symbol id="i-mobile" viewBox="0 0 24 24"><rect x="5.2" y="1.7" width="13.6" height="20.6" rx="3"/><path d="M10.5 18.8h3"/></symbol>
   <symbol id="i-chrome" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="4.2"/><path d="M12 7.8h9M8.4 14.1l-4.5-8M15.6 14.1l-4.5 7.8"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2c3 3 4 6.5 4 10s-1 7-4 10c-3-3-4-6.5-4-10s1-7 4-10"/></symbol>
   <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="12.5" height="12.5" rx="2.5"/><path d="M15.5 5v-.5A1.5 1.5 0 0 0 14 3H5a2 2 0 0 0-2 2v9a1.5 1.5 0 0 0 1.5 1.5H5"/></symbol>
   <symbol id="i-laptop" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="12" rx="1.5"/><path d="M2 19.5h20"/></symbol>
 </svg>
@@ -41,9 +42,9 @@
   <div class="wrap bar">
     <a class="brand" href="#top" aria-label="Axon home"><svg class="icon i-mark" aria-hidden="true"><use href="#i-mark"/></svg> Axon</a>
     <nav id="nav" aria-label="Main">
-      <a href="#pieces">Pieces</a>
-      <a href="#anywhere">See it work</a>
       <a href="#acp">ACP</a>
+      <a href="#flat">Flat</a>
+      <a href="#apps">Apps</a>
       <a href="#control">Control</a>
       <a href="/axon/start/overview/">Docs</a>
     </nav>
@@ -56,174 +57,145 @@
 </header>
 
 <main id="main">
-  <section class="hero" aria-labelledby="hero-title">
-    <div class="wrap center">
-      <p class="eyebrow">Axon</p>
-      <h1 id="hero-title">Managing all your agents, made simple.</h1>
-      <p class="lede">Run, talk to and control every agent you use, on every machine you own, from one place.</p>
+  <section class="act hero" aria-labelledby="hero-title">
+    <div class="wrap">
+      <h1 id="hero-title">Every agent.<br>One puzzle.</h1>
+      <p class="lede">Pieces that snap together, your way.</p>
+      <svg class="puzzle" viewBox="-6 -6 612 412" role="img" aria-label="Six puzzle pieces snapped together: Runtime, Agents, Daemon, Plugs, Apps and Yours.">
+        <g class="pc runtime" style="--x:-90px;--y:-60px;--d:0ms"><path d="M0 0L200.0 0.0L200.0 74.0C200.0 88.0 210.0 84.0 218.0 81.0C238.0 73.0 247.0 84.0 247.0 100.0C247.0 116.0 238.0 127.0 218.0 119.0C210.0 116.0 200.0 112.0 200.0 126.0L200.0 200.0L126.0 200.0C112.0 200.0 116.0 210.0 119.0 218.0C127.0 238.0 116.0 247.0 100.0 247.0C84.0 247.0 73.0 238.0 81.0 218.0C84.0 210.0 88.0 200.0 74.0 200.0L0.0 200.0L0.0 0.0Z"/><text x="100" y="109">Runtime</text></g>
+        <g class="pc agent" style="--x:0px;--y:-110px;--d:90ms"><path d="M200 0L400.0 0.0L400.0 74.0C400.0 88.0 390.0 84.0 382.0 81.0C362.0 73.0 353.0 84.0 353.0 100.0C353.0 116.0 362.0 127.0 382.0 119.0C390.0 116.0 400.0 112.0 400.0 126.0L400.0 200.0L326.0 200.0C312.0 200.0 316.0 190.0 319.0 182.0C327.0 162.0 316.0 153.0 300.0 153.0C284.0 153.0 273.0 162.0 281.0 182.0C284.0 190.0 288.0 200.0 274.0 200.0L200.0 200.0L200.0 126.0C200.0 112.0 210.0 116.0 218.0 119.0C238.0 127.0 247.0 116.0 247.0 100.0C247.0 84.0 238.0 73.0 218.0 81.0C210.0 84.0 200.0 88.0 200.0 74.0L200.0 0.0Z"/><text x="300" y="109">Agents</text></g>
+        <g class="pc daemon" style="--x:90px;--y:-60px;--d:180ms"><path d="M400 0L600.0 0.0L600.0 200.0L526.0 200.0C512.0 200.0 516.0 210.0 519.0 218.0C527.0 238.0 516.0 247.0 500.0 247.0C484.0 247.0 473.0 238.0 481.0 218.0C484.0 210.0 488.0 200.0 474.0 200.0L400.0 200.0L400.0 126.0C400.0 112.0 390.0 116.0 382.0 119.0C362.0 127.0 353.0 116.0 353.0 100.0C353.0 84.0 362.0 73.0 382.0 81.0C390.0 84.0 400.0 88.0 400.0 74.0L400.0 0.0Z"/><text x="500" y="109">Daemon</text></g>
+        <g class="pc plug" style="--x:-90px;--y:60px;--d:270ms"><path d="M0 200L74.0 200.0C88.0 200.0 84.0 210.0 81.0 218.0C73.0 238.0 84.0 247.0 100.0 247.0C116.0 247.0 127.0 238.0 119.0 218.0C116.0 210.0 112.0 200.0 126.0 200.0L200.0 200.0L200.0 274.0C200.0 288.0 190.0 284.0 182.0 281.0C162.0 273.0 153.0 284.0 153.0 300.0C153.0 316.0 162.0 327.0 182.0 319.0C190.0 316.0 200.0 312.0 200.0 326.0L200.0 400.0L0.0 400.0L0.0 200.0Z"/><text x="100" y="309">Plugs</text></g>
+        <g class="pc app" style="--x:0px;--y:110px;--d:360ms"><path d="M200 200L274.0 200.0C288.0 200.0 284.0 190.0 281.0 182.0C273.0 162.0 284.0 153.0 300.0 153.0C316.0 153.0 327.0 162.0 319.0 182.0C316.0 190.0 312.0 200.0 326.0 200.0L400.0 200.0L400.0 274.0C400.0 288.0 410.0 284.0 418.0 281.0C438.0 273.0 447.0 284.0 447.0 300.0C447.0 316.0 438.0 327.0 418.0 319.0C410.0 316.0 400.0 312.0 400.0 326.0L400.0 400.0L200.0 400.0L200.0 326.0C200.0 312.0 190.0 316.0 182.0 319.0C162.0 327.0 153.0 316.0 153.0 300.0C153.0 284.0 162.0 273.0 182.0 281.0C190.0 284.0 200.0 288.0 200.0 274.0L200.0 200.0Z"/><text x="300" y="309">Apps</text></g>
+        <g class="pc yours" style="--x:90px;--y:60px;--d:450ms"><path d="M400 200L474.0 200.0C488.0 200.0 484.0 210.0 481.0 218.0C473.0 238.0 484.0 247.0 500.0 247.0C516.0 247.0 527.0 238.0 519.0 218.0C516.0 210.0 512.0 200.0 526.0 200.0L600.0 200.0L600.0 400.0L400.0 400.0L400.0 326.0C400.0 312.0 410.0 316.0 418.0 319.0C438.0 327.0 447.0 316.0 447.0 300.0C447.0 284.0 438.0 273.0 418.0 281.0C410.0 284.0 400.0 288.0 400.0 274.0L400.0 200.0Z"/><text x="500" y="309">Yours</text></g>
+      </svg>
       <div class="actions">
         <a class="btn primary large" href="#get">Install Axon</a>
         <a class="btn secondary large" href="/axon/start/overview/">Read the docs</a>
       </div>
     </div>
+  </section>
+
+  <section class="act" id="acp" aria-labelledby="acp-title">
     <div class="wrap">
-      <ul class="tiles values">
-        <li><strong>One place</strong><span>Every agent on every machine, in one list, from any device you pick up.</span></li>
-        <li><strong>Pieces you snap together</strong><span>Small pieces with one contract. Add or swap one without touching the rest.</span></li>
-        <li><strong>You stay in charge</strong><span>Each machine's daemon runs the agents, and asks you before work from elsewhere runs there.</span></li>
-      </ul>
+      <h2 id="acp-title">Any app. Any agent.</h2>
+      <p class="lede">They all fit, because they all speak ACP.</p>
+      <svg class="joint" viewBox="-60 -6 720 212" role="img" aria-label="Any app and any agent snap onto the same ACP piece.">
+        <g class="pc app swap" id="any-app"><path d="M0 0L200.0 0.0L200.0 74.0C200.0 88.0 210.0 84.0 218.0 81.0C238.0 73.0 247.0 84.0 247.0 100.0C247.0 116.0 238.0 127.0 218.0 119.0C210.0 116.0 200.0 112.0 200.0 126.0L200.0 200.0L0.0 200.0L0.0 0.0Z"/><text x="100" y="109">Desktop</text></g>
+        <g class="pc acp"><path d="M200 0L400.0 0.0L400.0 74.0C400.0 88.0 410.0 84.0 418.0 81.0C438.0 73.0 447.0 84.0 447.0 100.0C447.0 116.0 438.0 127.0 418.0 119.0C410.0 116.0 400.0 112.0 400.0 126.0L400.0 200.0L200.0 200.0L200.0 126.0C200.0 112.0 210.0 116.0 218.0 119.0C238.0 127.0 247.0 116.0 247.0 100.0C247.0 84.0 238.0 73.0 218.0 81.0C210.0 84.0 200.0 88.0 200.0 74.0L200.0 0.0Z"/><text x="306" y="115">ACP</text></g>
+        <g class="pc agent swap" id="any-agent"><path d="M400 0L600.0 0.0L600.0 200.0L400.0 200.0L400.0 126.0C400.0 112.0 410.0 116.0 418.0 119.0C438.0 127.0 447.0 116.0 447.0 100.0C447.0 84.0 438.0 73.0 418.0 81.0C410.0 84.0 400.0 88.0 400.0 74.0L400.0 0.0Z"/><text x="512" y="109">Claude Code</text></g>
+      </svg>
     </div>
   </section>
 
-  <section class="chapter" id="pieces" aria-labelledby="pieces-title">
-    <div class="wrap center">
-      <p class="eyebrow">Your playground</p>
-      <h2 id="pieces-title">Puzzle pieces. Build what you want.</h2>
-      <p class="lede">Axon is a flat set of pieces. Each does one job and snaps in through one contract, so you pick the pieces you need and put them together your way.</p>
-    </div>
+  <section class="act" id="flat" aria-labelledby="flat-title">
     <div class="wrap">
-      <ol class="pieces">
-        <li><span class="num">01</span><strong>Runtime</strong><span>Only the loop. It knows no daemon and no window.</span></li>
-        <li><span class="num">02</span><strong>Agent</strong><span>The runtime plus one <code>axon.yaml</code>, in its own process.</span></li>
-        <li><span class="num">03</span><strong>Daemon</strong><span>Starts agents and holds state, keys and permissions.</span></li>
-        <li><span class="num">04</span><strong>Window</strong><span>Shows and sends, through the daemon on its machine.</span></li>
-        <li><span class="num">05</span><strong>Plug</strong><span>A part that can be swapped, kept in <code>plug/</code>.</span></li>
-      </ol>
-      <p class="note">A test in the repo, <code>parts_test.go</code>, guards these borders, so a closed leak can't come back.</p>
-    </div>
-    <div class="wrap">
-      <h3 class="sub">What you can snap in</h3>
-      <ul class="snaps">
-        <li><strong>A new agent</strong><span>One <code>axon.yaml</code> with its instructions, model and tools.</span></li>
-        <li><strong>Another model</strong><span>OpenRouter, a local model through Ollama, or any OpenAI-compatible service.</span></li>
-        <li><strong>An agent you already use</strong><span>Claude Code or Codex, through ACP.</span></li>
-        <li><strong>More tools</strong><span>Any MCP server.</span></li>
-        <li><strong>Another machine</strong><span><code>axon env</code> on both, then <code>axon key approve</code>.</span></li>
-        <li><strong>Another window</strong><span>Anything that speaks ACP.</span></li>
-        <li><strong>Your own product</strong><span>Put the Go runtime inside it: <code>go get github.com/atakang7/axon/v2</code>.</span></li>
-        <li><strong>A custom tool</strong><span>A Go function the agent can call, with only what you give it.</span></li>
-        <li><strong>A plug</strong><span>Swap a part in <code>plug/</code> for your own.</span></li>
-      </ul>
-    </div>
-    <div class="wrap loop-grid">
-      <div class="panel">
-        <div class="panel-head"><span>The runtime</span><span class="tag">Go</span></div>
-        <ol class="loop">
-          <li><span>1</span>Call the model</li>
-          <li><span>2</span>Run the tools it asks for</li>
-          <li><span>3</span>Feed the results back</li>
-          <li><span>4</span>Repeat until it's done</li>
-        </ol>
-      </div>
-      <div class="panel snippet">
-        <div class="panel-head"><span>The model contract</span><span class="tag">One method</span></div>
-<pre><code><span class="k">type</span> Model <span class="k">interface</span> {
-    Complete(ctx context.Context, req Request) (*Msg, error)
-}</code></pre>
-      </div>
+      <h2 id="flat-title">Completely flat.</h2>
+      <p class="lede">Lift one piece. The rest stays put.</p>
+      <svg class="board" viewBox="-370 -60 910 510" role="img" aria-label="The same six pieces lying flat in one layer, with the Agents piece lifted out and the rest untouched.">
+        <g class="pc runtime side" transform="translate(0 16)"><path transform="matrix(.86 .44 -.86 .44 0 0)" d="M0 0L200.0 0.0L200.0 74.0C200.0 88.0 210.0 84.0 218.0 81.0C238.0 73.0 247.0 84.0 247.0 100.0C247.0 116.0 238.0 127.0 218.0 119.0C210.0 116.0 200.0 112.0 200.0 126.0L200.0 200.0L126.0 200.0C112.0 200.0 116.0 210.0 119.0 218.0C127.0 238.0 116.0 247.0 100.0 247.0C84.0 247.0 73.0 238.0 81.0 218.0C84.0 210.0 88.0 200.0 74.0 200.0L0.0 200.0L0.0 0.0Z"/></g>
+        <g class="pc daemon side" transform="translate(0 16)"><path transform="matrix(.86 .44 -.86 .44 0 0)" d="M400 0L600.0 0.0L600.0 200.0L526.0 200.0C512.0 200.0 516.0 210.0 519.0 218.0C527.0 238.0 516.0 247.0 500.0 247.0C484.0 247.0 473.0 238.0 481.0 218.0C484.0 210.0 488.0 200.0 474.0 200.0L400.0 200.0L400.0 126.0C400.0 112.0 390.0 116.0 382.0 119.0C362.0 127.0 353.0 116.0 353.0 100.0C353.0 84.0 362.0 73.0 382.0 81.0C390.0 84.0 400.0 88.0 400.0 74.0L400.0 0.0Z"/></g>
+        <g class="pc plug side" transform="translate(0 16)"><path transform="matrix(.86 .44 -.86 .44 0 0)" d="M0 200L74.0 200.0C88.0 200.0 84.0 210.0 81.0 218.0C73.0 238.0 84.0 247.0 100.0 247.0C116.0 247.0 127.0 238.0 119.0 218.0C116.0 210.0 112.0 200.0 126.0 200.0L200.0 200.0L200.0 274.0C200.0 288.0 190.0 284.0 182.0 281.0C162.0 273.0 153.0 284.0 153.0 300.0C153.0 316.0 162.0 327.0 182.0 319.0C190.0 316.0 200.0 312.0 200.0 326.0L200.0 400.0L0.0 400.0L0.0 200.0Z"/></g>
+        <g class="pc app side" transform="translate(0 16)"><path transform="matrix(.86 .44 -.86 .44 0 0)" d="M200 200L274.0 200.0C288.0 200.0 284.0 190.0 281.0 182.0C273.0 162.0 284.0 153.0 300.0 153.0C316.0 153.0 327.0 162.0 319.0 182.0C316.0 190.0 312.0 200.0 326.0 200.0L400.0 200.0L400.0 274.0C400.0 288.0 410.0 284.0 418.0 281.0C438.0 273.0 447.0 284.0 447.0 300.0C447.0 316.0 438.0 327.0 418.0 319.0C410.0 316.0 400.0 312.0 400.0 326.0L400.0 400.0L200.0 400.0L200.0 326.0C200.0 312.0 190.0 316.0 182.0 319.0C162.0 327.0 153.0 316.0 153.0 300.0C153.0 284.0 162.0 273.0 182.0 281.0C190.0 284.0 200.0 288.0 200.0 274.0L200.0 200.0Z"/></g>
+        <g class="pc yours side" transform="translate(0 16)"><path transform="matrix(.86 .44 -.86 .44 0 0)" d="M400 200L474.0 200.0C488.0 200.0 484.0 210.0 481.0 218.0C473.0 238.0 484.0 247.0 500.0 247.0C516.0 247.0 527.0 238.0 519.0 218.0C516.0 210.0 512.0 200.0 526.0 200.0L600.0 200.0L600.0 400.0L400.0 400.0L400.0 326.0C400.0 312.0 410.0 316.0 418.0 319.0C438.0 327.0 447.0 316.0 447.0 300.0C447.0 284.0 438.0 273.0 418.0 281.0C410.0 284.0 400.0 288.0 400.0 274.0L400.0 200.0Z"/></g>
+        <g class="pc runtime"><path transform="matrix(.86 .44 -.86 .44 0 0)" d="M0 0L200.0 0.0L200.0 74.0C200.0 88.0 210.0 84.0 218.0 81.0C238.0 73.0 247.0 84.0 247.0 100.0C247.0 116.0 238.0 127.0 218.0 119.0C210.0 116.0 200.0 112.0 200.0 126.0L200.0 200.0L126.0 200.0C112.0 200.0 116.0 210.0 119.0 218.0C127.0 238.0 116.0 247.0 100.0 247.0C84.0 247.0 73.0 238.0 81.0 218.0C84.0 210.0 88.0 200.0 74.0 200.0L0.0 200.0L0.0 0.0Z"/><text transform="matrix(.86 .44 -.86 .44 0 0)" x="100" y="109">Runtime</text></g>
+        <g class="pc daemon"><path transform="matrix(.86 .44 -.86 .44 0 0)" d="M400 0L600.0 0.0L600.0 200.0L526.0 200.0C512.0 200.0 516.0 210.0 519.0 218.0C527.0 238.0 516.0 247.0 500.0 247.0C484.0 247.0 473.0 238.0 481.0 218.0C484.0 210.0 488.0 200.0 474.0 200.0L400.0 200.0L400.0 126.0C400.0 112.0 390.0 116.0 382.0 119.0C362.0 127.0 353.0 116.0 353.0 100.0C353.0 84.0 362.0 73.0 382.0 81.0C390.0 84.0 400.0 88.0 400.0 74.0L400.0 0.0Z"/><text transform="matrix(.86 .44 -.86 .44 0 0)" x="500" y="109">Daemon</text></g>
+        <g class="pc plug"><path transform="matrix(.86 .44 -.86 .44 0 0)" d="M0 200L74.0 200.0C88.0 200.0 84.0 210.0 81.0 218.0C73.0 238.0 84.0 247.0 100.0 247.0C116.0 247.0 127.0 238.0 119.0 218.0C116.0 210.0 112.0 200.0 126.0 200.0L200.0 200.0L200.0 274.0C200.0 288.0 190.0 284.0 182.0 281.0C162.0 273.0 153.0 284.0 153.0 300.0C153.0 316.0 162.0 327.0 182.0 319.0C190.0 316.0 200.0 312.0 200.0 326.0L200.0 400.0L0.0 400.0L0.0 200.0Z"/><text transform="matrix(.86 .44 -.86 .44 0 0)" x="100" y="309">Plugs</text></g>
+        <g class="pc app"><path transform="matrix(.86 .44 -.86 .44 0 0)" d="M200 200L274.0 200.0C288.0 200.0 284.0 190.0 281.0 182.0C273.0 162.0 284.0 153.0 300.0 153.0C316.0 153.0 327.0 162.0 319.0 182.0C316.0 190.0 312.0 200.0 326.0 200.0L400.0 200.0L400.0 274.0C400.0 288.0 410.0 284.0 418.0 281.0C438.0 273.0 447.0 284.0 447.0 300.0C447.0 316.0 438.0 327.0 418.0 319.0C410.0 316.0 400.0 312.0 400.0 326.0L400.0 400.0L200.0 400.0L200.0 326.0C200.0 312.0 190.0 316.0 182.0 319.0C162.0 327.0 153.0 316.0 153.0 300.0C153.0 284.0 162.0 273.0 182.0 281.0C190.0 284.0 200.0 288.0 200.0 274.0L200.0 200.0Z"/><text transform="matrix(.86 .44 -.86 .44 0 0)" x="300" y="309">Apps</text></g>
+        <g class="pc yours"><path transform="matrix(.86 .44 -.86 .44 0 0)" d="M400 200L474.0 200.0C488.0 200.0 484.0 210.0 481.0 218.0C473.0 238.0 484.0 247.0 500.0 247.0C516.0 247.0 527.0 238.0 519.0 218.0C516.0 210.0 512.0 200.0 526.0 200.0L600.0 200.0L600.0 400.0L400.0 400.0L400.0 326.0C400.0 312.0 410.0 316.0 418.0 319.0C438.0 327.0 447.0 316.0 447.0 300.0C447.0 284.0 438.0 273.0 418.0 281.0C410.0 284.0 400.0 288.0 400.0 274.0L400.0 200.0Z"/><text transform="matrix(.86 .44 -.86 .44 0 0)" x="500" y="309">Yours</text></g>
+        <g class="lift"><g class="pc agent side" transform="translate(0 16)"><path transform="matrix(.86 .44 -.86 .44 0 0)" d="M200 0L400.0 0.0L400.0 74.0C400.0 88.0 390.0 84.0 382.0 81.0C362.0 73.0 353.0 84.0 353.0 100.0C353.0 116.0 362.0 127.0 382.0 119.0C390.0 116.0 400.0 112.0 400.0 126.0L400.0 200.0L326.0 200.0C312.0 200.0 316.0 190.0 319.0 182.0C327.0 162.0 316.0 153.0 300.0 153.0C284.0 153.0 273.0 162.0 281.0 182.0C284.0 190.0 288.0 200.0 274.0 200.0L200.0 200.0L200.0 126.0C200.0 112.0 210.0 116.0 218.0 119.0C238.0 127.0 247.0 116.0 247.0 100.0C247.0 84.0 238.0 73.0 218.0 81.0C210.0 84.0 200.0 88.0 200.0 74.0L200.0 0.0Z"/></g><g class="pc agent"><path transform="matrix(.86 .44 -.86 .44 0 0)" d="M200 0L400.0 0.0L400.0 74.0C400.0 88.0 390.0 84.0 382.0 81.0C362.0 73.0 353.0 84.0 353.0 100.0C353.0 116.0 362.0 127.0 382.0 119.0C390.0 116.0 400.0 112.0 400.0 126.0L400.0 200.0L326.0 200.0C312.0 200.0 316.0 190.0 319.0 182.0C327.0 162.0 316.0 153.0 300.0 153.0C284.0 153.0 273.0 162.0 281.0 182.0C284.0 190.0 288.0 200.0 274.0 200.0L200.0 200.0L200.0 126.0C200.0 112.0 210.0 116.0 218.0 119.0C238.0 127.0 247.0 116.0 247.0 100.0C247.0 84.0 238.0 73.0 218.0 81.0C210.0 84.0 200.0 88.0 200.0 74.0L200.0 0.0Z"/><text transform="matrix(.86 .44 -.86 .44 0 0)" x="300" y="109">Agents</text></g></g>
+      </svg>
     </div>
   </section>
 
-  <section class="chapter" id="anywhere" aria-labelledby="anywhere-title">
-    <div class="wrap center">
-      <p class="eyebrow">See it work</p>
-      <h2 id="anywhere-title">Ask anywhere. Answer anywhere.</h2>
-      <p class="lede">Real screenshots from one job. A coder on your laptop wants to run the tests on dev-server. The question reaches every window at once: the terminal that started the job, Axon Desktop and your phone. Answer from any of them, and the job goes on.</p>
-    </div>
-    <div class="wrap stage">
+  <section class="act" id="apps" aria-labelledby="apps-title">
+    <div class="wrap">
+      <h2 id="apps-title">Seven ways in.</h2>
+      <p class="lede">Start at your desk. Answer from your phone.</p>
       <figure class="devices">
-        <img class="shot desktop" src="/axon/landing/shots/desktop-approval.webp" width="1440" height="900" alt="Axon Desktop listing dev-server and laptop with their agents, and a question from the coder on laptop waiting for an answer." fetchpriority="high">
-        <img class="shot phone" src="/axon/landing/shots/mobile-approval.webp" width="390" height="844" alt="Axon Mobile showing the same question, with Once, Always and No.">
+        <img class="shot desktop" src="/axon/landing/shots/desktop-approval.webp" width="1440" height="900" alt="Axon Desktop with two machines, their agents, and a question waiting for an answer.">
+        <img class="shot phone" src="/axon/landing/shots/mobile-approval.webp" width="390" height="844" alt="Axon Mobile showing the same question, with Once, Always and No." loading="lazy">
       </figure>
-      <p class="caption">Axon Desktop and Axon Mobile on the same live question.</p>
-    </div>
-    <div class="wrap">
-      <figure class="solo">
-        <img class="shot" src="/axon/landing/shots/terminal-waiting.webp" width="1100" height="660" alt="Axon in a terminal: the coder fixed cart/total.go and its test run waits while dev-server asks a person to let it in.">
-        <figcaption>Terminal: the edit is done, and the test run waits for your yes.</figcaption>
-      </figure>
-    </div>
-    <div class="wrap windows" aria-label="Windows">
-      <span><svg class="icon" aria-hidden="true"><use href="#i-terminal"/></svg> Terminal <code>axon</code></span>
-      <span><svg class="icon" aria-hidden="true"><use href="#i-laptop"/></svg> Desktop</span>
-      <span><svg class="icon" aria-hidden="true"><use href="#i-mobile"/></svg> Mobile <code>axon mobile</code></span>
-      <span><svg class="icon" aria-hidden="true"><use href="#i-vscode"/></svg> VS Code</span>
-      <span><svg class="icon" aria-hidden="true"><use href="#i-voice"/></svg> Voice <code>axon voice</code></span>
-      <span><svg class="icon" aria-hidden="true"><use href="#i-chrome"/></svg> Chrome</span>
+      <ul class="apps" aria-label="Apps"><li><svg class="icon" aria-hidden="true"><use href="#i-laptop"/></svg>Desktop</li><li><svg class="icon" aria-hidden="true"><use href="#i-terminal"/></svg>Terminal</li><li><svg class="icon" aria-hidden="true"><use href="#i-mobile"/></svg>Mobile</li><li><svg class="icon" aria-hidden="true"><use href="#i-voice"/></svg>Voice</li><li><svg class="icon" aria-hidden="true"><use href="#i-vscode"/></svg>VS Code</li><li><svg class="icon" aria-hidden="true"><use href="#i-chrome"/></svg>Chrome</li><li><svg class="icon" aria-hidden="true"><use href="#i-globe"/></svg>Web</li></ul>
     </div>
   </section>
 
-  <section class="chapter" id="acp" aria-labelledby="acp-title">
-    <div class="wrap center">
-      <p class="eyebrow">ACP</p>
-      <h2 id="acp-title">Bring the agents you already use.</h2>
-      <p class="lede">ACP, the Agent Client Protocol, is the contract coding agents already share. Axon speaks it at every socket, so any window can hold any agent, ours or not.</p>
-    </div>
+  <section class="act" id="control" aria-labelledby="control-title">
     <div class="wrap">
-      <div class="hub" role="img" aria-label="Windows on the left and agents on the right both connect to the daemon through ACP.">
-        <ul class="side">
-          <li>Terminal</li><li>Desktop</li><li>Mobile</li><li>VS Code</li><li>Voice</li>
-        </ul>
-        <div class="wire"><span>ACP</span></div>
-        <div class="core"><svg class="icon i-mark" aria-hidden="true"><use href="#i-mark"/></svg><strong>Daemon</strong><span>one per machine</span></div>
-        <div class="wire"><span>ACP</span></div>
-        <ul class="side">
-          <li>Axon Coder</li><li>Claude Code</li><li>Codex</li><li>Your ACP agent</li>
-        </ul>
-      </div>
-      <ul class="facts">
-        <li><strong>Claude Code and Codex</strong><span>Run through their ACP adapters, with no driver of their own.</span></li>
-        <li><strong>Axon's Coder elsewhere</strong><span>An editor that speaks ACP can use it.</span></li>
-        <li><strong>Agents calling agents</strong><span>An agent that calls another is simply another client.</span></li>
-      </ul>
-    </div>
-  </section>
-
-  <section class="chapter" id="control" aria-labelledby="control-title">
-    <div class="wrap center">
-      <p class="eyebrow">Full control</p>
-      <h2 id="control-title">You decide what runs.</h2>
-      <p class="lede">The machine being used has the last word. Each door is free, ask or never, and anything not written counts as ask.</p>
-    </div>
-    <div class="wrap pair">
-      <figure>
-        <img class="shot" src="/axon/landing/shots/desktop-rules.webp" width="784" height="308" alt="Axon Desktop rules for dev-server: Internet free, Devices ask, Outside ask, Downloads ask.">
-        <figcaption>Desktop: the rules on dev-server. <code>axon allow</code> shows them in a terminal.</figcaption>
-      </figure>
-      <figure>
-        <img class="shot" src="/axon/landing/shots/terminal-done.webp" width="1100" height="260" alt="The same terminal after the yes: dev-server ran go test and it passed.">
-        <figcaption>After one tap on the phone, the tests ran on dev-server.</figcaption>
-      </figure>
-    </div>
-    <div class="wrap">
-      <ul class="tiles">
-        <li><strong>Machines join on your yes</strong><span>Run <code>axon key approve</code> on each side. Until then, nothing is sent.</span></li>
-        <li><strong>Work from elsewhere waits</strong><span>Before a job from another machine copies a project in or runs a command, that machine asks you.</span></li>
-        <li><strong>Tools never see your keys</strong><span>A tool gets flat limits and a workspace. It can't reach API keys or change the config.</span></li>
-      </ul>
+      <h2 id="control-title">You have the last word.</h2>
+      <p class="verdicts"><span class="free">Free.</span> <span class="ask">Ask.</span> <span class="never">Never.</span></p>
+      <p class="lede">Set it for every door, on every machine.</p>
+      <img class="shot rules" src="/axon/landing/shots/desktop-rules.webp" width="784" height="308" alt="Axon Desktop rules: Internet free, Devices ask, Outside ask, Downloads ask." loading="lazy">
     </div>
   </section>
 
   <section class="closing" id="get" aria-labelledby="get-title">
     <div class="wrap">
-      <h2 id="get-title">Get Axon</h2>
-      <div class="install">
-        <code id="install">curl -fsSL https://raw.githubusercontent.com/atakang7/axon/main/scripts/install.sh | sh</code>
-        <button type="button" class="copy-btn" data-copy="install" aria-label="Copy install command"><svg class="icon i-copy" aria-hidden="true"><use href="#i-copy"/></svg></button>
+      <h2 id="get-title">Install Axon</h2>
+      <p class="lede">Start with one line on your computer. Then add the apps you want.</p>
+      <div class="systems">
+        <div data-system="windows">
+          <h3>Windows</h3>
+          <p>Installs Axon and Axon Desktop. Paste it in PowerShell.</p>
+          <div class="install"><code id="install-windows">irm https://raw.githubusercontent.com/atakang7/axon/main/scripts/install.ps1 | iex</code><button type="button" class="copy-btn" data-copy="install-windows" aria-label="Copy the Windows install command"><svg class="icon i-copy" aria-hidden="true"><use href="#i-copy"/></svg></button></div>
+        </div>
+        <div data-system="unix">
+          <h3>macOS and Linux</h3>
+          <p>Installs Axon and Axon Desktop. Paste it in a terminal.</p>
+          <div class="install"><code id="install-unix">curl -fsSL https://raw.githubusercontent.com/atakang7/axon/main/scripts/install.sh | sh -s desktop</code><button type="button" class="copy-btn" data-copy="install-unix" aria-label="Copy the macOS and Linux install command"><svg class="icon i-copy" aria-hidden="true"><use href="#i-copy"/></svg></button></div>
+        </div>
       </div>
-      <p class="note">For macOS and Linux. On Windows, download the <code>.exe</code>, rename it to <code>axon.exe</code> and put it on your <code>PATH</code>.</p>
-      <div class="actions">
-        <a class="btn primary large" id="download" href="https://github.com/atakang7/axon/releases/latest">Download</a>
-        <a class="btn secondary large" href="/axon/start/overview/">Read the docs</a>
-      </div>
-      <ul class="builds" aria-label="Downloads">
-        <li><a href="https://github.com/atakang7/axon/releases/latest/download/axon_windows_amd64.exe">Windows <span>x64</span></a></li>
-        <li><a href="https://github.com/atakang7/axon/releases/latest/download/axon_darwin_arm64">macOS <span>Apple silicon</span></a></li>
-        <li><a href="https://github.com/atakang7/axon/releases/latest/download/axon_darwin_amd64">macOS <span>Intel</span></a></li>
-        <li><a href="https://github.com/atakang7/axon/releases/latest/download/axon_linux_amd64">Linux <span>x64</span></a></li>
-        <li><a href="https://github.com/atakang7/axon/releases/latest/download/axon_linux_arm64">Linux <span>ARM64</span></a></li>
-        <li><a href="https://github.com/atakang7/axon/releases/latest/download/axon-ui.vsix">VS Code <span>Extension</span></a></li>
+      <p class="note">On a server, leave out <code>-s desktop</code>. Desktop runs on Apple silicon Macs and x64 Linux with WebKitGTK 4.1.</p>
+
+      <h3 class="sub">Every product, and how to get it</h3>
+      <ul class="products">
+        <li>
+          <h3><svg class="icon" aria-hidden="true"><use href="#i-laptop"/></svg> Axon Desktop</h3>
+          <p>All your agents and their questions in one window.</p>
+          <p class="step">Installed by the line above, or download it:</p>
+          <div class="gets"><a class="btn secondary small" href="https://github.com/atakang7/axon/releases/latest/download/axon-desktop_windows_amd64.exe">Windows</a><a class="btn secondary small" href="https://github.com/atakang7/axon/releases/latest/download/axon-desktop_darwin_arm64">macOS</a><a class="btn secondary small" href="https://github.com/atakang7/axon/releases/latest/download/axon-desktop_linux_amd64">Linux</a></div>
+        </li>
+        <li>
+          <h3><svg class="icon" aria-hidden="true"><use href="#i-terminal"/></svg> Axon Terminal</h3>
+          <p>The coding agent in your terminal.</p>
+          <p class="step">Comes with Axon. Run:</p>
+          <div class="install"><code id="run-terminal">axon</code><button type="button" class="copy-btn" data-copy="run-terminal" aria-label="Copy the Terminal command"><svg class="icon i-copy" aria-hidden="true"><use href="#i-copy"/></svg></button></div>
+        </li>
+        <li>
+          <h3><svg class="icon" aria-hidden="true"><use href="#i-mobile"/></svg> Axon Mobile</h3>
+          <p>Answer your agents from your phone.</p>
+          <p class="step">Comes with Axon. Run:</p>
+          <div class="install"><code id="run-mobile">axon mobile</code><button type="button" class="copy-btn" data-copy="run-mobile" aria-label="Copy the Mobile command"><svg class="icon i-copy" aria-hidden="true"><use href="#i-copy"/></svg></button></div>
+          <p class="step">Open it on your phone through your private network, such as Tailscale, and add it to the home screen.</p>
+        </li>
+        <li>
+          <h3><svg class="icon" aria-hidden="true"><use href="#i-voice"/></svg> Axon Voice</h3>
+          <p>Talk to your agents out loud.</p>
+          <p class="step">Comes with Axon. Run:</p>
+          <div class="install"><code id="run-voice">axon voice</code><button type="button" class="copy-btn" data-copy="run-voice" aria-label="Copy the Voice command"><svg class="icon i-copy" aria-hidden="true"><use href="#i-copy"/></svg></button></div>
+          <p class="step"><code>axon voice install</code> starts it at every login.</p>
+        </li>
+        <li>
+          <h3><svg class="icon" aria-hidden="true"><use href="#i-vscode"/></svg> Axon for VS Code</h3>
+          <p>The same agents beside your code.</p>
+          <p class="step">Download it, then run <strong>Extensions: Install from VSIX</strong> in VS Code.</p>
+          <div class="gets"><a class="btn secondary small" href="https://github.com/atakang7/axon/releases/latest/download/axon-ui.vsix">Download extension</a></div>
+        </li>
+        <li>
+          <h3><svg class="icon" aria-hidden="true"><use href="#i-chrome"/></svg> Axon for Chrome</h3>
+          <p>Lets agents work in your own Chrome, in their own tab group.</p>
+          <p class="step">Needs Axon for VS Code. Unzip it, then pick <strong>Load unpacked</strong> in <code>chrome://extensions</code>.</p>
+          <div class="gets"><a class="btn secondary small" href="https://github.com/atakang7/axon/releases/latest/download/axon-chrome.zip">Download extension</a></div>
+        </li>
+        <li>
+          <h3><svg class="icon" aria-hidden="true"><use href="#i-globe"/></svg> Axon Web Embed</h3>
+          <p>Axon inside a web page, on your own server.</p>
+          <p class="step">A web app you host yourself.</p>
+          <div class="gets"><a class="btn secondary small" href="https://github.com/atakang7/standard-ui">Get it on GitHub</a></div>
+        </li>
       </ul>
+
+      <p class="note">Only the <code>axon</code> program: <a href="https://github.com/atakang7/axon/releases/latest/download/axon_windows_amd64.exe">Windows x64</a>, <a href="https://github.com/atakang7/axon/releases/latest/download/axon_darwin_arm64">macOS Apple silicon</a>, <a href="https://github.com/atakang7/axon/releases/latest/download/axon_darwin_amd64">macOS Intel</a>, <a href="https://github.com/atakang7/axon/releases/latest/download/axon_linux_amd64">Linux x64</a>, <a href="https://github.com/atakang7/axon/releases/latest/download/axon_linux_arm64">Linux ARM64</a>. <a href="https://github.com/atakang7/axon/releases/latest/download/checksums.txt">Checksums</a></p>
     </div>
   </section>
 </main>

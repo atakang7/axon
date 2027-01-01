@@ -1,7 +1,8 @@
 name: Release Axon Binaries
 
 # Releases ship from a machine with scripts/ship.sh in seconds. This workflow
-# is the manual fallback: run it on a tag that has no release yet.
+# is the manual fallback: run it on a tag that has no release yet, then run
+# desktop-release.yml on the same tag.
 on:
   workflow_dispatch:
 
@@ -42,7 +43,9 @@ jobs:
             GOOS=$GOOS GOARCH=$GOARCH GOARM=6 CGO_ENABLED=0 go build -ldflags "$LDFLAGS" -o "dist/axon_${GOOS}_${GOARCH}${EXT}" ./cmd/axon &
           done
           fail=0; for j in $(jobs -p); do wait "$j" || fail=1; done; [ $fail = 0 ]
-          (cd dist && sha256sum axon_* > checksums.txt)
+          (cd desktop && GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -tags production -trimpath -ldflags "$LDFLAGS" -o ../dist/axon-desktop_windows_amd64.exe .)
+          (cd chrome-extension && zip -qr ../dist/axon-chrome.zip .)
+          (cd dist && sha256sum axon_* axon-desktop_* > checksums.txt)
 
       - uses: actions/setup-node@v4
         with:
@@ -60,45 +63,3 @@ jobs:
         with:
           files: dist/*
           generate_release_notes: true
-
-  release-desktop:
-    needs: release
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: windows-latest
-            tags: production
-            out: axon-desktop_windows_amd64.exe
-          - os: macos-latest
-            tags: production
-            out: axon-desktop_darwin_arm64
-          - os: ubuntu-latest
-            tags: production,webkit2_41
-            out: axon-desktop_linux_amd64
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: desktop/go.mod
-      - name: Install Linux WebKitGTK headers
-        if: matrix.os == 'ubuntu-latest'
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -qy --no-install-recommends libgtk-3-dev libwebkit2gtk-4.1-dev
-      - name: Build Axon Desktop
-        working-directory: desktop
-        shell: bash
-        env:
-          VERSION: ${{ github.ref_name }}
-          COMMIT: ${{ github.sha }}
-        run: |
-          mkdir -p ../dist-desktop
-          DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-          LDFLAGS="-s -w -X main.version=${VERSION} -X main.commit=${COMMIT:0:7} -X main.date=${DATE}"
-          go build -tags ${{ matrix.tags }} -trimpath -ldflags "$LDFLAGS" -o "../dist-desktop/${{ matrix.out }}" .
-      - name: Upload Desktop Binary to Release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: dist-desktop/*

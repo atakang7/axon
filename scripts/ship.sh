@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ship.sh: release HEAD from this machine in seconds.
 #   tests (go's cache makes an unchanged package instant) -> next patch tag ->
-#   5 binaries + the VS Code extension built in parallel -> one GitHub release.
+#   5 binaries, Desktop for Windows, the VS Code and Chrome extensions built in parallel -> one GitHub release.
 # Usage: scripts/ship.sh            (vet + build; FULL_TESTS=1 runs the whole suite)
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
@@ -35,6 +35,7 @@ pids+=($!)
 pids+=($!)
 for p in "${pids[@]}"; do wait "$p" || { echo "ship: build failed" >&2; exit 1; }; done
 wait "$push" || { echo "ship: push failed" >&2; exit 1; }
+git archive --format=zip -o "$dist/axon-chrome.zip" "$sha:chrome-extension"
 cp settings.example.yaml "$dist/axon.example.yaml" # the name Axon Web Embed downloads
 (cd "$dist" && sha256sum axon_* axon-desktop_* > checksums.txt)
 lap build

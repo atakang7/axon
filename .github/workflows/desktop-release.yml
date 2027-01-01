@@ -1,0 +1,47 @@
+name: Axon Desktop for macOS and Linux
+
+# scripts/ship.sh builds the Windows one. These two need their own system's
+# web view to build, so each new release gets them from here minutes later.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The release to add them to
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, tags: production, out: axon-desktop_darwin_arm64 }
+          - { os: ubuntu-latest, tags: "production,webkit2_41", out: axon-desktop_linux_amd64 }
+    runs-on: ${{ matrix.os }}
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.tag }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: desktop/go.mod
+          cache-dependency-path: desktop/go.sum
+      - name: Install Linux WebKitGTK headers
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy --no-install-recommends libgtk-3-dev libwebkit2gtk-4.1-dev
+      - name: Build and upload
+        working-directory: desktop
+        run: |
+          go build -tags ${{ matrix.tags }} -trimpath -ldflags "-s -w -X main.version=$TAG -X main.commit=$(git rev-parse --short=7 HEAD) -X main.date=$(date -u +%Y-%m-%dT%H:%M:%SZ)" -o ${{ matrix.out }} .
+          shasum -a 256 ${{ matrix.out }} > ${{ matrix.out }}.sha256
+          gh release upload "$TAG" ${{ matrix.out }} ${{ matrix.out }}.sha256 --clobber
