@@ -31,11 +31,14 @@ func TestMobilePWAStartJobAnswerQuestionAndRevokeLostPhone(t *testing.T) {
 	mgr := control.NewManager("pc", nil)
 	rel := relay.NewServer(nil, nil)
 
+	machine := http.NewServeMux()
+	machine.Handle(control.ACPPath, control.Handler(mgr))
+	machine.Handle("/v1/relay/", rel.Handler())
+
 	// Simulate an authenticated request where X-Member selects who is calling.
 	srv := httptest.NewServer(Handler(Options{
-		Control: mgr,
+		Machine: machine,
 		Hub:     h,
-		Relay:   rel,
 		Caller: func(r *http.Request) (hub.Manifest, error) {
 			key := r.Header.Get("X-Member")
 			if key == "" {

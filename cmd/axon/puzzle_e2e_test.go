@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/tls"
@@ -18,6 +17,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/atakang7/axon/v2/coder/host/hosttest"
+	"github.com/atakang7/axon/v2/daemon/node"
 )
 
 func runAxonCLI(t *testing.T, args ...string) (string, error) {
@@ -212,55 +214,90 @@ func TestPiece19VersionedAgentsThroughRealAxonBinary(t *testing.T) {
 	}
 }
 
-// Piece 20 real-binary integration test: start real `axon mobile -listen ...`,
-// fetch the PWA HTML, call ACP /v1/acp, list Hub members, and revoke a member.
+// Piece 20 through the real program: the phone logs in with its key, sees the
+// machine's question, answers it and changes its rules; without the key nothing.
 func TestPiece20MobileThroughRealAxonBinary(t *testing.T) {
-	hubDir := t.TempDir()
+	path := os.Getenv("PATH")
+	hosttest.New(t)
+	t.Setenv("PATH", path)
+	t.Setenv("AXON_ENVS", "off")
+	d := startAxonEnvAs(t, "pc", t.TempDir())
+
 	addr := freeAddr(t)
 	self, _ := os.Executable()
-	cmd := exec.Command(self, "mobile", "-listen", addr, "-hub-dir", hubDir)
-	cmd.Env = append(os.Environ(), "AXON_TEST_PIDS="+t.TempDir())
+	cmd := exec.Command(self, "mobile", "-listen", addr, "-hub-dir", t.TempDir(), "-daemon", d.url)
+	cmd.Env = append(os.Environ(), "AXON_TEST_PIDS="+t.TempDir(), "AXON_MOBILE_TOKEN=")
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
 
-	base := "http://" + addr
-	deadline := time.Now().Add(10 * time.Second)
-	var html string
-	for time.Now().Before(deadline) {
-		resp, err := http.Get(base + "/")
-		if err == nil {
-			b, _ := io.ReadAll(resp.Body)
-			resp.Body.Close()
-			if resp.StatusCode == http.StatusOK {
-				html = string(b)
-				break
-			}
+	key := ""
+	phone := func(method, path, body string) (int, string) {
+		req, _ := http.NewRequest(method, "http://"+addr+path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+key)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return 0, err.Error()
 		}
-		time.Sleep(50 * time.Millisecond)
+		defer res.Body.Close()
+		b, _ := io.ReadAll(res.Body)
+		return res.StatusCode, string(b)
+	}
+	var html string
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end) && html == ""; time.Sleep(20 * time.Millisecond) {
+		if code, out := phone("GET", "/", ""); code == 200 {
+			html = out
+		}
 	}
 	if !strings.Contains(html, "Axon Mobile") {
-		t.Fatalf("PWA shell did not load: %q", html)
+		t.Fatalf("the page did not load: %q", html)
+	}
+	for _, p := range []string{"/v1/relay/questions", "/v1/rules", "/v1/hub/members"} {
+		if code, _ := phone("GET", p, ""); code != 403 {
+			t.Fatalf("%s answered %d without the key", p, code)
+		}
+	}
+	b, err := os.ReadFile(mobileKeyFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	key = strings.TrimSpace(string(b))
+
+	if code, out := phone("POST", "/v1/acp", `{"jsonrpc":"2.0","id":1,"method":"session/list","params":{}}`); code != 200 {
+		t.Fatalf("listing agents: %d %s", code, out)
+	}
+	if code, out := phone("GET", "/v1/hub/members", ""); code != 200 || !strings.Contains(out, "mobile") {
+		t.Fatalf("listing members: %d %s", code, out)
 	}
 
-	// Call ACP session/list through Mobile's /v1/acp endpoint.
-	resp, err := http.Post(base+"/v1/acp", "application/json", bytes.NewBufferString(`{"jsonrpc":"2.0","id":1,"method":"session/list","params":{}}`))
-	if err != nil || resp.StatusCode != http.StatusOK {
-		t.Fatalf("mobile /v1/acp: err=%v", err)
+	done := make(chan string, 1)
+	go func() {
+		_, out := d.callAs(t, node.Agent, "coder", "job", "/exec", `{"command":"echo from-the-phone"}`)
+		done <- out
+	}()
+	var open []struct {
+		ID string `json:"question_id"`
 	}
-	resp.Body.Close()
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end) && len(open) == 0; time.Sleep(20 * time.Millisecond) {
+		_, out := phone("GET", "/v1/relay/questions", "")
+		_ = json.Unmarshal([]byte(out), &open)
+	}
+	if len(open) == 0 {
+		t.Fatal("the question did not reach the phone")
+	}
+	if code, out := phone("POST", "/v1/relay/answer", `{"question_id":"`+open[0].ID+`","option_id":"allow_once"}`); code != 204 {
+		t.Fatalf("answering from the phone: %d %s", code, out)
+	}
+	if out := <-done; !strings.Contains(out, "from-the-phone") {
+		t.Fatalf("the command did not run after the yes: %s", out)
+	}
 
-	// List Hub members through Mobile's /v1/hub/members endpoint.
-	resp, err = http.Get(base + "/v1/hub/members")
-	if err != nil || resp.StatusCode != http.StatusOK {
-		t.Fatalf("mobile /v1/hub/members: err=%v", err)
+	if code, out := phone("POST", "/v1/rules", `{"door":"outside","rule":"never"}`); code != 200 {
+		t.Fatalf("changing a rule: %d %s", code, out)
 	}
-	var members []map[string]any
-	_ = json.NewDecoder(resp.Body).Decode(&members)
-	resp.Body.Close()
-	if len(members) == 0 {
-		t.Fatal("expected bootstrapped mobile member in Hub")
+	if code, _ := d.callAs(t, node.Agent, "coder", "job-2", "/exec", `{"command":"echo no"}`); code != 403 {
+		t.Fatalf("the phone said never, the machine answered %d", code)
 	}
 }
 

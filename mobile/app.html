@@ -34,7 +34,7 @@ input{flex:1;background:var(--card);border:1px solid var(--line);border-radius:1
 <nav>
   <button class="on" data-tab="agents">Agents</button>
   <button data-tab="asks">Questions</button>
-  <button data-tab="members">Members</button>
+  <button data-tab="members">Access</button>
 </nav>
 <main id="view"></main>
 <form class="composer" id="askForm">
@@ -42,14 +42,27 @@ input{flex:1;background:var(--card);border:1px solid var(--line);border-radius:1
   <button class="act always" style="flex:0 0 auto;padding:0 16px" type="submit">Send</button>
 </form>
 <script>
-let tab="agents",seq=0,asks=[];
+let tab="agents",asks=[];
+// The key comes once, in the link or typed in, and stays on this phone.
+const given=new URLSearchParams(location.hash.slice(1)).get("key");
+if(given){localStorage.setItem("key",given);history.replaceState(null,"",location.pathname);}
+async function call(path,opt={}){
+  const r=await fetch(path,{...opt,headers:{...opt.headers,Authorization:"Bearer "+(localStorage.getItem("key")||"")}});
+  if(r.status===403&&(await r.clone().text()).trim()==="unauthorized"){
+    const k=prompt("Your Axon Mobile key");
+    if(k){localStorage.setItem("key",k.trim());return call(path,opt);}
+    throw new Error("Not logged in");
+  }
+  if(!r.ok)throw new Error((await r.text()).trim()||r.statusText);
+  return r;
+}
 const view=document.getElementById("view"),stat=document.getElementById("stat");
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{
   document.querySelectorAll("nav button").forEach(x=>x.classList.remove("on"));
   b.classList.add("on");tab=b.dataset.tab;render();
 });
 async function acp(method,params={}){
-  const r=await fetch("/v1/acp",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:Date.now(),method,params})});
+  const r=await call("/v1/acp",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:Date.now(),method,params})});
   const j=await r.json();if(j.error)throw new Error(j.error.message);return j.result;
 }
 async function render(){
@@ -63,18 +76,27 @@ async function render(){
     view.innerHTML=asks.length?asks.map(q=>`<div class="card"><strong>${esc(q.agent||"Agent")} asks</strong><div class="dim" style="margin-top:4px">${esc(q.title||q.question_id)}</div><div class="btns"><button class="act once" onclick="ans('${q.question_id}','allow_once')">Once</button><button class="act always" onclick="ans('${q.question_id}','allow_always')">Always</button><button class="act no" onclick="ans('${q.question_id}','reject_once')">No</button></div></div>`).join(""):`<div class="card dim">No pending permission questions.</div>`;
   }else{
     try{
-      const r=await fetch("/v1/hub/members");const list=await r.json();
-      view.innerHTML=list.length?list.map(m=>`<div class="card"><div class="row"><strong>${esc(m.kind)}:${esc(m.name)}</strong><span class="dim">v${m.version}</span></div><div class="dim">${esc((m.can||[]).join(", "))}</div><div class="btns"><button class="act no" onclick="revoke('${esc(m.kind+":"+m.name)}')">Revoke</button></div></div>`).join(""):`<div class="card dim">No members registered.</div>`;
+      const list=await (await call("/v1/hub/members")).json();
+      const mine=await (await call("/v1/rules")).json();
+      const names={internet:"Use the internet",devices:"Ask for work here",outside:"Use this machine"};
+      const rules=Object.entries(mine.rules||{}).map(([k,v])=>{const [door,who]=k.split(/:(.*)/s);return `<div class="card"><strong>${esc(names[door]||door)}${who?" · "+esc(who):""}</strong><div class="dim">on ${esc(mine.name)}</div><div class="btns">${[["free","Free"],["ask","Ask me"],["never","Never"]].map(([r,t])=>`<button class="act ${v===r?"always":"once"}" data-door="${esc(door)}" data-who="${esc(who||"")}" data-rule="${r}">${t}</button>`).join("")}</div></div>`;}).join("");
+      view.innerHTML=rules+(list.length?list.map(m=>`<div class="card"><div class="row"><strong>${esc(m.kind)}:${esc(m.name)}</strong><span class="dim">v${m.version}</span></div><div class="dim">${esc((m.can||[]).join(", "))}</div><div class="btns"><button class="act no" onclick="revoke('${esc(m.kind+":"+m.name)}')">Revoke</button></div></div>`).join(""):`<div class="card dim">No members registered.</div>`);
     }catch(e){view.innerHTML=`<div class="card dim">${esc(e.message)}</div>`;}
   }
 }
 window.ans=async(id,opt)=>{
-  await fetch("/v1/relay/answer",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({question_id:id,option_id:opt})});
+  try{await call("/v1/relay/answer",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({question_id:id,option_id:opt})});}catch(e){alert(e.message);}
   asks=asks.filter(x=>x.question_id!==id);render();
+};
+view.onclick=async(e)=>{
+  const b=e.target.closest("[data-rule]");if(!b)return;
+  if(b.dataset.rule==="free"&&!confirm("Allow this from now on without asking?"))return;
+  try{await call("/v1/rules",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({door:b.dataset.door,who:b.dataset.who,rule:b.dataset.rule})});}catch(err){alert(err.message);}
+  render();
 };
 window.revoke=async(key)=>{
   if(!confirm("Revoke "+key+"?"))return;
-  await fetch("/v1/hub/members/"+encodeURIComponent(key),{method:"DELETE"});render();
+  await call("/v1/hub/members/"+encodeURIComponent(key),{method:"DELETE"});render();
 };
 document.getElementById("askForm").onsubmit=async(e)=>{
   e.preventDefault();const inp=document.getElementById("prompt");const text=inp.value.trim();if(!text)return;
@@ -82,14 +104,26 @@ document.getElementById("askForm").onsubmit=async(e)=>{
   try{await acp("session/new",{cwd:"",mcpServers:[],_meta:{axon:{spec:{name:"mobile-job",initial_prompt:text}}}});stat.textContent="Started";render();}
   catch(err){stat.textContent=err.message;}
 };
-function listen(){
-  const es=new EventSource("/v1/relay/events?after="+seq);
-  es.onmessage=(e)=>{try{const ev=JSON.parse(e.data);seq=Math.max(seq,ev.seq||0);if(ev.method==="session/request_permission"){asks.push({question_id:ev.question_id,agent:ev.agent,title:ev.params?.toolCall?.title||"Permission requested"});render();}}catch{}};
-  es.onerror=()=>{es.close();setTimeout(listen,2000);};
+// Open questions are read from the machine, so one answered somewhere else
+// disappears here too.
+let shown="";
+async function watch(){
+  try{
+    const open=await (await call("/v1/relay/questions")).json();
+    asks=open.map(q=>({question_id:q.question_id,agent:q.agent,title:q.params?.toolCall?.title||"Permission requested"}));
+    const now=JSON.stringify(asks);
+    if(now!==shown){
+      if(asks.length&&shown!==now&&tab!=="asks"&&shown.length<now.length)document.querySelector('[data-tab="asks"]').click();
+      shown=now;if(tab==="asks")render();
+    }
+    document.querySelector('[data-tab="asks"]').textContent="Questions"+(asks.length?" ("+asks.length+")":"");
+    stat.textContent="Live";
+  }catch(e){stat.textContent=e.message;}
+  setTimeout(watch,document.hidden?10000:1500);
 }
 function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));}
 if("serviceWorker"in navigator)navigator.serviceWorker.register("/sw.js").catch(()=>{});
-render();listen();
+render().then(watch);
 </script>
 </body>
 </html>

@@ -49,4 +49,6 @@ The owner chooses which phone system comes first, and what it should feel like. 
 ## Learned
 
 - Built `mobile/` as a zero-framework, <6 KB embedded cross-platform PWA (Android & iOS) with manifest `can: [read, send, approve, settings]`, speaking ACP over `/v1/acp`, receiving permission questions over `/v1/relay/events`, and managing/revoking Hub members via `/v1/hub/members`.
-- `daemon/runner/acp.go` also auto-falls back to `npx -y @zed-industries/claude-code-acp` / `npx -y @zed-industries/codex-acp` so ACP adapters set up automatically on demand with no manual machine install.
+- Mobile shows the machine's real daemon (`axon mobile`, or `-daemon` for another one) and speaks with its own key. Agents, open questions and rules all come from there, so a question answered on the PC disappears on the phone.
+- The phone logs in with a key: `AXON_MOBILE_TOKEN`, or one made on the first start and kept in `mobile-key` in the config folder. There is no way in without it, not even from the same machine, because any web page open there could reach the address.
+- Still open, and the owner's choice: which phone system comes first, notifications while the page is closed, and a face, finger or code for "always" and settings.

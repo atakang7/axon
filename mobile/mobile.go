@@ -12,7 +12,6 @@ import (
 	"github.com/atakang7/axon/v2/daemon/control"
 	"github.com/atakang7/axon/v2/daemon/hub"
 	"github.com/atakang7/axon/v2/daemon/policy"
-	"github.com/atakang7/axon/v2/daemon/relay"
 )
 
 //go:embed app.html
@@ -34,11 +33,12 @@ func Manifest() hub.Manifest {
 	}
 }
 
-// Options wires Axon Mobile to the daemon's ACP control plane, Hub, and Relay.
+// Options wires Axon Mobile to the machine it shows, and to the Hub.
 type Options struct {
-	Control control.ControlPlane
+	// Machine answers for the machine's daemon: its agents (ACP), its open
+	// questions and its rules.
+	Machine http.Handler
 	Hub     *hub.Hub
-	Relay   *relay.Server
 	// Caller returns the authenticated member manifest for the current request
 	// (defaults to Manifest() when nil, for local tests).
 	Caller func(r *http.Request) (hub.Manifest, error)
@@ -68,46 +68,31 @@ func Handler(opts Options) http.Handler {
 		return Manifest(), nil
 	}
 
-	if opts.Control != nil {
-		cpHandler := control.Handler(opts.Control)
-		mux.HandleFunc(control.ACPPath, func(w http.ResponseWriter, r *http.Request) {
+	if opts.Machine != nil {
+		machine := func(w http.ResponseWriter, r *http.Request) {
 			m, err := callerOf(r)
 			if err != nil {
 				http.Error(w, "unauthorized", http.StatusForbidden)
 				return
 			}
-			capNeeded := "read"
-			if r.Method == http.MethodPost {
-				capNeeded = "send"
+			need := "read"
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/answer"):
+				need = "approve"
+			case r.Method == http.MethodPost && r.URL.Path == "/v1/rules":
+				need = "settings"
+			case r.Method == http.MethodPost:
+				need = "send"
 			}
-			if err := policy.CheckAppAction(m, capNeeded); err != nil {
+			if err := policy.CheckAppAction(m, need); err != nil {
 				http.Error(w, err.Error(), http.StatusForbidden)
 				return
 			}
-			cpHandler.ServeHTTP(w, r)
-		})
-	}
-
-	if opts.Relay != nil {
-		rHandler := opts.Relay.Handler()
-		mux.HandleFunc("/v1/relay/", func(w http.ResponseWriter, r *http.Request) {
-			m, err := callerOf(r)
-			if err != nil {
-				http.Error(w, "unauthorized", http.StatusForbidden)
-				return
-			}
-			capNeeded := "read"
-			if strings.HasSuffix(r.URL.Path, "/answer") {
-				capNeeded = "approve"
-			} else if r.Method == http.MethodPost {
-				capNeeded = "send"
-			}
-			if err := policy.CheckAppAction(m, capNeeded); err != nil {
-				http.Error(w, err.Error(), http.StatusForbidden)
-				return
-			}
-			rHandler.ServeHTTP(w, r)
-		})
+			opts.Machine.ServeHTTP(w, r)
+		}
+		mux.HandleFunc(control.ACPPath, machine)
+		mux.HandleFunc("/v1/relay/", machine)
+		mux.HandleFunc("/v1/rules", machine)
 	}
 
 	if opts.Hub != nil {
