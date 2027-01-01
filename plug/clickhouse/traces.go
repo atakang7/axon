@@ -62,10 +62,8 @@ func openTraces(o axon.TraceOpen) (axon.TraceStore, error) {
 	tracefile.Clean(time.Now().Add(-localTraces), func(path string) bool {
 		sent, noted := sentUpTo(path)
 		info, err := os.Stat(path)
-		if err != nil || !noted {
-			return !tracefile.Spans(path) // from before spans, or kept by the file plug
-		}
-		if sent < info.Size() {
+		// Without a note the database never had it: this is the only copy.
+		if err != nil || !noted || sent < info.Size() {
 			return false
 		}
 		_ = os.Remove(path + sentNote)

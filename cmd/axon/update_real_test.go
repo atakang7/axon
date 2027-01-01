@@ -69,8 +69,8 @@ func TestTheRealProgramUpdatesItselfAndCarriesOn(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() {
-			// On Windows an updated binary's handle can linger briefly after exit.
-			for end := time.Now().Add(3 * time.Second); os.RemoveAll(dir) != nil && time.Now().Before(end); {
+			// On Windows a child that saves the run keeps the binary until it is done.
+			for end := time.Now().Add(20 * time.Second); os.RemoveAll(dir) != nil && time.Now().Before(end); {
 				time.Sleep(40 * time.Millisecond)
 			}
 		})

@@ -56,4 +56,5 @@ last calls. Readers have to live with that. An agent started by a command dies
 with that command, before its copy is sent, so whoever closes next sends what
 dead programs left behind. The old log sat between the loop and the model and
 hid which model it was: with tracing on, Coder never got the part of its prompt
-that says so. Now it does.
+that says so. Now it does. A file here is removed only when the database has all of it: traces from before
+this piece were never sent, so they stay.

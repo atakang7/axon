@@ -11,9 +11,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/proctree"
+	"github.com/atakang7/axon/v2/internal/tracefile"
 )
 
 // A key the settings hold, and two that only a tool's output shows.
@@ -56,6 +58,8 @@ records: {clickhouse: %s}
 		t.Fatal(err)
 	}
 	second, read := fmt.Sprintf(`cd second && "%s" -prompt follow`, filepath.ToSlash(self)), "cat keys.txt"
+	e.llm.mu.Lock() // another process asks, which the race detector can't follow
+	defer e.llm.mu.Unlock()
 	e.llm.reply = func(_ int, body map[string]any) []string {
 		raw, _ := json.Marshal(body["messages"])
 		said, ran := string(raw), strings.Contains(string(raw), `"tool_call_id"`)
@@ -105,8 +109,7 @@ func waitGone(pids string) {
 		files, _ := os.ReadDir(pids)
 		if !slices.ContainsFunc(files, func(f os.DirEntry) bool {
 			pid, _ := strconv.Atoi(f.Name())
-			p, err := os.FindProcess(pid)
-			return err == nil && (runtime.GOOS == "windows" || p.Signal(syscall.Signal(0)) == nil)
+			return proctree.PIDAlive(pid)
 		}) {
 			return
 		}
@@ -267,9 +270,9 @@ func TestTracesWaitForTheDatabase(t *testing.T) {
 	db.turn(false)
 
 	// The next agent sends what the last one could not, once that is silent.
-	dir := filepath.Join(os.Getenv("LOCALAPPDATA"), "axon", "trace")
-	if runtime.GOOS != "windows" {
-		dir = filepath.Join(os.Getenv("XDG_CACHE_HOME"), "axon", "trace")
+	dir, err := tracefile.Dir()
+	if err != nil {
+		t.Fatal(err)
 	}
 	left, _ := filepath.Glob(filepath.Join(dir, "*.jsonl"))
 	if len(left) != 1 {
