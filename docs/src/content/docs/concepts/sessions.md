@@ -34,6 +34,21 @@ agent, err := axon.New(axon.Config{Session: sess /* ... */})
 
 Another place for sessions is a type with the four methods of `axon.SessionStore`, registered with `axon.RegisterSessions`.
 
+## Memory
+
+What the memory tool keeps has its own place, chosen the same way:
+
+```yaml
+storage:
+  memory:
+    use: clickhouse   # or file, the default
+```
+
+- `file` is one file on this machine (`memory.path` in the settings).
+- `clickhouse` is one memory for all your machines. What this machine remembered before is brought over the first time, and the file is left as it was. When the database is away the agent works on without memory and says so once.
+
+Another place for memory is a type with the methods of `axon.MemoryLog`, registered with `axon.RegisterMemory`.
+
 ## Session struct
 
 ```go

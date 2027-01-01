@@ -15,6 +15,7 @@ import (
 	"github.com/atakang7/axon/v2/coding/browser"
 	"github.com/atakang7/axon/v2/coding/config"
 	"github.com/atakang7/axon/v2/coding/ui"
+	"github.com/atakang7/axon/v2/plug/files"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
 
@@ -316,18 +317,18 @@ func TestMemoryImportAndMigrateErrors(t *testing.T) {
 
 func TestMigrateMemoryWriteError(t *testing.T) {
 	e := newCLIEnv(t)
-	path := filepath.Join(e.root, "m.jsonl")
-	m, err := axon.OpenMemory(path, nil)
+	settings := axon.DefaultSettings()
+	settings.Session.DataDir = filepath.Join(e.root, "data")
+	blocker := filepath.Join(e.root, "file")
+	e.writeFile(t, blocker, "")
+	settings.Memory.Path = filepath.Join(blocker, "m.jsonl")
+	m, err := axon.OpenMemory(files.Memory(filepath.Join(e.root, "m.jsonl")), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	settings := axon.DefaultSettings()
-	settings.Session.DataDir = filepath.Join(e.root, "data")
-	captureStdout(t, func() {
-		err = migrateMemory(m, filepath.Join(e.root, "no", "such", "dir", "m.jsonl"), settings, false)
-	})
+	captureStdout(t, func() { err = migrateMemory(m, settings, false) })
 	if err == nil {
-		t.Error("unwritable target must fail")
+		t.Error("migrate went on without a backup")
 	}
 }
 

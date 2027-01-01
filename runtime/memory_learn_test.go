@@ -31,10 +31,10 @@ func TestVerdictScoresAppliedMemory(t *testing.T) {
 	if got := appliedMemory(filepath.Join(dir, "CONTRACT.md")); len(got) != 1 || got[0] != "M1796249158288" {
 		t.Fatalf("applied = %v", got)
 	}
-	m, _ := OpenMemory(filepath.Join(dir, "m.jsonl"), nil)
+	m, _ := OpenMemory(testMemory(filepath.Join(dir, "m.jsonl")), nil)
 	r, _ := m.Add(context.Background(), MemoryRecord{Kind: "lesson", Key: "k", Text: "a lesson worth keeping here", Source: "brother"})
 	for i := 0; i < 4; i++ {
-		m.Score(r.ID, -0.15)
+		m.Score(context.Background(), r.ID, -0.15)
 	}
 	if m.recs[r.ID].Status != "disputed" {
 		t.Fatalf("failing memory not retired: %+v", m.recs[r.ID])

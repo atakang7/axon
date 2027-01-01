@@ -48,7 +48,7 @@ func TestLoopKnowsNoSpecialToolsByName(t *testing.T) {
 
 func TestJustToolsMemoryOnVsOff(t *testing.T) {
 	memPath := filepath.Join(t.TempDir(), "memory.jsonl")
-	store, err := OpenMemory(memPath, nil)
+	store, err := OpenMemory(testMemory(memPath), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

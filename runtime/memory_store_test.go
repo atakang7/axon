@@ -3,7 +3,6 @@ package axon
 import (
 	"context"
 	"encoding/json"
-	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -30,7 +29,7 @@ func TestMain(m *testing.M) {
 func TestMemoryTrackRanksMergesAndSupersedes(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "m.jsonl")
-	m, _ := OpenMemory(path, nil)
+	m, _ := OpenMemory(testMemory(path), nil)
 	m.Add(ctx, MemoryRecord{Kind: "rule", Key: "screenshots", Text: "Show real game screenshots, never hand rendered frames"})
 	m.Add(ctx, MemoryRecord{Kind: "taste", Key: "answers", Text: "Very short answers"})
 	if r, _ := m.Add(ctx, MemoryRecord{Kind: "rule", Key: "screenshots", Text: "show real game screenshots, never hand rendered frames", Evidence: "2026-12-03"}); !strings.Contains(r.Evidence, "2026-12-03") {
@@ -40,7 +39,7 @@ func TestMemoryTrackRanksMergesAndSupersedes(t *testing.T) {
 		t.Fatalf("len = %d, want 2", m.Len())
 	}
 	m.Add(ctx, MemoryRecord{Kind: "taste", Key: "answers", Text: "Answers in one line"})
-	m2, _ := OpenMemory(path, nil) // survives a restart
+	m2, _ := OpenMemory(testMemory(path), nil) // survives a restart
 	hits := m2.Search(ctx, "how long should answers be", "", 5)
 	if len(hits) != 1 || hits[0].Rec.Text != "Answers in one line" {
 		t.Fatalf("newest user record should win: %+v", hits)
@@ -50,48 +49,17 @@ func TestMemoryTrackRanksMergesAndSupersedes(t *testing.T) {
 	}
 }
 
-func TestDefaultMemoryPath(t *testing.T) {
-	t.Setenv("AXON_MEMORY", "x.jsonl")
-	if DefaultMemoryPath() != "x.jsonl" {
-		t.Error("env override")
-	}
-	t.Setenv("AXON_MEMORY", "")
-	t.Setenv("LOCALAPPDATA", "L")
-	if DefaultMemoryPath() != filepath.Join("L", "axon", "memory.jsonl") {
-		t.Error("localappdata")
-	}
-	t.Setenv("LOCALAPPDATA", "")
-	if !strings.HasSuffix(DefaultMemoryPath(), filepath.Join(".local", "share", "axon", "memory.jsonl")) {
-		t.Error("xdg fallback")
-	}
-}
-
-func TestMemoryStoreFileErrors(t *testing.T) {
+func TestMemoryThatCannotBeKeptIsAnError(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
-	p := filepath.Join(dir, "m.jsonl")
-	os.WriteFile(p, []byte("not json\n{\"text\":\"no id\"}\n{\"id\":\"M1\",\"kind\":\"rule\",\"text\":\"Kept rule.\",\"status\":\"active\",\"scope\":\"global\"}\n"), 0o644)
-	s, err := OpenMemory(p, nil)
-	if err != nil || len(s.Records()) != 1 {
-		t.Fatalf("%v %d", err, len(s.Records()))
+	if _, err := OpenMemory(testMemory(dir), nil); err == nil {
+		t.Error("a folder is not a memory")
 	}
-	if _, err := OpenMemory(dir, nil); err == nil {
-		t.Error("a directory is not a store")
+	s, _ := OpenMemory(testMemory(filepath.Join(dir, "m.jsonl")), nil)
+	if err := s.Write(ctx, MemoryRecord{ID: "M1", Kind: "rule", Text: "Kept rule.", Status: "active", Scope: "global"}); err != nil {
+		t.Fatal(err)
 	}
-
-	// a store whose parent is a file cannot write
-	blocker := filepath.Join(dir, "file")
-	os.WriteFile(blocker, nil, 0o644)
-	// Linux refuses at open, Windows at the first write
-	if bad, err := OpenMemory(filepath.Join(blocker, "m.jsonl"), nil); err == nil {
-		if _, err := bad.Add(ctx, MemoryRecord{Kind: "rule", Text: "Something to keep."}); err == nil {
-			t.Error("mkdir under a file")
-		}
-	}
-	// a store whose path is a directory cannot append
-	asDir := filepath.Join(dir, "d.jsonl")
-	os.Mkdir(asDir, 0o755)
-	s.path = asDir
+	s.log = testMemory(dir)
 	for name, err := range map[string]error{
 		"merge-on-add": func() error {
 			_, err := s.Add(ctx, MemoryRecord{Kind: "rule", Text: "Kept rule.", Scope: "global"})
@@ -115,7 +83,7 @@ func TestMemoryStoreFileErrors(t *testing.T) {
 
 func TestMemoryPrepareAndReconcile(t *testing.T) {
 	ctx := context.Background()
-	s, _ := OpenMemory(filepath.Join(t.TempDir(), "m.jsonl"), nil)
+	s, _ := OpenMemory(testMemory(filepath.Join(t.TempDir(), "m.jsonl")), nil)
 	if _, err := s.Add(ctx, MemoryRecord{Text: "  "}); err == nil {
 		t.Error("empty text")
 	}
@@ -175,7 +143,7 @@ func TestMemoryPrepareAndReconcile(t *testing.T) {
 }
 
 func TestMemoryIDsDoNotCollide(t *testing.T) {
-	s, _ := OpenMemory(filepath.Join(t.TempDir(), "m.jsonl"), nil)
+	s, _ := OpenMemory(testMemory(filepath.Join(t.TempDir(), "m.jsonl")), nil)
 	now := time.Now().UnixNano() / 1e6
 	for ms := now; ms < now+5000; ms++ {
 		id := "M" + itoa64(ms)
@@ -236,7 +204,7 @@ func TestMemorySearchRanksWithVectors(t *testing.T) {
 		}
 		json.NewEncoder(w).Encode(map[string]any{"data": []map[string]any{{"embedding": v}}})
 	})
-	s, _ := OpenMemory(filepath.Join(t.TempDir(), "m.jsonl"), e)
+	s, _ := OpenMemory(testMemory(filepath.Join(t.TempDir(), "m.jsonl")), e)
 	add := func(r MemoryRecord) { r.Source = "test"; s.Add(ctx, r) }
 	add(MemoryRecord{Kind: "taste", Key: "ui", Text: "Premium UI only.", About: []string{"project:p"}})
 	add(MemoryRecord{Kind: "rule", Key: "go", Text: "Run go vet always.", About: []string{"user"}})
@@ -258,7 +226,7 @@ func TestMemorySearchRanksWithVectors(t *testing.T) {
 
 func TestMemoryToolAndInjection(t *testing.T) {
 	ctx := context.Background()
-	s, _ := OpenMemory(filepath.Join(t.TempDir(), "m.jsonl"), nil)
+	s, _ := OpenMemory(testMemory(filepath.Join(t.TempDir(), "m.jsonl")), nil)
 	tool := MemoryTool(s, "p")
 	for _, raw := range []string{`{`, `{"action":"search","query":" "}`} {
 		if _, err := tool.Fn(ctx, json.RawMessage(raw)); err == nil {
@@ -295,27 +263,5 @@ func TestMemoryToolAndInjection(t *testing.T) {
 	a.settings.Review.Contract = "CONTRACT.md"
 	if got := a.injectMemory(ctx, "tabs file"); !strings.Contains(got, "## Applied Memory") || !strings.HasSuffix(got, "\n\ntabs file") {
 		t.Errorf("%s", got)
-	}
-}
-
-func TestRewriteMemory(t *testing.T) {
-	dir := t.TempDir()
-	if _, err := RewriteMemory(filepath.Join(dir, "none"), nil); err == nil {
-		t.Error("missing file")
-	}
-	p := filepath.Join(dir, "m.jsonl")
-	os.WriteFile(p, []byte("old\n"), 0o644)
-	bak, err := RewriteMemory(p, []MemoryRecord{{ID: "M1", Text: "a"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if b, _ := os.ReadFile(bak); string(b) != "old\n" {
-		t.Error("backup")
-	}
-	if b, _ := os.ReadFile(p); !strings.Contains(string(b), `"id":"M1"`) {
-		t.Error("rewrite")
-	}
-	if _, err := RewriteMemory(p, []MemoryRecord{{Vector: []float32{float32(math.NaN())}}}); err == nil {
-		t.Error("unmarshalable record")
 	}
 }

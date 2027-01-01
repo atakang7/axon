@@ -350,14 +350,14 @@ func TestToolTestsSpec(t *testing.T) {
 		}()
 		// Add record with nil embedder first so Add does not block on dead embedder, then reopen with dead embedder.
 		memPath := filepath.Join(t.TempDir(), "mem.jsonl")
-		seed, err := OpenMemory(memPath, nil)
+		seed, err := OpenMemory(testMemory(memPath), nil)
 		if err != nil {
 			t.Fatal(err)
 		}
 		_, _ = seed.Add(context.Background(), MemoryRecord{
 			Kind: "rule", Key: "speed", Text: "Always keep browser tools blazingly fast",
 		})
-		store, err := OpenMemory(memPath, &Embedder{
+		store, err := OpenMemory(testMemory(memPath), &Embedder{
 			BaseURL: dead.URL,
 			APIKey:  "test",
 			Model:   "test",

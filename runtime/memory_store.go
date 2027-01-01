@@ -1,15 +1,13 @@
 package axon
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
-	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -54,53 +52,56 @@ type MemoryRecord struct {
 
 var sourceWeight = map[string]float32{"user": 1, "test": 0.95, "brother": 0.8, "judge": 0.75, "consolidator": 0.7, "worker": 0.5}
 
-// MemoryStore holds every record in memory, backed by the JSONL file.
+// MemoryStore holds every record in memory, backed by its log.
 type MemoryStore struct {
 	mu    sync.Mutex
-	path  string
+	log   MemoryLog
+	away  error // why the log could not be loaded yet
+	retry time.Time
 	recs  map[string]*MemoryRecord
 	order []string
 	embed TextEmbedder
 }
 
-// DefaultMemoryPath is %LOCALAPPDATA%/axon/memory.jsonl (or the XDG data dir).
-func DefaultMemoryPath() string {
-	if p := os.Getenv("AXON_MEMORY"); p != "" {
-		return p
-	}
-	base := os.Getenv("LOCALAPPDATA")
-	if base == "" {
-		home, _ := os.UserHomeDir()
-		base = filepath.Join(home, ".local", "share")
-	}
-	return filepath.Join(base, "axon", "memory.jsonl")
-}
-
-// OpenMemory loads the store at path; a missing file is an empty store.
-func OpenMemory(path string, embed TextEmbedder) (*MemoryStore, error) {
+// OpenMemory loads the store kept in log. A log that is away is no error: the
+// store knows nothing until it is back.
+func OpenMemory(log MemoryLog, embed TextEmbedder) (*MemoryStore, error) {
 	if e, ok := embed.(*Embedder); ok && e == nil {
 		embed = nil
 	}
-	s := &MemoryStore{path: path, recs: map[string]*MemoryRecord{}, embed: embed}
-	f, err := os.Open(path)
-	if os.IsNotExist(err) {
-		return s, nil
-	}
-	if err != nil {
+	s := &MemoryStore{log: log, recs: map[string]*MemoryRecord{}, embed: embed}
+	if err := s.load(context.Background()); err != nil && !errors.As(err, new(MemoryAway)) {
 		return nil, err
 	}
-	defer f.Close()
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 1<<20), 1<<24)
-	for sc.Scan() {
-		var r MemoryRecord
-		if json.Unmarshal(sc.Bytes(), &r) != nil || r.ID == "" {
-			continue
-		}
-		s.put(&r)
-	}
-	return s, sc.Err()
+	return s, nil
 }
+
+func (s *MemoryStore) load(ctx context.Context) error {
+	recs, err := s.log.Load(ctx)
+	s.away, s.retry = err, time.Now().Add(memoryRetry)
+	for i := range recs {
+		s.put(&recs[i])
+	}
+	return err
+}
+
+// ready asks an away log again once in a while. The caller holds mu.
+func (s *MemoryStore) ready(ctx context.Context) error {
+	if s.away == nil || time.Now().Before(s.retry) {
+		return s.away
+	}
+	return s.load(ctx)
+}
+
+// Away says why nothing can be recalled now; nil means the store is in use.
+func (s *MemoryStore) Away() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.away
+}
+
+// Place names where the memories are kept.
+func (s *MemoryStore) Place() string { return s.log.String() }
 
 func (s *MemoryStore) put(r *MemoryRecord) {
 	if _, ok := s.recs[r.ID]; !ok {
@@ -109,20 +110,24 @@ func (s *MemoryStore) put(r *MemoryRecord) {
 	s.recs[r.ID] = r
 }
 
-func (s *MemoryStore) appendLine(r *MemoryRecord) error {
-	if err := os.MkdirAll(filepath.Dir(s.path), 0o755); err != nil {
+// Write keeps records as they are, each replacing the one with its ID.
+func (s *MemoryStore) Write(ctx context.Context, recs ...MemoryRecord) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.write(ctx, recs...)
+}
+
+func (s *MemoryStore) write(ctx context.Context, recs ...MemoryRecord) error {
+	if err := s.ready(ctx); err != nil {
 		return err
 	}
-	f, err := os.OpenFile(s.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
-	if err != nil {
+	if err := s.log.Write(ctx, recs...); err != nil {
 		return err
 	}
-	defer f.Close()
-	b, _ := json.Marshal(r)
-	if _, err := f.Write(append(b, '\n')); err != nil {
-		return err
+	for i := range recs {
+		s.put(&recs[i])
 	}
-	return f.Sync()
+	return nil
 }
 
 // Len counts active records.
@@ -149,10 +154,13 @@ func (s *MemoryStore) Add(ctx context.Context, r MemoryRecord) (MemoryRecord, er
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := s.ready(ctx); err != nil {
+		return r, err
+	}
 	if r.ID == "" {
 		r.ID = s.newID()
 	}
-	var writes []*MemoryRecord
+	var writes []MemoryRecord
 	for _, id := range s.order {
 		old := s.recs[id]
 		if old.ID == r.ID || (old.Status != "active" && old.Status != "candidate") || old.Scope != r.Scope {
@@ -165,10 +173,9 @@ func (s *MemoryStore) Add(ctx context.Context, r MemoryRecord) (MemoryRecord, er
 			(old.Kind == "name" && r.Kind == "name" && sameName(*old, r))
 		if same { // the same memory said again: keep one, keep all its support
 			m := mergeRecords(*old, r)
-			if err := s.appendLine(&m); err != nil {
+			if err := s.write(ctx, m); err != nil {
 				return r, err
 			}
-			s.put(&m)
 			return m, nil
 		}
 		if !sameKey {
@@ -177,20 +184,13 @@ func (s *MemoryStore) Add(ctx context.Context, r MemoryRecord) (MemoryRecord, er
 		if r.Source == "user" || sourceWeight[r.Source] >= sourceWeight[old.Source] {
 			o := *old
 			o.Status = "superseded"
-			writes = append(writes, &o)
+			writes = append(writes, o)
 			r.Supersedes = old.ID
 		} else {
 			r.Status = "disputed"
 		}
 	}
-	writes = append(writes, &r)
-	for _, w := range writes {
-		if err := s.appendLine(w); err != nil {
-			return r, err
-		}
-		s.put(w)
-	}
-	return r, nil
+	return r, s.write(ctx, append(writes, r)...)
 }
 
 // newID is a fresh record id; the caller holds s.mu.
@@ -254,6 +254,9 @@ func (s *MemoryStore) Search(ctx context.Context, query, project string, k int) 
 	now := time.Now().Unix()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.ready(ctx) != nil {
+		return nil
+	}
 	var hits []MemoryHit
 	for _, id := range s.order {
 		r := s.recs[id]

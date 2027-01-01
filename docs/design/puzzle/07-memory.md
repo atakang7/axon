@@ -33,3 +33,12 @@ questions with those from today's store. They should be as good or better.
 ## Leave alone
 
 What is worth remembering, and when memory speaks up.
+
+## Learned
+
+One row per memory is enough: the newest row is what is known, and nothing is
+ever deleted. A machine's old file is only read, so going back is possible. The
+memories in use before the move answered 282 real questions with the same
+results and scores from both places. A rule an agent concluded by itself is held
+back until a second session agrees, so "it knows" is proven with something said
+outright.

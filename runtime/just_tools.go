@@ -90,7 +90,9 @@ func (a *Agent) openMemory() error {
 	if !a.lists(toolMemory) || a.settings.Memory.Disable || a.memory.store != nil {
 		return nil
 	}
-	store, err := OpenMemory(cmp.Or(a.settings.Memory.Path, DefaultMemoryPath()), NewEmbedder(a.settings))
+	store, err := OpenMemoryPlug(a.settings, NewEmbedder(a.settings), func(text string) {
+		a.emit(context.Background(), Event{Kind: KindInfo, Text: text})
+	})
 	if err != nil {
 		return fmt.Errorf("agent: memory: %w", err)
 	}
@@ -160,6 +162,9 @@ func MemoryTool(m *MemoryStore, project string) Tool {
 					opt.K = 6
 				}
 				hits := m.Search(ctx, args.Query, project, min(opt.K, 10))
+				if err := m.Away(); err != nil {
+					return "", err
+				}
 				if len(hits) == 0 {
 					return "no memory bears on this", nil
 				}

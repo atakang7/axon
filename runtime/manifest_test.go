@@ -197,6 +197,24 @@ func TestManifestUnknownFieldToolOrPlugReportsLineNumber(t *testing.T) {
 			wantLine: "line 9",
 			wantWord: "mongo",
 		},
+		{
+			name:     "unknown memory plug",
+			yaml:     "kind: agent\nname: bad\ninstructions: hi\nmodel:\n  use: fake\n  model: m1\nstorage:\n  memory:\n    use: mongo\n",
+			wantLine: "line 9",
+			wantWord: "mongo",
+		},
+		{
+			name:     "unknown memory plug in one word",
+			yaml:     "kind: agent\nname: bad\ninstructions: hi\nmodel:\n  use: fake\n  model: m1\nstorage:\n  memory: mongo\n",
+			wantLine: "line 8",
+			wantWord: "mongo",
+		},
+		{
+			name:     "unknown memory field",
+			yaml:     "kind: agent\nname: bad\ninstructions: hi\nmodel:\n  use: fake\n  model: m1\nstorage:\n  memory:\n    use: file\n    url: x\n",
+			wantLine: "line 10",
+			wantWord: "url",
+		},
 	}
 
 	settings := DefaultSettings()

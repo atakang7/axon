@@ -120,6 +120,7 @@ type RoleModel struct {
 type MemorySettings struct {
 	Disable bool     `yaml:"disable"`
 	Path    string   `yaml:"path"` // default %LOCALAPPDATA%/axon/memory.jsonl
+	Use     string   `yaml:"-"`    // the storage.memory plug; default file
 	When    []Moment `yaml:"-"`    // when it is told; default: when a request starts
 }
 

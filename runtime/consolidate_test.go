@@ -42,7 +42,7 @@ func live2(m *MemoryStore) []MemoryRecord {
 
 func TestConsolidateVerifiesAndReconciles(t *testing.T) {
 	ctx := context.Background()
-	mem, _ := OpenMemory(filepath.Join(t.TempDir(), "m.jsonl"), nil)
+	mem, _ := OpenMemory(testMemory(filepath.Join(t.TempDir(), "m.jsonl")), nil)
 	old, _ := mem.Add(ctx, MemoryRecord{Kind: "rule", Key: "decide-dont-ask", Source: "consolidator", Text: "Decide and act; do not ask him questions.", About: []string{"user"}, Episodes: []string{"session:a"}})
 	userRule, _ := mem.Add(ctx, MemoryRecord{Kind: "rule", Key: "one-sentence", Text: "Answer him in one sentence.", About: []string{"user"}})
 	if old.Status != "candidate" {
@@ -104,7 +104,7 @@ func TestConsolidateVerifiesAndReconciles(t *testing.T) {
 
 func TestConsolidateLearnsNames(t *testing.T) {
 	ctx := context.Background()
-	mem, _ := OpenMemory(filepath.Join(t.TempDir(), "m.jsonl"), nil)
+	mem, _ := OpenMemory(testMemory(filepath.Join(t.TempDir(), "m.jsonl")), nil)
 	w := fixtureWorld()
 	c := &Consolidator{Mem: mem, World: w}
 	run := func(session, project string, msgs ...string) Consolidation {
@@ -134,7 +134,7 @@ func TestConsolidateLearnsNames(t *testing.T) {
 		t.Errorf("%d live records, want 1 name", n)
 	}
 	// corrected later in the session: nothing learned
-	mem2, _ := OpenMemory(filepath.Join(t.TempDir(), "m2.jsonl"), nil)
+	mem2, _ := OpenMemory(testMemory(filepath.Join(t.TempDir(), "m2.jsonl")), nil)
 	c.Mem = mem2
 	if out := run("session:3", "project:standard-ui", "stan is slow", "no I meant cache-lab, not that one"); len(out.Records) != 0 {
 		t.Errorf("learned from a corrected session: %v", out.Applied)
@@ -186,7 +186,7 @@ func TestConsolidateEval(t *testing.T) {
 	if b, err := os.ReadFile(realMemoryPath()); err == nil {
 		os.WriteFile(path, b, 0o644)
 	}
-	mem, _ := OpenMemory(path, NewEmbedder(st)) // as production opens it
+	mem, _ := OpenMemory(testMemory(path), NewEmbedder(st)) // as production opens it
 	before := len(live2(mem))
 	c := &Consolidator{Mem: mem, World: w, Model: model}
 
@@ -397,7 +397,7 @@ func fakeEmbedder(t *testing.T) *Embedder {
 
 func TestConsolidateJudgeVerdicts(t *testing.T) {
 	ctx := context.Background()
-	mem, _ := OpenMemory(filepath.Join(t.TempDir(), "m.jsonl"), nil)
+	mem, _ := OpenMemory(testMemory(filepath.Join(t.TempDir(), "m.jsonl")), nil)
 	ops := []Op{
 		{Op: "add", Kind: "rule", Text: "Kill the build now please.", Quote: "kill the build"},
 		{Op: "add", Kind: "rule", Text: "Something much broader.", Quote: "keep replies short"},
@@ -429,7 +429,7 @@ func TestConsolidateJudgeVerdicts(t *testing.T) {
 
 func TestConsolidateRunEdges(t *testing.T) {
 	ctx := context.Background()
-	mem, _ := OpenMemory(filepath.Join(t.TempDir(), "m.jsonl"), nil)
+	mem, _ := OpenMemory(testMemory(filepath.Join(t.TempDir(), "m.jsonl")), nil)
 	tr := Transcript{Session: "session:z", Msgs: []TranscriptMsg{
 		{"user", "hello there friend"}, {"assistant", "hi"}, {"user", "NEVER ASK ME QUESTIONS"},
 	}}
@@ -448,7 +448,7 @@ func TestConsolidateRunEdges(t *testing.T) {
 
 func TestConsolidateVerifyRejections(t *testing.T) {
 	ctx := context.Background()
-	mem, _ := OpenMemory(filepath.Join(t.TempDir(), "m.jsonl"), nil)
+	mem, _ := OpenMemory(testMemory(filepath.Join(t.TempDir(), "m.jsonl")), nil)
 	rec, _ := mem.Add(ctx, MemoryRecord{Kind: "taste", Key: "no-cheap", Text: "Cheap looking UI fails here.", About: []string{"user"}, Quote: "cheap"})
 	gone, _ := mem.Add(ctx, MemoryRecord{Kind: "rule", Key: "gone", Text: "Old rule nobody keeps.", About: []string{"user"}, Quote: "old"})
 	mem.Supersede(ctx, gone.ID, MemoryRecord{Kind: "rule", Key: "new", Text: "New rule replacing it.", About: []string{"user"}, Quote: "new"})
@@ -500,7 +500,7 @@ func TestConsolidateVerifyRejections(t *testing.T) {
 
 func TestConsolidateTargetsAndReconciling(t *testing.T) {
 	ctx := context.Background()
-	mem, _ := OpenMemory(filepath.Join(t.TempDir(), "m.jsonl"), fakeEmbedder(t))
+	mem, _ := OpenMemory(testMemory(filepath.Join(t.TempDir(), "m.jsonl")), fakeEmbedder(t))
 	rule, _ := mem.Add(ctx, MemoryRecord{Kind: "rule", Key: "short-replies", Text: "Keep replies to him short and plain.", About: []string{"user"}, Quote: "short", Source: "consolidator"})
 	taste, _ := mem.Add(ctx, MemoryRecord{Kind: "taste", Key: "no-cheap-ui", Text: "Cheap looking interfaces fail his bar.", About: []string{"user"}, Quote: "cheap"})
 	mem.Add(ctx, MemoryRecord{Kind: "rule", Key: "dup", Text: "First duplicate keyed rule text.", About: []string{"user"}, Quote: "a"})
@@ -566,7 +566,7 @@ func TestConsolidateTargetsAndReconciling(t *testing.T) {
 
 func TestConsolidateRelatedAndNames(t *testing.T) {
 	ctx := context.Background()
-	mem, _ := OpenMemory(filepath.Join(t.TempDir(), "m.jsonl"), nil)
+	mem, _ := OpenMemory(testMemory(filepath.Join(t.TempDir(), "m.jsonl")), nil)
 	for i := range 65 {
 		mem.Add(ctx, MemoryRecord{Kind: "rule", Key: fmt.Sprintf("r%d", i), Text: fmt.Sprintf("Rule number %d for the tests.", i), About: []string{"user"}, Quote: "q"})
 	}

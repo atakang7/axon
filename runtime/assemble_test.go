@@ -34,7 +34,7 @@ func fixtureWorld() *World {
 
 func TestAssembleResolves(t *testing.T) {
 	ctx := context.Background()
-	mem, _ := OpenMemory(filepath.Join(t.TempDir(), "m.jsonl"), nil)
+	mem, _ := OpenMemory(testMemory(filepath.Join(t.TempDir(), "m.jsonl")), nil)
 	mem.Add(ctx, MemoryRecord{Kind: "taste", Key: "ui-bar", Text: "Strong product design, Google/OpenAI/Anthropic grade; decide, don't ask.", AppliesWhen: "UI or visual design work", Quote: "strong product design"})
 	mem.Add(ctx, MemoryRecord{Kind: "name", Key: "leb", Forms: []string{"leb"}, About: []string{"project:leblebi"}, Quote: "leb is done?"})
 	mem.Add(ctx, MemoryRecord{Kind: "name", Key: "site", Forms: []string{"the site"}, About: []string{"project:atakangul"}, Quote: "the site"})
@@ -118,7 +118,7 @@ func TestContextEval(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mem, _ := OpenMemory(realMemoryPath(), nil)
+	mem, _ := OpenMemory(testMemory(realMemoryPath()), nil)
 	a := &Assembler{World: w, Mem: mem}
 
 	f, err := os.Open("testdata/context_eval.jsonl")

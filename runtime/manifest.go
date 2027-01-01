@@ -73,6 +73,14 @@ type ManifestTool struct {
 // ManifestStorage holds storage plug settings declared in axon.yaml.
 type ManifestStorage struct {
 	Sessions ManifestSessionStorage
+	Memory   ManifestMemoryStorage
+}
+
+// ManifestMemoryStorage selects where the memory tool keeps what it knows
+// (default: file).
+type ManifestMemoryStorage struct {
+	Use     string
+	UseLine int
 }
 
 // ManifestSessionStorage selects where an agent's sessions live (default: ram).
@@ -369,6 +377,11 @@ func ValidateManifest(m *Manifest, opts ManifestOptions) error {
 			return manifestErr(src, m.Storage.Sessions.UseLine, "unknown sessions plug %q (expected one of: %s)", use, sessionPlugNames())
 		}
 	}
+	if use := m.Storage.Memory.Use; use != "" {
+		if _, ok := memoryPlug(use); !ok {
+			return manifestErr(src, m.Storage.Memory.UseLine, "unknown memory plug %q (expected one of: %s)", use, memoryPlugNames())
+		}
+	}
 
 	// Validate every listed tool (including tools marked off, so typos never hide).
 	for _, t := range m.Tools {
@@ -556,6 +569,9 @@ func applyManifestToSettings(settings *Settings, m *Manifest) {
 	}
 	if m.Storage.Sessions.Path != "" {
 		settings.Session.Path = m.Storage.Sessions.Path
+	}
+	if m.Storage.Memory.Use != "" {
+		settings.Memory.Use = m.Storage.Memory.Use
 	}
 	if m.Pruner != nil {
 		if m.Pruner.Mode != "" {
@@ -1221,11 +1237,38 @@ func parseManifestStorage(source string, n *yaml.Node) (ManifestStorage, error) 
 				return ManifestStorage{}, err
 			}
 			st.Sessions = sess
+		case "memory":
+			use, line, err := parseMemoryStorage(source, v)
+			if err != nil {
+				return ManifestStorage{}, err
+			}
+			st.Memory = ManifestMemoryStorage{Use: use, UseLine: line}
 		default:
 			return ManifestStorage{}, manifestErr(source, k.Line, "unknown storage field %q", k.Value)
 		}
 	}
 	return st, nil
+}
+
+// parseMemoryStorage reads `memory: <plug>` or `memory: {use: <plug>}`.
+func parseMemoryStorage(source string, n *yaml.Node) (use string, line int, err error) {
+	if n.Kind == yaml.MappingNode {
+		if len(n.Content) == 0 {
+			return "", n.Line, nil
+		}
+		if k := n.Content[0]; k.Value != "use" || len(n.Content) > 2 {
+			if k.Value == "use" {
+				k = n.Content[2]
+			}
+			return "", 0, manifestErr(source, k.Line, "unknown storage.memory field %q", k.Value)
+		}
+		n = n.Content[1]
+	}
+	if n.Tag == "!!null" {
+		return "", n.Line, nil
+	}
+	use, err = decodeStringNode(source, "storage.memory", n)
+	return strings.TrimSpace(use), n.Line, err
 }
 
 func parseManifestSessionStorage(source string, n *yaml.Node) (ManifestSessionStorage, error) {

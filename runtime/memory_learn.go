@@ -84,7 +84,7 @@ func (a crew) learn(ctx context.Context) int {
 var memoryID = regexp.MustCompile(`\bM\d{6,}\b`)
 
 // Score moves one record's confidence; below 0.3 it is marked disputed.
-func (s *MemoryStore) Score(id string, delta float32) bool {
+func (s *MemoryStore) Score(ctx context.Context, id string, delta float32) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r, ok := s.recs[id]
@@ -99,8 +99,7 @@ func (s *MemoryStore) Score(id string, delta float32) bool {
 	if c.Confidence < 0.3 {
 		c.Status = "disputed"
 	}
-	s.put(&c)
-	return s.appendLine(&c) == nil
+	return s.write(ctx, c) == nil
 }
 
 // appliedMemory reads the IDs under "## Applied Memory" in the contract.
@@ -165,7 +164,7 @@ func (a crew) judgeOutcome(ctx context.Context) int {
 			delta = -0.15
 		}
 		for _, id := range appliedMemory(filepath.Join(a.session.Cwd, c)) {
-			a.memory.store.Score(id, delta)
+			a.memory.store.Score(ctx, id, delta)
 		}
 	}
 	verdict := "PASSED"

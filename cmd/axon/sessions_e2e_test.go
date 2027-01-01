@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -18,15 +19,19 @@ import (
 	"time"
 )
 
-// fakeClickHouse is the sessions table of a ClickHouse that can be switched
-// off: it keeps every row it was given, as the real one does until it merges.
+// fakeClickHouse is the sessions and the files table of a ClickHouse that can be
+// switched off: it keeps every row it was given, as the real one does until it
+// merges.
 type fakeClickHouse struct {
-	srv  *httptest.Server
-	mu   sync.Mutex
-	off  bool
-	last int64
-	rows []chatRow
+	srv   *httptest.Server
+	mu    sync.Mutex
+	off   bool
+	last  int64
+	rows  []chatRow
+	files []fileRow
 }
+
+type fileRow struct{ Path, Body string }
 
 type chatRow struct {
 	Source, ID, Body string
@@ -60,6 +65,27 @@ func (f *fakeClickHouse) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			f.rows = append(f.rows, row)
 		}
 	}
+	if strings.HasPrefix(q, "INSERT INTO ailog.files ") {
+		for d := json.NewDecoder(r.Body); ; {
+			var row fileRow
+			if d.Decode(&row) != nil {
+				return
+			}
+			f.files = append(f.files, row)
+		}
+	}
+	if strings.Contains(q, "FROM ailog.files") {
+		newest := map[string]string{}
+		for _, row := range f.files {
+			if strings.HasPrefix(row.Path, p.Get("param_p")) {
+				newest[row.Path] = row.Body
+			}
+		}
+		for _, path := range slices.Sorted(maps.Keys(newest)) {
+			_ = json.NewEncoder(w).Encode(map[string]string{"body": newest[path]})
+		}
+		return
+	}
 	if !strings.Contains(q, "FROM ailog.raw") {
 		_, _ = io.Copy(io.Discard, r.Body)
 		return
@@ -86,6 +112,18 @@ func (f *fakeClickHouse) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			fmt.Fprintf(w, "%s\t%d\t0\t%s\n", row.ID, row.stamp, row.ID)
 		}
 	}
+}
+
+// filesWritten counts the rows ever written below prefix.
+func (f *fakeClickHouse) filesWritten(prefix string) (n int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, row := range f.files {
+		if strings.HasPrefix(row.Path, prefix) {
+			n++
+		}
+	}
+	return n
 }
 
 func (f *fakeClickHouse) turn(off bool) {

@@ -7,7 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
+	"github.com/atakang7/axon/v2/plug/files"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
 
@@ -21,11 +23,10 @@ func memoryCmd(args []string) error {
 	if err != nil {
 		return err
 	}
-	path := settings.Memory.Path
-	if path == "" {
-		path = axon.DefaultMemoryPath()
+	m, err := openMemory(settings, axon.NewEmbedder(settings))
+	if err == nil {
+		err = m.Away()
 	}
-	m, err := axon.OpenMemory(path, axon.NewEmbedder(settings))
 	if err != nil {
 		return err
 	}
@@ -53,13 +54,13 @@ func memoryCmd(args []string) error {
 		if err != nil {
 			return err
 		}
-		fmt.Printf("%s %s (%s)\n", r.ID, r.Status, path)
+		fmt.Printf("%s %s (%s)\n", r.ID, r.Status, m.Place())
 	case "import":
 		// Markdown memory files with frontmatter (name, description, type).
 		n := 0
 		for _, dir := range args[1:] {
-			files, _ := filepath.Glob(filepath.Join(dir, "*.md"))
-			for _, f := range files {
+			found, _ := filepath.Glob(filepath.Join(dir, "*.md"))
+			for _, f := range found {
 				r, ok := mdMemory(f)
 				if !ok {
 					continue
@@ -70,14 +71,14 @@ func memoryCmd(args []string) error {
 				n++
 			}
 		}
-		fmt.Printf("imported %d, %d active (%s)\n", n, m.Len(), path)
+		fmt.Printf("imported %d, %d active (%s)\n", n, m.Len(), m.Place())
 	case "migrate":
 		fs := flag.NewFlagSet("migrate", flag.ContinueOnError)
 		dry := fs.Bool("dry-run", false, "report only, write nothing")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
-		return migrateMemory(m, path, settings, *dry)
+		return migrateMemory(m, settings, *dry)
 	case "list":
 		for _, r := range m.Records() {
 			if len(args) > 1 && args[1] != "all" && r.Status != args[1] {
@@ -93,6 +94,16 @@ func memoryCmd(args []string) error {
 		return fmt.Errorf("unknown memory command %q", args[0])
 	}
 	return nil
+}
+
+// openMemory opens the memory the agent of this folder has.
+func openMemory(settings axon.Settings, embed axon.TextEmbedder) (*axon.MemoryStore, error) {
+	manifest, _, _, err := loadLaunchManifest(options{})
+	if err != nil {
+		return nil, err
+	}
+	settings.Memory.Use = manifest.Storage.Memory.Use
+	return axon.OpenMemoryPlug(settings, embed, nil)
 }
 
 // mdMemory reads one frontmatter memory file into a record.
@@ -168,7 +179,7 @@ func oneLineText(s string, n int) string {
 
 // migrateMemory brings the store up to the v2 rules (memory_record.go). Project
 // scopes are checked against the world index.
-func migrateMemory(m *axon.MemoryStore, path string, settings axon.Settings, dry bool) error {
+func migrateMemory(m *axon.MemoryStore, settings axon.Settings, dry bool) error {
 	w, err := buildWorld(settings.World, axon.DataDir(settings))
 	if err != nil {
 		return err
@@ -191,11 +202,15 @@ func migrateMemory(m *axon.MemoryStore, path string, settings axon.Settings, dry
 		fmt.Println("dry run: nothing written")
 		return nil
 	}
-	bak, err := axon.RewriteMemory(path, after)
-	if err != nil {
+	ctx := context.Background()
+	bak := files.Memory(files.MemoryPath(settings) + ".bak-" + time.Now().Format("20060102-150405"))
+	if err := bak.Write(ctx, before...); err != nil {
 		return err
 	}
-	fmt.Printf("written %s (backup %s)\n", path, bak)
+	if err := m.Write(ctx, after...); err != nil {
+		return err
+	}
+	fmt.Printf("written %s (backup %s)\n", m.Place(), bak)
 	return nil
 }
 

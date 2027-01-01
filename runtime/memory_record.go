@@ -16,14 +16,10 @@ package axon
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"os"
 	"sort"
 	"strings"
 	"time"
-
-	"github.com/atakang7/axon/v2/internal/atomicfile"
 )
 
 // paraphraseCos is the cosine (text-embedding-3-small, 512 dims) at and above
@@ -305,29 +301,6 @@ func paraphrases(out []MemoryRecord, byAge []int, used map[int]bool, seed int) [
 
 func live(r MemoryRecord) bool { return r.Status == "active" || r.Status == "candidate" }
 
-// RewriteMemory replaces the file at path with one line per record, after
-// copying the old file to path.bak-<time>. It returns the backup's path.
-func RewriteMemory(path string, recs []MemoryRecord) (string, error) {
-	old, err := os.ReadFile(path)
-	if err != nil {
-		return "", err
-	}
-	bak := path + ".bak-" + time.Now().Format("20060102-150405")
-	if err := os.WriteFile(bak, old, 0o644); err != nil {
-		return "", err
-	}
-	var b strings.Builder
-	for _, r := range recs {
-		line, err := json.Marshal(r)
-		if err != nil {
-			return bak, err
-		}
-		b.Write(line)
-		b.WriteByte('\n')
-	}
-	return bak, atomicfile.Write(path, []byte(b.String()), 0o644)
-}
-
 // sameName reports two name records for the same entity sharing a form.
 func sameName(a, b MemoryRecord) bool {
 	if len(a.About) == 0 || len(b.About) == 0 || a.About[0] != b.About[0] {
@@ -358,10 +331,9 @@ func (s *MemoryStore) Merge(ctx context.Context, id string, r MemoryRecord) (Mem
 		return r, fmt.Errorf("memory: no live record %s", id)
 	}
 	m := mergeRecords(*old, r)
-	if err := s.appendLine(&m); err != nil {
+	if err := s.write(ctx, m); err != nil {
 		return r, err
 	}
-	s.put(&m)
 	return m, nil
 }
 
@@ -387,11 +359,5 @@ func (s *MemoryStore) Supersede(ctx context.Context, id string, r MemoryRecord) 
 	r.ID, r.Supersedes = s.newID(), id
 	o := *old
 	o.Status = "superseded"
-	for _, w := range []*MemoryRecord{&o, &r} {
-		if err := s.appendLine(w); err != nil {
-			return r, err
-		}
-		s.put(w)
-	}
-	return r, nil
+	return r, s.write(ctx, o, r)
 }

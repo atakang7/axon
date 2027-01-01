@@ -71,3 +71,5 @@ nudges:
 storage:
   sessions:
     use: clickhouse # a file here and a copy there; the address is the records setting
+  memory:
+    use: clickhouse # one memory for every machine

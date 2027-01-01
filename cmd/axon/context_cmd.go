@@ -27,11 +27,10 @@ func contextCmd(args []string) error {
 	if err != nil {
 		return err
 	}
-	path := settings.Memory.Path
-	if path == "" {
-		path = axon.DefaultMemoryPath()
+	mem, err := openMemory(settings, nil)
+	if err != nil {
+		return err
 	}
-	mem, _ := axon.OpenMemory(path, nil)
 	var f []string
 	for _, x := range splitList(*focus) {
 		if !strings.HasPrefix(x, "project:") {
