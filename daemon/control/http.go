@@ -1,61 +1,249 @@
 package control
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
+	"time"
+
+	"github.com/atakang7/axon/v2/acp"
 )
 
-// Handler exposes a ControlPlane over HTTP + SSE (/v1/agents/*, /v1/events).
+// ACPPath is the single HTTP endpoint exposing a ControlPlane over ACP.
+const ACPPath = "/v1/acp"
+
+const (
+	codeNotFound     = -32001
+	codeCardNotFound = -32002
+	codeAlreadyEnded = -32003
+	codeEmptyPrompt  = -32004
+	codeNoHeadline   = -32005
+)
+
+type rpcRequest struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id,omitempty"`
+	Method  string          `json:"method"`
+	Params  json.RawMessage `json:"params,omitempty"`
+}
+
+type rpcResponse struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id,omitempty"`
+	Result  any             `json:"result,omitempty"`
+	Error   *acp.Error      `json:"error,omitempty"`
+}
+
+type rpcNotification struct {
+	JSONRPC string `json:"jsonrpc"`
+	Method  string `json:"method"`
+	Params  any    `json:"params,omitempty"`
+}
+
+// Handler exposes a ControlPlane over ACP on a single endpoint (/v1/acp):
+// POST handles JSON-RPC 2.0 ACP calls; GET streams ACP notifications as SSE.
 func Handler(cp ControlPlane) http.Handler {
 	mux := http.NewServeMux()
-	handleAgents(mux, cp)
-	handleCards(mux, cp)
-	mux.HandleFunc("GET /v1/events", func(w http.ResponseWriter, r *http.Request) { streamEvents(w, r, cp) })
+	mux.HandleFunc("POST "+ACPPath, func(w http.ResponseWriter, r *http.Request) {
+		handleACP(w, r, cp)
+	})
+	mux.HandleFunc("GET "+ACPPath, func(w http.ResponseWriter, r *http.Request) {
+		streamEvents(w, r, cp)
+	})
 	return mux
 }
 
-func handleAgents(mux *http.ServeMux, cp ControlPlane) {
-	mux.HandleFunc("GET /v1/agents", func(w http.ResponseWriter, r *http.Request) {
-		list, err := cp.List(r.Context())
-		writeList(w, list, err)
-	})
-	mux.HandleFunc("GET /v1/agents/{id}", func(w http.ResponseWriter, r *http.Request) {
-		st, err := cp.Get(r.Context(), r.PathValue("id"))
-		writeResult(w, st, err)
-	})
-	mux.HandleFunc("POST /v1/agents/spawn", withBody("spawn", func(r *http.Request, spec SpawnSpec) (AgentState, error) {
-		return cp.Spawn(r.Context(), spec)
-	}))
-	mux.HandleFunc("POST /v1/agents/{id}/send", withBody("send", func(r *http.Request, req SendRequest) (SendResult, error) {
-		return cp.Send(r.Context(), r.PathValue("id"), req)
-	}))
-	mux.HandleFunc("PATCH /v1/agents/{id}/config", withBody("config patch", func(r *http.Request, patch ConfigPatch) (AgentState, error) {
-		return cp.Configure(r.Context(), r.PathValue("id"), patch)
-	}))
-	mux.HandleFunc("POST /v1/agents/{id}/interrupt", func(w http.ResponseWriter, r *http.Request) {
-		writeDone(w, cp.Interrupt(r.Context(), r.PathValue("id")))
-	})
-	mux.HandleFunc("DELETE /v1/agents/{id}", func(w http.ResponseWriter, r *http.Request) {
-		writeDone(w, cp.Stop(r.Context(), r.PathValue("id")))
-	})
+func handleACP(w http.ResponseWriter, r *http.Request, cp ControlPlane) {
+	var req rpcRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeRPC(w, rpcResponse{
+			JSONRPC: "2.0",
+			ID:      json.RawMessage("null"),
+			Error:   &acp.Error{Code: acp.CodeParse, Message: "invalid JSON: " + err.Error()},
+		})
+		return
+	}
+	params := req.Params
+	if len(params) == 0 || string(params) == "null" {
+		params = json.RawMessage("{}")
+	}
+	res, err := dispatchACP(r.Context(), cp, req.Method, params)
+	resp := rpcResponse{JSONRPC: "2.0", ID: req.ID}
+	if err != nil {
+		resp.Error = toACPError(err)
+	} else if res == nil {
+		resp.Result = struct{}{}
+	} else {
+		resp.Result = res
+	}
+	writeRPC(w, resp)
 }
 
-func handleCards(mux *http.ServeMux, cp ControlPlane) {
-	mux.HandleFunc("GET /v1/cards", func(w http.ResponseWriter, r *http.Request) {
-		cards, err := cp.ListCards(r.Context(), openOnly(r))
-		writeList(w, cards, err)
-	})
-	mux.HandleFunc("POST /v1/cards", withBody("card", func(r *http.Request, card WorkCard) (WorkCard, error) {
-		return cp.PublishCard(r.Context(), card)
-	}))
-	mux.HandleFunc("POST /v1/cards/{id}/reply", withBody("reply", func(r *http.Request, reply CardReply) (WorkCard, error) {
-		return cp.ReplyCard(r.Context(), r.PathValue("id"), reply)
-	}))
+func dispatchACP(ctx context.Context, cp ControlPlane, method string, params json.RawMessage) (any, error) {
+	switch method {
+	case acp.MethodInitialize:
+		return map[string]any{
+			"protocolVersion": 1,
+			"agentInfo":       acp.Info{Name: "axon-daemon", Title: "Axon Daemon"},
+			"authMethods":     []any{},
+			"agentCapabilities": map[string]any{
+				"_meta":               map[string]any{"axon": struct{}{}},
+				"sessionCapabilities": map[string]any{"list": struct{}{}, "close": struct{}{}},
+			},
+		}, nil
+
+	case acp.MethodList:
+		list, err := cp.List(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if list == nil {
+			list = []AgentState{}
+		}
+		sessions := make([]acp.Session, 0, len(list))
+		for _, st := range list {
+			sessions = append(sessions, acp.Session{
+				ID:        st.ID,
+				Cwd:       st.Cwd,
+				Title:     st.Name,
+				UpdatedAt: st.UpdatedAt.UTC().Format(time.RFC3339),
+			})
+		}
+		meta, _ := json.Marshal(map[string]any{"axon": map[string]any{"agents": list}})
+		return map[string]any{"sessions": sessions, "_meta": json.RawMessage(meta)}, nil
+
+	case acp.MethodNew:
+		var o acp.Open
+		if err := json.Unmarshal(params, &o); err != nil {
+			return nil, acp.Invalid(err)
+		}
+		var extra struct {
+			Axon struct {
+				Spec SpawnSpec `json:"spec"`
+			} `json:"axon"`
+		}
+		if len(o.Meta) > 0 {
+			if err := json.Unmarshal(o.Meta, &extra); err != nil {
+				return nil, acp.Invalid(err)
+			}
+		}
+		spec := extra.Axon.Spec
+		if spec.Cwd == "" {
+			spec.Cwd = o.Cwd
+		}
+		st, err := cp.Spawn(ctx, spec)
+		if err != nil {
+			return nil, err
+		}
+		meta, _ := json.Marshal(map[string]any{"axon": map[string]any{"agent": st}})
+		return acp.Opened{SessionID: st.ID, Meta: meta}, nil
+
+	case acp.MethodPrompt:
+		var p acp.Prompt
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, acp.Invalid(err)
+		}
+		var extra struct {
+			Axon struct {
+				Mode SendMode `json:"mode"`
+			} `json:"axon"`
+		}
+		if len(p.Meta) > 0 {
+			_ = json.Unmarshal(p.Meta, &extra)
+		}
+		var parts []string
+		for _, b := range p.Prompt {
+			if b.Type == "text" || b.Type == "" {
+				parts = append(parts, b.Text)
+			}
+		}
+		res, err := cp.Send(ctx, p.SessionID, SendRequest{
+			Prompt: strings.Join(parts, "\n"),
+			Mode:   extra.Axon.Mode,
+		})
+		if err != nil {
+			return nil, err
+		}
+		meta, _ := json.Marshal(map[string]any{"axon": map[string]any{"send": res}})
+		return acp.Done{StopReason: acp.StopEndTurn, Meta: meta}, nil
+
+	case acp.MethodCancel:
+		var req struct {
+			SessionID string `json:"sessionId"`
+		}
+		if err := json.Unmarshal(params, &req); err != nil {
+			return nil, acp.Invalid(err)
+		}
+		return struct{}{}, cp.Interrupt(ctx, req.SessionID)
+
+	case acp.MethodClose:
+		var req struct {
+			SessionID string `json:"sessionId"`
+		}
+		if err := json.Unmarshal(params, &req); err != nil {
+			return nil, acp.Invalid(err)
+		}
+		return struct{}{}, cp.Stop(ctx, req.SessionID)
+
+	case "_axon/get":
+		var req struct {
+			SessionID string `json:"sessionId"`
+		}
+		if err := json.Unmarshal(params, &req); err != nil {
+			return nil, acp.Invalid(err)
+		}
+		return cp.Get(ctx, req.SessionID)
+
+	case "_axon/configure":
+		var req struct {
+			SessionID string      `json:"sessionId"`
+			Patch     ConfigPatch `json:"patch"`
+		}
+		if err := json.Unmarshal(params, &req); err != nil {
+			return nil, acp.Invalid(err)
+		}
+		return cp.Configure(ctx, req.SessionID, req.Patch)
+
+	case "_axon/cards/list":
+		var req struct {
+			Open bool `json:"open"`
+		}
+		if err := json.Unmarshal(params, &req); err != nil {
+			return nil, acp.Invalid(err)
+		}
+		cards, err := cp.ListCards(ctx, req.Open)
+		if err != nil {
+			return nil, err
+		}
+		if cards == nil {
+			cards = []WorkCard{}
+		}
+		return cards, nil
+
+	case "_axon/cards/publish":
+		var card WorkCard
+		if err := json.Unmarshal(params, &card); err != nil {
+			return nil, acp.Invalid(err)
+		}
+		return cp.PublishCard(ctx, card)
+
+	case "_axon/cards/reply":
+		var req struct {
+			ID    string    `json:"id"`
+			Reply CardReply `json:"reply"`
+		}
+		if err := json.Unmarshal(params, &req); err != nil {
+			return nil, acp.Invalid(err)
+		}
+		return cp.ReplyCard(ctx, req.ID, req.Reply)
+	}
+	return nil, acp.NoMethod(method)
 }
 
-// streamEvents sends fleet events as SSE until the client leaves.
+// streamEvents sends fleet events as ACP notifications over SSE until the client leaves.
 func streamEvents(w http.ResponseWriter, r *http.Request, cp ControlPlane) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
@@ -72,7 +260,11 @@ func streamEvents(w http.ResponseWriter, r *http.Request, cp ControlPlane) {
 	w.WriteHeader(http.StatusOK)
 	flusher.Flush()
 	for ev := range ch {
-		data, err := json.Marshal(ev)
+		data, err := json.Marshal(rpcNotification{
+			JSONRPC: "2.0",
+			Method:  "_axon/event",
+			Params:  ev,
+		})
 		if err != nil {
 			continue
 		}
@@ -81,67 +273,46 @@ func streamEvents(w http.ResponseWriter, r *http.Request, cp ControlPlane) {
 	}
 }
 
-func openOnly(r *http.Request) bool {
-	open := r.URL.Query().Get("open")
-	return open == "1" || open == "true"
-}
-
-// withBody decodes the JSON body, makes the call and writes its result.
-func withBody[In, Out any](what string, call func(r *http.Request, in In) (Out, error)) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		var in In
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			http.Error(w, "invalid "+what+" JSON", http.StatusBadRequest)
-			return
-		}
-		out, err := call(r, in)
-		writeResult(w, out, err)
-	}
-}
-
-func writeResult(w http.ResponseWriter, v any, err error) {
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, v)
-}
-
-// writeList writes an empty list as [], never null.
-func writeList[T any](w http.ResponseWriter, list []T, err error) {
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	if list == nil {
-		list = []T{}
-	}
-	writeJSON(w, http.StatusOK, list)
-}
-
-func writeDone(w http.ResponseWriter, err error) {
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
-}
-
-func writeJSON(w http.ResponseWriter, code int, v any) {
+func writeRPC(w http.ResponseWriter, resp rpcResponse) {
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(code)
-	_ = json.NewEncoder(w).Encode(v)
+	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(resp)
 }
 
-func writeErr(w http.ResponseWriter, err error) {
+func toACPError(err error) *acp.Error {
+	var ae *acp.Error
+	if errors.As(err, &ae) {
+		return ae
+	}
 	switch {
-	case errors.Is(err, ErrNotFound), errors.Is(err, ErrCardNotFound):
-		http.Error(w, err.Error(), http.StatusNotFound)
-	case errors.Is(err, ErrEmptyPrompt), errors.Is(err, ErrNoHeadline):
-		http.Error(w, err.Error(), http.StatusBadRequest)
+	case errors.Is(err, ErrNotFound):
+		return &acp.Error{Code: codeNotFound, Message: err.Error()}
+	case errors.Is(err, ErrCardNotFound):
+		return &acp.Error{Code: codeCardNotFound, Message: err.Error()}
 	case errors.Is(err, ErrAlreadyEnded):
-		http.Error(w, err.Error(), http.StatusConflict)
+		return &acp.Error{Code: codeAlreadyEnded, Message: err.Error()}
+	case errors.Is(err, ErrEmptyPrompt):
+		return &acp.Error{Code: codeEmptyPrompt, Message: err.Error()}
+	case errors.Is(err, ErrNoHeadline):
+		return &acp.Error{Code: codeNoHeadline, Message: err.Error()}
 	default:
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return &acp.Error{Code: acp.CodeInternal, Message: err.Error()}
+	}
+}
+
+func fromACPError(ae *acp.Error) error {
+	switch ae.Code {
+	case codeNotFound:
+		return fmt.Errorf("%w: %s", ErrNotFound, ae.Message)
+	case codeCardNotFound:
+		return fmt.Errorf("%w: %s", ErrCardNotFound, ae.Message)
+	case codeAlreadyEnded:
+		return fmt.Errorf("%w: %s", ErrAlreadyEnded, ae.Message)
+	case codeEmptyPrompt:
+		return fmt.Errorf("%w: %s", ErrEmptyPrompt, ae.Message)
+	case codeNoHeadline:
+		return fmt.Errorf("%w: %s", ErrNoHeadline, ae.Message)
+	default:
+		return ae
 	}
 }
