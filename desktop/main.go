@@ -20,6 +20,9 @@ import (
 //go:embed all:ui
 var uiAssets embed.FS
 
+//go:embed assets/icon.png
+var appIconPNG []byte
+
 // Build metadata injected via ldflags.
 var (
 	version = "dev"
@@ -76,10 +79,12 @@ func main() {
 			About: &mac.AboutInfo{
 				Title:   "Axon Desktop",
 				Message: versionLine(),
+				Icon:    appIconPNG,
 			},
 		},
 		Linux: &linux.Options{
 			ProgramName: "axon-desktop",
+			Icon:        appIconPNG,
 		},
 	})
 	stopWatch()

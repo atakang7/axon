@@ -28,13 +28,15 @@ for target in linux/amd64 linux/arm64 windows/amd64 darwin/amd64 darwin/arm64; d
   GOOS=$os GOARCH=$arch GOARM=6 CGO_ENABLED=0 go build -trimpath -ldflags "$ldf" -o "$dist/axon_${os}_${arch}${ext}" ./cmd/axon &
   pids+=($!)
 done
+( cd desktop && GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -tags production -trimpath -ldflags "$ldf" -o "$dist/axon-desktop_windows_amd64.exe" . ) &
+pids+=($!)
 ( cd extension && cp package.json "$dist/pkg.bak" && npm pkg set version="${tag#v}" >/dev/null \
   && node_modules/.bin/vsce package --no-dependencies --out "$dist/axon-ui.vsix" >/dev/null; rc=$?; cp "$dist/pkg.bak" package.json; rm "$dist/pkg.bak"; exit $rc ) &
 pids+=($!)
 for p in "${pids[@]}"; do wait "$p" || { echo "ship: build failed" >&2; exit 1; }; done
 wait "$push" || { echo "ship: push failed" >&2; exit 1; }
 cp settings.example.yaml "$dist/axon.example.yaml" # the name Axon Web Embed downloads
-(cd "$dist" && sha256sum axon_* > checksums.txt)
+(cd "$dist" && sha256sum axon_* axon-desktop_* > checksums.txt)
 lap build
 
 # A draft first, every file uploaded at once, then published: one upload at a
