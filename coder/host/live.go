@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
@@ -14,7 +15,12 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/atakang7/axon/v2/daemon/client"
+	"github.com/atakang7/axon/v2/daemon/node"
+	"github.com/atakang7/axon/v2/daemon/state"
+	"github.com/atakang7/axon/v2/daemon/trust"
 	"github.com/atakang7/axon/v2/internal/proctree"
+	"github.com/atakang7/axon/v2/internal/records"
 	"github.com/atakang7/axon/v2/plug/files"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
@@ -209,46 +215,85 @@ func sessionTopic(sessionPath, cwd string) string {
 	return filepath.Base(cwd)
 }
 
-// RunWho prints every axon in the sink's live/ folder: active ones first.
+// RunWho prints the current state of every Axon agent across machines using
+// the daemon's /v1/state endpoint (one query, <1s). If no local daemon is
+// reachable and ClickHouse is configured, it runs the same single query directly.
 func RunWho(settings axon.Settings) error {
-	sink := RunSink(settings)
-	if sink == nil {
-		return errors.New("no records sink configured")
-	}
-	ctx := context.Background()
-	names, err := sink.List(ctx, "live/")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	rows, err := fetchStateNow(ctx, settings)
 	if err != nil {
 		return err
 	}
-	var all []liveEntry
-	for _, n := range names {
-		b, err := sink.Get(ctx, n)
-		if err != nil {
-			continue
+	sort.Slice(rows, func(i, j int) bool {
+		ai, aj := state.IsActive(rows[i].State), state.IsActive(rows[j].State)
+		if ai != aj {
+			return ai
 		}
-		var e liveEntry
-		if json.Unmarshal(b, &e) == nil {
-			all = append(all, e)
+		if rows[i].State == state.NeedsYou && rows[j].State != state.NeedsYou {
+			return true
 		}
-	}
-	active := func(e liveEntry) bool { return !e.Ended && time.Since(e.Beat) < presenceIdle }
-	sort.Slice(all, func(i, j int) bool {
-		if active(all[i]) != active(all[j]) {
-			return active(all[i])
+		if rows[j].State == state.NeedsYou && rows[i].State != state.NeedsYou {
+			return false
 		}
-		return all[i].Beat.After(all[j].Beat)
+		return rows[i].At.After(rows[j].At)
 	})
-	n := 0
+
+	active := 0
 	w := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
-	fmt.Fprintln(w, "STATE\tAPP\tHOST\tTOPIC\tLAST BEAT")
-	for _, e := range all {
-		state := "inactive"
-		if active(e) {
-			state, n = "active", n+1
+	fmt.Fprintln(w, "STATE\tAPP\tMACHINE\tAGENT\tSTEP\tUPDATED")
+	for _, r := range rows {
+		if state.IsActive(r.State) {
+			active++
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s ago\n", state, e.App, e.Host, e.Topic, time.Since(e.Beat).Round(time.Second))
+		detail := r.Step
+		if r.State == state.NeedsYou && r.Question != "" {
+			detail = r.Question
+		} else if (r.State == state.Failed || r.State == state.Unknown) && r.Reason != "" {
+			detail = r.Reason
+		}
+		if detail == "" {
+			detail = "-"
+		}
+		name := r.AgentName
+		if name == "" {
+			name = r.AgentID
+		}
+		ago := "-"
+		if !r.At.IsZero() {
+			ago = time.Since(r.At).Round(time.Second).String() + " ago"
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", r.State, r.App, r.Machine, name, detail, ago)
 	}
 	w.Flush()
-	fmt.Printf("%d active\n", n)
+	fmt.Printf("%d active\n", active)
 	return nil
+}
+
+func fetchStateNow(ctx context.Context, settings axon.Settings) ([]state.Row, error) {
+	// 1. Primary: query local daemon's /v1/state endpoint (windows never hold DB credentials).
+	addr := client.LocalAddr()
+	if addr != "" {
+		httpClient := client.As(node.App, "who").Client(2 * time.Second)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, trust.URL(addr)+"/v1/state", nil)
+		if err == nil {
+			if resp, err := httpClient.Do(req); err == nil {
+				defer resp.Body.Close()
+				if resp.StatusCode == http.StatusOK {
+					var out struct {
+						Agents []state.Row `json:"agents"`
+					}
+					if json.NewDecoder(resp.Body).Decode(&out) == nil {
+						return out.Agents, nil
+					}
+				}
+			}
+		}
+	}
+	// 2. Fallback: direct single StateNow query when ClickHouse is configured and no daemon is running.
+	if db, ok := records.FindClickHouse(settings.Records.NewSink()); ok {
+		return state.ClickHouseStore{DB: db}.StateNow(ctx, time.Now().UTC(), state.DaemonStaleAfter)
+	}
+	return nil, errors.New("no local daemon or ClickHouse state store reachable")
 }

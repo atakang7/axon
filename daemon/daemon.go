@@ -192,6 +192,8 @@ func (d *Daemon) Handler() http.Handler {
 	mux.HandleFunc("POST /agents/register", d.auth(d.handleAgentRegister))
 	mux.HandleFunc("POST /agents/{id}/cmd", d.auth(d.handleAgentCmd))
 	mux.HandleFunc("DELETE /agents/{id}", d.auth(d.handleAgentDelete))
+	mux.HandleFunc("GET /v1/state", d.auth(d.handleStateNow))
+	mux.HandleFunc("GET /v1/state/stream", d.auth(d.handleStateStream))
 	mux.HandleFunc("POST /v1/state/report", d.auth(d.handleStateReport))
 	cp := d.Control
 	if cp == nil {
