@@ -46,10 +46,10 @@ One at a time. Axon works after each, and the old way is deleted in the same mov
   an agent.
 - [x] **4. Voice, Mobile and Desktop are windows.** No calls to an agent's socket, to
   another machine or into the Hub's files.
-- [ ] **5. Agents leave the network to the daemon.** Their device tools ask their own
+- [x] **5. Agents leave the network to the daemon.** Their device tools ask their own
   daemon, and the daemon keeps the database password.
-- [ ] **6. Chrome Tools has a key.** The daemon starts the Chrome hub, and nobody
-  talks to it without a token.
+- [x] **6. Chrome Tools has a key.** Nobody talks to the Chrome hub without its
+  token, and only a Chrome extension may be its Chrome.
 
 ## True when it's done
 
@@ -71,3 +71,5 @@ other finish.
 - Move 2: a window opens the folder's one session only when it says so (an empty path); a session is resumed by its id, not its file name.
 - Move 3: the trace's place came over the agent's stderr, which a bridge does not carry; it is part of the state now.
 - Move 4: an agent that has done nothing yet was in no list, so a window could not find it; the daemon now lists every open door.
+- Move 5: the daemon is a plain reverse proxy for its agents and signs each call with the agent's name, so the other machine's rules did not have to change. An agent still reads the shared settings file, where a database password may stand; it just no longer uses it.
+- Move 6: whoever needs Chrome first still starts the hub, as before; the key was what was missing. To use a Chrome on another machine, give both the same `AXON_CHROME_HUB_KEY`.

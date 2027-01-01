@@ -23,7 +23,7 @@ const HUBS = String(process.env.AXON_CHROME_HUB || "").split(",").map((h) => h.t
 
 // The hub outlives axon updates, so a start replaces one that runs older code than this file.
 // Raise it with every change to the hub or the frame decoder (hub-version.test.js checks).
-const HUB_VERSION = 2;
+const HUB_VERSION = 3;
 
 // The script a detached hub is started from.
 const BRIDGE_ENTRY = path.join(__dirname, "..", "mentor-bridge.cjs");

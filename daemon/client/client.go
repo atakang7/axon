@@ -83,6 +83,19 @@ const CheckInNameHeader = "X-Axon-Env-Name"
 // again at its every step, and counts for no other job.
 const JobHeader = "X-Axon-Job"
 
+// MachineHeader names, by address, the machine a call to this one's daemon is for.
+const MachineHeader = "X-Axon-Machine"
+
+// MachinesPath lists the machines a daemon can reach, itself first. With ?name=
+// it looks around again when it does not know that one yet.
+const MachinesPath = "/machines"
+
+// Machine is one entry of that list.
+type Machine struct {
+	Status
+	Trusted bool `json:"trusted"`
+}
+
 // ExecReq is the JSON request body for POST /exec on an environment daemon.
 type ExecReq struct {
 	Command   string `json:"command"`
@@ -99,6 +112,9 @@ type ExecResp struct {
 
 // Envs finds daemons and talks to them.
 type Envs struct {
+	// Via is this machine's daemon, when it does the looking and carries every
+	// call to the other machines. An agent has no road of its own.
+	Via   string
 	Addrs []string    // configured host:port, tried first
 	Keys  *trust.Keys // whose key this caller shows; without one nothing answers
 	Share string      // //host/name of this axon's workspace, mounted on demand
@@ -121,20 +137,25 @@ type Envs struct {
 func (e *Envs) client() *http.Client {
 	if e.http == nil {
 		e.http = e.Keys.Client(0) // a long command may run for hours
-		e.http.Transport = jobRoad{rand.Text(), e.http.Transport}
+		e.http.Transport = jobRoad{rand.Text(), e.Via, e.http.Transport}
 	}
 	return e.http
 }
 
-// jobRoad marks everything one agent session sends as one job.
+// jobRoad marks everything one agent session sends as one job, and hands what
+// is for another machine to via, when there is one.
 type jobRoad struct {
-	job  string
-	next http.RoundTripper
+	job, via string
+	next     http.RoundTripper
 }
 
 func (j jobRoad) RoundTrip(r *http.Request) (*http.Response, error) {
 	r = r.Clone(r.Context())
 	r.Header.Set(JobHeader, j.job)
+	if j.via != "" && r.URL.Host != j.via {
+		r.Header.Set(MachineHeader, r.URL.Host)
+		r.URL.Host, r.Host = j.via, j.via
+	}
 	return j.next.RoundTrip(r)
 }
 
@@ -146,6 +167,9 @@ func (j jobRoad) RoundTrip(r *http.Request) (*http.Response, error) {
 // probed too, one hop, so a machine that cannot see another on its own
 // network (a pod) still finds it through a daemon that can.
 func (e *Envs) Discover(ctx context.Context) []Status {
+	if e.Via != "" {
+		return e.ask(ctx, "")
+	}
 	addrs := []string{LocalAddr()}
 	addrs = append(addrs, e.Addrs...)
 	for _, ip := range neighbourIPs(ctx) {
@@ -169,6 +193,35 @@ func (e *Envs) Discover(ctx context.Context) []Status {
 		return found
 	}
 	return e.probe(ctx, append(addrs, more...))
+}
+
+// ask has this machine's daemon say which machines there are.
+func (e *Envs) ask(ctx context.Context, name string) []Status {
+	if e.Keys == nil {
+		return nil
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, trust.URL(e.Via)+MachinesPath+"?name="+url.QueryEscape(name), nil)
+	if err != nil {
+		return nil
+	}
+	resp, err := e.client().Do(req)
+	if err != nil {
+		return nil
+	}
+	defer resp.Body.Close()
+	var list []Machine
+	if resp.StatusCode != http.StatusOK || json.NewDecoder(resp.Body).Decode(&list) != nil {
+		return nil
+	}
+	found := make([]Status, len(list))
+	for i, m := range list {
+		found[i] = m.Status
+		found[i].trusted = m.Trusted
+		if i == 0 {
+			found[i].Addr = e.Via
+		}
+	}
+	return found
 }
 
 // probe asks each address for /status once, in parallel, and keeps the
@@ -252,7 +305,12 @@ func (e *Envs) find(ctx context.Context, name string) (Status, error) {
 			}
 		}
 	}
-	all := e.Discover(ctx)
+	var all []Status
+	if e.Via != "" {
+		all = e.ask(ctx, name)
+	} else {
+		all = e.Discover(ctx)
+	}
 	e.foundMu.Lock()
 	e.found, e.foundAt = all, time.Now()
 	e.foundMu.Unlock()
@@ -455,13 +513,13 @@ func dedupe(in []string) []string {
 	return out
 }
 
-// Find returns the environments' handle when a daemon answers on this
-// machine or at an AXON_ENVS address, and nil when none does: then axon runs
-// its tools locally, as if environments did not exist. It never starts a
-// daemon; the environment does that. The probe is short, so an axon with no
-// daemons around pays well under a second. The daemons see whose keys call.
+// Find returns the environments' handle when this machine's daemon answers, and
+// nil when it does not: then axon runs its tools locally, as if environments did
+// not exist. It never starts a daemon; the environment does that. The probe is
+// short, so an axon without one pays well under a second. Every other machine is
+// reached through that daemon, and sees whose keys call.
 //
-//	AXON_ENVS            extra daemon addresses, host[:port], comma separated; "off" skips the probe
+//	AXON_ENVS            extra addresses the daemon looks at, host[:port], comma separated; "off" skips the probe
 //	AXON_ENV_NEIGHBOURS  "off" looks only at this machine and the AXON_ENVS addresses
 //	AXON_KEY_DIR         where this machine's key and the machines you approved are kept
 //	AXON_ENV_SHARE       this workspace's SMB share (//host/name), mounted by daemons that run commands
@@ -472,10 +530,10 @@ func Find(ctx context.Context, keys *trust.Keys, workdir string) *Envs {
 	if !ok {
 		return nil
 	}
-	e := &Envs{Addrs: addrs[1:], Keys: keys, Share: setting("AXON_ENV_SHARE"),
+	e := &Envs{Via: addrs[0], Keys: keys, Share: setting("AXON_ENV_SHARE"),
 		User: setting("AXON_ENV_SHARE_USER"), Pass: setting("AXON_ENV_SHARE_PASS"), Local: workdir}
 
-	if len(e.knock(ctx, addrs, quickKnock)) == 0 {
+	if len(e.knock(ctx, addrs[:1], quickKnock)) == 0 {
 		return nil
 	}
 	return e
@@ -500,6 +558,15 @@ func Offer(ctx context.Context) []Status {
 		return nil
 	}
 	return e.Discover(ctx)
+}
+
+// Configured are the daemon addresses AXON_ENVS names.
+func Configured() []string {
+	addrs, ok := addrsToTry()
+	if !ok {
+		return nil
+	}
+	return addrs[1:]
 }
 
 // addrsToTry is localhost's daemon first, then AXON_ENVS (host[:port], comma

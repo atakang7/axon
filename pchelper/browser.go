@@ -10,8 +10,11 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/datadir"
 )
 
 // BrowserBridge talks directly to Axon's persistent local Chrome Extension Hub
@@ -38,6 +41,15 @@ func NewBrowserBridge(desktop DesktopController) *BrowserBridge {
 	}
 }
 
+// hubKey opens the hub. The bridge makes it, in extension/mentor-bridge/paths.cjs.
+func hubKey() string {
+	if key := strings.TrimSpace(os.Getenv("AXON_CHROME_HUB_KEY")); key != "" {
+		return key
+	}
+	key, _ := os.ReadFile(filepath.Join(datadir.Config(), "hub.key"))
+	return strings.TrimSpace(string(key))
+}
+
 // Call invokes any Chrome extension command ("list_pages", "new_page",
 // "navigate_page", "focus_tab", "select_page", "evaluate_script", "click") directly.
 func (b *BrowserBridge) Call(ctx context.Context, command string, params map[string]any, timeoutMs int) (json.RawMessage, error) {
@@ -57,6 +69,7 @@ func (b *BrowserBridge) Call(ctx context.Context, command string, params map[str
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+hubKey())
 	resp, err := b.client().Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("chrome hub unreachable (%s): %w", b.HubURL, err)

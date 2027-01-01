@@ -82,7 +82,7 @@ Step 'chrome extension'
 $ce = Join-Path $HOME '.config\axon\chrome-extension'
 if (Test-Path $ce) {
     Copy-Item -Force -Recurse (Join-Path $repo 'chrome-extension\*') $ce
-    try { Invoke-RestMethod -Method Post -TimeoutSec 5 -Uri 'http://127.0.0.1:19335/call' -Body '{"command":"reload_self","params":{}}' | Out-Null; Write-Host "chrome extension -> $ce (reloaded)" }
+    try { Invoke-RestMethod -Method Post -TimeoutSec 5 -Uri 'http://127.0.0.1:19335/call' -Headers @{ Authorization = "Bearer $(Get-Content -Raw (Join-Path $HOME '.config\axon\hub.key') -ErrorAction SilentlyContinue)" } -Body '{"command":"reload_self","params":{}}' | Out-Null; Write-Host "chrome extension -> $ce (reloaded)" }
     catch { Write-Host "chrome extension -> $ce (hub not running; reload it in chrome://extensions)" }
 }
 

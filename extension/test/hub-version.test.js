@@ -10,7 +10,7 @@ const BRIDGE = path.join(__dirname, '..', 'mentor-bridge.cjs');
 
 // A running hub is only replaced when HUB_VERSION goes up. If this fails you changed the hub:
 // raise HUB_VERSION in mentor-bridge/hub-config.cjs, then record the new pair here.
-const RECORDED = { version: 2, hash: '549af72c273d4e11' };
+const RECORDED = { version: 3, hash: 'dd08db8a09465179' };
 
 test('a change to the hub raises HUB_VERSION', () => {
   const read = (name) => fs.readFileSync(path.join(__dirname, '..', 'mentor-bridge', name), 'utf8').replace(/\r\n/g, '\n');

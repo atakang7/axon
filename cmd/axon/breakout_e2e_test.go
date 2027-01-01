@@ -38,7 +38,8 @@ func TestAnAgentCannotGoAroundItsSandbox(t *testing.T) {
 	}
 	d := startAxonEnvAs(t, "lab", other)
 	d.letIn(t) // so it is this side that must hold
-	t.Setenv("AXON_ENVS", strings.TrimPrefix(d.url, "https://"))
+	t.Setenv("AXON_ENV_LISTEN", strings.TrimPrefix(d.url, "https://"))
+	t.Setenv("AXON_ENVS", "")
 	t.Setenv("AXON_BROWSER", "0")
 	t.Setenv("AXON_BROTHER", "0")
 

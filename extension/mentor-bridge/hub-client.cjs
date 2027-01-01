@@ -7,6 +7,7 @@ const os = require("node:os");
 const http = require("node:http");
 const cp = require("node:child_process");
 
+const { hubKey } = require("./paths.cjs");
 const { sleep } = require("./trace.cjs");
 const { BRIDGE_ENTRY, HUBS, HUB_VERSION, LOCAL_HUB, LOCAL_HUB_PORT } = require("./hub-config.cjs");
 
@@ -135,6 +136,7 @@ function postHubCall(command, params, timeoutMs, hub) {
       agent: hubAgent,
       headers: {
         "Content-Type": "application/json",
+        Authorization: `Bearer ${hubKey()}`,
         "Content-Length": Buffer.byteLength(payload),
       },
       timeout: timeoutMs + 2000,

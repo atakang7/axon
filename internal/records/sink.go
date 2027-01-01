@@ -40,6 +40,10 @@ func (c SinkConfig) NewSink() Sink {
 	switch {
 	case c.ClickHouse != "":
 		ch := ClickHouseSink{URL: c.ClickHouse, User: strings.TrimSpace(os.Getenv("AXON_CLICKHOUSE_USER")), Password: clickHousePassword()}
+		if Road != nil && c.ClickHouse == os.Getenv(RoadEnv) {
+			ch = ClickHouseSink{}
+			ch.URL, ch.Client = Road()
+		}
 		s = fallbackSink{ch, FSSink{Root: filepath.Join(datadir.Default(), "records")}}
 	case c.Git != "":
 		s = fallbackSink{GitSink{URL: c.Git}, FSSink{Root: filepath.Join(datadir.Default(), "records")}}

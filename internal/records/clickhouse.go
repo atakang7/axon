@@ -69,11 +69,7 @@ func (s ClickHouseSink) Query(ctx context.Context, q string, params map[string]s
 	if err != nil {
 		return nil, err
 	}
-	user := s.User
-	if user == "" {
-		user = "collector"
-	}
-	req.SetBasicAuth(user, s.Password)
+	s.SignIn(req)
 	resp, err := s.httpClient().Do(req)
 	if err != nil {
 		return nil, err
@@ -88,6 +84,23 @@ func (s ClickHouseSink) Query(ctx context.Context, q string, params map[string]s
 	}
 	return out, nil
 }
+
+// SignIn puts the sink's user and password on r.
+func (s ClickHouseSink) SignIn(r *http.Request) {
+	user := s.User
+	if user == "" {
+		user = "collector"
+	}
+	r.SetBasicAuth(user, s.Password)
+}
+
+// RoadEnv holds the address of the database this machine's daemon signs in to.
+// The daemon sets it for the agents it starts.
+const RoadEnv = "AXON_CLICKHOUSE_VIA"
+
+// Road is how a program reaches that database through the daemon. An agent sets
+// it at its start; without it, or for another database, the sink goes itself.
+var Road func() (url string, c *http.Client)
 
 // isChat is true for a chat session; only chats go to ailog.raw.
 func isChat(name string) bool { return strings.HasPrefix(strings.TrimLeft(name, "/"), "sessions/") }

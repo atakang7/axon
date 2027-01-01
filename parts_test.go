@@ -32,7 +32,7 @@ var parts = map[string][]string{
 	"voice":     {"acp", "runtime", "plug", "daemon", "internal"},
 	"mobile":    {"acp", "daemon", "internal"},
 	"desktop":   {"acp", "daemon", "internal"},
-	"pchelper":  {},
+	"pchelper":  {"internal"},
 }
 
 // notParts hold no part of Axon: programs put the parts together, and the bench
@@ -122,6 +122,31 @@ func TestNoWindowKnocksOnAnAgentsDoor(t *testing.T) {
 			for _, door := range []string{"acp.DoorPath", "acp.ListDoors", "coder/serve"} {
 				if strings.Contains(string(code), door) {
 					t.Errorf("%s uses %s", path, door)
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// Only the daemon looks for other machines: an agent asks it, and the database's
+// password stays with it.
+func TestAnAgentHasNoRoadOfItsOwn(t *testing.T) {
+	for _, part := range []string{"coder", "runtime", "plug", "daemon/tools"} {
+		err := filepath.WalkDir(part, func(path string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+				return err
+			}
+			code, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			for _, road := range []string{"client.Envs{", "client.Configured", "client.Offer", "CLICKHOUSE_PASSWORD"} {
+				if strings.Contains(string(code), road) {
+					t.Errorf("%s uses %s", path, road)
 				}
 			}
 			return nil

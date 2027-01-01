@@ -34,6 +34,7 @@ import (
 	"github.com/atakang7/axon/v2/daemon/state"
 	"github.com/atakang7/axon/v2/daemon/trust"
 	"github.com/atakang7/axon/v2/internal/proctree"
+	"github.com/atakang7/axon/v2/internal/records"
 )
 
 // envSeenFor is how long a daemon that checked in stays listed.
@@ -83,6 +84,7 @@ type Daemon struct {
 	Keys *trust.Keys
 
 	gate gate
+	near near
 
 	mu     sync.Mutex
 	mount  string
@@ -146,24 +148,29 @@ func (d *Daemon) noteCheckIn(r *http.Request) {
 	if ip := net.ParseIP(host); err != nil || ip == nil || ip.IsLoopback() || r.Header.Get(client.CheckInNameHeader) == d.Name {
 		return
 	}
+	addr := net.JoinHostPort(host, strconv.Itoa(port))
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.seen == nil {
 		d.seen = map[string]time.Time{}
 	}
-	d.seen[net.JoinHostPort(host, strconv.Itoa(port))] = time.Now()
+	if _, known := d.seen[addr]; !known {
+		d.near.lookAgain()
+	}
+	d.seen[addr] = time.Now()
 }
 
 // checkIn calls every daemon this machine can find, now and every few
 // minutes, saying which port it listens on: they list it under seen, so a
 // machine that cannot find this one (a pod sees no LAN neighbours) still can.
 func (d *Daemon) checkIn(ctx context.Context, port int) {
-	e := &client.Envs{Keys: d.Keys, CheckInPort: port, CheckInName: d.Name}
+	d.near.start(&client.Envs{Keys: d.Keys, Addrs: client.Configured(), CheckInPort: port, CheckInName: d.Name})
 	for {
-		e.Discover(ctx)
+		d.look(ctx)
 		select {
 		case <-ctx.Done():
 			return
+		case <-d.near.again:
 		case <-time.After(envCheckInEvery):
 		}
 	}
@@ -171,6 +178,7 @@ func (d *Daemon) checkIn(ctx context.Context, port int) {
 
 // Handler is the daemon's HTTP API.
 func (d *Daemon) Handler() http.Handler {
+	d.near.again = make(chan struct{}, 1)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /status", func(w http.ResponseWriter, r *http.Request) {
 		if _, err := d.Keys.Authenticate(r); err != nil {
@@ -181,13 +189,15 @@ func (d *Daemon) Handler() http.Handler {
 		d.noteCheckIn(r)
 		writeJSON(w, d.status())
 	})
-	mux.HandleFunc("POST /exec", d.auth(d.handleExec))
-	mux.HandleFunc("POST /fetch", d.auth(d.handleFetch))
-	mux.HandleFunc("POST /mount", d.auth(d.handleMount))
-	mux.HandleFunc("POST /put", d.auth(d.handlePut))
-	mux.HandleFunc("POST /mirror/manifest", d.auth(d.handleMirrorManifest))
-	mux.HandleFunc("POST /mirror/in", d.auth(d.handleMirrorIn))
-	mux.HandleFunc("POST /mirror/out", d.auth(d.handleMirrorOut))
+	mux.HandleFunc("POST /exec", d.auth(d.carry(d.handleExec)))
+	mux.HandleFunc("POST /fetch", d.auth(d.carry(d.handleFetch)))
+	mux.HandleFunc("POST /mount", d.auth(d.carry(d.handleMount)))
+	mux.HandleFunc("POST /put", d.auth(d.carry(d.handlePut)))
+	mux.HandleFunc("POST /mirror/manifest", d.auth(d.carry(d.handleMirrorManifest)))
+	mux.HandleFunc("POST /mirror/in", d.auth(d.carry(d.handleMirrorIn)))
+	mux.HandleFunc("POST /mirror/out", d.auth(d.carry(d.handleMirrorOut)))
+	mux.HandleFunc("GET "+client.MachinesPath, d.auth(d.handleMachines))
+	mux.HandleFunc("/clickhouse/", d.auth(d.handleDatabase))
 	mux.HandleFunc("GET /agents", d.auth(d.handleAgentsList))
 	mux.HandleFunc("POST /agents/register", d.auth(d.handleAgentRegister))
 	mux.HandleFunc("POST /agents/{id}/cmd", d.auth(d.handleAgentCmd))
@@ -563,6 +573,15 @@ func Serve(ctx context.Context, d *Daemon, listen string) error {
 	}
 	srv := &http.Server{Handler: d.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	port := ln.Addr().(*net.TCPAddr).Port
+	// The agents it starts find it here, and its database through it.
+	if err := os.Setenv("AXON_ENV_LISTEN", ln.Addr().String()); err != nil {
+		return err
+	}
+	if d.StateStore != nil {
+		if err := os.Setenv(records.RoadEnv, d.StateStore.DB.URL); err != nil {
+			return err
+		}
+	}
 	ln = tls.NewListener(door{ln}, d.Keys.ServerTLS())
 	go func() { <-ctx.Done(); srv.Close() }()
 	go d.checkIn(ctx, port)

@@ -2,12 +2,17 @@ package main
 
 import (
 	"context"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/atakang7/axon/v2/coder/host/hosttest"
+	"github.com/atakang7/axon/v2/daemon/client"
 	"github.com/atakang7/axon/v2/daemon/control"
+	"github.com/atakang7/axon/v2/daemon/node"
 )
 
 // Two computers: each daemon exposes /v1/acp and a client targeting either
@@ -40,4 +45,27 @@ func TestTwoDaemonsWorkAsOne(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	t.Fatal("far daemon never finished the ACP job")
+}
+
+// An agent knows only its own daemon, which carries the call to the other one.
+func TestAnAgentReachesAnotherMachineThroughItsDaemon(t *testing.T) {
+	e := hosttest.New(t)
+	if runtime.GOOS == "windows" {
+		t.Setenv("PATH", os.Getenv("PATH")+string(os.PathListSeparator)+filepath.Join(os.Getenv("SystemRoot"), `System32\WindowsPowerShell\v1.0`))
+	}
+	far := startAxonEnvAs(t, "far", e.Work)
+	far.letIn(t)
+	t.Setenv("AXON_ENVS", strings.TrimPrefix(far.url, "https://"))
+	near := startAxonEnvAs(t, "near", e.Work)
+	t.Setenv("AXON_ENVS", "")
+	t.Setenv("AXON_ENV_LISTEN", strings.TrimPrefix(near.url, "https://"))
+
+	envs := client.Find(t.Context(), client.As(node.Agent, "shop"), folderInUse(t))
+	if envs == nil {
+		t.Fatal("its own daemon does not answer")
+	}
+	out, code, err := envs.Exec(t.Context(), "far", "echo from-far", "", 20)
+	if err != nil || code != 0 || !strings.Contains(out, "from-far") {
+		t.Fatalf("%q, exit %d, %v", out, code, err)
+	}
 }

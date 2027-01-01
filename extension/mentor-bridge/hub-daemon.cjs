@@ -6,11 +6,14 @@
 const http = require("node:http");
 const crypto = require("node:crypto");
 
-const { EXT_DIR } = require("./paths.cjs");
+const { EXT_DIR, hubKey } = require("./paths.cjs");
 const { HUB_NAME, HUB_VERSION, LOCAL_HUB_HOST, LOCAL_HUB_PORT } = require("./hub-config.cjs");
 const { WS_GUID, attachWsDecoder, encodeWsFrame } = require("./ws-frames.cjs");
 
+const digest = (s) => crypto.createHash("sha256").update(String(s)).digest();
+
 function runHubDaemon() {
+  const key = digest(`Bearer ${hubKey()}`);
   let extSocket = null;
   let extMeta = { version: "", ownedCount: 0, connectedAt: "" };
   let nextId = 1;
@@ -56,6 +59,12 @@ function runHubDaemon() {
         ownedCount: extMeta.ownedCount,
         extensionPath: EXT_DIR,
       }));
+      return;
+    }
+
+    if (!crypto.timingSafeEqual(digest(req.headers.authorization), key)) {
+      res.writeHead(401, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: false, error: `The Chrome hub on ${HUB_NAME} needs its key: hub.key in that user's axon config folder, or AXON_CHROME_HUB_KEY.` }));
       return;
     }
 
@@ -146,7 +155,8 @@ function runHubDaemon() {
   });
 
   server.on("upgrade", (req, socket) => {
-    if (req.url !== "/extension") {
+    // Chrome names who opens the socket, and a web page cannot lie about it.
+    if (req.url !== "/extension" || !String(req.headers.origin).startsWith("chrome-extension://")) {
       socket.destroy();
       return;
     }
