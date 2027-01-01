@@ -59,8 +59,6 @@ records: {clickhouse: %s}
 		t.Fatal(err)
 	}
 	second, read := fmt.Sprintf(`cd second && "%s" -prompt follow`, filepath.ToSlash(self)), "cat keys.txt"
-	e.LLM.Mu.Lock() // another process asks, which the race detector can't follow
-	defer e.LLM.Mu.Unlock()
 	e.LLM.Script(func(_ int, body map[string]any) []string {
 		raw, _ := json.Marshal(body["messages"])
 		said, ran := string(raw), strings.Contains(string(raw), `"tool_call_id"`)

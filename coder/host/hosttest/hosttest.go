@@ -133,15 +133,16 @@ func fakeMCPServer(in io.Reader, out io.Writer) {
 // answer "ok" with usage.
 type fakeLLM struct {
 	Srv   *httptest.Server
-	Mu    sync.Mutex
+	mu    sync.Mutex
 	calls int
 	reply func(call int, body map[string]any) []string
 }
 
-// Script decides what the model answers. It may change while requests come in.
+// Script decides what the model answers. It locks, because another process asks
+// and the race detector cannot follow that.
 func (f *fakeLLM) Script(reply func(call int, body map[string]any) []string) {
-	f.Mu.Lock()
-	defer f.Mu.Unlock()
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.reply = reply
 }
 
@@ -168,11 +169,11 @@ func newFakeLLM(t *testing.T) *fakeLLM {
 	f.Srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&body)
-		f.Mu.Lock()
+		f.mu.Lock()
 		call := f.calls
 		f.calls++
 		reply := f.reply
-		f.Mu.Unlock()
+		f.mu.Unlock()
 		chunks := []string{TextChunk("ok"), UsageChunk(10, 2)}
 		if reply != nil {
 			chunks = reply(call, body)
