@@ -13,7 +13,7 @@ import (
 // stopped, and nothing of what its agents were told.
 func TestTheLogSaysWhyTheDaemonCrashed(t *testing.T) {
 	e := newCLIEnv(t)
-	const key = "k-of-this-test-9f3b27c1"
+	key := "made-up-" + strings.Repeat("k", 12)
 	t.Setenv("AXON_ENVS", "off")
 	t.Setenv("AXON_OPENROUTER_URL", e.llm.srv.URL)
 	t.Setenv("OPENROUTER_API_KEY", key)
