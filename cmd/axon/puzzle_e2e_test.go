@@ -162,47 +162,6 @@ func TestPiece15HubThroughRealAxonBinary(t *testing.T) {
 	}
 }
 
-// Piece 16 & Piece 18 real-binary integration test: start real `axon env` (and
-// `axon env -hub`) and check free/ask/never, Rule of Two, and Voice read/send
-// enforcement through POST /v1/policy/check.
-func TestPiece16And18PolicyAndVoiceGateThroughRealAxonBinary(t *testing.T) {
-	desktop := startAxonEnvAs(t, "desktop", t.TempDir())
-	hubEnv := startAxonEnvWithArgs(t, "hub-box", t.TempDir(), "-hub")
-
-	check := func(baseURL, payload string) (int, string) {
-		t.Helper()
-		resp, err := daemonRoad(t).Post(baseURL+"/v1/policy/check", "application/json", strings.NewReader(payload))
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer resp.Body.Close()
-		b, _ := io.ReadAll(resp.Body)
-		return resp.StatusCode, string(b)
-	}
-
-	// Piece 16: internet=free, unknown capability=ask, Rule of Two=ask.
-	if _, out := check(desktop.url, `{"actor":"coder","capability":"internet"}`); !strings.Contains(out, `"rule":"free"`) {
-		t.Fatalf("internet rule = %s, want free", out)
-	}
-	if _, out := check(desktop.url, `{"actor":"coder","capability":"clipboard"}`); !strings.Contains(out, `"rule":"ask"`) {
-		t.Fatalf("unknown capability rule = %s, want ask", out)
-	}
-	if _, out := check(desktop.url, `{"actor":"coder","capability":"internet","untrusted_input":true,"private_data":true,"external_effect":true}`); !strings.Contains(out, `"rule":"ask"`) {
-		t.Fatalf("rule of two = %s, want ask", out)
-	}
-
-	// Piece 18: Voice (can: [read, send]) allowed to send, refused on exec/approve/settings; Hub outside=never.
-	if code, _ := check(desktop.url, `{"actor":"voice","actor_kind":"app","actor_can":["read","send"],"app_action":"send"}`); code != http.StatusOK {
-		t.Fatalf("voice send got %d, want 200", code)
-	}
-	if code, _ := check(desktop.url, `{"actor":"voice","actor_kind":"app","actor_can":["read","send"],"app_action":"exec"}`); code != http.StatusForbidden {
-		t.Fatalf("voice exec got %d, want 403", code)
-	}
-	if _, out := check(hubEnv.url, `{"actor":"pc-helper","capability":"outside"}`); !strings.Contains(out, `"rule":"never"`) {
-		t.Fatalf("hub outside = %s, want never", out)
-	}
-}
-
 // Piece 17 real-binary integration test: send an idempotent ACP envelope twice
 // to real `axon env`'s /v1/relay/send with the same msg_id and traceparent.
 func TestPiece17RelayThroughRealAxonBinary(t *testing.T) {

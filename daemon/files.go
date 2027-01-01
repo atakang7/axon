@@ -47,6 +47,9 @@ func (d *Daemon) handlePut(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "need path", http.StatusBadRequest)
 		return
 	}
+	if !d.may(w, r, canExec, outside, "write "+p) {
+		return
+	}
 	p = d.resolve(p)
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -77,6 +80,9 @@ func (d *Daemon) handleFetch(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "need path", http.StatusBadRequest)
 		return
 	}
+	if !d.may(w, r, canExec, outside, "read "+req.Path) {
+		return
+	}
 	f, err := os.Open(d.resolve(req.Path))
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusNotFound)
@@ -100,6 +106,9 @@ func (d *Daemon) handleMount(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || !strings.HasPrefix(strings.ReplaceAll(req.Share, `\`, "/"), "//") {
 		http.Error(w, "need share as //host/name", http.StatusBadRequest)
+		return
+	}
+	if !d.may(w, r, canExec, outside, "use the shared drive "+req.Share) {
 		return
 	}
 	d.mu.Lock()

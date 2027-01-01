@@ -8,10 +8,16 @@ import (
 	"github.com/atakang7/axon/v2/daemon/mirror"
 )
 
+// projectCopy is the question behind every step of working in a copied project.
+const projectCopy = "copy its project there and run commands in it"
+
 func (d *Daemon) handleMirrorManifest(w http.ResponseWriter, r *http.Request) {
 	root, err := mirror.Root(r.URL.Query().Get("ws"))
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if !d.may(w, r, canExec, outside, projectCopy) {
 		return
 	}
 	files, err := mirror.ScanTree(root)
@@ -30,6 +36,9 @@ func (d *Daemon) handleMirrorIn(w http.ResponseWriter, r *http.Request) {
 	root, err := mirror.Root(r.URL.Query().Get("ws"))
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if !d.may(w, r, canExec, outside, projectCopy) {
 		return
 	}
 	if err := os.MkdirAll(root, 0o755); err != nil {
@@ -56,6 +65,9 @@ func (d *Daemon) handleMirrorOut(w http.ResponseWriter, r *http.Request) {
 	root, err := mirror.Root(req.WS)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if !d.may(w, r, canExec, outside, projectCopy) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/x-tar")

@@ -17,6 +17,28 @@ func VoiceManifest() hub.Manifest {
 	}
 }
 
+// AppManifest is what one of axon's own windows may do before you change it.
+// A window axon does not know only reads.
+func AppManifest(name string) hub.Manifest {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "voice":
+		return VoiceManifest()
+	case "mobile":
+		return hub.Manifest{Kind: hub.KindApp, Name: "mobile", Can: []string{"read", "send", "approve", "settings"}}
+	}
+	return hub.Manifest{Kind: hub.KindApp, Name: name, Can: []string{"read"}}
+}
+
+// MachineManifest is what every machine starts with: the internet is open, its
+// own files, shell and agents ask.
+func MachineManifest(name string) hub.Manifest {
+	return hub.Manifest{
+		Kind:  hub.KindMachine,
+		Name:  name,
+		Rules: map[string]string{"internet": "free", "devices": "ask", "outside": "ask"},
+	}
+}
+
 // PCHelperManifest returns the standard manifest for the pc-helper agent that
 // performs desktop actions on behalf of Voice or Mobile with outside: ask.
 func PCHelperManifest() hub.Manifest {

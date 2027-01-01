@@ -40,7 +40,7 @@ func TestRelayIdempotentDeliveryReplayAndPermissionQuestion(t *testing.T) {
 			runs.Add(1)
 			gotTrace = env.Traceparent
 			srv.Emit(m.Name, env.Traceparent, acp.MethodUpdate, acp.Said(acp.UpdateAgent, "working..."))
-			ans, err := srv.Ask(ctx, m.Name, env.Traceparent, "q-1", acp.Question{
+			ans, _, err := srv.Ask(ctx, m.Name, env.Traceparent, "q-1", acp.Question{
 				SessionID: "s1",
 				Options:   []acp.Answer{{ID: "allow_once", Name: "Allow once", Kind: "allow_once"}},
 			})
@@ -105,20 +105,20 @@ func TestRelayIdempotentDeliveryReplayAndPermissionQuestion(t *testing.T) {
 		t.Fatalf("traceparent = %q, want %q", gotTrace, traceID)
 	}
 
-	// Wait for all 3 sequenced events (working..., Ask, done:allow_once).
+	// Wait for all 4 sequenced events (working..., Ask, answered, done:allow_once).
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		mu.Lock()
 		n := len(gotEvents)
 		mu.Unlock()
-		if n >= 3 {
+		if n >= 4 {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if len(gotEvents) < 3 {
-		t.Fatalf("expected 3 events (update, ask, update), got %d", len(gotEvents))
+	if len(gotEvents) < 4 {
+		t.Fatalf("expected 4 events (update, ask, answered, update), got %d", len(gotEvents))
 	}
 }

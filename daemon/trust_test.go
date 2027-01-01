@@ -12,6 +12,7 @@ import (
 
 	"github.com/atakang7/axon/v2/daemon/client"
 	"github.com/atakang7/axon/v2/daemon/node"
+	"github.com/atakang7/axon/v2/daemon/policy"
 	"github.com/atakang7/axon/v2/daemon/trust"
 )
 
@@ -49,6 +50,10 @@ func serveDaemon(t *testing.T, d *Daemon) (addr string) {
 	if d.Keys == nil {
 		d.Keys = keysOf(t, d.Name)
 	}
+	// What these tests do is allowed; who may do what has its own test.
+	rules := policy.MachineManifest(d.Name)
+	rules.Rules = map[string]string{outside: "free", devices: "free"}
+	d.gate.rules = &rules
 	return serveTLS(t, d.Keys, d.Handler())
 }
 

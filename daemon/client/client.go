@@ -6,6 +6,7 @@ package client
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -78,6 +79,10 @@ const CheckInHeader = "X-Axon-Env-Port"
 // through one of its own addresses does not list itself.
 const CheckInNameHeader = "X-Axon-Env-Name"
 
+// JobHeader names the job a call belongs to, so a yes for one job does not ask
+// again at its every step, and counts for no other job.
+const JobHeader = "X-Axon-Job"
+
 // ExecReq is the JSON request body for POST /exec on an environment daemon.
 type ExecReq struct {
 	Command   string `json:"command"`
@@ -113,8 +118,21 @@ type Envs struct {
 func (e *Envs) client() *http.Client {
 	if e.http == nil {
 		e.http = e.Keys.Client(0) // a long command may run for hours
+		e.http.Transport = jobRoad{rand.Text(), e.http.Transport}
 	}
 	return e.http
+}
+
+// jobRoad marks everything one agent session sends as one job.
+type jobRoad struct {
+	job  string
+	next http.RoundTripper
+}
+
+func (j jobRoad) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set(JobHeader, j.job)
+	return j.next.RoundTrip(r)
 }
 
 // Discover returns every daemon that answers: this machine's first, then the

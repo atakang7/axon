@@ -34,6 +34,15 @@ type Envelope struct {
 	Traceparent string          `json:"traceparent,omitempty"`
 	Method      string          `json:"method"`
 	Params      json.RawMessage `json:"params,omitempty"`
+	// From is who asked the machine that passed this on. That machine fills it
+	// in from the caller's key.
+	From *From `json:"from,omitempty"`
+}
+
+// From is an app or an agent on the machine an Envelope comes from.
+type From struct {
+	Kind string `json:"kind"`
+	Name string `json:"name"`
 }
 
 // Reply is the cached outcome of one Envelope.
@@ -70,6 +79,10 @@ type Server struct {
 	Manifests      func(agentName string) (hub.Manifest, error)
 	VerifyManifest func(agentName string, raw json.RawMessage) (hub.Manifest, error)
 	Handle         AgentHandler
+	// Caller names the app or agent behind r; nil when it is the machine itself.
+	Caller func(r *http.Request) *From
+	// MayAnswer names who answers a question, or refuses them.
+	MayAnswer func(r *http.Request) (string, error)
 	// Road carries this machine's key to the next daemon.
 	Road *http.Client
 
@@ -82,8 +95,22 @@ type Server struct {
 	events    []Event
 	subs      map[uint64]chan Event
 	subSeq    uint64
-	questions map[string]chan string
+	questions map[string]chan picked
 }
+
+type picked struct{ option, by string }
+
+// keepEvents and keepSeen bound what a daemon that runs for months remembers.
+const (
+	keepEvents = 2000
+	keepSeen   = 5000
+
+	// forwardWithin leaves the far machine time to ask its person.
+	forwardWithin = 3 * time.Minute
+)
+
+// MethodAnswered tells every window that a question is settled.
+const MethodAnswered = "_axon/answered"
 
 // SetStateFile enables durable MsgID deduplication across daemon restarts.
 func (s *Server) SetStateFile(path string) {
@@ -98,6 +125,19 @@ func (s *Server) SetStateFile(path string) {
 			}
 		}
 	}
+}
+
+func (s *Server) rememberLocked(id string, rep Reply) {
+	if len(s.seen) >= keepSeen {
+		// Any one goes: an envelope is only sent again within moments.
+		for old := range s.seen {
+			delete(s.seen, old)
+			if len(s.seen) < keepSeen*9/10 {
+				break
+			}
+		}
+	}
+	s.seen[id] = rep
 }
 
 func (s *Server) saveSeenLocked() {
@@ -119,7 +159,7 @@ func NewServer(manifests func(string) (hub.Manifest, error), handle AgentHandler
 		seen:      map[string]Reply{},
 		inFlight:  map[string]chan struct{}{},
 		subs:      map[uint64]chan Event{},
-		questions: map[string]chan string{},
+		questions: map[string]chan picked{},
 	}
 }
 
@@ -127,66 +167,77 @@ func NewServer(manifests func(string) (hub.Manifest, error), handle AgentHandler
 func (s *Server) Emit(agent, traceparent, method string, params any) Event {
 	raw, _ := json.Marshal(params)
 	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.emitLocked(Event{Agent: agent, Traceparent: traceparent, Method: method, Params: raw})
+}
+
+func (s *Server) emitLocked(ev Event) Event {
 	s.seq++
-	ev := Event{Seq: s.seq, Agent: agent, Traceparent: traceparent, Method: method, Params: raw}
+	ev.Seq = s.seq
 	s.events = append(s.events, ev)
+	if n := len(s.events); n > keepEvents {
+		s.events = append([]Event(nil), s.events[n-keepEvents/2:]...)
+	}
 	for _, ch := range s.subs {
 		select {
 		case ch <- ev:
 		default:
 		}
 	}
-	s.mu.Unlock()
 	return ev
 }
 
-// Ask sends a permission question to the calling daemon and waits for its answer
-// (surviving reconnects because the question stays in the replay log until answered).
-func (s *Server) Ask(ctx context.Context, agent, traceparent, questionID string, q acp.Question) (string, error) {
+// Ask puts a question to every window that listens and waits for the first
+// answer, and returns it with who gave it. The question stays in the replay
+// log, so a window that comes back later still sees it.
+func (s *Server) Ask(ctx context.Context, agent, traceparent, questionID string, q acp.Question) (option, by string, err error) {
 	raw, _ := json.Marshal(q)
-	ch := make(chan string, 1)
+	ch := make(chan picked, 1)
 	s.mu.Lock()
 	s.questions[questionID] = ch
-	s.seq++
-	ev := Event{
-		Seq:         s.seq,
-		Agent:       agent,
-		Traceparent: traceparent,
-		Method:      acp.MethodAsk,
-		QuestionID:  questionID,
-		Params:      raw,
-	}
-	s.events = append(s.events, ev)
-	for _, sub := range s.subs {
-		select {
-		case sub <- ev:
-		default:
-		}
-	}
+	s.emitLocked(Event{Agent: agent, Traceparent: traceparent, Method: acp.MethodAsk, QuestionID: questionID, Params: raw})
 	s.mu.Unlock()
 
+	var got picked
 	defer func() {
+		params, _ := json.Marshal(map[string]string{"option_id": got.option, "by": got.by})
 		s.mu.Lock()
 		delete(s.questions, questionID)
+		s.emitLocked(Event{Agent: agent, Traceparent: traceparent, Method: MethodAnswered, QuestionID: questionID, Params: params})
 		s.mu.Unlock()
 	}()
 
 	select {
-	case ans := <-ch:
-		return ans, nil
+	case got = <-ch:
+		return got.option, got.by, nil
 	case <-ctx.Done():
-		return "", ctx.Err()
+		return "", "", ctx.Err()
 	}
+}
+
+// Open lists the questions nobody answered yet.
+func (s *Server) Open() []Event {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	open := []Event{}
+	for _, ev := range s.events {
+		if ev.Method == acp.MethodAsk && s.questions[ev.QuestionID] != nil {
+			open = append(open, ev)
+		}
+	}
+	return open
 }
 
 // Handler exposes the relay HTTP endpoints:
 //   - POST /v1/relay/send
 //   - GET  /v1/relay/events?after=<seq>
+//   - GET  /v1/relay/questions
 //   - POST /v1/relay/answer
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/relay/send", s.handleSend)
 	mux.HandleFunc("GET /v1/relay/events", s.handleEvents)
+	mux.HandleFunc("GET /v1/relay/questions", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, s.Open()) })
 	mux.HandleFunc("POST /v1/relay/answer", s.handleAnswer)
 	return mux
 }
@@ -205,13 +256,18 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request) {
 	// If targeting another daemon, forward the envelope with the same MsgID.
 	if target := strings.TrimSpace(env.Target); target != "" {
 		u, err := url.Parse(target)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
+		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
 			http.Error(w, "invalid relay target URL", http.StatusBadRequest)
 			return
 		}
 		fwd := env
 		fwd.Target = ""
-		fwdCtx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+		if s.Caller != nil {
+			if from := s.Caller(r); from != nil {
+				fwd.From = from
+			}
+		}
+		fwdCtx, cancel := context.WithTimeout(r.Context(), forwardWithin)
 		defer cancel()
 		cl := &Client{BaseURL: u.Scheme + "://" + u.Host, HTTP: s.Road}
 		rep, err := cl.Send(fwdCtx, fwd)
@@ -296,7 +352,7 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.mu.Lock()
-	s.seen[env.MsgID] = rep
+	s.rememberLocked(env.MsgID, rep)
 	s.saveSeenLocked()
 	delete(s.inFlight, env.MsgID)
 	close(doneCh)
@@ -377,14 +433,25 @@ func (s *Server) handleAnswer(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid answer", http.StatusBadRequest)
 		return
 	}
+	by := ""
+	if s.MayAnswer != nil {
+		who, err := s.MayAnswer(r)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusForbidden)
+			return
+		}
+		by = who
+	}
 	s.mu.Lock()
 	ch := s.questions[a.QuestionID]
 	s.mu.Unlock()
-	if ch != nil {
-		select {
-		case ch <- a.OptionID:
-		default:
-		}
+	if ch == nil {
+		http.Error(w, "nobody waits for this answer any more", http.StatusGone)
+		return
+	}
+	select {
+	case ch <- picked{a.OptionID, by}:
+	default: // somebody was faster
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

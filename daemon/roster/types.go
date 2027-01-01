@@ -62,17 +62,3 @@ type VoiceCommand struct {
 	Approve   *bool       `json:"approve,omitempty"`    // for CmdDecide
 	Reply     string      `json:"reply,omitempty"`      // local path for async reply file
 }
-
-// SpawnRequest asks a local host or remote daemon to start a new headless
-// Axon agent.
-type SpawnRequest struct {
-	Machine     string `json:"machine,omitempty"`
-	Project     string `json:"project,omitempty"`
-	Cwd         string `json:"cwd,omitempty"`
-	Role        string `json:"role,omitempty"`
-	Model       string `json:"model,omitempty"`
-	Mode        string `json:"mode,omitempty"`         // "default" | "agile"
-	Fresh       bool   `json:"fresh,omitempty"`        // true -> start a brand-new session (-new)
-	NoReasoning bool   `json:"no_reasoning,omitempty"` // true -> disable reasoning tokens (-no-reasoning)
-	Prompt      string `json:"prompt,omitempty"`
-}

@@ -6,10 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"os"
-	"os/exec"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -144,6 +141,9 @@ func (d *Daemon) handleAgentCmd(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "agent has no live ACP process", http.StatusBadGateway)
 		return
 	}
+	if !d.may(w, r, canSend, devices, "send a message to "+card.ID) {
+		return
+	}
 	sockPath, err := acp.DoorPath(card.PID)
 	if err != nil {
 		http.Error(w, "agent ACP door unavailable: "+err.Error(), http.StatusBadGateway)
@@ -224,65 +224,4 @@ func (d *Daemon) handleAgentCmd(w http.ResponseWriter, r *http.Request) {
 	reply := replyBuf.String()
 	replyMu.Unlock()
 	writeJSON(w, map[string]string{"status": "ok", "agent": card.ID, "reply": reply})
-}
-
-func (d *Daemon) handleAgentSpawn(w http.ResponseWriter, r *http.Request) {
-	var req roster.SpawnRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "invalid spawn JSON", http.StatusBadRequest)
-		return
-	}
-	dir := req.Cwd
-	if dir == "" {
-		dir = d.Folder
-	}
-	if req.Project != "" && dir != "" && !filepath.IsAbs(req.Project) {
-		cand := filepath.Join(dir, req.Project)
-		if st, err := os.Stat(cand); err == nil && st.IsDir() {
-			dir = cand
-		}
-	}
-	exe, err := os.Executable()
-	if err != nil || exe == "" {
-		exe = "axon"
-	}
-	args := []string{"-worker"}
-	if req.Fresh {
-		args = append(args, "-new")
-	}
-	if req.NoReasoning {
-		args = append(args, "-no-reasoning")
-	}
-	if strings.TrimSpace(req.Mode) != "" {
-		args = append(args, "-mode", strings.TrimSpace(req.Mode))
-	}
-	if strings.TrimSpace(req.Prompt) != "" {
-		args = append(args, "-prompt", req.Prompt)
-	}
-	cmd := exec.Command(exe, args...)
-	cmd.Dir = dir
-	// Its work is not part of the job that once started this daemon.
-	cmd.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, "TRACEPARENT=") })
-	if m := strings.TrimSpace(req.Model); m != "" && !strings.EqualFold(m, "default") && !strings.EqualFold(m, "auto") && !strings.EqualFold(m, "none") {
-		cmd.Env = append(cmd.Env, "AXON_MODEL="+m)
-	}
-	if err := cmd.Start(); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	go func() { _ = cmd.Wait() }() // or it stays in the process list after it ends
-	card := roster.AgentCard{
-		PID:       cmd.Process.Pid,
-		Name:      req.Project,
-		Machine:   d.Name,
-		Surface:   "headless",
-		Project:   filepath.Base(dir),
-		Cwd:       dir,
-		Role:      req.Role,
-		Model:     req.Model,
-		State:     "working",
-		Busy:      true,
-		StartedAt: time.Now(),
-	}
-	writeJSON(w, card)
 }

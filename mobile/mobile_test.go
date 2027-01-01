@@ -70,7 +70,7 @@ func TestMobilePWAStartJobAnswerQuestionAndRevokeLostPhone(t *testing.T) {
 	// 3. Mobile CAN answer a permission question over ACP relay.
 	ansCh := make(chan string, 1)
 	go func() {
-		ans, _ := rel.Ask(context.Background(), "coder", "", "q-mobile", acp.Question{SessionID: "s1"})
+		ans, _, _ := rel.Ask(context.Background(), "coder", "", "q-mobile", acp.Question{SessionID: "s1"})
 		ansCh <- ans
 	}()
 	// Give Ask a moment to register q-mobile, then answer from Mobile.
@@ -79,6 +79,18 @@ func TestMobilePWAStartJobAnswerQuestionAndRevokeLostPhone(t *testing.T) {
 		req, _ = http.NewRequest(http.MethodPost, srv.URL+"/v1/relay/answer", bytes.NewReader(ansBody))
 		req.Header.Set("X-Member", owner.Key())
 		resp, err = http.DefaultClient.Do(req)
+		if err == nil && resp.StatusCode == http.StatusGone { // not asked yet, or just answered
+			resp.Body.Close()
+			select {
+			case got := <-ansCh:
+				if got != "allow_once" {
+					t.Fatalf("got answer %q, want allow_once", got)
+				}
+				goto answered
+			default:
+			}
+			continue
+		}
 		if err != nil || resp.StatusCode != http.StatusNoContent {
 			t.Fatalf("mobile answer: status=%d err=%v", resp.StatusCode, err)
 		}

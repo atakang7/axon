@@ -1,10 +1,12 @@
 package control
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -52,6 +54,18 @@ func Handler(cp ControlPlane) http.Handler {
 		streamEvents(w, r, cp)
 	})
 	return mux
+}
+
+// OnlyReads says r asks about agents and changes none of them. It leaves the
+// body as it was.
+func OnlyReads(r *http.Request) bool {
+	body, err := io.ReadAll(r.Body)
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	var req rpcRequest
+	if err != nil || json.Unmarshal(body, &req) != nil {
+		return false
+	}
+	return req.Method == acp.MethodInitialize || req.Method == acp.MethodList || req.Method == "_axon/get"
 }
 
 func handleACP(w http.ResponseWriter, r *http.Request, cp ControlPlane) {

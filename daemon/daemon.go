@@ -64,13 +64,16 @@ type Daemon struct {
 	// HubDir, when set, is the Hub state directory used to verify signed
 	// manifests and look up authoritative app/agent capabilities.
 	HubDir string
-	// PolicyTrace, when set, appends JSONL policy decision records to this file.
+	// PolicyTrace is where every decision is written; decisions.jsonl in
+	// StateDir when empty.
 	PolicyTrace string
 	// StateDir, when set, persists durable daemon state (such as relay dedup).
 	StateDir string
 	// Keys is this machine's key and the machines it approved. Every caller must
 	// show one of them; where it calls from does not count.
 	Keys *trust.Keys
+
+	gate gate
 
 	mu     sync.Mutex
 	mount  string
@@ -178,7 +181,6 @@ func (d *Daemon) Handler() http.Handler {
 	mux.HandleFunc("POST /mirror/out", d.auth(d.handleMirrorOut))
 	mux.HandleFunc("GET /agents", d.auth(d.handleAgentsList))
 	mux.HandleFunc("POST /agents/register", d.auth(d.handleAgentRegister))
-	mux.HandleFunc("POST /agents/spawn", d.auth(d.handleAgentSpawn))
 	mux.HandleFunc("POST /agents/{id}/cmd", d.auth(d.handleAgentCmd))
 	mux.HandleFunc("DELETE /agents/{id}", d.auth(d.handleAgentDelete))
 	cp := d.Control
@@ -188,7 +190,7 @@ func (d *Daemon) Handler() http.Handler {
 	}
 	cpHandler := control.Handler(cp)
 	if d.Timers != nil {
-		mux.HandleFunc("/v1/timers", d.auth(d.Timers.ServeHTTP))
+		mux.HandleFunc("/v1/timers", d.auth(d.messages("keep a timer", d.Timers.ServeHTTP)))
 	}
 	rel := d.Relay
 	if rel == nil {
@@ -204,11 +206,17 @@ func (d *Daemon) Handler() http.Handler {
 					if err := json.Unmarshal(env.Params, &p); err != nil || strings.TrimSpace(p.Command) == "" {
 						return nil, errors.New("relay exec: command is required")
 					}
+					if err := d.decide(ctx, sender(ctx, env), env.MsgID, canExec, outside, "run `"+p.Command+"`"); err != nil {
+						return nil, err
+					}
 					out, code, err := d.runShell(ctx, p.Command)
 					if err != nil {
 						return nil, err
 					}
 					return map[string]any{"agent": m.Name, "output": out, "exit": code}, nil
+				}
+				if err := d.decide(ctx, sender(ctx, env), env.MsgID, canSend, devices, "send a message to "+m.Name); err != nil {
+					return nil, err
 				}
 				return map[string]any{"agent": m.Name, "method": env.Method, "traceparent": env.Traceparent}, nil
 			},
@@ -242,19 +250,54 @@ func (d *Daemon) Handler() http.Handler {
 				return m, nil
 			}
 		}
-		rel.Road = d.Keys.Client(10 * time.Second)
+		rel.Road = d.Keys.Client(0)
 		d.Relay = rel
+	}
+	rel.MayAnswer = d.mayAnswer
+	rel.Caller = func(r *http.Request) *relay.From {
+		if who := caller(r.Context()); who.Kind != node.Machine {
+			return &relay.From{Kind: who.Kind, Name: who.Subject}
+		}
+		return nil
 	}
 	relHandler := rel.Handler()
 	mux.HandleFunc("/v1/relay/", d.auth(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && !d.may(w, r, canRead, devices, "follow its agents") {
+			return
+		}
 		relHandler.ServeHTTP(w, r)
 	}))
-	mux.HandleFunc("POST /v1/policy/check", d.auth(d.handlePolicyCheck))
-	mux.HandleFunc("POST /v1/policy/execute", d.auth(d.handlePolicyExecute))
-	mux.HandleFunc("/v1/", d.auth(func(w http.ResponseWriter, r *http.Request) {
-		cpHandler.ServeHTTP(w, r)
-	}))
+	mux.HandleFunc("GET /v1/rules", d.auth(d.handleRules))
+	mux.HandleFunc("POST /v1/rules", d.auth(d.handleRules))
+	mux.HandleFunc("/v1/", d.auth(d.messages("talk to its agents", cpHandler.ServeHTTP)))
 	return mux
+}
+
+// sender is who an envelope really comes from. A machine you let in says which
+// of its apps or agents asked; nobody else is believed.
+func sender(ctx context.Context, env relay.Envelope) node.PeerIdentity {
+	who := caller(ctx)
+	if who.Kind == node.Machine && env.From != nil && env.From.Kind != node.Machine {
+		who.Kind, who.Subject, who.Local = env.From.Kind, env.From.Name, false
+	}
+	return who
+}
+
+// messages lets reading through and asks about the rest: what a window or an
+// agent sends to the agents here.
+func (d *Daemon) messages(what string, h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		can := canSend
+		if r.Method == http.MethodGet {
+			can = canRead
+		}
+		if r.Method == http.MethodPost && r.URL.Path == control.ACPPath && control.OnlyReads(r) {
+			can = canRead
+		}
+		if d.may(w, r, can, devices, what) {
+			h(w, r)
+		}
+	}
 }
 
 type callerKey struct{}
@@ -307,6 +350,9 @@ func (d *Daemon) handleExec(w http.ResponseWriter, r *http.Request) {
 	var req client.ExecReq
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.Command) == "" {
 		http.Error(w, "need command", http.StatusBadRequest)
+		return
+	}
+	if !d.may(w, r, canExec, outside, "run `"+req.Command+"`") {
 		return
 	}
 	dir := d.workFolder()

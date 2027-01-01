@@ -297,80 +297,6 @@ func TestStrict_15_Hub_RevokeRejectsOfflineCacheAndEncryptedBackup(t *testing.T)
 	}
 }
 
-// 16 Permission: a real action marked "ask" waits for an answer and runs only
-// after yes. A "never" action is refused. Both show up in the trace.
-func TestStrict_16_Permission_AskWaitsNeverRefusedAndTraced(t *testing.T) {
-	traceFile := filepath.Join(t.TempDir(), "policy-trace.jsonl")
-	d := startAxonEnvWithEnv(t, "perm-pc", t.TempDir(), []string{"AXON_POLICY_TRACE=" + traceFile})
-
-	// 1. Start a real "ask" action (devices) in the background: it MUST wait until answered.
-	type respRes struct {
-		code int
-		body string
-		err  error
-	}
-	askDone := make(chan respRes, 1)
-	go func() {
-		resp, err := daemonRoad(t).Post(d.url+"/v1/policy/execute", "application/json",
-			strings.NewReader(`{"question_id":"q-ask-1","actor":"coder","capability":"devices","action":"run on phone","command":"echo ran_after_yes"}`))
-		if err != nil {
-			askDone <- respRes{err: err}
-			return
-		}
-		b, _ := io.ReadAll(resp.Body)
-		resp.Body.Close()
-		askDone <- respRes{code: resp.StatusCode, body: string(b)}
-	}()
-
-	// Must still be waiting after 250ms (has NOT run without a yes!).
-	select {
-	case r := <-askDone:
-		t.Fatalf("ask action finished before receiving an answer: code=%d body=%q err=%v", r.code, r.body, r.err)
-	case <-time.After(250 * time.Millisecond):
-	}
-
-	// Send "yes" (allow_once) via /v1/relay/answer -> NOW it runs!
-	ansResp, err := daemonRoad(t).Post(d.url+"/v1/relay/answer", "application/json",
-		strings.NewReader(`{"question_id":"q-ask-1","option_id":"allow_once"}`))
-	if err != nil || ansResp.StatusCode >= 300 {
-		t.Fatalf("relay answer failed: err=%v", err)
-	}
-	ansResp.Body.Close()
-
-	select {
-	case r := <-askDone:
-		if r.err != nil || r.code != http.StatusOK || !strings.Contains(r.body, "ran_after_yes") {
-			t.Fatalf("ask action after yes: code=%d body=%q err=%v", r.code, r.body, r.err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("ask action did not complete after receiving yes")
-	}
-
-	// 2. A "never" action on a Hub daemon is immediately refused.
-	hubTrace := filepath.Join(t.TempDir(), "hub-trace.jsonl")
-	hubD := startAxonEnvWithEnv(t, "perm-hub", t.TempDir(), []string{"AXON_POLICY_TRACE=" + hubTrace}, "-hub")
-	resp, err := daemonRoad(t).Post(hubD.url+"/v1/policy/execute", "application/json",
-		strings.NewReader(`{"question_id":"q-never-1","actor":"pc-helper","capability":"outside","action":"escape","command":"echo should_not_run"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	b, _ := io.ReadAll(resp.Body)
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusForbidden || strings.Contains(string(b), "should_not_run") {
-		t.Fatalf("never action got %d %q, want 403 without running", resp.StatusCode, b)
-	}
-
-	// 3. Both decisions MUST appear in their traces.
-	t1, err := os.ReadFile(traceFile)
-	if err != nil || !strings.Contains(string(t1), `"capability":"devices"`) || !strings.Contains(string(t1), `"allowed":true`) {
-		t.Fatalf("ask decision missing from trace (%v): %s", err, t1)
-	}
-	t2, err := os.ReadFile(hubTrace)
-	if err != nil || !strings.Contains(string(t2), `"capability":"outside"`) || !strings.Contains(string(t2), `"allowed":false`) {
-		t.Fatalf("never decision missing from trace (%v): %s", err, t2)
-	}
-}
-
 // 17 Relay: two daemons on two ports. A command sent to A runs on B exactly
 // once, including after B restarts. A manifest that isn't signed is rejected.
 func TestStrict_17_Relay_TwoDaemonsRestartDedupAndSignedManifest(t *testing.T) {
@@ -438,6 +364,13 @@ func TestStrict_17_Relay_TwoDaemonsRestartDedupAndSignedManifest(t *testing.T) {
 
 	dA := startAxonEnvWithEnv(t, "daemon-a", t.TempDir(), nil)
 
+	// B's owner lets A in once; it is remembered over B's restart below.
+	yes, err := bKeys.Client(10*time.Second).Post("https://"+bAddr+"/v1/rules", "application/json", strings.NewReader(`{"door":"outside","who":"daemon-a","rule":"free"}`))
+	if err != nil || yes.StatusCode != http.StatusOK {
+		t.Fatalf("letting A in: %v", err)
+	}
+	yes.Body.Close()
+
 	// 1. Send a command to A targeting B with a signed manifest -> runs on B once.
 	appendCmd := `echo tick >> "` + counterFile + `"`
 	var signedManifest json.RawMessage = []byte(signedOut)
@@ -491,28 +424,6 @@ func TestStrict_17_Relay_TwoDaemonsRestartDedupAndSignedManifest(t *testing.T) {
 		if resp.StatusCode == http.StatusOK && !strings.Contains(strings.ToLower(string(b)), "signature") {
 			t.Fatalf("unsigned manifest was accepted: HTTP %d %s", resp.StatusCode, b)
 		}
-	}
-}
-
-// 18 Voice: Voice trying to exec is refused by the daemon, even if the request
-// claims exec rights.
-func TestStrict_18_Voice_ExecRefusedEvenWhenClaimingExecRights(t *testing.T) {
-	hubDir := t.TempDir()
-	_, _ = runAxonCLI(t, "hub", "bootstrap", "-dir", hubDir, "machine", "owner", "approve")
-	_, _ = runAxonCLI(t, "hub", "join", "-dir", hubDir, "-approve-by", "machine:owner", "app", "voice", "read", "send")
-
-	d := startAxonEnvWithEnv(t, "voice-pc", t.TempDir(), nil, "-hub-dir", hubDir)
-
-	// Request claims actor_can includes "exec", but daemon MUST look up Voice's real Hub manifest and refuse!
-	resp, err := daemonRoad(t).Post(d.url+"/v1/policy/check", "application/json",
-		strings.NewReader(`{"actor":"voice","actor_kind":"app","actor_can":["read","send","exec"],"app_action":"exec"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	b, _ := io.ReadAll(resp.Body)
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("voice claiming exec rights got HTTP %d (%s), want 403", resp.StatusCode, b)
 	}
 }
 

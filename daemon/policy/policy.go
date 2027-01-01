@@ -105,6 +105,9 @@ func (e *Engine) EffectiveRule(actor hub.Manifest, req Request) (Rule, string) {
 
 	// Machine has the last word.
 	mRule := parseRule(e.Machine.Rules[capName])
+	if own, ok := e.Machine.Rules[RuleKey(capName, req.Actor)]; ok && mRule != Never {
+		mRule = parseRule(own)
+	}
 	if mRule == Never {
 		return Never, "machine forbids " + capName
 	}
@@ -195,7 +198,7 @@ func (e *Engine) Evaluate(ctx context.Context, actor hub.Manifest, req Request) 
 	approver, ans, askErr := e.AskUser(ctx, q)
 	if askErr != nil || ans == "" || ans == AnswerNo {
 		record(false, "no or no answer")
-		return false, nil, fmt.Errorf("%w: refused or timed out", ErrDenied)
+		return false, nil, fmt.Errorf("%w: you said no, or did not answer in time", ErrDenied)
 	}
 	// An agent can NEVER answer its own question or another agent's question.
 	if approver.Kind == hub.KindAgent || !approver.HasCapability("approve") {
@@ -212,6 +215,16 @@ func (e *Engine) Evaluate(ctx context.Context, actor hub.Manifest, req Request) 
 	}
 	record(true, "approved ("+string(ans)+") by "+approver.Name)
 	return true, p, nil
+}
+
+// RuleKey is the name a rule is written under: for everyone, or for one caller,
+// which then wins over the one for everyone unless that says never.
+func RuleKey(capability, who string) string {
+	key := strings.ToLower(strings.TrimSpace(capability))
+	if who = strings.ToLower(strings.TrimSpace(who)); who != "" {
+		key += " for " + who
+	}
+	return key
 }
 
 func parseRule(s string) Rule {
