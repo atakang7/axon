@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b0d10">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="/manifest.webmanifest">
+<title>Axon Mobile</title>
+<style>
+:root{--bg:#0b0d10;--card:#141820;--line:#232a36;--fg:#edf2f7;--dim:#8b95a5;--ok:#22c55e;--warn:#f59e0b;--bad:#ef4444;--acc:#6366f1}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+header{position:sticky;top:0;z-index:10;background:rgba(11,13,16,.9);backdrop-filter:blur(12px);border-bottom:1px solid var(--line);padding:12px 16px;display:flex;align-items:center;justify-content:space-between}
+h1{margin:0;font-size:17px;font-weight:600;letter-spacing:-.01em}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--ok);display:inline-block;margin-right:8px}
+nav{display:flex;gap:6px;padding:10px 16px;border-bottom:1px solid var(--line)}
+nav button{flex:1;padding:9px 0;border:0;border-radius:10px;background:var(--card);color:var(--dim);font:600 13px/1 inherit;cursor:pointer}
+nav button.on{background:var(--acc);color:#fff}
+main{padding:14px 16px 96px;max-width:640px;margin:0 auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:10px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.dim{color:var(--dim);font-size:13px}
+.btns{display:flex;gap:8px;margin-top:10px}
+button.act{flex:1;padding:10px 12px;border:0;border-radius:10px;font:600 14px/1 inherit;color:#fff;cursor:pointer}
+.once{background:var(--ok)}.always{background:var(--acc)}.no{background:var(--bad)}.ghost{background:#232a36;color:var(--fg)}
+form.composer{position:fixed;bottom:0;left:0;right:0;padding:10px 14px calc(10px + env(safe-area-inset-bottom));background:rgba(11,13,16,.95);border-top:1px solid var(--line);display:flex;gap:8px;max-width:640px;margin:0 auto}
+input{flex:1;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:11px 14px;color:var(--fg);font:15px/1.2 inherit}
+</style>
+</head>
+<body>
+<header><h1><span class="dot" id="dot"></span>Axon Mobile</h1><span class="dim" id="stat">Live</span></header>
+<nav>
+  <button class="on" data-tab="agents">Agents</button>
+  <button data-tab="asks">Questions</button>
+  <button data-tab="members">Members</button>
+</nav>
+<main id="view"></main>
+<form class="composer" id="askForm">
+  <input id="prompt" placeholder="Start a job on any machine..." autocomplete="off">
+  <button class="act always" style="flex:0 0 auto;padding:0 16px" type="submit">Send</button>
+</form>
+<script>
+let tab="agents",seq=0,asks=[];
+const view=document.getElementById("view"),stat=document.getElementById("stat");
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{
+  document.querySelectorAll("nav button").forEach(x=>x.classList.remove("on"));
+  b.classList.add("on");tab=b.dataset.tab;render();
+});
+async function acp(method,params={}){
+  const r=await fetch("/v1/acp",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:Date.now(),method,params})});
+  const j=await r.json();if(j.error)throw new Error(j.error.message);return j.result;
+}
+async function render(){
+  if(tab==="agents"){
+    try{
+      const res=await acp("session/list");
+      const list=res?._meta?.axon?.agents||[];
+      view.innerHTML=list.length?list.map(a=>`<div class="card"><div class="row"><strong>${esc(a.name||a.id)}</strong><span class="dim">${esc(a.status)}</span></div><div class="dim">${esc(a.last_summary||a.current_step||a.cwd||"")}</div></div>`).join(""):`<div class="card dim">No active agents. Send a job below.</div>`;
+    }catch(e){view.innerHTML=`<div class="card dim">${esc(e.message)}</div>`;}
+  }else if(tab==="asks"){
+    view.innerHTML=asks.length?asks.map(q=>`<div class="card"><strong>${esc(q.agent||"Agent")} asks</strong><div class="dim" style="margin-top:4px">${esc(q.title||q.question_id)}</div><div class="btns"><button class="act once" onclick="ans('${q.question_id}','allow_once')">Once</button><button class="act always" onclick="ans('${q.question_id}','allow_always')">Always</button><button class="act no" onclick="ans('${q.question_id}','reject_once')">No</button></div></div>`).join(""):`<div class="card dim">No pending permission questions.</div>`;
+  }else{
+    try{
+      const r=await fetch("/v1/hub/members");const list=await r.json();
+      view.innerHTML=list.length?list.map(m=>`<div class="card"><div class="row"><strong>${esc(m.kind)}:${esc(m.name)}</strong><span class="dim">v${m.version}</span></div><div class="dim">${esc((m.can||[]).join(", "))}</div><div class="btns"><button class="act no" onclick="revoke('${esc(m.kind+":"+m.name)}')">Revoke</button></div></div>`).join(""):`<div class="card dim">No members registered.</div>`;
+    }catch(e){view.innerHTML=`<div class="card dim">${esc(e.message)}</div>`;}
+  }
+}
+window.ans=async(id,opt)=>{
+  await fetch("/v1/relay/answer",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({question_id:id,option_id:opt})});
+  asks=asks.filter(x=>x.question_id!==id);render();
+};
+window.revoke=async(key)=>{
+  if(!confirm("Revoke "+key+"?"))return;
+  await fetch("/v1/hub/members/"+encodeURIComponent(key),{method:"DELETE"});render();
+};
+document.getElementById("askForm").onsubmit=async(e)=>{
+  e.preventDefault();const inp=document.getElementById("prompt");const text=inp.value.trim();if(!text)return;
+  inp.value="";stat.textContent="Sending...";
+  try{await acp("session/new",{cwd:"",mcpServers:[],_meta:{axon:{spec:{name:"mobile-job",initial_prompt:text}}}});stat.textContent="Started";render();}
+  catch(err){stat.textContent=err.message;}
+};
+function listen(){
+  const es=new EventSource("/v1/relay/events?after="+seq);
+  es.onmessage=(e)=>{try{const ev=JSON.parse(e.data);seq=Math.max(seq,ev.seq||0);if(ev.method==="session/request_permission"){asks.push({question_id:ev.question_id,agent:ev.agent,title:ev.params?.toolCall?.title||"Permission requested"});render();}}catch{}};
+  es.onerror=()=>{es.close();setTimeout(listen,2000);};
+}
+function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));}
+if("serviceWorker"in navigator)navigator.serviceWorker.register("/sw.js").catch(()=>{});
+render();listen();
+</script>
+</body>
+</html>

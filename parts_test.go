@@ -17,7 +17,7 @@ import (
 const module = "github.com/atakang7/axon/v2/"
 
 // windows are what a person can close while the agent keeps working.
-var windows = []string{"terminal", "voice", "extension", "chrome-extension"}
+var windows = []string{"terminal", "voice", "extension", "chrome-extension", "mobile"}
 
 // parts is every folder with Go code and what it may know of the others.
 var parts = map[string][]string{
@@ -30,6 +30,7 @@ var parts = map[string][]string{
 	"terminal":  {"acp", "coder", "runtime", "daemon", "internal"},
 	"extension": {"coder", "runtime", "internal"},
 	"voice":     {"acp", "runtime", "plug", "daemon", "internal"},
+	"mobile":    {"acp", "daemon", "internal"},
 }
 
 // notParts hold no part of Axon: programs put the parts together, and the bench
@@ -104,7 +105,7 @@ func TestEachWindowStandsAlone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, window := range []string{"terminal", "voice", "extension"} {
+	for _, window := range []string{"terminal", "voice", "extension", "mobile"} {
 		t.Run(window, func(t *testing.T) {
 			t.Parallel()
 			gone := map[string]string{}

@@ -20,12 +20,15 @@ type ACPDriver struct {
 	RunnerKind  string
 	RunnerLabel string
 	DefaultBin  string
+	DefaultPkg  string // optional npm package auto-launched via npx -y when DefaultBin is absent
 	Bin         string
 	BaseFolder  string
 	ExtraArgs   []string
 }
 
-// NewClaudeDriver drives Claude Code through its ACP adapter (claude-code-acp).
+// NewClaudeDriver drives Claude Code through its ACP adapter (claude-code-acp),
+// automatically falling back to `npx -y @zed-industries/claude-code-acp` if
+// the adapter binary is not yet installed in PATH.
 func NewClaudeDriver(baseFolder string) *ACPDriver {
 	var extra []string
 	if raw := strings.TrimSpace(os.Getenv("AXON_CLAUDE_ARGS")); raw != "" {
@@ -35,13 +38,16 @@ func NewClaudeDriver(baseFolder string) *ACPDriver {
 		RunnerKind:  "claude",
 		RunnerLabel: "Claude Code",
 		DefaultBin:  "claude-code-acp",
+		DefaultPkg:  "@zed-industries/claude-code-acp",
 		Bin:         strings.TrimSpace(os.Getenv("AXON_CLAUDE_ACP_BIN")),
 		BaseFolder:  baseFolder,
 		ExtraArgs:   extra,
 	}
 }
 
-// NewCodexDriver drives OpenAI Codex through its ACP adapter (codex-acp).
+// NewCodexDriver drives OpenAI Codex through its ACP adapter (codex-acp),
+// automatically falling back to `npx -y @zed-industries/codex-acp` if
+// the adapter binary is not yet installed in PATH.
 func NewCodexDriver(baseFolder string) *ACPDriver {
 	var extra []string
 	if raw := strings.TrimSpace(os.Getenv("AXON_CODEX_ARGS")); raw != "" {
@@ -51,6 +57,7 @@ func NewCodexDriver(baseFolder string) *ACPDriver {
 		RunnerKind:  "codex",
 		RunnerLabel: "Codex",
 		DefaultBin:  "codex-acp",
+		DefaultPkg:  "@zed-industries/codex-acp",
 		Bin:         strings.TrimSpace(os.Getenv("AXON_CODEX_ACP_BIN")),
 		BaseFolder:  baseFolder,
 		ExtraArgs:   extra,
@@ -59,39 +66,52 @@ func NewCodexDriver(baseFolder string) *ACPDriver {
 
 func (d *ACPDriver) Kind() string { return d.RunnerKind }
 
-func (d *ACPDriver) resolveBin() (string, error) {
+func (d *ACPDriver) resolveCommand() (string, []string, error) {
 	if d.Bin != "" {
-		return d.Bin, nil
+		return d.Bin, append([]string(nil), d.ExtraArgs...), nil
 	}
-	return exec.LookPath(d.DefaultBin)
+	if bin, err := exec.LookPath(d.DefaultBin); err == nil {
+		return bin, append([]string(nil), d.ExtraArgs...), nil
+	}
+	if d.DefaultPkg != "" {
+		if npx, err := exec.LookPath("npx"); err == nil {
+			args := append([]string{"-y", d.DefaultPkg}, d.ExtraArgs...)
+			return npx, args, nil
+		}
+	}
+	return "", nil, fmt.Errorf("%s not in PATH (and npx unavailable for auto-setup)", d.DefaultBin)
 }
 
 func (d *ACPDriver) Info() RunnerInfo {
-	bin, err := d.resolveBin()
+	bin, args, err := d.resolveCommand()
 	if err != nil {
 		return RunnerInfo{
 			Kind:      d.RunnerKind,
 			Label:     d.RunnerLabel,
 			Available: false,
-			Detail:    d.DefaultBin + " not in PATH",
+			Detail:    err.Error(),
 		}
+	}
+	detail := bin
+	if len(args) > 0 {
+		detail += " " + strings.Join(args, " ")
 	}
 	return RunnerInfo{
 		Kind:      d.RunnerKind,
 		Label:     d.RunnerLabel,
 		Available: true,
-		Detail:    bin,
+		Detail:    detail,
 	}
 }
 
 func (d *ACPDriver) Open(ctx context.Context, spec control.SpawnSpec, sessionID string) (control.WorkerHandle, error) {
-	bin, err := d.resolveBin()
+	bin, args, err := d.resolveCommand()
 	if err != nil {
 		return nil, fmt.Errorf("%s runner unavailable: %w", d.RunnerKind, err)
 	}
 	cwd := WorkDir(d.BaseFolder, spec)
 	h := &acpHandle{kind: d.RunnerKind}
-	agent, pid, err := acp.Start(ctx, cwd, bin, d.ExtraArgs, nil, acp.Window{
+	agent, pid, err := acp.Start(ctx, cwd, bin, args, nil, acp.Window{
 		Info:   acp.Info{Name: "axon-daemon"},
 		Update: h.onUpdate,
 		Ask:    autoApprove,

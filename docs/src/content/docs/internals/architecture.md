@@ -18,6 +18,7 @@ Every part is one folder. An arrow in this table goes one way only, and
 | `terminal/` | Axon Terminal | `acp`, `coder`, `runtime`, `daemon`, `internal` |
 | `extension/` | Axon Web Embed and the VS Code extension | `coder`, `runtime`, `internal` |
 | `voice/` | Axon Voice, with its own tools in `voice/tools/` | `acp`, `runtime`, `plug`, `daemon`, `internal` |
+| `mobile/` | Axon Mobile, cross-platform PWA controlling window | `acp`, `daemon`, `internal` |
 | `chrome-extension/` | Axon Chrome Tools | |
 | `internal/` | small helpers that know no part | |
 | `bench/` | Axon Bench | |

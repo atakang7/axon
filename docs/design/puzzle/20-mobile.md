@@ -45,3 +45,8 @@ The Hub, the runtime and the other windows.
 ## Before you start
 
 The owner chooses which phone system comes first, and what it should feel like. Ask.
+
+## Learned
+
+- Built `mobile/` as a zero-framework, <6 KB embedded cross-platform PWA (Android & iOS) with manifest `can: [read, send, approve, settings]`, speaking ACP over `/v1/acp`, receiving permission questions over `/v1/relay/events`, and managing/revoking Hub members via `/v1/hub/members`.
+- `daemon/runner/acp.go` also auto-falls back to `npx -y @zed-industries/claude-code-acp` / `npx -y @zed-industries/codex-acp` so ACP adapters set up automatically on demand with no manual machine install.
