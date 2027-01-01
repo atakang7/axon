@@ -36,9 +36,9 @@ func Manifest() hub.Manifest {
 
 // Options wires Axon Mobile to the daemon's ACP control plane, Hub, and Relay.
 type Options struct {
-	Control  control.ControlPlane
-	Hub      *hub.Hub
-	Relay    *relay.Server
+	Control control.ControlPlane
+	Hub     *hub.Hub
+	Relay   *relay.Server
 	// Caller returns the authenticated member manifest for the current request
 	// (defaults to Manifest() when nil, for local tests).
 	Caller func(r *http.Request) (hub.Manifest, error)

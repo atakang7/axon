@@ -127,8 +127,8 @@ func (s *Session) Path() string { return s.name }
 
 // Reset starts the session over in the same place.
 func (s *Session) Reset() {
-	cwd, inMemory := s.Cwd, s.store == nil
-	*s = Session{ID: fmt.Sprintf("%d", time.Now().UnixNano()), StartedAt: time.Now(), store: s.store, name: s.name}
+	cwd, inMemory, runner := s.Cwd, s.store == nil, s.runner
+	*s = Session{ID: fmt.Sprintf("%d", time.Now().UnixNano()), StartedAt: time.Now(), store: s.store, name: s.name, runner: runner}
 	if inMemory {
 		s.Cwd = cwd
 	}

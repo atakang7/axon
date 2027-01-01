@@ -18,6 +18,7 @@ import (
 	"github.com/atakang7/axon/v2/daemon"
 	"github.com/atakang7/axon/v2/daemon/client"
 	"github.com/atakang7/axon/v2/daemon/control"
+	"github.com/atakang7/axon/v2/daemon/trust"
 	"github.com/atakang7/axon/v2/internal/autostart"
 	"github.com/atakang7/axon/v2/internal/datadir"
 	"github.com/atakang7/axon/v2/internal/proctree"
@@ -109,7 +110,28 @@ func serve(opts envFlags, h Hooks) error {
 		Token:    env("AXON_ENVD_TOKEN"),
 		Control:  mgr,
 		Desktop:  h.Desktop,
+		IsHub:    opts.isHub,
 		PIDAlive: proctree.PIDAlive,
+	}
+	if opts.mtls {
+		keyDir := opts.keyDir
+		if keyDir == "" {
+			keyDir = envStateDir()
+		}
+		peersPath := opts.peersPath
+		if peersPath == "" {
+			peersPath = filepath.Join(keyDir, "peers.txt")
+		}
+		id, err := trust.LoadOrCreate(keyDir, opts.name)
+		if err != nil {
+			return err
+		}
+		peers, err := trust.NewList(peersPath)
+		if err != nil {
+			return err
+		}
+		d.TLSConfig = trust.ServerTLSConfig(id, peers)
+		d.Authenticator = trust.MTLSAuth{Peers: peers}
 	}
 	if h.Timers != nil {
 		timers := h.Timers(filepath.Join(envStateDir(), "timers.json"), func(line string) {
@@ -177,6 +199,8 @@ func KeepUpdated(parent context.Context, version string, check func(ctx context.
 
 type envFlags struct {
 	name, folder, mountDir, listen string
+	mtls, isHub                    bool
+	keyDir, peersPath              string
 }
 
 func parseEnvFlags(args []string) (envFlags, error) {
@@ -188,6 +212,10 @@ func parseEnvFlags(args []string) (envFlags, error) {
 	fs.StringVar(&o.folder, "folder", firstNonEmpty(env("AXON_ENV_FOLDER"), envFolder(cwd)), "folder this machine offers; commands run here by default")
 	fs.StringVar(&o.mountDir, "mount-dir", env("AXON_ENV_MOUNT_DIR"), "where other machines' shares are mounted (default ~/axon-share)")
 	fs.StringVar(&o.listen, "listen", firstNonEmpty(env("AXON_ENV_LISTEN"), defaultEnvListen()), "address to listen on")
+	fs.BoolVar(&o.mtls, "mtls", false, "require per-machine Ed25519 mutual TLS")
+	fs.BoolVar(&o.isHub, "hub", false, "run as a Hub machine (outside door never opens)")
+	fs.StringVar(&o.keyDir, "key-dir", env("AXON_KEY_DIR"), "folder holding this machine's sealed private key")
+	fs.StringVar(&o.peersPath, "peers", env("AXON_PEERS_FILE"), "file listing approved peer public keys")
 	if err := fs.Parse(args); err != nil {
 		return o, err
 	}

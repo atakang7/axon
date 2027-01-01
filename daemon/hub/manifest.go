@@ -14,13 +14,13 @@ import (
 )
 
 var (
-	ErrBadSignature      = errors.New("hub: manifest signature is missing or invalid")
-	ErrRollback          = errors.New("hub: manifest version rollback refused")
-	ErrBootstrapClosed   = errors.New("hub: first-device bootstrap door is already closed")
-	ErrNotPending        = errors.New("hub: no pending join request with that id")
-	ErrNotTrusted        = errors.New("hub: approver is not a trusted member with approve rights")
-	ErrUnknownKind       = errors.New("hub: kind must be app, agent, or machine")
-	ErrMemberNotFound    = errors.New("hub: member not found")
+	ErrBadSignature    = errors.New("hub: manifest signature is missing or invalid")
+	ErrRollback        = errors.New("hub: manifest version rollback refused")
+	ErrBootstrapClosed = errors.New("hub: first-device bootstrap door is already closed")
+	ErrNotPending      = errors.New("hub: no pending join request with that id")
+	ErrNotTrusted      = errors.New("hub: approver is not a trusted member with approve rights")
+	ErrUnknownKind     = errors.New("hub: kind must be app, agent, or machine")
+	ErrMemberNotFound  = errors.New("hub: member not found")
 )
 
 // Kind identifies what a member manifest describes.
@@ -37,13 +37,13 @@ type Manifest struct {
 	Kind      Kind              `json:"kind"`
 	Name      string            `json:"name"`
 	Version   int               `json:"version"`
-	From      string            `json:"from,omitempty"`        // parent agent name@version (piece 19)
-	PublicKey string            `json:"public_key,omitempty"`  // base64 Ed25519 pubkey for machines/apps
-	Can       []string          `json:"can,omitempty"`         // e.g. ["read", "send", "approve", "settings"]
-	Rules     map[string]string `json:"rules,omitempty"`       // e.g. {"internet":"free","devices":"ask","outside":"never"}
-	Body      string            `json:"body,omitempty"`        // optional full agent YAML payload
+	From      string            `json:"from,omitempty"`       // parent agent name@version (piece 19)
+	PublicKey string            `json:"public_key,omitempty"` // base64 Ed25519 pubkey for machines/apps
+	Can       []string          `json:"can,omitempty"`        // e.g. ["read", "send", "approve", "settings"]
+	Rules     map[string]string `json:"rules,omitempty"`      // e.g. {"internet":"free","devices":"ask","outside":"never"}
+	Body      string            `json:"body,omitempty"`       // optional full agent YAML payload
 	IssuedAt  time.Time         `json:"issued_at"`
-	Signature string            `json:"signature,omitempty"`   // base64 Ed25519 signature by Hub
+	Signature string            `json:"signature,omitempty"` // base64 Ed25519 signature by Hub
 }
 
 // Key returns the unique registry key for this member ("kind:name").

@@ -46,17 +46,20 @@ var (
 )
 
 const commandList = `axon            start in this folder
-axon <command>  context, costmap, env, help, log, memory, sessions-put,
-                sink-put, stats, timemap, update, version, voice,
-                who, world`
+axon <command>  context, costmap, env, help, hub, key, log, memory, mobile,
+                sessions-put, sink-put, stats, timemap, update, version,
+                voice, who, world`
 
 // commands are the words axon answers to besides starting an agent.
 var commands = map[string]func(args []string) error{
 	"context":      contextCmd,
 	"costmap":      costmapCmd,
 	"env":          envCmd,
+	"hub":          hubCmd,
+	"key":          keyCmd,
 	"log":          logCmd,
 	"memory":       memoryCmd,
+	"mobile":       mobileCmd,
 	"sink-put":     host.RunSinkPut,
 	"sessions-put": host.RunSessionsPut,
 	"stats":        statsCmd,

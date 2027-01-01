@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"github.com/atakang7/axon/v2/daemon/client"
 	"github.com/atakang7/axon/v2/daemon/presence"
 	devicetools "github.com/atakang7/axon/v2/daemon/tools"
+	"github.com/atakang7/axon/v2/plug/sandbox"
 	"github.com/atakang7/axon/v2/plug/tailscale"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
@@ -47,9 +49,19 @@ func NewAgent(l Launch, onEvent func(context.Context, axon.Event), maxIterations
 		mCopy.Instructions += hints
 	}
 
+	var runner axon.CommandRunner
+	if mCopy.Sandbox != nil {
+		room, serr := openManifestSandbox(mCopy.Name, wd, mCopy.Sandbox)
+		if serr != nil {
+			return nil, serr
+		}
+		runner = room
+	}
+
 	agent, err := axon.NewFromManifest(&mCopy, axon.ManifestOptions{
 		Version:       Version,
 		Model:         l.Model,
+		Runner:        runner,
 		ResultNote:    modeResultNote,
 		ToolBundles:   map[string][]axon.Tool{"devices": devicetools.Tools(envs)},
 		MCPServers:    servers,
@@ -67,6 +79,9 @@ func NewAgent(l Launch, onEvent func(context.Context, axon.Event), maxIterations
 		TitleModel: l.Model,
 	})
 	if err != nil {
+		if c, ok := runner.(interface{ Close() error }); ok {
+			_ = c.Close()
+		}
 		return nil, err
 	}
 	if l.Cwd != "" {
@@ -115,6 +130,31 @@ func (l Launch) Sessions() (axon.SessionStore, error) {
 		return nil, err
 	}
 	return axon.SessionsOf(m, withRecords(l.Settings))
+}
+
+func openManifestSandbox(name, wd string, sb *axon.ManifestSandbox) (*sandbox.Room, error) {
+	var grants []sandbox.FolderGrant
+	for k, mode := range sb.Folders {
+		if mode == "off" {
+			continue
+		}
+		path := k
+		if k == "project" || k == "." {
+			path = wd
+		} else if !filepath.IsAbs(k) {
+			path = filepath.Join(wd, k)
+		}
+		grants = append(grants, sandbox.FolderGrant{Path: path, Write: mode == "write"})
+	}
+	if len(grants) == 0 && !sb.Outside {
+		grants = append(grants, sandbox.FolderGrant{Path: wd, Write: true})
+	}
+	return sandbox.Open(sandbox.Config{
+		Name:     name,
+		Folders:  grants,
+		Internet: sb.InternetAllowed(),
+		Outside:  sb.Outside,
+	})
 }
 
 // discoverEnvs finds reachable remote-machine daemons for wd, returning nil

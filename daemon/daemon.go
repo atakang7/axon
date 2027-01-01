@@ -5,6 +5,7 @@ package daemon
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,8 +25,10 @@ import (
 
 	"github.com/atakang7/axon/v2/daemon/client"
 	"github.com/atakang7/axon/v2/daemon/control"
+	"github.com/atakang7/axon/v2/daemon/hub"
 	"github.com/atakang7/axon/v2/daemon/mirror"
 	"github.com/atakang7/axon/v2/daemon/node"
+	"github.com/atakang7/axon/v2/daemon/relay"
 	"github.com/atakang7/axon/v2/daemon/roster"
 	"github.com/atakang7/axon/v2/internal/proctree"
 	"github.com/atakang7/axon/v2/plug/tailscale"
@@ -55,6 +58,12 @@ type Daemon struct {
 	// Timers serves /v1/timers, durable wall-clock timers kept by the daemon,
 	// when non-nil.
 	Timers http.Handler
+	// Relay serves /v1/relay/* for idempotent cross-machine ACP delivery.
+	Relay *relay.Server
+	// IsHub marks this daemon as a Hub machine (whose outside door never opens).
+	IsHub bool
+	// TLSConfig, when non-nil, serves the daemon over mutual TLS.
+	TLSConfig *tls.Config
 	// Authenticator overrides the default auth chain (loopback + tailscale + bearer token).
 	Authenticator node.Authenticator
 
@@ -171,6 +180,23 @@ func (d *Daemon) Handler() http.Handler {
 	if d.Timers != nil {
 		mux.HandleFunc("/v1/timers", d.auth(d.Timers.ServeHTTP))
 	}
+	rel := d.Relay
+	if rel == nil {
+		rel = relay.NewServer(
+			func(name string) (hub.Manifest, error) {
+				return hub.Manifest{Kind: hub.KindAgent, Name: name}, nil
+			},
+			func(_ context.Context, m hub.Manifest, env relay.Envelope) (any, error) {
+				return map[string]any{"agent": m.Name, "method": env.Method, "traceparent": env.Traceparent}, nil
+			},
+		)
+		d.Relay = rel
+	}
+	relHandler := rel.Handler()
+	mux.HandleFunc("/v1/relay/", d.auth(func(w http.ResponseWriter, r *http.Request) {
+		relHandler.ServeHTTP(w, r)
+	}))
+	mux.HandleFunc("POST /v1/policy/check", d.auth(d.handlePolicyCheck))
 	mux.HandleFunc("/v1/", d.auth(func(w http.ResponseWriter, r *http.Request) {
 		cpHandler.ServeHTTP(w, r)
 	}))
@@ -362,6 +388,9 @@ func Serve(ctx context.Context, d *Daemon, listen string) error {
 		return fmt.Errorf("axon env: listen %s: %w", listen, err)
 	}
 	srv := &http.Server{Handler: d.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	if d.TLSConfig != nil {
+		ln = tls.NewListener(ln, d.TLSConfig)
+	}
 	go func() { <-ctx.Done(); srv.Close() }()
 	go d.checkIn(ctx, ln.Addr().(*net.TCPAddr).Port)
 	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {

@@ -381,6 +381,11 @@ func (a *Agent) Close() error {
 	if a.tracer != nil {
 		_ = a.tracer.store.Close()
 	}
+	if a.session != nil {
+		if c, ok := a.session.runner.(io.Closer); ok {
+			_ = c.Close()
+		}
+	}
 	if store, ok := a.session.store.(io.Closer); ok {
 		return store.Close()
 	}

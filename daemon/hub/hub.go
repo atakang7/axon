@@ -24,25 +24,25 @@ type PendingRequest struct {
 
 // Backup is the portable snapshot of a Hub so another machine can take over.
 type Backup struct {
-	HubName      string              `json:"hub_name"`
-	HubPriv      []byte              `json:"hub_priv"`
-	Bootstrapped bool                `json:"bootstrapped"`
-	Members      map[string]Manifest `json:"members"`
+	HubName      string                `json:"hub_name"`
+	HubPriv      []byte                `json:"hub_priv"`
+	Bootstrapped bool                  `json:"bootstrapped"`
+	Members      map[string]Manifest   `json:"members"`
 	History      map[string][]Manifest `json:"history,omitempty"`
-	ExportedAt   time.Time           `json:"exported_at"`
+	ExportedAt   time.Time             `json:"exported_at"`
 }
 
 // Hub is the single authority that approves, signs, versions, and lists every
 // machine, app, and agent in the fleet.
 type Hub struct {
-	dir  string
-	id   *trust.Identity
-	mu   sync.Mutex
-	seq  int
+	dir          string
+	id           *trust.Identity
+	mu           sync.Mutex
+	seq          int
 	bootstrapped bool
-	members map[string]Manifest
-	history map[string][]Manifest
-	pending map[string]PendingRequest
+	members      map[string]Manifest
+	history      map[string][]Manifest
+	pending      map[string]PendingRequest
 }
 
 // Open opens or initializes a Hub in dir with its own Ed25519 identity.
