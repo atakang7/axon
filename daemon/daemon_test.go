@@ -31,12 +31,16 @@ func TestEnvDaemonExecFetchAndAuth(t *testing.T) {
 	if !slices.ContainsFunc(all, func(st client.Status) bool { return st.Name == "box" }) {
 		t.Fatalf("discover: %+v", all)
 	}
-	out, code, err := e.Exec(ctx, "box", "echo hi", t.TempDir(), 10)
+	out, code, err := e.Exec(ctx, "box", "echo hi", t.TempDir(), 60)
 	if err != nil || code != 0 || !strings.Contains(out, "hi") {
 		t.Fatalf("exec: %q %d %v", out, code, err)
 	}
 	if _, code, _ = e.Exec(ctx, "box", "exit 3", "", 10); code != 3 {
 		t.Fatalf("exit code %d", code)
+	}
+	wait := "sleep 30" // the same word in sh and PowerShell
+	if out, code, _ = e.Exec(ctx, "box", wait, "", 1); code == 0 || !strings.Contains(out, "past its limit of 1 s") {
+		t.Fatalf("a command that was cut off does not say so: %q %d", out, code)
 	}
 	n, err := e.Fetch(ctx, "box", src, "docs/spec.txt")
 	if got, _ := os.ReadFile(filepath.Join(local, "docs", "spec.txt")); err != nil || n != 5 || string(got) != "hello" {

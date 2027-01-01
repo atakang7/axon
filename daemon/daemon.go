@@ -411,6 +411,9 @@ func (d *Daemon) handleExec(w http.ResponseWriter, r *http.Request) {
 	if out.Truncated() {
 		text = "[…cut]\n" + text
 	}
+	if ctx.Err() == context.DeadlineExceeded {
+		text += fmt.Sprintf("\n[stopped: it ran past its limit of %d s]", req.Timeout)
+	}
 	writeJSON(w, client.ExecResp{Output: text, Exit: code})
 }
 
