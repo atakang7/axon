@@ -35,6 +35,8 @@ const (
 const (
 	outside = "outside" // this machine itself: its files and its shell
 	devices = "devices" // the agents on it
+
+	downloads = "downloads" // programs fetched from the internet to run here
 )
 
 // answerWithin is how long a question waits for a person. No answer is a no.
@@ -103,6 +105,12 @@ func (d *Daemon) decide(ctx context.Context, who node.PeerIdentity, job, appCan,
 		d.gate.keep(key, pass)
 	}
 	return nil
+}
+
+// MayDownload asks whether the agent called name may fetch and run pkg here.
+func (d *Daemon) MayDownload(ctx context.Context, name, pkg string) error {
+	who := node.PeerIdentity{Kind: node.Agent, Subject: name, Machine: d.Name}
+	return d.decide(ctx, who, "", canExec, downloads, "download and run "+pkg)
 }
 
 // owner says the caller is you: this machine's own key, which only your own

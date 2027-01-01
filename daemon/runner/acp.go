@@ -20,16 +20,20 @@ type ACPDriver struct {
 	RunnerKind  string
 	RunnerLabel string
 	DefaultBin  string
-	DefaultPkg  string // optional npm package auto-launched via npx -y when DefaultBin is absent
+	DefaultPkg  string // the npm package npx can fetch when DefaultBin is absent
 	Bin         string
 	BaseFolder  string
 	ExtraArgs   []string
+	MayFetch    MayFetch
 }
 
+// MayFetch asks a person whether the runner called who may download pkg and run
+// it. Without one nothing is ever downloaded.
+type MayFetch func(ctx context.Context, who, pkg string) error
+
 // NewClaudeDriver drives Claude Code through its ACP adapter (claude-code-acp),
-// automatically falling back to `npx -y @zed-industries/claude-code-acp` if
-// the adapter binary is not yet installed in PATH.
-func NewClaudeDriver(baseFolder string) *ACPDriver {
+// or, once mayFetch says yes, through the one npx downloads.
+func NewClaudeDriver(baseFolder string, mayFetch MayFetch) *ACPDriver {
 	var extra []string
 	if raw := strings.TrimSpace(os.Getenv("AXON_CLAUDE_ARGS")); raw != "" {
 		extra = strings.Fields(raw)
@@ -42,13 +46,13 @@ func NewClaudeDriver(baseFolder string) *ACPDriver {
 		Bin:         strings.TrimSpace(os.Getenv("AXON_CLAUDE_ACP_BIN")),
 		BaseFolder:  baseFolder,
 		ExtraArgs:   extra,
+		MayFetch:    mayFetch,
 	}
 }
 
 // NewCodexDriver drives OpenAI Codex through its ACP adapter (codex-acp),
-// automatically falling back to `npx -y @zed-industries/codex-acp` if
-// the adapter binary is not yet installed in PATH.
-func NewCodexDriver(baseFolder string) *ACPDriver {
+// or, once mayFetch says yes, through the one npx downloads.
+func NewCodexDriver(baseFolder string, mayFetch MayFetch) *ACPDriver {
 	var extra []string
 	if raw := strings.TrimSpace(os.Getenv("AXON_CODEX_ARGS")); raw != "" {
 		extra = strings.Fields(raw)
@@ -61,29 +65,32 @@ func NewCodexDriver(baseFolder string) *ACPDriver {
 		Bin:         strings.TrimSpace(os.Getenv("AXON_CODEX_ACP_BIN")),
 		BaseFolder:  baseFolder,
 		ExtraArgs:   extra,
+		MayFetch:    mayFetch,
 	}
 }
 
 func (d *ACPDriver) Kind() string { return d.RunnerKind }
 
-func (d *ACPDriver) resolveCommand() (string, []string, error) {
+// resolveCommand finds the adapter. fetch names the package that has to be
+// downloaded first, and is empty when the adapter is already here.
+func (d *ACPDriver) resolveCommand() (bin string, args []string, fetch string, err error) {
 	if d.Bin != "" {
-		return d.Bin, append([]string(nil), d.ExtraArgs...), nil
+		return d.Bin, append([]string(nil), d.ExtraArgs...), "", nil
 	}
 	if bin, err := exec.LookPath(d.DefaultBin); err == nil {
-		return bin, append([]string(nil), d.ExtraArgs...), nil
+		return bin, append([]string(nil), d.ExtraArgs...), "", nil
 	}
-	if d.DefaultPkg != "" {
+	if d.DefaultPkg != "" && d.MayFetch != nil {
 		if npx, err := exec.LookPath("npx"); err == nil {
 			args := append([]string{"-y", d.DefaultPkg}, d.ExtraArgs...)
-			return npx, args, nil
+			return npx, args, d.DefaultPkg, nil
 		}
 	}
-	return "", nil, fmt.Errorf("%s not in PATH (and npx unavailable for auto-setup)", d.DefaultBin)
+	return "", nil, "", fmt.Errorf("%s is not installed: run `npm install -g %s`", d.DefaultBin, d.DefaultPkg)
 }
 
 func (d *ACPDriver) Info() RunnerInfo {
-	bin, args, err := d.resolveCommand()
+	bin, args, fetch, err := d.resolveCommand()
 	if err != nil {
 		return RunnerInfo{
 			Kind:      d.RunnerKind,
@@ -96,6 +103,9 @@ func (d *ACPDriver) Info() RunnerInfo {
 	if len(args) > 0 {
 		detail += " " + strings.Join(args, " ")
 	}
+	if fetch != "" {
+		detail = "asks you before it downloads " + fetch
+	}
 	return RunnerInfo{
 		Kind:      d.RunnerKind,
 		Label:     d.RunnerLabel,
@@ -105,7 +115,10 @@ func (d *ACPDriver) Info() RunnerInfo {
 }
 
 func (d *ACPDriver) Open(ctx context.Context, spec control.SpawnSpec, sessionID string) (control.WorkerHandle, error) {
-	bin, args, err := d.resolveCommand()
+	bin, args, fetch, err := d.resolveCommand()
+	if err == nil && fetch != "" {
+		err = d.MayFetch(ctx, d.RunnerLabel, fetch)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("%s runner unavailable: %w", d.RunnerKind, err)
 	}

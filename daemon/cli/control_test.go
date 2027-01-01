@@ -30,7 +30,7 @@ func startEnvServer(t *testing.T, stateDir string) *control.HTTPClient {
 	}
 	mgr := newEnvControl(opts, keys, func(context.Context, control.SpawnSpec, string) (control.WorkerHandle, error) {
 		return envWorker{}, nil
-	}, stateDir)
+	}, nil, stateDir)
 	srv := httptest.NewUnstartedServer((&daemon.Daemon{Name: opts.name, Keys: keys, Folder: opts.folder, Control: mgr}).Handler())
 	srv.TLS = keys.ServerTLS()
 	srv.StartTLS()

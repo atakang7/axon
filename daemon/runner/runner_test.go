@@ -3,7 +3,10 @@ package runner
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -77,11 +80,11 @@ func TestUniversalRunnerBus_ClaudeCodexAntigravityAndAxon(t *testing.T) {
 	t.Setenv("AXON_FAKE_ACP_AGENT", "1")
 	ws := t.TempDir()
 
-	claude := NewClaudeDriver(ws)
+	claude := NewClaudeDriver(ws, nil)
 	claude.Bin = selfExe
 	claude.ExtraArgs = []string{"-test.run=^TestHelperFakeACPAgent$"}
 
-	codex := NewCodexDriver(ws)
+	codex := NewCodexDriver(ws, nil)
 	codex.Bin = selfExe
 	codex.ExtraArgs = []string{"-test.run=^TestHelperFakeACPAgent$"}
 
@@ -147,5 +150,37 @@ func waitRunnerEvent(t *testing.T, ch <-chan control.FleetEvent, agentID string,
 		case <-deadline:
 			t.Fatalf("timed out waiting for %s on %s containing %q", kind, agentID, wantSubstr)
 		}
+	}
+}
+
+func TestNothingIsDownloadedWithoutAYes(t *testing.T) {
+	bin := t.TempDir()
+	name := "npx"
+	if runtime.GOOS == "windows" {
+		name = "npx.cmd"
+	}
+	if err := os.WriteFile(filepath.Join(bin, name), []byte("exit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	t.Setenv("AXON_CLAUDE_ACP_BIN", "")
+
+	if info := NewClaudeDriver(bin, nil).Info(); info.Available || !strings.Contains(info.Detail, "npm install") {
+		t.Errorf("with nobody to ask: %+v, want it unavailable and how to install it", info)
+	}
+	var asked string
+	no := errors.New("you said no")
+	d := NewClaudeDriver(bin, func(_ context.Context, who, pkg string) error {
+		asked = who + " " + pkg
+		return no
+	})
+	if info := d.Info(); asked != "" || !strings.Contains(info.Detail, "asks you") {
+		t.Errorf("looking asked %q and showed %+v", asked, info)
+	}
+	if _, err := d.Open(context.Background(), control.SpawnSpec{}, ""); !errors.Is(err, no) {
+		t.Errorf("Open = %v, want your no", err)
+	}
+	if asked != "Claude Code @zed-industries/claude-code-acp" {
+		t.Errorf("asked %q", asked)
 	}
 }

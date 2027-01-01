@@ -31,6 +31,7 @@ var parts = map[string][]string{
 	"extension": {"coder", "runtime", "internal"},
 	"voice":     {"acp", "runtime", "plug", "daemon", "internal"},
 	"mobile":    {"acp", "daemon", "internal"},
+	"pchelper":  {},
 }
 
 // notParts hold no part of Axon: programs put the parts together, and the bench

@@ -110,8 +110,10 @@ func serve(opts envFlags, h Hooks) error {
 	if err != nil {
 		return err
 	}
-	mgr := newEnvControl(opts, keys, workers, envStateDir())
-	d := &daemon.Daemon{
+	var d *daemon.Daemon
+	mayFetch := func(ctx context.Context, who, pkg string) error { return d.MayDownload(ctx, who, pkg) }
+	mgr := newEnvControl(opts, keys, workers, mayFetch, envStateDir())
+	d = &daemon.Daemon{
 		Name:        opts.name,
 		Folder:      opts.folder,
 		MountDir:    opts.mountDir,

@@ -35,6 +35,13 @@ jobs:
             exit 1
           fi
 
+      - name: What an agent's sandbox needs
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy --no-install-recommends bubblewrap
+          # Ubuntu 24 keeps user namespaces from programs without a profile
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
       - run: go test -race ./...
 
   windows:

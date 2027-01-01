@@ -81,11 +81,11 @@ func NewBus(defaultKind string, drivers ...Driver) *Bus {
 
 // NewStandardBus registers the native Axon factory plus Claude Code, Codex, and
 // Antigravity drivers out of the box.
-func NewStandardBus(axonFactory control.WorkerFactory, baseFolder string) *Bus {
+func NewStandardBus(axonFactory control.WorkerFactory, baseFolder string, mayFetch MayFetch) *Bus {
 	return NewBus("axon",
 		FuncDriver{RunnerKind: "axon", RunnerLabel: "Axon", Factory: axonFactory},
-		NewClaudeDriver(baseFolder),
-		NewCodexDriver(baseFolder),
+		NewClaudeDriver(baseFolder, mayFetch),
+		NewCodexDriver(baseFolder, mayFetch),
 		NewAntigravityDriver(baseFolder),
 	)
 }
