@@ -31,6 +31,7 @@ import (
 	"github.com/atakang7/axon/v2/daemon/node"
 	"github.com/atakang7/axon/v2/daemon/relay"
 	"github.com/atakang7/axon/v2/daemon/roster"
+	"github.com/atakang7/axon/v2/daemon/state"
 	"github.com/atakang7/axon/v2/daemon/trust"
 	"github.com/atakang7/axon/v2/internal/proctree"
 )
@@ -72,6 +73,11 @@ type Daemon struct {
 	PolicyTrace string
 	// StateDir, when set, persists durable daemon state (such as relay dedup).
 	StateDir string
+	// StateWriter records live agent state transitions for this machine to the
+	// local durable queue and ClickHouse.
+	StateWriter *state.Writer
+	// StateStore reads cross-machine agent state from ClickHouse when configured.
+	StateStore *state.ClickHouseStore
 	// Keys is this machine's key and the machines it approved. Every caller must
 	// show one of them; where it calls from does not count.
 	Keys *trust.Keys
@@ -186,6 +192,7 @@ func (d *Daemon) Handler() http.Handler {
 	mux.HandleFunc("POST /agents/register", d.auth(d.handleAgentRegister))
 	mux.HandleFunc("POST /agents/{id}/cmd", d.auth(d.handleAgentCmd))
 	mux.HandleFunc("DELETE /agents/{id}", d.auth(d.handleAgentDelete))
+	mux.HandleFunc("POST /v1/state/report", d.auth(d.handleStateReport))
 	cp := d.Control
 	if cp == nil {
 		cp = control.NewManager(d.Name, nil)

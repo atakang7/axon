@@ -16,6 +16,7 @@ import (
 	"github.com/atakang7/axon/v2/daemon"
 	"github.com/atakang7/axon/v2/daemon/client"
 	"github.com/atakang7/axon/v2/daemon/control"
+	"github.com/atakang7/axon/v2/daemon/state"
 	"github.com/atakang7/axon/v2/daemon/trust"
 	"github.com/atakang7/axon/v2/internal/autostart"
 	"github.com/atakang7/axon/v2/internal/datadir"
@@ -39,6 +40,8 @@ type Hooks struct {
 	Desktop bool
 	// Helper is pc-helper, for a machine with a desktop.
 	Helper daemon.Helper
+	// StateStore returns the ClickHouse state store when configured (nil otherwise).
+	StateStore func() *state.ClickHouseStore
 }
 
 // Timers are served over HTTP and run until ctx ends.
@@ -108,6 +111,19 @@ func serve(opts envFlags, h Hooks) error {
 	var d *daemon.Daemon
 	mayFetch := func(ctx context.Context, who, pkg string) error { return d.MayDownload(ctx, who, pkg) }
 	mgr := newEnvControl(opts, keys, workers, mayFetch, envStateDir())
+	var stStore *state.ClickHouseStore
+	if h.StateStore != nil {
+		stStore = h.StateStore()
+	}
+	stWriter := state.NewWriter(state.WriterOptions{
+		Machine:  opts.name,
+		StateDir: envStateDir(),
+		Store:    stStore,
+		Redact:   h.Redact,
+		PIDAlive: proctree.PIDAlive,
+	})
+	defer stWriter.Close()
+
 	d = &daemon.Daemon{
 		Name:        opts.name,
 		Folder:      opts.folder,
@@ -120,6 +136,8 @@ func serve(opts envFlags, h Hooks) error {
 		HubDir:      opts.hubDir,
 		PolicyTrace: env("AXON_POLICY_TRACE"),
 		StateDir:    envStateDir(),
+		StateWriter: stWriter,
+		StateStore:  stStore,
 		PIDAlive:    proctree.PIDAlive,
 	}
 	if h.Timers != nil {

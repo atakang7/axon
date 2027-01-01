@@ -17,7 +17,9 @@ import (
 	"github.com/atakang7/axon/v2/coder/serve"
 	"github.com/atakang7/axon/v2/daemon"
 	envcli "github.com/atakang7/axon/v2/daemon/cli"
+	"github.com/atakang7/axon/v2/daemon/state"
 	"github.com/atakang7/axon/v2/extension"
+	"github.com/atakang7/axon/v2/internal/records"
 	"github.com/atakang7/axon/v2/internal/fresh"
 	"github.com/atakang7/axon/v2/internal/proglog"
 	"github.com/atakang7/axon/v2/pchelper"
@@ -147,6 +149,16 @@ func envCmd(args []string) error {
 		Redact:  axon.Redactor(),
 		Desktop: pchelper.HasDesktop(),
 		Helper:  helper,
+		StateStore: func() *state.ClickHouseStore {
+			settings, err := axon.Load()
+			if err != nil {
+				return nil
+			}
+			if db, ok := records.FindClickHouse(settings.Records.NewSink()); ok {
+				return &state.ClickHouseStore{DB: db}
+			}
+			return nil
+		},
 	})
 }
 

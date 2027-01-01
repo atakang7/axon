@@ -15,6 +15,7 @@ import (
 	"github.com/atakang7/axon/v2/acp"
 	"github.com/atakang7/axon/v2/daemon/node"
 	"github.com/atakang7/axon/v2/daemon/roster"
+	"github.com/atakang7/axon/v2/daemon/state"
 	"github.com/atakang7/axon/v2/internal/datadir"
 )
 
@@ -84,6 +85,32 @@ func (d *Daemon) handleAgentRegister(w http.ResponseWriter, r *http.Request) {
 	d.agents[card.ID] = card
 	d.mu.Unlock()
 
+	if d.StateWriter != nil {
+		st := state.State(card.State)
+		if !state.Valid(st) {
+			if card.Busy {
+				st = state.Working
+			} else {
+				st = state.Idle
+			}
+		}
+		var stepStart time.Time
+		if st == state.Working && card.CurrentStep != "" {
+			stepStart = card.UpdatedAt
+		}
+		d.StateWriter.Record(state.Row{
+			AgentID:       card.ID,
+			Machine:       card.Machine,
+			SessionID:     card.SessionID,
+			AgentName:     card.Name,
+			App:           "agent",
+			State:         st,
+			Step:          card.CurrentStep,
+			StepStartedAt: stepStart,
+			At:            card.UpdatedAt,
+		}, card.PID)
+	}
+
 	writeJSON(w, card)
 }
 
@@ -97,9 +124,56 @@ func (d *Daemon) handleAgentDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.mu.Lock()
+	prev, had := d.agents[id]
 	delete(d.agents, id)
 	d.mu.Unlock()
+	if d.StateWriter != nil {
+		row := state.Row{
+			AgentID: id,
+			Machine: d.Name,
+			State:   state.Done,
+			At:      time.Now().UTC(),
+		}
+		if had {
+			row.SessionID = prev.SessionID
+			row.AgentName = prev.Name
+			row.App = "agent"
+		}
+		d.StateWriter.Record(row, 0)
+	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+type stateReportRequest struct {
+	state.Row
+	PID int `json:"pid,omitempty"`
+}
+
+func (d *Daemon) handleStateReport(w http.ResponseWriter, r *http.Request) {
+	if !d.own(w, r) {
+		return
+	}
+	var req stateReportRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid state report JSON", http.StatusBadRequest)
+		return
+	}
+	if req.Machine == "" {
+		req.Machine = d.Name
+	}
+	if req.AgentID == "" && req.PID > 0 {
+		req.AgentID = fmt.Sprintf("%s:%d", req.Machine, req.PID)
+	}
+	if req.AgentID == "" {
+		http.Error(w, "need agent_id or pid", http.StatusBadRequest)
+		return
+	}
+	if d.StateWriter == nil {
+		writeJSON(w, req.Row)
+		return
+	}
+	recorded := d.StateWriter.Record(req.Row, req.PID)
+	writeJSON(w, recorded)
 }
 
 func (d *Daemon) mergedAgents(r *http.Request) []roster.AgentCard {
