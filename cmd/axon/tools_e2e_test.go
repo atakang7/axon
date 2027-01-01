@@ -186,6 +186,22 @@ func (m *scriptedModel) Complete(_ context.Context, req axon.Request) (*axon.Msg
 	}, nil
 }
 
+// folderInUse is a folder whose last user may still be closing when the test
+// ends: a shell that was just stopped holds its folder a moment longer.
+func folderInUse(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "axon-e2e-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		for end := time.Now().Add(10 * time.Second); os.RemoveAll(dir) != nil && time.Now().Before(end); {
+			time.Sleep(50 * time.Millisecond)
+		}
+	})
+	return dir
+}
+
 // TestCoderRunsCommandCopyAndBackgroundJobOnSecondDevice verifies that Coder's
 // newAgent wires device tools from outside the runtime and runs a real command,
 // file copy, and background job against a real second daemon.
@@ -197,8 +213,8 @@ func TestCoderRunsCommandCopyAndBackgroundJobOnSecondDevice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	work := t.TempDir()
-	other := t.TempDir()
+	work := folderInUse(t)
+	other := folderInUse(t)
 	if err := os.Chdir(work); err != nil {
 		t.Fatal(err)
 	}

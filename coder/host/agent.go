@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -37,12 +38,8 @@ func NewAgent(l Launch, onEvent func(context.Context, axon.Event), maxIterations
 	}
 	// Work on a shallow copy so prompt augmentation never mutates l.manifest.
 	mCopy := *m
-	var envs *client.Envs
-	if mCopy.HasTool("devices") {
-		envs = discoverEnvs(mCopy.Name, wd)
-	}
-
 	var runner axon.CommandRunner
+	var allow func(path string, write bool) error
 	started := false
 	if mCopy.Sandbox != nil {
 		room, folder, err := openManifestSandbox(&mCopy, wd)
@@ -54,9 +51,15 @@ func NewAgent(l Launch, onEvent func(context.Context, axon.Event), maxIterations
 				_ = room.Close()
 			}
 		}()
-		runner, wd = room, folder
+		runner, wd, allow = room, folder, room.AllowPath
 		if l.Cwd != "" {
 			l.Cwd = folder
+		}
+	}
+	var envs *client.Envs
+	if mCopy.HasTool("devices") {
+		if envs = discoverEnvs(mCopy.Name, wd); envs != nil {
+			envs.Allow = allow
 		}
 	}
 	mCopy.Instructions = mCopy.Instructions + whereHint(wd, envs, &mCopy)
@@ -140,6 +143,27 @@ func (l Launch) Sessions() (axon.SessionStore, error) {
 	return axon.SessionsOf(m, withRecords(l.Settings))
 }
 
+// yours are the files only the user changes: what the agent is, and what git
+// runs by itself outside the sandbox. In a copy the agent may propose even
+// those, for its work comes home as a branch.
+func yours(m *axon.Manifest, wd string, isCopy bool) []string {
+	var files []string
+	for _, f := range m.Files {
+		if abs, err := filepath.Abs(f); err == nil {
+			files = append(files, abs)
+		}
+	}
+	if isCopy {
+		return files
+	}
+	files = append(files, filepath.Join(wd, "axon.yaml")) // also before there is one
+	git := filepath.Join(wd, ".git")
+	if info, err := os.Lstat(git); err == nil && !info.IsDir() {
+		return append(files, git)
+	}
+	return append(files, filepath.Join(git, "hooks"), filepath.Join(git, "config"))
+}
+
 // openManifestSandbox opens the room an agent's axon.yaml describes, and says
 // which folder the agent works in: wd, or its own copy of that project.
 func openManifestSandbox(m *axon.Manifest, wd string) (*sandbox.Room, string, error) {
@@ -163,6 +187,7 @@ func openManifestSandbox(m *axon.Manifest, wd string) (*sandbox.Room, string, er
 		wd = real // the name the room knows the folder by
 	}
 	var grants []sandbox.FolderGrant
+	var shut []string
 	named := false // the project is in the room unless the file says otherwise
 	for k, mode := range sb.Folders {
 		path := k
@@ -173,12 +198,20 @@ func openManifestSandbox(m *axon.Manifest, wd string) (*sandbox.Room, string, er
 		}
 		named = named || filepath.Clean(path) == wd
 		if mode == "off" {
+			shut = append(shut, filepath.Clean(path))
 			continue
 		}
 		grants = append(grants, sandbox.FolderGrant{Path: path, Write: mode == "write"})
 	}
 	if !named && !sb.Outside {
 		grants = append(grants, sandbox.FolderGrant{Path: wd, Write: true})
+	}
+	for _, s := range shut {
+		for _, g := range grants {
+			if rel, err := filepath.Rel(g.Path, s); err == nil && filepath.IsLocal(rel) {
+				return nil, "", fmt.Errorf("sandbox.folders: %s lies inside %s, which is open, so it cannot be off: keep it outside that folder", s, g.Path)
+			}
+		}
 	}
 	slow := time.AfterFunc(2*time.Second, func() {
 		fmt.Fprintln(os.Stderr, "axon: first time in this folder, so letting the sandbox into every file (up to a minute for a very big one)")
@@ -188,6 +221,7 @@ func openManifestSandbox(m *axon.Manifest, wd string) (*sandbox.Room, string, er
 		Name:     m.Name,
 		Copy:     own,
 		Folders:  grants,
+		Locked:   yours(m, wd, own != nil),
 		Internet: sb.InternetAllowed(),
 		Outside:  sb.Outside,
 	})
@@ -321,6 +355,9 @@ func whereHint(wd string, envs *client.Envs, m *axon.Manifest) string {
 			b.WriteString(" screenshot can open this machine's localhost.")
 		}
 	}
+	if m != nil && m.Sandbox != nil && !m.Sandbox.Outside {
+		b.WriteString(roomHint(m.Sandbox, len(others) > 0))
+	}
 	if hasShell && runtime.GOOS == "windows" {
 		// The exec tool prefers Git Bash and falls back to PowerShell; telling
 		// the model the wrong one made it write oracles that could not run.
@@ -343,6 +380,41 @@ func whereHint(wd string, envs *client.Envs, m *axon.Manifest) string {
 		b.WriteString(browser.ChromeLines(ctx, host))
 	}
 	return b.String()
+}
+
+// roomHint tells the model what its sandbox lets it do, so that it neither
+// promises what it cannot do nor looks for a way around a refusal.
+func roomHint(sb *axon.ManifestSandbox, others bool) string {
+	project := "write"
+	if sb.Copy {
+		project = "write; it is your own copy, and your work reaches the user as a git branch"
+	}
+	var folders []string
+	for k, mode := range sb.Folders {
+		if k == "project" || k == "." {
+			if mode != "write" {
+				project = mode
+			}
+		} else if mode != "off" {
+			folders = append(folders, k+" ("+mode+")")
+		}
+	}
+	slices.Sort(folders)
+	folders = append([]string{"your folder (" + project + ")"}, folders...)
+	net := "You have internet."
+	if !sb.InternetAllowed() {
+		net = "You have no internet."
+	}
+	s := "\n- You are in a sandbox. Open to you here: " + strings.Join(folders, ", ") +
+		". Every other file of the user is closed to all your tools"
+	if others {
+		s += ", env_put and env_fetch too"
+	}
+	s += ". " + net + " Only the user changes axon.yaml, your instructions, and git's hooks and config."
+	if others {
+		s += "\n- Another machine may ask a person there before it does what you want; that can take minutes."
+	}
+	return s + "\n- A refusal is the user's answer: say what was refused and what you need, and carry on with the rest."
 }
 
 // MaxIterationsOnce bounds how many model calls a single non-interactive run

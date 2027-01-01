@@ -78,14 +78,14 @@ async function render(){
       show(list.length?list.map(a=>`<div class="card" data-open="${esc(a.id)}" style="cursor:pointer"><div class="row"><strong>${esc(a.name||a.id)}</strong><span class="dim">${esc(a.status)}</span></div><div class="dim">${esc(a.last_summary||a.current_step||a.cwd||"")}</div></div>`).join(""):`<div class="card dim">No active agents. Send a job below.</div>`);
     }catch(e){show(`<div class="card dim">${esc(e.message)}</div>`);}
   }else if(tab==="asks"){
-    view.innerHTML=asks.length?asks.map(q=>`<div class="card"><strong>${esc(q.agent||"Agent")} asks</strong><div class="dim" style="margin-top:4px">${esc(q.title||q.question_id)}</div><div class="btns"><button class="act once" onclick="ans('${q.question_id}','allow_once')">Once</button><button class="act always" onclick="ans('${q.question_id}','allow_always')">Always</button><button class="act no" onclick="ans('${q.question_id}','reject_once')">No</button></div></div>`).join(""):`<div class="card dim">No pending permission questions.</div>`;
+    view.innerHTML=asks.length?asks.map(q=>`<div class="card"><strong>${esc(q.agent||"Agent")} asks</strong><div class="dim" style="margin-top:4px">${esc(q.title||q.question_id)}</div><div class="btns"><button class="act once" data-id="${esc(q.question_id)}" onclick="ans(this.dataset.id,'allow_once')">Once</button><button class="act always" data-id="${esc(q.question_id)}" onclick="ans(this.dataset.id,'allow_always')">Always</button><button class="act no" data-id="${esc(q.question_id)}" onclick="ans(this.dataset.id,'reject_once')">No</button></div></div>`).join(""):`<div class="card dim">No pending permission questions.</div>`;
   }else{
     try{
       const list=await (await call("/v1/hub/members")).json();
       const mine=await (await call("/v1/rules")).json();
       const names={internet:"Use the internet",devices:"Ask for work here",outside:"Use this machine"};
       const rules=Object.entries(mine.rules||{}).map(([k,v])=>{const [door,who]=k.split(/ for (.*)/s);return `<div class="card"><strong>${esc(names[door]||door)}${who?", "+esc(who):""}</strong><div class="dim">on ${esc(mine.name)}</div><div class="btns">${[["free","Free"],["ask","Ask me"],["never","Never"]].map(([r,t])=>`<button class="act ${v===r?"always":"ghost"}" data-door="${esc(door)}" data-who="${esc(who||"")}" data-rule="${r}">${t}</button>`).join("")}</div></div>`;}).join("");
-      view.innerHTML=rules+(list.length?list.map(m=>`<div class="card"><div class="row"><strong>${esc(m.kind)}:${esc(m.name)}</strong><span class="dim">v${m.version}</span></div><div class="dim">${esc((m.can||[]).join(", "))}</div><div class="btns"><button class="act no" onclick="revoke('${esc(m.kind+":"+m.name)}')">Revoke</button></div></div>`).join(""):`<div class="card dim">No members registered.</div>`);
+      view.innerHTML=rules+(list.length?list.map(m=>`<div class="card"><div class="row"><strong>${esc(m.kind)}:${esc(m.name)}</strong><span class="dim">v${m.version}</span></div><div class="dim">${esc((m.can||[]).join(", "))}</div><div class="btns"><button class="act no" data-id="${esc(m.kind+":"+m.name)}" onclick="revoke(this.dataset.id)">Revoke</button></div></div>`).join(""):`<div class="card dim">No members registered.</div>`);
     }catch(e){show(`<div class="card dim">${esc(e.message)}</div>`);}
   }
 }

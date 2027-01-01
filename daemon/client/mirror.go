@@ -65,6 +65,11 @@ func (e *Envs) pushMirror(ctx context.Context, addr, ws string) (mirrored, error
 		return before, err
 	}
 	mirror.Drop(local)
+	for p := range local {
+		if e.allow(filepath.Join(e.Local, filepath.FromSlash(p)), false) != nil {
+			delete(local, p)
+		}
+	}
 	before.files = local
 	for p, f := range local {
 		if f.Mod < taken {
@@ -154,7 +159,15 @@ func (e *Envs) pullMirror(ctx context.Context, addr, ws string, before mirrored)
 		return "the project copy on that machine is empty now; nothing was removed here", nil
 	}
 	held := mirror.Drop(remote)
-	var want, kept, tooBig []string
+	var want, kept, tooBig, locked []string
+	mayChange := func(p string) bool {
+		full, err := mirror.SafeJoin(e.Local, p)
+		if err != nil || e.allow(full, true) == nil {
+			return true // a path that leaves the project is refused further on
+		}
+		locked = append(locked, p)
+		return false
+	}
 	for p, f := range remote {
 		if before.files[p] == f || e.holds(p, f) {
 			continue
@@ -163,7 +176,9 @@ func (e *Envs) pullMirror(ctx context.Context, addr, ws string, before mirrored)
 			kept = append(kept, p)
 			continue
 		}
-		want = append(want, p)
+		if mayChange(p) {
+			want = append(want, p)
+		}
 	}
 	for p := range before.files {
 		if _, ok := remote[p]; ok {
@@ -178,7 +193,9 @@ func (e *Envs) pullMirror(ctx context.Context, addr, ws string, before mirrored)
 			continue
 		}
 		if e.untouched(p, before) {
-			os.Remove(full)
+			if mayChange(p) {
+				os.Remove(full)
+			}
 		} else if _, err := os.Lstat(full); err == nil {
 			kept = append(kept, p)
 		}
@@ -198,6 +215,9 @@ func (e *Envs) pullMirror(ctx context.Context, addr, ws string, before mirrored)
 	}
 	if len(tooBig) > 0 {
 		notes = append(notes, "not copied back, too large or unreadable there: "+nameSome(tooBig))
+	}
+	if len(locked) > 0 {
+		notes = append(notes, "not copied back, this agent may not change them here: "+nameSome(locked))
 	}
 	return strings.Join(notes, "; "), err
 }

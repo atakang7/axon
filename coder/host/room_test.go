@@ -38,3 +38,36 @@ func TestAnotherFolderDoesNotShutTheProjectOut(t *testing.T) {
 		room.Close()
 	}
 }
+
+// What makes the agent what it is stays as the user left it, and a folder that
+// cannot be closed is said so instead of left open.
+func TestTheRoomLocksWhatTheAgentIsMadeOf(t *testing.T) {
+	wd := t.TempDir()
+	be := filepath.Join(wd, "be.md")
+	for _, dir := range []string{"private", ".git/hooks"} {
+		if err := os.MkdirAll(filepath.Join(wd, dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(be, []byte("You are Boxed."), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	room, real, err := openManifestSandbox(&axon.Manifest{Name: "room", Files: []string{be}, Sandbox: &axon.ManifestSandbox{}}, wd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer room.Close()
+	for _, file := range []string{"axon.yaml", "be.md", ".git/hooks/pre-commit", ".git/config"} {
+		if room.AllowPath(filepath.Join(real, file), true) == nil {
+			t.Errorf("the agent may change %s", file)
+		}
+	}
+	if err := room.AllowPath(filepath.Join(real, "main.go"), true); err != nil {
+		t.Errorf("ordinary work is refused: %v", err)
+	}
+	shut := &axon.ManifestSandbox{Folders: map[string]string{filepath.Join(wd, "private"): "off"}}
+	if room, _, err := openManifestSandbox(&axon.Manifest{Name: "room", Sandbox: shut}, wd); err == nil {
+		room.Close()
+		t.Error("a folder set to off inside an open one was accepted without a word")
+	}
+}

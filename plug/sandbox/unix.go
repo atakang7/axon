@@ -75,6 +75,24 @@ func (r *Room) bwrapArgs(dir string) []string {
 			args = append(args, "--ro-bind", g.Path, g.Path)
 		}
 	}
+	for _, l := range r.locked {
+		if _, err := os.Stat(l); err != nil {
+			continue
+		}
+		for _, d := range r.above(l)[1:] { // the top one is mounted already
+			args = append(args, "--bind", d, d)
+		}
+	}
+	for _, l := range r.locked {
+		args = append(args, "--ro-bind-try", l, l)
+	}
+	for _, g := range r.folders { // writable again, where a folder inside a locked one is
+		for _, l := range r.locked {
+			if g.Write && withinDir(g.Path, l) {
+				args = append(args, "--bind", g.Path, g.Path)
+			}
+		}
+	}
 	return append(args, "--chdir", dir, "--")
 }
 
@@ -92,6 +110,19 @@ func (r *Room) seatbeltProfile() string {
 		fmt.Fprintf(&b, "(allow file-read* (subpath %q))\n", g.Path)
 		if g.Write {
 			fmt.Fprintf(&b, "(allow file-write* (subpath %q))\n", g.Path)
+		}
+	}
+	for _, l := range r.locked {
+		fmt.Fprintf(&b, "(deny file-write* (subpath %q))\n", l)
+		for _, d := range r.above(l) {
+			fmt.Fprintf(&b, "(deny file-write-unlink (literal %q))\n", d)
+		}
+	}
+	for _, g := range r.folders {
+		for _, l := range r.locked {
+			if g.Write && withinDir(g.Path, l) {
+				fmt.Fprintf(&b, "(allow file-write* (subpath %q))\n", g.Path)
+			}
 		}
 	}
 	if r.cfg.Internet {

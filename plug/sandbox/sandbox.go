@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 )
 
@@ -17,6 +18,10 @@ var ErrOutsideRoom = errors.New("sandbox: path is outside the allowed room")
 
 // ErrReadOnly is returned when a tool attempts to write inside a read-only folder.
 var ErrReadOnly = errors.New("sandbox: folder is read-only")
+
+// ErrLocked is returned when a tool attempts to change a file that decides what
+// the agent may do.
+var ErrLocked = errors.New("sandbox: only the user changes this file")
 
 // FolderGrant is one directory mounted into the room.
 type FolderGrant struct {
@@ -31,12 +36,17 @@ type Config struct {
 	Internet bool
 	Outside  bool  // the whole PC: no walls at all
 	Copy     *Copy // brought home when the room closes
+	// Locked files and folders can be read but not changed, moved or deleted
+	// from inside, also where the folder around them is writable. A file that
+	// does not exist yet is refused to the file tools.
+	Locked []string
 }
 
 // Room is an isolated execution room implementing axon.CommandRunner.
 type Room struct {
 	cfg     Config
 	folders []FolderGrant
+	locked  []string
 	scratch string
 	os      osRoom
 }
@@ -62,6 +72,16 @@ func Open(cfg Config) (*Room, error) {
 		}
 		r.folders = append(r.folders, FolderGrant{Path: abs, Write: g.Write})
 	}
+	// The outer folder first: what is said about the inner one counts.
+	sort.SliceStable(r.folders, func(i, j int) bool { return len(r.folders[i].Path) < len(r.folders[j].Path) })
+	for _, g := range r.folders {
+		if !g.Write {
+			r.lock(g.Path)
+		}
+	}
+	for _, p := range cfg.Locked {
+		r.lock(p)
+	}
 	tmp, err := os.MkdirTemp("", "axon-room-")
 	if err != nil {
 		return nil, fmt.Errorf("sandbox: %w", err)
@@ -80,6 +100,45 @@ func Open(cfg Config) (*Room, error) {
 		return nil, err
 	}
 	return r, nil
+}
+
+// lock keeps path if it lies in a folder the room can write to.
+func (r *Room) lock(path string) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return
+	}
+	abs = resolveRealPath(abs)
+	for _, l := range r.locked {
+		if l == abs {
+			return
+		}
+	}
+	for _, g := range r.folders {
+		if g.Write && abs != g.Path && withinDir(abs, g.Path) {
+			r.locked = append(r.locked, abs)
+			return
+		}
+	}
+}
+
+// above lists the folders between a locked path and the top of its writable
+// folder. Moving one of them away would move the lock with it.
+func (r *Room) above(locked string) []string {
+	top := locked
+	for _, g := range r.folders {
+		if g.Write && withinDir(locked, g.Path) && len(g.Path) < len(top) {
+			top = g.Path
+		}
+	}
+	var dirs []string
+	for d := filepath.Dir(locked); withinDir(d, top); d = filepath.Dir(d) {
+		dirs = append([]string{d}, dirs...)
+		if d == top {
+			break
+		}
+	}
+	return dirs
 }
 
 // ErrNoGit is returned when this system does not let Git run inside the room,
@@ -191,6 +250,13 @@ func (r *Room) AllowPath(path string, write bool) error {
 	}
 	abs = filepath.Clean(abs)
 	abs = resolveRealPath(abs)
+	if write {
+		for _, l := range r.locked {
+			if withinDir(abs, l) && !r.opened(abs, l) {
+				return fmt.Errorf("%w: %s", ErrLocked, path)
+			}
+		}
+	}
 	var matchedRead bool
 	for _, g := range r.folders {
 		if withinDir(abs, g.Path) {
@@ -204,6 +270,16 @@ func (r *Room) AllowPath(path string, write bool) error {
 		return fmt.Errorf("%w: %s", ErrReadOnly, path)
 	}
 	return fmt.Errorf("%w: %s", ErrOutsideRoom, path)
+}
+
+// opened says whether a writable folder of its own inside locked holds path.
+func (r *Room) opened(path, locked string) bool {
+	for _, g := range r.folders {
+		if g.Write && withinDir(path, g.Path) && withinDir(g.Path, locked) {
+			return true
+		}
+	}
+	return false
 }
 
 func resolveRealPath(p string) string {

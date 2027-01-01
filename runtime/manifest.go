@@ -39,6 +39,7 @@ type Manifest struct {
 	Retry        *RetryConfig
 	BaseDir      string
 	Source       string
+	Files        []string // the files on disk it was read from: Source, and its instructions
 }
 
 // ManifestModel describes the model plug, model ID, and plug options for an agent.
@@ -390,11 +391,18 @@ func ParseManifest(data []byte, source string, fsys fs.FS, baseDir string) (*Man
 	if instrRaw == "" {
 		return nil, manifestErr(source, 1, "missing required field \"instructions\"")
 	}
-	resolved, err := resolveManifestInstructions(source, instrRaw, instrLine, fsys, baseDir)
+	resolved, file, err := resolveManifestInstructions(source, instrRaw, instrLine, fsys, baseDir)
 	if err != nil {
 		return nil, err
 	}
 	m.Instructions = resolved
+	if fsys == nil {
+		for _, f := range []string{source, file} {
+			if f != "" {
+				m.Files = append(m.Files, f)
+			}
+		}
+	}
 	return m, nil
 }
 
@@ -1735,9 +1743,9 @@ func parseManifestRetry(source string, n *yaml.Node) (*RetryConfig, error) {
 	return r, nil
 }
 
-func resolveManifestInstructions(source, raw string, line int, fsys fs.FS, baseDir string) (string, error) {
+func resolveManifestInstructions(source, raw string, line int, fsys fs.FS, baseDir string) (text, file string, err error) {
 	if !looksLikeInstructionPath(raw) {
-		return raw, nil
+		return raw, "", nil
 	}
 	if fsys != nil {
 		p := raw
@@ -1746,9 +1754,9 @@ func resolveManifestInstructions(source, raw string, line int, fsys fs.FS, baseD
 		}
 		data, err := fs.ReadFile(fsys, p)
 		if err != nil {
-			return "", manifestErr(source, line, "read instructions %q: %v", raw, err)
+			return "", "", manifestErr(source, line, "read instructions %q: %v", raw, err)
 		}
-		return strings.TrimRight(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n"), nil
+		return strings.TrimRight(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n"), "", nil
 	}
 	p := raw
 	if strings.HasPrefix(p, "~/") || strings.HasPrefix(p, `~\`) {
@@ -1760,9 +1768,9 @@ func resolveManifestInstructions(source, raw string, line int, fsys fs.FS, baseD
 	}
 	data, err := os.ReadFile(p)
 	if err != nil {
-		return "", manifestErr(source, line, "read instructions %q: %v", raw, err)
+		return "", "", manifestErr(source, line, "read instructions %q: %v", raw, err)
 	}
-	return strings.TrimRight(string(data), "\r\n"), nil
+	return strings.TrimRight(string(data), "\r\n"), p, nil
 }
 
 func looksLikeInstructionPath(v string) bool {

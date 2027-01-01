@@ -105,6 +105,9 @@ type Envs struct {
 	User  string      // SMB credentials for Share, when it needs them
 	Pass  string
 	Local string // this axon's workspace folder, where fetched files land
+	// Allow says whether the agent may read, or write, a path on this machine.
+	// Nil allows all. These tools run beside the agent's sandbox, not in it.
+	Allow func(path string, write bool) error
 
 	CheckInPort int    // set by a daemon: sent with /status so the one called lists it under seen
 	CheckInName string // and its name, so it is not listed by itself
@@ -286,6 +289,7 @@ func (e *Envs) post(ctx context.Context, addr, path string, body any) (*http.Res
 
 // Exec runs command on the named environment, inside the shared workspace
 // when there is one. A daemon that has not mounted it yet is asked to first.
+// An agent that may not read this folder runs the command without it.
 func (e *Envs) Exec(ctx context.Context, name, command, dir string, timeout int) (string, int, error) {
 	st, err := e.find(ctx, name)
 	if err != nil {
@@ -301,7 +305,7 @@ func (e *Envs) Exec(ctx context.Context, name, command, dir string, timeout int)
 	// No share: the project folder is copied there and back around the command.
 	ws := ""
 	var before mirrored
-	if e.Share == "" && e.Local != "" {
+	if e.Share == "" && e.Local != "" && e.allow(e.Local, false) == nil {
 		ws = mirror.WorkspaceID(e.Local)
 		pctx, cancel := context.WithTimeout(ctx, mirrorTimeout)
 		before, err = e.pushMirror(pctx, st.Addr, ws)
@@ -333,16 +337,26 @@ func (e *Envs) Exec(ctx context.Context, name, command, dir string, timeout int)
 	return r.Output, r.Exit, nil
 }
 
+func (e *Envs) allow(path string, write bool) error {
+	if e.Allow == nil {
+		return nil
+	}
+	return e.Allow(path, write)
+}
+
 // Put copies src, a file in this axon's workspace, to path on the named
 // environment; a relative path lands where its commands run. It returns the
 // full path written there.
 func (e *Envs) Put(ctx context.Context, name, src, path string) (string, int64, error) {
+	if !filepath.IsAbs(src) {
+		src = filepath.Join(e.Local, src)
+	}
+	if err := e.allow(src, false); err != nil {
+		return "", 0, err
+	}
 	st, err := e.find(ctx, name)
 	if err != nil {
 		return "", 0, err
-	}
-	if !filepath.IsAbs(src) {
-		src = filepath.Join(e.Local, src)
 	}
 	f, err := os.Open(src)
 	if err != nil {
@@ -373,6 +387,12 @@ func (e *Envs) Put(ctx context.Context, name, src, path string) (string, int64, 
 // Fetch copies a file from the named environment's own disk into dest, a
 // path inside this axon's workspace.
 func (e *Envs) Fetch(ctx context.Context, name, path, dest string) (int64, error) {
+	if !filepath.IsAbs(dest) {
+		dest = filepath.Join(e.Local, dest)
+	}
+	if err := e.allow(dest, true); err != nil {
+		return 0, err
+	}
 	st, err := e.find(ctx, name)
 	if err != nil {
 		return 0, err
@@ -382,9 +402,6 @@ func (e *Envs) Fetch(ctx context.Context, name, path, dest string) (int64, error
 		return 0, err
 	}
 	defer resp.Body.Close()
-	if !filepath.IsAbs(dest) {
-		dest = filepath.Join(e.Local, dest)
-	}
 	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 		return 0, err
 	}

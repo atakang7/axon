@@ -122,6 +122,13 @@ func (r *Room) openOS() error {
 		}
 		keys = append(keys, sidAndAttributes{Sid: key, Attributes: seGroupEnabled})
 	}
+	unlocked, err := r.lockOS()
+	if err != nil {
+		return err
+	}
+	for _, key := range unlocked {
+		keys = append(keys, sidAndAttributes{Sid: key, Attributes: seGroupEnabled})
+	}
 	sc := securityCapabilities{AppContainerSid: sid, Capabilities: &keys[0], CapabilityCount: uint32(len(keys))}
 	if err := procCreateContainerToken.Find(); err != nil {
 		return fmt.Errorf("sandbox: this Windows is too old: %w", err)
@@ -155,7 +162,7 @@ func (r *Room) encloseOS(cmd *exec.Cmd) error {
 		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	}
 	cmd.SysProcAttr.Token = r.os.token
-	return nil
+	return r.relock() // an editor that saves by replacing the file leaves the lock behind
 }
 
 // Shell is PowerShell: Git Bash cannot start in an AppContainer.
@@ -263,7 +270,12 @@ func folderKey(g FolderGrant) (*syscall.SID, error) {
 	if g.Write {
 		name = "axon.folder.write."
 	}
-	n, err := syscall.UTF16PtrFromString(name + strings.ToLower(g.Path))
+	return capability(name + strings.ToLower(g.Path))
+}
+
+// capability is the same identity every time for the same name.
+func capability(name string) (*syscall.SID, error) {
+	n, err := syscall.UTF16PtrFromString(name)
 	if err != nil {
 		return nil, err
 	}

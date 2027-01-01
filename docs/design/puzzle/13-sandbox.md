@@ -94,3 +94,13 @@ Still open:
   when *you* commit. `copy: on` avoids it.
 - **Localhost on Linux.** With the internet on, the room shares the machine's network.
   The daemon asks for a key, but other local servers may not.
+- An agent with a sandbox cannot change its own `axon.yaml`, its instructions, or the
+  project's git hooks and git config. Otherwise it could open its own room for the next start.
+- Windows ignores "deny" lines for an AppContainer. So the write right is taken off those
+  files instead, and put back in place at every command (`plug/sandbox/locked_windows.go`).
+- Copying to and from another machine obeys the same folders as the agent's file tools,
+  and a command run there cannot bring back a changed `axon.yaml`.
+- The agent is told all this in its instructions, so it asks you instead of trying.
+- Left open: `outside: on` opens everything, `axon.yaml` too. Where a project has no
+  `axon.yaml` or no `.git` yet, a shell can still create one. On Windows, a file you replace
+  while the agent works is locked again at its next command.

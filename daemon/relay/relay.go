@@ -81,6 +81,11 @@ type Server struct {
 	Handle         AgentHandler
 	// Caller names the app or agent behind r; nil when it is the machine itself.
 	Caller func(r *http.Request) *From
+	// MayForward refuses a caller this machine does not speak for elsewhere.
+	MayForward func(r *http.Request) error
+	// Sender names who sent an envelope, so that nobody reads the reply to
+	// another's message by repeating its id.
+	Sender func(r *http.Request, env Envelope) string
 	// MayAnswer names who answers a question, or refuses them.
 	MayAnswer func(r *http.Request) (string, error)
 	// Road carries this machine's key to the next daemon.
@@ -260,6 +265,12 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "invalid relay target URL", http.StatusBadRequest)
 			return
 		}
+		if s.MayForward != nil {
+			if err := s.MayForward(r); err != nil {
+				http.Error(w, err.Error(), http.StatusForbidden)
+				return
+			}
+		}
 		fwd := env
 		fwd.Target = ""
 		if s.Caller != nil {
@@ -295,18 +306,23 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Idempotent deduplication: if already completed or in flight, wait/return cached reply.
+	// Another sender's message is not this one, even under the same name.
+	id := env.MsgID
+	if s.Sender != nil {
+		id = s.Sender(r, env) + " " + id
+	}
 	s.mu.Lock()
-	if rep, ok := s.seen[env.MsgID]; ok {
+	if rep, ok := s.seen[id]; ok {
 		s.mu.Unlock()
 		writeJSON(w, rep)
 		return
 	}
-	if waitCh, busy := s.inFlight[env.MsgID]; busy {
+	if waitCh, busy := s.inFlight[id]; busy {
 		s.mu.Unlock()
 		select {
 		case <-waitCh:
 			s.mu.Lock()
-			rep := s.seen[env.MsgID]
+			rep := s.seen[id]
 			s.mu.Unlock()
 			writeJSON(w, rep)
 		case <-r.Context().Done():
@@ -314,7 +330,7 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	doneCh := make(chan struct{})
-	s.inFlight[env.MsgID] = doneCh
+	s.inFlight[id] = doneCh
 	m, alreadyStarted := s.started[env.Agent]
 	s.mu.Unlock()
 
@@ -352,9 +368,9 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.mu.Lock()
-	s.rememberLocked(env.MsgID, rep)
+	s.rememberLocked(id, rep)
 	s.saveSeenLocked()
-	delete(s.inFlight, env.MsgID)
+	delete(s.inFlight, id)
 	close(doneCh)
 	s.mu.Unlock()
 

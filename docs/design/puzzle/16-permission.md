@@ -66,3 +66,8 @@ What is free by default. The internet is, and that was decided on purpose.
 - `axon allow` is the window on the machine itself: it shows the rules and the open questions, answers them, and changes a rule.
 - A caller that waits for a yes is told so at once (a 102 with `X-Axon-Asking`), so an agent keeps waiting instead of taking it for a hang.
 - Known gap: an agent without a `sandbox:` runs as you, so its shell could open your key and say yes for you. The sandbox closes it.
+- Only an agent on the same machine, or you, can say that an agent is here or gone.
+- A message's reply belongs to its sender: repeating its id from another app gets nothing.
+  A machine passes on only what was sent from that machine.
+- A question shows line breaks and control characters as text, so a command cannot hide
+  part of itself from you.

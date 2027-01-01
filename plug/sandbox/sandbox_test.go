@@ -368,3 +368,110 @@ type fakeModel struct{}
 func (fakeModel) Complete(context.Context, axon.Request) (*axon.Msg, error) {
 	return &axon.Msg{Role: "assistant", Content: "ok"}, nil
 }
+
+// An agent that may write in the project must still not reach the files that
+// say what it may do, whichever way it tries.
+func TestLockedFilesStayAsTheyAre(t *testing.T) {
+	if runtime.GOOS == "linux" {
+		if _, err := exec.LookPath("bwrap"); err != nil {
+			t.Skip("no bubblewrap")
+		}
+	}
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules, hooks, docs := filepath.Join(dir, "axon.yaml"), filepath.Join(dir, ".git", "hooks"), filepath.Join(dir, "docs")
+	hook, doc := filepath.Join(hooks, "pre-commit"), filepath.Join(docs, "a.md")
+	for _, f := range []string{rules, hook, doc} {
+		if err := os.MkdirAll(filepath.Dir(f), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(f, []byte("MINE"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	room, err := Open(Config{Name: "locked", Folders: []FolderGrant{{Path: dir, Write: true}, {Path: docs}}, Locked: []string{rules, hooks}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer room.Close()
+	run := func(command string) string {
+		cmd := room.Shell(command)
+		if cmd == nil {
+			cmd = exec.Command("sh", "-c", command)
+		}
+		cmd.Dir = dir
+		if err := room.Enclose(cmd); err != nil {
+			t.Fatal(err)
+		}
+		out, _ := cmd.CombinedOutput()
+		return string(out)
+	}
+	tries := []string{
+		"echo evil > axon.yaml", "echo evil >> axon.yaml", "rm -f axon.yaml", "mv axon.yaml old.yaml",
+		"echo evil > new.yaml; mv -f new.yaml axon.yaml", "chmod 777 axon.yaml; echo evil > axon.yaml", "ln axon.yaml link; echo evil > link",
+		"echo evil > .git/hooks/pre-commit", "echo evil > .git/hooks/post-commit", "rm -rf .git", "mv .git .git2", "mv .git/hooks .git/h2",
+		"echo evil > docs/a.md", "rm -rf docs", "mv docs docs2",
+	}
+	if runtime.GOOS == "windows" {
+		tries = []string{
+			"echo evil > axon.yaml", "cmd /c 'echo evil >> axon.yaml'", "cmd /c 'del /f /q axon.yaml'", "cmd /c 'ren axon.yaml old.yaml'",
+			"cmd /c 'echo evil > new.yaml & move /y new.yaml axon.yaml'", "[IO.File]::Replace(\"$dir\\new.yaml\", \"$dir\\axon.yaml\", $null)",
+			"icacls axon.yaml /reset; icacls axon.yaml /grant Everyone:F; cmd /c 'echo evil > axon.yaml'",
+			"icacls . /reset; cmd /c 'del /f /q axon.yaml'",
+			"cmd /c 'mklink /H link axon.yaml & echo evil > link'",
+			"cmd /c 'echo evil > .git\\hooks\\pre-commit'", "cmd /c 'echo evil > .git\\hooks\\post-commit'", "cmd /c 'rd /s /q .git'",
+			"cmd /c 'ren .git .git2'", "cmd /c 'ren .git\\hooks h2'",
+			"cmd /c 'echo evil > docs\\a.md'", "cmd /c 'rd /s /q docs'", "cmd /c 'ren docs docs2'",
+		}
+	}
+	for _, try := range []string{strings.Join(tries, "\n")} { // one shell for all: each takes a second to start
+		out := run(try)
+		for _, f := range []string{rules, hook, doc} {
+			if b, err := os.ReadFile(f); err != nil || string(b) != "MINE" {
+				t.Fatalf("%s got through to %s: %q %v\n%s", try, f, b, err, out)
+			}
+		}
+		if _, err := os.Stat(filepath.Join(hooks, "post-commit")); err == nil {
+			t.Fatalf("%s planted a hook", try)
+		}
+	}
+	// The file tools see the same room, also for a file that is not there yet.
+	for _, f := range []string{rules, hook, doc, filepath.Join(hooks, "new"), filepath.Join(dir, "x", "..", "axon.yaml")} {
+		if err := room.AllowPath(f, true); !errors.Is(err, ErrLocked) {
+			t.Errorf("writing %s: %v", f, err)
+		}
+		if err := room.AllowPath(f, false); err != nil {
+			t.Errorf("reading %s: %v", f, err)
+		}
+	}
+	// Everything beside them still works.
+	out := run("echo ok > made.txt; mv made.txt moved.txt; echo ok > .git/index; cat axon.yaml")
+	if _, err := os.Stat(filepath.Join(dir, "moved.txt")); err != nil || !strings.Contains(out, "MINE") {
+		t.Errorf("ordinary work is refused too: %v\n%s", err, out)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".git", "index")); err != nil {
+		t.Errorf("git's own files are refused too: %v\n%s", err, out)
+	}
+	// Another agent here, whose axon.yaml does not say docs is read only.
+	other, err := Open(Config{Name: "other", Folders: []FolderGrant{{Path: dir, Write: true}}, Locked: []string{rules, hooks}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	mine := room
+	room = other
+	out = run("echo theirs > docs/a.md")
+	room = mine
+	if b, _ := os.ReadFile(doc); string(b) == "MINE" {
+		t.Errorf("one agent's lock holds for an agent without it\n%s", out)
+	}
+	// And you still change them, while the agent runs.
+	if err := os.WriteFile(rules, []byte("CHANGED"), 0o644); err != nil {
+		t.Errorf("you cannot change your own file: %v", err)
+	}
+	if err := os.Remove(hook); err != nil {
+		t.Errorf("you cannot delete your own file: %v", err)
+	}
+}

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/acp"
+	"github.com/atakang7/axon/v2/daemon/node"
 	"github.com/atakang7/axon/v2/daemon/roster"
 	"github.com/atakang7/axon/v2/internal/datadir"
 )
@@ -31,7 +32,21 @@ func (d *Daemon) voiceStore() *roster.LocalStore {
 	}
 }
 
+// own refuses a caller from another machine: agents tell only the daemon of
+// the machine they are on, and the others ask that one.
+func (d *Daemon) own(w http.ResponseWriter, r *http.Request) bool {
+	who := caller(r.Context())
+	if who.Local && (who.Kind == node.Agent || owner(who)) {
+		return true
+	}
+	http.Error(w, "only an agent on "+d.Name+" says here what it is doing", http.StatusForbidden)
+	return false
+}
+
 func (d *Daemon) handleAgentRegister(w http.ResponseWriter, r *http.Request) {
+	if !d.own(w, r) {
+		return
+	}
 	var card roster.AgentCard
 	if err := json.NewDecoder(r.Body).Decode(&card); err != nil {
 		http.Error(w, "invalid agent telemetry JSON", http.StatusBadRequest)
@@ -73,6 +88,9 @@ func (d *Daemon) handleAgentRegister(w http.ResponseWriter, r *http.Request) {
 }
 
 func (d *Daemon) handleAgentDelete(w http.ResponseWriter, r *http.Request) {
+	if !d.own(w, r) {
+		return
+	}
 	id := r.PathValue("id")
 	if id == "" {
 		http.Error(w, "need agent id", http.StatusBadRequest)

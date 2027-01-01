@@ -474,6 +474,9 @@ func (a crew) delegatePrompt(path string, extra []string, test string, files []s
 			continue
 		}
 		abs := a.session.ResolvePath(f)
+		if allowPath(a.session, abs, false) != nil {
+			continue
+		}
 		data, err := os.ReadFile(abs)
 		if err != nil || seen[abs] {
 			continue

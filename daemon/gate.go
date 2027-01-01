@@ -9,9 +9,11 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/atakang7/axon/v2/acp"
 	"github.com/atakang7/axon/v2/daemon/client"
@@ -153,12 +155,26 @@ func (d *Daemon) appManifest(who node.PeerIdentity) (hub.Manifest, error) {
 	return policy.AppManifest(who.Subject), nil
 }
 
+// plain shows what a terminal would act on instead of print, so that a command
+// cannot hide a part of itself from the person who is asked.
+func plain(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if r == ' ' || unicode.IsGraphic(r) && !unicode.IsSpace(r) {
+			b.WriteRune(r)
+			continue
+		}
+		b.WriteString(strings.Trim(strconv.QuoteRune(r), "'"))
+	}
+	return b.String()
+}
+
 // askPerson puts the question in every window that may answer it, and says it
 // aloud on this machine, so it is never lost when no such window is open.
 func (d *Daemon) askPerson(ctx context.Context, q policy.Question) (hub.Manifest, policy.Answer, error) {
 	ctx, cancel := context.WithTimeout(ctx, answerWithin)
 	defer cancel()
-	title := fmt.Sprintf("%s wants to %s on %s", q.Who, q.What, q.Where)
+	title := plain(fmt.Sprintf("%s wants to %s on %s", q.Who, q.What, q.Where))
 	id := "q-" + strings.ToLower(rand.Text()[:8])
 	log.Printf("asking you: %s (axon allow %s once|always|no)", title, id)
 	if a, ok := d.Control.(interface{ Announce(string) }); ok {

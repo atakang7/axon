@@ -263,6 +263,16 @@ func (d *Daemon) Handler() http.Handler {
 		}
 		return nil
 	}
+	rel.MayForward = func(r *http.Request) error {
+		if !caller(r.Context()).Local {
+			return errors.New(d.Name + " passes on only what is sent from " + d.Name)
+		}
+		return nil
+	}
+	rel.Sender = func(r *http.Request, env relay.Envelope) string {
+		who := sender(r.Context(), env)
+		return string(who.Kind) + ":" + d.nameOf(who)
+	}
 	relHandler := rel.Handler()
 	mux.HandleFunc("/v1/relay/", d.auth(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet && !d.may(w, r, canRead, devices, "follow its agents") {
