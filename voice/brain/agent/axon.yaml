@@ -8,8 +8,8 @@ instructions: voice.md
 model:
   use: openrouter
   model: deepseek/deepseek-v4.1-flash-1214
-  temperature: 0.92
-  max_tokens: 2048
+  temperature: 0.65
+  max_tokens: 768
 
 # Voice only reads and sends: each job is done by the machine or agent it goes to.
 tools:
