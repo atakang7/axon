@@ -183,6 +183,14 @@ func (s *Server) get(id string) *session {
 	return s.sessions[id]
 }
 
+// Agent returns the underlying runtime agent for an in-process client.
+func (s *Server) Agent(id string) *axon.Agent {
+	if one := s.get(id); one != nil {
+		return one.agent
+	}
+	return nil
+}
+
 func (s *Server) know(id string, one *session) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

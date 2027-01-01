@@ -82,6 +82,14 @@ type Options struct {
 	// FetchEndpoints optionally fetches OpenRouter provider routes for /route.
 	FetchEndpoints func(ctx context.Context, model string) ([]RouteOption, error)
 
+	// Step optionally drives one turn (for example over ACP). When nil,
+	// Agent.Step is called directly.
+	Step func(ctx context.Context, input string) error
+
+	// Interrupt optionally cancels an active turn. When nil, Agent.Interrupt
+	// is called directly.
+	Interrupt func()
+
 	// Persistence & runtime-sync callbacks for Axon UI parity controls.
 	OnFavoriteChanged     func(model string, on bool) error
 	OnRouteChanged        func(route string) (axon.Settings, error)
@@ -96,8 +104,10 @@ type Options struct {
 // be safe to copy — which is why the streamed text is a string rather than a
 // strings.Builder.
 type Model struct {
-	agent   *axon.Agent
-	turnCtx context.Context
+	agent     *axon.Agent
+	stepFn    func(ctx context.Context, input string) error
+	interrupt func()
+	turnCtx   context.Context
 
 	modelName    string
 	prunerName   string
@@ -188,6 +198,8 @@ func New(opts Options) Model {
 	}
 	m := Model{
 		agent:                 opts.Agent,
+		stepFn:                opts.Step,
+		interrupt:             opts.Interrupt,
 		turnCtx:               opts.Context,
 		modelName:             opts.ModelName,
 		prunerName:            opts.PrunerName,
@@ -501,7 +513,11 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 func (m Model) cancel() (tea.Model, tea.Cmd) {
 	if m.busy {
 		m.interrupted = true
-		m.agent.Interrupt()
+		if m.interrupt != nil {
+			m.interrupt()
+		} else {
+			m.agent.Interrupt()
+		}
 
 		return m, nil
 	}
@@ -546,9 +562,12 @@ func (m Model) submit() (tea.Model, tea.Cmd) {
 // through this command — it arrives as messages from the Bridge while Step is
 // still running. Only the completion is reported here.
 func (m Model) runTurn(input string) tea.Cmd {
-	agent, ctx := m.agent, m.turnCtx
+	agent, stepFn, ctx := m.agent, m.stepFn, m.turnCtx
 
 	return func() tea.Msg {
+		if stepFn != nil {
+			return turnDoneMsg{Err: stepFn(ctx, input)}
+		}
 		_, err := agent.Step(ctx, input)
 
 		return turnDoneMsg{Err: err}

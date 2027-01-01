@@ -31,6 +31,11 @@ func TestRunInteractiveWiresTheUI(t *testing.T) {
 	var got ui.Options
 	runUI = func(ctx context.Context, b *ui.Bridge, o ui.Options) error {
 		got = o
+		if o.Step == nil || o.Interrupt == nil {
+			t.Error("expected ACP Step and Interrupt hooks")
+		} else if err := o.Step(ctx, "hello"); err != nil {
+			t.Errorf("ACP step: %v", err)
+		}
 		o.OnModelChanged("fake", "m2")
 		o.OnPrunerChanged("fake", "m1")
 		o.OnExplorerChanged("fake", "m1")

@@ -2,17 +2,19 @@ package terminal
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"net"
 	"os"
 	"os/signal"
 	"strings"
-	"sync/atomic"
 	"syscall"
-	"time"
 
+	"github.com/atakang7/axon/v2/acp"
 	"github.com/atakang7/axon/v2/coder/browser"
 	"github.com/atakang7/axon/v2/coder/config"
 	"github.com/atakang7/axon/v2/coder/host"
+	"github.com/atakang7/axon/v2/coder/serve"
 	envcli "github.com/atakang7/axon/v2/daemon/cli"
 	axon "github.com/atakang7/axon/v2/runtime"
 	"github.com/atakang7/axon/v2/terminal/ui"
@@ -34,7 +36,6 @@ var runUI = ui.Run
 // killing the process. Only a signal the terminal cannot deliver as a
 // keystroke should end the program from outside.
 func Run(l host.Launch, updates Updates) (runErr error) {
-	start := time.Now()
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 
@@ -43,12 +44,54 @@ func Run(l host.Launch, updates Updates) (runErr error) {
 	// Unbounded: a human is watching, and Ctrl-C ends a turn that has lost
 	// its way. See maxIterationsOnce for why -prompt is not given the same
 	// freedom.
-	agent, err := host.NewAgent(l, bridge.Emit, 0)
+	srv := serve.New(ctx, l)
+	srv.Limit = 0
+	srv.Listen()
+	srv.WatchVoice()
+
+	here, there := net.Pipe()
+	served := make(chan struct{})
+	go func() {
+		defer close(served)
+		_ = srv.Serve(there)
+	}()
+
+	ab := newACPBridge(bridge)
+	acpAgent, err := acp.Dial(ctx, here, acp.Window{
+		Info:   acp.Info{Name: "axon-terminal", Version: host.Version},
+		Meta:   json.RawMessage(`{"axon":{}}`),
+		Update: ab.update,
+		Extra:  ab.extra,
+	})
 	if err != nil {
+		_ = here.Close()
+		<-served
+		srv.Close()
 		return err
 	}
-	stopLive, _ := host.GoLive(l.Settings, agent.SessionPath())
-	defer func() { host.CloseRun(l, agent, stopLive, start, runErr) }()
+
+	cleanup := func(sessionID string) {
+		if sessionID != "" {
+			_ = acpAgent.Cancel(sessionID)
+		}
+		go acpAgent.Hangup()
+		<-served
+		srv.Close()
+	}
+
+	cwd := l.Cwd
+	if cwd == "" {
+		cwd, _ = os.Getwd()
+	}
+	meta, _ := json.Marshal(map[string]any{"axon": map[string]any{"path": l.Given()}})
+	var opened acp.Opened
+	if err := acpAgent.Call(ctx, acp.MethodNew, acp.Open{Cwd: cwd, MCPServers: []acp.MCPServer{}, Meta: meta}, &opened); err != nil {
+		cleanup("")
+		return err
+	}
+	defer cleanup(opened.SessionID)
+
+	agent := srv.Agent(opened.SessionID)
 
 	go func() {
 		if o := envcli.FindOffer(ctx); len(o.Others) > 0 {
@@ -56,44 +99,30 @@ func Run(l host.Launch, updates Updates) (runErr error) {
 		}
 	}()
 
-	voiceCtx, stopVoice := context.WithCancel(ctx)
-	defer stopVoice()
-	go serveVoice(voiceCtx, agent, bridge)
-
 	if os.Getenv("AXON_NO_AUTO_UPDATE") != "1" && host.Version != "dev" {
 		go updates.Watch(ctx, bridge.Notice)
 	}
 
-	s := &uiSession{agent: agent, cfg: l.Cfg, settings: l.Settings, updates: updates}
-	return runUI(ctx, bridge, s.options(ctx, bridge))
-}
-
-// serveVoice answers requests spoken to this session until ctx ends.
-func serveVoice(ctx context.Context, agent *axon.Agent, bridge *ui.Bridge) {
-	var busy atomic.Bool
-	requests := make(chan host.VoiceRequest)
-	go host.WatchVoice(ctx, host.PresenceOf(agent, busy.Load), requests)
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case req := <-requests:
-			busy.Store(true)
-			bridge.Notice("Axon Voice: " + req.Text)
-			res, err := agent.Step(ctx, req.Text)
-			busy.Store(false)
-			host.AnswerVoice(req.Reply, res, err)
-		}
+	s := &uiSession{
+		agent:     agent,
+		acpAgent:  acpAgent,
+		sessionID: opened.SessionID,
+		cfg:       l.Cfg,
+		settings:  l.Settings,
+		updates:   updates,
 	}
+	return runUI(ctx, bridge, s.options(ctx, bridge))
 }
 
 // uiSession backs the terminal UI's controls: it saves each choice and applies
 // it to the running agent. cfg and settings follow what the user picks.
 type uiSession struct {
-	agent    *axon.Agent
-	cfg      config.Config
-	settings axon.Settings
-	updates  Updates
+	agent     *axon.Agent
+	acpAgent  *acp.Agent
+	sessionID string
+	cfg       config.Config
+	settings  axon.Settings
+	updates   Updates
 }
 
 func (s *uiSession) options(ctx context.Context, bridge *ui.Bridge) ui.Options {
@@ -101,6 +130,8 @@ func (s *uiSession) options(ctx context.Context, bridge *ui.Bridge) ui.Options {
 		Update:       func() { go func() { bridge.Notice(s.updates.Install()) }() },
 		Env:          func(arg string) { go func() { bridge.Notice(envcli.Command(arg)) }() },
 		Agent:        s.agent,
+		Step:         s.step,
+		Interrupt:    s.interrupt,
 		Context:      ctx,
 		ModelName:    s.cfg.ModelName,
 		PrunerName:   s.cfg.Pruner.Model,
@@ -132,6 +163,25 @@ func (s *uiSession) options(ctx context.Context, bridge *ui.Bridge) ui.Options {
 			return host.UpdatePrefs(func(p *host.ModelPrefs) { p.Theme = theme })
 		},
 	}
+}
+
+func (s *uiSession) step(ctx context.Context, input string) error {
+	var done acp.Done
+	err := s.acpAgent.Call(ctx, acp.MethodPrompt, acp.Prompt{
+		SessionID: s.sessionID,
+		Prompt:    []acp.Block{acp.Text(input)},
+	}, &done)
+	if err != nil {
+		return err
+	}
+	if done.StopReason == acp.StopCancelled {
+		return axon.ErrInterrupted
+	}
+	return nil
+}
+
+func (s *uiSession) interrupt() {
+	_ = s.acpAgent.Cancel(s.sessionID)
 }
 
 // state is what the UI's controls show at startup.
