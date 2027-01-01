@@ -8,25 +8,25 @@
 </head>
 <body>
   <div class="app">
-    <!-- Left Sidebar (T3 Code flat quiet tree) -->
+    <!-- Sidebar is the app frame; the workspace sits inside it as an inset pane. -->
     <aside class="sidebar" aria-label="Workspace navigation">
       <header class="sidebar-top">
+        <button id="btn-refresh" class="ghost-icon" title="Refresh fleet" aria-label="Refresh fleet">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.7M13.5 2.5v2.8h-2.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
         <div class="brand">
-          <svg class="brand-mark" width="16" height="16" viewBox="0 0 128 128" fill="none" aria-hidden="true">
+          <svg class="brand-mark" width="15" height="15" viewBox="0 0 128 128" fill="none" aria-hidden="true">
             <path fill="currentColor" fill-rule="evenodd" clip-rule="evenodd" d="M81 36 64 0 47 36l-1 2-9-10a6 6 0 0 0-9 9l10 10h-2L0 64l36 17h2L28 91a6 6 0 1 0 9 9l9-10 1 2 17 36 17-36v-2l9 10a6 6 0 1 0 9-9l-9-9 2-1 36-17-36-17-2-1 9-9a6 6 0 1 0-9-9l-9 10v-2Zm-17 2-2 5c-4 8-11 15-19 19l-5 2 5 2c8 4 15 11 19 19l2 5 2-5c4-8 11-15 19-19l5-2-5-2c-8-4-15-11-19-19l-2-5Z"/>
             <path fill="currentColor" d="M118 19a6 6 0 0 0-9-9l-3 3a6 6 0 1 0 9 9l3-3Zm-96 4c-2 2-6 2-9 0l-3-3a6 6 0 1 1 9-9l3 3c3 2 3 6 0 9Zm0 82c-2-2-6-2-9 0l-3 3a6 6 0 1 0 9 9l3-3c3-2 3-6 0-9Zm96 4a6 6 0 0 1-9 9l-3-3a6 6 0 1 1 9-9l3 3Z"/>
           </svg>
           <span class="brand-name">Axon</span>
         </div>
-        <div class="sidebar-top-actions">
-          <button id="btn-new-thread" class="ghost-icon" title="New agent thread" aria-label="New agent thread">
-            <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
-          </button>
-          <button id="btn-refresh" class="ghost-icon" title="Refresh fleet" aria-label="Refresh fleet">
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.7M13.5 2.5v2.8h-2.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          </button>
-        </div>
+        <span class="sidebar-top-spacer" aria-hidden="true"></span>
       </header>
+
+      <div class="sidebar-cta">
+        <button id="btn-new-thread" class="new-thread-btn" title="New agent thread" aria-label="New agent thread">New Thread</button>
+      </div>
 
       <div class="sidebar-body">
         <!-- Live Machines & Agents -->
@@ -52,11 +52,10 @@
         </div>
       </div>
 
-      <!-- Quiet Bottom Utility Rail -->
       <footer class="sidebar-bottom">
         <button class="rail-item" data-view="approvals" id="nav-approvals">
           <span class="rail-left">
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M8 2.2 14 13H2L8 2.2Z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/><path d="M8 6.3v3M8 11.2h.01" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><path d="M8 2.2 14 13H2L8 2.2Z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/><path d="M8 6.3v3M8 11.2h.01" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
             <span>Approvals</span>
           </span>
           <span id="badge-approvals" class="count-pill hidden">0</span>
@@ -64,26 +63,25 @@
 
         <button class="rail-item" data-view="rules" id="nav-rules">
           <span class="rail-left">
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M8 1.8 13.2 4v3.8c0 3.2-2.2 5.4-5.2 6.4-3-1-5.2-3.2-5.2-6.4V4L8 1.8Z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/></svg>
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><path d="M8 1.8 13.2 4v3.8c0 3.2-2.2 5.4-5.2 6.4-3-1-5.2-3.2-5.2-6.4V4L8 1.8Z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/></svg>
             <span>Rules &amp; Trust</span>
           </span>
         </button>
 
         <div class="rail-foot">
-          <span id="status-indicator" class="conn-status">
-            <span class="dot dot-muted"></span>
-            <span id="status-label">Offline</span>
+          <span class="fleet-avatar" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><rect x="2" y="3" width="12" height="8" rx="1.5" stroke="currentColor" stroke-width="1.3"/><path d="M5.5 13.5h5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
           </span>
-          <button id="btn-theme" class="ghost-icon" title="Switch dark / light theme" aria-label="Toggle theme">
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="5.5" stroke="currentColor" stroke-width="1.35"/><path d="M8 2.5a5.5 5.5 0 0 1 0 11V2.5Z" fill="currentColor"/></svg>
-          </button>
+          <span id="status-indicator" class="conn-status">
+            <span class="conn-status-title">Fleet</span>
+            <span class="conn-status-sub"><span class="dot dot-muted"></span><span id="status-label">Offline</span></span>
+          </span>
         </div>
       </footer>
     </aside>
 
-    <!-- Main Surface -->
+    <!-- Main surface: inset pane with a rounded top-left corner -->
     <main class="workspace">
-      <!-- Sleek 42px Top Bar -->
       <header class="topbar">
         <div class="topbar-left">
           <span id="topbar-title" class="topbar-title">New thread</span>
@@ -97,6 +95,11 @@
             <span id="chat-state-text">Idle</span>
           </span>
           <button id="btn-chat-close" class="topbar-btn hidden">Close</button>
+          <div class="tool-pill">
+            <button id="btn-theme" class="ghost-icon" title="Switch dark / light theme" aria-label="Toggle theme">
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><path d="M13.2 9.6A5.6 5.6 0 0 1 6.4 2.8a5.6 5.6 0 1 0 6.8 6.8Z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/></svg>
+            </button>
+          </div>
         </div>
       </header>
 
@@ -106,41 +109,41 @@
           <div id="chat-feed" class="chat-feed"></div>
         </div>
 
-        <!-- Floating Approval Dock (appears above composer whenever a question is open) -->
-        <div id="approval-dock" class="approval-dock hidden"></div>
+        <!-- Bottom dock: open approvals sit right above the composer -->
+        <div class="bottom-dock">
+          <div id="approval-dock" class="approval-dock hidden"></div>
 
-        <!-- Floating T3-style Composer -->
-        <div class="composer-wrap">
-          <form id="chat-form" class="composer-box">
-            <textarea
-              id="chat-input"
-              class="composer-textarea"
-              rows="1"
-              placeholder="Ask Axon to build, debug, or inspect anything…"
-            ></textarea>
-            <div class="composer-footer">
-              <div class="composer-chips">
-                <button type="button" id="chip-folder" class="chip" title="Choose project folder">
-                  <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M2 4.2A1.2 1.2 0 0 1 3.2 3h3l1.3 1.4h5.3A1.2 1.2 0 0 1 14 5.6v6.2a1.2 1.2 0 0 1-1.2 1.2H3.2A1.2 1.2 0 0 1 2 11.8V4.2Z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>
-                  <span id="chip-folder-label" class="mono">folder</span>
-                </button>
-                <button type="button" id="chip-agent" class="chip" title="Choose axon.yaml (or use default Coder)">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none"><path d="M12 1.5L14.4 9.6L22.5 12L14.4 14.4L12 22.5L9.6 14.4L1.5 12L9.6 9.6L12 1.5Z" fill="currentColor"/></svg>
-                  <span id="chip-agent-label">Coder</span>
-                </button>
-                <button type="button" id="chip-agent-clear" class="chip-clear hidden" title="Reset to default Coder">✕</button>
+          <div class="composer-wrap">
+            <form id="chat-form" class="composer-box">
+              <textarea
+                id="chat-input"
+                class="composer-textarea"
+                rows="1"
+                placeholder="Type your message here…"
+              ></textarea>
+              <div class="composer-footer">
+                <div class="composer-chips">
+                  <button type="button" id="chip-agent" class="chip chip-model" title="Choose axon.yaml (or use default Coder)">
+                    <span id="chip-agent-label">Coder</span>
+                    <svg class="chip-caret" width="10" height="10" viewBox="0 0 16 16" fill="none"><path d="m4 6 4 4 4-4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  </button>
+                  <button type="button" id="chip-agent-clear" class="chip-clear hidden" title="Reset to default Coder">✕</button>
+                  <button type="button" id="chip-folder" class="chip" title="Choose project folder">
+                    <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M2 4.2A1.2 1.2 0 0 1 3.2 3h3l1.3 1.4h5.3A1.2 1.2 0 0 1 14 5.6v6.2a1.2 1.2 0 0 1-1.2 1.2H3.2A1.2 1.2 0 0 1 2 11.8V4.2Z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>
+                    <span id="chip-folder-label" class="mono">folder</span>
+                  </button>
+                </div>
+                <div class="composer-right">
+                  <button type="button" id="btn-stop" class="send-btn stop-btn hidden" title="Stop agent" aria-label="Stop">
+                    <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><rect x="2" y="2" width="8" height="8" rx="1.5"/></svg>
+                  </button>
+                  <button type="submit" id="btn-send" class="send-btn" title="Send message (Enter)" aria-label="Send">
+                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M8 12.5V3.5M4 7.2 8 3.2l4 4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  </button>
+                </div>
               </div>
-              <div class="composer-right">
-                <span class="kbd-hint">⏎</span>
-                <button type="button" id="btn-stop" class="send-btn stop-btn hidden" title="Stop agent" aria-label="Stop">
-                  <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><rect x="2" y="2" width="8" height="8" rx="1.5"/></svg>
-                </button>
-                <button type="submit" id="btn-send" class="send-btn" title="Send message" aria-label="Send">
-                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M8 12.5V3.5M4 7.2 8 3.2l4 4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                </button>
-              </div>
-            </div>
-          </form>
+            </form>
+          </div>
         </div>
       </section>
 
@@ -149,7 +152,7 @@
         <div class="sheet-scroll">
           <div class="sheet">
             <div class="sheet-head">
-              <h2>Pending Approvals</h2>
+              <h2>Approvals</h2>
               <p>Questions waiting for your yes across trusted machines. No answer in 2 minutes means no.</p>
             </div>
             <div id="approvals-list" class="stack"></div>
@@ -163,7 +166,7 @@
           <div class="sheet">
             <div class="sheet-head sheet-head-row">
               <div>
-                <h2>Machine Rules &amp; Trust</h2>
+                <h2>Rules &amp; Trust</h2>
                 <p>The machine being used always has the last word.</p>
               </div>
               <select id="rules-machine-select" class="select-clean" aria-label="Select machine"></select>
