@@ -73,6 +73,22 @@ OPENROUTER_API_KEY=sk-or-...
 | your voice | `axon voice`, or `axon voice install` to start it at every login |
 | VS Code | install [axon-ui.vsix](https://github.com/atakang7/axon/releases/latest/download/axon-ui.vsix) with **Extensions: Install from VSIX** |
 
+**4. Join another machine.** Run `axon env` on both. They find each other, and each
+waits for your yes. Say it once on each machine:
+
+```bash
+axon key                  # who is in, who waits
+axon key approve laptop   # let it in
+```
+
+The machine being used has the last word. The first time an agent from elsewhere,
+your voice or a download wants something there, it asks you:
+
+```bash
+axon allow                   # what waits, and the rules
+axon allow <question> once   # or: always, no
+```
+
 ## Where it is going
 
 Voice, terminal and editor all plug into the same Axon. Each new place to

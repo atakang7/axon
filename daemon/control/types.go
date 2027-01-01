@@ -159,7 +159,7 @@ type FleetEvent struct {
 }
 
 // ControlPlane is the unified stateful interface for controlling Axon agents
-// locally and across Tailscale nodes.
+// locally and on your other machines.
 type ControlPlane interface {
 	List(ctx context.Context) ([]AgentState, error)
 	Get(ctx context.Context, agentID string) (AgentState, error)
