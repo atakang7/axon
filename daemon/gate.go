@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -58,8 +59,17 @@ type askingKey struct{}
 // the rules say so, and answers r itself when it may not. Who is calling is
 // what its key proved; nothing it says about itself counts.
 func (d *Daemon) may(w http.ResponseWriter, r *http.Request, appCan, door, what string) bool {
-	// While a person is being asked, the caller is told so instead of left guessing.
-	ctx := context.WithValue(r.Context(), askingKey{}, func(question string) {
+	err := d.decide(telling(w, r), caller(r.Context()), strings.TrimSpace(r.Header.Get(client.JobHeader)), appCan, door, what)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusForbidden)
+	}
+	return err == nil
+}
+
+// telling keeps the caller of r told, instead of left guessing, while a person
+// is being asked.
+func telling(w http.ResponseWriter, r *http.Request) context.Context {
+	return context.WithValue(r.Context(), askingKey{}, func(question string) {
 		if question == "" {
 			w.Header().Del(client.AskingHeader)
 		} else {
@@ -67,11 +77,6 @@ func (d *Daemon) may(w http.ResponseWriter, r *http.Request, appCan, door, what 
 		}
 		w.WriteHeader(http.StatusProcessing)
 	})
-	err := d.decide(ctx, caller(r.Context()), strings.TrimSpace(r.Header.Get(client.JobHeader)), appCan, door, what)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusForbidden)
-	}
-	return err == nil
 }
 
 func (d *Daemon) decide(ctx context.Context, who node.PeerIdentity, job, appCan, door, what string) error {
@@ -96,6 +101,13 @@ func (d *Daemon) decide(ctx context.Context, who node.PeerIdentity, job, appCan,
 	if door == devices && (who.Kind == node.Machine || appCan == canRead) {
 		return nil // a machine you let in carries its windows' messages; looking hurts nobody
 	}
+	return d.judge(ctx, who, job, door, what, "")
+}
+
+// judge follows this machine's rule for door, and asks a person where it says so.
+// always is what their yes for good is written down for; door when empty.
+func (d *Daemon) judge(ctx context.Context, who node.PeerIdentity, job, door, what, always string) error {
+	name := d.nameOf(who)
 	key := strings.Join([]string{name, door, job}, "\n")
 	one := d.gate.one(key)
 	one.Lock()
@@ -108,7 +120,7 @@ func (d *Daemon) decide(ctx context.Context, who node.PeerIdentity, job, appCan,
 		AskUser:     d.askPerson,
 	}
 	_, pass, err := eng.Evaluate(ctx, hub.Manifest{Kind: hub.Kind(who.Kind), Name: name}, policy.Request{
-		Machine: d.Name, JobID: job, Actor: name, Capability: door, Action: what, Pass: d.gate.pass(key),
+		Machine: d.Name, JobID: job, Actor: name, Capability: door, Action: what, Always: always, Pass: d.gate.pass(key),
 	})
 	if err != nil {
 		return fmt.Errorf("%s did not let %s %s: %w", d.Name, name, what, err)
@@ -126,10 +138,61 @@ func (d *Daemon) MayDownload(ctx context.Context, name, pkg string) error {
 	return d.decide(ctx, who, "", canExec, downloads, "download and run "+pkg)
 }
 
-// MayDo asks whether the agent called name may do what here, in this job.
-func (d *Daemon) MayDo(ctx context.Context, name, job, what string) error {
-	who := node.PeerIdentity{Kind: node.Agent, Subject: name, Machine: d.Name}
-	return d.decide(ctx, who, job, canExec, outside, what)
+// MayUse asks whether the agent called name may make call here, in this job.
+func (d *Daemon) MayUse(ctx context.Context, name, job string, call policy.Call) error {
+	return d.mayUse(ctx, node.PeerIdentity{Kind: node.Agent, Subject: name, Machine: d.Name}, job, call, false)
+}
+
+// mayUse looks the call up in the rule book. What no rule speaks of is as the
+// machine's outside door says, unless the agent only looks around its project,
+// or is ours: then you already chose its tools, in its axon.yaml.
+func (d *Daemon) mayUse(ctx context.Context, who node.PeerIdentity, job string, call policy.Call, ours bool) error {
+	name := d.nameOf(who)
+	what := "use a tool"
+	switch title := strings.TrimSpace(call.Title); {
+	case title != "" && ours:
+		what = "use " + title
+	case title != "":
+		what = title
+	}
+	rules := d.machineManifest().Rules
+	rule, by := call.Judge(rules, name)
+	if rule == policy.Free && rules[outside] == string(policy.Never) && !ours {
+		rule = "" // the shut door says more
+	}
+	switch rule {
+	case policy.Ask:
+		return d.judge(ctx, who, job, by, what, call.Always())
+	case policy.Free, policy.Never:
+		d.record(policy.DecisionRecord{At: time.Now().UTC(), Machine: d.Name, JobID: job, Who: name, Capability: call.Kind, Rule: rule, Allowed: rule == policy.Free, Reason: by})
+		if rule == policy.Never {
+			return fmt.Errorf("%w: %s never allows %s here", policy.ErrDenied, d.Name, by)
+		}
+		return nil
+	}
+	if ours || call.Quiet() && rules[outside] != string(policy.Never) {
+		return nil
+	}
+	return d.judge(ctx, who, job, outside, what, call.Always())
+}
+
+// handleMayUse is where this machine's own agents ask before each tool.
+func (d *Daemon) handleMayUse(w http.ResponseWriter, r *http.Request) {
+	who := caller(r.Context())
+	if !who.Local {
+		http.Error(w, "ask your own machine", http.StatusForbidden)
+		return
+	}
+	var call policy.Call
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<20)).Decode(&call); err != nil || call.Kind == "" {
+		http.Error(w, "need a tool call with its kind", http.StatusBadRequest)
+		return
+	}
+	if err := d.mayUse(telling(w, r), who, strings.TrimSpace(r.Header.Get(client.JobHeader)), call, true); err != nil {
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // owner says the caller is you: this machine's own key, which only your own
@@ -208,7 +271,7 @@ func (d *Daemon) askPerson(ctx context.Context, q policy.Question) (hub.Manifest
 	case "allow_once":
 		return yes, policy.AnswerOnce, nil
 	case "allow_always":
-		return yes, policy.AnswerAlways, d.setRule(q.Capability, q.Who, policy.Free)
+		return yes, policy.AnswerAlways, d.setRule(cmp.Or(q.Always, q.Capability), q.Who, policy.Free)
 	}
 	return yes, policy.AnswerNo, nil
 }

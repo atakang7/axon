@@ -90,6 +90,13 @@ const MachineHeader = "X-Axon-Machine"
 // it looks around again when it does not know that one yet.
 const MachinesPath = "/machines"
 
+// MayPath is where an agent asks its daemon before it uses a tool. The answer is
+// 204 for yes, and 403 with the reason for no.
+const MayPath = "/v1/may"
+
+// RulesEnv is set for the agents a daemon starts: they ask it first.
+const RulesEnv = "AXON_RULES"
+
 // Machine is one entry of that list.
 type Machine struct {
 	Status

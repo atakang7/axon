@@ -18,6 +18,7 @@ const (
 	MethodPrompt     = "session/prompt"
 	MethodCancel     = "session/cancel"
 	MethodClose      = "session/close"
+	MethodSetMode    = "session/set_mode"
 	MethodSetOption  = "session/set_config_option"
 	MethodUpdate     = "session/update"
 	MethodAsk        = "session/request_permission"
@@ -204,7 +205,19 @@ type Open struct {
 type Opened struct {
 	SessionID string          `json:"sessionId,omitempty"`
 	Options   []Option        `json:"configOptions,omitempty"`
+	Modes     *Modes          `json:"modes,omitempty"`
 	Meta      json.RawMessage `json:"_meta,omitempty"`
+}
+
+// Modes are the ways an agent can work, such as with or without asking.
+type Modes struct {
+	Current   string `json:"currentModeId"`
+	Available []Mode `json:"availableModes"`
+}
+
+// Mode is one of them.
+type Mode struct {
+	ID string `json:"id"`
 }
 
 // Prompt asks a session to work.

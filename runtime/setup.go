@@ -67,6 +67,7 @@ func New(cfg Config) (*Agent, error) {
 		titleModel:    tracer.model(roleTitle, cfg.TitleModel),
 		maxIterations: cfg.MaxIterations,
 		resultNote:    cfg.ResultNote,
+		approve:       cfg.Approve,
 	}
 	for _, m := range append([]Model{cfg.Explorer}, cfg.Explorers...) {
 		if m != nil {

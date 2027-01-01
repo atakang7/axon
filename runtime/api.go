@@ -45,6 +45,10 @@ type Config struct {
 	// It is closed with the agent.
 	Traces TraceStore
 
+	// Approve, when set, is asked before every tool call. An error is a no, and
+	// the model is told why.
+	Approve func(ctx context.Context, tc ToolCall) error
+
 	// Runner, when set, is the place the tools work in.
 	Runner CommandRunner
 

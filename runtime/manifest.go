@@ -174,6 +174,8 @@ type ManifestOptions struct {
 	ExtraTools []Tool
 	// ExtraNudges are appended after the manifest's nudges when supplied by host.
 	ExtraNudges []Nudge
+	// Approve, when set, is asked before every tool call; see Config.
+	Approve func(ctx context.Context, tc ToolCall) error
 	// Runner, when set, is the place the tools work in.
 	Runner CommandRunner
 }
@@ -571,6 +573,7 @@ func NewFromManifest(m *Manifest, opts ManifestOptions) (*Agent, error) {
 		Version:       opts.Version,
 		AgentVersion:  agentVer,
 		Traces:        traces,
+		Approve:       opts.Approve,
 		Runner:        opts.Runner,
 		Model:         model,
 		SystemPrompt:  m.Instructions,

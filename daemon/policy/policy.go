@@ -44,6 +44,7 @@ type Request struct {
 	Chain      []string // delegation chain (e.g. ["helper", "coder"])
 	Capability string   // e.g. "internet", "devices", "outside", "chrome"
 	Action     string   // plain-words description of what is requested
+	Always     string   // what a yes for good is written down for; Capability when empty
 
 	// Rule of Two signals: if all three are true, the machine MUST ask.
 	UntrustedInput bool
@@ -61,6 +62,7 @@ type Question struct {
 	Where      string `json:"where"`
 	Capability string `json:"capability"`
 	JobID      string `json:"job_id"`
+	Always     string `json:"always,omitempty"`
 }
 
 // DecisionRecord is emitted for every permission decision so it lands in the trace.
@@ -194,6 +196,7 @@ func (e *Engine) Evaluate(ctx context.Context, actor hub.Manifest, req Request) 
 		Where:      req.Machine,
 		Capability: req.Capability,
 		JobID:      req.JobID,
+		Always:     req.Always,
 	}
 	approver, ans, askErr := e.AskUser(ctx, q)
 	if askErr != nil || ans == "" || ans == AnswerNo {

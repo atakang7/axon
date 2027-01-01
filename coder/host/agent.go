@@ -74,6 +74,7 @@ func NewAgent(l Launch, onEvent func(context.Context, axon.Event), maxIterations
 	agent, err := axon.NewFromManifest(&mCopy, axon.ManifestOptions{
 		Version:       Version,
 		Model:         l.Model,
+		Approve:       askTheDaemon(mCopy.Name, wd),
 		Runner:        runner,
 		ResultNote:    modeResultNote,
 		ToolBundles:   map[string][]axon.Tool{"devices": devicetools.Tools(envs)},

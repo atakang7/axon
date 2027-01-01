@@ -15,22 +15,15 @@ import (
 	"unicode/utf8"
 
 	"github.com/atakang7/axon/v2/acp"
+	"github.com/atakang7/axon/v2/coder/host"
 	"github.com/atakang7/axon/v2/internal/atomicfile"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
 
 // How Axon's own things are said in ACP.
 
-var toolKinds = map[string]string{
-	"bash": "execute", "bg": "execute", "read": "read", "edit": "edit", "write": "edit",
-	"grep": "search", "glob": "search", "web_search": "search", "web_fetch": "fetch",
-}
-
 func called(id, name, args string) acp.Update {
-	u := acp.Update{Kind: acp.UpdateTool, ToolCallID: id, Title: name, ToolKind: "other", Status: "pending"}
-	if kind := toolKinds[name]; kind != "" {
-		u.ToolKind = kind
-	}
+	u := acp.Update{Kind: acp.UpdateTool, ToolCallID: id, Title: name, ToolKind: host.ToolKind(name), Status: "pending"}
 	if args == "" {
 		return u
 	}

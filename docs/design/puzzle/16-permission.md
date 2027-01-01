@@ -71,3 +71,12 @@ What is free by default. The internet is, and that was decided on purpose.
   A machine passes on only what was sent from that machine.
 - A question shows line breaks and control characters as text, so a command cannot hide
   part of itself from you.
+- The rule book (`daemon/policy/rulebook.go`) says what agents may do with their tools, in
+  Claude Code's way of writing it: `axon allow "execute(rm *)" never`. Every agent a daemon
+  starts is asked about, in every window: Axon's own ask it before each tool, Claude Code and
+  Codex through ACP. An agent whose settings would skip asking is put back in a mode that asks.
+- What no rule speaks of: one of Axon's own agents may do it, because you chose its tools in its
+  `axon.yaml`; the others ask, unless they only read their project.
+- "Always" writes down that one command or file, not the whole machine.
+- A rule is a fence for an honest agent. A shell can say the same thing in many ways, so what
+  must never happen needs the sandbox.

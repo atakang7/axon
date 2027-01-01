@@ -23,6 +23,7 @@ type Agent struct {
 	onActivity func(Activity)
 	// resultNote is appended to every tool result (Config.ResultNote).
 	resultNote string
+	approve    func(context.Context, ToolCall) error // Config.Approve
 	tools      []Tool
 	session    *Session
 

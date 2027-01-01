@@ -9,12 +9,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/atakang7/axon/v2/acp"
 	"github.com/atakang7/axon/v2/daemon/control"
+	"github.com/atakang7/axon/v2/daemon/policy"
 )
 
 // ACPDriver drives any coding agent that speaks ACP over stdio (such as Claude
@@ -37,8 +39,8 @@ type May struct {
 	// Fetch asks whether the runner called who may download pkg and run it.
 	// Without one nothing is ever downloaded.
 	Fetch func(ctx context.Context, who, pkg string) error
-	// Do asks whether who may do what in this job. Without one the answer is no.
-	Do func(ctx context.Context, who, job, what string) error
+	// Use asks whether who may make this call in this job. Without one the answer is no.
+	Use func(ctx context.Context, who, job string, call policy.Call) error
 }
 
 // NewClaudeDriver drives Claude Code through its ACP adapter (claude-code-acp),
@@ -142,7 +144,7 @@ func (d *ACPDriver) Open(ctx context.Context, spec control.SpawnSpec, sessionID 
 	agent, pid, err := acp.Start(ctx, cwd, bin, args, env, acp.Window{
 		Info:   acp.Info{Name: "axon-daemon"},
 		Update: h.onUpdate,
-		Ask:    func(ctx context.Context, q acp.Question) string { return d.ask(ctx, sessionID, q) },
+		Ask:    func(ctx context.Context, q acp.Question) string { return d.ask(ctx, sessionID, cwd, q) },
 	})
 	if err != nil {
 		return nil, fmt.Errorf("%s: start: %w", d.RunnerKind, err)
@@ -160,6 +162,10 @@ func (d *ACPDriver) Open(ctx context.Context, spec control.SpawnSpec, sessionID 
 		agent.Hangup()
 		return nil, fmt.Errorf("%s: open session: %w", d.RunnerKind, err)
 	}
+	if err := askFirst(ctx, agent, opened); err != nil && !d.own {
+		agent.Hangup()
+		return nil, fmt.Errorf("%s: %w", d.RunnerKind, err)
+	}
 	h.agent = agent
 	h.pid = pid
 	h.sessionID = opened.SessionID
@@ -169,12 +175,31 @@ func (d *ACPDriver) Open(ctx context.Context, spec control.SpawnSpec, sessionID 
 	return h, nil
 }
 
+// askFirst takes an agent that would work without asking, as its own settings
+// can have it, back to a mode in which it asks.
+func askFirst(ctx context.Context, agent *acp.Agent, opened acp.Opened) error {
+	m := opened.Modes
+	if m == nil || slices.Contains([]string{"", "default", "auto", "read-only", "plan"}, m.Current) {
+		return nil
+	}
+	for _, want := range []string{"default", "auto"} {
+		if slices.ContainsFunc(m.Available, func(one acp.Mode) bool { return one.ID == want }) {
+			return agent.SetMode(ctx, opened.SessionID, want)
+		}
+	}
+	return fmt.Errorf("it works in the mode %q, which does not ask, and has none that does", m.Current)
+}
+
 // ask passes an agent's "may I?" on to this machine, and brings back the answer
 // in the agent's own options. The runner never says yes by itself. The yes is
 // always for once: what holds longer is the machine's rules' to remember.
-func (d *ACPDriver) ask(ctx context.Context, job string, q acp.Question) string {
+func (d *ACPDriver) ask(ctx context.Context, job, cwd string, q acp.Question) string {
+	call := policy.Call{Kind: cmp.Or(q.ToolCall.ToolKind, "other"), Title: q.ToolCall.Title, Input: q.ToolCall.RawInput, Cwd: cwd}
+	for _, at := range q.ToolCall.Locations {
+		call.Paths = append(call.Paths, at.Path)
+	}
 	kinds := []string{"reject_once", "reject_always"}
-	if d.May.Do != nil && d.May.Do(ctx, d.RunnerLabel, job, cmp.Or(q.ToolCall.Title, "use a tool")) == nil {
+	if d.May.Use != nil && d.May.Use(ctx, d.RunnerLabel, job, call) == nil {
 		kinds = []string{"allow_once", "allow_always"}
 	}
 	for _, kind := range kinds {

@@ -43,6 +43,13 @@ func (a *Agent) execUntraced(ctx context.Context, tc ToolCall) (Msg, error) {
 	if msg, settled := a.guardCall(tc, input); settled {
 		return msg, nil
 	}
+	if a.approve != nil {
+		asked := tc
+		asked.Function.Arguments = string(input)
+		if err := a.approve(ctx, asked); err != nil {
+			return toolFailure(tc, err.Error()), err
+		}
+	}
 
 	began := time.Now()
 	out, err := t.Fn(a.toolContext(ctx, tc), input)

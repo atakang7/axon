@@ -169,6 +169,11 @@ func (a *Agent) Set(ctx context.Context, sessionID, option, value string) error 
 	return a.Call(ctx, MethodSetOption, map[string]string{"sessionId": sessionID, "configId": option, "value": value}, nil)
 }
 
+// SetMode has a session work in one of its Modes.
+func (a *Agent) SetMode(ctx context.Context, sessionID, mode string) error {
+	return a.Call(ctx, MethodSetMode, map[string]string{"sessionId": sessionID, "modeId": mode}, nil)
+}
+
 // CloseSession stops a session's work and lets go of it.
 func (a *Agent) CloseSession(ctx context.Context, sessionID string) error {
 	return a.Call(ctx, MethodClose, map[string]string{"sessionId": sessionID}, nil)

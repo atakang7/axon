@@ -15,6 +15,7 @@ import (
 
 	"github.com/atakang7/axon/v2/daemon"
 	"github.com/atakang7/axon/v2/daemon/client"
+	"github.com/atakang7/axon/v2/daemon/policy"
 	"github.com/atakang7/axon/v2/daemon/runner"
 	"github.com/atakang7/axon/v2/daemon/state"
 	"github.com/atakang7/axon/v2/daemon/trust"
@@ -106,7 +107,9 @@ func serve(opts envFlags, h Hooks) error {
 	var d *daemon.Daemon
 	may := runner.May{
 		Fetch: func(ctx context.Context, who, pkg string) error { return d.MayDownload(ctx, who, pkg) },
-		Do:    func(ctx context.Context, who, job, what string) error { return d.MayDo(ctx, who, job, what) },
+		Use: func(ctx context.Context, who, job string, call policy.Call) error {
+			return d.MayUse(ctx, who, job, call)
+		},
 	}
 	mgr := newEnvControl(opts, keys, runner.NewStandardBus(opts.folder, may).Factory(), envStateDir())
 	var stStore *state.ClickHouseStore

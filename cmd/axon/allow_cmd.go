@@ -25,6 +25,7 @@ import (
 //	axon allow                                 what waits, and the rules
 //	axon allow <question> once|always|no       answer one
 //	axon allow <door> free|ask|never [who]     change a rule, for everyone or one caller
+//	axon allow "execute(rm *)" never           a rule about tools; see policy/rulebook.go
 func allowCmd(args []string) error {
 	fs := flag.NewFlagSet("allow", flag.ContinueOnError)
 	at := fs.String("at", client.LocalAddr(), "this machine's daemon")
