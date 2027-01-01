@@ -63,3 +63,8 @@ and the Hub signs the new version.
 ## Before you start
 
 The owner chooses which machine is the Hub. Ask.
+
+## Learned
+
+- Hub choice stays configurable by flag/manifest (no machine name hardcoded in the repo).
+- `daemon/hub` unifies machines, apps, and agents under one Ed25519-signed `Manifest` with monotonic versions, one-shot `BootstrapFirst`, an offline-capable `Cache` that refuses signature tampering and version rollbacks, and `ExportBackup`/`RestoreFromBackup`.
