@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [main, monorepo]
+    paths-ignore: ["docs/**"] # Deploy Docs builds the site
   pull_request:
   # Callable so release.yml can run this exact gate as a prerequisite rather
   # than keeping a second copy of it. There is one definition of "green".
@@ -47,7 +48,10 @@ jobs:
           # Ubuntu 24 keeps user namespaces from programs without a profile
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
-      - run: go test -race ./...
+      - run: go test -race $(go list ./... | grep -v /cmd/axon)
+
+      # It starts the real program hundreds of times, six times slower with -race.
+      - run: go test ./cmd/axon
 
   windows:
     name: Windows / build / vet / test

@@ -274,6 +274,7 @@ func TestTwoWindowsShareOneLiveSession(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("the second window could not stop the work")
 	}
+	release <- struct{}{} // the model's server need not wait for anyone
 
 	// The window that ran it goes away; the session does not.
 	first.quit()

@@ -83,7 +83,10 @@ func Main(m *testing.M, before ...func()) int {
 		}
 	}
 	// A test must not find or talk to this computer's own daemon.
-	for k, v := range map[string]string{"AXON_ENVS": "off", "AXON_ENV_NEIGHBOURS": "off", "AXON_ENV_LISTEN": "127.0.0.1:1"} {
+	for k, v := range map[string]string{"AXON_ENVS": "off", "AXON_ENV_NEIGHBOURS": "off", "AXON_ENV_LISTEN": "127.0.0.1:1",
+		// Nor this person's database, or wait for it where it cannot be reached:
+		// what is not on this computer fails at once.
+		"HTTPS_PROXY": "http://127.0.0.1:1", "NO_PROXY": "127.0.0.1,localhost"} {
 		_ = os.Setenv(k, v)
 	}
 	// Nor may it write to this user's own settings, traces, voice memory or call

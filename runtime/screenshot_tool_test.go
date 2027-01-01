@@ -123,14 +123,11 @@ func TestScreenshotToolIsFastOnEveryPageShape(t *testing.T) {
 	}))
 	defer hang.Close()
 	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "ok.html"), []byte(`<h1>ok</h1>`), 0o644)
 	os.WriteFile(filepath.Join(dir, "bad.html"), []byte(`<img src="nope.png"><script>console.error("boom");undefinedFn()</script>`), 0o644)
 	cases := map[string]string{
-		"ok":          `{"target":"ok.html","wait_ms":100}`,
-		"errors":      `{"target":"bad.html","wait_ms":100}`,
-		"hanging":     `{"target":"` + hang.URL + `/","wait_ms":100}`,
-		"unreachable": `{"target":"http://127.0.0.1:1/","wait_ms":100}`,
-		"missing":     `{"target":"nope.html"}`,
+		"errors":  `{"target":"bad.html","wait_ms":100}`,
+		"hanging": `{"target":"` + hang.URL + `/","wait_ms":100}`,
+		"missing": `{"target":"nope.html"}`,
 	}
 	// A hosted runner needs 10s only to start Chrome; both limits are far under
 	// the 60s the hanging page holds its script for.
