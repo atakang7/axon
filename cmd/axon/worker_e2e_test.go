@@ -50,9 +50,11 @@ func TestTwoDaemonsWorkAsOne(t *testing.T) {
 // An agent knows only its own daemon, which carries the call to the other one.
 func TestAnAgentReachesAnotherMachineThroughItsDaemon(t *testing.T) {
 	e := hosttest.New(t)
+	shell := "/usr/bin:/bin"
 	if runtime.GOOS == "windows" {
-		t.Setenv("PATH", os.Getenv("PATH")+string(os.PathListSeparator)+filepath.Join(os.Getenv("SystemRoot"), `System32\WindowsPowerShell\v1.0`))
+		shell = filepath.Join(os.Getenv("SystemRoot"), `System32\WindowsPowerShell\v1.0`)
 	}
+	t.Setenv("PATH", os.Getenv("PATH")+string(os.PathListSeparator)+shell)
 	far := startAxonEnvAs(t, "far", e.Work)
 	far.letIn(t)
 	t.Setenv("AXON_ENVS", strings.TrimPrefix(far.url, "https://"))

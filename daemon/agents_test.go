@@ -13,6 +13,9 @@ import (
 )
 
 func TestEnvDaemonAgentsListAndCmd(t *testing.T) {
+	for _, name := range []string{"TMPDIR", "TMP", "TEMP"} { // where this PC's other agents keep their doors
+		t.Setenv(name, t.TempDir())
+	}
 	voiceDir := t.TempDir()
 	d := &Daemon{Name: "lab", VoiceDir: voiceDir, Keys: keysOf(t, "lab")}
 	h := d.Handler()

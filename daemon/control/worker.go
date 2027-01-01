@@ -11,6 +11,18 @@ import (
 
 type queuedPrompt struct {
 	prompt string
+	tries  int // turns begun with it, also by a daemon that ended since
+}
+
+// maxTries ends a prompt that takes the daemon down each time.
+const maxTries = 3
+
+// words is what the agent is told. One that was cut off may have done a part.
+func (q queuedPrompt) words() string {
+	if q.tries <= 1 {
+		return q.prompt
+	}
+	return "The machine was interrupted while you were on this. Look at what is done already, then finish it:\n\n" + q.prompt
 }
 
 type managedWorker struct {
@@ -23,6 +35,7 @@ type managedWorker struct {
 	wake    chan struct{}
 	done    chan struct{}
 	queue   []queuedPrompt
+	now     *queuedPrompt // what the turn under way is about
 	stopped bool
 }
 
@@ -54,7 +67,8 @@ func (m *Manager) runWorkerLoop(w *managedWorker) {
 		if !ok {
 			return
 		}
-		m.runTurn(w, turnCtx, next.prompt)
+		m.persist() // that it began, before anything happens
+		m.runTurn(w, turnCtx, next.words())
 	}
 }
 
@@ -86,6 +100,8 @@ func (w *managedWorker) nextTurn() (next queuedPrompt, turnCtx context.Context, 
 	defer w.mu.Unlock()
 	next = w.queue[0]
 	w.queue = w.queue[1:]
+	next.tries++
+	w.now = &next
 	w.state.Status = StatusWorking
 	w.state.Turn++
 	w.state.CurrentStep = "thinking"
@@ -105,6 +121,7 @@ func (m *Manager) runTurn(w *managedWorker, ctx context.Context, prompt string) 
 
 	state, done := w.endTurnWith(reply, err)
 	if !done {
+		m.persist()
 		if state.Status == StatusError {
 			m.emit(FleetEvent{Kind: EventAgentError, AgentID: agentID, Summary: clipText(err.Error(), 200)})
 		}
@@ -154,6 +171,7 @@ func (w *managedWorker) endTurnWith(reply string, err error) (state AgentState, 
 	defer w.mu.Unlock()
 	w.endTurn()
 	w.endTurn = nil
+	w.now = nil
 	if s, ok := w.handle.(SessionHandle); ok {
 		if id := s.RunnerSessionID(); id != "" {
 			w.state.SessionID = id // what a resume after a restart must pass

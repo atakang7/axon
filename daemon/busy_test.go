@@ -18,7 +18,7 @@ func TestABusyMachineIsStillFoundAtTheStart(t *testing.T) {
 		time.Sleep(700 * time.Millisecond)
 		_ = json.NewEncoder(w).Encode(client.Status{Name: "box"})
 	}))
-	t.Setenv("AXON_ENVS", addr)
+	t.Setenv("AXON_ENV_LISTEN", addr)
 	if client.Find(context.Background(), keys, t.TempDir()) == nil {
 		t.Fatal("the busy machine was missed")
 	}

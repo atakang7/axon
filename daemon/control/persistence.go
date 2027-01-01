@@ -1,11 +1,45 @@
 package control
 
 import (
+	"context"
 	"encoding/json"
+	"strconv"
 	"time"
 
 	"github.com/atakang7/axon/v2/daemon/state"
 )
+
+// savedAgent is an agent as it is kept: also what it was asked and has not
+// finished, the turn under way first.
+type savedAgent struct {
+	AgentState
+	Prompts []savedPrompt `json:"prompts,omitempty"`
+}
+
+type savedPrompt struct {
+	Prompt string `json:"prompt"`
+	Tries  int    `json:"tries,omitempty"`
+}
+
+// Resume goes on with the prompts a daemon before this one left unfinished.
+func (m *Manager) Resume(ctx context.Context) {
+	m.mu.RLock()
+	var left []*managedWorker
+	for _, w := range m.workers {
+		w.mu.Lock()
+		if w.handle == nil && len(w.queue) > 0 {
+			left = append(left, w)
+		}
+		w.mu.Unlock()
+	}
+	m.mu.RUnlock()
+	for _, w := range left {
+		if err := m.ensureHydrated(ctx, w); err != nil {
+			id, _ := w.identity()
+			m.emit(FleetEvent{Kind: EventAgentError, AgentID: id, Summary: clipText(err.Error(), 200)})
+		}
+	}
+}
 
 // EnablePersistence attaches a crash-safe durable state.Store, reloading all
 // saved sequence counters and resumable AgentStates.
@@ -23,7 +57,7 @@ func (m *Manager) EnablePersistence(st *state.Store) error {
 		m.seq.Store(snap.Seq)
 	}
 	if len(snap.Agents) > 0 {
-		var savedAgents []AgentState
+		var savedAgents []savedAgent
 		if json.Unmarshal(snap.Agents, &savedAgents) == nil {
 			for _, a := range savedAgents {
 				if a.Status == StatusStopped {
@@ -39,8 +73,17 @@ func (m *Manager) EnablePersistence(st *state.Store) error {
 					a.Runner = "axon"
 				}
 				// Rehydrated dormant worker: wakes and attaches handle on next Send.
+				var queue []queuedPrompt
+				for _, p := range a.Prompts {
+					if p.Tries >= maxTries {
+						a.Status, a.LastError = StatusError, "cut off "+strconv.Itoa(p.Tries)+" times, so given up: "+clipText(p.Prompt, 200)
+						continue
+					}
+					queue = append(queue, queuedPrompt{prompt: p.Prompt, tries: p.Tries})
+				}
 				m.workers[a.ID] = &managedWorker{
-					state: a,
+					state: a.AgentState,
+					queue: queue,
 					wake:  make(chan struct{}, 1),
 					done:  make(chan struct{}),
 				}
@@ -67,10 +110,17 @@ func (m *Manager) persist() {
 	seq := m.seq.Load()
 	m.mu.RUnlock()
 
-	agents := make([]AgentState, 0, len(ws))
+	agents := make([]savedAgent, 0, len(ws))
 	for _, w := range ws {
 		w.mu.Lock()
-		agents = append(agents, w.state)
+		a := savedAgent{AgentState: w.state}
+		if w.now != nil {
+			a.Prompts = append(a.Prompts, savedPrompt{w.now.prompt, w.now.tries})
+		}
+		for _, q := range w.queue {
+			a.Prompts = append(a.Prompts, savedPrompt{q.prompt, q.tries})
+		}
+		agents = append(agents, a)
 		w.mu.Unlock()
 	}
 	agentsJSON, _ := json.Marshal(agents)

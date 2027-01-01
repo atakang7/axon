@@ -72,4 +72,5 @@ other finish.
 - Move 3: the trace's place came over the agent's stderr, which a bridge does not carry; it is part of the state now.
 - Move 4: an agent that has done nothing yet was in no list, so a window could not find it; the daemon now lists every open door.
 - Move 5: the daemon is a plain reverse proxy for its agents and signs each call with the agent's name, so the other machine's rules did not have to change. An agent still reads the shared settings file, where a database password may stand; it just no longer uses it.
+- Jobs: a prompt the daemon took is in its state file before it says yes. A daemon that was killed goes on with the one under way, telling the agent to look at what is done already, then with the ones that waited. After three tries it gives up and says so.
 - Move 6: whoever needs Chrome first still starts the hub, as before; the key was what was missing. To use a Chrome on another machine, give both the same `AXON_CHROME_HUB_KEY`.

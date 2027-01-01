@@ -297,6 +297,7 @@ func (m *Manager) Send(ctx context.Context, agentID string, req SendRequest) (Se
 	depth := len(w.queue)
 	id := w.state.ID
 	w.mu.Unlock()
+	m.persist() // a prompt that was taken is not lost
 
 	if interrupted {
 		w.interrupt()
@@ -327,6 +328,7 @@ func (m *Manager) Interrupt(_ context.Context, agentID string) error {
 		w.state.Status = StatusInterrupting
 	}
 	w.mu.Unlock()
+	m.persist()
 	w.interrupt()
 	return nil
 }

@@ -589,6 +589,9 @@ func Serve(ctx context.Context, d *Daemon, listen string) error {
 	ln = tls.NewListener(door{ln}, d.Keys.ServerTLS())
 	go func() { <-ctx.Done(); srv.Close() }()
 	go d.checkIn(ctx, port)
+	if left, ok := d.Control.(interface{ Resume(context.Context) }); ok {
+		go left.Resume(ctx)
+	}
 	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
