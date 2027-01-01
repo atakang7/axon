@@ -50,11 +50,22 @@ type gate struct {
 	asking map[string]*sync.Mutex // one question at a time per caller, door and job
 }
 
+type askingKey struct{}
+
 // may decides whether the caller of r may do this here, asking a person when
 // the rules say so, and answers r itself when it may not. Who is calling is
 // what its key proved; nothing it says about itself counts.
 func (d *Daemon) may(w http.ResponseWriter, r *http.Request, appCan, door, what string) bool {
-	err := d.decide(r.Context(), caller(r.Context()), strings.TrimSpace(r.Header.Get(client.JobHeader)), appCan, door, what)
+	// While a person is being asked, the caller is told so instead of left guessing.
+	ctx := context.WithValue(r.Context(), askingKey{}, func(question string) {
+		if question == "" {
+			w.Header().Del(client.AskingHeader)
+		} else {
+			w.Header().Set(client.AskingHeader, question)
+		}
+		w.WriteHeader(http.StatusProcessing)
+	})
+	err := d.decide(ctx, caller(r.Context()), strings.TrimSpace(r.Header.Get(client.JobHeader)), appCan, door, what)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusForbidden)
 	}
@@ -152,6 +163,10 @@ func (d *Daemon) askPerson(ctx context.Context, q policy.Question) (hub.Manifest
 	log.Printf("asking you: %s (axon allow %s once|always|no)", title, id)
 	if a, ok := d.Control.(interface{ Announce(string) }); ok {
 		a.Announce(title + ". It waits for your yes.")
+	}
+	if tell, ok := ctx.Value(askingKey{}).(func(string)); ok {
+		tell(id)
+		defer tell("")
 	}
 	raw, _ := json.Marshal(q)
 	picked, by, err := d.Relay.Ask(ctx, q.Who, "", id, acp.Question{

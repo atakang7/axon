@@ -122,7 +122,8 @@ type envJob struct {
 	started      time.Time
 	cancel       context.CancelFunc
 	done         chan struct{}
-	out          string // set once done is closed
+	asking       atomic.Bool // a person there is being asked to let it in
+	out          string      // set once done is closed
 	err          error
 }
 
@@ -137,6 +138,7 @@ type envJobs struct {
 func (j *envJobs) start(env, command, dir string, timeout int) (string, *envJob) {
 	ctx, cancel := context.WithCancel(context.Background())
 	job := &envJob{env: env, command: command, started: time.Now(), cancel: cancel, done: make(chan struct{})}
+	ctx = client.WhileAsking(ctx, job.asking.Store)
 	go func() {
 		defer close(job.done)
 		defer cancel()
@@ -172,6 +174,10 @@ func (j *envJobs) wait(ctx context.Context, id string, d time.Duration) (string,
 	case <-ctx.Done():
 		return "", ctx.Err()
 	case <-time.After(d):
+		if job.asking.Load() {
+			return fmt.Sprintf("%s has not started: %s is asking a person there to let you in, and waits up to 2 minutes for the answer.\nKeep waiting with env_output {\"job\": %q, \"wait_seconds\": 120}. Stopping it takes the question back.",
+				id, job.env, id), nil
+		}
 		return fmt.Sprintf("%s still running on %s after %s: %s\nWait with env_output {\"job\": %q}, or stop it with \"stop\": true.",
 			id, job.env, time.Since(job.started).Round(time.Second), job.command, id), nil
 	}

@@ -64,4 +64,5 @@ What is free by default. The internet is, and that was decided on purpose.
 - `daemon/policy` evaluates every action on the target machine (`free`, `ask`, `never`, defaulting unmentioned capabilities to `ask`), enforces Meta's Rule of Two, refuses agent/non-approver answers, tracks delegation chains (`a -> b`), issues 10-minute machine-signed `Pass` tokens scoped to one actor/job/machine/capability, and emits a `DecisionRecord` for the trace.
 - `daemon/gate.go` is the one gate on a machine. It guards three doors: `outside` (files and shell), `devices` (the agents there) and `downloads` (programs fetched to run there).
 - `axon allow` is the window on the machine itself: it shows the rules and the open questions, answers them, and changes a rule.
+- A caller that waits for a yes is told so at once (a 102 with `X-Axon-Asking`), so an agent keeps waiting instead of taking it for a hang.
 - Known gap: an agent without a `sandbox:` runs as you, so its shell could open your key and say yes for you. The sandbox closes it.

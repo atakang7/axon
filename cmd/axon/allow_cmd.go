@@ -9,7 +9,6 @@ import (
 	"maps"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -28,7 +27,7 @@ import (
 //	axon allow <door> free|ask|never [who]     change a rule, for everyone or one caller
 func allowCmd(args []string) error {
 	fs := flag.NewFlagSet("allow", flag.ContinueOnError)
-	at := fs.String("at", "127.0.0.1:"+strconv.Itoa(client.Port), "this machine's daemon")
+	at := fs.String("at", client.LocalAddr(), "this machine's daemon")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}

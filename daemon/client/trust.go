@@ -1,9 +1,12 @@
 package client
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/x509"
 	"fmt"
+	"net/http/httptrace"
+	"net/textproto"
 
 	"github.com/atakang7/axon/v2/daemon/trust"
 )
@@ -55,4 +58,19 @@ func As(kind, name string) *trust.Keys {
 		return nil
 	}
 	return as
+}
+
+// AskingHeader comes ahead of an answer while a person there is being asked to
+// let the caller in. It holds the question's id, and is gone once they answered.
+const AskingHeader = "X-Axon-Asking"
+
+// WhileAsking has the calls made under ctx report when such a question opens
+// (true) and when it is answered (false).
+func WhileAsking(ctx context.Context, report func(bool)) context.Context {
+	return httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		Got1xxResponse: func(_ int, h textproto.MIMEHeader) error {
+			report(h.Get(AskingHeader) != "")
+			return nil
+		},
+	})
 }

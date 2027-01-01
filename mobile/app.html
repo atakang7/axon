@@ -27,6 +27,7 @@ button.act{flex:1;padding:10px 12px;border:0;border-radius:10px;font:600 14px/1 
 .once{background:var(--ok)}.always{background:var(--acc)}.no{background:var(--bad)}.ghost{background:#232a36;color:var(--fg)}
 form.composer{position:fixed;bottom:0;left:0;right:0;padding:10px 14px calc(10px + env(safe-area-inset-bottom));background:rgba(11,13,16,.95);border-top:1px solid var(--line);display:flex;gap:8px;max-width:640px;margin:0 auto}
 input{flex:1;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:11px 14px;color:var(--fg);font:15px/1.2 inherit}
+.said{margin-top:8px;white-space:pre-wrap;overflow-wrap:anywhere}
 </style>
 </head>
 <body>
@@ -42,7 +43,7 @@ input{flex:1;background:var(--card);border:1px solid var(--line);border-radius:1
   <button class="act always" style="flex:0 0 auto;padding:0 16px" type="submit">Send</button>
 </form>
 <script>
-let tab="agents",asks=[];
+let tab="agents",asks=[],open=null; // open is the agent you tapped; what you type goes to it
 // The key comes once, in the link or typed in, and stays on this phone.
 const given=new URLSearchParams(location.hash.slice(1)).get("key");
 if(given){localStorage.setItem("key",given);history.replaceState(null,"",location.pathname);}
@@ -59,7 +60,7 @@ async function call(path,opt={}){
 const view=document.getElementById("view"),stat=document.getElementById("stat");
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{
   document.querySelectorAll("nav button").forEach(x=>x.classList.remove("on"));
-  b.classList.add("on");tab=b.dataset.tab;render();
+  b.classList.add("on");tab=b.dataset.tab;last="";render();
 });
 async function acp(method,params={}){
   const r=await call("/v1/acp",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:Date.now(),method,params})});
@@ -70,7 +71,11 @@ async function render(){
     try{
       const res=await acp("session/list");
       const list=res?._meta?.axon?.agents||[];
-      view.innerHTML=list.length?list.map(a=>`<div class="card"><div class="row"><strong>${esc(a.name||a.id)}</strong><span class="dim">${esc(a.status)}</span></div><div class="dim">${esc(a.last_summary||a.current_step||a.cwd||"")}</div></div>`).join(""):`<div class="card dim">No active agents. Send a job below.</div>`;
+      if(tab!=="agents")return;
+      const a=list.find(x=>x.id===open);
+      if(open&&!a)pick(null);
+      if(a){show(`<div class="btns" style="margin:0 0 10px"><button class="act ghost" data-open="">‹ All agents</button></div><div class="card"><div class="row"><strong>${esc(a.name||a.id)}</strong><span class="dim">${esc(a.status)}</span></div>${a.last_user_input?`<div class="dim said">${esc(a.last_user_input)}</div>`:""}<div class="said">${esc(a.status==="working"?a.current_step||"working":a.last_error||a.last_reply||a.last_summary)}</div></div>`);return;}
+      show(list.length?list.map(a=>`<div class="card" data-open="${esc(a.id)}" style="cursor:pointer"><div class="row"><strong>${esc(a.name||a.id)}</strong><span class="dim">${esc(a.status)}</span></div><div class="dim">${esc(a.last_summary||a.current_step||a.cwd||"")}</div></div>`).join(""):`<div class="card dim">No active agents. Send a job below.</div>`);
     }catch(e){view.innerHTML=`<div class="card dim">${esc(e.message)}</div>`;}
   }else if(tab==="asks"){
     view.innerHTML=asks.length?asks.map(q=>`<div class="card"><strong>${esc(q.agent||"Agent")} asks</strong><div class="dim" style="margin-top:4px">${esc(q.title||q.question_id)}</div><div class="btns"><button class="act once" onclick="ans('${q.question_id}','allow_once')">Once</button><button class="act always" onclick="ans('${q.question_id}','allow_always')">Always</button><button class="act no" onclick="ans('${q.question_id}','reject_once')">No</button></div></div>`).join(""):`<div class="card dim">No pending permission questions.</div>`;
@@ -88,7 +93,13 @@ window.ans=async(id,opt)=>{
   try{await call("/v1/relay/answer",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({question_id:id,option_id:opt})});}catch(e){alert(e.message);}
   asks=asks.filter(x=>x.question_id!==id);render();
 };
+// A card that did not change stays as it is, so a tap on it is not lost.
+let last="";
+function show(html){if(html!==last||!view.innerHTML)view.innerHTML=last=html;}
+function pick(id,name){open=id;document.getElementById("prompt").placeholder=id?"Message "+name+"...":"Start a job on any machine...";}
 view.onclick=async(e)=>{
+  const c=e.target.closest("[data-open]");
+  if(c){pick(c.dataset.open||null,c.querySelector("strong")?.textContent);render();return;}
   const b=e.target.closest("[data-rule]");if(!b)return;
   if(b.dataset.rule==="free"&&!confirm("Allow this from now on without asking?"))return;
   try{await call("/v1/rules",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({door:b.dataset.door,who:b.dataset.who,rule:b.dataset.rule})});}catch(err){alert(err.message);}
@@ -101,6 +112,11 @@ window.revoke=async(key)=>{
 document.getElementById("askForm").onsubmit=async(e)=>{
   e.preventDefault();const inp=document.getElementById("prompt");const text=inp.value.trim();if(!text)return;
   inp.value="";stat.textContent="Sending...";
+  if(open){
+    // The answer comes when the agent is done; until then its card shows how it goes.
+    acp("session/prompt",{sessionId:open,prompt:[{type:"text",text}]}).then(render,err=>alert(err.message));
+    setTimeout(render,500);return;
+  }
   try{await acp("session/new",{cwd:"",mcpServers:[],_meta:{axon:{spec:{name:"mobile-job",initial_prompt:text}}}});stat.textContent="Started";render();}
   catch(err){stat.textContent=err.message;}
 };
@@ -118,6 +134,7 @@ async function watch(){
     }
     document.querySelector('[data-tab="asks"]').textContent="Questions"+(asks.length?" ("+asks.length+")":"");
     stat.textContent="Live";
+    if(tab==="agents")await render();
   }catch(e){stat.textContent=e.message;}
   setTimeout(watch,document.hidden?10000:1500);
 }
