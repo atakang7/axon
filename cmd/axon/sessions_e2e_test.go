@@ -384,7 +384,7 @@ func TestSameSessionOnTwoMachines(t *testing.T) {
 	db.saved(t, "begun here", "then said here")
 	b.say("then said there")
 	db.saved(t, "begun here", "then said there")
-	db.saved(t, "begun here", "then said here") // still there
+	db.saved(t, "begun here", "then said here")                           // still there
 	if !strings.Contains(strings.Join(b.seen, "\n"), "another machine") { // the copy may be quicker than the answer
 		b.send("one more there")
 		b.until("word of the other machine", func(_ map[string]any, raw string) bool {
