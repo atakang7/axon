@@ -64,7 +64,7 @@ Plan:
 
 ## Bench and done-check
 
-- Same harness before and after: `scripts/eval/toolbench/run.sh BIN brother council` (now pointed at
+- Same harness before and after: `bench/toolbench/run.sh BIN brother council` (now pointed at
   `cmd/axon/mentor-bridge.cjs`), `avg.py` over the run traces.
 - Done when: brother and council avg drop, one `Axon · Axon` group in Chrome, tab titles carry `[tag·role]`,
   `go test ./...` and `node --check` pass. Results go in the section below.

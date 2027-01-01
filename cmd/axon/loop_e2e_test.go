@@ -12,9 +12,10 @@ import (
 	"testing"
 	"time"
 
-	envcli "github.com/atakang7/axon/v2/env/cli"
-	"github.com/atakang7/axon/v2/env/control"
-	"github.com/atakang7/axon/v2/env/feedback"
+	"github.com/atakang7/axon/v2/coder/host/hosttest"
+	envcli "github.com/atakang7/axon/v2/daemon/cli"
+	"github.com/atakang7/axon/v2/daemon/control"
+	"github.com/atakang7/axon/v2/daemon/feedback"
 )
 
 // userEnd is the user's side: it hears the news and answers it.
@@ -77,7 +78,7 @@ func scriptedAgent(dir string) func(int, map[string]any) []string {
 		raw, _ := json.Marshal(body["messages"])
 		all := string(raw)
 		if body["tools"] == nil {
-			return []string{textChunk("Shop page"), usageChunk(5, 5)}
+			return []string{hosttest.TextChunk("Shop page"), hosttest.UsageChunk(5, 5)}
 		}
 		what, answer := "plain", "The shop page is ready."
 		switch {
@@ -90,10 +91,10 @@ func scriptedAgent(dir string) func(int, map[string]any) []string {
 			if !strings.Contains(all, "Build the shop page") {
 				answer = "I forgot what this is about."
 			}
-			return []string{textChunk(answer), usageChunk(5, 5)}
+			return []string{hosttest.TextChunk(answer), hosttest.UsageChunk(5, 5)}
 		}
 		args, _ := json.Marshal(map[string]string{"path": filepath.Join(dir, "shop.txt"), "content": what})
-		return []string{toolChunk("w-"+what, "write_file", string(args)), usageChunk(5, 5)}
+		return []string{hosttest.ToolChunk("w-"+what, "write_file", string(args)), hosttest.UsageChunk(5, 5)}
 	}
 }
 
@@ -200,22 +201,22 @@ func (p *axonEnvProcess) agents(t *testing.T) []control.AgentState {
 // about the result, and an answer to it reaches the one who made it, even when
 // the daemon died in between.
 func TestAskForItHearOfItCorrectIt(t *testing.T) {
-	e := newCLIEnv(t)
-	shop := filepath.Join(e.work, "shop")
+	e := hosttest.New(t)
+	shop := filepath.Join(e.Work, "shop")
 	if err := os.MkdirAll(shop, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	e.llm.reply = scriptedAgent(shop)
-	e.writeFile(t, filepath.Join(e.userDir, ".env"), "FAKE_KEY=k\nOPENROUTER_API_KEY=k\n")
+	e.LLM.Reply = scriptedAgent(shop)
+	e.WriteFile(t, filepath.Join(e.UserDir, ".env"), "FAKE_KEY=k\nOPENROUTER_API_KEY=k\n")
 	t.Setenv("AXON_ENVS", "off")
-	t.Setenv("AXON_OPENROUTER_URL", e.llm.srv.URL)
+	t.Setenv("AXON_OPENROUTER_URL", e.LLM.Srv.URL)
 	made := func(want string) {
 		t.Helper()
 		if b, _ := os.ReadFile(filepath.Join(shop, "shop.txt")); string(b) != want {
 			t.Fatalf("shop.txt is %q, want %q", b, want)
 		}
 	}
-	axonEnv := startAxonEnv(t, e.work)
+	axonEnv := startAxonEnv(t, e.Work)
 	user := axonEnv.user(t)
 
 	user.asks(t, "shop", "Build the shop page")

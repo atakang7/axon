@@ -18,26 +18,28 @@ func TestMain(m *testing.M) {
 	if do == "" {
 		os.Exit(m.Run())
 	}
-	_ = Run("daemon", func() error { return play(do) })
+	clean := func(s string) string { return strings.ReplaceAll(s, secret, "[secret]") }
+	if do == "unclean" {
+		clean = nil
+	}
+	_ = Run("daemon", clean, func() error { return play(do) })
 }
 
 func play(do string) error {
 	switch do {
 	case "crash":
-		done := make(chan bool)
 		go func() {
-			defer close(done)
 			var m map[string]int
 			m["x"] = 1
 		}()
-		<-done
+		select {} // the crash ends it
 	case "leak":
 		panic("no luck with " + secret)
 	case "talk":
 		for range 40_000 { // four times what fits
 			log.Print(strings.Repeat("trouble ", 12))
 		}
-	case "last":
+	case "last", "unclean":
 		log.Print("the last words, key " + secret)
 	case "fail":
 		return errors.New("the port is taken")
@@ -103,6 +105,20 @@ func TestSecretsAreTakenOut(t *testing.T) {
 	}
 	got := read(t, cache)
 	if strings.Contains(got, secret) || strings.Count(got, "[secret]") < 2 {
+		t.Errorf("the log:\n%s", got)
+	}
+}
+
+// A log that could hold secrets is worse than none.
+func TestNothingIsWrittenWithoutACleaner(t *testing.T) {
+	cache := t.TempDir()
+	if err := program(t, cache, "unclean"); err != nil {
+		t.Fatal(err)
+	}
+	if err := program(t, cache, "fail"); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, cache); strings.Contains(got, "the last words") {
 		t.Errorf("the log:\n%s", got)
 	}
 }

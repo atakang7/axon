@@ -20,6 +20,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/atakang7/axon/v2/internal/datadir"
 	"github.com/atakang7/axon/v2/internal/proctree"
 	"github.com/atakang7/axon/v2/voice/audio"
 )
@@ -285,7 +286,7 @@ func playCue(kind int) {
 // talkKeyHeld: there is no held key here, a shortcut starts and ends talking.
 func talkKeyHeld() bool { return false }
 
-func voiceSocket() string { return filepath.Join(voiceDir(), "voice.sock") }
+func voiceSocket() string { return filepath.Join(datadir.Voice(), "voice.sock") }
 
 // voiceSignals are the words `axon voice <word>` sends to the running voice.
 var voiceSignals = map[string]int{"talk": evToggle, "pause": evPlayPause, "stop": evStop, "again": evReplay, "quit": evQuit}
@@ -309,7 +310,7 @@ func sendVoiceSignal(word string) error {
 
 // listenVoiceSignals also makes sure only one voice runs.
 func listenVoiceSignals() (net.Listener, error) {
-	if err := os.MkdirAll(voiceDir(), 0o700); err != nil {
+	if err := os.MkdirAll(datadir.Voice(), 0o700); err != nil {
 		return nil, err
 	}
 	if c, err := net.DialTimeout("unix", voiceSocket(), time.Second); err == nil {

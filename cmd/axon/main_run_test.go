@@ -1,15 +1,13 @@
 package main
 
 import (
-	"context"
-	"errors"
 	"flag"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/atakang7/axon/v2/coding/ui"
+	"github.com/atakang7/axon/v2/coder/host/hosttest"
 )
 
 // runArgs runs the CLI in-process with args as the command line.
@@ -20,7 +18,7 @@ func runArgs(t *testing.T, args ...string) (stdout, stderr string, err error) {
 	os.Args = append([]string{"axon"}, args...)
 	flag.CommandLine = flag.NewFlagSet("axon", flag.ContinueOnError)
 	flag.CommandLine.SetOutput(os.Stderr)
-	stdout, stderr = captureStdout(t, func() { err = run() })
+	stdout, stderr = hosttest.Output(t, func() { err = run() })
 	return stdout, stderr, err
 }
 
@@ -37,7 +35,7 @@ func emptyStdin(t *testing.T) {
 }
 
 func TestRunDispatchesSubcommands(t *testing.T) {
-	newCLIEnv(t)
+	hosttest.New(t)
 	for _, sub := range []string{"context", "world", "memory", "costmap", "update", "stats", "timemap"} {
 		if _, _, err := runArgs(t, sub, "-no-such-flag"); err == nil {
 			t.Errorf("%s with a bad flag must fail", sub)
@@ -46,7 +44,7 @@ func TestRunDispatchesSubcommands(t *testing.T) {
 }
 
 func TestRunFlagValidation(t *testing.T) {
-	newCLIEnv(t)
+	hosttest.New(t)
 	out, _, err := runArgs(t, "-version")
 	if err != nil || !strings.HasPrefix(out, "axon dev") {
 		t.Errorf("-version = %q, %v", out, err)
@@ -70,35 +68,35 @@ func TestRunFlagValidation(t *testing.T) {
 }
 
 func TestRunConfigErrors(t *testing.T) {
-	e := newCLIEnv(t)
-	if _, _, err := runArgs(t, "-config", filepath.Join(e.root, "missing.yaml"), "-prompt", "x"); err == nil {
+	e := hosttest.New(t)
+	if _, _, err := runArgs(t, "-config", filepath.Join(e.Root, "missing.yaml"), "-prompt", "x"); err == nil {
 		t.Error("missing explicit config must fail")
 	}
 	if _, _, err := runArgs(t, "-mode", "bogus", "-prompt", "x"); err == nil || !strings.Contains(err.Error(), "unknown mode") {
 		t.Errorf("bad mode = %v", err)
 	}
 
-	e.writeAgent(t, "provider: fake\nmodel: m1\npruner: {provider: nope, model: p}\n")
+	e.WriteAgent(t, "provider: fake\nmodel: m1\npruner: {provider: nope, model: p}\n")
 	if _, _, err := runArgs(t, "-prompt", "x"); err == nil || !strings.Contains(err.Error(), "pruner") {
 		t.Errorf("bad pruner = %v", err)
 	}
 
-	e.writePrefs(t, `{"provider":"nope","model":"m1","browser":false,"mentor":false}`)
+	e.WritePrefs(t, `{"provider":"nope","model":"m1","browser":false,"mentor":false}`)
 	if _, _, err := runArgs(t, "-prompt", "x"); err == nil {
 		t.Error("unknown provider must fail")
 	}
 
-	e.writeAgent(t, "")
-	_ = os.Remove(filepath.Join(e.userDir, "models.json"))
+	e.WriteAgent(t, "")
+	_ = os.Remove(filepath.Join(e.UserDir, "models.json"))
 	if _, _, err := runArgs(t, "-prompt", "x"); err == nil || !strings.Contains(err.Error(), "no model configured") {
 		t.Errorf("no model = %v", err)
 	}
 
-	e.writeFile(t, filepath.Join(e.userDir, "axon.yaml"), "provider: fake\nmodel: m1\nbogus_field: 1\n")
+	e.WriteFile(t, filepath.Join(e.UserDir, "axon.yaml"), "provider: fake\nmodel: m1\nbogus_field: 1\n")
 	if _, _, err := runArgs(t, "-prompt", "x"); err == nil || strings.Contains(err.Error(), "needs axon configured") {
 		t.Errorf("invalid axon config = %v", err)
 	}
-	_ = os.Remove(filepath.Join(e.userDir, "axon.yaml"))
+	_ = os.Remove(filepath.Join(e.UserDir, "axon.yaml"))
 	t.Setenv("LLM_PROVIDER", "fake")
 	t.Setenv("LLM_MODEL", "m1")
 	if _, _, err := runArgs(t, "-prompt", "x"); err == nil || !strings.Contains(err.Error(), "needs axon configured") {
@@ -107,10 +105,10 @@ func TestRunConfigErrors(t *testing.T) {
 }
 
 func TestRunOncePrintsTheAnswer(t *testing.T) {
-	e := newCLIEnv(t)
-	e.writeAgent(t,
+	e := hosttest.New(t)
+	e.WriteAgent(t,
 		"provider: fake\nmodel: m1\ncontext_limit: 50000\npruner: {model: m2, models: [old]}\n")
-	e.writePrefs(t, `{"provider":"fake","model":"m2","reasoning_effort":"high","browser":false,"mentor":false}`)
+	e.WritePrefs(t, `{"provider":"fake","model":"m2","reasoning_effort":"high","browser":false,"mentor":false}`)
 	out, stderr, err := runArgs(t, "-prompt", "hello", "-mode", "agile")
 	if err != nil {
 		t.Fatalf("run: %v\n%s", err, stderr)
@@ -127,14 +125,14 @@ func TestRunOncePrintsTheAnswer(t *testing.T) {
 }
 
 func TestRunRoutesOpenRouterModels(t *testing.T) {
-	e := newCLIEnv(t)
-	e.writeAxon(t, e.llm.srv.URL+"/openrouter.ai")
+	e := hosttest.New(t)
+	e.WriteAxon(t, e.LLM.Srv.URL+"/openrouter.ai")
 	var sent map[string]any
-	e.llm.reply = func(_ int, body map[string]any) []string {
+	e.LLM.Reply = func(_ int, body map[string]any) []string {
 		sent = body
-		return []string{textChunk("ok"), usageChunk(1, 1)}
+		return []string{hosttest.TextChunk("ok"), hosttest.UsageChunk(1, 1)}
 	}
-	e.writePrefs(t, `{"model":"m1","route":"tag-a","browser":false,"mentor":false}`)
+	e.WritePrefs(t, `{"model":"m1","route":"tag-a","browser":false,"mentor":false}`)
 	if _, stderr, err := runArgs(t, "-prompt", "hi"); err != nil {
 		t.Fatalf("run: %v\n%s", err, stderr)
 	}
@@ -143,29 +141,18 @@ func TestRunRoutesOpenRouterModels(t *testing.T) {
 	}
 }
 
-func TestRunOnceReportsModelFailureAndIgnoresInterrupt(t *testing.T) {
-	e := newCLIEnv(t)
-	e.llm.srv.Config.Handler = nil
-	e.llm.srv.Close()
+func TestRunOnceReportsModelFailure(t *testing.T) {
+	e := hosttest.New(t)
+	e.LLM.Srv.Config.Handler = nil
+	e.LLM.Srv.Close()
 	if _, _, err := runArgs(t, "-prompt", "hi"); err == nil {
 		t.Error("an unreachable model must fail the run")
-	}
-
-	old := onceContext
-	t.Cleanup(func() { onceContext = old })
-	onceContext = func() (context.Context, context.CancelFunc) {
-		ctx, cancel := context.WithCancel(context.Background())
-		cancel()
-		return ctx, func() {}
-	}
-	if _, _, err := runArgs(t, "-prompt", "hi"); err != nil {
-		t.Errorf("an interrupted run is not an error: %v", err)
 	}
 }
 
 func TestRunTraceDisabledWhenCacheUnwritable(t *testing.T) {
-	e := newCLIEnv(t)
-	blocker := filepath.Join(e.root, "cachefile")
+	e := hosttest.New(t)
+	blocker := filepath.Join(e.Root, "cachefile")
 	t.Setenv("LOCALAPPDATA", blocker)
 	t.Setenv("XDG_CACHE_HOME", blocker)
 	cache, err := os.UserCacheDir() // on a Mac it is always under HOME
@@ -178,7 +165,7 @@ func TestRunTraceDisabledWhenCacheUnwritable(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(cache), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	e.writeFile(t, cache, "")
+	e.WriteFile(t, cache, "")
 	_, stderr, err := runArgs(t, "-prompt", "hi")
 	if err != nil || !strings.Contains(stderr, "nothing is traced") {
 		t.Errorf("stderr = %q, err = %v", stderr, err)
@@ -186,7 +173,7 @@ func TestRunTraceDisabledWhenCacheUnwritable(t *testing.T) {
 }
 
 func TestRunEditorAndACPModesExitOnEOF(t *testing.T) {
-	newCLIEnv(t)
+	hosttest.New(t)
 	emptyStdin(t)
 	out, _, err := runArgs(t, "-stdio")
 	if err != nil || !strings.Contains(out, `"type":"ready"`) {
@@ -197,82 +184,41 @@ func TestRunEditorAndACPModesExitOnEOF(t *testing.T) {
 	}
 }
 
-func TestRunInteractiveWiresTheUI(t *testing.T) {
-	e := newCLIEnv(t)
-	old := runUI
-	t.Cleanup(func() { runUI = old })
-	var got ui.Options
-	runUI = func(ctx context.Context, b *ui.Bridge, o ui.Options) error {
-		got = o
-		o.OnModelChanged("fake", "m2")
-		o.OnPrunerChanged("fake", "m1")
-		o.OnExplorerChanged("fake", "m1")
-		return nil
-	}
-	if _, stderr, err := runArgs(t); err != nil {
-		t.Fatalf("interactive: %v\n%s", err, stderr)
-	}
-	if got.Agent == nil || got.ModelName != "m1" {
-		t.Errorf("options = %+v", got)
-	}
-	data, _ := os.ReadFile(filepath.Join(e.userDir, "axon.yaml"))
-	if !strings.Contains(string(data), "model: m2") || !strings.Contains(string(data), "explorer") {
-		t.Errorf("choices not saved:\n%s", data)
-	}
-
-	runUI = func(context.Context, *ui.Bridge, ui.Options) error { return errors.New("tty") }
-	if _, _, err := runArgs(t); err == nil {
-		t.Error("UI error must surface")
-	}
-}
-
 func TestNewAgentAttachesDiscoveredAndConfiguredBridges(t *testing.T) {
-	e := newCLIEnv(t)
-	e.installFakeBrowser(t)
-	e.writePrefs(t, `{"browser":true,"mentor":true,"maximizer":true}`)
+	e := hosttest.New(t)
+	e.InstallFakeBrowser(t)
+	e.WritePrefs(t, `{"browser":true,"mentor":true,"maximizer":true}`)
 	if _, stderr, err := runArgs(t, "-prompt", "hi"); err != nil {
 		t.Fatalf("discovered bridges: %v\n%s", err, stderr)
 	}
 
-	node := filepath.Join(e.bin, "node")
+	node := filepath.Join(e.Bin, "node")
 	if _, err := os.Stat(node + ".exe"); err == nil {
 		node += ".exe"
 	}
-	e.writeAgent(t, "provider: fake\nmodel: m1\nmcp_servers:\n"+
+	e.WriteAgent(t, "provider: fake\nmodel: m1\nmcp_servers:\n"+
 		"  b: {command: '"+node+"', args: [chrome-devtools, --mode=browser]}\n"+
 		"  m: {command: '"+node+"', args: [mentor-bridge.cjs, --mode=mentor]}\n")
 	if _, stderr, err := runArgs(t, "-prompt", "hi"); err != nil {
 		t.Fatalf("configured bridges: %v\n%s", err, stderr)
 	}
 
-	e.writeAgent(t, "provider: fake\nmodel: m1\nmcp_servers:\n  x: {command: '"+filepath.Join(e.root, "nope")+"'}\n")
+	e.WriteAgent(t, "provider: fake\nmodel: m1\nmcp_servers:\n  x: {command: '"+filepath.Join(e.Root, "nope")+"'}\n")
 	if _, _, err := runArgs(t, "-prompt", "hi"); err == nil {
 		t.Error("an MCP server that cannot start must fail")
 	}
 }
 
 func TestMainExitsNonZeroOnError(t *testing.T) {
-	newCLIEnv(t)
+	hosttest.New(t)
 	oldExit, oldArgs, oldFlags := exit, os.Args, flag.CommandLine
 	t.Cleanup(func() { exit, os.Args, flag.CommandLine = oldExit, oldArgs, oldFlags })
 	code := -1
 	exit = func(c int) { code = c }
 	os.Args = []string{"axon", "-stdio", "-acp"}
 	flag.CommandLine = flag.NewFlagSet("axon", flag.ContinueOnError)
-	captureStdout(t, main)
+	hosttest.Output(t, main)
 	if code != 1 {
 		t.Errorf("exit code = %d", code)
-	}
-}
-
-func TestMaxIterationsFromEnv(t *testing.T) {
-	t.Setenv("AXON_MAX_ITERATIONS", "")
-	t.Setenv("AXON_MAX_ITERATIONS", "7")
-	if maxIterationsFromEnv() != 7 {
-		t.Error("AXON_MAX_ITERATIONS")
-	}
-	t.Setenv("AXON_MAX_ITERATIONS", "x")
-	if maxIterationsFromEnv() != 400 {
-		t.Error("default")
 	}
 }

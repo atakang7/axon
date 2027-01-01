@@ -11,7 +11,7 @@ import (
 // Expectations the runtime holds itself to on every run. A miss is shown as
 // an info event (so it lands in the trace and timemap) and goes into the
 // lesson brother writes after the run, so the next run is told how to avoid
-// it. The same numbers drive scripts/eval/observe.py from outside.
+// it. The same numbers drive bench/observe.py from outside.
 const (
 	expectToolMax   = 5 * time.Second  // a non-thinking, non-check tool call
 	expectCheckMax  = 20 * time.Second // build/test commands (e.g. go test on Windows)

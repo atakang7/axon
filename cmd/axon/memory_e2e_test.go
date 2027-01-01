@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/atakang7/axon/v2/coder/host/hosttest"
 )
 
 // meanings embeds a text by what it is about, so two sentences without a word
@@ -36,16 +38,16 @@ func meanings(t *testing.T) *httptest.Server {
 const friday = "Never put anything live on a Friday"
 
 // newMemoryEnv is an agent that has only a memory, kept in db.
-func newMemoryEnv(t *testing.T) (*cliEnv, *fakeClickHouse) {
+func newMemoryEnv(t *testing.T) (*hosttest.Env, *fakeClickHouse) {
 	t.Helper()
-	e, db := newCLIEnv(t), newFakeClickHouse(t)
-	e.writeFile(t, filepath.Join(e.userDir, "axon.yaml"), fmt.Sprintf(`providers:
+	e, db := hosttest.New(t), newFakeClickHouse(t)
+	e.WriteFile(t, filepath.Join(e.UserDir, "axon.yaml"), fmt.Sprintf(`providers:
   fake: {base_url: %s, api_key: k, models: {m1: }}
   openrouter: {base_url: %s, api_key: k, models: {x: }}
 retry: {max_attempts: 1}
 records: {clickhouse: %s}
-`, e.llm.srv.URL, meanings(t).URL+"/openrouter.ai/v1", db.srv.URL))
-	e.writeFile(t, filepath.Join(e.work, "axon.yaml"), `kind: agent
+`, e.LLM.Srv.URL, meanings(t).URL+"/openrouter.ai/v1", db.srv.URL))
+	e.WriteFile(t, filepath.Join(e.Work, "axon.yaml"), `kind: agent
 name: rememberer
 instructions: You remember.
 model: {use: fake, model: m1}
@@ -58,9 +60,9 @@ storage:
 }
 
 // onMachine gives what runs next the local folders of another machine.
-func onMachine(t *testing.T, e *cliEnv, name string) (data string) {
+func onMachine(t *testing.T, e *hosttest.Env, name string) (data string) {
 	t.Helper()
-	root := filepath.Join(e.root, name)
+	root := filepath.Join(e.Root, name)
 	t.Setenv("AXON_MEMORY", "")
 	t.Setenv("LOCALAPPDATA", root)
 	t.Setenv("HOME", root)
@@ -69,18 +71,18 @@ func onMachine(t *testing.T, e *cliEnv, name string) (data string) {
 
 // remembers makes the model keep the fact when it is told one, and otherwise
 // answer; it returns every request the agent made.
-func remembers(e *cliEnv) *[]string {
+func remembers(e *hosttest.Env) *[]string {
 	var asked []string
-	e.llm.reply = func(_ int, body map[string]any) []string {
+	e.LLM.Reply = func(_ int, body map[string]any) []string {
 		b, _ := json.Marshal(body["messages"])
 		if !strings.Contains(string(b), "You remember.") {
-			return []string{textChunk("a title"), usageChunk(1, 1)}
+			return []string{hosttest.TextChunk("a title"), hosttest.UsageChunk(1, 1)}
 		}
 		asked = append(asked, string(b))
 		if strings.Contains(string(b), "remember this") && !strings.Contains(string(b), `"tool_calls"`) {
-			return []string{toolChunk("c1", "memory", `{"action":"add","kind":"verdict","text":"`+friday+`"}`), usageChunk(1, 1)}
+			return []string{hosttest.ToolChunk("c1", "memory", `{"action":"add","kind":"verdict","text":"`+friday+`"}`), hosttest.UsageChunk(1, 1)}
 		}
-		return []string{textChunk("fine"), usageChunk(1, 1)}
+		return []string{hosttest.TextChunk("fine"), hosttest.UsageChunk(1, 1)}
 	}
 	return &asked
 }
@@ -108,7 +110,7 @@ func TestMemoryFromBeforeIsStillFound(t *testing.T) {
 	asked := remembers(e)
 
 	data := onMachine(t, e, "pc")
-	e.writeFile(t, filepath.Join(e.root, "pc", "axon", "memory.jsonl"),
+	e.WriteFile(t, filepath.Join(e.Root, "pc", "axon", "memory.jsonl"),
 		`{"id":"M1","scope":"global","kind":"rule","text":"Old spelling","source":"user","confidence":1,"status":"active","created_at":1,"v":[1,0,0]}
 {"id":"M1","scope":"global","kind":"rule","text":"`+friday+`","source":"user","confidence":1,"status":"active","created_at":1,"v":[1,0,0]}
 `)

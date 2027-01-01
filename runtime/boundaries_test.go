@@ -2,8 +2,6 @@ package axon
 
 import (
 	"encoding/json"
-	"go/parser"
-	"go/token"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,41 +9,6 @@ import (
 	"strings"
 	"testing"
 )
-
-// TestRuntimeImportBoundaries ensures the core runtime library (runtime/, package axon)
-// never pulls in higher-level product packages (voice, coding, env daemon,
-// or tailscale). Keep dependencies one-way.
-func TestRuntimeImportBoundaries(t *testing.T) {
-	forbidden := []string{
-		"github.com/atakang7/axon/v2/env",
-		"github.com/atakang7/axon/v2/voice",
-		"github.com/atakang7/axon/v2/coding",
-		"github.com/atakang7/axon/v2/plug",
-	}
-	entries, err := os.ReadDir(".")
-	if err != nil {
-		t.Fatal(err)
-	}
-	fset := token.NewFileSet()
-	for _, e := range entries {
-		name := e.Name()
-		if e.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
-			continue
-		}
-		f, err := parser.ParseFile(fset, filepath.Join(".", name), nil, parser.ImportsOnly)
-		if err != nil {
-			t.Fatalf("parse %s: %v", name, err)
-		}
-		for _, imp := range f.Imports {
-			path := strings.Trim(imp.Path.Value, `"`)
-			for _, bad := range forbidden {
-				if path == bad || strings.HasPrefix(path, bad+"/") {
-					t.Errorf("%s imports forbidden package %q; keep runtime decoupled from higher-level components", name, path)
-				}
-			}
-		}
-	}
-}
 
 // TestRuntimeNoOpenRouter ensures the runtime contains no OpenRouter name,
 // address, field, or product-specific switch. OpenRouter lives in plug/openrouter.
@@ -100,7 +63,7 @@ func TestRuntimeNoOpenRouter(t *testing.T) {
 // machines, daemons, or env_* device tools. Those are passed in as custom tools.
 func TestRuntimeNoNetwork(t *testing.T) {
 	forbidden := []string{
-		"env/client",
+		"daemon/client",
 		"EnvTools",
 		"TrustPeer",
 		"env_exec",
@@ -214,16 +177,9 @@ func main() {
 	}
 	for _, dep := range strings.Split(strings.TrimSpace(string(depsOut)), "\n") {
 		dep = strings.TrimSpace(dep)
-		for _, bad := range []string{
-			"github.com/atakang7/axon/v2/env",
-			"github.com/atakang7/axon/v2/plug",
-			"github.com/atakang7/axon/v2/coding",
-			"github.com/atakang7/axon/v2/voice",
-			"tailscale",
-		} {
-			if dep == bad || strings.HasPrefix(dep, bad+"/") || strings.Contains(strings.ToLower(dep), "tailscale") {
-				t.Errorf("standalone runtime binary pulls in forbidden dependency %q", dep)
-			}
+		part, ours := strings.CutPrefix(dep, "github.com/atakang7/axon/v2/")
+		if ours && part != "runtime" && !strings.HasPrefix(part, "internal/") {
+			t.Errorf("a program of only the runtime pulls in %q", dep)
 		}
 	}
 

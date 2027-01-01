@@ -7,10 +7,10 @@ description: Where Axon reads and writes files.
 
 | File | Default | Override |
 |------|---------|----------|
-| `axon.yaml` | `~/.config/axon/axon.yaml` | `$AXON_CONFIG` |
+| `settings.yaml` | `~/.config/axon/settings.yaml`, or an older `axon.yaml` beside it | `$AXON_SETTINGS` or `$AXON_CONFIG` |
 | `.env` | `~/.config/axon/.env` | `$AXON_ENV` |
 
-Both follow XDG: `$XDG_CONFIG_HOME/axon/` when set.
+Both follow XDG: `$XDG_CONFIG_HOME/axon/` when set. An `axon.yaml` in a project folder is something else: it describes an agent.
 
 ## State files
 
@@ -39,11 +39,12 @@ The basename makes the file recognizable. The hash (SHA-256 of the absolute path
 
 ## Environment variables
 
-Only four survive. All say *where something is*, never *what it contains*.
+These say *where something is*, never *what it contains*.
 
 | Variable | Purpose |
 |----------|---------|
-| `AXON_CONFIG` | Path to `axon.yaml` |
+| `AXON_SETTINGS` | Path to `settings.yaml` |
+| `AXON_CONFIG` | The same, by its older name |
 | `AXON_ENV` | Path to `.env` |
 | `AXON_DATA_DIR` | Where state is written |
 | `AXON_SESSION_PATH` | Pin one session file |

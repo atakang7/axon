@@ -8,7 +8,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/atakang7/axon/v2/env/node"
+	"github.com/atakang7/axon/v2/daemon/node"
 )
 
 func TestIsTailnetIP(t *testing.T) {
@@ -40,24 +40,5 @@ func TestAuthWithWhoIs(t *testing.T) {
 	req.RemoteAddr = "203.0.113.5:44321"
 	if _, err := auth.Authenticate(req); !errors.Is(err, node.ErrUnauthorized) {
 		t.Fatalf("non-tailnet err = %v, want ErrUnauthorized", err)
-	}
-}
-
-func TestDiscoveryFromStatusJSON(t *testing.T) {
-	d := Discovery{
-		Port: 19336,
-		StatusJSON: func(ctx context.Context) ([]byte, error) {
-			return []byte(`{"Peer":{
-				"a":{"TailscaleIPs":["100.64.0.2"],"Online":true},
-				"b":{"TailscaleIPs":["100.64.0.3"],"Online":false}
-			}}`), nil
-		},
-	}
-	peers, err := d.Peers(context.Background())
-	if err != nil {
-		t.Fatalf("Peers: %v", err)
-	}
-	if len(peers) != 1 || peers[0] != "100.64.0.2:19336" {
-		t.Fatalf("peers = %v, want [100.64.0.2:19336]", peers)
 	}
 }

@@ -17,6 +17,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/atakang7/axon/v2/coder/host/hosttest"
 )
 
 // fakeClickHouse is the sessions and the files table of a ClickHouse that can be
@@ -170,7 +172,9 @@ func openWindow(t *testing.T, data string) *window {
 		t.Fatal(err)
 	}
 	w := &window{t: t, cmd: exec.Command(self, "-stdio"), lines: make(chan map[string]any, 4096)}
-	w.cmd.Env = append(os.Environ(), "AXON_TEST_PIDS="+t.TempDir(), "AXON_DATA_DIR="+data)
+	pids := t.TempDir()
+	t.Cleanup(func() { waitGone(pids) })
+	w.cmd.Env = append(os.Environ(), "AXON_TEST_PIDS="+pids, "AXON_DATA_DIR="+data)
 	w.cmd.Stderr = os.Stderr
 	w.in, _ = w.cmd.StdinPipe()
 	out, err := w.cmd.StdoutPipe()
@@ -244,10 +248,10 @@ func (w *window) close() {
 	_ = w.cmd.Wait()
 }
 
-func newSessionEnv(t *testing.T) (*cliEnv, *fakeClickHouse) {
+func newSessionEnv(t *testing.T) (*hosttest.Env, *fakeClickHouse) {
 	t.Helper()
-	e, db := newCLIEnv(t), newFakeClickHouse(t)
-	e.writeAgent(t, "provider: fake\nmodel: m1\nrecords:\n  clickhouse: "+db.srv.URL+"\n")
+	e, db := hosttest.New(t), newFakeClickHouse(t)
+	e.WriteAgent(t, "provider: fake\nmodel: m1\nrecords:\n  clickhouse: "+db.srv.URL+"\n")
 	return e, db
 }
 
@@ -258,24 +262,24 @@ func TestKilledAgentGoesOn(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		t.Setenv("PATH", "/usr/bin:/bin")
 	}
-	done, began := filepath.Join(e.work, "done.txt"), filepath.Join(e.work, "began.txt")
+	done, began := filepath.Join(e.Work, "done.txt"), filepath.Join(e.Work, "began.txt")
 	var after string
-	e.llm.reply = func(_ int, body map[string]any) []string {
+	e.LLM.Reply = func(_ int, body map[string]any) []string {
 		raw, _ := json.Marshal(body["messages"])
 		all := string(raw)
 		switch {
 		case body["tools"] == nil:
-			return []string{textChunk("Two steps"), usageChunk(5, 5)}
+			return []string{hosttest.TextChunk("Two steps"), hosttest.UsageChunk(5, 5)}
 		case strings.Contains(all, "go on"):
 			after = all
-			return []string{textChunk("Going on."), usageChunk(5, 5)}
+			return []string{hosttest.TextChunk("Going on."), hosttest.UsageChunk(5, 5)}
 		case strings.Contains(all, `"tool_call_id":"first"`):
-			return []string{toolChunk("second", "bash", `{"command":"echo began > began.txt; sleep 30"}`), usageChunk(5, 5)}
+			return []string{hosttest.ToolChunk("second", "bash", `{"command":"echo began > began.txt; sleep 30"}`), hosttest.UsageChunk(5, 5)}
 		}
 		args, _ := json.Marshal(map[string]string{"path": done, "content": "once"})
-		return []string{toolChunk("first", "write_file", string(args)), usageChunk(5, 5)}
+		return []string{hosttest.ToolChunk("first", "write_file", string(args)), hosttest.UsageChunk(5, 5)}
 	}
-	data := filepath.Join(e.root, "data")
+	data := filepath.Join(e.Root, "data")
 	w := openWindow(t, data)
 	id := w.ready()["id"]
 	w.send("do both steps")
@@ -307,7 +311,7 @@ func TestKilledAgentGoesOn(t *testing.T) {
 // session is complete there once it is back, whoever is still running.
 func TestSessionCatchesUpWhenDatabaseIsBack(t *testing.T) {
 	e, db := newSessionEnv(t)
-	data := filepath.Join(e.root, "data")
+	data := filepath.Join(e.Root, "data")
 
 	w := openWindow(t, data)
 	w.ready()
@@ -333,7 +337,7 @@ func TestSessionCatchesUpWhenDatabaseIsBack(t *testing.T) {
 func TestCopyOutlivesAShortRun(t *testing.T) {
 	e, db := newSessionEnv(t)
 	t.Setenv("AXON_TEST_COPY_DELAY", "1h")
-	w := openWindow(t, filepath.Join(e.root, "data"))
+	w := openWindow(t, filepath.Join(e.Root, "data"))
 	w.ready()
 	w.say("said just before the end")
 	w.close()
@@ -344,7 +348,7 @@ func TestCopyOutlivesAShortRun(t *testing.T) {
 // said is kept.
 func TestSameSessionOnTwoMachines(t *testing.T) {
 	e, db := newSessionEnv(t)
-	here, there := filepath.Join(e.root, "here"), filepath.Join(e.root, "there")
+	here, there := filepath.Join(e.Root, "here"), filepath.Join(e.Root, "there")
 
 	w := openWindow(t, here)
 	id := w.ready()["id"]
@@ -373,10 +377,10 @@ func TestSameSessionOnTwoMachines(t *testing.T) {
 // A session that cannot be read is reported and kept.
 func TestUnreadableSessionIsReportedAndKept(t *testing.T) {
 	e, _ := newSessionEnv(t)
-	file := filepath.Join(e.root, "data", "sessions", "mine.json")
+	file := filepath.Join(e.Root, "data", "sessions", "mine.json")
 	t.Setenv("AXON_SESSION_PATH", file)
-	e.writeFile(t, file, `{"id":"1","messages":[{"role":"user","content":"precious`)
-	w := openWindow(t, filepath.Join(e.root, "data"))
+	e.WriteFile(t, file, `{"id":"1","messages":[{"role":"user","content":"precious`)
+	w := openWindow(t, filepath.Join(e.Root, "data"))
 	kept := ""
 	w.until("word of the unreadable session", func(_ map[string]any, raw string) bool {
 		files, _ := filepath.Glob(filepath.Join(filepath.Dir(file), "mine*"))
@@ -390,10 +394,10 @@ func TestUnreadableSessionIsReportedAndKept(t *testing.T) {
 	w.close()
 
 	// One that is there but cannot be opened at all is never written over.
-	locked := filepath.Join(e.root, "data", "sessions", "locked.json")
-	e.writeFile(t, filepath.Join(locked, "x"), "x")
+	locked := filepath.Join(e.Root, "data", "sessions", "locked.json")
+	e.WriteFile(t, filepath.Join(locked, "x"), "x")
 	t.Setenv("AXON_SESSION_PATH", locked)
-	if err := openWindow(t, filepath.Join(e.root, "data")).cmd.Wait(); err == nil {
+	if err := openWindow(t, filepath.Join(e.Root, "data")).cmd.Wait(); err == nil {
 		t.Error("axon started over a session it could not open")
 	}
 }

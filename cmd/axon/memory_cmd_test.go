@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/atakang7/axon/v2/coder/host/hosttest"
 )
 
 func TestMdMemoryParsing(t *testing.T) {
@@ -84,10 +86,10 @@ func TestSplitListAndOneLineText(t *testing.T) {
 }
 
 func TestMemoryCmdEndToEnd(t *testing.T) {
-	e := newCLIEnv(t)
+	e := hosttest.New(t)
 	mem := func(args ...string) (string, error) {
 		var err error
-		out, _ := captureStdout(t, func() { err = memoryCmd(args) })
+		out, _ := hosttest.Output(t, func() { err = memoryCmd(args) })
 		return out, err
 	}
 	if _, err := mem(); err == nil {
@@ -114,9 +116,9 @@ func TestMemoryCmdEndToEnd(t *testing.T) {
 		t.Fatalf("add global = %q, %v", out, err)
 	}
 
-	dir := filepath.Join(e.root, "proj", "memory")
-	e.writeFile(t, filepath.Join(dir, "a.md"), "---\nname: tabs\ndescription: use tabs\ntype: feedback\n---\nAlways tabs.\n")
-	e.writeFile(t, filepath.Join(dir, "b.md"), "---\nname: link\ntype: reference\n---\nhttp://x\n")
+	dir := filepath.Join(e.Root, "proj", "memory")
+	e.WriteFile(t, filepath.Join(dir, "a.md"), "---\nname: tabs\ndescription: use tabs\ntype: feedback\n---\nAlways tabs.\n")
+	e.WriteFile(t, filepath.Join(dir, "b.md"), "---\nname: link\ntype: reference\n---\nhttp://x\n")
 	if out, err = mem("import", dir); err != nil || !strings.Contains(out, "imported 1") {
 		t.Errorf("import = %q, %v", out, err)
 	}
@@ -143,13 +145,13 @@ func TestMemoryCmdEndToEnd(t *testing.T) {
 }
 
 func TestMemoryCmdOpenErrors(t *testing.T) {
-	e := newCLIEnv(t)
-	e.writeFile(t, filepath.Join(e.userDir, "axon.yaml"), "bogus_field: 1\n")
+	e := hosttest.New(t)
+	e.WriteFile(t, filepath.Join(e.UserDir, "axon.yaml"), "bogus_field: 1\n")
 	if err := memoryCmd([]string{"list"}); err == nil {
 		t.Error("invalid settings must fail")
 	}
-	e.writeAxon(t, e.llm.srv.URL)
-	t.Setenv("AXON_MEMORY", e.root) // a directory, not a store
+	e.WriteAxon(t, e.LLM.Srv.URL)
+	t.Setenv("AXON_MEMORY", e.Root) // a directory, not a store
 	if err := memoryCmd([]string{"list"}); err == nil {
 		t.Error("unopenable store must fail")
 	}

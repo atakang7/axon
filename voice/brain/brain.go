@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/atakang7/axon/v2/env/fleet"
 	"github.com/atakang7/axon/v2/voice/desk"
 	"github.com/atakang7/axon/v2/voice/persona"
+	"github.com/atakang7/axon/v2/voice/tools"
 )
 
 // StreamModel is the narrow streaming LLM port used by Brain.
@@ -28,13 +28,13 @@ type StreamModel interface {
 //   - CompanionMemory + Persona (exact voice, tone, emotional wave, hot window)
 //   - persona.Engine            (evergreen UserDossier, EpisodicJournal, ProjectMap)
 //   - desk.Toolset              (direct PC audio/WASAPI peak, windows, Chrome media, vision, timers, web)
-//   - fleet.Coordinator         (multi-machine Axon workers, WorkCards, external code sessions)
+//   - tools.Coordinator         (multi-machine Axon workers, WorkCards, external code sessions)
 type Brain struct {
 	Model   StreamModel
 	Memory  *CompanionMemory
 	Persona *persona.Engine
 	Desk    *desk.Toolset
-	Fleet   *fleet.Coordinator
+	Fleet   *tools.Coordinator
 
 	StylePrompt func(VoicePrefs) string
 	GetPrefs    func() VoicePrefs
@@ -105,7 +105,7 @@ func (b *Brain) Tools() []ToolSpec {
 		}
 	}
 
-	// 3. Fleet Workers, WorkCards & Code Sessions (internal/fleet)
+	// 3. The agents on every machine
 	if b.Fleet != nil {
 		for _, f := range b.Fleet.Definitions() {
 			out = append(out, mk(f.Name, f.Description, f.Parameters))
@@ -187,12 +187,6 @@ func (b *Brain) systemPrompt(ctx context.Context, now time.Time) string {
 		sys.WriteString("Notifications: muted\n")
 	} else {
 		sys.WriteString("Notifications: on\n")
-	}
-	if b.Fleet != nil {
-		if card, ok := b.Fleet.FocusedCard(ctx); ok {
-			fmt.Fprintf(&sys, "The user is looking at this WorkCard right now: %s on %s, project %s: %s. \"This\", \"that\" and \"it\" about work mean this card; answer it with board_cards action=reply and no card_id.\n",
-				card.ID, card.Machine, card.Project, card.Headline)
-		}
 	}
 	return sys.String()
 }

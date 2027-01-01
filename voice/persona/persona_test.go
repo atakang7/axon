@@ -87,3 +87,30 @@ func TestEngine_LegacyMigrationEvergreenDossierAndJournalRecall(t *testing.T) {
 		t.Fatalf("Journal.Search failed to recall episode: %+v", hits)
 	}
 }
+
+func TestTwoHoldersOfOneProfileDoNotUndoEachOther(t *testing.T) {
+	dir := t.TempDir()
+	one, two := LoadDossier(dir), LoadDossier(dir)
+	one.Upsert("identity", "city", "Ankara")
+	two.Upsert("identity", "job", "engineer")
+	if got := one.FormatPrompt(); !strings.Contains(got, "engineer") || !strings.Contains(got, "Ankara") {
+		t.Fatalf("one of two facts is lost: %s", got)
+	}
+
+	// Forgotten is forgotten, even when the file's time doesn't show a change.
+	path := filepath.Join(dir, "profile.json")
+	was, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !one.Remove("identity", "city") {
+		t.Fatal("nothing was removed")
+	}
+	if err := os.Chtimes(path, was.ModTime(), was.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	two.Upsert("identity", "pet", "cat")
+	if got := LoadDossier(dir).FormatPrompt(); strings.Contains(got, "Ankara") || !strings.Contains(got, "cat") {
+		t.Fatalf("a deleted fact came back: %s", got)
+	}
+}

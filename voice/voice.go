@@ -13,11 +13,11 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/atakang7/axon/v2/env/client"
-	"github.com/atakang7/axon/v2/env/control"
-	"github.com/atakang7/axon/v2/env/fleet"
+	"github.com/atakang7/axon/v2/daemon/client"
+	"github.com/atakang7/axon/v2/daemon/control"
 	"github.com/atakang7/axon/v2/internal/atomicfile"
 	"github.com/atakang7/axon/v2/internal/autostart"
+	"github.com/atakang7/axon/v2/internal/datadir"
 	"github.com/atakang7/axon/v2/internal/proglog"
 	"github.com/atakang7/axon/v2/plug/tailscale"
 	axon "github.com/atakang7/axon/v2/runtime"
@@ -25,6 +25,7 @@ import (
 	"github.com/atakang7/axon/v2/voice/brain"
 	"github.com/atakang7/axon/v2/voice/desk"
 	"github.com/atakang7/axon/v2/voice/persona"
+	"github.com/atakang7/axon/v2/voice/tools"
 )
 
 // axon voice: a voice front for the axons running on this machine. Hold
@@ -78,7 +79,7 @@ type voicePrefs struct {
 
 func loadVoicePrefs() voicePrefs {
 	var p voicePrefs
-	if data, err := os.ReadFile(filepath.Join(voiceDir(), "prefs.json")); err == nil {
+	if data, err := os.ReadFile(filepath.Join(datadir.Voice(), "prefs.json")); err == nil {
 		_ = json.Unmarshal(data, &p)
 	}
 	return p
@@ -86,7 +87,7 @@ func loadVoicePrefs() voicePrefs {
 
 func saveVoicePrefs(p voicePrefs) {
 	if data, err := json.MarshalIndent(p, "", "  "); err == nil {
-		_ = atomicfile.Write(filepath.Join(voiceDir(), "prefs.json"), data, 0o600)
+		_ = atomicfile.Write(filepath.Join(datadir.Voice(), "prefs.json"), data, 0o600)
 	}
 }
 
@@ -142,7 +143,7 @@ type voiceHub struct {
 	ttsPipe    *audio.SentenceTTSPipeline
 	personaEng *persona.Engine
 	deskTools  *desk.Toolset
-	fleetCoord *fleet.Coordinator
+	fleetCoord *tools.Coordinator
 	brain      *brain.Brain
 }
 
@@ -150,7 +151,7 @@ func (j *voiceHub) memory() *brain.CompanionMemory {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	if j.mem == nil {
-		j.mem = brain.LoadCompanionMemory(voiceDir())
+		j.mem = brain.LoadCompanionMemory(datadir.Voice())
 	}
 	return j.mem
 }
@@ -196,7 +197,7 @@ func (j *voiceHub) maybeFoldAsync() {
 
 // saveFailed keeps a recording that never got through, for retry.
 func saveFailed(wav []byte) {
-	dir := filepath.Join(voiceDir(), "failed")
+	dir := filepath.Join(datadir.Voice(), "failed")
 	_ = os.MkdirAll(dir, 0o700)
 	_ = os.WriteFile(filepath.Join(dir, time.Now().Format("20060102-150405.000")+".wav"), wav, 0o600)
 }
@@ -204,7 +205,7 @@ func saveFailed(wav []byte) {
 // saveFailedTranscript preserves the transcribed text of a failed turn so a
 // multi-minute spoken explanation is never lost even if routing errors.
 func saveFailedTranscript(text string, cause error) {
-	dir := filepath.Join(voiceDir(), "failed")
+	dir := filepath.Join(datadir.Voice(), "failed")
 	_ = os.MkdirAll(dir, 0o700)
 	body := text
 	if cause != nil {
@@ -266,7 +267,7 @@ func Run(args []string) error {
 		case "talk", "pause", "stop", "again", "quit":
 			return sendVoiceSignal(args[0])
 		case "-fg": // at login, or started by `axon voice`: nobody sees what it prints
-			return proglog.Run("voice", func() error { return start(args) })
+			return proglog.Run("voice", axon.Redactor(), func() error { return start(args) })
 		}
 	}
 	return start(args)

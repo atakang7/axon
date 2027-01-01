@@ -60,7 +60,7 @@ type SlowCall struct {
 	Error    bool          `json:"error,omitempty"`
 }
 
-// Trace line shapes, mirroring internal/ui's traceLine. Only the fields the
+// Trace line shapes, mirroring the old trace log. Only the fields the
 // summary needs are declared; JSON decoding ignores the rest.
 type summaryLine struct {
 	Time    time.Time `json:"time"`

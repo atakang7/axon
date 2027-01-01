@@ -6,13 +6,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/atakang7/axon/v2/coding/config"
+	"github.com/atakang7/axon/v2/coder/config"
+	"github.com/atakang7/axon/v2/coder/host/hosttest"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
 
 // TestCoderManifestCarriesAllLegacyNudgesVerbatim verifies that every nudge
 // previously hardcoded in runtime/playbook/nudges.go, delegate.go, verify.go,
-// and loop.go now lives verbatim in coding/config/coder/axon.yaml.
+// and loop.go now lives verbatim in coder/config/coder/axon.yaml.
 func TestCoderManifestCarriesAllLegacyNudgesVerbatim(t *testing.T) {
 	m, err := axon.LoadManifestFS(config.CoderFS, "coder/axon.yaml")
 	if err != nil {
@@ -61,15 +62,15 @@ func TestCoderManifestCarriesAllLegacyNudgesVerbatim(t *testing.T) {
 // nudge in an axon.yaml file (without touching Go) delivers those exact words
 // at that exact moment in a real CLI run.
 func TestCustomNudgeInYAMLFileArrivesThroughCLI(t *testing.T) {
-	e := newCLIEnv(t)
+	e := hosttest.New(t)
 	t.Setenv("AXON_ENVS", "off")
 	if runtime.GOOS != "windows" {
 		t.Setenv("PATH", "/usr/bin:/bin") // the shell tool needs a real shell
 	}
-	e.writeFile(t, filepath.Join(e.work, "hello.txt"), "hi\n")
+	e.WriteFile(t, filepath.Join(e.Work, "hello.txt"), "hi\n")
 
-	agentDir := filepath.Join(e.root, "custom-nudge-agent")
-	e.writeFile(t, filepath.Join(agentDir, "axon.yaml"), `kind: agent
+	agentDir := filepath.Join(e.Root, "custom-nudge-agent")
+	e.WriteFile(t, filepath.Join(agentDir, "axon.yaml"), `kind: agent
 name: custom-nudger
 instructions: You follow every nudge carefully.
 model:
@@ -87,15 +88,15 @@ nudges:
 
 	var sawShellNudge, sawFinishNudge bool
 	step := 0
-	e.llm.reply = func(_ int, body map[string]any) []string {
+	e.LLM.Reply = func(_ int, body map[string]any) []string {
 		tools, _ := body["tools"].([]any)
 		if len(tools) == 0 {
-			return []string{textChunk("ok"), usageChunk(1, 1)}
+			return []string{hosttest.TextChunk("ok"), hosttest.UsageChunk(1, 1)}
 		}
 		step++
 		switch step {
 		case 1:
-			return []string{toolChunk("c1", "bash", `{"command":"cat hello.txt"}`), usageChunk(1, 1)}
+			return []string{hosttest.ToolChunk("c1", "bash", `{"command":"cat hello.txt"}`), hosttest.UsageChunk(1, 1)}
 		case 2:
 			for _, m := range body["messages"].([]any) {
 				mm := m.(map[string]any)
@@ -103,14 +104,14 @@ nudges:
 					sawShellNudge = true
 				}
 			}
-			return []string{textChunk("First draft."), usageChunk(1, 1)}
+			return []string{hosttest.TextChunk("First draft."), hosttest.UsageChunk(1, 1)}
 		default:
 			msgs := body["messages"].([]any)
 			last := msgs[len(msgs)-1].(map[string]any)
 			if strings.Contains(last["content"].(string), "[brand-new-nudge: confirm once more before finishing]") {
 				sawFinishNudge = true
 			}
-			return []string{textChunk("Confirmed final answer."), usageChunk(1, 1)}
+			return []string{hosttest.TextChunk("Confirmed final answer."), hosttest.UsageChunk(1, 1)}
 		}
 	}
 

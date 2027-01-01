@@ -12,12 +12,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/atakang7/axon/v2/env/control"
-	"github.com/atakang7/axon/v2/env/feedback"
-	"github.com/atakang7/axon/v2/env/fleet"
+	"github.com/atakang7/axon/v2/daemon/control"
+	"github.com/atakang7/axon/v2/daemon/feedback"
 	"github.com/atakang7/axon/v2/voice/audio"
 	"github.com/atakang7/axon/v2/voice/desk"
 	"github.com/atakang7/axon/v2/voice/persona"
+	"github.com/atakang7/axon/v2/voice/tools"
 )
 
 type fakeAudioCtrl struct {
@@ -137,10 +137,10 @@ func TestE2E_DistilledBrainAllDomainsAndStreamingAudio(t *testing.T) {
 	})
 	defer cpMgr.Stop(context.Background(), "all")
 
-	fleetCoord := &fleet.Coordinator{
+	fleetCoord := &tools.Coordinator{
 		Local:    cpMgr,
 		Feedback: feedback.New(feedback.Mesh{Manager: cpMgr}),
-		Sessions: fleet.NewSessionBridge("", voiceDir, projRoot),
+		Sessions: tools.NewSessionBridge("", voiceDir, projRoot),
 	}
 
 	pEng := persona.Open(voiceDir, "Atakan", projRoot)

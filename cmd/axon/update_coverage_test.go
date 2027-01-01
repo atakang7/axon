@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/atakang7/axon/v2/coder/host/hosttest"
 )
 
 // releaseServer publishes tag with a binary and checksums; the handlers can
@@ -251,15 +253,15 @@ func TestAtomicSwapRestoresOnFailure(t *testing.T) {
 }
 
 func TestUpdateCmdAndAutoUpdate(t *testing.T) {
-	e := newCLIEnv(t)
+	e := hosttest.New(t)
 	rs := newReleaseServer(t)
-	exe := fakeExe(t, e.root)
+	exe := fakeExe(t, e.Root)
 	t.Setenv("AXON_TEST_FAKE_CANDIDATE", "ok")
 
 	if err := updateCmd([]string{"-nope"}); err == nil {
 		t.Error("bad flag must fail")
 	}
-	out, _ := captureStdout(t, func() {
+	out, _ := hosttest.Output(t, func() {
 		if err := updateCmd([]string{"-check"}); err != nil {
 			t.Error(err)
 		}
@@ -323,16 +325,16 @@ func TestUpdateCmdAndAutoUpdate(t *testing.T) {
 }
 
 func TestUpdateCmdInstallsAVerifiedRelease(t *testing.T) {
-	e := newCLIEnv(t)
+	e := hosttest.New(t)
 	rs := newReleaseServer(t)
 	self, _ := os.Executable()
 	data, _ := os.ReadFile(self)
 	rs.bin = data
 	sum := sha256.Sum256(data)
 	rs.sums = hex.EncodeToString(sum[:]) + "  " + expectedAssetName(runtime.GOOS, runtime.GOARCH) + "\n"
-	exe := fakeExe(t, e.root)
+	exe := fakeExe(t, e.Root)
 	t.Setenv("AXON_TEST_FAKE_CANDIDATE", "ok")
-	out, _ := captureStdout(t, func() {
+	out, _ := hosttest.Output(t, func() {
 		if err := updateCmd(nil); err != nil {
 			t.Error(err)
 		}

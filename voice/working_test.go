@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/atakang7/axon/v2/env/control"
+	"github.com/atakang7/axon/v2/daemon/control"
 )
 
 // workingPlane is a daemon whose agents the test starts and stops.

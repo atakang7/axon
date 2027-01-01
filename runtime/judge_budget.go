@@ -6,7 +6,7 @@ import (
 	"github.com/atakang7/axon/v2/runtime/playbook"
 )
 
-// Judge budgets. Baseline 2026-12-09 (scripts/eval, 17 runs): brother and
+// Judge budgets. Baseline 2026-12-09 (bench, 17 runs): brother and
 // council took 57% of active time at 100-200s a call, and extra rounds after
 // the bar was locked rarely changed the outcome. Visual work keeps the old
 // room because pixels can only be judged by them.

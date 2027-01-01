@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/atakang7/axon/v2/env/roster"
+	"github.com/atakang7/axon/v2/daemon/roster"
 	"github.com/atakang7/axon/v2/internal/atomicfile"
 )
 

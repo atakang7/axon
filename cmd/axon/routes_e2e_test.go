@@ -15,7 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/atakang7/axon/v2/env/control"
+	"github.com/atakang7/axon/v2/coder/host/hosttest"
+	"github.com/atakang7/axon/v2/daemon/control"
 )
 
 // call makes one request to the daemon and returns the status and the body.
@@ -39,14 +40,14 @@ func (p *axonEnvProcess) call(t *testing.T, method, path, body string) (int, str
 // Every address the daemon answers at, asked of the real program: what it is
 // for works, and a wrong request is refused in words instead of breaking it.
 func TestEveryDaemonRoute(t *testing.T) {
-	e := newCLIEnv(t)
+	e := hosttest.New(t)
 	t.Setenv("AXON_ENVS", "off")
 	if runtime.GOOS == "windows" {
 		t.Setenv("PATH", filepath.Join(os.Getenv("SystemRoot"), `System32\WindowsPowerShell\v1.0`))
 	} else {
 		t.Setenv("PATH", "/usr/bin:/bin")
 	}
-	folder := filepath.Join(e.root, "projects") // not where the daemon was started
+	folder := filepath.Join(e.Root, "projects") // not where the daemon was started
 	if err := os.MkdirAll(folder, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +118,6 @@ func TestEveryDaemonRoute(t *testing.T) {
 		}
 		events.reads(t, string(control.EventTurnDone))
 		want(t, "GET", "/v1/agents/"+st.ID, "", 200, `"last_reply":"ok"`)
-		want(t, "GET", "/v1/timeline?agent_id="+st.ID, "", 200, string(control.EventTurnDone))
 		want(t, "PATCH", "/v1/agents/"+st.ID+"/config", `{"model":"fake/m2"}`, 200, "m2")
 		want(t, "POST", "/v1/agents/"+st.ID+"/send", `{"prompt":"again"}`, 200, st.ID)
 		events.reads(t, string(control.EventTurnDone))
@@ -132,30 +132,16 @@ func TestEveryDaemonRoute(t *testing.T) {
 
 	t.Run("results and feedback", func(t *testing.T) {
 		news := d.listen(t, "/v1/feedback/news")
-		page := filepath.Join(e.work, "page.html")
-		e.writeFile(t, page, "<h1>shop</h1>")
 		want(t, "POST", "/v1/cards", `{"id":"c1","headline":"The shop is ready"}`, 200, "c1")
 		want(t, "POST", "/v1/cards", `{}`, 400, "headline")
 		news.reads(t, "The shop is ready")
 		want(t, "GET", "/v1/cards?open=1", "", 200, "The shop is ready")
-		want(t, "POST", "/v1/focus", `{"card_id":"c1"}`, 200, "c1")
-		want(t, "GET", "/v1/focus", "", 200, "The shop is ready")
-		want(t, "GET", "/v1/artifact?path="+strings.ReplaceAll(filepath.ToSlash(page), " ", "%20"), "", 200, "shop")
-		want(t, "GET", "/v1/artifact", "", 400, "need path")
 		want(t, "POST", "/v1/cards/nothing/reply", `{"text":"x"}`, 404, "")
 		want(t, "POST", "/v1/feedback", `{}`, 400, "")
 		want(t, "POST", "/v1/feedback", `nonsense`, 400, "invalid")
 	})
 
-	t.Run("what it knows", func(t *testing.T) {
-		want(t, "GET", "/v1/projects", "", 200, "")
-		want(t, "PUT", "/v1/dossier", `{"category":"taste","key":"color","value":"blue"}`, 200, "blue")
-		want(t, "GET", "/v1/dossier", "", 200, "blue")
-		want(t, "DELETE", "/v1/dossier?category=taste&key=color", "", 200, "")
-		want(t, "DELETE", "/v1/dossier?category=taste&key=color", "", 404, "no such entry")
-		want(t, "GET", "/v1/peers", "", 200, "")
-		want(t, "GET", "/v1/mesh/overview", "", 200, "")
-		want(t, "GET", "/v1/peer/nowhere/agents", "", 404, "")
+	t.Run("nothing else", func(t *testing.T) {
 		want(t, "GET", "/v1/nothing", "", 404, "")
 	})
 }

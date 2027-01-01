@@ -98,7 +98,7 @@ type Settings struct {
 	AgentKeys `yaml:",inline"`
 }
 
-// AgentKeys are read by the coding agent (internal/config), not the runtime.
+// AgentKeys are read by the coding agent, not the runtime.
 // They are declared here only so the strict decoder accepts them.
 type AgentKeys struct {
 	Provider     string         `yaml:"provider"`

@@ -14,8 +14,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/atakang7/axon/v2/coder/host/hosttest"
 	"github.com/atakang7/axon/v2/internal/proctree"
-	"github.com/atakang7/axon/v2/internal/tracefile"
+	"github.com/atakang7/axon/v2/plug/tracefile"
 )
 
 // A key the settings hold, and two that only a tool's output shows.
@@ -36,46 +37,46 @@ storage:
 // newTraceEnv is an axon whose agent keeps traces as the yaml says, and whose
 // model gives a job to a second agent, started by a command, when asked to
 // "lead": that one reads a file full of secrets.
-func newTraceEnv(t *testing.T, traces string) (*cliEnv, *fakeClickHouse) {
+func newTraceEnv(t *testing.T, traces string) (*hosttest.Env, *fakeClickHouse) {
 	t.Helper()
-	e, db := newCLIEnv(t), newFakeClickHouse(t)
+	e, db := hosttest.New(t), newFakeClickHouse(t)
 	if runtime.GOOS != "windows" {
 		t.Setenv("PATH", "/usr/bin:/bin")
 	}
-	e.writeFile(t, filepath.Join(e.userDir, "axon.yaml"), fmt.Sprintf(`providers:
+	e.WriteFile(t, filepath.Join(e.UserDir, "axon.yaml"), fmt.Sprintf(`providers:
   fake: {base_url: %s, api_key: %s, models: {m1: }}
 retry: {max_attempts: 1}
 records: {clickhouse: %s}
-`, e.llm.srv.URL, fakeSecrets[0], db.srv.URL))
-	e.writeFile(t, filepath.Join(e.work, "axon.yaml"), tracedAgent+traces)
+`, e.LLM.Srv.URL, fakeSecrets[0], db.srv.URL))
+	e.WriteFile(t, filepath.Join(e.Work, "axon.yaml"), tracedAgent+traces)
 	// One folder is one session, so the second agent works in its own.
-	e.writeFile(t, filepath.Join(e.work, "second", "axon.yaml"), strings.Replace(tracedAgent, "boss", "helper", 1)+traces)
-	e.writeFile(t, filepath.Join(e.work, "keys.txt"), strings.Join(fakeSecrets, "\n")+"\nTHE END\n")
-	e.writeFile(t, filepath.Join(e.work, "second", "keys.txt"), strings.Join(fakeSecrets, "\n")+"\nTHE END\n")
+	e.WriteFile(t, filepath.Join(e.Work, "second", "axon.yaml"), strings.Replace(tracedAgent, "boss", "helper", 1)+traces)
+	e.WriteFile(t, filepath.Join(e.Work, "keys.txt"), strings.Join(fakeSecrets, "\n")+"\nTHE END\n")
+	e.WriteFile(t, filepath.Join(e.Work, "second", "keys.txt"), strings.Join(fakeSecrets, "\n")+"\nTHE END\n")
 
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
 	second, read := fmt.Sprintf(`cd second && "%s" -prompt follow`, filepath.ToSlash(self)), "cat keys.txt"
-	e.llm.mu.Lock() // another process asks, which the race detector can't follow
-	defer e.llm.mu.Unlock()
-	e.llm.reply = func(_ int, body map[string]any) []string {
+	e.LLM.Mu.Lock() // another process asks, which the race detector can't follow
+	defer e.LLM.Mu.Unlock()
+	e.LLM.Reply = func(_ int, body map[string]any) []string {
 		raw, _ := json.Marshal(body["messages"])
 		said, ran := string(raw), strings.Contains(string(raw), `"tool_call_id"`)
 		bash := func(command string) []string {
 			args, _ := json.Marshal(map[string]any{"command": command})
-			return []string{toolChunk("c1", "bash", string(args)), costChunk(0.25)}
+			return []string{hosttest.ToolChunk("c1", "bash", string(args)), costChunk(0.25)}
 		}
 		switch {
 		case body["tools"] == nil:
-			return []string{textChunk("a title"), costChunk(0.5)}
+			return []string{hosttest.TextChunk("a title"), costChunk(0.5)}
 		case strings.Contains(said, "lead please") && !ran:
 			return bash(second)
 		case strings.Contains(said, "follow") && !ran:
 			return bash(read)
 		}
-		return []string{textChunk("all done"), costChunk(0.125)}
+		return []string{hosttest.TextChunk("all done"), costChunk(0.125)}
 	}
 	return e, db
 }
@@ -158,10 +159,10 @@ func names(spans map[string]tracedSpan) (out []string) {
 	return out
 }
 
-func traceFiles(t *testing.T, e *cliEnv) []string {
+func traceFiles(t *testing.T, e *hosttest.Env) []string {
 	t.Helper()
 	var found []string
-	_ = filepath.WalkDir(e.root, func(path string, _ os.DirEntry, _ error) error {
+	_ = filepath.WalkDir(e.Root, func(path string, _ os.DirEntry, _ error) error {
 		if filepath.Base(filepath.Dir(path)) == "trace" {
 			found = append(found, path)
 		}

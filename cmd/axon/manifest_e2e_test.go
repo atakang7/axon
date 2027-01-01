@@ -9,17 +9,19 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/atakang7/axon/v2/coding/config"
+	"github.com/atakang7/axon/v2/coder/config"
+	"github.com/atakang7/axon/v2/coder/host"
+	"github.com/atakang7/axon/v2/coder/host/hosttest"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
 
 // TestCoderMatchesBaselineInstructionsAndTools proves that Coder started from
-// coding/config/coder/axon.yaml sends the exact same instructions and 11-tool
+// coder/config/coder/axon.yaml sends the exact same instructions and 11-tool
 // surface to the model as before Piece 03.
 func TestCoderMatchesBaselineInstructionsAndTools(t *testing.T) {
-	e := newCLIEnv(t)
+	e := hosttest.New(t)
 	t.Setenv("AXON_ENVS", "off")
-	work := e.work
+	work := e.Work
 
 	m, err := axon.LoadManifestFS(config.CoderFS, "coder/axon.yaml")
 	if err != nil {
@@ -47,12 +49,12 @@ func TestCoderMatchesBaselineInstructionsAndTools(t *testing.T) {
 
 	settings := axon.DefaultSettings()
 	settings.Session.DataDir = filepath.Join(work, ".axon-data")
-	ag, err := newAgent(launch{
-		cfg:      config.Config{Name: m.Name, SystemPrompt: m.Instructions},
-		settings: settings,
-		manifest: m,
-		isCoder:  true,
-		model:    capModel,
+	ag, err := host.NewAgent(host.Launch{
+		Cfg:      config.Config{Name: m.Name, SystemPrompt: m.Instructions},
+		Settings: settings,
+		Manifest: m,
+		IsCoder:  true,
+		Model:    capModel,
 	}, nil, 5)
 	if err != nil {
 		t.Fatalf("newAgent: %v", err)
@@ -135,21 +137,21 @@ func TestCoderWithoutShellNeverMentionsShellAndRefusesMadeUpBashCall(t *testing.
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			e := newCLIEnv(t)
+			e := hosttest.New(t)
 			t.Setenv("AXON_ENVS", "off")
-			agentDir := filepath.Join(e.root, "coder-no-shell")
-			e.writeFile(t, filepath.Join(agentDir, "axon.yaml"), tc.yaml)
-			e.writeFile(t, filepath.Join(agentDir, "coder.md"), string(rawPrompt))
+			agentDir := filepath.Join(e.Root, "coder-no-shell")
+			e.WriteFile(t, filepath.Join(agentDir, "axon.yaml"), tc.yaml)
+			e.WriteFile(t, filepath.Join(agentDir, "coder.md"), string(rawPrompt))
 
-			marker := filepath.Join(e.work, "should-not-exist.txt")
+			marker := filepath.Join(e.Work, "should-not-exist.txt")
 			var firstSys string
 			var firstTools []string
 			var sawRefusal bool
 			turn := 0
-			e.llm.reply = func(_ int, body map[string]any) []string {
+			e.LLM.Reply = func(_ int, body map[string]any) []string {
 				tools, _ := body["tools"].([]any)
 				if len(tools) == 0 {
-					return []string{textChunk("title"), usageChunk(1, 1)}
+					return []string{hosttest.TextChunk("title"), hosttest.UsageChunk(1, 1)}
 				}
 				turn++
 				if turn == 1 {
@@ -163,7 +165,7 @@ func TestCoderWithoutShellNeverMentionsShellAndRefusesMadeUpBashCall(t *testing.
 						}
 					}
 					args, _ := json.Marshal(map[string]any{"command": "echo hacked > " + marker})
-					return []string{toolChunk("c1", "bash", string(args)), usageChunk(1, 1)}
+					return []string{hosttest.ToolChunk("c1", "bash", string(args)), hosttest.UsageChunk(1, 1)}
 				}
 				for _, m := range body["messages"].([]any) {
 					mm := m.(map[string]any)
@@ -171,7 +173,7 @@ func TestCoderWithoutShellNeverMentionsShellAndRefusesMadeUpBashCall(t *testing.
 						sawRefusal = true
 					}
 				}
-				return []string{textChunk("No shell available."), usageChunk(1, 1)}
+				return []string{hosttest.TextChunk("No shell available."), hosttest.UsageChunk(1, 1)}
 			}
 
 			out, stderr, err := runArgs(t, "-agent", filepath.Join(agentDir, "axon.yaml"), "-prompt", "run ls")
@@ -205,12 +207,12 @@ func TestCoderWithoutShellNeverMentionsShellAndRefusesMadeUpBashCall(t *testing.
 // 03-axon-yaml.md: a brand-new agent defined strictly in YAML runs a real job
 // through the CLI with only its declared tools and RAM sessions.
 func TestNewYAMLOnlyAgentRunsRealJobThroughCLI(t *testing.T) {
-	e := newCLIEnv(t)
+	e := hosttest.New(t)
 	t.Setenv("AXON_ENVS", "off")
-	e.writeFile(t, filepath.Join(e.work, "target.txt"), "alpha\nbeta\ngamma\n")
+	e.WriteFile(t, filepath.Join(e.Work, "target.txt"), "alpha\nbeta\ngamma\n")
 
-	agentDir := filepath.Join(e.root, "yaml-only-agent")
-	e.writeFile(t, filepath.Join(agentDir, "axon.yaml"), `kind: agent
+	agentDir := filepath.Join(e.Root, "yaml-only-agent")
+	e.WriteFile(t, filepath.Join(agentDir, "axon.yaml"), `kind: agent
 name: file-counter
 instructions: You inspect files using only glob and read_file, then report line counts.
 model:
@@ -225,10 +227,10 @@ tools:
 	var usedModel string
 	var readContent string
 	step := 0
-	e.llm.reply = func(_ int, body map[string]any) []string {
+	e.LLM.Reply = func(_ int, body map[string]any) []string {
 		tools, _ := body["tools"].([]any)
 		if len(tools) == 0 {
-			return []string{textChunk("ok"), usageChunk(1, 1)}
+			return []string{hosttest.TextChunk("ok"), hosttest.UsageChunk(1, 1)}
 		}
 		step++
 		switch step {
@@ -237,9 +239,9 @@ tools:
 			for _, x := range tools {
 				offered = append(offered, x.(map[string]any)["function"].(map[string]any)["name"].(string))
 			}
-			return []string{toolChunk("c1", "glob", `{"pattern":"*.txt"}`), usageChunk(1, 1)}
+			return []string{hosttest.ToolChunk("c1", "glob", `{"pattern":"*.txt"}`), hosttest.UsageChunk(1, 1)}
 		case 2:
-			return []string{toolChunk("c2", "read_file", `{"path":"target.txt"}`), usageChunk(1, 1)}
+			return []string{hosttest.ToolChunk("c2", "read_file", `{"path":"target.txt"}`), hosttest.UsageChunk(1, 1)}
 		default:
 			for _, m := range body["messages"].([]any) {
 				mm := m.(map[string]any)
@@ -247,7 +249,7 @@ tools:
 					readContent, _ = mm["content"].(string)
 				}
 			}
-			return []string{textChunk("target.txt has 3 lines."), usageChunk(1, 1)}
+			return []string{hosttest.TextChunk("target.txt has 3 lines."), hosttest.UsageChunk(1, 1)}
 		}
 	}
 
@@ -272,9 +274,9 @@ tools:
 // TestManifestErrorsStopCLIWithLineNumber proves that an unknown field, tool,
 // or plug in axon.yaml stops startup and prints the exact line number.
 func TestManifestErrorsStopCLIWithLineNumber(t *testing.T) {
-	e := newCLIEnv(t)
-	badPath := filepath.Join(e.root, "bad.yaml")
-	e.writeFile(t, badPath, "kind: agent\nname: bad\ninstructions: hi\nmodel:\n  use: fake\n  model: m1\ntools:\n  laser_beam:\n")
+	e := hosttest.New(t)
+	badPath := filepath.Join(e.Root, "bad.yaml")
+	e.WriteFile(t, badPath, "kind: agent\nname: bad\ninstructions: hi\nmodel:\n  use: fake\n  model: m1\ntools:\n  laser_beam:\n")
 
 	_, stderr, err := runArgs(t, "-agent", badPath, "-prompt", "hi")
 	if err == nil {

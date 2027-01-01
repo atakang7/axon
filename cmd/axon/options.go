@@ -1,0 +1,73 @@
+package main
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+
+	"github.com/atakang7/axon/v2/coder/host"
+)
+
+// commandLine is what the person typed after axon.
+type commandLine struct {
+	run        host.Options
+	prompt     string
+	worker     bool
+	newSession bool
+	stdio      bool
+	acp        bool
+	version    bool
+	help       bool
+}
+
+// parseOptions reads the command line and refuses combinations that make no
+// sense.
+func parseOptions() (commandLine, error) {
+	var o commandLine
+	limit := -1
+	flag.StringVar(&o.run.Agent, "agent", "", "path to an axon.yaml agent manifest")
+	flag.StringVar(&o.run.Config, "config", "", "path to an agent manifest or legacy config file")
+	flag.StringVar(&o.prompt, "prompt", "", "run one prompt non-interactively and exit")
+	flag.BoolVar(&o.worker, "worker", false, "run as a headless voice-managed worker (stays listening to voice inbox)")
+	flag.BoolVar(&o.newSession, "new", false, "start a brand-new session instead of resuming the folder's latest session")
+	flag.BoolVar(&o.run.NoReasoning, "no-reasoning", false, "disable model reasoning tokens at the API level")
+	flag.BoolVar(&o.stdio, "stdio", false, "run the axon UI JSON bridge")
+	flag.BoolVar(&o.acp, "acp", false, "run as an ACP v1 agent over stdio")
+	flag.IntVar(&limit, "context-limit", -1, "input-token ceiling for one request; 0 means no limit (-1 leaves it to the config)")
+	flag.BoolVar(&o.version, "version", false, "print the version and exit")
+	flag.StringVar(&o.run.Mode, "mode", "", "how the agent works: default, or agile (short structured thinking, fast actions); also AXON_MODE or \"mode\" in models.json")
+	flag.Parse()
+
+	switch word := flag.Arg(0); {
+	case word == "version" && flag.NArg() == 1:
+		o.version = true
+	case word == "help" && flag.NArg() == 1:
+		o.help = true
+	case word != "":
+		// Dropping it silently would start something the user did not ask for.
+		return o, fmt.Errorf("unknown command %q; to run one prompt: axon -prompt \"...\"\n%s", word, commandList)
+	}
+	if o.version || o.help {
+		return o, nil
+	}
+	if (o.acp && o.stdio) || (o.stdio && o.prompt != "") {
+		return o, errors.New("choose only one of --stdio, --acp, --prompt")
+	}
+	if o.acp && o.prompt != "" {
+		return o, errors.New("--acp and --prompt cannot be used together")
+	}
+	if limit < -1 {
+		return o, fmt.Errorf("-context-limit %d is not a size: use 0 for no limit, or a token count", limit)
+	}
+	if limit >= 0 {
+		o.run.ContextLimit = &limit
+	}
+	return o, nil
+}
+
+func printHelp() {
+	fmt.Println(commandList)
+	flag.CommandLine.SetOutput(os.Stdout)
+	flag.PrintDefaults()
+}

@@ -13,7 +13,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/atakang7/axon/v2/coding/config"
+	"github.com/atakang7/axon/v2/coder/config"
 )
 
 const (
@@ -128,6 +128,13 @@ func startAutoUpdate() {
 		}
 	case <-time.After(autoUpdateWait):
 	}
+}
+
+// installReleases installs each new release as it comes, until ctx ends.
+func installReleases(ctx context.Context, notice func(string)) {
+	ticker := time.NewTicker(releaseCheckEvery)
+	defer ticker.Stop()
+	watchReleases(ctx, ticker.C, notice, installUpdate)
 }
 
 // watchReleases checks for a newer release on every tick while axon runs and

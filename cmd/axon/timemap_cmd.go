@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/atakang7/axon/v2/coding/timemap"
+	"github.com/atakang7/axon/v2/coder/timemap"
 )
 
 //go:embed timemap.html

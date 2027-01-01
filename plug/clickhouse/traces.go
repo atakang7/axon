@@ -17,7 +17,7 @@ import (
 
 	"github.com/atakang7/axon/v2/internal/atomicfile"
 	"github.com/atakang7/axon/v2/internal/records"
-	"github.com/atakang7/axon/v2/internal/tracefile"
+	"github.com/atakang7/axon/v2/plug/tracefile"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
 

@@ -15,7 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/atakang7/axon/v2/env/feedback"
+	"github.com/atakang7/axon/v2/coder/host/hosttest"
+	"github.com/atakang7/axon/v2/daemon/feedback"
 )
 
 var (
@@ -35,7 +36,7 @@ func soakAgents(root string) func(int, map[string]any) []string {
 			orders = soakOrder.FindAllStringSubmatch(all, -1)
 		}
 		if body["tools"] == nil || len(orders) == 0 {
-			return []string{textChunk("Page"), usageChunk(5, 5)}
+			return []string{hosttest.TextChunk("Page"), hosttest.UsageChunk(5, 5)}
 		}
 		o := orders[len(orders)-1]
 		if strings.Contains(all, `"tool_call_id":"w-`+o[2]+`"`) {
@@ -46,10 +47,10 @@ func soakAgents(root string) func(int, map[string]any) []string {
 					_ = os.WriteFile(filepath.Join(dir, "forgot-"+o[2]+".json"), raw, 0o600)
 				}
 			}
-			return []string{textChunk(fmt.Sprintf("Order %s is %s.", o[2], knows)), usageChunk(5, 5)}
+			return []string{hosttest.TextChunk(fmt.Sprintf("Order %s is %s.", o[2], knows)), hosttest.UsageChunk(5, 5)}
 		}
 		args, _ := json.Marshal(map[string]string{"path": filepath.Join(root, "p"+o[1], "out.txt"), "content": o[2]})
-		return []string{toolChunk("w-"+o[2], "write_file", string(args)), usageChunk(5, 5)}
+		return []string{hosttest.ToolChunk("w-"+o[2], "write_file", string(args)), hosttest.UsageChunk(5, 5)}
 	}
 }
 
@@ -88,13 +89,13 @@ func TestSoakALongDay(t *testing.T) {
 	if long == 0 {
 		t.Skip("set AXON_SOAK to run it")
 	}
-	e := newCLIEnv(t)
-	e.llm.reply = soakAgents(e.work)
-	e.writeFile(t, filepath.Join(e.userDir, ".env"), "FAKE_KEY=k\nOPENROUTER_API_KEY=k\n")
+	e := hosttest.New(t)
+	e.LLM.Reply = soakAgents(e.Work)
+	e.WriteFile(t, filepath.Join(e.UserDir, ".env"), "FAKE_KEY=k\nOPENROUTER_API_KEY=k\n")
 	t.Setenv("AXON_ENVS", "off")
 	t.Setenv("AXON_TEST_NO_CALL_LIMIT", "1")
-	t.Setenv("AXON_OPENROUTER_URL", e.llm.srv.URL)
-	d := startAxonEnv(t, e.work)
+	t.Setenv("AXON_OPENROUTER_URL", e.LLM.Srv.URL)
+	d := startAxonEnv(t, e.Work)
 	user := d.user(t)
 
 	projects, crashOnce := 8, 25 // AXON_SOAK_PROJECTS=1 ages one agent fast; AXON_SOAK_CRASH=0 never crashes
@@ -122,7 +123,7 @@ func TestSoakALongDay(t *testing.T) {
 			if r, ok := results[p]; ok {
 				user.answers(t, r, fmt.Sprintf("change p%dx%d", p, order))
 			} else {
-				_ = os.MkdirAll(filepath.Join(e.work, fmt.Sprintf("p%d", p)), 0o755)
+				_ = os.MkdirAll(filepath.Join(e.Work, fmt.Sprintf("p%d", p)), 0o755)
 				user.asks(t, fmt.Sprintf("p%d", p), fmt.Sprintf("want p%dx%d", p, order))
 			}
 			waiting[strconv.Itoa(order)] = p
@@ -152,7 +153,7 @@ func TestSoakALongDay(t *testing.T) {
 				if !ok {
 					continue
 				}
-				if b, _ := os.ReadFile(filepath.Join(e.work, fmt.Sprintf("p%d", p), "out.txt")); string(b) != m[1] {
+				if b, _ := os.ReadFile(filepath.Join(e.Work, fmt.Sprintf("p%d", p), "out.txt")); string(b) != m[1] {
 					t.Errorf("order %s: the file says %q", m[1], b)
 				}
 				results[p] = n

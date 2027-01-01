@@ -7,28 +7,30 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/atakang7/axon/v2/coder/host/hosttest"
 )
 
 // A daemon nobody watches crashes and comes back; `axon log` says why it
 // stopped, and nothing of what its agents were told.
 func TestTheLogSaysWhyTheDaemonCrashed(t *testing.T) {
-	e := newCLIEnv(t)
+	e := hosttest.New(t)
 	key := "made-up-" + strings.Repeat("k", 12)
 	t.Setenv("AXON_ENVS", "off")
-	t.Setenv("AXON_OPENROUTER_URL", e.llm.srv.URL)
+	t.Setenv("AXON_OPENROUTER_URL", e.LLM.Srv.URL)
 	t.Setenv("OPENROUTER_API_KEY", key)
-	e.writeFile(t, filepath.Join(e.userDir, ".env"), "FAKE_KEY=k\nOPENROUTER_API_KEY="+key+"\n")
-	shop := filepath.Join(e.work, "shop")
+	e.WriteFile(t, filepath.Join(e.UserDir, ".env"), "FAKE_KEY=k\nOPENROUTER_API_KEY="+key+"\n")
+	shop := filepath.Join(e.Work, "shop")
 	if err := os.MkdirAll(shop, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	e.llm.reply = scriptedAgent(shop)
-	axonEnv := startAxonEnv(t, e.work)
+	e.LLM.Reply = scriptedAgent(shop)
+	axonEnv := startAxonEnv(t, e.Work)
 	user := axonEnv.user(t)
 	user.asks(t, "shop", "Build the shop page")
 	user.hears(t, "The shop page is ready.")
 
-	e.writeFile(t, filepath.Join(axonEnv.pids, "crash"), "")
+	e.WriteFile(t, filepath.Join(axonEnv.pids, "crash"), "")
 	var log string
 	for end := time.Now().Add(20 * time.Second); ; time.Sleep(50 * time.Millisecond) {
 		log = readLog(t)
@@ -54,9 +56,9 @@ func TestTheLogSaysWhyTheDaemonCrashed(t *testing.T) {
 
 // Started at login, Voice has nobody to tell why it can't run.
 func TestTheLogSaysWhyVoiceDidNotStart(t *testing.T) {
-	e := newCLIEnv(t)
+	e := hosttest.New(t)
 	t.Setenv("OPENROUTER_API_KEY", "")
-	e.writeFile(t, filepath.Join(e.userDir, ".env"), "FAKE_KEY=k\n")
+	e.WriteFile(t, filepath.Join(e.UserDir, ".env"), "FAKE_KEY=k\n")
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)

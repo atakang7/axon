@@ -38,25 +38,6 @@ func NewBrowserBridge(desktop DesktopController) *BrowserBridge {
 	}
 }
 
-// Connected reports whether the Chrome Extension Hub is reachable and has an
-// active Chrome extension WebSocket connection.
-func (b *BrowserBridge) Connected(ctx context.Context) bool {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, b.HubURL+"/status", nil)
-	if err != nil {
-		return false
-	}
-	resp, err := b.client().Do(req)
-	if err != nil {
-		return false
-	}
-	defer resp.Body.Close()
-	var st struct {
-		OK                 bool `json:"ok"`
-		ExtensionConnected bool `json:"extensionConnected"`
-	}
-	return json.NewDecoder(resp.Body).Decode(&st) == nil && st.OK && st.ExtensionConnected
-}
-
 // Call invokes any Chrome extension command ("list_pages", "new_page",
 // "navigate_page", "focus_tab", "select_page", "evaluate_script", "click") directly.
 func (b *BrowserBridge) Call(ctx context.Context, command string, params map[string]any, timeoutMs int) (json.RawMessage, error) {

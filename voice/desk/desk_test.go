@@ -101,9 +101,6 @@ func TestToolset_GuardTimersBrowserAndWebStrip(t *testing.T) {
 			return rec.Result(), nil
 		})},
 	}
-	if !bridge.Connected(context.Background()) {
-		t.Fatal("expected BrowserBridge.Connected == true")
-	}
 	ts := &Toolset{Browser: bridge, Timers: tm}
 	out, receipt := ts.Execute(context.Background(), "browser_act", `{"action":"play","volume_percent":45}`)
 	if !strings.Contains(out, `"paused":false`) || !strings.Contains(receipt, "browser media play") {

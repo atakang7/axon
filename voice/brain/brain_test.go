@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/atakang7/axon/v2/env/control"
-	"github.com/atakang7/axon/v2/env/fleet"
+	"github.com/atakang7/axon/v2/daemon/control"
+	"github.com/atakang7/axon/v2/voice/tools"
 )
 
 // The brain must hear the real reason a start failed, so it can say so.
@@ -27,7 +27,7 @@ func TestFailedStartReachesTheBrain(t *testing.T) {
 		call.Function.Name, call.Function.Arguments = "fleet_agents", `{"action":"spawn","prompt":"build a site"}`
 		return ChatMessage{Role: "assistant", ToolCalls: []ToolCall{call}}
 	}}
-	b := &Brain{Model: model, Fleet: &fleet.Coordinator{Local: mgr}}
+	b := &Brain{Model: model, Fleet: &tools.Coordinator{Local: mgr}}
 	res, err := b.HandleStream(context.Background(), "build me a site", nil, nil)
 	if err != nil || !strings.Contains(heard, "disk full") || res.Spoken != "It didn't start." {
 		t.Fatalf("heard %q, said %+v, %v", heard, res, err)

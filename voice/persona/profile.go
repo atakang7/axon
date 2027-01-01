@@ -83,8 +83,8 @@ func LoadDossier(dir string) *UserDossier {
 	return d
 }
 
-// reloadLocked takes in what another process saved: voice and the daemon
-// both edit this file, and neither may undo the other. A file that does not
+// reloadLocked takes in what another process saved, so two of them
+// never undo each other. A file that does not
 // parse is left out, so what is in memory stays.
 func (d *UserDossier) reloadLocked() {
 	if d.path == "" {
@@ -107,25 +107,6 @@ func (d *UserDossier) reloadLocked() {
 		f.Sections = map[string][]DossierEntry{}
 	}
 	d.UserName, d.Sections, d.Migrated, d.seen = f.UserName, f.Sections, f.Migrated, b
-}
-
-// DossierSection is one category with its entries, for a person to read.
-type DossierSection struct {
-	Category string         `json:"category"`
-	Title    string         `json:"title"`
-	Entries  []DossierEntry `json:"entries"`
-}
-
-// List returns every category in reading order, empty ones too.
-func (d *UserDossier) List() (userName string, sections []DossierSection) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	d.reloadLocked()
-	for _, cat := range categoryOrder {
-		sections = append(sections, DossierSection{Category: cat, Title: categoryTitles[cat],
-			Entries: append([]DossierEntry{}, d.Sections[cat]...)})
-	}
-	return d.UserName, sections
 }
 
 // SetUserName sets the user's primary name.

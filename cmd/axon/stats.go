@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/atakang7/axon/v2/internal/tracefile"
+	"github.com/atakang7/axon/v2/plug/tracefile"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
 

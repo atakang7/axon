@@ -12,7 +12,8 @@ import (
 	"testing"
 	"time"
 
-	envcli "github.com/atakang7/axon/v2/env/cli"
+	"github.com/atakang7/axon/v2/coder/host/hosttest"
+	envcli "github.com/atakang7/axon/v2/daemon/cli"
 )
 
 // realAxons builds the program twice, as two releases would.
@@ -50,9 +51,9 @@ func TestTheRealProgramUpdatesItselfAndCarriesOn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := newCLIEnv(t)
-	e.llm.reply = func(int, map[string]any) []string {
-		return []string{textChunk("hello from the model"), usageChunk(1, 1)}
+	e := hosttest.New(t)
+	e.LLM.Reply = func(int, map[string]any) []string {
+		return []string{hosttest.TextChunk("hello from the model"), hosttest.UsageChunk(1, 1)}
 	}
 	rs := newReleaseServer(t)
 	if rs.bin, err = os.ReadFile(v2); err != nil {
@@ -106,7 +107,7 @@ func TestTheRealProgramUpdatesItselfAndCarriesOn(t *testing.T) {
 	})
 
 	t.Run("a failing order keeps its exit code", func(t *testing.T) {
-		err := exec.Command(install(t), "-prompt", "x", "-config", filepath.Join(e.root, "missing.yaml")).Run()
+		err := exec.Command(install(t), "-prompt", "x", "-config", filepath.Join(e.Root, "missing.yaml")).Run()
 		if ee, ok := err.(*exec.ExitError); !ok || ee.ExitCode() != 1 {
 			t.Fatalf("got %v", err)
 		}
@@ -119,7 +120,7 @@ func TestTheRealProgramUpdatesItselfAndCarriesOn(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		cmd := exec.Command(exe, "env", "-name", "here", "-folder", e.work, "-listen", addr)
+		cmd := exec.Command(exe, "env", "-name", "here", "-folder", e.Work, "-listen", addr)
 		cmd.Stdout, cmd.Stderr = f, f
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)

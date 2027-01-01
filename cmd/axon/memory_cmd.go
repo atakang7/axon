@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/atakang7/axon/v2/coder/host"
 	"github.com/atakang7/axon/v2/plug/files"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
@@ -98,7 +99,7 @@ func memoryCmd(args []string) error {
 
 // openMemory opens the memory the agent of this folder has.
 func openMemory(settings axon.Settings, embed axon.TextEmbedder) (*axon.MemoryStore, error) {
-	manifest, _, _, err := loadLaunchManifest(options{})
+	manifest, _, _, err := host.LoadLaunchManifest(host.Options{})
 	if err != nil {
 		return nil, err
 	}

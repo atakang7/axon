@@ -3,7 +3,35 @@ title: Architecture
 description: Internal design reference for contributors.
 ---
 
-## Package layout
+## The parts
+
+Every part is one folder. An arrow in this table goes one way only, and
+`parts_test.go` fails when a part uses something it may not.
+
+| Folder | What it is | It may use |
+|---|---|---|
+| `runtime/` | Axon Runtime, the loop | `internal` |
+| `plug/` | what fills the runtime's and the daemon's sockets: OpenRouter, ClickHouse, local files, Tailscale | `runtime`, `internal` |
+| `daemon/` | Axon Daemon, always on: it runs agents and lets your machines reach each other | `plug`, `internal` |
+| `coder/` | Axon Coder, the coding agent | `runtime`, `plug`, `daemon`, `internal` |
+| `acp/` | Coder for editors that speak ACP | `coder`, `runtime`, `internal` |
+| `terminal/` | Axon Terminal | `coder`, `runtime`, `daemon`, `internal` |
+| `extension/` | Axon Web Embed and the VS Code extension | `coder`, `runtime`, `internal` |
+| `voice/` | Axon Voice, with its own tools in `voice/tools/` | `runtime`, `plug`, `daemon`, `internal` |
+| `chrome-extension/` | Axon Chrome Tools | |
+| `internal/` | small helpers that know no part | |
+| `bench/` | Axon Bench | |
+| `cmd/` | the programs: they only put the parts together | everything |
+
+The terminal, Voice and the extension are windows: something you can close while
+the agent keeps working. No window uses another one, and each builds with the
+others deleted.
+
+Two small packages sit in the daemon but belong to the agent's side, so they may
+use the runtime: `daemon/tools`, the tools that reach your other devices, and
+`daemon/presence`, which tells the daemon that an agent is running.
+
+## Inside the runtime
 
 Embedders import one package, `runtime/` (`package axon`). Its files are grouped by concern:
 
@@ -11,47 +39,27 @@ Embedders import one package, `runtime/` (`package axon`). Its files are grouped
 runtime/
 ├── axon.go api.go exports.go         public types and surface
 ├── setup.go loop.go agent.go         New/Close/Reset, the turn loop
-├── model_call.go client*.go openrouter.go hedge.go free_first.go   asking the model, over HTTP
-├── tool_call.go tool_guards.go tool_nudges.go judge_budget.go      running a tool, and when not to
+├── model_plug.go session_store.go trace.go moments.go   the sockets plugs go into
+├── manifest.go settings.go load.go config.go            an agent's axon.yaml, the user's settings
+├── model_call.go client*.go hedge.go reasoning_guard.go asking the model, over HTTP
+├── tool_call.go tool_guards.go tool_nudges.go judge_budget.go   running a tool, and when not to
 ├── handler.go activity.go            events, and what the agent is doing
-├── settings.go provider_routes.go context_limits.go load.go        axon.yaml, .env, defaults, limits
 ├── policy.go meter.go budget.go      what a run may use and spend
 │
-├── session.go sessions_list.go       saved sessions, the edit log
+├── session.go                        the saved session, the edit log
 ├── assemble.go context_*.go checkpoint*.go working_context.go stale_results.go   what the model sees
 ├── memory_*.go transcript.go consolidate*.go   what is remembered
 ├── world*.go workspace_brief.go      what exists on this machine
 ├── goals.go verify.go review_*.go expect.go roles.go   when a run is done
-├── crew.go brother.go delegate.go code_blocks.go   the reviewers, behind the loop's hooks
+├── crew.go brother.go delegate.go code_blocks.go   the reviewers
 ├── playbook/                         their prompts, budgets and notes
 │
 ├── tools.go std_tools.go tool_*.go output_tail.go   built-in tools
 ├── bg.go shell_state.go process_*.go shells and process groups
 ├── screenshot_tool.go view_image_tool.go images.go   pictures
-├── mcp.go                            MCP subprocess client
-└── env_tools.go                      tools on other machines
+├── redact.go                         keeps secrets out of what is written
+└── mcp.go                            MCP subprocess client
 ```
-
-Code the runtime uses but embedders do not import lives in `internal/`:
-
-```
-internal/
-├── codemap       map of a source tree
-├── writecheck    checks files right after they are written
-├── records       leaves what each run did in files, git or ClickHouse
-├── tracefile     the file an agent's trace is kept in
-├── tracestat     what a trace cost and did
-├── proglog       the small log of the daemon and Voice
-├── datadir       where state is kept
-├── atomicfile    whole-file replacement
-├── proctree      commands that end with their children
-├── llm  netx     model and HTTP primitives
-└── autostart     login items for the daemons
-```
-
-The rest of the repository is built on the runtime: `coding/` (terminal UI), `env/` (environment daemon),
-`voice/`, `cmd/`, and `extension/` (VS Code). `env/client` finds the daemons and speaks their protocol; `env/presence`
-shows a running agent to them. Neither the daemon nor its client imports the runtime or `voice/`.
 
 ## Type relationships
 

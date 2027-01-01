@@ -37,7 +37,7 @@ The WSL android sessions of 2026-10-24 (pre-scout, pre-batching):
 | Shell | Like a terminal: cwd and exports persist; sensible defaults; output keeps what matters. | **New.** `shell_state.go`: cwd (inside the workspace) and exported variables carry between commands. `tail_lines` optional (default 80, was a hard error); default timeout 2 min (was 30 s: builds timed out and were retried); hidden output keeps its error lines. |
 | Context | Append-only within a run, so every request hits the provider's prefix cache. Compaction is rare, explicit, and at a boundary. | **Changed.** The open run is never rewritten by policy: repeats are no longer stubbed mid-run, and finished steps fold only at the checkpoint trigger. Finished runs still fold between messages (batched, `minFoldBatch`). |
 | Wire | Send the model only what it needs. | **Changed.** A reply's reasoning stays in the log and is never sent back (`wireMessages`); OpenRouter's `reasoning` delta is read as well as `reasoning_content`. |
-| Measuring | Every change is run on fixed tasks: pass, wall time, requests, tokens, cache hit, cost. | **New.** `axon/scripts/eval`: task fixtures with oracles and a runner. |
+| Measuring | Every change is run on fixed tasks: pass, wall time, requests, tokens, cache hit, cost. | **New.** `axon/bench`: task fixtures with oracles and a runner. |
 
 ## First eval (2026-10-28, MiMo-V2.6-Pro, one run per cell)
 

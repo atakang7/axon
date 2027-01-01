@@ -6,15 +6,16 @@ import (
 	"testing"
 	"time"
 
-	envcli "github.com/atakang7/axon/v2/env/cli"
+	"github.com/atakang7/axon/v2/coder/host/hosttest"
+	envcli "github.com/atakang7/axon/v2/daemon/cli"
 )
 
 // A version the user picked stays, however long axon runs: neither a session
 // nor the daemon replaces it, and the choice is not forgotten.
 func TestAPickedVersionIsNotUpdatedAway(t *testing.T) {
-	e := newCLIEnv(t)
+	e := hosttest.New(t)
 	rs := newReleaseServer(t)
-	exe := fakeExe(t, e.root)
+	exe := fakeExe(t, e.Root)
 	if err := os.WriteFile(exe+".hold", []byte("v1.0.0\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

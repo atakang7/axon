@@ -15,8 +15,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
-
-	axon "github.com/atakang7/axon/v2/runtime"
 )
 
 // Names are the programs that keep a log.
@@ -35,10 +33,10 @@ func Path(name string) (string, error) {
 }
 
 // Run runs program with the standard log, the reason of a crash, and the error
-// it ends with going to name's file. Secrets are taken out. Without a log the
-// program runs all the same.
-func Run(name string, program func() error) error {
-	if err := open(name, axon.Redactor()); err != nil {
+// it ends with going to name's file. clean takes the secrets out of what is
+// written. Without a log the program runs all the same.
+func Run(name string, clean func(string) string, program func() error) error {
+	if err := open(name, clean); err != nil {
 		log.Printf("no log file: %v", err)
 	}
 	err := program()
@@ -49,6 +47,9 @@ func Run(name string, program func() error) error {
 }
 
 func open(name string, clean func(string) string) error {
+	if clean == nil {
+		return errors.New("nothing takes the secrets out")
+	}
 	path, err := Path(name)
 	if err != nil {
 		return err

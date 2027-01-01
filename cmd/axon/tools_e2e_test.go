@@ -13,8 +13,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/atakang7/axon/v2/coding/config"
-	envtools "github.com/atakang7/axon/v2/env/tools"
+	"github.com/atakang7/axon/v2/coder/config"
+	"github.com/atakang7/axon/v2/coder/host"
+	"github.com/atakang7/axon/v2/coder/host/hosttest"
+	devicetools "github.com/atakang7/axon/v2/daemon/tools"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
 
@@ -35,9 +37,9 @@ func TestAnAgentUsesEveryTool(t *testing.T) {
 	} else {
 		path = append(path, "/usr/bin", "/bin")
 	}
-	e := newCLIEnv(t)
+	e := hosttest.New(t)
 	t.Setenv("PATH", strings.Join(path, string(os.PathListSeparator)))
-	other := filepath.Join(e.root, "other")
+	other := filepath.Join(e.Root, "other")
 	if err := os.MkdirAll(other, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -82,10 +84,10 @@ func TestAnAgentUsesEveryTool(t *testing.T) {
 	}
 	offered := map[string]bool{}
 	next := 0
-	e.llm.reply = func(_ int, body map[string]any) []string {
+	e.LLM.Reply = func(_ int, body map[string]any) []string {
 		tools, _ := body["tools"].([]any)
 		if len(tools) == 0 { // the session's title
-			return []string{textChunk("ok"), usageChunk(1, 1)}
+			return []string{hosttest.TextChunk("ok"), hosttest.UsageChunk(1, 1)}
 		}
 		for _, x := range tools {
 			offered[x.(map[string]any)["function"].(map[string]any)["name"].(string)] = true
@@ -104,12 +106,12 @@ func TestAnAgentUsesEveryTool(t *testing.T) {
 			}
 		}
 		if next == len(steps) {
-			return []string{textChunk("All done."), usageChunk(1, 1)}
+			return []string{hosttest.TextChunk("All done."), hosttest.UsageChunk(1, 1)}
 		}
 		s := steps[next]
 		next++
 		b, _ := json.Marshal(s.args)
-		return []string{toolChunk(fmt.Sprint("c", next), s.tool, string(b)), usageChunk(1, 1)}
+		return []string{hosttest.ToolChunk(fmt.Sprint("c", next), s.tool, string(b)), hosttest.UsageChunk(1, 1)}
 	}
 	out, stderr, err := runArgs(t, "-prompt", "use everything")
 	if err != nil || !strings.Contains(out, "All done.") {
@@ -209,9 +211,9 @@ func TestCoderRunsCommandCopyAndBackgroundJobOnSecondDevice(t *testing.T) {
 	t.Setenv("AXON_BROWSER", "0")
 	t.Setenv("AXON_BROTHER", "0")
 
-	oldWait := envtools.ExecWait
-	envtools.ExecWait = 150 * time.Millisecond
-	t.Cleanup(func() { envtools.ExecWait = oldWait })
+	oldWait := devicetools.ExecWait
+	devicetools.ExecWait = 150 * time.Millisecond
+	t.Cleanup(func() { devicetools.ExecWait = oldWait })
 
 	model := &scriptedModel{
 		t: t,
@@ -231,10 +233,10 @@ func TestCoderRunsCommandCopyAndBackgroundJobOnSecondDevice(t *testing.T) {
 
 	settings := axon.DefaultSettings()
 	settings.Session.DataDir = filepath.Join(work, ".axon-data")
-	ag, err := newAgent(launch{
-		cfg:      config.Config{SystemPrompt: "You are Coder."},
-		settings: settings,
-		model:    model,
+	ag, err := host.NewAgent(host.Launch{
+		Cfg:      config.Config{SystemPrompt: "You are Coder."},
+		Settings: settings,
+		Model:    model,
 	}, nil, 20)
 	if err != nil {
 		t.Fatalf("newAgent: %v", err)
@@ -278,10 +280,10 @@ func TestCoderWithoutDevicesHasNoDeviceToolsOrPrompt(t *testing.T) {
 	model := &scriptedModel{t: t}
 	settings := axon.DefaultSettings()
 	settings.Session.DataDir = filepath.Join(work, ".axon-data")
-	ag, err := newAgent(launch{
-		cfg:      config.Config{SystemPrompt: "You are Coder."},
-		settings: settings,
-		model:    model,
+	ag, err := host.NewAgent(host.Launch{
+		Cfg:      config.Config{SystemPrompt: "You are Coder."},
+		Settings: settings,
+		Model:    model,
 	}, nil, 5)
 	if err != nil {
 		t.Fatalf("newAgent: %v", err)

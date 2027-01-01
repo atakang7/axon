@@ -25,7 +25,7 @@ where Axon is going, why, and which piece is next.
 **Minimalism is paramount.** axon is intentionally small and focused. Before adding anything, ask:
 - Is this truly essential to the core experience?
 - Could this be done by the user (or the agent) instead of being built‑in?
-- Is it a *runtime* concern, or a product decision? The runtime reads no config file, shells out to nothing at startup, and adds nothing to the system prompt but the tool catalog. Anything that costs tokens on every call belongs to the embedder.
+- Is it a *runtime* concern, or a product decision? Anything that costs tokens on every call belongs to the embedder.
 
 **No unnecessary abstractions.** Prefer concrete, straightforward code. If you find yourself creating interfaces or factories, reconsider.
 
@@ -44,7 +44,7 @@ where Axon is going, why, and which piece is next.
 - Every change that touches logic should have a test
 - Tests should be fast and isolated; use `t.TempDir()` and `t.Setenv`
 - Use table‑driven tests for similar cases
-- Prefer real execution over mocks: real files, real processes, real `rg`. Fake only what crosses the network — implement `agent.Model` for that
+- Prefer real execution over mocks: real files, real processes, real `rg`. Fake only what crosses the network — implement `axon.Model` for that
 - When a test covers a bug fix, verify it fails without the fix before you submit it
 - Run `go build ./... && go vet ./... && go test -race ./...` before submitting
 
@@ -120,17 +120,23 @@ Subjects are lowercase, imperative ("add", not "added" or "adds"), and ≤ 100 c
 
 ## Project structure
 
-axon is a library-only repository. The terminal coding agent lives in [bouton](https://github.com/atakang7/bouton).
+Axon is one repository with many parts: the runtime, the agents made from it, the
+windows to talk to them, and the daemon between machines. Each part is one folder.
+[Architecture](docs/src/content/docs/internals/architecture.md) says what each one
+is and what it may use, and `parts_test.go` checks it.
 
-The runtime knows nothing about terminals, flags, YAML, or `os.Exit`. Library users build `Config` directly.
+Two questions tell where new code goes:
 
-The runtime is one flat package, `runtime/` (`package axon`), so embedders import one thing. What it uses but does not expose is in `internal/`. See [Architecture](docs/src/content/docs/internals/architecture.md) for the file map.
+- **Can you close it while the agent keeps working?** Then it is a window, and no
+  other part may depend on it.
+- **Would an agent that never writes code need it?** If not, it doesn't belong in
+  `runtime/`.
 
-### Architecture
+`cmd/` only puts parts together.
 
 - **One concern per file**: `tool_call.go` runs a tool, `client_stream.go` reads the reply, `context_limits.go` decides how much fits. A file that needs "and" in its description is two files.
 - **Functions split by intent**: a long flat `switch` over event kinds is fine; a function that does four things in a row is four functions.
-- **No external dependencies**: The runtime relies entirely on the standard library.
+- **Few dependencies**: the runtime uses the standard library, a YAML reader and `golang.org/x/sys`. Keep it that way.
 
 ## Releases
 

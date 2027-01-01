@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/atakang7/axon/v2/env/control"
-	"github.com/atakang7/axon/v2/env/feedback"
+	"github.com/atakang7/axon/v2/daemon/control"
+	"github.com/atakang7/axon/v2/daemon/feedback"
 )
 
 type noWork struct{ feedback.Work }

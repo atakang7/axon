@@ -1,5 +1,5 @@
 // Command axon-node runs a standalone remote compute node daemon for Axon.
-// It is thin wiring over internal/config, internal/node, and plug/tailscale.
+// It is thin wiring over daemon, daemon/node and plug/tailscale.
 package main
 
 import (
@@ -8,12 +8,12 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
-	"github.com/atakang7/axon/v2/coding/config"
-	"github.com/atakang7/axon/v2/env"
-	"github.com/atakang7/axon/v2/env/client"
-	"github.com/atakang7/axon/v2/env/node"
+	"github.com/atakang7/axon/v2/daemon"
+	"github.com/atakang7/axon/v2/daemon/client"
+	"github.com/atakang7/axon/v2/daemon/node"
 	"github.com/atakang7/axon/v2/plug/tailscale"
 	"github.com/atakang7/axon/v2/voice/desk"
 )
@@ -26,7 +26,7 @@ func main() {
 }
 
 func run() error {
-	envCfg := config.LoadEnv()
+	token := strings.TrimSpace(os.Getenv("AXON_ENVD_TOKEN"))
 	host, _ := os.Hostname()
 	cwd, _ := os.Getwd()
 
@@ -40,15 +40,15 @@ func run() error {
 	flag.Parse()
 
 	auth := node.ChainAuth{
-		node.TokenAuth{Token: envCfg.EnvToken, AllowLoopback: true},
+		node.TokenAuth{Token: token, AllowLoopback: true},
 	}
 	if *useTailscale {
 		auth = append(auth, tailscale.Auth{WhoIs: tailscale.WhoIs})
 	}
 
-	d := &env.Daemon{
+	d := &daemon.Daemon{
 		Name:          *name,
-		Token:         envCfg.EnvToken,
+		Token:         token,
 		Folder:        *folder,
 		MountDir:      *mountDir,
 		Desktop:       desk.HasDesktop(),
@@ -59,5 +59,5 @@ func run() error {
 	defer stop()
 
 	fmt.Fprintf(os.Stderr, "axon-node %q listening on %s (folder %s, tailscale=%v)\n", d.Name, *listen, d.Folder, *useTailscale)
-	return env.Serve(ctx, d, *listen)
+	return daemon.Serve(ctx, d, *listen)
 }

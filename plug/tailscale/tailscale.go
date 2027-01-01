@@ -1,19 +1,13 @@
-// Package tailscale is Axon's first-class native plug for Tailscale mesh
-// authentication and peer discovery. It implements internal/node.Authenticator
-// and internal/node.Discovery so remote compute nodes work seamlessly over a
-// tailnet without baking Tailscale assumptions into core packages.
+// Package tailscale says who is calling over the user's tailnet. It fills the
+// daemon's Authenticator.
 package tailscale
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
 	"net"
 	"net/http"
-	"os/exec"
-	"strconv"
 
-	"github.com/atakang7/axon/v2/env/node"
+	"github.com/atakang7/axon/v2/daemon/node"
 )
 
 var (
@@ -66,48 +60,4 @@ func (a Auth) Authenticate(r *http.Request) (node.PeerIdentity, error) {
 		return node.PeerIdentity{Subject: host, Source: "tailscale-ip", Addr: host}, nil
 	}
 	return node.PeerIdentity{}, node.ErrUnauthorized
-}
-
-// Discovery implements node.Discovery by reading online peers from
-// `tailscale status --json` (or an injected StatusJSON function in tests).
-type Discovery struct {
-	Port       int
-	StatusJSON func(ctx context.Context) ([]byte, error)
-}
-
-func (d Discovery) Peers(ctx context.Context) ([]string, error) {
-	port := d.Port
-	if port <= 0 {
-		port = 19336
-	}
-	fetch := d.StatusJSON
-	if fetch == nil {
-		fetch = defaultStatusJSON
-	}
-	raw, err := fetch(ctx)
-	if err != nil {
-		return nil, err
-	}
-	var st struct {
-		Peer map[string]struct {
-			TailscaleIPs []string `json:"TailscaleIPs"`
-			Online       bool     `json:"Online"`
-		} `json:"Peer"`
-	}
-	if err := json.Unmarshal(raw, &st); err != nil {
-		return nil, fmt.Errorf("tailscale status: %w", err)
-	}
-	var addrs []string
-	portStr := strconv.Itoa(port)
-	for _, p := range st.Peer {
-		if !p.Online || len(p.TailscaleIPs) == 0 {
-			continue
-		}
-		addrs = append(addrs, net.JoinHostPort(p.TailscaleIPs[0], portStr))
-	}
-	return addrs, nil
-}
-
-func defaultStatusJSON(ctx context.Context) ([]byte, error) {
-	return exec.CommandContext(ctx, "tailscale", "status", "--json").Output()
 }

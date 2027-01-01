@@ -32,7 +32,7 @@ type timerFile struct {
 // PersistentTimers keeps active timers in a file and watches the wall clock
 // (stripping Go's monotonic clock reading), so timers survive Voice or daemon
 // restarts, fire immediately when a sleeping laptop wakes past FiresAt, and
-// announce once through the daemon's feedback.Router to Voice or Phone.
+// announce once through the daemon's feedback.Router to Voice.
 type PersistentTimers struct {
 	file   string
 	onFire TimerAlertFunc

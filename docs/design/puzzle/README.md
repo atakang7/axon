@@ -193,7 +193,7 @@ windows speak one language, then the room, then trust between machines.
 
 **The windows**
 
-- [ ] [10 Every part has its own place and name](10-places.md)
+- [x] [10 Every part has its own place and name](10-places.md)
 - [ ] [11 Windows and agents speak ACP](11-acp.md)
 
 **The room**

@@ -1,0 +1,355 @@
+package tools
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"github.com/atakang7/axon/v2/daemon/control"
+	"github.com/atakang7/axon/v2/daemon/feedback"
+)
+
+// ToolDef is an OpenAI/OpenRouter function tool schema.
+type ToolDef struct {
+	Name        string
+	Description string
+	Parameters  map[string]any
+}
+
+// PeerResolver maps a machine name (e.g. "zperson", "lab", "" for local) to its
+// ControlPlane client.
+type PeerResolver func(machine string) (control.ControlPlane, string)
+
+// Coordinator exposes unified multi-machine Axon agent orchestration,
+// WorkCard inspection & replies, and the Universal Code-Session Bridge.
+type Coordinator struct {
+	Local    control.ControlPlane
+	Resolve  PeerResolver
+	Sessions *SessionBridge
+	// Feedback finds the result the user's words are about and passes them on.
+	Feedback interface {
+		Say(ctx context.Context, w feedback.Words) (feedback.Receipt, error)
+	}
+}
+
+func (c *Coordinator) planeFor(machine string) (control.ControlPlane, string) {
+	if c.Resolve != nil {
+		if cp, name := c.Resolve(machine); cp != nil {
+			return cp, name
+		}
+	}
+	return c.Local, "local"
+}
+
+// Definitions returns the 3 fleet/board/session tools offered to Voice.
+func (c *Coordinator) Definitions() []ToolDef {
+	return []ToolDef{
+		{
+			Name:        "fleet_agents",
+			Description: "Manage background Axon coding workers across local and Tailscale machines: list, spawn (for multi-file engineering/coding builds), steer (immediate <1ms interrupt & pivot), queue, interrupt, configure live mid-run, or stop.",
+			Parameters: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"action":       map[string]any{"type": "string", "enum": []string{"list", "spawn", "steer", "queue", "interrupt", "configure", "stop"}},
+					"agent_id":     map[string]any{"type": "string", "description": "Agent ID (e.g. 'zperson:w1'), worker name, or 'all' for stop"},
+					"name":         map[string]any{"type": "string", "description": "Short worker name on spawn (e.g. 'vlog', 'dad-music')"},
+					"runner":       map[string]any{"type": "string", "enum": []string{"axon", "claude", "codex", "antigravity"}, "description": "Which coding agent runtime to spawn (default 'axon')"},
+					"machine":      map[string]any{"type": "string", "description": "Target machine name (e.g. 'zperson', 'lab'; omit for local)"},
+					"project":      map[string]any{"type": "string", "description": "Project name or folder path"},
+					"cwd":          map[string]any{"type": "string", "description": "Explicit working directory path"},
+					"prompt":       map[string]any{"type": "string", "description": "Detailed engineering instruction for spawn/steer/queue"},
+					"model":        map[string]any{"type": "string", "description": "Optional real model ID override"},
+					"mode":         map[string]any{"type": "string", "enum": []string{"default", "agile"}},
+					"no_reasoning": map[string]any{"type": "boolean", "description": "Disable reasoning tokens for faster execution"},
+				},
+				"required": []string{"action"},
+			},
+		},
+		{
+			Name:        "board_cards",
+			Description: "Finished work: list the open results, or pass on what the user says about one (action=reply). Reply finds the right result by itself: the one they are looking at or heard about last.",
+			Parameters: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"action":       map[string]any{"type": "string", "enum": []string{"list", "reply"}},
+					"open_only":    map[string]any{"type": "boolean", "description": "Default true: only list unresolved WorkCards"},
+					"card_id":      map[string]any{"type": "string", "description": "Only for action=reply on a result you just listed. Leave out for \"this\", \"that\" or \"it\""},
+					"project":      map[string]any{"type": "string", "description": "Project the user named for action=reply"},
+					"reply_action": map[string]any{"type": "string", "enum": []string{"approve", "revise", "stop"}},
+					"reply_text":   map[string]any{"type": "string", "description": "The user's own words about the result"},
+				},
+				"required": []string{"action"},
+			},
+		},
+		{
+			Name:        "code_sessions",
+			Description: "Discover, inspect (git status/diff/recent commits), or message other live coding sessions & active repositories on the PC (interactive Axon TUIs, Claude Code, Codex, git worktrees).",
+			Parameters: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"action": map[string]any{"type": "string", "enum": []string{"list", "inspect", "message"}},
+					"target": map[string]any{"type": "string", "description": "Session ID (e.g. 'tui-1234'), project name (e.g. 'vlog', 'axon'), or folder path"},
+					"prompt": map[string]any{"type": "string", "description": "Message or coding instruction for action=message"},
+					"driver": map[string]any{"type": "string", "enum": []string{"auto", "claude", "codex", "handoff"}, "description": "Optional delivery driver for external sessions"},
+				},
+				"required": []string{"action"},
+			},
+		},
+	}
+}
+
+// CanHandle reports whether toolName belongs to Coordinator.
+func (c *Coordinator) CanHandle(toolName string) bool {
+	switch toolName {
+	case "fleet_agents", "board_cards", "code_sessions":
+		return true
+	}
+	return false
+}
+
+// Execute runs one fleet/board/session tool and returns (jsonResult, humanReceipt).
+func (c *Coordinator) Execute(ctx context.Context, toolName, rawArgs string) (string, string) {
+	switch toolName {
+	case "fleet_agents":
+		return c.execFleetAgents(ctx, rawArgs)
+	case "board_cards":
+		return c.execBoardCards(ctx, rawArgs)
+	case "code_sessions":
+		return c.execCodeSessions(ctx, rawArgs)
+	default:
+		return `{"error":"unknown fleet tool"}`, "unknown fleet tool " + toolName
+	}
+}
+
+type fleetAgentsArgs struct {
+	Action      string  `json:"action"`
+	AgentID     string  `json:"agent_id"`
+	Name        string  `json:"name"`
+	Runner      string  `json:"runner"`
+	Machine     string  `json:"machine"`
+	Project     string  `json:"project"`
+	Cwd         string  `json:"cwd"`
+	Prompt      string  `json:"prompt"`
+	Model       *string `json:"model"`
+	Mode        *string `json:"mode"`
+	NoReasoning *bool   `json:"no_reasoning"`
+}
+
+func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (string, string) {
+	var in fleetAgentsArgs
+	if err := json.Unmarshal([]byte(rawArgs), &in); err != nil {
+		return errJSON(err), "fleet_agents bad args"
+	}
+	// Infer machine prefix from agent_id like "lab:w2" if machine wasn't specified.
+	machine := strings.TrimSpace(in.Machine)
+	if machine == "" && strings.Contains(in.AgentID, ":w") {
+		machine, _, _ = strings.Cut(in.AgentID, ":")
+	}
+	cp, mName := c.planeFor(machine)
+	if cp == nil {
+		return `{"error":"control plane unavailable"}`, "fleet_agents failed: no control plane"
+	}
+
+	act := strings.ToLower(strings.TrimSpace(in.Action))
+	switch act {
+	case "list":
+		list, err := cp.List(ctx)
+		if err != nil {
+			return errJSON(err), "fleet list FAILED: " + err.Error()
+		}
+		b, _ := json.Marshal(list)
+		return string(b), fmt.Sprintf("listed %d fleet agent(s)", len(list))
+
+	case "spawn":
+		return spawnAgent(ctx, cp, mName, in)
+
+	case "steer", "queue":
+		return sendToAgent(ctx, cp, act, in)
+
+	case "interrupt":
+		if err := cp.Interrupt(ctx, strings.TrimSpace(in.AgentID)); err != nil {
+			return errJSON(err), "interrupt FAILED: " + err.Error()
+		}
+		return `{"ok":true}`, "interrupted " + in.AgentID
+
+	case "configure":
+		return configureAgent(ctx, cp, in)
+
+	case "stop":
+		target := strings.TrimSpace(in.AgentID)
+		if target == "" {
+			target = "all"
+		}
+		if err := cp.Stop(ctx, target); err != nil {
+			return errJSON(err), "stop FAILED: " + err.Error()
+		}
+		return `{"ok":true,"stopped":"` + target + `"}`, "stopped " + target
+
+	default:
+		return `{"error":"unknown fleet_agents action"}`, "unknown fleet_agents action"
+	}
+}
+
+func spawnAgent(ctx context.Context, cp control.ControlPlane, machine string, in fleetAgentsArgs) (string, string) {
+	name := strings.TrimSpace(in.Name)
+	if name == "" {
+		name = strings.TrimSpace(in.Project)
+	}
+	st, err := cp.Spawn(ctx, control.SpawnSpec{
+		Name:          name,
+		Runner:        strings.TrimSpace(in.Runner),
+		Machine:       machine,
+		Cwd:           strings.TrimSpace(in.Cwd),
+		Project:       strings.TrimSpace(in.Project),
+		Model:         control.NormalizeModel(valueOr(in.Model, "")),
+		Mode:          valueOr(in.Mode, ""),
+		Fresh:         true,
+		NoReasoning:   valueOr(in.NoReasoning, true),
+		InitialPrompt: strings.TrimSpace(in.Prompt),
+	})
+	if err != nil {
+		return errJSON(err), "spawn FAILED: " + err.Error()
+	}
+	b, _ := json.Marshal(st)
+	return string(b), fmt.Sprintf("spawned %s on %s (status=%s)", st.ID, machine, st.Status)
+}
+
+// sendToAgent delivers a prompt, either steering the turn under way or queued
+// behind it.
+func sendToAgent(ctx context.Context, cp control.ControlPlane, action string, in fleetAgentsArgs) (string, string) {
+	target := strings.TrimSpace(in.AgentID)
+	if target == "" {
+		// Convenience: if exactly 1 agent is live, target it automatically.
+		if list, err := cp.List(ctx); err == nil && len(list) == 1 {
+			target = list[0].ID
+		}
+	}
+	mode := control.ModeSteer
+	if action == "queue" {
+		mode = control.ModeQueue
+	}
+	res, err := cp.Send(ctx, target, control.SendRequest{
+		Prompt: strings.TrimSpace(in.Prompt),
+		Mode:   mode,
+	})
+	if err != nil {
+		return errJSON(err), fmt.Sprintf("%s FAILED: %s", action, err.Error())
+	}
+	b, _ := json.Marshal(res)
+	return string(b), fmt.Sprintf("sent (%s) to %s", res.Mode, res.AgentID)
+}
+
+func configureAgent(ctx context.Context, cp control.ControlPlane, in fleetAgentsArgs) (string, string) {
+	st, err := cp.Configure(ctx, strings.TrimSpace(in.AgentID), control.ConfigPatch{
+		Model:       in.Model,
+		Mode:        in.Mode,
+		NoReasoning: in.NoReasoning,
+	})
+	if err != nil {
+		return errJSON(err), "configure FAILED: " + err.Error()
+	}
+	b, _ := json.Marshal(st)
+	return string(b), fmt.Sprintf("configured %s", st.ID)
+}
+
+func valueOr[T any](p *T, def T) T {
+	if p == nil {
+		return def
+	}
+	return *p
+}
+
+func (c *Coordinator) execBoardCards(ctx context.Context, rawArgs string) (string, string) {
+	var in struct {
+		Action      string `json:"action"`
+		OpenOnly    *bool  `json:"open_only"`
+		CardID      string `json:"card_id"`
+		Project     string `json:"project"`
+		ReplyAction string `json:"reply_action"`
+		ReplyText   string `json:"reply_text"`
+	}
+	if err := json.Unmarshal([]byte(rawArgs), &in); err != nil {
+		return errJSON(err), "board_cards bad args"
+	}
+	cp, _ := c.planeFor("")
+	if cp == nil {
+		return `{"error":"control plane unavailable"}`, "board_cards unavailable"
+	}
+	switch strings.ToLower(strings.TrimSpace(in.Action)) {
+	case "list":
+		openOnly := true
+		if in.OpenOnly != nil {
+			openOnly = *in.OpenOnly
+		}
+		cards, err := cp.ListCards(ctx, openOnly)
+		if err != nil {
+			return errJSON(err), "list cards FAILED: " + err.Error()
+		}
+		b, _ := json.Marshal(cards)
+		return string(b), fmt.Sprintf("listed %d WorkCard(s)", len(cards))
+
+	case "reply":
+		if c.Feedback == nil {
+			return `{"error":"replies are unavailable"}`, "reply FAILED: unavailable"
+		}
+		got, err := c.Feedback.Say(ctx, feedback.Words{
+			Text:    in.ReplyText,
+			Action:  in.ReplyAction,
+			CardID:  strings.TrimSpace(in.CardID),
+			Project: strings.TrimSpace(in.Project),
+		})
+		if err != nil {
+			return errJSON(err), "reply FAILED: " + err.Error()
+		}
+		b, _ := json.Marshal(got)
+		return string(b), fmt.Sprintf("passed on the user's words about %q", got.Card.Headline)
+
+	default:
+		return `{"error":"unknown board_cards action"}`, "unknown board_cards action"
+	}
+}
+
+func (c *Coordinator) execCodeSessions(ctx context.Context, rawArgs string) (string, string) {
+	var in struct {
+		Action string `json:"action"`
+		Target string `json:"target"`
+		Prompt string `json:"prompt"`
+		Driver string `json:"driver"`
+	}
+	if err := json.Unmarshal([]byte(rawArgs), &in); err != nil {
+		return errJSON(err), "code_sessions bad args"
+	}
+	if c.Sessions == nil {
+		return `{"error":"session bridge unavailable"}`, "code_sessions unavailable"
+	}
+	switch strings.ToLower(strings.TrimSpace(in.Action)) {
+	case "list":
+		list := c.Sessions.List(ctx)
+		b, _ := json.Marshal(list)
+		return string(b), fmt.Sprintf("discovered %d code session(s)/repos", len(list))
+
+	case "inspect":
+		info, err := c.Sessions.Inspect(ctx, in.Target)
+		if err != nil {
+			return errJSON(err), "inspect session FAILED: " + err.Error()
+		}
+		b, _ := json.Marshal(info)
+		return string(b), fmt.Sprintf("inspected repo/session %q (branch=%s)", info.Project, info.Branch)
+
+	case "message":
+		out, err := c.Sessions.Message(ctx, in.Target, in.Prompt, in.Driver)
+		if err != nil {
+			return errJSON(err), "message session FAILED: " + err.Error()
+		}
+		return out, fmt.Sprintf("messaged session %q", in.Target)
+
+	default:
+		return `{"error":"unknown code_sessions action"}`, "unknown code_sessions action"
+	}
+}
+
+func errJSON(err error) string {
+	b, _ := json.Marshal(map[string]string{"error": err.Error()})
+	return string(b)
+}

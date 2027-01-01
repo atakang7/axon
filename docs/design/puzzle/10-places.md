@@ -39,3 +39,12 @@ build each window alone, with the other windows' folders taken away.
 ## Leave alone
 
 Behaviour. Nothing a person sees or types changes in this piece.
+
+## Learned
+
+Half of what was in the way had no user. The daemon still answered eight
+addresses of the deleted board, and only our own tests ever called them. Before
+giving a thing a better place, look for who uses it.
+
+The cards themselves stay for now, because a finished job still comes back through
+them. They go with piece 11.

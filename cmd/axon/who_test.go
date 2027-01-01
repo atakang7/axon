@@ -7,12 +7,14 @@ import (
 	"regexp"
 	"testing"
 	"time"
+
+	"github.com/atakang7/axon/v2/coder/host/hosttest"
 )
 
 func TestWhoShowsActiveAgentsFirst(t *testing.T) {
-	e := newCLIEnv(t)
+	e := hosttest.New(t)
 	dir := t.TempDir()
-	f, err := os.OpenFile(filepath.Join(e.userDir, "axon.yaml"), os.O_APPEND|os.O_WRONLY, 0)
+	f, err := os.OpenFile(filepath.Join(e.UserDir, "axon.yaml"), os.O_APPEND|os.O_WRONLY, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -22,13 +24,13 @@ func TestWhoShowsActiveAgentsFirst(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now()
-	for name, l := range map[string]liveEntry{
-		"a": {App: "axon", Host: "pc", Topic: "left", Beat: now, Ended: true},
-		"b": {App: "axon", Host: "pc", Topic: "crashed", Beat: now.Add(-time.Hour)},
-		"c": {App: "axon", Host: "lab", Topic: "shop", Beat: now.Add(-time.Minute)},
+	for name, l := range map[string]map[string]any{
+		"a": {"app": "axon", "host": "pc", "topic": "left", "beat": now, "ended": true},
+		"b": {"app": "axon", "host": "pc", "topic": "crashed", "beat": now.Add(-time.Hour)},
+		"c": {"app": "axon", "host": "lab", "topic": "shop", "beat": now.Add(-time.Minute)},
 	} {
 		b, _ := json.Marshal(l)
-		e.writeFile(t, filepath.Join(dir, "live", "axon", l.Host, name+".json"), string(b))
+		e.WriteFile(t, filepath.Join(dir, "live", "axon", l["host"].(string), name+".json"), string(b))
 	}
 	out, _, err := runArgs(t, "who")
 	if err != nil {

@@ -181,15 +181,6 @@ func (a *Agent) viewTokens() int {
 	return n
 }
 
-func hasTool(tools []Tool, name string) bool {
-	for _, t := range tools {
-		if t.Name == name {
-			return true
-		}
-	}
-	return false
-}
-
 // ---------------------------------------------------------------------------
 // Line selection
 // ---------------------------------------------------------------------------

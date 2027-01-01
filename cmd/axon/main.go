@@ -9,11 +9,19 @@ package main
 import (
 	"fmt"
 	"os"
+	"time"
 
-	envcli "github.com/atakang7/axon/v2/env/cli"
+	"github.com/atakang7/axon/v2/acp"
+	"github.com/atakang7/axon/v2/coder/browser"
+	"github.com/atakang7/axon/v2/coder/host"
+	envcli "github.com/atakang7/axon/v2/daemon/cli"
+	"github.com/atakang7/axon/v2/extension"
+	"github.com/atakang7/axon/v2/extension/bridge"
 	"github.com/atakang7/axon/v2/internal/proglog"
 	axon "github.com/atakang7/axon/v2/runtime"
+	"github.com/atakang7/axon/v2/terminal"
 	"github.com/atakang7/axon/v2/voice"
+	"github.com/atakang7/axon/v2/voice/desk"
 )
 
 func main() {
@@ -50,14 +58,19 @@ var commands = map[string]func(args []string) error{
 	"env":          envCmd,
 	"log":          logCmd,
 	"memory":       memoryCmd,
-	"sink-put":     runSinkPut,
-	"sessions-put": runSessionsPut,
+	"sink-put":     host.RunSinkPut,
+	"sessions-put": host.RunSessionsPut,
 	"stats":        statsCmd,
 	"timemap":      timemapCmd,
 	"update":       updateCmd,
 	"voice":        voice.Run,
 	"who":          whoCmd,
 	"world":        worldCmd,
+}
+
+func init() {
+	host.Version = version
+	browser.EmbeddedMentorBridge = extension.MentorBridge
 }
 
 func run() error {
@@ -82,22 +95,22 @@ func run() error {
 		return nil
 	}
 
-	l, err := prepare(opts)
+	l, err := host.Prepare(opts.run)
 	if err != nil {
 		return err
 	}
 
 	switch {
 	case opts.stdio:
-		return runEditorBridge(l)
+		return bridge.Run(l)
 	case opts.acp:
-		return runACP(l)
+		return acp.Run(l)
 	case opts.worker:
-		return runWorker(l, opts.prompt, opts.newSession)
+		return host.RunWorker(l, opts.prompt, opts.newSession)
 	case opts.prompt != "":
-		return runOnce(l, opts.prompt)
+		return terminal.Once(l, opts.prompt)
 	default:
-		return runInteractive(l)
+		return terminal.Run(l, terminal.Updates{Install: installUpdate, Watch: installReleases})
 	}
 }
 
@@ -106,7 +119,12 @@ func envCmd(args []string) error {
 		Version:         version,
 		StartAutoUpdate: startAutoUpdate,
 		CheckUpdate:     checkDaemonUpdate,
-		WorkerFactory:   newControlWorkerFactory,
+		WorkerFactory:   host.NewControlWorkerFactory,
+		Timers: func(file string, say func(string)) envcli.Timers {
+			return desk.NewPersistentTimers(file, func(label string, _ time.Duration) { say(voice.TimerLine(label)) })
+		},
+		Redact:  axon.Redactor(),
+		Desktop: desk.HasDesktop(),
 	})
 }
 
@@ -118,5 +136,5 @@ func whoCmd([]string) error {
 	if err != nil {
 		return err
 	}
-	return runWho(settings)
+	return host.RunWho(settings)
 }

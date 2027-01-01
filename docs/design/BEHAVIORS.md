@@ -49,7 +49,7 @@ A rule that the model can miss belongs in a higher layer if it can go there.
 
 ## Measuring it
 
-`axon/scripts/eval/behaviors.py` reads each run's log: replies, calls per
+`axon/bench/behaviors.py` reads each run's log: replies, calls per
 reply, tool errors, repeated reads, whether a plan was written, and whether
 the last change was followed by a passing check. Together with the hidden
 tests (`grade.sh`), a harness change is good when behaviour and results

@@ -15,17 +15,18 @@ import (
 	"strings"
 	"time"
 
-	"github.com/atakang7/axon/v2/env/client"
-	"github.com/atakang7/axon/v2/env/control"
-	"github.com/atakang7/axon/v2/env/fleet"
+	"github.com/atakang7/axon/v2/daemon/client"
+	"github.com/atakang7/axon/v2/daemon/control"
+	"github.com/atakang7/axon/v2/internal/datadir"
 	axon "github.com/atakang7/axon/v2/runtime"
 	"github.com/atakang7/axon/v2/voice/audio"
 	"github.com/atakang7/axon/v2/voice/brain"
 	"github.com/atakang7/axon/v2/voice/desk"
 	"github.com/atakang7/axon/v2/voice/persona"
+	"github.com/atakang7/axon/v2/voice/tools"
 )
 
-// pcmPlayerBridge adapts cmd/axon's unexported voicePlayer to audio.PCMPlayer.
+// pcmPlayerBridge lends voicePlayer to audio.PCMPlayer.
 type pcmPlayerBridge struct{ vp voicePlayer }
 
 func (b pcmPlayerBridge) Write(pcm []byte)      { b.vp.write(pcm) }
@@ -346,13 +347,13 @@ func (j *voiceHub) ensureBrain(newPl func(rate int) (voicePlayer, error)) (*brai
 	defer j.mu.Unlock()
 
 	if j.spool == nil {
-		j.spool = audio.NewWALSpool(voiceDir())
+		j.spool = audio.NewWALSpool(datadir.Voice())
 	}
 	if j.personaEng == nil {
-		j.personaEng = persona.Open(voiceDir(), userName())
+		j.personaEng = persona.Open(datadir.Voice(), userName())
 	}
 	if j.mem == nil {
-		j.mem = brain.LoadCompanionMemory(voiceDir())
+		j.mem = brain.LoadCompanionMemory(datadir.Voice())
 	}
 	if j.deskTools == nil {
 		j.deskTools = desk.NewDefaultToolset(func(label string, d time.Duration) {
@@ -370,14 +371,14 @@ func (j *voiceHub) ensureBrain(newPl func(rate int) (voicePlayer, error)) (*brai
 		}
 	}
 	if j.fleetCoord == nil {
-		j.fleetCoord = &fleet.Coordinator{
+		j.fleetCoord = &tools.Coordinator{
 			Local:    localControlClient(),
 			Feedback: localFeedback(),
 			Resolve: func(machine string) (control.ControlPlane, string) {
 				envs := liveEnvironments()
 				return controlClientFor(envs, machine)
 			},
-			Sessions: fleet.NewSessionBridge("http://"+client.LocalAddr(), voiceDir()),
+			Sessions: tools.NewSessionBridge("http://"+client.LocalAddr(), datadir.Voice()),
 		}
 	}
 	if j.brain == nil {
