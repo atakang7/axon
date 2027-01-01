@@ -203,7 +203,7 @@ windows speak one language, then the room, then trust between machines.
 
 **Trust**
 
-- [ ] [14 Every machine has its own key](14-keys.md)
+- [x] [14 Every machine has its own key](14-keys.md)
 - [ ] [15 The Hub, and one way to join](15-hub.md)
 - [ ] [16 Free, ask or never](16-permission.md)
 - [ ] [17 ACP between machines](17-acp-between-machines.md)

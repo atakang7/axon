@@ -51,3 +51,7 @@ get short passes instead, in piece 16.
 ## Leave alone
 
 What machines can do for each other once they are in.
+
+## Learned
+
+- `daemon/trust` gives every machine an Ed25519 identity sealed via Windows DPAPI on Windows (0600 on Unix), a one-line-per-peer `List`, and `MTLSAuth` verifying the peer's public key on every request so revocation takes effect immediately even on keep-alive TLS connections.

@@ -1,0 +1,136 @@
+// Package trust gives each machine its own Ed25519 identity keypair, a
+// one-line-per-peer approval list, and mutual-TLS authentication between
+// daemons. Neither loopback nor network location counts as proof of identity.
+package trust
+
+import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/base64"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"math/big"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// Identity is one machine's Ed25519 keypair and self-signed X.509 certificate.
+type Identity struct {
+	Name string
+	Pub  ed25519.PublicKey
+	Priv ed25519.PrivateKey
+	Cert tls.Certificate
+}
+
+// Generate creates a fresh in-memory Ed25519 identity for name.
+func Generate(name string) (*Identity, error) {
+	if strings.TrimSpace(name) == "" {
+		name, _ = os.Hostname()
+		if name == "" {
+			name = "machine"
+		}
+	}
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return nil, err
+	}
+	return fromKey(name, priv, pub)
+}
+
+// LoadOrCreate loads this machine's protected private key from dir, or creates
+// and seals a new one if none exists yet.
+func LoadOrCreate(dir, name string) (*Identity, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	keyPath := filepath.Join(dir, "machine.key")
+	if sealed, err := os.ReadFile(keyPath); err == nil && len(sealed) > 0 {
+		raw, err := unsealKey(sealed)
+		if err != nil {
+			return nil, fmt.Errorf("trust: unseal machine key: %w", err)
+		}
+		if len(raw) != ed25519.PrivateKeySize {
+			return nil, errors.New("trust: corrupted machine key length")
+		}
+		priv := ed25519.PrivateKey(raw)
+		pub := priv.Public().(ed25519.PublicKey)
+		return fromKey(name, priv, pub)
+	}
+	id, err := Generate(name)
+	if err != nil {
+		return nil, err
+	}
+	sealed, err := sealKey(id.Priv)
+	if err != nil {
+		return nil, fmt.Errorf("trust: seal machine key: %w", err)
+	}
+	if err := os.WriteFile(keyPath, sealed, 0o600); err != nil {
+		return nil, err
+	}
+	return id, nil
+}
+
+func fromKey(name string, priv ed25519.PrivateKey, pub ed25519.PublicKey) (*Identity, error) {
+	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 128))
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().Add(-time.Minute)
+	tmpl := &x509.Certificate{
+		SerialNumber:          serial,
+		Subject:               pkix.Name{CommonName: name},
+		NotBefore:             now,
+		NotAfter:              now.Add(10 * 365 * 24 * time.Hour),
+		KeyUsage:              x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth},
+		BasicConstraintsValid: true,
+		DNSNames:              []string{name, "localhost"},
+		IPAddresses:           []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP("::1")},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, pub, priv)
+	if err != nil {
+		return nil, err
+	}
+	cert := tls.Certificate{
+		Certificate: [][]byte{der},
+		PrivateKey:  priv,
+	}
+	return &Identity{Name: name, Pub: pub, Priv: priv, Cert: cert}, nil
+}
+
+// PublicString encodes the public key as a single base64 token suitable for the
+// approved-machines list.
+func (id *Identity) PublicString() string {
+	return base64.StdEncoding.EncodeToString(id.Pub)
+}
+
+// Fingerprint returns the short SHA-256 hex fingerprint of the public key.
+func (id *Identity) Fingerprint() string {
+	return FingerprintOf(id.Pub)
+}
+
+// FingerprintOf returns the SHA-256 hex fingerprint of an Ed25519 public key.
+func FingerprintOf(pub ed25519.PublicKey) string {
+	sum := sha256.Sum256(pub)
+	return hex.EncodeToString(sum[:16])
+}
+
+// ParsePublicKey decodes a base64-encoded Ed25519 public key.
+func ParsePublicKey(s string) (ed25519.PublicKey, error) {
+	b, err := base64.StdEncoding.DecodeString(strings.TrimSpace(s))
+	if err != nil {
+		return nil, err
+	}
+	if len(b) != ed25519.PublicKeySize {
+		return nil, fmt.Errorf("trust: expected %d-byte Ed25519 public key, got %d", ed25519.PublicKeySize, len(b))
+	}
+	return ed25519.PublicKey(b), nil
+}
