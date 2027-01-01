@@ -84,7 +84,6 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	defer l.trace.Close()
 
 	switch {
 	case opts.stdio:

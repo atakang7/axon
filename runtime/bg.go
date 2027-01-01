@@ -80,7 +80,7 @@ func (r *BackgroundShells) LogDir() string {
 	return r.dir
 }
 
-func (r *BackgroundShells) start(command, workdir string) (*bgShell, error) {
+func (r *BackgroundShells) start(command, workdir, traceparent string) (*bgShell, error) {
 	r.mu.Lock()
 	r.next++
 	id := fmt.Sprintf("bash_%d", r.next)
@@ -96,6 +96,7 @@ func (r *BackgroundShells) start(command, workdir string) (*bgShell, error) {
 	if workdir != "" {
 		cmd.Dir = workdir
 	}
+	continueTrace(cmd, traceparent)
 
 	dn, dnErr := os.Open(os.DevNull)
 	if dnErr == nil {

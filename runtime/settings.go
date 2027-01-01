@@ -67,6 +67,7 @@ type Settings struct {
 
 	// Memory is the long-term memory track. See memory_store.go.
 	Memory MemorySettings `yaml:"memory"`
+	Traces TraceSettings  `yaml:"-"`
 
 	// World is the derived index of projects and episodes. See world.go.
 	World WorldSettings `yaml:"world"`
@@ -114,6 +115,11 @@ type RoleModel struct {
 	Provider string   `yaml:"provider"`
 	Model    string   `yaml:"model"`
 	Models   []string `yaml:"models,omitempty"` // retired free pool, still accepted
+}
+
+// TraceSettings is what a trace plug is told.
+type TraceSettings struct {
+	Keep time.Duration // 0: until someone says otherwise
 }
 
 // MemorySettings places or turns off the memory track.

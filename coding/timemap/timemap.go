@@ -1,5 +1,5 @@
 // Package timemap answers "where did the time and tokens of my runs go" from
-// the JSONL traces TraceLog already writes. Every millisecond of a turn is
+// the traces agents already keep. Every millisecond of a turn is
 // given to exactly one high-level category (model waiting, reasoning, a tool
 // family, compaction, harness), so a run's categories add up to its active
 // time. Time outside turns (the user reading, idle gaps) is not counted.
@@ -10,12 +10,13 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
-	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/tracefile"
 )
 
 // Category is one row of the heatmap.
@@ -113,7 +114,7 @@ type parser struct {
 
 // ParseFile parses one trace file.
 func ParseFile(path string) (*Run, error) {
-	f, err := os.Open(path)
+	f, err := tracefile.Open(path)
 	if err != nil {
 		return nil, err
 	}

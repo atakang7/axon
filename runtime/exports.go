@@ -41,8 +41,3 @@ type (
 
 // SummarizeTrace summarizes a JSONL trace stream.
 func SummarizeTrace(r io.Reader) (*TraceSummary, error) { return tracestat.SummarizeTrace(r) }
-
-// SummarizeTraceFile summarizes a JSONL trace file.
-func SummarizeTraceFile(path string) (*TraceSummary, error) {
-	return tracestat.SummarizeTraceFile(path)
-}

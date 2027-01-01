@@ -10,7 +10,7 @@ import (
 )
 
 // costmapCmd is `axon costmap [trace]`: the saved-data answer to "where did
-// the cost and the time go". Reads only what TraceLog already wrote — no new
+// the cost and the time go". Reads only what the trace already holds — no new
 // state, no config, no network.
 func costmapCmd(args []string) error {
 	fs := flag.NewFlagSet("costmap", flag.ContinueOnError)

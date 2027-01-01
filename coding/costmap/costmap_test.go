@@ -10,9 +10,9 @@ import (
 	"time"
 )
 
-// The fixtures are hand-written traces in exactly the shape TraceLog writes,
+// The fixtures are hand-written traces in exactly the shape tracefile.Open gives,
 // because the map's contract is with that on-disk shape, not with the
-// TraceLog struct: a format change must fail here before it fails anywhere.
+// tracefile struct: a format change must fail here before it fails anywhere.
 
 func writeTrace(t *testing.T, lines ...string) string {
 	t.Helper()

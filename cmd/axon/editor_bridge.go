@@ -14,7 +14,6 @@ import (
 
 	"github.com/atakang7/axon/v2/coding/browser"
 	"github.com/atakang7/axon/v2/coding/config"
-	"github.com/atakang7/axon/v2/coding/ui"
 	axon "github.com/atakang7/axon/v2/runtime"
 	"github.com/atakang7/axon/v2/voice"
 )
@@ -29,7 +28,6 @@ type editorBridge struct {
 	agent    *axon.Agent
 	cfg      config.Config
 	settings axon.Settings
-	trace    *ui.TraceLog
 	busy     bool
 	cancel   context.CancelFunc
 	// prefs are the editor's model choices; route is the provider tag the
@@ -143,10 +141,10 @@ func runEditorBridge(l launch) error {
 }
 
 func runEditorBridgeWithIO(in io.Reader, out io.Writer, l launch) error {
-	b := &editorBridge{outW: out, cfg: l.cfg, settings: l.settings, trace: l.trace, prefs: loadModelPrefs()}
+	b := &editorBridge{outW: out, cfg: l.cfg, settings: l.settings, prefs: loadModelPrefs()}
 	b.route = l.settings.Providers[l.cfg.Provider].Models[l.cfg.ModelName].Route // applied at startup by resolveConfig
 	var err error
-	b.agent, err = newAgent(l, fanOut(b.emit, l.trace.Emit), maxIterationsOnce)
+	b.agent, err = newAgent(l, b.emit, maxIterationsOnce)
 	if err != nil {
 		return err
 	}

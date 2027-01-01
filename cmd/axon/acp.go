@@ -162,7 +162,7 @@ func (s *acpServer) handle(ctx context.Context, req acpRequest) (any, *acpRPCErr
 
 		sid := fmt.Sprintf("axon-%d", s.nextID.Add(1))
 		sess := &acpSession{}
-		emit := fanOut(s.eventSink(sid, sess), s.trace.Emit)
+		emit := s.eventSink(sid, sess)
 		agent, err := newAgent(s.launch, emit, maxIterationsOnce)
 		if err != nil {
 			return nil, internalError(err)
@@ -243,10 +243,14 @@ func (s *acpServer) prompt(parent context.Context, raw json.RawMessage) (any, *a
 			Type string `json:"type"`
 			Text string `json:"text"`
 		} `json:"prompt"`
+		Meta struct {
+			Traceparent string `json:"traceparent"`
+		} `json:"_meta"`
 	}
 	if err := json.Unmarshal(raw, &params); err != nil {
 		return nil, invalidParams(err)
 	}
+	parent = axon.WithTraceparent(parent, params.Meta.Traceparent)
 
 	s.sessionMu.Lock()
 	sess := s.sessions[params.SessionID]

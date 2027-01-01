@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// statLine builds one JSONL trace line in the exact shape ui.TraceLog writes.
+// statLine builds one JSONL trace line in the exact shape tracefile.Open gives.
 func statLine(t time.Time, kind string, body string) string {
 	return `{"time":"` + t.UTC().Format(time.RFC3339Nano) + `","kind":"` + kind + `"` + body + "}\n"
 }

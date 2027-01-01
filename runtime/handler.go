@@ -142,7 +142,13 @@ type SessionInfo struct {
 
 // emit is the runtime's internal helper. Cheap when OnEvent is nil.
 func (a *Agent) emit(ctx context.Context, e Event) {
-	if a == nil || a.onEvent == nil {
+	if a == nil {
+		return
+	}
+	if a.tracer != nil {
+		a.tracer.note(ctx, e)
+	}
+	if a.onEvent == nil {
 		return
 	}
 

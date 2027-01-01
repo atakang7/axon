@@ -98,7 +98,7 @@ func newControlWorkerFactory(baseFolder string) control.WorkerFactory {
 		if err != nil {
 			return nil, err
 		}
-		side, err := resolveSideModels(cfg, settings, nil)
+		side, err := resolveSideModels(cfg, settings)
 		if err != nil {
 			return nil, err
 		}

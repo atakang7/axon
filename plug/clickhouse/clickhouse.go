@@ -12,8 +12,10 @@ package clickhouse
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -27,8 +29,8 @@ var (
 	// Delay gathers what is saved within it into one copy.
 	Delay = 20 * time.Second
 
-	// Later copies what dir still owes the database after this process has
-	// ended, so that ending never waits for the network. Nil does it at once.
+	// Later copies what dir, or a trace file, still owes the database after
+	// this process has ended, so that ending never waits for the network. Nil does it at once.
 	Later func(dir string) error
 
 	pullEvery = 2 * time.Minute
@@ -221,6 +223,11 @@ func Copy(settings axon.Settings, dir string) error {
 	db, ok := database(settings)
 	if !ok {
 		return nil
+	}
+	if strings.HasSuffix(dir, ".jsonl") {
+		// Also those of agents this one started, whose own sender was stopped
+		// with the command they ran as.
+		return errors.Join(sendTraces(db, dir), sendLeftTraces(db))
 	}
 	return (&copier{db: db}).copyOwed(dir)
 }

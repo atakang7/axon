@@ -184,6 +184,9 @@ func (a *Agent) SwitchSession(name string) error {
 	a.shells.KillAll()
 
 	a.session = sess
+	if a.tracer != nil {
+		a.tracer.session = sess
+	}
 	a.initSessionMessages()
 
 	a.keptTokens = 0

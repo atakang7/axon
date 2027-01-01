@@ -24,10 +24,10 @@ func (a *Agent) hasTool(name string) bool {
 	return ok
 }
 
-// execTool runs one call without emitting events, so it is safe to call from
+// execUntraced runs one call without emitting events, so it is safe to call from
 // several goroutines at once. A tool error comes back both as the failed
 // result the model sees and as err for the caller to report.
-func (a *Agent) execTool(ctx context.Context, tc ToolCall) (Msg, error) {
+func (a *Agent) execUntraced(ctx context.Context, tc ToolCall) (Msg, error) {
 	name := tc.Function.Name
 	t, ok := a.tool(name)
 	if !ok {

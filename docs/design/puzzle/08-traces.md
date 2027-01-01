@@ -48,3 +48,12 @@ known fake secret into a tool's output and search all stored traces for it.
 ## Leave alone
 
 What the windows show while an agent works.
+
+## Learned
+
+A span is written when it ends, so a killed agent's trace has no turn around its
+last calls. Readers have to live with that. An agent started by a command dies
+with that command, before its copy is sent, so whoever closes next sends what
+dead programs left behind. The old log sat between the loop and the model and
+hid which model it was: with tracing on, Coder never got the part of its prompt
+that says so. Now it does.

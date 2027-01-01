@@ -1,22 +1,18 @@
 """Average time per tool from axon traces.
 
 Usage: python scripts/eval/toolbench/avg.py TRACE.jsonl [...]
-A tool's time runs from its call (first event naming its id) to its result.
+A tool's time runs from its call to its result.
 """
-import json
 import sys
 from collections import defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from observe import ts  # noqa: E402  (7-digit fractions)
+from spans import lines, ts  # noqa: E402
 
 start, took = {}, defaultdict(list)
 for path in sys.argv[1:]:
-    for line in open(path, encoding="utf-8"):
-        if '"tool"' not in line:
-            continue
-        e = json.loads(line)
+    for e in lines(path):
         tool = e.get("tool") or {}
         tid, name = tool.get("id"), tool.get("name", "")
         if not tid:

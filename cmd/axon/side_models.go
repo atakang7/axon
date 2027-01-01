@@ -5,7 +5,6 @@ import (
 	"os"
 
 	"github.com/atakang7/axon/v2/coding/config"
-	"github.com/atakang7/axon/v2/coding/ui"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
 
@@ -21,14 +20,14 @@ type sideModels struct {
 // resolveSideModels builds the configured side models. Either may use any
 // configured model; which one is the user's choice. A model left empty takes
 // the main model's provider.
-func resolveSideModels(cfg config.Config, s axon.Settings, trace *ui.TraceLog) (sideModels, error) {
+func resolveSideModels(cfg config.Config, s axon.Settings) (sideModels, error) {
 	var out sideModels
 	if cfg.Pruner.Model != "" {
 		m, err := s.NewClient(orProvider(cfg.Pruner.Provider, cfg.Provider), cfg.Pruner.Model)
 		if err != nil {
 			return out, fmt.Errorf("pruner: %w", err)
 		}
-		out.pruner = trace.Wiretap("pruner", m)
+		out.pruner = m
 	}
 	if cfg.Explorer.Model != "" {
 		for _, id := range append([]string{cfg.Explorer.Model}, cfg.Explorer.Models...) {
@@ -36,7 +35,7 @@ func resolveSideModels(cfg config.Config, s axon.Settings, trace *ui.TraceLog) (
 			if err != nil {
 				return out, fmt.Errorf("explorer %s: %w", id, err)
 			}
-			out.explorers = append(out.explorers, trace.Wiretap("explorer", m))
+			out.explorers = append(out.explorers, m)
 		}
 	} else if os.Getenv("AXON_NO_EXPLORER") != "1" {
 		// Auto-enable the isolated read-only codebase explorer on the cheapest
@@ -49,7 +48,7 @@ func resolveSideModels(cfg config.Config, s axon.Settings, trace *ui.TraceLog) (
 		}
 		if expModel != "" {
 			if m, err := s.NewClient(expProv, expModel); err == nil {
-				out.explorers = append(out.explorers, trace.Wiretap("explorer", m))
+				out.explorers = append(out.explorers, m)
 			}
 		}
 	}

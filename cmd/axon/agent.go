@@ -53,7 +53,8 @@ func newAgent(l launch, onEvent func(context.Context, axon.Event), maxIterations
 		mCopy.Instructions += hints
 	}
 
-	return axon.NewFromManifest(&mCopy, axon.ManifestOptions{
+	agent, err := axon.NewFromManifest(&mCopy, axon.ManifestOptions{
+		Version:       version,
 		Model:         l.model,
 		ResultNote:    modeResultNote,
 		ToolBundles:   map[string][]axon.Tool{"devices": envtools.Tools(envs)},
@@ -71,6 +72,13 @@ func newAgent(l launch, onEvent func(context.Context, axon.Event), maxIterations
 		// the deterministic truncation, so this can never break a turn.
 		TitleModel: l.model,
 	})
+	if err != nil {
+		return nil, err
+	}
+	if path := agent.Traces(); path != "" {
+		fmt.Fprintf(os.Stderr, "axon: trace: %s\n", path)
+	}
+	return agent, nil
 }
 
 // discoverEnvs finds reachable remote-machine daemons for wd, returning nil
@@ -219,17 +227,6 @@ func whereHint(wd string, envs *client.Envs, m *axon.Manifest) string {
 		b.WriteString(browser.ChromeLines(ctx, host))
 	}
 	return b.String()
-}
-
-// fanOut combines event sinks into the single func axon.Config.OnEvent
-// accepts. Every sink sees every event, in order, on the same goroutine —
-// that goroutine is always the turn's own, so none of them may block.
-func fanOut(sinks ...func(context.Context, axon.Event)) func(context.Context, axon.Event) {
-	return func(ctx context.Context, e axon.Event) {
-		for _, sink := range sinks {
-			sink(ctx, e)
-		}
-	}
 }
 
 // maxIterationsOnce bounds how many model calls a single non-interactive run

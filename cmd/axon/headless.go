@@ -36,7 +36,7 @@ func runOnce(l launch, prompt string) (runErr error) {
 	defer renderer.Close()
 
 	l.fresh = true
-	agent, err := newAgent(l, fanOut(renderer.Emit, l.trace.Emit), maxIterationsOnce)
+	agent, err := newAgent(l, renderer.Emit, maxIterationsOnce)
 	if err != nil {
 		return err
 	}
@@ -80,7 +80,7 @@ func runWorker(l launch, initialPrompt string, freshSession bool) (runErr error)
 	defer stop()
 
 	l.fresh = freshSession
-	agent, err := newAgent(l, l.trace.Emit, maxIterationsOnce)
+	agent, err := newAgent(l, nil, maxIterationsOnce)
 	if err != nil {
 		return err
 	}

@@ -39,6 +39,7 @@ internal/
 ├── codemap       map of a source tree
 ├── writecheck    checks files right after they are written
 ├── records       leaves what each run did in files, git or ClickHouse
+├── tracefile     the file an agent's trace is kept in
 ├── tracestat     what a trace cost and did
 ├── datadir       where state is kept
 ├── atomicfile    whole-file replacement

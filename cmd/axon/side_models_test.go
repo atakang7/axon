@@ -30,7 +30,7 @@ func TestResolveSideModels(t *testing.T) {
 		Pruner:    config.PrunerRef{Model: "pruner-model"},
 		Explorer:  config.ExplorerRef{Model: "exp-1", Models: []string{"exp-2"}},
 	}
-	side, err := resolveSideModels(cfg, settings, nil)
+	side, err := resolveSideModels(cfg, settings)
 	if err != nil {
 		t.Fatalf("resolveSideModels: %v", err)
 	}
@@ -48,7 +48,7 @@ func TestResolveSideModels(t *testing.T) {
 		ModelName: "main-model",
 		Pruner:    config.PrunerRef{Model: "pruner-model"},
 	}
-	side2, err := resolveSideModels(cfgNoExp, settings, nil)
+	side2, err := resolveSideModels(cfgNoExp, settings)
 	if err != nil {
 		t.Fatalf("resolveSideModels(no explorer): %v", err)
 	}
@@ -58,7 +58,7 @@ func TestResolveSideModels(t *testing.T) {
 
 	// Auto-explorer enabled when AXON_NO_EXPLORER != 1
 	t.Setenv("AXON_NO_EXPLORER", "")
-	side3, err := resolveSideModels(cfgNoExp, settings, nil)
+	side3, err := resolveSideModels(cfgNoExp, settings)
 	if err != nil {
 		t.Fatalf("resolveSideModels(auto): %v", err)
 	}
@@ -71,7 +71,7 @@ func TestResolveSideModels(t *testing.T) {
 		Provider: "openrouter",
 		Pruner:   config.PrunerRef{Provider: "missing", Model: "m"},
 	}
-	if _, err := resolveSideModels(badCfg, settings, nil); err == nil {
+	if _, err := resolveSideModels(badCfg, settings); err == nil {
 		t.Fatalf("expected error for unknown pruner provider")
 	}
 }

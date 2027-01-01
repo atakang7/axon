@@ -26,8 +26,9 @@ type freeFirstClient struct {
 	fetchedAt time.Time
 }
 
-func (f *freeFirstClient) Model() string       { return f.paid.Model() }
-func (f *freeFirstClient) AcceptsImages() bool { return f.paid.AcceptsImages() }
+func (f *freeFirstClient) Model() string        { return f.paid.Model() }
+func (f *freeFirstClient) ProviderName() string { return f.paid.ProviderName() }
+func (f *freeFirstClient) AcceptsImages() bool  { return f.paid.AcceptsImages() }
 
 // The catalog is ~770 KB and changes rarely; fetching it before every request
 // would cost a download per model call.

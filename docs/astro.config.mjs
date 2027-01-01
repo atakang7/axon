@@ -24,7 +24,7 @@ export default defineConfig({
 					items: [
 						{ label: 'The Turn Loop', slug: 'concepts/turn-loop' },
 						{ label: 'Context Management', slug: 'concepts/context' },
-						{ label: 'Sessions & Memory', slug: 'concepts/sessions' },
+						{ label: 'Sessions, Memory & Traces', slug: 'concepts/sessions' },
 						{ label: 'Events & UI', slug: 'concepts/events' },
 						{ label: 'Environments', slug: 'concepts/environments' },
 					],

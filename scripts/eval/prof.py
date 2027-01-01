@@ -7,34 +7,36 @@ import glob
 import json
 import os
 import sys
-from datetime import datetime
+
+from spans import lines, ts
 
 run = os.path.abspath(sys.argv[1])
 top = int(sys.argv[2]) if len(sys.argv) > 2 else 15
 tdir = os.path.join(os.environ.get("LOCALAPPDATA", ""), "axon", "trace")
 
 
-def first(path):
+def cwd(path):
+    """Where the agent of a trace worked: on its first line, old or new."""
     with open(path, encoding="utf-8") as f:
-        return json.loads(f.readline() or "{}")
+        e = json.loads(f.readline() or "{}")
+    return e.get("resource", {}).get("process.working_directory") or e.get("run", {}).get("cwd", "")
 
 
 repo = os.path.normcase(os.path.join(run, "repo"))
 since = os.path.getmtime(os.path.join(run, "config.yaml")) - 5
 cands = [p for p in glob.glob(os.path.join(tdir, "*.jsonl")) if os.path.getmtime(p) >= since]
 trace = next((p for p in cands
-              if os.path.normcase(first(p).get("run", {}).get("cwd", "")) == repo), None)
+              if os.path.normcase(cwd(p)) == repo), None)
 if not trace:
     sys.exit("no trace for " + run)
 
-ev = [json.loads(l) for l in open(trace, encoding="utf-8") if l.strip()]
+ev = list(lines(trace))
+
+
 def T(e):
-    s = e["time"]
-    head, tz = s[:-6], s[-6:]
-    if "." in head:
-        a, frac = head.split(".")
-        head = a + "." + frac[:6].ljust(6, "0")
-    return datetime.fromisoformat(head + tz).timestamp()
+    return ts(e["time"])
+
+
 t0, tend = T(ev[0]), T(ev[-1])
 
 steps = []  # (start, end, kind, label)

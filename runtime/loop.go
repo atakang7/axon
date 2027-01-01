@@ -20,6 +20,19 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 	if userInput == "" {
 		return StepResult{}, fmt.Errorf("agent: empty input")
 	}
+	if a.tracer == nil {
+		return a.step(ctx, userInput, images)
+	}
+	ctx, span := a.tracer.startTurn(ctx, userInput)
+	res, err := a.step(ctx, userInput, images)
+	if res.Assistant != "" {
+		span.set("gen_ai.output.messages", []any{otelMessage(Msg{Role: "assistant", Content: res.Assistant})})
+	}
+	span.end(err)
+	return res, err
+}
+
+func (a *Agent) step(ctx context.Context, userInput string, images []string) (StepResult, error) {
 	a.resetFocus()
 	if _, err := a.fire(ctx, MomentEvent{Moment: momentRequestArrived, Input: userInput}); err != nil {
 		return StepResult{}, err

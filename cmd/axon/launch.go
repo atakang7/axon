@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/atakang7/axon/v2/coding/config"
-	"github.com/atakang7/axon/v2/coding/ui"
 	_ "github.com/atakang7/axon/v2/plug/clickhouse"
 	_ "github.com/atakang7/axon/v2/plug/files"
 	_ "github.com/atakang7/axon/v2/plug/openrouter"
@@ -79,8 +78,7 @@ func printHelp() {
 }
 
 // launch is what every mode starts an agent from: the resolved configuration,
-// the agent manifest, the models built from it, and the trace they are
-// recorded in.
+// the agent manifest and the models built from it.
 type launch struct {
 	cfg      config.Config
 	settings axon.Settings
@@ -88,12 +86,11 @@ type launch struct {
 	isCoder  bool
 	model    axon.Model
 	side     sideModels
-	trace    *ui.TraceLog
 	fresh    bool // the run starts a new session
 }
 
 // prepare resolves configuration, saved choices and the command line into a
-// launch. The caller closes its trace.
+// launch.
 func prepare(o options) (launch, error) {
 	cfg, settings, manifest, isCoder, err := resolveConfig(o)
 	if err != nil {
@@ -110,42 +107,11 @@ func prepare(o options) (launch, error) {
 		fmt.Fprintf(os.Stderr, "axon: %s\n", w)
 	}
 
-	trace := openTrace()
-	// Tapping the models here, at the one place they are resolved, is what
-	// puts the actual prompts in the trace. The side models are tapped too:
-	// what a checkpoint kept and what the explorer read are as worth auditing
-	// as the agent's own requests.
-	side, err := resolveSideModels(cfg, settings, trace)
+	side, err := resolveSideModels(cfg, settings)
 	if err != nil {
-		trace.Close()
 		return launch{}, err
 	}
-	cwd, _ := os.Getwd()
-	trace.Describe(ui.RunInfo{
-		Version:          version,
-		Provider:         cfg.Provider,
-		Model:            cfg.ModelName,
-		PrunerProvider:   cfg.Pruner.Provider,
-		PrunerModel:      cfg.Pruner.Model,
-		ExplorerProvider: cfg.Explorer.Provider,
-		ExplorerModel:    cfg.Explorer.Model,
-		Cwd:              cwd,
-	})
-	return launch{cfg: cfg, settings: settings, manifest: manifest, isCoder: isCoder, model: trace.Wiretap("main", model), side: side, trace: trace}, nil
-}
-
-// openTrace starts the trace log: an unfiltered event sink alongside whichever
-// renderer the mode picks. It never fails the run: a broken cache dir means no
-// trace, not no axon.
-func openTrace() *ui.TraceLog {
-	trace, err := ui.NewTraceLog(ui.DefaultTracePath())
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "axon: trace log disabled: %v\n", err)
-	}
-	if path := trace.Path(); path != "" {
-		fmt.Fprintf(os.Stderr, "axon: trace: %s\n", path)
-	}
-	return trace
+	return launch{cfg: cfg, settings: settings, manifest: manifest, isCoder: isCoder, model: model, side: side}, nil
 }
 
 // loadLaunchManifest selects the agent manifest for this invocation:

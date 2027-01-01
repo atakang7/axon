@@ -37,7 +37,7 @@ func runInteractive(l launch) (runErr error) {
 	// Unbounded: a human is watching, and Ctrl-C ends a turn that has lost
 	// its way. See maxIterationsOnce for why -prompt is not given the same
 	// freedom.
-	agent, err := newAgent(l, fanOut(bridge.Emit, l.trace.Emit), 0)
+	agent, err := newAgent(l, bridge.Emit, 0)
 	if err != nil {
 		return err
 	}
@@ -60,7 +60,7 @@ func runInteractive(l launch) (runErr error) {
 		go watchReleases(ctx, ticker.C, bridge.Notice, installUpdate)
 	}
 
-	s := &uiSession{agent: agent, cfg: l.cfg, settings: l.settings, trace: l.trace}
+	s := &uiSession{agent: agent, cfg: l.cfg, settings: l.settings}
 	return runUI(ctx, bridge, s.options(ctx, bridge))
 }
 
@@ -89,7 +89,6 @@ type uiSession struct {
 	agent    *axon.Agent
 	cfg      config.Config
 	settings axon.Settings
-	trace    *ui.TraceLog
 }
 
 func (s *uiSession) options(ctx context.Context, bridge *ui.Bridge) ui.Options {
@@ -277,7 +276,7 @@ func (s *uiSession) rebuildModel(next axon.Settings) (axon.Settings, error) {
 	if err != nil {
 		return next, err
 	}
-	s.agent.SetModel(s.trace.Wiretap("main", client))
+	s.agent.SetModel(client)
 	s.settings = routed
 	return routed, nil
 }

@@ -180,7 +180,7 @@ func TestRunTraceDisabledWhenCacheUnwritable(t *testing.T) {
 	}
 	e.writeFile(t, cache, "")
 	_, stderr, err := runArgs(t, "-prompt", "hi")
-	if err != nil || !strings.Contains(stderr, "trace log disabled") {
+	if err != nil || !strings.Contains(stderr, "nothing is traced") {
 		t.Errorf("stderr = %q, err = %v", stderr, err)
 	}
 }

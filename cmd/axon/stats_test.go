@@ -7,11 +7,9 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	axon "github.com/atakang7/axon/v2/runtime"
 )
 
-// writeTrace writes a JSONL trace file the way ui.TraceLog does, in dir, and
+// writeTrace writes a JSONL trace file the way axon did before spans, in dir, and
 // returns its path.
 func writeTrace(t *testing.T, dir, name string, lines ...string) string {
 	t.Helper()
@@ -44,9 +42,9 @@ func TestStatsHumanOutput(t *testing.T) {
 	start := time.Now().Add(-time.Minute)
 	path := writeTrace(t, t.TempDir(), "trace.jsonl", sampleTraceLines(start)...)
 
-	summary, err := axon.SummarizeTraceFile(path)
+	summary, err := summarizeTrace(path)
 	if err != nil {
-		t.Fatalf("SummarizeTraceFile: %v", err)
+		t.Fatalf("summarizeTrace: %v", err)
 	}
 	out := renderStats(summary, path)
 	for _, want := range []string{
@@ -86,9 +84,9 @@ func TestStatsJSONOutput(t *testing.T) {
 	start := time.Now().Add(-time.Minute)
 	path := writeTrace(t, t.TempDir(), "trace.jsonl", sampleTraceLines(start)...)
 
-	summary, err := axon.SummarizeTraceFile(path)
+	summary, err := summarizeTrace(path)
 	if err != nil {
-		t.Fatalf("SummarizeTraceFile: %v", err)
+		t.Fatalf("summarizeTrace: %v", err)
 	}
 	var buf strings.Builder
 	if err := json.NewEncoder(&buf).Encode(summary); err != nil {
@@ -145,9 +143,9 @@ func TestStatsNewestFileSelection(t *testing.T) {
 		t.Fatalf("newestJSONL = %q, want %q", got, newest)
 	}
 
-	summary, err := axon.SummarizeTraceFile(got)
+	summary, err := summarizeTrace(got)
 	if err != nil {
-		t.Fatalf("SummarizeTraceFile: %v", err)
+		t.Fatalf("summarizeTrace: %v", err)
 	}
 	if summary.TotalCost != 0.05 {
 		t.Fatalf("TotalCost = %v, want 0.05 from the newest trace", summary.TotalCost)
@@ -160,9 +158,9 @@ func TestStatsNoTraceFound(t *testing.T) {
 	if got := newestJSONL(t.TempDir()); got != "" {
 		t.Fatalf("newestJSONL on empty dir = %q, want empty", got)
 	}
-	_, err := axon.SummarizeTraceFile(filepath.Join(t.TempDir(), "missing.jsonl"))
+	_, err := summarizeTrace(filepath.Join(t.TempDir(), "missing.jsonl"))
 	if err == nil {
-		t.Fatal("SummarizeTraceFile on missing file: want error")
+		t.Fatal("summarizeTrace on missing file: want error")
 	}
 }
 
@@ -172,7 +170,7 @@ func TestStatsUnreadableTraceFile(t *testing.T) {
 	if err := os.WriteFile(path, []byte("this is not json at all\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_, err := axon.SummarizeTraceFile(path)
+	_, err := summarizeTrace(path)
 	if err == nil || !strings.Contains(err.Error(), "no valid trace events") {
 		t.Fatalf("want zero-valid-events error, got %v", err)
 	}

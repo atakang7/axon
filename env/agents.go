@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -179,8 +180,10 @@ func (d *Daemon) handleAgentSpawn(w http.ResponseWriter, r *http.Request) {
 	}
 	cmd := exec.Command(exe, args...)
 	cmd.Dir = dir
+	// Its work is not part of the job that once started this daemon.
+	cmd.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, "TRACEPARENT=") })
 	if m := strings.TrimSpace(req.Model); m != "" && !strings.EqualFold(m, "default") && !strings.EqualFold(m, "auto") && !strings.EqualFold(m, "none") {
-		cmd.Env = append(os.Environ(), "AXON_MODEL="+m)
+		cmd.Env = append(cmd.Env, "AXON_MODEL="+m)
 	}
 	if err := cmd.Start(); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)

@@ -74,6 +74,15 @@ type ManifestTool struct {
 type ManifestStorage struct {
 	Sessions ManifestSessionStorage
 	Memory   ManifestMemoryStorage
+	Traces   ManifestTraceStorage
+}
+
+// ManifestTraceStorage selects where what the agent did is kept (default:
+// nowhere), and for how long (0: until someone says otherwise).
+type ManifestTraceStorage struct {
+	Use     string
+	UseLine int
+	Keep    time.Duration
 }
 
 // ManifestMemoryStorage selects where the memory tool keeps what it knows
@@ -125,7 +134,9 @@ type ManifestOptions struct {
 	Pruner     Model
 	Explorers  []Model
 	TitleModel Model
-	Session    *Session
+	// Version is the host's, for the traces.
+	Version string
+	Session *Session
 	// Fresh says the saved session will not be gone on with.
 	Fresh         bool
 	Cwd           string
@@ -383,6 +394,12 @@ func ValidateManifest(m *Manifest, opts ManifestOptions) error {
 		}
 	}
 
+	if use := m.Storage.Traces.Use; use != "" {
+		if _, ok := tracePlug(use); !ok {
+			return manifestErr(src, m.Storage.Traces.UseLine, "unknown traces plug %q (expected one of: %s)", use, tracePlugNames())
+		}
+	}
+
 	// Validate every listed tool (including tools marked off, so typos never hide).
 	for _, t := range m.Tools {
 		knownBuiltin := isBuiltinCapability(t.Name)
@@ -463,11 +480,7 @@ func NewFromManifest(m *Manifest, opts ManifestOptions) (*Agent, error) {
 	if sess == nil {
 		sess = NewMemorySession()
 		if open, ok := sessionPlug(m.Storage.Sessions.Use); ok {
-			store, name, err := open(SessionOpen{Settings: settings.WithDefaults(), Fresh: opts.Fresh, Tell: func(text string) {
-				if opts.OnEvent != nil {
-					opts.OnEvent(context.Background(), Event{Kind: KindInfo, Time: time.Now(), Text: text})
-				}
-			}})
+			store, name, err := open(SessionOpen{Settings: settings.WithDefaults(), Fresh: opts.Fresh, Tell: opts.tell})
 			if err != nil {
 				return nil, err
 			}
@@ -509,7 +522,15 @@ func NewFromManifest(m *Manifest, opts ManifestOptions) (*Agent, error) {
 	nudges := append([]Nudge(nil), m.Nudges...)
 	nudges = append(nudges, opts.ExtraNudges...)
 
-	return New(Config{
+	// Traces that can't be kept cost the traces, not the run.
+	traces, err := m.OpenTraces(settings, opts.tell)
+	if err != nil {
+		opts.tell("nothing is traced: " + err.Error())
+	}
+	a, err := New(Config{
+		Name:          m.Name,
+		Version:       opts.Version,
+		Traces:        traces,
 		Model:         model,
 		SystemPrompt:  m.Instructions,
 		Builtins:      builtins,
@@ -527,6 +548,17 @@ func NewFromManifest(m *Manifest, opts ManifestOptions) (*Agent, error) {
 		MaxIterations: maxIter,
 		ResultNote:    opts.ResultNote,
 	})
+	if err != nil && traces != nil {
+		_ = traces.Close()
+	}
+	return a, err
+}
+
+// tell shows the user one line.
+func (o ManifestOptions) tell(text string) {
+	if o.OnEvent != nil {
+		o.OnEvent(context.Background(), Event{Kind: KindInfo, Time: time.Now(), Text: text})
+	}
 }
 
 func applyManifestToSettings(settings *Settings, m *Manifest) {
@@ -1243,6 +1275,12 @@ func parseManifestStorage(source string, n *yaml.Node) (ManifestStorage, error) 
 				return ManifestStorage{}, err
 			}
 			st.Memory = ManifestMemoryStorage{Use: use, UseLine: line}
+		case "traces":
+			traces, err := parseTraceStorage(source, v)
+			if err != nil {
+				return ManifestStorage{}, err
+			}
+			st.Traces = traces
 		default:
 			return ManifestStorage{}, manifestErr(source, k.Line, "unknown storage field %q", k.Value)
 		}
@@ -1269,6 +1307,43 @@ func parseMemoryStorage(source string, n *yaml.Node) (use string, line int, err 
 	}
 	use, err = decodeStringNode(source, "storage.memory", n)
 	return strings.TrimSpace(use), n.Line, err
+}
+
+// parseTraceStorage reads storage.traces: <plug>, or {use: <plug>, keep: 30d}.
+func parseTraceStorage(source string, n *yaml.Node) (t ManifestTraceStorage, err error) {
+	t.UseLine = n.Line
+	if n.Tag == "!!null" {
+		return t, nil
+	}
+	if n.Kind != yaml.MappingNode {
+		t.Use, err = decodeStringNode(source, "storage.traces", n)
+		t.Use = strings.TrimSpace(t.Use)
+		return t, err
+	}
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		k, v := n.Content[i], n.Content[i+1]
+		text, err := decodeStringNode(source, "storage.traces."+k.Value, v)
+		if err != nil {
+			return t, err
+		}
+		text = strings.TrimSpace(text)
+		switch k.Value {
+		case "use":
+			t.Use, t.UseLine = text, v.Line
+		case "keep":
+			if text == "forever" {
+				continue
+			}
+			days, err := strconv.Atoi(strings.TrimSuffix(text, "d"))
+			if err != nil || days < 1 || !strings.HasSuffix(text, "d") {
+				return t, manifestErr(source, v.Line, "storage.traces.keep must be forever or a number of days like 30d, not %q", text)
+			}
+			t.Keep = time.Duration(days) * 24 * time.Hour
+		default:
+			return t, manifestErr(source, k.Line, "unknown storage.traces field %q", k.Value)
+		}
+	}
+	return t, nil
 }
 
 func parseManifestSessionStorage(source string, n *yaml.Node) (ManifestSessionStorage, error) {

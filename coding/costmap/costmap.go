@@ -1,6 +1,6 @@
 // Package costmap turns a saved Axon trace JSONL into a cost-and-time
 // breakdown, so the question "where did the money and the minutes go" has a
-// saved-data answer. It reads only what TraceLog already writes: usage lines
+// saved-data answer. It reads only what an agent's trace already holds: usage lines
 // carry cost, wire_reply lines carry model latency and role, tool_call and
 // tool_result lines carry the work that caused both.
 //
@@ -22,6 +22,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/atakang7/axon/v2/internal/tracefile"
 )
 
 // Run is one parsed trace: everything the run did, grouped by turn.
@@ -145,10 +147,10 @@ type traceLine struct {
 
 const apiCallKind = "api_call"
 
-// Parse reads one trace JSONL. A malformed row is skipped, not fatal: one
+// Parse reads one trace file. A malformed row is skipped, not fatal: one
 // torn line must not cost the whole session's answer.
 func Parse(path string) (*Run, error) {
-	f, err := os.Open(path)
+	f, err := tracefile.Open(path)
 	if err != nil {
 		return nil, err
 	}
@@ -517,8 +519,8 @@ func markHeavies(run *Run) {
 	}
 }
 
-// DefaultPath returns the newest trace under the OS cache dir, the same place
-// ui.DefaultTracePath writes. Empty when no trace exists yet.
+// DefaultPath returns the newest trace under the OS cache dir, where agents
+// keep them. Empty when no trace exists yet.
 func DefaultPath() string {
 	dir, err := os.UserCacheDir()
 	if err != nil {

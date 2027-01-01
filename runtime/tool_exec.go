@@ -125,7 +125,7 @@ func ExecTool(ws Workspace, shells *BackgroundShells, lim Limits) Tool {
 			}
 
 			if p.RunInBackground {
-				sh, err := shells.start(p.Command, resolvedDir)
+				sh, err := shells.start(p.Command, resolvedDir, Traceparent(ctx))
 				if err != nil {
 					return "", err
 				}
@@ -177,6 +177,7 @@ func runForeground(ctx context.Context, p *execInput, resolvedDir string, output
 	if resolvedDir != "" {
 		cmd.Dir = resolvedDir
 	}
+	continueTrace(cmd, Traceparent(ctx))
 	if dn, err := os.Open(os.DevNull); err == nil {
 		cmd.Stdin = dn
 		defer dn.Close()

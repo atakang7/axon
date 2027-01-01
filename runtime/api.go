@@ -38,6 +38,13 @@ var (
 type Config struct {
 	Model Model
 
+	// Name and Version say who the agent is in its traces.
+	Name, Version string
+
+	// Traces, when set, gets a span for every turn, model call and tool call.
+	// It is closed with the agent.
+	Traces TraceStore
+
 	SystemPrompt string
 
 	Tools []Tool

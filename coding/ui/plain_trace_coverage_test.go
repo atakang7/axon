@@ -7,10 +7,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
-	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -67,63 +65,6 @@ func TestPlainRendersEveryKind(t *testing.T) {
 		t.Error("cardKey")
 	}
 	p.line("") // empty block prints nothing
-}
-
-func TestTraceLogConstructionAndPaths(t *testing.T) {
-	if tr, err := NewTraceLog(""); tr != nil || err != nil {
-		t.Fatalf("empty path = %v, %v", tr, err)
-	}
-
-	// A parent that is a file cannot be created as a directory.
-	blocker := filepath.Join(t.TempDir(), "file")
-	if err := os.WriteFile(blocker, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := NewTraceLog(filepath.Join(blocker, "sub", "t.jsonl")); err == nil {
-		t.Error("mkdir under a file must fail")
-	}
-	// A path that is a directory cannot be opened for writing.
-	if _, err := NewTraceLog(t.TempDir()); err == nil {
-		t.Error("opening a directory must fail")
-	}
-
-	if p := DefaultTracePath(); !strings.Contains(p, filepath.Join("axon", "trace")) || !strings.HasSuffix(p, ".jsonl") {
-		t.Errorf("DefaultTracePath = %q", p)
-	}
-	if runtime.GOOS == "windows" {
-		t.Setenv("LocalAppData", "")
-	} else {
-		t.Setenv("XDG_CACHE_HOME", "")
-		t.Setenv("HOME", "")
-	}
-	if p := DefaultTracePath(); p != "" {
-		t.Errorf("DefaultTracePath without a cache dir = %q", p)
-	}
-}
-
-func TestTraceEmitRecordsEveryPayload(t *testing.T) {
-	trace, path := newTestTrace(t)
-	if trace.Path() != path {
-		t.Fatalf("Path = %q", trace.Path())
-	}
-	trace.Emit(context.Background(), axon.Event{
-		Kind:    axon.KindToolError,
-		Time:    time.Now(),
-		Err:     errors.New("e"),
-		Tool:    &axon.ToolEvent{ID: "1", Name: "n"},
-		Prune:   &axon.PruneInfo{Before: 2, After: 1},
-		Session: &axon.SessionInfo{ID: "s"},
-	})
-	trace.Close()
-	lines := readTrace(t, path)
-	if len(lines) != 1 {
-		t.Fatalf("lines = %d", len(lines))
-	}
-	for _, key := range []string{"err", "tool", "prune", "session"} {
-		if _, ok := lines[0][key]; !ok {
-			t.Errorf("trace line missing %q: %v", key, lines[0])
-		}
-	}
 }
 
 func TestRemainingClosures(t *testing.T) {

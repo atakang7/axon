@@ -73,3 +73,5 @@ storage:
     use: clickhouse # a file here and a copy there; the address is the records setting
   memory:
     use: clickhouse # one memory for every machine
+  traces:
+    use: clickhouse # every step, in a file here for 14 days and there for good

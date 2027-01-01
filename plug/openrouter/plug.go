@@ -212,8 +212,9 @@ type routedModel struct {
 	router *CostRouter
 }
 
-func (m *routedModel) Model() string       { return m.inner.Model() }
-func (m *routedModel) AcceptsImages() bool { return m.inner.AcceptsImages() }
+func (m *routedModel) Model() string        { return m.inner.Model() }
+func (m *routedModel) ProviderName() string { return m.inner.ProviderName() }
+func (m *routedModel) AcceptsImages() bool  { return m.inner.AcceptsImages() }
 
 func (m *routedModel) Complete(ctx context.Context, req axon.Request) (*axon.Msg, error) {
 	if tokens, err := axon.EstimateRequestTokens(m.inner.Model(), req); err == nil {

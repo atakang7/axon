@@ -282,7 +282,7 @@ func (b *editorBridge) sideModel(role string, provider, model string) (axon.Mode
 	if err != nil {
 		return nil, err
 	}
-	return b.trace.Wiretap(role, client), nil
+	return client, nil
 }
 
 // newMainClient builds the bridge's main model client; a variable so tests
@@ -300,7 +300,7 @@ func (b *editorBridge) useModel(provider, model string) error {
 	if err != nil {
 		return err
 	}
-	b.agent.SetModel(b.trace.Wiretap("main", client))
+	b.agent.SetModel(client)
 	b.settings, b.route = settings, route
 	b.cfg.Provider, b.cfg.ModelName = provider, model
 	return nil

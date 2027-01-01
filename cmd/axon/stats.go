@@ -10,12 +10,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/atakang7/axon/v2/internal/tracefile"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
 
 // statsCmd is `axon stats [-json] [trace.jsonl]`: the terminal answer to "how
 // much did the last run cost, in money, tokens and wall time, and which tools
-// were slow". Like costmapCmd it reads only what TraceLog already wrote — no
+// were slow". Like costmapCmd it reads only what the trace already holds — no
 // new state, no config, no network — and never invents numbers.
 func statsCmd(args []string) error {
 	fs := flag.NewFlagSet("stats", flag.ContinueOnError)
@@ -37,7 +38,7 @@ func statsCmd(args []string) error {
 		}
 	}
 
-	s, err := axon.SummarizeTraceFile(path)
+	s, err := summarizeTrace(path)
 	if err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}
@@ -53,8 +54,17 @@ func statsCmd(args []string) error {
 	return nil
 }
 
+func summarizeTrace(path string) (*axon.TraceSummary, error) {
+	f, err := tracefile.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return axon.SummarizeTrace(f)
+}
+
 // statsDefaultPath returns the newest .jsonl trace under the OS cache dir,
-// the same place ui.DefaultTracePath writes. Empty when no trace exists yet.
+// where agents keep them. Empty when no trace exists yet.
 func statsDefaultPath() string {
 	dir, err := os.UserCacheDir()
 	if err != nil {

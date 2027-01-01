@@ -14,7 +14,7 @@ import (
 )
 
 // cacheVersion changes whenever parsing changes, so stale results are redone.
-const cacheVersion = 2
+const cacheVersion = 3
 
 type cacheEntry struct {
 	Size  int64 `json:"size"`
@@ -27,7 +27,7 @@ type cacheFile struct {
 	Files   map[string]*cacheEntry `json:"files"`
 }
 
-// DefaultDir is where TraceLog writes traces.
+// DefaultDir is where agents keep their traces.
 func DefaultDir() string {
 	dir, err := os.UserCacheDir()
 	if err != nil {

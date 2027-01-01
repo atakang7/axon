@@ -45,13 +45,15 @@ func New(cfg Config) (*Agent, error) {
 	}
 	cfg.Tools = append(cfg.Tools, found...)
 
+	tracer := newTracer(cfg, settings, sess)
 	a := &Agent{
+		tracer:        tracer,
 		memory:        memoryTrack{project: filepath.Base(sess.Cwd)},
-		model:         cfg.Model,
+		model:         tracer.model(roleMain, cfg.Model),
 		session:       sess,
 		shells:        shells,
 		limits:        limits,
-		prunerModel:   cfg.Pruner,
+		prunerModel:   tracer.model(rolePruner, cfg.Pruner),
 		onEvent:       cfg.OnEvent,
 		onActivity:    cfg.OnActivity,
 		systemPrompt:  cfg.SystemPrompt,
@@ -59,13 +61,13 @@ func New(cfg Config) (*Agent, error) {
 		nudges:        append([]Nudge(nil), cfg.Nudges...),
 		mcpClients:    mcpClients,
 		settings:      settings,
-		titleModel:    cfg.TitleModel,
+		titleModel:    tracer.model(roleTitle, cfg.TitleModel),
 		maxIterations: cfg.MaxIterations,
 		resultNote:    cfg.ResultNote,
 	}
 	for _, m := range append([]Model{cfg.Explorer}, cfg.Explorers...) {
 		if m != nil {
-			a.explorers = append(a.explorers, m)
+			a.explorers = append(a.explorers, tracer.model(roleExplorer, m))
 		}
 	}
 	if err := a.openMemory(); err != nil {
@@ -372,6 +374,9 @@ func (a *Agent) Close() error {
 	a.shells.KillAll()
 	for _, c := range a.mcpClients {
 		c.Close()
+	}
+	if a.tracer != nil {
+		_ = a.tracer.store.Close()
 	}
 	if store, ok := a.session.store.(io.Closer); ok {
 		return store.Close()

@@ -20,7 +20,7 @@ var timemapHTML string
 
 // timemapCmd is `axon timemap [-days N] [-o file] [-no-open] [-json] [dir]`:
 // a heatmap of where active time and tokens went across past runs, built
-// only from the traces TraceLog already wrote.
+// only from the traces agents already keep.
 func timemapCmd(args []string) error {
 	fs := flag.NewFlagSet("timemap", flag.ContinueOnError)
 	days := fs.Int("days", 30, "include traces modified in the last N days (0 = all)")

@@ -105,6 +105,8 @@ type Agent struct {
 	// nil means deriveTitle's truncation is used instead.
 	titleModel Model
 
+	tracer *tracer // nil when nothing is traced
+
 	// Config.MaxIterations; zero means the loop is unbounded.
 	maxIterations int
 
@@ -121,14 +123,14 @@ type Agent struct {
 
 // SetModel changes the model this agent talks to.
 func (a *Agent) SetModel(m Model) {
-	a.model = m
+	a.model = a.tracer.model(roleMain, m)
 	a.noteActivity()
 }
 
 // SetPrunerModel changes the model that decides checkpoints. nil hands the
 // decision back to the main model.
 func (a *Agent) SetPrunerModel(m Model) {
-	a.prunerModel = m
+	a.prunerModel = a.tracer.model(rolePruner, m)
 }
 
 // SetPruneMode changes when checkpoints fire, mid-session. An invalid mode is
@@ -170,7 +172,7 @@ func (a *Agent) SetExplorerModels(models ...Model) {
 	a.explorers = nil
 	for _, m := range models {
 		if m != nil {
-			a.explorers = append(a.explorers, m)
+			a.explorers = append(a.explorers, a.tracer.model(roleExplorer, m))
 		}
 	}
 	a.rebindTools()

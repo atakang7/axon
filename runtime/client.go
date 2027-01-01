@@ -166,6 +166,9 @@ func (c *Client) Model() string {
 	return c.cfg.Provider.Model
 }
 
+// ProviderName reports whose API this client talks to.
+func (c *Client) ProviderName() string { return c.cfg.Provider.Name }
+
 // BaseURL returns the normalized API root (including /v1).
 func (c *Client) BaseURL() string {
 	return c.baseURL

@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/coding/config"
-	"github.com/atakang7/axon/v2/coding/ui"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
 
@@ -58,7 +57,7 @@ type bridgeTest struct {
 	id   int
 }
 
-func startBridge(t *testing.T, cfg config.Config, settings axon.Settings, side sideModels, trace *ui.TraceLog) *bridgeTest {
+func startBridge(t *testing.T, cfg config.Config, settings axon.Settings, side sideModels) *bridgeTest {
 	t.Helper()
 	model, err := settings.NewClient(cfg.Provider, cfg.ModelName)
 	if err != nil {
@@ -68,7 +67,7 @@ func startBridge(t *testing.T, cfg config.Config, settings axon.Settings, side s
 	outR, outW := io.Pipe()
 	b := &bridgeTest{t: t, in: inW, msgs: make(chan map[string]any, 1024), done: make(chan error, 1)}
 	go func() {
-		b.done <- runEditorBridgeWithIO(inR, outW, launch{cfg: cfg, settings: settings, model: model, side: side, trace: trace})
+		b.done <- runEditorBridgeWithIO(inR, outW, launch{cfg: cfg, settings: settings, model: model, side: side})
 		_ = outW.Close()
 	}()
 	go func() {
@@ -164,11 +163,6 @@ func TestEditorBridgeCommands(t *testing.T) {
 	e := newCLIEnv(t)
 	fakeOpenRouter(t)
 	cfg, settings := bridgeSettings(t, e)
-	trace, err := ui.NewTraceLog(filepath.Join(e.root, "trace.jsonl"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer trace.Close()
 
 	// The first turn writes a file and a plan, then answers.
 	target := filepath.Join(e.work, "a.txt")
@@ -189,7 +183,7 @@ func TestEditorBridgeCommands(t *testing.T) {
 		}
 		return []string{textChunk("done"), usageChunk(5, 5)}
 	}
-	b := startBridge(t, cfg, settings, sideModels{}, trace)
+	b := startBridge(t, cfg, settings, sideModels{})
 
 	b.fails(map[string]any{"type": "step"}, "A prompt is required")
 	b.fails(map[string]any{"type": "step", "text": "x", "images": []string{filepath.Join(e.root, "missing.png")}}, "")
@@ -289,7 +283,7 @@ func TestEditorBridgeRejectsCommandsWhileBusyAndCancels(t *testing.T) {
 		}
 	})
 	t.Cleanup(func() { close(release) })
-	b := startBridge(t, cfg, settings, sideModels{}, nil)
+	b := startBridge(t, cfg, settings, sideModels{})
 	b.ok(map[string]any{"type": "step", "text": "go"})
 	b.fails(map[string]any{"type": "get_state"}, "Stop the active turn")
 	b.ok(map[string]any{"type": "cancel"})
@@ -313,7 +307,7 @@ func TestEditorBridgeReportsFailedTurnsAndCatalogErrors(t *testing.T) {
 	e.llm.srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "nope", http.StatusBadRequest)
 	})
-	b := startBridge(t, cfg, settings, sideModels{}, nil)
+	b := startBridge(t, cfg, settings, sideModels{})
 	b.ok(map[string]any{"type": "step", "text": "go"})
 	if m := b.until("turn_complete"); m["ok"] != false || m["error"] == nil {
 		t.Errorf("failed turn = %v", m)
@@ -396,7 +390,7 @@ func TestEditorBridgePlugButtonReachesRequestAndLegacyPrefsLoad(t *testing.T) {
 		return []string{textChunk("ok"), usageChunk(5, 5)}
 	}
 
-	b := startBridge(t, cfg, s, sideModels{}, nil)
+	b := startBridge(t, cfg, s, sideModels{})
 	st := b.ok(map[string]any{"type": "get_state"})["state"].(map[string]any)
 	ctrls, _ := st["model_controls"].([]any)
 	if len(ctrls) != 1 || ctrls[0].(map[string]any)["key"] != "magic_turbo" {

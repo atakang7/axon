@@ -23,7 +23,7 @@ func TestEditorBridgeRollsBackAFailedModelSwitch(t *testing.T) {
 	e := newCLIEnv(t)
 	fakeOpenRouter(t)
 	cfg, settings := bridgeSettings(t, e)
-	b := startBridge(t, cfg, settings, sideModels{}, nil)
+	b := startBridge(t, cfg, settings, sideModels{})
 	b.ok(map[string]any{"type": "set_reasoning_effort", "reasoning_effort": "low"})
 
 	old := newMainClient
@@ -254,7 +254,7 @@ func TestSmallLeftovers(t *testing.T) {
 	}
 
 	// side models: an explorer on an unknown provider.
-	if _, err := resolveSideModels(config.Config{Provider: "fake", Explorer: config.ExplorerRef{Provider: "ghost", Model: "x"}}, axon.Settings{}, nil); err == nil || !strings.Contains(err.Error(), "explorer x") {
+	if _, err := resolveSideModels(config.Config{Provider: "fake", Explorer: config.ExplorerRef{Provider: "ghost", Model: "x"}}, axon.Settings{}); err == nil || !strings.Contains(err.Error(), "explorer x") {
 		t.Errorf("explorer error = %v", err)
 	}
 

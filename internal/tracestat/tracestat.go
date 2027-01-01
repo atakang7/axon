@@ -1,5 +1,5 @@
 // Package tracestat answers "what did that trace actually cost and do" from
-// the JSONL lines ui.TraceLog writes: usage lines carry the token and cost
+// the JSONL lines tracefile.Open gives: usage lines carry the token and cost
 // accounting, tool_call and tool_result/tool_error lines carry the work,
 // session and run lines carry the identity of the run.
 //
@@ -18,7 +18,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"os"
 	"time"
 )
 
@@ -256,7 +255,7 @@ func (t *tally) summary() *TraceSummary {
 }
 
 // summaryKinds is the set of kinds a trace line may legitimately carry, the
-// names ui.TraceLog writes. Anything else ("kind":null, an unknown kind) is
+// names tracefile.Open gives. Anything else ("kind":null, an unknown kind) is
 // not an event: it is skipped, so a file of noise still errors as
 // zero-valid-events instead of inventing a summary.
 var summaryKinds = map[string]bool{
@@ -316,14 +315,4 @@ func sortSlow(calls []SlowCall) {
 			calls[j], calls[j-1] = calls[j-1], calls[j]
 		}
 	}
-}
-
-// SummarizeTraceFile summarizes a trace JSONL file from disk.
-func SummarizeTraceFile(path string) (*TraceSummary, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	return SummarizeTrace(f)
 }
