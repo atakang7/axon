@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -21,8 +22,17 @@ import (
 type HTTPClient struct {
 	BaseURL string
 	HTTP    *http.Client // carries the caller's key
+	Machine string       // the machine the daemon at BaseURL passes it on to; empty is its own
 
 	seq atomic.Int64
+}
+
+func (c *HTTPClient) url() string {
+	u := strings.TrimRight(c.BaseURL, "/") + ACPPath
+	if c.Machine != "" {
+		u += "?machine=" + url.QueryEscape(c.Machine)
+	}
+	return u
 }
 
 func (c *HTTPClient) client() *http.Client {
@@ -51,7 +61,7 @@ func (c *HTTPClient) call(ctx context.Context, method string, params, out any) e
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(c.BaseURL, "/")+ACPPath, bytes.NewReader(payload))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.url(), bytes.NewReader(payload))
 	if err != nil {
 		return err
 	}
@@ -163,7 +173,7 @@ func (c *HTTPClient) Stop(ctx context.Context, agentID string) error {
 }
 
 func (c *HTTPClient) Subscribe(ctx context.Context) (<-chan FleetEvent, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(c.BaseURL, "/")+ACPPath, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.url(), nil)
 	if err != nil {
 		return nil, err
 	}

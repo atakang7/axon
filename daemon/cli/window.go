@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"time"
 
 	"github.com/atakang7/axon/v2/daemon/client"
@@ -39,13 +40,20 @@ func Window(ctx context.Context, ask client.WindowAsk) (io.ReadWriteCloser, erro
 }
 
 // Bridge is a window program's stdin and stdout, carried to an agent the
-// daemon runs: axon window.
+// daemon runs: axon window. With -to and a process id it is one that runs
+// already.
 func Bridge(args []string) error {
 	dir, err := os.Getwd()
 	if err != nil {
 		return err
 	}
-	rw, err := Window(context.Background(), client.WindowAsk{Dir: dir, Args: args, Env: os.Environ()})
+	ask := client.WindowAsk{Dir: dir, Args: args, Env: os.Environ()}
+	if len(args) == 2 && args[0] == "-to" {
+		if ask.PID, err = strconv.Atoi(args[1]); err != nil || ask.PID <= 0 {
+			return fmt.Errorf("%q is no process id", args[1])
+		}
+	}
+	rw, err := Window(context.Background(), ask)
 	if err != nil {
 		return err
 	}

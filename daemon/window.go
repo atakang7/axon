@@ -4,9 +4,11 @@ import (
 	"encoding/json"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/atakang7/axon/v2/acp"
 	"github.com/atakang7/axon/v2/daemon/client"
@@ -25,6 +27,10 @@ func (d *Daemon) handleWindow(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	if ask.PID > 0 {
+		joinAgent(w, r, ask.PID)
+		return
+	}
 	bin, err := os.Executable()
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -32,17 +38,9 @@ func (d *Daemon) handleWindow(w http.ResponseWriter, r *http.Request) {
 	}
 	open := false
 	err = acp.Carry(ask.Dir, bin, append([]string{"-acp"}, ask.Args...), windowEnv(ask.Env), func() (io.ReadWriteCloser, error) {
-		conn, buf, err := http.NewResponseController(w).Hijack()
-		if err != nil {
-			return nil, err
-		}
-		open = true
-		_, err = io.WriteString(conn, "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: "+client.WindowProtocol+"\r\n\r\n")
-		return struct {
-			io.Reader
-			io.Writer
-			io.Closer
-		}{buf, conn, conn}, err
+		rw, err := takeLine(w)
+		open = rw != nil
+		return rw, err
 	})
 	switch {
 	case err != nil && !open:
@@ -50,6 +48,49 @@ func (d *Daemon) handleWindow(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		log.Printf("axon env: an agent in %s ended: %v", ask.Dir, err)
 	}
+}
+
+// takeLine makes the request the window's line to its agent.
+func takeLine(w http.ResponseWriter) (io.ReadWriteCloser, error) {
+	conn, buf, err := http.NewResponseController(w).Hijack()
+	if err != nil {
+		return nil, err
+	}
+	_, err = io.WriteString(conn, "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: "+client.WindowProtocol+"\r\n\r\n")
+	return struct {
+		io.Reader
+		io.Writer
+		io.Closer
+	}{buf, conn, conn}, err
+}
+
+// joinAgent connects the window to an agent that already runs.
+func joinAgent(w http.ResponseWriter, r *http.Request, pid int) {
+	path, err := acp.DoorPath(pid)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	agent, err := (&net.Dialer{Timeout: 2 * time.Second}).DialContext(r.Context(), "unix", path)
+	if err != nil {
+		http.Error(w, "that agent does not run any more", http.StatusGone)
+		return
+	}
+	defer agent.Close()
+	window, err := takeLine(w)
+	if window == nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	defer window.Close()
+	if err != nil {
+		return
+	}
+	go func() {
+		_, _ = io.Copy(agent, window)
+		_ = agent.Close()
+	}()
+	_, _ = io.Copy(window, agent)
 }
 
 // windowEnv is the window's environment, except for where the daemon is: the

@@ -48,12 +48,33 @@ type rpcNotification struct {
 func Handler(cp ControlPlane) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST "+ACPPath, func(w http.ResponseWriter, r *http.Request) {
-		handleACP(w, r, cp)
+		if there, ok := planeOf(w, r, cp); ok {
+			handleACP(w, r, there)
+		}
 	})
 	mux.HandleFunc("GET "+ACPPath, func(w http.ResponseWriter, r *http.Request) {
-		streamEvents(w, r, cp)
+		if there, ok := planeOf(w, r, cp); ok {
+			streamEvents(w, r, there)
+		}
 	})
 	return mux
+}
+
+// planeOf is the machine r is about: ?machine= names one this daemon reaches,
+// so that a window never has to leave its own.
+func planeOf(w http.ResponseWriter, r *http.Request, cp ControlPlane) (ControlPlane, bool) {
+	m, ok := cp.(*Manager)
+	name := strings.TrimSpace(r.URL.Query().Get("machine"))
+	if name == "" || ok && m.isHere(name) {
+		return cp, true
+	}
+	if ok {
+		if there, found := m.ResolvePeerClient(r.Context(), name); found {
+			return there, true
+		}
+	}
+	http.Error(w, "no machine called "+name+" answers", http.StatusNotFound)
+	return nil, false
 }
 
 // OnlyReads says r asks about agents and changes none of them. It leaves the

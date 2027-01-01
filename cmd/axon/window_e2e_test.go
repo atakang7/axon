@@ -14,13 +14,20 @@ import (
 	"github.com/atakang7/axon/v2/coder/host/hosttest"
 	envcli "github.com/atakang7/axon/v2/daemon/cli"
 	"github.com/atakang7/axon/v2/daemon/client"
+	"github.com/atakang7/axon/v2/daemon/node"
+	"github.com/atakang7/axon/v2/voice/tools"
 )
 
 // windowHere opens a window on this machine's daemon; heard is all it was told.
 func windowHere(t *testing.T, dir, pids string) (a *acp.Agent, heard func() string) {
 	t.Helper()
+	return windowOn(t, client.WindowAsk{Dir: dir, Args: []string{"-watched"}, Env: append(os.Environ(), "AXON_TEST_PIDS="+pids)})
+}
+
+func windowOn(t *testing.T, ask client.WindowAsk) (a *acp.Agent, heard func() string) {
+	t.Helper()
 	ctx := context.Background()
-	rw, err := envcli.Window(ctx, client.WindowAsk{Dir: dir, Args: []string{"-watched"}, Env: append(os.Environ(), "AXON_TEST_PIDS="+pids)})
+	rw, err := envcli.Window(ctx, ask)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,5 +92,59 @@ func TestAWindowClosedMidJobLosesNothing(t *testing.T) {
 		if time.Now().After(end) {
 			t.Fatalf("the second window only heard %q", heard())
 		}
+	}
+}
+
+// Another window joins the agent that already runs, and Voice talks to it with
+// its own key. Both only know the daemon.
+func TestOtherWindowsReachARunningAgentThroughTheDaemon(t *testing.T) {
+	e := hosttest.New(t)
+	e.LLM.Script(func(int, map[string]any) []string {
+		return []string{hosttest.TextChunk("here I am"), hosttest.UsageChunk(5, 5)}
+	})
+	d := startAxonEnvAs(t, "here", e.Work)
+	t.Setenv("AXON_ENV_LISTEN", strings.TrimPrefix(d.url, "https://"))
+	t.Setenv("AXON_ENV_NAME", "here")
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	first, _ := windowHere(t, e.Work, d.pids)
+	defer first.Hangup()
+	var opened acp.Opened
+	if err := first.Call(ctx, acp.MethodNew, acp.Open{Cwd: e.Work, MCPServers: []acp.MCPServer{}}, &opened); err != nil {
+		t.Fatal(err)
+	}
+
+	voice := tools.NewSessionBridge(d.url, client.As(node.App, "voice").Client(0))
+	pid, id := 0, ""
+	for pid == 0 {
+		if ctx.Err() != nil {
+			t.Fatal("the daemon never listed the agent")
+		}
+		time.Sleep(20 * time.Millisecond)
+		for _, s := range voice.List(ctx) {
+			if s.Kind == "axon_tui" {
+				pid, id = s.PID, s.ID
+			}
+		}
+	}
+	said, err := voice.Message(ctx, id, "are you there", "")
+	if err != nil || !strings.Contains(said, "here I am") {
+		t.Fatalf("Voice heard %q, %v", said, err)
+	}
+
+	second, heard := windowOn(t, client.WindowAsk{PID: pid})
+	defer second.Hangup()
+	if err := second.Call(ctx, acp.MethodLoad, acp.Open{SessionID: opened.SessionID, Cwd: e.Work, MCPServers: []acp.MCPServer{}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := second.Call(ctx, acp.MethodPrompt, acp.Prompt{SessionID: opened.SessionID, Prompt: []acp.Block{acp.Text("and now")}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(heard(), "here I am") {
+		t.Fatalf("the second window heard %q", heard())
+	}
+	if _, err := envcli.Window(ctx, client.WindowAsk{PID: 1 << 30}); err == nil {
+		t.Fatal("a window joined an agent that is not there")
 	}
 }

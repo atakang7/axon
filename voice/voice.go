@@ -1,6 +1,7 @@
 package voice
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -52,16 +53,12 @@ func localControlClient() *control.HTTPClient {
 	return controlAt(client.LocalAddr())
 }
 
-func controlClientFor(envs []voiceEnv, machine string) (*control.HTTPClient, string) {
-	for _, e := range envs {
-		if machine != "" && strings.EqualFold(e.Name, machine) {
-			return controlAt(e.Addr), e.Name
-		}
-	}
-	if len(envs) > 0 && machine == "" {
-		return controlAt(envs[0].Addr), envs[0].Name
-	}
-	return localControlClient(), "local"
+// controlClientFor is the agents of machine, asked of this machine's daemon:
+// only daemons talk to other machines.
+func controlClientFor(machine string) (*control.HTTPClient, string) {
+	c := localControlClient()
+	c.Machine = machine
+	return c, cmp.Or(machine, "local")
 }
 
 // userName is what the voice calls the user until told otherwise:
@@ -110,25 +107,6 @@ func saveVoicePrefs(p voicePrefs) error {
 		return err
 	}
 	return atomicfile.Write(filepath.Join(datadir.Voice(), "prefs.json"), data, 0o600)
-}
-
-type voiceEnv struct {
-	Name   string
-	Addr   string
-	OS     string
-	Folder string
-	Has    []string
-}
-
-func liveEnvironments() []voiceEnv {
-	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
-	defer cancel()
-	near := (&client.Envs{Keys: voiceKeys()}).Near(ctx)
-	var out []voiceEnv
-	for _, st := range near {
-		out = append(out, voiceEnv{Name: st.Name, Addr: st.Addr, OS: st.OS, Folder: st.Folder, Has: st.Has})
-	}
-	return out
 }
 
 // voiceHub connects the voice controller to the Axon fleet on this machine and the ones it approved.

@@ -44,7 +44,7 @@ One at a time. Axon works after each, and the old way is deleted in the same mov
   answers, `axon` starts one.
 - [x] **3. VS Code is a window.** The editor starts a small bridge to the daemon, not
   an agent.
-- [ ] **4. Voice, Mobile and Desktop are windows.** No calls to an agent's socket, to
+- [x] **4. Voice, Mobile and Desktop are windows.** No calls to an agent's socket, to
   another machine or into the Hub's files.
 - [ ] **5. Agents leave the network to the daemon.** Their device tools ask their own
   daemon, and the daemon keeps the database password.
@@ -70,3 +70,4 @@ other finish.
 - Move 1: an agent's child process must not inherit `AXON_ENV_CHILD`, the daemon's own mark.
 - Move 2: a window opens the folder's one session only when it says so (an empty path); a session is resumed by its id, not its file name.
 - Move 3: the trace's place came over the agent's stderr, which a bridge does not carry; it is part of the state now.
+- Move 4: an agent that has done nothing yet was in no list, so a window could not find it; the daemon now lists every open door.

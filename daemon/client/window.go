@@ -20,8 +20,9 @@ const (
 	WindowProtocol = "axon-acp"
 )
 
-// WindowAsk is where and how the agent runs.
+// WindowAsk is where and how the agent runs, or the PID of one that already does.
 type WindowAsk struct {
+	PID  int      `json:"pid,omitempty"`
 	Dir  string   `json:"dir"`
 	Args []string `json:"args,omitempty"`
 	Env  []string `json:"env,omitempty"`

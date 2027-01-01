@@ -3,12 +3,13 @@
 package tools
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -18,7 +19,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/atakang7/axon/v2/acp"
 	"github.com/atakang7/axon/v2/internal/proctree"
 )
 
@@ -53,13 +53,12 @@ type SessionInspection struct {
 // terminals, external coding agents (Claude Code, Codex), and git repos.
 type SessionBridge struct {
 	DaemonURL    string   // e.g. http://127.0.0.1:19336
-	VoiceDir     string   // e.g. ~/.config/axon/voice
 	ProjectRoots []string // e.g. [~/projects]
 	HTTP         *http.Client
 }
 
 // NewSessionBridge constructs a bridge for this machine's live code sessions.
-func NewSessionBridge(daemonURL string, road *http.Client, voiceDir string, projectRoots ...string) *SessionBridge {
+func NewSessionBridge(daemonURL string, road *http.Client, projectRoots ...string) *SessionBridge {
 	if len(projectRoots) == 0 {
 		if home, err := os.UserHomeDir(); err == nil && home != "" {
 			projectRoots = []string{filepath.Join(home, "projects")}
@@ -67,7 +66,6 @@ func NewSessionBridge(daemonURL string, road *http.Client, voiceDir string, proj
 	}
 	return &SessionBridge{
 		DaemonURL:    strings.TrimRight(daemonURL, "/"),
-		VoiceDir:     voiceDir,
 		ProjectRoots: projectRoots,
 		HTTP:         road,
 	}
@@ -78,7 +76,6 @@ func NewSessionBridge(daemonURL string, road *http.Client, voiceDir string, proj
 func (sb *SessionBridge) List(ctx context.Context) []CodeSession {
 	l := sessionList{seen: map[string]bool{}}
 	sb.addLiveAgents(ctx, &l)
-	sb.addPresenceFiles(&l)
 	addClaudeSessions(&l)
 	sb.addWorktrees(&l)
 
@@ -109,6 +106,8 @@ func (sb *SessionBridge) addLiveAgents(ctx context.Context, l *sessionList) {
 	if sb.DaemonURL == "" {
 		return
 	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, sb.DaemonURL+"/agents", nil)
 	if err != nil {
 		return
@@ -148,69 +147,6 @@ func (sb *SessionBridge) addLiveAgents(ctx context.Context, l *sessionList) {
 			Status:    cmp.Or(c.State, "active"),
 			Topic:     cmp.Or(c.Topic, c.LastUserInput),
 			UpdatedAt: c.UpdatedAt,
-		})
-	}
-}
-
-// voiceStateFiles sit beside the <pid>.json presence files and are not sessions.
-var voiceStateFiles = map[string]bool{
-	"memory.json": true, "profile.json": true, "prefs.json": true, "providers.json": true, "conversation.json": true,
-}
-
-// addPresenceFiles adds standalone Axon windows from their ACP sockets and
-// any legacy <pid>.json presence files.
-func (sb *SessionBridge) addPresenceFiles(l *sessionList) {
-	for _, pid := range acp.ListDoors() {
-		if !proctree.PIDAlive(pid) {
-			continue
-		}
-		l.add(CodeSession{
-			ID:        fmt.Sprintf("tui-%d", pid),
-			Kind:      "axon_tui",
-			Name:      fmt.Sprintf("axon-%d", pid),
-			PID:       pid,
-			Status:    "active",
-			UpdatedAt: time.Now(),
-		})
-	}
-	if sb.VoiceDir == "" {
-		return
-	}
-	files, _ := filepath.Glob(filepath.Join(sb.VoiceDir, "*.json"))
-	for _, f := range files {
-		if base := filepath.Base(f); strings.HasSuffix(base, ".in.json") || voiceStateFiles[base] {
-			continue
-		}
-		b, err := os.ReadFile(f)
-		if err != nil {
-			continue
-		}
-		var p struct {
-			PID   int    `json:"pid"`
-			Cwd   string `json:"cwd"`
-			Topic string `json:"topic"`
-			Busy  bool   `json:"busy"`
-		}
-		if json.Unmarshal(b, &p) != nil || p.PID <= 0 {
-			continue
-		}
-		status := "idle"
-		if p.Busy {
-			status = "working"
-		}
-		updated := time.Now()
-		if fi, err := os.Stat(f); err == nil {
-			updated = fi.ModTime()
-		}
-		l.add(CodeSession{
-			ID:        fmt.Sprintf("tui-%d", p.PID),
-			Kind:      "axon_tui",
-			Name:      filepath.Base(p.Cwd),
-			PID:       p.PID,
-			Cwd:       p.Cwd,
-			Status:    status,
-			Topic:     p.Topic,
-			UpdatedAt: updated,
 		})
 	}
 }
@@ -309,7 +245,7 @@ func (sb *SessionBridge) Inspect(ctx context.Context, projectOrPath string) (Ses
 	return out, nil
 }
 
-// Message sends an instruction to an interactive Axon TUI (via <pid>.in.json),
+// Message sends an instruction to an interactive Axon TUI (through the daemon),
 // invokes an external coding CLI turn ("claude" / "codex" when requested and
 // installed), or writes a structured .axon-handoff.md into the workspace.
 func (sb *SessionBridge) Message(ctx context.Context, target, prompt, driver string) (string, error) {
@@ -318,9 +254,9 @@ func (sb *SessionBridge) Message(ctx context.Context, target, prompt, driver str
 		return "", errors.New("prompt is required")
 	}
 
-	// 1. Direct interactive Axon window delivery over its local ACP socket.
-	if pid := parseTUIPID(target); pid > 0 {
-		reply, err := messageACP(ctx, pid, prompt)
+	// 1. Direct interactive Axon window delivery through the daemon.
+	if pid := sb.agentPID(ctx, target); pid > 0 {
+		reply, err := sb.tell(ctx, pid, prompt)
 		if err != nil {
 			return "", err
 		}
@@ -407,14 +343,22 @@ func (sb *SessionBridge) client() *http.Client {
 	return http.DefaultClient
 }
 
-func parseTUIPID(target string) int {
-	t := strings.TrimSpace(target)
-	t = strings.TrimPrefix(t, "tui-")
-	pid, err := strconv.Atoi(t)
-	if err != nil || pid <= 0 {
-		return 0
+// agentPID finds the running agent the brain means, by the ID it was shown or
+// by its process id; 0 is none.
+func (sb *SessionBridge) agentPID(ctx context.Context, target string) int {
+	target = strings.TrimSpace(target)
+	if pid, err := strconv.Atoi(strings.TrimPrefix(target, "tui-")); err == nil {
+		return max(pid, 0)
 	}
-	return pid
+	var l sessionList
+	l.seen = map[string]bool{}
+	sb.addLiveAgents(ctx, &l)
+	for _, s := range l.items {
+		if s.ID == target {
+			return s.PID
+		}
+	}
+	return 0
 }
 
 func readBranch(headPath string) string {
@@ -446,31 +390,32 @@ func runGit(ctx context.Context, dir string, args ...string) string {
 	return s
 }
 
-func messageACP(ctx context.Context, pid int, prompt string) (string, error) {
-	door, err := acp.DoorPath(pid)
+// tell says prompt to the agent with that process id, through the daemon, and
+// returns its answer.
+func (sb *SessionBridge) tell(ctx context.Context, pid int, prompt string) (string, error) {
+	body, err := json.Marshal(map[string]string{"text": prompt})
 	if err != nil {
 		return "", err
 	}
-	c, err := (&net.Dialer{Timeout: 2 * time.Second}).DialContext(ctx, "unix", door)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, fmt.Sprintf("%s/agents/%d/cmd", sb.DaemonURL, pid), bytes.NewReader(body))
 	if err != nil {
-		return "", fmt.Errorf("connect to axon %d: %w", pid, err)
-	}
-	var reply strings.Builder
-	agent, err := acp.Dial(ctx, c, acp.Window{
-		Info: acp.Info{Name: "axon-voice"},
-		Update: func(_ string, u acp.Update) {
-			if u.Kind == acp.UpdateAgent {
-				reply.WriteString(u.Text())
-			}
-		},
-	})
-	if err != nil {
-		_ = c.Close()
 		return "", err
 	}
-	defer agent.Hangup()
-	if err := agent.Call(ctx, acp.MethodPrompt, acp.Prompt{Prompt: []acp.Block{acp.Text(prompt)}}, nil); err != nil {
+	resp, err := sb.client().Do(req)
+	if err != nil {
 		return "", err
 	}
-	return strings.TrimSpace(reply.String()), nil
+	defer resp.Body.Close()
+	said, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return "", err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("axon %d: %s", pid, strings.TrimSpace(string(said)))
+	}
+	var answer struct {
+		Reply string `json:"reply"`
+	}
+	err = json.Unmarshal(said, &answer)
+	return strings.TrimSpace(answer.Reply), err
 }

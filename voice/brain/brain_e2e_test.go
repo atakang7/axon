@@ -140,7 +140,7 @@ func TestE2E_DistilledBrainAllDomainsAndStreamingAudio(t *testing.T) {
 
 	fleetCoord := &tools.Coordinator{
 		Local:    cpMgr,
-		Sessions: tools.NewSessionBridge("", nil, voiceDir, projRoot),
+		Sessions: tools.NewSessionBridge("", nil, projRoot),
 	}
 
 	pEng := persona.Open(voiceDir, "Atakan", projRoot)

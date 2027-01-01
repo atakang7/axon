@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/atakang7/axon/v2/daemon/client"
+	"github.com/atakang7/axon/v2/daemon/control"
 	"github.com/atakang7/axon/v2/daemon/node"
 	"github.com/atakang7/axon/v2/daemon/policy"
 	"github.com/atakang7/axon/v2/daemon/trust"
@@ -163,3 +164,18 @@ func TestADiscoveredStrangerGetsNothing(t *testing.T) {
 }
 
 func portOf(addr string) string { _, p, _ := net.SplitHostPort(addr); return p }
+
+// A machine you let in may use this one, not pass through it to a third.
+func TestALetInMachineCannotReachAThirdThroughThisOne(t *testing.T) {
+	d := &Daemon{Name: "pc"}
+	h := d.messages("talk to its agents", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) }))
+	for _, road := range []string{control.ACPPath, "/v1/agents", "/v1/messages"} {
+		r := httptest.NewRequest(http.MethodGet, road+"?machine=third", nil)
+		r = r.WithContext(context.WithValue(r.Context(), callerKey{}, node.PeerIdentity{Machine: "lab"}))
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "ask that machine yourself") {
+			t.Errorf("%s: a let-in machine got %d %q", road, w.Code, w.Body.String())
+		}
+	}
+}

@@ -1,7 +1,7 @@
-// Package chat drives live Axon agents directly over ACP (acp.Start for new
-// child agents, acp.Dial over acp.DoorPath for live agents). It holds no agent
-// logic, model calls, or permission decisions — only session transport and
-// transcript projection for the UI.
+// Package chat shows live Axon agents: this machine's daemon runs them, and
+// axon window carries the talk. It holds no agent logic, model calls, or
+// permission decisions, only session transport and transcript projection for
+// the UI.
 package chat
 
 import (
@@ -10,10 +10,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -229,34 +229,22 @@ func (m *Manager) Open(ctx context.Context, req OpenRequest) (SessionState, erro
 		},
 	}
 
+	bin, err := m.resolveBin()
+	if err != nil {
+		return SessionState{}, fmt.Errorf("axon binary not found: %w", err)
+	}
+	// Join the agent that runs already; if it is gone, ask for a new one.
 	var (
 		agent *acp.Agent
 		pid   int
-		err   error
 	)
-
-	// Try dialing a live local agent door first if PID was provided.
 	if req.PID > 0 {
-		if door, derr := acp.DoorPath(req.PID); derr == nil {
-			if netConn, dialErr := (&net.Dialer{Timeout: 2 * time.Second}).DialContext(ctx, "unix", door); dialErr == nil {
-				if a, aerr := acp.Dial(ctx, netConn, win); aerr == nil {
-					agent = a
-					pid = req.PID
-				} else {
-					_ = netConn.Close()
-				}
-			}
+		if agent, _, err = acp.Start(ctx, cwd, bin, []string{"window", "-to", strconv.Itoa(req.PID)}, m.ExtraEnv, win); err == nil {
+			pid = req.PID
 		}
 	}
-
-	// Fall back to starting `axon -acp` (with optional `-agent <axon.yaml>`).
 	if agent == nil {
-		bin, berr := m.resolveBin()
-		if berr != nil {
-			return SessionState{}, fmt.Errorf("axon binary not found: %w", berr)
-		}
-		agent, pid, err = acp.Start(ctx, cwd, bin, m.acpArgs(mc.state.AgentYAML), m.ExtraEnv, win)
-		if err != nil {
+		if agent, pid, err = acp.Start(ctx, cwd, bin, m.acpArgs(mc.state.AgentYAML), m.ExtraEnv, win); err != nil {
 			return SessionState{}, err
 		}
 	}

@@ -3,17 +3,16 @@ package tools
 import (
 	"context"
 	"encoding/json"
-	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/atakang7/axon/v2/acp"
 	"github.com/atakang7/axon/v2/daemon/control"
 )
 
@@ -41,7 +40,6 @@ func TestCoordinator_FleetAgentsAndCodeSessions(t *testing.T) {
 	})
 	defer mgr.Stop(context.Background(), "all")
 
-	voiceDir := t.TempDir()
 	projRoot := t.TempDir()
 
 	// Seed a real temporary git repo.
@@ -59,61 +57,23 @@ func TestCoordinator_FleetAgentsAndCodeSessions(t *testing.T) {
 	}
 	_ = os.WriteFile(filepath.Join(repoDir, "README.md"), []byte("# Standard UI\n"), 0o644)
 
-	// Start a fake ACP socket server on an isolated short temp dir (AF_UNIX path limit is 108 bytes).
-	tmpDoors, err := os.MkdirTemp("", "ax")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(tmpDoors) })
-	t.Setenv("TMPDIR", tmpDoors)
-	t.Setenv("TEMP", tmpDoors)
-	t.Setenv("TMP", tmpDoors)
-	fakePID := os.Getpid()
-	door, err := acp.DoorPath(fakePID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = os.Remove(door)
-	ln, err := net.Listen("unix", door)
-	if err != nil {
-		t.Fatalf("listen unix: %v", err)
-	}
-	defer func() {
-		_ = ln.Close()
-		_ = os.Remove(door)
-	}()
-	go func() {
-		for {
-			c, err := ln.Accept()
-			if err != nil {
-				return
-			}
-			go func(conn net.Conn) {
-				defer conn.Close()
-				var rpc *acp.Conn
-				rpc = acp.NewConn(conn, conn, func(_ context.Context, method string, params json.RawMessage) (any, error) {
-					switch method {
-					case acp.MethodInitialize:
-						return map[string]any{"protocolVersion": 1, "agentInfo": acp.Info{Name: "test"}}, nil
-					case acp.MethodPrompt:
-						var p acp.Prompt
-						_ = json.Unmarshal(params, &p)
-						_ = rpc.Notify(acp.MethodUpdate, map[string]any{
-							"sessionId": p.SessionID,
-							"update":    acp.Said(acp.UpdateAgent, "acp-reply: "+p.Prompt[0].Text),
-						})
-						return acp.Done{StopReason: acp.StopEndTurn}, nil
-					}
-					return struct{}{}, nil
-				})
-				_ = rpc.Serve(context.Background())
-			}(c)
-		}
-	}()
+	// The daemon, with one agent in a window.
+	const agentPID = 4321
+	machine := http.NewServeMux()
+	machine.HandleFunc("GET /agents", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode([]map[string]any{{"id": "here:4321", "pid": agentPID, "name": "standard-ui", "updated_at": time.Now()}})
+	})
+	machine.HandleFunc("POST /agents/{id}/cmd", func(w http.ResponseWriter, r *http.Request) {
+		var cmd struct{ Text string }
+		_ = json.NewDecoder(r.Body).Decode(&cmd)
+		_ = json.NewEncoder(w).Encode(map[string]string{"reply": r.PathValue("id") + " heard: " + cmd.Text})
+	})
+	daemon := httptest.NewServer(machine)
+	defer daemon.Close()
 
 	coord := &Coordinator{
 		Local:    mgr,
-		Sessions: NewSessionBridge("", nil, voiceDir, projRoot),
+		Sessions: NewSessionBridge(daemon.URL, daemon.Client(), projRoot),
 	}
 
 	ctx := context.Background()
@@ -144,8 +104,8 @@ func TestCoordinator_FleetAgentsAndCodeSessions(t *testing.T) {
 		t.Fatalf("worker did not receive steered prompt: %+v", worker.prompts)
 	}
 
-	// 2. Discover & inspect external/TUI code sessions, message Axon over ACP socket, and write repo handoff.
-	targetID := "tui-" + strconv.Itoa(fakePID)
+	// 2. Discover & inspect external/TUI code sessions, message Axon through the daemon, and write repo handoff.
+	targetID := "here:4321"
 	outSess, _ := coord.Execute(ctx, "code_sessions", `{"action":"list"}`)
 	if !strings.Contains(outSess, targetID) || !strings.Contains(outSess, "standard-ui") {
 		t.Fatalf("code_sessions list missing TUI or repo: %s", outSess)
@@ -157,7 +117,7 @@ func TestCoordinator_FleetAgentsAndCodeSessions(t *testing.T) {
 	}
 
 	outMsgTUI, _ := coord.Execute(ctx, "code_sessions", `{"action":"message","target":"`+targetID+`","prompt":"Run tests now"}`)
-	if !strings.Contains(outMsgTUI, "axon_acp") || !strings.Contains(outMsgTUI, "acp-reply: Run tests now") {
+	if !strings.Contains(outMsgTUI, "axon_acp") || !strings.Contains(outMsgTUI, "4321 heard: Run tests now") {
 		t.Fatalf("TUI ACP message failed: %s", outMsgTUI)
 	}
 

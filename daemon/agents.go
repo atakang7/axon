@@ -218,6 +218,28 @@ func (d *Daemon) mergedAgents(r *http.Request) []roster.AgentCard {
 	}
 	d.mu.Unlock()
 
+	// 3. Agents that wait for their first message have said nothing yet.
+	known := map[int]bool{}
+	for _, c := range merged {
+		known[c.PID] = true
+	}
+	for _, pid := range acp.ListDoors() {
+		if known[pid] {
+			continue
+		}
+		path, err := acp.DoorPath(pid)
+		if err != nil {
+			continue
+		}
+		door, err := net.DialTimeout("unix", path, 200*time.Millisecond)
+		if err != nil {
+			continue // it left without closing its door
+		}
+		_ = door.Close()
+		id := fmt.Sprintf("%s:%d", d.Name, pid)
+		merged[id] = roster.AgentCard{ID: id, PID: pid, Name: "axon", Machine: d.Name, State: "idle", UpdatedAt: now}
+	}
+
 	out := make([]roster.AgentCard, 0, len(merged))
 	for _, c := range merged {
 		out = append(out, c)

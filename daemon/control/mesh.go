@@ -28,11 +28,15 @@ func (m *Manager) Peers(ctx context.Context) []PeerNode {
 	return []PeerNode{{Name: self, Local: true}}
 }
 
+func (m *Manager) isHere(name string) bool {
+	return strings.EqualFold(name, m.machine) || strings.EqualFold(name, "local")
+}
+
 // ResolvePeerClient returns an HTTPClient targeting machine if it refers to a
 // remote peer, or (nil, false) if machine is empty or local.
 func (m *Manager) ResolvePeerClient(ctx context.Context, machine string) (*HTTPClient, bool) {
 	target := strings.TrimSpace(machine)
-	if target == "" || strings.EqualFold(target, m.machine) || strings.EqualFold(target, "local") {
+	if target == "" || m.isHere(target) {
 		return nil, false
 	}
 	for _, p := range m.Peers(ctx) {

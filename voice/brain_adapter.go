@@ -393,10 +393,9 @@ func (j *voiceHub) ensureBrain(newPl func(rate int) (voicePlayer, error)) (*brai
 		j.fleetCoord = &tools.Coordinator{
 			Local: localControlClient(),
 			Resolve: func(machine string) (control.ControlPlane, string) {
-				envs := liveEnvironments()
-				return controlClientFor(envs, machine)
+				return controlClientFor(machine)
 			},
-			Sessions: tools.NewSessionBridge(trust.URL(client.LocalAddr()), voiceRoad(), datadir.Voice()),
+			Sessions: tools.NewSessionBridge(trust.URL(client.LocalAddr()), voiceKeys().Client(0)),
 		}
 	}
 	if j.brain == nil {

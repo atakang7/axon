@@ -345,6 +345,12 @@ func (d *Daemon) messages(what string, h http.HandlerFunc) http.HandlerFunc {
 		if r.Method == http.MethodPost && r.URL.Path == control.ACPPath && control.OnlyReads(r) {
 			can = canRead
 		}
+		// Only what runs here may reach through this machine to another: a
+		// machine you let in has its own road, with its own rules.
+		if r.URL.Query().Get("machine") != "" && !caller(r.Context()).Local {
+			http.Error(w, "ask that machine yourself", http.StatusForbidden)
+			return
+		}
 		if d.may(w, r, can, devices, what) {
 			h(w, r)
 		}

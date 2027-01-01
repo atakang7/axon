@@ -101,6 +101,37 @@ func TestEveryPartKnowsOnlyWhatItMay(t *testing.T) {
 	}
 }
 
+// A window reaches an agent only through this machine's daemon, never by the
+// agent's own door.
+func TestNoWindowKnocksOnAnAgentsDoor(t *testing.T) {
+	for _, window := range windows {
+		err := filepath.WalkDir(window, func(path string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				if err == nil && d.Name() == "node_modules" {
+					return filepath.SkipDir
+				}
+				return err
+			}
+			if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+				return nil
+			}
+			code, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			for _, door := range []string{"acp.DoorPath", "acp.ListDoors", "coder/serve"} {
+				if strings.Contains(string(code), door) {
+					t.Errorf("%s uses %s", path, door)
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // Each window is built with the folders of the others taken away.
 func TestEachWindowStandsAlone(t *testing.T) {
 	here, err := os.Getwd()
