@@ -15,7 +15,7 @@ import (
 
 	"github.com/atakang7/axon/v2/daemon"
 	"github.com/atakang7/axon/v2/daemon/client"
-	"github.com/atakang7/axon/v2/daemon/control"
+	"github.com/atakang7/axon/v2/daemon/runner"
 	"github.com/atakang7/axon/v2/daemon/state"
 	"github.com/atakang7/axon/v2/daemon/trust"
 	"github.com/atakang7/axon/v2/internal/autostart"
@@ -26,12 +26,11 @@ import (
 )
 
 // Hooks is what the program hands the daemon: its version, how it updates, how
-// it starts a coding agent, and what it can't know by itself. The daemon itself knows
+// and what it can't know by itself. The daemon itself knows
 // neither Coder nor Voice.
 type Hooks struct {
 	Version         string
 	StartAutoUpdate func()
-	WorkerFactory   func(baseFolder string) control.WorkerFactory
 	// Timers keeps the user's timers in file and says each one that is done.
 	Timers func(file string, say func(line string)) Timers
 	// Redact takes the secrets this machine knows out of a log line.
@@ -100,17 +99,16 @@ func serve(opts envFlags, h Hooks) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	var workers control.WorkerFactory
-	if h.WorkerFactory != nil {
-		workers = h.WorkerFactory(opts.folder)
-	}
 	keys, err := trust.Open("", opts.name)
 	if err != nil {
 		return err
 	}
 	var d *daemon.Daemon
-	mayFetch := func(ctx context.Context, who, pkg string) error { return d.MayDownload(ctx, who, pkg) }
-	mgr := newEnvControl(opts, keys, workers, mayFetch, envStateDir())
+	may := runner.May{
+		Fetch: func(ctx context.Context, who, pkg string) error { return d.MayDownload(ctx, who, pkg) },
+		Do:    func(ctx context.Context, who, job, what string) error { return d.MayDo(ctx, who, job, what) },
+	}
+	mgr := newEnvControl(opts, keys, runner.NewStandardBus(opts.folder, may).Factory(), envStateDir())
 	var stStore *state.ClickHouseStore
 	if h.StateStore != nil {
 		stStore = h.StateStore()

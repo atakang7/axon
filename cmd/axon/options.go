@@ -30,6 +30,7 @@ func parseOptions() (commandLine, error) {
 	flag.StringVar(&o.run.Config, "config", "", "path to an agent manifest or legacy config file")
 	flag.StringVar(&o.prompt, "prompt", "", "run one prompt non-interactively and exit")
 	flag.BoolVar(&o.worker, "worker", false, "run as a headless voice-managed worker (stays listening to voice inbox)")
+	flag.StringVar(&o.run.Session, "session", "", "keep this agent's session in a place of its own under this name, and resume it there")
 	flag.BoolVar(&o.newSession, "new", false, "start a brand-new session instead of resuming the folder's latest session")
 	flag.BoolVar(&o.run.NoReasoning, "no-reasoning", false, "disable model reasoning tokens at the API level")
 	flag.BoolVar(&o.stdio, "stdio", false, "the messages before ACP, for windows that do not speak it yet")

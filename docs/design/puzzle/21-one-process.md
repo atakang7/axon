@@ -38,7 +38,7 @@ can't come back.
 
 One at a time. Axon works after each, and the old way is deleted in the same move.
 
-- [ ] **1. The daemon starts agents as processes.** The coder that runs inside the
+- [x] **1. The daemon starts agents as processes.** The coder that runs inside the
   daemon (`coder/host/control.go`) becomes a child that speaks ACP.
 - [ ] **2. Terminal is a window.** It asks the daemon for a session. When no daemon
   answers, `axon` starts one.
@@ -64,3 +64,7 @@ One at a time. Axon works after each, and the old way is deleted in the same mov
 Use real processes on a test port. Start a long job in one window, kill the window,
 open another and watch the same job end. Then kill one of two agents and see the
 other finish.
+
+## Learned
+
+- Move 1: an agent's child process must not inherit `AXON_ENV_CHILD`, the daemon's own mark.

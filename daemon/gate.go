@@ -126,6 +126,12 @@ func (d *Daemon) MayDownload(ctx context.Context, name, pkg string) error {
 	return d.decide(ctx, who, "", canExec, downloads, "download and run "+pkg)
 }
 
+// MayDo asks whether the agent called name may do what here, in this job.
+func (d *Daemon) MayDo(ctx context.Context, name, job, what string) error {
+	who := node.PeerIdentity{Kind: node.Agent, Subject: name, Machine: d.Name}
+	return d.decide(ctx, who, job, canExec, outside, what)
+}
+
 // owner says the caller is you: this machine's own key, which only your own
 // programs can open.
 func owner(who node.PeerIdentity) bool { return who.Kind == node.Machine && who.Local }

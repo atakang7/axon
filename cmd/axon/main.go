@@ -142,7 +142,6 @@ func envCmd(args []string) error {
 	return envcli.Run(args, envcli.Hooks{
 		Version:         version,
 		StartAutoUpdate: startAutoUpdate,
-		WorkerFactory:   host.NewControlWorkerFactory,
 		Timers: func(file string, say func(string)) envcli.Timers {
 			return desk.NewPersistentTimers(file, func(label string, _ time.Duration) { say(voice.TimerLine(label)) })
 		},

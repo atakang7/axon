@@ -1,12 +1,41 @@
 package acp
 
 import (
+	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"sync"
+	"time"
 )
+
+// leaveWithin is how long an agent that was hung up on may take to end.
+const leaveWithin = 3 * time.Second
+
+// lastWords keeps the end of what a program complained about, for the error
+// when it does not start.
+type lastWords struct {
+	mu  sync.Mutex
+	buf []byte
+}
+
+func (l *lastWords) Write(b []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.buf = append(l.buf, b...)
+	if over := len(l.buf) - 2000; over > 0 {
+		l.buf = l.buf[over:]
+	}
+	return len(b), nil
+}
+
+func (l *lastWords) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return string(bytes.TrimSpace(l.buf))
+}
 
 type procPipe struct {
 	r    io.ReadCloser
@@ -22,11 +51,11 @@ func (p *procPipe) Close() error {
 	var err error
 	p.once.Do(func() {
 		_ = p.w.Close()
-		_ = p.r.Close()
-		if p.cmd.Process != nil {
-			_ = p.cmd.Process.Kill()
-		}
+		// The closed pipe tells it to go; it gets a moment to put its things away.
+		late := time.AfterFunc(leaveWithin, func() { _ = p.cmd.Process.Kill() })
 		err = p.cmd.Wait()
+		late.Stop()
+		_ = p.r.Close()
 	})
 	return err
 }
@@ -41,6 +70,10 @@ func Start(ctx context.Context, dir, bin string, args, env []string, w Window) (
 	if len(env) > 0 {
 		cmd.Env = append(os.Environ(), env...)
 	}
+	noWindow(cmd)
+	said := &lastWords{}
+	cmd.Stderr = said
+	cmd.WaitDelay = time.Second // what it left running may hold its stderr
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, 0, err
@@ -59,6 +92,9 @@ func Start(ctx context.Context, dir, bin string, args, env []string, w Window) (
 	agent, err := Dial(ctx, pp, w)
 	if err != nil {
 		_ = pp.Close()
+		if words := said.String(); words != "" {
+			err = fmt.Errorf("%w: %s", err, words)
+		}
 		return nil, 0, err
 	}
 	pid := 0

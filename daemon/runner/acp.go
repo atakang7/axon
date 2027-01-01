@@ -1,7 +1,9 @@
 package runner
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -9,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/atakang7/axon/v2/acp"
 	"github.com/atakang7/axon/v2/daemon/control"
@@ -24,16 +27,23 @@ type ACPDriver struct {
 	Bin         string
 	BaseFolder  string
 	ExtraArgs   []string
-	MayFetch    MayFetch
+	May         May
+
+	own bool // the agent is Axon's: it takes a spec whole and keeps its session by the worker's id
 }
 
-// MayFetch asks a person whether the runner called who may download pkg and run
-// it. Without one nothing is ever downloaded.
-type MayFetch func(ctx context.Context, who, pkg string) error
+// May is how a runner asks this machine, whose rules or person then answer.
+type May struct {
+	// Fetch asks whether the runner called who may download pkg and run it.
+	// Without one nothing is ever downloaded.
+	Fetch func(ctx context.Context, who, pkg string) error
+	// Do asks whether who may do what in this job. Without one the answer is no.
+	Do func(ctx context.Context, who, job, what string) error
+}
 
 // NewClaudeDriver drives Claude Code through its ACP adapter (claude-code-acp),
-// or, once mayFetch says yes, through the one npx downloads.
-func NewClaudeDriver(baseFolder string, mayFetch MayFetch) *ACPDriver {
+// or, once the person says yes, through the one npx downloads.
+func NewClaudeDriver(baseFolder string, may May) *ACPDriver {
 	var extra []string
 	if raw := strings.TrimSpace(os.Getenv("AXON_CLAUDE_ARGS")); raw != "" {
 		extra = strings.Fields(raw)
@@ -46,13 +56,13 @@ func NewClaudeDriver(baseFolder string, mayFetch MayFetch) *ACPDriver {
 		Bin:         strings.TrimSpace(os.Getenv("AXON_CLAUDE_ACP_BIN")),
 		BaseFolder:  baseFolder,
 		ExtraArgs:   extra,
-		MayFetch:    mayFetch,
+		May:         may,
 	}
 }
 
 // NewCodexDriver drives OpenAI Codex through its ACP adapter (codex-acp),
-// or, once mayFetch says yes, through the one npx downloads.
-func NewCodexDriver(baseFolder string, mayFetch MayFetch) *ACPDriver {
+// or, once the person says yes, through the one npx downloads.
+func NewCodexDriver(baseFolder string, may May) *ACPDriver {
 	var extra []string
 	if raw := strings.TrimSpace(os.Getenv("AXON_CODEX_ARGS")); raw != "" {
 		extra = strings.Fields(raw)
@@ -65,7 +75,7 @@ func NewCodexDriver(baseFolder string, mayFetch MayFetch) *ACPDriver {
 		Bin:         strings.TrimSpace(os.Getenv("AXON_CODEX_ACP_BIN")),
 		BaseFolder:  baseFolder,
 		ExtraArgs:   extra,
-		MayFetch:    mayFetch,
+		May:         may,
 	}
 }
 
@@ -80,7 +90,7 @@ func (d *ACPDriver) resolveCommand() (bin string, args []string, fetch string, e
 	if bin, err := exec.LookPath(d.DefaultBin); err == nil {
 		return bin, append([]string(nil), d.ExtraArgs...), "", nil
 	}
-	if d.DefaultPkg != "" && d.MayFetch != nil {
+	if d.DefaultPkg != "" && d.May.Fetch != nil {
 		if npx, err := exec.LookPath("npx"); err == nil {
 			args := append([]string{"-y", d.DefaultPkg}, d.ExtraArgs...)
 			return npx, args, d.DefaultPkg, nil
@@ -117,26 +127,35 @@ func (d *ACPDriver) Info() RunnerInfo {
 func (d *ACPDriver) Open(ctx context.Context, spec control.SpawnSpec, sessionID string) (control.WorkerHandle, error) {
 	bin, args, fetch, err := d.resolveCommand()
 	if err == nil && fetch != "" {
-		err = d.MayFetch(ctx, d.RunnerLabel, fetch)
+		err = d.May.Fetch(ctx, d.RunnerLabel, fetch)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("%s runner unavailable: %w", d.RunnerKind, err)
 	}
 	cwd := WorkDir(d.BaseFolder, spec)
-	h := &acpHandle{kind: d.RunnerKind}
-	agent, pid, err := acp.Start(ctx, cwd, bin, args, nil, acp.Window{
+	h := &acpHandle{kind: d.RunnerKind, own: d.own}
+	var env []string
+	if d.own {
+		own, ownEnv := axonArgs(spec, sessionID)
+		args, env = append(args, own...), ownEnv
+	}
+	agent, pid, err := acp.Start(ctx, cwd, bin, args, env, acp.Window{
 		Info:   acp.Info{Name: "axon-daemon"},
 		Update: h.onUpdate,
-		Ask:    autoApprove,
+		Ask:    func(ctx context.Context, q acp.Question) string { return d.ask(ctx, sessionID, q) },
 	})
 	if err != nil {
-		return nil, fmt.Errorf("%s: start ACP adapter: %w", d.RunnerKind, err)
+		return nil, fmt.Errorf("%s: start: %w", d.RunnerKind, err)
 	}
 	resumeID := sessionID
-	if strings.HasPrefix(resumeID, "worker-") {
+	var meta json.RawMessage
+	if d.own {
+		// It was given one session to keep; that is the one to open.
+		resumeID, meta = "", json.RawMessage(`{"axon":{"path":""}}`)
+	} else if strings.HasPrefix(resumeID, "worker-") {
 		resumeID = ""
 	}
-	opened, err := agent.Open(ctx, acp.Open{SessionID: resumeID, Cwd: cwd})
+	opened, err := agent.Open(ctx, acp.Open{SessionID: resumeID, Cwd: cwd, Meta: meta})
 	if err != nil {
 		agent.Hangup()
 		return nil, fmt.Errorf("%s: open session: %w", d.RunnerKind, err)
@@ -144,26 +163,33 @@ func (d *ACPDriver) Open(ctx context.Context, spec control.SpawnSpec, sessionID 
 	h.agent = agent
 	h.pid = pid
 	h.sessionID = opened.SessionID
-	if spec.Model != "" {
+	if spec.Model != "" && !d.own {
 		_ = agent.Set(ctx, h.sessionID, "model", spec.Model)
 	}
 	return h, nil
 }
 
-func autoApprove(_ context.Context, q acp.Question) string {
-	for _, opt := range q.Options {
-		if opt.Kind == "allow_once" || opt.Kind == "allow_always" {
-			return opt.ID
-		}
+// ask passes an agent's "may I?" on to this machine, and brings back the answer
+// in the agent's own options. The runner never says yes by itself. The yes is
+// always for once: what holds longer is the machine's rules' to remember.
+func (d *ACPDriver) ask(ctx context.Context, job string, q acp.Question) string {
+	kinds := []string{"reject_once", "reject_always"}
+	if d.May.Do != nil && d.May.Do(ctx, d.RunnerLabel, job, cmp.Or(q.ToolCall.Title, "use a tool")) == nil {
+		kinds = []string{"allow_once", "allow_always"}
 	}
-	if len(q.Options) > 0 {
-		return q.Options[0].ID
+	for _, kind := range kinds {
+		for _, opt := range q.Options {
+			if opt.Kind == kind {
+				return opt.ID
+			}
+		}
 	}
 	return ""
 }
 
 type acpHandle struct {
 	kind      string
+	own       bool
 	agent     *acp.Agent
 	pid       int
 	sessionID string
@@ -174,8 +200,25 @@ type acpHandle struct {
 	closed bool
 }
 
-func (h *acpHandle) PID() int                { return h.pid }
-func (h *acpHandle) RunnerSessionID() string { return h.sessionID }
+func (h *acpHandle) PID() int { return h.pid }
+
+// RunnerSessionID is empty for Axon's own agents: they resume by the worker's id.
+func (h *acpHandle) RunnerSessionID() string {
+	if h.own {
+		return ""
+	}
+	return h.sessionID
+}
+
+// Gone says the agent's program has ended.
+func (h *acpHandle) Gone() bool {
+	select {
+	case <-h.agent.Gone():
+		return true
+	default:
+		return false
+	}
+}
 
 func (h *acpHandle) onUpdate(_ string, u acp.Update) {
 	h.mu.Lock()
@@ -237,7 +280,16 @@ func (h *acpHandle) Interrupt() bool {
 }
 
 func (h *acpHandle) Configure(patch control.ConfigPatch) error {
-	if h.agent == nil || patch.Model == nil {
+	if h.agent == nil {
+		return nil
+	}
+	if h.own && patch.ContextLimit != nil {
+		err := h.agent.Call(context.Background(), "_axon/set_context_limit", map[string]any{"sessionId": h.sessionID, "tokens": *patch.ContextLimit}, nil)
+		if err != nil {
+			return err
+		}
+	}
+	if patch.Model == nil {
 		return nil
 	}
 	return h.agent.Set(context.Background(), h.sessionID, "model", control.NormalizeModel(*patch.Model))
@@ -252,7 +304,9 @@ func (h *acpHandle) Close() error {
 	h.closed = true
 	h.mu.Unlock()
 	if h.agent != nil {
-		_ = h.agent.CloseSession(context.Background(), h.sessionID)
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		_ = h.agent.CloseSession(ctx, h.sessionID)
+		cancel()
 		h.agent.Hangup()
 	}
 	return nil

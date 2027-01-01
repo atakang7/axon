@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/atakang7/axon/v2/coder/config"
@@ -23,7 +24,8 @@ type Options struct {
 	Config       string // the same, or a settings file from before axon.yaml
 	Mode         string
 	NoReasoning  bool
-	ContextLimit *int // nil leaves it to the configuration
+	ContextLimit *int   // nil leaves it to the configuration
+	Session      string // a name to keep the session under, apart from everyone else's
 }
 
 // Launch is what every mode starts an agent from: the resolved configuration,
@@ -231,6 +233,18 @@ func resolveConfig(o Options) (config.Config, axon.Settings, *axon.Manifest, boo
 			settings = settings.WithRoute(cfg.Provider, cfg.ModelName, route)
 		}
 		prefs.overlay(&settings.Model)
+	}
+	if name := filepath.Base(o.Session); o.Session != "" {
+		settings.Session.DataDir = filepath.Join(axon.DataDir(settings), "workers", name)
+		settings.Session.Path = ""
+		// The environment outranks the settings, so it has to agree.
+		for k, v := range map[string]string{"AXON_DATA_DIR": settings.Session.DataDir, "AXON_SESSION_PATH": ""} {
+			if os.Getenv(k) != "" {
+				if err := os.Setenv(k, v); err != nil {
+					return cfg, settings, manifest, isCoder, err
+				}
+			}
+		}
 	}
 	if o.NoReasoning {
 		settings.Model.ExcludeReasoning = true

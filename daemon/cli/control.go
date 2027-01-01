@@ -16,11 +16,10 @@ import (
 	"github.com/atakang7/axon/v2/internal/datadir"
 )
 
-// newEnvControl assembles what `axon env` runs agents with: every runner
-// (axon, Claude Code, Codex, Antigravity), the other machines, and state that
-// survives a restart.
-func newEnvControl(opts envFlags, keys *trust.Keys, axonWorkers control.WorkerFactory, mayFetch runner.MayFetch, stateDir string) *control.Manager {
-	mgr := control.NewManager(opts.name, runner.NewStandardBus(axonWorkers, opts.folder, mayFetch).Factory())
+// newEnvControl assembles what `axon env` runs agents with: what starts
+// them, the other machines, and state that survives a restart.
+func newEnvControl(opts envFlags, keys *trust.Keys, workers control.WorkerFactory, stateDir string) *control.Manager {
+	mgr := control.NewManager(opts.name, workers)
 	if stateDir != "" {
 		st, err := state.Open(stateDir)
 		if err == nil {

@@ -28,32 +28,6 @@ type Driver interface {
 	Open(ctx context.Context, spec control.SpawnSpec, sessionID string) (control.WorkerHandle, error)
 }
 
-// FuncDriver wraps a control.WorkerFactory (such as the native embedded Axon
-// worker factory) as a Driver.
-type FuncDriver struct {
-	RunnerKind  string
-	RunnerLabel string
-	Factory     control.WorkerFactory
-}
-
-func (f FuncDriver) Kind() string { return f.RunnerKind }
-
-func (f FuncDriver) Info() RunnerInfo {
-	return RunnerInfo{
-		Kind:      f.RunnerKind,
-		Label:     f.RunnerLabel,
-		Available: f.Factory != nil,
-		Detail:    "native in-process Axon engine",
-	}
-}
-
-func (f FuncDriver) Open(ctx context.Context, spec control.SpawnSpec, sessionID string) (control.WorkerHandle, error) {
-	if f.Factory == nil {
-		return nil, fmt.Errorf("runner %q factory is nil", f.RunnerKind)
-	}
-	return f.Factory(ctx, spec, sessionID)
-}
-
 // Bus multiplexes SpawnSpecs across registered runner Drivers by spec.Runner.
 type Bus struct {
 	mu          sync.RWMutex
@@ -79,13 +53,12 @@ func NewBus(defaultKind string, drivers ...Driver) *Bus {
 	return b
 }
 
-// NewStandardBus registers the native Axon factory plus Claude Code, Codex, and
-// Antigravity drivers out of the box.
-func NewStandardBus(axonFactory control.WorkerFactory, baseFolder string, mayFetch MayFetch) *Bus {
+// NewStandardBus registers Axon, Claude Code, Codex and Antigravity.
+func NewStandardBus(baseFolder string, may May) *Bus {
 	return NewBus("axon",
-		FuncDriver{RunnerKind: "axon", RunnerLabel: "Axon", Factory: axonFactory},
-		NewClaudeDriver(baseFolder, mayFetch),
-		NewCodexDriver(baseFolder, mayFetch),
+		NewAxonDriver(baseFolder, may),
+		NewClaudeDriver(baseFolder, may),
+		NewCodexDriver(baseFolder, may),
 		NewAntigravityDriver(baseFolder),
 	)
 }

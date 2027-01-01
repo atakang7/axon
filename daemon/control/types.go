@@ -188,6 +188,12 @@ type SessionHandle interface {
 	RunnerSessionID() string
 }
 
+// MortalHandle is for a handle whose program can end by itself. A worker whose
+// program is gone gets a new one, with the same conversation, on its next word.
+type MortalHandle interface {
+	Gone() bool
+}
+
 // WorkerFactory creates a live WorkerHandle for a normalized SpawnSpec and
 // unique SessionID. Returning an error aborts Spawn cleanly with zero leaks.
 type WorkerFactory func(ctx context.Context, spec SpawnSpec, sessionID string) (WorkerHandle, error)

@@ -182,6 +182,17 @@ func (w *managedWorker) endTurnWith(reply string, err error) (state AgentState, 
 
 func (m *Manager) ensureHydrated(ctx context.Context, w *managedWorker) error {
 	w.mu.Lock()
+	if mortal, ok := w.handle.(MortalHandle); ok && mortal.Gone() && !w.stopped {
+		dead, end, done := w.handle, w.cancel, w.done
+		w.mu.Unlock()
+		end()
+		<-done
+		_ = dead.Close()
+		w.mu.Lock()
+		if w.handle == dead {
+			w.handle = nil
+		}
+	}
 	if w.handle != nil || w.stopped {
 		w.mu.Unlock()
 		return nil

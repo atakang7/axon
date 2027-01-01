@@ -80,11 +80,11 @@ func TestUniversalRunnerBus_ClaudeCodexAntigravityAndAxon(t *testing.T) {
 	t.Setenv("AXON_FAKE_ACP_AGENT", "1")
 	ws := t.TempDir()
 
-	claude := NewClaudeDriver(ws, nil)
+	claude := NewClaudeDriver(ws, May{})
 	claude.Bin = selfExe
 	claude.ExtraArgs = []string{"-test.run=^TestHelperFakeACPAgent$"}
 
-	codex := NewCodexDriver(ws, nil)
+	codex := NewCodexDriver(ws, May{})
 	codex.Bin = selfExe
 	codex.ExtraArgs = []string{"-test.run=^TestHelperFakeACPAgent$"}
 
@@ -165,15 +165,15 @@ func TestNothingIsDownloadedWithoutAYes(t *testing.T) {
 	t.Setenv("PATH", bin)
 	t.Setenv("AXON_CLAUDE_ACP_BIN", "")
 
-	if info := NewClaudeDriver(bin, nil).Info(); info.Available || !strings.Contains(info.Detail, "npm install") {
+	if info := NewClaudeDriver(bin, May{}).Info(); info.Available || !strings.Contains(info.Detail, "npm install") {
 		t.Errorf("with nobody to ask: %+v, want it unavailable and how to install it", info)
 	}
 	var asked string
 	no := errors.New("you said no")
-	d := NewClaudeDriver(bin, func(_ context.Context, who, pkg string) error {
+	d := NewClaudeDriver(bin, May{Fetch: func(_ context.Context, who, pkg string) error {
 		asked = who + " " + pkg
 		return no
-	})
+	}})
 	if info := d.Info(); asked != "" || !strings.Contains(info.Detail, "asks you") {
 		t.Errorf("looking asked %q and showed %+v", asked, info)
 	}
