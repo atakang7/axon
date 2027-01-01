@@ -27,48 +27,12 @@ document.addEventListener('keydown', event => {
   }
 });
 
-// A local simulation. No agent, permission or shell is connected to this page.
-const decisions = {
-  once: ['All tests passed.', 'coder ran go test ./... on dev-server. The next run still needs your approval.', 'green', 'Done'],
-  always: ['All tests passed. Rule saved.', 'coder can run this command on dev-server again without asking you.', 'green', 'Done'],
-  deny: ['Command declined.', 'The edit is still on dev-server. The tests never ran, so the fix is unverified.', 'red', 'Declined'],
-};
-const demo = document.querySelector('.demo');
-const request = demo.querySelector('.request');
-const outcome = demo.querySelector('.outcome');
-const statusLabel = demo.querySelector('#status');
-const dot = demo.querySelector('#dot');
-const reset = demo.querySelector('#reset');
-let lastDecision;
-for (const button of request.querySelectorAll('[data-decision]')) {
-  button.addEventListener('click', () => {
-    lastDecision = button;
-    const [title, message, color, state] = decisions[button.dataset.decision];
-    dot.className = `dot ${color}`;
-    statusLabel.textContent = state;
-    outcome.querySelector('strong').textContent = title;
-    outcome.querySelector('.detail').textContent = message;
-    request.hidden = true;
-    outcome.hidden = false;
-    reset.focus({ preventScroll: true });
-  });
-}
-reset.addEventListener('click', () => {
-  outcome.hidden = true;
-  request.hidden = false;
-  dot.className = 'dot amber';
-  statusLabel.textContent = 'Needs you';
-  lastDecision.focus({ preventScroll: true });
-});
-
 const feedback = document.querySelector('#feedback');
 let timer;
 for (const button of document.querySelectorAll('[data-copy]')) {
   button.addEventListener('click', async () => {
     const id = button.dataset.copy;
-    let value = id === 'site' ? document.querySelector('[rel="canonical"]').href : document.getElementById(id).textContent;
-    // Copy only the commands, not the prompt signs and comments.
-    if (id === 'join') value = value.split('\n').map(line => line.replace(/^\$ /, '').replace(/\s+#.*$/, '')).join('\n');
+    const value = id === 'site' ? document.querySelector('[rel="canonical"]').href : document.getElementById(id).textContent;
     try {
       await navigator.clipboard.writeText(value);
       feedback.textContent = id === 'site' ? 'Link copied' : 'Copied';
