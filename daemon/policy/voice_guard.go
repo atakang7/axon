@@ -17,6 +17,16 @@ func VoiceManifest() hub.Manifest {
 	}
 }
 
+// DesktopManifest returns the standard manifest for Axon Desktop: full window
+// control (read, send, approve, settings), matching Axon Mobile.
+func DesktopManifest() hub.Manifest {
+	return hub.Manifest{
+		Kind: hub.KindApp,
+		Name: "desktop",
+		Can:  []string{"read", "send", "approve", "settings"},
+	}
+}
+
 // AppManifest is what one of axon's own windows may do before you change it.
 // A window axon does not know only reads.
 func AppManifest(name string) hub.Manifest {
@@ -25,6 +35,8 @@ func AppManifest(name string) hub.Manifest {
 		return VoiceManifest()
 	case "mobile":
 		return hub.Manifest{Kind: hub.KindApp, Name: "mobile", Can: []string{"read", "send", "approve", "settings"}}
+	case "desktop":
+		return DesktopManifest()
 	}
 	return hub.Manifest{Kind: hub.KindApp, Name: name, Can: []string{"read"}}
 }

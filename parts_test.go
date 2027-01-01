@@ -17,7 +17,7 @@ import (
 const module = "github.com/atakang7/axon/v2/"
 
 // windows are what a person can close while the agent keeps working.
-var windows = []string{"terminal", "voice", "extension", "chrome-extension", "mobile"}
+var windows = []string{"terminal", "voice", "extension", "chrome-extension", "mobile", "desktop"}
 
 // parts is every folder with Go code and what it may know of the others.
 var parts = map[string][]string{
@@ -31,6 +31,7 @@ var parts = map[string][]string{
 	"extension": {"coder", "runtime", "internal"},
 	"voice":     {"acp", "runtime", "plug", "daemon", "internal"},
 	"mobile":    {"acp", "daemon", "internal"},
+	"desktop":   {"acp", "daemon", "internal"},
 	"pchelper":  {},
 }
 
