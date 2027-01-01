@@ -44,3 +44,18 @@ of them.
 ## Leave alone
 
 Axon's code. The experiment is thrown away, and the answer is kept.
+
+## Answer
+
+**Road 2: It doesn't — the agent works on a local disk copy, and the daemon syncs with the shared drive.**
+
+Tested on Windows 11 Pro 26H2 (Build 26300.10251) using a Windows AppContainer (`CreateAppContainerProfile` + `PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES` with no `privateNetworkClientServer` capability and a DACL grant on one temp folder only):
+
+- Write inside the granted local folder: succeeded (`code=0`).
+- Read a sibling folder: refused (`Access is denied.`).
+- Read the user's home folder: refused (`Access is denied.`).
+- Access a UNC/SMB path (`\\127.0.0.1\C$`): refused (`Network access is denied.`).
+- Connect to a local TCP listener (`127.0.0.1`): refused (`curl` exit 28).
+- Average command startup (`cmd.exe /c echo ok`, 10 runs): **~61 ms**.
+
+Because withholding private-network capability is what keeps the sandbox off the LAN/Tailnet and local daemon, and that same wall blocks UNC/SMB shares, Piece 13 will give each agent a local copy of its project and let the daemon handle syncing with the shared drive outside the sandbox.

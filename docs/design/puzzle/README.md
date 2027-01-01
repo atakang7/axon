@@ -198,7 +198,7 @@ windows speak one language, then the room, then trust between machines.
 
 **The room**
 
-- [ ] [12 Test: the sandbox and the shared drive](12-sandbox-test.md)
+- [x] [12 Test: the sandbox and the shared drive](12-sandbox-test.md)
 - [ ] [13 Tools work inside a sandbox](13-sandbox.md)
 
 **Trust**
