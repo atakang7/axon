@@ -31,6 +31,17 @@ func newScrubber(values []string) *scrubber {
 	return &scrubber{known: strings.NewReplacer(pairs...)}
 }
 
+// Redactor takes secrets out of text a program writes about itself: those in the
+// credentials file and the environment, and what has the shape of a key.
+func Redactor() func(string) string {
+	env := os.Environ()
+	file, _ := readEnvFile(EnvPath()) // without one there is nothing to hide
+	for name, value := range file {
+		env = append(env, name+"="+value)
+	}
+	return newScrubber(namedSecrets(env)).text
+}
+
 // secretValues are the secrets this process holds.
 func secretValues(s Settings, servers []MCPServer) []string {
 	var values []string
@@ -41,6 +52,12 @@ func secretValues(s Settings, servers []MCPServer) []string {
 	for _, srv := range servers {
 		env = append(env, srv.Env...)
 	}
+	return append(values, namedSecrets(env)...)
+}
+
+// namedSecrets are the values of the NAME=value pairs whose name says secret.
+func namedSecrets(env []string) []string {
+	var values []string
 	for _, kv := range env {
 		if name, value, _ := strings.Cut(kv, "="); secretName.MatchString(name) {
 			values = append(values, value)

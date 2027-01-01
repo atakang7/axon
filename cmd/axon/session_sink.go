@@ -111,6 +111,9 @@ func handOff(sink axon.Sink, files map[string][]byte) {
 	}
 }
 
+// outlives hears the process number of what goes on when this program ends.
+var outlives = func(pid int) {}
+
 func startDetached(args ...string) error {
 	exe, err := os.Executable()
 	if err != nil {
@@ -120,6 +123,7 @@ func startDetached(args ...string) error {
 		c := exec.Command(exe, args...)
 		d(c)
 		if err = c.Start(); err == nil {
+			outlives(c.Process.Pid)
 			return c.Process.Release()
 		}
 	}

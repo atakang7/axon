@@ -3,7 +3,7 @@ package voice
 import (
 	"context"
 	"crypto/sha256"
-	"fmt"
+	"log"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -362,7 +362,7 @@ func (c *voiceCtl) retry() {
 func (c *voiceCtl) onHeard(e vevent) {
 	c.release()
 	if e.err != nil {
-		fmt.Printf("stt error: %v\n", e.err)
+		log.Printf("axon voice: hearing failed: %v", e.err)
 		c.keepFailed()
 		c.fail()
 		return
@@ -382,7 +382,7 @@ func (c *voiceCtl) onGenerated(s vstate, e vevent) {
 		c.last = e.pcm
 	}
 	if e.err != nil && (s == vGenerating || s == vRouting || s == vPlaying) {
-		fmt.Printf("turn/audio error: %v\n", e.err)
+		log.Printf("axon voice: answering failed: %v", e.err)
 		if s == vRouting {
 			c.keepFailed()
 		} else {
@@ -497,7 +497,7 @@ func (c *voiceCtl) finishRec() {
 	}
 	if !audio.Voiced(pcm, voiceCaptureRate) {
 		levels := audio.FrameLevels(pcm, voiceCaptureRate)
-		fmt.Printf("silent clip dropped: %.0f ms, loudest %.4f, floor %.4f\n", float64(len(pcm))/32, audio.QuantileLoudness(levels, 1), audio.QuantileLoudness(levels, 0.2))
+		log.Printf("axon voice: silent clip dropped: %.0f ms, loudest %.4f, floor %.4f", float64(len(pcm))/32, audio.QuantileLoudness(levels, 1), audio.QuantileLoudness(levels, 0.2))
 		c.idle()
 		return
 	}

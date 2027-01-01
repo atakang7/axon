@@ -32,3 +32,10 @@ log. Then make it log for a long time and see that the file stays small.
 ## Leave alone
 
 How the programs start at login and restart.
+
+## Learned
+
+Voice's old log held what you said to it ("heard …"), so the new one is not that
+file moved: only trouble is written, the rest goes to the screen when there is
+one. A crash is written by Go itself, past our code that takes secrets out, so
+the next start cleans what the crash left.

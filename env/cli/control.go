@@ -2,8 +2,7 @@ package cli
 
 import (
 	"context"
-	"fmt"
-	"os"
+	"log"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -29,7 +28,7 @@ func newEnvControl(opts envFlags, axonWorkers control.WorkerFactory, stateDir st
 		}
 		if err != nil {
 			// Without saved state the daemon still works; the file is left as it is.
-			fmt.Fprintf(os.Stderr, "axon env: agents will not survive a restart: %v\n", err)
+			log.Printf("axon env: agents will not survive a restart: %v", err)
 		}
 	}
 	mgr.SetProjectDir(func(project string) string {

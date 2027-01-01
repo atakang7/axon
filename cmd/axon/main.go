@@ -11,6 +11,7 @@ import (
 	"os"
 
 	envcli "github.com/atakang7/axon/v2/env/cli"
+	"github.com/atakang7/axon/v2/internal/proglog"
 	axon "github.com/atakang7/axon/v2/runtime"
 	"github.com/atakang7/axon/v2/voice"
 )
@@ -38,7 +39,7 @@ var (
 )
 
 const commandList = `axon            start in this folder
-axon <command>  context, costmap, env, help, memory, sessions-put,
+axon <command>  context, costmap, env, help, log, memory, sessions-put,
                 sink-put, stats, timemap, update, version, voice,
                 who, world`
 
@@ -47,6 +48,7 @@ var commands = map[string]func(args []string) error{
 	"context":      contextCmd,
 	"costmap":      costmapCmd,
 	"env":          envCmd,
+	"log":          logCmd,
 	"memory":       memoryCmd,
 	"sink-put":     runSinkPut,
 	"sessions-put": runSessionsPut,
@@ -107,6 +109,9 @@ func envCmd(args []string) error {
 		WorkerFactory:   newControlWorkerFactory,
 	})
 }
+
+// logCmd shows why the daemon or Voice was unwell.
+func logCmd([]string) error { return proglog.Show(os.Stdout) }
 
 func whoCmd([]string) error {
 	settings, err := axon.Load()

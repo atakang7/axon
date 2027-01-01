@@ -12,6 +12,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"log"
 	"net/http"
 	"os"
 	"os/exec"
@@ -42,7 +43,7 @@ func superviseEnv() error {
 			child.Env = append(os.Environ(), ChildEnv+"=1")
 			child.Stdout, child.Stderr = os.Stdout, os.Stderr
 			if err := child.Run(); err != nil && ctx.Err() == nil {
-				fmt.Fprintf(os.Stderr, "axon env: daemon stopped (%v); restarting\n", err)
+				log.Printf("axon env: daemon stopped (%v); restarting", err)
 			}
 		}
 		select {

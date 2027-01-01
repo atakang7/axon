@@ -41,6 +41,7 @@ internal/
 ├── records       leaves what each run did in files, git or ClickHouse
 ├── tracefile     the file an agent's trace is kept in
 ├── tracestat     what a trace cost and did
+├── proglog       the small log of the daemon and Voice
 ├── datadir       where state is kept
 ├── atomicfile    whole-file replacement
 ├── proctree      commands that end with their children

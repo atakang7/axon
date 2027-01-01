@@ -47,11 +47,16 @@ func TestMain(m *testing.M) {
 	announce = func() func(axon.Activity) { return nil }
 	if dir := os.Getenv("AXON_TEST_PIDS"); dir != "" {
 		_ = os.WriteFile(filepath.Join(dir, fmt.Sprint(os.Getpid())), []byte(os.Getenv(envcli.ChildEnv)), 0o600)
+		// Written here as well: a busy PC takes a while to get to the child.
+		outlives = func(pid int) { _ = os.WriteFile(filepath.Join(dir, fmt.Sprint(pid)), nil, 0o600) }
 		if os.Getenv("AXON_TEST_NO_CALL_LIMIT") != "" {
 			voice.DisableCallLimits()
 		}
 		if out := os.Getenv("AXON_TEST_PROFILE"); out != "" && os.Getenv(envcli.ChildEnv) == "1" {
 			go profileFor(out, 25*time.Second)
+		}
+		if os.Getenv(envcli.ChildEnv) == "1" {
+			go crashWhenAsked(filepath.Join(dir, "crash"))
 		}
 		clickhouse.Delay = 100 * time.Millisecond
 		if d, err := time.ParseDuration(os.Getenv("AXON_TEST_COPY_DELAY")); err == nil {
@@ -73,17 +78,32 @@ func TestMain(m *testing.M) {
 	for k, v := range map[string]string{"AXON_ENVS": "off", "AXON_ENV_NEIGHBOURS": "off", "AXON_ENV_LISTEN": "127.0.0.1:1"} {
 		_ = os.Setenv(k, v)
 	}
-	// Nor may it write to this user's own settings, voice memory or call counts.
+	// Nor may it write to this user's own settings, traces, voice memory or call
+	// counts. What go built before stays usable.
 	own, err := os.MkdirTemp("", "axon-test-config")
 	if err != nil {
 		panic(err)
 	}
-	_ = os.Setenv("XDG_CONFIG_HOME", own)
+	if cache, err := os.UserCacheDir(); err == nil && os.Getenv("GOCACHE") == "" {
+		_ = os.Setenv("GOCACHE", filepath.Join(cache, "go-build"))
+	}
+	for _, k := range []string{"XDG_CONFIG_HOME", "LOCALAPPDATA", "XDG_CACHE_HOME"} {
+		_ = os.Setenv(k, own)
+	}
 	_ = os.Unsetenv("AXON_ENV")
 	voice.ResetBoard()
 	code := m.Run()
 	_ = os.RemoveAll(own)
 	os.Exit(code)
+}
+
+// crashWhenAsked is a bug in this program, met when the file ask appears.
+func crashWhenAsked(ask string) {
+	for os.Remove(ask) != nil {
+		time.Sleep(10 * time.Millisecond)
+	}
+	var nobodyMadeThisMap map[string]int
+	nobodyMadeThisMap["x"] = 1
 }
 
 // fakeCandidate plays a downloaded release binary for the update smoke test.

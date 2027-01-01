@@ -20,6 +20,10 @@ Both follow XDG: `$XDG_CONFIG_HOME/axon/` when set.
 | Session file | derived from cwd hash | `$AXON_SESSION_PATH` or `session.path` in yaml |
 | Background logs | `{data_dir}/bg/{pid}/` | follows data_dir |
 
+## Why did it stop?
+
+The daemon and Voice run without a window, so each keeps a small log of its own trouble: crashes, errors, restarts. `axon log` shows both and where they are. A log takes at most about 1 MB, and holds no conversation and no secrets.
+
 ## Session file derivation
 
 Each working directory gets its own session file: `{data_dir}/sessions/{basename}-{hash}.json`.

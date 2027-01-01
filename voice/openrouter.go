@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"mime/multipart"
 	"net/http"
 	"os"
@@ -192,7 +193,7 @@ func transcribeFile(ctx context.Context, key, name string, sound []byte) (string
 	if err != nil && ctx.Err() == nil {
 		if paid, ok := paidSibling(voiceHearModel); ok {
 			sttFreeCooldownUntil.Store(time.Now().Add(5 * time.Minute).UnixNano())
-			fmt.Printf("stt %s failed (%v); falling back to %s (5m cooldown)\n", voiceHearModel, err, paid)
+			log.Printf("axon voice: hearing with %s failed (%v); using %s for 5 minutes", voiceHearModel, err, paid)
 			return run(paid)
 		}
 	}
@@ -257,7 +258,7 @@ func speakStream(ctx context.Context, key, text string, out func([]byte)) error 
 	if err != nil && !got && ctx.Err() == nil {
 		if paid, ok := paidSibling(voiceSpeakModel); ok {
 			ttsFreeCooldownUntil.Store(time.Now().Add(5 * time.Minute).UnixNano())
-			fmt.Printf("tts %s failed (%v); falling back to %s (5m cooldown)\n", voiceSpeakModel, err, paid)
+			log.Printf("axon voice: speaking with %s failed (%v); using %s for 5 minutes", voiceSpeakModel, err, paid)
 			return run(paid)
 		}
 	}

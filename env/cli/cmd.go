@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"log"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -20,6 +21,7 @@ import (
 	"github.com/atakang7/axon/v2/env/feedback"
 	"github.com/atakang7/axon/v2/internal/autostart"
 	"github.com/atakang7/axon/v2/internal/proctree"
+	"github.com/atakang7/axon/v2/internal/proglog"
 	axon "github.com/atakang7/axon/v2/runtime"
 	"github.com/atakang7/axon/v2/voice"
 	"github.com/atakang7/axon/v2/voice/desk"
@@ -69,9 +71,16 @@ func Run(args []string, h Hooks) error {
 	if err := os.Setenv("AXON_ENV_LISTEN", opts.listen); err != nil {
 		return err
 	}
-	if os.Getenv(ChildEnv) != "1" {
-		return superviseEnv()
-	}
+	return proglog.Run("daemon", func() error {
+		if os.Getenv(ChildEnv) != "1" {
+			return superviseEnv()
+		}
+		return serve(opts, h)
+	})
+}
+
+// serve is the daemon itself.
+func serve(opts envFlags, h Hooks) error {
 	// A daemon runs for days: it takes releases on start, like every axon,
 	// and again every few hours, restarting into the new one.
 	if h.StartAutoUpdate != nil {
@@ -110,12 +119,12 @@ func Run(args []string, h Hooks) error {
 	ctx, swapped := KeepUpdated(ctx, h.Version, h.CheckUpdate, func() int64 {
 		return d.Busy() + int64(workingAgents(mgr))
 	})
-	fmt.Fprintf(os.Stderr, "axon env %q %s on %s, folder %s\n", d.Name, h.Version, opts.listen, d.Folder)
+	log.Printf("axon env %q %s on %s, folder %s", d.Name, h.Version, opts.listen, d.Folder)
 	if err := env.Serve(ctx, d, opts.listen); err != nil {
 		return err
 	}
 	if exe := swapped(); exe != "" {
-		fmt.Fprintf(os.Stderr, "axon env %q: restarting into the new release\n", d.Name)
+		log.Printf("axon env %q: restarting into the new release", d.Name)
 		// the supervisor starts the new binary at the same path
 		_ = exe
 	}

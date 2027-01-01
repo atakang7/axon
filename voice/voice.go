@@ -18,6 +18,7 @@ import (
 	"github.com/atakang7/axon/v2/env/fleet"
 	"github.com/atakang7/axon/v2/internal/atomicfile"
 	"github.com/atakang7/axon/v2/internal/autostart"
+	"github.com/atakang7/axon/v2/internal/proglog"
 	"github.com/atakang7/axon/v2/plug/tailscale"
 	axon "github.com/atakang7/axon/v2/runtime"
 	"github.com/atakang7/axon/v2/voice/audio"
@@ -264,8 +265,14 @@ func Run(args []string) error {
 			return nil
 		case "talk", "pause", "stop", "again", "quit":
 			return sendVoiceSignal(args[0])
+		case "-fg": // at login, or started by `axon voice`: nobody sees what it prints
+			return proglog.Run("voice", func() error { return start(args) })
 		}
 	}
+	return start(args)
+}
+
+func start(args []string) error {
 	key := openRouterKey()
 	if key == "" {
 		return errors.New("OPENROUTER_API_KEY is not set in " + axon.EnvPath())

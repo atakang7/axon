@@ -356,11 +356,6 @@ func runVoice(j *voiceHub, foreground bool) error {
 			return err
 		}
 		cmd := exec.Command(exe, "voice", "-fg")
-		_ = os.MkdirAll(voiceDir(), 0o700)
-		if log, err := os.Create(filepath.Join(voiceDir(), "voice.log")); err == nil {
-			defer log.Close()
-			cmd.Stdout, cmd.Stderr = log, log
-		}
 		proctree.Detach(cmd)
 		if err := cmd.Start(); err != nil {
 			return err

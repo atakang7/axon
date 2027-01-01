@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -324,9 +325,9 @@ func (d *Daemon) installDevTools(ctx context.Context) {
 			cmd = exec.CommandContext(ctx, "sh", "-c", "sudo -n apt-get install -y "+t[2]+" || apt-get install -y "+t[2])
 		}
 		if out, err := cmd.CombinedOutput(); err != nil {
-			fmt.Fprintf(os.Stderr, "axon env: install %s failed: %v %s\n", t[0], err, strings.TrimSpace(string(out)))
+			log.Printf("axon env: install %s failed: %v %s", t[0], err, strings.TrimSpace(string(out)))
 		} else {
-			fmt.Fprintf(os.Stderr, "axon env: installed %s\n", t[0])
+			log.Printf("axon env: installed %s", t[0])
 		}
 	}
 }

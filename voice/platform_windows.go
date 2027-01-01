@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"runtime"
 	"time"
 	"unsafe"
@@ -66,16 +65,11 @@ func runVoice(j *voiceHub, foreground bool) error {
 		// Run as a windowless app: start ourselves detached and return.
 		exe, _ := os.Executable()
 		cmd := exec.Command(exe, "voice", "-fg")
-		_ = os.MkdirAll(voiceDir(), 0o700)
-		if log, err := os.Create(filepath.Join(voiceDir(), "voice.log")); err == nil {
-			cmd.Stdout, cmd.Stderr = log, log
-		}
 		proctree.Detach(cmd)
 		if err := cmd.Start(); err != nil {
 			// Retry without CREATE_BREAKAWAY_FROM_JOB when launched from a
 			// terminal/IDE job that forbids breakaway (Access is denied).
 			cmd2 := exec.Command(exe, "voice", "-fg")
-			cmd2.Stdout, cmd2.Stderr = cmd.Stdout, cmd.Stderr
 			proctree.DetachNoBreakaway(cmd2)
 			if err2 := cmd2.Start(); err2 != nil {
 				return err2
