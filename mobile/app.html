@@ -3,139 +3,476 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#0b0d10">
+<meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#fcfcfc" media="(prefers-color-scheme: light)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="/manifest.webmanifest">
 <title>Axon Mobile</title>
 <style>
-:root{--bg:#0b0d10;--card:#141820;--line:#232a36;--fg:#edf2f7;--dim:#8b95a5;--ok:#22c55e;--warn:#f59e0b;--bad:#ef4444;--acc:#6366f1}
+:root{
+  --bg:#0a0a0a;--surface:#111111;--surface-raised:#171717;--surface-hover:#1c1c1e;
+  --border:#222222;--border-strong:#333333;
+  --fg:#f5f5f5;--fg-muted:#8a8a93;--fg-faint:#52525b;
+  --accent:#346bf1;--accent-hover:#295ce0;--accent-fg:#ffffff;--accent-surface:#121d38;
+  --ok:#22c55e;--ok-surface:#0e2618;
+  --warn:#f59e0b;--warn-fg:#fbbf24;--warn-surface:#2b1e08;--warn-border:#4a3310;--badge-fg:#0a0a0a;
+  --bad:#ef4444;--bad-fg:#ff6b70;--bad-surface:#2c1214;--bad-border:#4c1d21;
+  --glass:rgba(10,10,10,.86);
+  --sans:-apple-system,BlinkMacSystemFont,"Inter","Segoe UI",system-ui,sans-serif;
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;
+  --ease:cubic-bezier(.32,.72,0,1);
+}
+@media(prefers-color-scheme:light){
+  :root{
+    --bg:#fcfcfc;--surface:#ffffff;--surface-raised:#f4f4f5;--surface-hover:#ececef;
+    --border:#e4e4e7;--border-strong:#d4d4d8;
+    --fg:#18181b;--fg-muted:#71717a;--fg-faint:#a1a1aa;
+    --accent:#1b4ed8;--accent-hover:#1742b8;--accent-fg:#ffffff;--accent-surface:#e8effe;
+    --ok:#15803d;--ok-surface:#ecfdf3;
+    --warn:#b45309;--warn-fg:#92400e;--warn-surface:#fef3c7;--warn-border:#f5d08a;--badge-fg:#ffffff;
+    --bad:#c10007;--bad-fg:#b91c1c;--bad-surface:#fef2f2;--bad-border:#f7c6c7;
+    --glass:rgba(252,252,252,.88);
+  }
+}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
-header{position:sticky;top:0;z-index:10;background:rgba(11,13,16,.9);backdrop-filter:blur(12px);border-bottom:1px solid var(--line);padding:12px 16px;display:flex;align-items:center;justify-content:space-between}
-h1{margin:0;font-size:17px;font-weight:600;letter-spacing:-.01em}
-.dot{width:8px;height:8px;border-radius:50%;background:var(--ok);display:inline-block;margin-right:8px}
-nav{display:flex;gap:6px;padding:10px 16px;border-bottom:1px solid var(--line)}
-nav button{flex:1;padding:9px 0;border:0;border-radius:10px;background:var(--card);color:var(--dim);font:600 13px/1 inherit;cursor:pointer}
-nav button.on{background:var(--acc);color:#fff}
-main{padding:14px 16px 96px;max-width:640px;margin:0 auto}
-.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:10px}
-.row{display:flex;justify-content:space-between;align-items:center;gap:8px}
-.dim{color:var(--dim);font-size:13px}
+html,body{height:100%}
+body{
+  margin:0;background:var(--bg);color:var(--fg);
+  font:400 14px/1.45 var(--sans);
+  -webkit-font-smoothing:antialiased;
+  padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+}
+button,input{font:inherit;color:inherit}
+button:focus-visible,input:focus-visible,[tabindex]:focus-visible{
+  outline:2px solid var(--accent);outline-offset:2px;
+}
+
+header{
+  position:sticky;top:0;z-index:20;
+  background:var(--glass);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  border-bottom:1px solid var(--border);
+}
+.hdr-in{
+  max-width:640px;margin:0 auto;padding:10px 16px;
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+}
+.brand{display:flex;align-items:center;gap:9px;min-width:0}
+.brand svg{width:18px;height:18px;flex:none;fill:var(--fg)}
+.brand h1{margin:0;font-size:15px;font-weight:600;letter-spacing:-.015em;white-space:nowrap}
+.brand .host{
+  font:500 12px/1 var(--mono);color:var(--fg-muted);
+  padding:3px 7px;border-radius:6px;background:var(--surface-raised);border:1px solid var(--border);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:140px;
+}
+.pill{
+  display:inline-flex;align-items:center;gap:6px;flex:none;
+  padding:4px 9px;border-radius:9999px;
+  font:500 12px/1 var(--sans);font-variant-numeric:tabular-nums;
+  background:var(--surface);border:1px solid var(--border);color:var(--fg-muted);
+}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--fg-faint);flex:none}
+.pill.live{color:var(--fg);border-color:var(--border)}
+.pill.live .dot{background:var(--ok)}
+.pill.warn{background:var(--warn-surface);border-color:var(--warn-border);color:var(--warn-fg)}
+.pill.warn .dot{background:var(--warn)}
+.pill.bad{background:var(--bad-surface);border-color:var(--bad-border);color:var(--bad-fg)}
+.pill.bad .dot{background:var(--bad)}
+.pill.off .dot{background:transparent;border:1.5px solid var(--fg-muted)}
+.pulse{animation:pulse 2s infinite}
+@keyframes pulse{0%,40%{opacity:1}55%,85%{opacity:.4}100%{opacity:1}}
+
+.nav-wrap{
+  max-width:640px;margin:0 auto;padding:10px 16px 0;
+}
+nav{
+  display:grid;grid-template-columns:repeat(3,1fr);gap:4px;
+  padding:3px;border-radius:10px;background:var(--surface);border:1px solid var(--border);
+}
+nav button{
+  min-height:38px;padding:0 8px;border:0;border-radius:7px;
+  background:transparent;color:var(--fg-muted);
+  font:500 13px/1 var(--sans);cursor:pointer;
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  transition:background .15s var(--ease),color .15s var(--ease);
+}
+nav button:hover{color:var(--fg)}
+nav button.on{
+  background:var(--surface-raised);color:var(--fg);font-weight:600;
+  box-shadow:0 0 0 1px var(--border-strong);
+}
+.badge{
+  display:inline-flex;align-items:center;justify-content:center;
+  min-width:18px;height:18px;padding:0 5px;border-radius:9999px;
+  font:600 11px/1 var(--mono);font-variant-numeric:tabular-nums;
+  background:var(--warn);color:var(--badge-fg);
+}
+
+main{padding:12px 16px 104px;max-width:640px;margin:0 auto}
+.banner{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  padding:10px 12px;margin-bottom:12px;border-radius:10px;
+  font-size:13px;border:1px solid var(--border);background:var(--surface);
+}
+.banner.off{border-color:var(--border-strong);color:var(--fg-muted)}
+.banner.bad{background:var(--bad-surface);border-color:var(--bad-border);color:var(--bad-fg)}
+.banner.info{background:var(--accent-surface);border-color:var(--accent);color:var(--fg)}
+.banner button{
+  min-height:32px;padding:0 10px;border-radius:6px;border:1px solid var(--border-strong);
+  background:var(--surface-raised);color:var(--fg);font:500 12px/1 var(--sans);cursor:pointer;flex:none;
+}
+
+.sec-hdr{
+  font:600 11px/1.2 var(--sans);letter-spacing:.06em;text-transform:uppercase;
+  color:var(--fg-muted);margin:16px 2px 8px;
+}
+.sec-hdr:first-child{margin-top:4px}
+
+.card{
+  background:var(--surface);border:1px solid var(--border);border-radius:12px;
+  padding:13px 14px;margin-bottom:8px;
+  transition:border-color .15s var(--ease),background .15s var(--ease);
+}
+.card.tap{cursor:pointer;min-height:56px}
+.card.tap:hover{background:var(--surface-raised);border-color:var(--border-strong)}
+.card.tap:active{background:var(--surface-hover)}
+.card.err-card{background:var(--bad-surface);border-color:var(--bad-border);color:var(--bad-fg)}
+
+.card.ask-card{
+  border-color:var(--warn-border);
+  background:linear-gradient(180deg,var(--warn-surface) 0%,var(--surface) 44%);
+  padding:14px;
+}
+.ask-eyebrow{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;
+}
+.ask-tag{
+  display:inline-flex;align-items:center;gap:6px;
+  font:600 11px/1 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--warn-fg);
+}
+.ask-tag .dot{background:var(--warn)}
+.ask-who{font-size:15px;font-weight:600;letter-spacing:-.01em;margin:0}
+.ask-cmd{
+  margin:10px 0 12px;padding:10px 11px;border-radius:8px;
+  background:var(--bg);border:1px solid var(--border);
+  font:400 13px/1.45 var(--mono);color:var(--fg);
+  white-space:pre-wrap;overflow-wrap:anywhere;
+}
+.ask-btns{display:flex;flex-direction:column;gap:7px}
+.ask-row2{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.title{font-size:15px;font-weight:600;letter-spacing:-.01em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.meta{font-size:12.5px;color:var(--fg-muted);margin-top:4px;overflow-wrap:anywhere}
+.meta.mono{font-family:var(--mono);font-size:12px}
+.meta.bad{color:var(--bad-fg)}
+
+.st{
+  display:inline-flex;align-items:center;gap:5px;flex:none;
+  font:500 12px/1 var(--sans);color:var(--fg-muted);
+  padding:4px 8px;border-radius:9999px;background:var(--surface-raised);border:1px solid var(--border);
+}
+.st.working{color:var(--ok);background:var(--ok-surface);border-color:transparent}
+.st.working .dot{background:var(--ok)}
+.st.error{color:var(--bad-fg);background:var(--bad-surface);border-color:var(--bad-border)}
+.st.error .dot{background:var(--bad)}
+.st.idle .dot{background:var(--fg-faint)}
+
 .btns{display:flex;gap:8px;margin-top:10px}
-button.act{flex:1;padding:10px 12px;border:0;border-radius:10px;font:600 14px/1 inherit;color:#fff;cursor:pointer}
-.once{background:var(--ok)}.always{background:var(--acc)}.no{background:var(--bad)}.ghost{background:#232a36;color:var(--fg)}
-form.composer{position:fixed;bottom:0;left:0;right:0;padding:10px 14px calc(10px + env(safe-area-inset-bottom));background:rgba(11,13,16,.95);border-top:1px solid var(--line);display:flex;gap:8px;max-width:640px;margin:0 auto}
-input{flex:1;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:11px 14px;color:var(--fg);font:15px/1.2 inherit}
-.said{margin-top:8px;white-space:pre-wrap;overflow-wrap:anywhere}
+button.act{
+  flex:1;min-height:44px;padding:0 14px;border-radius:8px;
+  font:600 14px/1 var(--sans);cursor:pointer;border:1px solid transparent;
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  transition:background .15s var(--ease),border-color .15s var(--ease),opacity .15s var(--ease);
+}
+button.act:active{opacity:.85}
+.btn-primary{background:var(--accent);color:var(--accent-fg)}
+.btn-primary:hover{background:var(--accent-hover)}
+.btn-sec{background:var(--surface-raised);color:var(--fg);border-color:var(--border-strong)}
+.btn-sec:hover{background:var(--surface-hover)}
+.btn-no{background:var(--bad-surface);color:var(--bad-fg);border-color:var(--bad-border)}
+.btn-no:hover{filter:brightness(1.08)}
+.btn-back{
+  flex:0 0 auto;min-height:36px;padding:0 12px;border-radius:8px;
+  background:var(--surface);color:var(--fg);border:1px solid var(--border);
+  font:500 13px/1 var(--sans);cursor:pointer;margin-bottom:10px;
+}
+.btn-back:hover{background:var(--surface-raised)}
+button.act.btn-sm{
+  flex:0 0 auto;min-height:38px;padding:0 14px;border-radius:8px;font-size:13px;
+}
+
+.seg{
+  display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin-top:10px;
+  padding:3px;border-radius:9px;background:var(--bg);border:1px solid var(--border);
+}
+.seg button{
+  min-height:38px;border:0;border-radius:6px;background:transparent;
+  color:var(--fg-muted);font:500 13px/1 var(--sans);cursor:pointer;
+  transition:background .15s var(--ease),color .15s var(--ease);
+}
+.seg button.on{background:var(--accent);color:var(--accent-fg);font-weight:600}
+.seg button.on-never{background:var(--bad-surface);color:var(--bad-fg);box-shadow:inset 0 0 0 1px var(--bad-border);font-weight:600}
+
+.said{margin-top:10px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;line-height:1.5}
+.prompt-bubble{
+  margin-top:10px;padding:9px 12px;border-radius:9px;
+  background:var(--surface-raised);border:1px solid var(--border);
+  color:var(--fg-muted);font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere;
+}
+.empty{
+  text-align:center;padding:32px 18px;border-radius:12px;
+  border:1px dashed var(--border-strong);color:var(--fg-muted);
+}
+.empty strong{display:block;color:var(--fg);font-size:14px;margin-bottom:4px}
+.skel{
+  height:68px;border-radius:12px;margin-bottom:8px;
+  background:var(--surface);border:1px solid var(--border);
+  animation:pulse 2s infinite;
+}
+
+.composer-wrap{
+  position:fixed;bottom:0;left:0;right:0;z-index:20;
+  background:var(--glass);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  border-top:1px solid var(--border);
+}
+form.composer{
+  max-width:640px;margin:0 auto;
+  padding:10px 16px calc(10px + env(safe-area-inset-bottom));
+  display:flex;gap:8px;align-items:center;
+}
+input#prompt{
+  flex:1;min-height:44px;background:var(--surface);border:1px solid var(--border-strong);
+  border-radius:10px;padding:0 13px;color:var(--fg);
+  font:400 16px/1.2 var(--sans);
+  transition:border-color .15s var(--ease);
+}
+input#prompt::placeholder{color:var(--fg-faint)}
+input#prompt:focus{outline:none;border-color:var(--accent)}
+form.composer button{flex:0 0 auto;min-height:44px;padding:0 18px}
+
+@media(prefers-reduced-motion:reduce){
+  *{transition:none!important;animation:none!important}
+}
 </style>
 </head>
 <body>
-<header><h1><span class="dot" id="dot"></span>Axon Mobile</h1><span class="dim" id="stat">Live</span></header>
-<nav>
-  <button class="on" data-tab="agents">Agents</button>
-  <button data-tab="asks">Questions</button>
-  <button data-tab="members">Access</button>
-</nav>
-<main id="view"></main>
-<form class="composer" id="askForm">
-  <input id="prompt" placeholder="Start a job on any machine..." autocomplete="off">
-  <button class="act always" style="flex:0 0 auto;padding:0 16px" type="submit">Send</button>
-</form>
+<header>
+  <div class="hdr-in">
+    <div class="brand">
+      <svg viewBox="0 0 128 128" aria-hidden="true"><path fill-rule="evenodd" d="M81 36 64 0 47 36l-1 2-9-10a6 6 0 0 0-9 9l10 10h-2L0 64l36 17h2L28 91a6 6 0 1 0 9 9l9-10 1 2 17 36 17-36v-2l9 10a6 6 0 1 0 9-9l-9-9 2-1 36-17-36-17-2-1 9-9a6 6 0 1 0-9-9l-9 10v-2Zm-17 2-2 5c-4 8-11 15-19 19l-5 2 5 2c8 4 15 11 19 19l2 5 2-5c4-8 11-15 19-19l5-2-5-2c-8-4-15-11-19-19l-2-5Z" clip-rule="evenodd"/></svg>
+      <h1>Axon</h1>
+      <span class="host" id="host" hidden></span>
+    </div>
+    <span class="pill" id="pill"><span class="dot" id="dot"></span><span id="stat">Connecting…</span></span>
+  </div>
+</header>
+<div class="nav-wrap">
+  <nav role="tablist" aria-label="Axon views">
+    <button class="on" role="tab" aria-selected="true" data-tab="agents">Agents</button>
+    <button role="tab" aria-selected="false" data-tab="asks">Questions<span class="badge" id="askCount" hidden>0</span></button>
+    <button role="tab" aria-selected="false" data-tab="members">Access</button>
+  </nav>
+</div>
+<main>
+  <div id="notice"></div>
+  <div id="view"><div class="skel"></div><div class="skel"></div></div>
+</main>
+<div class="composer-wrap">
+  <form class="composer" id="askForm">
+    <input id="prompt" placeholder="Start a job on any machine…" autocomplete="off" aria-label="Message or new job">
+    <button class="act btn-primary" type="submit">Send</button>
+  </form>
+</div>
 <script>
-let tab="agents",asks=[],open=null; // open is the agent you tapped; what you type goes to it
-// The key comes once, in the link or typed in, and stays on this phone.
+let tab="agents",asks=[],open=null,hostName="",offlineMsg="",flashMsg=null,booted=false;
 const given=new URLSearchParams(location.hash.slice(1)).get("key");
 if(given){localStorage.setItem("key",given);history.replaceState(null,"",location.pathname);}
+
 async function call(path,opt={}){
   const r=await fetch(path,{...opt,headers:{...opt.headers,Authorization:"Bearer "+(localStorage.getItem("key")||"")}});
-  if(r.status===403&&(await r.clone().text()).trim()==="unauthorized"){
-    const k=prompt("Your Axon Mobile key");
-    if(k){localStorage.setItem("key",k.trim());return call(path,opt);}
-    throw new Error("Not logged in");
+  if(r.status===403){
+    const txt=(await r.clone().text()).trim();
+    if(txt==="unauthorized"){
+      const k=prompt("Your Axon Mobile key");
+      if(k){localStorage.setItem("key",k.trim());return call(path,opt);}
+      throw new Error("Not logged in");
+    }
+    throw new Error("Refused: "+(txt||"not allowed"));
   }
   if(!r.ok)throw new Error((await r.text()).trim()||r.statusText);
   return r;
 }
-const view=document.getElementById("view"),stat=document.getElementById("stat");
+
+const view=document.getElementById("view"),
+  notice=document.getElementById("notice"),
+  stat=document.getElementById("stat"),
+  pill=document.getElementById("pill"),
+  hostEl=document.getElementById("host"),
+  askBadge=document.getElementById("askCount");
+
+function setPill(kind,text){
+  pill.className="pill"+(kind?" "+kind:"");
+  stat.textContent=text;
+}
+function setHost(name){
+  if(!name||name===hostName)return;
+  hostName=name;hostEl.textContent=name;hostEl.hidden=false;
+}
+function flash(text,kind="info"){
+  flashMsg={text,kind};renderNotice();
+  clearTimeout(flash._t);
+  flash._t=setTimeout(()=>{flashMsg=null;renderNotice();},3200);
+}
+function renderNotice(){
+  let h="";
+  if(offlineMsg){
+    h+=`<div class="banner off"><span>Offline — ${esc(offlineMsg)}</span><button type="button" data-retry="1">Retry</button></div>`;
+  }
+  if(flashMsg){
+    h+=`<div class="banner ${esc(flashMsg.kind)}"><span>${esc(flashMsg.text)}</span></div>`;
+  }
+  notice.innerHTML=h;
+}
+notice.onclick=(e)=>{if(e.target.closest("[data-retry]")){offlineMsg="";renderNotice();watchOnce();render();}};
+
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{
-  document.querySelectorAll("nav button").forEach(x=>x.classList.remove("on"));
-  b.classList.add("on");tab=b.dataset.tab;last="";render();
+  document.querySelectorAll("nav button").forEach(x=>{x.classList.remove("on");x.setAttribute("aria-selected","false");});
+  b.classList.add("on");b.setAttribute("aria-selected","true");
+  tab=b.dataset.tab;last="";render();
 });
+
 async function acp(method,params={}){
   const r=await call("/v1/acp",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:Date.now(),method,params})});
   const j=await r.json();if(j.error)throw new Error(j.error.message);return j.result;
 }
+
+function stPill(s){
+  const k=s==="working"?"working":s==="error"?"error":"idle";
+  const p=k==="working"?" pulse":"";
+  return `<span class="st ${k}"><span class="dot${p}"></span>${esc(s||"idle")}</span>`;
+}
+
 async function render(){
   if(tab==="agents"){
     try{
       const res=await acp("session/list");
       const list=res?._meta?.axon?.agents||[];
       if(tab!=="agents")return;
+      booted=true;
       const a=list.find(x=>x.id===open);
       if(open&&!a)pick(null);
-      if(a){show(`<div class="btns" style="margin:0 0 10px"><button class="act ghost" data-open="">‹ All agents</button></div><div class="card"><div class="row"><strong>${esc(a.name||a.id)}</strong><span class="dim">${esc(a.status)}</span></div>${a.last_user_input?`<div class="dim said">${esc(a.last_user_input)}</div>`:""}<div class="said">${esc(a.status==="working"?a.current_step||"working":a.last_error||a.last_reply||a.last_summary)}</div></div>`);return;}
-      show(list.length?list.map(a=>`<div class="card" data-open="${esc(a.id)}" style="cursor:pointer"><div class="row"><strong>${esc(a.name||a.id)}</strong><span class="dim">${esc(a.status)}</span></div><div class="dim">${esc(a.last_summary||a.current_step||a.cwd||"")}</div></div>`).join(""):`<div class="card dim">No active agents. Send a job below.</div>`);
-    }catch(e){show(`<div class="card dim">${esc(e.message)}</div>`);}
+      if(a){
+        const body=a.status==="working"?(a.current_step||"Working…"):(a.last_error||a.last_reply||a.last_summary||"No output yet.");
+        const errCls=a.last_error?" bad":"";
+        show(`<button type="button" class="btn-back" data-open="">‹ All agents</button><div class="card"><div class="row"><span class="title">${esc(a.name||a.id)}</span>${stPill(a.status)}</div>${a.cwd?`<div class="meta mono">${esc(a.cwd)}</div>`:""}${a.last_user_input?`<div class="prompt-bubble">${esc(a.last_user_input)}</div>`:""}<div class="said${errCls}">${esc(body)}</div></div>`);
+        return;
+      }
+      show(list.length?list.map(a=>{
+        const sub=a.status==="error"?(a.last_error||"Failed"):a.status==="working"?(a.current_step||"Working…"):(a.last_summary||a.cwd||"Idle");
+        const cls=a.status==="error"?" bad":a.status==="working"?" mono":"";
+        return `<div class="card tap" tabindex="0" role="button" data-open="${esc(a.id)}"><div class="row"><span class="title">${esc(a.name||a.id)}</span>${stPill(a.status)}</div><div class="meta${cls}">${esc(sub)}</div></div>`;
+      }).join(""):`<div class="empty"><strong>No active agents</strong>Start a job below and it will appear here.</div>`);
+    }catch(e){show(`<div class="card err-card">${esc(e.message)}</div>`);}
   }else if(tab==="asks"){
-    view.innerHTML=asks.length?asks.map(q=>`<div class="card"><strong>${esc(q.agent||"Agent")} asks</strong><div class="dim" style="margin-top:4px">${esc(q.title||q.question_id)}</div><div class="btns"><button class="act once" data-id="${esc(q.question_id)}" onclick="ans(this.dataset.id,'allow_once')">Once</button><button class="act always" data-id="${esc(q.question_id)}" onclick="ans(this.dataset.id,'allow_always')">Always</button><button class="act no" data-id="${esc(q.question_id)}" onclick="ans(this.dataset.id,'reject_once')">No</button></div></div>`).join(""):`<div class="card dim">No pending permission questions.</div>`;
+    const hostBadge=hostName?`<span class="meta mono" style="margin:0">on ${esc(hostName)}</span>`:"";
+    show(asks.length?asks.map(q=>`<div class="card ask-card"><div class="ask-eyebrow"><span class="ask-tag"><span class="dot pulse"></span>Approval needed</span>${hostBadge}</div><div class="ask-who">${esc(q.agent||"Agent")} asks</div><div class="ask-cmd">${esc(q.title||q.question_id)}</div><div class="ask-btns"><button type="button" class="act btn-primary" data-ans="${esc(q.question_id)}" data-opt="allow_once">Once</button><div class="ask-row2"><button type="button" class="act btn-sec" data-ans="${esc(q.question_id)}" data-opt="allow_always">Always</button><button type="button" class="act btn-no" data-ans="${esc(q.question_id)}" data-opt="reject_once">No</button></div></div></div>`).join(""):`<div class="empty"><strong>Nothing waiting for you</strong>Permission questions from your agents appear here.</div>`);
   }else{
     try{
-      const list=await (await call("/v1/hub/members")).json();
-      const mine=await (await call("/v1/rules")).json();
+      const [list,mine]=await Promise.all([
+        call("/v1/hub/members").then(r=>r.json()),
+        call("/v1/rules").then(r=>r.json()),
+      ]);
+      if(tab!=="members")return;
+      setHost(mine.name);
       const names={internet:"Use the internet",devices:"Ask for work here",outside:"Use this machine"};
-      const rules=Object.entries(mine.rules||{}).map(([k,v])=>{const [door,who]=k.split(/ for (.*)/s);return `<div class="card"><strong>${esc(names[door]||door)}${who?", "+esc(who):""}</strong><div class="dim">on ${esc(mine.name)}</div><div class="btns">${[["free","Free"],["ask","Ask me"],["never","Never"]].map(([r,t])=>`<button class="act ${v===r?"always":"ghost"}" data-door="${esc(door)}" data-who="${esc(who||"")}" data-rule="${r}">${t}</button>`).join("")}</div></div>`;}).join("");
-      view.innerHTML=rules+(list.length?list.map(m=>`<div class="card"><div class="row"><strong>${esc(m.kind)}:${esc(m.name)}</strong><span class="dim">v${m.version}</span></div><div class="dim">${esc((m.can||[]).join(", "))}</div><div class="btns"><button class="act no" data-id="${esc(m.kind+":"+m.name)}" onclick="revoke(this.dataset.id)">Revoke</button></div></div>`).join(""):`<div class="card dim">No members registered.</div>`);
-    }catch(e){show(`<div class="card dim">${esc(e.message)}</div>`);}
+      const ruleEntries=Object.entries(mine.rules||{});
+      const rules=ruleEntries.length?`<div class="sec-hdr">Rules on ${esc(mine.name)}</div>`+ruleEntries.map(([k,v])=>{
+        const [door,who]=k.split(/ for (.*)/s);
+        return `<div class="card"><div class="row"><span class="title">${esc(names[door]||door)}${who?", "+esc(who):""}</span></div><div class="seg">${[["free","Free"],["ask","Ask me"],["never","Never"]].map(([r,t])=>`<button type="button" class="${v===r?(r==="never"?"on-never":"on"):""}" data-door="${esc(door)}" data-who="${esc(who||"")}" data-rule="${r}">${t}</button>`).join("")}</div></div>`;
+      }).join(""):"";
+      const members=`<div class="sec-hdr">Hub members</div>`+(list.length?list.map(m=>`<div class="card"><div class="row"><div style="min-width:0"><div class="title">${esc(m.kind)}:${esc(m.name)}</div><div class="meta mono">v${esc(m.version)} · ${esc((m.can||[]).join(", "))}</div></div><button type="button" class="act btn-no btn-sm" data-revoke="${esc(m.kind+":"+m.name)}">Revoke</button></div></div>`).join(""):`<div class="empty"><strong>No members registered</strong>Paired apps and machines appear here.</div>`);
+      show(rules+members);
+    }catch(e){show(`<div class="card err-card">${esc(e.message)}</div>`);}
   }
 }
-window.ans=async(id,opt)=>{
-  try{await call("/v1/relay/answer",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({question_id:id,option_id:opt})});}catch(e){alert(e.message);}
-  asks=asks.filter(x=>x.question_id!==id);render();
-};
-// A card that did not change stays as it is, so a tap on it is not lost.
+
+async function answerQuestion(id,opt){
+  try{
+    await call("/v1/relay/answer",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({question_id:id,option_id:opt})});
+    flash(opt==="reject_once"?"Declined":opt==="allow_always"?"Allowed always":"Allowed once",opt==="reject_once"?"bad":"info");
+  }catch(e){flash(e.message,"bad");}
+  asks=asks.filter(x=>x.question_id!==id);last="";render();
+}
+
 let last="";
 function show(html){if(html!==last||!view.innerHTML)view.innerHTML=last=html;}
-function pick(id,name){open=id;document.getElementById("prompt").placeholder=id?"Message "+name+"...":"Start a job on any machine...";}
+function pick(id,name){open=id;document.getElementById("prompt").placeholder=id?"Message "+name+"…":"Start a job on any machine…";}
+
 view.onclick=async(e)=>{
+  const ansBtn=e.target.closest("[data-ans]");
+  if(ansBtn){answerQuestion(ansBtn.dataset.ans,ansBtn.dataset.opt);return;}
+  const revBtn=e.target.closest("[data-revoke]");
+  if(revBtn){
+    const key=revBtn.dataset.revoke;
+    if(!confirm("Revoke "+key+"?"))return;
+    try{await call("/v1/hub/members/"+encodeURIComponent(key),{method:"DELETE"});flash("Revoked "+key,"info");}
+    catch(err){flash(err.message,"bad");}
+    last="";render();return;
+  }
   const c=e.target.closest("[data-open]");
-  if(c){pick(c.dataset.open||null,c.querySelector("strong")?.textContent);render();return;}
+  if(c){pick(c.dataset.open||null,c.querySelector(".title")?.textContent);last="";render();return;}
   const b=e.target.closest("[data-rule]");if(!b)return;
   if(b.dataset.rule==="free"&&!confirm("Allow this from now on without asking?"))return;
-  try{await call("/v1/rules",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({door:b.dataset.door,who:b.dataset.who,rule:b.dataset.rule})});}catch(err){alert(err.message);}
-  render();
+  try{await call("/v1/rules",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({door:b.dataset.door,who:b.dataset.who,rule:b.dataset.rule})});flash("Rule updated","info");}
+  catch(err){flash(err.message,"bad");}
+  last="";render();
 };
-window.revoke=async(key)=>{
-  if(!confirm("Revoke "+key+"?"))return;
-  await call("/v1/hub/members/"+encodeURIComponent(key),{method:"DELETE"});render();
+view.onkeydown=(e)=>{
+  if(e.key==="Enter"||e.key===" "){
+    const c=e.target.closest(".card.tap[data-open]");
+    if(c){e.preventDefault();c.click();}
+  }
 };
+document.onkeydown=(e)=>{
+  if(e.key==="Escape"&&open&&tab==="agents"){pick(null);last="";render();}
+};
+
 document.getElementById("askForm").onsubmit=async(e)=>{
   e.preventDefault();const inp=document.getElementById("prompt");const text=inp.value.trim();if(!text)return;
-  inp.value="";stat.textContent="Sending...";
+  inp.value="";setPill("live","Sending…");
   if(open){
-    // The answer comes when the agent is done; until then its card shows how it goes.
-    acp("session/prompt",{sessionId:open,prompt:[{type:"text",text}]}).then(render,err=>alert(err.message));
+    acp("session/prompt",{sessionId:open,prompt:[{type:"text",text}]}).then(()=>{setPill("live","Live");render();},err=>{flash(err.message,"bad");setPill("bad","Error");});
     setTimeout(render,500);return;
   }
-  try{await acp("session/new",{cwd:"",mcpServers:[],_meta:{axon:{spec:{name:"mobile-job",initial_prompt:text}}}});stat.textContent="Started";render();}
-  catch(err){stat.textContent=err.message;}
+  try{await acp("session/new",{cwd:"",mcpServers:[],_meta:{axon:{spec:{name:"mobile-job",initial_prompt:text}}}});flash("Job started","info");setPill("live","Live");last="";render();}
+  catch(err){flash(err.message,"bad");setPill("bad","Error");}
 };
-// Open questions are read from the machine, so one answered somewhere else
-// disappears here too.
+
 let shown="";
-async function watch(){
+async function watchOnce(){
   try{
-    const open=await (await call("/v1/relay/questions")).json();
-    asks=open.map(q=>({question_id:q.question_id,agent:q.agent,title:q.params?.toolCall?.title||"Permission requested"}));
+    if(!hostName){call("/v1/rules").then(r=>r.json()).then(m=>setHost(m.name)).catch(()=>{});}
+    const openQs=await (await call("/v1/relay/questions")).json();
+    asks=openQs.map(q=>({question_id:q.question_id,agent:q.agent,title:q.params?.toolCall?.title||"Permission requested"}));
     const now=JSON.stringify(asks);
     if(now!==shown){
       if(asks.length&&shown!==now&&tab!=="asks"&&shown.length<now.length)document.querySelector('[data-tab="asks"]').click();
-      shown=now;if(tab==="asks")render();
+      shown=now;if(tab==="asks"){last="";render();}
     }
-    document.querySelector('[data-tab="asks"]').textContent="Questions"+(asks.length?" ("+asks.length+")":"");
-    stat.textContent="Live";
+    askBadge.textContent=String(asks.length);
+    askBadge.hidden=asks.length===0;
+    if(offlineMsg){offlineMsg="";renderNotice();}
+    setPill(asks.length?"warn":"live",asks.length?asks.length+" waiting":"Live");
     if(tab==="agents")await render();
-  }catch(e){stat.textContent=e.message;}
+  }catch(e){
+    const msg=e.message||"Disconnected";
+    offlineMsg=msg;renderNotice();
+    setPill(msg.startsWith("Refused")?"bad":"off",msg.startsWith("Refused")?"Refused":"Offline");
+  }
+}
+async function watch(){
+  await watchOnce();
   setTimeout(watch,document.hidden?10000:1500);
 }
 function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));}
