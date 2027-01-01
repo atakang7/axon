@@ -59,6 +59,7 @@ type job struct {
 	cancel context.CancelFunc
 	done   chan struct{}
 	stop   string
+	res    axon.StepResult
 	err    error
 	state  map[string]any
 }
@@ -240,6 +241,26 @@ func (one *session) prompt(ctx context.Context, k *link, params json.RawMessage)
 	}), nil
 }
 
+func (one *session) askVoice(ctx context.Context, text string) (axon.StepResult, error) {
+	j := &job{text: text, done: make(chan struct{})}
+	j.ctx, j.cancel = context.WithCancel(ctx)
+
+	one.mu.Lock()
+	if one.closed {
+		one.mu.Unlock()
+		return axon.StepResult{}, &acp.Error{Code: codeEnded, Message: "the session has ended"}
+	}
+	one.tellOurs("_axon/event", map[string]any{"event": eventOf(axon.Event{Kind: axon.KindInfo, Text: "Axon Voice: " + text})})
+	one.queue = append(one.queue, j)
+	if !one.busy {
+		one.next()
+	}
+	one.mu.Unlock()
+
+	<-j.done
+	return j.res, j.err
+}
+
 func (one *session) working() bool {
 	one.mu.Lock()
 	defer one.mu.Unlock()
@@ -283,13 +304,14 @@ func (one *session) next() {
 }
 
 func (one *session) run(j *job) {
-	_, err := one.agent.StepWithImages(j.ctx, j.text, j.images)
+	res, err := one.agent.StepWithImages(j.ctx, j.text, j.images)
 	j.cancel()
 	state := one.look()
 
 	one.mu.Lock()
 	defer one.mu.Unlock()
 	one.past, one.since, one.shown, one.failed = nil, nil, state, err
+	j.res = res
 	about := map[string]any{"busy": false, "state": state}
 	switch {
 	case errors.Is(err, axon.ErrInterrupted) || errors.Is(err, context.Canceled):

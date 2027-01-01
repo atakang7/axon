@@ -22,6 +22,7 @@ func RunOld(l host.Launch) error {
 	_ = os.Unsetenv("AXON_SESSION_PATH") // the window may switch to another one
 	s := New(context.Background(), l)
 	s.Listen()
+	s.WatchVoice()
 	here, there := net.Pipe()
 	served := make(chan struct{})
 	go func() { defer close(served); _ = s.Serve(there) }()
