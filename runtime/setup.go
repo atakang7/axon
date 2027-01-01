@@ -30,6 +30,9 @@ func New(cfg Config) (*Agent, error) {
 	if sess == nil {
 		sess = NewMemorySession()
 	}
+	if cfg.Runner != nil {
+		sess.runner = cfg.Runner
+	}
 	if cfg.Cwd != "" {
 		if err := sess.SetCwd(cfg.Cwd); err != nil {
 			return nil, fmt.Errorf("agent: set cwd: %w", err)

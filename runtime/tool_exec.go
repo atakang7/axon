@@ -124,6 +124,25 @@ func ExecTool(ws Workspace, shells *BackgroundShells, lim Limits) Tool {
 				resolvedDir = state.startDir(ws.Dir())
 			}
 
+			if r := runnerOf(ws); r != nil {
+				if err := r.AllowPath(resolvedDir, false); err != nil {
+					return "", err
+				}
+				res, err := r.Run(ctx, RunRequest{
+					Command: p.Command,
+					Dir:     resolvedDir,
+					Timeout: time.Duration(p.TimeoutSeconds) * time.Second,
+				})
+				if err != nil {
+					return "", err
+				}
+				out := fmt.Sprintf("$ %s\n%s", p.Command, strings.TrimRight(res.Output, "\r\n"))
+				if res.ExitCode != 0 {
+					out += fmt.Sprintf("\n[exit %d]", res.ExitCode)
+				}
+				return out, nil
+			}
+
 			if p.RunInBackground {
 				sh, err := shells.start(p.Command, resolvedDir, Traceparent(ctx))
 				if err != nil {

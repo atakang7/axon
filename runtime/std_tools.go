@@ -106,6 +106,9 @@ func ReadFileTool(ws Workspace, lim Limits) Tool {
 				return "", fmt.Errorf("path is required")
 			}
 			abs := ws.ResolvePath(p.Path)
+			if err := allowPath(ws, abs, false); err != nil {
+				return "", err
+			}
 			info, err := os.Stat(abs)
 			if err != nil {
 				return "", err
@@ -209,6 +212,9 @@ func EditTool(ws Workspace) Tool {
 				return "", fmt.Errorf("path is required")
 			}
 			abs := ws.ResolvePath(p.Path)
+			if err := allowPath(ws, abs, true); err != nil {
+				return "", err
+			}
 			if info, err := os.Stat(abs); err != nil {
 				return "", fmt.Errorf("%s does not exist; create it with write_file", p.Path)
 			} else if info.IsDir() {
@@ -320,6 +326,9 @@ func WriteFileTool(ws Workspace) Tool {
 				return "", fmt.Errorf("path and content are required")
 			}
 			abs := ws.ResolvePath(p.Path)
+			if err := allowPath(ws, abs, true); err != nil {
+				return "", err
+			}
 			if info, err := os.Stat(abs); err == nil && info.IsDir() {
 				return "", fmt.Errorf("%s is a directory, not a file", p.Path)
 			}

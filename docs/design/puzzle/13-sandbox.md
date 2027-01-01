@@ -58,3 +58,7 @@ notice nothing.
 
 What the tools are called and how the agent uses them. The agent shouldn't notice
 the room, only its walls.
+
+## Learned
+
+- `runtime` stays sandbox-agnostic through `axon.CommandRunner` (`Run`, `AllowPath`, `InternetAllowed`) attached to `Config.Runner` / `Session`; `plug/sandbox` implements the Windows AppContainer room, Unix room, `PrepareCopy` isolated worktrees, and `SecretTransport` outbound secret injection.

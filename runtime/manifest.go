@@ -32,6 +32,7 @@ type Manifest struct {
 	Nudges       []Nudge
 	MCPServers   []MCPServer
 	Storage      ManifestStorage
+	Sandbox      *ManifestSandbox
 	Pruner       *ManifestPruner
 	Explorer     *ManifestExplorer
 	Limits       ManifestLimits
@@ -100,6 +101,24 @@ type ManifestSessionStorage struct {
 	Path    string
 }
 
+// ManifestSandbox declares the room switches for an agent's tools.
+type ManifestSandbox struct {
+	Internet *bool
+	Folders  map[string]string
+	Outside  bool
+	Secrets  []string
+	Screen   bool
+	Time     Duration
+}
+
+// InternetAllowed reports whether outbound internet is enabled (default true).
+func (s *ManifestSandbox) InternetAllowed() bool {
+	if s == nil || s.Internet == nil {
+		return true
+	}
+	return *s.Internet
+}
+
 // ManifestPruner configures checkpointing for an agent.
 type ManifestPruner struct {
 	Provider      string
@@ -154,6 +173,8 @@ type ManifestOptions struct {
 	ExtraTools []Tool
 	// ExtraNudges are appended after the manifest's nudges when supplied by host.
 	ExtraNudges []Nudge
+	// Runner, when set, runs shell commands and checks file paths for tools.
+	Runner CommandRunner
 }
 
 // HasTool reports whether tool name is explicitly listed and enabled in m.
@@ -328,6 +349,12 @@ func ParseManifest(data []byte, source string, fsys fs.FS, baseDir string) (*Man
 				return nil, err
 			}
 			m.Storage = st
+		case "sandbox":
+			sb, err := parseManifestSandbox(source, v)
+			if err != nil {
+				return nil, err
+			}
+			m.Sandbox = sb
 		case "pruner":
 			pr, err := parseManifestPruner(source, v)
 			if err != nil {
@@ -531,6 +558,7 @@ func NewFromManifest(m *Manifest, opts ManifestOptions) (*Agent, error) {
 		Name:          m.Name,
 		Version:       opts.Version,
 		Traces:        traces,
+		Runner:        opts.Runner,
 		Model:         model,
 		SystemPrompt:  m.Instructions,
 		Builtins:      builtins,
@@ -1250,6 +1278,78 @@ func validateManifestToolOptions(source string, t ManifestTool) error {
 		}
 	}
 	return nil
+}
+
+func parseManifestSandbox(source string, n *yaml.Node) (*ManifestSandbox, error) {
+	if n.Kind == yaml.ScalarNode && n.Tag == "!!null" {
+		return nil, nil
+	}
+	if n.Kind != yaml.MappingNode {
+		return nil, manifestErr(source, n.Line, "sandbox must be a mapping")
+	}
+	sb := &ManifestSandbox{Folders: map[string]string{}}
+	parseSwitch := func(v *yaml.Node) (bool, error) {
+		switch strings.ToLower(strings.TrimSpace(v.Value)) {
+		case "on", "true", "yes":
+			return true, nil
+		case "off", "false", "no":
+			return false, nil
+		default:
+			return false, manifestErr(source, v.Line, "expected on/off or true/false")
+		}
+	}
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		k, v := n.Content[i], n.Content[i+1]
+		switch k.Value {
+		case "internet":
+			b, err := parseSwitch(v)
+			if err != nil {
+				return nil, err
+			}
+			sb.Internet = &b
+		case "outside":
+			b, err := parseSwitch(v)
+			if err != nil {
+				return nil, err
+			}
+			sb.Outside = b
+		case "screen":
+			b, err := parseSwitch(v)
+			if err != nil {
+				return nil, err
+			}
+			sb.Screen = b
+		case "time":
+			d, err := time.ParseDuration(strings.TrimSpace(v.Value))
+			if err != nil {
+				return nil, manifestErr(source, v.Line, "invalid sandbox.time: "+err.Error())
+			}
+			sb.Time = Duration(d)
+		case "folders":
+			if v.Kind != yaml.MappingNode {
+				return nil, manifestErr(source, v.Line, "sandbox.folders must be a mapping")
+			}
+			for j := 0; j+1 < len(v.Content); j += 2 {
+				mode := strings.ToLower(strings.TrimSpace(v.Content[j+1].Value))
+				if mode != "read" && mode != "write" && mode != "off" {
+					return nil, manifestErr(source, v.Content[j+1].Line, "sandbox.folders mode must be read, write, or off")
+				}
+				sb.Folders[v.Content[j].Value] = mode
+			}
+		case "secrets":
+			if v.Kind != yaml.SequenceNode {
+				return nil, manifestErr(source, v.Line, "sandbox.secrets must be a list of names")
+			}
+			for _, item := range v.Content {
+				if s := strings.TrimSpace(item.Value); s != "" {
+					sb.Secrets = append(sb.Secrets, s)
+				}
+			}
+		default:
+			return nil, manifestErr(source, k.Line, "unknown sandbox field "+k.Value)
+		}
+	}
+	return sb, nil
 }
 
 func parseManifestStorage(source string, n *yaml.Node) (ManifestStorage, error) {

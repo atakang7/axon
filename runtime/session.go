@@ -117,6 +117,7 @@ type Session struct {
 	// files is what the model has read, for the read-before-edit rule.
 	files      *fileLedger
 	ledgerOnce sync.Once
+	runner     CommandRunner
 
 	ID          string    `json:"id"`
 	StartedAt   time.Time `json:"started_at"`
@@ -256,6 +257,14 @@ func (s *Session) Append(m Msg) {
 
 func (s *Session) Dir() string {
 	return s.Cwd
+}
+
+// Runner returns the CommandRunner bound to this session, if any.
+func (s *Session) Runner() CommandRunner {
+	if s == nil {
+		return nil
+	}
+	return s.runner
 }
 
 func (s *Session) ResolvePath(p string) string {
