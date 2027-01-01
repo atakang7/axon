@@ -207,12 +207,15 @@ func (w *hudWindow) paint(t float64, st int, age float64, sig hudSignal) {
 	glow := 1.0
 	switch st {
 	case hudIdle:
-		glow = 0.55 + 0.15*math.Sin(t*0.9)
+		glow = 0.60 + 0.15*math.Sin(t*0.9)
 	case hudError:
-		glow = 0.6 + 0.4*math.Cos(age*9)
+		glow = 0.85 + 0.15*math.Cos(age*9)
 	case hudPaused, hudNoSignal:
-		glow = 0.6
+		glow = 0.75
 	}
+	// Subtle obsidian glass backdrop disc with a 1px hairline border so the orb
+	// stays crisp and legible over both dark and light desktops.
+	w.paintBackdrop(cx, cy, r0*1.28, s, st, col)
 	flow := 1.0
 	switch st {
 	case hudIdle:
@@ -264,6 +267,45 @@ func (w *hudWindow) paint(t float64, st int, age float64, sig hudSignal) {
 		for i := 0; i < 9; i++ {
 			b := float64(i) * 0.698
 			dot(cx+math.Cos(b)*3*s*(1+age), y+math.Sin(b)*3*s, fade)
+		}
+	}
+}
+
+// paintBackdrop draws a translucent obsidian disc (#0a0a0a) with a subtle 1px
+// hairline rim so the particle orb reads cleanly on both light and dark desktops.
+func (w *hudWindow) paintBackdrop(cx, cy, rad, s float64, st int, col [3]float64) {
+	pad := 3.0 * s
+	x0, x1 := max(0, int(cx-rad-pad)), min(w.w-1, int(cx+rad+pad))
+	y0, y1 := max(0, int(cy-rad-pad)), min(w.h-1, int(cy+rad+pad))
+	bgAlpha := 0.80
+	if st == hudIdle {
+		bgAlpha = 0.65
+	}
+	rimW := math.Max(1.0, 1.1*s)
+	for py := y0; py <= y1; py++ {
+		dy := (float64(py) + 0.5 - cy) / 0.96
+		for px := x0; px <= x1; px++ {
+			dx := float64(px) + 0.5 - cx
+			d := math.Hypot(dx, dy)
+			if d > rad+pad {
+				continue
+			}
+			fill := smooth(rad+1.0*s, rad-1.0*s, d) * bgAlpha
+			// 1px hairline border tinted faintly toward the active state color
+			rim := math.Exp(-math.Pow((d-rad)/rimW, 2)) * 0.45
+			a := math.Min(1, fill+rim)
+			if a < 0.004 {
+				continue
+			}
+			// premultiplied obsidian #0a0a0a + subtle hairline tint
+			r := (0.04*fill + (0.22+0.25*col[0])*rim)
+			g := (0.04*fill + (0.22+0.25*col[1])*rim)
+			b := (0.045*fill + (0.24+0.25*col[2])*rim)
+			i := (py*w.w + px) * 4
+			w.bits[i] = uint8(math.Min(255, b*255))
+			w.bits[i+1] = uint8(math.Min(255, g*255))
+			w.bits[i+2] = uint8(math.Min(255, r*255))
+			w.bits[i+3] = uint8(math.Min(255, a*255))
 		}
 	}
 }

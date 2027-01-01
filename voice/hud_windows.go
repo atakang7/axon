@@ -148,27 +148,27 @@ func (h *hudState) setMic(rms, peak float64, bands [6]float64) {
 func stateColor(s int) [3]float64 {
 	switch s {
 	case hudThink:
-		return [3]float64{0.0, 0.78, 0.6}
+		return [3]float64{0.22, 0.74, 1.0} // Axon cobalt-cyan
 	case hudSent:
-		return [3]float64{0.6, 1.0, 0.7}
+		return [3]float64{0.68, 0.96, 1.0}
 	case hudWork:
-		return [3]float64{0.08, 0.6, 0.3}
+		return [3]float64{0.10, 0.58, 0.34} // calm emerald
 	case hudSpeak:
-		return [3]float64{0.3, 1.0, 0.55}
+		return [3]float64{0.24, 0.94, 0.56}
 	case hudError:
-		return [3]float64{0.9, 0.08, 0.15}
+		return [3]float64{0.96, 0.24, 0.27} // Axon --bad crimson
 	case hudTranscribe:
-		return [3]float64{0.08, 0.88, 0.55}
+		return [3]float64{0.24, 0.82, 0.98}
 	case hudGenerate:
-		return [3]float64{0.2, 0.92, 0.42}
+		return [3]float64{0.20, 0.88, 0.76}
 	case hudPaused:
-		return [3]float64{0.08, 0.42, 0.28}
+		return [3]float64{0.28, 0.34, 0.42}
 	case hudIdle:
-		return [3]float64{0.04, 0.55, 0.25}
+		return [3]float64{0.12, 0.46, 0.36}
 	case hudNoSignal:
-		return [3]float64{0.9, 0.62, 0.1}
+		return [3]float64{0.96, 0.62, 0.04} // Axon --warn amber
 	}
-	return [3]float64{0.2, 1.0, 0.45} // listen
+	return [3]float64{0.14, 0.86, 0.45} // listen: Axon --ok emerald
 }
 
 type hudWindow struct {
