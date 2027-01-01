@@ -214,3 +214,4 @@ windows speak one language, then the room, then trust between machines.
 **One process**
 
 - [x] [21 One process, many windows](21-one-process.md)
+- [ ] [22 Truly apart](22-apart.md)
