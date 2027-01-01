@@ -1,9 +1,12 @@
-// The axon process behind one chat: starting it, reading its JSON lines, and
-// matching each command with its answer. It knows nothing about messages or views.
+// The axon process behind one chat: starting it, opening a session in it over
+// ACP, and matching each command with its answer. It knows nothing about views.
 const childProcess = require("child_process");
+
+const { Words, promptBlocks } = require("./acp-words");
 
 const START_TIMEOUT_MS = 30000;
 const COMMAND_TIMEOUT_MS = 30000;
+const CHANGES_SESSIONS = new Set(["switch_session", "reset", "undo", "change_cwd"]);
 
 class RuntimeProcess {
   // on: { message, trace, failed, closed, log, output }
@@ -14,15 +17,20 @@ class RuntimeProcess {
     this.startPromise = undefined;
     this.pending = new Map();
     this.sequence = 0;
+    this.sessions = []; // the saved ones, as last heard
     this.stdoutCarry = "";
     this.stderrCarry = "";
   }
 
   get running() { return Boolean(this.child && this.ready); }
 
-  start(executable, args, options) {
+  // session is the file of the session to open, "" for the one of this folder.
+  start(executable, args, options, session = "") {
     const child = childProcess.spawn(executable, args, { ...options, shell: false, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
     this.child = child;
+    this.words = new Words();
+    this.session = "";
+    this.cwd = options.cwd;
     this.startPromise = new Promise((resolve, reject) => {
       this.resolveStart = resolve;
       this.rejectStart = reject;
@@ -41,28 +49,108 @@ class RuntimeProcess {
     child.stderr.on("data", (chunk) => this.readStderr(chunk.toString()));
     child.on("error", (error) => this.failed(child, error));
     child.on("close", (code) => this.closed(child, code));
+    this.hello(session).catch((error) => {
+      if (child !== this.child) return;
+      this.failed(child, error);
+      child.kill("SIGTERM");
+    });
     return this.startPromise;
   }
 
-  command(type, payload = {}) {
-    const id = `cmd-${++this.sequence}`;
+  async hello(session) {
+    const { agentCapabilities } = await this.call("initialize", { protocolVersion: 1, clientInfo: { name: "axon-vscode", version: "1" }, clientCapabilities: { _meta: { axon: {} } } });
+    if (!agentCapabilities?._meta?.axon) throw new Error("This Axon is too old for the extension. Please update Axon.");
+    const { state, warnings } = await this.open(session);
+    clearTimeout(this.startTimer);
+    this.ready = true;
+    this.on.message({ type: "ready", state });
+    for (const text of warnings || []) this.on.message({ type: "notice", text });
+    this.resolveStart();
+    this.refreshSessions();
+  }
+
+  async open(path) {
+    const opened = await this.call("session/new", { cwd: this.cwd, mcpServers: [], _meta: { axon: { path } } });
+    this.session = opened.sessionId;
+    const { state = {}, busy, warnings } = opened._meta?.axon || {};
+    return { state: this.withSessions({ ...state, busy: Boolean(busy) }), warnings };
+  }
+
+  // What the chat asks for. It hears the answer as a message first, so whoever
+  // awaits the command sees the new state.
+  async command(type, payload = {}) {
+    try {
+      const message = { type: "response", ok: true, ...(await this.ask(type, payload)) };
+      this.on.message(message);
+      if (CHANGES_SESSIONS.has(type)) this.refreshSessions();
+      return message;
+    } catch (error) {
+      this.on.message({ type: "response", ok: false, error: error.message });
+      throw error;
+    }
+  }
+
+  async ask(type, payload) {
+    const sessionId = this.session;
+    if (type === "cancel") return void this.send({ method: "session/cancel", params: { sessionId } });
+    if (type === "step") return this.step(sessionId, payload);
+    if (type === "switch_session") {
+      const { state } = await this.open(payload.path);
+      if (this.session !== sessionId) await this.call("session/close", { sessionId });
+      return { state };
+    }
+    const { data, state } = await this.call(`_axon/${type}`, { sessionId, ...payload });
+    return { data, ...(state ? { state: this.withSessions(state) } : {}) };
+  }
+
+  // A prompt is answered when the turn is over; the chat waits only until it
+  // has begun.
+  step(sessionId, payload) {
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        if (!this.pending.delete(id)) return;
-        reject(new Error(`Axon did not acknowledge ${type} within 30 seconds.`));
-      }, COMMAND_TIMEOUT_MS);
+      this.began = resolve;
+      this.call("session/prompt", { sessionId, prompt: promptBlocks(payload) }, 0).then(() => resolve(), reject);
+    });
+  }
+
+  withSessions(state) {
+    const open = this.openPath = state.session?.path;
+    return { ...state, session_items: this.sessions.map((item) => ({ ...item, current: item.path === open })) };
+  }
+
+  async refreshSessions() {
+    try {
+      const { sessions = [] } = await this.call("session/list", {});
+      this.sessions = sessions.map(({ sessionId, cwd, title, updatedAt, _meta }) => ({ id: sessionId, cwd, title, updated_at: updatedAt, ..._meta?.axon }));
+      this.on.message({ type: "sessions", items: this.withSessions({ session: { path: this.openPath } }).session_items });
+    } catch (error) {
+      if (this.child) this.on.log(`Sessions could not be listed: ${error.message}`);
+    }
+  }
+
+  call(method, params, timeout = COMMAND_TIMEOUT_MS) {
+    const id = ++this.sequence;
+    return new Promise((resolve, reject) => {
+      const timer = timeout && setTimeout(() => {
+        if (this.pending.delete(id)) reject(new Error(`Axon did not acknowledge ${method} within 30 seconds.`));
+      }, timeout);
       this.pending.set(id, { resolve, reject, timer });
-      this.child.stdin.write(`${JSON.stringify({ id, type, ...payload })}\n`, (error) => {
-        if (!error) return;
-        this.pending.delete(id);
+      this.send({ id, method, params }, (error) => {
+        if (!this.pending.delete(id)) return;
         clearTimeout(timer);
         reject(error);
       });
     });
   }
 
+  send(message, failed = () => undefined) {
+    this.child?.stdin?.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`, (error) => { if (error) failed(error); });
+  }
+
   // Lets the runtime finish on its own.
-  end() { this.child?.stdin.end(); }
+  end() {
+    this.send({ method: "session/cancel", params: { sessionId: this.session } });
+    this.child?.stdin?.end();
+  }
 
   // Ends the process now. Its later exit is not reported: it is no longer ours.
   kill() {
@@ -108,24 +196,30 @@ class RuntimeProcess {
     }
   }
 
-  // The chat applies a message first, so whoever awaits the answer sees its state.
-  receive(message) {
-    if (message.type === "ready") {
-      clearTimeout(this.startTimer);
-      this.ready = true;
-    }
-    this.on.message(message);
-    if (message.type === "ready") this.resolveStart?.();
-    if (message.type === "response") this.settle(message);
+  receive({ id, method, params = {}, result, error }) {
+    if (!method) return this.settle(id, result, error);
+    if (id !== undefined) return this.send({ id, error: { code: -32601, message: `${method} is not supported` } });
+    if (params.sessionId !== this.session) return;
+    if (method === "_axon/state") return this.stateChanged(params);
+    const message = method === "session/update" ? this.words.update(params.update) : this.words.event(params.event);
+    if (message) this.on.message(message);
   }
 
-  settle(message) {
-    const pending = this.pending.get(message.id);
+  stateChanged({ busy, state, interrupted = false, error }) {
+    if (busy) return this.began?.();
+    if (state) state = this.withSessions({ ...state, busy: false });
+    if (busy === undefined) return this.on.message({ type: "response", ok: true, state });
+    this.on.message({ type: "turn_complete", ok: !error && !interrupted, interrupted, error, state });
+    this.refreshSessions();
+  }
+
+  settle(id, result, error) {
+    const pending = this.pending.get(id);
     if (!pending) return;
-    this.pending.delete(message.id);
+    this.pending.delete(id);
     clearTimeout(pending.timer);
-    if (message.ok) pending.resolve(message);
-    else pending.reject(new Error(message.error || "Axon command failed."));
+    if (error) pending.reject(new Error(error.message || "Axon command failed."));
+    else pending.resolve(result || {});
   }
 
   failed(child, error) {

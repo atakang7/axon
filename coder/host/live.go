@@ -52,6 +52,24 @@ func lockOwner() string {
 	return fmt.Sprintf("%s:%d", host, os.Getpid())
 }
 
+// LiveOwner is the process on this machine that holds the session, 0 when none
+// does.
+func LiveOwner(sessionPath string) int {
+	lock := sessionPath + ".lock"
+	st, err := os.Stat(lock)
+	if err != nil || time.Since(st.ModTime()) >= lockStale {
+		return 0
+	}
+	b, _ := os.ReadFile(lock)
+	host, _ := os.Hostname()
+	h, p, _ := strings.Cut(strings.TrimSpace(string(b)), ":")
+	pid, err := strconv.Atoi(p)
+	if h != host || err != nil || !proctree.PIDAlive(pid) {
+		return 0
+	}
+	return pid
+}
+
 // deadOwner reports whether a lock's owner ("host:pid") is a process on this
 // host that is no longer running: an axon killed or crashed without releasing
 // its lock, whose session is free now rather than after lockStale.
@@ -114,6 +132,15 @@ func lockSession(sessionPath string) (release func(), err error) {
 // The returned stop
 // releases the lock and marks the heartbeat ended.
 func GoLive(settings axon.Settings, sessionPath string) (stop func(final map[string][]byte), err error) {
+	return Launch{Settings: settings}.GoLive(sessionPath)
+}
+
+// GoLive is GoLive for a session working in the launch's folder.
+func (l Launch) GoLive(sessionPath string) (stop func(final map[string][]byte), err error) {
+	settings, cwd := l.Settings, l.Cwd
+	if cwd == "" {
+		cwd, _ = os.Getwd()
+	}
 	release, err := lockSession(sessionPath)
 	if err != nil {
 		return nil, err
@@ -123,7 +150,6 @@ func GoLive(settings axon.Settings, sessionPath string) (stop func(final map[str
 		return func(map[string][]byte) { release() }, nil
 	}
 	host, _ := os.Hostname()
-	cwd, _ := os.Getwd()
 	e := liveEntry{
 		App: axon.AppName(), Host: host, PID: os.Getpid(),
 		Session: filepath.Base(sessionPath), Cwd: cwd, Started: time.Now(),

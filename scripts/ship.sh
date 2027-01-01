@@ -33,6 +33,7 @@ done
 pids+=($!)
 for p in "${pids[@]}"; do wait "$p" || { echo "ship: build failed" >&2; exit 1; }; done
 wait "$push" || { echo "ship: push failed" >&2; exit 1; }
+cp settings.example.yaml "$dist/axon.example.yaml" # the name Axon Web Embed downloads
 (cd "$dist" && sha256sum axon_* > checksums.txt)
 lap build
 

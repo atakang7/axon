@@ -21,13 +21,63 @@ test('failed session switch preserves the selected session',async()=>{
   assert.equal(c.sessionPath,'original');assert.equal(c.meta.sessionPath,'original');c.dispose();
 });
 test('stdout decodes fragmented UTF-8 before parsing protocol records',async()=>{
-  const child=new EventEmitter();child.stdout=new PassThrough();child.stderr=new PassThrough();child.kill=()=>{};
-  const received=[];const { RuntimeProcess }=load({},{child_process:{spawn:()=>child}});
-  const c=new RuntimeProcess({message:m=>received.push(m)});
-  const started=c.start('axon',[],{});
-  const bytes=Buffer.from(JSON.stringify({type:'ready',text:'Türkçe: ğüşiöç ✓'})+'\n');
-  for(let i=0;i<bytes.length;i++)child.stdout.write(bytes.subarray(i,i+1));
-  await started;assert.equal(received.length,1);assert.equal(received[0].text,'Türkçe: ğüşiöç ✓');c.kill();
+  const { c,agent,received }=await connected();
+  const bytes=Buffer.from(JSON.stringify({method:'session/update',params:{sessionId:'s1',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:'Türkçe: ğüşiöç ✓'}}}})+'\n');
+  for(let i=0;i<bytes.length;i++)agent.child.stdout.write(bytes.subarray(i,i+1));
+  await tick();
+  assert.deepEqual(plain(received.at(-1)),{type:'event',event:{kind:'token',text:'Türkçe: ğüşiöç ✓'}});c.kill();
+});
+const tick=()=>new Promise(r=>setTimeout(r,5));
+const plain=(v)=>JSON.parse(JSON.stringify(v));
+// A made-up axon that answers what the process asks it over ACP.
+function fakeAgent(answers={}) {
+  const child=new EventEmitter();Object.assign(child,{stdin:new PassThrough(),stdout:new PassThrough(),stderr:new PassThrough(),kill(){}});
+  const asked=[];const say=m=>child.stdout.write(JSON.stringify({jsonrpc:'2.0',...m})+'\n');
+  const all={initialize:()=>({agentCapabilities:{_meta:{axon:{}}}}),
+    'session/new':p=>({sessionId:p._meta.axon.path==='b.json'?'s2':'s1',_meta:{axon:{state:{model:'m',session:{path:p._meta.axon.path||'folder.json'}}}}}),
+    'session/list':()=>({sessions:[{sessionId:'s1',cwd:'/w',title:'One',_meta:{axon:{path:'folder.json',turn:2}}}]}),...answers};
+  child.stdin.on('data',d=>{for(const line of d.toString().split('\n').filter(Boolean)){
+    const m=JSON.parse(line);asked.push(m);if(m.id===undefined)continue;
+    try{const r=(all[m.method]||(()=>({})))(m.params,say);if(r!==undefined)say({id:m.id,result:r});}catch(e){say({id:m.id,error:{code:-32000,message:e.message}});}
+  }});
+  return {child,asked,say};
+}
+async function connected(answers,session='') {
+  const agent=fakeAgent(answers);const received=[];
+  const { RuntimeProcess }=load({},{child_process:{spawn:()=>agent.child}});
+  const c=new RuntimeProcess({message:m=>received.push(m),log(){},output(){},trace(){},failed(){},closed(){}});
+  await c.start('axon',['-acp'],{cwd:'/w'},session);
+  return {c,agent,received};
+}
+test('a chat speaks ACP: it opens its session, asks, streams and ends the turn',async()=>{
+  const { c,agent,received }=await connected({'session/prompt':(p,say)=>{
+    const on=u=>say({method:'session/update',params:{sessionId:'s1',update:u}});
+    say({method:'_axon/state',params:{sessionId:'s1',busy:true}});
+    on({sessionUpdate:'tool_call',toolCallId:'t1',title:'read',rawInput:{path:'a.txt'}});
+    say({method:'_axon/event',params:{sessionId:'s1',event:{kind:'tool_call',turn:1,tool:{ID:'t1',Name:'read'}}}});
+    on({sessionUpdate:'tool_call_update',toolCallId:'t1',status:'completed',rawOutput:'hello'});
+    say({method:'_axon/event',params:{sessionId:'s1',event:{kind:'tool_result',turn:1,tool:{ID:'t1',Name:'read'}}}});
+    say({method:'session/update',params:{sessionId:'other',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:'not ours'}}}});
+    say({method:'_axon/state',params:{sessionId:'s1',busy:false,state:{session:{path:'folder.json'}}}});
+    return {stopReason:'end_turn'};
+  }});
+  assert.equal(received[0].type,'ready');assert.equal(received[0].state.model,'m');
+  await c.command('step',{text:'hi',files:[__filename]});await tick();
+  const prompt=agent.asked.find(m=>m.method==='session/prompt').params;
+  assert.deepEqual(prompt.prompt.map(b=>b.type),['text','resource_link']);assert.match(prompt.prompt[1].uri,/^file:\/\//);
+  const events=received.filter(m=>m.type==='event').map(m=>m.event);
+  assert.deepEqual(plain(events.map(e=>[e.kind,e.tool.Args,e.tool.Result])),[['tool_call',{path:'a.txt'},null],['tool_result',null,'hello']]);
+  assert.equal(received.find(m=>m.type==='turn_complete').ok,true);
+  assert.deepEqual(plain(received.filter(m=>m.type==='sessions').at(-1).items[0]),{id:'s1',cwd:'/w',title:'One',path:'folder.json',turn:2,current:true});
+  await c.command('switch_session',{path:'b.json'});
+  assert.deepEqual(agent.asked.filter(m=>m.method==='session/close').map(m=>m.params.sessionId),['s1']);
+  await c.command('cancel');await tick();assert.equal(agent.asked.at(-1).params.sessionId,'s2');c.kill();
+});
+test('a refused request and an axon that is too old are both said',async()=>{
+  const { c }=await connected({'session/prompt':()=>{throw Error('no model');},'_axon/undo':()=>{throw Error('nothing to undo');}});
+  await assert.rejects(c.command('step',{text:'hi'}),/no model/);
+  await assert.rejects(c.command('undo'),/nothing to undo/);c.kill();
+  await assert.rejects(connected({initialize:()=>({agentCapabilities:{}})}),/update axon/i);
 });
 function turnController(){
   const c=controller();c.post=()=>{};c.hydrate=()=>{};c.transcript.activeId='a1';
@@ -229,15 +279,17 @@ test('the context limit becomes a -context-limit flag, and -1 leaves it to the c
 
 test('each chat owns its own axon process and session file',()=>{
   const spawned=[];
-  const spawn=(exe,args,opts)=>{const c=new EventEmitter();c.stdout=new PassThrough();c.stderr=new PassThrough();c.kill=()=>{};spawned.push({exe,args,env:opts.env});return c;};
+  const spawn=(exe,args,opts)=>{const c=new EventEmitter();c.stdout=new PassThrough();c.stderr=new PassThrough();c.stdin=new PassThrough();c.kill=()=>{};spawned.push({exe,args,env:opts.env});return c;};
   const { Chat }=load({workspace:{workspaceFolders:[],getConfiguration:()=>({get:(k,f)=>f})}},{child_process:{spawn}});
   const mk=(id)=>new Chat({workspaceState:{get:(k,d)=>d,update:async()=>{}}},{append(){},appendLine(){}},id);
   const first=mk('axon.chatView'), second=mk('axon.secondaryChatView');
-  first.sessions.pin();first.restart();
-  second.sessions.pin();second.restart();
+  const paths=[];
+  for(const chat of [first,second]){const start=chat.runtime.start.bind(chat.runtime);chat.runtime.start=(exe,args,opts,session)=>{paths.push(session);return start(exe,args,opts,session);};}
+  first.sessions.pin();first.restart().catch(()=>{});
+  second.sessions.pin();second.restart().catch(()=>{});
 
   assert.equal(spawned.length,2,'each chat starts one process');
-  const a=spawned[0].env.AXON_SESSION_PATH, b=spawned[1].env.AXON_SESSION_PATH;
+  const [a,b]=paths;assert.equal(spawned[1].env.AXON_SESSION_PATH,undefined);
   assert.ok(b,'the second chat pins a session file of its own');
   assert.notEqual(a,b,'two chats must not write the same session file');
   assert.equal(spawned[0].exe,spawned[1].exe);

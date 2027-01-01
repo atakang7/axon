@@ -32,7 +32,7 @@ func parseOptions() (commandLine, error) {
 	flag.BoolVar(&o.worker, "worker", false, "run as a headless voice-managed worker (stays listening to voice inbox)")
 	flag.BoolVar(&o.newSession, "new", false, "start a brand-new session instead of resuming the folder's latest session")
 	flag.BoolVar(&o.run.NoReasoning, "no-reasoning", false, "disable model reasoning tokens at the API level")
-	flag.BoolVar(&o.stdio, "stdio", false, "run the axon UI JSON bridge")
+	flag.BoolVar(&o.stdio, "stdio", false, "the messages before ACP, for windows that do not speak it yet")
 	flag.BoolVar(&o.acp, "acp", false, "run as an ACP v1 agent over stdio")
 	flag.IntVar(&limit, "context-limit", -1, "input-token ceiling for one request; 0 means no limit (-1 leaves it to the config)")
 	flag.BoolVar(&o.version, "version", false, "print the version and exit")
@@ -51,8 +51,8 @@ func parseOptions() (commandLine, error) {
 	if o.version || o.help {
 		return o, nil
 	}
-	if (o.acp && o.stdio) || (o.stdio && o.prompt != "") {
-		return o, errors.New("choose only one of --stdio, --acp, --prompt")
+	if o.stdio && (o.acp || o.prompt != "") {
+		return o, errors.New("--stdio cannot be used with --acp or --prompt")
 	}
 	if o.acp && o.prompt != "" {
 		return o, errors.New("--acp and --prompt cannot be used together")

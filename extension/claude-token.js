@@ -2,7 +2,7 @@
  * claude-token.js
  *
  * Locates a persistent Claude credential so the `axon` extension (spawned via
- * `axon -stdio`) can attach to Claude without a fresh interactive login each
+ * `axon -acp`) can attach to Claude without a fresh interactive login each
  * session. The "Claude voice connection failed" error typically means the
  * runtime is missing a usable Claude session token; this module recovers one.
  *

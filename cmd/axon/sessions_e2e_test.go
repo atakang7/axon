@@ -18,7 +18,10 @@ import (
 	"testing"
 	"time"
 
+	axon "github.com/atakang7/axon/v2/runtime"
+
 	"github.com/atakang7/axon/v2/coder/host/hosttest"
+	"github.com/atakang7/axon/v2/plug/files"
 )
 
 // fakeClickHouse is the sessions and the files table of a ClickHouse that can be
@@ -155,13 +158,14 @@ func (f *fakeClickHouse) saved(t *testing.T, words ...string) {
 	t.Fatalf("no session in the database holds %q (%s)", words, have)
 }
 
-// window is `axon -stdio` as an editor runs it: a real process.
+// window is `axon -acp` as our chat in VS Code runs it: a real process.
 type window struct {
 	t     *testing.T
 	cmd   *exec.Cmd
 	in    io.WriteCloser
 	lines chan map[string]any
 	seen  []string
+	id    string // of the session
 }
 
 // openWindow starts one on the machine whose data lives in data.
@@ -171,7 +175,7 @@ func openWindow(t *testing.T, data string) *window {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := &window{t: t, cmd: exec.Command(self, "-stdio"), lines: make(chan map[string]any, 4096)}
+	w := &window{t: t, cmd: exec.Command(self, "-acp"), lines: make(chan map[string]any, 4096)}
 	pids := t.TempDir()
 	t.Cleanup(func() { waitGone(pids) })
 	w.cmd.Env = append(os.Environ(), "AXON_TEST_PIDS="+pids, "AXON_DATA_DIR="+data)
@@ -196,7 +200,16 @@ func openWindow(t *testing.T, data string) *window {
 			}
 		}
 	}()
+	file := filepath.Join(data, "sessions", filepath.Base(files.Path(axon.Settings{})))
+	wd, _ := os.Getwd()
+	w.ask("hello", "initialize", map[string]any{"protocolVersion": 1, "clientCapabilities": map[string]any{"_meta": map[string]any{"axon": map[string]any{}}}})
+	w.ask("open", "session/new", map[string]any{"cwd": wd, "mcpServers": []any{}, "_meta": map[string]any{"axon": map[string]any{"path": file}}})
 	return w
+}
+
+func (w *window) ask(id, method string, params any) {
+	b, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": params})
+	_, _ = w.in.Write(append(b, '\n'))
 }
 
 // until reads what the window shows until ok accepts a line.
@@ -220,22 +233,28 @@ func (w *window) until(what string, ok func(line map[string]any, raw string) boo
 	}
 }
 
+// ready waits for the session to be open and returns it.
 func (w *window) ready() (session map[string]any) {
 	w.t.Helper()
-	l := w.until("ready", func(l map[string]any, _ string) bool { return l["type"] == "ready" })
-	return l["state"].(map[string]any)["session"].(map[string]any)
+	l := w.until("open session", func(l map[string]any, _ string) bool { return l["id"] == "open" })
+	back, ok := l["result"].(map[string]any)
+	if !ok {
+		w.t.Fatalf("the session did not open: %v", l["error"])
+	}
+	w.id = back["sessionId"].(string)
+	state := back["_meta"].(map[string]any)["axon"].(map[string]any)["state"]
+	return state.(map[string]any)["session"].(map[string]any)
 }
 
 func (w *window) send(text string) {
-	b, _ := json.Marshal(map[string]string{"id": text, "type": "step", "text": text})
-	_, _ = w.in.Write(append(b, '\n'))
+	w.ask(text, "session/prompt", map[string]any{"sessionId": w.id, "prompt": []any{map[string]any{"type": "text", "text": text}}})
 }
 
 func (w *window) say(text string) {
 	w.t.Helper()
 	w.send(text)
-	l := w.until("answer to "+text, func(l map[string]any, _ string) bool { return l["type"] == "turn_complete" })
-	if l["ok"] != true {
+	l := w.until("answer to "+text, func(l map[string]any, _ string) bool { return l["id"] == text })
+	if l["error"] != nil {
 		w.t.Fatalf("%q ended with %v", text, l["error"])
 	}
 }
@@ -397,7 +416,9 @@ func TestUnreadableSessionIsReportedAndKept(t *testing.T) {
 	locked := filepath.Join(e.Root, "data", "sessions", "locked.json")
 	e.WriteFile(t, filepath.Join(locked, "x"), "x")
 	t.Setenv("AXON_SESSION_PATH", locked)
-	if err := openWindow(t, filepath.Join(e.Root, "data")).cmd.Wait(); err == nil {
+	w = openWindow(t, filepath.Join(e.Root, "data"))
+	if l := w.until("answer", func(l map[string]any, _ string) bool { return l["id"] == "open" }); l["error"] == nil {
 		t.Error("axon started over a session it could not open")
 	}
+	w.close()
 }

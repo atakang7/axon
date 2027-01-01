@@ -111,6 +111,17 @@ func OpenSession(store SessionStore, name string) (*Session, error) {
 	return s, nil
 }
 
+// SessionsOf opens the store an agent's sessions live in, to list them without
+// running the agent. It is nil when its sessions are not saved.
+func SessionsOf(m *Manifest, settings Settings) (SessionStore, error) {
+	open, ok := sessionPlug(m.Storage.Sessions.Use)
+	if !ok {
+		return nil, nil
+	}
+	store, _, err := open(SessionOpen{Settings: settings.WithDefaults(), Tell: func(string) {}})
+	return store, err
+}
+
 // Path returns the name the session is saved under, "" for one in memory.
 func (s *Session) Path() string { return s.name }
 

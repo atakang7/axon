@@ -3,6 +3,7 @@
 package files
 
 import (
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -38,14 +39,22 @@ func Path(s axon.Settings) string {
 	if s.Session.Path != "" {
 		return s.Session.Path
 	}
-	return filepath.Join(Dir(s), folderKey()+".json")
+	return filepath.Join(Dir(s), folderKey("")+".json")
 }
 
-// folderKey names the working folder: its own name makes the file recognisable
+// NewPath is a file of its own for a new session in folder: one folder may
+// have many.
+func NewPath(s axon.Settings, folder string) string {
+	return filepath.Join(Dir(s), folderKey(folder)+"-"+rand.Text()[:10]+".json")
+}
+
+// folderKey names a folder, "" for the working one: its own name makes the file recognisable
 // by eye, the hash keeps two folders of one name apart.
-func folderKey() string {
-	wd, err := os.Getwd()
-	if err != nil || wd == "" {
+func folderKey(wd string) string {
+	if wd == "" {
+		wd, _ = os.Getwd()
+	}
+	if wd == "" {
 		return "default"
 	}
 	if abs, err := filepath.Abs(wd); err == nil {

@@ -1,4 +1,4 @@
-package acp
+package serve
 
 import (
 	"bufio"
@@ -78,7 +78,12 @@ func TestACPIntegrationLifecycleAndCancel(t *testing.T) {
 	go func() {
 		defer wg.Done()
 		defer outW.Close()
-		serverErr = runACPWithIO(ctx, inR, outW, host.Launch{Cfg: cfg, Settings: settings, Model: model})
+		srv := New(ctx, host.Launch{Cfg: cfg, Settings: settings, Model: model})
+		serverErr = srv.Serve(struct {
+			io.Reader
+			io.Writer
+		}{inR, outW})
+		srv.Close()
 	}()
 
 	// Collect all JSON lines emitted by ACP server
@@ -203,6 +208,6 @@ func TestACPIntegrationLifecycleAndCancel(t *testing.T) {
 	_ = inW.Close()
 	wg.Wait()
 	if serverErr != nil {
-		t.Fatalf("runACPWithIO returned error: %v", serverErr)
+		t.Fatalf("the server returned error: %v", serverErr)
 	}
 }

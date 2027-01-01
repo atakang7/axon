@@ -153,8 +153,11 @@ class Chat {
     const executable = this.executable();
     this.envOffer.check(executable);
     this.readVersion(executable);
-    const args = [...configArgs(config), ...config.get("extraArgs", []), "-stdio"];
-    return this.runtime.start(executable, args, { cwd: this.cwd(), env: this.effectiveEnv() });
+    const args = [...configArgs(config), ...config.get("extraArgs", []), "-acp"];
+    // Which session it opens is said when it is opened, so that the chat can
+    // switch to another one later.
+    const { AXON_SESSION_PATH: session = "", ...env } = this.effectiveEnv();
+    return this.runtime.start(executable, args, { cwd: this.cwd(), env }, session);
   }
 
   executable() {
@@ -217,6 +220,10 @@ class Chat {
         if (message.state) this.applyState(message.state);
         return;
       case "turn_complete": return this.turnComplete(message);
+      case "asked": return this.askedElsewhere(message.text);
+      case "sessions":
+        this.applyState({ ...this.bridgeState, session_items: message.items, busy: this.busy });
+        return;
       case "notice":
         this.meta.notice = message.text || "";
         this.hydrate();
@@ -317,6 +324,15 @@ class Chat {
       this.transcript.changed(assistant);
       this.postMeta();
     }
+  }
+
+  // Another window of this session, or Axon Voice, asked something.
+  askedElsewhere(text) {
+    this.transcript.startTurn(text, []);
+    this.busy = true;
+    this.meta.status = "Thinking";
+    this.meta.error = "";
+    this.hydrate();
   }
 
   limitTurn(assistant) {

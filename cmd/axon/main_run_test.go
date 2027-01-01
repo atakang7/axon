@@ -172,12 +172,11 @@ func TestRunTraceDisabledWhenCacheUnwritable(t *testing.T) {
 	}
 }
 
-func TestRunEditorAndACPModesExitOnEOF(t *testing.T) {
+func TestRunACPModeExitsOnEOF(t *testing.T) {
 	hosttest.New(t)
 	emptyStdin(t)
-	out, _, err := runArgs(t, "-stdio")
-	if err != nil || !strings.Contains(out, `"type":"ready"`) {
-		t.Errorf("-stdio = %q, %v", out, err)
+	if out, _, err := runArgs(t, "-stdio"); err != nil || !strings.Contains(out, `"type":"ready"`) {
+		t.Errorf("-stdio: %q, %v", out, err)
 	}
 	if _, _, err := runArgs(t, "-acp"); err != nil {
 		t.Errorf("-acp: %v", err)

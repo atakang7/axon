@@ -11,12 +11,11 @@ import (
 	"os"
 	"time"
 
-	"github.com/atakang7/axon/v2/acp"
 	"github.com/atakang7/axon/v2/coder/browser"
 	"github.com/atakang7/axon/v2/coder/host"
+	"github.com/atakang7/axon/v2/coder/serve"
 	envcli "github.com/atakang7/axon/v2/daemon/cli"
 	"github.com/atakang7/axon/v2/extension"
-	"github.com/atakang7/axon/v2/extension/bridge"
 	"github.com/atakang7/axon/v2/internal/proglog"
 	axon "github.com/atakang7/axon/v2/runtime"
 	"github.com/atakang7/axon/v2/terminal"
@@ -102,9 +101,9 @@ func run() error {
 
 	switch {
 	case opts.stdio:
-		return bridge.Run(l)
+		return serve.RunOld(l)
 	case opts.acp:
-		return acp.Run(l)
+		return serve.Run(l)
 	case opts.worker:
 		return host.RunWorker(l, opts.prompt, opts.newSession)
 	case opts.prompt != "":

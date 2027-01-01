@@ -35,6 +35,9 @@ type Launch struct {
 	Model    axon.Model
 	Side     SideModels
 	Fresh    bool // the run starts a new session
+
+	Cwd   string              // the folder to work in, "" for the process's own
+	Watch func(axon.Activity) // also told what the agent is doing
 }
 
 // Prepare resolves configuration, saved choices and the command line into a

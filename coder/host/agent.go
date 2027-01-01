@@ -23,20 +23,14 @@ var Announce = presence.Announce
 // NewAgent constructs the runtime from the resolved manifest. Every mode goes
 // through here so they cannot drift into configuring the agent differently.
 func NewAgent(l Launch, onEvent func(context.Context, axon.Event), maxIterations int) (*axon.Agent, error) {
-	wd, _ := os.Getwd()
+	wd := l.Cwd
+	if wd == "" {
+		wd, _ = os.Getwd()
+	}
 
-	m := l.Manifest
-	isCoder := l.IsCoder
-	if m == nil {
-		loaded, err := axon.LoadManifestFS(config.CoderFS, "coder/axon.yaml")
-		if err != nil {
-			return nil, err
-		}
-		m = loaded
-		isCoder = true
-		if l.Cfg.SystemPrompt != "" {
-			m.Instructions = l.Cfg.SystemPrompt
-		}
+	m, isCoder, err := l.manifest()
+	if err != nil {
+		return nil, err
 	}
 	// Work on a shallow copy so prompt augmentation never mutates l.manifest.
 	mCopy := *m
@@ -60,7 +54,7 @@ func NewAgent(l Launch, onEvent func(context.Context, axon.Event), maxIterations
 		ToolBundles:   map[string][]axon.Tool{"devices": devicetools.Tools(envs)},
 		MCPServers:    servers,
 		OnEvent:       onEvent,
-		OnActivity:    Announce(),
+		OnActivity:    l.watched(Announce()),
 		Settings:      withRecords(l.Settings),
 		Fresh:         l.Fresh,
 		Pruner:        l.Side.pruner,
@@ -75,10 +69,52 @@ func NewAgent(l Launch, onEvent func(context.Context, axon.Event), maxIterations
 	if err != nil {
 		return nil, err
 	}
+	if l.Cwd != "" {
+		if _, err := agent.Cd(l.Cwd); err != nil {
+			agent.Close()
+			return nil, err
+		}
+	}
 	if path := agent.Traces(); path != "" {
 		fmt.Fprintf(os.Stderr, "axon: trace: %s\n", path)
 	}
 	return agent, nil
+}
+
+// manifest is the agent this launch runs: its own, or the built-in Coder.
+func (l Launch) manifest() (m *axon.Manifest, isCoder bool, err error) {
+	if l.Manifest != nil {
+		return l.Manifest, l.IsCoder, nil
+	}
+	m, err = axon.LoadManifestFS(config.CoderFS, "coder/axon.yaml")
+	if err == nil && l.Cfg.SystemPrompt != "" {
+		m.Instructions = l.Cfg.SystemPrompt
+	}
+	return m, true, err
+}
+
+// watched tells both announce and l.Watch what the agent is doing.
+func (l Launch) watched(announce func(axon.Activity)) func(axon.Activity) {
+	if announce == nil || l.Watch == nil {
+		if announce == nil {
+			return l.Watch
+		}
+		return announce
+	}
+	return func(a axon.Activity) {
+		announce(a)
+		l.Watch(a)
+	}
+}
+
+// Sessions opens the store this launch's sessions live in. It is nil when they
+// are not saved.
+func (l Launch) Sessions() (axon.SessionStore, error) {
+	m, _, err := l.manifest()
+	if err != nil {
+		return nil, err
+	}
+	return axon.SessionsOf(m, withRecords(l.Settings))
 }
 
 // discoverEnvs finds reachable remote-machine daemons for wd, returning nil

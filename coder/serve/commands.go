@@ -1,4 +1,4 @@
-package bridge
+package serve
 
 import (
 	"context"
@@ -6,89 +6,76 @@ import (
 	"fmt"
 	"maps"
 
+	"github.com/atakang7/axon/v2/acp"
 	"github.com/atakang7/axon/v2/coder/config"
 	"github.com/atakang7/axon/v2/coder/host"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
 
-// editorCommands are the requests an editor may make between turns. They run
-// with the bridge's mu held and the session idle; "step" and "cancel" are
-// handled before them.
-var editorCommands = map[string]func(*editorBridge, editorRequest) error{
-	"get_state":      func(*editorBridge, editorRequest) error { return nil },
-	"context":        (*editorBridge).sendContext,
-	"history":        (*editorBridge).sendHistory,
-	"reset":          (*editorBridge).reset,
-	"switch_session": (*editorBridge).switchSession,
-	"change_cwd":     (*editorBridge).changeCwd,
-	"undo":           (*editorBridge).undo,
+// commands are the things of Axon's own a window may ask between turns, as
+// "_axon/<name>". They run while the session is idle.
+var commands = map[string]func(*controls, order) error{
+	"get_state":  func(*controls, order) error { return nil },
+	"context":    (*controls).sendContext,
+	"reset":      (*controls).reset,
+	"change_cwd": (*controls).changeCwd,
+	"undo":       (*controls).undo,
 
-	"models":          (*editorBridge).sendModels,
-	"endpoints":       (*editorBridge).sendEndpoints,
-	"select_model":    (*editorBridge).selectModel,
-	"select_route":    (*editorBridge).selectRoute,
-	"select_pruner":   (*editorBridge).selectPruner,
-	"select_explorer": (*editorBridge).selectExplorer,
+	"models":          (*controls).sendModels,
+	"endpoints":       (*controls).sendEndpoints,
+	"select_model":    (*controls).selectModel,
+	"select_route":    (*controls).selectRoute,
+	"select_pruner":   (*controls).selectPruner,
+	"select_explorer": (*controls).selectExplorer,
 
-	"favorite":             (*editorBridge).setFavorite,
-	"set_browser":          (*editorBridge).setBrowser,
-	"set_mentor":           (*editorBridge).setMentor,
-	"set_prune_mode":       (*editorBridge).setPruneMode,
-	"set_context_limit":    (*editorBridge).setContextLimit,
-	"set_reasoning_effort": (*editorBridge).setReasoningEffort,
-	"set_model_opts":       (*editorBridge).setModelOpts,
+	"favorite":             (*controls).setFavorite,
+	"set_browser":          (*controls).setBrowser,
+	"set_mentor":           (*controls).setMentor,
+	"set_prune_mode":       (*controls).setPruneMode,
+	"set_context_limit":    (*controls).setContextLimit,
+	"set_reasoning_effort": (*controls).setReasoningEffort,
+	"set_model_opts":       (*controls).setModelOpts,
 }
 
-func (b *editorBridge) command(r editorRequest) error {
+// command runs one of them and returns what it has to show.
+func (b *controls) command(r order) (any, error) {
 	// Another process (the CLI, a hand edit) may have changed models.json since
-	// this bridge started; every setter saves the whole file, so start from disk.
+	// this agent started; every setter saves the whole file, so start from disk.
 	b.prefs = host.LoadModelPrefs()
-	run, ok := editorCommands[r.Type]
+	run, ok := commands[r.Type]
 	if !ok {
-		return fmt.Errorf("Unknown editor command %q", r.Type)
+		return nil, acp.NoMethod("_axon/" + r.Type)
 	}
-	return run(b, r)
+	b.reply = nil
+	err := run(b, r)
+	return b.reply, err
 }
 
 // sendContext replies with the next request as the model will see it, block by
 // block. Commands only run between turns, so the session is not being written.
-func (b *editorBridge) sendContext(editorRequest) error {
+func (b *controls) sendContext(order) error {
 	b.reply = b.agent.ContextSnapshot()
 	return nil
 }
 
-// sendHistory replies with the current session's log as recorded, for an
-// editor that did not watch it happen.
-func (b *editorBridge) sendHistory(editorRequest) error {
-	b.reply = historyOf(b.agent.Session())
-	return nil
-}
-
-func (b *editorBridge) reset(editorRequest) error {
+func (b *controls) reset(order) error {
 	b.agent.Reset()
 	return b.agent.Session().Save()
 }
 
-func (b *editorBridge) switchSession(r editorRequest) error {
-	if err := b.agent.SwitchSession(r.Path); err != nil {
-		return err
-	}
-	return b.agent.Session().Save()
-}
-
-func (b *editorBridge) changeCwd(r editorRequest) error {
+func (b *controls) changeCwd(r order) error {
 	_, err := b.agent.Cd(r.Path)
 	return err
 }
 
-func (b *editorBridge) undo(editorRequest) error {
+func (b *controls) undo(order) error {
 	if _, ok := b.agent.Undo(); !ok {
 		return errors.New("No edit could be restored")
 	}
 	return nil
 }
 
-func (b *editorBridge) sendModels(r editorRequest) error {
+func (b *controls) sendModels(r order) error {
 	models, err := host.LoadCatalog(context.Background())
 	if err != nil {
 		return err
@@ -101,7 +88,7 @@ func (b *editorBridge) sendModels(r editorRequest) error {
 	return nil
 }
 
-func (b *editorBridge) sendEndpoints(r editorRequest) error {
+func (b *controls) sendEndpoints(r order) error {
 	model := r.Model
 	if model == "" {
 		model = b.cfg.ModelName
@@ -122,21 +109,21 @@ func (b *editorBridge) sendEndpoints(r editorRequest) error {
 }
 
 // selectModel switches models, restoring the provider remembered for the new one.
-func (b *editorBridge) selectModel(r editorRequest) error {
+func (b *controls) selectModel(r order) error {
 	return b.switchMain(r.Provider, r.Model, func() {
 		b.prefs.Provider = r.Provider
 		b.prefs.UseRouteFor(r.Model)
 	})
 }
 
-func (b *editorBridge) selectRoute(r editorRequest) error {
+func (b *controls) selectRoute(r order) error {
 	return b.switchMain(b.cfg.Provider, b.cfg.ModelName, func() {
 		b.prefs.Provider = b.cfg.Provider
 		b.prefs.SetRoute(b.cfg.ModelName, r.Route)
 	})
 }
 
-func (b *editorBridge) setReasoningEffort(r editorRequest) error {
+func (b *controls) setReasoningEffort(r order) error {
 	switch r.ReasoningEffort {
 	case "", "none", "minimal", "low", "medium", "high", "xhigh", "max":
 	default:
@@ -145,7 +132,7 @@ func (b *editorBridge) setReasoningEffort(r editorRequest) error {
 	return b.changeOpts(host.ModelOpts{ReasoningEffort: &r.ReasoningEffort})
 }
 
-func (b *editorBridge) setModelOpts(r editorRequest) error {
+func (b *controls) setModelOpts(r order) error {
 	if len(r.Options) > 0 {
 		plug := b.settings.ModelPlug(b.cfg.Provider)
 		if plug == nil {
@@ -169,7 +156,7 @@ func (b *editorBridge) setModelOpts(r editorRequest) error {
 	return b.changeOpts(opts)
 }
 
-func (b *editorBridge) changeOpts(opts host.ModelOpts) error {
+func (b *controls) changeOpts(opts host.ModelOpts) error {
 	return b.switchMain(b.cfg.Provider, b.cfg.ModelName, func() {
 		b.prefs.ApplyOpts(&b.settings.Model, opts)
 	})
@@ -177,7 +164,7 @@ func (b *editorBridge) changeOpts(opts host.ModelOpts) error {
 
 // switchMain makes change, then rebuilds the main model as provider/model. If
 // that fails the change is undone; otherwise it is saved.
-func (b *editorBridge) switchMain(provider, model string, change func()) error {
+func (b *controls) switchMain(provider, model string, change func()) error {
 	prefs, settings := b.prefs, b.settings.Model
 	prefs.Routes = maps.Clone(b.prefs.Routes)
 	prefs.Options = maps.Clone(b.prefs.Options)
@@ -192,7 +179,7 @@ func (b *editorBridge) switchMain(provider, model string, change func()) error {
 
 // selectPruner picks who decides checkpoints. An empty model hands them back
 // to the main model.
-func (b *editorBridge) selectPruner(r editorRequest) error {
+func (b *controls) selectPruner(r order) error {
 	model, err := b.sideModel("pruner", r.Provider, r.Model)
 	if err != nil {
 		return err
@@ -207,7 +194,7 @@ func (b *editorBridge) selectPruner(r editorRequest) error {
 
 // selectExplorer puts the chosen model at the head of the pool; the configured
 // pool follows it. An empty model turns the explore tool off.
-func (b *editorBridge) selectExplorer(r editorRequest) error {
+func (b *controls) selectExplorer(r order) error {
 	ref := config.ExplorerRef{Provider: r.Provider, Model: r.Model}
 	var pool []axon.Model
 	if r.Model != "" {
@@ -232,22 +219,22 @@ func (b *editorBridge) selectExplorer(r editorRequest) error {
 	return nil
 }
 
-func (b *editorBridge) setFavorite(r editorRequest) error {
+func (b *controls) setFavorite(r order) error {
 	b.prefs.SetFavorite(r.Model, r.On)
 	return host.SaveModelPrefs(b.prefs)
 }
 
-func (b *editorBridge) setBrowser(r editorRequest) error {
+func (b *controls) setBrowser(r order) error {
 	b.prefs.Browser = &r.On
 	return host.SaveModelPrefs(b.prefs)
 }
 
-func (b *editorBridge) setMentor(r editorRequest) error {
+func (b *controls) setMentor(r order) error {
 	b.prefs.SetMentor(r.On, r.Provider, r.Maximizer)
 	return host.SaveModelPrefs(b.prefs)
 }
 
-func (b *editorBridge) setPruneMode(r editorRequest) error {
+func (b *controls) setPruneMode(r order) error {
 	mode := axon.PruneMode(r.Mode)
 	if !mode.Valid() {
 		return errors.New("Invalid prune mode")
@@ -259,7 +246,7 @@ func (b *editorBridge) setPruneMode(r editorRequest) error {
 
 // setContextLimit takes effect on the next request, which is when the governor
 // reads it. Zero is a real choice — no ceiling — and is saved as 0, not removed.
-func (b *editorBridge) setContextLimit(r editorRequest) error {
+func (b *controls) setContextLimit(r order) error {
 	if r.Tokens < 0 {
 		return errors.New("Context limit must be 0 (no limit) or a token count")
 	}
@@ -274,7 +261,7 @@ func (b *editorBridge) setContextLimit(r editorRequest) error {
 // sideModel builds the client for a pruner or explorer choice; an empty model
 // is a nil client, the role's default. A model without a provider takes the
 // main model's.
-func (b *editorBridge) sideModel(role string, provider, model string) (axon.Model, error) {
+func (b *controls) sideModel(role string, provider, model string) (axon.Model, error) {
 	if model == "" {
 		return nil, nil
 	}
@@ -285,7 +272,7 @@ func (b *editorBridge) sideModel(role string, provider, model string) (axon.Mode
 	return client, nil
 }
 
-// newMainClient builds the bridge's main model client; a variable so tests
+// newMainClient builds the main model client; a variable so tests
 // can make a switch fail.
 var newMainClient = func(s axon.Settings, provider, model string) (axon.Model, error) {
 	return s.NewModel(provider, model, true)
@@ -293,7 +280,7 @@ var newMainClient = func(s axon.Settings, provider, model string) (axon.Model, e
 
 // useModel switches the agent to provider/model, routed to the provider the
 // user chose for that model. Nothing is chosen for them.
-func (b *editorBridge) useModel(provider, model string) error {
+func (b *controls) useModel(provider, model string) error {
 	route := host.ResolveRoute(b.settings, provider, model, b.prefs)
 	settings := b.settings.WithRoute(provider, model, route)
 	client, err := newMainClient(settings, provider, model)
