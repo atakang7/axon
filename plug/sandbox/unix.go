@@ -4,17 +4,53 @@ package sandbox
 
 import (
 	"fmt"
+	"net"
+	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 )
 
 const seatbelt = "/usr/bin/sandbox-exec"
 
-type osRoom struct{ bin string }
+type osRoom struct {
+	bin    string
+	proxy  *http.Server // the way to the internet, when there is one
+	socket string       // where it answers on Linux
+	self   string       // this program, which is also the bridge
+	addr   string       // where the room's programs find it
+}
 
 func (r *Room) openOS() error {
+	if err := r.findOS(); err != nil {
+		return err
+	}
+	if !r.cfg.Internet {
+		return nil
+	}
+	network, addr := "unix", filepath.Join(r.scratch, ".net")
+	if runtime.GOOS == "darwin" { // it has no network of its own to carry a socket into
+		network, addr = "tcp", "127.0.0.1:0"
+	}
+	ln, err := net.Listen(network, addr)
+	if err != nil {
+		return fmt.Errorf("sandbox: %w", err)
+	}
+	if r.os.self, err = os.Executable(); err != nil {
+		_ = ln.Close()
+		return fmt.Errorf("sandbox: %w", err)
+	}
+	r.os.socket, r.os.addr = addr, bridgeAddr
+	if runtime.GOOS == "darwin" {
+		r.os.addr = ln.Addr().String()
+	}
+	r.os.proxy = serveProxy(ln)
+	return nil
+}
+
+func (r *Room) findOS() error {
 	if runtime.GOOS == "darwin" {
 		if _, err := os.Stat(seatbelt); err != nil {
 			return fmt.Errorf("sandbox: %w", err)
@@ -31,7 +67,12 @@ func (r *Room) openOS() error {
 	return fmt.Errorf("sandbox: bubblewrap (bwrap) is not installed, and tools never run without the room")
 }
 
-func (r *Room) closeOS() error { return nil }
+func (r *Room) closeOS() error {
+	if r.os.proxy == nil {
+		return nil
+	}
+	return r.os.proxy.Close()
+}
 
 // encloseOS puts the system's sandbox program in front of cmd.
 func (r *Room) encloseOS(cmd *exec.Cmd) error {
@@ -43,6 +84,12 @@ func (r *Room) encloseOS(cmd *exec.Cmd) error {
 		args = append(args, "-p", r.seatbeltProfile())
 	} else {
 		args = append(args, r.bwrapArgs(cmd.Dir)...)
+	}
+	if r.os.proxy != nil {
+		cmd.Env = append(cmd.Env, proxyEnv(r.os.addr)...)
+		if runtime.GOOS != "darwin" {
+			args = append(args, bridgePath, bridgeArg, r.os.socket)
+		}
 	}
 	args = append(args, cmd.Path)
 	cmd.Args = append(args, cmd.Args[1:]...)
@@ -61,9 +108,6 @@ func (r *Room) bwrapArgs(dir string) []string {
 		"--proc", "/proc",
 		"--dev", "/dev",
 		"--tmpfs", "/tmp",
-	}
-	if r.cfg.Internet {
-		args = append(args, "--share-net")
 	}
 	for _, sysDir := range []string{"/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc", "/opt", "/run/systemd/resolve"} {
 		args = append(args, "--ro-bind-try", sysDir, sysDir)
@@ -92,6 +136,9 @@ func (r *Room) bwrapArgs(dir string) []string {
 				args = append(args, "--bind", g.Path, g.Path)
 			}
 		}
+	}
+	if r.os.proxy != nil {
+		args = append(args, "--ro-bind", r.os.self, bridgePath)
 	}
 	return append(args, "--chdir", dir, "--")
 }
@@ -125,8 +172,9 @@ func (r *Room) seatbeltProfile() string {
 			}
 		}
 	}
-	if r.cfg.Internet {
-		b.WriteString("(allow network*)\n(deny network-outbound (remote ip \"localhost:*\"))\n")
+	if r.os.proxy != nil {
+		_, port, _ := net.SplitHostPort(r.os.addr)
+		fmt.Fprintf(&b, "(allow network-bind network-inbound (local ip \"localhost:*\"))\n(allow network-outbound (remote ip \"localhost:%s\"))\n", port)
 	}
 	return b.String()
 }

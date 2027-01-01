@@ -85,6 +85,11 @@ the room, only its walls.
   packages read that folder.
 - `screenshot` needs `screen: on`, and the agent refuses to start without it.
 - `internet: off` also turns off OpenRouter's web search, which runs outside the room.
+- The internet is a door, not the machine's network. On Linux and macOS a proxy outside the
+  room (`plug/sandbox/proxy.go`) is the only way out, and it goes nowhere near home: not to
+  localhost, the local network, a VPN or a cloud's metadata address. On Linux the room has its
+  own empty network, as in Codex and Anthropic's sandbox-runtime; on macOS only the proxy's
+  port is open. A program that ignores `https_proxy`, such as ssh, has no internet there.
 
 Still open:
 
@@ -92,8 +97,6 @@ Still open:
   never sees your keys, so nothing leaks; it just can't use one either.
 - **Git hooks.** An agent in your real folder can leave a hook in `.git/hooks` that runs
   when *you* commit. `copy: on` avoids it.
-- **Localhost on Linux.** With the internet on, the room shares the machine's network.
-  The daemon asks for a key, but other local servers may not.
 - An agent with a sandbox cannot change its own `axon.yaml`, its instructions, or the
   project's git hooks and git config. Otherwise it could open its own room for the next start.
 - Windows ignores "deny" lines for an AppContainer. So the write right is taken off those
