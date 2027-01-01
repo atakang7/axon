@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/coder/host/hosttest"
-	"github.com/atakang7/axon/v2/daemon/feedback"
+	"github.com/atakang7/axon/v2/daemon/control"
 )
 
 var (
@@ -108,7 +108,7 @@ func TestSoakALongDay(t *testing.T) {
 	seed := uint64(time.Now().UnixNano())
 	t.Logf("seed %d", seed)
 	rnd := rand.New(rand.NewPCG(seed, 1))
-	results := map[int]feedback.News{} // the last result of each project
+	results := map[int]control.FleetEvent{} // the last result of each project
 	told := map[string]int{}
 	var seen []string
 	var took []time.Duration
@@ -133,13 +133,13 @@ func TestSoakALongDay(t *testing.T) {
 		for len(waiting) > 0 {
 			select {
 			case l := <-user.seen:
-				n, ok := newsIn(l)
-				if !ok {
+				ev, ok := eventIn(l)
+				if !ok || ev.Kind != control.EventTurnDone {
 					continue
 				}
 				silent = 0
-				seen = append(seen, n.Line)
-				m := done.FindStringSubmatch(n.Line)
+				seen = append(seen, ev.Summary)
+				m := done.FindStringSubmatch(ev.Summary)
 				if m == nil {
 					continue
 				}
@@ -156,7 +156,7 @@ func TestSoakALongDay(t *testing.T) {
 				if b, _ := os.ReadFile(filepath.Join(e.Work, fmt.Sprintf("p%d", p), "out.txt")); string(b) != m[1] {
 					t.Errorf("order %s: the file says %q", m[1], b)
 				}
-				results[p] = n
+				results[p] = ev
 				took = append(took, time.Since(start))
 				delete(waiting, m[1])
 			case <-awake.C:

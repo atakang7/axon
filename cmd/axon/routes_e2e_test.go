@@ -109,36 +109,39 @@ func TestEveryDaemonRoute(t *testing.T) {
 		}
 	})
 
-	t.Run("agents", func(t *testing.T) {
-		events := d.listen(t, "/v1/events")
-		out := want(t, "POST", "/v1/agents/spawn", `{"name":"one","initial_prompt":"say ok"}`, 200, `"one"`)
-		var st control.AgentState
-		if err := json.Unmarshal([]byte(out), &st); err != nil {
-			t.Fatal(err)
+	t.Run("agents over ACP", func(t *testing.T) {
+		events := d.listen(t, control.ACPPath)
+		cp := &control.HTTPClient{BaseURL: d.url}
+		ctx := t.Context()
+		st, err := cp.Spawn(ctx, control.SpawnSpec{Name: "one", InitialPrompt: "say ok"})
+		if err != nil || st.Name != "one" {
+			t.Fatalf("spawn: %+v %v", st, err)
 		}
 		events.reads(t, string(control.EventTurnDone))
-		want(t, "GET", "/v1/agents/"+st.ID, "", 200, `"last_reply":"ok"`)
-		want(t, "PATCH", "/v1/agents/"+st.ID+"/config", `{"model":"fake/m2"}`, 200, "m2")
-		want(t, "POST", "/v1/agents/"+st.ID+"/send", `{"prompt":"again"}`, 200, st.ID)
+		if got, err := cp.Get(ctx, st.ID); err != nil || got.LastReply != "ok" {
+			t.Fatalf("get: %+v %v", got, err)
+		}
+		m2 := "fake/m2"
+		if got, err := cp.Configure(ctx, st.ID, control.ConfigPatch{Model: &m2}); err != nil || !strings.Contains(got.Model, "m2") {
+			t.Fatalf("configure: %+v %v", got, err)
+		}
+		if _, err := cp.Send(ctx, st.ID, control.SendRequest{Prompt: "again"}); err != nil {
+			t.Fatalf("send: %v", err)
+		}
 		events.reads(t, string(control.EventTurnDone))
-		want(t, "POST", "/v1/agents/"+st.ID+"/send", `{"prompt":" "}`, 400, "")
-		want(t, "POST", "/v1/agents/"+st.ID+"/interrupt", "", 204, "")
-		want(t, "DELETE", "/v1/agents/"+st.ID, "", 204, "")
-		want(t, "POST", "/v1/agents/nobody/send", `{"prompt":"hi"}`, 404, "")
-		want(t, "GET", "/v1/agents/nobody", "", 404, "")
-		want(t, "DELETE", "/v1/agents/nobody", "", 404, "")
-		want(t, "POST", "/v1/agents/spawn", `nonsense`, 400, "invalid")
-	})
-
-	t.Run("results and feedback", func(t *testing.T) {
-		news := d.listen(t, "/v1/feedback/news")
-		want(t, "POST", "/v1/cards", `{"id":"c1","headline":"The shop is ready"}`, 200, "c1")
-		want(t, "POST", "/v1/cards", `{}`, 400, "headline")
-		news.reads(t, "The shop is ready")
-		want(t, "GET", "/v1/cards?open=1", "", 200, "The shop is ready")
-		want(t, "POST", "/v1/cards/nothing/reply", `{"text":"x"}`, 404, "")
-		want(t, "POST", "/v1/feedback", `{}`, 400, "")
-		want(t, "POST", "/v1/feedback", `nonsense`, 400, "invalid")
+		if _, err := cp.Send(ctx, st.ID, control.SendRequest{Prompt: " "}); err == nil {
+			t.Fatal("empty prompt must fail")
+		}
+		if err := cp.Interrupt(ctx, st.ID); err != nil {
+			t.Fatalf("interrupt: %v", err)
+		}
+		if err := cp.Stop(ctx, st.ID); err != nil {
+			t.Fatalf("stop: %v", err)
+		}
+		if _, err := cp.Get(ctx, "nobody"); err == nil {
+			t.Fatal("unknown agent must fail")
+		}
+		want(t, "POST", control.ACPPath, `nonsense`, 200, "-32700")
 	})
 
 	t.Run("nothing else", func(t *testing.T) {

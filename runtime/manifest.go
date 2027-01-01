@@ -1322,7 +1322,7 @@ func parseManifestSandbox(source string, n *yaml.Node) (*ManifestSandbox, error)
 		case "time":
 			d, err := time.ParseDuration(strings.TrimSpace(v.Value))
 			if err != nil {
-				return nil, manifestErr(source, v.Line, "invalid sandbox.time: "+err.Error())
+				return nil, manifestErr(source, v.Line, "invalid sandbox.time: %v", err)
 			}
 			sb.Time = Duration(d)
 		case "folders":
@@ -1346,7 +1346,7 @@ func parseManifestSandbox(source string, n *yaml.Node) (*ManifestSandbox, error)
 				}
 			}
 		default:
-			return nil, manifestErr(source, k.Line, "unknown sandbox field "+k.Value)
+			return nil, manifestErr(source, k.Line, "unknown sandbox field %q", k.Value)
 		}
 	}
 	return sb, nil

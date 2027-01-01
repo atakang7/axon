@@ -1,9 +1,9 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"net"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,55 +15,67 @@ import (
 	"github.com/atakang7/axon/v2/coder/host/hosttest"
 	envcli "github.com/atakang7/axon/v2/daemon/cli"
 	"github.com/atakang7/axon/v2/daemon/control"
-	"github.com/atakang7/axon/v2/daemon/feedback"
 )
 
-// userEnd is the user's side: it hears the news and answers it.
+// userEnd is the user's side: it hears ACP events and sends prompts.
 type userEnd struct {
 	d    *axonEnvProcess
+	cp   *control.HTTPClient
 	seen daemonStream
 }
 
 func (p *axonEnvProcess) user(t *testing.T) userEnd {
 	t.Helper()
-	return userEnd{d: p, seen: p.listen(t, "/v1/feedback/news")}
+	return userEnd{
+		d:    p,
+		cp:   &control.HTTPClient{BaseURL: p.url},
+		seen: p.listen(t, control.ACPPath),
+	}
 }
 
 // asks starts an agent on a project that is a folder beside the others.
 func (u userEnd) asks(t *testing.T, project, prompt string) {
 	t.Helper()
-	b, _ := json.Marshal(control.SpawnSpec{Name: project, Project: project, InitialPrompt: prompt})
-	if code, out := u.d.call(t, "POST", "/v1/agents/spawn", string(b)); code != http.StatusOK {
-		t.Fatalf("spawn: HTTP %d: %s", code, out)
+	if _, err := u.cp.Spawn(context.Background(), control.SpawnSpec{Name: project, Project: project, InitialPrompt: prompt}); err != nil {
+		t.Fatalf("spawn: %v", err)
 	}
 }
 
-// answers says something about the result in a piece of news.
-func (u userEnd) answers(t *testing.T, n feedback.News, text string) {
+// answers sends follow-up words to the agent that emitted ev.
+func (u userEnd) answers(t *testing.T, ev control.FleetEvent, text string) {
 	t.Helper()
-	b, _ := json.Marshal(feedback.Words{Text: text, CardID: n.CardID, Machine: n.Machine})
-	if code, out := u.d.call(t, "POST", "/v1/feedback", string(b)); code != http.StatusOK {
-		t.Fatalf("feedback: HTTP %d: %s", code, out)
+	if _, err := u.cp.Send(context.Background(), ev.AgentID, control.SendRequest{Prompt: text, Mode: control.ModeSteer}); err != nil {
+		t.Fatalf("send: %v", err)
 	}
 }
 
-// newsIn is the news a line of the stream carries, if any.
-func newsIn(line string) (n feedback.News, ok bool) {
+// eventIn parses an ACP SSE notification line carrying a FleetEvent.
+func eventIn(line string) (ev control.FleetEvent, ok bool) {
 	data, ok := strings.CutPrefix(line, "data: ")
-	return n, ok && json.Unmarshal([]byte(data), &n) == nil
+	if !ok {
+		return ev, false
+	}
+	var note struct {
+		Method string             `json:"method"`
+		Params control.FleetEvent `json:"params"`
+	}
+	if json.Unmarshal([]byte(data), &note) != nil || note.Method != "_axon/event" {
+		return ev, false
+	}
+	return note.Params, true
 }
 
-// hears waits for news with the given words.
-func (u userEnd) hears(t *testing.T, words string) feedback.News {
+// hears waits for a FleetEvent whose summary contains words.
+func (u userEnd) hears(t *testing.T, words string) control.FleetEvent {
 	t.Helper()
 	timeout := time.After(40 * time.Second)
 	var got []string
 	for {
 		select {
 		case l := <-u.seen:
-			n, ok := newsIn(l)
-			if ok && strings.Contains(n.Line, words) {
-				return n
+			ev, ok := eventIn(l)
+			if ok && ev.Kind == control.EventTurnDone && strings.Contains(ev.Summary, words) {
+				return ev
 			}
 			got = append(got, l)
 		case <-timeout:
@@ -185,13 +197,8 @@ func (p *axonEnvProcess) killDaemon() {
 
 func (p *axonEnvProcess) agents(t *testing.T) []control.AgentState {
 	t.Helper()
-	res, err := http.Get(p.url + "/v1/agents")
+	out, err := (&control.HTTPClient{BaseURL: p.url}).List(context.Background())
 	if err != nil {
-		t.Fatal(err)
-	}
-	defer res.Body.Close()
-	var out []control.AgentState
-	if err := json.NewDecoder(res.Body).Decode(&out); err != nil {
 		t.Fatal(err)
 	}
 	return out

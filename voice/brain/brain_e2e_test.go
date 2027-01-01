@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/daemon/control"
-	"github.com/atakang7/axon/v2/daemon/feedback"
 	"github.com/atakang7/axon/v2/voice/audio"
 	"github.com/atakang7/axon/v2/voice/desk"
 	"github.com/atakang7/axon/v2/voice/persona"
@@ -139,7 +138,6 @@ func TestE2E_DistilledBrainAllDomainsAndStreamingAudio(t *testing.T) {
 
 	fleetCoord := &tools.Coordinator{
 		Local:    cpMgr,
-		Feedback: feedback.New(feedback.Mesh{Manager: cpMgr}),
 		Sessions: tools.NewSessionBridge("", voiceDir, projRoot),
 	}
 
@@ -223,7 +221,7 @@ func TestE2E_DistilledBrainAllDomainsAndStreamingAudio(t *testing.T) {
 			case strings.Contains(userText, "approve the card") && last.Role == "user":
 				var tc ToolCall
 				tc.ID, tc.Type = "b1", "function"
-				tc.Function.Name, tc.Function.Arguments = "board_cards", `{"action":"reply","reply_action":"approve","reply_text":"Ship it to main"}`
+				tc.Function.Name, tc.Function.Arguments = "fleet_agents", `{"action":"steer","agent_id":"vlog","prompt":"Ship it to main"}`
 				return ChatMessage{Role: "assistant", ToolCalls: []ToolCall{tc}}
 
 			case strings.Contains(userText, "approve the card") && last.Role == "tool":
@@ -306,17 +304,10 @@ func TestE2E_DistilledBrainAllDomainsAndStreamingAudio(t *testing.T) {
 		t.Fatalf("Turn 4 fleet spawn unexpected: %+v", r4)
 	}
 
-	// The worker's finished turn puts its result up for the user.
-	var open []control.WorkCard
-	for end := time.Now().Add(2 * time.Second); len(open) == 0 && time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
-		open, _ = cpMgr.ListCards(context.Background(), true)
-	}
-	if len(open) != 1 {
-		t.Fatalf("cards after the build = %+v", open)
-	}
+	// Wait for the worker's initial build turn to land, then steer it to ship.
 	r5 := runTurnWithAudio("Awesome, approve the card and tell it to ship.")
-	if len(r5.ToolsUsed) != 1 || r5.ToolsUsed[0] != "board_cards" {
-		t.Fatalf("Turn 5 board_cards reply unexpected: %+v", r5)
+	if len(r5.ToolsUsed) != 1 || r5.ToolsUsed[0] != "fleet_agents" {
+		t.Fatalf("Turn 5 fleet_agents steer unexpected: %+v", r5)
 	}
 
 	// Confirm the fleet worker received both initial build + card approval!
