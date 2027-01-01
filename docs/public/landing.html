@@ -3,15 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Axon — Your AI agents, everywhere</title>
-  <meta name="description" content="Run AI agents across the machines you own. Start a task in your terminal, talk to Axon by voice, and approve work from your phone. Free and open source.">
-  <meta name="theme-color" content="#07080a">
+  <title>Axon — One place for all your agents</title>
+  <meta name="description" content="Talk to all your AI agents from any device, across all your machines. Each machine's daemon decides what an agent may do. Free and open source.">
+  <meta name="theme-color" content="#000000">
   <link rel="canonical" href="https://atakang7.github.io/axon/">
   <link rel="icon" href="/axon/favicon.svg">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Axon">
-  <meta property="og:title" content="Axon — Your agents. Everywhere.">
-  <meta property="og:description" content="Start a task on your laptop. Let your server do the work. Approve the next step from your phone.">
+  <meta property="og:title" content="Axon — One place for all your agents">
+  <meta property="og:description" content="Talk to all your AI agents from any device, across all your machines.">
   <meta property="og:url" content="https://atakang7.github.io/axon/">
   <meta property="og:image" content="https://atakang7.github.io/axon/landing/share.jpg">
   <meta property="og:image:width" content="1200">
@@ -26,12 +26,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
   <symbol id="i-mark" viewBox="0 0 128 128"><path fill-rule="evenodd" d="M81 36 64 0 47 36l-1 2-9-10a6 6 0 0 0-9 9l10 10h-2L0 64l36 17h2L28 91a6 6 0 1 0 9 9l9-10 1 2 17 36 17-36v-2l9 10a6 6 0 1 0 9-9l-9-9 2-1 36-17-36-17-2-1 9-9a6 6 0 1 0-9-9l-9 10v-2Zm-17 2-2 5c-4 8-11 15-19 19l-5 2 5 2c8 4 15 11 19 19l2 5 2-5c4-8 11-15 19-19l5-2-5-2c-8-4-15-11-19-19l-2-5Z" clip-rule="evenodd"/></symbol>
   <symbol id="i-github" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 .7a11.6 11.6 0 0 0-3.67 22.61c.58.11.79-.25.79-.56v-2.18c-3.23.7-3.91-1.37-3.91-1.37-.53-1.34-1.29-1.7-1.29-1.7-1.05-.72.08-.71.08-.71 1.17.09 1.78 1.2 1.78 1.2 1.03 1.78 2.71 1.27 3.37.97.1-.76.4-1.27.73-1.56-2.58-.3-5.29-1.29-5.29-5.74 0-1.27.45-2.3 1.19-3.12-.12-.29-.52-1.47.11-3.07 0 0 .98-.32 3.2 1.19a11.14 11.14 0 0 1 5.82 0c2.21-1.51 3.19-1.19 3.19-1.19.63 1.6.23 2.78.11 3.07a4.49 4.49 0 0 1 1.2 3.12c0 4.46-2.73 5.44-5.32 5.73.42.36.79 1.07.79 2.16v3.2c0 .31.21.68.8.56A11.6 11.6 0 0 0 12 .7Z"/></symbol>
-  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a1.5 1.5 0 0 0 1.5 1.5h13A1.5 1.5 0 0 0 20 19v-4"/></symbol>
-  <symbol id="i-external" viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11"/></symbol>
-  <symbol id="i-right" viewBox="0 0 24 24"><path d="M3.5 12h17m-7-7 7 7-7 7"/></symbol>
-  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
   <symbol id="i-next" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
-  <symbol id="i-play" viewBox="0 0 24 24"><path fill="currentColor" stroke-width="1.6" d="m6.5 4.9 12.4 7.1-12.4 7.1Z"/></symbol>
   <symbol id="i-menu" viewBox="0 0 24 24"><path d="M3 7.5h18M3 16.5h18"/></symbol>
   <symbol id="i-close" viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></symbol>
   <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="2" y="3.5" width="20" height="17" rx="3"/><path d="m6.5 8.5 3.5 3.5-3.5 3.5M13 15.5h4.5"/></symbol>
@@ -39,252 +34,225 @@
   <symbol id="i-voice" viewBox="0 0 24 24"><path stroke-width="2.3" d="M2 10v4M6 6v12M10 2v20M14 7v10M18 5v14M22 10v4"/></symbol>
   <symbol id="i-mobile" viewBox="0 0 24 24"><rect x="5.2" y="1.7" width="13.6" height="20.6" rx="3"/><path d="M10.5 18.8h3"/></symbol>
   <symbol id="i-chrome" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="4.2"/><path d="M12 7.8h9M8.4 14.1l-4.5-8M15.6 14.1l-4.5 7.8"/></symbol>
-  <symbol id="i-web" viewBox="0 0 24 24"><path d="m7 6-5.5 6L7 18m10-12 5.5 6-5.5 6M14 3l-4 18"/></symbol>
   <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="12.5" height="12.5" rx="2.5"/><path d="M15.5 5v-.5A1.5 1.5 0 0 0 14 3H5a2 2 0 0 0-2 2v9a1.5 1.5 0 0 0 1.5 1.5H5"/></symbol>
-  <symbol id="i-check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
   <symbol id="i-laptop" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="12" rx="1.5"/><path d="M2 19.5h20"/></symbol>
   <symbol id="i-server" viewBox="0 0 24 24"><rect x="2.5" y="3" width="19" height="7" rx="2"/><rect x="2.5" y="14" width="19" height="7" rx="2"/><path d="M6 6.5h1M6 17.5h1"/></symbol>
-  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 2 3.5 5.5V11c0 5 3.5 8.5 8.5 11 5-2.5 8.5-6 8.5-11V5.5Z"/><path d="M9.5 10a2.5 2.5 0 1 1 4 2c-.88.57-1.5.93-1.5 2M12 17h.01"/></symbol>
   <symbol id="i-replay" viewBox="0 0 24 24"><path d="M3 10a9 9 0 1 1 2 8M3 4v6h6"/></symbol>
-  <symbol id="i-branch" viewBox="0 0 24 24"><path d="M6 3v12m3 2c7 0 9-3 9-8"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="6" r="3"/></symbol>
-  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></symbol>
-  <symbol id="i-link" viewBox="0 0 24 24"><path d="m10 6 2-2a5.66 5.66 0 0 1 8 8l-2 2m-4 4-2 2a5.66 5.66 0 0 1-8-8l2-2m2 6 8-8"/></symbol>
 </svg>
 <a class="skip" href="#main">Skip to content</a>
 <header>
   <div class="wrap bar">
-    <a class="brand" href="#top"><svg class="icon i-mark" aria-hidden="true"><use href="#i-mark"/></svg> Axon</a>
+    <a class="brand" href="#top" aria-label="Axon home"><svg class="icon i-mark" aria-hidden="true"><use href="#i-mark"/></svg> Axon</a>
     <nav id="nav" aria-label="Main">
-      <a href="#demo">How it works</a>
-      <a href="#agents">Agents</a>
-      <a href="#faq">FAQ</a>
-      <a href="/axon/start/overview/">Docs <svg class="icon i-external" aria-hidden="true"><use href="#i-external"/></svg></a>
+      <a href="#product">Product</a>
+      <a href="#machines">Machines</a>
+      <a href="#rules">Permissions</a>
+      <a href="/axon/start/overview/">Docs</a>
     </nav>
     <div class="nav-actions">
-      <a class="repo" href="https://github.com/atakang7/axon" aria-label="Axon on GitHub"><svg class="icon i-github" aria-hidden="true"><use href="#i-github"/></svg><span>GitHub</span></a>
-      <a class="btn light" href="#download">Download <svg class="icon i-download" aria-hidden="true"><use href="#i-download"/></svg></a>
-      <button type="button" id="menu" aria-expanded="false" aria-controls="nav" aria-label="Menu"><svg class="icon i-menu" aria-hidden="true"><use href="#i-menu"/></svg> <svg class="icon i-close" aria-hidden="true"><use href="#i-close"/></svg></button>
+      <a class="btn secondary small repo" href="https://github.com/atakang7/axon"><svg class="icon i-github" aria-hidden="true"><use href="#i-github"/></svg> GitHub</a>
+      <a class="btn primary small" href="#get">Install</a>
+      <button type="button" id="menu" aria-expanded="false" aria-controls="nav" aria-label="Menu"><svg class="icon i-menu" aria-hidden="true"><use href="#i-menu"/></svg><svg class="icon i-close" aria-hidden="true"><use href="#i-close"/></svg></button>
     </div>
   </div>
 </header>
+
 <main id="main">
-  <div class="hero">
-    <div class="intro">
-      <a class="license" href="https://github.com/atakang7/axon/blob/main/LICENSE"><span class="pulse"></span>Open source <span class="divider"></span> MIT License <svg class="icon i-next" aria-hidden="true"><use href="#i-next"/></svg></a>
-      <h1>Your agents.<br>Everywhere<span>.</span></h1>
-      <p>Run AI agents across your own machines. Start a task in your terminal, let your server do the work, and approve it from your phone.</p>
-      <div class="actions">
-        <a class="btn blue" id="get" href="#download"><svg class="icon i-download" aria-hidden="true"><use href="#i-download"/></svg> <span>Download Axon</span></a>
-        <a class="btn ghost" href="#demo"><svg class="icon i-play" aria-hidden="true"><use href="#i-play"/></svg> See it in action</a>
+  <section class="hero" aria-labelledby="hero-title">
+    <div class="wrap">
+      <a class="notice" href="https://github.com/atakang7/axon/blob/main/LICENSE"><span class="badge">MIT</span> Free and open source <svg class="icon i-next" aria-hidden="true"><use href="#i-next"/></svg></a>
+      <div class="hero-grid">
+        <div class="hero-main">
+          <h1 id="hero-title">One place for all your agents</h1>
+          <div class="actions">
+            <a class="btn primary large" href="#get">Install Axon</a>
+            <a class="btn secondary large" href="/axon/start/overview/">Read the docs</a>
+          </div>
+        </div>
+        <ul class="hero-points">
+          <li><strong>From any device</strong> <span>Terminal, VS Code, your voice, your phone and Chrome talk to the same Axon.</span></li>
+          <li><strong>Across your machines</strong> <span>Work runs on your PC, a server or a GPU box, and you ask from wherever you are.</span></li>
+          <li><strong>Under your rules</strong> <span>The machine being used has the last word, and it asks you before an agent from elsewhere acts there.</span></li>
+        </ul>
       </div>
     </div>
-    <div class="art" aria-hidden="true">
-      <img src="/axon/landing/signal.avif" width="1480" height="1295" alt="" fetchpriority="high">
-      <canvas width="1200" height="1050"></canvas>
-    </div>
-  </div>
-  <section id="interfaces" aria-label="Ways to use Axon">
-    <div class="wrap surfaces">
-      <details name="surface">
-        <summary><svg class="icon i-terminal" aria-hidden="true"><use href="#i-terminal"/></svg> Terminal</summary>
-        <div><p>Run <code>axon</code> in a project folder. Ask for a fix, follow each tool call, and review the result without leaving your shell.</p><a href="https://github.com/atakang7/axon#get-axon">Set up the CLI <svg class="icon i-external" aria-hidden="true"><use href="#i-external"/></svg></a></div>
-      </details>
-      <details name="surface">
-        <summary><svg class="icon i-vscode" aria-hidden="true"><use href="#i-vscode"/></svg> VS Code</summary>
-        <div><p>Chat beside your code, inspect edits and undo changes. Install <code>axon-ui.vsix</code> with <strong>Extensions: Install from VSIX</strong>, then pick an agent in <code>axon.agent</code>.</p><a href="https://github.com/atakang7/axon/releases/latest/download/axon-ui.vsix">Download VSIX <svg class="icon i-download" aria-hidden="true"><use href="#i-download"/></svg></a></div>
-      </details>
-      <details name="surface">
-        <summary><svg class="icon i-voice" aria-hidden="true"><use href="#i-voice"/></svg> Voice</summary>
-        <div><p>Speak from any app. Start <code>axon voice</code> and hold Right Ctrl on Windows. On macOS or Linux, bind <code>axon voice talk</code> to a shortcut.</p><a href="https://github.com/atakang7/axon#get-axon">Set up Voice <svg class="icon i-external" aria-hidden="true"><use href="#i-external"/></svg></a></div>
-      </details>
-      <details name="surface">
-        <summary><svg class="icon i-mobile" aria-hidden="true"><use href="#i-mobile"/></svg> Mobile</summary>
-        <div><p>Check what’s running and answer permission requests on your phone. Your own computer hosts the web app with <code>axon mobile</code>.</p><a href="#demo">Try an approval <svg class="icon i-right" aria-hidden="true"><use href="#i-right"/></svg></a></div>
-      </details>
-      <details name="surface">
-        <summary><svg class="icon i-chrome" aria-hidden="true"><use href="#i-chrome"/></svg> Chrome</summary>
-        <div><p>Let an agent open a page, check a change and take a screenshot. The browser bridge keeps its work in a dedicated tab group in Chrome.</p><a href="https://github.com/atakang7/axon/tree/main/chrome-extension">Explore the bridge <svg class="icon i-external" aria-hidden="true"><use href="#i-external"/></svg></a></div>
-      </details>
-      <details name="surface">
-        <summary><svg class="icon i-web" aria-hidden="true"><use href="#i-web"/></svg> Web Embed</summary>
-        <div><p>Put the Axon chat panel inside your web app. Choose which agent answers and which tools it can use.</p><a href="https://github.com/atakang7/axon/tree/main/extension/media/webview">Explore the panel <svg class="icon i-external" aria-hidden="true"><use href="#i-external"/></svg></a></div>
-      </details>
+    <div class="wrap windows" aria-label="Works from">
+      <span><svg class="icon" aria-hidden="true"><use href="#i-terminal"/></svg> Terminal</span>
+      <span><svg class="icon" aria-hidden="true"><use href="#i-vscode"/></svg> VS Code</span>
+      <span><svg class="icon" aria-hidden="true"><use href="#i-voice"/></svg> Voice</span>
+      <span><svg class="icon" aria-hidden="true"><use href="#i-mobile"/></svg> Mobile</span>
+      <span><svg class="icon" aria-hidden="true"><use href="#i-chrome"/></svg> Chrome</span>
     </div>
   </section>
 
-  <section class="wrap feature" id="demo" aria-labelledby="demo-title">
-    <div class="story">
-      <div class="eyebrow">Interactive demo</div>
-      <h2 id="demo-title">One task.<br>Three devices.</h2>
-      <ol class="sequence">
-        <li><svg class="icon i-laptop" aria-hidden="true"><use href="#i-laptop"/></svg><div><h3>Ask on your laptop</h3><p>“Fix the checkout bug on my dev server.”</p></div></li>
-        <li><svg class="icon i-server" aria-hidden="true"><use href="#i-server"/></svg><div><h3>Axon works on your server</h3><p>Your coding agent finds a rounding error, edits one line and asks to run the tests.</p></div></li>
-        <li><svg class="icon i-mobile" aria-hidden="true"><use href="#i-mobile"/></svg><div><h3>Decide from your phone</h3><p>Approve this run, save a rule for next time or decline. Try all three in the demo.</p></div></li>
-      </ol>
-    </div>
-
-    <div class="stage">
-      <div class="client">
-        <div class="panel-head">
-          <strong><svg class="icon i-mark" aria-hidden="true"><use href="#i-mark"/></svg> Axon Mobile</strong>
-          <span class="status" id="status">Needs you</span>
-        </div>
-        <div class="client-body">
-          <div class="machine"><svg class="icon i-server" aria-hidden="true"><use href="#i-server"/></svg> dev-server <span>/</span> coder</div>
-          <h3>Fix checkout rounding</h3>
-          <div class="diff"><svg class="icon i-check" aria-hidden="true"><use href="#i-check"/></svg> <code>cart/total.go</code><span>+1</span><span>−1</span></div>
-          <div class="request">
-            <div><svg class="icon i-shield" aria-hidden="true"><use href="#i-shield"/></svg> Permission request</div>
-            <p>Allow Coder to run this command?</p>
-            <code>go test ./...</code>
-            <div class="decisions">
-              <button class="btn blue" data-decision="once">Allow once</button>
-              <button class="btn ghost" data-decision="always">Always</button>
-              <button class="btn ghost" data-decision="deny">Deny</button>
+  <section class="feature" id="product" aria-labelledby="product-title">
+    <div class="wrap">
+      <h2 id="product-title">Talk to every agent from one place</h2>
+      <div class="feature-grid">
+        <div class="visual">
+          <div class="panel demo">
+            <div class="panel-head"><span>Agents</span><span class="tag">Example</span></div>
+            <ul class="agents">
+              <li><span class="dot amber" id="dot"></span><strong>coder</strong><span class="where"><svg class="icon" aria-hidden="true"><use href="#i-server"/></svg> dev-server</span><span class="state" id="status">Needs you</span></li>
+              <li><span class="dot gray"></span><strong>reviewer</strong><span class="where"><svg class="icon" aria-hidden="true"><use href="#i-laptop"/></svg> laptop</span><span class="state">Idle</span></li>
+            </ul>
+            <div class="request">
+              <p class="label">Permission request</p>
+              <p><strong>coder</strong> on dev-server wants to run</p>
+              <code>go test ./...</code>
+              <div class="decisions">
+                <button class="btn primary small" data-decision="once">Allow once</button>
+                <button class="btn secondary small" data-decision="always">Always</button>
+                <button class="btn secondary small" data-decision="deny">Deny</button>
+              </div>
+            </div>
+            <div class="outcome" role="status" hidden>
+              <p class="result"><strong></strong></p>
+              <p class="detail"></p>
+              <button class="btn secondary small" id="reset"><svg class="icon i-replay" aria-hidden="true"><use href="#i-replay"/></svg> Try another answer</button>
             </div>
           </div>
-          <div class="outcome" role="status" hidden>
-            <strong></strong>
-            <p></p>
-            <button class="btn ghost" id="reset"><svg class="icon i-replay" aria-hidden="true"><use href="#i-replay"/></svg> Try another answer</button>
+        </div>
+        <div class="copy">
+          <p>Voice, terminal and editor all plug into the same Axon. Start a task at your desk and answer its question from your phone.</p>
+          <ul class="list">
+            <li><span>Terminal</span><code>axon</code></li>
+            <li><span>VS Code</span><a href="https://github.com/atakang7/axon/releases/latest/download/axon-ui.vsix">axon-ui.vsix</a></li>
+            <li><span>Voice</span><code>axon voice</code></li>
+            <li><span>Mobile</span><code>axon mobile</code></li>
+            <li><span>Chrome</span><a href="https://github.com/atakang7/axon/tree/main/chrome-extension">Browser bridge</a></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="feature" id="machines" aria-labelledby="machines-title">
+    <div class="wrap">
+      <h2 id="machines-title">All your machines work as one</h2>
+      <div class="feature-grid">
+        <div class="visual">
+          <div class="panel snippet">
+            <div class="panel-head"><span>Terminal</span><button type="button" class="copy-btn" data-copy="join" aria-label="Copy commands"><svg class="icon i-copy" aria-hidden="true"><use href="#i-copy"/></svg></button></div>
+<pre id="join"><code><span class="p">$ </span>axon env                  <span class="c"># on both machines</span>
+<span class="p">$ </span>axon key                  <span class="c"># who is in, who waits</span>
+<span class="p">$ </span>axon key approve laptop   <span class="c"># let it in</span></code></pre>
           </div>
         </div>
-      </div>
-    </div>
-  </section>
-
-  <section class="wrap feature" id="agents" aria-labelledby="agents-title">
-    <div class="story">
-      <div class="eyebrow">Custom agents</div>
-      <h2 id="agents-title">Your agent,<br>in one file.</h2>
-      <p>Give a reviewer permission to read your code. Give a coder permission to change it. Pick the instructions, model and tools in <code>axon.yaml</code>.</p>
-      <p>Copy an example, save it as <code>axon.yaml</code> and run it with your <a href="https://github.com/atakang7/axon#configuration">configured model</a>.</p>
-      <div class="command"><code id="run">axon -agent axon.yaml</code><button type="button" data-copy="run" aria-label="Copy run command"><svg class="icon i-copy" aria-hidden="true"><use href="#i-copy"/></svg></button></div>
-      <a class="more" href="https://github.com/atakang7/axon/blob/main/coder/config/coder/axon.yaml">See Axon’s built-in coder <svg class="icon i-external" aria-hidden="true"><use href="#i-external"/></svg></a>
-    </div>
-    <div class="editor">
-      <div class="panel-head">
-        <div class="roles" role="group" aria-label="Example agent">
-          <button type="button" aria-pressed="true" aria-controls="reviewer">Reviewer</button>
-          <button type="button" aria-pressed="false" aria-controls="coder">Coder</button>
+        <div class="copy">
+          <p>Run <code>axon env</code> on each machine. They find each other, and each waits for your yes.</p>
+          <ul class="list">
+            <li><span>A daemon on every machine</span><span>Starts agents and holds state, keys and permissions</span></li>
+            <li><span>One process per agent</span><span>When one crashes, only that agent is gone</span></li>
+            <li><span>Memory</span><span>Remembers your projects and picks up where you left off</span></li>
+          </ul>
         </div>
-        <button type="button" data-copy="reviewer" aria-label="Copy agent YAML"><svg class="icon i-copy" aria-hidden="true"><use href="#i-copy"/></svg></button>
       </div>
-      <pre id="reviewer"><code><b>kind:</b> agent
-<b>name:</b> reviewer
-<b>version:</b> <i>1</i>
-<b>instructions:</b> |
-  Find bugs in the code.
-  Cite the file and line for each.
-
-<b>tools:</b>
-  <b>read:</b>
-  <b>grep:</b>
-  <b>edit:</b> <i>off</i>
-  <b>shell:</b> <i>off</i></code></pre>
-      <pre id="coder" hidden><code><b>kind:</b> agent
-<b>name:</b> coder
-<b>version:</b> <i>1</i>
-<b>instructions:</b> |
-  Fix the bug with a small edit.
-  Run the tests and report back.
-
-<b>tools:</b>
-  <b>read:</b>
-  <b>grep:</b>
-  <b>edit:</b>
-  <b>shell:</b></code></pre>
-      <div class="file-info"><span><svg class="icon i-branch" aria-hidden="true"><use href="#i-branch"/></svg> axon.yaml</span><span>YAML</span></div>
     </div>
   </section>
 
-  <section id="faq" class="wrap feature" aria-labelledby="faq-title">
-    <div class="story">
-      <div class="eyebrow">FAQ</div>
-      <h2 id="faq-title">Inside Axon.</h2>
-      <a class="more" href="/axon/start/overview/">Read the docs <svg class="icon i-right" aria-hidden="true"><use href="#i-right"/></svg></a>
-    </div>
-    <div class="questions">
-      <details>
-        <summary>What happens when I send a task? <svg class="icon i-plus" aria-hidden="true"><use href="#i-plus"/></svg></summary>
-        <p>You choose the agent behind each interface. Its runtime sends your request to the model, calls the tools the agent is allowed to use and feeds the results back to the model. The loop continues until the agent replies or reaches a limit.</p>
-        <a class="more" href="/axon/concepts/turn-loop/">Follow a turn <svg class="icon i-right" aria-hidden="true"><use href="#i-right"/></svg></a>
-      </details>
-      <details>
-        <summary>How do I connect another computer? <svg class="icon i-plus" aria-hidden="true"><use href="#i-plus"/></svg></summary>
-        <p>Start with one computer. When you want to add another, run <code>axon env</code> on both. Each runs a background service called a daemon. Check the pending keys with <code>axon key</code> and approve the connection on both ends.</p>
-        <a class="more" href="https://github.com/atakang7/axon#get-axon">Connect two machines <svg class="icon i-external" aria-hidden="true"><use href="#i-external"/></svg></a>
-      </details>
-      <details>
-        <summary>Who controls what an agent can do? <svg class="icon i-plus" aria-hidden="true"><use href="#i-plus"/></svg></summary>
-        <p>You do. The hub tracks which apps and machines belong. Each machine’s daemon applies its own rules. <strong>Free</strong> lets a request through, <strong>Ask</strong> waits for your decision and <strong>Never</strong> blocks it. Run <code>axon allow</code> to inspect requests and rules.</p>
-      </details>
-      <details>
-        <summary>Is Axon free? Which models can I use? <svg class="icon i-plus" aria-hidden="true"><use href="#i-plus"/></svg></summary>
-        <p>Axon is free and open source under the MIT license. Use a local model through Ollama, bring an OpenRouter key or connect an OpenAI-compatible endpoint. Your model provider may charge for usage.</p>
-        <a class="more" href="https://github.com/atakang7/axon#configuration">Configure a model <svg class="icon i-external" aria-hidden="true"><use href="#i-external"/></svg></a>
-      </details>
-      <details>
-        <summary>Can I extend it or build my own app? <svg class="icon i-plus" aria-hidden="true"><use href="#i-plus"/></svg></summary>
-        <p>Yes. Add tools through MCP, configure persistent sessions and memory, or embed the Go runtime in your product. Your application controls the prompt, tools and how to display events.</p>
-        <a class="more" href="/axon/start/quickstart/">Try the Go quickstart <svg class="icon i-right" aria-hidden="true"><use href="#i-right"/></svg></a>
-      </details>
-      <details>
-        <summary>Is there a desktop app? <svg class="icon i-plus" aria-hidden="true"><use href="#i-plus"/></svg></summary>
-        <p>Axon Desktop is coming soon. The current Windows, macOS and Linux downloads are command-line tools. For a graphical interface today, use the VS Code extension or the mobile web app.</p>
-      </details>
-    </div>
-  </section>
-
-  <section id="download" aria-labelledby="download-title">
+  <section class="feature" id="rules" aria-labelledby="rules-title">
     <div class="wrap">
-      <h2 id="download-title">Get Axon<span>.</span></h2>
-      <p>Choose your platform or scan a QR code for the latest release.</p>
-      <div class="builds">
-        <a class="build" href="https://github.com/atakang7/axon/releases/latest/download/axon_windows_amd64.exe" aria-label="Download Axon for Windows, x64">
-          <img loading="lazy" src="/axon/landing/axon-windows-amd64.svg" width="135" height="135" alt="">
-          <strong>Windows <svg class="icon i-download" aria-hidden="true"><use href="#i-download"/></svg></strong><span>x64</span>
+      <h2 id="rules-title">The daemon decides what runs</h2>
+      <div class="feature-grid">
+        <div class="visual">
+          <div class="panel">
+            <div class="panel-head"><span>Rules</span><code class="muted">axon allow</code></div>
+            <table class="rules">
+              <tbody>
+                <tr><th scope="row"><span class="dot green"></span>free</th><td>Do it.</td></tr>
+                <tr><th scope="row"><span class="dot amber"></span>ask</th><td>The question comes to you.</td></tr>
+                <tr><th scope="row"><span class="dot red"></span>never</th><td>No, and nobody is bothered.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="copy">
+          <p>The machine being used has the last word. The first time an agent from elsewhere, your voice or a download wants something there, it asks you.</p>
+          <ul class="list">
+            <li><span>Anything not written</span><span>Counts as ask</span></li>
+            <li><span>See what waits</span><code>axon allow</code></li>
+            <li><span>Answer it</span><code>once</code><code>always</code><code>no</code></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="build" aria-labelledby="build-title">
+    <div class="wrap">
+      <h2 id="build-title">Build on it</h2>
+      <div class="cards">
+        <a class="card" href="https://github.com/atakang7/axon/blob/main/coder/config/coder/axon.yaml">
+          <div class="card-art"><pre><code><span class="k">kind:</span> agent
+<span class="k">name:</span> reviewer
+<span class="k">tools:</span>
+  <span class="k">read:</span>
+  <span class="k">edit:</span> off</code></pre></div>
+          <div class="card-copy"><strong>An agent in one file</strong><span>Pick its instructions, model and tools in <code>axon.yaml</code>, then run <code>axon -agent axon.yaml</code>.</span></div>
         </a>
-        <a class="build" href="https://github.com/atakang7/axon/releases/latest/download/axon_darwin_arm64" aria-label="Download Axon for macOS, Apple silicon">
-          <img loading="lazy" src="/axon/landing/axon-darwin-arm64.svg" width="135" height="135" alt="">
-          <strong>macOS <svg class="icon i-download" aria-hidden="true"><use href="#i-download"/></svg></strong><span>Apple silicon</span>
+        <a class="card" href="https://github.com/atakang7/axon#configuration">
+          <div class="card-art models"><span>OpenRouter</span><span>Ollama</span><span>OpenAI-compatible</span></div>
+          <div class="card-copy"><strong>Your choice of model</strong><span>Use OpenRouter, a local model through Ollama, or any OpenAI-compatible service.</span></div>
         </a>
-        <a class="build" href="https://github.com/atakang7/axon/releases/latest/download/axon_darwin_amd64" aria-label="Download Axon for macOS, Intel">
-          <img loading="lazy" src="/axon/landing/axon-darwin-amd64.svg" width="135" height="135" alt="">
-          <strong>macOS <svg class="icon i-download" aria-hidden="true"><use href="#i-download"/></svg></strong><span>Intel</span>
-        </a>
-        <a class="build" href="https://github.com/atakang7/axon/releases/latest/download/axon_linux_amd64" aria-label="Download Axon for Linux, x64">
-          <img loading="lazy" src="/axon/landing/axon-linux-amd64.svg" width="135" height="135" alt="">
-          <strong>Linux <svg class="icon i-download" aria-hidden="true"><use href="#i-download"/></svg></strong><span>x64</span>
-        </a>
-        <a class="build" href="https://github.com/atakang7/axon/releases/latest/download/axon_linux_arm64" aria-label="Download Axon for Linux, ARM64">
-          <img loading="lazy" src="/axon/landing/axon-linux-arm64.svg" width="135" height="135" alt="">
-          <strong>Linux <svg class="icon i-download" aria-hidden="true"><use href="#i-download"/></svg></strong><span>ARM64</span>
-        </a>
-        <a class="build" href="https://github.com/atakang7/axon/releases/latest/download/axon-ui.vsix" aria-label="Download Axon for VS Code, Extension">
-          <img loading="lazy" src="/axon/landing/axon-ui.svg" width="135" height="135" alt="">
-          <strong>VS Code <svg class="icon i-download" aria-hidden="true"><use href="#i-download"/></svg></strong><span>Extension</span>
+        <a class="card" href="/axon/start/quickstart/">
+          <div class="card-art"><pre><code>go get github.com/atakang7/axon/v2</code></pre></div>
+          <div class="card-copy"><strong>A Go runtime inside</strong><span>The turn loop, tools, sessions, retries, streaming and MCP, as a library for your product.</span></div>
         </a>
       </div>
-      <div class="installer">
-        <h3>Quick install for macOS and Linux</h3>
-        <div class="command"><code id="install">curl -fsSL https://raw.githubusercontent.com/atakang7/axon/main/scripts/install.sh | sh</code><button type="button" data-copy="install" aria-label="Copy install command"><svg class="icon i-copy" aria-hidden="true"><use href="#i-copy"/></svg></button></div>
+    </div>
+  </section>
+
+  <section class="closing" id="get" aria-labelledby="get-title">
+    <div class="wrap">
+      <h2 id="get-title">Get Axon</h2>
+      <div class="install">
+        <code id="install">curl -fsSL https://raw.githubusercontent.com/atakang7/axon/main/scripts/install.sh | sh</code>
+        <button type="button" class="copy-btn" data-copy="install" aria-label="Copy install command"><svg class="icon i-copy" aria-hidden="true"><use href="#i-copy"/></svg></button>
       </div>
-      <ol class="steps">
-        <li><h3>Install the CLI</h3><p>On Windows, rename the download to <code>axon.exe</code> and put it on your PATH. On macOS and Linux, use the command above.</p></li>
-        <li><h3>Choose a model</h3><p>Use a local model or add your provider key. Follow the <a href="https://github.com/atakang7/axon#configuration">configuration example</a> to set up your first agent.</p></li>
-        <li><h3>Start a session</h3><p>Open your project folder, run <code>axon</code> and ask for a change. For VS Code, choose <strong>Extensions: Install from VSIX</strong>.</p></li>
-      </ol>
+      <p class="note">For macOS and Linux. On Windows, download the <code>.exe</code>, rename it to <code>axon.exe</code> and put it on your <code>PATH</code>.</p>
+      <div class="actions">
+        <a class="btn primary large" id="download" href="https://github.com/atakang7/axon/releases/latest">Download</a>
+        <a class="btn secondary large" href="/axon/start/overview/">Read the docs</a>
+      </div>
+      <ul class="builds" aria-label="Downloads">
+        <li><a href="https://github.com/atakang7/axon/releases/latest/download/axon_windows_amd64.exe">Windows <span>x64</span></a></li>
+        <li><a href="https://github.com/atakang7/axon/releases/latest/download/axon_darwin_arm64">macOS <span>Apple silicon</span></a></li>
+        <li><a href="https://github.com/atakang7/axon/releases/latest/download/axon_darwin_amd64">macOS <span>Intel</span></a></li>
+        <li><a href="https://github.com/atakang7/axon/releases/latest/download/axon_linux_amd64">Linux <span>x64</span></a></li>
+        <li><a href="https://github.com/atakang7/axon/releases/latest/download/axon_linux_arm64">Linux <span>ARM64</span></a></li>
+        <li><a href="https://github.com/atakang7/axon/releases/latest/download/axon-ui.vsix">VS Code <span>Extension</span></a></li>
+      </ul>
     </div>
   </section>
 </main>
+
 <footer>
-  <div class="wrap">
+  <div class="wrap directory">
+    <div>
+      <h2>Product</h2>
+      <a href="#get">Install</a>
+      <a href="https://github.com/atakang7/axon/releases/latest">Releases</a>
+      <a href="https://github.com/atakang7/axon/releases/latest/download/axon-ui.vsix">VS Code extension</a>
+    </div>
+    <div>
+      <h2>Docs</h2>
+      <a href="/axon/start/overview/">Overview</a>
+      <a href="/axon/start/quickstart/">Quickstart</a>
+      <a href="/axon/internals/architecture/">Architecture</a>
+      <a href="/axon/internals/security/">Security</a>
+    </div>
+    <div>
+      <h2>Project</h2>
+      <a href="https://github.com/atakang7/axon">GitHub</a>
+      <a href="https://github.com/atakang7/axon/issues">Issues</a>
+      <a href="https://github.com/atakang7/axon/blob/main/CONTRIBUTING.md">Contributing</a>
+      <a href="https://github.com/atakang7/axon/blob/main/LICENSE">MIT License</a>
+    </div>
+  </div>
+  <div class="wrap base">
     <a href="#top" class="brand"><svg class="icon i-mark" aria-hidden="true"><use href="#i-mark"/></svg> Axon</a>
-    <a href="/axon/start/overview/">Docs</a>
-    <a href="https://github.com/atakang7/axon/releases/latest">Releases</a>
-    <a href="https://github.com/atakang7/axon">GitHub</a>
-    <button data-copy="site"><svg class="icon i-link" aria-hidden="true"><use href="#i-link"/></svg> Copy link</button>
+    <button type="button" data-copy="site">Copy link</button>
   </div>
 </footer>
 <div id="feedback" role="status"></div>
