@@ -53,24 +53,48 @@ func newFakeCH(t *testing.T) *fakeCH {
 		case strings.HasPrefix(q, "INSERT INTO"):
 			sc := bufio.NewScanner(r.Body)
 			for sc.Scan() {
-				var raw map[string]any
-				if json.Unmarshal(sc.Bytes(), &raw) != nil {
+				var wire struct {
+					AgentID       string `json:"agent_id"`
+					Machine       string `json:"machine"`
+					SessionID     string `json:"session_id"`
+					AgentName     string `json:"agent_name"`
+					App           string `json:"app"`
+					State         string `json:"state"`
+					Step          string `json:"step"`
+					StepStartedAt string `json:"step_started_at"`
+					QuestionID    string `json:"question_id"`
+					Question      string `json:"question"`
+					Reason        string `json:"reason"`
+					TraceID       string `json:"trace_id"`
+					At            string `json:"at"`
+					Seq           uint64 `json:"seq"`
+				}
+				if json.Unmarshal(sc.Bytes(), &wire) != nil || wire.AgentID == "" {
 					continue
 				}
-				var row state.Row
-				b, _ := json.Marshal(raw)
-				_ = json.Unmarshal(b, &row)
-				if s, ok := raw["at"].(string); ok {
-					if pt, err := time.ParseInLocation("2006-01-02 15:04:05.000", s, time.UTC); err == nil {
-						row.At = pt
-					}
+				row := state.Row{
+					AgentID:    wire.AgentID,
+					Machine:    wire.Machine,
+					SessionID:  wire.SessionID,
+					AgentName:  wire.AgentName,
+					App:        wire.App,
+					State:      state.State(wire.State),
+					Step:       wire.Step,
+					QuestionID: wire.QuestionID,
+					Question:   wire.Question,
+					Reason:     wire.Reason,
+					TraceID:    wire.TraceID,
+					Seq:        wire.Seq,
+					RecordedAt: time.Now().UTC(),
 				}
-				if s, ok := raw["step_started_at"].(string); ok && !strings.HasPrefix(s, "1970-01-01") {
-					if pt, err := time.ParseInLocation("2006-01-02 15:04:05.000", s, time.UTC); err == nil {
+				if pt, err := time.ParseInLocation("2006-01-02 15:04:05.000", wire.At, time.UTC); err == nil {
+					row.At = pt
+				}
+				if wire.StepStartedAt != "" && !strings.HasPrefix(wire.StepStartedAt, "1970-01-01") {
+					if pt, err := time.ParseInLocation("2006-01-02 15:04:05.000", wire.StepStartedAt, time.UTC); err == nil {
 						row.StepStartedAt = pt
 					}
 				}
-				row.RecordedAt = time.Now().UTC()
 				fc.rows = append(fc.rows, row)
 			}
 			w.WriteHeader(http.StatusOK)

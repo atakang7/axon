@@ -82,10 +82,20 @@ func (d *Daemon) handleAgentRegister(w http.ResponseWriter, r *http.Request) {
 	if d.agents == nil {
 		d.agents = map[string]roster.AgentCard{}
 	}
+	prev, hadPrev := d.agents[card.ID]
 	d.agents[card.ID] = card
 	d.mu.Unlock()
 
-	if d.StateWriter != nil {
+	changed := !hadPrev ||
+		prev.State != card.State ||
+		prev.CurrentStep != card.CurrentStep ||
+		prev.QuestionID != card.QuestionID ||
+		prev.Question != card.Question ||
+		prev.Reason != card.Reason ||
+		prev.SessionID != card.SessionID ||
+		prev.TraceID != card.TraceID
+
+	if d.StateWriter != nil && changed {
 		st := state.State(card.State)
 		if !state.Valid(st) {
 			if card.Busy {

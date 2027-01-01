@@ -50,6 +50,7 @@ type Writer struct {
 	hbEvery    time.Duration
 	retryDelay time.Duration
 
+	flushMu sync.Mutex
 	mu      sync.Mutex
 	seqs    map[string]uint64
 	pids    map[string]int
@@ -401,14 +402,15 @@ func (w *Writer) flush(ctx context.Context) error {
 	if w.store == nil || w.queuePath == "" {
 		return nil
 	}
+	w.flushMu.Lock()
+	defer w.flushMu.Unlock()
+
 	if !w.ensured {
 		if err := w.store.EnsureTable(ctx); err != nil {
-			// If CREATE TABLE is denied, log once and still attempt INSERT in case
-			// the table was created by an admin.
+			// If CREATE TABLE is denied, log once and fall back cleanly.
 			log.Printf("axon state: ensure table: %v", err)
-		} else {
-			w.ensured = true
 		}
+		w.ensured = true
 	}
 
 	sent := w.sentOffset()

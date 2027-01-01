@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"strings"
 
-	axon "github.com/atakang7/axon/v2/runtime"
 	_ "github.com/atakang7/axon/v2/plug/clickhouse"
+	axon "github.com/atakang7/axon/v2/runtime"
 )
 
 // spokenTurn is one utterance being answered. The runtime runs the loop; this
