@@ -243,7 +243,7 @@ func (s *uiSession) routeChanged(route string) (axon.Settings, error) {
 		return s.settings, err
 	}
 	provider, model := s.cfg.Provider, s.cfg.ModelName
-	s.settings = s.settings.WithRoute(provider, model, host.ResolveRoute(s.settings, provider, model, host.LoadModelPrefs()))
+	s.settings = s.settings.WithPickedRoute(provider, model, host.ResolveRoute(s.settings, provider, model, host.LoadModelPrefs()))
 	return s.settings, nil
 }
 

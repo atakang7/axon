@@ -86,6 +86,19 @@ func (r Settings) WithRoute(endpoint, model, route string) Settings {
 	return r
 }
 
+// WithPickedRoute is WithRoute for a route a person picked: it serves the model
+// and nobody else does. Sent as a mere preference, the router was seen to pass
+// the pick over.
+func (r Settings) WithPickedRoute(endpoint, model, route string) Settings {
+	r = r.WithRoute(endpoint, model, route)
+	if e, ok := r.Providers[endpoint]; ok && route != "" {
+		opts := e.Models[model]
+		opts.Only = true
+		e.Models[model] = opts // WithRoute's own copy
+	}
+	return r
+}
+
 // ProviderNames returns the configured endpoints in a stable order.
 func (r Settings) ProviderNames() []string {
 	names := make([]string, 0, len(r.Providers))

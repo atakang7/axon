@@ -933,6 +933,10 @@ func TestCatalogPlugAcceptsAnyModelAndARoute(t *testing.T) {
 	}
 	routed := s.WithRoute("catalog", "z-ai/glm-5.2", "wafer/us")
 	p, err := routed.Provider("catalog", "z-ai/glm-5.2")
+	picked, pickErr := s.WithPickedRoute("catalog", "z-ai/glm-5.2", "wafer/us").Provider("catalog", "z-ai/glm-5.2")
+	if pickErr != nil || string(picked.Extra) != `{"only":["wafer/us"],"allow_fallbacks":false}` {
+		t.Fatalf("a picked provider must be the only one: %v %s", pickErr, picked.Extra)
+	}
 	if err != nil || string(p.Extra) != `{"order":["wafer/us"],"allow_fallbacks":true}` {
 		t.Fatalf("route not applied: %v %s", err, p.Extra)
 	}

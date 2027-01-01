@@ -230,7 +230,7 @@ func resolveConfig(o Options) (config.Config, axon.Settings, *axon.Manifest, boo
 	}
 	if !manifestPinsModel {
 		if route := ResolveRoute(settings, cfg.Provider, cfg.ModelName, prefs); route != "" {
-			settings = settings.WithRoute(cfg.Provider, cfg.ModelName, route)
+			settings = settings.WithPickedRoute(cfg.Provider, cfg.ModelName, route)
 		}
 		prefs.overlay(&settings.Model)
 	}

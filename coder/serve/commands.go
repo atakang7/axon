@@ -284,7 +284,7 @@ var newMainClient = func(s axon.Settings, provider, model string) (axon.Model, e
 // user chose for that model. Nothing is chosen for them.
 func (b *controls) useModel(provider, model string) error {
 	route := host.ResolveRoute(b.settings, provider, model, b.prefs)
-	settings := b.settings.WithRoute(provider, model, route)
+	settings := b.settings.WithPickedRoute(provider, model, route)
 	client, err := newMainClient(settings, provider, model)
 	if err != nil {
 		return err

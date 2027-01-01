@@ -132,12 +132,14 @@ func TestRunRoutesOpenRouterModels(t *testing.T) {
 		sent = body
 		return []string{hosttest.TextChunk("ok"), hosttest.UsageChunk(1, 1)}
 	})
-	e.WritePrefs(t, `{"model":"m1","route":"tag-a","browser":false,"mentor":false}`)
+	e.WritePrefs(t, `{"model":"m1","route":"tag-a","options":{"provider_sort":"price"},"browser":false,"mentor":false}`)
 	if _, stderr, err := runArgs(t, "-prompt", "hi"); err != nil {
 		t.Fatalf("run: %v\n%s", err, stderr)
 	}
-	if p, _ := sent["provider"].(map[string]any); p == nil {
-		t.Errorf("route not forwarded: %v", sent)
+	// A picked provider serves the model alone, whatever else is switched on.
+	p, _ := sent["provider"].(map[string]any)
+	if only, _ := p["only"].([]any); len(only) != 1 || only[0] != "tag-a" || p["allow_fallbacks"] != false {
+		t.Errorf("the picked provider was not pinned: %v", sent["provider"])
 	}
 }
 
