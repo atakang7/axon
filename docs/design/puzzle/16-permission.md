@@ -58,3 +58,7 @@ all three in one, because you are signed in there. That is why it asks.
 ## Leave alone
 
 What is free by default. The internet is, and that was decided on purpose.
+
+## Learned
+
+- `daemon/policy` evaluates every action on the target machine (`free`, `ask`, `never`, defaulting unmentioned capabilities to `ask`), enforces Meta's Rule of Two, refuses agent/non-approver answers, tracks delegation chains (`a -> b`), issues 10-minute machine-signed `Pass` tokens scoped to one actor/job/machine/capability, and emits a `DecisionRecord` for the trace.
