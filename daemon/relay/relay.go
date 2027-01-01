@@ -1,0 +1,440 @@
+// Package relay carries standard one-machine ACP messages between two daemons
+// with idempotent delivery (nothing runs twice) and sequence-numbered event
+// replay (nothing is lost across dropped lines).
+package relay
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/atakang7/axon/v2/acp"
+	"github.com/atakang7/axon/v2/daemon/hub"
+)
+
+// Envelope is one idempotent ACP call sent from one daemon to another.
+type Envelope struct {
+	MsgID       string          `json:"msg_id"`
+	Agent       string          `json:"agent"`
+	Traceparent string          `json:"traceparent,omitempty"`
+	Method      string          `json:"method"`
+	Params      json.RawMessage `json:"params,omitempty"`
+}
+
+// Reply is the cached outcome of one Envelope.
+type Reply struct {
+	MsgID  string          `json:"msg_id"`
+	Result json.RawMessage `json:"result,omitempty"`
+	Error  string          `json:"error,omitempty"`
+}
+
+// Event is one sequenced outbound ACP update or permission question from the
+// receiving daemon back to the calling window's daemon.
+type Event struct {
+	Seq         uint64          `json:"seq"`
+	Agent       string          `json:"agent"`
+	Traceparent string          `json:"traceparent,omitempty"`
+	Method      string          `json:"method"` // acp.MethodUpdate or acp.MethodAsk
+	QuestionID  string          `json:"question_id,omitempty"`
+	Params      json.RawMessage `json:"params"`
+}
+
+// Answer delivers the user's answer to a pending permission QuestionID.
+type Answer struct {
+	QuestionID string `json:"question_id"`
+	OptionID   string `json:"option_id"`
+}
+
+// AgentHandler handles one ACP call for an agent started from a signed manifest.
+type AgentHandler func(ctx context.Context, m hub.Manifest, env Envelope) (any, error)
+
+// Server receives relayed ACP envelopes on the target daemon, auto-starts
+// agents from their signed manifests, deduplicates by MsgID, and replays
+// sequenced events across reconnects.
+type Server struct {
+	Manifests func(agentName string) (hub.Manifest, error)
+	Handle    AgentHandler
+
+	mu        sync.Mutex
+	started   map[string]hub.Manifest
+	seen      map[string]Reply
+	inFlight  map[string]chan struct{}
+	seq       uint64
+	events    []Event
+	subs      map[uint64]chan Event
+	subSeq    uint64
+	questions map[string]chan string
+}
+
+// NewServer constructs a relay Server.
+func NewServer(manifests func(string) (hub.Manifest, error), handle AgentHandler) *Server {
+	return &Server{
+		Manifests: manifests,
+		Handle:    handle,
+		started:   map[string]hub.Manifest{},
+		seen:      map[string]Reply{},
+		inFlight:  map[string]chan struct{}{},
+		subs:      map[uint64]chan Event{},
+		questions: map[string]chan string{},
+	}
+}
+
+// Emit appends an outbound ACP update to the replay buffer and notifies live subscribers.
+func (s *Server) Emit(agent, traceparent, method string, params any) Event {
+	raw, _ := json.Marshal(params)
+	s.mu.Lock()
+	s.seq++
+	ev := Event{Seq: s.seq, Agent: agent, Traceparent: traceparent, Method: method, Params: raw}
+	s.events = append(s.events, ev)
+	for _, ch := range s.subs {
+		select {
+		case ch <- ev:
+		default:
+		}
+	}
+	s.mu.Unlock()
+	return ev
+}
+
+// Ask sends a permission question to the calling daemon and waits for its answer
+// (surviving reconnects because the question stays in the replay log until answered).
+func (s *Server) Ask(ctx context.Context, agent, traceparent, questionID string, q acp.Question) (string, error) {
+	raw, _ := json.Marshal(q)
+	ch := make(chan string, 1)
+	s.mu.Lock()
+	s.questions[questionID] = ch
+	s.seq++
+	ev := Event{
+		Seq:         s.seq,
+		Agent:       agent,
+		Traceparent: traceparent,
+		Method:      acp.MethodAsk,
+		QuestionID:  questionID,
+		Params:      raw,
+	}
+	s.events = append(s.events, ev)
+	for _, sub := range s.subs {
+		select {
+		case sub <- ev:
+		default:
+		}
+	}
+	s.mu.Unlock()
+
+	defer func() {
+		s.mu.Lock()
+		delete(s.questions, questionID)
+		s.mu.Unlock()
+	}()
+
+	select {
+	case ans := <-ch:
+		return ans, nil
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+}
+
+// Handler exposes the relay HTTP endpoints:
+//   - POST /v1/relay/send
+//   - GET  /v1/relay/events?after=<seq>
+//   - POST /v1/relay/answer
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /v1/relay/send", s.handleSend)
+	mux.HandleFunc("GET /v1/relay/events", s.handleEvents)
+	mux.HandleFunc("POST /v1/relay/answer", s.handleAnswer)
+	return mux
+}
+
+func (s *Server) handleSend(w http.ResponseWriter, r *http.Request) {
+	var env Envelope
+	if err := json.NewDecoder(r.Body).Decode(&env); err != nil {
+		http.Error(w, "invalid envelope", http.StatusBadRequest)
+		return
+	}
+	if strings.TrimSpace(env.MsgID) == "" {
+		http.Error(w, "msg_id required", http.StatusBadRequest)
+		return
+	}
+
+	// Idempotent deduplication: if already completed or in flight, wait/return cached reply.
+	s.mu.Lock()
+	if rep, ok := s.seen[env.MsgID]; ok {
+		s.mu.Unlock()
+		writeJSON(w, rep)
+		return
+	}
+	if waitCh, busy := s.inFlight[env.MsgID]; busy {
+		s.mu.Unlock()
+		select {
+		case <-waitCh:
+			s.mu.Lock()
+			rep := s.seen[env.MsgID]
+			s.mu.Unlock()
+			writeJSON(w, rep)
+		case <-r.Context().Done():
+		}
+		return
+	}
+	doneCh := make(chan struct{})
+	s.inFlight[env.MsgID] = doneCh
+	m, alreadyStarted := s.started[env.Agent]
+	s.mu.Unlock()
+
+	var rep Reply
+	rep.MsgID = env.MsgID
+
+	if !alreadyStarted {
+		if s.Manifests == nil {
+			rep.Error = "no manifest store configured"
+		} else {
+			loaded, err := s.Manifests(env.Agent)
+			if err != nil {
+				rep.Error = err.Error()
+			} else {
+				m = loaded
+				s.mu.Lock()
+				s.started[env.Agent] = m
+				s.mu.Unlock()
+			}
+		}
+	}
+
+	if rep.Error == "" && s.Handle != nil {
+		res, err := s.Handle(context.WithoutCancel(r.Context()), m, env)
+		if err != nil {
+			rep.Error = err.Error()
+		} else if res != nil {
+			rep.Result, _ = json.Marshal(res)
+		}
+	}
+
+	s.mu.Lock()
+	s.seen[env.MsgID] = rep
+	delete(s.inFlight, env.MsgID)
+	close(doneCh)
+	s.mu.Unlock()
+
+	writeJSON(w, rep)
+}
+
+func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+		return
+	}
+	after, _ := strconv.ParseUint(r.URL.Query().Get("after"), 10, 64)
+
+	s.mu.Lock()
+	var backlog []Event
+	for _, ev := range s.events {
+		if ev.Seq > after {
+			backlog = append(backlog, ev)
+		}
+	}
+	s.subSeq++
+	id := s.subSeq
+	ch := make(chan Event, 64)
+	s.subs[id] = ch
+	s.mu.Unlock()
+
+	defer func() {
+		s.mu.Lock()
+		delete(s.subs, id)
+		s.mu.Unlock()
+	}()
+
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.WriteHeader(http.StatusOK)
+	flusher.Flush()
+
+	sent := after
+	sendEv := func(ev Event) bool {
+		if ev.Seq <= sent {
+			return true
+		}
+		b, err := json.Marshal(ev)
+		if err != nil {
+			return true
+		}
+		if _, err := fmt.Fprintf(w, "data: %s\n\n", b); err != nil {
+			return false
+		}
+		flusher.Flush()
+		sent = ev.Seq
+		return true
+	}
+
+	for _, ev := range backlog {
+		if !sendEv(ev) {
+			return
+		}
+	}
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case ev := <-ch:
+			if !sendEv(ev) {
+				return
+			}
+		}
+	}
+}
+
+func (s *Server) handleAnswer(w http.ResponseWriter, r *http.Request) {
+	var a Answer
+	if err := json.NewDecoder(r.Body).Decode(&a); err != nil {
+		http.Error(w, "invalid answer", http.StatusBadRequest)
+		return
+	}
+	s.mu.Lock()
+	ch := s.questions[a.QuestionID]
+	s.mu.Unlock()
+	if ch != nil {
+		select {
+		case ch <- a.OptionID:
+		default:
+		}
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func writeJSON(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+// Client sends idempotent ACP envelopes to a remote daemon's relay Server and
+// automatically retries across dropped connections without duplicating work.
+type Client struct {
+	BaseURL    string
+	HTTP       *http.Client
+	RetryDelay time.Duration
+}
+
+func (c *Client) httpClient() *http.Client {
+	if c.HTTP != nil {
+		return c.HTTP
+	}
+	return &http.Client{Timeout: 10 * time.Second}
+}
+
+// Send delivers env to the remote daemon, retrying with the exact same MsgID
+// on transient transport failures until it succeeds or ctx ends.
+func (c *Client) Send(ctx context.Context, env Envelope) (Reply, error) {
+	body, err := json.Marshal(env)
+	if err != nil {
+		return Reply{}, err
+	}
+	delay := c.RetryDelay
+	if delay <= 0 {
+		delay = 50 * time.Millisecond
+	}
+	url := strings.TrimRight(c.BaseURL, "/") + "/v1/relay/send"
+	for {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+		if err != nil {
+			return Reply{}, err
+		}
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := c.httpClient().Do(req)
+		if err == nil {
+			var rep Reply
+			derr := json.NewDecoder(resp.Body).Decode(&rep)
+			resp.Body.Close()
+			if resp.StatusCode == http.StatusOK && derr == nil {
+				if rep.Error != "" {
+					return rep, errors.New(rep.Error)
+				}
+				return rep, nil
+			}
+			if resp.StatusCode >= 400 && resp.StatusCode < 500 {
+				return Reply{}, fmt.Errorf("relay send: %s", resp.Status)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return Reply{}, ctx.Err()
+		case <-time.After(delay):
+		}
+	}
+}
+
+// Answer sends the user's choice for questionID back to the remote daemon.
+func (c *Client) Answer(ctx context.Context, a Answer) error {
+	body, _ := json.Marshal(a)
+	url := strings.TrimRight(c.BaseURL, "/") + "/v1/relay/answer"
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.httpClient().Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return fmt.Errorf("relay answer: %d %s", resp.StatusCode, strings.TrimSpace(string(msg)))
+	}
+	return nil
+}
+
+// Stream follows events starting after afterSeq, automatically reconnecting
+// from the last received Seq if the network drops.
+func (c *Client) Stream(ctx context.Context, afterSeq uint64, onEvent func(Event)) error {
+	delay := c.RetryDelay
+	if delay <= 0 {
+		delay = 50 * time.Millisecond
+	}
+	last := afterSeq
+	for ctx.Err() == nil {
+		url := fmt.Sprintf("%s/v1/relay/events?after=%d", strings.TrimRight(c.BaseURL, "/"), last)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+		if err != nil {
+			return err
+		}
+		streamClient := &http.Client{Transport: c.httpClient().Transport}
+		resp, err := streamClient.Do(req)
+		if err == nil && resp.StatusCode == http.StatusOK {
+			sc := bufio.NewScanner(resp.Body)
+			sc.Buffer(make([]byte, 4096), 1<<20)
+			for sc.Scan() {
+				line := sc.Text()
+				if !strings.HasPrefix(line, "data: ") {
+					continue
+				}
+				var ev Event
+				if json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &ev) == nil {
+					if ev.Seq > last {
+						last = ev.Seq
+						onEvent(ev)
+					}
+				}
+			}
+			resp.Body.Close()
+		} else if resp != nil {
+			resp.Body.Close()
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(delay):
+		}
+	}
+	return ctx.Err()
+}

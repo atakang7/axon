@@ -42,3 +42,7 @@ the receiving daemon restarted in the middle.
 ## Leave alone
 
 The ACP messages themselves.
+
+## Learned
+
+- `daemon/relay` carries standard ACP messages between daemons with `MsgID` deduplication (nothing runs twice on retry), sequence-numbered SSE event replay (`?after=<seq>`, nothing lost across reconnects), permission question/answer forwarding, traceparent propagation, and lazy agent startup from signed `hub.Manifest`s.
