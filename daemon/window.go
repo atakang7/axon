@@ -1,0 +1,73 @@
+package daemon
+
+import (
+	"encoding/json"
+	"io"
+	"log"
+	"net/http"
+	"os"
+	"strings"
+
+	"github.com/atakang7/axon/v2/acp"
+	"github.com/atakang7/axon/v2/daemon/client"
+)
+
+// handleWindow starts an agent in a process of its own for a window on this
+// machine and carries their talk. The window may leave at any time: the agent
+// finishes what it was asked, and another window finds it there.
+func (d *Daemon) handleWindow(w http.ResponseWriter, r *http.Request) {
+	if !owner(caller(r.Context())) {
+		http.Error(w, "only this machine's own windows open agents here", http.StatusForbidden)
+		return
+	}
+	var ask client.WindowAsk
+	if err := json.NewDecoder(r.Body).Decode(&ask); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	bin, err := os.Executable()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	open := false
+	err = acp.Carry(ask.Dir, bin, append([]string{"-acp"}, ask.Args...), windowEnv(ask.Env), func() (io.ReadWriteCloser, error) {
+		conn, buf, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			return nil, err
+		}
+		open = true
+		_, err = io.WriteString(conn, "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: "+client.WindowProtocol+"\r\n\r\n")
+		return struct {
+			io.Reader
+			io.Writer
+			io.Closer
+		}{buf, conn, conn}, err
+	})
+	switch {
+	case err != nil && !open:
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+	case err != nil:
+		log.Printf("axon env: an agent in %s ended: %v", ask.Dir, err)
+	}
+}
+
+// windowEnv is the window's environment, except for where the daemon is: the
+// agent asks the one that started it.
+func windowEnv(env []string) []string {
+	out := []string{"AXON_ENV_CHILD="}
+	ours := []string{"AXON_ENV_LISTEN", "AXON_ENV_NAME", "AXON_KEY_DIR"}
+	for _, kv := range env {
+		name, _, _ := strings.Cut(kv, "=")
+		if name == "AXON_ENV_CHILD" || name == ours[0] || name == ours[1] || name == ours[2] {
+			continue
+		}
+		out = append(out, kv)
+	}
+	for _, name := range ours {
+		if v := os.Getenv(name); v != "" {
+			out = append(out, name+"="+v)
+		}
+	}
+	return out
+}

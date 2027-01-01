@@ -58,7 +58,7 @@ var (
 const commandList = `axon            start in this folder
 axon <command>  allow, context, costmap, env, help, hub, key, log, memory, mobile,
                 sessions-put, sink-put, stats, timemap, update, version,
-                voice, who, world`
+                voice, who, window, world`
 
 // commands are the words axon answers to besides starting an agent.
 var commands = map[string]func(args []string) error{
@@ -77,6 +77,7 @@ var commands = map[string]func(args []string) error{
 	"timemap":      timemapCmd,
 	"update":       updateCmd,
 	"voice":        voice.Run,
+	"window":       envcli.Bridge,
 	"who":          whoCmd,
 	"world":        worldCmd,
 }
@@ -122,7 +123,10 @@ func run() error {
 	case opts.stdio:
 		return serve.RunOld(l)
 	case opts.acp:
-		return serve.Run(l)
+		if opts.watched {
+			return serve.Run(l, 0)
+		}
+		return serve.Run(l, host.MaxIterationsOnce)
 	case opts.worker:
 		return host.RunWorker(l, opts.prompt, opts.newSession)
 	case opts.prompt != "":

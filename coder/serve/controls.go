@@ -59,7 +59,7 @@ func (b *controls) state() map[string]any {
 	return map[string]any{"provider": b.cfg.Provider, "model": b.cfg.ModelName, "pruner_provider": b.cfg.Pruner.Provider, "pruner_model": b.cfg.Pruner.Model, "explorer_provider": b.cfg.Explorer.Provider, "explorer_model": b.cfg.Explorer.Model, "explorer_models": b.cfg.Explorer.Models,
 		"prune_mode": b.settings.Pruner.Mode, "checkpoint_tokens": b.settings.Pruner.Trigger(b.settings.Model.Limit()), "checkpoints": len(s.Checkpoints),
 		"context_limit": b.settings.Model.Limit().Resolved(),
-		"providers":     providers, "session": session, "busy": false, "usage": map[string]any{"prompt": s.PromptTokens, "completion": s.CompletionTokens, "cost": s.Cost, "cached": s.CachedTokens, "requests": s.Requests, "explorer": s.ExplorerTokens}, "goal": s.ActiveGoalView(), "todos": append([]axon.Todo{}, s.Todos...),
+		"providers":     providers, "session": session, "busy": false, "background": b.agent.BackgroundRunning(), "usage": map[string]any{"prompt": s.PromptTokens, "completion": s.CompletionTokens, "cost": s.Cost, "cached": s.CachedTokens, "requests": s.Requests, "explorer": s.ExplorerTokens}, "goal": s.ActiveGoalView(), "todos": append([]axon.Todo{}, s.Todos...),
 		"favorites": b.prefs.Favorites, "route": b.route, "route_chosen": b.prefs.RouteFor(b.cfg.ModelName) != "", "openrouter": host.IsOpenRouterEndpoint(b.settings, b.cfg.Provider),
 		"reasoning_effort":  b.settings.Model.ReasoningEffort,
 		"temperature":       b.settings.Model.Temperature,

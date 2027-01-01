@@ -60,6 +60,48 @@ func (p *procPipe) Close() error {
 	return err
 }
 
+// Carry runs an ACP agent program for a window elsewhere: what the window says
+// goes to the program and back, until the program ends. started reports that it
+// runs, before anything is said. A window that leaves only ends the program's
+// input, so it can finish its work.
+func Carry(dir, bin string, args, env []string, started func() (io.ReadWriteCloser, error)) error {
+	cmd := exec.Command(bin, args...)
+	cmd.Dir, cmd.Env = dir, env
+	noWindow(cmd)
+	said := &lastWords{}
+	cmd.Stderr = said
+	cmd.WaitDelay = time.Second
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		return err
+	}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	rw, err := started()
+	if err != nil {
+		_ = in.Close()
+		_ = cmd.Wait()
+		return err
+	}
+	go func() {
+		_, _ = io.Copy(in, rw)
+		_ = in.Close()
+	}()
+	if _, err := io.Copy(rw, out); err != nil {
+		_, _ = io.Copy(io.Discard, out) // the window left; the work goes on
+	}
+	_ = rw.Close()
+	if err := cmd.Wait(); err != nil {
+		return fmt.Errorf("%w: %s", err, said)
+	}
+	return nil
+}
+
 // Start launches an ACP agent program as a child process, connects over its
 // stdin and stdout, and completes the initialize handshake.
 func Start(ctx context.Context, dir, bin string, args, env []string, w Window) (*Agent, int, error) {

@@ -69,9 +69,11 @@ func (b *controls) changeCwd(r order) error {
 }
 
 func (b *controls) undo(order) error {
-	if _, ok := b.agent.Undo(); !ok {
+	path, ok := b.agent.Undo()
+	if !ok {
 		return errors.New("No edit could be restored")
 	}
+	b.reply = map[string]any{"path": path}
 	return nil
 }
 

@@ -63,7 +63,7 @@ func InstallSpec(spec Spec, cmd []string, startNow bool) (string, error) {
 			return "", fmt.Errorf("%s install: could not add the login entry: %w", spec.RunValue, err)
 		}
 		if startNow {
-			if err := startDetached(cmd); err != nil {
+			if err := StartDetached(cmd); err != nil {
 				return "", fmt.Errorf("%s install: registered for login, but could not start it now: %w", spec.RunValue, err)
 			}
 		}
@@ -207,7 +207,8 @@ func home() string {
 	return h
 }
 
-func startDetached(cmd []string) error {
+// StartDetached starts a program that outlives this one.
+func StartDetached(cmd []string) error {
 	start := exec.Command(cmd[0], cmd[1:]...)
 	proctree.Detach(start)
 	if err := start.Start(); err != nil {

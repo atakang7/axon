@@ -51,12 +51,14 @@ func (stdio) Read(p []byte) (int, error)  { return os.Stdin.Read(p) }
 func (stdio) Write(p []byte) (int, error) { return os.Stdout.Write(p) }
 
 // Run serves the window on this process's input and output. When it leaves,
-// work it asked for is finished first.
-func Run(l host.Launch) error {
+// work it asked for is finished first. limit bounds the model calls of one
+// prompt, 0 for no limit.
+func Run(l host.Launch, limit int) error {
 	outliveWindow()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 	s := New(ctx, l)
+	s.Limit = limit
 	s.Listen()
 	ended := make(chan error, 1)
 	go func() { ended <- s.Serve(stdio{}) }()

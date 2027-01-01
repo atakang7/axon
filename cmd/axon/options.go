@@ -17,6 +17,7 @@ type commandLine struct {
 	newSession bool
 	stdio      bool
 	acp        bool
+	watched    bool
 	version    bool
 	help       bool
 }
@@ -35,6 +36,7 @@ func parseOptions() (commandLine, error) {
 	flag.BoolVar(&o.run.NoReasoning, "no-reasoning", false, "disable model reasoning tokens at the API level")
 	flag.BoolVar(&o.stdio, "stdio", false, "the messages before ACP, for windows that do not speak it yet")
 	flag.BoolVar(&o.acp, "acp", false, "run as an ACP v1 agent over stdio")
+	flag.BoolVar(&o.watched, "watched", false, "with -acp: a person is watching, so a prompt may take as many steps as it needs")
 	flag.IntVar(&limit, "context-limit", -1, "input-token ceiling for one request; 0 means no limit (-1 leaves it to the config)")
 	flag.BoolVar(&o.version, "version", false, "print the version and exit")
 	flag.StringVar(&o.run.Mode, "mode", "", "how the agent works: default, or agile (short structured thinking, fast actions); also AXON_MODE or \"mode\" in models.json")
