@@ -131,3 +131,17 @@ func TestVoiceSpeaksWhenStepLimitReached(t *testing.T) {
 		t.Fatalf("nothing was streamed to TTS at step limit (res.Spoken=%q)", res.Spoken)
 	}
 }
+
+func TestVoiceInstructionsAreDelegationFocused(t *testing.T) {
+	inst := DefaultAgent().Instructions
+	for _, want := range []string{"delegation engine", "NOT the worker", "NEVER explain"} {
+		if !strings.Contains(inst, want) {
+			t.Errorf("voice.md missing %q", want)
+		}
+	}
+	for _, banned := range []string{"DO FAST TASKS YOURSELF", "your own hands and eyes"} {
+		if strings.Contains(inst, banned) {
+			t.Errorf("voice.md still contains %q", banned)
+		}
+	}
+}
