@@ -6,40 +6,40 @@ import (
 	"testing"
 	"time"
 
-	"github.com/atakang7/axon/v2/daemon/control"
+	"github.com/atakang7/axon/v2/acp/home"
 )
 
 // workingPlane is a daemon whose agents the test starts and stops.
 type workingPlane struct {
-	control.ControlPlane
+	home.Fleet
 	mu     sync.Mutex
 	busy   int
-	events chan control.FleetEvent
+	events chan home.FleetEvent
 }
 
-func (p *workingPlane) List(context.Context) ([]control.AgentState, error) {
+func (p *workingPlane) List(context.Context) ([]home.AgentState, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	out := []control.AgentState{{ID: "resting", Status: control.StatusIdle}}
+	out := []home.AgentState{{ID: "resting", Status: home.StatusIdle}}
 	for i := 0; i < p.busy; i++ {
-		out = append(out, control.AgentState{ID: "busy", Status: control.StatusWorking})
+		out = append(out, home.AgentState{ID: "busy", Status: home.StatusWorking})
 	}
 	return out, nil
 }
 
-func (p *workingPlane) Subscribe(context.Context) (<-chan control.FleetEvent, error) {
+func (p *workingPlane) Subscribe(context.Context) (<-chan home.FleetEvent, error) {
 	return p.events, nil
 }
 
-func (p *workingPlane) now(busy int, kind control.EventKind) {
+func (p *workingPlane) now(busy int, kind home.EventKind) {
 	p.mu.Lock()
 	p.busy = busy
 	p.mu.Unlock()
-	p.events <- control.FleetEvent{Kind: kind}
+	p.events <- home.FleetEvent{Kind: kind}
 }
 
 func TestTheIndicatorFollowsWorkingAgents(t *testing.T) {
-	p := &workingPlane{busy: 1, events: make(chan control.FleetEvent)}
+	p := &workingPlane{busy: 1, events: make(chan home.FleetEvent)}
 	shown := make(chan int, 8)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -56,10 +56,10 @@ func TestTheIndicatorFollowsWorkingAgents(t *testing.T) {
 		}
 	}
 	want(1) // already working when the voice starts
-	p.now(2, control.EventTurnStarted)
+	p.now(2, home.EventTurnStarted)
 	want(2)
-	p.now(2, control.EventToolStarted) // no change, nothing shown
-	p.now(1, control.EventTurnDone)
+	p.now(2, home.EventToolStarted) // no change, nothing shown
+	p.now(1, home.EventTurnDone)
 	want(1)
 	close(p.events) // the daemon died
 	want(0)

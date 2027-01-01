@@ -1,138 +1,61 @@
 package mobile
 
 import (
-	"bytes"
-	"context"
-	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
-	"github.com/atakang7/axon/v2/acp"
-	"github.com/atakang7/axon/v2/daemon/control"
-	"github.com/atakang7/axon/v2/daemon/hub"
-	"github.com/atakang7/axon/v2/daemon/policy"
-	"github.com/atakang7/axon/v2/daemon/relay"
+	"github.com/atakang7/axon/v2/acp/home"
 )
 
-func TestMobilePWAStartJobAnswerQuestionAndRevokeLostPhone(t *testing.T) {
-	h, err := hub.Open(t.TempDir(), "hub")
-	if err != nil {
-		t.Fatal(err)
-	}
-	owner, err := h.BootstrapFirst(Manifest())
-	if err != nil {
-		t.Fatal(err)
-	}
-	reqVoice, _ := h.RequestJoin(policy.VoiceManifest())
-	signedVoice, _ := h.Approve(owner.Key(), reqVoice.ID)
-
-	mgr := control.NewManager("pc", nil)
-	rel := relay.NewServer(nil, nil)
-
-	machine := http.NewServeMux()
-	machine.Handle(control.ACPPath, control.Handler(mgr))
-	machine.Handle("/v1/relay/", rel.Handler())
-
-	// Simulate an authenticated request where X-Member selects who is calling.
-	srv := httptest.NewServer(Handler(Options{
-		Machine: machine,
-		Hub:     h,
-		Caller: func(r *http.Request) (hub.Manifest, error) {
-			key := r.Header.Get("X-Member")
-			if key == "" {
-				key = owner.Key()
-			}
-			m, ok := h.Get(key)
-			if !ok {
-				return hub.Manifest{}, hub.ErrMemberNotFound
-			}
-			return m, nil
-		},
+// The phone's key opens what Mobile shows and nothing else, and never travels
+// on to the daemon.
+func TestThePhoneReachesOnlyWhatMobileShows(t *testing.T) {
+	daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" || r.Header.Get(home.MachineHeader) != "" {
+			http.Error(w, "the phone's own headers came along", http.StatusTeapot)
+			return
+		}
+		_, _ = io.WriteString(w, "daemon "+r.Method+" "+r.URL.Path)
 	}))
+	defer daemon.Close()
+	srv := httptest.NewServer(Handler(&home.Home{URL: daemon.URL, HTTP: daemon.Client()}, "", "right"))
 	defer srv.Close()
 
-	// 1. PWA shell, manifest, and service worker load cleanly for Android & iOS.
-	resp, err := http.Get(srv.URL + "/")
-	if err != nil || resp.StatusCode != http.StatusOK {
-		t.Fatalf("GET /: %v", err)
+	call := func(method, path, token string) (int, string) {
+		t.Helper()
+		req, _ := http.NewRequest(method, srv.URL+path, nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set(home.MachineHeader, "other")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(body)
 	}
-	resp.Body.Close()
-
-	// 2. Voice (read/send only) CANNOT approve a permission question or revoke a member.
-	ansBody, _ := json.Marshal(relay.Answer{QuestionID: "q1", OptionID: "allow_once"})
-	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/v1/relay/answer", bytes.NewReader(ansBody))
-	req.Header.Set("X-Member", signedVoice.Key())
-	resp, err = http.DefaultClient.Do(req)
-	if err != nil || resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("voice answering permission: status=%d err=%v, want 403", resp.StatusCode, err)
-	}
-	resp.Body.Close()
-
-	// 3. Mobile CAN answer a permission question over ACP relay.
-	ansCh := make(chan string, 1)
-	go func() {
-		ans, _, _ := rel.Ask(context.Background(), "coder", "", "q-mobile", acp.Question{SessionID: "s1"})
-		ansCh <- ans
-	}()
-	// Give Ask a moment to register q-mobile, then answer from Mobile.
-	ansBody, _ = json.Marshal(relay.Answer{QuestionID: "q-mobile", OptionID: "allow_once"})
-	for {
-		req, _ = http.NewRequest(http.MethodPost, srv.URL+"/v1/relay/answer", bytes.NewReader(ansBody))
-		req.Header.Set("X-Member", owner.Key())
-		resp, err = http.DefaultClient.Do(req)
-		if err == nil && resp.StatusCode == http.StatusGone { // not asked yet, or just answered
-			resp.Body.Close()
-			select {
-			case got := <-ansCh:
-				if got != "allow_once" {
-					t.Fatalf("got answer %q, want allow_once", got)
-				}
-				goto answered
-			default:
+	for _, c := range [][2]string{
+		{"POST", home.ACPPath}, {"GET", home.QuestionsPath}, {"POST", home.AnswerPath}, {"GET", home.EventsPath},
+		{"POST", home.RulesPath}, {"GET", home.MembersPath}, {"DELETE", home.MembersPath + "/app:voice"},
+	} {
+		if code, body := call(c[0], c[1], "right"); code != 200 || body != "daemon "+c[0]+" "+c[1] {
+			t.Errorf("%s %s: %d %s", c[0], c[1], code, body)
+		}
+		for _, wrong := range []string{"", "wrong"} {
+			if code, _ := call(c[0], c[1], wrong); code != http.StatusForbidden {
+				t.Errorf("%s %s with key %q: %d", c[0], c[1], wrong, code)
 			}
-			continue
-		}
-		if err != nil || resp.StatusCode != http.StatusNoContent {
-			t.Fatalf("mobile answer: status=%d err=%v", resp.StatusCode, err)
-		}
-		resp.Body.Close()
-		select {
-		case got := <-ansCh:
-			if got != "allow_once" {
-				t.Fatalf("got answer %q, want allow_once", got)
-			}
-			goto answered
-		default:
 		}
 	}
-answered:
-
-	// 4. Mobile lists members and revokes Voice in one step; once revoked, it can do nothing.
-	resp, err = http.Get(srv.URL + "/v1/hub/members")
-	if err != nil || resp.StatusCode != http.StatusOK {
-		t.Fatalf("GET /v1/hub/members: %v", err)
+	for _, path := range []string{"/exec", "/put", "/clickhouse/", "/v1/relay/send", home.LinePath} {
+		if code, body := call("POST", path, "right"); code == 200 || strings.HasPrefix(body, "daemon") {
+			t.Errorf("the phone reached %s", path)
+		}
 	}
-	resp.Body.Close()
-
-	req, _ = http.NewRequest(http.MethodDelete, srv.URL+"/v1/hub/members/"+signedVoice.Key(), nil)
-	req.Header.Set("X-Member", owner.Key())
-	resp, err = http.DefaultClient.Do(req)
-	if err != nil || resp.StatusCode != http.StatusNoContent {
-		t.Fatalf("DELETE member: status=%d err=%v", resp.StatusCode, err)
-	}
-	resp.Body.Close()
-
-	// Revoked member is now refused everywhere.
-	req, _ = http.NewRequest(http.MethodGet, srv.URL+"/v1/hub/members", nil)
-	req.Header.Set("X-Member", signedVoice.Key())
-	resp, err = http.DefaultClient.Do(req)
-	if err != nil || resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("revoked member: status=%d err=%v, want 403", resp.StatusCode, err)
-	}
-	resp.Body.Close()
-	if !strings.Contains(string(appHTML), "Axon Mobile") {
-		t.Fatal("missing embedded PWA")
+	if code, page := call("GET", "/", ""); code != 200 || !strings.Contains(page, "Axon Mobile") {
+		t.Errorf("the page: %d", code)
 	}
 }

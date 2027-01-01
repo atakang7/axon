@@ -6,13 +6,14 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/atakang7/axon/v2/acp/home"
 	"github.com/atakang7/axon/v2/daemon/state"
 )
 
 // savedAgent is an agent as it is kept: also what it was asked and has not
 // finished, the turn under way first.
 type savedAgent struct {
-	AgentState
+	home.AgentState
 	Prompts []savedPrompt `json:"prompts,omitempty"`
 }
 
@@ -36,7 +37,7 @@ func (m *Manager) Resume(ctx context.Context) {
 	for _, w := range left {
 		if err := m.ensureHydrated(ctx, w); err != nil {
 			id, _ := w.identity()
-			m.emit(FleetEvent{Kind: EventAgentError, AgentID: id, Summary: clipText(err.Error(), 200)})
+			m.emit(home.FleetEvent{Kind: home.EventAgentError, AgentID: id, Summary: clipText(err.Error(), 200)})
 		}
 	}
 }
@@ -60,11 +61,11 @@ func (m *Manager) EnablePersistence(st *state.Store) error {
 		var savedAgents []savedAgent
 		if json.Unmarshal(snap.Agents, &savedAgents) == nil {
 			for _, a := range savedAgents {
-				if a.Status == StatusStopped {
+				if a.Status == home.StatusStopped {
 					continue
 				}
-				if a.Status == StatusWorking || a.Status == StatusStarting || a.Status == StatusInterrupting {
-					a.Status = StatusIdle
+				if a.Status == home.StatusWorking || a.Status == home.StatusStarting || a.Status == home.StatusInterrupting {
+					a.Status = home.StatusIdle
 				}
 				a.CurrentStep = ""
 				a.CurrentTool = ""
@@ -76,7 +77,7 @@ func (m *Manager) EnablePersistence(st *state.Store) error {
 				var queue []queuedPrompt
 				for _, p := range a.Prompts {
 					if p.Tries >= maxTries {
-						a.Status, a.LastError = StatusError, "cut off "+strconv.Itoa(p.Tries)+" times, so given up: "+clipText(p.Prompt, 200)
+						a.Status, a.LastError = home.StatusError, "cut off "+strconv.Itoa(p.Tries)+" times, so given up: "+clipText(p.Prompt, 200)
 						continue
 					}
 					queue = append(queue, queuedPrompt{prompt: p.Prompt, tries: p.Tries})

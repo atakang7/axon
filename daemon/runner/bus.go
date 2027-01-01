@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/atakang7/axon/v2/acp/home"
 	"github.com/atakang7/axon/v2/daemon/control"
 )
 
@@ -25,7 +26,7 @@ type RunnerInfo struct {
 type Driver interface {
 	Kind() string
 	Info() RunnerInfo
-	Open(ctx context.Context, spec control.SpawnSpec, sessionID string) (control.WorkerHandle, error)
+	Open(ctx context.Context, spec home.SpawnSpec, sessionID string) (control.WorkerHandle, error)
 }
 
 // Bus multiplexes SpawnSpecs across registered runner Drivers by spec.Runner.
@@ -96,7 +97,7 @@ func (b *Bus) List() []RunnerInfo {
 // Factory returns a control.WorkerFactory that dispatches each worker to the
 // requested runner Driver (spec.Runner).
 func (b *Bus) Factory() control.WorkerFactory {
-	return func(ctx context.Context, spec control.SpawnSpec, sessionID string) (control.WorkerHandle, error) {
+	return func(ctx context.Context, spec home.SpawnSpec, sessionID string) (control.WorkerHandle, error) {
 		kind := strings.ToLower(strings.TrimSpace(spec.Runner))
 		if kind == "" {
 			kind = b.defaultKind

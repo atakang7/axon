@@ -1,6 +1,6 @@
 //go:build !windows
 
-package trust
+package key
 
 // sealKey and unsealKey on Unix rely on 0700/0600 OS permissions for the key
 // file (replaced by OS keychain integration where available).

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/acp"
+	"github.com/atakang7/axon/v2/acp/home"
 	"github.com/atakang7/axon/v2/daemon/hub"
 )
 
@@ -65,19 +66,20 @@ func TestRelayIdempotentDeliveryReplayAndPermissionQuestion(t *testing.T) {
 	defer httpSrv.Close()
 
 	cli := &Client{BaseURL: httpSrv.URL, RetryDelay: 10 * time.Millisecond}
+	app := &home.Home{URL: httpSrv.URL, HTTP: httpSrv.Client()}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
 	// Collect events (and answer the permission question when it arrives).
 	var mu sync.Mutex
-	var gotEvents []Event
+	var gotEvents []home.Event
 	go func() {
-		_ = cli.Stream(ctx, 0, func(ev Event) {
+		_ = app.Events(ctx, "", func(ev home.Event) {
 			mu.Lock()
 			gotEvents = append(gotEvents, ev)
 			mu.Unlock()
 			if ev.Method == acp.MethodAsk {
-				_ = cli.Answer(ctx, Answer{QuestionID: ev.QuestionID, OptionID: "allow_once"})
+				_ = app.Answer(ctx, "", home.Answer{QuestionID: ev.QuestionID, OptionID: "allow_once"})
 			}
 		})
 	}()

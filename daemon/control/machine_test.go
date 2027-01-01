@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/atakang7/axon/v2/acp/home"
 )
 
 // A window asks its own daemon about another machine.
@@ -19,14 +21,14 @@ func TestADaemonPassesOnWhatIsForAnotherMachine(t *testing.T) {
 	defer here.Close()
 
 	for _, name := range []string{"", "near", "far"} {
-		window := &HTTPClient{BaseURL: here.URL, HTTP: here.Client(), Machine: name}
+		window := &home.FleetClient{BaseURL: here.URL, HTTP: here.Client(), Machine: name}
 		if _, err := window.List(context.Background()); err != nil {
 			t.Errorf("%q: %v", name, err)
 		}
 	}
 	there.Close()
 	for _, name := range []string{"far", "nobody"} {
-		window := &HTTPClient{BaseURL: here.URL, HTTP: here.Client(), Machine: name}
+		window := &home.FleetClient{BaseURL: here.URL, HTTP: here.Client(), Machine: name}
 		if _, err := window.List(context.Background()); err == nil {
 			t.Errorf("%q answered", name)
 		}

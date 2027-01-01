@@ -15,9 +15,9 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/atakang7/axon/v2/acp/home"
+	"github.com/atakang7/axon/v2/acp/key"
 	"github.com/atakang7/axon/v2/daemon/client"
-	"github.com/atakang7/axon/v2/daemon/control"
-	"github.com/atakang7/axon/v2/daemon/node"
 	"github.com/atakang7/axon/v2/daemon/trust"
 	"github.com/atakang7/axon/v2/internal/atomicfile"
 	"github.com/atakang7/axon/v2/internal/autostart"
@@ -38,24 +38,24 @@ import (
 
 // voiceKeys is Voice's own key, signed by this machine: daemons know it is
 // Voice that calls, and give it what Voice may do.
-var voiceKeys = sync.OnceValue(func() *trust.Keys { return client.As(node.App, "voice") })
+var voiceKeys = sync.OnceValue(func() *trust.Keys { return client.As(key.App, "voice") })
 
 var voiceRoad = sync.OnceValue(func() *http.Client { return voiceKeys().Client(10 * time.Second) })
 
 // helperRoad leaves you time to answer the PC when it asks you first.
 var helperRoad = sync.OnceValue(func() *http.Client { return voiceKeys().Client(3 * time.Minute) })
 
-func controlAt(addr string) *control.HTTPClient {
-	return &control.HTTPClient{BaseURL: trust.URL(addr), HTTP: voiceRoad()}
+func controlAt(addr string) *home.FleetClient {
+	return &home.FleetClient{BaseURL: trust.URL(addr), HTTP: voiceRoad()}
 }
 
-func localControlClient() *control.HTTPClient {
-	return controlAt(client.LocalAddr())
+func localControlClient() *home.FleetClient {
+	return controlAt(home.Addr())
 }
 
 // controlClientFor is the agents of machine, asked of this machine's daemon:
 // only daemons talk to other machines.
-func controlClientFor(machine string) (*control.HTTPClient, string) {
+func controlClientFor(machine string) (*home.FleetClient, string) {
 	c := localControlClient()
 	c.Machine = machine
 	return c, cmp.Or(machine, "local")
@@ -272,7 +272,7 @@ func start(args []string) error {
 		go voiceDemo()
 		return runVoice(j, true)
 	}
-	go j.tellNews(context.Background(), localControlClient(), userDesktop{&desk.RemoteHelper{BaseURL: trust.URL(client.LocalAddr()), HTTP: helperRoad()}})
+	go j.tellNews(context.Background(), localControlClient(), userDesktop{&desk.RemoteHelper{BaseURL: trust.URL(home.Addr()), HTTP: helperRoad()}})
 	go watchWorking(context.Background(), localControlClient(), func(n int) { hudWorking(n) })
 	return runVoice(j, len(args) > 0 && args[0] == "-fg")
 }

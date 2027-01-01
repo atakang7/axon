@@ -1,4 +1,4 @@
-package control
+package home
 
 import (
 	"bufio"
@@ -14,12 +14,10 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/acp"
-	"github.com/atakang7/axon/v2/internal/netx"
 )
 
-// HTTPClient implements ControlPlane over ACP on /v1/acp against the daemon
-// of any machine.
-type HTTPClient struct {
+// FleetClient is the Fleet of a daemon, spoken to over ACP at ACPPath.
+type FleetClient struct {
 	BaseURL string
 	HTTP    *http.Client // carries the caller's key
 	Machine string       // the machine the daemon at BaseURL passes it on to; empty is its own
@@ -27,7 +25,7 @@ type HTTPClient struct {
 	seq atomic.Int64
 }
 
-func (c *HTTPClient) url() string {
+func (c *FleetClient) url() string {
 	u := strings.TrimRight(c.BaseURL, "/") + ACPPath
 	if c.Machine != "" {
 		u += "?machine=" + url.QueryEscape(c.Machine)
@@ -35,14 +33,14 @@ func (c *HTTPClient) url() string {
 	return u
 }
 
-func (c *HTTPClient) client() *http.Client {
+func (c *FleetClient) client() *http.Client {
 	if c.HTTP != nil {
 		return c.HTTP
 	}
-	return netx.NewClient(netx.Options{Timeout: 10 * time.Second})
+	return &http.Client{Timeout: 10 * time.Second}
 }
 
-func (c *HTTPClient) call(ctx context.Context, method string, params, out any) error {
+func (c *FleetClient) call(ctx context.Context, method string, params, out any) error {
 	var rawParams json.RawMessage
 	if params != nil {
 		b, err := json.Marshal(params)
@@ -52,12 +50,12 @@ func (c *HTTPClient) call(ctx context.Context, method string, params, out any) e
 		rawParams = b
 	}
 	id := fmt.Sprintf("%d", c.seq.Add(1))
-	payload, err := json.Marshal(rpcRequest{
-		JSONRPC: "2.0",
-		ID:      json.RawMessage(id),
-		Method:  method,
-		Params:  rawParams,
-	})
+	payload, err := json.Marshal(struct {
+		JSONRPC string          `json:"jsonrpc"`
+		ID      json.RawMessage `json:"id"`
+		Method  string          `json:"method"`
+		Params  json.RawMessage `json:"params,omitempty"`
+	}{"2.0", json.RawMessage(id), method, rawParams})
 	if err != nil {
 		return err
 	}
@@ -73,7 +71,7 @@ func (c *HTTPClient) call(ctx context.Context, method string, params, out any) e
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
-		return fmt.Errorf("control %s: %d %s", method, resp.StatusCode, strings.TrimSpace(string(msg)))
+		return fmt.Errorf("axon %s: %d %s", method, resp.StatusCode, strings.TrimSpace(string(msg)))
 	}
 	var rpcResp struct {
 		Result json.RawMessage `json:"result"`
@@ -83,7 +81,7 @@ func (c *HTTPClient) call(ctx context.Context, method string, params, out any) e
 		return err
 	}
 	if rpcResp.Error != nil {
-		return fromACPError(rpcResp.Error)
+		return meant(rpcResp.Error)
 	}
 	if out != nil && len(rpcResp.Result) > 0 && string(rpcResp.Result) != "null" {
 		return json.Unmarshal(rpcResp.Result, out)
@@ -91,7 +89,7 @@ func (c *HTTPClient) call(ctx context.Context, method string, params, out any) e
 	return nil
 }
 
-func (c *HTTPClient) List(ctx context.Context) ([]AgentState, error) {
+func (c *FleetClient) List(ctx context.Context) ([]AgentState, error) {
 	var back struct {
 		Meta struct {
 			Axon struct {
@@ -105,13 +103,13 @@ func (c *HTTPClient) List(ctx context.Context) ([]AgentState, error) {
 	return back.Meta.Axon.Agents, nil
 }
 
-func (c *HTTPClient) Get(ctx context.Context, agentID string) (AgentState, error) {
+func (c *FleetClient) Get(ctx context.Context, agentID string) (AgentState, error) {
 	var out AgentState
 	err := c.call(ctx, "_axon/get", map[string]any{"sessionId": agentID}, &out)
 	return out, err
 }
 
-func (c *HTTPClient) Spawn(ctx context.Context, spec SpawnSpec) (AgentState, error) {
+func (c *FleetClient) Spawn(ctx context.Context, spec SpawnSpec) (AgentState, error) {
 	meta, err := json.Marshal(map[string]any{"axon": map[string]any{"spec": spec}})
 	if err != nil {
 		return AgentState{}, err
@@ -131,7 +129,7 @@ func (c *HTTPClient) Spawn(ctx context.Context, spec SpawnSpec) (AgentState, err
 	return back.Axon.Agent, nil
 }
 
-func (c *HTTPClient) Send(ctx context.Context, agentID string, req SendRequest) (SendResult, error) {
+func (c *FleetClient) Send(ctx context.Context, agentID string, req SendRequest) (SendResult, error) {
 	meta, err := json.Marshal(map[string]any{"axon": map[string]any{"mode": req.Mode}})
 	if err != nil {
 		return SendResult{}, err
@@ -155,36 +153,36 @@ func (c *HTTPClient) Send(ctx context.Context, agentID string, req SendRequest) 
 	return back.Axon.Send, nil
 }
 
-func (c *HTTPClient) Interrupt(ctx context.Context, agentID string) error {
+func (c *FleetClient) Interrupt(ctx context.Context, agentID string) error {
 	return c.call(ctx, acp.MethodCancel, map[string]any{"sessionId": agentID}, nil)
 }
 
-func (c *HTTPClient) Configure(ctx context.Context, agentID string, patch ConfigPatch) (AgentState, error) {
+func (c *FleetClient) Configure(ctx context.Context, agentID string, patch ConfigPatch) (AgentState, error) {
 	var out AgentState
 	err := c.call(ctx, "_axon/configure", map[string]any{"sessionId": agentID, "patch": patch}, &out)
 	return out, err
 }
 
-func (c *HTTPClient) Stop(ctx context.Context, agentID string) error {
+func (c *FleetClient) Stop(ctx context.Context, agentID string) error {
 	if agentID == "" {
 		agentID = "all"
 	}
 	return c.call(ctx, acp.MethodClose, map[string]any{"sessionId": agentID}, nil)
 }
 
-func (c *HTTPClient) Subscribe(ctx context.Context) (<-chan FleetEvent, error) {
+func (c *FleetClient) Subscribe(ctx context.Context) (<-chan FleetEvent, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.url(), nil)
 	if err != nil {
 		return nil, err
 	}
-	streamClient := netx.NewClient(netx.Options{Transport: c.client().Transport})
+	streamClient := &http.Client{Transport: c.client().Transport}
 	resp, err := streamClient.Do(req)
 	if err != nil {
 		return nil, err
 	}
 	if resp.StatusCode != http.StatusOK {
 		resp.Body.Close()
-		return nil, fmt.Errorf("control ACP SSE: %s", resp.Status)
+		return nil, fmt.Errorf("axon ACP SSE: %s", resp.Status)
 	}
 	ch := make(chan FleetEvent, 64)
 	go func() {
@@ -211,4 +209,24 @@ func (c *HTTPClient) Subscribe(ctx context.Context) (<-chan FleetEvent, error) {
 		}
 	}()
 	return ch, nil
+}
+
+// What a daemon answers, beside the protocol's own codes.
+const (
+	CodeNotFound     = -32001
+	CodeAlreadyEnded = -32003
+	CodeEmptyPrompt  = -32004
+)
+
+// meant turns such a code back into its error.
+func meant(ae *acp.Error) error {
+	switch ae.Code {
+	case CodeNotFound:
+		return fmt.Errorf("%w: %s", ErrNotFound, ae.Message)
+	case CodeAlreadyEnded:
+		return fmt.Errorf("%w: %s", ErrAlreadyEnded, ae.Message)
+	case CodeEmptyPrompt:
+		return fmt.Errorf("%w: %s", ErrEmptyPrompt, ae.Message)
+	}
+	return ae
 }

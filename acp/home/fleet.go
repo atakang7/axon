@@ -1,9 +1,4 @@
-// Package control implements Axon's native stateful Control Plane for
-// managing local and remote Axon agent workers. It replaces ad-hoc file
-// polling and PID killing with a typed state machine, unique session
-// allocation, immediate steer/interrupt vs. FIFO queue delivery, live
-// mid-session reconfiguration, atomic teardown, and real-time SSE events.
-package control
+package home
 
 import (
 	"context"
@@ -13,9 +8,9 @@ import (
 )
 
 var (
-	ErrNotFound     = errors.New("control: agent not found")
-	ErrAlreadyEnded = errors.New("control: agent already stopped")
-	ErrEmptyPrompt  = errors.New("control: empty prompt")
+	ErrNotFound     = errors.New("axon: agent not found")
+	ErrAlreadyEnded = errors.New("axon: agent already stopped")
+	ErrEmptyPrompt  = errors.New("axon: empty prompt")
 )
 
 // AgentStatus is the lifecycle state of a managed agent.
@@ -158,9 +153,8 @@ type FleetEvent struct {
 	At      time.Time `json:"at"`
 }
 
-// ControlPlane is the unified stateful interface for controlling Axon agents
-// locally and on your other machines.
-type ControlPlane interface {
+// Fleet starts, steers and stops agents, here and on your other machines.
+type Fleet interface {
 	List(ctx context.Context) ([]AgentState, error)
 	Get(ctx context.Context, agentID string) (AgentState, error)
 	Spawn(ctx context.Context, spec SpawnSpec) (AgentState, error)
@@ -170,30 +164,3 @@ type ControlPlane interface {
 	Stop(ctx context.Context, agentID string) error
 	Subscribe(ctx context.Context) (<-chan FleetEvent, error)
 }
-
-// WorkerHandle is the runtime handle owned by Manager for one active agent
-// (backed either by an in-process *axon.Agent or a managed OS worker process).
-type WorkerHandle interface {
-	PID() int
-	Step(ctx context.Context, prompt string, onTool func(name string)) (string, error)
-	Interrupt() bool
-	Configure(patch ConfigPatch) error
-	Close() error
-}
-
-// SessionHandle is a WorkerHandle whose runner names its own session (a Claude
-// session, a Codex thread). The Manager saves that id, so the conversation
-// continues after the daemon restarts.
-type SessionHandle interface {
-	RunnerSessionID() string
-}
-
-// MortalHandle is for a handle whose program can end by itself. A worker whose
-// program is gone gets a new one, with the same conversation, on its next word.
-type MortalHandle interface {
-	Gone() bool
-}
-
-// WorkerFactory creates a live WorkerHandle for a normalized SpawnSpec and
-// unique SessionID. Returning an error aborts Spawn cleanly with zero leaks.
-type WorkerFactory func(ctx context.Context, spec SpawnSpec, sessionID string) (WorkerHandle, error)

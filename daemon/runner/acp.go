@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/acp"
+	"github.com/atakang7/axon/v2/acp/home"
 	"github.com/atakang7/axon/v2/daemon/control"
 	"github.com/atakang7/axon/v2/daemon/policy"
 )
@@ -126,7 +127,7 @@ func (d *ACPDriver) Info() RunnerInfo {
 	}
 }
 
-func (d *ACPDriver) Open(ctx context.Context, spec control.SpawnSpec, sessionID string) (control.WorkerHandle, error) {
+func (d *ACPDriver) Open(ctx context.Context, spec home.SpawnSpec, sessionID string) (control.WorkerHandle, error) {
 	bin, args, fetch, err := d.resolveCommand()
 	if err == nil && fetch != "" {
 		err = d.May.Fetch(ctx, d.RunnerLabel, fetch)
@@ -304,7 +305,7 @@ func (h *acpHandle) Interrupt() bool {
 	return h.agent.Cancel(h.sessionID) == nil
 }
 
-func (h *acpHandle) Configure(patch control.ConfigPatch) error {
+func (h *acpHandle) Configure(patch home.ConfigPatch) error {
 	if h.agent == nil {
 		return nil
 	}
@@ -317,7 +318,7 @@ func (h *acpHandle) Configure(patch control.ConfigPatch) error {
 	if patch.Model == nil {
 		return nil
 	}
-	return h.agent.Set(context.Background(), h.sessionID, "model", control.NormalizeModel(*patch.Model))
+	return h.agent.Set(context.Background(), h.sessionID, "model", home.NormalizeModel(*patch.Model))
 }
 
 func (h *acpHandle) Close() error {
@@ -340,7 +341,7 @@ func (h *acpHandle) Close() error {
 // WorkDir is the folder a worker starts in: the one asked for, else the
 // project's under baseFolder, else baseFolder. It is always absolute, because a
 // worker that is resumed later may start from somewhere else.
-func WorkDir(baseFolder string, spec control.SpawnSpec) string {
+func WorkDir(baseFolder string, spec home.SpawnSpec) string {
 	base := baseFolder
 	if abs, err := filepath.Abs(base); err == nil {
 		base = abs

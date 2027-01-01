@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/atakang7/axon/v2/acp/home"
+	"github.com/atakang7/axon/v2/acp/key"
 	"github.com/atakang7/axon/v2/daemon"
 	"github.com/atakang7/axon/v2/daemon/client"
 	"github.com/atakang7/axon/v2/daemon/policy"
@@ -135,6 +137,7 @@ func serve(opts envFlags, h Hooks) error {
 		Helper:      h.Helper,
 		IsHub:       opts.isHub,
 		HubDir:      opts.hubDir,
+		MembersDir:  filepath.Join(datadir.Config(), "hub"),
 		PolicyTrace: env("AXON_POLICY_TRACE"),
 		StateDir:    envStateDir(),
 		StateWriter: stWriter,
@@ -176,7 +179,7 @@ func parseEnvFlags(args []string) (envFlags, error) {
 	fs.StringVar(&o.mountDir, "mount-dir", env("AXON_ENV_MOUNT_DIR"), "where other machines' shares are mounted (default ~/axon-share)")
 	fs.StringVar(&o.listen, "listen", firstNonEmpty(env("AXON_ENV_LISTEN"), defaultEnvListen()), "address to listen on")
 	fs.BoolVar(&o.isHub, "hub", false, "run as a Hub machine (outside door never opens)")
-	fs.StringVar(&o.keyDir, "key-dir", trust.Dir(), "folder holding this machine's key and the machines you approved")
+	fs.StringVar(&o.keyDir, "key-dir", key.Dir(), "folder holding this machine's key and the machines you approved")
 	fs.StringVar(&o.hubDir, "hub-dir", env("AXON_HUB_DIR"), "folder holding Hub state for signed manifest verification")
 	if err := fs.Parse(args); err != nil {
 		return o, err
@@ -187,7 +190,7 @@ func parseEnvFlags(args []string) (envFlags, error) {
 	return o, nil
 }
 
-func defaultEnvListen() string { return fmt.Sprintf("0.0.0.0:%d", client.Port) }
+func defaultEnvListen() string { return fmt.Sprintf("0.0.0.0:%d", home.Port) }
 
 func installEnv(args []string) error {
 	opts, err := parseEnvFlags(args)
@@ -320,7 +323,7 @@ func envCommand(arg string) string {
 
 // listEnvs is one line per daemon axon can reach.
 func listEnvs(ctx context.Context) string {
-	keys, err := trust.Open("", client.MachineName())
+	keys, err := trust.Open("", home.MachineName())
 	if err != nil {
 		return "this machine's key could not be opened: " + err.Error()
 	}
@@ -334,7 +337,7 @@ func listEnvs(ctx context.Context) string {
 		case !e.Trusted():
 			lines[i] = fmt.Sprintf("%s  %s  not approved here: axon key approve %s", e.Name, e.Addr, e.Name)
 		case e.Waiting:
-			lines[i] = fmt.Sprintf("%s  %s  waits for your yes there: axon key approve %s", e.Name, e.Addr, client.MachineName())
+			lines[i] = fmt.Sprintf("%s  %s  waits for your yes there: axon key approve %s", e.Name, e.Addr, home.MachineName())
 		default:
 			lines[i] = fmt.Sprintf("%s  %s/%s  %s  %s", e.Name, e.OS, e.Arch, e.Addr, e.Folder)
 		}

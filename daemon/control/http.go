@@ -12,15 +12,7 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/acp"
-)
-
-// ACPPath is the single HTTP endpoint exposing a ControlPlane over ACP.
-const ACPPath = "/v1/acp"
-
-const (
-	codeNotFound     = -32001
-	codeAlreadyEnded = -32003
-	codeEmptyPrompt  = -32004
+	"github.com/atakang7/axon/v2/acp/home"
 )
 
 type rpcRequest struct {
@@ -43,16 +35,16 @@ type rpcNotification struct {
 	Params  any    `json:"params,omitempty"`
 }
 
-// Handler exposes a ControlPlane over ACP on a single endpoint (/v1/acp):
+// Handler exposes a Fleet over ACP on a single endpoint (/v1/acp):
 // POST handles JSON-RPC 2.0 ACP calls; GET streams ACP notifications as SSE.
-func Handler(cp ControlPlane) http.Handler {
+func Handler(cp home.Fleet) http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST "+ACPPath, func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST "+home.ACPPath, func(w http.ResponseWriter, r *http.Request) {
 		if there, ok := planeOf(w, r, cp); ok {
 			handleACP(w, r, there)
 		}
 	})
-	mux.HandleFunc("GET "+ACPPath, func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET "+home.ACPPath, func(w http.ResponseWriter, r *http.Request) {
 		if there, ok := planeOf(w, r, cp); ok {
 			streamEvents(w, r, there)
 		}
@@ -62,7 +54,7 @@ func Handler(cp ControlPlane) http.Handler {
 
 // planeOf is the machine r is about: ?machine= names one this daemon reaches,
 // so that a window never has to leave its own.
-func planeOf(w http.ResponseWriter, r *http.Request, cp ControlPlane) (ControlPlane, bool) {
+func planeOf(w http.ResponseWriter, r *http.Request, cp home.Fleet) (home.Fleet, bool) {
 	m, ok := cp.(*Manager)
 	name := strings.TrimSpace(r.URL.Query().Get("machine"))
 	if name == "" || ok && m.isHere(name) {
@@ -89,7 +81,7 @@ func OnlyReads(r *http.Request) bool {
 	return req.Method == acp.MethodInitialize || req.Method == acp.MethodList || req.Method == "_axon/get"
 }
 
-func handleACP(w http.ResponseWriter, r *http.Request, cp ControlPlane) {
+func handleACP(w http.ResponseWriter, r *http.Request, cp home.Fleet) {
 	var req rpcRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeRPC(w, rpcResponse{
@@ -115,7 +107,7 @@ func handleACP(w http.ResponseWriter, r *http.Request, cp ControlPlane) {
 	writeRPC(w, resp)
 }
 
-func dispatchACP(ctx context.Context, cp ControlPlane, method string, params json.RawMessage) (any, error) {
+func dispatchACP(ctx context.Context, cp home.Fleet, method string, params json.RawMessage) (any, error) {
 	switch method {
 	case acp.MethodInitialize:
 		return map[string]any{
@@ -134,7 +126,7 @@ func dispatchACP(ctx context.Context, cp ControlPlane, method string, params jso
 			return nil, err
 		}
 		if list == nil {
-			list = []AgentState{}
+			list = []home.AgentState{}
 		}
 		sessions := make([]acp.Session, 0, len(list))
 		for _, st := range list {
@@ -155,7 +147,7 @@ func dispatchACP(ctx context.Context, cp ControlPlane, method string, params jso
 		}
 		var extra struct {
 			Axon struct {
-				Spec SpawnSpec `json:"spec"`
+				Spec home.SpawnSpec `json:"spec"`
 			} `json:"axon"`
 		}
 		if len(o.Meta) > 0 {
@@ -181,7 +173,7 @@ func dispatchACP(ctx context.Context, cp ControlPlane, method string, params jso
 		}
 		var extra struct {
 			Axon struct {
-				Mode SendMode `json:"mode"`
+				Mode home.SendMode `json:"mode"`
 			} `json:"axon"`
 		}
 		if len(p.Meta) > 0 {
@@ -193,7 +185,7 @@ func dispatchACP(ctx context.Context, cp ControlPlane, method string, params jso
 				parts = append(parts, b.Text)
 			}
 		}
-		res, err := cp.Send(ctx, p.SessionID, SendRequest{
+		res, err := cp.Send(ctx, p.SessionID, home.SendRequest{
 			Prompt: strings.Join(parts, "\n"),
 			Mode:   extra.Axon.Mode,
 		})
@@ -232,8 +224,8 @@ func dispatchACP(ctx context.Context, cp ControlPlane, method string, params jso
 
 	case "_axon/configure":
 		var req struct {
-			SessionID string      `json:"sessionId"`
-			Patch     ConfigPatch `json:"patch"`
+			SessionID string           `json:"sessionId"`
+			Patch     home.ConfigPatch `json:"patch"`
 		}
 		if err := json.Unmarshal(params, &req); err != nil {
 			return nil, acp.Invalid(err)
@@ -244,7 +236,7 @@ func dispatchACP(ctx context.Context, cp ControlPlane, method string, params jso
 }
 
 // streamEvents sends fleet events as ACP notifications over SSE until the client leaves.
-func streamEvents(w http.ResponseWriter, r *http.Request, cp ControlPlane) {
+func streamEvents(w http.ResponseWriter, r *http.Request, cp home.Fleet) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
@@ -285,26 +277,13 @@ func toACPError(err error) *acp.Error {
 		return ae
 	}
 	switch {
-	case errors.Is(err, ErrNotFound):
-		return &acp.Error{Code: codeNotFound, Message: err.Error()}
-	case errors.Is(err, ErrAlreadyEnded):
-		return &acp.Error{Code: codeAlreadyEnded, Message: err.Error()}
-	case errors.Is(err, ErrEmptyPrompt):
-		return &acp.Error{Code: codeEmptyPrompt, Message: err.Error()}
+	case errors.Is(err, home.ErrNotFound):
+		return &acp.Error{Code: home.CodeNotFound, Message: err.Error()}
+	case errors.Is(err, home.ErrAlreadyEnded):
+		return &acp.Error{Code: home.CodeAlreadyEnded, Message: err.Error()}
+	case errors.Is(err, home.ErrEmptyPrompt):
+		return &acp.Error{Code: home.CodeEmptyPrompt, Message: err.Error()}
 	default:
 		return &acp.Error{Code: acp.CodeInternal, Message: err.Error()}
-	}
-}
-
-func fromACPError(ae *acp.Error) error {
-	switch ae.Code {
-	case codeNotFound:
-		return fmt.Errorf("%w: %s", ErrNotFound, ae.Message)
-	case codeAlreadyEnded:
-		return fmt.Errorf("%w: %s", ErrAlreadyEnded, ae.Message)
-	case codeEmptyPrompt:
-		return fmt.Errorf("%w: %s", ErrEmptyPrompt, ae.Message)
-	default:
-		return ae
 	}
 }

@@ -4,13 +4,11 @@
 package relay
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -21,6 +19,7 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/acp"
+	"github.com/atakang7/axon/v2/acp/home"
 	"github.com/atakang7/axon/v2/daemon/hub"
 	"github.com/atakang7/axon/v2/internal/atomicfile"
 )
@@ -50,23 +49,6 @@ type Reply struct {
 	MsgID  string          `json:"msg_id"`
 	Result json.RawMessage `json:"result,omitempty"`
 	Error  string          `json:"error,omitempty"`
-}
-
-// Event is one sequenced outbound ACP update or permission question from the
-// receiving daemon back to the calling window's daemon.
-type Event struct {
-	Seq         uint64          `json:"seq"`
-	Agent       string          `json:"agent"`
-	Traceparent string          `json:"traceparent,omitempty"`
-	Method      string          `json:"method"` // acp.MethodUpdate or acp.MethodAsk
-	QuestionID  string          `json:"question_id,omitempty"`
-	Params      json.RawMessage `json:"params"`
-}
-
-// Answer delivers the user's answer to a pending permission QuestionID.
-type Answer struct {
-	QuestionID string `json:"question_id"`
-	OptionID   string `json:"option_id"`
 }
 
 // AgentHandler handles one ACP call for an agent started from a signed manifest.
@@ -101,8 +83,8 @@ type Server struct {
 	seen      map[string]Reply
 	inFlight  map[string]chan struct{}
 	seq       uint64
-	events    []Event
-	subs      map[uint64]chan Event
+	events    []home.Event
+	subs      map[uint64]chan home.Event
 	subSeq    uint64
 	questions map[string]chan picked
 }
@@ -117,9 +99,6 @@ const (
 	// forwardWithin leaves the far machine time to ask its person.
 	forwardWithin = 3 * time.Minute
 )
-
-// MethodAnswered tells every window that a question is settled.
-const MethodAnswered = "_axon/answered"
 
 // SetStateFile enables durable MsgID deduplication across daemon restarts.
 func (s *Server) SetStateFile(path string) {
@@ -167,25 +146,25 @@ func NewServer(manifests func(string) (hub.Manifest, error), handle AgentHandler
 		started:   map[string]hub.Manifest{},
 		seen:      map[string]Reply{},
 		inFlight:  map[string]chan struct{}{},
-		subs:      map[uint64]chan Event{},
+		subs:      map[uint64]chan home.Event{},
 		questions: map[string]chan picked{},
 	}
 }
 
 // Emit appends an outbound ACP update to the replay buffer and notifies live subscribers.
-func (s *Server) Emit(agent, traceparent, method string, params any) Event {
+func (s *Server) Emit(agent, traceparent, method string, params any) home.Event {
 	raw, _ := json.Marshal(params)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.emitLocked(Event{Agent: agent, Traceparent: traceparent, Method: method, Params: raw})
+	return s.emitLocked(home.Event{Agent: agent, Traceparent: traceparent, Method: method, Params: raw})
 }
 
-func (s *Server) emitLocked(ev Event) Event {
+func (s *Server) emitLocked(ev home.Event) home.Event {
 	s.seq++
 	ev.Seq = s.seq
 	s.events = append(s.events, ev)
 	if n := len(s.events); n > keepEvents {
-		s.events = append([]Event(nil), s.events[n-keepEvents/2:]...)
+		s.events = append([]home.Event(nil), s.events[n-keepEvents/2:]...)
 	}
 	for _, ch := range s.subs {
 		select {
@@ -204,7 +183,7 @@ func (s *Server) Ask(ctx context.Context, agent, traceparent, questionID string,
 	ch := make(chan picked, 1)
 	s.mu.Lock()
 	s.questions[questionID] = ch
-	s.emitLocked(Event{Agent: agent, Traceparent: traceparent, Method: acp.MethodAsk, QuestionID: questionID, Params: raw})
+	s.emitLocked(home.Event{Agent: agent, Traceparent: traceparent, Method: acp.MethodAsk, QuestionID: questionID, Params: raw})
 	onQ := s.OnQuestion
 	s.mu.Unlock()
 	if onQ != nil {
@@ -216,7 +195,7 @@ func (s *Server) Ask(ctx context.Context, agent, traceparent, questionID string,
 		params, _ := json.Marshal(map[string]string{"option_id": got.option, "by": got.by})
 		s.mu.Lock()
 		delete(s.questions, questionID)
-		s.emitLocked(Event{Agent: agent, Traceparent: traceparent, Method: MethodAnswered, QuestionID: questionID, Params: params})
+		s.emitLocked(home.Event{Agent: agent, Traceparent: traceparent, Method: home.MethodAnswered, QuestionID: questionID, Params: params})
 		onQDone := s.OnQuestion
 		s.mu.Unlock()
 		if onQDone != nil {
@@ -233,10 +212,10 @@ func (s *Server) Ask(ctx context.Context, agent, traceparent, questionID string,
 }
 
 // Open lists the questions nobody answered yet.
-func (s *Server) Open() []Event {
+func (s *Server) Open() []home.Event {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	open := []Event{}
+	open := []home.Event{}
 	for _, ev := range s.events {
 		if ev.Method == acp.MethodAsk && s.questions[ev.QuestionID] != nil {
 			open = append(open, ev)
@@ -398,7 +377,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	after, _ := strconv.ParseUint(r.URL.Query().Get("after"), 10, 64)
 
 	s.mu.Lock()
-	var backlog []Event
+	var backlog []home.Event
 	for _, ev := range s.events {
 		if ev.Seq > after {
 			backlog = append(backlog, ev)
@@ -406,7 +385,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	s.subSeq++
 	id := s.subSeq
-	ch := make(chan Event, 64)
+	ch := make(chan home.Event, 64)
 	s.subs[id] = ch
 	s.mu.Unlock()
 
@@ -422,7 +401,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	flusher.Flush()
 
 	sent := after
-	sendEv := func(ev Event) bool {
+	sendEv := func(ev home.Event) bool {
 		if ev.Seq <= sent {
 			return true
 		}
@@ -456,7 +435,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAnswer(w http.ResponseWriter, r *http.Request) {
-	var a Answer
+	var a home.Answer
 	if err := json.NewDecoder(r.Body).Decode(&a); err != nil {
 		http.Error(w, "invalid answer", http.StatusBadRequest)
 		return
@@ -543,70 +522,4 @@ func (c *Client) Send(ctx context.Context, env Envelope) (Reply, error) {
 		case <-time.After(delay):
 		}
 	}
-}
-
-// Answer sends the user's choice for questionID back to the remote daemon.
-func (c *Client) Answer(ctx context.Context, a Answer) error {
-	body, _ := json.Marshal(a)
-	url := strings.TrimRight(c.BaseURL, "/") + "/v1/relay/answer"
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := c.httpClient().Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 300 {
-		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return fmt.Errorf("relay answer: %d %s", resp.StatusCode, strings.TrimSpace(string(msg)))
-	}
-	return nil
-}
-
-// Stream follows events starting after afterSeq, automatically reconnecting
-// from the last received Seq if the network drops.
-func (c *Client) Stream(ctx context.Context, afterSeq uint64, onEvent func(Event)) error {
-	delay := c.RetryDelay
-	if delay <= 0 {
-		delay = 50 * time.Millisecond
-	}
-	last := afterSeq
-	for ctx.Err() == nil {
-		url := fmt.Sprintf("%s/v1/relay/events?after=%d", strings.TrimRight(c.BaseURL, "/"), last)
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-		if err != nil {
-			return err
-		}
-		streamClient := &http.Client{Transport: c.httpClient().Transport}
-		resp, err := streamClient.Do(req)
-		if err == nil && resp.StatusCode == http.StatusOK {
-			sc := bufio.NewScanner(resp.Body)
-			sc.Buffer(make([]byte, 4096), 1<<20)
-			for sc.Scan() {
-				line := sc.Text()
-				if !strings.HasPrefix(line, "data: ") {
-					continue
-				}
-				var ev Event
-				if json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &ev) == nil {
-					if ev.Seq > last {
-						last = ev.Seq
-						onEvent(ev)
-					}
-				}
-			}
-			resp.Body.Close()
-		} else if resp != nil {
-			resp.Body.Close()
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(delay):
-		}
-	}
-	return ctx.Err()
 }

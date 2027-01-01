@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/atakang7/axon/v2/daemon/roster"
+	"github.com/atakang7/axon/v2/acp/home"
 	"github.com/atakang7/axon/v2/daemon/trust"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
@@ -18,7 +18,7 @@ import (
 // The daemon hears of an agent when it opens and when a step starts or ends,
 // and forgets it when it closes.
 func TestAnAgentIsAnnouncedUntilItEnds(t *testing.T) {
-	cards, gone := make(chan roster.AgentCard, 8), make(chan string, 1)
+	cards, gone := make(chan home.Card, 8), make(chan string, 1)
 	keys, err := trust.Open(t.TempDir(), "pc")
 	if err != nil {
 		t.Fatal(err)
@@ -28,7 +28,7 @@ func TestAnAgentIsAnnouncedUntilItEnds(t *testing.T) {
 			gone <- r.URL.Path
 			return
 		}
-		var c roster.AgentCard
+		var c home.Card
 		_ = json.NewDecoder(r.Body).Decode(&c)
 		cards <- c
 	}))
@@ -37,14 +37,14 @@ func TestAnAgentIsAnnouncedUntilItEnds(t *testing.T) {
 	defer srv.Close()
 	t.Setenv("AXON_ENV_LISTEN", strings.TrimPrefix(srv.URL, "https://"))
 	t.Setenv("AXON_ENV", filepath.Join(t.TempDir(), ".env"))
-	next := func() roster.AgentCard {
+	next := func() home.Card {
 		t.Helper()
 		select {
 		case c := <-cards:
 			return c
 		case <-time.After(5 * time.Second):
 			t.Fatal("nothing was published")
-			return roster.AgentCard{}
+			return home.Card{}
 		}
 	}
 

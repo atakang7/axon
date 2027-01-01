@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/atakang7/axon/v2/acp/home"
 	"github.com/atakang7/axon/v2/daemon/roster"
 )
 
@@ -21,7 +22,7 @@ func TestEnvDaemonAgentsListAndCmd(t *testing.T) {
 	h := d.Handler()
 
 	// Seed a live local agent card.
-	cardBytes, _ := json.Marshal(roster.AgentCard{
+	cardBytes, _ := json.Marshal(home.Card{
 		PID:     777,
 		Name:    "backend",
 		Machine: "lab",
@@ -40,7 +41,7 @@ func TestEnvDaemonAgentsListAndCmd(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /agents = %d %s", rec.Code, rec.Body.String())
 	}
-	var cards []roster.AgentCard
+	var cards []home.Card
 	if err := json.Unmarshal(rec.Body.Bytes(), &cards); err != nil || len(cards) != 1 || cards[0].Name != "backend" {
 		t.Fatalf("cards = (%+v, %v)", cards, err)
 	}
@@ -59,7 +60,7 @@ func TestEnvDaemonAgentsListAndCmd(t *testing.T) {
 	}
 
 	// POST /agents/register upserts full WHO/WHAT/HOW/WHY telemetry in memory.
-	regBody, _ := json.Marshal(roster.AgentCard{
+	regBody, _ := json.Marshal(home.Card{
 		PID:           888,
 		Name:          "axon",
 		Model:         "openai/gpt-4o",
@@ -83,7 +84,7 @@ func TestEnvDaemonAgentsListAndCmd(t *testing.T) {
 	req.Host, req.RemoteAddr = "127.0.0.1:19336", "127.0.0.1:12345"
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, as(t, d.Keys, req))
-	var both []roster.AgentCard
+	var both []home.Card
 	if err := json.Unmarshal(rec.Body.Bytes(), &both); err != nil || len(both) != 2 {
 		t.Fatalf("GET /agents after register = (%+v, %v)", both, err)
 	}

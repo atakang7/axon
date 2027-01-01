@@ -15,8 +15,9 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/atakang7/axon/v2/acp/home"
+	"github.com/atakang7/axon/v2/acp/key"
 	"github.com/atakang7/axon/v2/daemon/client"
-	"github.com/atakang7/axon/v2/daemon/node"
 	"github.com/atakang7/axon/v2/daemon/state"
 	"github.com/atakang7/axon/v2/daemon/trust"
 	"github.com/atakang7/axon/v2/internal/proctree"
@@ -191,9 +192,9 @@ func RunWho(settings axon.Settings) error {
 
 func fetchStateNow(ctx context.Context, settings axon.Settings) ([]state.Row, error) {
 	// 1. Primary: query local daemon's /v1/state endpoint (windows never hold DB credentials).
-	addr := client.LocalAddr()
+	addr := home.Addr()
 	if addr != "" {
-		httpClient := client.As(node.App, "who").Client(2 * time.Second)
+		httpClient := client.As(key.App, "who").Client(2 * time.Second)
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, trust.URL(addr)+"/v1/state", nil)
 		if err == nil {
 			if resp, err := httpClient.Do(req); err == nil {

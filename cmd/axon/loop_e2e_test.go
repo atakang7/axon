@@ -13,16 +13,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/atakang7/axon/v2/acp/home"
 	"github.com/atakang7/axon/v2/coder/host/hosttest"
-	"github.com/atakang7/axon/v2/daemon/client"
-	"github.com/atakang7/axon/v2/daemon/control"
 	"github.com/atakang7/axon/v2/daemon/trust"
 )
 
 // userEnd is the user's side: it hears ACP events and sends prompts.
 type userEnd struct {
 	d    *axonEnvProcess
-	cp   *control.HTTPClient
+	cp   *home.FleetClient
 	seen daemonStream
 }
 
@@ -30,36 +29,36 @@ func (p *axonEnvProcess) user(t *testing.T) userEnd {
 	t.Helper()
 	return userEnd{
 		d:    p,
-		cp:   &control.HTTPClient{BaseURL: p.url, HTTP: daemonRoad(t)},
-		seen: p.listen(t, control.ACPPath),
+		cp:   &home.FleetClient{BaseURL: p.url, HTTP: daemonRoad(t)},
+		seen: p.listen(t, home.ACPPath),
 	}
 }
 
 // asks starts an agent on a project that is a folder beside the others.
 func (u userEnd) asks(t *testing.T, project, prompt string) {
 	t.Helper()
-	if _, err := u.cp.Spawn(context.Background(), control.SpawnSpec{Name: project, Project: project, InitialPrompt: prompt}); err != nil {
+	if _, err := u.cp.Spawn(context.Background(), home.SpawnSpec{Name: project, Project: project, InitialPrompt: prompt}); err != nil {
 		t.Fatalf("spawn: %v", err)
 	}
 }
 
 // answers sends follow-up words to the agent that emitted ev.
-func (u userEnd) answers(t *testing.T, ev control.FleetEvent, text string) {
+func (u userEnd) answers(t *testing.T, ev home.FleetEvent, text string) {
 	t.Helper()
-	if _, err := u.cp.Send(context.Background(), ev.AgentID, control.SendRequest{Prompt: text, Mode: control.ModeSteer}); err != nil {
+	if _, err := u.cp.Send(context.Background(), ev.AgentID, home.SendRequest{Prompt: text, Mode: home.ModeSteer}); err != nil {
 		t.Fatalf("send: %v", err)
 	}
 }
 
 // eventIn parses an ACP SSE notification line carrying a FleetEvent.
-func eventIn(line string) (ev control.FleetEvent, ok bool) {
+func eventIn(line string) (ev home.FleetEvent, ok bool) {
 	data, ok := strings.CutPrefix(line, "data: ")
 	if !ok {
 		return ev, false
 	}
 	var note struct {
-		Method string             `json:"method"`
-		Params control.FleetEvent `json:"params"`
+		Method string          `json:"method"`
+		Params home.FleetEvent `json:"params"`
 	}
 	if json.Unmarshal([]byte(data), &note) != nil || note.Method != "_axon/event" {
 		return ev, false
@@ -68,7 +67,7 @@ func eventIn(line string) (ev control.FleetEvent, ok bool) {
 }
 
 // hears waits for a FleetEvent whose summary contains words.
-func (u userEnd) hears(t *testing.T, words string) control.FleetEvent {
+func (u userEnd) hears(t *testing.T, words string) home.FleetEvent {
 	t.Helper()
 	timeout := time.After(40 * time.Second)
 	var got []string
@@ -76,7 +75,7 @@ func (u userEnd) hears(t *testing.T, words string) control.FleetEvent {
 		select {
 		case l := <-u.seen:
 			ev, ok := eventIn(l)
-			if ok && ev.Kind == control.EventTurnDone && strings.Contains(ev.Summary, words) {
+			if ok && ev.Kind == home.EventTurnDone && strings.Contains(ev.Summary, words) {
 				return ev
 			}
 			got = append(got, l)
@@ -125,7 +124,7 @@ func freeAddr(t *testing.T) string {
 // daemonRoad speaks with this machine's key, as you do at a terminal here.
 func daemonRoad(t *testing.T) *http.Client {
 	t.Helper()
-	keys, err := trust.Open("", client.MachineName())
+	keys, err := trust.Open("", home.MachineName())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,9 +219,9 @@ func (p *axonEnvProcess) killDaemon() {
 	}
 }
 
-func (p *axonEnvProcess) agents(t *testing.T) []control.AgentState {
+func (p *axonEnvProcess) agents(t *testing.T) []home.AgentState {
 	t.Helper()
-	out, err := (&control.HTTPClient{BaseURL: p.url, HTTP: daemonRoad(t)}).List(context.Background())
+	out, err := (&home.FleetClient{BaseURL: p.url, HTTP: daemonRoad(t)}).List(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}

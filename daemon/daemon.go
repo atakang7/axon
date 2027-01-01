@@ -24,13 +24,14 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/atakang7/axon/v2/acp/home"
+	"github.com/atakang7/axon/v2/acp/key"
 	"github.com/atakang7/axon/v2/daemon/client"
 	"github.com/atakang7/axon/v2/daemon/control"
 	"github.com/atakang7/axon/v2/daemon/hub"
 	"github.com/atakang7/axon/v2/daemon/mirror"
 	"github.com/atakang7/axon/v2/daemon/node"
 	"github.com/atakang7/axon/v2/daemon/relay"
-	"github.com/atakang7/axon/v2/daemon/roster"
 	"github.com/atakang7/axon/v2/daemon/state"
 	"github.com/atakang7/axon/v2/daemon/trust"
 	"github.com/atakang7/axon/v2/internal/proctree"
@@ -56,7 +57,7 @@ type Daemon struct {
 	PIDAlive func(int) bool
 	// Control exposes the native stateful /v1/acp control plane
 	// when non-nil.
-	Control control.ControlPlane
+	Control home.Fleet
 	// Timers serves /v1/timers, durable wall-clock timers kept by the daemon,
 	// when non-nil.
 	Timers http.Handler
@@ -69,6 +70,9 @@ type Daemon struct {
 	// HubDir, when set, is the Hub state directory used to verify signed
 	// manifests and look up authoritative app/agent capabilities.
 	HubDir string
+	// MembersDir is the Hub whose members apps are shown when this daemon does not
+	// verify against one itself.
+	MembersDir string
 	// PolicyTrace is where every decision is written; decisions.jsonl in
 	// StateDir when empty.
 	PolicyTrace string
@@ -89,8 +93,8 @@ type Daemon struct {
 	mu     sync.Mutex
 	mount  string
 	share  string
-	seen   map[string]time.Time        // host:port of daemons that checked in
-	agents map[string]roster.AgentCard // live agent telemetry registered with this daemon
+	seen   map[string]time.Time // host:port of daemons that checked in
+	agents map[string]home.Card // live agent telemetry registered with this daemon
 
 	running atomic.Int64 // commands running now; an update restart waits for 0
 }
@@ -132,7 +136,7 @@ func (d *Daemon) noteKnock(r *http.Request) {
 	}
 	addr, _, _ := net.SplitHostPort(r.RemoteAddr)
 	if d.Keys.Waiting.Add(name, pub, addr) {
-		log.Printf("axon env %q: %q at %s wants to join (key %s); axon key approve lets it in", d.Name, name, addr, trust.FingerprintOf(pub))
+		log.Printf("axon env %q: %q at %s wants to join (key %s); axon key approve lets it in", d.Name, name, addr, key.FingerprintOf(pub))
 	}
 }
 
@@ -197,13 +201,13 @@ func (d *Daemon) Handler() http.Handler {
 	mux.HandleFunc("POST /mirror/in", d.auth(d.carry(d.handleMirrorIn)))
 	mux.HandleFunc("POST /mirror/out", d.auth(d.carry(d.handleMirrorOut)))
 	mux.HandleFunc("POST "+client.MayPath, d.auth(d.handleMayUse))
-	mux.HandleFunc("GET "+client.MachinesPath, d.auth(d.handleMachines))
+	mux.HandleFunc("GET "+home.MachinesPath, d.auth(d.handleMachines))
 	mux.HandleFunc("/clickhouse/", d.auth(d.handleDatabase))
-	mux.HandleFunc("GET /agents", d.auth(d.handleAgentsList))
+	mux.HandleFunc("GET "+home.AgentsPath, d.auth(d.carry(d.handleAgentsList)))
 	mux.HandleFunc("POST /agents/register", d.auth(d.handleAgentRegister))
 	mux.HandleFunc("POST /agents/{id}/cmd", d.auth(d.handleAgentCmd))
 	mux.HandleFunc("DELETE /agents/{id}", d.auth(d.handleAgentDelete))
-	mux.HandleFunc("POST "+client.WindowPath, d.auth(d.handleWindow))
+	mux.HandleFunc("POST "+home.LinePath, d.auth(d.handleWindow))
 	mux.HandleFunc("GET /v1/state", d.auth(d.handleStateNow))
 	mux.HandleFunc("GET /v1/state/stream", d.auth(d.handleStateStream))
 	mux.HandleFunc("POST /v1/state/report", d.auth(d.handleStateReport))
@@ -280,7 +284,7 @@ func (d *Daemon) Handler() http.Handler {
 	}
 	rel.MayAnswer = d.mayAnswer
 	rel.Caller = func(r *http.Request) *relay.From {
-		if who := caller(r.Context()); who.Kind != node.Machine {
+		if who := caller(r.Context()); who.Kind != key.Machine {
 			return &relay.From{Kind: who.Kind, Name: who.Subject}
 		}
 		return nil
@@ -323,15 +327,16 @@ func (d *Daemon) Handler() http.Handler {
 			d.StateWriter.Record(row, 0)
 		}
 	}
-	mux.HandleFunc("/v1/relay/", d.auth(func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/v1/relay/", d.auth(d.carry(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet && !d.may(w, r, canRead, devices, "follow its agents") {
 			return
 		}
 		relHandler.ServeHTTP(w, r)
-	}))
-	mux.HandleFunc("GET /v1/rules", d.auth(d.handleRules))
-	mux.HandleFunc("POST /v1/rules", d.auth(d.handleRules))
-	mux.HandleFunc("/v1/", d.auth(d.messages("talk to its agents", cpHandler.ServeHTTP)))
+	})))
+	d.hubDoors(mux)
+	mux.HandleFunc("GET "+home.RulesPath, d.auth(d.carry(d.handleRules)))
+	mux.HandleFunc("POST "+home.RulesPath, d.auth(d.carry(d.handleRules)))
+	mux.HandleFunc("/v1/", d.auth(d.carry(d.messages("talk to its agents", cpHandler.ServeHTTP))))
 	return mux
 }
 
@@ -339,7 +344,7 @@ func (d *Daemon) Handler() http.Handler {
 // of its apps or agents asked; nobody else is believed.
 func sender(ctx context.Context, env relay.Envelope) node.PeerIdentity {
 	who := caller(ctx)
-	if who.Kind == node.Machine && env.From != nil && env.From.Kind != node.Machine {
+	if who.Kind == key.Machine && env.From != nil && env.From.Kind != key.Machine {
 		who.Kind, who.Subject, who.Local = env.From.Kind, env.From.Name, false
 	}
 	return who
@@ -353,7 +358,7 @@ func (d *Daemon) messages(what string, h http.HandlerFunc) http.HandlerFunc {
 		if r.Method == http.MethodGet {
 			can = canRead
 		}
-		if r.Method == http.MethodPost && r.URL.Path == control.ACPPath && control.OnlyReads(r) {
+		if r.Method == http.MethodPost && r.URL.Path == home.ACPPath && control.OnlyReads(r) {
 			can = canRead
 		}
 		// Only what runs here may reach through this machine to another: a

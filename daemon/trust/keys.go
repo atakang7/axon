@@ -1,52 +1,41 @@
+// Package trust is who this machine lets in: the keys you approved, the ones
+// still waiting, and the mutual TLS that checks them. Neither loopback nor the
+// network it came over counts as proof.
 package trust
 
 import (
 	"crypto/ed25519"
-	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
-	"crypto/x509/pkix"
 	"errors"
 	"fmt"
-	"math/big"
 	"net"
 	"net/http"
-	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
+	"github.com/atakang7/axon/v2/acp/key"
 	"github.com/atakang7/axon/v2/daemon/node"
-	"github.com/atakang7/axon/v2/internal/datadir"
 )
 
 // Keys is this machine's ring: its own key, the machines you said yes to, and
 // the ones still waiting for a yes. Every program on this machine opens the
 // same ring, so there is nothing to copy between them.
 type Keys struct {
-	Self    *Identity
+	Self    *key.Identity
 	Peers   *List
 	Waiting *Waiting
 
-	machine *Identity // signs Self when Self is an app or an agent
+	machine *key.Identity // signs Self when Self is an app or an agent
 }
 
-// Dir is where this machine's keys live: AXON_KEY_DIR, or keys in axon's
-// config folder.
-func Dir() string {
-	if dir := strings.TrimSpace(os.Getenv("AXON_KEY_DIR")); dir != "" {
-		return dir
-	}
-	return filepath.Join(datadir.Config(), "keys")
-}
-
-// Open opens the ring in dir ("" for Dir), making this machine's key the first
+// Open opens the ring in dir ("" for key.Dir), making this machine's key the first
 // time.
 func Open(dir, name string) (*Keys, error) {
 	if dir == "" {
-		dir = Dir()
+		dir = key.Dir()
 	}
-	id, err := LoadOrCreate(dir, name)
+	id, err := key.LoadOrCreate(dir, name)
 	if err != nil {
 		return nil, err
 	}
@@ -62,34 +51,12 @@ func Open(dir, name string) (*Keys, error) {
 // daemon knows both who calls and from where. Taking the machine back takes
 // its apps and agents back with it.
 func (k *Keys) As(kind, name string) (*Keys, error) {
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		return nil, err
-	}
-	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 128))
-	if err != nil {
-		return nil, err
-	}
-	now := time.Now().Add(-time.Minute)
-	parent, err := x509.ParseCertificate(k.machine.Cert.Certificate[0])
-	if err != nil {
-		return nil, err
-	}
-	der, err := x509.CreateCertificate(rand.Reader, &x509.Certificate{
-		SerialNumber: serial,
-		Subject:      pkix.Name{CommonName: name, OrganizationalUnit: []string{kind}},
-		NotBefore:    now,
-		NotAfter:     now.Add(365 * 24 * time.Hour),
-		KeyUsage:     x509.KeyUsageDigitalSignature,
-		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
-	}, parent, pub, k.machine.Priv)
+	id, err := k.machine.As(kind, name)
 	if err != nil {
 		return nil, err
 	}
 	as := *k
-	// The machine's own certificate comes along, so a daemon that does not know
-	// the machine yet can at least tell you which one is knocking.
-	as.Self = &Identity{Name: name, Pub: pub, Priv: priv, Cert: tls.Certificate{Certificate: [][]byte{der, parent.Raw}, PrivateKey: priv}}
+	as.Self = id
 	return &as, nil
 }
 
@@ -113,13 +80,13 @@ func (k *Keys) Who(cert *x509.Certificate) (node.PeerIdentity, error) {
 		return node.PeerIdentity{}, node.ErrUnauthorized
 	}
 	if name, ok := k.Name(pub); ok {
-		return node.PeerIdentity{Subject: name, Kind: node.Machine, Machine: name, Local: k.machine.Pub.Equal(pub), Source: "key"}, nil
+		return node.PeerIdentity{Subject: name, Kind: key.Machine, Machine: name, Local: k.machine.Pub.Equal(pub), Source: "key"}, nil
 	}
 	if len(cert.Subject.OrganizationalUnit) != 1 || cert.Subject.CommonName == "" || time.Now().After(cert.NotAfter) {
 		return node.PeerIdentity{}, node.ErrUnauthorized
 	}
 	kind := cert.Subject.OrganizationalUnit[0]
-	if kind != node.App && kind != node.Agent {
+	if kind != key.App && kind != key.Agent {
 		return node.PeerIdentity{}, node.ErrUnauthorized
 	}
 	signers := append([]Peer{{Name: k.machine.Name, Pub: k.machine.Pub}}, k.Peers.All()...)
@@ -163,7 +130,7 @@ func (k *Keys) ClientTLS() *tls.Config {
 		}
 		pub, _ := s.PeerCertificates[0].PublicKey.(ed25519.PublicKey)
 		if _, ok := k.Name(pub); !ok {
-			return fmt.Errorf("the machine there is not approved here (key %s): run axon key", FingerprintOf(pub))
+			return fmt.Errorf("the machine there is not approved here (key %s): run axon key", key.FingerprintOf(pub))
 		}
 		return nil
 	}

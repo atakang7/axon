@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/atakang7/axon/v2/acp/home"
 	"github.com/atakang7/axon/v2/daemon/hub"
 )
 
@@ -36,7 +37,7 @@ func TestVoiceOnlyReadsAndSendsAndPCHelperDoor(t *testing.T) {
 		MachinePub:  pub,
 		MachinePriv: priv,
 		Now:         func() time.Time { return now },
-		AskUser: func(_ context.Context, _ Question) (hub.Manifest, Answer, error) {
+		AskUser: func(_ context.Context, _ home.Permission) (hub.Manifest, Answer, error) {
 			return phone, AnswerOnce, nil
 		},
 	}
@@ -54,7 +55,7 @@ func TestVoiceOnlyReadsAndSendsAndPCHelperDoor(t *testing.T) {
 	// 3. The Hub machine's outside door NEVER opens, even for pc-helper.
 	hubEng := &Engine{
 		Machine: HubMachineManifest("hub-box"),
-		AskUser: func(_ context.Context, _ Question) (hub.Manifest, Answer, error) {
+		AskUser: func(_ context.Context, _ home.Permission) (hub.Manifest, Answer, error) {
 			t.Error("Hub machine should never ask; outside is never")
 			return phone, AnswerOnce, nil
 		},

@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/atakang7/axon/v2/acp/home"
+	"github.com/atakang7/axon/v2/acp/key"
 	"github.com/atakang7/axon/v2/coder/host/hosttest"
 	"github.com/atakang7/axon/v2/daemon/client"
-	"github.com/atakang7/axon/v2/daemon/control"
-	"github.com/atakang7/axon/v2/daemon/node"
 )
 
 // Two computers: each daemon exposes /v1/acp and a client targeting either
@@ -30,9 +30,9 @@ func TestTwoDaemonsWorkAsOne(t *testing.T) {
 	near := startAxonEnvAs(t, "near", e.Work)
 	_ = near
 
-	cp := &control.HTTPClient{BaseURL: far.url, HTTP: daemonRoad(t)}
+	cp := &home.FleetClient{BaseURL: far.url, HTTP: daemonRoad(t)}
 	ctx := context.Background()
-	st, err := cp.Spawn(ctx, control.SpawnSpec{Name: "shop", InitialPrompt: "build shop"})
+	st, err := cp.Spawn(ctx, home.SpawnSpec{Name: "shop", InitialPrompt: "build shop"})
 	if err != nil {
 		t.Fatalf("spawn on far: %v", err)
 	}
@@ -62,7 +62,7 @@ func TestAnAgentReachesAnotherMachineThroughItsDaemon(t *testing.T) {
 	t.Setenv("AXON_ENVS", "")
 	t.Setenv("AXON_ENV_LISTEN", strings.TrimPrefix(near.url, "https://"))
 
-	envs := client.Find(t.Context(), client.As(node.Agent, "shop"), folderInUse(t))
+	envs := client.Find(t.Context(), client.As(key.Agent, "shop"), folderInUse(t))
 	if envs == nil {
 		t.Fatal("its own daemon does not answer")
 	}

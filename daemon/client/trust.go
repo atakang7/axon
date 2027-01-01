@@ -8,6 +8,7 @@ import (
 	"net/http/httptrace"
 	"net/textproto"
 
+	"github.com/atakang7/axon/v2/acp/home"
 	"github.com/atakang7/axon/v2/daemon/trust"
 )
 
@@ -41,7 +42,7 @@ func (st Status) mustTrust() error {
 		return fmt.Errorf("%s at %s is not approved on this machine, so nothing was sent to it: run `axon key approve %s` here", st.Name, st.Addr, st.Name)
 	}
 	if st.Waiting {
-		return fmt.Errorf("%s does not know this machine yet: run `axon key approve %s` there", st.Name, MachineName())
+		return fmt.Errorf("%s does not know this machine yet: run `axon key approve %s` there", st.Name, home.MachineName())
 	}
 	return nil
 }
@@ -49,7 +50,7 @@ func (st Status) mustTrust() error {
 // As opens this machine's keys as one of its apps or agents. Without a readable
 // key it returns nil, and nothing answers.
 func As(kind, name string) *trust.Keys {
-	keys, err := trust.Open("", MachineName())
+	keys, err := trust.Open("", home.MachineName())
 	if err != nil {
 		return nil
 	}

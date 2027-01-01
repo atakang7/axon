@@ -10,6 +10,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/atakang7/axon/v2/acp/home"
+	"github.com/atakang7/axon/v2/acp/key"
 	"github.com/atakang7/axon/v2/daemon/client"
 	"github.com/atakang7/axon/v2/daemon/node"
 	"github.com/atakang7/axon/v2/daemon/trust"
@@ -97,8 +99,8 @@ func (d *Daemon) handleMachines(w http.ResponseWriter, r *http.Request) {
 // the call there.
 func (d *Daemon) carry(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		addr := r.Header.Get(client.MachineHeader)
-		if addr == "" {
+		addr := r.Header.Get(home.MachineHeader)
+		if addr == "" || addr == d.Name {
 			h(w, r)
 			return
 		}
@@ -107,8 +109,10 @@ func (d *Daemon) carry(h http.HandlerFunc) http.HandlerFunc {
 			http.Error(w, "ask that machine yourself", http.StatusForbidden)
 			return
 		}
-		known := func(st client.Status) bool { return st.Addr == addr && st.Trusted() }
-		if !slices.ContainsFunc(d.machines(r.Context(), known), known) {
+		known := func(st client.Status) bool { return (st.Addr == addr || st.Name == addr) && st.Trusted() }
+		all := d.machines(r.Context(), known)
+		i := slices.IndexFunc(all, known)
+		if i < 0 {
 			http.Error(w, "no machine you approved answers at "+addr, http.StatusForbidden)
 			return
 		}
@@ -117,7 +121,7 @@ func (d *Daemon) carry(h http.HandlerFunc) http.HandlerFunc {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		to, err := url.Parse(trust.URL(addr))
+		to, err := url.Parse(trust.URL(all[i].Addr))
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
@@ -129,7 +133,7 @@ func (d *Daemon) carry(h http.HandlerFunc) http.HandlerFunc {
 			FlushInterval: -1,
 			Rewrite: func(p *httputil.ProxyRequest) {
 				p.SetURL(to)
-				p.Out.Header.Del(client.MachineHeader)
+				p.Out.Header.Del(home.MachineHeader)
 			},
 		}).ServeHTTP(w, r)
 	}
@@ -144,7 +148,7 @@ func (d *Daemon) roadFor(who node.PeerIdentity) (http.RoundTripper, error) {
 		return road, nil
 	}
 	keys := d.Keys
-	if who.Kind != node.Machine {
+	if who.Kind != key.Machine {
 		as, err := d.Keys.As(who.Kind, who.Subject)
 		if err != nil {
 			return nil, err

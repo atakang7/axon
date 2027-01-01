@@ -11,8 +11,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/atakang7/axon/v2/acp/home"
+	"github.com/atakang7/axon/v2/acp/key"
 	"github.com/atakang7/axon/v2/daemon/client"
-	"github.com/atakang7/axon/v2/daemon/node"
 	"github.com/atakang7/axon/v2/daemon/presence"
 	"github.com/atakang7/axon/v2/daemon/state"
 	"github.com/atakang7/axon/v2/daemon/trust"
@@ -106,7 +107,7 @@ func voiceStateRow(s vstate) state.Row {
 // voiceStateRoad authenticates Voice's own live-state reports as a local agent,
 // matching the daemon's own() check while keeping voiceRoad() scoped to app:voice.
 var voiceStateRoad = sync.OnceValue(func() *http.Client {
-	return client.As(node.Agent, "voice").Client(2 * time.Second)
+	return client.As(key.Agent, "voice").Client(2 * time.Second)
 })
 
 // reportVoiceState pushes Voice's current state to the local daemon without
@@ -116,7 +117,7 @@ func reportVoiceState(s vstate) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
 		defer cancel()
-		presence.Report(ctx, trust.URL(client.LocalAddr()), voiceStateRoad(), row, os.Getpid())
+		presence.Report(ctx, trust.URL(home.Addr()), voiceStateRoad(), row, os.Getpid())
 	}()
 }
 

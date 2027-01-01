@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/atakang7/axon/v2/acp/home"
 	"github.com/atakang7/axon/v2/coder/host/hosttest"
-	"github.com/atakang7/axon/v2/daemon/control"
 )
 
 // A daemon killed in the middle of a job comes back to it, and to the one that
@@ -36,8 +36,8 @@ func TestAJobOutlivesTheDaemon(t *testing.T) {
 		}
 	})
 	d := startAxonEnvAs(t, "here", e.Work)
-	cp := &control.HTTPClient{BaseURL: d.url, HTTP: daemonRoad(t)}
-	st, err := cp.Spawn(t.Context(), control.SpawnSpec{Name: "shop", InitialPrompt: "FIRST-JOB"})
+	cp := &home.FleetClient{BaseURL: d.url, HTTP: daemonRoad(t)}
+	st, err := cp.Spawn(t.Context(), home.SpawnSpec{Name: "shop", InitialPrompt: "FIRST-JOB"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,13 +46,13 @@ func TestAJobOutlivesTheDaemon(t *testing.T) {
 	case <-time.After(15 * time.Second):
 		t.Fatal("the job never began")
 	}
-	if _, err := cp.Send(t.Context(), st.ID, control.SendRequest{Prompt: "SECOND-JOB", Mode: control.ModeQueue}); err != nil {
+	if _, err := cp.Send(t.Context(), st.ID, home.SendRequest{Prompt: "SECOND-JOB", Mode: home.ModeQueue}); err != nil {
 		t.Fatal(err)
 	}
 	d.killDaemon()
 	close(release)
 	d.wait(t)
-	var got control.AgentState
+	var got home.AgentState
 	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
 		if got, err = cp.Get(t.Context(), st.ID); err == nil && strings.Contains(got.LastReply, "second is done") && got.Turn >= 3 {
 			return

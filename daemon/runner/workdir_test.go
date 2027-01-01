@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/atakang7/axon/v2/daemon/control"
+	"github.com/atakang7/axon/v2/acp/home"
 )
 
 func TestAWorkerAlwaysGetsAFullPath(t *testing.T) {
@@ -17,20 +17,20 @@ func TestAWorkerAlwaysGetsAFullPath(t *testing.T) {
 	}
 	t.Chdir(base) // a project next to the working directory was once kept relative
 	for _, c := range []struct {
-		spec control.SpawnSpec
+		spec home.SpawnSpec
 		want string
 	}{
-		{control.SpawnSpec{Project: "shop"}, filepath.Join(base, "shop")},
-		{control.SpawnSpec{Project: "blog"}, filepath.Join(base, "projects", "blog")},
-		{control.SpawnSpec{Cwd: "shop", Project: "blog"}, filepath.Join(base, "shop")},
-		{control.SpawnSpec{Cwd: filepath.Join(base, "shop")}, filepath.Join(base, "shop")},
-		{control.SpawnSpec{Cwd: "gone", Project: "gone"}, base},
+		{home.SpawnSpec{Project: "shop"}, filepath.Join(base, "shop")},
+		{home.SpawnSpec{Project: "blog"}, filepath.Join(base, "projects", "blog")},
+		{home.SpawnSpec{Cwd: "shop", Project: "blog"}, filepath.Join(base, "shop")},
+		{home.SpawnSpec{Cwd: filepath.Join(base, "shop")}, filepath.Join(base, "shop")},
+		{home.SpawnSpec{Cwd: "gone", Project: "gone"}, base},
 	} {
 		if got := WorkDir(base, c.spec); got != c.want {
 			t.Errorf("WorkDir(%+v) = %q, want %q", c.spec, got, c.want)
 		}
 	}
-	if got := WorkDir("", control.SpawnSpec{Project: "shop"}); !filepath.IsAbs(got) {
+	if got := WorkDir("", home.SpawnSpec{Project: "shop"}); !filepath.IsAbs(got) {
 		t.Errorf("without a base folder: %q is not a full path", got)
 	}
 }

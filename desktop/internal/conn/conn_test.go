@@ -12,11 +12,9 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/acp"
+	"github.com/atakang7/axon/v2/acp/home"
 	"github.com/atakang7/axon/v2/daemon"
 	"github.com/atakang7/axon/v2/daemon/hub"
-	"github.com/atakang7/axon/v2/daemon/node"
-	"github.com/atakang7/axon/v2/daemon/policy"
-	"github.com/atakang7/axon/v2/daemon/roster"
 	"github.com/atakang7/axon/v2/daemon/trust"
 )
 
@@ -52,17 +50,17 @@ func TestConnectionAgentsPermissionsAndRules(t *testing.T) {
 	t.Setenv("AXON_ENV_LISTEN", addr)
 
 	// Desktop uses its own app key, never the machine key or another window's key.
-	deskKeys, err := machineKeys.As(node.App, "desktop")
+	h, err := home.At(addr, machineKeys.Self, "desktop")
 	if err != nil {
-		t.Fatalf("machineKeys.As(desktop): %v", err)
+		t.Fatal(err)
 	}
-	cl := NewWithKeys(deskKeys, nil, filepath.Join(t.TempDir(), "hub"))
+	cl := &Client{home: h}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 
 	// 1. Register a live agent with the machine key and verify Desktop discovers it.
-	card := roster.AgentCard{
+	card := home.Card{
 		ID:          "test-box:4242",
 		PID:         4242,
 		Name:        "coder",
@@ -94,7 +92,7 @@ func TestConnectionAgentsPermissionsAndRules(t *testing.T) {
 	}
 
 	// 2. Rules: GET and POST /v1/rules using Desktop's own key.
-	rules, err := cl.Rules(ctx, addr)
+	rules, err := h.Rules(ctx, addr)
 	if err != nil {
 		t.Fatalf("Rules: %v", err)
 	}
@@ -124,7 +122,7 @@ func TestConnectionAgentsPermissionsAndRules(t *testing.T) {
 
 	answerCh := make(chan string, 1)
 	go func() {
-		rawPQ, _ := json.Marshal(policy.Question{
+		rawPQ, _ := json.Marshal(home.Permission{
 			Who:        "coder on test-box",
 			What:       "run `git status`",
 			Where:      "test-box",
@@ -159,7 +157,7 @@ func TestConnectionAgentsPermissionsAndRules(t *testing.T) {
 	}
 
 	// Verify GET /v1/relay/questions also reports it.
-	openQs, err := cl.Questions(ctx, addr, "test-box")
+	openQs, err := h.Questions(ctx, addr)
 	if err != nil || len(openQs) != 1 || openQs[0].QuestionID != "q-test01" {
 		t.Fatalf("Questions = (%+v, %v)", openQs, err)
 	}
@@ -184,32 +182,36 @@ func TestConnectionAgentsPermissionsAndRules(t *testing.T) {
 	}
 }
 
-func TestRequestHubJoinNeverSelfApproves(t *testing.T) {
-	hubDir := filepath.Join(t.TempDir(), "hub")
-	h, err := hub.Open(hubDir, "hub")
+func TestDesktopAsksTheHubAndNeverLetsItselfIn(t *testing.T) {
+	d, keys, addr := startTestDaemon(t)
+	h, err := home.At(addr, keys.Self, "desktop")
 	if err != nil {
-		t.Fatalf("hub.Open: %v", err)
+		t.Fatal(err)
 	}
-	if _, err := h.BootstrapFirst(hub.Manifest{Kind: hub.KindApp, Name: "mobile", Can: []string{"read", "send", "approve", "settings"}}); err != nil {
-		t.Fatalf("BootstrapFirst: %v", err)
+	cl := &Client{home: h}
+	ctx := context.Background()
+	if j := cl.Joined(ctx); j.HasHub {
+		t.Fatalf("no Hub here yet: %+v", j)
 	}
-
-	cl := NewWithKeys(nil, nil, hubDir)
-	st := cl.HubJoinStatus()
-	if !st.HasHub || st.Member {
-		t.Fatalf("initial HubJoinStatus = %+v, want HasHub=true Member=false", st)
-	}
-
-	req, err := cl.RequestHubJoin()
+	d.MembersDir = filepath.Join(t.TempDir(), "hub")
+	hubHere, err := hub.Open(d.MembersDir, "hub")
 	if err != nil {
-		t.Fatalf("RequestHubJoin: %v", err)
+		t.Fatal(err)
 	}
-	if req.ID == "" || req.Manifest.Key() != "app:desktop" {
-		t.Fatalf("unexpected join request: %+v", req)
+	if _, err := hubHere.BootstrapFirst(hub.Manifest{Kind: hub.KindApp, Name: "mobile", Can: []string{"read", "send", "approve", "settings"}}); err != nil {
+		t.Fatal(err)
 	}
-
-	// Desktop MUST NOT approve itself.
-	if st2 := cl.HubJoinStatus(); st2.Member {
-		t.Fatal("Desktop self-approved in Hub; must stay pending until approved by a trusted member")
+	if j := cl.Joined(ctx); !j.HasHub || j.Member {
+		t.Fatalf("before asking: %+v", j)
+	}
+	if j, err := cl.Join(ctx); err != nil || j.ReqID == "" || j.Member {
+		t.Fatalf("asking: %+v %v", j, err)
+	}
+	if j := cl.Joined(ctx); j.Member {
+		t.Fatal("Desktop let itself in")
+	}
+	members, err := h.Rules(ctx, "")
+	if err != nil || members.Name != "test-box" {
+		t.Fatalf("rules: %+v %v", members, err)
 	}
 }

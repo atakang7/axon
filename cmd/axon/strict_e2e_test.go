@@ -500,11 +500,10 @@ func TestStrict_20_Mobile_JobShowsInDaemonAndFakeXMemberRejected(t *testing.T) {
 	t.Setenv("AXON_OPENROUTER_URL", e.LLM.Srv.URL)
 
 	d := startAxonEnvWithEnv(t, "mob-daemon", e.Work, nil)
-	hubDir := t.TempDir()
 	mobAddr := freeAddr(t)
 	self, _ := os.Executable()
-	cmd := exec.Command(self, "mobile", "-listen", mobAddr, "-hub-dir", hubDir, "-daemon", d.url)
-	cmd.Env = append(os.Environ(), "AXON_TEST_PIDS="+t.TempDir(), "AXON_MOBILE_TOKEN=real-mobile-token")
+	cmd := exec.Command(self, "mobile", "-listen", mobAddr)
+	cmd.Env = append(os.Environ(), "AXON_TEST_PIDS="+t.TempDir(), "AXON_MOBILE_TOKEN=real-mobile-token", "AXON_ENV_LISTEN="+strings.TrimPrefix(d.url, "https://"))
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}

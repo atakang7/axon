@@ -17,6 +17,8 @@ import (
 	"unicode"
 
 	"github.com/atakang7/axon/v2/acp"
+	"github.com/atakang7/axon/v2/acp/home"
+	"github.com/atakang7/axon/v2/acp/key"
 	"github.com/atakang7/axon/v2/daemon/client"
 	"github.com/atakang7/axon/v2/daemon/hub"
 	"github.com/atakang7/axon/v2/daemon/node"
@@ -84,7 +86,7 @@ func (d *Daemon) decide(ctx context.Context, who node.PeerIdentity, job, appCan,
 		return nil
 	}
 	name := d.nameOf(who)
-	if who.Kind == node.App {
+	if who.Kind == key.App {
 		app, err := d.appManifest(who)
 		if err == nil {
 			err = policy.CheckAppAction(app, appCan)
@@ -98,7 +100,7 @@ func (d *Daemon) decide(ctx context.Context, who node.PeerIdentity, job, appCan,
 		}
 		return err
 	}
-	if door == devices && (who.Kind == node.Machine || appCan == canRead) {
+	if door == devices && (who.Kind == key.Machine || appCan == canRead) {
 		return nil // a machine you let in carries its windows' messages; looking hurts nobody
 	}
 	return d.judge(ctx, who, job, door, what, "")
@@ -134,13 +136,13 @@ func (d *Daemon) judge(ctx context.Context, who node.PeerIdentity, job, door, wh
 
 // MayDownload asks whether the agent called name may fetch and run pkg here.
 func (d *Daemon) MayDownload(ctx context.Context, name, pkg string) error {
-	who := node.PeerIdentity{Kind: node.Agent, Subject: name, Machine: d.Name}
+	who := node.PeerIdentity{Kind: key.Agent, Subject: name, Machine: d.Name}
 	return d.decide(ctx, who, "", canExec, downloads, "download and run "+pkg)
 }
 
 // MayUse asks whether the agent called name may make call here, in this job.
 func (d *Daemon) MayUse(ctx context.Context, name, job string, call policy.Call) error {
-	return d.mayUse(ctx, node.PeerIdentity{Kind: node.Agent, Subject: name, Machine: d.Name}, job, call, false)
+	return d.mayUse(ctx, node.PeerIdentity{Kind: key.Agent, Subject: name, Machine: d.Name}, job, call, false)
 }
 
 // mayUse looks the call up in the rule book. What no rule speaks of is as the
@@ -197,11 +199,11 @@ func (d *Daemon) handleMayUse(w http.ResponseWriter, r *http.Request) {
 
 // owner says the caller is you: this machine's own key, which only your own
 // programs can open.
-func owner(who node.PeerIdentity) bool { return who.Kind == node.Machine && who.Local }
+func owner(who node.PeerIdentity) bool { return who.Kind == key.Machine && who.Local }
 
 // nameOf is the caller in plain words.
 func (d *Daemon) nameOf(who node.PeerIdentity) string {
-	if who.Kind == node.Machine {
+	if who.Kind == key.Machine {
 		return who.Machine
 	}
 	return who.Subject + " on " + who.Machine
@@ -240,7 +242,7 @@ func plain(s string) string {
 
 // askPerson puts the question in every window that may answer it, and says it
 // aloud on this machine, so it is never lost when no such window is open.
-func (d *Daemon) askPerson(ctx context.Context, q policy.Question) (hub.Manifest, policy.Answer, error) {
+func (d *Daemon) askPerson(ctx context.Context, q home.Permission) (hub.Manifest, policy.Answer, error) {
 	ctx, cancel := context.WithTimeout(ctx, answerWithin)
 	defer cancel()
 	title := plain(fmt.Sprintf("%s wants to %s on %s", q.Who, q.What, q.Where))
@@ -283,7 +285,7 @@ func (d *Daemon) mayAnswer(r *http.Request) (string, error) {
 	if owner(who) {
 		return "you on " + d.Name, nil
 	}
-	if who.Kind != node.App {
+	if who.Kind != key.App {
 		return "", policy.ErrCannotApprove
 	}
 	app, err := d.appManifest(who)
@@ -376,7 +378,7 @@ func (d *Daemon) handleRules(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	if !owner(who) && who.Kind != node.App {
+	if !owner(who) && who.Kind != key.App {
 		http.Error(w, "only you change what this machine allows", http.StatusForbidden)
 		return
 	}

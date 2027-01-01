@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/acp"
+	"github.com/atakang7/axon/v2/acp/home"
 	"github.com/atakang7/axon/v2/daemon/control"
 )
 
@@ -101,7 +102,7 @@ func TestUniversalRunnerBus_ClaudeCodexAntigravityAndAxon(t *testing.T) {
 	evs, _ := mgr.Subscribe(ctx)
 
 	// 1. Spawn Claude via ACP and verify multi-turn session resume!
-	cState, err := mgr.Spawn(ctx, control.SpawnSpec{
+	cState, err := mgr.Spawn(ctx, home.SpawnSpec{
 		Name:          "claude-ui",
 		Runner:        "claude",
 		Cwd:           ws,
@@ -110,17 +111,17 @@ func TestUniversalRunnerBus_ClaudeCodexAntigravityAndAxon(t *testing.T) {
 	if err != nil {
 		t.Fatalf("spawn claude: %v", err)
 	}
-	waitRunnerEvent(t, evs, cState.ID, control.EventTurnDone, "ACP done (acp-sess-1): Build pricing page")
+	waitRunnerEvent(t, evs, cState.ID, home.EventTurnDone, "ACP done (acp-sess-1): Build pricing page")
 
 	// Send follow-up prompt on the same ACP session
-	_, err = mgr.Send(ctx, cState.ID, control.SendRequest{Prompt: "Make CTA purple", Mode: control.ModeQueue})
+	_, err = mgr.Send(ctx, cState.ID, home.SendRequest{Prompt: "Make CTA purple", Mode: home.ModeQueue})
 	if err != nil {
 		t.Fatalf("send claude follow-up: %v", err)
 	}
-	waitRunnerEvent(t, evs, cState.ID, control.EventTurnDone, "ACP done (acp-sess-1): Make CTA purple")
+	waitRunnerEvent(t, evs, cState.ID, home.EventTurnDone, "ACP done (acp-sess-1): Make CTA purple")
 
 	// 2. Spawn Codex via ACP!
-	xState, err := mgr.Spawn(ctx, control.SpawnSpec{
+	xState, err := mgr.Spawn(ctx, home.SpawnSpec{
 		Name:          "codex-api",
 		Runner:        "codex",
 		Cwd:           ws,
@@ -129,7 +130,7 @@ func TestUniversalRunnerBus_ClaudeCodexAntigravityAndAxon(t *testing.T) {
 	if err != nil {
 		t.Fatalf("spawn codex: %v", err)
 	}
-	waitRunnerEvent(t, evs, xState.ID, control.EventTurnDone, "ACP done (acp-sess-1): Add Go benchmarks")
+	waitRunnerEvent(t, evs, xState.ID, home.EventTurnDone, "ACP done (acp-sess-1): Add Go benchmarks")
 
 	// Verify Bus.List reports all 3 registered runners cleanly
 	infos := bus.List()
@@ -138,7 +139,7 @@ func TestUniversalRunnerBus_ClaudeCodexAntigravityAndAxon(t *testing.T) {
 	}
 }
 
-func waitRunnerEvent(t *testing.T, ch <-chan control.FleetEvent, agentID string, kind control.EventKind, wantSubstr string) {
+func waitRunnerEvent(t *testing.T, ch <-chan home.FleetEvent, agentID string, kind home.EventKind, wantSubstr string) {
 	t.Helper()
 	deadline := time.After(5 * time.Second)
 	for {
@@ -177,7 +178,7 @@ func TestNothingIsDownloadedWithoutAYes(t *testing.T) {
 	if info := d.Info(); asked != "" || !strings.Contains(info.Detail, "asks you") {
 		t.Errorf("looking asked %q and showed %+v", asked, info)
 	}
-	if _, err := d.Open(context.Background(), control.SpawnSpec{}, ""); !errors.Is(err, no) {
+	if _, err := d.Open(context.Background(), home.SpawnSpec{}, ""); !errors.Is(err, no) {
 		t.Errorf("Open = %v, want your no", err)
 	}
 	if asked != "Claude Code @zed-industries/claude-code-acp" {

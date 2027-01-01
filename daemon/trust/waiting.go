@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/atakang7/axon/v2/acp/key"
 	"github.com/atakang7/axon/v2/internal/atomicfile"
 )
 
@@ -30,7 +31,7 @@ type Knock struct {
 }
 
 // Pub is the key it showed.
-func (k Knock) Pub() ed25519.PublicKey { pub, _ := ParsePublicKey(k.Key); return pub }
+func (k Knock) Pub() ed25519.PublicKey { pub, _ := key.ParsePublicKey(k.Key); return pub }
 
 const (
 	maxWaiting  = 20 // strangers cannot fill the disk
@@ -142,13 +143,13 @@ func (k *Keys) Approve(who, publicKey string) (Peer, error) {
 	name, pub := who, ed25519.PublicKey(nil)
 	if publicKey != "" {
 		var err error
-		if pub, err = ParsePublicKey(publicKey); err != nil {
+		if pub, err = key.ParsePublicKey(publicKey); err != nil {
 			return Peer{}, err
 		}
 	} else {
 		var match []Knock
 		for _, w := range k.Waiting.All() {
-			if strings.EqualFold(w.Name, who) || FingerprintOf(w.Pub()) == who {
+			if strings.EqualFold(w.Name, who) || key.FingerprintOf(w.Pub()) == who {
 				match = append(match, w)
 			}
 		}
@@ -171,5 +172,5 @@ func (k *Keys) Approve(who, publicKey string) (Peer, error) {
 		return Peer{}, err
 	}
 	k.Waiting.Remove(pub)
-	return Peer{Name: name, Pub: pub, Fingerprint: FingerprintOf(pub)}, nil
+	return Peer{Name: name, Pub: pub, Fingerprint: key.FingerprintOf(pub)}, nil
 }

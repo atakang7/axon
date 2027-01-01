@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/acp"
+	"github.com/atakang7/axon/v2/acp/home"
 	"github.com/atakang7/axon/v2/daemon"
 	"github.com/atakang7/axon/v2/daemon/presence"
 	"github.com/atakang7/axon/v2/daemon/relay"
@@ -303,7 +304,7 @@ func TestStateE2E_LiveLifecycle(t *testing.T) {
 		t.Fatalf("did not see needs_you for q-e2e-1: %+v", queryState(srvA.URL, cliA))
 	}
 	// Answer from another window via relay
-	ansBody, _ := json.Marshal(relay.Answer{QuestionID: "q-e2e-1", OptionID: "allow_once"})
+	ansBody, _ := json.Marshal(home.Answer{QuestionID: "q-e2e-1", OptionID: "allow_once"})
 	ansResp, err := cliA.Post(srvA.URL+"/v1/relay/answer", "application/json", bytes.NewReader(ansBody))
 	if err != nil || ansResp.StatusCode != http.StatusNoContent {
 		t.Fatalf("answer relay: err=%v resp=%v", err, ansResp)

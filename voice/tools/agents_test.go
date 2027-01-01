@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/atakang7/axon/v2/acp/home"
 	"github.com/atakang7/axon/v2/daemon/control"
 )
 
@@ -28,13 +29,13 @@ func (s *stubWorker) Step(_ context.Context, prompt string, _ func(string)) (str
 	s.mu.Unlock()
 	return "done: " + prompt, nil
 }
-func (s *stubWorker) Interrupt() bool                     { return true }
-func (s *stubWorker) Configure(control.ConfigPatch) error { return nil }
-func (s *stubWorker) Close() error                        { return nil }
+func (s *stubWorker) Interrupt() bool                  { return true }
+func (s *stubWorker) Configure(home.ConfigPatch) error { return nil }
+func (s *stubWorker) Close() error                     { return nil }
 
 func TestCoordinator_FleetAgentsAndCodeSessions(t *testing.T) {
 	var worker *stubWorker
-	mgr := control.NewManager("zperson", func(_ context.Context, _ control.SpawnSpec, _ string) (control.WorkerHandle, error) {
+	mgr := control.NewManager("zperson", func(_ context.Context, _ home.SpawnSpec, _ string) (control.WorkerHandle, error) {
 		worker = &stubWorker{}
 		return worker, nil
 	})

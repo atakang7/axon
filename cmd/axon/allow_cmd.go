@@ -13,9 +13,8 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/acp"
-	"github.com/atakang7/axon/v2/daemon/client"
+	"github.com/atakang7/axon/v2/acp/home"
 	"github.com/atakang7/axon/v2/daemon/hub"
-	"github.com/atakang7/axon/v2/daemon/relay"
 	"github.com/atakang7/axon/v2/daemon/trust"
 )
 
@@ -28,11 +27,11 @@ import (
 //	axon allow "execute(rm *)" never           a rule about tools; see policy/rulebook.go
 func allowCmd(args []string) error {
 	fs := flag.NewFlagSet("allow", flag.ContinueOnError)
-	at := fs.String("at", client.LocalAddr(), "this machine's daemon")
+	at := fs.String("at", home.Addr(), "this machine's daemon")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	keys, err := trust.Open("", client.MachineName())
+	keys, err := trust.Open("", home.MachineName())
 	if err != nil {
 		return err
 	}
@@ -60,7 +59,7 @@ func allowCmd(args []string) error {
 	word, say := fs.Arg(0), fs.Arg(1)
 	switch {
 	case word == "":
-		var open []relay.Event
+		var open []home.Event
 		if err := call("GET", "/v1/relay/questions", nil, &open); err != nil {
 			return err
 		}
@@ -82,7 +81,7 @@ func allowCmd(args []string) error {
 		if option == "" {
 			return fmt.Errorf("answer %s with once, always or no", word)
 		}
-		return call("POST", "/v1/relay/answer", relay.Answer{QuestionID: word, OptionID: option}, nil)
+		return call("POST", "/v1/relay/answer", home.Answer{QuestionID: word, OptionID: option}, nil)
 	}
 	who := ""
 	if fs.NArg() > 2 {

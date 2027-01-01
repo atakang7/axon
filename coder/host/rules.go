@@ -15,8 +15,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/atakang7/axon/v2/acp/home"
+	"github.com/atakang7/axon/v2/acp/key"
 	"github.com/atakang7/axon/v2/daemon/client"
-	"github.com/atakang7/axon/v2/daemon/node"
 	"github.com/atakang7/axon/v2/daemon/policy"
 	"github.com/atakang7/axon/v2/daemon/trust"
 	axon "github.com/atakang7/axon/v2/runtime"
@@ -41,7 +42,7 @@ func askTheDaemon(agent, wd string) func(context.Context, axon.ToolCall) error {
 	if os.Getenv(client.RulesEnv) != "daemon" {
 		return nil
 	}
-	road := sync.OnceValue(func() *http.Client { return client.As(node.Agent, agent).Client(0) })
+	road := sync.OnceValue(func() *http.Client { return client.As(key.Agent, agent).Client(0) })
 	job := rand.Text()
 	return func(ctx context.Context, tc axon.ToolCall) error {
 		body, err := json.Marshal(policy.Call{Kind: ToolKind(tc.Function.Name), Title: tc.Function.Name, Input: json.RawMessage(tc.Function.Arguments), Cwd: wd})
@@ -50,7 +51,7 @@ func askTheDaemon(agent, wd string) func(context.Context, axon.ToolCall) error {
 		}
 		var resp *http.Response
 		for gaveUp := time.Now().Add(daemonBack); ; {
-			req, err := http.NewRequestWithContext(ctx, http.MethodPost, trust.URL(client.LocalAddr())+client.MayPath, bytes.NewReader(body))
+			req, err := http.NewRequestWithContext(ctx, http.MethodPost, trust.URL(home.Addr())+client.MayPath, bytes.NewReader(body))
 			if err != nil {
 				return err
 			}

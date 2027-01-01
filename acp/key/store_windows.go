@@ -1,6 +1,6 @@
 //go:build windows
 
-package trust
+package key
 
 import (
 	"fmt"

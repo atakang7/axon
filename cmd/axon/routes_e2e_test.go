@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/atakang7/axon/v2/acp/home"
 	"github.com/atakang7/axon/v2/coder/host/hosttest"
-	"github.com/atakang7/axon/v2/daemon/control"
 )
 
 // call makes one request to the daemon and returns the status and the body.
@@ -110,26 +110,26 @@ func TestEveryDaemonRoute(t *testing.T) {
 	})
 
 	t.Run("agents over ACP", func(t *testing.T) {
-		events := d.listen(t, control.ACPPath)
-		cp := &control.HTTPClient{BaseURL: d.url, HTTP: daemonRoad(t)}
+		events := d.listen(t, home.ACPPath)
+		cp := &home.FleetClient{BaseURL: d.url, HTTP: daemonRoad(t)}
 		ctx := t.Context()
-		st, err := cp.Spawn(ctx, control.SpawnSpec{Name: "one", InitialPrompt: "say ok"})
+		st, err := cp.Spawn(ctx, home.SpawnSpec{Name: "one", InitialPrompt: "say ok"})
 		if err != nil || st.Name != "one" {
 			t.Fatalf("spawn: %+v %v", st, err)
 		}
-		events.reads(t, string(control.EventTurnDone))
+		events.reads(t, string(home.EventTurnDone))
 		if got, err := cp.Get(ctx, st.ID); err != nil || got.LastReply != "ok" {
 			t.Fatalf("get: %+v %v", got, err)
 		}
 		m2 := "fake/m2"
-		if got, err := cp.Configure(ctx, st.ID, control.ConfigPatch{Model: &m2}); err != nil || !strings.Contains(got.Model, "m2") {
+		if got, err := cp.Configure(ctx, st.ID, home.ConfigPatch{Model: &m2}); err != nil || !strings.Contains(got.Model, "m2") {
 			t.Fatalf("configure: %+v %v", got, err)
 		}
-		if _, err := cp.Send(ctx, st.ID, control.SendRequest{Prompt: "again"}); err != nil {
+		if _, err := cp.Send(ctx, st.ID, home.SendRequest{Prompt: "again"}); err != nil {
 			t.Fatalf("send: %v", err)
 		}
-		events.reads(t, string(control.EventTurnDone))
-		if _, err := cp.Send(ctx, st.ID, control.SendRequest{Prompt: " "}); err == nil {
+		events.reads(t, string(home.EventTurnDone))
+		if _, err := cp.Send(ctx, st.ID, home.SendRequest{Prompt: " "}); err == nil {
 			t.Fatal("empty prompt must fail")
 		}
 		if err := cp.Interrupt(ctx, st.ID); err != nil {
@@ -141,7 +141,7 @@ func TestEveryDaemonRoute(t *testing.T) {
 		if _, err := cp.Get(ctx, "nobody"); err == nil {
 			t.Fatal("unknown agent must fail")
 		}
-		want(t, "POST", control.ACPPath, `nonsense`, 200, "-32700")
+		want(t, "POST", home.ACPPath, `nonsense`, 200, "-32700")
 	})
 
 	t.Run("nothing else", func(t *testing.T) {

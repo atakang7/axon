@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/atakang7/axon/v2/acp/key"
 	"github.com/atakang7/axon/v2/coder/host/hosttest"
 	"github.com/atakang7/axon/v2/daemon/client"
-	"github.com/atakang7/axon/v2/daemon/node"
 	"github.com/atakang7/axon/v2/pchelper"
 )
 
@@ -60,7 +60,7 @@ func TestTheDoorAsksYou(t *testing.T) {
 	run := func(job, word string) chan reply {
 		got := make(chan reply, 1)
 		go func() {
-			code, out := d.callAs(t, node.Agent, "coder", job, "/exec", `{"command":"echo `+word+`"}`)
+			code, out := d.callAs(t, key.Agent, "coder", job, "/exec", `{"command":"echo `+word+`"}`)
 			got <- reply{code, out}
 		}()
 		return got
@@ -94,7 +94,7 @@ func TestTheDoorAsksYou(t *testing.T) {
 
 	first := run("job-1", "first")
 	q := question("coder on pc wants to run `echo first` on pc")
-	for _, who := range [][2]string{{node.Agent, "coder"}, {node.Agent, "reviewer"}, {node.App, "voice"}} {
+	for _, who := range [][2]string{{key.Agent, "coder"}, {key.Agent, "reviewer"}, {key.App, "voice"}} {
 		if code, _ := d.callAs(t, who[0], who[1], "", "/v1/relay/answer", `{"question_id":"`+q+`","option_id":"allow_once"}`); code != 403 {
 			t.Fatalf("%s answered a question: %d", who[1], code)
 		}
@@ -118,11 +118,11 @@ func TestTheDoorAsksYou(t *testing.T) {
 	want(run("job-4", "later"), 200, "later")
 
 	for _, try := range [][2]string{{"/exec", `{"command":"echo voice"}`}, {"/put?path=x.txt", "x"}, {"/fetch", `{"path":"x.txt"}`}, {"/mirror/in?ws=w", ""}, {"/mirror/manifest?ws=w", ""}, {"/v1/rules", `{"door":"outside","rule":"free"}`}} {
-		if code, out := d.callAs(t, node.App, "voice", "", try[0], try[1]); code != 403 {
+		if code, out := d.callAs(t, key.App, "voice", "", try[0], try[1]); code != 403 {
 			t.Fatalf("voice did %s: %d %s", try[0], code, out)
 		}
 		if try[0] == "/v1/rules" {
-			if code, _ := d.callAs(t, node.Agent, "coder", "", try[0], try[1]); code != 403 {
+			if code, _ := d.callAs(t, key.Agent, "coder", "", try[0], try[1]); code != 403 {
 				t.Fatalf("an agent changed the rules: %d", code)
 			}
 		}
@@ -132,7 +132,7 @@ func TestTheDoorAsksYou(t *testing.T) {
 	ask := func(job, word string) chan reply {
 		got := make(chan reply, 1)
 		go func() {
-			code, out := d.callAs(t, node.App, "voice", job, "/v1/pc-helper", `{"tool":"pc_check","args":"{\"action\":\"quick_exec\",\"command\":\"echo `+word+`\"}"}`)
+			code, out := d.callAs(t, key.App, "voice", job, "/v1/pc-helper", `{"tool":"pc_check","args":"{\"action\":\"quick_exec\",\"command\":\"echo `+word+`\"}"}`)
 			got <- reply{code, out}
 		}()
 		return got
@@ -150,7 +150,7 @@ func TestTheDoorAsksYou(t *testing.T) {
 	}
 
 	hub := startAxonEnvWithArgs(t, "hub-box", t.TempDir(), "-hub")
-	if code, out := hub.callAs(t, node.Agent, "pc-helper", "j", "/exec", `{"command":"echo never"}`); code != 403 {
+	if code, out := hub.callAs(t, key.Agent, "pc-helper", "j", "/exec", `{"command":"echo never"}`); code != 403 {
 		t.Fatalf("the hub ran a command: %d %s", code, out)
 	}
 	b, err := os.ReadFile(trace)

@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 	"strings"
+
+	"github.com/atakang7/axon/v2/acp/home"
 )
 
 // PeerNode is a machine whose daemon can be reached, this one included.
@@ -32,16 +34,16 @@ func (m *Manager) isHere(name string) bool {
 	return strings.EqualFold(name, m.machine) || strings.EqualFold(name, "local")
 }
 
-// ResolvePeerClient returns an HTTPClient targeting machine if it refers to a
+// ResolvePeerClient returns an FleetClient targeting machine if it refers to a
 // remote peer, or (nil, false) if machine is empty or local.
-func (m *Manager) ResolvePeerClient(ctx context.Context, machine string) (*HTTPClient, bool) {
+func (m *Manager) ResolvePeerClient(ctx context.Context, machine string) (*home.FleetClient, bool) {
 	target := strings.TrimSpace(machine)
 	if target == "" || m.isHere(target) {
 		return nil, false
 	}
 	for _, p := range m.Peers(ctx) {
 		if !p.Local && strings.EqualFold(p.Name, target) && p.BaseURL != "" {
-			return &HTTPClient{BaseURL: p.BaseURL, HTTP: p.HTTP}, true
+			return &home.FleetClient{BaseURL: p.BaseURL, HTTP: p.HTTP}, true
 		}
 	}
 	return nil, false

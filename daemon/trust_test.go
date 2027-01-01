@@ -10,8 +10,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/atakang7/axon/v2/acp/home"
+	"github.com/atakang7/axon/v2/acp/key"
 	"github.com/atakang7/axon/v2/daemon/client"
-	"github.com/atakang7/axon/v2/daemon/control"
 	"github.com/atakang7/axon/v2/daemon/node"
 	"github.com/atakang7/axon/v2/daemon/policy"
 	"github.com/atakang7/axon/v2/daemon/trust"
@@ -78,11 +79,11 @@ func TestOnlyAKeyOpensTheDoor(t *testing.T) {
 	d := &Daemon{Name: "box", Keys: keysOf(t, "box")}
 	friend, stranger := keysOf(t, "friend"), keysOf(t, "stranger")
 	approve(t, d.Keys, friend)
-	voice, err := d.Keys.As(node.App, "voice")
+	voice, err := d.Keys.As(key.App, "voice")
 	if err != nil {
 		t.Fatal(err)
 	}
-	theirs, _ := stranger.As(node.App, "voice")
+	theirs, _ := stranger.As(key.App, "voice")
 	for name, c := range map[string]struct {
 		keys *trust.Keys
 		code int
@@ -169,7 +170,7 @@ func portOf(addr string) string { _, p, _ := net.SplitHostPort(addr); return p }
 func TestALetInMachineCannotReachAThirdThroughThisOne(t *testing.T) {
 	d := &Daemon{Name: "pc"}
 	h := d.messages("talk to its agents", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) }))
-	for _, road := range []string{control.ACPPath, "/v1/agents", "/v1/messages"} {
+	for _, road := range []string{home.ACPPath, "/v1/agents", "/v1/messages"} {
 		r := httptest.NewRequest(http.MethodGet, road+"?machine=third", nil)
 		r = r.WithContext(context.WithValue(r.Context(), callerKey{}, node.PeerIdentity{Machine: "lab"}))
 		w := httptest.NewRecorder()

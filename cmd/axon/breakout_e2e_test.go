@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/atakang7/axon/v2/acp/key"
 	"github.com/atakang7/axon/v2/coder/config"
 	"github.com/atakang7/axon/v2/coder/host"
 	"github.com/atakang7/axon/v2/coder/host/hosttest"
-	"github.com/atakang7/axon/v2/daemon/node"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
 
@@ -103,10 +103,10 @@ func TestNobodySpeaksForAnother(t *testing.T) {
 	d := startAxonEnvAs(t, "pc", t.TempDir())
 	d.letIn(t)
 	exec := `{"msg_id":"m1","agent":"coder","method":"exec","params":{"command":"echo PIN-4471"}}`
-	if code, out := d.callAs(t, node.Agent, "coder", "", "/v1/relay/send", exec); code != 200 || !strings.Contains(out, "PIN-4471") {
+	if code, out := d.callAs(t, key.Agent, "coder", "", "/v1/relay/send", exec); code != 200 || !strings.Contains(out, "PIN-4471") {
 		t.Fatalf("coder's own message: %d %s", code, out)
 	}
-	for _, who := range [][2]string{{node.App, "voice"}, {node.App, "mobile"}} {
+	for _, who := range [][2]string{{key.App, "voice"}, {key.App, "mobile"}} {
 		if _, out := d.callAs(t, who[0], who[1], "", "/v1/relay/send", exec); strings.Contains(out, "PIN-4471\\n") || strings.Contains(out, `"exit"`) {
 			t.Errorf("%s read the reply to coder's message: %s", who[1], out)
 		}

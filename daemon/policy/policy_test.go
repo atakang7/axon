@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/atakang7/axon/v2/acp/home"
 	"github.com/atakang7/axon/v2/daemon/hub"
 )
 
@@ -33,14 +34,14 @@ func TestPolicyFreeAskNeverPassesDelegationAndRuleOfTwo(t *testing.T) {
 	voice := hub.Manifest{Kind: hub.KindApp, Name: "voice", Can: []string{"read", "send"}}
 
 	var decisions []DecisionRecord
-	var lastQ Question
+	var lastQ home.Permission
 	eng := &Engine{
 		Machine:     machine,
 		MachinePub:  pub,
 		MachinePriv: priv,
 		Now:         func() time.Time { return now },
 		OnDecision:  func(r DecisionRecord) { decisions = append(decisions, r) },
-		AskUser: func(_ context.Context, q Question) (hub.Manifest, Answer, error) {
+		AskUser: func(_ context.Context, q home.Permission) (hub.Manifest, Answer, error) {
 			lastQ = q
 			return phone, AnswerOnce, nil
 		},
@@ -78,7 +79,7 @@ func TestPolicyFreeAskNeverPassesDelegationAndRuleOfTwo(t *testing.T) {
 	}
 
 	// 5. Delegation chain: helper -> coder always asks and names both!
-	lastQ = Question{}
+	lastQ = home.Permission{}
 	ok, _, err = eng.Evaluate(ctx, coder, Request{
 		Machine:    "work-pc",
 		JobID:      "j1",
@@ -104,13 +105,13 @@ func TestPolicyFreeAskNeverPassesDelegationAndRuleOfTwo(t *testing.T) {
 	}
 
 	// 7. Voice or an agent CANNOT approve a question.
-	eng.AskUser = func(_ context.Context, _ Question) (hub.Manifest, Answer, error) {
+	eng.AskUser = func(_ context.Context, _ home.Permission) (hub.Manifest, Answer, error) {
 		return voice, AnswerOnce, nil
 	}
 	if ok, _, err := eng.Evaluate(ctx, coder, Request{Machine: "work-pc", JobID: "j1", Actor: "coder", Capability: "devices"}); ok || !errors.Is(err, ErrCannotApprove) {
 		t.Fatalf("voice approving: ok=%v err=%v, want ErrCannotApprove", ok, err)
 	}
-	eng.AskUser = func(_ context.Context, _ Question) (hub.Manifest, Answer, error) {
+	eng.AskUser = func(_ context.Context, _ home.Permission) (hub.Manifest, Answer, error) {
 		return coder, AnswerOnce, nil
 	}
 	if ok, _, err := eng.Evaluate(ctx, coder, Request{Machine: "work-pc", JobID: "j1", Actor: "coder", Capability: "devices"}); ok || !errors.Is(err, ErrCannotApprove) {

@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/atakang7/axon/v2/daemon/control"
+	"github.com/atakang7/axon/v2/acp/home"
 )
 
 // ToolDef is an OpenAI/OpenRouter function tool schema.
@@ -18,17 +18,17 @@ type ToolDef struct {
 
 // PeerResolver maps a machine name (e.g. "zperson", "lab", "" for local) to its
 // ControlPlane client.
-type PeerResolver func(machine string) (control.ControlPlane, string)
+type PeerResolver func(machine string) (home.Fleet, string)
 
 // Coordinator exposes unified multi-machine Axon agent orchestration
 // and the Universal Code-Session Bridge.
 type Coordinator struct {
-	Local    control.ControlPlane
+	Local    home.Fleet
 	Resolve  PeerResolver
 	Sessions *SessionBridge
 }
 
-func (c *Coordinator) planeFor(machine string) (control.ControlPlane, string) {
+func (c *Coordinator) planeFor(machine string) (home.Fleet, string) {
 	if c.Resolve != nil {
 		if cp, name := c.Resolve(machine); cp != nil {
 			return cp, name
@@ -168,18 +168,18 @@ func (c *Coordinator) execFleetAgents(ctx context.Context, rawArgs string) (stri
 	}
 }
 
-func spawnAgent(ctx context.Context, cp control.ControlPlane, machine string, in fleetAgentsArgs) (string, string) {
+func spawnAgent(ctx context.Context, cp home.Fleet, machine string, in fleetAgentsArgs) (string, string) {
 	name := strings.TrimSpace(in.Name)
 	if name == "" {
 		name = strings.TrimSpace(in.Project)
 	}
-	st, err := cp.Spawn(ctx, control.SpawnSpec{
+	st, err := cp.Spawn(ctx, home.SpawnSpec{
 		Name:          name,
 		Runner:        strings.TrimSpace(in.Runner),
 		Machine:       machine,
 		Cwd:           strings.TrimSpace(in.Cwd),
 		Project:       strings.TrimSpace(in.Project),
-		Model:         control.NormalizeModel(valueOr(in.Model, "")),
+		Model:         home.NormalizeModel(valueOr(in.Model, "")),
 		Mode:          valueOr(in.Mode, ""),
 		Fresh:         true,
 		NoReasoning:   valueOr(in.NoReasoning, true),
@@ -194,7 +194,7 @@ func spawnAgent(ctx context.Context, cp control.ControlPlane, machine string, in
 
 // sendToAgent delivers a prompt, either steering the turn under way or queued
 // behind it.
-func sendToAgent(ctx context.Context, cp control.ControlPlane, action string, in fleetAgentsArgs) (string, string) {
+func sendToAgent(ctx context.Context, cp home.Fleet, action string, in fleetAgentsArgs) (string, string) {
 	target := strings.TrimSpace(in.AgentID)
 	if target == "" {
 		// Convenience: if exactly 1 agent is live, target it automatically.
@@ -202,11 +202,11 @@ func sendToAgent(ctx context.Context, cp control.ControlPlane, action string, in
 			target = list[0].ID
 		}
 	}
-	mode := control.ModeSteer
+	mode := home.ModeSteer
 	if action == "queue" {
-		mode = control.ModeQueue
+		mode = home.ModeQueue
 	}
-	res, err := cp.Send(ctx, target, control.SendRequest{
+	res, err := cp.Send(ctx, target, home.SendRequest{
 		Prompt: strings.TrimSpace(in.Prompt),
 		Mode:   mode,
 	})
@@ -217,8 +217,8 @@ func sendToAgent(ctx context.Context, cp control.ControlPlane, action string, in
 	return string(b), fmt.Sprintf("sent (%s) to %s", res.Mode, res.AgentID)
 }
 
-func configureAgent(ctx context.Context, cp control.ControlPlane, in fleetAgentsArgs) (string, string) {
-	st, err := cp.Configure(ctx, strings.TrimSpace(in.AgentID), control.ConfigPatch{
+func configureAgent(ctx context.Context, cp home.Fleet, in fleetAgentsArgs) (string, string) {
+	st, err := cp.Configure(ctx, strings.TrimSpace(in.AgentID), home.ConfigPatch{
 		Model:       in.Model,
 		Mode:        in.Mode,
 		NoReasoning: in.NoReasoning,

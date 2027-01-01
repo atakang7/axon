@@ -13,8 +13,8 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/acp"
+	"github.com/atakang7/axon/v2/acp/home"
 	"github.com/atakang7/axon/v2/coder/host/hosttest"
-	"github.com/atakang7/axon/v2/daemon/relay"
 )
 
 // One rule book holds for an agent in any window: never is refused without a
@@ -114,7 +114,7 @@ func openQuestions(t *testing.T, url string) (ids []string) {
 		t.Fatalf("questions: %v %v", res, err)
 	}
 	defer res.Body.Close()
-	var open []relay.Event
+	var open []home.Event
 	if err := json.NewDecoder(res.Body).Decode(&open); err != nil {
 		t.Fatal(err)
 	}

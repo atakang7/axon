@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/atakang7/axon/v2/acp/home"
 )
 
 type queuedPrompt struct {
@@ -27,7 +29,7 @@ func (q queuedPrompt) words() string {
 
 type managedWorker struct {
 	mu      sync.Mutex
-	state   AgentState
+	state   home.AgentState
 	handle  WorkerHandle
 	ctx     context.Context
 	cancel  context.CancelFunc
@@ -84,8 +86,8 @@ func (w *managedWorker) nextTurn() (next queuedPrompt, turnCtx context.Context, 
 		if len(w.queue) > 0 {
 			break
 		}
-		if w.state.Status != StatusIdle && w.state.Status != StatusError {
-			w.state.Status = StatusIdle
+		if w.state.Status != home.StatusIdle && w.state.Status != home.StatusError {
+			w.state.Status = home.StatusIdle
 			w.state.CurrentStep = ""
 			w.state.CurrentTool = ""
 			w.state.UpdatedAt = time.Now()
@@ -102,7 +104,7 @@ func (w *managedWorker) nextTurn() (next queuedPrompt, turnCtx context.Context, 
 	w.queue = w.queue[1:]
 	next.tries++
 	w.now = &next
-	w.state.Status = StatusWorking
+	w.state.Status = home.StatusWorking
 	w.state.Turn++
 	w.state.CurrentStep = "thinking"
 	w.state.CurrentTool = ""
@@ -115,20 +117,20 @@ func (w *managedWorker) nextTurn() (next queuedPrompt, turnCtx context.Context, 
 
 func (m *Manager) runTurn(w *managedWorker, ctx context.Context, prompt string) {
 	agentID, _ := w.identity()
-	m.emit(FleetEvent{Kind: EventTurnStarted, AgentID: agentID, Summary: clipText(prompt, 120)})
+	m.emit(home.FleetEvent{Kind: home.EventTurnStarted, AgentID: agentID, Summary: clipText(prompt, 120)})
 
 	reply, err := w.handle.Step(ctx, prompt, func(toolName string) { m.reportTool(w, agentID, toolName) })
 
 	state, done := w.endTurnWith(reply, err)
 	if !done {
 		m.persist()
-		if state.Status == StatusError {
-			m.emit(FleetEvent{Kind: EventAgentError, AgentID: agentID, Summary: clipText(err.Error(), 200)})
+		if state.Status == home.StatusError {
+			m.emit(home.FleetEvent{Kind: home.EventAgentError, AgentID: agentID, Summary: clipText(err.Error(), 200)})
 		}
 		return
 	}
 	m.persist()
-	m.emit(FleetEvent{Kind: EventTurnDone, AgentID: agentID, Summary: clipText(reply, 240), Detail: state.Name})
+	m.emit(home.FleetEvent{Kind: home.EventTurnDone, AgentID: agentID, Summary: clipText(reply, 240), Detail: state.Name})
 }
 
 // Announce broadcasts a timer or daemon notice to all ACP event subscribers.
@@ -136,7 +138,7 @@ func (m *Manager) Announce(summary string) {
 	if strings.TrimSpace(summary) == "" {
 		return
 	}
-	m.emit(FleetEvent{Kind: EventTimerDone, Summary: summary})
+	m.emit(home.FleetEvent{Kind: home.EventTimerDone, Summary: summary})
 }
 
 func (w *managedWorker) identity() (agentID string, workerCtx context.Context) {
@@ -157,16 +159,16 @@ func (m *Manager) reportTool(w *managedWorker, agentID, toolName string) {
 	w.state.UpdatedAt = time.Now()
 	w.mu.Unlock()
 	if toolName != "" {
-		m.emit(FleetEvent{Kind: EventToolStarted, AgentID: agentID, Summary: toolName})
+		m.emit(home.FleetEvent{Kind: home.EventToolStarted, AgentID: agentID, Summary: toolName})
 	} else {
-		m.emit(FleetEvent{Kind: EventToolFinished, AgentID: agentID})
+		m.emit(home.FleetEvent{Kind: home.EventToolFinished, AgentID: agentID})
 	}
 }
 
 // endTurnWith records how the turn ended and returns a snapshot of the state.
 // done is true when it produced a reply; otherwise it was stopped,
 // interrupted, or failed.
-func (w *managedWorker) endTurnWith(reply string, err error) (state AgentState, done bool) {
+func (w *managedWorker) endTurnWith(reply string, err error) (state home.AgentState, done bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.endTurn()
@@ -182,17 +184,17 @@ func (w *managedWorker) endTurnWith(reply string, err error) (state AgentState, 
 	w.state.UpdatedAt = time.Now()
 	switch {
 	case w.stopped || w.ctx.Err() != nil:
-		w.state.Status = StatusStopped
+		w.state.Status = home.StatusStopped
 	case errors.Is(err, context.Canceled):
 		// Interrupted cleanly (either by Interrupt or by a steer Send).
-		w.state.Status = StatusIdle
+		w.state.Status = home.StatusIdle
 	case err != nil:
-		w.state.Status = StatusError
+		w.state.Status = home.StatusError
 		w.state.LastError = err.Error()
 	default:
 		w.state.LastSummary = clipText(reply, 240)
 		w.state.LastReply = clipReply(reply)
-		w.state.Status = StatusIdle
+		w.state.Status = home.StatusIdle
 		done = true
 	}
 	return w.state, done
@@ -221,7 +223,7 @@ func (m *Manager) ensureHydrated(ctx context.Context, w *managedWorker) error {
 	if m.factory == nil {
 		return errors.New("control: no worker factory configured to resume session")
 	}
-	spec := SpawnSpec{
+	spec := home.SpawnSpec{
 		Name:         st.Name,
 		Runner:       st.Runner,
 		Machine:      st.Machine,

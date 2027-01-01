@@ -58,9 +58,9 @@ Messages go up as ACP and tools go down as MCP. There is no third way.
 One at a time. Axon works after each, and the old way goes in the same move.
 `parts_test.go` tightens with every one.
 
-- [ ] **1. The contract is whole.** Keys, machines, agents, questions, rules, members
+- [x] **1. The contract is whole.** Keys, machines, agents, questions, rules, members
   and events have their messages and one client in `acp/`.
-- [ ] **2. Mobile and Desktop** use only the contract.
+- [x] **2. Mobile and Desktop** use only the contract.
 - [ ] **3. Terminal** uses only the contract. Models, settings and sessions come from
   the agent, over ACP.
 - [ ] **4. Voice** is ears and a mouth. Its brain is an agent in its own process.
@@ -84,3 +84,8 @@ One at a time. Axon works after each, and the old way goes in the same move.
 
 ## Learned
 
+- **1.** The daemon had no door for members or joining, which is why two apps opened
+  the Hub's files. Every app call now takes a machine's name or address, and the
+  app's own daemon carries it there.
+- **2.** Mobile needed nothing but a page, a login and a pass-through. Its member check
+  was a second copy of the daemon's, so it went.

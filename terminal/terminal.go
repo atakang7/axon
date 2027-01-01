@@ -9,11 +9,11 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/atakang7/axon/v2/acp/home"
 	"github.com/atakang7/axon/v2/coder/browser"
 	"github.com/atakang7/axon/v2/coder/config"
 	"github.com/atakang7/axon/v2/coder/host"
 	envcli "github.com/atakang7/axon/v2/daemon/cli"
-	"github.com/atakang7/axon/v2/daemon/client"
 	"github.com/atakang7/axon/v2/internal/fresh"
 	axon "github.com/atakang7/axon/v2/runtime"
 	"github.com/atakang7/axon/v2/terminal/ui"
@@ -33,7 +33,7 @@ const resumeEnv = "AXON_RESUME_SESSION"
 
 // openAgent asks this machine's daemon for an agent; a variable so a test can
 // bring its own.
-var openAgent = func(ctx context.Context, _ host.Launch, ask client.WindowAsk) (io.ReadWriteCloser, error) {
+var openAgent = func(ctx context.Context, _ host.Launch, ask home.LineAsk) (io.ReadWriteCloser, error) {
 	return envcli.Window(ctx, ask)
 }
 
@@ -58,7 +58,7 @@ func Run(l host.Launch, args []string, updates Updates) error {
 
 	bridge := &ui.Bridge{}
 	// A person is watching, and Ctrl-C ends a turn that has lost its way.
-	ask := client.WindowAsk{Dir: cwd, Args: append([]string{"-watched"}, args...), Env: os.Environ()}
+	ask := home.LineAsk{Dir: cwd, Args: append([]string{"-watched"}, args...), Env: os.Environ()}
 	agent := &remote{ctx: ctx, bridge: bridge, cwd: cwd,
 		dial: func(ctx context.Context) (io.ReadWriteCloser, error) { return openAgent(ctx, l, ask) }}
 	if err := openRemote(agent, resume, l.Given()); err != nil {

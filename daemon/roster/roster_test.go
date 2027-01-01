@@ -7,11 +7,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/atakang7/axon/v2/acp/home"
 )
 
 func TestLocalAgentsAreFoundAndReached(t *testing.T) {
 	store := &LocalStore{Dir: t.TempDir(), Machine: "pc", PIDAlive: func(int) bool { return true }}
-	card, _ := json.Marshal(AgentCard{PID: 1234, Name: "axon", Topic: "refactor voice", State: "idle"})
+	card, _ := json.Marshal(home.Card{PID: 1234, Name: "axon", Topic: "refactor voice", State: "idle"})
 	if err := WriteAtomic(filepath.Join(store.AgentsDir(), "1234.json"), card); err != nil {
 		t.Fatal(err)
 	}

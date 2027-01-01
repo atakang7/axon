@@ -6,13 +6,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/atakang7/axon/v2/acp/home"
 	"github.com/atakang7/axon/v2/daemon/control"
 	"github.com/atakang7/axon/v2/voice/tools"
 )
 
 // The brain must hear the real reason a start failed, so it can say so.
 func TestFailedStartReachesTheBrain(t *testing.T) {
-	mgr := control.NewManager("pc", func(context.Context, control.SpawnSpec, string) (control.WorkerHandle, error) {
+	mgr := control.NewManager("pc", func(context.Context, home.SpawnSpec, string) (control.WorkerHandle, error) {
 		return nil, errors.New("disk full")
 	})
 	defer mgr.Stop(context.Background(), "all")

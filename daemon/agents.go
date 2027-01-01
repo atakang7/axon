@@ -13,7 +13,8 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/acp"
-	"github.com/atakang7/axon/v2/daemon/node"
+	"github.com/atakang7/axon/v2/acp/home"
+	"github.com/atakang7/axon/v2/acp/key"
 	"github.com/atakang7/axon/v2/daemon/roster"
 	"github.com/atakang7/axon/v2/daemon/state"
 	"github.com/atakang7/axon/v2/internal/datadir"
@@ -37,7 +38,7 @@ func (d *Daemon) voiceStore() *roster.LocalStore {
 // the machine they are on, and the others ask that one.
 func (d *Daemon) own(w http.ResponseWriter, r *http.Request) bool {
 	who := caller(r.Context())
-	if who.Local && (who.Kind == node.Agent || owner(who)) {
+	if who.Local && (who.Kind == key.Agent || owner(who)) {
 		return true
 	}
 	http.Error(w, "only an agent on "+d.Name+" says here what it is doing", http.StatusForbidden)
@@ -48,7 +49,7 @@ func (d *Daemon) handleAgentRegister(w http.ResponseWriter, r *http.Request) {
 	if !d.own(w, r) {
 		return
 	}
-	var card roster.AgentCard
+	var card home.Card
 	if err := json.NewDecoder(r.Body).Decode(&card); err != nil {
 		http.Error(w, "invalid agent telemetry JSON", http.StatusBadRequest)
 		return
@@ -80,7 +81,7 @@ func (d *Daemon) handleAgentRegister(w http.ResponseWriter, r *http.Request) {
 
 	d.mu.Lock()
 	if d.agents == nil {
-		d.agents = map[string]roster.AgentCard{}
+		d.agents = map[string]home.Card{}
 	}
 	prev, hadPrev := d.agents[card.ID]
 	d.agents[card.ID] = card
@@ -194,9 +195,9 @@ func (d *Daemon) handleStateReport(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, recorded)
 }
 
-func (d *Daemon) mergedAgents(r *http.Request) []roster.AgentCard {
+func (d *Daemon) mergedAgents(r *http.Request) []home.Card {
 	now := time.Now()
-	merged := map[string]roster.AgentCard{}
+	merged := map[string]home.Card{}
 
 	// 1. File-backed local cards (fallback when agent started without daemon).
 	if cards, err := d.voiceStore().List(r.Context()); err == nil {
@@ -237,10 +238,10 @@ func (d *Daemon) mergedAgents(r *http.Request) []roster.AgentCard {
 		}
 		_ = door.Close()
 		id := fmt.Sprintf("%s:%d", d.Name, pid)
-		merged[id] = roster.AgentCard{ID: id, PID: pid, Name: "axon", Machine: d.Name, State: "idle", UpdatedAt: now}
+		merged[id] = home.Card{ID: id, PID: pid, Name: "axon", Machine: d.Name, State: "idle", UpdatedAt: now}
 	}
 
-	out := make([]roster.AgentCard, 0, len(merged))
+	out := make([]home.Card, 0, len(merged))
 	for _, c := range merged {
 		out = append(out, c)
 	}

@@ -8,8 +8,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/atakang7/axon/v2/acp/home"
+	"github.com/atakang7/axon/v2/acp/key"
 	"github.com/atakang7/axon/v2/daemon/client"
-	"github.com/atakang7/axon/v2/daemon/node"
 	"github.com/atakang7/axon/v2/daemon/state"
 	"github.com/atakang7/axon/v2/daemon/trust"
 	"github.com/atakang7/axon/v2/internal/records"
@@ -36,7 +37,7 @@ func TestTheDaemonCarriesItsAgentsCalls(t *testing.T) {
 	approve(t, nearKeys, farKeys)
 	approve(t, farKeys, nearKeys)
 
-	agent, err := nearKeys.As(node.Agent, "shop")
+	agent, err := nearKeys.As(key.Agent, "shop")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +69,7 @@ func TestTheDaemonCarriesItsAgentsCalls(t *testing.T) {
 	}
 	for who, keys := range map[string]*trust.Keys{"another machine": farKeys, "an agent, to a stranger": agent} {
 		req, _ := http.NewRequest(http.MethodPost, trust.URL(nearAddr)+"/exec", strings.NewReader(`{"command":"echo x"}`))
-		req.Header.Set(client.MachineHeader, map[bool]string{true: farAddr, false: "127.0.0.1:2"}[keys == farKeys])
+		req.Header.Set(home.MachineHeader, map[bool]string{true: farAddr, false: "127.0.0.1:2"}[keys == farKeys])
 		resp, err := keys.Client(0).Do(req)
 		if err != nil {
 			t.Fatal(err)

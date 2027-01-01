@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/acp"
+	"github.com/atakang7/axon/v2/acp/home"
 	"github.com/atakang7/axon/v2/daemon/client"
 	"github.com/atakang7/axon/v2/internal/records"
 )
@@ -24,7 +25,7 @@ func (d *Daemon) handleWindow(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "only this machine's own windows open agents here", http.StatusForbidden)
 		return
 	}
-	var ask client.WindowAsk
+	var ask home.LineAsk
 	if err := json.NewDecoder(r.Body).Decode(&ask); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -58,7 +59,7 @@ func takeLine(w http.ResponseWriter) (io.ReadWriteCloser, error) {
 	if err != nil {
 		return nil, err
 	}
-	_, err = io.WriteString(conn, "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: "+client.WindowProtocol+"\r\n\r\n")
+	_, err = io.WriteString(conn, "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: "+home.LineProtocol+"\r\n\r\n")
 	return struct {
 		io.Reader
 		io.Writer

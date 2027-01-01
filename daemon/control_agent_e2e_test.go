@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/atakang7/axon/v2/acp/home"
 	"github.com/atakang7/axon/v2/daemon/control"
 	"github.com/atakang7/axon/v2/internal/netx"
 	axon "github.com/atakang7/axon/v2/runtime"
@@ -57,7 +58,7 @@ func (h *realAgentHandle) Interrupt() bool {
 	return h.agent.Interrupt() || c != nil
 }
 
-func (h *realAgentHandle) Configure(patch control.ConfigPatch) error {
+func (h *realAgentHandle) Configure(patch home.ConfigPatch) error {
 	if patch.ContextLimit != nil {
 		h.agent.SetContextLimit(*patch.ContextLimit)
 	}
@@ -155,7 +156,7 @@ func TestE2E_RealAxonAgentThroughControlPlaneAndEnvDaemon(t *testing.T) {
 	models := map[string]*e2eScriptedModel{}
 	var mMu sync.Mutex
 
-	mgr := control.NewManager("zperson", func(_ context.Context, spec control.SpawnSpec, sessionID string) (control.WorkerHandle, error) {
+	mgr := control.NewManager("zperson", func(_ context.Context, spec home.SpawnSpec, sessionID string) (control.WorkerHandle, error) {
 		sm := &e2eScriptedModel{slowStep: true}
 		mMu.Lock()
 		models[sessionID] = sm
@@ -183,7 +184,7 @@ func TestE2E_RealAxonAgentThroughControlPlaneAndEnvDaemon(t *testing.T) {
 	defer mgr.Stop(context.Background(), "all")
 
 	daemon := &Daemon{Keys: keysOf(t, "zperson"), Name: "zperson", Folder: wsDir, Control: mgr}
-	cp := &control.HTTPClient{
+	cp := &home.FleetClient{
 		BaseURL: "http://127.0.0.1:19336",
 		HTTP:    netx.NewClient(netx.Options{Transport: envHandlerRT{t, daemon}}),
 	}
@@ -196,7 +197,7 @@ func TestE2E_RealAxonAgentThroughControlPlaneAndEnvDaemon(t *testing.T) {
 	}
 
 	// 1. Spawn a real Axon agent on a slow task.
-	st, err := cp.Spawn(ctx, control.SpawnSpec{
+	st, err := cp.Spawn(ctx, home.SpawnSpec{
 		Name:          "real-worker",
 		Cwd:           wsDir,
 		Fresh:         true,
@@ -212,7 +213,7 @@ func TestE2E_RealAxonAgentThroughControlPlaneAndEnvDaemon(t *testing.T) {
 	for {
 		select {
 		case ev := <-events:
-			if ev.Kind == control.EventTurnStarted && ev.AgentID == st.ID {
+			if ev.Kind == home.EventTurnStarted && ev.AgentID == st.ID {
 				goto steerNow
 			}
 		case <-deadline:
@@ -222,9 +223,9 @@ func TestE2E_RealAxonAgentThroughControlPlaneAndEnvDaemon(t *testing.T) {
 
 steerNow:
 	// 2. Mid-flight STEER interrupts the slow real Agent and executes real write_file -> read_file!
-	res, err := cp.Send(ctx, st.ID, control.SendRequest{
+	res, err := cp.Send(ctx, st.ID, home.SendRequest{
 		Prompt: "create hello.txt and verify it",
-		Mode:   control.ModeSteer,
+		Mode:   home.ModeSteer,
 	})
 	if err != nil || !res.Interrupted {
 		t.Fatalf("Send steer = (%+v, %v), want Interrupted=true", res, err)
@@ -232,11 +233,11 @@ steerNow:
 
 	// 3. Wait for real multi-tool turn_done and verify hello.txt was actually written to disk!
 	deadline = time.After(5 * time.Second)
-	var doneEv control.FleetEvent
+	var doneEv home.FleetEvent
 	for {
 		select {
 		case ev := <-events:
-			if ev.Kind == control.EventTurnDone && ev.AgentID == st.ID {
+			if ev.Kind == home.EventTurnDone && ev.AgentID == st.ID {
 				doneEv = ev
 				goto checkDisk
 			}

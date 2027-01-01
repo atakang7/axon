@@ -5,17 +5,19 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/atakang7/axon/v2/acp/key"
 )
 
 func TestMachineKeysMutualTLSAndInstantRevocation(t *testing.T) {
 	dirA, dirB, dirC := t.TempDir(), t.TempDir(), t.TempDir()
 
 	// 1. Each machine creates and seals its own private key, and reloads it.
-	idA, err := LoadOrCreate(dirA, "machine-a")
+	idA, err := key.LoadOrCreate(dirA, "machine-a")
 	if err != nil {
 		t.Fatal(err)
 	}
-	idA2, err := LoadOrCreate(dirA, "machine-a")
+	idA2, err := key.LoadOrCreate(dirA, "machine-a")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -23,7 +25,7 @@ func TestMachineKeysMutualTLSAndInstantRevocation(t *testing.T) {
 		t.Fatalf("reloaded key fingerprint changed: %s vs %s", idA.Fingerprint(), idA2.Fingerprint())
 	}
 
-	idB, err := LoadOrCreate(dirB, "machine-b")
+	idB, err := key.LoadOrCreate(dirB, "machine-b")
 	if err != nil {
 		t.Fatal(err)
 	}

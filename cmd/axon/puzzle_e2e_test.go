@@ -18,8 +18,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/atakang7/axon/v2/acp/key"
 	"github.com/atakang7/axon/v2/coder/host/hosttest"
-	"github.com/atakang7/axon/v2/daemon/node"
+	"github.com/atakang7/axon/v2/mobile"
 )
 
 func runAxonCLI(t *testing.T, args ...string) (string, error) {
@@ -225,17 +226,17 @@ func TestPiece20MobileThroughRealAxonBinary(t *testing.T) {
 
 	addr := freeAddr(t)
 	self, _ := os.Executable()
-	cmd := exec.Command(self, "mobile", "-listen", addr, "-hub-dir", t.TempDir(), "-daemon", d.url)
-	cmd.Env = append(os.Environ(), "AXON_TEST_PIDS="+t.TempDir(), "AXON_MOBILE_TOKEN=")
+	cmd := exec.Command(self, "mobile", "-listen", addr)
+	cmd.Env = append(os.Environ(), "AXON_TEST_PIDS="+t.TempDir(), "AXON_MOBILE_TOKEN=", "AXON_ENV_LISTEN="+strings.TrimPrefix(d.url, "https://"))
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
 
-	key := ""
+	login := ""
 	phone := func(method, path, body string) (int, string) {
 		req, _ := http.NewRequest(method, "http://"+addr+path, strings.NewReader(body))
-		req.Header.Set("Authorization", "Bearer "+key)
+		req.Header.Set("Authorization", "Bearer "+login)
 		res, err := http.DefaultClient.Do(req)
 		if err != nil {
 			return 0, err.Error()
@@ -258,22 +259,22 @@ func TestPiece20MobileThroughRealAxonBinary(t *testing.T) {
 			t.Fatalf("%s answered %d without the key", p, code)
 		}
 	}
-	b, err := os.ReadFile(mobileKeyFile())
+	b, err := os.ReadFile(mobile.KeyFile())
 	if err != nil {
 		t.Fatal(err)
 	}
-	key = strings.TrimSpace(string(b))
+	login = strings.TrimSpace(string(b))
 
 	if code, out := phone("POST", "/v1/acp", `{"jsonrpc":"2.0","id":1,"method":"session/list","params":{}}`); code != 200 {
 		t.Fatalf("listing agents: %d %s", code, out)
 	}
-	if code, out := phone("GET", "/v1/hub/members", ""); code != 200 || !strings.Contains(out, "mobile") {
+	if code, out := phone("GET", "/v1/hub/members", ""); code != 200 || strings.TrimSpace(out) != "[]" {
 		t.Fatalf("listing members: %d %s", code, out)
 	}
 
 	done := make(chan string, 1)
 	go func() {
-		_, out := d.callAs(t, node.Agent, "coder", "job", "/exec", `{"command":"echo from-the-phone"}`)
+		_, out := d.callAs(t, key.Agent, "coder", "job", "/exec", `{"command":"echo from-the-phone"}`)
 		done <- out
 	}()
 	var open []struct {
@@ -296,7 +297,7 @@ func TestPiece20MobileThroughRealAxonBinary(t *testing.T) {
 	if code, out := phone("POST", "/v1/rules", `{"door":"outside","rule":"never"}`); code != 200 {
 		t.Fatalf("changing a rule: %d %s", code, out)
 	}
-	if code, _ := d.callAs(t, node.Agent, "coder", "job-2", "/exec", `{"command":"echo no"}`); code != 403 {
+	if code, _ := d.callAs(t, key.Agent, "coder", "job-2", "/exec", `{"command":"echo no"}`); code != 403 {
 		t.Fatalf("the phone said never, the machine answered %d", code)
 	}
 }

@@ -7,10 +7,10 @@ import (
 	"os"
 	"testing"
 
+	"github.com/atakang7/axon/v2/acp/home"
 	"github.com/atakang7/axon/v2/coder/host"
 	"github.com/atakang7/axon/v2/coder/host/hosttest"
 	"github.com/atakang7/axon/v2/coder/serve"
-	"github.com/atakang7/axon/v2/daemon/client"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
 
@@ -18,7 +18,7 @@ import (
 func TestMain(m *testing.M) {
 	host.Announce = func(string) func(axon.Activity) { return nil }
 	// The agent, without a daemon to start it.
-	openAgent = func(_ context.Context, l host.Launch, _ client.WindowAsk) (io.ReadWriteCloser, error) {
+	openAgent = func(_ context.Context, l host.Launch, _ home.LineAsk) (io.ReadWriteCloser, error) {
 		srv := serve.New(context.Background(), l)
 		here, there := net.Pipe()
 		go func() {

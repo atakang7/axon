@@ -18,7 +18,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/atakang7/axon/v2/daemon/client"
+	"github.com/atakang7/axon/v2/acp/home"
 	"github.com/atakang7/axon/v2/daemon/roster"
 	"github.com/atakang7/axon/v2/daemon/state"
 	"github.com/atakang7/axon/v2/daemon/trust"
@@ -57,7 +57,7 @@ func Announce(keys *trust.Keys) func(axon.Activity) {
 	p := &publisher{
 		machine:   host,
 		id:        fmt.Sprintf("%s:%d", host, os.Getpid()),
-		daemonURL: trust.URL(client.LocalAddr()),
+		daemonURL: trust.URL(home.Addr()),
 		voiceDir:  datadir.Voice(),
 		http:      keys.Client(1500 * time.Millisecond),
 		notify:    make(chan struct{}, 1),
@@ -122,7 +122,7 @@ func (p *publisher) run(ctx context.Context) {
 	}
 }
 
-func (p *publisher) card() roster.AgentCard {
+func (p *publisher) card() home.Card {
 	p.mu.Lock()
 	a, startedAt := p.latest, p.startedAt
 	p.mu.Unlock()
@@ -147,7 +147,7 @@ func (p *publisher) card() roster.AgentCard {
 	if st == "working" && step == "" {
 		step = "thinking"
 	}
-	return roster.AgentCard{
+	return home.Card{
 		// WHO
 		ID:        p.id,
 		PID:       os.Getpid(),
@@ -245,7 +245,7 @@ func Report(ctx context.Context, daemonURL string, httpClient *http.Client, row 
 	}
 }
 
-func (p *publisher) publish(ctx context.Context, card roster.AgentCard) {
+func (p *publisher) publish(ctx context.Context, card home.Card) {
 	data, err := json.Marshal(card)
 	if err != nil {
 		return

@@ -19,7 +19,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/atakang7/axon/v2/daemon/trust"
+	"github.com/atakang7/axon/v2/acp/key"
 	"github.com/atakang7/axon/v2/internal/atomicfile"
 )
 
@@ -46,7 +46,7 @@ type Backup struct {
 // machine, app, and agent in the fleet.
 type Hub struct {
 	dir          string
-	id           *trust.Identity
+	id           *key.Identity
 	mu           sync.Mutex
 	seq          int
 	bootstrapped bool
@@ -61,7 +61,7 @@ func Open(dir, name string) (*Hub, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	id, err := trust.LoadOrCreate(dir, name)
+	id, err := key.LoadOrCreate(dir, name)
 	if err != nil {
 		return nil, err
 	}
@@ -359,8 +359,8 @@ func RestoreFromBackup(dir string, raw []byte) (*Hub, error) {
 	}
 	priv := ed25519.PrivateKey(b.HubPriv)
 	pub := priv.Public().(ed25519.PublicKey)
-	id := &trust.Identity{Name: b.HubName, Priv: priv, Pub: pub}
-	if err := trust.Save(dir, id); err != nil {
+	id := &key.Identity{Name: b.HubName, Priv: priv, Pub: pub}
+	if err := key.Save(dir, id); err != nil {
 		return nil, err
 	}
 	h := &Hub{

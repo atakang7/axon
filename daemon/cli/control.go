@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/atakang7/axon/v2/acp/home"
 	"github.com/atakang7/axon/v2/daemon/client"
 	"github.com/atakang7/axon/v2/daemon/control"
 	"github.com/atakang7/axon/v2/daemon/runner"
@@ -31,7 +32,7 @@ func newEnvControl(opts envFlags, keys *trust.Keys, workers control.WorkerFactor
 		}
 	}
 	mgr.SetProjectDir(func(project string) string {
-		if dir := runner.WorkDir(opts.folder, control.SpawnSpec{Project: project}); dir != opts.folder {
+		if dir := runner.WorkDir(opts.folder, home.SpawnSpec{Project: project}); dir != opts.folder {
 			return dir
 		}
 		return ""
@@ -80,7 +81,7 @@ func workingAgents(mgr *control.Manager) int {
 	list, _ := mgr.List(context.Background())
 	n := 0
 	for _, a := range list {
-		if a.Status == control.StatusWorking {
+		if a.Status == home.StatusWorking {
 			n++
 		}
 	}

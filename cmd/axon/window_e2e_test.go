@@ -11,20 +11,21 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/acp"
+	"github.com/atakang7/axon/v2/acp/home"
+	"github.com/atakang7/axon/v2/acp/key"
 	"github.com/atakang7/axon/v2/coder/host/hosttest"
 	envcli "github.com/atakang7/axon/v2/daemon/cli"
 	"github.com/atakang7/axon/v2/daemon/client"
-	"github.com/atakang7/axon/v2/daemon/node"
 	"github.com/atakang7/axon/v2/voice/tools"
 )
 
 // windowHere opens a window on this machine's daemon; heard is all it was told.
 func windowHere(t *testing.T, dir, pids string) (a *acp.Agent, heard func() string) {
 	t.Helper()
-	return windowOn(t, client.WindowAsk{Dir: dir, Args: []string{"-watched"}, Env: append(os.Environ(), "AXON_TEST_PIDS="+pids)})
+	return windowOn(t, home.LineAsk{Dir: dir, Args: []string{"-watched"}, Env: append(os.Environ(), "AXON_TEST_PIDS="+pids)})
 }
 
-func windowOn(t *testing.T, ask client.WindowAsk) (a *acp.Agent, heard func() string) {
+func windowOn(t *testing.T, ask home.LineAsk) (a *acp.Agent, heard func() string) {
 	t.Helper()
 	ctx := context.Background()
 	rw, err := envcli.Window(ctx, ask)
@@ -115,7 +116,7 @@ func TestOtherWindowsReachARunningAgentThroughTheDaemon(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	voice := tools.NewSessionBridge(d.url, client.As(node.App, "voice").Client(0))
+	voice := tools.NewSessionBridge(d.url, client.As(key.App, "voice").Client(0))
 	pid, id := 0, ""
 	for pid == 0 {
 		if ctx.Err() != nil {
@@ -133,7 +134,7 @@ func TestOtherWindowsReachARunningAgentThroughTheDaemon(t *testing.T) {
 		t.Fatalf("Voice heard %q, %v", said, err)
 	}
 
-	second, heard := windowOn(t, client.WindowAsk{PID: pid})
+	second, heard := windowOn(t, home.LineAsk{PID: pid})
 	defer second.Hangup()
 	if err := second.Call(ctx, acp.MethodLoad, acp.Open{SessionID: opened.SessionID, Cwd: e.Work, MCPServers: []acp.MCPServer{}}, nil); err != nil {
 		t.Fatal(err)
@@ -144,7 +145,7 @@ func TestOtherWindowsReachARunningAgentThroughTheDaemon(t *testing.T) {
 	if !strings.Contains(heard(), "here I am") {
 		t.Fatalf("the second window heard %q", heard())
 	}
-	if _, err := envcli.Window(ctx, client.WindowAsk{PID: 1 << 30}); err == nil {
+	if _, err := envcli.Window(ctx, home.LineAsk{PID: 1 << 30}); err == nil {
 		t.Fatal("a window joined an agent that is not there")
 	}
 }

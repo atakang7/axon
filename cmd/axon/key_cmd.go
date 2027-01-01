@@ -5,7 +5,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/atakang7/axon/v2/daemon/client"
+	"github.com/atakang7/axon/v2/acp/home"
+	"github.com/atakang7/axon/v2/acp/key"
 	"github.com/atakang7/axon/v2/daemon/trust"
 )
 
@@ -22,11 +23,11 @@ func keyCmd(args []string) error {
 		verb, args = args[0], args[1:]
 	}
 	fs := flag.NewFlagSet("key", flag.ContinueOnError)
-	dir := fs.String("dir", trust.Dir(), "key folder")
+	dir := fs.String("dir", key.Dir(), "key folder")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	keys, err := trust.Open(*dir, client.MachineName())
+	keys, err := trust.Open(*dir, home.MachineName())
 	if err != nil {
 		return err
 	}
@@ -55,7 +56,7 @@ func keyCmd(args []string) error {
 			fmt.Printf("approved      %s  %s\n", p.Name, p.Fingerprint)
 		}
 		for _, w := range keys.Waiting.All() {
-			fmt.Printf("waiting       %s  %s  from %s: axon key approve %s\n", w.Name, trust.FingerprintOf(w.Pub()), w.Addr, w.Name)
+			fmt.Printf("waiting       %s  %s  from %s: axon key approve %s\n", w.Name, key.FingerprintOf(w.Pub()), w.Addr, w.Name)
 		}
 	}
 	return nil

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/atakang7/axon/v2/acp/home"
 	"github.com/atakang7/axon/v2/internal/netx"
 )
 
@@ -21,7 +22,7 @@ type fakeWorker struct {
 	pid         int
 	sessionID   string
 	mu          sync.Mutex
-	cfg         SpawnSpec
+	cfg         home.SpawnSpec
 	stepCancel  context.CancelFunc
 	closed      atomic.Bool
 	stepCount   atomic.Int32
@@ -84,7 +85,7 @@ func (f *fakeWorker) Interrupt() bool {
 	return false
 }
 
-func (f *fakeWorker) Configure(patch ConfigPatch) error {
+func (f *fakeWorker) Configure(patch home.ConfigPatch) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if patch.Model != nil {
@@ -108,7 +109,7 @@ func (f *fakeWorker) Close() error {
 	return nil
 }
 
-func waitForEvent(t *testing.T, ch <-chan FleetEvent, pred func(FleetEvent) bool, timeout time.Duration) FleetEvent {
+func waitForEvent(t *testing.T, ch <-chan home.FleetEvent, pred func(home.FleetEvent) bool, timeout time.Duration) home.FleetEvent {
 	t.Helper()
 	deadline := time.After(timeout)
 	for {
@@ -129,17 +130,17 @@ func waitForEvent(t *testing.T, ch <-chan FleetEvent, pred func(FleetEvent) bool
 func TestE2E_MultiWorkerSameDirIsolation(t *testing.T) {
 	dir := t.TempDir()
 	var pidSeq atomic.Int32
-	mgr := NewManager("zperson", func(_ context.Context, spec SpawnSpec, sessionID string) (WorkerHandle, error) {
+	mgr := NewManager("zperson", func(_ context.Context, spec home.SpawnSpec, sessionID string) (WorkerHandle, error) {
 		return &fakeWorker{pid: int(1000 + pidSeq.Add(1)), sessionID: sessionID, cfg: spec}, nil
 	})
 	defer mgr.Stop(context.Background(), "all")
 
 	ctx := context.Background()
-	a, err := mgr.Spawn(ctx, SpawnSpec{Cwd: dir, Model: "default", Fresh: true, InitialPrompt: "task A"})
+	a, err := mgr.Spawn(ctx, home.SpawnSpec{Cwd: dir, Model: "default", Fresh: true, InitialPrompt: "task A"})
 	if err != nil {
 		t.Fatalf("spawn A: %v", err)
 	}
-	b, err := mgr.Spawn(ctx, SpawnSpec{Cwd: dir, Model: "auto", Fresh: true, InitialPrompt: "task B"})
+	b, err := mgr.Spawn(ctx, home.SpawnSpec{Cwd: dir, Model: "auto", Fresh: true, InitialPrompt: "task B"})
 	if err != nil {
 		t.Fatalf("spawn B: %v", err)
 	}
@@ -157,7 +158,7 @@ func TestE2E_MultiWorkerSameDirIsolation(t *testing.T) {
 
 func TestE2E_LongTaskMidFlightSteerAndQueue(t *testing.T) {
 	var created *fakeWorker
-	mgr := NewManager("zperson", func(_ context.Context, spec SpawnSpec, sessionID string) (WorkerHandle, error) {
+	mgr := NewManager("zperson", func(_ context.Context, spec home.SpawnSpec, sessionID string) (WorkerHandle, error) {
 		created = &fakeWorker{pid: 2001, sessionID: sessionID, cfg: spec, stepDelay: 120 * time.Millisecond}
 		return created, nil
 	})
@@ -170,31 +171,31 @@ func TestE2E_LongTaskMidFlightSteerAndQueue(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	st, err := mgr.Spawn(ctx, SpawnSpec{Name: "builder", InitialPrompt: "slow original task"})
+	st, err := mgr.Spawn(ctx, home.SpawnSpec{Name: "builder", InitialPrompt: "slow original task"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	// Wait until first tool starts on the slow original task.
-	waitForEvent(t, events, func(e FleetEvent) bool { return e.Kind == EventToolStarted && e.AgentID == st.ID }, 2*time.Second)
+	waitForEvent(t, events, func(e home.FleetEvent) bool { return e.Kind == home.EventToolStarted && e.AgentID == st.ID }, 2*time.Second)
 
 	// Mid-flight STEER interrupts the slow task immediately and pivots.
-	res, err := mgr.Send(ctx, st.ID, SendRequest{Prompt: "urgent steered task", Mode: ModeSteer})
+	res, err := mgr.Send(ctx, st.ID, home.SendRequest{Prompt: "urgent steered task", Mode: home.ModeSteer})
 	if err != nil || !res.Interrupted {
 		t.Fatalf("steer Send = (%+v, %v), want Interrupted=true", res, err)
 	}
 
 	// Queue a follow-up while the steered task is running.
-	qres, err := mgr.Send(ctx, st.ID, SendRequest{Prompt: "queued follow-up", Mode: ModeQueue})
+	qres, err := mgr.Send(ctx, st.ID, home.SendRequest{Prompt: "queued follow-up", Mode: home.ModeQueue})
 	if err != nil || qres.Interrupted || qres.QueueDepth < 1 {
 		t.Fatalf("queue Send = (%+v, %v)", qres, err)
 	}
 
 	// Expect turn_done for steered task, then turn_done for queued follow-up.
-	ev1 := waitForEvent(t, events, func(e FleetEvent) bool {
-		return e.Kind == EventTurnDone && strings.Contains(e.Summary, "urgent steered task")
+	ev1 := waitForEvent(t, events, func(e home.FleetEvent) bool {
+		return e.Kind == home.EventTurnDone && strings.Contains(e.Summary, "urgent steered task")
 	}, 3*time.Second)
-	ev2 := waitForEvent(t, events, func(e FleetEvent) bool {
-		return e.Kind == EventTurnDone && strings.Contains(e.Summary, "queued follow-up")
+	ev2 := waitForEvent(t, events, func(e home.FleetEvent) bool {
+		return e.Kind == home.EventTurnDone && strings.Contains(e.Summary, "queued follow-up")
 	}, 3*time.Second)
 	if !strings.Contains(ev1.Summary, "urgent steered task") || !strings.Contains(ev2.Summary, "queued follow-up") {
 		t.Fatalf("unexpected summaries: %q / %q", ev1.Summary, ev2.Summary)
@@ -204,7 +205,7 @@ func TestE2E_LongTaskMidFlightSteerAndQueue(t *testing.T) {
 func TestE2E_LiveMidSessionReconfigureAndAtomicStop(t *testing.T) {
 	var workers []*fakeWorker
 	var mu sync.Mutex
-	mgr := NewManager("zperson", func(_ context.Context, spec SpawnSpec, sessionID string) (WorkerHandle, error) {
+	mgr := NewManager("zperson", func(_ context.Context, spec home.SpawnSpec, sessionID string) (WorkerHandle, error) {
 		w := &fakeWorker{pid: 3000 + len(workers), sessionID: sessionID, cfg: spec, stepDelay: 10 * time.Millisecond}
 		mu.Lock()
 		workers = append(workers, w)
@@ -216,7 +217,7 @@ func TestE2E_LiveMidSessionReconfigureAndAtomicStop(t *testing.T) {
 	defer cancel()
 	events, _ := mgr.Subscribe(ctx)
 
-	st, err := mgr.Spawn(ctx, SpawnSpec{Name: "coder", NoReasoning: false, Mode: "default"})
+	st, err := mgr.Spawn(ctx, home.SpawnSpec{Name: "coder", NoReasoning: false, Mode: "default"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -225,16 +226,16 @@ func TestE2E_LiveMidSessionReconfigureAndAtomicStop(t *testing.T) {
 	noR := true
 	agile := "agile"
 	mod := "deepseek/deepseek-v4.1-flash-1214"
-	updated, err := mgr.Configure(ctx, st.ID, ConfigPatch{NoReasoning: &noR, Mode: &agile, Model: &mod})
+	updated, err := mgr.Configure(ctx, st.ID, home.ConfigPatch{NoReasoning: &noR, Mode: &agile, Model: &mod})
 	if err != nil || !updated.NoReasoning || updated.Mode != "agile" || updated.Model != mod {
 		t.Fatalf("Configure = (%+v, %v)", updated, err)
 	}
 
 	// Next turn must reflect the live config.
-	if _, err := mgr.Send(ctx, st.ID, SendRequest{Prompt: "check config"}); err != nil {
+	if _, err := mgr.Send(ctx, st.ID, home.SendRequest{Prompt: "check config"}); err != nil {
 		t.Fatal(err)
 	}
-	ev := waitForEvent(t, events, func(e FleetEvent) bool { return e.Kind == EventTurnDone }, 2*time.Second)
+	ev := waitForEvent(t, events, func(e home.FleetEvent) bool { return e.Kind == home.EventTurnDone }, 2*time.Second)
 	if !strings.Contains(ev.Summary, "no_reasoning=true mode=agile model=deepseek/deepseek-v4.1-flash-1214") {
 		t.Fatalf("live config not applied: %q", ev.Summary)
 	}
@@ -262,12 +263,12 @@ func (ht handlerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 
 func TestE2E_HTTPClientAndConcurrentChaos(t *testing.T) {
 	var pidSeq atomic.Int32
-	mgr := NewManager("zperson", func(_ context.Context, spec SpawnSpec, sessionID string) (WorkerHandle, error) {
+	mgr := NewManager("zperson", func(_ context.Context, spec home.SpawnSpec, sessionID string) (WorkerHandle, error) {
 		return &fakeWorker{pid: int(4000 + pidSeq.Add(1)), sessionID: sessionID, cfg: spec, stepDelay: 15 * time.Millisecond}, nil
 	})
 	defer mgr.Stop(context.Background(), "all")
 
-	client := &HTTPClient{
+	client := &home.FleetClient{
 		BaseURL: "http://control.local",
 		HTTP:    netx.NewClient(netx.Options{Transport: handlerTransport{Handler(mgr)}}),
 	}
@@ -279,7 +280,7 @@ func TestE2E_HTTPClientAndConcurrentChaos(t *testing.T) {
 		wg.Add(1)
 		go func(idx int) {
 			defer wg.Done()
-			st, err := client.Spawn(ctx, SpawnSpec{
+			st, err := client.Spawn(ctx, home.SpawnSpec{
 				Name:          fmt.Sprintf("chaos-%d", idx),
 				InitialPrompt: fmt.Sprintf("init-%d", idx),
 			})
@@ -287,10 +288,10 @@ func TestE2E_HTTPClientAndConcurrentChaos(t *testing.T) {
 				t.Errorf("spawn %d: %v", idx, err)
 				return
 			}
-			_, _ = client.Send(ctx, st.ID, SendRequest{Prompt: "steer-1", Mode: ModeSteer})
-			_, _ = client.Send(ctx, st.ID, SendRequest{Prompt: "queue-2", Mode: ModeQueue})
+			_, _ = client.Send(ctx, st.ID, home.SendRequest{Prompt: "steer-1", Mode: home.ModeSteer})
+			_, _ = client.Send(ctx, st.ID, home.SendRequest{Prompt: "queue-2", Mode: home.ModeQueue})
 			tr := true
-			_, _ = client.Configure(ctx, st.ID, ConfigPatch{NoReasoning: &tr})
+			_, _ = client.Configure(ctx, st.ID, home.ConfigPatch{NoReasoning: &tr})
 			_, _ = client.List(ctx)
 			_ = client.Interrupt(ctx, st.ID)
 		}(i)

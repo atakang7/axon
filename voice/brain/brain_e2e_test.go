@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/atakang7/axon/v2/acp/home"
 	"github.com/atakang7/axon/v2/daemon/control"
 	"github.com/atakang7/axon/v2/pchelper"
 	"github.com/atakang7/axon/v2/voice/audio"
@@ -129,7 +130,7 @@ func TestE2E_DistilledBrainAllDomainsAndStreamingAudio(t *testing.T) {
 
 	var workerPrompts []string
 	var wMu sync.Mutex
-	cpMgr := control.NewManager("zperson", func(_ context.Context, _ control.SpawnSpec, _ string) (control.WorkerHandle, error) {
+	cpMgr := control.NewManager("zperson", func(_ context.Context, _ home.SpawnSpec, _ string) (control.WorkerHandle, error) {
 		return &fakeBrainWorker{onStep: func(p string) {
 			wMu.Lock()
 			workerPrompts = append(workerPrompts, p)
@@ -339,9 +340,9 @@ func (w *fakeBrainWorker) Step(_ context.Context, p string, _ func(string)) (str
 	}
 	return "completed: " + p, nil
 }
-func (w *fakeBrainWorker) Interrupt() bool                     { return true }
-func (w *fakeBrainWorker) Configure(control.ConfigPatch) error { return nil }
-func (w *fakeBrainWorker) Close() error                        { return nil }
+func (w *fakeBrainWorker) Interrupt() bool                  { return true }
+func (w *fakeBrainWorker) Configure(home.ConfigPatch) error { return nil }
+func (w *fakeBrainWorker) Close() error                     { return nil }
 
 type roundTrip func(*http.Request) (*http.Response, error)
 

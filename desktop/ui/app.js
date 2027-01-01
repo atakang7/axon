@@ -512,7 +512,7 @@
     } else if (action === "hub-join") {
       try {
         const req = await api().RequestHubJoin();
-        alert(req && req.id ? `Join request ${req.id} submitted.` : "Already a Hub member.");
+        alert(req && req.req_id ? `Join request ${req.req_id} submitted.` : "Already a Hub member.");
       } catch (err) {
         alert("Hub join failed: " + String(err));
       }

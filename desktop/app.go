@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/acp"
-	"github.com/atakang7/axon/v2/daemon/hub"
+	"github.com/atakang7/axon/v2/acp/home"
 	"github.com/atakang7/axon/v2/desktop/internal/chat"
 	"github.com/atakang7/axon/v2/desktop/internal/conn"
 	"github.com/atakang7/axon/v2/desktop/internal/notify"
@@ -20,7 +20,7 @@ import (
 // FleetSnapshot is the full machine + agent + question + rule snapshot sent to the UI.
 type FleetSnapshot struct {
 	Machines  []conn.MachineView `json:"machines"`
-	Hub       conn.HubStatus     `json:"hub"`
+	Hub       home.Joined        `json:"hub"`
 	UpdatedAt string             `json:"updated_at"`
 	Error     string             `json:"error,omitempty"`
 }
@@ -114,7 +114,7 @@ func (a *App) RefreshFleet() FleetSnapshot {
 		ctx, cancel := context.WithTimeout(a.baseCtx(), 8*time.Second)
 		defer cancel()
 		snap.Machines = a.conn.Discover(ctx)
-		snap.Hub = a.conn.HubJoinStatus()
+		snap.Hub = a.conn.Joined(ctx)
 		a.syncStreams(snap.Machines)
 	}
 	a.mu.Lock()
@@ -279,9 +279,9 @@ func (a *App) AnswerQuestion(addr, questionID, optionID string) error {
 }
 
 // SetRule updates a machine rule (free, ask, or never) on the daemon at addr.
-func (a *App) SetRule(addr, door, who, rule string) (hub.Manifest, error) {
+func (a *App) SetRule(addr, door, who, rule string) (home.Member, error) {
 	if a.conn == nil {
-		return hub.Manifest{}, errors.New("desktop key not available")
+		return home.Member{}, errors.New("desktop key not available")
 	}
 	ctx, cancel := context.WithTimeout(a.baseCtx(), 10*time.Second)
 	defer cancel()
@@ -292,17 +292,19 @@ func (a *App) SetRule(addr, door, who, rule string) (hub.Manifest, error) {
 	return m, err
 }
 
-// RequestHubJoin asks the local Hub to approve Desktop's manifest.
-// Desktop never approves itself.
-func (a *App) RequestHubJoin() (hub.PendingRequest, error) {
+// RequestHubJoin asks the local Hub to let Desktop in. Somebody it trusts has to
+// say yes.
+func (a *App) RequestHubJoin() (home.Joined, error) {
 	if a.conn == nil {
-		return hub.PendingRequest{}, errors.New("desktop key not available")
+		return home.Joined{}, errors.New("desktop key not available")
 	}
-	req, err := a.conn.RequestHubJoin()
+	ctx, cancel := context.WithTimeout(a.baseCtx(), 10*time.Second)
+	defer cancel()
+	back, err := a.conn.Join(ctx)
 	if err == nil {
 		go a.RefreshFleet()
 	}
-	return req, err
+	return back, err
 }
 
 func (a *App) baseCtx() context.Context {

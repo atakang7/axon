@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/atakang7/axon/v2/acp/key"
 	"github.com/atakang7/axon/v2/internal/atomicfile"
 )
 
@@ -53,9 +54,9 @@ func (l *List) Approve(name string, pub ed25519.PublicKey) error {
 	}
 	name = strings.TrimSpace(name)
 	if name == "" {
-		name = FingerprintOf(pub)[:8]
+		name = key.FingerprintOf(pub)[:8]
 	}
-	fp := FingerprintOf(pub)
+	fp := key.FingerprintOf(pub)
 	l.maybeReload()
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -94,7 +95,7 @@ func (l *List) Lookup(pub ed25519.PublicKey) (Peer, bool) {
 		return Peer{}, false
 	}
 	l.maybeReload()
-	fp := FingerprintOf(pub)
+	fp := key.FingerprintOf(pub)
 	l.mu.RLock()
 	defer l.mu.RUnlock()
 	p, ok := l.byFP[fp]
@@ -161,11 +162,11 @@ func (l *List) reload() error {
 		if len(fields) < 2 {
 			continue
 		}
-		pub, err := ParsePublicKey(fields[1])
+		pub, err := key.ParsePublicKey(fields[1])
 		if err != nil {
 			continue
 		}
-		fp := FingerprintOf(pub)
+		fp := key.FingerprintOf(pub)
 		byFP[fp] = Peer{Name: fields[0], Pub: pub, Fingerprint: fp}
 		names[strings.ToLower(fields[0])] = fp
 	}

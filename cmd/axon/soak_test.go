@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/atakang7/axon/v2/acp/home"
 	"github.com/atakang7/axon/v2/coder/host/hosttest"
-	"github.com/atakang7/axon/v2/daemon/control"
 )
 
 var (
@@ -108,7 +108,7 @@ func TestSoakALongDay(t *testing.T) {
 	seed := uint64(time.Now().UnixNano())
 	t.Logf("seed %d", seed)
 	rnd := rand.New(rand.NewPCG(seed, 1))
-	results := map[int]control.FleetEvent{} // the last result of each project
+	results := map[int]home.FleetEvent{} // the last result of each project
 	told := map[string]int{}
 	var seen []string
 	var took []time.Duration
@@ -134,7 +134,7 @@ func TestSoakALongDay(t *testing.T) {
 			select {
 			case l := <-user.seen:
 				ev, ok := eventIn(l)
-				if !ok || ev.Kind != control.EventTurnDone {
+				if !ok || ev.Kind != home.EventTurnDone {
 					continue
 				}
 				silent = 0

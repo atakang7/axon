@@ -16,8 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/atakang7/axon/v2/daemon/client"
-	"github.com/atakang7/axon/v2/daemon/control"
+	"github.com/atakang7/axon/v2/acp/home"
 	"github.com/atakang7/axon/v2/daemon/trust"
 	"github.com/atakang7/axon/v2/internal/datadir"
 	axon "github.com/atakang7/axon/v2/runtime"
@@ -368,7 +367,7 @@ func (j *voiceHub) ensureBrain(newPl func(rate int) (voicePlayer, error)) (*brai
 	}
 	if j.deskTools == nil {
 		j.deskTools = desk.NewDefaultToolset(&desk.RemoteHelper{
-			BaseURL: trust.URL(client.LocalAddr()),
+			BaseURL: trust.URL(home.Addr()),
 			HTTP:    helperRoad(),
 			Later: func(receipt string) {
 				if j.ctl != nil {
@@ -384,7 +383,7 @@ func (j *voiceHub) ensureBrain(newPl func(rate int) (voicePlayer, error)) (*brai
 			}
 		}, openRouterVisionChecker(j.key))
 		j.deskTools.Timers = &desk.RemoteTimers{
-			BaseURL:  trust.URL(client.LocalAddr()),
+			BaseURL:  trust.URL(home.Addr()),
 			HTTP:     voiceRoad(),
 			Fallback: j.deskTools.Timers,
 		}
@@ -392,10 +391,10 @@ func (j *voiceHub) ensureBrain(newPl func(rate int) (voicePlayer, error)) (*brai
 	if j.fleetCoord == nil {
 		j.fleetCoord = &tools.Coordinator{
 			Local: localControlClient(),
-			Resolve: func(machine string) (control.ControlPlane, string) {
+			Resolve: func(machine string) (home.Fleet, string) {
 				return controlClientFor(machine)
 			},
-			Sessions: tools.NewSessionBridge(trust.URL(client.LocalAddr()), voiceKeys().Client(0)),
+			Sessions: tools.NewSessionBridge(trust.URL(home.Addr()), voiceKeys().Client(0)),
 		}
 	}
 	if j.brain == nil {

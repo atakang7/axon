@@ -19,7 +19,7 @@ import (
 	"os/signal"
 	"time"
 
-	"github.com/atakang7/axon/v2/daemon/client"
+	"github.com/atakang7/axon/v2/acp/home"
 	"github.com/atakang7/axon/v2/daemon/trust"
 	"github.com/atakang7/axon/v2/internal/fresh"
 )
@@ -37,11 +37,11 @@ func superviseEnv() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	// Only a daemon holding this machine's own key counts as ours.
-	keys, err := trust.Open("", client.MachineName())
+	keys, err := trust.Open("", home.MachineName())
 	if err != nil {
 		return err
 	}
-	road, status := keys.Client(500*time.Millisecond), trust.URL(client.LocalAddr())+"/status"
+	road, status := keys.Client(500*time.Millisecond), trust.URL(home.Addr())+"/status"
 	// The supervisor must not stay old either. It leaves the daemon serving; its
 	// successor takes over once that one restarts.
 	replaced := make(chan struct{})

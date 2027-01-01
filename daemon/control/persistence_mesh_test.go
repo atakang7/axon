@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/atakang7/axon/v2/acp/home"
 	"github.com/atakang7/axon/v2/daemon/state"
 )
 
@@ -20,7 +21,7 @@ func TestE2E_DurableStateCrashReloadAndSessionRehydration(t *testing.T) {
 	var mu sync.Mutex
 	var resumedSessions []string
 
-	factory := func(_ context.Context, spec SpawnSpec, sessionID string) (WorkerHandle, error) {
+	factory := func(_ context.Context, spec home.SpawnSpec, sessionID string) (WorkerHandle, error) {
 		mu.Lock()
 		resumedSessions = append(resumedSessions, spec.Runner+":"+sessionID)
 		mu.Unlock()
@@ -34,7 +35,7 @@ func TestE2E_DurableStateCrashReloadAndSessionRehydration(t *testing.T) {
 	}
 	ctx := context.Background()
 	evs1, _ := mgr1.Subscribe(ctx)
-	ag, err := mgr1.Spawn(ctx, SpawnSpec{
+	ag, err := mgr1.Spawn(ctx, home.SpawnSpec{
 		Name:          "auth-api",
 		Runner:        "claude",
 		SessionID:     "claude-sess-99",
@@ -44,7 +45,7 @@ func TestE2E_DurableStateCrashReloadAndSessionRehydration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitForEvent(t, evs1, func(e FleetEvent) bool { return e.Kind == EventTurnDone }, 2*time.Second)
+	waitForEvent(t, evs1, func(e home.FleetEvent) bool { return e.Kind == home.EventTurnDone }, 2*time.Second)
 
 	// Boot 2: Fresh Manager on the SAME state.Store (simulating PC reboot / daemon restart).
 	st2, err := state.Open(stateDir)
@@ -52,7 +53,7 @@ func TestE2E_DurableStateCrashReloadAndSessionRehydration(t *testing.T) {
 		t.Fatal(err)
 	}
 	var rebootWorker *fakeWorker
-	mgr2 := NewManager("zperson", func(_ context.Context, spec SpawnSpec, sessionID string) (WorkerHandle, error) {
+	mgr2 := NewManager("zperson", func(_ context.Context, spec home.SpawnSpec, sessionID string) (WorkerHandle, error) {
 		mu.Lock()
 		resumedSessions = append(resumedSessions, "rehydrated:"+spec.Runner+":"+sessionID)
 		mu.Unlock()
@@ -64,7 +65,7 @@ func TestE2E_DurableStateCrashReloadAndSessionRehydration(t *testing.T) {
 	}
 	defer mgr2.Stop(ctx, "all")
 
-	// 1. Dormant AgentState survived reboot.
+	// 1. Dormant home.AgentState survived reboot.
 	agents, _ := mgr2.List(ctx)
 	if len(agents) != 1 || agents[0].ID != ag.ID || agents[0].SessionID != "claude-sess-99" {
 		t.Fatalf("reloaded agents mismatch: %+v", agents)
@@ -72,14 +73,14 @@ func TestE2E_DurableStateCrashReloadAndSessionRehydration(t *testing.T) {
 
 	// 2. Sending a follow-up transparently rehydrates claude-sess-99 and steers it.
 	evs2, _ := mgr2.Subscribe(ctx)
-	_, err = mgr2.Send(ctx, ag.ID, SendRequest{
+	_, err = mgr2.Send(ctx, ag.ID, home.SendRequest{
 		Prompt: "Add rate limiting to login",
-		Mode:   ModeSteer,
+		Mode:   home.ModeSteer,
 	})
 	if err != nil {
 		t.Fatalf("Send after reboot: %v", err)
 	}
-	doneEv := waitForEvent(t, evs2, func(e FleetEvent) bool { return e.Kind == EventTurnDone }, 2*time.Second)
+	doneEv := waitForEvent(t, evs2, func(e home.FleetEvent) bool { return e.Kind == home.EventTurnDone }, 2*time.Second)
 	if !strings.Contains(doneEv.Summary, "Add rate limiting to login") || !strings.Contains(doneEv.Summary, "session=claude-sess-99") {
 		t.Fatalf("rehydrated worker did not resume claude-sess-99: %q", doneEv.Summary)
 	}

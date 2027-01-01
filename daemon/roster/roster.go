@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/atakang7/axon/v2/acp/home"
 	"github.com/atakang7/axon/v2/internal/atomicfile"
 )
 
@@ -55,9 +56,9 @@ func (s *LocalStore) machineName() string {
 }
 
 // List returns all live local AgentCards, reaping dead PID files.
-func (s *LocalStore) List(_ context.Context) ([]AgentCard, error) {
+func (s *LocalStore) List(_ context.Context) ([]home.Card, error) {
 	files, _ := filepath.Glob(filepath.Join(s.AgentsDir(), "*.json"))
-	var out []AgentCard
+	var out []home.Card
 	for _, f := range files {
 		if strings.HasSuffix(f, ".in.json") || strings.HasSuffix(f, ".reply.json") {
 			continue
@@ -66,7 +67,7 @@ func (s *LocalStore) List(_ context.Context) ([]AgentCard, error) {
 		if err != nil {
 			continue
 		}
-		var card AgentCard
+		var card home.Card
 		if json.Unmarshal(data, &card) != nil {
 			continue
 		}
@@ -100,7 +101,7 @@ func (s *LocalStore) List(_ context.Context) ([]AgentCard, error) {
 }
 
 // Send writes a VoiceCommand to a local agent's inbox file.
-func (s *LocalStore) Send(ctx context.Context, card AgentCard, cmd VoiceCommand) (string, error) {
+func (s *LocalStore) Send(ctx context.Context, card home.Card, cmd VoiceCommand) (string, error) {
 	if card.PID <= 0 {
 		return "", fmt.Errorf("%w: local card %q has no PID", ErrAgentNotFound, card.ID)
 	}
@@ -124,11 +125,11 @@ func (s *LocalStore) Send(ctx context.Context, card AgentCard, cmd VoiceCommand)
 	return cmd.Reply, nil
 }
 
-// Resolve finds an AgentCard by exact ID, PID string, or case-insensitive name/project.
-func Resolve(cards []AgentCard, target string) (AgentCard, bool) {
+// Resolve finds an home.Card by exact ID, PID string, or case-insensitive name/project.
+func Resolve(cards []home.Card, target string) (home.Card, bool) {
 	t := strings.TrimSpace(strings.ToLower(target))
 	if t == "" {
-		return AgentCard{}, false
+		return home.Card{}, false
 	}
 	for _, c := range cards {
 		if strings.ToLower(c.ID) == t || (c.PID > 0 && strconv.Itoa(c.PID) == t) {
@@ -145,5 +146,5 @@ func Resolve(cards []AgentCard, target string) (AgentCard, bool) {
 			return c, true
 		}
 	}
-	return AgentCard{}, false
+	return home.Card{}, false
 }

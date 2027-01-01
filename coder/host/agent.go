@@ -11,10 +11,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/atakang7/axon/v2/acp/key"
 	"github.com/atakang7/axon/v2/coder/browser"
 	"github.com/atakang7/axon/v2/coder/config"
 	"github.com/atakang7/axon/v2/daemon/client"
-	"github.com/atakang7/axon/v2/daemon/node"
 	"github.com/atakang7/axon/v2/daemon/presence"
 	devicetools "github.com/atakang7/axon/v2/daemon/tools"
 	"github.com/atakang7/axon/v2/plug/sandbox"
@@ -22,7 +22,7 @@ import (
 )
 
 // Announce makes one agent visible to the user's other machines.
-var Announce = func(name string) func(axon.Activity) { return presence.Announce(client.As(node.Agent, name)) }
+var Announce = func(name string) func(axon.Activity) { return presence.Announce(client.As(key.Agent, name)) }
 
 // NewAgent constructs the runtime from the resolved manifest. Every mode goes
 // through here so they cannot drift into configuring the agent differently.
@@ -240,7 +240,7 @@ func openManifestSandbox(m *axon.Manifest, wd string) (*sandbox.Room, string, er
 func discoverEnvs(agent, wd string) *client.Envs {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	return client.Find(ctx, client.As(node.Agent, agent), wd)
+	return client.Find(ctx, client.As(key.Agent, agent), wd)
 }
 
 // toolServers are the MCP servers an agent gets — the configured ones, plus

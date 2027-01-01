@@ -23,34 +23,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/atakang7/axon/v2/acp/home"
 	"github.com/atakang7/axon/v2/daemon/mirror"
 	"github.com/atakang7/axon/v2/daemon/trust"
 )
-
-// Port is the daemon's default port, next to the browser hub's 19335.
-const Port = 19336
-
-// LocalAddr is where this machine's daemon answers: AXON_ENV_LISTEN, the
-// address the daemon was told to listen on, or the default port.
-func LocalAddr() string {
-	host, port, err := net.SplitHostPort(setting("AXON_ENV_LISTEN"))
-	if err != nil || port == "" {
-		return net.JoinHostPort("127.0.0.1", strconv.Itoa(Port))
-	}
-	if ip := net.ParseIP(host); host == "" || (ip != nil && ip.IsUnspecified()) {
-		host = "127.0.0.1"
-	}
-	return net.JoinHostPort(host, port)
-}
-
-// MachineName is what this machine calls itself: AXON_ENV_NAME, or its host name.
-func MachineName() string {
-	if name := setting("AXON_ENV_NAME"); name != "" {
-		return name
-	}
-	host, _ := os.Hostname()
-	return strings.ToLower(host)
-}
 
 func setting(key string) string { return strings.TrimSpace(os.Getenv(key)) }
 
@@ -82,13 +58,6 @@ const CheckInNameHeader = "X-Axon-Env-Name"
 // JobHeader names the job a call belongs to, so a yes for one job does not ask
 // again at its every step, and counts for no other job.
 const JobHeader = "X-Axon-Job"
-
-// MachineHeader names, by address, the machine a call to this one's daemon is for.
-const MachineHeader = "X-Axon-Machine"
-
-// MachinesPath lists the machines a daemon can reach, itself first. With ?name=
-// it looks around again when it does not know that one yet.
-const MachinesPath = "/machines"
 
 // MayPath is where an agent asks its daemon before it uses a tool. The answer is
 // 204 for yes, and 403 with the reason for no.
@@ -160,7 +129,7 @@ func (j jobRoad) RoundTrip(r *http.Request) (*http.Response, error) {
 	r = r.Clone(r.Context())
 	r.Header.Set(JobHeader, j.job)
 	if j.via != "" && r.URL.Host != j.via {
-		r.Header.Set(MachineHeader, r.URL.Host)
+		r.Header.Set(home.MachineHeader, r.URL.Host)
 		r.URL.Host, r.Host = j.via, j.via
 	}
 	return j.next.RoundTrip(r)
@@ -177,10 +146,10 @@ func (e *Envs) Discover(ctx context.Context) []Status {
 	if e.Via != "" {
 		return e.ask(ctx, "")
 	}
-	addrs := []string{LocalAddr()}
+	addrs := []string{home.Addr()}
 	addrs = append(addrs, e.Addrs...)
 	for _, ip := range neighbourIPs(ctx) {
-		addrs = append(addrs, net.JoinHostPort(ip, fmt.Sprint(Port)))
+		addrs = append(addrs, net.JoinHostPort(ip, fmt.Sprint(home.Port)))
 	}
 	found := e.probe(ctx, addrs)
 	asked := map[string]bool{}
@@ -207,7 +176,7 @@ func (e *Envs) ask(ctx context.Context, name string) []Status {
 	if e.Keys == nil {
 		return nil
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, trust.URL(e.Via)+MachinesPath+"?name="+url.QueryEscape(name), nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, trust.URL(e.Via)+home.MachinesPath+"?name="+url.QueryEscape(name), nil)
 	if err != nil {
 		return nil
 	}
@@ -556,7 +525,7 @@ func Offer(ctx context.Context) []Status {
 	if !ok {
 		return nil
 	}
-	keys, err := trust.Open("", MachineName())
+	keys, err := trust.Open("", home.MachineName())
 	if err != nil {
 		return nil
 	}
@@ -583,11 +552,11 @@ func addrsToTry() (addrs []string, ok bool) {
 	if strings.EqualFold(list, "off") {
 		return nil, false
 	}
-	addrs = []string{LocalAddr()}
+	addrs = []string{home.Addr()}
 	for _, a := range strings.Split(list, ",") {
 		if a = strings.TrimSpace(a); a != "" {
 			if _, _, err := net.SplitHostPort(a); err != nil {
-				a = net.JoinHostPort(a, fmt.Sprint(Port))
+				a = net.JoinHostPort(a, fmt.Sprint(home.Port))
 			}
 			addrs = append(addrs, a)
 		}
@@ -613,7 +582,7 @@ func (e *Envs) Near(ctx context.Context) []Status {
 
 // Self is the daemon on this machine, if one runs.
 func (e *Envs) Self(ctx context.Context) (Status, bool) {
-	got := e.probe(ctx, []string{LocalAddr()})
+	got := e.probe(ctx, []string{home.Addr()})
 	if len(got) == 0 {
 		return Status{}, false
 	}

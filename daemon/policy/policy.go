@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/atakang7/axon/v2/acp/home"
 	"github.com/atakang7/axon/v2/daemon/hub"
 )
 
@@ -55,16 +56,6 @@ type Request struct {
 	Pass *Pass
 }
 
-// Question is the plain-words prompt delivered to an approving window (or local machine).
-type Question struct {
-	Who        string `json:"who"`
-	What       string `json:"what"`
-	Where      string `json:"where"`
-	Capability string `json:"capability"`
-	JobID      string `json:"job_id"`
-	Always     string `json:"always,omitempty"`
-}
-
 // DecisionRecord is emitted for every permission decision so it lands in the trace.
 type DecisionRecord struct {
 	At         time.Time `json:"at"`
@@ -77,9 +68,9 @@ type DecisionRecord struct {
 	Reason     string    `json:"reason"`
 }
 
-// Approver delivers a Question to a human-trusted window and returns the
+// Approver delivers a home.Permission to a human-trusted window and returns the
 // approver's manifest + Answer. A timeout or error counts as AnswerNo.
-type Approver func(ctx context.Context, q Question) (approver hub.Manifest, ans Answer, err error)
+type Approver func(ctx context.Context, q home.Permission) (approver hub.Manifest, ans Answer, err error)
 
 // Engine evaluates requests on the target machine using that machine's signed
 // manifest, the actor's signed manifest, and optional short-lived passes.
@@ -190,7 +181,7 @@ func (e *Engine) Evaluate(ctx context.Context, actor hub.Manifest, req Request) 
 		return false, nil, fmt.Errorf("%w: no approver available", ErrDenied)
 	}
 
-	q := Question{
+	q := home.Permission{
 		Who:        who,
 		What:       req.Action,
 		Where:      req.Machine,

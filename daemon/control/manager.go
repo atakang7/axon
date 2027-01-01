@@ -12,10 +12,11 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/atakang7/axon/v2/acp/home"
 	"github.com/atakang7/axon/v2/daemon/state"
 )
 
-// Manager is the stateful in-process implementation of ControlPlane.
+// Manager is the stateful in-process implementation of Fleet.
 // It owns every managed worker's lifecycle, FIFO/steer queue, live reconfig,
 // atomic teardown, crash-safe persistence, and real-time event fan-out.
 type Manager struct {
@@ -34,11 +35,11 @@ type Manager struct {
 	persistMu sync.Mutex
 
 	subMu sync.RWMutex
-	subs  map[uint64]chan FleetEvent
+	subs  map[uint64]chan home.FleetEvent
 	subID atomic.Uint64
 }
 
-// NewManager creates a ControlPlane Manager for machine using factory to boot
+// NewManager creates a Fleet Manager for machine using factory to boot
 // each new worker.
 func NewManager(machine string, factory WorkerFactory) *Manager {
 	if machine == "" {
@@ -51,11 +52,11 @@ func NewManager(machine string, factory WorkerFactory) *Manager {
 		machine: machine,
 		factory: factory,
 		workers: map[string]*managedWorker{},
-		subs:    map[uint64]chan FleetEvent{},
+		subs:    map[uint64]chan home.FleetEvent{},
 	}
 }
 
-func (m *Manager) emit(ev FleetEvent) {
+func (m *Manager) emit(ev home.FleetEvent) {
 	if ev.At.IsZero() {
 		ev.At = time.Now()
 	}
@@ -91,9 +92,9 @@ func (m *Manager) SetPeerDiscovery(fn func(ctx context.Context) []PeerNode) {
 func (m *Manager) Machine() string { return m.machine }
 
 // Subscribe returns a live channel of FleetEvents until ctx is cancelled.
-func (m *Manager) Subscribe(ctx context.Context) (<-chan FleetEvent, error) {
+func (m *Manager) Subscribe(ctx context.Context) (<-chan home.FleetEvent, error) {
 	id := m.subID.Add(1)
-	ch := make(chan FleetEvent, 64)
+	ch := make(chan home.FleetEvent, 64)
 	m.subMu.Lock()
 	m.subs[id] = ch
 	m.subMu.Unlock()
@@ -108,7 +109,7 @@ func (m *Manager) Subscribe(ctx context.Context) (<-chan FleetEvent, error) {
 }
 
 // List returns live snapshots of all active (non-stopped) managed workers.
-func (m *Manager) List(_ context.Context) ([]AgentState, error) {
+func (m *Manager) List(_ context.Context) ([]home.AgentState, error) {
 	m.mu.RLock()
 	ws := make([]*managedWorker, 0, len(m.workers))
 	for _, w := range m.workers {
@@ -116,7 +117,7 @@ func (m *Manager) List(_ context.Context) ([]AgentState, error) {
 	}
 	m.mu.RUnlock()
 
-	out := make([]AgentState, 0, len(ws))
+	out := make([]home.AgentState, 0, len(ws))
 	for _, w := range ws {
 		w.mu.Lock()
 		st := w.state
@@ -128,11 +129,11 @@ func (m *Manager) List(_ context.Context) ([]AgentState, error) {
 	return out, nil
 }
 
-// Get returns the live AgentState for agentID (exact ID or name match).
-func (m *Manager) Get(_ context.Context, agentID string) (AgentState, error) {
+// Get returns the live home.AgentState for agentID (exact ID or name match).
+func (m *Manager) Get(_ context.Context, agentID string) (home.AgentState, error) {
 	w, err := m.resolve(agentID)
 	if err != nil {
-		return AgentState{}, err
+		return home.AgentState{}, err
 	}
 	w.mu.Lock()
 	st := w.state
@@ -158,21 +159,21 @@ func (m *Manager) resolve(agentID string) (*managedWorker, error) {
 			return w, nil
 		}
 	}
-	return nil, fmt.Errorf("%w: %q", ErrNotFound, agentID)
+	return nil, fmt.Errorf("%w: %q", home.ErrNotFound, agentID)
 }
 
 // Spawn creates a brand-new managed worker with a unique SessionID, waits for
 // the WorkerFactory to verify it is live, and starts its stateful loop. If
 // spec.Machine names another discovered peer daemon, Spawn forwards the job
 // to that peer so multiple daemons share work.
-func (m *Manager) Spawn(ctx context.Context, spec SpawnSpec) (AgentState, error) {
+func (m *Manager) Spawn(ctx context.Context, spec home.SpawnSpec) (home.AgentState, error) {
 	if remote, ok := m.ResolvePeerClient(ctx, spec.Machine); ok {
 		fwd := spec
 		fwd.Machine = ""
 		return remote.Spawn(ctx, fwd)
 	}
 	if m.factory == nil {
-		return AgentState{}, errors.New("control: no worker factory configured")
+		return home.AgentState{}, errors.New("control: no worker factory configured")
 	}
 	spec = spec.Normalize()
 	n := m.seq.Add(1)
@@ -187,7 +188,7 @@ func (m *Manager) Spawn(ctx context.Context, spec SpawnSpec) (AgentState, error)
 	handle, err := m.factory(ctx, spec, sessionID)
 	if err != nil {
 		cancel()
-		return AgentState{}, fmt.Errorf("control: spawn failed: %w", err)
+		return home.AgentState{}, fmt.Errorf("control: spawn failed: %w", err)
 	}
 
 	name := strings.TrimSpace(spec.Name)
@@ -205,7 +206,7 @@ func (m *Manager) Spawn(ctx context.Context, spec SpawnSpec) (AgentState, error)
 		project = filepath.Base(spec.Cwd)
 	}
 
-	st := AgentState{
+	st := home.AgentState{
 		ID:           agentID,
 		PID:          handle.PID(),
 		Name:         name,
@@ -219,7 +220,7 @@ func (m *Manager) Spawn(ctx context.Context, spec SpawnSpec) (AgentState, error)
 		Mode:         spec.Mode,
 		NoReasoning:  spec.NoReasoning,
 		ContextLimit: spec.ContextLimit,
-		Status:       StatusIdle,
+		Status:       home.StatusIdle,
 		StartedAt:    now,
 		UpdatedAt:    now,
 	}
@@ -234,7 +235,7 @@ func (m *Manager) Spawn(ctx context.Context, spec SpawnSpec) (AgentState, error)
 	}
 	if p := strings.TrimSpace(spec.InitialPrompt); p != "" {
 		w.queue = append(w.queue, queuedPrompt{prompt: p})
-		w.state.Status = StatusWorking
+		w.state.Status = home.StatusWorking
 		w.state.QueueDepth = 1
 		w.state.LastUserInput = clipText(p, 200)
 	}
@@ -246,8 +247,8 @@ func (m *Manager) Spawn(ctx context.Context, spec SpawnSpec) (AgentState, error)
 
 	go m.runWorkerLoop(w) // starts with the queue, so an initial prompt needs no wake
 
-	m.emit(FleetEvent{
-		Kind:    EventAgentStarted,
+	m.emit(home.FleetEvent{
+		Kind:    home.EventAgentStarted,
 		AgentID: agentID,
 		Summary: fmt.Sprintf("spawned %s (session %s)", name, sessionID),
 	})
@@ -259,36 +260,36 @@ func (m *Manager) Spawn(ctx context.Context, spec SpawnSpec) (AgentState, error)
 	return snap, nil
 }
 
-// Send delivers a prompt to agentID in either ModeSteer (interrupt active turn
-// and replace pending queue) or ModeQueue (append FIFO after current turn).
-func (m *Manager) Send(ctx context.Context, agentID string, req SendRequest) (SendResult, error) {
+// Send delivers a prompt to agentID in either home.ModeSteer (interrupt active turn
+// and replace pending queue) or home.ModeQueue (append FIFO after current turn).
+func (m *Manager) Send(ctx context.Context, agentID string, req home.SendRequest) (home.SendResult, error) {
 	prompt := strings.TrimSpace(req.Prompt)
 	if prompt == "" {
-		return SendResult{}, ErrEmptyPrompt
+		return home.SendResult{}, home.ErrEmptyPrompt
 	}
 	mode := req.Mode
 	if mode == "" {
-		mode = ModeSteer
+		mode = home.ModeSteer
 	}
 	w, err := m.resolve(agentID)
 	if err != nil {
-		return SendResult{}, err
+		return home.SendResult{}, err
 	}
 	if err := m.ensureHydrated(ctx, w); err != nil {
-		return SendResult{}, err
+		return home.SendResult{}, err
 	}
 
 	w.mu.Lock()
 	if w.stopped {
 		w.mu.Unlock()
-		return SendResult{}, ErrAlreadyEnded
+		return home.SendResult{}, home.ErrAlreadyEnded
 	}
 	interrupted := false
-	if mode == ModeSteer {
+	if mode == home.ModeSteer {
 		// Replace any stale queued work and interrupt an active turn immediately.
 		w.queue = []queuedPrompt{{prompt: prompt}}
-		if w.state.Status == StatusWorking {
-			w.state.Status = StatusInterrupting
+		if w.state.Status == home.StatusWorking {
+			w.state.Status = home.StatusInterrupting
 			interrupted = true
 		}
 	} else {
@@ -304,7 +305,7 @@ func (m *Manager) Send(ctx context.Context, agentID string, req SendRequest) (Se
 	}
 	w.signalWake()
 
-	return SendResult{
+	return home.SendResult{
 		AgentID:     id,
 		Mode:        mode,
 		Interrupted: interrupted,
@@ -321,11 +322,11 @@ func (m *Manager) Interrupt(_ context.Context, agentID string) error {
 	w.mu.Lock()
 	if w.stopped {
 		w.mu.Unlock()
-		return ErrAlreadyEnded
+		return home.ErrAlreadyEnded
 	}
 	w.queue = nil
-	if w.state.Status == StatusWorking {
-		w.state.Status = StatusInterrupting
+	if w.state.Status == home.StatusWorking {
+		w.state.Status = home.StatusInterrupting
 	}
 	w.mu.Unlock()
 	m.persist()
@@ -334,13 +335,13 @@ func (m *Manager) Interrupt(_ context.Context, agentID string) error {
 }
 
 // Configure updates model, mode, reasoning, or context limit live mid-session.
-func (m *Manager) Configure(_ context.Context, agentID string, patch ConfigPatch) (AgentState, error) {
+func (m *Manager) Configure(_ context.Context, agentID string, patch home.ConfigPatch) (home.AgentState, error) {
 	w, err := m.resolve(agentID)
 	if err != nil {
-		return AgentState{}, err
+		return home.AgentState{}, err
 	}
 	if patch.Model != nil {
-		norm := NormalizeModel(*patch.Model)
+		norm := home.NormalizeModel(*patch.Model)
 		patch.Model = &norm
 	}
 	w.mu.Lock()
@@ -348,7 +349,7 @@ func (m *Manager) Configure(_ context.Context, agentID string, patch ConfigPatch
 	w.mu.Unlock()
 	if hdl != nil { // nil: restored from disk; the patch applies when it wakes
 		if err := hdl.Configure(patch); err != nil {
-			return AgentState{}, err
+			return home.AgentState{}, err
 		}
 	}
 	w.mu.Lock()
@@ -369,8 +370,8 @@ func (m *Manager) Configure(_ context.Context, agentID string, patch ConfigPatch
 	w.mu.Unlock()
 	m.persist()
 
-	m.emit(FleetEvent{
-		Kind:    EventConfigured,
+	m.emit(home.FleetEvent{
+		Kind:    home.EventConfigured,
 		AgentID: st.ID,
 		Summary: fmt.Sprintf("model=%q mode=%q no_reasoning=%v", st.Model, st.Mode, st.NoReasoning),
 	})
@@ -407,7 +408,7 @@ func (m *Manager) Stop(_ context.Context, agentID string) error {
 		}
 		if !ok {
 			m.mu.Unlock()
-			return fmt.Errorf("%w: %q", ErrNotFound, agentID)
+			return fmt.Errorf("%w: %q", home.ErrNotFound, agentID)
 		}
 		targets = append(targets, w)
 		delete(m.workers, id)
@@ -418,7 +419,7 @@ func (m *Manager) Stop(_ context.Context, agentID string) error {
 		w.mu.Lock()
 		w.stopped = true
 		w.queue = nil
-		w.state.Status = StatusStopped
+		w.state.Status = home.StatusStopped
 		w.state.UpdatedAt = time.Now()
 		wid := w.state.ID
 		hdl := w.handle
@@ -439,7 +440,7 @@ func (m *Manager) Stop(_ context.Context, agentID string) error {
 			case <-time.After(2 * time.Second):
 			}
 		}
-		m.emit(FleetEvent{Kind: EventAgentStopped, AgentID: wid, Summary: "stopped"})
+		m.emit(home.FleetEvent{Kind: home.EventAgentStopped, AgentID: wid, Summary: "stopped"})
 	}
 	m.persist()
 	return nil

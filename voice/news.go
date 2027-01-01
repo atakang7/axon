@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/atakang7/axon/v2/daemon/control"
+	"github.com/atakang7/axon/v2/acp/home"
 	"github.com/atakang7/axon/v2/voice/desk"
 )
 
@@ -41,7 +41,7 @@ func (u userDesktop) Present() bool {
 
 // tellNews speaks finished jobs, errors, and timers from the ACP event stream
 // once the user is at the computer.
-func (j *voiceHub) tellNews(ctx context.Context, cp control.ControlPlane, d newsDesk) {
+func (j *voiceHub) tellNews(ctx context.Context, cp home.Fleet, d newsDesk) {
 	for ctx.Err() == nil {
 		sctx, cancel := context.WithCancel(ctx)
 		events, err := cp.Subscribe(sctx)
@@ -76,20 +76,20 @@ func (j *voiceHub) tellNews(ctx context.Context, cp control.ControlPlane, d news
 	}
 }
 
-func eventLine(ev control.FleetEvent) string {
+func eventLine(ev home.FleetEvent) string {
 	s := strings.TrimSpace(ev.Summary)
 	if s == "" {
 		return ""
 	}
 	switch ev.Kind {
-	case control.EventTimerDone:
+	case home.EventTimerDone:
 		return s
-	case control.EventTurnDone:
+	case home.EventTurnDone:
 		if ev.Detail != "" {
 			return ev.Detail + ": " + s
 		}
 		return s
-	case control.EventAgentError:
+	case home.EventAgentError:
 		return "It stopped: " + s
 	default:
 		return ""
@@ -110,13 +110,13 @@ func timerLine(label string) string {
 }
 
 // watchWorking reports how many agents work, whenever that changes.
-func watchWorking(ctx context.Context, cp control.ControlPlane, show func(int)) {
+func watchWorking(ctx context.Context, cp home.Fleet, show func(int)) {
 	last := 0
 	count := func() {
 		agents, err := cp.List(ctx)
 		n := 0
 		for _, a := range agents {
-			if a.Status == control.StatusWorking {
+			if a.Status == home.StatusWorking {
 				n++
 			}
 		}
@@ -131,7 +131,7 @@ func watchWorking(ctx context.Context, cp control.ControlPlane, show func(int)) 
 			count()
 			for ev := range events {
 				switch ev.Kind {
-				case control.EventAgentStarted, control.EventTurnStarted, control.EventTurnDone, control.EventAgentError, control.EventAgentStopped:
+				case home.EventAgentStarted, home.EventTurnStarted, home.EventTurnDone, home.EventAgentError, home.EventAgentStopped:
 					count()
 				}
 			}

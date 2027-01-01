@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/atakang7/axon/v2/acp/home"
 	"github.com/atakang7/axon/v2/daemon/control"
 )
 
@@ -73,7 +74,7 @@ func (d *AntigravityDriver) Info() RunnerInfo {
 	}
 }
 
-func (d *AntigravityDriver) Open(_ context.Context, spec control.SpawnSpec, sessionID string) (control.WorkerHandle, error) {
+func (d *AntigravityDriver) Open(_ context.Context, spec home.SpawnSpec, sessionID string) (control.WorkerHandle, error) {
 	addr, csrf, proj := d.endpoint()
 	if addr == "" {
 		return nil, errors.New("antigravity runner unavailable: ANTIGRAVITY_LS_ADDRESS is not set")
@@ -245,7 +246,7 @@ func (h *antigravityHandle) Interrupt() bool {
 	return false
 }
 
-func (h *antigravityHandle) Configure(patch control.ConfigPatch) error {
+func (h *antigravityHandle) Configure(patch home.ConfigPatch) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if patch.Model != nil {
