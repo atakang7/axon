@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Axon — All your agents. One place.</title>
+  <title>Axon — Managing all your agents, made simple</title>
   <meta name="description" content="Talk to every AI agent from any device, across all your machines. Small pieces, one contract: ACP. Free and open source.">
   <meta name="theme-color" content="#000000">
   <link rel="canonical" href="https://atakang7.github.io/axon/">
   <link rel="icon" href="/axon/favicon.svg">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Axon">
-  <meta property="og:title" content="Axon — All your agents. One place.">
+  <meta property="og:title" content="Axon — Managing all your agents, made simple">
   <meta property="og:description" content="Talk to every AI agent from any device, across all your machines.">
   <meta property="og:url" content="https://atakang7.github.io/axon/">
   <meta property="og:image" content="https://atakang7.github.io/axon/landing/share.jpg">
@@ -41,8 +41,8 @@
   <div class="wrap bar">
     <a class="brand" href="#top" aria-label="Axon home"><svg class="icon i-mark" aria-hidden="true"><use href="#i-mark"/></svg> Axon</a>
     <nav id="nav" aria-label="Main">
-      <a href="#anywhere">Overview</a>
       <a href="#pieces">Pieces</a>
+      <a href="#anywhere">See it work</a>
       <a href="#acp">ACP</a>
       <a href="#control">Control</a>
       <a href="/axon/start/overview/">Docs</a>
@@ -59,53 +59,27 @@
   <section class="hero" aria-labelledby="hero-title">
     <div class="wrap center">
       <p class="eyebrow">Axon</p>
-      <h1 id="hero-title">All your agents. One place.</h1>
-      <p class="lede">Talk to every agent from any device, across all your machines. Each machine's daemon runs them, and asks you first.</p>
+      <h1 id="hero-title">Managing all your agents, made simple.</h1>
+      <p class="lede">Run, talk to and control every agent you use, on every machine you own, from one place.</p>
       <div class="actions">
         <a class="btn primary large" href="#get">Install Axon</a>
         <a class="btn secondary large" href="/axon/start/overview/">Read the docs</a>
       </div>
     </div>
-    <div class="wrap stage">
-      <figure class="devices">
-        <img class="shot desktop" src="/axon/landing/shots/desktop-approval.webp" width="1440" height="900" alt="Axon Desktop listing dev-server and laptop with their agents, and a question from the coder on laptop waiting for an answer." fetchpriority="high">
-        <img class="shot phone" src="/axon/landing/shots/mobile-approval.webp" width="390" height="844" alt="Axon Mobile showing the same question, with Once, Always and No.">
-      </figure>
-      <p class="caption">Real screenshots: Axon Desktop and Axon Mobile on the same live question.</p>
-    </div>
-  </section>
-
-  <section class="chapter" id="anywhere" aria-labelledby="anywhere-title">
-    <div class="wrap center">
-      <p class="eyebrow">Every window, one job</p>
-      <h2 id="anywhere-title">Ask anywhere. Answer anywhere.</h2>
-      <p class="lede">A coder on your laptop wants to run the tests on dev-server. The question reaches every window at once: the terminal that started the job, Axon Desktop and your phone. Answer from any of them, and the job goes on.</p>
-    </div>
-    <div class="wrap pair">
-      <figure>
-        <img class="shot" src="/axon/landing/shots/terminal-waiting.webp" width="1100" height="660" alt="Axon in a terminal: the coder fixed cart/total.go and its test run waits while dev-server asks a person to let it in.">
-        <figcaption>Terminal: the edit is done, and the test run waits for your yes.</figcaption>
-      </figure>
-      <figure class="narrow">
-        <img class="shot" src="/axon/landing/shots/mobile-approval.webp" width="390" height="844" alt="Axon Mobile with the question from the coder on laptop.">
-        <figcaption>Phone: one tap on Once.</figcaption>
-      </figure>
-    </div>
-    <div class="wrap windows" aria-label="Windows">
-      <span><svg class="icon" aria-hidden="true"><use href="#i-terminal"/></svg> Terminal <code>axon</code></span>
-      <span><svg class="icon" aria-hidden="true"><use href="#i-laptop"/></svg> Desktop</span>
-      <span><svg class="icon" aria-hidden="true"><use href="#i-mobile"/></svg> Mobile <code>axon mobile</code></span>
-      <span><svg class="icon" aria-hidden="true"><use href="#i-vscode"/></svg> VS Code</span>
-      <span><svg class="icon" aria-hidden="true"><use href="#i-voice"/></svg> Voice <code>axon voice</code></span>
-      <span><svg class="icon" aria-hidden="true"><use href="#i-chrome"/></svg> Chrome</span>
+    <div class="wrap">
+      <ul class="tiles values">
+        <li><strong>One place</strong><span>Every agent on every machine, in one list, from any device you pick up.</span></li>
+        <li><strong>Pieces you snap together</strong><span>Small pieces with one contract. Add or swap one without touching the rest.</span></li>
+        <li><strong>You stay in charge</strong><span>Each machine's daemon runs the agents, and asks you before work from elsewhere runs there.</span></li>
+      </ul>
     </div>
   </section>
 
   <section class="chapter" id="pieces" aria-labelledby="pieces-title">
     <div class="wrap center">
-      <p class="eyebrow">Flat by design</p>
-      <h2 id="pieces-title">Five pieces. Each does one job.</h2>
-      <p class="lede">No deep stack. Every piece sits beside the others and snaps in through one contract, so any piece can be swapped without touching the rest.</p>
+      <p class="eyebrow">Your playground</p>
+      <h2 id="pieces-title">Puzzle pieces. Build what you want.</h2>
+      <p class="lede">Axon is a flat set of pieces. Each does one job and snaps in through one contract, so you pick the pieces you need and put them together your way.</p>
     </div>
     <div class="wrap">
       <ol class="pieces">
@@ -116,6 +90,20 @@
         <li><span class="num">05</span><strong>Plug</strong><span>A part that can be swapped, kept in <code>plug/</code>.</span></li>
       </ol>
       <p class="note">A test in the repo, <code>parts_test.go</code>, guards these borders, so a closed leak can't come back.</p>
+    </div>
+    <div class="wrap">
+      <h3 class="sub">What you can snap in</h3>
+      <ul class="snaps">
+        <li><strong>A new agent</strong><span>One <code>axon.yaml</code> with its instructions, model and tools.</span></li>
+        <li><strong>Another model</strong><span>OpenRouter, a local model through Ollama, or any OpenAI-compatible service.</span></li>
+        <li><strong>An agent you already use</strong><span>Claude Code or Codex, through ACP.</span></li>
+        <li><strong>More tools</strong><span>Any MCP server.</span></li>
+        <li><strong>Another machine</strong><span><code>axon env</code> on both, then <code>axon key approve</code>.</span></li>
+        <li><strong>Another window</strong><span>Anything that speaks ACP.</span></li>
+        <li><strong>Your own product</strong><span>Put the Go runtime inside it: <code>go get github.com/atakang7/axon/v2</code>.</span></li>
+        <li><strong>A custom tool</strong><span>A Go function the agent can call, with only what you give it.</span></li>
+        <li><strong>A plug</strong><span>Swap a part in <code>plug/</code> for your own.</span></li>
+      </ul>
     </div>
     <div class="wrap loop-grid">
       <div class="panel">
@@ -133,6 +121,35 @@
     Complete(ctx context.Context, req Request) (*Msg, error)
 }</code></pre>
       </div>
+    </div>
+  </section>
+
+  <section class="chapter" id="anywhere" aria-labelledby="anywhere-title">
+    <div class="wrap center">
+      <p class="eyebrow">See it work</p>
+      <h2 id="anywhere-title">Ask anywhere. Answer anywhere.</h2>
+      <p class="lede">Real screenshots from one job. A coder on your laptop wants to run the tests on dev-server. The question reaches every window at once: the terminal that started the job, Axon Desktop and your phone. Answer from any of them, and the job goes on.</p>
+    </div>
+    <div class="wrap stage">
+      <figure class="devices">
+        <img class="shot desktop" src="/axon/landing/shots/desktop-approval.webp" width="1440" height="900" alt="Axon Desktop listing dev-server and laptop with their agents, and a question from the coder on laptop waiting for an answer." fetchpriority="high">
+        <img class="shot phone" src="/axon/landing/shots/mobile-approval.webp" width="390" height="844" alt="Axon Mobile showing the same question, with Once, Always and No.">
+      </figure>
+      <p class="caption">Axon Desktop and Axon Mobile on the same live question.</p>
+    </div>
+    <div class="wrap">
+      <figure class="solo">
+        <img class="shot" src="/axon/landing/shots/terminal-waiting.webp" width="1100" height="660" alt="Axon in a terminal: the coder fixed cart/total.go and its test run waits while dev-server asks a person to let it in.">
+        <figcaption>Terminal: the edit is done, and the test run waits for your yes.</figcaption>
+      </figure>
+    </div>
+    <div class="wrap windows" aria-label="Windows">
+      <span><svg class="icon" aria-hidden="true"><use href="#i-terminal"/></svg> Terminal <code>axon</code></span>
+      <span><svg class="icon" aria-hidden="true"><use href="#i-laptop"/></svg> Desktop</span>
+      <span><svg class="icon" aria-hidden="true"><use href="#i-mobile"/></svg> Mobile <code>axon mobile</code></span>
+      <span><svg class="icon" aria-hidden="true"><use href="#i-vscode"/></svg> VS Code</span>
+      <span><svg class="icon" aria-hidden="true"><use href="#i-voice"/></svg> Voice <code>axon voice</code></span>
+      <span><svg class="icon" aria-hidden="true"><use href="#i-chrome"/></svg> Chrome</span>
     </div>
   </section>
 
@@ -184,30 +201,6 @@
         <li><strong>Work from elsewhere waits</strong><span>Before a job from another machine copies a project in or runs a command, that machine asks you.</span></li>
         <li><strong>Tools never see your keys</strong><span>A tool gets flat limits and a workspace. It can't reach API keys or change the config.</span></li>
       </ul>
-    </div>
-  </section>
-
-  <section class="build" aria-labelledby="build-title">
-    <div class="wrap">
-      <h2 id="build-title">Build on it</h2>
-      <div class="cards">
-        <a class="card" href="https://github.com/atakang7/axon/blob/main/coder/config/coder/axon.yaml">
-          <div class="card-art"><pre><code><span class="k">kind:</span> agent
-<span class="k">name:</span> reviewer
-<span class="k">tools:</span>
-  <span class="k">read:</span>
-  <span class="k">edit:</span> off</code></pre></div>
-          <div class="card-copy"><strong>An agent in one file</strong><span>Pick its instructions, model and tools in <code>axon.yaml</code>, then run <code>axon -agent axon.yaml</code>.</span></div>
-        </a>
-        <a class="card" href="https://github.com/atakang7/axon#configuration">
-          <div class="card-art models"><span>OpenRouter</span><span>Ollama</span><span>OpenAI-compatible</span></div>
-          <div class="card-copy"><strong>Your choice of model</strong><span>Use OpenRouter, a local model through Ollama, or any OpenAI-compatible service.</span></div>
-        </a>
-        <a class="card" href="/axon/start/quickstart/">
-          <div class="card-art"><pre><code>go get github.com/atakang7/axon/v2</code></pre></div>
-          <div class="card-copy"><strong>A Go runtime inside</strong><span>The turn loop, tools, sessions, retries, streaming and MCP, as a library for your product.</span></div>
-        </a>
-      </div>
     </div>
   </section>
 

@@ -152,6 +152,16 @@ h2 { margin-top: 16px; font-size: 56px; line-height: 56px; font-weight: 450; let
 .windows code { color: var(--ds-gray-900) }
 .windows .icon { width: 20px; height: 20px; color: var(--ds-gray-900) }
 
+.hero { padding-bottom: 96px }
+.values { margin-top: 96px }
+.solo { max-width: 880px; margin: 24px auto 0 }
+.chapter .stage { padding-block: 64px 0 }
+.sub { margin-top: 64px; font-size: 24px; line-height: 32px; font-weight: 450; letter-spacing: -.04em; text-align: center }
+.snaps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 var(--gutter); margin: 24px 0 0; padding: 0; list-style: none }
+.snaps li { display: grid; gap: 4px; align-content: start; padding-block: 16px; border-top: 1px solid var(--ds-gray-400); font-size: 14px; line-height: 20px }
+.snaps strong { font-size: 16px; line-height: 24px; font-weight: 500 }
+.snaps span { color: var(--ds-gray-900) }
+
 /* Pieces: a flat row of equal tiles, joined edge to edge */
 .pieces {
   display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin: 64px 0 0; padding: 0; list-style: none;
@@ -310,6 +320,10 @@ footer { border-top: 1px solid var(--ds-gray-400) }
   .wire { width: 1px; height: 48px; justify-self: center }
   .core { padding: 24px }
   .facts, .tiles { grid-template-columns: 1fr; margin-top: 32px }
+  .snaps { grid-template-columns: 1fr }
+  .hero { padding-bottom: 64px }
+  .values { margin-top: 48px }
+  .sub { margin-top: 48px }
   .cards { grid-template-columns: 1fr; margin-top: 32px }
   .closing { padding-block: 64px }
   .directory { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 32px; padding-block: 48px 32px }
