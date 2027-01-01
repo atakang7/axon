@@ -23,6 +23,7 @@ import (
 	"github.com/atakang7/axon/v2/daemon/node"
 	"github.com/atakang7/axon/v2/daemon/trust"
 	"github.com/atakang7/axon/v2/internal/datadir"
+	"github.com/atakang7/axon/v2/internal/fresh"
 	"github.com/atakang7/axon/v2/mobile"
 )
 
@@ -84,6 +85,8 @@ func mobileCmd(args []string) error {
 		<-ctx.Done()
 		_ = srv.Close()
 	}()
+	// The phone asks again by itself, so Mobile is always free to restart.
+	fresh.OnReplaced(func() bool { stop(); return true })
 	fmt.Fprintf(os.Stderr, "axon mobile is open on http://%s\nlog in once with the key in %s, or open http://%s/#key=<key>\n", ln.Addr(), mobileKeyFile(), ln.Addr())
 	if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
 		return err

@@ -12,8 +12,6 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
-	"time"
 
 	"github.com/atakang7/axon/v2/daemon"
 	"github.com/atakang7/axon/v2/daemon/client"
@@ -21,6 +19,7 @@ import (
 	"github.com/atakang7/axon/v2/daemon/trust"
 	"github.com/atakang7/axon/v2/internal/autostart"
 	"github.com/atakang7/axon/v2/internal/datadir"
+	"github.com/atakang7/axon/v2/internal/fresh"
 	"github.com/atakang7/axon/v2/internal/proctree"
 	"github.com/atakang7/axon/v2/internal/proglog"
 )
@@ -31,10 +30,7 @@ import (
 type Hooks struct {
 	Version         string
 	StartAutoUpdate func()
-	// CheckUpdate checks for a newer release and swaps the binary if appropriate.
-	// It returns (newExePath, true) when a new release was installed.
-	CheckUpdate   func(ctx context.Context) (string, bool)
-	WorkerFactory func(baseFolder string) control.WorkerFactory
+	WorkerFactory   func(baseFolder string) control.WorkerFactory
 	// Timers keeps the user's timers in file and says each one that is done.
 	Timers func(file string, say func(line string)) Timers
 	// Redact takes the secrets this machine knows out of a log line.
@@ -95,8 +91,7 @@ func Run(args []string, h Hooks) error {
 
 // serve is the daemon itself.
 func serve(opts envFlags, h Hooks) error {
-	// A daemon runs for days: it takes releases on start, like every axon,
-	// and again every few hours, restarting into the new one.
+	// A daemon takes releases on start, like every axon; main does it from then on.
 	if h.StartAutoUpdate != nil {
 		h.StartAutoUpdate()
 	}
@@ -134,61 +129,16 @@ func serve(opts envFlags, h Hooks) error {
 		d.Timers = timers
 		go timers.Run(ctx)
 	}
-	ctx, swapped := KeepUpdated(ctx, h.Version, h.CheckUpdate, func() int64 {
-		return d.Busy() + int64(workingAgents(mgr))
+	fresh.OnReplaced(func() bool { // the supervisor starts the new one
+		if d.Busy()+int64(workingAgents(mgr)) > 0 {
+			return false
+		}
+		log.Printf("axon env %q: restarting into the new release", d.Name)
+		stop()
+		return true
 	})
 	log.Printf("axon env %q %s on %s, folder %s", d.Name, h.Version, opts.listen, d.Folder)
-	if err := daemon.Serve(ctx, d, opts.listen); err != nil {
-		return err
-	}
-	if exe := swapped(); exe != "" {
-		log.Printf("axon env %q: restarting into the new release", d.Name)
-		// the supervisor starts the new binary at the same path
-		_ = exe
-	}
-	return nil
-}
-
-// UpdateEvery is how often a running daemon checks for a release.
-var UpdateEvery = 5 * time.Minute
-
-// KeepUpdated checks for a release every UpdateEvery. When one is
-// swapped in it ends the returned context, so the daemon lets go of its port
-// first, and swapped then names the binary to restart into.
-func KeepUpdated(parent context.Context, version string, check func(ctx context.Context) (string, bool), busy func() int64) (context.Context, func() string) {
-	if os.Getenv("AXON_NO_AUTO_UPDATE") == "1" || version == "dev" || check == nil {
-		return parent, func() string { return "" }
-	}
-	ctx, cancel := context.WithCancel(parent)
-	var exe atomic.Value
-	exe.Store("")
-	go func() {
-		for {
-			select {
-			case <-ctx.Done():
-				cancel()
-				return
-			case <-time.After(UpdateEvery):
-			}
-			uctx, ucancel := context.WithTimeout(ctx, 2*time.Minute)
-			path, updated := check(uctx)
-			ucancel()
-			if updated {
-				exe.Store(path)
-				// Restart only once no command is running: a render keeps going.
-				for busy() > 0 {
-					select {
-					case <-ctx.Done():
-						return
-					case <-time.After(5 * time.Second):
-					}
-				}
-				cancel()
-				return
-			}
-		}
-	}()
-	return ctx, func() string { return exe.Load().(string) }
+	return daemon.Serve(ctx, d, opts.listen)
 }
 
 type envFlags struct {

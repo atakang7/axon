@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
+	"log"
 	"net/http"
 	"os"
 	"os/exec"
@@ -14,6 +16,8 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/coder/config"
+	envcli "github.com/atakang7/axon/v2/daemon/cli"
+	"github.com/atakang7/axon/v2/internal/fresh"
 )
 
 const (
@@ -137,6 +141,33 @@ func installReleases(ctx context.Context, notice func(string)) {
 	watchReleases(ctx, ticker.C, notice, installUpdate)
 }
 
+// takeReleases installs each new release while a program without a window of
+// its own (the daemon, Voice, Mobile) stays on. The daemon does it, not its
+// supervisor, which may be an older axon that does not.
+func takeReleases() {
+	if os.Getenv("AXON_NO_AUTO_UPDATE") == "1" || version == "dev" ||
+		(len(os.Args) > 1 && os.Args[1] == "env" && !isDaemonChild()) {
+		return
+	}
+	go installReleases(context.Background(), func(line string) { log.Print(line) })
+}
+
+func isDaemonChild() bool {
+	return len(os.Args) > 1 && os.Args[1] == "env" && os.Getenv(envcli.ChildEnv) == "1"
+}
+
+// startNext starts the axon that took this one's place.
+func startNext(exe string) error {
+	switch {
+	case isDaemonChild():
+		return nil // the supervisor does
+	case len(os.Args) > 1 && (os.Args[1] == "env" || os.Args[1] == "voice"):
+		return fresh.Become(exe)
+	}
+	restartInto(exe) // in the same terminal
+	return errors.New("the new axon did not start; run it again")
+}
+
 // watchReleases checks for a newer release on every tick while axon runs and
 // installs it, once per release: a running task is never touched.
 func watchReleases(ctx context.Context, tick <-chan time.Time, say func(string), install func() string) {
@@ -156,8 +187,7 @@ func watchReleases(ctx context.Context, tick <-chan time.Time, say func(string),
 			continue
 		}
 		told = rel.TagName
-		// Installed now, without asking; the running task is not touched and
-		// the next start runs the new release.
+		// Installed now, without asking; whatever runs here moves to it once idle.
 		say(install())
 	}
 }
@@ -181,7 +211,7 @@ func installUpdate() string {
 		return err.Error()
 	}
 	if strings.HasPrefix(msg, updatedPrefix) {
-		msg += ". Restart axon when you are ready to use it."
+		msg += ". Axon moves to it as soon as it is idle."
 	}
 	return msg
 }
@@ -293,21 +323,4 @@ func saveUpdateState(path string, st updateState) {
 
 func normalizeVersion(v string) string {
 	return strings.TrimPrefix(strings.TrimSpace(v), "v")
-}
-
-// checkDaemonUpdate installs a newer release for the env daemon, and reports
-// the binary to restart into and whether it changed.
-func checkDaemonUpdate(ctx context.Context) (string, bool) {
-	path, err := executable()
-	if err != nil || path == "" || held() {
-		return "", false
-	}
-	msg, _ := performUpdate(ctx, updateOptions{
-		APIURL:        releaseAPIURL(),
-		CurrentVer:    version,
-		ExePath:       path,
-		StatePath:     defaultUpdateStatePath(),
-		SkipModelTest: true,
-	})
-	return path, strings.HasPrefix(msg, updatedPrefix)
 }

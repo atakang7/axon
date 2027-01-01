@@ -356,6 +356,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.updateTools(msg)
 	case turnDoneMsg:
 		return m.finishTurn(msg.Err)
+	case leaveMsg:
+		if m.busy || m.input.Value() != "" {
+			msg.yes <- false
+			return m, nil
+		}
+		msg.yes <- true
+		return m, tea.Quit
 	}
 	return m, m.printEvent(msg)
 }

@@ -21,6 +21,7 @@ import (
 
 	"github.com/atakang7/axon/v2/daemon/client"
 	"github.com/atakang7/axon/v2/daemon/trust"
+	"github.com/atakang7/axon/v2/internal/fresh"
 )
 
 const (
@@ -41,19 +42,40 @@ func superviseEnv() error {
 		return err
 	}
 	road, status := keys.Client(500*time.Millisecond), trust.URL(client.LocalAddr())+"/status"
+	// The supervisor must not stay old either. It leaves the daemon serving; its
+	// successor takes over once that one restarts.
+	replaced := make(chan struct{})
+	fresh.OnReplaced(func() bool { close(replaced); return true })
+	childCtx, endChild := context.WithCancel(context.Background())
+	context.AfterFunc(ctx, func() {
+		select {
+		case <-replaced:
+		default:
+			endChild()
+		}
+	})
 	for ctx.Err() == nil {
 		// A daemon left over from an earlier supervisor still serves: leave
 		// it be, and take over once it dies.
 		if !envAnswers(road, status) {
-			child := exec.CommandContext(ctx, exe, os.Args[1:]...)
+			child := exec.CommandContext(childCtx, exe, os.Args[1:]...)
 			child.Env = append(os.Environ(), ChildEnv+"=1")
 			child.Stdout, child.Stderr = os.Stdout, os.Stderr
-			if err := child.Run(); err != nil && ctx.Err() == nil {
-				log.Printf("axon env: daemon stopped (%v); restarting", err)
+			ended := make(chan error, 1)
+			go func() { ended <- child.Run() }()
+			select {
+			case <-replaced:
+				return nil
+			case err := <-ended:
+				if err != nil && ctx.Err() == nil {
+					log.Printf("axon env: daemon stopped (%v); restarting", err)
+				}
 			}
 		}
 		select {
 		case <-ctx.Done():
+		case <-replaced:
+			return nil
 		case <-time.After(envRespawnAfter):
 		}
 	}

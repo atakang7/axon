@@ -88,3 +88,29 @@ func runWindow(t *testing.T) (stderr string, err error) {
 	})
 	return stderr, err
 }
+
+func TestAReplacedWindowComesBackInItsSession(t *testing.T) {
+	hosttest.New(t)
+	old := runUI
+	t.Cleanup(func() { runUI = old })
+	var paths []string
+	runUI = func(ctx context.Context, _ *ui.Bridge, o ui.Options) error {
+		if err := o.Step(ctx, "hello"); err != nil {
+			t.Errorf("step: %v", err)
+		}
+		paths = append(paths, o.Agent.SessionPath())
+		return nil
+	}
+	for _, id := range []func() string{
+		func() string { return "" },
+		func() string { return strings.TrimSuffix(filepath.Base(paths[0]), filepath.Ext(paths[0])) },
+	} {
+		t.Setenv(resumeEnv, id())
+		if stderr, err := runWindow(t); err != nil {
+			t.Fatalf("%v\n%s", err, stderr)
+		}
+	}
+	if paths[0] != paths[1] {
+		t.Errorf("came back in another session: %q", paths)
+	}
+}

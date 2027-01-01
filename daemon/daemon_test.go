@@ -2,7 +2,9 @@ package daemon
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -103,5 +105,24 @@ func TestDaemonsFindEachOtherThroughCheckIns(t *testing.T) {
 	all := (&client.Envs{Addrs: []string{labAddr}, Keys: pc.Keys}).Discover(context.Background())
 	if !slices.ContainsFunc(all, func(st client.Status) bool { return st.Name == "pc" }) {
 		t.Fatalf("pc not found through the lab: %+v", all)
+	}
+}
+
+func TestAnOldAxonIsToldToRestart(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	d := &Daemon{Name: "x", Keys: keysOf(t, "x")}
+	go http.Serve(tls.NewListener(door{ln}, d.Keys.ServerTLS()), d.Handler())
+	resp, err := http.Post("http://"+ln.Addr().String()+"/status", "text/plain", strings.NewReader(strings.Repeat("x", 9000)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	said, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusUpgradeRequired || string(said) != oldCaller {
+		t.Fatalf("%d %q", resp.StatusCode, said)
 	}
 }

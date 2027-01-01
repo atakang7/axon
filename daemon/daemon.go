@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -519,13 +520,53 @@ func Serve(ctx context.Context, d *Daemon, listen string) error {
 	}
 	srv := &http.Server{Handler: d.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	port := ln.Addr().(*net.TCPAddr).Port
-	ln = tls.NewListener(ln, d.Keys.ServerTLS())
+	ln = tls.NewListener(door{ln}, d.Keys.ServerTLS())
 	go func() { <-ctx.Done(); srv.Close() }()
 	go d.checkIn(ctx, port)
 	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
 	return nil
+}
+
+// door answers a caller that knocks without a key, as axons from before keys
+// do, in words it can show: it has to be started again.
+type door struct{ net.Listener }
+
+func (d door) Accept() (net.Conn, error) {
+	c, err := d.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	return &knock{Conn: c}, nil
+}
+
+type knock struct {
+	net.Conn
+	known bool
+}
+
+const oldCaller = "this axon is an old version: close it and start it again"
+
+func (k *knock) Read(p []byte) (int, error) {
+	n, err := k.Conn.Read(p)
+	if k.known || n == 0 {
+		return n, err
+	}
+	k.known = true
+	const tlsHello = 0x16
+	if p[0] == tlsHello {
+		return n, err
+	}
+	fmt.Fprintf(k.Conn, "HTTP/1.1 426 Upgrade Required\r\nContent-Type: text/plain\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s", len(oldCaller), oldCaller)
+	// Closing with words still unread would take the answer back.
+	_ = k.SetReadDeadline(time.Now().Add(200 * time.Millisecond))
+	if half, ok := k.Conn.(*net.TCPConn); ok {
+		_ = half.CloseWrite()
+	}
+	_, _ = io.CopyN(io.Discard, k.Conn, 64<<10)
+	_ = k.Conn.Close()
+	return 0, errors.New("a caller without a key")
 }
 
 func isAddrInUse(err error) bool {

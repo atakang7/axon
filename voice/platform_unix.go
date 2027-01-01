@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/internal/datadir"
+	"github.com/atakang7/axon/v2/internal/fresh"
 	"github.com/atakang7/axon/v2/internal/proctree"
 	"github.com/atakang7/axon/v2/voice/audio"
 )
@@ -352,6 +353,11 @@ func runVoice(j *voiceHub, foreground bool) error {
 	}
 	const how = "Bind `axon voice talk` to a shortcut: press to talk, press again to send."
 	if !foreground {
+		if on, err := net.DialTimeout("unix", voiceSocket(), time.Second); err == nil {
+			_ = on.Close()
+			fmt.Println("Axon Voice was already on. " + how)
+			return nil
+		}
 		exe, err := os.Executable()
 		if err != nil {
 			return err
@@ -377,6 +383,7 @@ func runVoice(j *voiceHub, foreground bool) error {
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
 	go func() { <-stop; _ = l.Close() }()
 	fmt.Println("Axon Voice is on. " + how)
+	fresh.OnReplaced(func() bool { return c.atRest() && l.Close() == nil })
 	serveVoiceSignals(l, c.post)
 	_ = l.Close()
 	c.post(vevent{kind: evQuit})

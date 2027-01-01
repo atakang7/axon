@@ -16,6 +16,7 @@ import (
 	"github.com/atakang7/axon/v2/coder/host"
 	"github.com/atakang7/axon/v2/coder/serve"
 	envcli "github.com/atakang7/axon/v2/daemon/cli"
+	"github.com/atakang7/axon/v2/internal/fresh"
 	axon "github.com/atakang7/axon/v2/runtime"
 	"github.com/atakang7/axon/v2/terminal/ui"
 )
@@ -28,6 +29,9 @@ type Updates struct {
 
 // runUI is ui.Run; a variable so a test can drive the options without a terminal.
 var runUI = ui.Run
+
+// resumeEnv names the session a replaced window hands to its successor.
+const resumeEnv = "AXON_RESUME_SESSION"
 
 // Run starts the full terminal UI.
 //
@@ -84,7 +88,11 @@ func Run(l host.Launch, updates Updates) (runErr error) {
 	}
 	meta, _ := json.Marshal(map[string]any{"axon": map[string]any{"path": l.Given()}})
 	var opened acp.Opened
-	if err := acpAgent.Call(ctx, acp.MethodNew, acp.Open{Cwd: cwd, MCPServers: []acp.MCPServer{}, Meta: meta}, &opened); err != nil {
+	resume := os.Getenv(resumeEnv)
+	_ = os.Unsetenv(resumeEnv)
+	if resume != "" && acpAgent.Call(ctx, acp.MethodResume, acp.Open{SessionID: resume, Cwd: cwd, MCPServers: []acp.MCPServer{}}, &opened) == nil {
+		opened.SessionID = resume
+	} else if err := acpAgent.Call(ctx, acp.MethodNew, acp.Open{Cwd: cwd, MCPServers: []acp.MCPServer{}, Meta: meta}, &opened); err != nil {
 		cleanup("")
 		return err
 	}
@@ -110,6 +118,12 @@ func Run(l host.Launch, updates Updates) (runErr error) {
 		settings:  l.Settings,
 		updates:   updates,
 	}
+	fresh.OnReplaced(func() bool {
+		if (agent != nil && agent.BackgroundRunning()) || !bridge.Leave() {
+			return false
+		}
+		return os.Setenv(resumeEnv, opened.SessionID) == nil
+	})
 	return runUI(ctx, bridge, s.options(ctx, bridge))
 }
 

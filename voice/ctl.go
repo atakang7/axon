@@ -160,6 +160,9 @@ func newVoiceCtl(p voicePorts) *voiceCtl {
 	return c
 }
 
+// atRest is neither listening nor speaking, with nothing waiting to be said.
+func (c *voiceCtl) atRest() bool { return c.get() == vIdle && c.queued.Load() == 0 }
+
 func (c *voiceCtl) get() vstate   { return vstate(c.state.Load()) }
 func (c *voiceCtl) post(e vevent) { c.ev <- e }
 func (c *voiceCtl) set(s vstate)  { c.state.Store(int32(s)); c.p.show(s) }

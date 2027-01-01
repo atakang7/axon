@@ -447,6 +447,21 @@ func (r *BackgroundShells) list() []*bgShell {
 	return out
 }
 
+// BackgroundRunning reports whether a command the agent left running still runs.
+func (a *Agent) BackgroundRunning() bool {
+	if a.shells == nil {
+		return false
+	}
+	for _, sh := range a.shells.list() {
+		select {
+		case <-sh.doneCh:
+		default:
+			return true
+		}
+	}
+	return false
+}
+
 // KillAll terminates every live shell. Called on /new and on process exit so
 // background servers do not outlive the session that started them.
 func (r *BackgroundShells) KillAll() {

@@ -7,6 +7,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"github.com/atakang7/axon/v2/daemon"
 	envcli "github.com/atakang7/axon/v2/daemon/cli"
 	"github.com/atakang7/axon/v2/extension"
+	"github.com/atakang7/axon/v2/internal/fresh"
 	"github.com/atakang7/axon/v2/internal/proglog"
 	"github.com/atakang7/axon/v2/pchelper"
 	axon "github.com/atakang7/axon/v2/runtime"
@@ -26,7 +28,11 @@ import (
 )
 
 func main() {
-	if err := run(); err != nil {
+	err := run()
+	if next := fresh.Next(); err == nil && next != "" {
+		err = startNext(next)
+	}
+	if err != nil {
 		fmt.Fprintf(os.Stderr, "axon: %v\n", err)
 		exit(1)
 	}
@@ -75,13 +81,18 @@ var commands = map[string]func(args []string) error{
 
 func init() {
 	host.Version = version
+	fresh.Self = versionLine()
 	browser.EmbeddedMentorBridge = extension.MentorBridge
 }
 
 func run() error {
 	cleanupOldBinary()
+	if exe, err := executable(); err == nil {
+		go fresh.Watch(context.Background(), exe)
+	}
 	if len(os.Args) > 1 {
 		if cmd, ok := commands[os.Args[1]]; ok {
+			takeReleases()
 			return cmd(os.Args[2:])
 		}
 	}
@@ -96,7 +107,7 @@ func run() error {
 		printHelp()
 		return nil
 	case opts.version:
-		fmt.Printf("axon %s (%s, built %s)\n", version, commit, date)
+		fmt.Println(versionLine())
 		return nil
 	}
 
@@ -119,6 +130,8 @@ func run() error {
 	}
 }
 
+func versionLine() string { return fmt.Sprintf("axon %s (%s, built %s)", version, commit, date) }
+
 func envCmd(args []string) error {
 	var helper daemon.Helper
 	if pchelper.HasDesktop() {
@@ -127,7 +140,6 @@ func envCmd(args []string) error {
 	return envcli.Run(args, envcli.Hooks{
 		Version:         version,
 		StartAutoUpdate: startAutoUpdate,
-		CheckUpdate:     checkDaemonUpdate,
 		WorkerFactory:   host.NewControlWorkerFactory,
 		Timers: func(file string, say func(string)) envcli.Timers {
 			return desk.NewPersistentTimers(file, func(label string, _ time.Duration) { say(voice.TimerLine(label)) })

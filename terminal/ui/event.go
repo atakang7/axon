@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -87,6 +88,25 @@ func (b *Bridge) Notice(text string) {
 		b.program.Load().Send(noticeMsg(text))
 	}
 }
+
+// Leave closes the window if nothing would be lost: no turn running, nothing
+// typed, no list open. It reports whether the window closes.
+func (b *Bridge) Leave() bool {
+	p := b.program.Load()
+	if p == nil {
+		return false
+	}
+	ask := leaveMsg{make(chan bool, 1)}
+	p.Send(ask)
+	select {
+	case yes := <-ask.yes:
+		return yes
+	case <-time.After(time.Second): // an open list does not answer
+		return false
+	}
+}
+
+type leaveMsg struct{ yes chan bool }
 
 // translate maps a runtime event to its UI message, or nil for events the UI
 // has nothing to say about. Returning nil rather than a no-op message keeps

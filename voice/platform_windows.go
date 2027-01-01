@@ -11,6 +11,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/atakang7/axon/v2/internal/fresh"
 	"github.com/atakang7/axon/v2/internal/proctree"
 	"golang.org/x/sys/windows"
 )
@@ -60,8 +61,16 @@ func playCue(kind int) {
 	playSnd.Call(uintptr(unsafe.Pointer(&cues[kind][0])), 0, 0x0001|0x0004) // SND_ASYNC | SND_MEMORY
 }
 
+// voiceMutex is held by the one Voice that is on.
+var voiceMutex, _ = windows.UTF16PtrFromString("Local\\AxonVoice")
+
 func runVoice(j *voiceHub, foreground bool) error {
 	if !foreground {
+		if other, err := windows.OpenMutex(windows.SYNCHRONIZE, false, voiceMutex); err == nil {
+			_ = windows.CloseHandle(other)
+			fmt.Println("Axon Voice was already on: hold Right Ctrl to talk.")
+			return nil
+		}
 		// Run as a windowless app: start ourselves detached and return.
 		exe, _ := os.Executable()
 		cmd := exec.Command(exe, "voice", "-fg")
@@ -78,10 +87,11 @@ func runVoice(j *voiceHub, foreground bool) error {
 		fmt.Println("Axon Voice is on: hold Right Ctrl to talk.")
 		return nil
 	}
-	name, _ := windows.UTF16PtrFromString("Local\\AxonVoice")
-	if _, err := windows.CreateMutex(nil, false, name); err == windows.ERROR_ALREADY_EXISTS {
+	only, err := windows.CreateMutex(nil, false, voiceMutex)
+	if err == windows.ERROR_ALREADY_EXISTS {
 		return fmt.Errorf("axon voice is already running")
 	}
+	defer windows.CloseHandle(only) // the next one may be on
 	c := newVoiceCtl(voicePortsFor(j))
 	j.ctl = c
 	j.ensureBrain(openPlayer)
@@ -101,6 +111,14 @@ func runVoice(j *voiceHub, foreground bool) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	w := newHUD(c)
+	loop, _, _ := getCurTID.Call()
+	fresh.OnReplaced(func() bool {
+		if !c.atRest() {
+			return false
+		}
+		rc, _, _ := postThread.Call(loop, 0x0012, 0, 0) // WM_QUIT
+		return rc != 0
+	})
 	fmt.Println("Axon Voice is on. Hold Right Ctrl to talk, release to send.")
 	var msg [48]byte
 	for {
