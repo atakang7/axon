@@ -313,6 +313,7 @@ func (m Model) banner() string {
 
 	b.WriteString("\n")
 	b.WriteString(indent)
+	b.WriteString(styleUserMark.Render("✦") + " ")
 	b.WriteString(styleBanner.Render(strings.ToUpper(orDefault(m.agentName, "axon"))))
 	if m.version != "" && m.version != "dev" {
 		b.WriteString(" ")

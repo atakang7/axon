@@ -11,7 +11,7 @@ import (
 )
 
 func TestThemePalettesAndApply(t *testing.T) {
-	t.Cleanup(func() { ApplyTheme("bordeaux") })
+	t.Cleanup(func() { ApplyTheme("axon") })
 
 	themes := Themes()
 	if len(themes) != 8 {
@@ -23,8 +23,8 @@ func TestThemePalettesAndApply(t *testing.T) {
 			t.Fatalf("ApplyTheme(%q) = %q (active=%q)", th.Name, got, ActiveTheme())
 		}
 	}
-	if got := NormalizeTheme("unknown-palette"); got != "bordeaux" {
-		t.Fatalf("NormalizeTheme(unknown) = %q, want bordeaux", got)
+	if got := NormalizeTheme("unknown-palette"); got != "axon" {
+		t.Fatalf("NormalizeTheme(unknown) = %q, want axon", got)
 	}
 	if showcase := RenderThemeShowcase(); !strings.Contains(showcase, "bordeaux") || !strings.Contains(showcase, "matcha") || !strings.Contains(showcase, "prussian") {
 		t.Fatalf("RenderThemeShowcase missing themes: %s", showcase)
@@ -32,7 +32,7 @@ func TestThemePalettesAndApply(t *testing.T) {
 }
 
 func TestAxonUIParityCommands(t *testing.T) {
-	t.Cleanup(func() { ApplyTheme("bordeaux") })
+	t.Cleanup(func() { ApplyTheme("axon") })
 
 	agent, _ := newTestAgent(t, &scriptedModel{}, nil)
 

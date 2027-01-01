@@ -49,6 +49,36 @@ type palette struct {
 var themePalettes = []palette{
 	{
 		info: ThemeInfo{
+			Name:        "axon",
+			Tagline:     "Axon Monochrome & Cobalt",
+			Description: "Neutral obsidian & porcelain surfaces with sharp cobalt accent",
+		},
+		surface:      lipgloss.AdaptiveColor{Light: "#F4F4F5", Dark: "#171717"},
+		pillFg:       lipgloss.AdaptiveColor{Light: "#FFFFFF", Dark: "#0A0A0A"},
+		brand:        lipgloss.AdaptiveColor{Light: "#1B4ED8", Dark: "#5B8DEF"},
+		accent2:      lipgloss.AdaptiveColor{Light: "#71717A", Dark: "#8A8A93"},
+		user:         lipgloss.AdaptiveColor{Light: "#18181B", Dark: "#F5F5F5"},
+		assistant:    lipgloss.AdaptiveColor{Light: "#27272A", Dark: "#E5E5E5"},
+		reasoning:    lipgloss.AdaptiveColor{Light: "#71717A", Dark: "#71717A"},
+		tool:         lipgloss.AdaptiveColor{Light: "#18181B", Dark: "#F5F5F5"},
+		toolRail:     lipgloss.AdaptiveColor{Light: "#D4D4D8", Dark: "#333333"},
+		toolArgs:     lipgloss.AdaptiveColor{Light: "#71717A", Dark: "#8A8A93"},
+		ok:           lipgloss.AdaptiveColor{Light: "#15803D", Dark: "#22C55E"},
+		warn:         lipgloss.AdaptiveColor{Light: "#B45309", Dark: "#F59E0B"},
+		bad:          lipgloss.AdaptiveColor{Light: "#C10007", Dark: "#EF4444"},
+		pruner:       lipgloss.AdaptiveColor{Light: "#6D28D9", Dark: "#A78BFA"},
+		plan:         lipgloss.AdaptiveColor{Light: "#1B4ED8", Dark: "#5B8DEF"},
+		cost:         lipgloss.AdaptiveColor{Light: "#15803D", Dark: "#22C55E"},
+		muted:        lipgloss.AdaptiveColor{Light: "#71717A", Dark: "#8A8A93"},
+		faint:        lipgloss.AdaptiveColor{Light: "#D4D4D8", Dark: "#2A2A2E"},
+		border:       lipgloss.RoundedBorder(),
+		promptGlyph:  "❯",
+		toolHead:     "│",
+		toolRailChar: "│",
+		toolTail:     "╰",
+	},
+	{
+		info: ThemeInfo{
 			Name:        "bordeaux",
 			Tagline:     "Bordeaux & Cream",
 			Description: "Fine oxblood wine, vintage cream & antique champagne",
@@ -257,40 +287,10 @@ var themePalettes = []palette{
 		toolRailChar: "│",
 		toolTail:     "└",
 	},
-	{
-		info: ThemeInfo{
-			Name:        "obsidian",
-			Tagline:     "Graphite & Chalk",
-			Description: "Minimalist architectural monochrome — gallery chalk & carbon",
-		},
-		surface:      lipgloss.AdaptiveColor{Light: "#EFEFE9", Dark: "#171A22"},
-		pillFg:       lipgloss.AdaptiveColor{Light: "#FFFFFF", Dark: "#0C0D10"},
-		brand:        lipgloss.AdaptiveColor{Light: "#141413", Dark: "#EEF0F4"},
-		accent2:      lipgloss.AdaptiveColor{Light: "#5A6373", Dark: "#9AA1B2"},
-		user:         lipgloss.AdaptiveColor{Light: "#141413", Dark: "#FFFFFF"},
-		assistant:    lipgloss.AdaptiveColor{Light: "#1C1E24", Dark: "#DCE0E8"},
-		reasoning:    lipgloss.AdaptiveColor{Light: "#6B7280", Dark: "#788091"},
-		tool:         lipgloss.AdaptiveColor{Light: "#323842", Dark: "#B8C0D0"},
-		toolRail:     lipgloss.AdaptiveColor{Light: "#9CA3AF", Dark: "#474E5E"},
-		toolArgs:     lipgloss.AdaptiveColor{Light: "#4B5563", Dark: "#A6AEBF"},
-		ok:           lipgloss.AdaptiveColor{Light: "#15803D", Dark: "#4ADE80"},
-		warn:         lipgloss.AdaptiveColor{Light: "#B45309", Dark: "#FBBF24"},
-		bad:          lipgloss.AdaptiveColor{Light: "#B91C1C", Dark: "#F87171"},
-		pruner:       lipgloss.AdaptiveColor{Light: "#52525B", Dark: "#A1A1AA"},
-		plan:         lipgloss.AdaptiveColor{Light: "#141413", Dark: "#EEF0F4"},
-		cost:         lipgloss.AdaptiveColor{Light: "#15803D", Dark: "#86EFAC"},
-		muted:        lipgloss.AdaptiveColor{Light: "#5A6373", Dark: "#8B93A4"},
-		faint:        lipgloss.AdaptiveColor{Light: "#C2C7D2", Dark: "#2F3544"},
-		border:       lipgloss.NormalBorder(),
-		promptGlyph:  "❯",
-		toolHead:     "▐",
-		toolRailChar: "│",
-		toolTail:     "└",
-	},
 }
 
 // activeThemeName records the currently applied palette name.
-var activeThemeName = "bordeaux"
+var activeThemeName = "axon"
 
 // Themes returns all available TUI themes in display order.
 func Themes() []ThemeInfo {
@@ -306,11 +306,13 @@ func ActiveTheme() string {
 	return activeThemeName
 }
 
-// NormalizeTheme resolves a theme name (case-insensitive) or returns "bordeaux".
+// NormalizeTheme resolves a theme name (case-insensitive) or returns "axon".
 func NormalizeTheme(name string) string {
 	clean := strings.ToLower(strings.TrimSpace(name))
 	switch clean {
-	case "", "default", "wine", "rose", "cyber":
+	case "", "default", "axon", "obsidian", "graphite":
+		return "axon"
+	case "wine", "rose", "cyber":
 		return "bordeaux"
 	case "cobalt", "tokyo":
 		return "prussian"
@@ -324,15 +326,13 @@ func NormalizeTheme(name string) string {
 		return "aubergine"
 	case "nord", "verdigris":
 		return "slate"
-	case "graphite":
-		return "obsidian"
 	}
 	for _, p := range themePalettes {
 		if p.info.Name == clean {
 			return p.info.Name
 		}
 	}
-	return "bordeaux"
+	return "axon"
 }
 
 var (
@@ -471,24 +471,24 @@ func ApplyTheme(name string) string {
 	styleInputFrameBusy = styleInputFrame.BorderForeground(colorBrand)
 
 	styleStatus = lipgloss.NewStyle().Foreground(colorMuted)
-	styleStatusKey = lipgloss.NewStyle().Foreground(colorAssistant).Background(colorSurface).Padding(0, 1).Bold(true)
-	styleStatusModel = lipgloss.NewStyle().Foreground(colorPillFg).Background(colorBrand).Padding(0, 1).Bold(true)
-	styleStatusRoute = lipgloss.NewStyle().Foreground(colorTool).Background(colorSurface).Padding(0, 1)
-	styleStatusCost = lipgloss.NewStyle().Foreground(colorCost).Background(colorSurface).Padding(0, 1).Bold(true)
-	styleStatusCache = lipgloss.NewStyle().Foreground(colorPlan).Background(colorSurface).Padding(0, 1)
+	styleStatusKey = lipgloss.NewStyle().Foreground(colorAssistant).Bold(true)
+	styleStatusModel = lipgloss.NewStyle().Foreground(colorUser).Background(colorSurface).Padding(0, 1).Bold(true)
+	styleStatusRoute = lipgloss.NewStyle().Foreground(colorMuted).Background(colorSurface).Padding(0, 1)
+	styleStatusCost = lipgloss.NewStyle().Foreground(colorCost).Bold(true)
+	styleStatusCache = lipgloss.NewStyle().Foreground(colorMuted)
 
-	styleBadgeOn = lipgloss.NewStyle().Foreground(colorPillFg).Background(colorOK).Padding(0, 1).Bold(true)
-	styleBadgeWarn = lipgloss.NewStyle().Foreground(colorPillFg).Background(colorWarn).Padding(0, 1).Bold(true)
-	styleBadgeBad = lipgloss.NewStyle().Foreground(colorPillFg).Background(colorBad).Padding(0, 1).Bold(true)
-	styleBadgeInfo = lipgloss.NewStyle().Foreground(colorPillFg).Background(colorAccent2).Padding(0, 1).Bold(true)
-	styleBadgePruner = lipgloss.NewStyle().Foreground(colorPillFg).Background(colorPruner).Padding(0, 1).Bold(true)
+	styleBadgeOn = lipgloss.NewStyle().Foreground(colorOK).Background(colorSurface).Padding(0, 1).Bold(true)
+	styleBadgeWarn = lipgloss.NewStyle().Foreground(colorWarn).Background(colorSurface).Padding(0, 1).Bold(true)
+	styleBadgeBad = lipgloss.NewStyle().Foreground(colorBad).Background(colorSurface).Padding(0, 1).Bold(true)
+	styleBadgeInfo = lipgloss.NewStyle().Foreground(colorBrand).Background(colorSurface).Padding(0, 1)
+	styleBadgePruner = lipgloss.NewStyle().Foreground(colorPruner).Background(colorSurface).Padding(0, 1)
 
-	styleHeading = lipgloss.NewStyle().Foreground(colorPillFg).Background(colorBrand).Padding(0, 1).Bold(true)
+	styleHeading = lipgloss.NewStyle().Foreground(colorBrand).Bold(true)
 	styleKey = lipgloss.NewStyle().Foreground(colorMuted)
 	styleVal = lipgloss.NewStyle().Foreground(colorAssistant).Bold(true)
 
-	styleBanner = lipgloss.NewStyle().Foreground(colorPillFg).Background(colorBrand).Padding(0, 1).Bold(true)
-	styleBannerSub = lipgloss.NewStyle().Foreground(colorAccent2).Background(colorSurface).Padding(0, 1).Bold(true)
+	styleBanner = lipgloss.NewStyle().Foreground(colorUser).Bold(true)
+	styleBannerSub = lipgloss.NewStyle().Foreground(colorMuted).Background(colorSurface).Padding(0, 1)
 	styleNotice = lipgloss.NewStyle().Foreground(colorMuted)
 	styleError = lipgloss.NewStyle().Foreground(colorBad).Bold(true)
 	styleSpinner = lipgloss.NewStyle().Foreground(colorBrand)
@@ -519,5 +519,5 @@ func RenderThemeShowcase() string {
 }
 
 func init() {
-	ApplyTheme("bordeaux")
+	ApplyTheme("axon")
 }
