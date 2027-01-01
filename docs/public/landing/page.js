@@ -2,53 +2,47 @@
 const system = /Windows/.test(navigator.userAgent) ? 'windows' : 'unix';
 document.querySelector(`[data-system="${system}"]`).classList.add('here');
 
-// Pictures put themselves together when you reach them.
-document.documentElement.classList.add('js');
-const seen = new IntersectionObserver(entries => {
-  for (const entry of entries) {
-    if (!entry.isIntersecting) continue;
-    entry.target.classList.add('in');
-    seen.unobserve(entry.target);
-  }
-}, { threshold: 0.35 });
-document.querySelectorAll('.puzzle, .board').forEach(picture => seen.observe(picture));
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+if (!still) {
+  document.documentElement.classList.add('js');
+  requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector('.wall').classList.add('in')));
 
-// Any app and any agent snap onto ACP, one after the other.
-const turns = [
-  ['#any-agent', ['Claude Code', 'Codex', 'Axon Coder', 'Your agent']],
-  ['#any-app', ['Desktop', 'Terminal', 'VS Code', 'Mobile', 'Voice']],
-];
-if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  // --p runs from 0 to 1 while a section is held on screen.
+  const tracks = [...document.querySelectorAll('.track')];
+  const follow = () => {
+    for (const track of tracks) {
+      const { top, height } = track.getBoundingClientRect();
+      const p = Math.min(1, Math.max(0, -top / (height - innerHeight)));
+      track.style.setProperty('--p', p.toFixed(4));
+    }
+  };
+  addEventListener('scroll', follow, { passive: true });
+  addEventListener('resize', follow);
+  follow();
+
+  // Once the pieces have met, apps and agents take turns.
+  const turns = [
+    ['.any-agent', [['Claude Code', 'claude', 'agent'], ['Codex', 'openai', 'codex'], ['Axon Coder', 'mark', 'agent'], ['Your agent', 'plus', 'part']]],
+    ['.any-app', [['Desktop', 'laptop', 'app'], ['Terminal', 'terminal', 'app'], ['VS Code', 'vscode', 'app'], ['Mobile', 'mobile', 'app'], ['Voice', 'voice', 'app']]],
+  ];
+  const meeting = document.querySelector('#acp');
   let turn = 0;
   setInterval(() => {
-    const [id, names] = turns[turn++ % turns.length];
-    const piece = document.querySelector(id);
-    piece.classList.add('out');
+    if (Number(meeting.style.getPropertyValue('--p')) < 0.55) return;
+    const [which, options] = turns[turn++ % turns.length];
+    const pieces = document.querySelectorAll(which);
+    pieces.forEach(piece => piece.classList.add('out'));
     setTimeout(() => {
-      names.push(names.shift());
-      piece.querySelector('text').textContent = names[0];
-      piece.classList.remove('out');
-    }, 450);
-  }, 1600);
+      options.push(options.shift());
+      const [name, icon, family] = options[0];
+      for (const piece of pieces) {
+        piece.querySelector('text').textContent = name;
+        piece.querySelector('use').setAttribute('href', `#i-${icon}`);
+        piece.setAttribute('class', `pc ${family} swap ${which.slice(1)}`);
+      }
+    }, 420);
+  }, 1500);
 }
-
-const menu = document.querySelector('#menu');
-const nav = document.querySelector('#nav');
-function toggleMenu(open) {
-  menu.setAttribute('aria-expanded', String(open));
-  nav.classList.toggle('open', open);
-  if (open) nav.querySelector('a').focus();
-}
-menu.addEventListener('click', () => toggleMenu(!nav.classList.contains('open')));
-document.addEventListener('click', event => {
-  if (nav.classList.contains('open') && !menu.contains(event.target)) toggleMenu(false);
-});
-document.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && nav.classList.contains('open')) {
-    toggleMenu(false);
-    menu.focus();
-  }
-});
 
 const feedback = document.querySelector('#feedback');
 let timer;
