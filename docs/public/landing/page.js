@@ -1,6 +1,8 @@
-// The visitor's own system comes first.
-const system = /Windows/.test(navigator.userAgent) ? 'windows' : 'unix';
-document.querySelector(`[data-system="${system}"]`).classList.add('here');
+// The visitor's own system is picked already.
+const pick = system => { document.querySelector(`.systems [value="${system}"]`).checked = true; };
+const agent = navigator.userAgent;
+pick(/Windows/.test(agent) ? 'windows' : /Mac|iPhone|iPad/.test(agent) ? 'apple' : 'linux');
+for (const link of document.querySelectorAll('[data-pick]')) link.addEventListener('click', () => pick(link.dataset.pick));
 
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 if (!still) {
@@ -53,6 +55,11 @@ for (const button of document.querySelectorAll('[data-copy]')) {
     try {
       await navigator.clipboard.writeText(value);
       feedback.textContent = id === 'site' ? 'Link copied' : 'Copied';
+      const label = button.querySelector('span');
+      if (label) {
+        label.textContent = 'Copied. Now paste it.';
+        setTimeout(() => { label.textContent = 'Copy'; }, 2500);
+      }
     } catch {
       window.prompt('Copy this text', value);
       return;
