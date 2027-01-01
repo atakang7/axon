@@ -241,26 +241,6 @@ func (one *session) prompt(ctx context.Context, k *link, params json.RawMessage)
 	}), nil
 }
 
-func (one *session) askVoice(ctx context.Context, text string) (axon.StepResult, error) {
-	j := &job{text: text, done: make(chan struct{})}
-	j.ctx, j.cancel = context.WithCancel(ctx)
-
-	one.mu.Lock()
-	if one.closed {
-		one.mu.Unlock()
-		return axon.StepResult{}, &acp.Error{Code: codeEnded, Message: "the session has ended"}
-	}
-	one.tellOurs("_axon/event", map[string]any{"event": eventOf(axon.Event{Kind: axon.KindInfo, Text: "Axon Voice: " + text})})
-	one.queue = append(one.queue, j)
-	if !one.busy {
-		one.next()
-	}
-	one.mu.Unlock()
-
-	<-j.done
-	return j.res, j.err
-}
-
 func (one *session) working() bool {
 	one.mu.Lock()
 	defer one.mu.Unlock()

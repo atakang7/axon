@@ -39,18 +39,18 @@ func TestEnvKeepsAgentsAndTheirResultsAcrossARestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var cards []control.WorkCard
-	for end := time.Now().Add(5 * time.Second); len(cards) == 0 && time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
-		cards, _ = cli.ListCards(ctx, true)
+	var got control.AgentState
+	for end := time.Now().Add(5 * time.Second); got.LastReply == "" && time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		got, _ = cli.Get(ctx, st.ID)
 	}
-	if len(cards) != 1 || cards[0].Headline != "Built it." {
-		t.Fatalf("cards = %+v", cards)
+	if got.LastReply != "Built it." {
+		t.Fatalf("agent = %+v", got)
 	}
 
-	// A restarted daemon still has both, and can steer the agent before it is awake.
+	// A restarted daemon still has the agent, and can steer/configure it before it is awake.
 	again := startEnvServer(t, stateDir)
-	if cards, _ := again.ListCards(ctx, true); len(cards) != 1 {
-		t.Errorf("after restart: cards = %+v", cards)
+	if list, _ := again.List(ctx); len(list) != 1 || list[0].LastReply != "Built it." {
+		t.Errorf("after restart: agents = %+v", list)
 	}
 	if err := again.Interrupt(ctx, st.ID); err != nil {
 		t.Errorf("interrupt a sleeping agent: %v", err)

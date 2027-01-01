@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -17,7 +18,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/atakang7/axon/v2/internal/atomicfile"
+	"github.com/atakang7/axon/v2/acp"
 	"github.com/atakang7/axon/v2/internal/proctree"
 )
 
@@ -156,8 +157,22 @@ var voiceStateFiles = map[string]bool{
 	"memory.json": true, "profile.json": true, "prefs.json": true, "providers.json": true, "conversation.json": true,
 }
 
-// addPresenceFiles adds standalone Axon TUIs from their <pid>.json voice presence files.
+// addPresenceFiles adds standalone Axon windows from their ACP sockets and
+// any legacy <pid>.json presence files.
 func (sb *SessionBridge) addPresenceFiles(l *sessionList) {
+	for _, pid := range acp.ListDoors() {
+		if !proctree.PIDAlive(pid) {
+			continue
+		}
+		l.add(CodeSession{
+			ID:        fmt.Sprintf("tui-%d", pid),
+			Kind:      "axon_tui",
+			Name:      fmt.Sprintf("axon-%d", pid),
+			PID:       pid,
+			Status:    "active",
+			UpdatedAt: time.Now(),
+		})
+	}
 	if sb.VoiceDir == "" {
 		return
 	}
@@ -303,19 +318,14 @@ func (sb *SessionBridge) Message(ctx context.Context, target, prompt, driver str
 		return "", errors.New("prompt is required")
 	}
 
-	// 1. Direct interactive Axon TUI inbox delivery (tui-<pid> or numeric PID).
-	if pid := parseTUIPID(target); pid > 0 && sb.VoiceDir != "" {
-		inPath := filepath.Join(sb.VoiceDir, strconv.Itoa(pid)+".in.json")
-		payload, _ := json.Marshal(map[string]string{"text": prompt})
-		if err := os.MkdirAll(sb.VoiceDir, 0o700); err != nil {
+	// 1. Direct interactive Axon window delivery over its local ACP socket.
+	if pid := parseTUIPID(target); pid > 0 {
+		reply, err := messageACP(ctx, pid, prompt)
+		if err != nil {
 			return "", err
 		}
-		octx, cancel := context.WithTimeout(ctx, 3*time.Second)
-		defer cancel()
-		if err := atomicfile.Offer(octx, inPath, payload, 0o600); err != nil {
-			return "", err
-		}
-		return fmt.Sprintf(`{"delivered":"axon_tui_inbox","pid":%d}`, pid), nil
+		b, _ := json.Marshal(map[string]any{"delivered": "axon_acp", "pid": pid, "reply": reply})
+		return string(b), nil
 	}
 
 	dir, name, err := sb.resolveDir(target)
@@ -434,4 +444,33 @@ func runGit(ctx context.Context, dir string, args ...string) string {
 		return s[:2000] + "\n…"
 	}
 	return s
+}
+
+func messageACP(ctx context.Context, pid int, prompt string) (string, error) {
+	door, err := acp.DoorPath(pid)
+	if err != nil {
+		return "", err
+	}
+	c, err := (&net.Dialer{Timeout: 2 * time.Second}).DialContext(ctx, "unix", door)
+	if err != nil {
+		return "", fmt.Errorf("connect to axon %d: %w", pid, err)
+	}
+	var reply strings.Builder
+	agent, err := acp.Dial(ctx, c, acp.Window{
+		Info: acp.Info{Name: "axon-voice"},
+		Update: func(_ string, u acp.Update) {
+			if u.Kind == acp.UpdateAgent {
+				reply.WriteString(u.Text())
+			}
+		},
+	})
+	if err != nil {
+		_ = c.Close()
+		return "", err
+	}
+	defer agent.Hangup()
+	if err := agent.Call(ctx, acp.MethodPrompt, acp.Prompt{Prompt: []acp.Block{acp.Text(prompt)}}, nil); err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(reply.String()), nil
 }

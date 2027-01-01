@@ -28,7 +28,6 @@ type Manager struct {
 
 	mu      sync.RWMutex
 	workers map[string]*managedWorker
-	cards   map[string]WorkCard
 
 	// persistMu keeps snapshots in order: a slower, older one must never land
 	// on disk after a newer one.

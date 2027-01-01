@@ -6,12 +6,11 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/daemon/control"
-	"github.com/atakang7/axon/v2/daemon/feedback"
 	"github.com/atakang7/axon/v2/voice/desk"
 )
 
-// This file is the voice plugin of internal/feedback: it speaks news while the
-// user is at the computer. Their answer goes through the board_cards tool.
+// This file listens to ACP control-plane events (finished turns, errors, and
+// timers) and speaks them while the user is at the computer.
 
 const (
 	userAway = 5 * time.Minute // untouched for this long: nobody is listening
@@ -20,16 +19,7 @@ const (
 
 var presenceEvery = 2 * time.Second
 
-func localFeedback() feedback.Client {
-	return feedback.Client{BaseURL: localControlClient().BaseURL}
-}
-
-type newsSource interface {
-	Listen(ctx context.Context, each func(feedback.News))
-	Claim(ctx context.Context, id int64) bool
-}
-
-// newsDesk is what the plugin needs from the computer.
+// newsDesk is what the announcer needs from the computer.
 type newsDesk interface {
 	Present() bool
 	Open(url string)
@@ -44,37 +34,61 @@ func (userDesktop) Present() bool {
 
 func (userDesktop) Open(url string) { _ = desk.NewPlatformDesktop().OpenTarget(url) }
 
-// tellNews speaks each piece of news once the user is there, and opens a
-// result's page the first time it can be seen.
-func (j *voiceHub) tellNews(ctx context.Context, src newsSource, d newsDesk) {
-	opened := map[string]bool{}
-	src.Listen(ctx, func(n feedback.News) {
-		if loadVoicePrefs().NotificationsMuted || j.ctl == nil {
-			return
-		}
-		for !d.Present() {
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(presenceEvery):
+// tellNews speaks finished jobs, errors, and timers from the ACP event stream
+// once the user is at the computer.
+func (j *voiceHub) tellNews(ctx context.Context, cp control.ControlPlane, d newsDesk) {
+	for ctx.Err() == nil {
+		sctx, cancel := context.WithCancel(ctx)
+		events, err := cp.Subscribe(sctx)
+		if err == nil {
+			for ev := range events {
+				line := eventLine(ev)
+				if line == "" || loadVoicePrefs().NotificationsMuted || j.ctl == nil {
+					continue
+				}
+				for !d.Present() {
+					select {
+					case <-ctx.Done():
+						cancel()
+						return
+					case <-time.After(presenceEvery):
+					}
+				}
+				if !ev.At.IsZero() && time.Since(ev.At) > newsLate {
+					continue
+				}
+				j.ctl.post(vevent{kind: evSpeak, text: line, claim: func() bool {
+					j.remember("Axon Voice: " + line)
+					return true
+				}})
 			}
 		}
-		if time.Since(n.At) > newsLate {
-			return
+		cancel()
+		select {
+		case <-ctx.Done():
+		case <-time.After(presenceEvery):
 		}
-		show := n.URL != "" && !opened[n.URL]
-		opened[n.URL] = true
-		j.ctl.post(vevent{kind: evSpeak, text: n.Line, claim: func() bool {
-			if !src.Claim(ctx, n.ID) {
-				return false
-			}
-			j.remember("Axon Voice: " + n.Line)
-			if show {
-				d.Open(n.URL)
-			}
-			return true
-		}})
-	})
+	}
+}
+
+func eventLine(ev control.FleetEvent) string {
+	s := strings.TrimSpace(ev.Summary)
+	if s == "" {
+		return ""
+	}
+	switch ev.Kind {
+	case control.EventTimerDone:
+		return s
+	case control.EventTurnDone:
+		if ev.Detail != "" {
+			return ev.Detail + ": " + s
+		}
+		return s
+	case control.EventAgentError:
+		return "It stopped: " + s
+	default:
+		return ""
+	}
 }
 
 // TimerLine is what a finished timer says.

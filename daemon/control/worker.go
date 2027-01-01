@@ -98,8 +98,7 @@ func (w *managedWorker) nextTurn() (next queuedPrompt, turnCtx context.Context, 
 }
 
 func (m *Manager) runTurn(w *managedWorker, ctx context.Context, prompt string) {
-	agentID, workerCtx := w.identity()
-	startedAt := time.Now()
+	agentID, _ := w.identity()
 	m.emit(FleetEvent{Kind: EventTurnStarted, AgentID: agentID, Summary: clipText(prompt, 120)})
 
 	reply, err := w.handle.Step(ctx, prompt, func(toolName string) { m.reportTool(w, agentID, toolName) })
@@ -112,9 +111,15 @@ func (m *Manager) runTurn(w *managedWorker, ctx context.Context, prompt string) 
 		return
 	}
 	m.persist()
-	m.emit(FleetEvent{Kind: EventTurnDone, AgentID: agentID, Summary: clipText(reply, 240)})
+	m.emit(FleetEvent{Kind: EventTurnDone, AgentID: agentID, Summary: clipText(reply, 240), Detail: state.Name})
+}
 
-	m.publishFinished(workerCtx, state, prompt, reply, startedAt)
+// Announce broadcasts a timer or daemon notice to all ACP event subscribers.
+func (m *Manager) Announce(summary string) {
+	if strings.TrimSpace(summary) == "" {
+		return
+	}
+	m.emit(FleetEvent{Kind: EventTimerDone, Summary: summary})
 }
 
 func (w *managedWorker) identity() (agentID string, workerCtx context.Context) {
@@ -169,9 +174,7 @@ func (w *managedWorker) endTurnWith(reply string, err error) (state AgentState, 
 	default:
 		w.state.LastSummary = clipText(reply, 240)
 		w.state.LastReply = clipReply(reply)
-		// Stay working until this turn's card is out: idle means it is there
-		// to read.
-		w.state.CurrentStep = "reporting"
+		w.state.Status = StatusIdle
 		done = true
 	}
 	return w.state, done

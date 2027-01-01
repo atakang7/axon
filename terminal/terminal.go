@@ -47,7 +47,6 @@ func Run(l host.Launch, updates Updates) (runErr error) {
 	srv := serve.New(ctx, l)
 	srv.Limit = 0
 	srv.Listen()
-	srv.WatchVoice()
 
 	here, there := net.Pipe()
 	served := make(chan struct{})

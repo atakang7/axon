@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/atakang7/axon/v2/daemon/control"
-	"github.com/atakang7/axon/v2/daemon/feedback"
 )
 
 // ToolDef is an OpenAI/OpenRouter function tool schema.
@@ -21,16 +20,12 @@ type ToolDef struct {
 // ControlPlane client.
 type PeerResolver func(machine string) (control.ControlPlane, string)
 
-// Coordinator exposes unified multi-machine Axon agent orchestration,
-// WorkCard inspection & replies, and the Universal Code-Session Bridge.
+// Coordinator exposes unified multi-machine Axon agent orchestration
+// and the Universal Code-Session Bridge.
 type Coordinator struct {
 	Local    control.ControlPlane
 	Resolve  PeerResolver
 	Sessions *SessionBridge
-	// Feedback finds the result the user's words are about and passes them on.
-	Feedback interface {
-		Say(ctx context.Context, w feedback.Words) (feedback.Receipt, error)
-	}
 }
 
 func (c *Coordinator) planeFor(machine string) (control.ControlPlane, string) {
@@ -42,7 +37,7 @@ func (c *Coordinator) planeFor(machine string) (control.ControlPlane, string) {
 	return c.Local, "local"
 }
 
-// Definitions returns the 3 fleet/board/session tools offered to Voice.
+// Definitions returns the fleet and session tools offered to Voice.
 func (c *Coordinator) Definitions() []ToolDef {
 	return []ToolDef{
 		{
@@ -67,22 +62,6 @@ func (c *Coordinator) Definitions() []ToolDef {
 			},
 		},
 		{
-			Name:        "board_cards",
-			Description: "Finished work: list the open results, or pass on what the user says about one (action=reply). Reply finds the right result by itself: the one they are looking at or heard about last.",
-			Parameters: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"action":       map[string]any{"type": "string", "enum": []string{"list", "reply"}},
-					"open_only":    map[string]any{"type": "boolean", "description": "Default true: only list unresolved WorkCards"},
-					"card_id":      map[string]any{"type": "string", "description": "Only for action=reply on a result you just listed. Leave out for \"this\", \"that\" or \"it\""},
-					"project":      map[string]any{"type": "string", "description": "Project the user named for action=reply"},
-					"reply_action": map[string]any{"type": "string", "enum": []string{"approve", "revise", "stop"}},
-					"reply_text":   map[string]any{"type": "string", "description": "The user's own words about the result"},
-				},
-				"required": []string{"action"},
-			},
-		},
-		{
 			Name:        "code_sessions",
 			Description: "Discover, inspect (git status/diff/recent commits), or message other live coding sessions & active repositories on the PC (interactive Axon TUIs, Claude Code, Codex, git worktrees).",
 			Parameters: map[string]any{
@@ -102,19 +81,17 @@ func (c *Coordinator) Definitions() []ToolDef {
 // CanHandle reports whether toolName belongs to Coordinator.
 func (c *Coordinator) CanHandle(toolName string) bool {
 	switch toolName {
-	case "fleet_agents", "board_cards", "code_sessions":
+	case "fleet_agents", "code_sessions":
 		return true
 	}
 	return false
 }
 
-// Execute runs one fleet/board/session tool and returns (jsonResult, humanReceipt).
+// Execute runs one fleet/session tool and returns (jsonResult, humanReceipt).
 func (c *Coordinator) Execute(ctx context.Context, toolName, rawArgs string) (string, string) {
 	switch toolName {
 	case "fleet_agents":
 		return c.execFleetAgents(ctx, rawArgs)
-	case "board_cards":
-		return c.execBoardCards(ctx, rawArgs)
 	case "code_sessions":
 		return c.execCodeSessions(ctx, rawArgs)
 	default:
@@ -258,56 +235,6 @@ func valueOr[T any](p *T, def T) T {
 		return def
 	}
 	return *p
-}
-
-func (c *Coordinator) execBoardCards(ctx context.Context, rawArgs string) (string, string) {
-	var in struct {
-		Action      string `json:"action"`
-		OpenOnly    *bool  `json:"open_only"`
-		CardID      string `json:"card_id"`
-		Project     string `json:"project"`
-		ReplyAction string `json:"reply_action"`
-		ReplyText   string `json:"reply_text"`
-	}
-	if err := json.Unmarshal([]byte(rawArgs), &in); err != nil {
-		return errJSON(err), "board_cards bad args"
-	}
-	cp, _ := c.planeFor("")
-	if cp == nil {
-		return `{"error":"control plane unavailable"}`, "board_cards unavailable"
-	}
-	switch strings.ToLower(strings.TrimSpace(in.Action)) {
-	case "list":
-		openOnly := true
-		if in.OpenOnly != nil {
-			openOnly = *in.OpenOnly
-		}
-		cards, err := cp.ListCards(ctx, openOnly)
-		if err != nil {
-			return errJSON(err), "list cards FAILED: " + err.Error()
-		}
-		b, _ := json.Marshal(cards)
-		return string(b), fmt.Sprintf("listed %d WorkCard(s)", len(cards))
-
-	case "reply":
-		if c.Feedback == nil {
-			return `{"error":"replies are unavailable"}`, "reply FAILED: unavailable"
-		}
-		got, err := c.Feedback.Say(ctx, feedback.Words{
-			Text:    in.ReplyText,
-			Action:  in.ReplyAction,
-			CardID:  strings.TrimSpace(in.CardID),
-			Project: strings.TrimSpace(in.Project),
-		})
-		if err != nil {
-			return errJSON(err), "reply FAILED: " + err.Error()
-		}
-		b, _ := json.Marshal(got)
-		return string(b), fmt.Sprintf("passed on the user's words about %q", got.Card.Headline)
-
-	default:
-		return `{"error":"unknown board_cards action"}`, "unknown board_cards action"
-	}
 }
 
 func (c *Coordinator) execCodeSessions(ctx context.Context, rawArgs string) (string, string) {

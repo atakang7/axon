@@ -33,13 +33,11 @@ type Server struct {
 
 	opening sync.Mutex // sessions open one at a time
 
-	mu          sync.Mutex
-	sessions    map[string]*session // by every id they have had
-	current     *session
-	stored      axon.SessionStore
-	sock        io.Closer
-	voiceCancel context.CancelFunc
-	voiceDone   chan struct{}
+	mu       sync.Mutex
+	sessions map[string]*session // by every id they have had
+	current  *session
+	stored   axon.SessionStore
+	sock     io.Closer
 }
 
 // New is a server whose work ends with ctx. Close it.
@@ -60,7 +58,6 @@ func Run(l host.Launch) error {
 	defer stop()
 	s := New(ctx, l)
 	s.Listen()
-	s.WatchVoice()
 	ended := make(chan error, 1)
 	go func() { ended <- s.Serve(stdio{}) }()
 	var err error
@@ -83,18 +80,8 @@ func (s *Server) Serve(rw io.ReadWriter) error {
 
 // Close waits for running work and ends every session.
 func (s *Server) Close() {
-	s.mu.Lock()
-	voiceCancel, voiceDone := s.voiceCancel, s.voiceDone
-	s.voiceCancel, s.voiceDone = nil, nil
-	s.mu.Unlock()
-	if voiceCancel != nil {
-		voiceCancel()
-	}
 	for _, one := range s.all() {
 		one.close()
-	}
-	if voiceDone != nil {
-		<-voiceDone
 	}
 	s.mu.Lock()
 	sock := s.sock
@@ -103,56 +90,6 @@ func (s *Server) Close() {
 	if sock != nil {
 		_ = sock.Close()
 	}
-}
-
-// WatchVoice announces the active session to Axon Voice and answers requests
-// dropped in this process's voice inbox until Close.
-func (s *Server) WatchVoice() {
-	s.mu.Lock()
-	if s.voiceCancel != nil {
-		s.mu.Unlock()
-		return
-	}
-	vctx, cancel := context.WithCancel(s.ctx)
-	done := make(chan struct{})
-	s.voiceCancel, s.voiceDone = cancel, done
-	s.mu.Unlock()
-
-	go func() {
-		defer close(done)
-		requests := make(chan host.VoiceRequest)
-		watchDone := make(chan struct{})
-		go func() {
-			defer close(watchDone)
-			host.WatchVoice(vctx, s.voicePresence, requests)
-		}()
-		for {
-			select {
-			case <-vctx.Done():
-				<-watchDone
-				return
-			case req := <-requests:
-				one := s.activeSession()
-				if one == nil {
-					host.AnswerVoice(req.Reply, axon.StepResult{}, errors.New("no active session"))
-					continue
-				}
-				res, err := one.askVoice(s.ctx, req.Text)
-				host.AnswerVoice(req.Reply, res, err)
-			}
-		}
-	}()
-}
-
-func (s *Server) voicePresence() host.VoicePresence {
-	if one := s.activeSession(); one != nil {
-		return host.PresenceOf(one.agent, one.working)()
-	}
-	cwd := s.Launch.Cwd
-	if cwd == "" {
-		cwd, _ = os.Getwd()
-	}
-	return host.VoicePresence{PID: os.Getpid(), Cwd: cwd}
 }
 
 func (s *Server) activeSession() *session {
@@ -335,6 +272,9 @@ func (k *link) handle(ctx context.Context, method string, params json.RawMessage
 			return k.relay(ctx, peer, at.SessionID, method, params)
 		}
 		one := k.srv.get(at.SessionID)
+		if one == nil && at.SessionID == "" && method == acp.MethodPrompt {
+			one = k.srv.activeSession()
+		}
 		if one == nil {
 			if method == acp.MethodClose || method == acp.MethodCancel {
 				return struct{}{}, nil

@@ -290,7 +290,7 @@ func start(args []string) error {
 		go voiceDemo()
 		return runVoice(j, true)
 	}
-	go j.tellNews(context.Background(), localFeedback(), userDesktop{})
+	go j.tellNews(context.Background(), localControlClient(), userDesktop{})
 	go watchWorking(context.Background(), localControlClient(), func(n int) { hudWorking(n) })
 	return runVoice(j, len(args) > 0 && args[0] == "-fg")
 }

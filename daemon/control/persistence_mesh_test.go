@@ -19,7 +19,6 @@ func TestE2E_DurableStateCrashReloadAndSessionRehydration(t *testing.T) {
 
 	var mu sync.Mutex
 	var resumedSessions []string
-	var prompts []string
 
 	factory := func(_ context.Context, spec SpawnSpec, sessionID string) (WorkerHandle, error) {
 		mu.Lock()
@@ -27,9 +26,8 @@ func TestE2E_DurableStateCrashReloadAndSessionRehydration(t *testing.T) {
 		mu.Unlock()
 		return &fakeWorker{pid: 7777, sessionID: sessionID, cfg: spec, stepDelay: 5 * time.Millisecond}, nil
 	}
-	_ = prompts
 
-	// Boot 1: Spawn a Claude runner, get the card of its finished turn, then simulate reboot.
+	// Boot 1: Spawn a Claude runner, wait for its finished turn, then simulate reboot.
 	mgr1 := NewManager("zperson", factory)
 	if err := mgr1.EnablePersistence(st); err != nil {
 		t.Fatal(err)
@@ -46,8 +44,7 @@ func TestE2E_DurableStateCrashReloadAndSessionRehydration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Wait for the finished turn's card.
-	waitForEvent(t, evs1, func(e FleetEvent) bool { return e.Kind == EventCardPublished }, 2*time.Second)
+	waitForEvent(t, evs1, func(e FleetEvent) bool { return e.Kind == EventTurnDone }, 2*time.Second)
 
 	// Boot 2: Fresh Manager on the SAME state.Store (simulating PC reboot / daemon restart).
 	st2, err := state.Open(stateDir)
@@ -67,28 +64,23 @@ func TestE2E_DurableStateCrashReloadAndSessionRehydration(t *testing.T) {
 	}
 	defer mgr2.Stop(ctx, "all")
 
-	// 1. Saved WorkCards and dormant AgentState all survived reboot!
-	cards, _ := mgr2.ListCards(ctx, true)
-	if len(cards) != 1 || cards[0].Runner != "claude" || cards[0].Cwd != stateDir {
-		t.Fatalf("reloaded cards mismatch: %+v", cards)
-	}
+	// 1. Dormant AgentState survived reboot.
 	agents, _ := mgr2.List(ctx)
 	if len(agents) != 1 || agents[0].ID != ag.ID || agents[0].SessionID != "claude-sess-99" {
 		t.Fatalf("reloaded agents mismatch: %+v", agents)
 	}
 
-	// 2. Replying to the pre-reboot WorkCard transparently rehydrates claude-sess-99 and steers it!
+	// 2. Sending a follow-up transparently rehydrates claude-sess-99 and steers it.
 	evs2, _ := mgr2.Subscribe(ctx)
-	_, err = mgr2.ReplyCard(ctx, cards[0].ID, CardReply{
-		Action: "revise",
-		Text:   "Add rate limiting to login",
+	_, err = mgr2.Send(ctx, ag.ID, SendRequest{
+		Prompt: "Add rate limiting to login",
+		Mode:   ModeSteer,
 	})
 	if err != nil {
-		t.Fatalf("ReplyCard after reboot: %v", err)
+		t.Fatalf("Send after reboot: %v", err)
 	}
 	doneEv := waitForEvent(t, evs2, func(e FleetEvent) bool { return e.Kind == EventTurnDone }, 2*time.Second)
 	if !strings.Contains(doneEv.Summary, "Add rate limiting to login") || !strings.Contains(doneEv.Summary, "session=claude-sess-99") {
-		t.Fatalf("rehydrated worker did not resume claude-sess-99 with card feedback: %q", doneEv.Summary)
+		t.Fatalf("rehydrated worker did not resume claude-sess-99: %q", doneEv.Summary)
 	}
-
 }

@@ -166,24 +166,6 @@ func (c *HTTPClient) Stop(ctx context.Context, agentID string) error {
 	return c.call(ctx, acp.MethodClose, map[string]any{"sessionId": agentID}, nil)
 }
 
-func (c *HTTPClient) PublishCard(ctx context.Context, card WorkCard) (WorkCard, error) {
-	var out WorkCard
-	err := c.call(ctx, "_axon/cards/publish", card, &out)
-	return out, err
-}
-
-func (c *HTTPClient) ListCards(ctx context.Context, openOnly bool) ([]WorkCard, error) {
-	var out []WorkCard
-	err := c.call(ctx, "_axon/cards/list", map[string]any{"open": openOnly}, &out)
-	return out, err
-}
-
-func (c *HTTPClient) ReplyCard(ctx context.Context, cardID string, reply CardReply) (WorkCard, error) {
-	var out WorkCard
-	err := c.call(ctx, "_axon/cards/reply", map[string]any{"id": cardID, "reply": reply}, &out)
-	return out, err
-}
-
 func (c *HTTPClient) Subscribe(ctx context.Context) (<-chan FleetEvent, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(c.BaseURL, "/")+ACPPath, nil)
 	if err != nil {

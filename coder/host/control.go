@@ -118,10 +118,7 @@ func NewControlWorkerFactory(baseFolder string) control.WorkerFactory {
 			envs = discoverEnvs(dir)
 		}
 
-		manifest.Instructions += whereHint(dir, envs, manifest) + fmt.Sprintf(
-			"\n\n[WorkCard Protocol] When you finish a milestone, have a screenshot/preview URL to show, or need a decision from the user, POST a WorkCard to http://%s/v1/cards as JSON: {\"agent_id\":%q,\"project\":%q,\"kind\":\"review|decision|done|error\",\"headline\":\"...\",\"summary\":\"...\",\"artifacts\":[{\"type\":\"image|url|file\",\"path\":\"...\",\"href\":\"...\",\"caption\":\"...\"}],\"question\":\"...\"}. It reaches the user at once, through Voice and their editor.",
-			client.LocalAddr(), spec.Name, spec.Project,
-		)
+		manifest.Instructions += whereHint(dir, envs, manifest)
 
 		servers, hint := controlWorkerServers(cfg, prefs)
 		manifest.Instructions += hint

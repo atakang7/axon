@@ -17,10 +17,8 @@ const ACPPath = "/v1/acp"
 
 const (
 	codeNotFound     = -32001
-	codeCardNotFound = -32002
 	codeAlreadyEnded = -32003
 	codeEmptyPrompt  = -32004
-	codeNoHeadline   = -32005
 )
 
 type rpcRequest struct {
@@ -206,39 +204,6 @@ func dispatchACP(ctx context.Context, cp ControlPlane, method string, params jso
 			return nil, acp.Invalid(err)
 		}
 		return cp.Configure(ctx, req.SessionID, req.Patch)
-
-	case "_axon/cards/list":
-		var req struct {
-			Open bool `json:"open"`
-		}
-		if err := json.Unmarshal(params, &req); err != nil {
-			return nil, acp.Invalid(err)
-		}
-		cards, err := cp.ListCards(ctx, req.Open)
-		if err != nil {
-			return nil, err
-		}
-		if cards == nil {
-			cards = []WorkCard{}
-		}
-		return cards, nil
-
-	case "_axon/cards/publish":
-		var card WorkCard
-		if err := json.Unmarshal(params, &card); err != nil {
-			return nil, acp.Invalid(err)
-		}
-		return cp.PublishCard(ctx, card)
-
-	case "_axon/cards/reply":
-		var req struct {
-			ID    string    `json:"id"`
-			Reply CardReply `json:"reply"`
-		}
-		if err := json.Unmarshal(params, &req); err != nil {
-			return nil, acp.Invalid(err)
-		}
-		return cp.ReplyCard(ctx, req.ID, req.Reply)
 	}
 	return nil, acp.NoMethod(method)
 }
@@ -287,14 +252,10 @@ func toACPError(err error) *acp.Error {
 	switch {
 	case errors.Is(err, ErrNotFound):
 		return &acp.Error{Code: codeNotFound, Message: err.Error()}
-	case errors.Is(err, ErrCardNotFound):
-		return &acp.Error{Code: codeCardNotFound, Message: err.Error()}
 	case errors.Is(err, ErrAlreadyEnded):
 		return &acp.Error{Code: codeAlreadyEnded, Message: err.Error()}
 	case errors.Is(err, ErrEmptyPrompt):
 		return &acp.Error{Code: codeEmptyPrompt, Message: err.Error()}
-	case errors.Is(err, ErrNoHeadline):
-		return &acp.Error{Code: codeNoHeadline, Message: err.Error()}
 	default:
 		return &acp.Error{Code: acp.CodeInternal, Message: err.Error()}
 	}
@@ -304,14 +265,10 @@ func fromACPError(ae *acp.Error) error {
 	switch ae.Code {
 	case codeNotFound:
 		return fmt.Errorf("%w: %s", ErrNotFound, ae.Message)
-	case codeCardNotFound:
-		return fmt.Errorf("%w: %s", ErrCardNotFound, ae.Message)
 	case codeAlreadyEnded:
 		return fmt.Errorf("%w: %s", ErrAlreadyEnded, ae.Message)
 	case codeEmptyPrompt:
 		return fmt.Errorf("%w: %s", ErrEmptyPrompt, ae.Message)
-	case codeNoHeadline:
-		return fmt.Errorf("%w: %s", ErrNoHeadline, ae.Message)
 	default:
 		return ae
 	}

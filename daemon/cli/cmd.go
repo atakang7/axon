@@ -18,7 +18,6 @@ import (
 	"github.com/atakang7/axon/v2/daemon"
 	"github.com/atakang7/axon/v2/daemon/client"
 	"github.com/atakang7/axon/v2/daemon/control"
-	"github.com/atakang7/axon/v2/daemon/feedback"
 	"github.com/atakang7/axon/v2/internal/autostart"
 	"github.com/atakang7/axon/v2/internal/datadir"
 	"github.com/atakang7/axon/v2/internal/proctree"
@@ -103,26 +102,22 @@ func serve(opts envFlags, h Hooks) error {
 		workers = h.WorkerFactory(opts.folder)
 	}
 	mgr := newEnvControl(opts, workers, envStateDir())
-	work := feedback.Mesh{Manager: mgr}
-	router := feedback.New(work)
 	d := &daemon.Daemon{
 		Name:     opts.name,
 		Folder:   opts.folder,
 		MountDir: opts.mountDir,
 		Token:    env("AXON_ENVD_TOKEN"),
 		Control:  mgr,
-		Feedback: router,
 		Desktop:  h.Desktop,
 		PIDAlive: proctree.PIDAlive,
 	}
 	if h.Timers != nil {
 		timers := h.Timers(filepath.Join(envStateDir(), "timers.json"), func(line string) {
-			router.Announce(opts.name, line)
+			mgr.Announce(line)
 		})
 		d.Timers = timers
 		go timers.Run(ctx)
 	}
-	go work.Follow(ctx, router)
 	ctx, swapped := KeepUpdated(ctx, h.Version, h.CheckUpdate, func() int64 {
 		return d.Busy() + int64(workingAgents(mgr))
 	})

@@ -24,7 +24,6 @@ import (
 
 	"github.com/atakang7/axon/v2/daemon/client"
 	"github.com/atakang7/axon/v2/daemon/control"
-	"github.com/atakang7/axon/v2/daemon/feedback"
 	"github.com/atakang7/axon/v2/daemon/mirror"
 	"github.com/atakang7/axon/v2/daemon/node"
 	"github.com/atakang7/axon/v2/daemon/roster"
@@ -50,12 +49,9 @@ type Daemon struct {
 	VoiceDir string
 	// PIDAlive, if set, drops cards of agents that ended without saying so.
 	PIDAlive func(int) bool
-	// Control exposes the native stateful /v1/agents and /v1/events control plane
+	// Control exposes the native stateful /v1/acp control plane
 	// when non-nil.
 	Control control.ControlPlane
-	// Feedback serves /v1/feedback, where results reach the user and the user's
-	// words reach whoever made them, when non-nil.
-	Feedback *feedback.Router
 	// Timers serves /v1/timers, durable wall-clock timers kept by the daemon,
 	// when non-nil.
 	Timers http.Handler
@@ -172,10 +168,6 @@ func (d *Daemon) Handler() http.Handler {
 		d.Control = cp
 	}
 	cpHandler := control.Handler(cp)
-	if d.Feedback != nil {
-		mux.HandleFunc("/v1/feedback", d.auth(d.Feedback.ServeHTTP))
-		mux.HandleFunc("/v1/feedback/", d.auth(d.Feedback.ServeHTTP))
-	}
 	if d.Timers != nil {
 		mux.HandleFunc("/v1/timers", d.auth(d.Timers.ServeHTTP))
 	}

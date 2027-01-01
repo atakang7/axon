@@ -372,8 +372,7 @@ func (j *voiceHub) ensureBrain(newPl func(rate int) (voicePlayer, error)) (*brai
 	}
 	if j.fleetCoord == nil {
 		j.fleetCoord = &tools.Coordinator{
-			Local:    localControlClient(),
-			Feedback: localFeedback(),
+			Local: localControlClient(),
 			Resolve: func(machine string) (control.ControlPlane, string) {
 				envs := liveEnvironments()
 				return controlClientFor(envs, machine)

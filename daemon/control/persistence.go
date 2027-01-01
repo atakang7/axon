@@ -8,7 +8,7 @@ import (
 )
 
 // EnablePersistence attaches a crash-safe durable state.Store, reloading all
-// saved WorkCards, sequence counters and resumable AgentStates.
+// saved sequence counters and resumable AgentStates.
 func (m *Manager) EnablePersistence(st *state.Store) error {
 	if st == nil {
 		return nil
@@ -21,17 +21,6 @@ func (m *Manager) EnablePersistence(st *state.Store) error {
 	m.store = st
 	if snap.Seq > m.seq.Load() {
 		m.seq.Store(snap.Seq)
-	}
-	if len(snap.Cards) > 0 {
-		var savedCards []WorkCard
-		if json.Unmarshal(snap.Cards, &savedCards) == nil {
-			if m.cards == nil {
-				m.cards = map[string]WorkCard{}
-			}
-			for _, c := range savedCards {
-				m.cards[c.ID] = c
-			}
-		}
 	}
 	if len(snap.Agents) > 0 {
 		var savedAgents []AgentState
@@ -49,7 +38,7 @@ func (m *Manager) EnablePersistence(st *state.Store) error {
 				if a.Runner == "" {
 					a.Runner = "axon"
 				}
-				// Rehydrated dormant worker: wakes and attaches handle on next Send/ReplyCard.
+				// Rehydrated dormant worker: wakes and attaches handle on next Send.
 				m.workers[a.ID] = &managedWorker{
 					state: a,
 					wake:  make(chan struct{}, 1),
@@ -75,10 +64,6 @@ func (m *Manager) persist() {
 	for _, w := range m.workers {
 		ws = append(ws, w)
 	}
-	cards := make([]WorkCard, 0, len(m.cards))
-	for _, c := range m.cards {
-		cards = append(cards, c)
-	}
 	seq := m.seq.Load()
 	m.mu.RUnlock()
 
@@ -89,11 +74,9 @@ func (m *Manager) persist() {
 		w.mu.Unlock()
 	}
 	agentsJSON, _ := json.Marshal(agents)
-	cardsJSON, _ := json.Marshal(cards)
 	_ = st.SaveSnapshot(state.Snapshot{
 		Seq:       seq,
 		Agents:    agentsJSON,
-		Cards:     cardsJSON,
 		UpdatedAt: time.Now(),
 	})
 }

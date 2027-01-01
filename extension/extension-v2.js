@@ -4,7 +4,6 @@ const vscode = require("vscode");
 const { resolveExecutable } = require("./axon-cli");
 const { openConfig } = require("./chat/slash-commands");
 const { Chats } = require("./chats");
-const feedback = require("./feedback");
 const { openTimemap } = require("./timemap");
 const { Updater } = require("./updater");
 
@@ -17,7 +16,6 @@ function activate(context) {
   chats = new Chats(context, output);
   context.subscriptions.push(output, chats, ...chats.registerSidebar());
   startUpdater(context, output);
-  feedback.plug(vscode, context);
 
   // A command acts on the chat that is showing, so it never surprises the other one.
   const onActive = (action) => () => chats.active && action(chats.active);

@@ -5,11 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"net"
 	"os"
-	"path/filepath"
-	"strconv"
 	"time"
 
 	"github.com/atakang7/axon/v2/acp"
@@ -20,22 +17,10 @@ import (
 // the process: the session's lock file says which process holds it, so nobody
 // has to keep a list.
 
-// doorOf is the socket of process pid, in a folder only this user can enter.
-func doorOf(pid int) (string, error) {
-	dir := filepath.Join(os.TempDir(), "axon-"+strconv.Itoa(max(os.Getuid(), 0)))
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", err
-	}
-	if fi, err := os.Lstat(dir); err != nil || !fi.IsDir() || os.Getuid() > 0 && fi.Mode().Perm()&0o077 != 0 {
-		return "", &fs.PathError{Op: "open", Path: dir, Err: errors.New("other users may enter it")}
-	}
-	return filepath.Join(dir, strconv.Itoa(pid)+".sock"), nil
-}
-
 // Listen lets other windows on this machine in. Without a socket the sessions
 // work all the same, each in one window.
 func (s *Server) Listen() {
-	door, err := doorOf(os.Getpid())
+	door, err := acp.DoorPath(os.Getpid())
 	if err != nil {
 		return
 	}
@@ -81,7 +66,7 @@ func Join(ctx context.Context, path string, w acp.Window) (*acp.Agent, error) {
 	if pid == 0 {
 		return nil, errors.New("nobody holds this session")
 	}
-	door, err := doorOf(pid)
+	door, err := acp.DoorPath(pid)
 	if err != nil {
 		return nil, err
 	}

@@ -16,7 +16,6 @@ var (
 	ErrNotFound     = errors.New("control: agent not found")
 	ErrAlreadyEnded = errors.New("control: agent already stopped")
 	ErrEmptyPrompt  = errors.New("control: empty prompt")
-	ErrNoHeadline   = errors.New("control: card headline required")
 )
 
 // AgentStatus is the lifecycle state of a managed agent.
@@ -146,6 +145,7 @@ const (
 	EventAgentError   EventKind = "agent_error"
 	EventConfigured   EventKind = "configured"
 	EventAgentStopped EventKind = "agent_stopped"
+	EventTimerDone    EventKind = "timer_done"
 )
 
 // FleetEvent is pushed to subscribers in real time (zero file polling).
@@ -169,9 +169,6 @@ type ControlPlane interface {
 	Configure(ctx context.Context, agentID string, patch ConfigPatch) (AgentState, error)
 	Stop(ctx context.Context, agentID string) error
 	Subscribe(ctx context.Context) (<-chan FleetEvent, error)
-	PublishCard(ctx context.Context, card WorkCard) (WorkCard, error)
-	ListCards(ctx context.Context, openOnly bool) ([]WorkCard, error)
-	ReplyCard(ctx context.Context, cardID string, reply CardReply) (WorkCard, error)
 }
 
 // WorkerHandle is the runtime handle owned by Manager for one active agent
