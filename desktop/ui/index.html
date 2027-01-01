@@ -11,9 +11,6 @@
     <!-- Sidebar is the app frame; the workspace sits inside it as an inset pane. -->
     <aside class="sidebar" aria-label="Workspace navigation">
       <header class="sidebar-top">
-        <button id="btn-refresh" class="ghost-icon" title="Refresh fleet" aria-label="Refresh fleet">
-          <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.7M13.5 2.5v2.8h-2.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        </button>
         <div class="brand">
           <svg class="brand-mark" width="15" height="15" viewBox="0 0 128 128" fill="none" aria-hidden="true">
             <path fill="currentColor" fill-rule="evenodd" clip-rule="evenodd" d="M81 36 64 0 47 36l-1 2-9-10a6 6 0 0 0-9 9l10 10h-2L0 64l36 17h2L28 91a6 6 0 1 0 9 9l9-10 1 2 17 36 17-36v-2l9 10a6 6 0 1 0 9-9l-9-9 2-1 36-17-36-17-2-1 9-9a6 6 0 1 0-9-9l-9 10v-2Zm-17 2-2 5c-4 8-11 15-19 19l-5 2 5 2c8 4 15 11 19 19l2 5 2-5c4-8 11-15 19-19l5-2-5-2c-8-4-15-11-19-19l-2-5Z"/>
@@ -21,11 +18,13 @@
           </svg>
           <span class="brand-name">Axon</span>
         </div>
-        <span class="sidebar-top-spacer" aria-hidden="true"></span>
+        <button id="btn-refresh" class="ghost-icon" title="Refresh fleet" aria-label="Refresh fleet">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.7M13.5 2.5v2.8h-2.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
       </header>
 
       <div class="sidebar-cta">
-        <button id="btn-new-thread" class="new-thread-btn" title="New agent thread" aria-label="New agent thread">New Thread</button>
+        <button id="btn-new-thread" class="new-thread-btn" title="New agent thread" aria-label="New agent thread"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span>New thread</span></button>
       </div>
 
       <div class="sidebar-body">
@@ -119,7 +118,7 @@
                 id="chat-input"
                 class="composer-textarea"
                 rows="1"
-                placeholder="Type your message here…"
+                placeholder="Ask Axon to build, debug or inspect anything…"
               ></textarea>
               <div class="composer-footer">
                 <div class="composer-chips">
