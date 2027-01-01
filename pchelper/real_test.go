@@ -1,4 +1,4 @@
-package desk
+package pchelper
 
 import (
 	"image/png"

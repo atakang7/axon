@@ -356,7 +356,15 @@ func (j *voiceHub) ensureBrain(newPl func(rate int) (voicePlayer, error)) (*brai
 		j.mem = brain.LoadCompanionMemory(datadir.Voice())
 	}
 	if j.deskTools == nil {
-		j.deskTools = desk.NewDefaultToolset(func(label string, d time.Duration) {
+		j.deskTools = desk.NewDefaultToolset(&desk.RemoteHelper{
+			BaseURL: trust.URL(client.LocalAddr()),
+			HTTP:    helperRoad(),
+			Later: func(receipt string) {
+				if j.ctl != nil {
+					j.ctl.post(vevent{kind: evSpeak, text: receipt})
+				}
+			},
+		}, func(label string, d time.Duration) {
 			if j.ctl != nil {
 				j.ctl.post(vevent{
 					kind: evSpeak,

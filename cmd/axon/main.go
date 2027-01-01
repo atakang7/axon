@@ -14,9 +14,11 @@ import (
 	"github.com/atakang7/axon/v2/coder/browser"
 	"github.com/atakang7/axon/v2/coder/host"
 	"github.com/atakang7/axon/v2/coder/serve"
+	"github.com/atakang7/axon/v2/daemon"
 	envcli "github.com/atakang7/axon/v2/daemon/cli"
 	"github.com/atakang7/axon/v2/extension"
 	"github.com/atakang7/axon/v2/internal/proglog"
+	"github.com/atakang7/axon/v2/pchelper"
 	axon "github.com/atakang7/axon/v2/runtime"
 	"github.com/atakang7/axon/v2/terminal"
 	"github.com/atakang7/axon/v2/voice"
@@ -118,6 +120,10 @@ func run() error {
 }
 
 func envCmd(args []string) error {
+	var helper daemon.Helper
+	if pchelper.HasDesktop() {
+		helper = pchelper.New()
+	}
 	return envcli.Run(args, envcli.Hooks{
 		Version:         version,
 		StartAutoUpdate: startAutoUpdate,
@@ -127,7 +133,8 @@ func envCmd(args []string) error {
 			return desk.NewPersistentTimers(file, func(label string, _ time.Duration) { say(voice.TimerLine(label)) })
 		},
 		Redact:  axon.Redactor(),
-		Desktop: desk.HasDesktop(),
+		Desktop: pchelper.HasDesktop(),
+		Helper:  helper,
 	})
 }
 

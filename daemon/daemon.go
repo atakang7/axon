@@ -57,6 +57,8 @@ type Daemon struct {
 	// Timers serves /v1/timers, durable wall-clock timers kept by the daemon,
 	// when non-nil.
 	Timers http.Handler
+	// Helper is pc-helper; nil where nobody sits.
+	Helper Helper
 	// Relay serves /v1/relay/* for idempotent cross-machine ACP delivery.
 	Relay *relay.Server
 	// IsHub marks this daemon as a Hub machine (whose outside door never opens).
@@ -189,6 +191,7 @@ func (d *Daemon) Handler() http.Handler {
 		d.Control = cp
 	}
 	cpHandler := control.Handler(cp)
+	mux.HandleFunc("POST /v1/pc-helper", d.auth(d.messages("ask pc-helper", d.handlePCHelper)))
 	if d.Timers != nil {
 		mux.HandleFunc("/v1/timers", d.auth(d.messages("keep a timer", d.Timers.ServeHTTP)))
 	}

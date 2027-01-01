@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/daemon/control"
+	"github.com/atakang7/axon/v2/pchelper"
 	"github.com/atakang7/axon/v2/voice/audio"
 	"github.com/atakang7/axon/v2/voice/desk"
 	"github.com/atakang7/axon/v2/voice/persona"
@@ -26,14 +27,14 @@ type fakeAudioCtrl struct {
 	playing bool
 }
 
-func (f *fakeAudioCtrl) Status() (desk.AudioStatus, error) {
+func (f *fakeAudioCtrl) Status() (pchelper.AudioStatus, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	peak := 0.0
 	if f.playing && !f.muted && f.vol > 0 {
 		peak = 0.24
 	}
-	return desk.AudioStatus{
+	return pchelper.AudioStatus{
 		VolumePercent:  f.vol,
 		Muted:          f.muted,
 		PeakLevel:      peak,
@@ -112,9 +113,9 @@ func TestE2E_DistilledBrainAllDomainsAndStreamingAudio(t *testing.T) {
 		_, _ = w.Write([]byte(`{"ok":true,"result":{"found":true,"paused":false,"title":"Your Supermix - YouTube Music"}}`))
 	})
 
-	deskTools := &desk.Toolset{
+	deskTools := &desk.Toolset{Helper: here{&pchelper.Helper{
 		Audio: aud,
-		Browser: &desk.BrowserBridge{
+		Browser: &pchelper.BrowserBridge{
 			HubURL: "http://chrome.local",
 			HTTP: &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
 				rec := httptest.NewRecorder()
@@ -122,6 +123,7 @@ func TestE2E_DistilledBrainAllDomainsAndStreamingAudio(t *testing.T) {
 				return rec.Result(), nil
 			})},
 		},
+	}},
 		Timers: desk.NewTimerManager(func(label string, _ time.Duration) { timerFired <- label }),
 	}
 
@@ -344,3 +346,11 @@ func (w *fakeBrainWorker) Close() error                        { return nil }
 type roundTrip func(*http.Request) (*http.Response, error)
 
 func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// here is pc-helper without the daemon in between.
+type here struct{ h *pchelper.Helper }
+
+func (l here) Do(ctx context.Context, tool, args string) (string, string, error) {
+	out, receipt := l.h.Do(ctx, tool, args)
+	return out, receipt, nil
+}

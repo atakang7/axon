@@ -59,7 +59,7 @@ jobs:
           Start-Process conhost -ArgumentList 'cmd /k title axon-test-window'
           Start-Process conhost -ArgumentList 'cmd /k title in-front' # so the first one has to come forward
           Start-Sleep 2
-          go test -count=1 -v -run TestRealDesktop ./voice/desk
+          go test -count=1 -v -run TestRealDesktop ./pchelper
 
   macos:
     name: macOS / build / vet / test
@@ -78,7 +78,7 @@ jobs:
         env:
           AXON_REAL_DESKTOP: "1"
           AXON_NO_SPEAKER: "1"
-        run: go test -count=1 -v -run TestRealDesktop ./voice/desk
+        run: go test -count=1 -v -run TestRealDesktop ./pchelper
 
   linux-desktop:
     name: Linux / real desktop and sound
@@ -109,7 +109,7 @@ jobs:
           pactl set-default-sink virtual
           pactl set-default-source virtual.monitor
           sleep 1
-          go test -count=1 -v -run TestRealDesktop ./voice/desk
+          go test -count=1 -v -run TestRealDesktop ./pchelper
           go test -count=1 -v -run 'TestRealSound|TestPlayer|TestRecorder|TestShortcut' ./voice
 
   docs:

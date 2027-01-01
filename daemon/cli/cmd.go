@@ -41,6 +41,8 @@ type Hooks struct {
 	Redact func(string) string
 	// Desktop says someone could be sitting at this machine.
 	Desktop bool
+	// Helper is pc-helper, for a machine with a desktop.
+	Helper daemon.Helper
 }
 
 // Timers are served over HTTP and run until ctx ends.
@@ -116,6 +118,7 @@ func serve(opts envFlags, h Hooks) error {
 		Keys:        keys,
 		Control:     mgr,
 		Desktop:     h.Desktop,
+		Helper:      h.Helper,
 		IsHub:       opts.isHub,
 		HubDir:      opts.hubDir,
 		PolicyTrace: env("AXON_POLICY_TRACE"),

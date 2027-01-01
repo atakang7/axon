@@ -49,3 +49,6 @@ How Voice sounds, listens and answers.
 ## Learned
 
 - Voice's manifest (`can: [read, send]`) is enforced on the daemon side by `policy.CheckAppAction` (refusing `exec`, `approve`, and `settings`), while desktop actions run through `pc-helper` (`outside: ask`) and the Hub machine keeps `outside: never`.
+- Everything that touches the PC lives in `pchelper/`; `voice/desk` only sends it jobs over `POST /v1/pc-helper`, and a test keeps Voice from importing it. The daemon runs pc-helper itself: Voice's model already picked the job, so a second model would only add delay.
+- Looking at the volume, windows, tabs or a port asks nothing. Reading your clipboard and taking a picture of the screen do ask, because they are private.
+- One yes lasts for the whole job, and "always" is remembered, so a yes is felt once. While the PC waits, Voice says so and tells you the result when you have answered.

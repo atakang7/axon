@@ -14,6 +14,7 @@ import (
 	"github.com/atakang7/axon/v2/coder/host/hosttest"
 	"github.com/atakang7/axon/v2/daemon/client"
 	"github.com/atakang7/axon/v2/daemon/node"
+	"github.com/atakang7/axon/v2/pchelper"
 )
 
 // letIn says agents may use this machine without asking.
@@ -125,6 +126,27 @@ func TestTheDoorAsksYou(t *testing.T) {
 				t.Fatalf("an agent changed the rules: %d", code)
 			}
 		}
+	}
+
+	// Voice may ask pc-helper, and what pc-helper does outside waits for a yes.
+	ask := func(job, word string) chan reply {
+		got := make(chan reply, 1)
+		go func() {
+			code, out := d.callAs(t, node.App, "voice", job, "/v1/pc-helper", `{"tool":"pc_check","args":"{\"action\":\"quick_exec\",\"command\":\"echo `+word+`\"}"}`)
+			got <- reply{code, out}
+		}()
+		return got
+	}
+	if pchelper.HasDesktop() {
+		spoken := ask("talk-1", "spoken")
+		answer(question("pc-helper on pc wants to run `echo spoken`, for voice"), "allow_once")
+		want(spoken, 200, "spoken")
+		want(ask("talk-1", "more"), 200, "more")
+		refused := ask("talk-2", "refused")
+		answer(question("echo refused"), "reject_once")
+		want(refused, 403, "you said no")
+	} else {
+		want(ask("talk-1", "nobody"), 404, "pc-helper")
 	}
 
 	hub := startAxonEnvWithArgs(t, "hub-box", t.TempDir(), "-hub")

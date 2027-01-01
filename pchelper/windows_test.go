@@ -1,6 +1,6 @@
 //go:build windows
 
-package desk
+package pchelper
 
 import "testing"
 

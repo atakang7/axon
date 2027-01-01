@@ -1,4 +1,4 @@
-package desk
+package pchelper
 
 import (
 	"context"
@@ -65,9 +65,9 @@ type untouched struct {
 func (u untouched) SetVolume(v int) error { u.t.Errorf("volume set to %d", v); return nil }
 
 func TestAnUnclearSoundOrderChangesNothing(t *testing.T) {
-	ts := &Toolset{Audio: untouched{t: t}}
+	h := &Helper{Audio: untouched{t: t}}
 	for _, args := range []string{`{"action":"set_volume"}`, `{"action":"louder"}`, `{}`} {
-		if out, _ := ts.Execute(context.Background(), "pc_audio", args); !strings.Contains(out, "error") {
+		if out, _ := h.Do(context.Background(), "pc_audio", args); !strings.Contains(out, "error") {
 			t.Errorf("%s answered %s", args, out)
 		}
 	}

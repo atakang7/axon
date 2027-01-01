@@ -41,6 +41,9 @@ var voiceKeys = sync.OnceValue(func() *trust.Keys { return client.As(node.App, "
 
 var voiceRoad = sync.OnceValue(func() *http.Client { return voiceKeys().Client(10 * time.Second) })
 
+// helperRoad leaves you time to answer the PC when it asks you first.
+var helperRoad = sync.OnceValue(func() *http.Client { return voiceKeys().Client(3 * time.Minute) })
+
 func controlAt(addr string) *control.HTTPClient {
 	return &control.HTTPClient{BaseURL: trust.URL(addr), HTTP: voiceRoad()}
 }
@@ -302,7 +305,7 @@ func start(args []string) error {
 		go voiceDemo()
 		return runVoice(j, true)
 	}
-	go j.tellNews(context.Background(), localControlClient(), userDesktop{})
+	go j.tellNews(context.Background(), localControlClient(), userDesktop{&desk.RemoteHelper{BaseURL: trust.URL(client.LocalAddr()), HTTP: helperRoad()}})
 	go watchWorking(context.Background(), localControlClient(), func(n int) { hudWorking(n) })
 	return runVoice(j, len(args) > 0 && args[0] == "-fg")
 }

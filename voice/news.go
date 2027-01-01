@@ -2,6 +2,7 @@ package voice
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"time"
 
@@ -20,19 +21,23 @@ const (
 var presenceEvery = 2 * time.Second
 
 // newsDesk is what the announcer needs from the computer.
-type newsDesk interface {
-	Present() bool
-	Open(url string)
+type newsDesk interface{ Present() bool }
+
+type userDesktop struct{ helper desk.Helper }
+
+// Present asks pc-helper whether the keyboard or mouse moved lately.
+func (u userDesktop) Present() bool {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	out, _, err := u.helper.Do(ctx, "pc_apps", `{"action":"idle"}`)
+	var in struct {
+		Idle *float64 `json:"idle_seconds"`
+	}
+	if err != nil || json.Unmarshal([]byte(out), &in) != nil || in.Idle == nil {
+		return true // unknown counts as here
+	}
+	return time.Duration(*in.Idle*float64(time.Second)) < userAway
 }
-
-type userDesktop struct{}
-
-func (userDesktop) Present() bool {
-	idle, err := desk.NewPlatformDesktop().IdleFor()
-	return err != nil || idle < userAway // unknown counts as here
-}
-
-func (userDesktop) Open(url string) { _ = desk.NewPlatformDesktop().OpenTarget(url) }
 
 // tellNews speaks finished jobs, errors, and timers from the ACP event stream
 // once the user is at the computer.

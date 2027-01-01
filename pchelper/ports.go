@@ -1,14 +1,10 @@
-// Package desk implements Axon Voice's direct computer sensing and actuation
-// layer ("hands and eyes of her own") behind clean OS-agnostic interfaces:
-//   - Audio control + real-time hardware speaker peak verification
-//   - Window listing/focus/close, app/URL launching, clipboard access
-//   - Native fast screen capture + pluggable vision inspection
-//   - Direct Chrome Extension Hub browser/media control (YouTube, YT Music, tabs)
-//   - Port checks, guarded quick shell inspection, reminders/timers, and web lookup
-package desk
+// Package pchelper is pc-helper, the agent whose job is the machine it runs on:
+// its speakers, windows, clipboard, screen, Chrome and short commands. Others
+// send it what you want done. The daemon runs it and asks you before it reaches
+// outside; this package only knows how, and which of its jobs change nothing.
+package pchelper
 
 import (
-	"context"
 	"time"
 )
 
@@ -49,18 +45,4 @@ type DesktopController interface {
 	CaptureScreenPNG(outPath string) (string, error)
 	// IdleFor is how long the keyboard and mouse have been untouched.
 	IdleFor() (time.Duration, error)
-}
-
-// VisionChecker analyzes a captured PNG image to answer a visual question.
-type VisionChecker func(ctx context.Context, pngPath, question string) (string, error)
-
-// TimerAlertFunc is invoked asynchronously when a user timer/reminder expires.
-type TimerAlertFunc func(label string, duration time.Duration)
-
-// TimerStore sets, lists, and cancels countdown timers (either in-memory or
-// persisted inside the daemon).
-type TimerStore interface {
-	Set(duration time.Duration, label string) (ActiveTimer, error)
-	List() []ActiveTimer
-	Cancel(idOrAll string) int
 }
