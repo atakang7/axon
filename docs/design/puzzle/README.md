@@ -208,5 +208,5 @@ windows speak one language, then the room, then trust between machines.
 - [x] [16 Free, ask or never](16-permission.md)
 - [x] [17 ACP between machines](17-acp-between-machines.md)
 - [x] [18 Voice only reads and sends](18-voice.md)
-- [ ] [19 Agents have versions](19-versions.md)
+- [x] [19 Agents have versions](19-versions.md)
 - [ ] [20 Axon Mobile](20-mobile.md)

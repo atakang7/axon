@@ -38,3 +38,7 @@ The trace names version 2.
 ## Leave alone
 
 Sharing agents with other people. Nobody needs it yet.
+
+## Learned
+
+- `daemon/hub/versions.go` pins `from: coder` to an immutable `coder@<version>` at sign time via `PinParent` (returning the full merged preview before approval), resolves children against their pinned parent version so parent upgrades never silently grant new tools, and supports one-step `Rollback`.
