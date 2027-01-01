@@ -272,6 +272,8 @@ test('the context limit becomes a -context-limit flag, and -1 leaves it to the c
   // A count is passed with -config, which still comes first.
   assert.deepEqual([...configArgs(config({contextLimit:250000,configPath:'C:/cfg/axon.yaml'}))],
     ['-config','C:/cfg/axon.yaml','-context-limit','250000']);
+  // The agent behind the window is a pick: nothing picked is Coder.
+  assert.deepEqual([...configArgs(config({agent:'C:/agents/axon.yaml'}))],['-agent','C:/agents/axon.yaml']);
   // Nonsense is ignored rather than spawning axon with a flag it rejects.
   assert.deepEqual([...configArgs(config({contextLimit:'nope'}))],[]);
   assert.deepEqual([...configArgs(config({contextLimit:-5}))],[]);

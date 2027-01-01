@@ -45,6 +45,7 @@ type openRouterStreamToolModel struct {
 }
 
 func (m *openRouterStreamToolModel) StreamComplete(ctx context.Context, messages []brain.ChatMessage, tools []brain.ToolSpec, onTextDelta func(delta string)) (brain.ChatMessage, error) {
+	board.measure(mindModel())
 	order := board.order()
 	provider := map[string]any{"sort": "latency"}
 	if len(order) > 0 {
@@ -124,7 +125,7 @@ func streamToolCallOnce(
 		return brain.ChatMessage{}, s.stat, err
 	}
 	if s.first.IsZero() {
-		return brain.ChatMessage{}, s.stat, errors.New("empty response from " + voiceRouteModel)
+		return brain.ChatMessage{}, s.stat, errors.New("empty response from " + mindModel())
 	}
 	s.stat.ttft = s.first.Sub(start).Seconds()
 	if gen := time.Since(s.first).Seconds(); s.tokens > 1 && gen > 0.01 {
@@ -136,12 +137,20 @@ func streamToolCallOnce(
 }
 
 func toolCallRequest(messages []brain.ChatMessage, tools []brain.ToolSpec, provider map[string]any) map[string]any {
+	mind := pickedAgent().Model
+	maxTokens, temperature := maxOutTokens, 0.92
+	if mind.MaxTokens > 0 {
+		maxTokens = mind.MaxTokens
+	}
+	if mind.Temperature != nil {
+		temperature = *mind.Temperature
+	}
 	req := map[string]any{
-		"model":             voiceRouteModel,
+		"model":             mindModel(),
 		"stream":            true,
-		"max_tokens":        maxOutTokens,
+		"max_tokens":        maxTokens,
 		"messages":          wireMessages(messages),
-		"temperature":       0.92,
+		"temperature":       temperature,
 		"presence_penalty":  0.35,
 		"frequency_penalty": 0.25,
 		"reasoning":         map[string]any{"enabled": false},
@@ -395,15 +404,17 @@ func (j *voiceHub) ensureBrain(newPl func(rate int) (voicePlayer, error)) (*brai
 			Persona: j.personaEng,
 			Desk:    j.deskTools,
 			Fleet:   j.fleetCoord,
-			StylePrompt: func(vp brain.VoicePrefs) string {
-				return voicePersonaText(voicePrefs{NotificationsMuted: vp.NotificationsMuted, Style: vp.Style})
-			},
+			Agent:   pickedAgent,
 			GetPrefs: func() brain.VoicePrefs {
 				p := loadVoicePrefs()
 				return brain.VoicePrefs{NotificationsMuted: p.NotificationsMuted, Style: p.Style}
 			},
 			SavePrefs: func(vp brain.VoicePrefs) {
-				saveVoicePrefs(voicePrefs{NotificationsMuted: vp.NotificationsMuted, Style: vp.Style})
+				p := loadVoicePrefs() // the picked agent stays
+				p.NotificationsMuted, p.Style = vp.NotificationsMuted, vp.Style
+				if err := saveVoicePrefs(p); err != nil {
+					fmt.Printf("axon voice: your voice settings were not saved: %v\n", err)
+				}
 			},
 			OnFoldReady: j.maybeFoldAsync,
 		}

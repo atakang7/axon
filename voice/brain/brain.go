@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	axon "github.com/atakang7/axon/v2/runtime"
 	"github.com/atakang7/axon/v2/voice/desk"
 	"github.com/atakang7/axon/v2/voice/persona"
 	"github.com/atakang7/axon/v2/voice/tools"
@@ -36,22 +37,14 @@ type Brain struct {
 	Desk    *desk.Toolset
 	Fleet   *tools.Coordinator
 
-	StylePrompt func(VoicePrefs) string
+	// Agent is the agent behind the window, asked for on every turn; nil is the
+	// built-in one.
+	Agent func() *axon.Manifest
+
 	GetPrefs    func() VoicePrefs
 	SavePrefs   func(VoicePrefs)
 	OnFoldReady func() // optional hook to kick async memory folding
 }
-
-const operatorGuidance = `[How You Operate as Their Distilled Personal Assistant]
-- OUTPUT PLAIN SPOKEN VOICE ONLY: Speak directly in natural spoken sentences. Save vocal tags ([chuckles], [sighs], [softly]) strictly for genuinely emotional or funny moments — never put [pause], [breath], or [softly] on practical tasks, status checks, or normal answers. NEVER wrap your speech in JSON or markdown code blocks.
-- DO FAST TASKS YOURSELF (0.2s–5s): You have your own hands and eyes on this PC.
-  * Music, volume, media, checking if sound is actually playing -> call pc_audio and/or browser_act directly, and check is_playing_audio / paused so you KNOW it's really playing before saying so.
-  * Opening apps/URLs, focusing/closing windows, clipboard, timers ("chill for 10 minutes" -> pc_check set_timer) -> call pc_apps / pc_check directly.
-  * Checking what's on screen -> call inspect_visual.
-  * Answering technical/research questions (TV bootloaders, Linux, docs, facts) -> call web_lookup directly instead of spawning a coding worker.
-- KNOW THEM DEEPLY: Whenever you learn or refine a durable detail about them (identity, preferences, family/people, devices, rituals, active goals), call update_dossier immediately. Use recall_memory to search past conversations.
-- DELEGATE HEAVY CODING (>15s multi-file builds/refactors): Use fleet_agents (spawn / steer / queue / configure / stop) and code_sessions (inspect or message other repos, interactive Axon TUIs, Claude Code, Codex).
-- NEVER CLAIM AN ACTION YOU DIDN'T EXECUTE: Only say you started, changed, played, or stopped something after its tool call returned.`
 
 var (
 	brainFakeClaimRe  = regexp.MustCompile(`(?i)\b(spawned|spun up|started|launched|created|fired up|kicked off)\b[^.!?]{0,40}\b(agent|worker)\b`)
@@ -65,16 +58,15 @@ func stripActionTags(s string) string {
 	return strings.TrimSpace(s)
 }
 
+func toolSpec(name, desc string, params map[string]any) ToolSpec {
+	t := ToolSpec{Type: "function"}
+	t.Function.Name, t.Function.Description, t.Function.Parameters = name, desc, params
+	return t
+}
+
 // Tools assembles the complete native tool suite across Persona, Desk, Fleet, and Prefs.
 func (b *Brain) Tools() []ToolSpec {
-	mk := func(name, desc string, params map[string]any) ToolSpec {
-		var t ToolSpec
-		t.Type = "function"
-		t.Function.Name = name
-		t.Function.Description = desc
-		t.Function.Parameters = params
-		return t
-	}
+	mk := toolSpec
 	var out []ToolSpec
 
 	// 1. Personal Knowledge Tools (internal/persona)
@@ -137,15 +129,17 @@ func (b *Brain) HandleStream(ctx context.Context, said string, onToken func(delt
 	}
 
 	now := time.Now()
-	msgs := []ChatMessage{{Role: "system", Content: b.systemPrompt(ctx, now)}}
+	sess := axon.NewMemorySession()
+	sess.Append(axon.Msg{Role: "system", Content: b.systemPrompt(now)})
 	if b.Memory != nil {
-		msgs = append(msgs, b.recentMessages()...)
+		for _, m := range b.recentMessages() {
+			sess.Append(axon.Msg{Role: m.Role, Content: m.Content})
+		}
 		b.Memory.Record(now, "User", said)
 	}
-	msgs = append(msgs, ChatMessage{Role: "user", Content: said})
 
-	t := &spokenTurn{brain: b, msgs: msgs, onToken: onToken, onTool: onTool}
-	if err := t.run(ctx); err != nil {
+	t := &spokenTurn{brain: b, onToken: onToken, onTool: onTool}
+	if err := t.run(ctx, sess, said); err != nil {
 		return t.res, err
 	}
 	res := t.res
@@ -162,19 +156,18 @@ func (b *Brain) HandleStream(ctx context.Context, said string, onToken func(delt
 	return res, nil
 }
 
-// systemPrompt joins the style, the operator rules and everything the brain
-// knows right now.
-func (b *Brain) systemPrompt(ctx context.Context, now time.Time) string {
+// systemPrompt joins the agent's instructions and everything the brain knows
+// right now.
+func (b *Brain) systemPrompt(now time.Time) string {
 	prefs := VoicePrefs{}
 	if b.GetPrefs != nil {
 		prefs = b.GetPrefs()
 	}
 	var sys strings.Builder
-	if b.StylePrompt != nil {
-		sys.WriteString(b.StylePrompt(prefs))
+	sys.WriteString(strings.TrimSpace(b.agent().Instructions))
+	if style := strings.TrimSpace(prefs.Style); style != "" {
+		sys.WriteString("\n- Pinned vibe: " + style)
 	}
-	sys.WriteString("\n\n")
-	sys.WriteString(operatorGuidance)
 	sys.WriteString("\n\n")
 
 	if b.Persona != nil {
@@ -231,144 +224,6 @@ func (b *Brain) remember(res TurnResult) {
 		b.Memory.UpdateMood(time.Now(), mood, energy, 0)
 	}
 	b.Memory.Record(time.Now(), "Axon Voice", res.Spoken)
-}
-
-// maxRounds caps the model calls in one spoken turn.
-const maxRounds = 6
-
-// spokenTurn is one utterance being answered: model rounds and the tools they call.
-type spokenTurn struct {
-	brain    *Brain
-	msgs     []ChatMessage
-	onToken  func(delta string)
-	onTool   func(toolName string)
-	res      TurnResult
-	spoken   strings.Builder
-	repaired bool // the one correction for a narrated action was used
-}
-
-func (t *spokenTurn) run(ctx context.Context) error {
-	tools := t.brain.Tools()
-	for range maxRounds {
-		gate := &speechGate{out: t.say}
-		reply, err := t.brain.Model.StreamComplete(ctx, t.msgs, tools, gate.write)
-		if err != nil {
-			return err
-		}
-		gate.flush()
-		if reply.Content == "" {
-			reply.Content = gate.text.String()
-		}
-		if t.repairFakeAction(reply) {
-			continue
-		}
-
-		reply.Content = stripActionTags(reply.Content)
-		t.msgs = append(t.msgs, reply)
-		spoken := strings.TrimSpace(reply.Content)
-		t.addSpoken(spoken)
-
-		if len(reply.ToolCalls) == 0 {
-			if spoken != "" && (gate.text.Len() == 0 || gate.fake) {
-				t.say(reply.Content) // none of it was streamed out yet
-			}
-			return nil
-		}
-		if spoken != "" {
-			t.say(" ")
-		}
-		t.runTools(ctx, reply.ToolCalls)
-	}
-	return nil
-}
-
-func (t *spokenTurn) say(delta string) {
-	if delta != "" && t.onToken != nil {
-		t.onToken(delta)
-	}
-}
-
-func (t *spokenTurn) addSpoken(s string) {
-	if s == "" {
-		return
-	}
-	if t.spoken.Len() > 0 {
-		t.spoken.WriteByte(' ')
-	}
-	t.spoken.WriteString(s)
-}
-
-// repairFakeAction asks once for a real tool call when the model only narrated
-// "[ACTION ...]" in text.
-func (t *spokenTurn) repairFakeAction(reply ChatMessage) bool {
-	if len(reply.ToolCalls) > 0 || t.repaired || !inlineActionTagRe.MatchString(reply.Content) {
-		return false
-	}
-	t.repaired = true
-	t.msgs = append(t.msgs, reply, ChatMessage{
-		Role:    "user",
-		Content: "[SYSTEM CORRECTION: You wrote [ACTION ...] in text instead of invoking a real function tool. Nothing actually ran. Call the real tool function now, then answer naturally without writing [ACTION ...].]",
-	})
-	return true
-}
-
-func (t *spokenTurn) runTools(ctx context.Context, calls []ToolCall) {
-	for _, tc := range calls {
-		t.res.ToolsUsed = append(t.res.ToolsUsed, tc.Function.Name)
-		if t.onTool != nil {
-			t.onTool(tc.Function.Name)
-		}
-		out, receipt := t.brain.execTool(ctx, tc.Function.Name, tc.Function.Arguments)
-		if receipt != "" {
-			t.res.Receipts = append(t.res.Receipts, receipt)
-		}
-		t.msgs = append(t.msgs, ChatMessage{Role: "tool", ToolCallID: tc.ID, Content: out})
-	}
-	if t.onTool != nil {
-		t.onTool("")
-	}
-}
-
-// speechGate passes one round's streamed text on to be spoken. It holds the
-// first characters back until they cannot be a fake "[ACTION ...]" receipt; a
-// fake one is never spoken.
-type speechGate struct {
-	out  func(delta string)
-	text strings.Builder // everything the model streamed
-	held strings.Builder
-	open bool
-	fake bool
-}
-
-func (g *speechGate) write(delta string) {
-	if delta == "" {
-		return
-	}
-	g.text.WriteString(delta)
-	if g.fake {
-		return
-	}
-	if g.open {
-		g.out(delta)
-		return
-	}
-	g.held.WriteString(delta)
-	start := strings.ToUpper(strings.TrimLeft(g.held.String(), " \t\r\n"))
-	if strings.HasPrefix(start, "[ACTION") {
-		g.fake = true
-		return
-	}
-	if len(start) >= 10 || (start != "" && !strings.HasPrefix("[ACTION", start)) {
-		g.open = true
-		g.out(g.held.String())
-	}
-}
-
-// flush lets out a reply too short to have opened the gate.
-func (g *speechGate) flush() {
-	if !g.open && !g.fake {
-		g.out(g.held.String())
-	}
 }
 
 func (b *Brain) execTool(ctx context.Context, name, rawArgs string) (string, string) {

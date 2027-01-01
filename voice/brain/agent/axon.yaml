@@ -1,0 +1,29 @@
+# The agent behind Axon Voice. Copy this folder, change what you like and run
+# `axon voice -agent <your axon.yaml>`.
+kind: agent
+name: voice
+version: 1
+instructions: voice.md
+
+model:
+  use: openrouter
+  model: deepseek/deepseek-v4.1-flash-1214
+  temperature: 0.92
+  max_tokens: 2048
+
+# Voice only reads and sends: each job is done by the machine or agent it goes to.
+tools:
+  update_dossier:
+  recall_memory:
+  pc_audio:
+  pc_apps:
+  browser_act:
+  inspect_visual:
+  pc_check:
+  web_lookup:
+  fleet_agents:    # coding work goes to Coder
+  code_sessions:
+  voice_prefs:
+
+limits:
+  max_iterations: 6

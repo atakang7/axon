@@ -107,6 +107,11 @@
           "default": "",
           "description": "Optional Axon config file passed as -config."
         },
+        "axon.agent": {
+          "type": "string",
+          "default": "",
+          "description": "The axon.yaml of the agent to talk to. Empty is Coder, or the axon.yaml in the project folder."
+        },
         "axon.extraArgs": {
           "type": "array",
           "default": [],

@@ -24,8 +24,6 @@ import (
 
 const (
 	voiceHearModel   = "fish-audio/transcribe-2-pro:free"
-	voiceRouteModel  = "deepseek/deepseek-v4.1-flash-1214"
-	RouteModel       = voiceRouteModel
 	voiceSpeakModel  = "fish-audio/s3-pro:free"
 	voiceSpeakRate   = 44100
 	voiceDefaultID   = "474887f7949b4d1ab3e626cddf82613a" // Fish library "OS1 Samantha" (warm, husky Scarlett-like voice; AXON_VOICE_ID overrides)

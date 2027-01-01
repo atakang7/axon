@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/internal/datadir"
+	"github.com/atakang7/axon/v2/voice/brain"
 )
 
 // Axon Voice talks to one text model, served by many providers on OpenRouter.
@@ -61,6 +62,7 @@ type provSpeed struct {
 
 type speedBoard struct {
 	mu      sync.Mutex
+	Model   string                `json:"model"` // whose providers these are; "" is the built-in agent's
 	Bench   time.Time             `json:"bench"`
 	Prov    map[string]*provSpeed `json:"prov"`
 	Day     string                `json:"day"`
@@ -85,6 +87,20 @@ func loadBoard() *speedBoard {
 	}
 	b.logLine = func(s string) { fmt.Println(s) }
 	return b
+}
+
+// measure forgets the providers of another model when a new one is picked.
+func (b *speedBoard) measure(model string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	had := b.Model
+	if had == "" {
+		had = brain.DefaultAgent().Model.Model
+	}
+	if had != model {
+		b.Prov, b.Bench = map[string]*provSpeed{}, time.Time{}
+	}
+	b.Model = model
 }
 
 func (b *speedBoard) saveLocked() {
@@ -272,7 +288,7 @@ func chatStreamMsgs(ctx context.Context, key string, messages []map[string]strin
 	if err := board.admit(ctx, provider["allow_fallbacks"] == false); err != nil {
 		return "", st, err
 	}
-	req := map[string]any{"model": voiceRouteModel, "stream": true, "max_tokens": maxTokens,
+	req := map[string]any{"model": mindModel(), "stream": true, "max_tokens": maxTokens,
 		"messages":  messages,
 		"reasoning": map[string]any{"enabled": false}, "provider": provider, "usage": map[string]any{"include": true}}
 	if temp > 0 {
@@ -340,7 +356,7 @@ func chatStreamMsgs(ctx context.Context, key string, messages []map[string]strin
 		return "", st, err
 	}
 	if first.IsZero() {
-		return "", st, errors.New("no answer from " + voiceRouteModel)
+		return "", st, errors.New("no answer from " + mindModel())
 	}
 	st.ttft = first.Sub(start).Seconds()
 	if gen := time.Since(first).Seconds(); tokens > 1 && gen > 0.01 {
@@ -400,13 +416,15 @@ func providerSlug(name string) string {
 // benchProviders measures every provider of the model once (a tiny call
 // each, about $0.003 in all) when the last measure is older than benchEvery.
 func benchProviders(ctx context.Context, key string) {
+	model := mindModel()
+	board.measure(model)
 	board.mu.Lock()
 	fresh := time.Since(board.Bench) < benchEvery && len(board.Prov) > 0
 	board.mu.Unlock()
 	if fresh {
 		return
 	}
-	req, _ := http.NewRequestWithContext(ctx, "GET", openRouterURL()+"/models/"+voiceRouteModel+"/endpoints", nil)
+	req, _ := http.NewRequestWithContext(ctx, "GET", openRouterURL()+"/models/"+model+"/endpoints", nil)
 	resp, err := voiceHTTP.Do(req)
 	if err != nil {
 		return

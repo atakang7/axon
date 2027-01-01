@@ -73,6 +73,9 @@ OPENROUTER_API_KEY=sk-or-...
 | your voice | `axon voice`, or `axon voice install` to start it at every login |
 | VS Code | install [axon-ui.vsix](https://github.com/atakang7/axon/releases/latest/download/axon-ui.vsix) with **Extensions: Install from VSIX** |
 
+An agent stands behind every window, and you pick which one: `axon -agent <axon.yaml>`,
+`axon voice -agent <axon.yaml>`, or the `axon.agent` setting in VS Code.
+
 **4. Join another machine.** Run `axon env` on both. They find each other, and each
 waits for your yes. Say it once on each machine:
 

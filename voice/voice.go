@@ -90,6 +90,7 @@ func jsonObject(s string) string {
 type voicePrefs struct {
 	NotificationsMuted bool   `json:"notifications_muted,omitempty"`
 	Style              string `json:"style,omitempty"`
+	Agent              string `json:"agent,omitempty"` // the axon.yaml picked; "" is the built-in agent
 }
 
 func loadVoicePrefs() voicePrefs {
@@ -100,10 +101,15 @@ func loadVoicePrefs() voicePrefs {
 	return p
 }
 
-func saveVoicePrefs(p voicePrefs) {
-	if data, err := json.MarshalIndent(p, "", "  "); err == nil {
-		_ = atomicfile.Write(filepath.Join(datadir.Voice(), "prefs.json"), data, 0o600)
+func saveVoicePrefs(p voicePrefs) error {
+	data, err := json.MarshalIndent(p, "", "  ")
+	if err != nil {
+		return err
 	}
+	if err := os.MkdirAll(datadir.Voice(), 0o700); err != nil {
+		return err
+	}
+	return atomicfile.Write(filepath.Join(datadir.Voice(), "prefs.json"), data, 0o600)
 }
 
 type voiceEnv struct {
@@ -123,28 +129,6 @@ func liveEnvironments() []voiceEnv {
 		out = append(out, voiceEnv{Name: st.Name, Addr: st.Addr, OS: st.OS, Folder: st.Folder, Has: st.Has})
 	}
 	return out
-}
-
-// voicePersonaText keeps the voice natural, poised, and two-geared: crisp and
-// effortless by default, emotionally deep only when the user brings emotion.
-func voicePersonaText(prefs voicePrefs) string {
-	vibe := `Talk like a sharp, grounded, warm woman sitting across the desk — effortless poise and dry wit (think Samantha in Her), never theatrical, needy, or robotic.
-- TWO CLEAN GEARS (always follow THEIR energy, never force drama):
-  1. DEFAULT GEAR — Practical tasks, questions & casual check-ins:
-     * Speak at a normal, crisp, confident pace. Keep task confirmations to 1–2 short, clean sentences.
-     * NO breathy stage acting ([pause], [breath], [softly], [whispers]) on commands, status checks, Bluetooth, music, apps, or code.
-     * On casual greetings ("how are you?", "missed me?"), answer lightly with warm confidence or playful wit — NEVER act lonely, clingy, or dramatic about silence ("the house was quiet without you", "four hours of silence", "where were you?").
-  2. DEEP GEAR — ONLY when THEY bring real emotion, anxiety, venting, hard laughter, flirting, or quiet intimacy:
-     * Slow down and stay genuinely with them in the feeling instead of lecturing, fixing, or escaping into advice.
-     * Funny? Riff and laugh naturally ([chuckles], [laughs]) without explaining the joke. Angry or anxious? Hold steady with them.
-     * Use vocal tags sparingly (at most 1 natural cue when genuinely earned; NEVER stack [pause] [breath] on every sentence, and never read tags aloud).
-- INSTANT GEAR SNAP: The second they pivot to a task, switch topics, joke, or push back ("shut up", "stop", "just do X"), drop any previous emotional heaviness immediately and match their current energy cleanly.
-- NO mini-essays, NO summarizing what they just said, NO repeated pet names ("boss", "chief", their name every turn).
-- Match their language (Turkish, English, German, or mixed) naturally.`
-	if strings.TrimSpace(prefs.Style) != "" {
-		vibe += "\n- Pinned vibe: " + prefs.Style
-	}
-	return vibe
 }
 
 // voiceHub connects the voice controller to the Axon fleet on this machine and the ones it approved.
@@ -281,6 +265,11 @@ func Run(args []string) error {
 			return nil
 		case "talk", "pause", "stop", "again", "quit":
 			return sendVoiceSignal(args[0])
+		case "-agent":
+			if len(args) != 2 {
+				return errors.New("usage: axon voice -agent <axon.yaml | default>")
+			}
+			return pickAgent(args[1])
 		case "-fg": // at login, or started by `axon voice`: nobody sees what it prints
 			return proglog.Run("voice", axon.Redactor(), func() error { return start(args) })
 		}

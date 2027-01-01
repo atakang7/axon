@@ -7,6 +7,8 @@ function configArgs(config) {
   const args = [];
   const configPath = expandHome(config.get("configPath", ""));
   if (configPath) args.push("-config", configPath);
+  const agent = expandHome(config.get("agent", ""));
+  if (agent) args.push("-agent", agent);
   // -1 means "not set here", so the flag is left off and axon falls back to
   // axon.yaml, then to axon's model.context_limit. 0 is a real request for
   // no ceiling at all and must be passed through.
