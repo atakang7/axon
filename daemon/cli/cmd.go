@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -104,16 +105,19 @@ func serve(opts envFlags, h Hooks) error {
 	}
 	mgr := newEnvControl(opts, workers, envStateDir())
 	d := &daemon.Daemon{
-		Name:     opts.name,
-		Folder:   opts.folder,
-		MountDir: opts.mountDir,
-		Token:    env("AXON_ENVD_TOKEN"),
-		Control:  mgr,
-		Desktop:  h.Desktop,
-		IsHub:    opts.isHub,
-		PIDAlive: proctree.PIDAlive,
+		Name:        opts.name,
+		Folder:      opts.folder,
+		MountDir:    opts.mountDir,
+		Token:       env("AXON_ENVD_TOKEN"),
+		Control:     mgr,
+		Desktop:     h.Desktop,
+		IsHub:       opts.isHub,
+		HubDir:      opts.hubDir,
+		PolicyTrace: env("AXON_POLICY_TRACE"),
+		StateDir:    envStateDir(),
+		PIDAlive:    proctree.PIDAlive,
 	}
-	if opts.mtls {
+	if opts.useMTLS() {
 		keyDir := opts.keyDir
 		if keyDir == "" {
 			keyDir = envStateDir()
@@ -130,6 +134,7 @@ func serve(opts envFlags, h Hooks) error {
 		if err != nil {
 			return err
 		}
+		d.Token = "" // bearer token is never accepted when mTLS is active
 		d.TLSConfig = trust.ServerTLSConfig(id, peers)
 		d.Authenticator = trust.MTLSAuth{Peers: peers}
 	}
@@ -199,8 +204,34 @@ func KeepUpdated(parent context.Context, version string, check func(ctx context.
 
 type envFlags struct {
 	name, folder, mountDir, listen string
-	mtls, isHub                    bool
-	keyDir, peersPath              string
+	mtls, insecureHTTP, isHub      bool
+	keyDir, peersPath, hubDir      string
+	listenExplicit                 bool
+}
+
+func (o envFlags) useMTLS() bool {
+	if o.insecureHTTP {
+		return false
+	}
+	if o.mtls || o.keyDir != "" || o.peersPath != "" || env("AXON_ENVD_TOKEN") != "" {
+		return true
+	}
+	if o.listenExplicit && isLoopbackListen(o.listen) {
+		return false
+	}
+	return true
+}
+
+func isLoopbackListen(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return false
+	}
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 func parseEnvFlags(args []string) (envFlags, error) {
@@ -213,12 +244,19 @@ func parseEnvFlags(args []string) (envFlags, error) {
 	fs.StringVar(&o.mountDir, "mount-dir", env("AXON_ENV_MOUNT_DIR"), "where other machines' shares are mounted (default ~/axon-share)")
 	fs.StringVar(&o.listen, "listen", firstNonEmpty(env("AXON_ENV_LISTEN"), defaultEnvListen()), "address to listen on")
 	fs.BoolVar(&o.mtls, "mtls", false, "require per-machine Ed25519 mutual TLS")
+	fs.BoolVar(&o.insecureHTTP, "insecure-http", false, "allow plain HTTP without mutual TLS (local dev/tests only)")
 	fs.BoolVar(&o.isHub, "hub", false, "run as a Hub machine (outside door never opens)")
 	fs.StringVar(&o.keyDir, "key-dir", env("AXON_KEY_DIR"), "folder holding this machine's sealed private key")
 	fs.StringVar(&o.peersPath, "peers", env("AXON_PEERS_FILE"), "file listing approved peer public keys")
+	fs.StringVar(&o.hubDir, "hub-dir", env("AXON_HUB_DIR"), "folder holding Hub state for signed manifest verification")
 	if err := fs.Parse(args); err != nil {
 		return o, err
 	}
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "listen" {
+			o.listenExplicit = true
+		}
+	})
 	if fs.NArg() > 0 {
 		return o, fmt.Errorf("axon env: unexpected %q; subcommands are install, uninstall, offer and decline", fs.Arg(0))
 	}

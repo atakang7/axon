@@ -15,7 +15,7 @@ import (
 
 func hubCmd(args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: axon hub <bootstrap|join|approve|members|resolve|rollback|backup|restore> [flags]")
+		return fmt.Errorf("usage: axon hub <bootstrap|join|revoke|sync|verify|members|resolve|rollback|backup|restore> [flags]")
 	}
 	defaultDir := filepath.Join(datadir.Config(), "hub")
 	sub, rest := args[0], args[1:]
@@ -156,20 +156,85 @@ func hubCmd(args []string) error {
 		}
 		return printJSON(rolled)
 
-	case "backup":
-		fs := flag.NewFlagSet("hub backup", flag.ContinueOnError)
+	case "revoke":
+		fs := flag.NewFlagSet("hub revoke", flag.ContinueOnError)
 		dir := fs.String("dir", defaultDir, "hub directory")
 		if err := fs.Parse(rest); err != nil {
 			return err
 		}
-		if fs.NArg() < 1 {
-			return fmt.Errorf("usage: axon hub backup [-dir DIR] <out-file>")
+		if fs.NArg() < 2 {
+			return fmt.Errorf("usage: axon hub revoke [-dir DIR] <approver-key> <member-key>")
 		}
 		h, err := hub.Open(*dir, "hub")
 		if err != nil {
 			return err
 		}
-		data, err := h.ExportBackup()
+		if err := h.Revoke(fs.Arg(0), fs.Arg(1)); err != nil {
+			return err
+		}
+		return printJSON(map[string]string{"revoked": fs.Arg(1)})
+
+	case "sync":
+		fs := flag.NewFlagSet("hub sync", flag.ContinueOnError)
+		dir := fs.String("dir", defaultDir, "hub directory")
+		cachePath := fs.String("cache", "", "offline cache file path")
+		if err := fs.Parse(rest); err != nil {
+			return err
+		}
+		if strings.TrimSpace(*cachePath) == "" {
+			return fmt.Errorf("usage: axon hub sync [-dir DIR] -cache <cache-file>")
+		}
+		h, err := hub.Open(*dir, "hub")
+		if err != nil {
+			return err
+		}
+		c, err := hub.OpenCache(*cachePath, h.PublicKey())
+		if err != nil {
+			return err
+		}
+		if err := c.SyncFromHub(h); err != nil {
+			return err
+		}
+		return printJSON(map[string]any{"synced": len(h.Members()), "revocations": len(h.Revocations())})
+
+	case "verify":
+		fs := flag.NewFlagSet("hub verify", flag.ContinueOnError)
+		cachePath := fs.String("cache", "", "offline cache file path")
+		if err := fs.Parse(rest); err != nil {
+			return err
+		}
+		if strings.TrimSpace(*cachePath) == "" || fs.NArg() < 1 {
+			return fmt.Errorf("usage: axon hub verify -cache <cache-file> <member-key>")
+		}
+		c, err := hub.OpenCacheFile(*cachePath)
+		if err != nil {
+			return err
+		}
+		m, ok := c.Get(fs.Arg(0))
+		if !ok {
+			return hub.ErrRevoked
+		}
+		return printJSON(m)
+
+	case "backup":
+		fs := flag.NewFlagSet("hub backup", flag.ContinueOnError)
+		dir := fs.String("dir", defaultDir, "hub directory")
+		pass := fs.String("passphrase", os.Getenv("AXON_HUB_BACKUP_PASSPHRASE"), "passphrase to encrypt the backup")
+		if err := fs.Parse(rest); err != nil {
+			return err
+		}
+		if fs.NArg() < 1 {
+			return fmt.Errorf("usage: axon hub backup [-dir DIR] [-passphrase <pass>] <out-file>")
+		}
+		h, err := hub.Open(*dir, "hub")
+		if err != nil {
+			return err
+		}
+		secret := *pass
+		if strings.TrimSpace(secret) == "" {
+			secret = defaultMachineBackupKey()
+		}
+		data, err := h.ExportEncryptedBackup(secret)
 		if err != nil {
 			return err
 		}
@@ -178,17 +243,22 @@ func hubCmd(args []string) error {
 	case "restore":
 		fs := flag.NewFlagSet("hub restore", flag.ContinueOnError)
 		dir := fs.String("dir", defaultDir, "hub directory")
+		pass := fs.String("passphrase", os.Getenv("AXON_HUB_BACKUP_PASSPHRASE"), "passphrase to decrypt the backup")
 		if err := fs.Parse(rest); err != nil {
 			return err
 		}
 		if fs.NArg() < 1 {
-			return fmt.Errorf("usage: axon hub restore [-dir DIR] <in-file>")
+			return fmt.Errorf("usage: axon hub restore [-dir DIR] [-passphrase <pass>] <in-file>")
 		}
 		data, err := os.ReadFile(fs.Arg(0))
 		if err != nil {
 			return err
 		}
-		h, err := hub.RestoreFromBackup(*dir, data)
+		secret := *pass
+		if strings.TrimSpace(secret) == "" {
+			secret = defaultMachineBackupKey()
+		}
+		h, err := hub.RestoreEncryptedBackup(*dir, data, secret)
 		if err != nil {
 			return err
 		}
@@ -197,6 +267,11 @@ func hubCmd(args []string) error {
 	default:
 		return fmt.Errorf("unknown hub subcommand %q", sub)
 	}
+}
+
+func defaultMachineBackupKey() string {
+	host, _ := os.Hostname()
+	return "axon-machine-backup:" + host + ":" + datadir.Config()
 }
 
 func parseRulesFlag(raw string) map[string]string {

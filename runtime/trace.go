@@ -135,14 +135,18 @@ func newTracer(cfg Config, settings Settings, sess *Session) *tracer {
 	}
 	host, _ := os.Hostname()
 	name := cmp.Or(cfg.Name, "axon")
+	res := map[string]string{
+		"service.name": name, "service.version": cfg.Version,
+		"host.name": host, "process.working_directory": sess.Cwd,
+	}
+	if cfg.AgentVersion != "" {
+		res["agent_version"] = cfg.AgentVersion
+	}
 	return &tracer{
 		store: cfg.Traces, agent: name, session: sess,
-		resource: map[string]string{
-			"service.name": name, "service.version": cfg.Version,
-			"host.name": host, "process.working_directory": sess.Cwd,
-		},
-		scrub: newScrubber(secretValues(settings, cfg.MCPServers)),
-		sent:  map[string][][sha256.Size]byte{},
+		resource: res,
+		scrub:    newScrubber(secretValues(settings, cfg.MCPServers)),
+		sent:     map[string][][sha256.Size]byte{},
 	}
 }
 

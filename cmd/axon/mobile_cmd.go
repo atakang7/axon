@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/subtle"
+	"errors"
 	"flag"
 	"fmt"
 	"net"
@@ -9,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -23,6 +26,7 @@ func mobileCmd(args []string) error {
 	fs := flag.NewFlagSet("mobile", flag.ContinueOnError)
 	listen := fs.String("listen", "127.0.0.1:19337", "address to serve Axon Mobile PWA on")
 	hubDir := fs.String("hub-dir", filepath.Join(datadir.Config(), "hub"), "hub state directory")
+	daemonURL := fs.String("daemon", strings.TrimSpace(os.Getenv("AXON_DAEMON_URL")), "daemon base URL to forward /v1/acp requests to")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -32,8 +36,19 @@ func mobileCmd(args []string) error {
 	}
 	// Ensure Mobile itself is bootstrapped if this is a brand-new Hub.
 	_, _ = h.BootstrapFirst(mobile.Manifest())
-	mgr := control.NewManager("local", nil)
+
+	var cp control.ControlPlane
+	if strings.TrimSpace(*daemonURL) != "" {
+		cp = &control.HTTPClient{
+			BaseURL: strings.TrimSpace(*daemonURL),
+			Token:   strings.TrimSpace(os.Getenv("AXON_ENVD_TOKEN")),
+		}
+	} else {
+		cp = control.NewManager("local", nil)
+	}
 	rel := relay.NewServer(nil, nil)
+
+	token := strings.TrimSpace(os.Getenv("AXON_MOBILE_TOKEN"))
 
 	ln, err := net.Listen("tcp", *listen)
 	if err != nil {
@@ -44,16 +59,30 @@ func mobileCmd(args []string) error {
 
 	srv := &http.Server{
 		Handler: mobile.Handler(mobile.Options{
-			Control: mgr,
+			Control: cp,
 			Hub:     h,
 			Relay:   rel,
+			// Authenticate every API call using a real Bearer token; NEVER trust
+			// caller-supplied headers like X-Member.
 			Caller: func(r *http.Request) (hub.Manifest, error) {
-				key := r.Header.Get("X-Member")
-				if key == "" {
-					key = mobile.Manifest().Key()
+				if r.Header.Get("X-Member") != "" {
+					return hub.Manifest{}, errors.New("forged X-Member header rejected")
 				}
-				m, ok := h.Get(key)
-				if !ok {
+				if token != "" {
+					auth := r.Header.Get("Authorization")
+					got, ok := strings.CutPrefix(auth, "Bearer ")
+					if !ok || subtle.ConstantTimeCompare([]byte(got), []byte(token)) != 1 {
+						return hub.Manifest{}, errors.New("unauthorized")
+					}
+				} else {
+					host, _, _ := net.SplitHostPort(r.RemoteAddr)
+					ip := net.ParseIP(host)
+					if ip == nil || !ip.IsLoopback() {
+						return hub.Manifest{}, errors.New("unauthorized remote caller")
+					}
+				}
+				m, exists := h.Get(mobile.Manifest().Key())
+				if !exists {
 					return hub.Manifest{}, hub.ErrMemberNotFound
 				}
 				return m, nil

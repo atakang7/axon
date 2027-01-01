@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/atakang7/axon/v2/internal/atomicfile"
 )
@@ -22,10 +23,12 @@ type Peer struct {
 // List holds the approved peer public keys. Removing one machine crosses out
 // one line and takes effect immediately without touching any other machine.
 type List struct {
-	path  string
-	mu    sync.RWMutex
-	byFP  map[string]Peer
-	names map[string]string // lower(name) -> fingerprint
+	path    string
+	mu      sync.RWMutex
+	byFP    map[string]Peer
+	names   map[string]string // lower(name) -> fingerprint
+	modTime time.Time
+	size    int64
 }
 
 // NewList creates an in-memory trust list (or file-backed if path is non-empty).
@@ -81,11 +84,14 @@ func (l *List) Revoke(nameOrFP string) (bool, error) {
 	return true, l.saveLocked()
 }
 
-// Lookup returns the approved peer matching pub, if any.
+// Lookup returns the approved peer matching pub, if any. If the list is
+// file-backed and was modified on disk (e.g. by `axon key revoke` in another
+// process), it reloads before answering so revocations take effect immediately.
 func (l *List) Lookup(pub ed25519.PublicKey) (Peer, bool) {
 	if len(pub) != ed25519.PublicKeySize {
 		return Peer{}, false
 	}
+	l.maybeReload()
 	fp := FingerprintOf(pub)
 	l.mu.RLock()
 	defer l.mu.RUnlock()
@@ -95,6 +101,7 @@ func (l *List) Lookup(pub ed25519.PublicKey) (Peer, bool) {
 
 // All returns all currently approved peers sorted by name.
 func (l *List) All() []Peer {
+	l.maybeReload()
 	l.mu.RLock()
 	defer l.mu.RUnlock()
 	out := make([]Peer, 0, len(l.byFP))
@@ -105,11 +112,44 @@ func (l *List) All() []Peer {
 	return out
 }
 
+func (l *List) maybeReload() {
+	if l.path == "" {
+		return
+	}
+	st, err := os.Stat(l.path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			l.mu.Lock()
+			l.byFP = map[string]Peer{}
+			l.names = map[string]string{}
+			l.modTime = time.Time{}
+			l.size = 0
+			l.mu.Unlock()
+		}
+		return
+	}
+	l.mu.RLock()
+	changed := !st.ModTime().Equal(l.modTime) || st.Size() != l.size || time.Since(l.modTime) < 2*time.Second
+	l.mu.RUnlock()
+	if !changed {
+		return
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	_ = l.reload()
+}
+
 func (l *List) reload() error {
+	st, err := os.Stat(l.path)
+	if err != nil {
+		return err
+	}
 	data, err := os.ReadFile(l.path)
 	if err != nil {
 		return err
 	}
+	byFP := map[string]Peer{}
+	names := map[string]string{}
 	for _, line := range strings.Split(string(data), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
@@ -124,9 +164,13 @@ func (l *List) reload() error {
 			continue
 		}
 		fp := FingerprintOf(pub)
-		l.byFP[fp] = Peer{Name: fields[0], Pub: pub, Fingerprint: fp}
-		l.names[strings.ToLower(fields[0])] = fp
+		byFP[fp] = Peer{Name: fields[0], Pub: pub, Fingerprint: fp}
+		names[strings.ToLower(fields[0])] = fp
 	}
+	l.byFP = byFP
+	l.names = names
+	l.modTime = st.ModTime()
+	l.size = st.Size()
 	return nil
 }
 
@@ -143,5 +187,12 @@ func (l *List) saveLocked() error {
 	for _, p := range peers {
 		fmt.Fprintf(&b, "%s %s\n", p.Name, base64.StdEncoding.EncodeToString(p.Pub))
 	}
-	return atomicfile.Write(l.path, []byte(b.String()), 0o600)
+	if err := atomicfile.Write(l.path, []byte(b.String()), 0o600); err != nil {
+		return err
+	}
+	if st, err := os.Stat(l.path); err == nil {
+		l.modTime = st.ModTime()
+		l.size = st.Size()
+	}
+	return nil
 }

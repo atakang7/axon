@@ -134,3 +134,18 @@ func ParsePublicKey(s string) (ed25519.PublicKey, error) {
 	}
 	return ed25519.PublicKey(b), nil
 }
+
+// Save seals id's private key and writes it to dir/machine.key.
+func Save(dir string, id *Identity) error {
+	if id == nil || len(id.Priv) != ed25519.PrivateKeySize {
+		return errors.New("trust: invalid identity")
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	sealed, err := sealKey(id.Priv)
+	if err != nil {
+		return fmt.Errorf("trust: seal machine key: %w", err)
+	}
+	return os.WriteFile(filepath.Join(dir, "machine.key"), sealed, 0o600)
+}

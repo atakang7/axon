@@ -12,6 +12,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -19,12 +22,15 @@ import (
 
 	"github.com/atakang7/axon/v2/acp"
 	"github.com/atakang7/axon/v2/daemon/hub"
+	"github.com/atakang7/axon/v2/internal/atomicfile"
 )
 
 // Envelope is one idempotent ACP call sent from one daemon to another.
 type Envelope struct {
 	MsgID       string          `json:"msg_id"`
+	Target      string          `json:"target,omitempty"`
 	Agent       string          `json:"agent"`
+	Manifest    json.RawMessage `json:"manifest,omitempty"`
 	Traceparent string          `json:"traceparent,omitempty"`
 	Method      string          `json:"method"`
 	Params      json.RawMessage `json:"params,omitempty"`
@@ -61,10 +67,12 @@ type AgentHandler func(ctx context.Context, m hub.Manifest, env Envelope) (any, 
 // agents from their signed manifests, deduplicates by MsgID, and replays
 // sequenced events across reconnects.
 type Server struct {
-	Manifests func(agentName string) (hub.Manifest, error)
-	Handle    AgentHandler
+	Manifests      func(agentName string) (hub.Manifest, error)
+	VerifyManifest func(agentName string, raw json.RawMessage) (hub.Manifest, error)
+	Handle         AgentHandler
 
 	mu        sync.Mutex
+	stateFile string
 	started   map[string]hub.Manifest
 	seen      map[string]Reply
 	inFlight  map[string]chan struct{}
@@ -73,6 +81,31 @@ type Server struct {
 	subs      map[uint64]chan Event
 	subSeq    uint64
 	questions map[string]chan string
+}
+
+// SetStateFile enables durable MsgID deduplication across daemon restarts.
+func (s *Server) SetStateFile(path string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.stateFile = path
+	if data, err := os.ReadFile(path); err == nil && len(data) > 0 {
+		var saved map[string]Reply
+		if json.Unmarshal(data, &saved) == nil {
+			for k, v := range saved {
+				s.seen[k] = v
+			}
+		}
+	}
+}
+
+func (s *Server) saveSeenLocked() {
+	if s.stateFile == "" {
+		return
+	}
+	_ = os.MkdirAll(filepath.Dir(s.stateFile), 0o700)
+	if b, err := json.Marshal(s.seen); err == nil {
+		_ = atomicfile.Write(s.stateFile, b, 0o600)
+	}
 }
 
 // NewServer constructs a relay Server.
@@ -167,6 +200,42 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// If targeting another daemon, forward the envelope with the same MsgID.
+	if target := strings.TrimSpace(env.Target); target != "" {
+		u, err := url.Parse(target)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
+			http.Error(w, "invalid relay target URL", http.StatusBadRequest)
+			return
+		}
+		fwd := env
+		fwd.Target = ""
+		fwdCtx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+		defer cancel()
+		cl := &Client{BaseURL: u.Scheme + "://" + u.Host}
+		rep, err := cl.Send(fwdCtx, fwd)
+		if err != nil {
+			w.WriteHeader(http.StatusForbidden)
+			writeJSON(w, Reply{MsgID: env.MsgID, Error: err.Error()})
+			return
+		}
+		writeJSON(w, rep)
+		return
+	}
+
+	// Verify signed manifest before executing anything (when configured).
+	var verifiedManifest hub.Manifest
+	var hasVerified bool
+	if s.VerifyManifest != nil {
+		vm, err := s.VerifyManifest(env.Agent, env.Manifest)
+		if err != nil {
+			w.WriteHeader(http.StatusForbidden)
+			writeJSON(w, Reply{MsgID: env.MsgID, Error: err.Error()})
+			return
+		}
+		verifiedManifest = vm
+		hasVerified = true
+	}
+
 	// Idempotent deduplication: if already completed or in flight, wait/return cached reply.
 	s.mu.Lock()
 	if rep, ok := s.seen[env.MsgID]; ok {
@@ -194,7 +263,12 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request) {
 	var rep Reply
 	rep.MsgID = env.MsgID
 
-	if !alreadyStarted {
+	if hasVerified {
+		m = verifiedManifest
+		s.mu.Lock()
+		s.started[env.Agent] = m
+		s.mu.Unlock()
+	} else if !alreadyStarted {
 		if s.Manifests == nil {
 			rep.Error = "no manifest store configured"
 		} else {
@@ -221,6 +295,7 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request) {
 
 	s.mu.Lock()
 	s.seen[env.MsgID] = rep
+	s.saveSeenLocked()
 	delete(s.inFlight, env.MsgID)
 	close(doneCh)
 	s.mu.Unlock()

@@ -61,6 +61,9 @@ func ReadTool(ws Workspace, lim Limits) Tool {
 		limit = DefaultLimits().ReadLines
 	}
 	one := func(p readInput, abs string) (string, error) {
+		if err := allowPath(ws, abs, false); err != nil {
+			return "", err
+		}
 		if p.Mode == readOutline {
 			return codemap.Outline(abs)
 		}

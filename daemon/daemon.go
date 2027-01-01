@@ -62,6 +62,13 @@ type Daemon struct {
 	Relay *relay.Server
 	// IsHub marks this daemon as a Hub machine (whose outside door never opens).
 	IsHub bool
+	// HubDir, when set, is the Hub state directory used to verify signed
+	// manifests and look up authoritative app/agent capabilities.
+	HubDir string
+	// PolicyTrace, when set, appends JSONL policy decision records to this file.
+	PolicyTrace string
+	// StateDir, when set, persists durable daemon state (such as relay dedup).
+	StateDir string
 	// TLSConfig, when non-nil, serves the daemon over mutual TLS.
 	TLSConfig *tls.Config
 	// Authenticator overrides the default auth chain (loopback + tailscale + bearer token).
@@ -186,10 +193,52 @@ func (d *Daemon) Handler() http.Handler {
 			func(name string) (hub.Manifest, error) {
 				return hub.Manifest{Kind: hub.KindAgent, Name: name}, nil
 			},
-			func(_ context.Context, m hub.Manifest, env relay.Envelope) (any, error) {
+			func(ctx context.Context, m hub.Manifest, env relay.Envelope) (any, error) {
+				if env.Method == "exec" {
+					var p struct {
+						Command string `json:"command"`
+					}
+					if err := json.Unmarshal(env.Params, &p); err != nil || strings.TrimSpace(p.Command) == "" {
+						return nil, errors.New("relay exec: command is required")
+					}
+					out, code, err := d.runShell(ctx, p.Command)
+					if err != nil {
+						return nil, err
+					}
+					return map[string]any{"agent": m.Name, "output": out, "exit": code}, nil
+				}
 				return map[string]any{"agent": m.Name, "method": env.Method, "traceparent": env.Traceparent}, nil
 			},
 		)
+		if d.StateDir != "" {
+			rel.SetStateFile(filepath.Join(d.StateDir, "relay-seen.json"))
+		}
+		if d.HubDir != "" {
+			hubDir := d.HubDir
+			rel.VerifyManifest = func(agent string, raw json.RawMessage) (hub.Manifest, error) {
+				if len(raw) == 0 {
+					return hub.Manifest{}, hub.ErrBadSignature
+				}
+				var m hub.Manifest
+				if err := json.Unmarshal(raw, &m); err != nil {
+					return hub.Manifest{}, hub.ErrBadSignature
+				}
+				h, err := hub.Open(hubDir, "hub")
+				if err != nil {
+					return hub.Manifest{}, err
+				}
+				if err := hub.Verify(h.PublicKey(), m); err != nil {
+					return hub.Manifest{}, err
+				}
+				if agent != "" && !strings.EqualFold(strings.TrimSpace(m.Name), strings.TrimSpace(agent)) {
+					return hub.Manifest{}, errors.New("hub: manifest name does not match requested agent")
+				}
+				if _, active := h.Get(m.Key()); !active {
+					return hub.Manifest{}, hub.ErrRevoked
+				}
+				return m, nil
+			}
+		}
 		d.Relay = rel
 	}
 	relHandler := rel.Handler()
@@ -197,6 +246,7 @@ func (d *Daemon) Handler() http.Handler {
 		relHandler.ServeHTTP(w, r)
 	}))
 	mux.HandleFunc("POST /v1/policy/check", d.auth(d.handlePolicyCheck))
+	mux.HandleFunc("POST /v1/policy/execute", d.auth(d.handlePolicyExecute))
 	mux.HandleFunc("/v1/", d.auth(func(w http.ResponseWriter, r *http.Request) {
 		cpHandler.ServeHTTP(w, r)
 	}))
@@ -230,8 +280,30 @@ func (d *Daemon) auth(h http.HandlerFunc) http.HandlerFunc {
 		} else {
 			msg += "; set AXON_ENVD_TOKEN on both sides to let it in"
 		}
+		w.Header().Set("Connection", "close")
 		http.Error(w, msg, http.StatusForbidden)
 	}
+}
+
+func (d *Daemon) runShell(ctx context.Context, command string) (string, int, error) {
+	if runtime.GOOS == "windows" {
+		command = "$PSDefaultParameterValues['Out-File:Encoding']='utf8'; " + command
+	}
+	cmd := shellCommand(ctx, command)
+	cmd.Dir = d.workFolder()
+	out := node.NewBoundedBuffer(envOutputCap)
+	cmd.Stdout, cmd.Stderr = out, out
+	err := cmd.Run()
+	code := 0
+	var ee *exec.ExitError
+	switch {
+	case errors.As(err, &ee):
+		code = ee.ExitCode()
+		err = nil
+	case err != nil:
+		code = -1
+	}
+	return out.String(), code, err
 }
 
 const envOutputCap = 64 << 10

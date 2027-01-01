@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"sort"
 	"strings"
 	"syscall"
 	"time"
@@ -36,6 +37,7 @@ var (
 const (
 	procThreadAttrSecurityCapabilities = 0x00020009
 	extendedStartupInfoPresent         = 0x00080000
+	createUnicodeEnvironment           = 0x00000400
 	createNoWindow                     = 0x08000000
 	seFileObject                       = 1
 	daclSecurityInformation            = 0x00000004
@@ -198,7 +200,6 @@ func (r *Room) Run(ctx context.Context, req axon.RunRequest) (axon.RunResult, er
 	if err := syscall.CreatePipe(&rPipe, &wPipe, &sa, 0); err != nil {
 		return axon.RunResult{}, fmt.Errorf("sandbox: pipe: %w", err)
 	}
-	defer syscall.CloseHandle(rPipe)
 
 	var si startupInfoEx
 	si.StartupInfo.Cb = uint32(unsafe.Sizeof(si))
@@ -210,7 +211,8 @@ func (r *Room) Run(ctx context.Context, req axon.RunRequest) (axon.RunResult, er
 	cmdLine := `cmd.exe /c ` + req.Command
 	cmdPtr, _ := syscall.UTF16PtrFromString(cmdLine)
 	cwdPtr, _ := syscall.UTF16PtrFromString(req.Dir)
-	flags := uint32(createNoWindow)
+	envBlock := cleanWindowsEnvBlock()
+	flags := uint32(createNoWindow | createUnicodeEnvironment)
 	if !r.cfg.Outside {
 		flags |= extendedStartupInfoPresent
 	}
@@ -221,13 +223,14 @@ func (r *Room) Run(ctx context.Context, req axon.RunRequest) (axon.RunResult, er
 		uintptr(unsafe.Pointer(cmdPtr)),
 		0, 0, 1,
 		uintptr(flags),
-		0,
+		uintptr(unsafe.Pointer(&envBlock[0])),
 		uintptr(unsafe.Pointer(cwdPtr)),
 		uintptr(unsafe.Pointer(&si)),
 		uintptr(unsafe.Pointer(&pi)),
 	)
 	syscall.CloseHandle(wPipe)
 	if r1 == 0 {
+		syscall.CloseHandle(rPipe)
 		return axon.RunResult{}, fmt.Errorf("sandbox: start command: %w", err)
 	}
 	defer syscall.CloseHandle(pi.Process)
@@ -247,6 +250,7 @@ func (r *Room) Run(ctx context.Context, req axon.RunRequest) (axon.RunResult, er
 	var out bytes.Buffer
 	f := os.NewFile(uintptr(rPipe), "sandbox-pipe")
 	_, _ = out.ReadFrom(f)
+	_ = f.Close()
 
 	syscall.WaitForSingleObject(pi.Process, syscall.INFINITE)
 	var code uint32
@@ -301,6 +305,50 @@ func grantDirACL(path string, sid *syscall.SID, perm uint32) error {
 		return fmt.Errorf("SetNamedSecurityInfoW: %d", r1)
 	}
 	return nil
+}
+
+// cleanWindowsEnvBlock builds a sorted UTF-16 double-NUL-terminated environment
+// block containing only safe OS variables, stripping all API keys and tokens.
+func cleanWindowsEnvBlock() []uint16 {
+	keep := map[string]bool{
+		"ALLUSERSPROFILE": true, "APPDATA": true, "COMMONPROGRAMFILES": true,
+		"COMMONPROGRAMFILES(X86)": true, "COMMONPROGRAMW6432": true,
+		"COMPUTERNAME": true, "COMSPEC": true, "DRIVERDATA": true,
+		"HOMEDRIVE": true, "HOMEPATH": true, "LOCALAPPDATA": true,
+		"NUMBER_OF_PROCESSORS": true, "OS": true, "PATH": true, "PATHEXT": true,
+		"PROCESSOR_ARCHITECTURE": true, "PROCESSOR_IDENTIFIER": true,
+		"PROCESSOR_LEVEL": true, "PROCESSOR_REVISION": true,
+		"PROGRAMDATA": true, "PROGRAMFILES": true, "PROGRAMFILES(X86)": true,
+		"PROGRAMW6432": true, "PUBLIC": true, "SYSTEMDRIVE": true,
+		"SYSTEMROOT": true, "TEMP": true, "TMP": true,
+		"USERDOMAIN": true, "USERNAME": true, "USERPROFILE": true, "WINDIR": true,
+	}
+	var pairs []string
+	for _, kv := range os.Environ() {
+		k, _, ok := strings.Cut(kv, "=")
+		if !ok || !keep[strings.ToUpper(k)] {
+			continue
+		}
+		pairs = append(pairs, kv)
+	}
+	sort.Slice(pairs, func(i, j int) bool {
+		ki, _, _ := strings.Cut(pairs[i], "=")
+		kj, _, _ := strings.Cut(pairs[j], "=")
+		return strings.ToUpper(ki) < strings.ToUpper(kj)
+	})
+	var out []uint16
+	for _, kv := range pairs {
+		u, err := syscall.UTF16FromString(kv)
+		if err != nil {
+			continue
+		}
+		out = append(out, u...)
+	}
+	if len(out) == 0 {
+		out = append(out, 0)
+	}
+	out = append(out, 0)
+	return out
 }
 
 func sanitizeProfileName(s string) string {

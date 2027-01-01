@@ -51,7 +51,13 @@ func SearchTool(ws Workspace, lim Limits) Tool {
 			if strings.TrimSpace(p.Path) == "" {
 				p.Path = "."
 			}
-			if _, err := os.Stat(ws.ResolvePath(p.Path)); err != nil {
+			resolved := ws.ResolvePath(p.Path)
+			if r := runnerOf(ws); r != nil {
+				if err := r.AllowPath(resolved, false); err != nil {
+					return "", err
+				}
+			}
+			if _, err := os.Stat(resolved); err != nil {
 				return "", fmt.Errorf("path %s does not exist", p.Path)
 			}
 			if p.MaxMatches <= 0 {

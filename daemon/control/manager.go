@@ -162,8 +162,15 @@ func (m *Manager) resolve(agentID string) (*managedWorker, error) {
 }
 
 // Spawn creates a brand-new managed worker with a unique SessionID, waits for
-// the WorkerFactory to verify it is live, and starts its stateful loop.
+// the WorkerFactory to verify it is live, and starts its stateful loop. If
+// spec.Machine names another discovered peer daemon, Spawn forwards the job
+// to that peer so multiple daemons share work.
 func (m *Manager) Spawn(ctx context.Context, spec SpawnSpec) (AgentState, error) {
+	if remote, ok := m.ResolvePeerClient(ctx, spec.Machine); ok {
+		fwd := spec
+		fwd.Machine = ""
+		return remote.Spawn(ctx, fwd)
+	}
 	if m.factory == nil {
 		return AgentState{}, errors.New("control: no worker factory configured")
 	}

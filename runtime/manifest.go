@@ -554,9 +554,14 @@ func NewFromManifest(m *Manifest, opts ManifestOptions) (*Agent, error) {
 	if err != nil {
 		opts.tell("nothing is traced: " + err.Error())
 	}
+	agentVer := ""
+	if m.Version > 0 {
+		agentVer = strconv.Itoa(m.Version)
+	}
 	a, err := New(Config{
 		Name:          m.Name,
 		Version:       opts.Version,
+		AgentVersion:  agentVer,
 		Traces:        traces,
 		Runner:        opts.Runner,
 		Model:         model,

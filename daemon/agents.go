@@ -1,8 +1,10 @@
 package daemon
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -10,8 +12,10 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/atakang7/axon/v2/acp"
 	"github.com/atakang7/axon/v2/daemon/roster"
 	"github.com/atakang7/axon/v2/internal/datadir"
 )
@@ -130,19 +134,96 @@ func (d *Daemon) handleAgentCmd(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid command JSON", http.StatusBadRequest)
 		return
 	}
-	store := d.voiceStore()
 	cards := d.mergedAgents(r)
 	card, ok := roster.Resolve(cards, id)
 	if !ok {
 		http.Error(w, "agent not found", http.StatusNotFound)
 		return
 	}
-	reply, err := store.Send(r.Context(), card, cmd)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+	if card.PID <= 0 {
+		http.Error(w, "agent has no live ACP process", http.StatusBadGateway)
 		return
 	}
-	writeJSON(w, map[string]string{"status": "delivered", "agent": card.ID, "reply": reply})
+	sockPath, err := acp.DoorPath(card.PID)
+	if err != nil {
+		http.Error(w, "agent ACP door unavailable: "+err.Error(), http.StatusBadGateway)
+		return
+	}
+	conn, err := net.DialTimeout("unix", sockPath, 3*time.Second)
+	if err != nil {
+		// Only fall back to legacy file-backed inbox if the daemon was
+		// explicitly configured with a custom VoiceDir (unit test harness).
+		if d.VoiceDir != "" {
+			reply, serr := d.voiceStore().Send(r.Context(), card, cmd)
+			if serr != nil {
+				http.Error(w, serr.Error(), http.StatusInternalServerError)
+				return
+			}
+			writeJSON(w, map[string]string{"status": "delivered", "agent": card.ID, "reply": reply})
+			return
+		}
+		http.Error(w, "agent unreachable on ACP door: "+err.Error(), http.StatusBadGateway)
+		return
+	}
+
+	var replyMu sync.Mutex
+	var replyBuf strings.Builder
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
+	defer cancel()
+
+	ag, err := acp.Dial(ctx, conn, acp.Window{
+		Info: acp.Info{Name: "axon-daemon", Version: "1"},
+		Update: func(_ string, u acp.Update) {
+			if u.Kind == acp.UpdateAgent {
+				if txt := u.Text(); txt != "" {
+					replyMu.Lock()
+					replyBuf.WriteString(txt)
+					replyMu.Unlock()
+				}
+			}
+		},
+	})
+	if err != nil {
+		_ = conn.Close()
+		http.Error(w, "ACP handshake failed: "+err.Error(), http.StatusBadGateway)
+		return
+	}
+	defer ag.Hangup()
+
+	cwd := card.Cwd
+	if cwd == "" {
+		cwd = d.Folder
+	}
+	var existingID string
+	if sessions, err := ag.Sessions(ctx, cwd); err == nil && len(sessions) > 0 {
+		existingID = sessions[0].ID
+	}
+	// Always Open (session/load if existing, session/new otherwise) so this
+	// ACP connection is subscribed to the session's live updates.
+	opened, err := ag.Open(ctx, acp.Open{SessionID: existingID, Cwd: cwd})
+	if err != nil {
+		http.Error(w, "ACP session open failed: "+err.Error(), http.StatusBadGateway)
+		return
+	}
+	sid := opened.SessionID
+
+	// Clear any replayed history from session/load before sending the new prompt.
+	replyMu.Lock()
+	replyBuf.Reset()
+	replyMu.Unlock()
+
+	text := strings.TrimSpace(cmd.Text)
+	if _, err := ag.Prompt(ctx, acp.Prompt{
+		SessionID: sid,
+		Prompt:    []acp.Block{acp.Text(text)},
+	}); err != nil {
+		http.Error(w, "ACP prompt failed: "+err.Error(), http.StatusBadGateway)
+		return
+	}
+	replyMu.Lock()
+	reply := replyBuf.String()
+	replyMu.Unlock()
+	writeJSON(w, map[string]string{"status": "ok", "agent": card.ID, "reply": reply})
 }
 
 func (d *Daemon) handleAgentSpawn(w http.ResponseWriter, r *http.Request) {

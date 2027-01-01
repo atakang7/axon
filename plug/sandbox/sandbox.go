@@ -90,11 +90,7 @@ func (r *Room) AllowPath(path string, write bool) error {
 		return fmt.Errorf("%w: %s", ErrOutsideRoom, path)
 	}
 	abs = filepath.Clean(abs)
-	if real, err := filepath.EvalSymlinks(abs); err == nil {
-		abs = filepath.Clean(real)
-	} else if parentReal, err := filepath.EvalSymlinks(filepath.Dir(abs)); err == nil {
-		abs = filepath.Join(filepath.Clean(parentReal), filepath.Base(abs))
-	}
+	abs = resolveRealPath(abs)
 	var matchedRead bool
 	for _, g := range r.folders {
 		if withinDir(abs, g.Path) {
@@ -108,6 +104,31 @@ func (r *Room) AllowPath(path string, write bool) error {
 		return fmt.Errorf("%w: %s", ErrReadOnly, path)
 	}
 	return fmt.Errorf("%w: %s", ErrOutsideRoom, path)
+}
+
+func resolveRealPath(p string) string {
+	if real, err := filepath.EvalSymlinks(p); err == nil {
+		return filepath.Clean(real)
+	}
+	// Walk up until we find an existing ancestor so symlinks anywhere in the
+	// prefix cannot be bypassed by appending nonexistent subdirectories.
+	var tail []string
+	cur := p
+	for {
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return filepath.Clean(p)
+		}
+		tail = append(tail, filepath.Base(cur))
+		cur = parent
+		if real, err := filepath.EvalSymlinks(cur); err == nil {
+			res := filepath.Clean(real)
+			for i := len(tail) - 1; i >= 0; i-- {
+				res = filepath.Join(res, tail[i])
+			}
+			return filepath.Clean(res)
+		}
+	}
 }
 
 func withinDir(target, root string) bool {

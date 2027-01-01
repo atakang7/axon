@@ -456,6 +456,9 @@ func GlobTool(ws Workspace) Tool {
 			if strings.TrimSpace(p.Path) != "" {
 				root = ws.ResolvePath(p.Path)
 			}
+			if err := allowPath(ws, root, false); err != nil {
+				return "", err
+			}
 			re, err := globRegexp(p.Pattern)
 			if err != nil {
 				return "", err

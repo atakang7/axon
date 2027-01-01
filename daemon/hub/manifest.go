@@ -16,12 +16,62 @@ import (
 var (
 	ErrBadSignature    = errors.New("hub: manifest signature is missing or invalid")
 	ErrRollback        = errors.New("hub: manifest version rollback refused")
+	ErrRevoked         = errors.New("hub: member has been revoked")
 	ErrBootstrapClosed = errors.New("hub: first-device bootstrap door is already closed")
 	ErrNotPending      = errors.New("hub: no pending join request with that id")
 	ErrNotTrusted      = errors.New("hub: approver is not a trusted member with approve rights")
 	ErrUnknownKind     = errors.New("hub: kind must be app, agent, or machine")
 	ErrMemberNotFound  = errors.New("hub: member not found")
 )
+
+// Revocation is a Hub-signed tombstone invalidating all versions of Key below MinVersion.
+type Revocation struct {
+	Key        string    `json:"key"`
+	MinVersion int       `json:"min_version"`
+	RevokedAt  time.Time `json:"revoked_at"`
+	Signature  string    `json:"signature,omitempty"`
+}
+
+func (r Revocation) canonicalBytes() ([]byte, error) {
+	cp := r
+	cp.Signature = ""
+	cp.RevokedAt = cp.RevokedAt.UTC().Truncate(time.Second)
+	return json.Marshal(cp)
+}
+
+// SignRevocation signs a revocation tombstone with hubPriv.
+func SignRevocation(hubPriv ed25519.PrivateKey, key string, minVersion int) (Revocation, error) {
+	r := Revocation{
+		Key:        strings.ToLower(strings.TrimSpace(key)),
+		MinVersion: minVersion,
+		RevokedAt:  time.Now().UTC().Truncate(time.Second),
+	}
+	payload, err := r.canonicalBytes()
+	if err != nil {
+		return Revocation{}, err
+	}
+	r.Signature = base64.StdEncoding.EncodeToString(ed25519.Sign(hubPriv, payload))
+	return r, nil
+}
+
+// VerifyRevocation checks that r carries a valid Ed25519 signature from hubPub.
+func VerifyRevocation(hubPub ed25519.PublicKey, r Revocation) error {
+	if len(hubPub) != ed25519.PublicKeySize || strings.TrimSpace(r.Signature) == "" {
+		return ErrBadSignature
+	}
+	sig, err := base64.StdEncoding.DecodeString(strings.TrimSpace(r.Signature))
+	if err != nil || len(sig) != ed25519.SignatureSize {
+		return ErrBadSignature
+	}
+	payload, err := r.canonicalBytes()
+	if err != nil {
+		return ErrBadSignature
+	}
+	if !ed25519.Verify(hubPub, payload, sig) {
+		return ErrBadSignature
+	}
+	return nil
+}
 
 // Kind identifies what a member manifest describes.
 type Kind string
