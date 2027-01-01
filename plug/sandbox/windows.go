@@ -173,8 +173,14 @@ func (r *Room) Shell(command string) *exec.Cmd {
 	if r == nil || r.cfg.Outside {
 		return nil
 	}
-	return exec.Command("powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", r.drives()+"\n"+command)
+	return exec.Command("powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", roomBasics+r.drives()+"\n"+command)
 }
+
+// roomBasics loads the everyday commands straight from Windows' own folder.
+// Otherwise PowerShell looks through every module on the machine for each one,
+// and a new room has no saved list of them, so a full machine takes half a minute.
+const roomBasics = `$env:PSModulePath = "$PSHOME\Modules"; ` +
+	`foreach ($m in 'Management', 'Utility') { Import-Module "$PSHOME\Modules\Microsoft.PowerShell.$m\Microsoft.PowerShell.$m.psd1" }; `
 
 // drives gives PowerShell the disks it cannot find by itself. It only accepts a
 // disk whose top folder it may look at, and the top of C: is outside the room.
