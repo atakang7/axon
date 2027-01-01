@@ -31,14 +31,17 @@ func TestRunInteractiveWiresTheUI(t *testing.T) {
 	var got ui.Options
 	runUI = func(ctx context.Context, b *ui.Bridge, o ui.Options) error {
 		got = o
-		if o.Step == nil || o.Interrupt == nil {
-			t.Error("expected ACP Step and Interrupt hooks")
-		} else if err := o.Step(ctx, "hello"); err != nil {
-			t.Errorf("ACP step: %v", err)
+		for what, err := range map[string]error{
+			"step":     o.Agent.Step(ctx, "hello"),
+			"model":    o.Agent.SetModel("fake", "m2"),
+			"pruner":   o.Agent.SetPrunerModel("fake", "m1"),
+			"explorer": o.Agent.SetExplorerModel("fake", "m1"),
+		} {
+			if err != nil {
+				t.Errorf("%s: %v", what, err)
+			}
 		}
 		o.OnModelChanged("fake", "m2")
-		o.OnPrunerChanged("fake", "m1")
-		o.OnExplorerChanged("fake", "m1")
 		return nil
 	}
 	if stderr, err := runWindow(t); err != nil {
@@ -83,7 +86,7 @@ func runWindow(t *testing.T) (stderr string, err error) {
 	_, stderr = hosttest.Output(t, func() {
 		var l host.Launch
 		if l, err = host.Prepare(host.Options{}); err == nil {
-			err = Run(l, Updates{})
+			err = Run(l, nil, Updates{})
 		}
 	})
 	return stderr, err
@@ -93,17 +96,18 @@ func TestAReplacedWindowComesBackInItsSession(t *testing.T) {
 	hosttest.New(t)
 	old := runUI
 	t.Cleanup(func() { runUI = old })
-	var paths []string
+	var paths, ids []string
 	runUI = func(ctx context.Context, _ *ui.Bridge, o ui.Options) error {
-		if err := o.Step(ctx, "hello"); err != nil {
+		if err := o.Agent.Step(ctx, "hello"); err != nil {
 			t.Errorf("step: %v", err)
 		}
 		paths = append(paths, o.Agent.SessionPath())
+		ids = append(ids, o.Agent.Session().ID)
 		return nil
 	}
 	for _, id := range []func() string{
 		func() string { return "" },
-		func() string { return strings.TrimSuffix(filepath.Base(paths[0]), filepath.Ext(paths[0])) },
+		func() string { return ids[0] },
 	} {
 		t.Setenv(resumeEnv, id())
 		if stderr, err := runWindow(t); err != nil {

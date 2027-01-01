@@ -1,5 +1,5 @@
-// The axon process behind one chat: starting it, opening a session in it over
-// ACP, and matching each command with its answer. It knows nothing about views.
+// One chat's line to its agent: axon window, a bridge to the daemon that runs
+// the agent. It opens a session over ACP, and matching each command with its answer. It knows nothing about views.
 const childProcess = require("child_process");
 
 const { Words, promptBlocks } = require("./acp-words");
@@ -113,6 +113,7 @@ class RuntimeProcess {
   }
 
   withSessions(state) {
+    if (state.trace) this.on.trace(state.trace);
     const open = this.openPath = state.session?.path;
     return { ...state, session_items: this.sessions.map((item) => ({ ...item, current: item.path === open })) };
   }

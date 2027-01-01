@@ -30,7 +30,7 @@ func testSettings() axon.Settings {
 func newPickerModel(t *testing.T) Model {
 	t.Helper()
 	agent, _ := newTestAgent(t, &scriptedModel{}, nil)
-	return New(Options{Agent: agent, Context: context.Background(), ModelName: "m0", AgentName: "axon", Settings: testSettings()})
+	return New(Options{Agent: inHere{agent}, Context: context.Background(), ModelName: "m0", AgentName: "axon", Settings: testSettings()})
 }
 
 // step runs one Update and returns the model and its command.
@@ -215,7 +215,7 @@ func TestRunExitsWhenContextIsCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	var b Bridge
-	err := runWith(ctx, &b, Options{Agent: agent, Context: ctx}, tea.WithInput(nil), tea.WithOutput(&bytes.Buffer{}))
+	err := runWith(ctx, &b, Options{Agent: inHere{agent}, Context: ctx}, tea.WithInput(nil), tea.WithOutput(&bytes.Buffer{}))
 	if err == nil || !errors.Is(err, tea.ErrProgramKilled) && !errors.Is(err, context.Canceled) {
 		t.Fatalf("Run = %v, want a cancellation error", err)
 	}
@@ -358,7 +358,7 @@ func isQuit(cmd tea.Cmd) bool {
 func TestSubmitRunsATurnAndCommands(t *testing.T) {
 	model := &scriptedModel{replies: []axon.Msg{{Role: "assistant", Content: "done"}}}
 	agent, _ := newTestAgent(t, model, nil)
-	m := New(Options{Agent: agent, Context: context.Background(), ModelName: "m", Settings: testSettings()})
+	m := New(Options{Agent: inHere{agent}, Context: context.Background(), ModelName: "m", Settings: testSettings()})
 
 	// Empty submit does nothing.
 	if _, cmd := step(t, m, tea.KeyMsg{Type: tea.KeyEnter}); cmd != nil {
@@ -424,7 +424,7 @@ func TestPickersApplySelections(t *testing.T) {
 	var gotModel, gotPruner, gotExplorer string
 	agent, _ := newTestAgent(t, &scriptedModel{}, nil)
 	m := New(Options{
-		Agent: agent, Context: context.Background(), Settings: testSettings(),
+		Agent: inHere{agent}, Context: context.Background(), Settings: testSettings(),
 		OnModelChanged:    func(_, model string) { gotModel = model },
 		OnPrunerChanged:   func(_, model string) { gotPruner = model },
 		OnExplorerChanged: func(_, model string) { gotExplorer = model },
@@ -677,7 +677,7 @@ func TestNewSeedsUsageFromSession(t *testing.T) {
 	agent.Session().PromptTokens = 11
 	agent.Session().CompletionTokens = 4
 	agent.Session().Cost = 0.2
-	m := New(Options{Agent: agent, Context: context.Background(), Settings: testSettings()})
+	m := New(Options{Agent: inHere{agent}, Context: context.Background(), Settings: testSettings()})
 	if m.usage.prompt != 11 || m.usage.completion != 4 || m.usage.cost != 0.2 {
 		t.Fatalf("usage = %+v", m.usage)
 	}

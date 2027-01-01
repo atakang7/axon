@@ -132,7 +132,7 @@ func run() error {
 	case opts.prompt != "":
 		return terminal.Once(l, opts.prompt)
 	default:
-		return terminal.Run(l, terminal.Updates{Install: installUpdate, Watch: installReleases})
+		return terminal.Run(l, os.Args[1:], terminal.Updates{Install: installUpdate, Watch: installReleases})
 	}
 }
 

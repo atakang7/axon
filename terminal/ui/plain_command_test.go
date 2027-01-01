@@ -96,47 +96,47 @@ func TestSlashCommandsAndAliases(t *testing.T) {
 	defer ag.Close()
 
 	// Leading/trailing spaces + aliases.
-	if res := runCommand(ag, "  /q  "); !res.Quit {
+	if res := runCommand(inHere{ag}, "  /q  "); !res.Quit {
 		t.Fatalf("/q should set Quit, got %+v", res)
 	}
-	if res := runCommand(ag, "/?"); !strings.Contains(res.Notice, "/help") || !strings.Contains(res.Notice, "/undo") {
+	if res := runCommand(inHere{ag}, "/?"); !strings.Contains(res.Notice, "/help") || !strings.Contains(res.Notice, "/undo") {
 		t.Fatalf("/? should render help text, got %+v", res)
 	}
-	if res := runCommand(ag, "/pwd"); res.Notice != dir {
+	if res := runCommand(inHere{ag}, "/pwd"); res.Notice != dir {
 		t.Fatalf("/pwd = %q, want %q", res.Notice, dir)
 	}
-	if res := runCommand(ag, "/cd"); res.Err == nil {
+	if res := runCommand(inHere{ag}, "/cd"); res.Err == nil {
 		t.Fatal("/cd without arg should error")
 	}
-	if res := runCommand(ag, "/cd "+sub); res.Err != nil || !strings.Contains(res.Notice, "sub") {
+	if res := runCommand(inHere{ag}, "/cd "+sub); res.Err != nil || !strings.Contains(res.Notice, "sub") {
 		t.Fatalf("/cd sub failed: %+v", res)
 	}
-	if res := runCommand(ag, "/session"); res.Err != nil || !strings.Contains(res.Notice, "turn 0") {
+	if res := runCommand(inHere{ag}, "/session"); res.Err != nil || !strings.Contains(res.Notice, "turn 0") {
 		t.Fatalf("/session unexpected: %+v", res)
 	}
-	if res := runCommand(ag, "/undo"); res.Notice != "nothing to undo" {
+	if res := runCommand(inHere{ag}, "/undo"); res.Notice != "nothing to undo" {
 		t.Fatalf("/undo unexpected: %+v", res)
 	}
-	if res := runCommand(ag, "/new"); !res.Reset || res.Notice != "session cleared" {
+	if res := runCommand(inHere{ag}, "/new"); !res.Reset || res.Notice != "session cleared" {
 		t.Fatalf("/new unexpected: %+v", res)
 	}
-	if res := runCommand(ag, "/model"); !res.SelectModel {
+	if res := runCommand(inHere{ag}, "/model"); !res.SelectModel {
 		t.Fatal("/model should set SelectModel")
 	}
-	if res := runCommand(ag, "/pruner"); !res.SelectPruner {
+	if res := runCommand(inHere{ag}, "/pruner"); !res.SelectPruner {
 		t.Fatal("/pruner should set SelectPruner")
 	}
-	if res := runCommand(ag, "/explorer"); !res.SelectExplorer {
+	if res := runCommand(inHere{ag}, "/explorer"); !res.SelectExplorer {
 		t.Fatal("/explorer should set SelectExplorer")
 	}
-	if res := runCommand(ag, "/switch"); !res.SelectSession {
+	if res := runCommand(inHere{ag}, "/switch"); !res.SelectSession {
 		t.Fatal("/switch should set SelectSession")
 	}
-	if res := runCommand(ag, "/bogus"); res.Err == nil {
+	if res := runCommand(inHere{ag}, "/bogus"); res.Err == nil {
 		t.Fatal("unknown command should return error")
 	}
 }
 
-func runCommand(agent *axon.Agent, line string) commandResult {
+func runCommand(agent Agent, line string) commandResult {
 	return runCommandWithControls(agent, nil, line)
 }

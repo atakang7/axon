@@ -75,7 +75,7 @@ func TestRemainingClosures(t *testing.T) {
 	var b Bridge
 	extraProgramOptions = []tea.ProgramOption{tea.WithInput(nil), tea.WithOutput(&bytes.Buffer{})}
 	defer func() { extraProgramOptions = nil }()
-	if err := Run(ctx, &b, Options{Agent: agent, Context: ctx}); err == nil {
+	if err := Run(ctx, &b, Options{Agent: inHere{agent}, Context: ctx}); err == nil {
 		t.Error("Run with a cancelled context must return an error")
 	}
 
@@ -105,18 +105,18 @@ func TestRemainingClosures(t *testing.T) {
 
 func TestUndoAndCdCommands(t *testing.T) {
 	agent, dir := newTestAgent(t, &scriptedModel{}, nil)
-	if res := runCommand(agent, "/undo"); res.Notice != "nothing to undo" {
+	if res := runCommand(inHere{agent}, "/undo"); res.Notice != "nothing to undo" {
 		t.Errorf("/undo = %+v", res)
 	}
-	if res := runCommand(agent, "/cd"); res.Err == nil {
+	if res := runCommand(inHere{agent}, "/cd"); res.Err == nil {
 		t.Error("/cd without a path must fail")
 	}
-	if res := runCommand(agent, "/cd "+filepath.Join(dir, "missing")); res.Err == nil {
+	if res := runCommand(inHere{agent}, "/cd "+filepath.Join(dir, "missing")); res.Err == nil {
 		t.Error("/cd to a missing dir must fail")
 	}
 	sub := filepath.Join(dir, "sub")
 	_ = os.Mkdir(sub, 0o700)
-	if res := runCommand(agent, "/cd "+sub); !strings.HasPrefix(res.Notice, "cwd ") {
+	if res := runCommand(inHere{agent}, "/cd "+sub); !strings.HasPrefix(res.Notice, "cwd ") {
 		t.Errorf("/cd = %+v", res)
 	}
 
@@ -125,7 +125,7 @@ func TestUndoAndCdCommands(t *testing.T) {
 	_ = os.WriteFile(target, []byte("after"), 0o600)
 	agent.Session().RecordEdit(target, "before")
 	agent2 := agent
-	if res := runCommand(agent2, "/undo"); !strings.HasPrefix(res.Notice, "reverted ") {
+	if res := runCommand(inHere{agent2}, "/undo"); !strings.HasPrefix(res.Notice, "reverted ") {
 		t.Errorf("/undo after write = %+v", res)
 	}
 	if b, _ := os.ReadFile(target); string(b) != "before" {

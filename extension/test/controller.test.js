@@ -46,7 +46,7 @@ async function connected(answers,session='') {
   const agent=fakeAgent(answers);const received=[];
   const { RuntimeProcess }=load({},{child_process:{spawn:()=>agent.child}});
   const c=new RuntimeProcess({message:m=>received.push(m),log(){},output(){},trace(){},failed(){},closed(){}});
-  await c.start('axon',['-acp'],{cwd:'/w'},session);
+  await c.start('axon',['window'],{cwd:'/w'},session);
   return {c,agent,received};
 }
 test('a chat speaks ACP: it opens its session, asks, streams and ends the turn',async()=>{

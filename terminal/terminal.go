@@ -2,20 +2,18 @@ package terminal
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"net"
+	"io"
 	"os"
 	"os/signal"
 	"strings"
 	"syscall"
 
-	"github.com/atakang7/axon/v2/acp"
 	"github.com/atakang7/axon/v2/coder/browser"
 	"github.com/atakang7/axon/v2/coder/config"
 	"github.com/atakang7/axon/v2/coder/host"
-	"github.com/atakang7/axon/v2/coder/serve"
 	envcli "github.com/atakang7/axon/v2/daemon/cli"
+	"github.com/atakang7/axon/v2/daemon/client"
 	"github.com/atakang7/axon/v2/internal/fresh"
 	axon "github.com/atakang7/axon/v2/runtime"
 	"github.com/atakang7/axon/v2/terminal/ui"
@@ -33,72 +31,40 @@ var runUI = ui.Run
 // resumeEnv names the session a replaced window hands to its successor.
 const resumeEnv = "AXON_RESUME_SESSION"
 
-// Run starts the full terminal UI.
+// openAgent asks this machine's daemon for an agent; a variable so a test can
+// bring its own.
+var openAgent = func(ctx context.Context, _ host.Launch, ask client.WindowAsk) (io.ReadWriteCloser, error) {
+	return envcli.Window(ctx, ask)
+}
+
+// Run shows an agent in the terminal. The agent runs elsewhere: this window
+// starts no work of its own, and closing it ends none. args are the flags this
+// window was started with, for the agent.
 //
 // Interrupt is deliberately absent from the signal set: in raw mode Ctrl-C
 // arrives as a key, and the UI binds it to cancelling the turn rather than
 // killing the process. Only a signal the terminal cannot deliver as a
 // keystroke should end the program from outside.
-func Run(l host.Launch, updates Updates) (runErr error) {
+func Run(l host.Launch, args []string, updates Updates) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
-
-	bridge := &ui.Bridge{}
-
-	// Unbounded: a human is watching, and Ctrl-C ends a turn that has lost
-	// its way. See maxIterationsOnce for why -prompt is not given the same
-	// freedom.
-	srv := serve.New(ctx, l)
-	srv.Limit = 0
-	srv.Listen()
-
-	here, there := net.Pipe()
-	served := make(chan struct{})
-	go func() {
-		defer close(served)
-		_ = srv.Serve(there)
-	}()
-
-	ab := newACPBridge(bridge)
-	acpAgent, err := acp.Dial(ctx, here, acp.Window{
-		Info:   acp.Info{Name: "axon-terminal", Version: host.Version},
-		Meta:   json.RawMessage(`{"axon":{}}`),
-		Update: ab.update,
-		Extra:  ab.extra,
-	})
-	if err != nil {
-		_ = here.Close()
-		<-served
-		srv.Close()
-		return err
-	}
-
-	cleanup := func(sessionID string) {
-		if sessionID != "" {
-			_ = acpAgent.Cancel(sessionID)
-		}
-		go acpAgent.Hangup()
-		<-served
-		srv.Close()
-	}
 
 	cwd := l.Cwd
 	if cwd == "" {
 		cwd, _ = os.Getwd()
 	}
-	meta, _ := json.Marshal(map[string]any{"axon": map[string]any{"path": l.Given()}})
-	var opened acp.Opened
 	resume := os.Getenv(resumeEnv)
 	_ = os.Unsetenv(resumeEnv)
-	if resume != "" && acpAgent.Call(ctx, acp.MethodResume, acp.Open{SessionID: resume, Cwd: cwd, MCPServers: []acp.MCPServer{}}, &opened) == nil {
-		opened.SessionID = resume
-	} else if err := acpAgent.Call(ctx, acp.MethodNew, acp.Open{Cwd: cwd, MCPServers: []acp.MCPServer{}, Meta: meta}, &opened); err != nil {
-		cleanup("")
+
+	bridge := &ui.Bridge{}
+	// A person is watching, and Ctrl-C ends a turn that has lost its way.
+	ask := client.WindowAsk{Dir: cwd, Args: append([]string{"-watched"}, args...), Env: os.Environ()}
+	agent := &remote{ctx: ctx, bridge: bridge, cwd: cwd,
+		dial: func(ctx context.Context) (io.ReadWriteCloser, error) { return openAgent(ctx, l, ask) }}
+	if err := openRemote(agent, resume, l.Given()); err != nil {
 		return err
 	}
-	defer cleanup(opened.SessionID)
-
-	agent := srv.Agent(opened.SessionID)
+	defer agent.hangup()
 
 	go func() {
 		if o := envcli.FindOffer(ctx); len(o.Others) > 0 {
@@ -110,32 +76,24 @@ func Run(l host.Launch, updates Updates) (runErr error) {
 		go updates.Watch(ctx, bridge.Notice)
 	}
 
-	s := &uiSession{
-		agent:     agent,
-		acpAgent:  acpAgent,
-		sessionID: opened.SessionID,
-		cfg:       l.Cfg,
-		settings:  l.Settings,
-		updates:   updates,
-	}
+	s := &uiSession{agent: agent, cfg: l.Cfg, settings: l.Settings, updates: updates}
 	fresh.OnReplaced(func() bool {
-		if (agent != nil && agent.BackgroundRunning()) || !bridge.Leave() {
+		if agent.background() || !bridge.Leave() {
 			return false
 		}
-		return os.Setenv(resumeEnv, opened.SessionID) == nil
+		_, id := agent.line()
+		return os.Setenv(resumeEnv, id) == nil
 	})
 	return runUI(ctx, bridge, s.options(ctx, bridge))
 }
 
-// uiSession backs the terminal UI's controls: it saves each choice and applies
-// it to the running agent. cfg and settings follow what the user picks.
+// uiSession backs the terminal UI's controls. The agent saves the choices that
+// concern it; cfg and settings follow what the user picks.
 type uiSession struct {
-	agent     *axon.Agent
-	acpAgent  *acp.Agent
-	sessionID string
-	cfg       config.Config
-	settings  axon.Settings
-	updates   Updates
+	agent    *remote
+	cfg      config.Config
+	settings axon.Settings
+	updates  Updates
 }
 
 func (s *uiSession) options(ctx context.Context, bridge *ui.Bridge) ui.Options {
@@ -143,8 +101,6 @@ func (s *uiSession) options(ctx context.Context, bridge *ui.Bridge) ui.Options {
 		Update:       func() { go func() { bridge.Notice(s.updates.Install()) }() },
 		Env:          func(arg string) { go func() { bridge.Notice(envcli.Command(arg)) }() },
 		Agent:        s.agent,
-		Step:         s.step,
-		Interrupt:    s.interrupt,
 		Context:      ctx,
 		ModelName:    s.cfg.ModelName,
 		PrunerName:   s.cfg.Pruner.Model,
@@ -157,12 +113,9 @@ func (s *uiSession) options(ctx context.Context, bridge *ui.Bridge) ui.Options {
 		FetchModels:    s.models,
 		FetchEndpoints: s.endpoints,
 
-		OnModelChanged:        s.modelChanged,
-		OnPrunerChanged:       reportSave("pruner", config.SavePruner),
-		OnExplorerChanged:     reportSave("explorer", config.SaveExplorer),
-		OnRouteChanged:        s.routeChanged,
-		OnModelOptsChanged:    s.optsChanged,
-		OnContextLimitChanged: s.contextLimitChanged,
+		OnModelChanged:     s.modelChanged,
+		OnRouteChanged:     s.routeChanged,
+		OnModelOptsChanged: s.optsChanged,
 		OnFavoriteChanged: func(model string, on bool) error {
 			return host.UpdatePrefs(func(p *host.ModelPrefs) { p.SetFavorite(model, on) })
 		},
@@ -176,25 +129,6 @@ func (s *uiSession) options(ctx context.Context, bridge *ui.Bridge) ui.Options {
 			return host.UpdatePrefs(func(p *host.ModelPrefs) { p.Theme = theme })
 		},
 	}
-}
-
-func (s *uiSession) step(ctx context.Context, input string) error {
-	var done acp.Done
-	err := s.acpAgent.Call(ctx, acp.MethodPrompt, acp.Prompt{
-		SessionID: s.sessionID,
-		Prompt:    []acp.Block{acp.Text(input)},
-	}, &done)
-	if err != nil {
-		return err
-	}
-	if done.StopReason == acp.StopCancelled {
-		return axon.ErrInterrupted
-	}
-	return nil
-}
-
-func (s *uiSession) interrupt() {
-	_ = s.acpAgent.Cancel(s.sessionID)
 }
 
 // state is what the UI's controls show at startup.
@@ -302,51 +236,24 @@ func (s *uiSession) modelChanged(provider, model string) {
 	s.cfg.Provider = host.OrProvider(provider, s.cfg.Provider)
 	s.cfg.ModelName = model
 	reportSave("model", config.SaveModel)(s.cfg.Provider, model)
-	_ = host.UpdatePrefs(func(p *host.ModelPrefs) {
-		p.Provider = s.cfg.Provider
-		p.UseRouteFor(model)
-	})
 }
 
 func (s *uiSession) routeChanged(route string) (axon.Settings, error) {
-	err := host.UpdatePrefs(func(p *host.ModelPrefs) {
-		p.Provider = s.cfg.Provider
-		p.SetRoute(s.cfg.ModelName, route)
-	})
-	if err != nil {
+	if err := s.agent.setRoute(route); err != nil {
 		return s.settings, err
 	}
-	return s.rebuildModel(s.settings)
+	provider, model := s.cfg.Provider, s.cfg.ModelName
+	s.settings = s.settings.WithRoute(provider, model, host.ResolveRoute(s.settings, provider, model, host.LoadModelPrefs()))
+	return s.settings, nil
 }
 
 func (s *uiSession) optsChanged(opts host.ModelOpts) (axon.Settings, error) {
-	next := s.settings
-	if err := host.UpdatePrefs(func(p *host.ModelPrefs) { p.ApplyOpts(&next.Model, opts) }); err != nil {
+	if err := s.agent.setOpts(opts); err != nil {
 		return s.settings, err
 	}
-	return s.rebuildModel(next)
-}
-
-func (s *uiSession) contextLimitChanged(tokens int) error {
-	if err := config.SaveContextLimit(tokens); err != nil {
-		return err
-	}
-	s.settings.Model.ContextLimit = &tokens
-	return nil
-}
-
-// rebuildModel points the agent at the current model under next, and keeps
-// next only if that worked.
-func (s *uiSession) rebuildModel(next axon.Settings) (axon.Settings, error) {
-	provider, model := s.cfg.Provider, s.cfg.ModelName
-	routed := next.WithRoute(provider, model, host.ResolveRoute(next, provider, model, host.LoadModelPrefs()))
-	client, err := routed.NewModel(provider, model, true)
-	if err != nil {
-		return next, err
-	}
-	s.agent.SetModel(client)
-	s.settings = routed
-	return routed, nil
+	m := &s.settings.Model
+	opts.Apply(&m.ReasoningEffort, &m.Temperature, &m.Options)
+	return s.settings, nil
 }
 
 // reportSave wraps a config save for a callback that cannot return its error.

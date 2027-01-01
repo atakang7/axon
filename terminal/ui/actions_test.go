@@ -50,7 +50,7 @@ func TestAxonUIParityCommands(t *testing.T) {
 	)
 
 	m := New(Options{
-		Agent:     agent,
+		Agent:     inHere{agent},
 		Context:   context.Background(),
 		ModelName: "anthropic/claude-sonnet-4",
 		AgentName: "axon",
@@ -100,7 +100,7 @@ func TestAxonUIParityCommands(t *testing.T) {
 
 	run := func(cmd string) {
 		t.Helper()
-		res := runCommandWithControls(agent, m.state.ModelControls, cmd)
+		res := runCommandWithControls(inHere{agent}, m.state.ModelControls, cmd)
 		if res.Err != nil {
 			t.Fatalf("%s returned error: %v", cmd, res.Err)
 		}
@@ -218,7 +218,7 @@ func TestCustomPlugControlWorksWithoutUIChanges(t *testing.T) {
 	agent, _ := newTestAgent(t, &scriptedModel{}, nil)
 	var gotOpts host.ModelOpts
 	m := New(Options{
-		Agent:     agent,
+		Agent:     inHere{agent},
 		Context:   context.Background(),
 		ModelName: "custom/m1",
 		AgentName: "axon",
@@ -242,12 +242,12 @@ func TestCustomPlugControlWorksWithoutUIChanges(t *testing.T) {
 		},
 	})
 
-	helpRes := runCommandWithControls(agent, m.state.ModelControls, "/help")
+	helpRes := runCommandWithControls(inHere{agent}, m.state.ModelControls, "/help")
 	if !strings.Contains(helpRes.Notice, "/magic-turbo") {
 		t.Fatalf("/help missing plug command /magic-turbo:\n%s", helpRes.Notice)
 	}
 
-	res := runCommandWithControls(agent, m.state.ModelControls, "/magic-turbo on")
+	res := runCommandWithControls(inHere{agent}, m.state.ModelControls, "/magic-turbo on")
 	if res.Err != nil {
 		t.Fatalf("/magic-turbo on failed: %v", res.Err)
 	}

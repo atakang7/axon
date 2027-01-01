@@ -342,7 +342,7 @@ func humanAge(t time.Time) string {
 
 // buildSessionItems lists saved sessions as picker rows, marking the one the
 // agent is currently running as Current so the switcher can show it distinctly.
-func buildSessionItems(agent *axon.Agent) []list.Item {
+func buildSessionItems(agent Agent) []list.Item {
 	metas := agent.Sessions()
 	items := make([]list.Item, 0, len(metas))
 	for _, meta := range metas {
@@ -450,11 +450,9 @@ func (m *Model) choose() (string, error) {
 // selectModel applies a /model choice and returns the notice for it.
 func (m *Model) selectModel(i modelItem) string {
 	provider := orDefault(i.provider, m.state.Provider)
-	client, err := m.settings.NewModel(provider, i.model, true)
-	if err != nil {
+	if err := m.agent.SetModel(provider, i.model); err != nil {
 		return "model not changed: " + err.Error()
 	}
-	m.agent.SetModel(client)
 	m.modelName = i.model
 	m.state.Provider = provider
 	m.state.ModelControls = m.settings.ModelControls(provider)
@@ -533,7 +531,9 @@ func (m *Model) selectChoice(c choiceItem) string {
 
 	case pickerCompact:
 		mode := axon.PruneMode(c.value)
-		m.setCompactMode(mode)
+		if err := m.setCompactMode(mode); err != nil {
+			return "auto-compact not changed: " + err.Error()
+		}
 		return "auto-compact: " + pruneModeLabel(mode)
 	}
 	return ""
@@ -541,17 +541,10 @@ func (m *Model) selectChoice(c choiceItem) string {
 
 // selectPruner applies a /pruner choice and returns the notice for it.
 func (m *Model) selectPruner(i modelItem) string {
-	if i.model == "" {
-		m.agent.SetPrunerModel(nil)
-		m.prunerName = ""
-	} else {
-		client, err := m.settings.NewClient(i.provider, i.model)
-		if err != nil {
-			return "checkpoint model not changed: " + err.Error()
-		}
-		m.agent.SetPrunerModel(client)
-		m.prunerName = i.model
+	if err := m.agent.SetPrunerModel(i.provider, i.model); err != nil {
+		return "checkpoint model not changed: " + err.Error()
 	}
+	m.prunerName = i.model
 	if m.onPrunerChanged != nil {
 		m.onPrunerChanged(i.provider, i.model)
 	}
@@ -560,17 +553,10 @@ func (m *Model) selectPruner(i modelItem) string {
 
 // selectExplorer applies an /explorer choice and returns the notice for it.
 func (m *Model) selectExplorer(i modelItem) string {
-	if i.model == "" {
-		m.agent.SetExplorerModel(nil)
-		m.explorerName = ""
-	} else {
-		client, err := m.settings.NewClient(i.provider, i.model)
-		if err != nil {
-			return "explorer not changed: " + err.Error()
-		}
-		m.agent.SetExplorerModel(client)
-		m.explorerName = i.model
+	if err := m.agent.SetExplorerModel(i.provider, i.model); err != nil {
+		return "explorer not changed: " + err.Error()
 	}
+	m.explorerName = i.model
 	if m.onExplorerChanged != nil {
 		m.onExplorerChanged(i.provider, i.model)
 	}

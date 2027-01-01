@@ -674,6 +674,7 @@ func startAxonEnvWithEnv(t *testing.T, name, folder string, extraEnv []string, e
 		_ = p.cmd.Process.Kill()
 		_ = p.cmd.Wait()
 		p.killDaemon()
+		waitGone(p.pids) // its agents are programs of their own
 		out.Close()
 		if t.Failed() {
 			b, _ := os.ReadFile(p.log)

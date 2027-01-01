@@ -153,7 +153,7 @@ class Chat {
     const executable = this.executable();
     this.envOffer.check(executable);
     this.readVersion(executable);
-    const args = [...configArgs(config), ...config.get("extraArgs", []), "-acp"];
+    const args = ["window", ...configArgs(config), ...config.get("extraArgs", [])];
     // Which session it opens is said when it is opened, so that the chat can
     // switch to another one later.
     const { AXON_SESSION_PATH: session = "", ...env } = this.effectiveEnv();

@@ -75,7 +75,7 @@ type command struct {
 
 	// Run performs the command. It receives the argument with surrounding
 	// space already trimmed.
-	Run func(agent *axon.Agent, arg string) commandResult
+	Run func(agent Agent, arg string) commandResult
 }
 
 // commands is the whole set, keyed by name. Adding a command means adding one
@@ -84,8 +84,10 @@ var commands = map[string]command{
 	"/new": {
 		Name: "/new",
 		Help: "wipe the session and start over",
-		Run: func(agent *axon.Agent, _ string) commandResult {
-			agent.Reset()
+		Run: func(agent Agent, _ string) commandResult {
+			if err := agent.Reset(); err != nil {
+				return commandResult{Err: err}
+			}
 
 			return commandResult{Notice: "session cleared", Reset: true}
 		},
@@ -94,9 +96,12 @@ var commands = map[string]command{
 	"/undo": {
 		Name: "/undo",
 		Help: "revert the last file edit, byte for byte",
-		Run: func(agent *axon.Agent, _ string) commandResult {
-			path, ok := agent.Undo()
-			if !ok {
+		Run: func(agent Agent, _ string) commandResult {
+			path, err := agent.Undo()
+			if err != nil {
+				return commandResult{Err: err}
+			}
+			if path == "" {
 				return commandResult{Notice: "nothing to undo"}
 			}
 
@@ -108,7 +113,7 @@ var commands = map[string]command{
 		Name: "/cd",
 		Arg:  "<path>",
 		Help: "change the working directory",
-		Run: func(agent *axon.Agent, arg string) commandResult {
+		Run: func(agent Agent, arg string) commandResult {
 			if arg == "" {
 				return commandResult{Err: fmt.Errorf("/cd needs a path")}
 			}
@@ -125,7 +130,7 @@ var commands = map[string]command{
 	"/pwd": {
 		Name: "/pwd",
 		Help: "show the working directory",
-		Run: func(agent *axon.Agent, _ string) commandResult {
+		Run: func(agent Agent, _ string) commandResult {
 			if agent == nil || agent.Session() == nil {
 				return commandResult{Err: fmt.Errorf("no active session")}
 			}
@@ -136,7 +141,7 @@ var commands = map[string]command{
 	"/session": {
 		Name: "/session",
 		Help: "show session file, turn count and pending undos",
-		Run: func(agent *axon.Agent, _ string) commandResult {
+		Run: func(agent Agent, _ string) commandResult {
 			if agent == nil || agent.Session() == nil {
 				return commandResult{Err: fmt.Errorf("no active session")}
 			}
@@ -155,7 +160,7 @@ var commands = map[string]command{
 		Name: "/model",
 		Arg:  "[query|free]",
 		Help: "select a model (configured + OpenRouter catalog; 'free' for free only)",
-		Run: func(_ *axon.Agent, arg string) commandResult {
+		Run: func(_ Agent, arg string) commandResult {
 			return commandResult{SelectModel: true, ModelQuery: arg}
 		},
 	},
@@ -164,7 +169,7 @@ var commands = map[string]command{
 		Name: "/fav",
 		Arg:  "[model]",
 		Help: "star or unstar a favorite model (default: current model)",
-		Run: func(_ *axon.Agent, arg string) commandResult {
+		Run: func(_ Agent, arg string) commandResult {
 			return commandResult{Action: "fav", ActionArg: arg}
 		},
 	},
@@ -173,7 +178,7 @@ var commands = map[string]command{
 		Name: "/route",
 		Arg:  "[provider|auto]",
 		Help: "choose the OpenRouter provider route for the current model",
-		Run: func(_ *axon.Agent, arg string) commandResult {
+		Run: func(_ Agent, arg string) commandResult {
 			return commandResult{Action: "route", ActionArg: arg}
 		},
 	},
@@ -182,7 +187,7 @@ var commands = map[string]command{
 		Name: "/think",
 		Arg:  "[level]",
 		Help: "set reasoning effort (default, none, minimal, low, medium, high, xhigh, max)",
-		Run: func(_ *axon.Agent, arg string) commandResult {
+		Run: func(_ Agent, arg string) commandResult {
 			return commandResult{Action: "think", ActionArg: arg}
 		},
 	},
@@ -191,7 +196,7 @@ var commands = map[string]command{
 		Name: "/temp",
 		Arg:  "[0.0-2.0|default]",
 		Help: "set sampling temperature or reset to default",
-		Run: func(_ *axon.Agent, arg string) commandResult {
+		Run: func(_ Agent, arg string) commandResult {
 			return commandResult{Action: "temp", ActionArg: arg}
 		},
 	},
@@ -200,7 +205,7 @@ var commands = map[string]command{
 		Name: "/brother",
 		Arg:  "[off|chatgpt|claude|gemini|strict]",
 		Help: "select Brother / Mentor LLM or toggle Strict Council",
-		Run: func(_ *axon.Agent, arg string) commandResult {
+		Run: func(_ Agent, arg string) commandResult {
 			return commandResult{Action: "brother", ActionArg: arg}
 		},
 	},
@@ -209,7 +214,7 @@ var commands = map[string]command{
 		Name: "/browser",
 		Arg:  "[on|off]",
 		Help: "toggle Chrome DevTools MCP browser tools",
-		Run: func(_ *axon.Agent, arg string) commandResult {
+		Run: func(_ Agent, arg string) commandResult {
 			return commandResult{Action: "browser", ActionArg: arg}
 		},
 	},
@@ -218,7 +223,7 @@ var commands = map[string]command{
 		Name: "/limit",
 		Arg:  "[tokens|unlimited]",
 		Help: "set context token ceiling (e.g. 128k, 200k, unlimited)",
-		Run: func(_ *axon.Agent, arg string) commandResult {
+		Run: func(_ Agent, arg string) commandResult {
 			return commandResult{Action: "limit", ActionArg: arg}
 		},
 	},
@@ -227,7 +232,7 @@ var commands = map[string]command{
 		Name: "/compact",
 		Arg:  "[aggressive|balanced|relaxed]",
 		Help: "set auto-compact checkpoint frequency (20K / 32K / 48K)",
-		Run: func(_ *axon.Agent, arg string) commandResult {
+		Run: func(_ Agent, arg string) commandResult {
 			return commandResult{Action: "compact", ActionArg: arg}
 		},
 	},
@@ -235,7 +240,7 @@ var commands = map[string]command{
 	"/context": {
 		Name: "/context",
 		Help: "inspect exact blocks and token budget in the next request",
-		Run: func(_ *axon.Agent, _ string) commandResult {
+		Run: func(_ Agent, _ string) commandResult {
 			return commandResult{Action: "context"}
 		},
 	},
@@ -243,7 +248,7 @@ var commands = map[string]command{
 	"/plan": {
 		Name: "/plan",
 		Help: "show the active goal, verification criteria, and todo plan",
-		Run: func(_ *axon.Agent, _ string) commandResult {
+		Run: func(_ Agent, _ string) commandResult {
 			return commandResult{Action: "plan"}
 		},
 	},
@@ -251,7 +256,7 @@ var commands = map[string]command{
 	"/status": {
 		Name: "/status",
 		Help: "show all active Axon controls, model plug options, and telemetry",
-		Run: func(_ *axon.Agent, _ string) commandResult {
+		Run: func(_ Agent, _ string) commandResult {
 			return commandResult{Action: "status"}
 		},
 	},
@@ -260,7 +265,7 @@ var commands = map[string]command{
 		Name: "/theme",
 		Arg:  "[axon|bordeaux|matcha|prussian|terracotta|espresso|aubergine|slate|list]",
 		Help: "switch TUI theme (pass 'list' to preview all 8 themes)",
-		Run: func(_ *axon.Agent, arg string) commandResult {
+		Run: func(_ Agent, arg string) commandResult {
 			return commandResult{Action: "theme", ActionArg: arg}
 		},
 	},
@@ -268,7 +273,7 @@ var commands = map[string]command{
 	"/pruner": {
 		Name: "/pruner",
 		Help: "choose the model that decides checkpoints (default: the main model)",
-		Run: func(*axon.Agent, string) commandResult {
+		Run: func(Agent, string) commandResult {
 			return commandResult{SelectPruner: true}
 		},
 	},
@@ -276,7 +281,7 @@ var commands = map[string]command{
 	"/explorer": {
 		Name: "/explorer",
 		Help: "choose the cheaper, read-only model behind the explore tool, or none",
-		Run: func(*axon.Agent, string) commandResult {
+		Run: func(Agent, string) commandResult {
 			return commandResult{SelectExplorer: true}
 		},
 	},
@@ -284,7 +289,7 @@ var commands = map[string]command{
 	"/switch": {
 		Name: "/switch",
 		Help: "switch to a different saved session",
-		Run: func(*axon.Agent, string) commandResult {
+		Run: func(Agent, string) commandResult {
 			return commandResult{SelectSession: true}
 		},
 	},
@@ -292,7 +297,7 @@ var commands = map[string]command{
 	"/update": {
 		Name: "/update",
 		Help: "install the latest axon release, used from the next start",
-		Run: func(*axon.Agent, string) commandResult {
+		Run: func(Agent, string) commandResult {
 			return commandResult{Update: true}
 		},
 	},
@@ -300,7 +305,7 @@ var commands = map[string]command{
 	"/env": {
 		Name: "/env",
 		Help: "list environment daemons; \"install\" starts one here, \"no\" stops the offer",
-		Run: func(_ *axon.Agent, arg string) commandResult {
+		Run: func(_ Agent, arg string) commandResult {
 			return commandResult{Env: arg, EnvSet: true}
 		},
 	},
@@ -308,7 +313,7 @@ var commands = map[string]command{
 	"/quit": {
 		Name: "/quit",
 		Help: "exit axon",
-		Run: func(*axon.Agent, string) commandResult {
+		Run: func(Agent, string) commandResult {
 			return commandResult{Quit: true}
 		},
 	},
@@ -322,7 +327,7 @@ func init() {
 	commands["/help"] = command{
 		Name: "/help",
 		Help: "list these commands",
-		Run: func(*axon.Agent, string) commandResult {
+		Run: func(Agent, string) commandResult {
 			return commandResult{Notice: helpText()}
 		},
 	}
@@ -354,7 +359,7 @@ func isCommand(line string) bool {
 
 // runCommandWithControls dispatches built-in commands and any slash commands
 // advertised by the active model plug's controls.
-func runCommandWithControls(agent *axon.Agent, controls []axon.ModelControl, line string) commandResult {
+func runCommandWithControls(agent Agent, controls []axon.ModelControl, line string) commandResult {
 	name, arg, _ := strings.Cut(strings.TrimSpace(line), " ")
 	name = strings.ToLower(name)
 	arg = strings.TrimSpace(arg)

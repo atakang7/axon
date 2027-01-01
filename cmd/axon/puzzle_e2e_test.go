@@ -325,6 +325,7 @@ func startAxonEnvWithArgs(t *testing.T, name, folder string, extra ...string) *a
 		_ = p.cmd.Process.Kill()
 		_ = p.cmd.Wait()
 		p.killDaemon()
+		waitGone(p.pids) // its agents are programs of their own
 		out.Close()
 	})
 	p.wait(t)

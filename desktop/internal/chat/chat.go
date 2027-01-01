@@ -93,13 +93,13 @@ type Manager struct {
 	ExtraEnv []string
 	OnEvent  func(Event)
 
-	baseArgs []string // overrides default ["-acp"] in unit tests
+	baseArgs []string // overrides default ["window"] in unit tests
 	mu       sync.Mutex
 	conns    map[string]*managedConn
 }
 
 func (m *Manager) acpArgs(agentYAML string) []string {
-	args := []string{"-acp"}
+	args := []string{"window"}
 	if len(m.baseArgs) > 0 {
 		args = append([]string(nil), m.baseArgs...)
 	}
@@ -170,7 +170,7 @@ func (m *Manager) ListSessions(ctx context.Context, cwd string) ([]acp.Session, 
 		return existing.Sessions(ctx, cwd)
 	}
 
-	// Otherwise start a short-lived `axon -acp` to query session/list.
+	// Otherwise start a short-lived `axon window` to query session/list.
 	bin, err := m.resolveBin()
 	if err != nil {
 		return nil, fmt.Errorf("axon binary not found: %w", err)

@@ -53,9 +53,7 @@ func (m *Model) applyOptsToSession(opts host.ModelOpts) {
 	model := &m.settings.Model
 	opts.Apply(&model.ReasoningEffort, &model.Temperature, &model.Options)
 	if m.agent != nil && m.state.Provider != "" && m.modelName != "" {
-		if client, err := m.settings.NewModel(m.state.Provider, m.modelName, true); err == nil {
-			m.agent.SetModel(client)
-		}
+		_ = m.agent.SetModel(m.state.Provider, m.modelName)
 	}
 }
 
@@ -77,13 +75,17 @@ func (m Model) applyAction(action, arg string) (Model, tea.Cmd) {
 		if m.agent == nil {
 			return m.showError("no active agent")
 		}
-		return m, tea.Println(renderContextSnapshot(m.agent.ContextSnapshot(), m.width))
+		snap, err := m.agent.Context()
+		if err != nil {
+			return m.showError(err.Error())
+		}
+		return m, tea.Println(renderContextSnapshot(snap, m.width))
 	case "plan":
 		if m.agent == nil || m.agent.Session() == nil {
 			return m.showNotice("no active session")
 		}
 		s := m.agent.Session()
-		return m, tea.Println(renderPlan(s.ActiveGoalView(), s.Todos, m.width))
+		return m, tea.Println(renderPlan(m.agent.Goal(), s.Todos, m.width))
 
 	case "theme":
 		return m.themeAction(arg)
@@ -425,7 +427,9 @@ func (m *Model) setContextLimit(tokens int) error {
 		}
 	}
 	if m.agent != nil {
-		m.agent.SetContextLimit(tokens)
+		if err := m.agent.SetContextLimit(tokens); err != nil {
+			return err
+		}
 	}
 	m.settings.Model.ContextLimit = &tokens
 	return nil
@@ -446,7 +450,9 @@ func (m Model) compactAction(arg string) (Model, tea.Cmd) {
 	if !ok {
 		return m.showError("invalid compact mode " + arg + " (use aggressive, balanced, or relaxed)")
 	}
-	m.setCompactMode(mode)
+	if err := m.setCompactMode(mode); err != nil {
+		return m.showError(err.Error())
+	}
 	note := "auto-compact: " + pruneModeLabel(mode)
 	if m.settings.Model.Limit().Unlimited {
 		note += " (paused while context limit is Unlimited)"
@@ -454,11 +460,14 @@ func (m Model) compactAction(arg string) (Model, tea.Cmd) {
 	return m.showNotice(note)
 }
 
-func (m *Model) setCompactMode(mode axon.PruneMode) {
+func (m *Model) setCompactMode(mode axon.PruneMode) error {
 	if m.agent != nil {
-		m.agent.SetPruneMode(mode)
+		if err := m.agent.SetPruneMode(mode); err != nil {
+			return err
+		}
 	}
 	m.settings.Pruner.Mode = mode
+	return nil
 }
 
 func onOff(v bool) string {

@@ -198,7 +198,7 @@ func newTestModel(t *testing.T) Model {
 	agent, _ := newTestAgent(t, &scriptedModel{}, nil)
 
 	return New(Options{
-		Agent:     agent,
+		Agent:     inHere{agent},
 		Context:   context.Background(),
 		ModelName: "test-model",
 		AgentName: "axon",
@@ -343,7 +343,7 @@ func TestIsCommand(t *testing.T) {
 func TestUnknownCommandIsReportedNotSent(t *testing.T) {
 	agent, _ := newTestAgent(t, &scriptedModel{}, nil)
 
-	res := runCommand(agent, "/nope")
+	res := runCommand(inHere{agent}, "/nope")
 	if res.Err == nil {
 		t.Fatal("want an error for an unknown command")
 	}
@@ -356,7 +356,7 @@ func TestQuitAliases(t *testing.T) {
 	agent, _ := newTestAgent(t, &scriptedModel{}, nil)
 
 	for _, line := range []string{"/quit", "/exit", "/q"} {
-		if !runCommand(agent, line).Quit {
+		if !runCommand(inHere{agent}, line).Quit {
 			t.Errorf("%s did not quit", line)
 		}
 	}

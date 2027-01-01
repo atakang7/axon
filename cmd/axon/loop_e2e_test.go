@@ -180,6 +180,7 @@ func startAxonEnvAs(t *testing.T, name, folder string) *axonEnvProcess {
 		_ = p.cmd.Process.Kill() // first, or it would start another daemon
 		_ = p.cmd.Wait()
 		p.killDaemon()
+		waitGone(p.pids) // its agents are programs of their own
 		out.Close()
 		if t.Failed() {
 			b, _ := os.ReadFile(p.log)

@@ -40,9 +40,9 @@ One at a time. Axon works after each, and the old way is deleted in the same mov
 
 - [x] **1. The daemon starts agents as processes.** The coder that runs inside the
   daemon (`coder/host/control.go`) becomes a child that speaks ACP.
-- [ ] **2. Terminal is a window.** It asks the daemon for a session. When no daemon
+- [x] **2. Terminal is a window.** It asks the daemon for a session. When no daemon
   answers, `axon` starts one.
-- [ ] **3. VS Code is a window.** The editor starts a small bridge to the daemon, not
+- [x] **3. VS Code is a window.** The editor starts a small bridge to the daemon, not
   an agent.
 - [ ] **4. Voice, Mobile and Desktop are windows.** No calls to an agent's socket, to
   another machine or into the Hub's files.
@@ -68,3 +68,5 @@ other finish.
 ## Learned
 
 - Move 1: an agent's child process must not inherit `AXON_ENV_CHILD`, the daemon's own mark.
+- Move 2: a window opens the folder's one session only when it says so (an empty path); a session is resumed by its id, not its file name.
+- Move 3: the trace's place came over the agent's stderr, which a bridge does not carry; it is part of the state now.

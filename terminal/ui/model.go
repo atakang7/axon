@@ -22,7 +22,7 @@ import (
 // Options configures a Model. Every field is required.
 type Options struct {
 	// Agent is the runtime this UI drives.
-	Agent *axon.Agent
+	Agent Agent
 
 	// Context is the parent context for every turn. Cancelling it — via a
 	// signal, typically — ends the program.
@@ -104,7 +104,7 @@ type Options struct {
 // be safe to copy — which is why the streamed text is a string rather than a
 // strings.Builder.
 type Model struct {
-	agent     *axon.Agent
+	agent     Agent
 	stepFn    func(ctx context.Context, input string) error
 	interrupt func()
 	turnCtx   context.Context
@@ -575,9 +575,7 @@ func (m Model) runTurn(input string) tea.Cmd {
 		if stepFn != nil {
 			return turnDoneMsg{Err: stepFn(ctx, input)}
 		}
-		_, err := agent.Step(ctx, input)
-
-		return turnDoneMsg{Err: err}
+		return turnDoneMsg{Err: agent.Step(ctx, input)}
 	}
 }
 
