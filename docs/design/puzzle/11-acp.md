@@ -46,3 +46,9 @@ support, and do a real job with it.
 ## Leave alone
 
 What the windows look like. Talking between machines is piece 17.
+
+## Learned
+
+- `acp/` stays standard-library only so `coder`, `daemon`, `terminal`, and `voice` can all speak ACP without circular imports.
+- `daemon/feedback` (previously `env/feedback`), WorkCards, `board_cards`, `extension/feedback.js`, and `<pid>.in.json` voice inbox files are gone; daemon jobs, timers, and voice replies travel over `/v1/acp` and local ACP Unix sockets (`acp.DoorPath`).
+- Claude Code and Codex now share one `ACPDriver` (`claude-code-acp` / `codex-acp`); Antigravity keeps its HTTP driver since it has no ACP adapter yet.

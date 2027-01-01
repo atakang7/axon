@@ -12,12 +12,12 @@ Every part is one folder. An arrow in this table goes one way only, and
 |---|---|---|
 | `runtime/` | Axon Runtime, the loop | `internal` |
 | `plug/` | what fills the runtime's and the daemon's sockets: OpenRouter, ClickHouse, local files, Tailscale | `runtime`, `internal` |
-| `daemon/` | Axon Daemon, always on: it runs agents and lets your machines reach each other | `plug`, `internal` |
-| `coder/` | Axon Coder, the coding agent | `runtime`, `plug`, `daemon`, `internal` |
-| `acp/` | Coder for editors that speak ACP | `coder`, `runtime`, `internal` |
-| `terminal/` | Axon Terminal | `coder`, `runtime`, `daemon`, `internal` |
+| `daemon/` | Axon Daemon, always on: it runs agents and lets your machines reach each other | `acp`, `plug`, `internal` |
+| `acp/` | the Agent Client Protocol (messages, JSON-RPC connection, client, subprocess & socket doors) | |
+| `coder/` | Axon Coder, the coding agent and its ACP server (`coder/serve`) | `acp`, `runtime`, `plug`, `daemon`, `internal` |
+| `terminal/` | Axon Terminal | `acp`, `coder`, `runtime`, `daemon`, `internal` |
 | `extension/` | Axon Web Embed and the VS Code extension | `coder`, `runtime`, `internal` |
-| `voice/` | Axon Voice, with its own tools in `voice/tools/` | `runtime`, `plug`, `daemon`, `internal` |
+| `voice/` | Axon Voice, with its own tools in `voice/tools/` | `acp`, `runtime`, `plug`, `daemon`, `internal` |
 | `chrome-extension/` | Axon Chrome Tools | |
 | `internal/` | small helpers that know no part | |
 | `bench/` | Axon Bench | |
