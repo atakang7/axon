@@ -92,8 +92,8 @@ const mcpStartTimeout = 15 * time.Second
 
 // startMCP spawns the server, completes the handshake, and returns the
 // discovered tools.
-func startMCP(cfg MCPServer) (*mcpClient, []Tool, error) {
-	client, err := spawnMCP(cfg)
+func startMCP(r CommandRunner, cfg MCPServer) (*mcpClient, []Tool, error) {
+	client, err := spawnMCP(r, cfg)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -111,7 +111,7 @@ func startMCP(cfg MCPServer) (*mcpClient, []Tool, error) {
 	return client, tools, nil
 }
 
-func spawnMCP(cfg MCPServer) (*mcpClient, error) {
+func spawnMCP(r CommandRunner, cfg MCPServer) (*mcpClient, error) {
 	cmd := exec.Command(cfg.Command, cfg.Args...)
 	if cfg.IsolateEnv {
 		cmd.Env = append(cleanSystemEnv(), cfg.Env...)
@@ -128,6 +128,9 @@ func spawnMCP(cfg MCPServer) (*mcpClient, error) {
 	}
 	stderr := newBoundedBuffer(8 << 10)
 	cmd.Stderr = stderr
+	if err := enclose(r, cmd); err != nil {
+		return nil, err
+	}
 	group, err := startManagedProcess(cmd)
 	if err != nil {
 		return nil, fmt.Errorf("mcp start %q: %w", cfg.Command, err)

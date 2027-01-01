@@ -42,7 +42,7 @@ func New(cfg Config) (*Agent, error) {
 	shells := NewBackgroundShellsAt(settings.Session.BackgroundLogDir(os.Getpid()))
 	limits := settings.Tools.limits()
 
-	mcpClients, found, err := startToolSources(cfg.MCPServers)
+	mcpClients, found, err := startToolSources(cfg.Runner, cfg.MCPServers)
 	if err != nil {
 		return nil, err
 	}
@@ -116,7 +116,7 @@ func New(cfg Config) (*Agent, error) {
 
 // startToolSources starts the configured MCP servers in parallel and returns
 // the tools they offer. When a server fails, those that started are closed.
-func startToolSources(servers []MCPServer) ([]*mcpClient, []Tool, error) {
+func startToolSources(r CommandRunner, servers []MCPServer) ([]*mcpClient, []Tool, error) {
 	type started struct {
 		client *mcpClient
 		tools  []Tool
@@ -126,7 +126,7 @@ func startToolSources(servers []MCPServer) ([]*mcpClient, []Tool, error) {
 	var wg sync.WaitGroup
 	for i, server := range servers {
 		wg.Go(func() {
-			c, t, err := startMCP(server)
+			c, t, err := startMCP(r, server)
 			starts[i] = started{c, t, err}
 		})
 	}

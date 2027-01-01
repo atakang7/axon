@@ -3,17 +3,14 @@
 package sandbox
 
 import (
-	"bytes"
-	"context"
+	"errors"
 	"fmt"
 	"os"
-	"sort"
+	"os/exec"
 	"strings"
 	"syscall"
 	"time"
 	"unsafe"
-
-	axon "github.com/atakang7/axon/v2/runtime"
 )
 
 var (
@@ -21,11 +18,8 @@ var (
 	procCreateAppContainer     = userenv.NewProc("CreateAppContainerProfile")
 	procDeriveAppContainerSid  = userenv.NewProc("DeriveAppContainerSidFromAppContainerName")
 	procDeleteAppContainer     = userenv.NewProc("DeleteAppContainerProfile")
-	kernel32                   = syscall.NewLazyDLL("kernel32.dll")
-	procInitProcThreadAttrList = kernel32.NewProc("InitializeProcThreadAttributeList")
-	procUpdateProcThreadAttr   = kernel32.NewProc("UpdateProcThreadAttribute")
-	procDeleteProcThreadAttr   = kernel32.NewProc("DeleteProcThreadAttributeList")
-	procCreateProcessW         = kernel32.NewProc("CreateProcessW")
+	kernelbase                 = syscall.NewLazyDLL("kernelbase.dll")
+	procCreateContainerToken   = kernelbase.NewProc("CreateAppContainerToken")
 	advapi32                   = syscall.NewLazyDLL("advapi32.dll")
 	procSetEntriesInAclW       = advapi32.NewProc("SetEntriesInAclW")
 	procGetNamedSecurityInfoW  = advapi32.NewProc("GetNamedSecurityInfoW")
@@ -35,20 +29,17 @@ var (
 )
 
 const (
-	procThreadAttrSecurityCapabilities = 0x00020009
-	extendedStartupInfoPresent         = 0x00080000
-	createUnicodeEnvironment           = 0x00000400
-	createNoWindow                     = 0x08000000
-	seFileObject                       = 1
-	daclSecurityInformation            = 0x00000004
-	grantAccess                        = 1
-	subContainersAndObjectsInherit     = 0x3
-	trusteeIsSID                       = 0
-	trusteeIsUnknown                   = 0
-	fileAllAccess                      = 0x001F01FF
-	fileGenericRead                    = 0x001200A9
-	seGroupEnabled                     = 0x00000004
-	internetClientSID                  = "S-1-15-3-1"
+	seFileObject                   = 1
+	daclSecurityInformation        = 0x00000004
+	grantAccess                    = 1
+	revokeAccess                   = 4
+	subContainersAndObjectsInherit = 0x3
+	trusteeIsSID                   = 0
+	trusteeIsUnknown               = 0
+	fileAllAccess                  = 0x001F01FF
+	fileGenericRead                = 0x001200A9
+	seGroupEnabled                 = 0x00000004
+	internetClientSID              = "S-1-15-3-1"
 )
 
 type sidAndAttributes struct {
@@ -61,11 +52,6 @@ type securityCapabilities struct {
 	Capabilities    uintptr
 	CapabilityCount uint32
 	Reserved        uint32
-}
-
-type startupInfoEx struct {
-	StartupInfo   syscall.StartupInfo
-	AttributeList uintptr
 }
 
 type trusteeW struct {
@@ -83,17 +69,17 @@ type explicitAccessW struct {
 	Trustee           trusteeW
 }
 
+// osRoom is an AppContainer: an identity with no rights of its own. Programs
+// start with its token and reach only what the folders grant that identity.
 type osRoom struct {
 	profileName string
 	sid         *syscall.SID
-	inetSid     *syscall.SID
+	token       syscall.Token
+	granted     []string
 }
 
 func (r *Room) openOS() error {
-	if r.cfg.Outside {
-		return nil
-	}
-	name := fmt.Sprintf("axon.room.%s.%d", sanitizeProfileName(r.cfg.Name), time.Now().UnixNano())
+	name := fmt.Sprintf("axon.room.%s.%d", sanitizeName(r.cfg.Name), time.Now().UnixNano())
 	namePtr, _ := syscall.UTF16PtrFromString(name)
 	dispPtr, _ := syscall.UTF16PtrFromString("Axon Sandbox Room")
 	descPtr, _ := syscall.UTF16PtrFromString("Axon tool sandbox")
@@ -115,15 +101,23 @@ func (r *Room) openOS() error {
 	r.os.profileName = name
 	r.os.sid = sid
 
+	sc := securityCapabilities{AppContainerSid: sid}
 	if r.cfg.Internet {
 		sPtr, _ := syscall.UTF16PtrFromString(internetClientSID)
-		var inetSid *syscall.SID
-		ok, _, err := procConvertStringSidToSidW.Call(uintptr(unsafe.Pointer(sPtr)), uintptr(unsafe.Pointer(&inetSid)))
-		if ok == 0 {
-			_ = r.closeOS()
-			return fmt.Errorf("sandbox: internetClient SID: %w", err)
+		var inet *syscall.SID
+		if ok, _, err := procConvertStringSidToSidW.Call(uintptr(unsafe.Pointer(sPtr)), uintptr(unsafe.Pointer(&inet))); ok == 0 {
+			return fmt.Errorf("sandbox: internet permission: %w", err)
 		}
-		r.os.inetSid = inetSid
+		defer syscall.LocalFree(syscall.Handle(unsafe.Pointer(inet)))
+		caps := &sidAndAttributes{Sid: inet, Attributes: seGroupEnabled}
+		sc.Capabilities = uintptr(unsafe.Pointer(caps))
+		sc.CapabilityCount = 1
+	}
+	if err := procCreateContainerToken.Find(); err != nil {
+		return fmt.Errorf("sandbox: this Windows is too old: %w", err)
+	}
+	if ok, _, err := procCreateContainerToken.Call(0, uintptr(unsafe.Pointer(&sc)), uintptr(unsafe.Pointer(&r.os.token))); ok == 0 {
+		return fmt.Errorf("sandbox: CreateAppContainerToken: %w", err)
 	}
 
 	for _, g := range r.folders {
@@ -131,8 +125,8 @@ func (r *Room) openOS() error {
 		if g.Write {
 			perm = fileAllAccess
 		}
-		if err := grantDirACL(g.Path, sid, perm); err != nil {
-			_ = r.closeOS()
+		r.os.granted = append(r.os.granted, g.Path)
+		if err := setDirACL(g.Path, sid, grantAccess, perm); err != nil {
 			return fmt.Errorf("sandbox: grant %s: %w", g.Path, err)
 		}
 	}
@@ -140,9 +134,19 @@ func (r *Room) openOS() error {
 }
 
 func (r *Room) closeOS() error {
-	if r.os.inetSid != nil {
-		syscall.LocalFree(syscall.Handle(unsafe.Pointer(r.os.inetSid)))
-		r.os.inetSid = nil
+	var errs []error
+	for _, path := range r.os.granted {
+		if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+			continue // the folder went, and its permission with it
+		}
+		if err := setDirACL(path, r.os.sid, revokeAccess, 0); err != nil {
+			errs = append(errs, fmt.Errorf("sandbox: take back %s: %w", path, err))
+		}
+	}
+	r.os.granted = nil
+	if r.os.token != 0 {
+		_ = r.os.token.Close()
+		r.os.token = 0
 	}
 	if r.os.sid != nil {
 		procFreeSid.Call(uintptr(unsafe.Pointer(r.os.sid)))
@@ -153,115 +157,109 @@ func (r *Room) closeOS() error {
 		procDeleteAppContainer.Call(uintptr(unsafe.Pointer(namePtr)))
 		r.os.profileName = ""
 	}
+	return errors.Join(errs...)
+}
+
+func (r *Room) encloseOS(cmd *exec.Cmd) error {
+	if cmd.SysProcAttr == nil {
+		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	}
+	cmd.SysProcAttr.Token = r.os.token
 	return nil
 }
 
-func (r *Room) Run(ctx context.Context, req axon.RunRequest) (axon.RunResult, error) {
-	if err := r.AllowPath(req.Dir, false); err != nil {
-		return axon.RunResult{}, err
+// Shell is PowerShell: Git Bash cannot start in an AppContainer.
+func (r *Room) Shell(command string) *exec.Cmd {
+	if r == nil || r.cfg.Outside {
+		return nil
 	}
-	if !r.cfg.Outside && r.os.sid == nil {
-		return axon.RunResult{}, fmt.Errorf("sandbox: AppContainer room is not open")
-	}
-
-	var size uintptr
-	procInitProcThreadAttrList.Call(0, 1, 0, uintptr(unsafe.Pointer(&size)))
-	buf := make([]byte, size)
-	attrList := uintptr(unsafe.Pointer(&buf[0]))
-	if r1, _, err := procInitProcThreadAttrList.Call(attrList, 1, 0, uintptr(unsafe.Pointer(&size))); r1 == 0 {
-		return axon.RunResult{}, fmt.Errorf("sandbox: InitProcThreadAttrList: %w", err)
-	}
-	defer procDeleteProcThreadAttr.Call(attrList)
-
-	var caps []sidAndAttributes
-	if r.os.inetSid != nil {
-		caps = append(caps, sidAndAttributes{Sid: r.os.inetSid, Attributes: seGroupEnabled})
-	}
-	sc := securityCapabilities{AppContainerSid: r.os.sid}
-	if len(caps) > 0 {
-		sc.Capabilities = uintptr(unsafe.Pointer(&caps[0]))
-		sc.CapabilityCount = uint32(len(caps))
-	}
-
-	if !r.cfg.Outside {
-		if r1, _, err := procUpdateProcThreadAttr.Call(
-			attrList, 0,
-			procThreadAttrSecurityCapabilities,
-			uintptr(unsafe.Pointer(&sc)),
-			unsafe.Sizeof(sc),
-			0, 0,
-		); r1 == 0 {
-			return axon.RunResult{}, fmt.Errorf("sandbox: UpdateProcThreadAttr: %w", err)
-		}
-	}
-
-	var rPipe, wPipe syscall.Handle
-	sa := syscall.SecurityAttributes{Length: uint32(unsafe.Sizeof(syscall.SecurityAttributes{})), InheritHandle: 1}
-	if err := syscall.CreatePipe(&rPipe, &wPipe, &sa, 0); err != nil {
-		return axon.RunResult{}, fmt.Errorf("sandbox: pipe: %w", err)
-	}
-
-	var si startupInfoEx
-	si.StartupInfo.Cb = uint32(unsafe.Sizeof(si))
-	si.StartupInfo.Flags = syscall.STARTF_USESTDHANDLES
-	si.StartupInfo.StdOutput = wPipe
-	si.StartupInfo.StdErr = wPipe
-	si.AttributeList = attrList
-
-	cmdLine := `cmd.exe /c ` + req.Command
-	cmdPtr, _ := syscall.UTF16PtrFromString(cmdLine)
-	cwdPtr, _ := syscall.UTF16PtrFromString(req.Dir)
-	envBlock := cleanWindowsEnvBlock()
-	flags := uint32(createNoWindow | createUnicodeEnvironment)
-	if !r.cfg.Outside {
-		flags |= extendedStartupInfoPresent
-	}
-
-	var pi syscall.ProcessInformation
-	r1, _, err := procCreateProcessW.Call(
-		0,
-		uintptr(unsafe.Pointer(cmdPtr)),
-		0, 0, 1,
-		uintptr(flags),
-		uintptr(unsafe.Pointer(&envBlock[0])),
-		uintptr(unsafe.Pointer(cwdPtr)),
-		uintptr(unsafe.Pointer(&si)),
-		uintptr(unsafe.Pointer(&pi)),
-	)
-	syscall.CloseHandle(wPipe)
-	if r1 == 0 {
-		syscall.CloseHandle(rPipe)
-		return axon.RunResult{}, fmt.Errorf("sandbox: start command: %w", err)
-	}
-	defer syscall.CloseHandle(pi.Process)
-	defer syscall.CloseHandle(pi.Thread)
-
-	runCtx := ctx
-	var cancel context.CancelFunc
-	if req.Timeout > 0 {
-		runCtx, cancel = context.WithTimeout(ctx, req.Timeout)
-		defer cancel()
-	}
-	stop := context.AfterFunc(runCtx, func() {
-		_ = syscall.TerminateProcess(pi.Process, 1)
-	})
-	defer stop()
-
-	var out bytes.Buffer
-	f := os.NewFile(uintptr(rPipe), "sandbox-pipe")
-	_, _ = out.ReadFrom(f)
-	_ = f.Close()
-
-	syscall.WaitForSingleObject(pi.Process, syscall.INFINITE)
-	var code uint32
-	_ = syscall.GetExitCodeProcess(pi.Process, &code)
-	if runCtx.Err() != nil {
-		return axon.RunResult{Output: out.String(), ExitCode: int(code)}, runCtx.Err()
-	}
-	return axon.RunResult{Output: out.String(), ExitCode: int(code)}, nil
+	return exec.Command("powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", r.drives()+"\n"+command)
 }
 
-func grantDirACL(path string, sid *syscall.SID, perm uint32) error {
+// drives gives PowerShell the disks it cannot find by itself. It only accepts a
+// disk whose top folder it may look at, and the top of C: is outside the room.
+// So C: starts out pointing at a folder of the room and is then put right, and
+// the work happens in a drive of its own, room:, whose top is that folder:
+// PowerShell's cd looks at every folder above the one it enters, up to the top
+// of the drive.
+func (r *Room) drives() string {
+	if len(r.folders) == 0 {
+		return ""
+	}
+	quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
+	var b strings.Builder
+	seen := map[string]bool{}
+	var tops []string
+	for _, g := range r.folders {
+		tops = append(tops, quote(strings.TrimRight(g.Path, `\`)))
+		letter, _, ok := strings.Cut(g.Path, ":")
+		if letter = strings.ToUpper(letter); !ok || seen[letter] {
+			continue
+		}
+		seen[letter] = true
+		fmt.Fprintf(&b, "if (-not (Get-PSDrive %[1]s -ErrorAction Ignore)) { $d = New-PSDrive %[1]s FileSystem %[2]s -Scope Global; "+
+			"$d.GetType().GetField('root', 'NonPublic,Instance').SetValue($d, '%[1]s:\\') }; ", letter, quote(g.Path))
+	}
+	fmt.Fprintf(&b, "$global:axonTops = @(%s); ", strings.Join(tops, ", "))
+	b.WriteString(roomCd)
+	return b.String()
+}
+
+// roomCd makes cd understand full paths, and pwd answer with one.
+const roomCd = `function global:Set-RoomLocation([string]$Path) { ` +
+	`$i = 0; foreach ($t in $axonTops) { if (($Path + '\').StartsWith($t + '\', 'OrdinalIgnoreCase')) { ` +
+	`if (-not (Get-PSDrive "room$i" -ErrorAction Ignore)) { [void](New-PSDrive "room$i" FileSystem $t -Scope Global) }; ` +
+	`$Path = "room${i}:\" + $Path.Substring($t.Length).TrimStart('\'); break }; $i++ }; ` +
+	`Microsoft.PowerShell.Management\Set-Location $Path }; ` +
+	`Set-Alias cd Set-RoomLocation -Scope Global -Option AllScope -Force; ` +
+	`Set-Alias Set-Location Set-RoomLocation -Scope Global -Force; ` +
+	`Remove-Item Alias:pwd -Force -ErrorAction Ignore; function global:pwd { (Get-Location).ProviderPath }; ` +
+	roomRemove + roomMove + `$global:ProgressPreference = 'SilentlyContinue'; ` + // no screen to draw it on
+	`Set-RoomLocation ([Environment]::CurrentDirectory); `
+
+// roomMove stands in for Move-Item, for the same reason as roomRemove.
+const roomMove = `function global:Move-Item { ` +
+	`[CmdletBinding()] param([Parameter(Position=0, ValueFromPipeline, ValueFromPipelineByPropertyName)][Alias('FullName')][string[]]$Path, ` +
+	`[Parameter(Position=1)][string]$Destination = '.', [Alias('PSPath')][string[]]$LiteralPath, [Alias('f')][switch]$Force) ` +
+	`process { foreach ($p in @($Path) + @($LiteralPath)) { if (-not $p) { continue }; ` +
+	`$found = if ($LiteralPath) { Get-Item -LiteralPath $p -Force } else { Get-Item $p -Force }; ` +
+	`foreach ($i in $found) { try { ` +
+	`$to = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Destination); ` +
+	`if (Test-Path -LiteralPath $to -PathType Container) { $to = [IO.Path]::Combine($to, $i.Name) }; ` +
+	`if ($Force -and (Test-Path -LiteralPath $to -PathType Leaf)) { [IO.File]::Delete($to) }; ` +
+	`$i.MoveTo($to) } catch { Write-Error $_ } } } } }; `
+
+// roomRemove stands in for Remove-Item, which also looks above the room.
+const roomRemove = `function global:Remove-Item { ` +
+	`[CmdletBinding()] param([Parameter(Position=0, ValueFromPipeline, ValueFromPipelineByPropertyName)][Alias('FullName')][string[]]$Path, ` +
+	`[Alias('PSPath')][string[]]$LiteralPath, [Alias('r','rf','fr')][switch]$Recurse, [Alias('f')][switch]$Force) ` +
+	`process { foreach ($p in @($Path) + @($LiteralPath)) { if (-not $p) { continue }; ` +
+	`if ($p -match '^(?!room)\w{2,}:') { Microsoft.PowerShell.Management\Remove-Item $p -Recurse:$Recurse -Force:$Force; continue }; ` +
+	`$found = if ($LiteralPath) { Get-Item -LiteralPath $p -Force } else { Get-Item $p -Force }; ` +
+	`foreach ($i in $found) { try { ` +
+	`if ($i.PSIsContainer -and -not $Recurse -and $i.GetFileSystemInfos().Count) { throw "$($i.FullName) is not empty: use -Recurse" }; ` +
+	`if ($Force) { $i.Attributes = 'Normal' }; ` +
+	`if ($i.PSIsContainer -and -not ($i.Attributes -band 'ReparsePoint')) { ` +
+	`if ($Force) { Get-ChildItem -LiteralPath $i.FullName -Recurse -Force -File | ForEach-Object { $_.IsReadOnly = $false } }; $i.Delete([bool]$Recurse) } ` +
+	`else { $i.Delete() } } catch { Write-Error $_ } } } } }; `
+
+func envKey(name string) string { return strings.ToUpper(name) }
+
+var homeEnv = []string{"USERPROFILE", "HOME", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP"}
+
+var keepEnv = map[string]bool{
+	"ALLUSERSPROFILE": true, "COMMONPROGRAMFILES": true,
+	"COMMONPROGRAMFILES(X86)": true, "COMMONPROGRAMW6432": true,
+	"COMPUTERNAME": true, "COMSPEC": true, "DRIVERDATA": true,
+	"NUMBER_OF_PROCESSORS": true, "OS": true, "PATH": true, "PATHEXT": true,
+	"PROCESSOR_ARCHITECTURE": true, "PROCESSOR_IDENTIFIER": true,
+	"PROCESSOR_LEVEL": true, "PROCESSOR_REVISION": true,
+	"PROGRAMDATA": true, "PROGRAMFILES": true, "PROGRAMFILES(X86)": true,
+	"PROGRAMW6432": true, "PUBLIC": true, "SYSTEMDRIVE": true,
+	"SYSTEMROOT": true, "USERDOMAIN": true, "USERNAME": true, "WINDIR": true,
+}
+
+func setDirACL(path string, sid *syscall.SID, mode, perm uint32) error {
 	p, _ := syscall.UTF16PtrFromString(path)
 	var oldDACL, sd uintptr
 	r1, _, _ := procGetNamedSecurityInfoW.Call(
@@ -280,7 +278,7 @@ func grantDirACL(path string, sid *syscall.SID, perm uint32) error {
 
 	ea := explicitAccessW{
 		AccessPermissions: perm,
-		AccessMode:        grantAccess,
+		AccessMode:        mode,
 		Inheritance:       subContainersAndObjectsInherit,
 		Trustee: trusteeW{
 			TrusteeForm: trusteeIsSID,
@@ -305,61 +303,4 @@ func grantDirACL(path string, sid *syscall.SID, perm uint32) error {
 		return fmt.Errorf("SetNamedSecurityInfoW: %d", r1)
 	}
 	return nil
-}
-
-// cleanWindowsEnvBlock builds a sorted UTF-16 double-NUL-terminated environment
-// block containing only safe OS variables, stripping all API keys and tokens.
-func cleanWindowsEnvBlock() []uint16 {
-	keep := map[string]bool{
-		"ALLUSERSPROFILE": true, "APPDATA": true, "COMMONPROGRAMFILES": true,
-		"COMMONPROGRAMFILES(X86)": true, "COMMONPROGRAMW6432": true,
-		"COMPUTERNAME": true, "COMSPEC": true, "DRIVERDATA": true,
-		"HOMEDRIVE": true, "HOMEPATH": true, "LOCALAPPDATA": true,
-		"NUMBER_OF_PROCESSORS": true, "OS": true, "PATH": true, "PATHEXT": true,
-		"PROCESSOR_ARCHITECTURE": true, "PROCESSOR_IDENTIFIER": true,
-		"PROCESSOR_LEVEL": true, "PROCESSOR_REVISION": true,
-		"PROGRAMDATA": true, "PROGRAMFILES": true, "PROGRAMFILES(X86)": true,
-		"PROGRAMW6432": true, "PUBLIC": true, "SYSTEMDRIVE": true,
-		"SYSTEMROOT": true, "TEMP": true, "TMP": true,
-		"USERDOMAIN": true, "USERNAME": true, "USERPROFILE": true, "WINDIR": true,
-	}
-	var pairs []string
-	for _, kv := range os.Environ() {
-		k, _, ok := strings.Cut(kv, "=")
-		if !ok || !keep[strings.ToUpper(k)] {
-			continue
-		}
-		pairs = append(pairs, kv)
-	}
-	sort.Slice(pairs, func(i, j int) bool {
-		ki, _, _ := strings.Cut(pairs[i], "=")
-		kj, _, _ := strings.Cut(pairs[j], "=")
-		return strings.ToUpper(ki) < strings.ToUpper(kj)
-	})
-	var out []uint16
-	for _, kv := range pairs {
-		u, err := syscall.UTF16FromString(kv)
-		if err != nil {
-			continue
-		}
-		out = append(out, u...)
-	}
-	if len(out) == 0 {
-		out = append(out, 0)
-	}
-	out = append(out, 0)
-	return out
-}
-
-func sanitizeProfileName(s string) string {
-	var b strings.Builder
-	for _, r := range s {
-		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '.' || r == '-' {
-			b.WriteRune(r)
-		}
-	}
-	if b.Len() == 0 {
-		return "agent"
-	}
-	return b.String()
 }

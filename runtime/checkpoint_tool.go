@@ -48,18 +48,18 @@ func GitCheckpointTool(ws Workspace) Tool {
 			if err := json.Unmarshal(raw, &p); err != nil {
 				return "", fmt.Errorf("git_checkpoint: invalid args: %w", err)
 			}
-			dir := ws.Dir()
+			r, dir := runnerOf(ws), ws.Dir()
 			if dir == "" {
 				dir = "."
 			}
-			root, err := gitTopLevel(ctx, dir)
+			root, err := gitTopLevel(ctx, r, dir)
 			if err != nil {
 				return "", fmt.Errorf("git_checkpoint: workspace is not a git repository")
 			}
 
 			switch strings.ToLower(strings.TrimSpace(p.Action)) {
 			case "save":
-				snap, err := saveGitSnap(ctx, root, store, p.Label)
+				snap, err := saveGitSnap(ctx, r, root, store, p.Label)
 				if err != nil {
 					return "", err
 				}
@@ -82,7 +82,7 @@ func GitCheckpointTool(ws Workspace) Tool {
 				if err != nil {
 					return "", err
 				}
-				removed, err := restoreGitSnap(ctx, root, snap)
+				removed, err := restoreGitSnap(ctx, r, root, snap)
 				if err != nil {
 					return "", err
 				}
@@ -95,16 +95,16 @@ func GitCheckpointTool(ws Workspace) Tool {
 	}
 }
 
-func gitTopLevel(ctx context.Context, dir string) (string, error) {
-	out, err := runGit(ctx, dir, nil, "rev-parse", "--show-toplevel")
+func gitTopLevel(ctx context.Context, r CommandRunner, dir string) (string, error) {
+	out, err := runGit(ctx, r, dir, nil, "rev-parse", "--show-toplevel")
 	if err != nil {
 		return "", err
 	}
 	return strings.TrimSpace(out), nil
 }
 
-func saveGitSnap(ctx context.Context, root string, store *gitCheckpointStore, label string) (gitSnap, error) {
-	tmpIdx, err := os.CreateTemp("", "axon-git-idx-*")
+func saveGitSnap(ctx context.Context, r CommandRunner, root string, store *gitCheckpointStore, label string) (gitSnap, error) {
+	tmpIdx, err := os.CreateTemp(scratchDir(r), "axon-git-idx-*")
 	if err != nil {
 		return gitSnap{}, err
 	}
@@ -115,15 +115,15 @@ func saveGitSnap(ctx context.Context, root string, store *gitCheckpointStore, la
 
 	env := append(os.Environ(), "GIT_INDEX_FILE="+idxPath)
 	// Seed temporary index from HEAD if present, then stage working tree (tracked + untracked).
-	_, _ = runGit(ctx, root, env, "read-tree", "HEAD")
-	if _, err := runGit(ctx, root, env, "add", "-A"); err != nil {
+	_, _ = runGit(ctx, r, root, env, "read-tree", "HEAD")
+	if _, err := runGit(ctx, r, root, env, "add", "-A"); err != nil {
 		return gitSnap{}, fmt.Errorf("git_checkpoint save: %w", err)
 	}
-	tree, err := runGit(ctx, root, env, "write-tree")
+	tree, err := runGit(ctx, r, root, env, "write-tree")
 	if err != nil {
 		return gitSnap{}, fmt.Errorf("git_checkpoint write-tree: %w", err)
 	}
-	untracked, _ := listUntrackedFiles(ctx, root)
+	untracked, _ := listUntrackedFiles(ctx, r, root)
 
 	store.mu.Lock()
 	defer store.mu.Unlock()
@@ -156,10 +156,10 @@ func pickGitSnap(store *gitCheckpointStore, id string) (gitSnap, error) {
 	return gitSnap{}, fmt.Errorf("git_checkpoint restore: checkpoint %q not found", id)
 }
 
-func restoreGitSnap(ctx context.Context, root string, snap gitSnap) (int, error) {
+func restoreGitSnap(ctx context.Context, r CommandRunner, root string, snap gitSnap) (int, error) {
 	// Checkout all files from the snapshot tree into the working tree without
 	// moving HEAD or polluting the user's index.
-	tmpIdx, err := os.CreateTemp("", "axon-git-restore-*")
+	tmpIdx, err := os.CreateTemp(scratchDir(r), "axon-git-restore-*")
 	if err != nil {
 		return 0, err
 	}
@@ -169,15 +169,15 @@ func restoreGitSnap(ctx context.Context, root string, snap gitSnap) (int, error)
 	defer os.Remove(idxPath)
 
 	env := append(os.Environ(), "GIT_INDEX_FILE="+idxPath)
-	if _, err := runGit(ctx, root, env, "read-tree", snap.Tree); err != nil {
+	if _, err := runGit(ctx, r, root, env, "read-tree", snap.Tree); err != nil {
 		return 0, fmt.Errorf("git_checkpoint restore read-tree: %w", err)
 	}
-	if _, err := runGit(ctx, root, env, "checkout-index", "-a", "-f"); err != nil {
+	if _, err := runGit(ctx, r, root, env, "checkout-index", "-a", "-f"); err != nil {
 		return 0, fmt.Errorf("git_checkpoint restore checkout: %w", err)
 	}
 
 	// Remove untracked files created after the checkpoint was saved.
-	nowUntracked, _ := listUntrackedFiles(ctx, root)
+	nowUntracked, _ := listUntrackedFiles(ctx, r, root)
 	removed := 0
 	for rel := range nowUntracked {
 		if snap.Untracked[rel] {
@@ -190,8 +190,8 @@ func restoreGitSnap(ctx context.Context, root string, snap gitSnap) (int, error)
 	return removed, nil
 }
 
-func listUntrackedFiles(ctx context.Context, root string) (map[string]bool, error) {
-	out, err := runGit(ctx, root, nil, "ls-files", "--others", "--exclude-standard")
+func listUntrackedFiles(ctx context.Context, r CommandRunner, root string) (map[string]bool, error) {
+	out, err := runGit(ctx, r, root, nil, "ls-files", "--others", "--exclude-standard")
 	if err != nil {
 		return nil, err
 	}
@@ -205,11 +205,14 @@ func listUntrackedFiles(ctx context.Context, root string) (map[string]bool, erro
 	return res, nil
 }
 
-func runGit(ctx context.Context, dir string, env []string, args ...string) (string, error) {
+func runGit(ctx context.Context, r CommandRunner, dir string, env []string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = dir
 	if env != nil {
 		cmd.Env = env
+	}
+	if err := enclose(r, cmd); err != nil {
+		return "", err
 	}
 	out, err := cmd.CombinedOutput()
 	if err != nil {

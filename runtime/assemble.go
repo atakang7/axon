@@ -317,7 +317,7 @@ func trimIDs(ids []string) []string {
 func gitDirty(ctx context.Context, dir string) []string {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	b, err := exec.CommandContext(ctx, "git", "-C", dir, "status", "--porcelain", "-uno").Output()
+	b, err := exec.CommandContext(ctx, "git", "-c", "core.fsmonitor=false", "-C", dir, "status", "--porcelain", "-uno").Output()
 	if err != nil {
 		return nil
 	}

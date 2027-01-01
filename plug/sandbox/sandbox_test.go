@@ -5,13 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
-	"net/http"
-	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	axon "github.com/atakang7/axon/v2/runtime"
 )
@@ -36,8 +36,6 @@ sandbox:
     project: write
     shared: read
   outside: off
-  secrets:
-    - STRIPE_KEY
   screen: off
   time: 10m
 `
@@ -48,10 +46,6 @@ sandbox:
 	if m.Sandbox == nil || m.Sandbox.InternetAllowed() || m.Sandbox.Outside || m.Sandbox.Folders["project"] != "write" || m.Sandbox.Folders["shared"] != "read" {
 		t.Fatalf("unexpected sandbox config: %+v", m.Sandbox)
 	}
-	if len(m.Sandbox.Secrets) != 1 || m.Sandbox.Secrets[0] != "STRIPE_KEY" {
-		t.Fatalf("unexpected sandbox secrets: %+v", m.Sandbox.Secrets)
-	}
-
 	// 2. Build a real sandbox room with one writable project folder and one read-only shared folder.
 	root := t.TempDir()
 	project := filepath.Join(root, "project")
@@ -154,61 +148,155 @@ sandbox:
 		defer ln.Close()
 		rawArg, _ = json.Marshal(map[string]any{"command": "curl.exe -s --max-time 2 http://" + ln.Addr().String() + "/"})
 		out, _ = bashTool.Fn(context.Background(), rawArg)
-		if !strings.Contains(out, "[exit ") {
+		if !strings.Contains(out, "exit_code: ") || strings.Contains(out, "exit_code: 0") {
 			t.Errorf("expected local daemon TCP to be blocked in AppContainer, got %q", out)
 		}
 	}
 }
 
-func TestPrepareCopyAndSecretTransport(t *testing.T) {
-	src := t.TempDir()
-	_ = os.WriteFile(filepath.Join(src, "main.go"), []byte("package main\n"), 0o644)
+// Two agents on one project: neither sees the other's files, and Git brings
+// both home.
+func TestEachAgentWorksInItsOwnCopy(t *testing.T) {
+	project := t.TempDir()
+	must := func(args ...string) string {
+		t.Helper()
+		out, err := git(project, nil, args...)
+		if err != nil {
+			t.Fatalf("git %v: %v", args, err)
+		}
+		return out
+	}
+	must("init", "-q")
+	must("config", "user.name", "t")
+	must("config", "user.email", "t@example.com")
+	if err := os.WriteFile(filepath.Join(project, "main.txt"), []byte("one\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	must("add", "-A")
+	must("commit", "-qm", "start")
 
-	copies := t.TempDir()
-	copy1, clean1, err := PrepareCopy(src, copies, "agent-1")
+	base := t.TempDir()
+	var rooms []*Room
+	var copies []*Copy
+	for _, name := range []string{"one", "two"} {
+		c, err := NewCopy(project, base, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		room, err := Open(Config{Name: name, Copy: c, Internet: true, Folders: []FolderGrant{{Path: c.Dir, Write: true}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(c.Dir, name+".txt"), []byte(name), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		rooms, copies = append(rooms, room), append(copies, c)
+	}
+	if _, err := os.Stat(filepath.Join(copies[1].Dir, "one.txt")); err == nil {
+		t.Fatal("the second agent sees the first one's file")
+	}
+	for i, room := range rooms {
+		if err := room.Close(); err != nil {
+			t.Fatalf("close %d: %v", i, err)
+		}
+		if got := must("show", "--name-only", "--format=", copies[i].Branch); !strings.Contains(got, []string{"one.txt", "two.txt"}[i]) {
+			t.Fatalf("branch %s holds %q", copies[i].Branch, got)
+		}
+		if _, err := os.Stat(copies[i].Dir); err == nil {
+			t.Errorf("the copy %s is still there", copies[i].Dir)
+		}
+	}
+	if out := must("status", "--porcelain"); out != "" {
+		t.Errorf("the project itself changed: %q", out)
+	}
+}
+
+// What a command leaves running is in the room too, and closing the room takes
+// the folder's permission away again.
+func TestBackgroundJobsStayInTheRoom(t *testing.T) {
+	root := t.TempDir()
+	project, other := filepath.Join(root, "project"), filepath.Join(root, "other")
+	for _, d := range []string{project, other} {
+		if err := os.Mkdir(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	secret := filepath.Join(other, "secret.txt")
+	if err := os.WriteFile(secret, []byte("DO_NOT_READ"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	room, err := Open(Config{Name: "background", Internet: true, Folders: []FolderGrant{{Path: project, Write: true}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer clean1()
-	copy2, clean2, err := PrepareCopy(src, copies, "agent-2")
+	sess := axon.NewMemorySession()
+	_ = sess.SetCwd(project)
+	ag, err := axon.New(axon.Config{Model: fakeModel{}, SystemPrompt: "test", Builtins: []string{"shell"}, Session: sess, Runner: room})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer clean2()
-
-	if copy1 == copy2 {
-		t.Fatal("two agents got the same working copy")
+	defer ag.Close()
+	shells := axon.NewBackgroundShells()
+	defer shells.KillAll()
+	raw, _ := json.Marshal(map[string]any{"command": "echo in > in.txt; cat '" + secret + "' > leak.txt; echo done > done.txt", "run_in_background": true})
+	if _, err := axon.BashTool(sess, shells, axon.DefaultLimits()).Fn(context.Background(), raw); err != nil {
+		t.Fatal(err)
 	}
-	_ = os.WriteFile(filepath.Join(copy1, "only1.txt"), []byte("1"), 0o644)
-	if _, err := os.Stat(filepath.Join(copy2, "only1.txt")); err == nil {
-		t.Fatal("write in copy1 leaked to copy2")
+	for end := time.Now().Add(15 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		if _, err := os.Stat(filepath.Join(project, "done.txt")); err == nil {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("the background job never ran")
+		}
 	}
-
-	var gotAuth string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotAuth = r.Header.Get("Authorization")
-		w.WriteHeader(http.StatusOK)
-	}))
-	defer srv.Close()
-
-	client := &http.Client{
-		Transport: &SecretTransport{
-			Base: srv.Client().Transport,
-			Rules: []SecretRule{{
-				Host:   "127.0.0.1",
-				Header: "Authorization",
-				Prefix: "Bearer ",
-				Value:  "sk-top-secret",
-			}},
-		},
+	if _, err := os.Stat(filepath.Join(project, "in.txt")); err != nil {
+		t.Error("the job could not write its own project")
 	}
-	resp, err := client.Get(srv.URL)
+	if b, _ := os.ReadFile(filepath.Join(project, "leak.txt")); len(b) > 0 {
+		t.Errorf("the job read a file outside the room: %q", b)
+	}
+	if runtime.GOOS != "windows" {
+		return
+	}
+	shells.KillAll()
+	if err := room.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if out, _ := exec.Command("icacls", project).CombinedOutput(); strings.Contains(string(out), "S-1-15-2-") {
+		t.Errorf("the room's permission is still on the folder:\n%s", out)
+	}
+}
+
+// The everyday commands must feel the same in the Windows room, whose PowerShell
+// cannot look at the folders above it.
+func TestEverydayCommandsInTheWindowsRoom(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("PowerShell's own trouble")
+	}
+	project := filepath.Join(t.TempDir(), "it's mine")
+	if err := os.Mkdir(project, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	room, err := Open(Config{Name: "everyday", Folders: []FolderGrant{{Path: project, Write: true}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp.Body.Close()
-	if gotAuth != "Bearer sk-top-secret" {
-		t.Fatalf("got Authorization=%q, want Bearer sk-top-secret", gotAuth)
+	defer room.Close()
+	quoted := "'" + strings.ReplaceAll(project, "'", "''")
+	cmd := room.Shell("echo 1 > a.txt; mv a.txt b.txt; cp b.txt c.txt; mkdir d | out-null; mv c.txt d; rm b.txt; cd d; pwd; " +
+		"cd " + quoted + "'; (ls -r -file | % Name) -join ','; rm -r -fo " + quoted + "\\d'; \"left=$(@(ls).Count)\"; git --version; exit 3")
+	cmd.Dir = project
+	if err := room.Enclose(cmd); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := cmd.CombinedOutput()
+	out := strings.ReplaceAll(string(b), "\r", "")
+	if want := project + "\\d\nc.txt\nleft=0\ngit version"; !strings.HasPrefix(out, want) {
+		t.Errorf("got:\n%s\nwant it to start with:\n%s", out, want)
+	}
+	if code := cmd.ProcessState.ExitCode(); code != 3 {
+		t.Errorf("exit code %d, want 3", code)
 	}
 }
 

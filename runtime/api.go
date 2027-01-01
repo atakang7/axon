@@ -45,7 +45,7 @@ type Config struct {
 	// It is closed with the agent.
 	Traces TraceStore
 
-	// Runner, when set, executes shell commands and checks file paths for tools.
+	// Runner, when set, is the place the tools work in.
 	Runner CommandRunner
 
 	SystemPrompt string

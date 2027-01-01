@@ -2,6 +2,7 @@ package host
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -40,6 +41,24 @@ func NewAgent(l Launch, onEvent func(context.Context, axon.Event), maxIterations
 	if mCopy.HasTool("devices") {
 		envs = discoverEnvs(mCopy.Name, wd)
 	}
+
+	var runner axon.CommandRunner
+	started := false
+	if mCopy.Sandbox != nil {
+		room, folder, err := openManifestSandbox(&mCopy, wd)
+		if err != nil {
+			return nil, err
+		}
+		defer func() {
+			if !started {
+				_ = room.Close()
+			}
+		}()
+		runner, wd = room, folder
+		if l.Cwd != "" {
+			l.Cwd = folder
+		}
+	}
 	mCopy.Instructions = mCopy.Instructions + whereHint(wd, envs, &mCopy)
 
 	var servers []axon.MCPServer
@@ -47,15 +66,6 @@ func NewAgent(l Launch, onEvent func(context.Context, axon.Event), maxIterations
 		var hints string
 		servers, hints = toolServers(l.Cfg.MCPServers, mCopy.HasTool("brother"), mCopy.HasTool("judge"))
 		mCopy.Instructions += hints
-	}
-
-	var runner axon.CommandRunner
-	if mCopy.Sandbox != nil {
-		room, serr := openManifestSandbox(mCopy.Name, wd, mCopy.Sandbox)
-		if serr != nil {
-			return nil, serr
-		}
-		runner = room
 	}
 
 	agent, err := axon.NewFromManifest(&mCopy, axon.ManifestOptions{
@@ -79,11 +89,9 @@ func NewAgent(l Launch, onEvent func(context.Context, axon.Event), maxIterations
 		TitleModel: l.Model,
 	})
 	if err != nil {
-		if c, ok := runner.(interface{ Close() error }); ok {
-			_ = c.Close()
-		}
 		return nil, err
 	}
+	started = true // the agent closes its room from here on
 	if l.Cwd != "" {
 		if _, err := agent.Cd(l.Cwd); err != nil {
 			agent.Close()
@@ -132,7 +140,25 @@ func (l Launch) Sessions() (axon.SessionStore, error) {
 	return axon.SessionsOf(m, withRecords(l.Settings))
 }
 
-func openManifestSandbox(name, wd string, sb *axon.ManifestSandbox) (*sandbox.Room, error) {
+// openManifestSandbox opens the room an agent's axon.yaml describes, and says
+// which folder the agent works in: wd, or its own copy of that project.
+func openManifestSandbox(m *axon.Manifest, wd string) (*sandbox.Room, string, error) {
+	sb := m.Sandbox
+	if !sb.Outside && !sb.Screen && m.HasTool("screenshot") {
+		return nil, "", errors.New("screenshot needs a screen and the sandbox has none: turn the tool off, or set sandbox.screen: on")
+	}
+	var own *sandbox.Copy
+	if sb.Copy {
+		cache, err := os.UserCacheDir()
+		if err != nil {
+			return nil, "", err
+		}
+		if own, err = sandbox.NewCopy(wd, filepath.Join(cache, "axon", "copies"), m.Name); err != nil {
+			return nil, "", err
+		}
+		own.Said = func(s string) { fmt.Fprintln(os.Stderr, "axon: "+s) }
+		wd = own.Dir
+	}
 	var grants []sandbox.FolderGrant
 	for k, mode := range sb.Folders {
 		if mode == "off" {
@@ -149,12 +175,17 @@ func openManifestSandbox(name, wd string, sb *axon.ManifestSandbox) (*sandbox.Ro
 	if len(grants) == 0 && !sb.Outside {
 		grants = append(grants, sandbox.FolderGrant{Path: wd, Write: true})
 	}
-	return sandbox.Open(sandbox.Config{
-		Name:     name,
+	room, err := sandbox.Open(sandbox.Config{
+		Name:     m.Name,
+		Copy:     own,
 		Folders:  grants,
 		Internet: sb.InternetAllowed(),
 		Outside:  sb.Outside,
 	})
+	if err != nil && own != nil {
+		_ = os.RemoveAll(own.Dir) // a fresh clone: nobody has worked in it yet
+	}
+	return room, wd, err
 }
 
 // discoverEnvs finds the daemons this agent can reach from wd, returning nil
@@ -284,7 +315,11 @@ func whereHint(wd string, envs *client.Envs, m *axon.Manifest) string {
 	if hasShell && runtime.GOOS == "windows" {
 		// The exec tool prefers Git Bash and falls back to PowerShell; telling
 		// the model the wrong one made it write oracles that could not run.
-		fmt.Fprintf(&b, "\n- Shell: %s. Use python, not python3.", axon.ShellName())
+		shell := axon.ShellName()
+		if m != nil && m.Sandbox != nil && !m.Sandbox.Outside {
+			shell = "PowerShell" // Git Bash cannot start inside the Windows room
+		}
+		fmt.Fprintf(&b, "\n- Shell: %s. Use python, not python3.", shell)
 	}
 	for _, st := range others {
 		fmt.Fprintf(&b, "\n- Machine %q (%s) has %s. Its folder is %s. Run commands there with env_exec env=%q.", st.Name, st.OS, strings.Join(st.Has, ", "), st.Folder, st.Name)

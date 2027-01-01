@@ -3,6 +3,7 @@ package host
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"strings"
 
@@ -234,6 +235,20 @@ func resolveConfig(o Options) (config.Config, axon.Settings, *axon.Manifest, boo
 	if o.NoReasoning {
 		settings.Model.ExcludeReasoning = true
 		settings.Model.ReasoningEffort = "none"
+	}
+	if sb := manifest.Sandbox; sb != nil && !sb.Outside {
+		if !sb.InternetAllowed() {
+			// The provider searches the web on its own side, past every wall here.
+			options := maps.Clone(settings.Model.Options)
+			if options == nil {
+				options = map[string]any{}
+			}
+			options["web_search"] = false
+			settings.Model.Options = options
+		}
+		if sb.Time > 0 {
+			settings.Tools.Exec.MaxTimeout = sb.Time
+		}
 	}
 	if isCoder {
 		if err := applyMode(&cfg, &settings, resolveMode(o.Mode)); err != nil {

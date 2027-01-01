@@ -34,7 +34,11 @@ func StartManaged(cmd *exec.Cmd) (*Group, error) {
 		windows.CloseHandle(job)
 		return nil, fmt.Errorf("configure process job: %w", err)
 	}
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_SUSPENDED}
+	if cmd.SysProcAttr == nil {
+		cmd.SysProcAttr = &syscall.SysProcAttr{}
+	}
+	cmd.SysProcAttr.HideWindow = true
+	cmd.SysProcAttr.CreationFlags |= windows.CREATE_SUSPENDED
 	if err := cmd.Start(); err != nil {
 		windows.CloseHandle(job)
 		return nil, err

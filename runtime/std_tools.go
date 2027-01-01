@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/internal/codemap"
-	"github.com/atakang7/axon/v2/internal/writecheck"
 )
 
 // The tool set every coding model already knows: read_file, edit,
@@ -253,7 +252,7 @@ func EditTool(ws Workspace) Tool {
 				}
 				out := fmt.Sprintf("edited %s (%d replaced, line %d)", p.Path, count, line)
 				if ctx.Value(deferCheckKey{}) != true {
-					if check := writecheck.Run(ctx, []string{abs}); check != "" {
+					if check := checker(ws).Run(ctx, []string{abs}); check != "" {
 						out += "\n" + check
 					}
 				}
@@ -346,7 +345,7 @@ func WriteFileTool(ws Workspace) Tool {
 				createdMu.Unlock()
 			}
 			if ctx.Value(deferCheckKey{}) != true {
-				if check := writecheck.Run(ctx, []string{abs}); check != "" {
+				if check := checker(ws).Run(ctx, []string{abs}); check != "" {
 					out += "\n" + check
 				}
 			}

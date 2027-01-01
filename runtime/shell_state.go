@@ -26,6 +26,20 @@ type shellState struct {
 func (s *shellState) envFile() string { return filepath.Join(s.dir, "env.sh") }
 func (s *shellState) cwdFile() string { return filepath.Join(s.dir, "cwd") }
 
+// enter keeps the state files where the commands can reach them. A place with
+// a shell of its own carries no state.
+func (s *shellState) enter(r CommandRunner) {
+	if r == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.dir = r.Scratch()
+	if r.Shell("") != nil {
+		s.dir = ""
+	}
+}
+
 // enabled reports whether commands carry state between them.
 func (s *shellState) enabled() bool { return s != nil && s.dir != "" && persistentShell() }
 

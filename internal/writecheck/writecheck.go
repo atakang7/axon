@@ -34,9 +34,18 @@ const checkTimeout = 45 * time.Second
 // checkOutputLines bounds what a failed check reports.
 const checkOutputLines = 20
 
+// Checker runs the checks. Its zero value runs them as ordinary programs.
+type Checker struct {
+	// Enclose, when set, prepares each program before it starts, so a check
+	// runs in the same place as the tools. On an error the check is skipped.
+	Enclose func(*exec.Cmd) error
+	// Temp is where a check keeps its own files; "" is the system's place.
+	Temp string
+}
+
 // Run formats and checks the files a write touched and returns the
 // line to append to its result, or "" when nothing applies.
-func Run(ctx context.Context, paths []string) string {
+func (c Checker) Run(ctx context.Context, paths []string) string {
 	var lines []string
 	ran := map[string]bool{}        // checks that ran, named in an ok result
 	goDirs := map[string][]string{} // package dir -> files written there
@@ -47,7 +56,7 @@ func Run(ctx context.Context, paths []string) string {
 				lines = append(lines, msg)
 				continue
 			}
-			gofmtFile(ctx, p)
+			c.gofmtFile(ctx, p)
 			goDirs[filepath.Dir(p)] = append(goDirs[filepath.Dir(p)], p)
 		case ".json":
 			ran["json"] = true
@@ -57,19 +66,19 @@ func Run(ctx context.Context, paths []string) string {
 		case ".py":
 			if py := Python(); py != "" {
 				ran["py_compile"] = true
-				if msg := runCheck(ctx, filepath.Dir(p), py, "-m", "py_compile", p); msg != "" {
+				if msg := c.runCheck(ctx, filepath.Dir(p), py, "-m", "py_compile", p); msg != "" {
 					lines = append(lines, "python: "+msg)
 				}
 			}
 		case ".js", ".mjs", ".cjs":
 			if _, err := exec.LookPath("node"); err == nil {
 				ran["node --check"] = true
-				if msg := runCheck(ctx, filepath.Dir(p), "node", "--check", p); msg != "" {
+				if msg := c.runCheck(ctx, filepath.Dir(p), "node", "--check", p); msg != "" {
 					lines = append(lines, "node --check: "+msg)
 				}
 			}
 		case ".html", ".htm":
-			msg, n := htmlScripts(ctx, p)
+			msg, n := c.htmlScripts(ctx, p)
 			if n > 0 {
 				ran["node --check of inline scripts"] = true
 			}
@@ -85,7 +94,7 @@ func Run(ctx context.Context, paths []string) string {
 	sort.Strings(dirs)
 	built := false
 	for _, d := range dirs {
-		msg, didBuild := goBuild(ctx, d, goDirs[d])
+		msg, didBuild := c.goBuild(ctx, d, goDirs[d])
 		built = built || didBuild
 		if msg != "" {
 			lines = append(lines, msg)
@@ -109,6 +118,13 @@ func Run(ctx context.Context, paths []string) string {
 	return "check: FAILED — fix the reported line(s) with edit (do not rewrite the whole file)\n" + strings.Join(lines, "\n")
 }
 
+func (c Checker) enclose(cmd *exec.Cmd) error {
+	if c.Enclose == nil {
+		return nil
+	}
+	return c.Enclose(cmd)
+}
+
 func goSyntax(path string) string {
 	src, err := os.ReadFile(path)
 	if err != nil {
@@ -120,7 +136,7 @@ func goSyntax(path string) string {
 	return ""
 }
 
-func gofmtFile(ctx context.Context, path string) {
+func (c Checker) gofmtFile(ctx context.Context, path string) {
 	bin, err := exec.LookPath("gofmt")
 	if err != nil {
 		goBin, gerr := exec.LookPath("go")
@@ -131,13 +147,16 @@ func gofmtFile(ctx context.Context, path string) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	_ = exec.CommandContext(ctx, bin, "-w", path).Run()
+	cmd := exec.CommandContext(ctx, bin, "-w", path)
+	if c.enclose(cmd) == nil {
+		_ = cmd.Run()
+	}
 }
 
 // goBuild compiles the package in dir; a written test file vets the package
 // with its tests, which compiles them without running them. It reports
 // whether a build ran at all.
-func goBuild(ctx context.Context, dir string, files []string) (string, bool) {
+func (c Checker) goBuild(ctx context.Context, dir string, files []string) (string, bool) {
 	if _, err := exec.LookPath("go"); err != nil || !inGoModule(dir) {
 		return "", false
 	}
@@ -148,7 +167,7 @@ func goBuild(ctx context.Context, dir string, files []string) (string, bool) {
 			break
 		}
 	}
-	if msg := runCheck(ctx, dir, "go", args...); msg != "" {
+	if msg := c.runCheck(ctx, dir, "go", args...); msg != "" {
 		return "go " + args[0] + " (" + dir + "): " + msg, true
 	}
 	return "", true
@@ -223,7 +242,7 @@ var (
 
 // runCheck runs one check command and returns its output when it failed, ""
 // when it passed or could not run at all.
-func runCheck(ctx context.Context, dir, name string, args ...string) string {
+func (c Checker) runCheck(ctx context.Context, dir, name string, args ...string) string {
 	if name == "" {
 		return ""
 	}
@@ -234,6 +253,9 @@ func runCheck(ctx context.Context, dir, name string, args ...string) string {
 	defer cancel()
 	cmd := proctree.Command(ctx, name, args...)
 	cmd.Dir = dir
+	if c.enclose(cmd) != nil {
+		return ""
+	}
 	out, err := cmd.CombinedOutput()
 	if err == nil {
 		return ""
@@ -260,7 +282,7 @@ var inlineScript = regexp.MustCompile(`(?is)<script([^>]*)>(.*?)</script>`)
 
 // htmlScripts syntax-checks a page's inline scripts with node, modules as
 // .mjs. It returns the failures and how many scripts it checked.
-func htmlScripts(ctx context.Context, path string) (string, int) {
+func (c Checker) htmlScripts(ctx context.Context, path string) (string, int) {
 	if _, err := exec.LookPath("node"); err != nil {
 		return "", 0
 	}
@@ -280,14 +302,14 @@ func htmlScripts(ctx context.Context, path string) (string, int) {
 		if strings.Contains(attrs, "module") {
 			ext = ".mjs"
 		}
-		tmp, err := os.CreateTemp("", "inline-*"+ext)
+		tmp, err := os.CreateTemp(c.Temp, "inline-*"+ext)
 		if err != nil {
 			return strings.Join(fails, "\n"), n
 		}
 		_, _ = tmp.WriteString(body)
 		_ = tmp.Close()
 		n++
-		if msg := runCheck(ctx, filepath.Dir(path), "node", "--check", tmp.Name()); msg != "" {
+		if msg := c.runCheck(ctx, filepath.Dir(path), "node", "--check", tmp.Name()); msg != "" {
 			fails = append(fails, fmt.Sprintf("inline <script> #%d: %s", i+1, strings.ReplaceAll(msg, tmp.Name(), "script")))
 		}
 		_ = os.Remove(tmp.Name())

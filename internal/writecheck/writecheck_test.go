@@ -59,21 +59,21 @@ func TestRunJSONAndUnknownExt(t *testing.T) {
 	good := filepath.Join(dir, "ok.json")
 	_ = os.WriteFile(good, []byte(`{"ok":true}`), 0o644)
 
-	out := Run(context.Background(), []string{good})
+	out := (Checker{}).Run(context.Background(), []string{good})
 	if !strings.Contains(out, "check: ok (json)") {
 		t.Fatalf("Run good json = %q", out)
 	}
 
 	bad := filepath.Join(dir, "bad.json")
 	_ = os.WriteFile(bad, []byte(`{"bad":`), 0o644)
-	out = Run(context.Background(), []string{bad})
+	out = (Checker{}).Run(context.Background(), []string{bad})
 	if !strings.Contains(out, "check: FAILED") {
 		t.Fatalf("Run bad json = %q", out)
 	}
 
 	txt := filepath.Join(dir, "notes.txt")
 	_ = os.WriteFile(txt, []byte("hello"), 0o644)
-	if out := Run(context.Background(), []string{txt}); out != "" {
+	if out := (Checker{}).Run(context.Background(), []string{txt}); out != "" {
 		t.Fatalf("unknown extension should produce empty check, got %q", out)
 	}
 }
@@ -84,12 +84,12 @@ func TestRunChecksInlineScripts(t *testing.T) {
 	dir := t.TempDir()
 	bad := filepath.Join(dir, "bad.html")
 	_ = os.WriteFile(bad, []byte(`<script type="module">import * as T from 'x'; const a = ;</script>`), 0o644)
-	if got := Run(context.Background(), []string{bad}); !strings.Contains(got, "FAILED") || !strings.Contains(got, "inline <script> #1") {
+	if got := (Checker{}).Run(context.Background(), []string{bad}); !strings.Contains(got, "FAILED") || !strings.Contains(got, "inline <script> #1") {
 		t.Fatalf("broken inline script passed: %q", got)
 	}
 	good := filepath.Join(dir, "good.html")
 	_ = os.WriteFile(good, []byte(`<script type="module">import * as T from 'x'; const a = 1;</script><script src="a.js"></script>`), 0o644)
-	if got := Run(context.Background(), []string{good}); !strings.Contains(got, "check: ok (node --check of inline scripts)") {
+	if got := (Checker{}).Run(context.Background(), []string{good}); !strings.Contains(got, "check: ok (node --check of inline scripts)") {
 		t.Fatalf("good page: %q", got)
 	}
 }

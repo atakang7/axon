@@ -120,31 +120,20 @@ func ExecTool(ws Workspace, shells *BackgroundShells, lim Limits) Tool {
 			}
 
 			state := shells.shellState()
+			state.enter(runnerOf(ws))
 			if strings.TrimSpace(p.Dir) == "" {
 				resolvedDir = state.startDir(ws.Dir())
 			}
 
-			if r := runnerOf(ws); r != nil {
-				if err := r.AllowPath(resolvedDir, false); err != nil {
+			room := runnerOf(ws)
+			if room != nil {
+				if err := room.AllowPath(resolvedDir, false); err != nil {
 					return "", err
 				}
-				res, err := r.Run(ctx, RunRequest{
-					Command: p.Command,
-					Dir:     resolvedDir,
-					Timeout: time.Duration(p.TimeoutSeconds) * time.Second,
-				})
-				if err != nil {
-					return "", err
-				}
-				out := fmt.Sprintf("$ %s\n%s", p.Command, strings.TrimRight(res.Output, "\r\n"))
-				if res.ExitCode != 0 {
-					out += fmt.Sprintf("\n[exit %d]", res.ExitCode)
-				}
-				return out, nil
 			}
 
 			if p.RunInBackground {
-				sh, err := shells.start(p.Command, resolvedDir, Traceparent(ctx))
+				sh, err := shells.start(room, p.Command, resolvedDir, Traceparent(ctx))
 				if err != nil {
 					return "", err
 				}
@@ -153,7 +142,7 @@ func ExecTool(ws Workspace, shells *BackgroundShells, lim Limits) Tool {
 
 			display := p.Command
 			p.Command = state.wrap(p.Command)
-			out, err := runForeground(ctx, p, resolvedDir, lim.ExecOutputBytes, lim.ExecKillGrace, shells, display)
+			out, err := runForeground(ctx, room, p, resolvedDir, lim.ExecOutputBytes, lim.ExecKillGrace, shells, display)
 			if err != nil {
 				return "", err
 			}
@@ -173,14 +162,14 @@ func ExecTool(ws Workspace, shells *BackgroundShells, lim Limits) Tool {
 // long a killed command's output copier is waited on before it is abandoned
 // and whatever was captured is returned.
 func runForegroundProcess(ctx context.Context, p *execInput, resolvedDir string, outputBytes int, killGrace time.Duration) (string, error) {
-	return runForeground(ctx, p, resolvedDir, outputBytes, killGrace, nil, "")
+	return runForeground(ctx, nil, p, resolvedDir, outputBytes, killGrace, nil, "")
 }
 
 // autoBackground is how long a command runs in the foreground before it moves
 // to the background and the agent gets its turn back.
 var autoBackground = 25 * time.Second
 
-func runForeground(ctx context.Context, p *execInput, resolvedDir string, outputBytes int, killGrace time.Duration, shells *BackgroundShells, display string) (string, error) {
+func runForeground(ctx context.Context, room CommandRunner, p *execInput, resolvedDir string, outputBytes int, killGrace time.Duration, shells *BackgroundShells, display string) (string, error) {
 	if killGrace <= 0 {
 		killGrace = DefaultLimits().ExecKillGrace
 	}
@@ -188,7 +177,7 @@ func runForeground(ctx context.Context, p *execInput, resolvedDir string, output
 	runCtx, cancel := context.WithTimeout(ctx, time.Duration(p.TimeoutSeconds)*time.Second)
 	defer cancel()
 
-	cmd := foregroundShellCommand(p.Command)
+	cmd := shellCommand(room, p.Command, false)
 	// A command that leaves a child running in the background (cmd &) would
 	// otherwise block here until that child exits, since it inherits the
 	// output pipe. Once the shell itself exits, wait this long and move on.
@@ -206,6 +195,9 @@ func runForeground(ctx context.Context, p *execInput, resolvedDir string, output
 	cmd.Stdout = buf
 	cmd.Stderr = buf
 
+	if err := enclose(room, cmd); err != nil {
+		return "", err
+	}
 	group, err := startManagedProcess(cmd)
 	if err != nil {
 		return "", err

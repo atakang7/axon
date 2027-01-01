@@ -80,7 +80,7 @@ func (r *BackgroundShells) LogDir() string {
 	return r.dir
 }
 
-func (r *BackgroundShells) start(command, workdir, traceparent string) (*bgShell, error) {
+func (r *BackgroundShells) start(room CommandRunner, command, workdir, traceparent string) (*bgShell, error) {
 	r.mu.Lock()
 	r.next++
 	id := fmt.Sprintf("bash_%d", r.next)
@@ -92,7 +92,7 @@ func (r *BackgroundShells) start(command, workdir, traceparent string) (*bgShell
 		return nil, fmt.Errorf("create log: %w", err)
 	}
 
-	cmd := backgroundShellCommand(command)
+	cmd := shellCommand(room, command, true)
 	if workdir != "" {
 		cmd.Dir = workdir
 	}
@@ -108,7 +108,11 @@ func (r *BackgroundShells) start(command, workdir, traceparent string) (*bgShell
 
 	// New process group so we can SIGTERM the whole tree (servers often
 	// spawn children — killing only the shell leaves them orphaned).
-	group, err := startManagedProcess(cmd)
+	err = enclose(room, cmd)
+	var group *processGroup
+	if err == nil {
+		group, err = startManagedProcess(cmd)
+	}
 	if err != nil {
 		if dn != nil {
 			_ = dn.Close()

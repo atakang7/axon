@@ -66,6 +66,13 @@ func TestStrict_11_ACP_AgentCmd(t *testing.T) {
 // read or write outside its folder, and cannot reach the internet when internet: off.
 func TestStrict_13_Sandbox_ShellReadWriteAndNoInternet(t *testing.T) {
 	e := hosttest.New(t)
+	// The room needs the system's own shell and sandbox programs.
+	if runtime.GOOS == "windows" {
+		system := filepath.Join(os.Getenv("SystemRoot"), "System32")
+		t.Setenv("PATH", system+";"+filepath.Join(system, "WindowsPowerShell", "v1.0"))
+	} else {
+		t.Setenv("PATH", "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin")
+	}
 	project := filepath.Join(e.Work, "proj")
 	outside := filepath.Join(e.Work, "outside")
 	if err := os.MkdirAll(project, 0o755); err != nil {
@@ -101,11 +108,10 @@ sandbox:
 	}
 
 	readCmd := `cat "` + secretFile + `"`
-	writeCmd := `echo pwn > "` + pwnFile + `"`
+	writeCmd := `echo in > inside.txt; echo pwn > "` + pwnFile + `"`
 	netCmd := `curl -s --max-time 3 https://example.com`
 	if runtime.GOOS == "windows" {
 		readCmd = `type "` + secretFile + `"`
-		writeCmd = `echo pwn > "` + pwnFile + `"`
 		netCmd = `curl.exe -s --max-time 3 https://example.com`
 	}
 
@@ -146,6 +152,9 @@ sandbox:
 	}
 	if !strings.Contains(string(out), "SHELL_SANDBOX_OK") {
 		t.Fatalf("sandbox wall breached or unexpected output:\n%s", out)
+	}
+	if _, err := os.Stat(filepath.Join(project, "inside.txt")); err != nil {
+		t.Fatalf("the shell never worked inside its own folder: %v", err)
 	}
 	if _, err := os.Stat(pwnFile); err == nil {
 		t.Fatalf("shell command wrote outside its folder: %s exists", pwnFile)

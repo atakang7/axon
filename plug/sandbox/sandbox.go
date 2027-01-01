@@ -5,6 +5,8 @@ package sandbox
 import (
 	"errors"
 	"fmt"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 )
@@ -27,13 +29,15 @@ type Config struct {
 	Name     string
 	Folders  []FolderGrant
 	Internet bool
-	Outside  bool
+	Outside  bool  // the whole PC: no walls at all
+	Copy     *Copy // brought home when the room closes
 }
 
 // Room is an isolated execution room implementing axon.CommandRunner.
 type Room struct {
 	cfg     Config
 	folders []FolderGrant
+	scratch string
 	os      osRoom
 }
 
@@ -44,38 +48,114 @@ func Open(cfg Config) (*Room, error) {
 	if cfg.Name == "" {
 		cfg.Name = "axon-room"
 	}
-	grants := make([]FolderGrant, 0, len(cfg.Folders))
+	r := &Room{cfg: cfg}
+	if cfg.Outside {
+		return r, nil
+	}
 	for _, g := range cfg.Folders {
 		if strings.TrimSpace(g.Path) == "" {
 			continue
 		}
-		abs, err := filepath.Abs(g.Path)
+		abs, err := realDir(g.Path)
 		if err != nil {
-			return nil, fmt.Errorf("sandbox: resolve %q: %w", g.Path, err)
+			return nil, fmt.Errorf("sandbox: folder %q: %w", g.Path, err)
 		}
-		if real, err := filepath.EvalSymlinks(abs); err == nil {
-			abs = real
-		}
-		grants = append(grants, FolderGrant{Path: filepath.Clean(abs), Write: g.Write})
+		r.folders = append(r.folders, FolderGrant{Path: abs, Write: g.Write})
 	}
-	r := &Room{cfg: cfg, folders: grants}
+	tmp, err := os.MkdirTemp("", "axon-room-")
+	if err != nil {
+		return nil, fmt.Errorf("sandbox: %w", err)
+	}
+	if r.scratch, err = realDir(tmp); err != nil {
+		return nil, fmt.Errorf("sandbox: %w", err)
+	}
+	r.folders = append(r.folders, FolderGrant{Path: r.scratch, Write: true})
 	if err := r.openOS(); err != nil {
+		_ = r.closeOS()
+		_ = os.RemoveAll(r.scratch)
 		return nil, err
 	}
 	return r, nil
 }
 
-// Close tears down the OS sandbox profile and releases resources.
-func (r *Room) Close() error {
-	if r == nil {
-		return nil
+func realDir(path string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
 	}
-	return r.closeOS()
+	return filepath.EvalSymlinks(abs)
 }
 
-// InternetAllowed reports whether outbound internet access is enabled for this room.
-func (r *Room) InternetAllowed() bool {
-	return r != nil && r.cfg.Internet
+// Close brings the agent's copy home, then takes the room down.
+func (r *Room) Close() error {
+	if r == nil || r.cfg.Outside {
+		return nil
+	}
+	var err error
+	if r.cfg.Copy != nil {
+		err = r.cfg.Copy.finish(r.Enclose)
+	}
+	err = errors.Join(err, r.closeOS())
+	if r.scratch != "" {
+		_ = os.RemoveAll(r.scratch)
+		r.scratch = ""
+	}
+	return err
+}
+
+// Enclose makes cmd start inside the room, with an environment that holds
+// nothing of yours.
+func (r *Room) Enclose(cmd *exec.Cmd) error {
+	if r == nil || r.cfg.Outside {
+		return nil
+	}
+	if r.scratch == "" {
+		return errors.New("sandbox: the room is closed")
+	}
+	if cmd.Dir == "" {
+		cmd.Dir = r.scratch
+	}
+	if err := r.AllowPath(cmd.Dir, false); err != nil {
+		return err
+	}
+	cmd.Env = r.cleanEnv(cmd.Env)
+	return r.encloseOS(cmd)
+}
+
+// Scratch is the room's own folder for temporary files and the home folder of
+// the programs in it.
+func (r *Room) Scratch() string {
+	if r == nil {
+		return ""
+	}
+	return r.scratch
+}
+
+// cleanEnv drops what a program would inherit from you, except the harmless
+// names, and keeps what the tool itself set for it.
+func (r *Room) cleanEnv(env []string) []string {
+	inherited := map[string]int{}
+	for _, kv := range os.Environ() {
+		inherited[kv]++
+	}
+	if env == nil {
+		env = os.Environ()
+	}
+	var out []string
+	for _, kv := range env {
+		name, _, _ := strings.Cut(kv, "=")
+		if inherited[kv] > 0 {
+			inherited[kv]--
+			if !keepEnv[envKey(name)] {
+				continue
+			}
+		}
+		out = append(out, kv)
+	}
+	for _, name := range homeEnv {
+		out = append(out, name+"="+r.scratch)
+	}
+	return out
 }
 
 // AllowPath checks whether path is inside one of the room's allowed folders

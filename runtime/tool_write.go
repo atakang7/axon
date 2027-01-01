@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/atakang7/axon/v2/internal/writecheck"
 	"github.com/atakang7/axon/v2/runtime/playbook"
 )
 
@@ -147,7 +146,7 @@ func WriteTool(ws Workspace) Tool {
 				return out, err
 			}
 			if ctx.Value(deferCheckKey{}) != true {
-				if check := writecheck.Run(ctx, paths); check != "" {
+				if check := checker(ws).Run(ctx, paths); check != "" {
 					out += "\n" + check
 				}
 			}

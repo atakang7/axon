@@ -121,7 +121,7 @@ func TestMCPIntegration(t *testing.T) {
 		t.Fatalf("os.Executable: %v", err)
 	}
 
-	client, tools, err := startMCP(MCPServer{
+	client, tools, err := startMCP(nil, MCPServer{
 		Command:    exe,
 		Args:       []string{"-test.run=^TestHelperMCPServer$"},
 		Env:        []string{"GO_WANT_MCP_HELPER=1", "MCP_CUSTOM_VAL=hello"},

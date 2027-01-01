@@ -61,4 +61,30 @@ the room, only its walls.
 
 ## Learned
 
-- `runtime` stays sandbox-agnostic through `axon.CommandRunner` (`Run`, `AllowPath`, `InternetAllowed`) attached to `Config.Runner` / `Session`; `plug/sandbox` implements the Windows AppContainer room, Unix room, `PrepareCopy` isolated worktrees, and `SecretTransport` outbound secret injection.
+- The runtime's seam is `Config.Runner` (`runtime/runner.go`): wrap this program, give
+  me a shell, may I touch this path. Every road a program starts on goes through it:
+  commands, background jobs, MCP servers, syntax checks, screenshots. `plug/sandbox` is
+  the room behind it: AppContainer on Windows, bubblewrap on Linux, `sandbox-exec` on
+  macOS.
+- One `sandbox:` block in `axon.yaml` turns the room on. Coder has none yet, so it still
+  works in the open.
+- `copy: on` gives the agent its own Git copy of the project. Changes you haven't
+  committed stay behind in your folder.
+- On Windows the shell in the room is PowerShell, because Git Bash can't start in an
+  AppContainer. PowerShell wants to look at every folder up to `C:\`, which the room
+  hides, so `plug/sandbox/windows.go` gives it the project as a drive and its own `cd`,
+  `mv` and `rm`.
+- Programs installed in your user folder (Python, often) need a `folders:` line with
+  `read`. Node in `C:\Program Files\nodejs` is invisible until an administrator lets app
+  packages read that folder.
+- `screenshot` needs `screen: on`, and the agent refuses to start without it.
+- `internet: off` also turns off OpenRouter's web search, which runs outside the room.
+
+Still open:
+
+- **Secrets by name.** `sandbox.secrets` is refused with a clear error for now. The room
+  never sees your keys, so nothing leaks; it just can't use one either.
+- **Git hooks.** An agent in your real folder can leave a hook in `.git/hooks` that runs
+  when *you* commit. `copy: on` avoids it.
+- **Localhost on Linux.** With the internet on, the room shares the machine's network.
+  The daemon asks for a key, but other local servers may not.

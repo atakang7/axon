@@ -81,13 +81,26 @@ func pageURL(ws Workspace, target string) (url string, stop func(), err error) {
 	if !st.IsDir() {
 		dir, page = filepath.Dir(p), filepath.Base(p)
 	}
+	files, done := http.FileSystem(http.Dir(dir)), func() {}
+	if runnerOf(ws) != nil {
+		if err := allowPath(ws, dir, false); err != nil {
+			return "", nil, err
+		}
+		// A link inside the folder must not lead the page out of the room.
+		root, err := os.OpenRoot(dir)
+		if err != nil {
+			return "", nil, err
+		}
+		files, done = http.FS(root.FS()), func() { root.Close() }
+	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
+		done()
 		return "", nil, err
 	}
-	srv := &http.Server{Handler: http.FileServer(http.Dir(dir))}
+	srv := &http.Server{Handler: http.FileServer(files)}
 	go srv.Serve(ln)
-	return "http://" + ln.Addr().String() + "/" + page, func() { srv.Close() }, nil
+	return "http://" + ln.Addr().String() + "/" + page, func() { srv.Close(); done() }, nil
 }
 
 // shotFolder is where the PNGs go. Without one asked for, each call gets a
@@ -95,10 +108,10 @@ func pageURL(ws Workspace, target string) (url string, stop func(), err error) {
 // other's desktop.png.
 func shotFolder(ws Workspace, asked string) (string, error) {
 	if asked != "" {
-		if filepath.IsAbs(asked) {
-			return asked, nil
+		if !filepath.IsAbs(asked) {
+			asked = filepath.Join(ws.Dir(), asked)
 		}
-		return filepath.Join(ws.Dir(), asked), nil
+		return asked, allowPath(ws, asked, true)
 	}
 	root := filepath.Join(SessionConfig{}.dataDir(), "axon-shots") // kept with the sessions, not in temp: the chat shows them later
 	if err := os.MkdirAll(root, 0o755); err != nil {

@@ -192,7 +192,7 @@ func TestBashOutputAndKillEdges(t *testing.T) {
 			t.Error("unknown shell")
 		}
 	}
-	sh, err := shells.start("echo done", t.TempDir(), "")
+	sh, err := shells.start(nil, "echo done", t.TempDir(), "")
 	if err != nil {
 		t.Fatal(err)
 	}

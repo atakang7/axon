@@ -39,11 +39,11 @@ func TestBackgroundShellIDsPerRegistry(t *testing.T) {
 	shells := NewBackgroundShells()
 	defer shells.KillAll()
 
-	sh1, err := shells.start("true", "", "")
+	sh1, err := shells.start(nil, "true", "", "")
 	if err != nil {
 		t.Fatalf("start: %v", err)
 	}
-	sh2, err := shells.start("true", "", "")
+	sh2, err := shells.start(nil, "true", "", "")
 	if err != nil {
 		t.Fatalf("start: %v", err)
 	}
@@ -53,7 +53,7 @@ func TestBackgroundShellIDsPerRegistry(t *testing.T) {
 
 	fresh := NewBackgroundShells()
 	defer fresh.KillAll()
-	sh3, err := fresh.start("true", "", "")
+	sh3, err := fresh.start(nil, "true", "", "")
 	if err != nil {
 		t.Fatalf("start: %v", err)
 	}
@@ -71,7 +71,7 @@ func TestFormatBgStart(t *testing.T) {
 	defer shells.KillAll()
 
 	dir := t.TempDir()
-	sh, err := shells.start("true", dir, "")
+	sh, err := shells.start(nil, "true", dir, "")
 	if err != nil {
 		t.Fatalf("start: %v", err)
 	}
@@ -112,7 +112,7 @@ func TestBashOutputDeltaNeverRepeats(t *testing.T) {
 	// cannot emit "second" until the test releases it, so a slow CI machine
 	// cannot make this test race against the clock.
 	workdir := t.TempDir()
-	sh, err := shells.start(`echo first; while [ ! -f release ]; do sleep 0.01; done; echo second`, workdir, "")
+	sh, err := shells.start(nil, `echo first; while [ ! -f release ]; do sleep 0.01; done; echo second`, workdir, "")
 	if err != nil {
 		t.Fatalf("start: %v", err)
 	}
@@ -167,7 +167,7 @@ func TestBashOutputStatusTransitionsOnExit(t *testing.T) {
 	tool := BashOutputTool(shells, testLimits())
 
 	workdir := t.TempDir()
-	sh, err := shells.start(`echo ready; while [ ! -f release ]; do sleep 0.01; done`, workdir, "")
+	sh, err := shells.start(nil, `echo ready; while [ ! -f release ]; do sleep 0.01; done`, workdir, "")
 	if err != nil {
 		t.Fatalf("start: %v", err)
 	}
@@ -206,7 +206,7 @@ func TestBashOutputStatusSignaled(t *testing.T) {
 	shells := NewBackgroundShells()
 	defer shells.KillAll()
 
-	sh, err := shells.start("echo ready; sleep 30", "", "")
+	sh, err := shells.start(nil, "echo ready; sleep 30", "", "")
 	if err != nil {
 		t.Fatalf("start: %v", err)
 	}
@@ -230,7 +230,7 @@ func TestBashOutputMaxBytesKeepsTailAndAdvancesOffset(t *testing.T) {
 	defer shells.KillAll()
 	tool := BashOutputTool(shells, testLimits())
 
-	sh, err := shells.start("printf 'AAAAA'; printf 'BBBBB'", "", "")
+	sh, err := shells.start(nil, "printf 'AAAAA'; printf 'BBBBB'", "", "")
 	if err != nil {
 		t.Fatalf("start: %v", err)
 	}
@@ -273,7 +273,7 @@ func TestBashOutputMaxBytesDefaultsToLimit(t *testing.T) {
 	lim.BashOutputMaxBytes = 4
 	tool := BashOutputTool(shells, lim)
 
-	sh, err := shells.start("printf '0123456789'", "", "")
+	sh, err := shells.start(nil, "printf '0123456789'", "", "")
 	if err != nil {
 		t.Fatalf("start: %v", err)
 	}
@@ -297,7 +297,7 @@ func TestBashOutputTailLinesTrimsDelta(t *testing.T) {
 	defer shells.KillAll()
 	tool := BashOutputTool(shells, testLimits())
 
-	sh, err := shells.start(`printf 'l1\nl2\nl3\nl4\n'`, "", "")
+	sh, err := shells.start(nil, `printf 'l1\nl2\nl3\nl4\n'`, "", "")
 	if err != nil {
 		t.Fatalf("start: %v", err)
 	}
@@ -326,7 +326,7 @@ func TestBashOutputHandlesTruncatedLog(t *testing.T) {
 	shells := NewBackgroundShells()
 	defer shells.KillAll()
 
-	sh, err := shells.start("printf '0123456789'", "", "")
+	sh, err := shells.start(nil, "printf '0123456789'", "", "")
 	if err != nil {
 		t.Fatalf("start: %v", err)
 	}
@@ -358,7 +358,7 @@ func TestBashOutputReadNewConcurrentNoDoubleDelivery(t *testing.T) {
 	shells := NewBackgroundShells()
 	defer shells.KillAll()
 
-	sh, err := shells.start("for i in $(seq 1 200); do printf 'x'; done", "", "")
+	sh, err := shells.start(nil, "for i in $(seq 1 200); do printf 'x'; done", "", "")
 	if err != nil {
 		t.Fatalf("start: %v", err)
 	}
@@ -405,7 +405,7 @@ func TestKillShellUnknownAndLive(t *testing.T) {
 		t.Fatal("expected error for an unknown shell_id")
 	}
 
-	sh, err := shells.start("sleep 30", "", "")
+	sh, err := shells.start(nil, "sleep 30", "", "")
 	if err != nil {
 		t.Fatalf("start: %v", err)
 	}
@@ -429,7 +429,7 @@ func TestKillAlreadyFinishedShellIsNoop(t *testing.T) {
 	shells := NewBackgroundShells()
 	defer shells.KillAll()
 
-	sh, err := shells.start("true", "", "")
+	sh, err := shells.start(nil, "true", "", "")
 	if err != nil {
 		t.Fatalf("start: %v", err)
 	}
@@ -452,7 +452,7 @@ func TestKillSIGKILLsAfterGracePeriod(t *testing.T) {
 	defer shells.KillAll()
 
 	// Do not signal until the shell has actually installed the TERM trap.
-	sh, err := shells.start(`trap '' TERM; echo ready; sleep 30`, "", "")
+	sh, err := shells.start(nil, `trap '' TERM; echo ready; sleep 30`, "", "")
 	if err != nil {
 		t.Fatalf("start: %v", err)
 	}
@@ -485,7 +485,7 @@ func TestKillAllTerminatesConcurrentlyAndIsSafeWhenEmpty(t *testing.T) {
 
 	shells := NewBackgroundShells()
 	for i := 0; i < 3; i++ {
-		sh, err := shells.start(`trap '' TERM; echo ready; sleep 30`, "", "")
+		sh, err := shells.start(nil, `trap '' TERM; echo ready; sleep 30`, "", "")
 		if err != nil {
 			t.Fatalf("start: %v", err)
 		}
@@ -518,7 +518,7 @@ func TestKillReapsGrandchildren(t *testing.T) {
 	shells := NewBackgroundShells()
 	defer shells.KillAll()
 
-	sh, err := shells.start(`sleep 100 & echo "child_pid=$!"; wait`, "", "")
+	sh, err := shells.start(nil, `sleep 100 & echo "child_pid=$!"; wait`, "", "")
 	if err != nil {
 		t.Fatalf("start: %v", err)
 	}
@@ -551,11 +551,11 @@ func TestBackgroundShellRegistriesIsolateLogContents(t *testing.T) {
 	b := NewBackgroundShells()
 	defer b.KillAll()
 
-	sha, err := a.start("printf 'registry-A'", "", "")
+	sha, err := a.start(nil, "printf 'registry-A'", "", "")
 	if err != nil {
 		t.Fatalf("start A: %v", err)
 	}
-	shb, err := b.start("printf 'registry-B'", "", "")
+	shb, err := b.start(nil, "printf 'registry-B'", "", "")
 	if err != nil {
 		t.Fatalf("start B: %v", err)
 	}
@@ -597,7 +597,7 @@ func TestBackgroundShellStartExecutionContract(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		pwd = "pwd -W"
 	}
-	sh, err := shells.start(pwd+`; echo stdout-line; echo stderr-line >&2; if read x; then echo unexpected-stdin; else echo stdin-eof; fi`, workdir, "")
+	sh, err := shells.start(nil, pwd+`; echo stdout-line; echo stderr-line >&2; if read x; then echo unexpected-stdin; else echo stdin-eof; fi`, workdir, "")
 	if err != nil {
 		t.Fatalf("start: %v", err)
 	}
@@ -633,7 +633,7 @@ func TestBackgroundShellConcurrentStartsHaveUniqueIDs(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			sh, err := shells.start("true", "", "")
+			sh, err := shells.start(nil, "true", "", "")
 			if err != nil {
 				errs <- err
 				return
@@ -671,7 +671,7 @@ func TestBackgroundShellReportsNonZeroExitCode(t *testing.T) {
 	shells := NewBackgroundShells()
 	defer shells.KillAll()
 
-	sh, err := shells.start("exit 7", "", "")
+	sh, err := shells.start(nil, "exit 7", "", "")
 	if err != nil {
 		t.Fatalf("start: %v", err)
 	}
@@ -690,7 +690,7 @@ func TestBackgroundShellStartFailureDoesNotRegisterShell(t *testing.T) {
 	defer shells.KillAll()
 
 	missingDir := filepath.Join(t.TempDir(), "does-not-exist")
-	if _, err := shells.start("echo should-not-run", missingDir, ""); err == nil {
+	if _, err := shells.start(nil, "echo should-not-run", missingDir, ""); err == nil {
 		t.Fatal("start with a nonexistent working directory unexpectedly succeeded")
 	}
 	if got := len(shells.list()); got != 0 {
@@ -706,7 +706,7 @@ func TestBashOutputHandlesReplacedLargerLog(t *testing.T) {
 	shells := NewBackgroundShells()
 	defer shells.KillAll()
 
-	sh, err := shells.start("printf '0123456789'", "", "")
+	sh, err := shells.start(nil, "printf '0123456789'", "", "")
 	if err != nil {
 		t.Fatalf("start: %v", err)
 	}

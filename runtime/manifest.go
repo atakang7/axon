@@ -106,7 +106,7 @@ type ManifestSandbox struct {
 	Internet *bool
 	Folders  map[string]string
 	Outside  bool
-	Secrets  []string
+	Copy     bool
 	Screen   bool
 	Time     Duration
 }
@@ -173,7 +173,7 @@ type ManifestOptions struct {
 	ExtraTools []Tool
 	// ExtraNudges are appended after the manifest's nudges when supplied by host.
 	ExtraNudges []Nudge
-	// Runner, when set, runs shell commands and checks file paths for tools.
+	// Runner, when set, is the place the tools work in.
 	Runner CommandRunner
 }
 
@@ -1312,6 +1312,12 @@ func parseManifestSandbox(source string, n *yaml.Node) (*ManifestSandbox, error)
 				return nil, err
 			}
 			sb.Internet = &b
+		case "copy":
+			b, err := parseSwitch(v)
+			if err != nil {
+				return nil, err
+			}
+			sb.Copy = b
 		case "outside":
 			b, err := parseSwitch(v)
 			if err != nil {
@@ -1342,14 +1348,7 @@ func parseManifestSandbox(source string, n *yaml.Node) (*ManifestSandbox, error)
 				sb.Folders[v.Content[j].Value] = mode
 			}
 		case "secrets":
-			if v.Kind != yaml.SequenceNode {
-				return nil, manifestErr(source, v.Line, "sandbox.secrets must be a list of names")
-			}
-			for _, item := range v.Content {
-				if s := strings.TrimSpace(item.Value); s != "" {
-					sb.Secrets = append(sb.Secrets, s)
-				}
-			}
+			return nil, manifestErr(source, k.Line, "sandbox.secrets does not work yet; the sandbox never sees your keys")
 		default:
 			return nil, manifestErr(source, k.Line, "unknown sandbox field %q", k.Value)
 		}
