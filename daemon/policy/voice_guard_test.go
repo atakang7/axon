@@ -69,3 +69,18 @@ func TestVoiceOnlyReadsAndSendsAndPCHelperDoor(t *testing.T) {
 		t.Fatalf("pc-helper on Hub: ok=%v err=%v, want ErrDenied", ok, err)
 	}
 }
+
+func TestDesktopAppManifest(t *testing.T) {
+	m := AppManifest("desktop")
+	if m.Kind != hub.KindApp || m.Name != "desktop" {
+		t.Fatalf("AppManifest(desktop) = %+v", m)
+	}
+	for _, act := range []string{"read", "send", "approve", "settings"} {
+		if err := CheckAppAction(m, act); err != nil {
+			t.Errorf("desktop %q should be allowed: %v", act, err)
+		}
+	}
+	if err := CheckAppAction(m, "exec"); !errors.Is(err, ErrDenied) {
+		t.Errorf("desktop exec = %v, want ErrDenied", err)
+	}
+}

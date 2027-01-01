@@ -1,0 +1,4 @@
+axon-desktop
+axon-desktop.exe
+*.app
+dist/
