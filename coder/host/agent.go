@@ -196,6 +196,9 @@ func openManifestSandbox(m *axon.Manifest, wd string) (*sandbox.Room, string, er
 		} else if !filepath.IsAbs(k) {
 			path = filepath.Join(wd, k)
 		}
+		if real, err := filepath.EvalSymlinks(path); err == nil {
+			path = real // one folder may be written under two names
+		}
 		named = named || filepath.Clean(path) == wd
 		if mode == "off" {
 			shut = append(shut, filepath.Clean(path))
