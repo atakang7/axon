@@ -25,5 +25,8 @@ tools:
   code_sessions:
   voice_prefs:
 
+storage:
+  traces: { use: clickhouse, keep: forever }
+
 limits:
   max_iterations: 8

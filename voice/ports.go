@@ -3,10 +3,16 @@ package voice
 import (
 	"context"
 	"encoding/binary"
+	"fmt"
 	"log"
 	"math"
+	"os"
 	"time"
 
+	"github.com/atakang7/axon/v2/daemon/client"
+	"github.com/atakang7/axon/v2/daemon/presence"
+	"github.com/atakang7/axon/v2/daemon/state"
+	"github.com/atakang7/axon/v2/daemon/trust"
 	"github.com/atakang7/axon/v2/voice/audio"
 )
 
@@ -52,10 +58,57 @@ func voicePortsFor(j *voiceHub) voicePorts {
 		show: func(s vstate) {
 			log.Printf("axon voice: %s", s)
 			hudShow(hudOf(s), 0)
+			reportVoiceState(s)
 		},
 		keyHeld:    talkKeyHeld,
 		saveFailed: saveFailed,
 	}
+}
+
+// voiceStateRow maps Voice's live state machine to the shared agent state row.
+func voiceStateRow(s vstate) state.Row {
+	host, _ := os.Hostname()
+	if host == "" {
+		host = "local"
+	}
+	now := time.Now().UTC()
+	row := state.Row{
+		AgentID:   fmt.Sprintf("%s:voice:%d", host, os.Getpid()),
+		Machine:   host,
+		AgentName: "voice",
+		App:       "voice",
+		At:        now,
+	}
+	switch s {
+	case vIdle:
+		row.State = state.Idle
+	case vRecording:
+		row.State, row.Step, row.StepStartedAt = state.Working, "listen", now
+	case vTranscribing:
+		row.State, row.Step, row.StepStartedAt = state.Working, "transcribe", now
+	case vRouting:
+		row.State, row.Step, row.StepStartedAt = state.Working, "think", now
+	case vGenerating, vPlaying:
+		row.State, row.Step, row.StepStartedAt = state.Working, "speak", now
+	case vPaused:
+		row.State, row.Step = state.Idle, "paused"
+	case vError:
+		row.State, row.Reason = state.Failed, "voice error"
+	default:
+		row.State = state.Idle
+	}
+	return row
+}
+
+// reportVoiceState pushes Voice's current state to the local daemon without
+// blocking audio or UI loops.
+func reportVoiceState(s vstate) {
+	row := voiceStateRow(s)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
+		defer cancel()
+		presence.Report(ctx, trust.URL(client.LocalAddr()), voiceRoad(), row, os.Getpid())
+	}()
 }
 
 // runVoiceFile sends one recorded clip through the whole flow and waits

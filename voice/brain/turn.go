@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	axon "github.com/atakang7/axon/v2/runtime"
+	_ "github.com/atakang7/axon/v2/plug/clickhouse"
 )
 
 // spokenTurn is one utterance being answered. The runtime runs the loop; this
@@ -21,10 +22,15 @@ type spokenTurn struct {
 }
 
 func (t *spokenTurn) run(ctx context.Context, sess *axon.Session, said string) error {
+	settings := axon.DefaultSettings()
+	if t.brain.TraceSettings != nil {
+		settings = t.brain.TraceSettings()
+	}
+	settings.Retry.MaxAttempts = 1 // StreamModel tries again itself
 	a, err := axon.NewFromManifest(t.brain.agent(), axon.ManifestOptions{
 		Model:       t,
 		Session:     sess,
-		Settings:    axon.Settings{Retry: axon.RetryConfig{MaxAttempts: 1}}, // StreamModel tries again itself
+		Settings:    settings,
 		ToolBundles: t.tools(),
 	})
 	if err != nil {

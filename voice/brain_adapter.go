@@ -20,6 +20,7 @@ import (
 	"github.com/atakang7/axon/v2/daemon/control"
 	"github.com/atakang7/axon/v2/daemon/trust"
 	"github.com/atakang7/axon/v2/internal/datadir"
+	axon "github.com/atakang7/axon/v2/runtime"
 	"github.com/atakang7/axon/v2/voice/audio"
 	"github.com/atakang7/axon/v2/voice/brain"
 	"github.com/atakang7/axon/v2/voice/desk"
@@ -418,6 +419,12 @@ func (j *voiceHub) ensureBrain(newPl func(rate int) (voicePlayer, error)) (*brai
 				}
 			},
 			OnFoldReady: j.maybeFoldAsync,
+			TraceSettings: func() axon.Settings {
+				if s, err := axon.Load(); err == nil {
+					return s
+				}
+				return axon.DefaultSettings()
+			},
 		}
 	}
 	if j.ttsPipe == nil && newPl != nil {

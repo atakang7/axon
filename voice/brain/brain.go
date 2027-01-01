@@ -41,9 +41,10 @@ type Brain struct {
 	// built-in one.
 	Agent func() *axon.Manifest
 
-	GetPrefs    func() VoicePrefs
-	SavePrefs   func(VoicePrefs)
-	OnFoldReady func() // optional hook to kick async memory folding
+	GetPrefs      func() VoicePrefs
+	SavePrefs     func(VoicePrefs)
+	OnFoldReady   func()              // optional hook to kick async memory folding
+	TraceSettings func() axon.Settings // optional settings supplying trace storage (e.g. ClickHouse)
 }
 
 var (
