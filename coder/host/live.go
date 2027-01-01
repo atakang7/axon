@@ -211,7 +211,8 @@ func fetchStateNow(ctx context.Context, settings axon.Settings) ([]state.Row, er
 	}
 	// 2. Fallback: direct single StateNow query when ClickHouse is configured and no daemon is running.
 	if db, ok := records.FindClickHouse(settings.Records.NewSink()); ok {
-		return state.ClickHouseStore{DB: db}.StateNow(ctx, time.Now().UTC(), state.DaemonStaleAfter)
+		st := &state.ClickHouseStore{DB: db}
+		return st.StateNow(ctx, time.Now().UTC(), state.DaemonStaleAfter)
 	}
 	return nil, errors.New("no local daemon or ClickHouse state store reachable")
 }

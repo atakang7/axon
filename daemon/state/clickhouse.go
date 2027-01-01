@@ -6,8 +6,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/atakang7/axon/v2/internal/records"
@@ -47,20 +49,60 @@ ORDER BY (agent_id, seq)`, table)
 }
 
 // ClickHouseStore reads and writes agent state rows in ClickHouse.
+// It uses ailog.agent_state when the database user can create/access it, and
+// seamlessly falls back to ailog.files (prefix "state/") if CREATE TABLE is
+// denied, so no manual database setup is ever required.
 type ClickHouseStore struct {
 	DB    records.ClickHouseSink
 	Table string
+
+	mu          sync.Mutex
+	modeChecked bool
+	useFiles    bool
 }
 
-func (s ClickHouseStore) table() string {
+const stateFilesPrefix = "state/"
+
+func (s *ClickHouseStore) table() string {
 	if s.Table != "" {
 		return s.Table
 	}
 	return DefaultTable
 }
 
+func (s *ClickHouseStore) usingFiles(ctx context.Context) bool {
+	s.mu.Lock()
+	if s.modeChecked {
+		u := s.useFiles
+		s.mu.Unlock()
+		return u
+	}
+	s.mu.Unlock()
+
+	err := s.EnsureTable(ctx)
+	useFiles := false
+	if err != nil {
+		low := strings.ToLower(err.Error())
+		if strings.Contains(low, "not enough privileges") ||
+			strings.Contains(low, "access_denied") ||
+			strings.Contains(low, "readonly") ||
+			strings.Contains(low, "403") ||
+			strings.Contains(low, "unknown_table") ||
+			strings.Contains(low, "code: 497") {
+			useFiles = true
+		}
+	}
+	s.mu.Lock()
+	if err == nil || useFiles {
+		s.modeChecked = true
+		s.useFiles = useFiles
+	}
+	s.mu.Unlock()
+	return useFiles
+}
+
 // EnsureTable creates the state table if it does not already exist.
-func (s ClickHouseStore) EnsureTable(ctx context.Context) error {
+func (s *ClickHouseStore) EnsureTable(ctx context.Context) error {
 	_, err := s.DB.Query(ctx, CreateTableSQL(s.table()), nil, nil)
 	return err
 }
@@ -168,9 +210,12 @@ func fromWire(w wireRow) Row {
 }
 
 // Insert appends rows to ClickHouse in one HTTP request.
-func (s ClickHouseStore) Insert(ctx context.Context, rows []Row) error {
+func (s *ClickHouseStore) Insert(ctx context.Context, rows []Row) error {
 	if len(rows) == 0 {
 		return nil
+	}
+	if s.usingFiles(ctx) {
+		return s.insertFiles(ctx, rows)
 	}
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
@@ -185,6 +230,20 @@ func (s ClickHouseStore) Insert(ctx context.Context, rows []Row) error {
 	)
 	_, err := s.DB.Query(ctx, q, nil, buf.Bytes())
 	return err
+}
+
+func (s *ClickHouseStore) insertFiles(ctx context.Context, rows []Row) error {
+	files := make(map[string][]byte, len(rows))
+	for _, r := range rows {
+		b, err := json.Marshal(r)
+		if err != nil {
+			return err
+		}
+		// Zero-padded 20-digit seq sorts lexicographically identically to numeric seq.
+		path := fmt.Sprintf("%s%s/%020d", stateFilesPrefix, url.PathEscape(r.AgentID), r.Seq)
+		files[path] = b
+	}
+	return s.DB.PutAll(ctx, files)
 }
 
 // StateNowQuery returns the single SQL query that fetches the latest row (by
@@ -215,7 +274,10 @@ FORMAT JSONEachRow`, table)
 }
 
 // StateNow runs the single "state now" query and applies machine-liveness rules.
-func (s ClickHouseStore) StateNow(ctx context.Context, now time.Time, staleAfter time.Duration) ([]Row, error) {
+func (s *ClickHouseStore) StateNow(ctx context.Context, now time.Time, staleAfter time.Duration) ([]Row, error) {
+	if s.usingFiles(ctx) {
+		return s.stateNowFiles(ctx, now, staleAfter)
+	}
 	out, err := s.DB.Query(ctx, StateNowQuery(s.table()), nil, nil)
 	if err != nil {
 		return nil, err
@@ -227,11 +289,33 @@ func (s ClickHouseStore) StateNow(ctx context.Context, now time.Time, staleAfter
 	return ResolveNow(raw, now, staleAfter), nil
 }
 
+func (s *ClickHouseStore) stateNowFiles(ctx context.Context, now time.Time, staleAfter time.Duration) ([]Row, error) {
+	q := `SELECT
+	argMax(body, splitByChar('/', path)[3]) AS body,
+	argMax(updated, splitByChar('/', path)[3]) AS recorded_at
+FROM ailog.files
+WHERE startsWith(path, {p:String})
+GROUP BY splitByChar('/', path)[2]
+FORMAT JSONEachRow`
+	out, err := s.DB.Query(ctx, q, map[string]string{"p": stateFilesPrefix}, nil)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := parseFilesRows(out)
+	if err != nil {
+		return nil, err
+	}
+	return ResolveNow(raw, now, staleAfter), nil
+}
+
 // Since returns deduplicated state transition rows recorded after the given
 // ClickHouse server timestamp, ordered by (recorded_at, agent_id, seq).
-func (s ClickHouseStore) Since(ctx context.Context, after time.Time, limit int) ([]Row, error) {
+func (s *ClickHouseStore) Since(ctx context.Context, after time.Time, limit int) ([]Row, error) {
 	if limit <= 0 || limit > 5000 {
 		limit = 500
+	}
+	if s.usingFiles(ctx) {
+		return s.sinceFiles(ctx, after, limit)
 	}
 	q := fmt.Sprintf(`SELECT
 	agent_id,
@@ -260,6 +344,52 @@ FORMAT JSONEachRow`, s.table(), limit)
 		return nil, err
 	}
 	return parseJSONEachRow(out)
+}
+
+func (s *ClickHouseStore) sinceFiles(ctx context.Context, after time.Time, limit int) ([]Row, error) {
+	q := fmt.Sprintf(`SELECT
+	any(body) AS body,
+	min(updated) AS recorded_at
+FROM ailog.files
+WHERE startsWith(path, {p:String})
+  AND updated > parseDateTime64BestEffort({after:String}, 3, 'UTC')
+GROUP BY path
+ORDER BY recorded_at ASC, path ASC
+LIMIT %d
+FORMAT JSONEachRow`, limit)
+	out, err := s.DB.Query(ctx, q, map[string]string{"p": stateFilesPrefix, "after": formatCHTime(after)}, nil)
+	if err != nil {
+		return nil, err
+	}
+	return parseFilesRows(out)
+}
+
+func parseFilesRows(data []byte) ([]Row, error) {
+	var rows []Row
+	sc := bufio.NewScanner(bytes.NewReader(data))
+	sc.Buffer(make([]byte, 64*1024), 4<<20)
+	for sc.Scan() {
+		line := bytes.TrimSpace(sc.Bytes())
+		if len(line) == 0 {
+			continue
+		}
+		var env struct {
+			Body       string `json:"body"`
+			RecordedAt string `json:"recorded_at"`
+		}
+		if err := json.Unmarshal(line, &env); err != nil {
+			return nil, fmt.Errorf("parse state file row: %w", err)
+		}
+		var r Row
+		if err := json.Unmarshal([]byte(env.Body), &r); err != nil {
+			continue
+		}
+		if ts := parseCHTime(env.RecordedAt); !ts.IsZero() {
+			r.RecordedAt = ts
+		}
+		rows = append(rows, r)
+	}
+	return rows, sc.Err()
 }
 
 func parseJSONEachRow(data []byte) ([]Row, error) {

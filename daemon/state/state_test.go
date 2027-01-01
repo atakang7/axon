@@ -161,7 +161,7 @@ func TestStoreInsertStateNowAndSince(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	store := ClickHouseStore{
+	store := &ClickHouseStore{
 		DB:    records.ClickHouseSink{URL: srv.URL, User: "test"},
 		Table: "ailog.agent_state_test",
 	}
