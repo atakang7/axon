@@ -178,7 +178,7 @@ func main() {
 	for _, dep := range strings.Split(strings.TrimSpace(string(depsOut)), "\n") {
 		dep = strings.TrimSpace(dep)
 		part, ours := strings.CutPrefix(dep, "github.com/atakang7/axon/v2/")
-		if ours && part != "runtime" && !strings.HasPrefix(part, "internal/") {
+		if ours && part != "runtime" && !strings.HasPrefix(part, "runtime/") && !strings.HasPrefix(part, "internal/") {
 			t.Errorf("a program of only the runtime pulls in %q", dep)
 		}
 	}

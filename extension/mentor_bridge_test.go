@@ -1,4 +1,4 @@
-package browser
+package extension
 
 import (
 	"bytes"
@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/atakang7/axon/v2/coder/browser"
 	"github.com/atakang7/axon/v2/coder/config"
 )
 
@@ -25,22 +26,25 @@ func TestFindBridgeScriptSyncsEmbedded(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("AXON_BRIDGE_SCRIPT", "")
+	old := browser.EmbeddedMentorBridge
+	browser.EmbeddedMentorBridge = MentorBridge
+	t.Cleanup(func() { browser.EmbeddedMentorBridge = old })
 
 	dst := filepath.Join(tmp, "mentor-bridge.cjs")
 	if err := os.WriteFile(dst, []byte("// stale old bridge"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	got := findBridgeScript()
+	got := browser.FindBridgeScript()
 	if got == "" {
-		t.Fatal("findBridgeScript returned empty")
+		t.Fatal("no bridge script")
 	}
 	installed := 0
-	err := fs.WalkDir(EmbeddedMentorBridge, ".", func(name string, d fs.DirEntry, err error) error {
+	err := fs.WalkDir(MentorBridge, ".", func(name string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
 		}
-		want, err := fs.ReadFile(EmbeddedMentorBridge, name)
+		want, err := fs.ReadFile(MentorBridge, name)
 		if err != nil {
 			return err
 		}
@@ -69,7 +73,7 @@ func TestFindBridgeScriptSyncsEmbedded(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("AXON_BRIDGE_SCRIPT", custom)
-	if got2 := findBridgeScript(); got2 != custom {
+	if got2 := browser.FindBridgeScript(); got2 != custom {
 		t.Fatalf("expected custom override %s, got %s", custom, got2)
 	}
 }

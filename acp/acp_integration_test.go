@@ -33,8 +33,7 @@ func TestACPIntegrationLifecycleAndCancel(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", filepath.Join(tmp, "data"))
 	t.Setenv("APPDATA", tmp)
 	t.Setenv("LOCALAPPDATA", filepath.Join(tmp, "local"))
-	t.Setenv("AXON_NO_BROWSER", "1")
-	t.Setenv("AXON_NO_MENTOR", "1")
+	t.Setenv("PATH", tmp) // no Node or Chrome of this machine
 
 	workDir := filepath.Join(tmp, "workspace")
 	if err := os.MkdirAll(workDir, 0o755); err != nil {
