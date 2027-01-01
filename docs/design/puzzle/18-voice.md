@@ -45,3 +45,7 @@ at a time.
 ## Leave alone
 
 How Voice sounds, listens and answers.
+
+## Learned
+
+- Voice's manifest (`can: [read, send]`) is enforced on the daemon side by `policy.CheckAppAction` (refusing `exec`, `approve`, and `settings`), while desktop actions run through `pc-helper` (`outside: ask`) and the Hub machine keeps `outside: never`.
