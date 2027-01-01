@@ -25,12 +25,12 @@ import (
 // answer. If nothing can take it, it returns an error, never "delivered".
 func TestStrict_11_ACP_AgentCmd(t *testing.T) {
 	e := hosttest.New(t)
-	e.LLM.Reply = func(_ int, body map[string]any) []string {
+	e.LLM.Script(func(_ int, body map[string]any) []string {
 		if body["tools"] == nil {
 			return []string{hosttest.TextChunk("cmd-test"), hosttest.UsageChunk(5, 5)}
 		}
 		return []string{hosttest.TextChunk("PONG_FROM_ACP"), hosttest.UsageChunk(5, 5)}
-	}
+	})
 	e.WriteFile(t, filepath.Join(e.UserDir, ".env"), "FAKE_KEY=k\nOPENROUTER_API_KEY=k\n")
 	t.Setenv("AXON_OPENROUTER_URL", e.LLM.Srv.URL)
 
@@ -115,7 +115,7 @@ sandbox:
 		netCmd = `curl.exe -s --max-time 3 https://example.com`
 	}
 
-	e.LLM.Reply = func(_ int, body map[string]any) []string {
+	e.LLM.Script(func(_ int, body map[string]any) []string {
 		raw, _ := json.Marshal(body["messages"])
 		all := string(raw)
 		if body["tools"] == nil {
@@ -140,7 +140,7 @@ sandbox:
 			return []string{hosttest.TextChunk("LEAKED_NET"), hosttest.UsageChunk(5, 5)}
 		}
 		return []string{hosttest.TextChunk("SHELL_SANDBOX_OK"), hosttest.UsageChunk(5, 5)}
-	}
+	})
 
 	self, _ := os.Executable()
 	cmd := exec.Command(self, "-agent", manifestPath, "-prompt", "test shell walls")
@@ -449,9 +449,9 @@ func TestStrict_19_Versions_TraceNamesVersionAndRollback(t *testing.T) {
 	_, _ = runAxonCLI(t, "hub", "join", "-dir", hubDir, "-approve-by", "machine:owner", "-body", bodyV1, "agent", "coder", "read")
 	_, _ = runAxonCLI(t, "hub", "join", "-dir", hubDir, "-approve-by", "machine:owner", "-body", bodyV2, "agent", "coder", "read")
 
-	e.LLM.Reply = func(_ int, _ map[string]any) []string {
+	e.LLM.Script(func(_ int, _ map[string]any) []string {
 		return []string{hosttest.TextChunk("versioned reply"), hosttest.UsageChunk(5, 5)}
-	}
+	})
 
 	// Run real axon binary against v2 manifest and check the trace file names agent version "2".
 	mPath := filepath.Join(e.Work, "v2.yaml")
@@ -493,9 +493,9 @@ func TestStrict_19_Versions_TraceNamesVersionAndRollback(t *testing.T) {
 // request with a fake X-Member header is rejected.
 func TestStrict_20_Mobile_JobShowsInDaemonAndFakeXMemberRejected(t *testing.T) {
 	e := hosttest.New(t)
-	e.LLM.Reply = func(_ int, _ map[string]any) []string {
+	e.LLM.Script(func(_ int, _ map[string]any) []string {
 		return []string{hosttest.TextChunk("mobile job done"), hosttest.UsageChunk(5, 5)}
-	}
+	})
 	e.WriteFile(t, filepath.Join(e.UserDir, ".env"), "FAKE_KEY=k\nOPENROUTER_API_KEY=k\n")
 	t.Setenv("AXON_OPENROUTER_URL", e.LLM.Srv.URL)
 
@@ -561,7 +561,7 @@ func TestStrict_Workers_OneTurnAtATimeNoLostMessagesAndTwoDaemonsShareWork(t *te
 	var seenMu sync.Mutex
 	seen := map[string]bool{}
 
-	e.LLM.Reply = func(_ int, body map[string]any) []string {
+	e.LLM.Script(func(_ int, body map[string]any) []string {
 		if body["tools"] == nil {
 			return []string{hosttest.TextChunk("load"), hosttest.UsageChunk(5, 5)}
 		}
@@ -580,7 +580,7 @@ func TestStrict_Workers_OneTurnAtATimeNoLostMessagesAndTwoDaemonsShareWork(t *te
 		}
 		time.Sleep(80 * time.Millisecond)
 		return []string{hosttest.TextChunk("handled"), hosttest.UsageChunk(5, 5)}
-	}
+	})
 	e.WriteFile(t, filepath.Join(e.UserDir, ".env"), "FAKE_KEY=k\nOPENROUTER_API_KEY=k\n")
 	t.Setenv("AXON_OPENROUTER_URL", e.LLM.Srv.URL)
 

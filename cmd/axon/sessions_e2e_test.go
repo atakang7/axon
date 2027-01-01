@@ -283,7 +283,7 @@ func TestKilledAgentGoesOn(t *testing.T) {
 	}
 	done, began := filepath.Join(e.Work, "done.txt"), filepath.Join(e.Work, "began.txt")
 	var after string
-	e.LLM.Reply = func(_ int, body map[string]any) []string {
+	e.LLM.Script(func(_ int, body map[string]any) []string {
 		raw, _ := json.Marshal(body["messages"])
 		all := string(raw)
 		switch {
@@ -297,7 +297,7 @@ func TestKilledAgentGoesOn(t *testing.T) {
 		}
 		args, _ := json.Marshal(map[string]string{"path": done, "content": "once"})
 		return []string{hosttest.ToolChunk("first", "write_file", string(args)), hosttest.UsageChunk(5, 5)}
-	}
+	})
 	data := filepath.Join(e.Root, "data")
 	w := openWindow(t, data)
 	id := w.ready()["id"]

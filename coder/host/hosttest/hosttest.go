@@ -135,7 +135,14 @@ type fakeLLM struct {
 	Srv   *httptest.Server
 	Mu    sync.Mutex
 	calls int
-	Reply func(call int, body map[string]any) []string
+	reply func(call int, body map[string]any) []string
+}
+
+// Script decides what the model answers. It may change while requests come in.
+func (f *fakeLLM) Script(reply func(call int, body map[string]any) []string) {
+	f.Mu.Lock()
+	defer f.Mu.Unlock()
+	f.reply = reply
 }
 
 func TextChunk(s string) string {
@@ -164,7 +171,7 @@ func newFakeLLM(t *testing.T) *fakeLLM {
 		f.Mu.Lock()
 		call := f.calls
 		f.calls++
-		reply := f.Reply
+		reply := f.reply
 		f.Mu.Unlock()
 		chunks := []string{TextChunk("ok"), UsageChunk(10, 2)}
 		if reply != nil {

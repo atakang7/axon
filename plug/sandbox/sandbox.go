@@ -70,12 +70,29 @@ func Open(cfg Config) (*Room, error) {
 		return nil, fmt.Errorf("sandbox: %w", err)
 	}
 	r.folders = append(r.folders, FolderGrant{Path: r.scratch, Write: true})
-	if err := r.openOS(); err != nil {
+	err = r.openOS()
+	if err == nil && cfg.Copy != nil {
+		err = r.gitWorks()
+	}
+	if err != nil {
 		_ = r.closeOS()
 		_ = os.RemoveAll(r.scratch)
 		return nil, err
 	}
 	return r, nil
+}
+
+// ErrNoGit is returned when this system does not let Git run inside the room,
+// as older versions of Windows do not.
+var ErrNoGit = errors.New("sandbox: git cannot run in a room on this system")
+
+// gitWorks asks before any work is done: without Git in the room, a copy could
+// not be brought home.
+func (r *Room) gitWorks() error {
+	if _, err := git(r.scratch, r.Enclose, "version"); err != nil {
+		return fmt.Errorf("%w, so turn sandbox.copy off: %w", ErrNoGit, err)
+	}
+	return nil
 }
 
 func realDir(path string) (string, error) {
@@ -118,6 +135,9 @@ func (r *Room) Enclose(cmd *exec.Cmd) error {
 	if err := r.AllowPath(cmd.Dir, false); err != nil {
 		return err
 	}
+	// The room knows its folders by their real names. Windows cannot look up a
+	// short one (RUNNER~1) from inside.
+	cmd.Dir = resolveRealPath(cmd.Dir)
 	cmd.Env = r.cleanEnv(cmd.Env)
 	return r.encloseOS(cmd)
 }

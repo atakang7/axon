@@ -73,7 +73,7 @@ func onMachine(t *testing.T, e *hosttest.Env, name string) (data string) {
 // answer; it returns every request the agent made.
 func remembers(e *hosttest.Env) *[]string {
 	var asked []string
-	e.LLM.Reply = func(_ int, body map[string]any) []string {
+	e.LLM.Script(func(_ int, body map[string]any) []string {
 		b, _ := json.Marshal(body["messages"])
 		if !strings.Contains(string(b), "You remember.") {
 			return []string{hosttest.TextChunk("a title"), hosttest.UsageChunk(1, 1)}
@@ -83,7 +83,7 @@ func remembers(e *hosttest.Env) *[]string {
 			return []string{hosttest.ToolChunk("c1", "memory", `{"action":"add","kind":"verdict","text":"`+friday+`"}`), hosttest.UsageChunk(1, 1)}
 		}
 		return []string{hosttest.TextChunk("fine"), hosttest.UsageChunk(1, 1)}
-	}
+	})
 	return &asked
 }
 

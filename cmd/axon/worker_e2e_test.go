@@ -14,9 +14,9 @@ import (
 // machine spawns, drives, and inspects agents over ACP.
 func TestTwoDaemonsWorkAsOne(t *testing.T) {
 	e := hosttest.New(t)
-	e.LLM.Reply = func(_ int, _ map[string]any) []string {
+	e.LLM.Script(func(_ int, _ map[string]any) []string {
 		return []string{hosttest.TextChunk("Shop ready on far"), hosttest.UsageChunk(5, 5)}
-	}
+	})
 	e.WriteFile(t, e.UserDir+"/.env", "FAKE_KEY=k\nOPENROUTER_API_KEY=k\n")
 	t.Setenv("AXON_OPENROUTER_URL", e.LLM.Srv.URL)
 

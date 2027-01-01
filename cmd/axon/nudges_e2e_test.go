@@ -88,7 +88,7 @@ nudges:
 
 	var sawShellNudge, sawFinishNudge bool
 	step := 0
-	e.LLM.Reply = func(_ int, body map[string]any) []string {
+	e.LLM.Script(func(_ int, body map[string]any) []string {
 		tools, _ := body["tools"].([]any)
 		if len(tools) == 0 {
 			return []string{hosttest.TextChunk("ok"), hosttest.UsageChunk(1, 1)}
@@ -113,7 +113,7 @@ nudges:
 			}
 			return []string{hosttest.TextChunk("Confirmed final answer."), hosttest.UsageChunk(1, 1)}
 		}
-	}
+	})
 
 	out, stderr, err := runArgs(t, "-agent", filepath.Join(agentDir, "axon.yaml"), "-prompt", "inspect hello.txt")
 	if err != nil {

@@ -24,7 +24,7 @@ func TestTheLogSaysWhyTheDaemonCrashed(t *testing.T) {
 	if err := os.MkdirAll(shop, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	e.LLM.Reply = scriptedAgent(shop)
+	e.LLM.Script(scriptedAgent(shop))
 	axonEnv := startAxonEnv(t, e.Work)
 	user := axonEnv.user(t)
 	user.asks(t, "shop", "Build the shop page")

@@ -128,10 +128,10 @@ func TestRunRoutesOpenRouterModels(t *testing.T) {
 	e := hosttest.New(t)
 	e.WriteAxon(t, e.LLM.Srv.URL+"/openrouter.ai")
 	var sent map[string]any
-	e.LLM.Reply = func(_ int, body map[string]any) []string {
+	e.LLM.Script(func(_ int, body map[string]any) []string {
 		sent = body
 		return []string{hosttest.TextChunk("ok"), hosttest.UsageChunk(1, 1)}
-	}
+	})
 	e.WritePrefs(t, `{"model":"m1","route":"tag-a","browser":false,"mentor":false}`)
 	if _, stderr, err := runArgs(t, "-prompt", "hi"); err != nil {
 		t.Fatalf("run: %v\n%s", err, stderr)

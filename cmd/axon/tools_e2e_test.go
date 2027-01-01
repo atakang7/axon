@@ -85,7 +85,7 @@ func TestAnAgentUsesEveryTool(t *testing.T) {
 	}
 	offered := map[string]bool{}
 	next := 0
-	e.LLM.Reply = func(_ int, body map[string]any) []string {
+	e.LLM.Script(func(_ int, body map[string]any) []string {
 		tools, _ := body["tools"].([]any)
 		if len(tools) == 0 { // the session's title
 			return []string{hosttest.TextChunk("ok"), hosttest.UsageChunk(1, 1)}
@@ -113,7 +113,7 @@ func TestAnAgentUsesEveryTool(t *testing.T) {
 		next++
 		b, _ := json.Marshal(s.args)
 		return []string{hosttest.ToolChunk(fmt.Sprint("c", next), s.tool, string(b)), hosttest.UsageChunk(1, 1)}
-	}
+	})
 	out, stderr, err := runArgs(t, "-prompt", "use everything")
 	if err != nil || !strings.Contains(out, "All done.") {
 		t.Fatalf("run: %v\n%s\n%s", err, out, stderr)

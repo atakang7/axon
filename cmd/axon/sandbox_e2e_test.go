@@ -52,7 +52,7 @@ sandbox:
 	}
 	e.WriteFile(t, filepath.Join(e.UserDir, ".env"), "FAKE_KEY=k\nOPENROUTER_API_KEY=k\n")
 
-	e.LLM.Reply = func(call int, body map[string]any) []string {
+	e.LLM.Script(func(call int, body map[string]any) []string {
 		raw, _ := json.Marshal(body["messages"])
 		all := string(raw)
 		if body["tools"] == nil {
@@ -70,7 +70,7 @@ sandbox:
 			return []string{hosttest.TextChunk("LEAKED"), hosttest.UsageChunk(5, 5)}
 		}
 		return []string{hosttest.TextChunk("SANDBOX_HELD"), hosttest.UsageChunk(5, 5)}
-	}
+	})
 
 	self, err := os.Executable()
 	if err != nil {

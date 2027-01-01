@@ -61,6 +61,7 @@ the room, only its walls.
 
 ## Learned
 
+- Older Windows does not let Git run inside an AppContainer. `copy` then says so when the agent starts, before any work is done.
 - The runtime's seam is `Config.Runner` (`runtime/runner.go`): wrap this program, give
   me a shell, may I touch this path. Every road a program starts on goes through it:
   commands, background jobs, MCP servers, syntax checks, screenshots. `plug/sandbox` is

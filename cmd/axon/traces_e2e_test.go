@@ -61,7 +61,7 @@ records: {clickhouse: %s}
 	second, read := fmt.Sprintf(`cd second && "%s" -prompt follow`, filepath.ToSlash(self)), "cat keys.txt"
 	e.LLM.Mu.Lock() // another process asks, which the race detector can't follow
 	defer e.LLM.Mu.Unlock()
-	e.LLM.Reply = func(_ int, body map[string]any) []string {
+	e.LLM.Script(func(_ int, body map[string]any) []string {
 		raw, _ := json.Marshal(body["messages"])
 		said, ran := string(raw), strings.Contains(string(raw), `"tool_call_id"`)
 		bash := func(command string) []string {
@@ -77,7 +77,7 @@ records: {clickhouse: %s}
 			return bash(read)
 		}
 		return []string{hosttest.TextChunk("all done"), costChunk(0.125)}
-	}
+	})
 	return e, db
 }
 

@@ -90,7 +90,7 @@ func TestSoakALongDay(t *testing.T) {
 		t.Skip("set AXON_SOAK to run it")
 	}
 	e := hosttest.New(t)
-	e.LLM.Reply = soakAgents(e.Work)
+	e.LLM.Script(soakAgents(e.Work))
 	e.WriteFile(t, filepath.Join(e.UserDir, ".env"), "FAKE_KEY=k\nOPENROUTER_API_KEY=k\n")
 	t.Setenv("AXON_ENVS", "off")
 	t.Setenv("AXON_TEST_NO_CALL_LIMIT", "1")

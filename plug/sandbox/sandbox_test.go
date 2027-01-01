@@ -184,6 +184,9 @@ func TestEachAgentWorksInItsOwnCopy(t *testing.T) {
 			t.Fatal(err)
 		}
 		room, err := Open(Config{Name: name, Copy: c, Internet: true, Folders: []FolderGrant{{Path: c.Dir, Write: true}}})
+		if errors.Is(err, ErrNoGit) {
+			t.Skip(err)
+		}
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -274,8 +277,12 @@ func TestEverydayCommandsInTheWindowsRoom(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		t.Skip("PowerShell's own trouble")
 	}
-	project := filepath.Join(t.TempDir(), "it's mine")
-	if err := os.Mkdir(project, 0o755); err != nil {
+	short := filepath.Join(t.TempDir(), "it's mine") // TEMP is often a short name, like RUNNER~1
+	if err := os.Mkdir(short, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	project, err := realDir(short)
+	if err != nil {
 		t.Fatal(err)
 	}
 	room, err := Open(Config{Name: "everyday", Folders: []FolderGrant{{Path: project, Write: true}}})
@@ -285,15 +292,15 @@ func TestEverydayCommandsInTheWindowsRoom(t *testing.T) {
 	defer room.Close()
 	quoted := "'" + strings.ReplaceAll(project, "'", "''")
 	cmd := room.Shell("echo 1 > a.txt; mv a.txt b.txt; cp b.txt c.txt; mkdir d | out-null; mv c.txt d; rm b.txt; cd d; pwd; " +
-		"cd " + quoted + "'; (ls -r -file | % Name) -join ','; rm -r -fo " + quoted + "\\d'; \"left=$(@(ls).Count)\"; git --version; exit 3")
-	cmd.Dir = project
+		"cd " + quoted + "'; (ls -r -file | % Name) -join ','; rm -r -fo " + quoted + "\\d'; \"left=$(@(ls).Count)\"; exit 3")
+	cmd.Dir = short
 	if err := room.Enclose(cmd); err != nil {
 		t.Fatal(err)
 	}
 	b, _ := cmd.CombinedOutput()
 	out := strings.ReplaceAll(string(b), "\r", "")
-	if want := project + "\\d\nc.txt\nleft=0\ngit version"; !strings.HasPrefix(out, want) {
-		t.Errorf("got:\n%s\nwant it to start with:\n%s", out, want)
+	if want := project + "\\d\nc.txt\nleft=0\n"; out != want {
+		t.Errorf("got:\n%s\nwant:\n%s", out, want)
 	}
 	if code := cmd.ProcessState.ExitCode(); code != 3 {
 		t.Errorf("exit code %d, want 3", code)

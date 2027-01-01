@@ -148,7 +148,7 @@ func TestCoderWithoutShellNeverMentionsShellAndRefusesMadeUpBashCall(t *testing.
 			var firstTools []string
 			var sawRefusal bool
 			turn := 0
-			e.LLM.Reply = func(_ int, body map[string]any) []string {
+			e.LLM.Script(func(_ int, body map[string]any) []string {
 				tools, _ := body["tools"].([]any)
 				if len(tools) == 0 {
 					return []string{hosttest.TextChunk("title"), hosttest.UsageChunk(1, 1)}
@@ -174,7 +174,7 @@ func TestCoderWithoutShellNeverMentionsShellAndRefusesMadeUpBashCall(t *testing.
 					}
 				}
 				return []string{hosttest.TextChunk("No shell available."), hosttest.UsageChunk(1, 1)}
-			}
+			})
 
 			out, stderr, err := runArgs(t, "-agent", filepath.Join(agentDir, "axon.yaml"), "-prompt", "run ls")
 			if err != nil {
@@ -227,7 +227,7 @@ tools:
 	var usedModel string
 	var readContent string
 	step := 0
-	e.LLM.Reply = func(_ int, body map[string]any) []string {
+	e.LLM.Script(func(_ int, body map[string]any) []string {
 		tools, _ := body["tools"].([]any)
 		if len(tools) == 0 {
 			return []string{hosttest.TextChunk("ok"), hosttest.UsageChunk(1, 1)}
@@ -251,7 +251,7 @@ tools:
 			}
 			return []string{hosttest.TextChunk("target.txt has 3 lines."), hosttest.UsageChunk(1, 1)}
 		}
-	}
+	})
 
 	out, stderr, err := runArgs(t, "-agent", filepath.Join(agentDir, "axon.yaml"), "-prompt", "count lines in txt files")
 	if err != nil {

@@ -51,9 +51,9 @@ func TestTheRealProgramUpdatesItselfAndCarriesOn(t *testing.T) {
 		t.Fatal(err)
 	}
 	e := hosttest.New(t)
-	e.LLM.Reply = func(int, map[string]any) []string {
+	e.LLM.Script(func(int, map[string]any) []string {
 		return []string{hosttest.TextChunk("hello from the model"), hosttest.UsageChunk(1, 1)}
-	}
+	})
 	rs := newReleaseServer(t)
 	if rs.bin, err = os.ReadFile(v2); err != nil {
 		t.Fatal(err)

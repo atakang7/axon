@@ -237,7 +237,7 @@ func TestAskForItHearOfItCorrectIt(t *testing.T) {
 	if err := os.MkdirAll(shop, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	e.LLM.Reply = scriptedAgent(shop)
+	e.LLM.Script(scriptedAgent(shop))
 	e.WriteFile(t, filepath.Join(e.UserDir, ".env"), "FAKE_KEY=k\nOPENROUTER_API_KEY=k\n")
 	t.Setenv("AXON_ENVS", "off")
 	t.Setenv("AXON_OPENROUTER_URL", e.LLM.Srv.URL)

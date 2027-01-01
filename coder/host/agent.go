@@ -159,6 +159,9 @@ func openManifestSandbox(m *axon.Manifest, wd string) (*sandbox.Room, string, er
 		own.Said = func(s string) { fmt.Fprintln(os.Stderr, "axon: "+s) }
 		wd = own.Dir
 	}
+	if real, err := filepath.EvalSymlinks(wd); err == nil {
+		wd = real // the name the room knows the folder by
+	}
 	var grants []sandbox.FolderGrant
 	for k, mode := range sb.Folders {
 		if mode == "off" {

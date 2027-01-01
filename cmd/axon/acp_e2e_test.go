@@ -157,7 +157,7 @@ func TestASessionMovesFromOneWindowToTheNext(t *testing.T) {
 	e := hosttest.New(t)
 	var mu sync.Mutex
 	var seen string
-	e.LLM.Reply = func(_ int, body map[string]any) []string {
+	e.LLM.Script(func(_ int, body map[string]any) []string {
 		last, all := lastAsked(body)
 		switch {
 		case strings.Contains(last, "which colour"):
@@ -169,7 +169,7 @@ func TestASessionMovesFromOneWindowToTheNext(t *testing.T) {
 			return []string{hosttest.TextChunk("noted"), hosttest.UsageChunk(10, 2)}
 		}
 		return []string{hosttest.TextChunk("ok"), hosttest.UsageChunk(10, 2)}
-	}
+	})
 
 	first := openACP(t)
 	id := first.open("", e.Work)
@@ -218,7 +218,7 @@ func TestTwoWindowsShareOneLiveSession(t *testing.T) {
 	e := hosttest.New(t)
 	started := make(chan struct{}, 4)
 	release := make(chan struct{}, 1)
-	e.LLM.Reply = func(_ int, body map[string]any) []string {
+	e.LLM.Script(func(_ int, body map[string]any) []string {
 		last, _ := lastAsked(body)
 		switch {
 		case strings.Contains(last, "slow"):
@@ -232,7 +232,7 @@ func TestTwoWindowsShareOneLiveSession(t *testing.T) {
 			return []string{hosttest.TextChunk("hello second"), hosttest.UsageChunk(10, 2)}
 		}
 		return []string{hosttest.TextChunk("ok"), hosttest.UsageChunk(10, 2)}
-	}
+	})
 	first, second := openACP(t), openACP(t)
 	id := first.open("", e.Work)
 	first.say(id, "begin")
@@ -287,14 +287,14 @@ func TestAJobOutlivesItsWindow(t *testing.T) {
 	e := hosttest.New(t)
 	started, release := make(chan struct{}), make(chan struct{})
 	begun := sync.OnceFunc(func() { close(started) }) // a slow answer is asked for twice
-	e.LLM.Reply = func(_ int, body map[string]any) []string {
+	e.LLM.Script(func(_ int, body map[string]any) []string {
 		if last, _ := lastAsked(body); body["tools"] != nil && strings.Contains(last, "slow") {
 			begun()
 			<-release
 			return []string{hosttest.TextChunk("finished without you"), hosttest.UsageChunk(10, 2)}
 		}
 		return []string{hosttest.TextChunk("ok"), hosttest.UsageChunk(10, 2)}
-	}
+	})
 	first := openACP(t)
 	id := first.open("", e.Work)
 	go func() {
