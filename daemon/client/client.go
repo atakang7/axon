@@ -171,6 +171,16 @@ func (e *Envs) Discover(ctx context.Context) []Status {
 // probe asks each address for /status once, in parallel, and keeps the
 // daemons that answer, in address order.
 func (e *Envs) probe(ctx context.Context, addrs []string) []Status {
+	return e.knock(ctx, addrs, 700*time.Millisecond)
+}
+
+// quickKnock is for an axon that starts: one with no daemons around must not
+// feel it. It bounds only the connecting, because a daemon that picked up may
+// be busy, and missing it costs the agent its devices for the whole session.
+const quickKnock = 400 * time.Millisecond
+
+// knock is probe with its own limit for the connecting.
+func (e *Envs) knock(ctx context.Context, addrs []string, connect time.Duration) []Status {
 	var (
 		mu    sync.Mutex
 		found = map[string]Status{}
@@ -182,7 +192,7 @@ func (e *Envs) probe(ctx context.Context, addrs []string) []Status {
 	if e.Keys == nil {
 		return nil
 	}
-	transport := &http.Transport{TLSClientConfig: e.Keys.LookingTLS(), DialContext: (&net.Dialer{Timeout: 700 * time.Millisecond}).DialContext, DisableKeepAlives: true}
+	transport := &http.Transport{TLSClientConfig: e.Keys.LookingTLS(), DialContext: (&net.Dialer{Timeout: connect}).DialContext, DisableKeepAlives: true}
 	probe := &http.Client{Transport: transport, Timeout: 4 * time.Second}
 	for i, a := range dedupe(addrs) {
 		wg.Add(1)
@@ -448,9 +458,7 @@ func Find(ctx context.Context, keys *trust.Keys, workdir string) *Envs {
 	e := &Envs{Addrs: addrs[1:], Keys: keys, Share: setting("AXON_ENV_SHARE"),
 		User: setting("AXON_ENV_SHARE_USER"), Pass: setting("AXON_ENV_SHARE_PASS"), Local: workdir}
 
-	ctx, cancel := context.WithTimeout(ctx, 400*time.Millisecond)
-	defer cancel()
-	if len(e.probe(ctx, addrs)) == 0 {
+	if len(e.knock(ctx, addrs, quickKnock)) == 0 {
 		return nil
 	}
 	return e
@@ -471,9 +479,7 @@ func Offer(ctx context.Context) []Status {
 		return nil
 	}
 	e := &Envs{Addrs: addrs[1:], Keys: keys}
-	local, cancel := context.WithTimeout(ctx, 400*time.Millisecond)
-	defer cancel()
-	if len(e.probe(local, addrs[:1])) > 0 {
+	if len(e.knock(ctx, addrs[:1], quickKnock)) > 0 {
 		return nil
 	}
 	return e.Discover(ctx)
