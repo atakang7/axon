@@ -57,6 +57,9 @@ func ViewImageTool(ws Workspace) Tool {
 			if !filepath.IsAbs(p) {
 				p = filepath.Join(ws.Dir(), p)
 			}
+			if err := allowPath(ws, p, false); err != nil {
+				return "", fmt.Errorf("view_image: %w", err)
+			}
 			st, err := os.Stat(p)
 			if err != nil {
 				return "", fmt.Errorf("view_image: %s does not exist", p)

@@ -214,8 +214,7 @@ func TestEachAgentWorksInItsOwnCopy(t *testing.T) {
 	}
 }
 
-// What a command leaves running is in the room too, and closing the room takes
-// the folder's permission away again.
+// What a command leaves running is in the room too.
 func TestBackgroundJobsStayInTheRoom(t *testing.T) {
 	root := t.TempDir()
 	project, other := filepath.Join(root, "project"), filepath.Join(root, "other")
@@ -259,15 +258,72 @@ func TestBackgroundJobsStayInTheRoom(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(project, "leak.txt")); len(b) > 0 {
 		t.Errorf("the job read a file outside the room: %q", b)
 	}
-	if runtime.GOOS != "windows" {
-		return
-	}
-	shells.KillAll()
-	if err := room.Close(); err != nil {
+}
+
+// A folder's lock stays on after the room is gone. Only a room that was given
+// the folder has its key, and a key to read does not write.
+func TestTheLockOpensOnlyForItsKey(t *testing.T) {
+	dir, elsewhere := t.TempDir(), t.TempDir()
+	note := filepath.Join(dir, "note.txt")
+	if err := os.WriteFile(note, []byte("HELLO"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if out, _ := exec.Command("icacls", project).CombinedOutput(); strings.Contains(string(out), "S-1-15-2-") {
-		t.Errorf("the room's permission is still on the folder:\n%s", out)
+	try := func(folders ...FolderGrant) (read, wrote bool) {
+		room, err := Open(Config{Name: "lock", Folders: folders})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer room.Close()
+		made := filepath.Join(dir, "made.txt")
+		_ = os.Remove(made)
+		command := "cat '" + note + "'; echo x > '" + made + "'"
+		cmd := room.Shell(command)
+		if cmd == nil {
+			cmd = exec.Command("sh", "-c", command)
+		}
+		cmd.Dir = folders[0].Path
+		if err := room.Enclose(cmd); err != nil {
+			t.Fatal(err)
+		}
+		out, _ := cmd.CombinedOutput()
+		_, err = os.Stat(made)
+		return strings.Contains(string(out), "HELLO"), err == nil
+	}
+	if r, w := try(FolderGrant{Path: dir, Write: true}); !r || !w {
+		t.Fatalf("with the writing key: read %v, wrote %v", r, w)
+	}
+	if r, w := try(FolderGrant{Path: dir}); !r || w {
+		t.Errorf("with the reading key: read %v, wrote %v", r, w)
+	}
+	if r, w := try(FolderGrant{Path: elsewhere, Write: true}); r || w {
+		t.Errorf("without a key: read %v, wrote %v", r, w)
+	}
+}
+
+// A picture is a file like any other.
+func TestAPictureOutsideTheRoomIsNotShown(t *testing.T) {
+	in, out := t.TempDir(), t.TempDir()
+	room, err := Open(Config{Name: "picture", Folders: []FolderGrant{{Path: in}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer room.Close()
+	sess := axon.NewMemorySession()
+	_ = sess.SetCwd(in)
+	ag, err := axon.New(axon.Config{Model: fakeModel{}, SystemPrompt: "test", Builtins: []string{"view_image"}, Session: sess, Runner: room})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ag.Close()
+	for dir, seen := range map[string]bool{in: true, out: false} {
+		picture := filepath.Join(dir, "a.png")
+		if err := os.WriteFile(picture, []byte("\x89PNG\r\n\x1a\n0000000000"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := json.Marshal(map[string]string{"path": picture})
+		if _, err := axon.ViewImageTool(sess).Fn(context.Background(), raw); (err == nil) != seen {
+			t.Errorf("%s: shown %v, want %v (%v)", picture, err == nil, seen, err)
+		}
 	}
 }
 

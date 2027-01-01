@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -26,13 +27,14 @@ var (
 	procSetNamedSecurityInfoW  = advapi32.NewProc("SetNamedSecurityInfoW")
 	procConvertStringSidToSidW = advapi32.NewProc("ConvertStringSidToSidW")
 	procFreeSid                = advapi32.NewProc("FreeSid")
+	procGetAce                 = advapi32.NewProc("GetAce")
+	procDeriveCapability       = kernelbase.NewProc("DeriveCapabilitySidsFromName")
 )
 
 const (
 	seFileObject                   = 1
 	daclSecurityInformation        = 0x00000004
 	grantAccess                    = 1
-	revokeAccess                   = 4
 	subContainersAndObjectsInherit = 0x3
 	trusteeIsSID                   = 0
 	trusteeIsUnknown               = 0
@@ -49,7 +51,7 @@ type sidAndAttributes struct {
 
 type securityCapabilities struct {
 	AppContainerSid *syscall.SID
-	Capabilities    uintptr
+	Capabilities    *sidAndAttributes
 	CapabilityCount uint32
 	Reserved        uint32
 }
@@ -70,12 +72,11 @@ type explicitAccessW struct {
 }
 
 // osRoom is an AppContainer: an identity with no rights of its own. Programs
-// start with its token and reach only what the folders grant that identity.
+// start with its token and reach only the folders it carries a key to.
 type osRoom struct {
 	profileName string
 	sid         *syscall.SID
 	token       syscall.Token
-	granted     []string
 }
 
 func (r *Room) openOS() error {
@@ -101,7 +102,7 @@ func (r *Room) openOS() error {
 	r.os.profileName = name
 	r.os.sid = sid
 
-	sc := securityCapabilities{AppContainerSid: sid}
+	var keys []sidAndAttributes
 	if r.cfg.Internet {
 		sPtr, _ := syscall.UTF16PtrFromString(internetClientSID)
 		var inet *syscall.SID
@@ -109,10 +110,19 @@ func (r *Room) openOS() error {
 			return fmt.Errorf("sandbox: internet permission: %w", err)
 		}
 		defer syscall.LocalFree(syscall.Handle(unsafe.Pointer(inet)))
-		caps := &sidAndAttributes{Sid: inet, Attributes: seGroupEnabled}
-		sc.Capabilities = uintptr(unsafe.Pointer(caps))
-		sc.CapabilityCount = 1
+		keys = append(keys, sidAndAttributes{Sid: inet, Attributes: seGroupEnabled})
 	}
+	for _, g := range r.folders {
+		key, err := folderKey(g)
+		if err != nil {
+			return fmt.Errorf("sandbox: key for %s: %w", g.Path, err)
+		}
+		if err := fitLock(g, key); err != nil {
+			return fmt.Errorf("sandbox: grant %s: %w", g.Path, err)
+		}
+		keys = append(keys, sidAndAttributes{Sid: key, Attributes: seGroupEnabled})
+	}
+	sc := securityCapabilities{AppContainerSid: sid, Capabilities: &keys[0], CapabilityCount: uint32(len(keys))}
 	if err := procCreateContainerToken.Find(); err != nil {
 		return fmt.Errorf("sandbox: this Windows is too old: %w", err)
 	}
@@ -120,30 +130,10 @@ func (r *Room) openOS() error {
 		return fmt.Errorf("sandbox: CreateAppContainerToken: %w", err)
 	}
 
-	for _, g := range r.folders {
-		perm := uint32(fileGenericRead)
-		if g.Write {
-			perm = fileAllAccess
-		}
-		r.os.granted = append(r.os.granted, g.Path)
-		if err := setDirACL(g.Path, sid, grantAccess, perm); err != nil {
-			return fmt.Errorf("sandbox: grant %s: %w", g.Path, err)
-		}
-	}
 	return nil
 }
 
 func (r *Room) closeOS() error {
-	var errs []error
-	for _, path := range r.os.granted {
-		if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-			continue // the folder went, and its permission with it
-		}
-		if err := setDirACL(path, r.os.sid, revokeAccess, 0); err != nil {
-			errs = append(errs, fmt.Errorf("sandbox: take back %s: %w", path, err))
-		}
-	}
-	r.os.granted = nil
 	if r.os.token != 0 {
 		_ = r.os.token.Close()
 		r.os.token = 0
@@ -157,7 +147,7 @@ func (r *Room) closeOS() error {
 		procDeleteAppContainer.Call(uintptr(unsafe.Pointer(namePtr)))
 		r.os.profileName = ""
 	}
-	return errors.Join(errs...)
+	return nil
 }
 
 func (r *Room) encloseOS(cmd *exec.Cmd) error {
@@ -265,26 +255,120 @@ var keepEnv = map[string]bool{
 	"SYSTEMROOT": true, "USERDOMAIN": true, "USERNAME": true, "WINDIR": true,
 }
 
-func setDirACL(path string, sid *syscall.SID, mode, perm uint32) error {
-	p, _ := syscall.UTF16PtrFromString(path)
-	var oldDACL, sd uintptr
-	r1, _, _ := procGetNamedSecurityInfoW.Call(
-		uintptr(unsafe.Pointer(p)),
-		seFileObject,
-		daclSecurityInformation,
-		0, 0,
-		uintptr(unsafe.Pointer(&oldDACL)),
-		0,
-		uintptr(unsafe.Pointer(&sd)),
-	)
-	if r1 != 0 {
-		return fmt.Errorf("GetNamedSecurityInfoW: %d", r1)
+// folderKey is the key to one folder, the same one every time: a capability,
+// which opens nothing by itself and which only a room's token carries. Reading
+// and writing have a key each.
+func folderKey(g FolderGrant) (*syscall.SID, error) {
+	name := "axon.folder.read."
+	if g.Write {
+		name = "axon.folder.write."
 	}
-	defer syscall.LocalFree(syscall.Handle(sd))
+	n, err := syscall.UTF16PtrFromString(name + strings.ToLower(g.Path))
+	if err != nil {
+		return nil, err
+	}
+	var groups, sids **syscall.SID
+	var ng, ns uint32
+	if ok, _, err := procDeriveCapability.Call(uintptr(unsafe.Pointer(n)), uintptr(unsafe.Pointer(&groups)), uintptr(unsafe.Pointer(&ng)),
+		uintptr(unsafe.Pointer(&sids)), uintptr(unsafe.Pointer(&ns))); ok == 0 {
+		return nil, err
+	}
+	defer syscall.LocalFree(syscall.Handle(unsafe.Pointer(groups)))
+	defer syscall.LocalFree(syscall.Handle(unsafe.Pointer(sids)))
+	for _, s := range unsafe.Slice(groups, ng) {
+		_, _ = syscall.LocalFree(syscall.Handle(unsafe.Pointer(s)))
+	}
+	s := unsafe.Slice(sids, ns)[0]
+	defer syscall.LocalFree(syscall.Handle(unsafe.Pointer(s)))
+	return s.Copy()
+}
+
+// fitLock lets g's key open g's folder. Windows writes that on every file
+// inside, which takes most of a minute for a folder of 75,000, so the lock
+// stays on and the next room finds it there. A note beside the cache says when
+// the writing was cut short, and the next room then does it again.
+func fitLock(g FolderGrant, key *syscall.SID) error {
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		return err
+	}
+	id, err := key.String()
+	if err != nil {
+		return err
+	}
+	unfinished := filepath.Join(cache, "axon", "locks", id)
+	_, cut := os.Stat(unfinished)
+	if cut != nil && hasLock(g.Path, id) {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(unfinished), 0o700); err != nil {
+		return err
+	}
+	if err := os.WriteFile(unfinished, []byte(g.Path), 0o600); err != nil {
+		return err
+	}
+	perm := uint32(fileGenericRead)
+	if g.Write {
+		perm = fileAllAccess
+	}
+	if err := grant(g.Path, key, perm); err != nil {
+		return err
+	}
+	if err := os.Remove(unfinished); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err // not there: another room finished the same folder
+	}
+	return nil
+}
+
+func readDACL(path string) (dacl uintptr, free func(), err error) {
+	p, err := syscall.UTF16PtrFromString(path)
+	if err != nil {
+		return 0, nil, err
+	}
+	var sd uintptr
+	if r1, _, _ := procGetNamedSecurityInfoW.Call(uintptr(unsafe.Pointer(p)), seFileObject, daclSecurityInformation,
+		0, 0, uintptr(unsafe.Pointer(&dacl)), 0, uintptr(unsafe.Pointer(&sd))); r1 != 0 {
+		return 0, nil, fmt.Errorf("GetNamedSecurityInfoW: %d", r1)
+	}
+	return dacl, func() { _, _ = syscall.LocalFree(syscall.Handle(sd)) }, nil
+}
+
+func hasLock(path, key string) bool {
+	dacl, free, err := readDACL(path)
+	if err != nil {
+		return false
+	}
+	defer free()
+	for i := uintptr(0); ; i++ {
+		var ace *struct {
+			Type, Flags byte
+			Size        uint16
+			Mask        uint32
+			Sid         syscall.SID
+		}
+		if ok, _, _ := procGetAce.Call(dacl, i, uintptr(unsafe.Pointer(&ace))); ok == 0 {
+			return false
+		}
+		if ace.Type != 0 { // not a plain "allowed" line, so laid out differently
+			continue
+		}
+		if s, err := ace.Sid.String(); err == nil && s == key {
+			return true
+		}
+	}
+}
+
+func grant(path string, sid *syscall.SID, perm uint32) error {
+	oldDACL, free, err := readDACL(path)
+	if err != nil {
+		return err
+	}
+	defer free()
+	p, _ := syscall.UTF16PtrFromString(path)
 
 	ea := explicitAccessW{
 		AccessPermissions: perm,
-		AccessMode:        mode,
+		AccessMode:        grantAccess,
 		Inheritance:       subContainersAndObjectsInherit,
 		Trustee: trusteeW{
 			TrusteeForm: trusteeIsSID,
@@ -293,7 +377,7 @@ func setDirACL(path string, sid *syscall.SID, mode, perm uint32) error {
 		},
 	}
 	var newDACL uintptr
-	r1, _, _ = procSetEntriesInAclW.Call(1, uintptr(unsafe.Pointer(&ea)), oldDACL, uintptr(unsafe.Pointer(&newDACL)))
+	r1, _, _ := procSetEntriesInAclW.Call(1, uintptr(unsafe.Pointer(&ea)), oldDACL, uintptr(unsafe.Pointer(&newDACL)))
 	if r1 != 0 {
 		return fmt.Errorf("SetEntriesInAclW: %d", r1)
 	}

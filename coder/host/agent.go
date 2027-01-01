@@ -163,21 +163,27 @@ func openManifestSandbox(m *axon.Manifest, wd string) (*sandbox.Room, string, er
 		wd = real // the name the room knows the folder by
 	}
 	var grants []sandbox.FolderGrant
+	named := false // the project is in the room unless the file says otherwise
 	for k, mode := range sb.Folders {
-		if mode == "off" {
-			continue
-		}
 		path := k
 		if k == "project" || k == "." {
 			path = wd
 		} else if !filepath.IsAbs(k) {
 			path = filepath.Join(wd, k)
 		}
+		named = named || filepath.Clean(path) == wd
+		if mode == "off" {
+			continue
+		}
 		grants = append(grants, sandbox.FolderGrant{Path: path, Write: mode == "write"})
 	}
-	if len(grants) == 0 && !sb.Outside {
+	if !named && !sb.Outside {
 		grants = append(grants, sandbox.FolderGrant{Path: wd, Write: true})
 	}
+	slow := time.AfterFunc(2*time.Second, func() {
+		fmt.Fprintln(os.Stderr, "axon: first time in this folder, so letting the sandbox into every file (up to a minute for a very big one)")
+	})
+	defer slow.Stop()
 	room, err := sandbox.Open(sandbox.Config{
 		Name:     m.Name,
 		Copy:     own,

@@ -67,6 +67,8 @@ the room, only its walls.
   commands, background jobs, MCP servers, syntax checks, screenshots. `plug/sandbox` is
   the room behind it: AppContainer on Windows, bubblewrap on Linux, `sandbox-exec` on
   macOS.
+- The project is always in the room, to write in. `folders:` adds more, and
+  `project: read` or `project: off` is how you say otherwise.
 - One `sandbox:` block in `axon.yaml` turns the room on. Coder has none yet, so it still
   works in the open.
 - `copy: on` gives the agent its own Git copy of the project. Changes you haven't
@@ -75,6 +77,9 @@ the room, only its walls.
   AppContainer. PowerShell wants to look at every folder up to `C:\`, which the room
   hides, so `plug/sandbox/windows.go` gives it the project as a drive and its own `cd`,
   `mv` and `rm`.
+- Windows writes a permission on every file, a minute for a very big folder. So each
+  folder gets one lasting lock, and a room only carries its key: slow the first time,
+  instant after. The lock lets nobody else in.
 - Programs installed in your user folder (Python, often) need a `folders:` line with
   `read`. Node in `C:\Program Files\nodejs` is invisible until an administrator lets app
   packages read that folder.
