@@ -20,13 +20,11 @@ import (
 func TestEnvDaemonExecFetchAndAuth(t *testing.T) {
 	src := filepath.Join(t.TempDir(), "spec.txt")
 	os.WriteFile(src, []byte("hello"), 0o644)
-	d := &Daemon{Name: "box", Token: "t0k"}
-	srv := httptest.NewServer(d.Handler())
-	defer srv.Close()
-	addr := strings.TrimPrefix(srv.URL, "http://")
+	d := &Daemon{Name: "box"}
+	addr := serveDaemon(t, d)
 
 	local := t.TempDir()
-	e := &client.Envs{Addrs: []string{addr}, Local: local}
+	e := &client.Envs{Addrs: []string{addr}, Keys: d.Keys, Local: local}
 	ctx := context.Background()
 
 	all := e.Discover(ctx) // a real daemon on the test machine may answer too
@@ -51,36 +49,10 @@ func TestEnvDaemonExecFetchAndAuth(t *testing.T) {
 	}
 }
 
-func TestEnvTrustsLoopbackAndTailnetOnly(t *testing.T) {
-	for addr, want := range map[string]bool{
-		"127.0.0.1:5": true, "[::1]:5": true, "100.117.47.78:5": true,
-		"192.168.1.9:5": false, "8.8.8.8:5": false, "100.128.0.1:5": false, "junk": false,
-	} {
-		req := httptest.NewRequest("POST", "/exec", nil)
-		req.RemoteAddr = addr
-		if _, err := onTailnet("").Authenticate(req); (err == nil) != want {
-			t.Errorf("caller %s: %v", addr, err)
-		}
-	}
-	d := &Daemon{Name: "box", Token: "t0k"}
-	for token, want := range map[string]int{"": 403, "nope": 403, "t0k": 400} {
-		req := httptest.NewRequest("POST", "/exec", strings.NewReader("{}"))
-		req.RemoteAddr = "192.168.1.9:5"
-		if token != "" {
-			req.Header.Set("Authorization", "Bearer "+token)
-		}
-		rec := httptest.NewRecorder()
-		d.Handler().ServeHTTP(rec, req)
-		if rec.Code != want {
-			t.Errorf("token %q from LAN: %d, want %d (%s)", token, rec.Code, want, rec.Body)
-		}
-	}
-}
-
 func TestServeEnvSaysWhenPortTaken(t *testing.T) {
 	ln, _ := net.Listen("tcp", "127.0.0.1:0")
 	defer ln.Close()
-	err := Serve(context.Background(), &Daemon{Name: "x"}, ln.Addr().String())
+	err := Serve(context.Background(), &Daemon{Name: "x", Keys: keysOf(t, "x")}, ln.Addr().String())
 	if err == nil || !strings.Contains(err.Error(), "another daemon") {
 		t.Fatalf("got %v", err)
 	}
@@ -88,28 +60,24 @@ func TestServeEnvSaysWhenPortTaken(t *testing.T) {
 
 func TestFindOffSkipsTheProbe(t *testing.T) {
 	t.Setenv("AXON_ENVS", "off")
-	if client.Find(context.Background(), t.TempDir()) != nil {
+	if client.Find(context.Background(), keysOf(t, "x"), t.TempDir()) != nil {
 		t.Fatal("AXON_ENVS=off still turned environments on")
 	}
 }
 
 func TestDaemonsFindEachOtherThroughCheckIns(t *testing.T) {
 	t.Setenv("AXON_ENVS", "off")
-	pc := &Daemon{Name: "pc"}
-	pcSrv := httptest.NewServer(pc.Handler())
-	defer pcSrv.Close()
-	lab := &Daemon{Name: "lab"}
-	labSrv := httptest.NewServer(lab.Handler())
-	defer labSrv.Close()
-	labAddr := strings.TrimPrefix(labSrv.URL, "http://")
-	_, pcPort, _ := net.SplitHostPort(strings.TrimPrefix(pcSrv.URL, "http://"))
+	pc, lab := &Daemon{Name: "pc"}, &Daemon{Name: "lab"}
+	pcAddr, labAddr := serveDaemon(t, pc), serveDaemon(t, lab)
+	pcPort := portOf(pcAddr)
+	approve(t, lab.Keys, pc.Keys)
 
 	// The pc checks in with the lab; a check-in from loopback is this machine,
-	// so stand in a tailnet caller.
+	// so stand in a caller from elsewhere.
 	req := httptest.NewRequest(http.MethodGet, "/status", nil)
 	req.RemoteAddr = "100.98.12.102:5555"
 	req.Header.Set(client.CheckInHeader, pcPort)
-	lab.Handler().ServeHTTP(httptest.NewRecorder(), req)
+	lab.Handler().ServeHTTP(httptest.NewRecorder(), as(t, pc.Keys, req))
 
 	if got := lab.status().Seen; len(got) != 1 || got[0] != "100.98.12.102:"+pcPort {
 		t.Fatalf("lab seen = %v", got)
@@ -119,16 +87,16 @@ func TestDaemonsFindEachOtherThroughCheckIns(t *testing.T) {
 	req = httptest.NewRequest(http.MethodGet, "/status", nil)
 	req.RemoteAddr = "127.0.0.1:1"
 	req.Header.Set(client.CheckInHeader, pcPort)
-	lab.Handler().ServeHTTP(httptest.NewRecorder(), req)
+	lab.Handler().ServeHTTP(httptest.NewRecorder(), as(t, pc.Keys, req))
 	if got := lab.status().Seen; len(got) != 1 {
 		t.Fatalf("loopback check-in listed: %v", got)
 	}
 
 	// Discover follows seen one hop: point the lab's seen at the real pc server.
 	lab.mu.Lock()
-	lab.seen = map[string]time.Time{strings.TrimPrefix(pcSrv.URL, "http://"): time.Now()}
+	lab.seen = map[string]time.Time{pcAddr: time.Now()}
 	lab.mu.Unlock()
-	all := (&client.Envs{Addrs: []string{labAddr}}).Discover(context.Background())
+	all := (&client.Envs{Addrs: []string{labAddr}, Keys: pc.Keys}).Discover(context.Background())
 	if !slices.ContainsFunc(all, func(st client.Status) bool { return st.Name == "pc" }) {
 		t.Fatalf("pc not found through the lab: %+v", all)
 	}

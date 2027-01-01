@@ -21,11 +21,11 @@ func TestTwoDaemonsWorkAsOne(t *testing.T) {
 	t.Setenv("AXON_OPENROUTER_URL", e.LLM.Srv.URL)
 
 	far := startAxonEnvAs(t, "far", e.Work)
-	t.Setenv("AXON_ENVS", strings.TrimPrefix(far.url, "http://"))
+	t.Setenv("AXON_ENVS", strings.TrimPrefix(far.url, "https://"))
 	near := startAxonEnvAs(t, "near", e.Work)
 	_ = near
 
-	cp := &control.HTTPClient{BaseURL: far.url}
+	cp := &control.HTTPClient{BaseURL: far.url, HTTP: daemonRoad(t)}
 	ctx := context.Background()
 	st, err := cp.Spawn(ctx, control.SpawnSpec{Name: "shop", InitialPrompt: "build shop"})
 	if err != nil {

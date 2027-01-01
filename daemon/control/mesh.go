@@ -2,6 +2,7 @@ package control
 
 import (
 	"context"
+	"net/http"
 	"strings"
 )
 
@@ -9,7 +10,7 @@ import (
 type PeerNode struct {
 	Name    string
 	BaseURL string // empty for this machine
-	Token   string
+	HTTP    *http.Client
 	Local   bool
 }
 
@@ -36,7 +37,7 @@ func (m *Manager) ResolvePeerClient(ctx context.Context, machine string) (*HTTPC
 	}
 	for _, p := range m.Peers(ctx) {
 		if !p.Local && strings.EqualFold(p.Name, target) && p.BaseURL != "" {
-			return &HTTPClient{BaseURL: p.BaseURL, Token: p.Token}, true
+			return &HTTPClient{BaseURL: p.BaseURL, HTTP: p.HTTP}, true
 		}
 	}
 	return nil, false

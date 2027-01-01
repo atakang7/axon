@@ -11,6 +11,6 @@ import (
 
 // No test agent shows up on this computer.
 func TestMain(m *testing.M) {
-	host.Announce = func() func(axon.Activity) { return nil }
+	host.Announce = func(string) func(axon.Activity) { return nil }
 	os.Exit(hosttest.Main(m))
 }

@@ -7,7 +7,6 @@ import (
 	"flag"
 	"fmt"
 	"log"
-	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -78,9 +77,11 @@ func Run(args []string, h Hooks) error {
 		return err
 	}
 	// Everything in this process, and every axon it starts, looks for the
-	// daemon where this one listens.
-	if err := os.Setenv("AXON_ENV_LISTEN", opts.listen); err != nil {
-		return err
+	// daemon where this one listens, with the same keys.
+	for k, v := range map[string]string{"AXON_ENV_LISTEN": opts.listen, "AXON_ENV_NAME": opts.name, "AXON_KEY_DIR": opts.keyDir} {
+		if err := os.Setenv(k, v); err != nil {
+			return err
+		}
 	}
 	return proglog.Run("daemon", h.Redact, func() error {
 		if os.Getenv(ChildEnv) != "1" {
@@ -103,12 +104,16 @@ func serve(opts envFlags, h Hooks) error {
 	if h.WorkerFactory != nil {
 		workers = h.WorkerFactory(opts.folder)
 	}
-	mgr := newEnvControl(opts, workers, envStateDir())
+	keys, err := trust.Open("", opts.name)
+	if err != nil {
+		return err
+	}
+	mgr := newEnvControl(opts, keys, workers, envStateDir())
 	d := &daemon.Daemon{
 		Name:        opts.name,
 		Folder:      opts.folder,
 		MountDir:    opts.mountDir,
-		Token:       env("AXON_ENVD_TOKEN"),
+		Keys:        keys,
 		Control:     mgr,
 		Desktop:     h.Desktop,
 		IsHub:       opts.isHub,
@@ -116,27 +121,6 @@ func serve(opts envFlags, h Hooks) error {
 		PolicyTrace: env("AXON_POLICY_TRACE"),
 		StateDir:    envStateDir(),
 		PIDAlive:    proctree.PIDAlive,
-	}
-	if opts.useMTLS() {
-		keyDir := opts.keyDir
-		if keyDir == "" {
-			keyDir = envStateDir()
-		}
-		peersPath := opts.peersPath
-		if peersPath == "" {
-			peersPath = filepath.Join(keyDir, "peers.txt")
-		}
-		id, err := trust.LoadOrCreate(keyDir, opts.name)
-		if err != nil {
-			return err
-		}
-		peers, err := trust.NewList(peersPath)
-		if err != nil {
-			return err
-		}
-		d.Token = "" // bearer token is never accepted when mTLS is active
-		d.TLSConfig = trust.ServerTLSConfig(id, peers)
-		d.Authenticator = trust.MTLSAuth{Peers: peers}
 	}
 	if h.Timers != nil {
 		timers := h.Timers(filepath.Join(envStateDir(), "timers.json"), func(line string) {
@@ -204,34 +188,8 @@ func KeepUpdated(parent context.Context, version string, check func(ctx context.
 
 type envFlags struct {
 	name, folder, mountDir, listen string
-	mtls, insecureHTTP, isHub      bool
-	keyDir, peersPath, hubDir      string
-	listenExplicit                 bool
-}
-
-func (o envFlags) useMTLS() bool {
-	if o.insecureHTTP {
-		return false
-	}
-	if o.mtls || o.keyDir != "" || o.peersPath != "" || env("AXON_ENVD_TOKEN") != "" {
-		return true
-	}
-	if o.listenExplicit && isLoopbackListen(o.listen) {
-		return false
-	}
-	return true
-}
-
-func isLoopbackListen(addr string) bool {
-	host, _, err := net.SplitHostPort(addr)
-	if err != nil {
-		return false
-	}
-	if strings.EqualFold(host, "localhost") {
-		return true
-	}
-	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
+	isHub                          bool
+	keyDir, hubDir                 string
 }
 
 func parseEnvFlags(args []string) (envFlags, error) {
@@ -243,20 +201,12 @@ func parseEnvFlags(args []string) (envFlags, error) {
 	fs.StringVar(&o.folder, "folder", firstNonEmpty(env("AXON_ENV_FOLDER"), envFolder(cwd)), "folder this machine offers; commands run here by default")
 	fs.StringVar(&o.mountDir, "mount-dir", env("AXON_ENV_MOUNT_DIR"), "where other machines' shares are mounted (default ~/axon-share)")
 	fs.StringVar(&o.listen, "listen", firstNonEmpty(env("AXON_ENV_LISTEN"), defaultEnvListen()), "address to listen on")
-	fs.BoolVar(&o.mtls, "mtls", false, "require per-machine Ed25519 mutual TLS")
-	fs.BoolVar(&o.insecureHTTP, "insecure-http", false, "allow plain HTTP without mutual TLS (local dev/tests only)")
 	fs.BoolVar(&o.isHub, "hub", false, "run as a Hub machine (outside door never opens)")
-	fs.StringVar(&o.keyDir, "key-dir", env("AXON_KEY_DIR"), "folder holding this machine's sealed private key")
-	fs.StringVar(&o.peersPath, "peers", env("AXON_PEERS_FILE"), "file listing approved peer public keys")
+	fs.StringVar(&o.keyDir, "key-dir", trust.Dir(), "folder holding this machine's key and the machines you approved")
 	fs.StringVar(&o.hubDir, "hub-dir", env("AXON_HUB_DIR"), "folder holding Hub state for signed manifest verification")
 	if err := fs.Parse(args); err != nil {
 		return o, err
 	}
-	fs.Visit(func(f *flag.Flag) {
-		if f.Name == "listen" {
-			o.listenExplicit = true
-		}
-	})
 	if fs.NArg() > 0 {
 		return o, fmt.Errorf("axon env: unexpected %q; subcommands are install, uninstall, offer and decline", fs.Arg(0))
 	}
@@ -396,13 +346,24 @@ func envCommand(arg string) string {
 
 // listEnvs is one line per daemon axon can reach.
 func listEnvs(ctx context.Context) string {
-	found := (&client.Envs{Token: env("AXON_ENVD_TOKEN")}).Discover(ctx)
+	keys, err := trust.Open("", client.MachineName())
+	if err != nil {
+		return "this machine's key could not be opened: " + err.Error()
+	}
+	found := (&client.Envs{Keys: keys}).Discover(ctx)
 	if len(found) == 0 {
 		return "no axon env daemon answers here or on the network; /env install starts one on this machine."
 	}
 	lines := make([]string, len(found))
 	for i, e := range found {
-		lines[i] = fmt.Sprintf("%s  %s/%s  %s  %s", e.Name, e.OS, e.Arch, e.Addr, e.Folder)
+		switch {
+		case !e.Trusted():
+			lines[i] = fmt.Sprintf("%s  %s  not approved here: axon key approve %s", e.Name, e.Addr, e.Name)
+		case e.Waiting:
+			lines[i] = fmt.Sprintf("%s  %s  waits for your yes there: axon key approve %s", e.Name, e.Addr, client.MachineName())
+		default:
+			lines[i] = fmt.Sprintf("%s  %s/%s  %s  %s", e.Name, e.OS, e.Arch, e.Addr, e.Folder)
+		}
 	}
 	return strings.Join(lines, "\n")
 }
@@ -458,6 +419,15 @@ func loginCommand(exe string, opts envFlags) []string {
 	}
 	if opts.mountDir != "" {
 		argv = append(argv, "-mount-dir", opts.mountDir)
+	}
+	if opts.isHub {
+		argv = append(argv, "-hub")
+	}
+	if opts.keyDir != "" && opts.keyDir != filepath.Join(datadir.Config(), "keys") {
+		argv = append(argv, "-key-dir", opts.keyDir)
+	}
+	if opts.hubDir != "" {
+		argv = append(argv, "-hub-dir", opts.hubDir)
 	}
 	return argv
 }

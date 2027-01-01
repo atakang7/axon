@@ -12,15 +12,15 @@ import (
 	"github.com/atakang7/axon/v2/coder/browser"
 	"github.com/atakang7/axon/v2/coder/config"
 	"github.com/atakang7/axon/v2/daemon/client"
+	"github.com/atakang7/axon/v2/daemon/node"
 	"github.com/atakang7/axon/v2/daemon/presence"
 	devicetools "github.com/atakang7/axon/v2/daemon/tools"
 	"github.com/atakang7/axon/v2/plug/sandbox"
-	"github.com/atakang7/axon/v2/plug/tailscale"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
 
 // Announce makes one agent visible to the user's other machines.
-var Announce = presence.Announce
+var Announce = func(name string) func(axon.Activity) { return presence.Announce(client.As(node.Agent, name)) }
 
 // NewAgent constructs the runtime from the resolved manifest. Every mode goes
 // through here so they cannot drift into configuring the agent differently.
@@ -38,7 +38,7 @@ func NewAgent(l Launch, onEvent func(context.Context, axon.Event), maxIterations
 	mCopy := *m
 	var envs *client.Envs
 	if mCopy.HasTool("devices") {
-		envs = discoverEnvs(wd)
+		envs = discoverEnvs(mCopy.Name, wd)
 	}
 	mCopy.Instructions = mCopy.Instructions + whereHint(wd, envs, &mCopy)
 
@@ -66,7 +66,7 @@ func NewAgent(l Launch, onEvent func(context.Context, axon.Event), maxIterations
 		ToolBundles:   map[string][]axon.Tool{"devices": devicetools.Tools(envs)},
 		MCPServers:    servers,
 		OnEvent:       onEvent,
-		OnActivity:    l.watched(Announce()),
+		OnActivity:    l.watched(Announce(mCopy.Name)),
 		Settings:      withRecords(l.Settings),
 		Fresh:         l.Fresh,
 		Pruner:        l.Side.pruner,
@@ -157,16 +157,12 @@ func openManifestSandbox(name, wd string, sb *axon.ManifestSandbox) (*sandbox.Ro
 	})
 }
 
-// discoverEnvs finds reachable remote-machine daemons for wd, returning nil
+// discoverEnvs finds the daemons this agent can reach from wd, returning nil
 // when none answer (or AXON_ENVS=off).
-func discoverEnvs(wd string) *client.Envs {
+func discoverEnvs(agent, wd string) *client.Envs {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	e := client.Find(ctx, wd)
-	if e != nil {
-		e.TrustPeer = tailscale.IsPeer
-	}
-	return e
+	return client.Find(ctx, client.As(node.Agent, agent), wd)
 }
 
 // toolServers are the MCP servers an agent gets — the configured ones, plus

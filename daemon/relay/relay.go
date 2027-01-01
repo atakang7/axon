@@ -70,6 +70,8 @@ type Server struct {
 	Manifests      func(agentName string) (hub.Manifest, error)
 	VerifyManifest func(agentName string, raw json.RawMessage) (hub.Manifest, error)
 	Handle         AgentHandler
+	// Road carries this machine's key to the next daemon.
+	Road *http.Client
 
 	mu        sync.Mutex
 	stateFile string
@@ -211,7 +213,7 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request) {
 		fwd.Target = ""
 		fwdCtx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
-		cl := &Client{BaseURL: u.Scheme + "://" + u.Host}
+		cl := &Client{BaseURL: u.Scheme + "://" + u.Host, HTTP: s.Road}
 		rep, err := cl.Send(fwdCtx, fwd)
 		if err != nil {
 			w.WriteHeader(http.StatusForbidden)

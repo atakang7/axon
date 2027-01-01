@@ -1,4 +1,4 @@
-// Package env implements Axon's environment daemon (`axon env` / `axon-node`):
+// Package env implements Axon's environment daemon (`axon env`):
 // one HTTP server per machine that executes commands, mirrors workspaces,
 // hosts the control plane, feedback router, dossier, and timers.
 package daemon
@@ -30,8 +30,8 @@ import (
 	"github.com/atakang7/axon/v2/daemon/node"
 	"github.com/atakang7/axon/v2/daemon/relay"
 	"github.com/atakang7/axon/v2/daemon/roster"
+	"github.com/atakang7/axon/v2/daemon/trust"
 	"github.com/atakang7/axon/v2/internal/proctree"
-	"github.com/atakang7/axon/v2/plug/tailscale"
 )
 
 // envSeenFor is how long a daemon that checked in stays listed.
@@ -43,7 +43,6 @@ const envCheckInEvery = 3 * time.Minute
 // Daemon serves one machine to axon.
 type Daemon struct {
 	Name     string
-	Token    string // lets callers outside this machine and the tailnet in
 	Folder   string // the folder this machine offers; commands run here by default
 	MountDir string // where other machines' shares are mounted; default ~/axon-share
 	// Desktop says someone could be sitting at this machine.
@@ -69,10 +68,9 @@ type Daemon struct {
 	PolicyTrace string
 	// StateDir, when set, persists durable daemon state (such as relay dedup).
 	StateDir string
-	// TLSConfig, when non-nil, serves the daemon over mutual TLS.
-	TLSConfig *tls.Config
-	// Authenticator overrides the default auth chain (loopback + tailscale + bearer token).
-	Authenticator node.Authenticator
+	// Keys is this machine's key and the machines it approved. Every caller must
+	// show one of them; where it calls from does not count.
+	Keys *trust.Keys
 
 	mu     sync.Mutex
 	mount  string
@@ -112,15 +110,16 @@ func (d *Daemon) status() client.Status {
 	return client.Status{Name: d.Name, OS: runtime.GOOS, Arch: runtime.GOARCH, Has: has, Folder: d.Folder, Mount: d.mount, Share: d.share, Seen: seen}
 }
 
-// proveToken answers a caller that asks whether this daemon holds its token,
-// so it can tell this machine from a stranger before sending anything.
-func (d *Daemon) proveToken(w http.ResponseWriter, r *http.Request) {
-	challenge := r.Header.Get(client.ChallengeHeader)
-	here, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr)
-	if d.Token == "" || challenge == "" || len(challenge) > 128 || !ok {
+// noteKnock remembers a machine without a yes, so you can give it one.
+func (d *Daemon) noteKnock(r *http.Request) {
+	name, pub, ok := d.Keys.Knocking(r)
+	if !ok {
 		return
 	}
-	w.Header().Set(client.ProofHeader, client.Proof(d.Token, challenge, here.String()))
+	addr, _, _ := net.SplitHostPort(r.RemoteAddr)
+	if d.Keys.Waiting.Add(name, pub, addr) {
+		log.Printf("axon env %q: %q at %s wants to join (key %s); axon key approve lets it in", d.Name, name, addr, trust.FingerprintOf(pub))
+	}
 }
 
 // noteCheckIn remembers a daemon that called /status with its port, so
@@ -147,7 +146,7 @@ func (d *Daemon) noteCheckIn(r *http.Request) {
 // minutes, saying which port it listens on: they list it under seen, so a
 // machine that cannot find this one (a pod sees no LAN neighbours) still can.
 func (d *Daemon) checkIn(ctx context.Context, port int) {
-	e := &client.Envs{Token: d.Token, CheckInPort: port, CheckInName: d.Name}
+	e := &client.Envs{Keys: d.Keys, CheckInPort: port, CheckInName: d.Name}
 	for {
 		e.Discover(ctx)
 		select {
@@ -162,8 +161,12 @@ func (d *Daemon) checkIn(ctx context.Context, port int) {
 func (d *Daemon) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /status", func(w http.ResponseWriter, r *http.Request) {
+		if _, err := d.Keys.Authenticate(r); err != nil {
+			d.noteKnock(r)
+			writeJSON(w, client.Status{Name: d.Name, Waiting: true})
+			return
+		}
 		d.noteCheckIn(r)
-		d.proveToken(w, r)
 		writeJSON(w, d.status())
 	})
 	mux.HandleFunc("POST /exec", d.auth(d.handleExec))
@@ -239,6 +242,7 @@ func (d *Daemon) Handler() http.Handler {
 				return m, nil
 			}
 		}
+		rel.Road = d.Keys.Client(10 * time.Second)
 		d.Relay = rel
 	}
 	relHandler := rel.Handler()
@@ -253,35 +257,24 @@ func (d *Daemon) Handler() http.Handler {
 	return mux
 }
 
-func (d *Daemon) authenticator() node.Authenticator {
-	if d.Authenticator != nil {
-		return d.Authenticator
-	}
-	return node.ChainAuth{
-		node.TokenAuth{Token: d.Token, AllowLoopback: true},
-		tailscale.Auth{WhoIs: tailscale.WhoIs},
-	}
+type callerKey struct{}
+
+// caller is who sent the request, as its key proved it.
+func caller(ctx context.Context) node.PeerIdentity {
+	who, _ := ctx.Value(callerKey{}).(node.PeerIdentity)
+	return who
 }
 
 func (d *Daemon) auth(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if _, err := d.authenticator().Authenticate(r); err == nil {
-			if !sameSite(r) {
-				http.Error(w, "axon env: refused a request made by another website", http.StatusForbidden)
-				return
-			}
-			h(w, r)
+		who, err := d.Keys.Authenticate(r)
+		if err != nil {
+			d.noteKnock(r)
+			w.Header().Set("Connection", "close")
+			http.Error(w, fmt.Sprintf("%s does not know your key; run `axon key approve` there to let this machine in", d.Name), http.StatusForbidden)
 			return
 		}
-		host, _, _ := net.SplitHostPort(r.RemoteAddr)
-		msg := fmt.Sprintf("axon env %q: refused %s: only this machine and the tailnet (100.64.0.0/10) are trusted", d.Name, host)
-		if d.Token != "" {
-			msg += "; the token sent does not match AXON_ENVD_TOKEN"
-		} else {
-			msg += "; set AXON_ENVD_TOKEN on both sides to let it in"
-		}
-		w.Header().Set("Connection", "close")
-		http.Error(w, msg, http.StatusForbidden)
+		h(w, r.WithContext(context.WithValue(r.Context(), callerKey{}, who)))
 	}
 }
 
@@ -444,6 +437,9 @@ func Serve(ctx context.Context, d *Daemon, listen string) error {
 	if d.Name == "" {
 		return errors.New("axon env: no name; pass -name or set AXON_ENV_NAME")
 	}
+	if d.Keys == nil {
+		return errors.New("axon env: no key for this machine")
+	}
 	if d.Folder != "" {
 		if st, err := os.Stat(d.Folder); err != nil || !st.IsDir() {
 			return fmt.Errorf("axon env: folder %q is not a directory; pass -folder or set AXON_ENV_FOLDER", d.Folder)
@@ -460,11 +456,10 @@ func Serve(ctx context.Context, d *Daemon, listen string) error {
 		return fmt.Errorf("axon env: listen %s: %w", listen, err)
 	}
 	srv := &http.Server{Handler: d.Handler(), ReadHeaderTimeout: 10 * time.Second}
-	if d.TLSConfig != nil {
-		ln = tls.NewListener(ln, d.TLSConfig)
-	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	ln = tls.NewListener(ln, d.Keys.ServerTLS())
 	go func() { <-ctx.Done(); srv.Close() }()
-	go d.checkIn(ctx, ln.Addr().(*net.TCPAddr).Port)
+	go d.checkIn(ctx, port)
 	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}

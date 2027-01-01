@@ -12,7 +12,7 @@ every axon there shares it.
  axon env  :19336            axon env  :19336      one daemon per machine
  offers C:\...\projects      offers /app/repos     the folder commands run in
       ▲                           ▲
-      └──── tailnet ──────────────┘
+      └──── your network ─────────┘
                  ▲
             axon (anywhere): env_list · env_exec · env_output · env_fetch
 ```
@@ -82,15 +82,26 @@ that's its parent directory. Otherwise it's the current directory.
 
 ## Trust
 
-The daemon serves only this machine and your tailnet. Each tailnet caller is
-checked with Tailscale on this machine; an address that merely looks like one is
-not enough. Any other caller is refused with a message that names
-`AXON_ENVD_TOKEN`: set the same long random value on both sides to let that
-caller in.
+Every machine has its own key, and a daemon talks only to keys you approved.
+Where a caller comes from opens nothing: not the same network, and not this
+machine either. Axon's own programs here use this machine's key by themselves.
 
-It works the other way too. axon lists every daemon it finds, but sends the
-token, files and commands only to this machine, the ones in `AXON_ENVS`, tailnet
-peers, and machines that prove they hold the same token.
+Two machines join with one yes on each:
+
+```
+on pc     axon key                    shows lab waiting; the daemons met by themselves
+on pc     axon key approve lab
+on lab    axon key approve pc
+```
+
+```
+axon key                              this machine's key, who is approved, who waits
+axon key approve <name> [publickey]   let a machine in
+axon key revoke <name>                stop it at once, with its apps and agents
+```
+
+Until you approve it, a machine learns only the daemon's name. It is never sent
+a command or a file.
 
 ## Settings
 
@@ -98,7 +109,7 @@ peers, and machines that prove they hold the same token.
 |----------|---------|
 | `AXON_ENVS` | extra daemons, `host[:port]` comma separated; `off` skips the probe |
 | `AXON_ENV_NEIGHBOURS` | `off` looks only at this machine and `AXON_ENVS`, not at the local network |
-| `AXON_ENVD_TOKEN` | the token for callers outside the tailnet |
+| `AXON_KEY_DIR` | where this machine's key and the machines you approved are kept; by default `keys` in axon's config folder |
 | `AXON_ENV_NAME` / `AXON_ENV_FOLDER` | defaults for `-name` / `-folder` |
 | `AXON_ENV_LISTEN` | the default for `-listen`, the address the daemon answers at |
 | `AXON_USER_NAME` | what the voice calls you; by default the first name on your computer account |

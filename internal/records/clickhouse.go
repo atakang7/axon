@@ -45,7 +45,7 @@ func (s ClickHouseSink) httpClient() *http.Client {
 }
 
 // clickHousePassword is empty by default: the lab ClickHouse is reachable only
-// on the tailnet, and its collector user has no password.
+// on a private network, and its collector user has no password.
 func clickHousePassword() string {
 	return strings.TrimSpace(os.Getenv("AXON_CLICKHOUSE_PASSWORD"))
 }

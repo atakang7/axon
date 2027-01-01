@@ -72,8 +72,17 @@ func LoadOrCreate(dir, name string) (*Identity, error) {
 	if err != nil {
 		return nil, fmt.Errorf("trust: seal machine key: %w", err)
 	}
-	if err := os.WriteFile(keyPath, sealed, 0o600); err != nil {
+	// Two programs may start together on a new machine: the first key stays.
+	tmp := fmt.Sprintf("%s.%d.new", keyPath, os.Getpid())
+	if err := os.WriteFile(tmp, sealed, 0o600); err != nil {
 		return nil, err
+	}
+	defer os.Remove(tmp)
+	if err := os.Link(tmp, keyPath); err != nil {
+		if _, have := os.Stat(keyPath); have != nil {
+			return nil, err
+		}
+		return LoadOrCreate(dir, name)
 	}
 	return id, nil
 }

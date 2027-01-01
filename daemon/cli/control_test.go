@@ -8,6 +8,7 @@ import (
 
 	"github.com/atakang7/axon/v2/daemon"
 	"github.com/atakang7/axon/v2/daemon/control"
+	"github.com/atakang7/axon/v2/daemon/trust"
 )
 
 type envWorker struct{}
@@ -23,12 +24,18 @@ func (envWorker) Close() error                        { return nil }
 func startEnvServer(t *testing.T, stateDir string) *control.HTTPClient {
 	t.Helper()
 	opts := envFlags{name: "here", folder: t.TempDir()}
-	mgr := newEnvControl(opts, func(context.Context, control.SpawnSpec, string) (control.WorkerHandle, error) {
+	keys, err := trust.Open(t.TempDir(), opts.name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mgr := newEnvControl(opts, keys, func(context.Context, control.SpawnSpec, string) (control.WorkerHandle, error) {
 		return envWorker{}, nil
 	}, stateDir)
-	srv := httptest.NewServer((&daemon.Daemon{Name: opts.name, Folder: opts.folder, Control: mgr}).Handler())
+	srv := httptest.NewUnstartedServer((&daemon.Daemon{Name: opts.name, Keys: keys, Folder: opts.folder, Control: mgr}).Handler())
+	srv.TLS = keys.ServerTLS()
+	srv.StartTLS()
 	t.Cleanup(func() { srv.Close(); _ = mgr.Stop(context.Background(), "all") })
-	return &control.HTTPClient{BaseURL: srv.URL}
+	return &control.HTTPClient{BaseURL: srv.URL, HTTP: keys.Client(10 * time.Second)}
 }
 
 func TestEnvKeepsAgentsAndTheirResultsAcrossARestart(t *testing.T) {

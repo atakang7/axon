@@ -58,10 +58,9 @@ func selfSignedClientCert(t *testing.T, name string) (tls.Certificate, string) {
 // `axon env -mtls`, approved peer succeeds over HTTPS mTLS, stranger is refused.
 func TestPiece14MachineKeysThroughRealAxonBinary(t *testing.T) {
 	keyDir := t.TempDir()
-	peersFile := filepath.Join(keyDir, "peers.txt")
 
 	// 1. Real `axon key` generates and prints this machine's public key & fingerprint.
-	out, err := runAxonCLI(t, "key", "-dir", keyDir, "-name", "my-node")
+	out, err := runAxonCLI(t, "key", "-dir", keyDir)
 	if err != nil || len(strings.Fields(out)) < 3 {
 		t.Fatalf("axon key: err=%v out=%q", err, out)
 	}
@@ -69,14 +68,14 @@ func TestPiece14MachineKeysThroughRealAxonBinary(t *testing.T) {
 	// 2. Approve one client key via real `axon key approve`.
 	goodCert, goodPub := selfSignedClientCert(t, "friend")
 	badCert, _ := selfSignedClientCert(t, "stranger")
-	if out, err := runAxonCLI(t, "key", "approve", "-peers", peersFile, "friend", goodPub); err != nil {
+	if out, err := runAxonCLI(t, "key", "approve", "-dir", keyDir, "friend", goodPub); err != nil {
 		t.Fatalf("axon key approve: %v\n%s", err, out)
 	}
 
 	// 3. Start real `axon env -mtls` binary.
 	self, _ := os.Executable()
 	addr := freeAddr(t)
-	cmd := exec.Command(self, "env", "-name", "my-node", "-folder", t.TempDir(), "-listen", addr, "-mtls", "-key-dir", keyDir, "-peers", peersFile)
+	cmd := exec.Command(self, "env", "-name", "my-node", "-folder", t.TempDir(), "-listen", addr, "-key-dir", keyDir)
 	cmd.Env = append(os.Environ(), "AXON_TEST_PIDS="+t.TempDir(), "AXON_ENV_CHILD=1", "AXON_ENV_INSTALL=off", "AXON_NO_AUTO_UPDATE=1")
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -120,11 +119,13 @@ func TestPiece14MachineKeysThroughRealAxonBinary(t *testing.T) {
 	// Unapproved stranger on the same loopback network MUST be refused.
 	if resp, err := badClient.Post("https://"+addr+"/v1/acp", "application/json", strings.NewReader(acpBody)); err == nil {
 		resp.Body.Close()
-		t.Fatalf("unapproved stranger got HTTP %d, want TLS/auth refusal", resp.StatusCode)
+		if resp.StatusCode != http.StatusForbidden {
+			t.Fatalf("unapproved stranger got HTTP %d, want 403", resp.StatusCode)
+		}
 	}
 
 	// Revoke via real `axon key revoke` CLI.
-	if out, err := runAxonCLI(t, "key", "revoke", "-peers", peersFile, "friend"); err != nil {
+	if out, err := runAxonCLI(t, "key", "revoke", "-dir", keyDir, "friend"); err != nil {
 		t.Fatalf("axon key revoke: %v\n%s", err, out)
 	}
 }
@@ -170,7 +171,7 @@ func TestPiece16And18PolicyAndVoiceGateThroughRealAxonBinary(t *testing.T) {
 
 	check := func(baseURL, payload string) (int, string) {
 		t.Helper()
-		resp, err := http.Post(baseURL+"/v1/policy/check", "application/json", strings.NewReader(payload))
+		resp, err := daemonRoad(t).Post(baseURL+"/v1/policy/check", "application/json", strings.NewReader(payload))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -210,7 +211,7 @@ func TestPiece17RelayThroughRealAxonBinary(t *testing.T) {
 	payload := `{"msg_id":"m-100","agent":"coder","traceparent":"` + trace + `","method":"session/prompt","params":{}}`
 
 	for i := range 2 {
-		resp, err := http.Post(d.url+"/v1/relay/send", "application/json", strings.NewReader(payload))
+		resp, err := daemonRoad(t).Post(d.url+"/v1/relay/send", "application/json", strings.NewReader(payload))
 		if err != nil {
 			t.Fatalf("relay attempt %d: %v", i, err)
 		}
@@ -311,7 +312,7 @@ func startAxonEnvWithArgs(t *testing.T, name, folder string, extra ...string) *a
 		t.Fatal(err)
 	}
 	addr := freeAddr(t)
-	p := &axonEnvProcess{url: "http://" + addr, pids: t.TempDir()}
+	p := &axonEnvProcess{url: "https://" + addr, pids: t.TempDir()}
 	p.log = filepath.Join(p.pids, "log")
 	out, err := os.Create(p.log)
 	if err != nil {

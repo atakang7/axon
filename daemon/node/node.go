@@ -1,16 +1,12 @@
-// Package node defines the execution-node primitive shared by local machines
-// and remote compute daemons (axon-node). Tools operate against a Node without
-// caring whether it is local or remote, and network/mesh plugins (such as
-// plug/tailscale) plug in via Authenticator.
+// Package node defines the execution-node primitive shared by local and remote
+// machines, and who may call one. Tools operate against a Node without caring
+// whether it is local or remote.
 package node
 
 import (
 	"context"
-	"crypto/subtle"
 	"errors"
-	"net"
 	"net/http"
-	"strings"
 	"sync"
 	"time"
 )
@@ -51,54 +47,26 @@ type Node interface {
 	WriteFile(ctx context.Context, path string, data []byte) error
 }
 
-// PeerIdentity identifies an authenticated remote caller.
+// What a caller can be.
+const (
+	Machine = "machine"
+	App     = "app"
+	Agent   = "agent"
+)
+
+// PeerIdentity is who calls, as its key proved it.
 type PeerIdentity struct {
-	Subject string
-	Source  string // e.g. "loopback", "token", "tailscale"
+	Subject string // the machine's, app's or agent's name
+	Kind    string // Machine, App or Agent
+	Machine string // the machine it runs on
+	Local   bool   // that machine is this one
+	Source  string // how it proved it: "key"
 	Addr    string
 }
 
 // Authenticator verifies whether an inbound HTTP request to a Node is allowed.
 type Authenticator interface {
 	Authenticate(r *http.Request) (PeerIdentity, error)
-}
-
-// TokenAuth authenticates loopback callers and callers presenting a matching
-// Bearer token.
-type TokenAuth struct {
-	Token         string
-	AllowLoopback bool
-}
-
-func (a TokenAuth) Authenticate(r *http.Request) (PeerIdentity, error) {
-	host, _, _ := net.SplitHostPort(r.RemoteAddr)
-	if a.AllowLoopback {
-		if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
-			return PeerIdentity{Subject: "localhost", Source: "loopback", Addr: host}, nil
-		}
-	}
-	if a.Token != "" {
-		got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if subtle.ConstantTimeCompare([]byte(got), []byte(a.Token)) == 1 {
-			return PeerIdentity{Subject: "bearer", Source: "token", Addr: host}, nil
-		}
-	}
-	return PeerIdentity{}, ErrUnauthorized
-}
-
-// ChainAuth succeeds if any child Authenticator accepts the request.
-type ChainAuth []Authenticator
-
-func (c ChainAuth) Authenticate(r *http.Request) (PeerIdentity, error) {
-	for _, a := range c {
-		if a == nil {
-			continue
-		}
-		if id, err := a.Authenticate(r); err == nil {
-			return id, nil
-		}
-	}
-	return PeerIdentity{}, ErrUnauthorized
 }
 
 // BoundedBuffer is a thread-safe tail buffer that retains at most capBytes of

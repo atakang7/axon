@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,9 +31,8 @@ func envTool(t *testing.T, tools []axon.Tool, name string) axon.Tool {
 func TestEnvExecSlowCommandBecomesAJob(t *testing.T) {
 	t.Setenv("AXON_ENVS", "off")
 	d := &Daemon{Name: "box", Folder: t.TempDir()}
-	srv := httptest.NewServer(d.Handler())
-	defer srv.Close()
-	tools := devicetools.Tools(&client.Envs{Addrs: []string{strings.TrimPrefix(srv.URL, "http://")}})
+	addr := serveDaemon(t, d)
+	tools := devicetools.Tools(&client.Envs{Addrs: []string{addr}, Keys: d.Keys})
 	old := devicetools.ExecWait
 	devicetools.ExecWait = 50 * time.Millisecond
 	defer func() { devicetools.ExecWait = old }()
@@ -72,9 +70,8 @@ func TestAnInterruptedEnvExecEndsItsCommand(t *testing.T) {
 	t.Setenv("AXON_ENVS", "off")
 	dir := t.TempDir()
 	d := &Daemon{Name: "box", Folder: dir}
-	srv := httptest.NewServer(d.Handler())
-	defer srv.Close()
-	tools := devicetools.Tools(&client.Envs{Addrs: []string{strings.TrimPrefix(srv.URL, "http://")}})
+	addr := serveDaemon(t, d)
+	tools := devicetools.Tools(&client.Envs{Addrs: []string{addr}, Keys: d.Keys})
 	begun, late := filepath.Join(dir, "begun"), filepath.Join(dir, "late")
 	raw, _ := json.Marshal(map[string]any{"env": "box", "command": fmt.Sprintf(
 		`python -c "import time; open(r'%s','w'); time.sleep(1.5); open(r'%s','w')"`, begun, late)})

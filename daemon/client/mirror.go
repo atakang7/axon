@@ -16,10 +16,11 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/daemon/mirror"
+	"github.com/atakang7/axon/v2/daemon/trust"
 )
 
 func (e *Envs) mirrorManifest(ctx context.Context, addr, ws string) (map[string]mirror.File, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+addr+"/mirror/manifest?held=1&ws="+ws, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, trust.URL(addr)+"/mirror/manifest?held=1&ws="+ws, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -33,7 +34,6 @@ func (e *Envs) mirrorManifest(ctx context.Context, addr, ws string) (map[string]
 }
 
 func (e *Envs) do(req *http.Request) (*http.Response, error) {
-	req.Header.Set("Authorization", "Bearer "+e.Token)
 	resp, err := e.client().Do(req)
 	if err != nil {
 		return nil, err
@@ -101,7 +101,7 @@ func (e *Envs) pushMirror(ctx context.Context, addr, ws string) (mirrored, error
 	for _, p := range skipped {
 		delete(local, p) // never reached the other side, so its absence there means nothing
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+addr+"/mirror/in?ws="+ws, &buf)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, trust.URL(addr)+"/mirror/in?ws="+ws, &buf)
 	if err != nil {
 		return before, err
 	}
@@ -205,7 +205,7 @@ func (e *Envs) pullMirror(ctx context.Context, addr, ws string, before mirrored)
 // fetchMirror copies the named files from the other machine's copy to here.
 func (e *Envs) fetchMirror(ctx context.Context, addr, ws string, files []string, accept func(string) bool) error {
 	body, _ := json.Marshal(map[string]any{"ws": ws, "files": files})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+addr+"/mirror/out", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, trust.URL(addr)+"/mirror/out", bytes.NewReader(body))
 	if err != nil {
 		return err
 	}

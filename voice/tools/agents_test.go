@@ -113,7 +113,7 @@ func TestCoordinator_FleetAgentsAndCodeSessions(t *testing.T) {
 
 	coord := &Coordinator{
 		Local:    mgr,
-		Sessions: NewSessionBridge("", voiceDir, projRoot),
+		Sessions: NewSessionBridge("", nil, voiceDir, projRoot),
 	}
 
 	ctx := context.Background()

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -15,11 +16,12 @@ import (
 
 	"github.com/atakang7/axon/v2/daemon/client"
 	"github.com/atakang7/axon/v2/daemon/control"
+	"github.com/atakang7/axon/v2/daemon/node"
+	"github.com/atakang7/axon/v2/daemon/trust"
 	"github.com/atakang7/axon/v2/internal/atomicfile"
 	"github.com/atakang7/axon/v2/internal/autostart"
 	"github.com/atakang7/axon/v2/internal/datadir"
 	"github.com/atakang7/axon/v2/internal/proglog"
-	"github.com/atakang7/axon/v2/plug/tailscale"
 	axon "github.com/atakang7/axon/v2/runtime"
 	"github.com/atakang7/axon/v2/voice/audio"
 	"github.com/atakang7/axon/v2/voice/brain"
@@ -33,18 +35,28 @@ import (
 // is for, the request goes into that axon's inbox (inbox.go) and its
 // answer comes back spoken.
 
+// voiceKeys is Voice's own key, signed by this machine: daemons know it is
+// Voice that calls, and give it what Voice may do.
+var voiceKeys = sync.OnceValue(func() *trust.Keys { return client.As(node.App, "voice") })
+
+var voiceRoad = sync.OnceValue(func() *http.Client { return voiceKeys().Client(10 * time.Second) })
+
+func controlAt(addr string) *control.HTTPClient {
+	return &control.HTTPClient{BaseURL: trust.URL(addr), HTTP: voiceRoad()}
+}
+
 func localControlClient() *control.HTTPClient {
-	return &control.HTTPClient{BaseURL: "http://" + client.LocalAddr()}
+	return controlAt(client.LocalAddr())
 }
 
 func controlClientFor(envs []voiceEnv, machine string) (*control.HTTPClient, string) {
 	for _, e := range envs {
 		if machine != "" && strings.EqualFold(e.Name, machine) {
-			return &control.HTTPClient{BaseURL: "http://" + e.Addr}, e.Name
+			return controlAt(e.Addr), e.Name
 		}
 	}
 	if len(envs) > 0 && machine == "" {
-		return &control.HTTPClient{BaseURL: "http://" + envs[0].Addr}, envs[0].Name
+		return controlAt(envs[0].Addr), envs[0].Name
 	}
 	return localControlClient(), "local"
 }
@@ -102,7 +114,7 @@ type voiceEnv struct {
 func liveEnvironments() []voiceEnv {
 	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
 	defer cancel()
-	near := (&client.Envs{Token: axon.String("AXON_ENVD_TOKEN"), TrustPeer: tailscale.IsPeer}).Near(ctx)
+	near := (&client.Envs{Keys: voiceKeys()}).Near(ctx)
 	var out []voiceEnv
 	for _, st := range near {
 		out = append(out, voiceEnv{Name: st.Name, Addr: st.Addr, OS: st.OS, Folder: st.Folder, Has: st.Has})
@@ -132,7 +144,7 @@ func voicePersonaText(prefs voicePrefs) string {
 	return vibe
 }
 
-// voiceHub connects the voice controller to the Axon fleet on this machine and tailnet.
+// voiceHub connects the voice controller to the Axon fleet on this machine and the ones it approved.
 type voiceHub struct {
 	key        string
 	ctl        *voiceCtl

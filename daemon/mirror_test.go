@@ -3,7 +3,6 @@ package daemon
 import (
 	"context"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -21,14 +20,13 @@ func TestEnvExecSharesProjectFolder(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	d := &Daemon{Name: "box"}
-	srv := httptest.NewServer(d.Handler())
-	defer srv.Close()
+	addr := serveDaemon(t, d)
 	local := t.TempDir()
 	os.WriteFile(filepath.Join(local, "in.txt"), []byte("from here"), 0o644)
 	os.WriteFile(filepath.Join(local, "old.txt"), []byte("x"), 0o644)
 	os.MkdirAll(filepath.Join(local, "node_modules", "m"), 0o755)
 	os.WriteFile(filepath.Join(local, "node_modules", "m", "a.js"), []byte("skip"), 0o644)
-	e := &client.Envs{Addrs: []string{strings.TrimPrefix(srv.URL, "http://")}, Local: local}
+	e := &client.Envs{Addrs: []string{addr}, Keys: d.Keys, Local: local}
 
 	cmd := "cat in.txt && echo made > out.txt && rm old.txt"
 	if runtime.GOOS == "windows" {
@@ -80,15 +78,15 @@ func mirrorBox(t *testing.T, hook func(root string)) (e *client.Envs, local stri
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := (&Daemon{Name: "box"}).Handler()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	keys := keysOf(t, "box")
+	h := (&Daemon{Name: "box", Keys: keys}).Handler()
+	addr := serveTLS(t, keys, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/exec" && hook != nil {
 			hook(root)
 		}
 		h.ServeHTTP(w, r)
 	}))
-	t.Cleanup(srv.Close)
-	return &client.Envs{Addrs: []string{strings.TrimPrefix(srv.URL, "http://")}, Local: local}, local
+	return &client.Envs{Addrs: []string{addr}, Keys: keys, Local: local}, local
 }
 
 func put(t *testing.T, dir, name, body string) {

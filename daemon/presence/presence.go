@@ -20,8 +20,8 @@ import (
 
 	"github.com/atakang7/axon/v2/daemon/client"
 	"github.com/atakang7/axon/v2/daemon/roster"
+	"github.com/atakang7/axon/v2/daemon/trust"
 	"github.com/atakang7/axon/v2/internal/datadir"
-	"github.com/atakang7/axon/v2/internal/netx"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
 
@@ -48,7 +48,7 @@ type publisher struct {
 // Announce returns the axon.Config.OnActivity of one agent. Publishing starts
 // with the first report and stops with the one marked Ended, which waits up to
 // a second for the agent to be taken off the list.
-func Announce() func(axon.Activity) {
+func Announce(keys *trust.Keys) func(axon.Activity) {
 	host, _ := os.Hostname()
 	if host == "" {
 		host = "local"
@@ -56,9 +56,9 @@ func Announce() func(axon.Activity) {
 	p := &publisher{
 		machine:   host,
 		id:        fmt.Sprintf("%s:%d", host, os.Getpid()),
-		daemonURL: "http://" + client.LocalAddr(),
+		daemonURL: trust.URL(client.LocalAddr()),
 		voiceDir:  datadir.Voice(),
-		http:      netx.NewClient(netx.Options{Timeout: 1500 * time.Millisecond}),
+		http:      keys.Client(1500 * time.Millisecond),
 		notify:    make(chan struct{}, 1),
 		done:      make(chan struct{}),
 	}

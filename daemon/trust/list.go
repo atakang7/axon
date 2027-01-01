@@ -56,6 +56,7 @@ func (l *List) Approve(name string, pub ed25519.PublicKey) error {
 		name = FingerprintOf(pub)[:8]
 	}
 	fp := FingerprintOf(pub)
+	l.maybeReload()
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if oldFP, ok := l.names[strings.ToLower(name)]; ok && oldFP != fp {
@@ -69,6 +70,7 @@ func (l *List) Approve(name string, pub ed25519.PublicKey) error {
 // Revoke removes a peer by name or fingerprint. Returns true if removed.
 func (l *List) Revoke(nameOrFP string) (bool, error) {
 	target := strings.TrimSpace(nameOrFP)
+	l.maybeReload()
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	fp := target

@@ -3,74 +3,60 @@ package main
 import (
 	"flag"
 	"fmt"
-	"os"
-	"path/filepath"
+	"strings"
 
+	"github.com/atakang7/axon/v2/daemon/client"
 	"github.com/atakang7/axon/v2/daemon/trust"
-	"github.com/atakang7/axon/v2/internal/datadir"
 )
 
+// keyCmd is `axon key`: this machine's key, the machines you approved, and the
+// ones that knocked and wait for your yes.
+//
+//	axon key                                 who is in, who waits
+//	axon key approve <name or key>           let a waiting machine in
+//	axon key approve <name> <public key>     let one in that never knocked
+//	axon key revoke <name or key>            take a machine back, with its apps and agents
 func keyCmd(args []string) error {
-	defaultDir := filepath.Join(datadir.Config(), "keys")
-	if len(args) > 0 {
-		switch args[0] {
-		case "approve":
-			fs := flag.NewFlagSet("key approve", flag.ContinueOnError)
-			peersPath := fs.String("peers", filepath.Join(defaultDir, "peers.txt"), "approved peers file")
-			if err := fs.Parse(args[1:]); err != nil {
-				return err
-			}
-			if fs.NArg() < 2 {
-				return fmt.Errorf("usage: axon key approve [-peers FILE] <name> <pubkey>")
-			}
-			pub, err := trust.ParsePublicKey(fs.Arg(1))
-			if err != nil {
-				return err
-			}
-			l, err := trust.NewList(*peersPath)
-			if err != nil {
-				return err
-			}
-			if err := l.Approve(fs.Arg(0), pub); err != nil {
-				return err
-			}
-			fmt.Printf("approved %s\n", fs.Arg(0))
-			return nil
-		case "revoke":
-			fs := flag.NewFlagSet("key revoke", flag.ContinueOnError)
-			peersPath := fs.String("peers", filepath.Join(defaultDir, "peers.txt"), "approved peers file")
-			if err := fs.Parse(args[1:]); err != nil {
-				return err
-			}
-			if fs.NArg() < 1 {
-				return fmt.Errorf("usage: axon key revoke [-peers FILE] <name-or-fingerprint>")
-			}
-			l, err := trust.NewList(*peersPath)
-			if err != nil {
-				return err
-			}
-			ok, err := l.Revoke(fs.Arg(0))
-			if err != nil {
-				return err
-			}
-			if !ok {
-				return fmt.Errorf("peer %q not found", fs.Arg(0))
-			}
-			fmt.Printf("revoked %s\n", fs.Arg(0))
-			return nil
-		}
+	verb := ""
+	if len(args) > 0 && (args[0] == "approve" || args[0] == "revoke") {
+		verb, args = args[0], args[1:]
 	}
 	fs := flag.NewFlagSet("key", flag.ContinueOnError)
-	dir := fs.String("dir", defaultDir, "key directory")
-	host, _ := os.Hostname()
-	name := fs.String("name", host, "machine name")
+	dir := fs.String("dir", trust.Dir(), "key folder")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	id, err := trust.LoadOrCreate(*dir, *name)
+	keys, err := trust.Open(*dir, client.MachineName())
 	if err != nil {
 		return err
 	}
-	fmt.Printf("%s %s %s\n", id.Name, id.PublicString(), id.Fingerprint())
+	switch verb {
+	case "approve":
+		p, err := keys.Approve(fs.Arg(0), fs.Arg(1))
+		if err != nil {
+			return err
+		}
+		fmt.Printf("approved %s (%s)\n", p.Name, p.Fingerprint)
+	case "revoke":
+		ok, err := keys.Peers.Revoke(fs.Arg(0))
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return fmt.Errorf("no approved machine is called %q", fs.Arg(0))
+		}
+		fmt.Printf("revoked %s\n", fs.Arg(0))
+	default:
+		if fs.NArg() > 0 {
+			return fmt.Errorf("axon key: unexpected %q; use approve or revoke", fs.Arg(0))
+		}
+		fmt.Printf("this machine  %s  %s  %s\n", keys.Self.Name, keys.Self.Fingerprint(), strings.TrimSpace(keys.Self.PublicString()))
+		for _, p := range keys.Peers.All() {
+			fmt.Printf("approved      %s  %s\n", p.Name, p.Fingerprint)
+		}
+		for _, w := range keys.Waiting.All() {
+			fmt.Printf("waiting       %s  %s  from %s: axon key approve %s\n", w.Name, trust.FingerprintOf(w.Pub()), w.Addr, w.Name)
+		}
+	}
 	return nil
 }

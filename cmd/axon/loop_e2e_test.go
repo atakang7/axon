@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,8 +14,9 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/coder/host/hosttest"
-	envcli "github.com/atakang7/axon/v2/daemon/cli"
+	"github.com/atakang7/axon/v2/daemon/client"
 	"github.com/atakang7/axon/v2/daemon/control"
+	"github.com/atakang7/axon/v2/daemon/trust"
 )
 
 // userEnd is the user's side: it hears ACP events and sends prompts.
@@ -28,7 +30,7 @@ func (p *axonEnvProcess) user(t *testing.T) userEnd {
 	t.Helper()
 	return userEnd{
 		d:    p,
-		cp:   &control.HTTPClient{BaseURL: p.url},
+		cp:   &control.HTTPClient{BaseURL: p.url, HTTP: daemonRoad(t)},
 		seen: p.listen(t, control.ACPPath),
 	}
 }
@@ -120,6 +122,28 @@ func freeAddr(t *testing.T) string {
 	return l.Addr().String()
 }
 
+// daemonRoad speaks with this machine's key, as you do at a terminal here.
+func daemonRoad(t *testing.T) *http.Client {
+	t.Helper()
+	keys, err := trust.Open("", client.MachineName())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return keys.Client(60 * time.Second)
+}
+
+func answers(t *testing.T, url string) bool {
+	t.Helper()
+	road := daemonRoad(t)
+	road.Timeout = 500 * time.Millisecond
+	resp, err := road.Get(url)
+	if err != nil {
+		return false
+	}
+	resp.Body.Close()
+	return resp.StatusCode == http.StatusOK
+}
+
 // axonEnvProcess is `axon env` as a user runs it: the supervisor, and the
 // daemon under it.
 type axonEnvProcess struct {
@@ -140,7 +164,7 @@ func startAxonEnvAs(t *testing.T, name, folder string) *axonEnvProcess {
 		t.Fatal(err)
 	}
 	addr := freeAddr(t)
-	p := &axonEnvProcess{url: "http://" + addr, pids: t.TempDir()}
+	p := &axonEnvProcess{url: "https://" + addr, pids: t.TempDir()}
 	p.log = filepath.Join(p.pids, "log")
 	out, err := os.Create(p.log)
 	if err != nil {
@@ -171,7 +195,7 @@ func (p *axonEnvProcess) wait(t *testing.T) {
 	// Tries inside the limit, too: a PC that slept meanwhile used up only the clock.
 	for end, tries := time.Now().Add(20*time.Second), 0; tries < 40 || time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
 		tries++
-		if envcli.Answers(p.url + "/status") {
+		if answers(t, p.url+"/status") {
 			return
 		}
 	}
@@ -197,7 +221,7 @@ func (p *axonEnvProcess) killDaemon() {
 
 func (p *axonEnvProcess) agents(t *testing.T) []control.AgentState {
 	t.Helper()
-	out, err := (&control.HTTPClient{BaseURL: p.url}).List(context.Background())
+	out, err := (&control.HTTPClient{BaseURL: p.url, HTTP: daemonRoad(t)}).List(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}

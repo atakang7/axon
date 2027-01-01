@@ -28,7 +28,7 @@ func (p *axonEnvProcess) call(t *testing.T, method, path, body string) (int, str
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := http.DefaultClient.Do(req)
+	res, err := daemonRoad(t).Do(req)
 	if err != nil {
 		t.Fatalf("%s %s: %v", method, path, err)
 	}
@@ -111,7 +111,7 @@ func TestEveryDaemonRoute(t *testing.T) {
 
 	t.Run("agents over ACP", func(t *testing.T) {
 		events := d.listen(t, control.ACPPath)
-		cp := &control.HTTPClient{BaseURL: d.url}
+		cp := &control.HTTPClient{BaseURL: d.url, HTTP: daemonRoad(t)}
 		ctx := t.Context()
 		st, err := cp.Spawn(ctx, control.SpawnSpec{Name: "one", InitialPrompt: "say ok"})
 		if err != nil || st.Name != "one" {
@@ -157,7 +157,7 @@ func (p *axonEnvProcess) listen(t *testing.T, path string) daemonStream {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	req, _ := http.NewRequestWithContext(ctx, "GET", p.url+path, nil)
-	res, err := http.DefaultClient.Do(req)
+	res, err := daemonRoad(t).Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}

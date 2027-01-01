@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/daemon/client"
+	"github.com/atakang7/axon/v2/daemon/trust"
 )
 
 const (
@@ -34,11 +35,16 @@ func superviseEnv() error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	status := "http://" + client.LocalAddr() + "/status"
+	// Only a daemon holding this machine's own key counts as ours.
+	keys, err := trust.Open("", client.MachineName())
+	if err != nil {
+		return err
+	}
+	road, status := keys.Client(500*time.Millisecond), trust.URL(client.LocalAddr())+"/status"
 	for ctx.Err() == nil {
 		// A daemon left over from an earlier supervisor still serves: leave
 		// it be, and take over once it dies.
-		if !envAnswers(status) {
+		if !envAnswers(road, status) {
 			child := exec.CommandContext(ctx, exe, os.Args[1:]...)
 			child.Env = append(os.Environ(), ChildEnv+"=1")
 			child.Stdout, child.Stderr = os.Stdout, os.Stderr
@@ -54,11 +60,8 @@ func superviseEnv() error {
 	return nil
 }
 
-// Answers reports whether an axon env daemon responds HTTP 200 at url.
-func Answers(url string) bool { return envAnswers(url) }
-
-func envAnswers(url string) bool {
-	resp, err := (&http.Client{Timeout: 500 * time.Millisecond}).Get(url)
+func envAnswers(road *http.Client, url string) bool {
+	resp, err := road.Get(url)
 	if err != nil {
 		return false
 	}

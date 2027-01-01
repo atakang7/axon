@@ -34,7 +34,7 @@ func profileFor(out string, each time.Duration) {
 // and leaves its process number in that folder.
 func TestMain(m *testing.M) {
 	// Agents made by a test are nobody's to see.
-	host.Announce = func() func(axon.Activity) { return nil }
+	host.Announce = func(string) func(axon.Activity) { return nil }
 	if dir := os.Getenv("AXON_TEST_PIDS"); dir != "" {
 		_ = os.WriteFile(filepath.Join(dir, fmt.Sprint(os.Getpid())), []byte(os.Getenv(envcli.ChildEnv)), 0o600)
 		// Written here as well: a busy PC takes a while to get to the child.

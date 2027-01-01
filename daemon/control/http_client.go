@@ -20,8 +20,7 @@ import (
 // of any machine.
 type HTTPClient struct {
 	BaseURL string
-	Token   string
-	HTTP    *http.Client
+	HTTP    *http.Client // carries the caller's key
 
 	seq atomic.Int64
 }
@@ -57,9 +56,6 @@ func (c *HTTPClient) call(ctx context.Context, method string, params, out any) e
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if c.Token != "" {
-		req.Header.Set("Authorization", "Bearer "+c.Token)
-	}
 	resp, err := c.client().Do(req)
 	if err != nil {
 		return err
@@ -170,9 +166,6 @@ func (c *HTTPClient) Subscribe(ctx context.Context) (<-chan FleetEvent, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(c.BaseURL, "/")+ACPPath, nil)
 	if err != nil {
 		return nil, err
-	}
-	if c.Token != "" {
-		req.Header.Set("Authorization", "Bearer "+c.Token)
 	}
 	streamClient := netx.NewClient(netx.Options{Transport: c.client().Transport})
 	resp, err := streamClient.Do(req)

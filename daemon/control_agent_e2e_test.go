@@ -136,12 +136,15 @@ func (m *e2eScriptedModel) Complete(ctx context.Context, req axon.Request) (*axo
 	return &axon.Msg{Role: "assistant", Content: "Handled: " + last.Content + " (call #" + string(rune('0'+n%10)) + ")"}, nil
 }
 
-type envHandlerRT struct{ h http.Handler }
+type envHandlerRT struct {
+	t *testing.T
+	d *Daemon
+}
 
 func (rt envHandlerRT) RoundTrip(r *http.Request) (*http.Response, error) {
 	r.RemoteAddr = "127.0.0.1:50000"
 	rec := httptest.NewRecorder()
-	rt.h.ServeHTTP(rec, r)
+	rt.d.Handler().ServeHTTP(rec, as(rt.t, rt.d.Keys, r))
 	return rec.Result(), nil
 }
 
@@ -179,10 +182,10 @@ func TestE2E_RealAxonAgentThroughControlPlaneAndEnvDaemon(t *testing.T) {
 	})
 	defer mgr.Stop(context.Background(), "all")
 
-	daemon := &Daemon{Name: "zperson", Folder: wsDir, Control: mgr}
+	daemon := &Daemon{Keys: keysOf(t, "zperson"), Name: "zperson", Folder: wsDir, Control: mgr}
 	cp := &control.HTTPClient{
 		BaseURL: "http://127.0.0.1:19336",
-		HTTP:    netx.NewClient(netx.Options{Transport: envHandlerRT{daemon.Handler()}}),
+		HTTP:    netx.NewClient(netx.Options{Transport: envHandlerRT{t, daemon}}),
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)

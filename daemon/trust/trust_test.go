@@ -1,9 +1,9 @@
 package trust
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"testing"
 )
 
@@ -27,58 +27,69 @@ func TestMachineKeysMutualTLSAndInstantRevocation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	idC, err := LoadOrCreate(dirC, "stranger")
-	if err != nil {
+
+	// 2. Machine A approves Machine B (and B approves A). Nobody knows C.
+	ring := func(dir, name string) *Keys {
+		k, err := Open(dir, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return k
+	}
+	a, b, c := ring(dirA, "machine-a"), ring(dirB, "machine-b"), ring(dirC, "stranger")
+	peersA := a.Peers
+	if _, err := a.Approve("machine-b", idB.PublicString()); err != nil {
 		t.Fatal(err)
+	}
+	for _, k := range []*Keys{b, c} {
+		if _, err := k.Approve("machine-a", idA.PublicString()); err != nil {
+			t.Fatal(err)
+		}
 	}
 
-	// 2. Machine A approves Machine B (and B approves A). Stranger C is not approved.
-	peersA, err := NewList(filepath.Join(dirA, "peers.txt"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := peersA.Approve("machine-b", idB.Pub); err != nil {
-		t.Fatal(err)
-	}
-	peersB, err := NewList(filepath.Join(dirB, "peers.txt"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := peersB.Approve("machine-a", idA.Pub); err != nil {
-		t.Fatal(err)
-	}
-
-	authA := MTLSAuth{Peers: peersA}
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		id, err := authA.Authenticate(r)
+		id, err := a.Authenticate(r)
 		if err != nil {
 			http.Error(w, "unauthorized", http.StatusForbidden)
 			return
 		}
-		_, _ = w.Write([]byte("hello " + id.Subject))
+		_, _ = w.Write([]byte(id.Kind + " " + id.Subject + " of " + id.Machine))
 	}))
-	srv.TLS = ServerTLSConfig(idA, peersA)
+	srv.TLS = a.ServerTLS()
 	srv.StartTLS()
 	defer srv.Close()
+	ask := func(k *Keys) (int, string) {
+		resp, err := k.Client(0).Get(srv.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(body)
+	}
 
-	// 3. Approved Machine B connects over plain local TCP (no Tailscale) with mTLS -> 200 OK.
-	clientB := &http.Client{Transport: &http.Transport{TLSClientConfig: ClientTLSConfig(idB, peersB)}}
+	// 3. Approved B comes in, and so does an agent B vouches for. C does not.
+	clientB := b.Client(0)
 	resp, err := clientB.Get(srv.URL)
-	if err != nil {
-		t.Fatalf("approved machine-b failed: %v", err)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("approved machine-b: %v %v", resp, err)
 	}
+	_, _ = io.Copy(io.Discard, resp.Body)
 	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("approved machine-b status = %d, want 200", resp.StatusCode)
+	coder, err := b.As("agent", "coder")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, who := ask(coder); code != 200 || who != "agent coder of machine-b" {
+		t.Fatalf("machine-b's coder: %d %q", code, who)
+	}
+	if code, _ := ask(c); code != http.StatusForbidden {
+		t.Fatalf("stranger: %d", code)
 	}
 
-	// 4. Unapproved Stranger C on the same loopback network -> refused at TLS handshake.
-	peersC, _ := NewList("")
-	_ = peersC.Approve("machine-a", idA.Pub)
-	clientC := &http.Client{Transport: &http.Transport{TLSClientConfig: ClientTLSConfig(idC, peersC)}}
-	if resp, err := clientC.Get(srv.URL); err == nil {
-		resp.Body.Close()
-		t.Fatalf("unapproved stranger C should be refused, got %d", resp.StatusCode)
+	// 4. Nobody talks to a machine whose key they do not know.
+	if _, err := ring(t.TempDir(), "other").Client(0).Get(srv.URL); err == nil {
+		t.Fatal("a client talked to a daemon it never approved")
 	}
 
 	// 5. Revoke Machine B: refused IMMEDIATELY even on the already-open keep-alive TLS connection!

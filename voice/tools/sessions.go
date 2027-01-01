@@ -59,7 +59,7 @@ type SessionBridge struct {
 }
 
 // NewSessionBridge constructs a bridge for this machine's live code sessions.
-func NewSessionBridge(daemonURL, voiceDir string, projectRoots ...string) *SessionBridge {
+func NewSessionBridge(daemonURL string, road *http.Client, voiceDir string, projectRoots ...string) *SessionBridge {
 	if len(projectRoots) == 0 {
 		if home, err := os.UserHomeDir(); err == nil && home != "" {
 			projectRoots = []string{filepath.Join(home, "projects")}
@@ -69,7 +69,7 @@ func NewSessionBridge(daemonURL, voiceDir string, projectRoots ...string) *Sessi
 		DaemonURL:    strings.TrimRight(daemonURL, "/"),
 		VoiceDir:     voiceDir,
 		ProjectRoots: projectRoots,
-		HTTP:         &http.Client{Timeout: 2 * time.Second},
+		HTTP:         road,
 	}
 }
 

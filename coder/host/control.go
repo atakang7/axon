@@ -115,7 +115,7 @@ func NewControlWorkerFactory(baseFolder string) control.WorkerFactory {
 		}
 		var envs *client.Envs
 		if manifest.HasTool("devices") {
-			envs = discoverEnvs(dir)
+			envs = discoverEnvs(manifest.Name, dir)
 		}
 
 		manifest.Instructions += whereHint(dir, envs, manifest)
@@ -130,7 +130,7 @@ func NewControlWorkerFactory(baseFolder string) control.WorkerFactory {
 			ToolBundles:   map[string][]axon.Tool{"devices": devicetools.Tools(envs)},
 			MCPServers:    servers,
 			OnEvent:       h.handleEvent,
-			OnActivity:    Announce(),
+			OnActivity:    Announce(manifest.Name),
 			Settings:      withRecords(settings),
 			Pruner:        side.pruner,
 			Explorers:     side.explorers,

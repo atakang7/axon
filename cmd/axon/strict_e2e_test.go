@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/coder/host/hosttest"
+	"github.com/atakang7/axon/v2/daemon/trust"
 )
 
 // 11 ACP: a command sent to /agents/{id}/cmd reaches the agent and gets an
@@ -156,14 +157,13 @@ sandbox:
 // can't reconnect.
 func TestStrict_14_Keys_DefaultMTLSAndLiveRevoke(t *testing.T) {
 	keyDir := t.TempDir()
-	peersFile := filepath.Join(keyDir, "peers.txt")
 	addr := freeAddr(t)
 
-	if out, err := runAxonCLI(t, "key", "-dir", keyDir, "-name", "strict14"); err != nil {
+	if out, err := runAxonCLI(t, "key", "-dir", keyDir); err != nil {
 		t.Fatalf("axon key: %v\n%s", err, out)
 	}
 	goodCert, goodPub := selfSignedClientCert(t, "peer-a")
-	if out, err := runAxonCLI(t, "key", "approve", "-peers", peersFile, "peer-a", goodPub); err != nil {
+	if out, err := runAxonCLI(t, "key", "approve", "-dir", keyDir, "peer-a", goodPub); err != nil {
 		t.Fatalf("axon key approve: %v\n%s", err, out)
 	}
 
@@ -179,7 +179,6 @@ func TestStrict_14_Keys_DefaultMTLSAndLiveRevoke(t *testing.T) {
 		"AXON_ENV_FOLDER="+t.TempDir(),
 		"AXON_ENV_LISTEN="+addr,
 		"AXON_KEY_DIR="+keyDir,
-		"AXON_PEERS_FILE="+peersFile,
 		"AXON_ENVD_TOKEN=legacy-bearer-token",
 	)
 	if err := cmd.Start(); err != nil {
@@ -226,7 +225,7 @@ func TestStrict_14_Keys_DefaultMTLSAndLiveRevoke(t *testing.T) {
 	}
 
 	// 3. Revoke peer-a via real `axon key revoke`: open connection MUST be cut AND reconnect refused.
-	if out, err := runAxonCLI(t, "key", "revoke", "-peers", peersFile, "peer-a"); err != nil {
+	if out, err := runAxonCLI(t, "key", "revoke", "-dir", keyDir, "peer-a"); err != nil {
 		t.Fatalf("axon key revoke: %v\n%s", err, out)
 	}
 	// Open keep-alive connection must fail or return 403 immediately.
@@ -246,7 +245,9 @@ func TestStrict_14_Keys_DefaultMTLSAndLiveRevoke(t *testing.T) {
 	}
 	if resp, err := freshClient.Post("https://"+addr+"/v1/acp", "application/json", strings.NewReader(acpBody)); err == nil {
 		resp.Body.Close()
-		t.Fatalf("revoked peer reconnected with HTTP %d", resp.StatusCode)
+		if resp.StatusCode != http.StatusForbidden {
+			t.Fatalf("revoked peer reconnected with HTTP %d", resp.StatusCode)
+		}
 	}
 }
 
@@ -300,7 +301,7 @@ func TestStrict_15_Hub_RevokeRejectsOfflineCacheAndEncryptedBackup(t *testing.T)
 // after yes. A "never" action is refused. Both show up in the trace.
 func TestStrict_16_Permission_AskWaitsNeverRefusedAndTraced(t *testing.T) {
 	traceFile := filepath.Join(t.TempDir(), "policy-trace.jsonl")
-	d := startAxonEnvWithEnv(t, "perm-pc", t.TempDir(), []string{"AXON_POLICY_TRACE=" + traceFile}, "-insecure-http")
+	d := startAxonEnvWithEnv(t, "perm-pc", t.TempDir(), []string{"AXON_POLICY_TRACE=" + traceFile})
 
 	// 1. Start a real "ask" action (devices) in the background: it MUST wait until answered.
 	type respRes struct {
@@ -310,7 +311,7 @@ func TestStrict_16_Permission_AskWaitsNeverRefusedAndTraced(t *testing.T) {
 	}
 	askDone := make(chan respRes, 1)
 	go func() {
-		resp, err := http.Post(d.url+"/v1/policy/execute", "application/json",
+		resp, err := daemonRoad(t).Post(d.url+"/v1/policy/execute", "application/json",
 			strings.NewReader(`{"question_id":"q-ask-1","actor":"coder","capability":"devices","action":"run on phone","command":"echo ran_after_yes"}`))
 		if err != nil {
 			askDone <- respRes{err: err}
@@ -329,7 +330,7 @@ func TestStrict_16_Permission_AskWaitsNeverRefusedAndTraced(t *testing.T) {
 	}
 
 	// Send "yes" (allow_once) via /v1/relay/answer -> NOW it runs!
-	ansResp, err := http.Post(d.url+"/v1/relay/answer", "application/json",
+	ansResp, err := daemonRoad(t).Post(d.url+"/v1/relay/answer", "application/json",
 		strings.NewReader(`{"question_id":"q-ask-1","option_id":"allow_once"}`))
 	if err != nil || ansResp.StatusCode >= 300 {
 		t.Fatalf("relay answer failed: err=%v", err)
@@ -347,8 +348,8 @@ func TestStrict_16_Permission_AskWaitsNeverRefusedAndTraced(t *testing.T) {
 
 	// 2. A "never" action on a Hub daemon is immediately refused.
 	hubTrace := filepath.Join(t.TempDir(), "hub-trace.jsonl")
-	hubD := startAxonEnvWithEnv(t, "perm-hub", t.TempDir(), []string{"AXON_POLICY_TRACE=" + hubTrace}, "-hub", "-insecure-http")
-	resp, err := http.Post(hubD.url+"/v1/policy/execute", "application/json",
+	hubD := startAxonEnvWithEnv(t, "perm-hub", t.TempDir(), []string{"AXON_POLICY_TRACE=" + hubTrace}, "-hub")
+	resp, err := daemonRoad(t).Post(hubD.url+"/v1/policy/execute", "application/json",
 		strings.NewReader(`{"question_id":"q-never-1","actor":"pc-helper","capability":"outside","action":"escape","command":"echo should_not_run"}`))
 	if err != nil {
 		t.Fatal(err)
@@ -385,9 +386,25 @@ func TestStrict_17_Relay_TwoDaemonsRestartDedupAndSignedManifest(t *testing.T) {
 	bAddr := freeAddr(t)
 	counterFile := filepath.Join(bWork, "runs.log")
 
+	// B is another machine: its own key, and one yes on each side.
+	here, err := trust.Open("", "daemon-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bKeys, err := trust.Open(filepath.Join(bState, "b-keys"), "daemon-b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := here.Peers.Approve("daemon-b", bKeys.Self.Pub); err != nil {
+		t.Fatal(err)
+	}
+	if err := bKeys.Peers.Approve("daemon-a", here.Self.Pub); err != nil {
+		t.Fatal(err)
+	}
+
 	startB := func() *exec.Cmd {
 		self, _ := os.Executable()
-		cmd := exec.Command(self, "env", "-name", "daemon-b", "-folder", bWork, "-listen", bAddr, "-hub-dir", hubDir, "-insecure-http")
+		cmd := exec.Command(self, "env", "-name", "daemon-b", "-folder", bWork, "-listen", bAddr, "-hub-dir", hubDir, "-key-dir", filepath.Join(bState, "b-keys"))
 		cmd.Env = append(os.Environ(),
 			"AXON_TEST_PIDS="+t.TempDir(),
 			"AXON_ENV_CHILD=1",
@@ -401,7 +418,7 @@ func TestStrict_17_Relay_TwoDaemonsRestartDedupAndSignedManifest(t *testing.T) {
 		}
 		deadline := time.Now().Add(10 * time.Second)
 		for time.Now().Before(deadline) {
-			if resp, err := http.Get("http://" + bAddr + "/status"); err == nil {
+			if resp, err := daemonRoad(t).Get("https://" + bAddr + "/status"); err == nil {
 				resp.Body.Close()
 				return cmd
 			}
@@ -419,20 +436,20 @@ func TestStrict_17_Relay_TwoDaemonsRestartDedupAndSignedManifest(t *testing.T) {
 		}
 	})
 
-	dA := startAxonEnvWithEnv(t, "daemon-a", t.TempDir(), nil, "-insecure-http")
+	dA := startAxonEnvWithEnv(t, "daemon-a", t.TempDir(), nil)
 
 	// 1. Send a command to A targeting B with a signed manifest -> runs on B once.
 	appendCmd := `echo tick >> "` + counterFile + `"`
 	var signedManifest json.RawMessage = []byte(signedOut)
 	envPayload, _ := json.Marshal(map[string]any{
 		"msg_id":   "relay-once-1",
-		"target":   "http://" + bAddr,
+		"target":   "https://" + bAddr,
 		"agent":    "coder",
 		"manifest": signedManifest,
 		"method":   "exec",
 		"params":   map[string]string{"command": appendCmd},
 	})
-	resp, err := http.Post(dA.url+"/v1/relay/send", "application/json", bytes.NewReader(envPayload))
+	resp, err := daemonRoad(t).Post(dA.url+"/v1/relay/send", "application/json", bytes.NewReader(envPayload))
 	if err != nil || resp.StatusCode != http.StatusOK {
 		t.Fatalf("first relay A->B failed: err=%v", err)
 	}
@@ -443,7 +460,7 @@ func TestStrict_17_Relay_TwoDaemonsRestartDedupAndSignedManifest(t *testing.T) {
 	_ = cmdB.Wait()
 	cmdB = startB()
 
-	resp, err = http.Post(dA.url+"/v1/relay/send", "application/json", bytes.NewReader(envPayload))
+	resp, err = daemonRoad(t).Post(dA.url+"/v1/relay/send", "application/json", bytes.NewReader(envPayload))
 	if err != nil || resp.StatusCode != http.StatusOK {
 		t.Fatalf("second relay A->B after B restart failed: err=%v", err)
 	}
@@ -461,13 +478,13 @@ func TestStrict_17_Relay_TwoDaemonsRestartDedupAndSignedManifest(t *testing.T) {
 	// 3. Unsigned manifest MUST be rejected by B.
 	unsignedPayload, _ := json.Marshal(map[string]any{
 		"msg_id":   "relay-unsigned-2",
-		"target":   "http://" + bAddr,
+		"target":   "https://" + bAddr,
 		"agent":    "coder",
 		"manifest": map[string]any{"kind": "agent", "name": "coder", "version": 1},
 		"method":   "exec",
 		"params":   map[string]string{"command": "echo bad"},
 	})
-	resp, err = http.Post(dA.url+"/v1/relay/send", "application/json", bytes.NewReader(unsignedPayload))
+	resp, err = daemonRoad(t).Post(dA.url+"/v1/relay/send", "application/json", bytes.NewReader(unsignedPayload))
 	if err == nil {
 		b, _ := io.ReadAll(resp.Body)
 		resp.Body.Close()
@@ -484,10 +501,10 @@ func TestStrict_18_Voice_ExecRefusedEvenWhenClaimingExecRights(t *testing.T) {
 	_, _ = runAxonCLI(t, "hub", "bootstrap", "-dir", hubDir, "machine", "owner", "approve")
 	_, _ = runAxonCLI(t, "hub", "join", "-dir", hubDir, "-approve-by", "machine:owner", "app", "voice", "read", "send")
 
-	d := startAxonEnvWithEnv(t, "voice-pc", t.TempDir(), nil, "-hub-dir", hubDir, "-insecure-http")
+	d := startAxonEnvWithEnv(t, "voice-pc", t.TempDir(), nil, "-hub-dir", hubDir)
 
 	// Request claims actor_can includes "exec", but daemon MUST look up Voice's real Hub manifest and refuse!
-	resp, err := http.Post(d.url+"/v1/policy/check", "application/json",
+	resp, err := daemonRoad(t).Post(d.url+"/v1/policy/check", "application/json",
 		strings.NewReader(`{"actor":"voice","actor_kind":"app","actor_can":["read","send","exec"],"app_action":"exec"}`))
 	if err != nil {
 		t.Fatal(err)
@@ -562,7 +579,7 @@ func TestStrict_20_Mobile_JobShowsInDaemonAndFakeXMemberRejected(t *testing.T) {
 	e.WriteFile(t, filepath.Join(e.UserDir, ".env"), "FAKE_KEY=k\nOPENROUTER_API_KEY=k\n")
 	t.Setenv("AXON_OPENROUTER_URL", e.LLM.Srv.URL)
 
-	d := startAxonEnvWithEnv(t, "mob-daemon", e.Work, nil, "-insecure-http")
+	d := startAxonEnvWithEnv(t, "mob-daemon", e.Work, nil)
 	hubDir := t.TempDir()
 	mobAddr := freeAddr(t)
 	self, _ := os.Executable()
@@ -647,8 +664,8 @@ func TestStrict_Workers_OneTurnAtATimeNoLostMessagesAndTwoDaemonsShareWork(t *te
 	e.WriteFile(t, filepath.Join(e.UserDir, ".env"), "FAKE_KEY=k\nOPENROUTER_API_KEY=k\n")
 	t.Setenv("AXON_OPENROUTER_URL", e.LLM.Srv.URL)
 
-	far := startAxonEnvWithEnv(t, "far", e.Work, nil, "-insecure-http")
-	near := startAxonEnvWithEnv(t, "near", e.Work, []string{"AXON_ENVS=" + strings.TrimPrefix(far.url, "http://")}, "-insecure-http")
+	far := startAxonEnvWithEnv(t, "far", e.Work, nil)
+	near := startAxonEnvWithEnv(t, "near", e.Work, []string{"AXON_ENVS=" + strings.TrimPrefix(far.url, "https://")})
 
 	// 1. Spawn one worker on far and queue 5 concurrent prompts: no overlap, zero lost messages.
 	code, out := far.call(t, "POST", "/v1/acp",
@@ -720,7 +737,7 @@ func startAxonEnvWithEnv(t *testing.T, name, folder string, extraEnv []string, e
 		t.Fatal(err)
 	}
 	addr := freeAddr(t)
-	p := &axonEnvProcess{url: "http://" + addr, pids: t.TempDir()}
+	p := &axonEnvProcess{url: "https://" + addr, pids: t.TempDir()}
 	p.log = filepath.Join(p.pids, "log")
 	out, err := os.Create(p.log)
 	if err != nil {

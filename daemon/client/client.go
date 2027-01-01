@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/daemon/mirror"
+	"github.com/atakang7/axon/v2/daemon/trust"
 )
 
 // Port is the daemon's default port, next to the browser hub's 19335.
@@ -41,6 +42,15 @@ func LocalAddr() string {
 	return net.JoinHostPort(host, port)
 }
 
+// MachineName is what this machine calls itself: AXON_ENV_NAME, or its host name.
+func MachineName() string {
+	if name := setting("AXON_ENV_NAME"); name != "" {
+		return name
+	}
+	host, _ := os.Hostname()
+	return strings.ToLower(host)
+}
+
 func setting(key string) string { return strings.TrimSpace(os.Getenv(key)) }
 
 // Status is what a daemon says about itself.
@@ -54,6 +64,8 @@ type Status struct {
 	Share  string   `json:"share,omitempty"`  // which share is mounted there
 	Addr   string   `json:"addr,omitempty"`   // filled by the client: where it answered
 	Seen   []string `json:"seen,omitempty"`   // other daemons that checked in lately, host:port
+	// Waiting says the daemon knows the caller's key but has no yes for it yet.
+	Waiting bool `json:"waiting,omitempty"`
 
 	trusted bool // set by the client: see Trusted
 }
@@ -82,16 +94,12 @@ type ExecResp struct {
 
 // Envs finds daemons and talks to them.
 type Envs struct {
-	Addrs []string // configured host:port, tried first
-	Token string
-	Share string // //host/name of this axon's workspace, mounted on demand
-	User  string // SMB credentials for Share, when it needs them
+	Addrs []string    // configured host:port, tried first
+	Keys  *trust.Keys // whose key this caller shows; without one nothing answers
+	Share string      // //host/name of this axon's workspace, mounted on demand
+	User  string      // SMB credentials for Share, when it needs them
 	Pass  string
 	Local string // this axon's workspace folder, where fetched files land
-
-	// TrustPeer reports whether the private network vouches for the machine at
-	// a host:port that was only discovered. Nil vouches for none.
-	TrustPeer func(ctx context.Context, addr string) bool
 
 	CheckInPort int    // set by a daemon: sent with /status so the one called lists it under seen
 	CheckInName string // and its name, so it is not listed by itself
@@ -104,7 +112,7 @@ type Envs struct {
 
 func (e *Envs) client() *http.Client {
 	if e.http == nil {
-		e.http = &http.Client{} // a long command may run for hours
+		e.http = e.Keys.Client(0) // a long command may run for hours
 	}
 	return e.http
 }
@@ -153,29 +161,31 @@ func (e *Envs) probe(ctx context.Context, addrs []string) []Status {
 	)
 	// An address with nobody there is given up on quickly. One that accepted
 	// the connection is a machine that may only be busy, so it gets longer.
-	transport := &http.Transport{DialContext: (&net.Dialer{Timeout: 700 * time.Millisecond}).DialContext, DisableKeepAlives: true}
+	if e.Keys == nil {
+		return nil
+	}
+	transport := &http.Transport{TLSClientConfig: e.Keys.LookingTLS(), DialContext: (&net.Dialer{Timeout: 700 * time.Millisecond}).DialContext, DisableKeepAlives: true}
 	probe := &http.Client{Transport: transport, Timeout: 4 * time.Second}
 	for i, a := range dedupe(addrs) {
 		wg.Add(1)
 		go func(i int, addr string) {
 			defer wg.Done()
-			req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+addr+"/status", nil)
+			req, _ := http.NewRequestWithContext(ctx, http.MethodGet, trust.URL(addr)+"/status", nil)
 			if e.CheckInPort > 0 {
 				req.Header.Set(CheckInHeader, strconv.Itoa(e.CheckInPort))
 				req.Header.Set(CheckInNameHeader, e.CheckInName)
 			}
-			req, proven := e.challenge(req)
 			resp, err := probe.Do(req)
 			if err != nil {
 				return
 			}
 			defer resp.Body.Close()
 			var st Status
-			if resp.StatusCode != http.StatusOK || json.NewDecoder(resp.Body).Decode(&st) != nil || st.Name == "" {
+			if resp.StatusCode != http.StatusOK || resp.TLS == nil || len(resp.TLS.PeerCertificates) == 0 || json.NewDecoder(resp.Body).Decode(&st) != nil || st.Name == "" {
 				return
 			}
 			st.Addr = addr
-			st.trusted = e.trusts(ctx, addr, proven(resp))
+			e.recognise(&st, resp.TLS.PeerCertificates[0])
 			mu.Lock()
 			// Another machine using a name of yours must not hide yours.
 			prev, ok := order[st.Name]
@@ -229,11 +239,10 @@ func (e *Envs) find(ctx context.Context, name string) (Status, error) {
 
 func (e *Envs) post(ctx context.Context, addr, path string, body any) (*http.Response, error) {
 	data, _ := json.Marshal(body)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+addr+path, bytes.NewReader(data))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, trust.URL(addr)+path, bytes.NewReader(data))
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Authorization", "Bearer "+e.Token)
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := e.client().Do(req)
 	if err != nil {
@@ -312,11 +321,10 @@ func (e *Envs) Put(ctx context.Context, name, src, path string) (string, int64, 
 		return "", 0, err
 	}
 	defer f.Close()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+st.Addr+"/put?path="+url.QueryEscape(path), f)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, trust.URL(st.Addr)+"/put?path="+url.QueryEscape(path), f)
 	if err != nil {
 		return "", 0, err
 	}
-	req.Header.Set("Authorization", "Bearer "+e.Token)
 	resp, err := e.client().Do(req)
 	if err != nil {
 		return "", 0, err
@@ -406,20 +414,20 @@ func dedupe(in []string) []string {
 // machine or at an AXON_ENVS address, and nil when none does: then axon runs
 // its tools locally, as if environments did not exist. It never starts a
 // daemon; the environment does that. The probe is short, so an axon with no
-// daemons around pays well under a second.
+// daemons around pays well under a second. The daemons see whose keys call.
 //
 //	AXON_ENVS            extra daemon addresses, host[:port], comma separated; "off" skips the probe
 //	AXON_ENV_NEIGHBOURS  "off" looks only at this machine and the AXON_ENVS addresses
-//	AXON_ENVD_TOKEN      sent to daemons outside this machine and the tailnet
+//	AXON_KEY_DIR         where this machine's key and the machines you approved are kept
 //	AXON_ENV_SHARE       this workspace's SMB share (//host/name), mounted by daemons that run commands
 //	AXON_ENV_SHARE_USER  credentials for it, when it needs them
 //	AXON_ENV_SHARE_PASS
-func Find(ctx context.Context, workdir string) *Envs {
+func Find(ctx context.Context, keys *trust.Keys, workdir string) *Envs {
 	addrs, ok := addrsToTry()
 	if !ok {
 		return nil
 	}
-	e := &Envs{Addrs: addrs[1:], Token: setting("AXON_ENVD_TOKEN"), Share: setting("AXON_ENV_SHARE"),
+	e := &Envs{Addrs: addrs[1:], Keys: keys, Share: setting("AXON_ENV_SHARE"),
 		User: setting("AXON_ENV_SHARE_USER"), Pass: setting("AXON_ENV_SHARE_PASS"), Local: workdir}
 
 	ctx, cancel := context.WithTimeout(ctx, 400*time.Millisecond)
@@ -440,7 +448,11 @@ func Offer(ctx context.Context) []Status {
 	if !ok {
 		return nil
 	}
-	e := &Envs{Addrs: addrs[1:], Token: setting("AXON_ENVD_TOKEN")}
+	keys, err := trust.Open("", MachineName())
+	if err != nil {
+		return nil
+	}
+	e := &Envs{Addrs: addrs[1:], Keys: keys}
 	local, cancel := context.WithTimeout(ctx, 400*time.Millisecond)
 	defer cancel()
 	if len(e.probe(local, addrs[:1])) > 0 {

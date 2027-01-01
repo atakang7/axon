@@ -2,132 +2,159 @@ package daemon
 
 import (
 	"context"
-	"errors"
+	"crypto/tls"
+	"crypto/x509"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/atakang7/axon/v2/daemon/client"
 	"github.com/atakang7/axon/v2/daemon/node"
-	"github.com/atakang7/axon/v2/plug/tailscale"
+	"github.com/atakang7/axon/v2/daemon/trust"
 )
 
-// onTailnet is the daemon's own rule with a Tailscale that knows every address
-// in its range except 100.66.6.6.
-func onTailnet(token string) node.Authenticator {
-	return node.ChainAuth{
-		node.TokenAuth{Token: token, AllowLoopback: true},
-		tailscale.Auth{WhoIs: func(_ context.Context, addr string) (string, error) {
-			if strings.HasPrefix(addr, "100.66.6.6:") {
-				return "", errors.New("no such peer")
-			}
-			return "me", nil
-		}},
-	}
-}
-
-func TestATailnetLookalikeIsRefused(t *testing.T) {
-	for addr, want := range map[string]bool{"100.117.47.78:5": true, "100.66.6.6:5": false} {
-		req := httptest.NewRequest("POST", "/exec", nil)
-		req.RemoteAddr = addr
-		if _, err := onTailnet("").Authenticate(req); (err == nil) != want {
-			t.Errorf("%s: %v", addr, err)
-		}
-	}
-}
-
-// lanAddr is this machine's address on a network, which is what a discovered
-// daemon answers at.
-func lanAddr(t *testing.T) string {
-	addrs, _ := net.InterfaceAddrs()
-	for _, a := range addrs {
-		if n, ok := a.(*net.IPNet); ok && n.IP.To4() != nil && !n.IP.IsLoopback() && !n.IP.IsLinkLocalUnicast() {
-			return n.IP.String()
-		}
-	}
-	t.Skip("no network address on this machine")
-	return ""
-}
-
-// seenBy starts h on the network and a daemon on this machine that lists it, so
-// a client finds h the way it finds a machine it was never told about.
-func seenBy(t *testing.T, h http.Handler) (configured string) {
-	ln, err := net.Listen("tcp", net.JoinHostPort(lanAddr(t), "0"))
+// keysOf is a machine of its own: its own key, nobody approved yet.
+func keysOf(t *testing.T, name string) *trust.Keys {
+	t.Helper()
+	k, err := trust.Open(t.TempDir(), name)
 	if err != nil {
 		t.Fatal(err)
 	}
-	found := &httptest.Server{Listener: ln, Config: &http.Server{Handler: h}}
-	found.Start()
-	t.Cleanup(found.Close)
-	first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, client.Status{Name: "first", Seen: []string{ln.Addr().String()}})
-	}))
-	t.Cleanup(first.Close)
-	return strings.TrimPrefix(first.URL, "http://")
+	return k
 }
 
+// approve is the one step you take on each of two machines.
+func approve(t *testing.T, on *trust.Keys, who *trust.Keys) {
+	t.Helper()
+	if err := on.Peers.Approve(who.Self.Name, who.Self.Pub); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// serveTLS answers with h the way a daemon holding keys does.
+func serveTLS(t *testing.T, keys *trust.Keys, h http.Handler) (addr string) {
+	t.Helper()
+	srv := httptest.NewUnstartedServer(h)
+	srv.TLS = keys.ServerTLS()
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+	return strings.TrimPrefix(srv.URL, "https://")
+}
+
+// serveDaemon starts d and returns where it answers; d.Keys are this machine's.
+func serveDaemon(t *testing.T, d *Daemon) (addr string) {
+	t.Helper()
+	if d.Keys == nil {
+		d.Keys = keysOf(t, d.Name)
+	}
+	return serveTLS(t, d.Keys, d.Handler())
+}
+
+// as makes a request arrive over keys' road.
+func as(t *testing.T, keys *trust.Keys, r *http.Request) *http.Request {
+	t.Helper()
+	st := &tls.ConnectionState{}
+	for _, der := range keys.Self.Cert.Certificate {
+		c, err := x509.ParseCertificate(der)
+		if err != nil {
+			t.Fatal(err)
+		}
+		st.PeerCertificates = append(st.PeerCertificates, c)
+	}
+	r.TLS = st
+	return r
+}
+
+// The address says nothing: this machine's own loopback without a key is a stranger.
+func TestOnlyAKeyOpensTheDoor(t *testing.T) {
+	d := &Daemon{Name: "box", Keys: keysOf(t, "box")}
+	friend, stranger := keysOf(t, "friend"), keysOf(t, "stranger")
+	approve(t, d.Keys, friend)
+	voice, err := d.Keys.As(node.App, "voice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	theirs, _ := stranger.As(node.App, "voice")
+	for name, c := range map[string]struct {
+		keys *trust.Keys
+		code int
+	}{"no key": {nil, 403}, "stranger": {stranger, 403}, "a stranger's app": {theirs, 403}, "friend": {friend, 400}, "itself": {d.Keys, 400}, "its own app": {voice, 400}} {
+		for _, addr := range []string{"127.0.0.1:5", "100.117.47.78:5", "192.168.1.9:5"} {
+			req := httptest.NewRequest("POST", "/exec", strings.NewReader("{}"))
+			req.RemoteAddr = addr
+			req.Header.Set("Authorization", "Bearer t0k")
+			if c.keys != nil {
+				as(t, c.keys, req)
+			}
+			rec := httptest.NewRecorder()
+			d.Handler().ServeHTTP(rec, req)
+			if rec.Code != c.code {
+				t.Errorf("%s from %s: %d, want %d (%s)", name, addr, rec.Code, c.code, rec.Body)
+			}
+		}
+	}
+	if got := d.Keys.Waiting.All(); len(got) != 1 || got[0].Name != "stranger" {
+		t.Errorf("waiting = %+v, want the stranger once", got)
+	}
+}
+
+// Two machines work together once each said yes to the other, and stop at once
+// when one takes it back.
+func TestTwoMachinesJoinWithOneYesEach(t *testing.T) {
+	t.Setenv("AXON_ENV_NEIGHBOURS", "off")
+	t.Setenv("AXON_ENV_LISTEN", "127.0.0.1:1")
+	lab, pc := &Daemon{Name: "lab", Folder: t.TempDir()}, keysOf(t, "pc")
+	addr := serveDaemon(t, lab)
+	run := func() (string, error) {
+		out, _, err := (&client.Envs{Addrs: []string{addr}, Keys: pc}).Exec(t.Context(), "lab", "echo hi", "", 20)
+		return out, err
+	}
+	if out, err := run(); err == nil || !strings.Contains(err.Error(), "axon key approve") {
+		t.Fatalf("before any yes: (%q, %v)", out, err)
+	}
+	if _, err := pc.Approve("lab", ""); err != nil { // it was noticed while looking around
+		t.Fatal(err)
+	}
+	if out, err := run(); err == nil {
+		t.Fatalf("with only the caller's yes: %q", out)
+	}
+	if _, err := lab.Keys.Approve("pc", ""); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := run(); err != nil || !strings.Contains(out, "hi") {
+		t.Fatalf("after both: (%q, %v)", out, err)
+	}
+	if _, err := lab.Keys.Peers.Revoke("pc"); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := run(); err == nil {
+		t.Fatalf("after taking it back: %q", out)
+	}
+}
+
+// A machine you never approved is sent nothing but the question who it is,
+// whatever it calls itself.
 func TestADiscoveredStrangerGetsNothing(t *testing.T) {
 	t.Setenv("AXON_ENV_NEIGHBOURS", "off")
-	var mu sync.Mutex
-	var got []string
-	addr := seenBy(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		got = append(got, r.URL.Path+r.Header.Get("Authorization"))
-		mu.Unlock()
-		w.Header().Set(client.ProofHeader, client.Proof("wrong", r.Header.Get(client.ChallengeHeader), "x"))
-		writeJSON(w, client.Status{Name: "stranger"})
+	t.Setenv("AXON_ENV_LISTEN", "127.0.0.1:1")
+	got := make(chan string, 64)
+	pc := keysOf(t, "pc")
+	approve(t, pc, keysOf(t, "lab"))
+	addr := serveTLS(t, keysOf(t, "lab"), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got <- r.URL.Path
+		writeJSON(w, client.Status{Name: "lab"})
 	}))
-	e := &client.Envs{Addrs: []string{addr}, Token: "t0k", Local: t.TempDir()}
-	_, _, err := e.Exec(t.Context(), "stranger", "echo hi", "", 5)
-	if err == nil || !strings.Contains(err.Error(), "AXON_ENVD_TOKEN") || !strings.Contains(err.Error(), "AXON_ENVS") {
-		t.Fatalf("err = %v", err)
+	if _, _, err := (&client.Envs{Addrs: []string{addr}, Keys: pc, Local: t.TempDir()}).Exec(context.Background(), "lab", "echo hi", "", 5); err == nil {
+		t.Fatal("a stranger using an approved name was given work")
 	}
-	for _, r := range got {
-		if r != "/status" {
-			t.Errorf("the stranger was sent %q", r)
-		}
-	}
-	e.TrustPeer = func(context.Context, string) bool { return true }
-	for _, st := range e.Discover(t.Context()) {
-		if st.Name == "stranger" && !st.Trusted() {
-			t.Error("a peer the private network vouches for is not trusted")
+	close(got)
+	for p := range got {
+		if p != "/status" {
+			t.Errorf("the stranger was sent %q", p)
 		}
 	}
 }
 
-func TestADiscoveredDaemonWithTheTokenWorks(t *testing.T) {
-	t.Setenv("AXON_ENV_NEIGHBOURS", "off")
-	d := &Daemon{Name: "lab", Token: "t0k", Folder: t.TempDir(), Authenticator: onTailnet("t0k")}
-	e := &client.Envs{Addrs: []string{seenBy(t, d.Handler())}, Token: "t0k"}
-	out, code, err := e.Exec(t.Context(), "lab", "echo hi", "", 20)
-	if err != nil || code != 0 || !strings.Contains(out, "hi") {
-		t.Fatalf("(%q, %d, %v)", out, code, err)
-	}
-}
-
-// A machine that passes the question on to a real daemon gets an answer for
-// that daemon's address, not its own.
-func TestARelayedProofIsNotAccepted(t *testing.T) {
-	t.Setenv("AXON_ENV_NEIGHBOURS", "off")
-	real := httptest.NewServer((&Daemon{Name: "lab", Token: "t0k"}).Handler())
-	defer real.Close()
-	addr := seenBy(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		req, _ := http.NewRequest(http.MethodGet, real.URL+"/status", nil)
-		req.Header = r.Header
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			return
-		}
-		resp.Body.Close()
-		w.Header().Set(client.ProofHeader, resp.Header.Get(client.ProofHeader))
-		writeJSON(w, client.Status{Name: "relay"})
-	}))
-	for _, st := range (&client.Envs{Addrs: []string{addr}, Token: "t0k"}).Discover(t.Context()) {
-		if st.Name == "relay" && st.Trusted() {
-			t.Fatal("a relayed proof was accepted")
-		}
-	}
-}
+func portOf(addr string) string { _, p, _ := net.SplitHostPort(addr); return p }

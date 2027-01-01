@@ -17,8 +17,8 @@ import (
 
 	"github.com/atakang7/axon/v2/daemon/client"
 	"github.com/atakang7/axon/v2/daemon/control"
+	"github.com/atakang7/axon/v2/daemon/trust"
 	"github.com/atakang7/axon/v2/internal/datadir"
-	axon "github.com/atakang7/axon/v2/runtime"
 	"github.com/atakang7/axon/v2/voice/audio"
 	"github.com/atakang7/axon/v2/voice/brain"
 	"github.com/atakang7/axon/v2/voice/desk"
@@ -365,8 +365,8 @@ func (j *voiceHub) ensureBrain(newPl func(rate int) (voicePlayer, error)) (*brai
 			}
 		}, openRouterVisionChecker(j.key))
 		j.deskTools.Timers = &desk.RemoteTimers{
-			BaseURL:  "http://" + client.LocalAddr(),
-			Token:    axon.String("AXON_ENVD_TOKEN"),
+			BaseURL:  trust.URL(client.LocalAddr()),
+			HTTP:     voiceRoad(),
 			Fallback: j.deskTools.Timers,
 		}
 	}
@@ -377,7 +377,7 @@ func (j *voiceHub) ensureBrain(newPl func(rate int) (voicePlayer, error)) (*brai
 				envs := liveEnvironments()
 				return controlClientFor(envs, machine)
 			},
-			Sessions: tools.NewSessionBridge("http://"+client.LocalAddr(), datadir.Voice()),
+			Sessions: tools.NewSessionBridge(trust.URL(client.LocalAddr()), voiceRoad(), datadir.Voice()),
 		}
 	}
 	if j.brain == nil {

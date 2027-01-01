@@ -44,7 +44,7 @@ func TestAnAgentUsesEveryTool(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := startAxonEnv(t, other)
-	t.Setenv("AXON_ENVS", strings.TrimPrefix(d.url, "http://"))
+	t.Setenv("AXON_ENVS", strings.TrimPrefix(d.url, "https://"))
 	for _, args := range [][]string{{"init", "-q"}, {"-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x"}} {
 		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
 			t.Fatalf("git %v: %s", args, out)
@@ -207,7 +207,7 @@ func TestCoderRunsCommandCopyAndBackgroundJobOnSecondDevice(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := startAxonEnvAs(t, "lab", other)
-	t.Setenv("AXON_ENVS", strings.TrimPrefix(d.url, "http://"))
+	t.Setenv("AXON_ENVS", strings.TrimPrefix(d.url, "https://"))
 	t.Setenv("AXON_BROWSER", "0")
 	t.Setenv("AXON_BROTHER", "0")
 

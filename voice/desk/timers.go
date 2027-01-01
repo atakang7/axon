@@ -260,7 +260,6 @@ func (pt *PersistentTimers) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // endpoint, falling back to Fallback only when the daemon cannot be reached.
 type RemoteTimers struct {
 	BaseURL  string
-	Token    string
 	HTTP     *http.Client
 	Fallback TimerStore
 }
@@ -349,9 +348,6 @@ func (rt *RemoteTimers) newReq(method, path string, body io.Reader) (*http.Reque
 	req, err := http.NewRequest(method, base+path, body)
 	if err != nil {
 		return nil, err
-	}
-	if rt.Token != "" {
-		req.Header.Set("Authorization", "Bearer "+rt.Token)
 	}
 	return req, nil
 }

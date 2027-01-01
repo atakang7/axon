@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/coder/host/hosttest"
-	envcli "github.com/atakang7/axon/v2/daemon/cli"
 )
 
 // realAxons builds the program twice, as two releases would.
@@ -132,7 +131,7 @@ func TestTheRealProgramUpdatesItselfAndCarriesOn(t *testing.T) {
 		})
 		said := func() string { b, _ := os.ReadFile(log); return string(b) }
 		for end := time.Now().Add(30 * time.Second); ; time.Sleep(50 * time.Millisecond) {
-			if strings.Contains(said(), "v2.0.0 on "+addr) && envcli.Answers("http://"+addr+"/status") {
+			if strings.Contains(said(), "v2.0.0 on "+addr) && answers(t, "https://"+addr+"/status") {
 				break
 			}
 			if time.Now().After(end) {

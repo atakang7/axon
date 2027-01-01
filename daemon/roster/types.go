@@ -63,7 +63,7 @@ type VoiceCommand struct {
 	Reply     string      `json:"reply,omitempty"`      // local path for async reply file
 }
 
-// SpawnRequest asks a local host or remote axon-node to start a new headless
+// SpawnRequest asks a local host or remote daemon to start a new headless
 // Axon agent.
 type SpawnRequest struct {
 	Machine     string `json:"machine,omitempty"`

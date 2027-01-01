@@ -15,8 +15,10 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/atakang7/axon/v2/daemon/client"
 	"github.com/atakang7/axon/v2/daemon/control"
 	"github.com/atakang7/axon/v2/daemon/hub"
+	"github.com/atakang7/axon/v2/daemon/node"
 	"github.com/atakang7/axon/v2/daemon/relay"
 	"github.com/atakang7/axon/v2/internal/datadir"
 	"github.com/atakang7/axon/v2/mobile"
@@ -41,7 +43,7 @@ func mobileCmd(args []string) error {
 	if strings.TrimSpace(*daemonURL) != "" {
 		cp = &control.HTTPClient{
 			BaseURL: strings.TrimSpace(*daemonURL),
-			Token:   strings.TrimSpace(os.Getenv("AXON_ENVD_TOKEN")),
+			HTTP:    client.As(node.App, "mobile").Client(10 * time.Second),
 		}
 	} else {
 		cp = control.NewManager("local", nil)

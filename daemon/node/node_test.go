@@ -1,40 +1,9 @@
 package node
 
 import (
-	"errors"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 )
-
-func TestTokenAuthAndChain(t *testing.T) {
-	auth := ChainAuth{
-		TokenAuth{Token: "secret-123", AllowLoopback: true},
-	}
-
-	// Loopback allowed.
-	req := httptest.NewRequest(http.MethodPost, "/exec", nil)
-	req.RemoteAddr = "127.0.0.1:54321"
-	id, err := auth.Authenticate(req)
-	if err != nil || id.Source != "loopback" {
-		t.Fatalf("loopback auth = (%+v, %v)", id, err)
-	}
-
-	// Remote without token rejected.
-	req = httptest.NewRequest(http.MethodPost, "/exec", nil)
-	req.RemoteAddr = "203.0.113.10:54321"
-	if _, err := auth.Authenticate(req); !errors.Is(err, ErrUnauthorized) {
-		t.Fatalf("remote no-token err = %v, want ErrUnauthorized", err)
-	}
-
-	// Remote with valid token accepted.
-	req.Header.Set("Authorization", "Bearer secret-123")
-	id, err = auth.Authenticate(req)
-	if err != nil || id.Source != "token" {
-		t.Fatalf("remote token auth = (%+v, %v)", id, err)
-	}
-}
 
 func TestBoundedBuffer(t *testing.T) {
 	b := NewBoundedBuffer(10)
