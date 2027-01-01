@@ -20,6 +20,7 @@ import (
 
 	"github.com/atakang7/axon/v2/daemon/client"
 	"github.com/atakang7/axon/v2/daemon/roster"
+	"github.com/atakang7/axon/v2/daemon/state"
 	"github.com/atakang7/axon/v2/daemon/trust"
 	"github.com/atakang7/axon/v2/internal/datadir"
 	axon "github.com/atakang7/axon/v2/runtime"
@@ -71,7 +72,12 @@ func (p *publisher) note(a axon.Activity) {
 		p.mu.Unlock()
 		return
 	}
-	first, turned := !p.begun, a.Busy != p.latest.Busy
+	first := !p.begun
+	changed := a.Busy != p.latest.Busy ||
+		a.State != p.latest.State ||
+		a.Step != p.latest.Step ||
+		a.QuestionID != p.latest.QuestionID ||
+		a.Reason != p.latest.Reason
 	p.latest, p.begun, p.ended = a, true, a.Ended
 	if first {
 		var ctx context.Context
@@ -89,8 +95,8 @@ func (p *publisher) note(a axon.Activity) {
 		}
 		return
 	}
-	// Anything else that changed goes out with the next heartbeat.
-	if turned && !first {
+	// Any state or step transition goes out immediately.
+	if changed && !first {
 		select {
 		case p.notify <- struct{}{}:
 		default:
@@ -130,9 +136,16 @@ func (p *publisher) card() roster.AgentCard {
 			name = "axon"
 		}
 	}
-	state, step := "idle", ""
-	if a.Busy {
-		state, step = "working", "thinking"
+	st, step := a.State, a.Step
+	if st == "" {
+		if a.Busy {
+			st = "working"
+		} else {
+			st = "idle"
+		}
+	}
+	if st == "working" && step == "" {
+		step = "thinking"
 	}
 	return roster.AgentCard{
 		// WHO
@@ -140,14 +153,20 @@ func (p *publisher) card() roster.AgentCard {
 		PID:       os.Getpid(),
 		Name:      name,
 		Machine:   p.machine,
+		Surface:   axon.AppName(),
 		SessionID: a.SessionID,
 		// WHAT
-		Project:     project,
-		Cwd:         a.Dir,
-		Model:       a.Model,
-		State:       state,
-		Busy:        a.Busy,
-		CurrentStep: step,
+		Project:       project,
+		Cwd:           a.Dir,
+		Model:         a.Model,
+		State:         st,
+		Busy:          a.Busy,
+		CurrentStep:   step,
+		StepStartedAt: a.StepStartedAt,
+		QuestionID:    a.QuestionID,
+		Question:      a.Question,
+		Reason:        a.Reason,
+		TraceID:       a.TraceID,
 		// HOW
 		Turn:             a.Turn,
 		Requests:         a.Requests,
@@ -162,12 +181,76 @@ func (p *publisher) card() roster.AgentCard {
 	}
 }
 
+func (p *publisher) stateRow() state.Row {
+	p.mu.Lock()
+	a := p.latest
+	p.mu.Unlock()
+
+	st := state.State(a.State)
+	if !state.Valid(st) {
+		switch {
+		case a.Ended:
+			st = state.Done
+		case a.Busy:
+			st = state.Working
+		default:
+			st = state.Idle
+		}
+	}
+	name := strings.TrimSpace(a.Name)
+	if name == "" {
+		name = filepath.Base(a.Dir)
+	}
+	app := axon.AppName()
+	if app == "" {
+		app = "axon"
+	}
+	return state.Row{
+		AgentID:       p.id,
+		Machine:       p.machine,
+		SessionID:     a.SessionID,
+		AgentName:     name,
+		App:           app,
+		State:         st,
+		Step:          a.Step,
+		StepStartedAt: a.StepStartedAt,
+		QuestionID:    a.QuestionID,
+		Question:      a.Question,
+		Reason:        a.Reason,
+		TraceID:       a.TraceID,
+		At:            time.Now().UTC(),
+	}
+}
+
+// Report sends one state transition to a local daemon's /v1/state/report endpoint.
+func Report(ctx context.Context, daemonURL string, httpClient *http.Client, row state.Row, pid int) {
+	if daemonURL == "" || httpClient == nil || row.AgentID == "" {
+		return
+	}
+	payload := struct {
+		state.Row
+		PID int `json:"pid,omitempty"`
+	}{Row: row, PID: pid}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(daemonURL, "/")+"/v1/state/report", bytes.NewReader(data))
+	if err != nil {
+		return
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if resp, err := httpClient.Do(req); err == nil {
+		resp.Body.Close()
+	}
+}
+
 func (p *publisher) publish(ctx context.Context, card roster.AgentCard) {
 	data, err := json.Marshal(card)
 	if err != nil {
 		return
 	}
-	// 1. Primary: register with local daemon (client.LocalAddr).
+	// 1. Primary: register with local daemon (which records live state rows).
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.daemonURL+"/agents/register", bytes.NewReader(data))
 	if err == nil {
 		req.Header.Set("Content-Type", "application/json")

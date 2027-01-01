@@ -24,7 +24,13 @@ func (a *Agent) StepWithImages(ctx context.Context, userInput string, images []s
 		return a.step(ctx, userInput, images)
 	}
 	ctx, span := a.tracer.startTurn(ctx, userInput)
+	if span != nil {
+		a.setTraceActivity(span.span.TraceID)
+	}
 	res, err := a.step(ctx, userInput, images)
+	if err != nil && !errors.Is(err, ErrInterrupted) {
+		a.failActivity(err)
+	}
 	if res.Assistant != "" {
 		span.set("gen_ai.output.messages", []any{otelMessage(Msg{Role: "assistant", Content: res.Assistant})})
 	}
@@ -173,7 +179,9 @@ func (t *turn) iterate(ctx context.Context) (res StepResult, done bool, err erro
 	callCtx, end := a.interruptible(ctx)
 	defer end()
 
+	a.beginStep("model")
 	msg, err := a.chat(callCtx, a.tools)
+	a.endStep()
 	a.nudge = ""
 	a.turnNote = ""
 	if err != nil {
@@ -325,7 +333,13 @@ func (t *turn) runGroup(ctx, groupCtx context.Context, group []ToolCall) error {
 			ID: tc.ID, Name: tc.Function.Name, Args: json.RawMessage(tc.Function.Arguments),
 		}})
 	}
+	stepNames := make([]string, 0, len(group))
+	for _, tc := range group {
+		stepNames = append(stepNames, tc.Function.Name)
+	}
+	a.beginStep(strings.Join(stepNames, ","))
 	results := a.runToolGroup(groupCtx, group)
+	a.endStep()
 	blockIDs := make([]string, len(results))
 	for i := range results {
 		results[i] = a.dedupRead(results[i])
@@ -393,7 +407,9 @@ func (a *Agent) reportAtLimit(ctx context.Context, calls []ToolCall) (StepResult
 	if strings.TrimSpace(a.turnNote) == "" {
 		a.turnNote = "Step limit reached. Do not call any more tools; give your final answer now."
 	}
+	a.beginStep("model")
 	msg, err := a.chat(callCtx, a.tools)
+	a.endStep()
 	a.turnNote = ""
 	end()
 	if errors.Is(err, context.Canceled) {

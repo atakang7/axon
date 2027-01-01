@@ -91,6 +91,10 @@ type Server struct {
 	// Road carries this machine's key to the next daemon.
 	Road *http.Client
 
+	// OnQuestion, when set, is notified when a permission question opens or is
+	// answered/closed so the daemon can write needs_you / working state rows.
+	OnQuestion func(agent, sessionID, questionID, question string, open bool)
+
 	mu        sync.Mutex
 	stateFile string
 	started   map[string]hub.Manifest
@@ -201,7 +205,11 @@ func (s *Server) Ask(ctx context.Context, agent, traceparent, questionID string,
 	s.mu.Lock()
 	s.questions[questionID] = ch
 	s.emitLocked(Event{Agent: agent, Traceparent: traceparent, Method: acp.MethodAsk, QuestionID: questionID, Params: raw})
+	onQ := s.OnQuestion
 	s.mu.Unlock()
+	if onQ != nil {
+		onQ(agent, q.SessionID, questionID, q.ToolCall.Title, true)
+	}
 
 	var got picked
 	defer func() {
@@ -209,7 +217,11 @@ func (s *Server) Ask(ctx context.Context, agent, traceparent, questionID string,
 		s.mu.Lock()
 		delete(s.questions, questionID)
 		s.emitLocked(Event{Agent: agent, Traceparent: traceparent, Method: MethodAnswered, QuestionID: questionID, Params: params})
+		onQDone := s.OnQuestion
 		s.mu.Unlock()
+		if onQDone != nil {
+			onQDone(agent, q.SessionID, questionID, q.ToolCall.Title, false)
+		}
 	}()
 
 	select {

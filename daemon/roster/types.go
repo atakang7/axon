@@ -18,14 +18,19 @@ type AgentCard struct {
 	SessionID string `json:"session_id,omitempty"` // active session ID
 
 	// WHAT
-	Project     string `json:"project,omitempty"`      // workspace/repo basename
-	Cwd         string `json:"cwd,omitempty"`          // full workspace directory
-	Role        string `json:"role,omitempty"`         // specialty/capability description
-	Model       string `json:"model,omitempty"`        // active LLM model
-	State       string `json:"state,omitempty"`        // "idle", "working", "blocked", "error"
-	Busy        bool   `json:"busy,omitempty"`         // true while a turn is active
-	CurrentStep string `json:"current_step,omitempty"` // what it is doing right now
-	CurrentTool string `json:"current_tool,omitempty"` // active tool name, if any
+	Project       string    `json:"project,omitempty"`         // workspace/repo basename
+	Cwd           string    `json:"cwd,omitempty"`             // full workspace directory
+	Role          string    `json:"role,omitempty"`            // specialty/capability description
+	Model         string    `json:"model,omitempty"`           // active LLM model
+	State         string    `json:"state,omitempty"`           // starting, working, needs_you, idle, done, failed, unknown
+	Busy          bool      `json:"busy,omitempty"`            // true while a turn is active
+	CurrentStep   string    `json:"current_step,omitempty"`    // what it is doing right now
+	StepStartedAt time.Time `json:"step_started_at,omitempty"` // when CurrentStep began
+	CurrentTool   string    `json:"current_tool,omitempty"`    // active tool name, if any
+	QuestionID    string    `json:"question_id,omitempty"`     // pending permission question ID
+	Question      string    `json:"question,omitempty"`        // short scrubbed permission question
+	Reason        string    `json:"reason,omitempty"`          // one-line reason when failed/unknown
+	TraceID       string    `json:"trace_id,omitempty"`        // active trace ID
 
 	// HOW
 	Turn             int       `json:"turn,omitempty"`

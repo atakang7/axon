@@ -282,6 +282,33 @@ func (d *Daemon) Handler() http.Handler {
 		return string(who.Kind) + ":" + d.nameOf(who)
 	}
 	relHandler := rel.Handler()
+	if d.Relay != nil && d.StateWriter != nil && d.Relay.OnQuestion == nil {
+		d.Relay.OnQuestion = func(agent, sessionID, questionID, question string, open bool) {
+			agentID := agent
+			if agentID == "" {
+				agentID = sessionID
+			}
+			if !strings.Contains(agentID, ":") && d.Name != "" {
+				agentID = d.Name + ":" + agentID
+			}
+			row := state.Row{
+				AgentID:   agentID,
+				Machine:   d.Name,
+				SessionID: sessionID,
+				AgentName: agent,
+				App:       "agent",
+				At:        time.Now().UTC(),
+			}
+			if open {
+				row.State = state.NeedsYou
+				row.QuestionID = questionID
+				row.Question = question
+			} else {
+				row.State = state.Working
+			}
+			d.StateWriter.Record(row, 0)
+		}
+	}
 	mux.HandleFunc("/v1/relay/", d.auth(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet && !d.may(w, r, canRead, devices, "follow its agents") {
 			return

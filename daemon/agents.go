@@ -94,19 +94,27 @@ func (d *Daemon) handleAgentRegister(w http.ResponseWriter, r *http.Request) {
 				st = state.Idle
 			}
 		}
-		var stepStart time.Time
-		if st == state.Working && card.CurrentStep != "" {
+		stepStart := card.StepStartedAt
+		if st == state.Working && card.CurrentStep != "" && stepStart.IsZero() {
 			stepStart = card.UpdatedAt
+		}
+		app := card.Surface
+		if app == "" {
+			app = "agent"
 		}
 		d.StateWriter.Record(state.Row{
 			AgentID:       card.ID,
 			Machine:       card.Machine,
 			SessionID:     card.SessionID,
 			AgentName:     card.Name,
-			App:           "agent",
+			App:           app,
 			State:         st,
 			Step:          card.CurrentStep,
 			StepStartedAt: stepStart,
+			QuestionID:    card.QuestionID,
+			Question:      card.Question,
+			Reason:        card.Reason,
+			TraceID:       card.TraceID,
 			At:            card.UpdatedAt,
 		}, card.PID)
 	}
