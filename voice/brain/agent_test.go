@@ -91,3 +91,43 @@ func TestVoiceRefusesAnAgentThatCouldWrite(t *testing.T) {
 		}
 	}
 }
+
+type alwaysToolModel struct {
+	calls int
+	notes []string
+}
+
+func (m *alwaysToolModel) StreamComplete(_ context.Context, msgs []ChatMessage, _ []ToolSpec, _ func(string)) (ChatMessage, error) {
+	m.calls++
+	if len(msgs) > 0 {
+		m.notes = append(m.notes, msgs[len(msgs)-1].Content)
+	}
+	tc := ToolCall{ID: "tc", Type: "function"}
+	tc.Function.Name = "voice_prefs"
+	tc.Function.Arguments = `{}`
+	return ChatMessage{Role: "assistant", Content: "", ToolCalls: []ToolCall{tc}}, nil
+}
+
+// Reproduces the silent-turn bug when Voice hits max_iterations with tool calls:
+// the user must still hear a spoken reply and Memory must record it.
+func TestVoiceSpeaksWhenStepLimitReached(t *testing.T) {
+	mdl := &alwaysToolModel{}
+	var streamed strings.Builder
+	mem := &CompanionMemory{}
+	b := &Brain{
+		Model:  mdl,
+		Memory: mem,
+		Desk:   &desk.Toolset{},
+		Fleet:  &tools.Coordinator{},
+	}
+	res, err := b.HandleStream(context.Background(), "open music", func(d string) { streamed.WriteString(d) }, nil)
+	if err != nil {
+		t.Fatalf("HandleStream: %v", err)
+	}
+	if strings.TrimSpace(res.Spoken) == "" {
+		t.Fatalf("Voice went silent at step limit (res.Spoken is empty, streamed=%q)", streamed.String())
+	}
+	if strings.TrimSpace(streamed.String()) == "" {
+		t.Fatalf("nothing was streamed to TTS at step limit (res.Spoken=%q)", res.Spoken)
+	}
+}

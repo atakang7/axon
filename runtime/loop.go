@@ -390,6 +390,9 @@ func (a *Agent) reportAtLimit(ctx context.Context, calls []ToolCall) (StepResult
 	callCtx, end := a.interruptible(ctx)
 	limit, _ := a.fire(callCtx, MomentEvent{Moment: MomentStepLimitReached})
 	a.turnNote = limit.Note
+	if strings.TrimSpace(a.turnNote) == "" {
+		a.turnNote = "Step limit reached. Do not call any more tools; give your final answer now."
+	}
 	msg, err := a.chat(callCtx, a.tools)
 	a.turnNote = ""
 	end()

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"math"
 	"net/http"
 	"os"
@@ -85,7 +86,7 @@ func loadBoard() *speedBoard {
 	if b.Prov == nil {
 		b.Prov = map[string]*provSpeed{}
 	}
-	b.logLine = func(s string) { fmt.Println(s) }
+	b.logLine = func(s string) { log.Printf("axon voice: %s", s) }
 	return b
 }
 

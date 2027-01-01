@@ -3,7 +3,7 @@ package voice
 import (
 	"context"
 	"encoding/binary"
-	"fmt"
+	"log"
 	"math"
 	"time"
 
@@ -50,7 +50,7 @@ func voicePortsFor(j *voiceHub) voicePorts {
 		newPlayer: openPlayer,
 		sound:     playCue,
 		show: func(s vstate) {
-			fmt.Println(time.Now().Format("15:04:05.000"), s)
+			log.Printf("axon voice: %s", s)
 			hudShow(hudOf(s), 0)
 		},
 		keyHeld:    talkKeyHeld,

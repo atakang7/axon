@@ -26,4 +26,4 @@ tools:
   voice_prefs:
 
 limits:
-  max_iterations: 6
+  max_iterations: 8

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"maps"
 	"os"
 	"slices"
@@ -463,7 +464,7 @@ func (j *voiceHub) runStreamingTurn(
 
 	res, err := brain.HandleStream(ctx, said, sess.PushToken, func(toolName string) {
 		if toolName != "" {
-			fmt.Printf("voice tool -> %s\n", toolName)
+			log.Printf("axon voice: tool -> %s", toolName)
 			hudShow(hudWork, 0)
 		}
 	})
@@ -472,7 +473,7 @@ func (j *voiceHub) runStreamingTurn(
 		saveFailedTranscript(said, err)
 		return nil, err
 	}
-	fmt.Printf("heard %q -> tools=%v spoken_len=%d\n", clip(said), res.ToolsUsed, len(res.Spoken))
+	log.Printf("axon voice: heard %q -> tools=%v spoken_len=%d", clip(said), res.ToolsUsed, len(res.Spoken))
 	pcm, ttsErr := sess.CloseInput()
 	if ttsErr != nil {
 		return pcm, ttsErr

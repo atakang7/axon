@@ -31,7 +31,13 @@ func (t *spokenTurn) run(ctx context.Context, sess *axon.Session, said string) e
 		return err
 	}
 	defer a.Close()
-	_, err = a.Step(ctx, said)
+	stepRes, err := a.Step(ctx, said)
+	if err == nil && strings.TrimSpace(t.spoken.String()) == "" {
+		if fallback := stripActionTags(stepRes.Assistant); fallback != "" {
+			t.addSpoken(fallback)
+			t.say(fallback)
+		}
+	}
 	return err
 }
 
