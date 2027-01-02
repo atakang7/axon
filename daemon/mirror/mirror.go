@@ -16,7 +16,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/atakang7/axon/v2/internal/atomicfile"
+	"github.com/atakang7/axon/v2/daemon/internal/atomicfile"
 )
 
 const MaxFile = 64 << 20

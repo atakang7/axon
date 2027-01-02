@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/atakang7/axon/v2/internal/netx"
+	"github.com/atakang7/axon/v2/plug/internal/netx"
 )
 
 type rtFunc func(*http.Request) (*http.Response, error)

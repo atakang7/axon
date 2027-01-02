@@ -4,15 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/atakang7/axon/v2/acp/piece"
 	"os"
-	"os/exec"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/atakang7/axon/v2/coder/config"
-	"github.com/atakang7/axon/v2/internal/proctree"
-	"github.com/atakang7/axon/v2/internal/records"
 	"github.com/atakang7/axon/v2/plug/clickhouse"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
@@ -86,9 +84,9 @@ func finishRun(cfg config.Config, settings axon.Settings, session string, start 
 	}
 	files[r.Name()] = rec
 	// ClickHouse gets sessions from their own bridge; other sinks get the file.
-	if _, ok := records.FindClickHouse(sink); !ok && session != "" {
+	if _, ok := axon.FindClickHouse(sink); !ok && session != "" {
 		if data, err := os.ReadFile(session); err == nil {
-			files[records.SessionSinkName(session)] = data
+			files[axon.SessionSinkName(session)] = data
 		}
 	}
 	HandOff(sink, files)
@@ -119,15 +117,12 @@ func startDetached(args ...string) error {
 	if err != nil {
 		return err
 	}
-	for _, d := range []func(*exec.Cmd){proctree.Detach, proctree.DetachNoBreakaway} {
-		c := exec.Command(exe, args...)
-		d(c)
-		if err = c.Start(); err == nil {
-			Outlives(c.Process.Pid)
-			return c.Process.Release()
-		}
+	p, err := piece.StartFile(exe, args...)
+	if err != nil {
+		return err
 	}
-	return err
+	Outlives(p.Pid)
+	return p.Release()
 }
 
 // RunSinkPut is the detached child of finishRun: it writes the spooled files.

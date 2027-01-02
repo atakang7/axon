@@ -18,7 +18,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/atakang7/axon/v2/internal/atomicfile"
+	"github.com/atakang7/axon/v2/agents/voice/internal/atomicfile"
 )
 
 // Category partitions permanent knowledge about the user from temporary arcs.

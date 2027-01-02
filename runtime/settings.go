@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/atakang7/axon/v2/internal/datadir"
+	"github.com/atakang7/axon/v2/runtime/internal/datadir"
 	"gopkg.in/yaml.v3"
 )
 

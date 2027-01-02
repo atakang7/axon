@@ -20,7 +20,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/atakang7/axon/v2/internal/records"
 	"github.com/atakang7/axon/v2/plug/files"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
@@ -44,11 +43,11 @@ const (
 func init() { axon.RegisterSessions("clickhouse", open) }
 
 // database is the configured ClickHouse, if there is one.
-func database(s axon.Settings) (records.ClickHouseSink, bool) {
+func database(s axon.Settings) (axon.ClickHouseSink, bool) {
 	if testing.Testing() && s.Records == axon.DefaultSettings().Records {
-		return records.ClickHouseSink{}, false // tests never touch the real one
+		return axon.ClickHouseSink{}, false // tests never touch the real one
 	}
-	return records.FindClickHouse(s.Records.NewSink())
+	return axon.FindClickHouse(s.Records.NewSink())
 }
 
 func open(o axon.SessionOpen) (axon.SessionStore, string, error) {

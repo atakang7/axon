@@ -26,8 +26,6 @@ import (
 	"github.com/atakang7/axon/v2/daemon/state"
 	"github.com/atakang7/axon/v2/daemon/timers"
 	"github.com/atakang7/axon/v2/daemon/trust"
-	"github.com/atakang7/axon/v2/internal/datadir"
-	"github.com/atakang7/axon/v2/internal/proctree"
 )
 
 // commands are the words the program axon-daemon answers to.
@@ -123,8 +121,8 @@ func serve(opts envFlags) error {
 		Machine:  opts.name,
 		StateDir: envStateDir(),
 		Store:    stStore,
-		Redact:   secrets.Cleaner(datadir.Credentials()),
-		PIDAlive: proctree.PIDAlive,
+		Redact:   secrets.Cleaner(key.Credentials()),
+		PIDAlive: piece.Alive,
 	})
 	defer stWriter.Close()
 
@@ -136,12 +134,12 @@ func serve(opts envFlags) error {
 		Control:     mgr,
 		IsHub:       opts.isHub,
 		HubDir:      opts.hubDir,
-		MembersDir:  filepath.Join(datadir.Config(), "hub"),
+		MembersDir:  filepath.Join(key.Config(), "hub"),
 		PolicyTrace: env("AXON_POLICY_TRACE"),
 		StateDir:    envStateDir(),
 		StateWriter: stWriter,
 		StateStore:  stStore,
-		PIDAlive:    proctree.PIDAlive,
+		PIDAlive:    piece.Alive,
 	}
 	if hasDesktop() { // someone could sit here, so pc-helper is offered
 		pc := helper.New()
@@ -322,7 +320,7 @@ func listEnvs(ctx context.Context) string {
 	return strings.Join(lines, "\n")
 }
 
-func envDeclinedPath() string { return filepath.Join(datadir.Config(), "env-declined") }
+func envDeclinedPath() string { return filepath.Join(key.Config(), "env-declined") }
 
 // envFolder is the folder a daemon offers by default: the folder that holds
 // your projects when dir is inside one (a git checkout), else dir itself.
@@ -377,7 +375,7 @@ func loginArgs(opts envFlags) []string {
 	if opts.isHub {
 		argv = append(argv, "-hub")
 	}
-	if opts.keyDir != "" && opts.keyDir != filepath.Join(datadir.Config(), "keys") {
+	if opts.keyDir != "" && opts.keyDir != filepath.Join(key.Config(), "keys") {
 		argv = append(argv, "-key-dir", opts.keyDir)
 	}
 	if opts.hubDir != "" {

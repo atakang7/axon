@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/acp/piece"
-	"github.com/atakang7/axon/v2/internal/proctree"
+	"github.com/atakang7/axon/v2/daemon/internal/proctree"
 )
 
 // Client starts pc-helper when first asked, keeps it, and starts it again

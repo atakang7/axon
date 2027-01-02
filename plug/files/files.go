@@ -16,7 +16,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/atakang7/axon/v2/internal/atomicfile"
+	"github.com/atakang7/axon/v2/plug/internal/atomicfile"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
 

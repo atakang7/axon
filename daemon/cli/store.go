@@ -1,15 +1,18 @@
 package cli
 
 import (
+	"github.com/atakang7/axon/v2/acp/key"
 	"os"
 	"path/filepath"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/atakang7/axon/v2/daemon/state"
-	"github.com/atakang7/axon/v2/internal/datadir"
-	"github.com/atakang7/axon/v2/internal/records"
 )
+
+// defaultDatabase is where records go when the settings name no place, the same
+// one agents use.
+const defaultDatabase = "https://lab.atakangul.com/clickhouse/"
 
 // stateStore is the database that remembers what every agent does: the one
 // your settings keep the records in. nil when they name none, or there are no
@@ -23,20 +26,19 @@ func stateStore() *state.ClickHouseStore {
 		}
 	}
 	var settings struct {
-		Records records.SinkConfig `yaml:"records"`
+		Records struct{ Dir, Git, ClickHouse string }
 	}
 	if err != nil || yaml.Unmarshal([]byte(os.ExpandEnv(string(b))), &settings) != nil {
 		return nil
 	}
 	where := settings.Records
-	if where.ClickHouse == "" && where.Git == "" && where.Dir == "" {
-		where.ClickHouse = records.DefaultRecordsClickHouse
+	if where.ClickHouse == "" {
+		if where.Git != "" || where.Dir != "" {
+			return nil
+		}
+		where.ClickHouse = defaultDatabase
 	}
-	db, ok := records.FindClickHouse(where.NewSink())
-	if !ok {
-		return nil
-	}
-	return &state.ClickHouseStore{DB: db}
+	return &state.ClickHouseStore{DB: state.DB{URL: where.ClickHouse, User: env("AXON_CLICKHOUSE_USER"), Password: env("AXON_CLICKHOUSE_PASSWORD")}}
 }
 
 func settingsFiles() []string {
@@ -45,5 +47,5 @@ func settingsFiles() []string {
 			return []string{path}
 		}
 	}
-	return []string{filepath.Join(datadir.Config(), "settings.yaml"), filepath.Join(datadir.Config(), "axon.yaml")}
+	return []string{filepath.Join(key.Config(), "settings.yaml"), filepath.Join(key.Config(), "axon.yaml")}
 }

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/atakang7/axon/v2/acp/piece"
 	"io"
 	"log"
 	"os"
@@ -14,8 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/atakang7/axon/v2/internal/atomicfile"
-	"github.com/atakang7/axon/v2/internal/proctree"
+	"github.com/atakang7/axon/v2/daemon/internal/atomicfile"
 )
 
 // WriterOptions configures a daemon-owned state Writer.
@@ -71,7 +71,7 @@ func NewWriter(opts WriterOptions) *Writer {
 		opts.Machine = "local"
 	}
 	if opts.PIDAlive == nil {
-		opts.PIDAlive = proctree.PIDAlive
+		opts.PIDAlive = piece.Alive
 	}
 	if opts.FlushDelay <= 0 {
 		opts.FlushDelay = 500 * time.Millisecond

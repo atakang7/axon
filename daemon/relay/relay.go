@@ -21,7 +21,7 @@ import (
 	"github.com/atakang7/axon/v2/acp"
 	"github.com/atakang7/axon/v2/acp/home"
 	"github.com/atakang7/axon/v2/daemon/hub"
-	"github.com/atakang7/axon/v2/internal/atomicfile"
+	"github.com/atakang7/axon/v2/daemon/internal/atomicfile"
 )
 
 // Envelope is one idempotent ACP call sent from one daemon to another.

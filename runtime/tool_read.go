@@ -10,7 +10,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/atakang7/axon/v2/internal/codemap"
+	"github.com/atakang7/axon/v2/runtime/internal/codemap"
 )
 
 // ---------------------------------------------------------------------------

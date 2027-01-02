@@ -15,8 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/atakang7/axon/v2/internal/atomicfile"
-	"github.com/atakang7/axon/v2/internal/records"
+	"github.com/atakang7/axon/v2/plug/internal/atomicfile"
 	"github.com/atakang7/axon/v2/plug/tracefile"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
@@ -35,7 +34,7 @@ const (
 // background, so a database that is away costs an agent nothing.
 type traceStore struct {
 	*tracefile.File
-	db   records.ClickHouseSink
+	db   axon.ClickHouseSink
 	tell func(string)
 
 	sending sync.Mutex
@@ -163,7 +162,7 @@ func owedTraces(path string) bool {
 
 // sendLeftTraces sends what processes that are gone could not: an agent run as
 // a command is stopped together with whatever it left to send its spans.
-func sendLeftTraces(db records.ClickHouseSink) error {
+func sendLeftTraces(db axon.ClickHouseSink) error {
 	dir, err := tracefile.Dir()
 	if err != nil {
 		return err
@@ -183,7 +182,7 @@ func sendLeftTraces(db records.ClickHouseSink) error {
 
 // sendTraces sends what the database does not have of a trace file. A span
 // has its own name there, so one sent twice is still one.
-func sendTraces(db records.ClickHouseSink, path string) error {
+func sendTraces(db axon.ClickHouseSink, path string) error {
 	sent, noted := sentUpTo(path)
 	if !noted {
 		return nil

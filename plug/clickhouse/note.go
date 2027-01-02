@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/atakang7/axon/v2/internal/atomicfile"
+	"github.com/atakang7/axon/v2/plug/internal/atomicfile"
 )
 
 // note is what this machine knows of a session file's copy in the database. It

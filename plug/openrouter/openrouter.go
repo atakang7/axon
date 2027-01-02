@@ -19,7 +19,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/atakang7/axon/v2/internal/netx"
+	"github.com/atakang7/axon/v2/plug/internal/netx"
 )
 
 // DefaultBaseURL is OpenRouter's public OpenAI-compatible API root.

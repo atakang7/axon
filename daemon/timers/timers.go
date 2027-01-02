@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/atakang7/axon/v2/internal/atomicfile"
+	"github.com/atakang7/axon/v2/daemon/internal/atomicfile"
 )
 
 // Timer is one countdown that runs.

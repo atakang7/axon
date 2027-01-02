@@ -4,20 +4,20 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"github.com/atakang7/axon/v2/acp/key"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 
 	"github.com/atakang7/axon/v2/daemon/hub"
-	"github.com/atakang7/axon/v2/internal/datadir"
 )
 
 func hubCmd(args []string) error {
 	if len(args) == 0 {
 		return fmt.Errorf("usage: axon hub <bootstrap|join|revoke|sync|verify|members|resolve|rollback|backup|restore> [flags]")
 	}
-	defaultDir := filepath.Join(datadir.Config(), "hub")
+	defaultDir := filepath.Join(key.Config(), "hub")
 	sub, rest := args[0], args[1:]
 
 	printJSON := func(v any) error {
@@ -271,7 +271,7 @@ func hubCmd(args []string) error {
 
 func defaultMachineBackupKey() string {
 	host, _ := os.Hostname()
-	return "axon-machine-backup:" + host + ":" + datadir.Config()
+	return "axon-machine-backup:" + host + ":" + key.Config()
 }
 
 func parseRulesFlag(raw string) map[string]string {

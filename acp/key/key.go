@@ -48,6 +48,14 @@ func Config() string {
 	return filepath.Join(dir, "axon")
 }
 
+// Credentials is the file with your keys: $AXON_ENV, else beside the settings.
+func Credentials() string {
+	if path := strings.TrimSpace(os.Getenv("AXON_ENV")); path != "" {
+		return path
+	}
+	return filepath.Join(Config(), ".env")
+}
+
 // Identity is one machine's Ed25519 keypair and self-signed X.509 certificate.
 type Identity struct {
 	Name string

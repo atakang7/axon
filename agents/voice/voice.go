@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/atakang7/axon/v2/acp/key"
 	"log"
 	"net/http"
 	"os"
@@ -20,15 +21,14 @@ import (
 	"github.com/atakang7/axon/v2/acp/home"
 	"github.com/atakang7/axon/v2/agents/voice/brain"
 	"github.com/atakang7/axon/v2/agents/voice/desk"
+	"github.com/atakang7/axon/v2/agents/voice/internal/atomicfile"
 	"github.com/atakang7/axon/v2/agents/voice/persona"
 	"github.com/atakang7/axon/v2/agents/voice/tools"
-	"github.com/atakang7/axon/v2/internal/atomicfile"
-	"github.com/atakang7/axon/v2/internal/datadir"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
 
 // folder is where the agent keeps what it remembers.
-func folder() string { return datadir.Voice() }
+func folder() string { return filepath.Join(filepath.Dir(key.Credentials()), "voice") }
 
 // mind is the one conversation this process holds.
 type mind struct {

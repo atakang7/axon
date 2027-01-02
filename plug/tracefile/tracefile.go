@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"github.com/atakang7/axon/v2/acp/piece"
 	"io"
 	"os"
 	"path/filepath"
@@ -14,7 +15,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/atakang7/axon/v2/internal/proctree"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
 
@@ -67,7 +67,7 @@ func Live(path string) bool {
 		return false
 	}
 	pid, err := strconv.Atoi(f[2])
-	return err == nil && proctree.PIDAlive(pid)
+	return err == nil && piece.Alive(pid)
 }
 
 func (t *File) String() string { return t.path }

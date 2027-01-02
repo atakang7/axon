@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/atakang7/axon/v2/internal/atomicfile"
+	"github.com/atakang7/axon/v2/coder/internal/atomicfile"
 )
 
 // cacheVersion changes whenever parsing changes, so stale results are redone.

@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/atakang7/axon/v2/acp/piece"
 	"math"
 	"os"
 	"os/exec"
@@ -15,7 +16,6 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/coder/host/hosttest"
-	"github.com/atakang7/axon/v2/internal/proctree"
 	"github.com/atakang7/axon/v2/plug/tracefile"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
@@ -109,7 +109,7 @@ func waitGone(pids string) {
 		files, _ := os.ReadDir(pids)
 		if !slices.ContainsFunc(files, func(f os.DirEntry) bool {
 			pid, _ := strconv.Atoi(f.Name())
-			return proctree.PIDAlive(pid)
+			return piece.Alive(pid)
 		}) {
 			return
 		}

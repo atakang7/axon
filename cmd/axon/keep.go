@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
-	"path/filepath"
 	"syscall"
 	"time"
 
@@ -34,7 +33,7 @@ func keep(name string, args []string, always bool) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	said := io.Writer(os.Stderr)
-	if file, err := proglog.Open(name, secrets.Cleaner(credentials())); err != nil {
+	if file, err := proglog.Open(name, secrets.Cleaner(key.Credentials())); err != nil {
 		log.Printf("no log file: %v", err)
 	} else {
 		said = io.MultiWriter(file, lenient{os.Stderr}) // a program without a window may have no stderr
@@ -117,14 +116,6 @@ func (l lenient) Write(p []byte) (int, error) { _, _ = l.w.Write(p); return len(
 
 // logCmd shows why the daemon or Voice was unwell.
 func logCmd([]string) error { return proglog.Show(os.Stdout) }
-
-// credentials is the file with your keys: $AXON_ENV, else beside the settings.
-func credentials() string {
-	if path := os.Getenv("AXON_ENV"); path != "" {
-		return path
-	}
-	return filepath.Join(key.Config(), ".env")
-}
 
 var errLogin = errors.New("usage: axon login on|off env|voice [args]")
 

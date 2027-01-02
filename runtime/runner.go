@@ -3,7 +3,7 @@ package axon
 import (
 	"os/exec"
 
-	"github.com/atakang7/axon/v2/internal/writecheck"
+	"github.com/atakang7/axon/v2/runtime/internal/writecheck"
 )
 
 // CommandRunner is the place an agent's tools work in, supplied by the host.

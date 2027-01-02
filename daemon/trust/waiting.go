@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/acp/key"
-	"github.com/atakang7/axon/v2/internal/atomicfile"
+	"github.com/atakang7/axon/v2/daemon/internal/atomicfile"
 )
 
 // Waiting remembers the machines that knocked and have no yes yet, so you can

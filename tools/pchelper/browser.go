@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/atakang7/axon/v2/acp/key"
 	"io"
 	"net"
 	"net/http"
@@ -13,8 +14,6 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
-
-	"github.com/atakang7/axon/v2/internal/datadir"
 )
 
 // BrowserBridge talks directly to Axon's persistent local Chrome Extension Hub
@@ -46,7 +45,7 @@ func hubKey() string {
 	if key := strings.TrimSpace(os.Getenv("AXON_CHROME_HUB_KEY")); key != "" {
 		return key
 	}
-	key, _ := os.ReadFile(filepath.Join(datadir.Config(), "hub.key"))
+	key, _ := os.ReadFile(filepath.Join(key.Config(), "hub.key"))
 	return strings.TrimSpace(string(key))
 }
 

@@ -21,18 +21,17 @@ var windows = []string{"terminal", "voice", "extension", "chrome-extension", "mo
 
 // parts is every folder with Go code and what it may know of the others.
 var parts = map[string][]string{
-	"runtime":  {"internal"},
-	"internal": {},
-	"plug":     {"acp", "runtime", "internal"},
-	"daemon":   {"acp", "plug", "internal"},
+	"runtime":  {},
+	"plug":     {"acp", "runtime"},
+	"daemon":   {"acp", "plug"},
 	"acp":      {},
-	"coder":    {"acp", "runtime", "plug", "internal"},
+	"coder":    {"acp", "runtime", "plug"},
 	"terminal": {"acp"},
 	"voice":    {"acp"},
-	"agents":   {"acp", "runtime", "plug", "internal"},
+	"agents":   {"acp", "runtime", "plug"},
 	"mobile":   {"acp"},
 	"desktop":  {"acp"},
-	"tools":    {"acp", "internal"},
+	"tools":    {"acp"},
 }
 
 // notParts hold no part of Axon: programs put the parts together, and the bench
@@ -136,6 +135,9 @@ func TestAnAgentHasNoRoadOfItsOwn(t *testing.T) {
 			code, err := os.ReadFile(path)
 			if err != nil {
 				return err
+			}
+			if filepath.ToSlash(filepath.Dir(path)) == "runtime/internal/records" {
+				return nil // a program without a daemon signs in by itself
 			}
 			for _, road := range []string{"client.Envs{", "client.Configured", "client.Offer", "CLICKHOUSE_PASSWORD"} {
 				if strings.Contains(string(code), road) {

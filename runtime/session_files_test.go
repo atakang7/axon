@@ -5,7 +5,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/atakang7/axon/v2/internal/atomicfile"
+	"github.com/atakang7/axon/v2/runtime/internal/atomicfile"
 )
 
 // testFiles keeps sessions as files, so a test can look at what was saved. The

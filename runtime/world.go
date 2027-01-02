@@ -16,7 +16,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/atakang7/axon/v2/internal/datadir"
+	"github.com/atakang7/axon/v2/runtime/internal/datadir"
 )
 
 // WorldSettings says where the world index looks.

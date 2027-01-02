@@ -11,8 +11,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/atakang7/axon/v2/internal/records"
 )
 
 // DefaultTable is the ClickHouse table holding append-only agent state rows.
@@ -53,7 +51,7 @@ ORDER BY (agent_id, seq)`, table)
 // seamlessly falls back to ailog.files (prefix "state/") if CREATE TABLE is
 // denied, so no manual database setup is ever required.
 type ClickHouseStore struct {
-	DB    records.ClickHouseSink
+	DB    DB
 	Table string
 
 	mu          sync.Mutex
@@ -243,7 +241,7 @@ func (s *ClickHouseStore) insertFiles(ctx context.Context, rows []Row) error {
 		path := fmt.Sprintf("%s%s/%020d", stateFilesPrefix, url.PathEscape(r.AgentID), r.Seq)
 		files[path] = b
 	}
-	return s.DB.PutAll(ctx, files)
+	return s.DB.putFiles(ctx, files)
 }
 
 // StateNowQuery returns the single SQL query that fetches the latest row (by

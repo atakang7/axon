@@ -13,7 +13,6 @@ import (
 	"github.com/atakang7/axon/v2/daemon/client"
 	"github.com/atakang7/axon/v2/daemon/state"
 	"github.com/atakang7/axon/v2/daemon/trust"
-	"github.com/atakang7/axon/v2/internal/records"
 )
 
 // An agent has one road: its own daemon. Far sees the agent's name on the call,
@@ -31,7 +30,7 @@ func TestTheDaemonCarriesItsAgentsCalls(t *testing.T) {
 	}))
 	defer db.Close()
 	near := &Daemon{Name: "near", Folder: t.TempDir(),
-		StateStore: &state.ClickHouseStore{DB: records.ClickHouseSink{URL: db.URL, Password: "hidden"}}}
+		StateStore: &state.ClickHouseStore{DB: state.DB{URL: db.URL, Password: "hidden"}}}
 	nearAddr := serveDaemon(t, near)
 	nearKeys, farKeys := near.Keys, far.Keys
 	approve(t, nearKeys, farKeys)

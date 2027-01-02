@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/atakang7/axon/v2/internal/atomicfile"
+	"github.com/atakang7/axon/v2/daemon/internal/atomicfile"
 )
 
 // Snapshot is the durable state envelope persisted atomically to state.json.

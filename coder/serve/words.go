@@ -16,7 +16,7 @@ import (
 
 	"github.com/atakang7/axon/v2/acp"
 	"github.com/atakang7/axon/v2/coder/host"
-	"github.com/atakang7/axon/v2/internal/atomicfile"
+	"github.com/atakang7/axon/v2/coder/internal/atomicfile"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
 

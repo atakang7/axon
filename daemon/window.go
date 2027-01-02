@@ -15,7 +15,6 @@ import (
 	"github.com/atakang7/axon/v2/acp"
 	"github.com/atakang7/axon/v2/acp/home"
 	"github.com/atakang7/axon/v2/acp/piece"
-	"github.com/atakang7/axon/v2/internal/records"
 )
 
 // handleWindow starts an agent in a process of its own for a window on this
@@ -115,7 +114,7 @@ func joinAgent(w http.ResponseWriter, r *http.Request, pid int) {
 // agent asks the one that started it.
 func windowEnv(env []string) []string {
 	var out []string
-	ours := []string{"AXON_ENV_LISTEN", "AXON_ENV_NAME", "AXON_KEY_DIR", home.RulesEnv, records.RoadEnv}
+	ours := []string{"AXON_ENV_LISTEN", "AXON_ENV_NAME", "AXON_KEY_DIR", home.RulesEnv, home.RecordsEnv}
 	for _, kv := range env {
 		name, _, _ := strings.Cut(kv, "=")
 		if name == "AXON_ENV_CHILD" || slices.Contains(ours, name) {

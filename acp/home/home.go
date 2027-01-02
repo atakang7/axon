@@ -47,7 +47,7 @@ const (
 	StateNowPath  = "/v1/state"
 	RegisterPath  = "/agents/register"
 	MayPath       = "/v1/may"      // an agent asks here before it uses a tool: 204 is yes, 403 is no with the reason
-	RecordsPath   = "/clickhouse/" // where an agent keeps its records
+	RecordsPath   = "/clickhouse/" // where an agent keeps its records, if RecordsEnv names the database
 	LinePath      = "/v1/window"   // a line to one agent, which then speaks ACP
 )
 
@@ -507,3 +507,7 @@ func PermissionOf(ev Event) (Permission, acp.Question) {
 	}
 	return p, q
 }
+
+// RecordsEnv holds the address of the database the daemon signs in to. It sets
+// this for the agents it starts, and they go through RecordsPath.
+const RecordsEnv = "AXON_CLICKHOUSE_VIA"

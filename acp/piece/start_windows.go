@@ -26,3 +26,15 @@ func detach(cmd *exec.Cmd) {
 func detachInJob(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: noWindow | newGroup}
 }
+
+// Alive reports whether a program with this process id runs on this machine.
+func Alive(pid int) bool {
+	const mayAsk, stillRuns = 0x1000, 259
+	h, err := syscall.OpenProcess(mayAsk, false, uint32(pid))
+	if err != nil {
+		return false
+	}
+	defer syscall.CloseHandle(h)
+	var code uint32
+	return syscall.GetExitCodeProcess(h, &code) != nil || code == stillRuns
+}

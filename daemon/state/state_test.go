@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/acp/secrets"
-	"github.com/atakang7/axon/v2/internal/records"
 )
 
 func TestValidAndActiveStates(t *testing.T) {
@@ -162,7 +161,7 @@ func TestStoreInsertStateNowAndSince(t *testing.T) {
 	defer srv.Close()
 
 	store := &ClickHouseStore{
-		DB:    records.ClickHouseSink{URL: srv.URL, User: "test"},
+		DB:    DB{URL: srv.URL, User: "test"},
 		Table: "ailog.agent_state_test",
 	}
 	ctx := context.Background()

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	axon "github.com/atakang7/axon/v2/runtime"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -11,15 +12,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/atakang7/axon/v2/internal/atomicfile"
-	"github.com/atakang7/axon/v2/internal/filelock"
-	"github.com/atakang7/axon/v2/internal/records"
+	"github.com/atakang7/axon/v2/plug/internal/atomicfile"
+	"github.com/atakang7/axon/v2/plug/internal/filelock"
 )
 
 // copier moves sessions between files and the database, one at a time per
 // folder whatever the number of processes.
 type copier struct {
-	db records.ClickHouseSink
+	db axon.ClickHouseSink
 }
 
 func lock(ctx context.Context, dir string) (func(), error) {
@@ -30,13 +30,13 @@ func lock(ctx context.Context, dir string) (func(), error) {
 	return filelock.Lock(ctx, filepath.Join(notes, ".lock"))
 }
 
-func rowName(name string) string { return records.SessionSinkName(name + ".json") }
+func rowName(name string) string { return axon.SessionSinkName(name + ".json") }
 
 // after counts the copies of a session that reached the database after since,
 // and says when the last one did.
 func (c *copier) after(ctx context.Context, name string, since int64) (n int, last int64, err error) {
 	out, err := c.db.Query(ctx, "SELECT toUnixTimestamp64Milli(collected_at) FROM ailog.raw WHERE source = {s:String} AND id = {i:String} FORMAT TabSeparatedRaw",
-		map[string]string{"s": records.SessionSource, "i": name}, nil)
+		map[string]string{"s": axon.SessionSource, "i": name}, nil)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -181,7 +181,7 @@ func (c *copier) take(ctx context.Context, path, name, id string, at int64) erro
 		mine, _ = headOf(data)
 	}
 	out, err := c.db.Query(ctx, "SELECT body FROM ailog.raw FINAL WHERE source = {s:String} AND id = {i:String} LIMIT 1 FORMAT RawBLOB",
-		map[string]string{"s": records.SessionSource, "i": id}, nil)
+		map[string]string{"s": axon.SessionSource, "i": id}, nil)
 	if err != nil {
 		return err
 	}
@@ -237,7 +237,7 @@ func (c *copier) pull(dir string, open func() string) error {
 		raw, _ := os.ReadFile(mark)
 		since, _ = strconv.ParseInt(strings.TrimSpace(string(raw)), 10, 64)
 	}
-	where, params := "", map[string]string{"s": records.SessionSource}
+	where, params := "", map[string]string{"s": axon.SessionSource}
 	if since > 0 {
 		where, params["since"] = " AND collected_at > fromUnixTimestamp64Milli({since:Int64})", strconv.FormatInt(since, 10)
 	}

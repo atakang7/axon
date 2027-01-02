@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/acp/key"
-	"github.com/atakang7/axon/v2/internal/atomicfile"
+	"github.com/atakang7/axon/v2/daemon/internal/atomicfile"
 )
 
 // Peer is one approved machine in the trust list.

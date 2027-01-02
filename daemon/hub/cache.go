@@ -10,7 +10,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/atakang7/axon/v2/internal/atomicfile"
+	"github.com/atakang7/axon/v2/daemon/internal/atomicfile"
 )
 
 // Cache is a machine's local signed-manifest store. It verifies the Hub's

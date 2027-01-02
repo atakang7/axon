@@ -16,7 +16,7 @@ import (
 
 	"github.com/atakang7/axon/v2/acp/home"
 	"github.com/atakang7/axon/v2/daemon/control"
-	"github.com/atakang7/axon/v2/internal/netx"
+	"github.com/atakang7/axon/v2/daemon/internal/netx"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
 

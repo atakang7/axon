@@ -10,8 +10,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/atakang7/axon/v2/internal/records"
 )
 
 func TestWriterBatchingOutageRecoveryAndDeadAgent(t *testing.T) {
@@ -49,7 +47,7 @@ func TestWriterBatchingOutageRecoveryAndDeadAgent(t *testing.T) {
 	defer srv.Close()
 
 	stateDir := t.TempDir()
-	store := &ClickHouseStore{DB: records.ClickHouseSink{URL: srv.URL}, Table: "ailog.agent_state_test"}
+	store := &ClickHouseStore{DB: DB{URL: srv.URL}, Table: "ailog.agent_state_test"}
 	w := NewWriter(WriterOptions{
 		Machine:           "test-box",
 		StateDir:          stateDir,

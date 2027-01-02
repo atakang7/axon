@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"github.com/atakang7/axon/v2/acp/key"
 	"log"
 	"path/filepath"
 	"strings"
@@ -14,7 +15,6 @@ import (
 	"github.com/atakang7/axon/v2/daemon/runner"
 	"github.com/atakang7/axon/v2/daemon/state"
 	"github.com/atakang7/axon/v2/daemon/trust"
-	"github.com/atakang7/axon/v2/internal/datadir"
 )
 
 // newEnvControl assembles what `axon env` runs agents with: what starts
@@ -42,7 +42,7 @@ func newEnvControl(opts envFlags, keys *trust.Keys, workers control.WorkerFactor
 }
 
 // envStateDir is where the daemon keeps its agents and cards.
-func envStateDir() string { return filepath.Join(datadir.Config(), "env-state") }
+func envStateDir() string { return filepath.Join(key.Config(), "env-state") }
 
 // envPeersFor is how long a peer list is reused: finding them probes the
 // network, and every word about a result asks for them.

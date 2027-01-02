@@ -3,6 +3,7 @@ package host
 import (
 	"errors"
 	"fmt"
+	"github.com/atakang7/axon/v2/acp/piece"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -10,7 +11,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/atakang7/axon/v2/internal/proctree"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
 
@@ -45,7 +45,7 @@ func LiveOwner(sessionPath string) int {
 	host, _ := os.Hostname()
 	h, p, _ := strings.Cut(strings.TrimSpace(string(b)), ":")
 	pid, err := strconv.Atoi(p)
-	if h != host || err != nil || !proctree.PIDAlive(pid) {
+	if h != host || err != nil || !piece.Alive(pid) {
 		return 0
 	}
 	return pid
@@ -61,7 +61,7 @@ func deadOwner(owner string) bool {
 		return false
 	}
 	pid, err := strconv.Atoi(p)
-	return err == nil && !proctree.PIDAlive(pid)
+	return err == nil && !piece.Alive(pid)
 }
 
 // lockSession claims sessionPath for this process. A lock held by another

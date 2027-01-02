@@ -30,7 +30,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/atakang7/axon/v2/internal/datadir"
+	"github.com/atakang7/axon/v2/runtime/internal/datadir"
 )
 
 // String returns the trimmed value of an environment variable. Trimming

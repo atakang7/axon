@@ -21,9 +21,9 @@ import (
 	"github.com/atakang7/axon/v2/acp/key"
 	"github.com/atakang7/axon/v2/daemon/client"
 	"github.com/atakang7/axon/v2/daemon/hub"
+	"github.com/atakang7/axon/v2/daemon/internal/atomicfile"
 	"github.com/atakang7/axon/v2/daemon/node"
 	"github.com/atakang7/axon/v2/daemon/policy"
-	"github.com/atakang7/axon/v2/internal/atomicfile"
 )
 
 // What an app may do here, one word each in its manifest's `can`. Running

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/atakang7/axon/v2/acp/piece"
 	"net/http"
 	"net/http/httptest"
 	"os/exec"
@@ -22,8 +23,6 @@ import (
 	"github.com/atakang7/axon/v2/daemon/relay"
 	"github.com/atakang7/axon/v2/daemon/state"
 	"github.com/atakang7/axon/v2/daemon/trust"
-	"github.com/atakang7/axon/v2/internal/proctree"
-	"github.com/atakang7/axon/v2/internal/records"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
 
@@ -146,7 +145,7 @@ func formatTestCHTime(t time.Time) string {
 
 func (fc *fakeCH) store() *state.ClickHouseStore {
 	return &state.ClickHouseStore{
-		DB:    records.ClickHouseSink{URL: fc.srv.URL, User: "test"},
+		DB:    state.DB{URL: fc.srv.URL, User: "test"},
 		Table: "ailog.agent_state_test",
 	}
 }
@@ -189,7 +188,7 @@ func TestStateE2E_LiveLifecycle(t *testing.T) {
 		Machine:           "machine-a",
 		StateDir:          t.TempDir(),
 		Store:             fc.store(),
-		PIDAlive:          proctree.PIDAlive,
+		PIDAlive:          piece.Alive,
 		FlushDelay:        100 * time.Millisecond,
 		WatchInterval:     150 * time.Millisecond,
 		HeartbeatInterval: 300 * time.Millisecond,

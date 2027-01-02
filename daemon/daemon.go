@@ -29,13 +29,12 @@ import (
 	"github.com/atakang7/axon/v2/daemon/client"
 	"github.com/atakang7/axon/v2/daemon/control"
 	"github.com/atakang7/axon/v2/daemon/hub"
+	"github.com/atakang7/axon/v2/daemon/internal/proctree"
 	"github.com/atakang7/axon/v2/daemon/mirror"
 	"github.com/atakang7/axon/v2/daemon/node"
 	"github.com/atakang7/axon/v2/daemon/relay"
 	"github.com/atakang7/axon/v2/daemon/state"
 	"github.com/atakang7/axon/v2/daemon/trust"
-	"github.com/atakang7/axon/v2/internal/proctree"
-	"github.com/atakang7/axon/v2/internal/records"
 )
 
 // envSeenFor is how long a daemon that checked in stays listed.
@@ -585,7 +584,7 @@ func Serve(ctx context.Context, d *Daemon, listen string) error {
 		return err
 	}
 	if d.StateStore != nil {
-		if err := os.Setenv(records.RoadEnv, d.StateStore.DB.URL); err != nil {
+		if err := os.Setenv(home.RecordsEnv, d.StateStore.DB.URL); err != nil {
 			return err
 		}
 	}

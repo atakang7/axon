@@ -7,7 +7,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/atakang7/axon/v2/internal/records"
 	"github.com/atakang7/axon/v2/plug/files"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
@@ -31,7 +30,7 @@ func init() {
 
 // memory is an axon.MemoryLog that every machine shares: one row per record.
 type memory struct {
-	db   records.ClickHouseSink
+	db   axon.ClickHouseSink
 	old  files.Memory // what this machine remembered on its own
 	tell func(string)
 	said sync.Once
