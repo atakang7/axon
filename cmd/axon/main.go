@@ -11,8 +11,9 @@ import (
 	"fmt"
 	"net"
 	"os"
-	"time"
+	"strings"
 
+	voiceagent "github.com/atakang7/axon/v2/agents/voice"
 	"github.com/atakang7/axon/v2/coder/browser"
 	"github.com/atakang7/axon/v2/coder/host"
 	"github.com/atakang7/axon/v2/coder/serve"
@@ -20,6 +21,7 @@ import (
 	envcli "github.com/atakang7/axon/v2/daemon/cli"
 	"github.com/atakang7/axon/v2/daemon/state"
 	"github.com/atakang7/axon/v2/extension"
+	"github.com/atakang7/axon/v2/internal/autostart"
 	"github.com/atakang7/axon/v2/internal/fresh"
 	"github.com/atakang7/axon/v2/internal/proglog"
 	"github.com/atakang7/axon/v2/internal/records"
@@ -27,7 +29,6 @@ import (
 	axon "github.com/atakang7/axon/v2/runtime"
 	"github.com/atakang7/axon/v2/terminal"
 	"github.com/atakang7/axon/v2/voice"
-	"github.com/atakang7/axon/v2/voice/desk"
 )
 
 func main() {
@@ -77,7 +78,8 @@ var commands = map[string]func(args []string) error{
 	"stats":        statsCmd,
 	"timemap":      timemapCmd,
 	"update":       updateCmd,
-	"voice":        voice.Run,
+	"agent":        agentCmd,
+	"voice":        voiceCmd,
 	"window":       envcli.Bridge,
 	"who":          whoCmd,
 	"world":        worldCmd,
@@ -177,12 +179,9 @@ func envCmd(args []string) error {
 	return envcli.Run(args, envcli.Hooks{
 		Version:         version,
 		StartAutoUpdate: startAutoUpdate,
-		Timers: func(file string, say func(string)) envcli.Timers {
-			return desk.NewPersistentTimers(file, func(label string, _ time.Duration) { say(voice.TimerLine(label)) })
-		},
-		Redact:  axon.Redactor(),
-		Desktop: pchelper.HasDesktop(),
-		Helper:  helper,
+		Redact:          axon.Redactor(),
+		Desktop:         pchelper.HasDesktop(),
+		Helper:          helper,
 		StateStore: func() *state.ClickHouseStore {
 			settings, err := axon.Load()
 			if err != nil {
@@ -205,4 +204,37 @@ func whoCmd([]string) error {
 		return err
 	}
 	return host.RunWho(settings)
+}
+
+// agents are the ones axon can start besides Coder; each speaks ACP on its
+// input and output.
+var agents = map[string]func(args []string) error{"voice": voiceagent.Run}
+
+func agentCmd(args []string) error {
+	if len(args) > 0 {
+		if run, ok := agents[args[0]]; ok {
+			return run(args[1:])
+		}
+	}
+	return fmt.Errorf("there is no agent %q", strings.Join(args, " "))
+}
+
+func voiceCmd(args []string) error {
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	again := []string{exe, "voice", "-fg"}
+	return voice.Run(args, voice.Launcher{
+		Open: envcli.Window,
+		AtLogin: func(on bool) (string, error) {
+			if on {
+				return autostart.InstallSpec(autostart.VoiceSpec, again, false)
+			}
+			return autostart.RemoveSpec(autostart.VoiceSpec)
+		},
+		Start:    func() error { return autostart.StartDetached(again) },
+		Log:      func(run func() error) error { return proglog.Run("voice", axon.Redactor(), run) },
+		Replaced: fresh.OnReplaced,
+	})
 }

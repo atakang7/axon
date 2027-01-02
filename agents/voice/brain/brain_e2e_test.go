@@ -13,12 +13,12 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/acp/home"
+	"github.com/atakang7/axon/v2/agents/voice/desk"
+	"github.com/atakang7/axon/v2/agents/voice/persona"
+	"github.com/atakang7/axon/v2/agents/voice/tools"
 	"github.com/atakang7/axon/v2/daemon/control"
 	"github.com/atakang7/axon/v2/pchelper"
 	"github.com/atakang7/axon/v2/voice/audio"
-	"github.com/atakang7/axon/v2/voice/desk"
-	"github.com/atakang7/axon/v2/voice/persona"
-	"github.com/atakang7/axon/v2/voice/tools"
 )
 
 type fakeAudioCtrl struct {

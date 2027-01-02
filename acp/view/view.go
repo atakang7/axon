@@ -221,14 +221,14 @@ type ContextSnapshot struct {
 // ContextBlock is one message of the request. State is full, trimmed, folded,
 // history, system or state, and for a block left out dropped or stale.
 type ContextBlock struct {
-	ID      string `json:"id,omitempty"`
-	Role    string `json:"role"`
-	Tool    string `json:"tool,omitempty"`
-	State   string `json:"state"`
-	Note    string `json:"note,omitempty"`
-	Reason  string `json:"reason,omitempty"`
-	Tokens  int    `json:"tokens"`
-	Text    string `json:"text"` // as sent, or as it was before it was left out
+	ID     string `json:"id,omitempty"`
+	Role   string `json:"role"`
+	Tool   string `json:"tool,omitempty"`
+	State  string `json:"state"`
+	Note   string `json:"note,omitempty"`
+	Reason string `json:"reason,omitempty"`
+	Tokens int    `json:"tokens"`
+	Text   string `json:"text"` // as sent, or as it was before it was left out
 }
 
 // CheckpointRecord is one time the agent trimmed its context.
@@ -316,3 +316,12 @@ type Endpoint struct {
 	Completion float64 `json:"completion"`
 	Speed      float64 `json:"speed"` // tokens a second, 0 when unknown
 }
+
+// Between a window that speaks and the agent behind it. An agent without these
+// works too: what it says in a turn is spoken.
+const (
+	MethodSay   = "_axon/say"   // the agent has something to say by itself: {"text"}
+	MethodSpoke = "_axon/spoke" // the window said something by itself: {"text"}
+	MethodWarm  = "_axon/warm"  // a question is on its way
+	MethodQuiet = "_axon/quiet" // the person wants news spoken, or not: {"quiet"}
+)

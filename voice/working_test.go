@@ -64,11 +64,3 @@ func TestTheIndicatorFollowsWorkingAgents(t *testing.T) {
 	close(p.events) // the daemon died
 	want(0)
 }
-
-func TestTimerLine(t *testing.T) {
-	for label, want := range map[string]string{"": "Your timer is done.", "timer": "Your timer is done.", "tea": "Time's up: tea."} {
-		if got := timerLine(label); got != want {
-			t.Errorf("timerLine(%q) = %q, want %q", label, got, want)
-		}
-	}
-}

@@ -63,7 +63,7 @@ One at a time. Axon works after each, and the old way goes in the same move.
 - [x] **2. Mobile and Desktop** use only the contract.
 - [x] **3. Terminal** uses only the contract. Models, settings and sessions come from
   the agent, over ACP.
-- [ ] **4. Voice** is ears and a mouth. Its brain is an agent in its own process.
+- [x] **4. Voice** is ears and a mouth. Its brain is an agent in its own process.
   Time its replies before and after: it may not get slower.
 - [ ] **5. Agents are loose from the daemon.** Device tools reach them over MCP, so
   Claude Code and Codex can use them too.
@@ -92,3 +92,7 @@ One at a time. Axon works after each, and the old way goes in the same move.
 - **3.** The agent already told VS Code everything Terminal took from Coder's packages.
   Those messages are in `acp/view` now. One prompt without a screen goes the same way,
   so Terminal has one road to an agent.
+- **4.** The line to an agent adds nothing you can hear: a turn takes the same time in
+  one process or two. Sharing one settings file was the real knot. Voice keeps which
+  agent you picked, the agent keeps how you like to be spoken to, and it says so when
+  that changes.

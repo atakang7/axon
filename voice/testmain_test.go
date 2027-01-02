@@ -21,7 +21,6 @@ func TestMain(m *testing.M) {
 	}
 	_ = os.Setenv("XDG_CONFIG_HOME", own)
 	_ = os.Unsetenv("AXON_ENV")
-	ResetBoard()
 	code := m.Run()
 	_ = os.RemoveAll(own)
 	os.Exit(code)

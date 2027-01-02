@@ -5,14 +5,10 @@ package voice
 import (
 	"errors"
 	"fmt"
-	"os"
-	"os/exec"
 	"runtime"
 	"time"
 	"unsafe"
 
-	"github.com/atakang7/axon/v2/internal/fresh"
-	"github.com/atakang7/axon/v2/internal/proctree"
 	"golang.org/x/sys/windows"
 )
 
@@ -71,18 +67,8 @@ func runVoice(j *voiceHub, foreground bool) error {
 			fmt.Println("Axon Voice was already on: hold Right Ctrl to talk.")
 			return nil
 		}
-		// Run as a windowless app: start ourselves detached and return.
-		exe, _ := os.Executable()
-		cmd := exec.Command(exe, "voice", "-fg")
-		proctree.Detach(cmd)
-		if err := cmd.Start(); err != nil {
-			// Retry without CREATE_BREAKAWAY_FROM_JOB when launched from a
-			// terminal/IDE job that forbids breakaway (Access is denied).
-			cmd2 := exec.Command(exe, "voice", "-fg")
-			proctree.DetachNoBreakaway(cmd2)
-			if err2 := cmd2.Start(); err2 != nil {
-				return err2
-			}
+		if err := j.with.Start(); err != nil {
+			return err
 		}
 		fmt.Println("Axon Voice is on: hold Right Ctrl to talk.")
 		return nil
@@ -94,10 +80,10 @@ func runVoice(j *voiceHub, foreground bool) error {
 	defer windows.CloseHandle(only) // the next one may be on
 	c := newVoiceCtl(voicePortsFor(j))
 	j.ctl = c
-	j.ensureBrain(openPlayer)
+	j.mouth(openPlayer)
+	go j.wake()
 	hudShow, hudWorking, hudSpeakLevel = hud.set, hud.setWorking, c.speakLevel
 	go c.run()
-	go keepBenching(j)
 
 	// Isolate WH_KEYBOARD_LL on its own real-time OS thread with zero windows,
 	// timers, or GDI/DWM calls so HUD drawing or tray menus can never stall
@@ -112,7 +98,7 @@ func runVoice(j *voiceHub, foreground bool) error {
 	defer runtime.UnlockOSThread()
 	w := newHUD(c)
 	loop, _, _ := getCurTID.Call()
-	fresh.OnReplaced(func() bool {
+	j.with.Replaced(func() bool {
 		if !c.atRest() {
 			return false
 		}

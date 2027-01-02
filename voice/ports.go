@@ -6,17 +6,11 @@ import (
 	"fmt"
 	"log"
 	"math"
-	"net/http"
 	"os"
-	"sync"
 	"time"
 
 	"github.com/atakang7/axon/v2/acp/home"
-	"github.com/atakang7/axon/v2/acp/key"
-	"github.com/atakang7/axon/v2/daemon/client"
-	"github.com/atakang7/axon/v2/daemon/presence"
-	"github.com/atakang7/axon/v2/daemon/state"
-	"github.com/atakang7/axon/v2/daemon/trust"
+	"github.com/atakang7/axon/v2/acp/view"
 	"github.com/atakang7/axon/v2/voice/audio"
 )
 
@@ -32,9 +26,12 @@ func voicePortsFor(j *voiceHub) voicePorts {
 			}
 			return r, nil
 		},
-		warm: warmHTTP,
+		warm: func() {
+			go j.agent.tell(view.MethodWarm, struct{}{})
+			warmHTTP()
+		},
 		stt: func(ctx context.Context, wav []byte) (string, error) {
-			_, _, spool := j.ensureBrain(openPlayer)
+			_, spool := j.mouth(openPlayer)
 			walID := spool.Begin(wav)
 			txt, err := transcribe(ctx, j.key, wav)
 			if err != nil {
@@ -45,7 +42,7 @@ func voicePortsFor(j *voiceHub) voicePorts {
 			return txt, nil
 		},
 		streamTurn: func(ctx context.Context, said string, onPlayer func(voicePlayer)) ([]byte, error) {
-			_, _, spool := j.ensureBrain(openPlayer)
+			_, spool := j.mouth(openPlayer)
 			pcm, err := j.runStreamingTurn(ctx, said, openPlayer, onPlayer)
 			if err != nil {
 				spool.Fail("", err)
@@ -69,55 +66,41 @@ func voicePortsFor(j *voiceHub) voicePorts {
 	}
 }
 
-// voiceStateRow maps Voice's live state machine to the shared agent state row.
-func voiceStateRow(s vstate) state.Row {
+// voiceState is what the other windows see of Voice.
+func voiceState(s vstate) home.Status {
 	host, _ := os.Hostname()
 	if host == "" {
 		host = "local"
 	}
 	now := time.Now().UTC()
-	row := state.Row{
-		AgentID:   fmt.Sprintf("%s:voice:%d", host, os.Getpid()),
-		Machine:   host,
-		AgentName: "voice",
-		App:       "voice",
-		At:        now,
+	st := home.Status{
+		AgentID: fmt.Sprintf("%s:voice:%d", host, os.Getpid()),
+		Machine: host, AgentName: "voice", App: "voice", PID: os.Getpid(),
+		State: "idle", At: now,
 	}
-	switch s {
-	case vIdle:
-		row.State = state.Idle
-	case vRecording:
-		row.State, row.Step, row.StepStartedAt = state.Working, "listen", now
-	case vTranscribing:
-		row.State, row.Step, row.StepStartedAt = state.Working, "transcribe", now
-	case vRouting:
-		row.State, row.Step, row.StepStartedAt = state.Working, "think", now
-	case vGenerating, vPlaying:
-		row.State, row.Step, row.StepStartedAt = state.Working, "speak", now
-	case vPaused:
-		row.State, row.Step = state.Idle, "paused"
-	case vError:
-		row.State, row.Reason = state.Failed, "voice error"
-	default:
-		row.State = state.Idle
+	step := map[vstate]string{vRecording: "listen", vTranscribing: "transcribe", vRouting: "think", vGenerating: "speak", vPlaying: "speak"}[s]
+	switch {
+	case step != "":
+		st.State, st.Step, st.StepStartedAt = "working", step, now
+	case s == vPaused:
+		st.Step = "paused"
+	case s == vError:
+		st.State, st.Reason = "failed", "voice error"
 	}
-	return row
+	return st
 }
 
-// voiceStateRoad authenticates Voice's own live-state reports as a local agent,
-// matching the daemon's own() check while keeping voiceRoad() scoped to app:voice.
-var voiceStateRoad = sync.OnceValue(func() *http.Client {
-	return client.As(key.Agent, "voice").Client(2 * time.Second)
-})
-
-// reportVoiceState pushes Voice's current state to the local daemon without
-// blocking audio or UI loops.
+// reportVoiceState tells the daemon without holding up sound or screen.
 func reportVoiceState(s vstate) {
-	row := voiceStateRow(s)
+	st := voiceState(s)
 	go func() {
+		h, err := axonHome()
+		if err != nil {
+			return
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
 		defer cancel()
-		presence.Report(ctx, trust.URL(home.Addr()), voiceStateRoad(), row, os.Getpid())
+		_ = h.Report(ctx, st)
 	}()
 }
 
@@ -127,7 +110,6 @@ func runVoiceFile(j *voiceHub, wav []byte) error {
 	c := newVoiceCtl(voicePortsFor(j))
 	j.ctl = c
 	go c.run()
-	go keepBenching(j)
 	c.post(vevent{kind: evFile, pcm: wav})
 	busy := false
 	for quiet := 0; quiet < 15; time.Sleep(20 * time.Millisecond) {
@@ -164,12 +146,4 @@ func cue(ms int, gain, f0, f1 float64) []byte {
 		binary.LittleEndian.PutUint16(pcm[2*i:], uint16(int16(math.Sin(ph)*env*gain*32767)))
 	}
 	return audio.WAVBytes(pcm, rate)
-}
-
-// keepBenching measures the providers now and every six hours.
-func keepBenching(j *voiceHub) {
-	for {
-		benchProviders(context.Background(), j.key)
-		time.Sleep(benchEvery)
-	}
 }

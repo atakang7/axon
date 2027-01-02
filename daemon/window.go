@@ -40,7 +40,7 @@ func (d *Daemon) handleWindow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	open := false
-	err = acp.Carry(ask.Dir, bin, append([]string{"-acp"}, ask.Args...), windowEnv(ask.Env), func() (io.ReadWriteCloser, error) {
+	err = acp.Carry(ask.Dir, bin, agentArgs(ask), windowEnv(ask.Env), func() (io.ReadWriteCloser, error) {
 		rw, err := takeLine(w)
 		open = rw != nil
 		return rw, err
@@ -51,6 +51,14 @@ func (d *Daemon) handleWindow(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		log.Printf("axon env: an agent in %s ended: %v", ask.Dir, err)
 	}
+}
+
+// agentArgs is how axon starts the agent a window asks for.
+func agentArgs(ask home.LineAsk) []string {
+	if ask.Agent == "" {
+		return append([]string{"-acp"}, ask.Args...)
+	}
+	return append([]string{"agent", ask.Agent}, ask.Args...)
 }
 
 // takeLine makes the request the window's line to its agent.

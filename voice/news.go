@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/acp/home"
-	"github.com/atakang7/axon/v2/voice/desk"
+	"github.com/atakang7/axon/v2/acp/view"
 )
 
 // This file listens to ACP control-plane events (finished turns, errors, and
@@ -23,18 +23,22 @@ var presenceEvery = 2 * time.Second
 // newsDesk is what the announcer needs from the computer.
 type newsDesk interface{ Present() bool }
 
-type userDesktop struct{ helper desk.Helper }
+type userDesktop struct{}
 
-// Present asks pc-helper whether the keyboard or mouse moved lately.
-func (u userDesktop) Present() bool {
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	out, _, err := u.helper.Do(ctx, "pc_apps", `{"action":"idle"}`)
+// Present asks this machine whether the keyboard or mouse moved lately.
+func (userDesktop) Present() bool {
+	body := strings.NewReader(`{"tool":"pc_apps","args":"{\"action\":\"idle\"}"}`)
+	resp, err := within(time.Second).Post("https://"+home.Addr()+"/v1/pc-helper", "application/json", body)
+	if err != nil {
+		return true // unknown counts as here
+	}
+	defer resp.Body.Close()
+	var out struct{ Result string }
 	var in struct {
 		Idle *float64 `json:"idle_seconds"`
 	}
-	if err != nil || json.Unmarshal([]byte(out), &in) != nil || in.Idle == nil {
-		return true // unknown counts as here
+	if json.NewDecoder(resp.Body).Decode(&out) != nil || json.Unmarshal([]byte(out.Result), &in) != nil || in.Idle == nil {
+		return true
 	}
 	return time.Duration(*in.Idle*float64(time.Second)) < userAway
 }
@@ -63,7 +67,7 @@ func (j *voiceHub) tellNews(ctx context.Context, cp home.Fleet, d newsDesk) {
 					continue
 				}
 				j.ctl.post(vevent{kind: evSpeak, text: line, claim: func() bool {
-					j.remember("Axon Voice: " + line)
+					j.agent.tell(view.MethodSpoke, map[string]string{"text": line})
 					return true
 				}})
 			}
@@ -94,19 +98,6 @@ func eventLine(ev home.FleetEvent) string {
 	default:
 		return ""
 	}
-}
-
-// TimerLine is what a finished timer says.
-func TimerLine(label string) string {
-	return timerLine(label)
-}
-
-// timerLine is what a finished timer says.
-func timerLine(label string) string {
-	if label = strings.TrimSpace(label); label == "" || strings.EqualFold(label, "timer") {
-		return "Your timer is done."
-	}
-	return "Time's up: " + label + "."
 }
 
 // watchWorking reports how many agents work, whenever that changes.

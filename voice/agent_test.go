@@ -1,56 +1,110 @@
 package voice
 
 import (
-	"os"
-	"path/filepath"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"slices"
+	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
-	"github.com/atakang7/axon/v2/voice/brain"
+	"github.com/atakang7/axon/v2/acp"
+	"github.com/atakang7/axon/v2/acp/home"
+	"github.com/atakang7/axon/v2/acp/view"
 )
 
-// Picking an agent changes who answers and with which model, and survives the
-// other settings being saved.
-func TestYouPickTheAgentBehindVoice(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "axon.yaml")
-	write := func(tools string) {
-		t.Helper()
-		yaml := "kind: agent\nname: pirate\nversion: 1\ninstructions: me.md\nmodel:\n  use: openrouter\n  model: some/other\n  temperature: 0.1\ntools:\n  " + tools + ":\n"
-		if os.WriteFile(path, []byte(yaml), 0o600) != nil || os.WriteFile(filepath.Join(dir, "me.md"), []byte("Arr."), 0o600) != nil {
-			t.Fatal("cannot write the agent")
-		}
+// pretend is an agent that knows nothing of Axon but ACP. It repeats what it
+// hears, and hangs up on "die" the first time.
+func pretend(t *testing.T, asks *[]home.LineAsk) func(context.Context, home.LineAsk) (io.ReadWriteCloser, error) {
+	var died atomic.Bool
+	return func(_ context.Context, ask home.LineAsk) (io.ReadWriteCloser, error) {
+		*asks = append(*asks, ask)
+		here, there := net.Pipe()
+		var c *acp.Conn
+		ctx, cancel := context.WithCancel(t.Context())
+		c = acp.NewConn(there, there, func(_ context.Context, method string, params json.RawMessage) (any, error) {
+			switch method {
+			case acp.MethodInitialize:
+				return struct{}{}, nil
+			case acp.MethodNew:
+				if slices.ContainsFunc(ask.Args, func(a string) bool { return strings.Contains(a, "shell") }) {
+					return nil, errors.New("Voice only reads and sends")
+				}
+				return acp.Opened{SessionID: "s"}, nil
+			case acp.MethodCancel:
+				cancel()
+				return nil, nil
+			case acp.MethodPrompt:
+				var p acp.Prompt
+				_ = json.Unmarshal(params, &p)
+				said := p.Prompt[0].Text
+				return acp.Later(func() (any, error) {
+					if said == "die" && !died.Swap(true) {
+						_ = there.Close()
+						return nil, nil
+					}
+					if said == "wait" {
+						<-ctx.Done()
+						return acp.Done{StopReason: acp.StopCancelled}, nil
+					}
+					for _, w := range strings.SplitAfter(said, " ") {
+						_ = c.Notify(acp.MethodUpdate, map[string]any{"sessionId": "s", "update": acp.Said(acp.UpdateAgent, w)})
+					}
+					_ = c.Notify(view.MethodSay, map[string]string{"text": "by the way"})
+					return acp.Done{StopReason: acp.StopEndTurn}, nil
+				}), nil
+			}
+			return nil, acp.NoMethod(method)
+		})
+		go func() { _ = c.Serve(t.Context()) }()
+		return here, nil
 	}
-	t.Cleanup(func() { _ = pickAgent("default") })
+}
 
-	write("web_lookup")
-	if err := Run([]string{"-agent", path}); err != nil {
+func TestAnyAgentCanBeBehindVoice(t *testing.T) {
+	var asks []home.LineAsk
+	said := make(chan string, 4)
+	a := &agent{dial: pretend(t, &asks), say: func(s string) { said <- s }}
+	ask := func(ctx context.Context, words string) (string, error) {
+		var heard strings.Builder
+		err := a.ask(ctx, words, func(w string) { heard.WriteString(w) }, func(string) {})
+		return heard.String(), err
+	}
+	if got, err := ask(t.Context(), "hello there"); err != nil || got != "hello there" {
+		t.Fatalf("%q, %v", got, err)
+	}
+	if got := <-said; got != "by the way" {
+		t.Errorf("said %q", got)
+	}
+	// The line breaks before a word came: it is asked once more on a new one.
+	if got, err := ask(t.Context(), "die"); err != nil || got != "die" || len(asks) != 2 {
+		t.Errorf("%q, %v, %d lines", got, err, len(asks))
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	if _, err := ask(ctx, "wait"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("stopped with %v", err)
+	}
+	if got, err := ask(t.Context(), "and now"); err != nil || got != "and now" {
+		t.Errorf("after a stop: %q, %v", got, err)
+	}
+
+	// Another pick answers from the next sentence, and one that says no is not taken.
+	t.Cleanup(func() { _ = saveVoicePrefs(voicePrefs{}) })
+	if err := pickAgent("pirate.yaml", a.dial); err != nil {
 		t.Fatal(err)
 	}
-	j := &voiceHub{}
-	b, _, _ := j.ensureBrain(nil)
-	prefs := b.GetPrefs()
-	prefs.Style = "playful"
-	b.SavePrefs(prefs)
-	req := toolCallRequest(nil, nil, nil)
-	if b.Agent().Name != "pirate" || req["model"] != "some/other" || req["temperature"] != 0.1 {
-		t.Errorf("%s answers with %v", b.Agent().Name, req)
-	}
-
-	write("shell") // edited later into something Voice may not do
-	if b.Agent().Name != "voice" {
-		t.Errorf("%s answers, though it wants a shell", b.Agent().Name)
-	}
-	if err := Run([]string{"-agent", path}); err == nil {
-		t.Error("an agent with a shell was accepted")
-	}
-
-	if err := Run([]string{"-agent", "default"}); err != nil {
+	if _, err := ask(t.Context(), "arr"); err != nil {
 		t.Fatal(err)
 	}
-	if mindModel() != brain.DefaultAgent().Model.Model {
-		t.Errorf("model %s after going back", mindModel())
+	if last := asks[len(asks)-1]; last.Agent != "voice" || len(last.Args) != 2 || !strings.HasSuffix(last.Args[1], "pirate.yaml") {
+		t.Errorf("asked for %+v", last)
 	}
-	if loadVoicePrefs().Style != "playful" {
-		t.Error("the style was lost")
+	if err := pickAgent("shell.yaml", a.dial); err == nil || !strings.HasSuffix(loadVoicePrefs().Agent, "pirate.yaml") {
+		t.Errorf("%v, %+v", err, loadVoicePrefs())
 	}
 }

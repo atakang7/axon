@@ -43,6 +43,7 @@ const (
 	EventsPath    = "/v1/relay/events"
 	MembersPath   = "/v1/hub/members"
 	JoinPath      = "/v1/hub/join"
+	StatePath     = "/v1/state/report"
 	LinePath      = "/v1/window" // a line to one agent, which then speaks ACP
 )
 
@@ -342,12 +343,40 @@ func (h *Home) Events(ctx context.Context, machine string, each func(Event)) err
 	return ctx.Err()
 }
 
+// Status is what a program says it is doing right now.
+type Status struct {
+	AgentID       string    `json:"agent_id"`
+	Machine       string    `json:"machine"`
+	AgentName     string    `json:"agent_name"`
+	App           string    `json:"app"`
+	State         string    `json:"state"` // working, needs_you, idle, done, failed
+	Step          string    `json:"step,omitempty"`
+	StepStartedAt time.Time `json:"step_started_at,omitzero"`
+	Reason        string    `json:"reason,omitempty"`
+	At            time.Time `json:"at"`
+	PID           int       `json:"pid,omitempty"`
+}
+
+// Report shows everybody what this program is doing.
+func (h *Home) Report(ctx context.Context, s Status) error {
+	req, err := h.request(ctx, http.MethodPost, "", StatePath, s)
+	if err != nil {
+		return err
+	}
+	resp, err := h.line.Do(req)
+	if err != nil {
+		return err
+	}
+	return resp.Body.Close()
+}
+
 // LineAsk is where and how an agent runs, or the PID of one that already does.
 type LineAsk struct {
-	PID  int      `json:"pid,omitempty"`
-	Dir  string   `json:"dir"`
-	Args []string `json:"args,omitempty"`
-	Env  []string `json:"env,omitempty"`
+	Agent string   `json:"agent,omitempty"` // "" is Coder
+	PID   int      `json:"pid,omitempty"`
+	Dir   string   `json:"dir"`
+	Args  []string `json:"args,omitempty"`
+	Env   []string `json:"env,omitempty"`
 }
 
 // Line is a line to an agent on this machine, which then speaks ACP.

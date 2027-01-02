@@ -9,7 +9,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/atakang7/axon/v2/daemon/roster"
 	"github.com/atakang7/axon/v2/internal/atomicfile"
 )
 
@@ -89,7 +88,7 @@ func (m *CompanionMemory) saveLocked() {
 		return
 	}
 	if data, err := json.MarshalIndent(m.memoryState, "", "  "); err == nil {
-		if roster.WriteAtomic(m.path, data) == nil {
+		if write(m.path, data) == nil {
 			m.seen, _ = os.Stat(m.path)
 		}
 	}
@@ -370,4 +369,11 @@ func formatRelativeGap(now, then time.Time) string {
 	default:
 		return fmt.Sprintf("%dd ago", int(d.Hours()/24))
 	}
+}
+
+func write(path string, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	return atomicfile.Write(path, data, 0o600)
 }

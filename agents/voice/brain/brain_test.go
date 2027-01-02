@@ -7,8 +7,8 @@ import (
 	"testing"
 
 	"github.com/atakang7/axon/v2/acp/home"
+	"github.com/atakang7/axon/v2/agents/voice/tools"
 	"github.com/atakang7/axon/v2/daemon/control"
-	"github.com/atakang7/axon/v2/voice/tools"
 )
 
 // The brain must hear the real reason a start failed, so it can say so.

@@ -20,9 +20,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/atakang7/axon/v2/internal/datadir"
-	"github.com/atakang7/axon/v2/internal/fresh"
-	"github.com/atakang7/axon/v2/internal/proctree"
 	"github.com/atakang7/axon/v2/voice/audio"
 )
 
@@ -287,7 +284,7 @@ func playCue(kind int) {
 // talkKeyHeld: there is no held key here, a shortcut starts and ends talking.
 func talkKeyHeld() bool { return false }
 
-func voiceSocket() string { return filepath.Join(datadir.Voice(), "voice.sock") }
+func voiceSocket() string { return filepath.Join(folder(), "voice.sock") }
 
 // voiceSignals are the words `axon voice <word>` sends to the running voice.
 var voiceSignals = map[string]int{"talk": evToggle, "pause": evPlayPause, "stop": evStop, "again": evReplay, "quit": evQuit}
@@ -311,7 +308,7 @@ func sendVoiceSignal(word string) error {
 
 // listenVoiceSignals also makes sure only one voice runs.
 func listenVoiceSignals() (net.Listener, error) {
-	if err := os.MkdirAll(datadir.Voice(), 0o700); err != nil {
+	if err := os.MkdirAll(folder(), 0o700); err != nil {
 		return nil, err
 	}
 	if c, err := net.DialTimeout("unix", voiceSocket(), time.Second); err == nil {
@@ -358,13 +355,7 @@ func runVoice(j *voiceHub, foreground bool) error {
 			fmt.Println("Axon Voice was already on. " + how)
 			return nil
 		}
-		exe, err := os.Executable()
-		if err != nil {
-			return err
-		}
-		cmd := exec.Command(exe, "voice", "-fg")
-		proctree.Detach(cmd)
-		if err := cmd.Start(); err != nil {
+		if err := j.with.Start(); err != nil {
 			return err
 		}
 		fmt.Println("Axon Voice is on. " + how)
@@ -376,14 +367,14 @@ func runVoice(j *voiceHub, foreground bool) error {
 	}
 	c := newVoiceCtl(voicePortsFor(j))
 	j.ctl = c
-	j.ensureBrain(openPlayer)
+	j.mouth(openPlayer)
+	go j.wake()
 	go c.run()
-	go keepBenching(j)
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
 	go func() { <-stop; _ = l.Close() }()
 	fmt.Println("Axon Voice is on. " + how)
-	fresh.OnReplaced(func() bool { return c.atRest() && l.Close() == nil })
+	j.with.Replaced(func() bool { return c.atRest() && l.Close() == nil })
 	serveVoiceSignals(l, c.post)
 	_ = l.Close()
 	c.post(vevent{kind: evQuit})

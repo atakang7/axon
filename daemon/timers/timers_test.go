@@ -1,9 +1,11 @@
-package desk
+package timers
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -33,36 +35,34 @@ func TestPersistentTimers_RestartSurvivalWallClockSleepAndHTTP(t *testing.T) {
 		fireMu.Unlock()
 	}
 
-	// 1. Set two timers via RemoteTimers over HTTP ("pasta" 10m, "tea" 3m), then
+	// 1. Set two timers over HTTP ("pasta" 10m, "tea" 3m), then
 	// cancel "tea" by natural spoken name ("the tea timer") and simulate a restart!
-	pt1 := NewPersistentTimers(file, recordFire)
+	pt1 := Open(file, recordFire)
 	pt1.Now = nowFn
 
-	remote := &RemoteTimers{
-		BaseURL: "http://daemon.local",
-		HTTP: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-			rec := httptest.NewRecorder()
-			pt1.ServeHTTP(rec, r)
-			return rec.Result(), nil
-		})},
+	call := func(method, url, body string, out any) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		pt1.ServeHTTP(rec, httptest.NewRequest(method, url, strings.NewReader(body)))
+		if err := json.Unmarshal(rec.Body.Bytes(), out); rec.Code != http.StatusOK || err != nil {
+			t.Fatalf("%s %s: %d %s", method, url, rec.Code, rec.Body)
+		}
 	}
-
-	if _, err := remote.Set(10*time.Minute, "pasta"); err != nil {
-		t.Fatalf("remote.Set pasta: %v", err)
+	var one Timer
+	call("POST", "/v1/timers", `{"duration_ms":600000,"label":"pasta"}`, &one)
+	call("POST", "/v1/timers", `{"seconds":180,"label":"tea"}`, &one)
+	var all []Timer
+	if call("GET", "/v1/timers", "", &all); len(all) != 2 {
+		t.Fatalf("%d timers, want 2", len(all))
 	}
-	if _, err := remote.Set(3*time.Minute, "tea"); err != nil {
-		t.Fatalf("remote.Set tea: %v", err)
-	}
-	if got := len(remote.List()); got != 2 {
-		t.Fatalf("remote.List() = %d, want 2", got)
-	}
-	if n := remote.Cancel("the tea timer"); n != 1 {
-		t.Fatalf("remote.Cancel('the tea timer') = %d, want 1", n)
+	var gone struct{ Cancelled int }
+	if call("DELETE", "/v1/timers?target=the+tea+timer", "", &gone); gone.Cancelled != 1 {
+		t.Fatalf("cancelled %d, want 1", gone.Cancelled)
 	}
 
 	// 2. Simulate daemon restart + laptop sleeping 25 minutes past FiresAt
 	// (zero real monotonic time elapsed!).
-	pt2 := NewPersistentTimers(file, recordFire)
+	pt2 := Open(file, recordFire)
 	pt2.Now = nowFn
 	if got := len(pt2.List()); got != 1 || pt2.List()[0].Label != "pasta" {
 		t.Fatalf("reloaded timers after restart = %+v", pt2.List())
@@ -79,12 +79,20 @@ func TestPersistentTimers_RestartSurvivalWallClockSleepAndHTTP(t *testing.T) {
 	}
 
 	// 3. Reopening again after firing must NOT fire a second time!
-	pt3 := NewPersistentTimers(file, recordFire)
+	pt3 := Open(file, recordFire)
 	pt3.Now = nowFn
 	pt3.CheckDue()
 	fireMu.Lock()
 	defer fireMu.Unlock()
 	if len(fired) != 1 {
 		t.Fatalf("timer fired more than once across crash reload: %v", fired)
+	}
+}
+
+func TestLine(t *testing.T) {
+	for label, want := range map[string]string{"": "Your timer is done.", "timer": "Your timer is done.", "tea": "Time's up: tea."} {
+		if got := Line(label); got != want {
+			t.Errorf("Line(%q) = %q, want %q", label, got, want)
+		}
 	}
 }

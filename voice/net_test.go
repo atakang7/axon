@@ -8,8 +8,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/atakang7/axon/v2/voice/brain"
 )
 
 // speechServer stands in for OpenRouter; answer gets the model asked for.
@@ -98,27 +96,5 @@ func TestWhatWasHeardIsPlainText(t *testing.T) {
 	})
 	if text, err := transcribe(speechCtx(t), "k", []byte("RIFF")); err != nil || text != "make it blue" {
 		t.Fatalf("%q, %v", text, err)
-	}
-}
-
-// The same holds for the brain: no answer at all is an error, not a short one.
-func TestABrainErrorIsNotAnEmptyAnswer(t *testing.T) {
-	for name, body := range map[string]string{
-		"plain":  `{"error":{"code":502,"message":"provider is down"}}`,
-		"stream": "data: {\"error\":{\"code\":502,\"message\":\"provider is down\"}}\n\n",
-		"empty":  "data: [DONE]\n\n",
-	} {
-		t.Run(name, func(t *testing.T) {
-			speechServer(t, func(w http.ResponseWriter, _, _ string) { _, _ = io.WriteString(w, body) })
-			ctx, cancel := context.WithTimeout(context.Background(), 1100*time.Millisecond) // no room for retries
-			defer cancel()
-			msg, _, err := streamToolCallOnce(ctx, "k", []brain.ChatMessage{{Role: "user", Content: "hi"}}, nil, nil, nil)
-			if err == nil {
-				t.Errorf("brain answered %+v", msg)
-			}
-			if text, err := chat(ctx, "k", "hi", false); err == nil {
-				t.Errorf("chat answered %q", text)
-			}
-		})
 	}
 }

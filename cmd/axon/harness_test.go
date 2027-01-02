@@ -8,12 +8,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/atakang7/axon/v2/agents/voice"
 	"github.com/atakang7/axon/v2/coder/host"
 	"github.com/atakang7/axon/v2/coder/host/hosttest"
 	envcli "github.com/atakang7/axon/v2/daemon/cli"
 	"github.com/atakang7/axon/v2/plug/clickhouse"
 	axon "github.com/atakang7/axon/v2/runtime"
-	"github.com/atakang7/axon/v2/voice"
 )
 
 // profileFor writes to out where the CPU goes, one file per stretch of time.

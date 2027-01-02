@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/atakang7/axon/v2/daemon/control"
+	"github.com/atakang7/axon/v2/acp/home"
 )
 
 type fakeDesk struct {
@@ -23,18 +23,16 @@ func TestVoiceTellsNewsOnlyToSomeoneWhoIsThere(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	presenceEvery = 5 * time.Millisecond
 	w, c := newWorld(t)
-	mgr := control.NewManager("local", nil)
+	plane := &workingPlane{events: make(chan home.FleetEvent, 1)}
 	d := &fakeDesk{}
-	j := &voiceHub{ctl: c}
+	j := newHub("", Launcher{})
+	j.ctl = c
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	go func() { j.tellNews(ctx, mgr, d); close(done) }()
-	defer func() { cancel(); <-done }()
+	go func() { j.tellNews(ctx, plane, d); close(done) }()
+	defer func() { cancel(); close(plane.events); <-done }()
 
-	// Give tellNews a moment to subscribe before announcing.
-	time.Sleep(20 * time.Millisecond)
-
-	mgr.Announce("Time's up: pasta.")
+	plane.events <- home.FleetEvent{Kind: home.EventTimerDone, Summary: "Time's up: pasta."}
 	time.Sleep(30 * time.Millisecond)
 	if w.ttsCalls.Load() != 0 {
 		t.Fatal("spoke to an empty room")

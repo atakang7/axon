@@ -3,6 +3,7 @@ package voice
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -17,9 +18,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
-
-	"github.com/atakang7/axon/v2/plug/openrouter"
-	axon "github.com/atakang7/axon/v2/runtime"
 )
 
 const (
@@ -31,7 +29,7 @@ const (
 )
 
 func openRouterKey() string {
-	if f, err := os.Open(axon.EnvPath()); err == nil {
+	if f, err := os.Open(secretsFile()); err == nil {
 		defer f.Close()
 		s := bufio.NewScanner(f)
 		for s.Scan() {
@@ -41,7 +39,7 @@ func openRouterKey() string {
 			}
 		}
 	}
-	return axon.String("OPENROUTER_API_KEY")
+	return strings.TrimSpace(os.Getenv("OPENROUTER_API_KEY"))
 }
 
 // voiceHTTP keeps one warm connection to OpenRouter for every call.
@@ -114,14 +112,15 @@ func retryOnce(ctx context.Context, fn func() error) error {
 
 // openRouterURL is OpenRouter, or a stand-in or proxy that speaks the same API.
 func openRouterURL() string {
-	return strings.TrimRight(firstNonEmpty(axon.String("AXON_OPENROUTER_URL"), openrouter.DefaultBaseURL), "/")
+	return strings.TrimRight(cmp.Or(strings.TrimSpace(os.Getenv("AXON_OPENROUTER_URL")), "https://openrouter.ai/api/v1"), "/")
 }
 
 func openRouter(ctx context.Context, key, path, ctype string, body []byte) (*http.Response, error) {
 	req, _ := http.NewRequestWithContext(ctx, "POST", openRouterURL()+"/"+path, bytes.NewReader(body))
 	req.Header.Set("Authorization", "Bearer "+key)
 	req.Header.Set("Content-Type", ctype)
-	openrouter.SetAttribution(req.Header, axon.AppName(), strings.TrimSpace(os.Getenv("AXON_REFERER")))
+	req.Header.Set("HTTP-Referer", cmp.Or(strings.TrimSpace(os.Getenv("AXON_REFERER")), "https://github.com/atakang7/axon"))
+	req.Header.Set("X-Title", "axon:voice")
 	resp, err := voiceHTTP.Do(req)
 	if err != nil {
 		return nil, err

@@ -1,14 +1,12 @@
-package desk
+// Package timers keeps countdowns that outlive a restart and a sleeping laptop.
+package timers
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -19,41 +17,48 @@ import (
 	"github.com/atakang7/axon/v2/internal/atomicfile"
 )
 
-type persistedTimer struct {
-	ActiveTimer
+// Timer is one countdown that runs.
+type Timer struct {
+	ID      string    `json:"id"`
+	Label   string    `json:"label"`
+	FiresAt time.Time `json:"fires_at"`
+}
+
+type kept struct {
+	Timer
 	Duration time.Duration `json:"duration"`
 }
 
 type timerFile struct {
-	Seq    int64            `json:"seq"`
-	Timers []persistedTimer `json:"timers,omitempty"`
+	Seq    int64  `json:"seq"`
+	Timers []kept `json:"timers,omitempty"`
 }
 
-// PersistentTimers keeps active timers in a file and watches the wall clock
+// Timers keeps active timers in a file and watches the wall clock
 // (stripping Go's monotonic clock reading), so timers survive Voice or daemon
 // restarts, fire immediately when a sleeping laptop wakes past FiresAt, and
 // announce once through the daemon's feedback.Router to Voice.
-type PersistentTimers struct {
+type Timers struct {
 	file   string
-	onFire TimerAlertFunc
+	onFire func(label string, d time.Duration)
 	Now    func() time.Time
 	Tick   time.Duration
 
 	mu     sync.Mutex
 	seq    int64
-	timers map[string]persistedTimer
+	timers map[string]kept
 	wake   chan struct{}
 }
 
-// NewPersistentTimers loads any unfinished timers from file and prepares a
+// Open loads any unfinished timers from file and prepares a
 // wall-clock watcher.
-func NewPersistentTimers(file string, onFire TimerAlertFunc) *PersistentTimers {
-	pt := &PersistentTimers{
+func Open(file string, onFire func(label string, d time.Duration)) *Timers {
+	pt := &Timers{
 		file:   file,
 		onFire: onFire,
 		Now:    time.Now,
 		Tick:   500 * time.Millisecond,
-		timers: map[string]persistedTimer{},
+		timers: map[string]kept{},
 		wake:   make(chan struct{}, 1),
 	}
 	if file != "" {
@@ -70,7 +75,7 @@ func NewPersistentTimers(file string, onFire TimerAlertFunc) *PersistentTimers {
 	return pt
 }
 
-func (pt *PersistentTimers) wallNow() time.Time {
+func (pt *Timers) wallNow() time.Time {
 	fn := pt.Now
 	if fn == nil {
 		fn = time.Now
@@ -80,9 +85,9 @@ func (pt *PersistentTimers) wallNow() time.Time {
 	return fn().Round(0)
 }
 
-func (pt *PersistentTimers) Set(duration time.Duration, label string) (ActiveTimer, error) {
+func (pt *Timers) Set(duration time.Duration, label string) (Timer, error) {
 	if duration <= 0 {
-		return ActiveTimer{}, errors.New("duration must be positive")
+		return Timer{}, errors.New("duration must be positive")
 	}
 	label = strings.TrimSpace(label)
 	if label == "" {
@@ -93,8 +98,8 @@ func (pt *PersistentTimers) Set(duration time.Duration, label string) (ActiveTim
 	pt.mu.Lock()
 	pt.seq++
 	id := fmt.Sprintf("timer-%d", pt.seq)
-	entry := persistedTimer{
-		ActiveTimer: ActiveTimer{
+	entry := kept{
+		Timer: Timer{
 			ID:      id,
 			Label:   label,
 			FiresAt: now.Add(duration).Round(0),
@@ -109,10 +114,10 @@ func (pt *PersistentTimers) Set(duration time.Duration, label string) (ActiveTim
 	case pt.wake <- struct{}{}:
 	default:
 	}
-	return entry.ActiveTimer, nil
+	return entry.Timer, nil
 }
 
-func (pt *PersistentTimers) Cancel(idOrAll string) int {
+func (pt *Timers) Cancel(idOrAll string) int {
 	pt.mu.Lock()
 	defer pt.mu.Unlock()
 	if idOrAll == "" || strings.EqualFold(idOrAll, "all") {
@@ -141,11 +146,11 @@ func (pt *PersistentTimers) Cancel(idOrAll string) int {
 	return n
 }
 
-func (pt *PersistentTimers) List() []ActiveTimer {
+func (pt *Timers) List() []Timer {
 	pt.mu.Lock()
-	out := make([]ActiveTimer, 0, len(pt.timers))
+	out := make([]Timer, 0, len(pt.timers))
 	for _, e := range pt.timers {
-		out = append(out, e.ActiveTimer)
+		out = append(out, e.Timer)
 	}
 	pt.mu.Unlock()
 	sort.Slice(out, func(i, j int) bool { return out[i].FiresAt.Before(out[j].FiresAt) })
@@ -153,7 +158,7 @@ func (pt *PersistentTimers) List() []ActiveTimer {
 }
 
 // Run watches the wall clock and fires due timers until ctx is cancelled.
-func (pt *PersistentTimers) Run(ctx context.Context) {
+func (pt *Timers) Run(ctx context.Context) {
 	tick := pt.Tick
 	if tick <= 0 {
 		tick = 500 * time.Millisecond
@@ -174,9 +179,9 @@ func (pt *PersistentTimers) Run(ctx context.Context) {
 }
 
 // CheckDue fires and removes every timer whose wall-clock FiresAt has arrived.
-func (pt *PersistentTimers) CheckDue() {
+func (pt *Timers) CheckDue() {
 	now := pt.wallNow()
-	var due []persistedTimer
+	var due []kept
 
 	pt.mu.Lock()
 	for id, e := range pt.timers {
@@ -200,14 +205,14 @@ func (pt *PersistentTimers) CheckDue() {
 	}
 }
 
-func (pt *PersistentTimers) saveLocked() {
+func (pt *Timers) saveLocked() {
 	if pt.file == "" {
 		return
 	}
 	_ = os.MkdirAll(filepath.Dir(pt.file), 0o700)
 	tf := timerFile{
 		Seq:    pt.seq,
-		Timers: make([]persistedTimer, 0, len(pt.timers)),
+		Timers: make([]kept, 0, len(pt.timers)),
 	}
 	for _, e := range pt.timers {
 		tf.Timers = append(tf.Timers, e)
@@ -220,7 +225,7 @@ func (pt *PersistentTimers) saveLocked() {
 
 // ServeHTTP exposes GET /v1/timers, POST /v1/timers, and DELETE /v1/timers on
 // the daemon so Voice, Phone, and CLI all share one durable wall-clock store.
-func (pt *PersistentTimers) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (pt *Timers) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		w.Header().Set("Content-Type", "application/json")
@@ -256,98 +261,15 @@ func (pt *PersistentTimers) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// RemoteTimers delegates Set, List, and Cancel to the local daemon's /v1/timers
-// endpoint, falling back to Fallback only when the daemon cannot be reached.
-type RemoteTimers struct {
-	BaseURL  string
-	HTTP     *http.Client
-	Fallback TimerStore
+func timerName(s string) string {
+	s = strings.ToLower(strings.TrimSpace(s))
+	return strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(s, "the "), " timer"))
 }
 
-func (rt *RemoteTimers) client() *http.Client {
-	if rt.HTTP != nil {
-		return rt.HTTP
+// Line is what a finished timer says.
+func Line(label string) string {
+	if label = strings.TrimSpace(label); label == "" || strings.EqualFold(label, "timer") {
+		return "Your timer is done."
 	}
-	return &http.Client{Timeout: 3 * time.Second}
-}
-
-func (rt *RemoteTimers) Set(duration time.Duration, label string) (ActiveTimer, error) {
-	if duration <= 0 {
-		return ActiveTimer{}, errors.New("duration must be positive")
-	}
-	body, _ := json.Marshal(map[string]any{
-		"duration_ms": duration.Milliseconds(),
-		"label":       label,
-	})
-	req, err := rt.newReq(http.MethodPost, "/v1/timers", bytes.NewReader(body))
-	if err == nil {
-		req.Header.Set("Content-Type", "application/json")
-		if resp, derr := rt.client().Do(req); derr == nil {
-			defer resp.Body.Close()
-			if resp.StatusCode >= 300 {
-				msg, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
-				return ActiveTimer{}, errors.New(strings.TrimSpace(string(msg)))
-			}
-			var out ActiveTimer
-			if json.NewDecoder(resp.Body).Decode(&out) == nil {
-				return out, nil
-			}
-		}
-	}
-	if rt.Fallback != nil {
-		return rt.Fallback.Set(duration, label)
-	}
-	return ActiveTimer{}, errors.New("timer daemon unreachable")
-}
-
-func (rt *RemoteTimers) List() []ActiveTimer {
-	req, err := rt.newReq(http.MethodGet, "/v1/timers", nil)
-	if err == nil {
-		if resp, derr := rt.client().Do(req); derr == nil {
-			defer resp.Body.Close()
-			if resp.StatusCode == http.StatusOK {
-				var out []ActiveTimer
-				if json.NewDecoder(resp.Body).Decode(&out) == nil {
-					return out
-				}
-			}
-		}
-	}
-	if rt.Fallback != nil {
-		return rt.Fallback.List()
-	}
-	return nil
-}
-
-func (rt *RemoteTimers) Cancel(idOrAll string) int {
-	req, err := rt.newReq(http.MethodDelete, "/v1/timers?target="+url.QueryEscape(idOrAll), nil)
-	if err == nil {
-		if resp, derr := rt.client().Do(req); derr == nil {
-			defer resp.Body.Close()
-			if resp.StatusCode == http.StatusOK {
-				var out struct {
-					Cancelled int `json:"cancelled"`
-				}
-				if json.NewDecoder(resp.Body).Decode(&out) == nil {
-					return out.Cancelled
-				}
-			}
-		}
-	}
-	if rt.Fallback != nil {
-		return rt.Fallback.Cancel(idOrAll)
-	}
-	return 0
-}
-
-func (rt *RemoteTimers) newReq(method, path string, body io.Reader) (*http.Request, error) {
-	base := strings.TrimRight(strings.TrimSpace(rt.BaseURL), "/")
-	if base == "" {
-		return nil, errors.New("empty BaseURL")
-	}
-	req, err := http.NewRequest(method, base+path, body)
-	if err != nil {
-		return nil, err
-	}
-	return req, nil
+	return "Time's up: " + label + "."
 }

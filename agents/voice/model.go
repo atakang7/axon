@@ -9,34 +9,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"maps"
 	"os"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/atakang7/axon/v2/acp/home"
-	"github.com/atakang7/axon/v2/daemon/trust"
-	"github.com/atakang7/axon/v2/internal/datadir"
-	axon "github.com/atakang7/axon/v2/runtime"
-	"github.com/atakang7/axon/v2/voice/audio"
-	"github.com/atakang7/axon/v2/voice/brain"
-	"github.com/atakang7/axon/v2/voice/desk"
-	"github.com/atakang7/axon/v2/voice/persona"
-	"github.com/atakang7/axon/v2/voice/tools"
+	"github.com/atakang7/axon/v2/agents/voice/brain"
+	"github.com/atakang7/axon/v2/agents/voice/desk"
 )
-
-// pcmPlayerBridge lends voicePlayer to audio.PCMPlayer.
-type pcmPlayerBridge struct{ vp voicePlayer }
-
-func (b pcmPlayerBridge) Write(pcm []byte)      { b.vp.write(pcm) }
-func (b pcmPlayerBridge) End()                  { b.vp.end() }
-func (b pcmPlayerBridge) Pause()                { b.vp.pause() }
-func (b pcmPlayerBridge) Resume()               { b.vp.resume() }
-func (b pcmPlayerBridge) Stop()                 { b.vp.stop() }
-func (b pcmPlayerBridge) Level() float64        { return b.vp.level() }
-func (b pcmPlayerBridge) Done() <-chan struct{} { return b.vp.done() }
 
 // openRouterStreamToolModel implements brain.StreamModel against OpenRouter's
 // streaming chat/completions endpoint with native tool-calling + provider speed
@@ -348,140 +329,4 @@ func openRouterVisionChecker(key string) desk.VisionChecker {
 		}
 		return "", lastErr
 	}
-}
-
-// ensureBrain lazily initializes the loosely coupled v2 Personal Assistant stack
-// (Persona + Desk + Fleet + Streaming Brain + WAL Spool + SentenceTTSPipeline).
-func (j *voiceHub) ensureBrain(newPl func(rate int) (voicePlayer, error)) (*brain.Brain, *audio.SentenceTTSPipeline, *audio.WALSpool) {
-	j.mu.Lock()
-	defer j.mu.Unlock()
-
-	if j.spool == nil {
-		j.spool = audio.NewWALSpool(datadir.Voice())
-	}
-	if j.personaEng == nil {
-		j.personaEng = persona.Open(datadir.Voice(), userName())
-	}
-	if j.mem == nil {
-		j.mem = brain.LoadCompanionMemory(datadir.Voice())
-	}
-	if j.deskTools == nil {
-		j.deskTools = desk.NewDefaultToolset(&desk.RemoteHelper{
-			BaseURL: trust.URL(home.Addr()),
-			HTTP:    helperRoad(),
-			Later: func(receipt string) {
-				if j.ctl != nil {
-					j.ctl.post(vevent{kind: evSpeak, text: receipt})
-				}
-			},
-		}, func(label string, d time.Duration) {
-			if j.ctl != nil {
-				j.ctl.post(vevent{
-					kind: evSpeak,
-					text: timerLine(label),
-				})
-			}
-		}, openRouterVisionChecker(j.key))
-		j.deskTools.Timers = &desk.RemoteTimers{
-			BaseURL:  trust.URL(home.Addr()),
-			HTTP:     voiceRoad(),
-			Fallback: j.deskTools.Timers,
-		}
-	}
-	if j.fleetCoord == nil {
-		j.fleetCoord = &tools.Coordinator{
-			Local: localControlClient(),
-			Resolve: func(machine string) (home.Fleet, string) {
-				return controlClientFor(machine)
-			},
-			Sessions: tools.NewSessionBridge(trust.URL(home.Addr()), voiceKeys().Client(0)),
-		}
-	}
-	if j.brain == nil {
-		j.brain = &brain.Brain{
-			Model:   &openRouterStreamToolModel{key: j.key},
-			Memory:  j.mem,
-			Persona: j.personaEng,
-			Desk:    j.deskTools,
-			Fleet:   j.fleetCoord,
-			Agent:   pickedAgent,
-			GetPrefs: func() brain.VoicePrefs {
-				p := loadVoicePrefs()
-				return brain.VoicePrefs{NotificationsMuted: p.NotificationsMuted, Style: p.Style}
-			},
-			SavePrefs: func(vp brain.VoicePrefs) {
-				p := loadVoicePrefs() // the picked agent stays
-				p.NotificationsMuted, p.Style = vp.NotificationsMuted, vp.Style
-				if err := saveVoicePrefs(p); err != nil {
-					fmt.Printf("axon voice: your voice settings were not saved: %v\n", err)
-				}
-			},
-			OnFoldReady: j.maybeFoldAsync,
-			TraceSettings: func() axon.Settings {
-				if s, err := axon.Load(); err == nil {
-					return s
-				}
-				return axon.DefaultSettings()
-			},
-		}
-	}
-	if j.ttsPipe == nil && newPl != nil {
-		j.ttsPipe = audio.NewSentenceTTSPipeline(audio.PipelineConfig{
-			SampleRate: voiceSpeakRate,
-			PlayLead:   playLead,
-			Prefetch:   2,
-			CacheSize:  64,
-			CacheSalt:  voiceSpeakModel + ":" + voiceIDRef(),
-			Synth: func(ctx context.Context, clause string, onPCM func([]byte)) error {
-				return speakStream(ctx, j.key, clause, onPCM)
-			},
-			NewPlayer: func(rate int) (audio.PCMPlayer, error) {
-				vp, err := newPl(rate)
-				if err != nil {
-					return nil, err
-				}
-				return pcmPlayerBridge{vp: vp}, nil
-			},
-		})
-	}
-	return j.brain, j.ttsPipe, j.spool
-}
-
-// runStreamingTurn executes one full user utterance through the v2 StreamingBrain
-// directly into SentenceTTSPipeline so Clause 1 starts playing while Clause 2 is
-// still streaming from the LLM.
-func (j *voiceHub) runStreamingTurn(
-	ctx context.Context,
-	said string,
-	newPl func(rate int) (voicePlayer, error),
-	onPlayerStart func(voicePlayer),
-) ([]byte, error) {
-	brain, pipe, _ := j.ensureBrain(newPl)
-	sess := pipe.StartStream(ctx, func(pl audio.PCMPlayer) {
-		if b, ok := pl.(pcmPlayerBridge); ok && onPlayerStart != nil {
-			onPlayerStart(b.vp)
-		}
-	})
-	go func() {
-		<-ctx.Done()
-		sess.Abort()
-	}()
-
-	res, err := brain.HandleStream(ctx, said, sess.PushToken, func(toolName string) {
-		if toolName != "" {
-			log.Printf("axon voice: tool -> %s", toolName)
-			hudShow(hudWork, 0)
-		}
-	})
-	if err != nil {
-		sess.Abort()
-		saveFailedTranscript(said, err)
-		return nil, err
-	}
-	log.Printf("axon voice: heard %q -> tools=%v spoken_len=%d", clip(said), res.ToolsUsed, len(res.Spoken))
-	pcm, ttsErr := sess.CloseInput()
-	if ttsErr != nil {
-		return pcm, ttsErr
-	}
-	return pcm, nil
 }

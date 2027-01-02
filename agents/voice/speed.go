@@ -18,8 +18,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/atakang7/axon/v2/internal/datadir"
-	"github.com/atakang7/axon/v2/voice/brain"
+	"github.com/atakang7/axon/v2/agents/voice/brain"
 )
 
 // Axon Voice talks to one text model, served by many providers on OpenRouter.
@@ -79,7 +78,7 @@ type speedBoard struct {
 var board = loadBoard()
 
 func loadBoard() *speedBoard {
-	b := &speedBoard{Prov: map[string]*provSpeed{}, names: map[string]string{}, path: filepath.Join(datadir.Voice(), "providers.json")}
+	b := &speedBoard{Prov: map[string]*provSpeed{}, names: map[string]string{}, path: filepath.Join(folder(), "providers.json")}
 	if data, err := os.ReadFile(b.path); err == nil {
 		_ = json.Unmarshal(data, b)
 	}

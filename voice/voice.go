@@ -1,98 +1,76 @@
+// Package voice is Axon Voice, the ears and the mouth: it hears you, sends what
+// you said to an agent, and speaks what the agent answers. It knows Axon only
+// by the contract.
 package voice
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"log"
 	"net/http"
 	"os"
-	"os/user"
 	"path/filepath"
-	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/atakang7/axon/v2/acp/home"
 	"github.com/atakang7/axon/v2/acp/key"
-	"github.com/atakang7/axon/v2/daemon/client"
-	"github.com/atakang7/axon/v2/daemon/trust"
-	"github.com/atakang7/axon/v2/internal/atomicfile"
-	"github.com/atakang7/axon/v2/internal/autostart"
-	"github.com/atakang7/axon/v2/internal/datadir"
-	"github.com/atakang7/axon/v2/internal/proglog"
-	axon "github.com/atakang7/axon/v2/runtime"
 	"github.com/atakang7/axon/v2/voice/audio"
-	"github.com/atakang7/axon/v2/voice/brain"
-	"github.com/atakang7/axon/v2/voice/desk"
-	"github.com/atakang7/axon/v2/voice/persona"
-	"github.com/atakang7/axon/v2/voice/tools"
 )
 
-// axon voice: a voice front for the axons running on this machine. Hold
-// Right Ctrl to talk; the clip is transcribed, a small model picks the axon it
-// is for, the request goes into that axon's inbox (inbox.go) and its
-// answer comes back spoken.
-
-// voiceKeys is Voice's own key, signed by this machine: daemons know it is
-// Voice that calls, and give it what Voice may do.
-var voiceKeys = sync.OnceValue(func() *trust.Keys { return client.As(key.App, "voice") })
-
-var voiceRoad = sync.OnceValue(func() *http.Client { return voiceKeys().Client(10 * time.Second) })
-
-// helperRoad leaves you time to answer the PC when it asks you first.
-var helperRoad = sync.OnceValue(func() *http.Client { return voiceKeys().Client(3 * time.Minute) })
-
-func controlAt(addr string) *home.FleetClient {
-	return &home.FleetClient{BaseURL: trust.URL(addr), HTTP: voiceRoad()}
+// Launcher is what Voice leaves to the axon command.
+type Launcher struct {
+	// Open is a line to an agent; it starts the daemon when none runs.
+	Open func(context.Context, home.LineAsk) (io.ReadWriteCloser, error)
+	// AtLogin has Voice start at every login, or not any more, and says where
+	// that is kept. os.ErrNotExist means it was not.
+	AtLogin func(on bool) (where string, err error)
+	// Start starts Voice on its own, apart from this terminal.
+	Start func() error
+	// Log runs Voice with its log going to a file.
+	Log func(run func() error) error
+	// Replaced is told how Voice makes way for a newer one.
+	Replaced func(leave func() bool)
 }
 
-func localControlClient() *home.FleetClient {
-	return controlAt(home.Addr())
-}
+// axonHome is this machine's daemon, as it lets Voice in.
+var axonHome = sync.OnceValues(func() (*home.Home, error) { return home.Open("voice") })
 
-// controlClientFor is the agents of machine, asked of this machine's daemon:
-// only daemons talk to other machines.
-func controlClientFor(machine string) (*home.FleetClient, string) {
-	c := localControlClient()
-	c.Machine = machine
-	return c, cmp.Or(machine, "local")
-}
-
-// userName is what the voice calls the user until told otherwise:
-// AXON_USER_NAME, or the first name on this computer's account.
-func userName() string {
-	if name := strings.TrimSpace(axon.String("AXON_USER_NAME")); name != "" {
-		return name
-	}
-	u, err := user.Current()
+// within is the road to the daemon for a call that may take d.
+func within(d time.Duration) *http.Client {
+	h, err := axonHome()
 	if err != nil {
-		return ""
+		return &http.Client{Timeout: d}
 	}
-	if first := strings.Fields(u.Name); len(first) > 0 {
-		return first[0]
-	}
-	return ""
+	return &http.Client{Transport: h.HTTP.Transport, Timeout: d}
 }
 
-func jsonObject(s string) string {
-	if i, j := strings.Index(s, "{"), strings.LastIndex(s, "}"); i >= 0 && j > i {
-		return s[i : j+1]
-	}
-	return s
+func fleet() *home.FleetClient {
+	return &home.FleetClient{BaseURL: "https://" + home.Addr(), HTTP: within(10 * time.Second)}
 }
+
+// secretsFile is the person's .env, where the key to the speech models is.
+func secretsFile() string {
+	if path := os.Getenv("AXON_ENV"); path != "" {
+		return path
+	}
+	return filepath.Join(key.Config(), ".env")
+}
+
+// folder is where Voice keeps its own things.
+func folder() string { return filepath.Join(filepath.Dir(secretsFile()), "voice") }
 
 type voicePrefs struct {
 	NotificationsMuted bool   `json:"notifications_muted,omitempty"`
-	Style              string `json:"style,omitempty"`
 	Agent              string `json:"agent,omitempty"` // the axon.yaml picked; "" is the built-in agent
 }
 
 func loadVoicePrefs() voicePrefs {
 	var p voicePrefs
-	if data, err := os.ReadFile(filepath.Join(datadir.Voice(), "prefs.json")); err == nil {
+	if data, err := os.ReadFile(filepath.Join(folder(), "prefs.json")); err == nil {
 		_ = json.Unmarshal(data, &p)
 	}
 	return p
@@ -103,78 +81,48 @@ func saveVoicePrefs(p voicePrefs) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(datadir.Voice(), 0o700); err != nil {
+	if err := os.MkdirAll(folder(), 0o700); err != nil {
 		return err
 	}
-	return atomicfile.Write(filepath.Join(datadir.Voice(), "prefs.json"), data, 0o600)
+	return audio.WriteFile(filepath.Join(folder(), "prefs.json"), data)
 }
 
-// voiceHub connects the voice controller to the Axon fleet on this machine and the ones it approved.
+// voiceHub holds what one running Voice is made of.
 type voiceHub struct {
-	key        string
-	ctl        *voiceCtl
-	folding    atomic.Bool // true while async memory fold is running
-	mu         sync.Mutex
-	mem        *brain.CompanionMemory
-	spool      *audio.WALSpool
-	ttsPipe    *audio.SentenceTTSPipeline
-	personaEng *persona.Engine
-	deskTools  *desk.Toolset
-	fleetCoord *tools.Coordinator
-	brain      *brain.Brain
+	key   string
+	with  Launcher
+	ctl   *voiceCtl
+	agent *agent
+
+	mu      sync.Mutex
+	spool   *audio.WALSpool
+	ttsPipe *audio.SentenceTTSPipeline
 }
 
-func (j *voiceHub) memory() *brain.CompanionMemory {
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	if j.mem == nil {
-		j.mem = brain.LoadCompanionMemory(datadir.Voice())
-	}
-	return j.mem
-}
-
-// remember adds a turn to the 3-tier companion memory (hot window -> async digest + core facts).
-func (j *voiceHub) remember(line string) {
-	speaker, text := "Axon", strings.TrimSpace(line)
-	if s, rest, ok := strings.Cut(text, ": "); ok && (s == "User" || s == "Axon Voice" || s == "Axon" || strings.HasPrefix(s, "An agent")) {
-		speaker, text = s, rest
-	}
-	j.memory().Record(time.Now(), speaker, text)
-	j.maybeFoldAsync()
-}
-
-func (j *voiceHub) maybeFoldAsync() {
-	prompt, ok := j.memory().FoldPrompt()
-	if !ok || !j.folding.CompareAndSwap(false, true) {
-		return
-	}
-	go func() {
-		defer j.folding.Store(false)
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		defer cancel()
-		out, err := chat(ctx, j.key, prompt, true)
-		if err != nil {
-			return
-		}
-		var folded struct {
-			Digest string   `json:"digest"`
-			Facts  []string `json:"facts"`
-		}
-		if json.Unmarshal([]byte(jsonObject(out)), &folded) == nil {
-			j.memory().ApplyFold(folded.Digest, folded.Facts)
-			j.mu.Lock()
-			pe := j.personaEng
-			j.mu.Unlock()
-			if pe != nil {
-				pe.RecordFold(folded.Digest, folded.Facts)
+func newHub(key string, with Launcher) *voiceHub {
+	j := &voiceHub{key: key, with: with}
+	j.agent = &agent{
+		dial: with.Open,
+		say: func(text string) {
+			if j.ctl != nil {
+				j.ctl.post(vevent{kind: evSpeak, text: text})
 			}
-		}
-	}()
+		},
+		quiet: func(on bool) {
+			if p := loadVoicePrefs(); p.NotificationsMuted != on {
+				p.NotificationsMuted = on
+				if err := saveVoicePrefs(p); err != nil {
+					log.Printf("axon voice: your settings were not saved: %v", err)
+				}
+			}
+		},
+	}
+	return j
 }
 
 // saveFailed keeps a recording that never got through, for retry.
 func saveFailed(wav []byte) {
-	dir := filepath.Join(datadir.Voice(), "failed")
+	dir := filepath.Join(folder(), "failed")
 	_ = os.MkdirAll(dir, 0o700)
 	_ = os.WriteFile(filepath.Join(dir, time.Now().Format("20060102-150405.000")+".wav"), wav, 0o600)
 }
@@ -182,7 +130,7 @@ func saveFailed(wav []byte) {
 // saveFailedTranscript preserves the transcribed text of a failed turn so a
 // multi-minute spoken explanation is never lost even if routing errors.
 func saveFailedTranscript(text string, cause error) {
-	dir := filepath.Join(datadir.Voice(), "failed")
+	dir := filepath.Join(folder(), "failed")
 	_ = os.MkdirAll(dir, 0o700)
 	body := text
 	if cause != nil {
@@ -216,22 +164,18 @@ func hudOf(s vstate) int {
 }
 
 // Run is the `axon voice` subcommand entrypoint.
-func Run(args []string) error {
+func Run(args []string, with Launcher) error {
 	if len(args) > 0 {
 		switch args[0] {
 		case "install":
-			exe, err := os.Executable()
-			if err != nil {
-				return fmt.Errorf("axon voice install: cannot find axon binary: %w", err)
-			}
-			where, err := autostart.InstallSpec(autostart.VoiceSpec, []string{exe, "voice", "-fg"}, false)
+			where, err := with.AtLogin(true)
 			if err != nil {
 				return err
 			}
 			fmt.Printf("axon voice starts at every login (%s).\n", where)
 			return nil
 		case "uninstall":
-			where, err := autostart.RemoveSpec(autostart.VoiceSpec)
+			where, err := with.AtLogin(false)
 			if errors.Is(err, os.ErrNotExist) {
 				fmt.Println("axon voice was not installed at login.")
 				return nil
@@ -247,20 +191,20 @@ func Run(args []string) error {
 			if len(args) != 2 {
 				return errors.New("usage: axon voice -agent <axon.yaml | default>")
 			}
-			return pickAgent(args[1])
+			return pickAgent(args[1], with.Open)
 		case "-fg": // at login, or started by `axon voice`: nobody sees what it prints
-			return proglog.Run("voice", axon.Redactor(), func() error { return start(args) })
+			return with.Log(func() error { return start(args, with) })
 		}
 	}
-	return start(args)
+	return start(args, with)
 }
 
-func start(args []string) error {
+func start(args []string, with Launcher) error {
 	key := openRouterKey()
 	if key == "" {
-		return errors.New("OPENROUTER_API_KEY is not set in " + axon.EnvPath())
+		return errors.New("OPENROUTER_API_KEY is not set in " + secretsFile())
 	}
-	j := &voiceHub{key: key}
+	j := newHub(key, with)
 	switch {
 	case len(args) == 2 && args[0] == "-file": // test: route a recorded clip, speak, exit
 		wav, err := os.ReadFile(args[1])
@@ -271,10 +215,12 @@ func start(args []string) error {
 	case len(args) > 0 && args[0] == "-demo":
 		go voiceDemo()
 		return runVoice(j, true)
+	case len(args) == 0 || args[0] != "-fg":
+		return runVoice(j, false)
 	}
-	go j.tellNews(context.Background(), localControlClient(), userDesktop{&desk.RemoteHelper{BaseURL: trust.URL(home.Addr()), HTTP: helperRoad()}})
-	go watchWorking(context.Background(), localControlClient(), func(n int) { hudWorking(n) })
-	return runVoice(j, len(args) > 0 && args[0] == "-fg")
+	go j.tellNews(context.Background(), fleet(), userDesktop{})
+	go watchWorking(context.Background(), fleet(), func(n int) { hudWorking(n) })
+	return runVoice(j, true)
 }
 
 // voiceDemo walks the HUD through every look so it can be judged.
@@ -290,13 +236,4 @@ func voiceDemo() {
 		time.Sleep(st.d)
 	}
 	voiceDemo()
-}
-
-func firstNonEmpty(v ...string) string {
-	for _, s := range v {
-		if s != "" {
-			return s
-		}
-	}
-	return ""
 }

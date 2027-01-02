@@ -7,11 +7,11 @@ import (
 	"flag"
 	"fmt"
 	"log"
-	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/atakang7/axon/v2/acp/home"
 	"github.com/atakang7/axon/v2/acp/key"
@@ -20,6 +20,7 @@ import (
 	"github.com/atakang7/axon/v2/daemon/policy"
 	"github.com/atakang7/axon/v2/daemon/runner"
 	"github.com/atakang7/axon/v2/daemon/state"
+	"github.com/atakang7/axon/v2/daemon/timers"
 	"github.com/atakang7/axon/v2/daemon/trust"
 	"github.com/atakang7/axon/v2/internal/autostart"
 	"github.com/atakang7/axon/v2/internal/datadir"
@@ -34,8 +35,6 @@ import (
 type Hooks struct {
 	Version         string
 	StartAutoUpdate func()
-	// Timers keeps the user's timers in file and says each one that is done.
-	Timers func(file string, say func(line string)) Timers
 	// Redact takes the secrets this machine knows out of a log line.
 	Redact func(string) string
 	// Desktop says someone could be sitting at this machine.
@@ -44,12 +43,6 @@ type Hooks struct {
 	Helper daemon.Helper
 	// StateStore returns the ClickHouse state store when configured (nil otherwise).
 	StateStore func() *state.ClickHouseStore
-}
-
-// Timers are served over HTTP and run until ctx ends.
-type Timers interface {
-	http.Handler
-	Run(ctx context.Context)
 }
 
 // Run is `axon env`: this machine's environment daemon.
@@ -144,13 +137,11 @@ func serve(opts envFlags, h Hooks) error {
 		StateStore:  stStore,
 		PIDAlive:    proctree.PIDAlive,
 	}
-	if h.Timers != nil {
-		timers := h.Timers(filepath.Join(envStateDir(), "timers.json"), func(line string) {
-			mgr.Announce(line)
-		})
-		d.Timers = timers
-		go timers.Run(ctx)
-	}
+	kept := timers.Open(filepath.Join(envStateDir(), "timers.json"), func(label string, _ time.Duration) {
+		mgr.Announce(timers.Line(label))
+	})
+	d.Timers = kept
+	go kept.Run(ctx)
 	fresh.OnReplaced(func() bool { // the supervisor starts the new one
 		if d.Busy()+int64(workingAgents(mgr)) > 0 {
 			return false

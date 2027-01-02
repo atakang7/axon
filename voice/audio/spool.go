@@ -7,8 +7,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/atakang7/axon/v2/internal/atomicfile"
 )
 
 // RecoverableTurn holds the last in-flight or failed user utterance so retry
@@ -68,7 +66,7 @@ func (s *WALSpool) Begin(wav []byte) string {
 	if s.dir != "" && len(wav) > 0 {
 		spoolDir := filepath.Join(s.dir, "spool")
 		_ = os.MkdirAll(spoolDir, 0o700)
-		_ = atomicfile.Write(filepath.Join(spoolDir, "inflight.wav"), wav, 0o600)
+		_ = WriteFile(filepath.Join(spoolDir, "inflight.wav"), wav)
 		_ = os.Remove(filepath.Join(spoolDir, "inflight.txt"))
 	}
 	return id
@@ -86,7 +84,7 @@ func (s *WALSpool) SaveTranscript(id, text string) {
 	if s.dir != "" && text != "" {
 		spoolDir := filepath.Join(s.dir, "spool")
 		_ = os.MkdirAll(spoolDir, 0o700)
-		_ = atomicfile.Write(filepath.Join(spoolDir, "inflight.txt"), []byte(text), 0o600)
+		_ = WriteFile(filepath.Join(spoolDir, "inflight.txt"), []byte(text))
 	}
 }
 
@@ -168,4 +166,28 @@ func (s *WALSpool) PopFailed() (RecoverableTurn, bool) {
 	cp.WAV = append([]byte(nil), s.lastFailed.WAV...)
 	s.lastFailed = nil
 	return cp, true
+}
+
+// WriteFile replaces a file so that a reader sees the old content or the new,
+// never half of it. Windows refuses while somebody reads it, for a moment.
+func WriteFile(path string, data []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	for try := 0; err == nil; try++ {
+		if err = os.Rename(f.Name(), path); err == nil {
+			return nil
+		}
+		if try < 100 {
+			time.Sleep(10 * time.Millisecond)
+			err = nil
+		}
+	}
+	_ = os.Remove(f.Name())
+	return err
 }
