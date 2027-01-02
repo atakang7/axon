@@ -1,6 +1,6 @@
 // Package presence shows a running agent to the rest of the user's machines: it
 // registers the agent with the daemon here on state changes and
-// every 10 s, with an atomic local file as fallback, so every surface (TUI, VS
+// every 10 s, so every surface (TUI, VS
 // Code, ACP, headless, -prompt) is visible to `axon voice` and any daemon.
 package presence
 
@@ -13,16 +13,11 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/atakang7/axon/v2/acp/home"
-	"github.com/atakang7/axon/v2/daemon/roster"
-	"github.com/atakang7/axon/v2/daemon/state"
-	"github.com/atakang7/axon/v2/daemon/trust"
-	"github.com/atakang7/axon/v2/internal/datadir"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
 
@@ -33,7 +28,6 @@ type publisher struct {
 	machine   string
 	id        string
 	daemonURL string
-	voiceDir  string
 	http      *http.Client
 
 	mu     sync.Mutex
@@ -49,17 +43,19 @@ type publisher struct {
 // Announce returns the axon.Config.OnActivity of one agent. Publishing starts
 // with the first report and stops with the one marked Ended, which waits up to
 // a second for the agent to be taken off the list.
-func Announce(keys *trust.Keys) func(axon.Activity) {
+func Announce(daemon *home.Home) func(axon.Activity) {
 	host, _ := os.Hostname()
 	if host == "" {
 		host = "local"
 	}
+	if daemon == nil {
+		return nil
+	}
 	p := &publisher{
 		machine:   host,
 		id:        fmt.Sprintf("%s:%d", host, os.Getpid()),
-		daemonURL: trust.URL(home.Addr()),
-		voiceDir:  datadir.Voice(),
-		http:      keys.Client(1500 * time.Millisecond),
+		daemonURL: daemon.URL,
+		http:      &http.Client{Transport: daemon.HTTP.Transport, Timeout: 1500 * time.Millisecond},
 		notify:    make(chan struct{}, 1),
 		done:      make(chan struct{}),
 	}
@@ -181,100 +177,28 @@ func (p *publisher) card() home.Card {
 	}
 }
 
-func (p *publisher) stateRow() state.Row {
-	p.mu.Lock()
-	a := p.latest
-	p.mu.Unlock()
-
-	st := state.State(a.State)
-	if !state.Valid(st) {
-		switch {
-		case a.Ended:
-			st = state.Done
-		case a.Busy:
-			st = state.Working
-		default:
-			st = state.Idle
-		}
-	}
-	name := strings.TrimSpace(a.Name)
-	if name == "" {
-		name = filepath.Base(a.Dir)
-	}
-	app := axon.AppName()
-	if app == "" {
-		app = "axon"
-	}
-	return state.Row{
-		AgentID:       p.id,
-		Machine:       p.machine,
-		SessionID:     a.SessionID,
-		AgentName:     name,
-		App:           app,
-		State:         st,
-		Step:          a.Step,
-		StepStartedAt: a.StepStartedAt,
-		QuestionID:    a.QuestionID,
-		Question:      a.Question,
-		Reason:        a.Reason,
-		TraceID:       a.TraceID,
-		At:            time.Now().UTC(),
-	}
-}
-
-// Report sends one state transition to a local daemon's /v1/state/report endpoint.
-func Report(ctx context.Context, daemonURL string, httpClient *http.Client, row state.Row, pid int) {
-	if daemonURL == "" || httpClient == nil || row.AgentID == "" {
-		return
-	}
-	payload := struct {
-		state.Row
-		PID int `json:"pid,omitempty"`
-	}{Row: row, PID: pid}
-	data, err := json.Marshal(payload)
-	if err != nil {
-		return
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(daemonURL, "/")+"/v1/state/report", bytes.NewReader(data))
-	if err != nil {
-		return
-	}
-	req.Header.Set("Content-Type", "application/json")
-	if resp, err := httpClient.Do(req); err == nil {
-		resp.Body.Close()
-	}
-}
-
 func (p *publisher) publish(ctx context.Context, card home.Card) {
 	data, err := json.Marshal(card)
 	if err != nil {
 		return
 	}
-	// 1. Primary: register with local daemon (which records live state rows).
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.daemonURL+"/agents/register", bytes.NewReader(data))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.daemonURL+home.RegisterPath, bytes.NewReader(data))
 	if err == nil {
 		req.Header.Set("Content-Type", "application/json")
 		if resp, err := p.http.Do(req); err == nil {
 			resp.Body.Close()
 		}
 	}
-	// 2. Fallback: atomic local file under voice/agents/<pid>.json.
-	if p.voiceDir != "" && card.PID > 0 {
-		_ = roster.WriteAtomic(filepath.Join(p.voiceDir, "agents", strconv.Itoa(card.PID)+".json"), data)
-	}
 }
 
 func (p *publisher) deregister() {
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, p.daemonURL+"/agents/"+url.PathEscape(p.id), nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, p.daemonURL+home.AgentsPath+"/"+url.PathEscape(p.id), nil)
 	if err == nil {
 		if resp, err := p.http.Do(req); err == nil {
 			resp.Body.Close()
 		}
-	}
-	if p.voiceDir != "" {
-		_ = os.Remove(filepath.Join(p.voiceDir, "agents", strconv.Itoa(os.Getpid())+".json"))
 	}
 }
 

@@ -9,6 +9,8 @@ import (
 	"syscall"
 	"unsafe"
 
+	"github.com/atakang7/axon/v2/acp/walls"
+
 	"golang.org/x/sys/windows"
 )
 
@@ -28,7 +30,7 @@ const moving = windows.DELETE | windows.WRITE_DAC | windows.WRITE_OWNER | 0x40
 func (r *Room) lockOS() (unlocked []*syscall.SID, err error) {
 	for _, l := range r.locked {
 		for _, g := range r.folders {
-			if g.Write && withinDir(l, g.Path) {
+			if g.Write && walls.Within(l, g.Path) {
 				if err := noteLock(g, l); err != nil {
 					return nil, err
 				}
@@ -146,7 +148,7 @@ func noteLock(g FolderGrant, path string) error {
 func (r *Room) takeWrite(path, locked string) error {
 	keys := map[string]bool{}
 	for _, g := range r.folders {
-		if !g.Write || !withinDir(path, g.Path) || (locked != "" && !withinDir(locked, g.Path)) {
+		if !g.Write || !walls.Within(path, g.Path) || (locked != "" && !walls.Within(locked, g.Path)) {
 			continue
 		}
 		key, err := folderKey(g)

@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/acp/home"
-	"github.com/atakang7/axon/v2/daemon/trust"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
 
@@ -19,11 +18,7 @@ import (
 // and forgets it when it closes.
 func TestAnAgentIsAnnouncedUntilItEnds(t *testing.T) {
 	cards, gone := make(chan home.Card, 8), make(chan string, 1)
-	keys, err := trust.Open(t.TempDir(), "pc")
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodDelete {
 			gone <- r.URL.Path
 			return
@@ -32,11 +27,7 @@ func TestAnAgentIsAnnouncedUntilItEnds(t *testing.T) {
 		_ = json.NewDecoder(r.Body).Decode(&c)
 		cards <- c
 	}))
-	srv.TLS = keys.ServerTLS()
-	srv.StartTLS()
 	defer srv.Close()
-	t.Setenv("AXON_ENV_LISTEN", strings.TrimPrefix(srv.URL, "https://"))
-	t.Setenv("AXON_ENV", filepath.Join(t.TempDir(), ".env"))
 	next := func() home.Card {
 		t.Helper()
 		select {
@@ -48,7 +39,7 @@ func TestAnAgentIsAnnouncedUntilItEnds(t *testing.T) {
 		}
 	}
 
-	note := Announce(keys)
+	note := Announce(&home.Home{URL: srv.URL, HTTP: srv.Client()})
 	a := axon.Activity{SessionID: "s1", Dir: filepath.Join("work", "shop"), Name: "axon", Model: "m"}
 	note(a)
 	if c := next(); c.Name != "shop" || c.State != "idle" || c.SessionID != "s1" || c.PID != os.Getpid() {
@@ -70,9 +61,6 @@ func TestAnAgentIsAnnouncedUntilItEnds(t *testing.T) {
 	note(a)
 	if path := <-gone; !strings.HasPrefix(path, "/agents/") {
 		t.Errorf("deregistered at %q", path)
-	}
-	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(os.Getenv("AXON_ENV")), "voice", "agents", "*")); len(left) != 0 {
-		t.Errorf("left behind: %v", left)
 	}
 	note(a) // a report after the end is ignored
 }

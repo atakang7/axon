@@ -23,10 +23,10 @@ var windows = []string{"terminal", "voice", "extension", "chrome-extension", "mo
 var parts = map[string][]string{
 	"runtime":   {"internal"},
 	"internal":  {},
-	"plug":      {"runtime", "internal"},
+	"plug":      {"acp", "runtime", "internal"},
 	"daemon":    {"acp", "plug", "internal"},
 	"acp":       {},
-	"coder":     {"acp", "runtime", "plug", "daemon", "internal"},
+	"coder":     {"acp", "runtime", "plug", "internal"},
 	"terminal":  {"acp"},
 	"extension": {"coder", "runtime", "internal"},
 	"voice":     {"acp"},
@@ -42,10 +42,6 @@ var notParts = []string{"cmd", "bench"}
 
 // theDaemonsDoors are the sockets of the daemon a plug fills.
 var theDaemonsDoors = []string{"daemon/node"}
-
-// theDaemonsAgentSide are the pieces of the daemon an agent plugs in: the
-// tools that reach other devices, and the note that it is alive.
-var theDaemonsAgentSide = []string{"daemon/tools", "daemon/presence"}
 
 func TestEveryPartKnowsOnlyWhatItMay(t *testing.T) {
 	seen := map[string]bool{}
@@ -70,9 +66,6 @@ func TestEveryPartKnowsOnlyWhatItMay(t *testing.T) {
 			return nil
 		}
 		seen[part] = true
-		if slices.ContainsFunc(theDaemonsAgentSide, func(dir string) bool { return strings.HasPrefix(path, dir+"/") }) {
-			may = append(slices.Clone(may), "runtime")
-		}
 		file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
 		if err != nil {
 			return err

@@ -13,7 +13,6 @@ import (
 
 	"github.com/atakang7/axon/v2/acp"
 	"github.com/atakang7/axon/v2/acp/home"
-	"github.com/atakang7/axon/v2/daemon/client"
 	"github.com/atakang7/axon/v2/internal/records"
 )
 
@@ -108,7 +107,7 @@ func joinAgent(w http.ResponseWriter, r *http.Request, pid int) {
 // agent asks the one that started it.
 func windowEnv(env []string) []string {
 	out := []string{"AXON_ENV_CHILD="}
-	ours := []string{"AXON_ENV_LISTEN", "AXON_ENV_NAME", "AXON_KEY_DIR", client.RulesEnv, records.RoadEnv}
+	ours := []string{"AXON_ENV_LISTEN", "AXON_ENV_NAME", "AXON_KEY_DIR", home.RulesEnv, records.RoadEnv}
 	for _, kv := range env {
 		name, _, _ := strings.Cut(kv, "=")
 		if name == "AXON_ENV_CHILD" || slices.Contains(ours, name) {

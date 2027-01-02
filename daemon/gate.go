@@ -61,7 +61,7 @@ type askingKey struct{}
 // the rules say so, and answers r itself when it may not. Who is calling is
 // what its key proved; nothing it says about itself counts.
 func (d *Daemon) may(w http.ResponseWriter, r *http.Request, appCan, door, what string) bool {
-	err := d.decide(telling(w, r), caller(r.Context()), strings.TrimSpace(r.Header.Get(client.JobHeader)), appCan, door, what)
+	err := d.decide(telling(w, r), caller(r.Context()), strings.TrimSpace(r.Header.Get(home.JobHeader)), appCan, door, what)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusForbidden)
 	}
@@ -190,7 +190,7 @@ func (d *Daemon) handleMayUse(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "need a tool call with its kind", http.StatusBadRequest)
 		return
 	}
-	if err := d.mayUse(telling(w, r), who, strings.TrimSpace(r.Header.Get(client.JobHeader)), call, true); err != nil {
+	if err := d.mayUse(telling(w, r), who, strings.TrimSpace(r.Header.Get(home.JobHeader)), call, true); err != nil {
 		http.Error(w, err.Error(), http.StatusForbidden)
 		return
 	}

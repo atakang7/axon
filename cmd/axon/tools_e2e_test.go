@@ -16,7 +16,6 @@ import (
 	"github.com/atakang7/axon/v2/coder/config"
 	"github.com/atakang7/axon/v2/coder/host"
 	"github.com/atakang7/axon/v2/coder/host/hosttest"
-	devicetools "github.com/atakang7/axon/v2/daemon/tools"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
 
@@ -38,6 +37,7 @@ func TestAnAgentUsesEveryTool(t *testing.T) {
 		path = append(path, "/usr/bin", "/bin")
 	}
 	e := hosttest.New(t)
+	t.Setenv("AXON_TEST_PIDS", t.TempDir()) // the device tools are a program of their own
 	t.Setenv("PATH", strings.Join(path, string(os.PathListSeparator)))
 	other := filepath.Join(e.Root, "other")
 	if err := os.MkdirAll(other, 0o755); err != nil {
@@ -231,9 +231,9 @@ func TestCoderRunsCommandCopyAndBackgroundJobOnSecondDevice(t *testing.T) {
 	t.Setenv("AXON_BROWSER", "0")
 	t.Setenv("AXON_BROTHER", "0")
 
-	oldWait := devicetools.ExecWait
-	devicetools.ExecWait = 150 * time.Millisecond
-	t.Cleanup(func() { devicetools.ExecWait = oldWait })
+	// The tools are a program of their own.
+	t.Setenv("AXON_TEST_PIDS", t.TempDir())
+	t.Setenv("AXON_TEST_EXEC_WAIT", "150ms")
 
 	model := &scriptedModel{
 		t: t,

@@ -51,8 +51,6 @@ type Daemon struct {
 	MountDir string // where other machines' shares are mounted; default ~/axon-share
 	// Desktop says someone could be sitting at this machine.
 	Desktop bool
-	// VoiceDir overrides where local Axon agent presence/inbox files live.
-	VoiceDir string
 	// PIDAlive, if set, drops cards of agents that ended without saying so.
 	PIDAlive func(int) bool
 	// Control exposes the native stateful /v1/acp control plane
@@ -200,7 +198,7 @@ func (d *Daemon) Handler() http.Handler {
 	mux.HandleFunc("POST /mirror/manifest", d.auth(d.carry(d.handleMirrorManifest)))
 	mux.HandleFunc("POST /mirror/in", d.auth(d.carry(d.handleMirrorIn)))
 	mux.HandleFunc("POST /mirror/out", d.auth(d.carry(d.handleMirrorOut)))
-	mux.HandleFunc("POST "+client.MayPath, d.auth(d.handleMayUse))
+	mux.HandleFunc("POST "+home.MayPath, d.auth(d.handleMayUse))
 	mux.HandleFunc("GET "+home.MachinesPath, d.auth(d.handleMachines))
 	mux.HandleFunc("/clickhouse/", d.auth(d.handleDatabase))
 	mux.HandleFunc("GET "+home.AgentsPath, d.auth(d.carry(d.handleAgentsList)))
@@ -583,7 +581,7 @@ func Serve(ctx context.Context, d *Daemon, listen string) error {
 	if err := os.Setenv("AXON_ENV_LISTEN", ln.Addr().String()); err != nil {
 		return err
 	}
-	if err := os.Setenv(client.RulesEnv, "daemon"); err != nil {
+	if err := os.Setenv(home.RulesEnv, "daemon"); err != nil {
 		return err
 	}
 	if d.StateStore != nil {

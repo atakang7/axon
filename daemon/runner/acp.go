@@ -158,7 +158,7 @@ func (d *ACPDriver) Open(ctx context.Context, spec home.SpawnSpec, sessionID str
 	} else if strings.HasPrefix(resumeID, "worker-") {
 		resumeID = ""
 	}
-	opened, err := agent.Open(ctx, acp.Open{SessionID: resumeID, Cwd: cwd, Meta: meta})
+	opened, err := agent.Open(ctx, acp.Open{SessionID: resumeID, Cwd: cwd, Meta: meta, MCPServers: d.tools(cwd)})
 	if err != nil {
 		agent.Hangup()
 		return nil, fmt.Errorf("%s: open session: %w", d.RunnerKind, err)
@@ -174,6 +174,16 @@ func (d *ACPDriver) Open(ctx context.Context, spec home.SpawnSpec, sessionID str
 		_ = agent.Set(ctx, h.sessionID, "model", spec.Model)
 	}
 	return h, nil
+}
+
+// tools are what an agent of another make gets from Axon: the ones for your
+// other machines. An axon agent starts them itself, when its axon.yaml says so.
+func (d *ACPDriver) tools(cwd string) []acp.MCPServer {
+	exe, err := home.Program()
+	if d.own || err != nil {
+		return nil
+	}
+	return []acp.MCPServer{{Name: "axon-devices", Command: exe, Args: []string{"tools", "-agent", d.RunnerKind, "-dir", cwd}, Env: []acp.EnvVar{}}}
 }
 
 // askFirst takes an agent that would work without asking, as its own settings

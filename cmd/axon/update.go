@@ -146,7 +146,7 @@ func installReleases(ctx context.Context, notice func(string)) {
 // supervisor, which may be an older axon that does not.
 func takeReleases() {
 	if os.Getenv("AXON_NO_AUTO_UPDATE") == "1" || version == "dev" ||
-		(len(os.Args) > 1 && os.Args[1] == "env" && !isDaemonChild()) {
+		(len(os.Args) > 1 && (os.Args[1] == "tools" || os.Args[1] == "env" && !isDaemonChild())) {
 		return
 	}
 	go installReleases(context.Background(), func(line string) { log.Print(line) })

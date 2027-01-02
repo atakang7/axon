@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/atakang7/axon/v2/acp/home"
 	"github.com/atakang7/axon/v2/acp/key"
 	"github.com/atakang7/axon/v2/coder/host/hosttest"
 	"github.com/atakang7/axon/v2/daemon/client"
@@ -29,7 +30,7 @@ func (p *axonEnvProcess) letIn(t *testing.T) {
 func (p *axonEnvProcess) callAs(t *testing.T, kind, name, job, path, body string) (int, string) {
 	t.Helper()
 	req, _ := http.NewRequest("POST", p.url+path, strings.NewReader(body))
-	req.Header.Set(client.JobHeader, job)
+	req.Header.Set(home.JobHeader, job)
 	res, err := client.As(kind, name).Client(20 * time.Second).Do(req)
 	if err != nil {
 		t.Error(err)

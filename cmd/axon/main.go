@@ -59,7 +59,7 @@ var (
 
 const commandList = `axon            start in this folder
 axon <command>  allow, context, costmap, env, help, hub, key, log, memory, mobile,
-                sessions-put, sink-put, stats, timemap, update, version,
+                sessions-put, sink-put, stats, timemap, tools, update, version,
                 voice, who, window, world`
 
 // commands are the words axon answers to besides starting an agent.
@@ -77,6 +77,7 @@ var commands = map[string]func(args []string) error{
 	"sessions-put": host.RunSessionsPut,
 	"stats":        statsCmd,
 	"timemap":      timemapCmd,
+	"tools":        func(args []string) error { return envcli.Tools(args, version) },
 	"update":       updateCmd,
 	"agent":        agentCmd,
 	"voice":        voiceCmd,
@@ -182,29 +183,26 @@ func envCmd(args []string) error {
 		Redact:          axon.Redactor(),
 		Desktop:         pchelper.HasDesktop(),
 		Helper:          helper,
-		StateStore: func() *state.ClickHouseStore {
-			settings, err := axon.Load()
-			if err != nil {
-				return nil
-			}
-			if db, ok := records.FindClickHouse(settings.Records.NewSink()); ok {
-				return &state.ClickHouseStore{DB: db}
-			}
-			return nil
-		},
+		StateStore:      stateStore,
 	})
+}
+
+// stateStore is the database that remembers what every agent does, if any.
+func stateStore() *state.ClickHouseStore {
+	settings, err := axon.Load()
+	if err != nil {
+		return nil
+	}
+	if db, ok := records.FindClickHouse(settings.Records.NewSink()); ok {
+		return &state.ClickHouseStore{DB: db}
+	}
+	return nil
 }
 
 // logCmd shows why the daemon or Voice was unwell.
 func logCmd([]string) error { return proglog.Show(os.Stdout) }
 
-func whoCmd([]string) error {
-	settings, err := axon.Load()
-	if err != nil {
-		return err
-	}
-	return host.RunWho(settings)
-}
+func whoCmd([]string) error { return envcli.Who(stateStore) }
 
 // agents are the ones axon can start besides Coder; each speaks ACP on its
 // input and output.

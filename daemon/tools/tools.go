@@ -1,5 +1,5 @@
 // Package tools is the tools an agent uses on your other devices, through the
-// daemon that runs there.
+// daemon that runs there. Any agent that speaks MCP can use them: see Serve.
 package tools
 
 import (
@@ -12,8 +12,15 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/daemon/client"
-	axon "github.com/atakang7/axon/v2/runtime"
 )
+
+// Tool is one of them.
+type Tool struct {
+	Name        string                                                          `json:"name"`
+	Description string                                                          `json:"description"`
+	Schema      map[string]any                                                  `json:"inputSchema"`
+	Fn          func(ctx context.Context, args json.RawMessage) (string, error) `json:"-"`
+}
 
 // ExecWait is how long env_exec waits before a command becomes a background job.
 var ExecWait = 15 * time.Second
@@ -24,13 +31,13 @@ const failCap = 3
 
 // Tools builds the agent's handles on remote machines, guarded by a shared
 // consecutive-failure circuit breaker. Returns nil when e is nil.
-func Tools(e *client.Envs) []axon.Tool {
+func Tools(e *client.Envs) []Tool {
 	if e == nil {
 		return nil
 	}
 	jobs := &envJobs{envs: e}
 	var fails atomic.Int32
-	raw := []axon.Tool{
+	raw := []Tool{
 		{
 			Name:        "env_list",
 			Description: "env_list() → other machines' daemons: name, OS, tools, command folder, shared mount",
@@ -202,8 +209,8 @@ func (j *envJobs) forget(id string) {
 	j.mu.Unlock()
 }
 
-func (j *envJobs) execTool() axon.Tool {
-	return axon.Tool{
+func (j *envJobs) execTool() Tool {
+	return Tool{
 		Name:        "env_exec",
 		Description: "env_exec(env, command) → runs on that machine in this same project (shared: no copying needed) → output (or job id)",
 		Schema: map[string]any{
@@ -234,8 +241,8 @@ func (j *envJobs) execTool() axon.Tool {
 	}
 }
 
-func (j *envJobs) outputTool() axon.Tool {
-	return axon.Tool{
+func (j *envJobs) outputTool() Tool {
+	return Tool{
 		Name:        "env_output",
 		Description: "env_output(job, stop?) → output",
 		Schema: map[string]any{

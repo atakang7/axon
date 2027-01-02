@@ -51,6 +51,7 @@ type MCPServer struct {
 	Args       []string
 	Env        []string // Optional KEY=VALUE environment variables
 	IsolateEnv bool     // Strip API keys, tokens and secrets from subprocess environment
+	Beside     bool     // Runs beside the agent's sandbox, not in it: a program that keeps to the walls itself
 }
 
 // mcpClient manages a single MCP subprocess and its JSON-RPC lifecycle.
@@ -128,8 +129,10 @@ func spawnMCP(r CommandRunner, cfg MCPServer) (*mcpClient, error) {
 	}
 	stderr := newBoundedBuffer(8 << 10)
 	cmd.Stderr = stderr
-	if err := enclose(r, cmd); err != nil {
-		return nil, err
+	if !cfg.Beside {
+		if err := enclose(r, cmd); err != nil {
+			return nil, err
+		}
 	}
 	group, err := startManagedProcess(cmd)
 	if err != nil {
@@ -335,6 +338,7 @@ func (m *mcpClient) callCtx(ctx context.Context, method string, params any) (jso
 		return nil, fmt.Errorf("mcp server %q exited before responding to %s", m.name, method)
 	case <-ctx.Done():
 		m.forget(id)
+		_ = m.notify("notifications/cancelled", map[string]any{"requestId": id})
 		return nil, fmt.Errorf("mcp %s cancelled: %w", method, ctx.Err())
 	}
 

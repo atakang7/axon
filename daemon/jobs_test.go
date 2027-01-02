@@ -12,10 +12,9 @@ import (
 
 	"github.com/atakang7/axon/v2/daemon/client"
 	devicetools "github.com/atakang7/axon/v2/daemon/tools"
-	axon "github.com/atakang7/axon/v2/runtime"
 )
 
-func envTool(t *testing.T, tools []axon.Tool, name string) axon.Tool {
+func envTool(t *testing.T, tools []devicetools.Tool, name string) devicetools.Tool {
 	t.Helper()
 	for _, tool := range tools {
 		if tool.Name == name {
@@ -23,7 +22,7 @@ func envTool(t *testing.T, tools []axon.Tool, name string) axon.Tool {
 		}
 	}
 	t.Fatalf("missing tool %q", name)
-	return axon.Tool{}
+	return devicetools.Tool{}
 }
 
 // A slow remote command hands back a job instead of blocking the agent, and
@@ -37,7 +36,7 @@ func TestEnvExecSlowCommandBecomesAJob(t *testing.T) {
 	devicetools.ExecWait = 50 * time.Millisecond
 	defer func() { devicetools.ExecWait = old }()
 
-	call := func(tool axon.Tool, args map[string]any) string {
+	call := func(tool devicetools.Tool, args map[string]any) string {
 		raw, _ := json.Marshal(args)
 		out, err := tool.Fn(context.Background(), raw)
 		if err != nil {

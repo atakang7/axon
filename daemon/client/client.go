@@ -55,17 +55,6 @@ const CheckInHeader = "X-Axon-Env-Port"
 // through one of its own addresses does not list itself.
 const CheckInNameHeader = "X-Axon-Env-Name"
 
-// JobHeader names the job a call belongs to, so a yes for one job does not ask
-// again at its every step, and counts for no other job.
-const JobHeader = "X-Axon-Job"
-
-// MayPath is where an agent asks its daemon before it uses a tool. The answer is
-// 204 for yes, and 403 with the reason for no.
-const MayPath = "/v1/may"
-
-// RulesEnv is set for the agents a daemon starts: they ask it first.
-const RulesEnv = "AXON_RULES"
-
 // Machine is one entry of that list.
 type Machine struct {
 	Status
@@ -127,7 +116,7 @@ type jobRoad struct {
 
 func (j jobRoad) RoundTrip(r *http.Request) (*http.Response, error) {
 	r = r.Clone(r.Context())
-	r.Header.Set(JobHeader, j.job)
+	r.Header.Set(home.JobHeader, j.job)
 	if j.via != "" && r.URL.Host != j.via {
 		r.Header.Set(home.MachineHeader, r.URL.Host)
 		r.URL.Host, r.Host = j.via, j.via

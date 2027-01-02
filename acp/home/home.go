@@ -44,7 +44,11 @@ const (
 	MembersPath   = "/v1/hub/members"
 	JoinPath      = "/v1/hub/join"
 	StatePath     = "/v1/state/report"
-	LinePath      = "/v1/window" // a line to one agent, which then speaks ACP
+	StateNowPath  = "/v1/state"
+	RegisterPath  = "/agents/register"
+	MayPath       = "/v1/may"      // an agent asks here before it uses a tool: 204 is yes, 403 is no with the reason
+	RecordsPath   = "/clickhouse/" // where an agent keeps its records
+	LinePath      = "/v1/window"   // a line to one agent, which then speaks ACP
 )
 
 // LineProtocol is what a connection to LinePath is upgraded to.
@@ -53,6 +57,22 @@ const LineProtocol = "axon-acp"
 // MachineHeader names the machine a call is for, by address or name, when it is
 // not the one that gets it.
 const MachineHeader = "X-Axon-Machine"
+
+// JobHeader names the job a call belongs to, so a yes for one job does not ask
+// again at its every step, and counts for no other job.
+const JobHeader = "X-Axon-Job"
+
+// RulesEnv is "daemon" for the agents a daemon starts: they ask it first.
+const RulesEnv = "AXON_RULES"
+
+// Use is one tool an agent is about to use, as it says so at MayPath.
+type Use struct {
+	Kind  string          `json:"kind"`
+	Title string          `json:"title"`
+	Input json.RawMessage `json:"input,omitempty"`
+	Paths []string        `json:"paths,omitempty"`
+	Cwd   string          `json:"cwd,omitempty"`
+}
 
 // MethodAnswered tells every app that a question is settled.
 const MethodAnswered = "_axon/answered"
@@ -99,6 +119,14 @@ func MachineName() string {
 	return strings.ToLower(host)
 }
 
+// Program is the axon command of this machine: AXON_PROGRAM, or this program.
+func Program() (string, error) {
+	if exe := strings.TrimSpace(os.Getenv("AXON_PROGRAM")); exe != "" {
+		return exe, nil
+	}
+	return os.Executable()
+}
+
 // Home is one app's way to this machine's daemon.
 type Home struct {
 	URL  string
@@ -108,17 +136,26 @@ type Home struct {
 }
 
 // Open is the way in for the app called app.
-func Open(app string) (*Home, error) {
+func Open(app string) (*Home, error) { return open(key.App, app) }
+
+// OpenAgent is the way in for the agent called name.
+func OpenAgent(name string) (*Home, error) { return open(key.Agent, name) }
+
+func open(kind, name string) (*Home, error) {
 	machine, err := key.LoadOrCreate(key.Dir(), MachineName())
 	if err != nil {
 		return nil, err
 	}
-	return At(Addr(), machine, app)
+	return at(Addr(), machine, kind, name)
 }
 
 // At is Open for a daemon at addr, with the key of its machine.
 func At(addr string, machine *key.Identity, app string) (*Home, error) {
-	as, err := machine.As(key.App, app)
+	return at(addr, machine, key.App, app)
+}
+
+func at(addr string, machine *key.Identity, kind, name string) (*Home, error) {
+	as, err := machine.As(kind, name)
 	if err != nil {
 		return nil, err
 	}
@@ -152,6 +189,7 @@ type Machine struct {
 	Arch    string   `json:"arch"`
 	Has     []string `json:"has,omitempty"`    // tools found there: git, go, node…
 	Folder  string   `json:"folder,omitempty"` // the folder it offers
+	Mount   string   `json:"mount,omitempty"`  // where it sees this machine's shared workspace
 	Addr    string   `json:"addr,omitempty"`
 	Waiting bool     `json:"waiting,omitempty"`
 	Trusted bool     `json:"trusted"`

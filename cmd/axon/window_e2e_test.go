@@ -13,10 +13,10 @@ import (
 	"github.com/atakang7/axon/v2/acp"
 	"github.com/atakang7/axon/v2/acp/home"
 	"github.com/atakang7/axon/v2/acp/key"
+	"github.com/atakang7/axon/v2/agents/voice/tools"
 	"github.com/atakang7/axon/v2/coder/host/hosttest"
 	envcli "github.com/atakang7/axon/v2/daemon/cli"
 	"github.com/atakang7/axon/v2/daemon/client"
-	"github.com/atakang7/axon/v2/agents/voice/tools"
 )
 
 // windowHere opens a window on this machine's daemon; heard is all it was told.

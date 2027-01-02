@@ -12,6 +12,7 @@ import (
 	"github.com/atakang7/axon/v2/coder/host"
 	"github.com/atakang7/axon/v2/coder/host/hosttest"
 	envcli "github.com/atakang7/axon/v2/daemon/cli"
+	devicetools "github.com/atakang7/axon/v2/daemon/tools"
 	"github.com/atakang7/axon/v2/plug/clickhouse"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
@@ -51,6 +52,9 @@ func TestMain(m *testing.M) {
 		clickhouse.Delay = 100 * time.Millisecond
 		if d, err := time.ParseDuration(os.Getenv("AXON_TEST_COPY_DELAY")); err == nil {
 			clickhouse.Delay = d
+		}
+		if d, err := time.ParseDuration(os.Getenv("AXON_TEST_EXEC_WAIT")); err == nil {
+			devicetools.ExecWait = d
 		}
 		main()
 		os.Exit(0)

@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/atakang7/axon/v2/acp/home"
 	"github.com/atakang7/axon/v2/acp/key"
-	"github.com/atakang7/axon/v2/daemon/client"
 	"github.com/atakang7/axon/v2/daemon/node"
 )
 
@@ -37,7 +37,7 @@ func (d *Daemon) handlePCHelper(w http.ResponseWriter, r *http.Request) {
 	who := caller(r.Context())
 	if what, looks := d.Helper.Plan(in.Tool, in.Args); !looks && !owner(who) {
 		helper := node.PeerIdentity{Kind: key.Agent, Subject: "pc-helper", Machine: d.Name, Local: true}
-		job := strings.TrimSpace(r.Header.Get(client.JobHeader))
+		job := strings.TrimSpace(r.Header.Get(home.JobHeader))
 		if err := d.decide(r.Context(), helper, job, canExec, outside, what+", for "+d.nameOf(who)+","); err != nil {
 			http.Error(w, err.Error(), http.StatusForbidden)
 			return

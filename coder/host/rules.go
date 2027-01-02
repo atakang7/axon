@@ -16,10 +16,6 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/acp/home"
-	"github.com/atakang7/axon/v2/acp/key"
-	"github.com/atakang7/axon/v2/daemon/client"
-	"github.com/atakang7/axon/v2/daemon/policy"
-	"github.com/atakang7/axon/v2/daemon/trust"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
 
@@ -39,24 +35,28 @@ const daemonBack = 30 * time.Second
 // askTheDaemon has the daemon that started this agent look up every tool call
 // in the machine's rules. It is nil for an agent run by hand.
 func askTheDaemon(agent, wd string) func(context.Context, axon.ToolCall) error {
-	if os.Getenv(client.RulesEnv) != "daemon" {
+	if os.Getenv(home.RulesEnv) != "daemon" {
 		return nil
 	}
-	road := sync.OnceValue(func() *http.Client { return client.As(key.Agent, agent).Client(0) })
+	road := sync.OnceValues(func() (*home.Home, error) { return home.OpenAgent(agent) })
 	job := rand.Text()
 	return func(ctx context.Context, tc axon.ToolCall) error {
-		body, err := json.Marshal(policy.Call{Kind: ToolKind(tc.Function.Name), Title: tc.Function.Name, Input: json.RawMessage(tc.Function.Arguments), Cwd: wd})
+		body, err := json.Marshal(home.Use{Kind: ToolKind(tc.Function.Name), Title: tc.Function.Name, Input: json.RawMessage(tc.Function.Arguments), Cwd: wd})
+		if err != nil {
+			return err
+		}
+		daemon, err := road()
 		if err != nil {
 			return err
 		}
 		var resp *http.Response
 		for gaveUp := time.Now().Add(daemonBack); ; {
-			req, err := http.NewRequestWithContext(ctx, http.MethodPost, trust.URL(home.Addr())+client.MayPath, bytes.NewReader(body))
+			req, err := http.NewRequestWithContext(ctx, http.MethodPost, daemon.URL+home.MayPath, bytes.NewReader(body))
 			if err != nil {
 				return err
 			}
-			req.Header.Set(client.JobHeader, job)
-			if resp, err = road().Do(req); err == nil {
+			req.Header.Set(home.JobHeader, job)
+			if resp, err = daemon.HTTP.Do(req); err == nil {
 				break
 			}
 			if ctx.Err() != nil || time.Now().After(gaveUp) {

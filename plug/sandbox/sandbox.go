@@ -10,24 +10,19 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/atakang7/axon/v2/acp/walls"
 )
 
-// ErrOutsideRoom is returned when a tool attempts to touch a path outside the
-// room's allowed folders.
-var ErrOutsideRoom = errors.New("sandbox: path is outside the allowed room")
-
-// ErrReadOnly is returned when a tool attempts to write inside a read-only folder.
-var ErrReadOnly = errors.New("sandbox: folder is read-only")
-
-// ErrLocked is returned when a tool attempts to change a file that decides what
-// the agent may do.
-var ErrLocked = errors.New("sandbox: only the user changes this file")
+// Why the room refuses a path.
+var (
+	ErrOutsideRoom = walls.ErrOutside
+	ErrReadOnly    = walls.ErrReadOnly
+	ErrLocked      = walls.ErrLocked
+)
 
 // FolderGrant is one directory mounted into the room.
-type FolderGrant struct {
-	Path  string
-	Write bool
-}
+type FolderGrant = walls.Folder
 
 // Config configures one sandbox room.
 type Config struct {
@@ -108,14 +103,14 @@ func (r *Room) lock(path string) {
 	if err != nil {
 		return
 	}
-	abs = resolveRealPath(abs)
+	abs = walls.Real(abs)
 	for _, l := range r.locked {
 		if l == abs {
 			return
 		}
 	}
 	for _, g := range r.folders {
-		if g.Write && abs != g.Path && withinDir(abs, g.Path) {
+		if g.Write && abs != g.Path && walls.Within(abs, g.Path) {
 			r.locked = append(r.locked, abs)
 			return
 		}
@@ -127,12 +122,12 @@ func (r *Room) lock(path string) {
 func (r *Room) above(locked string) []string {
 	top := locked
 	for _, g := range r.folders {
-		if g.Write && withinDir(locked, g.Path) && len(g.Path) < len(top) {
+		if g.Write && walls.Within(locked, g.Path) && len(g.Path) < len(top) {
 			top = g.Path
 		}
 	}
 	var dirs []string
-	for d := filepath.Dir(locked); withinDir(d, top); d = filepath.Dir(d) {
+	for d := filepath.Dir(locked); walls.Within(d, top); d = filepath.Dir(d) {
 		dirs = append([]string{d}, dirs...)
 		if d == top {
 			break
@@ -196,7 +191,7 @@ func (r *Room) Enclose(cmd *exec.Cmd) error {
 	}
 	// The room knows its folders by their real names. Windows cannot look up a
 	// short one (RUNNER~1) from inside.
-	cmd.Dir = resolveRealPath(cmd.Dir)
+	cmd.Dir = walls.Real(cmd.Dir)
 	cmd.Env = r.cleanEnv(cmd.Env)
 	return r.encloseOS(cmd)
 }
@@ -240,80 +235,13 @@ func (r *Room) cleanEnv(env []string) []string {
 // AllowPath checks whether path is inside one of the room's allowed folders
 // (with write permission if write is true). File tools call this so they see
 // the exact same room as the shell.
-func (r *Room) AllowPath(path string, write bool) error {
+func (r *Room) AllowPath(path string, write bool) error { return r.Walls().Allow(path, write) }
+
+// Walls are the room's walls, for a program that keeps to them outside it. They
+// are nil when the room has none.
+func (r *Room) Walls() *walls.Walls {
 	if r == nil || r.cfg.Outside {
 		return nil
 	}
-	abs, err := filepath.Abs(path)
-	if err != nil {
-		return fmt.Errorf("%w: %s", ErrOutsideRoom, path)
-	}
-	abs = filepath.Clean(abs)
-	abs = resolveRealPath(abs)
-	if write {
-		for _, l := range r.locked {
-			if withinDir(abs, l) && !r.opened(abs, l) {
-				return fmt.Errorf("%w: %s", ErrLocked, path)
-			}
-		}
-	}
-	var matchedRead bool
-	for _, g := range r.folders {
-		if withinDir(abs, g.Path) {
-			if !write || g.Write {
-				return nil
-			}
-			matchedRead = true
-		}
-	}
-	if matchedRead {
-		return fmt.Errorf("%w: %s", ErrReadOnly, path)
-	}
-	return fmt.Errorf("%w: %s", ErrOutsideRoom, path)
-}
-
-// opened says whether a writable folder of its own inside locked holds path.
-func (r *Room) opened(path, locked string) bool {
-	for _, g := range r.folders {
-		if g.Write && withinDir(path, g.Path) && withinDir(g.Path, locked) {
-			return true
-		}
-	}
-	return false
-}
-
-func resolveRealPath(p string) string {
-	if real, err := filepath.EvalSymlinks(p); err == nil {
-		return filepath.Clean(real)
-	}
-	// Walk up until we find an existing ancestor so symlinks anywhere in the
-	// prefix cannot be bypassed by appending nonexistent subdirectories.
-	var tail []string
-	cur := p
-	for {
-		parent := filepath.Dir(cur)
-		if parent == cur {
-			return filepath.Clean(p)
-		}
-		tail = append(tail, filepath.Base(cur))
-		cur = parent
-		if real, err := filepath.EvalSymlinks(cur); err == nil {
-			res := filepath.Clean(real)
-			for i := len(tail) - 1; i >= 0; i-- {
-				res = filepath.Join(res, tail[i])
-			}
-			return filepath.Clean(res)
-		}
-	}
-}
-
-func withinDir(target, root string) bool {
-	rel, err := filepath.Rel(root, target)
-	if err != nil {
-		return false
-	}
-	if rel == "." {
-		return true
-	}
-	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+	return &walls.Walls{Folders: r.folders, Locked: r.locked}
 }

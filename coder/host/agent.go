@@ -11,18 +11,23 @@ import (
 	"strings"
 	"time"
 
-	"github.com/atakang7/axon/v2/acp/key"
+	"github.com/atakang7/axon/v2/acp/home"
+	"github.com/atakang7/axon/v2/acp/walls"
 	"github.com/atakang7/axon/v2/coder/browser"
 	"github.com/atakang7/axon/v2/coder/config"
-	"github.com/atakang7/axon/v2/daemon/client"
-	"github.com/atakang7/axon/v2/daemon/presence"
-	devicetools "github.com/atakang7/axon/v2/daemon/tools"
+	"github.com/atakang7/axon/v2/coder/presence"
 	"github.com/atakang7/axon/v2/plug/sandbox"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
 
 // Announce makes one agent visible to the user's other machines.
-var Announce = func(name string) func(axon.Activity) { return presence.Announce(client.As(key.Agent, name)) }
+var Announce = func(name string) func(axon.Activity) {
+	daemon, err := home.OpenAgent(name)
+	if err != nil {
+		return nil // without a key nobody hears it
+	}
+	return presence.Announce(daemon)
+}
 
 // NewAgent constructs the runtime from the resolved manifest. Every mode goes
 // through here so they cannot drift into configuring the agent differently.
@@ -39,7 +44,7 @@ func NewAgent(l Launch, onEvent func(context.Context, axon.Event), maxIterations
 	// Work on a shallow copy so prompt augmentation never mutates l.manifest.
 	mCopy := *m
 	var runner axon.CommandRunner
-	var allow func(path string, write bool) error
+	var bounds *walls.Walls
 	started := false
 	if mCopy.Sandbox != nil {
 		room, folder, err := openManifestSandbox(&mCopy, wd)
@@ -51,24 +56,29 @@ func NewAgent(l Launch, onEvent func(context.Context, axon.Event), maxIterations
 				_ = room.Close()
 			}
 		}()
-		runner, wd, allow = room, folder, room.AllowPath
+		runner, wd, bounds = room, folder, room.Walls()
 		if l.Cwd != "" {
 			l.Cwd = folder
 		}
 	}
-	var envs *client.Envs
+	here := devices{}
 	if mCopy.HasTool("devices") {
-		if envs = discoverEnvs(mCopy.Name, wd); envs != nil {
-			envs.Allow = allow
-		}
+		here = findDevices(mCopy.Name)
 	}
-	mCopy.Instructions = mCopy.Instructions + whereHint(wd, envs, &mCopy)
+	mCopy.Instructions = mCopy.Instructions + whereHint(wd, here, &mCopy)
 
 	var servers []axon.MCPServer
 	if isCoder {
 		var hints string
 		servers, hints = toolServers(l.Cfg.MCPServers, mCopy.HasTool("brother"), mCopy.HasTool("judge"))
 		mCopy.Instructions += hints
+	}
+	if here.daemon {
+		server, err := deviceServer(mCopy.Name, wd, bounds)
+		if err != nil {
+			return nil, err
+		}
+		servers = append(servers, server)
 	}
 
 	agent, err := axon.NewFromManifest(&mCopy, axon.ManifestOptions{
@@ -77,7 +87,7 @@ func NewAgent(l Launch, onEvent func(context.Context, axon.Event), maxIterations
 		Approve:       askTheDaemon(mCopy.Name, wd),
 		Runner:        runner,
 		ResultNote:    modeResultNote,
-		ToolBundles:   map[string][]axon.Tool{"devices": devicetools.Tools(envs)},
+		ToolBundles:   map[string][]axon.Tool{"devices": nil}, // they come over MCP, see deviceServer
 		MCPServers:    servers,
 		OnEvent:       onEvent,
 		OnActivity:    l.watched(Announce(mCopy.Name)),
@@ -235,14 +245,6 @@ func openManifestSandbox(m *axon.Manifest, wd string) (*sandbox.Room, string, er
 	return room, wd, err
 }
 
-// discoverEnvs finds the daemons this agent can reach from wd, returning nil
-// when none answer (or AXON_ENVS=off).
-func discoverEnvs(agent, wd string) *client.Envs {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	return client.Find(ctx, client.As(key.Agent, agent), wd)
-}
-
 // toolServers are the MCP servers an agent gets — the configured ones, plus
 // browser and brother when they are on and not configured by hand — and what
 // its prompt has to say about them. brother and judge say whether the agent's
@@ -304,7 +306,7 @@ func MentorEnabled(prefs ModelPrefs) bool { return browser.MentorEnabled(prefs.M
 // whereHint tells the model where each enabled tool runs. It only mentions
 // capabilities the agent's manifest actually allows (e.g. removing `shell`
 // removes every mention of bash and Shell).
-func whereHint(wd string, envs *client.Envs, m *axon.Manifest) string {
+func whereHint(wd string, here devices, m *axon.Manifest) string {
 	hasShell := m == nil || m.HasTool("shell") || m.HasTool("bash")
 	hasFiles := m == nil || m.HasTool("read") || m.HasTool("read_file") || m.HasTool("edit") ||
 		m.HasTool("write") || m.HasTool("write_file") || m.HasTool("grep") || m.HasTool("glob")
@@ -320,17 +322,9 @@ func whereHint(wd string, envs *client.Envs, m *axon.Manifest) string {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 600*time.Millisecond)
 	defer cancel()
-	var self client.Status
-	var others []client.Status
-	if hasDevices && envs != nil {
-		if st, ok := envs.Self(ctx); ok {
-			self, host = st, st.Name
-		}
-		for _, st := range envs.Discover(ctx) {
-			if st.Name != self.Name {
-				others = append(others, st)
-			}
-		}
+	var others []home.Machine
+	if hasDevices && len(here.machines) > 0 {
+		host, others = here.machines[0].Name, here.machines[1:]
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "\n\nWhere things run:\n- You are on %s (%s). Your folder is %s.", host, runtime.GOOS, wd)

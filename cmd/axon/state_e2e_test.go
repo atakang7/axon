@@ -17,8 +17,8 @@ import (
 
 	"github.com/atakang7/axon/v2/acp"
 	"github.com/atakang7/axon/v2/acp/home"
+	"github.com/atakang7/axon/v2/coder/presence"
 	"github.com/atakang7/axon/v2/daemon"
-	"github.com/atakang7/axon/v2/daemon/presence"
 	"github.com/atakang7/axon/v2/daemon/relay"
 	"github.com/atakang7/axon/v2/daemon/state"
 	"github.com/atakang7/axon/v2/daemon/trust"
@@ -237,7 +237,7 @@ func TestStateE2E_LiveLifecycle(t *testing.T) {
 		Model:        &e2eScriptModel{replies: []axon.Msg{{Role: "assistant", ToolCalls: []axon.ToolCall{tc}}, {Role: "assistant", Content: "finished"}}},
 		SystemPrompt: "test",
 		Cwd:          t.TempDir(),
-		OnActivity:   presence.Announce(keysA),
+		OnActivity:   presence.Announce(&home.Home{URL: srvA.URL, HTTP: cliA}),
 		Tools: []axon.Tool{{
 			Name:   "slow_tool",
 			Schema: map[string]any{"type": "object"},
@@ -338,7 +338,7 @@ func TestStateE2E_LiveLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	pid := sleeper.Process.Pid
-	presence.Report(ctx, srvA.URL, cliA, state.Row{
+	report(srvA.URL, cliA, state.Row{
 		AgentID:   "machine-a:victim",
 		Machine:   "machine-a",
 		AgentName: "victim",
@@ -415,7 +415,7 @@ func TestStateE2E_LiveLifecycle(t *testing.T) {
 	fc.down.Store(true)
 	t0 := time.Now()
 	for _, step := range []string{"model", "read_file", "edit", "bash"} {
-		presence.Report(ctx, srvA.URL, cliA, state.Row{
+		report(srvA.URL, cliA, state.Row{
 			AgentID:   "machine-a:outage",
 			Machine:   "machine-a",
 			AgentName: "outage-agent",
@@ -450,7 +450,7 @@ func TestStateE2E_LiveLifecycle(t *testing.T) {
 		{state.Working, "think"},
 		{state.Idle, ""},
 	} {
-		presence.Report(ctx, srvA.URL, cliA, state.Row{
+		report(srvA.URL, cliA, state.Row{
 			AgentID:   "machine-a:voice:99",
 			Machine:   "machine-a",
 			AgentName: "voice",
@@ -468,5 +468,16 @@ func TestStateE2E_LiveLifecycle(t *testing.T) {
 	}
 	if !sawVoiceIdle {
 		t.Fatalf("Voice state transitions missing: %+v", queryState(srvA.URL, cliA))
+	}
+}
+
+// report tells a daemon what the program pid is doing.
+func report(daemonURL string, caller *http.Client, row state.Row, pid int) {
+	body, _ := json.Marshal(struct {
+		state.Row
+		PID int `json:"pid,omitempty"`
+	}{row, pid})
+	if resp, err := caller.Post(daemonURL+home.StatePath, "application/json", bytes.NewReader(body)); err == nil {
+		resp.Body.Close()
 	}
 }

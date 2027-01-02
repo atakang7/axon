@@ -17,22 +17,9 @@ import (
 	"github.com/atakang7/axon/v2/acp/key"
 	"github.com/atakang7/axon/v2/daemon/roster"
 	"github.com/atakang7/axon/v2/daemon/state"
-	"github.com/atakang7/axon/v2/internal/datadir"
 )
 
 const agentTelemetryTTL = 60 * time.Second
-
-func (d *Daemon) voiceStore() *roster.LocalStore {
-	dir := d.VoiceDir
-	if dir == "" {
-		dir = datadir.Voice()
-	}
-	return &roster.LocalStore{
-		Dir:      dir,
-		Machine:  d.Name,
-		PIDAlive: d.PIDAlive,
-	}
-}
 
 // own refuses a caller from another machine: agents tell only the daemon of
 // the machine they are on, and the others ask that one.
@@ -199,16 +186,7 @@ func (d *Daemon) mergedAgents(r *http.Request) []home.Card {
 	now := time.Now()
 	merged := map[string]home.Card{}
 
-	// 1. File-backed local cards (fallback when agent started without daemon).
-	if cards, err := d.voiceStore().List(r.Context()); err == nil {
-		for _, c := range cards {
-			if c.ID != "" {
-				merged[c.ID] = c
-			}
-		}
-	}
-
-	// 2. Live telemetry registered directly with this daemon (authoritative).
+	// What agents told this daemon.
 	d.mu.Lock()
 	for id, c := range d.agents {
 		if now.Sub(c.UpdatedAt) > agentTelemetryTTL {
@@ -219,7 +197,7 @@ func (d *Daemon) mergedAgents(r *http.Request) []home.Card {
 	}
 	d.mu.Unlock()
 
-	// 3. Agents that wait for their first message have said nothing yet.
+	// Agents that wait for their first message have said nothing yet.
 	known := map[int]bool{}
 	for _, c := range merged {
 		known[c.PID] = true
@@ -259,7 +237,10 @@ func (d *Daemon) handleAgentCmd(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "need agent id", http.StatusBadRequest)
 		return
 	}
-	var cmd roster.VoiceCommand
+	var cmd struct {
+		Text      string `json:"text"`
+		QueueMode string `json:"queue_mode"`
+	}
 	if err := json.NewDecoder(r.Body).Decode(&cmd); err != nil {
 		http.Error(w, "invalid command JSON", http.StatusBadRequest)
 		return
@@ -284,17 +265,6 @@ func (d *Daemon) handleAgentCmd(w http.ResponseWriter, r *http.Request) {
 	}
 	conn, err := net.DialTimeout("unix", sockPath, 3*time.Second)
 	if err != nil {
-		// Only fall back to legacy file-backed inbox if the daemon was
-		// explicitly configured with a custom VoiceDir (unit test harness).
-		if d.VoiceDir != "" {
-			reply, serr := d.voiceStore().Send(r.Context(), card, cmd)
-			if serr != nil {
-				http.Error(w, serr.Error(), http.StatusInternalServerError)
-				return
-			}
-			writeJSON(w, map[string]string{"status": "delivered", "agent": card.ID, "reply": reply})
-			return
-		}
 		http.Error(w, "agent unreachable on ACP door: "+err.Error(), http.StatusBadGateway)
 		return
 	}

@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/atakang7/axon/v2/acp/walls"
 )
 
 const seatbelt = "/usr/bin/sandbox-exec"
@@ -132,7 +134,7 @@ func (r *Room) bwrapArgs(dir string) []string {
 	}
 	for _, g := range r.folders { // writable again, where a folder inside a locked one is
 		for _, l := range r.locked {
-			if g.Write && withinDir(g.Path, l) {
+			if g.Write && walls.Within(g.Path, l) {
 				args = append(args, "--bind", g.Path, g.Path)
 			}
 		}
@@ -167,7 +169,7 @@ func (r *Room) seatbeltProfile() string {
 	}
 	for _, g := range r.folders {
 		for _, l := range r.locked {
-			if g.Write && withinDir(g.Path, l) {
+			if g.Write && walls.Within(g.Path, l) {
 				fmt.Fprintf(&b, "(allow file-write* (subpath %q))\n", g.Path)
 			}
 		}

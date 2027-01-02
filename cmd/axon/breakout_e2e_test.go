@@ -21,6 +21,7 @@ import (
 func TestAnAgentCannotGoAroundItsSandbox(t *testing.T) {
 	path := os.Getenv("PATH")
 	hosttest.New(t)
+	t.Setenv("AXON_TEST_PIDS", t.TempDir()) // the device tools are a program of their own
 	t.Setenv("PATH", path)
 	if runtime.GOOS == "linux" {
 		if _, err := os.Stat("/usr/bin/bwrap"); err != nil {
