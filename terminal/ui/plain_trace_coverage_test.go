@@ -5,14 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	axon "github.com/atakang7/axon/v2/runtime"
+	"github.com/atakang7/axon/v2/acp/view"
 )
 
 func TestPlainRendersEveryKind(t *testing.T) {
@@ -20,35 +18,35 @@ func TestPlainRendersEveryKind(t *testing.T) {
 	p := NewPlain(&out, &errOut)
 	ctx := context.Background()
 
-	emit := func(e axon.Event) { p.Emit(ctx, e) }
+	emit := func(e view.Event) { p.Emit(ctx, e) }
 
 	// Events missing their payload are ignored.
-	for _, k := range []axon.Kind{axon.KindSessionStart, axon.KindToolCall, axon.KindToolResult, axon.KindToolError, axon.KindPruneStart, axon.KindPruneEnd} {
-		emit(axon.Event{Kind: k})
+	for _, k := range []view.Kind{view.KindSessionStart, view.KindToolCall, view.KindToolResult, view.KindToolError, view.KindPruneStart, view.KindPruneEnd} {
+		emit(view.Event{Kind: k})
 	}
 	if errOut.Len() != 0 {
 		t.Fatalf("payload-less events printed %q", errOut.String())
 	}
 
-	emit(axon.Event{Kind: axon.KindSessionStart, Session: &axon.SessionInfo{Provider: "p", Model: "m"}})
-	emit(axon.Event{Kind: axon.KindSessionEnd})
-	emit(axon.Event{Kind: axon.KindUserInput, Text: "q"})
-	emit(axon.Event{Kind: axon.KindTurnStart, Turn: 1})
-	emit(axon.Event{Kind: axon.KindTurnEnd, Turn: 1})
-	emit(axon.Event{Kind: axon.KindAPICall, Turn: 1})
-	emit(axon.Event{Kind: axon.KindToolArgDelta, Tool: &axon.ToolEvent{ArgsDelta: "x"}})
-	emit(axon.Event{Kind: axon.KindToken, Text: ""})
-	emit(axon.Event{Kind: axon.KindToken, Text: "answer"})
+	emit(view.Event{Kind: view.KindSessionStart, Session: &view.SessionInfo{Provider: "p", Model: "m"}})
+	emit(view.Event{Kind: view.KindSessionEnd})
+	emit(view.Event{Kind: view.KindUserInput, Text: "q"})
+	emit(view.Event{Kind: view.KindTurnStart, Turn: 1})
+	emit(view.Event{Kind: view.KindTurnEnd, Turn: 1})
+	emit(view.Event{Kind: view.KindAPICall, Turn: 1})
+	emit(view.Event{Kind: view.KindToolArgDelta, Tool: &view.ToolEvent{ArgsDelta: "x"}})
+	emit(view.Event{Kind: view.KindToken, Text: ""})
+	emit(view.Event{Kind: view.KindToken, Text: "answer"})
 	// A tool without an ID is keyed by name and closed by name.
-	emit(axon.Event{Kind: axon.KindToolCall, Tool: &axon.ToolEvent{Name: "read", Args: json.RawMessage(`{"path":"f"}`)}})
-	emit(axon.Event{Kind: axon.KindToolResult, Tool: &axon.ToolEvent{Name: "read", Result: "ok"}})
-	emit(axon.Event{Kind: axon.KindToolResult, Tool: &axon.ToolEvent{ID: "nope", Name: "nope"}})
-	emit(axon.Event{Kind: axon.KindPruneStart, Prune: &axon.PruneInfo{Before: 1200}})
-	emit(axon.Event{Kind: axon.KindPruneEnd, Prune: &axon.PruneInfo{Before: 1200, After: 300, Rejected: []string{"b9"}}})
-	emit(axon.Event{Kind: axon.KindInfo, Text: "info"})
-	emit(axon.Event{Kind: axon.KindError, Err: errors.New("pruner: nope")})
-	emit(axon.Event{Kind: axon.KindError, Err: errors.New("bad"), Text: "ctx"})
-	emit(axon.Event{Kind: axon.KindError})
+	emit(view.Event{Kind: view.KindToolCall, Tool: &view.ToolEvent{Name: "read", Args: json.RawMessage(`{"path":"f"}`)}})
+	emit(view.Event{Kind: view.KindToolResult, Tool: &view.ToolEvent{Name: "read", Result: "ok"}})
+	emit(view.Event{Kind: view.KindToolResult, Tool: &view.ToolEvent{ID: "nope", Name: "nope"}})
+	emit(view.Event{Kind: view.KindPruneStart, Prune: &view.PruneInfo{Before: 1200}})
+	emit(view.Event{Kind: view.KindPruneEnd, Prune: &view.PruneInfo{Before: 1200, After: 300, Rejected: []string{"b9"}}})
+	emit(view.Event{Kind: view.KindInfo, Text: "info"})
+	emit(view.Event{Kind: view.KindError, Err: errors.New("pruner: nope")})
+	emit(view.Event{Kind: view.KindError, Err: errors.New("bad"), Text: "ctx"})
+	emit(view.Event{Kind: view.KindError})
 	p.Close()
 	p.Close() // second close adds nothing
 
@@ -69,13 +67,13 @@ func TestPlainRendersEveryKind(t *testing.T) {
 
 func TestRemainingClosures(t *testing.T) {
 	// Run's production wrapper: a cancelled context ends it at once.
-	agent, _ := newTestAgent(t, &scriptedModel{}, nil)
+	agent := newFake()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	var b Bridge
 	extraProgramOptions = []tea.ProgramOption{tea.WithInput(nil), tea.WithOutput(&bytes.Buffer{})}
 	defer func() { extraProgramOptions = nil }()
-	if err := Run(ctx, &b, Options{Agent: inHere{agent}, Context: ctx}); err == nil {
+	if err := Run(ctx, &b, Options{Agent: agent, Context: ctx}); err == nil {
 		t.Error("Run with a cancelled context must return an error")
 	}
 
@@ -104,31 +102,18 @@ func TestRemainingClosures(t *testing.T) {
 }
 
 func TestUndoAndCdCommands(t *testing.T) {
-	agent, dir := newTestAgent(t, &scriptedModel{}, nil)
-	if res := runCommand(inHere{agent}, "/undo"); res.Notice != "nothing to undo" {
+	agent := newFake()
+	if res := runCommand(agent, "/undo"); res.Notice != "nothing to undo" {
 		t.Errorf("/undo = %+v", res)
 	}
-	if res := runCommand(inHere{agent}, "/cd"); res.Err == nil {
-		t.Error("/cd without a path must fail")
-	}
-	if res := runCommand(inHere{agent}, "/cd "+filepath.Join(dir, "missing")); res.Err == nil {
+	if res := runCommand(agent, "/cd missing"); res.Err == nil {
 		t.Error("/cd to a missing dir must fail")
 	}
-	sub := filepath.Join(dir, "sub")
-	_ = os.Mkdir(sub, 0o700)
-	if res := runCommand(inHere{agent}, "/cd "+sub); !strings.HasPrefix(res.Notice, "cwd ") {
+	if res := runCommand(agent, "/cd sub"); res.Notice != "cwd sub" {
 		t.Errorf("/cd = %+v", res)
 	}
-
-	// /undo after a recorded edit reverts it.
-	target := filepath.Join(dir, "a.txt")
-	_ = os.WriteFile(target, []byte("after"), 0o600)
-	agent.Session().RecordEdit(target, "before")
-	agent2 := agent
-	if res := runCommand(inHere{agent2}, "/undo"); !strings.HasPrefix(res.Notice, "reverted ") {
+	agent.edited = "a.txt"
+	if res := runCommand(agent, "/undo"); res.Notice != "reverted a.txt" {
 		t.Errorf("/undo after write = %+v", res)
-	}
-	if b, _ := os.ReadFile(target); string(b) != "before" {
-		t.Errorf("undo left %q", b)
 	}
 }

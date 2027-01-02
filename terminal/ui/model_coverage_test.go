@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -16,22 +15,8 @@ import (
 	"github.com/charmbracelet/bubbles/spinner"
 	tea "github.com/charmbracelet/bubbletea"
 
-	axon "github.com/atakang7/axon/v2/runtime"
+	"github.com/atakang7/axon/v2/acp/view"
 )
-
-// testSettings has one local endpoint with two models, so the pickers have
-// rows and NewClient succeeds without a network.
-func testSettings() axon.Settings {
-	return axon.Settings{Providers: map[string]axon.Endpoint{
-		"local": {BaseURL: "http://127.0.0.1:1", APIKey: "k", Models: map[string]axon.ModelOptions{"m1": {}, "m2": {}}},
-	}}
-}
-
-func newPickerModel(t *testing.T) Model {
-	t.Helper()
-	agent, _ := newTestAgent(t, &scriptedModel{}, nil)
-	return New(Options{Agent: inHere{agent}, Context: context.Background(), ModelName: "m0", AgentName: "axon", Settings: testSettings()})
-}
 
 // step runs one Update and returns the model and its command.
 func step(t *testing.T, m Model, msg tea.Msg) (Model, tea.Cmd) {
@@ -90,7 +75,7 @@ func TestItemsRenderTitlesAndDescriptions(t *testing.T) {
 		t.Fatal("label should be the title")
 	}
 
-	cur := sessionItem{meta: axon.SessionMeta{ID: "id1", Current: true, Turn: 3, Cwd: "/w", StartedAt: time.Now().Add(-2 * time.Hour)}}
+	cur := sessionItem{meta: view.SessionMeta{ID: "id1", Current: true, Turn: 3, Cwd: "/w", StartedAt: time.Now().Add(-2 * time.Hour)}}
 	if cur.Title() != "● id1" {
 		t.Fatalf("title = %q", cur.Title())
 	}
@@ -100,7 +85,7 @@ func TestItemsRenderTitlesAndDescriptions(t *testing.T) {
 			t.Errorf("description %q missing %q", d, want)
 		}
 	}
-	plain := sessionItem{meta: axon.SessionMeta{ID: "id2", Title: "named"}}
+	plain := sessionItem{meta: view.SessionMeta{ID: "id2", Title: "named"}}
 	if plain.Title() != "named" || !strings.Contains(plain.Description(), "(no cwd)") || plain.FilterValue() != "id2 " {
 		t.Fatalf("plain item = %q %q %q", plain.Title(), plain.Description(), plain.FilterValue())
 	}
@@ -125,38 +110,38 @@ func TestHumanAge(t *testing.T) {
 }
 
 func TestTranslateCoversEveryKind(t *testing.T) {
-	tool := &axon.ToolEvent{ID: "1", Name: "read", ArgsDelta: "x", Result: "r"}
+	tool := &view.ToolEvent{ID: "1", Name: "read", ArgsDelta: "x", Result: "r"}
 	err := errors.New("boom")
 	cases := []struct {
-		e    axon.Event
+		e    view.Event
 		want tea.Msg
 	}{
-		{axon.Event{Kind: axon.KindSessionStart}, nil},
-		{axon.Event{Kind: axon.KindSessionStart, Session: &axon.SessionInfo{Provider: "p", Model: "m", PrunerOn: true}}, sessionStartMsg{"p", "m", true}},
-		{axon.Event{Kind: axon.KindSessionEnd}, sessionEndMsg{}},
-		{axon.Event{Kind: axon.KindUserInput, Text: "hi"}, userInputMsg("hi")},
-		{axon.Event{Kind: axon.KindTurnStart, Turn: 2}, turnStartMsg{2}},
-		{axon.Event{Kind: axon.KindTurnEnd, Turn: 2}, turnEndMsg{2}},
-		{axon.Event{Kind: axon.KindAPICall, Turn: 2}, apiCallMsg{2}},
-		{axon.Event{Kind: axon.KindToolArgDelta}, nil},
-		{axon.Event{Kind: axon.KindToolArgDelta, Tool: &axon.ToolEvent{}}, nil},
-		{axon.Event{Kind: axon.KindToolArgDelta, Tool: tool}, toolArgDeltaMsg{"1", "read", "x"}},
-		{axon.Event{Kind: axon.KindToken, Text: "t"}, tokenMsg("t")},
-		{axon.Event{Kind: axon.KindReasoning, Text: "r"}, reasoningMsg("r")},
-		{axon.Event{Kind: axon.KindAssistantEnd, Text: "a"}, assistantMsg("a")},
-		{axon.Event{Kind: axon.KindToolCall}, nil},
-		{axon.Event{Kind: axon.KindToolResult}, nil},
-		{axon.Event{Kind: axon.KindToolResult, Tool: tool}, toolResultMsg{"1", "read", "r"}},
-		{axon.Event{Kind: axon.KindToolError}, nil},
-		{axon.Event{Kind: axon.KindToolError, Tool: tool, Err: err}, toolErrorMsg{"1", "read", err}},
-		{axon.Event{Kind: axon.KindPruneStart}, nil},
-		{axon.Event{Kind: axon.KindPruneStart, Prune: &axon.PruneInfo{Before: 9}}, pruneStartMsg{9}},
-		{axon.Event{Kind: axon.KindPruneEnd}, nil},
-		{axon.Event{Kind: axon.KindInfo, Text: "i"}, noticeMsg("i")},
-		{axon.Event{Kind: axon.KindError, Err: err, Text: "x"}, runtimeErrorMsg{err, "x"}},
-		{axon.Event{Kind: axon.KindUsage}, nil},
-		{axon.Event{Kind: axon.KindUsage, Usage: &axon.UsageInfo{PromptTokens: 1, CompletionTokens: 2, CachedTokens: 1, Cost: 3}}, usageMsg{PromptTokens: 1, CompletionTokens: 2, CachedTokens: 1, Cost: 3}},
-		{axon.Event{Kind: axon.Kind(9999)}, nil},
+		{view.Event{Kind: view.KindSessionStart}, nil},
+		{view.Event{Kind: view.KindSessionStart, Session: &view.SessionInfo{Provider: "p", Model: "m", PrunerOn: true}}, sessionStartMsg{"p", "m", true}},
+		{view.Event{Kind: view.KindSessionEnd}, sessionEndMsg{}},
+		{view.Event{Kind: view.KindUserInput, Text: "hi"}, userInputMsg("hi")},
+		{view.Event{Kind: view.KindTurnStart, Turn: 2}, turnStartMsg{2}},
+		{view.Event{Kind: view.KindTurnEnd, Turn: 2}, turnEndMsg{2}},
+		{view.Event{Kind: view.KindAPICall, Turn: 2}, apiCallMsg{2}},
+		{view.Event{Kind: view.KindToolArgDelta}, nil},
+		{view.Event{Kind: view.KindToolArgDelta, Tool: &view.ToolEvent{}}, nil},
+		{view.Event{Kind: view.KindToolArgDelta, Tool: tool}, toolArgDeltaMsg{"1", "read", "x"}},
+		{view.Event{Kind: view.KindToken, Text: "t"}, tokenMsg("t")},
+		{view.Event{Kind: view.KindReasoning, Text: "r"}, reasoningMsg("r")},
+		{view.Event{Kind: view.KindAssistantEnd, Text: "a"}, assistantMsg("a")},
+		{view.Event{Kind: view.KindToolCall}, nil},
+		{view.Event{Kind: view.KindToolResult}, nil},
+		{view.Event{Kind: view.KindToolResult, Tool: tool}, toolResultMsg{"1", "read", "r"}},
+		{view.Event{Kind: view.KindToolError}, nil},
+		{view.Event{Kind: view.KindToolError, Tool: tool, Err: err}, toolErrorMsg{"1", "read", err}},
+		{view.Event{Kind: view.KindPruneStart}, nil},
+		{view.Event{Kind: view.KindPruneStart, Prune: &view.PruneInfo{Before: 9}}, pruneStartMsg{9}},
+		{view.Event{Kind: view.KindPruneEnd}, nil},
+		{view.Event{Kind: view.KindInfo, Text: "i"}, noticeMsg("i")},
+		{view.Event{Kind: view.KindError, Err: err, Text: "x"}, runtimeErrorMsg{err, "x"}},
+		{view.Event{Kind: view.KindUsage}, nil},
+		{view.Event{Kind: view.KindUsage, Usage: &view.UsageInfo{PromptTokens: 1, CompletionTokens: 2, CachedTokens: 1, Cost: 3}}, usageMsg{PromptTokens: 1, CompletionTokens: 2, CachedTokens: 1, Cost: 3}},
+		{view.Event{Kind: view.Kind("new one")}, nil},
 	}
 	for i, c := range cases {
 		got := translate(c.e)
@@ -171,11 +156,11 @@ func TestTranslateCoversEveryKind(t *testing.T) {
 		}
 	}
 
-	call := translate(axon.Event{Kind: axon.KindToolCall, Tool: &axon.ToolEvent{ID: "1", Name: "n", Args: json.RawMessage(`{}`)}}).(toolCallMsg)
+	call := translate(view.Event{Kind: view.KindToolCall, Tool: &view.ToolEvent{ID: "1", Name: "n", Args: json.RawMessage(`{}`)}}).(toolCallMsg)
 	if call.ID != "1" || string(call.Args) != "{}" {
 		t.Errorf("toolCall = %#v", call)
 	}
-	end := translate(axon.Event{Kind: axon.KindPruneEnd, Prune: &axon.PruneInfo{Before: 3, After: 1, Rejected: []string{"b"}}}).(pruneEndMsg)
+	end := translate(view.Event{Kind: view.KindPruneEnd, Prune: &view.PruneInfo{Before: 3, After: 1, Rejected: []string{"b"}}}).(pruneEndMsg)
 	if end.Before != 3 || end.After != 1 || len(end.Rejected) != 1 {
 		t.Errorf("pruneEnd = %#v", end)
 	}
@@ -199,23 +184,23 @@ func typeName(v any) string { return strings.TrimPrefix(strings.TrimPrefix(fmtTy
 
 func TestBridgeDropsBeforeAttachAndForwardsAfter(t *testing.T) {
 	var b Bridge
-	b.Emit(context.Background(), axon.Event{Kind: axon.KindInfo, Text: "early"}) // no program: dropped
+	b.Emit(context.Background(), view.Event{Kind: view.KindInfo, Text: "early"}) // no program: dropped
 
 	p := tea.NewProgram(nil, tea.WithInput(nil), tea.WithOutput(&bytes.Buffer{}))
 	b.Attach(p)
 	// Send on a program that is not running blocks only until its context
 	// ends; kill it first so Send returns immediately.
 	p.Kill()
-	b.Emit(context.Background(), axon.Event{Kind: axon.KindInfo, Text: "late"})
-	b.Emit(context.Background(), axon.Event{Kind: axon.KindToolCall}) // translates to nil
+	b.Emit(context.Background(), view.Event{Kind: view.KindInfo, Text: "late"})
+	b.Emit(context.Background(), view.Event{Kind: view.KindToolCall}) // translates to nil
 }
 
 func TestRunExitsWhenContextIsCancelled(t *testing.T) {
-	agent, _ := newTestAgent(t, &scriptedModel{}, nil)
+	agent := newFake()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	var b Bridge
-	err := runWith(ctx, &b, Options{Agent: inHere{agent}, Context: ctx}, tea.WithInput(nil), tea.WithOutput(&bytes.Buffer{}))
+	err := runWith(ctx, &b, Options{Agent: agent, Context: ctx}, tea.WithInput(nil), tea.WithOutput(&bytes.Buffer{}))
 	if err == nil || !errors.Is(err, tea.ErrProgramKilled) && !errors.Is(err, context.Canceled) {
 		t.Fatalf("Run = %v, want a cancellation error", err)
 	}
@@ -356,9 +341,8 @@ func isQuit(cmd tea.Cmd) bool {
 }
 
 func TestSubmitRunsATurnAndCommands(t *testing.T) {
-	model := &scriptedModel{replies: []axon.Msg{{Role: "assistant", Content: "done"}}}
-	agent, _ := newTestAgent(t, model, nil)
-	m := New(Options{Agent: inHere{agent}, Context: context.Background(), ModelName: "m", Settings: testSettings()})
+	agent := newFake()
+	m := modelOf(agent)
 
 	// Empty submit does nothing.
 	if _, cmd := step(t, m, tea.KeyMsg{Type: tea.KeyEnter}); cmd != nil {
@@ -374,6 +358,9 @@ func TestSubmitRunsATurnAndCommands(t *testing.T) {
 	if d, ok := done.(turnDoneMsg); !ok || d.Err != nil {
 		t.Fatalf("runTurn = %#v", done)
 	}
+	if len(agent.stepped) != 1 || agent.stepped[0] != "hello" {
+		t.Fatalf("the agent was told %q", agent.stepped)
+	}
 
 	// A slash command is applied, not sent.
 	m.busy = false
@@ -385,7 +372,7 @@ func TestSubmitRunsATurnAndCommands(t *testing.T) {
 }
 
 func TestApplyCommandResults(t *testing.T) {
-	m := newPickerModel(t)
+	m := newTestModel(t)
 	m.stream, m.reasoning, m.cards = "s", "r", []toolCard{{}}
 
 	got, cmd := m.applyCommand(commandResult{Reset: true, Quit: true})
@@ -421,14 +408,8 @@ func TestApplyCommandResults(t *testing.T) {
 }
 
 func TestPickersApplySelections(t *testing.T) {
-	var gotModel, gotPruner, gotExplorer string
-	agent, _ := newTestAgent(t, &scriptedModel{}, nil)
-	m := New(Options{
-		Agent: inHere{agent}, Context: context.Background(), Settings: testSettings(),
-		OnModelChanged:    func(_, model string) { gotModel = model },
-		OnPrunerChanged:   func(_, model string) { gotPruner = model },
-		OnExplorerChanged: func(_, model string) { gotExplorer = model },
-	})
+	agent := newFake()
+	m := modelOf(agent)
 
 	open := func(res commandResult) Model {
 		g, _ := m.applyCommand(res)
@@ -438,21 +419,21 @@ func TestPickersApplySelections(t *testing.T) {
 	// Model picker: Enter selects the first row.
 	p := open(commandResult{SelectModel: true})
 	p, cmd := step(t, p, tea.KeyMsg{Type: tea.KeyEnter})
-	if p.picking() || gotModel == "" || !strings.Contains(printed(cmd), "model changed to") || p.modelName != gotModel {
-		t.Fatalf("model pick: picking=%v got=%q", p.picking(), gotModel)
+	if p.picking() || agent.state.Model != "m1" || !strings.Contains(printed(cmd), "model changed to") || p.modelName != agent.state.Model {
+		t.Fatalf("model pick: picking=%v got=%q", p.picking(), agent.state.Model)
 	}
 
 	// Pruner picker: first row is "main model decides".
 	p = open(commandResult{SelectPruner: true})
 	p, cmd = step(t, p, tea.KeyMsg{Type: tea.KeyEnter})
-	if !strings.Contains(printed(cmd), "the main model") || gotPruner != "" || p.prunerName != "" {
-		t.Fatalf("pruner none: %q", gotPruner)
+	if !strings.Contains(printed(cmd), "the main model") || agent.state.PrunerModel != "" || p.prunerName != "" {
+		t.Fatalf("pruner none: %q", agent.state.PrunerModel)
 	}
 	p = open(commandResult{SelectPruner: true})
 	p, _ = step(t, p, tea.KeyMsg{Type: tea.KeyDown})
 	p, cmd = step(t, p, tea.KeyMsg{Type: tea.KeyEnter})
-	if p.prunerName == "" || gotPruner != p.prunerName || !strings.Contains(printed(cmd), p.prunerName) {
-		t.Fatalf("pruner pick: %q / %q", p.prunerName, gotPruner)
+	if p.prunerName == "" || agent.state.PrunerModel != p.prunerName || !strings.Contains(printed(cmd), p.prunerName) {
+		t.Fatalf("pruner pick: %q / %q", p.prunerName, agent.state.PrunerModel)
 	}
 
 	// Explorer picker: none, then a model.
@@ -464,7 +445,7 @@ func TestPickersApplySelections(t *testing.T) {
 	p = open(commandResult{SelectExplorer: true})
 	p, _ = step(t, p, tea.KeyMsg{Type: tea.KeyDown})
 	p, cmd = step(t, p, tea.KeyMsg{Type: tea.KeyEnter})
-	if p.explorerName == "" || gotExplorer != p.explorerName || !strings.Contains(printed(cmd), "(read-only)") {
+	if p.explorerName == "" || agent.state.ExplorerModel != p.explorerName || !strings.Contains(printed(cmd), "(read-only)") {
 		t.Fatalf("explorer pick: %q", p.explorerName)
 	}
 
@@ -481,7 +462,7 @@ func TestPickersApplySelections(t *testing.T) {
 }
 
 func TestPickersReportClientErrors(t *testing.T) {
-	m := newPickerModel(t)
+	m := newTestModel(t)
 	bad := modelItem{provider: "missing", model: "x"}
 	if got := m.selectPruner(bad); !strings.HasPrefix(got, "checkpoint model not changed:") {
 		t.Errorf("selectPruner = %q", got)
@@ -503,18 +484,9 @@ func TestPickersReportClientErrors(t *testing.T) {
 }
 
 func TestSessionPickerSwitches(t *testing.T) {
-	m := newPickerModel(t)
-	dir := filepath.Dir(m.agent.SessionPath())
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	other := filepath.Join(dir, "other.json")
-	body := `{"id":"other","cwd":"/x","started_at":"2026-01-01T00:00:00Z","turn":2,"prompt_tokens":7,"completion_tokens":3,"cost":0.5}`
-	if err := os.WriteFile(other, []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	// Persist the current session so it is listed too.
-	_ = m.agent.Session().Save()
+	agent := newFake()
+	agent.sessions = []view.SessionMeta{{ID: "s1", Path: "/s/s1.json", Current: true}, {ID: "other", Path: "/s/other.json", Cwd: "/x", Turn: 2}}
+	m := modelOf(agent)
 
 	g, _ := m.applyCommand(commandResult{SelectSession: true})
 	p := g.(Model)
@@ -535,8 +507,8 @@ func TestSessionPickerSwitches(t *testing.T) {
 			continue
 		}
 		picked = true
-		if !strings.Contains(out, "switched to session "+si.meta.ID) || next.agent.SessionPath() != si.meta.Path {
-			t.Errorf("switch printed %q path=%q", out, next.agent.SessionPath())
+		if !strings.Contains(out, "switched to session "+si.meta.ID) || next.agent.State().Session.Path != si.meta.Path {
+			t.Errorf("switch printed %q path=%q", out, next.agent.State().Session.Path)
 		}
 		if next.usage.prompt != 7 || next.usage.cost != 0.5 {
 			t.Errorf("usage not reseeded: %+v", next.usage)
@@ -546,12 +518,12 @@ func TestSessionPickerSwitches(t *testing.T) {
 		t.Fatal("no non-current session to switch to")
 	}
 
-	// A switch with no path fails and closes the picker with an error.
-	p.picker.SetItems([]list.Item{sessionItem{meta: axon.SessionMeta{ID: "bad"}}})
+	// A switch to a session that is gone fails and closes the picker with an error.
+	p.picker.SetItems([]list.Item{sessionItem{meta: view.SessionMeta{ID: "bad"}}})
 	p.activePicker = pickerSession
 	p.picker.Select(0)
 	next, cmd := step(t, p, tea.KeyMsg{Type: tea.KeyEnter})
-	if next.picking() || !strings.Contains(printed(cmd), "requires a path") {
+	if next.picking() || !strings.Contains(printed(cmd), "no longer there") {
 		t.Errorf("bad switch printed %q", printed(cmd))
 	}
 }
@@ -579,7 +551,7 @@ func TestFinishTurnOutcomes(t *testing.T) {
 	if _, cmd := m.finishTurn(context.Canceled); !isQuit(cmd) {
 		t.Error("cancelled context must quit")
 	}
-	if _, cmd := m.finishTurn(axon.ErrInterrupted); !strings.Contains(printed(cmd), "interrupted") {
+	if _, cmd := m.finishTurn(view.ErrInterrupted); !strings.Contains(printed(cmd), "interrupted") {
 		t.Error("interrupt must be reported as a notice")
 	}
 	clean := newTestModel(t)
@@ -636,11 +608,11 @@ func TestSmallHelpers(t *testing.T) {
 }
 
 func TestViewStatesAndBanner(t *testing.T) {
-	m := newTestModel(t)
-	m.prunerName, m.explorerName = "pm", "em"
+	agent := newFake()
+	agent.state.PrunerModel, agent.state.ExplorerModel = "pm", "em"
+	agent.state.Session.Turn, agent.state.Session.Title = 2, "titled"
+	m := modelOf(agent)
 	m.usage = usage{prompt: 10, completion: 5, cost: 0.01, lastPrompt: 10}
-	m.agent.Session().Turn = 2
-	m.agent.Session().Title = "titled"
 
 	v := m.View()
 	for _, want := range []string{"checkpoint: pm", "explorer: em", "turn 2", "ctx 10", "$0.0100", "/help"} {
@@ -662,22 +634,20 @@ func TestViewStatesAndBanner(t *testing.T) {
 	}
 
 	b := m.banner()
-	if !strings.Contains(b, "titled") || !strings.Contains(b, m.agent.Session().Cwd) {
+	if !strings.Contains(b, "titled") || !strings.Contains(b, agent.state.Session.Cwd) {
 		t.Errorf("banner = %q", b)
 	}
-	m.agent.Session().Cwd = ""
-	m.agent.Session().Title = ""
+	agent.state.Session.Cwd = ""
+	agent.state.Session.Title = ""
 	if strings.Contains(m.banner(), "·") {
 		t.Error("banner without title/cwd")
 	}
 }
 
 func TestNewSeedsUsageFromSession(t *testing.T) {
-	agent, _ := newTestAgent(t, &scriptedModel{}, nil)
-	agent.Session().PromptTokens = 11
-	agent.Session().CompletionTokens = 4
-	agent.Session().Cost = 0.2
-	m := New(Options{Agent: inHere{agent}, Context: context.Background(), Settings: testSettings()})
+	agent := newFake()
+	agent.state.Usage = view.Usage{Prompt: 11, Completion: 4, Cost: 0.2}
+	m := modelOf(agent)
 	if m.usage.prompt != 11 || m.usage.completion != 4 || m.usage.cost != 0.2 {
 		t.Fatalf("usage = %+v", m.usage)
 	}

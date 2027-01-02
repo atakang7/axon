@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	axon "github.com/atakang7/axon/v2/runtime"
+	"github.com/atakang7/axon/v2/acp/view"
 )
 
 func kvLine(k, v string, valStyle func(string) string) string {
@@ -41,7 +41,7 @@ func renderStatusDashboard(m Model) string {
 	for _, ctrl := range m.state.ModelControls {
 		v := m.state.ModelOptions[ctrl.Key]
 		switch ctrl.Kind {
-		case axon.ControlBool:
+		case view.ControlBool:
 			if b, ok := v.(bool); ok && b {
 				modelExtras = append(modelExtras, strings.ToLower(ctrl.Label))
 			}
@@ -77,15 +77,15 @@ func renderStatusDashboard(m Model) string {
 		return styleKey.Render(s)
 	}))
 
-	lim := m.settings.Model.Limit()
+	lim := m.state.ContextLimit
 	limitStr := "Unlimited"
-	if !lim.Unlimited && lim.Resolved() > 0 {
-		limitStr = compactCount(lim.Resolved())
+	if lim > 0 {
+		limitStr = compactCount(lim)
 	}
 	lines = append(lines, kvLine("Context limit", limitStr, func(s string) string { return styleVal.Render(s) }))
 
-	compactStr := pruneModeLabel(m.settings.Pruner.Mode)
-	if lim.Unlimited {
+	compactStr := pruneModeLabel(m.state.PruneMode)
+	if lim == 0 {
 		compactStr += " (paused while unlimited)"
 	}
 	lines = append(lines, kvLine("Auto-compact", compactStr, func(s string) string { return stylePruner.Render(s) }))
@@ -94,8 +94,8 @@ func renderStatusDashboard(m Model) string {
 	lines = append(lines, kvLine("Explorer model", orDefault(m.explorerName, "off"), func(s string) string { return styleVal.Render(s) }))
 	lines = append(lines, kvLine("Theme", ActiveTheme(), func(s string) string { return styleHeading.Render(s) }))
 
-	if m.agent != nil && m.agent.Session() != nil {
-		s := m.agent.Session()
+	if m.agent != nil {
+		s := m.agent.State().Session
 		usageSummary := fmt.Sprintf("turn %d · %s↑ %s↓", s.Turn, compactCount(m.usage.prompt), compactCount(m.usage.completion))
 		if m.usage.prompt > 0 && m.usage.cached > 0 {
 			pct := (m.usage.cached * 100) / m.usage.prompt
@@ -112,7 +112,7 @@ func renderStatusDashboard(m Model) string {
 
 // renderContextSnapshot formats agent.ContextSnapshot() into a readable,
 // color-coded audit view.
-func renderContextSnapshot(snap axon.ContextSnapshot, width int) string {
+func renderContextSnapshot(snap view.ContextSnapshot, width int) string {
 	var lines []string
 	lines = append(lines, indent+styleHeading.Render("CONTEXT INSPECTOR"))
 
@@ -189,7 +189,7 @@ func renderContextSnapshot(snap axon.ContextSnapshot, width int) string {
 }
 
 // renderPlan formats the active goal, criteria, and todo list.
-func renderPlan(goal *axon.GoalView, todos []axon.Todo, width int) string {
+func renderPlan(goal *view.GoalView, todos []view.Todo, width int) string {
 	var lines []string
 	if goal != nil {
 		lines = append(lines, indent+styleHeading.Render("ACTIVE GOAL"))

@@ -61,7 +61,7 @@ One at a time. Axon works after each, and the old way goes in the same move.
 - [x] **1. The contract is whole.** Keys, machines, agents, questions, rules, members
   and events have their messages and one client in `acp/`.
 - [x] **2. Mobile and Desktop** use only the contract.
-- [ ] **3. Terminal** uses only the contract. Models, settings and sessions come from
+- [x] **3. Terminal** uses only the contract. Models, settings and sessions come from
   the agent, over ACP.
 - [ ] **4. Voice** is ears and a mouth. Its brain is an agent in its own process.
   Time its replies before and after: it may not get slower.
@@ -89,3 +89,6 @@ One at a time. Axon works after each, and the old way goes in the same move.
   app's own daemon carries it there.
 - **2.** Mobile needed nothing but a page, a login and a pass-through. Its member check
   was a second copy of the daemon's, so it went.
+- **3.** The agent already told VS Code everything Terminal took from Coder's packages.
+  Those messages are in `acp/view` now. One prompt without a screen goes the same way,
+  so Terminal has one road to an agent.

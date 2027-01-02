@@ -2,14 +2,15 @@ package ui
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/charmbracelet/bubbles/list"
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/atakang7/axon/v2/coder/host"
-	axon "github.com/atakang7/axon/v2/runtime"
+	"github.com/atakang7/axon/v2/acp/view"
 )
 
 // CatalogItem is one selectable model from either the local config or the
@@ -137,15 +138,15 @@ func limitPickerItems(current int, unlimited bool) []list.Item {
 	return items
 }
 
-func compactPickerItems(current axon.PruneMode) []list.Item {
+func compactPickerItems(current view.PruneMode) []list.Item {
 	modes := []struct {
-		mode  axon.PruneMode
+		mode  view.PruneMode
 		title string
 		desc  string
 	}{
-		{axon.PruneExtreme, "Aggressive · 20K", "Compact early at 20K tokens for lowest cost"},
-		{axon.PruneModerate, "Balanced · 32K", "Default checkpoint cadence at 32K tokens"},
-		{axon.PruneLow, "Relaxed · 48K", "Keep longer raw history before compacting at 48K tokens"},
+		{view.PruneExtreme, "Aggressive · 20K", "Compact early at 20K tokens for lowest cost"},
+		{view.PruneModerate, "Balanced · 32K", "Default checkpoint cadence at 32K tokens"},
+		{view.PruneLow, "Relaxed · 48K", "Keep longer raw history before compacting at 48K tokens"},
 	}
 	items := make([]list.Item, 0, len(modes))
 	for _, m := range modes {
@@ -204,7 +205,7 @@ func routePickerItems(routes []RouteOption, currentRoute string) []list.Item {
 	return items
 }
 
-func catalogToPickerItems(items []CatalogItem, configured axon.Settings, freeOnly bool) []list.Item {
+func catalogToPickerItems(items []CatalogItem, configured map[string][]string, freeOnly bool) []list.Item {
 	if len(items) == 0 {
 		return modelPickerItems(configured, "")
 	}
@@ -276,7 +277,7 @@ func (i modelItem) FilterValue() string {
 
 // sessionItem is one row in the session switcher list.
 type sessionItem struct {
-	meta axon.SessionMeta
+	meta view.SessionMeta
 }
 
 func (i sessionItem) Title() string {
@@ -353,13 +354,13 @@ func buildSessionItems(agent Agent) []list.Item {
 
 // modelPickerItems lists every configured model. A non-empty noneLabel adds a
 // first row with no model, for roles that can be left to the default.
-func modelPickerItems(s axon.Settings, noneLabel string) []list.Item {
+func modelPickerItems(providers map[string][]string, noneLabel string) []list.Item {
 	var items []list.Item
 	if noneLabel != "" {
 		items = append(items, modelItem{label: noneLabel})
 	}
-	for name, p := range s.Providers {
-		for _, model := range p.ModelNames() {
+	for _, name := range slices.Sorted(maps.Keys(providers)) {
+		for _, model := range slices.Sorted(slices.Values(providers[name])) {
 			items = append(items, modelItem{provider: name, model: model})
 		}
 	}
@@ -388,13 +389,11 @@ func (m Model) openModelPicker(query string) Model {
 		title = "Select Model (" + query + ")"
 	}
 	var items []list.Item
-	if m.fetchModels != nil {
-		if catalog, err := m.fetchModels(m.turnCtx, query, freeOnly); err == nil && len(catalog) > 0 {
-			items = catalogToPickerItems(catalog, m.settings, freeOnly)
-		}
+	if catalog, err := m.agent.Models(query, freeOnly); err == nil && len(catalog) > 0 {
+		items = catalogToPickerItems(catalog, m.state.Providers, freeOnly)
 	}
 	if len(items) == 0 {
-		items = modelPickerItems(m.settings, "")
+		items = modelPickerItems(m.state.Providers, "")
 	}
 	return m.openPicker(pickerModel, title, items)
 }
@@ -450,15 +449,10 @@ func (m *Model) choose() (string, error) {
 // selectModel applies a /model choice and returns the notice for it.
 func (m *Model) selectModel(i modelItem) string {
 	provider := orDefault(i.provider, m.state.Provider)
-	if err := m.agent.SetModel(provider, i.model); err != nil {
+	if err := m.told(m.agent.SetModel(provider, i.model)); err != nil {
 		return "model not changed: " + err.Error()
 	}
 	m.modelName = i.model
-	m.state.Provider = provider
-	m.state.ModelControls = m.settings.ModelControls(provider)
-	if m.onModelChanged != nil {
-		m.onModelChanged(provider, i.model)
-	}
 	return "model changed to " + i.model
 }
 
@@ -471,14 +465,8 @@ func (m *Model) selectSession(i sessionItem) (string, error) {
 	if err := m.agent.SwitchSession(i.meta.Path); err != nil {
 		return "", err
 	}
-	if s := m.agent.Session(); s != nil {
-		m.usage.prompt = s.PromptTokens
-		m.usage.completion = s.CompletionTokens
-		m.usage.cached = s.CachedTokens
-		m.usage.cost = s.Cost
-		m.usage.lastPrompt = 0
-		m.usage.lastCompletion = 0
-	}
+	m.state = m.agent.State()
+	m.usage = usageOf(m.state.Usage)
 	return "switched to session " + i.meta.ID, nil
 }
 
@@ -489,7 +477,7 @@ func (m *Model) selectChoice(c choiceItem) string {
 		if err := m.setTheme(c.value); err != nil {
 			return "theme error: " + err.Error()
 		}
-		return "theme: " + m.state.Theme
+		return "theme: " + ActiveTheme()
 
 	case pickerRoute:
 		if err := m.setRoute(c.value); err != nil {
@@ -498,7 +486,7 @@ func (m *Model) selectChoice(c choiceItem) string {
 		return m.routeNotice()
 
 	case pickerThink:
-		if err := m.applyModelOpts(host.ModelOpts{ReasoningEffort: &c.value}); err != nil {
+		if err := m.applyModelOpts(view.ModelOpts{ReasoningEffort: &c.value}); err != nil {
 			return "thinking not changed: " + err.Error()
 		}
 		return "thinking effort: " + orDefault(c.value, "default")
@@ -530,7 +518,7 @@ func (m *Model) selectChoice(c choiceItem) string {
 		return limitNotice(tokens)
 
 	case pickerCompact:
-		mode := axon.PruneMode(c.value)
+		mode := view.PruneMode(c.value)
 		if err := m.setCompactMode(mode); err != nil {
 			return "auto-compact not changed: " + err.Error()
 		}
@@ -545,9 +533,6 @@ func (m *Model) selectPruner(i modelItem) string {
 		return "checkpoint model not changed: " + err.Error()
 	}
 	m.prunerName = i.model
-	if m.onPrunerChanged != nil {
-		m.onPrunerChanged(i.provider, i.model)
-	}
 	return "checkpoints decided by " + orDefault(m.prunerName, "the main model")
 }
 
@@ -557,9 +542,6 @@ func (m *Model) selectExplorer(i modelItem) string {
 		return "explorer not changed: " + err.Error()
 	}
 	m.explorerName = i.model
-	if m.onExplorerChanged != nil {
-		m.onExplorerChanged(i.provider, i.model)
-	}
 	if m.explorerName == "" {
 		return "explorer off"
 	}

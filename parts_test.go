@@ -27,7 +27,7 @@ var parts = map[string][]string{
 	"daemon":    {"acp", "plug", "internal"},
 	"acp":       {},
 	"coder":     {"acp", "runtime", "plug", "daemon", "internal"},
-	"terminal":  {"acp", "coder", "runtime", "daemon", "internal"},
+	"terminal":  {"acp"},
 	"extension": {"coder", "runtime", "internal"},
 	"voice":     {"acp", "runtime", "plug", "daemon", "internal"},
 	"mobile":    {"acp"},

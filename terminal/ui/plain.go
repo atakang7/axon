@@ -6,7 +6,7 @@ import (
 	"io"
 	"strings"
 
-	axon "github.com/atakang7/axon/v2/runtime"
+	"github.com/atakang7/axon/v2/acp/view"
 )
 
 // plain.go is the non-interactive renderer, used by `axon --prompt`. There
@@ -62,37 +62,37 @@ func NewPlain(out, errOut io.Writer) *Plain {
 }
 
 // Emit satisfies axon's Config.OnEvent signature.
-func (p *Plain) Emit(_ context.Context, e axon.Event) {
+func (p *Plain) Emit(_ context.Context, e view.Event) {
 	switch e.Kind {
 
-	case axon.KindSessionStart:
+	case view.KindSessionStart:
 		if e.Session == nil {
 			return
 		}
 		text := fmt.Sprintf("session started · %s/%s", e.Session.Provider, e.Session.Model)
 		p.line(renderNotice(text, p.width))
 
-	case axon.KindSessionEnd:
+	case view.KindSessionEnd:
 		p.line(renderNotice("session ended", p.width))
 
-	case axon.KindUserInput:
+	case view.KindUserInput:
 		p.line(renderNotice(fmt.Sprintf("input · %s", e.Text), p.width))
 
-	case axon.KindTurnStart:
+	case view.KindTurnStart:
 		p.line(renderNotice(fmt.Sprintf("turn %d started", e.Turn), p.width))
 
-	case axon.KindTurnEnd:
+	case view.KindTurnEnd:
 		p.line(renderNotice(fmt.Sprintf("turn %d ended", e.Turn), p.width))
 
-	case axon.KindAPICall:
+	case view.KindAPICall:
 		p.line(renderNotice(fmt.Sprintf("turn %d · calling model...", e.Turn), p.width))
 
-	case axon.KindToolArgDelta:
+	case view.KindToolArgDelta:
 		// No live area to redraw in this mode: the header printed at
 		// KindToolCall already carries the resolved args, so a fragment
 		// arriving ahead of it has nothing useful to show yet.
 
-	case axon.KindToken:
+	case view.KindToken:
 		if e.Text == "" {
 			return
 		}
@@ -101,7 +101,7 @@ func (p *Plain) Emit(_ context.Context, e axon.Event) {
 		p.atLineStart = ended
 		p.outAtLineStart = ended
 
-	case axon.KindToolCall:
+	case view.KindToolCall:
 		if e.Tool == nil {
 			return
 		}
@@ -109,7 +109,7 @@ func (p *Plain) Emit(_ context.Context, e axon.Event) {
 		p.open[cardKey(e.Tool.ID, e.Tool.Name)] = card
 		p.line(card.header(p.width))
 
-	case axon.KindToolResult:
+	case view.KindToolResult:
 		if e.Tool == nil {
 			return
 		}
@@ -117,7 +117,7 @@ func (p *Plain) Emit(_ context.Context, e axon.Event) {
 			c.Result = e.Tool.Result
 		})
 
-	case axon.KindToolError:
+	case view.KindToolError:
 		if e.Tool == nil {
 			return
 		}
@@ -125,13 +125,13 @@ func (p *Plain) Emit(_ context.Context, e axon.Event) {
 			c.Err = e.Err
 		})
 
-	case axon.KindPruneStart:
+	case view.KindPruneStart:
 		if e.Prune == nil {
 			return
 		}
 		p.line(renderPruner(fmt.Sprintf("checkpoint: choosing what stays (%s tokens)...", compactCount(e.Prune.Before)), p.width))
 
-	case axon.KindPruneEnd:
+	case view.KindPruneEnd:
 		if e.Prune == nil {
 			return
 		}
@@ -143,10 +143,10 @@ func (p *Plain) Emit(_ context.Context, e axon.Event) {
 		}
 		p.line(renderPruner(text, p.width))
 
-	case axon.KindInfo:
+	case view.KindInfo:
 		p.line(renderNotice(e.Text, p.width))
 
-	case axon.KindError:
+	case view.KindError:
 		if isPrunerErr(e.Err) {
 			p.line(renderPruner("pruning failed: "+strings.TrimPrefix(e.Err.Error(), "pruner: "), p.width))
 			return

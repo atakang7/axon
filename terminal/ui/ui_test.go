@@ -7,7 +7,6 @@ import (
 	"errors"
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -16,8 +15,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/muesli/termenv"
 
-	"github.com/atakang7/axon/v2/plug/files"
-	axon "github.com/atakang7/axon/v2/runtime"
+	"github.com/atakang7/axon/v2/acp/view"
 )
 
 // TestMain pins the colour profile so rendered output is plain text. Without
@@ -26,82 +24,6 @@ func TestMain(m *testing.M) {
 	lipgloss.SetColorProfile(termenv.Ascii)
 
 	os.Exit(m.Run())
-}
-
-// ---------------------------------------------------------------------------
-// A model that needs no network
-// ---------------------------------------------------------------------------
-
-// scriptedModel replays a fixed list of replies, one per call. axon.Model is
-// a one-method interface precisely so the loop can be driven this way — these
-// tests exercise the real agent, the real tools and the real filesystem, and
-// fake only the thing that would otherwise cost money.
-type scriptedModel struct {
-	replies []axon.Msg
-	calls   int
-}
-
-func (m *scriptedModel) Complete(_ context.Context, req axon.Request) (*axon.Msg, error) {
-	if m.calls >= len(m.replies) {
-		return nil, errors.New("scriptedModel: more calls than replies")
-	}
-
-	reply := m.replies[m.calls]
-	m.calls++
-
-	// Stream the content the way a real provider would, so anything reading
-	// tokens sees them arrive in pieces rather than all at once.
-	if req.Stream.Token != nil {
-		for _, word := range strings.SplitAfter(reply.Content, " ") {
-			if word != "" {
-				req.Stream.Token(word)
-			}
-		}
-	}
-
-	return &reply, nil
-}
-
-func toolCallReply(id, name string, args map[string]any) axon.Msg {
-	encoded, _ := json.Marshal(args)
-
-	call := axon.ToolCall{ID: id, Type: "function"}
-	call.Function.Name = name
-	call.Function.Arguments = string(encoded)
-
-	return axon.Msg{Role: "assistant", ToolCalls: []axon.ToolCall{call}}
-}
-
-// newTestAgent builds a real agent in a throwaway workspace. The returned
-// directory is the agent's cwd, so a test can put files where its tools will
-// find them.
-func newTestAgent(t *testing.T, model axon.Model, onEvent func(context.Context, axon.Event)) (*axon.Agent, string) {
-	t.Helper()
-
-	// Keep the session file and background-shell logs inside the test's own
-	// temporary tree rather than the developer's real data directory.
-	t.Setenv("AXON_DATA_DIR", t.TempDir())
-
-	workDir := t.TempDir()
-	sess, err := axon.OpenSession(files.New(axon.Settings{}), files.Path(axon.Settings{}))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	agent, err := axon.New(axon.Config{
-		Session:      sess,
-		Model:        model,
-		SystemPrompt: "You are a test agent.",
-		Builtins:     axon.AllBuiltins(),
-		Cwd:          workDir,
-		OnEvent:      onEvent,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { agent.Close() })
-
-	return agent, workDir
 }
 
 // ---------------------------------------------------------------------------
@@ -115,19 +37,14 @@ func TestPlainSendsOnlyTheAnswerToStdout(t *testing.T) {
 	var out, errOut bytes.Buffer
 	renderer := NewPlain(&out, &errOut)
 
-	model := &scriptedModel{replies: []axon.Msg{
-		toolCallReply("call_1", "read", map[string]any{"path": "greeting.txt", "mode": "full"}),
-		{Role: "assistant", Content: "The file says hello."},
-	}}
-
-	agent, workDir := newTestAgent(t, model, renderer.Emit)
-
-	if err := os.WriteFile(filepath.Join(workDir, "greeting.txt"), []byte("hello\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := agent.Step(context.Background(), "what does greeting.txt say?"); err != nil {
-		t.Fatal(err)
+	for _, e := range []view.Event{
+		{Kind: view.KindToolCall, Tool: &view.ToolEvent{ID: "call_1", Name: "read", Args: json.RawMessage(`{"path":"greeting.txt"}`)}},
+		{Kind: view.KindToolResult, Tool: &view.ToolEvent{ID: "call_1", Name: "read", Result: "hello"}},
+		{Kind: view.KindToken, Text: "The file says "},
+		{Kind: view.KindToken, Text: "hello."},
+		{Kind: view.KindAssistantEnd, Text: "The file says hello."},
+	} {
+		renderer.Emit(context.Background(), e)
 	}
 	renderer.Close()
 
@@ -152,17 +69,17 @@ func TestFailedToolPrintsOneOutcome(t *testing.T) {
 	var out, errOut bytes.Buffer
 	renderer := NewPlain(&out, &errOut)
 
-	tool := axon.ToolEvent{ID: "call_1", Name: "exec", Args: json.RawMessage(`{"command":"false"}`)}
+	tool := view.ToolEvent{ID: "call_1", Name: "exec", Args: json.RawMessage(`{"command":"false"}`)}
 
-	renderer.Emit(context.Background(), axon.Event{Kind: axon.KindToolCall, Tool: &tool})
-	renderer.Emit(context.Background(), axon.Event{
-		Kind: axon.KindToolError,
+	renderer.Emit(context.Background(), view.Event{Kind: view.KindToolCall, Tool: &tool})
+	renderer.Emit(context.Background(), view.Event{
+		Kind: view.KindToolError,
 		Tool: &tool,
 		Err:  errors.New("exit status 1"),
 	})
-	renderer.Emit(context.Background(), axon.Event{
-		Kind: axon.KindToolResult,
-		Tool: &axon.ToolEvent{ID: "call_1", Name: "exec", Result: "exit status 1"},
+	renderer.Emit(context.Background(), view.Event{
+		Kind: view.KindToolResult,
+		Tool: &view.ToolEvent{ID: "call_1", Name: "exec", Result: "exit status 1"},
 	})
 
 	if got := strings.Count(errOut.String(), glyphToolTail); got != 1 {
@@ -191,19 +108,6 @@ func TestFailedToolClosesTheCardOnce(t *testing.T) {
 // ---------------------------------------------------------------------------
 // The interactive model's state machine
 // ---------------------------------------------------------------------------
-
-func newTestModel(t *testing.T) Model {
-	t.Helper()
-
-	agent, _ := newTestAgent(t, &scriptedModel{}, nil)
-
-	return New(Options{
-		Agent:     inHere{agent},
-		Context:   context.Background(),
-		ModelName: "test-model",
-		AgentName: "axon",
-	})
-}
 
 // apply feeds messages through Update the way the runtime would, returning the
 // resulting model.
@@ -291,7 +195,7 @@ func TestInterruptedTurnLeavesNothingInFlight(t *testing.T) {
 	m = apply(t, m,
 		toolCallMsg{ID: "call_1", Name: "exec", Args: json.RawMessage(`{"command":"sleep 60"}`)},
 		tokenMsg("partial answer"),
-		turnDoneMsg{Err: axon.ErrInterrupted},
+		turnDoneMsg{Err: view.ErrInterrupted},
 	)
 
 	if m.busy {
@@ -341,9 +245,9 @@ func TestIsCommand(t *testing.T) {
 }
 
 func TestUnknownCommandIsReportedNotSent(t *testing.T) {
-	agent, _ := newTestAgent(t, &scriptedModel{}, nil)
+	agent := newFake()
 
-	res := runCommand(inHere{agent}, "/nope")
+	res := runCommand(agent, "/nope")
 	if res.Err == nil {
 		t.Fatal("want an error for an unknown command")
 	}
@@ -353,10 +257,10 @@ func TestUnknownCommandIsReportedNotSent(t *testing.T) {
 }
 
 func TestQuitAliases(t *testing.T) {
-	agent, _ := newTestAgent(t, &scriptedModel{}, nil)
+	agent := newFake()
 
 	for _, line := range []string{"/quit", "/exit", "/q"} {
-		if !runCommand(inHere{agent}, line).Quit {
+		if !runCommand(agent, line).Quit {
 			t.Errorf("%s did not quit", line)
 		}
 	}
@@ -489,7 +393,7 @@ func TestRenderingSurvivesANarrowTerminal(t *testing.T) {
 // is a screen; it must be on the screen once there is one.
 func TestEarlyNoticeWaitsForTheScreen(t *testing.T) {
 	var b Bridge
-	b.Emit(context.Background(), axon.Event{Kind: axon.KindInfo, Text: "kept apart"})
+	b.Emit(context.Background(), view.Event{Kind: view.KindInfo, Text: "kept apart"})
 	b.Notice("a newer axon")
 
 	got := make(chan string, 2)

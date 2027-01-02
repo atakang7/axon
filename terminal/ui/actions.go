@@ -7,54 +7,19 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/atakang7/axon/v2/coder/host"
-	axon "github.com/atakang7/axon/v2/runtime"
+	"github.com/atakang7/axon/v2/acp/view"
 )
 
-// UIState holds the live Axon UI preferences mirrored in the TUI status line,
-// dashboard, and interactive controls. Plug-specific controls arrive from the
-// active ModelPlug; the UI keeps no hardcoded list of them.
-type UIState struct {
-	Provider         string
-	Route            string
-	OpenRouter       bool
-	ReasoningEffort  string
-	Temperature      *float64
-	ModelControls    []axon.ModelControl
-	ModelOptions     map[string]any
-	Browser          bool
-	BrowserAvailable bool
-	Mentor           bool
-	MentorSite       string
-	Maximizer        bool
-	MentorAvailable  bool
-	Theme            string
-	Favorites        []string
+// told does an order and takes in what the agent says about itself afterwards.
+func (m *Model) told(err error) error {
+	if err == nil {
+		m.state = m.agent.State()
+	}
+	return err
 }
 
-// applyModelOpts applies the changed options to the settings (through the
-// host when it saves them) and to the state on screen.
-func (m *Model) applyModelOpts(opts host.ModelOpts) error {
-	if m.onModelOptsChanged != nil {
-		updated, err := m.onModelOptsChanged(opts)
-		if err != nil {
-			return err
-		}
-		m.settings = updated
-	} else {
-		m.applyOptsToSession(opts)
-	}
-	opts.Apply(&m.state.ReasoningEffort, &m.state.Temperature, &m.state.ModelOptions)
-	return nil
-}
-
-// applyOptsToSession changes this session only: its settings and its model client.
-func (m *Model) applyOptsToSession(opts host.ModelOpts) {
-	model := &m.settings.Model
-	opts.Apply(&model.ReasoningEffort, &model.Temperature, &model.Options)
-	if m.agent != nil && m.state.Provider != "" && m.modelName != "" {
-		_ = m.agent.SetModel(m.state.Provider, m.modelName)
-	}
+func (m *Model) applyModelOpts(opts view.ModelOpts) error {
+	return m.told(m.agent.SetModelOpts(opts))
 }
 
 func (m Model) showError(text string) (Model, tea.Cmd) {
@@ -81,11 +46,11 @@ func (m Model) applyAction(action, arg string) (Model, tea.Cmd) {
 		}
 		return m, tea.Println(renderContextSnapshot(snap, m.width))
 	case "plan":
-		if m.agent == nil || m.agent.Session() == nil {
+		if m.agent == nil {
 			return m.showNotice("no active session")
 		}
-		s := m.agent.Session()
-		return m, tea.Println(renderPlan(m.agent.Goal(), s.Todos, m.width))
+		s := m.agent.State()
+		return m, tea.Println(renderPlan(s.Goal, s.Todos, m.width))
 
 	case "theme":
 		return m.themeAction(arg)
@@ -109,7 +74,7 @@ func (m Model) applyAction(action, arg string) (Model, tea.Cmd) {
 		return m.choiceAction(arg, choiceOption{
 			name: "reasoning effort", label: "thinking effort",
 			choices: []string{"none", "minimal", "low", "medium", "high", "xhigh", "max"},
-			opts:    func(v *string) host.ModelOpts { return host.ModelOpts{ReasoningEffort: v} },
+			opts:    func(v *string) view.ModelOpts { return view.ModelOpts{ReasoningEffort: v} },
 		})
 	case "temp":
 		return m.temperatureAction(arg)
@@ -125,21 +90,21 @@ func (m Model) applyAction(action, arg string) (Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m Model) controlAction(ctrl axon.ModelControl, arg string) (Model, tea.Cmd) {
+func (m Model) controlAction(ctrl view.ModelControl, arg string) (Model, tea.Cmd) {
 	cur := m.state.ModelOptions[ctrl.Key]
 	switch ctrl.Kind {
-	case axon.ControlBool:
+	case view.ControlBool:
 		curBool, _ := cur.(bool)
 		next, ok := parseOnOff(arg, curBool)
 		if !ok {
 			return m.showError(fmt.Sprintf("use %s on or %s off", ctrl.Command, ctrl.Command))
 		}
-		if err := m.applyModelOpts(host.ModelOpts{Options: map[string]any{ctrl.Key: next}}); err != nil {
+		if err := m.applyModelOpts(view.ModelOpts{Options: map[string]any{ctrl.Key: next}}); err != nil {
 			return m.showError(err.Error())
 		}
 		return m.showNotice(ctrl.Label + ": " + onOff(next))
 
-	case axon.ControlChoice:
+	case view.ControlChoice:
 		curStr, _ := cur.(string)
 		var choices []string
 		for _, ch := range ctrl.Choices {
@@ -150,10 +115,10 @@ func (m Model) controlAction(ctrl axon.ModelControl, arg string) (Model, tea.Cmd
 		return m.choiceAction(arg, choiceOption{
 			name: strings.ToLower(ctrl.Label), label: strings.ToLower(ctrl.Label),
 			command: ctrl.Command, current: curStr, choices: choices,
-			opts: func(v *string) host.ModelOpts { return host.ModelOpts{Options: map[string]any{ctrl.Key: *v}} },
+			opts: func(v *string) view.ModelOpts { return view.ModelOpts{Options: map[string]any{ctrl.Key: *v}} },
 		})
 
-	case axon.ControlNumber:
+	case view.ControlNumber:
 		s := strings.ToLower(strings.TrimSpace(arg))
 		switch s {
 		case "":
@@ -163,7 +128,7 @@ func (m Model) controlAction(ctrl axon.ModelControl, arg string) (Model, tea.Cmd
 			}
 			return m.showNotice(ctrl.Label + ": " + valStr)
 		case "default", "clear", "off":
-			if err := m.applyModelOpts(host.ModelOpts{Options: map[string]any{ctrl.Key: nil}}); err != nil {
+			if err := m.applyModelOpts(view.ModelOpts{Options: map[string]any{ctrl.Key: nil}}); err != nil {
 				return m.showError(err.Error())
 			}
 			return m.showNotice(ctrl.Label + ": default")
@@ -175,12 +140,12 @@ func (m Model) controlAction(ctrl axon.ModelControl, arg string) (Model, tea.Cmd
 		if (ctrl.Min != nil && val < *ctrl.Min) || (ctrl.Max != nil && val > *ctrl.Max) {
 			return m.showError(fmt.Sprintf("%s out of range", ctrl.Label))
 		}
-		if err := m.applyModelOpts(host.ModelOpts{Options: map[string]any{ctrl.Key: val}}); err != nil {
+		if err := m.applyModelOpts(view.ModelOpts{Options: map[string]any{ctrl.Key: val}}); err != nil {
 			return m.showError(err.Error())
 		}
 		return m.showNotice(fmt.Sprintf("%s: %.2g", ctrl.Label, val))
 
-	case axon.ControlString:
+	case view.ControlString:
 		s := strings.TrimSpace(arg)
 		if s == "" {
 			curStr, _ := cur.(string)
@@ -189,7 +154,7 @@ func (m Model) controlAction(ctrl axon.ModelControl, arg string) (Model, tea.Cmd
 		if strings.EqualFold(s, "default") || strings.EqualFold(s, "clear") {
 			s = ""
 		}
-		if err := m.applyModelOpts(host.ModelOpts{Options: map[string]any{ctrl.Key: s}}); err != nil {
+		if err := m.applyModelOpts(view.ModelOpts{Options: map[string]any{ctrl.Key: s}}); err != nil {
 			return m.showError(err.Error())
 		}
 		return m.showNotice(ctrl.Label + ": " + orDefault(s, "default"))
@@ -204,7 +169,7 @@ type choiceOption struct {
 	command     string
 	current     string
 	choices     []string
-	opts        func(*string) host.ModelOpts
+	opts        func(*string) view.ModelOpts
 }
 
 func (m Model) choiceAction(arg string, o choiceOption) (Model, tea.Cmd) {
@@ -234,7 +199,7 @@ func (m Model) temperatureAction(arg string) (Model, tea.Cmd) {
 		}
 		return m.showNotice("temperature: " + cur + " (set with /temp 0.0-2.0 or /temp default)")
 	case "default", "clear", "off":
-		if err := m.applyModelOpts(host.ModelOpts{ClearTemp: true}); err != nil {
+		if err := m.applyModelOpts(view.ModelOpts{ClearTemp: true}); err != nil {
 			return m.showError(err.Error())
 		}
 		return m.showNotice("temperature: default")
@@ -243,7 +208,7 @@ func (m Model) temperatureAction(arg string) (Model, tea.Cmd) {
 	if _, err := fmt.Sscanf(s, "%f", &val); err != nil || val < 0 || val > 2 {
 		return m.showError("temperature must be between 0.0 and 2.0 (or default)")
 	}
-	if err := m.applyModelOpts(host.ModelOpts{Temperature: &val}); err != nil {
+	if err := m.applyModelOpts(view.ModelOpts{Temperature: &val}); err != nil {
 		return m.showError(err.Error())
 	}
 	return m.showNotice(fmt.Sprintf("temperature: %.2g", val))
@@ -259,7 +224,7 @@ func (m Model) themeAction(arg string) (Model, tea.Cmd) {
 	if err := m.setTheme(arg); err != nil {
 		return m.showError(err.Error())
 	}
-	banner := indent + styleBanner.Render("THEME: "+strings.ToUpper(m.state.Theme)) + " " +
+	banner := indent + styleBanner.Render("THEME: "+strings.ToUpper(ActiveTheme())) + " " +
 		styleBadgeInfo.Render("accent") + " " +
 		styleBadgeOn.Render("ok") + " " +
 		styleBadgeWarn.Render("warn") + " " +
@@ -269,12 +234,12 @@ func (m Model) themeAction(arg string) (Model, tea.Cmd) {
 }
 
 func (m *Model) setTheme(name string) error {
-	m.state.Theme = ApplyTheme(name)
+	name = ApplyTheme(name)
 	m.input.FocusedStyle = inputStyle()
 	m.input.BlurredStyle = inputStyle()
 	m.spinner.Style = styleSpinner
-	if m.onThemeChanged != nil {
-		return m.onThemeChanged(m.state.Theme)
+	if m.saveTheme != nil {
+		return m.saveTheme(name)
 	}
 	return nil
 }
@@ -283,16 +248,12 @@ func (m *Model) setTheme(name string) error {
 func (m Model) favoriteAction(arg string) (Model, tea.Cmd) {
 	target := orDefault(strings.TrimSpace(arg), m.modelName)
 	star := !slices.Contains(m.state.Favorites, target)
-	if m.onFavoriteChanged != nil {
-		if err := m.onFavoriteChanged(target, star); err != nil {
-			return m.showError(err.Error())
-		}
+	if err := m.told(m.agent.SetFavorite(target, star)); err != nil {
+		return m.showError(err.Error())
 	}
 	if star {
-		m.state.Favorites = append(slices.Clone(m.state.Favorites), target)
 		return m.showNotice(glyphStar + " starred " + target)
 	}
-	m.state.Favorites = slices.DeleteFunc(slices.Clone(m.state.Favorites), func(f string) bool { return f == target })
 	return m.showNotice("removed favorite " + target)
 }
 
@@ -307,27 +268,17 @@ func (m Model) routeAction(arg string) (Model, tea.Cmd) {
 		}
 		return m.showNotice(m.routeNotice())
 	}
-	if m.fetchEndpoints == nil {
+	if !m.state.OpenRouter {
 		return m.showNotice("provider routes are only available with OpenRouter")
 	}
-	eps, err := m.fetchEndpoints(m.turnCtx, m.modelName)
+	eps, err := m.agent.Endpoints(m.modelName)
 	if err != nil {
 		return m.showError("could not load endpoints: " + err.Error())
 	}
 	return m.openPicker(pickerRoute, "Select Provider Route ("+m.modelName+")", routePickerItems(eps, m.state.Route)), nil
 }
 
-func (m *Model) setRoute(route string) error {
-	if m.onRouteChanged != nil {
-		updated, err := m.onRouteChanged(route)
-		if err != nil {
-			return err
-		}
-		m.settings = updated
-	}
-	m.state.Route = route
-	return nil
-}
+func (m *Model) setRoute(route string) error { return m.told(m.agent.SetRoute(route)) }
 
 func (m Model) routeNotice() string {
 	return "provider route: " + orDefault(m.state.Route, "auto (OpenRouter default)")
@@ -372,23 +323,11 @@ func (m *Model) setBrother(site string) error {
 	if !on {
 		site = m.state.MentorSite
 	}
-	if m.onMentorChanged != nil {
-		if err := m.onMentorChanged(on, site, nil); err != nil {
-			return err
-		}
-	}
-	m.state.Mentor, m.state.MentorSite = on, site
-	return nil
+	return m.told(m.agent.SetMentor(on, site, nil))
 }
 
 func (m *Model) setCouncil(on bool) error {
-	if m.onMentorChanged != nil {
-		if err := m.onMentorChanged(m.state.Mentor, m.state.MentorSite, &on); err != nil {
-			return err
-		}
-	}
-	m.state.Maximizer = on
-	return nil
+	return m.told(m.agent.SetMentor(m.state.Mentor, m.state.MentorSite, &on))
 }
 
 func (m Model) browserAction(arg string) (Model, tea.Cmd) {
@@ -396,19 +335,16 @@ func (m Model) browserAction(arg string) (Model, tea.Cmd) {
 	if !ok {
 		return m.showError("use /browser on or /browser off")
 	}
-	if m.onBrowserChanged != nil {
-		if err := m.onBrowserChanged(next); err != nil {
-			return m.showError(err.Error())
-		}
+	if err := m.told(m.agent.SetBrowser(next)); err != nil {
+		return m.showError(err.Error())
 	}
-	m.state.Browser = next
 	return m.showNotice("Chrome DevTools MCP browser: " + onOff(next) + " (takes effect on next session)")
 }
 
 func (m Model) limitAction(arg string) (Model, tea.Cmd) {
 	if arg == "" {
-		lim := m.settings.Model.Limit()
-		return m.openPicker(pickerLimit, "Select Context Limit", limitPickerItems(lim.Resolved(), lim.Unlimited)), nil
+		lim := m.state.ContextLimit
+		return m.openPicker(pickerLimit, "Select Context Limit", limitPickerItems(lim, lim == 0)), nil
 	}
 	tokens, err := parseTokenCount(arg)
 	if err != nil {
@@ -421,18 +357,7 @@ func (m Model) limitAction(arg string) (Model, tea.Cmd) {
 }
 
 func (m *Model) setContextLimit(tokens int) error {
-	if m.onContextLimitChanged != nil {
-		if err := m.onContextLimitChanged(tokens); err != nil {
-			return err
-		}
-	}
-	if m.agent != nil {
-		if err := m.agent.SetContextLimit(tokens); err != nil {
-			return err
-		}
-	}
-	m.settings.Model.ContextLimit = &tokens
-	return nil
+	return m.told(m.agent.SetContextLimit(tokens))
 }
 
 func limitNotice(tokens int) string {
@@ -444,7 +369,7 @@ func limitNotice(tokens int) string {
 
 func (m Model) compactAction(arg string) (Model, tea.Cmd) {
 	if arg == "" {
-		return m.openPicker(pickerCompact, "Select Auto-Compact Frequency", compactPickerItems(m.settings.Pruner.Mode)), nil
+		return m.openPicker(pickerCompact, "Select Auto-Compact Frequency", compactPickerItems(m.state.PruneMode)), nil
 	}
 	mode, ok := parsePruneMode(arg)
 	if !ok {
@@ -454,20 +379,14 @@ func (m Model) compactAction(arg string) (Model, tea.Cmd) {
 		return m.showError(err.Error())
 	}
 	note := "auto-compact: " + pruneModeLabel(mode)
-	if m.settings.Model.Limit().Unlimited {
+	if m.state.ContextLimit == 0 {
 		note += " (paused while context limit is Unlimited)"
 	}
 	return m.showNotice(note)
 }
 
-func (m *Model) setCompactMode(mode axon.PruneMode) error {
-	if m.agent != nil {
-		if err := m.agent.SetPruneMode(mode); err != nil {
-			return err
-		}
-	}
-	m.settings.Pruner.Mode = mode
-	return nil
+func (m *Model) setCompactMode(mode view.PruneMode) error {
+	return m.told(m.agent.SetPruneMode(mode))
 }
 
 func onOff(v bool) string {
@@ -477,25 +396,25 @@ func onOff(v bool) string {
 	return "off"
 }
 
-func pruneModeLabel(mode axon.PruneMode) string {
+func pruneModeLabel(mode view.PruneMode) string {
 	switch mode {
-	case axon.PruneExtreme:
+	case view.PruneExtreme:
 		return "Aggressive · 20K"
-	case axon.PruneLow:
+	case view.PruneLow:
 		return "Relaxed · 48K"
 	default:
 		return "Balanced · 32K"
 	}
 }
 
-func parsePruneMode(arg string) (axon.PruneMode, bool) {
+func parsePruneMode(arg string) (view.PruneMode, bool) {
 	switch strings.ToLower(strings.TrimSpace(arg)) {
 	case "aggressive", "extreme", "20k", "fast":
-		return axon.PruneExtreme, true
+		return view.PruneExtreme, true
 	case "balanced", "moderate", "32k", "default":
-		return axon.PruneModerate, true
+		return view.PruneModerate, true
 	case "relaxed", "low", "48k":
-		return axon.PruneLow, true
+		return view.PruneLow, true
 	default:
 		return "", false
 	}

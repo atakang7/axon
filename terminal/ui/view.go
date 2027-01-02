@@ -120,10 +120,10 @@ func (m Model) liveWork() string {
 // activePlanLine shows a 1-line highlight of the current in-progress plan step
 // so the user always sees what phase the agent is working on.
 func (m Model) activePlanLine() string {
-	if m.agent == nil || m.agent.Session() == nil {
+	if m.agent == nil {
 		return ""
 	}
-	todos := m.agent.Session().Todos
+	todos := m.agent.State().Todos
 	if len(todos) == 0 {
 		return ""
 	}
@@ -225,21 +225,21 @@ func (m Model) statusLine() string {
 		facts = append(facts, stylePruner.Render("explorer: "+m.explorerName))
 	}
 
-	if m.agent != nil && m.agent.Session() != nil {
-		if cwd := cwdLabel(m.agent.Session().Cwd); cwd != "" {
+	if m.agent != nil {
+		if cwd := cwdLabel(m.agent.State().Session.Cwd); cwd != "" {
 			facts = append(facts, styleStatus.Render(cwd))
 		}
-		if turn := m.agent.Session().Turn; turn > 0 {
+		if turn := m.agent.State().Session.Turn; turn > 0 {
 			facts = append(facts, styleStatus.Render(fmt.Sprintf("turn %d", turn)))
 		}
 	}
 
 	if m.usage.lastPrompt > 0 {
-		lim := m.settings.Model.Limit()
+		lim := m.state.ContextLimit
 		ctxStr := fmt.Sprintf("ctx %d", m.usage.lastPrompt)
 		ctxStyle := styleStatus
-		if !lim.Unlimited && lim.Resolved() > 0 {
-			pct := (m.usage.lastPrompt * 100) / lim.Resolved()
+		if lim > 0 {
+			pct := (m.usage.lastPrompt * 100) / lim
 			ctxStr = fmt.Sprintf("ctx %d (%d%%)", m.usage.lastPrompt, pct)
 			switch {
 			case pct >= 85:
@@ -324,11 +324,11 @@ func (m Model) banner() string {
 	b.WriteString(" ")
 	b.WriteString(styleStatusRoute.Render("theme:" + ActiveTheme()))
 
-	if m.agent != nil && m.agent.Session() != nil {
-		if title := m.agent.Session().Title; title != "" {
+	if m.agent != nil {
+		if title := m.agent.State().Session.Title; title != "" {
 			b.WriteString(styleStatus.Render("  · " + title))
 		}
-		if cwd := m.agent.Session().Cwd; cwd != "" {
+		if cwd := m.agent.State().Session.Cwd; cwd != "" {
 			b.WriteString("\n")
 			b.WriteString(indent)
 			b.WriteString(styleStatus.Render(cwd))

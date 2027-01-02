@@ -83,6 +83,9 @@ func newSession(s *Server, l host.Launch, path string, stopLive func(map[string]
 		agent.Close()
 		return nil, errors.New("this axon was given one session to work on: " + agent.SessionPath())
 	}
+	if l.Fresh {
+		agent.StartFresh()
+	}
 	one.controls = controls{
 		agent: agent, cfg: l.Cfg, settings: l.Settings, prefs: host.LoadModelPrefs(),
 		route: l.Settings.Providers[l.Cfg.Provider].Models[l.Cfg.ModelName].Route,

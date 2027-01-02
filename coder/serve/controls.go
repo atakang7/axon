@@ -56,7 +56,7 @@ func (b *controls) state() map[string]any {
 	}
 	// An empty pruner_model means the main model decides checkpoints; an
 	// empty explorer_model means no explore tool.
-	return map[string]any{"provider": b.cfg.Provider, "model": b.cfg.ModelName, "pruner_provider": b.cfg.Pruner.Provider, "pruner_model": b.cfg.Pruner.Model, "explorer_provider": b.cfg.Explorer.Provider, "explorer_model": b.cfg.Explorer.Model, "explorer_models": b.cfg.Explorer.Models,
+	return map[string]any{"name": b.cfg.Name, "theme": b.prefs.Theme, "provider": b.cfg.Provider, "model": b.cfg.ModelName, "pruner_provider": b.cfg.Pruner.Provider, "pruner_model": b.cfg.Pruner.Model, "explorer_provider": b.cfg.Explorer.Provider, "explorer_model": b.cfg.Explorer.Model, "explorer_models": b.cfg.Explorer.Models,
 		"prune_mode": b.settings.Pruner.Mode, "checkpoint_tokens": b.settings.Pruner.Trigger(b.settings.Model.Limit()), "checkpoints": len(s.Checkpoints),
 		"trace":         b.agent.Traces(),
 		"context_limit": b.settings.Model.Limit().Resolved(),

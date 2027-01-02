@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 
 	"github.com/atakang7/axon/v2/acp"
 	"github.com/atakang7/axon/v2/coder/config"
@@ -78,11 +79,19 @@ func (b *controls) undo(order) error {
 }
 
 func (b *controls) sendModels(r order) error {
+	from := ""
+	for _, name := range slices.Sorted(maps.Keys(b.settings.Providers)) {
+		if host.IsOpenRouterEndpoint(b.settings, name) {
+			from = name
+			break
+		}
+	}
 	models, err := host.LoadCatalog(context.Background())
 	if err != nil {
 		return err
 	}
 	b.reply = map[string]any{
+		"provider":  from,
 		"models":    host.SearchCatalog(models, r.Query, b.prefs.Favorites, 1000, r.Filter == "free"),
 		"favorites": favoriteModels(models, b.prefs.Favorites),
 		"free":      host.FreeModels(models),

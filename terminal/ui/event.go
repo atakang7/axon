@@ -9,7 +9,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	axon "github.com/atakang7/axon/v2/runtime"
+	"github.com/atakang7/axon/v2/acp/view"
 )
 
 // event.go is the seam between the two concurrency models in this program.
@@ -17,10 +17,10 @@ import (
 // axon calls Config.OnEvent synchronously, on whichever goroutine is running
 // the turn. Bubble Tea owns the terminal from its own goroutine and will only
 // accept work as messages. Bridge is the single place that crosses between
-// them: it translates one axon.Event into one tea.Msg and hands it over.
+// them: it translates one view.Event into one tea.Msg and hands it over.
 //
 // Nothing else in axon may touch the terminal from a turn goroutine, and
-// nothing else may interpret an axon.Event. Both rules are enforced by this
+// nothing else may interpret an view.Event. Both rules are enforced by this
 // being the only file that imports both worlds.
 
 // Bridge forwards runtime events into a Bubble Tea program.
@@ -57,8 +57,8 @@ func (b *Bridge) Attach(p *tea.Program) {
 //
 // It runs on the turn goroutine and must stay cheap: translate, send, return.
 // Every decision about how an event looks belongs in the view, not here.
-func (b *Bridge) Emit(_ context.Context, e axon.Event) {
-	if e.Kind == axon.KindInfo && b.wait(e.Text) {
+func (b *Bridge) Emit(_ context.Context, e view.Event) {
+	if e.Kind == view.KindInfo && b.wait(e.Text) {
 		return
 	}
 	program := b.program.Load()
@@ -111,81 +111,81 @@ type leaveMsg struct{ yes chan bool }
 // translate maps a runtime event to its UI message, or nil for events the UI
 // has nothing to say about. Returning nil rather than a no-op message keeps
 // the Update switch free of cases that do nothing.
-func translate(e axon.Event) tea.Msg {
+func translate(e view.Event) tea.Msg {
 	switch e.Kind {
-	case axon.KindSessionStart:
+	case view.KindSessionStart:
 		if e.Session == nil {
 			return nil
 		}
 		return sessionStartMsg{Provider: e.Session.Provider, Model: e.Session.Model, PrunerOn: e.Session.PrunerOn}
 
-	case axon.KindSessionEnd:
+	case view.KindSessionEnd:
 		return sessionEndMsg{}
 
-	case axon.KindUserInput:
+	case view.KindUserInput:
 		return userInputMsg(e.Text)
 
-	case axon.KindTurnStart:
+	case view.KindTurnStart:
 		return turnStartMsg{Turn: e.Turn}
 
-	case axon.KindTurnEnd:
+	case view.KindTurnEnd:
 		return turnEndMsg{Turn: e.Turn}
 
-	case axon.KindAPICall:
+	case view.KindAPICall:
 		return apiCallMsg{Turn: e.Turn}
 
-	case axon.KindToolArgDelta:
+	case view.KindToolArgDelta:
 		if e.Tool == nil || e.Tool.ArgsDelta == "" {
 			return nil
 		}
 		return toolArgDeltaMsg{ID: e.Tool.ID, Name: e.Tool.Name, Delta: e.Tool.ArgsDelta}
 
-	case axon.KindToken:
+	case view.KindToken:
 		return tokenMsg(e.Text)
 
-	case axon.KindReasoning:
+	case view.KindReasoning:
 		return reasoningMsg(e.Text)
 
-	case axon.KindAssistantEnd:
+	case view.KindAssistantEnd:
 		return assistantMsg(e.Text)
 
-	case axon.KindToolCall:
+	case view.KindToolCall:
 		if e.Tool == nil {
 			return nil
 		}
 		return toolCallMsg{ID: e.Tool.ID, Name: e.Tool.Name, Args: e.Tool.Args}
 
-	case axon.KindToolResult:
+	case view.KindToolResult:
 		if e.Tool == nil {
 			return nil
 		}
 		return toolResultMsg{ID: e.Tool.ID, Name: e.Tool.Name, Result: e.Tool.Result}
 
-	case axon.KindToolError:
+	case view.KindToolError:
 		if e.Tool == nil {
 			return nil
 		}
 		return toolErrorMsg{ID: e.Tool.ID, Name: e.Tool.Name, Err: e.Err}
 
-	case axon.KindPruneStart:
+	case view.KindPruneStart:
 		if e.Prune == nil {
 			return nil
 		}
 		return pruneStartMsg{Before: e.Prune.Before}
 
-	case axon.KindPruneEnd:
+	case view.KindPruneEnd:
 		if e.Prune == nil {
 			return nil
 		}
 		return pruneEndMsg{Before: e.Prune.Before, After: e.Prune.After, Rejected: e.Prune.Rejected}
 
-	case axon.KindInfo:
+	case view.KindInfo:
 		return noticeMsg(e.Text)
 
-	case axon.KindError:
+	case view.KindError:
 		return runtimeErrorMsg{Err: e.Err, Text: e.Text}
 
-	case axon.KindUsage:
+	case view.KindUsage:
 		if e.Usage == nil {
 			return nil
 		}

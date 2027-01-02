@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"os"
@@ -170,8 +171,9 @@ type ours struct {
 	Axon struct {
 		// Path is the session's file, for a window that keeps its own; "" is
 		// the one session every folder has.
-		Path *string `json:"path"`
-		Mode string  `json:"mode"` // "steer": stop what runs and do this instead
+		Path  *string `json:"path"`
+		Fresh bool    `json:"fresh"` // start over there, and set the old one aside
+		Mode  string  `json:"mode"`  // "steer": stop what runs and do this instead
 	} `json:"axon"`
 	Traceparent string `json:"traceparent"`
 }
@@ -206,7 +208,7 @@ func (s *Server) start(o acp.Open, path string) (*session, error) {
 	switch {
 	case path != "":
 		l = l.KeptAt(path)
-		l.Fresh = false
+		l.Fresh = oursIn(o.Meta).Axon.Fresh
 	case l.Given() != "":
 		path = l.Given() // the one session this process was given
 	default:
@@ -350,11 +352,27 @@ func sameFolder(a, b string) bool {
 // open gives the window a session, whichever process it runs in.
 func (k *link) open(ctx context.Context, method string, o acp.Open) (any, error) {
 	if method == acp.MethodNew {
+		own := oursIn(o.Meta).Axon
 		one, err := k.srv.start(o, "")
-		if own := oursIn(o.Meta).Axon.Path; errors.Is(err, host.ErrSessionInUse) && own != nil {
+		for waited := false; own.Fresh && errors.Is(err, host.ErrSessionInUse) && ctx.Err() == nil; waited = true {
+			if !waited {
+				fmt.Fprintf(os.Stderr, "axon: %v; waiting for it\n", err)
+			}
+			select {
+			case <-ctx.Done():
+			case <-time.After(5 * time.Second):
+				one, err = k.srv.start(o, "")
+			}
+		}
+		if own := own.Path; errors.Is(err, host.ErrSessionInUse) && own != nil {
 			path := *own
 			if path == "" {
+				path = k.srv.Given()
+			}
+			if path == "" {
 				path = files.Path(k.srv.Launch.Settings)
+			}
+			if *own == "" {
 				o.Meta, _ = json.Marshal(map[string]any{"axon": map[string]any{"path": path}})
 			}
 			if back, far := k.openFar(ctx, method, o, path); far == nil {

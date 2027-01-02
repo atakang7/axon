@@ -9,6 +9,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"net"
 	"os"
 	"time"
 
@@ -83,7 +84,7 @@ var commands = map[string]func(args []string) error{
 }
 
 func init() {
-	host.Version = version
+	host.Version, terminal.Version = version, version
 	fresh.Self = versionLine()
 	browser.EmbeddedMentorBridge = extension.MentorBridge
 }
@@ -130,10 +131,40 @@ func run() error {
 	case opts.worker:
 		return host.RunWorker(l, opts.prompt, opts.newSession)
 	case opts.prompt != "":
-		return terminal.Once(l, opts.prompt)
+		return once(l, opts.prompt)
 	default:
-		return terminal.Run(l, os.Args[1:], terminal.Updates{Install: installUpdate, Watch: installReleases})
+		return openTerminal(os.Args[1:])
 	}
+}
+
+// once does one prompt with an agent in this process, for a script.
+func once(l host.Launch, prompt string) error {
+	ctx, stop := host.OnceContext()
+	defer stop()
+	here, there := net.Pipe()
+	agent := serve.New(context.Background(), l)
+	go func() { _ = agent.Serve(there) }()
+	cwd, _ := os.Getwd()
+	err := terminal.Once(ctx, here, cwd, prompt)
+	agent.Close()
+	return err
+}
+
+// openTerminal opens Axon Terminal on an agent this machine's daemon runs.
+func openTerminal(args []string) error {
+	with := terminal.Launcher{
+		Open: envcli.Window, Install: installUpdate, Replaced: fresh.OnReplaced, Env: envcli.Command,
+		Offer: func(ctx context.Context) string {
+			if o := envcli.FindOffer(ctx); len(o.Others) > 0 {
+				return o.String()
+			}
+			return ""
+		},
+	}
+	if os.Getenv("AXON_NO_AUTO_UPDATE") != "1" && version != "dev" {
+		with.Watch = installReleases
+	}
+	return terminal.Run(args, with)
 }
 
 func versionLine() string { return fmt.Sprintf("axon %s (%s, built %s)", version, commit, date) }

@@ -5,7 +5,7 @@ import (
 	"sort"
 	"strings"
 
-	axon "github.com/atakang7/axon/v2/runtime"
+	"github.com/atakang7/axon/v2/acp/view"
 )
 
 // command.go owns the slash commands: input that axon handles itself
@@ -131,10 +131,10 @@ var commands = map[string]command{
 		Name: "/pwd",
 		Help: "show the working directory",
 		Run: func(agent Agent, _ string) commandResult {
-			if agent == nil || agent.Session() == nil {
+			if agent == nil {
 				return commandResult{Err: fmt.Errorf("no active session")}
 			}
-			return commandResult{Notice: agent.Session().Cwd}
+			return commandResult{Notice: agent.State().Session.Cwd}
 		},
 	},
 
@@ -142,16 +142,16 @@ var commands = map[string]command{
 		Name: "/session",
 		Help: "show session file, turn count and pending undos",
 		Run: func(agent Agent, _ string) commandResult {
-			if agent == nil || agent.Session() == nil {
+			if agent == nil {
 				return commandResult{Err: fmt.Errorf("no active session")}
 			}
-			session := agent.Session()
+			session := agent.State().Session
 
 			return commandResult{Notice: fmt.Sprintf("turn %d · %d messages · %d %s · %s",
 				session.Turn,
-				len(session.Messages),
+				session.Messages,
 				len(session.Edits), plural(len(session.Edits), "edit", "edits"),
-				agent.SessionPath(),
+				session.Path,
 			)}
 		},
 	},
@@ -359,7 +359,7 @@ func isCommand(line string) bool {
 
 // runCommandWithControls dispatches built-in commands and any slash commands
 // advertised by the active model plug's controls.
-func runCommandWithControls(agent Agent, controls []axon.ModelControl, line string) commandResult {
+func runCommandWithControls(agent Agent, controls []view.ModelControl, line string) commandResult {
 	name, arg, _ := strings.Cut(strings.TrimSpace(line), " ")
 	name = strings.ToLower(name)
 	arg = strings.TrimSpace(arg)
@@ -387,7 +387,7 @@ func runCommandWithControls(agent Agent, controls []axon.ModelControl, line stri
 
 // helpText renders the command table (built-in commands plus any plug
 // controls), sorted so the list is stable between runs.
-func helpText(controls ...axon.ModelControl) string {
+func helpText(controls ...view.ModelControl) string {
 	type entry struct {
 		name, arg, help string
 	}
@@ -418,11 +418,11 @@ func helpText(controls ...axon.ModelControl) string {
 	return b.String()
 }
 
-func controlArgHint(ctrl axon.ModelControl) string {
+func controlArgHint(ctrl view.ModelControl) string {
 	switch ctrl.Kind {
-	case axon.ControlBool:
+	case view.ControlBool:
 		return "[on|off]"
-	case axon.ControlChoice:
+	case view.ControlChoice:
 		vals := []string{"default"}
 		for _, ch := range ctrl.Choices {
 			if ch.Value != "" {
@@ -430,9 +430,9 @@ func controlArgHint(ctrl axon.ModelControl) string {
 			}
 		}
 		return "[" + strings.Join(vals, "|") + "]"
-	case axon.ControlNumber:
+	case view.ControlNumber:
 		return "[num|default]"
-	case axon.ControlString:
+	case view.ControlString:
 		return "[value|default]"
 	}
 	return ""

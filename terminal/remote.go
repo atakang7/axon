@@ -5,80 +5,48 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/atakang7/axon/v2/acp"
-	"github.com/atakang7/axon/v2/coder/host"
-	axon "github.com/atakang7/axon/v2/runtime"
+	"github.com/atakang7/axon/v2/acp/view"
 	"github.com/atakang7/axon/v2/terminal/ui"
 )
 
 // remote is the agent behind this window: a process of its own that the daemon
 // started. It is asked over ACP, and comes back when the daemon was replaced.
 type remote struct {
-	ctx    context.Context
-	dial   func(context.Context) (io.ReadWriteCloser, error)
-	bridge *ui.Bridge
-	cwd    string
+	ctx  context.Context
+	dial func(context.Context) (io.ReadWriteCloser, error)
+	emit func(context.Context, view.Event)
+	cwd  string
 
 	mu    sync.Mutex
 	conn  *acp.Agent
 	id    string
-	last  seen
-	sess  *axon.Session // last as a session; replaced, never changed
+	last  view.State
 	ended chan struct{} // told when the agent is idle again
 }
 
 var _ ui.Agent = (*remote)(nil)
 
-// seen is what the agent shows of itself while it is idle.
-type seen struct {
-	Session struct {
-		ID       string      `json:"id"`
-		Path     string      `json:"path"`
-		Cwd      string      `json:"cwd"`
-		Title    string      `json:"title"`
-		Turn     int         `json:"turn"`
-		Messages int         `json:"messages"`
-		Edits    []axon.Edit `json:"edits"`
-	} `json:"session"`
-	Usage struct {
-		Prompt     int     `json:"prompt"`
-		Completion int     `json:"completion"`
-		Cached     int     `json:"cached"`
-		Requests   int     `json:"requests"`
-		Cost       float64 `json:"cost"`
-	} `json:"usage"`
-	Goal       *axon.GoalView `json:"goal"`
-	Todos      []axon.Todo    `json:"todos"`
-	Background bool           `json:"background"`
-}
-
-// copy is the session as the screen knows one.
-func (s *seen) copy() *axon.Session {
-	in := s.Session
-	sess := &axon.Session{ID: in.ID, Cwd: in.Cwd, Title: in.Title, Turn: in.Turn, Edits: in.Edits,
-		Messages: make([]axon.Msg, in.Messages), Todos: s.Todos}
-	sess.PromptTokens, sess.CompletionTokens, sess.CachedTokens = s.Usage.Prompt, s.Usage.Completion, s.Usage.Cached
-	sess.Requests, sess.Cost = s.Usage.Requests, s.Usage.Cost
-	return sess
-}
-
-// openRemote opens the session called resume, or the one at path when there is
-// none of that name.
-func openRemote(r *remote, resume, path string) error {
+// openRemote opens the session called resume, or this folder's when there is
+// none of that name. With fresh it starts over, and the old one is set aside.
+func openRemote(r *remote, resume string, fresh bool) error {
 	r.ended = make(chan struct{}, 1)
 	if err := r.connect(); err != nil {
 		return err
 	}
 	if resume != "" {
-		if _, err := r.open(acp.MethodResume, resume, r.cwd, ""); err == nil {
+		if _, err := r.open(acp.MethodResume, resume, r.cwd, false); err == nil {
 			return nil
 		}
 	}
-	if _, err := r.open(acp.MethodNew, "", r.cwd, path); err != nil {
+	if _, err := r.open(acp.MethodNew, "", r.cwd, fresh); err != nil {
 		r.hangup()
 		return err
 	}
@@ -90,18 +58,18 @@ func (r *remote) connect() error {
 	if err != nil {
 		return err
 	}
-	ab := newACPBridge(r.bridge)
+	ab := newACPBridge(r.emit)
 	conn, err := acp.Dial(r.ctx, rw, acp.Window{
-		Info: acp.Info{Name: "axon-terminal", Version: host.Version},
+		Info: acp.Info{Name: "axon-terminal", Version: Version},
 		Meta: json.RawMessage(`{"axon":{}}`),
 		Update: func(id string, u acp.Update) {
 			r.heard(u)
 			ab.update(id, u)
 		},
 		Extra: func(method string, params json.RawMessage) {
-			if method == "_axon/state" {
+			if method == view.MethodState {
 				var news struct {
-					State *seen `json:"state"`
+					State *view.State `json:"state"`
 				}
 				if json.Unmarshal(params, &news) == nil {
 					r.show(news.State)
@@ -122,10 +90,10 @@ func (r *remote) connect() error {
 }
 
 // open reports whether the session is in the middle of a job.
-func (r *remote) open(method, id, cwd, path string) (busy bool, err error) {
+func (r *remote) open(method, id, cwd string, fresh bool) (busy bool, err error) {
 	ask := acp.Open{SessionID: id, Cwd: cwd, MCPServers: []acp.MCPServer{}}
 	if method == acp.MethodNew { // "" is the one session every folder has
-		ask.Meta, _ = json.Marshal(map[string]any{"axon": map[string]any{"path": path}})
+		ask.Meta, _ = json.Marshal(map[string]any{"axon": map[string]any{"path": "", "fresh": fresh}})
 	}
 	var opened acp.Opened
 	conn, _ := r.line()
@@ -137,9 +105,9 @@ func (r *remote) open(method, id, cwd, path string) (busy bool, err error) {
 	}
 	var meta struct {
 		Axon struct {
-			Busy     bool     `json:"busy"`
-			State    *seen    `json:"state"`
-			Warnings []string `json:"warnings"`
+			Busy     bool        `json:"busy"`
+			State    *view.State `json:"state"`
+			Warnings []string    `json:"warnings"`
 		} `json:"axon"`
 	}
 	_ = json.Unmarshal(opened.Meta, &meta)
@@ -164,12 +132,12 @@ func (r *remote) hangup() {
 }
 
 // show takes in what an idle agent says about itself.
-func (r *remote) show(s *seen) {
+func (r *remote) show(s *view.State) {
 	if s == nil {
 		return
 	}
 	r.mu.Lock()
-	r.last, r.sess = *s, s.copy()
+	r.last = *s
 	r.mu.Unlock()
 	select {
 	case r.ended <- struct{}{}:
@@ -184,21 +152,16 @@ func (r *remote) heard(u acp.Update) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.sess == nil {
+	if u.Kind == acp.UpdateInfo {
+		if u.Title != "" {
+			r.last.Session.Title = u.Title
+		}
 		return
 	}
-	if u.Kind == acp.UpdateInfo {
-		if u.Title == "" {
-			return
-		}
-		r.last.Session.Title = u.Title
-	} else {
-		r.last.Todos = nil
-		for _, e := range u.Entries {
-			r.last.Todos = append(r.last.Todos, axon.Todo{Content: e.Content, Status: e.Status})
-		}
+	r.last.Todos = nil
+	for _, e := range u.Entries {
+		r.last.Todos = append(r.last.Todos, view.Todo{Content: e.Content, Status: e.Status})
 	}
-	r.sess = r.last.copy()
 }
 
 // again finds the session after the line broke, as when the daemon was
@@ -215,9 +178,9 @@ func (r *remote) again() (busy bool, err error) {
 	case <-r.ended:
 	default:
 	}
-	busy, err = r.open(acp.MethodResume, id, r.Session().Cwd, "")
+	busy, err = r.open(acp.MethodResume, id, r.State().Session.Cwd, false)
 	if err == nil {
-		r.bridge.Notice("reconnected to the agent")
+		r.emit(r.ctx, view.Event{Kind: view.KindInfo, Text: "reconnected to the agent"})
 	}
 	return busy, err
 }
@@ -232,7 +195,7 @@ func (r *remote) order(name string, params map[string]any, data any) error {
 		}
 		var back struct {
 			Data  json.RawMessage `json:"data"`
-			State *seen           `json:"state"`
+			State *view.State     `json:"state"`
 		}
 		ctx, cancel := context.WithTimeout(r.ctx, 30*time.Second)
 		err := conn.Call(ctx, "_axon/"+name, ask, &back)
@@ -256,12 +219,14 @@ func (r *remote) order(name string, params map[string]any, data any) error {
 func (r *remote) Step(ctx context.Context, input string) error {
 	for try := 0; ; try++ {
 		conn, id := r.line()
-		turn := r.Session().Turn
+		turn := r.State().Session.Turn
 		var done acp.Done
 		err := conn.Call(ctx, acp.MethodPrompt, acp.Prompt{SessionID: id, Prompt: []acp.Block{acp.Text(input)}}, &done)
 		switch {
 		case err == nil && done.StopReason == acp.StopCancelled:
-			return axon.ErrInterrupted
+			return view.ErrInterrupted
+		case err == nil && done.StopReason == acp.StopMaxTurns:
+			return errors.New("stopped: that took more steps than one prompt may")
 		case !errors.Is(err, acp.ErrClosed) || try > 0:
 			return err
 		}
@@ -274,13 +239,13 @@ func (r *remote) Step(ctx context.Context, input string) error {
 				// The state told on joining is from before the job.
 				select {
 				case <-r.ended:
-					idle = r.Session().Turn > turn
+					idle = r.State().Session.Turn > turn
 				case <-ctx.Done():
 					return ctx.Err()
 				}
 			}
 		}
-		if r.Session().Turn > turn {
+		if r.State().Session.Turn > turn {
 			return nil // it got the message and finished without us
 		}
 	}
@@ -291,22 +256,10 @@ func (r *remote) Interrupt() {
 	_ = conn.Cancel(id)
 }
 
-func (r *remote) Session() *axon.Session {
+func (r *remote) State() view.State {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.sess
-}
-
-func (r *remote) SessionPath() string {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.last.Session.Path
-}
-
-func (r *remote) Goal() *axon.GoalView {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.last.Goal
+	return r.last
 }
 
 // background reports whether the agent has commands running that would end
@@ -315,34 +268,34 @@ func (r *remote) background() bool {
 	if r.order("get_state", nil, nil) != nil {
 		return true
 	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.last.Background
+	return r.State().Background
 }
 
-func (r *remote) Context() (snap axon.ContextSnapshot, err error) {
-	return snap, r.order("context", nil, &snap)
+func (r *remote) Context() (snap view.ContextSnapshot, err error) {
+	err = r.order("context", nil, &snap)
+	return snap, err
 }
 
 func (r *remote) Reset() error { return r.order("reset", nil, nil) }
 
 func (r *remote) Undo() (string, error) {
-	if len(r.Session().Edits) == 0 {
+	if len(r.State().Session.Edits) == 0 {
 		return "", nil
 	}
 	var back struct {
 		Path string `json:"path"`
 	}
-	return back.Path, r.order("undo", nil, &back)
+	err := r.order("undo", nil, &back)
+	return back.Path, err
 }
 
 func (r *remote) Cd(path string) (string, error) {
 	err := r.order("change_cwd", map[string]any{"path": path}, nil)
-	return r.Session().Cwd, err
+	return r.State().Session.Cwd, err
 }
 
 // kept is what Axon adds to a listed session.
-func kept(s acp.Session) (m axon.SessionMeta) {
+func kept(s acp.Session) (m view.SessionMeta) {
 	var meta struct {
 		Axon struct {
 			Path      string    `json:"path"`
@@ -351,12 +304,12 @@ func kept(s acp.Session) (m axon.SessionMeta) {
 		} `json:"axon"`
 	}
 	_ = json.Unmarshal(s.Meta, &meta)
-	m = axon.SessionMeta{ID: s.ID, Cwd: s.Cwd, Title: s.Title, Path: meta.Axon.Path, Turn: meta.Axon.Turn, StartedAt: meta.Axon.StartedAt}
+	m = view.SessionMeta{ID: s.ID, Cwd: s.Cwd, Title: s.Title, Path: meta.Axon.Path, Turn: meta.Axon.Turn, StartedAt: meta.Axon.StartedAt}
 	m.UpdatedAt, _ = time.Parse(time.RFC3339, s.UpdatedAt)
 	return m
 }
 
-func (r *remote) Sessions() []axon.SessionMeta {
+func (r *remote) Sessions() []view.SessionMeta {
 	conn, _ := r.line()
 	all, err := conn.Sessions(r.ctx, "")
 	if errors.Is(err, acp.ErrClosed) {
@@ -365,8 +318,8 @@ func (r *remote) Sessions() []axon.SessionMeta {
 			all, _ = conn.Sessions(r.ctx, "")
 		}
 	}
-	current := filepath.Clean(r.SessionPath())
-	out := make([]axon.SessionMeta, 0, len(all))
+	current := filepath.Clean(r.State().Session.Path)
+	out := make([]view.SessionMeta, 0, len(all))
 	for _, s := range all {
 		m := kept(s)
 		m.Current = m.Path != "" && filepath.Clean(m.Path) == current
@@ -381,7 +334,7 @@ func (r *remote) SwitchSession(path string) error {
 		if m.Path != path {
 			continue
 		}
-		if _, err := r.open(acp.MethodResume, m.ID, m.Cwd, ""); err != nil {
+		if _, err := r.open(acp.MethodResume, m.ID, m.Cwd, false); err != nil {
 			return err
 		}
 		if _, now := r.line(); now != old {
@@ -404,7 +357,7 @@ func (r *remote) SetExplorerModel(provider, model string) error {
 	return r.order("select_explorer", map[string]any{"provider": provider, "model": model}, nil)
 }
 
-func (r *remote) SetPruneMode(mode axon.PruneMode) error {
+func (r *remote) SetPruneMode(mode view.PruneMode) error {
 	return r.order("set_prune_mode", map[string]any{"mode": mode}, nil)
 }
 
@@ -412,11 +365,11 @@ func (r *remote) SetContextLimit(tokens int) error {
 	return r.order("set_context_limit", map[string]any{"tokens": tokens}, nil)
 }
 
-func (r *remote) setRoute(route string) error {
+func (r *remote) SetRoute(route string) error {
 	return r.order("select_route", map[string]any{"route": route}, nil)
 }
 
-func (r *remote) setOpts(o host.ModelOpts) error {
+func (r *remote) SetModelOpts(o view.ModelOpts) error {
 	if o.ReasoningEffort != nil {
 		if err := r.order("set_reasoning_effort", map[string]any{"reasoning_effort": *o.ReasoningEffort}, nil); err != nil {
 			return err
@@ -426,4 +379,70 @@ func (r *remote) setOpts(o host.ModelOpts) error {
 		return nil
 	}
 	return r.order("set_model_opts", map[string]any{"temperature": o.Temperature, "clear_temperature": o.ClearTemp, "options": o.Options}, nil)
+}
+
+func (r *remote) SetFavorite(model string, on bool) error {
+	return r.order("favorite", map[string]any{"model": model, "on": on}, nil)
+}
+
+func (r *remote) SetMentor(on bool, site string, maximizer *bool) error {
+	return r.order("set_mentor", map[string]any{"on": on, "provider": site, "maximizer": maximizer}, nil)
+}
+
+func (r *remote) SetBrowser(on bool) error {
+	return r.order("set_browser", map[string]any{"on": on}, nil)
+}
+
+// Models lists what /model offers: the models set up, then the provider's
+// catalog when there is one. Without it the models set up still work.
+func (r *remote) Models(query string, freeOnly bool) ([]ui.CatalogItem, error) {
+	state := r.State()
+	var out []ui.CatalogItem
+	seen := map[string]bool{}
+	add := func(item ui.CatalogItem) {
+		if name := item.Provider + "/" + item.ID; !seen[name] {
+			seen[name] = true
+			item.Favorite = slices.Contains(state.Favorites, item.ID)
+			out = append(out, item)
+		}
+	}
+	if !freeOnly {
+		for _, name := range slices.Sorted(maps.Keys(state.Providers)) {
+			for _, id := range slices.Sorted(slices.Values(state.Providers[name])) {
+				if strings.Contains(strings.ToLower(name+"/"+id), strings.ToLower(query)) {
+					add(ui.CatalogItem{Provider: name, ID: id, Name: id})
+				}
+			}
+		}
+	}
+	filter := ""
+	if freeOnly {
+		filter = "free"
+	}
+	var back view.Models
+	if r.order("models", map[string]any{"query": query, "filter": filter}, &back) != nil || back.Provider == "" {
+		return out, nil
+	}
+	free := map[string]bool{}
+	for _, m := range back.Free {
+		free[m.ID] = true
+	}
+	for _, m := range back.Models[:min(len(back.Models), 300)] {
+		add(ui.CatalogItem{Provider: back.Provider, ID: m.ID, Name: m.Name, Context: m.Context,
+			PromptPrice: m.Prompt, CompletionPrice: m.Completion, Tools: m.Tools, Vision: m.Vision, Free: free[m.ID]})
+	}
+	return out, nil
+}
+
+func (r *remote) Endpoints(model string) ([]ui.RouteOption, error) {
+	var back view.Endpoints
+	if err := r.order("endpoints", map[string]any{"model": model}, &back); err != nil {
+		return nil, err
+	}
+	out := make([]ui.RouteOption, 0, len(back.Endpoints))
+	for _, e := range back.Endpoints {
+		out = append(out, ui.RouteOption{Tag: e.Tag, ProviderName: e.Provider, Context: e.Context,
+			PromptPrice: e.Prompt, CompletionPrice: e.Completion, Throughput: e.Speed})
+	}
+	return out, nil
 }

@@ -15,99 +15,35 @@ import (
 	"github.com/charmbracelet/bubbles/textarea"
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/atakang7/axon/v2/coder/host"
-	axon "github.com/atakang7/axon/v2/runtime"
+	"github.com/atakang7/axon/v2/acp/view"
 )
 
-// Options configures a Model. Every field is required.
+// Options configures a Model.
 type Options struct {
-	// Agent is the runtime this UI drives.
+	// Agent is the agent this screen drives.
 	Agent Agent
 
-	// Context is the parent context for every turn. Cancelling it — via a
-	// signal, typically — ends the program.
+	// Context is the parent context for every turn. Cancelling it, by a signal
+	// say, ends the program.
 	Context context.Context
 
-	// ModelName is shown in the status line, e.g. "gpt-4o".
-	ModelName string
+	Version string // shown dim beside the name, e.g. "v2.17.1"
 
-	// PrunerName is the model that decides checkpoints, shown in the status
-	// line. Empty means the main model decides.
-	PrunerName string
+	Theme     string                   // the palette to start with
+	SaveTheme func(theme string) error // may be nil
 
-	// ExplorerName is the explore tool's model. Empty means no explorer.
-	ExplorerName string
-
-	// AgentName labels the personality in the banner, e.g. "reviewer".
-	AgentName string
-
-	// Version is the build version shown dim beside the name, e.g. "v2.17.1".
-	Version string
-
-	// Settings provides the available endpoints and models for the picker.
-	Settings axon.Settings
-
-	// OnModelChanged is called when the user picks a new model from the
-	// /model list. It lets the caller persist the choice so it survives
-	// restarts. The callback runs on the UI goroutine and must not block.
-	// May be nil.
-	OnModelChanged func(provider, model string)
-
-	// OnPrunerChanged is called when the user picks a checkpoint model from
-	// the /pruner list; an empty model means the main model. It lets the
-	// caller persist the choice so it survives restarts. The callback runs on
-	// the UI goroutine and must not block. May be nil.
-	OnPrunerChanged func(provider, model string)
-
-	// OnExplorerChanged is OnPrunerChanged for the /explorer list; an empty
-	// model turns the explorer off. May be nil.
-	OnExplorerChanged func(provider, model string)
-
-	// Update starts /update. It must return at once and report through
-	// Bridge.Notice. May be nil.
+	// Update runs /update, and Env runs /env with its argument. Both return at
+	// once and report through Bridge.Notice. Either may be nil.
 	Update func()
-
-	// Env runs /env with its argument. It must return at once and report
-	// through Bridge.Notice. May be nil.
-	Env func(arg string)
-
-	// State seeds the live Axon UI preferences (route, OpenRouter controls,
-	// Brother/Mentor LLM, Browser MCP, theme, favorites).
-	State UIState
-
-	// FetchModels optionally loads the OpenRouter + configured model catalog
-	// for /model. When nil, /model lists only Settings.Providers.
-	FetchModels func(ctx context.Context, query string, freeOnly bool) ([]CatalogItem, error)
-
-	// FetchEndpoints optionally fetches OpenRouter provider routes for /route.
-	FetchEndpoints func(ctx context.Context, model string) ([]RouteOption, error)
-
-	// Step optionally drives one turn (for example over ACP). When nil,
-	// Agent.Step is called directly.
-	Step func(ctx context.Context, input string) error
-
-	// Interrupt optionally cancels an active turn. When nil, Agent.Interrupt
-	// is called directly.
-	Interrupt func()
-
-	// Persistence & runtime-sync callbacks for Axon UI parity controls.
-	OnFavoriteChanged     func(model string, on bool) error
-	OnRouteChanged        func(route string) (axon.Settings, error)
-	OnModelOptsChanged    func(opts host.ModelOpts) (axon.Settings, error)
-	OnMentorChanged       func(on bool, site string, maximizer *bool) error
-	OnBrowserChanged      func(on bool) error
-	OnContextLimitChanged func(tokens int) error
-	OnThemeChanged        func(theme string) error
+	Env    func(arg string)
 }
 
 // Model is the Bubble Tea model. It is passed by value, so every field must
 // be safe to copy — which is why the streamed text is a string rather than a
 // strings.Builder.
 type Model struct {
-	agent     Agent
-	stepFn    func(ctx context.Context, input string) error
-	interrupt func()
-	turnCtx   context.Context
+	agent   Agent
+	turnCtx context.Context
 
 	modelName    string
 	prunerName   string
@@ -119,29 +55,10 @@ type Model struct {
 	spinner spinner.Model
 	width   int
 
-	settings     axon.Settings
-	state        UIState
+	state        view.State // as of the last order, or the last turn
 	picker       list.Model
 	activePicker pickerKind
-
-	// onModelChanged persists a /model selection so it survives restarts.
-	// nil when the caller does not care.
-	onModelChanged func(provider, model string)
-
-	// onPrunerChanged and onExplorerChanged persist /pruner and /explorer
-	// selections. nil when the caller does not care.
-	onPrunerChanged   func(provider, model string)
-	onExplorerChanged func(provider, model string)
-
-	fetchModels           func(ctx context.Context, query string, freeOnly bool) ([]CatalogItem, error)
-	fetchEndpoints        func(ctx context.Context, model string) ([]RouteOption, error)
-	onFavoriteChanged     func(model string, on bool) error
-	onRouteChanged        func(route string) (axon.Settings, error)
-	onModelOptsChanged    func(opts host.ModelOpts) (axon.Settings, error)
-	onMentorChanged       func(on bool, site string, maximizer *bool) error
-	onBrowserChanged      func(on bool) error
-	onContextLimitChanged func(tokens int) error
-	onThemeChanged        func(theme string) error
+	saveTheme    func(theme string) error
 
 	// update starts installing the latest release.
 	update func()
@@ -190,58 +107,36 @@ type usage struct {
 	lastCompletion int     // completion tokens from the most recent call
 }
 
+func usageOf(u view.Usage) usage {
+	return usage{prompt: u.Prompt, completion: u.Completion, cached: u.Cached, cost: u.Cost}
+}
+
 // New builds the model. The program is not running yet, so this only
 // constructs — the first frame is produced by Init.
 func New(opts Options) Model {
-	if opts.State.Theme != "" {
-		ApplyTheme(opts.State.Theme)
+	if opts.Theme != "" {
+		ApplyTheme(opts.Theme)
 	}
+	state := opts.Agent.State()
 	m := Model{
-		agent:                 opts.Agent,
-		stepFn:                opts.Step,
-		interrupt:             opts.Interrupt,
-		turnCtx:               opts.Context,
-		modelName:             opts.ModelName,
-		prunerName:            opts.PrunerName,
-		explorerName:          opts.ExplorerName,
-		agentName:             opts.AgentName,
-		version:               opts.Version,
-		input:                 newInput(),
-		spinner:               newSpinner(),
-		settings:              opts.Settings,
-		state:                 opts.State,
-		onModelChanged:        opts.OnModelChanged,
-		onPrunerChanged:       opts.OnPrunerChanged,
-		onExplorerChanged:     opts.OnExplorerChanged,
-		fetchModels:           opts.FetchModels,
-		fetchEndpoints:        opts.FetchEndpoints,
-		onFavoriteChanged:     opts.OnFavoriteChanged,
-		onRouteChanged:        opts.OnRouteChanged,
-		onModelOptsChanged:    opts.OnModelOptsChanged,
-		onMentorChanged:       opts.OnMentorChanged,
-		onBrowserChanged:      opts.OnBrowserChanged,
-		onContextLimitChanged: opts.OnContextLimitChanged,
-		onThemeChanged:        opts.OnThemeChanged,
-		update:                opts.Update,
-		env:                   opts.Env,
+		agent:        opts.Agent,
+		turnCtx:      opts.Context,
+		modelName:    state.Model,
+		prunerName:   state.PrunerModel,
+		explorerName: state.ExplorerModel,
+		agentName:    state.Name,
+		version:      opts.Version,
+		input:        newInput(),
+		spinner:      newSpinner(),
+		state:        state,
+		saveTheme:    opts.SaveTheme,
+		update:       opts.Update,
+		env:          opts.Env,
+		// What the session took before this window opened.
+		usage: usageOf(state.Usage),
 	}
 
-	// Seed usage from the session's persisted totals so the status line
-	// continues across restarts instead of resetting to zero. lastPrompt
-	// is left zero — the next call fills it.
-	if s := opts.Agent.Session(); s != nil {
-		m.usage.prompt = s.PromptTokens
-		m.usage.completion = s.CompletionTokens
-		m.usage.cached = s.CachedTokens
-		m.usage.cost = s.Cost
-	}
-
-	var items []list.Item
-	for pName, p := range opts.Settings.Providers {
-		for _, mName := range p.ModelNames() {
-			items = append(items, modelItem{provider: pName, model: mName})
-		}
-	}
+	items := modelPickerItems(state.Providers, "")
 	m.picker = list.New(items, list.NewDefaultDelegate(), defaultWidth, 14)
 	m.picker.Title = "Select Model"
 	m.picker.SetShowStatusBar(false)
@@ -520,11 +415,7 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 func (m Model) cancel() (tea.Model, tea.Cmd) {
 	if m.busy {
 		m.interrupted = true
-		if m.interrupt != nil {
-			m.interrupt()
-		} else {
-			m.agent.Interrupt()
-		}
+		m.agent.Interrupt()
 
 		return m, nil
 	}
@@ -569,12 +460,9 @@ func (m Model) submit() (tea.Model, tea.Cmd) {
 // through this command — it arrives as messages from the Bridge while Step is
 // still running. Only the completion is reported here.
 func (m Model) runTurn(input string) tea.Cmd {
-	agent, stepFn, ctx := m.agent, m.stepFn, m.turnCtx
+	agent, ctx := m.agent, m.turnCtx
 
 	return func() tea.Msg {
-		if stepFn != nil {
-			return turnDoneMsg{Err: stepFn(ctx, input)}
-		}
 		return turnDoneMsg{Err: agent.Step(ctx, input)}
 	}
 }
@@ -600,7 +488,7 @@ func (m Model) applyCommand(res commandResult) (tea.Model, tea.Cmd) {
 	case res.Action != "":
 		return m.applyAction(res.Action, res.ActionArg)
 	case res.SelectPruner:
-		return m.openPicker(pickerPruner, "Select checkpoint model", modelPickerItems(m.settings, "main model decides (default)")), nil
+		return m.openPicker(pickerPruner, "Select checkpoint model", modelPickerItems(m.state.Providers, "main model decides (default)")), nil
 	case res.Update:
 		if m.update == nil {
 			return m.showNotice("updates are not available here")
@@ -614,7 +502,7 @@ func (m Model) applyCommand(res commandResult) (tea.Model, tea.Cmd) {
 		m.env(res.Env)
 		return m, nil
 	case res.SelectExplorer:
-		return m.openPicker(pickerExplorer, "Select explorer model (read-only)", modelPickerItems(m.settings, "no explorer")), nil
+		return m.openPicker(pickerExplorer, "Select explorer model (read-only)", modelPickerItems(m.state.Providers, "no explorer")), nil
 	case res.SelectSession:
 		items := buildSessionItems(m.agent)
 		if len(items) == 0 {
@@ -689,6 +577,7 @@ func (m Model) findCard(id, name string) int {
 // finishTurn settles everything left over when Step returns: uncommitted
 // text, cards the runtime never closed, and the outcome itself.
 func (m Model) finishTurn(err error) (tea.Model, tea.Cmd) {
+	m.state = m.agent.State()
 	var cmds []tea.Cmd
 
 	if cmd := m.commitReasoning(); cmd != nil {
@@ -713,7 +602,7 @@ func (m Model) finishTurn(err error) (tea.Model, tea.Cmd) {
 	m.cards = nil
 
 	switch {
-	case m.interrupted || errors.Is(err, axon.ErrInterrupted):
+	case m.interrupted || errors.Is(err, view.ErrInterrupted):
 		cmds = append(cmds, tea.Println(renderNotice("interrupted", m.width)))
 
 	case errors.Is(err, context.Canceled):
