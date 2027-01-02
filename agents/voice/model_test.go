@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/atakang7/axon/v2/agents/voice/brain"
+	"github.com/atakang7/axon/agents/voice/brain"
 )
 
 // modelServer stands in for OpenRouter.

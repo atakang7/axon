@@ -1,13 +1,13 @@
 package cli
 
 import (
-	"github.com/atakang7/axon/v2/acp/key"
+	"github.com/atakang7/axon/acp/key"
 	"os"
 	"path/filepath"
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/atakang7/axon/v2/daemon/state"
+	"github.com/atakang7/axon/daemon/state"
 )
 
 // defaultDatabase is where records go when the settings name no place, the same

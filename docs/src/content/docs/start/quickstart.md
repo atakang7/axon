@@ -6,7 +6,7 @@ description: Get an agent running in under a minute.
 ## Install
 
 ```bash
-go get github.com/atakang7/axon/v2
+go get github.com/atakang7/axon/runtime
 ```
 
 ## Minimal agent (no config file)
@@ -20,7 +20,7 @@ import (
     "log"
     "os"
 
-    axon "github.com/atakang7/axon/v2/runtime"
+    axon "github.com/atakang7/axon/runtime"
 )
 
 func main() {

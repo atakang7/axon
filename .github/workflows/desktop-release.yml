@@ -32,16 +32,16 @@ jobs:
           ref: ${{ github.event.release.tag_name || inputs.tag }}
       - uses: actions/setup-go@v5
         with:
-          go-version-file: desktop/go.mod
-          cache-dependency-path: desktop/go.sum
+          go-version-file: apps/desktop/go.mod
+          cache-dependency-path: apps/desktop/go.sum
       - name: Install Linux WebKitGTK headers
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -q
           sudo apt-get install -qy --no-install-recommends libgtk-3-dev libwebkit2gtk-4.1-dev
       - name: Build and upload
-        working-directory: desktop
+        working-directory: apps/desktop
         run: |
-          go build -tags ${{ matrix.tags }} -trimpath -ldflags "-s -w -X github.com/atakang7/axon/v2/acp/piece.Version=$TAG -X github.com/atakang7/axon/v2/acp/piece.Commit=$(git rev-parse --short=7 HEAD) -X github.com/atakang7/axon/v2/acp/piece.Date=$(date -u +%Y-%m-%dT%H:%M:%SZ)" -o ${{ matrix.out }} .
+          go build -tags ${{ matrix.tags }} -trimpath -ldflags "-s -w -X github.com/atakang7/axon/acp/piece.Version=$TAG -X github.com/atakang7/axon/acp/piece.Commit=$(git rev-parse --short=7 HEAD) -X github.com/atakang7/axon/acp/piece.Date=$(date -u +%Y-%m-%dT%H:%M:%SZ)" -o ${{ matrix.out }} .
           shasum -a 256 ${{ matrix.out }} > ${{ matrix.out }}.sha256
           gh release upload "$TAG" ${{ matrix.out }} ${{ matrix.out }}.sha256 --clobber

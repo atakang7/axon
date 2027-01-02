@@ -8,8 +8,8 @@ import (
 	"net/http/httptrace"
 	"net/textproto"
 
-	"github.com/atakang7/axon/v2/acp/home"
-	"github.com/atakang7/axon/v2/daemon/trust"
+	"github.com/atakang7/axon/acp/home"
+	"github.com/atakang7/axon/daemon/trust"
 )
 
 // A daemon found by looking around the network could be anyone. Before it gets

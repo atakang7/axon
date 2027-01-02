@@ -15,8 +15,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/atakang7/axon/v2/agents/voice/brain"
-	"github.com/atakang7/axon/v2/agents/voice/desk"
+	"github.com/atakang7/axon/agents/voice/brain"
+	"github.com/atakang7/axon/agents/voice/desk"
 )
 
 // openRouterStreamToolModel implements brain.StreamModel against OpenRouter's

@@ -11,7 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/atakang7/axon/v2/daemon/client"
+	"github.com/atakang7/axon/daemon/client"
 )
 
 // Tool is one of them.

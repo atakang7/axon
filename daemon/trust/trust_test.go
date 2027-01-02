@@ -6,7 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/atakang7/axon/v2/acp/key"
+	"github.com/atakang7/axon/acp/key"
 )
 
 func TestMachineKeysMutualTLSAndInstantRevocation(t *testing.T) {

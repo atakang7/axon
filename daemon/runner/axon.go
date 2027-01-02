@@ -3,8 +3,8 @@ package runner
 import (
 	"strconv"
 
-	"github.com/atakang7/axon/v2/acp/home"
-	"github.com/atakang7/axon/v2/acp/piece"
+	"github.com/atakang7/axon/acp/home"
+	"github.com/atakang7/axon/acp/piece"
 )
 
 // NewAxonDriver drives Axon's own agents the way it drives everyone else's:

@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/atakang7/axon/v2/acp/secrets"
+	"github.com/atakang7/axon/acp/secrets"
 )
 
 func TestValidAndActiveStates(t *testing.T) {

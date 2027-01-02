@@ -7,7 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/atakang7/axon/v2/acp/key"
+	"github.com/atakang7/axon/acp/key"
 	"log"
 	"net/http"
 	"os"
@@ -18,13 +18,13 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/atakang7/axon/v2/acp/home"
-	"github.com/atakang7/axon/v2/agents/voice/brain"
-	"github.com/atakang7/axon/v2/agents/voice/desk"
-	"github.com/atakang7/axon/v2/agents/voice/internal/atomicfile"
-	"github.com/atakang7/axon/v2/agents/voice/persona"
-	"github.com/atakang7/axon/v2/agents/voice/tools"
-	axon "github.com/atakang7/axon/v2/runtime"
+	"github.com/atakang7/axon/acp/home"
+	"github.com/atakang7/axon/agents/voice/brain"
+	"github.com/atakang7/axon/agents/voice/desk"
+	"github.com/atakang7/axon/agents/voice/internal/atomicfile"
+	"github.com/atakang7/axon/agents/voice/persona"
+	"github.com/atakang7/axon/agents/voice/tools"
+	axon "github.com/atakang7/axon/runtime"
 )
 
 // folder is where the agent keeps what it remembers.

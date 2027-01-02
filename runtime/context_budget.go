@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/atakang7/axon/v2/runtime/internal/llm"
+	"github.com/atakang7/axon/runtime/internal/llm"
 )
 
 // HardContextLimit is the main agent's default input budget in estimated

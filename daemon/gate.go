@@ -16,14 +16,14 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/atakang7/axon/v2/acp"
-	"github.com/atakang7/axon/v2/acp/home"
-	"github.com/atakang7/axon/v2/acp/key"
-	"github.com/atakang7/axon/v2/daemon/client"
-	"github.com/atakang7/axon/v2/daemon/hub"
-	"github.com/atakang7/axon/v2/daemon/internal/atomicfile"
-	"github.com/atakang7/axon/v2/daemon/node"
-	"github.com/atakang7/axon/v2/daemon/policy"
+	"github.com/atakang7/axon/acp"
+	"github.com/atakang7/axon/acp/home"
+	"github.com/atakang7/axon/acp/key"
+	"github.com/atakang7/axon/daemon/client"
+	"github.com/atakang7/axon/daemon/hub"
+	"github.com/atakang7/axon/daemon/internal/atomicfile"
+	"github.com/atakang7/axon/daemon/node"
+	"github.com/atakang7/axon/daemon/policy"
 )
 
 // What an app may do here, one word each in its manifest's `can`. Running

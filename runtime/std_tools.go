@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/atakang7/axon/v2/runtime/internal/codemap"
+	"github.com/atakang7/axon/runtime/internal/codemap"
 )
 
 // The tool set every coding model already knows: read_file, edit,

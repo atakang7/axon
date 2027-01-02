@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/atakang7/axon/v2/agents/voice/desk"
-	"github.com/atakang7/axon/v2/agents/voice/tools"
-	axon "github.com/atakang7/axon/v2/runtime"
+	"github.com/atakang7/axon/agents/voice/desk"
+	"github.com/atakang7/axon/agents/voice/tools"
+	axon "github.com/atakang7/axon/runtime"
 )
 
 //go:embed agent

@@ -6,7 +6,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/atakang7/axon/v2/runtime/playbook"
+	"github.com/atakang7/axon/runtime/playbook"
 )
 
 // reviewLog reads the reviewers' side of a run out of the session's log:

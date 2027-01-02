@@ -19,7 +19,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/atakang7/axon/v2/agents/voice/internal/proctree"
+	"github.com/atakang7/axon/agents/voice/internal/proctree"
 )
 
 // CodeSession represents one live or recently active coding session / workspace

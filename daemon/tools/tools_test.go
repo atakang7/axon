@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/atakang7/axon/v2/daemon/client"
+	"github.com/atakang7/axon/daemon/client"
 )
 
 func TestToolsCapsConsecutiveFailuresAndResetsOnSuccess(t *testing.T) {

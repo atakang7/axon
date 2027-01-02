@@ -12,10 +12,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/atakang7/axon/v2/acp"
-	"github.com/atakang7/axon/v2/acp/home"
-	"github.com/atakang7/axon/v2/daemon/hub"
-	"github.com/atakang7/axon/v2/daemon/trust"
+	"github.com/atakang7/axon/acp"
+	"github.com/atakang7/axon/acp/home"
+	"github.com/atakang7/axon/daemon/hub"
+	"github.com/atakang7/axon/daemon/trust"
 )
 
 // allowCmd is `axon allow`: answer what waits for your yes on this machine, and

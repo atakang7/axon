@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/atakang7/axon/v2/acp/home"
+	"github.com/atakang7/axon/acp/home"
 )
 
 // ToolDef is an OpenAI/OpenRouter function tool schema.

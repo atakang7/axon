@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/atakang7/axon/v2/runtime/internal/datadir"
+	"github.com/atakang7/axon/runtime/internal/datadir"
 )
 
 // config.go no longer resolves settings — axon.yaml does — so what is left to

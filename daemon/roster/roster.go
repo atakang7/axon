@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/atakang7/axon/v2/acp/home"
+	"github.com/atakang7/axon/acp/home"
 )
 
 // Resolve finds an home.Card by exact ID, PID string, or case-insensitive name/project.

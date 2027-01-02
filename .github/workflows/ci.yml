@@ -26,11 +26,12 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
+          go-version-file: go.work
+          cache-dependency-path: "**/go.sum"
 
-      - run: go build ./...
+      - run: scripts/each.sh build ./...
 
-      - run: go vet ./...
+      - run: scripts/each.sh vet ./...
 
       - name: gofmt
         run: |
@@ -48,10 +49,10 @@ jobs:
           # Ubuntu 24 keeps user namespaces from programs without a profile
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
-      - run: go test -race $(go list ./... | grep -v /cmd/axon)
+      - run: SKIP=e2e scripts/each.sh test -race ./...
 
       # It starts the real program hundreds of times, six times slower with -race.
-      - run: go test ./cmd/axon
+      - run: cd e2e && go test ./...
 
   windows:
     name: Windows / build / vet / test
@@ -61,10 +62,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
-      - run: go build ./...
-      - run: go vet ./...
-      - run: go test -timeout 5m ./...
+          go-version-file: go.work
+          cache-dependency-path: "**/go.sum"
+      - run: scripts/each.sh build ./...
+      - run: scripts/each.sh vet ./...
+      - run: scripts/each.sh test -timeout 5m ./...
       - name: Drive the real desktop
         if: success() || failure() # a failed test says nothing about the desktop
         env:
@@ -85,9 +87,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
-      - run: go build ./...
-      - run: go vet ./...
+          go-version-file: go.work
+          cache-dependency-path: "**/go.sum"
+      - run: scripts/each.sh build ./...
+      - run: scripts/each.sh vet ./...
       - run: go test -timeout 8m ./...
       - name: Drive the real desktop
         if: success() || failure() # a failed test says nothing about the desktop
@@ -104,7 +107,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
+          go-version-file: go.work
+          cache-dependency-path: "**/go.sum"
       - name: A virtual screen and speaker
         run: |
           sudo apt-get update -q
@@ -126,7 +130,7 @@ jobs:
           pactl set-default-source virtual.monitor
           sleep 1
           go test -count=1 -v -run TestRealDesktop ./tools/pchelper
-          go test -count=1 -v -run 'TestRealSound|TestPlayer|TestRecorder|TestShortcut' ./voice
+          go test -count=1 -v -run 'TestRealSound|TestPlayer|TestRecorder|TestShortcut' ./apps/voice
 
   docs:
     name: docs / build
@@ -151,7 +155,7 @@ jobs:
     timeout-minutes: 15
     defaults:
       run:
-        working-directory: extension
+        working-directory: apps/vscode
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -164,7 +168,7 @@ jobs:
       - run: pnpm run lint
       - run: pnpm test
       - name: Chrome bridge tests
-        run: node --test ../tools/chrome/test/*.test.js
+        run: node --test ../../tools/chrome/test/*.test.js
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm run test:ui
       - run: mkdir -p dist && pnpm run package
@@ -188,19 +192,20 @@ jobs:
     timeout-minutes: 15
     defaults:
       run:
-        working-directory: desktop
+        working-directory: apps/desktop
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
+          go-version-file: go.work
+          cache-dependency-path: "**/go.sum"
       - name: Install Linux WebKitGTK headers
         if: matrix.os == 'ubuntu-latest'
         run: |
           sudo apt-get update -q
           sudo apt-get install -qy --no-install-recommends libgtk-3-dev libwebkit2gtk-4.1-dev
       - run: go vet -tags ${{ matrix.tags }} ./...
-      - run: go test -count=1 ./internal/...
+      - run: go test -count=1 ./conn ./internal/...
       - run: go build -tags ${{ matrix.tags }} -o ${{ matrix.out }} .
 
   secrets:

@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/atakang7/axon/v2/runtime/internal/atomicfile"
-	"github.com/atakang7/axon/v2/runtime/internal/datadir"
+	"github.com/atakang7/axon/runtime/internal/atomicfile"
+	"github.com/atakang7/axon/runtime/internal/datadir"
 )
 
 // Sink is where axon leaves its records. axon does not know which backend it

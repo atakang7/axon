@@ -1,0 +1,18 @@
+go 1.26.2
+
+use (
+	./acp
+	./agents/coder
+	./agents/voice
+	./apps/desktop
+	./apps/mobile
+	./apps/terminal
+	./apps/voice
+	./daemon
+	./e2e
+	./launcher
+	./plugs
+	./runtime
+	./tools/chrome
+	./tools/pchelper
+)

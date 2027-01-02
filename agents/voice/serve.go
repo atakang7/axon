@@ -12,8 +12,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/atakang7/axon/v2/acp"
-	"github.com/atakang7/axon/v2/acp/view"
+	"github.com/atakang7/axon/acp"
+	"github.com/atakang7/axon/acp/view"
 )
 
 // session is the id of the one conversation a person has with their voice.

@@ -7,8 +7,8 @@ import (
 	"os"
 	"strconv"
 
-	"github.com/atakang7/axon/v2/acp/home"
-	"github.com/atakang7/axon/v2/acp/piece"
+	"github.com/atakang7/axon/acp/home"
+	"github.com/atakang7/axon/acp/piece"
 )
 
 // Bridge is a window program's stdin and stdout, carried to an agent the

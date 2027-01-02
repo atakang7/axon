@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/atakang7/axon/v2/runtime/playbook"
+	"github.com/atakang7/axon/runtime/playbook"
 )
 
 func TestScreenshotReviewGoesToClaudeAndGeminiOnly(t *testing.T) {

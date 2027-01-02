@@ -1,5 +1,5 @@
 ---
-const install = `go get github.com/atakang7/axon/v2`;
+const install = `go get github.com/atakang7/axon/runtime`;
 
 const quickstart = `model, err := settings.NewClient("openrouter", "deepseek/deepseek-v3.2")
 if err != nil { log.Fatal(err) }
@@ -182,7 +182,7 @@ const events = [
           Its <code>newAgent</code> function converts product configuration into an <code>axon.Config</code>.
           The interactive TUI and non-interactive CLI both go through that same constructor, so the product cannot quietly grow a second agent loop.
         </p>
-        <a href="https://github.com/atakang7/axon/blob/main/cmd/axon/main.go">Read Axon wiring on GitHub ↗</a>
+        <a href="https://github.com/atakang7/axon/blob/main/agents/coder/cli/cli.go">Read Axon wiring on GitHub ↗</a>
       </div>
       <pre class="code-panel code-panel-compact"><code>{axonWiring}</code></pre>
     </div>

@@ -12,10 +12,10 @@ Thank you for considering contributing to axon! Please follow these guidelines t
 ```sh
 git clone https://github.com/atakang7/axon
 cd axon
-go build ./...  # verify it compiles
+scripts/each.sh build ./...  # verify it compiles
 ```
 
-Run `go test -race ./...`. Tests run against real files and real processes in `t.TempDir()`, never mocks of our own code, and never touch the network — the turn loop is exercised against a scripted `Model`. New behaviour changes land with tests.
+Run `scripts/each.sh test -race ./...`, or `go test ./...` inside one piece. Tests run against real files and real processes in `t.TempDir()`, never mocks of our own code, and never touch the network — the turn loop is exercised against a scripted `Model`. New behaviour changes land with tests.
 
 ## Philosophy
 
@@ -46,7 +46,7 @@ where Axon is going, why, and which piece is next.
 - Use table‑driven tests for similar cases
 - Prefer real execution over mocks: real files, real processes, real `rg`. Fake only what crosses the network — implement `axon.Model` for that
 - When a test covers a bug fix, verify it fails without the fix before you submit it
-- Run `go build ./... && go vet ./... && go test -race ./...` before submitting
+- Run `scripts/each.sh vet ./... && scripts/each.sh test -race ./...` before submitting
 
 ### Pull requests
 - **One feature/fix per PR** – keep changes focused
@@ -113,7 +113,7 @@ Subjects are lowercase, imperative ("add", not "added" or "adds"), and ≤ 100 c
 1. **Fork** the repository
 2. **Create a branch** from `main`
 3. **Make your changes** (with tests where applicable)
-4. **Verify** with `go build ./...`
+4. **Verify** with `scripts/each.sh build ./...`
 5. **Update documentation** if behavior or surface changes
 6. **Push** to your fork
 7. **Open a pull request**
@@ -123,7 +123,7 @@ Subjects are lowercase, imperative ("add", not "added" or "adds"), and ≤ 100 c
 Axon is one repository with many parts: the runtime, the agents made from it, the
 windows to talk to them, and the daemon between machines. Each part is one folder.
 [Architecture](docs/src/content/docs/internals/architecture.md) says what each one
-is and what it may use, and `parts_test.go` checks it.
+is and what it may use, and `e2e/parts_test.go` checks it.
 
 Two questions tell where new code goes:
 

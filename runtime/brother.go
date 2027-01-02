@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/atakang7/axon/v2/runtime/playbook"
+	"github.com/atakang7/axon/runtime/playbook"
 )
 
 // Brother's first answer of a run (the bar: criteria, traps, done-check)

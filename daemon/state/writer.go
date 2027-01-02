@@ -5,7 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"github.com/atakang7/axon/v2/acp/piece"
+	"github.com/atakang7/axon/acp/piece"
 	"io"
 	"log"
 	"os"
@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/atakang7/axon/v2/daemon/internal/atomicfile"
+	"github.com/atakang7/axon/daemon/internal/atomicfile"
 )
 
 // WriterOptions configures a daemon-owned state Writer.

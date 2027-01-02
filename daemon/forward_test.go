@@ -8,11 +8,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/atakang7/axon/v2/acp/home"
-	"github.com/atakang7/axon/v2/acp/key"
-	"github.com/atakang7/axon/v2/daemon/client"
-	"github.com/atakang7/axon/v2/daemon/state"
-	"github.com/atakang7/axon/v2/daemon/trust"
+	"github.com/atakang7/axon/acp/home"
+	"github.com/atakang7/axon/acp/key"
+	"github.com/atakang7/axon/daemon/client"
+	"github.com/atakang7/axon/daemon/state"
+	"github.com/atakang7/axon/daemon/trust"
 )
 
 // An agent has one road: its own daemon. Far sees the agent's name on the call,

@@ -23,9 +23,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/atakang7/axon/v2/acp/home"
-	"github.com/atakang7/axon/v2/daemon/mirror"
-	"github.com/atakang7/axon/v2/daemon/trust"
+	"github.com/atakang7/axon/acp/home"
+	"github.com/atakang7/axon/daemon/mirror"
+	"github.com/atakang7/axon/daemon/trust"
 )
 
 func setting(key string) string { return strings.TrimSpace(os.Getenv(key)) }

@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"os"
 
-	"github.com/atakang7/axon/v2/daemon/mirror"
+	"github.com/atakang7/axon/daemon/mirror"
 )
 
 // projectCopy is the question behind every step of working in a copied project.

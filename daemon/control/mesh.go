@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/atakang7/axon/v2/acp/home"
+	"github.com/atakang7/axon/acp/home"
 )
 
 // PeerNode is a machine whose daemon can be reached, this one included.

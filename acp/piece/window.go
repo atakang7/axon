@@ -7,7 +7,7 @@ import (
 	"io"
 	"time"
 
-	"github.com/atakang7/axon/v2/acp/home"
+	"github.com/atakang7/axon/acp/home"
 )
 
 // startWithin bounds how long a window waits for the daemon it started.

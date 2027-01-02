@@ -15,8 +15,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/atakang7/axon/v2/daemon/mirror"
-	"github.com/atakang7/axon/v2/daemon/trust"
+	"github.com/atakang7/axon/daemon/mirror"
+	"github.com/atakang7/axon/daemon/trust"
 )
 
 func (e *Envs) mirrorManifest(ctx context.Context, addr, ws string) (map[string]mirror.File, error) {

@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/atakang7/axon/v2/acp/home"
+	"github.com/atakang7/axon/acp/home"
 )
 
 func TestAWorkerAlwaysGetsAFullPath(t *testing.T) {

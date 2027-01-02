@@ -110,7 +110,7 @@ import (
 	"fmt"
 	"os"
 
-	axon "github.com/atakang7/axon/v2/runtime"
+	axon "github.com/atakang7/axon/runtime"
 )
 
 type stubModel struct {
@@ -177,7 +177,7 @@ func main() {
 	}
 	for _, dep := range strings.Split(strings.TrimSpace(string(depsOut)), "\n") {
 		dep = strings.TrimSpace(dep)
-		part, ours := strings.CutPrefix(dep, "github.com/atakang7/axon/v2/")
+		part, ours := strings.CutPrefix(dep, "github.com/atakang7/axon/")
 		if ours && part != "runtime" && !strings.HasPrefix(part, "runtime/") && !strings.HasPrefix(part, "internal/") {
 			t.Errorf("a program of only the runtime pulls in %q", dep)
 		}

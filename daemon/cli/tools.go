@@ -8,10 +8,10 @@ import (
 	"os"
 	"os/signal"
 
-	"github.com/atakang7/axon/v2/acp/key"
-	"github.com/atakang7/axon/v2/acp/walls"
-	"github.com/atakang7/axon/v2/daemon/client"
-	"github.com/atakang7/axon/v2/daemon/tools"
+	"github.com/atakang7/axon/acp/key"
+	"github.com/atakang7/axon/acp/walls"
+	"github.com/atakang7/axon/daemon/client"
+	"github.com/atakang7/axon/daemon/tools"
 )
 
 // Tools is `axon tools`: the tools for your other machines, as an MCP server on

@@ -11,8 +11,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/atakang7/axon/v2/runtime/internal/codemap"
-	"github.com/atakang7/axon/v2/runtime/internal/writecheck"
+	"github.com/atakang7/axon/runtime/internal/codemap"
+	"github.com/atakang7/axon/runtime/internal/writecheck"
 )
 
 // The workspace brief is what a developer knows the moment they open a

@@ -11,11 +11,11 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/atakang7/axon/v2/acp/home"
-	"github.com/atakang7/axon/v2/acp/key"
-	"github.com/atakang7/axon/v2/daemon/client"
-	"github.com/atakang7/axon/v2/daemon/state"
-	"github.com/atakang7/axon/v2/daemon/trust"
+	"github.com/atakang7/axon/acp/home"
+	"github.com/atakang7/axon/acp/key"
+	"github.com/atakang7/axon/daemon/client"
+	"github.com/atakang7/axon/daemon/state"
+	"github.com/atakang7/axon/daemon/trust"
 )
 
 // RunWho prints the current state of every Axon agent across machines using

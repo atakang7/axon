@@ -6,10 +6,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/atakang7/axon/v2/acp/home"
-	"github.com/atakang7/axon/v2/daemon"
-	"github.com/atakang7/axon/v2/daemon/control"
-	"github.com/atakang7/axon/v2/daemon/trust"
+	"github.com/atakang7/axon/acp/home"
+	"github.com/atakang7/axon/daemon"
+	"github.com/atakang7/axon/daemon/control"
+	"github.com/atakang7/axon/daemon/trust"
 )
 
 type envWorker struct{}

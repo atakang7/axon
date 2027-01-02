@@ -5,8 +5,8 @@ import (
 	"io"
 	"net/http"
 
-	"github.com/atakang7/axon/v2/runtime/internal/records"
-	"github.com/atakang7/axon/v2/runtime/internal/tracestat"
+	"github.com/atakang7/axon/runtime/internal/records"
+	"github.com/atakang7/axon/runtime/internal/tracestat"
 )
 
 // The run records and trace statistics live in packages of their own; these

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/atakang7/axon/v2/daemon/client"
+	"github.com/atakang7/axon/daemon/client"
 )
 
 func TestEnvFolderIsTheProjectsRoot(t *testing.T) {

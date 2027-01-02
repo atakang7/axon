@@ -28,7 +28,7 @@ A session is saved after your message, after each answer and after each group of
 From Go, a session given no store lives in memory and is never written:
 
 ```go
-sess, err := axon.OpenSession(files.New(settings), files.Path(settings)) // plug/files
+sess, err := axon.OpenSession(files.New(settings), files.Path(settings)) // plugs/files
 agent, err := axon.New(axon.Config{Session: sess /* ... */})
 ```
 

@@ -14,8 +14,8 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/atakang7/axon/v2/acp/key"
-	"github.com/atakang7/axon/v2/daemon/node"
+	"github.com/atakang7/axon/acp/key"
+	"github.com/atakang7/axon/daemon/node"
 )
 
 // Keys is this machine's ring: its own key, the machines you said yes to, and

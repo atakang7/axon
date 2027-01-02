@@ -5,7 +5,7 @@ package control
 import (
 	"context"
 
-	"github.com/atakang7/axon/v2/acp/home"
+	"github.com/atakang7/axon/acp/home"
 )
 
 // WorkerHandle is the runtime handle owned by Manager for one active agent

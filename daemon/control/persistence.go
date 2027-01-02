@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/atakang7/axon/v2/acp/home"
-	"github.com/atakang7/axon/v2/daemon/state"
+	"github.com/atakang7/axon/acp/home"
+	"github.com/atakang7/axon/daemon/state"
 )
 
 // savedAgent is an agent as it is kept: also what it was asked and has not

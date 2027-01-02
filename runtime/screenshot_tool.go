@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/atakang7/axon/v2/runtime/internal/proctree"
+	"github.com/atakang7/axon/runtime/internal/proctree"
 )
 
 // screenshot is a standard primitive: a page people look at is proven by

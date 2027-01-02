@@ -25,3 +25,11 @@ func BenchmarkTurn(b *testing.B) {
 		}
 	}
 }
+
+type scriptedStreamModel struct {
+	fn func(msgs []ChatMessage, onDelta func(string)) ChatMessage
+}
+
+func (m *scriptedStreamModel) StreamComplete(_ context.Context, msgs []ChatMessage, _ []ToolSpec, onDelta func(string)) (ChatMessage, error) {
+	return m.fn(msgs, onDelta), nil
+}

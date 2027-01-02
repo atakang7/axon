@@ -4,13 +4,13 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
-	"github.com/atakang7/axon/v2/acp/key"
+	"github.com/atakang7/axon/acp/key"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 
-	"github.com/atakang7/axon/v2/daemon/hub"
+	"github.com/atakang7/axon/daemon/hub"
 )
 
 func hubCmd(args []string) error {

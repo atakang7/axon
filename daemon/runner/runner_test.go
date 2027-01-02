@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/atakang7/axon/v2/acp"
-	"github.com/atakang7/axon/v2/acp/home"
-	"github.com/atakang7/axon/v2/daemon/control"
+	"github.com/atakang7/axon/acp"
+	"github.com/atakang7/axon/acp/home"
+	"github.com/atakang7/axon/daemon/control"
 )
 
 // TestHelperFakeACPAgent is invoked as a subprocess by ACPDriver in

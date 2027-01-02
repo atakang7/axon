@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/atakang7/axon/v2/runtime/playbook"
+	"github.com/atakang7/axon/runtime/playbook"
 )
 
 // Memory, goal, brother and judge are tools like any other: listed under

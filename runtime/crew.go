@@ -6,7 +6,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/atakang7/axon/v2/runtime/playbook"
+	"github.com/atakang7/axon/runtime/playbook"
 )
 
 // crew is the workflow around the turn loop: the brother who sets the

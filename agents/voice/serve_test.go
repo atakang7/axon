@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/atakang7/axon/v2/acp"
-	"github.com/atakang7/axon/v2/acp/view"
+	"github.com/atakang7/axon/acp"
+	"github.com/atakang7/axon/acp/view"
 )
 
 // A window hears the answer word by word, and is told of each tool, over ACP.

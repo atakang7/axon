@@ -18,7 +18,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/atakang7/axon/v2/agents/voice/brain"
+	"github.com/atakang7/axon/agents/voice/brain"
 )
 
 // Axon Voice talks to one text model, served by many providers on OpenRouter.

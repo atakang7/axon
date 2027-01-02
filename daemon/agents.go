@@ -3,20 +3,22 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/atakang7/axon/v2/acp"
-	"github.com/atakang7/axon/v2/acp/home"
-	"github.com/atakang7/axon/v2/acp/key"
-	"github.com/atakang7/axon/v2/daemon/roster"
-	"github.com/atakang7/axon/v2/daemon/state"
+	"github.com/atakang7/axon/acp"
+	"github.com/atakang7/axon/acp/home"
+	"github.com/atakang7/axon/acp/key"
+	"github.com/atakang7/axon/daemon/roster"
+	"github.com/atakang7/axon/daemon/state"
 )
 
 const agentTelemetryTTL = 60 * time.Second
@@ -211,10 +213,11 @@ func (d *Daemon) mergedAgents(r *http.Request) []home.Card {
 			continue
 		}
 		door, err := net.DialTimeout("unix", path, 200*time.Millisecond)
-		if err != nil {
+		if err == nil {
+			_ = door.Close()
+		} else if !errors.Is(err, os.ErrDeadlineExceeded) {
 			continue // it left without closing its door
 		}
-		_ = door.Close()
 		id := fmt.Sprintf("%s:%d", d.Name, pid)
 		merged[id] = home.Card{ID: id, PID: pid, Name: "axon", Machine: d.Name, State: "idle", UpdatedAt: now}
 	}

@@ -10,12 +10,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/atakang7/axon/v2/acp/home"
-	"github.com/atakang7/axon/v2/acp/key"
-	"github.com/atakang7/axon/v2/daemon/client"
-	"github.com/atakang7/axon/v2/daemon/node"
-	"github.com/atakang7/axon/v2/daemon/policy"
-	"github.com/atakang7/axon/v2/daemon/trust"
+	"github.com/atakang7/axon/acp/home"
+	"github.com/atakang7/axon/acp/key"
+	"github.com/atakang7/axon/daemon/client"
+	"github.com/atakang7/axon/daemon/node"
+	"github.com/atakang7/axon/daemon/policy"
+	"github.com/atakang7/axon/daemon/trust"
 )
 
 // keysOf is a machine of its own: its own key, nobody approved yet.

@@ -10,7 +10,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/atakang7/axon/v2/runtime/internal/datadir"
+	"github.com/atakang7/axon/runtime/internal/datadir"
 )
 
 // load.go reads the user's settings and credentials files.

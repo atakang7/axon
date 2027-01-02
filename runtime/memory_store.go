@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/atakang7/axon/v2/runtime/internal/netx"
+	"github.com/atakang7/axon/runtime/internal/netx"
 )
 
 // Memory track: what changes the next decision, kept across tasks and years.

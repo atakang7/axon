@@ -25,8 +25,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/atakang7/axon/v2/acp"
-	"github.com/atakang7/axon/v2/acp/key"
+	"github.com/atakang7/axon/acp"
+	"github.com/atakang7/axon/acp/key"
 )
 
 // Port is where a daemon answers when nobody said otherwise.

@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/atakang7/axon/v2/daemon/client"
-	devicetools "github.com/atakang7/axon/v2/daemon/tools"
+	"github.com/atakang7/axon/daemon/client"
+	devicetools "github.com/atakang7/axon/daemon/tools"
 )
 
 func TestEnvDaemonExecFetchAndAuth(t *testing.T) {

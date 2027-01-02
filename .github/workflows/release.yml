@@ -17,7 +17,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
+          go-version-file: go.work
+          cache-dependency-path: "**/go.sum"
 
       # CI already tested this exact commit on push; test again only if it did not pass.
       - name: Run tests (skipped when CI passed for this commit)
@@ -25,7 +26,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           ok=$(gh run list -R "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --workflow ci.yml --json conclusion -q '[.[]|select(.conclusion=="success")]|length')
-          if [ "${ok:-0}" -gt 0 ]; then echo "CI passed for $GITHUB_SHA"; else go test ./...; fi
+          if [ "${ok:-0}" -gt 0 ]; then echo "CI passed for $GITHUB_SHA"; else scripts/each.sh test ./...; fi
 
       - name: Build cross-platform binaries
         env:
@@ -34,10 +35,10 @@ jobs:
         run: |
           mkdir -p dist
           scripts/build.sh "$VERSION" "$PWD/dist"
-          P=github.com/atakang7/axon/v2/acp/piece
+          P=github.com/atakang7/axon/acp/piece
           LDFLAGS="-s -w -X $P.Version=${VERSION} -X $P.Commit=${COMMIT:0:7} -X $P.Date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          (cd desktop && GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -tags production -trimpath -ldflags "$LDFLAGS" -o ../dist/axon-desktop_windows_amd64.exe .)
-          (cd chrome-extension && zip -qr ../dist/axon-chrome.zip .)
+          (cd apps/desktop && GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -tags production -trimpath -ldflags "$LDFLAGS" -o ../../dist/axon-desktop_windows_amd64.exe .)
+          (cd apps/chrome && zip -qr ../../dist/axon-chrome.zip .)
           (cd dist && sha256sum axon_* axon-*_* > checksums.txt)
 
       - uses: actions/setup-node@v4
@@ -45,11 +46,11 @@ jobs:
           node-version: 22
 
       - name: Package axon UI (version = tag)
-        working-directory: extension
+        working-directory: apps/vscode
         run: |
           npx --yes pnpm@11.25.0 install --frozen-lockfile
           npm pkg set version="${GITHUB_REF_NAME#v}"
-          npx --yes @vscode/vsce package --no-dependencies --out ../dist/axon-ui.vsix
+          npx --yes @vscode/vsce package --no-dependencies --out ../../dist/axon-ui.vsix
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2

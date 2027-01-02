@@ -49,7 +49,15 @@ if (-not $NoBuild) {
     Step 'build axon'
     $built = Join-Path $env:TEMP 'axon-sync-build'
     New-Item -ItemType Directory -Force $built | Out-Null
-    & go build -o "$built\" ./cmd/...
+    $env:GOWORK = 'off'
+    foreach ($main in (& git ls-files '*/cmd/axon*/main.go')) {
+        $piece, $name = $main -split '/cmd/'
+        Push-Location (Join-Path $repo $piece)
+        & go build -o "$built\" "./cmd/$(Split-Path $name)"
+        Pop-Location
+        if ($LASTEXITCODE -ne 0) { break }
+    }
+    Remove-Item Env:GOWORK
     if ($LASTEXITCODE -ne 0) { throw 'go build failed; nothing installed' }
     New-Item -ItemType Directory -Force $bin | Out-Null
     foreach ($name in (Get-ChildItem $built -Filter 'axon*.exe').Name) {
@@ -83,18 +91,18 @@ if (Test-Path $d) {
 Step 'chrome extension'
 $ce = Join-Path $HOME '.config\axon\chrome-extension'
 if (Test-Path $ce) {
-    Copy-Item -Force -Recurse (Join-Path $repo 'chrome-extension\*') $ce
+    Copy-Item -Force -Recurse (Join-Path $repo 'apps\chrome\*') $ce
     try { Invoke-RestMethod -Method Post -TimeoutSec 5 -Uri 'http://127.0.0.1:19335/call' -Headers @{ Authorization = "Bearer $(Get-Content -Raw (Join-Path $HOME '.config\axon\hub.key') -ErrorAction SilentlyContinue)" } -Body '{"command":"reload_self","params":{}}' | Out-Null; Write-Host "chrome extension -> $ce (reloaded)" }
     catch { Write-Host "chrome extension -> $ce (hub not running; reload it in chrome://extensions)" }
 }
 
 # 5. VS Code extension, only when its version moved
 Step 'vscode extension'
-$ver = (Get-Content -Raw (Join-Path $repo 'extension\package.json') | ConvertFrom-Json).version
+$ver = (Get-Content -Raw (Join-Path $repo 'apps\vscode\package.json') | ConvertFrom-Json).version
 $installed = Get-ChildItem (Join-Path $HOME '.vscode\extensions') -Directory -Filter 'local.axon-ui-*' -ErrorAction SilentlyContinue |
     ForEach-Object { $_.Name -replace '^local\.axon-ui-', '' }
 if ($Extension -or -not ($installed -contains $ver)) {
-    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'extension\install.ps1') -Target local
+    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'apps\vscode\install.ps1') -Target local
     if ($LASTEXITCODE -ne 0) { throw 'extension install failed' }
     Write-Host "extension $ver installed"
 } else { Write-Host "extension $ver already installed" }

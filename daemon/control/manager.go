@@ -12,8 +12,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/atakang7/axon/v2/acp/home"
-	"github.com/atakang7/axon/v2/daemon/state"
+	"github.com/atakang7/axon/acp/home"
+	"github.com/atakang7/axon/daemon/state"
 )
 
 // Manager is the stateful in-process implementation of Fleet.

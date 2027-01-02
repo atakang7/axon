@@ -25,7 +25,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/atakang7/axon/v2/runtime/internal/proctree"
+	"github.com/atakang7/axon/runtime/internal/proctree"
 )
 
 // checkTimeout bounds one check; a slow build must not stall the write.

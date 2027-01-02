@@ -9,7 +9,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
-	"github.com/atakang7/axon/v2/runtime/internal/atomicfile"
+	"github.com/atakang7/axon/runtime/internal/atomicfile"
 )
 
 // ---------------------------------------------------------------------------

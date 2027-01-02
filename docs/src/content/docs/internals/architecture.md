@@ -5,32 +5,27 @@ description: Internal design reference for contributors.
 
 ## The parts
 
-Every part is one folder. An arrow in this table goes one way only, and
-`parts_test.go` fails when a part uses something it may not.
+Every piece is a Go module of its own, with its own programs in `cmd/`. It can use
+only what its `go.mod` names, and `e2e/parts_test.go` says what that may be.
 
 | Folder | What it is | It may use |
 |---|---|---|
-| `runtime/` | Axon Runtime, the loop | `internal` |
-| `plug/` | what fills the runtime's and the daemon's sockets: OpenRouter, ClickHouse, local files, Tailscale | `runtime`, `internal` |
-| `daemon/` | Axon Daemon, always on: it runs agents and lets your machines reach each other | `acp`, `plug`, `internal` |
-| `acp/` | the Agent Client Protocol (messages, JSON-RPC connection, client, subprocess & socket doors) | |
-| `coder/` | Axon Coder, the coding agent and its ACP server (`coder/serve`) | `acp`, `runtime`, `plug`, `daemon`, `internal` |
-| `terminal/` | Axon Terminal | `acp`, `coder`, `runtime`, `daemon`, `internal` |
-| `extension/` | Axon Web Embed and the VS Code extension | `coder`, `runtime`, `internal` |
-| `voice/` | Axon Voice, with its own tools in `voice/tools/` | `acp`, `runtime`, `plug`, `daemon`, `internal` |
-| `mobile/` | Axon Mobile, cross-platform PWA controlling window | `acp`, `daemon`, `internal` |
-| `chrome-extension/` | Axon Chrome Tools | |
-| `internal/` | small helpers that know no part | |
+| `acp/` | the contract: the messages, and the way to this machine's door | nothing |
+| `runtime/` | only the loop | nothing |
+| `plugs/` | what fills the runtime's sockets: OpenRouter, ClickHouse, local files, the sandbox | `acp`, `runtime` |
+| `agents/coder`, `agents/voice` | one `axon.yaml` each, with its tools | `acp`, `runtime`, `plugs` |
+| `daemon/` | starts agents, keeps keys and permission, reaches other machines | `acp` |
+| `apps/terminal`, `voice`, `mobile`, `desktop` | show and send | `acp` |
+| `apps/vscode`, `apps/chrome` | the same for VS Code and web pages, in JavaScript | |
+| `tools/chrome`, `tools/pchelper` | Chrome and your PC, offered over MCP | `acp` |
+| `launcher/` | the `axon` command: gets, updates and opens the rest | `acp` |
+| `e2e/` | tests that run the real programs together | everything |
 | `bench/` | Axon Bench | |
-| `cmd/` | the programs: they only put the parts together | everything |
 
-The terminal, Voice and the extension are windows: something you can close while
-the agent keeps working. No window uses another one, and each builds with the
-others deleted.
+Messages go up as ACP and tools go down as MCP. Close an app and its agent works on.
 
-Two small packages sit in the daemon but belong to the agent's side, so they may
-use the runtime: `daemon/tools`, the tools that reach your other devices, and
-`daemon/presence`, which tells the daemon that an agent is running.
+`go.work` joins the modules for your editor. `scripts/each.sh test ./...` runs every
+piece by itself, and `scripts/here.sh DIR` builds all the programs into a folder.
 
 ## Inside the runtime
 

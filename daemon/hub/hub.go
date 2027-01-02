@@ -19,8 +19,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/atakang7/axon/v2/acp/key"
-	"github.com/atakang7/axon/v2/daemon/internal/atomicfile"
+	"github.com/atakang7/axon/acp/key"
+	"github.com/atakang7/axon/daemon/internal/atomicfile"
 )
 
 // PendingRequest is an unapproved join or manifest-change request waiting for

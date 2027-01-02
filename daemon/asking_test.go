@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/atakang7/axon/v2/daemon/client"
-	"github.com/atakang7/axon/v2/daemon/policy"
-	"github.com/atakang7/axon/v2/daemon/trust"
+	"github.com/atakang7/axon/daemon/client"
+	"github.com/atakang7/axon/daemon/policy"
+	"github.com/atakang7/axon/daemon/trust"
 )
 
 // An agent that waits for your yes on another machine knows that it does, so

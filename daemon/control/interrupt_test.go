@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/atakang7/axon/v2/acp/home"
+	"github.com/atakang7/axon/acp/home"
 )
 
 // lateWorker has nothing to interrupt yet, like a runner still starting its

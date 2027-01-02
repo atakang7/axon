@@ -24,17 +24,17 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/atakang7/axon/v2/acp/home"
-	"github.com/atakang7/axon/v2/acp/key"
-	"github.com/atakang7/axon/v2/daemon/client"
-	"github.com/atakang7/axon/v2/daemon/control"
-	"github.com/atakang7/axon/v2/daemon/hub"
-	"github.com/atakang7/axon/v2/daemon/internal/proctree"
-	"github.com/atakang7/axon/v2/daemon/mirror"
-	"github.com/atakang7/axon/v2/daemon/node"
-	"github.com/atakang7/axon/v2/daemon/relay"
-	"github.com/atakang7/axon/v2/daemon/state"
-	"github.com/atakang7/axon/v2/daemon/trust"
+	"github.com/atakang7/axon/acp/home"
+	"github.com/atakang7/axon/acp/key"
+	"github.com/atakang7/axon/daemon/client"
+	"github.com/atakang7/axon/daemon/control"
+	"github.com/atakang7/axon/daemon/hub"
+	"github.com/atakang7/axon/daemon/internal/proctree"
+	"github.com/atakang7/axon/daemon/mirror"
+	"github.com/atakang7/axon/daemon/node"
+	"github.com/atakang7/axon/daemon/relay"
+	"github.com/atakang7/axon/daemon/state"
+	"github.com/atakang7/axon/daemon/trust"
 )
 
 // envSeenFor is how long a daemon that checked in stays listed.

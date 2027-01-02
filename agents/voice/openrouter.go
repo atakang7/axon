@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/atakang7/axon/v2/plug/openrouter"
-	axon "github.com/atakang7/axon/v2/runtime"
+	"github.com/atakang7/axon/plugs/openrouter"
+	axon "github.com/atakang7/axon/runtime"
 )
 
 func openRouterKey() string {

@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/atakang7/axon/v2/acp/home"
-	"github.com/atakang7/axon/v2/daemon/hub"
+	"github.com/atakang7/axon/acp/home"
+	"github.com/atakang7/axon/daemon/hub"
 )
 
 // Rule is one of the three answers a machine can give.

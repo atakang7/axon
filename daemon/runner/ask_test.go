@@ -5,8 +5,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/atakang7/axon/v2/acp"
-	"github.com/atakang7/axon/v2/daemon/policy"
+	"github.com/atakang7/axon/acp"
+	"github.com/atakang7/axon/daemon/policy"
 )
 
 func TestTheRunnerNeverSaysYesForYou(t *testing.T) {

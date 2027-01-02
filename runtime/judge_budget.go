@@ -3,7 +3,7 @@ package axon
 import (
 	"cmp"
 
-	"github.com/atakang7/axon/v2/runtime/playbook"
+	"github.com/atakang7/axon/runtime/playbook"
 )
 
 // Judge budgets. Baseline 2026-12-09 (bench, 17 runs): brother and

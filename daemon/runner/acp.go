@@ -14,11 +14,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/atakang7/axon/v2/acp"
-	"github.com/atakang7/axon/v2/acp/home"
-	"github.com/atakang7/axon/v2/acp/piece"
-	"github.com/atakang7/axon/v2/daemon/control"
-	"github.com/atakang7/axon/v2/daemon/policy"
+	"github.com/atakang7/axon/acp"
+	"github.com/atakang7/axon/acp/home"
+	"github.com/atakang7/axon/acp/piece"
+	"github.com/atakang7/axon/daemon/control"
+	"github.com/atakang7/axon/daemon/policy"
 )
 
 // ACPDriver drives any coding agent that speaks ACP over stdio (such as Claude

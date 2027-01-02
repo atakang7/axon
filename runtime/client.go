@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/atakang7/axon/v2/runtime/internal/netx"
+	"github.com/atakang7/axon/runtime/internal/netx"
 )
 
 // errorBodyLimit caps how much of a failed response is kept: enough for a

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/atakang7/axon/v2/runtime/playbook"
+	"github.com/atakang7/axon/runtime/playbook"
 )
 
 // Write side of the memory track: when a turn that changed files ends, the

@@ -56,7 +56,7 @@ Messages go up as ACP and tools go down as MCP. There is no third way.
 ## The moves
 
 One at a time. Axon works after each, and the old way goes in the same move.
-`parts_test.go` tightens with every one.
+`e2e/parts_test.go` tightens with every one.
 
 - [x] **1. The contract is whole.** Keys, machines, agents, questions, rules, members
   and events have their messages and one client in `acp/`.
@@ -69,7 +69,7 @@ One at a time. Axon works after each, and the old way goes in the same move.
   Claude Code and Codex can use them too.
 - [x] **6. Chrome and the PC helper** are tools of their own.
 - [x] **7. Each piece is its own program,** opened and updated by the launcher.
-- [ ] **8. `internal/` is gone,** the folders move, and each piece is its own module.
+- [x] **8. `internal/` is gone,** the folders move, and each piece is its own module.
 
 ## True when it's done
 
@@ -106,3 +106,6 @@ One at a time. Axon works after each, and the old way goes in the same move.
   only their own file and make way when idle. An axon from before this is the launcher
   alone, so the launcher gets each program from its own release on first use, and nobody
   has to install again.
+- **8.** With a `go.mod` in each folder Go itself refuses a wrong link, so the walls are a
+  short list and no longer a program. Six tests still reached across; what needs two
+  pieces to run lives in `e2e/` now.

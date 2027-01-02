@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/atakang7/axon/v2/daemon/state"
-	"github.com/atakang7/axon/v2/daemon/trust"
+	"github.com/atakang7/axon/daemon/state"
+	"github.com/atakang7/axon/daemon/trust"
 )
 
 func TestDaemonStateEndpointAndLiveStream(t *testing.T) {

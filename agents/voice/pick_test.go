@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/atakang7/axon/v2/agents/voice/brain"
+	"github.com/atakang7/axon/agents/voice/brain"
 )
 
 // Picking an agent changes who answers and with which model, and survives the

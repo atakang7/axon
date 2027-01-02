@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/atakang7/axon/v2/daemon/hub"
+	"github.com/atakang7/axon/daemon/hub"
 )
 
 // VoiceManifest returns the standard least-privilege manifest for Axon Voice:

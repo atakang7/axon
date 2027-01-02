@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/atakang7/axon/v2/acp"
-	"github.com/atakang7/axon/v2/acp/home"
-	"github.com/atakang7/axon/v2/acp/piece"
+	"github.com/atakang7/axon/acp"
+	"github.com/atakang7/axon/acp/home"
+	"github.com/atakang7/axon/acp/piece"
 )
 
 // handleWindow starts an agent in a process of its own for a window on this

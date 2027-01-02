@@ -10,8 +10,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/atakang7/axon/v2/acp/home"
-	"github.com/atakang7/axon/v2/daemon/control"
+	"github.com/atakang7/axon/acp/home"
+	"github.com/atakang7/axon/daemon/control"
 )
 
 // RunnerInfo reports availability and capabilities of one registered runner.

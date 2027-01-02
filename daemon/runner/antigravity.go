@@ -13,8 +13,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/atakang7/axon/v2/acp/home"
-	"github.com/atakang7/axon/v2/daemon/control"
+	"github.com/atakang7/axon/acp/home"
+	"github.com/atakang7/axon/daemon/control"
 )
 
 // AntigravityDriver connects directly to the local Antigravity Language Server's

@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/atakang7/axon/v2/acp/home"
-	"github.com/atakang7/axon/v2/daemon/internal/netx"
+	"github.com/atakang7/axon/acp/home"
+	"github.com/atakang7/axon/daemon/internal/netx"
 )
 
 // fakeWorker simulates a real multi-step Axon agent executing slow tools,

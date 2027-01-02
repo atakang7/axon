@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/atakang7/axon/v2/agents/voice/brain"
-	axon "github.com/atakang7/axon/v2/runtime"
+	"github.com/atakang7/axon/agents/voice/brain"
+	axon "github.com/atakang7/axon/runtime"
 )
 
 // picked is the axon.yaml this process was started with; "" is the built-in agent.

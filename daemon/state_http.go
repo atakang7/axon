@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/atakang7/axon/v2/daemon/state"
+	"github.com/atakang7/axon/daemon/state"
 )
 
 type stateNowResponse struct {

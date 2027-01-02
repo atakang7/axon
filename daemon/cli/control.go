@@ -2,19 +2,19 @@ package cli
 
 import (
 	"context"
-	"github.com/atakang7/axon/v2/acp/key"
+	"github.com/atakang7/axon/acp/key"
 	"log"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/atakang7/axon/v2/acp/home"
-	"github.com/atakang7/axon/v2/daemon/client"
-	"github.com/atakang7/axon/v2/daemon/control"
-	"github.com/atakang7/axon/v2/daemon/runner"
-	"github.com/atakang7/axon/v2/daemon/state"
-	"github.com/atakang7/axon/v2/daemon/trust"
+	"github.com/atakang7/axon/acp/home"
+	"github.com/atakang7/axon/daemon/client"
+	"github.com/atakang7/axon/daemon/control"
+	"github.com/atakang7/axon/daemon/runner"
+	"github.com/atakang7/axon/daemon/state"
+	"github.com/atakang7/axon/daemon/trust"
 )
 
 // newEnvControl assembles what `axon env` runs agents with: what starts

@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/atakang7/axon/v2/acp/home"
-	"github.com/atakang7/axon/v2/acp/key"
-	"github.com/atakang7/axon/v2/daemon/trust"
+	"github.com/atakang7/axon/acp/home"
+	"github.com/atakang7/axon/acp/key"
+	"github.com/atakang7/axon/daemon/trust"
 )
 
 // keyCmd is `axon key`: this machine's key, the machines you approved, and the

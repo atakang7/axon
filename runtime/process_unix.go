@@ -6,7 +6,7 @@ import (
 	"os/exec"
 	"syscall"
 
-	"github.com/atakang7/axon/v2/runtime/internal/proctree"
+	"github.com/atakang7/axon/runtime/internal/proctree"
 )
 
 type processGroup = proctree.Group

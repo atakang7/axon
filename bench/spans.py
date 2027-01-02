@@ -2,7 +2,7 @@
 
 Traces are spans (one finished step each, OpenTelemetry names). Files from
 before that are such a list already. This tells what the eval scripts need;
-plug/tracefile/read.go does the same for axon's own maps.
+plugs/tracefile/read.go does the same for axon's own maps.
 """
 
 import json

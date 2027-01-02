@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/atakang7/axon/v2/acp"
-	"github.com/atakang7/axon/v2/acp/home"
-	"github.com/atakang7/axon/v2/daemon/hub"
+	"github.com/atakang7/axon/acp"
+	"github.com/atakang7/axon/acp/home"
+	"github.com/atakang7/axon/daemon/hub"
 )
 
 func TestRelayIdempotentDeliveryReplayAndPermissionQuestion(t *testing.T) {
