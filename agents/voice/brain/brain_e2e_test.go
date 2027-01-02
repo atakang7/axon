@@ -17,7 +17,7 @@ import (
 	"github.com/atakang7/axon/v2/agents/voice/persona"
 	"github.com/atakang7/axon/v2/agents/voice/tools"
 	"github.com/atakang7/axon/v2/daemon/control"
-	"github.com/atakang7/axon/v2/pchelper"
+	"github.com/atakang7/axon/v2/tools/pchelper"
 	"github.com/atakang7/axon/v2/voice/audio"
 )
 

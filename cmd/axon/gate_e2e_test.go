@@ -15,7 +15,7 @@ import (
 	"github.com/atakang7/axon/v2/acp/key"
 	"github.com/atakang7/axon/v2/coder/host/hosttest"
 	"github.com/atakang7/axon/v2/daemon/client"
-	"github.com/atakang7/axon/v2/pchelper"
+	"github.com/atakang7/axon/v2/tools/pchelper"
 )
 
 // letIn says agents may use this machine without asking.

@@ -41,7 +41,7 @@ func NewBrowserBridge(desktop DesktopController) *BrowserBridge {
 	}
 }
 
-// hubKey opens the hub. The bridge makes it, in extension/mentor-bridge/paths.cjs.
+// hubKey opens the hub. The bridge makes it, in tools/chrome/mentor-bridge/paths.cjs.
 func hubKey() string {
 	if key := strings.TrimSpace(os.Getenv("AXON_CHROME_HUB_KEY")); key != "" {
 		return key

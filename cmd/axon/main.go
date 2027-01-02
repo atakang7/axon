@@ -16,17 +16,16 @@ import (
 	voiceagent "github.com/atakang7/axon/v2/agents/voice"
 	"github.com/atakang7/axon/v2/coder/host"
 	"github.com/atakang7/axon/v2/coder/serve"
-	"github.com/atakang7/axon/v2/daemon"
 	envcli "github.com/atakang7/axon/v2/daemon/cli"
 	"github.com/atakang7/axon/v2/daemon/state"
 	"github.com/atakang7/axon/v2/internal/autostart"
 	"github.com/atakang7/axon/v2/internal/fresh"
 	"github.com/atakang7/axon/v2/internal/proglog"
 	"github.com/atakang7/axon/v2/internal/records"
-	"github.com/atakang7/axon/v2/pchelper"
 	axon "github.com/atakang7/axon/v2/runtime"
 	"github.com/atakang7/axon/v2/terminal"
 	"github.com/atakang7/axon/v2/tools/chrome"
+	"github.com/atakang7/axon/v2/tools/pchelper"
 	"github.com/atakang7/axon/v2/voice"
 )
 
@@ -73,6 +72,7 @@ var commands = map[string]func(args []string) error{
 	"log":          logCmd,
 	"memory":       memoryCmd,
 	"mobile":       mobileCmd,
+	"pc-helper":    pchelper.Run,
 	"sink-put":     host.RunSinkPut,
 	"sessions-put": host.RunSessionsPut,
 	"stats":        statsCmd,
@@ -172,16 +172,10 @@ func openTerminal(args []string) error {
 func versionLine() string { return fmt.Sprintf("axon %s (%s, built %s)", version, commit, date) }
 
 func envCmd(args []string) error {
-	var helper daemon.Helper
-	if pchelper.HasDesktop() {
-		helper = pchelper.New()
-	}
 	return envcli.Run(args, envcli.Hooks{
 		Version:         version,
 		StartAutoUpdate: startAutoUpdate,
 		Redact:          axon.Redactor(),
-		Desktop:         pchelper.HasDesktop(),
-		Helper:          helper,
 		StateStore:      stateStore,
 	})
 }

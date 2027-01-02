@@ -32,7 +32,6 @@ var parts = map[string][]string{
 	"agents":   {"acp", "runtime", "plug", "internal"},
 	"mobile":   {"acp"},
 	"desktop":  {"acp", "internal"},
-	"pchelper": {"internal"},
 	"tools":    {"acp", "internal"},
 }
 

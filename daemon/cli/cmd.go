@@ -17,6 +17,7 @@ import (
 	"github.com/atakang7/axon/v2/acp/key"
 	"github.com/atakang7/axon/v2/daemon"
 	"github.com/atakang7/axon/v2/daemon/client"
+	"github.com/atakang7/axon/v2/daemon/helper"
 	"github.com/atakang7/axon/v2/daemon/policy"
 	"github.com/atakang7/axon/v2/daemon/runner"
 	"github.com/atakang7/axon/v2/daemon/state"
@@ -29,18 +30,14 @@ import (
 	"github.com/atakang7/axon/v2/internal/proglog"
 )
 
-// Hooks is what the program hands the daemon: its version, how it updates, how
-// and what it can't know by itself. The daemon itself knows
+// Hooks is what the program hands the daemon: its version, how it updates and
+// what it can't know by itself. The daemon itself knows
 // neither Coder nor Voice.
 type Hooks struct {
 	Version         string
 	StartAutoUpdate func()
 	// Redact takes the secrets this machine knows out of a log line.
 	Redact func(string) string
-	// Desktop says someone could be sitting at this machine.
-	Desktop bool
-	// Helper is pc-helper, for a machine with a desktop.
-	Helper daemon.Helper
 	// StateStore returns the ClickHouse state store when configured (nil otherwise).
 	StateStore func() *state.ClickHouseStore
 }
@@ -126,8 +123,6 @@ func serve(opts envFlags, h Hooks) error {
 		MountDir:    opts.mountDir,
 		Keys:        keys,
 		Control:     mgr,
-		Desktop:     h.Desktop,
-		Helper:      h.Helper,
 		IsHub:       opts.isHub,
 		HubDir:      opts.hubDir,
 		MembersDir:  filepath.Join(datadir.Config(), "hub"),
@@ -136,6 +131,11 @@ func serve(opts envFlags, h Hooks) error {
 		StateWriter: stWriter,
 		StateStore:  stStore,
 		PIDAlive:    proctree.PIDAlive,
+	}
+	if hasDesktop() { // someone could sit here, so pc-helper is offered
+		pc := helper.New()
+		defer pc.Close()
+		d.Desktop, d.Helper = true, pc
 	}
 	kept := timers.Open(filepath.Join(envStateDir(), "timers.json"), func(label string, _ time.Duration) {
 		mgr.Announce(timers.Line(label))

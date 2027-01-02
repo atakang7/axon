@@ -67,7 +67,7 @@ One at a time. Axon works after each, and the old way goes in the same move.
   Time its replies before and after: it may not get slower.
 - [x] **5. Agents are loose from the daemon.** Device tools reach them over MCP, so
   Claude Code and Codex can use them too.
-- [ ] **6. Chrome and the PC helper** are tools of their own.
+- [x] **6. Chrome and the PC helper** are tools of their own.
 - [ ] **7. Each piece is its own program,** opened and updated by the launcher.
 - [ ] **8. `internal/` is gone,** the folders move, and each piece is its own module.
 
@@ -100,3 +100,5 @@ One at a time. Axon works after each, and the old way goes in the same move.
   the road to the daemon. So they run beside the sandbox and are told its walls, and
   one check in `acp/walls` serves the sandbox and them. Any agent that speaks MCP gets
   them now: `axon tools`.
+- **6.** The daemon asks before a job on your screen, so the helper has to say what a job
+  is before it does it. That one question is the whole link between them.
