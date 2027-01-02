@@ -8,6 +8,7 @@ package piece
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"os"
 	"os/exec"
@@ -196,14 +197,14 @@ func Run(name string, args []string, run func(args []string) error) int {
 			return 1
 		}
 		return 0
-	case err == nil:
+	case err == nil, errors.Is(err, flag.ErrHelp): // the flags were printed
 		return 0
 	case errors.As(err, &ended) && ended.ExitCode() > 0:
 		return ended.ExitCode() // it has said why
 	case kept:
 		fmt.Fprintf(os.Stderr, "axon %s stopped: %v\n", name, err)
 	default:
-		fmt.Fprintf(os.Stderr, "axon: %v\n", err)
+		fmt.Fprintf(os.Stderr, "axon: %s\n", strings.TrimPrefix(err.Error(), "axon: "))
 	}
 	if errors.Is(err, ErrUsage) {
 		return ExitUsage
