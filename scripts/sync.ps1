@@ -72,8 +72,8 @@ Step 'mentor bridge'
 $d = Join-Path $HOME '.config\axon'
 if (Test-Path $d) {
     New-Item -ItemType Directory -Force (Join-Path $d 'mentor-bridge') | Out-Null
-    Copy-Item -Force (Join-Path $repo 'extension\mentor-bridge\*.cjs') (Join-Path $d 'mentor-bridge')
-    Copy-Item -Force (Join-Path $repo 'extension\mentor-bridge.cjs') $d
+    Copy-Item -Force (Join-Path $repo 'tools\chrome\mentor-bridge\*.cjs') (Join-Path $d 'mentor-bridge')
+    Copy-Item -Force (Join-Path $repo 'tools\chrome\mentor-bridge.cjs') $d
     Write-Host "bridge -> $d"
 }
 

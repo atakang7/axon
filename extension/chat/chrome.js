@@ -6,8 +6,7 @@ const os = require("os");
 const path = require("path");
 const vscode = require("vscode");
 
-const { onPath } = require("../axon-cli");
-const { cleanBrowserEnv, syncMentorBridgeScript } = require("../browser-bridge");
+const { cleanBrowserEnv, syncChromeExtension } = require("../browser-bridge");
 
 const HUB_STATUS = { host: "127.0.0.1", port: 19335, path: "/status", timeout: 500 };
 const POLL_MS = 4000;
@@ -70,10 +69,12 @@ class Chrome {
   }
 
   runBridge(flag) {
-    const node = onPath(process.platform === "win32" ? "node.exe" : "node") || process.execPath;
-    childProcess.spawn(node, [syncMentorBridgeScript(), flag], {
+    syncChromeExtension();
+    const child = childProcess.spawn(this.chat.executable(), ["chrome", flag], {
       cwd: this.chat.cwd(), env: cleanBrowserEnv(), shell: false, windowsHide: true, detached: true, stdio: "ignore"
-    }).unref?.();
+    });
+    child?.on?.("error", () => {}); // no axon to start: nothing to set up with
+    child?.unref?.();
   }
 }
 

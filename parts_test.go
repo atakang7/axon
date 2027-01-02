@@ -21,19 +21,19 @@ var windows = []string{"terminal", "voice", "extension", "chrome-extension", "mo
 
 // parts is every folder with Go code and what it may know of the others.
 var parts = map[string][]string{
-	"runtime":   {"internal"},
-	"internal":  {},
-	"plug":      {"acp", "runtime", "internal"},
-	"daemon":    {"acp", "plug", "internal"},
-	"acp":       {},
-	"coder":     {"acp", "runtime", "plug", "internal"},
-	"terminal":  {"acp"},
-	"extension": {"coder", "runtime", "internal"},
-	"voice":     {"acp"},
-	"agents":    {"acp", "runtime", "plug", "internal"},
-	"mobile":    {"acp"},
-	"desktop":   {"acp", "internal"},
-	"pchelper":  {"internal"},
+	"runtime":  {"internal"},
+	"internal": {},
+	"plug":     {"acp", "runtime", "internal"},
+	"daemon":   {"acp", "plug", "internal"},
+	"acp":      {},
+	"coder":    {"acp", "runtime", "plug", "internal"},
+	"terminal": {"acp"},
+	"voice":    {"acp"},
+	"agents":   {"acp", "runtime", "plug", "internal"},
+	"mobile":   {"acp"},
+	"desktop":  {"acp", "internal"},
+	"pchelper": {"internal"},
+	"tools":    {"acp", "internal"},
 }
 
 // notParts hold no part of Axon: programs put the parts together, and the bench
@@ -157,7 +157,7 @@ func TestEachWindowStandsAlone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, window := range []string{"terminal", "voice", "extension", "mobile"} {
+	for _, window := range []string{"terminal", "voice", "mobile"} {
 		t.Run(window, func(t *testing.T) {
 			t.Parallel()
 			gone := map[string]string{}

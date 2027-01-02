@@ -15,9 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"testing/fstest"
 
-	"github.com/atakang7/axon/v2/coder/browser"
 	"github.com/atakang7/axon/v2/coder/config"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
@@ -72,12 +70,12 @@ func Settings(t *testing.T, e *Env) (config.Config, axon.Settings) {
 // own is found, and nothing is written to this person's files. before runs
 // once that holds.
 //
-// It also lets the test binary stand in for the Node mentor bridge: copied to
-// a temp bin dir as "node", it is started with --mode=browser or --mode=mentor
-// and then answers as a minimal MCP server with no tools.
+// It also lets the test binary stand in for the Chrome bridge: started as
+// `chrome` (or with --mode=browser or --mode=mentor) it answers as a minimal MCP
+// server with no tools.
 func Main(m *testing.M, before ...func()) int {
-	for _, a := range os.Args[1:] {
-		if a == "--mode=browser" || a == "--mode=mentor" {
+	for i, a := range os.Args[1:] {
+		if i == 0 && a == "chrome" || a == "--mode=browser" || a == "--mode=mentor" {
 			fakeMCPServer(os.Stdin, os.Stdout)
 			os.Exit(0)
 		}
@@ -102,9 +100,6 @@ func Main(m *testing.M, before ...func()) int {
 		_ = os.Setenv(k, own)
 	}
 	_ = os.Unsetenv("AXON_ENV")
-	if browser.EmbeddedMentorBridge == nil {
-		browser.EmbeddedMentorBridge = fstest.MapFS{"mentor-bridge.cjs": {Data: []byte("// the fake node never reads this\n")}}
-	}
 	for _, f := range before {
 		f()
 	}
@@ -217,7 +212,7 @@ func New(t *testing.T) *Env {
 		"PATH": e.Bin, "ProgramFiles": filepath.Join(root, "none"), "ProgramFiles(x86)": filepath.Join(root, "none"),
 		"AXON_NO_AUTO_UPDATE": "1", "AXON_ENV_INSTALL": "off", "AXON_AUTO_UPDATE_DEV": "", "AXON_MENTOR": "", "AXON_MODE": "",
 		"LLM_PROVIDER": "", "LLM_MODEL": "", "AXON_CONFIG": "", "AXON_ENV": "", "AXON_NO_EXPLORER": "",
-		"AXON_BRIDGE_SCRIPT": "", "AXON_RELEASE_API": "", "AXON_MAX_ITERATIONS": "",
+		"AXON_BRIDGE_SCRIPT": "", "AXON_PROGRAM": "", "AXON_RELEASE_API": "", "AXON_MAX_ITERATIONS": "",
 	}
 	for k, v := range set {
 		t.Setenv(k, v)

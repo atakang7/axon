@@ -8,74 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/atakang7/axon/v2/coder/browser"
-	"github.com/atakang7/axon/v2/coder/config"
 	"github.com/atakang7/axon/v2/coder/host/hosttest"
 	"github.com/atakang7/axon/v2/plug/files"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
-
-func TestFindBridgeScriptFallbacks(t *testing.T) {
-	e := hosttest.New(t)
-	tmp := filepath.Join(e.Root, "tmp")
-	_ = os.MkdirAll(tmp, 0o755)
-	t.Setenv("TMP", tmp)
-	t.Setenv("TMPDIR", tmp)
-	t.Setenv("TEMP", tmp)
-
-	// No user dir: the embedded script is synced to the temp dir.
-	clearUserDir(t)
-	if got := browser.FindBridgeScript(); filepath.Dir(got) != tmp {
-		t.Errorf("no user dir = %q", got)
-	}
-
-	old := browser.EmbeddedMentorBridge
-	browser.EmbeddedMentorBridge = nil
-	t.Cleanup(func() { browser.EmbeddedMentorBridge = old })
-	exeDir := filepath.Join(e.Root, "bin2")
-	fakeExeAt(t, filepath.Join(exeDir, "axon"))
-	if browser.FindBridgeScript() != "" {
-		t.Error("nothing installed must find nothing")
-	}
-	e.WriteFile(t, filepath.Join(exeDir, "mentor-bridge.cjs"), "//")
-	if got := browser.FindBridgeScript(); got != filepath.Join(exeDir, "mentor-bridge.cjs") {
-		t.Errorf("next to the binary = %q", got)
-	}
-
-	e2 := hosttest.New(t)
-	browser.EmbeddedMentorBridge = nil
-	e2.WriteFile(t, filepath.Join(e2.UserDir, "mentor-bridge.cjs"), "//")
-	if got := browser.FindBridgeScript(); got != filepath.Join(e2.UserDir, "mentor-bridge.cjs") {
-		t.Errorf("user dir = %q", got)
-	}
-
-	// With Chrome and node but no script, nothing is discovered.
-	e2.InstallFakeBrowser(t)
-	_ = os.Remove(filepath.Join(e2.UserDir, "mentor-bridge.cjs"))
-	_ = os.Remove(filepath.Join(exeDir, "mentor-bridge.cjs"))
-	if browser.DiscoverServer() != nil || browser.DiscoverMentorServer("k") != nil {
-		t.Error("no script means no bridge")
-	}
-}
-
-func clearUserDir(t *testing.T) {
-	t.Helper()
-	for _, v := range []string{"XDG_CONFIG_HOME", "HOME", "USERPROFILE", "APPDATA", "AXON_HOME"} {
-		t.Setenv(v, "")
-	}
-	if d := config.UserDir(); d != "" {
-		t.Skipf("user dir still resolves to %s", d)
-	}
-}
-
-func fakeExeAt(t *testing.T, path string) {
-	t.Helper()
-	old := executable
-	oldB := browser.Executable
-	executable = func() (string, error) { return path, nil }
-	browser.Executable = func() (string, error) { return path, nil }
-	t.Cleanup(func() { executable = old; browser.Executable = oldB })
-}
 
 func TestSmallLeftovers(t *testing.T) {
 	e := hosttest.New(t)

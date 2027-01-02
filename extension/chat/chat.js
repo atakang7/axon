@@ -10,7 +10,7 @@ const path = require("path");
 const vscode = require("vscode");
 
 const { configArgs, expandHome, resolveExecutable, shellQuote } = require("../axon-cli");
-const { syncMentorBridgeScript } = require("../browser-bridge");
+const { syncChromeExtension } = require("../browser-bridge");
 const { claudeToken } = require("../claude-token");
 const { Dictation } = require("../dictation");
 const { errorMessage, openDiff, openPath } = require("../editor");
@@ -147,7 +147,7 @@ class Chat {
     this.runtime.kill();
     this.meta.status = "Starting";
     this.hydrate();
-    syncMentorBridgeScript();
+    syncChromeExtension();
     this.chrome.startPolling();
     const config = settings();
     const executable = this.executable();

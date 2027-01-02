@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const cp = require('node:child_process');
 const root = path.resolve(__dirname, '..');
-const DIRECTORIES = ['.', 'chat', 'media', 'media/webview', 'mentor-bridge', 'scripts', '../chrome-extension', '../chrome-extension/worker'];
+const DIRECTORIES = ['.', 'chat', 'media', 'media/webview', 'scripts', '../tools/chrome', '../tools/chrome/mentor-bridge', '../chrome-extension', '../chrome-extension/worker'];
 function sources() {
   return DIRECTORIES.filter(directory => fs.existsSync(path.join(root, directory)))
     .flatMap(directory => fs.readdirSync(path.join(root, directory)).filter(file => /\.c?js$/.test(file)).map(file => path.join(directory, file)));

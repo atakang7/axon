@@ -163,6 +163,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm run lint
       - run: pnpm test
+      - name: Chrome bridge tests
+        run: node --test ../tools/chrome/test/*.test.js
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm run test:ui
       - run: mkdir -p dist && pnpm run package

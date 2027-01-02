@@ -51,7 +51,7 @@ effort=$(sed -n 's|.*"reasoning_effort": *"\([^"]*\)".*|\1|p' "$udir/models.json
 printf '{"provider":"openrouter","model":"%s","route":"%s","browser":true,"mentor":true,"reasoning_effort":"%s"}\n' "$model" "$route" "$effort" > "$run/xdg/axon/models.json"
 # council (frontier web-chat review, screenshots included) and the browser come
 # from the mentor bridge; without it the prompt's visual review cannot happen.
-bridge=$(cd "$(dirname "$0")/../../extension" && pwd)/mentor-bridge.cjs
+bridge=$(cd "$(dirname "$0")/../../tools/chrome" && pwd)/mentor-bridge.cjs
 [ -f "$bridge" ] && [ "${AXON_BROTHER:-}" = 1 ] && printf 'mcp_servers:
     mentor:
         command: node

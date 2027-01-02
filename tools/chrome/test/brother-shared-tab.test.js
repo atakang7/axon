@@ -98,7 +98,7 @@ test('an unconfirmed send is reported, not repeated', async () => {
 });
 
 test('the extension lock lets one owner in and refuses stale tokens', () => {
-  const src = fs.readFileSync(path.join(__dirname, '../../chrome-extension/worker/brother-tab.js'), 'utf8');
+  const src = fs.readFileSync(path.join(__dirname, '../../../chrome-extension/worker/brother-tab.js'), 'utf8');
   const out = execFileSync(process.execPath, ['-e', `
     const mem = { ownedTabs: { 7: { groupKey: 'axon-shared:brother' } } }, leases = {}, tabUsed = {};
     const loadState = async () => {}, saveState = async () => {}, touchTab = () => {}, withUiLock = (f) => f();
@@ -122,7 +122,7 @@ test('the extension lock lets one owner in and refuses stale tokens', () => {
 });
 
 test('two label watchers on one page (extension reloaded) agree instead of looping', async () => {
-  const src = fs.readFileSync(path.join(__dirname, '../../chrome-extension/worker/groups.js'), 'utf8').replace(/\r\n/g, '\n');
+  const src = fs.readFileSync(path.join(__dirname, '../../../chrome-extension/worker/groups.js'), 'utf8').replace(/\r\n/g, '\n');
   const fn = src.match(/async function labelTab\(tabId\) \{[\s\S]*?\n\}\n/)[0];
   const watchers = [], attrs = {};
   let title = 'ChatGPT', writes = 0;

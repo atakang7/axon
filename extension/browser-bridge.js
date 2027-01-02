@@ -1,5 +1,4 @@
-// Installs the bridge script and the Chrome extension where axon looks for
-// them, and gives browser child processes a minimal environment.
+// Installs the Chrome extension where axon looks for it, and gives browser child processes a minimal environment.
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -28,31 +27,16 @@ function isOlder(a, b) {
 }
 
 // Never downgrade: a newer copy installed by scripts/sync.ps1 wins over this bundle.
-function syncChromeExtension() {
+function copyNewer() {
   const from = path.join(__dirname, "chrome-extension");
   const to = path.join(configDir(), "chrome-extension");
   if (!fs.existsSync(from) || isOlder(manifestVersion(from), manifestVersion(to))) return;
   for (const file of filesIn(from)) copyChanged(path.join(from, file), path.join(to, file));
 }
 
-// The bridge is its entry script and the modules beside it: they are copied as
-// one set, the entry last, so a copy never mixes two versions.
-function syncBridge(entry) {
-  const files = [...filesIn(path.join(__dirname, "mentor-bridge")).map((file) => path.join("mentor-bridge", file)), entry];
-  const newest = (root) => Math.max(0, ...files.map((file) => path.join(root, file)).filter((file) => fs.existsSync(file)).map((file) => fs.statSync(file).mtimeMs));
-  const missing = files.some((file) => !fs.existsSync(path.join(configDir(), file)));
-  if (!missing && newest(__dirname) < newest(configDir())) return;
-  for (const file of files) copyChanged(path.join(__dirname, file), path.join(configDir(), file));
-}
-
-// Returns the script to run: the installed copy, or the bundled one if it can't be installed.
-function syncMentorBridgeScript() {
-  const entry = "mentor-bridge.cjs";
-  try {
-    syncChromeExtension();
-    syncBridge(entry);
-    return path.join(configDir(), entry);
-  } catch { return path.join(__dirname, entry); }
+// A copy that fails leaves the installed one: setting up goes on.
+function syncChromeExtension() {
+  try { copyNewer(); } catch { /* read-only home */ }
 }
 
 function cleanBrowserEnv() {
@@ -70,4 +54,4 @@ function cleanBrowserEnv() {
   return out;
 }
 
-module.exports = { cleanBrowserEnv, syncMentorBridgeScript };
+module.exports = { cleanBrowserEnv, syncChromeExtension };

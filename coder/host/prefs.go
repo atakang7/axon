@@ -26,7 +26,7 @@ type ModelPrefs struct {
 	// to enabled when a Chrome MCP server is available on the host.
 	Browser *bool `json:"browser,omitempty"`
 	// Mentor controls the persistent Frontier Web Mentor bridge (ChatGPT,
-	// Claude, Gemini Web). Nil defaults to enabled when mentor-bridge.cjs exists.
+	// Claude, Gemini Web). Nil defaults to enabled when the bridge can start.
 	Mentor     *bool  `json:"mentor,omitempty"`
 	MentorSite string `json:"mentor_site,omitempty"` // "chatgpt" (default), "claude", "gemini"
 	Maximizer  bool   `json:"maximizer,omitempty"`   // 3-judge parallel Ideal Maximizer mode

@@ -14,13 +14,11 @@ import (
 	"strings"
 
 	voiceagent "github.com/atakang7/axon/v2/agents/voice"
-	"github.com/atakang7/axon/v2/coder/browser"
 	"github.com/atakang7/axon/v2/coder/host"
 	"github.com/atakang7/axon/v2/coder/serve"
 	"github.com/atakang7/axon/v2/daemon"
 	envcli "github.com/atakang7/axon/v2/daemon/cli"
 	"github.com/atakang7/axon/v2/daemon/state"
-	"github.com/atakang7/axon/v2/extension"
 	"github.com/atakang7/axon/v2/internal/autostart"
 	"github.com/atakang7/axon/v2/internal/fresh"
 	"github.com/atakang7/axon/v2/internal/proglog"
@@ -28,6 +26,7 @@ import (
 	"github.com/atakang7/axon/v2/pchelper"
 	axon "github.com/atakang7/axon/v2/runtime"
 	"github.com/atakang7/axon/v2/terminal"
+	"github.com/atakang7/axon/v2/tools/chrome"
 	"github.com/atakang7/axon/v2/voice"
 )
 
@@ -58,13 +57,14 @@ var (
 )
 
 const commandList = `axon            start in this folder
-axon <command>  allow, context, costmap, env, help, hub, key, log, memory, mobile,
+axon <command>  allow, chrome, context, costmap, env, help, hub, key, log, memory, mobile,
                 sessions-put, sink-put, stats, timemap, tools, update, version,
                 voice, who, window, world`
 
 // commands are the words axon answers to besides starting an agent.
 var commands = map[string]func(args []string) error{
 	"allow":        allowCmd,
+	"chrome":       chrome.Run,
 	"context":      contextCmd,
 	"costmap":      costmapCmd,
 	"env":          envCmd,
@@ -89,7 +89,6 @@ var commands = map[string]func(args []string) error{
 func init() {
 	host.Version, terminal.Version = version, version
 	fresh.Self = versionLine()
-	browser.EmbeddedMentorBridge = extension.MentorBridge
 }
 
 func run() error {

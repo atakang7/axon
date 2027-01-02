@@ -1,13 +1,11 @@
 package browser
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"io/fs"
 	"net/http"
 	"os"
 	"os/exec"
@@ -15,18 +13,9 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/atakang7/axon/v2/acp/home"
 	"github.com/atakang7/axon/v2/coder/config"
 )
-
-// EmbeddedMentorBridge holds the bridge script and its modules. The program
-// that carries them sets it; without them only an installed script is used.
-var EmbeddedMentorBridge fs.FS
-
-// bridgeEntry is the script node runs; its modules sit in mentor-bridge/ beside it.
-const bridgeEntry = "mentor-bridge.cjs"
-
-// Executable resolves the running binary path (overridden in tests).
-var Executable = os.Executable
 
 const SystemHint = "\n- Chrome is the user's own browser."
 
@@ -105,71 +94,6 @@ const BrotherOnlyHint = "\n\n# brother: how to call him\n" +
 	"`brother` (ChatGPT = the user) locks the quality bar and taste of visual or open-ended work; `delegate_file` has him write a hard file whole. " +
 	"He keeps one chat for the whole task: send the user's words verbatim, take back the bar, plan and done-check, and show him screenshots; his YES / NOT YET is the user's. Council is off: there is no council tool.\n"
 
-func FindBridgeScript() string { return findBridgeScript() }
-
-func findBridgeScript() string {
-	if custom := strings.TrimSpace(os.Getenv("AXON_BRIDGE_SCRIPT")); custom != "" {
-		if fi, err := os.Stat(custom); err == nil && !fi.IsDir() {
-			return custom
-		}
-	}
-	if installed := installBridge(); installed != "" {
-		return installed
-	}
-	if dir := config.UserDir(); dir != "" {
-		p := filepath.Join(dir, bridgeEntry)
-		if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
-			return p
-		}
-	}
-	if exe, err := Executable(); err == nil {
-		p := filepath.Join(filepath.Dir(exe), bridgeEntry)
-		if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
-			return p
-		}
-	}
-	return ""
-}
-
-// installBridge writes the embedded bridge to the user dir, so brother and
-// council work without VS Code and follow the binary when it updates. It
-// returns the entry script, or "" when there is nothing to install or nowhere
-// to write. The entry goes last: until then the old one keeps working.
-func installBridge() string {
-	if EmbeddedMentorBridge == nil {
-		return ""
-	}
-	dir := config.UserDir()
-	if dir == "" {
-		dir = os.TempDir()
-	}
-	modules, err := fs.Glob(EmbeddedMentorBridge, "mentor-bridge/*.cjs")
-	if err != nil {
-		return ""
-	}
-	for _, name := range append(modules, bridgeEntry) {
-		if err := installFile(dir, name); err != nil {
-			return ""
-		}
-	}
-	return filepath.Join(dir, bridgeEntry)
-}
-
-func installFile(dir, name string) error {
-	content, err := fs.ReadFile(EmbeddedMentorBridge, name)
-	if err != nil {
-		return err
-	}
-	dst := filepath.Join(dir, filepath.FromSlash(name))
-	if existing, err := os.ReadFile(dst); err == nil && bytes.Equal(existing, content) {
-		return nil
-	}
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		return err
-	}
-	return os.WriteFile(dst, content, 0o644)
-}
-
 func MentorEnabled(pref *bool) bool {
 	if discoverMentorServer("") == nil {
 		return false
@@ -191,7 +115,7 @@ func remoteChromeHub() string { return strings.TrimSpace(os.Getenv("AXON_CHROME_
 // withChromeHub passes the browser settings through: the bridge runs with an
 // isolated environment, so without this it sees only this machine's Chrome.
 func withChromeHub(env []string) []string {
-	for _, k := range []string{"AXON_CHROME_HUB", "AXON_HUB_NAME", "AXON_CHROME_CDP", "AXON_BROWSER_BUDGET"} {
+	for _, k := range []string{"AXON_CHROME_HUB", "AXON_HUB_NAME", "AXON_CHROME_CDP", "AXON_BROWSER_BUDGET", "AXON_BRIDGE_SCRIPT"} {
 		if v, ok := os.LookupEnv(k); ok {
 			env = append(env, k+"="+v)
 		}
@@ -200,24 +124,29 @@ func withChromeHub(env []string) []string {
 }
 
 func discoverMentorServer(sessionKey string) *config.MCPServer {
-	if remoteChromeHub() == "" && findChromeExecutable() == "" {
-		return nil
-	}
-	nodePath, err := exec.LookPath("node")
-	if err != nil {
-		return nil
-	}
-	script := findBridgeScript()
-	if script == "" {
-		return nil
-	}
 	var env []string
 	if sessionKey != "" {
 		env = append(env, "AXON_SESSION_KEY="+sessionKey)
 	}
+	return chromeServer("mentor", env)
+}
+
+// chromeServer is the MCP server `axon chrome`, or nil without a Chrome to drive
+// or the Node its bridge runs on.
+func chromeServer(mode string, env []string) *config.MCPServer {
+	if remoteChromeHub() == "" && findChromeExecutable() == "" {
+		return nil
+	}
+	if _, err := exec.LookPath("node"); err != nil {
+		return nil
+	}
+	program, err := home.Program()
+	if err != nil {
+		return nil
+	}
 	return &config.MCPServer{
-		Command:    nodePath,
-		Args:       []string{script, "--mode=mentor"},
+		Command:    program,
+		Args:       []string{"chrome", "-mode", mode},
 		Env:        withChromeHub(env),
 		IsolateEnv: true,
 	}
@@ -258,28 +187,12 @@ func DiscoverServer() *config.MCPServer { return discoverBrowserServer() }
 //   - Never requires chrome://inspect/#remote-debugging
 //   - IsolateEnv: true strips all Axon API keys, OAuth tokens, and .env secrets
 func discoverBrowserServer() *config.MCPServer {
-	if remoteChromeHub() == "" && findChromeExecutable() == "" {
-		return nil
-	}
-	nodePath, err := exec.LookPath("node")
-	if err != nil {
-		return nil
-	}
-	script := findBridgeScript()
-	if script == "" {
-		return nil
-	}
 	cwd, _ := os.Getwd()
 	var env []string
 	if cwd != "" {
 		env = append(env, "AXON_SESSION_KEY="+cwd, "AXON_GROUP_NAME="+filepath.Base(cwd))
 	}
-	return &config.MCPServer{
-		Command:    nodePath,
-		Args:       []string{script, "--mode=browser"},
-		Env:        withChromeHub(env),
-		IsolateEnv: true,
-	}
+	return chromeServer("browser", env)
 }
 
 // MacChromePath is where Chrome installs on macOS; a variable for tests.
