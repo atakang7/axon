@@ -110,9 +110,9 @@ Untrusted text (agent names, commands, paths, IDs, machine names, errors) is alw
 ## 8. Surface Mapping
 
 1. **Axon Mobile (`mobile/app.html`)**: Full dark + light CSS tokens, Axon starburst mark in sticky header, segmented control tabs with live badge, T3-inspired agent rows, dedicated 2-second approval cards, clear Access rules & members view, docked composer with safe-area padding, all 7 states.
-2. **Axon Terminal (`terminal/` & `terminal/ui/theme.go`)**: New default `axon` monochrome + cobalt theme matching these tokens (existing themes preserved as optional choices), crisp 1px rounded borders, restrained pills, clean tool rails, high-contrast status bar and permission/error/offline notices.
-3. **Axon Voice HUD (`voice/hud_windows.go`, `voice/hud_paint_windows.go`)**: Retains the signature textless layered particle orb, tuned to Axon's crisp palette: refined emerald/teal for live listen/speak/work, crisp cobalt-cyan for thinking/transcribing, `--warn` amber for no-signal/strain, `--bad` crimson for error, cleaner silhouette and contrast on both dark and light desktops.
-4. **Axon Chrome Tools (`chrome-extension/popup.html`, `popup.js`)**: Dark + light tokens, Axon starburst header, crisp status pill (connecting / connected / offline / error), active isolated tab count, clean full-width Reconnect button.
+2. **Axon Terminal (`apps/terminal/` & `apps/terminal/ui/theme.go`)**: New default `axon` monochrome + cobalt theme matching these tokens (existing themes preserved as optional choices), crisp 1px rounded borders, restrained pills, clean tool rails, high-contrast status bar and permission/error/offline notices.
+3. **Axon Voice HUD (`apps/voice/hud_windows.go`, `apps/voice/hud_paint_windows.go`)**: Retains the signature textless layered particle orb, tuned to Axon's crisp palette: refined emerald/teal for live listen/speak/work, crisp cobalt-cyan for thinking/transcribing, `--warn` amber for no-signal/strain, `--bad` crimson for error, cleaner silhouette and contrast on both dark and light desktops.
+4. **Axon Chrome Tools (`apps/chrome/popup.html`, `popup.js`)**: Dark + light tokens, Axon starburst header, crisp status pill (connecting / connected / offline / error), active isolated tab count, clean full-width Reconnect button.
 
 ---
 
