@@ -163,14 +163,14 @@ func main() {
 	if err := os.WriteFile(mainPath, []byte(mainSrc), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	repoRoot, err := filepath.Abs("..")
+	here, err := filepath.Abs(".")
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	// 1. Check transitive dependencies compiled into the tiny program.
 	listCmd := exec.Command("go", "list", "-deps", mainPath)
-	listCmd.Dir = repoRoot
+	listCmd.Dir = here
 	depsOut, err := listCmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("go list -deps: %v\n%s", err, depsOut)
@@ -178,7 +178,7 @@ func main() {
 	for _, dep := range strings.Split(strings.TrimSpace(string(depsOut)), "\n") {
 		dep = strings.TrimSpace(dep)
 		part, ours := strings.CutPrefix(dep, "github.com/atakang7/axon/")
-		if ours && part != "runtime" && !strings.HasPrefix(part, "runtime/") && !strings.HasPrefix(part, "internal/") {
+		if ours && part != "runtime" && !strings.HasPrefix(part, "runtime/") {
 			t.Errorf("a program of only the runtime pulls in %q", dep)
 		}
 	}
@@ -189,7 +189,7 @@ func main() {
 		bin += ".exe"
 	}
 	buildCmd := exec.Command("go", "build", "-o", bin, mainPath)
-	buildCmd.Dir = repoRoot
+	buildCmd.Dir = here
 	if out, err := buildCmd.CombinedOutput(); err != nil {
 		t.Fatalf("go build tiny runtime program: %v\n%s", err, out)
 	}
