@@ -47,6 +47,8 @@
   $link.WorkingDirectory = $HOME
   $link.Save()
 
+  & (Join-Path $dir 'axon.exe') get terminal coder daemon
+  if ($LASTEXITCODE) { Write-Host 'axon: the rest comes on first use.' }
   & (Join-Path $dir 'axon.exe') -version
   Write-Host 'axon: ready. Type axon here, or open Axon Desktop from the Start menu.'
 }

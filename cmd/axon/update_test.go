@@ -15,6 +15,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/atakang7/axon/v2/acp/piece"
 )
 
 func TestPerformUpdateSwapsOnPassAndRollsBackOnSmokeFailure(t *testing.T) {
@@ -82,7 +84,7 @@ func TestPerformUpdateSwapsOnPassAndRollsBackOnSmokeFailure(t *testing.T) {
 		HTTPClient: srv.Client(),
 	})
 	if err != nil || !strings.Contains(msg, "skipping v1.2.3") {
-		t.Fatalf("expected skip of previously failed version, got msg=%q err=%v", msg, err)
+		t.Fatalf("expected skip of previously failed piece.Version, got msg=%q err=%v", msg, err)
 	}
 
 	// 2b. That failure was the model turn: an update without it still swaps.
@@ -152,9 +154,9 @@ func TestWatchReleasesOnlyAsks(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 	t.Setenv("AXON_RELEASE_API", srv.URL+"/releases/latest")
-	old := version
-	version = version0
-	defer func() { version = old }()
+	old := piece.Version
+	piece.Version = version0
+	defer func() { piece.Version = old }()
 
 	ctx, cancel := context.WithCancel(context.Background())
 	tick, said, done := make(chan time.Time), make(chan string, 4), make(chan struct{})

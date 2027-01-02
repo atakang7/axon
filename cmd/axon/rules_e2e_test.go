@@ -15,6 +15,7 @@ import (
 	"github.com/atakang7/axon/v2/acp"
 	"github.com/atakang7/axon/v2/acp/home"
 	"github.com/atakang7/axon/v2/coder/host/hosttest"
+	daemoncli "github.com/atakang7/axon/v2/daemon/cli"
 )
 
 // One rule book holds for an agent in any window: never is refused without a
@@ -50,7 +51,7 @@ func TestOneRuleBookForEveryAgent(t *testing.T) {
 	t.Setenv("AXON_ENV_LISTEN", strings.TrimPrefix(d.url, "https://"))
 	t.Setenv("AXON_ENV_NAME", "here")
 	for rule, say := range map[string]string{"execute(rm *)": "never", "execute(echo *)": "free", "execute(touch *)": "ask"} {
-		if err := allowCmd([]string{rule, say}); err != nil {
+		if err := daemoncli.Main([]string{"allow", rule, say}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -82,7 +83,7 @@ func TestOneRuleBookForEveryAgent(t *testing.T) {
 			}
 		}
 		seen[id] = true
-		if err := allowCmd([]string{id, say}); err != nil {
+		if err := daemoncli.Main([]string{"allow", id, say}); err != nil {
 			t.Fatal(err)
 		}
 	}

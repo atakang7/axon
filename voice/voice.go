@@ -18,6 +18,7 @@ import (
 
 	"github.com/atakang7/axon/v2/acp/home"
 	"github.com/atakang7/axon/v2/acp/key"
+	"github.com/atakang7/axon/v2/acp/piece"
 	"github.com/atakang7/axon/v2/voice/audio"
 )
 
@@ -30,8 +31,6 @@ type Launcher struct {
 	AtLogin func(on bool) (where string, err error)
 	// Start starts Voice on its own, apart from this terminal.
 	Start func() error
-	// Log runs Voice with its log going to a file.
-	Log func(run func() error) error
 	// Replaced is told how Voice makes way for a newer one.
 	Replaced func(leave func() bool)
 }
@@ -163,7 +162,30 @@ func hudOf(s vstate) int {
 	return [...]int{hudIdle, hudListen, hudTranscribe, hudThink, hudGenerate, hudSpeak, hudPaused, hudError}[s]
 }
 
-// Run is the `axon voice` subcommand entrypoint.
+// Main is the program axon-voice.
+func Main(args []string) error {
+	return Run(args, Launcher{
+		Open: piece.Open,
+		AtLogin: func(on bool) (string, error) {
+			args := []string{"login", "off", "voice"}
+			if on {
+				args = []string{"login", "on", "voice", "-fg"}
+			}
+			where, err := piece.Ask(context.Background(), piece.Launcher, args...)
+			if err == nil && where == "" {
+				err = os.ErrNotExist
+			}
+			return where, err
+		},
+		Start: func() error {
+			_, err := piece.Start(piece.Launcher, "voice", "-fg")
+			return err
+		},
+		Replaced: piece.OnReplaced,
+	})
+}
+
+// Run does what args say with Voice.
 func Run(args []string, with Launcher) error {
 	if len(args) > 0 {
 		switch args[0] {
@@ -193,7 +215,7 @@ func Run(args []string, with Launcher) error {
 			}
 			return pickAgent(args[1], with.Open)
 		case "-fg": // at login, or started by `axon voice`: nobody sees what it prints
-			return with.Log(func() error { return start(args, with) })
+			return start(args, with)
 		}
 	}
 	return start(args, with)

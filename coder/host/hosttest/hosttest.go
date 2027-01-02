@@ -16,6 +16,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/atakang7/axon/v2/acp/piece"
 	"github.com/atakang7/axon/v2/coder/config"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
@@ -79,6 +80,9 @@ func Main(m *testing.M, before ...func()) int {
 			fakeMCPServer(os.Stdin, os.Stdout)
 			os.Exit(0)
 		}
+	}
+	if piece.Plays == nil {
+		piece.Plays = []string{piece.Chrome}
 	}
 	// A test must not find or talk to this computer's own daemon.
 	for k, v := range map[string]string{"AXON_ENVS": "off", "AXON_ENV_NEIGHBOURS": "off", "AXON_ENV_LISTEN": "127.0.0.1:1",
@@ -212,7 +216,7 @@ func New(t *testing.T) *Env {
 		"PATH": e.Bin, "ProgramFiles": filepath.Join(root, "none"), "ProgramFiles(x86)": filepath.Join(root, "none"),
 		"AXON_NO_AUTO_UPDATE": "1", "AXON_ENV_INSTALL": "off", "AXON_AUTO_UPDATE_DEV": "", "AXON_MENTOR": "", "AXON_MODE": "",
 		"LLM_PROVIDER": "", "LLM_MODEL": "", "AXON_CONFIG": "", "AXON_ENV": "", "AXON_NO_EXPLORER": "",
-		"AXON_BRIDGE_SCRIPT": "", "AXON_PROGRAM": "", "AXON_RELEASE_API": "", "AXON_MAX_ITERATIONS": "",
+		"AXON_BRIDGE_SCRIPT": "", "AXON_RELEASE_API": "", "AXON_MAX_ITERATIONS": "",
 	}
 	for k, v := range set {
 		t.Setenv(k, v)

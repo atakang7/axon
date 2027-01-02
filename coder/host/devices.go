@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/atakang7/axon/v2/acp/home"
+	"github.com/atakang7/axon/v2/acp/piece"
 	"github.com/atakang7/axon/v2/acp/walls"
 	axon "github.com/atakang7/axon/v2/runtime"
 )
@@ -43,11 +44,11 @@ func findDevices(agent string) devices {
 // deviceServer is the daemon's program with the tools for your other machines.
 // It works beside the agent's sandbox and keeps to its walls.
 func deviceServer(agent, wd string, bounds *walls.Walls) (axon.MCPServer, error) {
-	exe, err := home.Program()
+	exe, args, err := piece.Program(piece.Daemon)
 	if err != nil {
 		return axon.MCPServer{}, err
 	}
-	args := []string{"tools", "-agent", agent, "-dir", wd}
+	args = append(args, "tools", "-agent", agent, "-dir", wd)
 	if bounds != nil {
 		said, err := json.Marshal(bounds)
 		if err != nil {

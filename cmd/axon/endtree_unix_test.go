@@ -2,22 +2,11 @@
 
 package main
 
-import (
-	"os/exec"
-	"strconv"
-	"syscall"
-)
+import "os/exec"
 
-// endTree ends a program and everything it started.
-func endTree(pid int) {
-	kids, _ := exec.Command("/usr/bin/pgrep", "-P", strconv.Itoa(pid)).Output()
-	_ = syscall.Kill(pid, syscall.SIGKILL) // first, or it would start another
-	for start, i := 0, 0; i < len(kids); i++ {
-		if kids[i] == '\n' {
-			if kid, err := strconv.Atoi(string(kids[start:i])); err == nil {
-				endTree(kid)
-			}
-			start = i + 1
-		}
+// endIn ends every program that runs from a folder of this test.
+func endIn(dir string) {
+	for range 2 { // what the first round ended may have started another
+		_ = exec.Command("/usr/bin/pkill", "-KILL", "-f", dir+"/axon").Run()
 	}
 }

@@ -1,20 +1,31 @@
 package main
 
 import (
+	"context"
 	"fmt"
+	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"runtime/pprof"
 	"testing"
 	"time"
 
+	"github.com/atakang7/axon/v2/acp/piece"
 	"github.com/atakang7/axon/v2/agents/voice"
+	codercli "github.com/atakang7/axon/v2/coder/cli"
 	"github.com/atakang7/axon/v2/coder/host"
 	"github.com/atakang7/axon/v2/coder/host/hosttest"
-	envcli "github.com/atakang7/axon/v2/daemon/cli"
+	"github.com/atakang7/axon/v2/coder/serve"
+	daemoncli "github.com/atakang7/axon/v2/daemon/cli"
 	devicetools "github.com/atakang7/axon/v2/daemon/tools"
+	"github.com/atakang7/axon/v2/mobile"
 	"github.com/atakang7/axon/v2/plug/clickhouse"
 	axon "github.com/atakang7/axon/v2/runtime"
+	"github.com/atakang7/axon/v2/terminal"
+	"github.com/atakang7/axon/v2/tools/chrome"
+	"github.com/atakang7/axon/v2/tools/pchelper"
+	axonvoice "github.com/atakang7/axon/v2/voice"
 )
 
 // profileFor writes to out where the CPU goes, one file per stretch of time.
@@ -31,22 +42,44 @@ func profileFor(out string, each time.Duration) {
 	}
 }
 
+// The test binary plays every program of Axon.
+func init() {
+	inside = map[string]func([]string) error{
+		piece.Chrome: chrome.Run, piece.Coder: codercli.Run, piece.Daemon: daemoncli.Main,
+		piece.Mobile: mobile.Main, piece.PCHelper: pchelper.Run, piece.Terminal: terminal.Main,
+		piece.Voice: axonvoice.Main, piece.VoiceAgent: voice.Run,
+	}
+	piece.Plays = append([]string{piece.Launcher}, piece.All...)
+	// An agent for one prompt is no program of its own here, so a test can look
+	// at it and hold its model.
+	terminal.StartAgent = func(args []string) (io.ReadWriteCloser, func() error, error) {
+		l, err := codercli.Launch(args)
+		if err != nil {
+			return nil, nil, err
+		}
+		here, there := net.Pipe()
+		agent := serve.New(context.Background(), l)
+		go func() { _ = agent.Serve(there) }()
+		return here, func() error { agent.Close(); return nil }, nil
+	}
+}
+
 // TestMain lets the test binary be axon itself: with AXON_TEST_PIDS set it is,
 // and leaves its process number in that folder.
 func TestMain(m *testing.M) {
 	// Agents made by a test are nobody's to see.
 	host.Announce = func(string) func(axon.Activity) { return nil }
 	if dir := os.Getenv("AXON_TEST_PIDS"); dir != "" {
-		_ = os.WriteFile(filepath.Join(dir, fmt.Sprint(os.Getpid())), []byte(os.Getenv(envcli.ChildEnv)), 0o600)
+		_ = os.WriteFile(filepath.Join(dir, fmt.Sprint(os.Getpid())), []byte(os.Getenv(piece.KeptEnv)), 0o600)
 		// Written here as well: a busy PC takes a while to get to the child.
 		host.Outlives = func(pid int) { _ = os.WriteFile(filepath.Join(dir, fmt.Sprint(pid)), nil, 0o600) }
 		if os.Getenv("AXON_TEST_NO_CALL_LIMIT") != "" {
 			voice.DisableCallLimits()
 		}
-		if out := os.Getenv("AXON_TEST_PROFILE"); out != "" && os.Getenv(envcli.ChildEnv) == "1" {
+		if out := os.Getenv("AXON_TEST_PROFILE"); out != "" && os.Getenv(piece.KeptEnv) == "1" {
 			go profileFor(out, 25*time.Second)
 		}
-		if os.Getenv(envcli.ChildEnv) == "1" {
+		if os.Getenv(piece.KeptEnv) == "1" {
 			go crashWhenAsked(filepath.Join(dir, "crash"))
 		}
 		clickhouse.Delay = 100 * time.Millisecond

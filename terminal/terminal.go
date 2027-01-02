@@ -14,20 +14,20 @@ import (
 
 	"github.com/atakang7/axon/v2/acp/home"
 	"github.com/atakang7/axon/v2/acp/key"
+	"github.com/atakang7/axon/v2/acp/piece"
 	"github.com/atakang7/axon/v2/terminal/ui"
 )
 
-// Version is this build, set by the program that opens the window.
-var Version = "dev"
+// Version is this build.
+var Version = piece.Version
 
 // Launcher is what the program that opens the window does for it.
 type Launcher struct {
 	// Open gives the line to an agent, and starts the daemon when none runs.
 	Open func(context.Context, home.LineAsk) (io.ReadWriteCloser, error)
 
-	Install  func() string                                  // updates Axon now; says how it went
-	Watch    func(ctx context.Context, notice func(string)) // updates it until ctx ends; may be nil
-	Replaced func(leave func() bool)                        // calls leave when there is a newer Axon to open instead
+	Install  func() string           // updates Axon now; says how it went
+	Replaced func(leave func() bool) // calls leave when there is a newer Axon to open instead
 
 	Env   func(arg string) string          // answers /env
 	Offer func(ctx context.Context) string // what there is to offer this machine, or ""
@@ -69,9 +69,6 @@ func Run(args []string, with Launcher) error {
 			bridge.Notice(offer)
 		}
 	}()
-	if with.Watch != nil {
-		go with.Watch(ctx, bridge.Notice)
-	}
 	with.Replaced(func() bool {
 		if agent.background() || !bridge.Leave() {
 			return false

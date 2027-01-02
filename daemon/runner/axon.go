@@ -1,24 +1,24 @@
 package runner
 
 import (
-	"os"
 	"strconv"
 
 	"github.com/atakang7/axon/v2/acp/home"
+	"github.com/atakang7/axon/v2/acp/piece"
 )
 
 // NewAxonDriver drives Axon's own agents the way it drives everyone else's:
-// each one is a program of its own that speaks ACP. The program is the one this
-// daemon runs from.
+// each one is a program of its own that speaks ACP.
 func NewAxonDriver(baseFolder string, may May) *ACPDriver {
-	self, err := os.Executable()
+	coder, args, err := piece.Program(piece.Coder)
 	if err != nil {
-		self = "axon"
+		coder = "axon-coder" // starting it will say that it is not here
 	}
 	return &ACPDriver{
 		RunnerKind:  "axon",
 		RunnerLabel: "Axon",
-		Bin:         self,
+		Bin:         coder,
+		ExtraArgs:   args,
 		BaseFolder:  baseFolder,
 		May:         may,
 		own:         true,
@@ -37,7 +37,6 @@ func axonArgs(spec home.SpawnSpec, sessionID string) (args, env []string) {
 	if spec.ContextLimit > 0 {
 		args = append(args, "-context-limit", strconv.Itoa(spec.ContextLimit))
 	}
-	env = append(env, "AXON_ENV_CHILD=") // the daemon's own mark, not its agents'
 	if m := home.NormalizeModel(spec.Model); m != "" {
 		env = append(env, "AXON_MODEL="+m)
 	}

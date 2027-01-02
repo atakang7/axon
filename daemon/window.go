@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"log"
 	"net"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/atakang7/axon/v2/acp"
 	"github.com/atakang7/axon/v2/acp/home"
+	"github.com/atakang7/axon/v2/acp/piece"
 	"github.com/atakang7/axon/v2/internal/records"
 )
 
@@ -33,13 +35,13 @@ func (d *Daemon) handleWindow(w http.ResponseWriter, r *http.Request) {
 		joinAgent(w, r, ask.PID)
 		return
 	}
-	bin, err := os.Executable()
+	bin, args, err := agentProgram(ask)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	open := false
-	err = acp.Carry(ask.Dir, bin, agentArgs(ask), windowEnv(ask.Env), func() (io.ReadWriteCloser, error) {
+	err = acp.Carry(ask.Dir, bin, args, windowEnv(ask.Env), func() (io.ReadWriteCloser, error) {
 		rw, err := takeLine(w)
 		open = rw != nil
 		return rw, err
@@ -52,12 +54,18 @@ func (d *Daemon) handleWindow(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// agentArgs is how axon starts the agent a window asks for.
-func agentArgs(ask home.LineAsk) []string {
+// agentProgram is how to start the agent a window asks for.
+func agentProgram(ask home.LineAsk) (bin string, args []string, err error) {
 	if ask.Agent == "" {
-		return append([]string{"-acp"}, ask.Args...)
+		bin, args, err = piece.Program(piece.Coder)
+		return bin, append(append(args, "-acp"), ask.Args...), err
 	}
-	return append([]string{"agent", ask.Agent}, ask.Args...)
+	name := ask.Agent + "-agent"
+	if !slices.Contains(piece.All, name) {
+		return "", nil, fmt.Errorf("there is no agent %q", ask.Agent)
+	}
+	bin, args, err = piece.Program(name)
+	return bin, append(args, ask.Args...), err
 }
 
 // takeLine makes the request the window's line to its agent.
@@ -106,7 +114,7 @@ func joinAgent(w http.ResponseWriter, r *http.Request, pid int) {
 // windowEnv is the window's environment, except for where the daemon is: the
 // agent asks the one that started it.
 func windowEnv(env []string) []string {
-	out := []string{"AXON_ENV_CHILD="}
+	var out []string
 	ours := []string{"AXON_ENV_LISTEN", "AXON_ENV_NAME", "AXON_KEY_DIR", home.RulesEnv, records.RoadEnv}
 	for _, kv := range env {
 		name, _, _ := strings.Cut(kv, "=")

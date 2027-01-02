@@ -48,8 +48,11 @@ class AxonHarborAgent(BaseAgent):
         if not bin_path.is_file():
             raise FileNotFoundError(f"Axon Linux binary not found at {bin_path}")
 
+        # The launcher, and beside it the programs it opens for one prompt.
         await environment.upload_file(bin_path, "/usr/local/bin/axon")
-        res = await environment.exec("chmod +x /usr/local/bin/axon && mkdir -p /tmp/axon-xdg/axon /logs/agent/axon-data")
+        for name in ("axon-coder", "axon-terminal", "axon-daemon"):
+            await environment.upload_file(bin_path.with_name(f"{name}_linux_amd64"), f"/usr/local/bin/{name}")
+        res = await environment.exec("chmod +x /usr/local/bin/axon* && mkdir -p /tmp/axon-xdg/axon /logs/agent/axon-data")
         if res.return_code != 0:
             raise RuntimeError(f"axon setup failed ({res.return_code}): {res.stderr or res.stdout}")
 

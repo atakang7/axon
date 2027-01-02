@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/atakang7/axon/v2/acp/piece"
 	"github.com/atakang7/axon/v2/coder/config"
 	_ "github.com/atakang7/axon/v2/plug/clickhouse"
 	_ "github.com/atakang7/axon/v2/plug/files"
@@ -15,8 +16,8 @@ import (
 	axon "github.com/atakang7/axon/v2/runtime"
 )
 
-// Version is this build, set by the program that starts Coder.
-var Version = "dev"
+// Version is this build.
+var Version = piece.Version
 
 // Options is what the person starting Coder chose for this run.
 type Options struct {

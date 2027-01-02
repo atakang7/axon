@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ship.sh: release HEAD from this machine in seconds.
 #   tests (go's cache makes an unchanged package instant) -> next patch tag ->
-#   5 binaries, Desktop for Windows, the VS Code and Chrome extensions built in parallel -> one GitHub release.
+#   every program for 5 systems, Desktop for Windows, the VS Code and Chrome extensions built in parallel -> one GitHub release.
 # Usage: scripts/ship.sh            (vet + build; FULL_TESTS=1 runs the whole suite)
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
@@ -21,13 +21,11 @@ IFS=. read -r maj min pat <<<"${last#v}"
 tag="v$maj.$min.$((pat + 1))"
 
 dist=$(mktemp -d)
-ldf="-s -w -X main.version=$tag -X main.commit=${sha:0:7} -X main.date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+p=github.com/atakang7/axon/v2/acp/piece
+ldf="-s -w -X $p.Version=$tag -X $p.Commit=${sha:0:7} -X $p.Date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 pids=()
-for target in linux/amd64 linux/arm64 windows/amd64 darwin/amd64 darwin/arm64; do
-  os=${target%/*}; arch=${target#*/}; ext=""; [ "$os" = windows ] && ext=.exe
-  GOOS=$os GOARCH=$arch GOARM=6 CGO_ENABLED=0 go build -trimpath -ldflags "$ldf" -o "$dist/axon_${os}_${arch}${ext}" ./cmd/axon &
-  pids+=($!)
-done
+scripts/build.sh "$tag" "$dist" &
+pids+=($!)
 ( cd desktop && GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -tags production -trimpath -ldflags "$ldf" -o "$dist/axon-desktop_windows_amd64.exe" . ) &
 pids+=($!)
 ( cd extension && cp package.json "$dist/pkg.bak" && npm pkg set version="${tag#v}" >/dev/null \
@@ -37,7 +35,7 @@ for p in "${pids[@]}"; do wait "$p" || { echo "ship: build failed" >&2; exit 1; 
 wait "$push" || { echo "ship: push failed" >&2; exit 1; }
 git archive --format=zip -o "$dist/axon-chrome.zip" "$sha:chrome-extension"
 cp settings.example.yaml "$dist/axon.example.yaml" # the name Axon Web Embed downloads
-(cd "$dist" && sha256sum axon_* axon-desktop_* > checksums.txt)
+(cd "$dist" && sha256sum axon_* axon-*_* > checksums.txt)
 lap build
 
 # A draft first, every file uploaded at once, then published: one upload at a

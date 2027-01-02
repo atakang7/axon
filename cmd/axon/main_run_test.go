@@ -1,7 +1,6 @@
 package main
 
 import (
-	"flag"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,11 +12,9 @@ import (
 // runArgs runs the CLI in-process with args as the command line.
 func runArgs(t *testing.T, args ...string) (stdout, stderr string, err error) {
 	t.Helper()
-	oldArgs, oldFlags := os.Args, flag.CommandLine
-	t.Cleanup(func() { os.Args, flag.CommandLine = oldArgs, oldFlags })
+	oldArgs := os.Args
+	t.Cleanup(func() { os.Args = oldArgs })
 	os.Args = append([]string{"axon"}, args...)
-	flag.CommandLine = flag.NewFlagSet("axon", flag.ContinueOnError)
-	flag.CommandLine.SetOutput(os.Stderr)
 	stdout, stderr = hosttest.Output(t, func() { err = run() })
 	return stdout, stderr, err
 }
@@ -59,7 +56,7 @@ func TestRunFlagValidation(t *testing.T) {
 		t.Errorf("a mistyped command = %v", err)
 	}
 	for _, args := range [][]string{
-		{"-stdio", "-acp"}, {"-stdio", "-prompt", "x"}, {"-acp", "-prompt", "x"}, {"-context-limit", "-5"},
+		{"-stdio", "-acp"}, {"-stdio", "-prompt", "x"}, {"-acp", "-prompt", "x"}, {"-acp", "-context-limit", "-5"},
 	} {
 		if _, _, err := runArgs(t, args...); err == nil {
 			t.Errorf("%v must fail", args)
@@ -212,12 +209,11 @@ func TestNewAgentAttachesDiscoveredAndConfiguredBridges(t *testing.T) {
 
 func TestMainExitsNonZeroOnError(t *testing.T) {
 	hosttest.New(t)
-	oldExit, oldArgs, oldFlags := exit, os.Args, flag.CommandLine
-	t.Cleanup(func() { exit, os.Args, flag.CommandLine = oldExit, oldArgs, oldFlags })
+	oldExit, oldArgs := exit, os.Args
+	t.Cleanup(func() { exit, os.Args = oldExit, oldArgs })
 	code := -1
 	exit = func(c int) { code = c }
 	os.Args = []string{"axon", "-stdio", "-acp"}
-	flag.CommandLine = flag.NewFlagSet("axon", flag.ContinueOnError)
 	hosttest.Output(t, main)
 	if code != 1 {
 		t.Errorf("exit code = %d", code)

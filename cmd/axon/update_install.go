@@ -15,6 +15,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/atakang7/axon/v2/acp/piece"
 )
 
 func expectedAssetName(goos, goarch string) string {
@@ -58,15 +60,7 @@ func performUpdate(ctx context.Context, opts updateOptions) (string, error) {
 	}
 
 	assetName := expectedAssetName(runtime.GOOS, runtime.GOARCH)
-	var binURL, checksumURL string
-	for _, a := range rel.Assets {
-		switch a.Name {
-		case assetName:
-			binURL = a.BrowserDownloadURL
-		case "checksums.txt":
-			checksumURL = a.BrowserDownloadURL
-		}
-	}
+	binURL, checksumURL := rel.url(assetName), rel.url("checksums.txt")
 	if binURL == "" {
 		saveUpdateState(opts.StatePath, st)
 		return "", fmt.Errorf("update: release %s has no asset %q", rel.TagName, assetName)
@@ -105,6 +99,19 @@ func performUpdate(ctx context.Context, opts updateOptions) (string, error) {
 		return "", fmt.Errorf("update: candidate %s failed smoke test (%v); kept %s", rel.TagName, err, opts.CurrentVer)
 	}
 
+	// The launcher last: whoever starts it meets the others in its release.
+	put, drop, err := stage(ctx, opts.HTTPClient, rel, opts.ExePath)
+	if err != nil {
+		_ = os.Remove(candidate)
+		saveUpdateState(opts.StatePath, st)
+		return "", fmt.Errorf("update: %w", err)
+	}
+	if err := put(); err != nil {
+		drop()
+		_ = os.Remove(candidate)
+		saveUpdateState(opts.StatePath, st)
+		return "", fmt.Errorf("update: swap %w", err)
+	}
 	if err := atomicSwapBinary(opts.ExePath, candidate); err != nil {
 		_ = os.Remove(candidate)
 		// Record the check, so a binary that cannot be replaced is not
@@ -165,15 +172,33 @@ func latestFromPage(ctx context.Context, client *http.Client, url string) (*rele
 	if !ok {
 		return &releaseInfo{}, nil // no release yet
 	}
+	return releaseAt(strings.TrimSuffix(url, "latest")+"download/"+tag+"/", tag), nil
+}
+
+// releaseAt is the release whose files are under base.
+func releaseAt(base, tag string) *releaseInfo {
 	rel := &releaseInfo{TagName: tag}
-	base := strings.TrimSuffix(url, "latest") + "download/" + tag + "/"
-	for _, name := range []string{expectedAssetName(runtime.GOOS, runtime.GOARCH), "checksums.txt"} {
+	names := []string{expectedAssetName(runtime.GOOS, runtime.GOARCH), "checksums.txt"}
+	for _, name := range piece.All {
+		names = append(names, pieceAsset(name))
+	}
+	for _, name := range names {
 		rel.Assets = append(rel.Assets, struct {
 			Name               string `json:"name"`
 			BrowserDownloadURL string `json:"browser_download_url"`
 		}{name, base + name})
 	}
-	return rel, nil
+	return rel
+}
+
+// url is where the file called name is, or "" when the release has none.
+func (r *releaseInfo) url(name string) string {
+	for _, a := range r.Assets {
+		if a.Name == name {
+			return a.BrowserDownloadURL
+		}
+	}
+	return ""
 }
 
 func downloadFile(ctx context.Context, client *http.Client, url, dst string) (string, error) {

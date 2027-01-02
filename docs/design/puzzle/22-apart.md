@@ -68,7 +68,7 @@ One at a time. Axon works after each, and the old way goes in the same move.
 - [x] **5. Agents are loose from the daemon.** Device tools reach them over MCP, so
   Claude Code and Codex can use them too.
 - [x] **6. Chrome and the PC helper** are tools of their own.
-- [ ] **7. Each piece is its own program,** opened and updated by the launcher.
+- [x] **7. Each piece is its own program,** opened and updated by the launcher.
 - [ ] **8. `internal/` is gone,** the folders move, and each piece is its own module.
 
 ## True when it's done
@@ -102,3 +102,7 @@ One at a time. Axon works after each, and the old way goes in the same move.
   them now: `axon tools`.
 - **6.** The daemon asks before a job on your screen, so the helper has to say what a job
   is before it does it. That one question is the whole link between them.
+- **7.** One program takes releases: the launcher that keeps the daemon. The rest watch
+  only their own file and make way when idle. An axon from before this is the launcher
+  alone, so the launcher gets each program from its own release on first use, and nobody
+  has to install again.

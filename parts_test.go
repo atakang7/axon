@@ -31,7 +31,7 @@ var parts = map[string][]string{
 	"voice":    {"acp"},
 	"agents":   {"acp", "runtime", "plug", "internal"},
 	"mobile":   {"acp"},
-	"desktop":  {"acp", "internal"},
+	"desktop":  {"acp"},
 	"tools":    {"acp", "internal"},
 }
 

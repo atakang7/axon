@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/atakang7/axon/v2/acp/secrets"
 	"github.com/atakang7/axon/v2/internal/records"
-	axon "github.com/atakang7/axon/v2/runtime"
 )
 
 func TestValidAndActiveStates(t *testing.T) {
@@ -38,7 +38,7 @@ func TestValidAndActiveStates(t *testing.T) {
 }
 
 func TestScrubRemovesSecretsAndNewlines(t *testing.T) {
-	redactor := axon.Redactor()
+	redactor := secrets.Cleaner("")
 	r := Scrub(Row{
 		Question: "run curl -H 'Authorization: Bearer sk-secretvalue1234567890abcd'\nwith extra line",
 		Reason:   "failed: token=ghp_1234567890abcdefghij123456\nstack trace",

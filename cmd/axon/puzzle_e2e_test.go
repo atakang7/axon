@@ -78,8 +78,8 @@ func TestPiece14MachineKeysThroughRealAxonBinary(t *testing.T) {
 	// 3. Start real `axon env -mtls` binary.
 	self, _ := os.Executable()
 	addr := freeAddr(t)
-	cmd := exec.Command(self, "env", "-name", "my-node", "-folder", t.TempDir(), "-listen", addr, "-key-dir", keyDir)
-	cmd.Env = append(os.Environ(), "AXON_TEST_PIDS="+t.TempDir(), "AXON_ENV_CHILD=1", "AXON_ENV_INSTALL=off", "AXON_NO_AUTO_UPDATE=1")
+	cmd := exec.Command(self, "daemon", "env", "-name", "my-node", "-folder", t.TempDir(), "-listen", addr, "-key-dir", keyDir)
+	cmd.Env = append(os.Environ(), "AXON_TEST_PIDS="+t.TempDir(), "AXON_ENV_INSTALL=off", "AXON_NO_AUTO_UPDATE=1")
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -315,7 +315,7 @@ func startAxonEnvWithArgs(t *testing.T, name, folder string, extra ...string) *a
 	if err != nil {
 		t.Fatal(err)
 	}
-	args := append([]string{"env", "-name", name, "-folder", folder, "-listen", addr}, extra...)
+	args := append([]string{"daemon", "env", "-name", name, "-folder", folder, "-listen", addr}, extra...)
 	p.cmd = exec.Command(self, args...)
 	p.cmd.Env = append(os.Environ(), "AXON_TEST_PIDS="+p.pids)
 	p.cmd.Stdout, p.cmd.Stderr = out, out

@@ -178,10 +178,9 @@ func TestStrict_14_Keys_DefaultMTLSAndLiveRevoke(t *testing.T) {
 
 	// Start `axon env` with NO flags (only env vars for isolated test paths/port).
 	self, _ := os.Executable()
-	cmd := exec.Command(self, "env")
+	cmd := exec.Command(self, "daemon", "env")
 	cmd.Env = append(os.Environ(),
 		"AXON_TEST_PIDS="+t.TempDir(),
-		"AXON_ENV_CHILD=1",
 		"AXON_ENV_INSTALL=off",
 		"AXON_NO_AUTO_UPDATE=1",
 		"AXON_ENV_NAME=strict14",
@@ -339,10 +338,9 @@ func TestStrict_17_Relay_TwoDaemonsRestartDedupAndSignedManifest(t *testing.T) {
 
 	startB := func() *exec.Cmd {
 		self, _ := os.Executable()
-		cmd := exec.Command(self, "env", "-name", "daemon-b", "-folder", bWork, "-listen", bAddr, "-hub-dir", hubDir, "-key-dir", filepath.Join(bState, "b-keys"))
+		cmd := exec.Command(self, "daemon", "env", "-name", "daemon-b", "-folder", bWork, "-listen", bAddr, "-hub-dir", hubDir, "-key-dir", filepath.Join(bState, "b-keys"))
 		cmd.Env = append(os.Environ(),
 			"AXON_TEST_PIDS="+t.TempDir(),
-			"AXON_ENV_CHILD=1",
 			"AXON_ENV_INSTALL=off",
 			"AXON_NO_AUTO_UPDATE=1",
 			"XDG_CONFIG_HOME="+bState,
@@ -662,7 +660,7 @@ func startAxonEnvWithEnv(t *testing.T, name, folder string, extraEnv []string, e
 	if err != nil {
 		t.Fatal(err)
 	}
-	args := append([]string{"env", "-name", name, "-folder", folder, "-listen", addr}, extraArgs...)
+	args := append([]string{"daemon", "env", "-name", name, "-folder", folder, "-listen", addr}, extraArgs...)
 	p.cmd = exec.Command(self, args...)
 	p.cmd.Env = append(append(os.Environ(), "AXON_TEST_PIDS="+p.pids), extraEnv...)
 	p.cmd.Stdout, p.cmd.Stderr = out, out

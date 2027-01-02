@@ -17,6 +17,7 @@ import (
 	"github.com/atakang7/axon/v2/coder/host/hosttest"
 	"github.com/atakang7/axon/v2/internal/proctree"
 	"github.com/atakang7/axon/v2/plug/tracefile"
+	axon "github.com/atakang7/axon/v2/runtime"
 )
 
 // A key the settings hold, and two that only a tool's output shows.
@@ -204,7 +205,12 @@ func TestAJobThroughTwoAgentsIsOneTrace(t *testing.T) {
 		t.Fatalf("axon didn't say where its trace is:\n%s", out)
 	}
 	path, _, _ = strings.Cut(path, "\n")
-	sum, err := summarizeTrace(strings.TrimSpace(path))
+	f, err := tracefile.Open(strings.TrimSpace(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	sum, err := axon.SummarizeTrace(f)
 	if err != nil {
 		t.Fatal(err)
 	}

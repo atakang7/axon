@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/atakang7/axon/v2/acp/piece"
 	"github.com/atakang7/axon/v2/coder/host/hosttest"
 )
 
@@ -18,9 +19,9 @@ func TestAPickedVersionIsNotUpdatedAway(t *testing.T) {
 	if err := os.WriteFile(exe+".hold", []byte("v1.0.0\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	oldVersion := version
-	version = "v1.0.0"
-	defer func() { version = oldVersion }()
+	oldVersion := piece.Version
+	piece.Version = "v1.0.0"
+	defer func() { piece.Version = oldVersion }()
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

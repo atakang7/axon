@@ -119,14 +119,6 @@ func MachineName() string {
 	return strings.ToLower(host)
 }
 
-// Program is the axon command of this machine: AXON_PROGRAM, or this program.
-func Program() (string, error) {
-	if exe := strings.TrimSpace(os.Getenv("AXON_PROGRAM")); exe != "" {
-		return exe, nil
-	}
-	return os.Executable()
-}
-
 // Home is one app's way to this machine's daemon.
 type Home struct {
 	URL  string

@@ -13,9 +13,9 @@ import (
 	"github.com/atakang7/axon/v2/acp"
 	"github.com/atakang7/axon/v2/acp/home"
 	"github.com/atakang7/axon/v2/acp/key"
+	"github.com/atakang7/axon/v2/acp/piece"
 	"github.com/atakang7/axon/v2/agents/voice/tools"
 	"github.com/atakang7/axon/v2/coder/host/hosttest"
-	envcli "github.com/atakang7/axon/v2/daemon/cli"
 	"github.com/atakang7/axon/v2/daemon/client"
 )
 
@@ -28,7 +28,7 @@ func windowHere(t *testing.T, dir, pids string) (a *acp.Agent, heard func() stri
 func windowOn(t *testing.T, ask home.LineAsk) (a *acp.Agent, heard func() string) {
 	t.Helper()
 	ctx := context.Background()
-	rw, err := envcli.Window(ctx, ask)
+	rw, err := piece.Open(ctx, ask)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +145,7 @@ func TestOtherWindowsReachARunningAgentThroughTheDaemon(t *testing.T) {
 	if !strings.Contains(heard(), "here I am") {
 		t.Fatalf("the second window heard %q", heard())
 	}
-	if _, err := envcli.Window(ctx, home.LineAsk{PID: 1 << 30}); err == nil {
+	if _, err := piece.Open(ctx, home.LineAsk{PID: 1 << 30}); err == nil {
 		t.Fatal("a window joined an agent that is not there")
 	}
 }

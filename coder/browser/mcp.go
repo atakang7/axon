@@ -13,7 +13,7 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/atakang7/axon/v2/acp/home"
+	"github.com/atakang7/axon/v2/acp/piece"
 	"github.com/atakang7/axon/v2/coder/config"
 )
 
@@ -140,13 +140,13 @@ func chromeServer(mode string, env []string) *config.MCPServer {
 	if _, err := exec.LookPath("node"); err != nil {
 		return nil
 	}
-	program, err := home.Program()
+	program, first, err := piece.Program(piece.Chrome)
 	if err != nil {
 		return nil
 	}
 	return &config.MCPServer{
 		Command:    program,
-		Args:       []string{"chrome", "-mode", mode},
+		Args:       append(first, "-mode", mode),
 		Env:        withChromeHub(env),
 		IsolateEnv: true,
 	}

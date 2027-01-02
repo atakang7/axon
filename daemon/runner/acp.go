@@ -16,6 +16,7 @@ import (
 
 	"github.com/atakang7/axon/v2/acp"
 	"github.com/atakang7/axon/v2/acp/home"
+	"github.com/atakang7/axon/v2/acp/piece"
 	"github.com/atakang7/axon/v2/daemon/control"
 	"github.com/atakang7/axon/v2/daemon/policy"
 )
@@ -179,11 +180,11 @@ func (d *ACPDriver) Open(ctx context.Context, spec home.SpawnSpec, sessionID str
 // tools are what an agent of another make gets from Axon: the ones for your
 // other machines. An axon agent starts them itself, when its axon.yaml says so.
 func (d *ACPDriver) tools(cwd string) []acp.MCPServer {
-	exe, err := home.Program()
+	exe, first, err := piece.Program(piece.Daemon)
 	if d.own || err != nil {
 		return nil
 	}
-	return []acp.MCPServer{{Name: "axon-devices", Command: exe, Args: []string{"tools", "-agent", d.RunnerKind, "-dir", cwd}, Env: []acp.EnvVar{}}}
+	return []acp.MCPServer{{Name: "axon-devices", Command: exe, Args: append(first, "tools", "-agent", d.RunnerKind, "-dir", cwd), Env: []acp.EnvVar{}}}
 }
 
 // askFirst takes an agent that would work without asking, as its own settings

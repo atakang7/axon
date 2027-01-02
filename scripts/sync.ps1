@@ -47,11 +47,12 @@ Write-Host "main at $head, ahead of origin: $ahead"
 $bin = Join-Path $HOME '.local\bin'
 if (-not $NoBuild) {
     Step 'build axon'
-    $new = Join-Path $env:TEMP 'axon-sync-build.exe'
-    & go build -o $new ./cmd/axon
+    $built = Join-Path $env:TEMP 'axon-sync-build'
+    New-Item -ItemType Directory -Force $built | Out-Null
+    & go build -o "$built\" ./cmd/...
     if ($LASTEXITCODE -ne 0) { throw 'go build failed; nothing installed' }
     New-Item -ItemType Directory -Force $bin | Out-Null
-    foreach ($name in 'axon.exe', 'axon.exe') {
+    foreach ($name in (Get-ChildItem $built -Filter 'axon*.exe').Name) {
         $dst = Join-Path $bin $name
         $prev = $dst -replace '\.exe$', '.prev.exe'
         if (Test-Path $dst) {
@@ -61,10 +62,11 @@ if (-not $NoBuild) {
             if (Test-Path $prev) { $prev = $dst -replace '\.exe$', ".prev-$(Get-Date -Format 'yyyyMMddHHmmss').exe" }
             Move-Item -Force $dst $prev
         }
-        Copy-Item -Force $new $dst
+        Copy-Item -Force (Join-Path $built $name) $dst
+        Remove-Item -Force "$dst.tag" -ErrorAction SilentlyContinue
     }
-    Remove-Item -Force $new
-    Write-Host "installed $bin\axon.exe + axon.exe ($head); previous kept as *.prev.exe"
+    Remove-Item -Recurse -Force $built
+    Write-Host "installed every axon program in $bin ($head); previous kept as *.prev.exe"
 }
 
 # 4. mentor bridge: the runtime loads it from the user config dir

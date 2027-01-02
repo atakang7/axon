@@ -34,9 +34,6 @@ func TestEnvDeclineIsRemembered(t *testing.T) {
 	if o := findEnvOffer(t.Context()); len(o.Others) != 0 {
 		t.Fatal("offered after decline")
 	}
-	if got := envCommand("bogus"); !strings.Contains(got, "/env install") {
-		t.Fatalf("unknown /env arg should say what works: %q", got)
-	}
 }
 
 func TestEnvOfferAsksOneQuestion(t *testing.T) {

@@ -3,18 +3,21 @@ package cli
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"log"
+	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/atakang7/axon/v2/acp/home"
 	"github.com/atakang7/axon/v2/acp/key"
+	"github.com/atakang7/axon/v2/acp/piece"
+	"github.com/atakang7/axon/v2/acp/secrets"
 	"github.com/atakang7/axon/v2/daemon"
 	"github.com/atakang7/axon/v2/daemon/client"
 	"github.com/atakang7/axon/v2/daemon/helper"
@@ -23,23 +26,29 @@ import (
 	"github.com/atakang7/axon/v2/daemon/state"
 	"github.com/atakang7/axon/v2/daemon/timers"
 	"github.com/atakang7/axon/v2/daemon/trust"
-	"github.com/atakang7/axon/v2/internal/autostart"
 	"github.com/atakang7/axon/v2/internal/datadir"
-	"github.com/atakang7/axon/v2/internal/fresh"
 	"github.com/atakang7/axon/v2/internal/proctree"
-	"github.com/atakang7/axon/v2/internal/proglog"
 )
 
-// Hooks is what the program hands the daemon: its version, how it updates and
-// what it can't know by itself. The daemon itself knows
-// neither Coder nor Voice.
-type Hooks struct {
-	Version         string
-	StartAutoUpdate func()
-	// Redact takes the secrets this machine knows out of a log line.
-	Redact func(string) string
-	// StateStore returns the ClickHouse state store when configured (nil otherwise).
-	StateStore func() *state.ClickHouseStore
+// commands are the words the program axon-daemon answers to.
+var commands = map[string]func(args []string) error{
+	"allow":  allowCmd,
+	"env":    Run,
+	"hub":    hubCmd,
+	"key":    keyCmd,
+	"tools":  func(args []string) error { return Tools(args, piece.Version) },
+	"who":    func([]string) error { return Who(stateStore) },
+	"window": Bridge,
+}
+
+// Main is the program axon-daemon.
+func Main(args []string) error {
+	if len(args) > 0 {
+		if do, ok := commands[args[0]]; ok {
+			return do(args[1:])
+		}
+	}
+	return fmt.Errorf("%w: axon-daemon allow|env|hub|key|tools|who|window", piece.ErrUsage)
 }
 
 // Run is `axon env`: this machine's environment daemon.
@@ -47,18 +56,22 @@ type Hooks struct {
 //	axon env [-name pc] [-folder DIR] [-listen 0.0.0.0:19336]   run it
 //	axon env install [-name pc] [-folder DIR]                    start it at every login
 //	axon env uninstall                                           stop doing that
+//	axon env list                                                the daemons axon can reach
 //	axon env offer [-json]                                       daemons elsewhere and none here? say so
 //	axon env decline                                             never offer again on this machine
 //
-// The environment owns the daemon: a login item on a PC, a container in a pod.
-// Axon itself never starts one.
-func Run(args []string, h Hooks) error {
+// The launcher keeps it running. It is a login item on a PC and the container in
+// a pod; a window starts one that listens to this machine alone.
+func Run(args []string) error {
 	if len(args) > 0 {
 		switch args[0] {
 		case "install":
 			return installEnv(args[1:])
 		case "uninstall":
 			return uninstallEnv()
+		case "list":
+			fmt.Println(listEnvs(context.Background()))
+			return nil
 		case "offer":
 			return offerEnv(args[1:])
 		case "decline":
@@ -67,7 +80,7 @@ func Run(args []string, h Hooks) error {
 	}
 	opts, err := parseEnvFlags(args)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: %w", piece.ErrUsage, err)
 	}
 	// Everything in this process, and every axon it starts, looks for the
 	// daemon where this one listens, with the same keys.
@@ -76,25 +89,26 @@ func Run(args []string, h Hooks) error {
 			return err
 		}
 	}
-	return proglog.Run("daemon", h.Redact, func() error {
-		if os.Getenv(ChildEnv) != "1" {
-			return superviseEnv()
-		}
-		return serve(opts, h)
-	})
+	return serve(opts)
 }
 
 // serve is the daemon itself.
-func serve(opts envFlags, h Hooks) error {
-	// A daemon takes releases on start, like every axon; main does it from then on.
-	if h.StartAutoUpdate != nil {
-		h.StartAutoUpdate()
-	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+func serve(opts envFlags) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	keys, err := trust.Open("", opts.name)
 	if err != nil {
 		return err
+	}
+	// One whose launcher is gone still serves: leave it be, and take over once
+	// it ends. Only a daemon holding this machine's own key counts as ours.
+	road, status := keys.Client(500*time.Millisecond), trust.URL(home.Addr())+"/status"
+	for answers(road, status) {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(time.Second):
+		}
 	}
 	var d *daemon.Daemon
 	may := runner.May{
@@ -104,15 +118,12 @@ func serve(opts envFlags, h Hooks) error {
 		},
 	}
 	mgr := newEnvControl(opts, keys, runner.NewStandardBus(opts.folder, may).Factory(), envStateDir())
-	var stStore *state.ClickHouseStore
-	if h.StateStore != nil {
-		stStore = h.StateStore()
-	}
+	stStore := stateStore()
 	stWriter := state.NewWriter(state.WriterOptions{
 		Machine:  opts.name,
 		StateDir: envStateDir(),
 		Store:    stStore,
-		Redact:   h.Redact,
+		Redact:   secrets.Cleaner(datadir.Credentials()),
 		PIDAlive: proctree.PIDAlive,
 	})
 	defer stWriter.Close()
@@ -142,7 +153,7 @@ func serve(opts envFlags, h Hooks) error {
 	})
 	d.Timers = kept
 	go kept.Run(ctx)
-	fresh.OnReplaced(func() bool { // the supervisor starts the new one
+	piece.OnReplaced(func() bool { // the launcher starts the new one
 		if d.Busy()+int64(workingAgents(mgr)) > 0 {
 			return false
 		}
@@ -150,8 +161,17 @@ func serve(opts envFlags, h Hooks) error {
 		stop()
 		return true
 	})
-	log.Printf("axon env %q %s on %s, folder %s", d.Name, h.Version, opts.listen, d.Folder)
+	log.Printf("axon env %q %s on %s, folder %s", d.Name, piece.Version, opts.listen, d.Folder)
 	return daemon.Serve(ctx, d, opts.listen)
+}
+
+func answers(road *http.Client, url string) bool {
+	resp, err := road.Get(url)
+	if err != nil {
+		return false
+	}
+	resp.Body.Close()
+	return resp.StatusCode == http.StatusOK
 }
 
 type envFlags struct {
@@ -199,11 +219,7 @@ func installEnv(args []string) error {
 // installEnvHere makes this machine start its daemon at every login, starts it
 // now, and says so.
 func installEnvHere(opts envFlags) (string, error) {
-	exe, err := os.Executable()
-	if err != nil {
-		return "", fmt.Errorf("axon env install: cannot find this axon binary: %w", err)
-	}
-	where, err := autostart.Install(loginCommand(exe, opts))
+	where, err := piece.Ask(context.Background(), piece.Launcher, append([]string{"login", "on", "env"}, loginArgs(opts)...)...)
 	if err != nil {
 		return "", err
 	}
@@ -211,20 +227,16 @@ func installEnvHere(opts envFlags) (string, error) {
 	return fmt.Sprintf("axon env %q starts at every login (%s), offering %s.", opts.name, where, opts.folder), nil
 }
 
-// Offer is what `axon env offer -json` prints for axon UI: the daemons on
+// envOffer is what `axon env offer -json` prints for axon UI: the daemons on
 // other machines, and the folder an install here would offer. Empty when
 // there is nothing to offer.
-type Offer struct {
+type envOffer struct {
 	Others []client.Status `json:"others,omitempty"`
 	Folder string          `json:"folder,omitempty"`
 }
 
-type envOffer = Offer
-
-// FindOffer is the offer for this machine, or an empty one when the user
+// findEnvOffer is the offer for this machine, or an empty one when the user
 // declined it before or there is nothing to offer.
-func FindOffer(ctx context.Context) Offer { return findEnvOffer(ctx) }
-
 func findEnvOffer(ctx context.Context) envOffer {
 	if _, err := os.Stat(envDeclinedPath()); err == nil {
 		return envOffer{}
@@ -286,32 +298,6 @@ func declineEnvHere() (string, error) {
 	return "axon will not offer axon env on this machine again; `axon env install` still installs it.", nil
 }
 
-// Command is /env in a session: list the daemons, install one here, or
-// decline the offer. It answers in one notice, errors included.
-func Command(arg string) string { return envCommand(arg) }
-
-func envCommand(arg string) string {
-	var msg string
-	var err error
-	switch strings.TrimSpace(arg) {
-	case "":
-		msg = listEnvs(context.Background())
-	case "install", "yes":
-		var opts envFlags
-		if opts, err = parseEnvFlags(nil); err == nil {
-			msg, err = installEnvHere(opts)
-		}
-	case "no", "decline":
-		msg, err = declineEnvHere()
-	default:
-		return fmt.Sprintf("/env %s: unknown; use /env, /env install or /env no", arg)
-	}
-	if err != nil {
-		return err.Error()
-	}
-	return msg
-}
-
 // listEnvs is one line per daemon axon can reach.
 func listEnvs(ctx context.Context) string {
 	keys, err := trust.Open("", home.MachineName())
@@ -354,13 +340,13 @@ func envFolder(dir string) string {
 }
 
 func uninstallEnv() error {
-	where, err := autostart.Remove()
-	if errors.Is(err, os.ErrNotExist) {
-		fmt.Println("axon env was not set to start at login; nothing to remove.")
-		return nil
-	}
+	where, err := piece.Ask(context.Background(), piece.Launcher, "login", "off", "env")
 	if err != nil {
 		return err
+	}
+	if where == "" {
+		fmt.Println("axon env was not set to start at login; nothing to remove.")
+		return nil
 	}
 	fmt.Printf("axon env no longer starts at login (removed %s).\n", where)
 	return nil
@@ -378,10 +364,10 @@ func firstNonEmpty(v ...string) string {
 	return ""
 }
 
-// loginCommand is what runs at every login. It names all that is not the
+// loginArgs are what axon env is started with at every login. They name all that is not the
 // default, because the login may not see today's environment.
-func loginCommand(exe string, opts envFlags) []string {
-	argv := []string{exe, "env", "-name", opts.name, "-folder", opts.folder}
+func loginArgs(opts envFlags) []string {
+	argv := []string{"-name", opts.name, "-folder", opts.folder}
 	if opts.listen != "" && opts.listen != defaultEnvListen() {
 		argv = append(argv, "-listen", opts.listen)
 	}

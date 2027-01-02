@@ -10,10 +10,10 @@ import (
 
 	"github.com/atakang7/axon/v2/acp"
 	"github.com/atakang7/axon/v2/acp/home"
+	"github.com/atakang7/axon/v2/acp/piece"
 	"github.com/atakang7/axon/v2/desktop/internal/chat"
 	"github.com/atakang7/axon/v2/desktop/internal/conn"
 	"github.com/atakang7/axon/v2/desktop/internal/notify"
-	"github.com/atakang7/axon/v2/internal/fresh"
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
@@ -60,7 +60,7 @@ func (a *App) startup(ctx context.Context) {
 	a.ctx, a.cancel = context.WithCancel(ctx)
 
 	// Make way for a newer version only when no prompt is actively running.
-	fresh.OnReplaced(func() bool {
+	piece.OnReplaced(func() bool {
 		if a.chat.ActiveCount() > 0 {
 			return false
 		}
@@ -189,7 +189,7 @@ func (a *App) onChatEvent(ev chat.Event) {
 
 // GetVersion returns the desktop app build version string.
 func (a *App) GetVersion() string {
-	return versionLine()
+	return piece.Line()
 }
 
 // DefaultFolder returns the user's current or home directory for the new-agent picker.

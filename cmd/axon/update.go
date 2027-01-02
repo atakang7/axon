@@ -3,10 +3,8 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
-	"log"
 	"net/http"
 	"os"
 	"os/exec"
@@ -15,9 +13,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/atakang7/axon/v2/coder/config"
-	envcli "github.com/atakang7/axon/v2/daemon/cli"
-	"github.com/atakang7/axon/v2/internal/fresh"
+	"github.com/atakang7/axon/v2/acp/key"
+	"github.com/atakang7/axon/v2/acp/piece"
 )
 
 const (
@@ -95,7 +92,7 @@ func startAutoUpdate() {
 	if os.Getenv("AXON_NO_AUTO_UPDATE") == "1" {
 		return
 	}
-	if version == "dev" && os.Getenv("AXON_AUTO_UPDATE_DEV") != "1" {
+	if piece.Version == "dev" && os.Getenv("AXON_AUTO_UPDATE_DEV") != "1" {
 		return
 	}
 	statePath := defaultUpdateStatePath()
@@ -105,7 +102,7 @@ func startAutoUpdate() {
 	}
 	updated := os.Getenv(justUpdatedEnv) == "1" // this start is the restart into an update
 	_ = os.Unsetenv(justUpdatedEnv)
-	if updated || heldAt(exe) == normalizeVersion(version) {
+	if updated || heldAt(exe) == normalizeVersion(piece.Version) {
 		return
 	}
 	// Checked on every start. The check gets autoUpdateWait; if a newer
@@ -118,7 +115,7 @@ func startAutoUpdate() {
 		defer cancel()
 		msg, _ := performUpdate(ctx, updateOptions{
 			APIURL:        releaseAPIURL(),
-			CurrentVer:    version,
+			CurrentVer:    piece.Version,
 			ExePath:       exe,
 			StatePath:     statePath,
 			SkipModelTest: true,
@@ -136,47 +133,26 @@ func startAutoUpdate() {
 
 // installReleases installs each new release as it comes, until ctx ends.
 func installReleases(ctx context.Context, notice func(string)) {
+	if os.Getenv("AXON_NO_AUTO_UPDATE") == "1" || piece.Version == "dev" {
+		return
+	}
 	ticker := time.NewTicker(releaseCheckEvery)
 	defer ticker.Stop()
 	watchReleases(ctx, ticker.C, notice, installUpdate)
-}
-
-// takeReleases installs each new release while a program without a window of
-// its own (the daemon, Voice, Mobile) stays on. The daemon does it, not its
-// supervisor, which may be an older axon that does not.
-func takeReleases() {
-	if os.Getenv("AXON_NO_AUTO_UPDATE") == "1" || version == "dev" ||
-		(len(os.Args) > 1 && (os.Args[1] == "tools" || os.Args[1] == "chrome" || os.Args[1] == "pc-helper" || os.Args[1] == "env" && !isDaemonChild())) {
-		return
-	}
-	go installReleases(context.Background(), func(line string) { log.Print(line) })
-}
-
-func isDaemonChild() bool {
-	return len(os.Args) > 1 && os.Args[1] == "env" && os.Getenv(envcli.ChildEnv) == "1"
-}
-
-// startNext starts the axon that took this one's place.
-func startNext(exe string) error {
-	switch {
-	case isDaemonChild():
-		return nil // the supervisor does
-	case len(os.Args) > 1 && (os.Args[1] == "env" || os.Args[1] == "voice"):
-		return fresh.Become(exe)
-	}
-	restartInto(exe) // in the same terminal
-	return errors.New("the new axon did not start; run it again")
 }
 
 // watchReleases checks for a newer release on every tick while axon runs and
 // installs it, once per release: a running task is never touched.
 func watchReleases(ctx context.Context, tick <-chan time.Time, say func(string), install func() string) {
 	client := &http.Client{Timeout: 20 * time.Second}
-	told := version
+	told := piece.Version
+	now := make(chan time.Time, 1)
+	now <- time.Time{} // the first look is right away
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-now:
 		case <-tick:
 		}
 		if held() {
@@ -202,7 +178,7 @@ func installUpdate() string {
 	defer cancel()
 	msg, err := performUpdate(ctx, updateOptions{
 		APIURL:        releaseAPIURL(),
-		CurrentVer:    version,
+		CurrentVer:    piece.Version,
 		ExePath:       exe,
 		StatePath:     defaultUpdateStatePath(),
 		SkipModelTest: true,
@@ -211,7 +187,7 @@ func installUpdate() string {
 		return err.Error()
 	}
 	if strings.HasPrefix(msg, updatedPrefix) {
-		msg += ". Axon moves to it as soon as it is idle."
+		msg += ". What runs moves to it as soon as it is idle."
 	}
 	return msg
 }
@@ -269,7 +245,7 @@ func updateCmd(args []string) error {
 	defer cancel()
 	msg, err := performUpdate(ctx, updateOptions{
 		APIURL:        releaseAPIURL(),
-		CurrentVer:    version,
+		CurrentVer:    piece.Version,
 		ExePath:       exe,
 		StatePath:     defaultUpdateStatePath(),
 		CheckOnly:     *checkOnly,
@@ -278,6 +254,9 @@ func updateCmd(args []string) error {
 	})
 	if err != nil {
 		return err
+	}
+	if strings.HasPrefix(msg, updatedPrefix) {
+		msg += ". What runs moves to it as soon as it is idle."
 	}
 	fmt.Println(msg)
 	return nil
@@ -291,8 +270,8 @@ func releaseAPIURL() string {
 }
 
 func defaultUpdateStatePath() string {
-	dir := config.UserDir()
-	if dir == "" {
+	dir := key.Config()
+	if !filepath.IsAbs(dir) { // this machine has no home folder for you
 		return ""
 	}
 	return filepath.Join(dir, "update-state.json")

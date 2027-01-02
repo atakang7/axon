@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/atakang7/axon/v2/acp/home"
+	"github.com/atakang7/axon/v2/acp/piece"
 	"github.com/atakang7/axon/v2/internal/proctree"
 )
 
@@ -31,11 +31,11 @@ type Client struct {
 // New is the way to the pc-helper of this axon.
 func New() *Client {
 	return &Client{command: func() (*exec.Cmd, error) {
-		exe, err := home.Program()
+		exe, args, err := piece.Program(piece.PCHelper)
 		if err != nil {
 			return nil, err
 		}
-		cmd := exec.Command(exe, "pc-helper")
+		cmd := exec.Command(exe, args...)
 		// No console window; and no job object, so what it opens stays open.
 		proctree.DetachNoBreakaway(cmd)
 		return cmd, nil

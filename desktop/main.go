@@ -8,7 +8,7 @@ import (
 	"io/fs"
 	"os"
 
-	"github.com/atakang7/axon/v2/internal/fresh"
+	"github.com/atakang7/axon/v2/acp/piece"
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
@@ -23,30 +23,19 @@ var uiAssets embed.FS
 //go:embed assets/icon.png
 var appIconPNG []byte
 
-// Build metadata injected via ldflags.
-var (
-	version = "dev"
-	commit  = "none"
-	date    = "unknown"
-)
-
-func versionLine() string {
-	return fmt.Sprintf("axon-desktop %s (%s, built %s)", version, commit, date)
-}
-
 func main() {
+	piece.Name = "axon-desktop"
 	showVersion := flag.Bool("version", false, "print version and exit")
 	flag.Parse()
 	if *showVersion {
-		fmt.Println(versionLine())
+		fmt.Println(piece.Line())
 		return
 	}
 
-	fresh.Self = versionLine()
 	watchCtx, stopWatch := context.WithCancel(context.Background())
 	defer stopWatch()
 	if exe, err := os.Executable(); err == nil {
-		go fresh.Watch(watchCtx, exe)
+		go piece.Watch(watchCtx, exe)
 	}
 
 	assets, err := fs.Sub(uiAssets, "ui")
@@ -78,7 +67,7 @@ func main() {
 			Appearance: mac.DefaultAppearance,
 			About: &mac.AboutInfo{
 				Title:   "Axon Desktop",
-				Message: versionLine(),
+				Message: piece.Line(),
 				Icon:    appIconPNG,
 			},
 		},
@@ -88,8 +77,8 @@ func main() {
 		},
 	})
 	stopWatch()
-	if next := fresh.Next(); err == nil && next != "" {
-		_ = fresh.Become(next)
+	if next := piece.Next(); err == nil && next != "" {
+		_ = piece.Become(next)
 		return
 	}
 	if err != nil {

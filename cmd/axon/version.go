@@ -2,11 +2,13 @@ package main
 
 import (
 	"regexp"
-	"runtime/debug"
 	"strconv"
 )
 
-var releaseVersion = regexp.MustCompile(`^v?(\d+)\.(\d+)\.(\d+)(-[^+]+)?`)
+var (
+	releaseVersion = regexp.MustCompile(`^v?(\d+)\.(\d+)\.(\d+)(-[^+]+)?`)
+	released       = regexp.MustCompile(`^v\d+\.\d+\.\d+$`)
+)
 
 // olderThan reports whether version cur comes before release rel. A build of an
 // untagged commit is stamped v2.17.19-0.<date>-<commit>: newer than v2.17.18,
@@ -25,15 +27,4 @@ func olderThan(cur, rel string) bool {
 		}
 	}
 	return c[4] != "" && r[4] == ""
-}
-
-// A `go install …@vX` build has no ldflags, but the module version is in the
-// build info; use it so records and -version name the real version.
-func init() {
-	if version != "dev" {
-		return
-	}
-	if bi, ok := debug.ReadBuildInfo(); ok && bi.Main.Version != "" && bi.Main.Version != "(devel)" {
-		version = bi.Main.Version
-	}
 }

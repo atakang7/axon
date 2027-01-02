@@ -42,6 +42,6 @@ jobs:
       - name: Build and upload
         working-directory: desktop
         run: |
-          go build -tags ${{ matrix.tags }} -trimpath -ldflags "-s -w -X main.version=$TAG -X main.commit=$(git rev-parse --short=7 HEAD) -X main.date=$(date -u +%Y-%m-%dT%H:%M:%SZ)" -o ${{ matrix.out }} .
+          go build -tags ${{ matrix.tags }} -trimpath -ldflags "-s -w -X github.com/atakang7/axon/v2/acp/piece.Version=$TAG -X github.com/atakang7/axon/v2/acp/piece.Commit=$(git rev-parse --short=7 HEAD) -X github.com/atakang7/axon/v2/acp/piece.Date=$(date -u +%Y-%m-%dT%H:%M:%SZ)" -o ${{ matrix.out }} .
           shasum -a 256 ${{ matrix.out }} > ${{ matrix.out }}.sha256
           gh release upload "$TAG" ${{ matrix.out }} ${{ matrix.out }}.sha256 --clobber

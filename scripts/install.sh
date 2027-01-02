@@ -69,4 +69,5 @@ case ":${PATH}:" in
     ;;
 esac
 
+"$install_dir/axon" get terminal coder daemon || echo "axon: the rest comes on first use." >&2
 "$install_dir/axon" --version

@@ -16,12 +16,15 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/atakang7/axon/v2/acp/home"
 	"github.com/atakang7/axon/v2/acp/key"
+	"github.com/atakang7/axon/v2/acp/piece"
 )
 
 //go:embed app.html
@@ -32,6 +35,15 @@ var webManifest []byte
 
 //go:embed sw.js
 var serviceWorkerJS []byte
+
+// Main serves the page until it is told to stop.
+func Main(args []string) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	// The phone asks again by itself, so Mobile is always free to restart.
+	piece.OnReplaced(func() bool { stop(); return true })
+	return Run(ctx, args)
+}
 
 // Run serves the page until ctx ends.
 func Run(ctx context.Context, args []string) error {
