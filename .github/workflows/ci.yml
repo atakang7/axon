@@ -66,7 +66,18 @@ jobs:
           cache-dependency-path: "**/go.sum"
       - run: bash scripts/each.sh build ./...
       - run: bash scripts/each.sh vet ./...
-      - run: bash scripts/each.sh test -timeout 5m ./...
+      # Not with each.sh: Git's bash gives what it starts the right to open locked
+      # files, and the tests for those would see no lock.
+      - name: Test each piece by itself
+        env:
+          GOWORK: "off"
+        run: |
+          $failed = @()
+          foreach ($mod in git ls-files '*go.mod' ':!bench' ':!apps/desktop') {
+            go -C (Split-Path $mod) test -timeout 5m ./...
+            if ($LASTEXITCODE -ne 0) { $failed += $mod }
+          }
+          if ($failed) { throw "failed: $failed" }
       - name: Drive the real desktop
         if: success() || failure() # a failed test says nothing about the desktop
         env:
