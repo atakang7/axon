@@ -17,6 +17,7 @@ import (
 	"runtime/debug"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 )
 
@@ -111,6 +112,34 @@ func Program(name string) (exe string, args []string, err error) {
 	}
 	return "", nil, fmt.Errorf("the axon program is not in %s: install Axon again", filepath.Dir(self))
 }
+
+// Helper is Program for one this program can do without: it is here, or got
+// now, or there is an error and the work goes on without it.
+func Helper(name string) (exe string, args []string, err error) {
+	gettingHelper.Lock()
+	defer gettingHelper.Unlock()
+	if err := noHelper[name]; err != nil {
+		return "", nil, err // it was said once
+	}
+	self, err := os.Executable()
+	if err != nil {
+		return "", nil, err
+	}
+	if !isFile(Path(self, name)) && !slices.Contains(Plays, name) {
+		if _, err := Ask(context.Background(), Launcher, "get", name); err != nil {
+			err = fmt.Errorf("going on without axon-%s: %w", name, err)
+			fmt.Fprintf(os.Stderr, "axon: %v\n", err)
+			noHelper[name] = err
+			return "", nil, err
+		}
+	}
+	return Program(name)
+}
+
+var (
+	gettingHelper sync.Mutex
+	noHelper      = map[string]error{}
+)
 
 func isFile(path string) bool {
 	info, err := os.Stat(path)

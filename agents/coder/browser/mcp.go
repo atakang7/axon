@@ -140,7 +140,7 @@ func chromeServer(mode string, env []string) *config.MCPServer {
 	if _, err := exec.LookPath("node"); err != nil {
 		return nil
 	}
-	program, first, err := piece.Program(piece.Chrome)
+	program, first, err := piece.Helper(piece.Chrome)
 	if err != nil {
 		return nil
 	}

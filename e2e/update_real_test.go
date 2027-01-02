@@ -171,6 +171,28 @@ func TestTheRealProgramUpdatesItselfAndCarriesOn(t *testing.T) {
 		}
 	})
 
+	// The updater of an axon from before tries the new one under another name,
+	// beside the old one.
+	t.Run("tried by an old axon", func(t *testing.T) {
+		dir := t.TempDir()
+		old := piece.Path(filepath.Join(dir, "axon"), piece.Launcher)
+		if err := os.WriteFile(old, []byte("an axon that knows no other programs"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		b, err := os.ReadFile(piece.Path(filepath.Join(releases["v2.0.0"].dir, "axon"), piece.Launcher))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(old+".new.7", b, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(old+".new.7", "-mode", "agile", "-prompt", "Reply with just OK")
+		cmd.Env = append(os.Environ(), "AXON_NO_AUTO_UPDATE=1")
+		if out, err := cmd.CombinedOutput(); err != nil || !strings.Contains(string(out), "hello from the model") {
+			t.Fatalf("%v\n%s", err, out)
+		}
+	})
+
 	t.Run("a failing order keeps its exit code", func(t *testing.T) {
 		err := exec.Command(install(t), "-prompt", "x", "-config", filepath.Join(e.Root, "missing.yaml")).Run()
 		if ee, ok := err.(*exec.ExitError); !ok || ee.ExitCode() != 1 {

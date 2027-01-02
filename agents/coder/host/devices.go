@@ -44,7 +44,7 @@ func findDevices(agent string) devices {
 // deviceServer is the daemon's program with the tools for your other machines.
 // It works beside the agent's sandbox and keeps to its walls.
 func deviceServer(agent, wd string, bounds *walls.Walls) (axon.MCPServer, error) {
-	exe, args, err := piece.Program(piece.Daemon)
+	exe, args, err := piece.Helper(piece.Daemon)
 	if err != nil {
 		return axon.MCPServer{}, err
 	}

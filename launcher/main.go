@@ -120,11 +120,18 @@ func open(name string, args []string) error {
 		}
 		return play(args)
 	}
-	exe, err := ensure(name)
-	if err != nil {
-		return err
+	names := []string{name}
+	if name == piece.Terminal {
+		// It needs one right away, and can't ask for it while an old axon tries
+		// this one: then the axon beside it is still the old one.
+		names = append(names, piece.Coder)
 	}
-	return follow(exe, args)
+	at, errs := make([]string, len(names)), make([]error, len(names))
+	each(names, func(i int, name string) { at[i], errs[i] = ensure(name) })
+	if errs[0] != nil {
+		return errs[0]
+	}
+	return follow(at[0], args)
 }
 
 func helpCmd([]string) error {

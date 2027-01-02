@@ -74,11 +74,9 @@ func NewAgent(l Launch, onEvent func(context.Context, axon.Event), maxIterations
 		mCopy.Instructions += hints
 	}
 	if here.daemon {
-		server, err := deviceServer(mCopy.Name, wd, bounds)
-		if err != nil {
-			return nil, err
+		if server, err := deviceServer(mCopy.Name, wd, bounds); err == nil {
+			servers = append(servers, server)
 		}
-		servers = append(servers, server)
 	}
 
 	agent, err := axon.NewFromManifest(&mCopy, axon.ManifestOptions{
