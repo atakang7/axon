@@ -1,49 +1,17 @@
 #!/usr/bin/env bash
-# ship.sh: release HEAD from this machine in seconds.
-#   tests (go's cache makes an unchanged package instant) -> next patch tag ->
-#   every program for 5 systems, Desktop for Windows, the VS Code and Chrome extensions built in parallel -> one GitHub release.
-# Usage: scripts/ship.sh            (vet + build; FULL_TESTS=1 runs the whole suite)
+# ship.sh: publishes the release scripts/push.sh has ready for HEAD. It builds
+# and tests nothing, so it takes seconds.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
-t0=$(date +%s%N)
-lap() { printf "%-8s %5.1fs\n" "$1" "$(( ($(date +%s%N) - t0) / 100000000 ))e-1"; }
-
-[ -z "$(git status --porcelain)" ] || { echo "ship: commit first" >&2; exit 1; }
-sha=$(git rev-parse HEAD)
-git push -q origin HEAD:main 2>/dev/null & push=$!
-scripts/each.sh vet ./... >&2 || { echo "ship: vet failed" >&2; exit 1; }
-python scripts/progress_check.py >/dev/null || { python scripts/progress_check.py >&2; echo "ship: docs/progress.json is not a clean measurement log" >&2; exit 1; }
-if [ "${FULL_TESTS:-}" = 1 ]; then scripts/each.sh test ./... >&2 || { echo "ship: tests failed" >&2; exit 1; }; fi
-lap tests
-
-last=$(git ls-remote --tags --refs origin 'v2.*' | sed 's#.*refs/tags/##' | sort -V | tail -1)
-IFS=. read -r maj min pat <<<"${last#v}"
-tag="v$maj.$min.$((pat + 1))"
-
-dist=$(mktemp -d)
-p=github.com/atakang7/axon/acp/piece
-ldf="-s -w -X $p.Version=$tag -X $p.Commit=${sha:0:7} -X $p.Date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-pids=()
-scripts/build.sh "$tag" "$dist" &
-pids+=($!)
-( cd apps/desktop && GOWORK=off GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -tags production -trimpath -ldflags "$ldf" -o "$dist/axon-desktop_windows_amd64.exe" . ) &
-pids+=($!)
-( cd apps/vscode && cp package.json "$dist/pkg.bak" && npm pkg set version="${tag#v}" >/dev/null \
-  && node_modules/.bin/vsce package --no-dependencies --out "$dist/axon-ui.vsix" >/dev/null; rc=$?; cp "$dist/pkg.bak" package.json; rm "$dist/pkg.bak"; exit $rc ) &
-pids+=($!)
-for p in "${pids[@]}"; do wait "$p" || { echo "ship: build failed" >&2; exit 1; }; done
-wait "$push" || { echo "ship: push failed" >&2; exit 1; }
-git archive --format=zip -o "$dist/axon-chrome.zip" "$sha:apps/chrome"
-cp settings.example.yaml "$dist/axon.example.yaml" # the name Axon Web Embed downloads
-(cd "$dist" && sha256sum axon_* axon-*_* > checksums.txt)
-lap build
-
-# A draft first, every file uploaded at once, then published: one upload at a
-# time is most of the wait.
-gh release create "$tag" --target "$sha" --generate-notes --draft >/dev/null
-up=(); for f in "$dist"/*; do gh release upload "$tag" "$f" >/dev/null & up+=($!); done
-for p in "${up[@]}"; do wait "$p" || { echo "ship: upload failed" >&2; exit 1; }; done
-gh release edit "$tag" --draft=false --latest >/dev/null
-lap release
-echo "shipped $tag"
-rm -rf "$dist"
+sha=$(git rev-parse HEAD) tree=$(git rev-parse 'HEAD^{tree}')
+work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+git ls-remote origin "refs/tested/$tree" refs/heads/main 'refs/tags/v2.*' > "$work/refs" & refs=$!
+gh api 'repos/{owner}/{repo}/releases?per_page=10' -q ".[]|select(.draft and .name==\"next $sha\")|[.id,.tag_name]|@tsv" > "$work/draft"
+wait "$refs"
+read -r id tag < "$work/draft" || { echo "ship: no release is ready for ${sha:0:8}: scripts/push.sh makes it" >&2; exit 1; }
+grep -q "refs/tested/$tree" "$work/refs" || { echo "ship: ${sha:0:8} is not tested: scripts/push.sh does it" >&2; exit 1; }
+grep -q "^$sha.refs/heads/main" "$work/refs" || { echo "ship: ${sha:0:8} is not what main is on GitHub" >&2; exit 1; }
+! grep -q "refs/tags/$tag\$" "$work/refs" || { echo "ship: $tag is out already: scripts/push.sh makes the next" >&2; exit 1; }
+notes=$(gh api 'repos/{owner}/{repo}/releases/generate-notes' -f tag_name="$tag" -f target_commitish="$sha" -q .body)
+gh api -X PATCH "repos/{owner}/{repo}/releases/$id" -f tag_name="$tag" -f name="$tag" -f target_commitish="$sha" -f body="$notes" -F draft=false -f make_latest=true > /dev/null
+echo "shipped $tag in ${SECONDS}s"

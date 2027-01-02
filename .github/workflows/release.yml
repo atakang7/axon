@@ -26,7 +26,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           ok=$(gh run list -R "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --workflow ci.yml --json conclusion -q '[.[]|select(.conclusion=="success")]|length')
-          if [ "${ok:-0}" -gt 0 ]; then echo "CI passed for $GITHUB_SHA"; else scripts/each.sh test ./...; fi
+          if [ "${ok:-0}" -gt 0 ]; then echo "CI passed for $GITHUB_SHA"; else bash scripts/each.sh test ./...; fi
 
       - name: Build cross-platform binaries
         env:
@@ -34,7 +34,7 @@ jobs:
           COMMIT: ${{ github.sha }}
         run: |
           mkdir -p dist
-          scripts/build.sh "$VERSION" "$PWD/dist"
+          bash scripts/build.sh "$VERSION" "$PWD/dist"
           P=github.com/atakang7/axon/acp/piece
           LDFLAGS="-s -w -X $P.Version=${VERSION} -X $P.Commit=${COMMIT:0:7} -X $P.Date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           (cd apps/desktop && GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -tags production -trimpath -ldflags "$LDFLAGS" -o ../../dist/axon-desktop_windows_amd64.exe .)

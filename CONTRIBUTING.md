@@ -140,7 +140,7 @@ Two questions tell where new code goes:
 
 ## Releases
 
-`scripts/ship.sh` releases HEAD: it vets, takes the next patch tag, builds the binaries for every platform and the VS Code extension, and publishes one GitHub Release. `FULL_TESTS=1` runs the whole suite first. The manual `Release Axon Binaries` workflow does the same for a tag that has no release yet.
+`scripts/push.sh` tests HEAD on your machine, pushes it with the proof, and has its release ready as a draft. CI tests only what comes without that proof. `scripts/ship.sh` publishes the draft, in seconds. The manual `Release Axon Binaries` workflow does the same for a tag that has no release yet.
 
 ## Questions?
 

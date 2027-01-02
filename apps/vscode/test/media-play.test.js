@@ -78,8 +78,8 @@ function loadWorker(cr, tabs, activated) {
 test('a background tab axon opens plays media like a human-opened tab, without taking focus', { skip: !CHROME && 'no Chrome', timeout: 30000 }, async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'axon-media-'));
   fs.writeFileSync(path.join(dir, 'a.wav'), wav());
-  // Like YouTube/Spotify: the player loads, then calls play().
-  fs.writeFileSync(path.join(dir, 'p.html'), '<audio id=a loop src="a.wav"></audio><script>setTimeout(() => a.play().catch((e) => window.err = e.name), 800)</script>');
+  // Like YouTube/Spotify: the player loads, then calls play(), here when the test says so.
+  fs.writeFileSync(path.join(dir, 'p.html'), '<audio id=a loop src="a.wav"></audio><script>window.go = () => { a.play().catch((e) => window.err = e.name) }</script>');
   const cr = await startChrome(dir); lap('chrome');
   if (!cr) { t.skip('Chrome did not start'); return; }
   try {
@@ -89,11 +89,15 @@ test('a background tab axon opens plays media like a human-opened tab, without t
       const { sessionId } = await cr.send('Target.attachToTarget', { targetId, flatten: true });
       tabs[n] = { targetId, sessionId };
     }
+    // A page that loads after it was primed has lost it.
+    const loaded = async (n) => (await cr.send('Runtime.evaluate', { returnByValue: true, expression: 'document.readyState === "complete" && typeof a === "object"' }, tabs[n].sessionId)).result?.value;
+    for (const n of [1, 2]) for (let i = 0; i < 100 && !(await loaded(n)); i++) await sleep(50);
     const activated = [];
     const sw = loadWorker(cr, tabs, activated);
     await sw.primeTab(1); // tab 2 stays as Chrome left it: the bug
     const state = async (n) => (await cr.send('Runtime.evaluate', { returnByValue: true, expression: '({paused:a.paused,t:a.currentTime,err:window.err||"",act:navigator.userActivation.hasBeenActive})' }, tabs[n].sessionId)).result.value;
-    await sleep(1600);
+    for (const n of [1, 2]) await cr.send('Runtime.evaluate', { expression: 'go()', userGesture: false }, tabs[n].sessionId);
+    await sleep(300);
     const a1 = await state(1), b1 = await state(2); await sleep(500);
     let a2 = await state(1);
     for (let i = 0; i < 50 && a2.t <= 0.3; i++) { await sleep(100); a2 = await state(1); } // a busy machine starts playback late

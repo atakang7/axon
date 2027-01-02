@@ -5,9 +5,7 @@ on:
     branches: [main, monorepo]
     paths-ignore: ["docs/**"] # Deploy Docs builds the site
   pull_request:
-  # Callable so release.yml can run this exact gate as a prerequisite rather
-  # than keeping a second copy of it. There is one definition of "green".
-  workflow_call:
+  workflow_dispatch: # by hand: everything is tested, proof or not
 
 permissions:
   contents: read
@@ -18,8 +16,27 @@ concurrency:
   cancel-in-progress: ${{ github.workflow == 'CI' }}
 
 jobs:
+  # scripts/push.sh tests on the machine that pushes, and leaves refs/tested/<tree>
+  # for these exact files. Only who can push here can. Without it, CI tests.
+  proof:
+    name: already tested?
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      tested: ${{ steps.look.outputs.tested }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: look
+        run: |
+          tree=$(git rev-parse 'HEAD^{tree}')
+          tested=false
+          if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] && git ls-remote --exit-code origin "refs/tested/$tree"; then tested=true; fi
+          echo "tested=$tested" | tee -a "$GITHUB_OUTPUT"
+
   gate:
     name: build / vet / fmt / test
+    needs: proof
+    if: needs.proof.outputs.tested != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -56,6 +73,8 @@ jobs:
 
   windows:
     name: Windows / build / vet / test
+    needs: proof
+    if: needs.proof.outputs.tested != 'true'
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -92,6 +111,8 @@ jobs:
 
   macos:
     name: macOS / build / vet / test
+    needs: proof
+    if: needs.proof.outputs.tested != 'true'
     runs-on: macos-latest
     timeout-minutes: 15
     steps:
@@ -112,6 +133,8 @@ jobs:
 
   linux-desktop:
     name: Linux / real desktop and sound
+    needs: proof
+    if: needs.proof.outputs.tested != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -145,6 +168,8 @@ jobs:
 
   docs:
     name: docs / build
+    needs: proof
+    if: needs.proof.outputs.tested != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -162,6 +187,8 @@ jobs:
 
   extension:
     name: axon UI / lint / test / package
+    needs: proof
+    if: needs.proof.outputs.tested != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -186,6 +213,8 @@ jobs:
 
   desktop:
     name: desktop / ${{ matrix.os }}
+    needs: proof
+    if: needs.proof.outputs.tested != 'true'
     strategy:
       fail-fast: false
       matrix:
