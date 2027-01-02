@@ -1,0 +1,10 @@
+# Made-up keys in tests and docs, each looked at. A new one is not added without looking.
+104955287bfb053c8205b7b1db6e0d2949ccf6cb:docs/src/content/docs/core/configuration.md:generic-api-key:33
+5fd4bd509be3647ff42276bdd05c34498358c4d1:daemon/state/state_test.go:curl-auth-header:43
+5fd4bd509be3647ff42276bdd05c34498358c4d1:daemon/state/state_test.go:generic-api-key:44
+9a6e8d5c6b3094dfca09a7bd823898c54fdd6f71:docs/src/content/docs/core/configuration.md:generic-api-key:33
+ccb8d15526dab0cd41c3f8dc0d1e3804d36ebb18:cmd/axon/phone_call_test.go:generic-api-key:59
+ccb8d15526dab0cd41c3f8dc0d1e3804d36ebb18:internal/push/push_test.go:generic-api-key:23
+ccb8d15526dab0cd41c3f8dc0d1e3804d36ebb18:internal/push/push_test.go:generic-api-key:24
+eab89e27dd2fcf907db3677783b62cd48a2c3fb0:cmd/axon/log_e2e_test.go:generic-api-key:16
+f9a81f31c1c86d34e79dfa8dfe46c1c6176b6803:cmd/axon/together_e2e_test.go:generic-api-key:178
