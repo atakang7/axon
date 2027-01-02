@@ -22,6 +22,10 @@ import (
 func startTestDaemon(t *testing.T) (*daemon.Daemon, *trust.Keys, string) {
 	t.Helper()
 	dir := t.TempDir()
+	// Agents leave their doors in the temp folder, and other tests have agents too.
+	for _, k := range []string{"TMPDIR", "TMP", "TEMP"} {
+		t.Setenv(k, dir)
+	}
 	keyDir := filepath.Join(dir, "keys")
 	stateDir := filepath.Join(dir, "state")
 
