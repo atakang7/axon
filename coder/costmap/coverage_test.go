@@ -109,6 +109,7 @@ func setCacheDir(t *testing.T, dir string) {
 		t.Setenv("HOME", dir)
 	default:
 		t.Setenv("XDG_CACHE_HOME", dir)
+		t.Setenv("HOME", dir) // where it looks next
 	}
 }
 

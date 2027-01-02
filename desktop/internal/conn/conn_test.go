@@ -32,7 +32,6 @@ func startTestDaemon(t *testing.T) (*daemon.Daemon, *trust.Keys, string) {
 		Name:     "test-box",
 		Keys:     machineKeys,
 		StateDir: stateDir,
-		VoiceDir: filepath.Join(dir, "voice"),
 	}
 	srv := httptest.NewUnstartedServer(d.Handler())
 	srv.TLS = machineKeys.ServerTLS()
